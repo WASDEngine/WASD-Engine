@@ -1,10 +1,10 @@
 /** The tools that make a project and run, test, and stop its game, against a stand-in engine. */
-import { readFile } from 'node:fs/promises'
+import { readFile, rm, utimes } from 'node:fs/promises'
 import { join } from 'node:path'
 import sharp from 'sharp'
 import { describe, expect, it, vi } from 'vitest'
-import { text } from './composition.ts'
-import { going, writeFiles } from './scratch.ts'
+import { callTool, text } from './composition.ts'
+import { going, until, writeFiles } from './scratch.ts'
 import { studio, type Studio } from './studio.ts'
 
 /** Make a project in the working directory. */
@@ -48,7 +48,7 @@ describe('unreal_run', () => {
     })
     expect(text(result)).toBe('Race runs in Unreal Engine 5.9.0, map /Game/Maps/Two, at 640x360.\n\nThe game logged:\n- warning: careful')
     expect(result.content[1]).toMatchObject({ type: 'image', attachment: { attachmentId: 'image-1', mediaType: 'image/jpeg', name: 'unreal-game.jpg' } })
-    expect(await made.requests('wait')).toMatchObject([{ frames: 1 }, { seconds: 2 }])
+    expect(await made.requests('wait')).toMatchObject([{ frames: 1 }, { frames: 1 }, { seconds: 2 }])
     expect(await made.requests('screenshot')).toMatchObject([{ maxWidth: 640, format: 'jpeg' }])
     const { args } = (await made.records()).findLast(({ program }) => program === 'UnrealEditor-Cmd')!
     expect(args).toEqual(expect.arrayContaining([join(made.work, 'Race.uproject'), '/Game/Maps/Two', '-game', '-ResX=640', '-ResY=360', '-ExecCmds=stat fps']))
@@ -73,6 +73,23 @@ describe('unreal_run', () => {
     expect(await made.programs()).not.toContain('UnrealEditor-Cmd')
   })
 
+  it('refuses args that open a window before it starts anything, and passes on others', async () => {
+    const made = await withProject()
+    const started = await made.programs()
+    for (const [refused, ...others] of [
+      ['-log', '-x'], ['-NoAgentMode'], ['/LOG'], ['--noagentmode'], ['-LiveCoding'], ['-run=Cook'], ['CookCommandlet'],
+    ] as const) {
+      expect(await failure(made, 'unreal_run', { args: [...others, refused] })).toBe(`Error: args may not hold ${refused}: it opens a window, and Unreal runs without one.`)
+    }
+    // Unreal also reads an option from the middle of an argument, and the console commands in one.
+    expect(await failure(made, 'unreal_run', { args: ['-Name=a -log b'] })).toContain('args may not hold -log: ')
+    expect(await failure(made, 'unreal_run', { args: ['-ExecCmds="stat fps, showlog"'] })).toContain('args may not hold showlog: ')
+    expect(await made.programs()).toEqual(started)
+    const args = ['-log=race.txt', '-LogCmds=LogRace Verbose', '-windowed', '-prologue', '/Game/Maps/Log', '-ExecCmds=stat fps,ke * Help']
+    expect((await made.call('unreal_run', { args })).isError).toBe(false)
+    expect((await made.records()).findLast(({ program }) => program === 'UnrealEditor-Cmd')!.args).toEqual(expect.arrayContaining(args))
+  })
+
   it('says why the game did not start or ended', async () => {
     const made = await withProject({ game: { exitBeforeHello: 1, stdout: 'LogInit: Error: no such plugin\n' } })
     expect(await failure(made, 'unreal_run')).toContain('no such plugin')
@@ -82,12 +99,37 @@ describe('unreal_run', () => {
     expect(ended).toContain('The game logged:\n- error: Accessed None')
   })
 
+  it('says why a game ended during the wait or the picture, with what it logged until then', async () => {
+    const made = await withProject()
+    for (const [exitOn, args] of [['seconds', { wait: 1 }], ['screenshot', { shot: true }]] as const) {
+      await made.configure({ game: { exitOn, logs: [{ level: 'error', message: 'Accessed None' }] } })
+      const ended = await failure(made, 'unreal_run', args)
+      expect(ended).toContain('the game fell over')
+      expect(ended).toContain('The game logged:\n- error: Accessed None')
+    }
+  })
+
+  it('lets the wait pass in real time while the game is paused, and says so', async () => {
+    const made = await withProject({ game: { paused: true } })
+    expect(text(await made.call('unreal_run', { wait: 2 }))).toBe(
+      'Race runs in Unreal Engine 5.9.0, map /Game/Map, at 1280x720, muted.\n\nWaited 2.00 s of real time; the game is paused.')
+    expect(await made.requests('input')).toMatchObject([{ events: [{ wait: 2 }] }])
+  })
+
   it('reports a game that refuses a request, and one that the user stops meanwhile', async () => {
     const made = await withProject({ game: { refuses: { wait: 'no frames' } } })
     expect(await failure(made, 'unreal_run')).toBe('Error: no frames')
+    // What the game logged goes with any failure, which keeps its code.
+    await made.configure({ game: { refuses: { wait: 'no frames' }, logs: [{ level: 'error', message: 'Accessed None' }] } })
+    const refused = await made.call('unreal_run')
+    expect(text(refused)).toBe('Error: no frames\n\nThe game logged:\n- error: Accessed None')
+    expect(refused.error?.info).toMatchObject({ code: 'GODOT_REQUEST_REFUSED' })
+    await made.configure({ game: { logs: [{ level: 'error', message: 'Accessed None' }] } })
+    vi.spyOn(made.ctx.attachments, 'saveImage').mockRejectedValue(new Error('the disk is full'))
+    expect(await failure(made, 'unreal_run', { shot: true })).toBe('Error: the disk is full\n\nThe game logged:\n- error: Accessed None')
     await made.configure({ game: { silentOn: 'wait' } })
     const starting = failure(made, 'unreal_run')
-    await vi.waitFor(async () => { expect(await made.requests('wait')).toHaveLength(2) })
+    await vi.waitFor(async () => { expect(await made.requests('wait')).toHaveLength(4) })
     await made.ctx.godot.stop(made.agent.id, going)
     expect(await starting).toBe('Error: The game ended.')
   })
@@ -127,7 +169,7 @@ describe('unreal_play', () => {
     const { width, height } = await sharp(made.images[0]!.data).metadata()
     expect([width, height]).toEqual([64, 72])
     expect(await made.requests('input')).toMatchObject([{ events: [{ kind: 'key', key: 'W', pressed: true, hold: 1 }, { wait: 1 }] }])
-    expect(await made.requests('wait')).toMatchObject([{ frames: 1 }, { frames: 2 }, { seconds: 0.5 }, { frames: 2 }])
+    expect(await made.requests('wait')).toMatchObject([{ frames: 1 }, { frames: 2 }, { frames: 1 }, { seconds: 0.5 }, { frames: 2 }])
   })
 
   it('goes on with the running game, and starts it again when it should', async () => {
@@ -145,14 +187,44 @@ describe('unreal_play', () => {
     expect(text(await made.call('unreal_play', step))).not.toContain('tarted the game')
     await writeFiles(made.work, { 'Config/One.ini': '' })
     expect(text(await made.call('unreal_play', step))).toContain('Restarted the game: Config/One.ini changed since it started.\n')
+    await rm(join(made.work, 'Config/One.ini'))
+    expect(text(await made.call('unreal_play', step))).toContain('Restarted the game: Config/One.ini changed since it started.\n')
+    const ahead = new Date(Date.now() + 3_600_000)
+    await utimes(join(made.work, 'Config/More0.ini'), ahead, ahead)
+    expect(text(await made.call('unreal_play', step))).toContain('Restarted the game: Config/More0.ini changed since it started.\n')
+    expect(text(await made.call('unreal_play', step))).not.toContain('tarted the game')
     await made.call('unreal_stop')
     expect(text(await made.call('unreal_play', step))).toContain('Started the game again, since it had ended.')
     // Each start keeps what the first one asked for.
     const starts = (await made.records()).filter(({ program }) => program === 'UnrealEditor-Cmd')
-    expect(starts).toHaveLength(5)
+    expect(starts).toHaveLength(7)
     for (const { args } of starts) expect(args).toEqual(expect.arrayContaining(['/Game/Maps/Two', '-ResX=640', '-ResY=360', '-x']))
     await writeFiles(made.work, { 'other/Other.uproject': '{}' })
     expect(text(await made.call('unreal_play', { ...step, project: 'other' }))).toContain('Started the game.\n')
+  })
+
+  it('waits for a game that is still starting, such as after a call that the client gave up', async () => {
+    const made = await studio({ build: { delayMs: 300 } })
+    await made.call('unreal_project', { name: 'Race', template: 'third_person', cpp: true })
+    const compiles = async (): Promise<number> => (await made.programs()).filter(program => program === 'UnrealBuildTool.dll').length
+    const client = new AbortController()
+    const given = callTool(made, 'unreal_run', {}, client.signal)
+    await until(async () => await compiles() === 1)
+    client.abort()
+    expect((await given).isError).toBe(true)
+    expect(text(await made.call('unreal_play', { steps: [{}] }))).toBe('1. Step: done\n\nNo new errors or warnings.')
+    expect(await compiles()).toBe(1)
+  })
+
+  it('starts the game again for code that changed while it compiled', async () => {
+    const made = await studio({ build: { delayMs: 300 } })
+    await made.call('unreal_project', { name: 'Race', template: 'third_person', cpp: true })
+    const starting = made.call('unreal_run')
+    await until(async () => (await made.programs()).includes('UnrealBuildTool.dll'))
+    await writeFiles(made.work, { 'Source/Race/Race.cpp': '' })
+    expect((await starting).isError).toBe(false)
+    expect(text(await made.call('unreal_play', { steps: [{}] }))).toContain('Restarted the game: Source/Race/Race.cpp changed since it started.\n')
+    expect(text(await made.call('unreal_play', { steps: [{}] }))).toBe('1. Step: done\n\nNo new errors or warnings.')
   })
 
   it('ends at a failed step, says what it did, and shortens what is too long', async () => {
@@ -182,6 +254,27 @@ describe('unreal_play', () => {
     expect(late).toContain('1. Step: failed\n   The time for the steps is over.')
   }, 20_000)
 
+  it('says why a game crashed that hangs afterwards, once WASD Engine ended it', async () => {
+    const made = await withProject({ game: { hangOn: 'input' } }, { godot: { requestTimeoutMs: 300 } })
+    const hung = text(await made.call('unreal_play', { steps: [{ events: [{ key: 'W' }] }] }))
+    expect(hung).toContain('1. Step: failed\n   The game stopped responding: ')
+    expect(hung).toContain('\n   Last output:\n   The process crashed: Fatal error: the bridge fell\n     in ARacer::Drive()\n')
+  })
+
+  it('lets a wait pass in real time while the game is paused, and says when waits or input reached their limit', async () => {
+    const made = await withProject({ game: { paused: true } })
+    expect(text(await made.call('unreal_play', { steps: [{ label: 'menu', wait: 1.5, shot: true }] }))).toContain(
+      '1. menu: done, shot 1\n   Waited 1.50 s of real time; the game is paused.\n')
+    expect(await made.requests('input')).toMatchObject([{ events: [{ wait: 1.5 }] }])
+    await made.call('unreal_stop')
+    await made.configure({ game: { late: true } })
+    expect(text(await made.call('unreal_play', { steps: [{ wait: 3 }, { events: [{ key: 'W' }, { key: 'A' }] }, {}] }))).toContain([
+      '1. Step: timed out', '   The wait ended at its real-time limit after 3.00 s of game time.',
+      '2. Step: failed', '   The input reached its real-time limit after 1 of its 2 events; the keys and buttons it held were released.',
+      '1 step did not run.',
+    ].join('\n'))
+  })
+
   it('takes no pictures for a model that sees none, and none without a store for them', async () => {
     for (const options of [{ vision: false }, { attachments: false }]) {
       const made = await withProject({}, options)
@@ -201,6 +294,12 @@ describe('unreal_play', () => {
     expect(await refused({ steps: [{}, { python: '1', console: 'x' }] })).toBe('Error: Step 2 has 2 actions; give each step one of events, python, or console.')
     expect(await refused({ steps: [{ wait: 121 }] })).toBe('Error: Step 1: wait must be from 0 to 120 seconds.')
     expect(await refused({ steps: [{}], timeout_seconds: 1 })).toBe('Error: timeout_seconds must be from 5 to 600.')
+    for (const [console, name] of [
+      ['ShowLog', 'ShowLog'], ['stat fps |showLOG ', 'showLOG'], ['stat fps\nhelp me', 'help'], ['LiveCoding.Compile', 'LiveCoding.Compile'],
+      ['DumpShaderStats 1', 'DumpShaderStats'], ['DumpMaterialStats', 'DumpMaterialStats'], ['dumpshaderpipelinestats', 'dumpshaderpipelinestats'],
+    ]) {
+      expect(await refused({ steps: [{}, { console }] })).toBe(`Error: Step 2: the console command ${name} opens a window, and Unreal runs without one.`)
+    }
     expect(await made.programs()).not.toContain('UnrealEditor-Cmd')
   })
 })

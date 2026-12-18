@@ -1,7 +1,8 @@
 /**
- * Transcript cards of the Godot tools: `godot_screenshot`, and `godot_play`,
- * `godot_input`, and `godot_wait`, which show their screenshot or sheet of
- * shots when the result carries one.
+ * Transcript cards of the game tools whose results carry pictures:
+ * `godot_screenshot`, and `godot_play`, `godot_input`, `godot_wait`,
+ * `unreal_run`, `unreal_play`, and `unreal_edit`, which show their screenshot,
+ * sheet of shots, or images of the editor when the result has any.
  * A card owns every call of its tool, so running, failed, interrupted, and
  * image-free results render as a row whose body shows the result text.
  */
@@ -15,10 +16,12 @@ import { GameControllerIcon } from './icon.tsx'
 import type { GodotUiKey, NS } from './locales.ts'
 import css from './cards.module.css'
 
-/** Tool names whose calls render as Godot cards. */
-export const GODOT_CARD_TOOLS = ['godot_screenshot', 'godot_play', 'godot_input', 'godot_wait'] as const
+/** Tool names whose calls render as game cards. */
+export const GAME_CARD_TOOLS = [
+  'godot_screenshot', 'godot_play', 'godot_input', 'godot_wait', 'unreal_run', 'unreal_play', 'unreal_edit',
+] as const
 
-/** Props a Godot tool card reads: the tool view's owner share and the copy. */
+/** Props a game tool card reads: the tool view's owner share and the copy. */
 export type GodotToolCardProps = ToolCallOwnerProps & PropsLocale<typeof NS>
 
 type Translate = GodotToolCardProps['t']
@@ -81,8 +84,11 @@ function positive(value: number): boolean {
 function titleKey(toolName: string): GodotUiKey {
   switch (toolName) {
     case 'godot_screenshot': return 'card.screenshot'
-    case 'godot_play': return 'card.play'
+    case 'godot_play':
+    case 'unreal_play': return 'card.play'
     case 'godot_input': return 'card.input'
+    case 'unreal_run': return 'card.run'
+    case 'unreal_edit': return 'card.edit'
     default: return 'card.wait'
   }
 }
@@ -104,7 +110,7 @@ function summaryOf(model: ToolCardModel, t: Translate): string | undefined {
 }
 
 /**
- * Render one Godot tool call as a collapsible row whose body shows the screenshots and the result text.
+ * Render one game tool call as a collapsible row whose body shows the screenshots and the result text.
  * @param props - the tool call, the image loader, the disclosure hook, and copy.
  * @returns the card.
  */

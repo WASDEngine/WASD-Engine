@@ -53,7 +53,8 @@ private:
 	void MoveTo(const FVector2f& Screen);
 
 	FVector2f Cursor = FVector2f::ZeroVector;
-	FVector2f LastPixel = FVector2f::ZeroVector;
+	/** The position that the last mouse event named. */
+	TOptional<FVector2f> LastPixel;
 	TSet<FKey> Buttons;
 	FModifierKeysState Modifiers;
 	TMap<FName, float> Axes;

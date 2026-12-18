@@ -1,6 +1,6 @@
 import { Context } from '@deepseek-ai/cordis'
 import LocalSubprocessRuntime from '@deepseek-ai/dsh-subprocess-local'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest'
 import { buildFailure, runCommand, untilAborted, type CommandHost } from '../src/command.ts'
 import { going } from './scratch.ts'
 
@@ -55,6 +55,17 @@ describe('untilAborted', () => {
     await expect(untilAborted(promise, controller.signal)).rejects.toThrow('enough')
     resolve('done')
     expect(await promise).toBe('done')
+  })
+
+  it('leaves no failure unhandled when the caller was gone before', async () => {
+    const unhandled: unknown[] = []
+    const keep = (reason: unknown): void => { unhandled.push(reason) }
+    process.on('unhandledRejection', keep)
+    onTestFinished(() => { process.off('unhandledRejection', keep) })
+    const gone = AbortSignal.abort(new Error('enough'))
+    await expect(untilAborted(Promise.reject(new Error('failed')), gone)).rejects.toThrow('enough')
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(unhandled).toEqual([])
   })
 })
 

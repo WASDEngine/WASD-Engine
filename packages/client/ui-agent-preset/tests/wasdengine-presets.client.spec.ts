@@ -41,7 +41,8 @@ it.each(Object.keys(dictionaries))('names only Game developer and Customize mode
   for (const [key, message] of Object.entries(messages)) expect(message, key).not.toMatch(REMOVED_NAMES[language])
   expect(Object.keys(messages).filter(key => /^(?:preset|guide)(?:Standard|Ptc|Minimal)/u.test(key))).toEqual([])
   expect(messages.presetGamedevName).not.toBe('')
-  expect(messages.presetGamedevDescription).not.toBe('')
+  // The app ships no engine: it installs Godot, Unreal Engine, or both, as the user picks.
+  for (const engine of ['Godot', 'Unreal Engine']) expect(messages.presetGamedevDescription).toContain(engine)
   expect(messages.presetCordisName).toBe(CUSTOMIZE[language])
 })
 

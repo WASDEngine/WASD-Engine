@@ -10,6 +10,8 @@
  * @returns the operation's value; rejects with the signal's reason once it aborts.
  */
 export function untilAborted<T>(operation: Promise<T>, signal: AbortSignal): Promise<T> {
+  // A caller that is gone hears no failure, and nobody else may wait for this operation.
+  operation.catch(() => {})
   signal.throwIfAborted()
   return new Promise<T>((resolve, reject) => {
     const abort = (): void => {
@@ -28,6 +30,7 @@ export function untilAborted<T>(operation: Promise<T>, signal: AbortSignal): Pro
  * @returns once either happened; it never rejects.
  */
 export function untilSettledOrAborted(operation: Promise<unknown>, signal: AbortSignal): Promise<void> {
+  operation.catch(() => {})
   if (signal.aborted) return Promise.resolve()
   return new Promise<void>((resolve) => {
     const done = (): void => {

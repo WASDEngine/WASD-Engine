@@ -10,11 +10,11 @@ The Unreal plugin (`@deepseek-ai/dsh-unreal`) runs WASD Engine's own build of Un
 | [game/](game) | The project of the game program, `WasdGame`, whose plugin list decides what packaged games hold. |
 | [xcode-stand-in/](xcode-stand-in) | The `xcrun`, `xcodebuild`, and `Info.plist` of the stand-ins for Xcode. |
 | [LICENSE-UNREAL.md](LICENSE-UNREAL.md), [NOTICE.txt](NOTICE.txt) | Epic's agreement of December 10, 2026, and the notice of the fork, which the build carries as `LICENSE.md` and `NOTICE.txt`. |
-| [test_runtime.py](test_runtime.py) | Tests of `runtime.py`. |
+| [test_build.py](test_build.py), [test_runtime.py](test_runtime.py) | Tests of `build.sh`'s clone of the engine and of `runtime.py`. |
 
 ## The build
 
-`build.sh` runs on a Mac with Apple silicon that has Unreal Engine 5.9 from Epic's launcher, with its option "Templates and Feature Packs", and Xcode. It never changes the installed engine: it clones it with APFS's copy on write into `<out>/engine`, where Unreal's tools write their logs and intermediate files. In the clone it compiles WASD Engine's plugin from the files that the plugin package ships, with `RunUAT.sh BuildPlugin` for arm64, and the game program from `game/` in its Development and Shipping configurations with Unreal's build tool. `runtime.py stage` then copies from the installed engine:
+`build.sh` runs on a Mac with Apple silicon that has Unreal Engine 5.9 from Epic's launcher, with its option "Templates and Feature Packs", and Xcode. It never changes the installed engine: it clones it with APFS's copy on write into `<out>/engine`, where Unreal's tools write their logs and intermediate files. A later build uses the clone again, and clones the engine anew once its version, `Engine/Build/Build.version`, is another. In the clone it compiles WASD Engine's plugin from the files that the plugin package ships, with `RunUAT.sh BuildPlugin` for arm64, and the game program from `game/` in its Development and Shipping configurations with Unreal's build tool. `runtime.py stage` then copies from the installed engine:
 
 - the programs whose receipts list their files: `UnrealEditor` without its window application, which runs games and windowless editors and cooks, `ShaderCompileWorker`, `InterchangeWorker`, and `UnrealPak`, of universal programs and libraries only the arm64 part;
 - the plugins that `game/WasdGame.uproject`, WASD Engine's plugin, and the five Blueprint templates use, with the plugins that those need, 387 in Unreal Engine 5.9.0;

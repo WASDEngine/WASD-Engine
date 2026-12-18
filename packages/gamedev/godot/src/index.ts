@@ -49,7 +49,8 @@ import { refuseCSharp, resolveGodotProject, resolveScene } from './project.ts'
 import { GodotRun, MAX_INPUT_EVENTS, type GodotRunSpec } from './run.ts'
 import { GodotSessions, LowMemoryError, type GodotSession } from './runs.ts'
 import {
-  bundledRuntimeRoot, createRuntimeHost, GodotRuntimeManager, RUNTIME_MISSING_MESSAGE, type ResolvedGodotRuntime,
+  bundledRuntimeRoot, createRuntimeHost, GodotRuntimeManager, removeCutOffDownloads, RUNTIME_MISSING_MESSAGE,
+  type ResolvedGodotRuntime,
 } from './runtime.ts'
 import { captureRecording, checkRecordRequest, type GodotRecording, type GodotRecordRequest } from './record.ts'
 import { ProcessSlots } from './slots.ts'
@@ -457,8 +458,16 @@ export default class GodotController extends TypertRemoteService {
     this.desktopTemplates = { windows: platformTemplate(DESKTOP_TEMPLATES.windows), macos: platformTemplate(DESKTOP_TEMPLATES.macos) }
     this.mobileTemplates = { android: platformTemplate(MOBILE_TEMPLATES.android), ios: platformTemplate(MOBILE_TEMPLATES.ios) }
     this.serverTemplates = templateManager(config, 'serverTemplate', 'Linux server', '.x86_64')
+    const downloads = [
+      this.runtime, this.templates, this.serverTemplates, ...Object.values(this.desktopTemplates), ...Object.values(this.mobileTemplates),
+    ]
+    ctx.effect(() => {
+      const cleaned = Promise.all(['runtime', 'templates'].map(folder => removeCutOffDownloads(join(config.dataRoot, folder))))
+      return async () => {
+        await Promise.all([cleaned, ...downloads.map(download => download.dispose())])
+      }
+    }, 'godot: downloads')
     ctx.effect(() => async () => {
-      this.runtime.dispose()
       this.headless.close(new Error('The Godot plugin stopped before the check or export could start.'))
       this.scriptSlots.close(new Error('The Godot plugin stopped before the script could start.'))
       await this.sessions.dispose()
@@ -600,6 +609,8 @@ export default class GodotController extends TypertRemoteService {
     const view = await this.runtime.install(signal)
     if (view.state === 'ready') {
       this.templates.resolve(new AbortController().signal).catch((error: unknown) => {
+        // A plugin that stops ends the download.
+        if (this.ctx.fiber.state !== FiberState.ACTIVE) return
         this.ctx.logger.warn(`Godot plugin: the Web export template is not downloaded yet: ${(error as Error).message}`)
       })
     }
@@ -1222,11 +1233,11 @@ export default class GodotController extends TypertRemoteService {
    * The folder a Session works in, read without resuming the Session.
    * @param sessionId - the Session.
    * @param signal - cancellation.
-   * @returns the absolute folder, or undefined when this Host cannot read the Session.
+   * @returns the absolute folder, which may be gone, or undefined when this Host cannot read the Session.
    */
   private async sessionFolder(sessionId: SessionId, signal: AbortSignal): Promise<string | undefined> {
     const agent = this.ctx.agents.get(sessionId)
-    if (agent !== undefined) return await this.ctx.workingDirectory.ensure(agent, signal)
+    if (agent !== undefined) return this.ctx.workingDirectory.get(agent.session)
     const query = this.ctx.get('sessionQuery')
     if (query === undefined) return undefined
     try {

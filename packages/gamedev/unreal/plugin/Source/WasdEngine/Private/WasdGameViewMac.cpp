@@ -101,6 +101,10 @@ namespace
 				id<MTLTexture> Source = (__bridge id<MTLTexture>)Texture->GetNativeResource();
 				if (Source == nil || !PixelsOf(Source.pixelFormat).IsSet())
 				{
+					if (Source != nil)
+					{
+						RefuseFormat(Texture->GetFormat());
+					}
 					--FramesOnGpu;
 					return;
 				}

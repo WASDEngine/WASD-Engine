@@ -88,6 +88,7 @@ async function isFile(path: string): Promise<boolean> {
 /** Resolves, and on first use downloads, one export template. */
 export class ExportTemplateManager {
   private pending: Promise<string> | undefined
+  private readonly lifetime = new AbortController()
 
   /**
    * @param settings - template configuration.
@@ -123,19 +124,30 @@ export class ExportTemplateManager {
     return await untilAborted(this.pending, signal)
   }
 
+  /**
+   * Abort a running download.
+   * @returns once its partial file is removed.
+   */
+  async dispose(): Promise<void> {
+    this.lifetime.abort(new Error('Godot export template manager disposed'))
+    // The failure belongs to those who wait for the template.
+    await this.pending?.catch(() => {})
+  }
+
   private async install(): Promise<string> {
+    // The download outlives any one caller, so only the end of the manager ends it.
+    const { signal } = this.lifetime
+    signal.throwIfAborted()
     const destination = this.installedPath()
     const folder = join(this.settings.dataRoot, 'templates')
     await mkdir(folder, { recursive: true })
-    // The download outlives any one caller, so no caller's signal ends it.
-    const { signal } = new AbortController()
     const staging = join(folder, `.download-${randomUUID()}${this.settings.extension}`)
     try {
       await this.fetchTemplate(staging, signal)
       await withFileLock(destination, async () => {
         if (await isFile(destination)) return
         await renameHeld(this.host, staging, destination, signal)
-      }, { waitMs: MOVE_LOCK_WAIT_MS })
+      }, { signal, waitMs: MOVE_LOCK_WAIT_MS })
       return destination
     } finally {
       await removeUnneeded(staging)

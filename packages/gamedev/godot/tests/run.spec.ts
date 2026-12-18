@@ -149,6 +149,7 @@ posix('starting', () => {
     await run.started()
     expect(phases.indexOf('starting')).toBeLessThan(phases.indexOf('running'))
     expect(run.view()).toMatchObject({ phase: 'running', errorCount: 1, warningCount: 1 })
+    expect(run.engineLaunch).toBeUndefined()
     expect(run.logs.last(10)).toMatchObject([
       { source: 'import', level: 'error', message: 'bad import', file: 'res://a.png', line: 1, function: 'load' },
       { source: 'import', level: 'warning', message: 'careful' },

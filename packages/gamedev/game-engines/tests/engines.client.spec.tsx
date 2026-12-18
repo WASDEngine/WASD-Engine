@@ -27,11 +27,11 @@ const UNREAL: GameEngineView = { id: 'unreal', state: 'missing', version: '5.9',
 function chosen(
   engines: readonly GameEngineId[] | null, extra: Partial<EnginesSnapshot> = {}, views: readonly GameEngineView[] = [GODOT, UNREAL],
 ): EnginesSnapshot {
-  return { view: { chosen: engines, engines: views }, picked: null, saveFailed: false, unavailable: false, ...extra }
+  return { view: { chosen: engines, engines: views }, picked: null, saveFailed: false, refused: null, unavailable: false, ...extra }
 }
 
 /** The snapshot before the Host's first view. */
-const UNREAD: EnginesSnapshot = { view: null, picked: null, saveFailed: false, unavailable: false }
+const UNREAD: EnginesSnapshot = { view: null, picked: null, saveFailed: false, refused: null, unavailable: false }
 
 describe('an engine\'s status', () => {
   const progress = (value: GameEngineInstallProgress): GameEngineView => ({ id: 'godot', state: 'installing', progress: value })
@@ -82,7 +82,7 @@ describe('an engine\'s status', () => {
   it('draws the progress of a download whose size is known, and of nothing else', () => {
     const bar = (engine: GameEngineView): string | undefined => {
       cleanup()
-      const { container } = render(<EngineStatus engine={engine} chosen install={vi.fn()} accept={vi.fn()} t={t} />)
+      const { container } = render(<EngineStatus engine={engine} chosen refusal={undefined} install={vi.fn()} accept={vi.fn()} t={t} />)
       return container.querySelector<HTMLElement>('[aria-hidden="true"] > span')?.style.width
     }
     expect(bar(progress({ phase: 'downloading', receivedBytes: 50, totalBytes: 200 }))).toBe('25%')
@@ -95,7 +95,8 @@ describe('an engine\'s status', () => {
     const install = vi.fn()
     const show = (engine: GameEngineView, isChosen: boolean): HTMLElement => {
       cleanup()
-      return render(<EngineStatus engine={engine} chosen={isChosen} install={install} accept={vi.fn()} t={t} />).container
+      const status = <EngineStatus engine={engine} chosen={isChosen} refusal={undefined} install={install} accept={vi.fn()} t={t} />
+      return render(status).container
     }
     const failed: GameEngineView = { id: 'godot', state: 'failed', message: 'No space left.\nFree some.' }
     const xcode: GameEngineView = { id: 'unreal', state: 'missing', needs: 'xcode' }
@@ -124,7 +125,7 @@ describe('an engine\'s status', () => {
     const accept = vi.fn()
     const show = (engine: GameEngineView, isChosen: boolean): void => {
       cleanup()
-      render(<EngineStatus engine={engine} chosen={isChosen} install={vi.fn()} accept={accept} t={t} />)
+      render(<EngineStatus engine={engine} chosen={isChosen} refusal={undefined} install={vi.fn()} accept={accept} t={t} />)
     }
     const agreement: GameEngineView = { id: 'unreal', state: 'missing', needs: 'agreement', terms: TERMS }
     show(agreement, false)
@@ -230,6 +231,15 @@ describe('the introduction\'s step', () => {
     expect(none.next).toHaveBeenCalledOnce()
   })
 
+  it('says on the engine\'s card why its license could not be accepted, and still offers to accept it', () => {
+    const agreement: GameEngineView = { id: 'unreal', state: 'missing', needs: 'agreement', terms: TERMS }
+    const { accept, card } = step(chosen(['unreal'], { refused: { engine: 'unreal', message: 'No space left.' } }, [GODOT, agreement]))
+    expect(within(card('unreal')).getByRole('alert').textContent).toBe('Could not be installed: No space left.')
+    expect(within(card('godot')).queryByRole('alert')).toBeNull()
+    fireEvent.click(within(card('unreal')).getByRole('button', { name: 'Accept and install' }))
+    expect(accept).toHaveBeenCalledExactlyOnceWith('unreal', '2026-12-10')
+  })
+
   it('shows its heading alone before the first view, and says when a pick was not saved', () => {
     const { container } = step(UNREAD)
     expect(container.querySelectorAll('.card')).toHaveLength(0)
@@ -298,6 +308,9 @@ describe('the row in Settings › General', () => {
     fireEvent.click(within(container.querySelector<HTMLElement>('[data-engine="godot"]')!).getByRole('button', { name: 'Try again' }))
     expect(install).toHaveBeenCalledExactlyOnceWith('godot')
     expect(within(container.querySelector<HTMLElement>('[data-engine="unreal"]')!).queryByRole('link')).toBeNull()
+    cleanup()
+    row(chosen(['unreal'], { refused: { engine: 'unreal', message: 'No space left.' } }, [GODOT, { id: 'unreal', state: 'missing', needs: 'agreement', terms: TERMS }]))
+    expect(screen.getByRole('alert').title).toBe('No space left.')
   })
 })
 

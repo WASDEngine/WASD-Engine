@@ -7,6 +7,7 @@
  */
 import { resolve } from 'node:path'
 import type { Agent } from '@deepseek-ai/dsh-agent'
+import { untilAborted } from './abort.ts'
 import type { EngineOutputLine } from './output.ts'
 import { GodotProjectError, resolveGodotProject, type GodotProject } from './project.ts'
 import type { GodotRunRequest, GodotRuntimeKind, GodotRuntimeView } from './types.ts'
@@ -54,6 +55,12 @@ export interface GameEngineLaunch {
    * @returns the lines, or an empty string when the output has none.
    */
   failureOutput(text: string, lines: number): string
+  /**
+   * Find the project's files that changed, came, or went since {@link prepare} got the game ready, which it does not know.
+   * @param signal - cancellation.
+   * @returns the files relative to the project's folder, in name order.
+   */
+  changedFiles(signal: AbortSignal): Promise<readonly string[]>
 }
 
 /** A game that another engine's plugin resolved for a start. */
@@ -130,7 +137,7 @@ export interface FollowedSession {
   /**
    * Find the folder the Session works in, without resuming the Session.
    * @param signal - cancellation.
-   * @returns the absolute folder, or undefined when the Session cannot be read.
+   * @returns the absolute folder, which may be gone, or undefined when the Session cannot be read.
    */
   folder(signal: AbortSignal): Promise<string | undefined>
   /** @returns the runtime of the Session's current or most recent game. */
@@ -217,6 +224,11 @@ export class GameEngines {
     return undefined
   }
 
+  /** Whether every engine that the user builds games with beside Godot is ready. */
+  private othersReady(): boolean {
+    return [...this.providers.values()].every(provider => !provider.offered() || provider.latest().state === 'ready')
+  }
+
   /** The other engine that the user builds games with instead of Godot. */
   private chosenInstead(): GameEngineProvider | undefined {
     return this.offersGodot() ? undefined : [...this.providers.values()].find(provider => provider.offered())
@@ -224,45 +236,59 @@ export class GameEngines {
 
   /**
    * The readiness that a Session's follow stream reports: the engine's whose game the Session runs or ran, else whose
-   * project its folder holds, else, for a folder without a project, the engine's the user builds games with. Its
-   * `view` looks at the folder, as a watched one does again after the engines {@link changed}.
+   * project its folder holds, else, for a folder without a project, the engine's the user builds games with. Watching it
+   * looks at the folder, and again after the engines {@link changed}; a look may take seconds in a folder with many
+   * folders below it. A `view` waits for the look only while an engine that the user builds games with is not ready,
+   * because the Game tab names such an engine; it looks the same for every engine that is ready.
    * @param session - the followed Session.
    * @returns the readiness.
    */
   follow(session: FollowedSession): EngineReadiness {
-    let found: GameEngineProvider | undefined
+    let found = this.chosenInstead()
+    let looked = Promise.resolve()
     const current = (): EngineReadiness => {
       const running = session.running()
       return (running === undefined ? found : this.find(running)) ?? this.godot
     }
-    const view = async (signal: AbortSignal): Promise<GodotRuntimeView> => {
+    const look = async (signal: AbortSignal): Promise<void> => {
       const folder = this.providers.size === 0 ? undefined : await session.folder(signal)
       const owner = folder === undefined ? undefined : await this.projectOwner(folder, undefined, signal)
       found = owner === 'godot' ? undefined : owner ?? this.chosenInstead()
-      return await current().view(signal)
+      // The stream reads the latest view of the engine that it is told of.
+      await current().view(signal)
+      signal.throwIfAborted()
     }
     return {
-      view,
+      view: async (signal) => {
+        if (session.running() === undefined) {
+          const view = await current().view(signal)
+          if (view.state === 'ready' && this.othersReady()) return view
+          await untilAborted(looked, signal)
+        }
+        return await current().view(signal)
+      },
       latest: () => current().latest(),
       watch: (listener) => {
-        let running = session.running()
-        const unwatchSession = session.watch(() => {
-          const next = session.running()
-          if (next === running) return
-          running = next
+        let told = current()
+        const tell = (): void => {
+          const engine = current()
+          if (engine === told) return
+          told = engine
           listener()
-        })
+        }
+        const unwatchSession = session.watch(tell)
         const unwatchGodot = this.godot.watch(listener)
         const stop = new AbortController()
         const follower: Follower = {
           readiness: listener,
           engines: () => {
-            view(stop.signal).then(listener, (error: unknown) => {
+            looked = looked.then(() => look(stop.signal)).then(tell).catch((error: unknown) => {
               // The stream ended, or the folder cannot be read: the stream keeps the engine that it shows.
               void error
             })
           },
         }
+        follower.engines()
         this.followers.add(follower)
         return () => {
           stop.abort()

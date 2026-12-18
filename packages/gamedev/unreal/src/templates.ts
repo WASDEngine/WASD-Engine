@@ -5,11 +5,11 @@
  */
 import { randomBytes } from 'node:crypto'
 import { constants } from 'node:fs'
-import { copyFile, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { dirname, extname, join } from 'node:path'
 import type { UnrealEngine } from './engine.ts'
 import { argumentError, UNREAL_ERROR, UnrealError } from './errors.ts'
-import { exists, listFolder } from './files.ts'
+import { exists, listFolder, moveFolder, removeUnneeded } from './files.ts'
 import { userInstalls } from './own-project.ts'
 import { projectMaps } from './project.ts'
 
@@ -245,9 +245,15 @@ function checkName(name: string): void {
   }
 }
 
-/** Refuse a folder in which a new project would overwrite something or lie inside another project. */
+/**
+ * Refuse a folder in which a new project would overwrite something or lie inside another project. Names count in any
+ * letter case, since most volumes take `content` and `Content` for the same folder.
+ */
 async function checkFolder(folder: string): Promise<void> {
-  const taken = (await listFolder(folder)).find(({ name }) => name.endsWith('.uproject') || PROJECT_ENTRIES.some(entry => entry === name))
+  const taken = (await listFolder(folder)).find(({ name }) => {
+    const lower = name.toLowerCase()
+    return lower.endsWith('.uproject') || PROJECT_ENTRIES.some(entry => entry.toLowerCase() === lower)
+  })
   if (taken !== undefined) {
     throw new UnrealError(`${folder} already holds ${taken.name}, so no new project can go there. Pass another folder.`, UNREAL_ERROR.project)
   }
@@ -333,6 +339,20 @@ async function ignoreGenerated(folder: string): Promise<void> {
   await writeFile(file, `${rules}${rules === '' || rules.endsWith('\n') ? '' : '\n'}${missing.map(name => `${name}/\n`).join('')}`)
 }
 
+/** Move a finished project into its folder; when one of its entries cannot move, the folder gets none of them. */
+async function moveProject(from: string, folder: string): Promise<void> {
+  const moved: string[] = []
+  try {
+    for (const { name } of await listFolder(from)) {
+      await moveFolder(join(from, name), join(folder, name))
+      moved.push(join(folder, name))
+    }
+  } catch (error) {
+    for (const entry of moved) await removeUnneeded(entry)
+    throw error
+  }
+}
+
 /**
  * Create a project.
  * @param engine - the installed engine, whose templates it copies.
@@ -357,7 +377,7 @@ export async function createProject(engine: UnrealEngine, project: NewProject, s
     await writeProject(engine, project, work, signal)
     signal.throwIfAborted()
     await ignoreGenerated(folder)
-    for (const entry of await listFolder(work)) await rename(join(work, entry.name), join(folder, entry.name))
+    await moveProject(work, folder)
   } finally {
     await rm(work, { recursive: true, force: true })
   }

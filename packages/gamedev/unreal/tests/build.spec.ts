@@ -1,4 +1,4 @@
-import { access, readdir, readFile, writeFile } from 'node:fs/promises'
+import { access, mkdir, readdir, readFile, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { compileProject, defaultPackageFolder, packageGame, prepareProject, type BuildHost } from '../src/build.ts'
@@ -6,7 +6,7 @@ import type { OwnBuild } from '../src/engine.ts'
 import { moveFolder } from '../src/files.ts'
 import { readProject, type UnrealProject } from '../src/project.ts'
 import { fakeCommands, installFakeUnreal, type FakeSystem, type FakeUnreal, type FakeUnrealConfig } from './fake-unreal.ts'
-import { going, scratch, writeFiles } from './scratch.ts'
+import { going, scratch, until, writeFiles } from './scratch.ts'
 
 vi.mock(import('../src/files.ts'), async (original) => {
   const files = await original()
@@ -64,7 +64,8 @@ describe('compileProject', () => {
       args: ['GameEditor', name, 'Development', `-project=${code.project.file}`, '-WaitMutex', '-NoHotReload'],
       env: {
         DOTNET_ROOT: join(code.engine.root, 'Engine', 'Binaries', 'ThirdParty', 'DotNet', '10.0.1', dotnet), DOTNET_ROLL_FORWARD: 'Major', DOTNET_gcServer: '0',
-        UBT_EXTRA_ARGS: '-UBADisableRemote -NoHotReloadFromIDE', uebp_LOCAL_ROOT: code.engine.root, ...env,
+        UBT_EXTRA_ARGS: '-UBADisableRemote -NoHotReloadFromIDE', uebp_LOCAL_ROOT: code.engine.root,
+        UE_AGENT_MODE: '1', UE_AGENT_MODE_PARENT: String(process.pid), ...env,
       },
     }])
   })
@@ -105,6 +106,8 @@ describe('packageGame', () => {
     const built = (): Promise<string> => readFile(join(folder, holds, content), 'utf8')
     expect(await packageGame(host, engine, project, { configuration: 'shipping', folder }, going)).toBe(join(folder, start))
     expect(await built()).toBe('Shipping')
+    // The stand-in's app lacks the folder of Unreal's files that a real one has.
+    if (system === 'mac') await mkdir(join(folder, holds, 'Contents', 'UE'))
     await configure({ package: { exitCode: 25, stdout: 'Cook: ERROR: no such map\n' } })
     await expect(packageGame(host, engine, project, { configuration: 'development', folder }, going)).rejects.toMatchObject({
       code: 'UNREAL_BUILD', message: 'Packaging Game failed:\nCook: ERROR: no such map',
@@ -118,6 +121,8 @@ describe('packageGame', () => {
     const [first] = await records()
     expect(first?.args).toEqual(expect.arrayContaining(['BuildCookRun', `-project=${project.file}`, `-platform=${name}`, '-clientconfig=Shipping', '-cook', '-stage', '-pak', '-prereqs']))
     expect(first?.env).toMatchObject({ uebp_LogFolder: expect.stringContaining(join(folder, '.package-')) as string, uebp_FinalLogFolder: first?.env?.uebp_LogFolder })
+    // The editor that cooks the game inherits agent mode, which shows no dialog.
+    expect(first?.env).toMatchObject({ UE_AGENT_MODE: '1', UE_AGENT_MODE_PARENT: String(process.pid) })
   })
 
   it.skipIf(process.platform === 'win32')('packages with WASD Engine\'s own build, without compilers, and puts the game\'s app together', async () => {
@@ -189,11 +194,90 @@ describe('packageGame', () => {
     expect(await readdir(folder)).toEqual(['Game'])
   })
 
+  it('keeps the earlier game when the new one cannot take its place', async () => {
+    const { host, engine, project } = await setUp({}, {}, 'windows')
+    const folder = defaultPackageFolder(project)
+    const package_ = (configuration: 'shipping' | 'development'): Promise<string> => packageGame(host, engine, project, { configuration, folder }, going)
+    const move = vi.mocked(moveFolder).getMockImplementation()!
+    const held = Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' })
+    vi.mocked(moveFolder).mockRejectedValueOnce(held)
+    await expect(package_('shipping')).rejects.toBe(held)
+    expect(await readdir(folder)).toEqual([])
+    await package_('shipping')
+    vi.mocked(moveFolder).mockImplementationOnce(move).mockRejectedValueOnce(held)
+    await expect(package_('development')).rejects.toBe(held)
+    expect(await readdir(folder)).toEqual(['Game'])
+    expect(await readFile(join(folder, 'Game', 'Game.exe'), 'utf8')).toBe('Shipping')
+    // An earlier game that cannot go back either stays in the folder, and the message says where.
+    vi.mocked(moveFolder).mockImplementationOnce(move).mockRejectedValueOnce(held).mockRejectedValueOnce(new Error('EPERM again'))
+    const failure = await package_('development').catch((error: unknown) => error as Error)
+    const [kept = ''] = await readdir(folder)
+    expect(failure).toMatchObject({ code: 'UNREAL_BUILD', message: `EPERM: operation not permitted\nThe game packaged earlier is now in ${join(folder, kept)}.`, cause: held })
+    expect(await readFile(join(folder, kept, 'Game.exe'), 'utf8')).toBe('Shipping')
+  })
+
   it('reports a tool that ends well without a game', async () => {
     const { host, engine, project, folder } = await setUp({ package: { makes: false, stdout: 'nothing to do\n' } })
     await expect(packageGame(host, engine, project, { configuration: 'shipping', folder: join(folder, 'out') }, going)).rejects.toMatchObject({
       code: 'UNREAL_BUILD', message: 'Packaging Game made no game:\nnothing to do',
     })
     await access(join(folder, 'out'))
+  })
+})
+
+describe('the place of a packaged game', () => {
+  type Files = Readonly<Record<string, string>>
+
+  const RACE: Files = { 'Race/Race.uproject': '{}', 'Race/Content/Hero.uasset': 'hero', 'Race/Saved/Race.exe': 'own program' }
+
+  /** Package the project among `files` into `folder`, and return why that is refused before anything starts or changes. */
+  async function refusal(system: FakeSystem, files: Files, folder: string): Promise<string> {
+    const { host, engine, programs, folder: root } = await setUp({}, {}, system)
+    await writeFiles(root, files)
+    await symlink(root, join(root, 'link'), 'dir')
+    const project = await readProject(join(root, Object.keys(files).find(path => path.endsWith('.uproject'))!))
+    const options = { configuration: 'shipping', folder: join(root, folder) } as const
+    const error = await packageGame(host, engine, project, options, going).catch((failure: unknown) => failure as Error)
+    expect(error).toMatchObject({ code: 'UNREAL_ARGUMENT' })
+    expect(await programs()).toEqual([])
+    for (const [path, text] of Object.entries(files)) expect(await readFile(join(root, path), 'utf8')).toBe(text)
+    expect((await readdir(root, { recursive: true })).filter(path => path.includes('.package-'))).toEqual([])
+    return (error as Error).message.replaceAll(root, '<root>')
+  }
+
+  it.each<[string, Files, string, string]>([
+    ['the folder of the project\'s', RACE, '', '<root>/Race builds'],
+    ['a link to that folder', RACE, 'link', '<root>/Race builds'],
+    // With what a packaged game has at its top.
+    ['a folder that holds the project deeper', { 'Race/Game/Race.uproject': '{}', 'Race/tool.exe': '', 'Race/Engine/x.txt': '' }, '', '<root>/Race/Game builds'],
+  ])('is never the project itself: %s', async (_case, files, folder, beside) => {
+    expect(await refusal('windows', files, folder))
+      .toBe(`The game would replace ${join('<root>', folder, 'Race')}, which holds the project itself. Pass another folder, or none for ${beside}.`)
+  })
+
+  it.skipIf(process.platform !== 'darwin')('is never the project itself in another letter case, which a Mac\'s volume ignores', async () => {
+    expect(await refusal('windows', { 'race/Race.uproject': '{}' }, '')).toContain('The game would replace <root>/Race, which holds the project itself.')
+  })
+
+  it.each<[FakeSystem, string, string, Files]>([
+    ['windows', 'a folder of that name', 'Race', { 'builds/Race/notes.txt': 'mine', 'builds/Race/tools/setup.exe': 'mine' }],
+    ['windows', 'a game without Unreal\'s files', 'Race', { 'builds/Race/Race.exe': 'mine' }],
+    ['windows', 'a file', 'Race', { 'builds/Race': 'mine' }],
+    ['mac', 'another application', 'Race.app', { 'builds/Race.app/Contents/MacOS/Race': 'mine' }],
+  ])('is free or holds an earlier game on %s, not %s', async (system, _what, name, files) => {
+    expect(await refusal(system, { ...RACE, ...files }, 'builds'))
+      .toBe(`<root>/builds/${name} is there already and is not a packaged game, so the new game does not replace it. Pass another folder, or move it away.`)
+  })
+
+  it('is looked at again after the build, which takes long', async () => {
+    const { host, engine, project, programs } = await setUp({ package: { delayMs: 300 } }, {}, 'windows')
+    const folder = defaultPackageFolder(project)
+    const refused = expect(packageGame(host, engine, project, { configuration: 'shipping', folder }, going)).rejects.toMatchObject({
+      code: 'UNREAL_ARGUMENT', message: expect.stringContaining('is not a packaged game') as string,
+    })
+    await until(async () => (await programs()).length > 0)
+    await writeFiles(join(folder, 'Game'), { 'notes.txt': 'mine' })
+    await refused
+    expect(await readdir(folder, { recursive: true })).toEqual(['Game', join('Game', 'notes.txt')])
   })
 })

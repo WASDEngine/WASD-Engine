@@ -51,7 +51,12 @@ describe('unrealPlatform', () => {
     })
   })
 
-  it.each([['darwin', 'x64'], ['win32', 'arm64'], ['linux', 'x64']])('knows none for %s on %s', (platform, arch) => {
-    expect(unrealPlatform({ platform, arch, cpu: '', release: '', home: '/home/me', env: {} })).toBeUndefined()
+  it.each([
+    ['an Intel Mac', 'darwin', 'x64', '25.1.0'],
+    ['a Mac with macOS 13', 'darwin', 'arm64', '22.6.0'],
+    ['a Windows PC with an ARM processor', 'win32', 'arm64', '10.0.26100'],
+    ['Linux', 'linux', 'x64', '6.12.0'],
+  ])('knows none for %s', (_computer, platform, arch, release) => {
+    expect(unrealPlatform({ platform, arch, cpu: '', release, home: '/home/me', env: {} })).toBeUndefined()
   })
 })

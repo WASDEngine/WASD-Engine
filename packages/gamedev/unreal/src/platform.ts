@@ -1,6 +1,6 @@
 /**
- * The computers that WASD Engine runs Unreal Engine on, Macs with Apple silicon and Windows PCs with an Intel or AMD
- * processor, and everything in which Unreal Engine differs between them.
+ * The computers that WASD Engine runs Unreal Engine on, Macs with Apple silicon and macOS 14 or later, and Windows PCs
+ * with an Intel or AMD processor, and everything in which Unreal Engine differs between them.
  * @module @deepseek-ai/dsh-unreal/src/platform
  */
 import { join } from 'node:path'
@@ -68,13 +68,18 @@ function launcherFiles(ofUser: string, ofComputer: string): Pick<UnrealPlatform,
   return { launcherLogs: [log, `${log}.prev`], launcherList: join(ofComputer, 'Epic', 'UnrealEngineLauncher', 'LauncherInstalled.dat') }
 }
 
-/** The first release of Darwin, the Mac's kernel, in macOS 15, the first macOS that Unreal's shader model 6 runs on. */
+/** The first release of Darwin, the Mac's kernel, in macOS 14, the first macOS that Unreal Engine runs on. */
+const UNREAL_DARWIN = 23
+
+/** The first release of Darwin in macOS 15, the first macOS that Unreal's shader model 6 runs on. */
 const SHADER_MODEL_6_DARWIN = 24
 
-function mac({ home, cpu, release }: Computer): UnrealPlatform {
+function mac({ home, cpu, release }: Computer): UnrealPlatform | undefined {
+  const darwin = Number.parseInt(release, 10)
+  if (darwin < UNREAL_DARWIN) return undefined
   const data = join(home, 'Library', 'Application Support')
   // Unreal's shader model 6 needs the graphics of an Apple M2 or later; shader model 5 runs on every Mac.
-  const libraries = cpu !== undefined && !/^Apple M1\b/u.test(cpu) && Number.parseInt(release, 10) >= SHADER_MODEL_6_DARWIN
+  const libraries = cpu !== undefined && !/^Apple M1\b/u.test(cpu) && darwin >= SHADER_MODEL_6_DARWIN
   return {
     name: 'Mac',
     editor: 'UnrealEditor-Cmd',

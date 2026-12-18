@@ -31,7 +31,7 @@ import { unrealMcpProvider } from './mcp.ts'
 import { freeBytes, OwnBuildInstaller, systemTar } from './own-build.ts'
 import { sessionPictures } from './pictures.ts'
 import { unrealPlatform } from './platform.ts'
-import { checkMap, findProjectFile, projectLogCategories, resolveProject } from './project.ts'
+import { checkMap, findProjectFile, gameFiles, projectLogCategories, resolveProject } from './project.ts'
 import { unrealPrompt } from './prompt.ts'
 import { engineView, runtimeView } from './views.ts'
 
@@ -63,7 +63,10 @@ export interface Config {
   streamMaxWidth: number
   /** Deadline of a game's or an editor's start, in milliseconds; the first start of a project compiles its shaders. */
   startTimeoutMs: number
-  /** Grace between asking a process to end and ending it, in milliseconds. */
+  /**
+   * Grace between asking a process to end and ending it, in milliseconds. One that ignores the request takes it twice,
+   * which must fit into the few seconds that a closing app waits.
+   */
   stopGraceMs: number
   /** Deadline of one call of the editor's tools, in milliseconds. */
   callTimeoutMs: number
@@ -83,6 +86,9 @@ export interface Config {
 
 const MINUTE = 60_000
 
+/** The random names that a copy of the folder `plugin` has before it gets its own, in the errors of `materializePayload`. */
+const TEMPORARY_COPY = /\.plugin\.[0-9a-f]{16}\.(?:tmp|old)/gu
+
 /** Validated configuration. */
 export const Config: z<Partial<Config> & Pick<Config, 'dataRoot'>, Config> = z.object({
   dataRoot: z.string().required(),
@@ -98,7 +104,7 @@ export const Config: z<Partial<Config> & Pick<Config, 'dataRoot'>, Config> = z.o
   streamFps: z.number().min(1).max(60).default(60),
   streamMaxWidth: z.natural().min(64).max(4096).default(1920),
   startTimeoutMs: z.natural().min(MINUTE).default(20 * MINUTE),
-  stopGraceMs: z.natural().min(1000).default(15_000),
+  stopGraceMs: z.natural().min(1000).default(3000),
   callTimeoutMs: z.natural().min(1000).default(10 * MINUTE),
   editorIdleMs: z.natural().min(1000).default(10 * MINUTE),
   maxEditors: z.natural().min(1).default(2),
@@ -133,9 +139,10 @@ export function apply(ctx: Context, config: Config): void {
     search: { version, root: config.engineRoot },
     dataRoot: config.dataRoot,
     source: () => source ??= materializePayload(plugin, config.dataRoot).catch((error: unknown) => {
-      // The next look copies again, such as once the disk has room.
+      // The next look copies again, such as once the disk has room. A random name in the message would count as a change
+      // at each look, after which everyone who shows the engine looks again.
       source = undefined
-      throw error
+      throw new Error((error as Error).message.replace(TEMPORARY_COPY, 'plugin'), { cause: error })
     }),
     commands,
     buildTimeoutMs: config.buildTimeoutMs,
@@ -205,7 +212,9 @@ export function apply(ctx: Context, config: Config): void {
       startTimeoutMs,
     }, async (cancelled) => {
       await editors.endOutdated(project, cancelled)
+      const files = await gameFiles(project, cancelled)
       await prepareProject(builds, ready.engine, project, cancelled)
+      return files
     })
     return {
       project: { dir: project.dir, name: project.name, ...project.map === undefined ? {} : { mainScene: project.map } },

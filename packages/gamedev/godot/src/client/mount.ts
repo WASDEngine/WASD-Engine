@@ -22,7 +22,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { RemoteResult, TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
 import type { DesktopGameLayerBridge, GodotFollowItem, GodotViewItem } from '../types.ts'
 import { failureOf, type GameFailure } from './actions.ts'
-import { GODOT_CARD_TOOLS, GodotToolCard } from './cards.tsx'
+import { GAME_CARD_TOOLS, GodotToolCard } from './cards.tsx'
 import { nextFrame } from './frames.ts'
 import { GameGuideCard } from './GameGuideCard.tsx'
 import { GameTab, GameTabTitle, type GameTabInjected } from './GameTab.tsx'
@@ -213,7 +213,7 @@ function registerUi(ctx: Context): void {
     name: 'sidebar.right.tab.guide.entry', key: TAB_ID,
   }, GameGuideCard))
   ctx.slots.inject('tool.call.toolview', function* () {
-    for (const key of GODOT_CARD_TOOLS) yield ctx.slots.register({ name: 'tool.call.toolview', key, locale: NS }, GodotToolCard)
+    for (const key of GAME_CARD_TOOLS) yield ctx.slots.register({ name: 'tool.call.toolview', key, locale: NS }, GodotToolCard)
   })
 
   // Playtest, the Play button in the middle of each project's tile while the projects view replaces the conversation.

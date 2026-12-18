@@ -7,6 +7,7 @@ import { deflateRawSync, crc32 } from 'node:zlib'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { DownloadHost } from '../src/download.ts'
 import { ExportTemplateManager, GodotTemplateError, type ExportTemplateSettings } from '../src/export-template.ts'
+import { until } from './helpers.ts'
 
 const ENTRY = 'templates/web_nothreads_release.zip'
 const TEMPLATE = Buffer.from('PK fake web template '.repeat(400))
@@ -220,6 +221,33 @@ describe('ExportTemplateManager', () => {
   ])('reports a server that %s', async (_case, answer, message) => {
     const manager = new ExportTemplateManager(await settings(), rangeServer(Buffer.alloc(0), answer))
     await expect(manager.resolve(signal)).rejects.toThrow(message)
+  })
+
+  it('ends a download with its disposal, which waits until the partial file is removed, and starts none afterwards', async () => {
+    const base = await settings()
+    const server = rangeServer(archive({ [ENTRY]: TEMPLATE }))
+    const manager = new ExportTemplateManager(base, {
+      ...server,
+      fetch: async (url, init) => {
+        const answer = await server.fetch(url, init)
+        // The template's own bytes, the fourth range, arrive in part.
+        return server.requests < 4 ? answer : new Response(new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(new Uint8Array([0x00]))
+            init.signal.addEventListener('abort', () => { controller.error(init.signal.reason) })
+          },
+        }), { status: 206, headers: answer.headers })
+      },
+    })
+    const failure = expect(manager.resolve(signal)).rejects.toThrow('disposed')
+    const folder = join(base.dataRoot, 'templates')
+    await until(async () => (await readdir(folder).catch(() => [])).some(name => name.startsWith('.download-')))
+    await manager.dispose()
+    expect(await readdir(folder)).toEqual([])
+    await failure
+    const { requests } = server
+    await expect(manager.resolve(signal)).rejects.toThrow('disposed')
+    expect(server.requests).toBe(requests)
   })
 
   it('uses a configured template without downloading, and refuses a missing one', async () => {

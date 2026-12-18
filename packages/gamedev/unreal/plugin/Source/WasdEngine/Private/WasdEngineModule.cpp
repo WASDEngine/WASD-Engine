@@ -29,6 +29,8 @@ public:
 			return;
 		}
 		RequestFullSpeed();
+		// The console command ShowLog would open its window.
+		GLogConsole = nullptr;
 		Harness = GIsEditor ? MakeUnique<FWasdEditorHarness>() : MakeGame();
 		if (Harness.IsValid() && Harness->Start(Port, Token))
 		{

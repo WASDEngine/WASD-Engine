@@ -1,13 +1,15 @@
 /** What the plugin offers to agents, to the Game tab, and to the choice of engines, as the user's choice changes. */
-import { mkdir, rename, rm } from 'node:fs/promises'
-import { join } from 'node:path'
+import { chmod, mkdir, rename, rm } from 'node:fs/promises'
+import { basename, dirname, join } from 'node:path'
+import { materializePayload } from '@deepseek-ai/dsh-app-mcp'
 import type { GameEngineId, GameEnginesView } from '@deepseek-ai/dsh-game-engines'
 import type { GodotFollowItem, GodotRuntimeView } from '@deepseek-ai/dsh-godot'
 import { describe, expect, it, vi } from 'vitest'
+import { Config } from '../src/index.ts'
 import { EPIC_TERMS } from '../src/own-build.ts'
 import { unrealPrompt } from '../src/prompt.ts'
 import { text } from './composition.ts'
-import { going, writeFiles } from './scratch.ts'
+import { going, scratch, writeFiles } from './scratch.ts'
 import { studio, type Studio } from './studio.ts'
 
 const TOOLS = ['unreal_project', 'unreal_run', 'unreal_play', 'unreal_logs', 'unreal_stop', 'unreal_tools', 'unreal_edit', 'unreal_python', 'unreal_package']
@@ -38,6 +40,13 @@ function tabViews(made: Studio): () => GodotRuntimeView[] {
   const items = collect<GodotFollowItem>(made, signal => made.ctx.godot.follow(made.agent.id, signal))
   return () => items.flatMap(item => 'runtime' in item ? [item.runtime] : [])
 }
+
+describe('the configuration', () => {
+  it('ends every process within the few seconds that a closing app has', () => {
+    // One that ignores the request to end takes the grace twice.
+    expect(2 * Config({ dataRoot: '/data' }).stopGraceMs).toBeLessThanOrEqual(8000)
+  })
+})
 
 describe('the tools', () => {
   it('exist while the user builds games with Unreal, and go away with the plugin', async () => {
@@ -120,10 +129,29 @@ describe('the choice of engines', () => {
     expect(await made.ctx.gameEngines.installEngine('unreal', going)).toEqual({ id: 'unreal', state: 'ready', version: '5.9.0' })
   })
 
-  it('says that other computers do not run it', async () => {
-    const made = await studio({}, { computer: { platform: 'darwin', arch: 'x64' } })
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('reports the same failure at each look while it cannot write the copy of its plugin\'s source', async () => {
+    const made = await studio({}, { engines: 'godot' })
+    // The folder of the copy is named by the source's content.
+    const digits = basename(dirname(await materializePayload(new URL('../plugin', import.meta.url), await scratch())))
+    const folder = join(made.folder, 'unreal', 'payload', digits)
+    await mkdir(folder, { recursive: true })
+    await chmod(folder, 0o555)
+    const views = engineViews(made)
+    const failed = {
+      id: 'unreal', state: 'failed', version: '5.9',
+      message: `WASD Engine could not look for Unreal Engine: EACCES: permission denied, mkdir '${join(folder, 'plugin')}'`,
+    }
+    await vi.waitFor(() => { expect(views()).toContainEqual(failed) })
+    expect(await made.ctx.gameEngines.installEngine('unreal', going)).toEqual(failed)
+    expect(views()).toEqual(views().map(() => failed))
+    await chmod(folder, 0o755)
+    expect(await made.ctx.gameEngines.installEngine('unreal', going)).toEqual({ id: 'unreal', state: 'ready', version: '5.9.0' })
+  })
+
+  it.each([['Intel', 'x64', '25.1.0'], ['macOS 13', 'arm64', '22.6.0']])('says that a Mac with %s does not run it', async (_mac, arch, release) => {
+    const made = await studio({}, { computer: { platform: 'darwin', arch, release } })
     expect(await made.ctx.gameEngines.installEngine('unreal', going)).toEqual({ id: 'unreal', state: 'unsupported', version: '5.9' })
-    const message = 'WASD Engine runs Unreal Engine on Macs with Apple silicon and on Windows PCs with an Intel or AMD processor.'
+    const message = 'WASD Engine runs Unreal Engine on Macs with Apple silicon and macOS 14 or later, and on Windows PCs with an Intel or AMD processor.'
     expect(text(await made.call('unreal_project', { name: 'Race', template: 'blank' }))).toBe(`Error: ${message}`)
     const views = tabViews(made)
     await vi.waitFor(() => { expect(views().at(-1)).toEqual({ kind: 'unreal', state: 'unsupported', message }) })

@@ -5,16 +5,20 @@
  */
 import { resolve } from 'node:path'
 import type { Agent } from '@deepseek-ai/dsh-agent'
+import { errorMessage, HarnessError } from '@deepseek-ai/dsh-error'
 import type { GodotRunPhase, GodotSession } from '@deepseek-ai/dsh-godot'
 import { ATTACHED_IMAGE_SCHEMA } from '@deepseek-ai/dsh-game-mcp/kit'
 import { defineTool, ToolContextUnavailableError, type ToolDefinition, type ToolRunContext } from '@deepseek-ai/dsh-tools'
 import type { UnrealEditors } from './editor.ts'
-import { argumentError, UnrealError } from './errors.ts'
-import { playedGame, startGame, unrealGame, type GameRuns } from './game.ts'
+import { argumentError } from './errors.ts'
+import { gameFailure, playedGame, startGame, unrealGame, type GameRuns } from './game.ts'
 import type { ReadyUnreal } from './installation.ts'
+import { checkGameArgs } from './launch.ts'
 import { runEngineName } from './own-build.ts'
-import { attachShots, imageBlocks, takeShot, type PictureSurface } from './pictures.ts'
-import { checkSteps, pictureSize, playSteps, STEP_RESULT_SCHEMA, STEP_SCHEMA } from './play.ts'
+import { attachShots, imageBlocks, takeShot, type AttachedImage, type PictureSurface } from './pictures.ts'
+import {
+  checkSteps, describeWait, passTime, pictureSize, playSteps, STEP_RESULT_SCHEMA, STEP_SCHEMA, WAITED_SCHEMA, type StepResult, type Waited,
+} from './play.ts'
 import { checkMap, projectMaps, readProject, type UnrealProject } from './project.ts'
 import { clip, formatGameIssues, GAME_ISSUES_SCHEMA, takeIssues } from './report.ts'
 import { createProject, TEMPLATES, type TemplateName } from './templates.ts'
@@ -103,6 +107,12 @@ function describeStart(started: keyof typeof STARTED | undefined, changed: reado
   return changed.length === 0 ? [] : [`The game still runs without the changes to ${changedList(changed)}.`]
 }
 
+/** How a step went, in words. */
+function stepState({ error, waited }: StepResult): string {
+  if (error !== undefined) return 'failed'
+  return waited?.timedOut === true ? 'timed out' : 'done'
+}
+
 /**
  * The live Agent of a call.
  * @param exec - the call.
@@ -132,8 +142,9 @@ async function onGame<T>(host: UnrealHost, exec: ToolRunContext, body: (agent: A
   } catch (error) {
     exec.signal.throwIfAborted()
     const issues = formatGameIssues(takeIssues(session))
-    if (issues === '' || !(error instanceof UnrealError)) throw error
-    throw new UnrealError(`${error.message}\n\n${issues}`, error.code, { cause: error })
+    if (issues === '') throw error
+    const message = `${errorMessage(error)}\n\n${issues}`
+    throw error instanceof HarnessError ? new HarnessError(message, error.code, { cause: error }) : new Error(message, { cause: error })
   }
 }
 
@@ -144,7 +155,7 @@ async function onGame<T>(host: UnrealHost, exec: ToolRunContext, body: (agent: A
  * @param more - the words for any other number.
  * @returns the number and the words.
  */
-export function counted(count: number, one: string, more: string): string {
+function counted(count: number, one: string, more: string): string {
   return `${count} ${count === 1 ? one : more}`
 }
 
@@ -244,6 +255,7 @@ export function gameTools(host: UnrealHost, surface: PictureSurface): ToolDefini
             height: { type: 'integer', required: true },
             engine: { type: 'string', required: true },
             muted: { type: 'boolean', required: true },
+            waited: WAITED_SCHEMA,
             image: ATTACHED_IMAGE_SCHEMA,
             ...GAME_ISSUES_SCHEMA,
           },
@@ -251,6 +263,7 @@ export function gameTools(host: UnrealHost, surface: PictureSurface): ToolDefini
         render: (_args, value) => [
           ...textBlock(
             `${value.project} runs in ${value.engine}${value.map === undefined ? '' : `, map ${value.map}`}, at ${value.width}x${value.height}${value.muted ? ', muted' : ''}.`,
+            ...describeWait(value.waited),
             formatGameIssues(value),
           ),
           ...imageBlocks(value.image),
@@ -260,6 +273,7 @@ export function gameTools(host: UnrealHost, surface: PictureSurface): ToolDefini
         const { wait = 0, width, height } = args
         if ((width === undefined) !== (height === undefined)) throw argumentError('Give width and height together.')
         if (!(wait >= 0 && wait <= PLAY_SECONDS.fallback)) throw argumentError(`wait must be from 0 to ${PLAY_SECONDS.fallback} seconds.`)
+        checkGameArgs(args.args ?? [])
         const map = args.map === undefined ? undefined : checkMap(args.map)
         return await onGame(host, exec, async (agent, session) => {
           const project = await host.project(agent, args.project, exec.signal)
@@ -273,8 +287,15 @@ export function gameTools(host: UnrealHost, surface: PictureSurface): ToolDefini
             ...args.muted === undefined ? {} : { muted: args.muted },
             ...args.args === undefined ? {} : { args: args.args },
           }, exec.signal)
-          if (wait > 0) await run.wait({ seconds: wait }, exec.signal)
-          const image = keep === undefined ? undefined : await attachShots([await takeShot(run, pictureSize(run), 1, exec.signal)], keep)
+          let waited: Waited | undefined
+          let image: AttachedImage | undefined
+          try {
+            if (wait > 0) waited = await passTime(run, wait, exec.signal)
+            if (keep !== undefined) image = await attachShots([await takeShot(run, pictureSize(run), 1, exec.signal)], keep)
+          } catch (error) {
+            exec.signal.throwIfAborted()
+            throw await gameFailure(run, error)
+          }
           const view = run.view()
           return {
             project: project.name,
@@ -283,6 +304,7 @@ export function gameTools(host: UnrealHost, surface: PictureSurface): ToolDefini
             // Epic's license asks a fork of Unreal Engine to say so where it tells its version.
             engine: runEngineName(ready.engine, run.godotVersion as string),
             muted: view.muted,
+            ...waited === undefined ? {} : { waited },
             ...image === undefined ? {} : { image },
             ...takeIssues(session),
           }
@@ -318,9 +340,10 @@ export function gameTools(host: UnrealHost, surface: PictureSurface): ToolDefini
             [
               ...describeStart(value.started, value.changed),
               ...value.steps.map((step, index) => [
-                `${index + 1}. ${step.label ?? 'Step'}: ${step.error === undefined ? 'done' : 'failed'}${step.shot === undefined ? '' : `, shot ${step.shot}`}`,
+                `${index + 1}. ${step.label ?? 'Step'}: ${stepState(step)}${step.shot === undefined ? '' : `, shot ${step.shot}`}`,
                 ...step.value === undefined ? [] : [`   value ${step.value}`],
                 ...step.printed.map(line => `   | ${line}`),
+                ...describeWait(step.waited).map(line => `   ${line}`),
                 ...step.error === undefined ? [] : [step.error.replace(/^/gmu, '   ')],
               ].join('\n')),
               ...notRun(value.left, 'step'),

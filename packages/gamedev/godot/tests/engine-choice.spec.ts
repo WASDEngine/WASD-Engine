@@ -6,7 +6,7 @@
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { once } from 'node:events'
-import { readFile, rm } from 'node:fs/promises'
+import { mkdir, readdir, readFile, rename, rm, symlink, utimes, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
@@ -137,10 +137,12 @@ interface ReleaseOptions {
   readonly until?: Promise<unknown>
   /** Refuses the archive. */
   readonly refused?: boolean
+  /** The path whose answer does not go on: the archive arrives in part, and the export templates not at all. */
+  readonly stalls?: '/runtime.tar.gz' | '/templates.tpz'
 }
 
 /** Serve a release of Godot's runtime for this computer, whose runner is the fake one, and nothing else. */
-async function release({ until: held, refused = false }: ReleaseOptions = {}) {
+async function release({ until: held, refused = false, stalls }: ReleaseOptions = {}) {
   const files = await scratch('release')
   cleanups.push(() => files.cleanup())
   const path = join(files.root, 'runtime.tar.gz')
@@ -151,10 +153,14 @@ async function release({ until: held, refused = false }: ReleaseOptions = {}) {
   }
   const manifest = { format: 1, version: '4.8-wasd.2', godot: '4.8-stable', artifacts: { [COMPUTER]: artifact } }
   const requests: string[] = []
+  const abandoned: string[] = []
   const server = createServer((request, response) => {
     requests.push(request.url ?? '')
+    response.on('close', () => { if (!response.writableEnded) abandoned.push(request.url ?? '') })
     if (request.url === '/manifest.json') response.end(JSON.stringify(manifest))
-    else if (request.url === '/runtime.tar.gz' && !refused) void Promise.resolve(held).then(() => { response.end(archive) })
+    else if (request.url === stalls) {
+      if (stalls === '/runtime.tar.gz') response.write(archive.subarray(0, 100))
+    } else if (request.url === '/runtime.tar.gz' && !refused) void Promise.resolve(held).then(() => { response.end(archive) })
     else response.writeHead(404).end()
   })
   server.listen(0, '127.0.0.1')
@@ -168,6 +174,8 @@ async function release({ until: held, refused = false }: ReleaseOptions = {}) {
   const origin = `http://127.0.0.1:${String(address.port)}`
   return {
     requests,
+    /** The requests that the plugin gave up before their answer ended. */
+    abandoned,
     config: {
       runnerPath: '', libgodotPath: '', runtimeManifestUrl: `${origin}/manifest.json`, runtimeManifestSha256: '', runtimePlatforms: [COMPUTER],
       webTemplateArchiveUrl: `${origin}/templates.tpz`,
@@ -253,6 +261,49 @@ posix('the installation of a Godot that the user chooses', () => {
   })
 })
 
+posix('the downloads of the plugin', () => {
+  it('end with it, which waits until their partial files are removed', async () => {
+    const { abandoned, config } = await release({ stalls: '/runtime.tar.gz' })
+    const c = await chosen(['godot'], config)
+    const folder = join(c.dir.root, 'data', 'runtime')
+    const installing = c.choice.godot?.install(signal)
+    await until(async () => (await readdir(folder).catch(() => [])).length === 1)
+    await c.unload()
+    expect(await readdir(folder)).toEqual([])
+    expect(await installing).toMatchObject({ id: 'godot', state: 'failed' })
+    await until(() => abandoned.includes('/runtime.tar.gz'))
+  })
+
+  it('end with it also after the installation, and the plugin warns about nothing that it ended', async () => {
+    const { requests, abandoned, config } = await release({ stalls: '/templates.tpz' })
+    const c = await chosen(['godot'], config)
+    expect(await c.choice.godot?.install(signal)).toEqual(DOWNLOADED)
+    await until(() => requests.includes('/templates.tpz'))
+    await c.unload()
+    await until(() => abandoned.includes('/templates.tpz'))
+    expect(warnings(c)).toEqual([])
+  })
+
+  it('that were cut off leave files, which its next start a day later removes', async () => {
+    const dir = await scratch('downloads')
+    cleanups.push(() => dir.cleanup())
+    const folders = ['runtime', 'templates'].map(folder => join(dir.root, folder))
+    const yesterday = new Date(Date.now() - 25 * 60 * 60 * 1000)
+    for (const folder of folders) {
+      await mkdir(join(folder, '.staging-old', 'files'), { recursive: true })
+      for (const name of ['.download-new', '.download-old', 'finished']) await writeFile(join(folder, name), '')
+      for (const name of ['.download-old', '.staging-old', 'finished']) await utimes(join(folder, name), yesterday, yesterday)
+      // It stands for a file that another Host deletes meanwhile, which cannot be read.
+      await symlink('nowhere', join(folder, '.download-gone'))
+    }
+    await composed({ config: { dataRoot: dir.root } })
+    // A recent one may belong to another Host that downloads right now.
+    await vi.waitFor(async () => {
+      for (const folder of folders) expect((await readdir(folder)).sort()).toEqual(['.download-gone', '.download-new', 'finished'])
+    })
+  })
+})
+
 posix('a game while Godot is not there', () => {
   it('waits for the download of a Godot that the user chose, as does an import', async () => {
     const held = Promise.withResolvers<undefined>()
@@ -308,14 +359,23 @@ posix('a game while Godot is not there', () => {
   })
 })
 
-/** The runtime view that a follow stream of a Session starts with. */
-async function shown(c: Composition, sessionId: SessionId, followed: AbortSignal = signal): Promise<GodotRuntimeView> {
+/** The snapshot that a follow stream of a Session starts with. */
+async function snapshot(c: Composition, sessionId: SessionId, followed: AbortSignal = signal): Promise<Extract<GodotFollowItem, { type: 'snapshot' }>> {
   const stream = c.godot.follow(sessionId, followed)[Symbol.asyncIterator]()
   const first = await stream.next()
   await stream.return?.()
   if (first.done === true || first.value.type !== 'snapshot') throw new Error('expected a snapshot')
-  return first.value.runtime
+  return first.value
 }
+
+/** The runtime view that a follow stream of a Session starts with. */
+async function shown(c: Composition, sessionId: SessionId, followed: AbortSignal = signal): Promise<GodotRuntimeView> {
+  return (await snapshot(c, sessionId, followed)).runtime
+}
+
+/** Configuration of a Host that has no Godot, whose streams look at the folder before their snapshot. */
+const WITHOUT_GODOT = { runnerPath: '', libgodotPath: '', runtimePlatforms: [COMPUTER] }
+const UNREAL_MISSING: GodotRuntimeView = { kind: 'unreal', state: 'missing' }
 
 posix('the engine that the Game tab shows', () => {
   it('is the one that the user builds games with where the Session\'s folder holds no project, also after another choice', async () => {
@@ -339,13 +399,33 @@ posix('the engine that the Game tab shows', () => {
     await followed
   })
 
-  it('comes from the folder of a Session without a live Agent, which is not resumed', async () => {
+  it('is the one that the user builds games with for a Session whose folder is gone, which stays where it is', async () => {
+    const c = await chosen(['unreal'])
+    const engine = new FakeEngine(c.dir.fakeGodot, join(c.dir.root, 'work'))
+    engine.current = UNREAL_MISSING
+    c.godot.registerEngine(engine)
+    await rm(join(c.dir.root, 'work'), { recursive: true })
+    const ensure = vi.spyOn(c.ctx.workingDirectory, 'ensure').mockRejectedValue(new Error('working-directory: directory does not exist'))
+    expect(await shown(c, OWNER)).toEqual(UNREAL_MISSING)
+    expect(ensure.mock.calls.length).toBe(0)
+  })
+
+  it('is the one of the game that runs while the Session\'s folder goes away', async () => {
     const c = await composed()
+    c.godot.registerEngine(new FakeEngine(c.dir.fakeGodot, join(c.dir.root, 'work')))
+    const { runId } = await c.godot.run(OWNER, {}, signal)
+    await rename(join(c.dir.root, 'work'), join(c.dir.root, 'renamed'))
+    vi.spyOn(c.ctx.workingDirectory, 'ensure').mockRejectedValue(new Error('working-directory: directory does not exist'))
+    expect(await snapshot(c, OWNER)).toMatchObject({ run: { runId, runtime: 'libgodot' }, runtime: { kind: 'libgodot', state: 'ready' } })
+  })
+
+  it('comes from the folder of a Session without a live Agent, which is not resumed', async () => {
+    const c = await composed({ config: WITHOUT_GODOT })
     const elsewhere = await writeEngineProject(join(c.dir.root, 'elsewhere'))
     c.godot.registerEngine(new FakeEngine(c.dir.fakeGodot, elsewhere))
     const cold = SessionId('cold')
     // This Host reads no Sessions, so the tab shows Godot, which the user builds games with.
-    expect(await shown(c, cold)).toMatchObject({ kind: 'libgodot' })
+    expect(await shown(c, cold)).toMatchObject({ state: 'missing' })
     const observation = {
       header: {} as { cwd?: string }, projections: undefined as { values: { workingDirectory: string | null } } | undefined,
     }
@@ -353,30 +433,39 @@ posix('the engine that the Game tab shows', () => {
     const observeSession = vi.fn(async () => ({ ...observation, [Symbol.dispose]: released }))
     c.ctx.provide('sessionQuery', { observeSession } as never)
     // The default folder holds a Godot project, and the folder that a Session was created in another engine's.
-    expect(await shown(c, cold)).toMatchObject({ kind: 'libgodot' })
+    expect(await shown(c, cold)).toMatchObject({ state: 'missing' })
     observation.header = { cwd: elsewhere }
     expect(await shown(c, cold)).toEqual(ENGINE_READY)
     observation.projections = { values: { workingDirectory: null } }
     expect(await shown(c, cold)).toEqual(ENGINE_READY)
     // A folder that the Session moved to comes before the one that it was created in.
     observation.projections = { values: { workingDirectory: c.project } }
-    expect(await shown(c, cold)).toMatchObject({ kind: 'libgodot' })
-    expect(observeSession.mock.calls).toEqual(Array.from({ length: 4 }, () => [cold, { signal }]))
+    expect(await shown(c, cold)).toMatchObject({ state: 'missing' })
+    expect(observeSession.mock.calls).toEqual(Array.from({ length: 4 }, () => [cold, { signal: expect.any(AbortSignal) as AbortSignal }]))
     expect(released).toHaveBeenCalledTimes(4)
     expect(c.sessionController.resumed).toEqual([])
   })
 
   it('is the one that the user builds games with for a Session that cannot be read, unless the stream ended', async () => {
     const c = await chosen(['unreal'])
-    c.godot.registerEngine(new FakeEngine(c.dir.fakeGodot, join(c.dir.root, 'work')))
-    const controller = new AbortController()
+    const engine = new FakeEngine(c.dir.fakeGodot, join(c.dir.root, 'work'))
+    engine.current = UNREAL_MISSING
+    c.godot.registerEngine(engine)
+    const reads: AbortSignal[] = []
+    const held = SessionId('held')
     c.ctx.provide('sessionQuery', {
-      observeSession: async (_sessionId: SessionId, options: { readonly signal: AbortSignal }) => {
-        if (options.signal === controller.signal) controller.abort(new Error('the tab closed'))
+      observeSession: async (sessionId: SessionId, options: { readonly signal: AbortSignal }) => {
+        reads.push(options.signal)
+        if (sessionId === held) await once(options.signal, 'abort')
         throw new Error('the Session has no log yet')
       },
     } as never)
-    expect(await shown(c, SessionId('new'))).toEqual(ENGINE_READY)
-    await expect(shown(c, SessionId('new'), controller.signal)).rejects.toThrow('the tab closed')
+    expect(await shown(c, SessionId('new'))).toEqual(UNREAL_MISSING)
+    const controller = new AbortController()
+    const left = shown(c, held, controller.signal)
+    await until(() => reads.length === 2)
+    controller.abort(new Error('the tab closed'))
+    await expect(left).rejects.toThrow('the tab closed')
+    expect(reads[1]?.aborted).toBe(true)
   })
 })

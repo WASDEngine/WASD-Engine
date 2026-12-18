@@ -177,7 +177,7 @@ profile patch 按 id 覆盖该行。把下面的条目加入 `$DSH_HOME/profiles
 
 无法访问服务器、连接中断、两分钟内没有收到任何内容，或服务器以 HTTP 408、429、500 及以上的状态应答时，下载会在一秒后再进行一次。在 `runtimePlatforms` 未列出的电脑上（例如 Intel Mac），安装不会下载任何内容，“游戏”标签页会说明 Godot 不支持这台电脑。
 
-安装期间，每个“游戏”标签页都会显示带百分比的“正在下载 Godot”，随后显示“正在校验 Godot”和“正在解压 Godot”。第二个请求会加入正在进行的安装；关闭标签页只会停止它的等待，卸载插件则会取消安装。无论成功还是失败，下载文件和暂存文件都会被删除；失败时会显示原因：manifest 无法访问或其 HTTP 状态、manifest 的 SHA-256 与锁定值不符、manifest 无效或属于其他版本、没有对应平台的构建、下载出错、大小或 SHA-256 不匹配，或归档中缺少运行时文件。`wasdengine/libgodot/build.sh --install <dataRoot>` 会把本地构建安装到同一位置。
+安装期间，每个“游戏”标签页都会显示带百分比的“正在下载 Godot”，随后显示“正在校验 Godot”和“正在解压 Godot”。第二个请求会加入正在进行的安装；关闭标签页只会停止它的等待，卸载插件（例如退出应用时）则会取消安装。无论成功、失败还是取消，下载文件和暂存文件都会被删除；失败时会显示原因：manifest 无法访问或其 HTTP 状态、manifest 的 SHA-256 与锁定值不符、manifest 无效或属于其他版本、没有对应平台的构建、下载出错、大小或 SHA-256 不匹配，或归档中缺少运行时文件。`wasdengine/libgodot/build.sh --install <dataRoot>` 会把本地构建安装到同一位置。
 
 <a id="game-runs"></a>
 ### 游戏运行
@@ -459,12 +459,13 @@ iOS 导出写出一个以游戏名中的 ASCII 字母和数字命名的 Xcode �
 | `argv(port, token)`、`env` | 游戏的命令行，以及在宿主的环境变量之上设置的环境变量 |
 | `parseOutput(text, stream)` | 把 harness 没有发送的进程输出转换为日志条目 |
 | `failureOutput(text, lines)` | 引用进程输出中说明启动为何失败或游戏为何崩溃的行 |
+| `changedFiles(signal)` | 列出自 `prepare` 让游戏做好准备以来项目中被更改、新增或删除的文件 |
 
 游戏连接到 `127.0.0.1` 的 `port`，出示 `token`，并使用 [harness 协议](../../../docs/subsystems/gamedev.zh.md#harness-protocol)。`open` 以 `HarnessError` 失败，`prepare` 以任意错误失败，其消息说明原因；`install` 则返回带 `message` 的 `failed` 视图；“游戏”标签页会显示这些消息。
 
-该引擎自己的工具用 `ctx.godot.startGame(agent, kind, request, signal)` 启动游戏：它重启 Session 的游戏，并在其运行或结束后返回这次运行；用 `ctx.godot.stopGame(agent)` 停止游戏；并从 `ctx.godot.session(agent)` 读取这次运行、其日志，以及尚未有结果报告过的错误。对 `godot_*` 工具来说，其他引擎的游戏不算游戏，它们也不报告其错误。
+该引擎自己的工具用 `ctx.godot.startGame(agent, kind, request, signal)` 启动游戏：它重启 Session 的游戏，并在其运行或结束后返回这次运行；用 `ctx.godot.stopGame(agent)` 停止游戏；并从 `ctx.godot.session(agent)` 读取这次运行、其日志，以及尚未有结果报告过的错误；这次运行的 `engineLaunch` 就是它启动时所用的 `launch`，工具通过其中的 `changedFiles` 得知游戏是否已过时。对 `godot_*` 工具来说，其他引擎的游戏不算游戏，它们也不报告其错误。
 
-Session 的文件夹决定 **运行** 启动哪个引擎，以及“游戏”标签页显示哪个引擎的就绪程度：文件夹中有 Godot 项目时为 Godot，否则为其中项目所属的引擎。文件夹中没有项目时，标签页显示用户选择的某个引擎；Session 运行过游戏之后，标签页显示其最近一个游戏的引擎。其他引擎缺少内容时，标签页写明该引擎，并请用户查看「设置 › 通用」；安装失败后，**重试** 会调用该引擎的 `install`。
+Session 的文件夹决定 **运行** 启动哪个引擎，以及“游戏”标签页显示哪个引擎的就绪程度：文件夹中有 Godot 项目时为 Godot，否则为其中项目所属的引擎。文件夹中没有项目，或文件夹已不存在（例如位于未连接的磁盘上）时，标签页显示用户选择的某个引擎；Session 运行过游戏之后，标签页显示其最近一个游戏的引擎。在包含许多子文件夹的文件夹中查找项目可能需要数秒：用户选择的引擎全部就绪时，标签页立即显示其状态，找到项目后再改为显示项目所属的引擎；否则标签页会等待查找结束，以免写明项目并不需要的引擎。其他引擎缺少内容时，标签页写明该引擎，并请用户查看「设置 › 通用」；安装失败后，**重试** 会调用该引擎的 `install`。
 
 ### 项目中的 Blender 文件
 
@@ -477,11 +478,11 @@ Godot 的 Blender 场景导入器通过运行编辑器设置所指定的 Blender
 |---|---|---|
 | `payload/<hash>/wasd_harness.gd`、`payload/<hash>/wasd_check.gd` | harness 与检查脚本在 Desktop 应用归档之外的副本；`<hash>` 是脚本 SHA-256 的前 16 位十六进制数字 | 脚本不变时复用；旧版本保留 |
 | `runtime/<runtimeVersion>/` | 托管运行时：runner、LibGodot 库和 `runtime.json` | 保留；新的 `runtimeVersion` 会安装在它旁边，随后删除由安装下载的旧版本 |
-| `runtime/.download-<id>.tar.gz`、`runtime/.staging-<id>/`、`runtime/.older-<id>/`、`runtime/<runtimeVersion>.lock` | 进行中安装的归档、解压出的文件、正在删除的旧版本和写入锁 | 安装结束时删除；中断的安装留下的内容由至少一天后结束的安装删除 |
+| `runtime/.download-<id>.tar.gz`、`runtime/.staging-<id>/`、`runtime/.older-<id>/`、`runtime/<runtimeVersion>.lock` | 进行中安装的归档、解压出的文件、正在删除的旧版本和写入锁 | 安装结束时删除；中断的安装（例如应用被强制退出时）留下的内容满一天后，在插件下次启动或下次安装时删除 |
 | `templates/<sha256>.zip`、`templates/<sha256>.exe`、`templates/<sha256>.x86_64`、`templates/<sha256>.apk` | 下载的 Web、macOS、iOS、Windows、Linux 服务器和 Android 导出模板，各自以其固定的 SHA-256 命名 | 保留；新的 SHA-256 会在旁边另行下载 |
 | `android/release.keystore`、`android/release-key.json` | 为每个 Android 构建签名的密钥及其别名和密码，只有用户本人可读 | 保留：删除后下一次 Android 导出会生成新密钥，已安装的应用将无法更新为它的构建 |
 | `android/release.keystore.lock` | Android 导出生成密钥期间的写入锁 | 密钥生成后删除 |
-| `templates/.download-<id>.<ext>`、`templates/<sha256>.<ext>.lock` | 进行中的模板下载及其写入锁 | 下载结束时删除 |
+| `templates/.download-<id>.<ext>`、`templates/<sha256>.<ext>.lock` | 进行中的模板下载及其写入锁 | 下载结束时删除，卸载插件会取消下载；中断的下载留下的内容满一天后，在插件下次启动时删除 |
 | `export-restore/<digest>.json` | 进行中导出的恢复记录：项目的 `export_presets.cfg`（以及桌面版或移动端导出的 `project.godot` 设置）原来的内容，以及导出写入的内容；`<digest>` 对应项目文件夹 | 导出恢复文件后删除；中断的导出留下的记录在插件下次启动或该项目下次导出时重放并删除 |
 
 插件不会在 `dataRoot` 下写入其他内容；截图进入附件存储，导出写入调用方指定的文件夹，Android 导出的临时主文件夹位于系统临时文件夹中。

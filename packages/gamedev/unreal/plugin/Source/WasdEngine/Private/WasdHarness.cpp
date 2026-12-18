@@ -1,8 +1,8 @@
 #include "WasdHarness.h"
 
 #include "Engine/Engine.h"
+#include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
-#include "GameFramework/PlayerController.h"
 #include "HAL/PlatformMisc.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
@@ -82,6 +82,7 @@ void FWasdHarness::SayHello()
 bool FWasdHarness::TickFrame(float)
 {
 	const double Now = FPlatformTime::Seconds();
+	const double Busy = Now - LastFrame - BusySeconds;
 	LastFrame = Now;
 	LastFrameNumber = GFrameCounter;
 	Logs->ProjectRuns();
@@ -104,6 +105,11 @@ bool FWasdHarness::TickFrame(float)
 		// Getting ready may have taken long, which no sign of life needs to excuse any more.
 		LastFrame = FPlatformTime::Seconds();
 		SayHello();
+	}
+	// Before the requests that arrive now, which have spent no time yet.
+	if (Busy > 0)
+	{
+		Spare(Busy);
 	}
 	while (const TSharedPtr<FJsonObject> Message = Connection.Receive())
 	{
@@ -162,10 +168,10 @@ void FWasdHarness::Evaluate(const int64 Id, const FJsonObject& Message)
 		FStringOutputDevice Printed;
 		Printed.SetAutoEmitLineTerminator(true);
 		Logs->BeginCapture();
-		APlayerController* Player = World == nullptr || !World->IsGameWorld() ? nullptr : GEngine->GetFirstLocalPlayerController(World);
-		const bool bKnown = Player != nullptr ? Player->GetLocalPlayer() != nullptr && GEngine->Exec(World, *Source, Printed) : GEngine->Exec(World, *Source, Printed);
-		// Functions that Blueprints and C++ mark Exec belong to the player, its pawn, the cheat manager, the game mode, and the HUD.
-		const bool bAnswered = bKnown || (Player != nullptr && Player->ProcessConsoleExec(*Source, Printed, Player->GetPawn()));
+		// The player passes a command on to the viewport, the game instance, and the engine, and then to the functions that
+		// Blueprints and C++ mark Exec: the controller's, the pawn's, the HUD's, the game mode's, and the cheat manager's.
+		ULocalPlayer* Player = World == nullptr || !World->IsGameWorld() ? nullptr : GEngine->GetFirstGamePlayer(World);
+		const bool bAnswered = Player != nullptr ? Player->Exec(World, *Source, Printed) : GEngine->Exec(World, *Source, Printed);
 		TArray<FString> Output;
 		Printed.ParseIntoArrayLines(Output);
 		Output.Append(Logs->EndCapture());

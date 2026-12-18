@@ -40,6 +40,9 @@ protected:
 	/** Run once per frame from then on, after the messages that arrived. */
 	virtual void Tick(double Now) = 0;
 
+	/** Give the requests that wait more time: the part of one frame that was so long that the app heard of it as busy. */
+	virtual void Spare(double) {}
+
 	/** Answer a request of this role. @return whether it knows the type. */
 	virtual bool Handle(const FString& Type, int64 Id, const TSharedRef<FJsonObject>& Message) = 0;
 

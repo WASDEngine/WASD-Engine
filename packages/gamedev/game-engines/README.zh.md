@@ -77,7 +77,7 @@ Unreal Engine 卡片显示 Epic 的黑色 Unreal Engine 图标，即 Epic [Brand
 | `missing`，需要 `engine` | 应安装哪个版本的 Unreal Engine | 打开 Epic Games 的[下载页面](https://www.unrealengine.com/download) |
 | `missing`，需要 `xcode` | 安装 Xcode 并打开一次 | 打开 App Store 中的 Xcode 页面 |
 | `missing`，需要 `visualStudio` | 安装或更新 Visual Studio，以及需要它的哪些部分 | 打开 Visual Studio 的[下载页面](https://visualstudio.microsoft.com/downloads/) |
-| `missing`，需要 `agreement` | WASD Engine 会安装它自己的引擎构建版本，这是独立于 Epic Games 维护的分支；已知时写明下载多少；以及许可条款也适用于用户的游戏 | 阅读 `terms` 链接的许可条款，并点击**接受并安装**，它以许可条款的版本调用 `gameEngines/acceptTerms` |
+| `missing`，需要 `agreement` | WASD Engine 会安装它自己的引擎构建版本，这是独立于 Epic Games 维护的分支；已知时写明下载多少；以及许可条款也适用于用户的游戏 | 阅读 `terms` 链接的许可条款，并点击**接受并安装**，它以许可条款的版本调用 `gameEngines/acceptTerms`；Host 拒绝时，引擎的状态会说明原因，直到用户再次接受 |
 | `installing` | 安装正在做什么；下载大小已知时还有百分比和进度条 | — |
 | `ready` | 已安装的版本；对带有 `terms` 的引擎，还写明它是 WASD Engine 自己的构建版本，一个独立于 Epic Games 维护的分支 | 阅读许可条款 |
 | `failed` | 安装停止的原因 | 重试 |
@@ -122,7 +122,7 @@ Unreal Engine 卡片显示 Epic 的黑色 Unreal Engine 图标，即 Epic [Brand
 
 选择保存在 `engines` 中，它是该行配置的 volatile 字段。`choose` 通过 Settings 服务写入它，随后 Loader 在正在运行的插件中更新它，插件便通知它的跟随者、发出 `game-engines/changed`，并安装缺失的所选引擎。在 profile patch 中手工更改时过程相同。插件停止时，它的跟随流和它对安装的等待随之结束；安装本身属于引擎的插件。
 
-浏览器部分挂载 `gameEngines` Remote，并在 Peer 可以调用 `gameEngines/follow` 期间注册引导步骤和设置行。两者读取同一个 model，它只在其中之一显示时才跟随 Host。用户的选择立即显示，并按先后顺序保存；在 Host 的视图包含该选择之前，model 一直显示它；Host 拒绝时，model 恢复显示 Host 的选择，并给出一条消息。
+浏览器部分挂载 `gameEngines` Remote，并在 Peer 可以调用 `gameEngines/follow` 期间注册引导步骤和设置行。两者读取同一个 model，它只在其中之一显示时才跟随 Host。用户的选择立即显示，并按先后顺序保存；在 Host 的视图包含该选择之前，model 一直显示它；Host 拒绝时，model 恢复显示 Host 的选择，并给出一条消息。Host 拒绝用户接受许可条款时，它的视图不说明原因，因此 model 保存该原因，直到用户再次接受或引擎开始安装。
 
 | 文件 | 作用 |
 |---|---|

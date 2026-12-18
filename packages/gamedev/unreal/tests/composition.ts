@@ -3,6 +3,8 @@
  * the choice of engines, and the Unreal plugin.
  */
 import { mkdir } from 'node:fs/promises'
+import { syncBuiltinESMExports } from 'node:module'
+import os from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry, { type Agent, type Model } from '@deepseek-ai/dsh-agent'
@@ -19,6 +21,7 @@ import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import ToolRuntime, { type ToolExecutionResult } from '@deepseek-ai/dsh-tools'
 import TypertRegistry from '@deepseek-ai/dsh-typert-registry'
+import { onTestFinished, vi } from 'vitest'
 import * as Unreal from '../src/index.ts'
 import { onComputer, type SeenComputer } from './fake-unreal.ts'
 
@@ -38,8 +41,8 @@ export interface CompositionOptions {
   readonly attachments?: boolean
   /** The subprocess service. Default: the computer's own. */
   readonly runtime?: typeof LocalSubprocessRuntime
-  /** The computer that the Unreal plugin sees. Default: the real one. */
-  readonly computer?: SeenComputer
+  /** The computer that the Unreal plugin sees, and the release of its system's kernel. Default: the real one. */
+  readonly computer?: SeenComputer & { readonly release: string }
 }
 
 /** A running composition owned by one spec. */
@@ -74,6 +77,23 @@ export async function liveAgent(ctx: Context, vision: boolean, id = SessionId('u
   }
   await ctx.agents.register(agent)
   return agent
+}
+
+/**
+ * Let the plugin see another release of the system's kernel until the running test ends, or until the result is called.
+ * @param release - the release.
+ * @returns a function that shows the real one again.
+ */
+export function onRelease(release: string): () => void {
+  const seen = vi.spyOn(os, 'release').mockReturnValue(release)
+  // Only this carries the change to modules that import the function by name.
+  syncBuiltinESMExports()
+  const leave = (): void => {
+    seen.mockRestore()
+    syncBuiltinESMExports()
+  }
+  onTestFinished(leave)
+  return leave
 }
 
 /**
@@ -115,10 +135,10 @@ export async function compose(options: CompositionOptions): Promise<Composition>
     dataRoot: join(root, 'godot'), minAvailableMemoryBytes: 0, runMemoryBytes: 0, runCores: 0, scriptMemoryBytes: 0, scriptCores: 0, ...options.godot,
   }))
   // The plugin looks at the computer as it starts; the services that run its programs stay on the real one.
-  const leave = options.computer === undefined ? undefined : onComputer(options.computer)
+  const leave = options.computer === undefined ? [] : [onComputer(options.computer), onRelease(options.computer.release)]
   const fiber = ctx.plugin(Unreal, Unreal.Config({ dataRoot: join(root, 'unreal'), ...options.config }))
   await fiber
-  leave?.()
+  for (const show of leave) show()
   return {
     ctx, work, images, agent: await liveAgent(ctx, vision),
     unload: () => fiber.dispose(),

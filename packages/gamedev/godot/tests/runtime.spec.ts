@@ -13,7 +13,7 @@ import {
   type RuntimeHost, type RuntimeSettings,
 } from '../src/runtime.ts'
 import type { GodotRuntimeView } from '../src/types.ts'
-import { subprocessFixture, type SubprocessFixture } from './helpers.ts'
+import { subprocessFixture, until, type SubprocessFixture } from './helpers.ts'
 
 const posix = process.platform === 'win32' ? describe.skip : describe
 const signal = new AbortController().signal
@@ -432,9 +432,36 @@ posix('managed install', () => {
     const { manifestUrl } = await release()
     const manager = await installer(manifestUrl)
     const pending = manager.install(signal)
-    manager.dispose()
+    await manager.dispose()
     expect(await pending).toEqual({ state: 'failed', message: 'The Godot runtime install was cancelled.' })
     expect(() => manager.install(signal)).toThrow('disposed')
+  })
+
+  it.each<[step: string, partial: string, overrides: Partial<RuntimeHost>]>([
+    ['downloads', '.download-', {
+      fetch: async (url, init) => url.endsWith('.json') ? await fetch(url, init) : new Response(new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new Uint8Array(1024))
+          init.signal.addEventListener('abort', () => { controller.error(init.signal.reason) })
+        },
+      })),
+    }],
+    ['extracts', '.staging-', {
+      extract: async (_archive, destination, stop) => {
+        await writeFile(join(destination, 'godot_runner'), 'a part')
+        if (!stop.aborted) await once(stop, 'abort')
+        stop.throwIfAborted()
+      },
+    }],
+  ])('ends an install that %s with its disposal, which waits until the partial files are removed', async (_step, partial, overrides) => {
+    const { manifestUrl } = await release()
+    const manager = await installer(manifestUrl, [], overrides)
+    const folder = join(root, 'data', 'runtime')
+    const pending = manager.install(signal)
+    await until(async () => (await readdir(folder).catch(() => [])).some(name => name.startsWith(partial)))
+    await manager.dispose()
+    expect(await readdir(folder)).toEqual([])
+    expect(await pending).toMatchObject({ state: 'failed' })
   })
 
   it('installs Windows builds without changing file modes', async () => {

@@ -12,7 +12,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { OnboardingSettings } from '@deepseek-ai/dsh-client-ui-settings-account/client'
 import type {} from '@deepseek-ai/dsh-game-engines/remote'
 import type { TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
-import type { GameEngineId, GameEnginesView } from '../types.ts'
+import type { GameEnginesView } from '../types.ts'
 import { EnginesRow } from './EnginesRow.tsx'
 import { EnginesStep, type EnginesInjected } from './EnginesStep.tsx'
 import { de, en, es, fr, ja, NS, pt, ru, zh } from './locales.ts'
@@ -32,21 +32,26 @@ interface EnginesSettings {
   engines?: string | null
 }
 
+/** What the Host answers to a call: that it did it, or why it did not. */
+type RemoteAnswer = { readonly ok: true } | { readonly ok: false; readonly error: { readonly message: string } }
+
 /** Order of the row in Settings › General: after the language and theme rows, before the usage reports (91). */
 const SETTINGS_ORDER = 80
 
 function registerUi(ctx: Context): void {
   ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'game-engines: dictionaries')
   const remote = ctx.remote.gameEngines
-  const choose = async (engines: readonly GameEngineId[]): Promise<boolean> => {
+  /** Call the Host, and log a call that it refused or that was lost. @returns why it failed, or undefined. */
+  const attempt = async (what: string, call: () => Promise<RemoteAnswer>): Promise<string | undefined> => {
     try {
-      const result = await remote.choose([...engines])
-      if (result.ok) return true
-      ctx.logger.warn('game-engines: saving the choice failed', result.error.message)
+      const answer = await call()
+      if (answer.ok) return undefined
+      ctx.logger.warn(`game-engines: ${what} failed`, answer.error.message)
+      return answer.error.message
     } catch (error) {
-      ctx.logger.warn('game-engines: saving the choice failed', error)
+      ctx.logger.warn(`game-engines: ${what} failed`, error)
+      return (error as Error).message
     }
-    return false
   }
   ctx.remoteAccess.whenAccess('gameEngines/follow', function* () {
     const model = createEnginesModel({
@@ -55,19 +60,16 @@ function registerUi(ctx: Context): void {
         open: signal => remote.follow(signal),
         ended: () => new Error('the game engines stream ended'),
       }),
-      choose,
+      choose: async engines => await attempt('saving the choice', () => remote.choose([...engines])) === undefined,
+      accept: async (engine, version) => await attempt('accepting the license of an engine', () => remote.acceptTerms(engine, version)),
     })
     yield () => { model.close() }
     const injected = (): EnginesInjected => ({
       hooks: { engines: model.observable },
       toggle: model.toggle,
-      install: (engine) => {
-        // The follow stream reports how the installation goes, its failure included.
-        remote.installEngine(engine).catch((error: unknown) => { ctx.logger.warn('game-engines: installing an engine failed', error) })
-      },
-      accept: (engine, version) => {
-        remote.acceptTerms(engine, version).catch((error: unknown) => { ctx.logger.warn('game-engines: accepting the license of an engine failed', error) })
-      },
+      // The follow stream reports how the installation goes, its failure included.
+      install: (engine) => { void attempt('installing an engine', () => remote.installEngine(engine)) },
+      accept: model.accept,
     })
     yield ctx.slots.inject('settings.account.onboarding.engines', () => ctx.slots.register({
       name: 'settings.account.onboarding.engines', locale: NS, inject: injected,

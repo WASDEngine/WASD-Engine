@@ -698,6 +698,12 @@ export class GodotRun {
     return this.spec.runtime.kind
   }
 
+  /** How the game started, when it is another engine's. */
+  get engineLaunch(): GameEngineLaunch | undefined {
+    const { runtime } = this.spec
+    return runtime.kind === 'libgodot' ? undefined : runtime
+  }
+
   /** The engine as messages name it, with the tool that starts its games and what its game code calls to quit. */
   private get engine(): { readonly title: string; readonly runTool: string; readonly quitCall: string } {
     const { runtime } = this.spec
@@ -800,7 +806,8 @@ export class GodotRun {
   /**
    * Quote the end of the process output; of another engine's, the part that says why its game ended.
    * @param count - maximum lines.
-   * @returns the lines of stderr, or of stdout when stderr has none.
+   * @returns the lines of stderr, or of stdout when stderr has none; of another engine, whose log goes to stdout, the
+   *   other way around.
    */
   outputTail(count: number): string {
     if (this.process === undefined) return ''
@@ -809,8 +816,7 @@ export class GodotRun {
       const { text } = reader(process, stream).readFrom(0)
       return runtime.kind === 'libgodot' ? lastLines(text, count) : runtime.failureOutput(text, count)
     }
-    const stderr = quote('stderr')
-    return stderr !== '' ? stderr : quote('stdout')
+    return runtime.kind === 'libgodot' ? quote('stderr') || quote('stdout') : quote('stdout') || quote('stderr')
   }
 
   /**

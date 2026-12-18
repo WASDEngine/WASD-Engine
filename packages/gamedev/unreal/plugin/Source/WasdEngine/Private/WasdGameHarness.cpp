@@ -157,12 +157,17 @@ bool FWasdGameHarness::Handle(const FString& Type, const int64 Id, const TShared
 		Wait.Id = Id;
 		Wait.bStep = Type == TEXT("step");
 		Wait.Deadline = Deadline(*Message, Now);
+		Wait.After = GFrameCounter;
 		Message->TryGetNumberField(TEXT("frames"), Wait.Frames);
 		Message->TryGetNumberField(TEXT("seconds"), Wait.Seconds);
-		if (FString Error; Wait.bStep && !SetPaused(false, Error))
+		if (Wait.bStep)
 		{
-			Refuse(Id, Error);
-			return true;
+			if (FString Error; !SetPaused(false, Error))
+			{
+				Refuse(Id, Error);
+				return true;
+			}
+			EndSteps();
 		}
 		Waits.Add(Wait);
 		return true;
@@ -172,6 +177,7 @@ bool FWasdGameHarness::Handle(const FString& Type, const int64 Id, const TShared
 		FString Error;
 		if (SetPaused(Type == TEXT("pause"), Error))
 		{
+			EndSteps();
 			Answer(Id, PauseState());
 		}
 		else
@@ -228,6 +234,20 @@ void FWasdGameHarness::Tick(const double Now)
 	Input.Tick();
 	TakeShots(Now);
 	SendStatus(Now);
+}
+
+void FWasdGameHarness::Spare(const double Seconds)
+{
+	const auto Move = [Seconds](auto& Requests)
+	{
+		for (auto& Request : Requests)
+		{
+			Request.Deadline += Request.Deadline > 0 ? Seconds : 0;
+		}
+	};
+	Move(Sequences);
+	Move(Waits);
+	Move(Shots);
 }
 
 void FWasdGameHarness::AdvanceSequences(const double Now)
@@ -287,6 +307,11 @@ void FWasdGameHarness::AdvanceSequences(const double Now)
 		const FWasdDelivery Delivery = Input.Deliver(**Event);
 		if (!Delivery.Error.IsEmpty())
 		{
+			// What the user does in the app's window comes without a deadline, and one key that Unreal lacks holds up nothing after it.
+			if (Sequence.Deadline == 0)
+			{
+				continue;
+			}
 			const FString Message = FString::Printf(TEXT("input event %d: %s"), Sequence.Index, *Delivery.Error);
 			const int64 Id = Sequence.Id;
 			Sequences.RemoveAt(0);
@@ -348,12 +373,12 @@ void FWasdGameHarness::AdvanceWaits(const double Now)
 	for (int32 Index = Waits.Num() - 1; Index >= 0; --Index)
 	{
 		FWait& Wait = Waits[Index];
-		if (bRunning)
+		const int64 RanFrames = static_cast<int64>(GFrameCounter - Wait.After);
+		if (bRunning && RanFrames > 0)
 		{
-			++Wait.RanFrames;
 			Wait.RanSeconds += World->GetDeltaSeconds();
 		}
-		const bool bDone = Wait.Frames > 0 ? Wait.RanFrames >= Wait.Frames : Wait.RanSeconds >= Wait.Seconds;
+		const bool bDone = Wait.Frames > 0 ? RanFrames >= Wait.Frames : Wait.RanSeconds >= Wait.Seconds;
 		if (const bool bTimedOut = !bDone && Wait.Deadline > 0 && Now >= Wait.Deadline; bDone || bTimedOut)
 		{
 			const FWait Ended = Wait;
@@ -371,11 +396,27 @@ void FWasdGameHarness::EndWait(const FWait& Wait, const bool bTimedOut, const bo
 		SetPaused(true, Error);
 	}
 	const TSharedRef<FJsonObject> Fields = PauseState();
-	Fields->SetNumberField(TEXT("frames"), Wait.RanFrames);
+	Fields->SetNumberField(TEXT("frames"), static_cast<double>(GFrameCounter - Wait.After));
 	Fields->SetNumberField(TEXT("seconds"), Wait.RanSeconds);
 	Fields->SetBoolField(TEXT("timedOut"), bTimedOut);
 	Fields->SetBoolField(TEXT("cancelled"), bCancelled);
 	Answer(Wait.Id, Fields);
+}
+
+/** End the steps that still run, when a newer request pauses or resumes the game or steps it on. */
+void FWasdGameHarness::EndSteps()
+{
+	for (int32 Index = Waits.Num() - 1; Index >= 0; --Index)
+	{
+		if (Waits[Index].bStep)
+		{
+			FWait Step = Waits[Index];
+			Waits.RemoveAt(Index);
+			// The newer request decides whether the game is paused.
+			Step.bStep = false;
+			EndWait(Step, false, true);
+		}
+	}
 }
 
 void FWasdGameHarness::Cancel(const int64 Request, const double Now)

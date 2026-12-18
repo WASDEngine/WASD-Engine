@@ -6,16 +6,20 @@
 import { setTimeout as delay } from 'node:timers/promises'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import type { GodotRun, GodotRunRequest, GodotSession } from '@deepseek-ai/dsh-godot'
+import type { GameEngineLaunch, GodotRun, GodotRunRequest, GodotSession } from '@deepseek-ai/dsh-godot'
 import { z } from 'zod'
+import { untilAborted } from './command.ts'
 import { UNREAL_ERROR, UnrealError } from './errors.ts'
-import { changedFiles, type UnrealProject } from './project.ts'
+import type { UnrealProject } from './project.ts'
 
 /** The operations of the Godot plugin that run another engine's game. */
 export type GameRuns = Pick<Context['godot'], 'session' | 'startGame' | 'stopGame'>
 
-/** How long a game that closed its connection may take to end before a failure reports it as it is, in milliseconds. */
-const END_WAIT_MS = 3000
+/**
+ * How long a game that closed its connection or stopped responding may take to end before a failure reports it as it is,
+ * in milliseconds. Its run ends the process after `stopGraceMs` or twice that, which is 6 s by default.
+ */
+const END_WAIT_MS = 10_000
 
 const CodeReply = z.object({ value: z.json(), output: z.array(z.string()), error: z.string().optional() })
 
@@ -102,6 +106,8 @@ export async function playedGame(
   if (current === undefined || current.project.dir !== project.dir) {
     return { run: await startGame(runs, agent, { project: project.dir }, signal), started: 'no_game', changed: [] }
   }
+  // A game that is starting, such as one that the user just ran, is waited for.
+  if (!current.terminal && !current.connected) await untilAborted(current.started(), signal)
   const { launch, muted } = current.view()
   const again = async (started: 'ended' | 'asked' | 'changed', changed: readonly string[]): Promise<PlayedGame> => ({
     run: await startGame(runs, agent, { ...launch, project: project.dir, muted }, signal),
@@ -110,8 +116,8 @@ export async function playedGame(
   })
   if (!current.connected) return await again('ended', [])
   if (restart === true) return await again('asked', [])
-  // A connected game has a process.
-  const changed = await changedFiles(project, current.spawnedAt as number, signal)
+  // Every game of another engine than Godot has a launch.
+  const changed = await (current.engineLaunch as GameEngineLaunch).changedFiles(signal)
   return changed.length > 0 && restart === undefined ? await again('changed', changed) : { run: current, changed }
 }
 

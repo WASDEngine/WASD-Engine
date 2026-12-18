@@ -17,6 +17,7 @@ class FWasdLogs final : public FOutputDevice
 public:
 	/** @param ProjectCategories the log categories that the project's code defines. */
 	explicit FWasdLogs(const TArray<FString>& ProjectCategories);
+	virtual ~FWasdLogs() override;
 
 	virtual void Serialize(const TCHAR* Text, ELogVerbosity::Type Verbosity, const FName& Category) override;
 	virtual bool CanBeUsedOnAnyThread() const override { return true; }
@@ -31,7 +32,7 @@ public:
 	/** How many entries were left out because too many came between two calls of Take. */
 	int32 Dropped() const;
 
-	/** Keep every line of this thread from now on, for the output of a console command. */
+	/** Keep every line of this thread from now on, for the output of a console command; of a failed ensure, the heading. */
 	void BeginCapture();
 
 	/** Stop keeping them. @return the lines, at most 400. */
@@ -44,6 +45,12 @@ private:
 		FString Message;
 	};
 
+	/** Add a failed ensure, with its call stack, as one entry. */
+	void AddEnsure(const ANSICHAR* Expression, const ANSICHAR* File, int32 Line, const TCHAR* Reason, const TCHAR* Message);
+
+	/** Add an entry while this holds the lock. */
+	void Add(const TCHAR* Level, const FString& Message);
+
 	TSet<FName> Own;
 	mutable FCriticalSection Lock;
 	TArray<FEntry> Entries;
@@ -51,4 +58,7 @@ private:
 	std::atomic<bool> bProjectRuns{false};
 	TOptional<uint32> CapturingThread;
 	TArray<FString> Captured;
+	/** The threads that are logging a failed ensure or a crash line by line, and the level of the lines. */
+	TMap<uint32, const TCHAR*> Reporting;
+	FDelegateHandle EnsureHandle;
 };

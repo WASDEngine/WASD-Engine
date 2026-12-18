@@ -7,7 +7,7 @@ import type { GameEngineView } from '../types.ts'
 import type { EnginesInjected } from './EnginesStep.tsx'
 import { EngineStatus } from './EngineStatus.tsx'
 import type { NS } from './locales.ts'
-import { chosenEngines } from './model.ts'
+import { chosenEngines, refusalOf } from './model.ts'
 import css from './EnginesRow.module.css'
 
 /** Props of {@link EnginesRow}. */
@@ -27,17 +27,19 @@ export function EnginesRow({ useEngines, toggle, install, accept, t }: EnginesRo
     <div className={css.title}>{t('settings.title')}</div>
     <div className={css.description}>{t('settings.description')}</div>
     {snapshot.view.engines.map(engine => <EngineSwitch key={engine.id} engine={engine} on={chosen.includes(engine.id)}
-      last={chosen.length === 1} toggle={toggle} install={install} accept={accept} t={t} />)}
+      last={chosen.length === 1} refusal={refusalOf(snapshot, engine.id)} toggle={toggle} install={install} accept={accept} t={t} />)}
     {snapshot.saveFailed && <p className={css.failed} role="alert">{t('save.failed')}</p>}
   </div>
 }
 
-function EngineSwitch({ engine, on, last, toggle, install, accept, t }: {
+function EngineSwitch({ engine, on, last, refusal, toggle, install, accept, t }: {
   readonly engine: GameEngineView
   /** Whether the user builds games with it. */
   readonly on: boolean
   /** Whether the user builds games with one engine only, which then stays on. */
   readonly last: boolean
+  /** Why the Host refused the user's acceptance of its license. */
+  readonly refusal: string | undefined
 } & Pick<EnginesRowProps, 'toggle' | 'install' | 'accept' | 't'>) {
   const kept = on && last
   const title = t(`${engine.id}.title`)
@@ -45,7 +47,7 @@ function EngineSwitch({ engine, on, last, toggle, install, accept, t }: {
   return <div className={css.engine} data-engine={engine.id}>
     <div className={css.name}>
       <span>{title}</span>
-      <EngineStatus engine={engine} chosen={on} install={install} accept={accept} t={t} />
+      <EngineStatus engine={engine} chosen={on} refusal={refusal} install={install} accept={accept} t={t} />
     </div>
     <Switch checked={on} label={t('settings.use', { engine: title })} title={kept ? t('settings.last') : undefined}
       disabled={kept || (!on && engine.state === 'unsupported')} onChange={flip} />

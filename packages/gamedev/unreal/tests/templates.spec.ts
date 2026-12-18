@@ -1,11 +1,17 @@
-import { glob, readFile } from 'node:fs/promises'
-import { join, relative } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { glob, readdir, readFile } from 'node:fs/promises'
+import { basename, join, relative } from 'node:path'
+import { describe, expect, it, vi } from 'vitest'
 import type { UnrealEngine } from '../src/engine.ts'
+import { moveFolder } from '../src/files.ts'
 import { createProject, type NewProject } from '../src/templates.ts'
 import { writeTemplates } from './fake-templates.ts'
 import { fakePlatform } from './fake-unreal.ts'
 import { going, scratch, writeFiles } from './scratch.ts'
+
+vi.mock(import('../src/files.ts'), async (original) => {
+  const files = await original()
+  return { ...files, moveFolder: vi.fn(files.moveFolder) }
+})
 
 interface Creating {
   readonly engine: UnrealEngine
@@ -128,6 +134,28 @@ describe('createProject', () => {
     const other = join(folder, '..', 'other')
     await writeFiles(other, { 'Other.uproject': '{}' })
     await expect(create({ folder: other })).rejects.toMatchObject({ code: 'UNREAL_PROJECT', message: expect.stringContaining('already holds Other.uproject') as string })
+  })
+
+  it('refuses a folder whose own entries differ from a project\'s in letter case alone', async () => {
+    const { folder, create } = await setUp()
+    for (const [entry, file] of [['content', 'page.md'], ['CONFIG', 'mine.ini'], ['Old.UPROJECT', '']] as const) {
+      const taken = join(folder, entry)
+      await writeFiles(taken, { [join(entry, file)]: 'mine' })
+      await expect(create({ folder: taken })).rejects.toThrow(`${taken} already holds ${entry}, so no new project can go there.`)
+      expect(await filesOf(taken)).toEqual([join(entry, file)])
+    }
+  })
+
+  it('leaves the folder free for another try when a part of the project cannot move into it', async () => {
+    const { folder, create } = await setUp()
+    await writeFiles(folder, { 'notes.md': 'my notes' })
+    const move = vi.mocked(moveFolder).getMockImplementation()!
+    const held = Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' })
+    vi.mocked(moveFolder).mockImplementationOnce(move).mockImplementationOnce(move).mockRejectedValueOnce(held)
+    await expect(create({})).rejects.toBe(held)
+    expect(vi.mocked(moveFolder).mock.calls.slice(-3).map(([, to]) => basename(to))).toEqual(['Config', 'Content', 'Race.uproject'])
+    expect((await readdir(folder)).sort()).toEqual(['.gitignore', 'notes.md'])
+    expect(await create({})).toBe(join(folder, 'Race.uproject'))
   })
 
   it('refuses names that Unreal does, and variants that the template lacks', async () => {

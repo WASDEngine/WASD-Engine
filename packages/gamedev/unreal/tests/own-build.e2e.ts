@@ -17,7 +17,7 @@ import { basename, dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { materializePayload } from '@deepseek-ai/dsh-app-mcp'
 import type { GameEngineView } from '@deepseek-ai/dsh-game-engines'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { EPIC_TERMS } from '../src/own-build.ts'
 import { callTool, compose, text, type Composition } from './composition.ts'
 
@@ -84,20 +84,20 @@ describe.skipIf(releaseRoot === '')('WASD Engine\'s own build of Unreal Engine',
     release = await serveRelease(releaseRoot, source)
     const cache = cacheRoot === '' ? join(root, 'cache') : cacheRoot
     await mkdir(join(cache, 'zen'), { recursive: true })
+    // Every Unreal process finds the suite's cache server by this variable.
+    vi.stubEnv('UE_ZenSubprocessDataPath', join(cache, 'zen'))
     // A cache keeps the build and the shaders; every run asks for Epic's license anew.
     await rm(join(cache, 'unreal', 'agreement.json'), { force: true })
     cached = await access(join(cache, 'unreal', 'engine')).then(() => true, () => false)
     composition = await compose({
       root,
-      config: {
-        engineRoot: '', dataRoot: join(cache, 'unreal'), ownBuildManifestUrl: release.manifestUrl, ownBuildManifestSha256: release.sha256,
-        engineArgs: [`-ZenDataPath=${join(cache, 'zen')}`],
-      },
+      config: { engineRoot: '', dataRoot: join(cache, 'unreal'), ownBuildManifestUrl: release.manifestUrl, ownBuildManifestSha256: release.sha256 },
     })
   })
 
   afterAll(async () => {
     await composition.cleanup()
+    vi.unstubAllEnvs()
     release.server.close()
     await rm(root, { recursive: true, force: true, maxRetries: 3 })
   }, 60_000)

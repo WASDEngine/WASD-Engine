@@ -12,8 +12,9 @@ import { z } from 'zod'
 import type { UnrealEditor } from './editor.ts'
 import { argumentError, UNREAL_ERROR, UnrealError } from './errors.ts'
 import { runGamePython, runningGame } from './game.ts'
-import { agentOf, counted, notRun, PROJECT, textBlock, type UnrealHost } from './game-tools.ts'
+import { agentOf, notRun, PROJECT, textBlock, type UnrealHost } from './game-tools.ts'
 import { attachImage, imageBlocks, type AttachedImage, type KeepPicture, type PictureSurface } from './pictures.ts'
+import { SET_IN_GAME } from './play.ts'
 import { clip, formatGameIssues, formatIssues, GAME_ISSUES_SCHEMA, ISSUES_SCHEMA, issuesOf, takeIssues } from './report.ts'
 import { ToolCatalog } from './toolsets.ts'
 
@@ -26,7 +27,7 @@ const SEARCH_RESULTS = { fallback: 12, max: 60 } as const
 /** Most characters of one tool's result, and of a script's value. */
 const RESULT_CHARS = 4000
 
-/** Most pictures that one tool's result attaches. */
+/** Most pictures that one edit's result attaches, of all its calls together. */
 const MAX_PICTURES = 4
 
 /** Most printed lines of a script, and most characters of each. */
@@ -35,6 +36,10 @@ const LINE_CHARS = 500
 
 /** Deadline of a script in the running game, in milliseconds. */
 const GAME_SCRIPT_MS = 60_000
+
+/** Brings a file into a project, for the description of the tool that runs it. */
+const IMPORT_SCRIPT = `task = unreal.AssetImportTask(); task.filename = '/absolute/model.glb'; task.destination_path = '/Game/Models'; task.automated = True; task.save = True
+unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task]); list(task.imported_object_paths)`
 
 /** Saves what the editor changed, in a function of its own, so that no name of it stays in the agent's scripts. */
 const SAVE_SCRIPT = `
@@ -82,40 +87,46 @@ function describeOutcome({ value, error }: { readonly value?: string; readonly e
   return value === undefined ? 'The code ran.' : `Value: ${value}`
 }
 
-/** Take the pictures out of a tool's result, whose bytes would fill it. */
-function takePictures(value: JsonValue, pictures: z.infer<typeof ImageResult>[]): JsonValue {
+/** Take the pictures out of a tool's result, whose bytes would fill it; `take` names the one that it is given. */
+function takePictures(value: JsonValue, take: (data: string) => string): JsonValue {
   const picture = ImageResult.safeParse(value)
-  if (picture.success) return `picture ${pictures.push(picture.data)}`
-  if (Array.isArray(value)) return value.map(item => takePictures(item, pictures))
+  if (picture.success) return take(picture.data.data)
+  if (Array.isArray(value)) return value.map(item => takePictures(item, take))
   if (typeof value !== 'object' || value === null) return value
-  return Object.fromEntries(Object.entries(value).map(([name, item]) => [name, takePictures(item, pictures)]))
+  return Object.fromEntries(Object.entries(value).map(([name, item]) => [name, takePictures(item, take)]))
 }
 
-/** The result of one editor tool as text, and its pictures. */
-interface ReadResult {
-  readonly text?: string
+/** The pictures of one edit, which its text names by their place among them. */
+interface EditPictures {
+  /** Keeps a picture for the edit's result; undefined when the caller's model takes none. */
+  readonly keep: KeepPicture | undefined
+  /** The attached ones, at most {@link MAX_PICTURES}. */
   readonly images: AttachedImage[]
 }
 
-/** Read the result of one editor tool, and attach its pictures. */
-async function readResult(tool: string, json: string, keep: KeepPicture | undefined): Promise<ReadResult> {
+/**
+ * Read the result of one editor tool, and attach its pictures to the edit's.
+ * @returns the result as text, or undefined for nothing.
+ */
+async function readResult(tool: string, json: string, { keep, images }: EditPictures): Promise<string | undefined> {
   let value: JsonValue
   try {
     value = JSON.parse(json) as JsonValue
   } catch (_plainText) {
     // Some of the editor's tools answer with plain text instead of JSON.
-    return { text: clip(json, RESULT_CHARS), images: [] }
+    return clip(json, RESULT_CHARS)
   }
-  const pictures: z.infer<typeof ImageResult>[] = []
-  const result = takePictures(isObject(value) && 'returnValue' in value ? value.returnValue : value, pictures)
-  const images: AttachedImage[] = []
-  if (keep !== undefined) {
-    for (const { data } of pictures.slice(0, MAX_PICTURES)) images.push(await attachImage(Buffer.from(data, 'base64'), `${tool}.png`, keep))
-  }
-  if (result === null) return { images }
-  const unseen = pictures.length - images.length
+  const shown: string[] = []
+  let left = 0
+  const result = takePictures(isObject(value) && 'returnValue' in value ? value.returnValue : value, (data) => {
+    if (keep !== undefined && images.length + shown.length < MAX_PICTURES) return `picture ${images.length + shown.push(data)}`
+    left += 1
+    return 'picture not shown'
+  })
+  if (keep !== undefined) for (const data of shown) images.push(await attachImage(Buffer.from(data, 'base64'), `${tool}.png`, keep))
+  if (result === null) return undefined
   const text = clip(JSON.stringify(result), RESULT_CHARS)
-  return { text: unseen === 0 ? text : `${text} ${counted(unseen, 'picture is', 'pictures are')} not shown.`, images }
+  return keep === undefined || left === 0 ? text : `${text} An edit shows ${MAX_PICTURES} pictures at most.`
 }
 
 function isObject(value: JsonValue): value is { readonly [name: string]: JsonValue } {
@@ -235,9 +246,8 @@ export function editorTools(host: UnrealHost, surface: PictureSurface): ToolDefi
           const images: AttachedImage[] = []
           for (const { tool, input } of named) {
             try {
-              const { text, images: taken } = await readResult(tool, await editor.callTool(tool, input, exec.signal), keep)
-              images.push(...taken)
-              results.push({ tool, ...text === undefined ? {} : { result: text } })
+              const result = await readResult(tool, await editor.callTool(tool, input, exec.signal), { keep, images })
+              results.push({ tool, ...result === undefined ? {} : { result } })
             } catch (error) {
               exec.signal.throwIfAborted()
               if (editor.over || !(error instanceof UnrealError)) throw error
@@ -260,8 +270,12 @@ export function editorTools(host: UnrealHost, surface: PictureSurface): ToolDefi
         + 'expression is the result; names stay defined for the next call.',
       parameters: {
         project: PROJECT,
-        code: { type: 'string', required: true, description: 'The code. unreal is imported, and world is the open level\'s or the running game\'s world.' },
-        where: { type: 'string', enum: ['editor', 'game'], description: 'Where the code runs. Default: editor.' },
+        code: {
+          type: 'string',
+          required: true,
+          description: `The code. unreal is imported, and world is the open level's or the running game's world. This imports a .glb, .png, or .wav file:\n${IMPORT_SCRIPT}`,
+        },
+        where: { type: 'string', enum: ['editor', 'game'], description: `Where the code runs. Default: editor. In the game, ${SET_IN_GAME}` },
         save: { type: 'boolean', description: 'editor: save every changed asset and level afterwards. Default: true.' },
       },
       output: {

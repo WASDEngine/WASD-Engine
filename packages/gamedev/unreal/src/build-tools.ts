@@ -64,6 +64,10 @@ export async function runBuildTool(commands: CommandHost, engine: UnrealEngine, 
       DOTNET_gcServer: '0',
       UBT_EXTRA_ARGS: UBT_OPTIONS,
       uebp_LOCAL_ROOT: engine.root,
+      // What an Unreal program in agent mode hands on to those that it starts: the ones of this tool, such as the editor
+      // that cooks a game, then show no window and no dialog either.
+      UE_AGENT_MODE: '1',
+      UE_AGENT_MODE_PARENT: String(process.pid),
       ...engine.platform.developerTools.env,
       ...logs === undefined ? {} : { uebp_LogFolder: logs, uebp_FinalLogFolder: logs },
       ...env,

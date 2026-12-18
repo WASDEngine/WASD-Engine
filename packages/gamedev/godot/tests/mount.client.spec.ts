@@ -203,6 +203,9 @@ describe('mountGame registration', () => {
       ['godot_play', GodotToolCard, NS],
       ['godot_input', GodotToolCard, NS],
       ['godot_wait', GodotToolCard, NS],
+      ['unreal_run', GodotToolCard, NS],
+      ['unreal_play', GodotToolCard, NS],
+      ['unreal_edit', GodotToolCard, NS],
     ])
     expect([en['card.screenshot'], zh['card.screenshot']]).toContain(f.ctx.locale.bind(NS)('card.screenshot'))
     await f.fiber.dispose()

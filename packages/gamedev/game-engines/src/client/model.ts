@@ -1,6 +1,7 @@
 /**
  * What the choice of game engines shows: the Host's view, followed from its `gameEngines.follow` stream while something
- * reads it, and the user's own picks, which show at once and are saved in order. The first subscriber opens the stream
+ * reads it, the user's own picks, which show at once and are saved in order, and why the Host refused the user's
+ * acceptance of an engine's license, which its view does not say. The first subscriber opens the stream
  * and the last one closes it; the view stays readable for the next subscriber. A stream that ends after it delivered
  * reopens at once; one that stops before its first view reopens after {@link FOLLOW_RETRY_INITIAL_MS}, doubling up to
  * {@link FOLLOW_RETRY_MAX_MS}, for as long as anything subscribes.
@@ -18,6 +19,14 @@ export const FOLLOW_RETRY_MAX_MS = 30_000
 /** The engines in display order. */
 const ENGINE_ORDER: readonly GameEngineId[] = ['godot', 'unreal']
 
+/** An acceptance of an engine's license that the Host did not record. */
+export interface RefusedAcceptance {
+  /** The engine. */
+  readonly engine: GameEngineId
+  /** Why, in the Host's words. */
+  readonly message: string
+}
+
 /** What the introduction's step and the Settings row read. */
 export interface EnginesSnapshot {
   /** The latest view, or null before the first one. */
@@ -26,6 +35,8 @@ export interface EnginesSnapshot {
   readonly picked: readonly GameEngineId[] | null
   /** Whether the last picks could not be saved. */
   readonly saveFailed: boolean
+  /** The user's last acceptance of a license when the Host refused it, until the user accepts again or the engine installs. */
+  readonly refused: RefusedAcceptance | null
   /** Whether an attempt to read the engines ended and none has delivered a view yet. */
   readonly unavailable: boolean
 }
@@ -50,6 +61,13 @@ export interface EnginesModelOptions {
   readonly open: () => ViewStream
   /** Save at least one engine as the user's choice. @param engines - the choice. @returns whether the Host saved it. */
   readonly choose: (engines: readonly GameEngineId[]) => Promise<boolean>
+  /**
+   * Record that the user accepted an engine's license, and install the engine.
+   * @param engine - the engine.
+   * @param version - the license's version.
+   * @returns why the Host refused, or undefined after the installation, whose own failure the view shows.
+   */
+  readonly accept: (engine: GameEngineId, version: string) => Promise<string | undefined>
 }
 
 /** The choice of game engines. */
@@ -58,6 +76,8 @@ export interface EnginesModel {
   readonly observable: HostObservable<EnginesSnapshot>
   /** Turn one engine on or off. A choice without any engine shows but is not saved, so the Host keeps the last one. */
   readonly toggle: (engine: GameEngineId) => void
+  /** Accept an engine's license and install it. @param engine - the engine. @param version - the license's version. */
+  readonly accept: (engine: GameEngineId, version: string) => void
   /** Stop following and drop every subscriber. */
   readonly close: () => void
 }
@@ -71,6 +91,22 @@ export function chosenEngines(snapshot: EnginesSnapshot): readonly GameEngineId[
   return snapshot.picked ?? snapshot.view?.chosen ?? []
 }
 
+/**
+ * Why the user's acceptance of an engine's license was refused.
+ * @param snapshot - the model's snapshot.
+ * @param engine - the engine.
+ * @returns the Host's words, or undefined when nothing was refused.
+ */
+export function refusalOf(snapshot: EnginesSnapshot, engine: GameEngineId): string | undefined {
+  const { refused } = snapshot
+  return refused?.engine === engine ? refused.message : undefined
+}
+
+/** Whether an engine is not installed and nothing installs it, which is when its license can be accepted. */
+function isMissing(view: GameEnginesView | null, engine: GameEngineId): boolean {
+  return view?.engines.some(({ id, state }) => id === engine && state === 'missing') === true
+}
+
 function same(left: readonly GameEngineId[], right: readonly GameEngineId[]): boolean {
   return left.length === right.length && left.every((id, index) => id === right[index])
 }
@@ -81,8 +117,8 @@ function same(left: readonly GameEngineId[], right: readonly GameEngineId[]): bo
  * @returns the model, which follows the Host while it has subscribers.
  */
 export function createEnginesModel(options: EnginesModelOptions): EnginesModel {
-  const { open, choose } = options
-  let current: EnginesSnapshot = { view: null, picked: null, saveFailed: false, unavailable: false }
+  const { open, choose, accept } = options
+  let current: EnginesSnapshot = { view: null, picked: null, saveFailed: false, refused: null, unavailable: false }
   const subscribers = new Set<() => void>()
   let stream: ViewStream | undefined
   let retry: ReturnType<typeof setTimeout> | undefined
@@ -95,7 +131,14 @@ export function createEnginesModel(options: EnginesModelOptions): EnginesModel {
   }
   const receive = (view: GameEnginesView): void => {
     const shown = current.picked !== null && same(current.picked, view.chosen ?? [])
-    publish({ ...current, view, picked: shown ? null : current.picked, unavailable: false })
+    const { refused } = current
+    publish({
+      ...current,
+      view,
+      picked: shown ? null : current.picked,
+      refused: refused !== null && isMissing(view, refused.engine) ? refused : null,
+      unavailable: false,
+    })
   }
   const stop = (): void => {
     clearTimeout(retry)
@@ -156,6 +199,13 @@ export function createEnginesModel(options: EnginesModelOptions): EnginesModel {
         const accepted = await choose(picked)
         // A refused pick shows the Host's choice again, unless the user picked anew meanwhile.
         if (!accepted && current.picked === picked) publish({ ...current, picked: null, saveFailed: true })
+      })
+    },
+    accept: (engine, version) => {
+      publish({ ...current, refused: null })
+      void accept(engine, version).then((message) => {
+        // A call that was lost after the Host recorded the acceptance refused nothing: the engine installs.
+        if (message !== undefined && isMissing(current.view, engine)) publish({ ...current, refused: { engine, message } })
       })
     },
     close: () => {

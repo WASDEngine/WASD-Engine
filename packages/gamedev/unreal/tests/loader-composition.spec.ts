@@ -34,6 +34,7 @@ import sharp from 'sharp'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { MockAdapter, textResponse, toolCallResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
 import * as Unreal from '../src/index.ts'
+import { onRelease } from './composition.ts'
 import { COMPUTERS, fakeToolsRuntime, installFakeUnreal, onComputer, type FakeUnreal } from './fake-unreal.ts'
 import { scratch } from './scratch.ts'
 
@@ -68,6 +69,7 @@ interface Booted extends FakeUnreal {
  */
 async function boot(choice: object): Promise<Booted> {
   onComputer(COMPUTERS.mac)
+  onRelease(COMPUTERS.mac.release)
   const folder = await scratch()
   const unreal = await installFakeUnreal(folder)
   await sharp({ create: { width: 64, height: 36, channels: 3, background: '#ff0000' } }).jpeg().toFile(join(folder, 'picture.jpg'))

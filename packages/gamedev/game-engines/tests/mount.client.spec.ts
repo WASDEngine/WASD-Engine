@@ -37,8 +37,8 @@ async function bench(allows: (action: string) => boolean = () => true) {
       await new Promise<void>((resolve) => { signal.addEventListener('abort', () => { resolve() }) })
     }),
     choose: vi.fn<(engines: GameEngineId[]) => Promise<Answer>>(async () => ({ ok: true, value: undefined })),
-    installEngine: vi.fn<(engine: GameEngineId) => Promise<unknown>>(async () => ({ ok: true, value: undefined })),
-    acceptTerms: vi.fn<(engine: GameEngineId, version: string) => Promise<unknown>>(async () => ({ ok: true, value: undefined })),
+    installEngine: vi.fn<(engine: GameEngineId) => Promise<Answer>>(async () => ({ ok: true, value: undefined })),
+    acceptTerms: vi.fn<(engine: GameEngineId, version: string) => Promise<Answer>>(async () => ({ ok: true, value: undefined })),
   }
   const remote = new TestRemote(ctx)
   const step = () => ctx.slots.entries('settings.account.onboarding.engines')
@@ -149,26 +149,40 @@ describe('the step and the row', () => {
     ])
   })
 
-  it('install an engine again, and log a call that was lost', async () => {
+  it('install an engine again, and log a call that was refused or lost', async () => {
     const b = await bench()
     await b.mount()
     const { install } = injected(b.step()[0]!)
     install('godot')
     expect(b.gameEngines.installEngine).toHaveBeenCalledExactlyOnceWith('godot')
+    b.gameEngines.installEngine.mockResolvedValueOnce({ ok: false, error: { message: 'No plugin provides it.' } })
+    install('unreal')
+    await vi.waitFor(() => { expect(b.warnings()).toHaveLength(1) })
     b.gameEngines.installEngine.mockRejectedValueOnce(new Error('connection lost'))
     install('unreal')
-    await vi.waitFor(() => { expect(b.warnings()).toEqual(['game-engines: installing an engine failed Error: connection lost']) })
+    await vi.waitFor(() => {
+      expect(b.warnings()).toEqual(['game-engines: installing an engine failed No plugin provides it.', 'game-engines: installing an engine failed Error: connection lost'])
+    })
   })
 
-  it('accept an engine\'s license, and log a call that was lost', async () => {
+  it('accept an engine\'s license, and say why when the Host refused it or the call was lost', async () => {
     const b = await bench()
     await b.mount()
-    const { accept } = injected(b.row()[0]!)
+    const { hooks: { engines }, accept } = injected(b.row()[0]!)
+    engines.subscribe(() => {})
+    await vi.waitFor(() => { expect(engines.getSnapshot().view).toEqual(VIEW) })
     accept('unreal', '2026-12-10')
     expect(b.gameEngines.acceptTerms).toHaveBeenCalledExactlyOnceWith('unreal', '2026-12-10')
+    b.gameEngines.acceptTerms.mockResolvedValueOnce({ ok: false, error: { message: 'The data folder is read-only.' } })
+    accept('unreal', '2026-12-10')
+    await vi.waitFor(() => { expect(engines.getSnapshot().refused).toEqual({ engine: 'unreal', message: 'The data folder is read-only.' }) })
     b.gameEngines.acceptTerms.mockRejectedValueOnce(new Error('connection lost'))
     accept('unreal', '2026-12-10')
-    await vi.waitFor(() => { expect(b.warnings()).toEqual(['game-engines: accepting the license of an engine failed Error: connection lost']) })
+    await vi.waitFor(() => { expect(engines.getSnapshot().refused).toEqual({ engine: 'unreal', message: 'connection lost' }) })
+    expect(b.warnings()).toEqual([
+      'game-engines: accepting the license of an engine failed The data folder is read-only.',
+      'game-engines: accepting the license of an engine failed Error: connection lost',
+    ])
   })
 })
 
