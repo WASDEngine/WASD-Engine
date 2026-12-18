@@ -641,7 +641,9 @@ posix('messages and requests', () => {
   })
 
   it('reads a game that connects during a hold, and one with several holds, only once every hold is released', async () => {
-    const { run } = await start({ game: { connectDelayMs: 200, statusIntervalMs: 20 } })
+    // The first logs share the hello's write, so they reach the Host with it.
+    const firstLogs = [{ level: 'stdout', message: 'came with the hello', time_ms: 0 }]
+    const { run } = await start({ game: { connectDelayMs: 200, statusIntervalMs: 20, first: 'withLogs', firstLogs } })
     const releases = [run.holdReading(), run.holdReading()]
     await run.started()
     await tick(100)
@@ -649,8 +651,10 @@ posix('messages and requests', () => {
     releases[0]?.()
     await tick(100)
     expect(run.view().frame).toBeUndefined()
+    expect(run.logs.last(10).map(entry => entry.message)).not.toContain('came with the hello')
     releases[1]?.()
     await until(() => run.view().frame !== undefined)
+    expect(run.logs.last(10).map(entry => entry.message)).toContain('came with the hello')
   })
 
   it('runs code on a node, and code that the game stops once its time is over, only as asked', async () => {

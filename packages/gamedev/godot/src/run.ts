@@ -873,10 +873,11 @@ export class GodotRun {
 
   /**
    * Stop reading the game's connection until the returned function is called, so that the game's messages wait in the
-   * connection, and the harness, once more than 48 MiB of its messages wait, makes a recording by game frames wait and
-   * a real-time recording skip frames. The Host reads again once every hold is released, as the run stops, and once
-   * the game's process exited, after which a hold no longer stops it. While a hold lasts, the game's silence does not
-   * fail the requests that wait for it; the requests' own limits still apply.
+   * connection, also those that came with its hello when it connected during the hold, and the harness, once more than
+   * 48 MiB of its messages wait, makes a recording by game frames wait and a real-time recording skip frames. The Host
+   * reads again once every hold is released, as the run stops, and once the game's process exited, after which a hold
+   * no longer stops it. While a hold lasts, the game's silence does not fail the requests that wait for it; the
+   * requests' own limits still apply.
    * @returns the release; later calls do nothing.
    */
   holdReading(): () => void {
@@ -1288,6 +1289,11 @@ export class GodotRun {
         authenticated = true
         // Messages after hello, also those in the same chunk, are measured against the authenticated limit.
         decoder.maxMessageBytes = MAX_MESSAGE_BYTES
+        // A hold paused the connection as the game connected; what came with the hello waits in the connection too.
+        if (this.readHolds.size > 0) {
+          socket.unshift(decoder.takeRest())
+          return
+        }
       }
     })
   }
