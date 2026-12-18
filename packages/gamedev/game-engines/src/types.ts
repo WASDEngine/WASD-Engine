@@ -35,10 +35,19 @@ export interface GameEngineInstallProgress {
 }
 
 /**
- * What the user must install before WASD Engine can go on: the engine, from its maker, or the compilers that it needs,
- * Apple's Xcode on a Mac and Microsoft's Visual Studio on Windows.
+ * What the user must do before WASD Engine can go on: install the engine from its maker, or the compilers that it
+ * needs, Apple's Xcode on a Mac and Microsoft's Visual Studio on Windows; or accept the license of what WASD Engine
+ * installs itself, {@link GameEngineView.terms}.
  */
-export type GameEngineNeed = 'engine' | 'xcode' | 'visualStudio'
+export type GameEngineNeed = 'engine' | 'xcode' | 'visualStudio' | 'agreement'
+
+/** A license that the user accepts before WASD Engine installs an engine for them. */
+export interface GameEngineTerms {
+  /** The license's version, which an acceptance names. */
+  readonly version: string
+  /** Web page of the license. */
+  readonly url: string
+}
 
 /** One engine as the window shows it. */
 export interface GameEngineView {
@@ -54,6 +63,13 @@ export interface GameEngineView {
   readonly needs?: GameEngineNeed
   /** Why the last installation stopped, while `failed`. */
   readonly message?: string
+  /**
+   * The license of the engine that WASD Engine installs itself, in every state; absent for an engine that the user
+   * installs from its maker. While the user has not accepted it, the engine is `missing` and needs `agreement`.
+   */
+  readonly terms?: GameEngineTerms
+  /** Bytes that the installation downloads, while `missing` before it starts; absent when unknown. */
+  readonly downloadBytes?: number
 }
 
 /** The user's choice and every engine this computer's WASD Engine knows. */

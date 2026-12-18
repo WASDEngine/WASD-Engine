@@ -19,7 +19,7 @@ export type EnginesRowProps = PropsRuntime<'settings.general.item'> & PropsLocal
  * @param props - the engines, their switches and retry, and localized copy.
  * @returns the row, or nothing before the Host's first view and while no plugin provides an engine.
  */
-export function EnginesRow({ useEngines, toggle, install, t }: EnginesRowProps) {
+export function EnginesRow({ useEngines, toggle, install, accept, t }: EnginesRowProps) {
   const snapshot = useEngines(value => value)
   if (snapshot.view === null || snapshot.view.engines.length === 0) return null
   const chosen = chosenEngines(snapshot)
@@ -27,25 +27,25 @@ export function EnginesRow({ useEngines, toggle, install, t }: EnginesRowProps) 
     <div className={css.title}>{t('settings.title')}</div>
     <div className={css.description}>{t('settings.description')}</div>
     {snapshot.view.engines.map(engine => <EngineSwitch key={engine.id} engine={engine} on={chosen.includes(engine.id)}
-      last={chosen.length === 1} toggle={toggle} install={install} t={t} />)}
+      last={chosen.length === 1} toggle={toggle} install={install} accept={accept} t={t} />)}
     {snapshot.saveFailed && <p className={css.failed} role="alert">{t('save.failed')}</p>}
   </div>
 }
 
-function EngineSwitch({ engine, on, last, toggle, install, t }: {
+function EngineSwitch({ engine, on, last, toggle, install, accept, t }: {
   readonly engine: GameEngineView
   /** Whether the user builds games with it. */
   readonly on: boolean
   /** Whether the user builds games with one engine only, which then stays on. */
   readonly last: boolean
-} & Pick<EnginesRowProps, 'toggle' | 'install' | 't'>) {
+} & Pick<EnginesRowProps, 'toggle' | 'install' | 'accept' | 't'>) {
   const kept = on && last
   const title = t(`${engine.id}.title`)
   const flip = useCallback((): void => { toggle(engine.id) }, [engine.id, toggle])
   return <div className={css.engine} data-engine={engine.id}>
     <div className={css.name}>
       <span>{title}</span>
-      <EngineStatus engine={engine} chosen={on} install={install} t={t} />
+      <EngineStatus engine={engine} chosen={on} install={install} accept={accept} t={t} />
     </div>
     <Switch checked={on} label={t('settings.use', { engine: title })} title={kept ? t('settings.last') : undefined}
       disabled={kept || (!on && engine.state === 'unsupported')} onChange={flip} />

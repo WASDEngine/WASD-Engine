@@ -240,4 +240,23 @@ describe('the gameEngines Remote', () => {
       code: 'gateway/bad-request', message: 'No plugin provides the game engine godot.',
     })
   })
+
+  it('records the acceptance of an engine\'s license with its provider, and refuses one without a license', async () => {
+    const { service } = await start('unreal')
+    const unreal = provider('unreal', 'missing')
+    const accept = vi.fn((version: string, _signal: AbortSignal) => version === '2026-12-10'
+      ? Promise.resolve({ id: 'unreal' as const, state: 'installing' as const })
+      : Promise.reject(new Error('Read it again.')))
+    service.provide({ ...unreal, accept })
+    service.provide(provider('godot'))
+    const { signal } = new AbortController()
+    expect(await service.acceptTerms('unreal', '2026-12-10', signal)).toEqual({ id: 'unreal', state: 'installing' })
+    expect(accept).toHaveBeenCalledExactlyOnceWith('2026-12-10', signal)
+    await expect(service.acceptTerms('unreal', '2026-01-01', signal)).rejects.toMatchObject({ code: 'gateway/bad-request', message: 'Read it again.' })
+    await expect(service.acceptTerms('godot', '2026-12-10', signal)).rejects.toMatchObject({
+      code: 'gateway/bad-request', message: 'The game engine godot has no license to accept.',
+    })
+    const cancelled = AbortSignal.abort(new Error('cancelled'))
+    await expect(service.acceptTerms('unreal', '2026-01-01', cancelled)).rejects.toThrow('cancelled')
+  })
 })

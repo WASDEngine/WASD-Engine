@@ -33,6 +33,16 @@ async function filesOf(folder: string): Promise<string[]> {
 }
 
 describe('createProject', () => {
+  it('makes no C++ project with WASD Engine\'s own build, which has no compilers', async () => {
+    const { engine, folder } = await setUp()
+    const own = { ...engine, own: { release: '5.9.1-wasd.1', plugins: new Set<string>(), runtimePlugins: new Set<string>(), gamePlugins: new Set<string>(), shaderPlugins: [], developerDirs: { Libraries: '', Source: '' } } }
+    await expect(createProject(own, { name: 'Race', template: 'vehicle', variant: undefined, cpp: true, folder }, going)).rejects.toMatchObject({
+      code: 'UNREAL_ARGUMENT',
+      message: 'WASD Engine\'s own build of Unreal Engine comes without compilers, so its games are made with Blueprints alone: leave cpp out. '
+        + 'For C++, the user installs Unreal Engine 5.9 from Epic Games and Xcode.',
+    })
+  })
+
   it('makes a Blueprint project with the shared content and the settings of a new project', async () => {
     const { folder, create } = await setUp()
     expect(await create({})).toBe(join(folder, 'Race.uproject'))
@@ -86,10 +96,11 @@ describe('createProject', () => {
     expect(engineIni.match(/ActiveClassRedirects=.*/gu)).toEqual(['ActiveClassRedirects=(OldClassName="TP_ThirdPersonCharacter",NewClassName="RaceCharacter")'])
   })
 
-  it('makes a blank project', async () => {
+  it('makes a blank project, without the empty list of modules that makes Unreal\'s packaging look for C++ code', async () => {
     const { folder, create } = await setUp()
     await create({ template: 'blank' })
     expect(await filesOf(folder)).toEqual(['.gitignore', 'Config/DefaultEngine.ini', 'Config/DefaultGame.ini', 'Race.uproject'])
+    expect(JSON.parse(await readFile(join(folder, 'Race.uproject'), 'utf8'))).toEqual({ FileVersion: 3, EngineAssociation: '5.9' })
     expect(await readFile(join(folder, 'Config/DefaultGame.ini'), 'utf8')).toContain('CommonButtonAcceptKeyHandling=TriggerClick')
     expect(await readFile(join(folder, 'Config/DefaultEngine.ini'), 'utf8')).toContain('FontDPI=72')
   })

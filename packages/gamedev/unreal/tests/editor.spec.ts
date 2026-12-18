@@ -2,7 +2,7 @@ import { readFile, utimes } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { UnrealEditor, UnrealEditors, type EditorsOptions } from '../src/editor.ts'
-import { editorArgv } from '../src/launch.ts'
+import { editorArgv, UNREAL_ENV, unrealEnv } from '../src/launch.ts'
 import { readProject } from '../src/project.ts'
 import { fakeCommands, installFakeUnreal, type FakeUnreal, type FakeUnrealConfig } from './fake-unreal.ts'
 import { going, scratch, until, writeFiles } from './scratch.ts'
@@ -28,7 +28,7 @@ async function studio(config: FakeUnrealConfig, options: Partial<EditorsOptions>
     prepare: (project) => {
       prepared.push(project.name)
       const start = { ready: { engine: unreal.engine, plugin: '/data/WasdEngine.uplugin' }, project, engineArgs: [] }
-      return Promise.resolve((port, token) => editorArgv(start, port, token))
+      return Promise.resolve({ argv: (port: number, token: string) => editorArgv(start, port, token), env: unrealEnv(unreal.engine, 'run') })
     },
     ...options,
   })
@@ -104,7 +104,7 @@ describe('a project\'s editor', () => {
   it('reports a start that takes too long, and one whose program is missing', async () => {
     const slow = await studio({ editor: { neverReady: true } }, { startTimeoutMs: 400 })
     await expect(slow.editors.use(await slow.project('Race'), going, run('1'))).rejects.toThrow('The Unreal editor of Race did not get ready within 0 seconds.')
-    const missing = await studio({}, { prepare: () => Promise.resolve(() => ['/nowhere/UnrealEditor-Cmd']) })
+    const missing = await studio({}, { prepare: () => Promise.resolve({ argv: () => ['/nowhere/UnrealEditor-Cmd'], env: UNREAL_ENV }) })
     await expect(missing.editors.use(await missing.project('Race'), going, run('1'))).rejects.toThrow('The Unreal editor could not start: ')
   })
 
@@ -131,7 +131,7 @@ describe('a project\'s editor', () => {
   it('starts no process when it is stopped before there is one', async () => {
     const { folder, project, programs } = await studio({})
     const editor = new UnrealEditor(await readProject(await project('Race')), await fakeCommands(folder), { startTimeoutMs: 1000, callTimeoutMs: 1000, idleMs: 1000, maxEditors: 1 })
-    const starting = editor.start(() => { throw new Error('asked for a command') })
+    const starting = editor.start({ argv: () => { throw new Error('asked for a command') }, env: {} })
     await editor.stop()
     await expect(starting).rejects.toThrow('The Unreal editor was stopped.')
     expect(await programs()).toEqual([])
@@ -240,7 +240,7 @@ describe('the editors', () => {
 
   it('never write compiled Python files into the engine', async () => {
     const { editors, project, folder } = await studio({}, {
-      prepare: () => Promise.resolve(() => ['/bin/sh', '-c', 'printf %s "$PYTHONDONTWRITEBYTECODE" > out.txt']),
+      prepare: () => Promise.resolve({ argv: () => ['/bin/sh', '-c', 'printf %s "$PYTHONDONTWRITEBYTECODE" > out.txt'], env: UNREAL_ENV }),
     })
     await expect(editors.use(await project('Race'), going, run('1'))).rejects.toThrow('ended with exit code 0')
     expect(await readFile(join(folder, 'Race', 'out.txt'), 'utf8')).toBe('1')

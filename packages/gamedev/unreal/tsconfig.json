@@ -39,6 +39,9 @@
       "path": "../../subprocess/subprocess"
     },
     {
+      "path": "../../util/atomic-write"
+    },
+    {
       "path": "../../util/error"
     },
     {

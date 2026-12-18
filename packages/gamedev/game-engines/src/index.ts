@@ -56,6 +56,15 @@ export interface GameEngineProvider {
    * @returns the unsubscriber.
    */
   watch(listener: () => void): () => void
+  /**
+   * Record that the user accepted the license of {@link GameEngineView.terms}, then install as `install` does. Absent
+   * for an engine without such a license.
+   * @param version - the version of the license that the user read.
+   * @param signal - ends this wait; the installation continues.
+   * @returns the view once the installation settled.
+   * @throws {Error} for another version than the view's, such as after the license changed.
+   */
+  accept?(version: string, signal: AbortSignal): Promise<GameEngineView>
 }
 
 declare module '@deepseek-ai/cordis' {
@@ -204,6 +213,27 @@ export default class GameEngines extends TypertRemoteService {
     const provider = this.providers.get(id)
     if (provider === undefined) throw new RemoteError('gateway/bad-request', `No plugin provides the game engine ${id}.`, {})
     return await provider.install(signal)
+  }
+
+  /**
+   * Record that the user accepted the license of an engine that WASD Engine installs itself, and install the engine.
+   * @param id - the engine.
+   * @param version - the version of the license that the user read, from the engine's view.
+   * @param signal - ends this wait; the installation continues.
+   * @returns the engine once the installation settled.
+   * @throws {RemoteError} `gateway/bad-request` for an engine that no plugin provides, one without a license to
+   *   accept, and another version than the engine's current license.
+   */
+  @Remote
+  async acceptTerms(id: GameEngineId, version: string, signal: AbortSignal): Promise<GameEngineView> {
+    const provider = this.providers.get(id)
+    if (provider?.accept === undefined) throw new RemoteError('gateway/bad-request', `The game engine ${id} has no license to accept.`, {})
+    try {
+      return await provider.accept(version, signal)
+    } catch (error) {
+      signal.throwIfAborted()
+      throw new RemoteError('gateway/bad-request', (error as Error).message, {})
+    }
   }
 
   private async view(signal: AbortSignal): Promise<GameEnginesView> {

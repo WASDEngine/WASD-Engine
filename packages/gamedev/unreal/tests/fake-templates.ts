@@ -17,7 +17,8 @@ r.ReflectionMethod=2
  */
 export async function writeTemplates(root: string): Promise<void> {
   await writeFiles(`${root}/Templates`, {
-    'TP_BlankBP/TP_BlankBP.uproject': '{"FileVersion": 3}',
+    // Epic's blank template names an empty list of modules.
+    'TP_BlankBP/TP_BlankBP.uproject': '{"FileVersion": 3, "Modules": []}',
     'TP_BlankBP/Config/TemplateDefs.ini': DEFS(''),
     'TP_BlankBP/Config/DefaultEngine.ini': '[/Script/EngineSettings.GameMapsSettings]\nGameDefaultMap=/Engine/Maps/Templates/OpenWorld\n',
     'TP_BlankBP/Config/DefaultGame.ini': '',

@@ -20,6 +20,8 @@ export interface BuildToolRun {
   readonly cwd: string
   /** Folder for the logs of AutomationTool, which fills the engine's own folder otherwise. */
   readonly logs?: string
+  /** More changes to the Host's environment, such as those of WASD Engine's own build. */
+  readonly env?: Readonly<Record<string, string | undefined>>
   /** Deadline, in milliseconds. */
   readonly timeoutMs: number
   /** Cancellation; it ends the tool and the compilers that it started. */
@@ -51,7 +53,7 @@ async function findDotnet(engine: UnrealEngine): Promise<string> {
  * @throws {UnrealError} `UNREAL_UNAVAILABLE` for an incomplete engine.
  */
 export async function runBuildTool(commands: CommandHost, engine: UnrealEngine, run: BuildToolRun): Promise<CommandResult> {
-  const { tool, args, cwd, logs, timeoutMs, signal } = run
+  const { tool, args, cwd, logs, env, timeoutMs, signal } = run
   const dotnet = await findDotnet(engine)
   return await runCommand(commands, {
     argv: [dotnet, join(engine.root, 'Engine', 'Binaries', 'DotNET', tool, `${tool}.dll`), ...args],
@@ -64,6 +66,7 @@ export async function runBuildTool(commands: CommandHost, engine: UnrealEngine, 
       uebp_LOCAL_ROOT: engine.root,
       ...engine.platform.developerTools.env,
       ...logs === undefined ? {} : { uebp_LogFolder: logs, uebp_FinalLogFolder: logs },
+      ...env,
     },
     timeoutMs,
     signal,

@@ -10,6 +10,7 @@ import { dirname, extname, join } from 'node:path'
 import type { UnrealEngine } from './engine.ts'
 import { argumentError, UNREAL_ERROR, UnrealError } from './errors.ts'
 import { exists, listFolder } from './files.ts'
+import { userInstalls } from './own-project.ts'
 import { projectMaps } from './project.ts'
 
 /** The templates that a new game starts from, by the name the tool takes, and Epic's name of each. */
@@ -309,13 +310,16 @@ async function writeProject(engine: UnrealEngine, project: NewProject, to: strin
     ...['CheckKeyboardFocusAndParentage', 'DisallowUserFocusedWidgetForPendingFocusRecipient', 'FallbackToDesiredOnAutoRestoreFailure']
       .map((key): Setting => ({ section: VARIABLES, key: `CommonUI.${key}`, value: '1', mode: 'set' })),
   ])
-  // Epic's templates are project files of this engine, so their modules have names.
-  const descriptor = JSON.parse(await readText(join(from, `${template}.uproject`))) as { readonly Modules?: ReadonlyArray<{ readonly Name: string }> }
-  const modules = descriptor.Modules?.map(module => ({ ...module, Name: renamed(module.Name, template, name) }))
+  // Epic's templates are project files of this engine, so their modules have names. Unreal's packaging takes a project
+  // with a "Modules" list for one with C++ code, also when the list is empty, as in Epic's blank template.
+  const { Modules: templateModules, ...descriptor } = JSON.parse(await readText(join(from, `${template}.uproject`))) as {
+    readonly Modules?: ReadonlyArray<{ readonly Name: string }>
+  }
+  const modules = templateModules?.map(module => ({ ...module, Name: renamed(module.Name, template, name) })) ?? []
   await writeFile(join(to, `${name}.uproject`), `${JSON.stringify({
     ...descriptor,
     EngineAssociation: engine.version.split('.').slice(0, 2).join('.'),
-    ...modules === undefined ? {} : { Modules: modules },
+    ...modules.length === 0 ? {} : { Modules: modules },
   }, undefined, '\t')}\n`)
 }
 
@@ -335,12 +339,16 @@ async function ignoreGenerated(folder: string): Promise<void> {
  * @param project - what to create.
  * @param signal - cancellation; nothing stays behind.
  * @returns the absolute project file.
- * @throws {UnrealError} `UNREAL_ARGUMENT` for a name or variant that cannot be used, and `UNREAL_PROJECT` when the
- *   folder holds a project.
+ * @throws {UnrealError} `UNREAL_ARGUMENT` for a name or variant that cannot be used and for C++ with WASD Engine's own
+ *   build, which has no compilers, and `UNREAL_PROJECT` when the folder holds a project.
  */
 export async function createProject(engine: UnrealEngine, project: NewProject, signal: AbortSignal): Promise<string> {
   const { folder, name } = project
   checkName(name)
+  if (project.cpp && engine.own !== undefined) {
+    throw argumentError('WASD Engine\'s own build of Unreal Engine comes without compilers, so its games are made with Blueprints alone: leave cpp out. '
+      + `For C++, the user installs ${userInstalls(engine)}.`)
+  }
   await checkFolder(folder)
   await mkdir(folder, { recursive: true })
   // The project comes together beside its place, so a failure leaves nothing there.

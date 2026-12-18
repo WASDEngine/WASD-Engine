@@ -22,6 +22,8 @@ export interface EnginesInjected {
   readonly toggle: (engine: GameEngineId) => void
   /** Try an engine's installation again. @param engine - the engine. */
   readonly install: (engine: GameEngineId) => void
+  /** Accept an engine's license and install it. @param engine - the engine. @param version - the license's version. */
+  readonly accept: (engine: GameEngineId, version: string) => void
 }
 
 /** Props of {@link EnginesStep}. */
@@ -38,7 +40,7 @@ const ENGINE_ICONS: Readonly<Record<GameEngineId, ReactNode>> = {
  * @param props - the introduction's heading, state, way on, and classes, the engines, and localized copy.
  * @returns the step.
  */
-export function EnginesStep({ heading, headingId, busy, next, classNames, useEngines, toggle, install, t }: EnginesStepProps) {
+export function EnginesStep({ heading, headingId, busy, next, classNames, useEngines, toggle, install, accept, t }: EnginesStepProps) {
   const snapshot = useEngines(value => value)
   const chosen = chosenEngines(snapshot)
   const pickable = snapshot.view?.engines.some(engine => engine.state !== 'unsupported') ?? !snapshot.unavailable
@@ -51,7 +53,7 @@ export function EnginesStep({ heading, headingId, busy, next, classNames, useEng
       </div>
       <div className={classNames.cards}>
         {snapshot.view?.engines.map(engine => <EngineCard key={engine.id} engine={engine} chosen={chosen.includes(engine.id)}
-          busy={busy} classNames={classNames} toggle={toggle} install={install} t={t} />)}
+          busy={busy} classNames={classNames} toggle={toggle} install={install} accept={accept} t={t} />)}
       </div>
       {snapshot.unavailable && <p className={css.failed} role="alert">{t('step.unavailable')}</p>}
       {snapshot.saveFailed && <p className={css.failed} role="alert">{t('save.failed')}</p>}
@@ -62,10 +64,10 @@ export function EnginesStep({ heading, headingId, busy, next, classNames, useEng
   </>
 }
 
-function EngineCard({ engine, chosen, busy, classNames, toggle, install, t }: {
+function EngineCard({ engine, chosen, busy, classNames, toggle, install, accept, t }: {
   readonly engine: GameEngineView
   readonly chosen: boolean
-} & Pick<EnginesStepProps, 'busy' | 'classNames' | 'toggle' | 'install' | 't'>) {
+} & Pick<EnginesStepProps, 'busy' | 'classNames' | 'toggle' | 'install' | 'accept' | 't'>) {
   const unsupported = engine.state === 'unsupported'
   const flip = useCallback((): void => { if (!busy) toggle(engine.id) }, [busy, engine.id, toggle])
   return <div className={`${classNames.card} ${css.card} ${chosen ? classNames.selected : ''}`} data-engine={engine.id}
@@ -79,6 +81,6 @@ function EngineCard({ engine, chosen, busy, classNames, toggle, install, t }: {
     </div>
     <span className={classNames.cardTitle}>{t(`${engine.id}.title`)}</span>
     <span className={classNames.cardDescription}>{t(`${engine.id}.description`)}</span>
-    <div className={css.status}><EngineStatus engine={engine} chosen={chosen} install={install} t={t} /></div>
+    <div className={css.status}><EngineStatus engine={engine} chosen={chosen} install={install} accept={accept} t={t} /></div>
   </div>
 }

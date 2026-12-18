@@ -1,7 +1,8 @@
 /**
  * Keep game engines out of the Desktop app (fork-owned; `wasdengine/FORK.md` lists the fork changes). The app ships no
  * part of one: the Godot plugin downloads the LibGodot runtime and the Web export template after the user picks Godot,
- * and the Unreal plugin works with the Unreal Engine that the user installed. The plugin packages of a source checkout
+ * and the Unreal plugin works with the Unreal Engine that the user installed, or downloads WASD Engine's own build of
+ * it once the user accepted Epic's license. The plugin packages of a source checkout
  * may hold such files in git-ignored folders, so `prepare-dsh.ts` leaves the folders that {@link gameEngineFolder}
  * finds out of the tree it copies, and its `runtime:game-engines` step, which runs after every staging step, stops a
  * build whose tree holds one.
@@ -18,8 +19,9 @@ import { readAsar, type Node } from 'app-builder-lib/out/asar/asar.js'
 const GAME_ENGINE_PATHS: ReadonlyMap<string, RegExp> = new Map([
   // The LibGodot runtime and the Web export template.
   ['@deepseek-ai/dsh-godot', /^(?:libgodot|templates)(?=\/|$)/u],
-  // What Unreal's build tool compiles beside the source of WASD Engine's plugin for Unreal Engine.
-  ['@deepseek-ai/dsh-unreal', /^plugin\/(?:[^/]+\/)*?(?:Binaries|Intermediate)(?=\/|$)/u],
+  // WASD Engine's own build of Unreal Engine, and what Unreal's build tool compiles beside the source of WASD Engine's
+  // plugin for Unreal Engine.
+  ['@deepseek-ai/dsh-unreal', /^(?:runtime|plugin\/(?:[^/]+\/)*?(?:Binaries|Intermediate))(?=\/|$)/u],
 ])
 
 /**
@@ -50,7 +52,7 @@ function refuseGameEngines(root: string, paths: readonly string[]): void {
   const folders = [...new Set(paths.flatMap(path => gameEngineFolder(path) ?? []))]
   if (folders.length === 0) return
   throw new Error(`desktop runtime: the app ships no part of a game engine, but ${root} holds ${folders.join(', ')}. `
-    + 'Remove the packaging step that puts it there; the app downloads Godot after the user picks it and works with the Unreal Engine that the user installed.')
+    + 'Remove the packaging step that puts it there; the app downloads Godot after the user picks it, and Unreal Engine once the user accepted Epic\'s license, or works with the one that the user installed.')
 }
 
 /**

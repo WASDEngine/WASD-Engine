@@ -54,11 +54,13 @@ async function packagedApp(paths: readonly string[], unpackDir?: string): Promis
 }
 
 describe('the folder of a game engine', () => {
-  it('is LibGodot or the Web export template of the Godot plugin, or what Unreal compiles beside its plugin', () => {
+  it('is LibGodot or the Web export template of the Godot plugin, or WASD Engine\'s build of Unreal or what Unreal compiles beside its plugin', () => {
     expect(gameEngineFolder(RUNNER)).toBe(`${PACKAGES}/dsh-godot/libgodot`)
     expect(gameEngineFolder(TEMPLATE)).toBe(`${PACKAGES}/dsh-godot/templates`)
     expect(gameEngineFolder(COMPILED)).toBe(`${PACKAGES}/dsh-unreal/plugin/WASDEngine/Binaries`)
     expect(gameEngineFolder(`${PACKAGES}/dsh-unreal/plugin/Intermediate/Build/Unity.cpp`)).toBe(`${PACKAGES}/dsh-unreal/plugin/Intermediate`)
+    expect(gameEngineFolder(`${PACKAGES}/dsh-unreal/runtime/darwin-arm64/5.9.0-wasd.1/runtime.json`)).toBe(`${PACKAGES}/dsh-unreal/runtime`)
+    expect(gameEngineFolder(`${PACKAGES}/dsh-unreal/src/runtime.ts`)).toBeUndefined()
   })
 
   it('is found from the folder itself, in a path relative to node_modules, in a nested package, and with Windows separators', () => {

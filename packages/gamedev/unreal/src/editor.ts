@@ -11,7 +11,6 @@ import { untilAborted, type CommandHost } from './command.ts'
 import { EditorConnection, type EditorLogEntry, type EditorMessage } from './connection.ts'
 import { UNREAL_ERROR, UnrealError } from './errors.ts'
 import { failureLines } from './log.ts'
-import { UNREAL_ENV } from './launch.ts'
 import { readProject, startFilesChanged, type UnrealProject } from './project.ts'
 
 /** The limits of the editors. */
@@ -26,6 +25,19 @@ export interface EditorLimits {
   readonly maxEditors: number
 }
 
+/** How an editor starts. */
+export interface EditorCommand {
+  /**
+   * The command.
+   * @param port - loopback port that WASD Engine's plugin connects to.
+   * @param token - token that the plugin presents.
+   * @returns the argv.
+   */
+  readonly argv: (port: number, token: string) => readonly string[]
+  /** Changes to the environment of the Host. */
+  readonly env: Readonly<Record<string, string | undefined>>
+}
+
 /** What the editors need from the plugin. */
 export interface EditorsOptions extends EditorLimits {
   /** Runs the processes. */
@@ -34,9 +46,9 @@ export interface EditorsOptions extends EditorLimits {
    * Get a project ready for its editor: find the engine and compile the project's code.
    * @param project - the project.
    * @param signal - cancellation.
-   * @returns the command that starts the editor with a port and a token.
+   * @returns how the editor starts.
    */
-  readonly prepare: (project: UnrealProject, signal: AbortSignal) => Promise<(port: number, token: string) => readonly string[]>
+  readonly prepare: (project: UnrealProject, signal: AbortSignal) => Promise<EditorCommand>
 }
 
 /** Most lines that the failure of an editor quotes from its log. */
@@ -107,11 +119,11 @@ export class UnrealEditor {
 
   /**
    * Start the process.
-   * @param argv - the command for a port and a token.
+   * @param command - the command for a port and a token, and its environment.
    * @returns once the editor takes calls.
    * @throws {UnrealError} `UNREAL_EDITOR` when it ended or did not get ready in time.
    */
-  async start(argv: (port: number, token: string) => readonly string[]): Promise<void> {
+  async start(command: EditorCommand): Promise<void> {
     const token = randomBytes(24).toString('hex')
     const connection = await EditorConnection.listen(token, {
       message: (message) => { this.receive(message) },
@@ -125,11 +137,11 @@ export class UnrealEditor {
     this.connection = connection
     const output = { maxBytes: this.commands.outputBytes }
     this.process = this.commands.subprocess.spawn({
-      argv: argv(connection.port, token),
+      argv: command.argv(connection.port, token),
       cwd: this.project.dir,
       stdio: { stdin: 'ignore', stdout: output, stderr: output },
       graceMs: this.commands.graceMs,
-      env: UNREAL_ENV,
+      env: command.env,
     })
     this.process.done.then(
       (outcome) => { this.end(`The Unreal editor of ${this.project.name} ended${outcome.exitCode === null ? '' : ` with exit code ${outcome.exitCode}`}.`) },
@@ -353,7 +365,7 @@ export class UnrealEditors {
     const running = await this.upToDate(desk, project, signal)
     if (running !== undefined) return running
     await this.makeRoom(desk)
-    const argv = await this.options.prepare(project, signal)
+    const command = await this.options.prepare(project, signal)
     if (this.closed) throw new UnrealError('WASD Engine is closing, so no Unreal editor starts.', UNREAL_ERROR.editor)
     const editor = new UnrealEditor(project, this.options.commands, this.options)
     desk.editor = editor
@@ -361,7 +373,7 @@ export class UnrealEditors {
     const cancel = (): void => { void editor.stop() }
     signal.addEventListener('abort', cancel, { once: true })
     try {
-      await editor.start(argv)
+      await editor.start(command)
     } catch (error) {
       signal.throwIfAborted()
       throw error

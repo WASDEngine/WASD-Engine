@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import type { GameEngineId, GameEnginesView } from '@deepseek-ai/dsh-game-engines'
 import type { GodotFollowItem, GodotRuntimeView } from '@deepseek-ai/dsh-godot'
 import { describe, expect, it, vi } from 'vitest'
+import { EPIC_TERMS } from '../src/own-build.ts'
 import { unrealPrompt } from '../src/prompt.ts'
 import { text } from './composition.ts'
 import { going, writeFiles } from './scratch.ts'
@@ -176,6 +177,13 @@ describe('a Windows PC', () => {
       'UnrealBuildTool.dll', 'UnrealEditor-Cmd.exe', 'UnrealBuildTool.dll', 'UnrealEditor-Cmd.exe', 'AutomationTool.dll',
     ])
   }, 20_000)
+})
+
+describe('Epic\'s license', () => {
+  it('has none to accept on a Windows PC, which uses the Unreal Engine that the user installed', async () => {
+    const made = await studio({}, { system: 'windows' })
+    await expect(made.ctx.gameEngines.acceptTerms('unreal', EPIC_TERMS.version, going)).rejects.toThrow('WASD Engine has no build of Unreal Engine of its own for this computer.')
+  })
 })
 
 describe('a build', () => {

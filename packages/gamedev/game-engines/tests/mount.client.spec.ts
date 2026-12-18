@@ -38,6 +38,7 @@ async function bench(allows: (action: string) => boolean = () => true) {
     }),
     choose: vi.fn<(engines: GameEngineId[]) => Promise<Answer>>(async () => ({ ok: true, value: undefined })),
     installEngine: vi.fn<(engine: GameEngineId) => Promise<unknown>>(async () => ({ ok: true, value: undefined })),
+    acceptTerms: vi.fn<(engine: GameEngineId, version: string) => Promise<unknown>>(async () => ({ ok: true, value: undefined })),
   }
   const remote = new TestRemote(ctx)
   const step = () => ctx.slots.entries('settings.account.onboarding.engines')
@@ -157,6 +158,17 @@ describe('the step and the row', () => {
     b.gameEngines.installEngine.mockRejectedValueOnce(new Error('connection lost'))
     install('unreal')
     await vi.waitFor(() => { expect(b.warnings()).toEqual(['game-engines: installing an engine failed Error: connection lost']) })
+  })
+
+  it('accept an engine\'s license, and log a call that was lost', async () => {
+    const b = await bench()
+    await b.mount()
+    const { accept } = injected(b.row()[0]!)
+    accept('unreal', '2026-12-10')
+    expect(b.gameEngines.acceptTerms).toHaveBeenCalledExactlyOnceWith('unreal', '2026-12-10')
+    b.gameEngines.acceptTerms.mockRejectedValueOnce(new Error('connection lost'))
+    accept('unreal', '2026-12-10')
+    await vi.waitFor(() => { expect(b.warnings()).toEqual(['game-engines: accepting the license of an engine failed Error: connection lost']) })
   })
 })
 

@@ -4,6 +4,7 @@
 // - `xcode-select`, `xcrun`, and `xcodebuild` answer for an Xcode whose `xcode` is its folder ("" for none) and whose
 //   Metal compiler is there (`metal` is "there"), comes with a download ("downloads"), or never works ("missing").
 // - `vswhere.exe` lists the installations of Visual Studio in `visualStudio`, or prints it when it is a text.
+// - `codesign` signs a game's app as its `codesign` section says.
 // - `dotnet` runs Unreal's build tools, which go by the name of their library: `AutomationTool.dll` compiles the plugin
 //   (`plugin`) or packages a game (`package`), and `UnrealBuildTool.dll` compiles a project's code (`build`). Each prints
 //   its `stdout`, waits `delayMs`, writes what Unreal would unless `makes` is false, and exits with `exitCode`.
@@ -23,7 +24,7 @@ const sleep = milliseconds => new Promise(resolve => setTimeout(resolve, millise
 const print = text => new Promise(resolve => process.stdout.write(text, resolve))
 const option = name => args.find(arg => arg.startsWith(`-${name}=`))?.slice(name.length + 2)
 
-const ENV = /^(?:DOTNET_(?:ROOT|ROLL_FORWARD|gcServer)|UBT_EXTRA_ARGS|VSLANG|uebp_\w+)$/u
+const ENV = /^(?:DOTNET_(?:ROOT|ROLL_FORWARD|gcServer)|UBT_EXTRA_ARGS|VSLANG|DEVELOPER_DIR|uebp_\w+)$/u
 record({ program, args, ...dotnet ? { env: Object.fromEntries(Object.entries(process.env).filter(([name]) => ENV.test(name))) } : {} })
 
 /** Print, wait, and end as a section of the config says; `make` writes the files of a program that succeeded. */
@@ -176,7 +177,11 @@ switch (program) {
         const staged = option('stagingdirectory')
         write(join(staged, 'notes.txt'), '')
         write(join(staged, 'Empty', 'notes.txt'), '')
-        if (option('platform') === 'Mac') return write(join(staged, 'Mac', `Game-Mac-${option('clientconfig')}.app`, 'Contents', 'game'), option('clientconfig'))
+        if (option('platform') === 'Mac') {
+          write(join(staged, 'Mac', 'Game', 'Content', 'Paks', 'game.pak'), option('clientconfig'))
+          write(join(staged, 'Mac', 'Manifest_UFSFiles_Mac.txt'), '')
+          return write(join(staged, 'Mac', `Game-Mac-${option('clientconfig')}.app`, 'Contents', 'game'), option('clientconfig'))
+        }
         write(join(staged, 'Windows', 'Engine', 'Extras', 'Redist', 'en-us', 'vc_redist.x64.exe'), '')
         write(join(staged, 'Windows', 'Game', 'Content', 'Paks', 'game.pak'), '')
         write(join(staged, 'Windows', 'Game.exe'), option('clientconfig'))
@@ -184,6 +189,7 @@ switch (program) {
     }
     break
   case 'UnrealBuildTool.dll': await work(config.build, () => {}); break
+  case 'codesign': await work(config.codesign, () => {}); break
   case 'UnrealEditor-Cmd':
   case 'UnrealEditor-Cmd.exe': await (args.includes('-game') ? runGame(config.game) : runEditor(config.editor)); break
 }

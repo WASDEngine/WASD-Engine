@@ -1,36 +1,39 @@
 /**
- * Unreal Engine as a second engine of WASD Engine, for users who choose it: the `unreal_*` tools over the user's own
- * installed Unreal Engine, its games in the Game tab, and the installation that the choice of engines shows. WASD
- * Engine brings only its own plugin for Unreal, as source, and compiles it for the installed engine into its data
- * folder; nothing changes in the engine or in the user's projects.
+ * Unreal Engine as a second engine of WASD Engine, for users who choose it: the `unreal_*` tools, its games in the Game
+ * tab, and the installation that the choice of engines shows. Where the user installed Unreal Engine and its compilers,
+ * WASD Engine compiles its own plugin for that engine into its data folder, so nothing changes in the engine or in the
+ * user's projects. Elsewhere WASD Engine downloads its own build of Unreal Engine, with the plugin compiled for it, once
+ * the user accepted Epic's license; its games are made with Blueprints alone.
  * @module @deepseek-ai/dsh-unreal
  */
-import { homedir } from 'node:os'
-import { dirname } from 'node:path'
+import { cpus, homedir, release } from 'node:os'
+import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { materializePayload, unpackedFolder } from '@deepseek-ai/dsh-app-mcp'
-import type { GameEngineView } from '@deepseek-ai/dsh-game-engines/types'
 import type {} from '@deepseek-ai/dsh-game-engines'
 import type {} from '@deepseek-ai/dsh-game-mcp'
-import type { GameEngineGame, GameEngineProvider, GodotRunRequest, GodotRuntimeView } from '@deepseek-ai/dsh-godot'
+import { nodeDownloadHost } from '@deepseek-ai/dsh-game-mcp/kit'
+import type { GameEngineGame, GameEngineProvider, GodotRunRequest } from '@deepseek-ai/dsh-godot'
 import type {} from '@deepseek-ai/dsh-subprocess'
 import type {} from '@deepseek-ai/dsh-system-prompt'
 import type {} from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-working-directory'
 import z from '@deepseek-ai/schemastery'
-import { compileProject, defaultPackageFolder, packageGame } from './build.ts'
+import { defaultPackageFolder, packageGame, prepareProject } from './build.ts'
 import { editorTools } from './editor-tools.ts'
 import { UnrealEditors } from './editor.ts'
 import { gameTools, type UnrealHost } from './game-tools.ts'
-import { statusMessage, UnrealInstallation, type UnrealStatus } from './installation.ts'
-import { editorArgv, gameLaunch } from './launch.ts'
+import { UnrealInstallation, type UnrealStatus } from './installation.ts'
+import { editorArgv, gameLaunch, unrealEnv } from './launch.ts'
 import { unrealMcpProvider } from './mcp.ts'
+import { freeBytes, OwnBuildInstaller, systemTar } from './own-build.ts'
 import { sessionPictures } from './pictures.ts'
 import { unrealPlatform } from './platform.ts'
 import { checkMap, findProjectFile, projectLogCategories, resolveProject } from './project.ts'
 import { unrealPrompt } from './prompt.ts'
+import { engineView, runtimeView } from './views.ts'
 
 /** Plugin configuration. */
 export interface Config {
@@ -38,8 +41,14 @@ export interface Config {
   dataRoot: string
   /** The Unreal Engine release to use, `major.minor`. */
   engineVersion: string
-  /** Absolute folder that holds `Engine`; empty finds the installation of Epic's launcher. */
+  /** Absolute folder that holds `Engine`; empty finds the installation of Epic's launcher, else WASD Engine's own build. */
   engineRoot: string
+  /** The version of WASD Engine's own build of Unreal Engine, which names its folder. */
+  ownBuildVersion: string
+  /** The manifest of the own build's downloads; empty while none is published, so that the user installs Unreal Engine. */
+  ownBuildManifestUrl: string
+  /** SHA-256 of that manifest in lowercase hex; empty takes any manifest. */
+  ownBuildManifestSha256: string
   /** More command-line options for every game and editor that starts. */
   engineArgs: string[]
   /** Width of the game's picture when a start names none, in pixels. */
@@ -79,6 +88,9 @@ export const Config: z<Partial<Config> & Pick<Config, 'dataRoot'>, Config> = z.o
   dataRoot: z.string().required(),
   engineVersion: z.string().default('5.9'),
   engineRoot: z.string().default(''),
+  ownBuildVersion: z.string().pattern(/^[0-9A-Za-z][0-9A-Za-z.+-]*$/u).default('5.9.0-wasd.1'),
+  ownBuildManifestUrl: z.string().default(''),
+  ownBuildManifestSha256: z.string().pattern(/^(?:[0-9a-f]{64})?$/u).default(''),
   engineArgs: z.array(z.string()).default([]),
   width: z.natural().min(320).max(7680).default(1280),
   height: z.natural().min(180).max(4320).default(720),
@@ -99,29 +111,6 @@ export const Config: z<Partial<Config> & Pick<Config, 'dataRoot'>, Config> = z.o
 export const name = 'unreal'
 export const inject = ['tools', 'systemPrompt', 'workingDirectory', 'subprocess', 'godot', 'gameEngines']
 
-/** How the choice of engines shows the installation. */
-function engineView(status: UnrealStatus, version: string): GameEngineView {
-  const view = { id: 'unreal', version } as const
-  switch (status.state) {
-    case 'ready': return { ...view, state: 'ready', version: status.engine.version }
-    case 'missing': return { ...view, state: 'missing', needs: status.needs }
-    case 'uncompiled': return { ...view, state: 'missing' }
-    case 'installing': return { ...view, state: 'installing', progress: { phase: status.phase } }
-    case 'failed': return { ...view, state: 'failed', message: status.message }
-    case 'unsupported': return { ...view, state: 'unsupported' }
-  }
-}
-
-/** How the Game tab shows the installation. */
-function runtimeView(status: UnrealStatus, version: string): GodotRuntimeView {
-  if (status.state === 'ready') {
-    const { version: installed, platform } = status.engine
-    return { kind: 'unreal', state: 'ready', version: installed, windowless: true, commandModifier: platform.commandModifier }
-  }
-  const message = statusMessage(status, version)
-  return { kind: 'unreal', state: status.state === 'uncompiled' ? 'missing' : status.state, message }
-}
-
 /**
  * Offer Unreal Engine to users who choose it.
  * @param ctx - plugin context.
@@ -132,10 +121,15 @@ export function apply(ctx: Context, config: Config): void {
   const commands = { subprocess: ctx.subprocess, graceMs: stopGraceMs, outputBytes: config.outputBytes }
   const offered = (): boolean => ctx.gameEngines.offers('unreal')
   // In the packaged app the source lies outside its archive; the build tool needs plain files in a folder it may write.
-  const plugin = pathToFileURL(unpackedFolder(dirname(dirname(fileURLToPath(import.meta.url))), 'plugin'))
+  const packageFolder = dirname(dirname(fileURLToPath(import.meta.url)))
+  const plugin = pathToFileURL(unpackedFolder(packageFolder, 'plugin'))
   let source: Promise<string> | undefined
+  const platform = unrealPlatform({
+    platform: process.platform, arch: process.arch, cpu: cpus()[0]?.model, release: release(), home: homedir(), env: process.env,
+  })
+  const own = platform?.ownBuild
   const installation = new UnrealInstallation({
-    platform: unrealPlatform({ platform: process.platform, arch: process.arch, home: homedir(), env: process.env }),
+    platform,
     search: { version, root: config.engineRoot },
     dataRoot: config.dataRoot,
     source: () => source ??= materializePayload(plugin, config.dataRoot).catch((error: unknown) => {
@@ -147,6 +141,19 @@ export function apply(ctx: Context, config: Config): void {
     buildTimeoutMs: config.buildTimeoutMs,
     checkIntervalMs: config.checkIntervalMs,
     wanted: offered,
+    ownBuild: platform === undefined || own === undefined ? undefined : new OwnBuildInstaller({
+      platform,
+      own,
+      version: config.ownBuildVersion,
+      manifestUrl: config.ownBuildManifestUrl,
+      manifestSha256: config.ownBuildManifestSha256,
+      root: join(config.dataRoot, 'engine'),
+      // A source checkout's build, which wasdengine/unreal/build.sh --install puts there; the app holds none.
+      local: join(packageFolder, 'runtime', own.key),
+      download: nodeDownloadHost,
+      unpack: systemTar(commands, own.tar, config.buildTimeoutMs),
+      freeBytes,
+    }),
   })
   ctx.effect(() => () => { installation.dispose() }, 'unreal: installation')
   const builds = { commands, timeoutMs: config.buildTimeoutMs }
@@ -158,8 +165,8 @@ export function apply(ctx: Context, config: Config): void {
     maxEditors: config.maxEditors,
     prepare: async (project, signal) => {
       const ready = await installation.require(signal)
-      await compileProject(builds, ready.engine, project, signal)
-      return (port, token) => editorArgv({ ready, project, engineArgs }, port, token)
+      await prepareProject(builds, ready.engine, project, signal)
+      return { argv: (port, token) => editorArgv({ ready, project, engineArgs }, port, token), env: unrealEnv(ready.engine, 'run') }
     },
   })
   ctx.effect(() => async () => { await editors.dispose() }, 'unreal: editors')
@@ -198,7 +205,7 @@ export function apply(ctx: Context, config: Config): void {
       startTimeoutMs,
     }, async (cancelled) => {
       await editors.endOutdated(project, cancelled)
-      await compileProject(builds, ready.engine, project, cancelled)
+      await prepareProject(builds, ready.engine, project, cancelled)
     })
     return {
       project: { dir: project.dir, name: project.name, ...project.map === undefined ? {} : { mainScene: project.map } },
@@ -226,6 +233,7 @@ export function apply(ctx: Context, config: Config): void {
     view: async () => engineView(await installation.view(), version),
     install: async signal => engineView(await installation.install(signal), version),
     watch: listener => installation.watch(listener),
+    accept: async (terms, signal) => engineView(await installation.accept(terms, signal), version),
   }), 'unreal: choice of engines')
 
   // Agents get the tools while the user builds games with Unreal.

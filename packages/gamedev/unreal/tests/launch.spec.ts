@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
-import { editorArgv, gameLaunch, type GameStart } from '../src/launch.ts'
+import type { OwnBuild } from '../src/engine.ts'
+import { editorArgv, gameLaunch, UNREAL_ENV, unrealEnv, type GameStart } from '../src/launch.ts'
 import { fakePlatform, type FakeSystem } from './fake-unreal.ts'
 import { going } from './scratch.ts'
 
@@ -20,7 +21,28 @@ const START: GameStart = {
   startTimeoutMs: 1_200_000,
 }
 
+const OWN: OwnBuild = {
+  release: '5.9.0-wasd.1', plugins: new Set(), runtimePlugins: new Set(), gamePlugins: new Set(), shaderPlugins: [],
+  developerDirs: { Libraries: '/build/Libraries', Source: '/build/Source' },
+}
+
 describe('the commands that start Unreal', () => {
+  it('runs WASD Engine\'s own build with the answers about Xcode, and Metal source code where the Mac needs it', () => {
+    const libraries = { ...READY('mac').engine, own: OWN }
+    const platform = fakePlatform('mac', '/')
+    const source = { ...libraries, platform: { ...platform, ownBuild: { ...platform.ownBuild!, shaders: 'Source' as const } } }
+    expect(unrealEnv(READY('mac').engine, 'run')).toBe(UNREAL_ENV)
+    expect(unrealEnv(libraries, 'run')).toEqual({ ...UNREAL_ENV, DEVELOPER_DIR: '/build/Libraries' })
+    expect(unrealEnv(source, 'run')).toEqual({ ...UNREAL_ENV, DEVELOPER_DIR: '/build/Source' })
+    // Every Mac that runs a packaged game takes Metal libraries.
+    expect(unrealEnv(source, 'cook')).toEqual({ ...UNREAL_ENV, DEVELOPER_DIR: '/build/Libraries' })
+    const ownStart = (engine: typeof libraries): GameStart => ({ ...START, ready: { ...START.ready, engine } })
+    expect(gameLaunch(ownStart(libraries), () => Promise.resolve())).toMatchObject({ env: { DEVELOPER_DIR: '/build/Libraries' } })
+    expect(gameLaunch(ownStart(libraries), () => Promise.resolve()).argv(1, 't')).not.toContain('-sm5')
+    expect(gameLaunch(ownStart(source), () => Promise.resolve()).argv(1, 't')).toContain('-sm5')
+    expect(editorArgv(ownStart(source), 1, 't')).toContain('-sm5')
+  })
+
   it('starts a game without a window, with the plugin and the options of the run', () => {
     const argv = gameLaunch(START, () => Promise.resolve()).argv(4242, 'secret')
     expect(argv.slice(0, 5)).toEqual(['/Epic Games/UE_5.9/Engine/Binaries/Mac/UnrealEditor-Cmd', '/work/Race/Race.uproject', '-game', '-ResX=1280', '-ResY=720'])

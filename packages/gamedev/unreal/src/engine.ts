@@ -1,11 +1,31 @@
 /**
- * Finding the Unreal Engine that the user installed from Epic Games. WASD Engine ships no part of it.
+ * Finding the Unreal Engine that the user installed from Epic Games, and what an engine is, also WASD Engine's own
+ * build of it (`own-build.ts`).
  * @module @deepseek-ai/dsh-unreal/src/engine
  */
 import { readFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { isNodeErrno, parseJson } from './files.ts'
 import type { UnrealPlatform } from './platform.ts'
+
+/** What WASD Engine's own build of Unreal Engine holds, as its `runtime.json` lists it. */
+export interface OwnBuild {
+  /** The build's version, such as `5.9.0-wasd.1`. */
+  readonly release: string
+  /** Every plugin of the build, by name. */
+  readonly plugins: ReadonlySet<string>
+  /** The plugins of the build with code that games load. */
+  readonly runtimePlugins: ReadonlySet<string>
+  /** The plugins whose code a packaged game's program holds; a game can use no other plugin with code for games. */
+  readonly gamePlugins: ReadonlySet<string>
+  /** The plugins of the game program whose shaders every game must bring, so that packaging turns them on while it cooks. */
+  readonly shaderPlugins: readonly string[]
+  /**
+   * The answers to Unreal's questions about Xcode, which nothing in the build needs, for each way of handing shaders
+   * to the graphics processor: absolute `Developer` folders, which `DEVELOPER_DIR` names.
+   */
+  readonly developerDirs: { readonly Libraries: string; readonly Source: string }
+}
 
 /** An installed Unreal Engine. */
 export interface UnrealEngine {
@@ -17,6 +37,8 @@ export interface UnrealEngine {
   readonly version: string
   /** Epic's id of the build, which every compiled plugin must match; an update of Unreal changes it. */
   readonly build: string
+  /** What WASD Engine's own build holds; undefined for an engine that the user installed. */
+  readonly own?: OwnBuild
 }
 
 /** Which engine to look for. */

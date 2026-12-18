@@ -5,6 +5,7 @@
  */
 import { join } from 'node:path'
 import type { GameEngineLaunch } from '@deepseek-ai/dsh-godot'
+import type { UnrealEngine } from './engine.ts'
 import type { ReadyUnreal } from './installation.ts'
 import { failureLines, parseErrors } from './log.ts'
 import type { UnrealProject } from './project.ts'
@@ -17,6 +18,25 @@ export const UNREAL_ENV: Readonly<Record<string, string | undefined>> = {
   PYTHONHOME: undefined,
   PYTHONPATH: undefined,
   PYTHONDONTWRITEBYTECODE: '1',
+}
+
+/**
+ * The environment of the Unreal processes of an engine. WASD Engine's own build also names the answers to Unreal's
+ * questions about Xcode: for the shaders that this computer runs, and for a cook always Metal libraries, which every
+ * Mac that runs a packaged game takes.
+ * @param engine - the engine.
+ * @param use - `run` for a game or an editor, `cook` for packaging.
+ * @returns the changes to the Host's environment.
+ */
+export function unrealEnv(engine: UnrealEngine, use: 'run' | 'cook'): Readonly<Record<string, string | undefined>> {
+  const { own } = engine
+  if (own === undefined) return UNREAL_ENV
+  return { ...UNREAL_ENV, DEVELOPER_DIR: own.developerDirs[use === 'run' && engine.platform.ownBuild?.shaders === 'Source' ? 'Source' : 'Libraries'] }
+}
+
+/** Unreal's option for shader model 5 where WASD Engine's own build hands Metal source code to the graphics processor. */
+function shaderArgs({ own, platform }: UnrealEngine): string[] {
+  return own !== undefined && platform.ownBuild?.shaders === 'Source' ? ['-sm5'] : []
 }
 
 /** What every Unreal process of WASD Engine starts with. */
@@ -50,7 +70,7 @@ export interface GameStart extends UnrealStart {
 /** The options of both the game and the editor. */
 function sharedArgs(start: UnrealStart, port: number, token: string): string[] {
   return [
-    `-PLUGIN=${start.ready.plugin}`, `-WasdPort=${port}`, `-WasdToken=${token}`,
+    `-PLUGIN=${start.ready.plugin}`, `-WasdPort=${port}`, `-WasdToken=${token}`, ...shaderArgs(start.ready.engine),
     // No window, no splash screen, no dialog, also after a crash, and the log on stdout.
     '-AgentMode', '-unattended', '-AgentModeTextStdOut', '-NoTraceServer',
     // The editor's own server for AI agents answers anyone on this computer, and its statistics go to Epic Games.
@@ -118,7 +138,7 @@ export function gameLaunch(start: GameStart, prepare: (signal: AbortSignal) => P
     title: 'Unreal',
     runTool: 'unreal_run',
     quitCall: 'the Quit Game node or UKismetSystemLibrary::QuitGame',
-    env: UNREAL_ENV,
+    env: unrealEnv(start.ready.engine, 'run'),
     prepare: async (signal) => {
       await prepare(signal)
       return []

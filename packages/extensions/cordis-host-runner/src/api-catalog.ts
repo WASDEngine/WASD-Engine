@@ -2500,6 +2500,13 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the engine once the installation settled.',
         throws: ['{RemoteError} `gateway/bad-request` for an engine that no plugin provides.'],
       },
+      {
+        signature: '@Remote async acceptTerms(id: GameEngineId, version: string, signal: AbortSignal): Promise<GameEngineView>',
+        description: 'Record that the user accepted the license of an engine that WASD Engine installs itself, and install the engine.',
+        parameters: [{ name: 'id', description: 'the engine.' }, { name: 'version', description: 'the version of the license that the user read, from the engine\'s view.' }, { name: 'signal', description: 'ends this wait; the installation continues.' }],
+        returns: 'the engine once the installation settled.',
+        throws: ['{RemoteError} `gateway/bad-request` for an engine that no plugin provides, one without a license to accept, and another version than the engine\'s current license.'],
+      },
     ],
   },
   {
@@ -9995,7 +10002,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'GameEngineNeed',
-    declaration: 'export type GameEngineNeed = \'engine\' | \'xcode\' | \'visualStudio\';',
+    declaration: 'export type GameEngineNeed = \'engine\' | \'xcode\' | \'visualStudio\' | \'agreement\';',
   },
   {
     name: 'GameEngineState',
@@ -10006,8 +10013,12 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface GameEnginesView {\n    readonly chosen: readonly GameEngineId[] | null;\n    readonly engines: readonly GameEngineView[];\n}',
   },
   {
+    name: 'GameEngineTerms',
+    declaration: 'export interface GameEngineTerms {\n    readonly version: string;\n    readonly url: string;\n}',
+  },
+  {
     name: 'GameEngineView',
-    declaration: 'export interface GameEngineView {\n    readonly id: GameEngineId;\n    readonly state: GameEngineState;\n    readonly version?: string;\n    readonly progress?: GameEngineInstallProgress;\n    readonly needs?: GameEngineNeed;\n    readonly message?: string;\n}',
+    declaration: 'export interface GameEngineView {\n    readonly id: GameEngineId;\n    readonly state: GameEngineState;\n    readonly version?: string;\n    readonly progress?: GameEngineInstallProgress;\n    readonly needs?: GameEngineNeed;\n    readonly message?: string;\n    readonly terms?: GameEngineTerms;\n    readonly downloadBytes?: number;\n}',
   },
   {
     name: 'GameMcpCall',

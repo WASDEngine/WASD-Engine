@@ -1,7 +1,8 @@
-import { access, readdir, readFile } from 'node:fs/promises'
+import { access, readdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
-import { compileProject, defaultPackageFolder, packageGame, type BuildHost } from '../src/build.ts'
+import { compileProject, defaultPackageFolder, packageGame, prepareProject, type BuildHost } from '../src/build.ts'
+import type { OwnBuild } from '../src/engine.ts'
 import { moveFolder } from '../src/files.ts'
 import { readProject, type UnrealProject } from '../src/project.ts'
 import { fakeCommands, installFakeUnreal, type FakeSystem, type FakeUnreal, type FakeUnrealConfig } from './fake-unreal.ts'
@@ -11,6 +12,12 @@ vi.mock(import('../src/files.ts'), async (original) => {
   const files = await original()
   return { ...files, moveFolder: vi.fn(files.moveFolder) }
 })
+
+/** WASD Engine's own build, which has no compilers. */
+const OWN: OwnBuild = {
+  release: '5.9.0-wasd.1', plugins: new Set(), runtimePlugins: new Set(), gamePlugins: new Set(), shaderPlugins: [],
+  developerDirs: { Libraries: '/build/Libraries', Source: '/build/Source' },
+}
 
 interface Building extends FakeUnreal {
   readonly host: BuildHost
@@ -25,6 +32,20 @@ async function setUp(
   await writeFiles(join(folder, 'work', 'game'), { 'Game.uproject': '{}', ...files })
   return { ...unreal, host: { commands: await fakeCommands(folder), timeoutMs }, project: await readProject(join(folder, 'work', 'game', 'Game.uproject')) }
 }
+
+describe('prepareProject', () => {
+  it('compiles with an installed engine, and only checks the project with WASD Engine\'s own build', async () => {
+    const code = await setUp({}, { 'Source/GameEditor.Target.cs': '' })
+    await prepareProject(code.host, code.engine, code.project, going)
+    expect(await code.records()).toHaveLength(1)
+    await expect(prepareProject(code.host, { ...code.engine, own: OWN }, code.project, going)).rejects.toMatchObject({
+      code: 'UNREAL_PROJECT', message: expect.stringContaining('Game has C++ code, which WASD Engine\'s own build of Unreal Engine cannot compile') as string,
+    })
+    const blueprint = await setUp({})
+    await prepareProject(blueprint.host, { ...blueprint.engine, own: OWN }, blueprint.project, going)
+    expect(await blueprint.programs()).toEqual([])
+  })
+})
 
 describe('compileProject', () => {
   const CODE = { 'Source/GameEditor.Target.cs': '' }
@@ -97,6 +118,54 @@ describe('packageGame', () => {
     const [first] = await records()
     expect(first?.args).toEqual(expect.arrayContaining(['BuildCookRun', `-project=${project.file}`, `-platform=${name}`, '-clientconfig=Shipping', '-cook', '-stage', '-pak', '-prereqs']))
     expect(first?.env).toMatchObject({ uebp_LogFolder: expect.stringContaining(join(folder, '.package-')) as string, uebp_FinalLogFolder: first?.env?.uebp_LogFolder })
+  })
+
+  it.skipIf(process.platform === 'win32')('packages with WASD Engine\'s own build, without compilers, and puts the game\'s app together', async () => {
+    const ini = '[/Script/EngineSettings.GeneralProjectSettings]\nProjectName=Other\n[/Script/MacTargetPlatform.XcodeProjectSettings]\nBundleIdentifier=com.example.$(UE_PRODUCT_NAME)\n'
+    const { host, engine, project, records, configure } = await setUp({}, { 'Config/DefaultEngine.ini': ini })
+    await writeFiles(engine.root, {
+      'GameApp/Info.plist': '<string>@NAME@</string><string>@IDENTIFIER@</string>',
+      'GameApp/Resources/AppIcon.icns': 'icon',
+      'Engine/Binaries/Mac/UnrealGame': 'development program',
+      'Engine/Binaries/Mac/UnrealGame-Mac-Shipping': 'shipping program',
+    })
+    const own = { ...engine, own: { ...OWN, shaderPlugins: ['GeometryMask', 'Niagara'] } }
+    const folder = defaultPackageFolder(project)
+    const game = await packageGame(host, own, project, { configuration: 'shipping', folder }, going)
+    expect(game).toBe(join(folder, 'Game.app'))
+    expect(await readFile(join(game, 'Contents', 'Info.plist'), 'utf8')).toBe('<string>Game</string><string>com.example.Game</string>')
+    expect(await readFile(join(game, 'Contents', 'MacOS', 'Game'), 'utf8')).toBe('shipping program')
+    expect(await readFile(join(game, 'Contents', 'Resources', 'AppIcon.icns'), 'utf8')).toBe('icon')
+    // The staged files without the lists of them and the app that Xcode would have made.
+    expect(await readdir(join(game, 'Contents', 'UE'))).toEqual(['Game'])
+    const [cook, sign] = (await records()).slice(-2)
+    // Unreal's packaging takes the build's game program for a project below a folder named Templates.
+    expect(cook?.args?.find(arg => arg.startsWith('-project='))).toMatch(/\/\.package-[^/]+\/Templates\/Game\/Game\.uproject$/u)
+    expect(cook?.args).toContain('-AdditionalCookerOptions=-EnablePlugins=GeometryMask,Niagara -NoTraceServer')
+    expect(cook?.args).not.toContain('-build')
+    expect(cook?.env).toMatchObject({ DEVELOPER_DIR: '/build/Libraries' })
+    expect(sign?.args?.slice(0, 5)).toEqual(['--force', '--sign', '-', '--entitlements', join(engine.root, 'Engine', 'Build', 'Mac', 'Resources', 'Sandbox.NoNet.entitlements')])
+    await configure({ codesign: { exitCode: 1, stdout: 'no identity\n' } })
+    await expect(packageGame(host, own, project, { configuration: 'development', folder }, going)).rejects.toMatchObject({
+      code: 'UNREAL_BUILD', message: 'Signing the app of Game failed:\nno identity',
+    })
+    expect(await readFile(join(game, 'Contents', 'MacOS', 'Game'), 'utf8')).toBe('shipping program')
+  })
+
+  it.skipIf(process.platform === 'win32')('names an app as Unreal does without the project\'s setting, and refuses what the own build cannot package', async () => {
+    const { host, engine, project, records } = await setUp({})
+    await writeFiles(engine.root, { 'GameApp/Info.plist': '<string>@IDENTIFIER@</string>', 'Engine/Binaries/Mac/UnrealGame': 'development program' })
+    const own = { ...engine, own: OWN }
+    const folder = defaultPackageFolder(project)
+    const game = await packageGame(host, own, project, { configuration: 'development', folder }, going)
+    expect(await readFile(join(game, 'Contents', 'Info.plist'), 'utf8')).toBe('<string>com.YourCompany.GameGame</string>')
+    expect((await records()).at(-2)?.args).toContain('-AdditionalCookerOptions=-NoTraceServer')
+    const before = (await records()).length
+    await writeFile(project.file, '{"FileVersion": 3, "Modules": []}')
+    await expect(packageGame(host, own, project, { configuration: 'development', folder }, going)).rejects.toMatchObject({
+      code: 'UNREAL_PROJECT', message: 'Game.uproject holds an empty "Modules" list, which makes Unreal\'s packaging look for C++ code. Remove that list from it.',
+    })
+    expect(await records()).toHaveLength(before)
   })
 
   it('brings the files that a Windows game needs beside its program', async () => {

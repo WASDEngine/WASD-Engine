@@ -20,6 +20,7 @@ afterEach(() => { cleanup() })
 
 const t = makeTranslate(en)
 const GODOT: GameEngineView = { id: 'godot', state: 'missing' }
+const TERMS = { version: '2026-12-10', url: 'https://www.unrealengine.com/en-US/eula/unreal' }
 const UNREAL: GameEngineView = { id: 'unreal', state: 'missing', version: '5.9', needs: 'engine' }
 
 /** A snapshot of the Host's choice over two engines. */
@@ -57,6 +58,18 @@ describe('an engine\'s status', () => {
     ['Installed', { id: 'godot', state: 'ready' }],
     ['Version 4.8 installed', { id: 'godot', state: 'ready', version: '4.8' }],
     ['Could not be installed: No space left.', { id: 'godot', state: 'failed', message: 'No space left.' }],
+    [
+      'WASD Engine installs its own build of Unreal Engine, a fork that it maintains independently of Epic Games. To install it, accept Epic\'s license, which also applies to your games.',
+      { id: 'unreal', state: 'missing', needs: 'agreement', terms: TERMS },
+    ],
+    [
+      'WASD Engine installs its own build of Unreal Engine, a fork that it maintains independently of Epic Games: about 5 GB to download. To install it, accept Epic\'s license, which also applies to your games.',
+      { id: 'unreal', state: 'missing', needs: 'agreement', terms: TERMS, downloadBytes: 4_100_000_000 },
+    ],
+    [
+      'Version 5.9.0 installed: WASD Engine\'s own build, a fork of Unreal Engine maintained independently of Epic Games.',
+      { id: 'unreal', state: 'ready', version: '5.9.0', terms: TERMS },
+    ],
   ])('reads "%s"', (text, engine) => {
     expect(engineStatusText(engine, t)).toBe(text)
   })
@@ -69,7 +82,7 @@ describe('an engine\'s status', () => {
   it('draws the progress of a download whose size is known, and of nothing else', () => {
     const bar = (engine: GameEngineView): string | undefined => {
       cleanup()
-      const { container } = render(<EngineStatus engine={engine} chosen install={vi.fn()} t={t} />)
+      const { container } = render(<EngineStatus engine={engine} chosen install={vi.fn()} accept={vi.fn()} t={t} />)
       return container.querySelector<HTMLElement>('[aria-hidden="true"] > span')?.style.width
     }
     expect(bar(progress({ phase: 'downloading', receivedBytes: 50, totalBytes: 200 }))).toBe('25%')
@@ -82,7 +95,7 @@ describe('an engine\'s status', () => {
     const install = vi.fn()
     const show = (engine: GameEngineView, isChosen: boolean): HTMLElement => {
       cleanup()
-      return render(<EngineStatus engine={engine} chosen={isChosen} install={install} t={t} />).container
+      return render(<EngineStatus engine={engine} chosen={isChosen} install={install} accept={vi.fn()} t={t} />).container
     }
     const failed: GameEngineView = { id: 'godot', state: 'failed', message: 'No space left.\nFree some.' }
     const xcode: GameEngineView = { id: 'unreal', state: 'missing', needs: 'xcode' }
@@ -106,6 +119,25 @@ describe('an engine\'s status', () => {
       [NEEDS.engine, NEEDS.xcode, NEEDS.visualStudio].map(({ url }) => [url, '_blank', 'noreferrer noopener']),
     )
   })
+
+  it('links Epic\'s license of WASD Engine\'s own build, and accepts it only for the user who chose the engine', () => {
+    const accept = vi.fn()
+    const show = (engine: GameEngineView, isChosen: boolean): void => {
+      cleanup()
+      render(<EngineStatus engine={engine} chosen={isChosen} install={vi.fn()} accept={accept} t={t} />)
+    }
+    const agreement: GameEngineView = { id: 'unreal', state: 'missing', needs: 'agreement', terms: TERMS }
+    show(agreement, false)
+    expect(screen.getByRole('link', { name: 'Read Epic\'s license' }).getAttribute('href')).toBe(TERMS.url)
+    expect(screen.queryByRole('button')).toBeNull()
+    show(agreement, true)
+    fireEvent.click(screen.getByRole('button', { name: 'Accept and install' }))
+    expect(accept).toHaveBeenCalledExactlyOnceWith('unreal', '2026-12-10')
+    // Once installed, the build keeps its license's link.
+    show({ id: 'unreal', state: 'ready', version: '5.9.0', terms: TERMS }, true)
+    expect(screen.getByRole('link', { name: 'Read Epic\'s license' }).getAttribute('href')).toBe(TERMS.url)
+    expect(screen.queryByRole('button')).toBeNull()
+  })
 })
 
 describe('the introduction\'s step', () => {
@@ -117,7 +149,7 @@ describe('the introduction\'s step', () => {
 
   function step(snapshot: EnginesSnapshot, props: Partial<Pick<EnginesStepProps, 'busy' | 'classNames'>> = {}) {
     const store = createSnapshotStore(snapshot)
-    const operations = { next: vi.fn(), toggle: vi.fn(), install: vi.fn() }
+    const operations = { next: vi.fn(), toggle: vi.fn(), install: vi.fn(), accept: vi.fn() }
     const heading = createRef<HTMLHeadingElement>()
     const element = (busy: boolean) => <EnginesStep {...{} as EnginesStepProps} heading={heading} headingId="title" classNames={classNames} {...props}
       busy={busy} useEngines={bindSnapshotSelector(store)} t={t} {...operations} />
@@ -206,7 +238,7 @@ describe('the introduction\'s step', () => {
 
 describe('the row in Settings › General', () => {
   function row(snapshot: EnginesSnapshot) {
-    const operations = { toggle: vi.fn(), install: vi.fn() }
+    const operations = { toggle: vi.fn(), install: vi.fn(), accept: vi.fn() }
     const useEngines = bindSnapshotSelector(createSnapshotStore(snapshot))
     const view = render(<EnginesRow {...{} as EnginesRowProps} useEngines={useEngines} t={t} {...operations} />)
     return { ...view, ...operations }

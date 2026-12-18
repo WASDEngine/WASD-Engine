@@ -201,6 +201,9 @@ describe('how ready the tools are', () => {
     [{ state: 'installing', phase: 'preparing' }, { state: 'ready' }],
     [{ state: 'installing', phase: 'external' }, { state: 'starting', message: 'The Epic Games Launcher is still installing Unreal Engine 5.9; try again once it has finished.' }],
     [{ state: 'missing', needs: 'engine' }, { state: 'unavailable', message: expect.stringContaining('Unreal Engine 5.9 is not installed.') as string }],
+    [{ state: 'downloadable' }, { state: 'starting', message: 'WASD Engine is about to download Unreal Engine; try again in a few minutes.' }],
+    [{ state: 'installing', phase: 'downloading', receivedBytes: 1, totalBytes: 2 }, { state: 'starting', message: 'WASD Engine is still downloading Unreal Engine; try again in a few minutes.' }],
+    [{ state: 'missing', needs: 'agreement' }, { state: 'unavailable', message: expect.stringContaining('Only the user can accept it.') as string }],
     [{ state: 'failed', message: 'broken' }, { state: 'unavailable', message: 'broken' }],
     [{ state: 'unsupported' }, { state: 'unavailable', message: 'WASD Engine runs Unreal Engine on Macs with Apple silicon and on Windows PCs with an Intel or AMD processor.' }],
   ])('puts %o as %o', async (status, expected) => {

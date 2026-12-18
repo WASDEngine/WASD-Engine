@@ -121,7 +121,8 @@ function mcpTool(definition: ToolDefinition, images: CallPictures, projects: Map
 function providerStatus(status: UnrealStatus, version: string): GameMcpProviderStatus {
   // A call compiles the plugin, or waits until it is compiled, when that is all that is missing.
   if (status.state === 'ready' || status.state === 'uncompiled' || (status.state === 'installing' && status.phase === 'preparing')) return { state: 'ready' }
-  return { state: status.state === 'installing' ? 'starting' : 'unavailable', message: statusMessage(status, version) }
+  // The user's own engine and WASD Engine's build install without the agent; only the user accepts Epic's license.
+  return { state: status.state === 'installing' || status.state === 'downloadable' ? 'starting' : 'unavailable', message: statusMessage(status, version) }
 }
 
 /**

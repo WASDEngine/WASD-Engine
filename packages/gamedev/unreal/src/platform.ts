@@ -12,10 +12,28 @@ export interface Computer {
   readonly platform: string
   /** Its `process.arch`. */
   readonly arch: string
+  /** The model of its processor, as `os.cpus()` names it, such as `Apple M2 Pro`, or undefined when the system names none. */
+  readonly cpu: string | undefined
+  /** The release of its system's kernel, as `os.release()` gives it, such as `24.6.0` for macOS 15.6. */
+  readonly release: string
   /** The user's home folder. */
   readonly home: string
   /** Its environment, in which Windows names its own folders. */
   readonly env: Readonly<Record<string, string | undefined>>
+}
+
+/** How WASD Engine's own build of Unreal Engine runs on a kind of computer. */
+export interface OwnBuildPlatform {
+  /** The build's name of the computer, `<platform>-<arch>`, under which its manifests list its downloads. */
+  readonly key: string
+  /** The system's own `tar`, which unpacks the build's xz-compressed archives. */
+  readonly tar: string
+  /**
+   * How Unreal hands its shaders to the graphics processor while games and the editor run: as Metal libraries, which
+   * Unreal's shader model 6 needs and which run on an Apple M2 or later with macOS 15 or later, or as Metal source code,
+   * which macOS compiles and Unreal's shader model 5 runs on every Mac.
+   */
+  readonly shaders: 'Libraries' | 'Source'
 }
 
 /** Unreal Engine on one kind of computer. */
@@ -40,6 +58,8 @@ export interface UnrealPlatform {
   readonly installFolder: string
   /** The compilers that the user installs beside Unreal Engine. */
   readonly developerTools: DeveloperTools
+  /** WASD Engine's own build of Unreal Engine; undefined where none is made yet. */
+  readonly ownBuild: OwnBuildPlatform | undefined
 }
 
 /** The files in which Epic's launchers note installations, below the folders where programs keep their data. */
@@ -48,8 +68,13 @@ function launcherFiles(ofUser: string, ofComputer: string): Pick<UnrealPlatform,
   return { launcherLogs: [log, `${log}.prev`], launcherList: join(ofComputer, 'Epic', 'UnrealEngineLauncher', 'LauncherInstalled.dat') }
 }
 
-function mac(home: string): UnrealPlatform {
+/** The first release of Darwin, the Mac's kernel, in macOS 15, the first macOS that Unreal's shader model 6 runs on. */
+const SHADER_MODEL_6_DARWIN = 24
+
+function mac({ home, cpu, release }: Computer): UnrealPlatform {
   const data = join(home, 'Library', 'Application Support')
+  // Unreal's shader model 6 needs the graphics of an Apple M2 or later; shader model 5 runs on every Mac.
+  const libraries = cpu !== undefined && !/^Apple M1\b/u.test(cpu) && Number.parseInt(release, 10) >= SHADER_MODEL_6_DARWIN
   return {
     name: 'Mac',
     editor: 'UnrealEditor-Cmd',
@@ -60,6 +85,7 @@ function mac(home: string): UnrealPlatform {
     ...launcherFiles(data, data),
     installFolder: '/Users/Shared/Epic Games',
     developerTools: xcode,
+    ownBuild: { key: 'darwin-arm64', tar: '/usr/bin/tar', shaders: libraries ? 'Libraries' : 'Source' },
   }
 }
 
@@ -74,6 +100,8 @@ function windows({ home, env }: Computer): UnrealPlatform {
     ...launcherFiles(env.LOCALAPPDATA ?? join(home, 'AppData', 'Local'), env.ProgramData ?? 'C:\\ProgramData'),
     installFolder: join(env.ProgramFiles ?? 'C:\\Program Files', 'Epic Games'),
     developerTools: visualStudio(env['ProgramFiles(x86)'] ?? 'C:\\Program Files (x86)'),
+    // Only a Windows PC with Unreal Engine and Visual Studio can make it.
+    ownBuild: undefined,
   }
 }
 
@@ -84,7 +112,7 @@ function windows({ home, env }: Computer): UnrealPlatform {
  */
 export function unrealPlatform(computer: Computer): UnrealPlatform | undefined {
   switch (`${computer.platform}-${computer.arch}`) {
-    case 'darwin-arm64': return mac(computer.home)
+    case 'darwin-arm64': return mac(computer)
     case 'win32-x64': return windows(computer)
     default: return undefined
   }

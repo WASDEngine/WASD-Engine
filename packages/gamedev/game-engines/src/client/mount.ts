@@ -65,6 +65,9 @@ function registerUi(ctx: Context): void {
         // The follow stream reports how the installation goes, its failure included.
         remote.installEngine(engine).catch((error: unknown) => { ctx.logger.warn('game-engines: installing an engine failed', error) })
       },
+      accept: (engine, version) => {
+        remote.acceptTerms(engine, version).catch((error: unknown) => { ctx.logger.warn('game-engines: accepting the license of an engine failed', error) })
+      },
     })
     yield ctx.slots.inject('settings.account.onboarding.engines', () => ctx.slots.register({
       name: 'settings.account.onboarding.engines', locale: NS, inject: injected,

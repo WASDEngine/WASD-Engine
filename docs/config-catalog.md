@@ -7086,7 +7086,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-unreal`
 
 - `inject`: `tools` · `systemPrompt` · `workingDirectory` · `subprocess` · `godot` · `gameEngines`
-- `source`: [`packages/gamedev/unreal/src/index.ts:36`](../packages/gamedev/unreal/src/index.ts)
+- `source`: [`packages/gamedev/unreal/src/index.ts:39`](../packages/gamedev/unreal/src/index.ts)
 
 ```ts config-catalog
 /** Plugin configuration. */
@@ -7095,8 +7095,14 @@ export interface Config {
   dataRoot: string
   /** The Unreal Engine release to use, `major.minor`. */
   engineVersion: string
-  /** Absolute folder that holds `Engine`; empty finds the installation of Epic's launcher. */
+  /** Absolute folder that holds `Engine`; empty finds the installation of Epic's launcher, else WASD Engine's own build. */
   engineRoot: string
+  /** The version of WASD Engine's own build of Unreal Engine, which names its folder. */
+  ownBuildVersion: string
+  /** The manifest of the own build's downloads; empty while none is published, so that the user installs Unreal Engine. */
+  ownBuildManifestUrl: string
+  /** SHA-256 of that manifest in lowercase hex; empty takes any manifest. */
+  ownBuildManifestSha256: string
   /** More command-line options for every game and editor that starts. */
   engineArgs: string[]
   /** Width of the game's picture when a start names none, in pixels. */

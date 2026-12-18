@@ -47,6 +47,7 @@ export interface FakeUnrealConfig {
   readonly plugin?: FakeBuild
   readonly build?: FakeBuild
   readonly package?: FakeBuild
+  readonly codesign?: FakeBuild
   readonly game?: {
     readonly stdout?: string
     readonly exitBeforeHello?: number
@@ -106,8 +107,8 @@ async function writeProgram(path: string, folder: string): Promise<void> {
 
 /** The computers of the two systems, as Node describes them. */
 export const COMPUTERS = {
-  mac: { platform: 'darwin', arch: 'arm64' },
-  windows: { platform: 'win32', arch: 'x64' },
+  mac: { platform: 'darwin', arch: 'arm64', cpu: 'Apple M5 Max', release: '27.2.0' },
+  windows: { platform: 'win32', arch: 'x64', cpu: 'AMD Ryzen 9 9950X', release: '10.0.26100' },
 } as const satisfies Record<FakeSystem, object>
 
 /**
@@ -172,7 +173,7 @@ export async function installFakeUnreal(folder: string, config: FakeUnrealConfig
   const binaries = join(root, 'Engine', 'Binaries')
   for (const path of [join(platform.name, platform.editor), join('ThirdParty', 'DotNet', '10.0.1', platform.dotnet)]) await writeProgram(join(binaries, path), folder)
   if (system === 'windows') await writeProgram(join(windowsFolders(folder)['ProgramFiles(x86)']!, 'Microsoft Visual Studio', 'Installer', 'vswhere.exe'), folder)
-  else for (const name of ['xcode-select', 'xcrun', 'xcodebuild']) await writeProgram(join(folder, 'bin', name), folder)
+  else for (const name of ['xcode-select', 'xcrun', 'xcodebuild', 'codesign']) await writeProgram(join(folder, 'bin', name), folder)
   await writeFiles(binaries, {
     [`${platform.name}/UnrealEditor.version`]: JSON.stringify({ MajorVersion: 5, MinorVersion: 9, PatchVersion: 0, BuildId: '61469031' }),
     // The folder of another release, which holds no .NET for this system.
@@ -207,7 +208,8 @@ export function fakeToolsRuntime(folder: string): typeof LocalSubprocessRuntime 
   return class extends LocalSubprocessRuntime {
     override spawn(spec: SubprocessSpawnSpec): SubprocessHandle {
       const [program = '', ...args] = spec.argv
-      return super.spawn(program.startsWith('/usr/bin/x') ? { ...spec, argv: [join(folder, 'bin', basename(program)), ...args] } : spec)
+      const standIn = program.startsWith('/usr/bin/x') || program === '/usr/bin/codesign'
+      return super.spawn(standIn ? { ...spec, argv: [join(folder, 'bin', basename(program)), ...args] } : spec)
     }
   }
 }

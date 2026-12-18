@@ -12,6 +12,7 @@ import type { UnrealEditors } from './editor.ts'
 import { argumentError, UnrealError } from './errors.ts'
 import { playedGame, startGame, unrealGame, type GameRuns } from './game.ts'
 import type { ReadyUnreal } from './installation.ts'
+import { runEngineName } from './own-build.ts'
 import { attachShots, imageBlocks, takeShot, type PictureSurface } from './pictures.ts'
 import { checkSteps, pictureSize, playSteps, STEP_RESULT_SCHEMA, STEP_SCHEMA } from './play.ts'
 import { checkMap, projectMaps, readProject, type UnrealProject } from './project.ts'
@@ -263,6 +264,7 @@ export function gameTools(host: UnrealHost, surface: PictureSurface): ToolDefini
         return await onGame(host, exec, async (agent, session) => {
           const project = await host.project(agent, args.project, exec.signal)
           const keep = args.shot === true ? await surface.pictures(exec) : undefined
+          const ready = await host.require(exec.signal)
           const run = await startGame(host.runs, agent, {
             project: project.dir,
             ...map === undefined ? {} : { scene: map },
@@ -278,7 +280,8 @@ export function gameTools(host: UnrealHost, surface: PictureSurface): ToolDefini
             project: project.name,
             ...view.scene === undefined ? {} : { map: view.scene },
             ...pictureSize(run),
-            engine: run.godotVersion as string,
+            // Epic's license asks a fork of Unreal Engine to say so where it tells its version.
+            engine: runEngineName(ready.engine, run.godotVersion as string),
             muted: view.muted,
             ...image === undefined ? {} : { image },
             ...takeIssues(session),

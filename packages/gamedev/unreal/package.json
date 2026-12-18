@@ -1,6 +1,6 @@
 {
   "name": "@deepseek-ai/dsh-unreal",
-  "description": "Make, edit, run, and test Unreal Engine games: the unreal_* tools over the user's own Unreal Engine and WASD Engine's plugin in it, with the running game in the Game tab",
+  "description": "Make, edit, run, and test Unreal Engine games: the unreal_* tools over the user's own Unreal Engine or WASD Engine's own build of it, with WASD Engine's plugin and the running game in the Game tab",
   "version": "1.2.3",
   "publishConfig": {
     "access": "public"
@@ -39,6 +39,7 @@
   "license": "GPL-3.0-only",
   "dependencies": {
     "@deepseek-ai/dsh-app-mcp": "workspace:*",
+    "@deepseek-ai/dsh-atomic-write": "workspace:*",
     "@deepseek-ai/dsh-game-mcp": "workspace:*",
     "@deepseek-ai/dsh-lazy-require": "workspace:*",
     "@deepseek-ai/dsh-util-text-search": "workspace:*",

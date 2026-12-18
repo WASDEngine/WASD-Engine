@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-WASD Engine ships without a game engine. The user picks Godot, Unreal Engine, or both in the Desktop introduction, and can change the choice in Settings › General. This plugin saves the choice, has each chosen engine installed, and shows how the installation goes and what only the user can do, such as installing Unreal Engine from Epic Games. The plugin of each engine registers how its engine installs, and gives agents its tools only while the user builds games with it.
+WASD Engine ships without a game engine. The user picks Godot, Unreal Engine, or both in the Desktop introduction, and can change the choice in Settings › General. This plugin saves the choice, has each chosen engine installed, and shows how the installation goes and what only the user can do, such as installing Unreal Engine from Epic Games or accepting Epic's license for WASD Engine's own build of it. The plugin of each engine registers how its engine installs, and gives agents its tools only while the user builds games with it.
 
 ## Table of Contents
 
@@ -53,7 +53,7 @@ Only the Desktop app shows the introduction. With another Host the user chooses 
 
 A chosen engine that is missing, or whose last installation failed, installs when its plugin registers it, which happens at each start of the Host, and whenever the choice changes. The user goes on meanwhile. Turning an engine off withdraws its tools; it neither stops a running installation nor removes the engine's files, so turning the engine on again needs no second download.
 
-What an installation does belongs to the engine's plugin: [`godot`](../godot/README.md) downloads the Godot runtime, and [`unreal`](../unreal/README.md) looks for the Unreal Engine and for the Xcode or Visual Studio that the user installed, and compiles WASD Engine's plugin for that engine.
+What an installation does belongs to the engine's plugin: [`godot`](../godot/README.md) downloads the Godot runtime, and [`unreal`](../unreal/README.md) looks for the Unreal Engine and for the Xcode or Visual Studio that the user installed, and compiles WASD Engine's plugin for that engine, or on a Mac without them downloads WASD Engine's own build of Unreal Engine once the user accepted Epic's license.
 
 <a id="the-introductions-step"></a>
 ### The introduction's step
@@ -75,12 +75,13 @@ Settings › General shows **Game engines** with the state of each engine and a 
 | `missing`, needs `engine` | Which version of Unreal Engine to install | Open Epic Games' [download page](https://www.unrealengine.com/download) |
 | `missing`, needs `xcode` | To install Xcode and open it once | Open Xcode's page in the App Store |
 | `missing`, needs `visualStudio` | To install or update Visual Studio, and with which of its parts | Open Visual Studio's [download page](https://visualstudio.microsoft.com/downloads/) |
+| `missing`, needs `agreement` | That WASD Engine installs its own build of the engine, a fork maintained independently of Epic Games, how much it downloads once known, and that the license applies to the user's games too | Read the license that `terms` links, and **Accept and install**, which calls `gameEngines/acceptTerms` with the license's version |
 | `installing` | What the installation is doing, with a percentage and a bar while a download of known size runs | — |
-| `ready` | The installed version | — |
+| `ready` | The installed version, and for an engine with `terms` that it is WASD Engine's own build, a fork maintained independently of Epic Games | Read the license |
 | `failed` | Why the installation stopped | Try again |
 | `unsupported` | That the engine is not available on this computer yet | — |
 
-The links and **Try again** show only for a chosen engine.
+The links and the buttons show only for a chosen engine, except the license's link.
 
 ### An introduction that never asked
 
@@ -95,6 +96,7 @@ The plugin of an engine calls `ctx.gameEngines.provide()` with these members and
 | `id` | `godot` or `unreal` |
 | `view(signal)` | How far the engine is usable now, as a `GameEngineView`; a rejection shows the engine as `failed` with the error's message |
 | `install(signal)` | Installs what WASD Engine can install by itself, or joins the running installation, and resolves with the view once that settled; a failure is a `failed` view, not a rejection, and `signal` ends the wait, not the installation |
+| `accept(version, signal)` | Optional: records that the user accepted the license whose version the view's `terms` named, installs like `install`, and rejects another version |
 | `watch(listener)` | Calls `listener` after each change of the view until the returned function is called |
 
 The plugin asks `ctx.gameEngines.offers(id)` whether agents get the engine's tools, when it starts and on each `game-engines/changed` event. `ctx.gameEngines.chosen()` returns the engines the user chose, or `undefined` before a choice.
@@ -106,6 +108,7 @@ The plugin asks `ctx.gameEngines.offers(id)` whether agents get the engine's too
 | `gameEngines/follow` | Streams the choice and the view of each engine, now and after each change |
 | `gameEngines/choose` | Saves one or both engines as the choice. It refuses an empty choice with `gateway/bad-request`, and fails with `game-engines/settings-unavailable` when the Host runs no Settings service or the plugin has no profile entry |
 | `gameEngines/installEngine` | Installs an engine, or joins its running installation, and returns its view once that settled. It refuses an engine that no plugin provides with `gateway/bad-request` |
+| `gameEngines/acceptTerms` | Records the user's acceptance of the license of an engine that WASD Engine installs itself, then installs it like `installEngine`. It refuses an engine without a license to accept, and another version than the current one, with `gateway/bad-request`; LiveShare viewers cannot call it |
 
 -----
 
@@ -122,12 +125,12 @@ The browser half mounts the `gameEngines` Remote and registers the step and the 
 | File | Role |
 |---|---|
 | [`src/index.ts`](src/index.ts) | The choice, the registered engines, the installation of chosen ones, and the Remotes |
-| [`src/types.ts`](src/types.ts) | Wire types of the choice, an engine's state, and its progress |
+| [`src/types.ts`](src/types.ts) | Wire types of the choice, an engine's state, its progress, and its license |
 | [`src/client/mount.ts`](src/client/mount.ts) | The Remote's mount, the step's and the row's registrations, and Godot for an introduction that never asked |
 | [`src/client/model.ts`](src/client/model.ts) | The follow stream, the user's picks, and their saves |
 | [`src/client/EnginesStep.tsx`](src/client/EnginesStep.tsx) | The introduction's page |
 | [`src/client/EnginesRow.tsx`](src/client/EnginesRow.tsx) | The row in Settings › General |
-| [`src/client/EngineStatus.tsx`](src/client/EngineStatus.tsx) | An engine's state, its links, and its retry |
+| [`src/client/EngineStatus.tsx`](src/client/EngineStatus.tsx) | An engine's state, its links, its retry, and the acceptance of its license |
 | [`src/client/locales.ts`](src/client/locales.ts) | `gameEngines` dictionaries in eight languages |
 
 </details>
@@ -163,8 +166,8 @@ These limits define which engines the user can choose and what the choice leaves
 
 - **Two engines** — the package knows Godot and Unreal Engine; another engine needs its id in `GameEngineId`, its place in the order of `src/index.ts` and `src/client/model.ts`, an icon in `EnginesStep.tsx`, and its copy in every dictionary.
 - **Unreal Engine needs the `godot` row** — its plugin runs its games through the service of that row, so a profile that disables the row has neither engine.
-- **No check of free space** — the card names the space that Unreal Engine needs but does not compare it with the disk.
-- **Files stay** — turning an engine off removes none of its files: the Godot runtime stays in WASD Engine's data folder, and the user removes Unreal Engine as they installed it, with Epic Games' launcher.
+- **No check of free space before a pick** — the card names the space that Unreal Engine needs, and WASD Engine's own build compares it with the disk only when it installs.
+- **Files stay** — turning an engine off removes none of its files: the Godot runtime stays in WASD Engine's data folder, and so does WASD Engine's own build of Unreal Engine, while the user removes their own Unreal Engine as they installed it, with Epic Games' launcher.
 
 <a id="dev-note"></a>
 ### Dev Note

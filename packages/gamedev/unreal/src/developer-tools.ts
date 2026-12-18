@@ -55,6 +55,9 @@ export const INSTALL_HELP = {
     + `with ${PARTS}. The free Community edition is enough.`,
 } as const satisfies Record<DeveloperTools['need'], string>
 
+/** The names of the compilers that the user installs. */
+export const TOOLS_NAME = { xcode: 'Xcode', visualStudio: 'Visual Studio' } as const satisfies Record<DeveloperTools['need'], string>
+
 /** Whether Apple's Metal compiler works, which Unreal compiles shaders with. */
 async function hasMetalCompiler(run: RunProgram): Promise<boolean> {
   return (await run(['/usr/bin/xcrun', '--sdk', 'macosx', 'metal', '--version'], LOOK_TIMEOUT_MS)).exitCode === 0

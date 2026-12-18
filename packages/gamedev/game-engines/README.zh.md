@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-WASD Engine 不附带任何游戏引擎。用户在桌面引导中选择 Godot、Unreal Engine 或两者，之后可在「设置 › 通用」中更改。本插件保存这一选择，让每个所选引擎得到安装，并显示安装的进展，以及只有用户才能完成的事，例如从 Epic Games 安装 Unreal Engine。每个引擎的插件注册自己的引擎如何安装，并且只在用户用它的引擎制作游戏时才向 agent（智能体）提供它的工具。
+WASD Engine 不附带任何游戏引擎。用户在桌面引导中选择 Godot、Unreal Engine 或两者，之后可在「设置 › 通用」中更改。本插件保存这一选择，让每个所选引擎得到安装，并显示安装的进展，以及只有用户才能完成的事，例如从 Epic Games 安装 Unreal Engine，或为 WASD Engine 自己的 Unreal Engine 构建版本接受 Epic 的许可条款。每个引擎的插件注册自己的引擎如何安装，并且只在用户用它的引擎制作游戏时才向 agent（智能体）提供它的工具。
 
 ## 目录
 
@@ -53,7 +53,7 @@ fork 的 patch 文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasde
 
 所选引擎缺失或上次安装失败时，会在其插件注册它时（即 Host 每次启动时）以及每次选择改变时安装，用户在此期间可以继续操作。关闭某个引擎会撤回它的工具，但既不会停止正在进行的安装，也不会删除引擎的文件，因此再次打开它不需要重新下载。
 
-安装具体做什么由引擎的插件决定：[`godot`](../godot/README.zh.md) 下载 Godot 运行时；[`unreal`](../unreal/README.zh.md) 查找用户安装的 Unreal Engine，以及 Xcode 或 Visual Studio，并为该引擎编译 WASD Engine 的插件。
+安装具体做什么由引擎的插件决定：[`godot`](../godot/README.zh.md) 下载 Godot 运行时；[`unreal`](../unreal/README.zh.md) 查找用户安装的 Unreal Engine，以及 Xcode 或 Visual Studio，并为该引擎编译 WASD Engine 的插件；在没有它们的 Mac 上，则在用户接受 Epic 的许可条款后下载 WASD Engine 自己的 Unreal Engine 构建版本。
 
 <a id="the-introductions-step"></a>
 ### 引导中的一步
@@ -75,12 +75,13 @@ fork 的 patch 文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasde
 | `missing`，需要 `engine` | 应安装哪个版本的 Unreal Engine | 打开 Epic Games 的[下载页面](https://www.unrealengine.com/download) |
 | `missing`，需要 `xcode` | 安装 Xcode 并打开一次 | 打开 App Store 中的 Xcode 页面 |
 | `missing`，需要 `visualStudio` | 安装或更新 Visual Studio，以及需要它的哪些部分 | 打开 Visual Studio 的[下载页面](https://visualstudio.microsoft.com/downloads/) |
+| `missing`，需要 `agreement` | WASD Engine 会安装它自己的引擎构建版本，这是独立于 Epic Games 维护的分支；已知时写明下载多少；以及许可条款也适用于用户的游戏 | 阅读 `terms` 链接的许可条款，并点击**接受并安装**，它以许可条款的版本调用 `gameEngines/acceptTerms` |
 | `installing` | 安装正在做什么；下载大小已知时还有百分比和进度条 | — |
-| `ready` | 已安装的版本 | — |
+| `ready` | 已安装的版本；对带有 `terms` 的引擎，还写明它是 WASD Engine 自己的构建版本，一个独立于 Epic Games 维护的分支 | 阅读许可条款 |
 | `failed` | 安装停止的原因 | 重试 |
 | `unsupported` | 该引擎暂不支持这台电脑 | — |
 
-链接和**重试**只对所选引擎显示。
+除许可条款的链接外，链接和按钮只对所选引擎显示。
 
 ### 从未询问过的引导
 
@@ -95,6 +96,7 @@ fork 的 patch 文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasde
 | `id` | `godot` 或 `unreal` |
 | `view(signal)` | 该引擎现在的可用程度，类型为 `GameEngineView`；reject 时该引擎显示为 `failed`，并附上错误消息 |
 | `install(signal)` | 安装 WASD Engine 自己能安装的内容，或加入正在进行的安装，并在其结束后返回视图；失败时返回 `failed` 视图而不是 reject，`signal` 只结束等待，不结束安装 |
+| `accept(version, signal)` | 可选：记录用户接受了视图的 `terms` 所指版本的许可条款，像 `install` 那样安装，其他版本则 reject |
 | `watch(listener)` | 视图每次改变后调用 `listener`，直到调用返回的函数 |
 
 插件在启动时以及每次 `game-engines/changed` 事件时，通过 `ctx.gameEngines.offers(id)` 查询 agent 是否获得该引擎的工具。`ctx.gameEngines.chosen()` 返回用户选择的引擎，做出选择之前返回 `undefined`。
@@ -106,6 +108,7 @@ fork 的 patch 文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasde
 | `gameEngines/follow` | 以流的形式发送选择和每个引擎的视图：先发送当前的，之后每次改变时再发送 |
 | `gameEngines/choose` | 把一个或两个引擎保存为选择。空的选择以 `gateway/bad-request` 拒绝；Host 没有 Settings 服务，或插件没有 profile 条目时，以 `game-engines/settings-unavailable` 失败 |
 | `gameEngines/installEngine` | 安装一个引擎，或加入它正在进行的安装，并在其结束后返回它的视图。没有插件提供的引擎以 `gateway/bad-request` 拒绝 |
+| `gameEngines/acceptTerms` | 记录用户接受了一个由 WASD Engine 自己安装的引擎的许可条款，然后像 `installEngine` 那样安装它。没有许可条款可接受的引擎，以及不是当前版本的许可条款，以 `gateway/bad-request` 拒绝；LiveShare 观看者不能调用它 |
 
 -----
 
@@ -122,12 +125,12 @@ fork 的 patch 文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasde
 | 文件 | 作用 |
 |---|---|
 | [`src/index.ts`](src/index.ts) | 选择、已注册的引擎、所选引擎的安装，以及各个 Remote |
-| [`src/types.ts`](src/types.ts) | 选择、引擎状态与安装进度的传输类型 |
+| [`src/types.ts`](src/types.ts) | 选择、引擎状态、安装进度与许可条款的传输类型 |
 | [`src/client/mount.ts`](src/client/mount.ts) | 挂载 Remote、注册引导步骤与设置行，以及为从未询问过的引导选择 Godot |
 | [`src/client/model.ts`](src/client/model.ts) | 跟随流、用户的选择及其保存 |
 | [`src/client/EnginesStep.tsx`](src/client/EnginesStep.tsx) | 引导中的页面 |
 | [`src/client/EnginesRow.tsx`](src/client/EnginesRow.tsx) | 「设置 › 通用」中的行 |
-| [`src/client/EngineStatus.tsx`](src/client/EngineStatus.tsx) | 引擎的状态、链接与重试 |
+| [`src/client/EngineStatus.tsx`](src/client/EngineStatus.tsx) | 引擎的状态、链接、重试，以及对其许可条款的接受 |
 | [`src/client/locales.ts`](src/client/locales.ts) | 八种语言的 `gameEngines` 词典 |
 
 </details>
@@ -163,8 +166,8 @@ fork 的 patch 文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasde
 
 - **两个引擎**：本包只认识 Godot 与 Unreal Engine；加入其他引擎时，需要在 `GameEngineId` 中加入它的 id，在 `src/index.ts` 与 `src/client/model.ts` 的顺序中加入它的位置，在 `EnginesStep.tsx` 中加入图标，并在每个词典中加入文案。
 - **Unreal Engine 需要 `godot` 行**：它的插件通过该行的服务运行游戏，因此禁用该行的 profile 两个引擎都没有。
-- **不检查可用空间**：卡片写明 Unreal Engine 需要的空间，但不与磁盘的可用空间比较。
-- **文件会保留**：关闭引擎不会删除它的任何文件：Godot 运行时留在 WASD Engine 的数据文件夹中；Unreal Engine 由用户以安装它的方式删除，即使用 Epic Games 的启动器。
+- **选择之前不检查可用空间**：卡片写明 Unreal Engine 需要的空间；WASD Engine 自己的构建版本只在安装时才与磁盘的可用空间比较。
+- **文件会保留**：关闭引擎不会删除它的任何文件：Godot 运行时留在 WASD Engine 的数据文件夹中；WASD Engine 自己的 Unreal Engine 构建版本也是如此；用户自己的 Unreal Engine 由用户以安装它的方式删除，即使用 Epic Games 的启动器。
 
 <a id="dev-note"></a>
 ### 开发备注

@@ -1,4 +1,8 @@
-/** One engine's installation, as the introduction's cards and the Settings row show it: a line of text and what the user can do. */
+/**
+ * One engine's installation, as the introduction's cards and the Settings row show it: a line of text and what the user
+ * can do. An engine that WASD Engine installs under a license, {@link GameEngineView.terms}, links the license and offers
+ * to accept it, and says while it is installed that it is WASD Engine's own build.
+ */
 import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import type { GameEngineId, GameEngineInstallProgress, GameEngineNeed, GameEngineView } from '../types.ts'
@@ -6,12 +10,15 @@ import type { GameEnginesUiKey, NS } from './locales.ts'
 import css from './EngineStatus.module.css'
 
 /** What only the user can install: the page that offers it, the text that asks for it, and the link's. */
-export const NEEDS = {
+export const NEEDS: Readonly<Record<Exclude<GameEngineNeed, 'agreement'>, { readonly url: string; readonly text: GameEnginesUiKey; readonly action: GameEnginesUiKey }>> = {
   // Epic Games asks for an account and for agreement to its license.
   engine: { url: 'https://www.unrealengine.com/download', text: 'status.needsEngine', action: 'action.getEngine' },
   xcode: { url: 'https://apps.apple.com/app/xcode/id497799835', text: 'status.needsXcode', action: 'action.getXcode' },
   visualStudio: { url: 'https://visualstudio.microsoft.com/downloads/', text: 'status.needsVisualStudio', action: 'action.getVisualStudio' },
-} as const satisfies Record<GameEngineNeed, { readonly url: string; readonly text: GameEnginesUiKey; readonly action: GameEnginesUiKey }>
+}
+
+/** Bytes in the gigabyte that the copy names sizes in. */
+const GIGABYTE = 1e9
 
 type Translate = TranslateNS<typeof NS>
 
@@ -51,12 +58,21 @@ export function engineStatusText(engine: GameEngineView, t: Translate): string {
   switch (engine.state) {
     case 'unsupported': return t('status.unsupported')
     case 'installing': return installingText(engine.progress, t)
-    case 'ready': return engine.version === undefined ? t('status.ready') : t('status.readyVersion', { version: engine.version })
+    case 'ready':
+      if (engine.version === undefined) return t('status.ready')
+      return t(engine.terms === undefined ? 'status.readyVersion' : 'status.readyOwnBuild', { version: engine.version })
     case 'failed': return t('status.failed', { message: engine.message ?? '' })
-    case 'missing': return engine.needs === undefined ? t('status.notInstalled') : t(NEEDS[engine.needs].text, { version: engine.version ?? '' })
+    case 'missing': return missingText(engine, t)
     /* v8 ignore next -- closed GameEngineState union exhaustiveness guard */
     default: return assertNever(engine.state, 'GameEngineView.state')
   }
+}
+
+function missingText({ needs, version, downloadBytes }: GameEngineView, t: Translate): string {
+  if (needs === undefined) return t('status.notInstalled')
+  if (needs !== 'agreement') return t(NEEDS[needs].text, { version: version ?? '' })
+  // Whole gigabytes, which read alike in every language.
+  return downloadBytes === undefined ? t('status.needsAgreement') : t('status.needsAgreementSize', { size: Math.ceil(downloadBytes / GIGABYTE) })
 }
 
 /** Props of {@link EngineStatus}. */
@@ -67,6 +83,8 @@ export interface EngineStatusProps {
   readonly chosen: boolean
   /** Try its installation again. @param engine - the engine. */
   readonly install: (engine: GameEngineId) => void
+  /** Accept the engine's license and install it. @param engine - the engine. @param version - the license's version. */
+  readonly accept: (engine: GameEngineId, version: string) => void
   readonly t: Translate
 }
 
@@ -76,9 +94,11 @@ export interface EngineStatusProps {
  * @param props - the engine, whether it is chosen, the retry, and localized copy.
  * @returns the status line.
  */
-export function EngineStatus({ engine, chosen, install, t }: EngineStatusProps) {
+export function EngineStatus({ engine, chosen, install, accept, t }: EngineStatusProps) {
   const failed = engine.state === 'failed'
-  const needed = engine.state === 'missing' && engine.needs !== undefined ? NEEDS[engine.needs] : undefined
+  const needs = engine.state === 'missing' ? engine.needs : undefined
+  const needed = needs === undefined || needs === 'agreement' ? undefined : NEEDS[needs]
+  const { terms } = engine
   const percent = engine.state === 'installing' ? downloadPercent(engine.progress) : undefined
   return <div className={css.status} data-state={engine.state}>
     <span className={css.text} role={failed ? 'alert' : 'status'} title={failed ? engine.message : undefined}>{engineStatusText(engine, t)}</span>
@@ -87,6 +107,10 @@ export function EngineStatus({ engine, chosen, install, t }: EngineStatusProps) 
     )}
     {chosen && needed !== undefined && (
       <a className={css.action} href={needed.url} target="_blank" rel="noreferrer noopener">{t(needed.action)}</a>
+    )}
+    {terms !== undefined && <a className={css.action} href={terms.url} target="_blank" rel="noreferrer noopener">{t('action.readTerms')}</a>}
+    {chosen && needs === 'agreement' && terms !== undefined && (
+      <button type="button" className={css.action} onClick={() => { accept(engine.id, terms.version) }}>{t('action.accept')}</button>
     )}
     {percent !== undefined && <span className={css.bar} aria-hidden="true"><span style={{ width: `${percent}%` }} /></span>}
   </div>
