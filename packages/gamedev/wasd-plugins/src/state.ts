@@ -146,7 +146,7 @@ export class ProjectQueue {
  * @param projectDir - absolute project folder.
  * @returns its real path, or the path itself when it cannot be resolved.
  */
-async function realFolder(projectDir: string): Promise<string> {
+export async function realFolder(projectDir: string): Promise<string> {
   try {
     return await realpath(projectDir)
   } catch {

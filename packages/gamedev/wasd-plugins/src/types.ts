@@ -54,6 +54,110 @@ export interface WasdProjectView {
   readonly sharedWith?: string
 }
 
+/** A desktop build of a game's latest version as its launch page offers it, with where it stands in the malware scan. */
+export interface WasdLaunchDownload {
+  /** The platform it runs on. */
+  readonly platform: WasdDesktopPlatform
+  /** Where the build stands in the site's malware scan; the page offers only a `clean` build. */
+  readonly status: WasdDownloadStatus
+  /** Size of the download in bytes; absent when the site gave none. */
+  readonly bytes?: number
+}
+
+/** One live version of a released game, as its launch page lists it under Releases. */
+export interface WasdLaunchRelease {
+  /** The version, from 1. */
+  readonly version: number
+  /** When it went live, in ISO 8601; absent when the site gave no time. */
+  readonly releasedAt?: string
+  /** Its release notes; absent when it has none. */
+  readonly notes?: string
+  /** Whether it also plays in browsers. */
+  readonly web: boolean
+  /** The address of its Web build, which the page plays in a frame; absent without a Web build or when the site gave none. */
+  readonly playUrl?: string
+  /** Size of its Web build in bytes; absent without a Web build or when the site gave none. */
+  readonly webBytes?: number
+}
+
+/** A released game as its launch page on the site shows it: the game's share page. */
+export interface WasdLaunchGame {
+  /** Game title. */
+  readonly title: string
+  /** The launch page, which offers the latest version. */
+  readonly url: string
+  /** Who can find the game. */
+  readonly visibility: WasdVisibility
+  /** The latest live version, from 1. */
+  readonly version: number
+  /** What the page says the game is; absent when the game has none or the site was not read. */
+  readonly description?: string
+  /** The page's picture of the game; absent when it has none or the site was not read. */
+  readonly imageUrl?: string
+  /** The page's preview animation, an animated WebP, else the preview GIF; absent when it has neither or the site was not read. */
+  readonly animationUrl?: string
+  /** Comments on the page; absent when the site was not read. */
+  readonly comments?: number
+  /** Every live version, newest first; absent when the site was not read. */
+  readonly releases?: readonly WasdLaunchRelease[]
+  /** The latest version's desktop builds, in platform order; absent when the site was not read. */
+  readonly downloads?: readonly WasdLaunchDownload[]
+}
+
+/**
+ * Where a published game's view came from: `site`, the site the app is signed in to, just now, so the game can be
+ * changed; else the project's own record of its latest release, because the app is signed out of that site
+ * (`signed-out`), its sign-in expired (`expired`), or the site could not be read (`unreachable`, with why).
+ */
+export type WasdLaunchSource =
+  | { readonly kind: 'site' | 'signed-out' | 'expired' }
+  | { readonly kind: 'unreachable'; readonly message: string }
+
+/**
+ * A game project's launch page on the WASD Engine site the app is signed in to, as the right Sidebar's Launch page tab
+ * shows it:
+ * - `no-project`: the folder holds no Godot project, so it has nothing to publish.
+ * - `unpublished`: the project has no live version on the site, with the title `project.godot` gives it; `removed` names
+ *   the game the project released before, which the site no longer has, so the next release starts a new game.
+ * - `published`: the game and where its view came from.
+ * - `taken-down`: WASD Engine took the game down, so its page no longer opens and it cannot be changed.
+ * - `unreadable`: the project's record of its games cannot be read, with why.
+ *
+ * `releasing` says whether a release of the project is under way on this computer.
+ */
+export type WasdLaunchPageView =
+  | { readonly state: 'no-project' }
+  | { readonly state: 'unpublished'; readonly title?: string; readonly removed?: string; readonly releasing: boolean }
+  | { readonly state: 'published'; readonly game: WasdLaunchGame; readonly source: WasdLaunchSource; readonly releasing: boolean }
+  | { readonly state: 'taken-down'; readonly title: string }
+  | { readonly state: 'unreadable'; readonly message: string }
+
+/**
+ * Why a game's visibility did not change: the app is signed out of the site (`signed-out`) or its sign-in expired
+ * (`expired`); a release of the project is under way (`releasing`); the project has no live game on the site to change,
+ * because it is unpublished, removed, or taken down (`gone`); or the site refused or could not be reached (`failed`,
+ * with its message).
+ */
+export type WasdVisibilityRefusal =
+  | { readonly reason: 'signed-out' | 'expired' | 'releasing' | 'gone' }
+  | { readonly reason: 'failed'; readonly message: string }
+
+/** What a visibility change did: the launch page as it is now, or why it did not change. */
+export type WasdVisibilityChange =
+  | { readonly ok: true; readonly view: WasdLaunchPageView }
+  | ({ readonly ok: false } & WasdVisibilityRefusal)
+
+/** The launch pages' changes on this computer, as windows follow them. */
+export interface WasdLaunchPageChanges {
+  /**
+   * Counts every change of a launch page since the plugin started: a release that began or ended, and a visibility
+   * change; a window reads its Launch page tabs again when it grows.
+   */
+  readonly revision: number
+  /** The latest release that a Session's own agent finished, for the window to show that Session the game's launch page. */
+  readonly released?: { readonly revision: number; readonly sessionId: SessionId }
+}
+
 /** Pages of the WASD Engine site the app is signed in to, or would sign in to. */
 export interface WasdSiteLinks {
   /** The Explore page, which lists every released game. */
