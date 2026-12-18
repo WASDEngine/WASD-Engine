@@ -4,6 +4,12 @@ import type {} from '@deepseek-ai/dsh-client-ui-slots/client'
 /** Locale namespace of the choice of game engines. */
 export const NS = 'gameEngines'
 
+/**
+ * Epic's trademark notice, which Epic's brand guidelines require word for word wherever the Unreal Engine logo shows, so
+ * every language keeps Epic's English.
+ */
+const UNREAL_NOTICE = 'Unreal®, Unreal Engine®, and the Unreal Engine® logo are trademarks or registered trademarks of Epic Games, Inc. in the United States of America and elsewhere. Other brands or product names are the trademarks of their respective owners.'
+
 /** English copy; its keys define {@link GameEnginesUiKey}. */
 export const en = {
   'step.title': 'Choose your game engine',
@@ -14,6 +20,7 @@ export const en = {
   'godot.description': 'Light and quick, for 2D and 3D. Your games can run on computers, phones, and the web.',
   'unreal.title': 'Unreal Engine',
   'unreal.description': 'For high-end 3D, by Epic Games. Epic\'s license applies to the games you make with it, including its royalties.',
+  'unreal.notice': UNREAL_NOTICE,
   'status.notInstalled': 'Installs when you pick it',
   'status.installing': 'Installing…',
   'status.downloading': 'Downloading… {percent}%',
@@ -64,6 +71,7 @@ export const zh = {
   'godot.description': '轻巧快速，适合 2D 和 3D。游戏可在电脑、手机和网页上运行。',
   'unreal.title': 'Unreal Engine',
   'unreal.description': '适合高端 3D，由 Epic Games 出品。你用它制作的游戏受 Epic 许可协议约束，包括其中的分成条款。',
+  'unreal.notice': UNREAL_NOTICE,
   'status.notInstalled': '选择后安装',
   'status.installing': '正在安装…',
   'status.downloading': '正在下载… {percent}%',
@@ -104,6 +112,7 @@ export const ja = {
   'godot.description': '軽くて速く、2D にも 3D にも使えます。ゲームはパソコン、スマートフォン、Web で動きます。',
   'unreal.title': 'Unreal Engine',
   'unreal.description': '高品質な 3D 向け。Epic Games 製です。作ったゲームには、ロイヤリティを含む Epic のライセンスが適用されます。',
+  'unreal.notice': UNREAL_NOTICE,
   'status.notInstalled': '選ぶとインストールされます',
   'status.installing': 'インストール中…',
   'status.downloading': 'ダウンロード中… {percent}%',
@@ -144,6 +153,7 @@ export const es = {
   'godot.description': 'Ligero y rápido, para 2D y 3D. Tus juegos funcionan en ordenadores, móviles y la web.',
   'unreal.title': 'Unreal Engine',
   'unreal.description': 'Para 3D de gama alta, de Epic Games. La licencia de Epic se aplica a los juegos que crees con él, incluidas sus regalías.',
+  'unreal.notice': UNREAL_NOTICE,
   'status.notInstalled': 'Se instala cuando lo eliges',
   'status.installing': 'Instalando…',
   'status.downloading': 'Descargando… {percent} %',
@@ -184,6 +194,7 @@ export const fr = {
   'godot.description': 'Léger et rapide, pour la 2D et la 3D. Vos jeux tournent sur ordinateur, sur mobile et sur le Web.',
   'unreal.title': 'Unreal Engine',
   'unreal.description': 'Pour la 3D haut de gamme, par Epic Games. La licence d\'Epic s\'applique aux jeux que vous créez avec, redevances comprises.',
+  'unreal.notice': UNREAL_NOTICE,
   'status.notInstalled': 'S’installe quand vous le choisissez',
   'status.installing': 'Installation…',
   'status.downloading': 'Téléchargement… {percent} %',
@@ -224,6 +235,7 @@ export const de = {
   'godot.description': 'Leicht und schnell, für 2D und 3D. Ihre Spiele laufen auf Computern, Handys und im Web.',
   'unreal.title': 'Unreal Engine',
   'unreal.description': 'Für anspruchsvolles 3D, von Epic Games. Für die Spiele, die Sie damit erstellen, gilt die Lizenz von Epic, einschließlich ihrer Lizenzgebühren.',
+  'unreal.notice': UNREAL_NOTICE,
   'status.notInstalled': 'Wird installiert, wenn Sie sie wählen',
   'status.installing': 'Wird installiert…',
   'status.downloading': 'Wird geladen… {percent} %',
@@ -264,6 +276,7 @@ export const ru = {
   'godot.description': 'Лёгкий и быстрый, для 2D и 3D. Игры работают на компьютерах, телефонах и в браузере.',
   'unreal.title': 'Unreal Engine',
   'unreal.description': 'Для 3D высокого класса, от Epic Games. На игры, которые вы с ним создаёте, распространяется лицензия Epic, включая роялти.',
+  'unreal.notice': UNREAL_NOTICE,
   'status.notInstalled': 'Установится, когда вы его выберете',
   'status.installing': 'Установка…',
   'status.downloading': 'Загрузка… {percent} %',
@@ -304,6 +317,7 @@ export const pt = {
   'godot.description': 'Leve e rápido, para 2D e 3D. Seus jogos rodam em computadores, celulares e na web.',
   'unreal.title': 'Unreal Engine',
   'unreal.description': 'Para 3D de ponta, da Epic Games. A licença da Epic se aplica aos jogos que você criar com ele, incluindo os royalties.',
+  'unreal.notice': UNREAL_NOTICE,
   'status.notInstalled': 'É instalado quando você escolhe',
   'status.installing': 'Instalando…',
   'status.downloading': 'Baixando… {percent}%',

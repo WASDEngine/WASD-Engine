@@ -30,7 +30,6 @@
   border: 1px solid #d5dbe5;
   border-radius: 8px;
   background: #f2f4f7;
-  color: #414042;
 }
 
 .status {
@@ -43,6 +42,31 @@
 
 /* The introduction marks its page as English in every language but Chinese, and sets its text there in the brand's font. */
 .status:lang(en) { font-family: var(--dsw-font-family-brand); }
+
+/*
+ * Epic's trademark notice, centered in the band between the window's bottom edge and the bottom edge of Continue, which
+ * is 44 pixels high on the 32 pixel row that the introduction places clamp(24px, 7.61vh, 70px) above that edge: two
+ * lines in windows from about 700 pixels wide, three in narrower ones, which still fit at the smallest height of 600
+ * pixels.
+ */
+.notice {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: min(calc(100% - 2 * var(--page-padding)), 720px);
+  height: calc(clamp(24px, 7.61vh, 70px) - 6px);
+  margin: 0;
+  transform: translateX(-50%);
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 10px;
+  line-height: 12px;
+  text-align: center;
+}
+
+.notice:lang(en) { font-family: var(--dsw-font-family-brand); }
 
 .failed {
   margin: 0;

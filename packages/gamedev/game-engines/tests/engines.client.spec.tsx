@@ -170,6 +170,18 @@ describe('the introduction\'s step', () => {
     ])
   })
 
+  it('draws Epic\'s Unreal Engine icon with Epic\'s trademark notice in Epic\'s English, and no notice without that card', () => {
+    const { card, container } = step(chosen(null))
+    expect(card('unreal').querySelector('img')?.getAttribute('src')).toMatch(/unreal-engine\.png$/u)
+    const notice = container.querySelector('p[lang="en"]')
+    expect(notice?.textContent).toBe('Unreal®, Unreal Engine®, and the Unreal Engine® logo are trademarks or registered trademarks of Epic Games, Inc. in the United States of America and elsewhere. Other brands or product names are the trademarks of their respective owners.')
+    expect([zh, ja, es, fr, de, ru, pt].map(copy => copy['unreal.notice'])).toEqual(Array(7).fill(en['unreal.notice']))
+    cleanup()
+    expect(step(chosen(null, {}, [GODOT])).container.querySelector('p[lang="en"]')).toBeNull()
+    cleanup()
+    expect(step(UNREAD).container.querySelector('p[lang="en"]')).toBeNull()
+  })
+
   it('turns an engine on and off with its checkbox, and offers Continue once one is picked', () => {
     const none = step(chosen(null))
     expect(screen.queryByRole('button', { name: 'Continue' })).toBeNull()

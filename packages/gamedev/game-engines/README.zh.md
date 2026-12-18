@@ -60,6 +60,8 @@ fork 的 patch 文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasde
 
 本包填充 slot `settings.account.onboarding.engines`，[桌面引导](../../client/ui-settings-account/README.zh.md#desktop-onboarding)把它显示为 `engines` 步骤。页面为每个引擎显示一张卡片，Godot 在前，卡片上有该引擎适合做什么、它的状态和一个复选框。选中一个引擎会立即保存选择并开始安装；再次点击则把它从选择中去掉。选中引擎后出现“继续”，它不等待安装完成。没有选中任何引擎时，Host 保留上次保存的选择。
 
+Unreal Engine 卡片显示 Epic 的黑色 Unreal Engine 图标，即 Epic [Brand Hub](https://brand.epicgames.com) 上的文件，只按比例缩小，放在与 Godot 标志相同的浅色底块上。Epic 把该标志授权给签署其 Unreal Engine 商标许可协议（Trademark License Agreement）的许可方，并且只允许在逐字附上其商标声明时使用，因此只要这张卡片显示，页面就在“返回”和“继续”那一行下方显示该声明，所有语言都保留 Epic 的英文原文。
+
 不能在这台电脑上运行的引擎没有复选框，并会说明这一点。在任何引擎都不能运行的电脑上，不选择也会显示“继续”。窗口无法从 Host 读取引擎时也会显示；页面会说明这一点，并在能够读取后显示引擎。
 
 ### 设置中的一行

@@ -60,6 +60,8 @@ What an installation does belongs to the engine's plugin: [`godot`](../godot/REA
 
 The package fills the slot `settings.account.onboarding.engines`, which the [Desktop introduction](../../client/ui-settings-account/README.md#desktop-onboarding) shows as its `engines` step. The page has a card for each engine, Godot first, with what the engine is good for, its state, and a checkbox. Picking an engine saves the choice and starts the installation at once; picking it again takes it out of the choice. Continue shows once an engine is picked and does not wait for an installation. While no engine is picked, the Host keeps the last saved choice.
 
+The Unreal Engine card shows Epic's Unreal Engine icon in black, the file of Epic's [Brand Hub](https://brand.epicgames.com) only scaled down, on the light tile of the Godot logo. Epic licenses its logo to licensees who enter its Unreal Engine Trademark License Agreement and allows it only with its trademark notice, word for word, so while that card shows, the page prints the notice under the row of Back and Continue, in Epic's English in every language.
+
 An engine that cannot run on this computer has no checkbox and says so. On a computer that can run none of the engines, Continue shows without a pick. So it does while the window cannot read the engines from the Host; the page then says so, and shows them once it can.
 
 ### The row in Settings

@@ -5,11 +5,12 @@
  * engines, and while the engines cannot be read, Continue goes on without a pick, so the introduction never ends here.
  */
 import { useCallback, type ReactNode } from 'react'
-import { Button, IconCheckOutlineRegular, IconLayersOutlineMedium } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { Button, IconCheckOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings-account/client'
 import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { GameEngineId, GameEngineView } from '../types.ts'
 import godotLogo from './assets/godot.svg'
+import unrealLogo from './assets/unreal-engine.png'
 import { EngineStatus } from './EngineStatus.tsx'
 import type { NS } from './locales.ts'
 import { chosenEngines, type EnginesSnapshot } from './model.ts'
@@ -29,10 +30,14 @@ export interface EnginesInjected {
 /** Props of {@link EnginesStep}. */
 export type EnginesStepProps = PropsRuntime<'settings.account.onboarding.engines'> & PropsLocale<typeof NS> & InjectFace<EnginesInjected>
 
-/** The engines' marks. Epic Games licenses its Unreal Engine logo, so that engine shows a plain icon. */
+/**
+ * The engines' marks on the same light tile: the Godot logo, and Epic's Unreal Engine icon in black, the file of Epic's
+ * Brand Hub (https://brand.epicgames.com, Unreal Engine logo › Icon) only scaled down, whose use Epic licenses under its
+ * Unreal Engine Trademark License Agreement and allows only with Epic's trademark notice, which the step prints.
+ */
 const ENGINE_ICONS: Readonly<Record<GameEngineId, ReactNode>> = {
   godot: <img src={godotLogo} width={40} height={40} alt="" />,
-  unreal: <span className={css.icon} aria-hidden="true"><IconLayersOutlineMedium size={24} /></span>,
+  unreal: <span className={css.icon} aria-hidden="true"><img src={unrealLogo} width={24} height={24} alt="" /></span>,
 }
 
 /**
@@ -61,6 +66,7 @@ export function EnginesStep({ heading, headingId, busy, next, classNames, useEng
     {(chosen.length > 0 || !pickable) && <div className={classNames.forward ?? classNames.primaryAction}>
       <Button className={classNames.action} variant="primary" aria-disabled={busy} onClick={proceed}>{t('step.continue')}</Button>
     </div>}
+    {snapshot.view?.engines.some(engine => engine.id === 'unreal') && <p className={css.notice} lang="en">{t('unreal.notice')}</p>}
   </>
 }
 
