@@ -131,6 +131,19 @@ export function accountGame(games: readonly AccountGame[], account: string | und
 }
 
 /**
+ * The games that may be an account's, in the order to ask the site for them, which answers only for the account's own
+ * games: the account's own, then those whose release did not know its account; every game when the account is unknown.
+ * Another account's game is left out, since the site would answer 404 for it.
+ * @param games - the site's games ({@link siteGames}).
+ * @param account - {@link accountKey} of the account.
+ * @returns the games to ask for.
+ */
+export function accountCandidates(games: readonly AccountGame[], account: string | undefined): AccountGame[] {
+  if (account === undefined) return [...games]
+  return [...games.filter(game => game.account === account), ...games.filter(game => game.account === undefined)]
+}
+
+/**
  * The game a project released to on one site.
  * @param projectDir - absolute project folder.
  * @param origin - site origin.

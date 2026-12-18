@@ -8,19 +8,23 @@
  * Play page as the main panel {@link PLAY_PANEL} and the game library it shows, the first build tip beside the
  * composer's model seat, the Chat Definition that leaves the new game guidance after a game's first prompt out of the
  * conversation, the right Sidebar's preview of MP4, M4V, MOV, and WebM videos while the document preview runs
- * (`video.ts`), and, where the Desktop Browser tabs can be driven, the window half of the agent's Browser. A Desktop
- * window also opens the confirmation pages the multiplayer tools ask for, and opens the game links the shell hands the
- * app in the Play page, where the Play button of a game's page installs the game when needed and starts it. The
- * Export / Share button and the share card's body exist while the Peer may read the `wasdPlugins` Remote's project
- * views, the body also only while the action card frame does, the Multiplayer button while the Peer may read its
- * multiplayer views, the Play page and its switch while it may read the site links, the agent's Browser while it may
- * follow the Browser commands, and the link follower while it may follow the links; LiveShare keeps all of them for the
- * owner. The first build tip exists while the model seat, Agent Teams, and the workspace file Remote do. A Desktop
- * window opens on the Play page once, when it starts.
+ * (`video.ts`), the right Sidebar's Launch page tab with its guide card, which shows the game page of a Session's
+ * project as the WASD Engine site shows it, or how it will look before the game's first release, with a bar under it
+ * that publishes the game and changes who can find it, and opens in a Session whose own agent finished a release
+ * (`launch-page.ts`), and, where the Desktop Browser tabs can be driven, the window half
+ * of the agent's Browser. A Desktop window also opens the confirmation pages the multiplayer tools ask for, and opens
+ * the game links the shell hands the app in the Play page, where the Play button of a game's page installs the game
+ * when needed and starts it. The Export / Share button and the share card's body exist while the Peer may read the
+ * `wasdPlugins` Remote's project views, the body also only while the action card frame does, the Multiplayer button
+ * while the Peer may read its multiplayer views, the Launch page tab while it may read launch pages, the Play page and
+ * its switch while it may read the site links, the agent's Browser while it may follow the Browser commands, and the
+ * link follower while it may follow the links; LiveShare keeps all of them for the owner. The first build tip exists
+ * while the model seat, Agent Teams, and the workspace file Remote do. A Desktop window opens on the Play page once,
+ * when it starts.
  */
 import { createElement } from 'react'
 import type { Context } from '@deepseek-ai/cordis'
-import { writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { IconShareOutlineRegular, writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {} from '@deepseek-ai/dsh-api-remote-access/client'
 import type { RemoteResult } from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-api-session-controller/client'
@@ -39,15 +43,20 @@ import type {} from '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type {} from '@deepseek-ai/dsh-wasd-plugins/remote'
+import { brandString } from '@deepseek-ai/dsh-brand'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
 import type {
-  WasdBrowserRequests, WasdDesktopPlatform, WasdLibraryOutcome, WasdLibraryView, WasdLinkRequests, WasdMobilePlatform,
+  WasdBrowserRequests, WasdDesktopPlatform, WasdLaunchPageChanges, WasdLibraryOutcome, WasdLibraryView, WasdLinkRequests,
+  WasdMobilePlatform,
 } from '../types.ts'
 import { followBrowserRequests } from './browser.ts'
 import { createDismissedProjects, dismissProject, FIRST_BUILD_EFFORT, watchHoldsNothing } from './first-build.ts'
 import { FirstBuildTip, type FirstBuildTipInjected } from './FirstBuildTip.tsx'
 import { desktopBridges, followGameLinks, followLibrary } from './library.ts'
+import { followLaunchPageChanges } from './launch-page.ts'
+import { LaunchPageTab, LaunchPageTabTitle } from './LaunchPageTab.tsx'
+import { LAUNCH_TAB_KIND, type LaunchTabInjected } from './launch-view.ts'
 import { followLinkRequests } from './links.ts'
 import { de, en, es, fr, ja, NS, pt, ru, zh, type WasdPluginsUiKey } from './locales.ts'
 import { newGameGuidanceDefinition } from './new-game-guidance.ts'
@@ -77,6 +86,14 @@ export const MULTIPLAYER_ORDER = -7
 
 /** Order of the Export / Share button among the actions beside a project's title in the projects view: first. */
 export const PROJECT_EXPORT_SHARE_ORDER = 10
+
+/** Registry id of the right Sidebar's Launch page tab type, also its slot key. */
+export const LAUNCH_TAB_ID = '@deepseek-ai/dsh-wasd-plugins/launch-page'
+
+export { LAUNCH_TAB_KIND }
+
+/** Kind of the right Sidebar's Browser tab, where a Launch page tab opens the game's page when the window has one. */
+const BROWSER_TAB_KIND = 'browser'
 
 /** The prompt each Multiplayer dialog button sends. */
 const MULTIPLAYER_PROMPTS: Readonly<Record<MultiplayerRequest, WasdPluginsUiKey>> = {
@@ -237,6 +254,72 @@ function registerUi(ctx: Context, start: PlayAtStart): void {
         })),
       }),
     }))
+  })
+  // The right Sidebar's Launch page tab, with its guide card, follows the launch pages' changes on this computer, and a
+  // Session's own agent's finished release shows that Session the tab.
+  ctx.inject(['sidebarRight', 'sidebarRightTabs'], (inner) => {
+    inner.remoteAccess.whenAccess('wasdPlugins/launchPage', function* () {
+      // The tabs read again when the Host counts a change or a tab's Reload is pressed.
+      const revision = createSnapshotStore<number>(0)
+      let changes = 0
+      let refreshes = 0
+      const publishRevision = (): void => { revision.set(changes + refreshes) }
+      const injected = (scopeKey: string): LaunchTabInjected => ({
+        sessionId: brandString<SessionId>(scopeKey),
+        hooks: { revision },
+        async readPage(folder) {
+          const result = await remote.launchPage(folder)
+          return result.ok ? { view: result.value } : { error: result.error.message }
+        },
+        async setVisibility(folder, visibility) {
+          const result = await remote.setVisibility(folder, visibility)
+          return result.ok ? result.value : { ok: false, reason: 'failed', message: result.error.message }
+        },
+        publish: (sessionId, visibility, target) => send(sessionId, actionPrompt(t, {
+          kind: 'share', request: { visibility, notes: '', target, web: true },
+        })),
+        openPage(sessionId, url) {
+          // The Desktop app's Browser tab shows the page beside the Session; elsewhere it opens in a new tab.
+          if (inner.sidebarRightTabs.get(BROWSER_TAB_KIND) === undefined) window.open(url, '_blank', 'noopener,noreferrer')
+          else inner.sidebarRight.openTabIn(sessionId, BROWSER_TAB_KIND, { params: { url } })
+        },
+        copyText: writeClipboard,
+        refresh() {
+          refreshes += 1
+          publishRevision()
+        },
+      })
+      yield inner.sidebarRightTabs.register({
+        id: LAUNCH_TAB_ID,
+        kind: LAUNCH_TAB_KIND,
+        priority: 'builtin',
+        title: () => t('launch.tabTitle'),
+        // After the Game, Assets, Audio, and History cards (1 to 3), before the Browser and Workspace files cards (5 and 10).
+        guide: [{
+          id: 'launch-page', order: 4, title: () => t('launch.guideTitle'), description: () => t('launch.guideDescription'), icon: IconShareOutlineRegular,
+        }],
+      })
+      yield ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
+        name: 'sidebar.right.pane.tab', key: LAUNCH_TAB_ID, locale: NS, inject: injected,
+      }, LaunchPageTab))
+      yield ctx.slots.inject('sidebar.right.pane.tab.title', () => ctx.slots.register({
+        name: 'sidebar.right.pane.tab.title', key: LAUNCH_TAB_ID, locale: NS,
+      }, LaunchPageTabTitle))
+      yield followLaunchPageChanges({
+        // The Gateway's logical stream reopens the change stream after a carrier loss.
+        follow: () => ctx.remote.$stream<WasdLaunchPageChanges>({
+          name: 'WASD Engine launch pages',
+          open: signal => remote.launchPageChanges(signal),
+          ended: () => new Error('the WASD Engine launch page stream ended'),
+        }),
+        revision: (value) => {
+          changes = value
+          publishRevision()
+        },
+        show: (sessionId) => { inner.sidebarRight.openTabIn(sessionId, LAUNCH_TAB_KIND) },
+        warn: (message, error) => { ctx.logger.warn(message, error) },
+      })
+    })
   })
   ctx.remoteAccess.whenAccess('wasdPlugins/multiplayer', function* () {
     const injected = (): MultiplayerButtonInjected => ({

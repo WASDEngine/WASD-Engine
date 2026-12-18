@@ -5,7 +5,8 @@
  * switch in the sidebar's mode seat with the Play page as its main panel, the first build tip among the model seat's
  * callouts, which learns from the account settings plugin when the AI usage is used up, the Chat Definition that leaves
  * the new game guidance out of the conversation, and the share card's body, whose Share on Explore asks the Session's
- * agent to release the game, and the right Sidebar's video preview; unloading the plugin removes all of them. A Desktop
+ * agent to release the game, the right Sidebar's video preview, and its Launch page tab with the tab's guide card, which a
+ * Session's own finished release opens; unloading the plugin removes all of them. A Desktop
  * window opens on the Play page when it starts, and a Web window on the Conversation. A Desktop window installs a game
  * from the site's Install button in the Play page without loading the page again, and opens the game's page for every
  * other game link.
@@ -29,6 +30,9 @@ import { en } from '../src/client/locales.ts'
 import { SHARE_CARD_ACTION } from '../src/client/ShareCard.tsx'
 import { VIDEO_PREVIEW_ID } from '../src/client/video.ts'
 import { VideoPreview } from '../src/client/VideoPreview.tsx'
+import { LAUNCH_TAB_ID, LAUNCH_TAB_KIND } from '../src/client/mount.ts'
+import type { LaunchTabInjected } from '../src/client/launch-view.ts'
+import { LaunchPageTab, LaunchPageTabTitle } from '../src/client/LaunchPageTab.tsx'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/client'
 
 const it = createClientTest({ roster: webApp })
@@ -38,6 +42,11 @@ const SELF = '@deepseek-ai/dsh-wasd-plugins'
 // Whether a `main` entry's injected face is the Play page's, which the plugin registers with its `hooks`.
 function isPlayPageFace(face: unknown): face is PlayPageInjected {
   return typeof face === 'object' && face !== null && 'hooks' in face
+}
+
+// Whether a right Sidebar tab body's injected face is the Launch page tab's.
+function isLaunchFace(face: unknown): face is LaunchTabInjected {
+  return typeof face === 'object' && face !== null && 'readPage' in face
 }
 
 // Whether a model seat callout's injected face is the first build tip's.
@@ -205,4 +214,42 @@ it('registers the share card\'s body, whose Share on Explore asks the Session\'s
   expect(actCard).toHaveBeenCalledWith('share', { visibility: 'public' })
   await c.unload(SELF)
   expect(body()).toBeUndefined()
+}, 60_000)
+
+it('registers the Launch page tab with its guide card, opens it for a Session\'s own release, and removes it on unload', async ({ mock, start }) => {
+  mock.unary('agentTeams/setEnabled', undefined)
+  const sessionId = brandString<SessionId>('session-1')
+  // A release that finished before the window followed opens nothing.
+  mock.stream('wasdPlugins/launchPageChanges', (_args, stream) => { stream.push({ revision: 2, released: { revision: 2, sessionId } }) })
+  const c = await start()
+  const registered = () => c.ctx.sidebarRightTabs.get(LAUNCH_TAB_KIND)?.id
+  const guide = () => c.ctx.sidebarRightTabs.guide()
+    .filter(box => box.kind === LAUNCH_TAB_KIND)
+    .map(box => [box.id, box.order, box.title(), box.description?.()])
+  const bodies = () => c.ctx.slots.entries('sidebar.right.pane.tab').filter(entry => entry.component === LaunchPageTab)
+  const seats = () => [
+    ...bodies().map(entry => entry.options.key),
+    ...c.ctx.slots.entries('sidebar.right.pane.tab.title').filter(entry => entry.component === LaunchPageTabTitle).map(entry => entry.options.key),
+  ]
+  expect(registered()).toBe(LAUNCH_TAB_ID)
+  expect(c.ctx.sidebarRightTabs.get(LAUNCH_TAB_KIND)?.title(`sidebar://${LAUNCH_TAB_KIND}`)).toBe(en['launch.tabTitle'])
+  expect(guide()).toEqual([['launch-page', 4, en['launch.guideTitle'], en['launch.guideDescription']]])
+  expect(seats()).toEqual([LAUNCH_TAB_ID, LAUNCH_TAB_ID])
+  const opened = vi.spyOn(c.ctx.sidebarRight, 'openTabIn')
+  // A change that is no release opens nothing; a release that finishes while the window follows opens the page.
+  c.mock.streams.push('wasdPlugins/launchPageChanges', { revision: 3, released: { revision: 2, sessionId } })
+  c.mock.streams.push('wasdPlugins/launchPageChanges', { revision: 4, released: { revision: 4, sessionId } })
+  await vi.waitFor(() => { expect(opened).toHaveBeenCalledWith(sessionId, LAUNCH_TAB_KIND) })
+  expect(opened).toHaveBeenCalledTimes(1)
+  // The tab gets the Session's face; Reload reads every Launch page tab again.
+  const face: unknown = bodies()[0]?.inject?.(sessionId as never)
+  if (!isLaunchFace(face)) throw new Error('the Launch page tab is not registered')
+  expect(face.sessionId).toBe(sessionId)
+  const before = face.hooks.revision.getSnapshot()
+  face.refresh()
+  expect(face.hooks.revision.getSnapshot()).toBe(before + 1)
+  await c.unload(SELF)
+  expect(registered()).toBeUndefined()
+  expect(guide()).toEqual([])
+  expect(seats()).toEqual([])
 }, 60_000)

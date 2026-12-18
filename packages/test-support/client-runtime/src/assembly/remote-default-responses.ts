@@ -74,5 +74,7 @@ export const remoteDefaultResponses: RemoteTable = {
     'connectorAccounts/watch': openStream([{ accounts: [] }]),
     // client-hmr browser `apply`: open without a baseline, so the page keeps the boot graph the harness composed.
     'pluginEvents/follow': openStream(),
+    // wasd-plugins Launch page tab (WASD Engine): a Host that has counted no launch page change since it started, then open.
+    'wasdPlugins/launchPageChanges': openStream([{ revision: 0 }]),
   },
 }

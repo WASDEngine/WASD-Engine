@@ -7,8 +7,9 @@
  * of WASD Engine's MCP server, and puts games online through the multiplayer tools: player-hosted for free, or on
  * dedicated servers the site sells by monthly size, which the user always confirms on the site. The `wasdPlugins`
  * Remote tells the window what each project released and set up for multiplayer and where the site's Explore page is,
- * for the Export / Share and Multiplayer buttons of game project Sessions and Explore Games in the sidebar, and hands
- * windows the confirmation pages the tools open.
+ * for the Export / Share and Multiplayer buttons of game project Sessions and Explore Games in the sidebar, shows each
+ * project's launch page, its game's page on the site, in the right Sidebar's Launch page tab, where the user also
+ * changes who can find the game (`launch-page.ts`), and hands windows the confirmation pages the tools open.
  * Under `dataRoot` it records which folders on this computer released each game, so a copied project folder asks
  * before its release adds to the game it shares with the folder it was copied from. A project's exports, Web checks of
  * its build, preview recordings, and releases run one at a time, whether a Session's agent or a connected agent called
@@ -34,7 +35,7 @@ import { fileURLToPath } from 'node:url'
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { resolveGodotProject } from '@deepseek-ai/dsh-godot'
+import { resolveGodotProject, type GodotProject } from '@deepseek-ai/dsh-godot'
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import type {} from '@deepseek-ai/dsh-action-cards'
 import type {} from '@deepseek-ai/dsh-api-gateway'
@@ -63,6 +64,7 @@ import {
   MCP_SURFACE, MULTIPLAYER_MCP_INSTRUCTIONS, MULTIPLAYER_PROMPT, multiplayerMcpTools, multiplayerToolDefinitions, SESSION_PROJECT,
   type ApprovalAnswer, type MultiplayerSurface, type MultiplayerToolHost,
 } from './multiplayer-tools.ts'
+import { changeVisibility, LaunchPageChanges, readLaunchPage, type LaunchPageRequest } from './launch-page.ts'
 import { GameLibrary, LIBRARY_ACTIVITY } from './library.ts'
 import { startDetached, systemRunning, systemUnpack } from './library-process.ts'
 import { addLackedExtensions, lackedExtensionsNote, nativeExtensionsFolder, type NativeExtensionsFinder } from './native-extensions.ts'
@@ -76,8 +78,8 @@ import { ProjectQueue } from './state.ts'
 import { networkPathError, wasdMcpProvider, wasdToolDefinitions, type PreviewRequest, type WasdToolHost } from './tools.ts'
 import { serveVideo, VIDEO_ROUTE } from './video.ts'
 import type {
-  WasdBrowserOutcome, WasdBrowserRequests, WasdLibraryOutcome, WasdLibraryView, WasdLinkRequests, WasdMobileBuild, WasdMobileFailure,
-  WasdMultiplayerView, WasdProjectView, WasdSiteLinks,
+  WasdBrowserOutcome, WasdBrowserRequests, WasdLaunchPageChanges, WasdLaunchPageView, WasdLibraryOutcome, WasdLibraryView, WasdLinkRequests,
+  WasdMobileBuild, WasdMobileFailure, WasdMultiplayerView, WasdProjectView, WasdSiteLinks, WasdVisibility, WasdVisibilityChange,
 } from './types.ts'
 
 export type * from './types.ts'
@@ -303,6 +305,7 @@ export default class WasdPlugins extends TypertRemoteService {
   private readonly credits = new CreditsLedger()
   private readonly projects = new ProjectQueue()
   private readonly linkQueue: LinkRequests
+  private readonly launchChanges: LaunchPageChanges
   private readonly games: GameLibrary | undefined
 
   /**
@@ -346,6 +349,7 @@ export default class WasdPlugins extends TypertRemoteService {
     })
     this.browserRequestQueue = new BrowserRequestQueue(config.browserClaimTimeoutMs, this.lifetime.signal)
     this.linkQueue = new LinkRequests(config.linkClaimTimeoutMs, this.lifetime.signal)
+    this.launchChanges = new LaunchPageChanges(this.lifetime.signal)
     this.games = config.library
       ? new GameLibrary({
         root: join(config.dataRoot, 'library'),
@@ -521,36 +525,40 @@ export default class WasdPlugins extends TypertRemoteService {
             ...view === undefined ? {} : { view },
           }
         }),
-        release: (request, exec, audience) => this.projects.run(request.projectDir, exec.signal, () => {
-          const agent = exec.agent
-          return releaseGame(request, {
-            access: () => this.access(),
-            exportWeb: (projectDir, outputDir, exportSignal) => scope.godot.exportWeb({ projectDir, outputDir }, exportSignal),
-            checkWeb: (outputDir, checkSignal) => {
-              return scope.godot.checkWeb({ outputDir, screenshot: resolve(outputDir, '..', WEB_CHECK_SCREENSHOT) }, checkSignal)
-            },
-            exportDesktop: (projectDir, platform, outputDir, exportSignal) => {
-              return scope.godot.exportDesktop({ projectDir, platform, outputDir }, exportSignal)
-            },
-            exportServer: (projectDir, outputDir, exportSignal) => scope.godot.exportServer({ projectDir, outputDir }, exportSignal),
-            fetch: (input, init) => fetch(input, init),
-            folders: this.folders,
-            tempDir: tmpdir(),
-            addonSource: ADDON_SOURCE,
-            nativeExtensions,
-            credits: async (projectDir) => {
-              // A connected agent's release credited the agent already, and its Session runs the window's model.
-              const credited = audience === 'session' && agent !== undefined ? await this.sessionModel(agent, exec.signal) : undefined
-              return await this.credits.release(projectDir, credited)
-            },
-            // A release runs the game for a missing preview only in a Session, which the game plays in.
-            ...agent === undefined ? {} : {
-              recordPreview: async (projectDir, signal) => {
-                return (await record(agent, { projectDir, seconds: config.previewSeconds }, true, signal)).files
+        // A Launch page tab shows the release while it runs, and a Session's own agent's release opens the tab.
+        release: (request, exec, audience) => {
+          const sessionId = audience === 'session' ? exec.agent?.id : undefined
+          return this.launchChanges.release(request.projectDir, sessionId, () => this.projects.run(request.projectDir, exec.signal, () => {
+            const agent = exec.agent
+            return releaseGame(request, {
+              access: () => this.access(),
+              exportWeb: (projectDir, outputDir, exportSignal) => scope.godot.exportWeb({ projectDir, outputDir }, exportSignal),
+              checkWeb: (outputDir, checkSignal) => {
+                return scope.godot.checkWeb({ outputDir, screenshot: resolve(outputDir, '..', WEB_CHECK_SCREENSHOT) }, checkSignal)
               },
-            },
-          }, exec.signal)
-        }),
+              exportDesktop: (projectDir, platform, outputDir, exportSignal) => {
+                return scope.godot.exportDesktop({ projectDir, platform, outputDir }, exportSignal)
+              },
+              exportServer: (projectDir, outputDir, exportSignal) => scope.godot.exportServer({ projectDir, outputDir }, exportSignal),
+              fetch: (input, init) => fetch(input, init),
+              folders: this.folders,
+              tempDir: tmpdir(),
+              addonSource: ADDON_SOURCE,
+              nativeExtensions,
+              credits: async (projectDir) => {
+                // A connected agent's release credited the agent already, and its Session runs the window's model.
+                const credited = audience === 'session' && agent !== undefined ? await this.sessionModel(agent, exec.signal) : undefined
+                return await this.credits.release(projectDir, credited)
+              },
+              // A release runs the game for a missing preview only in a Session, which the game plays in.
+              ...agent === undefined ? {} : {
+                recordPreview: async (projectDir, signal) => {
+                  return (await record(agent, { projectDir, seconds: config.previewSeconds }, true, signal)).files
+                },
+              },
+            }, exec.signal)
+          }))
+        },
       }
       const lengths = { seconds: config.previewSeconds, maxSeconds: config.previewMaxSeconds }
       for (const definition of wasdToolDefinitions(host, lengths)) scope.tools.register(definition)
@@ -654,6 +662,54 @@ export default class WasdPlugins extends TypertRemoteService {
       signal.throwIfAborted()
       return { ...view, servers: [], error: (error as Error).message }
     }
+  }
+
+  /**
+   * The launch page of the game project in a Session's folder, for the right Sidebar's Launch page tab: the game's page
+   * on the WASD Engine site the app is signed in to, or how the project stands before its first release.
+   * @param folder - absolute folder of a Session; the project is the one the game tools find there, in the folder or
+   * the levels below it.
+   * @param signal - cancellation.
+   * @returns the view; `no-project` for a folder without a Godot project, or on a network share.
+   */
+  @Remote
+  async launchPage(folder: string, signal: AbortSignal): Promise<WasdLaunchPageView> {
+    const request = await this.launchRequest(folder, signal)
+    if (request === undefined) return { state: 'no-project' }
+    return await readLaunchPage(request, (input, init) => fetch(input, init), signal)
+  }
+
+  /**
+   * Change who can find the game of the project in a Session's folder: everyone, on the site's Explore page, or only
+   * people with its link. Making a public game private gives it a new link, and its old link stops working. It waits for
+   * the project's turn, since it rewrites the project's link to its game, and refuses while a release of the project is
+   * under way.
+   * @param folder - absolute folder of a Session, as {@link launchPage} takes it.
+   * @param visibility - `public` lists the game on Explore; `private` keeps it to its link.
+   * @param signal - cancellation.
+   * @returns the launch page as it is then, or why the game's visibility did not change.
+   */
+  @Remote
+  async setVisibility(folder: string, visibility: WasdVisibility, signal: AbortSignal): Promise<WasdVisibilityChange> {
+    const request = await this.launchRequest(folder, signal)
+    if (request === undefined) return { ok: false, reason: 'gone' }
+    // A release, which may take minutes, sets the game's visibility too, so the change does not wait for one.
+    if (request.releasing) return { ok: false, reason: 'releasing' }
+    const fetchUrl: typeof fetch = (input, init) => fetch(input, init)
+    const change = await this.projects.run(request.projectDir, signal, () => changeVisibility(request, visibility, fetchUrl, signal))
+    if (change.ok) this.launchChanges.changed()
+    return change
+  }
+
+  /**
+   * Follow the launch pages' changes on this computer: each release of a project while it runs, each visibility
+   * change, and the latest release that a Session's own agent finished.
+   * @param signal - stream cancellation.
+   * @returns the changes so far, then again after each change, until cancelled or the plugin is disposed.
+   */
+  @Remote({ mode: 'stream' })
+  launchPageChanges(signal: AbortSignal): AsyncIterable<WasdLaunchPageChanges> {
+    return this.launchChanges.follow(signal)
   }
 
   /**
@@ -914,6 +970,35 @@ export default class WasdPlugins extends TypertRemoteService {
     if (requested !== undefined && isAbsolute(requested)) return requested
     if (exec.agent === undefined) throw new Error('Pass project as an absolute path.')
     return await this.ctx.workingDirectory.ensure(exec.agent, exec.signal)
+  }
+
+  /**
+   * What the launch page of the game project in a Session's folder reads.
+   * @param folder - absolute folder of a Session.
+   * @param signal - cancellation.
+   * @returns the project, the site, and whether a release of the project is under way; undefined for a folder without a
+   * Godot project, or on a network share, which the game tools refuse.
+   */
+  private async launchRequest(folder: string, signal: AbortSignal): Promise<LaunchPageRequest | undefined> {
+    if (!isAbsolute(folder)) throw new Error('folder must be an absolute path.')
+    if (networkPathError(folder, 'folder') !== undefined) return undefined
+    let project: GodotProject
+    try {
+      project = await resolveGodotProject(folder, undefined, signal)
+    } catch (error) {
+      // A folder without a Godot project has no launch page.
+      if (error instanceof Error && error.name === 'GodotProjectError') return undefined
+      throw error
+    }
+    const origin = await this.siteOrigin()
+    const signedIn = await this.access()
+    return {
+      projectDir: project.dir,
+      ...project.name === undefined ? {} : { projectTitle: project.name },
+      origin,
+      ...signedIn?.origin === origin ? { access: signedIn } : {},
+      releasing: await this.launchChanges.releasing(project.dir),
+    }
   }
 
   /** The site's origin from the account plugin's links; they exist while signed out too. */

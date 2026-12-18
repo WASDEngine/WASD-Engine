@@ -1124,6 +1124,36 @@ Owner of the export, release, and Browser tools and of the `wasdPlugins` Remote.
 @Remote async multiplayer(projectDir: string, signal: AbortSignal): Promise<WasdMultiplayerView>
 
 /**
+ * The launch page of the game project in a Session's folder, for the right Sidebar's Launch page tab: the game's page
+ * on the WASD Engine site the app is signed in to, or how the project stands before its first release.
+ * @param folder - absolute folder of a Session; the project is the one the game tools find there, in the folder or
+ * the levels below it.
+ * @param signal - cancellation.
+ * @returns the view; `no-project` for a folder without a Godot project, or on a network share.
+ */
+@Remote async launchPage(folder: string, signal: AbortSignal): Promise<WasdLaunchPageView>
+
+/**
+ * Change who can find the game of the project in a Session's folder: everyone, on the site's Explore page, or only
+ * people with its link. Making a public game private gives it a new link, and its old link stops working. It waits for
+ * the project's turn, since it rewrites the project's link to its game, and refuses while a release of the project is
+ * under way.
+ * @param folder - absolute folder of a Session, as {@link launchPage} takes it.
+ * @param visibility - `public` lists the game on Explore; `private` keeps it to its link.
+ * @param signal - cancellation.
+ * @returns the launch page as it is then, or why the game's visibility did not change.
+ */
+@Remote async setVisibility(folder: string, visibility: WasdVisibility, signal: AbortSignal): Promise<WasdVisibilityChange>
+
+/**
+ * Follow the launch pages' changes on this computer: each release of a project while it runs, each visibility
+ * change, and the latest release that a Session's own agent finished.
+ * @param signal - stream cancellation.
+ * @returns the changes so far, then again after each change, until cancelled or the plugin is disposed.
+ */
+@Remote({ mode: 'stream' }) launchPageChanges(signal: AbortSignal): AsyncIterable<WasdLaunchPageChanges>
+
+/**
  * Follow the links the multiplayer tools ask a window to open, such as a server purchase's confirmation page.
  * @param signal - stream cancellation.
  * @returns the links no window took yet, then again after each change, until cancelled or the plugin is disposed.

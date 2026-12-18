@@ -6210,6 +6210,24 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the view; servers that could not be read leave the list empty and name why.',
       },
       {
+        signature: '@Remote async launchPage(folder: string, signal: AbortSignal): Promise<WasdLaunchPageView>',
+        description: 'The launch page of the game project in a Session\'s folder, for the right Sidebar\'s Launch page tab: the game\'s page on the WASD Engine site the app is signed in to, or how the project stands before its first release.',
+        parameters: [{ name: 'folder', description: 'absolute folder of a Session; the project is the one the game tools find there, in the folder or the levels below it.' }, { name: 'signal', description: 'cancellation.' }],
+        returns: 'the view; `no-project` for a folder without a Godot project, or on a network share.',
+      },
+      {
+        signature: '@Remote async setVisibility(folder: string, visibility: WasdVisibility, signal: AbortSignal): Promise<WasdVisibilityChange>',
+        description: 'Change who can find the game of the project in a Session\'s folder: everyone, on the site\'s Explore page, or only people with its link. Making a public game private gives it a new link, and its old link stops working. It waits for the project\'s turn, since it rewrites the project\'s link to its game, and refuses while a release of the project is under way.',
+        parameters: [{ name: 'folder', description: 'absolute folder of a Session, as {@link launchPage} takes it.' }, { name: 'visibility', description: '`public` lists the game on Explore; `private` keeps it to its link.' }, { name: 'signal', description: 'cancellation.' }],
+        returns: 'the launch page as it is then, or why the game\'s visibility did not change.',
+      },
+      {
+        signature: '@Remote({ mode: \'stream\' }) launchPageChanges(signal: AbortSignal): AsyncIterable<WasdLaunchPageChanges>',
+        description: 'Follow the launch pages\' changes on this computer: each release of a project while it runs, each visibility change, and the latest release that a Session\'s own agent finished.',
+        parameters: [{ name: 'signal', description: 'stream cancellation.' }],
+        returns: 'the changes so far, then again after each change, until cancelled or the plugin is disposed.',
+      },
+      {
         signature: '@Remote({ mode: \'stream\' }) linkRequests(signal: AbortSignal): AsyncIterable<WasdLinkRequests>',
         description: 'Follow the links the multiplayer tools ask a window to open, such as a server purchase\'s confirmation page.',
         parameters: [{ name: 'signal', description: 'stream cancellation.' }],
@@ -14541,6 +14559,34 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type WasdDesktopPlatform = \'windows\' | \'macos\';',
   },
   {
+    name: 'WasdDownloadStatus',
+    declaration: 'export type WasdDownloadStatus = \'pending\' | \'clean\' | \'flagged\' | \'failed\';',
+  },
+  {
+    name: 'WasdLaunchDownload',
+    declaration: 'export interface WasdLaunchDownload {\n    readonly platform: WasdDesktopPlatform;\n    readonly status: WasdDownloadStatus;\n    readonly bytes?: number;\n}',
+  },
+  {
+    name: 'WasdLaunchGame',
+    declaration: 'export interface WasdLaunchGame {\n    readonly title: string;\n    readonly url: string;\n    readonly visibility: WasdVisibility;\n    readonly version: number;\n    readonly description?: string;\n    readonly imageUrl?: string;\n    readonly animationUrl?: string;\n    readonly comments?: number;\n    readonly releases?: readonly WasdLaunchRelease[];\n    readonly downloads?: readonly WasdLaunchDownload[];\n}',
+  },
+  {
+    name: 'WasdLaunchPageChanges',
+    declaration: 'export interface WasdLaunchPageChanges {\n    readonly revision: number;\n    readonly released?: {\n        readonly revision: number;\n        readonly sessionId: SessionId;\n    };\n}',
+  },
+  {
+    name: 'WasdLaunchPageView',
+    declaration: 'export type WasdLaunchPageView = {\n    readonly state: \'no-project\';\n} | {\n    readonly state: \'unpublished\';\n    readonly title?: string;\n    readonly removed?: string;\n    readonly releasing: boolean;\n} | {\n    readonly state: \'published\';\n    readonly game: WasdLaunchGame;\n    readonly source: WasdLaunchSource;\n    readonly releasing: boolean;\n} | {\n    readonly state: \'taken-down\';\n    readonly title: string;\n} | {\n    readonly state: \'unreadable\';\n    readonly message: string;\n};',
+  },
+  {
+    name: 'WasdLaunchRelease',
+    declaration: 'export interface WasdLaunchRelease {\n    readonly version: number;\n    readonly releasedAt?: string;\n    readonly notes?: string;\n    readonly web: boolean;\n    readonly playUrl?: string;\n    readonly webBytes?: number;\n}',
+  },
+  {
+    name: 'WasdLaunchSource',
+    declaration: 'export type WasdLaunchSource = {\n    readonly kind: \'site\' | \'signed-out\' | \'expired\';\n} | {\n    readonly kind: \'unreachable\';\n    readonly message: string;\n};',
+  },
+  {
     name: 'WasdLibraryAvailability',
     declaration: 'export type WasdLibraryAvailability = \'taken_down\' | \'removed\';',
   },
@@ -14595,6 +14641,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'WasdVisibility',
     declaration: 'export type WasdVisibility = \'public\' | \'private\';',
+  },
+  {
+    name: 'WasdVisibilityChange',
+    declaration: 'export type WasdVisibilityChange = {\n    readonly ok: true;\n    readonly view: WasdLaunchPageView;\n} | ({\n    readonly ok: false;\n} & WasdVisibilityRefusal);',
+  },
+  {
+    name: 'WasdVisibilityRefusal',
+    declaration: 'export type WasdVisibilityRefusal = {\n    readonly reason: \'signed-out\' | \'expired\' | \'releasing\' | \'gone\';\n} | {\n    readonly reason: \'failed\';\n    readonly message: string;\n};',
   },
   {
     name: 'WebAdmission',

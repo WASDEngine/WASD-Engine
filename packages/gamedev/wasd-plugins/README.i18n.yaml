@@ -3,14 +3,14 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/gamedev/wasd-plugins/README.md
 /:
-  en: ef844906191fea0c
-  zh: f8d0fdfcd383eab8
+  en: ba73ae207c1a8eb4
+  zh: efcb94399f967097
 /deepseek-ai-dsh-wasd-plugins:
   en: cb5ec703da430be8
   zh: d206a2431aaa3c7e
 /deepseek-ai-dsh-wasd-plugins/summary:
-  en: a192bf8ce860c0e6
-  zh: 033db40dfe02a524
+  en: b7ead7e94a1ad39b
+  zh: dbcfa11be9e540d0
 /deepseek-ai-dsh-wasd-plugins/table-of-contents:
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
@@ -30,8 +30,11 @@
   en: 2494c336f0883850
   zh: cea97071c07bb5ac
 /deepseek-ai-dsh-wasd-plugins/use-this-package/the-share-card:
-  en: f8d58ffe11a5e5f0
-  zh: 34ea37abc80aa428
+  en: e2ab29a6da117a1f
+  zh: 78ec3c8336104171
+/deepseek-ai-dsh-wasd-plugins/use-this-package/the-launch-page-tab:
+  en: 26baa65a43135b29
+  zh: 140b634ac5840ca2
 /deepseek-ai-dsh-wasd-plugins/use-this-package/the-play-page-and-the-game-library:
   en: 3b351a30eae71cc5
   zh: ed7a2ebd07a39d55
@@ -48,11 +51,11 @@
   en: 2fc4d2d4fefc28b1
   zh: 2d37d23ff24b1180
 /deepseek-ai-dsh-wasd-plugins/use-this-package/the-wasdplugins-remote:
-  en: b986c79ab70b6aae
-  zh: 7f37b73c1d230899
+  en: db758ae5565387de
+  zh: 28174b3894538467
 /deepseek-ai-dsh-wasd-plugins/understand-the-implementation:
-  en: 70255b85f55ffcd8
-  zh: ad0eda5dac378b4e
+  en: 87dc330449a67296
+  zh: 109cae96af14991e
 /deepseek-ai-dsh-wasd-plugins/further-exploration:
   en: 08c3919201dc5a2d
   zh: 6d5d6f73d40196ba
@@ -168,8 +171,8 @@
   en: 4364aa0cc25cfd05
   zh: 3f72ae8327d26a6e
 /deepseek-ai-dsh-wasd-plugins/known-limitations-and-deferred-work:
-  en: 40639781ea4157ba
-  zh: 5ce062ff3c1b138c
+  en: 1382fae75181af79
+  zh: 70dbd7fa1e0d1046
 /deepseek-ai-dsh-wasd-plugins/known-limitations-and-deferred-work/dev-note:
   en: 40634518ba5c4d88
   zh: 9e28d2c464e5e2c7

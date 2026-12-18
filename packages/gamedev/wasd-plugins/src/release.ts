@@ -44,8 +44,8 @@ import { z } from 'zod'
 import { creditNames, type GameCredits } from './credits.ts'
 import { folderOf, type ReleaseFolders } from './folders.ts'
 import {
-  accountGame, copyQuestion, DamagedLinkFile, LINK_FILE, linksTo, projectName, readLinks, rememberGame, siteGames, Visibility,
-  type AccountGame, type LinkFile,
+  accountCandidates, accountGame, copyQuestion, DamagedLinkFile, LINK_FILE, linksTo, projectName, readLinks, rememberGame, siteGames,
+  Visibility, type AccountGame, type LinkFile,
 } from './game-link.ts'
 import { MultiplayerApi } from './multiplayer-api.ts'
 import {
@@ -308,11 +308,7 @@ async function releaseLinks(request: ReleaseRequest): Promise<LinkFile> {
  * own games, so the first linked game it answers for is the account's.
  */
 async function ownedGame(api: SiteApi, games: readonly AccountGame[], account: string | undefined): Promise<GameJson | undefined> {
-  // The account's own game first, then games whose release did not know their account; another account's would 404.
-  const candidates = account === undefined
-    ? games
-    : [...games.filter(game => game.account === account), ...games.filter(game => game.account === undefined)]
-  for (const linked of candidates) {
+  for (const linked of accountCandidates(games, account)) {
     const game = await api.game(linked.id)
     if (game !== undefined) return game
   }
