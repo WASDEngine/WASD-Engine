@@ -149,6 +149,7 @@
   height: 26px;
   padding: 0 11px;
   border-radius: 999px;
+  corner-shape: round;
   background: var(--site-fill);
   color: var(--site-text-soft);
   font-size: 12.5px;
@@ -171,6 +172,7 @@
   padding: 0 14px;
   border: 0;
   border-radius: 999px;
+  corner-shape: round;
   background: var(--site-accent);
   color: #fff;
   font: inherit;
@@ -183,8 +185,10 @@ button.pillSolid {
   cursor: pointer;
 }
 
-button.pillSolid:hover {
-  background: #8257f2;
+@media (hover: hover) {
+  button.pillSolid:hover {
+    background: #8257f2;
+  }
 }
 
 button.pillSolid:focus-visible,
@@ -305,8 +309,10 @@ button.pillSolid:focus-visible,
   transition: background-color 0.25s;
 }
 
-.start:hover {
-  background-color: rgb(0 0 0 / 10%);
+@media (hover: hover) {
+  .start:hover {
+    background-color: rgb(0 0 0 / 10%);
+  }
 }
 
 .start:focus-visible {
@@ -322,15 +328,18 @@ button.pillSolid:focus-visible,
   box-sizing: border-box;
   border: 1px solid rgb(255 255 255 / 42%);
   border-radius: 999px;
+  corner-shape: round;
   background: rgb(255 255 255 / 16%);
   box-shadow: 0 12px 40px rgb(0 0 0 / 35%);
   backdrop-filter: blur(14px) saturate(1.4);
   transition: transform 0.25s ease, background-color 0.25s;
 }
 
-.start:hover .disc {
-  background: rgb(255 255 255 / 26%);
-  transform: scale(1.08);
+@media (hover: hover) {
+  .start:hover .disc {
+    background: rgb(255 255 255 / 26%);
+    transform: scale(1.08);
+  }
 }
 
 /* Under the player: the version on screen, the build's size, and while the game plays Stop and Full screen. */
@@ -348,6 +357,7 @@ button.pillSolid:focus-visible,
   height: 32px;
   padding: 0 10px 0 12px;
   border-radius: 999px;
+  corner-shape: round;
   background: var(--site-fill);
   color: var(--site-text);
   font-size: 14px;
@@ -371,13 +381,16 @@ button.pillSolid:focus-visible,
   height: 32px;
   border: 0;
   border-radius: 999px;
+  corner-shape: round;
   background: var(--site-fill);
   color: var(--site-text);
   cursor: pointer;
 }
 
-.round:hover {
-  background: var(--site-fill-strong);
+@media (hover: hover) {
+  .round:hover {
+    background: var(--site-fill-strong);
+  }
 }
 
 /* Install with WASD Engine, with the platforms and sizes of the builds it installs, in the site's outlined box. */
@@ -400,6 +413,7 @@ button.pillSolid:focus-visible,
   padding: 4px 16px;
   box-sizing: border-box;
   border-radius: 999px;
+  corner-shape: round;
   background: var(--site-accent);
   color: #fff;
   font-size: 14px;
@@ -452,6 +466,7 @@ button.pillSolid:focus-visible,
   width: 36px;
   height: 36px;
   border-radius: 999px;
+  corner-shape: round;
   background: var(--site-fill-strong);
 }
 
@@ -593,14 +608,17 @@ button.pillSolid:focus-visible,
   padding: 0 14px;
   border: 0;
   border-radius: 999px;
+  corner-shape: round;
   background: var(--site-fill);
   color: var(--site-text);
   font-family: inherit;
   cursor: pointer;
 }
 
-.releasePlay:hover {
-  background: var(--site-fill-strong);
+@media (hover: hover) {
+  .releasePlay:hover {
+    background: var(--site-fill-strong);
+  }
 }
 
 .releaseState {
@@ -613,6 +631,7 @@ button.pillSolid:focus-visible,
   width: 7px;
   height: 7px;
   border-radius: 999px;
+  corner-shape: round;
   background: var(--site-accent);
   box-shadow: 0 0 0 4px var(--site-accent-fill);
 }
@@ -625,6 +644,7 @@ button.pillSolid:focus-visible,
   height: 20px;
   padding: 0 8px;
   border-radius: 999px;
+  corner-shape: round;
   background: var(--site-fill);
   color: var(--site-text-soft);
   font-size: 11px;
