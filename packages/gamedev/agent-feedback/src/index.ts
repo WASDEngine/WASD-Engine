@@ -14,7 +14,7 @@
  * Function plugin: named exports `name`, `inject`, `Config`, and `apply`.
  * @module @deepseek-ai/dsh-agent-feedback
  */
-import { homedir, userInfo } from 'node:os'
+import { homedir, tmpdir, userInfo } from 'node:os'
 import type { Context, Volatile } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
@@ -27,7 +27,7 @@ import { failureCode, type FailureCode } from './failures.ts'
 import { feedbackMcpProvider } from './mcp.ts'
 import { failureMessage, type MessageScrub } from './messages.ts'
 import { feedbackToolDefinitions, WASD_ENGINE_AGENT, type FeedbackToolHost } from './tools.ts'
-import type { UserTraces } from './scrub.ts'
+import { shortHome, type UserTraces } from './scrub.ts'
 import { MAX_REPORT_ENTRIES, sessionCallee, ToolUsageReport } from './usage.ts'
 
 export type * from './types.ts'
@@ -133,7 +133,8 @@ function userTraces(logger: Context['logger']): UserTraces {
   } catch (error) {
     logger.warn(`agent-feedback: the account name could not be read: ${error instanceof Error ? error.message : String(error)}`)
   }
-  return { home: homedir(), userName }
+  const home = homedir()
+  return { homes: [home, shortHome(home, tmpdir())], userName }
 }
 
 /**

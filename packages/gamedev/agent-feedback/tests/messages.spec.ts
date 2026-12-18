@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest'
 import { failureMessage, MAX_MESSAGE_CHARS } from '../src/messages.ts'
 
-const MAC = { traces: { home: '/Users/ada', userName: 'ada' }, ignoreCase: true }
+const MAC = { traces: { homes: ['/Users/ada'], userName: 'ada' }, ignoreCase: true }
 
 describe('failureMessage', () => {
   it('keeps a message\'s lines as plain text, without escape sequences, control characters, or extra blank lines', () => {
@@ -34,7 +34,7 @@ describe('failureMessage', () => {
   it('leaves out the part of a word where it cuts a very long message before the scrub, such as part of a key', () => {
     // A long home folder, which the scrub shortens to `~`, brings the first cut into the message's kept start.
     const home = `/Users/${'a'.repeat(60)}`
-    const scrub = { traces: { home, userName: '' }, ignoreCase: true }
+    const scrub = { traces: { homes: [home], userName: '' }, ignoreCase: true }
     const secret = `sk-${'a1B2c3D4'.repeat(4)}`
     // The first cut falls 11 characters into the key, whose first 11 characters alone look like no key.
     const text = `${`${home} `.repeat(235)}pad pad ${secret}${' word'.repeat(4000)}`
@@ -42,6 +42,28 @@ describe('failureMessage', () => {
     expect(message.startsWith(`${'~ '.repeat(235)}pad pad\n…\n`)).toBe(true)
     expect(message).not.toMatch(/sk-|a1B2/u)
     expect(message.length).toBeLessThanOrEqual(MAX_MESSAGE_CHARS)
+  })
+
+  it('leaves out the part of a word where it cuts a message that is mostly escape sequences', () => {
+    // Without its escape sequences the message is short enough for the scrub, so only the first cut falls into the key.
+    const sequences = '\u001b[0m'
+    const text = `${sequences.repeat(15_996)}key sk-${'a1B2c3D4'.repeat(4)}${sequences.repeat(17_000)} end`
+    expect(failureMessage(text, MAC)).toBe('key\n…\n end')
+  })
+
+  it('takes time in proportion to what it reads of a message, whatever characters that repeats', () => {
+    const units = ['a', '-', '@', ' ', '\n', 'a ', '\r', '\t', '\u0000', '\u001b', '\u001b[', '\u001b[1;', '\u001b]', '\u001b]0;a', '\u009b']
+    for (const unit of units) {
+      const text = unit.repeat(Math.ceil(130_000 / unit.length))
+      const started = performance.now()
+      failureMessage(text, MAC)
+      expect(performance.now() - started, JSON.stringify(unit)).toBeLessThan(1000)
+    }
+  })
+
+  it('takes out a terminal\'s titles and links, and keeps the text after one that nothing ends', () => {
+    const link = '\u001b]8;;https://example.com/log\u001b\\the log\u001b]8;;\u001b\\'
+    expect(failureMessage(`\u001b]0;Godot\u0007Failed, see ${link}: \u001b]import failed`, MAC)).toBe('Failed, see the log: import failed')
   })
 
   it('gives no message for one that is empty once it is plain text', () => {

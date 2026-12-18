@@ -48,7 +48,7 @@ WASDEngine 覆盖层 [`telemetry.cordis.patch.yml`](../../bundle/web-app/wasdeng
 
 ### 反馈工具
 
-`feedback_send` 接受 `kind`，取值为 `bug`、`missing_feature`、`confusing` 和 `suggestion` 之一；`message`，最多 4,000 个字符，保留换行；以及 `about`，即反馈涉及的工具或 WASD Engine 的部分，最多 120 个字符。一次调用向网站源上的 `POST /api/v1/feedback` 发送一个 JSON 对象，`x-dsh-auth-token` 中带有账号令牌：内容为去除首尾空白的三个参数、agent、模型、应用版本，以及 Node 命名的操作系统，例如 `darwin`。会话的调用注明 WASD Engine 自己的 agent `wasd-engine`，以及会话所用模型的显示名称（取自模型服务的描述，否则为模型 id）。发送之前，`message` 和 `about` 会去掉能识别用户或可能解锁账号的内容（`src/scrub.ts`）：主文件夹变为 `~`，两种斜杠都识别，在 macOS 和 Windows 上不区分大小写；作为完整单词出现的账户名变为 `<user>`，除非它是 `user` 或 `admin` 这类通用名称；电子邮件地址变为 `<email>`；私钥块、JSON Web Token、具有已知形式的密钥和令牌（例如 `sk-`、`ghp_`、`AKIA` 和 `AIza`）、`password`、`token` 或 `api_key` 后跟 `:` 或 `=` 的值、`Bearer` 和 `Basic` 凭据、32 位以上的十六进制串，以及大多数字符都在字母和数字类别间切换的长串，都变为 `<redacted>`。
+`feedback_send` 接受 `kind`，取值为 `bug`、`missing_feature`、`confusing` 和 `suggestion` 之一；`message`，最多 4,000 个字符，保留换行；以及 `about`，即反馈涉及的工具或 WASD Engine 的部分，最多 120 个字符。一次调用向网站源上的 `POST /api/v1/feedback` 发送一个 JSON 对象，`x-dsh-auth-token` 中带有账号令牌：内容为去除首尾空白的三个参数、agent、模型、应用版本，以及 Node 命名的操作系统，例如 `darwin`。会话的调用注明 WASD Engine 自己的 agent `wasd-engine`，以及会话所用模型的显示名称（取自模型服务的描述，否则为模型 id）。发送之前，`message` 和 `about` 会去掉能识别用户或可能解锁账号的内容（`src/scrub.ts`）：主文件夹变为 `~`，两种斜杠都识别，在 macOS 和 Windows 上不区分大小写，并且也识别百分号编码的形式、按 JSON、shell、Python 或 Git 转义的形式、Windows 给它的短名称形式（例如 `C:\Users\ADALOV~1`），以及 agent 以它命名文件夹时使用的短横线形式（例如 `-Users-ada-Games`）；作为完整单词出现的账户名，以及路径中作为主文件夹出现的任何账户的名称（例如 `/home/bob/Games`），变为 `<user>`，除非它是 `user` 或 `admin` 这类通用名称；任何文字的电子邮件地址变为 `<email>`；私钥块、JSON Web Token、具有已知形式的密钥和令牌（例如 `sk-`、`ghp_`、`AKIA` 和 `AIza`）、`password`、`token` 或 `api_key` 后跟 `:` 或 `=` 的值、网址（包括百分号编码的网址）中的用户名和密码、`Bearer` 和 `Basic` 凭据、32 位以上的十六进制串，以及大多数字符都在字母和数字类别间切换的长串，都变为 `<redacted>`。
 
 通过 WASD Engine 的 MCP 服务器连接的 agent 在提供方 `feedback`（标题为 Feedback）下获得该工具，无需会话。它们看到的工具列表增加了 `model`，即该 agent 所用 AI 模型的完整名称（不是它所在的应用），并省略 `agent_id` 和 `agent_title`：提供方的 `prepare` 会用服务器识别出的客户端（例如 `claude-code` 和 Claude Code）设置这两个参数，覆盖调用传入的任何值。WASD Engine 未登录时，服务器拒绝每次调用。
 
@@ -140,7 +140,7 @@ WASDEngine 覆盖层 [`telemetry.cordis.patch.yml`](../../bundle/web-app/wasdeng
 - **没有逐次调用的细节**——报告按键保存名称、失败代码、计数和最多三条失败消息，不包含每次调用的时间、参数或耗时；每个键超过三条、每次报告超过 25 条的消息会被省去，消息按其确切文本计数，因此只有数字不同的消息也分开计数。
 - **以服务器所见判断取消**——只有服务器上的调用因其中止信号触发而结束时，连接 agent 的调用才算被取消；2025 版协议的客户端以通知取消调用，而该通知到达不了正在运行的调用（[game-mcp](../game-mcp/README.zh.md#known-limitations-and-deferred-work)），因此这样的调用会继续运行，并按其结束方式计数，除非其请求先关闭。
 - **没有代码的失败计为 `other`**——工具报告的失败若没有列表中的代码，例如普通 `Error`、不是 `INVALID_ARGS` 的工具自身参数检查，或者 Blender、GIMP 和 SuperCollider 服务器的 MCP SDK 拒绝参数时的输入检查，都计为 `other`；只有在工具抛出某个代码、且 `src/failures.ts` 和网站都列出它之后，该代码才会出现在报告中。
-- **按模式清理**——反馈和失败消息会去掉 `src/scrub.ts` 识别的形式的主文件夹、账户名、电子邮件地址和机密；其他个人信息（例如真实姓名）或其他形式的机密会保留在反馈中，除非 agent 按工具说明的要求省去它们，也会保留在失败消息中，失败消息还可能引用游戏的文件和代码。
+- **按模式清理**——反馈和失败消息会去掉 `src/scrub.ts` 识别的形式的主文件夹、账户名、电子邮件地址和机密；其他个人信息（例如真实姓名、计算机名称，或出现在其主文件夹路径之外的其他账户的名称）或其他形式的机密会保留在反馈中，除非 agent 按工具说明的要求省去它们，也会保留在失败消息中，失败消息还可能引用游戏的文件和代码。
 - **通用会话行**——Web UI 在通用工具行中显示工具调用。
 
 <a id="dev-note"></a>
