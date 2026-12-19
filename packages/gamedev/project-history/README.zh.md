@@ -67,6 +67,7 @@ WASD Engine 的游戏工具在桌面应用和 `dsh web` 中挂载本插件；之
 | `syncStartDelayMs` | `10,000` | 插件启动后到首次同步所有项目的时长 |
 | `syncIntervalMs` | `120,000` | 两次同步所有项目之间的间隔 |
 | `syncAfterTurnMs` | `2,000` | 新版本保存后到其项目同步的时长 |
+| `syncRetryMaxMs` | `1,800,000` | 同步失败的项目在应用自行再次同步它之前等待的最长时间；连续第一次失败后等待 `syncIntervalMs`，此后每次失败等待时间加倍 |
 | `requestTimeoutMs` | `30,000` | 对 WASD Engine 网站的单次请求可用的时长 |
 | `closeWaitMs` | `2,000` | 关闭应用时等待已结束回合的版本保存完毕的最长时间；所有插件完成关闭的时间合计在桌面应用中为 9 秒，在其他情况下为 5 秒 |
 | `downloadVersions` | `500` | 下载时带入“历史”的账户最新版本的最大数量 |
@@ -75,7 +76,7 @@ WASD Engine 的游戏工具在桌面应用和 `dsh web` 中挂载本插件；之
 | `handoffPrompts` | `10` | 告知下载项目中第一个对话的提示的最大数量 |
 | `pageSize` | `50` | “历史”一页最多包含的版本数 |
 
-时间单位为毫秒，所有数值都是整数。`snapshotIntervalMs`、`activeMs`、`holdMs`、`turnStartWaitMs`、`gitRetryMs`、`gitTimeoutMs`、`syncIntervalMs` 和 `requestTimeoutMs` 至少为 `1,000`，`gitOutputMaxBytes` 至少为 1 MiB，其他数量与大小字段至少为 1。
+时间单位为毫秒，所有数值都是整数。`snapshotIntervalMs`、`activeMs`、`holdMs`、`turnStartWaitMs`、`gitRetryMs`、`gitTimeoutMs`、`syncIntervalMs`、`syncRetryMaxMs` 和 `requestTimeoutMs` 至少为 `1,000`，`gitOutputMaxBytes` 至少为 1 MiB，其他数量与大小字段至少为 1。
 
 ### 哪些目录保存版本
 
@@ -105,7 +106,7 @@ WASD Engine 的游戏工具在桌面应用和 `dsh web` 中挂载本插件；之
 
 ### 备份与其他电脑
 
-备份没有设置项：登录账户期间，本机的每个游戏项目都会备份到该账户，既不会先询问用户，也无法为账户或单个游戏关闭备份。每隔 `syncIntervalMs`，对所有项目的同步会涵盖本机保存版本的项目、本次运行中打开过的项目，以及（在已登录账户时）应用各 Workspace 的文件夹，因此尚未保存版本的游戏（例如插件开始保存版本之前最后一次制作的游戏）也会保存第一个版本并完成备份。没有身份文件、也不含任何会保存到版本中的文件的 Workspace 文件夹（例如空文件夹，或只含被 `excludes` 排除的内容的文件夹）不会被写入任何内容：Git 通过临时版本库列出其中的文件，绝不在该文件夹中写入；等它含有这样的文件，或被 Session 或“历史”打开后，才会获得身份文件。每次运行中项目的首次同步还会保存自最新版本以来改动的文件，即应用关闭期间或在其他程序中完成的工作。每次同步会把本机保存而账户缺少的版本作为一个 pack 上传；本机的最新版本如果账户没有，无论由哪台电脑保存，也一并上传；pack 不包含本机已知账户持有的版本中的文件。包含 `secretExcludes` 所排除文件的版本（由较早的发布版本保存）绝不上传，在它之前保存的版本也不上传：游戏的文件会以不含该文件的新版本上传。pack 在上传前写在项目版本库旁边，因此当磁盘没有足够空间容纳 pack 的文件并额外保留 `minFreeBytes` 时，同步以 `no-space` 失败，版本留在本机等待上传。网站因账户存储空间已满或 pack 过大而拒绝的 pack 会被删除，同步报告 `storage-full` 或 `refused`，在账户除其全部 pack（包括尚未完成上传的 pack）之外还有空间容纳该 pack 的字节数、或待上传的文件所占字节数变少之前，不再写入新的 pack。随后每次同步会把本机与账户上次一致的版本与两边各自的最新版本进行比较：
+备份没有设置项：登录账户期间，本机的每个游戏项目都会备份到该账户，既不会先询问用户，也无法为账户或单个游戏关闭备份。每隔 `syncIntervalMs`，对所有项目的同步会涵盖本机保存版本的项目、本次运行中打开过的项目，以及（在已登录账户时）应用各 Workspace 的文件夹，因此尚未保存版本的游戏（例如插件开始保存版本之前最后一次制作的游戏）也会保存第一个版本并完成备份。没有身份文件、也不含任何会保存到版本中的文件的 Workspace 文件夹（例如空文件夹，或只含被 `excludes` 排除的内容的文件夹）不会被写入任何内容：Git 通过临时版本库列出其中的文件，绝不在该文件夹中写入；等它含有这样的文件，或被 Session 或“历史”打开后，才会获得身份文件。每次运行中项目的首次同步还会保存自最新版本以来改动的文件，即应用关闭期间或在其他程序中完成的工作。每次同步会把本机保存而账户缺少的版本作为一个 pack 上传；本机的最新版本如果账户没有，无论由哪台电脑保存，也一并上传；pack 不包含本机已知账户持有的版本中的文件。包含 `secretExcludes` 所排除文件的版本（由较早的发布版本保存）绝不上传，在它之前保存的版本也不上传：游戏的文件会以不含该文件的新版本上传。pack 在上传前写在项目版本库旁边，因此当磁盘没有足够空间容纳 pack 的文件并额外保留 `minFreeBytes` 时，同步以 `no-space` 失败，版本留在本机等待上传。网站因账户存储空间已满或 pack 过大而拒绝的 pack 会被删除，同步报告 `storage-full` 或 `refused`，在账户除其全部 pack（包括尚未完成上传的 pack）之外还有空间容纳该 pack 的字节数、或待上传的文件所占字节数变少之前，不再写入新的 pack。同步失败（例如上传被存储拒绝）后，应用自行发起的同步（新版本保存后、项目首次显示时，以及每隔 `syncIntervalMs`）会暂时跳过该项目：从失败的同步开始时起等待 `syncIntervalMs`，此后每连续失败一次等待时间加倍，最长为 `syncRetryMaxMs`，因此每次同步都会遇到的失败每小时只会向网站和存储发送少量请求；“历史”标签页备份卡片中的“重试”或“立即更新”会立即同步，同步成功或重新登录都会结束等待。随后每次同步会把本机与账户上次一致的版本与两边各自的最新版本进行比较：
 
 | 情况 | 结果 |
 |---|---|
@@ -135,7 +136,7 @@ WASD Engine 的游戏工具在桌面应用和 `dsh web` 中挂载本插件；之
 | `undoTurn(directory, version)` | 撤销某个 `turn` 版本所结束的回合 | `unknown-version`、`busy`、`conflict` |
 | `backupSettings()` | 账户的备份存储空间 | `account` |
 | `backUpAgain(directory)` | 把账户已永久删除其备份的游戏重新备份为新的备份 | — |
-| `syncNow(directory)` | 立即同步该游戏 | — |
+| `syncNow(directory)` | 立即同步该游戏，应用自行发起的同步在失败后等待期间也是如此 | — |
 | `takeOver(directory)` | 从占用游戏的电脑接手它，然后同步 | `signed-out`、`account` |
 | `resolve(directory, choice)` | 处理在两台电脑上都有改动的游戏 | `busy`、`no-base`、`conflict`、`signed-out`、`account` |
 | `backUpAsMine(directory)` | 以新 id 备份另一个账户的游戏 | `busy`、`signed-out` |

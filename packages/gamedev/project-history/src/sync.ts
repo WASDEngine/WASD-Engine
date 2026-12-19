@@ -16,9 +16,12 @@
  * turn, a catch-up reads the account and applies only the second case, packing and uploading nothing. A pack the site
  * refuses for the account's full storage or its size is deleted, and no pack is written again until one may fit. A
  * version that holds secrets, as an app saved before it kept them out of versions, never uploads: its files do, without
- * the secrets, as a new version. Each project's store keeps its sync record in `sync.json`; a project belongs to the
- * account whose fingerprint its identity file holds. All work on one project's sync runs in order, and so do passes
- * over all projects.
+ * the secrets, as a new version. A project whose pass failed waits before the app's own passes try it again, twice as
+ * long after each further failure in a row, up to a longest wait, so a failure that every pass meets, such as storage
+ * refusing every upload, sends the site and storage a few requests an hour; a pass the user asks for runs at once, and
+ * one that ends well, or another sign-in, ends the wait. Each project's store keeps its sync record in `sync.json`; a
+ * project belongs to the account whose fingerprint its identity file holds. All work on one project's sync runs in
+ * order, and so do passes over all projects.
  */
 import { createHash, randomUUID } from 'node:crypto'
 import { createReadStream } from 'node:fs'
@@ -57,6 +60,14 @@ export interface SyncOptions {
   readonly requestTimeoutMs: number
   /** Milliseconds the account's list of projects is reused before a pass reads it again. */
   readonly accountRefreshMs: number
+  /**
+   * Milliseconds from the start of a project's failed pass before the app's own passes ({@link SyncEngine.passAll},
+   * {@link SyncEngine.syncIfDue}) try the project again, after the first failure in a row; each further one doubles
+   * the wait, up to `retryMaxMs`.
+   */
+  readonly retryMs: number
+  /** Milliseconds of the longest wait after failed passes of a project before the app's own passes try it again. */
+  readonly retryMaxMs: number
   /**
    * Milliseconds after a project's last turn, version, or connected agent's game tool call, or its last view in the app,
    * during which this computer keeps holding it, so other computers show it open here.
@@ -198,6 +209,16 @@ interface PackLink {
   readonly url: string
 }
 
+/** The wait of a project whose passes failed, before the app's own passes try it again. */
+interface Retry {
+  /** The passes that failed in a row. */
+  readonly failures: number
+  /** When the wait ends, in milliseconds since the epoch. */
+  readonly at: number
+  /** The token of the sign-in the last of them failed under; another sign-in ends the wait. */
+  readonly token: string | undefined
+}
+
 /** The signed-in account: its access, its API, and its state. */
 interface AccountContext {
   readonly access: AccountAccess & { readonly account: string }
@@ -223,6 +244,8 @@ export class SyncEngine {
   private readonly downloads = new Map<string, Promise<string>>()
   /** For each project, by id, the failure the log named last, which it names again only after a pass ended well. */
   private readonly logged = new Map<string, string>()
+  /** For each project whose last pass failed, by id, the wait before the app's own passes try it again. */
+  private readonly retries = new Map<string, Retry>()
 
   /** @param options - what the engine needs. */
   constructor(private readonly options: SyncOptions) {
@@ -252,7 +275,8 @@ export class SyncEngine {
   }
 
   /**
-   * Sync every project of this computer once, one after another; a call during a pass returns that pass.
+   * Sync every project of this computer once, one after another, but those whose wait after failed passes is not over;
+   * a call during a pass returns that pass.
    * @returns a promise that settles when the pass ends.
    */
   passAll(): Promise<void> {
@@ -261,12 +285,25 @@ export class SyncEngine {
   }
 
   /**
-   * Sync one project now, after the sync work queued for it.
+   * Sync one project now, after the sync work queued for it, also while its wait after failed passes is not over, as
+   * the user asks for.
    * @param project - the project.
    * @returns its state afterwards.
    */
   sync(project: Project): Promise<SyncView> {
     return this.queue(project, () => this.pass(project, false))
+  }
+
+  /**
+   * Sync one project after the sync work queued for it, as the app does by itself, unless its wait after failed passes
+   * is not over: the project then keeps its state, which names the last failure.
+   * @param project - the project.
+   * @returns its state afterwards.
+   */
+  syncIfDue(project: Project): Promise<SyncView> {
+    return this.queue(project, async () => await this.due(project)
+      ? await this.pass(project, false)
+      : this.views.get(project.id) ?? { state: 'checking' })
   }
 
   /**
@@ -465,6 +502,7 @@ export class SyncEngine {
     if (access?.account === undefined) throw new SyncError('signed-out', 'Sign in to back up this game.')
     const copy = await this.options.history.rekey(project, access.account)
     this.views.delete(project.id)
+    this.retries.delete(project.id)
     void this.sync(copy)
     return copy
   }
@@ -642,9 +680,43 @@ export class SyncEngine {
     let refresh = true
     for (const project of projects.values()) {
       if (this.closing.aborted) return
-      await this.queue(project, () => this.pass(project, refresh))
-      refresh = false
+      const passed = await this.queue(project, async () => {
+        if (!await this.due(project)) return false
+        await this.pass(project, refresh)
+        return true
+      })
+      // The first pass that runs reads the account again.
+      if (passed) refresh = false
     }
+  }
+
+  /**
+   * Whether the app's own passes may try a project now: its last pass did not fail, the wait after its failures is
+   * over, or the account signed in again since the last of them.
+   * @param project - the project.
+   * @returns whether to try it.
+   */
+  private async due(project: Project): Promise<boolean> {
+    const retry = this.retries.get(project.id)
+    if (retry === undefined || retry.at <= Date.now()) return true
+    return await this.signInToken() !== retry.token
+  }
+
+  /**
+   * Make the app's own passes wait before they try again a project whose pass, begun at `started`, failed: `retryMs`
+   * after the first failure in a row, twice as long after each further one, and at most `retryMaxMs`.
+   * @param project - the project.
+   * @param started - when the failed pass began, in milliseconds since the epoch.
+   */
+  private async retryLater(project: Project, started: number): Promise<void> {
+    const failures = (this.retries.get(project.id)?.failures ?? 0) + 1
+    const wait = Math.min(this.options.retryMaxMs, this.options.retryMs * 2 ** Math.min(failures - 1, 30))
+    this.retries.set(project.id, { failures, at: started + wait, token: await this.signInToken() })
+  }
+
+  /** The token of the account's sign-in, or undefined when none is signed in or the sign-in cannot be read. */
+  private async signInToken(): Promise<string | undefined> {
+    return (await this.options.access().catch(() => undefined))?.token
   }
 
   /**
@@ -664,9 +736,11 @@ export class SyncEngine {
 
   /**
    * One pass over a project, then its daily pruning; the view it reaches is kept for {@link view}. A pass that the app
-   * closes during ends where it is, with the view it had, and the next run's first pass goes on.
+   * closes during ends where it is, with the view it had, and the next run's first pass goes on. A failed pass makes
+   * the app's own passes wait before they try the project again, and one that ends well ends the wait.
    */
   private async pass(project: Project, refresh: boolean): Promise<SyncView> {
+    const started = Date.now()
     let view: SyncView
     let keep = new Set<string>()
     try {
@@ -682,9 +756,11 @@ export class SyncEngine {
       view = result.view
       keep = result.keep
       this.logged.delete(project.id)
+      this.retries.delete(project.id)
     } catch (error) {
       if (this.closing.aborted) return this.views.get(project.id) ?? { state: 'checking' }
       view = this.failed(project, `syncing ${project.directory} failed`, error)
+      await this.retryLater(project, started)
       // The version this computer last agreed on stays for the next pass, which compares with it.
       keep = await this.recordedBase(project).catch(() => new Set<string>())
     }

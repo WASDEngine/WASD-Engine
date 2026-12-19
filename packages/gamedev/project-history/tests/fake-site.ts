@@ -6,9 +6,10 @@
  * `partBytes` uploads in parts, of which asking again lists the parts storage holds, or none when the request asks to
  * restart the upload, a pack holds at most `maxPackBytes` and needs room beside the account's complete packs and its
  * other packs whose upload has not finished, storage refuses an upload as S3 does: with a `Content-MD5` or `x-amz-`
- * header that its link does not sign, without one that it signs, or with other bytes than the SHA-256 it signs, storage
- * answers an upload with the MD5 of the bytes it received as their ETag, holds back what is sent while `uploadsWait` has
- * not settled, and answers 503 to it while `storageFails`, the site holds back its answers while
+ * header that its link does not sign, without one that it signs, or with other bytes than the SHA-256 it signs, and
+ * every upload while `refusesUploads`, as S3 refused every upload of an app that sent a header its links do not sign,
+ * storage answers an upload with the MD5 of the bytes it received as their ETag, holds back what is sent while
+ * `uploadsWait` has not settled, and answers 503 to it while `storageFails`, the site holds back its answers while
  * `answersWait` has not settled, completing a pack checks only its size, as the site, which never reads a pack, does,
  * version lists answer at most 200 newest first and go on before a time and, among versions of that time, before an id,
  * storage refuses the downloads `refusedDownloads` counts as an expired link is refused, a read-only copy of a project
@@ -62,7 +63,8 @@ const TRASH_DAYS = 30
 /** The fake site of one account. */
 export class FakeSite {
   readonly origin = 'https://site.test'
-  readonly token = 'token-1'
+  /** The token of the account's sign-in, which signing in again replaces. */
+  token = 'token-1'
   quotaBytes = 1024 * 1024 * 1024
   /** The most bytes a pack may hold. */
   maxPackBytes = 32 * 1024 * 1024 * 1024
@@ -72,6 +74,11 @@ export class FakeSite {
   answersWait: Promise<void> | undefined = undefined
   /** Whether storage answers 503 to what is sent to it, as during an outage. */
   storageFails = false
+  /**
+   * Whether storage refuses every upload with 403 for a header its link does not sign, as S3 refused every upload of
+   * WASD Engine 1.2.3, which sent `Content-MD5`.
+   */
+  refusesUploads = false
   readonly projects = new Map<string, ProjectRecord>()
   readonly devices = new Map<string, { name: string; platform: string }>()
   readonly storage = new Map<string, Uint8Array<ArrayBuffer>>()
@@ -351,6 +358,7 @@ export class FakeSite {
   private storageRequest(url: URL, method: string, init: RequestInit | undefined): Response {
     const [kind = '', sha256 = '', part = ''] = url.pathname.slice(1).split('/')
     if (method === 'PUT') {
+      if (this.refusesUploads) return refusal(403, 'AccessDenied', 'There were headers present in the request which were not signed', '<HeadersNotSigned>content-md5</HeadersNotSigned>')
       const signed: Readonly<Record<string, string>> = kind === 'packs' ? { [CHECKSUM]: checksum(sha256) } : {}
       const refused = refusedHeaders(new Headers(init?.headers), signed)
       if (refused !== undefined) return refused

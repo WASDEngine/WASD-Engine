@@ -17,6 +17,10 @@ import { stuckGit } from './stuck-git.ts'
 
 const git = await findSystemGit()
 const ACCOUNT = accountFingerprint('user-1')
+/** The app's wait after a project's first failed pass in a row: its time between passes over every project. */
+const RETRY_MS = 2 * 60_000
+/** The app's longest wait after failed passes. */
+const RETRY_MAX_MS = 30 * 60_000
 
 /**
  * One computer: its history, its sync engine, their work, which the app ends as it closes, the notes its agents would
@@ -87,6 +91,8 @@ async function computer(
     folders: () => folders,
     requestTimeoutMs: 10_000,
     accountRefreshMs: options.accountRefreshMs ?? 0,
+    retryMs: RETRY_MS,
+    retryMaxMs: RETRY_MAX_MS,
     holdMs: 60_000,
     downloadVersions: options.downloadVersions ?? 500,
     fetcher: site.fetch,
@@ -157,6 +163,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  vi.useRealTimers()
   await rm(root, { recursive: true, force: true })
 })
 
@@ -981,6 +988,78 @@ describe.skipIf(git === undefined)('SyncEngine', { timeout: 30_000 }, () => {
     // The part would go out again 2 seconds after storage refused it.
     expect(performance.now() - closed).toBeLessThan(1_000)
     expect(site.requests.filter(request => request.startsWith('PUT /packs/'))).toHaveLength(1)
+  })
+
+  it('tries a game whose backups keep failing less and less often, down to twice an hour, and at once when the user asks', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const warnings: string[] = []
+    const laptop = await computer('Laptop', { warnings })
+    const project = await open(laptop, await gameFolder('Space Frogs'))
+    site.refusesUploads = true
+    const start = Date.now()
+    const at = (minute: number): void => { vi.setSystemTime(start + minute * 60_000) }
+    // The app's passes over every project, every 2 minutes for 2 hours.
+    const tried: number[] = []
+    for (let minute = 0; minute <= 120; minute += 2) {
+      at(minute)
+      const asked = packsAskedFor(project.id)
+      await laptop.sync.passAll()
+      if (packsAskedFor(project.id) > asked) tried.push(minute)
+    }
+    expect(tried).toEqual([0, 2, 6, 14, 30, 60, 90, 120])
+    expect(packsAskedFor(project.id)).toBe(tried.length)
+    expect(laptop.sync.view(project)).toEqual({ state: 'error', error: 'refused' })
+    expect(warnings).toEqual([expect.stringContaining('HTTP 403 AccessDenied: There were headers present in the request which were not signed')])
+    // A sync after a turn waits too, and asks for nothing.
+    at(121)
+    const requests = site.requests.length
+    expect(await laptop.sync.syncIfDue(project)).toEqual({ state: 'error', error: 'refused' })
+    expect(site.requests).toHaveLength(requests)
+    at(150)
+    expect(await laptop.sync.syncIfDue(project)).toEqual({ state: 'error', error: 'refused' })
+    expect(packsAskedFor(project.id)).toBe(tried.length + 1)
+    // The user's Try again tries at once.
+    at(151)
+    site.refusesUploads = false
+    expect(await laptop.sync.sync(project)).toEqual({ state: 'up-to-date' })
+    expect(site.projects.get(project.id)?.current).toBe((await project.store.latest())?.id)
+  })
+
+  it('tries a failing game again after the shortest wait once a backup succeeded, and at once after the account signs in again', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const laptop = await computer('Laptop', { warnings: [] })
+    const folder = await gameFolder('Space Frogs')
+    const project = await open(laptop, folder)
+    const start = Date.now()
+    const at = (minute: number): void => { vi.setSystemTime(start + minute * 60_000) }
+    /** Whether a pass over every project asked for the upload of the game's pack. */
+    const passTries = async (): Promise<boolean> => {
+      const asked = packsAskedFor(project.id)
+      await laptop.sync.passAll()
+      return packsAskedFor(project.id) > asked
+    }
+    site.refusesUploads = true
+    for (const minute of [0, 2, 6]) {
+      at(minute)
+      expect(await passTries()).toBe(true)
+    }
+    // Three failures in a row wait 8 minutes, but a backup that ends well ends the wait.
+    at(8)
+    site.refusesUploads = false
+    expect(await laptop.sync.sync(project)).toEqual({ state: 'up-to-date' })
+    await writeFile(join(folder, 'player.gd'), 'jump\n')
+    await laptop.history.snapshot(project, { kind: 'timer', label: '' })
+    site.refusesUploads = true
+    at(10)
+    expect(await passTries()).toBe(true)
+    at(12)
+    expect(await passTries()).toBe(true)
+    // After the account signs in again, the wait of 4 minutes ends at once.
+    at(13)
+    expect(await passTries()).toBe(false)
+    site.token = 'token-2'
+    expect(await passTries()).toBe(true)
+    expect(laptop.sync.view(project)).toEqual({ state: 'error', error: 'refused' })
   })
 
   it.skipIf(process.platform === 'win32')('ends a download as the app closes, and leaves nothing of it in the folder of the games', async () => {
