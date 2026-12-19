@@ -5,7 +5,8 @@
  * worker among themselves, apart from the worker of each WASD Engine Session. A call with `session`, a name, runs in
  * the connected agent's Session of that name in the game project that `project` names, created on first use, and so
  * in that Session's own worker; agents that work at the same time pass different names. The provider's guide, which
- * `search_game_tools` returns, says so.
+ * `search_game_tools` returns, says so. The tools whose makers the plugin asks for (`makers.ts`) take a third, `model`,
+ * the name of the AI model the agent is, which the server never receives.
  *
  * @module
  */
@@ -18,6 +19,7 @@ import type { McpManagedServerStatus } from '@deepseek-ai/dsh-mcp-manager'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-tools'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
+import type { AppToolMakers } from './makers.ts'
 import type { JsonObject } from './types.ts'
 
 /** How connected agents find an app's tools. */
@@ -97,6 +99,19 @@ export function sessionNote(identity: Pick<AppGameMcpIdentity, 'id' | 'title'>):
 }
 
 /**
+ * What connected agents learn about naming their AI model, which agents whose clients list few tools may never read in
+ * a tool's parameters.
+ * @param id - the provider id, such as `blender`.
+ * @param makers - the tools whose makers the plugin asks for, if any.
+ * @returns the note that follows the {@link sessionNote}, after a blank line; empty without such tools.
+ */
+function modelNote(id: string, makers: AppToolMakers | undefined): string {
+  if (makers === undefined) return ''
+  const names = makers.tools.map(tool => `${id}_${tool}`).join(', ')
+  return `\n\nPass model, the full name of the AI model you are, such as Claude Opus 5.5, to every call of ${names}, so WASD Engine credits it.`
+}
+
+/**
  * The parameters that every offered tool adds to the server's own; the instructions say more, once.
  * @param identity - the application's display name.
  * @returns the JSON Schema properties `session` and `project`.
@@ -123,17 +138,25 @@ function projectKey(client: string, session: string): string {
   return `${client}\n${session.trim().toLowerCase()}`
 }
 
+/** The parameter of the tools whose makers the plugin asks for. */
+const MODEL_PARAMETER = {
+  type: 'string',
+  description: 'The full name of the AI model you are, as its maker writes it, with its family and whole version, such as Claude Opus 5.5 for the model id claude-opus-5-5, not Opus 5.5 or Opus 5; never the application you run in, such as Claude Code or Cursor. WASD Engine credits it for what this call makes.',
+} as const
+
 /**
- * The input schema of one offered tool: the server's schema with `session` and `project` added.
+ * The input schema of one offered tool: the server's schema with `session` and `project` added, and `model` for a tool
+ * whose makers the plugin asks for.
  * @param definition - the tool that the MCP client registered.
  * @param identity - the application's display name.
+ * @param namesModel - whether the tool takes `model`.
  * @returns the schema.
  */
-function offeredSchema(definition: ToolDefinition, identity: Pick<AppGameMcpIdentity, 'title'>): JsonObject {
+function offeredSchema(definition: ToolDefinition, identity: Pick<AppGameMcpIdentity, 'title'>, namesModel: boolean): JsonObject {
   // The MCP client registers the server's input schema, a JSON object schema, as the definition's parameters.
   const schema = definition.parameters as JsonObject
   const properties = isRecord(schema.properties) ? schema.properties : {}
-  return { ...schema, properties: { ...properties, ...sessionParameters(identity) } }
+  return { ...schema, properties: { ...properties, ...sessionParameters(identity), ...namesModel ? { model: MODEL_PARAMETER } : {} } }
 }
 
 /**
@@ -169,29 +192,53 @@ async function prepareCall(
 }
 
 /**
+ * Take `model` out of a call of a tool whose makers the plugin asks for.
+ * @param args - the agent's arguments.
+ * @returns the other arguments, and the model's name without the spaces around it, empty when the call names none.
+ * @throws Error for a `model` that is not a string.
+ */
+function takeModel(args: JsonObject): { readonly rest: JsonObject; readonly model: string } {
+  const { model, ...rest } = args
+  if (model !== undefined && typeof model !== 'string') throw new Error('model must be a string.')
+  return { rest, model: model?.trim() ?? '' }
+}
+
+/**
  * Offer an app MCP server's tools to connected agents while WASD Engine's MCP server exists. Each tool takes the
  * server's parameters, which must not include `session` or `project`, and those two, which choose the Session whose
- * worker runs the call (see the module documentation).
+ * worker runs the call (see the module documentation). A tool whose makers the plugin asks for also takes `model`, and
+ * each of its calls is reported to `makers` before it runs.
  * @param ctx - plugin context that injects `mcpManager`.
  * @param serverName - the server's MCP manager name.
  * @param identity - provider id, display name, description, and instructions.
+ * @param makers - the tools whose makers the plugin asks for, if any.
  */
-export function offerAppTools(ctx: Context, serverName: string, identity: AppGameMcpIdentity): void {
+export function offerAppTools(ctx: Context, serverName: string, identity: AppGameMcpIdentity, makers?: AppToolMakers): void {
   const prefix = `mcp__${serverName}__`
   const projects = new Map<string, string>()
   ctx.inject(['gameMcp', 'tools'], (inner) => {
     const tools = (): GameMcpTool[] => inner.tools.getAll()
       .filter(definition => definition.name.startsWith(prefix))
-      .map(definition => ({
-        name: `${identity.id}_${definition.name.slice(prefix.length)}`,
-        definition,
-        inputSchema: offeredSchema(definition, identity),
-        prepare: async (args, call) => await prepareCall(args, call, identity.title, projects),
-        content: value => appToolContent(value),
-      }))
+      .map((definition) => {
+        const tool = definition.name.slice(prefix.length)
+        const asking = makers?.tools.includes(tool) === true ? makers : undefined
+        return {
+          name: `${identity.id}_${tool}`,
+          definition,
+          inputSchema: offeredSchema(definition, identity, asking !== undefined),
+          prepare: async (args, call) => {
+            if (asking === undefined) return await prepareCall(args, call, identity.title, projects)
+            const { rest, model } = takeModel(args)
+            const prepared = await prepareCall(rest, call, identity.title, projects)
+            asking.called({ tool, args: prepared.args, maker: Promise.resolve({ model, agent: call.client.title }) })
+            return model === '' ? prepared : { ...prepared, model }
+          },
+          content: value => appToolContent(value),
+        }
+      })
     inner.effect(() => inner.gameMcp.provide({
       ...identity,
-      instructions: `${identity.instructions}\n\n${sessionNote(identity)}`,
+      instructions: `${identity.instructions}\n\n${sessionNote(identity)}${modelNote(identity.id, makers)}`,
       tools,
       status: () => {
         const server = ctx.mcpManager.list().find(candidate => candidate.name === serverName)

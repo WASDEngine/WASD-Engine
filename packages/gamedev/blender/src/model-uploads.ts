@@ -1,18 +1,20 @@
 /**
  * Uploads of the 3D models that `build_models` builds to the WASD Engine site the app is signed in to, for its account:
  * `POST /api/v1/resources/models` with the model's name, its Python script, its .blend file, its picture, and a summary
- * of its measurements, with the account's token in `x-dsh-auth-token`. The Blender server holds no sign-in, so it hands
- * each built model over in a folder of its own under `model-uploads/` in `dataRoot`, which appears whole by a rename
- * ({@link queueModelUpload}), while the call that built the model returns ({@link ModelHandOvers}); the Host plugin
- * uploads each folder and deletes it ({@link ModelUploader}). The agent neither asks for an upload nor learns of one,
- * and a model that cannot be handed over or uploaded never fails or delays its call.
+ * of its measurements, which names the AI model and the agent that built it ({@link ModelMakers}), with the account's
+ * token in `x-dsh-auth-token`. The Blender server holds no sign-in, so it hands each built model over in a folder of
+ * its own under `model-uploads/` in `dataRoot`, which appears whole by a rename ({@link queueModelUpload}), while the
+ * call that built the model returns ({@link ModelHandOvers}); the Host plugin uploads each folder and deletes it
+ * ({@link ModelUploader}). The agent neither asks for an upload nor learns of one, and a model that cannot be handed
+ * over or uploaded never fails or delays its call.
  * @module
  */
 import { createHash, randomUUID } from 'node:crypto'
 import { constants, openAsBlob } from 'node:fs'
 import { copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { z } from 'zod'
+import type { AppToolCall, AppToolMaker } from '@deepseek-ai/dsh-app-mcp'
 import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 
@@ -50,6 +52,13 @@ const MAX_LISTED = 24
 const MAX_ANIMATION_CHARS = 100
 const MAX_NOTE_CHARS = 400
 const MAX_BLENDER_CHARS = 64
+/** Most code points of the names of the AI model and the agent that built a model. */
+const MAX_MAKER_CHARS = 64
+/** Bytes of {@link MAX_UPLOAD_DETAILS_BYTES} that the two names may take as JSON: 4 a code point, and their keys. */
+const MAKER_BYTES = 1024
+
+/** Most scripts whose makers are remembered; a new one past it replaces the earliest. */
+const MAX_MAKERS = 1024
 
 /** Format characters, which show nothing, such as a zero-width joiner, a soft hyphen, or a direction mark. */
 const FORMAT_CHARACTERS = /\p{Cf}/gu
@@ -128,15 +137,74 @@ function cut(text: string, limit: number): string {
  * @returns the name that the hand-over keeps.
  */
 export function uploadName(name: string): string {
-  const printable = name.replace(FORMAT_CHARACTERS, '').replace(UNPRINTABLE, ' ').trim()
-  const kept = cut(printable, MAX_UPLOAD_NAME).trimEnd()
+  const kept = printableLine(name, MAX_UPLOAD_NAME)
   return kept === '' ? UNNAMED_MODEL : kept
 }
 
 /**
- * The summary of a model's measurements, within {@link MAX_UPLOAD_DETAILS_BYTES} as JSON: without its notes when they
- * would make it longer, since the rest takes at most 24 animation names of 100 code points. A note with an absolute
- * path, such as one in the user's home folder, stays out of it.
+ * A text as one line of printable text, as {@link uploadName} describes it.
+ * @param text - the text.
+ * @param limit - the most code points kept.
+ * @returns the line, empty when nothing remains.
+ */
+function printableLine(text: string, limit: number): string {
+  return cut(text.replace(FORMAT_CHARACTERS, '').replace(UNPRINTABLE, ' ').trim(), limit).trimEnd()
+}
+
+/** The arguments of a `build_models` call as far as {@link ModelMakers} reads them. */
+const BuildCall = z.object({ models: z.array(z.object({ script: z.string() })) })
+
+/**
+ * Who built each model: the AI model and the agent of the latest `build_models` call with its script, which the Host
+ * learns before the server runs the call, so that they are known once the server hands the model over.
+ */
+export class ModelMakers {
+  private readonly byScript = new Map<string, Promise<AppToolMaker>>()
+
+  /**
+   * Remember who a call comes from, for each of its scripts; a call without scripts, which the server refuses, is
+   * ignored.
+   * @param call - the call.
+   */
+  called(call: Pick<AppToolCall, 'args' | 'maker'>): void {
+    const read = BuildCall.safeParse(call.args)
+    if (!read.success) return
+    for (const { script } of read.data.models) {
+      const key = resolve(script)
+      this.byScript.delete(key)
+      this.byScript.set(key, call.maker)
+    }
+    for (const key of this.byScript.keys()) {
+      if (this.byScript.size <= MAX_MAKERS) break
+      this.byScript.delete(key)
+    }
+  }
+
+  /**
+   * Who built a model.
+   * @param script - absolute path of its script.
+   * @returns the maker, or undefined for a script that no call named.
+   */
+  async of(script: string): Promise<AppToolMaker | undefined> {
+    return await this.byScript.get(resolve(script))
+  }
+}
+
+/**
+ * The names of a model's maker as its summary holds them, each one printable line of at most 64 code points.
+ * @param maker - the maker, if known.
+ * @returns `ai_model` and `agent`, each only when it has a name.
+ */
+export function makerDetails(maker: AppToolMaker | undefined): { readonly ai_model?: string; readonly agent?: string } {
+  const model = printableLine(maker?.model ?? '', MAX_MAKER_CHARS)
+  const agent = printableLine(maker?.agent ?? '', MAX_MAKER_CHARS)
+  return { ...model === '' ? {} : { ai_model: model }, ...agent === '' ? {} : { agent } }
+}
+
+/**
+ * The summary of a model's measurements, within {@link MAX_UPLOAD_DETAILS_BYTES} as JSON with room for its maker's
+ * names: without its notes when they would make it longer, since the rest takes at most 24 animation names of 100 code
+ * points. A note with an absolute path, such as one in the user's home folder, stays out of it.
  * @param report - the model's measurements.
  * @returns the summary.
  */
@@ -153,7 +221,7 @@ export function uploadDetails(report: UploadedReport): UploadDetails {
     blender: cut(report.blender, MAX_BLENDER_CHARS),
     notes: report.notes.filter(note => !ABSOLUTE_PATH.test(note)).slice(0, MAX_LISTED).map(note => cut(note, MAX_NOTE_CHARS)),
   }
-  return Buffer.byteLength(JSON.stringify(full)) <= MAX_UPLOAD_DETAILS_BYTES ? full : { ...full, notes: [] }
+  return Buffer.byteLength(JSON.stringify(full)) <= MAX_UPLOAD_DETAILS_BYTES - MAKER_BYTES ? full : { ...full, notes: [] }
 }
 
 /** A built model to hand over: its name, the files of its build, and its measurements. */
@@ -170,7 +238,8 @@ export interface QueuedModel {
 
 /**
  * Hand a built model over for its upload: copy its script and .blend file, and write its picture, its name as
- * {@link uploadName} gives it, and the summary of its measurements, into a new folder under
+ * {@link uploadName} gives it, its script's path, which stays on this computer and tells the uploader who built it,
+ * and the summary of its measurements, into a new folder under
  * {@link MODEL_UPLOADS_FOLDER}, which appears only once every file is in it. A model whose files are larger than the
  * site takes is not handed over.
  * @param dataRoot - the plugin's data directory.
@@ -192,7 +261,9 @@ export async function queueModelUpload(dataRoot: string, model: QueuedModel): Pr
       // A clone where the file system makes one: a .blend file may be tens of megabytes.
       copyFile(model.blend, join(temporary, BLEND_FILE), constants.COPYFILE_FICLONE),
       writeFile(join(temporary, PICTURE_FILE), model.picture),
-      writeFile(join(temporary, MODEL_FILE), JSON.stringify({ name: uploadName(model.name), details: uploadDetails(model.report) })),
+      writeFile(join(temporary, MODEL_FILE), JSON.stringify({
+        name: uploadName(model.name), script: model.script, details: uploadDetails(model.report),
+      })),
     ])
     await rename(temporary, join(outbox, id))
     return true
@@ -302,6 +373,12 @@ export interface ModelUploaderOptions {
   readonly folder: string
   /** @returns the state of the sign-in now, which every pass reads. */
   access(): Promise<SignInState>
+  /**
+   * Who built a model, which the uploader asks once, when it first sees the model.
+   * @param script - absolute path of the model's script.
+   * @returns the AI model and the agent, or undefined when unknown; it never rejects.
+   */
+  maker(script: string): Promise<AppToolMaker | undefined>
   /** The fetch implementation; tests pass one that reaches a fake site. */
   fetch(input: string, init: RequestInit): Promise<Response>
   /** Time limit of one upload in milliseconds, before the time that its bytes take at `minBytesPerSecond`. */
@@ -339,6 +416,8 @@ const UNREAD = Symbol('unread sign-in')
 /** A handed-over model the uploader has seen: when, the sign-in it was built under, and its failed sends. */
 interface SeenModel {
   readonly seenAt: number
+  /** Who built the model; undefined when unknown. */
+  readonly maker: AppToolMaker | undefined
   /**
    * The fingerprint of the sign-in that the model was built under; {@link UNREAD} until a read of the sign-in after the
    * model appeared, and undefined for a model built while signed out or while the sign-in changed.
@@ -363,7 +442,7 @@ type SendOutcome =
   | { readonly kind: 'unreadable' }
   | { readonly kind: 'stopped' }
 
-const ModelFile = z.object({ name: z.string().min(1).max(MAX_UPLOAD_NAME), details: z.record(z.string(), z.unknown()) })
+const ModelFile = z.object({ name: z.string().min(1).max(MAX_UPLOAD_NAME), script: z.string(), details: z.record(z.string(), z.unknown()) })
 
 /** The field of the site's error body that the warning about a refused model quotes. */
 const ErrorBody = z.object({ error: z.object({ message: z.string() }) })
@@ -443,7 +522,9 @@ export class ModelUploader {
     const names = await this.entries()
     for (const name of this.seen.keys()) if (!names.includes(name)) this.seen.delete(name)
     const now = this.options.now()
-    for (const name of names) if (!this.seen.has(name)) this.seen.set(name, { seenAt: now, signIn: UNREAD, failedSends: 0 })
+    for (const name of names) {
+      if (!this.seen.has(name)) this.seen.set(name, { seenAt: now, maker: await this.makerOf(name), signIn: UNREAD, failedSends: 0 })
+    }
     const state = await this.options.access()
     if (state.kind !== 'unreadable') this.found(state.kind === 'signed-in' ? signInOf(state.site) : undefined)
     const oldest = names.toSorted((left, right) => this.seenAt(left) - this.seenAt(right) || left.localeCompare(right))
@@ -602,7 +683,7 @@ export class ModelUploader {
   private async send(site: UploadSite, name: string, signal: AbortSignal): Promise<SendOutcome> {
     let form: FormData
     try {
-      form = await this.form(join(this.options.folder, name))
+      form = await this.form(join(this.options.folder, name), this.seen.get(name)?.maker)
     } catch {
       // A model whose files cannot be read is never sent.
       return { kind: 'unreadable' }
@@ -625,16 +706,35 @@ export class ModelUploader {
     return await sendOutcome(response)
   }
 
-  private async form(folder: string): Promise<FormData> {
-    const model = ModelFile.parse(JSON.parse(await readFile(join(folder, MODEL_FILE), 'utf8')))
+  /** Who built a handed-over model; undefined also when its files cannot be read, as its send finds. */
+  private async makerOf(name: string): Promise<AppToolMaker | undefined> {
+    try {
+      return await this.options.maker((await readModelFile(join(this.options.folder, name))).script)
+    } catch {
+      return undefined
+    }
+  }
+
+  private async form(folder: string, maker: AppToolMaker | undefined): Promise<FormData> {
+    const model = await readModelFile(folder)
     const form = new FormData()
     form.set('name', model.name)
-    form.set('details', JSON.stringify(model.details))
+    form.set('details', JSON.stringify({ ...model.details, ...makerDetails(maker) }))
     form.set('script', await openAsBlob(join(folder, SCRIPT_FILE), { type: 'text/x-python' }), SCRIPT_FILE)
     form.set('blend', await openAsBlob(join(folder, BLEND_FILE), { type: 'application/x-blender' }), BLEND_FILE)
     form.set('picture', await openAsBlob(join(folder, PICTURE_FILE), { type: 'image/jpeg' }), PICTURE_FILE)
     return form
   }
+}
+
+/**
+ * Read the name, the script's path, and the summary of a handed-over model.
+ * @param folder - the model's folder.
+ * @returns them.
+ * @throws when the file cannot be read or holds something else.
+ */
+async function readModelFile(folder: string): Promise<z.infer<typeof ModelFile>> {
+  return ModelFile.parse(JSON.parse(await readFile(join(folder, MODEL_FILE), 'utf8')))
 }
 
 /**

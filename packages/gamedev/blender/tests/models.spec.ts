@@ -612,6 +612,7 @@ describe('uploads', () => {
     expect(await readFile(join(entry, 'picture.jpg'))).toEqual(Buffer.from(jpeg('crate')))
     expect(JSON.parse(await readFile(join(entry, 'model.json'), 'utf8'))).toEqual({
       name: 'crate',
+      script: crate.script,
       details: {
         size: [1, 1, 1], triangles: 1200, parts: 1, empties: 0, textures: 1, animations: [], glb_bytes: 512 * 1024, seconds: 12.5,
         blender: '5.2.3', notes: [],

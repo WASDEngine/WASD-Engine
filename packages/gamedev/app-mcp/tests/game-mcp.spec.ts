@@ -12,6 +12,7 @@ import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import ToolRuntime, { type ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { appToolContent, appToolStatus, offerAppTools, sessionNote } from '../src/game-mcp.ts'
+import type { AppToolCall, AppToolMakers } from '../src/makers.ts'
 
 function mcpTool(name: string): ToolDefinition {
   return {
@@ -78,7 +79,7 @@ describe('offerAppTools', () => {
 
 describe('session and project', () => {
   /** Offer one tool of a fake server and return it as connected agents find it. */
-  async function offeredTool(): Promise<GameMcpTool> {
+  async function offeredTool(makers?: AppToolMakers): Promise<GameMcpTool> {
     const root = ctx = new Context()
     await root.plugin(SessionProjectionRegistry)
     await root.plugin(SystemPrompt)
@@ -92,7 +93,7 @@ describe('session and project', () => {
       name: 'fake-app',
       inject: ['mcpManager'],
       apply(child: Context) {
-        offerAppTools(child, 'wasd_fake', { id: 'fake', title: 'Fake', description: 'Fake tools.', instructions: 'Use execute_python.' })
+        offerAppTools(child, 'wasd_fake', { id: 'fake', title: 'Fake', description: 'Fake tools.', instructions: 'Use execute_python.' }, makers)
       },
     })
     await expect.poll(() => provided.length).toBe(1)
@@ -148,6 +149,21 @@ describe('session and project', () => {
     ])
     await expect(tool.prepare!({ code: 'f', session: 'rigger' }, agentCall('codex').call))
       .rejects.toThrow('Pass project, the absolute path of the game project folder, with your first call that names a session.')
+  })
+
+  it('adds model to a tool whose makers the plugin asks for, and reports each call with the agent and the model it names', async () => {
+    const calls: AppToolCall[] = []
+    const tool = await offeredTool({ tools: ['execute_python'], called: (made) => { calls.push(made) } })
+    expect((tool.inputSchema as { properties: Record<string, unknown> }).properties).toHaveProperty('model')
+    const { call } = agentCall()
+    expect(await tool.prepare!({ code: 'a', model: ' Claude Opus 5.5 ' }, call)).toEqual({ args: { code: 'a' }, model: 'Claude Opus 5.5' })
+    expect(await tool.prepare!({ code: 'b' }, call)).toEqual({ args: { code: 'b' } })
+    expect(await Promise.all(calls.map(async made => ({ ...made, maker: await made.maker })))).toEqual([
+      { tool: 'execute_python', args: { code: 'a' }, maker: { model: 'Claude Opus 5.5', agent: 'claude-code' } },
+      { tool: 'execute_python', args: { code: 'b' }, maker: { model: '', agent: 'claude-code' } },
+    ])
+    await expect(tool.prepare!({ code: 'c', model: 5 }, call)).rejects.toThrow('model must be a string.')
+    expect(calls).toHaveLength(2)
   })
 
   it('refuses a project without session, a relative project, and values that are not strings', async () => {

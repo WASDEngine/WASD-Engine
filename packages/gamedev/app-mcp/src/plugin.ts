@@ -9,6 +9,7 @@
 import { isAbsolute } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { offerAppTools, type AppGameMcpIdentity } from './game-mcp.ts'
+import { reportSessionCalls, type AppToolMakers } from './makers.ts'
 import { TOOL_CALL_RESERVE_MS, type AppServerOptions } from './options.ts'
 import { registerAppMcpServer } from './register.ts'
 import type { JsonObject, JsonValue } from './types.ts'
@@ -40,6 +41,8 @@ export interface AppMcpPlugin<C> {
   readonly options: readonly (keyof C & string)[]
   /** How agents connected through WASD Engine's MCP server find the server's tools; absent, they are not offered there. */
   readonly gameMcp?: AppGameMcpIdentity
+  /** The tools whose calls the plugin learns the maker of, the AI model and the agent, before each runs; absent, none. */
+  readonly makers?: AppToolMakers
 }
 
 /**
@@ -50,7 +53,8 @@ export interface AppMcpPlugin<C> {
  * `toolCallTimeoutMs`, `graceMs`, `maxLogBytes`, the worker limits (`maxWorkers`, `workerMemoryBytes`, `workerCores`,
  * `minAvailableMemoryBytes`, `workerIdleTimeoutMs`, `workerReclaimIdleMs`), and the `options` fields, each under its
  * Config name; the MCP client gets `toolCallTimeoutMs` and `startupTimeoutMs` as its budgets. With `gameMcp`, the
- * server's tools are also offered to agents connected through WASD Engine's MCP server.
+ * server's tools are also offered to agents connected through WASD Engine's MCP server. With `makers`, each call of
+ * its tools, by a Session or a connected agent, is reported with the AI model and the agent it comes from.
  * @param ctx - plugin context that injects `mcpManager`.
  * @param config - the plugin's validated Config.
  * @param plugin - application name, server name, plugin module, and the path and option fields.
@@ -91,5 +95,6 @@ export function registerAppMcpPlugin<C extends AppMcpPluginConfig & { readonly [
     toolCallTimeoutMs: config.toolCallTimeoutMs,
     startupTimeoutMs: config.startupTimeoutMs,
   })
-  if (plugin.gameMcp !== undefined) offerAppTools(ctx, plugin.serverName, plugin.gameMcp)
+  if (plugin.makers !== undefined) reportSessionCalls(ctx, plugin.serverName, plugin.makers)
+  if (plugin.gameMcp !== undefined) offerAppTools(ctx, plugin.serverName, plugin.gameMcp, plugin.makers)
 }
