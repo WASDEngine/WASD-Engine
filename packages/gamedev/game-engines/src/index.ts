@@ -3,16 +3,22 @@
  * the Desktop introduction and later in Settings, and each chosen engine installs then. Engine plugins register through
  * {@link GameEngines.provide} how their engine is installed, and ask {@link GameEngines.offers} whether agents get its
  * tools. The choice is the `engines` setting of this plugin's profile entry. A chosen engine that is missing installs
- * at once, and again at each start of the Host until it is there.
+ * at once, and again at each start of the Host until it is there. The user also picks one of the engines for each new
+ * game: the project keeps that pick ({@link GameEngines.projectEngine}), and an engine that the user builds no games
+ * with yet joins the choice ({@link GameEngines.pickForProject}).
  * @module @deepseek-ai/dsh-game-engines
  */
+import { isAbsolute } from 'node:path'
 import type { Context, Volatile } from '@deepseek-ai/cordis'
-// Type-only: the Loader's `loader/volatile-update` event and `fiber.entry`, and `ctx.settings`.
+// Type-only: the Loader's `loader/volatile-update` event and `fiber.entry`, the `workspace/game-project-created` event,
+// and `ctx.settings`.
 import type {} from '@deepseek-ai/cordis-plugin-loader'
+import type {} from '@deepseek-ai/dsh-api-workspace-controller'
 import type {} from '@deepseek-ai/dsh-settings'
 import { stateChanges } from '@deepseek-ai/dsh-game-mcp/kit'
 import z from '@deepseek-ai/schemastery'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
+import { readProjectEngine, writeProjectEngine } from './project-engine.ts'
 import type { GameEngineId, GameEnginesView, GameEngineView } from './types.ts'
 
 export type * from './types.ts'
@@ -131,6 +137,13 @@ export default class GameEngines extends TypertRemoteService {
       ctx.emit('game-engines/changed')
       for (const provider of this.providers.values()) this.installChosen(provider)
     })
+    ctx.on('workspace/game-project-created', async (path, picked) => {
+      if (picked === undefined) return
+      const engine = ENGINE_IDS.find(id => id === picked)
+      if (engine === undefined) throw new Error(`WASD Engine builds no games with the game engine ${JSON.stringify(picked)}.`)
+      await this.pickForProject(path, engine)
+    })
+    ctx.on('game-mcp/project-engine', projectDir => this.projectEngine(projectDir))
   }
 
   /**
@@ -199,6 +212,39 @@ export default class GameEngines extends TypertRemoteService {
       throw new RemoteError('game-engines/settings-unavailable', 'The choice of game engines needs the Settings service and a profile entry.', {})
     }
     await settings.mutate(this.entryId, [{ op: 'set', path: [ENGINES_FIELD], value: choice }])
+  }
+
+  /**
+   * Make a project's game with the engine that the user picked for it: the project keeps the pick, and the engine joins
+   * the ones the user builds games with, so agents get its tools and it installs when it is missing.
+   * @param projectDir - absolute folder of the project.
+   * @param engine - the engine.
+   * @returns once the pick is saved; the engine's view reports how the installation goes.
+   * @throws {RemoteError} `gateway/bad-request` when `projectDir` is not an absolute path, and the codes of
+   *   {@link choose} when the engine joins the choice.
+   */
+  @Remote
+  async pickForProject(projectDir: string, engine: GameEngineId): Promise<void> {
+    if (!isAbsolute(projectDir)) throw new RemoteError('gateway/bad-request', 'projectDir must be an absolute path.', {})
+    await writeProjectEngine(projectDir, engine)
+    if (this.chosen()?.includes(engine) !== true) {
+      // The saved choice installs the engine. Agents keep the tools they have, also before the user's first choice.
+      await this.choose(ENGINE_IDS.filter(id => id === engine || this.offers(id)))
+      return
+    }
+    const provider = this.providers.get(engine)
+    if (provider !== undefined) this.installChosen(provider)
+  }
+
+  /**
+   * The engine that the user picked for a project, which tells the engine of a game that has no files yet.
+   * @param folder - absolute project folder, or the Git worktree of one of the project's Sessions.
+   * @returns the engine, or undefined when the user picked none or stopped building games with it, so that agents have
+   *   no tools for it.
+   */
+  async projectEngine(folder: string): Promise<GameEngineId | undefined> {
+    const engine = await readProjectEngine(folder)
+    return engine !== undefined && this.offers(engine) ? engine : undefined
   }
 
   /**

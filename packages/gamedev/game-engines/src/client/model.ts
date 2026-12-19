@@ -8,7 +8,7 @@
  */
 import { notifySubscribers } from '@deepseek-ai/dsh-client-store'
 import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
-import type { GameEngineId, GameEnginesView } from '../types.ts'
+import type { GameEngineId, GameEnginesView, GameEngineView } from '../types.ts'
 
 /** Delay before a stream reopens after an attempt that delivered nothing. */
 export const FOLLOW_RETRY_INITIAL_MS = 1000
@@ -62,6 +62,13 @@ export interface EnginesModelOptions {
   /** Save at least one engine as the user's choice. @param engines - the choice. @returns whether the Host saved it. */
   readonly choose: (engines: readonly GameEngineId[]) => Promise<boolean>
   /**
+   * Save the engine of a project's game.
+   * @param projectDir - absolute folder of the project.
+   * @param engine - the engine.
+   * @returns whether the Host saved it.
+   */
+  readonly pickForProject: (projectDir: string, engine: GameEngineId) => Promise<boolean>
+  /**
    * Record that the user accepted an engine's license, and install the engine.
    * @param engine - the engine.
    * @param version - the license's version.
@@ -76,6 +83,13 @@ export interface EnginesModel {
   readonly observable: HostObservable<EnginesSnapshot>
   /** Turn one engine on or off. A choice without any engine shows but is not saved, so the Host keeps the last one. */
   readonly toggle: (engine: GameEngineId) => void
+  /**
+   * Save the engine of a project's game, after the picks before it.
+   * @param projectDir - absolute folder of the project.
+   * @param engine - the engine.
+   * @returns whether the Host saved it.
+   */
+  readonly pickForProject: (projectDir: string, engine: GameEngineId) => Promise<boolean>
   /** Accept an engine's license and install it. @param engine - the engine. @param version - the license's version. */
   readonly accept: (engine: GameEngineId, version: string) => void
   /** Stop following and drop every subscriber. */
@@ -102,6 +116,28 @@ export function refusalOf(snapshot: EnginesSnapshot, engine: GameEngineId): stri
   return refused?.engine === engine ? refused.message : undefined
 }
 
+/**
+ * The engines that the dialogs for a new game offer: those that this computer runs, while that leaves a choice.
+ * @param snapshot - the model's snapshot.
+ * @returns at least two engines in display order, or none before the first view and where fewer run.
+ */
+export function offeredEngines(snapshot: EnginesSnapshot): readonly GameEngineView[] {
+  const engines = snapshot.view?.engines.filter(({ state }) => state !== 'unsupported') ?? []
+  return engines.length < 2 ? [] : engines
+}
+
+/**
+ * The engine that the Create a game project dialog shows for the new game until the user picks one there.
+ * @param snapshot - the model's snapshot.
+ * @returns the first offered engine that the user builds games with, which is Godot for both, or the first offered one
+ *   before they chose; undefined while the dialog offers none.
+ */
+export function suggestedEngine(snapshot: EnginesSnapshot): GameEngineId | undefined {
+  const offered = offeredEngines(snapshot).map(({ id }) => id)
+  const chosen = chosenEngines(snapshot)
+  return offered.find(id => chosen.includes(id)) ?? offered[0]
+}
+
 /** Whether an engine is not installed and nothing installs it, which is when its license can be accepted. */
 function isMissing(view: GameEnginesView | null, engine: GameEngineId): boolean {
   return view?.engines.some(({ id, state }) => id === engine && state === 'missing') === true
@@ -117,7 +153,7 @@ function same(left: readonly GameEngineId[], right: readonly GameEngineId[]): bo
  * @returns the model, which follows the Host while it has subscribers.
  */
 export function createEnginesModel(options: EnginesModelOptions): EnginesModel {
-  const { open, choose, accept } = options
+  const { open, choose, pickForProject, accept } = options
   let current: EnginesSnapshot = { view: null, picked: null, saveFailed: false, refused: null, unavailable: false }
   const subscribers = new Set<() => void>()
   let stream: ViewStream | undefined
@@ -200,6 +236,11 @@ export function createEnginesModel(options: EnginesModelOptions): EnginesModel {
         // A refused pick shows the Host's choice again, unless the user picked anew meanwhile.
         if (!accepted && current.picked === picked) publish({ ...current, picked: null, saveFailed: true })
       })
+    },
+    pickForProject: async (projectDir, engine) => {
+      const saved = saves.then(async () => await pickForProject(projectDir, engine))
+      saves = saved.then(() => undefined)
+      return await saved
     },
     accept: (engine, version) => {
       publish({ ...current, refused: null })

@@ -2,8 +2,9 @@
  * What a game tool plugin contributes to WASD Engine's MCP server through `ctx.gameMcp.provide()`: its identity, its
  * readiness, and its tools, each backed by a harness tool definition that the server runs for connected agents; the
  * `game-mcp/tool-result` event, which reports each finished call of those tools; the `game-mcp/project-created`
- * event, which reports each game project that `create_game_project` created; and the `game-mcp/activity` waterfall,
- * which collects the work of the game tools that stopping the Host would interrupt.
+ * event, which reports each game project that `create_game_project` created; the `game-mcp/activity` waterfall, which
+ * collects the work of the game tools that stopping the Host would interrupt; and the `game-mcp/project-engine` question,
+ * which engine the user picked for a game project.
  * @module @deepseek-ai/dsh-game-mcp/src/provider
  */
 import type {} from '@deepseek-ai/cordis'
@@ -294,5 +295,13 @@ declare module '@deepseek-ai/cordis' {
      * @param created - the calling agent, the new folder, and the model the agent named.
      */
     'game-mcp/project-created'(created: GameMcpProjectCreated): void
+    /**
+     * Ask which game engine the user picked for a game project, which the window shows when the user starts to develop
+     * the game. The first listener that knows it answers.
+     * @mode serial
+     * @param projectDir - absolute project folder.
+     * @returns the engine's id, such as `unreal`, or undefined when the listener knows of no pick.
+     */
+    'game-mcp/project-engine'(projectDir: string): Promise<string | undefined>
   }
 }

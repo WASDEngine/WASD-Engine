@@ -905,7 +905,7 @@ describe('gamedev preset', () => {
     expect(String(configOf(gameRow('persona')).prefix)).toContain('list every one with todo_write before you start')
   })
 
-  it('ends the first prompt for a new game with the five lines of guidance, from a row right after the clock context', () => {
+  it('ends the first prompt for a new game with the engine that the user picked for it and the five lines of guidance, from a row right after the clock context', () => {
     const ids = gameRows.map(entry => entry.id)
     expect(ids.indexOf('new-game-guidance')).toBe(ids.indexOf('time-context') + 1)
     expect(gameRow('new-game-guidance').name).toBe('@deepseek-ai/dsh-new-game-guidance')
@@ -918,8 +918,12 @@ describe('gamedev preset', () => {
         '* Menus and the HUD should look designed, in one style, with a title screen, a pause menu, and no text cut off or overlapping',
         '* Work autonomously without asking me questions. Run and play the demo yourself and fix anything that looks or plays wrong before you finish',
       ].join('\n'),
+      engines: {
+        godot: '* Make the game with Godot, unless I asked for another engine',
+        unreal: '* Make the game with Unreal Engine, unless I asked for another engine',
+      },
     })
-    expect(NewGameGuidance.Config({ text: String(own.text) })).toEqual(own)
+    expect(NewGameGuidance.Config(own as never)).toEqual(own)
   })
 
   it('ends a connected agent\'s new game project with the same guidance as the recommended prompt, without the request not to ask questions', () => {

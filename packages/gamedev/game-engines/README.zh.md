@@ -1,5 +1,5 @@
 ---
-description: "WASD Engine 用户用来制作游戏的引擎：供维护者修改如何在桌面引导和「设置 › 通用」中选择 Godot、Unreal Engine 或两者、所选引擎何时安装、agent 获得哪个引擎的工具，或引擎的插件如何注册其安装方式。"
+description: "WASD Engine 用户用来制作游戏的引擎：供维护者修改如何在桌面引导、「设置 › 通用」中以及为每款新游戏选择 Godot、Unreal Engine 或两者、所选引擎何时安装、agent 获得哪个引擎的工具，或引擎的插件如何注册其安装方式。"
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-WASD Engine 不附带任何游戏引擎。用户在桌面引导中选择 Godot、Unreal Engine 或两者，之后可在「设置 › 通用」中更改。本插件保存这一选择，让每个所选引擎得到安装，并显示安装的进展，以及只有用户才能完成的事，例如从 Epic Games 安装 Unreal Engine，或为 WASD Engine 自己的 Unreal Engine 构建版本接受 Epic 的许可条款。每个引擎的插件注册自己的引擎如何安装，并且只在用户用它的引擎制作游戏时才向 agent（智能体）提供它的工具。
+WASD Engine 不附带任何游戏引擎。用户在桌面引导中选择 Godot、Unreal Engine 或两者，之后可在「设置 › 通用」中更改，并为每款新游戏选一个引擎，选中尚未安装的引擎就会安装它。本插件保存这一选择，让每个所选引擎得到安装，并显示安装的进展，以及只有用户才能完成的事，例如安装 Unreal Engine，或为 WASD Engine 自己的 Unreal Engine 构建版本接受 Epic 的许可条款。每个引擎的插件注册自己的引擎如何安装，并且只在用户用它的引擎制作游戏时才向 agent（智能体）提供它的工具。
 
 ## 目录
 
@@ -40,7 +40,7 @@ fork 的 patch 文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasde
 |---|---|---|
 | `engines` | 无 | 用户用来制作游戏的引擎：`godot`、`unreal` 或 `both`；用户做出选择之前没有此项或为 `null`。插件把用户的选择写入 profile patch，正在运行的 Host 会应用对它的更改。 |
 
-只有桌面应用会显示引导。使用其他 Host 时，用户在「设置 › 通用」中选择；在 profile patch 中写入 `engines: godot`，则无需选择，Host 启动时就会安装 Godot。
+只有桌面应用会显示引导。使用其他 Host 时，用户在「设置 › 通用」中选择，或随第一个游戏项目选择；在 profile patch 中写入 `engines: godot`，则无需选择，Host 启动时就会安装 Godot。
 
 ### 选择的作用
 
@@ -51,7 +51,7 @@ fork 的 patch 文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasde
 | `unreal` | Unreal Engine | Unreal Engine |
 | `both` | 两者 | 两者 |
 
-所选引擎缺失或上次安装失败时，会在其插件注册它时（即 Host 每次启动时）以及每次选择改变时安装，用户在此期间可以继续操作。关闭某个引擎会撤回它的工具，但既不会停止正在进行的安装，也不会删除引擎的文件，因此再次打开它不需要重新下载。
+所选引擎缺失或上次安装失败时，会在其插件注册它时（即 Host 每次启动时）以及每次选择改变时安装，用户在此期间可以继续操作。关闭某个引擎会撤回它的工具，但既不会停止正在进行的安装，也不会删除引擎的文件，因此再次打开它不需要重新下载。用户[为新游戏](#the-engine-of-a-new-game)选中的引擎会加入选择。
 
 安装具体做什么由引擎的插件决定：[`godot`](../godot/README.zh.md) 下载 Godot 运行时；[`unreal`](../unreal/README.zh.md) 查找用户安装的 Unreal Engine，以及 Xcode 或 Visual Studio，并为该引擎编译 WASD Engine 的插件；在没有它们的 Mac 上，则在用户接受 Epic 的许可条款后下载 WASD Engine 自己的 Unreal Engine 构建版本。
 
@@ -85,6 +85,26 @@ Unreal Engine 卡片显示 Epic 的黑色 Unreal Engine 图标，即 Epic [Brand
 
 除许可条款的链接外，链接和按钮只对所选引擎显示。
 
+<a id="the-engine-of-a-new-game"></a>
+### 新游戏的引擎
+
+两个对话框在**游戏引擎**下以卡片显示各个引擎，由用户选一个：「创建游戏项目」对话框，通过其 slot `workspace.game-project.engine`；以及用户用其他智能体制作游戏时的[「开始开发」](../ui-game-mcp/README.zh.md#start-developing)对话框，通过 `game-mcp.start.engine`。卡片显示引擎的标志，并用几个词说明该引擎的安装情况：已安装的版本、未安装、正在进行的安装在做什么，或无法安装。卡片下方显示所选引擎还有哪些只有用户才能完成的事，如[各状态](#what-a-state-shows)所列；再往下是 Epic 的商标声明，它的标志在这里与在[引导](#the-introductions-step)中一样需要这份声明。窗口从 Host 读到引擎后才显示卡片，并且只在这台电脑能运行至少两个引擎时显示。
+
+| 对话框 | 最初显示为选中的卡片 | 选中引擎的作用 |
+|---|---|---|
+| 创建游戏项目 | 用户用来制作游戏的第一个引擎，两者都用时为 Godot；做出选择之前为 Godot | 引擎缺失或上次安装失败时，立即安装它。选择在创建项目时才改变 |
+| 开始开发 | 项目的引擎；项目没有引擎时，没有卡片显示为选中 | 立即把引擎保存到项目，并把它加入选择，从而安装它 |
+
+「创建游戏项目」发送其卡片显示为选中的引擎，用户没有动过卡片时也是如此，因此游戏用用户所看到的引擎制作。创建项目和复制提示词都不等待安装，也都不会替用户接受许可条款。
+
+项目把它的引擎保存在 `<project>/.wasdengine/engine.json` 中，例如 `{"format":1,"engine":"unreal"}`，插件也为该项目各 Session 的 Git 工作树读取这个文件。用户原先不用来制作游戏的引擎会加入选择，但不会有引擎因此离开选择。对于还没有自己文件的游戏，这一记录说明它的引擎：
+
+- `gamedev` 预设的[新游戏指引](../new-game-guidance/README.zh.md)在用户的第一条提示之后向 agent 写明它；
+- 「开始开发」的提示词向其他 agent 写明它；
+- [“游戏”标签页](../godot/README.zh.md#other-engines)说明它的安装情况。
+
+如果用户已不再用项目的引擎制作游戏，该项目视为没有引擎，因为 agent 没有它的工具。
+
 ### 从未询问过的引导
 
 如果引导在加入这一步之前就已结束，或因用户已配置 API Key 而从未显示，该安装就没有选择。它的游戏都是 Godot 游戏，因此窗口读到两个条目的设置后会把 Godot 保存为它的选择，Godot 随即安装，不再询问。用户同时做出的选择会保留：窗口的写入带有它所读设置的修订号，用户的选择保存后，Host 会拒绝这次写入。
@@ -101,7 +121,7 @@ Unreal Engine 卡片显示 Epic 的黑色 Unreal Engine 图标，即 Epic [Brand
 | `accept(version, signal)` | 可选：记录用户接受了视图的 `terms` 所指版本的许可条款，像 `install` 那样安装，其他版本则 reject |
 | `watch(listener)` | 视图每次改变后调用 `listener`，直到调用返回的函数 |
 
-插件在启动时以及每次 `game-engines/changed` 事件时，通过 `ctx.gameEngines.offers(id)` 查询 agent 是否获得该引擎的工具。`ctx.gameEngines.chosen()` 返回用户选择的引擎，做出选择之前返回 `undefined`。
+插件在启动时以及每次 `game-engines/changed` 事件时，通过 `ctx.gameEngines.offers(id)` 查询 agent 是否获得该引擎的工具。`ctx.gameEngines.chosen()` 返回用户选择的引擎，做出选择之前返回 `undefined`。`ctx.gameEngines.projectEngine(folder)` 给出用户为项目选中的引擎，没有时为 `undefined`。
 
 ### Remote
 
@@ -109,6 +129,7 @@ Unreal Engine 卡片显示 Epic 的黑色 Unreal Engine 图标，即 Epic [Brand
 |---|---|
 | `gameEngines/follow` | 以流的形式发送选择和每个引擎的视图：先发送当前的，之后每次改变时再发送 |
 | `gameEngines/choose` | 把一个或两个引擎保存为选择。空的选择以 `gateway/bad-request` 拒绝；Host 没有 Settings 服务，或插件没有 profile 条目时，以 `game-engines/settings-unavailable` 失败 |
+| `gameEngines/pickForProject` | 保存项目的游戏所用的引擎，并把它加入选择。不是绝对路径时以 `gateway/bad-request` 拒绝；需要改变选择时，会像 `gameEngines/choose` 那样失败；LiveShare 观看者不能调用它 |
 | `gameEngines/installEngine` | 安装一个引擎，或加入它正在进行的安装，并在其结束后返回它的视图。没有插件提供的引擎以 `gateway/bad-request` 拒绝 |
 | `gameEngines/acceptTerms` | 记录用户接受了一个由 WASD Engine 自己安装的引擎的许可条款，然后像 `installEngine` 那样安装它。没有许可条款可接受的引擎，以及不是当前版本的许可条款，以 `gateway/bad-request` 拒绝；LiveShare 观看者不能调用它 |
 
@@ -122,17 +143,22 @@ Unreal Engine 卡片显示 Epic 的黑色 Unreal Engine 图标，即 Epic [Brand
 
 选择保存在 `engines` 中，它是该行配置的 volatile 字段。`choose` 通过 Settings 服务写入它，随后 Loader 在正在运行的插件中更新它，插件便通知它的跟随者、发出 `game-engines/changed`，并安装缺失的所选引擎。在 profile patch 中手工更改时过程相同。插件停止时，它的跟随流和它对安装的等待随之结束；安装本身属于引擎的插件。
 
-浏览器部分挂载 `gameEngines` Remote，并在 Peer 可以调用 `gameEngines/follow` 期间注册引导步骤和设置行。两者读取同一个 model，它只在其中之一显示时才跟随 Host。用户的选择立即显示，并按先后顺序保存；在 Host 的视图包含该选择之前，model 一直显示它；Host 拒绝时，model 恢复显示 Host 的选择，并给出一条消息。Host 拒绝用户接受许可条款时，它的视图不说明原因，因此 model 保存该原因，直到用户再次接受或引擎开始安装。
+对于新项目，插件监听 `workspace/game-project-created`，Workspace 控制器派发该事件时带有请求中的引擎，插件像 `gameEngines/pickForProject` 那样保存它；插件不认识的引擎会使监听器失败，Host 把它记录到日志，并保留项目。插件还回答 `game-mcp/project-engine`，游戏 MCP 服务器通过它把项目的引擎告诉窗口。
+
+浏览器部分挂载 `gameEngines` Remote，并在 Peer 可以调用 `gameEngines/follow` 期间注册引导步骤、设置行和两个对话框的卡片。它们都读取同一个 model。窗口启动时，它读取一次引擎，使对话框一打开就带有卡片；此后它只在其中之一显示时才跟随 Host。用户的选择立即显示，并按先后顺序保存，为项目做出的选择也包括在内；在 Host 的视图包含该选择之前，model 一直显示它；Host 拒绝时，model 恢复显示 Host 的选择，并给出一条消息。Host 拒绝用户接受许可条款时，它的视图不说明原因，因此 model 保存该原因，直到用户再次接受或引擎开始安装。浏览器部分还回答「创建游戏项目」对话框的 `workspace/game-project-engine` 事件，给出用户选中引擎之前其卡片显示为选中的引擎。
 
 | 文件 | 作用 |
 |---|---|
 | [`src/index.ts`](src/index.ts) | 选择、已注册的引擎、所选引擎的安装，以及各个 Remote |
+| [`src/project-engine.ts`](src/project-engine.ts) | 项目的 `.wasdengine` 文件夹中对其引擎的记录 |
 | [`src/types.ts`](src/types.ts) | 选择、引擎状态、安装进度与许可条款的传输类型 |
-| [`src/client/mount.ts`](src/client/mount.ts) | 挂载 Remote、注册引导步骤与设置行，以及为从未询问过的引导选择 Godot |
+| [`src/client/mount.ts`](src/client/mount.ts) | 挂载 Remote、注册引导步骤、设置行与对话框的卡片，以及为从未询问过的引导选择 Godot |
 | [`src/client/model.ts`](src/client/model.ts) | 跟随流、用户的选择及其保存 |
 | [`src/client/EnginesStep.tsx`](src/client/EnginesStep.tsx) | 引导中的页面 |
 | [`src/client/EnginesRow.tsx`](src/client/EnginesRow.tsx) | 「设置 › 通用」中的行 |
+| [`src/client/EngineCards.tsx`](src/client/EngineCards.tsx) | 「创建游戏项目」与「开始开发」对话框的卡片 |
 | [`src/client/EngineStatus.tsx`](src/client/EngineStatus.tsx) | 引擎的状态、链接、重试，以及对其许可条款的接受 |
+| [`src/client/EngineIcon.tsx`](src/client/EngineIcon.tsx) | 引擎的标志，以及 Epic 的商标声明 |
 | [`src/client/locales.ts`](src/client/locales.ts) | 八种语言的 `gameEngines` 词典 |
 
 </details>
@@ -142,9 +168,11 @@ Unreal Engine 卡片显示 Epic 的黑色 Unreal Engine 图标，即 Epic [Brand
 <a id="further-exploration"></a>
 ## 进一步探索
 
-以下页面介绍这一步所在的引导，以及每个引擎安装和提供的内容。
+以下页面介绍这一步所在的引导、新游戏的对话框，以及每个引擎安装和提供的内容。
 
 - [ui-settings-account](../../client/ui-settings-account/README.zh.md#desktop-onboarding)——桌面引导、其他步骤及其 slot。
+- [FORK.md](../../../wasdengine/FORK.md)——「创建游戏项目」对话框及其 slot。
+- [ui-game-mcp](../ui-game-mcp/README.zh.md#start-developing)——「开始开发」对话框及其提示词。
 - [godot](../godot/README.zh.md)——Godot 运行时及其下载，以及 Godot 工具。
 - [unreal](../unreal/README.zh.md)——Unreal Engine 的安装，以及 Unreal 工具。
 - [游戏工具子系统页面](../../../docs/subsystems/gamedev.zh.md)——各游戏工具如何配合。
@@ -154,11 +182,11 @@ Unreal Engine 卡片显示 Epic 的黑色 Unreal Engine 图标，即 Epic [Brand
 <a id="model-experience"></a>
 ## 模型体验
 
-间接影响：引擎的插件 [`godot`](../godot/README.zh.md#model-experience) 与 [`unreal`](../unreal/README.zh.md#model-experience) 只在用户用其引擎制作游戏时，才向 agent 提供它们的工具和系统提示词部分。
+间接影响：引擎的插件 [`godot`](../godot/README.zh.md#model-experience) 与 [`unreal`](../unreal/README.zh.md#model-experience) 只在用户用其引擎制作游戏时，才向 agent 提供它们的工具和系统提示词部分；[`new-game-guidance`](../new-game-guidance/README.zh.md#model-experience) 则写明用户为新游戏选中的引擎。
 
 #### KV Cache 影响
 
-更改选择会增加或移除某个引擎的工具声明和系统提示词部分，因此正在进行的对话从下一个步骤起失去已缓存的前缀；再次保存同一选择以及安装的进展不会改变请求中的任何内容。
+更改选择会增加或移除某个引擎的工具声明和系统提示词部分，因此正在进行的对话从下一个步骤起失去已缓存的前缀，新游戏的引擎加入选择而使其改变时也是如此；再次保存同一选择以及安装的进展不会改变请求中的任何内容。
 
 ## 已知限制与延期工作
 
@@ -167,6 +195,7 @@ Unreal Engine 卡片显示 Epic 的黑色 Unreal Engine 图标，即 Epic [Brand
 这些限制说明用户可以选择哪些引擎，以及哪些事仍由用户完成；它们是当前包约束。
 
 - **两个引擎**：本包只认识 Godot 与 Unreal Engine；加入其他引擎时，需要在 `GameEngineId` 中加入它的 id，在 `src/index.ts` 与 `src/client/model.ts` 的顺序中加入它的位置，在 `EnginesStep.tsx` 中加入图标，并在每个词典中加入文案。
+- **项目的引擎是默认值**：它既不限制 agent 获得哪个引擎的工具，也不会在游戏有了文件之后改变，因此用户在提示词中要求其他引擎时会得到那个引擎，此后记录可能写着游戏并未使用的引擎。
 - **Unreal Engine 需要 `godot` 行**：它的插件通过该行的服务运行游戏，因此禁用该行的 profile 两个引擎都没有。
 - **选择之前不检查可用空间**：卡片写明 Unreal Engine 需要的空间；WASD Engine 自己的构建版本只在安装时才与磁盘的可用空间比较。
 - **文件会保留**：关闭引擎不会删除它的任何文件：Godot 运行时留在 WASD Engine 的数据文件夹中；WASD Engine 自己的 Unreal Engine 构建版本也是如此；用户自己的 Unreal Engine 由用户以安装它的方式删除，即使用 Epic Games 的启动器。

@@ -1,14 +1,15 @@
 // @vitest-environment jsdom
 /**
  * What the player sees of the choice of game engines: each engine's status with the step that only the player can take,
- * the introduction's cards, either or both of which they pick, and the switches in Settings › General, of which one
- * stays on.
+ * the introduction's cards, either or both of which they pick, the switches in Settings › General, of which one stays
+ * on, and the cards in the dialogs for a new game, of which they pick one and which install it.
  */
 import { createRef } from 'react'
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { bindSnapshotSelector, makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
+import { NewGameEngine, StartEngine, type NewGameEngineProps, type StartEngineProps } from '../src/client/EngineCards.tsx'
 import { EngineStatus, engineStatusText, NEEDS } from '../src/client/EngineStatus.tsx'
 import { EnginesRow, type EnginesRowProps } from '../src/client/EnginesRow.tsx'
 import { EnginesStep, type EnginesStepProps } from '../src/client/EnginesStep.tsx'
@@ -311,6 +312,163 @@ describe('the row in Settings › General', () => {
     cleanup()
     row(chosen(['unreal'], { refused: { engine: 'unreal', message: 'No space left.' } }, [GODOT, { id: 'unreal', state: 'missing', needs: 'agreement', terms: TERMS }]))
     expect(screen.getByRole('alert').title).toBe('No space left.')
+  })
+})
+
+/** Each engine card in order: its name, what it says under it, whether it is the picked one, and whether it is locked. */
+const engineCards = () => screen.getAllByRole<HTMLInputElement>('radio').map((radio) => {
+  const text = (attribute: string): string | null | undefined => document.getElementById(radio.getAttribute(attribute) ?? '')?.textContent
+  return [text('aria-labelledby'), text('aria-describedby'), radio.checked, radio.matches(':disabled')]
+})
+const AGREEMENT: GameEngineView = { id: 'unreal', state: 'missing', needs: 'agreement', terms: TERMS }
+
+describe('the engine of a project that the user creates', () => {
+  function create(snapshot: EnginesSnapshot, props: Partial<Pick<NewGameEngineProps, 'engine' | 'busy'>> = {}) {
+    const operations = { pick: vi.fn(), install: vi.fn(), accept: vi.fn() }
+    const useEngines = bindSnapshotSelector(createSnapshotStore(snapshot))
+    const view = render(<NewGameEngine {...{} as NewGameEngineProps} engine={undefined} busy={false} {...props}
+      useEngines={useEngines} t={t} {...operations} />)
+    return { ...view, ...operations }
+  }
+
+  it('is at first the one that the user builds games with, which installs with the project when it is missing', () => {
+    create(chosen(null))
+    expect(screen.getByRole('group', { name: 'Game engine' })).toBeTruthy()
+    expect(engineCards()).toEqual([['Godot', 'Installs when you create the project', true, false], ['Unreal Engine', 'Not installed', false, false]])
+    cleanup()
+    create(chosen(['unreal'], {}, [{ id: 'godot', state: 'ready', version: '4.8' }, { id: 'unreal', state: 'ready' }]))
+    expect(engineCards()).toEqual([['Godot', 'Version 4.8 installed', false, false], ['Unreal Engine', 'Installed', true, false]])
+  })
+
+  it.each<[GameEngineView['state'], number]>([['missing', 1], ['failed', 1], ['installing', 0], ['ready', 0]])(
+    'installs at once when the user picks one that is %s (%i installations)', (state, installations) => {
+      const { pick, install } = create(chosen(['unreal'], {}, [{ id: 'godot', state }, { id: 'unreal', state: 'ready' }]))
+      fireEvent.click(screen.getByRole('radio', { name: 'Godot' }))
+      expect(pick).toHaveBeenCalledExactlyOnceWith('godot')
+      expect(install.mock.calls).toEqual(Array(installations).fill(['godot']))
+    })
+
+  it('says on the picked card how its installation goes', () => {
+    const says = (godot: GameEngineView): unknown => {
+      cleanup()
+      create(chosen(['unreal'], {}, [godot, { id: 'unreal', state: 'ready' }]), { engine: 'godot' })
+      return engineCards()[0]?.[1]
+    }
+    // The Host has yet to say that the installation began.
+    expect(says(GODOT)).toBe('Installing…')
+    expect(says({ id: 'godot', state: 'installing', progress: { phase: 'downloading', receivedBytes: 50, totalBytes: 200 } })).toBe('Downloading… 25%')
+    expect(says({ id: 'godot', state: 'ready', version: '4.8' })).toBe('Version 4.8 installed')
+    expect(screen.queryByRole('status')).toBeNull()
+  })
+
+  it('shows under the cards what only the user can do for the picked engine, and nothing for the other one', () => {
+    create(chosen(['godot'], {}, [GODOT, UNREAL]))
+    expect(screen.queryByRole('link')).toBeNull()
+    cleanup()
+    create(chosen(['godot'], {}, [GODOT, UNREAL]), { engine: 'unreal' })
+    expect(engineCards()).toEqual([['Godot', 'Installs when you pick it', false, false], ['Unreal Engine', 'Not installed', true, false]])
+    expect(screen.getByRole('status').textContent).toBe('Install version 5.9 from Epic Games. WASD Engine finds it by itself.')
+    expect(screen.getByRole('link', { name: 'Get it from Epic Games' }).getAttribute('href')).toBe(NEEDS.engine.url)
+    cleanup()
+    // The pick accepts no license by itself.
+    const { accept } = create(chosen(['godot'], { refused: { engine: 'unreal', message: 'No space left.' } }, [GODOT, AGREEMENT]), { engine: 'unreal' })
+    expect(screen.getByRole('link', { name: 'Read Epic\'s license' }).getAttribute('href')).toBe(TERMS.url)
+    expect(screen.getByRole('alert').textContent).toBe('Could not be installed: No space left.')
+    expect(accept).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Accept and install' }))
+    expect(accept).toHaveBeenCalledExactlyOnceWith('unreal', '2026-12-10')
+  })
+
+  it('says why the picked engine could not be installed, and tries it again', () => {
+    const { install } = create(chosen(['godot'], {}, [{ id: 'godot', state: 'failed', message: 'No space left.' }, UNREAL]))
+    expect(engineCards()[0]).toEqual(['Godot', 'Could not be installed', true, false])
+    expect(screen.getByRole('alert').textContent).toBe('Could not be installed: No space left.')
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(install).toHaveBeenCalledExactlyOnceWith('godot')
+  })
+
+  it('shows each engine\'s logo, with Epic\'s trademark notice under the cards', () => {
+    const { container } = create(chosen(['godot']))
+    const [godot, unreal] = [...container.querySelectorAll('[data-engine] img')].map(logo => logo.getAttribute('src') ?? '')
+    // The test bundle inlines the small SVG file, whose comment names the logo.
+    expect(atob(godot?.replace('data:image/svg+xml;base64,', '') ?? '')).toContain('the Godot Engine logo')
+    expect(unreal).toMatch(/unreal-engine\.png$/u)
+    // The cards' names say which engine they stand for.
+    expect(screen.queryAllByRole('img')).toEqual([])
+    expect(container.querySelector('p[lang="en"]')?.textContent).toBe(en['unreal.notice'])
+  })
+
+  it('is locked while the project is created', () => {
+    create(chosen(['godot']), { busy: true })
+    expect(engineCards().map(card => card[3])).toEqual([true, true])
+  })
+
+  it('is no choice before the Host\'s first view, and where fewer than two engines run', () => {
+    expect(create(UNREAD).container.childElementCount).toBe(0)
+    cleanup()
+    expect(create(chosen(['godot'], {}, [GODOT, { id: 'unreal', state: 'unsupported' }])).container.childElementCount).toBe(0)
+  })
+})
+
+describe('the engine of a project whose game the user starts', () => {
+  function start(saved?: GameEngineId, save: StartEngineProps['pickForProject'] = async () => true) {
+    const operations = { reread: vi.fn(), pickForProject: vi.fn(save), install: vi.fn(), accept: vi.fn() }
+    const useEngines = bindSnapshotSelector(createSnapshotStore(chosen(['godot'], {}, [{ id: 'godot', state: 'ready' }, { id: 'unreal', state: 'missing' }])))
+    const props = { ...{} as StartEngineProps, projectDir: '/games/Racer', useEngines, t, ...operations }
+    const view = render(<StartEngine {...props} engine={saved} />)
+    return { ...view, ...operations, show: (engine: GameEngineId) => { view.rerender(<StartEngine {...props} engine={engine} />) } }
+  }
+  const picked = () => screen.getAllByRole<HTMLInputElement>('radio').map(radio => radio.checked)
+  const pick = (name: string): void => { fireEvent.click(screen.getByRole('radio', { name })) }
+  const settle = async (): Promise<void> => { await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0) }) }) }
+
+  it('is the one saved with the project, and none without a pick', () => {
+    start()
+    expect(picked()).toEqual([false, false])
+    cleanup()
+    start('unreal')
+    expect(picked()).toEqual([false, true])
+  })
+
+  it('is saved with the project when the user picks it, which installs it, and then the project is read again', async () => {
+    const saving = Promise.withResolvers<boolean>()
+    const { pickForProject, reread, show } = start('godot', () => saving.promise)
+    pick('Unreal Engine')
+    expect(pickForProject).toHaveBeenCalledExactlyOnceWith('/games/Racer', 'unreal')
+    expect(engineCards()[1]).toEqual(['Unreal Engine', 'Installing…', true, false])
+    expect(reread).not.toHaveBeenCalled()
+    saving.resolve(true)
+    await settle()
+    expect(reread).toHaveBeenCalledOnce()
+    expect(picked()).toEqual([false, true])
+    show('unreal')
+    expect(picked()).toEqual([false, true])
+  })
+
+  it('is the earlier one again when the pick could not be saved, which the dialog says until the next pick', async () => {
+    const { pickForProject, reread } = start('godot', async () => false)
+    pick('Unreal Engine')
+    await settle()
+    expect(picked()).toEqual([true, false])
+    expect(screen.getByRole('alert').textContent).toBe('Your choice could not be saved. Try again.')
+    expect(reread).not.toHaveBeenCalled()
+    pickForProject.mockResolvedValue(true)
+    pick('Unreal Engine')
+    expect(screen.queryByRole('alert')).toBeNull()
+    await settle()
+    expect(picked()).toEqual([false, true])
+  })
+
+  it('stays the newer pick when an older one could not be saved', async () => {
+    const first = Promise.withResolvers<boolean>()
+    const { pickForProject } = start(undefined)
+    pickForProject.mockImplementationOnce(() => first.promise)
+    pick('Unreal Engine')
+    pick('Godot')
+    first.resolve(false)
+    await settle()
+    expect(picked()).toEqual([true, false])
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 })
 

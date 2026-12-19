@@ -1,4 +1,7 @@
-/** Copy of the choice of game engines in the Desktop introduction and in Settings, owned by the locale dictionaries. */
+/**
+ * Copy of the choice of game engines in the Desktop introduction, in Settings, and in the dialogs for a new game, owned by
+ * the locale dictionaries.
+ */
 import type {} from '@deepseek-ai/dsh-client-ui-slots/client'
 
 /** Locale namespace of the choice of game engines. */
@@ -48,6 +51,10 @@ export const en = {
   'settings.description': 'What your games are made with. WASD Engine installs the ones you turn on.',
   'settings.use': 'Build games with {engine}',
   'settings.last': 'One engine stays on.',
+  'project.title': 'Game engine',
+  'project.notInstalled': 'Not installed',
+  'project.installsOnCreate': 'Installs when you create the project',
+  'project.failed': 'Could not be installed',
   'save.failed': 'Your choice could not be saved. Try again.',
 } satisfies Record<string, string>
 
@@ -56,7 +63,7 @@ export type GameEnginesUiKey = keyof typeof en
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
-    /** The choice of game engines in the Desktop introduction and in Settings. */
+    /** The choice of game engines in the Desktop introduction, in Settings, and in the dialogs for a new game. */
     gameEngines: GameEnginesUiKey
   }
 }
@@ -99,6 +106,10 @@ export const zh = {
   'settings.description': '用来制作游戏的引擎。WASD Engine 会安装你打开的引擎。',
   'settings.use': '使用 {engine} 制作游戏',
   'settings.last': '至少保留一个引擎。',
+  'project.title': '游戏引擎',
+  'project.notInstalled': '未安装',
+  'project.installsOnCreate': '创建项目时安装',
+  'project.failed': '无法安装',
   'save.failed': '无法保存你的选择，请重试。',
 } satisfies Record<GameEnginesUiKey, string>
 
@@ -140,6 +151,10 @@ export const ja = {
   'settings.description': 'ゲームを作るエンジンです。オンにしたものを WASD Engine がインストールします。',
   'settings.use': '{engine} でゲームを作る',
   'settings.last': 'エンジンは 1 つ以上オンのままです。',
+  'project.title': 'ゲームエンジン',
+  'project.notInstalled': '未インストール',
+  'project.installsOnCreate': 'プロジェクトの作成時にインストールされます',
+  'project.failed': 'インストールできませんでした',
   'save.failed': '選択を保存できませんでした。もう一度お試しください。',
 } satisfies Record<GameEnginesUiKey, string>
 
@@ -181,6 +196,10 @@ export const es = {
   'settings.description': 'Con qué se hacen tus juegos. WASD Engine instala los que actives.',
   'settings.use': 'Crear juegos con {engine}',
   'settings.last': 'Siempre queda un motor activado.',
+  'project.title': 'Motor de juego',
+  'project.notInstalled': 'No instalado',
+  'project.installsOnCreate': 'Se instala al crear el proyecto',
+  'project.failed': 'No se pudo instalar',
   'save.failed': 'No se pudo guardar tu elección. Inténtalo de nuevo.',
 } satisfies Record<GameEnginesUiKey, string>
 
@@ -222,6 +241,10 @@ export const fr = {
   'settings.description': 'Ce avec quoi vos jeux sont faits. WASD Engine installe ceux que vous activez.',
   'settings.use': 'Créer des jeux avec {engine}',
   'settings.last': 'Un moteur reste toujours activé.',
+  'project.title': 'Moteur de jeu',
+  'project.notInstalled': 'Non installé',
+  'project.installsOnCreate': 'S’installe à la création du projet',
+  'project.failed': 'Installation impossible',
   'save.failed': 'Votre choix n’a pas pu être enregistré. Réessayez.',
 } satisfies Record<GameEnginesUiKey, string>
 
@@ -263,6 +286,10 @@ export const de = {
   'settings.description': 'Womit Ihre Spiele entstehen. WASD Engine installiert die Engines, die Sie einschalten.',
   'settings.use': 'Spiele mit {engine} bauen',
   'settings.last': 'Eine Engine bleibt immer an.',
+  'project.title': 'Spiel-Engine',
+  'project.notInstalled': 'Nicht installiert',
+  'project.installsOnCreate': 'Wird beim Erstellen des Projekts installiert',
+  'project.failed': 'Installation fehlgeschlagen',
   'save.failed': 'Ihre Auswahl konnte nicht gespeichert werden. Versuchen Sie es erneut.',
 } satisfies Record<GameEnginesUiKey, string>
 
@@ -304,6 +331,10 @@ export const ru = {
   'settings.description': 'На чём создаются ваши игры. WASD Engine установит те, что вы включите.',
   'settings.use': 'Создавать игры на {engine}',
   'settings.last': 'Один движок всегда остаётся включённым.',
+  'project.title': 'Игровой движок',
+  'project.notInstalled': 'Не установлен',
+  'project.installsOnCreate': 'Установится при создании проекта',
+  'project.failed': 'Не удалось установить',
   'save.failed': 'Не удалось сохранить выбор. Попробуйте ещё раз.',
 } satisfies Record<GameEnginesUiKey, string>
 
@@ -345,5 +376,9 @@ export const pt = {
   'settings.description': 'Com o que seus jogos são feitos. O WASD Engine instala os que você ativar.',
   'settings.use': 'Criar jogos com {engine}',
   'settings.last': 'Um motor sempre fica ativado.',
+  'project.title': 'Motor de jogo',
+  'project.notInstalled': 'Não instalado',
+  'project.installsOnCreate': 'É instalado ao criar o projeto',
+  'project.failed': 'Não foi possível instalar',
   'save.failed': 'Não foi possível salvar sua escolha. Tente de novo.',
 } satisfies Record<GameEnginesUiKey, string>

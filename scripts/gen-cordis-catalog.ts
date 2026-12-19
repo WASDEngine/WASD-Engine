@@ -352,8 +352,9 @@ export const EVENT_WALK_EXEMPTIONS: Record<string, string> = {
   'workspace/archive-notice': 'client-face archive follow-up copy — packages/client/ui-workspace/README.md owns the API',
   'workspace/archive-followup-failed': 'client-face archive follow-up failure — packages/client/ui-workspace/README.md owns the API',
   'workspace/archive-followup-settled': 'client-face archive follow-up settlement — packages/client/ui-workspace/README.md owns the API',
-  // WASDEngine fork: Build's request for the Create game project dialog (wasdengine/FORK.md).
+  // WASDEngine fork: Build's request for the Create game project dialog, and the engine it shows (wasdengine/FORK.md).
   'workspace/game-project-request': 'client-face Create game project request — wasdengine/FORK.md owns the API',
+  'workspace/game-project-engine': 'client-face question of the Create game project dialog — wasdengine/FORK.md owns the API',
   // WASDEngine fork: the Godot plugin's report of a running game, which offers a Free account Pro (wasdengine/FORK.md).
   'account-ui/game-running': 'client-face running game report — packages/client/ui-settings-account/README.md owns the API',
   'workspace/sessions-archived': 'client-face Workspace archive announcement — packages/client/ui-workspace/README.md owns the API',
@@ -1048,7 +1049,7 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
   GodotViewItem: 'gamedev.md',
   OtherEngineKind: 'gamedev.md',
   GameMcpView: 'gamedev.md',
-  GameProjectState: 'gamedev.md',
+  GameProjectView: 'gamedev.md',
   GameMcpProvider: 'gamedev.md',
   AudioMeasureEvent: 'gamedev.md',
   AudioMeasureResult: 'gamedev.md',

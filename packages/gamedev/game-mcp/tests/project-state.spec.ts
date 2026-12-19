@@ -2,7 +2,7 @@
  * Whether a game project's folder holds a game yet, which the window's projects view reads through the `gameMcp` Remote
  * to offer Start developing: a folder with only hidden entries, such as the Git repository that a new project starts
  * with, or Windows' own files holds none; any other entry is a game begun; a folder that is gone or not a folder cannot
- * be read. The Remote takes only an absolute folder.
+ * be read. The Remote takes only an absolute folder, and names the engine that the user picked for the project.
  */
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -70,8 +70,12 @@ it('answers the window through the Remote, for an absolute folder only', async (
     await ctx.plugin(TypertRegistry)
     await ctx.plugin(GameMcpServer, GameMcpServer.Config({ dataRoot: join(root, 'data'), port: 0 }))
     const server = ctx.get('gameMcp') as GameMcpServer
-    expect(await server.projectState(await folder(['.git/']), signal)).toBe('empty')
-    expect(await server.projectState(await folder(['main.gd']), signal)).toBe('started')
+    const empty = await folder(['.git/'])
+    expect(await server.projectState(empty, signal)).toEqual({ state: 'empty' })
+    expect(await server.projectState(await folder(['main.gd']), signal)).toEqual({ state: 'started' })
+    ctx.on('game-mcp/project-engine', async projectDir => projectDir === empty ? 'unreal' : undefined)
+    expect(await server.projectState(empty, signal)).toEqual({ state: 'empty', engine: 'unreal' })
+    expect(await server.projectState(await folder(['main.gd']), signal)).toEqual({ state: 'started' })
     await expect(server.projectState('Games/Racer', signal)).rejects.toMatchObject({
       code: 'gateway/bad-request', message: 'projectDir must be an absolute path.',
     })

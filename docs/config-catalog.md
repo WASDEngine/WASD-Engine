@@ -2670,7 +2670,7 @@ export interface Config {
 
 - `inject`: `typert`
 - `refs`: `Volatile` (`@deepseek-ai/cordis`)
-- `source`: [`packages/gamedev/game-engines/src/index.ts:24`](../packages/gamedev/game-engines/src/index.ts)
+- `source`: [`packages/gamedev/game-engines/src/index.ts:30`](../packages/gamedev/game-engines/src/index.ts)
 
 ```ts config-catalog
 /** Plugin configuration. */
@@ -2697,7 +2697,7 @@ export type GameEngineId = 'godot' | 'unreal'
 ## `@deepseek-ai/dsh-game-mcp`
 
 - `inject`: `typert`
-- `source`: [`packages/gamedev/game-mcp/src/index.ts:62`](../packages/gamedev/game-mcp/src/index.ts)
+- `source`: [`packages/gamedev/game-mcp/src/index.ts:63`](../packages/gamedev/game-mcp/src/index.ts)
 
 ```ts config-catalog
 /** Plugin configuration. */
@@ -4319,13 +4319,19 @@ export interface Config {
 ## `@deepseek-ai/dsh-new-game-guidance`
 
 - `inject`: `sessionProjections` · `fs`
-- `source`: [`packages/gamedev/new-game-guidance/src/index.ts:34`](../packages/gamedev/new-game-guidance/src/index.ts)
+- `source`: [`packages/gamedev/new-game-guidance/src/index.ts:37`](../packages/gamedev/new-game-guidance/src/index.ts)
 
 ```ts config-catalog
 /** Plugin configuration. */
 export interface Config {
   /** The guidance, exactly as the model reads it after the first prompt; text that is only whitespace fails at load. */
   text: string
+  /**
+   * What the model reads on its own line ahead of {@link text} when the user picked a game engine for the project, by
+   * the engine's id, such as `unreal`. An engine without an entry adds nothing; an entry that is only whitespace fails
+   * at load.
+   */
+  engines: Record<string, string>
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-new-game-guidance -->

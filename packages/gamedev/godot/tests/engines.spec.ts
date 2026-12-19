@@ -5,6 +5,7 @@
 import { mkdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { GameEngineId } from '@deepseek-ai/dsh-game-engines'
 import { GameEngines, type EngineReadiness, type FollowedSession } from '../src/engines.ts'
 import type { GodotRuntimeKind, GodotRuntimeView } from '../src/types.ts'
 import { scratch, writeProject, type Scratch } from './helpers.ts'
@@ -55,11 +56,13 @@ class Followed implements FollowedSession {
   }
 }
 
-/** The engines with Godot chosen or not, and the other engine's plugin. */
+/** The engines with Godot chosen or not, the engines picked for folders, and the other engine's plugin. */
 function setup(options: { readonly godotChosen?: boolean } = {}) {
   const godot = new Godot()
   const choice = { godot: options.godotChosen ?? true }
-  return { godot, choice, engines: new GameEngines(godot, () => choice.godot), unreal: new FakeEngine(dir.fakeGodot, dir.root) }
+  const picks = new Map<string, GameEngineId>()
+  const engines = new GameEngines(godot, () => choice.godot, async folder => picks.get(folder))
+  return { godot, choice, picks, engines, unreal: new FakeEngine(dir.fakeGodot, dir.root) }
 }
 
 /** A folder in the scratch folder. */
@@ -183,6 +186,37 @@ describe('the readiness a Session\'s stream reports', () => {
     expect(await first(engines, new Followed(async () => join(empty, 'gone')))).toBe(expected)
     expect(await first(engines, new Followed(async () => undefined))).toBe(expected)
     expect(await first(engines, new Followed(async () => { throw new Error('the disk does not answer') }))).toBe(expected)
+  })
+})
+
+describe('the engine that the user picked for a project', () => {
+  it('is the one its empty folder is for, whichever engines they build games with', async () => {
+    const { engines, unreal, godot, choice, picks } = setup()
+    godot.current = GODOT_MISSING
+    unreal.current = UNREAL_MISSING
+    engines.register(unreal)
+    const world = await folder('world')
+    expect(await first(engines, new Followed(async () => world))).toBe(GODOT_MISSING)
+    picks.set(world, 'unreal')
+    expect(await first(engines, new Followed(async () => world))).toBe(UNREAL_MISSING)
+    choice.godot = false
+    const game = await folder('game')
+    expect(await first(engines, new Followed(async () => game))).toBe(UNREAL_MISSING)
+    picks.set(game, 'godot')
+    expect(await first(engines, new Followed(async () => game))).toBe(GODOT_MISSING)
+  })
+
+  it('gives way to the project that the folder holds', async () => {
+    const { engines, unreal, godot, picks } = setup()
+    godot.current = GODOT_MISSING
+    unreal.current = UNREAL_MISSING
+    engines.register(unreal)
+    const game = await writeProject(join(dir.root, 'game'))
+    picks.set(game, 'unreal')
+    expect(await first(engines, new Followed(async () => game))).toBe(GODOT_MISSING)
+    const world = await writeEngineProject(join(dir.root, 'world'))
+    picks.set(world, 'godot')
+    expect(await first(engines, new Followed(async () => world))).toBe(UNREAL_MISSING)
   })
 })
 

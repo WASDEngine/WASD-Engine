@@ -18,6 +18,14 @@ export type GameMcpServerState = 'starting' | 'listening' | 'standby' | 'failed'
  */
 export type GameProjectState = 'empty' | 'started' | 'unreadable'
 
+/** A game project as the window's projects view reads it. */
+export interface GameProjectView {
+  /** Whether its folder holds a game yet. */
+  readonly state: GameProjectState
+  /** Id of the game engine that the user picked for the game, such as `unreal`; absent without a pick. */
+  readonly engine?: string
+}
+
 /** One agent that called the server. */
 export interface GameMcpClientView {
   /** Lowercase id, such as `claude-code`. */

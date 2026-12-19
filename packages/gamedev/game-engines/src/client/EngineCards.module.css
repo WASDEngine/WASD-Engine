@@ -1,0 +1,144 @@
+/* The choice of a new game's engine (EngineCards.tsx): two cards in the width of the Create a game project dialog, and in
+   Start developing's wider one, whose picture cards mark the picked one the same way. */
+
+.choice {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+/* Floated, the legend lays out as the fieldset's first line rather than in its border. */
+.legend {
+  float: left;
+  width: 100%;
+  margin: 0 0 6px;
+  padding: 0;
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 20px;
+}
+
+.cards {
+  clear: both;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+}
+
+/* An engine's logo beside its name and how far it is installed; the whole card is the radio button's label. */
+.card {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 9px 12px;
+  border: 1px solid var(--dsw-alias-settings-card-stroke);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-settings-card-fill);
+  cursor: pointer;
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+
+@media (hover: hover) {
+  .card:hover { border-color: var(--dsw-alias-border-l3); }
+}
+
+.card[data-selected] {
+  border-color: #8e63ff;
+  background: rgb(142 99 255 / 8%);
+  box-shadow: 0 0 0 1px #8e63ff;
+}
+
+.card:has(.radio:focus-visible) {
+  outline: 2px solid #8e63ff;
+  outline-offset: 2px;
+}
+
+.choice:disabled .card {
+  opacity: 0.6;
+  cursor: default;
+}
+
+/* The radio button stays in the page for the keyboard and screen readers; the card shows its state. */
+.radio {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+/* The check mark takes the end of the name's line. */
+.name {
+  padding-right: 26px;
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 20px;
+}
+
+.state {
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.check {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  corner-shape: round;
+  background: #8e63ff;
+  color: #fff;
+  opacity: 0;
+  transform: scale(0.6);
+  transition: opacity 120ms ease, transform 120ms ease;
+}
+
+.card[data-selected] .check {
+  opacity: 1;
+  transform: none;
+}
+
+.next { margin-top: 8px; }
+
+.failed {
+  margin: 8px 0 0;
+  color: var(--dsw-alias-state-error-primary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+/* Epic's trademark notice, as small as in the introduction. */
+.notice {
+  margin: 10px 0 0;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 10px;
+  line-height: 12px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card,
+  .check { transition: none; }
+}

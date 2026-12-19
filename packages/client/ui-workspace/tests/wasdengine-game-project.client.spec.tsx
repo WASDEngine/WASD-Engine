@@ -3,9 +3,10 @@
  * WASDEngine fork spec for the Create game project dialog: it opens only on request, such as
  * the `workspace/game-project-request` event, titled for the first game project while the
  * Host's first use waits for one, replaces Add workspace while the Host serves game projects,
- * creates, adopts, and opens a project, and offers worktrees while the forge bundle is off and
- * Open existing folder while the sidebar has a directory flow, neither while the user builds
- * games with another agent, whose New Session shortcut then starts no Session.
+ * creates, adopts, and opens a project, with the game engine that the user picked or that the
+ * dialog showed, and offers worktrees while the forge bundle is off and Open existing folder
+ * while the sidebar has a directory flow, neither while the user builds games with another
+ * agent, whose New Session shortcut then starts no Session.
  */
 import type { ReactNode } from 'react'
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
@@ -22,20 +23,34 @@ import {
 } from '@deepseek-ai/dsh-client-test-runtime'
 import { createWorkspaceShortcutControls } from '../src/client/shortcuts.ts'
 import {
-  applyGameProjects, GAME_PROJECT_ACTIONS_SLOT, GameProjectDialog, WORKTREE_BUNDLE,
-  type GameProjectActionsOwner, type GameProjectDialogInjected, type GameProjectDialogProps, type GameProjectOutcome, type GameProjectState,
+  applyGameProjects, GAME_PROJECT_ACTIONS_SLOT, GAME_PROJECT_ENGINE_SLOT, GameProjectDialog, WORKTREE_BUNDLE,
+  type GameProjectActionsOwner, type GameProjectDialogInjected, type GameProjectDialogProps, type GameProjectEngineOwner,
+  type GameProjectOutcome, type GameProjectState,
 } from '../src/client/wasdengine/game-project.tsx'
 import { en } from '../src/client/wasdengine/locales.ts'
 
 afterEach(cleanup)
 
+/** What a spec renders for the owners of the dialog's child slots. */
+interface SlotEntries {
+  /** The entries that plugins add to `workspace.game-project.actions`. */
+  readonly actions?: (owner: GameProjectActionsOwner) => ReactNode
+  /** The entry that a plugin puts in `workspace.game-project.engine`. */
+  readonly engineChoice?: (owner: GameProjectEngineOwner) => ReactNode
+}
+
 /**
- * The dialog's render of its one child slot, handing each owner it renders with to the spec's actions.
- * @param actions - what the spec renders for an owner.
+ * The dialog's render of its child slots, handing each owner it renders with to the spec's entries.
+ * @param entries - what the spec renders for an owner.
  * @returns the render function.
  */
-function renderActions(actions: ((owner: GameProjectActionsOwner) => ReactNode) | undefined): GameProjectDialogProps['renderSlot'] {
-  const render = (_name: typeof GAME_PROJECT_ACTIONS_SLOT, owner: GameProjectActionsOwner): ReactNode => actions?.(owner) ?? null
+function renderEntries(entries: SlotEntries): GameProjectDialogProps['renderSlot'] {
+  const owners = {
+    [GAME_PROJECT_ACTIONS_SLOT]: (owner: GameProjectActionsOwner): ReactNode => entries.actions?.(owner) ?? null,
+    [GAME_PROJECT_ENGINE_SLOT]: (owner: GameProjectEngineOwner): ReactNode => entries.engineChoice?.(owner) ?? null,
+  }
+  const render = <Name extends keyof typeof owners>(name: Name, owner: Parameters<(typeof owners)[Name]>[0]): ReactNode =>
+    (owners[name] as (value: typeof owner) => ReactNode)(owner)
   return render as GameProjectDialogProps['renderSlot']
 }
 
@@ -67,14 +82,12 @@ function standard(workspaces: WorkspaceSnapshot, access = true): GlobalStandardP
   }
 }
 
-interface DialogOptions {
+interface DialogOptions extends SlotEntries {
   readonly state?: Partial<GameProjectState>
   readonly workspaces?: WorkspaceSnapshot
   readonly access?: boolean
   readonly flow?: boolean
   readonly outcome?: GameProjectOutcome
-  /** The entries that plugins add to `workspace.game-project.actions`. */
-  readonly actions?: (owner: GameProjectActionsOwner) => ReactNode
 }
 
 function dialog(options: DialogOptions = {}) {
@@ -96,7 +109,7 @@ function dialog(options: DialogOptions = {}) {
       createGameProject={createGameProject}
       openExistingFolder={openExistingFolder}
       settleGameProject={settleGameProject}
-      renderSlot={renderActions(options.actions)}
+      renderSlot={renderEntries(options)}
     />,
   )
   return { state, shortcuts, createGameProject, openExistingFolder, settleGameProject }
@@ -125,6 +138,27 @@ describe('Create game project dialog', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Continue from your account…' }))
     expect(settleGameProject).toHaveBeenCalledOnce()
     expect(owners.at(-1)?.busy).toBe(false)
+  })
+
+  it('offers the choice of the game\'s engine that a plugin adds under the location, and creates the project with the pick', async () => {
+    let resolve: (outcome: GameProjectOutcome) => void = () => {}
+    const { createGameProject } = dialog({
+      engineChoice: ({ engine, pick, busy }) => (
+        <button type="button" disabled={busy} onClick={() => { pick('unreal') }}>Engine: {engine ?? 'not picked'}</button>
+      ),
+    })
+    createGameProject.mockImplementation(() => new Promise((done) => { resolve = done }))
+    const choice = screen.getByRole('button', { name: 'Engine: not picked' })
+    expect(screen.getByDisplayValue(DOCUMENTS).compareDocumentPosition(choice) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    fireEvent.change(nameField(), { target: { value: 'Space Frogs' } })
+    fireEvent.click(choice)
+    expect(screen.getByRole('button', { name: 'Engine: unreal' })).toHaveProperty('disabled', false)
+    fireEvent.click(createButton())
+    expect(createGameProject).toHaveBeenCalledExactlyOnceWith('Space Frogs', DOCUMENTS, 'unreal', false)
+    expect(screen.getByRole('button', { name: 'Engine: unreal' })).toHaveProperty('disabled', true)
+    // A refused creation keeps the pick with the rest of the draft.
+    await act(async () => { resolve({ ok: false, code: 'gameProject/create-failed', message: 'disk full' }) })
+    expect(screen.getByRole('button', { name: 'Engine: unreal' })).toHaveProperty('disabled', false)
   })
 
   it('asks for the first game project while first use waits for one and none is registered', () => {
@@ -166,7 +200,7 @@ describe('Create game project dialog', () => {
     expect(createButton().hasAttribute('disabled')).toBe(true)
     fireEvent.change(nameField(), { target: { value: '  Space Frogs ' } })
     fireEvent.click(createButton())
-    expect(createGameProject).toHaveBeenCalledWith('Space Frogs', DOCUMENTS, false)
+    expect(createGameProject).toHaveBeenCalledWith('Space Frogs', DOCUMENTS, undefined, false)
     expect(screen.getByRole('button', { name: 'Creating…' }).hasAttribute('disabled')).toBe(true)
     await settle()
   })
@@ -178,7 +212,7 @@ describe('Create game project dialog', () => {
     expect(createButton().hasAttribute('disabled')).toBe(true)
     fireEvent.change(screen.getByDisplayValue(''), { target: { value: '/games' } })
     fireEvent.keyDown(nameField(), { key: 'Enter' })
-    expect(createGameProject).toHaveBeenCalledWith('Space Frogs', '/games', false)
+    expect(createGameProject).toHaveBeenCalledWith('Space Frogs', '/games', undefined, false)
   })
 
   it.each([
@@ -219,14 +253,14 @@ describe('Create game project dialog', () => {
     expect(option.checked).toBe(true)
     fireEvent.change(nameField(), { target: { value: 'Space Frogs' } })
     fireEvent.click(createButton())
-    expect(createGameProject).toHaveBeenLastCalledWith('Space Frogs', DOCUMENTS, true)
+    expect(createGameProject).toHaveBeenLastCalledWith('Space Frogs', DOCUMENTS, undefined, true)
     cleanup()
 
     const unchecked = dialog({ state: { worktrees: 'offer' } })
     fireEvent.click(screen.getByRole('checkbox'))
     fireEvent.change(nameField(), { target: { value: 'Space Frogs' } })
     fireEvent.click(createButton())
-    expect(unchecked.createGameProject).toHaveBeenLastCalledWith('Space Frogs', DOCUMENTS, false)
+    expect(unchecked.createGameProject).toHaveBeenLastCalledWith('Space Frogs', DOCUMENTS, undefined, false)
   })
 
   it('offers no worktrees while the user builds games with another agent, and turns none on', () => {
@@ -239,7 +273,7 @@ describe('Create game project dialog', () => {
     expect(screen.queryByRole('checkbox')).toBeNull()
     fireEvent.change(nameField(), { target: { value: 'Space Frogs' } })
     fireEvent.click(createButton())
-    expect(createGameProject).toHaveBeenLastCalledWith('Space Frogs', DOCUMENTS, false)
+    expect(createGameProject).toHaveBeenLastCalledWith('Space Frogs', DOCUMENTS, undefined, false)
   })
 
   it('opens an existing folder through the sidebar flow, offered only while a flow is composed', () => {
@@ -382,7 +416,7 @@ describe('game project registration', () => {
   it('creates, adopts, and opens the project, then turns worktrees on when asked', async () => {
     const { controls, create, adopt, startSession, setBundleEnabled, face } = await bench({ bundle: { enabled: false } })
     controls.request()
-    await expect(face().createGameProject('Space Frogs', DOCUMENTS, true)).resolves.toEqual({ ok: true })
+    await expect(face().createGameProject('Space Frogs', DOCUMENTS, undefined, true)).resolves.toEqual({ ok: true })
     expect(create).toHaveBeenCalledWith({ name: 'Space Frogs', directory: DOCUMENTS })
     expect(adopt).toHaveBeenCalledWith({ path: `${DOCUMENTS}/Space Frogs` })
     expect(startSession).toHaveBeenCalledWith(project.workspaceId, { clearPreviousDraft: false })
@@ -391,15 +425,31 @@ describe('game project registration', () => {
     expect(face().hooks.gameProjects.getSnapshot()).toMatchObject({ requested: false, worktrees: 'on' })
   })
 
+  it('creates the project with the engine that the user picked, else with the one that the dialog showed', async () => {
+    const { ctx, slots, create, face } = await bench()
+    expect([...slots.entries('workspace.game-project.engine')]).toEqual([])
+    await face().createGameProject('Space Frogs', DOCUMENTS, 'unreal', false)
+    expect(create).toHaveBeenLastCalledWith({ name: 'Space Frogs', directory: DOCUMENTS, engine: 'unreal' })
+    const stop = ctx.on('workspace/game-project-engine', () => 'godot')
+    await face().createGameProject('Space Frogs', DOCUMENTS, undefined, false)
+    expect(create).toHaveBeenLastCalledWith({ name: 'Space Frogs', directory: DOCUMENTS, engine: 'godot' })
+    await face().createGameProject('Space Frogs', DOCUMENTS, 'unreal', false)
+    expect(create).toHaveBeenLastCalledWith({ name: 'Space Frogs', directory: DOCUMENTS, engine: 'unreal' })
+    // Without the plugin of the game engines the dialog shows none.
+    stop()
+    await face().createGameProject('Space Frogs', DOCUMENTS, undefined, false)
+    expect(create).toHaveBeenLastCalledWith({ name: 'Space Frogs', directory: DOCUMENTS })
+  })
+
   it('reports a Host refusal without adopting anything', async () => {
     const { create, adopt, startSession, face } = await bench()
     create.mockResolvedValueOnce({ ok: false, error: { code: 'gameProject/exists', message: 'taken', details: { path: '/x' } } } as never)
-    await expect(face().createGameProject('Taken', DOCUMENTS, false)).resolves.toEqual({ ok: false, code: 'gameProject/exists', message: 'taken' })
+    await expect(face().createGameProject('Taken', DOCUMENTS, undefined, false)).resolves.toEqual({ ok: false, code: 'gameProject/exists', message: 'taken' })
     // A refused name carries the Host's reason, which picks the dialog's message.
     create.mockResolvedValueOnce({
       ok: false, error: { code: 'gameProject/invalid-name', message: 'reserved', details: { name: 'CON', problem: 'device' } },
     } as never)
-    await expect(face().createGameProject('CON', DOCUMENTS, false))
+    await expect(face().createGameProject('CON', DOCUMENTS, undefined, false))
       .resolves.toEqual({ ok: false, code: 'gameProject/invalid-name', message: 'reserved', problem: 'device' })
     expect(adopt).not.toHaveBeenCalled()
     expect(startSession).not.toHaveBeenCalled()

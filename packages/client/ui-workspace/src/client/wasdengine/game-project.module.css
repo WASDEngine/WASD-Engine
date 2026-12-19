@@ -1,7 +1,8 @@
 /* WASD Engine Create game project dialog (fork-owned): a headless Modal card whose header,
-   body, and footer repeat the Modal primitive's chrome, with room for a folder path. */
+   body, and footer repeat the Modal primitive's chrome, with room for a folder path and for
+   two engine cards side by side. */
 .dialog {
-  width: min(480px, 100%);
+  width: min(520px, 100%);
   max-height: 100%;
 }
 

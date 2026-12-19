@@ -114,19 +114,22 @@ describe('game project creation', () => {
   it('waits for the plugins that initialize the registered folder, and keeps the folder when one fails', async () => {
     const { ctx, root, projects } = await harness()
     const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
-    const initialized: string[] = []
+    const initialized: (readonly [string, string | undefined])[] = []
     ctx.on('workspace/game-project-created', () => { throw new Error('the disk is full') })
-    ctx.on('workspace/game-project-created', async (path) => {
+    ctx.on('workspace/game-project-created', async (path, engine) => {
       const registered = ctx.workspaceRegistry.list().some(workspace => workspace.path === path)
       await new Promise(resolve => setImmediate(resolve))
-      if (registered) initialized.push(path)
+      if (registered) initialized.push([path, engine])
     })
 
     const path = join(root, 'Game')
     await expect(projects.create({ name: 'Game', directory: root }, signal())).resolves.toMatchObject({ git: true, workspace: { path } })
-    expect(initialized).toEqual([path])
+    expect(initialized).toEqual([[path, undefined]])
     expect(ctx.workspaceRegistry.list().map(workspace => workspace.path)).toEqual([path])
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('Game project created without all its defaults'))
+    expect(warn).toHaveBeenCalledExactlyOnceWith('Game project created without all its defaults: the disk is full')
+    // The game engine that the user picked in the dialog reaches the plugins.
+    await projects.create({ name: 'World', directory: root, engine: 'unreal' }, signal())
+    expect(initialized[1]).toEqual([join(root, 'World'), 'unreal'])
   })
 
   it('refuses names that are not one portable folder name and parents that are not fully qualified', async () => {

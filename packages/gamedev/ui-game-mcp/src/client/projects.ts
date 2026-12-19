@@ -1,8 +1,9 @@
 /**
  * The game projects that the main column lists while the user builds games through another agent: the slots that other
  * plugins fill for each project's tile, its picture (the devlog's latest clip), its Play button (Playtest), and its
- * actions beside the title (Export / Share and Create devlog), the slot under the projects (the add-ons' pages on each
- * part of a game), and the order of the projects, most recently active first.
+ * actions beside the title (Export / Share and Create devlog), the choice of the game's engine in Start developing's
+ * dialog, the slot under the projects (the add-ons' pages on each part of a game), and the order of the projects, most
+ * recently active first.
  */
 import type { SessionListState } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { WorkspaceId, WorkspaceView } from '@deepseek-ai/dsh-api-workspace-controller/client'
@@ -17,6 +18,9 @@ export const PROJECT_COVER_SLOT = 'game-mcp.projects.cover'
 /** Key of the button in the middle of a game project's tile in the projects view. */
 export const PROJECT_PLAY_SLOT = 'game-mcp.projects.play'
 
+/** Key of the choice of the game's engine in Start developing's dialog. */
+export const START_ENGINE_SLOT = 'game-mcp.start.engine'
+
 /** Key of the section under the game projects in the projects view. */
 export const PROJECT_AREAS_SLOT = 'game-mcp.projects.areas'
 
@@ -28,6 +32,16 @@ export interface AgentProjectOwner {
   readonly projectDir: string
   /** The project's title. */
   readonly title: string
+}
+
+/** The game whose engine the entry of `game-mcp.start.engine` chooses. */
+export interface StartEngineOwner {
+  /** The project folder, an absolute path. */
+  readonly projectDir: string
+  /** Id of the engine that the user picked for the game, such as `unreal`, which the prompt names; undefined without a pick. */
+  readonly engine: string | undefined
+  /** Read the project's pick again; the entry calls it once it saved another one. */
+  readonly reread: () => void
 }
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
@@ -47,6 +61,11 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
      * folder holds a game or cannot be read; declared while that view is.
      */
     'game-mcp.projects.play': { kind: 'single'; scope: 'root'; owner: AgentProjectOwner }
+    /**
+     * The choice of the game's engine in Start developing's dialog, over the game's basics; declared while the projects
+     * view is.
+     */
+    'game-mcp.start.engine': { kind: 'single'; scope: 'root'; owner: StartEngineOwner }
     /**
      * The section under the game projects, or under the setup prompt while the view lists none, as wide as the view's
      * column, which shows what the agent can make with WASD Engine; declared while that view is. The column's side

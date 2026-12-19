@@ -117,11 +117,11 @@ it('shows the projects view in place of the conversation while the user builds g
   const inject = c.ctx.slots.entries('main').find(entry => entry.component === AgentProjects)?.inject
   expect(inject).toBeDefined()
   const injected = inject as (() => AgentProjectsInjected) & NonNullable<typeof inject>
-  mock.unary('gameMcp/projectState', { ok: true, value: 'empty' })
-  await expect(injected().projectState('/Users/me/Games/Racer')).resolves.toBe('empty')
+  mock.unary('gameMcp/projectState', { ok: true, value: { state: 'empty', engine: 'unreal' } })
+  await expect(injected().projectState('/Users/me/Games/Racer')).resolves.toEqual({ state: 'empty', engine: 'unreal' })
   expect(mock.log.calls('gameMcp/projectState').map(call => call.args)).toEqual([[{ projectDir: '/Users/me/Games/Racer' }]])
   mock.unary('gameMcp/projectState', () => { throw new Error('the Host went away') })
-  await expect(injected().projectState('/Users/me/Games/Racer')).resolves.toBe('unreadable')
+  await expect(injected().projectState('/Users/me/Games/Racer')).resolves.toEqual({ state: 'unreadable' })
   // The New game tile asks for the Create game project dialog with the event that the Build button's first click sends,
   // and ui-workspace opens the dialog, which reads the plugin bundles for its worktree option.
   mock.unary('pluginManager/listBundles', { ok: true, value: [] })

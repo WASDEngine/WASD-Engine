@@ -516,7 +516,7 @@ export default class GodotController extends TypertRemoteService {
       view: signal => this.runtime.view(signal),
       latest: () => this.runtime.latest(),
       watch: listener => this.watchRuntime(listener),
-    }, () => this.offered())
+    }, () => this.offered(), async folder => await this.ctx.get('gameEngines')?.projectEngine(folder))
     let withdrawTools: (() => void) | undefined
     const offerTools = (): void => {
       if (this.offered() === (withdrawTools !== undefined)) return

@@ -1,22 +1,26 @@
 /**
- * Remote contribution and registrations of the choice of game engines: the Desktop introduction's step and the row in
- * Settings › General, while the Peer may follow the `gameEngines` Remote. An installation that finished the
- * introduction before it asked for an engine, or skipped it, made its games with Godot, so Godot becomes its choice.
+ * Remote contribution and registrations of the choice of game engines: the Desktop introduction's step, the row in
+ * Settings › General, and the choice of a new game's engine in the dialogs for a new game, while the Peer may follow the
+ * `gameEngines` Remote. An installation that finished the introduction before it asked for an engine, or skipped it,
+ * made its games with Godot, so Godot becomes its choice.
  */
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-api-remote-access/client'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
+import type {} from '@deepseek-ai/dsh-client-ui-game-mcp/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { OnboardingSettings } from '@deepseek-ai/dsh-client-ui-settings-account/client'
+import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type {} from '@deepseek-ai/dsh-game-engines/remote'
 import type { TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
 import type { GameEnginesView } from '../types.ts'
+import { NewGameEngine, StartEngine, type StartEngineInjected } from './EngineCards.tsx'
 import { EnginesRow } from './EnginesRow.tsx'
 import { EnginesStep, type EnginesInjected } from './EnginesStep.tsx'
 import { de, en, es, fr, ja, NS, pt, ru, zh } from './locales.ts'
-import { createEnginesModel } from './model.ts'
+import { createEnginesModel, suggestedEngine } from './model.ts'
 
 /** Services required before the Remote contribution mounts. */
 export const inject = ['remote', 'slots', 'locale', 'remoteAccess', 'configForms']
@@ -61,15 +65,20 @@ function registerUi(ctx: Context): void {
         ended: () => new Error('the game engines stream ended'),
       }),
       choose: async engines => await attempt('saving the choice', () => remote.choose([...engines])) === undefined,
+      pickForProject: async (projectDir, engine) =>
+        await attempt('saving the engine of a project', () => remote.pickForProject(projectDir, engine)) === undefined,
       accept: async (engine, version) => await attempt('accepting the license of an engine', () => remote.acceptTerms(engine, version)),
     })
     yield () => { model.close() }
-    const injected = (): EnginesInjected => ({
+    // Read the engines once ahead, so that a dialog for a new game opens with its choice instead of growing by it later.
+    const release = model.observable.subscribe(() => { if (model.observable.getSnapshot().view !== null) release() })
+    const injected = (): EnginesInjected & StartEngineInjected => ({
       hooks: { engines: model.observable },
       toggle: model.toggle,
       // The follow stream reports how the installation goes, its failure included.
       install: (engine) => { void attempt('installing an engine', () => remote.installEngine(engine)) },
       accept: model.accept,
+      pickForProject: model.pickForProject,
     })
     yield ctx.slots.inject('settings.account.onboarding.engines', () => ctx.slots.register({
       name: 'settings.account.onboarding.engines', locale: NS, inject: injected,
@@ -77,6 +86,13 @@ function registerUi(ctx: Context): void {
     yield ctx.slots.inject('settings.general.item', () => ctx.slots.register({
       name: 'settings.general.item', id: 'game-engines', order: SETTINGS_ORDER, locale: NS, inject: injected,
     }, EnginesRow))
+    yield ctx.slots.inject('workspace.game-project.engine', () => ctx.slots.register({
+      name: 'workspace.game-project.engine', locale: NS, inject: injected,
+    }, NewGameEngine))
+    yield ctx.slots.inject('game-mcp.start.engine', () => ctx.slots.register({
+      name: 'game-mcp.start.engine', locale: NS, inject: injected,
+    }, StartEngine))
+    yield ctx.on('workspace/game-project-engine', () => suggestedEngine(model.observable.getSnapshot()))
   })
   ctx.effect(() => {
     const onboarding = ctx.configForms.get<OnboardingSettings>(ONBOARDING_ENTRY)

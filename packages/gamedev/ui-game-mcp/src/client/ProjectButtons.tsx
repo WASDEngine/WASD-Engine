@@ -11,21 +11,21 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { IconEditOutlineRegular, IconSparkleRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
-import type { GameProjectState } from '@deepseek-ai/dsh-game-mcp/types'
+import type { GameProjectView } from '@deepseek-ai/dsh-game-mcp/types'
 import { KeepDialog } from './KeepDeveloping.tsx'
 import type { NS } from './locales.ts'
-import type { AgentProjectOwner } from './projects.ts'
+import type { AgentProjectOwner, StartEngineOwner } from './projects.ts'
 import { StartDialog } from './StartDeveloping.tsx'
 import css from './ProjectButtons.module.css'
 
 /** Registration-side operations of {@link ProjectButtons}. */
 export interface ProjectButtonsInjected {
   /**
-   * Read whether a game project's folder holds a game yet.
+   * Read whether a game project's folder holds a game yet, and which engine the user picked for it.
    * @param projectDir - absolute project folder.
-   * @returns the folder's state; `unreadable` also stands for a read that failed.
+   * @returns the project; its state `unreadable` also stands for a read that failed.
    */
-  readonly projectState: (projectDir: string) => Promise<GameProjectState>
+  readonly projectState: (projectDir: string) => Promise<GameProjectView>
   /**
    * Put text on the clipboard.
    * @param text - the prompt.
@@ -38,17 +38,19 @@ export interface ProjectButtonsInjected {
 const REREAD_MS = 5000
 
 /**
- * Follow whether a project's folder holds a game yet: read when the tile mounts, again whenever the window regains
- * focus or becomes visible, and, while the folder holds no game or cannot be read, {@link REREAD_MS} after each read
- * while the window shows. Only the latest read applies. A read that the registration could not complete, the Host's or
- * the connection's, resolves as `unreadable` and replaces the state like any other; only a read that rejects keeps the
- * state already read.
+ * Follow whether a project's folder holds a game yet, and the engine that the user picked for it: read when the tile
+ * mounts, again whenever the window regains focus or becomes visible, and, while the folder holds no game or cannot be
+ * read, {@link REREAD_MS} after each read while the window shows. Only the latest read applies. A read that the
+ * registration could not complete, the Host's or the connection's, resolves as `unreadable` and replaces the project
+ * like any other; only a read that rejects keeps the one already read.
  * @param projectDir - absolute project folder.
  * @param read - the read.
- * @returns the folder's state, or undefined until the first read settles.
+ * @returns the project, undefined until the first read settles, and what reads it again at once.
  */
-function useProjectState(projectDir: string, read: ProjectButtonsInjected['projectState']): GameProjectState | undefined {
-  const [state, setState] = useState<GameProjectState>()
+function useProjectState(projectDir: string, read: ProjectButtonsInjected['projectState']): [GameProjectView | undefined, () => void] {
+  const [project, setProject] = useState<GameProjectView>()
+  const [asked, setAsked] = useState(0)
+  const reread = useCallback((): void => { setAsked(count => count + 1) }, [])
   useEffect(() => {
     let current = true
     let reading = 0
@@ -58,8 +60,8 @@ function useProjectState(projectDir: string, read: ProjectButtonsInjected['proje
       const turn = ++reading
       void read(projectDir).then((value) => {
         if (!current || turn !== reading) return
-        setState(value)
-        if (value !== 'started') again = setTimeout(visible, REREAD_MS)
+        setProject(value)
+        if (value.state !== 'started') again = setTimeout(visible, REREAD_MS)
       }, () => { /* A read that rejected leaves the buttons as they are until the window regains focus or becomes visible. */ })
     }
     const visible = (): void => { if (document.visibilityState === 'visible') load() }
@@ -72,8 +74,8 @@ function useProjectState(projectDir: string, read: ProjectButtonsInjected['proje
       window.removeEventListener('focus', load)
       document.removeEventListener('visibilitychange', visible)
     }
-  }, [projectDir, read])
-  return state
+  }, [projectDir, read, asked])
+  return [project, reread]
 }
 
 /** Props of {@link ProjectButtons}. */
@@ -84,16 +86,20 @@ export interface ProjectButtonsProps extends ProjectButtonsInjected {
   readonly agent: string
   /** The Play button, which shows once the project's folder holds a game or cannot be read. */
   readonly play: ReactNode
+  /** Render the choice of the game's engine in Start developing's dialog, the entry of `game-mcp.start.engine`. */
+  readonly engineChoice: (owner: StartEngineOwner) => ReactNode
   readonly t: PropsLocale<typeof NS>['t']
 }
 
 /**
  * Render the buttons in the middle of one project's tile, and the dialogs they open.
- * @param props - the project, the agent's name, the Play button, the folder's read, the clipboard, and copy.
+ * @param props - the project, the agent's name, the Play button, the choice of the engine, the folder's read, the
+ *   clipboard, and copy.
  * @returns the buttons that the folder's state calls for, and the dialog that the user opened.
  */
-export function ProjectButtons({ project, agent, play, projectState, copyText, t }: ProjectButtonsProps) {
-  const state = useProjectState(project.projectDir, projectState)
+export function ProjectButtons({ project, agent, play, engineChoice, projectState, copyText, t }: ProjectButtonsProps) {
+  const [view, reread] = useProjectState(project.projectDir, projectState)
+  const state = view?.state
   const [dialog, setDialog] = useState<'start' | 'keep'>()
   const close = useCallback((): void => { setDialog(undefined) }, [])
   return <>
@@ -108,7 +114,8 @@ export function ProjectButtons({ project, agent, play, projectState, copyText, t
       <IconEditOutlineRegular size={16} />
       {t('keep.button')}
     </button>}
-    <StartDialog open={dialog === 'start'} onClose={close} project={project} agent={agent} copyText={copyText} t={t} />
+    <StartDialog open={dialog === 'start'} onClose={close} project={project} engine={view?.engine} engineChoice={engineChoice} reread={reread}
+      agent={agent} copyText={copyText} t={t} />
     <KeepDialog open={dialog === 'keep'} onClose={close} project={project} agent={agent} copyText={copyText} t={t} />
   </>
 }

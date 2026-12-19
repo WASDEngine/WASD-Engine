@@ -1,11 +1,13 @@
 /**
  * Start developing's dialog, which a game project's tile opens while the project's folder holds no game yet
- * (`ProjectButtons.tsx`): it writes the start of a prompt for the user's agent. Quick start offers the game's basics as
- * pictures, a dimension, then the cameras and art styles that the dimension suits, and Advanced leaves all of the game
- * to the user. The prompt shows under the choices as they change and ends mid-sentence, where the user goes on in the
- * agent after pasting it; the dialog says so beside the prompt and in its steps (`PromptFooter.tsx`).
+ * (`ProjectButtons.tsx`): it writes the start of a prompt for the user's agent. Another plugin adds the choice of the
+ * game's engine (`game-mcp.start.engine`), which starts as the engine that the user picked when they created the project.
+ * Quick start offers the game's basics as pictures, a dimension, then the cameras and art styles that the dimension
+ * suits, and Advanced leaves the rest of the game to the user. The prompt shows under the choices as they change and
+ * ends mid-sentence, where the user goes on in the agent after pasting it; the dialog says so beside the prompt and in
+ * its steps (`PromptFooter.tsx`).
  */
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { IconCheckOutlineRegular, Modal, SegmentedTabs } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import {
@@ -13,6 +15,7 @@ import {
   type DevelopProject, type StartCamera, type StartChoice, type StartDimension, type StartStyle,
 } from './develop-prompt.ts'
 import type { NS } from './locales.ts'
+import type { StartEngineOwner } from './projects.ts'
 import { PromptFooter, type PromptFooterProps } from './PromptFooter.tsx'
 import { CAMERA_ART, DIMENSION_ART, START_PICTURES, STYLE_ART } from './start-art.ts'
 import css from './StartDeveloping.module.css'
@@ -112,14 +115,21 @@ export interface StartDialogProps extends Pick<PromptFooterProps, 'agent' | 'cop
   readonly open: boolean
   /** The project whose game the prompt starts. */
   readonly project: DevelopProject
+  /** Id of the engine that the user picked for the project, if any. */
+  readonly engine: string | undefined
+  /** Render the choice of the game's engine, the entry of `game-mcp.start.engine`. */
+  readonly engineChoice: (owner: StartEngineOwner) => ReactNode
+  /** Read the project's engine again. */
+  readonly reread: () => void
 }
 
 /**
  * Render Start developing's dialog. Its choices last while the tile shows, so a dialog opened again keeps them.
- * @param props - whether it shows, its close, the project, the agent's name, the clipboard, and copy.
+ * @param props - whether it shows, its close, the project with its engine, the choice of the engine, the agent's name,
+ *   the clipboard, and copy.
  * @returns the dialog while it shows, else nothing.
  */
-export function StartDialog({ open, onClose, project, agent, copyText, t }: StartDialogProps) {
+export function StartDialog({ open, onClose, project, engine, engineChoice, reread, agent, copyText, t }: StartDialogProps) {
   const [mode, setMode] = useState<'quick' | 'advanced'>('quick')
   const [choice, setChoice] = useState<StartChoice>({})
   const pictures = useRef<readonly HTMLImageElement[]>([])
@@ -135,7 +145,7 @@ export function StartDialog({ open, onClose, project, agent, copyText, t }: Star
     })
     return () => { pictures.current = [] }
   }, [open])
-  const prompt = startPrompt(t, project, mode === 'advanced' ? 'advanced' : choice)
+  const prompt = startPrompt(t, project, engine, mode === 'advanced' ? 'advanced' : choice)
   const tabs = [
     { value: 'quick', label: t('start.quick'), id: `${id}-quick`, panelId: `${id}-quick-panel` },
     { value: 'advanced', label: t('start.advanced'), id: `${id}-advanced`, panelId: `${id}-advanced-panel` },
@@ -145,6 +155,7 @@ export function StartDialog({ open, onClose, project, agent, copyText, t }: Star
     description={t('start.description', { agent })}
     footer={<PromptFooter prompt={prompt} agent={agent} copyText={copyText} onClose={onClose} t={t} />}
   >
+    <div className={css.engine}>{open && engineChoice({ projectDir: project.projectDir, engine, reread })}</div>
     <SegmentedTabs items={tabs} value={mode} onChange={setMode} label={t('start.tabs')} size="sm" className={css.tabs} />
     {mode === 'quick'
       ? <div role="tabpanel" id={tabs[0].panelId} aria-labelledby={tabs[0].id} className={css.panel}>

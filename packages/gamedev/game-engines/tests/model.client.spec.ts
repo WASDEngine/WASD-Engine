@@ -1,12 +1,14 @@
 /**
  * The window's copy of the choice of game engines: when it follows the Host and how it comes back after a stream ended,
- * how picks show before the Host confirms them, and what a refused save and a refused acceptance of a license leave.
+ * how picks show before the Host confirms them, which engines the dialogs for a new game offer and which one they
+ * suggest, the order in which the picks are saved, and what a refused save and a refused acceptance of a license leave.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  chosenEngines, createEnginesModel, FOLLOW_RETRY_INITIAL_MS, FOLLOW_RETRY_MAX_MS, refusalOf, type EnginesModelOptions, type ViewDelivery,
+  chosenEngines, createEnginesModel, FOLLOW_RETRY_INITIAL_MS, FOLLOW_RETRY_MAX_MS, offeredEngines, refusalOf, suggestedEngine,
+  type EnginesModelOptions, type EnginesSnapshot, type ViewDelivery,
 } from '../src/client/model.ts'
-import type { GameEngineId, GameEnginesView } from '../src/types.ts'
+import type { GameEngineId, GameEnginesView, GameEngineState } from '../src/types.ts'
 
 beforeEach(() => { vi.useFakeTimers() })
 afterEach(() => { vi.useRealTimers() })
@@ -39,6 +41,7 @@ class TestStream {
 function setup(choose: EnginesModelOptions['choose'] = async () => true) {
   const streams: TestStream[] = []
   const saves = vi.fn(choose)
+  const projects = vi.fn<EnginesModelOptions['pickForProject']>(async () => true)
   const accepts = vi.fn<EnginesModelOptions['accept']>(async () => undefined)
   const model = createEnginesModel({
     open: () => {
@@ -47,10 +50,11 @@ function setup(choose: EnginesModelOptions['choose'] = async () => true) {
       return stream
     },
     choose: saves,
+    pickForProject: projects,
     accept: accepts,
   })
   const listener = vi.fn()
-  return { model, streams, saves, accepts, listener, snapshot: () => model.observable.getSnapshot() }
+  return { model, streams, saves, projects, accepts, listener, snapshot: () => model.observable.getSnapshot() }
 }
 
 describe('following the Host', () => {
@@ -245,6 +249,56 @@ describe('picking engines', () => {
     first.resolve(false)
     await settle()
     expect(snapshot()).toMatchObject({ picked: ['godot', 'unreal'], saveFailed: false })
+    expect(saves).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('the engine of a new game', () => {
+  const shown = (chosen: readonly GameEngineId[] | null, states: Partial<Record<GameEngineId, GameEngineState>>): EnginesSnapshot => ({
+    view: { chosen, engines: (Object.entries(states) as [GameEngineId, GameEngineState][]).map(([id, state]) => ({ id, state })) },
+    picked: null, saveFailed: false, refused: null, unavailable: false,
+  })
+  const offered = (snapshot: EnginesSnapshot): GameEngineId[] => offeredEngines(snapshot).map(({ id }) => id)
+
+  it.each<[string, readonly GameEngineId[] | null, GameEngineId]>([
+    ['Godot before a choice', null, 'godot'],
+    ['the only engine that the user builds games with', ['unreal'], 'unreal'],
+    ['Godot for both', ['godot', 'unreal'], 'godot'],
+  ])('is at first %s', (_case, chosen, expected) => {
+    expect(suggestedEngine(shown(chosen, { godot: 'missing', unreal: 'ready' }))).toBe(expected)
+  })
+
+  it('follows a pick in Settings before the Host confirms it', () => {
+    expect(suggestedEngine({ ...shown(['godot'], { godot: 'ready', unreal: 'ready' }), picked: ['unreal'] })).toBe('unreal')
+  })
+
+  it('is no choice before the first view, and where fewer than two engines run', () => {
+    const { snapshot } = setup()
+    expect([offered(snapshot()), suggestedEngine(snapshot())]).toEqual([[], undefined])
+    const both = shown(['unreal'], { godot: 'ready', unreal: 'failed' })
+    expect([offered(both), suggestedEngine(both)]).toEqual([['godot', 'unreal'], 'unreal'])
+    const alone = shown(['godot'], { godot: 'ready', unreal: 'unsupported' })
+    expect([offered(alone), suggestedEngine(alone)]).toEqual([[], undefined])
+  })
+
+  it('is saved after the picks before it, and the picks after it wait for it', async () => {
+    const { model, saves, projects } = setup()
+    const first = Promise.withResolvers<boolean>()
+    saves.mockImplementationOnce(() => first.promise)
+    const second = Promise.withResolvers<boolean>()
+    projects.mockImplementationOnce(() => second.promise)
+    model.toggle('godot')
+    const saved = model.pickForProject('/games/Racer', 'unreal')
+    model.toggle('unreal')
+    await settle()
+    expect(projects).not.toHaveBeenCalled()
+    first.resolve(true)
+    await settle()
+    expect(projects).toHaveBeenCalledExactlyOnceWith('/games/Racer', 'unreal')
+    expect(saves).toHaveBeenCalledOnce()
+    second.resolve(false)
+    expect(await saved).toBe(false)
+    await settle()
     expect(saves).toHaveBeenCalledTimes(2)
   })
 })

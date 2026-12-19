@@ -12,7 +12,7 @@ export { inject } from './mount.ts'
 export { AGENT_LOGOS } from './AgentSetup.tsx'
 export type { AgentProjectsInjected, AgentProjectsProps } from './AgentProjects.tsx'
 export type { AgentSetupInjected, AgentSetupSectionInjected, AgentSetupSectionProps, AgentSetupStepProps } from './AgentSetup.tsx'
-export type { AgentProjectOwner, AgentProjectRow } from './projects.ts'
+export type { AgentProjectOwner, AgentProjectRow, StartEngineOwner } from './projects.ts'
 export type { GameMcpUiKey } from './locales.ts'
 export type { ServerSnapshot } from './source.ts'
 

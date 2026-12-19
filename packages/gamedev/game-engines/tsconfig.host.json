@@ -29,6 +29,12 @@
       "path": "../../settings/settings"
     },
     {
+      "path": "../../api/workspace-controller/tsconfig.host.json"
+    },
+    {
+      "path": "../../util/atomic-write"
+    },
+    {
       "path": "../game-mcp"
     }
   ]

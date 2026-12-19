@@ -7,16 +7,17 @@
  * `game-mcp.projects.play` with the Play pill in its middle, which shows the game in the right column's Game tab; and
  * `game-mcp.projects.actions` with the labeled buttons under its title, such as Export / Share and Create devlog, which
  * give a prompt for the agent. The middle of the tile follows the project's folder (`ProjectButtons.tsx`):
- * while it holds no game yet, Start developing alone opens a dialog that writes the start of a prompt for the agent;
- * once it holds one, Keep developing beside the Play pill opens a dialog with a prompt that continues the game. While
- * the window lists no project, the view shows the New game tile, which looks like a project's tile and opens the Create
- * game project dialog as the Build button's first click does, with the untitled setup prompt that connects an agent
- * beside it and as tall as its square, or under it where the column is narrow; otherwise the sidebar's agent status row
- * opens the prompt. Under the projects, or under the tile and the prompt, `game-mcp.projects.areas` holds a section on
- * what the agent can make with WASD Engine, such as the add-ons' pages on each part of a game. The top strip's right end
- * holds the switch back to the built-in agent (`WorkflowToggle.tsx`), where the conversation header shows it otherwise.
+ * while it holds no game yet, Start developing alone opens a dialog that writes the start of a prompt for the agent, in
+ * which `game-mcp.start.engine` offers the game's engine; once it holds one, Keep developing beside the Play pill opens
+ * a dialog with a prompt that continues the game. While the window lists no project, the view shows the New game tile,
+ * which looks like a project's tile and opens the Create game project dialog as the Build button's first click does,
+ * with the untitled setup prompt that connects an agent beside it and as tall as its square, or under it where the
+ * column is narrow; otherwise the sidebar's agent status row opens the prompt. Under the projects, or under the tile and
+ * the prompt, `game-mcp.projects.areas` holds a section on what the agent can make with WASD Engine, such as the add-ons'
+ * pages on each part of a game. The top strip's right end holds the switch back to the built-in agent
+ * (`WorkflowToggle.tsx`), where the conversation header shows it otherwise.
  */
-import { useEffect, useId, useMemo, useRef } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef } from 'react'
 import { IconPlusOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { InjectFace, PropsLocale, PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -25,7 +26,10 @@ import { AgentLogos, PromptBox, type AgentSetupInjected } from './AgentSetup.tsx
 import type { NS } from './locales.ts'
 import { ProjectButtons, type ProjectButtonsInjected } from './ProjectButtons.tsx'
 import { WorkflowToggle, type WorkflowToggleInjected } from './WorkflowToggle.tsx'
-import { initial, PROJECT_ACTIONS_SLOT, PROJECT_AREAS_SLOT, PROJECT_COVER_SLOT, PROJECT_PLAY_SLOT, projectRows } from './projects.ts'
+import {
+  initial, PROJECT_ACTIONS_SLOT, PROJECT_AREAS_SLOT, PROJECT_COVER_SLOT, PROJECT_PLAY_SLOT, projectRows, START_ENGINE_SLOT,
+  type StartEngineOwner,
+} from './projects.ts'
 import { agentName } from './source.ts'
 import css from './AgentProjects.module.css'
 import buttons from './ProjectButtons.module.css'
@@ -42,7 +46,9 @@ export type AgentProjectsInjected = AgentSetupInjected & ProjectButtonsInjected 
 
 /** Props of {@link AgentProjects}. */
 export type AgentProjectsProps = PropsRuntime<'main'> & PropsLocale<typeof NS> & InjectFace<AgentProjectsInjected>
-  & PropsRenderSlots<'game-mcp.projects.actions' | 'game-mcp.projects.cover' | 'game-mcp.projects.play' | 'game-mcp.projects.areas'>
+  & PropsRenderSlots<
+    'game-mcp.projects.actions' | 'game-mcp.projects.cover' | 'game-mcp.projects.play' | 'game-mcp.start.engine' | 'game-mcp.projects.areas'
+  >
 
 /**
  * Render the projects view.
@@ -65,6 +71,7 @@ export function AgentProjects({
   const current = rows.find(row => row.current)?.workspaceId
   // A project opened from the sidebar's game list scrolls into view.
   useEffect(() => { currentTile.current?.scrollIntoView({ block: 'nearest' }) }, [current])
+  const engineChoice = useCallback((owner: StartEngineOwner) => renderSlot(START_ENGINE_SLOT, owner), [renderSlot])
   const emptyHint = connected ? 'projects.emptyConnected' : 'projects.emptyHint'
   return <div className={css.page}>
     <div className={css.toolbar} data-window-drag>
@@ -110,7 +117,7 @@ export function AgentProjects({
                   <div className={css.play}>
                     <div className={css.playRow}>
                       <ProjectButtons project={owner} agent={agent} projectState={projectState} copyText={copyText} t={t}
-                        play={<div className={css.playSlot}>{renderSlot(PROJECT_PLAY_SLOT, owner)}</div>} />
+                        play={<div className={css.playSlot}>{renderSlot(PROJECT_PLAY_SLOT, owner)}</div>} engineChoice={engineChoice} />
                     </div>
                   </div>
                 </div>

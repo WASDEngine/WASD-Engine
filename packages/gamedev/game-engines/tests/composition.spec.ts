@@ -1,7 +1,8 @@
 /**
  * The choice of game engines through a profile that the Loader boots with the real Settings service and configuration
  * editor: `choose` saves it in the profile patch without remounting the plugin, the chosen engines install at once,
- * a restart keeps the choice, and a write that has not seen the latest choice is refused.
+ * a restart keeps the choice, the engine that the user picks for a project joins it, and a write that has not seen the
+ * latest choice is refused.
  */
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -97,6 +98,40 @@ it('saves the choice without restarting the plugin, installs what it names, and 
   await restarted.get('gameEngines')!.choose(['godot'])
   expect(restarted.get('gameEngines')!.offers('unreal')).toBe(false)
   expect(app.saved()).toMatch(/engines: godot\n/u)
+})
+
+it('adds the engine of a new project to the choice, which installs it, and keeps the others', async () => {
+  const app = profile()
+  const ctx = await app.start()
+  const engines = ctx.get('gameEngines')!
+  const installs = { godot: provide(ctx, 'godot'), unreal: provide(ctx, 'unreal') }
+  const folder = join(ctx.get('profileContext')!.home, 'Space Frogs')
+  mkdirSync(folder)
+
+  // Before a choice agents have Godot's tools, which they keep.
+  await ctx.parallel('workspace/game-project-created', folder, 'unreal')
+  expect(engines.chosen()).toEqual(['godot', 'unreal'])
+  expect(await engines.projectEngine(folder)).toBe('unreal')
+  await vi.waitFor(() => { expect([installs.godot, installs.unreal].map(install => install.mock.calls.length)).toEqual([1, 1]) })
+  expect(app.saved()).toMatch(/engines: both\n/u)
+
+  await engines.choose(['unreal'])
+  await engines.pickForProject(folder, 'unreal')
+  expect(engines.chosen()).toEqual(['unreal'])
+  await engines.pickForProject(folder, 'godot')
+  expect(engines.chosen()).toEqual(['godot', 'unreal'])
+  expect(await engines.projectEngine(folder)).toBe('godot')
+})
+
+it('saves the engine of the first project as the choice of a user who made none', async () => {
+  const ctx = await profile().start()
+  const engines = ctx.get('gameEngines')!
+  const install = provide(ctx, 'godot')
+  const folder = join(ctx.get('profileContext')!.home, 'Space Frogs')
+  mkdirSync(folder)
+  await engines.pickForProject(folder, 'godot')
+  expect(engines.chosen()).toEqual(['godot'])
+  await vi.waitFor(() => { expect(install).toHaveBeenCalledOnce() })
 })
 
 it('refuses a write that has not seen the latest choice, as the window\'s adoption of Godot sends one', async () => {

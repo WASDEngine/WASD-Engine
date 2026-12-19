@@ -67,9 +67,12 @@ fork 补丁文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasdengin
 
 项目方块的中央随其文件夹变化。文件夹里还没有游戏、只有隐藏条目（例如新项目自带的 Git 仓库）时，只显示紫色的 **开始开发** 胶囊按钮；有了游戏后，显示 **开始游戏**，旁边是紫色的 **继续开发** 胶囊按钮；文件夹无法读取时，只显示 **开始游戏**。视图在方块显示时、每当窗口重新获得焦点或变为可见时，以及文件夹还没有游戏或无法读取期间、窗口显示时每次读取后 5 秒，通过 `gameMcp.projectState`（[game-mcp](../game-mcp/README.zh.md#create-game-projects)）读取该文件夹，因此 agent 写下游戏的第一批文件后几秒内，**开始开发** 就会换成 **开始游戏** 和 **继续开发**。读取失败时，无论是 Host 出错还是连接出错，都按无法读取的文件夹处理。
 
-**开始开发** 打开一个对话框，为 agent 写出提示词的开头；对话框写出 agent 的名称（例如 Claude Code），不认识时称其为“你的智能体”。**快速开始** 以图片卡片提供游戏的基本设定：先选维度（2D、2.5D 或 3D），再选所选维度适合的镜头和美术风格，因此第一人称和第三人称只在 3D 中出现，等距视角只在 2.5D 中出现；换成另一个维度时，新维度也提供的镜头和风格会保留。**高级** 跳过这些选择。提示词随选择变化显示在下方：先是一行写明项目文件夹，然后是一句例如 `Create my Dungeon Crawler Demo as a 3D first-person game in a low-poly style, where the player` 的句子，在用户接着写的地方停住。文件夹变化时，对话框保持打开。**继续开发** 打开一个对话框，给出接着开发这款游戏的提示词开头：同样的一行，然后是 `Keep developing my Dungeon Crawler Demo. Look at what the game has so far and keep to its style, then`，用户在后面写上游戏接下来需要什么。每个对话框都标出用户接着写的位置，并为步骤编号：复制提示词、粘贴到 agent 中、在那里把句子写完。**复制提示词** 把提示词放到剪贴板，宿主拒绝写入时则选中它，以便用键盘复制。
+<a id="start-developing"></a>
+### 开始开发与继续开发
 
-提示词由固定规则根据项目和对话框中的选择以用户的语言生成，没有模型参与。每段提示词都写明项目文件夹，agent 将其作为 `project` 传给 WASD Engine 的工具。
+**开始开发** 打开一个对话框，为 agent 写出提示词的开头；对话框写出 agent 的名称（例如 Claude Code），不认识时称其为“你的智能体”。对话框首先提供游戏的引擎，通过单一 slot `game-mcp.start.engine`，视图把它与各方块的 slot 一起声明，由[游戏引擎的选择](../game-engines/README.zh.md#the-engine-of-a-new-game)填充。该 slot 的所有者以 `projectDir` 给出项目文件夹，以 `engine` 给出用户为项目选中的引擎的 id，并带有 `reread`：条目保存了另一个选择后调用它，让视图重新读取项目。**快速开始** 以图片卡片提供游戏的基本设定：先选维度（2D、2.5D 或 3D），再选所选维度适合的镜头和美术风格，因此第一人称和第三人称只在 3D 中出现，等距视角只在 2.5D 中出现；换成另一个维度时，新维度也提供的镜头和风格会保留。**高级** 跳过这些选择。提示词随选择变化显示在下方：先是一行写明项目文件夹，然后是一句例如 `Create my Dungeon Crawler Demo as a 3D first-person game in a low-poly style, where the player` 的句子，在用户接着写的地方停住。项目有引擎时，句子会写明它，例如 `Create my Dungeon Crawler Demo in Unreal Engine as a 3D first-person game`。文件夹变化时，对话框保持打开。**继续开发** 打开一个对话框，给出接着开发这款游戏的提示词开头：同样的一行，然后是 `Keep developing my Dungeon Crawler Demo. Look at what the game has so far and keep to its style, then`，用户在后面写上游戏接下来需要什么。每个对话框都标出用户接着写的位置，并为步骤编号：复制提示词、粘贴到 agent 中、在那里把句子写完。**复制提示词** 把提示词放到剪贴板，宿主拒绝写入时则选中它，以便用键盘复制。
+
+提示词由固定规则根据项目、其引擎和对话框中的选择以用户的语言生成，没有模型参与。每段提示词都写明项目文件夹，agent 将其作为 `project` 传给 WASD Engine 的工具。
 
 ### 已连接 agent 的游戏
 
@@ -85,7 +88,7 @@ fork 补丁文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasdengin
 
 浏览器插件最先挂载生成的 `gameMcp` Remote 贡献，最后撤下它。在等待 `remote.gameMcp` 的作用域中，它注册自己的词典与 `game-mcp/reveal` 订阅；当 Peer 可以调用 `gameMcp/watch` 时，再通过 `ctx.slots.inject()` 把 `AgentSetupStep` 注册到 `settings.account.onboarding.agents`，把 `AgentLogoRow` 注册到 `settings.account.onboarding.agent-logos`，把 `AgentSetupSection` 注册到 `settings.section`，并以链接图标 `AgentSetupIcon` 作为其导航图标。引导只在桌面应用中声明这些 slot，因此 Web UI 只有该分区。视图流在第一个订阅者出现时打开，在最后一个订阅者离开时关闭，因此两者都未显示时不会发出任何 Remote 调用。
 
-插件通过 `configForms` 从 `ui-settings-account` 条目读取引导进度，该分区也把选择保存到那里。`workflow` 为 `agent` 期间，插件把 `AgentProjects` 以对话的键 `conversation`、优先级 -1 注册到 `main`，排在对话自身的注册之前，并带有子 slot `game-mcp.projects.actions`、`game-mcp.projects.cover`、`game-mcp.projects.play` 与 `game-mcp.projects.areas`；把 `AgentProjectList` 以优先级 -1 注册到单一 slot `sidebar.workspaces`，排在仍保持注册的工作区浏览器之前，并通过 `uiWorkspace.openWorkspace` 打开项目；同时把 `AgentSetupLink` 以 order -10 注册到 `sidebar.footer.action`，排在侧栏底部其他行之前。选择改变时撤下这三项注册，视图的 slot 及其条目随之移除。视图通过标准 slot 属性 `useWorkspaces` 与 `useSessions` 读取工作区与会话列表，并用 `renderSlot` 渲染每个项目的 slot 和项目下方的区域。
+插件通过 `configForms` 从 `ui-settings-account` 条目读取引导进度，该分区也把选择保存到那里。`workflow` 为 `agent` 期间，插件把 `AgentProjects` 以对话的键 `conversation`、优先级 -1 注册到 `main`，排在对话自身的注册之前，并带有子 slot `game-mcp.projects.actions`、`game-mcp.projects.cover`、`game-mcp.projects.play`、`game-mcp.start.engine` 与 `game-mcp.projects.areas`；把 `AgentProjectList` 以优先级 -1 注册到单一 slot `sidebar.workspaces`，排在仍保持注册的工作区浏览器之前，并通过 `uiWorkspace.openWorkspace` 打开项目；同时把 `AgentSetupLink` 以 order -10 注册到 `sidebar.footer.action`，排在侧栏底部其他行之前。选择改变时撤下这三项注册，视图的 slot 及其条目随之移除。视图通过标准 slot 属性 `useWorkspaces` 与 `useSessions` 读取工作区与会话列表，并用 `renderSlot` 渲染每个项目的 slot 和项目下方的区域。
 
 | 文件 | 作用 |
 |---|---|
@@ -103,7 +106,7 @@ fork 补丁文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasdengin
 | [`src/client/AgentProjectList.tsx`](src/client/AgentProjectList.tsx)、[`src/client/AgentProjectList.module.css`](src/client/AgentProjectList.module.css) | 侧栏的游戏列表 |
 | [`src/client/open-game.ts`](src/client/open-game.ts) | 从方块或游戏列表打开项目，并展开其会话的右栏 |
 | [`src/client/AgentSetupLink.tsx`](src/client/AgentSetupLink.tsx)、[`src/client/AgentSetupLink.module.css`](src/client/AgentSetupLink.module.css) | 侧栏底部的 agent 状态一行及其对话框 |
-| [`src/client/projects.ts`](src/client/projects.ts) | 视图的 slot、项目 slot 的所有者与项目的排列顺序 |
+| [`src/client/projects.ts`](src/client/projects.ts) | 视图的 slot、项目各 slot 的所有者与项目的排列顺序 |
 | [`src/client/assets/`](src/client/assets/) | 智能体标志，以及 `start/` 中「开始开发」各项选择的图片 |
 | [`src/client/locales.ts`](src/client/locales.ts) | 八种语言的 `gameMcp` 词典 |
 
@@ -119,6 +122,7 @@ fork 补丁文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasdengin
 - [game-mcp](../game-mcp/README.zh.md) — 服务器、其令牌、其工具以及已连接 agent 的会话。
 - [ui-settings-account](../../client/ui-settings-account/README.zh.md) — 必需的登录，以及带工作方式页、设置步骤与登录的桌面引导。
 - [游戏工具子系统页面](../../../docs/subsystems/gamedev.zh.md#mcp-server-for-other-agents) — 服务器如何连接游戏工具、会话与窗口。
+- [game-engines](../game-engines/README.zh.md#the-engine-of-a-new-game) — 新游戏的引擎的选择。
 - [Godot 包](../godot/README.zh.md) — 显示已连接 agent 游戏的「游戏」标签页，以及「试玩」。
 - [WASD Engine Plugins](../wasd-plugins/README.zh.md) — 「导出 / 分享」及其提示词。
 - [Devlog 包](../devlog/README.zh.md) — 「制作开发日志」及其提示词。

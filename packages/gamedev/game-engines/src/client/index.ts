@@ -1,9 +1,10 @@
-/** Browser half of the game engines: their choice in the Desktop introduction and in Settings. */
+/** Browser half of the game engines: their choice in the Desktop introduction, in Settings, and for a new game. */
 import type { Context } from '@deepseek-ai/cordis'
 import remote from '@deepseek-ai/dsh-game-engines/remote'
 import { mountGameEngines } from './mount.ts'
 
 export { inject } from './mount.ts'
+export type { NewGameEngineInjected, NewGameEngineProps, StartEngineInjected, StartEngineProps } from './EngineCards.tsx'
 export type { EnginesRowProps } from './EnginesRow.tsx'
 export type { EnginesInjected, EnginesStepProps } from './EnginesStep.tsx'
 export type { GameEnginesUiKey } from './locales.ts'

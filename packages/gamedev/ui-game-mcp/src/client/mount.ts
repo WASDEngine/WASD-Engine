@@ -157,7 +157,7 @@ function registerUi(ctx: Context): void {
       projectState: async (projectDir) => {
         const result = await ctx.remote.gameMcp.projectState(projectDir)
         // A read that failed offers no Start developing, as for a folder that cannot be read.
-        return result.ok ? result.value : 'unreadable'
+        return result.ok ? result.value : { state: 'unreadable' }
       },
       newGame: () => { ctx.emit('workspace/game-project-request') },
     })
@@ -189,6 +189,7 @@ function registerUi(ctx: Context): void {
         'game-mcp.projects.actions': { kind: 'list', scope: 'root' },
         'game-mcp.projects.cover': { kind: 'single', scope: 'root' },
         'game-mcp.projects.play': { kind: 'single', scope: 'root' },
+        'game-mcp.start.engine': { kind: 'single', scope: 'root' },
         'game-mcp.projects.areas': { kind: 'single', scope: 'root' },
       },
     }, AgentProjects))

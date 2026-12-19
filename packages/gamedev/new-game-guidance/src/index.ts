@@ -2,8 +2,9 @@
  * Ends the user's first prompt for a new game with the deployment's guidance. When the first message from the user
  * in a top-level Session enters a step while the Session's project folder holds nothing yet, only hidden entries, such
  * as the `.git` folder of a new game project, and system files, the plugin enters the configured text as its own
- * message right after that prompt, so the model reads it at the end of the prompt. The message's `new-game-guidance`
- * source lets the conversation leave it out; the Session log keeps it like every other model-visible input.
+ * message right after that prompt, so the model reads it at the end of the prompt. When the user picked a game engine
+ * for the project, the line of that engine comes first. The message's `new-game-guidance` source lets the conversation
+ * leave it out; the Session log keeps it like every other model-visible input.
  * @module @deepseek-ai/dsh-new-game-guidance
  */
 
@@ -12,6 +13,8 @@ import z from '@deepseek-ai/schemastery'
 import { z as zod } from 'zod'
 import type { PreStepDecision } from '@deepseek-ai/dsh-agent'
 import type { FileSystem, FsDirEntry } from '@deepseek-ai/dsh-fs'
+// Type-only: `ctx.gameEngines`, which the plugin reads where a Host composes it.
+import type {} from '@deepseek-ai/dsh-game-engines'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { UserMessage } from '@deepseek-ai/dsh-llm'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
@@ -34,11 +37,18 @@ export const inject = ['sessionProjections', 'fs']
 export interface Config {
   /** The guidance, exactly as the model reads it after the first prompt; text that is only whitespace fails at load. */
   text: string
+  /**
+   * What the model reads on its own line ahead of {@link text} when the user picked a game engine for the project, by
+   * the engine's id, such as `unreal`. An engine without an entry adds nothing; an entry that is only whitespace fails
+   * at load.
+   */
+  engines: Record<string, string>
 }
 
 /** Schemastery configuration; the deployment chooses the guidance. */
-export const Config: z<Config> = z.object({
+export const Config: z<Partial<Config> & Pick<Config, 'text'>, Config> = z.object({
   text: z.string().required(),
+  engines: z.dict(z.string()),
 })
 
 /** Files that Windows leaves in folders, which a game project holds without anyone adding them. */
@@ -95,8 +105,11 @@ async function holdsNothing(fs: FileSystem, folder: string, signal: AbortSignal)
  * @returns after the projection is registered and the listener installed.
  */
 export async function apply(ctx: Context, config: Config): Promise<void> {
-  const text = config.text
+  const { text, engines } = config
   if (text.trim() === '') throw new TypeError('new-game-guidance: text must not be blank')
+  for (const [engine, line] of Object.entries(engines)) {
+    if (line.trim() === '') throw new TypeError(`new-game-guidance: engines.${engine} must not be blank`)
+  }
   const prompted = await ctx.sessionProjections.register({
     key: PROMPTED,
     stateVersion: 1,
@@ -117,7 +130,12 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     if (prompt < 0 || prompted.stateOf(session)) return decision
     const folder = session.header.cwd
     if (folder === undefined || !await holdsNothing(ctx.fs, folder, signal)) return decision
-    const guidance = createUserMessage({ content: [{ type: 'text', text }], source: { kind: name } })
+    const engine = await ctx.get('gameEngines')?.projectEngine(folder)
+    const line = engine === undefined ? undefined : engines[engine]
+    const guidance = createUserMessage({
+      content: [{ type: 'text', text: line === undefined ? text : `${line}\n${text}` }],
+      source: { kind: name },
+    })
     return { ...decision, messages: decision.messages.toSpliced(prompt + 1, 0, guidance) }
   }, { prepend: true })
 }

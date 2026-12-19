@@ -1,5 +1,5 @@
 ---
-description: "The game engines that users of WASD Engine build games with, for maintainers changing how Godot, Unreal Engine, or both are chosen in the Desktop introduction and in Settings › General, when a chosen engine installs, which engine's tools agents get, or how an engine's plugin registers its installation."
+description: "The game engines that users of WASD Engine build games with, for maintainers changing how Godot, Unreal Engine, or both are chosen in the Desktop introduction, in Settings › General, and for each new game, when a chosen engine installs, which engine's tools agents get, or how an engine's plugin registers its installation."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-WASD Engine ships without a game engine. The user picks Godot, Unreal Engine, or both in the Desktop introduction, and can change the choice in Settings › General. This plugin saves the choice, has each chosen engine installed, and shows how the installation goes and what only the user can do, such as installing Unreal Engine from Epic Games or accepting Epic's license for WASD Engine's own build of it. The plugin of each engine registers how its engine installs, and gives agents its tools only while the user builds games with it.
+WASD Engine ships without a game engine. The user picks Godot, Unreal Engine, or both in the Desktop introduction, changes the choice in Settings › General, and picks one for each new game, which installs it when missing. This plugin saves the choice, has each chosen engine installed, and shows the installation's progress and what only the user can do, such as installing Unreal Engine or accepting Epic's license for WASD Engine's own build of it. The plugin of each engine registers how its engine installs, and gives agents its tools only while the user builds games with it.
 
 ## Table of Contents
 
@@ -40,7 +40,7 @@ The window reads the settings of the entry `game-engines`, so the row keeps this
 |---|---|---|
 | `engines` | absent | The engines the user builds games with: `godot`, `unreal`, or `both`; absent or `null` before the user chose. The plugin writes the user's choice into the profile patch, and a running Host applies a change of it. |
 
-Only the Desktop app shows the introduction. With another Host the user chooses in Settings › General; `engines: godot` in the profile patch installs Godot without that, when the Host starts.
+Only the Desktop app shows the introduction. With another Host the user chooses in Settings › General or with the first game project; `engines: godot` in the profile patch installs Godot without that, when the Host starts.
 
 ### What a choice does
 
@@ -51,7 +51,7 @@ Only the Desktop app shows the introduction. With another Host the user chooses 
 | `unreal` | Unreal Engine | Unreal Engine |
 | `both` | Both | Both |
 
-A chosen engine that is missing, or whose last installation failed, installs when its plugin registers it, which happens at each start of the Host, and whenever the choice changes. The user goes on meanwhile. Turning an engine off withdraws its tools; it neither stops a running installation nor removes the engine's files, so turning the engine on again needs no second download.
+A chosen engine that is missing, or whose last installation failed, installs when its plugin registers it, which happens at each start of the Host, and whenever the choice changes. The user goes on meanwhile. An engine that the user picks [for a new game](#the-engine-of-a-new-game) joins the choice. Turning an engine off withdraws its tools; it neither stops a running installation nor removes the engine's files, so turning the engine on again needs no second download.
 
 What an installation does belongs to the engine's plugin: [`godot`](../godot/README.md) downloads the Godot runtime, and [`unreal`](../unreal/README.md) looks for the Unreal Engine and for the Xcode or Visual Studio that the user installed, and compiles WASD Engine's plugin for that engine, or on a Mac without them downloads WASD Engine's own build of Unreal Engine once the user accepted Epic's license.
 
@@ -85,6 +85,26 @@ Settings › General shows **Game engines** with the state of each engine and a 
 
 The links and the buttons show only for a chosen engine, except the license's link.
 
+<a id="the-engine-of-a-new-game"></a>
+### The engine of a new game
+
+Two dialogs show the engines as cards under **Game engine**, of which the user picks one: the Create game project dialog, through its slot `workspace.game-project.engine`, and, for a user who builds games with another agent, [Start developing](../ui-game-mcp/README.md#start-developing), through `game-mcp.start.engine`. A card shows its engine's logo and says how far the engine is installed, in a few words: the installed version, that it is not installed, what a running installation is doing, or that it could not be installed. Under the cards stands what only the user can do for the picked engine, as [the states](#what-a-state-shows) list it, and then Epic's trademark notice, which its logo needs here as in [the introduction](#the-introductions-step). The cards show once the window has read the engines from the Host, and only where at least two engines run on this computer.
+
+| Dialog | The card that shows as picked at first | What a pick does |
+|---|---|---|
+| Create game project | The first engine that the user builds games with, which is Godot for both, or Godot before a choice | Installs a missing engine, or one whose last installation failed, at once. The choice changes only with the project |
+| Start developing | The project's engine, or none when the project has none | Saves the engine with the project, adds it to the choice, and so installs it, at once |
+
+Create game project sends the engine whose card shows as picked, also when the user did not touch the cards, so the game is made with the engine that they saw. Neither creating the project nor copying a prompt waits for an installation, and neither accepts a license for the user.
+
+A project keeps its engine in `<project>/.wasdengine/engine.json`, such as `{"format":1,"engine":"unreal"}`, which the plugin also reads for the Git worktrees of its Sessions. An engine that the user did not build games with joins the choice, and no engine leaves it this way. The record tells the engine of a game that has no files of its own yet:
+
+- the `gamedev` preset's [new game guidance](../new-game-guidance/README.md) names it to the agent after the user's first prompt;
+- the Start developing prompt names it to another agent;
+- the [Game tab](../godot/README.md#other-engines) says how far it is installed.
+
+A project whose engine the user stopped building games with counts as one without an engine, because agents have no tools for it.
+
 ### An introduction that never asked
 
 An installation has no choice when its introduction ended before the introduction had this step, or never showed because the user had configured an API key. Its games are Godot games, so the window saves Godot as its choice once it has read the settings of both entries, and Godot installs without a question. A pick that the user makes at the same moment stays: the window's write names the revision of the settings it read, and the Host refuses it once the pick is saved.
@@ -101,7 +121,7 @@ The plugin of an engine calls `ctx.gameEngines.provide()` with these members and
 | `accept(version, signal)` | Optional: records that the user accepted the license whose version the view's `terms` named, installs like `install`, and rejects another version |
 | `watch(listener)` | Calls `listener` after each change of the view until the returned function is called |
 
-The plugin asks `ctx.gameEngines.offers(id)` whether agents get the engine's tools, when it starts and on each `game-engines/changed` event. `ctx.gameEngines.chosen()` returns the engines the user chose, or `undefined` before a choice.
+The plugin asks `ctx.gameEngines.offers(id)` whether agents get the engine's tools, when it starts and on each `game-engines/changed` event. `ctx.gameEngines.chosen()` returns the engines the user chose, or `undefined` before a choice. `ctx.gameEngines.projectEngine(folder)` resolves with the engine that the user picked for a project, or `undefined` without one.
 
 ### Remotes
 
@@ -109,6 +129,7 @@ The plugin asks `ctx.gameEngines.offers(id)` whether agents get the engine's too
 |---|---|
 | `gameEngines/follow` | Streams the choice and the view of each engine, now and after each change |
 | `gameEngines/choose` | Saves one or both engines as the choice. It refuses an empty choice with `gateway/bad-request`, and fails with `game-engines/settings-unavailable` when the Host runs no Settings service or the plugin has no profile entry |
+| `gameEngines/pickForProject` | Saves the engine of a project's game, and adds it to the choice. It refuses a path that is not absolute with `gateway/bad-request`, and fails as `gameEngines/choose` does when it has to change the choice; LiveShare viewers cannot call it |
 | `gameEngines/installEngine` | Installs an engine, or joins its running installation, and returns its view once that settled. It refuses an engine that no plugin provides with `gateway/bad-request` |
 | `gameEngines/acceptTerms` | Records the user's acceptance of the license of an engine that WASD Engine installs itself, then installs it like `installEngine`. It refuses an engine without a license to accept, and another version than the current one, with `gateway/bad-request`; LiveShare viewers cannot call it |
 
@@ -122,17 +143,22 @@ The plugin asks `ctx.gameEngines.offers(id)` whether agents get the engine's too
 
 The choice lives in `engines`, a volatile field of the row's configuration. `choose` writes it through the Settings service, and the Loader then updates it in the running plugin, which tells its followers, emits `game-engines/changed`, and installs the chosen engines that are missing. A change made by hand in the profile patch takes the same path. When the plugin stops, its follow streams and its waits for installations end; an installation itself belongs to the engine's plugin.
 
-The browser half mounts the `gameEngines` Remote and registers the step and the row for as long as the Peer may call `gameEngines/follow`. Both read one model, which follows the Host only while one of them shows. A pick shows at once, and picks are saved in their order; the model shows the pick until the Host's view has it, and goes back to the Host's choice with a message when the Host refused it. It also holds why the Host refused the user's acceptance of a license, which the Host's view does not say, until the user accepts again or the engine installs.
+For a new project, the plugin listens to `workspace/game-project-created`, which the Workspace controller dispatches with the engine of the request, and saves it as `gameEngines/pickForProject` does; an engine that it does not know makes the listener fail, which the Host logs while it keeps the project. It answers `game-mcp/project-engine`, through which the game MCP server tells the window a project's engine.
+
+The browser half mounts the `gameEngines` Remote and registers the step, the row, and the cards of both dialogs for as long as the Peer may call `gameEngines/follow`. All of them read one model, which reads the engines once as the window starts, so that the dialogs open with their cards, and then follows the Host only while one of them shows. A pick shows at once, and picks are saved in their order, those for a project included; the model shows the pick until the Host's view has it, and goes back to the Host's choice with a message when the Host refused it. It also holds why the Host refused the user's acceptance of a license, which the Host's view does not say, until the user accepts again or the engine installs. The browser half answers the Create game project dialog's `workspace/game-project-engine` event with the engine whose card shows as picked before the user picks one.
 
 | File | Role |
 |---|---|
 | [`src/index.ts`](src/index.ts) | The choice, the registered engines, the installation of chosen ones, and the Remotes |
+| [`src/project-engine.ts`](src/project-engine.ts) | The record of a project's engine in its `.wasdengine` folder |
 | [`src/types.ts`](src/types.ts) | Wire types of the choice, an engine's state, its progress, and its license |
-| [`src/client/mount.ts`](src/client/mount.ts) | The Remote's mount, the step's and the row's registrations, and Godot for an introduction that never asked |
+| [`src/client/mount.ts`](src/client/mount.ts) | The Remote's mount, the registrations of the step, the row, and the dialogs' cards, and Godot for an introduction that never asked |
 | [`src/client/model.ts`](src/client/model.ts) | The follow stream, the user's picks, and their saves |
 | [`src/client/EnginesStep.tsx`](src/client/EnginesStep.tsx) | The introduction's page |
 | [`src/client/EnginesRow.tsx`](src/client/EnginesRow.tsx) | The row in Settings › General |
+| [`src/client/EngineCards.tsx`](src/client/EngineCards.tsx) | The cards of the Create game project and Start developing dialogs |
 | [`src/client/EngineStatus.tsx`](src/client/EngineStatus.tsx) | An engine's state, its links, its retry, and the acceptance of its license |
+| [`src/client/EngineIcon.tsx`](src/client/EngineIcon.tsx) | The engines' logos, and Epic's trademark notice |
 | [`src/client/locales.ts`](src/client/locales.ts) | `gameEngines` dictionaries in eight languages |
 
 </details>
@@ -142,9 +168,11 @@ The browser half mounts the `gameEngines` Remote and registers the step and the 
 <a id="further-exploration"></a>
 ## Further Exploration
 
-These pages cover the introduction around the step and what each engine installs and offers.
+These pages cover the introduction around the step, the dialogs for a new game, and what each engine installs and offers.
 
 - [ui-settings-account](../../client/ui-settings-account/README.md#desktop-onboarding) — the Desktop introduction, its other steps, and its slots.
+- [FORK.md](../../../wasdengine/FORK.md) — the Create game project dialog and its slots.
+- [ui-game-mcp](../ui-game-mcp/README.md#start-developing) — the Start developing dialog and its prompt.
 - [godot](../godot/README.md) — the Godot runtime, its download, and the Godot tools.
 - [unreal](../unreal/README.md) — the Unreal Engine installation and the Unreal tools.
 - [Game tools subsystem page](../../../docs/subsystems/gamedev.md) — how the game tools fit together.
@@ -154,11 +182,11 @@ These pages cover the introduction around the step and what each engine installs
 <a id="model-experience"></a>
 ## Model Experience
 
-Indirectly, through the plugins of the engines, [`godot`](../godot/README.md#model-experience) and [`unreal`](../unreal/README.md#model-experience), which give agents their tools and system prompt sections only while the user builds games with their engine.
+Indirectly, through the plugins of the engines, [`godot`](../godot/README.md#model-experience) and [`unreal`](../unreal/README.md#model-experience), which give agents their tools and system prompt sections only while the user builds games with their engine, and through [`new-game-guidance`](../new-game-guidance/README.md#model-experience), which names the engine that the user picked for a new game.
 
 #### KV Cache effect
 
-A changed choice adds or removes the tool declarations and system prompt sections of an engine, so a running conversation loses its cached prefix at its next step; saving the same choice again and the progress of an installation change nothing in a request.
+A changed choice adds or removes the tool declarations and system prompt sections of an engine, so a running conversation loses its cached prefix at its next step, also when the choice changes because a new game's engine joins it; saving the same choice again and the progress of an installation change nothing in a request.
 
 ## Known Limitations and Deferred Work
 
@@ -167,6 +195,7 @@ A changed choice adds or removes the tool declarations and system prompt section
 These limits define which engines the user can choose and what the choice leaves to the user; they are current package constraints.
 
 - **Two engines** — the package knows Godot and Unreal Engine; another engine needs its id in `GameEngineId`, its place in the order of `src/index.ts` and `src/client/model.ts`, an icon in `EnginesStep.tsx`, and its copy in every dictionary.
+- **A project's engine is a default** — it neither limits which engine's tools an agent gets nor changes once the game has files, so a user who asks for another engine in the prompt gets that one, and the record may then name an engine that the game does not use.
 - **Unreal Engine needs the `godot` row** — its plugin runs its games through the service of that row, so a profile that disables the row has neither engine.
 - **No check of free space before a pick** — the card names the space that Unreal Engine needs, and WASD Engine's own build compares it with the disk only when it installs.
 - **Files stay** — turning an engine off removes none of its files: the Godot runtime stays in WASD Engine's data folder, and so does WASD Engine's own build of Unreal Engine, while the user removes their own Unreal Engine as they installed it, with Epic Games' launcher.

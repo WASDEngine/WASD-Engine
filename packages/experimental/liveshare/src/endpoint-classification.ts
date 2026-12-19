@@ -257,6 +257,7 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'projectHistory/downloadCopy': 'owner-only', // owner downloads a read-only copy of a game the site lets the account open (WASD Engine)
   'gameAddons/setAllowed': 'owner-only', // owner chooses which third-party add-ons agents may put into the owner's projects (WASD Engine)
   'gameEngines/choose': 'owner-only', // owner chooses the engines games are made with, which then install (WASD Engine)
+  'gameEngines/pickForProject': 'owner-only', // owner picks the engine of a project's game, which writes into the owner's project and installs it (WASD Engine)
   'gameEngines/acceptTerms': 'owner-only', // owner accepts an engine's license for the owner's computer (WASD Engine)
   'gameEngines/installEngine': 'owner-only', // owner installs an engine on the owner's computer (WASD Engine)
   'cuaAccess/applicationIcons': 'owner-only', // owner computer-use permissions

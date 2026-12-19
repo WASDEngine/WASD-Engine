@@ -299,7 +299,7 @@ Host service backing the generated `ctx.remote.gameProject` namespace.
  * is available, and register it as a Workspace titled with the folder name. A Git failure
  * leaves the folder without a repository instead of failing the creation. Cancellation
  * stops a running Git command; a created folder is still registered.
- * @param request - folder name and fully qualified parent folder.
+ * @param request - folder name, fully qualified parent folder, and the game engine that the user picked.
  * @param signal - caller lifetime.
  * @returns the registered Workspace and whether it holds a repository.
  * @throws `gameProject/invalid-name` for a name that is not one portable folder name;
@@ -787,9 +787,11 @@ Let game plugins initialize a newly registered folder before its first Session s
  * every listener; when one fails, the Host logs a warning and keeps the registered folder. Opening an existing
  * folder emits nothing.
  * @param path - absolute project folder.
+ * @param engine - id of the game engine that the user picked for the game, as the request gave it; undefined when
+ *   the user was not asked.
  * @mode parallel
  */
-'workspace/game-project-created'(path: string): void | Promise<void>
+'workspace/game-project-created'(path: string, engine?: string): void | Promise<void>
 ```
 
 Source: [`packages/api/workspace-controller/src/wasdengine-game-project.ts`](../../packages/api/workspace-controller/src/wasdengine-game-project.ts)
