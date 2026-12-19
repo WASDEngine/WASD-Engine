@@ -88,7 +88,7 @@ The links and the buttons show only for a chosen engine, except the license's li
 <a id="the-engine-of-a-new-game"></a>
 ### The engine of a new game
 
-Two dialogs show the engines as cards under **Game engine**, of which the user picks one: the Create game project dialog, through its slot `workspace.game-project.engine`, and, for a user who builds games with another agent, [Start developing](../ui-game-mcp/README.md#start-developing), through `game-mcp.start.engine`. A card says how far its engine is installed, in a few words: the installed version, that it is not installed, what a running installation is doing, or that it could not be installed. Under the cards stands what only the user can do for the picked engine, as [the states](#what-a-state-shows) list it. The cards show once the window has read the engines from the Host, and only where at least two engines run on this computer.
+Two dialogs show the engines as cards under **Game engine**, of which the user picks one: the Create game project dialog, through its slot `workspace.game-project.engine`, and, for a user who builds games with another agent, [Start developing](../ui-game-mcp/README.md#start-developing), through `game-mcp.start.engine`. A card shows its engine's logo and says how far the engine is installed, in a few words: the installed version, that it is not installed, what a running installation is doing, or that it could not be installed. Under the cards stands what only the user can do for the picked engine, as [the states](#what-a-state-shows) list it, and then Epic's trademark notice, which its logo needs here as in [the introduction](#the-introductions-step). The cards show once the window has read the engines from the Host, and only where at least two engines run on this computer.
 
 | Dialog | The card that shows as picked at first | What a pick does |
 |---|---|---|
@@ -158,6 +158,7 @@ The browser half mounts the `gameEngines` Remote and registers the step, the row
 | [`src/client/EnginesRow.tsx`](src/client/EnginesRow.tsx) | The row in Settings › General |
 | [`src/client/EngineCards.tsx`](src/client/EngineCards.tsx) | The cards of the Create game project and Start developing dialogs |
 | [`src/client/EngineStatus.tsx`](src/client/EngineStatus.tsx) | An engine's state, its links, its retry, and the acceptance of its license |
+| [`src/client/EngineIcon.tsx`](src/client/EngineIcon.tsx) | The engines' logos, and Epic's trademark notice |
 | [`src/client/locales.ts`](src/client/locales.ts) | `gameEngines` dictionaries in eight languages |
 
 </details>

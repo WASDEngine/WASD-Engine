@@ -387,6 +387,17 @@ describe('the engine of a project that the user creates', () => {
     expect(install).toHaveBeenCalledExactlyOnceWith('godot')
   })
 
+  it('shows each engine\'s logo, with Epic\'s trademark notice under the cards', () => {
+    const { container } = create(chosen(['godot']))
+    const [godot, unreal] = [...container.querySelectorAll('[data-engine] img')].map(logo => logo.getAttribute('src') ?? '')
+    // The test bundle inlines the small SVG file, whose comment names the logo.
+    expect(atob(godot?.replace('data:image/svg+xml;base64,', '') ?? '')).toContain('the Godot Engine logo')
+    expect(unreal).toMatch(/unreal-engine\.png$/u)
+    // The cards' names say which engine they stand for.
+    expect(screen.queryAllByRole('img')).toEqual([])
+    expect(container.querySelector('p[lang="en"]')?.textContent).toBe(en['unreal.notice'])
+  })
+
   it('is locked while the project is created', () => {
     create(chosen(['godot']), { busy: true })
     expect(engineCards().map(card => card[3])).toEqual([true, true])

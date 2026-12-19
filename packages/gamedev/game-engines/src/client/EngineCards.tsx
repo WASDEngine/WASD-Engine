@@ -1,9 +1,10 @@
 /**
  * The choice of a new game's engine in the dialogs for a new game: Create a game project (`workspace.game-project.engine`
  * of `ui-workspace`) and Start developing (`game-mcp.start.engine` of `ui-game-mcp`). A card for each engine that this
- * computer runs says how far the engine is installed, and picking one that is missing installs it at once. Under the
- * cards stands what only the user can do for the picked engine, such as installing it from its maker or accepting its
- * license. Nothing shows while there is no choice, before the Host's first view and where fewer than two engines run.
+ * computer runs shows its logo and says how far it is installed, and picking one that is missing installs it at once.
+ * Under the cards stands what only the user can do for the picked engine, such as installing it from its maker or
+ * accepting its license, then the trademark notice that the logo of Unreal Engine calls for. Nothing shows while there is
+ * no choice, before the Host's first view and where fewer than two engines run.
  */
 import { useCallback, useId, useRef, useState } from 'react'
 import { IconCheckOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -12,6 +13,7 @@ import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-cli
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import type { GameEngineId, GameEngineView } from '../types.ts'
+import { EngineIcon, TrademarkNotice } from './EngineIcon.tsx'
 import { EngineStatus, engineStatusText, type EngineStatusProps } from './EngineStatus.tsx'
 import type { EnginesInjected } from './EnginesStep.tsx'
 import type { GameEnginesUiKey, NS } from './locales.ts'
@@ -129,8 +131,11 @@ function EngineCards({ snapshot, selected, disabled, failed, missing, choose, in
         return <label key={engine.id} className={css.card} data-engine={engine.id} data-selected={picked || undefined}>
           <input type="radio" className={css.radio} name={id} checked={picked} onChange={() => { choose(engine) }}
             aria-labelledby={`${card}-name`} aria-describedby={`${card}-state`} />
-          <span id={`${card}-name`} className={css.name}>{t(`${engine.id}.title`)}</span>
-          <span id={`${card}-state`} className={css.state}>{cardText(engine, picked ? missing : 'status.notInstalled', t)}</span>
+          <EngineIcon engine={engine.id} />
+          <span className={css.text}>
+            <span id={`${card}-name`} className={css.name}>{t(`${engine.id}.title`)}</span>
+            <span id={`${card}-state`} className={css.state}>{cardText(engine, picked ? missing : 'status.notInstalled', t)}</span>
+          </span>
           <span className={css.check} aria-hidden="true"><IconCheckOutlineRegular size={12} /></span>
         </label>
       })}
@@ -139,5 +144,6 @@ function EngineCards({ snapshot, selected, disabled, failed, missing, choose, in
       <EngineStatus engine={current} chosen refusal={refusal} install={install} accept={accept} t={t} />
     </div>}
     {failed === true && <p className={css.failed} role="alert">{t('save.failed')}</p>}
+    <TrademarkNotice engines={engines} className={css.notice} t={t} />
   </fieldset>
 }

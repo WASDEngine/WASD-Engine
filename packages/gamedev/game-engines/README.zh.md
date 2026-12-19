@@ -88,7 +88,7 @@ Unreal Engine 卡片显示 Epic 的黑色 Unreal Engine 图标，即 Epic [Brand
 <a id="the-engine-of-a-new-game"></a>
 ### 新游戏的引擎
 
-两个对话框在**游戏引擎**下以卡片显示各个引擎，由用户选一个：「创建游戏项目」对话框，通过其 slot `workspace.game-project.engine`；以及用户用其他智能体制作游戏时的[「开始开发」](../ui-game-mcp/README.zh.md#start-developing)对话框，通过 `game-mcp.start.engine`。卡片用几个词说明该引擎的安装情况：已安装的版本、未安装、正在进行的安装在做什么，或无法安装。卡片下方显示所选引擎还有哪些只有用户才能完成的事，如[各状态](#what-a-state-shows)所列。窗口从 Host 读到引擎后才显示卡片，并且只在这台电脑能运行至少两个引擎时显示。
+两个对话框在**游戏引擎**下以卡片显示各个引擎，由用户选一个：「创建游戏项目」对话框，通过其 slot `workspace.game-project.engine`；以及用户用其他智能体制作游戏时的[「开始开发」](../ui-game-mcp/README.zh.md#start-developing)对话框，通过 `game-mcp.start.engine`。卡片显示引擎的标志，并用几个词说明该引擎的安装情况：已安装的版本、未安装、正在进行的安装在做什么，或无法安装。卡片下方显示所选引擎还有哪些只有用户才能完成的事，如[各状态](#what-a-state-shows)所列；再往下是 Epic 的商标声明，它的标志在这里与在[引导](#the-introductions-step)中一样需要这份声明。窗口从 Host 读到引擎后才显示卡片，并且只在这台电脑能运行至少两个引擎时显示。
 
 | 对话框 | 最初显示为选中的卡片 | 选中引擎的作用 |
 |---|---|---|
@@ -158,6 +158,7 @@ Unreal Engine 卡片显示 Epic 的黑色 Unreal Engine 图标，即 Epic [Brand
 | [`src/client/EnginesRow.tsx`](src/client/EnginesRow.tsx) | 「设置 › 通用」中的行 |
 | [`src/client/EngineCards.tsx`](src/client/EngineCards.tsx) | 「创建游戏项目」与「开始开发」对话框的卡片 |
 | [`src/client/EngineStatus.tsx`](src/client/EngineStatus.tsx) | 引擎的状态、链接、重试，以及对其许可条款的接受 |
+| [`src/client/EngineIcon.tsx`](src/client/EngineIcon.tsx) | 引擎的标志，以及 Epic 的商标声明 |
 | [`src/client/locales.ts`](src/client/locales.ts) | 八种语言的 `gameEngines` 词典 |
 
 </details>

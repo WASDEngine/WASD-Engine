@@ -23,18 +23,18 @@
 .cards {
   clear: both;
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
   gap: 12px;
 }
 
-/* An engine's name and how far it is installed; the whole card is the radio button's label. */
+/* An engine's logo beside its name and how far it is installed; the whole card is the radio button's label. */
 .card {
   position: relative;
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  align-items: center;
+  gap: 10px;
   min-width: 0;
-  padding: 10px 38px 10px 12px;
+  padding: 9px 12px;
   border: 1px solid var(--dsw-alias-settings-card-stroke);
   border-radius: var(--dsw-radius-md);
   background: var(--dsw-alias-settings-card-fill);
@@ -75,7 +75,17 @@
   white-space: nowrap;
 }
 
+.text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+/* The check mark takes the end of the name's line. */
 .name {
+  padding-right: 26px;
   color: var(--dsw-alias-label-primary);
   font-size: 13px;
   font-weight: 500;
@@ -118,6 +128,14 @@
   color: var(--dsw-alias-state-error-primary);
   font-size: 12px;
   line-height: 18px;
+}
+
+/* Epic's trademark notice, as small as in the introduction. */
+.notice {
+  margin: 10px 0 0;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 10px;
+  line-height: 12px;
 }
 
 @media (prefers-reduced-motion: reduce) {
