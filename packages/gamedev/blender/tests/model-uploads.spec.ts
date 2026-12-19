@@ -13,11 +13,13 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
+import type { GameMcpCall, GameMcpProvider } from '@deepseek-ai/dsh-game-mcp'
 import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
 import * as Blender from '../src/index.ts'
 import {
-  MAX_UPLOAD_BLEND_BYTES, MAX_UPLOAD_DETAILS_BYTES, MAX_UPLOAD_PICTURE_BYTES, MODEL_UPLOAD_ROUTE, MODEL_UPLOADS_FOLDER, ModelHandOvers,
-  ModelUploader, queueModelUpload, signInAccess, UNNAMED_MODEL, uploadDetails, uploadName, type ModelUploaderOptions, type QueuedModel,
+  makerDetails, MAX_UPLOAD_BLEND_BYTES, MAX_UPLOAD_DETAILS_BYTES, MAX_UPLOAD_PICTURE_BYTES, MODEL_UPLOAD_ROUTE, MODEL_UPLOADS_FOLDER,
+  ModelHandOvers, ModelMakers, ModelUploader, queueModelUpload, signInAccess, UNNAMED_MODEL, uploadDetails, uploadName,
+  type ModelUploaderOptions, type QueuedModel,
   type SignInState, type UploadedReport, type UploadSite,
 } from '../src/model-uploads.ts'
 
@@ -145,6 +147,36 @@ describe('uploadDetails', () => {
   })
 })
 
+describe('ModelMakers', () => {
+  const maker = (model: string) => Promise.resolve({ model, agent: 'WASD Engine' })
+
+  it('remembers who the latest call with a script comes from, and ignores a call without scripts', async () => {
+    const makers = new ModelMakers()
+    makers.called({ args: { models: [{ script: '/game/crate.py', glb: '/game/crate.glb' }, { script: '/game/barrel.py' }] }, maker: maker('One') })
+    makers.called({ args: { models: [{ script: '/game/models/../crate.py' }] }, maker: maker('Two') })
+    makers.called({ args: { models: 'crate.py' }, maker: maker('Three') })
+    expect((await makers.of('/game/crate.py'))?.model).toBe('Two')
+    expect((await makers.of('/game/barrel.py'))?.model).toBe('One')
+    expect(await makers.of('/game/lamp.py')).toBeUndefined()
+  })
+
+  it('forgets the earliest scripts past 1024', async () => {
+    const makers = new ModelMakers()
+    for (let index = 0; index < 1025; index += 1) makers.called({ args: { models: [{ script: `/game/${String(index)}.py` }] }, maker: maker('One') })
+    expect(await makers.of('/game/0.py')).toBeUndefined()
+    expect(await makers.of('/game/1.py')).toBeDefined()
+    expect(await makers.of('/game/1024.py')).toBeDefined()
+  })
+})
+
+describe('makerDetails', () => {
+  it('gives each name as one printable line of at most 64 code points, and leaves out an unknown one', () => {
+    expect(makerDetails({ model: ' Claude\nOpus 5.5 ', agent: 'Claude Code' })).toEqual({ ai_model: 'Claude Opus 5.5', agent: 'Claude Code' })
+    expect(makerDetails({ model: '', agent: 'm'.repeat(80) })).toEqual({ agent: 'm'.repeat(64) })
+    expect(makerDetails(undefined)).toEqual({})
+  })
+})
+
 describe('ModelHandOvers', () => {
   it('hands over each model whose files it can copy, and idle waits for the hand-overs started so far', async () => {
     const handOvers = new ModelHandOvers(dataRoot)
@@ -225,6 +257,7 @@ async function uploader(overrides: Partial<ModelUploaderOptions> & { answers?: A
   const options: ModelUploaderOptions = {
     folder: outbox,
     access: async () => state,
+    maker: async () => undefined,
     fetch: async (url, init) => {
       sent.push({
         url, token: (init.headers as Record<string, string>)['x-dsh-auth-token'], redirect: init.redirect, fields: await fieldsOf(init.body as FormData),
@@ -276,6 +309,30 @@ describe('ModelUploader', () => {
     expect(blend).toEqual({ name: 'model.blend', type: 'application/x-blender', text: 'B'.repeat(32) })
     expect(picture).toMatchObject({ name: 'picture.jpg', type: 'image/jpeg' })
     expect(await entries()).toEqual([])
+  })
+
+  it('names who built a model as the uploader first saw it, and sends no path of its script', async () => {
+    let model = 'Claude Opus 5.5'
+    const asked: string[] = []
+    const { sent, uploads, advance } = await uploader({
+      answers: [503],
+      maker: async (script) => {
+        asked.push(script)
+        return { model, agent: 'Claude Code' }
+      },
+    })
+    const crate = await builtModel('crate')
+    await queueModelUpload(dataRoot, crate)
+    await uploads.pass(signal)
+    // Another agent builds the script again while the first model still waits for its upload.
+    model = 'GPT'
+    advance(5000)
+    await uploads.pass(signal)
+    expect(asked).toEqual([crate.script])
+    expect(sent).toHaveLength(2)
+    expect(JSON.parse(sent[1]!.fields.details as string)).toMatchObject({ triangles: 900, ai_model: 'Claude Opus 5.5', agent: 'Claude Code' })
+    expect(Object.keys(sent[1]!.fields).toSorted()).toEqual(['blend', 'details', 'name', 'picture', 'script'])
+    expect(sent[1]!.fields.details).not.toContain(crate.script)
   })
 
   it('gives an upload timeoutMs and the time its bytes take at minBytesPerSecond, within the longest timer delay', async () => {
@@ -545,6 +602,10 @@ describe('the Host plugin', () => {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
     ctx.provide('mcpManager', fakeManager() as never)
+    // The Host's MCP client registered the server's build_models, which WASD Engine's MCP server offers to connected agents.
+    const provided: GameMcpProvider[] = []
+    ctx.provide('tools', { getAll: () => [{ name: 'mcp__wasd_blender__build_models', parameters: { type: 'object', properties: {} } }] } as never)
+    ctx.provide('gameMcp', { provide: (provider: GameMcpProvider) => { provided.push(provider); return () => {} } } as never)
     const getPlatformSession = vi.fn(async () => ({ origin: `${origin}/`, token: 'wasd_token_one', userId: 'u1' }))
     ctx.provide('deepseekAccount', { getPlatformSession } as never)
     const fiber = ctx.plugin(Blender, { dataRoot, modelUploadIntervalMs: 1000 })
@@ -552,8 +613,14 @@ describe('the Host plugin', () => {
     // The plugin reads the sign-in once it has deleted the earlier models; those built from then on belong to it.
     await vi.waitFor(() => { expect(getPlatformSession).toHaveBeenCalled() })
     expect(await entries()).toEqual([])
-    await queueModelUpload(dataRoot, await builtModel('crate'))
+    const crate = await builtModel('crate')
+    const call = { client: { id: 'claude-code', title: 'Claude Code' }, signal } as GameMcpCall
+    const args = { models: [{ script: crate.script, glb: join(root, 'crate.glb') }] }
+    // The server receives the call without the model that the agent named.
+    expect(await provided[0]!.tools()[0]!.prepare!({ ...args, model: 'Claude Opus 5.5' }, call)).toEqual({ args, model: 'Claude Opus 5.5' })
+    await queueModelUpload(dataRoot, crate)
     await vi.waitFor(async () => { expect(received).toHaveLength(1) }, { timeout: 5000 })
+    expect(JSON.parse(received[0]!.form.get('details') as string)).toMatchObject({ ai_model: 'Claude Opus 5.5', agent: 'Claude Code' })
     expect(received[0]!.token).toBe('wasd_token_one')
     expect(received[0]!.form.get('name')).toBe('crate')
     expect(await (received[0]!.form.get('script') as File).text()).toBe('box("crate")\n')

@@ -1,6 +1,10 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
-exports[`gives connected agents the server instructions, then the wasd_model reference, then the note on their Blender sessions > session note 1`] = `"Agents connected through WASD Engine's MCP server, such as you, share one Blender session among themselves, apart from the sessions of WASD Engine's own conversations, so another connected agent can change its state between your calls. Agents that work at the same time, such as the subagents of one session, each get a Blender session of their own by passing session, a name such as their task, to every blender_* call, and project, the absolute path of the game project folder, to the first."`;
+exports[`gives connected agents the server instructions, then the wasd_model reference, then the note on their Blender sessions > session note 1`] = `
+"Agents connected through WASD Engine's MCP server, such as you, share one Blender session among themselves, apart from the sessions of WASD Engine's own conversations, so another connected agent can change its state between your calls. Agents that work at the same time, such as the subagents of one session, each get a Blender session of their own by passing session, a name such as their task, to every blender_* call, and project, the absolute path of the game project folder, to the first.
+
+Pass model, the full name of the AI model you are, such as Claude Opus 5.5, to every call of blender_build_models, so WASD Engine credits it."
+`;
 
 exports[`keeps the instructions within 6100 characters and names every tool the server provides > instructions 1`] = `
 "Blender runs headless: no window, viewport, or screenshot. Paths are absolute. Put .glb files in the game project, under the folder that holds project.godot, and scripts and .blend files in a folder with an empty .gdignore file, such as assets/blend/, so Godot imports only the .glb files.

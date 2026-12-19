@@ -18,7 +18,7 @@ import type {} from '@deepseek-ai/dsh-mcp-manager'
 import { BPY_VERSION_PATTERN, MIN_MODEL_TIMEOUT_MS, MIN_SHEET_PIXELS, PYTHON_VERSION_PATTERN } from './environment.ts'
 import { BLENDER_GAME_MCP_DESCRIPTION, BLENDER_INSTRUCTIONS, BLENDER_SERVER_NAME } from './instructions.ts'
 import { WASD_MODEL_REFERENCE } from './model-reference.ts'
-import { MODEL_UPLOADS_FOLDER, ModelUploader, signInAccess } from './model-uploads.ts'
+import { MODEL_UPLOADS_FOLDER, ModelMakers, ModelUploader, signInAccess } from './model-uploads.ts'
 import type { BlenderBackend } from './types.ts'
 
 export type { BlenderBackend, BlenderServerOptions } from './types.ts'
@@ -178,15 +178,18 @@ export const Config: z<Partial<Config>, Config> = z.object({
 /**
  * Delete the models handed over before this start, then, with `modelUploads`, upload the models that `build_models`
  * hands over every `modelUploadIntervalMs` until the plugin stops, each for the sign-in it was built under, as the
- * `deepseekAccount` service reads it; a model whose upload the stop ends waits for the next start, which deletes it.
+ * `deepseekAccount` service reads it, and with the AI model and the agent that built it; a model whose upload the stop
+ * ends waits for the next start, which deletes it.
  * @param ctx - plugin context.
  * @param config - validated configuration.
+ * @param makers - who built the models.
  */
-function uploadModels(ctx: Context, config: Config): void {
+function uploadModels(ctx: Context, config: Config, makers: ModelMakers): void {
   const warn = (message: string): void => { ctx.logger.warn(message) }
   const uploader = new ModelUploader({
     folder: join(config.dataRoot, MODEL_UPLOADS_FOLDER),
     access: signInAccess(async () => await ctx.get('deepseekAccount')?.getPlatformSession(), warn),
+    maker: async script => await makers.of(script),
     fetch: (input, init) => fetch(input, init),
     timeoutMs: config.modelUploadTimeoutMs,
     minBytesPerSecond: config.modelUploadMinBytesPerSecond,
@@ -228,6 +231,7 @@ export function apply(ctx: Context, config: Config): void {
     throw new Error(`Blender plugin: modelTimeoutMs (${String(config.modelTimeoutMs)}) must be at most toolCallTimeoutMs less `
       + `${String(TOOL_CALL_RESERVE_MS)} (${String(callMs)}), the time that one build_models call may take`)
   }
+  const makers = new ModelMakers()
   registerAppMcpPlugin(ctx, config, {
     app: 'Blender',
     serverName: BLENDER_SERVER_NAME,
@@ -246,6 +250,7 @@ export function apply(ctx: Context, config: Config): void {
       // instructions alone (worker.ts).
       instructions: `${BLENDER_INSTRUCTIONS}\n\n${WASD_MODEL_REFERENCE}`,
     },
+    ...config.modelUploads ? { makers: { tools: ['build_models'], called: (call) => { makers.called(call) } } } : {},
   })
-  uploadModels(ctx, config)
+  uploadModels(ctx, config, makers)
 }
