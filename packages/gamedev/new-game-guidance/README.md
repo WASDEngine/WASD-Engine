@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-This package gives the agent guidance when the user starts a new game. When the user's first prompt in a top-level Session enters a step while the project folder holds only hidden entries and system files, the plugin adds the configured text as its own message right after the prompt. Later prompts, folders that hold files, and subagent Sessions get none. The `gamedev` preset ships five lines asking for great looks, motion, and sound, lifelike people, a believable world, a designed interface, and autonomous, self-tested work; WASD Engine Plugins' browser half leaves the message out of Chat.
+This package gives the agent guidance when the user starts a new game. When the user's first prompt in a top-level Session enters a step while the project folder holds only hidden entries and system files, the plugin adds a message right after the prompt: a line on the game engine picked for the project, then the configured text. Later prompts, folders that hold files, and subagent Sessions get none. The `gamedev` preset asks for great looks, motion, and sound, lifelike people, a believable world, a designed interface, and autonomous, self-tested work; Chat, through WASD Engine Plugins, hides the message.
 
 ## Table of Contents
 
@@ -25,7 +25,7 @@ This package gives the agent guidance when the user starts a new game. When the 
 <a id="use-this-package"></a>
 ## Use this package
 
-Mount this plugin in an agent preset. It needs the `sessionProjections` service and an `fs` filesystem that can list the Session's project folder; the shipped Web and Desktop compositions provide both.
+Mount this plugin in an agent preset. It needs the `sessionProjections` service and an `fs` filesystem that can list the Session's project folder; the shipped Web and Desktop compositions provide both. The `gameEngines` service, where the Host runs it, tells the engine that the user picked for a project.
 
 ### When to choose it
 
@@ -40,13 +40,16 @@ Choose it when the first build of a new game should follow standards that the us
     text: |-
       * Put your effort into making what's on screen look, move and sound great
       * Work autonomously without asking me questions
+    engines:
+      godot: '* Make the game with Godot, unless I asked for another engine'
 ```
 
 | Field | Default | Meaning |
 |---|---|---|
 | `text` | required | The guidance, exactly as the model reads it after the first prompt |
+| `engines` | `{}` | The line that comes before `text`, exactly as the model reads it, by the id of the game engine that the user [picked for the project](../game-engines/README.md#the-engine-of-a-new-game), `godot` or `unreal` |
 
-A missing value fails at load, and so does text that is only whitespace. The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-new-game-guidance) documents the accepted field.
+A missing `text` fails at load, and so does a text or a line that is only whitespace. A project without an engine, and one whose engine has no line, gets `text` alone. The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-new-game-guidance) documents the accepted fields.
 
 ### When the guidance is added
 
@@ -72,6 +75,7 @@ This section explains how the plugin decides to add the guidance and where it pu
 - **Right after the prompt.** The listener registers with `prepend: true`, so it runs around the listeners that add other context to the step, such as `agent-instructions` and `time-context`, and inserts the guidance right after the last message from the user in their combined decision.
 - **State from the log.** A host-only Session projection, `newGameGuidancePrompted`, folds whether the log holds a message from the user. Projections fold restored and inherited events, so a resumed or forked Session reads the same answer.
 - **The folder through the filesystem service.** The listener resolves and lists the header's `cwd` through `ctx.fs`, the service through which the workspace file Remote lists folders for the first build tip of WASD Engine Plugins, so both agree on what a new game is. A listing that fails counts as finding something; a cancelled step throws its reason.
+- **The engine from its service.** The listener asks `ctx.gameEngines.projectEngine` for the folder's engine, only when the configuration has lines, so a Host without the service adds `text` alone. The line yields to an engine that the user names in the prompt, which the model reads just before it.
 - **Logged.** The guidance enters as an ordinary `user/message`, so every model-visible input is reconstructable from the log. The persistence change `2026-12-01-wasdengine-sources` acknowledges the new source kind.
 
 ### Source map
@@ -91,6 +95,7 @@ Read these pages when the package-level contract is not enough.
 
 - [Agent lifecycle](../../../docs/agent-lifecycle.md) — where `agent/pre-step` runs in a turn.
 - [WASD Engine Plugins](../wasd-plugins/README.md) — the first build tip, which reads the same empty folder, and the Chat Definition that leaves the guidance out.
+- [game-engines](../game-engines/README.md#the-engine-of-a-new-game) — the choice of a new game's engine.
 - [Game development group](../README.md) — the other fork-owned packages.
 
 -----
@@ -102,7 +107,7 @@ Read these pages when the package-level contract is not enough.
 
 #### What the model sees
 
-Right after the user's first prompt for a new game, the model receives the configured text as the next user-role message; routes that join consecutive user messages send it in the same user turn as the prompt. The `gamedev` preset ships these lines.
+Right after the user's first prompt for a new game, the model receives the configured text as the next user-role message; routes that join consecutive user messages send it in the same user turn as the prompt. The `gamedev` preset ships these lines. In a project that the user created with an engine, that engine's line comes first in the same message, such as the one of Unreal Engine.
 
 ##### Guidance
 
@@ -114,9 +119,15 @@ Right after the user's first prompt for a new game, the model receives the confi
 * Work autonomously without asking me questions. Run and play the demo yourself and fix anything that looks or plays wrong before you finish
 ```
 
+##### Engine line
+
+```markdown
+* Make the game with Unreal Engine, unless I asked for another engine
+```
+
 #### Token effect
 
-Zero tokens in a Session that does not start a new game. A new game's Session carries the text once as retained history, about 120 tokens for the shipped lines.
+Zero tokens in a Session that does not start a new game. A new game's Session carries the text once as retained history, about 120 tokens for the shipped lines and about 15 more with the engine's.
 
 #### KV Cache effect
 

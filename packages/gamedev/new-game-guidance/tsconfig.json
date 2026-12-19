@@ -28,6 +28,9 @@
     },
     {
       "path": "../../llm/llm"
+    },
+    {
+      "path": "../game-engines/tsconfig.host.json"
     }
   ]
 }

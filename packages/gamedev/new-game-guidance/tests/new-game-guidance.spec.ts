@@ -2,9 +2,9 @@
  * The new game guidance plugin in a composition with the real Agent loop, session projections, and the local
  * filesystem, driven by a scripted model: the user's first prompt in a Session whose project folder holds only hidden
  * entries and system files is followed by the guidance, as its own logged message right after the prompt and ahead of
- * context that other listeners add; later prompts, folders that hold files or cannot be listed, Sessions without a
- * folder, subagent Sessions, turns that no message from the user starts, rejected steps, and an unloaded plugin get
- * none.
+ * context that other listeners add, and led by the line of the engine that the user picked for the project; later
+ * prompts, folders that hold files or cannot be listed, Sessions without a folder, subagent Sessions, turns that no
+ * message from the user starts, rejected steps, and an unloaded plugin get none.
  */
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -14,10 +14,11 @@ import type { Agent, PreStepDecision } from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 import FsLocal from '@deepseek-ai/dsh-fs-local'
+import type { GameEngineId } from '@deepseek-ai/dsh-game-engines'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { ContextFormed, GenerateOptions, MessageSource } from '@deepseek-ai/dsh-llm'
 import { SessionId, type SessionEvent } from '@deepseek-ai/dsh-session'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { MockAdapter, textResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
 import * as NewGameGuidance from '../src/index.ts'
 
@@ -65,16 +66,17 @@ function newGameFolder(name = 'new-game'): Promise<string> {
 /**
  * Boot the real loop spine, the local filesystem, and the plugin under test.
  * @param before - registers listeners and plugins that load before the plugin.
+ * @param engines - the plugin's line for each game engine.
  * @returns the booted context.
  */
-async function compose(before?: (context: Context) => void | Promise<void>): Promise<Context> {
+async function compose(before?: (context: Context) => void | Promise<void>, engines?: Record<string, string>): Promise<Context> {
   const created = new Context()
   ctx = created
   await mountAgentLoopTestDependencies(created)
   await created.plugin(FsLocal)
   await created.plugin(AgentLoop, { agents: [] })
   await before?.(created)
-  await created.plugin(NewGameGuidance, { text: GUIDANCE })
+  await created.plugin(NewGameGuidance, { text: GUIDANCE, ...engines === undefined ? {} : { engines } })
   return created
 }
 
@@ -166,6 +168,33 @@ describe('the first prompt for a new game', () => {
     await send(agent, 'Make a racing game.')
 
     expect(requestTexts(adapter.requests[0])).toEqual(['Make a racing game.', GUIDANCE, 'instructions', 'clock'])
+  })
+
+  it('is followed by the line of the engine that the user picked for the project, then the guidance', async () => {
+    const picks = new Map<string, GameEngineId>()
+    const projectEngine = vi.fn(async (folder: string) => picks.get(folder))
+    const context = await compose((composing) => {
+      composing.provide('gameEngines', { projectEngine } as never)
+    }, { unreal: '* Make the game with Unreal Engine' })
+    const ask = async (id: string, engine?: GameEngineId): Promise<string[]> => {
+      const folder = await newGameFolder(id)
+      if (engine !== undefined) picks.set(folder, engine)
+      const { agent, adapter } = await startAgent(context, id, folder, ['Here is your racing game.'])
+      await send(agent, 'Make a racing game.')
+      expect(projectEngine).toHaveBeenLastCalledWith(folder)
+      return requestTexts(adapter.requests[0])
+    }
+    expect(await ask('picked', 'unreal')).toEqual(['Make a racing game.', `* Make the game with Unreal Engine\n${GUIDANCE}`])
+    expect(await ask('unpicked')).toEqual(['Make a racing game.', GUIDANCE])
+    // The deployment has no line for this engine.
+    expect(await ask('unnamed', 'godot')).toEqual(['Make a racing game.', GUIDANCE])
+  })
+
+  it('is followed by the guidance alone in a Host without the choice of engines', async () => {
+    const context = await compose(undefined, { unreal: '* Make the game with Unreal Engine' })
+    const { agent, adapter } = await startAgent(context, 'engineless', await newGameFolder(), ['Here is your racing game.'])
+    await send(agent, 'Make a racing game.')
+    expect(requestTexts(adapter.requests[0])).toEqual(['Make a racing game.', GUIDANCE])
   })
 
   it('waits for the user when another producer starts the Session\'s first turn', async () => {
@@ -260,12 +289,17 @@ describe('Sessions that get no guidance', () => {
 
 describe('configuration', () => {
   it('rejects guidance that is only whitespace when applied directly', async () => {
-    await expect(NewGameGuidance.apply(new Context(), { text: ' \n\t' }))
+    await expect(NewGameGuidance.apply(new Context(), { text: ' \n\t', engines: {} }))
       .rejects.toThrow('new-game-guidance: text must not be blank')
+  })
+
+  it('rejects an engine\'s line that is only whitespace when applied directly', async () => {
+    await expect(NewGameGuidance.apply(new Context(), { text: GUIDANCE, engines: { godot: '* Make the game with Godot', unreal: ' ' } }))
+      .rejects.toThrow('new-game-guidance: engines.unreal must not be blank')
   })
 
   it('requires the deployment to choose the guidance', () => {
     expect(() => NewGameGuidance.Config({} as NewGameGuidance.Config)).toThrow()
-    expect(NewGameGuidance.Config({ text: GUIDANCE })).toEqual({ text: GUIDANCE })
+    expect(NewGameGuidance.Config({ text: GUIDANCE })).toEqual({ text: GUIDANCE, engines: {} })
   })
 })

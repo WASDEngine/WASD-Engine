@@ -1,8 +1,8 @@
 /**
  * The prompts of a game project's tile. Start developing's choices: the cameras and art styles follow the dimension, a
- * new dimension keeps only the choices it offers too, and the prompt is the locale's sentence with the chosen basics in
- * it, without the gaps of the basics left out, cut off where the user goes on. Keep developing's prompt continues the
- * game by its name and is cut off where the user says what to make next.
+ * new dimension keeps only the choices it offers too, and the prompt is the locale's sentence with the game's engine and
+ * the chosen basics in it, without the gaps of what is left out, cut off where the user goes on. Keep developing's prompt
+ * continues the game by its name and is cut off where the user says what to make next.
  */
 import { expect, it } from 'vitest'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
@@ -18,10 +18,11 @@ const project = { title: 'Dungeon Crawler Demo', projectDir: '/Users/me/Document
 /**
  * The sentence of the prompt for a choice, as the user copies it.
  * @param choice - the choice, or `advanced`.
+ * @param engine - the engine that the user picked for the game.
  * @returns the sentence.
  */
-function sentence(choice: StartChoice | 'advanced'): string {
-  return startPrompt(t, project, choice).sentence.map(part => part.text).join('')
+function sentence(choice: StartChoice | 'advanced', engine?: string): string {
+  return startPrompt(t, project, engine, choice).sentence.map(part => part.text).join('')
 }
 
 it('offers first-person and third-person only in 3D, isometric only in 2.5D, and each dimension\'s art styles', () => {
@@ -64,11 +65,20 @@ it('writes the chosen basics into the sentence, leaving out the ones not chosen,
   expect(sentence({ dimension: '2d', camera: 'firstPerson' })).toBe('Create my Dungeon Crawler Demo as a 2D game, where the player ')
 })
 
-it('marks the game\'s name and each run of chosen basics, between the locale\'s own words', () => {
-  const prompt = startPrompt(t, project, { dimension: '3d', camera: 'thirdPerson', style: 'realistic' })
+it('names the engine that the user picked for the game, and none that the copy does not know', () => {
+  expect(sentence({}, 'godot')).toBe('Create my Dungeon Crawler Demo in Godot as a game, where the player ')
+  expect(sentence({ dimension: '3d', style: 'realistic' }, 'unreal'))
+    .toBe('Create my Dungeon Crawler Demo in Unreal Engine as a 3D game in a realistic style, where the player ')
+  expect(sentence('advanced', 'unreal')).toBe('Create my Dungeon Crawler Demo in Unreal Engine as a ')
+  expect(sentence({}, 'unity')).toBe('Create my Dungeon Crawler Demo as a game, where the player ')
+})
+
+it('marks the game\'s name, its engine, and each run of chosen basics, between the locale\'s own words', () => {
+  const prompt = startPrompt(t, project, 'unreal', { dimension: '3d', camera: 'thirdPerson', style: 'realistic' })
   expect(prompt.sentence).toEqual([
     { kind: 'text', text: 'Create my ' },
     { kind: 'name', text: 'Dungeon Crawler Demo' },
+    { kind: 'choice', text: ' in Unreal Engine' },
     { kind: 'text', text: ' as a ' },
     { kind: 'choice', text: '3D third-person' },
     { kind: 'text', text: ' game' },
@@ -80,7 +90,7 @@ it('marks the game\'s name and each run of chosen basics, between the locale\'s 
 })
 
 it('leaves the whole game to the user in Advanced', () => {
-  const prompt = startPrompt(t, project, 'advanced')
+  const prompt = startPrompt(t, project, undefined, 'advanced')
   expect(prompt.sentence).toEqual([
     { kind: 'text', text: 'Create my ' },
     { kind: 'name', text: 'Dungeon Crawler Demo' },
@@ -89,25 +99,33 @@ it('leaves the whole game to the user in Advanced', () => {
   expect(promptText(prompt)).toBe(`${prompt.tools}\n\nCreate my Dungeon Crawler Demo as a `)
 })
 
-it('writes every locale\'s sentence with the name, each basic, and no doubled spaces', () => {
+/** The engines that a prompt can name, and what it calls them in every language; undefined for a game without a pick. */
+const ENGINES = [[undefined, ''], ['godot', 'Godot'], ['unreal', 'Unreal Engine']] as const
+
+it('writes every locale\'s sentence with the name, the engine, each basic, and no doubled spaces', () => {
   for (const dictionary of [zh, ja, es, fr, de, ru, pt]) {
     const translate = makeTranslate(dictionary)
-    for (const dimension of START_DIMENSIONS) {
-      for (const camera of [undefined, ...camerasOf(dimension)]) {
-        for (const style of [undefined, ...stylesOf(dimension)]) {
-          const choice: StartChoice = { dimension, ...camera === undefined ? {} : { camera }, ...style === undefined ? {} : { style } }
-          const prompt = startPrompt(translate, project, choice)
-          const text = prompt.sentence.map(part => part.text).join('')
-          expect(text).toContain(project.title)
-          expect(text).not.toMatch(/ {2}|\u0001|\u0002|\{|\}/u)
-          expect(prompt.sentence.filter(part => part.kind === 'choice').map(part => part.text).join('')).toContain(
-            translate(`start.prompt.dimension.${dimension}`).trim(),
-          )
-          expect(prompt.tools).toContain(project.projectDir)
+    for (const [engine, title] of ENGINES) {
+      for (const dimension of START_DIMENSIONS) {
+        for (const camera of [undefined, ...camerasOf(dimension)]) {
+          for (const style of [undefined, ...stylesOf(dimension)]) {
+            const choice: StartChoice = { dimension, ...camera === undefined ? {} : { camera }, ...style === undefined ? {} : { style } }
+            const prompt = startPrompt(translate, project, engine, choice)
+            const text = prompt.sentence.map(part => part.text).join('')
+            expect(text).toContain(project.title)
+            expect(text).not.toMatch(/ {2}|\u0001|\u0002|\{|\}/u)
+            const choices = prompt.sentence.filter(part => part.kind === 'choice').map(part => part.text).join('')
+            expect(choices).toContain(translate(`start.prompt.dimension.${dimension}`).trim())
+            expect(choices).toContain(title)
+            expect(prompt.tools).toContain(project.projectDir)
+          }
         }
       }
+      const advanced = startPrompt(translate, project, engine, 'advanced').sentence.map(part => part.text).join('')
+      expect(advanced).toContain(project.title)
+      expect(advanced).toContain(title)
+      expect(advanced).not.toMatch(/ {2}|\u0001|\u0002|\{|\}/u)
     }
-    expect(startPrompt(translate, project, 'advanced').sentence.map(part => part.text).join('')).toContain(project.title)
   }
 })
 
@@ -118,7 +136,7 @@ it('continues the game by its name in Keep developing, and stops where the user 
     { kind: 'name', text: 'Dungeon Crawler Demo' },
     { kind: 'text', text: '. Look at what the game has so far and keep to its style, then ' },
   ])
-  expect(promptText(prompt)).toBe(`${startPrompt(t, project, {}).tools}\n\n`
+  expect(promptText(prompt)).toBe(`${startPrompt(t, project, undefined, {}).tools}\n\n`
     + 'Keep developing my Dungeon Crawler Demo. Look at what the game has so far and keep to its style, then ')
   for (const dictionary of [zh, ja, es, fr, de, ru, pt]) {
     const translated = keepPrompt(makeTranslate(dictionary), project)

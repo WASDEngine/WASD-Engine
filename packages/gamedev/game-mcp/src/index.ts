@@ -16,7 +16,8 @@
  * is used up, a failed call of a tool that spends it tells the agent why and gives the page that gets more
  * (`free-plan.ts`). The `gameMcp`
  * Remote streams the endpoint, the setup prompt, and the agents seen to the window and tells it whether a game
- * project's folder holds a game yet (`projectState`), the `game-mcp/reveal` event asks the window to show a Session, the
+ * project's folder holds a game yet and, as a `game-mcp/project-engine` listener answers, which engine the user picked
+ * for it (`projectState`), the `game-mcp/reveal` event asks the window to show a Session, the
  * `game-mcp/tool-result` event reports each finished call of a provider tool, and the `game-mcp/project-created` event
  * reports each game project an agent created. Both events carry the AI model the agent named in the call, when the tool
  * takes one. `activity` collects the `game-mcp/activity` waterfall, whose server entry counts the tool calls that run
@@ -53,7 +54,7 @@ import { authInfoFor, createGameMcpHandler } from './server.ts'
 import { ExternalSessions } from './sessions.ts'
 import { systemTemporaryFolders } from './temporary-folders.ts'
 import { authorizes, carriesToken, isChallenge, loadToken, renewToken, tokenProof } from './token.ts'
-import type { GameMcpClientView, GameMcpServerState, GameMcpView, GameProjectState } from './types.ts'
+import type { GameMcpClientView, GameMcpServerState, GameMcpView, GameProjectView } from './types.ts'
 
 export type * from './types.ts'
 export type * from './provider.ts'
@@ -317,17 +318,20 @@ export default class GameMcpServer extends TypertRemoteService {
 
   /**
    * Read whether a game project's folder holds a game yet, for the window's projects view, which offers Start developing
-   * for a project whose folder holds only hidden entries, such as Git's folder.
+   * for a project whose folder holds only hidden entries, such as Git's folder, and which engine the user picked for it.
    * @param projectDir - absolute project folder.
    * @param signal - cancellation.
-   * @returns `empty` while the folder holds only hidden entries or Windows' `Thumbs.db` and `desktop.ini`, `started`
-   *   once it holds anything else, and `unreadable` for a folder that is gone, is not a folder, or may not be read.
+   * @returns the state, `empty` while the folder holds only hidden entries or Windows' `Thumbs.db` and `desktop.ini`,
+   *   `started` once it holds anything else, and `unreadable` for a folder that is gone, is not a folder, or may not be
+   *   read; with the engine that the `game-mcp/project-engine` listeners name.
    * @throws `gateway/bad-request` when `projectDir` is not an absolute path.
    */
   @Remote
-  async projectState(projectDir: string, signal: AbortSignal): Promise<GameProjectState> {
+  async projectState(projectDir: string, signal: AbortSignal): Promise<GameProjectView> {
     if (!isAbsolute(projectDir)) throw new RemoteError('gateway/bad-request', 'projectDir must be an absolute path.', {})
-    return readProjectState(projectDir, signal)
+    const state = await readProjectState(projectDir, signal)
+    const engine = await this.ctx.serial('game-mcp/project-engine', projectDir)
+    return { state, ...engine === undefined ? {} : { engine } }
   }
 
   private view(): GameMcpView {

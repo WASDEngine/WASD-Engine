@@ -75,7 +75,7 @@ export type {
   WorkspacePickerInjected, WorkspacePickerInput, WorkspacePickerProps,
 } from './contract/slots.ts'
 export type { WorkspaceKey } from './locales.ts'
-export type { GameProjectActionsOwner } from './wasdengine/game-project.tsx'
+export type { GameProjectActionsOwner, GameProjectEngineOwner } from './wasdengine/game-project.tsx'
 
 /** Localized follow-up text for the existing archive notice. */
 export interface ArchiveNotice {
@@ -111,6 +111,13 @@ declare module '@deepseek-ai/cordis' {
      * @mode emit
      */
     'workspace/game-project-request'(): void
+    /**
+     * WASD Engine: ask which engine the Create game project dialog shows for the new game while the user picked none in
+     * it, so that the project gets the engine the user saw. The plugin that fills `workspace.game-project.engine` answers.
+     * @mode bail
+     * @returns the engine's id, such as `godot`, or undefined while the dialog shows no choice of engines.
+     */
+    'workspace/game-project-engine'(): string | undefined
     /**
      * Announce the Sessions one Workspace archive action archived. The action's own notice reports
      * only the count; listeners own any per-Session follow-up and report failures through

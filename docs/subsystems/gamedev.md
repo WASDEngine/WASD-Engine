@@ -90,7 +90,7 @@ stdout of sclang  <token> END <id> {"ok": false, "error": {"type": "<error class
 <a id="game-engines"></a>
 ## Game engines
 
-The app ships no game engine. `ctx.gameEngines`, the service that [`@deepseek-ai/dsh-game-engines`](../../packages/gamedev/game-engines/README.md) exports by default, saves whether the user builds games with Godot, Unreal Engine, or both, as chosen in the Desktop introduction or in Settings › General. The plugin of each engine registers how its engine installs with `ctx.gameEngines.provide`; the service has the chosen engines that are missing installed and shows the user how far each one is. An engine whose view names a license, as WASD Engine's own build of Unreal Engine does, installs only after the user accepted it through the owner-only `gameEngines/acceptTerms` Remote, which the provider's `accept` records. A plugin gives agents its tools while `ctx.gameEngines.offers` answers true for its engine, which it asks when it starts and at each `game-engines/changed` event: for a chosen engine, and for Godot also before the user chose. In a Host without the service, agents get the Godot tools.
+The app ships no game engine. `ctx.gameEngines`, the service that [`@deepseek-ai/dsh-game-engines`](../../packages/gamedev/game-engines/README.md) exports by default, saves whether the user builds games with Godot, Unreal Engine, or both, as chosen in the Desktop introduction or in Settings › General. The user also picks one engine for each new game, which installs it when it is missing and adds it to the choice, and the project keeps the pick, from which the agent and the Game tab know the engine before the game has files ([the engine of a new game](../../packages/gamedev/game-engines/README.md#the-engine-of-a-new-game)). The plugin of each engine registers how its engine installs with `ctx.gameEngines.provide`; the service has the chosen engines that are missing installed and shows the user how far each one is. An engine whose view names a license, as WASD Engine's own build of Unreal Engine does, installs only after the user accepted it through the owner-only `gameEngines/acceptTerms` Remote, which the provider's `accept` records. A plugin gives agents its tools while `ctx.gameEngines.offers` answers true for its engine, which it asks when it starts and at each `game-engines/changed` event: for a chosen engine, and for Godot also before the user chose. In a Host without the service, agents get the Godot tools.
 
 The games of every engine are runs of `ctx.godot`. The plugin of another engine registers with `ctx.godot.registerEngine`, and the [run lifecycle](#run-lifecycle), the [harness protocol](#harness-protocol), the [process limits](#process-limits), the [frame stream](#frame-stream), and the [Game tab](#game-tab) then apply to its games. Only the start and the stream's settings differ: the plugin's `open` names the project, the map, the picture size, and, where it wants its own, the frames per second and the width of the frame stream, its `prepare` gets the game ready in place of Godot's import step, and its `argv` is the command line, which hands the port and the token to the harness inside the game. The [Godot README](../../packages/gamedev/godot/README.md#other-engines) describes these members and how a Session's folder decides its engine.
 
@@ -723,6 +723,25 @@ offers(id: GameEngineId): boolean
 @Remote async choose(engines: GameEngineId[]): Promise<void>
 
 /**
+ * Make a project's game with the engine that the user picked for it: the project keeps the pick, and the engine joins
+ * the ones the user builds games with, so agents get its tools and it installs when it is missing.
+ * @param projectDir - absolute folder of the project.
+ * @param engine - the engine.
+ * @returns once the pick is saved; the engine's view reports how the installation goes.
+ * @throws {RemoteError} `gateway/bad-request` when `projectDir` is not an absolute path, and the codes of
+ *   {@link choose} when the engine joins the choice.
+ */
+@Remote async pickForProject(projectDir: string, engine: GameEngineId): Promise<void>
+
+/**
+ * The engine that the user picked for a project, which tells the engine of a game that has no files yet.
+ * @param folder - absolute project folder, or the Git worktree of one of the project's Sessions.
+ * @returns the engine, or undefined when the user picked none or stopped building games with it, so that agents have
+ *   no tools for it.
+ */
+async projectEngine(folder: string): Promise<GameEngineId | undefined>
+
+/**
  * Install an engine, or join its running installation, such as again after one failed.
  * @param id - the engine.
  * @param signal - ends this wait; the installation continues.
@@ -788,14 +807,15 @@ async activity(): Promise<readonly GameActivity[]>
 
 /**
  * Read whether a game project's folder holds a game yet, for the window's projects view, which offers Start developing
- * for a project whose folder holds only hidden entries, such as Git's folder.
+ * for a project whose folder holds only hidden entries, such as Git's folder, and which engine the user picked for it.
  * @param projectDir - absolute project folder.
  * @param signal - cancellation.
- * @returns `empty` while the folder holds only hidden entries or Windows' `Thumbs.db` and `desktop.ini`, `started`
- *   once it holds anything else, and `unreadable` for a folder that is gone, is not a folder, or may not be read.
+ * @returns the state, `empty` while the folder holds only hidden entries or Windows' `Thumbs.db` and `desktop.ini`,
+ *   `started` once it holds anything else, and `unreadable` for a folder that is gone, is not a folder, or may not be
+ *   read; with the engine that the `game-mcp/project-engine` listeners name.
  * @throws `gateway/bad-request` when `projectDir` is not an absolute path.
  */
-@Remote async projectState(projectDir: string, signal: AbortSignal): Promise<GameProjectState>
+@Remote async projectState(projectDir: string, signal: AbortSignal): Promise<GameProjectView>
 ```
 
 Source: [`packages/gamedev/game-mcp/src/index.ts`](../../packages/gamedev/game-mcp/src/index.ts)
@@ -1536,6 +1556,25 @@ A connected agent's `create_game_project` created a game project, before the age
  * @param created - the calling agent, the new folder, and the model the agent named.
  */
 'game-mcp/project-created'(created: GameMcpProjectCreated): void
+```
+
+Source: [`packages/gamedev/game-mcp/src/provider.ts`](../../packages/gamedev/game-mcp/src/provider.ts)
+
+<a id="game-mcpproject-engine--serial"></a>
+
+#### `game-mcp/project-engine` — serial
+
+Ask which game engine the user picked for a game project, which the window shows when the user starts to develop the game. The first listener that knows it answers.
+
+```ts cordis-catalog
+/**
+ * Ask which game engine the user picked for a game project, which the window shows when the user starts to develop
+ * the game. The first listener that knows it answers.
+ * @mode serial
+ * @param projectDir - absolute project folder.
+ * @returns the engine's id, such as `unreal`, or undefined when the listener knows of no pick.
+ */
+'game-mcp/project-engine'(projectDir: string): Promise<string | undefined>
 ```
 
 Source: [`packages/gamedev/game-mcp/src/provider.ts`](../../packages/gamedev/game-mcp/src/provider.ts)

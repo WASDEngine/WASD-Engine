@@ -235,6 +235,11 @@ export interface GameProjectCreateRequest {
   readonly name: string
   /** Fully qualified parent folder; created when missing. */
   readonly directory: string
+  /**
+   * Id of the game engine that the user picked for the game, such as `unreal`, which the Host's game plugins read from
+   * `workspace/game-project-created`; absent when the user was not asked.
+   */
+  readonly engine?: string
 }
 
 /** The registered game project. */

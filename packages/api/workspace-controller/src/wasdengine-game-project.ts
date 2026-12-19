@@ -81,9 +81,11 @@ declare module '@deepseek-ai/cordis' {
      * every listener; when one fails, the Host logs a warning and keeps the registered folder. Opening an existing
      * folder emits nothing.
      * @param path - absolute project folder.
+     * @param engine - id of the game engine that the user picked for the game, as the request gave it; undefined when
+     *   the user was not asked.
      * @mode parallel
      */
-    'workspace/game-project-created'(path: string): void | Promise<void>
+    'workspace/game-project-created'(path: string, engine?: string): void | Promise<void>
   }
   interface Context {
     /** Host owner of the `gameProject` Remote namespace. */
@@ -124,7 +126,7 @@ export class GameProjectController extends TypertRemoteService {
    * is available, and register it as a Workspace titled with the folder name. A Git failure
    * leaves the folder without a repository instead of failing the creation. Cancellation
    * stops a running Git command; a created folder is still registered.
-   * @param request - folder name and fully qualified parent folder.
+   * @param request - folder name, fully qualified parent folder, and the game engine that the user picked.
    * @param signal - caller lifetime.
    * @returns the registered Workspace and whether it holds a repository.
    * @throws `gameProject/invalid-name` for a name that is not one portable folder name;
@@ -158,7 +160,7 @@ export class GameProjectController extends TypertRemoteService {
       throw new RemoteError('gameProject/create-failed', `cannot register "${path}": ${messageOf(error)}`, { path }, { cause: error })
     }
     try {
-      await this.ctx.parallel('workspace/game-project-created', path)
+      await this.ctx.parallel('workspace/game-project-created', path, request.engine)
     } catch (error) {
       // Registration is durable. Optional starter files must not turn success into a retry of the same name.
       this.ctx.logger.warn(`Game project created without all its defaults: ${messageOf(error)}`)
@@ -275,5 +277,7 @@ function codeOf(error: unknown): unknown {
 }
 
 function messageOf(error: unknown): string {
+  // An event whose listeners failed names only itself; their own messages say why.
+  if (error instanceof AggregateError) return error.errors.map(messageOf).join('; ')
   return error instanceof Error ? error.message : String(error)
 }

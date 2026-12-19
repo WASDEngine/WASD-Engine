@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-本包在用户开始做一款新游戏时给智能体指引。当顶层 Session 中用户的第一条提示进入一个步骤、而项目文件夹只含隐藏条目和系统文件时，插件会紧接在这条提示之后，把配置的文本作为一条单独的消息加入。之后的提示、已有文件的文件夹和子智能体 Session 都不会收到指引。`gamedev` 预设附带五行指引：要求画面、动作和声音出色，人物栩栩如生，世界可信，界面经过设计，并且自主工作、自己试玩检验；WASD Engine 插件的浏览器部分不会在 Chat 中显示这条消息。
+本包在用户开始做一款新游戏时给智能体指引。当顶层 Session 中用户的第一条提示进入一个步骤、而项目文件夹只含隐藏条目和系统文件时，插件会紧接在这条提示之后加入一条消息：先是一行，写明为项目选中的游戏引擎，然后是配置的文本。之后的提示、已有文件的文件夹和子智能体 Session 都不会收到指引。`gamedev` 预设要求画面、动作和声音出色，人物栩栩如生，世界可信，界面经过设计，并且自主工作、自己试玩检验；WASD Engine 插件的浏览器部分不会在 Chat 中显示这条消息。
 
 ## 目录
 
@@ -25,7 +25,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-在智能体预设中挂载本插件。它需要 `sessionProjections` 服务，以及一个能列出 Session 项目文件夹的 `fs` 文件系统；随附的 Web 与 Desktop 组合都提供这两者。
+在智能体预设中挂载本插件。它需要 `sessionProjections` 服务，以及一个能列出 Session 项目文件夹的 `fs` 文件系统；随附的 Web 与 Desktop 组合都提供这两者。Host 运行 `gameEngines` 服务时，该服务给出用户为项目选中的引擎。
 
 ### 何时选用
 
@@ -40,13 +40,16 @@ kind: "package-reference"
     text: |-
       * Put your effort into making what's on screen look, move and sound great
       * Work autonomously without asking me questions
+    engines:
+      godot: '* Make the game with Godot, unless I asked for another engine'
 ```
 
 | 字段 | 默认值 | 含义 |
 |---|---|---|
 | `text` | 必填 | 指引，模型在第一条提示之后读到的原文 |
+| `engines` | `{}` | 排在 `text` 之前的一行，模型读到的原文，以用户[为项目选中](../game-engines/README.zh.md#the-engine-of-a-new-game)的游戏引擎的 id（`godot` 或 `unreal`）为键 |
 
-缺少该值时加载即失败，只含空白字符的文本也是如此。生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-new-game-guidance)记录了该字段接受的取值。
+缺少 `text` 时加载即失败，只含空白字符的文本或行也是如此。没有引擎的项目，以及其引擎没有对应行的项目，只得到 `text`。生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-new-game-guidance)记录了这些字段接受的取值。
 
 ### 何时加入指引
 
@@ -72,6 +75,7 @@ kind: "package-reference"
 - **紧接在提示之后。**监听器以 `prepend: true` 注册，因此它包裹在为该步骤加入其他上下文的监听器（例如 `agent-instructions` 和 `time-context`）之外，并把指引插入到它们合并后的决定中最后一条来自用户的消息之后。
 - **状态来自日志。**一个仅在宿主中的 Session 投影 `newGameGuidancePrompted` 折叠日志中是否有来自用户的消息。投影会折叠恢复的事件和继承的事件，因此恢复或分叉的 Session 读到的答案相同。
 - **通过文件系统服务读取文件夹。**监听器通过 `ctx.fs` 解析并列出头部的 `cwd`；工作区文件 Remote 也是通过这一服务为 WASD Engine 插件的首次构建提示列出文件夹的，因此两者对"新游戏"的判断一致。列出失败视为找到了内容；被取消的步骤会抛出其原因。
+- **引擎来自其服务。**监听器只在配置中有这些行时，才向 `ctx.gameEngines.projectEngine` 询问该文件夹的引擎，因此没有该服务的 Host 只加入 `text`。用户在提示中写明其他引擎时，这一行让位于它，模型恰好在这一行之前读到该提示。
 - **会被记录。**指引作为一条普通的 `user/message` 加入，因此每一项模型可见的输入都能从日志重建。持久化更改 `2026-12-01-wasdengine-sources` 确认了这一新的来源类型。
 
 ### 源码地图
@@ -91,6 +95,7 @@ kind: "package-reference"
 
 - [智能体生命周期](../../../docs/agent-lifecycle.zh.md)——`agent/pre-step` 在轮次中的运行位置。
 - [WASD Engine 插件](../wasd-plugins/README.zh.md)——读取同一空文件夹的首次构建提示，以及不在 Chat 中显示指引的 Definition。
+- [game-engines](../game-engines/README.zh.md#the-engine-of-a-new-game)——新游戏的引擎的选择。
 - [游戏开发分组](../README.zh.md)——其他由分叉维护的包。
 
 -----
@@ -102,7 +107,7 @@ kind: "package-reference"
 
 #### 模型看到什么
 
-紧接在用户为新游戏发出的第一条提示之后，模型会在下一条用户角色消息中收到配置的文本；会合并连续用户消息的路由把它与提示放在同一个用户轮次中发送。`gamedev` 预设附带以下几行。
+紧接在用户为新游戏发出的第一条提示之后，模型会在下一条用户角色消息中收到配置的文本；会合并连续用户消息的路由把它与提示放在同一个用户轮次中发送。`gamedev` 预设附带以下几行。在用户创建时选定了引擎的项目中，该引擎的一行在同一条消息中排在最前面，例如 Unreal Engine 的一行。
 
 ##### 指引
 
@@ -114,9 +119,15 @@ kind: "package-reference"
 * Work autonomously without asking me questions. Run and play the demo yourself and fix anything that looks or plays wrong before you finish
 ```
 
+##### 引擎行
+
+```markdown
+* Make the game with Unreal Engine, unless I asked for another engine
+```
+
 #### Token 影响
 
-不开始新游戏的 Session 为零 token。新游戏的 Session 把这段文本作为保留的历史携带一次，随附的几行约 120 个 token。
+不开始新游戏的 Session 为零 token。新游戏的 Session 把这段文本作为保留的历史携带一次，随附的几行约 120 个 token，加上引擎的一行再多约 15 个。
 
 #### KV Cache 影响
 

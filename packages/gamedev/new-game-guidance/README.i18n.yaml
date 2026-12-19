@@ -9,20 +9,20 @@
   en: bf52662743856a5f
   zh: d80540ba03db48ca
 /deepseek-ai-dsh-new-game-guidance/summary:
-  en: dd9cc98b9ed4fffd
-  zh: 2fbb15e7e5e16a8b
+  en: d878185ee30aa639
+  zh: 3af17c2b434c6f5c
 /deepseek-ai-dsh-new-game-guidance/table-of-contents:
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
 /deepseek-ai-dsh-new-game-guidance/use-this-package:
-  en: cb192d41d33de9a5
-  zh: 932d430b9187c536
+  en: 8ca445a6238df2db
+  zh: cf8f572cfe5de70b
 /deepseek-ai-dsh-new-game-guidance/use-this-package/when-to-choose-it:
   en: 33a6b40052b01055
   zh: 40075333e2ddc36b
 /deepseek-ai-dsh-new-game-guidance/use-this-package/configure-it:
-  en: e428b94ef5914407
-  zh: 5e4181fee1e596cf
+  en: dd7a52facb63d13e
+  zh: 5083a3e85d69cc74
 /deepseek-ai-dsh-new-game-guidance/use-this-package/when-the-guidance-is-added:
   en: f94d5283a8f5d89a
   zh: 809e2f00662709e1
@@ -30,14 +30,14 @@
   en: 596b36aa040e8446
   zh: 13bbc84dde30e17a
 /deepseek-ai-dsh-new-game-guidance/understand-the-implementation/design:
-  en: a995712839756e73
-  zh: 981f9b273e457eb5
+  en: eefbb398b62eb3ae
+  zh: 44500eca1f858043
 /deepseek-ai-dsh-new-game-guidance/understand-the-implementation/source-map:
   en: 9de67d1b032fc65b
   zh: 7caf8c6647ebf8cb
 /deepseek-ai-dsh-new-game-guidance/further-exploration:
-  en: a545b56001938d0b
-  zh: bff0d31c1d7a931d
+  en: 53dfcb9f4f1d87d5
+  zh: d3f8c8517dab5304
 /deepseek-ai-dsh-new-game-guidance/model-experience:
   en: 215e7ba838619b7b
   zh: a311da3843709f90
@@ -45,14 +45,17 @@
   en: f1b49d2050b82aaf
   zh: ab01550f0635ac56
 /deepseek-ai-dsh-new-game-guidance/model-experience/guidance-context-message/what-the-model-sees:
-  en: 28c904a8ee2d030d
-  zh: 86bf1fb4c912b3a8
+  en: c367b45a16351ed4
+  zh: d86661174b1a023d
 /deepseek-ai-dsh-new-game-guidance/model-experience/guidance-context-message/what-the-model-sees/guidance:
   en: d2e85100151f0735
   zh: 230973d52318bb0b
+/deepseek-ai-dsh-new-game-guidance/model-experience/guidance-context-message/what-the-model-sees/engine-line:
+  en: 71b3db9f134da232
+  zh: 9ceab75d8ff5bd99
 /deepseek-ai-dsh-new-game-guidance/model-experience/guidance-context-message/token-effect:
-  en: eb53ebb63d234ff6
-  zh: 1cc0a34a10608562
+  en: 5cd3966c147e850e
+  zh: 07d75588bc42fa2d
 /deepseek-ai-dsh-new-game-guidance/model-experience/guidance-context-message/kv-cache-effect:
   en: 8860fe9dbe51678f
   zh: 55f13ffd14f2e04d

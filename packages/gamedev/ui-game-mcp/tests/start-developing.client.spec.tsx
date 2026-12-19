@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 /**
  * Start developing's dialog, which a game project's tile opens while the project's folder holds no game: it loads every
- * choice's picture as it opens, offers a dimension first and then the cameras and art styles of the chosen one as
- * picture cards, writes the prompt under them as the choices change, and copies the prompt, or selects it for a
- * keyboard copy when the host refuses; Advanced leaves the whole game to the user.
+ * choice's picture as it opens, offers the game's engine, which another plugin adds, then a dimension, and then the
+ * cameras and art styles of the chosen one as picture cards, writes the prompt under them as the choices change, and
+ * copies the prompt, or selects it for a keyboard copy when the host refuses; Advanced leaves the rest of the game to the
+ * user.
  */
 import { cleanup, fireEvent, screen, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -58,6 +59,25 @@ it('offers the dimension first, then the cameras and art styles that the chosen 
   fireEvent.click(within(dialog).getByRole('radio', { name: '3D' }))
   expect(within(dialog).getByRole<HTMLInputElement>('radio', { name: 'Top-down' }).checked).toBe(true)
   expect(shown(dialog)).toBe('Create my Dungeon Crawler Demo as a 3D top-down game, where the player finish in Claude Code')
+})
+
+it('offers the game\'s engine over the choices, names the one saved with the project, and reads it again after a pick', async () => {
+  const { engines, copyText, projectState } = mount([{ state: 'empty', engine: 'godot' }, { state: 'empty', engine: 'unreal' }])
+  const dialog = await open()
+  const choice = within(dialog).getByRole('button', { name: 'Engine: godot' })
+  expect(choice.compareDocumentPosition(within(dialog).getByRole('tab', { name: en['start.quick'] })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(engines[0]).toMatchObject({ projectDir: '/Users/me/Games/Dungeon Crawler Demo', engine: 'godot' })
+  expect(shown(dialog)).toBe('Create my Dungeon Crawler Demo in Godot as a game, where the player finish in Claude Code')
+  // The plugin saved another pick with the project.
+  fireEvent.click(choice)
+  await settle()
+  expect(projectState).toHaveBeenCalledTimes(2)
+  expect(within(dialog).getByRole('button', { name: 'Engine: unreal' })).toBeTruthy()
+  fireEvent.click(within(dialog).getByRole('tab', { name: en['start.advanced'] }))
+  expect(within(dialog).getByRole('button', { name: 'Engine: unreal' })).toBeTruthy()
+  fireEvent.click(within(dialog).getByRole('button', { name: en['develop.copy'] }))
+  await settle()
+  expect(copyText).toHaveBeenCalledWith(`${TOOLS}\n\nCreate my Dungeon Crawler Demo in Unreal Engine as a `)
 })
 
 it('loads every choice\'s picture as the dialog opens, before a dimension shows its cameras and art styles', async () => {

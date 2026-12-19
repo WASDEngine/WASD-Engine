@@ -17,10 +17,10 @@ import { bindSnapshotSelector, makeTranslate } from '@deepseek-ai/dsh-client-tes
 import type { ConfigFormSnapshot } from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { OnboardingSettings } from '@deepseek-ai/dsh-client-ui-settings-account/client'
 import type { GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots/client'
-import type { GameMcpView, GameProjectState } from '@deepseek-ai/dsh-game-mcp/types'
+import type { GameMcpView, GameProjectState, GameProjectView } from '@deepseek-ai/dsh-game-mcp/types'
 import { AgentProjects, type AgentProjectsProps } from '../src/client/AgentProjects.tsx'
 import { en } from '../src/client/locales.ts'
-import type { AgentProjectOwner } from '../src/client/projects.ts'
+import type { AgentProjectOwner, StartEngineOwner } from '../src/client/projects.ts'
 import type { ServerSnapshot } from '../src/client/source.ts'
 import { project, sessionList } from './projects-fixture.client.ts'
 
@@ -58,8 +58,9 @@ function view(
   const owners: AgentProjectOwner[] = []
   const newGame = vi.fn()
   const open = vi.fn()
-  const renderSlot = vi.fn((name: string, owner: AgentProjectOwner) => {
+  const renderSlot = vi.fn((name: string, owner: AgentProjectOwner & StartEngineOwner) => {
     if (name === 'game-mcp.projects.areas') return <section aria-label="Parts of a game" />
+    if (name === 'game-mcp.start.engine') return <p>Engine of {owner.projectDir}: {owner.engine ?? 'not picked'}</p>
     owners.push(owner)
     if (name === 'game-mcp.projects.cover') return null
     return <button type="button">{name === 'game-mcp.projects.play' ? 'Play' : 'Share'} {owner.title}</button>
@@ -74,7 +75,7 @@ function view(
     // A folder whose state a spec does not set is never read to the end, so its tile's middle stays empty.
     projectState: (projectDir: string) => {
       const state = states[projectDir]
-      return state === undefined ? new Promise<GameProjectState>(() => {}) : Promise.resolve(state)
+      return state === undefined ? new Promise<GameProjectView>(() => {}) : Promise.resolve({ state })
     },
     newGame,
     open,
@@ -177,6 +178,8 @@ it('offers Start developing alone while a folder holds no game, and Play with Ke
   fireEvent.click(start)
   const startDialog = screen.getByRole('dialog', { name: 'Start developing Racer' })
   expect(startDialog.textContent).toContain('paste it into Claude Code')
+  // Another plugin adds the choice of the game's engine.
+  expect(within(startDialog).getByText('Engine of /Users/me/Games/Racer: not picked')).toBeTruthy()
   fireEvent.click(within(startDialog).getAllByRole('button', { name: en['develop.close'] })[0]!)
   fireEvent.click(keep)
   expect(screen.getByRole('dialog', { name: 'Keep developing Asteroids' }).textContent).toContain('paste it into Claude Code')

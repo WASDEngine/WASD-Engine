@@ -3,7 +3,8 @@
  * agent preset registry through the vendored Loader, with a `gamedev` preset whose `time-context` and
  * `new-game-guidance` rows come from the shipped overlay. A scripted model drives Agents bound to the presets, so the
  * shipped guidance reaches the model right after the user's first prompt for a new game and ahead of the clock
- * context, while an Agent of a preset without the plugin gets none.
+ * context, led by the shipped line of the engine that the user picked for the project, while an Agent of a preset
+ * without the plugin gets none.
  */
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -200,6 +201,21 @@ describe('new game guidance in a Loader-booted gamedev preset', () => {
     expect(requestTexts(game.adapter.requests[0]).slice(0, 2)).toEqual(['Make a racing game.', SHIPPED_GUIDANCE])
     expect(loggedKinds(plain.agent)).toEqual(['user'])
     expect(requestTexts(plain.adapter.requests[0])).toEqual(['Make a racing game.'])
+  })
+
+  it.each([
+    ['godot', 'Godot'], ['unreal', 'Unreal Engine'],
+  ] as const)('leads the shipped guidance with the engine that the user picked for the project (%s)', async (engine, title) => {
+    const booted = await boot()
+    // The picks come from the plugin of the game engines, which reads them from the project's folder.
+    const folder = await newGameFolder('game')
+    booted.provide('gameEngines', { projectEngine: async (asked: string) => asked === folder ? engine : undefined } as never)
+    const game = await startAgent(booted, 'game', 'gamedev', folder)
+    await ask(game.agent, 'Make a racing game.')
+
+    expect(requestTexts(game.adapter.requests[0]).slice(0, 2)).toEqual([
+      'Make a racing game.', `* Make the game with ${title}, unless I asked for another engine\n${SHIPPED_GUIDANCE}`,
+    ])
   })
 
   it('keeps the function plugin\'s namespace free of a default export, which would make the Loader discard it', () => {

@@ -1,7 +1,11 @@
 /**
  * The Host owner of the choice of game engines, with providers that stand in for the engine plugins: which engines
- * agents get tools for, when a chosen engine installs, what the window follows, and what its Remote refuses.
+ * agents get tools for, when a chosen engine installs, which engine a project's game is made with, what the window
+ * follows, and what its Remote refuses.
  */
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import { createVolatile, updateVolatile } from '@deepseek-ai/cosmokit'
 import TypertRegistry from '@deepseek-ai/dsh-typert-registry'
@@ -145,6 +149,106 @@ describe('the installation of a chosen engine', () => {
     expect(signal.reason).toEqual(new Error('The game engines plugin stopped.'))
     expect(warnings()).toHaveLength(1)
     expect(ctx.get('gameEngines')).toBeUndefined()
+  })
+})
+
+/** A project's folder in a temporary folder of its own. */
+async function project(): Promise<string> {
+  const root = await mkdtemp(join(tmpdir(), 'dsh-game-engines-'))
+  onTestFinished(async () => { await rm(root, { recursive: true, force: true }) })
+  const folder = join(root, 'Space Frogs')
+  await mkdir(folder)
+  return folder
+}
+
+describe('the engine of a project', () => {
+  it('is the one the user picked last, also for the Git worktree of one of its Sessions', async () => {
+    const { ctx, service } = await start('both')
+    const folder = await project()
+    expect(await service.projectEngine(folder)).toBeUndefined()
+    await service.pickForProject(folder, 'unreal')
+    expect(JSON.parse(await readFile(join(folder, '.wasdengine', 'engine.json'), 'utf8'))).toEqual({ format: 1, engine: 'unreal' })
+    expect(await service.projectEngine(folder)).toBe('unreal')
+    expect(await service.projectEngine(join(folder, '.agents', 'worktrees', 'boost-pads'))).toBe('unreal')
+    await service.pickForProject(folder, 'godot')
+    expect(await service.projectEngine(folder)).toBe('godot')
+    // WASD Engine's MCP server asks for the window.
+    expect(await ctx.serial('game-mcp/project-engine', folder)).toBe('godot')
+  })
+
+  it('is none once the user builds no games with it, and again once they do', async () => {
+    const { service, save } = await start('both')
+    const folder = await project()
+    await service.pickForProject(folder, 'unreal')
+    save('godot')
+    expect(await service.projectEngine(folder)).toBeUndefined()
+    save('both')
+    expect(await service.projectEngine(folder)).toBe('unreal')
+  })
+
+  it.each([
+    ['is damaged', '{'], ['names an engine unknown here', '{"format":1,"engine":"unity"}'], ['has a later format', '{"format":2,"engine":"unreal"}'],
+  ])('is none when its record %s, until the next pick', async (_case, record) => {
+    const { service } = await start('both')
+    const folder = await project()
+    await mkdir(join(folder, '.wasdengine'))
+    await writeFile(join(folder, '.wasdengine', 'engine.json'), record)
+    expect(await service.projectEngine(folder)).toBeUndefined()
+    await service.pickForProject(folder, 'unreal')
+    expect(await service.projectEngine(folder)).toBe('unreal')
+  })
+
+  it('installs on the pick when it is missing or failed before, and not while it is there', async () => {
+    const { service } = await start('both')
+    const unreal = provider('unreal', 'ready')
+    service.provide(unreal)
+    const folder = await project()
+    await service.pickForProject(folder, 'unreal')
+    await settle()
+    expect(unreal.install).not.toHaveBeenCalled()
+    unreal.change('failed')
+    await service.pickForProject(folder, 'unreal')
+    await settle()
+    expect(unreal.install).toHaveBeenCalledOnce()
+    // No plugin provides Godot here; the pick is kept all the same.
+    await service.pickForProject(folder, 'godot')
+    expect(await service.projectEngine(folder)).toBe('godot')
+  })
+
+  it('is refused for a relative folder, and without the Settings service when it would join the choice', async () => {
+    const { service } = await start('godot')
+    await expect(service.pickForProject('Space Frogs', 'godot')).rejects.toMatchObject({
+      code: 'gateway/bad-request', message: 'projectDir must be an absolute path.',
+    })
+    await expect(service.pickForProject(await project(), 'unreal')).rejects.toMatchObject({ code: 'game-engines/settings-unavailable' })
+  })
+
+  it('is never written outside the project, nor into one that is gone', async () => {
+    const { service } = await start('both')
+    const folder = await project()
+    const gone = join(folder, 'gone')
+    await expect(service.pickForProject(gone, 'unreal')).rejects.toMatchObject({ code: 'ENOENT' })
+    await expect(readFile(gone)).rejects.toMatchObject({ code: 'ENOENT' })
+    await writeFile(join(folder, '.wasdengine'), '')
+    await expect(service.pickForProject(folder, 'unreal')).rejects.toThrow('.wasdengine is not a folder.')
+    const elsewhere = await project()
+    const linked = await project()
+    await symlink(elsewhere, join(linked, '.wasdengine'), 'junction')
+    await expect(service.pickForProject(linked, 'unreal')).rejects.toThrow('.wasdengine is not a folder.')
+    await expect(readFile(join(elsewhere, 'engine.json'))).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
+  it('is the one that a new project was created with', async () => {
+    const { ctx, service } = await start('both')
+    const folder = await project()
+    await ctx.parallel('workspace/game-project-created', folder)
+    expect(await service.projectEngine(folder)).toBeUndefined()
+    await ctx.parallel('workspace/game-project-created', folder, 'unreal')
+    expect(await service.projectEngine(folder)).toBe('unreal')
+    await expect(ctx.parallel('workspace/game-project-created', folder, 'unity')).rejects.toMatchObject({
+      errors: [{ message: 'WASD Engine builds no games with the game engine "unity".' }],
+    })
+    expect(await service.projectEngine(folder)).toBe('unreal')
   })
 })
 

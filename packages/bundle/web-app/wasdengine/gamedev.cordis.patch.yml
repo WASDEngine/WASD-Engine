@@ -58,7 +58,8 @@
             name: '@deepseek-ai/dsh-time-context'
           # Fork-owned: the user's first prompt for a new game, whose project
           # folder holds only hidden entries and system files, ends with this
-          # text; WASD Engine Plugins' browser half leaves it out of Chat.
+          # text, after the line of the engine that the user picked for the
+          # project; WASD Engine Plugins' browser half leaves it out of Chat.
           - id: new-game-guidance
             name: '@deepseek-ai/dsh-new-game-guidance'
             config:
@@ -68,6 +69,9 @@
                 * The environment should be believable, textured, with lighting that sells the mood
                 * Menus and the HUD should look designed, in one style, with a title screen, a pause menu, and no text cut off or overlapping
                 * Work autonomously without asking me questions. Run and play the demo yourself and fix anything that looks or plays wrong before you finish
+              engines:
+                godot: '* Make the game with Godot, unless I asked for another engine'
+                unreal: '* Make the game with Unreal Engine, unless I asked for another engine'
           - id: tool-bash
             name: '@deepseek-ai/dsh-tool-bash'
             disabled: !!js process.platform === 'win32'

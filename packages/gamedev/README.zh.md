@@ -41,7 +41,7 @@ kind: "package-group"
 | [`godot/`](godot/README.zh.md) | 通过 LibGodot 运行 Godot 游戏：`godot_*` 工具、`godot` Remote、画面路由与 Game 标签页 |
 | [`godot-protocol/`](godot-protocol/README.zh.md) | Godot 插件的 Host 请 WASD Engine 窗口把录制编码为视频的 `godot/record` 请求及窗口的答复，与 Remote 事件列表共用 |
 | [`game-addons/`](game-addons/README.zh.md) | 游戏扩展：精选并固定到已测试版本的 Godot 与 Blender 扩展目录、列出该目录的系统提示词部分、搜索目录、列出扩展脚本所声明的内容，并在智能体判断游戏需要时安装扩展（一次调用可安装多个）或移除一个扩展的 `game_addons` 工具、只有该项目的会话能以技能形式看到的使用指南，以及会话标题栏中的“扩展”对话框 |
-| [`game-engines/`](game-engines/README.zh.md) | 用户对游戏引擎的选择，即 Godot、Unreal Engine 或两者：桌面引导中提供它们的步骤、「设置 › 通用」中显示各引擎的下载或仍缺少什么的一行，以及各引擎的插件用来提供自身、并只在被选中时提供其工具的服务 |
+| [`game-engines/`](game-engines/README.zh.md) | 用户对游戏引擎的选择，即 Godot、Unreal Engine 或两者：桌面引导中提供它们的步骤、「设置 › 通用」中显示各引擎的下载或仍缺少什么的一行、「创建游戏项目」与「开始开发」对话框中对新游戏的引擎的选择，以及各引擎的插件用来提供自身、并只在被选中时提供其工具的服务 |
 | [`image-generation/`](image-generation/README.zh.md) | 图像生成工具：用 Google 的 Nano Banana 3 制作游戏美术、界面元素、概念图和贴图，一次调用制作整套图像，可使用最多 14 张用于编辑或参照的图像，按要求使用透明背景并输出精确的像素尺寸，以 PNG、JPEG 或 WebP 保存到游戏项目中，并附一张带编号的整套总览图；图像由 WASD Engine API 制作，费用计入已登录账号的套餐 |
 | [`new-game-guidance/`](new-game-guidance/README.zh.md) | 新游戏指引：当顶层 Session 中用户的第一条提示进入一个步骤、而项目文件夹只含隐藏条目和系统文件时，配置的指引会作为一条单独记录的消息紧随其后，WASD Engine 插件的浏览器部分不会在 Chat 中显示它 |
 | [`polyhaven/`](polyhaven/README.zh.md) | Poly Haven 工具：搜索 Poly Haven 中 CC0 的 HDRI、纹理和 3D 模型资源库，显示素材的文件与预览图，并把一种格式和分辨率下载到游戏项目中，每个文件的摘要都经过校验 |

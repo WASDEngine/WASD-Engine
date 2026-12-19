@@ -7,6 +7,7 @@
  */
 import { resolve } from 'node:path'
 import type { Agent } from '@deepseek-ai/dsh-agent'
+import type { GameEngineId } from '@deepseek-ai/dsh-game-engines'
 import { untilAborted } from './abort.ts'
 import type { EngineOutputLine } from './output.ts'
 import { GodotProjectError, resolveGodotProject, type GodotProject } from './project.ts'
@@ -166,8 +167,13 @@ export class GameEngines {
   /**
    * @param godot - Godot's own readiness.
    * @param offersGodot - tells whether the user builds games with Godot.
+   * @param picked - reads the engine that the user picked for a project folder and builds games with, undefined without one.
    */
-  constructor(private readonly godot: EngineReadiness, private readonly offersGodot: () => boolean) {}
+  constructor(
+    private readonly godot: EngineReadiness,
+    private readonly offersGodot: () => boolean,
+    private readonly picked: (folder: string) => Promise<GameEngineId | undefined>,
+  ) {}
 
   /**
    * Register an engine.
@@ -235,11 +241,21 @@ export class GameEngines {
   }
 
   /**
+   * The other engine that a folder without a project is for: the one the user picked for it, else the one they build
+   * games with instead of Godot.
+   */
+  private async expected(folder: string | undefined): Promise<GameEngineProvider | undefined> {
+    const picked = folder === undefined ? undefined : await this.picked(folder)
+    if (picked === undefined) return this.chosenInstead()
+    return picked === 'godot' ? undefined : this.providers.get(picked)
+  }
+
+  /**
    * The readiness that a Session's follow stream reports: the engine's whose game the Session runs or ran, else whose
-   * project its folder holds, else, for a folder without a project, the engine's the user builds games with. Watching it
-   * looks at the folder, and again after the engines {@link changed}; a look may take seconds in a folder with many
-   * folders below it. A `view` waits for the look only while an engine that the user builds games with is not ready,
-   * because the Game tab names such an engine; it looks the same for every engine that is ready.
+   * project its folder holds, else, for a folder without a project, the engine's the user picked for it or builds games
+   * with. Watching it looks at the folder, and again after the engines {@link changed}; a look may take seconds in a
+   * folder with many folders below it. A `view` waits for the look only while an engine that the user builds games with
+   * is not ready, because the Game tab names such an engine; it looks the same for every engine that is ready.
    * @param session - the followed Session.
    * @returns the readiness.
    */
@@ -253,7 +269,7 @@ export class GameEngines {
     const look = async (signal: AbortSignal): Promise<void> => {
       const folder = this.providers.size === 0 ? undefined : await session.folder(signal)
       const owner = folder === undefined ? undefined : await this.projectOwner(folder, undefined, signal)
-      found = owner === 'godot' ? undefined : owner ?? this.chosenInstead()
+      found = owner === 'godot' ? undefined : owner ?? await this.expected(folder)
       // The stream reads the latest view of the engine that it is told of.
       await current().view(signal)
       signal.throwIfAborted()

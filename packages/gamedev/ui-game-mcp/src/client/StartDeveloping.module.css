@@ -15,6 +15,12 @@
   overflow-y: auto;
 }
 
+/* The choice of the game's engine, over the basics, while the slot's anchor holds one: where fewer than two engines run,
+   and without the plugin of the game engines, the basics come first. */
+.engine:has(> * > *) {
+  margin-bottom: 20px;
+}
+
 .tabs {
   align-self: flex-start;
 }

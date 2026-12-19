@@ -2494,6 +2494,19 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         throws: ['{RemoteError} `gateway/bad-request` for no engine, and `game-engines/settings-unavailable` when the Host runs no Settings service or the plugin has no profile entry.'],
       },
       {
+        signature: '@Remote async pickForProject(projectDir: string, engine: GameEngineId): Promise<void>',
+        description: 'Make a project\'s game with the engine that the user picked for it: the project keeps the pick, and the engine joins the ones the user builds games with, so agents get its tools and it installs when it is missing.',
+        parameters: [{ name: 'projectDir', description: 'absolute folder of the project.' }, { name: 'engine', description: 'the engine.' }],
+        returns: 'once the pick is saved; the engine\'s view reports how the installation goes.',
+        throws: ['{RemoteError} `gateway/bad-request` when `projectDir` is not an absolute path, and the codes of {@link choose} when the engine joins the choice.'],
+      },
+      {
+        signature: 'async projectEngine(folder: string): Promise<GameEngineId | undefined>',
+        description: 'The engine that the user picked for a project, which tells the engine of a game that has no files yet.',
+        parameters: [{ name: 'folder', description: 'absolute project folder, or the Git worktree of one of the project\'s Sessions.' }],
+        returns: 'the engine, or undefined when the user picked none or stopped building games with it, so that agents have no tools for it.',
+      },
+      {
         signature: '@Remote async installEngine(id: GameEngineId, signal: AbortSignal): Promise<GameEngineView>',
         description: 'Install an engine, or join its running installation, such as again after one failed.',
         parameters: [{ name: 'id', description: 'the engine.' }, { name: 'signal', description: 'ends this wait; the installation continues.' }],
@@ -2540,10 +2553,10 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the current view, then the view after each change, until cancelled or the plugin is disposed.',
       },
       {
-        signature: '@Remote async projectState(projectDir: string, signal: AbortSignal): Promise<GameProjectState>',
-        description: 'Read whether a game project\'s folder holds a game yet, for the window\'s projects view, which offers Start developing for a project whose folder holds only hidden entries, such as Git\'s folder.',
+        signature: '@Remote async projectState(projectDir: string, signal: AbortSignal): Promise<GameProjectView>',
+        description: 'Read whether a game project\'s folder holds a game yet, for the window\'s projects view, which offers Start developing for a project whose folder holds only hidden entries, such as Git\'s folder, and which engine the user picked for it.',
         parameters: [{ name: 'projectDir', description: 'absolute project folder.' }, { name: 'signal', description: 'cancellation.' }],
-        returns: '`empty` while the folder holds only hidden entries or Windows\' `Thumbs.db` and `desktop.ini`, `started` once it holds anything else, and `unreadable` for a folder that is gone, is not a folder, or may not be read.',
+        returns: 'the state, `empty` while the folder holds only hidden entries or Windows\' `Thumbs.db` and `desktop.ini`, `started` once it holds anything else, and `unreadable` for a folder that is gone, is not a folder, or may not be read; with the engine that the `game-mcp/project-engine` listeners name.',
         throws: ['`gateway/bad-request` when `projectDir` is not an absolute path.'],
       },
     ],
@@ -2562,7 +2575,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       {
         signature: '@Remote(\'create\') async create(request: GameProjectCreateRequest, signal: AbortSignal): Promise<GameProjectCreateValue>',
         description: 'Create a game project folder, give it a Git repository with one empty commit when Git is available, and register it as a Workspace titled with the folder name. A Git failure leaves the folder without a repository instead of failing the creation. Cancellation stops a running Git command; a created folder is still registered.',
-        parameters: [{ name: 'request', description: 'folder name and fully qualified parent folder.' }, { name: 'signal', description: 'caller lifetime.' }],
+        parameters: [{ name: 'request', description: 'folder name, fully qualified parent folder, and the game engine that the user picked.' }, { name: 'signal', description: 'caller lifetime.' }],
         returns: 'the registered Workspace and whether it holds a repository.',
         throws: ['`gameProject/invalid-name` for a name that is not one portable folder name; `gameProject/invalid-directory` for a parent that is not fully qualified; `gameProject/exists` when the path is taken; `gameProject/create-failed` when the Host cannot create the parent or the folder, or cannot register it.'],
       },
@@ -7255,6 +7268,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
     parameters: [{ name: 'created', description: 'the calling agent, the new folder, and the model the agent named.' }],
   },
   {
+    name: 'game-mcp/project-engine',
+    mode: 'serial',
+    signature: '\'game-mcp/project-engine\'(projectDir: string): Promise<string | undefined>',
+    summary: 'Ask which game engine the user picked for a game project, which the window shows when the user starts to develop the game.',
+    description: 'Ask which game engine the user picked for a game project, which the window shows when the user starts to develop the game. The first listener that knows it answers.',
+    parameters: [{ name: 'projectDir', description: 'absolute project folder.' }],
+  },
+  {
     name: 'game-mcp/reveal',
     mode: 'emit',
     signature: '\'game-mcp/reveal\'(sessionId: SessionId): void',
@@ -7801,10 +7822,10 @@ export const EVENT_API: readonly EventApiEntry[] = [
   {
     name: 'workspace/game-project-created',
     mode: 'parallel',
-    signature: '\'workspace/game-project-created\'(path: string): void | Promise<void>',
+    signature: '\'workspace/game-project-created\'(path: string, engine?: string): void | Promise<void>',
     summary: 'Let game plugins initialize a newly registered folder before its first Session starts.',
     description: 'Let game plugins initialize a newly registered folder before its first Session starts. The creation waits for every listener; when one fails, the Host logs a warning and keeps the registered folder. Opening an existing folder emits nothing.',
-    parameters: [{ name: 'path', description: 'absolute project folder.' }],
+    parameters: [{ name: 'path', description: 'absolute project folder.' }, { name: 'engine', description: 'id of the game engine that the user picked for the game, as the request gave it; undefined when the user was not asked.' }],
   },
   {
     name: 'workspace/session-activity',
@@ -10104,7 +10125,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'GameProjectCreateRequest',
-    declaration: 'export interface GameProjectCreateRequest {\n    readonly name: string;\n    readonly directory: string;\n}',
+    declaration: 'export interface GameProjectCreateRequest {\n    readonly name: string;\n    readonly directory: string;\n    readonly engine?: string;\n}',
   },
   {
     name: 'GameProjectCreateValue',
@@ -10117,6 +10138,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'GameProjectState',
     declaration: 'export type GameProjectState = \'empty\' | \'started\' | \'unreadable\';',
+  },
+  {
+    name: 'GameProjectView',
+    declaration: 'export interface GameProjectView {\n    readonly state: GameProjectState;\n    readonly engine?: string;\n}',
   },
   {
     name: 'GenerateOptions',

@@ -1,9 +1,10 @@
 /**
  * The prompts that a game project's tile writes for the user's agent, which the user finishes there: Start developing's,
- * from the basics that its dialog offers while the project's folder holds no game yet, and Keep developing's, which
- * continues the game once the folder holds one. The cameras and art styles on offer follow the dimension: first-person
- * and third-person only in 3D, isometric only in 2.5D. A prompt is a line that points the agent at the project's folder,
- * then the locale's sentence with the game's name and any chosen basics in it, cut off where the user goes on.
+ * from the game engine and the basics that its dialog offers while the project's folder holds no game yet, and Keep
+ * developing's, which continues the game once the folder holds one. The cameras and art styles on offer follow the
+ * dimension: first-person and third-person only in 3D, isometric only in 2.5D. A prompt is a line that points the agent
+ * at the project's folder, then the locale's sentence with the game's name, its engine, and any chosen basics in it, cut
+ * off where the user goes on.
  */
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { NS } from './locales.ts'
@@ -37,6 +38,9 @@ export const START_STYLES = {
   '3d': ['lowPoly', 'toon', 'voxel', 'realistic'],
 } as const satisfies Readonly<Record<StartDimension, readonly StartStyle[]>>
 
+/** The game engines that a prompt names, by the ids that WASD Engine gives them. */
+const START_ENGINES = ['godot', 'unreal'] as const
+
 /** A camera of one dimension, such as `3d.firstPerson`, which names its copy and its picture. */
 export type StartCameraOption = { [D in StartDimension]: `${D}.${(typeof START_CAMERAS)[D][number]}` }[StartDimension]
 
@@ -55,7 +59,7 @@ export interface DevelopProject {
   readonly projectDir: string
 }
 
-/** One run of a prompt's sentence: the locale's words, the game's name, or a chosen basic, which the dialog marks. */
+/** One run of a prompt's sentence: the locale's words, the game's name, or its engine or a basic, which the dialog marks. */
 export interface DevelopPromptPart {
   readonly kind: 'text' | 'name' | 'choice'
   readonly text: string
@@ -109,16 +113,17 @@ export function chooseDimension(choice: StartChoice, dimension: StartDimension):
   return { dimension, ...camera === undefined ? {} : { camera }, ...style === undefined ? {} : { style } }
 }
 
-/** The values that a prompt's sentence places: the game's name, and the chosen basics, each empty when not chosen. */
-type SentenceValues = Readonly<Record<'name' | 'dimension' | 'camera' | 'style', string>>
+/** The values that a prompt's sentence places: the game's name, its engine, and the basics, each empty when not chosen. */
+type SentenceValues = Readonly<Record<'name' | 'engine' | 'dimension' | 'camera' | 'style', string>>
 
 /** Marks that stand in for the values while a sentence's template is split into runs; no copy holds them. */
 const OPEN = '\u0001'
 const CLOSE = '\u0002'
 const MARKED: SentenceValues = {
-  name: `${OPEN}name${CLOSE}`, dimension: `${OPEN}dimension${CLOSE}`, camera: `${OPEN}camera${CLOSE}`, style: `${OPEN}style${CLOSE}`,
+  name: `${OPEN}name${CLOSE}`, engine: `${OPEN}engine${CLOSE}`,
+  dimension: `${OPEN}dimension${CLOSE}`, camera: `${OPEN}camera${CLOSE}`, style: `${OPEN}style${CLOSE}`,
 }
-const MARK = new RegExp(`${OPEN}(name|dimension|camera|style)${CLOSE}`, 'u')
+const MARK = new RegExp(`${OPEN}(name|engine|dimension|camera|style)${CLOSE}`, 'u')
 
 /**
  * Join the sentence's runs, leaving out empty ones and the space that an empty run leaves twice, as in "a  game".
@@ -159,17 +164,23 @@ function writePrompt(t: Translate, project: DevelopProject, template: string, va
 
 /**
  * Write the prompt that starts a project's game.
- * @param t - the dialogs' copy, whose sentences place `{name}` and the chosen basics.
+ * @param t - the dialogs' copy, whose sentences place `{name}`, the engine, and the chosen basics.
  * @param project - the project.
- * @param choice - the user's basics, or `advanced` for the sentence that leaves all of the game to the user.
+ * @param engine - id of the engine that the user picked for the game, such as `unreal`; the sentence names none without
+ *   a pick or for an engine that the copy does not know.
+ * @param choice - the user's basics, or `advanced` for the sentence that leaves the rest of the game to the user.
  * @returns the prompt.
  */
-export function startPrompt(t: Translate, project: DevelopProject, choice: StartChoice | 'advanced'): DevelopPrompt {
+export function startPrompt(
+  t: Translate, project: DevelopProject, engine: string | undefined, choice: StartChoice | 'advanced',
+): DevelopPrompt {
+  const named = START_ENGINES.find(id => id === engine)
   const camera = choice === 'advanced' || choice.dimension === undefined || choice.camera === undefined
     ? undefined
     : cameraOption(choice.dimension, choice.camera)
   const values: SentenceValues = {
     name: project.title,
+    engine: named === undefined ? '' : t(`start.prompt.engine.${named}`),
     dimension: choice === 'advanced' || choice.dimension === undefined ? '' : t(`start.prompt.dimension.${choice.dimension}`),
     camera: camera === undefined ? '' : t(`start.prompt.camera.${camera}`),
     style: choice === 'advanced' || choice.style === undefined ? '' : t(`start.prompt.style.${choice.style}`),
@@ -185,7 +196,7 @@ export function startPrompt(t: Translate, project: DevelopProject, choice: Start
  * @returns the prompt.
  */
 export function keepPrompt(t: Translate, project: DevelopProject): DevelopPrompt {
-  return writePrompt(t, project, t('keep.prompt', MARKED), { name: project.title, dimension: '', camera: '', style: '' })
+  return writePrompt(t, project, t('keep.prompt', MARKED), { name: project.title, engine: '', dimension: '', camera: '', style: '' })
 }
 
 /**

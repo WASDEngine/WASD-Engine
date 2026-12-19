@@ -7599,7 +7599,7 @@ SHA-256: `52c6113cb0e53f345324bf84f01928bea5d5df57ee80bc0dd65407b8bc5a3734`
 
 SHA-256: `78626f8cfd7d81f1edfc2568ce31e318bc2823338ee3b9e666cd64620d086c02`
 
-来源：[`packages/gamedev/new-game-guidance/src/index.ts:23`](../packages/gamedev/new-game-guidance/src/index.ts)
+来源：[`packages/gamedev/new-game-guidance/src/index.ts:26`](../packages/gamedev/new-game-guidance/src/index.ts)
 
 | 属性 | 存在性 | 类型 |
 |---|---|---|

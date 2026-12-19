@@ -40,6 +40,9 @@ class Choice {
 
   chosen(): readonly GameEngineId[] | undefined { return this.engines }
   offers(id: GameEngineId): boolean { return this.engines?.includes(id) ?? id === 'godot' }
+  /** The engine that the user picked for the Session's project. */
+  picked: GameEngineId | undefined
+  async projectEngine(): Promise<GameEngineId | undefined> { return this.picked }
   provide(provider: GameEngineProvider): () => void {
     this.godot = provider
     return () => { this.godot = undefined }
@@ -397,6 +400,18 @@ posix('the engine that the Game tab shows', () => {
     await vi.waitFor(() => { expect(items.at(-1)).toEqual({ type: 'runtime', runtime: installing }) })
     controller.abort()
     await followed
+  })
+
+  it('is the one that the user picked for the project, before its folder holds one', async () => {
+    const c = await chosen(['godot', 'unreal'], WITHOUT_GODOT)
+    await rm(c.project, { recursive: true })
+    const engine = new FakeEngine(c.dir.fakeGodot, join(c.dir.root, 'work'))
+    engine.current = UNREAL_MISSING
+    c.godot.registerEngine(engine)
+    // Both engines are chosen, so the folder is Godot's without a pick.
+    expect(await shown(c, OWNER)).toMatchObject({ state: 'missing', message: RUNTIME_MISSING_MESSAGE })
+    c.choice.picked = 'unreal'
+    expect(await shown(c, OWNER)).toEqual(UNREAL_MISSING)
   })
 
   it('is the one that the user builds games with for a Session whose folder is gone, which stays where it is', async () => {

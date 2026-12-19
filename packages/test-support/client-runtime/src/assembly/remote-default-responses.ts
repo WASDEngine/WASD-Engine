@@ -76,7 +76,7 @@ export const remoteDefaultResponses: RemoteTable = {
     'pluginEvents/follow': openStream(),
     // wasd-plugins Launch page tab (WASD Engine): a Host that has counted no launch page change since it started, then open.
     'wasdPlugins/launchPageChanges': openStream([{ revision: 0 }]),
-    // game-engines row in Settings › General (WASD Engine), while it shows: no engines, so the row stays empty.
+    // game-engines (WASD Engine), as the window starts and while its Settings row or a new game's dialog shows: no engines.
     'gameEngines/follow': openStream([{ chosen: null, engines: [] }]),
   },
 }

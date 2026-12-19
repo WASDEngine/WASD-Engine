@@ -17,7 +17,8 @@
  * so no opener asks it for Add workspace then, and New Session's shortcut starts no Session,
  * since the window shows the game projects in place of the conversation. Other plugins add ways
  * to start, such as continuing a game from the account, through `workspace.game-project.actions`
- * at the start of the dialog's footer.
+ * at the start of the dialog's footer, and the plugin of the game engines adds the choice of the
+ * game's engine through `workspace.game-project.engine`.
  */
 import { useCallback, useRef, useState } from 'react'
 import type { KeyboardEvent, ReactNode } from 'react'
@@ -46,6 +47,12 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
      * game from the account; declared while the dialog is.
      */
     'workspace.game-project.actions': { kind: 'list'; scope: 'root'; owner: GameProjectActionsOwner }
+    /**
+     * The choice of the game's engine in the Create game project dialog, under the location; declared while the dialog
+     * is. The plugin that fills it also answers `workspace/game-project-engine` with the engine that it shows before
+     * the user picks one.
+     */
+    'workspace.game-project.engine': { kind: 'single'; scope: 'root'; owner: GameProjectEngineOwner }
   }
 }
 
@@ -57,6 +64,19 @@ export interface GameProjectActionsOwner {
   /** Close the dialog, as Cancel does. */
   readonly close: () => void
   /** Whether a creation runs; an entry stays disabled meanwhile. */
+  readonly busy: boolean
+}
+
+/** Key of the choice of the game's engine in the Create game project dialog. */
+export const GAME_PROJECT_ENGINE_SLOT = 'workspace.game-project.engine'
+
+/** What the entry of `workspace.game-project.engine` gets from the dialog. */
+export interface GameProjectEngineOwner {
+  /** Id of the engine that the user picked in this dialog, such as `unreal`; undefined before a pick. */
+  readonly engine: string | undefined
+  /** Pick the engine that the game is made with. @param engine - its id. */
+  readonly pick: (engine: string) => void
+  /** Whether a creation runs; the choice stays disabled meanwhile. */
   readonly busy: boolean
 }
 
@@ -136,10 +156,11 @@ export interface GameProjectDialogInjected {
    * Create, adopt, and open a game project, then turn worktrees on when asked.
    * @param name - folder name.
    * @param directory - parent folder.
+   * @param engine - id of the engine that the user picked, or undefined for the one that the dialog shows before a pick.
    * @param worktrees - whether to turn the forge bundle on afterwards.
    * @returns the outcome; never rejects.
    */
-  createGameProject: (name: string, directory: string, worktrees: boolean) => Promise<GameProjectOutcome>
+  createGameProject: (name: string, directory: string, engine: string | undefined, worktrees: boolean) => Promise<GameProjectOutcome>
   /** Close the dialog and open the sidebar's directory flow. */
   openExistingFolder: () => void
   /** Close a dialog a user action opened. */
@@ -152,7 +173,7 @@ export type GameProjectDialogProps =
   & PropsLocale<typeof NS>
   & Omit<GameProjectDialogInjected, 'hooks'>
   & PropsHooks<GameProjectDialogInjected['hooks']>
-  & PropsRenderSlots<typeof GAME_PROJECT_ACTIONS_SLOT>
+  & PropsRenderSlots<typeof GAME_PROJECT_ACTIONS_SLOT | typeof GAME_PROJECT_ENGINE_SLOT>
 
 /** Services and requests the dialog builds on. */
 export interface GameProjectDependencies {
@@ -294,9 +315,10 @@ export function applyGameProjects(ctx: Context, dependencies: GameProjectDepende
     readHost()
     inner.on('connection/reset', readHost)
 
-    const createGameProject = async (name: string, directory: string, worktrees: boolean): Promise<GameProjectOutcome> => {
+    const createGameProject: GameProjectDialogInjected['createGameProject'] = async (name, directory, picked, worktrees) => {
       try {
-        const created = await remote.create({ name, directory })
+        const engine = picked ?? inner.bail('workspace/game-project-engine')
+        const created = await remote.create({ name, directory, ...engine === undefined ? {} : { engine } })
         if (!created.ok) {
           const { error } = created
           return error.code === 'gameProject/invalid-name'
@@ -324,7 +346,10 @@ export function applyGameProjects(ctx: Context, dependencies: GameProjectDepende
     })
     inner.slots.inject('shell.overlay', () => inner.slots.register({
       name: 'shell.overlay', id: 'workspace.game-project', locale: NS, inject: injected,
-      children: { 'workspace.game-project.actions': { kind: 'list', scope: 'root' } },
+      children: {
+        'workspace.game-project.actions': { kind: 'list', scope: 'root' },
+        'workspace.game-project.engine': { kind: 'single', scope: 'root' },
+      },
     }, GameProjectDialog))
   })
   /**
@@ -384,6 +409,7 @@ export function GameProjectDialog({
     (busy: boolean) => renderSlot(GAME_PROJECT_ACTIONS_SLOT, { close: settleGameProject, busy }),
     [renderSlot, settleGameProject],
   )
+  const renderEngine = useCallback((owner: GameProjectEngineOwner) => renderSlot(GAME_PROJECT_ENGINE_SLOT, owner), [renderSlot])
   if (host.status !== 'on' || !mayCreate || !mayAdopt || picking || !requested) return null
   return (
     <GameProjectForm
@@ -395,13 +421,16 @@ export function GameProjectDialog({
       openExistingFolder={openExistingFolder}
       close={settleGameProject}
       actions={renderActions}
+      engineChoice={renderEngine}
       t={t}
     />
   )
 }
 
 /** One opening of the dialog: the draft and the in-flight attempt live and die with it. */
-function GameProjectForm({ first, suggested, offerWorktrees, flowAvailable, createGameProject, openExistingFolder, close, actions, t }: {
+function GameProjectForm({
+  first, suggested, offerWorktrees, flowAvailable, createGameProject, openExistingFolder, close, actions, engineChoice, t,
+}: {
   /** Whether this is the first game project, which the title asks for to get started. */
   first: boolean
   suggested: string | null
@@ -414,10 +443,13 @@ function GameProjectForm({ first, suggested, offerWorktrees, flowAvailable, crea
   close: () => void
   /** The entries of `workspace.game-project.actions`, given whether a creation runs. */
   actions: (busy: boolean) => ReactNode
+  /** The entry of `workspace.game-project.engine`, given the pick so far. */
+  engineChoice: (owner: GameProjectEngineOwner) => ReactNode
   t: GameProjectDialogProps['t']
 }) {
   const [name, setName] = useState('')
   const [directory, setDirectory] = useState(suggested ?? '')
+  const [engine, setEngine] = useState<string>()
   const [isolate, setIsolate] = useState(true)
   const [creating, setCreating] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -434,7 +466,7 @@ function GameProjectForm({ first, suggested, offerWorktrees, flowAvailable, crea
     if (blocked) return
     setCreating(true)
     setError(null)
-    void createGameProject(trimmedName, trimmedDirectory, offerWorktrees && isolate).then((outcome) => {
+    void createGameProject(trimmedName, trimmedDirectory, engine, offerWorktrees && isolate).then((outcome) => {
       // A created project closes the dialog through the project list or the settled request.
       if (outcome.ok) return
       setCreating(false)
@@ -452,7 +484,7 @@ function GameProjectForm({ first, suggested, offerWorktrees, flowAvailable, crea
           setError(t('error.failed', { message: outcome.message }))
       }
     })
-  }, [blocked, createGameProject, isolate, offerWorktrees, t, trimmedDirectory, trimmedName])
+  }, [blocked, createGameProject, engine, isolate, offerWorktrees, t, trimmedDirectory, trimmedName])
   const enter = (event: KeyboardEvent<HTMLInputElement>): void => {
     if (event.key === 'Enter' && !composing.current) {
       event.preventDefault()
@@ -497,6 +529,7 @@ function GameProjectForm({ first, suggested, offerWorktrees, flowAvailable, crea
           />
           <span className={css.hint}>{suggested === null ? t('hint.noLocation') : t('hint.location')}</span>
         </label>
+        {engineChoice({ engine, pick: setEngine, busy: creating })}
         {offerWorktrees && (
           <div className={css.option}>
             <Checkbox checked={isolate} disabled={creating} onChange={setIsolate} label={t('worktrees.label')} />
