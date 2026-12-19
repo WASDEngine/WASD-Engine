@@ -53,7 +53,7 @@ Describe the game you want. Your agent plans it, writes the code, makes the mode
   </tr>
   <tr>
     <td align="center"><img src="../packages/gamedev/elevenlabs/icon.svg" width="40" height="40" alt="ElevenLabs logo"></td>
-    <td><b>ElevenLabs</b><br>A voice for every character, or a clone of your own, plus sound effects and music. Music may also be composed with <a href="https://acemusic.ai">ACE Music</a> v1 Flash.</td>
+    <td><b>ElevenLabs</b><br>A voice for every character, or a clone of your own, plus sound effects and music. Music may also be composed with <a href="https://acemusic.ai">ACE Music</a> v1 Flash, and sound effects made with Stable Audio 3 Medium (Powered by <a href="https://stability.ai">Stability AI</a>).</td>
   </tr>
   <tr>
     <td align="center"><img src="../packages/gamedev/image-generation/icon.svg" width="40" height="40" alt="Nano Banana logo"></td>
@@ -165,7 +165,7 @@ Character voices, sound effects, and music, checked for loudness and clean loops
   </tr>
 </table>
 
-<sub><b>Included tools:</b> [ElevenLabs](https://elevenlabs.io "Character voices, sound effects and music, or a clone of your own voice.") · [ACE Music](https://acemusic.ai "Instrumental music composed with ACE Music v1 Flash.") · [SuperCollider](https://supercollider.github.io "Audio synthesis and algorithmic composition for music and sound effects.")</sub>
+<sub><b>Included tools:</b> [ElevenLabs](https://elevenlabs.io "Character voices, sound effects and music, or a clone of your own voice.") · [ACE Music](https://acemusic.ai "Instrumental music composed with ACE Music v1 Flash.") · [Stable Audio](https://stability.ai "Sound effects made with Stable Audio 3 Medium. Powered by Stability AI.") · [SuperCollider](https://supercollider.github.io "Audio synthesis and algorithmic composition for music and sound effects.")</sub>
 
 ## A devlog that writes itself
 

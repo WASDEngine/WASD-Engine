@@ -403,7 +403,7 @@ describe('the ElevenLabs plugin', () => {
     for (const apiOrigin of ['ftp://api.example', 'not a url']) expect(() => ElevenLabs.Config({ apiOrigin }), apiOrigin).toThrow()
     expect(ElevenLabs.Config({})).toEqual({
       apiOrigin: 'https://api.wasdengine.com', searchTimeoutMs: 30_000, generationTimeoutMs: 210_000, musicTimeoutMs: 660_000,
-      batchTimeoutMs: 600_000, maxItems: 64, maxConcurrent: 2, busyRetries: 5, busyWaitMs: 120_000, defaultLoudness: -20,
+      batchTimeoutMs: 600_000, maxItems: 64, maxConcurrent: 4, busyRetries: 5, busyWaitMs: 120_000, defaultLoudness: -20,
     })
   })
 

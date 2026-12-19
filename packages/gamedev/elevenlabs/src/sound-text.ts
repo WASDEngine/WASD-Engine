@@ -7,8 +7,11 @@
 import { kilobytes } from '@deepseek-ai/dsh-game-mcp/kit'
 import { PEAK_CEILING_DBFS, type FinishValue, type SoundEffectValue, type SoundRow } from './sound-set.ts'
 
-/** The model the results name. */
-const MODEL = 'SFX v3'
+/** The name of each model that makes sound effects, as results name it, by the id the WASD Engine API names it by. */
+const MODEL_NAMES: ReadonlyMap<string, string> = new Map([
+  ['eleven_text_to_sound_v3', 'SFX v3'],
+  ['stable-audio-3-medium', 'Stable Audio 3 Medium'],
+])
 
 /** A held sound is reported once its loudness lies this far under the target, in LU, as its row rounds it. */
 const HELD_MARGIN = 0.95
@@ -21,6 +24,16 @@ const LISTED_HITS = 4
 
 /** A sound and its number in the result, from 1, in item order. */
 type Numbered = readonly [number, SoundRow]
+
+/**
+ * The models that made sounds.
+ * @param rows - the sounds, saved.
+ * @returns each model's name once, in the sounds' order, such as `Stable Audio 3 Medium and SFX v3`; a model without a
+ * name here goes by its id.
+ */
+function modelsText(rows: readonly SoundRow[]): string {
+  return [...new Set(rows.flatMap(row => row.model === undefined ? [] : [MODEL_NAMES.get(row.model) ?? row.model]))].join(' and ')
+}
 
 /**
  * A level in dB as text.
@@ -216,7 +229,7 @@ function setHeadline(value: SoundEffectValue, made: readonly SoundRow[]): string
   const [first] = finished
   const uniform = first !== undefined
     && finished.every(finish => finish.sampleRate === first.sampleRate && finish.channels === first.channels)
-  const audio = [MODEL, formats, ...uniform ? [`${rateText(first.sampleRate)} ${channelText(first.channels)}`] : []].filter(part => part !== '').join(', ')
+  const audio = [modelsText(made), formats, ...uniform ? [`${rateText(first.sampleRate)} ${channelText(first.channels)}`] : []].filter(part => part !== '').join(', ')
   const count = made.length === total ? `${total}` : `${made.length} of ${total}`
   const seconds = Math.max(1, Math.round(value.set?.seconds ?? 0))
   const sentences = [`Made ${count} sound effect${total === 1 ? '' : 's'} (${audio}) in ${seconds} s${total > 1 ? `, ${value.atOnce} at a time` : ''}.`]
@@ -299,7 +312,7 @@ export function describeSet(value: SoundEffectValue): string {
 export function describeSingle(value: SoundEffectValue): string {
   const [row] = value.sounds
   if (row === undefined) return 'No sound effect was made.'
-  const opening = `Saved a ${secondsText(savedSeconds(row))} s sound effect (${MODEL}${row.loop ? ', looping' : ''}) to ${row.file} `
+  const opening = `Saved a ${secondsText(savedSeconds(row))} s sound effect (${modelsText([row])}${row.loop ? ', looping' : ''}) to ${row.file} `
     + `(${kilobytes(row.bytes ?? 0)}${row.replaced === true ? ', replaced' : ''})`
   const finish = row.finish
   let sentence: string

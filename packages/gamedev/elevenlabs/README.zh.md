@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-ElevenLabs 插件让 agent（智能体）用 [ElevenLabs](https://elevenlabs.io) 为游戏角色配音，并制作游戏的音效和音乐。它在 ElevenLabs 的声音库（Voice Library）中查找声音，或根据用户的录音克隆声音，用 Eleven v4 Turbo 说出台词，用 SFX v3 在一次调用中制作游戏的全部音效，并裁掉静音、调到统一响度，用 Music v2.5 或 [ACE Music](https://acemusic.ai) v1 Flash 作曲，并把每段音频保存到游戏项目中。WASD Engine API 制作音频，并把费用计入已登录账号的套餐。通过 WASD Engine 的 MCP 服务器连接的 agent 获得同样的工具。
+ElevenLabs 插件让 agent（智能体）用 [ElevenLabs](https://elevenlabs.io) 为游戏角色配音，并制作游戏的音效和音乐。它在 ElevenLabs 的声音库（Voice Library）中查找声音，或根据用户的录音克隆声音，用 Eleven v4 Turbo 说出台词，用 [Stable Audio 3 Medium](https://stability.ai) 或 SFX v3 在一次调用中制作游戏的全部音效，并裁掉静音、调到统一响度，用 Music v2.5 或 [ACE Music](https://acemusic.ai) v1 Flash 作曲，并把每段音频保存到游戏项目中。WASD Engine API 制作音频，并把费用计入已登录账号的套餐。通过 WASD Engine 的 MCP 服务器连接的 agent 获得同样的工具。
 
 ## 目录
 
@@ -47,7 +47,7 @@ WASDEngine 覆盖层 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasden
 | `musicTimeoutMs` | `660000` | 一次 `elevenlabs_music` 调用中音乐的时限，调用另有 30 秒用于保存它 |
 | `batchTimeoutMs` | `600000` | 一次 `elevenlabs_sound_effect` 调用的时限；任何声音都不会晚于它减去 `generationTimeoutMs` 和 30 秒之后开始，因此它必须比这两者之和更长 |
 | `maxItems` | `64` | 一次 `elevenlabs_sound_effect` 调用最多制作的声音数 |
-| `maxConcurrent` | `2` | 同时制作的最多声音数，由插件的所有调用共用 |
+| `maxConcurrent` | `4` | 同时制作的最多声音数，由插件的所有调用共用 |
 | `busyRetries` | `5` | 一个声音在收到繁忙应答后最多重试的次数 |
 | `busyWaitMs` | `120000` | 一次 `elevenlabs_sound_effect` 调用等待繁忙应答的最长时间 |
 | `defaultLoudness` | `-20` | 调用未指定响度时，每个 `.wav` 音效被调到的响度，单位 LUFS，范围 -40 到 -10 |
@@ -58,7 +58,7 @@ WASDEngine 覆盖层 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasden
 |---|---|
 | `elevenlabs_voices` | 按 `query`（例如 “old British wizard” 这样的描述）在 ElevenLabs 的声音库中列出声音，在 `source` 为 `default` 时列出其默认声音，或在 `source` 为 `mine` 时列出账号克隆的声音，并给出每个声音的 ID、名称、性别、年龄、口音、语言、用途和描述。`gender`、`age`、`accent`、`language` 与 `use_case` 用于筛选；`page` 与 `limit`（1 到 30，默认 10）用于分页。免费 |
 | `elevenlabs_speech` | 用 Eleven v4 Turbo 以声音 `voice_id` 说出 `text`（最多 5,000 个字符），并保存到 `path`。方括号中的音频标签（例如 `[whispers]`）指导演绎方式；`language`、`speed`（0.7 到 1.2）、`stability`、`similarity`、`style`（0 到 1）、`seed`、`previous_text` 与 `next_text` 用于调整它 |
-| `elevenlabs_sound_effect` | 用 SFX v3 在一次调用中制作一组音效中的每个声音（`items` 的每一项都带有自己的 `path` 和 `prompt`），或根据 `prompt` 和 `path` 制作一个声音；`style` 放在每个提示之前，`duration_seconds`（0.5 到 30）固定时长，`loop` 让声音无缝循环，`prompt_influence`（0 到 1）设置贴合提示的程度。每个 `.wav` 都会被裁剪、调到 `loudness`（-40 到 -10 LUFS）并测量，结果是一张表格和一张波形图 |
+| `elevenlabs_sound_effect` | 用 Stable Audio 3 Medium 或 SFX v3 在一次调用中制作一组音效中的每个声音（`items` 的每一项都带有自己的 `path` 和 `prompt`），或根据 `prompt` 和 `path` 制作一个声音；`style` 放在每个提示之前，`duration_seconds`（0.5 到 30）固定时长，`loop` 让声音无缝循环，`prompt_influence`（0 到 1）设置 ElevenLabs 制作的声音贴合提示的程度。每个 `.wav` 都会被裁剪、调到 `loudness`（-40 到 -10 LUFS）并测量，结果是一张表格和一张波形图。工具的说明要求用完整的短语描述每个声音（声源、材质、发生了什么、特点），因为只写名称会让声音单薄 |
 | `elevenlabs_music` | 用 ACE Music v1 Flash 或 Music v2.5 根据 `prompt` 作曲，并保存到 `path`；`duration_seconds`（3 到 300）固定其时长，`instrumental` 去掉人声 |
 | `elevenlabs_clone_voice` | 在用户确认同意后，用 `samples`（同一说话人的 1 到 5 段 `.wav` 或 `.mp3` 录音）克隆名为 `name` 的声音；`description` 与 `remove_background_noise` 可选。新声音只为该账号说话 |
 | `elevenlabs_delete_voice` | 删除账号的克隆声音 `voice_id`，从而腾出名额 |
@@ -71,7 +71,7 @@ WASDEngine 覆盖层 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasden
 
 ### 成组的音效
 
-`elevenlabs_sound_effect` 在一次调用中制作一组音效中的每个声音。`items` 最多有 `maxItems` 项，每一项给出其 `path`（调用给出 `folder` 时相对于它）和 `prompt`，还可以设置自己的 `duration_seconds`、`loop`、`prompt_influence` 和 `loudness`，以取代调用的设置。在第一个请求之前，调用会检查每一项并占住每个文件，因此错误的路径或参数不产生费用，两个调用也不会写同一个文件；在这里被拒绝的调用以一个 `ToolArgsError`（`INVALID_ARGS`）失败，其中列出发现的每个问题。声音由 [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.zh.md) 工具包的成组运行器每次制作 `maxConcurrent` 个，这个数量由插件的所有调用共用：繁忙应答会在 `busyWaitMs` 内最多重试 `busyRetries` 次，从未发出的请求（连接被拒绝、主机名无法解析或未能及时连上）会再试一次，可能已到达 API、却没有音频返回的声音则不再重试，因为那可能为它付两次费，用完的套餐会停止这一组并保留已在制作的声音，调用的时限所剩时间不够制作某个声音时，就不再开始它。
+`elevenlabs_sound_effect` 在一次调用中制作一组音效中的每个声音。设置了 `duration_seconds` 的声音，在 WASD Engine 自己的服务器有余力时由它们用 Stable Audio 3 Medium 制作；其他声音，以及这些服务器未能及时制作的声音，由 ElevenLabs SFX v3 制作。结果会给出所用的模型；Stable Audio 3 Medium 的致谢为 Powered by Stability AI。这些服务器以约 -20 LUFS 返回每个声音（`.wav` 或 `.mp3`），当少数峰值会压低整个声音时，用限幅器处理这些峰值；随后工具仅用增益把 `.wav` 调到它自己的响度。`items` 最多有 `maxItems` 项，每一项给出其 `path`（调用给出 `folder` 时相对于它）和 `prompt`，还可以设置自己的 `duration_seconds`、`loop`、`prompt_influence` 和 `loudness`，以取代调用的设置。在第一个请求之前，调用会检查每一项并占住每个文件，因此错误的路径或参数不产生费用，两个调用也不会写同一个文件；在这里被拒绝的调用以一个 `ToolArgsError`（`INVALID_ARGS`）失败，其中列出发现的每个问题。声音由 [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.zh.md) 工具包的成组运行器每次制作 `maxConcurrent` 个，这个数量由插件的所有调用共用：繁忙应答会在 `busyWaitMs` 内最多重试 `busyRetries` 次，从未发出的请求（连接被拒绝、主机名无法解析或未能及时连上）会再试一次，可能已到达 API、却没有音频返回的声音则不再重试，因为那可能为它付两次费，用完的套餐会停止这一组并保留已在制作的声音，调用的时限所剩时间不够制作某个声音时，就不再开始它。
 
 每个 `.wav` 声音到达后即定稿：除非它循环或 `trim` 为 false，否则把静音裁到声音之前 2 毫秒和之后 20 毫秒，并加 2 毫秒淡入和 10 毫秒淡出；然后仅用增益把它调到所要求的响度（调用或该项未指定时为 `defaultLoudness`），并限制增益使峰值不超过 -1 dBFS；最后以原声音的采样率和声道数保存为 16 位 PCM；循环声音还带有一个 sampler（`smpl`）块，把整个声音标记为正向循环，Godot 的 WAV 导入在默认的 `edit/loop_mode` 0（Detect From WAV）下会遵循它。响度在定稿后的声音上测量，方式与 `audio_review` 的表格测量文件相同：按 ITU-R BS.1770 计算积分响度，短于 0.4 秒的声音则按包含它的 400 毫秒计算。`.mp3` 声音、静音的声音以及解码器无法读取的 WAV 文件按原样保存。结果是一张表格：每个已保存的声音一行，列出其时长、响度、峰值、击打以及增益和裁剪量（循环声音则说明其衔接是否有咔哒声），然后说明哪些声音已制作但未保存（例如 API 应答后下载中断的声音）、哪些声音没有制作及其原因，可能已收费的声音单独列在一个标题下；模型接受图像时（工具在第一个请求之前确认这一点），随后附上一张按行号编号的波形图，波形图无法绘制或保存时，结果只有表格。根据 `prompt` 和 `path` 制作的单个声音，结果是一句给出同样数值的话。
 
@@ -79,7 +79,7 @@ WASDEngine 覆盖层 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasden
 
 ### 价格与账号
 
-WASD Engine API 按 ElevenLabs 的 API 价格，把每次生成的费用计入账号套餐的 AI 用量：语音按其文本的字符数计费，音效和音乐按返回音频的时长计费，无论哪个模型作曲，音乐的价格都相同。查找声音、被拒绝的生成和从未发出的请求不产生费用；API 应答后下载中断的生成仍会计费，一组音效会把它列为已制作但未保存的声音。连接在请求发出后失败、途中的服务器代替 API 返回了 502 或 504、应答中没有音频，或在时间上限内没有应答的生成可能已经计费。它的错误会这样说明，一组音效中未制作声音的列表也会。请求经由进程的 HTTP 分发器发出，它遵循代理设置；请求等待应答和音频的每一部分，最多为 `searchTimeoutMs`、`generationTimeoutMs` 和 `musicTimeoutMs` 中最长的一个再加 60 秒，因此结束请求的是工具的时间上限，而不是 undici 自身 300 秒的上限。套餐的 AI 用量用完后，调用失败并附上 API 的 “Usage limit reached” 消息，并请 agent 让用户升级套餐或开启自动充值。WASD Engine 未登录时，每次调用都请 agent 让用户登录；API 拒绝的令牌（HTTP 401）会报告给账号服务，若它仍是已保存的令牌，账号服务会退出登录。
+WASD Engine API 按 ElevenLabs 的 API 价格，把每次生成的费用计入账号套餐的 AI 用量：语音按其文本的字符数计费，音效和音乐按返回音频的时长计费，无论由哪个模型制作，价格都相同。查找声音、被拒绝的生成和从未发出的请求不产生费用；API 应答后下载中断的生成仍会计费，一组音效会把它列为已制作但未保存的声音。连接在请求发出后失败、途中的服务器代替 API 返回了 502 或 504、应答中没有音频，或在时间上限内没有应答的生成可能已经计费。它的错误会这样说明，一组音效中未制作声音的列表也会。请求经由进程的 HTTP 分发器发出，它遵循代理设置；请求等待应答和音频的每一部分，最多为 `searchTimeoutMs`、`generationTimeoutMs` 和 `musicTimeoutMs` 中最长的一个再加 60 秒，因此结束请求的是工具的时间上限，而不是 undici 自身 300 秒的上限。套餐的 AI 用量用完后，调用失败并附上 API 的 “Usage limit reached” 消息，并请 agent 让用户升级套餐或开启自动充值。WASD Engine 未登录时，每次调用都请 agent 让用户登录；API 拒绝的令牌（HTTP 401）会报告给账号服务，若它仍是已保存的令牌，账号服务会退出登录。
 
 ### 失败代码
 
@@ -132,6 +132,7 @@ ElevenLabs 要求其账号持有者在每次克隆时确认拥有克隆该声音
 - [游戏工具子系统页面](../../../docs/subsystems/gamedev.zh.md)——游戏工具、它们的行与 MCP 服务器。
 - [ElevenLabs 模型](https://elevenlabs.io/docs/overview/models)——Eleven v4 Turbo、SFX v3 与 Music v2.5。
 - [ACE Music](https://acemusic.ai)——ACE Music v1 Flash，在 WASD Engine 自己的服务器上为纯器乐曲作曲。
+- [Stable Audio 3](https://github.com/Stability-AI/stable-audio-3)——Stable Audio 3 Medium，在 WASD Engine 自己的服务器上制作音效。
 
 -----
 
@@ -146,7 +147,7 @@ ElevenLabs 要求其账号持有者在每次克隆时确认拥有克隆该声音
 
 #### Token 影响
 
-六个声明合计约 9,000 个字符的 JSON；provider 的一行为 MCP 服务器的说明增加约 140 个字符，它的指南约 2,400 个字符，出现在 `plugin` 为 `elevenlabs` 的 `search_game_tools` 结果中。
+六个声明合计约 9,500 个字符的 JSON；provider 的一行为 MCP 服务器的说明增加约 140 个字符，它的指南约 2,400 个字符，出现在 `plugin` 为 `elevenlabs` 的 `search_game_tools` 结果中。
 
 #### KV Cache 影响
 
@@ -189,6 +190,6 @@ ElevenLabs 要求其账号持有者在每次克隆时确认拥有克隆该声音
 <details>
 <summary>面向维护者的工作背景——点击展开</summary>
 
-API 的音频路由固定模型和输出格式，拒绝其所有者设置了自定义价格的声音，并测量所计费的音频。语音和音效以 44.1 kHz 128 kbps 的 MP3 或 48 kHz 16 位的 WAV 返回，音乐以 MP3 返回，ElevenLabs 的音乐为 48 kHz 192 kbps。请求字段就是工具参数（名称相同），另加根据文件扩展名得出的 `format`（`mp3` 或 `wav`）；查找声音时把 `limit` 作为 `page_size` 发送。克隆发送 `name`、`description`、`remove_background_noise`、`consent`（`true`）、`consent_statement`（版本）、`consent_channel`（`app` 或 `mcp`），并把每段录音作为 `files` 发送；API 拒绝它不认识的声明版本。
+API 的音频路由固定模型和输出格式，拒绝其所有者设置了自定义价格的声音，并测量所计费的音频。语音和音效以 44.1 kHz 128 kbps 的 MP3 或 48 kHz 16 位的 WAV（Stable Audio 3 Medium 为 44.1 kHz）返回，音乐以 MP3 返回，ElevenLabs 的音乐为 48 kHz 192 kbps。请求字段就是工具参数（名称相同），另加根据文件扩展名得出的 `format`（`mp3` 或 `wav`）；查找声音时把 `limit` 作为 `page_size` 发送。克隆发送 `name`、`description`、`remove_background_noise`、`consent`（`true`）、`consent_statement`（版本）、`consent_channel`（`app` 或 `mcp`），并把每段录音作为 `files` 发送；API 拒绝它不认识的声明版本。
 
 </details>

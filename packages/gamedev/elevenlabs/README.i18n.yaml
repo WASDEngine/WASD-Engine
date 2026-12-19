@@ -9,8 +9,8 @@
   en: 285f30e1329ff1bb
   zh: 0321ba961fa54bd5
 /deepseek-ai-dsh-elevenlabs/summary:
-  en: b22db0d915752969
-  zh: 3535b5d4e96afaaa
+  en: 323c4cd365a0e755
+  zh: 9a711e72d55a0bcf
 /deepseek-ai-dsh-elevenlabs/table-of-contents:
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
@@ -18,20 +18,20 @@
   en: bbff250eba0f1b89
   zh: 0a618f05cc88ee2b
 /deepseek-ai-dsh-elevenlabs/use-this-package/default-composition:
-  en: d10760e1984e16de
-  zh: 124f234a16b0aa06
+  en: e3ef9bc005e8e3e3
+  zh: 03345c61ea897e72
 /deepseek-ai-dsh-elevenlabs/use-this-package/the-tools:
-  en: 9251367caf24c23c
-  zh: 0c395d5ab10ad503
+  en: 1811d3be8c40f447
+  zh: 5296bccef06bb261
 /deepseek-ai-dsh-elevenlabs/use-this-package/music-and-ace-music-s-credit:
   en: 43df7de721c34c07
   zh: dd640689837478d6
 /deepseek-ai-dsh-elevenlabs/use-this-package/sound-effect-sets:
-  en: eab73215df1412e9
-  zh: 995131addc4ce577
+  en: 3b568c45c4d28056
+  zh: 7975c94a5f306428
 /deepseek-ai-dsh-elevenlabs/use-this-package/prices-and-the-account:
-  en: d5177fcc767ca6bb
-  zh: 4d3d0570bf285ca2
+  en: c46dfee8b3776b13
+  zh: 071e2f29daa130db
 /deepseek-ai-dsh-elevenlabs/use-this-package/failure-codes:
   en: cd71452602191b66
   zh: 47698954f932a69f
@@ -45,8 +45,8 @@
   en: 56a58076490018da
   zh: 436fd3bc7ba592a5
 /deepseek-ai-dsh-elevenlabs/further-exploration:
-  en: 9e8239bc343b1ae0
-  zh: 919ec17f2930d9af
+  en: 721f3bdcd1278b51
+  zh: 17a55639d10ad69b
 /deepseek-ai-dsh-elevenlabs/model-experience:
   en: 215e7ba838619b7b
   zh: a311da3843709f90
@@ -57,8 +57,8 @@
   en: 21a1c8dc9330fa4c
   zh: 08c7c0b4b8d8fcdc
 /deepseek-ai-dsh-elevenlabs/model-experience/tool-declarations/token-effect:
-  en: 135e316ad015e9a3
-  zh: dbfca51aeb6a5db6
+  en: 9a689c25206f5981
+  zh: 770869ba4173a6bc
 /deepseek-ai-dsh-elevenlabs/model-experience/tool-declarations/kv-cache-effect:
   en: 0c34b7e6e0e2f470
   zh: 9fd227b419b111fb
@@ -78,5 +78,5 @@
   en: 6588a11f442ea448
   zh: e3f8f37eba897825
 /deepseek-ai-dsh-elevenlabs/known-limitations-and-deferred-work/dev-note:
-  en: 4b02b69b3006832e
-  zh: 037968c039fe79b2
+  en: 86947c0353ea4312
+  zh: 322c4f9a526db483

@@ -70,6 +70,7 @@ const SOUND_ROW_SCHEMA = {
     durationMs: { type: 'integer', description: 'Length of the take as WASD Engine measured it, before finishing.' },
     bytes: { type: 'integer', description: 'Size of the saved file.' },
     replaced: { type: 'boolean' },
+    model: { type: 'string', description: 'Id of the model that made the sound, such as "stable-audio-3-medium".' },
     finish: FINISH_SCHEMA,
     notMeasured: { type: 'string', description: 'Why a saved sound was saved as it came: .mp3, or a WAV file the decoder does not read.' },
   },

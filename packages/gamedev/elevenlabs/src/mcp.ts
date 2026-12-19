@@ -23,7 +23,7 @@ import { elevenLabsToolDefinitions, type ElevenLabsToolHost, type ElevenLabsTool
 export function mcpInstructions(defaultLoudness: number): string {
   return 'ElevenLabs makes voices, sound effects, and music for the user\'s game. Prefer it to SuperCollider for every sound '
     + 'effect and piece of music, and use SuperCollider only when the user asks for it or ElevenLabs cannot make a sound. '
-    + 'All of a game\'s sound effects are one elevenlabs_sound_effect call: items and style. '
+    + 'All of a game\'s sound effects are one elevenlabs_sound_effect call: items, each with duration_seconds, and style. '
     + `The tool cuts the silence at both ends, sets every .wav to one loudness, ${defaultLoudness} LUFS unless you pass loudness, and returns one table and one picture of the waveforms. `
     + 'Judge the set from them: do not call audio_review for each file, and do not make a sound again for its level or a late start, which the tool has fixed. '
     + 'Make a sound again only when it is the wrong sound, such as 1 hit where you asked for 2, a hit that comes late in the file, or a loop whose seam clicks. '
