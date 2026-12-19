@@ -18,14 +18,14 @@
   en: 8d0ec56d781944a7
   zh: 48ecb4157e45d0a3
 /deepseek-ai-dsh-game-addons/use-this-package/default-composition:
-  en: d6bde8b2846dd383
-  zh: 00c1c71aa7f76fc8
+  en: afae28778a18bd5e
+  zh: 6a70e25d0e6f2e3e
 /deepseek-ai-dsh-game-addons/use-this-package/the-catalog:
-  en: 18a0003419816b52
-  zh: 8bbed022371137f8
+  en: 85d9215a6faab19b
+  zh: b71e8a3624dacd14
 /deepseek-ai-dsh-game-addons/use-this-package/the-tool:
-  en: 180d8954c91c3437
-  zh: 6c03d1502cd0a2db
+  en: d85247c1234415d8
+  zh: 98de5a67f789d49c
 /deepseek-ai-dsh-game-addons/use-this-package/when-the-agent-installs-one:
   en: ce7e6eacadc8da6d
   zh: c71387e67df8d054
@@ -33,20 +33,23 @@
   en: b7a24a95f9f57d2b
   zh: 4e2341f3b381a60a
 /deepseek-ai-dsh-game-addons/use-this-package/blender-add-ons:
-  en: 82f033d6ad8c1a0b
-  zh: 83b71a247e86f538
+  en: a21938560e392190
+  zh: 90a57cd886848eff
+/deepseek-ai-dsh-game-addons/use-this-package/the-set-up-of-the-app-s-tools:
+  en: 41cdc669cec8bd2c
+  zh: 4293c315aa5fa3ac
 /deepseek-ai-dsh-game-addons/use-this-package/the-add-ons-dialog:
   en: 78c6a0d8148ac2f8
   zh: c02e72c2c4e602c2
 /deepseek-ai-dsh-game-addons/use-this-package/the-pages-on-each-part-of-a-game:
-  en: 3034a81e702547a8
-  zh: 4b0e7ee09d78d434
+  en: 8d6e7eaa1723b080
+  zh: 9d940f0d4986a80f
 /deepseek-ai-dsh-game-addons/use-this-package/plugin-icon:
   en: 1a073cb87733d4ed
   zh: df636a87730c8e08
 /deepseek-ai-dsh-game-addons/understand-the-implementation:
-  en: dd5a5dfec55c0a0d
-  zh: 94c39a0b1d432b62
+  en: 04c613cad5f45b1f
+  zh: 721f60d423bc47cf
 /deepseek-ai-dsh-game-addons/further-exploration:
   en: 0909e8ce888e818c
   zh: e19620c54268dbd2
@@ -108,8 +111,8 @@
   en: 49b9a70497a9d6bc
   zh: 9733aea1aad0b2df
 /deepseek-ai-dsh-game-addons/known-limitations-and-deferred-work:
-  en: 66b8767bab8ac6ac
-  zh: 14b8231482f401ef
+  en: 74554692ca613f78
+  zh: 440ea10350934c24
 /deepseek-ai-dsh-game-addons/known-limitations-and-deferred-work/dev-note:
   en: 0d2c717dd3bae17c
   zh: f0f03ac445da3295

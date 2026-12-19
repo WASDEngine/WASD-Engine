@@ -59,7 +59,7 @@ function harness(end?: (call: ScriptCall, files: string) => Promise<Partial<Scri
       }
       try {
         return await read({
-          script: call.script, runtime: 'the bpy module that WASD Engine ships', resultsDir: join(root, 'runs'), parallel: 1, durationMs: 1000,
+          script: call.script, runtime: 'WASD Engine\'s bpy module', resultsDir: join(root, 'runs'), parallel: 1, durationMs: 1000,
           notes: [], runs: [run], ...run.status === 'finished' ? {} : { output: 'Traceback (most recent call last):\nMemoryError', omittedLines: 0 },
         })
       } finally {

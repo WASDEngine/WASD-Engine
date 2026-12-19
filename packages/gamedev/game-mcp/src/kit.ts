@@ -1,10 +1,10 @@
 /**
  * Helpers for the plugins that offer game tools through this server: the account's access to the gateway, the files a
  * call names and writes, the parts of a tool result, the tools a connected agent calls with a game project's folder,
- * what the plugins that download from an asset library share, the checked downloads of game engines, the runner of a set
- * of paid generations, and the numbered sheets of pictures with the files that keep a game project's sheets folder out
- * of the game and out of git. The kit imports only Node built-ins and types, so a plugin that imports it bundles it
- * without this plugin's server, which `tests/kit.spec.ts` checks.
+ * what the plugins that download from an asset library share, the checked downloads of game engines and tools, the
+ * runner of a set of paid generations, and the numbered sheets of pictures with the files that keep a game project's
+ * sheets folder out of the game and out of git. The kit imports only Node built-ins and types, so a plugin that imports
+ * it bundles it without this plugin's server, which `tests/kit.spec.ts` checks.
  * @module @deepseek-ai/dsh-game-mcp/kit
  */
 export {
@@ -20,8 +20,9 @@ export {
   type PreviewImage, type PreviewMediaType, type PreviewStore, type PreviewSurface, type ShownPreview, type WrittenAssetFile,
 } from './asset-library.ts'
 export {
-  downloadFile, downloadManifest, isDownloadUrl, isOlderVersion, MOVE_LOCK_WAIT_MS, nodeDownloadHost, removeOldDownloads, renameHeld,
-  type CheckedRequest, type DownloadHost,
+  downloadFile, downloadKept, downloadManifest, isDownloadUrl, isOlderVersion, MOVE_LOCK_WAIT_MS, nodeDownloadHost,
+  removeAbandonedParts, removeOldDownloads, removeUnneeded, renameHeld,
+  type CheckedRequest, type DownloadHost, type SizedRequest,
 } from './download.ts'
 export {
   createLimiter, fetchFailureText, gatewayStatusFailure, requestNeverSent, retryAfterSeconds, runSet,

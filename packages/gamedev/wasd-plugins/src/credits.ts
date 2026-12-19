@@ -44,7 +44,7 @@ export const MAX_ADDON_CREDITS = 24
 const MAX_ADDON_TITLE = 80
 
 /** Game tools a game can credit, in the order its page lists them. */
-export const TOOL_CREDITS = ['godot', 'blender', 'gimp', 'supercollider', 'elevenlabs', 'ace-music', 'nano-banana', 'polyhaven', 'ambientcg'] as const
+export const TOOL_CREDITS = ['godot', 'blender', 'elevenlabs', 'ace-music', 'nano-banana', 'polyhaven', 'ambientcg'] as const
 
 /** A game tool a game can credit. */
 export type ToolCredit = typeof TOOL_CREDITS[number]
@@ -101,8 +101,6 @@ export interface ProjectCredits {
 const TOOL_NAMES: Readonly<Record<ToolCredit, string>> = {
   godot: 'Godot',
   blender: 'Blender',
-  gimp: 'GIMP',
-  supercollider: 'SuperCollider',
   elevenlabs: 'ElevenLabs',
   'ace-music': 'ACE Music',
   'nano-banana': 'Nano Banana',
@@ -111,14 +109,11 @@ const TOOL_NAMES: Readonly<Record<ToolCredit, string>> = {
 }
 
 /**
- * Session tool name prefixes of each tool. Blender, GIMP, and SuperCollider reach a Session as the MCP servers
- * `wasd_blender`, `wasd_gimp`, and `wasd_supercollider` of their plugins.
+ * Session tool name prefixes of each tool. Blender reaches a Session as the MCP server `wasd_blender` of its plugin.
  */
 const SESSION_TOOL_PREFIXES: ReadonlyArray<readonly [string, ToolCredit]> = [
   ['godot_', 'godot'],
   ['mcp__wasd_blender__', 'blender'],
-  ['mcp__wasd_gimp__', 'gimp'],
-  ['mcp__wasd_supercollider__', 'supercollider'],
   ['elevenlabs_', 'elevenlabs'],
   ['image_', 'nano-banana'],
   ['polyhaven_', 'polyhaven'],

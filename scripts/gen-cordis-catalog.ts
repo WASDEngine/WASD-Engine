@@ -193,6 +193,7 @@ export const SERVICE_PAGE: Record<string, string> = {
   wasdPlugins: 'gamedev.md',
   gameAddons: 'gamedev.md',
   gameEngines: 'gamedev.md',
+  toolSetup: 'gamedev.md',
   devlog: 'gamedev.md',
   projectHistory: 'gamedev.md',
 }
@@ -1092,6 +1093,10 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
   GameEngineProvider: 'gamedev.md',
   GameEngineView: 'gamedev.md',
   GameEnginesView: 'gamedev.md',
+  Installation: 'gamedev.md',
+  InstallationSteps: 'gamedev.md',
+  ToolSetupProvider: 'gamedev.md',
+  ToolSetupView: 'gamedev.md',
   DevlogProjectView: 'gamedev.md',
   DevlogEpisodeRequest: 'gamedev.md',
   DevlogEpisodeStart: 'gamedev.md',

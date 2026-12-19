@@ -35,14 +35,14 @@ const CODEX = connectedAgent({ id: 'codex', title: 'Codex' })
 
 describe('tool names', () => {
   it('credits the game tools by their Session and MCP names, and only those', () => {
-    expect(['godot_run', 'mcp__wasd_blender__execute_python', 'mcp__wasd_gimp__run', 'mcp__wasd_supercollider__render', 'elevenlabs_speech', 'image_generate', 'polyhaven_download', 'ambientcg_search']
-      .map(sessionToolCredit)).toEqual(['godot', 'blender', 'gimp', 'supercollider', 'elevenlabs', 'nano-banana', 'polyhaven', 'ambientcg'])
+    expect(['godot_run', 'mcp__wasd_blender__execute_python', 'elevenlabs_speech', 'image_generate', 'polyhaven_download', 'ambientcg_search']
+      .map(sessionToolCredit)).toEqual(['godot', 'blender', 'elevenlabs', 'nano-banana', 'polyhaven', 'ambientcg'])
     expect(['read', 'mcp__blender__execute', 'browser_open', 'wasd_release_game', 'audio_review'].map(sessionToolCredit)).toEqual([undefined, undefined, undefined, undefined, undefined])
-    expect(['godot_check', 'wasd_release_game', 'mcp__wasd_gimp__run'].map(isGameWork)).toEqual([true, true, true])
+    expect(['godot_check', 'wasd_release_game', 'mcp__wasd_blender__execute_python'].map(isGameWork)).toEqual([true, true, true])
     expect(['read', 'edit', 'browser_open', 'asset_search'].map(isGameWork)).toEqual([false, false, false, false])
     expect(['godot_run', 'wasd_export_web', 'blender_execute_python', 'polyhaven_download'].map(namesProject)).toEqual([true, true, false, false])
-    expect(['godot', 'blender', 'gimp', 'supercollider', 'elevenlabs', 'image', 'polyhaven', 'ambientcg', 'wasd', 'asset', 'audio', 'nano-banana'].map(providerToolCredit))
-      .toEqual(['godot', 'blender', 'gimp', 'supercollider', 'elevenlabs', 'nano-banana', 'polyhaven', 'ambientcg', undefined, undefined, undefined, 'nano-banana'])
+    expect(['godot', 'blender', 'elevenlabs', 'image', 'polyhaven', 'ambientcg', 'wasd', 'asset', 'audio', 'nano-banana'].map(providerToolCredit))
+      .toEqual(['godot', 'blender', 'elevenlabs', 'nano-banana', 'polyhaven', 'ambientcg', undefined, undefined, undefined, 'nano-banana'])
   })
 
   it('credits ACE Music instead of ElevenLabs for a Session\'s piece whose metadata names ACE Music v1 Flash', () => {
@@ -59,8 +59,8 @@ describe('tool names', () => {
     expect(modelName('  Claude\nOpus\t\t5.5  ')).toBe('Claude Opus 5.5')
     expect(modelName(' \u0000 ')).toBeUndefined()
     expect(modelName('😀'.repeat(70))).toBe('😀'.repeat(60))
-    expect(creditNames({ models: [{ builtin: true }, { name: 'GPT-5.5' }], tools: ['godot', 'supercollider', 'polyhaven', 'ambientcg'], addons: [{ id: 'mpfb', title: 'MPFB (MakeHuman)' }] }))
-      .toEqual(['WASD Engine\'s built-in AI', 'GPT-5.5', 'Godot', 'SuperCollider', 'Poly Haven', 'ambientCG', 'MPFB (MakeHuman)'])
+    expect(creditNames({ models: [{ builtin: true }, { name: 'GPT-5.5' }], tools: ['godot', 'elevenlabs', 'polyhaven', 'ambientcg'], addons: [{ id: 'mpfb', title: 'MPFB (MakeHuman)' }] }))
+      .toEqual(['WASD Engine\'s built-in AI', 'GPT-5.5', 'Godot', 'ElevenLabs', 'Poly Haven', 'ambientCG', 'MPFB (MakeHuman)'])
     expect(creditNames({
       models: [],
       tools: ['godot', 'blender'],
@@ -105,10 +105,10 @@ describe('CreditsLedger', () => {
     const dir = await project()
     const ledger = new CreditsLedger()
     await Promise.all(Array.from({ length: MAX_MODEL_CREDITS + 2 }, (_, index) => ledger.add(dir, [{ name: `Model ${index}` }], [])))
-    await Promise.all(['godot', 'blender', 'gimp', 'supercollider', 'elevenlabs', 'nano-banana', 'polyhaven', 'ambientcg'].map(tool => ledger.add(dir, [], [tool as 'godot'])))
+    await Promise.all(['godot', 'blender', 'elevenlabs', 'nano-banana', 'polyhaven', 'ambientcg'].map(tool => ledger.add(dir, [], [tool as 'godot'])))
     const credits = await readCredits(dir)
     expect(credits.models).toEqual(Array.from({ length: MAX_MODEL_CREDITS }, (_, index) => ({ name: `Model ${index + 2}` })))
-    expect(credits.tools).toEqual(['godot', 'blender', 'gimp', 'supercollider', 'elevenlabs', 'nano-banana', 'polyhaven', 'ambientcg'])
+    expect(credits.tools).toEqual(['godot', 'blender', 'elevenlabs', 'nano-banana', 'polyhaven', 'ambientcg'])
   })
 
   it('changes one file in turn for two paths of one folder, so neither path loses the other\'s credits', async () => {
@@ -121,13 +121,13 @@ describe('CreditsLedger', () => {
     await Promise.all([
       ledger.add(dir, [{ name: 'Kimi K3' }], ['godot']),
       ledger.connected(CLAUDE_CODE, link, 'blender', 'Claude Fable 5.2'),
-      ledger.add(link, [{ builtin: true }], ['gimp']),
+      ledger.add(link, [{ builtin: true }], ['elevenlabs']),
       ledger.claim(CODEX, dir),
     ])
     const credits = await readCredits(dir)
     expect(credits.models).toHaveLength(4)
     expect(credits.models).toEqual(expect.arrayContaining([{ name: 'Kimi K3' }, { name: 'Claude Fable 5.2' }, { builtin: true }, { name: 'Codex' }]))
-    expect(credits.tools).toEqual(['godot', 'blender', 'gimp'])
+    expect(credits.tools).toEqual(['godot', 'blender', 'elevenlabs'])
     expect(credits.agents).toEqual([{ id: 'claude-code', model: 'Claude Fable 5.2' }])
     // What one path credited, the other path's later call finds credited.
     const written = (await stat(join(dir, STATE_DIR, CREDITS_FILE))).mtimeMs
@@ -140,7 +140,7 @@ describe('CreditsLedger', () => {
     const [first, second] = [await project(), await project()]
     const ledger = new CreditsLedger()
     await ledger.connected(CLAUDE_CODE, undefined, 'blender')
-    await ledger.connected(CODEX, undefined, 'gimp')
+    await ledger.connected(CODEX, undefined, 'nano-banana')
     expect(await readCredits(first)).toEqual({ models: [], tools: [], agents: [] })
     await ledger.connected(CLAUDE_CODE, first, 'godot')
     expect(await readCredits(first)).toEqual({ models: [{ name: 'Claude Code' }], tools: ['godot', 'blender'], agents: [] })
@@ -148,8 +148,8 @@ describe('CreditsLedger', () => {
     expect((await readCredits(first)).tools).toContain('elevenlabs')
     await ledger.claim(CODEX, second)
     await ledger.connected(CODEX, undefined, 'polyhaven')
-    expect(await readCredits(second)).toEqual({ models: [{ name: 'Codex' }], tools: ['gimp', 'polyhaven'], agents: [] })
-    expect((await readCredits(first)).tools).not.toContain('gimp')
+    expect(await readCredits(second)).toEqual({ models: [{ name: 'Codex' }], tools: ['nano-banana', 'polyhaven'], agents: [] })
+    expect((await readCredits(first)).tools).not.toContain('nano-banana')
   })
 
   it('credits a connected agent by its application\'s name until it names its model, which takes the name\'s place', async () => {
@@ -223,8 +223,8 @@ describe('CreditsLedger', () => {
     expect(await readCredits(unnamed)).toEqual({ models: [], tools: ['nano-banana'], agents: [] })
     await ledger.created(CODEX, empty)
     await expect(stat(join(empty, STATE_DIR, CREDITS_FILE))).rejects.toMatchObject({ code: 'ENOENT' })
-    await ledger.connected(CODEX, undefined, 'gimp')
-    expect(await readCredits(empty)).toEqual({ models: [{ name: 'Codex' }], tools: ['gimp'], agents: [] })
+    await ledger.connected(CODEX, undefined, 'blender')
+    expect(await readCredits(empty)).toEqual({ models: [{ name: 'Codex' }], tools: ['blender'], agents: [] })
     await ledger.created(CLAUDE_CODE, named, 'Claude Fable 5.2')
     const credited = { models: [{ name: 'Claude Fable 5.2' }], agents: [{ id: 'claude-code', model: 'Claude Fable 5.2' }] }
     expect(await readCredits(named)).toEqual({ ...credited, tools: [] })
@@ -322,9 +322,9 @@ describe('CreditsLedger', () => {
     expect(await readCredits(dir)).toEqual({ models: [], tools: [], agents: [] })
     // A model path an earlier version stored credits nothing.
     await writeFile(join(dir, STATE_DIR, CREDITS_FILE), JSON.stringify({
-      format: 1, models: [{ name: 'Kimi K3' }, { name: '' }, { vendor: 'x' }, 'GPT', { name: '/Users/ada/models/qwen.gguf' }], tools: ['gimp', 'unity', 'godot'],
+      format: 1, models: [{ name: 'Kimi K3' }, { name: '' }, { vendor: 'x' }, 'GPT', { name: '/Users/ada/models/qwen.gguf' }], tools: ['blender', 'unity', 'godot'],
     }))
-    expect(await readCredits(dir)).toEqual({ models: [{ name: 'Kimi K3' }], tools: ['godot', 'gimp'], agents: [] })
+    expect(await readCredits(dir)).toEqual({ models: [{ name: 'Kimi K3' }], tools: ['godot', 'blender'], agents: [] })
     // Of the models that agents named, an entry this version cannot read names none, and neither does a list that is none.
     await writeFile(join(dir, STATE_DIR, CREDITS_FILE), JSON.stringify({
       format: 1,
@@ -338,7 +338,7 @@ describe('CreditsLedger', () => {
     expect(await readCredits(dir)).toEqual({ models: [{ name: 'Kimi K3' }], tools: ['godot'], agents: [{ id: 'claude-code', model: 'Claude Fable 5.2' }] })
     await writeFile(join(dir, STATE_DIR, CREDITS_FILE), JSON.stringify({ format: 1, models: [{ name: 'Kimi K3' }], tools: ['godot'], agents: { 'claude-code': 'Claude Fable 5.2' } }))
     expect(await readCredits(dir)).toEqual({ models: [{ name: 'Kimi K3' }], tools: ['godot'], agents: [] })
-    await writeFile(join(dir, STATE_DIR, CREDITS_FILE), JSON.stringify({ format: 2, models: [{ name: 'Kimi K3' }], tools: ['gimp'] }))
+    await writeFile(join(dir, STATE_DIR, CREDITS_FILE), JSON.stringify({ format: 2, models: [{ name: 'Kimi K3' }], tools: ['blender'] }))
     expect(await readCredits(dir)).toEqual({ models: [], tools: [], agents: [] })
     await writeFile(join(dir, STATE_DIR, 'addons.json'), JSON.stringify({
       addons: Array.from({ length: MAX_ADDON_CREDITS + 3 }, (_, index) => ({ id: `addon-${index}`, title: `Add-on ${index}` })),

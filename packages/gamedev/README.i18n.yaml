@@ -3,23 +3,23 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/gamedev/README.md
 /:
-  en: 156e5035044eb684
-  zh: a1619d335979b301
+  en: 5e2b5b621eba4cc5
+  zh: eb463a5f910ba134
 /game-development-tools:
   en: 9fb1ccab0f774fde
   zh: 8d89440760003efc
 /game-development-tools/summary:
-  en: c164aad131780e42
-  zh: c78de176a303c947
+  en: 2e6e22514a26c12e
+  zh: 41eaf0b6473b2e6b
 /game-development-tools/table-of-contents:
   en: 1eb35b015a6c423f
   zh: a8a3dceee2c9e943
 /game-development-tools/packages:
-  en: 2c253c6b5cf38be0
-  zh: ad80eed5489d9ee2
+  en: 732d4e4b94354e45
+  zh: 29cd6c0743cd5b78
 /game-development-tools/related-documentation:
-  en: 2a4da623813989fe
-  zh: 62658b007348ea1b
+  en: eb19347549458733
+  zh: f6d82a56011c4ef5
 /game-development-tools/dev-note:
   en: 5de1d6304e00c58f
   zh: 8d8225361cfa29e5

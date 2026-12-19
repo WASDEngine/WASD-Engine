@@ -124,15 +124,14 @@ export function reviewerPrompt(addons: readonly ReviewAddon[], tools: readonly s
   const polyhaven = has('polyhaven_')
   const ambientcg = has('ambientcg_')
   const image = has('image_generate')
-  // Blender and GIMP reach a Session as the MCP servers of their plugins.
+  // Blender reaches a Session as the MCP server of its plugin.
   const blender = has('mcp__wasd_blender__')
   const buildModels = tools.includes('mcp__wasd_blender__build_models')
-  const gimp = has('mcp__wasd_gimp__')
   const references = has('reference_search')
   const offered = tools.includes('game_addons') ? addons.filter(addon => addon.host === 'godot' || blender) : []
   const downloads = polyhaven || ambientcg
   const kit = [
-    ...blender ? ['a headless Blender'] : [], ...gimp ? ['a headless GIMP'] : [], ...image ? ['image generation'] : [],
+    ...blender ? ['a headless Blender'] : [], ...image ? ['image generation'] : [],
     ...offered.length === 0 ? [] : ['a catalog of tested add-ons'],
   ]
   const preference = [
@@ -145,12 +144,11 @@ export function reviewerPrompt(addons: readonly ReviewAddon[], tools: readonly s
       ? [`- ambientcg_* (ambientCG): more than 2,000 free CC0 PBR materials, with decals, leaf atlases, and HDRI skies, ${polyhaven ? 'for surfaces that Poly Haven lacks' : 'the first choice when one suits the game\'s art style'}.`]
       : [],
     ...image
-      ? [`- image_generate (Nano Banana): concept art, sprites, textures, UI pieces, icons, and backgrounds, made from references, a whole set in one call with transparent backgrounds and exact sizes. Prefer it to painting 2D art${gimp ? ' in GIMP' : ''} or drawing it in code.`]
+      ? ['- image_generate (Nano Banana): concept art, sprites, textures, UI pieces, icons, and backgrounds, made from references, a whole set in one call with transparent backgrounds and exact sizes. Prefer it to drawing 2D art in code.']
       : [],
     ...blender
       ? [`- Blender: model, sculpt, bevel, UV-unwrap, texture, rig, and animate 3D assets, bake procedural materials into image textures, and export .glb files${buildModels ? '; build_models makes a batch of models from short scripts with baked textures' : ''}. Prefer it for every 3D model the player sees that no download provides, and for the parts of meshes that the game builds at runtime, over primitives and meshes built in code.`]
       : [],
-    ...gimp ? ['- GIMP: recolor, outline, and clean up textures and sprites, make textures seamless, and build sprite sheets.'] : [],
     ...references ? ['- reference_search: references for a style or subject before redoing art.'] : [],
   ]
   const catalog = offered.length === 0

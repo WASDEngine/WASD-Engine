@@ -158,8 +158,6 @@ jobs:
       - name: Runtime script tests
         run: |
           python3 -B -m unittest discover --start-directory wasdengine/libgodot --pattern 'test_*.py'
-          python3 -B -m unittest discover --start-directory wasdengine/supercollider --pattern 'test_*.py'
-          python3 -B -m unittest discover --start-directory wasdengine/gimp --pattern 'test_*.py'
           python3 -B -m unittest discover --start-directory wasdengine/blender --pattern 'test_*.py'
           python3 -B -m unittest discover --start-directory wasdengine/git --pattern 'test_*.py'
           python3 -B -m unittest discover --start-directory wasdengine/web-template --pattern 'test_*.py'
@@ -275,8 +273,8 @@ jobs:
           apps/web/tests/game-mcp-project.e2e.ts
           apps/web/tests/devlog-create-button.e2e.ts
 
-  # The game tools' end-to-end suites against the pinned macOS runtimes, LibGodot, which the Desktop app downloads, and
-  # Blender's bpy, GIMP, and SuperCollider, which it ships, all from their releases and checked against their digests
+  # The game tools' end-to-end suites against the pinned macOS runtimes that the Desktop app downloads, LibGodot and
+  # Blender's bpy, both from their releases and checked against their digests
   # (apps/desktop/scripts/wasdengine-e2e-runtimes.ts), as step 7 of the merge checklist runs them. The suites run their
   # workers from source, so no build is needed. A suite skips its tests when it finds no runtime, which would pass
   # silently, so the job fails a suite that passed no test.
@@ -325,9 +323,8 @@ jobs:
         run: |
           report="$RUNNER_TEMP/e2e-report.json"
           pnpm exec vitest run --config vitest.e2e.config.ts --reporter=default --reporter=json --outputFile.json="$report" \
-            packages/gamedev/godot/tests packages/gamedev/blender/tests packages/gamedev/gimp/tests \
-            packages/gamedev/supercollider/tests packages/gamedev/wasd-plugins/tests/multiplayer-addon.e2e.ts \
-            packages/gamedev/wasd-plugins/tests/multiplayer-voice.e2e.ts
+            packages/gamedev/godot/tests packages/gamedev/blender/tests \
+            packages/gamedev/wasd-plugins/tests/multiplayer-addon.e2e.ts packages/gamedev/wasd-plugins/tests/multiplayer-voice.e2e.ts
           node --input-type=module -e '
             import { readFileSync } from "node:fs"
             const { testResults } = JSON.parse(readFileSync(process.argv[1], "utf8"))

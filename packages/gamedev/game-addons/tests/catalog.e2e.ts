@@ -31,6 +31,7 @@ import { listProjectFiles, toResPath } from '@deepseek-ai/dsh-godot/src/project.
 import { parseGodotJson } from '@deepseek-ai/dsh-godot/src/protocol.ts'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { loadCatalog } from '../src/catalog.ts'
+import { nodeDownloadHost } from '../src/download.ts'
 import { GameAddonManager, type ImportReport } from '../src/manager.ts'
 import { NOTICES_FILE } from '../src/notices.ts'
 import { ProjectFile } from '../src/project-file.ts'
@@ -141,7 +142,7 @@ async function checkErrors(projectDir: string, paths: readonly string[]): Promis
 function manager(): GameAddonManager {
   return new GameAddonManager({
     catalog,
-    downloads: { cacheDir: archives, fetch: (url, signal) => fetch(url, { signal, headers: { 'User-Agent': 'WASD Engine' } }) },
+    downloads: { cacheDir: archives, host: nodeDownloadHost },
     blenderStore: store,
     assetsDir: join(root, 'assets'),
     importProject: projectDir => importProject(projectDir),

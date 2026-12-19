@@ -2,42 +2,39 @@
 
 [English](gamedev.md) | 中文
 
-fork 自有的 [`packages/gamedev/`](../../packages/gamedev/README.zh.md) 包组让 agent（智能体）用 Blender、GIMP 与 SuperCollider 制作游戏素材，并用[用户选择的游戏引擎](#game-engines)运行、测试和游玩 Session 的游戏：应用下载的 Godot，或 Unreal Engine：用户安装的版本，或者在没有它的 Mac 上，在用户接受 Epic 的许可条款后由应用下载的 WASD Engine 自己的构建版本。Blender、GIMP 与 SuperCollider 在 MCP 服务器之后无窗口运行；每个服务器把自己的工具提供给每个 Session，并为每个调用这些工具的 Session 运行一个长期运行的应用工作进程。Godot 通过 LibGodot（从不通过已安装的 Godot 编辑器）把每个 Session 的游戏作为独立进程运行，为 agent 提供原生 `godot_*` 工具，并把游戏画面推送到右侧 Sidebar 的 Game 标签页，用户在其中观看和游玩；Unreal Engine 的游戏在同一个标签页中运行，并有原生 `unreal_*` 工具；旁边的「素材」标签页显示项目的图片与模型及其动画和详细信息，原生 `asset_*` 工具让 agent 查找这些素材，并看到该标签页为它们绘制的画面；「音频」标签页播放项目的音效、对白和音乐，原生 `audio_*` 工具让 agent 列出并测量这些声音。原生 `polyhaven_*` 工具在 Poly Haven 资源库中查找 CC0 的 HDRI、纹理和 3D 模型，并把它们下载到游戏项目中；原生 `ambientcg_*` 工具对 ambientCG 的 CC0 PBR 材质、贴花、图集和 HDRI 做同样的事。原生 `elevenlabs_*` 工具为角色查找或克隆声音，并把语音、一次调用制作的全部游戏音效和音乐保存到游戏项目中；音频由 WASDEngine API 用 ElevenLabs 制作；10 秒及以上的纯音乐，在 WASD Engine 自己的服务器有空闲时由 [ACE Music](https://acemusic.ai) v1 Flash 作曲；费用计入已登录账号的套餐。原生 `image_generate` 工具用 Google 的 Nano Banana 3 制作游戏美术、界面元素、概念图和贴图，一次调用即可制作一整套，并可按要求使用透明背景、输出精确尺寸，再保存到游戏项目中，并给出一张带编号的整套总览图；图像由 WASDEngine API 制作，费用同样计入该套餐。原生 `reference_*` 工具在网上为 agent 即将制作的美术查找参考图像、动画和视频封面，并把选中的保存到游戏项目中，一个系统提示词段落让 agent 在制作美术之前收集它们。原生 `devlog_add` 工具维护游戏的开发日志：为每项重要改动在项目的 `devlog/DEVLOG.md` 中记一条带日期的条目，并附上画面上可见改动的视频，一个系统提示词段落要求 agent 在每项这样的改动之后添加一条；“制作开发日志”按钮把选中的条目和片段做成开发日志视频，由新会话用 Blender 的 `edit_video` 完成解说、配乐和剪辑。`game_addons` 工具把精选的第三方 Godot 与 Blender 扩展安装到游戏项目中，只有该项目的 Session 才能以技能形式看到它们的使用指南。项目历史在 agent 回合前后保存每个游戏项目的版本，可在「历史」标签页中恢复版本和撤销回合；用户开启备份后，它通过已登录账号同步游戏，使游戏可以在另一台电脑上继续。一个专门的 MCP 服务器把同样的工具提供给这台电脑上的其他 agent（例如 Claude Code 或 Codex），它们的游戏在同一个 Game 标签页中播放。`feedback_send` 工具让 Session 的 agent 和连接的 agent 向 WASD Engine 团队发送关于 WASD Engine 的反馈，用量报告统计 agent 调用每个游戏工具的频率，并把用户添加的 MCP 服务器的工具作为一个总数统计，用户可以在「设置 › 通用」中关闭它；两者都以已登录账号的身份发送到 WASDEngine 网站。本页说明这些包如何相互连接，以及它们的进程之间交换的格式；配置、工具目录、模型可见文本与限制由各包的 README 说明。
+fork 自有的 [`packages/gamedev/`](../../packages/gamedev/README.zh.md) 包组让 agent（智能体）用 Blender 制作游戏素材，并用[用户选择的游戏引擎](#game-engines)运行、测试和游玩 Session 的游戏：应用下载的 Godot，或 Unreal Engine：用户安装的版本，或者在没有它的 Mac 上，在用户接受 Epic 的许可条款后由应用下载的 WASD Engine 自己的构建版本。Blender 在 MCP 服务器之后无窗口运行；该服务器把工具提供给每个 Session，并为每个调用这些工具的 Session 运行一个长期运行的 Blender 工作进程。Godot 通过 LibGodot（从不通过已安装的 Godot 编辑器）把每个 Session 的游戏作为独立进程运行，为 agent 提供原生 `godot_*` 工具，并把游戏画面推送到右侧 Sidebar 的 Game 标签页，用户在其中观看和游玩；Unreal Engine 的游戏在同一个标签页中运行，并有原生 `unreal_*` 工具；旁边的「素材」标签页显示项目的图片与模型及其动画和详细信息，原生 `asset_*` 工具让 agent 查找这些素材，并看到该标签页为它们绘制的画面；「音频」标签页播放项目的音效、对白和音乐，原生 `audio_*` 工具让 agent 列出并测量这些声音。原生 `polyhaven_*` 工具在 Poly Haven 资源库中查找 CC0 的 HDRI、纹理和 3D 模型，并把它们下载到游戏项目中；原生 `ambientcg_*` 工具对 ambientCG 的 CC0 PBR 材质、贴花、图集和 HDRI 做同样的事。原生 `elevenlabs_*` 工具为角色查找或克隆声音，并把语音、一次调用制作的全部游戏音效和音乐保存到游戏项目中；音频由 WASDEngine API 用 ElevenLabs 制作；10 秒及以上的纯音乐，在 WASD Engine 自己的服务器有空闲时由 [ACE Music](https://acemusic.ai) v1 Flash 作曲；费用计入已登录账号的套餐。原生 `image_generate` 工具用 Google 的 Nano Banana 3 制作游戏美术、界面元素、概念图和贴图，一次调用即可制作一整套，并可按要求使用透明背景、输出精确尺寸，再保存到游戏项目中，并给出一张带编号的整套总览图；图像由 WASDEngine API 制作，费用同样计入该套餐。原生 `reference_*` 工具在网上为 agent 即将制作的美术查找参考图像、动画和视频封面，并把选中的保存到游戏项目中，一个系统提示词段落让 agent 在制作美术之前收集它们。原生 `devlog_add` 工具维护游戏的开发日志：为每项重要改动在项目的 `devlog/DEVLOG.md` 中记一条带日期的条目，并附上画面上可见改动的视频，一个系统提示词段落要求 agent 在每项这样的改动之后添加一条；“制作开发日志”按钮把选中的条目和片段做成开发日志视频，由新会话用 Blender 的 `edit_video` 完成解说、配乐和剪辑。`game_addons` 工具把精选的第三方 Godot 与 Blender 扩展安装到游戏项目中，只有该项目的 Session 才能以技能形式看到它们的使用指南。项目历史在 agent 回合前后保存每个游戏项目的版本，可在「历史」标签页中恢复版本和撤销回合；用户开启备份后，它通过已登录账号同步游戏，使游戏可以在另一台电脑上继续。一个专门的 MCP 服务器把同样的工具提供给这台电脑上的其他 agent（例如 Claude Code 或 Codex），它们的游戏在同一个 Game 标签页中播放。`feedback_send` 工具让 Session 的 agent 和连接的 agent 向 WASD Engine 团队发送关于 WASD Engine 的反馈，用量报告统计 agent 调用每个游戏工具的频率，并把用户添加的 MCP 服务器的工具作为一个总数统计，用户可以在「设置 › 通用」中关闭它；两者都以已登录账号的身份发送到 WASDEngine 网站。本页说明这些包如何相互连接，以及它们的进程之间交换的格式；配置、工具目录、模型可见文本与限制由各包的 README 说明。
 
 ## 组成
 
-WASDEngine 的 patch 文件 [`game-tools.cordis.patch.yml`](../../packages/bundle/web-app/wasdengine/game-tools.cordis.patch.yml) 是 `@deepseek-ai/dsh-web-app` 组合包 `dsh.bundle.patch` 列表的最后一项，因此每个 Web 与 Desktop profile 都会插入其中的各行：下表中的十个工具行、挂载[游戏引擎的选择](#game-engines)的 `game-engines`、挂载[「游戏工具」标签页](#game-tools-tabs)且不接受配置的 `ui-game-tools`、挂载[「素材」标签页与素材工具](#assets-tab)的 `ui-game-assets` 与 `game-assets`、挂载[「音频」标签页与音频工具](#audio-tab)的 `ui-game-audio` 与 `game-audio`、挂载[参考工具](#art-references)的 `art-references`、挂载[画面审查](#graphics-review)的 `graphics-review`，挂载[开发日志](#devlog)的 `devlog`、挂载[项目历史](#project-history)的 `project-history`，以及[供其他 agent 使用的 MCP 服务器](#mcp-server-for-other-agents) `game-mcp` 与其浏览器部分 `ui-game-mcp`。每个应用行把 `dataRoot` 设为 `dshHomePath('<row>')`：该行在 harness 主目录下的文件夹，即 `~/.wasdengine/<row>`；设置了 `DSH_HOME` 时为 `$DSH_HOME/<row>`；`ambientcg` 与 `polyhaven` 行不在那里保存文件，也不设置任何配置；`elevenlabs` 行不在那里保存文件，只设置 `apiOrigin`，即账号登录的 `inferenceOrigin` 的表达式；`image-generation` 行设置同一个 `apiOrigin` 和它的 `dataRoot`，并在其中把经它修改的图像的原始生成结果，以及游戏项目之外的整套总览图保存 7 天。`game-addons` 行还会指定其目录，即 `@deepseek-ai/dsh-web-app` 包的 `wasdengine/addons/`，以及其 Blender 扩展存储目录 `dshHomePath('game-addons', 'blender')`，`blender` 行的 `addonStore` 也指向它。profile patch 用 `- id: <row>` 和 `disabled: true` 关闭某一行，「插件」页面「游戏工具」标签页上的开关写入的也是这一条目；没有 `godot` 行时也没有 Unreal 游戏，因为它们通过该行运行。[FORK.md](../../wasdengine/FORK.md#game-tools) 记录这项 fork 改动，以及合并上游后需要检查的内容。
+WASDEngine 的 patch 文件 [`game-tools.cordis.patch.yml`](../../packages/bundle/web-app/wasdengine/game-tools.cordis.patch.yml) 是 `@deepseek-ai/dsh-web-app` 组合包 `dsh.bundle.patch` 列表的最后一项，因此每个 Web 与 Desktop profile 都会插入其中的各行：下表中的八个工具行、挂载[游戏引擎的选择](#game-engines)的 `game-engines`、挂载[工具安装流程](#tool-set-up)的 `game-tool-setup`、挂载[「游戏工具」标签页](#game-tools-tabs)且不接受配置的 `ui-game-tools`、挂载[「素材」标签页与素材工具](#assets-tab)的 `ui-game-assets` 与 `game-assets`、挂载[「音频」标签页与音频工具](#audio-tab)的 `ui-game-audio` 与 `game-audio`、挂载[参考工具](#art-references)的 `art-references`、挂载[画面审查](#graphics-review)的 `graphics-review`，挂载[开发日志](#devlog)的 `devlog`、挂载[项目历史](#project-history)的 `project-history`，以及[供其他 agent 使用的 MCP 服务器](#mcp-server-for-other-agents) `game-mcp` 与其浏览器部分 `ui-game-mcp`。每个应用行把 `dataRoot` 设为 `dshHomePath('<row>')`：该行在 harness 主目录下的文件夹，即 `~/.wasdengine/<row>`；设置了 `DSH_HOME` 时为 `$DSH_HOME/<row>`；`ambientcg` 与 `polyhaven` 行不在那里保存文件，也不设置任何配置；`elevenlabs` 行不在那里保存文件，只设置 `apiOrigin`，即账号登录的 `inferenceOrigin` 的表达式；`image-generation` 行设置同一个 `apiOrigin` 和它的 `dataRoot`，并在其中把经它修改的图像的原始生成结果，以及游戏项目之外的整套总览图保存 7 天。`game-addons` 行还会指定其目录，即 `@deepseek-ai/dsh-web-app` 包的 `wasdengine/addons/`，以及其 Blender 扩展存储目录 `dshHomePath('game-addons', 'blender')`，`blender` 行的 `addonStore` 也指向它。profile patch 用 `- id: <row>` 和 `disabled: true` 关闭某一行，「插件」页面「游戏工具」标签页上的开关写入的也是这一条目；没有 `godot` 行时也没有 Unreal 游戏，因为它们通过该行运行。[FORK.md](../../wasdengine/FORK.md#game-tools) 记录这项 fork 改动，以及合并上游后需要检查的内容。
 
 | 行 | 包 | agent 工具 | 应用进程 |
 |---|---|---|---|
 | `ambientcg` | [`@deepseek-ai/dsh-ambientcg`](../../packages/gamedev/ambientcg/README.zh.md) | 原生 `ambientcg_search`、`ambientcg_asset` 与 `ambientcg_download` | 无：由 Host 请求 ambientCG API，下载素材的压缩包，并写入从中解出的贴图图片 |
-| `blender` | [`@deepseek-ai/dsh-blender`](../../packages/gamedev/blender/README.zh.md) | MCP 服务器 `wasd_blender` 提供的 `mcp__wasd_blender__<tool>` | 每个调用的 Session 一个 Python 工作进程：Desktop 应用随附的（Windows 应用在首次使用时解包）或托管虚拟环境中的 `bpy` 模块，或以后台模式运行的已安装 Blender |
+| `blender` | [`@deepseek-ai/dsh-blender`](../../packages/gamedev/blender/README.zh.md) | MCP 服务器 `wasd_blender` 提供的 `mcp__wasd_blender__<tool>` | 每个调用的 Session 一个 Python 工作进程：插件下载的 WASD Engine 自有运行时或托管虚拟环境中的 `bpy` 模块，或以后台模式运行的已安装 Blender |
 | `elevenlabs` | [`@deepseek-ai/dsh-elevenlabs`](../../packages/gamedev/elevenlabs/README.zh.md) | 原生 `elevenlabs_voices`、`elevenlabs_speech`、`elevenlabs_sound_effect`、`elevenlabs_music`、`elevenlabs_clone_voice` 与 `elevenlabs_delete_voice` | 无：由 Host 用账号令牌请求 WASDEngine API，同时最多请求 `maxConcurrent` 个声音，并剪裁、统一响度和写入音频文件 |
 | `game-addons` | [`@deepseek-ai/dsh-game-addons`](../../packages/gamedev/game-addons/README.zh.md) | 原生 `game_addons`，以及以技能形式提供的项目扩展使用指南 | 无：由 Host 下载并解压扩展压缩包、编辑 `project.godot`，并通过 `godot` 行导入项目 |
-| `gimp` | [`@deepseek-ai/dsh-gimp`](../../packages/gamedev/gimp/README.zh.md) | MCP 服务器 `wasd_gimp` 提供的 `mcp__wasd_gimp__<tool>` | 每个调用的 Session 一个 GIMP 3 `gimp-console` 进程，以 Python 批处理命令运行工作进程：Desktop 应用在 macOS 与 Windows 上自带的运行时，或已安装的 GIMP 3 |
 | `godot` | [`@deepseek-ai/dsh-godot`](../../packages/gamedev/godot/README.zh.md) | 原生 `godot_*` 工具与 `godot` 系统提示词分节，在用户[用 Godot 制作游戏](#game-engines)时提供 | 每个 Session 一个游戏进程：承载 LibGodot 的 `godot_runner` |
 | `image-generation` | [`@deepseek-ai/dsh-image-generation`](../../packages/gamedev/image-generation/README.zh.md) | 原生 `image_generate` | 无：由 Host 用账号令牌请求 WASDEngine API，同时最多请求 `maxConcurrent` 张图像，并用 sharp 抠图、调整尺寸、转换和写入图像文件，以及绘制整套图像的总览图 |
 | `polyhaven` | [`@deepseek-ai/dsh-polyhaven`](../../packages/gamedev/polyhaven/README.zh.md) | 原生 `polyhaven_search`、`polyhaven_asset` 与 `polyhaven_download` | 无：由 Host 请求 Poly Haven API 并写入下载的文件 |
-| `supercollider` | [`@deepseek-ai/dsh-supercollider`](../../packages/gamedev/supercollider/README.zh.md) | MCP 服务器 `wasd_supercollider` 提供的 `mcp__wasd_supercollider__<tool>` | 每个调用的 Session 一个带有一个 sclang 的桥接进程，sclang 为每次渲染离线运行 scsynth：Desktop 应用自带的运行时，或 `sclangPath` 指明的无界面 sclang |
 | `unreal` | [`@deepseek-ai/dsh-unreal`](../../packages/gamedev/unreal/README.zh.md) | 原生 `unreal_*` 工具与 `unreal` 系统提示词分节，在用户[用 Unreal Engine 制作游戏](#game-engines)时提供 | 每个 Session 一个由 `godot` 行运行的游戏进程，以及 agent 所处理的每个项目一个无窗口编辑器，二者都来自用户安装的 Unreal Engine |
 
-激活时不安装、不下载，也不启动任何应用，缺失的[所选游戏引擎](#game-engines)除外。Blender、GIMP 与 SuperCollider 行只启动各自的 MCP 服务器进程，由它在第一次工具调用时启动应用；Godot 行只在工具或 Game 标签页请求时才启动游戏，ambientCG、Poly Haven、ElevenLabs 与图像生成行在第一次工具调用时才发出第一个请求，游戏扩展行只在安装扩展时才下载；需要缺失应用的调用会失败，并给出安装步骤，未登录时的 ElevenLabs 或图像生成调用会请用户登录。三个 MCP 服务器都构建在库 [`@deepseek-ai/dsh-app-mcp`](../../packages/gamedev/app-mcp/README.zh.md) 之上。它的 `materializePayload` 把包交给应用的每个脚本或文件夹（例如 Blender 的 `wasd_model` 库及其纹理集）复制到 `<dataRoot>/payload/<digest>/<name>`，其中 `<digest>` 是内容 SHA-256 的前 16 位十六进制数字：对文件取其字节，对文件夹取其中每个文件的路径与字节。之所以需要复制，是因为打包后的 Desktop 应用把包文件放在 `app.asar` 内，只有 Electron 的 `fs` 能够读取；Godot 包用该函数复制自己的两个 GDScript 文件。MCP 服务器名称带有 `wasd_` 前缀，以便与用户自行配置的 `blender`、`gimp` 或 `supercollider` 服务器区分。fork 内置的 `godot-web` skill（技能）说明 Godot 游戏在浏览器中（WASD Engine 发布的游戏在那里运行）的显示和运行方式，其 `godot-project` skill 会在 `godot_*`、`mcp__wasd_blender__*`、`mcp__wasd_gimp__*`、`mcp__wasd_supercollider__*`、`polyhaven_*`、`ambientcg_*`、`elevenlabs_*`、`game_addons` 与 `godot_script` 工具存在时引导 agent 使用它们。
+激活时不安装、不下载，也不启动任何应用，缺失的[所选游戏引擎](#game-engines)除外；在 Desktop 应用中，缺失的工具随后在窗口打开时开始下载（[工具安装流程](#tool-set-up)）。Blender 行只启动其 MCP 服务器进程，由它在第一次工具调用时启动 Blender；Godot 行只在工具或 Game 标签页请求时才启动游戏，ambientCG、Poly Haven、ElevenLabs 与图像生成行在第一次工具调用时才发出第一个请求，游戏扩展行在安装扩展时下载；需要缺失应用的调用会在 WASD Engine 下载它期间等待，否则会失败并给出安装步骤，未登录时的 ElevenLabs 或图像生成调用会请用户登录。该 MCP 服务器构建在库 [`@deepseek-ai/dsh-app-mcp`](../../packages/gamedev/app-mcp/README.zh.md) 之上。它的 `materializePayload` 把包交给应用的每个脚本或文件夹（例如 Blender 的 `wasd_model` 库及其纹理集）复制到 `<dataRoot>/payload/<digest>/<name>`，其中 `<digest>` 是内容 SHA-256 的前 16 位十六进制数字：对文件取其字节，对文件夹取其中每个文件的路径与字节。之所以需要复制，是因为打包后的 Desktop 应用把包文件放在 `app.asar` 内，只有 Electron 的 `fs` 能够读取；Godot 包用该函数复制自己的两个 GDScript 文件。MCP 服务器名称带有 `wasd_` 前缀，以便与用户自行配置的 `blender` 服务器区分。fork 内置的 `godot-web` skill（技能）说明 Godot 游戏在浏览器中（WASD Engine 发布的游戏在那里运行）的显示和运行方式，其 `godot-project` skill 会在 `godot_*`、`mcp__wasd_blender__*`、`polyhaven_*`、`ambientcg_*`、`elevenlabs_*`、`game_addons` 与 `godot_script` 工具存在时引导 agent 使用它们。
 
 | 进程 | 启动方 | 结束时机 | 通信对象 |
 |---|---|---|---|
-| Blender、GIMP 或 SuperCollider 的 MCP 服务器，即在 Host 可执行文件下运行的包内构建产物 `lib/worker.js`，源码启动时则是通过 tsx 运行的 `src/worker.ts` | MCP 客户端，依据插件注册的服务器条目启动 | MCP 客户端关闭连接时，例如插件被 dispose（资源释放）之后 | 通过 stdio 与 MCP 客户端通信；通过 stdin 与文件描述符 3 与其工作进程通信 |
-| Blender、GIMP 或 SuperCollider 工作进程 | MCP 服务器，在 Session 第一次发现该 Session 没有运行中工作进程的工具调用时启动 | 自行退出、服务器关闭，或服务器因超时、协议违规、调用被取消、`workerIdleTimeoutMs` 内没有调用而停止它、在另一个 Session 的调用等待工作进程时因已有 `workerReclaimIdleMs` 没有调用而停止它、为另一个 Session 的工作进程释放内存而停止它，或在其 Session 的某个工具要求时（如 Blender 的 `close_session`）停止它时 | 与其 MCP 服务器通信；SuperCollider 工作进程还与其 sclang 通信 |
-| sclang，以及渲染期间的 scsynth | SuperCollider 工作进程在启动时启动 sclang；sclang 为每次渲染通过 shell 运行 scsynth | sclang 在工作进程关闭其输入、代码让它退出，或工作进程的进程组被停止时结束；scsynth 在其渲染结束时结束 | sclang：通过标准输入与输出和工作进程通信；scsynth：无，sclang 读取其输出文件与日志 |
+| Blender 的 MCP 服务器，即在 Host 可执行文件下运行的包内构建产物 `lib/worker.js`，源码启动时则是通过 tsx 运行的 `src/worker.ts` | MCP 客户端，依据插件注册的服务器条目启动 | MCP 客户端关闭连接时，例如插件被 dispose（资源释放）之后 | 通过 stdio 与 MCP 客户端通信；通过 stdin 与文件描述符 3 与其工作进程通信 |
+| Blender 工作进程 | MCP 服务器，在 Session 第一次发现该 Session 没有运行中工作进程的工具调用时启动 | 自行退出、服务器关闭，或服务器因超时、协议违规、调用被取消、`workerIdleTimeoutMs` 内没有调用而停止它、在另一个 Session 的调用等待工作进程时因已有 `workerReclaimIdleMs` 没有调用而停止它、为另一个 Session 的工作进程释放内存而停止它，或在其 Session 的某个工具要求时（如 `close_session`）停止它时 | 与其 MCP 服务器通信 |
 | Godot 游戏 | `ctx.godot` 通过 `ctx.subprocess` 启动，每次运行一个 | 运行被停止或游戏退出时；连接关闭时 harness 脚本也会退出游戏，`godot_runner` 会随 Host 进程一起退出 | 通过一条回环 TCP 连接与 `ctx.godot` 通信 |
 | Godot 导入步骤、脚本检查、脚本或 Web 导出 | `ctx.godot`：导入步骤在运行之前、在项目自上次导入以来有改动的 `godot_check` 或 `godot_script` 之前，以及每次 `ctx.godot.importProject` 调用时启动；检查在每次 `godot_check` 调用时启动；脚本在每次 `godot_script` 调用的每次运行时启动；导出在每次 Web 导出时启动；检查、供其他插件使用的导入与脚本之前的导入，以及导出，最多同时运行 `maxHeadlessProcesses` 个，脚本运行最多同时运行脚本上限个，即 `maxScripts`，按 `scriptMemoryBytes` 与 `scriptCores` 降低 | Godot 完成时，或 `importTimeoutMs`（导出为 `exportTimeoutMs`）到期后 | 无；`ctx.godot` 读取其输出 |
 
 ## 应用 MCP 服务器
 
-Blender、GIMP 与 SuperCollider 采用相同的进程模型，由 `@deepseek-ai/dsh-app-mcp` 实现：
+Blender 以及今后的包在 MCP 工具之后运行的任何应用，都采用由 `@deepseek-ai/dsh-app-mcp` 实现的进程模型：
 
 1. Host 插件调用 `registerAppMcpPlugin`，它检查插件的路径设置，并在插件生命周期内向 `ctx.mcpManager`（[MCP](mcp.zh.md)）注册一个 stdio 服务器条目。该条目用 Host 自身的可执行文件运行包的服务器入口（在 Desktop 应用中，`ELECTRON_RUN_AS_NODE=1` 使该可执行文件以 Node 运行；源码启动注册 TypeScript 入口时则通过 tsx 运行），并把插件配置作为一个 base64url JSON 参数传入。
 2. 服务器入口调用 `runAppMcpServer`。服务器进程响应 MCP 工具发现时不会启动应用，因此无论应用是否已安装，工具都会列出。MCP 客户端以 `mcp__<server>__<tool>` 公开这些工具，并把服务器的说明加入系统提示词。
-3. 服务器列出一项实验性能力，使 Host 的 MCP 客户端在每次工具调用中注明发起调用的 Session；子 agent 以自己的 Session 发起调用，未注明 Session 的调用（例如通过[供其他 agent 使用的 MCP 服务器](#mcp-server-for-other-agents)连接的 agent 的调用）共用一个工作进程，已连接 agent 给出 `session` 名称的调用则以该 agent 同名的 Session 发起。Session 的第一次工具调用会准备应用、把工作进程脚本复制出包，并在 `<dataRoot>/workers/` 下该工作进程自己的文件夹中为该 Session 启动一个工作进程；Blender 可能先用 uv 安装 `bpy` 模块，并把用户资源放在工作进程的文件夹中，GIMP 使用其所有工作进程共用的 GIMP 配置目录，SuperCollider 则在工作进程的文件夹中使用用户目录与类库配置。`WorkerPool` 为每个 Session 提供一个 `WorkerSupervisor`，它针对该 Session 的工作进程及其应用状态逐个执行该 Session 的调用，不同 Session 的工作进程同时运行。工作进程逐个启动。`workerIdleTimeoutMs` 内没有调用的工作进程会停止。服务器最多运行[进程上限](#process-limits)对本机允许的工作进程数：拥有工作进程的 Session 达到该数时，其他 Session 的调用按到达顺序等待某个工作进程停止或退出，或等到某个工作进程已有 `workerReclaimIdleMs` 没有调用，此时这类工作进程中最久未用的那个停止，由等待的调用占用其位置；正在运行调用、或在这段时间内运行过调用的工作进程不会为此停止；调用的等待至多持续 `toolCallTimeoutMs` 减去 30 s 后其预算剩下的时间，之后以 `WORKER_TIMEOUT` 失败，不会执行；等待过的调用以完整的预算执行。每次启动都先要求电脑有 `minAvailableMemoryBytes` 的可用内存；不足时，它按最久未使用优先停止其他 Session 的空闲工作进程，没有可停止的工作进程时以 `LOW_MEMORY` 失败。被停止工作进程的 Session 会在下一次调用时得知状态已丢失：每个工具都声明其调用是否需要先前调用留下的状态，需要该状态的工具调用不执行而失败，不需要的工具调用（例如 Blender 的 `new_scene` 或 GIMP 的 `open_image`）在新的工作进程中执行，其结果以该通知开头。关于启动的信息（例如应用版本或首次使用时的安装）会出现在该 Session 下一个工具结果的文本之前。
+3. 服务器列出一项实验性能力，使 Host 的 MCP 客户端在每次工具调用中注明发起调用的 Session；子 agent 以自己的 Session 发起调用，未注明 Session 的调用（例如通过[供其他 agent 使用的 MCP 服务器](#mcp-server-for-other-agents)连接的 agent 的调用）共用一个工作进程，已连接 agent 给出 `session` 名称的调用则以该 agent 同名的 Session 发起。Session 的第一次工具调用会准备应用、把工作进程脚本复制出包，并在 `<dataRoot>/workers/` 下该工作进程自己的文件夹中为该 Session 启动一个工作进程；Blender 可能先用 uv 安装 `bpy` 模块，并把用户资源放在工作进程的文件夹中。`WorkerPool` 为每个 Session 提供一个 `WorkerSupervisor`，它针对该 Session 的工作进程及其应用状态逐个执行该 Session 的调用，不同 Session 的工作进程同时运行。工作进程逐个启动。`workerIdleTimeoutMs` 内没有调用的工作进程会停止。服务器最多运行[进程上限](#process-limits)对本机允许的工作进程数：拥有工作进程的 Session 达到该数时，其他 Session 的调用按到达顺序等待某个工作进程停止或退出，或等到某个工作进程已有 `workerReclaimIdleMs` 没有调用，此时这类工作进程中最久未用的那个停止，由等待的调用占用其位置；正在运行调用、或在这段时间内运行过调用的工作进程不会为此停止；调用的等待至多持续 `toolCallTimeoutMs` 减去 30 s 后其预算剩下的时间，之后以 `WORKER_TIMEOUT` 失败，不会执行；等待过的调用以完整的预算执行。每次启动都先要求电脑有 `minAvailableMemoryBytes` 的可用内存；不足时，它按最久未使用优先停止其他 Session 的空闲工作进程，没有可停止的工作进程时以 `LOW_MEMORY` 失败。被停止工作进程的 Session 会在下一次调用时得知状态已丢失：每个工具都声明其调用是否需要先前调用留下的状态，需要该状态的工具调用不执行而失败，不需要的工具调用（例如 Blender 的 `new_scene`）在新的工作进程中执行，其结果以该通知开头。关于启动的信息（例如应用版本或首次使用时的安装）会出现在该 Session 下一个工具结果的文本之前。
 4. 每个工具向同名的工作进程方法发送一个请求，并把回复转换为文本和图像。Blender 的 `run_script` 则在独立的 Blender 进程中运行 Python 文件，可运行一次或在自己的上限内同时运行多次，并把每次调用的输出和文件保存在 `<dataRoot>/script-runs/` 下的一个文件夹中（[脚本运行](../../packages/gamedev/blender/README.zh.md#script-runs)）；`edit_video` 以同样的方式运行包内的视频渲染器，在 Blender 的视频序列编辑器中把片段、解说和音乐剪成 `.mp4` 文件（[视频剪辑](../../packages/gamedev/blender/README.zh.md#video-edits)）；`build_models` 也以同样的方式运行其驱动脚本，每个模型一次，整批的总览图再一次（[模型构建](../../packages/gamedev/blender/README.zh.md#model-builds)）。工作进程报告的异常不会影响工作进程及其状态。调用期间发生超时、协议违规或退出时，工作进程会被停止，该调用失败并说明工作进程的状态已丢失；工作进程在两次调用之间退出，或正在运行的调用被取消时，该 Session 的下一次调用会像第 3 步所述的停止之后一样得知此事。该 Session 之后第一次实际执行的调用会启动新的工作进程。
 5. stdin 关闭、MCP 传输因 stdout 写入失败或收到的消息超出读取缓冲区而自行关闭，或者收到 SIGTERM 或 SIGINT 时，服务器停止其所有工作进程并退出；重复的信号不会中断这一关闭过程。
 
@@ -49,43 +46,24 @@ Blender、GIMP 与 SuperCollider 采用相同的进程模型，由 `@deepseek-ai
 
 ```text
 stdin  request  {"id": <integer>, "method": "<method>", "params": {<parameters>}}
-fd 3   ready    {"ready": true, "protocol": 1, "app": "<blender, gimp, or supercollider>", "version": "<application version>", "python": "<Python version>"}
+fd 3   ready    {"ready": true, "protocol": 1, "app": "<application, such as blender>", "version": "<application version>", "python": "<Python version>"}
 fd 3   success  {"id": <integer>, "ok": true, "result": <JSON value>}
 fd 3   failure  {"id": <integer>, "ok": false, "error": {"type": "<exception class>", "message": "<text>", "traceback": "<text>"}}
 ```
 
-- 就绪行必须最先出现在 fd 3 上，并在服务器的就绪期限内到达：Blender 为 `startupTimeoutMs`，GIMP 与 SuperCollider 为 `readyTimeoutMs`。`python` 写明 Blender 与 GIMP 工作进程的 Python 版本；SuperCollider 工作进程省略该字段。工作进程若先退出、写出其他内容或保持沉默，服务器会杀死它，调用以 `WORKER_START_FAILED` 失败。
+- 就绪行必须最先出现在 fd 3 上，并在服务器的就绪期限（Blender 的 `startupTimeoutMs`）内到达。`python` 写明工作进程的 Python 版本；不运行 Python 的工作进程省略该字段。工作进程若先退出、写出其他内容或保持沉默，服务器会杀死它，调用以 `WORKER_START_FAILED` 失败。
 - 服务器一次只写一个请求，从 1 开始编号，并等待携带该 id 的回复；`traceback` 可选。不是有效回复的行、针对其他 id 的回复，或超过 32 MiB 的行，都会使服务器停止工作进程。
-- 方法名就是工具名，只是 `analyze_audio` 发送 `decode_audio`。每个工作进程还都响应 `shutdown` 并随后退出，stdin 关闭时也会退出；Blender 工作进程还响应 `ping`。
+- 方法名就是工具名。每个工作进程还都响应 `shutdown` 并随后退出，stdin 关闭时也会退出；Blender 工作进程还响应 `ping`。
 - 失败回复报告工作进程在处理请求时捕获的异常，工作进程继续运行。`execute_python` 把 agent 代码抛出的异常放在成功回复中报告，再由工具转换为错误结果。
-- `execute_python` 运行 agent 的代码时，Blender 与 GIMP 工作进程都会把 `sys.stdin` 替换为空流，使代码无法读走请求，并在回复中返回代码捕获的 Python 输出。
+- `execute_python` 运行 agent 的代码时，Blender 工作进程会把 `sys.stdin` 替换为空流，使代码无法读走请求，并在回复中返回代码捕获的 Python 输出。
 - 在 POSIX 上，工作进程是其进程组的组长。服务器停止工作进程时，先发送 `shutdown` 请求并关闭 stdin，各宽限期过后再依次向进程组发送 SIGTERM 与 SIGKILL；工作进程无论何时退出，服务器都会向该进程组发送 SIGKILL，以结束工作进程遗留的进程。在 Windows 上，服务器用 `taskkill /T /F` 结束工作进程的进程树。
 
-| | Blender 工作进程 | GIMP 工作进程 |
-|---|---|---|
-| 脚本 | [`wasd_blender_worker.py`](../../packages/gamedev/blender/py/wasd_blender_worker.py) | [`wasd_gimp_worker.py`](../../packages/gamedev/gimp/py/wasd_gimp_worker.py) |
-| 命令 | 使用应用内的 `bpy` 模块时为 `<runtime python> -I -X utf8 -B -u <script>`，使用 Windows 应用解包的或托管环境中的 `bpy` 模块时为 `<python> -I -X utf8 -u <script>`，否则为 `<Blender> --background --factory-startup -noaudio --python-exit-code 1 --python <script>` | `<gimp-console> -n -i -s -c --batch-interpreter=python-fu-eval -b 'import runpy; runpy.run_path("<script>", run_name="__main__")' --quit`，并把 `GIMP3_DIRECTORY` 设为 `<dataRoot>/profile` |
-| 请求 | 直接从文件描述符 0 读取，因为 Blender 可能替换 `sys.stdin` | 由 GIMP 的 Python 插件进程读取，该进程继承 stdin 与 fd 3 |
-| 退出 | 在 `shutdown` 回复之后执行 `os._exit(0)`，因为某些导出器运行之后，Blender 可能在其退出处理程序中崩溃。stdin 在没有 `shutdown` 请求的情况下结束，或 fd 3 不再有读取方（工作进程中的线程每秒检查一次，请求期间也会检查）时，说明服务器已不存在：工作进程若是进程组的组长，就用 SIGKILL 终止整个进程组，否则直接退出 | 脚本返回，GIMP 通过 `--quit` 退出。在 POSIX 上，插件进程未完成就结束时，一个看门狗进程会杀死 GIMP，因为 GIMP 会继续运行并保持 fd 3 打开 |
-
-<a id="supercollider-bridge"></a>
-### SuperCollider 桥接进程
-
-sclang 从终端输入读取命令，也无法捕获其代码输出的文本，因此 SuperCollider 工作进程是位于上述协议与一个 sclang 子进程之间的桥接进程。桥接进程就是服务器入口本身，以 `argv[2]` 中的桥接计划（与服务器选项一样是 base64url JSON 对象）和 `argv[3]` 中的 `--sclang-bridge` 运行。sclang 以 IDE 模式运行，按各自以 ESC（0x1b）结尾的块读取标准输入，其 `XDG_CONFIG_HOME` 与 `XDG_DATA_HOME` 位于 `<dataRoot>/home/` 之下，并使用加入工作类 [`WasdWorker.sc`](../../packages/gamedev/supercollider/sc/WasdWorker.sc) 的类库配置。由于 sclang 字符串字面量最多容纳 8,191 字节，参数通过 `<dataRoot>/scratch/` 中的 JSON 文件传递；回复是 sclang 输出中的行，每行另起一行并以 32 位随机十六进制数字组成的 token 开头：
-
-```text
-stdin of sclang   WasdWorker.boot("<token>", "<boot parameters file>")<ESC>
-stdout of sclang  <token> READY {"version": "<SuperCollider version>", "helpSource": "<folder>"}
-stdin of sclang   WasdWorker.dispatch(<id>, "<method>", "<parameters file>")<ESC>
-stdout of sclang  <token> END <id> {"ok": true, "result": {<fields>}}
-stdout of sclang  <token> END <id> {"ok": false, "error": {"type": "<error class>", "message": "<text>", "traceback": "<text>"}}
-```
-
-- 收到 `READY` 之后，桥接进程写出协议的就绪行，其中 `app` 为 `supercollider`，并带上版本。`READY` 之前的输出留在日志中；在此之前出现的 `ERROR: Command line parse failed` 行表示工作类没有加载，桥接进程随即结束。
-- 桥接进程一次发送一个请求。方法名含有小写字母、数字与下划线以外的字符，或字符串含有 NUL 字符时，由桥接进程自己以失败回复。工作类读取每个参数文件后将其删除，在 AppClock 上的 Routine 中运行该方法的处理方法，并在一个换行之后输出回复。
-- sclang 在两个回复之间输出的文本属于后一个回复：桥接进程把它作为 `output` 加入结果，或加入失败的 `traceback`，最多保留 20,000 个字符（前后各一半），并去掉一个结尾换行以及每个 `<name> : setting clientID to <n>.` 行。
-- 回复了未在等待的请求、回复不是上述形式的 JSON，或在另一个请求等待期间发来请求，都会使桥接进程以退出码 1 结束；sclang 退出时，桥接进程以 sclang 的退出码结束。
-- 渲染通过 sclang 的 shell 运行 `exec <scsynth> -N <score> _ <float WAV> <sample rate> WAV float <options> > <log> 2>&1`，对 Desktop 应用自带的运行时还会带上 `-U <plugins>`；工作类输出日志中除 scsynth 启动与数据包提示以外的各行。
+| | Blender 工作进程 |
+|---|---|
+| 脚本 | [`wasd_blender_worker.py`](../../packages/gamedev/blender/py/wasd_blender_worker.py) |
+| 命令 | 使用已下载的运行时或托管环境中的 `bpy` 模块时为 `<python> -I -X utf8 -u <script>`，对插件包内的运行时还会加上 `-B`，否则为 `<Blender> --background --factory-startup -noaudio --python-exit-code 1 --python <script>` |
+| 请求 | 直接从文件描述符 0 读取，因为 Blender 可能替换 `sys.stdin` |
+| 退出 | 在 `shutdown` 回复之后执行 `os._exit(0)`，因为某些导出器运行之后，Blender 可能在其退出处理程序中崩溃。stdin 在没有 `shutdown` 请求的情况下结束，或 fd 3 不再有读取方（工作进程中的线程每秒检查一次，请求期间也会检查）时，说明服务器已不存在：工作进程若是进程组的组长，就用 SIGKILL 终止整个进程组，否则直接退出 |
 
 <a id="game-engines"></a>
 ## 游戏引擎
@@ -93,6 +71,20 @@ stdout of sclang  <token> END <id> {"ok": false, "error": {"type": "<error class
 应用不附带任何游戏引擎。`ctx.gameEngines` 是 [`@deepseek-ai/dsh-game-engines`](../../packages/gamedev/game-engines/README.zh.md) 默认导出的服务，它保存用户用 Godot、Unreal Engine 还是两者制作游戏，用户在桌面引导或「设置 › 通用」中做出选择。每个引擎的插件通过 `ctx.gameEngines.provide` 注册自己的引擎如何安装；该服务让缺失的所选引擎得到安装，并向用户显示每个引擎的进展。视图中指明了许可条款的引擎（例如 WASD Engine 自己的 Unreal Engine 构建版本），只有在用户通过仅限所有者的 `gameEngines/acceptTerms` Remote 接受它之后才会安装，provider 的 `accept` 记录这次接受。`ctx.gameEngines.offers` 对某个引擎返回 true 时，其插件向 agent 提供它的工具；插件在启动时以及每次 `game-engines/changed` 事件时查询：所选引擎返回 true，Godot 在用户做出选择之前也返回 true。在没有该服务的 Host 中，agent 获得 Godot 工具。
 
 每个引擎的游戏都是 `ctx.godot` 的运行。其他引擎的插件通过 `ctx.godot.registerEngine` 注册，此后[运行生命周期](#run-lifecycle)、[harness 协议](#harness-protocol)、[进程上限](#process-limits)、[帧流](#frame-stream)和 [Game 标签页](#game-tab)都适用于它的游戏。只有启动和帧流的设置不同：插件的 `open` 给出项目、地图与画面大小，并在需要自己的设置时给出帧流的每秒帧数与宽度，其 `prepare` 代替 Godot 的导入步骤让游戏做好准备，其 `argv` 是命令行，把端口与令牌交给游戏中的 harness。[Godot README](../../packages/gamedev/godot/README.zh.md#other-engines) 说明这些成员，以及 Session 的文件夹如何决定其引擎。
+
+<a id="tool-set-up"></a>
+## 工具安装流程
+
+Desktop 应用不附带任何大型工具。`game-tool-setup` 行，即 [`@deepseek-ai/dsh-game-tool-setup`](../../packages/gamedev/game-tool-setup/README.zh.md)，在首次启动后下载它们，用户可以同时浏览引导、玩游戏和制作游戏。每个工具仍由使用它的插件负责，该插件把安装以及需要它的调用名称交给 `ctx.toolSetup.provide`：
+
+| 工具 | 插件 | 在调用需要它之前安装 |
+|---|---|---|
+| Blender | `blender` | 在 Desktop 应用中，最先安装 |
+| MakeHuman，然后是动画库 | `game-addons`，针对带有 `toolSetup` 的目录条目 | 在 Desktop 应用中，在 Blender 之后 |
+| Godot | `game-engines`，在用户选择它之后 | 总是，与其他工具同时安装 |
+| Unreal Engine | `game-engines`，在用户选择它之后 | 总是；安装流程只显示它，并在用户要求时重试 |
+
+窗口跟随 `toolSetup/follow`（传递每个工具状态的 Remote 流）之后才开始下载，因此没有窗口的 Host 不会下载任何内容。Web profile 的这一行不打开 `background`，每个工具在调用需要它时才安装。需要某个工具的调用会安装它或加入它的安装，不受顺序限制，并等待其完成。窗口在桌面引导各页的下方、左侧边栏底部，以及 Chat 中等待调用的步骤下方显示安装进度；其中的**重试**调用 `toolSetup/retry`。
 
 ## Godot 运行
 
@@ -262,14 +254,14 @@ WASD_CHECK {"path": "<res path>", "loaded": <boolean>, "errors": [{"level": "<le
 <a id="process-limits"></a>
 ## 进程上限
 
-Blender、GIMP 与 SuperCollider 的工作进程以及 Godot 游戏都是完整的应用程序进程。在 Apple M5 Max 上用 Desktop 应用随附的运行时测得：Blender 工作进程构建并预览小场景时占用 0.3 到 0.5 GiB 内存，以 1280×720 进行 Cycles 渲染时为 1.9 GiB，场景有 130 万个面时为 2.9 GiB，预览该场景时为 4.1 GiB；GIMP 工作进程处理 1024 像素的图像时占用 0.6 到 0.9 GiB，处理 4096 像素的图像时最多 3 GiB；SuperCollider 工作进程（sclang 及其桥接进程与 scsynth）约 0.3 GiB。渲染以及对大图像的滤镜会在数秒内使用多个逻辑处理器，其余工作约使用一个。在 Apple M3 Pro 上，一个小型 3D 项目的游戏占用 0.9 GiB。每类进程都按运行 Host 的电脑确定上限。`@deepseek-ai/dsh-app-mcp` 的 `processLimit` 取以下三者中最小的一个：配置的上限（各应用程序的 `maxWorkers`、Godot 的 `maxRuns`）、电脑物理内存除以每个进程所需内存（`workerMemoryBytes`、`runMemoryBytes`）并四舍五入的整数、逻辑处理器数除以每个进程所需处理器数（`workerCores`、`runCores`）并向下取整的整数；上限至少为 1。默认每个进程为 8 GiB 与 4 个逻辑处理器。WASD Engine 的游戏工具在 `packages/bundle/web-app/wasdengine/game-tools.cordis.patch.yml` 中按上述测量设定每个工作进程所得：Blender 工作进程为 3 GiB 与 2 个逻辑处理器，其 `wasd_model` 烘焙因此使用 2 个线程；GIMP 或 SuperCollider 工作进程为 1 GiB 与 1 个逻辑处理器；Godot 游戏保持默认值。`maxWorkers` 与 `maxRuns` 取默认值 4 时：
+Blender 工作进程与 Godot 游戏都是完整的应用程序进程。在 Apple M5 Max 上用 Desktop 应用下载的运行时测得：Blender 工作进程构建并预览小场景时占用 0.3 到 0.5 GiB 内存，以 1280×720 进行 Cycles 渲染时为 1.9 GiB，场景有 130 万个面时为 2.9 GiB，预览该场景时为 4.1 GiB。渲染会在数秒内使用多个逻辑处理器，其余工作约使用一个。在 Apple M3 Pro 上，一个小型 3D 项目的游戏占用 0.9 GiB。每类进程都按运行 Host 的电脑确定上限。`@deepseek-ai/dsh-app-mcp` 的 `processLimit` 取以下三者中最小的一个：配置的上限（各应用程序的 `maxWorkers`、Godot 的 `maxRuns`）、电脑物理内存除以每个进程所需内存（`workerMemoryBytes`、`runMemoryBytes`）并四舍五入的整数、逻辑处理器数除以每个进程所需处理器数（`workerCores`、`runCores`）并向下取整的整数；上限至少为 1。默认每个进程为 8 GiB 与 4 个逻辑处理器。WASD Engine 的游戏工具在 `packages/bundle/web-app/wasdengine/game-tools.cordis.patch.yml` 中按上述测量设定 Blender 工作进程所得：3 GiB 与 2 个逻辑处理器，其 `wasd_model` 烘焙因此使用 2 个线程；Godot 游戏保持默认值。`maxWorkers` 与 `maxRuns` 取默认值 4 时：
 
-| 电脑 | Blender 工作进程 | GIMP 或 SuperCollider 工作进程 | 游戏 |
-|---|---|---|---|
-| 8 GiB 内存，4 个逻辑处理器 | 2 | 4 | 1 |
-| 8 GiB，8 个逻辑处理器 | 3 | 4 | 1 |
-| 16 GiB，8 个逻辑处理器 | 4 | 4 | 2 |
-| 32 GiB，16 个逻辑处理器 | 4 | 4 | 4 |
+| 电脑 | Blender 工作进程 | 游戏 |
+|---|---|---|
+| 8 GiB 内存，4 个逻辑处理器 | 2 | 1 |
+| 8 GiB，8 个逻辑处理器 | 3 | 1 |
+| 16 GiB，8 个逻辑处理器 | 4 | 2 |
+| 32 GiB，16 个逻辑处理器 | 4 | 4 |
 
 每次启动工作进程、游戏、脚本检查、脚本、供其他插件使用的导入或 Web 导出之前，启动方都会读取操作系统报告的可用内存 `process.availableMemory()`。它少于 `minAvailableMemoryBytes`（默认 1 GiB）时，应用程序服务器会按最久未使用优先停止本应用程序其他 Session 的空闲工作进程；仍然不足时，启动以 `LOW_MEMORY` 或 `godot/low-memory` 失败。Godot 的 agent 游戏启动、脚本检查、脚本、导入、导出与实例组会先每隔 `memoryRecheckMs` 再检查一次，最多 `memoryWaitMs`（默认 60 秒），内存一直不足时才失败。该数值涵盖整台电脑，因此每个游戏工具的进程与其他程序都计入其中，而上限按应用程序分别计算。Godot 最多同时运行 `maxHeadlessProcesses` 个脚本检查、Web 导出与 Web 检查，之后的按顺序等待其中一个结束。Web 检查以 Web 检查模式运行桌面应用自身的 Electron，Godot 包 README 的 [Web 检查](../../packages/gamedev/godot/README.zh.md#web-check)对此有说明；内存检查像对待导出一样计入它。
 
@@ -321,11 +313,11 @@ record    u32 LE image length, u16 LE width, u16 LE height, u32 LE seq, PNG or J
 <a id="game-tools-tabs"></a>
 ## 「游戏工具」标签页
 
-`ui-game-tools` 行挂载 [`@deepseek-ai/dsh-client-ui-game-tools`](../../packages/gamedev/ui-game-tools/README.zh.md)：一个 Host 半区为空的浏览器插件，在用户查找插件的地方列出其中八个工具。「插件」页面（「设置 › 插件」也会打开它）在「已安装」之后显示一个「游戏工具」标签页。该标签页列出 ambientCG、Blender、ElevenLabs、游戏扩展、GIMP、Nano Banana、Poly Haven 与 SuperCollider，但不列出[游戏引擎](#game-engines)，它们在「设置 › 通用」中打开和关闭；只有当 Godot 的行处于关闭状态时（旧版本可能留下这种状态），它才会列出 Godot。它显示各包元信息中的标志、标题与描述，以及各行的 Loader 状态。该标签页在首次渲染之前不调用任何 Remote。
+`ui-game-tools` 行挂载 [`@deepseek-ai/dsh-client-ui-game-tools`](../../packages/gamedev/ui-game-tools/README.zh.md)：一个 Host 半区为空的浏览器插件，在用户查找插件的地方列出其中六个工具。「插件」页面（「设置 › 插件」也会打开它）在「已安装」之后显示一个「游戏工具」标签页。该标签页列出 ambientCG、Blender、ElevenLabs、游戏扩展、Nano Banana 与 Poly Haven，但不列出[游戏引擎](#game-engines)，它们在「设置 › 通用」中打开和关闭；只有当 Godot 的行处于关闭状态时（旧版本可能留下这种状态），它才会列出 Godot。它显示各包元信息中的标志、标题与描述，以及各行的 Loader 状态。该标签页在首次渲染之前不调用任何 Remote。
 
 在「插件」页面上，只要 Host 管理着 profile，profile 挂载的每个工具都有一个开关。开关以工具的 Loader 条目 id 调用 `pluginManager.setPluginEnabled`：关闭工具时把 `- id: <row>` 与 `disabled: true` 写入 profile patch，这也是用户可以手写的覆盖项；开启工具时删除不含其他内容的覆盖项。[插件管理器](../../packages/boot/plugin-manager/README.zh.md#use-this-package)随即应用更改，或报告更改需要重启后才生效，或报告更高优先级的 patch 覆盖了它。
 
-每个工具包都在 `package.json` 的 `icon` 字段中指向 `icon.svg`，因此 Host 的包元信息以 `data:image/svg+xml` URL 携带该文件。Blender、ElevenLabs、GIMP、Godot、Poly Haven 与 SuperCollider 的文件把对应产品的官方标志原样嵌入包图标所用的 36 × 36 画布，图像生成的文件则嵌入 Google 绘制的香蕉 emoji，Google 用它标识 Nano Banana，ambientCG 的文件则用 ambientCG 自己的矢量图标中的形状、按其标志的颜色绘出标志中的球体，因为 ambientCG 只以图片形式发布其标志；[ambientCG](../../packages/gamedev/ambientcg/README.zh.md#plugin-icon)、[Blender](../../packages/gamedev/blender/README.zh.md#plugin-icon)、[ElevenLabs](../../packages/gamedev/elevenlabs/README.zh.md#plugin-icon)、[GIMP](../../packages/gamedev/gimp/README.zh.md#plugin-icon)、[Godot](../../packages/gamedev/godot/README.zh.md#plugin-icon)、[图像生成](../../packages/gamedev/image-generation/README.zh.md#plugin-icon)、[Poly Haven](../../packages/gamedev/polyhaven/README.zh.md#plugin-icon) 与 [SuperCollider](../../packages/gamedev/supercollider/README.zh.md#plugin-icon) 的 README 为各标志署名，并说明其许可与商标条款。[游戏扩展](../../packages/gamedev/game-addons/README.zh.md#plugin-icon)的文件是带加号的 WASD Engine 键帽。
+每个工具包都在 `package.json` 的 `icon` 字段中指向 `icon.svg`，因此 Host 的包元信息以 `data:image/svg+xml` URL 携带该文件。Blender、ElevenLabs、Godot 与 Poly Haven 的文件把对应产品的官方标志原样嵌入包图标所用的 36 × 36 画布，图像生成的文件则嵌入 Google 绘制的香蕉 emoji，Google 用它标识 Nano Banana，ambientCG 的文件则用 ambientCG 自己的矢量图标中的形状、按其标志的颜色绘出标志中的球体，因为 ambientCG 只以图片形式发布其标志；[ambientCG](../../packages/gamedev/ambientcg/README.zh.md#plugin-icon)、[Blender](../../packages/gamedev/blender/README.zh.md#plugin-icon)、[ElevenLabs](../../packages/gamedev/elevenlabs/README.zh.md#plugin-icon)、[Godot](../../packages/gamedev/godot/README.zh.md#plugin-icon)、[图像生成](../../packages/gamedev/image-generation/README.zh.md#plugin-icon)与 [Poly Haven](../../packages/gamedev/polyhaven/README.zh.md#plugin-icon) 的 README 为各标志署名，并说明其许可与商标条款。[游戏扩展](../../packages/gamedev/game-addons/README.zh.md#plugin-icon)的文件是带加号的 WASD Engine 键帽。
 
 <a id="game-add-ons"></a>
 ## 游戏扩展
@@ -337,8 +329,8 @@ record    u32 LE image length, u16 LE width, u16 LE height, u32 LE seq, PNG or J
 | 开关 | “扩展”对话框中每个扩展旁的开关会通过 Settings 服务写入该行的 volatile 字段 `allowed`，无需重启；所有扩展默认开启，直到用户将其关闭；关闭的扩展会离开该部分、搜索结果和指南，会话的 agent 和连接的 agent 都无法安装它、阅读其指南或在 Blender 中启用它。已有它的游戏会保留它 |
 | 发现 | `game-addons` 部分按类别列出目录中用户未关闭的每个扩展，各附几个词的提示语；不带查询词的 `game_addons` `search` 返回同一份索引，带 id、类别或查询词时则按游戏的需求对目录排序，并显示每个匹配项何时有帮助、何时不用、大小和冲突；`guide` 在安装前返回指南；`api` 列出扩展的 GDScript 所声明的内容（来自项目中的副本或目录自身的副本），`guide`、`api` 与 `install` 可用 `ids` 一次处理至多 12 个扩展，合并后的指南与列表不超过该行的 `batchChars`（40,000）。“扩展”对话框在搜索框下方向用户显示同样的类别 |
 | 判断 | 智能体判断游戏需要某个扩展时就安装或移除它，在任何审批策略下都不询问用户；该部分告诉它何时值得安装扩展，要求它在一次调用中安装工作所需的全部扩展，在编写使用这些扩展的代码之前用一条消息阅读它们的指南和声明，并告诉用户添加了什么以及许可证 |
-| Godot 安装 | 设置了 bundled 的条目，其压缩包来自桌面应用的 `archives/` 文件夹，其他条目的压缩包只下载一次到 `<dataRoot>/archives/<sha256>.zip`，并须与固定值一致；其中一个文件夹经 `.wasdengine/staging/` 解压到 `res://addons/<folder>/`，并一同加入条目在目录中的叠加文件夹里的文件，例如 Universal Animation Library 动画包的导入设置和 `retarget.gd`；`project.godot` 获得插件的 `_enable_plugin()` 本会添加的编辑器插件、自动加载与设置；`THIRD_PARTY_NOTICES.md` 获得许可证；`.wasdengine/addons.json` 记录该扩展；`ctx.godot.importProject` 导入项目；一次安装多个扩展的调用在最后一个之后只导入一次项目；导入失败或被停止时，扩展保持已安装，结果说明 `godot_run` 会导入项目；某个扩展的安装无法完全撤销时，调用就此结束，其后的扩展不再开始，项目也不导入 |
-| Blender 安装 | 扩展只解压一次到 `<blenderStore>/<module>/`，其资源包（如有）解压到 `<dataRoot>/blender-assets/<id>/`，存储目录的 `catalog.json` 列出目录中的每个 Blender 扩展及其设置脚本在存储目录中的副本（`<blenderStore>/.wasd-setup/<id>/`，每次启动时写入）和资源文件夹，项目的记录列出该扩展；工作进程的 `wasd_addons.enable("<id>")` 启用它并运行其设置脚本，加载出厂设置之后会再做一遍 |
+| Godot 安装 | 压缩包只下载一次到 `<dataRoot>/archives/<sha256>.zip`（带有 `toolSetup` 的条目在[工具安装流程](#tool-set-up)中就已下载），并须与固定值一致；其中一个文件夹经 `.wasdengine/staging/` 解压到 `res://addons/<folder>/`，并一同加入条目在目录中的叠加文件夹里的文件，例如 Universal Animation Library 动画包的导入设置和 `retarget.gd`；`project.godot` 获得插件的 `_enable_plugin()` 本会添加的编辑器插件、自动加载与设置；`THIRD_PARTY_NOTICES.md` 获得许可证；`.wasdengine/addons.json` 记录该扩展；`ctx.godot.importProject` 导入项目；一次安装多个扩展的调用在最后一个之后只导入一次项目；导入失败或被停止时，扩展保持已安装，结果说明 `godot_run` 会导入项目；某个扩展的安装无法完全撤销时，调用就此结束，其后的扩展不再开始，项目也不导入 |
+| Blender 安装 | 扩展（带有 `toolSetup` 的条目在[工具安装流程](#tool-set-up)中安装）只解压一次到 `<blenderStore>/<module>/`，其资源包（如有）解压到 `<dataRoot>/blender-assets/<id>/`，存储目录的 `catalog.json` 列出目录中的每个 Blender 扩展及其设置脚本在存储目录中的副本（`<blenderStore>/.wasd-setup/<id>/`，每次启动时写入）和资源文件夹，项目的记录列出该扩展；工作进程的 `wasd_addons.enable("<id>")` 启用它并运行其设置脚本，加载出厂设置之后会再做一遍 |
 | 指南 | 技能提供者 `game-addons` 为 Session 的工作目录列出其 Godot 项目已安装或在 `addons/` 中存在、且用户未关闭的每个目录扩展的指南，等级为 550；对 `addons/` 与 `.wasdengine/` 的监视以及 `allowed` 的每次变化都会刷新该列表 |
 | 移除 | 记录中的路径、该扩展的 `project.godot` 条目及其声明段落会被删除；另一个已安装扩展也设置的设置项会保留；结果会列出仍在使用该扩展的文件 |
 
@@ -356,7 +348,7 @@ record    u32 LE image length, u16 LE width, u16 LE height, u32 LE seq, PNG or J
 | 图片的动画 | 同一路由，读取名称指向该图片的 Godot 文件（最多 400 个）和旁边的精灵表 JSON；`workspaceFiles.list`：列出其文件夹以查找编号图片 | 图片显示时 |
 | 模型引用的文件 | 同一路由，每个名称相对于项目内当前文件所在文件夹解析；网址、走出项目的名称、项目内的链接引出项目的文件，以及该路由不提供的路径都不会加载 | three.js 加载 glTF 缓冲区或图片、OBJ 材质库或纹理，或 FBX 与 Collada 纹理时 |
 
-该标签页不持有游戏进程，也不调用任何工具：它读取 agent 与游戏工具写入的文件，因此 GIMP 保存的纹理或 Blender 导出的模型会在列表重新扫描后出现，当前查看的文件也会随修改重新加载。
+该标签页不持有游戏进程，也不调用任何工具：它读取 agent 与游戏工具写入的文件，因此脚本保存的纹理或 Blender 导出的模型会在列表重新扫描后出现，当前查看的文件也会随修改重新加载。
 
 **agent 的视图。** `game-assets` 行挂载 [`@deepseek-ai/dsh-game-assets`](../../packages/gamedev/game-assets/README.zh.md)，即原生 `asset_search`、`asset_sheet` 与 `asset_view` 工具。`asset_search` 在 Host 上遍历项目文件夹。`asset_sheet` 在 Host 上用 sharp 和工具包的总览图辅助函数读取项目中的多张图像，并把它们画在一张带编号的图上，另存为新文件（默认保存在最近的 Godot 项目的 `.wasdengine/sheets` 文件夹中，该文件夹带有 `.gdignore` 和 `.gitignore`），不需要窗口。`asset_view` 让一个窗口用该标签页自己的查看器绘制素材：
 
@@ -378,7 +370,7 @@ record    u32 LE image length, u16 LE width, u16 LE height, u32 LE seq, PNG or J
 
 该标签页的插件还为 `elevenlabs` 行的 `elevenlabs_music` 调用注册 `tool.call.toolview` 行：该行与通用工具行相同；对于结果元数据表明由 ACE Music v1 Flash 在 WASD Engine 自己的服务器上作曲的乐曲，它在折叠行的摘要旁显示链接到 https://acemusic.ai 的 “ACE Music”；ACE Music 的许可要求应用在用户创作或播放其所作音乐的界面上这样署名，且不能只在限定时间内显示。由于聊天会折叠已结束轮次的工具行，插件还为每首这样的乐曲注册一个隐藏的聊天节点，并注册一个 `conversation.chat.turnTail` 条目，在含有这样乐曲的已结束轮次的回答下方、折叠区域之外显示 “音乐由 ACE Music 创作”。标签页不知道每个文件由哪个模型作曲，因此当项目中有音乐时，其列表下方的页脚以同一链接写着 “音乐可能由 ACE Music 创作”。
 
-`game-audio` 行挂载 [`@deepseek-ai/dsh-game-audio`](../../packages/gamedev/game-audio/README.zh.md)，其 `audio_search` 与 `audio_review` 工具让无法收听的 Session agent 与已连接的 agent 列出声音，并深入测量其中一个或在一张表中测量多个。Host 读取文件及其文件头，只用 `./audio` 的 WAV 解码器解码表格中的 `.wav` 文件：对于 `path` 的那一个声音，以及表格中的其他声音（每次一个），`audio_review` 通过以发起调用的 Session 为作用域、被转发的 waterfall 事件 `game-audio/measure` 请求一个窗口，由浏览器解码 MP3、Ogg 和 FLAC，并在答复成为结果之前校验它；带 `show` 时，它发出 `game-audio/reveal`，在该 Session 的「音频」标签页中打开该声音。该包浏览器安全的 `./audio` 导出（客户端打包纯净性检查把它作为可内联的线路层放行）包含格式、文件头探测、在解码之前限定窗口解码量的解码计划、WAV 与 AIFF 解码器和 16 位 WAV 编码器、测量、声音的击打、为生成的音效收尾的剪裁与增益，以及图像，因此标签页的详细信息、agent 得到的数值、ElevenLabs 生成的音效，以及 SuperCollider 的 `render_audio` 与 `analyze_audio` 以同样的方式测量声音。
+`game-audio` 行挂载 [`@deepseek-ai/dsh-game-audio`](../../packages/gamedev/game-audio/README.zh.md)，其 `audio_search` 与 `audio_review` 工具让无法收听的 Session agent 与已连接的 agent 列出声音，并深入测量其中一个或在一张表中测量多个。Host 读取文件及其文件头，只用 `./audio` 的 WAV 解码器解码表格中的 `.wav` 文件：对于 `path` 的那一个声音，以及表格中的其他声音（每次一个），`audio_review` 通过以发起调用的 Session 为作用域、被转发的 waterfall 事件 `game-audio/measure` 请求一个窗口，由浏览器解码 MP3、Ogg 和 FLAC，并在答复成为结果之前校验它；带 `show` 时，它发出 `game-audio/reveal`，在该 Session 的「音频」标签页中打开该声音。该包浏览器安全的 `./audio` 导出（客户端打包纯净性检查把它作为可内联的线路层放行）包含格式、文件头探测、在解码之前限定窗口解码量的解码计划、WAV 与 AIFF 解码器和 16 位 WAV 编码器、测量、声音的击打、为生成的音效收尾的剪裁与增益，以及图像，因此标签页的详细信息、agent 得到的数值、ElevenLabs 生成的音效，以及运行中游戏的 `godot_audio` 以同样的方式测量声音。
 
 | 数据 | 通道 | 时机 |
 |---|---|---|
@@ -470,11 +462,11 @@ record    u32 LE image length, u16 LE width, u16 LE height, u32 LE seq, PNG or J
 | `game_addons` | `game`，经由 [`src/mcp.ts`](../../packages/gamedev/game-addons/src/mcp.ts) 中的 `gameAddonMcpProvider` | Session 自身的工具定义，不需要 Session；项目以绝对路径的文件夹指定，智能体用 `guide` 动作阅读指南，用 `api` 动作阅读扩展的声明 |
 | `wasd_export_web`、`wasd_export_desktop`、`wasd_export_mobile`、`wasd_record_preview`、`wasd_release_game`、`wasd_multiplayer_*`、`wasd_lobby_stats`、`wasd_server_*` | `wasd`，经由 [`src/tools.ts`](../../packages/gamedev/wasd-plugins/src/tools.ts) 中的 `wasdMcpProvider` 与 [`src/multiplayer-tools.ts`](../../packages/gamedev/wasd-plugins/src/multiplayer-tools.ts) 中的 `multiplayerMcpTools` | Session 自身的工具定义；`project`、`preview_image` 与 `preview_gif` 是绝对路径。导出与多人联机工具不需要 Session；录制以及为缺少预览的游戏录制预览的发布，会在该连接智能体对应此项目的 Session 中运行游戏，录制把静态图作为图像字节返回，发布到 WASD Engine 已登录的网站。发布还接受 `model`，即该智能体自身 AI 模型的名称，`create_game_project` 与 `godot_run` 也接受它：游戏页面会把它与制作游戏的工具和插件一起列出，在智能体指明模型之前，由其所在应用的名称代替。连接的智能体用过的工具及其指明的模型，经由 `game-mcp/tool-result` 与 `game-mcp/project-created` 记入制作信息。服务器的购买或更改会返回网站的确认页面，支持 URL 征询的客户端会把它展示给用户 |
 | `feedback_send` | `feedback`，经由 [`src/mcp.ts`](../../packages/gamedev/agent-feedback/src/mcp.ts) 中的 `feedbackMcpProvider` | Session 自身带有 `model` 的工具定义，不需要 Session；提供方加入调用方 agent 的客户端，反馈发送到 WASD Engine 已登录的网站 |
-| `blender_*`、`gimp_*`、`supercollider_*` | `blender`、`gimp`、`supercollider`，经由 [`@deepseek-ai/dsh-app-mcp`](../../packages/gamedev/app-mcp/README.zh.md) 中的 `offerAppTools` | MCP 客户端注册的 `mcp__wasd_blender__*`、`mcp__wasd_gimp__*` 与 `mcp__wasd_supercollider__*` 定义，其结果连同图像一起转交；调用以该 agent 与调用中 `session` 名称同名的 Session 运行，或不带 Session 运行 |
+| `blender_*` | `blender`，经由 [`@deepseek-ai/dsh-app-mcp`](../../packages/gamedev/app-mcp/README.zh.md) 中的 `offerAppTools` | MCP 客户端注册的 `mcp__wasd_blender__*` 定义，其结果连同图像一起转交；调用以该 agent 与调用中 `session` 名称同名的 Session 运行，或不带 Session 运行 |
 
 插件在自身生命周期内通过 `ctx.gameMcp.provide()` 贡献工具，服务器只在 provider 的前缀下列出工具。游戏引擎的 provider 在用户用该引擎制作游戏期间存在，它还提供 `engine`，即服务器的指令、`create_game_project` 的结果与设置提示词用来告诉 agent 如何用它开始游戏的文字。带有 `when` 的引擎（例如 Unreal Engine）用于其 `when` 写明的游戏，不带 `when` 的 Godot 用于其他所有游戏。工具定义以服务器自己的执行上下文运行，因此 harness 的工具策略（例如批准提示）不适用；由已连接 agent 的 harness 应用它自己的策略。
 
-**Session。** `create_game_project` 注册一个不含 Session 的新游戏项目，窗口把它列在「游戏项目」下。每次 Godot 或 Unreal 调用都以绝对路径指定项目，或沿用该 agent 上一次的项目。除非已有注册的游戏项目包含该文件夹，服务器会把该文件夹注册为游戏项目，并在该项目中解析该 agent 的 Session，首次使用时创建；位于服务器 `temporaryFolders` 中的文件夹（默认是系统的临时文件夹，其中存放 Claude Code 的 scratchpad 这类一次性工作）不会被注册，Session 在该文件夹中工作，不属于任何游戏项目，而 `create_game_project` 拒绝位于其中的位置（[临时文件夹](../../packages/gamedev/game-mcp/README.zh.md#temporary-folders)）。每个 agent 与游戏项目对应一个 Session，agent 的调用每给出一个 `session` 名称就再对应一个，因此共用同一连接的 agent（例如同一会话的多个子 agent）能运行各自的游戏；这些 Session 都记录在 `<dataRoot>/sessions.json` 中。游戏在这个 Session 中运行，因此它的运行、日志与 Game 标签页都与普通 Session 相同，用户可以在其中观看、暂停和游玩。Blender、GIMP 与 SuperCollider 工具也接受 `session` 与 `project`：给出名称的调用在同一个 Session 中运行，因而使用该 Session 自己的工作进程；未给出 `session` 的调用则共用每个应用的一个工作进程（[连接的 agent 的 Session](../../packages/gamedev/app-mcp/README.zh.md#connected-agents-sessions)）。
+**Session。** `create_game_project` 注册一个不含 Session 的新游戏项目，窗口把它列在「游戏项目」下。每次 Godot 或 Unreal 调用都以绝对路径指定项目，或沿用该 agent 上一次的项目。除非已有注册的游戏项目包含该文件夹，服务器会把该文件夹注册为游戏项目，并在该项目中解析该 agent 的 Session，首次使用时创建；位于服务器 `temporaryFolders` 中的文件夹（默认是系统的临时文件夹，其中存放 Claude Code 的 scratchpad 这类一次性工作）不会被注册，Session 在该文件夹中工作，不属于任何游戏项目，而 `create_game_project` 拒绝位于其中的位置（[临时文件夹](../../packages/gamedev/game-mcp/README.zh.md#temporary-folders)）。每个 agent 与游戏项目对应一个 Session，agent 的调用每给出一个 `session` 名称就再对应一个，因此共用同一连接的 agent（例如同一会话的多个子 agent）能运行各自的游戏；这些 Session 都记录在 `<dataRoot>/sessions.json` 中。游戏在这个 Session 中运行，因此它的运行、日志与 Game 标签页都与普通 Session 相同，用户可以在其中观看、暂停和游玩。Blender 工具也接受 `session` 与 `project`：给出名称的调用在同一个 Session 中运行，因而使用该 Session 自己的工作进程；未给出 `session` 的调用则共用一个工作进程（[连接的 agent 的 Session](../../packages/gamedev/app-mcp/README.zh.md#connected-agents-sessions)）。
 
 **窗口。** `godot_run`、`godot_play`、`unreal_run` 与 `unreal_play` 携带 Session id 发出 Host 事件 `game-mcp/reveal`。Remote 事件白名单把它转发给每个可以读取该 Session 的窗口，`ui-game-mcp` 行的浏览器插件 [`@deepseek-ai/dsh-client-ui-game-mcp`](../../packages/gamedev/ui-game-mcp/README.zh.md) 随即在其中打开该 Session；之后 Game 标签页会像对待任何由 agent 启动的运行一样为这次运行打开。
 
@@ -1220,6 +1212,44 @@ Owner of the versions saved around agent turns, the `projectHistory` Remote, and
 ```
 
 Source: [`packages/gamedev/project-history/src/index.ts`](../../packages/gamedev/project-history/src/index.ts)
+
+<a id="ctxtoolsetup--toolsetup"></a>
+
+### `ctx.toolSetup` — `ToolSetup`
+
+Host owner of the set-up of WASD Engine's tools.
+
+```ts cordis-catalog
+/**
+ * Make an installation from its steps, for a plugin that has none of its own to hand to {@link provide}.
+ * @param steps - how the tool is found and installed.
+ * @returns the installation, which the plugin owns and disposes.
+ */
+installation(steps: InstallationSteps): Installation
+
+/**
+ * Register how a tool is installed. While the set-up runs in the background, a missing tool installs in its turn.
+ * @param provider - the tool and its installation, which its plugin owns.
+ * @returns the disposer that withdraws it.
+ * @throws {Error} when a provider of the same tool is registered.
+ */
+provide(provider: ToolSetupProvider): () => void
+
+/**
+ * Follow the set-up for the window. With `background`, the first follower starts it.
+ * @param signal - stream cancellation.
+ * @returns the current view, then the view after changes, until cancelled or the plugin is disposed.
+ */
+@Remote({ mode: 'stream' }) async* follow(signal: AbortSignal): AsyncIterable<ToolSetupView>
+
+/**
+ * Try every failed tool again now, as the user asks, also beside one that installs. The view tells how it goes.
+ * @returns once the attempts began.
+ */
+@Remote async retry(): Promise<void>
+```
+
+Source: [`packages/gamedev/game-tool-setup/src/index.ts`](../../packages/gamedev/game-tool-setup/src/index.ts)
 
 <a id="ctxwasdplugins--wasdplugins"></a>
 

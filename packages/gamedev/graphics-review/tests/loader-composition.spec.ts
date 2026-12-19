@@ -48,7 +48,7 @@ const GAME_TOOLS_OVERLAY = fileURLToPath(new URL('../../../bundle/web-app/wasden
 const TOKEN = 'wasd-account-token'
 
 /** The review the loopback API's model writes. */
-const REVIEW = '**Fix first:** Outline the knight in one darker shade with GIMP.\n**Could polish:**\n- Add a highlight to the helmet.'
+const REVIEW = '**Fix first:** Outline the knight in one darker shade.\n**Could polish:**\n- Add a highlight to the helmet.'
 
 /** The listing's text-only model, which the review passes over. */
 const PRO = { id: 'deepseek-v4-pro', input_modalities: ['text'], output_modalities: ['text'], api_capabilities: { anthropic_messages: {} } }

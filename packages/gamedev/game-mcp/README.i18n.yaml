@@ -9,8 +9,8 @@
   en: 4a67c43c872058b4
   zh: 38f22a58909bf07b
 /deepseek-ai-dsh-game-mcp/summary:
-  en: ecd3b9c2801a2055
-  zh: 81a4a0a66dbbd3f7
+  en: 574bba751601a593
+  zh: 98e40b3026019739
 /deepseek-ai-dsh-game-mcp/table-of-contents:
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
@@ -24,14 +24,14 @@
   en: 0c8967b1043e2a0b
   zh: 24e4bef053991ab4
 /deepseek-ai-dsh-game-mcp/use-this-package/what-connected-agents-get:
-  en: 45252f753f56022e
-  zh: 30ed12f69b1c32e3
+  en: f0e7ecc41daf4046
+  zh: 20438bab7618c23e
 /deepseek-ai-dsh-game-mcp/use-this-package/server-instructions:
   en: 1109fd9156a38b06
   zh: 13e21e51bbb0576e
 /deepseek-ai-dsh-game-mcp/use-this-package/create-game-projects:
-  en: 7fa170477544bc92
-  zh: aa74d12457bd6602
+  en: 72a4d446d6552e24
+  zh: def04b315f2fd02d
 /deepseek-ai-dsh-game-mcp/use-this-package/games-in-the-wasd-engine-window:
   en: 1829e5105c3f8bc2
   zh: ff6bd3933b600fb5
@@ -42,8 +42,8 @@
   en: 7b04c14a018658dc
   zh: 042d85e3394c6f85
 /deepseek-ai-dsh-game-mcp/use-this-package/helpers-for-game-tool-plugins:
-  en: 7b72e5ed74f9c4fe
-  zh: db7d2b37624fada5
+  en: 5464656ae4281d6f
+  zh: 6460757119af6b5a
 /deepseek-ai-dsh-game-mcp/use-this-package/long-calls:
   en: 0266328b30766699
   zh: de4ca683a203dcff
@@ -60,11 +60,11 @@
   en: bae7281ca649ab42
   zh: 25be3c1c80307249
 /deepseek-ai-dsh-game-mcp/understand-the-implementation:
-  en: 22941d991b0e8269
-  zh: c9ac3efb24389c09
+  en: 74e0fc9391cbba47
+  zh: 91592c90f77350f5
 /deepseek-ai-dsh-game-mcp/further-exploration:
-  en: 7d8b285402727940
-  zh: 526e1388092ee76b
+  en: 8c600015d893df2e
+  zh: 33a5fab34b032983
 /deepseek-ai-dsh-game-mcp/model-experience:
   en: 215e7ba838619b7b
   zh: a311da3843709f90
@@ -84,11 +84,11 @@
   en: cf2f5f1ec8b5d835
   zh: 07e43db94e996ae3
 /deepseek-ai-dsh-game-mcp/model-experience/connected-agents-tool-list-and-instructions/what-the-model-sees:
-  en: 7fd5eb1d781f7d01
-  zh: 1b737afe419ff210
+  en: d9cc97af61935546
+  zh: 625239d64bead183
 /deepseek-ai-dsh-game-mcp/model-experience/connected-agents-tool-list-and-instructions/token-effect:
-  en: af20f50d49d77561
-  zh: 12c770c291fa7ac5
+  en: 236632156f073e66
+  zh: 45c7c70c615e3fe2
 /deepseek-ai-dsh-game-mcp/model-experience/connected-agents-tool-list-and-instructions/kv-cache-effect:
   en: c7dfc74c7229fd5c
   zh: 4e7e535935af5e2f
@@ -96,8 +96,8 @@
   en: 5399a2acb9dc48cb
   zh: 82b13390782ef9d1
 /deepseek-ai-dsh-game-mcp/model-experience/connected-agents-tool-results/what-the-model-sees:
-  en: 59788febcf17dc02
-  zh: 6858d10e4e943310
+  en: 18ebb8473babccb2
+  zh: 035f6c452726abfa
 /deepseek-ai-dsh-game-mcp/model-experience/connected-agents-tool-results/token-effect:
   en: 0bc8c8455d76d60b
   zh: 35de07f4bdf4d64f
@@ -105,8 +105,8 @@
   en: 7d053967b4d79221
   zh: 8cace89f19a37967
 /deepseek-ai-dsh-game-mcp/known-limitations-and-deferred-work:
-  en: cefd5a82e11b067d
-  zh: d00d5d08b941b36e
+  en: bc58e0e639419da1
+  zh: d9ce075b116b7611
 /deepseek-ai-dsh-game-mcp/known-limitations-and-deferred-work/dev-note:
-  en: 47c380361b648e06
-  zh: eb5153f121c2ecfd
+  en: c57ff6f5e17476a1
+  zh: d4ddbc379313cc16

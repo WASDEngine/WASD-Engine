@@ -1,0 +1,122 @@
+/* The set-up's row at the sidebar foot, in the geometry of the AI usage row under it (ui-settings-account's
+   wasdengine-usage-row.module.css): 44px tall, its 24px visual on the axis of the account row's avatar, and 8px before its
+   words. In the rail it is the 36x36 box of the other rail controls. The sidebar root defines the --dsh-sidebar-*
+   properties. */
+.row {
+  --tool-setup-visual-inset: 8px;
+  anchor-name: var(--dsh-tool-setup-anchor);
+  position: relative;
+  flex: none;
+  min-width: 0;
+  min-height: 44px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px calc(var(--tool-setup-visual-inset) - var(--dsh-sidebar-paint-inset));
+  border-inline: var(--dsh-sidebar-paint-inset) solid transparent;
+  border-radius: var(--dsw-radius-md);
+  background-clip: padding-box;
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.row[data-open] { background-color: var(--dsw-alias-interactive-bg-hover); }
+
+@media (hover: hover) {
+  .row:hover { background-color: var(--dsw-alias-interactive-bg-hover); }
+}
+
+.row[data-collapsed='true'] {
+  width: 36px;
+  height: 36px;
+  min-height: 0;
+  justify-content: center;
+  gap: 0;
+  padding: 0;
+  border-inline: 0;
+  background-clip: border-box;
+}
+
+.disc,
+.gauge {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+}
+
+.disc {
+  border-radius: 50%;
+  corner-shape: round;
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.disc[data-failed] {
+  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 16%, transparent);
+  color: var(--dsw-alias-state-warn-label);
+}
+
+.gauge > svg { grid-area: 1 / 1; }
+
+.text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.text:has(> .action) { gap: 0; }
+
+.row[data-collapsed='true'] .text { display: contents; }
+
+/* The button that opens the list: its words, with the whole row as its area. */
+.opener {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+  outline: none;
+  cursor: pointer;
+}
+
+.opener::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: var(--dsw-radius-md);
+}
+
+.opener:focus-visible::after {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
+/* Its tooltip stands beside the button's own box, so in the rail that box is the whole control. */
+.row[data-collapsed='true'] .opener {
+  position: absolute;
+  inset: 0;
+}
+
+.percent {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.action {
+  display: flex;
+  font-size: 12px;
+  line-height: 16px;
+}

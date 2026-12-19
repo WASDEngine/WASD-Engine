@@ -1,7 +1,7 @@
 /**
  * Measurements of decoded audio for agents, which cannot listen: levels, loudness, clipping, silence, spectrum, how a
  * sound joins its own start when it loops, and how its two channels relate. Every measurement reads interleaved 32-bit
- * float samples, whether SuperCollider wrote them or a browser decoded them, and counts a NaN or infinite sample, which
+ * float samples, whether a running game played them or a browser decoded them, and counts a NaN or infinite sample, which
  * no player can play, as silence, so every figure stays finite. The measurements of a whole window also run in steps,
  * which a browser runs a slice at a time between the page's events.
  *

@@ -325,7 +325,7 @@ export function formatSave(value: SaveValue, project?: string): string {
   for (const failed of value.failed) lines.push(`- Not saved: ${failed.image} ${failed.reason}`)
   if (value.imagesOmitted === true) lines.push('The images are not attached because your model does not take images.')
   lines.push('Work from them now: pass this folder to image_generate in images, when you have it, and say what to take from them, such as the '
-    + 'proportions and palette; compare what you make in Blender or GIMP with them; and follow a frames sheet\'s frame count and timing.')
+    + 'proportions and palette; compare what you make in Blender with them; and follow a frames sheet\'s frame count and timing.')
   return lines.join('\n')
 }
 

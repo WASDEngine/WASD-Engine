@@ -72,6 +72,22 @@ export class GameAddonError extends HarnessError {
   }
 }
 
+/**
+ * An archive that could not be downloaded (`GAME_ADDON_DOWNLOAD_FAILED`), that did not match its pin or could not be
+ * unpacked safely (`GAME_ADDON_ARCHIVE_CORRUPT`), or that its catalog entry no longer fits (`GAME_ADDON_CATALOG_INVALID`).
+ */
+export class GameAddonArchiveError extends GameAddonError {
+  /**
+   * @param message - what failed and with which archive.
+   * @param code - the failure's code.
+   * @param options - the failure's cause.
+   */
+  constructor(message: string, code: GameAddonErrorCode, options?: ErrorOptions) {
+    super(message, code, options)
+    this.name = 'GameAddonArchiveError'
+  }
+}
+
 /** One add-on of a call that named several, with the error that stopped what the call did to it. */
 export interface GameAddonFailure {
   /** The catalog id that the call named. */

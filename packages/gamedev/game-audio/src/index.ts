@@ -6,8 +6,8 @@
  * tab's browser half answers with the measurements and a picture of the waveform and spectrogram; `show` emits
  * `game-audio/reveal`, which opens the sound in that Session's Audio tab. With `paths` it measures many sounds in one
  * table: `.wav` files on the Host, other formats through the same request. The `./audio` export holds the browser-safe
- * formats, header probe, decoders, measurements, and pictures that the Audio tab, the SuperCollider tools, and the
- * ElevenLabs tools share.
+ * formats, header probe, decoders, measurements, and pictures that the Audio tab, the Godot tools, and the ElevenLabs
+ * tools share.
  *
  * Function plugin: named exports `name`, `inject`, `Config`, and `apply`.
  * @module @deepseek-ai/dsh-game-audio

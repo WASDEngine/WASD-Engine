@@ -66,8 +66,7 @@ function about(count: number): string {
 }
 
 it('pins the guide of the default loudness word for word', () => {
-  expect(mcpInstructions(-20)).toBe('ElevenLabs makes voices, sound effects, and music for the user\'s game. Prefer it to SuperCollider for every sound '
-    + 'effect and piece of music, and use SuperCollider only when the user asks for it or ElevenLabs cannot make a sound. '
+  expect(mcpInstructions(-20)).toBe('ElevenLabs makes voices, sound effects, and music for the user\'s game. '
     + 'All of a game\'s sound effects are one elevenlabs_sound_effect call: items and style. '
     + 'The tool cuts the silence at both ends, sets every .wav to one loudness, -20 LUFS unless you pass loudness, and returns one table and one picture of the waveforms. '
     + 'Judge the set from them: do not call audio_review for each file, and do not make a sound again for its level or a late start, which the tool has fixed. '

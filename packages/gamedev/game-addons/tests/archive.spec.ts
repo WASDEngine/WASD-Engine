@@ -1,11 +1,12 @@
 /**
- * Pinned archive downloads, the archive cache, the archives the Desktop app ships, and unpacking one folder of an archive,
+ * Pinned archives in the cache, whose downloads callers share and continue, and unpacking one folder of an archive,
  * whose failures of the computer's files come as the file system reports them.
  */
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
-import { bundledArchivesDir, cachedArchive, GameAddonArchiveError, readArchiveFile, unpackFolder, type ArchiveDownloads } from '../src/archive.ts'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ArchiveCache, readArchiveFile, unpackFolder, type ArchiveDownloads } from '../src/archive.ts'
+import { GameAddonArchiveError } from '../src/errors.ts'
 import { CAMERA_ARCHIVE, fakeDownloads, pin, scratch, URLS, zip, type Scratch } from './fixtures.ts'
 
 let dir: Scratch | undefined
@@ -17,67 +18,179 @@ afterEach(async () => {
 
 const signal = new AbortController().signal
 
-describe('cachedArchive', () => {
-  it('downloads a pinned archive once into the cache by its SHA-256', async () => {
+/** The pin of the camera add-on's archive. */
+const CAMERA = pin(URLS.camera, CAMERA_ARCHIVE, '')
+
+/** The name under which an ended process left what it had of an archive; macOS, Linux, and Windows give no process a number this high. */
+const leftPart = (sha256: string): string => `${sha256}.zip.${2 ** 30}.part`
+
+/**
+ * An archive server whose answers the test sends piece by piece, and that continues after the bytes a request names.
+ * @param bytes - the archive.
+ * @returns the downloads, the `range` header of each request, when a request was first cancelled, and the control of the
+ *   latest answer.
+ */
+function slowServer(bytes: Uint8Array) {
+  const ranges: (string | undefined)[] = []
+  const cancelled = Promise.withResolvers<undefined>()
+  let body: ReadableStreamDefaultController<Uint8Array> | undefined
+  let sent = 0
+  const host: ArchiveDownloads['host'] = {
+    fetch: (_url, { headers, signal: ended }) => {
+      ranges.push(headers.range)
+      ended.addEventListener('abort', () => {
+        body!.error(ended.reason)
+        cancelled.resolve(undefined)
+      }, { once: true })
+      sent = Number(/^bytes=(\d+)-$/u.exec(headers.range ?? '')?.[1] ?? 0)
+      const stream = new ReadableStream<Uint8Array>({ start(controller) { body = controller } })
+      return Promise.resolve(new Response(stream, sent === 0
+        ? { status: 200 }
+        : { status: 206, headers: { 'content-range': `bytes ${sent}-${bytes.byteLength - 1}/${bytes.byteLength}` } }))
+    },
+    rename,
+    wait: () => Promise.resolve(),
+  }
+  return {
+    host,
+    ranges,
+    cancelled: cancelled.promise,
+    /** Send the archive up to a byte; the last byte ends the answer. */
+    send(until: number): void {
+      body!.enqueue(bytes.slice(sent, until))
+      sent = until
+      if (until === bytes.byteLength) body!.close()
+    },
+  }
+}
+
+describe('ArchiveCache', () => {
+  /** A cache folder of its own for the test. */
+  async function cacheFolder(): Promise<string> {
     dir = await scratch('archive')
+    return join(dir.root, 'archives')
+  }
+
+  it('downloads a pinned archive once, under its SHA-256, and tells how much arrived', async () => {
+    const cacheDir = await cacheFolder()
     const downloads = fakeDownloads()
-    const cacheDir = join(dir.root, 'archives')
-    const archive = pin(URLS.camera, CAMERA_ARCHIVE, '')
-    const local = await cachedArchive(archive, { cacheDir, fetch: downloads.fetch }, signal)
-    expect(local).toEqual({ path: join(cacheDir, `${archive.sha256}.zip`), bundled: false })
-    expect(new Uint8Array(await readFile(local.path))).toEqual(CAMERA_ARCHIVE)
-    expect(await cachedArchive(archive, { cacheDir, fetch: downloads.fetch }, signal)).toEqual(local)
+    const cache = new ArchiveCache({ cacheDir, host: downloads })
+    expect(await cache.holds(CAMERA)).toBe(false)
+    const arrived: number[] = []
+    const path = await cache.get(CAMERA, signal, (receivedBytes) => { arrived.push(receivedBytes) })
+    expect(path).toBe(join(cacheDir, `${CAMERA.sha256}.zip`))
+    expect(new Uint8Array(await readFile(path))).toEqual(CAMERA_ARCHIVE)
+    expect([arrived[0], arrived.at(-1)]).toEqual([0, CAMERA.bytes])
+    expect(await cache.holds(CAMERA)).toBe(true)
+    expect(await cache.get(CAMERA, signal)).toBe(path)
     expect(downloads.requests).toEqual([URLS.camera])
-    expect(await readdir(cacheDir)).toEqual([`${archive.sha256}.zip`])
+    expect(await readdir(cacheDir)).toEqual([`${CAMERA.sha256}.zip`])
+    await cache.remove(CAMERA)
+    expect(await cache.holds(CAMERA)).toBe(false)
+    // Nothing is left to delete.
+    await cache.remove(CAMERA)
+    expect(await readdir(cacheDir)).toEqual([])
   })
 
-  it('reads an archive that the Desktop app ships in place, and downloads one whose shipped file has another size', async () => {
-    dir = await scratch('archive')
+  it('downloads an archive again whose cached file another program changed', async () => {
+    const cacheDir = await cacheFolder()
     const downloads = fakeDownloads()
-    const cacheDir = join(dir.root, 'archives')
-    const bundledDir = join(dir.root, 'shipped')
-    await mkdir(bundledDir)
-    const archive = pin(URLS.camera, CAMERA_ARCHIVE, '')
-    const shipped = join(bundledDir, `${archive.sha256}.zip`)
-    await writeFile(shipped, CAMERA_ARCHIVE)
-    expect(await cachedArchive(archive, { cacheDir, bundledDir, fetch: downloads.fetch }, signal)).toEqual({ path: shipped, bundled: true })
-    expect(downloads.requests).toEqual([])
-    await writeFile(shipped, 'not the pinned archive')
-    expect(await cachedArchive(archive, { cacheDir, bundledDir, fetch: downloads.fetch }, signal))
-      .toEqual({ path: join(cacheDir, `${archive.sha256}.zip`), bundled: false })
-    expect(downloads.requests).toEqual([URLS.camera])
+    const cache = new ArchiveCache({ cacheDir, host: downloads })
+    const path = await cache.get(CAMERA, signal)
+    const changed = CAMERA_ARCHIVE.slice()
+    changed[10] = (changed[10] ?? 0) ^ 0xff
+    await writeFile(path, changed)
+    expect(await cache.holds(CAMERA)).toBe(true)
+    expect(new Uint8Array(await readFile(await cache.get(CAMERA, signal)))).toEqual(CAMERA_ARCHIVE)
+    expect(downloads.requests).toEqual([URLS.camera, URLS.camera])
   })
 
-  it('finds the shipped archives of a packaged app outside app.asar', () => {
-    const resources = join('/', 'Applications', 'WASD Engine.app', 'Contents', 'Resources')
-    expect(bundledArchivesDir(join(resources, 'app.asar', 'dsh', 'node_modules', '@deepseek-ai', 'dsh-game-addons')))
-      .toBe(join(resources, 'app.asar.unpacked', 'dsh', 'node_modules', '@deepseek-ai', 'dsh-game-addons', 'archives'))
-    expect(bundledArchivesDir(join('/', 'repo', 'packages', 'gamedev', 'game-addons'))).toBe(join('/', 'repo', 'packages', 'gamedev', 'game-addons', 'archives'))
+  it('shares one download between its callers, which goes on for the ones that still wait', async () => {
+    const server = slowServer(CAMERA_ARCHIVE)
+    const cache = new ArchiveCache({ cacheDir: await cacheFolder(), host: server.host })
+    const leaving = new AbortController()
+    const left = cache.get(CAMERA, leaving.signal)
+    await vi.waitFor(() => { expect(server.ranges).toHaveLength(1) })
+    server.send(100)
+    const arrived: number[] = []
+    const stays = cache.get(CAMERA, signal, (receivedBytes) => { arrived.push(receivedBytes) })
+    await vi.waitFor(() => { expect(arrived).toContain(100) })
+    leaving.abort(new Error('The Session ended.'))
+    await expect(left).rejects.toThrow('The Session ended.')
+    server.send(CAMERA.bytes)
+    expect(new Uint8Array(await readFile(await stays))).toEqual(CAMERA_ARCHIVE)
+    expect(arrived.at(-1)).toBe(CAMERA.bytes)
+    expect(server.ranges).toEqual([undefined])
   })
 
-  it('refuses an archive whose digest, size, or response differs from the pin and keeps nothing', async () => {
-    dir = await scratch('archive')
-    const cacheDir = join(dir.root, 'archives')
-    const archive = pin(URLS.camera, CAMERA_ARCHIVE, '')
+  it('stops a download that nobody waits for any more, and continues it for the next caller', async () => {
+    const server = slowServer(CAMERA_ARCHIVE)
+    const cacheDir = await cacheFolder()
+    const cache = new ArchiveCache({ cacheDir, host: server.host })
+    const leaving = new AbortController()
+    const left = cache.get(CAMERA, leaving.signal)
+    await vi.waitFor(() => { expect(server.ranges).toHaveLength(1) })
+    server.send(100)
+    const part = join(cacheDir, `${CAMERA.sha256}.zip.${process.pid}.part`)
+    await vi.waitFor(async () => { expect((await stat(part)).size).toBe(100) })
+    leaving.abort(new Error('The Session ended.'))
+    await server.cancelled
+    // This caller comes while the stopped download still lets go of its file.
+    const next = cache.get(CAMERA, signal)
+    await expect(left).rejects.toThrow('The Session ended.')
+    await vi.waitFor(() => { expect(server.ranges).toEqual([undefined, 'bytes=100-']) })
+    server.send(CAMERA.bytes)
+    expect(new Uint8Array(await readFile(await next))).toEqual(CAMERA_ARCHIVE)
+    expect(await readdir(cacheDir)).toEqual([`${CAMERA.sha256}.zip`])
+    const ended = new AbortController()
+    ended.abort(new Error('The Session ended.'))
+    await expect(cache.get(CAMERA, ended.signal)).rejects.toThrow('The Session ended.')
+  })
+
+  it('deletes what earlier runs of the app left of archives that the catalog does not have any more', async () => {
+    const cacheDir = await cacheFolder()
+    const cache = new ArchiveCache({ cacheDir, host: fakeDownloads() })
+    // Without a cache folder there is nothing to delete.
+    await cache.removeAbandoned([CAMERA])
+    await mkdir(cacheDir)
+    const old = 'a'.repeat(64)
+    for (const name of [leftPart(CAMERA.sha256), leftPart(old), `${old}.zip`]) await writeFile(join(cacheDir, name), 'part')
+    await cache.removeAbandoned([CAMERA])
+    expect((await readdir(cacheDir)).sort()).toEqual([leftPart(CAMERA.sha256), `${old}.zip`].sort())
+  })
+
+  it('refuses an archive whose digest, size, or response differs from the pin, and keeps nothing of a wrong one', async () => {
+    const cacheDir = await cacheFolder()
     const tampered = CAMERA_ARCHIVE.slice()
     tampered[10] = (tampered[10] ?? 0) ^ 0xff
-    // Each refusal of a download that differs from its pin, with its message and then its class and code.
-    const serving = (bytes: Uint8Array): ArchiveDownloads => ({ cacheDir, fetch: fakeDownloads({ [URLS.camera]: bytes }).fetch })
-    const corrupt = { name: 'GameAddonArchiveError', code: 'GAME_ADDON_ARCHIVE_CORRUPT' }
-    await expect(cachedArchive(archive, serving(tampered), signal)).rejects.toThrow(/does not match the SHA-256 the catalog pins/u)
-    await expect(cachedArchive(archive, serving(tampered), signal)).rejects.toMatchObject(corrupt)
-    await expect(cachedArchive(archive, serving(CAMERA_ARCHIVE.slice(0, 100)), signal)).rejects.toThrow(/arrived with 100 bytes/u)
-    await expect(cachedArchive(archive, serving(CAMERA_ARCHIVE.slice(0, 100)), signal)).rejects.toMatchObject(corrupt)
-    await expect(cachedArchive({ ...archive, bytes: 100 }, serving(CAMERA_ARCHIVE), signal)).rejects.toThrow(/larger than the 100 bytes/u)
-    await expect(cachedArchive({ ...archive, bytes: 100 }, serving(CAMERA_ARCHIVE), signal)).rejects.toMatchObject(corrupt)
-    const failed = { name: 'GameAddonArchiveError', code: 'GAME_ADDON_DOWNLOAD_FAILED' }
-    await expect(cachedArchive(archive, { cacheDir, fetch: fakeDownloads({}).fetch }, signal)).rejects.toThrow(/HTTP 404/u)
-    await expect(cachedArchive(archive, { cacheDir, fetch: fakeDownloads({}).fetch }, signal)).rejects.toMatchObject(failed)
+    /** The refusal of an archive that a server answers with other bytes. */
+    const refusal = (host: ArchiveDownloads['host'], archive = CAMERA) => new ArchiveCache({ cacheDir, host }).get(archive, signal)
+      .then(() => { throw new Error('The archive was accepted.') }, (error: unknown) => error as GameAddonArchiveError)
+    const serving = (bytes: Uint8Array) => fakeDownloads({ [URLS.camera]: bytes })
+    for (const [host, archive, message] of [
+      [serving(tampered), CAMERA, `The archive from ${URLS.camera} does not have the SHA-256 that it must have.`],
+      [serving(CAMERA_ARCHIVE), { ...CAMERA, bytes: 100 }, `The archive from ${URLS.camera} is larger than the 100 bytes it must have.`],
+    ] as const) {
+      const error = await refusal(host, archive)
+      expect(error).toBeInstanceOf(GameAddonArchiveError)
+      expect(error).toMatchObject({ name: 'GameAddonArchiveError', code: 'GAME_ADDON_ARCHIVE_CORRUPT', message })
+    }
     const offline = new Error('offline')
-    const unreachable: ArchiveDownloads = { cacheDir, fetch: () => Promise.reject(offline) }
-    await expect(cachedArchive(archive, unreachable, signal)).rejects.toThrow(/failed: offline/u)
-    await expect(cachedArchive(archive, unreachable, signal)).rejects.toMatchObject({ ...failed, cause: offline })
+    for (const [host, message, cause] of [
+      [fakeDownloads({}), `Downloading the archive from ${URLS.camera} failed with HTTP 404.`, undefined],
+      [{ ...fakeDownloads(), fetch: () => Promise.reject(offline) }, `Cannot reach the archive at ${URLS.camera}: offline`, offline],
+    ] as const) {
+      const error = await refusal(host)
+      expect(error).toMatchObject({ name: 'GameAddonArchiveError', code: 'GAME_ADDON_DOWNLOAD_FAILED', message })
+      expect(error.cause).toBe(cause)
+    }
     expect(await readdir(cacheDir)).toEqual([])
+  })
+
+  it('reports a cache path that the file system refuses', async () => {
+    const cacheDir = await cacheFolder()
+    const cache = new ArchiveCache({ cacheDir: `${cacheDir}\0`, host: fakeDownloads() })
+    await expect(cache.holds(CAMERA)).rejects.toMatchObject({ code: 'ERR_INVALID_ARG_VALUE' })
   })
 })
 

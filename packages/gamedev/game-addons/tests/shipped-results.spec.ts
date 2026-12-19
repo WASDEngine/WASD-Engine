@@ -20,7 +20,7 @@ import GameAddons from '../src/index.ts'
 import { GameAddonManager } from '../src/manager.ts'
 import { MCP_WORDING } from '../src/mcp.ts'
 import { gameAddonToolDefinition, SESSION_WORDING, type GameAddonToolWording } from '../src/tools.ts'
-import { scratch, writeProject } from './fixtures.ts'
+import { fakeDownloads, scratch, writeProject } from './fixtures.ts'
 import { BUNDLED_SKILLS_DIR, CATALOG_DIR } from './shipped-catalog.ts'
 
 /** The gamedev preset's profile overlay beside the catalog, whose compaction group mounts the tool-result pruner. */
@@ -88,7 +88,7 @@ type Call = (args: Record<string, unknown>) => Promise<string>
 function tool(shipped: GameAddonCatalog, wording: GameAddonToolWording, project?: string): Call {
   const manager = new GameAddonManager({
     catalog: shipped,
-    downloads: { cacheDir: '/unused/archives', fetch: () => Promise.reject(new Error('The shipped-results spec downloads nothing.')) },
+    downloads: { cacheDir: '/unused/archives', host: fakeDownloads({}) },
     blenderStore: '/unused/store',
     assetsDir: '/unused/assets',
     importProject: () => Promise.resolve(undefined),

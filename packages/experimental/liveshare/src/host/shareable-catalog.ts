@@ -32,9 +32,10 @@ export const EXCLUDED_SHARE_NAMESPACES: ReadonlySet<string> = new Set([
   'agentPresets', 'liveshareShares',
   // WASDEngine fork: game runs start processes and inject input, the game MCP server's view carries its access
   // token, releases publish under the owner's account, add-ons install third-party code into the owner's projects,
-  // a devlog video writes into the owner's project and prompts a Session, and project history rewrites the owner's
-  // projects and deletes the backups of the owner's account (wasdengine/FORK.md).
-  'godot', 'gameMcp', 'wasdPlugins', 'gameAddons', 'gameEngines', 'devlog', 'projectHistory',
+  // a devlog video writes into the owner's project and prompts a Session, project history rewrites the owner's
+  // projects and deletes the backups of the owner's account, and the tool set-up downloads to the owner's computer
+  // (wasdengine/FORK.md).
+  'godot', 'gameMcp', 'wasdPlugins', 'gameAddons', 'gameEngines', 'devlog', 'projectHistory', 'toolSetup',
 ])
 
 /** Languages the owner-facing dialog can display. */

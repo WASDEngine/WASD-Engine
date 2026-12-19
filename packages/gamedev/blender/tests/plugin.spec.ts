@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { Context } from '@deepseek-ai/cordis'
 import { AGENT_IMAGE_MAX_EDGE, decodeServerOptions } from '@deepseek-ai/dsh-app-mcp'
 import type { McpServerRegistration } from '@deepseek-ai/dsh-mcp-manager'
+import type { ToolSetupProvider } from '@deepseek-ai/dsh-game-tool-setup'
 import { Client } from '@modelcontextprotocol/client'
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio'
 import { expect, it, onTestFinished } from 'vitest'
@@ -50,7 +51,8 @@ it('registers the wasd_blender stdio server with its options and removes it when
     const [importFlag, loader, script = '', encoded = ''] = entry?.args ?? []
     expect([importFlag, loader, script]).toEqual(['--import', import.meta.resolve('tsx/esm'), WORKER_ENTRY])
     expect(parseServerOptions(decodeServerOptions([process.execPath, script, encoded]))).toEqual({
-      dataRoot: '/data/blender', backend: 'app', bpyVersion: '5.3.1', pythonVersion: '3.13', uvPath: '', blenderPath: '/opt/blender/blender',
+      dataRoot: '/data/blender', backend: 'app', bpyVersion: '5.3.1', runtimeVersion: '5.3.1-wasd.1', pythonVersion: '3.13', uvPath: '',
+      blenderPath: '/opt/blender/blender',
       startupTimeoutMs: 30_000, firstStartupTimeoutMs: 180_000, requestTimeoutMs: 120_000, toolCallTimeoutMs: 900_000, graceMs: 3000,
       maxLogBytes: 65_536, maxWorkers: 4, workerMemoryBytes: 8 * 1024 ** 3, workerCores: 4, minAvailableMemoryBytes: 1024 ** 3,
       workerIdleTimeoutMs: 1_800_000,
@@ -99,6 +101,32 @@ it('refuses relative paths before registering', () => {
   }
 })
 
+it('refuses a release manifest without https before registering', () => {
+  const ctx = new Context()
+  const config = Blender.Config({ dataRoot: '/data/blender', runtimeManifestUrl: 'http://example.test/manifest.json' })
+  expect(() => { Blender.apply(ctx, config) }).toThrow('Blender plugin: runtimeManifestUrl must be an https URL, got "http://example.test/manifest.json"')
+})
+
+it('offers its bpy runtime to the app\'s set-up of its tools until it is disposed', async () => {
+  const ctx = new Context()
+  onTestFinished(() => ctx.fiber.dispose())
+  ctx.provide('mcpManager', fakeManager())
+  const provided: ToolSetupProvider[] = []
+  ctx.provide('toolSetup', {
+    provide(provider: ToolSetupProvider) {
+      provided.push(provider)
+      return () => { provided.splice(provided.indexOf(provider), 1) }
+    },
+  })
+  // No release has a build for this computer, so nothing downloads.
+  const fiber = ctx.plugin(Blender, { dataRoot: '/nonexistent/wasd-blender-plugin-spec', runtimePlatforms: [] })
+  await fiber
+  expect(provided).toMatchObject([{ id: 'blender', calls: { prefix: 'mcp__wasd_blender__' } }])
+  expect(await provided[0]!.installation.view(new AbortController().signal)).toEqual({ state: 'unsupported' })
+  await fiber.dispose()
+  expect(provided).toEqual([])
+})
+
 it('registers with a first start budget shorter than the budget of later starts', async () => {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
@@ -120,7 +148,10 @@ it('refuses a model time limit longer than one tool call may take before registe
 
 it('validates versions, backends, budgets, preview sizes, and the options of build_models and of the model uploads', () => {
   expect(Blender.Config({ dataRoot: '/d' })).toEqual({
-    dataRoot: '/d', backend: 'auto', bpyVersion: '5.3.1', pythonVersion: '3.13', uvPath: '', blenderPath: '', startupTimeoutMs: 30_000,
+    dataRoot: '/d', backend: 'auto', bpyVersion: '5.3.1', runtimeVersion: '5.3.1-wasd.1',
+    runtimeManifestUrl: 'https://github.com/WASDEngine/WASD-Engine/releases/download/blender-5.3.1-wasd.1/manifest.json',
+    runtimeManifestSha256: '217e91216fe01908fda4f6b359b7a3f5c48ce73b412f6e60cb1b300137bc37b7', runtimePlatforms: ['darwin-arm64', 'win32-x64'],
+    pythonVersion: '3.13', uvPath: '', blenderPath: '', startupTimeoutMs: 30_000,
     firstStartupTimeoutMs: 180_000, toolCallTimeoutMs: 900_000, requestTimeoutMs: 600_000, graceMs: 3000, maxLogBytes: 65_536,
     maxWorkers: 4, workerMemoryBytes: 8 * 1024 ** 3, workerCores: 4, minAvailableMemoryBytes: 1024 ** 3, workerIdleTimeoutMs: 1_800_000,
     workerReclaimIdleMs: 120_000, addonStore: '', maxScripts: 4, scriptMemoryBytes: 2 * 1024 ** 3, scriptCores: 2, keptScriptResults: 20, scriptLogBytes: 16 * 1024 ** 2,
@@ -134,6 +165,7 @@ it('validates versions, backends, budgets, preview sizes, and the options of bui
   expect(Blender.Config({ dataRoot: '/d', modelTimeoutMs: 10_000, modelPictureEdge: AGENT_IMAGE_MAX_EDGE / 2, sheetMaxPixels: 64_000 }))
     .toMatchObject({ modelTimeoutMs: 10_000, modelPictureEdge: 784, sheetMaxPixels: 64_000 })
   for (const invalid of [{}, { dataRoot: '/d', backend: 'gpu' }, { dataRoot: '/d', bpyVersion: '5.2' }, { dataRoot: '/d', pythonVersion: '2.7' },
+    { dataRoot: '/d', runtimeVersion: '5.3.1' }, { dataRoot: '/d', runtimeManifestSha256: 'latest' }, { dataRoot: '/d', runtimePlatforms: ['macos'] },
     { dataRoot: '/d', requestTimeoutMs: 0 }, { dataRoot: '/d', toolCallTimeoutMs: 2_147_483_648 }, { dataRoot: '/d', startupTimeoutMs: 0 },
     { dataRoot: '/d', firstStartupTimeoutMs: 0 }, { dataRoot: '/d', firstStartupTimeoutMs: 2_147_483_648 }, { dataRoot: '/d', maxLogBytes: 0 },
     { dataRoot: '/d', executePreviewEdge: 63 }, { dataRoot: '/d', executePreviewMaxEdge: AGENT_IMAGE_MAX_EDGE + 1 },

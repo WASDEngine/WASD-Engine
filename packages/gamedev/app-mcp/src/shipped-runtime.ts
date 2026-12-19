@@ -1,24 +1,23 @@
 /**
- * Runtimes that the Desktop app ships inside an application plugin's package: one `<platform>-<arch>` folder per
- * runtime in the package's `runtime` folder, described by the `runtime.json` that the runtime's build writes, or, on a
- * platform whose path length limit the runtime's deepest files would pass below the app's install folder, holding the
- * runtime's archive, which a server unpacks under its data folder on first use. A server reads the record and unpacks
- * the archive through a {@link ShippedRuntimeHost} or {@link RuntimeUnpackHost}, so both are testable without a runtime.
+ * Runtimes that an application plugin runs its server's workers with, each described by the `runtime.json` that its
+ * build writes: one inside the plugin package, in a `<platform>-<arch>` folder of the package's `runtime` folder, where
+ * a source checkout or an application's packaging may put one, and one that the plugin downloaded as an archive and
+ * installed under its data folder. A plugin and its server read the record, and install the archive, through a
+ * {@link ShippedRuntimeHost} or {@link RuntimeUnpackHost}, so both are testable without a runtime.
  *
  * @module
  */
 
-import { createHash, randomUUID } from 'node:crypto'
-import { createReadStream } from 'node:fs'
+import { randomUUID } from 'node:crypto'
 import { readFile, rename, rm } from 'node:fs/promises'
 import path from 'node:path'
 import { z } from 'zod'
 import { firstExecutable, nodeSetupHost, runCommand } from './setup-host.ts'
 import type { CommandArgv, CommandOptions, CommandResult, SetupHost } from './setup-host.ts'
 
-/** The setup host plus the processor architecture and the text file that a shipped runtime lookup reads. */
+/** The setup host plus the processor architecture and the text files that a runtime lookup reads. */
 export interface ShippedRuntimeHost extends SetupHost {
-  /** Processor architecture in Node's names, such as `arm64`; selects the shipped runtime. */
+  /** Processor architecture in Node's names, such as `arm64`; selects the runtime. */
   readonly arch: string
   /**
    * Read a UTF-8 text file.
@@ -59,9 +58,9 @@ export function unpackedFolder(packageRoot: string, folder: string): string {
 }
 
 /**
- * Locate the runtimes a packaged application ships inside a plugin package ({@link unpackedFolder}).
+ * Locate the runtimes inside a plugin package ({@link unpackedFolder}).
  * @param packageRoot - folder holding the package manifest.
- * @returns the package's `runtime` folder, which holds one `<platform>-<arch>` folder per shipped runtime.
+ * @returns the package's `runtime` folder, which holds one `<platform>-<arch>` folder per runtime.
  */
 export function shippedRuntimeRoot(packageRoot: string): string {
   return unpackedFolder(packageRoot, 'runtime')
@@ -73,7 +72,7 @@ export const ShippedRuntimePath = z.string().min(1).refine(
   'must be a relative path inside the runtime folder',
 )
 
-/** The `runtime.json` fields of every shipped runtime, which a runtime's record schema spreads beside its own. */
+/** The `runtime.json` fields of every runtime, which a runtime's record schema spreads beside its own. */
 export const ShippedRuntimeFields = {
   format: z.literal(1),
   version: z.string().min(1),
@@ -81,9 +80,9 @@ export const ShippedRuntimeFields = {
   arch: z.string(),
 }
 
-/** A shipped runtime: its folder and its validated `runtime.json`. */
+/** A runtime on this computer: its folder and its validated `runtime.json`. */
 export interface ShippedRuntime<R> {
-  /** The runtime's `<platform>-<arch>` folder. */
+  /** The folder that holds the runtime and its `runtime.json`. */
   readonly directory: string
   /** The validated record. */
   readonly record: R
@@ -95,77 +94,23 @@ export interface ShippedRuntime<R> {
   resolve(relative: string): string
 }
 
-/** A runtime that the Desktop app ships as its archive, for a server to unpack on first use. */
-export interface PackedRuntime<R> {
-  /** The runtime's `<platform>-<arch>` folder, which holds the archive and its `archive.json`. */
-  readonly directory: string
-  /** The gzip-compressed tar archive, whose files unpack into the runtime layout with its `runtime.json`. */
-  readonly archive: string
-  /** The archive's size in bytes. */
-  readonly bytes: number
-  /** The archive's SHA-256 digest. */
-  readonly sha256: string
-  /** The validated fields of the archive's `runtime.json`, without its file digests. */
-  readonly record: R
-}
-
-/** A file name inside a runtime folder: no `/` or `\` separators, no `.` or `..`, and no leading dot. */
-const ArchiveName = z.string().regex(/^[^/\\.][^/\\]*$/u, 'must be a file name inside the runtime folder')
-
 /**
- * Read the runtime that the Desktop app ships as its archive for this Host's platform and architecture:
- * `<root>/<platform>-<arch>/archive.json`, which names the archive beside it, its size and SHA-256, and the fields of
- * its `runtime.json`. Desktop packaging ships the archive on a platform whose path length limit the runtime's deepest
- * files would pass below the app's install folder.
- * @param root - the package's `runtime` folder, from {@link shippedRuntimeRoot}.
- * @param host - platform, architecture, and file reads.
- * @param schema - the runtime's record schema, which spreads {@link ShippedRuntimeFields}.
- * @param invalid - builds the error for a runtime that cannot run, from its folder and the reason.
- * @returns the runtime, or undefined when no archive is shipped for this platform.
- * @throws the error that `invalid` builds when `archive.json` is not JSON, does not match the schema, or describes
- *   another platform or architecture.
- */
-export async function readPackedRuntime<R extends { readonly platform: string; readonly arch: string }>(
-  root: string, host: ShippedRuntimeHost, schema: z.ZodType<R>, invalid: (directory: string, reason: string) => Error,
-): Promise<PackedRuntime<R> | undefined> {
-  const archiveRecord = z.object({
-    format: z.literal(1),
-    archive: ArchiveName,
-    bytes: z.int().positive(),
-    sha256: z.string().regex(/^[0-9a-f]{64}$/u),
-    runtime: schema,
-  })
-  const shipped = await readRecord(root, host, 'archive.json', archiveRecord, record => record.runtime, invalid)
-  if (shipped === undefined) return undefined
-  const { record, directory } = shipped
-  return { directory, archive: shipped.resolve(record.archive), bytes: record.bytes, sha256: record.sha256, record: record.runtime }
-}
-
-/**
- * Read the runtime that the Desktop app ships for this Host's platform and architecture:
+ * Read the runtime inside a plugin package for this Host's platform and architecture:
  * `<root>/<platform>-<arch>/runtime.json`.
  * @param root - the package's `runtime` folder, from {@link shippedRuntimeRoot}.
  * @param host - platform, architecture, and file reads.
  * @param schema - the runtime's record schema, which spreads {@link ShippedRuntimeFields}.
  * @param invalid - builds the error for a runtime that cannot run, from its folder and the reason.
- * @returns the runtime, or undefined when no runtime is shipped for this platform.
+ * @returns the runtime, or undefined when the package holds none for this platform.
  * @throws the error that `invalid` builds when `runtime.json` is not JSON, does not match the schema, or describes
  *   another platform or architecture.
  */
 export async function readShippedRuntime<R extends { readonly platform: string; readonly arch: string }>(
   root: string, host: ShippedRuntimeHost, schema: z.ZodType<R>, invalid: (directory: string, reason: string) => Error,
 ): Promise<ShippedRuntime<R> | undefined> {
-  return await readRecord(root, host, 'runtime.json', schema, record => record, invalid)
-}
-
-/** Read and validate one record file of this Host's `<platform>-<arch>` folder; undefined when the file is missing. */
-async function readRecord<T>(
-  root: string, host: ShippedRuntimeHost, file: string, schema: z.ZodType<T>,
-  place: (record: T) => { readonly platform: string; readonly arch: string }, invalid: (directory: string, reason: string) => Error,
-): Promise<ShippedRuntime<T> | undefined> {
   const paths = pathsOf(host.platform)
   const directory = paths.join(root, `${host.platform}-${host.arch}`)
-  const recordFile = paths.join(directory, file)
+  const recordFile = paths.join(directory, 'runtime.json')
   const text = await host.readTextFile(recordFile)
   if (text === undefined) return undefined
   let json: unknown
@@ -178,12 +123,18 @@ async function readRecord<T>(
   const parsed = schema.safeParse(json)
   if (!parsed.success) throw invalid(directory, `${recordFile} is not a format 1 runtime record: ${z.prettifyError(parsed.error)}`)
   const record = parsed.data
-  const { platform, arch } = place(record)
-  if (platform !== host.platform || arch !== host.arch) throw invalid(directory, `its ${file} describes ${platform}-${arch}`)
-  return { directory, record, resolve: relative => paths.join(directory, ...relative.split('/')) }
+  if (record.platform !== host.platform || record.arch !== host.arch) {
+    throw invalid(directory, `its runtime.json describes ${record.platform}-${record.arch}`)
+  }
+  return { directory, record, resolve: resolver(directory, host.platform) }
 }
 
-/** File-system and process effects of unpacking a runtime that the Desktop app ships as its archive. */
+/** Resolves the `/`-separated paths of a runtime's record against its folder. */
+function resolver(directory: string, platform: NodeJS.Platform): (relative: string) => string {
+  return relative => pathsOf(platform).join(directory, ...relative.split('/'))
+}
+
+/** File-system and process effects of installing a runtime from its archive. */
 export interface RuntimeUnpackHost extends ShippedRuntimeHost {
   /**
    * Rename a directory; rejects when the destination exists and is not empty.
@@ -203,12 +154,6 @@ export interface RuntimeUnpackHost extends ShippedRuntimeHost {
    * @returns exit status and the bounded output tail.
    */
   run(argv: CommandArgv, options: CommandOptions): Promise<CommandResult>
-  /**
-   * The SHA-256 of a file, which the archive's record pins; a host without it unpacks the archive unchecked.
-   * @param target - absolute path.
-   * @returns the lowercase hexadecimal digest.
-   */
-  fileSha256?(target: string): Promise<string>
 }
 
 /**
@@ -223,23 +168,18 @@ export function nodeRuntimeUnpackHost(outputLimit: number): RuntimeUnpackHost {
     async rename(from, to) { await rename(from, to) },
     async remove(target) { await rm(target, { recursive: true, force: true }) },
     run: async (argv, options) => await runCommand(argv, options, outputLimit),
-    async fileSha256(target) {
-      const hash = createHash('sha256')
-      for await (const chunk of createReadStream(target)) hash.update(chunk as Buffer)
-      return hash.digest('hex')
-    },
   }
 }
 
 /**
- * The folder that a packed runtime unpacks into: `<dataRoot>/runtime/<version>`, where even a long user name leaves
- * the deepest files of a runtime well inside Windows' path length limit.
+ * The folder that a downloaded runtime is installed in: `<dataRoot>/runtime/<version>`, where even a long user name
+ * leaves the deepest files of a runtime well inside Windows' path length limit.
  * @param dataRoot - the plugin's data directory.
  * @param version - the runtime version, such as `5.3.1-wasd.1`.
  * @param platform - selects the path syntax.
  * @returns the folder.
  */
-export function unpackedRuntimeDirectory(dataRoot: string, version: string, platform: NodeJS.Platform): string {
+export function installedRuntimeDirectory(dataRoot: string, version: string, platform: NodeJS.Platform): string {
   return pathsOf(platform).join(dataRoot, 'runtime', version)
 }
 
@@ -261,7 +201,7 @@ export async function findOnPath(name: string, host: SetupHost): Promise<string 
 }
 
 /**
- * The `tar` that unpacks a packed runtime: on Windows the bsdtar of `%SystemRoot%\System32`, because the GNU tar that
+ * The `tar` that unpacks a runtime's archive: on Windows the bsdtar of `%SystemRoot%\System32`, because the GNU tar that
  * Git for Windows puts on `PATH` reads `C:\...` as a remote host; elsewhere `/usr/bin/tar`, then `tar` on `PATH`.
  * @param host - environment and file checks.
  * @returns the tar program, or undefined when there is none.
@@ -325,8 +265,7 @@ export async function renameHeldFolder(
 /**
  * Delete a `.partial-` or `.stale-` folder that a build, an unpack, or a move left beside its final folder, as far as
  * it can be: one with a file that a program, such as a malware scanner, holds on Windows stays, and the caller goes on
- * as if it were gone. Under `<dataRoot>/runtime`, {@link removeOtherVersions} deletes it once another runtime version
- * is in place.
+ * as if it were gone.
  * @param host - removals.
  * @param folder - the folder to delete.
  */
@@ -377,31 +316,67 @@ export async function moveIntoPlace(
   }
 }
 
-/** Whether a folder holds an unpacked runtime whose `runtime.json` has every field of the given record. */
-async function holdsRuntime(directory: string, expected: Readonly<Record<string, unknown>>, host: ShippedRuntimeHost): Promise<boolean> {
+/** One version of a runtime that a plugin downloads, and how its `runtime.json` is read. */
+export interface RuntimeKind<R> {
+  /** The runtime version, such as `5.3.1-wasd.1`, which its `runtime.json` must name. */
+  readonly version: string
+  /** The runtime's record schema, which spreads {@link ShippedRuntimeFields}. */
+  readonly schema: z.ZodType<R>
+  /**
+   * Name the program that a working runtime holds.
+   * @param record - the runtime's record.
+   * @returns its `/`-separated path inside the runtime folder.
+   */
+  program(record: R): string
+}
+
+/** The record fields that tell whether a runtime is the wanted one for this computer. */
+type RuntimeIdentity = { readonly version: string; readonly platform: string; readonly arch: string }
+
+/** The runtime that a folder holds when its record is of the kind and this computer and its program is there, else undefined. */
+async function workingRuntime<R extends RuntimeIdentity>(
+  directory: string, kind: RuntimeKind<R>, host: ShippedRuntimeHost,
+): Promise<ShippedRuntime<R> | undefined> {
   const text = await host.readTextFile(pathsOf(host.platform).join(directory, 'runtime.json'))
-  if (text === undefined) return false
+  if (text === undefined) return undefined
   let json: unknown
   try {
     json = JSON.parse(text)
   } catch {
-    // SyntaxError: a runtime.json that is not JSON describes no runtime, so the archive unpacks again.
-    return false
+    // SyntaxError: a runtime.json that is not JSON describes no runtime, so the archive is installed again.
+    return undefined
   }
-  if (typeof json !== 'object' || json === null || Array.isArray(json)) return false
-  const record = json as Record<string, unknown>
-  return Object.entries(expected).every(([field, value]) => record[field] === value)
+  const parsed = kind.schema.safeParse(json)
+  if (!parsed.success) return undefined
+  const record = parsed.data
+  if (record.version !== kind.version || record.platform !== host.platform || record.arch !== host.arch) return undefined
+  const resolve = resolver(directory, host.platform)
+  return await host.isExecutable(resolve(kind.program(record))) ? { directory, record, resolve } : undefined
 }
 
-/** How {@link unpackPackedRuntime} reports a runtime that it cannot unpack or move into place. */
-export interface RuntimeUnpackFailures {
+/**
+ * Find the runtime that {@link installRuntimeArchive} installed.
+ * @param kind - the runtime's version and record.
+ * @param dataRoot - the plugin's data directory.
+ * @param host - environment and file checks.
+ * @returns the runtime, or undefined when {@link installedRuntimeDirectory} holds no working one of this version for
+ *   this computer.
+ */
+export async function readInstalledRuntime<R extends RuntimeIdentity>(
+  kind: RuntimeKind<R>, dataRoot: string, host: ShippedRuntimeHost,
+): Promise<ShippedRuntime<R> | undefined> {
+  return await workingRuntime(installedRuntimeDirectory(dataRoot, kind.version, host.platform), kind, host)
+}
+
+/** How {@link installRuntimeArchive} reports a runtime that it cannot unpack or move into place. */
+export interface RuntimeInstallFailures {
   /**
-   * Build the error for an archive that cannot run: missing, no tar, a failing tar, or another runtime inside.
-   * @param directory - the package's `<platform>-<arch>` folder that holds the archive.
+   * Build the error for an archive that cannot be installed: no tar, a failing tar, or another runtime inside.
+   * @param archive - the archive.
    * @param reason - what is wrong.
    * @returns the error to throw.
    */
-  invalid(directory: string, reason: string): Error
+  invalid(archive: string, reason: string): Error
   /**
    * Build the error for an unpacked runtime that cannot be moved to its final folder.
    * @param directory - the final folder.
@@ -411,92 +386,30 @@ export interface RuntimeUnpackFailures {
   moveFailed(directory: string, cause: unknown): Error
 }
 
-/** A runtime that {@link unpackPackedRuntime} unpacked, or found unpacked. */
-export interface UnpackedRuntime {
-  /** The folder under the data root that holds the runtime and its `runtime.json`. */
-  readonly directory: string
-  /**
-   * Resolve a path of the record against the folder.
-   * @param relative - `/`-separated path inside the folder, such as a {@link ShippedRuntimePath} field.
-   * @returns the absolute path.
-   */
-  resolve(relative: string): string
-  /** Whether this call unpacked the archive; false when the folder already held the runtime. */
-  readonly unpacked: boolean
-}
-
 /**
- * Remove what other versions of a packed runtime left in `<dataRoot>/runtime`: every entry there except the folder of
- * `version` and the `.partial-` and `.stale-` folders beside it, which a concurrent unpack of the version may still
- * use. Nothing outside that folder is touched, and removal is best effort: an entry that cannot be removed, such as a
- * folder with a file that a running program holds on Windows, stays until a later call removes it.
- * @param directory - the folder of the version in place, from {@link unpackedRuntimeDirectory}.
- * @param version - its runtime version.
- * @param host - directory listings and removals.
- */
-async function removeOtherVersions(directory: string, version: string, host: RuntimeUnpackHost): Promise<void> {
-  const paths = pathsOf(host.platform)
-  const root = paths.dirname(directory)
-  const own = (name: string): boolean => name === version || name.startsWith(`${version}.partial-`) || name.startsWith(`${version}.stale-`)
-  let entries: readonly string[]
-  try {
-    entries = await host.listDirectory(root)
-  } catch (error) {
-    // A runtime folder that cannot be listed holds nothing this call can remove; the runtime in place still runs.
-    void error
-    return
-  }
-  for (const name of entries.filter(entry => !own(entry))) {
-    try {
-      await host.remove(paths.join(root, name))
-    } catch (error) {
-      // A file in use keeps its folder until a later call removes it; the runtime in place still runs.
-      void error
-    }
-  }
-}
-
-/**
- * Unpack a runtime that the Desktop app ships as its archive into {@link unpackedRuntimeDirectory}, unless that folder
- * already holds it: a `runtime.json` with every field of the archive's record and an executable `program`. The archive
- * unpacks into a uniquely named sibling folder that is renamed into place, so an interrupted unpack never leaves a
- * half-unpacked runtime at the final path; a folder there whose program is not executable is replaced, and a runtime
- * that a concurrent server unpacked first is accepted. The sibling folder is then deleted as far as it can be, so a
- * file held in it neither fails the call nor replaces the call's error. Once the runtime is in place, the folders that
- * other runtime versions left beside it are removed as far as they can be, without failing the call.
- * @param packed - the archive and its runtime fields, from {@link readPackedRuntime}.
- * @param program - the record's `/`-separated path of the program that a working runtime holds.
+ * Install a runtime from its archive into {@link installedRuntimeDirectory}. The archive unpacks into a uniquely named
+ * sibling folder that is renamed into place, so an interrupted unpack never leaves a half-unpacked runtime at the final
+ * path; a folder there that holds no working runtime is replaced, and a runtime that another process installed first is
+ * accepted. The sibling folder is then deleted as far as it can be, so a file held in it neither fails the call nor
+ * replaces the call's error.
+ * @param archive - absolute path of the gzip-compressed tar archive, whose bytes the caller checked.
+ * @param kind - the version and record of the runtime that the archive must hold.
  * @param dataRoot - the plugin's data directory.
  * @param host - file-system and process effects.
  * @param signal - cancels the running tar.
  * @param failures - builds the plugin's errors.
- * @returns the unpacked runtime and whether this call unpacked it.
- * @throws the errors that `failures` builds when the archive or tar is missing, tar fails, the unpacked `runtime.json`
- *   does not describe the archive's runtime, or the runtime cannot be moved into place.
+ * @returns the installed runtime.
+ * @throws the errors that `failures` builds when tar is missing or fails, the archive holds another runtime, or the
+ *   runtime cannot be moved into place.
  */
-export async function unpackPackedRuntime<R extends { readonly version: string }>(
-  packed: PackedRuntime<R>, program: string, dataRoot: string, host: RuntimeUnpackHost, signal: AbortSignal,
-  failures: RuntimeUnpackFailures,
-): Promise<UnpackedRuntime> {
+export async function installRuntimeArchive<R extends RuntimeIdentity>(
+  archive: string, kind: RuntimeKind<R>, dataRoot: string, host: RuntimeUnpackHost, signal: AbortSignal, failures: RuntimeInstallFailures,
+): Promise<ShippedRuntime<R>> {
   const paths = pathsOf(host.platform)
-  const directory = unpackedRuntimeDirectory(dataRoot, packed.record.version, host.platform)
-  const resolve = (relative: string): string => paths.join(directory, ...relative.split('/'))
-  const target = { directory, program: resolve(program) }
-  if (await holdsRuntime(directory, packed.record, host) && await host.isExecutable(target.program)) {
-    await removeOtherVersions(directory, packed.record.version, host)
-    return { directory, resolve, unpacked: false }
-  }
-  if (!(await host.listDirectory(packed.directory)).includes(paths.basename(packed.archive))) {
-    throw failures.invalid(packed.directory, `its archive.json names ${packed.archive}, which is missing`)
-  }
-  // The archive unpacks only as the record pins it, so a damaged or swapped file never becomes the runtime.
-  if (host.fileSha256 !== undefined && await host.fileSha256(packed.archive) !== packed.sha256) {
-    throw failures.invalid(packed.directory, `${packed.archive} does not have the SHA-256 that its archive.json names; reinstall WASD Engine`)
-  }
+  const directory = installedRuntimeDirectory(dataRoot, kind.version, host.platform)
+  const resolve = resolver(directory, host.platform)
   const tar = await findTar(host)
-  if (tar === undefined) {
-    throw failures.invalid(packed.directory, `no tar program was found to unpack ${packed.archive}; Windows 10 and later have one in System32`)
-  }
+  if (tar === undefined) throw failures.invalid(archive, 'no tar program was found to unpack it; Windows 10 and later have one in System32')
   await host.makeDirectory(paths.dirname(directory))
   // A short suffix keeps the folder's deepest paths inside Windows' path length limit while the archive unpacks.
   const partial = `${directory}.partial-${randomUUID().slice(0, 8)}`
@@ -504,20 +417,20 @@ export async function unpackPackedRuntime<R extends { readonly version: string }
   try {
     // Windows' tar reads its arguments in the ANSI code page, which cannot hold every character of a profile folder, so
     // tar gets no path: it unpacks the archive from its standard input into its working folder.
-    const result = await host.run([tar, '-xzf', '-'], { cwd: partial, env: host.env, signal, stdinFile: packed.archive })
+    const result = await host.run([tar, '-xzf', '-'], { cwd: partial, env: host.env, signal, stdinFile: archive })
     if (result.exitCode !== 0) {
       const ended = result.exitCode === null ? `signal ${String(result.signal)}` : `exit code ${String(result.exitCode)}`
-      throw failures.invalid(packed.directory, `tar could not unpack ${packed.archive} (${ended}): ${result.output.trim()}`)
+      throw failures.invalid(archive, `tar could not unpack it (${ended}): ${result.output.trim()}`)
     }
-    if (!await holdsRuntime(partial, packed.record, host)) {
-      throw failures.invalid(packed.directory, `the runtime.json in ${packed.archive} does not describe the runtime ${packed.record.version} that its archive.json names`)
-    }
-    await moveIntoPlace(host, partial, target, cause => failures.moveFailed(directory, cause))
+    const unpacked = await workingRuntime(partial, kind, host)
+    if (unpacked === undefined) throw failures.invalid(archive, `it does not hold the runtime ${kind.version} for ${host.platform}-${host.arch}`)
+    const { record } = unpacked
+    const runtime = { directory, program: resolve(kind.program(record)) }
+    await moveIntoPlace(host, partial, runtime, cause => failures.moveFailed(directory, cause))
+    return { directory, record, resolve }
   } finally {
     await removeLeftover(host, partial)
   }
-  await removeOtherVersions(directory, packed.record.version, host)
-  return { directory, resolve, unpacked: true }
 }
 
 function pathsOf(platform: NodeJS.Platform): path.PlatformPath {

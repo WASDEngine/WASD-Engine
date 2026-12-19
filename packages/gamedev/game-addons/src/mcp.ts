@@ -4,9 +4,8 @@
  * add-on judgment in the plugin's guide, which `search_game_tools` returns, while the server instructions say what the
  * add-ons add. Connected agents have no WASD Engine skills, so they read an add-on's guide, and the guides that go with
  * the add-ons, such as `game-look` and `game-ui`, with the `guide` action, as the plugin's guide and the install and
- * list results say, with the names this server gives the Blender, GIMP, and SuperCollider tools. They decide when to
- * install an add-on as the Session's agent does; WASD Engine asks nobody, and their own harness applies its own
- * approval rules.
+ * list results say, with the names this server gives the Blender tools. They decide when to install an add-on as the
+ * Session's agent does; WASD Engine asks nobody, and their own harness applies its own approval rules.
  * @module @deepseek-ai/dsh-game-addons/src/mcp
  */
 import { isAbsolute } from 'node:path'
@@ -19,10 +18,10 @@ import { gameAddonToolDefinition, type GameAddonToolHost, type GameAddonToolWord
 export const MCP_PROVIDER_ID = 'game'
 
 /**
- * A Session's name of a Blender, GIMP, or SuperCollider tool, which reaches it from the MCP server `wasd_<app>` of the
- * app's plugin as `mcp__wasd_<app>__<tool>`; this server offers the same tool as `<app>_<tool>`.
+ * A Session's name of a Blender tool, which reaches it from the MCP server `wasd_blender` of Blender's plugin as
+ * `mcp__wasd_blender__<tool>`; this server offers the same tool as `blender_<tool>`.
  */
-const SESSION_APP_TOOL = /\bmcp__wasd_(blender|gimp|supercollider)__(?=[A-Za-z0-9])/gu
+const SESSION_BLENDER_TOOL = /\bmcp__wasd_blender__(?=[A-Za-z0-9])/gu
 
 /** Wording for connected agents, which name projects by absolute path and read guides with the guide action. */
 export const MCP_WORDING: GameAddonToolWording = {
@@ -39,7 +38,7 @@ export const MCP_WORDING: GameAddonToolWording = {
       : 'Read their guides with action guide and ids before using the add-ons.'
   },
   guideOf: id => `action guide, id ${id}`,
-  toolNames: text => text.replace(SESSION_APP_TOOL, '$1_'),
+  toolNames: text => text.replace(SESSION_BLENDER_TOOL, 'blender_'),
 }
 
 /**

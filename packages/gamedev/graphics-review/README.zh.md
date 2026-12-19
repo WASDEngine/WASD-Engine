@@ -170,7 +170,7 @@ graphics_review sends an image to a specialized graphics expert reviewer model, 
 <details>
 <summary>维护者的工作上下文——点击展开</summary>
 
-审查者的说明用文字称呼 WASD Engine 的工具，而不用工具名，只有 Session 和连接的 agent 共用名称的工具除外，例如 `image_generate` 和 `game_addons`；Blender 的 `build_models` 也是例外，说明像 Blender 自己的指南那样不带前缀地称呼它；这是因为 Session 以 `mcp__wasd_blender__<tool>` 调用 Blender 和 GIMP 工具，而连接的 agent 以 `blender_<tool>` 调用。
+审查者的说明用文字称呼 WASD Engine 的工具，而不用工具名，只有 Session 和连接的 agent 共用名称的工具除外，例如 `image_generate` 和 `game_addons`；Blender 的 `build_models` 也是例外，说明像 Blender 自己的指南那样不带前缀地称呼它；这是因为 Session 以 `mcp__wasd_blender__<tool>` 调用 Blender 的工具，而连接的 agent 以 `blender_<tool>` 调用。
 
 本包从 `@deepseek-ai/dsh-llm` 取得 `HarnessError`，它重新导出 `@deepseek-ai/dsh-error` 的这个类，因此本包不需要自己依赖 `@deepseek-ai/dsh-error`。
 

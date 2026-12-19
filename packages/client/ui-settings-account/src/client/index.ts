@@ -50,6 +50,7 @@ export type { AccountKey } from './locales.ts'
 export type { OnboardingAgentsClassNames, OnboardingAgentsOwner } from './wasdengine-onboarding-agents.tsx'
 export type { OnboardingAreasClassNames, OnboardingAreasOwner } from './wasdengine-onboarding-areas.ts'
 export type { OnboardingEnginesClassNames, OnboardingEnginesOwner } from './wasdengine-onboarding-engines.ts'
+export type { OnboardingStatusOwner } from './wasdengine-onboarding-status.ts'
 export type { OnboardingWelcomeArtOwner } from './wasdengine-onboarding-welcome-art.tsx'
 // WASD Engine: other plugins read and change the introduction's workflow choice through the form of this plugin's Loader
 // entry, `ui-settings-account`.
@@ -324,14 +325,16 @@ export function apply(ctx: Context): void {
     ctx.slots.inject('shell.overlay', () => ctx.slots.register({
       name: 'shell.overlay', id: 'desktop-onboarding', locale: 'settings.account',
       // WASD Engine: another plugin's setup of another agent, which the flow shows while one occupies the slot, the
-      // agents' logos on the With another agent card, the welcome step's art, and the pages on each part of a game and
-      // the choice of game engines after the welcome; a signed-out user signs in at the end of the introduction.
+      // agents' logos on the With another agent card, the welcome step's art, the pages on each part of a game and
+      // the choice of game engines after the welcome, and the line under the pages on work that goes on meanwhile; a
+      // signed-out user signs in at the end of the introduction.
       children: {
         'settings.account.onboarding.agents': { kind: 'single', scope: 'root' },
         'settings.account.onboarding.agent-logos': { kind: 'single', scope: 'root' },
         'settings.account.onboarding.welcome-art': { kind: 'single', scope: 'root' },
         'settings.account.onboarding.areas': { kind: 'single', scope: 'root' },
         'settings.account.onboarding.engines': { kind: 'single', scope: 'root' },
+        'settings.account.onboarding.status': { kind: 'single', scope: 'root' },
       },
       inject: (): WasdengineDesktopOnboardingInjected => ({
         hooks: { account: operations.hooks.account, onboarding: controller.state },

@@ -65,7 +65,7 @@ describe('the image tool over WASD Engine\'s MCP server', () => {
     expect(client.getInstructions()).not.toContain(MCP_INSTRUCTIONS)
     expect(client.getInstructions()).toContain('\n- image: Make game art, icons, UI pieces, and textures, many images in one call. '
       + 'Prefer it to drawing 2D art yourself.\n')
-    expect(MCP_INSTRUCTIONS).toContain('Prefer it to drawing 2D art yourself, in GIMP or in code. A set, such as all item icons, is one call')
+    expect(MCP_INSTRUCTIONS).toContain('Prefer it to drawing 2D art yourself in code. A set, such as all item icons, is one call')
     const tools = (await client.listTools()).tools.filter(tool => tool.name.startsWith('image_'))
     expect(tools.map(tool => [tool.name, tool.annotations?.readOnlyHint ?? false])).toEqual([['image_generate', false]])
     const [tool] = tools

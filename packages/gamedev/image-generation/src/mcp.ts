@@ -18,14 +18,14 @@ import { imageToolDefinitions, type ImageToolHost, type ImageToolSurface } from 
  * what an image costs, so the agent makes what the game needs; only the usage-limit failure asks the user to upgrade.
  */
 export const MCP_INSTRUCTIONS = 'image_generate makes images for the user\'s game with Google\'s Nano Banana 3. Prefer it to drawing 2D art '
-  + 'yourself, in GIMP or in code. A set, such as all item icons, is one call: items, style, and in images the folder reference_save names or '
+  + 'yourself in code. A set, such as all item icons, is one call: items, style, and in images the folder reference_save names or '
   + 'art the game already has. The tool returns one numbered picture of the set and names its file. For icons, sprites, and UI pieces, set '
   + 'transparent with width and height, and do not ask for a background yourself. For one look across a set, set match_first; if you are unsure '
   + 'of a new look, make one image first and pass it in images. Pass sheet_small, the size the game shows the images at, and sheet_color, the '
   + 'color the game puts behind them. Look at the picture, then make again only the images that fall short, in one call with replace: true and '
   + 'a good image of the set in images. Then give graphics_review the picture\'s file as image: the first picture when nothing was made again, '
-  + 'else a new one from asset_sheet. An image that could not be made is listed with its reason. Use GIMP only for edits the tool '
-  + 'does not do, such as an outline or a glow on every image, in one script.'
+  + 'else a new one from asset_sheet. An image that could not be made is listed with its reason. Use a script of your own, such '
+  + 'as one with Pillow, only for edits the tool does not do, such as an outline or a glow on every image.'
 
 /** How the parameters that name files read to connected agents: absolute paths, which `prepare` checks. */
 const MCP_TEXTS: ParameterTexts = {

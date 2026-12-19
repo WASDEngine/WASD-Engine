@@ -37,8 +37,8 @@ const onboardingPages = {
  * @returns the active first-run page.
  */
 export function DesktopOnboarding({
-  state, account, openPlatformPage, renderAgents, renderAreas, renderEngines, renderWorkflow, renderSignIn, renderWelcomeArt,
-  update, complete, retry, t, locale, colorScheme, track, exiting = false, reducedMotion, forwardInNavigation = false,
+  state, account, openPlatformPage, renderAgents, renderAreas, renderEngines, renderWorkflow, renderSignIn, renderStatus,
+  renderWelcomeArt, update, complete, retry, t, locale, colorScheme, track, exiting = false, reducedMotion, forwardInNavigation = false,
 }: DesktopOnboardingProps) {
   const [dialog, setDialog] = useState<OnboardingConfirmationKind | null>(null)
   // WASD Engine: the number of the page that the pages on each part of a game show, kept while the introduction shows.
@@ -244,6 +244,8 @@ export function DesktopOnboarding({
           <Button className={css.action} variant="primary" aria-disabled={busy} onClick={forwardClick}>{forward.label}</Button>
         </div>}
       </section>
+      {/* WASD Engine: outside the page, so that the line stays while the steps change; the sign-in dialog shows it itself. */}
+      {step !== 'signin' && renderStatus?.({ className: fork.status as string, lasting: false })}
     </OnboardingSurface>
     {dialog !== null && <OnboardingConfirmation kind={dialog} t={t} busy={busy} canRecharge={canRecharge}
       onClose={popupClose} onContinueSetup={popupContinueSetup} onContinue={popupContinue} onRecharge={popupRecharge}

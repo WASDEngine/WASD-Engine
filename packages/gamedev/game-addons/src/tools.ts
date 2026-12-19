@@ -8,8 +8,8 @@
  * the notes on what the project has of each match come when they fit too, and otherwise one line says how many of them
  * the project has. One set of definitions
  * serves the Session's own agent, whose project paths are relative to its working directory, and agents connected
- * through WASD Engine's MCP server, which name projects by absolute path and call the Blender, GIMP, and SuperCollider
- * tools by other names, which their guides and notes use. A guide comes with the `references/` files it links while the
+ * through WASD Engine's MCP server, which name projects by absolute path and call the Blender tools by other names,
+ * which their guides and notes use. A guide comes with the `references/` files it links while the
  * result fits within `resultChars`; it names each other one with the call that shows it, and a Godot add-on's guide ends
  * with the call that lists what its scripts declare. Action api makes that list from the add-on's GDScript when it is
  * asked for (`api.ts`), from the project's copy or the catalog's own. guide, api, and install take up to
@@ -121,7 +121,7 @@ export interface GameAddonToolWording {
   /**
    * A text written for the Session's agent, such as a guide or an installation note, with the names this surface's
    * agent calls the tools by.
-   * @param text - the text, which names the Blender, GIMP, and SuperCollider tools as a Session lists them.
+   * @param text - the text, which names the Blender tools as a Session lists them.
    * @returns the text with this surface's tool names.
    */
   readonly toolNames: (text: string) => string

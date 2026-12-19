@@ -60,7 +60,7 @@ function alive(pid: number): boolean {
 
 function options(overrides: Partial<BlenderServerOptions> = {}): BlenderServerOptions {
   return {
-    dataRoot, backend: 'auto', bpyVersion: '5.2.3', pythonVersion: '3.13', uvPath: '', blenderPath: '', startupTimeoutMs: 30_000, firstStartupTimeoutMs: 180_000,
+    dataRoot, backend: 'auto', bpyVersion: '5.2.3', runtimeVersion: '5.2.3-wasd.1', pythonVersion: '3.13', uvPath: '', blenderPath: '', startupTimeoutMs: 30_000, firstStartupTimeoutMs: 180_000,
     requestTimeoutMs: 600_000, toolCallTimeoutMs: 900_000, graceMs: 3000, maxLogBytes: 65_536, maxWorkers: 4, workerMemoryBytes: 0,
     workerCores: 0, minAvailableMemoryBytes: 0, workerIdleTimeoutMs: 600_000, workerReclaimIdleMs: 120_000, addonStore: '', maxScripts: 2,
     scriptMemoryBytes: 0, scriptCores: 0, keptScriptResults: 20, scriptLogBytes: 1024 * 1024, executePreviewEdge: 512,
@@ -74,7 +74,7 @@ function machine(available = 8 * GiB): MachineResources {
 }
 
 const LAUNCH: ScriptLaunch = {
-  backend: 'bpy', shipped: true, repair: '', argv: [process.execPath, FAKE_RUN], env: { PATH: process.env.PATH ?? '' }, notes: ['Unpacked bpy.'],
+  backend: 'bpy', own: true, repair: '', argv: [process.execPath, FAKE_RUN], env: { PATH: process.env.PATH ?? '' }, notes: ['Unpacked bpy.'],
   loadMs: 0, loaded: () => {},
 }
 
@@ -133,7 +133,7 @@ describe('BlenderScripts', () => {
     await writeFile(blend, '')
     const report = await scripts().run(call(script, { blend, runs: [{ args: ['--fps', '30'] }] }), signal())
     const run = report.runs[0]!
-    expect(report).toMatchObject({ script, blend, runtime: 'the bpy module that WASD Engine ships', parallel: 1, notes: ['Unpacked bpy.'] })
+    expect(report).toMatchObject({ script, blend, runtime: 'WASD Engine\'s bpy module', parallel: 1, notes: ['Unpacked bpy.'] })
     expect(run).toMatchObject({
       args: ['--fps', '30'], status: 'finished', exitCode: 0, limitMs: 30_000, lastLine: 'warning: slow', files: ['clips/walk.json', 'received.json'], totalFiles: 2,
     })

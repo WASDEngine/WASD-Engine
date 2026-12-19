@@ -342,14 +342,13 @@ Every package below exports a Cordis plugin that a bundle patch can name in a Lo
 | `@deepseek-ai/dsh-game-audio` | yes | Audio for the agent: list a game project's sound effects, dialogue, and music and measure them as the Audio tab plays them, for every Session and for connected agents |
 | `@deepseek-ai/dsh-game-engines` | yes | The game engines the user builds games with: their choice in the Desktop introduction and in Settings, and their installation once chosen |
 | `@deepseek-ai/dsh-game-mcp` | yes | Serve WASD Engine's game tools to other agents on this computer over a local MCP server |
-| `@deepseek-ai/dsh-gimp` | yes | Headless GIMP 3 for the agent: an MCP server backed by gimp-console |
+| `@deepseek-ai/dsh-game-tool-setup` | yes | The download and installation of WASD Engine's own tools while the user goes through the introduction, plays, and builds, and how far each one is |
 | `@deepseek-ai/dsh-godot` | yes | Run, test, and play Godot games through LibGodot with a live Game tab |
 | `@deepseek-ai/dsh-graphics-review` | yes | Graphics review for the agent: a specialized reviewer critiques an image of the game's graphics, such as a screenshot, render, texture, or sprite, and says how to make it look better with WASD Engine's tools and add-ons, for every Session and for connected agents |
 | `@deepseek-ai/dsh-image-generation` | yes | Image generation for the agent: game art, UI pieces, and textures made by Google's Nano Banana 3, saved into the game project and charged to the WASD Engine plan |
 | `@deepseek-ai/dsh-new-game-guidance` | yes | End the user's first prompt for a new game with the deployment's guidance, which the conversation leaves out |
 | `@deepseek-ai/dsh-polyhaven` | yes | Poly Haven for the agent: search CC0 HDRIs, textures, and 3D models and download them into the game project |
 | `@deepseek-ai/dsh-project-history` | yes | Version history and account backup of game projects: a version of the project at each agent turn and between turns, restore and undo, and backup and sync through the signed-in account, so a game continues on another computer |
-| `@deepseek-ai/dsh-supercollider` | yes | Headless SuperCollider for the agent: an MCP server that designs sounds with sclang and renders them offline with scsynth |
 | `@deepseek-ai/dsh-todo-continuation` | yes | Keep the agent's turn going while the todo list it wrote in that turn has unfinished items |
 | `@deepseek-ai/dsh-unreal` | yes | Make, edit, run, and test Unreal Engine games: the unreal_* tools over the user's own Unreal Engine or WASD Engine's own build of it, with WASD Engine's plugin and the running game in the Game tab |
 | `@deepseek-ai/dsh-wasd-plugins` | yes | WASD Engine's own features, always on: export games for the Web, Windows, macOS, Android, and iOS, record their previews, share them on WASD Engine publicly or by private link with desktop downloads, put them online player-hosted or on dedicated servers, the Export / Share and Multiplayer buttons, and Explore Games |

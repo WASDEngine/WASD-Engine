@@ -12,7 +12,7 @@ export const NS = 'gameMcp'
 export const en = {
   'nav': 'Other agents',
   'title': 'Set up with another agent',
-  'description': 'Bring your own AI: paste this prompt into Claude Code, Codex, or another agent on this computer. It connects the agent to the Godot, Blender, GIMP, and SuperCollider tools of WASD Engine, and the games it runs play here.',
+  'description': 'Bring your own AI: paste this prompt into Claude Code, Codex, or another agent on this computer. It connects the agent to the game tools of WASD Engine, such as Godot, Blender, and ElevenLabs, and the games it runs play here.',
   'logos.label': 'AI agents that connect to WASD Engine',
   'prompt.label': 'Setup prompt',
   'copy': 'Copy prompt',
@@ -155,7 +155,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 export const zh = {
   'nav': '其他智能体',
   'title': '使用其他智能体设置',
-  'description': '使用你自己的 AI：将这段提示词粘贴到这台电脑上的 Claude Code、Codex 或其他智能体中。它会让该智能体连接 WASD Engine 的 Godot、Blender、GIMP 和 SuperCollider 工具，智能体运行的游戏会在这里播放。',
+  'description': '使用你自己的 AI：将这段提示词粘贴到这台电脑上的 Claude Code、Codex 或其他智能体中。它会让该智能体连接 WASD Engine 的游戏工具，例如 Godot、Blender 和 ElevenLabs，智能体运行的游戏会在这里播放。',
   'logos.label': '可以连接 WASD Engine 的 AI 智能体',
   'prompt.label': '设置提示词',
   'copy': '复制提示词',
@@ -288,7 +288,7 @@ export const zh = {
 export const ja = {
   'nav': 'ほかのエージェント',
   'title': '別のエージェントでセットアップ',
-  'description': 'お使いの AI をそのまま使えます。このプロンプトを、このコンピューター上の Claude Code、Codex、または別のエージェントに貼り付けてください。エージェントが WASD Engine の Godot、Blender、GIMP、SuperCollider ツールに接続し、実行したゲームはここでプレイされます。',
+  'description': 'お使いの AI をそのまま使えます。このプロンプトを、このコンピューター上の Claude Code、Codex、または別のエージェントに貼り付けてください。エージェントが Godot、Blender、ElevenLabs など WASD Engine のゲームツールに接続し、実行したゲームはここでプレイされます。',
   'logos.label': 'WASD Engine に接続できる AI エージェント',
   'prompt.label': 'セットアッププロンプト',
   'copy': 'プロンプトをコピー',
@@ -421,7 +421,7 @@ export const ja = {
 export const es = {
   'nav': 'Otros agentes',
   'title': 'Configurar con otro agente',
-  'description': 'Usa tu propia IA: pega este prompt en Claude Code, Codex u otro agente de este ordenador. Conecta el agente con las herramientas de Godot, Blender, GIMP y SuperCollider de WASD Engine, y los juegos que ejecute se juegan aquí.',
+  'description': 'Usa tu propia IA: pega este prompt en Claude Code, Codex u otro agente de este ordenador. Conecta el agente con las herramientas de juego de WASD Engine, como Godot, Blender y ElevenLabs, y los juegos que ejecute se juegan aquí.',
   'logos.label': 'Agentes de IA que se conectan a WASD Engine',
   'prompt.label': 'Prompt de configuración',
   'copy': 'Copiar prompt',
@@ -554,7 +554,7 @@ export const es = {
 export const fr = {
   'nav': 'Autres agents',
   'title': 'Configurer avec un autre agent',
-  'description': 'Utilisez votre propre IA : collez ce prompt dans Claude Code, Codex ou un autre agent de cet ordinateur. Il connecte l’agent aux outils Godot, Blender, GIMP et SuperCollider de WASD Engine, et les jeux qu’il lance se jouent ici.',
+  'description': 'Utilisez votre propre IA : collez ce prompt dans Claude Code, Codex ou un autre agent de cet ordinateur. Il connecte l’agent aux outils de jeu de WASD Engine, comme Godot, Blender et ElevenLabs, et les jeux qu’il lance se jouent ici.',
   'logos.label': 'Agents d’IA qui se connectent à WASD Engine',
   'prompt.label': 'Prompt de configuration',
   'copy': 'Copier le prompt',
@@ -687,7 +687,7 @@ export const fr = {
 export const de = {
   'nav': 'Andere Agenten',
   'title': 'Mit einem anderen Agenten einrichten',
-  'description': 'Nutze deine eigene KI: Füge diesen Prompt in Claude Code, Codex oder einen anderen Agenten auf diesem Computer ein. Er verbindet den Agenten mit den Godot-, Blender-, GIMP- und SuperCollider-Werkzeugen von WASD Engine, und die Spiele, die er startet, laufen hier.',
+  'description': 'Nutze deine eigene KI: Füge diesen Prompt in Claude Code, Codex oder einen anderen Agenten auf diesem Computer ein. Er verbindet den Agenten mit den Spielwerkzeugen von WASD Engine wie Godot, Blender und ElevenLabs, und die Spiele, die er startet, laufen hier.',
   'logos.label': 'KI-Agenten, die sich mit WASD Engine verbinden',
   'prompt.label': 'Einrichtungs-Prompt',
   'copy': 'Prompt kopieren',
@@ -820,7 +820,7 @@ export const de = {
 export const ru = {
   'nav': 'Другие агенты',
   'title': 'Настроить с другим агентом',
-  'description': 'Используйте свой ИИ: вставьте этот промпт в Claude Code, Codex или другого агента на этом компьютере. Он подключит агента к инструментам Godot, Blender, GIMP и SuperCollider в WASD Engine, а запущенные им игры будут идти здесь.',
+  'description': 'Используйте свой ИИ: вставьте этот промпт в Claude Code, Codex или другого агента на этом компьютере. Он подключит агента к игровым инструментам WASD Engine, таким как Godot, Blender и ElevenLabs, а запущенные им игры будут идти здесь.',
   'logos.label': 'ИИ-агенты, которые подключаются к WASD Engine',
   'prompt.label': 'Промпт настройки',
   'copy': 'Скопировать промпт',
@@ -953,7 +953,7 @@ export const ru = {
 export const pt = {
   'nav': 'Outros agentes',
   'title': 'Configurar com outro agente',
-  'description': 'Use sua própria IA: cole este prompt no Claude Code, no Codex ou em outro agente deste computador. Ele conecta o agente às ferramentas de Godot, Blender, GIMP e SuperCollider do WASD Engine, e os jogos que ele executar rodam aqui.',
+  'description': 'Use sua própria IA: cole este prompt no Claude Code, no Codex ou em outro agente deste computador. Ele conecta o agente às ferramentas de jogo do WASD Engine, como Godot, Blender e ElevenLabs, e os jogos que ele executar rodam aqui.',
   'logos.label': 'Agentes de IA que se conectam ao WASD Engine',
   'prompt.label': 'Prompt de configuração',
   'copy': 'Copiar prompt',

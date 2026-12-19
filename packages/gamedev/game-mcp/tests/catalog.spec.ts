@@ -84,8 +84,8 @@ describe('GameToolCatalog.tools', () => {
     })
     expect(callTool).toMatchObject({ name: CALL_TOOL, inputSchema: { required: ['name'] } })
     expect(create).toMatchObject({ name: CREATE_PROJECT_TOOL, title: 'Create game project', inputSchema: { required: ['name'] } })
-    // The Blender, GIMP, and SuperCollider tools take project only with session, so the description sends the path to no
-    // tool's project; the call's result says how the game tools take it.
+    // The Blender tools take project only with session, so the description sends the path to no tool's project; the
+    // call's result says how the game tools take it.
     expect(create?.description).toBe('Create a new game project in WASD Engine: a new folder for the game, which WASD Engine lists among the user\'s '
       + 'game projects. Returns the folder\'s absolute path, where you make the game.')
     expect(Object.keys(create?.inputSchema.properties ?? {})).toEqual(['name', 'location', 'model'])

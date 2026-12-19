@@ -9,14 +9,14 @@
   en: eed18107d2aae81d
   zh: 877fe549341a7661
 /deepseek-ai-dsh-blender/summary:
-  en: 8065dde6a6f0228a
-  zh: 3ce6cc4610ec640e
+  en: ddfcae27fa962cdd
+  zh: 0037b423dfa7ee9f
 /deepseek-ai-dsh-blender/table-of-contents:
   en: d152484eb41ac6b4
   zh: 725b47765ee8f30b
 /deepseek-ai-dsh-blender/use-this-package:
-  en: 97964a3a1da6677b
-  zh: 29e4a92249f40efe
+  en: bba1ee2c1b4bd3e2
+  zh: c5e275c19b81839d
 /deepseek-ai-dsh-blender/use-this-package/default-composition:
   en: c87ed53886cf7aa9
   zh: be3f9c7e346c4ce0
@@ -24,14 +24,14 @@
   en: b7315842930901ed
   zh: b174e87ae23c0616
 /deepseek-ai-dsh-blender/use-this-package/configuration:
-  en: 463acddff38d499b
-  zh: 6eec1c050cde9448
+  en: cb42b158d7f79a63
+  zh: 12e035605eb9ffc5
 /deepseek-ai-dsh-blender/use-this-package/backends:
-  en: 69daec6455004d19
-  zh: e1f8f28648b91c42
-/deepseek-ai-dsh-blender/use-this-package/bpy-in-the-desktop-app:
-  en: d372c249bb830059
-  zh: f2e5850201d067b4
+  en: b19373c99587b53f
+  zh: 76525bf3a5ea99bc
+/deepseek-ai-dsh-blender/use-this-package/wasd-engine-s-own-bpy-runtime:
+  en: 725a34b0b6ad7364
+  zh: b4191e56de5eb7e3
 /deepseek-ai-dsh-blender/use-this-package/tools:
   en: d5394b7293eed003
   zh: 0eddb1c0731994ab
@@ -60,17 +60,17 @@
   en: a86d23f3ee928401
   zh: ef75a1ff309abac0
 /deepseek-ai-dsh-blender/use-this-package/files-under-the-data-directory:
-  en: 14666b343b780b54
-  zh: d1a4693f1e17e6ba
+  en: 63bf8865d41b5093
+  zh: a1fb56c9bcb27a3b
 /deepseek-ai-dsh-blender/use-this-package/plugin-icon:
   en: 331d47b2103c4b00
   zh: 3d82f878b21b5a06
 /deepseek-ai-dsh-blender/understand-the-implementation:
-  en: 73639e358e23d1eb
-  zh: 7d379c2bdb90ce09
+  en: f0de571b3418a3ae
+  zh: 9b64981fb4e7dd08
 /deepseek-ai-dsh-blender/understand-the-implementation/verify-against-real-blender:
-  en: 6943ffffd82bc892
-  zh: 566aa495e1c77ee3
+  en: 184f50d91f3306fb
+  zh: e6492ee7c22dcc81
 /deepseek-ai-dsh-blender/further-exploration:
   en: cfc48c6f5a5b8af3
   zh: d6db5fb082326c28
@@ -120,8 +120,8 @@
   en: 5120649c8c29354d
   zh: 445a2b087d242747
 /deepseek-ai-dsh-blender/model-experience/tool-results-and-images/what-the-model-sees:
-  en: 8fe29cc0848e8500
-  zh: d26d147df42134f2
+  en: 832e423661eff7eb
+  zh: 35f9e37d2f79e0d4
 /deepseek-ai-dsh-blender/model-experience/tool-results-and-images/token-effect:
   en: f46a62e413ebc4db
   zh: 5d314c84ae9c0d68
@@ -129,8 +129,8 @@
   en: 00af0e13a5a63f94
   zh: d47c97c3223c19f5
 /deepseek-ai-dsh-blender/known-limitations-and-deferred-work:
-  en: b49d1e4ff3d0871d
-  zh: 565cf0e52b9a8005
+  en: 539a266f7e544b2f
+  zh: f5e1257f0fc261ce
 /deepseek-ai-dsh-blender/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: 8ec3e73528ddb1a6

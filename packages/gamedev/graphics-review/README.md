@@ -170,7 +170,7 @@ These limits define what the review offers; they are current package constraints
 <details>
 <summary>Working context for maintainers — click to expand</summary>
 
-The reviewer's instructions name WASD Engine's tools in words, not by tool name, except for tools whose names connected agents and the Session share, such as `image_generate` and `game_addons`, and Blender's `build_models`, which they name without a prefix, as Blender's own guide does, because the Session calls Blender and GIMP tools as `mcp__wasd_blender__<tool>` and connected agents as `blender_<tool>`.
+The reviewer's instructions name WASD Engine's tools in words, not by tool name, except for tools whose names connected agents and the Session share, such as `image_generate` and `game_addons`, and Blender's `build_models`, which they name without a prefix, as Blender's own guide does, because the Session calls Blender's tools as `mcp__wasd_blender__<tool>` and connected agents as `blender_<tool>`.
 
 The package takes `HarnessError` from `@deepseek-ai/dsh-llm`, which re-exports the class of `@deepseek-ai/dsh-error`, so it needs no dependency of its own on `@deepseek-ai/dsh-error`.
 

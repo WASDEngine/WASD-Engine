@@ -13,8 +13,8 @@ export function entryId(value: string): PluginEntryId {
 /** The icon data URL the Host would send for Blender. */
 export const BLENDER_ICON = 'data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMzYiIGhlaWdodD0iMzYiLz4='
 
-/** The icon data URL the Host would send for GIMP. */
-export const GIMP_ICON = 'data:image/svg+xml;base64,PHN2ZyB2aWV3Qm94PSIwIDAgMzYgMzYiLz4='
+/** The icon data URL the Host would send for Nano Banana. */
+export const NANO_BANANA_ICON = 'data:image/svg+xml;base64,PHN2ZyB2aWV3Qm94PSIwIDAgMzYgMzYiLz4='
 
 /** ambientCG running, switchable through its patch row, with a package that declares no icon. */
 export const AMBIENTCG: PluginInfo = {
@@ -50,16 +50,6 @@ export const ELEVENLABS: PluginInfo = {
   meta: { title: 'ElevenLabs', description: 'Make voices, sound effects, and music.' },
 }
 
-/** Image generation running, switchable through its patch row, with a package that declares no icon. */
-export const IMAGE_GENERATION: PluginInfo = {
-  entryId: entryId('image-generation'),
-  moduleName: '@deepseek-ai/dsh-image-generation',
-  enabled: true,
-  fiberPhase: 'active',
-  patchId: 'image-generation',
-  meta: { title: 'Nano Banana', description: 'Make game art, UI pieces, and textures.' },
-}
-
 /** The game add-ons running, switchable through their patch row. */
 export const GAME_ADDONS: PluginInfo = {
   entryId: entryId('game-addons'),
@@ -70,14 +60,14 @@ export const GAME_ADDONS: PluginInfo = {
   meta: { title: 'Game add-ons', description: 'Install tested add-ons.' },
 }
 
-/** GIMP switched off in the profile patch. */
-export const GIMP: PluginInfo = {
-  entryId: entryId('gimp'),
-  moduleName: '@deepseek-ai/dsh-gimp',
+/** Image generation switched off in the profile patch. */
+export const IMAGE_GENERATION: PluginInfo = {
+  entryId: entryId('image-generation'),
+  moduleName: '@deepseek-ai/dsh-image-generation',
   enabled: false,
   fiberPhase: null,
-  patchId: 'gimp',
-  meta: { title: 'GIMP', description: 'Paint 2D art.', icon: GIMP_ICON },
+  patchId: 'image-generation',
+  meta: { title: 'Nano Banana', description: 'Make game art, UI pieces, and textures.', icon: NANO_BANANA_ICON },
 }
 
 /** Godot running; the tab leaves it out, because Settings → General switches the game engines. */
@@ -100,16 +90,6 @@ export const POLY_HAVEN: PluginInfo = {
   meta: { title: 'Poly Haven', description: 'Find CC0 assets.' },
 }
 
-/** SuperCollider running, switchable through its patch row. */
-export const SUPERCOLLIDER: PluginInfo = {
-  entryId: entryId('supercollider'),
-  moduleName: '@deepseek-ai/dsh-supercollider',
-  enabled: true,
-  fiberPhase: 'active',
-  patchId: 'supercollider',
-  meta: { title: 'SuperCollider', description: 'Render game audio.' },
-}
-
 /** An unrelated Loader entry the tab leaves out. */
 export const OTHER: PluginInfo = {
   entryId: entryId('tool-web'),
@@ -121,7 +101,7 @@ export const OTHER: PluginInfo = {
 
 /** The Loader entries both answers hold unless a test names others: the unrelated one, then every game tool and Godot. */
 const ENTRIES: readonly PluginInfo[] = [
-  OTHER, AMBIENTCG, BLENDER, ELEVENLABS, GAME_ADDONS, GIMP, GODOT, IMAGE_GENERATION, POLY_HAVEN, SUPERCOLLIDER,
+  OTHER, AMBIENTCG, BLENDER, ELEVENLABS, GAME_ADDONS, GODOT, IMAGE_GENERATION, POLY_HAVEN,
 ]
 
 /**

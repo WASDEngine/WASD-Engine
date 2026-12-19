@@ -3771,9 +3771,9 @@ importers:
       '@deepseek-ai/dsh-game-mcp':
         specifier: workspace:*
         version: link:../../gamedev/game-mcp
-      '@deepseek-ai/dsh-gimp':
+      '@deepseek-ai/dsh-game-tool-setup':
         specifier: workspace:*
-        version: link:../../gamedev/gimp
+        version: link:../../gamedev/game-tool-setup
       '@deepseek-ai/dsh-git-runtime':
         specifier: workspace:*
         version: link:../../gamedev/git-runtime
@@ -3885,9 +3885,6 @@ importers:
       '@deepseek-ai/dsh-subprocess':
         specifier: workspace:*
         version: link:../../subprocess/subprocess
-      '@deepseek-ai/dsh-supercollider':
-        specifier: workspace:*
-        version: link:../../gamedev/supercollider
       '@deepseek-ai/dsh-terminal':
         specifier: workspace:*
         version: link:../../terminal/terminal
@@ -14141,6 +14138,9 @@ importers:
       '@deepseek-ai/dsh-game-mcp':
         specifier: workspace:*
         version: link:../../gamedev/game-mcp
+      '@deepseek-ai/dsh-game-tool-setup':
+        specifier: workspace:*
+        version: link:../../gamedev/game-tool-setup
       '@deepseek-ai/dsh-godot':
         specifier: workspace:*
         version: link:../../gamedev/godot
@@ -17067,6 +17067,9 @@ importers:
       '@deepseek-ai/dsh-game-mcp':
         specifier: workspace:*
         version: link:../game-mcp
+      '@deepseek-ai/dsh-game-tool-setup':
+        specifier: workspace:*
+        version: link:../game-tool-setup
       '@deepseek-ai/dsh-mcp-manager':
         specifier: workspace:*
         version: link:../../mcp/mcp-manager
@@ -17300,6 +17303,9 @@ importers:
       '@deepseek-ai/dsh-atomic-write':
         specifier: workspace:*
         version: link:../../util/atomic-write
+      '@deepseek-ai/dsh-game-mcp':
+        specifier: workspace:*
+        version: link:../game-mcp
       '@deepseek-ai/dsh-typert-protocol':
         specifier: workspace:*
         version: link:../../typert/protocol
@@ -17385,9 +17391,9 @@ importers:
       '@deepseek-ai/dsh-error':
         specifier: workspace:*
         version: link:../../util/error
-      '@deepseek-ai/dsh-game-mcp':
+      '@deepseek-ai/dsh-game-tool-setup':
         specifier: workspace:*
-        version: link:../game-mcp
+        version: link:../game-tool-setup
       '@deepseek-ai/dsh-godot':
         specifier: workspace:*
         version: link:../godot
@@ -17618,6 +17624,9 @@ importers:
       '@deepseek-ai/dsh-typert-protocol':
         specifier: workspace:*
         version: link:../../typert/protocol
+      '@deepseek-ai/dsh-util-values':
+        specifier: workspace:*
+        version: link:../../util/values
       '@deepseek-ai/schemastery':
         specifier: link:../../../vendor/schemastery
         version: link:../../../vendor/schemastery
@@ -17670,6 +17679,9 @@ importers:
       '@deepseek-ai/dsh-config-editor':
         specifier: workspace:*
         version: link:../../boot/config-editor
+      '@deepseek-ai/dsh-game-tool-setup':
+        specifier: workspace:*
+        version: link:../game-tool-setup
       '@deepseek-ai/dsh-remote-mock':
         specifier: workspace:*
         version: link:../../test-support/remote-mock
@@ -17679,9 +17691,6 @@ importers:
       '@deepseek-ai/dsh-typert-registry':
         specifier: workspace:*
         version: link:../../typert/registry
-      '@deepseek-ai/dsh-util-values':
-        specifier: workspace:*
-        version: link:../../util/values
       '@testing-library/react':
         specifier: ^16.3.3
         version: 16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@19.3.0(@types/react@19.3.2))(@types/react@19.3.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -17759,14 +17768,17 @@ importers:
         specifier: 2.3.1
         version: 2.3.1
 
-  packages/gamedev/gimp:
+  packages/gamedev/game-tool-setup:
     dependencies:
-      '@deepseek-ai/dsh-app-mcp':
+      '@deepseek-ai/dsh-game-mcp':
         specifier: workspace:*
-        version: link:../app-mcp
+        version: link:../game-mcp
       '@deepseek-ai/dsh-timeout':
         specifier: workspace:*
         version: link:../../util/timeout
+      '@deepseek-ai/dsh-typert-protocol':
+        specifier: workspace:*
+        version: link:../../typert/protocol
       '@deepseek-ai/dsh-util-values':
         specifier: workspace:*
         version: link:../../util/values
@@ -17780,12 +17792,63 @@ importers:
       '@deepseek-ai/cordis':
         specifier: workspace:~
         version: link:../../../vendor/cordis
-      '@deepseek-ai/dsh-mcp-manager':
+      '@deepseek-ai/cordis-plugin-loader':
+        specifier: workspace:~
+        version: link:../../../vendor/loader
+      '@deepseek-ai/cosmokit':
+        specifier: link:../../../vendor/cosmokit
+        version: link:../../../vendor/cosmokit
+      '@deepseek-ai/dsh-api-remote-access':
         specifier: workspace:*
-        version: link:../../mcp/mcp-manager
-      '@modelcontextprotocol/client':
-        specifier: 2.3.1
-        version: 2.3.1
+        version: link:../../api/remote-access
+      '@deepseek-ai/dsh-api-remotes':
+        specifier: workspace:*
+        version: link:../../api/remotes
+      '@deepseek-ai/dsh-app-boot':
+        specifier: workspace:*
+        version: link:../../boot/app-boot
+      '@deepseek-ai/dsh-client-locale':
+        specifier: workspace:*
+        version: link:../../client/locale
+      '@deepseek-ai/dsh-client-store':
+        specifier: workspace:*
+        version: link:../../client/store
+      '@deepseek-ai/dsh-client-test-runtime':
+        specifier: workspace:*
+        version: link:../../test-support/client-runtime
+      '@deepseek-ai/dsh-client-ui-chat':
+        specifier: workspace:*
+        version: link:../../client/ui-chat
+      '@deepseek-ai/dsh-client-ui-primitives':
+        specifier: workspace:*
+        version: link:../../client/ui-primitives
+      '@deepseek-ai/dsh-client-ui-renderer':
+        specifier: workspace:*
+        version: link:../../client/ui-renderer
+      '@deepseek-ai/dsh-client-ui-settings-account':
+        specifier: workspace:*
+        version: link:../../client/ui-settings-account
+      '@deepseek-ai/dsh-client-ui-sidebar':
+        specifier: workspace:*
+        version: link:../../client/ui-sidebar
+      '@deepseek-ai/dsh-client-ui-slots':
+        specifier: workspace:*
+        version: link:../../client/ui-slots
+      '@deepseek-ai/dsh-remote-mock':
+        specifier: workspace:*
+        version: link:../../test-support/remote-mock
+      '@deepseek-ai/dsh-typert-registry':
+        specifier: workspace:*
+        version: link:../../typert/registry
+      '@testing-library/react':
+        specifier: ^16.3.3
+        version: 16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@19.3.0(@types/react@19.3.2))(@types/react@19.3.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      react:
+        specifier: ^19.3.1
+        version: 19.3.1
+      react-dom:
+        specifier: ^19.3.1
+        version: 19.3.1(react@19.3.1)
 
   packages/gamedev/git-runtime:
     devDependencies:
@@ -18416,37 +18479,6 @@ importers:
       react-dom:
         specifier: ^19.3.1
         version: 19.3.1(react@19.3.1)
-
-  packages/gamedev/supercollider:
-    dependencies:
-      '@deepseek-ai/dsh-app-mcp':
-        specifier: workspace:*
-        version: link:../app-mcp
-      '@deepseek-ai/dsh-game-audio':
-        specifier: workspace:*
-        version: link:../game-audio
-      '@deepseek-ai/dsh-timeout':
-        specifier: workspace:*
-        version: link:../../util/timeout
-      '@deepseek-ai/dsh-util-values':
-        specifier: workspace:*
-        version: link:../../util/values
-      '@deepseek-ai/schemastery':
-        specifier: link:../../../vendor/schemastery
-        version: link:../../../vendor/schemastery
-      zod:
-        specifier: 4.6.6
-        version: 4.6.6
-    devDependencies:
-      '@deepseek-ai/cordis':
-        specifier: workspace:~
-        version: link:../../../vendor/cordis
-      '@deepseek-ai/dsh-mcp-manager':
-        specifier: workspace:*
-        version: link:../../mcp/mcp-manager
-      '@modelcontextprotocol/client':
-        specifier: 2.3.1
-        version: 2.3.1
 
   packages/gamedev/todo-continuation:
     dependencies:

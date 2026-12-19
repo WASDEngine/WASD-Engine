@@ -1,28 +1,29 @@
 /**
- * Ship a native runtime inside a plugin package of the Desktop app (fork-owned; `wasdengine/FORK.md` lists the fork
- * changes). `wasdengine-supercollider.ts`, `wasdengine-gimp.ts`, `wasdengine-blender.ts`, and `wasdengine-git.ts`
- * describe their runtimes with a {@link ShippedRuntimeKind}; `stageRuntimeArchive` reads the kind's release manifest,
- * from a URL or from a local `build.sh --out` folder, checks the archive of the packaged platform against the
- * manifest's size and SHA-256, unpacks it with `tar`, lets the kind check the unpacked files, and moves them into
- * `<package>/<folder>/<platform>-<arch>/` of the prepared dsh tree. The default manifest must have the SHA-256 that the
- * kind pins, so a release whose manifest and archives changed after the pin ships nothing; manifests and archives
- * download over HTTPS only, or plain HTTP from this computer. For a platform where the kind ships the archive
- * itself, that folder holds the checked archive and an `archive.json` instead, and the plugin unpacks the archive on
- * first use. `shippedRuntimeVersion` reads which version of a runtime a prepared tree holds, and `replacementManifest`
- * names the manifest that the environment gives staging in place of the default one; `checkWasdengineRuntimes` in
- * `wasdengine-runtime-signing.ts` compares them with the version and the manifest SHA-256 that the kind pins.
+ * Put a native runtime from its release into a plugin package (fork-owned; `wasdengine/FORK.md` lists the fork
+ * changes). `wasdengine-blender.ts`, `wasdengine-git.ts`, and `wasdengine-libgodot.ts` describe their runtimes with a
+ * {@link RuntimeKind}. `placeRuntimeArchive` reads the kind's release manifest, from a URL or from a local
+ * `build.sh --out` folder, checks the archive of the target platform against the manifest's size and SHA-256, unpacks
+ * it with `tar`, lets the kind check the unpacked files, and moves them into `<package>/<folder>/<platform>-<arch>/` of
+ * a dsh tree. The default manifest must have the SHA-256 that the kind pins, so a release whose manifest and archives
+ * changed after the pin places nothing; manifests and archives download over HTTPS only, or plain HTTP from this
+ * computer.
  *
- * The app downloads LibGodot instead of shipping it. `wasdengine-libgodot.ts` describes that release the same way, and
- * `placeRuntimeArchive` puts it into a package for the end-to-end suites and for the check of the release.
+ * The Desktop app downloads LibGodot and Blender instead of shipping them, so their scripts place the runtimes in a
+ * source checkout, for the end-to-end suites, and `runtimeReleaseProblems` checks that a release installs. A runtime
+ * that the app ships, as Git will, goes into the prepared dsh tree with `stageRuntimeArchive`; `shippedRuntimeVersion`
+ * reads which version of it the tree holds, and `replacementManifest` names the manifest that the environment gives
+ * staging in place of the default one, which `checkWasdengineRuntimes` in `wasdengine-runtime-pins.ts` compares with
+ * the version and the manifest SHA-256 that the kind pins.
  *
  * Environment, for a kind whose prefix is `WASD_X`: `WASD_X_DIR` names a local folder holding `manifest.json` and its
  * archives; `WASD_X_MANIFEST_URL` replaces the default manifest, which then must have the SHA-256 that
- * `WASD_X_MANIFEST_SHA256` names when it is set; `WASD_X_BUNDLE=0` packages without the runtime.
+ * `WASD_X_MANIFEST_SHA256` names when it is set; `WASD_X_BUNDLE=0` packages without a runtime that the app ships.
  */
 import { execFile } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { createReadStream, createWriteStream } from 'node:fs'
-import { chmod, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { join, posix } from 'node:path'
 import { Readable, Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
@@ -45,14 +46,14 @@ export interface RuntimeManifest<A extends RuntimeArchive> {
   readonly artifacts: Readonly<Record<string, A>>
 }
 
-/** The packaged platform and architecture, in Node.js names. */
+/** The platform and architecture that a runtime is built for, in Node.js names. */
 export interface RuntimeTarget {
   readonly platform: string
   readonly arch: string
 }
 
-/** A runtime that staging put into its plugin package. */
-export interface ShippedRuntime {
+/** A runtime that was put into its plugin package. */
+export interface PlacedRuntime {
   /** Runtime version, such as `4.8-wasd.2`. */
   readonly version: string
   /** Absolute folder holding the unpacked runtime and its `runtime.json`. */
@@ -76,10 +77,10 @@ export interface PinnedRuntime {
 }
 
 /** What differs between the pinned runtimes. */
-export interface ShippedRuntimeKind<A extends RuntimeArchive, M extends RuntimeManifest<A>> extends PinnedRuntime {
+export interface RuntimeKind<A extends RuntimeArchive, M extends RuntimeManifest<A>> extends PinnedRuntime {
   /** Manifest read without a local folder or a manifest URL in the environment. */
   readonly manifestUrl: string
-  /** What to do when no manifest can be read; staging stops until one of these holds. */
+  /** What to do when no manifest can be read; nothing is placed until one of these holds. */
   readonly remedy: string
   /**
    * Validate a parsed manifest.
@@ -94,7 +95,7 @@ export interface ShippedRuntimeKind<A extends RuntimeArchive, M extends RuntimeM
    * @param directory - folder holding the unpacked archive.
    * @param manifest - the validated manifest.
    * @param artifact - the target's archive entry.
-   * @param target - packaged platform and architecture.
+   * @param target - platform and architecture of the runtime.
    * @returns the files, relative to `directory`, that must be executable.
    * @throws When a file or a field does not match.
    */
@@ -105,18 +106,10 @@ export interface ShippedRuntimeKind<A extends RuntimeArchive, M extends RuntimeM
    * @returns text such as `LibGodot 4.8-wasd.2 (Godot 4.8-stable)`.
    */
   describe(manifest: M): string
-  /**
-   * Whether the app ships the checked archive itself, with an `archive.json`, for the plugin to unpack on first use,
-   * instead of the unpacked files; for a platform whose deepest runtime paths would pass the path length limit below
-   * the app's install folder. Omitted, the app ships the unpacked files.
-   * @param target - packaged platform and architecture.
-   * @returns true to ship the archive.
-   */
-  shipsArchive?(target: RuntimeTarget): boolean
 }
 
-/** The `archive.json` file of a runtime that the app ships as its archive. */
-export const ARCHIVE_RECORD_FILE = 'archive.json'
+/** The platforms that the Desktop app is released for, whose users download its runtimes. */
+const RELEASE_TARGETS: readonly RuntimeTarget[] = [{ platform: 'darwin', arch: 'arm64' }, { platform: 'win32', arch: 'x64' }]
 
 /**
  * Whether a value is a JSON object.
@@ -168,7 +161,7 @@ async function filesBelow(directory: string, label: string, prefix = ''): Promis
  * the listed SHA-256.
  * @param directory - folder holding the unpacked archive.
  * @param digests - `runtime.json`'s map from `/`-separated relative path to SHA-256.
- * @param label - runtime name in messages, such as `SuperCollider`.
+ * @param label - runtime name in messages, such as `Blender`.
  * @returns the files, sorted, without `runtime.json`.
  * @throws When a file is unlisted, missing, not a file or a folder, or does not match its SHA-256.
  */
@@ -270,19 +263,16 @@ function transientStatus(status: number): boolean {
  * @param artifact - The size and SHA-256 the bytes must have.
  * @param name - What the bytes came from, for errors.
  * @param label - What the file is, for errors, such as `LibGodot`.
- * @param pinnedBy - What pins the size and SHA-256, for errors.
  * @throws When the bytes differ from the pin; the caller removes the partial file.
  */
-export async function copyVerified(
-  source: Readable, destination: string, artifact: RuntimeArchive, name: string, label: string, pinnedBy = 'its manifest',
-): Promise<void> {
+async function copyVerified(source: Readable, destination: string, artifact: RuntimeArchive, name: string, label: string): Promise<void> {
   const digest = createHash('sha256')
   let bytes = 0
   const counting = new Transform({
     transform(chunk: Buffer, _encoding, callback) {
       bytes += chunk.length
       if (bytes > artifact.bytes) {
-        callback(new FinalDownloadError(`desktop runtime: the ${label} archive ${name} is larger than the ${String(artifact.bytes)} bytes ${pinnedBy} lists`))
+        callback(new FinalDownloadError(`desktop runtime: the ${label} archive ${name} is larger than the ${String(artifact.bytes)} bytes its manifest lists`))
         return
       }
       digest.update(chunk)
@@ -291,19 +281,15 @@ export async function copyVerified(
   })
   await pipeline(source, counting, createWriteStream(destination, { flags: 'wx', mode: 0o600 }))
   if (bytes !== artifact.bytes) {
-    throw new FinalDownloadError(`desktop runtime: the ${label} archive ${name} has ${String(bytes)} bytes; ${pinnedBy} lists ${String(artifact.bytes)}`)
+    throw new FinalDownloadError(`desktop runtime: the ${label} archive ${name} has ${String(bytes)} bytes; its manifest lists ${String(artifact.bytes)}`)
   }
   if (digest.digest('hex') !== artifact.sha256) {
-    throw new FinalDownloadError(`desktop runtime: the ${label} archive ${name} does not match the SHA-256 ${pinnedBy} lists`)
+    throw new FinalDownloadError(`desktop runtime: the ${label} archive ${name} does not match the SHA-256 its manifest lists`)
   }
 }
 
 /** Options of a download. */
 interface DownloadOptions {
-  /** Request headers, such as a User-Agent that a host requires. */
-  readonly headers?: Record<string, string>
-  /** What pins the size and SHA-256, for errors. */
-  readonly pinnedBy?: string
   /** Longest wait, in milliseconds, for the response or its next bytes; {@link DOWNLOAD_STALL_MS} by default. */
   readonly stallMs?: number
   /** Wait, in milliseconds, before the second attempt, which the third doubles; {@link DOWNLOAD_RETRY_DELAY_MS} by default. */
@@ -319,7 +305,7 @@ interface DownloadOptions {
  * @param destination - Path of the new file, which must not exist.
  * @param artifact - The size and SHA-256 the download must have.
  * @param label - What the file is, for errors, such as `LibGodot`.
- * @param options - Request headers, what pins the size and SHA-256, and the stall and retry waits.
+ * @param options - The stall and retry waits.
  * @throws When the last attempt fails, the server answers with an error status that is not transient, or the bytes
  * differ from the pin; the caller removes the partial file.
  */
@@ -355,7 +341,7 @@ async function downloadOnce(
   try {
     let response: Response
     try {
-      response = await fetch(url, { headers: options.headers ?? {}, signal: controller.signal })
+      response = await fetch(url, { signal: controller.signal })
     } catch (error) {
       throw new Error(`desktop runtime: cannot download the ${label} archive ${url}: ${(error as Error).message}`, { cause: error })
     }
@@ -366,7 +352,7 @@ async function downloadOnce(
     }
     arrived()
     const body = watchedChunks(response.body as ReadableStream<Uint8Array>, arrived, controller.signal)
-    await copyVerified(Readable.from(body), destination, artifact, url, label, options.pinnedBy)
+    await copyVerified(Readable.from(body), destination, artifact, url, label)
   } catch (error) {
     if (!controller.signal.aborted || error instanceof FinalDownloadError) throw error
     throw new Error(`desktop runtime: downloading the ${label} archive ${url} stalled: nothing arrived for ${String(stallMs)} ms`, { cause: error })
@@ -421,8 +407,8 @@ function manifestSources(runtime: PinnedRuntime, env: NodeJS.ProcessEnv): { read
  * @throws When the manifest cannot be read, the tree has no plugin package, or the archive or its files fail verification.
  */
 export async function stageRuntimeArchive<A extends RuntimeArchive, M extends RuntimeManifest<A>>(
-  kind: ShippedRuntimeKind<A, M>, dshRoot: string, target: RuntimeTarget, env: NodeJS.ProcessEnv,
-): Promise<ShippedRuntime | undefined> {
+  kind: RuntimeKind<A, M>, dshRoot: string, target: RuntimeTarget, env: NodeJS.ProcessEnv,
+): Promise<PlacedRuntime | undefined> {
   if (env[`${kind.environmentPrefix}_BUNDLE`] === '0') {
     console.log(`desktop runtime: ${kind.environmentPrefix}_BUNDLE=0, so the app ships without ${kind.label}`)
     return undefined
@@ -441,8 +427,8 @@ export async function stageRuntimeArchive<A extends RuntimeArchive, M extends Ru
  * @throws When the manifest cannot be read, the tree has no plugin package, or the archive or its files fail verification.
  */
 export async function placeRuntimeArchive<A extends RuntimeArchive, M extends RuntimeManifest<A>>(
-  kind: ShippedRuntimeKind<A, M>, dshRoot: string, target: RuntimeTarget, env: NodeJS.ProcessEnv,
-): Promise<ShippedRuntime | undefined> {
+  kind: RuntimeKind<A, M>, dshRoot: string, target: RuntimeTarget, env: NodeJS.ProcessEnv,
+): Promise<PlacedRuntime | undefined> {
   const { local, override } = manifestSources(kind, env)
   const source = local !== '' ? join(local, 'manifest.json') : override !== '' ? override : kind.manifestUrl
   let raw: unknown
@@ -489,21 +475,6 @@ export async function placeRuntimeArchive<A extends RuntimeArchive, M extends Ru
     await promisify(execFile)('tar', ['-xzf', archive, '-C', extracted])
     const executables = await kind.verify(extracted, manifest, artifact, target)
     const destination = join(root, key)
-    if (kind.shipsArchive?.(target) === true) {
-      const packed = join(work, `${key}.archive`)
-      const name = posix.basename(new URL(artifact.url, 'file:///').pathname)
-      await mkdir(packed)
-      await rename(archive, join(packed, name))
-      // archive.json carries the archive's runtime.json without its file digests, so the plugin reads the runtime's
-      // fields before it unpacks the archive.
-      const { sha256: _digests, ...runtime } = JSON.parse(await readFile(join(extracted, 'runtime.json'), 'utf8')) as Record<string, unknown>
-      const record = { format: 1, archive: name, bytes: artifact.bytes, sha256: artifact.sha256, runtime }
-      await writeFile(join(packed, ARCHIVE_RECORD_FILE), `${JSON.stringify(record, null, 2)}\n`, { mode: 0o644 })
-      await rm(destination, { recursive: true, force: true })
-      await rename(packed, destination)
-      console.log(`desktop runtime: staged ${kind.describe(manifest)} for ${key} as its archive, which the plugin unpacks on first use`)
-      return { version: manifest.version, directory: destination }
-    }
     if (target.platform !== 'win32') for (const file of executables) await chmod(join(extracted, file), 0o755)
     await rm(destination, { recursive: true, force: true })
     await rename(extracted, destination)
@@ -512,6 +483,38 @@ export async function placeRuntimeArchive<A extends RuntimeArchive, M extends Ru
   } finally {
     await rm(work, { recursive: true, force: true })
   }
+}
+
+/**
+ * List what keeps the release of a runtime that the app downloads from installing on the platforms that the Desktop app
+ * is released for: a release that is missing or still a draft, a manifest with another SHA-256 than the pin, a platform
+ * without a build, and an archive or a file in it that differs from what the manifest lists. Every archive downloads
+ * into a temporary folder, which is deleted afterwards.
+ * @param kind - the runtime's manifest format, checks, package, and environment variables.
+ * @param env - Environment that selects another runtime source than the pinned release.
+ * @returns Problems, empty when the runtime downloads and unpacks as pinned for every one of those platforms.
+ */
+export async function runtimeReleaseProblems<A extends RuntimeArchive, M extends RuntimeManifest<A>>(
+  kind: RuntimeKind<A, M>, env: NodeJS.ProcessEnv,
+): Promise<string[]> {
+  const tree = await mkdtemp(join(tmpdir(), 'wasdengine-release-'))
+  const problems = new Set<string>()
+  try {
+    const plugin = join(tree, 'node_modules', ...kind.packageName.split('/'))
+    await mkdir(plugin, { recursive: true })
+    await writeFile(join(plugin, 'package.json'), '{}\n')
+    for (const target of RELEASE_TARGETS) {
+      try {
+        const placed = await placeRuntimeArchive(kind, tree, target, env)
+        if (placed === undefined) problems.add(`desktop runtime: the ${kind.label} release has no ${target.platform}-${target.arch} build`)
+      } catch (error) {
+        problems.add((error as Error).message)
+      }
+    }
+  } finally {
+    await rm(tree, { recursive: true, force: true })
+  }
+  return [...problems]
 }
 
 /** A JSON file's value, or undefined when the file does not exist. */
@@ -532,20 +535,17 @@ async function readJsonIfPresent(path: string): Promise<unknown> {
  * @param dshRoot - Prepared dsh tree.
  * @param runtime - The runtime's package and folder.
  * @param target - Packaged platform and architecture.
- * @returns The version that the shipped `runtime.json` names or, for a runtime shipped as its archive, the one that the
- *   runtime of its `archive.json` names; undefined when the tree holds neither file.
+ * @returns The version that the shipped `runtime.json` names; undefined when the tree holds none.
  * @throws When the file is not JSON or names no version.
  */
 export async function shippedRuntimeVersion(dshRoot: string, runtime: PinnedRuntime, target: RuntimeTarget): Promise<string | undefined> {
   const directory = join(dshRoot, 'node_modules', ...runtime.packageName.split('/'), runtime.folder, `${target.platform}-${target.arch}`)
-  const unpacked = await readJsonIfPresent(join(directory, 'runtime.json'))
-  const record = unpacked ?? await readJsonIfPresent(join(directory, ARCHIVE_RECORD_FILE))
+  const record = await readJsonIfPresent(join(directory, 'runtime.json'))
   if (record === undefined) return undefined
-  const described = unpacked === undefined && isRecord(record) ? record.runtime : record
-  if (!isRecord(described) || typeof described.version !== 'string') {
+  if (!isRecord(record) || typeof record.version !== 'string') {
     throw new Error(`desktop runtime: the ${runtime.label} runtime in ${directory} names no version`)
   }
-  return described.version
+  return record.version
 }
 
 /** A manifest that the environment gives a runtime's staging in place of the default one. */

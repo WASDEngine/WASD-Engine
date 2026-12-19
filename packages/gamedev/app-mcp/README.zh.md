@@ -1,5 +1,5 @@
 ---
-description: "构建以无界面方式运行桌面应用程序的 MCP 服务器，供 Blender、GIMP、SuperCollider 等应用程序包使用：共享的插件 Config 字段、向 MCP 管理器注册以及通过 tsx 的源码启动、服务器进程主体、工具辅助函数与 execute_python 工具、JSON 行工作进程协议与重启、工具结果上限，以及把随包文件复制到 app.asar 之外。"
+description: "构建以无界面方式运行桌面应用程序的 MCP 服务器，供 Blender 等应用程序包使用：共享的插件 Config 字段、向 MCP 管理器注册以及通过 tsx 的源码启动、服务器进程主体、工具辅助函数与 execute_python 工具、JSON 行工作进程协议与重启、工具结果上限，以及把随包文件复制到 app.asar 之外。"
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-在 MCP 工具之后以无窗口方式运行 Blender、GIMP、SuperCollider 等桌面应用程序。宿主插件把共享的 `AppMcpConfig` 字段展开到自己的 Config 中并调用 `registerAppMcpPlugin`；其服务器入口以这些工具调用 `runAppMcpServer`。每个调用工具的 Session 都有自己的长期运行的工作进程，依次执行该 Session 的调用。超时、崩溃或协议违规会停止工作进程：失败的调用会报告状态已丢失，排队中需要该状态的调用不执行而失败，之后的调用会启动新的工作进程。共用的辅助函数、`execute_python`，以及把随包脚本复制到 `app.asar` 之外的 `materializePayload` 构成本包的其余部分。
+在 MCP 工具之后以无窗口方式运行 Blender 等桌面应用程序。宿主插件把共享的 `AppMcpConfig` 字段展开到自己的 Config 中并调用 `registerAppMcpPlugin`；其服务器入口以这些工具调用 `runAppMcpServer`。每个调用工具的 Session 都有自己的长期运行的工作进程，依次执行该 Session 的调用。超时、崩溃或协议违规会停止工作进程：失败的调用会报告状态已丢失，排队中需要该状态的调用不执行而失败，之后的调用会启动新的工作进程。共用的辅助函数、`execute_python`，以及把随包脚本复制到 `app.asar` 之外的 `materializePayload` 构成本包的其余部分。
 
 ## 目录
 
@@ -29,7 +29,7 @@ kind: "package-reference"
 
 ### 何时使用
 
-Blender、GIMP 与 SuperCollider 包依赖本库构建各自的 MCP 服务器；[Blender 的插件](../blender/src/index.ts)与[服务器入口](../blender/src/worker.ts)展示了一个完整的消费方。SuperCollider 的语言自身无法响应 JSON 行请求，因此它的[工作进程](../supercollider/README.zh.md#understand-the-implementation)是一个驱动 sclang 的桥接进程。Godot 包只使用 `materializePayload` 复制其 harness 脚本。当外部应用程序必须在 agent（智能体）调用的工具之后以无界面方式运行，并且应用程序内的脚本或其旁边的桥接进程能够响应下文所述的 JSON 行请求时，使用本库。
+Blender 包依赖本库构建其 MCP 服务器；它的[插件](../blender/src/index.ts)与[服务器入口](../blender/src/worker.ts)展示了一个完整的消费方。Godot 包只使用 `materializePayload` 复制其 harness 脚本。当外部应用程序必须在 agent（智能体）调用的工具之后以无界面方式运行，并且应用程序内的脚本或其旁边的桥接进程能够响应下文所述的 JSON 行请求时，使用本库。
 
 ### 配置插件
 
@@ -48,7 +48,7 @@ Blender、GIMP 与 SuperCollider 包依赖本库构建各自的 MCP 服务器；
 | `workerIdleTimeoutMs` | `1,800,000` | Session 的工作进程在没有调用多长时间后停止，其状态随之丢失 |
 | `workerReclaimIdleMs` | `120,000` | Session 的工作进程没有调用多长时间后，另一个 Session 正在等待工作进程的调用可以占用它；该工作进程随之停止，其状态丢失 |
 
-插件自行声明并说明 `dataRoot`（它拥有的绝对目录）与 `startupTimeoutMs`，因为它们的含义因应用程序而异。WASD Engine 的游戏工具按各应用程序工作进程的实际占用分别设置 `workerMemoryBytes` 与 `workerCores`：Blender 工作进程为 3 GiB 与 2 个逻辑处理器，GIMP 与 SuperCollider 工作进程为 1 GiB 与 1 个逻辑处理器（[进程上限](../../../docs/subsystems/gamedev.zh.md#process-limits)）。
+插件自行声明并说明 `dataRoot`（它拥有的绝对目录）与 `startupTimeoutMs`，因为它们的含义因应用程序而异。WASD Engine 的游戏工具按 Blender 工作进程的实际占用设置 `workerMemoryBytes` 与 `workerCores`，即 3 GiB 与 2 个逻辑处理器（[进程上限](../../../docs/subsystems/gamedev.zh.md#process-limits)）。
 
 ### 注册服务器
 
@@ -60,6 +60,7 @@ Blender、GIMP 与 SuperCollider 包依赖本库构建各自的 MCP 服务器；
 - 当 `plugin.module`（插件的 `import.meta.url`）以 `.ts` 结尾时，服务器入口是它旁边的 `worker.ts`，否则是它旁边的 `worker.js`。
 - 注册通过 `registerAppMcpServer` 完成，使用 `plugin.serverName` 以及 Config 中的 `toolCallTimeoutMs` 与 `startupTimeoutMs`。
 - 提供 `plugin.gameMcp`（由 `id`、`title`、`description` 与 `instructions` 组成的 `AppGameMcpIdentity`）时，只要 WASD Engine 的 MCP 服务器 [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.zh.md) 与工具注册表存在，服务器的工具也会提供给通过它连接的 agent（智能体）：MCP 客户端以 `mcp__<serverName>__<name>` 注册的每个工具以 `<id>_<name>` 提供，运行同一个已注册的定义，并返回服务器的文本与图像；其他内容块变为 `[<type> content omitted]`。每个提供的工具除服务器的参数外还接受两个自己的参数 `session` 与 `project`，它们决定由哪个工作进程运行该调用（[连接的 agent 的 Session](#connected-agents-sessions)）。provider 的指令是该标识的 `instructions`（即服务器的指令，或者像 Blender 那样在服务器的指令之后加上只给连接的 agent 读的文字），后面附有一条说明：连接的 agent 彼此共享一个应用程序会话；同时工作的 agent 在每次调用时传入 `session`、并在第一次调用时传入 `project`，即可各自获得自己的会话。`plugin.makers` 中列出的工具还接受第三个参数 `model`，即该 agent 所用 AI 模型的名称：服务器从不会收到它，该调用的 `game-mcp/tool-result` 事件会转达它，provider 的指令末尾也会要求传入它。服务器已连接时 provider 报告 `ready`，连接之前与重连期间报告 `starting`，失败之后或关闭期间报告带有最后一次错误的 `unavailable`。
+- 提供 `plugin.ready` 时，服务器工具的每次调用（无论来自 Session 还是连接的 agent）都会先在宿主中等待该函数返回的 promise 完成，例如应用程序仍在下载期间。这段等待不计入 `toolCallTimeoutMs`，后者从向服务器发出请求时开始计算；取消调用会结束等待；promise 被拒绝时，调用以其消息失败，服务器不会收到该调用。
 - 提供 `plugin.makers`（由 `tools`，即部分工具在服务器中的名称，与 `called` 组成的 `AppToolMakers`）时，对这些工具的每次调用都会在服务器运行它之前报告，附上其参数和一个给出制作者的 promise：AI 模型的显示名称与 agent 的显示名称。Session 的调用给出其 agent 所用的模型与 `WASD Engine`；连接的 agent 的调用给出它在 `model` 中写明的名称（未写明时为空）与其应用程序的名称，例如 `Claude Code`。Session 的模型读到的任何内容都不会提及此事，调用也不会等待制作者。列出的工具自身不得有 `model` 参数。
 
 编译器会对照插件的 Config 检查这些字段名，并且只有字符串字段能放入 `plugin.paths`。
@@ -133,7 +134,6 @@ Blender、GIMP 与 SuperCollider 包依赖本库构建各自的 MCP 服务器；
 以下辅助函数承载各应用程序工具集共用的部分：
 
 - `defineAppTool(tool)` 按工具的 `input` shape 为其 `run` 参数确定类型，并返回可放入工具列表的工具。
-- `workerParams(args)` 把已校验的参数转为工作进程参数，省略的参数不出现。
 - `replyParser(app)` 返回一个按 Zod schema 校验工作进程回复的函数；不匹配时抛出 `WorkerReplyError`，其消息以 `The <app> worker sent an unexpected <method> reply:` 开头并指明每处不匹配。
 - `withSetupNotes(dependencies, result)` 把待报告的安装说明放在结果文本之前，每条之后跟一个空行；`takeNotes` 每条说明只交出一次。
 - `formatBytes(bytes)` 把文件或内存大小写成 `512 bytes`、`2.0 KiB`、`5.0 MiB` 或 `1.5 GiB`。
@@ -145,9 +145,13 @@ Blender、GIMP 与 SuperCollider 包依赖本库构建各自的 MCP 服务器；
 <a id="find-the-application"></a>
 ### 查找应用程序
 
-服务器通过 `SetupHost`（setup host，安装环境宿主）查找其应用程序：服务器进程的平台、环境与主目录，判断用户可执行的普通文件的 `isExecutable`，把缺失或不可访问的目录列为空的 `listDirectory`，以及 `makeDirectory`。`nodeSetupHost()` 把它绑定到本机；测试传入假的 host。`firstExecutable(candidates, host)` 返回第一个通过 `isExecutable` 的候选路径；`newestFirst` 按名称中的数字从新到旧排序，因此 `Blender 4.10` 排在 `Blender 4.2` 之前，`GIMP 3.0.1` 排在 `GIMP 3.0` 之前。`CommandArgv` 表示一个绝对路径的可执行程序及其参数。
+服务器通过 `SetupHost`（setup host，安装环境宿主）查找其应用程序：服务器进程的平台、环境与主目录，判断用户可执行的普通文件的 `isExecutable`，把缺失或不可访问的目录列为空的 `listDirectory`，以及 `makeDirectory`。`nodeSetupHost()` 把它绑定到本机；测试传入假的 host。`firstExecutable(candidates, host)` 返回第一个通过 `isExecutable` 的候选路径；`newestFirst` 按名称中的数字从新到旧排序，因此 `Blender 4.10` 排在 `Blender 4.2` 之前，`Blender 5.3.1` 排在 `Blender 5.3` 之前。`CommandArgv` 表示一个绝对路径的可执行程序及其参数。
 
-Desktop 应用随附在插件包中的运行时位于包的 `runtime/<platform>-<arch>/` 文件夹，该文件夹由 `shippedRuntimeRoot(packageRoot)` 给出；位于 `app.asar` 内的包从 `app.asar.unpacked` 读取；`unpackedFolder(packageRoot, folder)` 给出应用保存在那里的其他文件夹，例如附加组件的归档，以及 WASD Engine 为用户的 Unreal Engine 编译的插件的源代码。应用不附带任何游戏引擎：Godot 插件自行下载其运行时和导出模板。`readShippedRuntime(root, host, schema, invalid)` 通过 `ShippedRuntimeHost`（带有 `arch` 与 `readTextFile` 的 setup host，`nodeShippedRuntimeHost()` 把它绑定到本机）读取该文件夹中对应宿主平台与架构的 `runtime.json`。文件不存在时它不返回任何内容，否则返回文件夹、记录，以及解析记录中路径的 `resolve` 函数；记录不是 JSON、不符合 schema，或描述的是其他平台或架构时，以 `invalid` 构造的错误失败。运行时的 schema 展开 `ShippedRuntimeFields`（每条记录都有的 `format`、`version`、`platform` 与 `arch`），并把其中的路径声明为 `ShippedRuntimePath`，即不含 `.` 或 `..` 段、以 `/` 分隔的相对路径。应用随附运行时的归档而非其文件时，`readPackedRuntime` 以同样的方式读取该文件夹的 `archive.json`，返回归档的路径、大小与 SHA-256 以及其 `runtime.json` 的字段，供服务器解包。`unpackPackedRuntime(packed, program, dataRoot, host, signal, failures)` 把它解包到 `<dataRoot>/runtime/<version>`（由 `unpackedRuntimeDirectory` 给出；即使用户名很长，运行时最深的文件也能留在 Windows 的路径长度限制之内），除非该文件夹已有一个包含归档全部字段的 `runtime.json`，且记录的 `program` 是可执行文件。它运行 `findTar` 找到的 `tar`（Windows 上是 `%SystemRoot%\System32` 中 Windows 自带的 `tar.exe`，其他系统上先是 `/usr/bin/tar`，再是 `PATH` 上的 `tar`），在一个 `.partial-<8 位十六进制数字>` 同级文件夹中解包：归档作为 tar 的标准输入，参数中不含任何路径，因为 Windows 的 `tar.exe` 以 ANSI 代码页读取参数，而 ANSI 代码页无法容纳用户配置文件夹路径中的所有字符；随后检查解包出的 `runtime.json`，再用 `moveIntoPlace` 把该文件夹重命名到位：`moveIntoPlace` 会替换原位置上程序不可执行的文件夹，接受并发服务器先移到位的可用文件夹，并在目标位置为空时，把因 `EPERM`、`EACCES` 或 `EBUSY` 被拒绝的重命名重试约 10 s，因为病毒扫描程序等读取新文件时 Windows 会拒绝重命名；`renameHeldFolder` 就是这个重命名本身，供把自己的文件夹移到位的包使用。随后，`removeLeftover`（自行构建文件夹的服务器也调用它）会尽可能删除同级文件夹以及 `moveIntoPlace` 移到一旁的文件夹：其中含有 Windows 上正在使用的文件的文件夹会保留下来，既不会导致调用失败，也不会取代调用的错误，直到另一个版本的运行时就位。运行时就位后（无论是找到的还是刚解包的），它会删除 `<dataRoot>/runtime/` 中的其他所有条目，例如早期应用解包的其他运行时版本的文件夹，但保留其自身版本的 `.partial-` 与 `.stale-` 同级文件夹，因为并发的解包可能仍在使用它们；无法删除的条目（例如 Windows 上含有正在使用的文件的文件夹）会保留下来，不会导致调用失败，之后的调用会再删除它。归档或 tar 缺失、tar 失败，或归档中是另一个运行时时，以 `failures.invalid` 构造的错误失败；文件夹无法移到位时，以 `failures.moveFailed` 构造的错误失败。解包需要一个 `RuntimeUnpackHost`，即带有 `rename`、`remove` 与 `run` 的 `ShippedRuntimeHost`，`nodeRuntimeUnpackHost(outputLimit)` 把它绑定到本机；它的 `run` 是 `runCommand`，后者不经 shell、不开窗口地运行命令，把 `stdinFile` 指定的文件作为命令的标准输入，并保留输出的末尾。`findOnPath(name, host)` 在 `PATH` 的绝对路径条目中查找程序，Windows 上带 `.exe`。Blender 与 GIMP 服务器以这两种方式读取各自的运行时，并以这种方式解包。
+插件包内的运行时（源码检出或应用打包时可能放在那里）位于包的 `runtime/<platform>-<arch>/` 文件夹，该文件夹由 `shippedRuntimeRoot(packageRoot)` 给出；位于 `app.asar` 内的包从 `app.asar.unpacked` 读取；`unpackedFolder(packageRoot, folder)` 给出 Desktop 应用保存在那里的其他文件夹，例如 WASD Engine 为用户的 Unreal Engine 编译的插件的源代码。应用不附带此类运行时：Blender 与 Godot 插件自行下载。`readShippedRuntime(root, host, schema, invalid)` 通过 `ShippedRuntimeHost`（带有 `arch` 与 `readTextFile` 的 setup host，`nodeShippedRuntimeHost()` 把它绑定到本机）读取该文件夹中对应宿主平台与架构的 `runtime.json`。文件不存在时它不返回任何内容，否则返回文件夹、记录，以及解析记录中路径的 `resolve` 函数；记录不是 JSON、不符合 schema，或描述的是其他平台或架构时，以 `invalid` 构造的错误失败。运行时的 schema 展开 `ShippedRuntimeFields`（每条记录都有的 `format`、`version`、`platform` 与 `arch`），并把其中的路径声明为 `ShippedRuntimePath`，即不含 `.` 或 `..` 段、以 `/` 分隔的相对路径。
+
+以归档形式下载运行时的插件用 `installRuntimeArchive(archive, kind, dataRoot, host, signal, failures)` 安装它，其中 `kind` 是一个 `RuntimeKind`：版本、记录的 schema，以及可用的运行时所包含的 `program`。它解包到 `<dataRoot>/runtime/<version>`（由 `installedRuntimeDirectory` 给出；即使用户名很长，运行时最深的文件也能留在 Windows 的路径长度限制之内），插件及其服务器都用 `readInstalledRuntime(kind, dataRoot, host)` 在那里查找它：只有该文件夹包含适用于这台电脑的该版本的 `runtime.json`，且 `program` 是可执行文件时，它才返回内容。安装会运行 `findTar` 找到的 `tar`（Windows 上是 `%SystemRoot%\System32` 中 Windows 自带的 `tar.exe`，其他系统上先是 `/usr/bin/tar`，再是 `PATH` 上的 `tar`），在一个 `.partial-<8 位十六进制数字>` 同级文件夹中解包：归档作为 tar 的标准输入，参数中不含任何路径，因为 Windows 的 `tar.exe` 以 ANSI 代码页读取参数，而 ANSI 代码页无法容纳用户配置文件夹路径中的所有字符；随后检查解包出的运行时，再用 `moveIntoPlace` 把该文件夹重命名到位：`moveIntoPlace` 会替换原位置上程序不可执行的文件夹，接受其他进程先移到位的可用文件夹，并在目标位置为空时，把因 `EPERM`、`EACCES` 或 `EBUSY` 被拒绝的重命名重试约 10 s，因为病毒扫描程序等读取新文件时 Windows 会拒绝重命名；`renameHeldFolder` 就是这个重命名本身，供把自己的文件夹移到位的包使用。随后，`removeLeftover`（自行构建文件夹的服务器也调用它）会尽可能删除同级文件夹以及 `moveIntoPlace` 移到一旁的文件夹：其中含有 Windows 上正在使用的文件的文件夹会保留下来，既不会导致调用失败，也不会取代调用的错误。tar 缺失、tar 失败，或归档中是另一个运行时时，以 `failures.invalid` 构造的错误失败；文件夹无法移到位时，以 `failures.moveFailed` 构造的错误失败。插件在安装之前检查归档的字节，并在安装之后删除归档和旧版本。解包需要一个 `RuntimeUnpackHost`，即带有 `rename`、`remove` 与 `run` 的 `ShippedRuntimeHost`，`nodeRuntimeUnpackHost(outputLimit)` 把它绑定到本机；它的 `run` 是 `runCommand`，后者不经 shell、不开窗口地运行命令，把 `stdinFile` 指定的文件作为命令的标准输入，并保留输出的末尾。
+
+`findOnPath(name, host)` 在 `PATH` 的绝对路径条目中查找程序，Windows 上带 `.exe`。Blender 插件以这种方式安装其运行时，其服务器在这两个位置查找它。
 
 <a id="run-the-worker"></a>
 ### 运行工作进程
@@ -218,7 +222,7 @@ fd 3   failure   {"id": 1, "ok": false, "error": {"type": "<exception class>", "
 
 ### 把随包文件复制到真实路径
 
-打包后的 Desktop 应用把包文件保存在其 `app.asar` 归档中，只有 Electron 的 `fs` 能够读取；Blender、GIMP、Godot 与 SuperCollider 需要普通文件。`materializePayload(source, dataRoot)` 通过 `file:` URL `source`（一个文件或一个文件夹）的路径读取内容（Electron 的 `app.asar` 支持会解析该路径），并返回位于 `<dataRoot>/payload/<first 16 hex digits of a SHA-256>/<name>` 的副本的真实路径。该 SHA-256 取自文件的字节，或取自文件夹及其子文件夹中的每个文件（按其相对于该文件夹的路径和字节）；Blender 的服务器以这种方式复制其模型库文件夹。
+打包后的 Desktop 应用把包文件保存在其 `app.asar` 归档中，只有 Electron 的 `fs` 能够读取；Blender 与 Godot 需要普通文件。`materializePayload(source, dataRoot)` 通过 `file:` URL `source`（一个文件或一个文件夹）的路径读取内容（Electron 的 `app.asar` 支持会解析该路径），并返回位于 `<dataRoot>/payload/<first 16 hex digits of a SHA-256>/<name>` 的副本的真实路径。该 SHA-256 取自文件的字节，或取自文件夹及其子文件夹中的每个文件（按其相对于该文件夹的路径和字节）；Blender 的服务器以这种方式复制其模型库文件夹。
 
 - 字节完全相同的副本会被直接复用，不再写入；字节不同的副本会被替换。只要文件夹副本中随包提供的每个文件都相同，该副本就算相同，无论其中新增了哪些文件，例如 Python 写入的字节码缓存。
 - 文件先写入同一目录中的临时文件，文件夹先写入同一目录中的临时文件夹，再重命名到目标位置，因此读取方永远不会看到不完整的副本。字节不同的文件夹副本会被移到一旁、替换并删除；另一个服务器进程先放好的副本则保持不变。文件的权限模式为 `0o644`（应用 umask 之前）。
@@ -239,6 +243,7 @@ fd 3   failure   {"id": 1, "ok": false, "error": {"type": "<exception class>", "
 |---|---|
 | [`src/index.ts`](src/index.ts) | 共享的 `AppMcpConfig` 字段与包的导出；Config schema 放在这里，配置目录才能读取各插件中的展开 |
 | [`src/plugin.ts`](src/plugin.ts) | `registerAppMcpPlugin`：路径检查、取自 Config 的服务器选项，以及插件模块旁的入口 |
+| [`src/ready.ts`](src/ready.ts) | Session 的调用等待服务器运行它们所需的内容 |
 | [`src/register.ts`](src/register.ts) | 宿主注册、通过 tsx 的源码启动，以及固定的管理器条目字段 |
 | [`src/options.ts`](src/options.ts) | `argv[2]` 选项编解码、共享的选项字段及其校验 |
 | [`src/app-server.ts`](src/app-server.ts) | 服务器进程主体：选项、工作进程脚本副本、工作进程池，以及每次工具调用的工具及其状态丢失通知 |
@@ -249,7 +254,7 @@ fd 3   failure   {"id": 1, "ok": false, "error": {"type": "<exception class>", "
 | [`src/mcp-server.ts`](src/mcp-server.ts) | console 重定向、工具注册、结果映射与上限、失败文本以及关闭 |
 | [`src/tools.ts`](src/tools.ts) | 工具辅助函数与 `execute_python` 工具 |
 | [`src/setup-host.ts`](src/setup-host.ts) | setup host 以及可执行文件与版本的辅助函数 |
-| [`src/shipped-runtime.ts`](src/shipped-runtime.ts) | 插件包的运行时文件夹与 `runtime.json` 查找 |
+| [`src/shipped-runtime.ts`](src/shipped-runtime.ts) | 在插件包的运行时文件夹与数据文件夹中查找 `runtime.json`，以及安装已下载的运行时归档 |
 | [`src/supervisor.ts`](src/supervisor.ts) | 延迟启动、串行调用、应请求停止、状态丢失的错误与通知以及关闭 |
 | [`src/json-line-worker.ts`](src/json-line-worker.ts) | spawn、行解析、超时、取消、进程组信号以及日志尾部 |
 | [`src/materialize.ts`](src/materialize.ts) | 按内容寻址的载荷副本 |
@@ -340,11 +345,11 @@ traceback 部分最多增加 4,000 个字符，工作进程输出部分最多增
 - **连接的 agent 除非指明 Session，否则共享一个工作进程**：通过 WASD Engine 的 MCP 服务器连接的 agent 发起的调用除非传入 `session`，否则不指明 Session，因此所有未传入它的连接的 agent 使用 `shared` 工作进程及其应用程序状态，其调用在正在运行的调用之后排队。provider 的指南说明了这一点，`search_game_tools` 返回该指南。
 - **具名 Session 的图像会被保存**：连接的 agent 传入 `session` 的调用以该 Session 的身份运行，因此当该 Session 的模型接受图像时，MCP 客户端也会像处理该 Session 自己的调用一样，把结果中的图像保存到附件存储中，尽管没有任何对话记录引用它们。
 - **每个 Session 的工作进程都是一个进程**：最多同时运行工作进程上限个应用程序进程，各自占用内存；多个 Session 中的渲染等 CPU 密集型工作会彼此拖慢。在 Apple M3 Pro 上，以 1280×720 渲染一次 Blender 默认场景的内存峰值为 1.5 GiB（Cycles）到 1.7 GiB（EEVEE），因此本库默认的 `workerMemoryBytes` 为每个工作进程预留电脑的 8 GiB。WASD Engine 的游戏工具则按各应用程序工作进程通常的占用设定预算，因此较大的场景、图像或渲染可能让工作进程超出预算，而内存检查只在下一次启动时才发现（[进程上限](../../../docs/subsystems/gamedev.zh.md#process-limits)）。
-- **每个应用程序各有上限**：Blender、GIMP 与 SuperCollider 各自确定工作进程上限，因此三者合计最多可运行单个上限的三倍，另外还有 Godot 的游戏。它们共享的是读取整台电脑数值的内存检查。
+- **每个应用程序各有上限**：每个应用程序的服务器各自确定工作进程上限，因此 Blender 的工作进程与 Godot 的游戏合计可以超过其中任何一个上限。它们共享的是读取整台电脑数值的内存检查。
 - **内存检查只针对启动**：工作进程启动后若继续增长（例如加载大场景或渲染），不会被停止；检查会拒绝下一次启动。该数值来自操作系统：在 macOS 上为空闲页加上非活跃、推测与可清除页，不含系统通过压缩或交换才能释放的内存。
 - **子 agent 有自己的工作进程**：子 agent 的 Session 有自己的 id，因此它看不到启动它的 Session 的场景或图像；两者之间通过已保存的文件传递工作。
 - **空闲停止、等待的调用与内存检查会丢失状态**：因 `workerIdleTimeoutMs` 内没有调用而停止、在 `workerReclaimIdleMs` 内没有调用时为其他 Session 正在等待的调用而停止，或为其他 Session 的启动释放内存而停止的工作进程，会丢失尚未写入磁盘的内容。若工具声明 `afterLostState: 'run'`，该 Session 的下一次调用在新的工作进程中执行，否则不执行而失败，因此依赖已丢失状态的 agent 需要重新打开或重建它。
-- **工作进程要停用一段时间或关闭后才空出**：拥有工作进程的 Session 数达到工作进程上限时，其他 Session 的调用要等到其中某个工作进程已有 `workerReclaimIdleMs` 没有调用、其 Session 的某个工具用 `stopWorker` 停止它，或它自行退出，因为服务器无法得知 agent 何时完成。随后等待的调用占用该位置，因此在另一个 Session 等待时停顿这么久的 Session 会丢失其应用程序状态，而调用持续不断的 Session 无论对方等多久都保留其工作进程。只有 Blender 提供这样的工具 `close_session`，其指南告诉 agent 完成时调用它；GIMP 或 SuperCollider 的工作进程会一直占用位置，直到在另一个 Session 等待时已有 `workerReclaimIdleMs` 没有调用，或直到空闲停止。等待耗尽的调用会失败，agent 需再次调用。game-mcp 的指令不写明这一上限，否则 agent 会分批轮流启动辅助 agent，因此辅助 agent 的调用可能要等待其他 agent 占用的工作进程；WASD Engine 自身 Session 的工作进程占用同一上限中的位置。
+- **工作进程要停用一段时间或关闭后才空出**：拥有工作进程的 Session 数达到工作进程上限时，其他 Session 的调用要等到其中某个工作进程已有 `workerReclaimIdleMs` 没有调用、其 Session 的某个工具用 `stopWorker` 停止它，或它自行退出，因为服务器无法得知 agent 何时完成。随后等待的调用占用该位置，因此在另一个 Session 等待时停顿这么久的 Session 会丢失其应用程序状态，而调用持续不断的 Session 无论对方等多久都保留其工作进程。Blender 提供这样的工具 `close_session`，其指南告诉 agent 完成时调用它；没有这种工具的应用程序，其工作进程会一直占用位置，直到在另一个 Session 等待时已有 `workerReclaimIdleMs` 没有调用，或直到空闲停止。等待耗尽的调用会失败，agent 需再次调用。game-mcp 的指令不写明这一上限，否则 agent 会分批轮流启动辅助 agent，因此辅助 agent 的调用可能要等待其他 agent 占用的工作进程；WASD Engine 自身 Session 的工作进程占用同一上限中的位置。
 - **停止会丢失应用程序状态**：超时、崩溃、协议违规或取消正在运行的调用都会停止工作进程。本库不保存也不恢复任何内容，因此应用程序尚未写入磁盘的工作会丢失。
 - **只重定向 console**：`serveAppMcp` 在启动时重定向全局 `console`。在该调用之前写出的输出，或直接写入 `process.stdout` 的输出，会进入只应承载 MCP 帧的 MCP 流。
 - **固定的结果上限**：文本在 1 MiB JSON 处截断，图像仅限 PNG 与 JPEG，每张不超过 4 MiB、每个结果不超过 6 MiB 的 base64。本库不会缩小图像，因此工作进程必须在这些上限内生成图像。超过 32 MiB 的回复行会停止工作进程。

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Tool setup",
+    "description": "WASD Engine downloads the tools it builds games with, such as Blender, while you look around, and shows how far they are."
+  }
+}

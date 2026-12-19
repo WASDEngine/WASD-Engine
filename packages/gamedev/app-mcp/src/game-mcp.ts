@@ -20,6 +20,7 @@ import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-tools'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import type { AppToolMakers } from './makers.ts'
+import type { AppToolsReady } from './ready.ts'
 import type { JsonObject } from './types.ts'
 
 /** How connected agents find an app's tools. */
@@ -206,14 +207,18 @@ function takeModel(args: JsonObject): { readonly rest: JsonObject; readonly mode
 /**
  * Offer an app MCP server's tools to connected agents while WASD Engine's MCP server exists. Each tool takes the
  * server's parameters, which must not include `session` or `project`, and those two, which choose the Session whose
- * worker runs the call (see the module documentation). A tool whose makers the plugin asks for also takes `model`, and
- * each of its calls is reported to `makers` before it runs.
+ * worker runs the call (see the module documentation). Each call waits for `ready` first. A tool whose makers the
+ * plugin asks for also takes `model`, and each of its calls is reported to `makers` before it runs.
  * @param ctx - plugin context that injects `mcpManager`.
  * @param serverName - the server's MCP manager name.
  * @param identity - provider id, display name, description, and instructions.
- * @param makers - the tools whose makers the plugin asks for, if any.
+ * @param calls - what each call waits for, and the tools whose makers the plugin asks for; absent, neither.
  */
-export function offerAppTools(ctx: Context, serverName: string, identity: AppGameMcpIdentity, makers?: AppToolMakers): void {
+export function offerAppTools(
+  ctx: Context, serverName: string, identity: AppGameMcpIdentity,
+  calls: { readonly makers?: AppToolMakers; readonly ready?: AppToolsReady } = {},
+): void {
+  const { makers, ready } = calls
   const prefix = `mcp__${serverName}__`
   const projects = new Map<string, string>()
   ctx.inject(['gameMcp', 'tools'], (inner) => {
@@ -227,6 +232,7 @@ export function offerAppTools(ctx: Context, serverName: string, identity: AppGam
           definition,
           inputSchema: offeredSchema(definition, identity, asking !== undefined),
           prepare: async (args, call) => {
+            await ready?.(call.signal)
             if (asking === undefined) return await prepareCall(args, call, identity.title, projects)
             const { rest, model } = takeModel(args)
             const prepared = await prepareCall(rest, call, identity.title, projects)

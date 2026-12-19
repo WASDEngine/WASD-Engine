@@ -1,5 +1,5 @@
 ---
-description: "Game tools tab of the WASD Engine Web UI on the Plugins page, for maintainers changing how ambientCG, Blender, ElevenLabs, the game add-ons, GIMP, Nano Banana, Poly Haven, and SuperCollider appear there with their logos and Loader state, or debugging the switch that turns a tool off or on in the profile patch."
+description: "Game tools tab of the WASD Engine Web UI on the Plugins page, for maintainers changing how ambientCG, Blender, ElevenLabs, the game add-ons, Nano Banana, and Poly Haven appear there with their logos and Loader state, or debugging the switch that turns a tool off or on in the profile patch."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-See and switch the agent's game tools where plugins are listed. The Plugins page, which Settings › Plugins opens, has a Game tools tab that lists ambientCG, Blender, ElevenLabs, the game add-ons, GIMP, Nano Banana, Poly Haven, and SuperCollider with their logos and whether each one runs, with a switch for each tool, which turns it off or on in the profile. Godot is absent: Settings › General switches the game engines. The tab does not show whether a tool's application is installed; the tools' results report setup problems. Settings › General also gets the switch for tool usage reports.
+See and switch the agent's game tools where plugins are listed. The Plugins page, which Settings › Plugins opens, has a Game tools tab that lists ambientCG, Blender, ElevenLabs, the game add-ons, Nano Banana, and Poly Haven with their logos and whether each one runs, with a switch for each tool, which turns it off or on in the profile. Godot is absent: Settings › General switches the game engines. The tab does not show whether a tool's application is installed; the tools' results report setup problems. Settings › General also gets the switch for tool usage reports.
 
 ## Table of Contents
 
@@ -25,7 +25,7 @@ See and switch the agent's game tools where plugins are listed. The Plugins page
 <a id="use-this-package"></a>
 ## Use this package
 
-Open **Plugins** in the sidebar, or **Settings** › **Plugins**, and select **Game tools** to see the game tools and turn one off or on. The tab lists ambientCG, Blender, ElevenLabs, the game add-ons, GIMP, Nano Banana, Poly Haven, and SuperCollider in that order and marks a tool that the profile does not mount. It leaves out Godot, whose row the Unreal Engine plugin needs as well: the choice of game engines in Settings › General decides whether agents get Godot's tools ([`game-engines`](../game-engines/README.md)). Releases that listed Godot could turn its row off, and while it is off Settings › General has no engine to choose, so the tab then lists Godot last, with the switch that turns it on again.
+Open **Plugins** in the sidebar, or **Settings** › **Plugins**, and select **Game tools** to see the game tools and turn one off or on. The tab lists ambientCG, Blender, ElevenLabs, the game add-ons, Nano Banana, and Poly Haven in that order and marks a tool that the profile does not mount. It leaves out Godot, whose row the Unreal Engine plugin needs as well: the choice of game engines in Settings › General decides whether agents get Godot's tools ([`game-engines`](../game-engines/README.md)). Releases that listed Godot could turn its row off, and while it is off Settings › General has no engine to choose, so the tab then lists Godot last, with the switch that turns it on again.
 
 ### Default composition
 
@@ -111,7 +111,7 @@ None; this package neither assembles nor sends a provider request.
 These limits define what the tab shows and when; they are current package constraints.
 
 - **A fixed list of tools** — the tab lists the packages in `GAME_TOOL_MODULES`; a tool row added to the overlay appears in the tab only after its package joins that list, and the overlay drift spec fails until both agree.
-- **Loader state only** — a card shows whether its row is enabled, loading, or failed, not whether the tool's application is set up, such as Blender's `bpy` environment, GIMP 3, the LibGodot runtime, SuperCollider, or the WASD Engine sign-in that ElevenLabs and Nano Banana need; the tools' results and the Game tab report those.
+- **Loader state only** — a card shows whether its row is enabled, loading, or failed, not whether the tool's application is set up, such as Blender's `bpy` environment, the LibGodot runtime, or the WASD Engine sign-in that ElevenLabs and Nano Banana need; the tools' results and the Game tab report those.
 - **Unannounced profile edits** — the plugin manager announces no change for a hand edit of the profile patch, which HMR applies, so the Plugins page tab shows it only when the tab mounts again; the tab has no Refresh control, and the page hides its own while a contributed tab is open.
 
 <a id="dev-note"></a>

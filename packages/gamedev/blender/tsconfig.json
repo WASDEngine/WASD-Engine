@@ -27,6 +27,9 @@
       "path": "../game-mcp"
     },
     {
+      "path": "../game-tool-setup/tsconfig.host.json"
+    },
+    {
       "path": "../../util/timeout"
     },
     {

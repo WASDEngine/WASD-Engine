@@ -534,7 +534,7 @@ describe('run_script', () => {
 
   it('runs one run with the default time limit and the call budget, and fails when it did not finish', async () => {
     const scripts = scriptRuns(call => ({
-      script: call.script, runtime: 'the bpy module that WASD Engine ships', resultsDir: RESULTS, parallel: 1, durationMs: 2000,
+      script: call.script, runtime: 'WASD Engine\'s bpy module', resultsDir: RESULTS, parallel: 1, durationMs: 2000,
       notes: ['Installed Python 3.13 and bpy 5.2.3 into /data/blender/venv (first use).'],
       runs: [runReport({ args: [...call.runs[0]!.args], folder: `${RESULTS}/1`, status: 'failed', exitCode: 1, durationMs: 1500, files: ['a.json'], totalFiles: 1 })],
       output: 'Traceback (most recent call last):\nValueError: no clip', omittedLines: 3,
@@ -545,7 +545,7 @@ describe('run_script', () => {
     expect(result.isError).toBe(true)
     expect(result.failure).toBe('SCRIPT_ERROR')
     expect(result.text).toBe('Installed Python 3.13 and bpy 5.2.3 into /data/blender/venv (first use).\n\n'
-      + 'Ran /work/bake.py with the bpy module that WASD Engine ships: it failed with exit code 1 in 1.5 s.\n'
+      + 'Ran /work/bake.py with WASD Engine\'s bpy module: it failed with exit code 1 in 1.5 s.\n'
       + `Results: ${RESULTS}/1 (output.log; 1 file: a.json in files/).\n`
       + 'output (3 earlier lines are in output.log):\nTraceback (most recent call last):\nValueError: no clip')
   })
@@ -592,7 +592,7 @@ describe('run_script', () => {
       done: { status: 'finished', exitCode: 0 },
     }
     const scripts = scriptRuns(call => ({
-      script: call.script, runtime: 'the bpy module that WASD Engine ships', resultsDir: RESULTS, parallel: 2, durationMs: 10, notes: [],
+      script: call.script, runtime: 'WASD Engine\'s bpy module', resultsDir: RESULTS, parallel: 2, durationMs: 10, notes: [],
       runs: call.runs.map((request, index) => runReport({ args: [...request.args], folder: `${RESULTS}/${String(index + 1)}`, ...ends[request.args[0]!]! })),
     }))
     const { run } = harness({}, [], scripts)

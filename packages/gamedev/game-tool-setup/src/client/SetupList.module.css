@@ -1,0 +1,127 @@
+/* The body portal escapes the sidebar's clipping; the CSS anchor keeps the card above the row that opens it, and the
+   window's edges hold it inside. */
+.list {
+  box-sizing: border-box;
+  position: fixed;
+  position-anchor: var(--dsh-tool-setup-anchor);
+  top: max(12px, var(--dsh-frame-overlay-top, 12px));
+  right: 12px;
+  bottom: calc(anchor(top) + 6px);
+  left: calc(anchor(left) + 4px);
+  align-self: safe end;
+  justify-self: start;
+  z-index: 1100;
+  display: flex;
+  flex-direction: column;
+  width: 304px;
+  max-width: calc(100vw - 24px);
+  height: fit-content;
+  max-height: calc(100dvh - 140px);
+  margin: 0;
+  padding: 14px 16px 12px;
+  --dsw-elevation-stroke-color: var(--dsw-alias-border-l1);
+  box-shadow: var(--dsw-elevation-prominent);
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  line-height: 18px;
+  outline: none;
+}
+
+.title {
+  flex: none;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-weight: 500;
+}
+
+.hint {
+  flex: none;
+  margin: 2px 0 0;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.items {
+  flex: 0 1 auto;
+  min-height: 0;
+  margin: 8px 0 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.item {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding-block: 5px;
+}
+
+.mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+}
+
+.waiting {
+  box-sizing: border-box;
+  width: 16px;
+  height: 16px;
+  border: 1.5px dashed var(--dsw-alias-border-l4);
+  border-radius: 50%;
+  corner-shape: round;
+}
+
+.failed { color: var(--dsw-alias-state-warn-label); }
+
+.words {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.name { font-weight: 500; }
+
+.purpose,
+.reason,
+.amount,
+.left {
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+/* An installer's words can run long; the hover text holds all of them. */
+.reason {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow-wrap: anywhere;
+}
+
+.amount {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.title > .amount {
+  color: inherit;
+  font-size: inherit;
+  line-height: inherit;
+}
+
+.left {
+  flex: none;
+  margin: 8px 0 0;
+  padding-top: 10px;
+  border-top: 0.5px solid var(--dsw-alias-border-l3);
+}

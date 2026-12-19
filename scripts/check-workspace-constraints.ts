@@ -292,9 +292,7 @@ const packageFileExtras: Readonly<Record<string, readonly string[]>> = {
   // its CC0 texture sets, and Godot exports take the boot splash images from the Godot plugin's runtime folder
   // (wasdengine/FORK.md).
   '@deepseek-ai/dsh-blender': ['py/**/*.py', 'py/wasd_model/textures'],
-  '@deepseek-ai/dsh-gimp': ['py/**/*.py'],
   '@deepseek-ai/dsh-godot': ['runtime/*.gd', 'runtime/*.png'],
-  '@deepseek-ai/dsh-supercollider': ['sc/*.sc'],
   // WASDEngine fork: the source of WASD Engine's plugin for Unreal Engine, which compiles on the user's computer
   // (wasdengine/FORK.md).
   '@deepseek-ai/dsh-unreal': ['plugin/*.uplugin', 'plugin/Source'],
@@ -305,6 +303,9 @@ const packageFileExtras: Readonly<Record<string, readonly string[]>> = {
   // some of which import style sheets (wasdengine/FORK.md).
   '@deepseek-ai/dsh-client-ui-game-assets': ['lib/client.*.js', 'lib/project-tab.js'],
   '@deepseek-ai/dsh-client-locale': ['lib/brand.js'],
+  // WASDEngine fork: the class that Blender's plugin inlines is a bundle of its own for the same reason
+  // (wasdengine/FORK.md).
+  '@deepseek-ai/dsh-game-tool-setup': ['lib/installation.js'],
   // The headless entry and its startup row share the JSON projection code
   // through a hashed tsdown chunk; both import it by relative path.
   '@deepseek-ai/dsh-headless': ['lib/json-stream-*.js'],

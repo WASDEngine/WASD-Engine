@@ -96,6 +96,23 @@ it('shows each occupant at its step, the choice of game engines after the pages 
   expect(progress).toMatchObject({ step: 'agents', workflow: 'agent', completion: null })
 }, 60_000)
 
+it('shows the line of work that goes on meanwhile under each step, while its plugin runs', async ({ start, mock }) => {
+  const progress = settings(mock)
+  const c = await start()
+  const dispose = c.ctx.slots.register({ name: 'settings.account.onboarding.status' }, ({ className }) => <p className={className} data-line="">Downloading</p>)
+  mock.streams.push('account/watch', { type: 'snapshot', state: stored })
+  const line = await waitFor(() => {
+    const element = document.querySelector<HTMLElement>('[data-line]')
+    expect(element).not.toBeNull()
+    return element!
+  })
+  await click('button', en.onboardingStart)
+  await waitFor(() => { expect(progress.step).toBe('purpose') })
+  expect(document.querySelector('[data-line]')).toBe(line)
+  await act(async () => { dispose() })
+  expect(document.querySelector('[data-line]')).toBeNull()
+}, 60_000)
+
 it('leaves out the steps of plugins that are gone', async ({ start, mock }) => {
   const progress = settings(mock)
   const c = await start()

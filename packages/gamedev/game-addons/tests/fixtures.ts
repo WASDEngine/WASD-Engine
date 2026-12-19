@@ -1,11 +1,12 @@
 /**
  * Test catalogs, archives, projects, and downloads for the game add-on specs: a catalog folder written into a scratch
- * directory with zip archives built in memory, and a fetch that serves them by URL and counts requests.
+ * directory with zip archives built in memory, and downloads that serve them by URL and count requests.
  */
 import { createHash } from 'node:crypto'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import type { DownloadHost } from '@deepseek-ai/dsh-game-mcp/kit'
 import { zipSync } from 'fflate'
 import type { GameAddon } from '../src/types.ts'
 
@@ -244,16 +245,15 @@ export async function writeProject(dir: string, text = PROJECT_GODOT): Promise<s
   return dir
 }
 
-/** A fetch that serves the test archives and records each request. */
-export interface FakeDownloads {
+/** Downloads that serve the test archives, and the URL of each request. */
+export interface FakeDownloads extends DownloadHost {
   readonly requests: string[]
-  readonly fetch: (url: string, signal: AbortSignal) => Promise<Response>
 }
 
 /**
- * Serve archives by URL; unknown URLs answer 404.
+ * Serve archives by URL; unknown URLs answer 404. A wait before another attempt takes no time.
  * @param archives - URL to bytes; the test archives by default.
- * @returns the fetch and its requests.
+ * @returns the downloads and their requests.
  */
 export function fakeDownloads(archives: Readonly<Record<string, Uint8Array>> = {
   [URLS.camera]: CAMERA_ARCHIVE,
@@ -264,11 +264,16 @@ export function fakeDownloads(archives: Readonly<Record<string, Uint8Array>> = {
   const requests: string[] = []
   return {
     requests,
-    fetch: (url: string, signal: AbortSignal): Promise<Response> => {
+    fetch: (url, { signal }) => {
       signal.throwIfAborted()
       requests.push(url)
       const bytes = archives[url]
       return Promise.resolve(bytes === undefined ? new Response('missing', { status: 404 }) : new Response(bytes.slice()))
+    },
+    rename,
+    wait: (_milliseconds, signal) => {
+      signal.throwIfAborted()
+      return Promise.resolve()
     },
   }
 }

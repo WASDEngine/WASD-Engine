@@ -19,8 +19,8 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
-  isRecord, parseRuntimeArchive, stageRuntimeArchive, verifyListedFiles, type PinnedRuntime, type RuntimeArchive, type RuntimeTarget,
-  type ShippedRuntime, type ShippedRuntimeKind,
+  isRecord, parseRuntimeArchive, stageRuntimeArchive, verifyListedFiles, type PinnedRuntime, type PlacedRuntime, type RuntimeArchive,
+  type RuntimeKind, type RuntimeTarget,
 } from './wasdengine-runtime-archive.ts'
 
 /**
@@ -46,7 +46,7 @@ interface Manifest {
 /** Folders of the macOS runtime whose files Git starts as programs: `git` and its transports, and its own programs. */
 const PROGRAM_FILE = /^(?:bin|libexec\/git-core)\/[^/]+$/u
 
-const GIT: ShippedRuntimeKind<RuntimeArchive, Manifest> = {
+const GIT: RuntimeKind<RuntimeArchive, Manifest> = {
   ...GIT_RUNTIME,
   manifestUrl: GIT_MANIFEST_URL,
   remedy: 'Publish the runtime with .github/workflows/wasd-git.yml, set WASD_GIT_DIR to a wasdengine/git/build.sh --out folder, '
@@ -97,6 +97,6 @@ const GIT: ShippedRuntimeKind<RuntimeArchive, Manifest> = {
  */
 export async function stageGitRuntime(
   dshRoot: string, target: RuntimeTarget, env: NodeJS.ProcessEnv = process.env,
-): Promise<ShippedRuntime | undefined> {
+): Promise<PlacedRuntime | undefined> {
   return await stageRuntimeArchive(GIT, dshRoot, target, env)
 }

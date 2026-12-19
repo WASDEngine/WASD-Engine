@@ -58,13 +58,11 @@ const GAME_TOOLS: Readonly<Record<string, string>> = {
   blender: '@deepseek-ai/dsh-blender',
   elevenlabs: '@deepseek-ai/dsh-elevenlabs',
   'game-addons': '@deepseek-ai/dsh-game-addons',
-  gimp: '@deepseek-ai/dsh-gimp',
   'game-engines': '@deepseek-ai/dsh-game-engines',
   godot: '@deepseek-ai/dsh-godot',
   unreal: '@deepseek-ai/dsh-unreal',
   'image-generation': '@deepseek-ai/dsh-image-generation',
   polyhaven: '@deepseek-ai/dsh-polyhaven',
-  supercollider: '@deepseek-ai/dsh-supercollider',
 }
 
 /**
@@ -73,8 +71,6 @@ const GAME_TOOLS: Readonly<Record<string, string>> = {
  */
 const WORKER_SIZES: Readonly<Record<string, { readonly memory: string; readonly bytes: number; readonly cores: number }>> = {
   blender: { memory: '3 * 1024 ** 3', bytes: 3_221_225_472, cores: 2 },
-  gimp: { memory: '1024 ** 3', bytes: 1_073_741_824, cores: 1 },
-  supercollider: { memory: '1024 ** 3', bytes: 1_073_741_824, cores: 1 },
 }
 
 /** The row that keeps which game engines the user builds games with, which starts without a choice. */
@@ -124,6 +120,9 @@ const GAME_MCP = { id: 'game-mcp', name: '@deepseek-ai/dsh-game-mcp' } as const
 
 /** The row the fork inserts after the MCP server: the browser half of the MCP server, the setup for another agent. */
 const GAME_MCP_UI = { id: 'ui-game-mcp', name: '@deepseek-ai/dsh-client-ui-game-mcp' } as const
+
+/** The row the fork inserts after the setup for another agent: the download and installation of the tools that the app does not ship. */
+const TOOL_SETUP = { id: 'game-tool-setup', name: '@deepseek-ai/dsh-game-tool-setup' } as const
 
 /** The row the fork inserts last: WASD Engine Plugins, WASD Engine's own always-on features. */
 const WASD_PLUGINS = { id: 'wasd-plugins', name: '@deepseek-ai/dsh-wasd-plugins' } as const
@@ -376,10 +375,10 @@ describe('WASDEngine overlay', () => {
     expect(manifest(webAppDir).files).toContain('wasdengine/addons')
   })
 
-  it('patches exactly the target rows and inserts only agent feedback, the gamedev preset, the game tools, their tabs, the Assets tab and tools, the Audio tab and tools, the reference tools, the graphics review, the devlog, project history, their MCP server, and WASD Engine Plugins', () => {
+  it('patches exactly the target rows and inserts only agent feedback, the gamedev preset, the game tools, their tabs, the Assets tab and tools, the Audio tab and tools, the reference tools, the graphics review, the devlog, project history, their MCP server, the set-up of the tools, and WASD Engine Plugins', () => {
     expect([...new Set(rowPatches.map(patch => patch.id))].sort()).toEqual(Object.keys(TARGETS).sort())
     expect(allPatches.flatMap(patch => patch.insert ?? []).map(entry => entry.id))
-      .toEqual([AGENT_FEEDBACK.id, 'preset-gamedev', ...Object.keys(GAME_TOOLS), GAME_TOOLS_UI.id, GAME_ASSETS_UI.id, GAME_ASSETS.id, GAME_AUDIO_UI.id, GAME_AUDIO.id, ART_REFERENCES.id, GRAPHICS_REVIEW.id, DEVLOG.id, PROJECT_HISTORY.id, GAME_MCP.id, GAME_MCP_UI.id, WASD_PLUGINS.id])
+      .toEqual([AGENT_FEEDBACK.id, 'preset-gamedev', ...Object.keys(GAME_TOOLS), GAME_TOOLS_UI.id, GAME_ASSETS_UI.id, GAME_ASSETS.id, GAME_AUDIO_UI.id, GAME_AUDIO.id, ART_REFERENCES.id, GRAPHICS_REVIEW.id, DEVLOG.id, PROJECT_HISTORY.id, GAME_MCP.id, GAME_MCP_UI.id, TOOL_SETUP.id, WASD_PLUGINS.id])
   })
 
   it('mounts agent feedback from a web-app dependency with the app\'s version, and the Plugins page can switch it off', () => {
@@ -488,6 +487,20 @@ describe('WASDEngine overlay', () => {
     expect(entry?.config).toBeUndefined()
     expect(entry?.disabled).toBeUndefined()
     expect(manifest(webAppDir).dependencies?.[GAME_MCP_UI.name]).toBe('workspace:*')
+  })
+
+  it('mounts the set-up of the tools from a web-app dependency, in the background in the Desktop profile alone, with the title the plugin lists show, and the Plugins page may switch it off', () => {
+    const entry = forkLayer('@deepseek-ai/dsh-web-app').flatMap(patch => patch.insert ?? []).find(row => row.id === TOOL_SETUP.id)
+    expect(entry?.name).toBe(TOOL_SETUP.name)
+    expect(entry?.disabled).toBeUndefined()
+    expect(Object.keys(configOf(entry))).toEqual(['background'])
+    expect(expression(configOf(entry).background, 'game-tool-setup.background')).toBe("ctx.get('profileContext')?.name === 'desktop'")
+    expect(manifest(webAppDir).dependencies?.[TOOL_SETUP.name]).toBe('workspace:*')
+    expect(PROTECTED_PLUGINS.has(TOOL_SETUP.name)).toBe(false)
+    const meta = readPluginMeta(TOOL_SETUP.name, pathToFileURL(join(webAppDir, 'package.json')).href)
+    expect(meta?.error).toBeUndefined()
+    const title = meta?.title
+    expect(typeof title === 'object' ? title.en : title).toBe('Tool setup')
   })
 
   it('mounts each game tool from a web-app dependency, the application tools with their own directory under the harness home', () => {
@@ -1001,14 +1014,14 @@ describe('gamedev preset', () => {
     // Each of those plugins has a row that the Plugins page can switch off, so the persona asks for the tools the agent has.
     expect(persona).toContain('For each asset, first look for one to download from Poly Haven, ambientCG, or a catalog add-on, with whichever of those tools you have, '
       + 'and use it when it suits the game\'s art style. '
-      + 'Otherwise generate 2D art with image_generate instead of drawing it yourself in GIMP or code, and voices, sound effects, and music with the '
-      + 'elevenlabs_* tools instead of SuperCollider, when you have those tools.')
+      + 'Otherwise generate 2D art with image_generate instead of drawing it yourself in code, and voices, sound effects, and music with the '
+      + 'elevenlabs_* tools, when you have those tools.')
     const skill = readFileSync(join(webAppDir, 'wasdengine', 'skills', 'godot-project', 'SKILL.md'), 'utf8')
     expect(skill).toContain('Get each asset from the first source you have that suits the game\'s art style: download skies, textures, and models with `polyhaven_*` '
       + 'or `ambientcg_*`, or an add-on\'s assets with `game_addons`; otherwise generate 2D art, UI pieces, and tiling textures with `image_generate` instead of drawing '
       + 'them yourself (a whole set, such as every icon, in one call, with `transparent`, `width`, and `height` for sprites and UI pieces), and voices, effects, '
-      + 'and music with `elevenlabs_*` instead of SuperCollider.')
-    expect(skill).toContain('Use the `mcp__wasd_supercollider__` tools only when the user asks for them or ElevenLabs cannot make a sound')
+      + 'and music with `elevenlabs_*`.')
+    expect(skill).toContain('with a short Python script that uses Pillow, which the Python of `load_workspace_dependencies` has.')
   })
 
   it('has the persona and godot-web release and export a game as it is, and report what a check found instead of changing the game', () => {

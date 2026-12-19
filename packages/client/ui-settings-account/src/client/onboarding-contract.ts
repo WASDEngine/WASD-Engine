@@ -8,6 +8,7 @@ import type { AccountKey } from './locales.ts'
 import type { OnboardingAgentsOwner } from './wasdengine-onboarding-agents.tsx'
 import type { OnboardingAreasOwner } from './wasdengine-onboarding-areas.ts'
 import type { OnboardingEnginesOwner } from './wasdengine-onboarding-engines.ts'
+import type { OnboardingStatusOwner } from './wasdengine-onboarding-status.ts'
 import type { OnboardingWorkflowOwner } from './wasdengine-onboarding-workflow.tsx'
 import type { RenderOnboardingWelcomeArt } from './wasdengine-onboarding-welcome-art.tsx'
 
@@ -56,6 +57,11 @@ export interface DesktopOnboardingProps {
    * signing in ends the introduction.
    */
   renderSignIn?: (() => ReactNode) | undefined
+  /**
+   * WASD Engine: render another plugin's line on work that goes on meanwhile, on the row under each page; the sign-in
+   * places the line itself. Absent, the row shows none.
+   */
+  renderStatus?: ((owner: OnboardingStatusOwner) => ReactNode) | undefined
   /** WASD Engine: render another plugin's welcome art, or the still picture while none draws it; absent, the still picture shows. */
   renderWelcomeArt?: RenderOnboardingWelcomeArt | undefined
   /**

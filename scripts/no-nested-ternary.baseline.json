@@ -210,13 +210,7 @@
     "4f0c85c20e8b22ef11822bc0094f99afed4f24811797fd0535626c9e1076e31c": 1,
     "c83bd9ffa20de567eec57b9dad02a08c1a6001a8654179cd28a7e862fe651f13": 1
   },
-  "apps/desktop/tests/wasdengine-bundled-files.spec.ts": {
-    "6b8126bab751df74400abc720bda168d03c5f0b25b92977d2fa5513cceaaf43b": 1
-  },
   "apps/desktop/tests/wasdengine-libgodot.spec.ts": {
-    "65e52733a024ea6ff948501ab3e87e6f62798218a4e19476a3e4bcff09fa2fbf": 1
-  },
-  "apps/desktop/tests/wasdengine-supercollider.spec.ts": {
     "65e52733a024ea6ff948501ab3e87e6f62798218a4e19476a3e4bcff09fa2fbf": 1
   },
   "apps/desktop/tests/windows-signing-concurrency.perf.ts": {
@@ -2824,15 +2818,6 @@
   "packages/gamedev/game-mcp/tests/elicitation.spec.ts": {
     "5c9c8ff2a3aec8eaa7adde4ac484602b907325d6a61128fb0bd94bd7e9560208": 1
   },
-  "packages/gamedev/gimp/src/tools.ts": {
-    "ab32cf3e0ba1940273df39b9a213c6feff0e4275d257f3b332a72e188588afba": 1
-  },
-  "packages/gamedev/gimp/tests/tools.spec.ts": {
-    "3e165b7552ccd9ab41921d65f31daf205b9a3587deeaece31a01332f354696ad": 1,
-    "64ecfa264e908446f81f1c4bf6b26e435cf787388dd18f6de59f4908b1ea149d": 1,
-    "acdfa41f0d233f04f94e8f644c3fa60041902baa4b1fb9714cb29f27823c3401": 1,
-    "b9a95f98d09ff15e6cead111a3f0852fe8880a7798e0fe8e8598bbb28fb3cb0b": 1
-  },
   "packages/gamedev/godot/src/android.ts": {
     "15e151da3152af9e6ca5b9ec61dc2a6a95a2e87dba8b7d9487e843ff070d3841": 1
   },
@@ -2912,7 +2897,7 @@
     "7f2e25153a009e01a4eeb5867101330428b3fd9a4748e92ec511fa33cdfad0ba": 1
   },
   "packages/gamedev/graphics-review/src/prompt.ts": {
-    "4fdebc0f268f3bc349d091c387917a87d877ef3c801347a97e6302e667f37af6": 4
+    "4fdebc0f268f3bc349d091c387917a87d877ef3c801347a97e6302e667f37af6": 3
   },
   "packages/gamedev/graphics-review/tests/composition.ts": {
     "715e9f2eea3430b9d9a3a489e4af64f181575e82e86e822da92ae38e89fc078b": 1,
@@ -2948,12 +2933,6 @@
   },
   "packages/gamedev/polyhaven/src/tools.ts": {
     "a713126f83976a0558b8e2ee82af254843eec444060e28c35f823369a548c2f5": 1
-  },
-  "packages/gamedev/supercollider/src/schelp.ts": {
-    "d8d0e329520d2e868e2ecdbeb283ca159f9cbce0ac3612ffce99e8a2463c6328": 1
-  },
-  "packages/gamedev/supercollider/src/tools.ts": {
-    "bbf652cbc09071ecaf58a365038a0b9fbe2f14d3a20b8709b0d3645679c442d3": 1
   },
   "packages/gamedev/ui-game-assets/src/client/agent.ts": {
     "1b782997af95719db535294b8976a5b733ab7d2388150337f5f7b206a1383ec2": 1,

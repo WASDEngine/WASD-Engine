@@ -3,14 +3,14 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/gamedev/app-mcp/README.md
 /:
-  en: ffb7ced9dd18d870
-  zh: 7990f567580e0275
+  en: 4e00be55c8963f55
+  zh: 7d739b29f3b52975
 /deepseek-ai-dsh-app-mcp:
   en: 9062a8c8df470dc5
   zh: 7da1a45bc0e7db26
 /deepseek-ai-dsh-app-mcp/summary:
-  en: 6fc6fef6c85819f4
-  zh: 11852bab3617c12a
+  en: ff5f8f3b99e30b25
+  zh: 07d03ad7bcab4ff3
 /deepseek-ai-dsh-app-mcp/table-of-contents:
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
@@ -18,14 +18,14 @@
   en: a17d212e505998ac
   zh: c3773e6885294175
 /deepseek-ai-dsh-app-mcp/use-this-package/when-to-use-it:
-  en: da8c7069522909ea
-  zh: c936ab87fad3ba5d
+  en: 78e70e591648e62c
+  zh: 2dcd9d70b64f403a
 /deepseek-ai-dsh-app-mcp/use-this-package/configure-the-plugin:
-  en: 0347d1e26979d055
-  zh: 2118cdc24895ee35
+  en: 93a9842093d565c2
+  zh: 0d9b9617a56a25ab
 /deepseek-ai-dsh-app-mcp/use-this-package/register-the-server:
-  en: 99d906a362d8e734
-  zh: c8d310919e8dbb4f
+  en: b17cb234d1966d71
+  zh: 7325ce4486a53015
 /deepseek-ai-dsh-app-mcp/use-this-package/run-the-server-process:
   en: 85273d881f6d02b1
   zh: f375677b76de6fb9
@@ -33,11 +33,11 @@
   en: e98a57223d1b870a
   zh: 0a2de1f82c794d54
 /deepseek-ai-dsh-app-mcp/use-this-package/build-the-tools:
-  en: 35b6ff944f845662
-  zh: ea3403d7ae4d1198
+  en: 570bbe48b74f2b83
+  zh: b624d9032cad3057
 /deepseek-ai-dsh-app-mcp/use-this-package/find-the-application:
-  en: 885b3230306b9eb9
-  zh: 225e089ebcfbf9c3
+  en: e8ade0844230d22f
+  zh: 6d362adb20af05c8
 /deepseek-ai-dsh-app-mcp/use-this-package/run-the-worker:
   en: 98c395e457941834
   zh: 6e8620c9a71c508f
@@ -51,11 +51,11 @@
   en: be32a4fd84ca202e
   zh: 32eece08387c7897
 /deepseek-ai-dsh-app-mcp/use-this-package/copy-shipped-files-to-real-paths:
-  en: 5157d7b20b74163c
-  zh: 3f5a6b78dc744994
+  en: cf187c1eccf35a27
+  zh: 34d253e6698dc666
 /deepseek-ai-dsh-app-mcp/understand-the-implementation:
-  en: 49c466f0da155a9c
-  zh: ed48494da6efac7c
+  en: e5f9bc47042105c8
+  zh: 1ed5ddb6f56687b9
 /deepseek-ai-dsh-app-mcp/further-exploration:
   en: 85ecbc0d02201f9b
   zh: f446fd63761ac5bd
@@ -111,8 +111,8 @@
   en: c9ff5f25eab76338
   zh: e5ba6dc4b21859da
 /deepseek-ai-dsh-app-mcp/known-limitations-and-deferred-work:
-  en: 88ee8c6a2f90b233
-  zh: e64f718fcacb7db6
+  en: 47a29566770a3af1
+  zh: 80857c97226cf3dc
 /deepseek-ai-dsh-app-mcp/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: 3bb0c20c93f16f98

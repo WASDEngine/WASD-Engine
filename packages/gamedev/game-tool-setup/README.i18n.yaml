@@ -1,0 +1,52 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/gamedev/game-tool-setup/README.md
+/:
+  en: 42e53326a55b0d97
+  zh: 638cd2b031a942e0
+/deepseek-ai-dsh-game-tool-setup:
+  en: f5a69b99d3960461
+  zh: eaecfa81efacbda1
+/deepseek-ai-dsh-game-tool-setup/summary:
+  en: fcfbd279a48d1a0e
+  zh: 84c767e10c20e8ee
+/deepseek-ai-dsh-game-tool-setup/table-of-contents:
+  en: d152484eb41ac6b4
+  zh: 09388d293f9be9cb
+/deepseek-ai-dsh-game-tool-setup/use-this-package:
+  en: bbff250eba0f1b89
+  zh: 0a618f05cc88ee2b
+/deepseek-ai-dsh-game-tool-setup/use-this-package/default-composition:
+  en: 5cd624fb5c644ccf
+  zh: 0c666c2b4a95d276
+/deepseek-ai-dsh-game-tool-setup/use-this-package/the-tools:
+  en: d31650c315e8e431
+  zh: dc375f2e01c36620
+/deepseek-ai-dsh-game-tool-setup/use-this-package/what-the-window-shows:
+  en: 7d16664dedb38d38
+  zh: 98aed92b88130951
+/deepseek-ai-dsh-game-tool-setup/use-this-package/hand-over-an-installation:
+  en: 0a18a61a4663c369
+  zh: ffa143efae57035b
+/deepseek-ai-dsh-game-tool-setup/use-this-package/remotes:
+  en: e7997ca17b4ffb86
+  zh: c29b0c0e031a4b9e
+/deepseek-ai-dsh-game-tool-setup/understand-the-implementation:
+  en: 43dcac505530e756
+  zh: b7001bad656bf32a
+/deepseek-ai-dsh-game-tool-setup/further-exploration:
+  en: c0e6229ede8c57cd
+  zh: f5366c305af671a0
+/deepseek-ai-dsh-game-tool-setup/model-experience:
+  en: 229c118c5e34920c
+  zh: 0efd3e1e99ce2f47
+/deepseek-ai-dsh-game-tool-setup/model-experience/kv-cache-effect:
+  en: 117ce459c520b764
+  zh: f8f5c64807d96a44
+/deepseek-ai-dsh-game-tool-setup/known-limitations-and-deferred-work:
+  en: b5cc07e35c1118e0
+  zh: 51f3d1a408ee8545
+/deepseek-ai-dsh-game-tool-setup/known-limitations-and-deferred-work/dev-note:
+  en: 4b089b1274d928af
+  zh: 045facf4e66115e6

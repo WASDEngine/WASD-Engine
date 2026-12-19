@@ -12,8 +12,8 @@ import { TestRemote } from '@deepseek-ai/dsh-client-test-runtime'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { GameToolsController, type GameToolsState } from '../src/client/controller.ts'
 import {
-  AMBIENTCG, BLENDER, change, ELEVENLABS, entryId, failed, GAME_ADDONS, GIMP, GODOT, IMAGE_GENERATION, inventory, OTHER,
-  plugins, POLY_HAVEN, SUPERCOLLIDER,
+  AMBIENTCG, BLENDER, change, ELEVENLABS, entryId, failed, GAME_ADDONS, GODOT, IMAGE_GENERATION, inventory, OTHER,
+  plugins, POLY_HAVEN,
 } from './fixtures.client.ts'
 
 function bench() {
@@ -57,10 +57,8 @@ describe('GameToolsController reads', () => {
         { moduleName: BLENDER.moduleName, entry: BLENDER, control: { kind: 'switch' } },
         { moduleName: ELEVENLABS.moduleName, entry: ELEVENLABS, control: { kind: 'switch' } },
         { moduleName: GAME_ADDONS.moduleName, entry: GAME_ADDONS, control: { kind: 'switch' } },
-        { moduleName: GIMP.moduleName, entry: GIMP, control: { kind: 'switch' } },
         { moduleName: IMAGE_GENERATION.moduleName, entry: IMAGE_GENERATION, control: { kind: 'switch' } },
         { moduleName: POLY_HAVEN.moduleName, entry: POLY_HAVEN, control: { kind: 'switch' } },
-        { moduleName: SUPERCOLLIDER.moduleName, entry: SUPERCOLLIDER, control: { kind: 'switch' } },
       ],
     })
     b.controller.changed()
@@ -74,10 +72,10 @@ describe('GameToolsController reads', () => {
     await vi.waitFor(() => { expect(b.state().snapshot).not.toBeNull() })
     const shown = b.state().snapshot
     // A hand edit of the profile patch applies through HMR without a plugin-manager/changed event.
-    b.listPlugins.mockResolvedValue(plugins([BLENDER, GIMP, { ...SUPERCOLLIDER, enabled: false }]))
+    b.listPlugins.mockResolvedValue(plugins([BLENDER, IMAGE_GENERATION, { ...POLY_HAVEN, enabled: false }]))
     b.face.load()
     expect(b.state().snapshot).toBe(shown)
-    const edited = () => b.state().snapshot?.tools.find(tool => tool.moduleName === SUPERCOLLIDER.moduleName)
+    const edited = () => b.state().snapshot?.tools.find(tool => tool.moduleName === POLY_HAVEN.moduleName)
     await vi.waitFor(() => { expect(edited()?.entry?.enabled).toBe(false) })
     expect(b.list).toHaveBeenCalledTimes(2)
   })
@@ -85,7 +83,7 @@ describe('GameToolsController reads', () => {
   it('lists Godot last while its row is off, as the tab\'s switch left it in earlier releases, until the user turns it on again', async () => {
     const b = bench()
     const off = { ...GODOT, enabled: false, fiberPhase: null }
-    b.listPlugins.mockResolvedValueOnce(plugins([off, GIMP]))
+    b.listPlugins.mockResolvedValueOnce(plugins([off, IMAGE_GENERATION]))
     b.face.load()
     await vi.waitFor(() => { expect(b.state().snapshot).not.toBeNull() })
     expect(b.state().snapshot?.tools.at(-1)).toEqual({ moduleName: GODOT.moduleName, entry: off, control: { kind: 'switch' } })
@@ -96,7 +94,7 @@ describe('GameToolsController reads', () => {
 
   it('lists the inventory read-only while the Host manages no profile', async () => {
     const b = bench()
-    b.list.mockResolvedValue(inventory([GIMP], false))
+    b.list.mockResolvedValue(inventory([IMAGE_GENERATION], false))
     b.face.load()
     await vi.waitFor(() => { expect(b.state().snapshot).not.toBeNull() })
     expect(b.listPlugins).not.toHaveBeenCalled()
@@ -107,10 +105,8 @@ describe('GameToolsController reads', () => {
         { moduleName: BLENDER.moduleName, entry: undefined },
         { moduleName: ELEVENLABS.moduleName, entry: undefined },
         { moduleName: GAME_ADDONS.moduleName, entry: undefined },
-        { moduleName: GIMP.moduleName, entry: GIMP },
-        { moduleName: IMAGE_GENERATION.moduleName, entry: undefined },
+        { moduleName: IMAGE_GENERATION.moduleName, entry: IMAGE_GENERATION },
         { moduleName: POLY_HAVEN.moduleName, entry: undefined },
-        { moduleName: SUPERCOLLIDER.moduleName, entry: undefined },
       ],
     })
   })
@@ -118,7 +114,7 @@ describe('GameToolsController reads', () => {
   it('locks a tool the Host cannot switch and leaves a tool the profile does not mount without a control', async () => {
     const b = bench()
     const locked: PluginInfo = {
-      entryId: entryId('gimp-copy'), moduleName: GIMP.moduleName, enabled: true, fiberPhase: 'active', readOnlyReason: 'unaddressable',
+      entryId: entryId('image-generation-copy'), moduleName: IMAGE_GENERATION.moduleName, enabled: true, fiberPhase: 'active', readOnlyReason: 'unaddressable',
     }
     b.listPlugins.mockResolvedValue(plugins([BLENDER, locked]))
     b.face.load()
@@ -128,10 +124,8 @@ describe('GameToolsController reads', () => {
       { moduleName: BLENDER.moduleName, entry: BLENDER, control: { kind: 'switch' } },
       { moduleName: ELEVENLABS.moduleName, entry: undefined },
       { moduleName: GAME_ADDONS.moduleName, entry: undefined },
-      { moduleName: GIMP.moduleName, entry: locked, control: { kind: 'locked', reason: 'unaddressable' } },
-      { moduleName: IMAGE_GENERATION.moduleName, entry: undefined },
+      { moduleName: IMAGE_GENERATION.moduleName, entry: locked, control: { kind: 'locked', reason: 'unaddressable' } },
       { moduleName: POLY_HAVEN.moduleName, entry: undefined },
-      { moduleName: SUPERCOLLIDER.moduleName, entry: undefined },
     ])
   })
 
@@ -170,7 +164,7 @@ describe('GameToolsController reads', () => {
     const slow = deferred<RemoteResult<PluginInventorySnapshot>>()
     b.list.mockReturnValueOnce(slow.promise)
     b.face.load()
-    b.list.mockResolvedValueOnce(inventory([GIMP], false))
+    b.list.mockResolvedValueOnce(inventory([IMAGE_GENERATION], false))
     b.controller.changed()
     await vi.waitFor(() => { expect(b.state().snapshot?.managed).toBe(false) })
     slow.resolve(inventory())
@@ -244,15 +238,15 @@ describe('GameToolsController switch writes', () => {
   ] as const)('publishes what %s leaves to say', async (_case, answer, outcome) => {
     const b = await ready()
     b.setPluginEnabled.mockResolvedValueOnce(answer)
-    b.face.setEnabled(GIMP.entryId, true)
+    b.face.setEnabled(IMAGE_GENERATION.entryId, true)
     await vi.waitFor(() => { expect(b.listPlugins).toHaveBeenCalledTimes(2) })
     const notice = b.state().notice
     if (outcome === null) {
       expect(notice).toBeNull()
       return
     }
-    const gimp = b.state().snapshot?.tools.find(tool => tool.moduleName === GIMP.moduleName)
-    expect(notice).toEqual({ ...outcome, tool: gimp, enabled: true, seq: 1 })
+    const tool = b.state().snapshot?.tools.find(({ moduleName }) => moduleName === IMAGE_GENERATION.moduleName)
+    expect(notice).toEqual({ ...outcome, tool, enabled: true, seq: 1 })
     b.notices.dismissNotice()
     expect(b.state().notice).toBeNull()
   })
@@ -271,29 +265,29 @@ describe('GameToolsController switch writes', () => {
 
   it('keeps the notice of a failed write when another tool\'s write applies after it', async () => {
     const b = await ready()
-    const gimp = deferred<RemoteResult<ChangeResult>>()
+    const images = deferred<RemoteResult<ChangeResult>>()
     const blender = deferred<RemoteResult<ChangeResult>>()
-    b.setPluginEnabled.mockReturnValueOnce(gimp.promise).mockReturnValueOnce(blender.promise)
-    b.face.setEnabled(GIMP.entryId, true)
+    b.setPluginEnabled.mockReturnValueOnce(images.promise).mockReturnValueOnce(blender.promise)
+    b.face.setEnabled(IMAGE_GENERATION.entryId, true)
     b.face.setEnabled(BLENDER.entryId, false)
-    expect(b.state().busy).toEqual([GIMP.entryId, BLENDER.entryId])
-    gimp.resolve(change({ application: 'failed', error: { code: 'operation-error', diagnostic: 'disk full' } }))
+    expect(b.state().busy).toEqual([IMAGE_GENERATION.entryId, BLENDER.entryId])
+    images.resolve(change({ application: 'failed', error: { code: 'operation-error', diagnostic: 'disk full' } }))
     await vi.waitFor(() => { expect(b.state().notice?.kind).toBe('failed') })
     blender.resolve(change())
     await vi.waitFor(() => { expect(b.state().busy).toEqual([]) })
     expect(b.state().notice).toMatchObject({
-      kind: 'failed', message: 'disk full', enabled: true, tool: { moduleName: GIMP.moduleName }, seq: 1,
+      kind: 'failed', message: 'disk full', enabled: true, tool: { moduleName: IMAGE_GENERATION.moduleName }, seq: 1,
     })
   })
 
   it('numbers each notice and clears the last one when the next write starts', async () => {
     const b = await ready()
     b.setPluginEnabled.mockResolvedValue(change({ application: 'overridden' }))
-    b.face.setEnabled(GIMP.entryId, true)
+    b.face.setEnabled(IMAGE_GENERATION.entryId, true)
     await vi.waitFor(() => { expect(b.state().notice?.seq).toBe(1) })
     const second = deferred<RemoteResult<ChangeResult>>()
     b.setPluginEnabled.mockReturnValueOnce(second.promise)
-    b.face.setEnabled(GIMP.entryId, true)
+    b.face.setEnabled(IMAGE_GENERATION.entryId, true)
     expect(b.state().notice).toBeNull()
     second.resolve(change({ application: 'overridden' }))
     await vi.waitFor(() => { expect(b.state().notice?.seq).toBe(2) })

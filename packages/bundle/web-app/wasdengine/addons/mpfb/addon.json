@@ -51,7 +51,7 @@
     "license": "AGPL-3.0-or-later",
     "copyright": "Copyright (C) 2001-2020 MakeHuman Team (www.makehumancommunity.org)"
   },
-  "bundled": true,
+  "toolSetup": "makehuman",
   "verified": {
     "bpy": "5.3.1",
     "date": "2026-12-15"

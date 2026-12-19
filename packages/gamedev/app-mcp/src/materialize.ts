@@ -2,7 +2,7 @@
  * Copies files and folders that packages ship (worker scripts, Godot harness
  * scripts, Blender's model library) to real paths that external applications
  * can open. A packaged Desktop app keeps package files inside `app.asar`, which
- * only Electron's `fs` can read; Blender, GIMP, and Godot need ordinary files.
+ * only Electron's `fs` can read; Blender and Godot need ordinary files.
  *
  * @module
  */

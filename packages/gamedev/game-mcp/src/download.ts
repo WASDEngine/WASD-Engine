@@ -1,14 +1,15 @@
 /**
- * What the downloads of game engines and of their export templates share: a request that runs once more after the
- * network or the server failed it and fails when nothing arrives for too long, files and manifests that are checked
- * against their SHA-256, the rename and removal of files that Windows refuses for a moment because another program,
- * such as a virus scanner, reads them, and the removal of what earlier installs left.
+ * What the downloads of game engines, of their export templates, and of the tools that the app sets up in the
+ * background share: a request that runs once more after the network or the server failed it and fails when nothing
+ * arrives for too long, files and manifests that are checked against their SHA-256, large files whose arrived part
+ * stays for the next attempt, the rename and removal of files that Windows refuses for a moment because another
+ * program, such as a virus scanner, reads them, and the removal of what earlier installs left.
  * @module @deepseek-ai/dsh-game-mcp/src/download
  */
-import { createHash, randomUUID } from 'node:crypto'
-import { createWriteStream } from 'node:fs'
+import { createHash, randomUUID, type Hash } from 'node:crypto'
+import { createReadStream, createWriteStream } from 'node:fs'
 import { readdir, rename, rm, stat } from 'node:fs/promises'
-import { join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { Transform } from 'node:stream'
 import { buffer } from 'node:stream/consumers'
 import { pipeline } from 'node:stream/promises'
@@ -108,6 +109,60 @@ async function* arriving(
   }
 }
 
+/** What one attempt came to: what `receive` returned, or why it failed. */
+type Attempt<T> = { readonly value: T } | {
+  readonly failure: unknown
+  /** Whether another attempt may not meet the failure again. */
+  readonly passing: boolean
+  /** The status of an answer that was no success. */
+  readonly status?: number
+}
+
+/** Request a URL once, with the stall limit of {@link download}. */
+async function attemptOnce<T>(
+  host: DownloadHost, request: DownloadRequest, signal: AbortSignal, receive: (transfer: Transfer) => Promise<T>,
+): Promise<Attempt<T>> {
+  const { what, url } = request
+  // The failures that another attempt may not meet.
+  const passing = new Set<unknown>()
+  const interrupted = (message: string, cause?: unknown): Error => {
+    const error = request.failed(message, { cause })
+    passing.add(error)
+    return error
+  }
+  const stall = new AbortController()
+  const stalled = (): void => {
+    stall.abort(interrupted(`Downloading ${what} from ${url} stalled: nothing arrived for ${DOWNLOAD_STALL_MS / 1000} s.`))
+  }
+  let timer = setTimeout(stalled, DOWNLOAD_STALL_MS)
+  const arrived = (): void => {
+    clearTimeout(timer)
+    timer = setTimeout(stalled, DOWNLOAD_STALL_MS)
+  }
+  const ended = AbortSignal.any([signal, stall.signal])
+  let status: number | undefined
+  try {
+    const response = await host.fetch(url, { headers: { ...request.headers }, signal: ended }).catch((error: unknown) => {
+      throw interrupted(`Cannot reach ${what} at ${url}: ${fetchFailureText(error)}`, error)
+    })
+    arrived()
+    if (!response.ok || response.body === null) {
+      status = response.status
+      await response.body?.cancel()
+      const message = `Downloading ${what} from ${url} failed with HTTP ${status}.`
+      throw status >= 500 || status === 408 || status === 429 ? interrupted(message) : request.failed(message)
+    }
+    const chunks = arriving(response.body, arrived, error => interrupted(`Downloading ${what} from ${url} broke off: ${fetchFailureText(error)}`, error))
+    return { value: await receive({ response, chunks, signal: ended }) }
+  } catch (error) {
+    // What a signal ended reports only that it was aborted; the signal's reason says why.
+    const failure: unknown = ended.aborted ? ended.reason : error
+    return { failure, passing: passing.has(failure), ...status === undefined ? {} : { status } }
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 /**
  * Download from a URL, and once more when the network or the server failed the first attempt: the connection failed or
  * broke off, the server answered that it is busy or broken, or nothing arrived for {@link DOWNLOAD_STALL_MS}. A slow
@@ -122,44 +177,10 @@ async function* arriving(
 export async function download<T>(
   host: DownloadHost, request: DownloadRequest, signal: AbortSignal, receive: (transfer: Transfer) => Promise<T>,
 ): Promise<T> {
-  const { what, url } = request
-  for (let attempt = 1; ; attempt++) {
-    // The failures of this attempt that another one may not meet.
-    const passing = new Set<unknown>()
-    const interrupted = (message: string, cause?: unknown): Error => {
-      const error = request.failed(message, { cause })
-      passing.add(error)
-      return error
-    }
-    const stall = new AbortController()
-    const stalled = (): void => {
-      stall.abort(interrupted(`Downloading ${what} from ${url} stalled: nothing arrived for ${DOWNLOAD_STALL_MS / 1000} s.`))
-    }
-    let timer = setTimeout(stalled, DOWNLOAD_STALL_MS)
-    const arrived = (): void => {
-      clearTimeout(timer)
-      timer = setTimeout(stalled, DOWNLOAD_STALL_MS)
-    }
-    const ended = AbortSignal.any([signal, stall.signal])
-    try {
-      const response = await host.fetch(url, { headers: { ...request.headers }, signal: ended }).catch((error: unknown) => {
-        throw interrupted(`Cannot reach ${what} at ${url}: ${fetchFailureText(error)}`, error)
-      })
-      arrived()
-      if (!response.ok || response.body === null) {
-        await response.body?.cancel()
-        const message = `Downloading ${what} from ${url} failed with HTTP ${response.status}.`
-        throw response.status >= 500 || response.status === 408 || response.status === 429 ? interrupted(message) : request.failed(message)
-      }
-      const chunks = arriving(response.body, arrived, error => interrupted(`Downloading ${what} from ${url} broke off: ${fetchFailureText(error)}`, error))
-      return await receive({ response, chunks, signal: ended })
-    } catch (error) {
-      // What a signal ended reports only that it was aborted; the signal's reason says why.
-      const failure: unknown = ended.aborted ? ended.reason : error
-      if (attempt === ATTEMPTS || !passing.has(failure)) throw failure
-    } finally {
-      clearTimeout(timer)
-    }
+  for (let count = 1; ; count++) {
+    const attempt = await attemptOnce(host, request, signal, receive)
+    if ('value' in attempt) return attempt.value
+    if (count === ATTEMPTS || !attempt.passing) throw attempt.failure
     await host.wait(RETRY_MS, signal)
   }
 }
@@ -202,8 +223,58 @@ export async function downloadManifest(host: DownloadHost, request: CheckedReque
   }
 }
 
+/** A download whose size is known too. */
+export type SizedRequest = CheckedRequest & {
+  /** The bytes that the file must have. */
+  readonly bytes: number
+}
+
+/** The part of a file that arrived, as it is on the disk. */
+interface Arrived {
+  /** SHA-256 of the part so far. */
+  digest: Hash
+  /** Bytes of the part. */
+  size: number
+}
+
 /**
- * Download a file whose size and SHA-256 a manifest declares; both are checked while it arrives.
+ * Write the bytes of one attempt to a file while checking that they stay within the declared size.
+ * @param transfer - the attempt.
+ * @param request - what to download, and its size.
+ * @param file - absolute path of the file.
+ * @param part - what the file holds already, after which the bytes go; it grows as they arrive.
+ * @param received - told the bytes of the file so far.
+ */
+async function save(
+  { chunks, signal }: Transfer, request: SizedRequest, file: string, part: Arrived, received: (bytes: number) => void,
+): Promise<void> {
+  const { what, url, bytes } = request
+  received(part.size)
+  const check = new Transform({
+    transform(chunk: Buffer, _encoding, callback) {
+      part.size += chunk.length
+      if (part.size > bytes) {
+        callback(request.damaged(`${sentenceStart(what)} from ${url} is larger than the ${bytes} bytes it must have.`))
+        return
+      }
+      part.digest.update(chunk)
+      received(part.size)
+      callback(null, chunk)
+    },
+  })
+  const flags = part.size === 0 ? 'w' : 'a'
+  await pipeline(chunks, check, createWriteStream(file, { mode: 0o600, flags }), { signal })
+}
+
+/** How a file that arrived differs from what the request asks for, or undefined when it does not. */
+function difference({ what, url, bytes, sha256 }: SizedRequest, { digest, size }: Arrived): string | undefined {
+  const name = `${sentenceStart(what)} from ${url}`
+  if (size !== bytes) return `${name} has ${size} bytes instead of ${bytes}.`
+  return digest.digest('hex') === sha256 ? undefined : `${name} does not have the SHA-256 that it must have.`
+}
+
+/**
+ * Download a file whose size and SHA-256 are known, as from a manifest; both are checked while it arrives.
  * @param host - HTTP client and waits.
  * @param request - what to download, and its size.
  * @param destination - absolute path that receives the file. A second attempt writes over what the first one received.
@@ -213,31 +284,195 @@ export async function downloadManifest(host: DownloadHost, request: CheckedReque
  * @throws the request's errors: `failed` for the network or the server, `damaged` for another size or SHA-256.
  */
 export async function downloadFile(
-  host: DownloadHost, request: CheckedRequest & { readonly bytes: number }, destination: string, signal: AbortSignal,
-  received: (bytes: number) => void,
+  host: DownloadHost, request: SizedRequest, destination: string, signal: AbortSignal, received: (bytes: number) => void,
 ): Promise<void> {
-  const { what, bytes, sha256 } = request
-  const name = `${sentenceStart(what)} download`
-  await download(host, request, signal, async ({ chunks, signal: ended }) => {
-    const digest = createHash('sha256')
-    let size = 0
-    received(size)
-    const check = new Transform({
-      transform(chunk: Buffer, _encoding, callback) {
-        size += chunk.length
-        if (size > bytes) {
-          callback(request.damaged(`${name} is larger than the ${bytes} bytes its manifest declares.`))
-          return
-        }
-        digest.update(chunk)
-        received(size)
-        callback(null, chunk)
-      },
-    })
-    await pipeline(chunks, check, createWriteStream(destination, { mode: 0o600 }), { signal: ended })
-    if (size !== bytes) throw request.damaged(`${name} has ${size} bytes; its manifest declares ${bytes}.`)
-    if (digest.digest('hex') !== sha256) throw request.damaged(`${name} does not match the SHA-256 its manifest declares.`)
+  await download(host, request, signal, async (transfer) => {
+    const part: Arrived = { digest: createHash('sha256'), size: 0 }
+    await save(transfer, request, destination, part, received)
+    const damage = difference(request, part)
+    if (damage !== undefined) throw request.damaged(damage)
   })
+}
+
+/** Name ending of a file that holds what arrived of a download by {@link downloadKept}. */
+const PARTIAL_SUFFIX = '.part'
+
+/** The file that holds what this process has of a download: the number in its name tells the process that writes it. */
+function partOf(destination: string): string {
+  return `${destination}.${process.pid}${PARTIAL_SUFFIX}`
+}
+
+/**
+ * Longest time in which a running download writes nothing to its part: it waits that long for an answer, before another
+ * attempt, and while it reads what it has.
+ */
+const SILENT_PART_MS = DOWNLOAD_STALL_MS + 30_000
+
+/**
+ * Whether no other process continues the part of a download: the process that wrote it ended, or wrote nothing for
+ * longer than a running download does, as when another program has its number by now.
+ */
+async function isAbandoned(path: string): Promise<boolean> {
+  const pid = Number(/\.(\d+)\.part$/u.exec(path)?.[1])
+  try {
+    process.kill(pid, 0)
+  } catch (error) {
+    // EPERM: another user's process has the number, and the part's age decides.
+    if ((error as NodeJS.ErrnoException).code === 'ESRCH') return true
+  }
+  return Date.now() - (await stat(path)).mtimeMs > SILENT_PART_MS
+}
+
+/** The parts of one folder's downloads that no other process continues, those of this process left out, with their sizes. */
+async function abandonedParts(folder: string): Promise<{ readonly name: string; readonly path: string; readonly size: number }[]> {
+  const parts = []
+  for (const name of await readdir(folder)) {
+    if (!/\.\d+\.part$/u.test(name) || name.endsWith(`.${process.pid}${PARTIAL_SUFFIX}`)) continue
+    const path = join(folder, name)
+    try {
+      if (await isAbandoned(path)) parts.push({ name, path, size: (await stat(path)).size })
+    } catch (error) {
+      // ENOENT: another process took it over, or completed the file, meanwhile.
+      void error
+    }
+  }
+  return parts
+}
+
+/** Give this process the longest part of a file that another process left, unless its own is longer. */
+async function takeOverPart(host: DownloadHost, destination: string, signal: AbortSignal): Promise<void> {
+  const prefix = `${basename(destination)}.`
+  const left = (await abandonedParts(dirname(destination))).filter(({ name }) => name.startsWith(prefix))
+  const longest = left.sort((one, other) => other.size - one.size)[0]
+  const own = partOf(destination)
+  if (longest === undefined || longest.size <= (await keptPart(own)).size) return
+  try {
+    await renameHeld(host, longest.path, own, signal)
+  } catch (error) {
+    signal.throwIfAborted()
+    // Another process took it over first, or holds it: this download goes on with what it has itself.
+    void error
+  }
+}
+
+/** What earlier attempts kept of a file; a missing file is an empty part. */
+async function keptPart(partial: string): Promise<Arrived> {
+  const part: Arrived = { digest: createHash('sha256'), size: 0 }
+  try {
+    for await (const chunk of createReadStream(partial) as AsyncIterable<Buffer>) {
+      part.digest.update(chunk)
+      part.size += chunk.length
+    }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+  }
+  return part
+}
+
+/** Where in the file the bytes of an answer start: 0 from a server that sends the whole file, and NaN when a part does not say. */
+function firstByte({ status, headers }: Response): number {
+  return status === 206 ? Number(/^bytes (\d+)-/u.exec(headers.get('content-range') ?? '')?.[1]) : 0
+}
+
+/** The status of a server whose file ends before the requested part. */
+const RANGE_NOT_SATISFIABLE = 416
+
+/**
+ * Download a large file whose size and SHA-256 are known, unless it is there, so that a connection that
+ * breaks off, a cancellation, or the end of the app loses nothing: what arrived stays in a `.part` file beside the
+ * destination, and the next attempts of this call and later calls, also of another process, request only the rest.
+ * Attempts that bring new bytes may be many; the call fails once two in a row brought none. A part that cannot become
+ * the file is deleted, and the download then starts over once from the first byte. Processes that download the
+ * same file at the same time each write a part of their own; within a process, the caller runs one call per destination.
+ * @param host - HTTP client, waits, and renames.
+ * @param request - what to download, and its size.
+ * @param destination - absolute path of the file, in a folder that exists; only the complete, checked file takes it.
+ * @param signal - cancellation, whose reason the call then rejects with.
+ * @param received - told the bytes that the file has so far, those of earlier calls included.
+ * @returns once the destination holds the file.
+ * @throws the request's errors: `failed` for the network or the server, `damaged` for another size or SHA-256.
+ */
+export async function downloadKept(
+  host: DownloadHost, request: SizedRequest, destination: string, signal: AbortSignal, received: (bytes: number) => void,
+): Promise<void> {
+  if (difference(request, await keptPart(destination)) === undefined) {
+    received(request.bytes)
+    return
+  }
+  await takeOverPart(host, destination, signal)
+  const partial = partOf(destination)
+  // The most bytes that the file had since its last start from the first byte.
+  let furthest = 0
+  // Attempts in a row that brought no new byte.
+  let fruitless = 0
+  let restarted = false
+  for (;;) {
+    const part = await keptPart(partial)
+    furthest = Math.max(furthest, part.size)
+    // The bytes that the file had from earlier answers; none once an answer begins at the first byte.
+    let kept = part.size
+    let unusable: unknown
+    if (part.size < request.bytes) {
+      const rest = part.size === 0 ? request : { ...request, headers: { ...request.headers, range: `bytes=${part.size}-` } }
+      const attempt = await attemptOnce(host, rest, signal, async (transfer) => {
+        const first = firstByte(transfer.response)
+        if (first === 0) {
+          kept = 0
+          part.digest = createHash('sha256')
+          part.size = 0
+        } else if (first !== part.size) {
+          unusable = request.failed(`Downloading ${request.what} from ${request.url} failed: the server sent another part than the one after byte ${part.size}.`)
+          throw unusable
+        }
+        await save(transfer, request, partial, part, received)
+      })
+      if ('failure' in attempt) {
+        if (attempt.status === RANGE_NOT_SATISFIABLE || part.size > request.bytes) unusable = attempt.failure
+        if (unusable === undefined) {
+          fruitless = part.size > furthest ? 0 : fruitless + 1
+          if (!attempt.passing || fruitless === ATTEMPTS) throw attempt.failure
+          furthest = Math.max(furthest, part.size)
+          await host.wait(RETRY_MS, signal)
+          continue
+        }
+      }
+    } else {
+      received(part.size)
+    }
+    if (unusable === undefined) {
+      const damage = difference(request, part)
+      if (damage === undefined) {
+        await renameHeld(host, partial, destination, signal)
+        return
+      }
+      unusable = request.damaged(damage)
+    }
+    // Windows refuses to delete a file for a moment after its last write.
+    await rm(partial, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 })
+    if (kept === 0 || restarted) throw unusable
+    restarted = true
+    furthest = 0
+  }
+}
+
+/**
+ * Delete the parts of files that nothing needs any more, which downloads by {@link downloadKept} left in a folder when
+ * their process ended, as far as the system lets it.
+ * @param folder - the absolute folder of the downloads; a missing one is fine.
+ * @param needed - whether a file of a name is still wanted, so that a later download continues its part.
+ */
+export async function removeAbandonedParts(folder: string, needed: (name: string) => boolean): Promise<void> {
+  let parts
+  try {
+    parts = await abandonedParts(folder)
+  } catch (error) {
+    // ENOENT before the first download; a folder that cannot be read fails the next download, which says why.
+    void error
+    return
+  }
+  for (const { name, path } of parts) {
+    if (!needed(name.replace(/\.\d+\.part$/u, ''))) await removeUnneeded(path)
+  }
 }
 
 /** The error codes with which Windows refuses to rename a file or folder while another program holds a file of it. */

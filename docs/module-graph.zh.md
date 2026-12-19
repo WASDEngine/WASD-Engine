@@ -408,7 +408,7 @@ flowchart TD
     pkg_game_audio["game-audio"]
     pkg_game_engines["game-engines"]
     pkg_game_mcp["game-mcp"]
-    pkg_gimp["gimp"]
+    pkg_game_tool_setup["game-tool-setup"]
     pkg_git_runtime["git-runtime"]
     pkg_godot["godot"]
     pkg_godot_protocol["godot-protocol"]
@@ -417,7 +417,6 @@ flowchart TD
     pkg_new_game_guidance["new-game-guidance"]
     pkg_polyhaven["polyhaven"]
     pkg_project_history["project-history"]
-    pkg_supercollider["supercollider"]
     pkg_todo_continuation["todo-continuation"]
     pkg_unreal["unreal"]
     pkg_wasd_plugins["wasd-plugins"]
@@ -1754,8 +1753,6 @@ flowchart TD
   pkg_blender --> pkg_mcp_manager
   pkg_game_assets --> pkg_subagent
   pkg_game_assets --> pkg_tools
-  pkg_gimp --> pkg_mcp_manager
-  pkg_supercollider --> pkg_mcp_manager
   pkg_sdk_protocol --> pkg_commands
   pkg_sdk_protocol --> pkg_llm
   pkg_sdk_protocol --> pkg_session
@@ -2022,6 +2019,7 @@ flowchart TD
 | [`client-ui-game-mcp`](../packages/gamedev/ui-game-mcp) | `gamedev` | — |
 | [`client-ui-game-tools`](../packages/gamedev/ui-game-tools) | `gamedev` | — |
 | [`game-engines`](../packages/gamedev/game-engines) | `gamedev` | — |
+| [`game-tool-setup`](../packages/gamedev/game-tool-setup) | `gamedev` | — |
 | [`git-runtime`](../packages/gamedev/git-runtime) | `gamedev` | — |
 | [`godot-protocol`](../packages/gamedev/godot-protocol) | `gamedev` | — |
 | [`host-directory-picker`](../packages/host/directory-picker) | `host` | — |
@@ -2321,8 +2319,6 @@ flowchart TD
 | [`app-mcp`](../packages/gamedev/app-mcp) | `gamedev` | [`mcp-manager`](../packages/mcp/mcp-manager) |
 | [`blender`](../packages/gamedev/blender) | `gamedev` | [`mcp-manager`](../packages/mcp/mcp-manager) |
 | [`game-assets`](../packages/gamedev/game-assets) | `gamedev` | [`subagent`](../packages/subagent/subagent), [`tools`](../packages/core/tools) |
-| [`gimp`](../packages/gamedev/gimp) | `gamedev` | [`mcp-manager`](../packages/mcp/mcp-manager) |
-| [`supercollider`](../packages/gamedev/supercollider) | `gamedev` | [`mcp-manager`](../packages/mcp/mcp-manager) |
 | [`sdk-protocol`](../packages/sdk/protocol) | `sdk` | [`commands`](../packages/interaction/commands), [`llm`](../packages/llm/llm), [`session`](../packages/core/session), [`subagent`](../packages/subagent/subagent), [`user-questions`](../packages/interaction/user-questions) |
 | [`agent-team`](../packages/team/agent-team) | `team` | [`agent`](../packages/core/agent), [`llm`](../packages/llm/llm), [`session`](../packages/core/session), [`session-persistence`](../packages/session/session-persistence), [`session-projection`](../packages/session/session-projection), [`subagent`](../packages/subagent/subagent), [`typert-protocol`](../packages/typert/protocol) |
 | [`workflow-ptc`](../packages/workflow/workflow-ptc) | `workflow` | [`agent`](../packages/core/agent), [`llm`](../packages/llm/llm), [`ptc-runtime`](../packages/ptc-runtime/ptc-runtime), [`sandbox`](../packages/sandbox/sandbox), [`sandbox-policy`](../packages/sandbox/sandbox-policy), [`session`](../packages/core/session), [`subagent`](../packages/subagent/subagent), [`tools`](../packages/core/tools), [`workflow`](../packages/workflow/workflow), [`working-directory`](../packages/session/working-directory) |

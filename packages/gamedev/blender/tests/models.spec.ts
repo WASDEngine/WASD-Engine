@@ -137,7 +137,7 @@ function harness(
       }
       try {
         return await read({
-          script: call.script, runtime: 'the bpy module that WASD Engine ships', resultsDir: root, parallel: Math.min(4, call.runs.length),
+          script: call.script, runtime: 'WASD Engine\'s bpy module', resultsDir: root, parallel: Math.min(4, call.runs.length),
           durationMs: 1000, notes, runs, output: 'Blender 5.2.3 (hash 1e2b4a) Read prefs: BLENDER OUTPUT', omittedLines: 0,
         })
       } finally {
@@ -1043,7 +1043,7 @@ describe('through the script runs', () => {
   /** The server's script runs, with `maxScripts` places, running the Node stand-in of the driver. */
   function scriptRuns(log: string, maxScripts: number): BlenderScripts {
     const options: BlenderServerOptions = {
-      dataRoot, backend: 'auto', bpyVersion: '5.2.3', pythonVersion: '3.13', uvPath: '', blenderPath: '', startupTimeoutMs: 30_000, firstStartupTimeoutMs: 180_000,
+      dataRoot, backend: 'auto', bpyVersion: '5.2.3', runtimeVersion: '5.2.3-wasd.1', pythonVersion: '3.13', uvPath: '', blenderPath: '', startupTimeoutMs: 30_000, firstStartupTimeoutMs: 180_000,
       requestTimeoutMs: 600_000, toolCallTimeoutMs: 900_000, graceMs: 3000, maxLogBytes: 65_536, maxWorkers: 4, workerMemoryBytes: 0,
       workerCores: 0, minAvailableMemoryBytes: 0, workerIdleTimeoutMs: 600_000, workerReclaimIdleMs: 120_000, addonStore: '', maxScripts,
       scriptMemoryBytes: 0, scriptCores: 0, keptScriptResults: 20, scriptLogBytes: 1024 * 1024, executePreviewEdge: 512,
@@ -1051,7 +1051,7 @@ describe('through the script runs', () => {
     }
     const machine: MachineResources = { totalMemoryBytes: 16 * GiB, cores: 8, availableMemoryBytes: () => 8 * GiB }
     const launch: ScriptLaunch = {
-      backend: 'bpy', shipped: true, repair: '', argv: [process.execPath, FAKE_BUILD], env: { PATH: process.env.PATH ?? '', FAKE_BUILD_LOG: log }, notes: [],
+      backend: 'bpy', own: true, repair: '', argv: [process.execPath, FAKE_BUILD], env: { PATH: process.env.PATH ?? '', FAKE_BUILD_LOG: log }, notes: [],
       loadMs: 0, loaded: () => {},
     }
     return new BlenderScripts(options, { launch: async () => launch, machine })

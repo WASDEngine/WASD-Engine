@@ -18,21 +18,21 @@ import { en } from '../src/client/locales.ts'
 import {
   PluginsGameToolsTab, type PluginsGameToolsTabInjected, type PluginsGameToolsTabProps,
 } from '../src/client/PluginsGameToolsTab.tsx'
-import { BLENDER, change, entryId, GIMP, inventory, plugins, SUPERCOLLIDER } from './fixtures.client.ts'
+import { BLENDER, change, entryId, IMAGE_GENERATION, inventory, plugins, POLY_HAVEN } from './fixtures.client.ts'
 
 afterEach(cleanup)
 
 const LOCKED: PluginInfo = {
-  entryId: entryId('supercollider'), moduleName: SUPERCOLLIDER.moduleName, enabled: true, fiberPhase: 'active', readOnlyReason: 'unaddressable',
-  meta: { title: 'SuperCollider' },
+  entryId: entryId('polyhaven'), moduleName: POLY_HAVEN.moduleName, enabled: true, fiberPhase: 'active', readOnlyReason: 'unaddressable',
+  meta: { title: 'Poly Haven' },
 }
 
 const MANAGED: GameToolsSnapshot = {
   managed: true,
   tools: [
     { moduleName: BLENDER.moduleName, entry: BLENDER, control: { kind: 'switch' } },
-    { moduleName: GIMP.moduleName, entry: GIMP, control: { kind: 'switch' } },
-    { moduleName: SUPERCOLLIDER.moduleName, entry: LOCKED, control: { kind: 'locked', reason: 'unaddressable' } },
+    { moduleName: IMAGE_GENERATION.moduleName, entry: IMAGE_GENERATION, control: { kind: 'switch' } },
+    { moduleName: POLY_HAVEN.moduleName, entry: LOCKED, control: { kind: 'locked', reason: 'unaddressable' } },
   ],
 }
 
@@ -94,23 +94,23 @@ describe('PluginsGameToolsTab switches', () => {
   it('switches each tool the Host can switch to the state it asks for', () => {
     const t = tab({ snapshot: MANAGED })
     const blender = screen.getByRole('switch', { name: 'Enable Blender' })
-    const gimp = screen.getByRole('switch', { name: 'Enable GIMP' })
+    const images = screen.getByRole('switch', { name: 'Enable Nano Banana' })
     expect(blender.getAttribute('aria-checked')).toBe('true')
-    expect(gimp.getAttribute('aria-checked')).toBe('false')
+    expect(images.getAttribute('aria-checked')).toBe('false')
     fireEvent.click(blender)
-    fireEvent.click(gimp)
-    expect(t.setEnabled.mock.calls).toEqual([[BLENDER.entryId, false], [GIMP.entryId, true]])
+    fireEvent.click(images)
+    expect(t.setEnabled.mock.calls).toEqual([[BLENDER.entryId, false], [IMAGE_GENERATION.entryId, true]])
   })
 
   it('locks a switch the Host refuses, with its reason as hover text', () => {
     tab({ snapshot: MANAGED })
-    const locked = screen.getByRole('switch', { name: 'Enable SuperCollider' })
+    const locked = screen.getByRole('switch', { name: 'Enable Poly Haven' })
     expect(locked.hasAttribute('disabled')).toBe(true)
     expect(locked.getAttribute('title')).toBe(en.lockedUnaddressable)
   })
 
   it('offers no switch for a tool the profile does not mount', () => {
-    tab({ snapshot: { managed: true, tools: [MANAGED.tools[0]!, { moduleName: GIMP.moduleName, entry: undefined }] } })
+    tab({ snapshot: { managed: true, tools: [MANAGED.tools[0]!, { moduleName: IMAGE_GENERATION.moduleName, entry: undefined }] } })
     const absent = screen.getAllByRole('listitem')[1]!
     expect(within(absent).getByText(en.absentTag)).toBeTruthy()
     expect(within(absent).queryByRole('switch')).toBeNull()
@@ -122,7 +122,7 @@ describe('PluginsGameToolsTab switches', () => {
     expect(blender.hasAttribute('disabled')).toBe(true)
     const card = screen.getAllByRole('listitem')[0]!
     expect(within(card).getByRole('status').textContent).toBe('Applying the change to Blender')
-    expect(screen.getByRole('switch', { name: 'Enable GIMP' }).hasAttribute('disabled')).toBe(false)
+    expect(screen.getByRole('switch', { name: 'Enable Nano Banana' }).hasAttribute('disabled')).toBe(false)
     act(() => { t.store.set({ ...t.store.getSnapshot(), busy: [] }) })
     expect(within(card).getByRole('status').textContent).toBe('')
   })
@@ -143,14 +143,14 @@ describe('PluginsGameToolsTab switches', () => {
   it('leaves the focus where it moved during the write, and takes none for a switch flipped without it', () => {
     const t = tab({ snapshot: MANAGED })
     const blender = screen.getByRole('switch', { name: 'Enable Blender' })
-    const gimp = screen.getByRole('switch', { name: 'Enable GIMP' })
+    const images = screen.getByRole('switch', { name: 'Enable Nano Banana' })
     blender.focus()
     fireEvent.click(blender)
     act(() => { t.store.set({ ...t.store.getSnapshot(), busy: [BLENDER.entryId] }) })
-    gimp.focus()
+    images.focus()
     act(() => { t.store.set({ ...t.store.getSnapshot(), busy: [] }) })
-    expect(document.activeElement).toBe(gimp)
-    gimp.blur()
+    expect(document.activeElement).toBe(images)
+    images.blur()
     fireEvent.click(blender)
     act(() => { t.store.set({ ...t.store.getSnapshot(), busy: [BLENDER.entryId] }) })
     act(() => { t.store.set({ ...t.store.getSnapshot(), busy: [] }) })
@@ -178,9 +178,9 @@ describe('PluginsGameToolsTab over its controller', () => {
     } as GameToolsNoticeToastProps
     render(<GameToolsNoticeToast {...toastProps} />)
     const view = render(<PluginsGameToolsTab {...tabProps} />)
-    fireEvent.click(await screen.findByRole('switch', { name: 'Enable GIMP' }))
-    expect(setPluginEnabled).toHaveBeenCalledWith(GIMP.entryId, true)
-    const text = 'Restart WASD Engine to apply the change to GIMP. The change reaches modules WASD Engine itself loaded.'
+    fireEvent.click(await screen.findByRole('switch', { name: 'Enable Nano Banana' }))
+    expect(setPluginEnabled).toHaveBeenCalledWith(IMAGE_GENERATION.entryId, true)
+    const text = 'Restart WASD Engine to apply the change to Nano Banana. The change reaches modules WASD Engine itself loaded.'
     expect((await screen.findByRole('alert')).textContent).toBe(text)
     await vi.waitFor(() => { expect(listPlugins).toHaveBeenCalledTimes(2) })
     view.unmount()

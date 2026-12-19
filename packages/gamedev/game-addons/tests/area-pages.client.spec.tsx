@@ -279,8 +279,8 @@ it('shows the Your games section with every slide in a row, each with its frame 
   expect(links[1]?.querySelector('img')).toBeNull()
   expect(read).toHaveBeenCalledOnce()
 
-  // Audio's tools, then the Gameplay notes, which name their add-ons.
-  expect(within(slide('audio')).getAllByRole('link').map(link => link.textContent)).toEqual(['ElevenLabs', 'SuperCollider'])
+  // Audio's tool, then the Gameplay notes, which name their add-ons.
+  expect(within(slide('audio')).getAllByRole('link').map(link => link.textContent)).toEqual(['ElevenLabs'])
   const notes = within(slide('gameplay')).getByRole('list', { name: t('areas.callouts', { title: en['areas.gameplay.title'] }) })
   expect(within(notes).getAllByRole('listitem').map(item => item.textContent)).toEqual([
     `${en['areas.gameplay.quests']}with Title godot-state-charts`, `${en['areas.gameplay.people']}with Title beehave`,

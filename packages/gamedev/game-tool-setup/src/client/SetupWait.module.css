@@ -1,0 +1,21 @@
+/* Under the running call's row or its group's title: in line with the words there, past the icon. */
+.wait {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin: 4px 0 2px 22px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: var(--dsh-content-font-size-secondary, 13px);
+  line-height: calc(18px + var(--dsh-content-font-delta, 0px));
+}
+
+.bar {
+  flex: none;
+  width: 120px;
+}
+
+.percent {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}

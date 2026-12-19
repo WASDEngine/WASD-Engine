@@ -31,6 +31,8 @@ it('exports the library runtime and no plugin', () => {
     'findTar',
     'firstExecutable',
     'formatBytes',
+    'installRuntimeArchive',
+    'installedRuntimeDirectory',
     'listFolderFiles',
     'lowMemoryMessage',
     'materializePayload',
@@ -43,7 +45,7 @@ it('exports the library runtime and no plugin', () => {
     'nodeShippedRuntimeHost',
     'parseAppServerOptions',
     'processLimit',
-    'readPackedRuntime',
+    'readInstalledRuntime',
     'readShippedRuntime',
     'registerAppMcpPlugin',
     'registerAppMcpServer',
@@ -56,12 +58,9 @@ it('exports the library runtime and no plugin', () => {
     'sessionOf',
     'shippedRuntimeRoot',
     'signalProcessGroup',
-    'unpackPackedRuntime',
     'unpackedFolder',
-    'unpackedRuntimeDirectory',
     'untilTurn',
     'withSetupNotes',
-    'workerParams',
   ])
   expect('default' in AppMcp).toBe(false)
   expect('apply' in AppMcp).toBe(false)

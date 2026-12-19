@@ -3,8 +3,8 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/gamedev/game-audio/README.md
 /:
-  en: 6888e81498211d53
-  zh: fd32d18e1e9f8e0b
+  en: 4770de11863ff86f
+  zh: 7293944a70fe6f66
 /deepseek-ai-dsh-game-audio:
   en: bfb2c91d83c59d37
   zh: d553c97bac76d092
@@ -24,14 +24,14 @@
   en: 59c40cdb2bb233eb
   zh: e1de105d62809aec
 /deepseek-ai-dsh-game-audio/use-this-package/the-audio-module:
-  en: 45679efce9d3cf57
-  zh: 1479e87dc11eee33
+  en: c2aa0d3261274a29
+  zh: c171914d5b26f9ad
 /deepseek-ai-dsh-game-audio/understand-the-implementation:
   en: 3ee7e09905505995
   zh: 26f793f9c17dd94a
 /deepseek-ai-dsh-game-audio/further-exploration:
-  en: 9a5d664327576012
-  zh: 4e6b39bad1097a0f
+  en: 8ecc691fd0c62444
+  zh: e83be1dd2558780e
 /deepseek-ai-dsh-game-audio/model-experience:
   en: 215e7ba838619b7b
   zh: a311da3843709f90
@@ -63,5 +63,5 @@
   en: 1d5103821b2f38fb
   zh: 663b184aa37ed582
 /deepseek-ai-dsh-game-audio/known-limitations-and-deferred-work/dev-note:
-  en: efd19b35c660d017
-  zh: 98ea794ce5ccf934
+  en: eae38c6532c011a3
+  zh: c993270fe98e7daa

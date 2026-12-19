@@ -46,7 +46,7 @@
     "source": "https://opengameart.org/sites/default/files/ual2.png",
     "license": "CC0-1.0"
   },
-  "bundled": true,
+  "toolSetup": "animations",
   "verified": {
     "godot": "4.8",
     "date": "2026-12-10"

@@ -626,6 +626,13 @@ const SERVICE_ROLES: ServiceRole[] = [
     note: 'Holds which game engines the user builds games with, Godot, Unreal Engine, or both, installs each chosen engine through the plugin that provides it, tells the engine plugins whose tools agents get, and serves the introduction\'s engine step and the row in Settings.',
   },
   {
+    key: 'toolSetup',
+    pkg: 'game-tool-setup',
+    title: 'Download and installation of WASD Engine\'s tools',
+    mode: 'service',
+    note: 'Downloads and installs, one after another, the tools that plugins register, such as Blender and MakeHuman, once a Desktop window shows them, tells how far each one and the chosen game engines are, and serves the set-up\'s line in the introduction, its row and list in the sidebar, and its line under a waiting tool call in the chat.',
+  },
+  {
     key: 'devlog',
     pkg: 'devlog',
     title: 'Devlog: entries, clips, and devlog videos',

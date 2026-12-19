@@ -139,6 +139,19 @@
   .actions .secondaryButton:hover:not(:disabled) { background: var(--sign-in-secondary-hover); }
 }
 
+/* The introduction's line on work that goes on meanwhile (wasdengine-onboarding-status.ts), under the buttons. Words alone
+   take the height of words over a bar, so the dialog, which the window centers, keeps its button in place. */
+.status {
+  box-sizing: border-box;
+  align-self: center;
+  width: max-content;
+  min-width: 240px;
+  max-width: calc(100% - 72px);
+  min-height: 30px;
+  margin: 4px 0 44px;
+  font-family: var(--dsw-font-family-brand);
+}
+
 .spinner { flex: none; animation: spin 1s linear infinite; }
 
 .primaryButton:has(.spinner) { opacity: 1; }

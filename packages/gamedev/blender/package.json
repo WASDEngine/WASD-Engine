@@ -55,6 +55,7 @@
     "@deepseek-ai/cordis": "workspace:~",
     "@deepseek-ai/dsh-deepseek-account": "workspace:*",
     "@deepseek-ai/dsh-game-mcp": "workspace:*",
+    "@deepseek-ai/dsh-game-tool-setup": "workspace:*",
     "@deepseek-ai/dsh-mcp-manager": "workspace:*",
     "@modelcontextprotocol/client": "2.3.1"
   }

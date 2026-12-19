@@ -207,7 +207,8 @@ describe('WASD Engine\'s own build of Unreal Engine', () => {
     const files = published()
     files.set('https://example.test/unreal/part-2.tar.xz', 'other bytes!')
     const { own, root } = await installer(files)
-    await expect(own.install(SOURCE, () => undefined, going)).rejects.toThrow('Unreal Engine download')
+    await expect(own.install(SOURCE, () => undefined, going)).rejects
+      .toThrow(`Unreal Engine from https://example.test/unreal/part-2.tar.xz has 12 bytes instead of ${String(PARTS[1]!.length)}.`)
     expect((await readdir(root)).filter(name => !name.startsWith('.part-'))).toEqual([])
   })
 

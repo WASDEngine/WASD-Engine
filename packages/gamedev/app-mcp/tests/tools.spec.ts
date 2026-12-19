@@ -1,12 +1,12 @@
 /**
- * The tool helpers: reply validation, typed declarations, request parameters,
- * setup notes, file sizes, and the shared `execute_python` tool's schema,
- * worker request, and result text.
+ * The tool helpers: reply validation, typed declarations, setup notes, file
+ * sizes, and the shared `execute_python` tool's schema, worker request, and
+ * result text.
  */
 import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
 import {
-  WorkerReplyError, defineAppTool, executePythonTool, formatBytes, replyParser, withSetupNotes, workerParams, type AppToolDependencies,
+  WorkerReplyError, defineAppTool, executePythonTool, formatBytes, replyParser, withSetupNotes, type AppToolDependencies,
 } from '../src/tools.ts'
 import type { JsonObject, JsonValue } from '../src/types.ts'
 
@@ -51,14 +51,12 @@ describe('replyParser', () => {
   })
 })
 
-describe('defineAppTool and workerParams', () => {
-  it('keeps the declaration and passes only the given arguments', async () => {
+describe('defineAppTool', () => {
+  it('keeps the declaration', async () => {
     const declared = { name: 'echo', afterLostState: 'run' as const, description: 'Echo the text.', input: { text: z.string() }, run: async (args: { text: string }) => ({ text: args.text }) }
     const tool = defineAppTool(declared)
     expect(tool).toBe(declared)
     await expect(tool.run({ text: 'hi' }, signal)).resolves.toEqual({ text: 'hi' })
-    expect(workerParams({ image: 1, layer: undefined, name: 'tile', list: [1, 'a'], none: null })).toEqual({ image: 1, name: 'tile', list: [1, 'a'], none: null })
-    expect(workerParams({})).toEqual({})
   })
 })
 

@@ -3,16 +3,19 @@
  * the Desktop introduction and later in Settings, and each chosen engine installs then. Engine plugins register through
  * {@link GameEngines.provide} how their engine is installed, and ask {@link GameEngines.offers} whether agents get its
  * tools. The choice is the `engines` setting of this plugin's profile entry. A chosen engine that is missing installs
- * at once, and again at each start of the Host until it is there.
+ * at once, and again at each start of the Host until it is there. The set-up of WASD Engine's tools, `toolSetup`, shows
+ * how far the chosen engines are beside the other tools.
  * @module @deepseek-ai/dsh-game-engines
  */
 import type { Context, Volatile } from '@deepseek-ai/cordis'
 // Type-only: the Loader's `loader/volatile-update` event and `fiber.entry`, and `ctx.settings`.
 import type {} from '@deepseek-ai/cordis-plugin-loader'
 import type {} from '@deepseek-ai/dsh-settings'
+import type {} from '@deepseek-ai/dsh-game-tool-setup'
 import { stateChanges } from '@deepseek-ai/dsh-game-mcp/kit'
 import z from '@deepseek-ai/schemastery'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
+import { engineSetup } from './setup.ts'
 import type { GameEngineId, GameEnginesView, GameEngineView } from './types.ts'
 
 export type * from './types.ts'
@@ -125,6 +128,20 @@ export default class GameEngines extends TypertRemoteService {
     super(ctx, 'gameEngines', { namespace: 'gameEngines' })
     this.entryId = ctx.fiber.entry?.options.id
     ctx.effect(() => () => { this.lifetime.abort(new Error('The game engines plugin stopped.')) }, 'game-engines: lifetime')
+    ctx.inject(['toolSetup'], (inner) => {
+      for (const id of ENGINE_IDS) {
+        const installation = engineSetup({
+          view: async signal => await this.setupView(id, signal),
+          install: async signal => await this.installEngine(id, signal),
+          watch: (listener) => {
+            this.watchers.add(listener)
+            return () => { this.watchers.delete(listener) }
+          },
+        })
+        // The names of each engine's tools start with the engine.
+        inner.effect(() => inner.toolSetup.provide({ id, installation, calls: { prefix: `${id}_` } }), `game-engines: tool set-up of ${id}`)
+      }
+    })
     ctx.on('loader/volatile-update', (paths) => {
       if (!paths.some(path => path[0] === ENGINES_FIELD)) return
       this.changed()
@@ -239,6 +256,17 @@ export default class GameEngines extends TypertRemoteService {
   private async view(signal: AbortSignal): Promise<GameEnginesView> {
     const providers = ENGINE_IDS.flatMap(id => this.providers.get(id) ?? [])
     return { chosen: this.chosen() ?? null, engines: await Promise.all(providers.map(async provider => await look(provider, signal))) }
+  }
+
+  /**
+   * The engine as the set-up of WASD Engine's tools shows it: only while agents get its tools, and before the user chose
+   * only once an agent's call installs it.
+   */
+  private async setupView(id: GameEngineId, signal: AbortSignal): Promise<GameEngineView | undefined> {
+    const provider = this.providers.get(id)
+    if (provider === undefined || !this.offers(id)) return undefined
+    const view = await look(provider, signal)
+    return view.state === 'missing' && this.chosen() === undefined ? undefined : view
   }
 
   private changed(): void {

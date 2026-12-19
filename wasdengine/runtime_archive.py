@@ -2,7 +2,7 @@
 """What the runtime scripts of WASD Engine's game tools share: runtime.json and manifest.json, their archives, and
 installing, merging, and verifying them.
 
-Each tool's ``runtime.py`` (``libgodot``, ``supercollider``, ``gimp``, ``blender``) describes itself with a
+Each tool's ``runtime.py`` (such as ``libgodot`` and ``blender``) describes itself with a
 :class:`Tool` and binds these functions to it; its own commands, its runtime.json fields, and the files it stages stay
 in its script. Standard library only, Python 3.8 or newer, as the scripts themselves; a script adds this folder to
 ``sys.path``, since ``python -I`` leaves its own folder off.
@@ -70,9 +70,9 @@ Record = Dict[str, Any]
 class Tool:
     """What sets one tool's runtime apart.
 
-    @param name: the archives' and releases' name, such as gimp in gimp-<version>-<key>.tar.gz.
-    @param upstream: the field of runtime.json and manifest.json that names the tool's own version, such as gimp.
-    @param label: that version's name in messages, such as GIMP.
+    @param name: the archives' and releases' name, such as blender in blender-<version>-<key>.tar.gz.
+    @param upstream: the field of runtime.json and manifest.json that names the tool's own version, such as blender.
+    @param label: that version's name in messages, such as Blender.
     @param upstream_pattern: what that version may be.
     @param runtime_file_max_bytes: the most bytes runtime.json may take in an archive.
     @param parse_runtime: the tool's runtime.json parser.

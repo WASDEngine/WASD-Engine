@@ -60,14 +60,11 @@ function images(result: CallResult): Array<{ readonly data: string; readonly mim
 }
 
 describe('the ElevenLabs tools over WASD Engine\'s MCP server', () => {
-  it('lists the six tools, the voice search marked read-only, files named by absolute path, a clone needing consent, and its place before SuperCollider', async () => {
+  it('lists the six tools, the voice search marked read-only, files named by absolute path, and a clone needing consent', async () => {
     const { client } = await connected()
     expect(client.getInstructions()).not.toContain(MCP_INSTRUCTIONS)
     expect(MCP_INSTRUCTIONS).toContain(CONSENT_STATEMENT)
-    expect(client.getInstructions()).toContain('\n- elevenlabs: Make voices, sound effects, and music, many sounds in one call, and clone the user\'s own voices. '
-      + 'Prefer it to SuperCollider.\n')
-    expect(MCP_INSTRUCTIONS).toContain('Prefer it to SuperCollider for every sound effect and piece of music, and use SuperCollider only when the user '
-      + 'asks for it or ElevenLabs cannot make a sound.')
+    expect(client.getInstructions()).toContain('\n- elevenlabs: Make voices, sound effects, and music, many sounds in one call, and clone the user\'s own voices.\n')
     expect(MCP_INSTRUCTIONS).toContain('Every file is named by an absolute path, such as <game project>/audio/voices/guard_halt.mp3, or by a path '
       + 'relative to a set\'s absolute folder, and no tool overwrites a file unless replace is true.')
     const tools = (await client.listTools()).tools.filter(tool => tool.name.startsWith('elevenlabs_'))

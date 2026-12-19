@@ -1,24 +1,32 @@
 /**
  * Headless Blender tools for the agent. The Host plugin registers the `wasd_blender` MCP server with
  * the MCP server manager; the server process (`worker.ts`) starts a Session's Blender worker on its first
- * tool call, and runs `run_script`, `build_models`, and `edit_video` in Blender processes of their own. Activation
- * never downloads, installs, or starts Blender. With `modelUploads`, the plugin uploads each model that `build_models`
- * builds, with its script, .blend file, and picture, to the WASD Engine site the app is signed in to, for its account
+ * tool call, and runs `run_script`, `build_models`, and `edit_video` in Blender processes of their own. On a computer
+ * that its release has a build for, the plugin downloads WASD Engine's bpy runtime (`runtime.ts`): when the app sets up
+ * its tools (`toolSetup`), or on the first call that needs it, and calls wait for the download. Activation downloads,
+ * installs, and starts nothing. With `modelUploads`, the plugin uploads each model that `build_models` builds, with its
+ * script, .blend file, and picture, to the WASD Engine site the app is signed in to, for its account
  * (`model-uploads.ts`); nothing goes while signed out.
  *
  * Function plugin: named exports `name`, `inject`, `Config`, and `apply`.
  */
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
-import { AGENT_IMAGE_MAX_EDGE, AppMcpConfig, TOOL_CALL_RESERVE_MS, registerAppMcpPlugin } from '@deepseek-ai/dsh-app-mcp'
+import { AGENT_IMAGE_MAX_EDGE, AppMcpConfig, TOOL_CALL_RESERVE_MS, registerAppMcpPlugin, shippedRuntimeRoot } from '@deepseek-ai/dsh-app-mcp'
+import { isDownloadUrl, nodeDownloadHost } from '@deepseek-ai/dsh-game-mcp/kit'
 import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
 import type {} from '@deepseek-ai/dsh-deepseek-account'
 import type {} from '@deepseek-ai/dsh-mcp-manager'
-import { BPY_VERSION_PATTERN, MIN_MODEL_TIMEOUT_MS, MIN_SHEET_PIXELS, PYTHON_VERSION_PATTERN } from './environment.ts'
+import type { Installation } from '@deepseek-ai/dsh-game-tool-setup'
+import {
+  BPY_VERSION_PATTERN, MIN_MODEL_TIMEOUT_MS, MIN_SHEET_PIXELS, nodeBlenderSetupHost, PYTHON_VERSION_PATTERN, RUNTIME_VERSION_PATTERN,
+} from './environment.ts'
 import { BLENDER_GAME_MCP_DESCRIPTION, BLENDER_INSTRUCTIONS, BLENDER_SERVER_NAME } from './instructions.ts'
 import { WASD_MODEL_REFERENCE } from './model-reference.ts'
 import { MODEL_UPLOADS_FOLDER, ModelMakers, ModelUploader, signInAccess } from './model-uploads.ts'
+import { bpyRuntime, waitForBlender } from './runtime.ts'
 import type { BlenderBackend } from './types.ts'
 
 export type { BlenderBackend, BlenderServerOptions } from './types.ts'
@@ -32,20 +40,31 @@ export const inject = ['mcpManager']
 /** Deployment configuration of the Blender tools. */
 export interface Config extends AppMcpConfig {
   /**
-   * Absolute directory for the bpy environment, managed Python, the runtime that the Windows Desktop app unpacks,
-   * previews, renders, and the worker script copy.
+   * Absolute directory for the bpy runtime that the plugin downloads, uv's bpy environment and Python, previews,
+   * renders, and the worker script copy.
    */
   dataRoot: string
   /**
-   * `auto` uses the bpy module that the Desktop app ships, then the one uv installs, then an installed Blender; `bpy`
-   * uses only the bpy module and `app` only an installed Blender.
+   * `auto` uses WASD Engine's bpy runtime, then the bpy module that uv installs, then an installed Blender; `bpy` uses
+   * only the bpy module and `app` only an installed Blender.
    */
   backend: BlenderBackend
   /**
-   * bpy package version: the bpy module that the Desktop app ships runs only when it is this version, and uv installs
+   * bpy package version: WASD Engine's bpy runtime is downloaded and runs only when it has this version, and uv installs
    * this version into the managed environment.
    */
   bpyVersion: string
+  /** Version of WASD Engine's bpy runtime, which starts with the version of its bpy module. */
+  runtimeVersion: string
+  /** Release manifest of the bpy runtime. */
+  runtimeManifestUrl: string
+  /** SHA-256 the release manifest must have, which pins every archive it lists; empty for a manifest served without a pin. */
+  runtimeManifestSha256: string
+  /**
+   * The computers that the release has a build for, each named by its Node.js platform and architecture, such as
+   * `darwin-arm64`; any other one uses uv or an installed Blender. Change it together with `runtimeVersion`.
+   */
+  runtimePlatforms: string[]
   /** Python minor version of the managed environment; it must match the bpy release. */
   pythonVersion: string
   /** Absolute uv executable; empty searches PATH and the uv installers' default locations. */
@@ -56,8 +75,8 @@ export interface Config extends AppMcpConfig {
   startupTimeoutMs: number
   /**
    * Budget for a Blender worker start to become ready until a start or script run has loaded the same runtime in the
-   * server, such as the first start after the Desktop app unpacked the bpy runtime or uv installed it, whose new files
-   * the computer may scan as they first load; such a start waits the longer of this and `startupTimeoutMs`, and each
+   * server, such as the first start after the bpy runtime was installed, whose new files the computer may scan as they
+   * first load; such a start waits the longer of this and `startupTimeoutMs`, and each
    * script run gets the difference beyond its time limit.
    */
   firstStartupTimeoutMs: number
@@ -146,6 +165,10 @@ export const Config: z<Partial<Config>, Config> = z.object({
   dataRoot: z.string().min(1).required(),
   backend: z.union(['auto', 'bpy', 'app']).default('auto'),
   bpyVersion: z.string().pattern(BPY_VERSION_PATTERN).default('5.3.1'),
+  runtimeVersion: z.string().pattern(RUNTIME_VERSION_PATTERN).default('5.3.1-wasd.1'),
+  runtimeManifestUrl: z.string().default('https://github.com/WASDEngine/WASD-Engine/releases/download/blender-5.3.1-wasd.1/manifest.json'),
+  runtimeManifestSha256: z.string().pattern(/^(?:[0-9a-f]{64})?$/u).default('217e91216fe01908fda4f6b359b7a3f5c48ce73b412f6e60cb1b300137bc37b7'),
+  runtimePlatforms: z.array(z.string().pattern(/^[a-z0-9]+-[a-z0-9]+$/u)).default(['darwin-arm64', 'win32-x64']),
   pythonVersion: z.string().pattern(PYTHON_VERSION_PATTERN).default('3.13'),
   uvPath: z.string().default(''),
   blenderPath: z.string().default(''),
@@ -219,11 +242,26 @@ function uploadModels(ctx: Context, config: Config, makers: ModelMakers): void {
 }
 
 /**
- * Register the Blender MCP server for this plugin's lifetime, and upload the models that `build_models` builds.
+ * Offer the installation of the bpy runtime to the app's set-up of its tools, and end it when the plugin stops.
+ * @param ctx - plugin context.
+ * @param runtime - the installation.
+ */
+function setUpRuntime(ctx: Context, runtime: Installation): void {
+  ctx.effect(() => async () => { await runtime.dispose() }, 'blender: bpy runtime')
+  ctx.inject(['toolSetup'], (inner) => {
+    inner.effect(() => inner.toolSetup.provide({
+      id: 'blender', installation: runtime, calls: { prefix: `mcp__${BLENDER_SERVER_NAME}__` },
+    }), 'blender: tool set-up')
+  })
+}
+
+/**
+ * Register the Blender MCP server for this plugin's lifetime, whose calls wait for the bpy runtime, and upload the
+ * models that `build_models` builds.
  * @param ctx - plugin context with the MCP server manager.
  * @param config - validated configuration.
- * @throws Error when dataRoot, uvPath, blenderPath, or addonStore is not absolute, or when `modelTimeoutMs` is more
- *   than one tool call may take; the errors of `registerAppMcpPlugin`.
+ * @throws Error when dataRoot, uvPath, blenderPath, or addonStore is not absolute, when `runtimeManifestUrl` is no
+ *   https URL, or when `modelTimeoutMs` is more than one tool call may take; the errors of `registerAppMcpPlugin`.
  */
 export function apply(ctx: Context, config: Config): void {
   const callMs = config.toolCallTimeoutMs - TOOL_CALL_RESERVE_MS
@@ -231,14 +269,20 @@ export function apply(ctx: Context, config: Config): void {
     throw new Error(`Blender plugin: modelTimeoutMs (${String(config.modelTimeoutMs)}) must be at most toolCallTimeoutMs less `
       + `${String(TOOL_CALL_RESERVE_MS)} (${String(callMs)}), the time that one build_models call may take`)
   }
+  if (!isDownloadUrl(config.runtimeManifestUrl)) {
+    throw new Error(`Blender plugin: runtimeManifestUrl must be an https URL, got ${JSON.stringify(config.runtimeManifestUrl)}`)
+  }
   const makers = new ModelMakers()
+  const setup = nodeBlenderSetupHost(config.maxLogBytes)
+  const bundledRoot = shippedRuntimeRoot(fileURLToPath(new URL('..', import.meta.url)))
+  const runtime = bpyRuntime(config, bundledRoot, { setup, downloads: nodeDownloadHost })
   registerAppMcpPlugin(ctx, config, {
     app: 'Blender',
     serverName: BLENDER_SERVER_NAME,
     module: import.meta.url,
     paths: ['uvPath', 'blenderPath', 'addonStore'],
     options: [
-      'backend', 'bpyVersion', 'pythonVersion', 'uvPath', 'blenderPath', 'startupTimeoutMs', 'firstStartupTimeoutMs', 'addonStore',
+      'backend', 'bpyVersion', 'runtimeVersion', 'pythonVersion', 'uvPath', 'blenderPath', 'startupTimeoutMs', 'firstStartupTimeoutMs', 'addonStore',
       'maxScripts', 'scriptMemoryBytes', 'scriptCores', 'keptScriptResults', 'scriptLogBytes', 'executePreviewEdge',
       'executePreviewMaxEdge', 'modelTimeoutMs', 'modelPictureEdge', 'sheetMaxPixels', 'modelUploads',
     ],
@@ -250,7 +294,9 @@ export function apply(ctx: Context, config: Config): void {
       // instructions alone (worker.ts).
       instructions: `${BLENDER_INSTRUCTIONS}\n\n${WASD_MODEL_REFERENCE}`,
     },
+    ready: async (signal) => { await waitForBlender(runtime, config, setup, signal) },
     ...config.modelUploads ? { makers: { tools: ['build_models'], called: (call) => { makers.called(call) } } } : {},
   })
+  setUpRuntime(ctx, runtime)
   uploadModels(ctx, config, makers)
 }

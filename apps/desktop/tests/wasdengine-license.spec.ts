@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest'
 const ROOT = new URL('../../../', import.meta.url)
 /** SHA-256 of https://www.gnu.org/licenses/gpl-3.0.txt. */
 const GPL_3_0_SHA256 = '3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986'
-const GAME_TOOL_PACKAGES = ['app-mcp', 'blender', 'gimp', 'godot', 'supercollider', 'ui-game-tools']
+const GAME_TOOL_PACKAGES = ['app-mcp', 'blender', 'godot', 'ui-game-tools']
 
 /**
  * Read the `license` field of a package manifest.

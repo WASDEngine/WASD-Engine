@@ -27,7 +27,7 @@ export const FAILURE_CODES = [
   'MCP_TIMEOUT',
   'MCP_SERVER_UNAVAILABLE',
   'MCP_REQUEST_FAILED',
-  // The application workers of the Blender, GIMP, and SuperCollider servers, and a computer low on memory.
+  // The application workers of the Blender server, and a computer low on memory.
   'WORKER_START_FAILED',
   'WORKER_EXITED',
   'WORKER_TIMEOUT',

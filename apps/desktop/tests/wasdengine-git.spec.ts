@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { localMacOSPackageEnvironment } from '../scripts/desktop-package-environment.mjs'
 import { applyWasdengineGit, GIT_ASAR_UNPACK } from '../scripts/wasdengine-builder-config.mjs'
 import { GIT_MANIFEST_URL, GIT_RUNTIME, stageGitRuntime } from '../scripts/wasdengine-git.ts'
-import { WASDENGINE_PINNED_RUNTIMES } from '../scripts/wasdengine-runtime-signing.ts'
+import { WASDENGINE_PINNED_RUNTIMES } from '../scripts/wasdengine-runtime-pins.ts'
 
 const posix = process.platform === 'win32' ? describe.skip : describe
 const TARGET = { platform: 'darwin', arch: 'arm64' }
@@ -158,7 +158,7 @@ posix('Git staging', () => {
     const out = await release()
     await expect(stageGitRuntime(join(root, 'empty'), TARGET, { WASD_GIT_DIR: out })).rejects.toThrow('has no @deepseek-ai/dsh-git-runtime package')
     await expect(stageGitRuntime(await dshTree(), TARGET, { WASD_GIT_DIR: join(root, 'none') })).rejects.toThrow('cannot read the Git manifest')
-    await writeFile(join(out, 'manifest.json'), JSON.stringify({ format: 1, version: '9.9-test', gimp: '3.2.8', artifacts: {} }))
+    await writeFile(join(out, 'manifest.json'), JSON.stringify({ format: 1, version: '9.9-test', blender: '5.3.1', artifacts: {} }))
     await expect(stageGitRuntime(await dshTree(), TARGET, { WASD_GIT_DIR: out })).rejects.toThrow('is not a format 1 runtime manifest')
   })
 })
@@ -193,7 +193,8 @@ describe('Git packaging hooks', () => {
     if (GIT_RUNTIME.manifestSha256 !== '') {
       expect(GIT_RUNTIME.manifestSha256).toMatch(/^[0-9a-f]{64}$/u)
       const staging = prepare.indexOf("'runtime:git', () => stageGitRuntime(DSH_OUTPUT_ROOT, target)")
-      expect(staging).toBeGreaterThan(prepare.indexOf("'runtime:blender'"))
+      expect(staging).toBeGreaterThan(prepare.indexOf("'runtime:materialize-modules'"))
+      expect(staging).toBeLessThan(prepare.indexOf("'runtime:downloaded-tools'"))
       expect(staging).toBeLessThan(prepare.indexOf("'runtime:wasdengine-pins'"))
       expect(staging).toBeLessThan(prepare.indexOf("'sign:dsh-native'"))
     }

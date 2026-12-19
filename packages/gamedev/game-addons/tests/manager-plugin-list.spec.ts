@@ -29,7 +29,7 @@ async function setup(list: string): Promise<{ readonly manager: GameAddonManager
   dir = await scratch('plugin-list')
   const manager = new GameAddonManager({
     catalog: await loadCatalog(await writeCatalog(dir.root)),
-    downloads: { cacheDir: join(dir.root, 'archives'), fetch: fakeDownloads().fetch },
+    downloads: { cacheDir: join(dir.root, 'archives'), host: fakeDownloads() },
     blenderStore: join(dir.root, 'store'),
     assetsDir: join(dir.root, 'assets'),
     importProject: () => Promise.resolve({ issues: [] }),

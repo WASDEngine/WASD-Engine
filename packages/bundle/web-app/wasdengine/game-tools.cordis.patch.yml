@@ -1,16 +1,17 @@
-# WASDEngine fork: the ambientCG, Blender, ElevenLabs, GIMP, Nano Banana image generation, Poly Haven, and
-# SuperCollider game tools and the game add-ons, on in every Web and Desktop profile, the Game tools tabs of Settings
-# and the Plugins page that list them, the game engines Godot and Unreal Engine, and the MCP server through which other
-# agents on this computer use them (wasdengine/FORK.md). Each application row starts without its application installed
-# and reports setup steps through its tools; `ambientcg` and `polyhaven` need no installation and make no request until
-# their first tool call, and `elevenlabs` and `image-generation` make their audio and images through the WASDEngine API
-# origin (the same expression as deepseek-account's inferenceOrigin in
+# WASDEngine fork: the ambientCG, Blender, ElevenLabs, Nano Banana image generation, and Poly Haven game tools and the
+# game add-ons, on in every Web and Desktop profile, the Game tools tabs of Settings and the Plugins page that list
+# them, the game engines Godot and Unreal Engine, and the MCP server through which other agents on this computer use
+# them (wasdengine/FORK.md). Each application row starts without its application installed and reports setup steps
+# through its tools; `ambientcg` and `polyhaven` need no installation and make no request until their first tool call,
+# and `elevenlabs` and `image-generation` make their audio and images through the WASDEngine API origin (the same
+# expression as deepseek-account's inferenceOrigin in
 # packages/bundle/base/wasdengine/gateway.cordis.patch.yml), which charges them to the signed-in account;
 # `image-generation` keeps under `dataRoot`, for 7 days, the images as generated of the images it changed and the
 # pictures of sets outside game projects.
 # `game-addons` reads the add-on catalog shipped beside this file in `addons/`, serves the bundled `game-look` and
 # `game-ui` skills as guides that go with it (`guides`),
-# downloads an add-on only when one is installed, and keeps its archives under `dataRoot`; Blender add-ons unpack into
+# downloads an add-on when one is installed, and the ones of WASD Engine's own tools in their set-up (`game-tool-setup`), and
+# keeps its archives under `dataRoot`; Blender add-ons unpack into
 # `blenderStore`, which the `blender` row's `addonStore` names for its workers. A profile patch turns a row off with
 # `- id: <row>` and `disabled: true`, which the Plugins
 # page's Game tools tab writes. `ui-game-tools` mounts the tabs' browser half. `game-mcp` listens on
@@ -53,15 +54,18 @@
 # compiles WASD Engine's own plugin for it under `dataRoot`; on a Mac without that engine and Xcode, it downloads WASD
 # Engine's own build of Unreal Engine there once the user accepted Epic's license. It runs its games through the `godot`
 # row, whose Game tab shows them, so turning that row off turns both engines off.
+# `game-tool-setup` installs what the app does not ship while the user goes through the introduction, plays, and builds:
+# Blender, the chosen game engines, and the add-ons that make and move people, MakeHuman and the animation libraries,
+# each of which its own row downloads. It shows how far they are in the introduction, at the foot of the left Sidebar,
+# and, under the steps that wait for one, in the Chat. With `background`, which the Desktop profile alone sets, what is
+# missing installs once a window opens; otherwise a tool installs when a call needs it.
 # `godot` reads its `webCheckCommand` from `WASD_WEB_CHECK_COMMAND`, which the Desktop app sets for its Host to the
 # command that starts the app's Web check mode; without it, as in the Web profile, Web checks are off.
-# `workerMemoryBytes` and `workerCores` of the `blender`, `gimp`, and `supercollider` rows size each application's
-# workers by what one holds, in place of app-mcp's 8 GiB and 4 logical processors for every application: measured with
-# the runtimes the Desktop app ships, a Blender worker holds 0.3 to 0.5 GiB while it builds and previews a small scene
-# and 2 to 4 GiB with a scene of a million faces or a Cycles render, a GIMP worker 0.6 to 0.9 GiB with 1024-pixel
-# images and up to 3 GiB with 4096-pixel ones, and a SuperCollider worker, sclang with its bridge and scsynth, about
-# 0.3 GiB, each on one logical processor apart from renders and filters. Each start still needs `minAvailableMemoryBytes`
-# available, which turns a start away on a computer that is short of memory.
+# `workerMemoryBytes` and `workerCores` of the `blender` row size Blender's workers by what one holds, in place of
+# app-mcp's 8 GiB and 4 logical processors for every application: measured with WASD Engine's own build of Blender, a
+# Blender worker holds 0.3 to 0.5 GiB while it builds and previews a small scene and 2 to 4 GiB with a scene of a
+# million faces or a Cycles render, on one logical processor apart from renders. Each start still needs
+# `minAvailableMemoryBytes` available, which turns a start away on a computer that is short of memory.
 - insert:
     - id: ambientcg
       name: '@deepseek-ai/dsh-ambientcg'
@@ -87,12 +91,6 @@
         # with the game_addons guide action.
         guides: !!js >-
           ['game-look', 'game-ui'].map(name => process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@deepseek-ai/dsh-web-app/package.json')), 'wasdengine', 'skills', name, 'SKILL.md'))
-    - id: gimp
-      name: '@deepseek-ai/dsh-gimp'
-      config:
-        dataRoot: !!js dshHomePath('gimp')
-        workerMemoryBytes: !!js 1024 ** 3
-        workerCores: 1
     - id: game-engines
       name: '@deepseek-ai/dsh-game-engines'
     - id: godot
@@ -113,12 +111,6 @@
         dataRoot: !!js dshHomePath('image-generation')
     - id: polyhaven
       name: '@deepseek-ai/dsh-polyhaven'
-    - id: supercollider
-      name: '@deepseek-ai/dsh-supercollider'
-      config:
-        dataRoot: !!js dshHomePath('supercollider')
-        workerMemoryBytes: !!js 1024 ** 3
-        workerCores: 1
     - id: ui-game-tools
       name: '@deepseek-ai/dsh-client-ui-game-tools'
     - id: ui-game-assets
@@ -156,6 +148,10 @@
           * Run and play the demo yourself and fix anything that looks or plays wrong before you finish
     - id: ui-game-mcp
       name: '@deepseek-ai/dsh-client-ui-game-mcp'
+    - id: game-tool-setup
+      name: '@deepseek-ai/dsh-game-tool-setup'
+      config:
+        background: !!js "ctx.get('profileContext')?.name === 'desktop'"
     - id: wasd-plugins
       name: '@deepseek-ai/dsh-wasd-plugins'
       config:
