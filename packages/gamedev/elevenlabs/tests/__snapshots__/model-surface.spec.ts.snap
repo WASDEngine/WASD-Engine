@@ -123,11 +123,11 @@ exports[`pins the six declarations for a Session and for connected agents > conn
     "name": "elevenlabs_speech",
   },
   {
-    "description": "Make sound effects with ElevenLabs SFX v3 and save them as .wav files, best for effects, or .mp3. Make every sound of a set in one call: put each sound in items and the words they share in style. The tool makes 2 at a time, cuts the silence at both ends of each .wav, sets every .wav to one loudness, and returns one table of length, loudness, peak, and hits with one picture of the waveforms, so never send one call per sound and do not call audio_review for each file. For a single sound, pass prompt and path. Describe the sound itself, such as "sword strikes a wooden shield", "8-bit coin pickup", "footsteps on gravel", or "rain on a tin roof". Set duration_seconds for a fixed length, and loop for ambience and hums that repeat without a seam. Make a sound again only when the table or picture shows the wrong sound: the same call with those items, better prompts, and replace: true.",
+    "description": "Make sound effects with Stable Audio 3 Medium or ElevenLabs SFX v3 and save them as .wav files, best for effects, or .mp3. Make every sound of a set in one call: put each sound in items and the words they share in style. The tool makes 4 at a time, cuts the silence at both ends of each .wav, sets every .wav to one loudness, and returns one table of length, loudness, peak, and hits with one picture of the waveforms, so never send one call per sound and do not call audio_review for each file. For a single sound, pass prompt and path. Describe each sound in a full phrase, since a bare name such as "campfire crackling" comes out thin: what makes it and of what material, what happens, and its character, such as "heavy steel sword striking a metal shield with a ringing clang", "retro arcade coin pickup, two quick high notes", or "campfire burning steadily, gentle crackles and pops over a low warm rumble"; say in style how close it is and in what space. Set duration_seconds for every sound, about as long as it lasts, and loop for ambience and hums that repeat without a seam. Make a sound again only when the table or picture shows the wrong sound: the same call with those items, better prompts, and replace: true.",
     "inputSchema": {
       "properties": {
         "duration_seconds": {
-          "description": "Length from 0.5 to 30 seconds. Default: ElevenLabs chooses.",
+          "description": "Length from 0.5 to 30 seconds; set it for every sound. Default: ElevenLabs makes the sound and chooses.",
           "type": "number",
         },
         "folder": {
@@ -153,7 +153,7 @@ exports[`pins the six declarations for a Session and for connected agents > conn
                 "type": "string",
               },
               "prompt": {
-                "description": "What this sound is.",
+                "description": "What this sound is, in a full phrase: source, material, what happens, and character.",
                 "type": "string",
               },
               "prompt_influence": {
@@ -185,7 +185,7 @@ exports[`pins the six declarations for a Session and for connected agents > conn
           "type": "string",
         },
         "prompt_influence": {
-          "description": "From 0 (freer) to 1 (closer to the prompt). Default: 0.3.",
+          "description": "From 0 (freer) to 1 (closer to the prompt), for sounds ElevenLabs makes. Default: 0.3.",
           "type": "number",
         },
         "replace": {
@@ -418,12 +418,12 @@ exports[`pins the six declarations for a Session and for connected agents > sess
     },
   },
   {
-    "description": "Make sound effects with ElevenLabs SFX v3 and save them as .wav files, best for effects, or .mp3. Make every sound of a set in one call: put each sound in items and the words they share in style. The tool makes 2 at a time, cuts the silence at both ends of each .wav, sets every .wav to one loudness, and returns one table of length, loudness, peak, and hits with one picture of the waveforms, so never send one call per sound and do not call audio_review for each file. For a single sound, pass prompt and path. Describe the sound itself, such as "sword strikes a wooden shield", "8-bit coin pickup", "footsteps on gravel", or "rain on a tin roof". Set duration_seconds for a fixed length, and loop for ambience and hums that repeat without a seam. Make a sound again only when the table or picture shows the wrong sound: the same call with those items, better prompts, and replace: true.",
+    "description": "Make sound effects with Stable Audio 3 Medium or ElevenLabs SFX v3 and save them as .wav files, best for effects, or .mp3. Make every sound of a set in one call: put each sound in items and the words they share in style. The tool makes 4 at a time, cuts the silence at both ends of each .wav, sets every .wav to one loudness, and returns one table of length, loudness, peak, and hits with one picture of the waveforms, so never send one call per sound and do not call audio_review for each file. For a single sound, pass prompt and path. Describe each sound in a full phrase, since a bare name such as "campfire crackling" comes out thin: what makes it and of what material, what happens, and its character, such as "heavy steel sword striking a metal shield with a ringing clang", "retro arcade coin pickup, two quick high notes", or "campfire burning steadily, gentle crackles and pops over a low warm rumble"; say in style how close it is and in what space. Set duration_seconds for every sound, about as long as it lasts, and loop for ambience and hums that repeat without a seam. Make a sound again only when the table or picture shows the wrong sound: the same call with those items, better prompts, and replace: true.",
     "name": "elevenlabs_sound_effect",
     "parameters": {
       "properties": {
         "duration_seconds": {
-          "description": "Length from 0.5 to 30 seconds. Default: ElevenLabs chooses.",
+          "description": "Length from 0.5 to 30 seconds; set it for every sound. Default: ElevenLabs makes the sound and chooses.",
           "type": "number",
         },
         "folder": {
@@ -449,7 +449,7 @@ exports[`pins the six declarations for a Session and for connected agents > sess
                 "type": "string",
               },
               "prompt": {
-                "description": "What this sound is.",
+                "description": "What this sound is, in a full phrase: source, material, what happens, and character.",
                 "type": "string",
               },
               "prompt_influence": {
@@ -481,7 +481,7 @@ exports[`pins the six declarations for a Session and for connected agents > sess
           "type": "string",
         },
         "prompt_influence": {
-          "description": "From 0 (freer) to 1 (closer to the prompt). Default: 0.3.",
+          "description": "From 0 (freer) to 1 (closer to the prompt), for sounds ElevenLabs makes. Default: 0.3.",
           "type": "number",
         },
         "replace": {

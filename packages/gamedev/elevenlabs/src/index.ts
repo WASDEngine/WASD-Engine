@@ -88,7 +88,7 @@ export const Config: z<Partial<Config>, Config> = z.object({
   musicTimeoutMs: z.natural().min(1).max(MAX_TIMER_DELAY_MS - FINISH_MARGIN_MS).default(660_000),
   batchTimeoutMs: z.natural().min(1).max(MAX_TIMER_DELAY_MS).default(600_000),
   maxItems: z.natural().min(1).default(64),
-  maxConcurrent: z.natural().min(1).default(2),
+  maxConcurrent: z.natural().min(1).default(4),
   busyRetries: z.natural().default(5),
   busyWaitMs: z.natural().max(MAX_TIMER_DELAY_MS).default(120_000),
   defaultLoudness: z.number().min(LOUDNESS_RANGE[0]).max(LOUDNESS_RANGE[1]).default(-20),
