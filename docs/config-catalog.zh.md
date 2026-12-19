@@ -639,26 +639,37 @@ export type Config = LocalConfig
 
 - `inject`: `mcpManager`
 - `refs`: [`AppMcpConfig`](../packages/gamedev/app-mcp/src/index.ts)
-- `source`: [`packages/gamedev/blender/src/index.ts:33`](../packages/gamedev/blender/src/index.ts)
+- `source`: [`packages/gamedev/blender/src/index.ts:41`](../packages/gamedev/blender/src/index.ts)
 
 ```ts config-catalog
 /** Deployment configuration of the Blender tools. */
 export interface Config extends AppMcpConfig {
   /**
-   * Absolute directory for the bpy environment, managed Python, the runtime that the Windows Desktop app unpacks,
-   * previews, renders, and the worker script copy.
+   * Absolute directory for the bpy runtime that the plugin downloads, uv's bpy environment and Python, previews,
+   * renders, and the worker script copy.
    */
   dataRoot: string
   /**
-   * `auto` uses the bpy module that the Desktop app ships, then the one uv installs, then an installed Blender; `bpy`
-   * uses only the bpy module and `app` only an installed Blender.
+   * `auto` uses WASD Engine's bpy runtime, then the bpy module that uv installs, then an installed Blender; `bpy` uses
+   * only the bpy module and `app` only an installed Blender.
    */
   backend: BlenderBackend
   /**
-   * bpy package version: the bpy module that the Desktop app ships runs only when it is this version, and uv installs
+   * bpy package version: WASD Engine's bpy runtime is downloaded and runs only when it has this version, and uv installs
    * this version into the managed environment.
    */
   bpyVersion: string
+  /** Version of WASD Engine's bpy runtime, which starts with the version of its bpy module. */
+  runtimeVersion: string
+  /** Release manifest of the bpy runtime. */
+  runtimeManifestUrl: string
+  /** SHA-256 the release manifest must have, which pins every archive it lists; empty for a manifest served without a pin. */
+  runtimeManifestSha256: string
+  /**
+   * The computers that the release has a build for, each named by its Node.js platform and architecture, such as
+   * `darwin-arm64`; any other one uses uv or an installed Blender. Change it together with `runtimeVersion`.
+   */
+  runtimePlatforms: string[]
   /** Python minor version of the managed environment; it must match the bpy release. */
   pythonVersion: string
   /** Absolute uv executable; empty searches PATH and the uv installers' default locations. */
@@ -669,8 +680,8 @@ export interface Config extends AppMcpConfig {
   startupTimeoutMs: number
   /**
    * Budget for a Blender worker start to become ready until a start or script run has loaded the same runtime in the
-   * server, such as the first start after the Desktop app unpacked the bpy runtime or uv installed it, whose new files
-   * the computer may scan as they first load; such a start waits the longer of this and `startupTimeoutMs`, and each
+   * server, such as the first start after the bpy runtime was installed, whose new files the computer may scan as they
+   * first load; such a start waits the longer of this and `startupTimeoutMs`, and each
    * script run gets the difference beyond its time limit.
    */
   firstStartupTimeoutMs: number
@@ -755,8 +766,8 @@ export interface Config extends AppMcpConfig {
 }
 
 /**
- * Which Blender runs the tools: `bpy` (the Python module that the Desktop app ships or uv installs), `app` (an installed
- * Blender), or `auto`.
+ * Which Blender runs the tools: `bpy` (the Python module that WASD Engine's runtime holds or uv installs), `app` (an
+ * installed Blender), or `auto`.
  */
 export type BlenderBackend = 'auto' | 'bpy' | 'app'
 ```
@@ -2543,7 +2554,7 @@ export type Config = LocalConfig
 
 - `inject`: `tools` · `systemPrompt` · `workingDirectory` · `skills` · `typert`
 - `refs`: `Volatile` (`@deepseek-ai/cordis`)
-- `source`: [`packages/gamedev/game-addons/src/index.ts:53`](../packages/gamedev/game-addons/src/index.ts)
+- `source`: [`packages/gamedev/game-addons/src/index.ts:56`](../packages/gamedev/game-addons/src/index.ts)
 
 ```ts config-catalog
 /** Plugin configuration. */
@@ -2560,8 +2571,6 @@ export interface Config {
    * without words and the plugin's guide for agents connected through the MCP server list each with its description.
    */
   guides: string[]
-  /** Time limit of one archive download, including its body. */
-  downloadTimeoutMs: number
   /**
    * Longest wait in milliseconds of a run or an export for another one that is installing WASD Look into the same new
    * project and importing it. Keep it above the Godot plugin's `importTimeoutMs` and `memoryWaitMs` together, with time
@@ -2672,7 +2681,7 @@ export interface Config {
 
 - `inject`: `typert`
 - `refs`: `Volatile` (`@deepseek-ai/cordis`)
-- `source`: [`packages/gamedev/game-engines/src/index.ts:30`](../packages/gamedev/game-engines/src/index.ts)
+- `source`: [`packages/gamedev/game-engines/src/index.ts:33`](../packages/gamedev/game-engines/src/index.ts)
 
 ```ts config-catalog
 /** Plugin configuration. */
@@ -2751,32 +2760,29 @@ export interface Config {
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-game-mcp -->
 
-<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-gimp -->
-<a id="deepseek-aidsh-gimp"></a>
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-game-tool-setup -->
+<a id="deepseek-aidsh-game-tool-setup"></a>
 
-## `@deepseek-ai/dsh-gimp`
+## `@deepseek-ai/dsh-game-tool-setup`
 
-- `inject`: `mcpManager`
-- `refs`: [`AppMcpConfig`](../packages/gamedev/app-mcp/src/index.ts)
-- `source`: [`packages/gamedev/gimp/src/index.ts:24`](../packages/gamedev/gimp/src/index.ts)
+- `inject`: `typert`
+- `source`: [`packages/gamedev/game-tool-setup/src/index.ts:27`](../packages/gamedev/game-tool-setup/src/index.ts)
 
 ```ts config-catalog
-/** Deployment configuration of the GIMP tools. */
-export interface Config extends AppMcpConfig {
-  /** Absolute directory for the GIMP profile, snapshots, and the worker script copy. */
-  dataRoot: string
+/** Plugin configuration. */
+export interface Config {
   /**
-   * Absolute gimp-console executable of GIMP 3; empty uses GIMP_CONSOLE, then the runtime that the Desktop app ships,
-   * then the standard install locations.
+   * Whether missing tools install by themselves once a window shows them; otherwise each one installs when an agent's
+   * call needs it.
    */
-  gimpConsolePath: string
-  /** Budget for the MCP server to start and list its tools. */
-  startupTimeoutMs: number
-  /** Budget for a GIMP worker to become ready; the first start with a new profile takes about 15 s. */
-  readyTimeoutMs: number
+  background: boolean
+  /** Milliseconds before a failed tool is tried again, which double after each further failure. */
+  retryInitialMs: number
+  /** The longest of these waits. At least `retryInitialMs`. */
+  retryMaxMs: number
 }
 ```
-<!-- END GENERATED config-catalog:@deepseek-ai/dsh-gimp -->
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-game-tool-setup -->
 
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-goal -->
 <a id="deepseek-aidsh-goal"></a>
@@ -5994,32 +6000,6 @@ export interface Config {
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-subagent-spawn-in-process -->
-
-<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-supercollider -->
-<a id="deepseek-aidsh-supercollider"></a>
-
-## `@deepseek-ai/dsh-supercollider`
-
-- `inject`: `mcpManager`
-- `refs`: [`AppMcpConfig`](../packages/gamedev/app-mcp/src/index.ts)
-- `source`: [`packages/gamedev/supercollider/src/index.ts:24`](../packages/gamedev/supercollider/src/index.ts)
-
-```ts config-catalog
-/** Deployment configuration of the SuperCollider tools. */
-export interface Config extends AppMcpConfig {
-  /** Absolute directory for the interpreter's user folders, render scratch files, and the worker class copy. */
-  dataRoot: string
-  /** Absolute sclang executable of a headless SuperCollider build; empty uses the runtime that the Desktop app ships. */
-  sclangPath: string
-  /** Absolute scsynth executable; empty uses the scsynth beside sclangPath, or that of the shipped runtime. */
-  scsynthPath: string
-  /** Budget for the MCP server to start and list its tools. */
-  startupTimeoutMs: number
-  /** Budget for sclang to compile its class library and report ready; the first start after an install takes longer. */
-  readyTimeoutMs: number
-}
-```
-<!-- END GENERATED config-catalog:@deepseek-ai/dsh-supercollider -->
 
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-system-prompt -->
 <a id="deepseek-aidsh-system-prompt"></a>

@@ -7,7 +7,7 @@
  */
 import { appendFile, lstat, mkdir, readdir, readFile, readlink, rm, symlink, writeFile } from 'node:fs/promises'
 import { dirname, join, posix, win32 } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { loadCatalog } from '../src/catalog.ts'
 import { GameAddonError } from '../src/errors.ts'
 import { addonView, BACKUPS_DIR, copyVersionNote, GameAddonManager, STORE_INDEX, STORE_MARKER, STORE_SETUP_DIR, type ImportReport } from '../src/manager.ts'
@@ -50,7 +50,7 @@ const CAMERA_PLUGIN = '\n[editor_plugins]\n\nenabled=PackedStringArray("res://ad
 const CAMERA_ENTRIES = `${CAMERA_PLUGIN}\n[test_camera]\n\ngeneral/smoothing=true\n`
 
 /** A fetch in front of the test archives, with which a spec acts while an archive downloads. */
-type FetchHook = (url: string, signal: AbortSignal, serve: FakeDownloads['fetch']) => Promise<Response>
+type FetchHook = (url: string, signal: AbortSignal, serve: (url: string, signal: AbortSignal) => Promise<Response>) => Promise<Response>
 
 /** An import of the project that a spec runs in place of one that reports at once. */
 type ImportStep = (projectDir: string, signal: AbortSignal) => Promise<ImportReport | undefined>
@@ -98,7 +98,12 @@ async function setup(
     catalog,
     downloads: {
       cacheDir: join(dir.root, 'archives'),
-      fetch: hook === undefined ? downloads.fetch : async (url, fetchSignal) => await hook(url, fetchSignal, downloads.fetch),
+      host: hook === undefined ? downloads : {
+        ...downloads,
+        fetch: async (url, init) => await hook(
+          url, init.signal, (served, servedSignal) => downloads.fetch(served, { ...init, signal: servedSignal }),
+        ),
+      },
     },
     blenderStore: store,
     assetsDir: join(dir.root, 'assets'),
@@ -721,7 +726,7 @@ describe('GameAddonManager.remove', () => {
     const { project } = await setup()
     const manager = new GameAddonManager({
       catalog: await loadCatalog(join(dir!.root, 'catalog')),
-      downloads: { cacheDir: join(dir!.root, 'archives'), fetch: fakeDownloads().fetch },
+      downloads: { cacheDir: join(dir!.root, 'archives'), host: fakeDownloads() },
       blenderStore: join(dir!.root, 'store'),
       assetsDir: join(dir!.root, 'assets'),
       importProject: () => Promise.resolve({ issues: [] }),
@@ -783,7 +788,7 @@ async function laterManager(entries: Record<string, unknown>, files: Readonly<Re
   }
   return new GameAddonManager({
     catalog: await loadCatalog(catalogDir),
-    downloads: { cacheDir: join(dir!.root, 'archives'), fetch: fakeDownloads().fetch },
+    downloads: { cacheDir: join(dir!.root, 'archives'), host: fakeDownloads() },
     blenderStore: join(dir!.root, 'store'),
     assetsDir: join(dir!.root, 'assets'),
     importProject: () => Promise.resolve({ issues: [] }),
@@ -1184,28 +1189,23 @@ describe('GameAddonManager for Blender', () => {
     expect((await manager.presence(project)).get('test-trees')).toEqual({ state: 'absent' })
   })
 
-  it('installs a Blender add-on and its asset pack from the archives the Desktop app ships, downloading nothing and keeping them', async () => {
-    const { project, store } = await setup(undefined, entriesWithTreeAssets(), { 'test-trees/setup.py': 'def setup(module, assets):\n    pass\n' })
-    const catalog = await loadCatalog(join(dir!.root, 'catalog'))
-    const entry = catalog.get('test-trees')!
-    const shipped = join(dir!.root, 'shipped')
-    await mkdir(shipped)
-    await writeFile(join(shipped, `${entry.archive!.sha256}.zip`), TREES_ARCHIVE)
-    await writeFile(join(shipped, `${entry.assets!.sha256}.zip`), TREE_ASSETS_ARCHIVE)
-    const manager = new GameAddonManager({
-      catalog,
-      downloads: { cacheDir: join(dir!.root, 'archives'), bundledDir: shipped, fetch: () => Promise.reject(new Error('offline')) },
-      blenderStore: store,
-      assetsDir: join(dir!.root, 'assets'),
-      importProject: () => Promise.resolve({ issues: [] }),
-      now: () => new Date(),
-      changed: () => {},
-      allowed: () => true,
+  it('lets two projects install an extension at once from one download, without a wait for the store meanwhile', async () => {
+    const answered = Promise.withResolvers<undefined>()
+    const requested = vi.fn()
+    const { manager, project, store, downloads } = await setup(undefined, undefined, {}, async (url, fetchSignal, serve) => {
+      requested()
+      await answered.promise
+      return await serve(url, fetchSignal)
     })
-    await manager.install(project, 'test-trees', {}, signal)
-    expect(await tree(store)).toContain('test_trees/__init__.py')
-    expect(await tree(join(dir!.root, 'assets'))).toContain('test-trees/bark/oak.txt')
-    expect((await readdir(shipped)).sort()).toEqual([`${entry.archive!.sha256}.zip`, `${entry.assets!.sha256}.zip`].sort())
+    const second = await writeProject(join(dir!.root, 'second'))
+    const installing = [project, second].map(folder => manager.install(folder, 'test-trees', {}, signal))
+    await vi.waitFor(() => { expect(requested).toHaveBeenCalled() })
+    // Nobody holds the store while the archive downloads.
+    expect((await readdir(store)).filter(name => name.endsWith('.lock'))).toEqual([])
+    answered.resolve(undefined)
+    expect((await Promise.all(installing)).map(result => result.unchanged)).toEqual([false, false])
+    expect(downloads.requests).toEqual([URLS.trees])
+    expect(await readdir(join(dir!.root, 'archives'))).toEqual([])
   })
 
   it('unpacks an asset pack beside the store, indexes its folder and setup script, and drops both archives from the cache', async () => {
@@ -1320,7 +1320,7 @@ describe('GameAddonManager for Blender', () => {
     const off = new Set<string>(['test-trees'])
     const options = {
       catalog: await loadCatalog(catalogDir),
-      downloads: { cacheDir: join(dir!.root, 'archives'), fetch: downloads.fetch },
+      downloads: { cacheDir: join(dir!.root, 'archives'), host: downloads },
       blenderStore: store,
       assetsDir: assets,
       importProject: () => Promise.resolve({ issues: [] }),
@@ -1366,7 +1366,7 @@ describe('GameAddonManager for Blender', () => {
     await writeFile(join(catalogDir, 'test-trees', 'setup.py'), 'def setup(module, assets):\n    pass\n')
     const refreshing = new GameAddonManager({
       catalog: await loadCatalog(catalogDir),
-      downloads: { cacheDir: join(dir!.root, 'archives'), fetch: fakeDownloads({}).fetch },
+      downloads: { cacheDir: join(dir!.root, 'archives'), host: fakeDownloads({}) },
       blenderStore: store,
       assetsDir: join(dir!.root, 'assets'),
       importProject: () => Promise.resolve({ issues: [] }),

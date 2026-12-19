@@ -1,0 +1,38 @@
+/* The introduction's class places and sizes the line and sets its font. */
+.progress,
+.note {
+  display: flex;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.progress {
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+}
+
+.words {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.percent {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.note {
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.icon { flex: none; }
+
+.note[data-failed] { color: var(--dsw-alias-label-primary); }
+
+.note[data-failed] .icon { color: var(--dsw-alias-state-warn-label); }

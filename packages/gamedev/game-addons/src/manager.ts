@@ -23,10 +23,12 @@
  * project, whatever symbolic links lie on its way (`paths.ts`). A Blender extension unpacks once into the shared add-on
  * store, or is copied there from its catalog files when WASD Engine wrote it, and every Blender worker enables it by id;
  * its asset pack, if it has one, unpacks into the asset folder beside the store; its project keeps only the record.
- * Their archives then leave the cache. The store's index names setup scripts by their copies in the store, never by a
- * catalog file, which a worker's Python cannot read inside the Desktop app's `app.asar`. An add-on that the user turned
- * off in the Add-ons dialog is left out of searches and refused by installations, and the store's index marks it, so
- * workers refuse to enable it; a removal still takes it out of a project.
+ * Their archives then leave the cache. What an installation downloads may be there already: the set-up of WASD Engine's
+ * tools (`setup.ts`) installs the archives of the entries that name it in `toolSetup`. The store's index names setup
+ * scripts by their copies in the store, never by a catalog file, which a worker's Python cannot read inside the Desktop
+ * app's `app.asar`. An add-on that the user turned off in the Add-ons dialog is left out of searches and refused by
+ * installations, and the store's index marks it, so workers refuse to enable it; a removal still takes it out of a
+ * project.
  * @module @deepseek-ai/dsh-game-addons/src/manager
  */
 import { createHash, randomUUID } from 'node:crypto'
@@ -34,8 +36,9 @@ import { constants } from 'node:fs'
 import { copyFile, lstat, mkdir, readdir, readFile, realpath, rename, rm, rmdir, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, relative, sep } from 'node:path'
 import { withFileLock, writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
-import { cachedArchive, readArchiveFile, unpackFolder, type ArchiveDownloads, type LocalArchive } from './archive.ts'
+import { ArchiveCache, readArchiveFile, unpackFolder, type ArchiveDownloads } from './archive.ts'
 import { searchCatalog, type CatalogQuery, type GameAddonCatalog } from './catalog.ts'
+import type { ArchivePin } from './download.ts'
 import { batchFailure, GameAddonError } from './errors.ts'
 import { standardLicenseText } from './licenses.ts'
 import { NOTICES_FILE, noticeSection, readNotice, removeNotice, writeNotice } from './notices.ts'
@@ -166,7 +169,7 @@ export interface ImportReport {
 export interface GameAddonManagerOptions {
   /** The loaded catalog. */
   readonly catalog: GameAddonCatalog
-  /** Archive cache and fetch. */
+  /** Where archives are kept, and how they are downloaded. */
   readonly downloads: ArchiveDownloads
   /** Absolute folder of the Blender add-on store. */
   readonly blenderStore: string
@@ -194,6 +197,13 @@ export interface GameAddonManagerOptions {
    * @returns false for an add-on that the user turned off in the Add-ons dialog.
    */
   readonly allowed: (id: string) => boolean
+  /**
+   * Called before an installation looks for an add-on's archives, so that the set-up which installs them can show the
+   * window how far their download is; absent, nothing shows it.
+   * @param addon - the catalog entry.
+   * @param signal - the installation's cancellation.
+   */
+  readonly needed?: (addon: GameAddon, signal: AbortSignal) => void
 }
 
 /** A Blender add-on whose store folders {@link GameAddonManager.refreshStore} could not bring up to the catalog. */
@@ -255,6 +265,8 @@ async function removeEmptyFolders(path: string): Promise<void> {
 /** What a store folder is filled from: the SHA-256 that its marker records, and the step that writes its files. */
 interface StoreSource {
   readonly sha256: string
+  /** Download what `write` unpacks, which runs before the folder is locked. */
+  readonly download?: () => Promise<unknown>
   /** Write the files into `staging`, a folder that does not exist yet; returns their paths, `/`-separated. */
   readonly write: (staging: string) => Promise<string[]>
   /** Runs once the store folder holds the files. */
@@ -265,8 +277,10 @@ interface StoreSource {
 interface StorePart {
   /** Absolute folder. */
   readonly folder: string
-  /** The catalog's content of the folder; reading it downloads nothing. */
-  readonly source: () => Promise<StoreSource>
+  /** The archive that fills it; absent for one that the catalog's files fill. */
+  readonly archive?: ArchivePin
+  /** The catalog's content of the folder; reading it downloads nothing, and the signal ends what it does then. */
+  readonly source: (signal: AbortSignal) => Promise<StoreSource>
   /** Throws when the written files cannot be the add-on. */
   readonly check: (files: readonly string[]) => void
 }
@@ -345,6 +359,11 @@ async function readText(path: string): Promise<string | undefined> {
     if (isMissing(error)) return undefined
     throw error
   }
+}
+
+/** Whether a shared folder was filled from the content of a SHA-256, as its marker says. */
+async function holdsContent(folder: string, sha256: string): Promise<boolean> {
+  return markedSha256(await readText(join(folder, STORE_MARKER))) === sha256
 }
 
 /** The `version` of a `plugin.cfg`, if it names one. */
@@ -940,11 +959,15 @@ export class GameAddonManager {
   private storeIndexWrites: Promise<void> = Promise.resolve()
   /** The last queued refresh of the store; settles without a value, whatever the refresh's outcome. */
   private storeRefreshes: Promise<void> = Promise.resolve()
+  /** The catalog's archives on this computer, and their downloads. */
+  readonly archives: ArchiveCache
 
   /**
    * @param options - catalog, downloads, Blender store, import step, clock, change listener, and the user's switches.
    */
-  constructor(private readonly options: GameAddonManagerOptions) {}
+  constructor(private readonly options: GameAddonManagerOptions) {
+    this.archives = new ArchiveCache(options.downloads)
+  }
 
   /** The loaded catalog. */
   get catalog(): GameAddonCatalog {
@@ -1333,7 +1356,8 @@ export class GameAddonManager {
   private async stage(projectDir: string, addon: GameAddon, signal: AbortSignal): Promise<StagedAddon> {
     const godot = addon.godot as NonNullable<GameAddon['godot']>
     const archive = addon.archive
-    const archivePath = archive === undefined ? undefined : (await cachedArchive(archive, this.options.downloads, signal)).path
+    this.options.needed?.(addon, signal)
+    const archivePath = archive === undefined ? undefined : await this.archives.get(archive, signal)
     const staging = await stagingFolder(projectDir)
     const folder = join(staging.dir, godot.addonDir)
     try {
@@ -1478,14 +1502,12 @@ export class GameAddonManager {
   }
 
   private async installBlender(projectDir: string, addon: GameAddon, signal: AbortSignal): Promise<GameAddonInstallResult> {
-    const blender = addon.blender as NonNullable<GameAddon['blender']>
     // The check before the downloads refuses a conflicting add-on without downloading anything; the check under the
     // record's lock decides.
     this.checkConflicts(addon, await this.presence(projectDir))
     await this.writeStoreIndex(signal)
-    for (const part of this.storeParts(addon, blender, signal)) {
-      await this.storeFolder(part.folder, addon, await part.source(), part.check, signal)
-    }
+    this.options.needed?.(addon, signal)
+    await this.fillStore(addon, signal)
     const installed = this.installedRecord(addon, [])
     const commit = await lockRecord(projectDir, async (record): Promise<CommittedInstall> => {
       this.checkConflicts(addon, await this.presenceOf(projectDir, record.entries))
@@ -1606,18 +1628,65 @@ export class GameAddonManager {
     }
   }
 
+  /** Delete what earlier runs of the app left of downloads that no installation of a catalog entry needs any more. */
+  async removeAbandonedDownloads(): Promise<void> {
+    const missing = await Promise.all(this.catalog.entries.map(addon => this.missingArchives(addon)))
+    await this.archives.removeAbandoned(missing.flat())
+  }
+
   /**
-   * The store folders of a Blender add-on: the extension's, from its archive or its catalog files, and its asset
-   * pack's; an add-on that ships inside Blender has neither.
+   * The archives that an installation of an add-on would download now: of a Blender add-on, those whose store folders
+   * do not hold the catalog's content; of a Godot add-on, the one that the cache lacks.
+   * @param addon - the catalog entry.
+   * @returns the archives, none when everything is there.
    */
-  private storeParts(addon: GameAddon, blender: NonNullable<GameAddon['blender']>, signal: AbortSignal): StorePart[] {
+  async missingArchives(addon: GameAddon): Promise<ArchivePin[]> {
+    if (addon.blender === undefined) {
+      const { archive } = addon
+      return archive === undefined || await this.archives.holds(archive) ? [] : [archive]
+    }
+    const missing: ArchivePin[] = []
+    for (const { folder, archive } of this.storeParts(addon)) {
+      if (archive !== undefined && !await holdsContent(folder, archive.sha256)) missing.push(archive)
+    }
+    return missing
+  }
+
+  /**
+   * Fill the store folders of a Blender add-on that do not hold the catalog's content; a Godot add-on has none.
+   * @param addon - the catalog entry.
+   * @param signal - cancellation of the downloads and of the waits for the folders' locks.
+   */
+  async fillStore(addon: GameAddon, signal: AbortSignal): Promise<void> {
+    for (const part of this.storeParts(addon)) await this.fillPart(addon, part, signal)
+  }
+
+  /**
+   * Fill one store folder unless it holds the catalog's content. Its archive downloads before the folder is locked, so
+   * that a download of minutes keeps nobody waiting for the lock.
+   */
+  private async fillPart(addon: GameAddon, part: StorePart, signal: AbortSignal): Promise<void> {
+    const source = await part.source(signal)
+    if (await holdsContent(part.folder, source.sha256)) return
+    await source.download?.()
+    await this.storeFolder(part.folder, addon, source, part.check, signal)
+  }
+
+  /**
+   * The store folders of an add-on: a Blender extension's, from its archive or its catalog files, and its asset pack's;
+   * an add-on that ships inside Blender and a Godot add-on have neither.
+   */
+  private storeParts(addon: GameAddon): StorePart[] {
     const parts: StorePart[] = []
+    const { blender } = addon
+    if (blender === undefined) return parts
     const extension = join(this.options.blenderStore, blender.module)
     if (addon.archive !== undefined) {
       const archive = addon.archive
       parts.push({
         folder: extension,
-        source: () => Promise.resolve(this.archiveSource(archive, signal)),
+        archive,
+        source: signal => Promise.resolve(this.archiveSource(archive, signal)),
         check: (files) => {
           if (!files.includes('blender_manifest.toml') && !files.includes('__init__.py')) {
             const root = archive.root === '' ? 'its root' : archive.root
@@ -1637,7 +1706,8 @@ export class GameAddonManager {
       const assets = addon.assets
       parts.push({
         folder: this.assetsFolder(addon),
-        source: () => Promise.resolve(this.archiveSource(assets, signal)),
+        archive: assets,
+        source: signal => Promise.resolve(this.archiveSource(assets, signal)),
         check: () => undefined,
       })
     }
@@ -1648,8 +1718,7 @@ export class GameAddonManager {
    * Bring the store folders that an earlier catalog filled up to this catalog, one add-on after another, so that the
    * Blender workers of every project that installed an earlier version load the catalog's version: of each Blender
    * add-on that the user has not turned off, each store folder whose marker names other content than the catalog's
-   * is filled again as an installation fills it, downloading an archive that the app does not ship. A folder that no
-   * installation filled stays absent. Calls run one after another.
+   * is filled again as an installation fills it. A folder that nothing filled stays absent. Calls run one after another.
    * @param signal - cancellation of the downloads and of the waits for the folders' locks.
    * @returns the add-ons whose folders could not be brought up to the catalog, each with its error, in catalog order;
    *   each folder that could not follow keeps what it held.
@@ -1665,14 +1734,10 @@ export class GameAddonManager {
     const failures: StoreRefreshFailure[] = []
     for (const addon of this.catalog.entries) {
       signal.throwIfAborted()
-      const blender = addon.blender
-      if (blender === undefined || !this.options.allowed(addon.id)) continue
+      if (!this.options.allowed(addon.id)) continue
       try {
-        for (const part of this.storeParts(addon, blender, signal)) {
-          if (!await exists(part.folder)) continue
-          const source = await part.source()
-          if (markedSha256(await readText(join(part.folder, STORE_MARKER))) === source.sha256) continue
-          await this.storeFolder(part.folder, addon, source, part.check, signal)
+        for (const part of this.storeParts(addon)) {
+          if (await exists(part.folder)) await this.fillPart(addon, part, signal)
         }
       } catch (error) {
         signal.throwIfAborted()
@@ -1748,17 +1813,12 @@ export class GameAddonManager {
     archive: { readonly url: string; readonly sha256: string; readonly bytes: number; readonly root: string },
     signal: AbortSignal,
   ): StoreSource {
-    let local: LocalArchive | undefined
     return {
       sha256: archive.sha256,
-      write: async (staging) => {
-        local = await cachedArchive(archive, this.options.downloads, signal)
-        return await unpackFolder(local.path, archive.root, staging, signal)
-      },
-      placed: async () => {
-        // A downloaded archive leaves the cache once the store holds it; one the app ships stays in the app.
-        if (local !== undefined && !local.bundled) await rm(local.path, { force: true })
-      },
+      download: async () => await this.archives.get(archive, signal),
+      write: async staging => await unpackFolder(await this.archives.get(archive, signal), archive.root, staging, signal),
+      // The store holds its content now.
+      placed: async () => { await this.archives.remove(archive) },
     }
   }
 
@@ -1777,7 +1837,7 @@ export class GameAddonManager {
     const parent = dirname(target)
     await mkdir(parent, { recursive: true })
     await withFileLock(target, async () => {
-      if (markedSha256(await readText(join(target, STORE_MARKER))) === source.sha256) return
+      if (await holdsContent(target, source.sha256)) return
       const staging = join(parent, `.staging-${randomUUID()}`)
       const trash = join(parent, `.trash-${randomUUID()}`)
       let movedOld = false

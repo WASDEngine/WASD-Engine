@@ -61,7 +61,7 @@ export interface JsonLineWorkerSpec {
 
 /** Identity a worker announces in its ready line. */
 export interface WorkerReady {
-  /** Application name, such as `blender` or `gimp`. */
+  /** Application name, such as `blender`. */
   readonly app: string
   /** Application version. */
   readonly version: string

@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-让 agent（智能体）用简短的 Python 脚本构建游戏模型，并在没有窗口的 Blender 中检查、建模、渲染并导出 3D 资产：agent 通过渲染出的图片查看自己的成果，为游戏导出 glTF 文件，并把游戏片段、解说和音乐剪成视频。WASD Engine 的 Web 与 Desktop 默认启用这些工具。首次工具调用会启动 Blender：随附或 uv 安装的 `bpy` 模块，或以后台模式运行的已安装 Blender。每个对话都有自己的 Blender 会话，崩溃、超时或长时间没有调用都会使其丢失；`build_models`、`run_script` 和 `edit_video` 在各自的进程中运行。
+让 agent（智能体）用简短的 Python 脚本构建游戏模型，并在没有窗口的 Blender 中检查、建模、渲染并导出 3D 资产：agent 通过渲染出的图片查看自己的成果，为游戏导出 glTF 文件，并把游戏片段、解说和音乐剪成视频。WASD Engine 的 Web 与 Desktop 默认启用这些工具。首次工具调用会启动 Blender：由插件下载的 WASD Engine 的 `bpy` 运行时、uv 安装的 `bpy`，或已安装的 Blender。每个对话都有自己的 Blender 会话，崩溃、超时或长时间没有调用都会使其丢失；`build_models`、`run_script` 和 `edit_video` 在各自的进程中运行。
 
 ## 目录
 
@@ -25,7 +25,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-当 agent 需要以文件形式创建、检查或转换 3D 资产时，选用这些工具。插件启动自己的 Blender，从不连接用户已打开的 Blender 窗口。激活插件只会注册其 MCP 服务器 `wasd_blender`，不做其他事：首次工具调用之前不会下载、安装或启动 Blender，因此在没有 uv 或 Blender 的机器上插件也能加载。
+当 agent 需要以文件形式创建、检查或转换 3D 资产时，选用这些工具。插件启动自己的 Blender，从不连接用户已打开的 Blender 窗口。激活插件只会注册其 MCP 服务器 `wasd_blender`，不会启动 Blender，因此在没有 uv 或 Blender 的机器上插件也能加载。运行工具所需的内容在首次工具调用时安装；在桌面应用中则更早，窗口打开后[应用的工具安装流程](../game-tool-setup/README.zh.md)就会下载 [WASD Engine 自己的 bpy 运行时](#own-bpy)。
 
 ### 默认组合
 
@@ -65,15 +65,19 @@ profile patch 按 id 覆盖该行。把下面的条目加入 `$DSH_HOME/profiles
 
 | 字段 | 默认值 | 含义 |
 |---|---|---|
-| `dataRoot` | 必填 | 存放托管的 bpy 环境及其 Python、Windows 版 Desktop 应用解包的运行时、预览、默认渲染结果、`run_script` 的结果和工作脚本副本的绝对目录 |
+| `dataRoot` | 必填 | 存放 WASD Engine 自己的 bpy 运行时、托管的 bpy 环境及其 Python、预览、默认渲染结果、`run_script` 的结果和工作脚本副本的绝对目录 |
 | `backend` | `auto` | 由哪种 Blender 运行工具：`auto`、`bpy` 或 `app`（见[后端](#backends)） |
-| `bpyVersion` | `5.3.1` | `bpy` 包的版本，格式为 `major.minor.patch`：[随附的运行时](#shipped-bpy)只在其版本与此相同时运行，uv 也把这个版本安装到托管环境中 |
-| `pythonVersion` | `3.13` | 托管环境的 Python 次版本号，格式为 `3.<minor>`；所用 bpy 版本必须支持它。随附的运行时自带 Python |
+| `bpyVersion` | `5.3.1` | `bpy` 包的版本，格式为 `major.minor.patch`：[WASD Engine 自己的运行时](#own-bpy)只在其版本与此相同时运行，uv 也把这个版本安装到托管环境中 |
+| `runtimeVersion` | `5.3.1-wasd.1` | 插件下载的 WASD Engine 自己的运行时的版本，格式为 `<bpyVersion>-wasd.<build>`；须与以下三个字段一起更改 |
+| `runtimeManifestUrl` | 该发布版本的 `manifest.json` | 发布清单的 https URL，清单列出每种电脑的归档及其大小与 SHA-256 |
+| `runtimeManifestSha256` | 该发布版本的值 | 清单必须具有的 SHA-256，它由此固定清单列出的每个归档；留空则接受任何清单 |
+| `runtimePlatforms` | `darwin-arm64`、`win32-x64` | 发布版本提供构建的电脑，各为 Node.js 命名的 `<platform>-<arch>`；在其他电脑上，由 uv 的环境或已安装的 Blender 运行工具。空列表表示不下载任何内容 |
+| `pythonVersion` | `3.13` | 托管环境的 Python 次版本号，格式为 `3.<minor>`；所用 bpy 版本必须支持它。WASD Engine 自己的运行时自带 Python |
 | `uvPath` | `''` | uv 可执行文件的绝对路径；为空时先搜索 `PATH`，再依次查找 `~/.local/bin/uv`、`/opt/homebrew/bin/uv` 与 `/usr/local/bin/uv`（Windows 上为 `%USERPROFILE%\.local\bin\uv.exe`） |
 | `blenderPath` | `''` | Blender 可执行文件的绝对路径；为空时先使用 `BLENDER_PATH` 环境变量，再查找标准安装位置 |
-| `toolCallTimeoutMs` | `900,000` | 单次工具调用的时限，包括首次使用时的 bpy 安装；一个 Blender 请求（包括 `execute_python` 的超时）最多可用到其中除最后 30 s 以外的全部时间，这 30 s 留给工作进程启动和结果 |
+| `toolCallTimeoutMs` | `900,000` | 单次工具调用的时限，包括首次使用时由 uv 进行的 bpy 安装，但不包括等待 WASD Engine 自己的运行时的时间；一个 Blender 请求（包括 `execute_python` 的超时）最多可用到其中除最后 30 s 以外的全部时间，这 30 s 留给工作进程启动和结果 |
 | `startupTimeoutMs` | `30,000` | MCP 服务器连接并列出工具的时限，也是服务器中已有工作进程启动或脚本运行加载过同一运行时之后，Blender 工作进程报告就绪的时限 |
-| `firstStartupTimeoutMs` | `180,000` | 服务器中尚无工作进程启动或脚本运行加载过同一运行时时，Blender 工作进程报告就绪的时限，例如 Desktop 应用解包 bpy 运行时或 uv 安装它之后的首次启动，此时电脑可能在新文件首次加载时扫描它们。这样的启动等待此值与 `startupTimeoutMs` 中较长者，每次[脚本运行](#script-runs)则在其时限之外获得两者之差 |
+| `firstStartupTimeoutMs` | `180,000` | 服务器中尚无工作进程启动或脚本运行加载过同一运行时时，Blender 工作进程报告就绪的时限，例如安装 bpy 运行时之后的首次启动，此时电脑可能在新文件首次加载时扫描它们。这样的启动等待此值与 `startupTimeoutMs` 中较长者，每次[脚本运行](#script-runs)则在其时限之外获得两者之差 |
 | `requestTimeoutMs` | `600,000` | 单个 Blender 请求的默认时限，至少比 `toolCallTimeoutMs` 少 30 s；到期时工作进程停止，未保存的更改丢失 |
 | `graceMs` | `3,000` | 工作进程在收到 `shutdown` 请求后、再在收到 SIGTERM 后各有这么长时间退出，之后收到 SIGKILL；被停止的脚本运行的进程退出后，其输出也有这么长时间结束，之后服务器关闭它的管道 |
 | `maxLogBytes` | `65,536` | 为错误消息保留的最近工作进程与 uv 输出的字节数 |
@@ -108,18 +112,24 @@ profile patch 按 id 覆盖该行。把下面的条目加入 `$DSH_HOME/profiles
 
 插件在每次启动工作进程时选择后端：首次工具调用时，以及工作进程停止后的那次调用时。因安装错误而安装 uv 或 Blender 后，再次调用工具即可，无需重启宿主。
 
-- **`bpy`** 运行 Blender Python 模块：其 bpy 版本为 `bpyVersion` 时运行 [Desktop 应用随附的运行时](#shipped-bpy)，否则从 uv 在 `dataRoot` 下管理的虚拟环境中运行。首次启动时，uv 把 Python `pythonVersion` 安装到 `uv-python/`，并用 `bpy==<bpyVersion>` 构建 `venv-py<pythonVersion>-bpy<bpyVersion>/`，默认即 `venv-py3.13-bpy5.3.1/`。在 macOS arm64 上使用默认版本时，该环境约占 790 MB，Python 约占 70 MB，uv 还会在自己的缓存中保存下载的包。首次工具调用会等待安装完成，并在结果中报告；之后的启动复用该环境。环境路径上的目录若其 Python 不可执行（例如它在 `uv-python/` 下的解释器已被删除），会被一次全新的安装替换。bpy 模块无法启动时，调用失败并建议删除环境所在的文件夹，以便下一次启动重新安装；但若它已运行、只是没有按时报告就绪，则不给出该建议，因为这说明不了其文件的情况。没有 uv 时，此后端失败并给出安装步骤。
+- **`bpy`** 运行 Blender Python 模块：[WASD Engine 自己的运行时](#own-bpy)有适用于这台电脑的构建且其 bpy 版本为 `bpyVersion` 时运行它；否则，或在它的安装失败期间，从 uv 在 `dataRoot` 下管理的虚拟环境中运行。该环境首次启动时，uv 把 Python `pythonVersion` 安装到 `uv-python/`，并用 `bpy==<bpyVersion>` 构建 `venv-py<pythonVersion>-bpy<bpyVersion>/`，默认即 `venv-py3.13-bpy5.3.1/`。在 macOS arm64 上使用默认版本时，该环境约占 790 MB，Python 约占 70 MB，uv 还会在自己的缓存中保存下载的包。首次工具调用会等待安装完成，并在结果中报告；之后的启动复用该环境。环境路径上的目录若其 Python 不可执行（例如它在 `uv-python/` 下的解释器已被删除），会被一次全新的安装替换。bpy 模块无法启动时，调用失败并建议删除环境所在的文件夹，以便下一次启动重新安装；但若它已运行、只是没有按时报告就绪，则不给出该建议，因为这说明不了其文件的情况。没有 uv 时，此后端失败并给出安装步骤。
 - **`app`** 以后台模式和出厂设置运行已安装的 Blender，因此不会加载用户的启动文件和偏好设置。搜索顺序为 `blenderPath`、`BLENDER_PATH`、macOS 上的 `/Applications/Blender.app` 与 `~/Applications/Blender.app`、`PATH` 上的 `blender`，以及 Windows 上 `%ProgramFiles%\Blender Foundation` 下最新的 `Blender*` 文件夹。
-- **`auto`** 在 Desktop 应用随附 bpy 或插件找到 uv 时使用 `bpy`，否则使用 `app`。uv 无法安装 bpy，或随附的、已安装的 bpy 模块无法启动时，`auto` 回退到已安装的 Blender，并在下一个工具结果中说明并引用失败信息；两者都不可用时，结果会说明如何安装 uv 或 Blender，或如何修复随附的运行时。
+- **`auto`** 在 WASD Engine 自己的运行时已安装或插件找到 uv 时使用 `bpy`，否则使用 `app`。uv 无法安装 bpy，或 bpy 模块无法启动时，`auto` 回退到已安装的 Blender，并在下一个工具结果中说明并引用失败信息；两者都不可用时，结果会说明如何安装 uv 或 Blender，或如何修复运行时。
 
 `uvPath`、`blenderPath` 或 `BLENDER_PATH` 的值不是可执行文件时，调用失败；插件不会继续搜索。
 
-<a id="shipped-bpy"></a>
-### Desktop 应用中的 bpy
+<a id="own-bpy"></a>
+### WASD Engine 自己的 bpy 运行时
 
-Apple 芯片 macOS 版 Desktop 应用把 Blender 随附在本包的 `runtime/darwin-arm64/` 文件夹中，位于 `app.asar` 之外：CPython 3.13 加上 `bpy` 模块及其依赖的包，因此工具无需 uv、下载或已安装的 Blender。[`wasdengine/blender/BUILD.md`](../../../wasdengine/blender/BUILD.md) 说明如何用 python-build-standalone 的 CPython 和按 SHA-256 固定的 PyPI bpy wheel 构建该运行时。该文件夹的 `runtime.json` 写明 Python 程序及其 `bpy` 的版本；该版本为 `bpyVersion` 时，`auto` 与 `bpy` 后端先运行它，再考虑 uv 的环境；`bpyVersion` 不同时则选用 uv 的环境。服务器以 `-B` 启动工作进程，因此其 Python 不会在已签名的应用中写入字节码缓存，而是在每次启动时编译工作进程导入的模块，耗时不到一秒。服务器还在工作进程的环境中设置 `PYTHONDONTWRITEBYTECODE=1`：工作进程自身因 `-I` 而忽略它，但执行的代码所启动的每个 Python（例如 `subprocess.run([sys.executable, ...])`）都会继承它，因此这些 Python 同样不在应用中写入字节码缓存。`runtime.json` 不是 JSON、描述的是其他平台，或写明的 Python 不是可执行文件时，调用以 `BLENDER_RUNTIME_INVALID` 失败，消息提示重新安装 WASD Engine 或把 `backend` 设为 `app`。EEVEE 渲染（例如以 `material` 着色的 `render_preview`）通过窗口服务器访问 GPU，因此 macOS 把工作进程列为仅后台进程，它没有程序坞图标、菜单栏，也不出现在应用切换器中。运行时中的 `COPYING` 与 `SOURCE.txt` 载有 Blender 的许可证并写明对应的源代码。源码检出用 `wasdengine/blender/build.sh --out <dir> --install "$PWD/packages/gamedev/blender/runtime"` 把运行时安装到 git 忽略的文件夹中，此后工具像 Desktop 应用一样使用它。
+WASD Engine 为 Apple 芯片的 macOS 和 Windows x64 自行构建 Blender 运行时：CPython 3.13 加上 `bpy` 模块及其依赖的包，因此工具既不需要 uv，也不需要已安装的 Blender。[`wasdengine/blender/BUILD.md`](../../../wasdengine/blender/BUILD.md) 说明如何用 python-build-standalone 的 CPython 和按 SHA-256 固定的 PyPI bpy wheel 构建它，并作为 GitHub 发布版本发布。任何应用都不附带它：插件会下载它（Mac 为 282 MB，Windows 为 377 MB），并安装为 `dataRoot` 下的 `runtime/<runtimeVersion>/`，在 Mac 上约占 840 MB，在 Windows 上约占 780 MB。在桌面应用中，窗口打开后由[应用的工具安装流程](../game-tool-setup/README.zh.md)开始下载。在其他环境中，或 agent 更早用到时，由首次工具调用开始下载。每个调用都在 Host 中等待正在进行的安装结束，这段等待不计入调用的时限。
 
-Windows x64 版 Desktop 应用改为随附运行时的归档文件，放在 `runtime/win32-x64/` 中，并附带写明该归档及其 `runtime.json` 字段的 `archive.json`，因为运行时最深的文件在应用安装目录下会超过 Windows 260 个字符的路径长度限制。工作进程首次启动时，服务器用 Windows 自带的 `tar.exe` 把归档解包到 `dataRoot` 下的 `runtime/<version>/`，下一个工具结果以 `Unpacked the bpy runtime that WASD Engine ships into <folder> (first use).` 开头；之后的启动复用该文件夹。归档先解包到 `.partial-<8 个十六进制数字>` 同级文件夹，再重命名到位，因此中断的解包不会留下解包到一半的运行时；该位置上 Python 不可执行的文件夹会被替换；病毒扫描程序等读取新文件期间 Windows 拒绝的重命名会在约 10 s 内重试。在服务器中有工作进程启动或脚本运行加载过某个运行时之前，该运行时的工作进程有 `firstStartupTimeoutMs`（默认 180 s）来报告就绪，因为 Windows 可能在 Blender 首次加载每个新文件时扫描它，该运行时的每次脚本运行则在其时限之外获得与 `startupTimeoutMs` 之差（默认 150 s）；之后的工作进程使用 `startupTimeoutMs`。时间用完的工作进程启动也算作一次加载，因此下一次启动等待 `startupTimeoutMs`。无法从解包后的运行时启动的工作进程会失败，并建议删除该文件夹，以便下一次启动重新解包；但若它已运行、只是没有按时报告就绪，则不给出该建议。这个运行时不带 `-B` 运行，因此其字节码缓存留在 `dataRoot` 下。归档缺失、tar 无法解包，或其 `runtime.json` 描述的是另一个运行时时，调用以 `BLENDER_RUNTIME_INVALID` 失败；在 `auto` 下随后改由已安装的 Blender 运行工具，结果中会说明这一点。
+插件先读取发布版本的清单，其 SHA-256 由 `runtimeManifestSha256` 固定，再读取清单为这台电脑列出的归档，并检查其大小和 SHA-256。中断的下载，或两分钟内没有收到任何字节的下载，会从已收到的部分继续，这一部分保存在 `downloads/` 中；连续两次尝试都没有收到新内容时下载失败，下一次安装会从该处继续。归档用系统的 `tar`（Windows 上用其自带的 `tar.exe`）解包到 `.partial-<8 个十六进制数字>` 同级文件夹，再重命名到位，因此中断的安装不会留下解包到一半的运行时；该位置上不含可用运行时的文件夹会被替换；病毒扫描程序等读取新文件期间 Windows 拒绝的重命名会在约 10 s 内重试。运行时就位后，归档和旧版本的运行时都会被删除，但 Windows 上仍有程序从中运行的旧版本会保留；更新的版本也会保留，因为另一份应用可能在使用它。
+
+安装失败期间，改由 uv 的环境运行工具，在 `auto` 下还可以由已安装的 Blender 运行。两者都没有时，调用以 `Blender is not installed yet.`、失败原因以及再次调用该工具的建议失败，再次调用会继续下载。
+
+运行时的 `runtime.json` 写明其 Python 程序及其 `bpy` 的版本；该版本为 `bpyVersion` 时，`auto` 与 `bpy` 后端运行它，`bpyVersion` 不同时则选用 uv 的环境。在服务器中有工作进程启动或脚本运行加载过某个运行时之前，该运行时的工作进程有 `firstStartupTimeoutMs`（默认 180 s）来报告就绪，因为电脑可能在 Blender 首次加载每个新文件时扫描它，该运行时的每次脚本运行则在其时限之外获得与 `startupTimeoutMs` 之差（默认 150 s）；之后的工作进程使用 `startupTimeoutMs`。时间用完的工作进程启动也算作一次加载，因此下一次启动等待 `startupTimeoutMs`。无法从该运行时启动的工作进程会失败，并建议删除其文件夹，以便下一次调用重新下载；但若它已运行、只是没有按时报告就绪，则不给出该建议。EEVEE 渲染（例如以 `material` 着色的 `render_preview`）通过窗口服务器访问 GPU，因此 macOS 把工作进程列为仅后台进程，它没有程序坞图标、菜单栏，也不出现在应用切换器中。运行时中的 `COPYING` 与 `SOURCE.txt` 载有 Blender 的许可证并写明对应的源代码。
+
+本包的 `runtime/<platform>-<arch>/` 文件夹中的运行时会代替下载。源码检出用 `wasdengine/blender/build.sh --out <dir> --install "$PWD/packages/gamedev/blender/runtime"` 把它安装到 git 忽略的文件夹中。应用打包时也可能把运行时放在那里，即已签名的应用之内，因此服务器以 `-B` 启动它的 Python：工作进程不会在其中写入字节码缓存，而是在每次启动时编译它导入的模块，耗时不到一秒。服务器还在该工作进程的环境中设置 `PYTHONDONTWRITEBYTECODE=1`：工作进程自身因 `-I` 而忽略它，但执行的代码所启动的每个 Python（例如 `subprocess.run([sys.executable, ...])`）都会继承它。那里的 `runtime.json` 不是 JSON、描述的是其他平台，或写明的 Python 不是可执行文件时，调用以 `BLENDER_RUNTIME_INVALID` 失败，消息提示删除该文件夹或把 `backend` 设为 `app`。
 
 <a id="tools"></a>
 ### 工具
@@ -239,7 +249,8 @@ agent 用 `render_preview` 查看场景。它从一台临时正交相机渲染�
 |---|---|---|
 | `payload/<hash>/<script>` | 工作脚本 `wasd_blender_worker.py`、构建驱动脚本 `wasd_build_model.py` 和视频渲染器 `wasd_edit_video.py` 的副本，是 Desktop 应用归档之外的普通文件；`<hash>` 是该脚本 SHA-256 的前 16 位十六进制数字 | 脚本不变时复用；早期版本保留 |
 | `payload/<hash>/wasd_model/` | 模型库及其纹理集的副本，`WASD_MODEL_LIBRARY` 把它的父文件夹告知每个工作进程和每次运行；`<hash>` 是对其中文件的路径和字节计算的 SHA-256 的前 16 位十六进制数字 | 库不变时复用；早期版本保留 |
-| `runtime/<version>/` | Windows 版 Desktop 应用以归档随附、首次使用时解包的 bpy 运行时；先解包到 `.partial-<8 个十六进制数字>` 同级文件夹，再重命名到位 | 应用随附该版本期间保留；另一个版本就位后，启动时会删除它 |
+| `runtime/<version>/` | WASD Engine 自己的 bpy 运行时；先解包到 `.partial-<8 个十六进制数字>` 同级文件夹，再重命名到位 | 保留到安装更新的版本为止 |
+| `downloads/` | 该运行时的归档：下载期间为 `<SHA-256>.tar.gz.<process>.part`，解包之前也保存在这里 | 中断的下载已收到的部分保留到下一次尝试；运行时就位后删除归档 |
 | `uv-python/` | uv 为 `bpy` 后端安装的 Python | 保留 |
 | `venv-py<pythonVersion>-bpy<bpyVersion>/` | `bpy` 环境，先在同级的 `.partial-<uuid>` 目录中构建，再重命名到位；该位置上 Python 不可执行的目录会先被移到同级的 `.stale-<uuid>` 目录 | 保留；插件只删除安装失败后留下的同级目录和被移开的目录，Windows 上含有正在使用的文件的则保留 |
 | `workers/<pid>/<n>/` | 工作进程的工作目录 | 工作进程停止后删除；服务器启动时删除已退出的服务器进程的文件夹 |
@@ -267,9 +278,9 @@ agent 用 `render_preview` 查看场景。它从一台临时正交相机渲染�
 
 插件涉及三个进程。宿主插件在自身生命周期内向 MCP 服务器管理器注册一个 stdio MCP 服务器 `wasd_blender`；`wasd_` 前缀使它有别于用户自行配置的 `blender` 服务器。管理器用宿主自身的可执行文件、在 `ELECTRON_RUN_AS_NODE=1` 下运行服务器入口 `lib/worker.js`，因此 Desktop 应用无需另装 Node；harness 的源码启动则通过 tsx 运行 `src/worker.ts`。插件把配置编码为 base64url JSON，通过命令行传给服务器。服务器立即响应 MCP 工具发现，在工具调用到来之前不启动工作进程。
 
-首次调用时，服务器确定后端，按需准备 bpy 环境，把工作脚本复制到包外，并启动一个 Python 工作进程。服务器与工作进程使用共享的 JSON 行协议：请求写入工作进程的标准输入，回复写到文件描述符 3，日志写到标准输出和标准错误。每个工具校验参数，向同名的工作进程方法发送一个请求，校验回复，并把它转换为简洁的文本和图像。监管器逐个执行调用，并在工作进程停止后启动新的工作进程。
+宿主插件让每个工具调用（无论来自 Session 还是连接的 agent）等到 WASD Engine 自己的运行时安装结束，而服务器在每次启动工作进程时都会重新查找该运行时，因此能够找到它。首次调用时，服务器确定后端，按需准备 bpy 环境，把工作脚本复制到包外，并启动一个 Python 工作进程。服务器与工作进程使用共享的 JSON 行协议：请求写入工作进程的标准输入，回复写到文件描述符 3，日志写到标准输出和标准错误。每个工具校验参数，向同名的工作进程方法发送一个请求，校验回复，并把它转换为简洁的文本和图像。监管器逐个执行调用，并在工作进程停止后启动新的工作进程。
 
-同一个工作脚本既在 bpy 模块下运行（应用内的运行时为 `<python> -I -X utf8 -B -u <script>`，Windows 应用解包的运行时与 uv 的环境为 `<python> -I -X utf8 -u <script>`），也在 Blender 内运行（`blender --background --factory-startup -noaudio --python-exit-code 1 --python <script>`）。在 bpy 模块下，工作进程以 UTF-8 模式（`-X utf8`）运行，Blender 也为自己的 Python 设置这一模式；否则 Windows 上的 Python 以 ANSI 代码页写出输出，遇到代码页之外的文本便会失败，例如 Blender 的 glTF 导出器打印的、位于非 ASCII 名称用户配置文件之下的路径。服务器从 uv 和工作进程的环境中移除 `PYTHONPATH`、`PYTHONHOME`、`PYTHONSTARTUP`、`VIRTUAL_ENV` 与 `ELECTRON_RUN_AS_NODE`，使用户的 Python 配置不影响 Blender。它把 `BLENDER_USER_RESOURCES` 设为工作进程自身目录中的 `blender-user` 文件夹，使 Blender 的扩展缓存、已启用扩展的 wheel、扩展的用户数据以及扩展写入 Blender 用户文件夹的文件，与用户自己的 Blender 和其他工作进程分开，并在工作进程停止时一并删除。它把 `TMPDIR`、`TEMP` 与 `TMP` 设为该目录中的 `tmp` 文件夹，使 Blender 和 Python 的 `tempfile` 的临时文件（例如 `wasd_model` 库烘焙时的临时文件）也随该目录删除，工作进程被强制终止时也是如此。工作进程在回复 `shutdown` 后以 `os._exit(0)` 退出，因为某些导出器运行之后，Blender 可能在自己的退出处理程序中崩溃。标准输入在没有 `shutdown` 请求的情况下关闭，或回复管道失去读取方，都表示服务器已不存在。工作进程中的一个线程每秒检查一次回复管道，因此即使在请求期间工作进程也能察觉；随后它终止自己的进程组（服务器在 POSIX 上为它创建了独立的进程组），执行的代码所启动的进程也随之结束。
+同一个工作脚本既在 bpy 模块下运行（`dataRoot` 下的运行时与 uv 的环境为 `<python> -I -X utf8 -u <script>`，本包内的运行时另加 `-B`），也在 Blender 内运行（`blender --background --factory-startup -noaudio --python-exit-code 1 --python <script>`）。在 bpy 模块下，工作进程以 UTF-8 模式（`-X utf8`）运行，Blender 也为自己的 Python 设置这一模式；否则 Windows 上的 Python 以 ANSI 代码页写出输出，遇到代码页之外的文本便会失败，例如 Blender 的 glTF 导出器打印的、位于非 ASCII 名称用户配置文件之下的路径。服务器从 uv 和工作进程的环境中移除 `PYTHONPATH`、`PYTHONHOME`、`PYTHONSTARTUP`、`VIRTUAL_ENV` 与 `ELECTRON_RUN_AS_NODE`，使用户的 Python 配置不影响 Blender。它把 `BLENDER_USER_RESOURCES` 设为工作进程自身目录中的 `blender-user` 文件夹，使 Blender 的扩展缓存、已启用扩展的 wheel、扩展的用户数据以及扩展写入 Blender 用户文件夹的文件，与用户自己的 Blender 和其他工作进程分开，并在工作进程停止时一并删除。它把 `TMPDIR`、`TEMP` 与 `TMP` 设为该目录中的 `tmp` 文件夹，使 Blender 和 Python 的 `tempfile` 的临时文件（例如 `wasd_model` 库烘焙时的临时文件）也随该目录删除，工作进程被强制终止时也是如此。工作进程在回复 `shutdown` 后以 `os._exit(0)` 退出，因为某些导出器运行之后，Blender 可能在自己的退出处理程序中崩溃。标准输入在没有 `shutdown` 请求的情况下关闭，或回复管道失去读取方，都表示服务器已不存在。工作进程中的一个线程每秒检查一次回复管道，因此即使在请求期间工作进程也能察觉；随后它终止自己的进程组（服务器在 POSIX 上为它创建了独立的进程组），执行的代码所启动的进程也随之结束。
 
 `run_script` 像启动工作进程一样准备 Blender（准备过程与工作进程启动一起逐个进行），然后为每次运行以脚本模式启动一次工作脚本：服务器把 `WASD_BLENDER_SCRIPT` 设为脚本，把 `WASD_BLENDER_FILE` 设为 `.blend` 文件，在命令行末尾追加 `--` 和该运行的参数，并在该运行的文件描述符 3 上持有一个管道的读取端；运行像工作进程监视回复管道一样监视它，因此服务器不存在后，运行在大约一秒内结束。服务器从 uv 和工作进程的环境中移除这两个变量，因此继承来的值不会把工作进程变成一次运行。在 POSIX 上，每次运行都领导自己的进程组，运行退出、达到时间限制或被取消时，服务器停止该进程组，因此脚本启动的进程随之结束。运行被停止（达到时间限制、被取消或服务器关闭）且其进程已退出后，服务器最多再读取 `graceMs` 的输出，然后关闭它的管道，因为进程组之外的进程（例如有自己会话的进程）可能让管道保持打开；进程自行退出、但输出仍被这样的进程保持打开的运行，保留其退出状态，并在时间限制处结束。进程退出之后，服务器不再向它发送信号，因为那时它的进程 ID 可能已属于另一个进程。
 
@@ -277,9 +288,10 @@ agent 用 `render_preview` 查看场景。它从一台临时正交相机渲染�
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | 宿主插件：展开了共享字段的配置 schema、服务器注册，以及模型上传的各轮处理 |
+| [`src/index.ts`](src/index.ts) | 宿主插件：展开了共享字段的配置 schema、服务器注册、把运行时交给应用的工具安装流程，以及模型上传的各轮处理 |
+| [`src/runtime.ts`](src/runtime.ts) | WASD Engine 自己的 bpy 运行时的下载与安装，以及调用对它的等待 |
 | [`src/worker.ts`](src/worker.ts) | MCP 服务器进程入口：以 Blender 的选项、工作进程启动器、工具和指令调用 `runAppMcpServer` |
-| [`src/environment.ts`](src/environment.ts) | 随附的运行时、uv 与 Blender 搜索、bpy 环境、后端选择、启动时限与脚本运行先加载 Blender 的时间，以及安装提示 |
+| [`src/environment.ts`](src/environment.ts) | WASD Engine 自己的运行时、uv 与 Blender 的搜索、bpy 环境、后端选择、启动时限与脚本运行先加载 Blender 的时间，以及安装提示 |
 | [`src/tools.ts`](src/tools.ts) | 工具声明、工作进程请求、回复校验、结果文本和图像文件 |
 | [`src/scripts.ts`](src/scripts.ts) | `run_script` 的运行：共享的运行位置、调用与运行文件夹、进程和报告 |
 | [`src/models.ts`](src/models.ts) | `build_models`：参数、它检查的路径、规格文件、模型与总览图的运行，以及结果文本和图片 |
@@ -297,9 +309,10 @@ agent 用 `render_preview` 查看场景。它从一台临时正交相机渲染�
 
 ### 用真实 Blender 验证
 
-在仓库根目录运行端到端测试套件。其中 bpy 套件以离线方式运行 uv，因此只有 uv 缓存中已有 bpy 5.3.1 时才会运行；随附套件只有本包的 `runtime/` 文件夹中有本平台的运行时时才会运行，并检查工作进程没有改动运行时的任何文件；app 套件只有找到已安装的 Blender 时才会运行。缺少运行时的套件会被跳过。每个套件还通过 `run_script` 的运行执行脚本，包括在 `.blend` 文件上同时运行四次，在执行的代码和脚本运行中导入模型库，检查带开口的 `blocks()` 墙的灰浆在开口处留在石块后面，用 `build_models` 构建一个模型和一个会失败的脚本及其总览图，并用 `edit_video` 把一个片段、一张图片和一段解说剪成视频。渲染器的排布、字幕和音频电平，以及模型库的排布规则和测量，都不需要 Blender，因此任何 Python 都能运行它们的测试；本包的 `runtime/` 文件夹中有随附的运行时时，同一命令还会用它构建模型，检查 `finish` 把 `material` 预设的图案提亮多少，检查纹理图集边距中的每个纹素取其旁边某一个岛的材质和形状，检查新场景、打开的文件和撤销之后的库，并检查以其他形式给出的种子和 `options` 尺寸，以及给出两次的报告路径：
+在仓库根目录运行端到端测试套件。其中 bpy 套件以离线方式运行 uv，因此只有 uv 缓存中已有 bpy 5.3.1 时才会运行；针对 WASD Engine 自己的运行时的套件只有本包的 `runtime/` 文件夹中有本平台的运行时时才会运行，并检查工作进程没有改动其中的任何文件；app 套件只有找到已安装的 Blender 时才会运行。缺少运行时的套件会被跳过。每个套件还通过 `run_script` 的运行执行脚本，包括在 `.blend` 文件上同时运行四次，在执行的代码和脚本运行中导入模型库，检查带开口的 `blocks()` 墙的灰浆在开口处留在石块后面，用 `build_models` 构建一个模型和一个会失败的脚本及其总览图，并用 `edit_video` 把一个片段、一张图片和一段解说剪成视频。渲染器的排布、字幕和音频电平，以及模型库的排布规则和测量，都不需要 Blender，因此任何 Python 都能运行它们的测试；本包的 `runtime/` 文件夹中有 WASD Engine 自己的运行时时，同一命令还会用它构建模型，检查 `finish` 把 `material` 预设的图案提亮多少，检查纹理图集边距中的每个纹素取其旁边某一个岛的材质和形状，检查新场景、打开的文件和撤销之后的库，并检查以其他形式给出的种子和 `options` 尺寸，以及给出两次的报告路径。第一条命令像插件那样下载已发布的运行时，安装到单独的文件夹中，并在其中渲染、导出和保存，它只在该运行时有构建的电脑上运行：
 
 ```sh
+pnpm run test:e2e packages/gamedev/blender/tests/runtime-download.e2e.ts
 pnpm run test:e2e packages/gamedev/blender/tests/blender-worker.e2e.ts
 python3 -B -m unittest discover --start-directory packages/gamedev/blender/tests --pattern 'test_*.py'
 ```
@@ -405,7 +418,7 @@ The other tools work on a Blender session, for rigs, animation, and changes to a
 
 #### 模型可见内容
 
-每个结果包含一个文本块，`render_preview`、`render` 以及带 `preview` 的 `execute_python` 另附一张图像：渲染出的 PNG 最长边不超过 1,568 像素（`execute_python` 的预览为 `executePreviewMaxEdge` 像素）且文件不超过 3 MiB 时直接使用该文件，否则使用缩小到该边长的副本，格式为 PNG，PNG 仍超过 3 MiB 时改为 JPEG；`render` 的文本会写明副本尺寸。每次工作进程启动后，下一个结果以 `Blender <version> started (<runtime>, Python <python>) with its default scene.` 开头，其中 `<runtime>` 为 `the bpy module that WASD Engine ships`、`bpy module` 或 `Blender app`；首次使用时，它前面还有 bpy 安装或解包提示；bpy 模块无法安装、解包或启动而由已安装的 Blender 代替时，前面同样有相应提示。一次丢失该 Session 场景的停止之后，结果以说明此事的通知开头（[工作进程失败结果](../app-mcp/README.zh.md#model-experience)）。`new_scene` 与 `open_blend` 清除了 `execute_python` 的名称时，其文本末尾会列出这些名称。`run_script` 的结果只有文本：先是其准备 Blender 时的提示（例如首次使用时的安装），然后是该调用的各次运行；它既不启动工作进程，也不报告工作进程的启动。`edit_video` 的结果在文本之外最多附上四张 JPEG 帧拼图，排不下的剪辑以渲染器的消息作为错误结果返回。`build_models` 的结果同样先给出其准备 Blender 时的提示，然后是该调用的概要行、每个模型的各行，以及文件位置和图片内容的说明，并附上每个构建成功的模型的 JPEG 图片，最后是总览图；没有构建成任何模型的调用以同样的文本作为错误结果返回。错误结果携带失败信息：安装失败会说明如何安装 uv 或 Blender，或如何修复随附的运行时，工作进程失败会给出错误码，并在有内容时附上 traceback 和最近的工作进程输出。[MCP 客户端](../../mcp/mcp-client/README.zh.md#model-experience)只在声明支持图像输入的模型路由上准入图像，其他路由收到诊断文本。
+每个结果包含一个文本块，`render_preview`、`render` 以及带 `preview` 的 `execute_python` 另附一张图像：渲染出的 PNG 最长边不超过 1,568 像素（`execute_python` 的预览为 `executePreviewMaxEdge` 像素）且文件不超过 3 MiB 时直接使用该文件，否则使用缩小到该边长的副本，格式为 PNG，PNG 仍超过 3 MiB 时改为 JPEG；`render` 的文本会写明副本尺寸。每次工作进程启动后，下一个结果以 `Blender <version> started (<runtime>, Python <python>) with its default scene.` 开头，其中 `<runtime>` 为 `WASD Engine's bpy module`、`bpy module` 或 `Blender app`；首次使用 uv 的环境时，它前面还有安装提示；bpy 模块无法安装或启动而由已安装的 Blender 代替时，前面同样有相应提示。一次丢失该 Session 场景的停止之后，结果以说明此事的通知开头（[工作进程失败结果](../app-mcp/README.zh.md#model-experience)）。`new_scene` 与 `open_blend` 清除了 `execute_python` 的名称时，其文本末尾会列出这些名称。`run_script` 的结果只有文本：先是其准备 Blender 时的提示（例如首次使用时的安装），然后是该调用的各次运行；它既不启动工作进程，也不报告工作进程的启动。`edit_video` 的结果在文本之外最多附上四张 JPEG 帧拼图，排不下的剪辑以渲染器的消息作为错误结果返回。`build_models` 的结果同样先给出其准备 Blender 时的提示，然后是该调用的概要行、每个模型的各行，以及文件位置和图片内容的说明，并附上每个构建成功的模型的 JPEG 图片，最后是总览图；没有构建成任何模型的调用以同样的文本作为错误结果返回。错误结果携带失败信息：安装失败会说明如何安装 uv 或 Blender、如何修复运行时，或建议再次调用以继续下载，工作进程失败会给出错误码，并在有内容时附上 traceback 和最近的工作进程输出。[MCP 客户端](../../mcp/mcp-client/README.zh.md#model-experience)只在声明支持图像输入的模型路由上准入图像，其他路由收到诊断文本。
 
 #### Token 影响
 
@@ -432,9 +445,10 @@ The other tools work on a Blender session, for rigs, animation, and changes to a
 - **视频剪辑不使用片段自带的声音** — 片段本身的音频会被略去，因为 `godot_record` 不录制声音；游戏音效以 `sounds` 加入。剪辑不支持画中画、分屏或淡入淡出之外的文字动画，字体为 Blender 的 Inter 和 Noto Sans CJK。
 - **Windows 上的脚本运行** — Windows 没有进程组，也不能对运行所监视的管道使用 `poll()`，因此脚本留下继续运行的进程会比该运行存活得更久，在它们让运行的输出保持打开期间，调用会一直等到该运行的时间限制；服务器在运行期间终止时，运行也会继续。
 - **重启会丢失未保存的工作** — 崩溃、`requestTimeoutMs` 或 `timeout_seconds` 到期，或正在运行的调用被取消，都会使工作进程停止；场景、Python 命名空间和检查点随之丢失，新的工作进程以 Blender 默认场景启动。
-- **只为 Apple 芯片 macOS 与 Windows x64 随附** — Desktop 应用为 Apple 芯片 macOS 随附 `bpy`，使安装后的应用增大约 830 MB，下载增大约 280 MB；为 Windows x64 随附时，安装程序与安装后的应用增大约 380 MB；Web 与 Linux 用 uv 安装 `bpy` 或使用已安装的 Blender。
-- **Windows 在首次使用时解包** — Windows 上首次启动 Blender 时会把约 780 MB 解包到 `dataRoot`，工具调用会等待解包完成；卸载 WASD Engine 后，解包的运行时仍留在原处；换用新的运行时版本后，首次启动会删除旧版本。EEVEE 渲染（例如 `material` 预览）需要支持 OpenGL 的 GPU，Windows 虚拟机和远程会话可能没有。
-- **首次使用耗时且占用空间大** — 没有随附的运行时时，`bpy` 后端在首次工具调用期间安装，该调用会等待安装完成；调用超过 `toolCallTimeoutMs` 时，uv 停止，未完成的环境被删除，下一次调用重新开始安装。新的 `bpyVersion` 或 `pythonVersion` 会安装另一个环境，插件不删除任何可用的环境。
+- **自己的运行时只支持两种电脑** — WASD Engine 只为 Apple 芯片的 macOS 和 Windows x64 构建 bpy 运行时；在其他电脑上，工具用 uv 安装 `bpy` 或使用已安装的 Blender。
+- **运行时在卸载应用后保留** — 卸载 WASD Engine 后，约 800 MB 的运行时仍留在 `dataRoot` 下。
+- **Windows 上的 GPU** — EEVEE 渲染（例如 `material` 预览）需要支持 OpenGL 的 GPU，Windows 虚拟机和远程会话可能没有。
+- **首次使用耗时且占用空间大** — 在 WASD Engine 自己的运行时就绪之前到来的调用要等待数百 MB 的下载。没有该运行时时，uv 在首次工具调用期间安装 `bpy`，该调用会等待安装完成；调用超过 `toolCallTimeoutMs` 时，uv 停止，未完成的环境被删除，下一次调用重新开始安装。新的 `bpyVersion` 或 `pythonVersion` 会安装另一个环境，插件不删除任何可用的环境。
 - **bpy 只覆盖四个平台** — PyPI 只为 macOS arm64、Linux x86_64 以及 Windows x64 与 arm64 发布 bpy 5.3.1；在其他平台上 `bpy` 后端失败，`auto` 需要已安装的 Blender。
 - **不同版本的已安装 Blender 烘焙结果不同** — `app` 后端运行已安装的任意版本 Blender：Blender 5.2 排布模型纹理图集的方式与 `bpy` 后端默认运行的 bpy 5.3.1 不同，还把面只覆盖了一部分的纹素留给每个 UV 岛周围的边距，而 5.3 会烘焙这些纹素，因此同一脚本的纹理图集和烘焙颜色在两者之间略有差异；无论哪个版本，`finish` 都让边距中的每个纹素取其旁边某一个岛的材质和形状。
 - **检查点数量有限** — `undo_steps` 偏好设置（出厂设置为 32）限制 `undo` 能回退多远，`new_scene` 与 `open_blend` 会清除检查点。

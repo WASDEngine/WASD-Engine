@@ -154,6 +154,12 @@ export interface GameAddonVerification {
   readonly date: string
 }
 
+/**
+ * A tool of WASD Engine's set-up (`toolSetup`) that consists of add-ons: MakeHuman, which makes people, and the libraries
+ * of character animations.
+ */
+export type GameAddonToolSetup = 'makehuman' | 'animations'
+
 /** One add-on of the curated catalog. */
 export interface GameAddon {
   /** Kebab-case id; also the name of the add-on's usage skill. */
@@ -191,10 +197,10 @@ export interface GameAddon {
   /** Data pack installed with a Blender add-on. */
   readonly assets?: GameAddonAssets
   /**
-   * Whether the Desktop app ships the entry's archive and asset pack, so that installing the entry there reads them
-   * from the app instead of downloading them.
+   * The tool of WASD Engine's set-up that the entry belongs to, which downloads its archive and asset pack before a game
+   * needs them; absent, they download when the entry is installed.
    */
-  readonly bundled?: true
+  readonly toolSetup?: GameAddonToolSetup
   /** Icon the Add-ons dialog shows. */
   readonly icon?: GameAddonIcon
   /** Placement in a Godot project, for `host: 'godot'`. */

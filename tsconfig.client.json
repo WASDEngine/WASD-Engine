@@ -117,6 +117,7 @@
     { "path": "./packages/gamedev/project-history/tsconfig.client.json" },
     { "path": "./packages/gamedev/game-addons/tsconfig.client.json" },
     { "path": "./packages/gamedev/game-engines/tsconfig.client.json" },
+    { "path": "./packages/gamedev/game-tool-setup/tsconfig.client.json" },
     { "path": "./packages/experimental/client-ui-im-connector/tsconfig.client.json" },
     { "path": "./packages/client/config" },
     { "path": "./packages/client/hmr/tsconfig.client.json" },

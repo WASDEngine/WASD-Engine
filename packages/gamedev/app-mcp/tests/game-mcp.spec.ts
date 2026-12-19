@@ -12,7 +12,7 @@ import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import ToolRuntime, { type ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { appToolContent, appToolStatus, offerAppTools, sessionNote } from '../src/game-mcp.ts'
-import type { AppToolCall, AppToolMakers } from '../src/makers.ts'
+import type { AppToolCall } from '../src/makers.ts'
 
 function mcpTool(name: string): ToolDefinition {
   return {
@@ -79,7 +79,7 @@ describe('offerAppTools', () => {
 
 describe('session and project', () => {
   /** Offer one tool of a fake server and return it as connected agents find it. */
-  async function offeredTool(makers?: AppToolMakers): Promise<GameMcpTool> {
+  async function offeredTool(calls?: Parameters<typeof offerAppTools>[3]): Promise<GameMcpTool> {
     const root = ctx = new Context()
     await root.plugin(SessionProjectionRegistry)
     await root.plugin(SystemPrompt)
@@ -93,7 +93,7 @@ describe('session and project', () => {
       name: 'fake-app',
       inject: ['mcpManager'],
       apply(child: Context) {
-        offerAppTools(child, 'wasd_fake', { id: 'fake', title: 'Fake', description: 'Fake tools.', instructions: 'Use execute_python.' }, makers)
+        offerAppTools(child, 'wasd_fake', { id: 'fake', title: 'Fake', description: 'Fake tools.', instructions: 'Use execute_python.' }, calls)
       },
     })
     await expect.poll(() => provided.length).toBe(1)
@@ -133,6 +133,17 @@ describe('session and project', () => {
     expect(session).not.toHaveBeenCalled()
   })
 
+  it('prepares a call only once the server can run it, with the call\'s cancellation', async () => {
+    const ready = vi.fn<(signal: AbortSignal) => Promise<void>>(() => Promise.resolve())
+    const tool = await offeredTool({ ready })
+    const { call, session } = agentCall()
+    await tool.prepare!({ code: 'a', session: 'rigger', project: '/games/zombies' }, call)
+    expect(ready.mock.calls).toEqual([[call.signal]])
+    ready.mockRejectedValueOnce(new Error('Fake could not be downloaded.'))
+    await expect(tool.prepare!({ code: 'b', session: 'rigger' }, call)).rejects.toThrow('Fake could not be downloaded.')
+    expect(session).toHaveBeenCalledTimes(1)
+  })
+
   it('runs a call with session in the agent\'s Session of that name, and remembers its project', async () => {
     const tool = await offeredTool()
     const { call, session } = agentCall()
@@ -153,7 +164,7 @@ describe('session and project', () => {
 
   it('adds model to a tool whose makers the plugin asks for, and reports each call with the agent and the model it names', async () => {
     const calls: AppToolCall[] = []
-    const tool = await offeredTool({ tools: ['execute_python'], called: (made) => { calls.push(made) } })
+    const tool = await offeredTool({ makers: { tools: ['execute_python'], called: (made) => { calls.push(made) } } })
     expect((tool.inputSchema as { properties: Record<string, unknown> }).properties).toHaveProperty('model')
     const { call } = agentCall()
     expect(await tool.prepare!({ code: 'a', model: ' Claude Opus 5.5 ' }, call)).toEqual({ args: { code: 'a' }, model: 'Claude Opus 5.5' })
@@ -214,7 +225,7 @@ describe('appToolStatus', () => {
     expect(appToolStatus('Blender', { state: 'reconnecting', attempt: 1, maxAttempts: 5, nextRetryAtMs: 2, lastError: 'exit 1' }).state).toBe('starting')
     expect(appToolStatus('Blender', { state: 'failed', reason: 'gave-up', lastError: 'spawn ENOENT' }))
       .toEqual({ state: 'unavailable', message: 'Blender\'s MCP server is not running: spawn ENOENT.' })
-    expect(appToolStatus('GIMP', { state: 'failed', reason: 'reconnect-disabled' })).toEqual({ state: 'unavailable', message: 'GIMP\'s MCP server is not running.' })
-    expect(appToolStatus('GIMP', { state: 'disabled' })).toEqual({ state: 'unavailable', message: 'GIMP\'s MCP server is off.' })
+    expect(appToolStatus('Blender', { state: 'failed', reason: 'reconnect-disabled' })).toEqual({ state: 'unavailable', message: 'Blender\'s MCP server is not running.' })
+    expect(appToolStatus('Blender', { state: 'disabled' })).toEqual({ state: 'unavailable', message: 'Blender\'s MCP server is off.' })
   })
 })

@@ -518,14 +518,14 @@ describe('WASD Engine Plugins composition', () => {
       output: { schema: { type: 'object', additionalProperties: false, properties: {} }, render: () => [] },
       execute: () => fails ? Promise.reject(new Error('failed')) : Promise.resolve({}),
     })
-    for (const definition of [tool('godot_check'), tool('mcp__wasd_gimp__run'), tool('mcp__wasd_blender__run', true), tool('read')]) ctx.tools.register(definition)
+    for (const definition of [tool('godot_check'), tool('image_generate'), tool('mcp__wasd_blender__run', true), tool('read')]) ctx.tools.register(definition)
     const credits = () => readFile(join(game, '.wasdengine', 'credits.json'), 'utf8').then((text): unknown => JSON.parse(text), () => undefined)
 
     await call('read', {})
     await call('mcp__wasd_blender__run', {})
     await call('godot_check', { project: 'space' })
-    await call('mcp__wasd_gimp__run', {})
-    await expect.poll(credits).toEqual({ format: 1, models: [{ name: 'vision' }], tools: ['godot', 'gimp'] })
+    await call('image_generate', {})
+    await expect.poll(credits).toEqual({ format: 1, models: [{ name: 'vision' }], tools: ['godot', 'nano-banana'] })
 
     // A connected agent's Blender call before it names a project waits for its release of the project.
     const client = { id: 'claude-code', title: 'Claude Code' }
@@ -534,22 +534,22 @@ describe('WASD Engine Plugins composition', () => {
     const released = await call('wasd_release_game', { project: 'space', web: true })
     expect(released.isError).toBe(false)
     const releasedText = released.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('')
-    expect(releasedText).toContain('Made with, as the game\'s page credits it: vision, Godot with Phantom Camera, GIMP.')
+    expect(releasedText).toContain('Made with, as the game\'s page credits it: vision, Godot with Phantom Camera, Nano Banana.')
     // A check that cannot run never fails the release.
     expect(releasedText).toContain('Web check: it could not run: The Web check runs in the WASD Engine Desktop app.')
     expect([...site.games.values()][0]?.credits).toEqual({
-      models: [{ name: 'vision' }], tools: ['godot', 'gimp'], addons: [{ id: 'phantom-camera', title: 'Phantom Camera', host: 'godot' }],
+      models: [{ name: 'vision' }], tools: ['godot', 'nano-banana'], addons: [{ id: 'phantom-camera', title: 'Phantom Camera', host: 'godot' }],
     })
     // Until the connected agent names its model, its application's name stands for it.
     ctx.emit('game-mcp/tool-result', { provider: 'godot', tool: 'godot_run', args: { project: game }, client, isError: false, cancelled: false })
-    await expect.poll(credits).toEqual({ format: 1, models: [{ name: 'vision' }, { name: 'Claude Code' }], tools: ['godot', 'blender', 'gimp'] })
+    await expect.poll(credits).toEqual({ format: 1, models: [{ name: 'vision' }, { name: 'Claude Code' }], tools: ['godot', 'blender', 'nano-banana'] })
     ctx.emit('game-mcp/tool-result', { provider: 'godot', tool: 'godot_run', args: { project: game }, client, model: ' Claude Fable 5.2 ', isError: false, cancelled: false })
-    const named = { models: [{ name: 'vision' }, { name: 'Claude Fable 5.2' }], tools: ['godot', 'blender', 'gimp'] }
+    const named = { models: [{ name: 'vision' }, { name: 'Claude Fable 5.2' }], tools: ['godot', 'blender', 'nano-banana'] }
     await expect.poll(credits).toEqual({ format: 1, ...named, agents: [{ id: 'claude-code', model: 'Claude Fable 5.2' }] })
     // A release from the window credits the model of the connected agent that made the game beside its own.
     const again = await call('wasd_release_game', { project: 'space' })
     expect(again.content.flatMap(block => block.type === 'text' ? [block.text] : []).join(''))
-      .toContain('Made with, as the game\'s page credits it: vision, Claude Fable 5.2, Godot with Phantom Camera, Blender, GIMP.')
+      .toContain('Made with, as the game\'s page credits it: vision, Claude Fable 5.2, Godot with Phantom Camera, Blender, Nano Banana.')
     expect([...site.games.values()][0]?.credits).toEqual({ ...named, addons: [{ id: 'phantom-camera', title: 'Phantom Camera', host: 'godot' }] })
   })
 

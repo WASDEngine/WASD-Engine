@@ -1,8 +1,8 @@
 /**
  * Failure codes of MCP tool results, a WASD Engine extension: a server may name
  * the code of an `isError` result's failure in the result's `_meta` under
- * {@link FAILURE_CODE_META_KEY}, as the Blender, GIMP, and SuperCollider
- * servers do with `WORKER_TIMEOUT` or `SCRIPT_ERROR`. The call then fails with
+ * {@link FAILURE_CODE_META_KEY}, as the Blender server does with
+ * `WORKER_TIMEOUT` or `SCRIPT_ERROR`. The call then fails with
  * a {@link McpToolFailure} that carries the code, instead of an `McpToolError`
  * with `MCP_TOOL_ERROR`, so the tool result's error info names it. A code is a
  * capital letter followed by at most 63 capital letters, digits, and

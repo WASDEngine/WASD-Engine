@@ -1,10 +1,10 @@
 /**
- * The agent status row at the top of the sidebar foot, while the user builds games with another agent. It
- * shows a green check and Connected to the agent once an agent has called WASD Engine with its current token, also
- * before a restart of the Host; until then, a prompt to reconnect the agent; a warning to set the agent up again once it
- * sent an earlier token; and while the server starts, stops, or the window loses the Host, that state. In the rail it
- * shows the icon alone, named by a tooltip. A click opens a dialog with the setup prompt, its copy button, and the
- * server's status, which also says how to reconnect while no agent is connected.
+ * The agent status row at the sidebar foot, above its other rows but the progress of the tools that install, while the
+ * user builds games with another agent. It shows a green check and Connected to the agent once an agent has called WASD
+ * Engine with its current token, also before a restart of the Host; until then, a prompt to reconnect the agent; a
+ * warning to set the agent up again once it sent an earlier token; and while the server starts, stops, or the window
+ * loses the Host, that state. In the rail it shows the icon alone, named by a tooltip. A click opens a dialog with the
+ * setup prompt, its copy button, and the server's status, which also says how to reconnect while no agent is connected.
  */
 import { useCallback, useState, type ReactNode } from 'react'
 import {

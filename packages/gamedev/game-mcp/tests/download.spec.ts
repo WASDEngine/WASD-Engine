@@ -1,16 +1,19 @@
 /**
  * A download runs once more after a failure that may pass, reports others at once, and never hangs; a file and a
- * manifest must be what their SHA-256 says; a held file is renamed later; what earlier installs left is deleted.
+ * manifest must be what their SHA-256 says; a large file continues after the part that arrived earlier; a held file is
+ * renamed later; what earlier installs left is deleted.
  */
+import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdir, mkdtemp, readdir, readFile, rename, rm, utimes, writeFile } from 'node:fs/promises'
+import { once } from 'node:events'
+import { mkdir, mkdtemp, readdir, readFile, rename, rm, symlink, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { text } from 'node:stream/consumers'
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import {
-  download, DOWNLOAD_STALL_MS, downloadFile, downloadManifest, isDownloadUrl, isOlderVersion, nodeDownloadHost, removeOldDownloads,
-  removeUnneeded, renameHeld, type DownloadHost, type Transfer,
+  download, DOWNLOAD_STALL_MS, downloadFile, downloadKept, downloadManifest, isDownloadUrl, isOlderVersion, nodeDownloadHost,
+  removeAbandonedParts, removeOldDownloads, removeUnneeded, renameHeld, type DownloadHost, type Transfer,
 } from '../src/download.ts'
 
 class FetchError extends Error {}
@@ -30,6 +33,13 @@ async function temporaryFolder(): Promise<string> {
   const folder = await mkdtemp(join(tmpdir(), 'dsh-game-mcp-download-'))
   onTestFinished(() => rm(folder, { recursive: true, force: true }))
   return folder
+}
+
+/** The number of a process that ended. */
+async function endedProcess(): Promise<number> {
+  const child = spawn(process.execPath, ['-e', ''], { stdio: 'ignore' })
+  await once(child, 'exit')
+  return child.pid!
 }
 
 const sha256 = (data: string): string => createHash('sha256').update(data).digest('hex')
@@ -251,14 +261,231 @@ describe('downloadFile', () => {
   })
 
   it.each([
-    ['is larger', 'whole', 4, 'whole', 'The file download is larger than the 4 bytes its manifest declares.'],
-    ['is smaller', 'whole', 6, 'whole', 'The file download has 5 bytes; its manifest declares 6.'],
-    ['has other bytes', 'whale', 5, 'whole', 'The file download does not match the SHA-256 its manifest declares.'],
+    ['is larger', 'whole', 4, 'whole', `The file from ${URL_} is larger than the 4 bytes it must have.`],
+    ['is smaller', 'whole', 6, 'whole', `The file from ${URL_} has 5 bytes instead of 6.`],
+    ['has other bytes', 'whale', 5, 'whole', `The file from ${URL_} does not have the SHA-256 that it must have.`],
   ])('refuses a file that %s than declared, without another attempt', async (_case, sent, bytes, declared, message) => {
     const server = host(answer(sent))
     const target = join(await temporaryFolder(), 'file')
     await expect(downloadFile(server, { ...checked(declared), bytes }, target, live, () => {})).rejects.toThrow(new DamageError(message))
     expect(server.seen).toHaveLength(1)
+  })
+})
+
+describe('downloadKept', () => {
+  const WHOLE = 'whole file'
+
+  /** The rest of a file, as a server that can send parts answers a request for it. */
+  const rest = (from: number, data = WHOLE): DownloadHost['fetch'] => () => Promise.resolve(new Response(data.slice(from), {
+    status: 206, headers: { 'content-range': `bytes ${from}-${data.length - 1}/${data.length}` },
+  }))
+  /** Sends `data`, and the connection breaks once the file holds it; with a position, as the part of the file from there. */
+  const cut = (data: string, from?: number): DownloadHost['fetch'] => () => {
+    let sent = false
+    const body = new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        if (data !== '' && !sent) {
+          sent = true
+          controller.enqueue(Buffer.from(data))
+          return
+        }
+        await new Promise(resolve => setTimeout(resolve, 30))
+        controller.error(new TypeError('terminated', { cause: new Error('other side closed') }))
+      },
+    })
+    return Promise.resolve(new Response(body, from === undefined ? {} : { status: 206, headers: { 'content-range': `bytes ${from}-9/10` } }))
+  }
+
+  /** The name of the part that a process keeps of the file; this process by default. */
+  const part = (pid = process.pid): string => `file.${String(pid)}.part`
+
+  /** A folder for the download, with what an earlier call kept. */
+  async function target(kept?: string): Promise<{ readonly folder: string; readonly file: string }> {
+    const folder = await temporaryFolder()
+    if (kept !== undefined) await writeFile(join(folder, part()), kept)
+    return { folder, file: join(folder, 'file') }
+  }
+
+  /** What a download came to, what it told of its progress, and what it asked the server for. */
+  interface Fetched {
+    readonly outcome: unknown
+    readonly received: number[]
+    readonly ranges: unknown[]
+    readonly waits: number[]
+  }
+
+  /** Download {@link WHOLE} with answers in order. */
+  async function fetched(file: string, answers: readonly DownloadHost['fetch'][], signal = live): Promise<Fetched> {
+    const server = host(...answers)
+    const request = { ...checked(WHOLE), headers: {}, bytes: WHOLE.length }
+    const received: number[] = []
+    const outcome = await downloadKept({ ...server, rename }, request, file, signal, (bytes) => { received.push(bytes) })
+      .catch((error: unknown) => error)
+    return { outcome, received, ranges: server.seen.map(({ headers }) => (headers as { range?: string }).range), waits: server.waits }
+  }
+
+  it('saves the file under its name once it is complete', async () => {
+    const { folder, file } = await target()
+    expect(await fetched(file, [answer(WHOLE)])).toEqual({ outcome: undefined, received: [0, 10], ranges: [undefined], waits: [] })
+    expect(await readFile(file, 'utf8')).toBe(WHOLE)
+    expect(await readdir(folder)).toEqual(['file'])
+  })
+
+  it('continues after what an earlier call kept, and needs no request for a file that had arrived whole', async () => {
+    const some = await target('whole')
+    expect(await fetched(some.file, [rest(5)])).toEqual({ outcome: undefined, received: [5, 10], ranges: ['bytes=5-'], waits: [] })
+    expect(await readFile(some.file, 'utf8')).toBe(WHOLE)
+    const all = await target(WHOLE)
+    expect(await fetched(all.file, [])).toEqual({ outcome: undefined, received: [10], ranges: [], waits: [] })
+    expect(await readdir(all.folder)).toEqual(['file'])
+  })
+
+  it('needs no request for a file that is there, and replaces another one', async () => {
+    const { folder, file } = await target('whole')
+    await writeFile(file, WHOLE)
+    expect(await fetched(file, [])).toEqual({ outcome: undefined, received: [10], ranges: [], waits: [] })
+    await writeFile(file, 'whale file')
+    expect(await fetched(file, [rest(5)])).toMatchObject({ outcome: undefined, ranges: ['bytes=5-'] })
+    expect(await readFile(file, 'utf8')).toBe(WHOLE)
+    expect(await readdir(folder)).toEqual(['file'])
+  })
+
+  it('continues the longest part that an ended process left, and leaves a running one its own', async () => {
+    const { folder, file } = await target('w')
+    const ended = await endedProcess()
+    await writeFile(join(folder, part(ended)), 'whole f')
+    // The process that runs these tests' workers is alive, and its part is fresh; the other file's part is another download's.
+    await writeFile(join(folder, part(process.ppid)), 'whole fil')
+    await writeFile(join(folder, `file2.${String(ended)}.part`), 'whole fil')
+    expect(await fetched(file, [rest(7)])).toMatchObject({ outcome: undefined, ranges: ['bytes=7-'] })
+    expect((await readdir(folder)).sort()).toEqual(['file', part(process.ppid), `file2.${String(ended)}.part`].sort())
+    // A part that nobody wrote to for longer than a download waits belongs to a process whose number another program has now.
+    await rm(file)
+    const old = new Date(Date.now() - DOWNLOAD_STALL_MS - 60_000)
+    await utimes(join(folder, part(process.ppid)), old, old)
+    expect(await fetched(file, [rest(9)])).toMatchObject({ outcome: undefined, ranges: ['bytes=9-'] })
+    expect((await readdir(folder)).sort()).toEqual(['file', `file2.${String(ended)}.part`].sort())
+  })
+
+  it('goes on with its own part when it cannot take over a longer one', async () => {
+    const { folder, file } = await target('whole')
+    await writeFile(join(folder, part(await endedProcess())), 'whole f')
+    const server = host(rest(5))
+    const taken = async (from: string, to: string): Promise<void> => {
+      if (!from.endsWith(part())) throw Object.assign(new Error('gone'), { code: 'ENOENT' })
+      await rename(from, to)
+    }
+    await downloadKept({ ...server, rename: taken }, { ...checked(WHOLE), bytes: WHOLE.length }, file, live, () => {})
+    expect(await readFile(file, 'utf8')).toBe(WHOLE)
+  })
+
+  // Windows makes links only for users with a right to.
+  it.skipIf(process.platform === 'win32')('passes over a part that is gone when it looks at it', async () => {
+    const { folder, file } = await target('whole')
+    // A link to nothing: the folder lists it, as it lists a part that another process takes over right after.
+    await symlink(join(folder, 'gone'), join(folder, part(await endedProcess())))
+    expect(await fetched(file, [rest(5)])).toMatchObject({ outcome: undefined, ranges: ['bytes=5-'] })
+  })
+
+  it('goes on for as long as broken connections bring new bytes', async () => {
+    const { file } = await target()
+    const answers = [cut('wh'), cut('', 2), cut('ole', 2), unreachable, cut(' f', 5), rest(7)]
+    const { outcome, ranges, waits } = await fetched(file, answers)
+    expect(outcome).toBeUndefined()
+    expect(ranges).toEqual([undefined, 'bytes=2-', 'bytes=2-', 'bytes=5-', 'bytes=5-', 'bytes=7-'])
+    expect(waits).toEqual([1000, 1000, 1000, 1000, 1000])
+    expect(await readFile(file, 'utf8')).toBe(WHOLE)
+  })
+
+  it('reports a failure after two attempts in a row without a new byte, and keeps what arrived', async () => {
+    const { folder, file } = await target()
+    const { outcome, ranges } = await fetched(file, [cut('whole'), unreachable, cut('', 5)])
+    expect(outcome).toEqual(new FetchError(`Downloading the file from ${URL_} broke off: terminated: other side closed`))
+    expect(ranges).toEqual([undefined, 'bytes=5-', 'bytes=5-'])
+    expect(await readdir(folder)).toEqual([part()])
+    expect(await readFile(`${file}.${String(process.pid)}.part`, 'utf8')).toBe('whole')
+  })
+
+  it('reports at once what another request would meet again, and keeps what arrived', async () => {
+    const { file } = await target('whole')
+    const { outcome, ranges } = await fetched(file, [answer('gone', 404)])
+    expect(outcome).toEqual(new FetchError(`Downloading the file from ${URL_} failed with HTTP 404.`))
+    expect(ranges).toEqual(['bytes=5-'])
+    expect(await readFile(`${file}.${String(process.pid)}.part`, 'utf8')).toBe('whole')
+  })
+
+  it('takes the whole file from a server that cannot send parts, which must get further than before', async () => {
+    const { file } = await target('who')
+    expect(await fetched(file, [answer(WHOLE)])).toEqual({ outcome: undefined, received: [0, 10], ranges: ['bytes=3-'], waits: [] })
+    expect(await readFile(file, 'utf8')).toBe(WHOLE)
+    const stuck = await target('whole')
+    const { outcome, ranges } = await fetched(stuck.file, [cut('who'), cut('whole')])
+    expect(outcome).toBeInstanceOf(FetchError)
+    expect(ranges).toEqual(['bytes=5-', 'bytes=3-'])
+  })
+
+  it.each<[string, string, readonly DownloadHost['fetch'][], readonly (string | undefined)[]]>([
+    ['with other bytes', 'WHOLE', [rest(5)], ['bytes=5-', undefined]],
+    ['longer than the file', 'whole file and more', [], [undefined]],
+    ['that the server does not continue', 'whole', [answer(null, 416)], ['bytes=5-', undefined]],
+    ['that the server continues elsewhere', 'whole', [rest(4)], ['bytes=5-', undefined]],
+    ['whose rest does not say where it starts', 'whole', [answer(' file', 206)], ['bytes=5-', undefined]],
+    ['whose rest is too long', 'whole', [rest(5, 'whole file and more')], ['bytes=5-', undefined]],
+  ])('starts over once from the first byte after a kept part %s', async (_case, kept, first, ranges) => {
+    const repaired = await target(kept)
+    const good = await fetched(repaired.file, [...first, answer(WHOLE)])
+    expect(good.outcome).toBeUndefined()
+    expect(good.ranges).toEqual(ranges)
+    expect(await readdir(repaired.folder)).toEqual(['file'])
+    const damaged = await target(kept)
+    const bad = await fetched(damaged.file, [...first, answer('whale file')])
+    expect(bad.outcome).toEqual(new DamageError(`The file from ${URL_} does not have the SHA-256 that it must have.`))
+    expect(await readdir(damaged.folder)).toEqual([])
+  })
+
+  it.each([
+    ['is larger', 'whole file and more', `The file from ${URL_} is larger than the 10 bytes it must have.`],
+    ['is smaller', 'whole', `The file from ${URL_} has 5 bytes instead of 10.`],
+    ['has other bytes', 'whale file', `The file from ${URL_} does not have the SHA-256 that it must have.`],
+  ])('refuses a file that one answer brought and that %s than declared, and keeps nothing of it', async (_case, sent, message) => {
+    const { folder, file } = await target()
+    const { outcome, ranges } = await fetched(file, [answer(sent)])
+    expect(outcome).toEqual(new DamageError(message))
+    expect(ranges).toEqual([undefined])
+    expect(await readdir(folder)).toEqual([])
+  })
+
+  it('rejects with the reason of a cancellation, and keeps what arrived', async () => {
+    const { file } = await target()
+    const controller = new AbortController()
+    const server = host(stalling)
+    const outcome = downloadKept(server, { ...checked(WHOLE), bytes: WHOLE.length }, file, controller.signal, (bytes) => {
+      // The chunk reaches the file before the cancellation does.
+      if (bytes > 0) setTimeout(() => { controller.abort(new Error('the app stopped')) }, 50)
+    })
+    await expect(outcome).rejects.toThrow('the app stopped')
+    expect(await readFile(`${file}.${String(process.pid)}.part`, 'utf8')).toBe('par')
+  })
+
+  it('reports a part that it cannot read', async () => {
+    const { file } = await target()
+    await mkdir(`${file}.${String(process.pid)}.part`)
+    expect((await fetched(file, [])).outcome).toMatchObject({ code: 'EISDIR' })
+  })
+})
+
+describe('removeAbandonedParts', () => {
+  it('deletes the parts of ended processes whose file nothing needs, and nothing else', async () => {
+    const folder = await temporaryFolder()
+    const ended = String(await endedProcess())
+    const names = [`old.zip.${ended}.part`, `new.zip.${ended}.part`, `old.zip.${String(process.pid)}.part`, `old.zip.${String(process.ppid)}.part`, 'old.zip']
+    for (const name of names) await writeFile(join(folder, name), 'x')
+    await removeAbandonedParts(folder, name => name === 'new.zip')
+    expect((await readdir(folder)).sort()).toEqual(names.slice(1).sort())
+  })
+
+  it('finds nothing to delete before the first download made the folder', async () => {
+    await expect(removeAbandonedParts(join(await temporaryFolder(), 'downloads'), () => false)).resolves.toBeUndefined()
   })
 })
 

@@ -61,14 +61,14 @@ function about(count: number): string {
 
 it('pins the guide word for word', () => {
   expect(MCP_INSTRUCTIONS).toBe('image_generate makes images for the user\'s game with Google\'s Nano Banana 3. Prefer it to drawing 2D art '
-    + 'yourself, in GIMP or in code. A set, such as all item icons, is one call: items, style, and in images the folder reference_save names or '
+    + 'yourself in code. A set, such as all item icons, is one call: items, style, and in images the folder reference_save names or '
     + 'art the game already has. The tool returns one numbered picture of the set and names its file. For icons, sprites, and UI pieces, set '
     + 'transparent with width and height, and do not ask for a background yourself. For one look across a set, set match_first; if you are unsure '
     + 'of a new look, make one image first and pass it in images. Pass sheet_small, the size the game shows the images at, and sheet_color, the '
     + 'color the game puts behind them. Look at the picture, then make again only the images that fall short, in one call with replace: true and '
     + 'a good image of the set in images. Then give graphics_review the picture\'s file as image: the first picture when nothing was made again, '
-    + 'else a new one from asset_sheet. An image that could not be made is listed with its reason. Use GIMP only for edits the tool '
-    + 'does not do, such as an outline or a glow on every image, in one script.')
+    + 'else a new one from asset_sheet. An image that could not be made is listed with its reason. Use a script of your own, such '
+    + 'as one with Pillow, only for edits the tool does not do, such as an outline or a glow on every image.')
 })
 
 it('pins image_generate\'s description and parameters for a Session and for connected agents', async () => {
@@ -78,9 +78,10 @@ it('pins image_generate\'s description and parameters for a Session and for conn
     + 'for 3D models. Make every image of a set in one call: put each image in items, the look they share in style, and references in images. '
     + 'The tool makes 4 at a time and returns one numbered picture of them all, so never send one call per image. For a single '
     + 'image, pass prompt and path. Describe the subject, art style, view, lighting, and colors. transparent makes the background transparent, '
-    + 'and width and height give the saved file its exact pixel size, so icons, sprites, and UI pieces need no GIMP. For a texture, ask for a '
-    + 'flat, evenly lit, top-down texture without shadows, then make it seamless with GIMP. Judge the images from the picture in the result, and '
-    + 'make again only those that fall short: the same call with those items, better prompts, and replace: true.')
+    + 'and width and height give the saved file its exact pixel size, so icons, sprites, and UI pieces need no editing. For a texture, ask for '
+    + 'a flat, evenly lit, top-down texture without shadows, then make it seamless with a short Pillow script: first across, then down, '
+    + 'cross-fade it toward both edges into a copy of itself shifted by half its size. Judge the images from the picture in the result, and make '
+    + 'again only those that fall short: the same call with those items, better prompts, and replace: true.')
   expect(connected.description).toBe(session.description)
   expect(session).toMatchSnapshot('session declaration')
   expect(connected).toMatchSnapshot('connected declaration')

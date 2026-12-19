@@ -1,7 +1,7 @@
 /**
  * The Blender worker, its script mode, and the tools against real Blender: the bpy module through uv (offline, from
- * the uv cache), the bpy runtime installed in this package's `runtime` folder as the Desktop app ships it, and an
- * installed Blender in background mode. Each suite skips when its runtime is missing on this machine.
+ * the uv cache), WASD Engine's own bpy runtime when this package's `runtime` folder holds it, and an installed Blender in
+ * background mode. Each suite skips when its runtime is missing on this machine.
  */
 import { spawn, spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
@@ -17,7 +17,7 @@ import { JsonLineWorker, WorkerError, WorkerPool, materializePayload, nodeMachin
 import type { AppWorkerScope, JsonLineWorkerSpec } from '@deepseek-ai/dsh-app-mcp'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import {
-  BlenderWorkers, MODEL_LIBRARY_VARIABLE, childEnvironment, findBlender, findShippedBpy, findUv, nodeBlenderSetupHost, resolveWorkerLaunch,
+  BlenderWorkers, MODEL_LIBRARY_VARIABLE, childEnvironment, findBlender, findPackagedBpy, findUv, nodeBlenderSetupHost, resolveWorkerLaunch,
 } from '../src/environment.ts'
 import type { ScriptLaunch } from '../src/environment.ts'
 import { Config } from '../src/index.ts'
@@ -31,21 +31,21 @@ const WORKER = fileURLToPath(new URL('../py/wasd_blender_worker.py', import.meta
 /** Model scripts of the library's own tests: a small brazier that builds, and one that names a material kind that does not exist. */
 const MODEL_SCRIPTS = fileURLToPath(new URL('fixtures/models/', import.meta.url))
 /**
- * The plugin's default bpy and Python versions. The plugin runs the shipped runtime only when its bpy is this version,
+ * The plugin's default bpy, runtime, and Python versions. The plugin runs a runtime only when its bpy is this version,
  * and a drift spec of the Desktop app ties the default to the version that `wasdengine/blender/build.sh` builds.
  */
-const { bpyVersion: BPY_VERSION, pythonVersion: PYTHON_VERSION } = Config({ dataRoot: tmpdir() })
+const { bpyVersion: BPY_VERSION, runtimeVersion: RUNTIME_VERSION, pythonVersion: PYTHON_VERSION } = Config({ dataRoot: tmpdir() })
 const host = nodeBlenderSetupHost(64 * 1024)
 const uv = await findUv({ uvPath: '' }, host)
 const uvRun = (uvPath: string): string[] => [uvPath, 'run', '--offline', '--python', PYTHON_VERSION, '--no-project', '--with', `bpy==${BPY_VERSION}`, 'python', '-I']
 const bpyCached = uv !== undefined && spawnSync(uv, [...uvRun(uv).slice(1), '-c', 'import bpy'], { stdio: 'ignore', timeout: 300_000 }).status === 0
 const blender = await findBlender({ blenderPath: '' }, host)
-/** This package's `runtime` folder, where `wasdengine/blender/build.sh --install` puts the runtime that the Desktop app ships. */
+/** This package's `runtime` folder, where `wasdengine/blender/build.sh --install` puts the runtime that the plugin otherwise downloads. */
 const BUNDLED_ROOT = shippedRuntimeRoot(fileURLToPath(new URL('..', import.meta.url)))
-const shipped = await findShippedBpy(BUNDLED_ROOT, host)
+const packaged = await findPackagedBpy(BUNDLED_ROOT, host)
 
 const OPTIONS: Omit<BlenderServerOptions, 'dataRoot'> = {
-  backend: 'app', bpyVersion: BPY_VERSION, pythonVersion: PYTHON_VERSION, uvPath: '', blenderPath: '',
+  backend: 'app', bpyVersion: BPY_VERSION, runtimeVersion: RUNTIME_VERSION, pythonVersion: PYTHON_VERSION, uvPath: '', blenderPath: '',
   startupTimeoutMs: 120_000, firstStartupTimeoutMs: 180_000, requestTimeoutMs: 120_000, toolCallTimeoutMs: 300_000, graceMs: 3000,
   maxLogBytes: 64 * 1024, maxWorkers: 4, workerMemoryBytes: 0, workerCores: 0, minAvailableMemoryBytes: 0, workerIdleTimeoutMs: 600_000,
   workerReclaimIdleMs: 120_000, addonStore: '', maxScripts: 4, scriptMemoryBytes: 0, scriptCores: 0, keptScriptResults: 20, scriptLogBytes: 16 * 1024 ** 2,
@@ -495,7 +495,7 @@ del compare_sheet
       }
       const [command = '', ...rest] = await argv(dataRoot)
       const launch: ScriptLaunch = {
-        backend: backend === 'app' ? 'app' : 'bpy', shipped: false, repair: '', argv: [command, ...rest], env, notes: [], loadMs: 0, loaded: () => {},
+        backend: backend === 'app' ? 'app' : 'bpy', own: false, repair: '', argv: [command, ...rest], env, notes: [], loadMs: 0, loaded: () => {},
       }
       const scripts = new BlenderScripts({ ...OPTIONS, backend, dataRoot }, { launch: async () => launch, machine: nodeMachine() })
       await writeFile(join(folder, 'library.py'), `import json, os\n${imported}with open(os.path.join(os.environ['WASD_OUTPUT_DIR'], 'library.json'), 'w') as out:\n`
@@ -1263,7 +1263,7 @@ result = errors`
       ].join('\n'))
       const [command = '', ...rest] = await argv(dataRoot)
       const launch: ScriptLaunch = {
-        backend: backend === 'app' ? 'app' : 'bpy', shipped: false, repair: '', argv: [command, ...rest], env: childEnvironment(process.env), notes: [],
+        backend: backend === 'app' ? 'app' : 'bpy', own: false, repair: '', argv: [command, ...rest], env: childEnvironment(process.env), notes: [],
         loadMs: 0, loaded: () => {},
       }
       const scripts = new BlenderScripts({ ...OPTIONS, backend, dataRoot }, { launch: async () => launch, machine: nodeMachine() })
@@ -1322,7 +1322,7 @@ result = errors`
       await writeFile(join(media, 'voice.wav'), Buffer.concat([header, samples]))
       const [command = '', ...rest] = await argv(dataRoot)
       const launch: ScriptLaunch = {
-        backend: backend === 'app' ? 'app' : 'bpy', shipped: false, repair: '', argv: [command, ...rest], env: childEnvironment(process.env), notes: [],
+        backend: backend === 'app' ? 'app' : 'bpy', own: false, repair: '', argv: [command, ...rest], env: childEnvironment(process.env), notes: [],
         loadMs: 0, loaded: () => {},
       }
       const scripts = new BlenderScripts({ ...OPTIONS, backend, dataRoot }, { launch: async () => launch, machine: nodeMachine() })
@@ -1381,16 +1381,16 @@ describe.skipIf(!bpyCached)('bpy module worker', () => {
   })
 })
 
-describe.skipIf(shipped?.bpy !== BPY_VERSION)('shipped bpy runtime worker', () => {
+describe.skipIf(packaged?.bpy !== BPY_VERSION)('WASD Engine\'s bpy runtime worker', () => {
   let before = new Map<string, string>()
-  beforeAll(async () => { before = await treeState(shipped!.directory) })
+  beforeAll(async () => { before = await treeState(packaged!.directory) })
 
-  suite(`bpy ${BPY_VERSION} that WASD Engine ships`, {
+  suite(`WASD Engine's bpy ${BPY_VERSION}`, {
     argv: async dataRoot => (await resolveWorkerLaunch({ ...OPTIONS, backend: 'bpy', dataRoot }, WORKER, BUNDLED_ROOT, host, new AbortController().signal)).argv,
     serverWiring: true,
     leadsGroup: true,
     backend: 'bpy',
-    runtime: 'the bpy module that WASD Engine ships',
+    runtime: 'WASD Engine\'s bpy module',
   })
 
   it('hands the Python processes that executed code starts the environment that keeps them from writing bytecode', async () => {
@@ -1410,7 +1410,7 @@ describe.skipIf(shipped?.bpy !== BPY_VERSION)('shipped bpy runtime worker', () =
   }, 240_000)
 
   it('leaves every file and folder of the runtime as it found them', async () => {
-    expect(await treeState(shipped!.directory)).toEqual(before)
+    expect(await treeState(packaged!.directory)).toEqual(before)
   })
 })
 

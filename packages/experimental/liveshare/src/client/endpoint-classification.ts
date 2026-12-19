@@ -17,13 +17,14 @@ import type {} from '@deepseek-ai/dsh-experimental-claude-code-mods/remote'
 import type {} from '@deepseek-ai/dsh-experimental-client-ui-cot-translation/remote'
 import type {} from '@deepseek-ai/dsh-read-aloud/remote'
 // WASDEngine fork: the Game tab's, the game MCP server's, WASD Engine Plugins', the game add-ons', the game engines',
-// the devlog's, and project history's owner-only Remotes (wasdengine/FORK.md).
+// the devlog's, project history's, and the tool set-up's owner-only Remotes (wasdengine/FORK.md).
 import type {} from '@deepseek-ai/dsh-devlog/remote'
 import type {} from '@deepseek-ai/dsh-game-addons/remote'
 import type {} from '@deepseek-ai/dsh-game-engines/remote'
 import type {} from '@deepseek-ai/dsh-game-mcp/remote'
 import type {} from '@deepseek-ai/dsh-godot/remote'
 import type {} from '@deepseek-ai/dsh-project-history/remote'
+import type {} from '@deepseek-ai/dsh-game-tool-setup/remote'
 import type {} from '@deepseek-ai/dsh-wasd-plugins/remote'
 import { VIEWER_ENDPOINT_CLASSES, type ViewerEndpointClass } from '../endpoint-classification.ts'
 

@@ -73,18 +73,6 @@ export function defineAppTool<S extends z.ZodRawShape>(tool: AppTool<S>): AppToo
 }
 
 /**
- * Worker request parameters from tool arguments: each given argument under its own name, and no
- * entry for an omitted optional one.
- * @param args - validated tool arguments with JSON values.
- * @returns the parameters.
- */
-export function workerParams(args: { readonly [key: string]: JsonValue | undefined }): JsonObject {
-  const params: JsonObject = {}
-  for (const [key, value] of Object.entries(args)) if (value !== undefined) params[key] = value
-  return params
-}
-
-/**
  * Put the setup notes that no result reported yet, such as the application version after a worker
  * start, before a result's text, separated by blank lines.
  * @param dependencies - the tool set's dependencies, whose `takeNotes` hands the notes over.

@@ -7,16 +7,14 @@
  */
 import type { ReactNode } from 'react'
 import blender from './assets/wasdengine-tool-blender.svg'
-import gimp from './assets/wasdengine-tool-gimp.svg'
 import godot from './assets/wasdengine-tool-godot.svg'
-import supercollider from './assets/wasdengine-tool-supercollider.svg'
 import { WASDENGINE_PRODUCT_NAME } from './wasdengine-copy.ts'
 import { WasdengineLockup } from './wasdengine-sign-in.tsx'
 import css from './wasdengine-onboarding.module.css'
 
 /** The Game programming card's tools in display order; each tile file carries its logo's credit and terms. */
 const TOOL_TILES: readonly (readonly [name: string, src: string])[] = [
-  ['godot', godot], ['blender', blender], ['gimp', gimp], ['supercollider', supercollider],
+  ['godot', godot], ['blender', blender],
 ]
 
 /**
@@ -46,10 +44,10 @@ export function emphasizeWasdengine(text: string): ReactNode {
 }
 
 /**
- * Draw the Game programming card's tool tiles, Godot, Blender, GIMP, and SuperCollider, in place of upstream's code-file
- * icons. Each tile is an `svg` element, the element the card's icon row lays out and animates, that shows its tile file.
+ * Draw the Game programming card's tool tiles, Godot and Blender, in place of upstream's code-file icons. Each tile is
+ * an `svg` element, the element the card's icon row lays out and animates, that shows its tile file.
  * @param props.size - edge length in pixels.
- * @returns the four decorative tiles.
+ * @returns the decorative tiles.
  */
 export function WasdengineToolIcons({ size }: { readonly size: number }): ReactNode {
   return TOOL_TILES.map(([name, src]) => (

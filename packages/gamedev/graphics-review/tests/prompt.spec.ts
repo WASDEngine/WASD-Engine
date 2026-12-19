@@ -80,8 +80,7 @@ const SEEN = 'The reviewer sees it at up to 1568 pixels on the long edge and abo
 
 /** One tool of each WASD Engine plugin that the reviewer may name, by the names a Session calls them. */
 const EVERY_TOOL = [
-  'polyhaven_search', 'ambientcg_search', 'image_generate', 'mcp__wasd_blender__execute_python', 'mcp__wasd_gimp__open_image', 'reference_search',
-  'game_addons',
+  'polyhaven_search', 'ambientcg_search', 'image_generate', 'mcp__wasd_blender__execute_python', 'reference_search', 'game_addons',
 ]
 
 /** A host for building the tool's declaration under the default limits, which these specs read and never call. */
@@ -181,16 +180,15 @@ describe('the graphics review in the agents\' instructions', () => {
 
   it('gives the reviewer the tools in the agents\' order of preference and the add-ons by id', () => {
     const prompt = reviewerPrompt([{ id: 'sky3d', host: 'godot', cue: 'day and night sky' }], EVERY_TOOL)
-    expect(prompt).toContain('each game is a Godot 4.8 project, and the agent also has a headless Blender, a headless GIMP, image generation, '
+    expect(prompt).toContain('each game is a Godot 4.8 project, and the agent also has a headless Blender, image generation, '
       + 'and a catalog of tested add-ons. The agent sends you one image')
     expect(prompt).toContain('- Blender: model, sculpt, bevel, UV-unwrap, texture, rig, and animate 3D assets')
     expect(prompt).toContain('preferring an asset to download when one suits the game\'s art style, then generated 2D art over art drawn by hand or in code')
     expect(prompt).toContain('- ambientcg_* (ambientCG): more than 2,000 free CC0 PBR materials, with decals, leaf atlases, and HDRI skies, for surfaces that Poly Haven lacks.')
     expect(prompt).toContain('- image_generate (Nano Banana): concept art, sprites, textures, UI pieces, icons, and backgrounds, made from '
-      + 'references, a whole set in one call with transparent backgrounds and exact sizes. Prefer it to painting 2D art in GIMP or drawing it in code.')
-    expect(prompt).toContain('- GIMP: recolor, outline, and clean up textures and sprites, make textures seamless, and build sprite sheets.')
+      + 'references, a whole set in one call with transparent backgrounds and exact sizes. Prefer it to drawing 2D art in code.')
     expect(prompt).toContain('- reference_search: references for a style or subject before redoing art.')
-    const order = ['- polyhaven_* (Poly Haven):', '- ambientcg_* (ambientCG):', '- image_generate (Nano Banana):', '- Blender:', '- GIMP:'].map(item => prompt.indexOf(item))
+    const order = ['- polyhaven_* (Poly Haven):', '- ambientcg_* (ambientCG):', '- image_generate (Nano Banana):', '- Blender:'].map(item => prompt.indexOf(item))
     expect(order.every((at, index) => at > 0 && (index === 0 || at > (order[index - 1] ?? 0)))).toBe(true)
     expect(prompt).toContain('- game_addons installs tested add-ons, by id:\n  - sky3d (Godot): day and night sky')
     expect(reviewerPrompt([], EVERY_TOOL)).not.toContain('game_addons installs')
@@ -255,22 +253,21 @@ describe('the graphics review in the agents\' instructions', () => {
     const bare = reviewerPrompt([], ['graphics_review', 'read', 'godot_screenshot'])
     expect(bare).toContain('each game is a Godot 4.8 project. The agent sends you one image')
     expect(bare).toContain('For each note, say how to make the change with WASD Engine\'s tools:\n- Godot: WorldEnvironment')
-    expect(bare).not.toMatch(/polyhaven|ambientcg|image_generate|Blender|GIMP|reference_search|preferring|game_addons/u)
-    // Without Poly Haven, ambientCG comes first, and without GIMP the image tool's line names no GIMP.
+    expect(bare).not.toMatch(/polyhaven|ambientcg|image_generate|Blender|reference_search|preferring|game_addons/u)
+    // Without Poly Haven, ambientCG comes first.
     const some = reviewerPrompt([], ['ambientcg_search', 'ambientcg_download', 'image_generate'])
     expect(some).toContain('each game is a Godot 4.8 project, and the agent also has image generation. The agent sends you')
     expect(some).toContain('For each note, say how to make the change with WASD Engine\'s tools, preferring an asset to download when one suits '
       + 'the game\'s art style, then generated 2D art over art drawn by hand or in code:\n- ambientcg_* (ambientCG): more than 2,000 free CC0 PBR '
       + 'materials, with decals, leaf atlases, and HDRI skies, the first choice when one suits the game\'s art style.\n- image_generate (Nano Banana): '
       + 'concept art, sprites, textures, UI pieces, icons, and backgrounds, made from references, a whole set in one call with transparent '
-      + 'backgrounds and exact sizes. Prefer it to painting 2D art or drawing it in code.\n- Godot:')
-    expect(some).not.toMatch(/polyhaven|Poly Haven lacks|Blender|GIMP|reference_search/u)
-    // Image generation alone sets the only preference; Blender and GIMP count by the names a Session calls their MCP tools.
+      + 'backgrounds and exact sizes. Prefer it to drawing 2D art in code.\n- Godot:')
+    expect(some).not.toMatch(/polyhaven|Poly Haven lacks|Blender|reference_search/u)
+    // Image generation alone sets the only preference; Blender counts by the names a Session calls its MCP tools.
     expect(reviewerPrompt([], ['image_generate'])).toContain('WASD Engine\'s tools, preferring generated 2D art over art drawn by hand or in code:\n')
-    const apps = reviewerPrompt([{ id: 'sky3d', host: 'godot', cue: 'day and night sky' }], ['mcp__wasd_blender__execute_python', 'mcp__wasd_gimp__open_image', 'game_addons'])
-    expect(apps).toContain('the agent also has a headless Blender, a headless GIMP, and a catalog of tested add-ons.')
+    const apps = reviewerPrompt([{ id: 'sky3d', host: 'godot', cue: 'day and night sky' }], ['mcp__wasd_blender__execute_python', 'game_addons'])
+    expect(apps).toContain('the agent also has a headless Blender and a catalog of tested add-ons.')
     expect(apps).toContain('WASD Engine\'s tools:\n- Blender: model')
-    expect(apps).toContain('\n- GIMP: recolor, outline')
   })
 
   it('names the catalog add-ons only while the agent has game_addons, and Blender\'s only while it has the Blender tools', () => {

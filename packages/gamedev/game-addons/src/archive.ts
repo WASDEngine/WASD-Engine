@@ -1,149 +1,157 @@
 /**
- * Add-on archives: each pinned zip is downloaded once into `<dataRoot>/archives/<sha256>.zip`, streaming into a
- * temporary file while its size and SHA-256 are checked against the catalog, and only a matching file takes its
- * cache name. The Desktop app ships the archives of the catalog's bundled entries under the same names in this
- * package's `archives/` folder, outside `app.asar`, where one with the pinned size is read in place, never downloaded
- * and never removed. Unpacking reads the archive's central directory and streams one folder's files into a new
- * folder, so memory stays bounded however large the archive is; entry names with absolute paths, `..` segments, or
+ * Add-on archives: each pinned zip is downloaded once into `<dataRoot>/archives/<sha256>.zip`, by one download that its
+ * callers share (`download.ts`). Unpacking reads the archive's central directory and streams one folder's files into a
+ * new folder, so memory stays bounded however large the archive is; entry names with absolute paths, `..` segments, or
  * backslashes stop it, and macOS metadata entries are skipped. A failure of the computer's files while unpacking, such
  * as a full disk or a folder without permission, comes as Node reports it, never as a damaged archive.
  * @module @deepseek-ai/dsh-game-addons/src/archive
  */
-import { createHash, randomUUID } from 'node:crypto'
-import { createReadStream, createWriteStream } from 'node:fs'
-import { mkdir, open, rename, rm, stat } from 'node:fs/promises'
+import { createWriteStream } from 'node:fs'
+import { mkdir, rm } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import type { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { open as openZip, type Entry, type ZipFile } from 'yauzl'
-import { unpackedFolder } from '@deepseek-ai/dsh-app-mcp'
-import { GameAddonError, type GameAddonErrorCode } from './errors.ts'
-import type { GameAddonArchive } from './types.ts'
+import type { DownloadHost } from '@deepseek-ai/dsh-game-mcp/kit'
+import { downloadArchive, removeLeftParts, statOf, type ArchivePin } from './download.ts'
+import { GameAddonArchiveError } from './errors.ts'
 
 /** Archive entries that are never installed: macOS resource forks and Finder metadata. */
 function isMetadata(name: string): boolean {
   return name.split('/').some(segment => segment === '__MACOSX' || segment === '.DS_Store')
 }
 
-/**
- * An archive that could not be downloaded (`GAME_ADDON_DOWNLOAD_FAILED`), that did not match its pin or could not be
- * unpacked safely (`GAME_ADDON_ARCHIVE_CORRUPT`), or that its catalog entry no longer fits (`GAME_ADDON_CATALOG_INVALID`).
- */
-export class GameAddonArchiveError extends GameAddonError {
-  /**
-   * @param message - what failed and with which archive.
-   * @param code - the failure's code.
-   * @param options - the failure's cause.
-   */
-  constructor(message: string, code: GameAddonErrorCode, options?: ErrorOptions) {
-    super(message, code, options)
-    this.name = 'GameAddonArchiveError'
-  }
-}
-
-/** How archives are downloaded. */
+/** Where archives are kept, and how they are downloaded. */
 export interface ArchiveDownloads {
   /** Absolute folder of the archive cache. */
   readonly cacheDir: string
-  /** Absolute folder of the archives the Desktop app ships, which is read only; absent where none ship. */
-  readonly bundledDir?: string
+  /** HTTP client, waits, and renames. */
+  readonly host: DownloadHost
+}
+
+/** The name of an archive in the cache. */
+function fileName({ sha256 }: ArchivePin): string {
+  return `${sha256}.zip`
+}
+
+/** One download of an archive, which its callers share; it stops once none of them waits for it any more. */
+class SharedDownload {
+  /** Settles once the download let go of its files, with the reason when it failed. */
+  readonly ended: Promise<{ readonly error: unknown } | undefined>
+  private readonly stop = new AbortController()
+  private readonly listeners = new Set<(receivedBytes: number) => void>()
+  private receivedBytes = 0
+  private waiting = 0
+
+  /** @param run - downloads the archive until the signal aborts, telling the bytes that arrived. */
+  constructor(run: (signal: AbortSignal, received: (receivedBytes: number) => void) => Promise<void>) {
+    this.ended = run(this.stop.signal, (receivedBytes) => {
+      this.receivedBytes = receivedBytes
+      for (const listener of this.listeners) listener(receivedBytes)
+    }).then(() => undefined, (error: unknown) => ({ error }))
+  }
+
+  /** Whether its last caller left, so that nobody can join it any more. */
+  get stopped(): boolean {
+    return this.stop.signal.aborted
+  }
+
   /**
-   * Start one download.
-   * @param url - archive URL.
-   * @param signal - cancellation of the request and its body.
-   * @returns the response.
+   * Wait for the download.
+   * @param signal - ends this wait.
+   * @param received - told the bytes that arrived.
+   * @throws what the download failed with, and the signal's reason.
    */
-  readonly fetch: (url: string, signal: AbortSignal) => Promise<Response>
-}
-
-/** A checked archive on disk. */
-export interface LocalArchive {
-  /** Absolute path of the archive. */
-  readonly path: string
-  /** Whether the Desktop app ships it: the file is read only and stays where it is. */
-  readonly bundled: boolean
-}
-
-/**
- * The folder where the Desktop app ships archives: `archives/` of this package, outside `app.asar`.
- * @param packageRoot - absolute folder of this package, inside `app.asar` in a packaged app.
- * @returns the folder in `app.asar.unpacked` for a packaged app, and in the package itself otherwise.
- */
-export function bundledArchivesDir(packageRoot: string): string {
-  return unpackedFolder(packageRoot, 'archives')
-}
-
-/**
- * Whether a file is the pinned archive: its size and, read whole, its SHA-256. A cached or shipped archive is checked
- * each time it is used, so one that changed since it was checked, such as a cache that another program wrote, is never
- * unpacked.
- */
-async function hasPinned(path: string, archive: GameAddonArchive): Promise<boolean> {
-  try {
-    const existing = await stat(path)
-    if (!existing.isFile() || existing.size !== archive.bytes) return false
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code
-    if (code === 'ENOENT' || code === 'ENOTDIR') return false
-    throw error
-  }
-  const hash = createHash('sha256')
-  for await (const chunk of createReadStream(path)) hash.update(chunk as Buffer)
-  return hash.digest('hex') === archive.sha256
-}
-
-/**
- * The archive of a pin: the one the Desktop app ships, the cached one, or a new download into the cache.
- * @param archive - the catalog's pin.
- * @param downloads - cache folder, shipped folder, and fetch.
- * @param signal - cancellation.
- * @returns the checked archive and whether the app ships it.
- * @throws {GameAddonArchiveError} when the request fails or the archive's size or SHA-256 differs from the pin.
- */
-export async function cachedArchive(archive: GameAddonArchive, downloads: ArchiveDownloads, signal: AbortSignal): Promise<LocalArchive> {
-  if (downloads.bundledDir !== undefined) {
-    const shipped = join(downloads.bundledDir, `${archive.sha256}.zip`)
-    if (await hasPinned(shipped, archive)) return { path: shipped, bundled: true }
-  }
-  const target = join(downloads.cacheDir, `${archive.sha256}.zip`)
-  if (await hasPinned(target, archive)) return { path: target, bundled: false }
-  await mkdir(downloads.cacheDir, { recursive: true })
-  const temporary = `${target}.${randomUUID()}.part`
-  try {
-    let response: Response
+  async join(signal: AbortSignal, received: (receivedBytes: number) => void): Promise<void> {
+    this.waiting += 1
+    this.listeners.add(received)
+    received(this.receivedBytes)
+    const left = Promise.withResolvers<never>()
+    const leave = (): void => { left.reject(signal.reason) }
+    signal.addEventListener('abort', leave, { once: true })
     try {
-      response = await downloads.fetch(archive.url, signal)
-    } catch (error) {
-      signal.throwIfAborted()
-      throw new GameAddonArchiveError(`Downloading ${archive.url} failed: ${(error as Error).message}`, 'GAME_ADDON_DOWNLOAD_FAILED', { cause: error })
-    }
-    if (!response.ok || response.body === null) {
-      throw new GameAddonArchiveError(`Downloading ${archive.url} failed with HTTP ${response.status}.`, 'GAME_ADDON_DOWNLOAD_FAILED')
-    }
-    const hash = createHash('sha256')
-    let bytes = 0
-    // An explicit handle is closed before the temporary file is removed, so a failed download leaves no file behind.
-    const file = await open(temporary, 'wx')
-    try {
-      for await (const chunk of response.body) {
-        signal.throwIfAborted()
-        bytes += chunk.byteLength
-        if (bytes > archive.bytes) throw new GameAddonArchiveError(`${archive.url} is larger than the ${archive.bytes} bytes the catalog pins; the download stopped.`, 'GAME_ADDON_ARCHIVE_CORRUPT')
-        hash.update(chunk)
-        await file.write(chunk)
-      }
+      const failure = await Promise.race([this.ended, left.promise])
+      if (failure !== undefined) throw failure.error
     } finally {
-      await file.close()
+      signal.removeEventListener('abort', leave)
+      this.listeners.delete(received)
+      this.waiting -= 1
+      if (this.waiting === 0) {
+        this.stop.abort(new Error('Nobody waits for the archive any more.'))
+        await this.ended
+      }
     }
-    if (bytes !== archive.bytes) throw new GameAddonArchiveError(`${archive.url} arrived with ${bytes} bytes, but the catalog pins ${archive.bytes}.`, 'GAME_ADDON_ARCHIVE_CORRUPT')
-    const digest = hash.digest('hex')
-    if (digest !== archive.sha256) {
-      throw new GameAddonArchiveError(`${archive.url} does not match the SHA-256 the catalog pins (got ${digest}); it was not installed.`, 'GAME_ADDON_ARCHIVE_CORRUPT')
+  }
+}
+
+/** The pinned archives on this computer, and their downloads. */
+export class ArchiveCache {
+  /** The downloads that run, by SHA-256. */
+  private readonly running = new Map<string, SharedDownload>()
+
+  /** @param downloads - the cache folder, and how archives are downloaded. */
+  constructor(private readonly downloads: ArchiveDownloads) {}
+
+  /**
+   * Whether an archive is in the cache, judged by its size; {@link get} checks its bytes before anyone reads it.
+   * @param archive - the catalog's pin.
+   * @returns true for a file of the pinned size.
+   */
+  async holds(archive: ArchivePin): Promise<boolean> {
+    return (await statOf(this.file(archive)))?.size === archive.bytes
+  }
+
+  /**
+   * An archive as a checked file: the cached one, whose bytes are checked each time, so that one which another program
+   * changed is never unpacked, or a download, which callers that need the same archive share.
+   * @param archive - the catalog's pin.
+   * @param signal - ends this wait; the download goes on while another caller waits for it.
+   * @param received - told the bytes that arrived, those of earlier downloads included.
+   * @returns its absolute path.
+   * @throws {GameAddonArchiveError} when the request fails or the archive's size or SHA-256 differs from the pin.
+   */
+  async get(archive: ArchivePin, signal: AbortSignal, received: (receivedBytes: number) => void = () => {}): Promise<string> {
+    for (;;) {
+      signal.throwIfAborted()
+      const download = this.running.get(archive.sha256) ?? this.begin(archive)
+      if (!download.stopped) {
+        await download.join(signal, received)
+        return this.file(archive)
+      }
+      // Two downloads of one file cannot run at the same time.
+      await download.ended
     }
-    await rename(temporary, target)
-    return { path: target, bundled: false }
-  } finally {
-    await rm(temporary, { force: true })
+  }
+
+  /**
+   * Delete an archive that nothing needs any more.
+   * @param archive - the catalog's pin.
+   */
+  async remove(archive: ArchivePin): Promise<void> {
+    await rm(this.file(archive), { force: true })
+  }
+
+  /**
+   * Delete what earlier runs of the app left of downloads that nothing goes on with any more.
+   * @param needed - the archives that a later download may bring.
+   */
+  async removeAbandoned(needed: readonly ArchivePin[]): Promise<void> {
+    await removeLeftParts(this.downloads.cacheDir, new Set(needed.map(fileName)))
+  }
+
+  private file(archive: ArchivePin): string {
+    return join(this.downloads.cacheDir, fileName(archive))
+  }
+
+  private begin(archive: ArchivePin): SharedDownload {
+    const { cacheDir, host } = this.downloads
+    const download = new SharedDownload(async (signal, received) => {
+      await mkdir(cacheDir, { recursive: true })
+      await downloadArchive(host, archive, this.file(archive), signal, received)
+    })
+    this.running.set(archive.sha256, download)
+    void download.ended.then(() => { this.running.delete(archive.sha256) })
+    return download
   }
 }
 

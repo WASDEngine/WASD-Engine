@@ -11,8 +11,7 @@ import { ok } from '@deepseek-ai/dsh-remote-mock'
 import { fireEvent, screen, within } from '@testing-library/react'
 import { expect, vi } from 'vitest'
 import {
-  AMBIENTCG, BLENDER, BLENDER_ICON, ELEVENLABS, GAME_ADDONS, GIMP, GIMP_ICON, GODOT, IMAGE_GENERATION, OTHER, POLY_HAVEN,
-  SUPERCOLLIDER,
+  AMBIENTCG, BLENDER, BLENDER_ICON, ELEVENLABS, GAME_ADDONS, GODOT, IMAGE_GENERATION, NANO_BANANA_ICON, OTHER, POLY_HAVEN,
 } from './fixtures.client.ts'
 
 usePinnedBrowserLanguages('en-US')
@@ -23,7 +22,7 @@ const it = createClientTest({ roster: webApp.without(['@deepseek-ai/dsh-client-u
 
 const SNAPSHOT: PluginInventorySnapshot = {
   managementAvailable: true,
-  entries: [OTHER, AMBIENTCG, BLENDER, ELEVENLABS, GAME_ADDONS, GIMP, GODOT, IMAGE_GENERATION, POLY_HAVEN, SUPERCOLLIDER],
+  entries: [OTHER, AMBIENTCG, BLENDER, ELEVENLABS, GAME_ADDONS, GODOT, IMAGE_GENERATION, POLY_HAVEN],
 }
 
 it('opens the Plugins page on the Game tools tab with each tool and its logo, without a boot-time Remote call', async ({ mock, remote, start }) => {
@@ -31,7 +30,7 @@ it('opens the Plugins page on the Game tools tab with each tool and its logo, wi
   remote.pluginInventory.list.mockResolvedValue(ok(SNAPSHOT))
   remote.pluginManager.listBundles.mockResolvedValue(ok([]))
   remote.pluginManager.listPlugins.mockResolvedValue(
-    ok([OTHER, AMBIENTCG, BLENDER, ELEVENLABS, GAME_ADDONS, GIMP, GODOT, IMAGE_GENERATION, POLY_HAVEN, SUPERCOLLIDER]),
+    ok([OTHER, AMBIENTCG, BLENDER, ELEVENLABS, GAME_ADDONS, GODOT, IMAGE_GENERATION, POLY_HAVEN]),
   )
   const client = await start()
   await vi.waitFor(() => {
@@ -44,35 +43,35 @@ it('opens the Plugins page on the Game tools tab with each tool and its logo, wi
   const list = await screen.findByRole('list', { name: 'Game tools' })
   const cards = within(list).getAllByRole('listitem')
   expect(cards.map(card => card.getAttribute('data-game-tool'))).toEqual([
-    AMBIENTCG.moduleName, BLENDER.moduleName, ELEVENLABS.moduleName, GAME_ADDONS.moduleName, GIMP.moduleName,
-    IMAGE_GENERATION.moduleName, POLY_HAVEN.moduleName, SUPERCOLLIDER.moduleName,
+    AMBIENTCG.moduleName, BLENDER.moduleName, ELEVENLABS.moduleName, GAME_ADDONS.moduleName,
+    IMAGE_GENERATION.moduleName, POLY_HAVEN.moduleName,
   ])
   expect(cards.map(card => card.querySelector('img')?.getAttribute('src')))
-    .toEqual([undefined, BLENDER_ICON, undefined, undefined, GIMP_ICON, undefined, undefined, undefined])
+    .toEqual([undefined, BLENDER_ICON, undefined, undefined, NANO_BANANA_ICON, undefined])
 }, 60_000)
 
 it('switches a tool from the Plugins page Game tools tab, and its toast stays when the tab closes', async ({ mock, remote, start }) => {
   remote.pluginInventory.list.mockResolvedValue(ok(SNAPSHOT))
   remote.pluginManager.listBundles.mockResolvedValue(ok([]))
   remote.pluginManager.listPlugins.mockResolvedValue(
-    ok([OTHER, AMBIENTCG, BLENDER, ELEVENLABS, GAME_ADDONS, GIMP, GODOT, IMAGE_GENERATION, POLY_HAVEN, SUPERCOLLIDER]),
+    ok([OTHER, AMBIENTCG, BLENDER, ELEVENLABS, GAME_ADDONS, GODOT, IMAGE_GENERATION, POLY_HAVEN]),
   )
   remote.pluginManager.setPluginEnabled.mockResolvedValue(ok({
-    changed: true, application: 'restart-required', restartReason: 'no-hmr', stage: 'enable', target: GIMP.entryId, enabled: true,
+    changed: true, application: 'restart-required', restartReason: 'no-hmr', stage: 'enable', target: IMAGE_GENERATION.entryId, enabled: true,
   }))
   await start()
   fireEvent.click(screen.getByRole('button', { name: 'Plugins' }))
   fireEvent.click(await screen.findByRole('tab', { name: 'Game tools' }))
-  const gimp = await screen.findByRole('switch', { name: 'Enable GIMP' })
-  expect(gimp.getAttribute('aria-checked')).toBe('false')
+  const images = await screen.findByRole('switch', { name: 'Enable Nano Banana' })
+  expect(images.getAttribute('aria-checked')).toBe('false')
   expect(screen.getByRole('switch', { name: 'Enable Blender' }).getAttribute('aria-checked')).toBe('true')
   const before = mock.log.calls('pluginManager/listPlugins').length
-  fireEvent.click(gimp)
-  await vi.waitFor(() => { expect(remote.pluginManager.setPluginEnabled).toHaveBeenCalledWith(GIMP.entryId, true) })
+  fireEvent.click(images)
+  await vi.waitFor(() => { expect(remote.pluginManager.setPluginEnabled).toHaveBeenCalledWith(IMAGE_GENERATION.entryId, true) })
   await vi.waitFor(() => { expect(mock.log.calls('pluginManager/listPlugins').length).toBeGreaterThan(before) })
-  const restart = 'Restart WASD Engine to apply the change to GIMP. This profile applies changes only at startup.'
+  const restart = 'Restart WASD Engine to apply the change to Nano Banana. This profile applies changes only at startup.'
   expect(await screen.findByText(restart)).toBeTruthy()
   fireEvent.click(screen.getByRole('tab', { name: 'Installed' }))
-  expect(screen.queryByRole('switch', { name: 'Enable GIMP' })).toBeNull()
+  expect(screen.queryByRole('switch', { name: 'Enable Nano Banana' })).toBeNull()
   expect(screen.getByText(restart)).toBeTruthy()
 }, 60_000)

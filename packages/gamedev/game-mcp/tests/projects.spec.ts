@@ -83,12 +83,12 @@ describe('create_game_project', () => {
     const path = join(root, 'Documents', 'WASD Engine', 'Space Frogs')
     expect(result.isError).toBeUndefined()
     // The server instructions list every plugin, and a plugin's guide is read only before its tools are called, so the
-    // result sends the agent to no search; and the Blender, GIMP, and SuperCollider tools refuse project without session.
+    // result sends the agent to no search; and the Blender tools refuse project without session.
     expect(text(result)).toBe(`Created the game project "Space Frogs" in ${path}, which WASD Engine lists among the user's game projects. `
       + 'The folder holds a Git repository with one empty commit and no game files yet. '
       + 'Before you write code, plan the game around the plugins that the server instructions list. '
       + 'Make the game in this folder, and write its main.project before you install add-ons into it: version=4. '
-      + 'Where a game tool takes project, pass this folder\'s absolute path; the blender_*, gimp_*, and supercollider_* tools take project '
+      + 'Where a game tool takes project, pass this folder\'s absolute path; the blender_* tools take project '
       + `only together with session.${MODEL_HINT}`)
     expect(existsSync(path)).toBe(true)
     expect(registered).toEqual([path])

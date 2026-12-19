@@ -53,6 +53,8 @@ fork 的 patch 文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasde
 
 所选引擎缺失或上次安装失败时，会在其插件注册它时（即 Host 每次启动时）以及每次选择改变时安装，用户在此期间可以继续操作。关闭某个引擎会撤回它的工具，但既不会停止正在进行的安装，也不会删除引擎的文件，因此再次打开它不需要重新下载。用户[为新游戏](#the-engine-of-a-new-game)选中的引擎会加入选择。
 
+对于 agent 获得其工具的每个引擎，[应用的工具安装流程](../game-tool-setup/README.zh.md)会在引导和左侧边栏底部把它的安装与其他工具的安装一起显示，并重试失败的安装。引擎在等待只有用户才能完成的事时，它不显示该引擎；在用户做出选择之前，则要等到 agent 的调用安装引擎时才显示。
+
 安装具体做什么由引擎的插件决定：[`godot`](../godot/README.zh.md) 下载 Godot 运行时；[`unreal`](../unreal/README.zh.md) 查找用户安装的 Unreal Engine，以及 Xcode 或 Visual Studio，并为该引擎编译 WASD Engine 的插件；在没有它们的 Mac 上，则在用户接受 Epic 的许可条款后下载 WASD Engine 自己的 Unreal Engine 构建版本。
 
 <a id="the-introductions-step"></a>
@@ -151,6 +153,7 @@ Unreal Engine 卡片显示 Epic 的黑色 Unreal Engine 图标，即 Epic [Brand
 |---|---|
 | [`src/index.ts`](src/index.ts) | 选择、已注册的引擎、所选引擎的安装，以及各个 Remote |
 | [`src/project-engine.ts`](src/project-engine.ts) | 项目的 `.wasdengine` 文件夹中对其引擎的记录 |
+| [`src/setup.ts`](src/setup.ts) | 作为应用安装流程中一个工具的引擎 |
 | [`src/types.ts`](src/types.ts) | 选择、引擎状态、安装进度与许可条款的传输类型 |
 | [`src/client/mount.ts`](src/client/mount.ts) | 挂载 Remote、注册引导步骤、设置行与对话框的卡片，以及为从未询问过的引导选择 Godot |
 | [`src/client/model.ts`](src/client/model.ts) | 跟随流、用户的选择及其保存 |
@@ -175,6 +178,7 @@ Unreal Engine 卡片显示 Epic 的黑色 Unreal Engine 图标，即 Epic [Brand
 - [ui-game-mcp](../ui-game-mcp/README.zh.md#start-developing)——「开始开发」对话框及其提示词。
 - [godot](../godot/README.zh.md)——Godot 运行时及其下载，以及 Godot 工具。
 - [unreal](../unreal/README.zh.md)——Unreal Engine 的安装，以及 Unreal 工具。
+- [game-tool-setup](../game-tool-setup/README.zh.md)——应用的工具安装流程，它显示各引擎的进度。
 - [游戏工具子系统页面](../../../docs/subsystems/gamedev.zh.md)——各游戏工具如何配合。
 
 -----

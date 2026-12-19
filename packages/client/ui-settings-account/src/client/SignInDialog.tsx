@@ -1,5 +1,5 @@
 /** Account authorization dialog; errors allow retry after cancelling any active attempt. */
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { Button, IconCloseOutlineRegular, IconLoadingOutlineRegular, Modal } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { AccountSnapshot } from './AccountSection.tsx'
 import type { SignInAttemptId } from '@deepseek-ai/dsh-deepseek-account/types'
@@ -7,10 +7,11 @@ import type { AccountKey } from './locales.ts'
 import { authorizeUrlWithTheme } from './authorize-url.ts'
 // WASD Engine: the fork's sheet styles every class below in the look of the welcome window.
 import css from './wasdengine-sign-in.module.css'
+import type { OnboardingStatusOwner } from './wasdengine-onboarding-status.ts'
 import { WasdengineSignInBrand } from './wasdengine-sign-in.tsx'
 
 /** @param props - safe account state, localized copy, and user actions. @returns login dialog. */
-export function SignInDialog({ account, colorScheme, start, cancel, close, useApiKey, required = false, t }: {
+export function SignInDialog({ account, colorScheme, start, cancel, close, useApiKey, required = false, renderStatus, t }: {
   account: AccountSnapshot
   /** Resolved scheme of the active application theme; the copied link carries it. */
   colorScheme: 'light' | 'dark'
@@ -24,6 +25,8 @@ export function SignInDialog({ account, colorScheme, start, cancel, close, useAp
    * only end the browser attempt; it closes once the sign-in is stored.
    */
   required?: boolean | undefined
+  /** WASD Engine: render the introduction's line on work that goes on meanwhile under the buttons; absent, there is none. */
+  renderStatus?: ((owner: OnboardingStatusOwner) => ReactNode) | undefined
   t: (key: AccountKey) => string
 }) {
   const [busy, setBusy] = useState(false)
@@ -96,5 +99,6 @@ export function SignInDialog({ account, colorScheme, start, cancel, close, useAp
         {waiting ? <IconLoadingOutlineRegular className={css.spinner} /> : t(expired || error ? 'retry' : 'signIn')}
       </Button>
     </div>
+    {renderStatus?.({ className: css.status as string, lasting: true })}
   </Modal>
 }

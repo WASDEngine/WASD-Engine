@@ -52,7 +52,7 @@ const WORKFLOW_TOGGLE_ID = 'game-mcp-workflow'
 /** Id of the agent status row at the sidebar foot. */
 const SIDEBAR_SETUP_ID = 'game-mcp-setup'
 
-/** Order of that row: first in the sidebar foot, before the rows that keep the default order. */
+/** Order of that row: before the rows that keep the default order, after the progress of the tools that install (-20). */
 const SIDEBAR_SETUP_ORDER = -10
 
 function registerUi(ctx: Context): void {

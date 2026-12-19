@@ -47,7 +47,6 @@ import physicsWith from './assets/areas/physics-with.webp'
 import physicsWithout from './assets/areas/physics-without.webp'
 import sharingGame from './assets/areas/sharing-little-shrine.webp'
 import elevenLabsLogo from './assets/areas/tool-elevenlabs.svg'
-import superColliderLogo from './assets/areas/tool-supercollider.svg'
 import voiceMap from './assets/areas/voice-chat-map.svg'
 
 /** A version of a scene or a sound: made without WASD Engine, or with it. */
@@ -75,7 +74,7 @@ export type AreaCalloutKey = 'quests' | 'people' | 'items' | 'conversations'
 export type AreaSoundKey = 'voice' | 'effects' | 'music' | 'scene'
 
 /** Slug of a tool that WASD Engine comes with for a part that no add-on does. */
-export type AreaToolSlug = 'elevenlabs' | 'supercollider'
+export type AreaToolSlug = 'elevenlabs'
 
 /**
  * A note on the Gameplay picture: what the player sees happen, beside the thing that does it, and the catalog ids of
@@ -328,7 +327,6 @@ export const AREAS: readonly [Area, ...Area[]] = [
     addons: [],
     tools: [
       { slug: 'elevenlabs', name: 'ElevenLabs', homepage: 'https://elevenlabs.io', logo: elevenLabsLogo },
-      { slug: 'supercollider', name: 'SuperCollider', homepage: 'https://supercollider.github.io', logo: superColliderLogo },
     ],
   },
 ]

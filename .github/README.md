@@ -9,10 +9,8 @@
 
 <p align="center">
   WASD Engine bundles
-  <img src="../packages/gamedev/godot/icon.svg" width="16" height="16" alt=""> <b>Godot Engine</b>,
-  <img src="../packages/gamedev/blender/icon.svg" width="16" height="16" alt=""> <b>Blender</b>,
-  <img src="../packages/gamedev/gimp/icon.svg" width="16" height="16" alt=""> <b>GIMP</b>, and
-  <img src="../packages/gamedev/supercollider/icon.svg" width="16" height="16" alt=""> <b>SuperCollider</b>
+  <img src="../packages/gamedev/godot/icon.svg" width="16" height="16" alt=""> <b>Godot Engine</b>
+  and <img src="../packages/gamedev/blender/icon.svg" width="16" height="16" alt=""> <b>Blender</b>
   into a single open-source agent harness, so any AI agent can build complete games.
 </p>
 
@@ -44,14 +42,6 @@ Describe the game you want. Your agent plans it, writes the code, makes the mode
     <td><b>Blender</b><br>3D modeling, rigging, and animation. WASD Engine ships with a fully capable AI 3D artist.</td>
   </tr>
   <tr>
-    <td align="center"><img src="../packages/gamedev/gimp/icon.svg" width="40" height="40" alt="GIMP logo"></td>
-    <td><b>GIMP</b><br>Image editing and texture painting, so your agent hand-paints natural-looking sprites, textures, and UI.</td>
-  </tr>
-  <tr>
-    <td align="center"><img src="../packages/gamedev/supercollider/icon.svg" width="40" height="40" alt="SuperCollider logo"></td>
-    <td><b>SuperCollider</b><br>Audio synthesis and algorithmic composition for original scores and custom sound effects.</td>
-  </tr>
-  <tr>
     <td align="center"><img src="../packages/gamedev/elevenlabs/icon.svg" width="40" height="40" alt="ElevenLabs logo"></td>
     <td><b>ElevenLabs</b><br>A voice for every character, or a clone of your own, plus sound effects and music. Music may also be composed with <a href="https://acemusic.ai">ACE Music</a> v1 Flash, and sound effects made with Stable Audio 3 Medium (Powered by <a href="https://stability.ai">Stability AI</a>).</td>
   </tr>
@@ -69,7 +59,7 @@ Describe the game you want. Your agent plans it, writes the code, makes the mode
   </tr>
 </table>
 
-Blender, GIMP, and SuperCollider come inside the Desktop app for macOS and Windows, and the app downloads Godot when you pick it, so there is nothing else to install.
+The Desktop app for macOS and Windows sets up Blender, MakeHuman, and the animation libraries by itself while you look around, and Godot when you pick it, so there is nothing else to install.
 
 ## AI games look better with WASD Engine
 
@@ -165,7 +155,7 @@ Character voices, sound effects, and music, checked for loudness and clean loops
   </tr>
 </table>
 
-<sub><b>Included tools:</b> [ElevenLabs](https://elevenlabs.io "Character voices, sound effects and music, or a clone of your own voice.") · [ACE Music](https://acemusic.ai "Instrumental music composed with ACE Music v1 Flash.") · [Stable Audio](https://stability.ai "Sound effects made with Stable Audio 3 Medium. Powered by Stability AI.") · [SuperCollider](https://supercollider.github.io "Audio synthesis and algorithmic composition for music and sound effects.")</sub>
+<sub><b>Included tools:</b> [ElevenLabs](https://elevenlabs.io "Character voices, sound effects and music, or a clone of your own voice.") · [ACE Music](https://acemusic.ai "Instrumental music composed with ACE Music v1 Flash.") · [Stable Audio](https://stability.ai "Sound effects made with Stable Audio 3 Medium. Powered by Stability AI.")</sub>
 
 ## A devlog that writes itself
 
@@ -213,7 +203,7 @@ Dedicated game servers cost $5 to $50 a month by size ([compare sizes](https://w
 ## Under the hood
 
 - **A real game engine in the loop.** A patched LibGodot runtime runs each game in its own process. The agent reads its screenshots, logs, and errors and sends it input, and you play it in the Game tab.
-- **Creative tools without the windows.** Blender, GIMP, and SuperCollider run headless behind MCP servers, and the agent checks its work through renders, snapshots, and spectrograms.
+- **Creative tools without the windows.** Blender runs headless behind an MCP server, and the agent checks its models in renders and its sounds in measurements and waveforms.
 - **Game know-how built in.** Bundled skills cover Godot 4, design docs, the look of 3D games, menus and HUDs, web builds, multiplayer, and devlog videos, and a project skill of the same name replaces the bundled one.
 - **Git in every project.** Each game is a Git repository under `Documents/WASD Engine`; turn on Git worktrees and parallel Sessions each work on their own branch.
 - **Every piece is a plugin.** Switch off, swap, or write any tool, panel, or provider, or ask WASD Engine to write one for you.
@@ -232,7 +222,7 @@ pnpm run build
 pnpm dsh web
 ```
 
-`pnpm dsh web` serves the Web UI at `http://127.0.0.1:3080` and opens your browser (`--no-open` skips it). `pnpm run dev:desktop` starts the Desktop app, and `pnpm run package:desktop:mac:arm64:unsigned` builds an unsigned app and disk image for Apple silicon (`--dir` stops at the app). From source, Blender sets itself up the first time the agent uses it, or uses the Blender you have, and the GIMP tools use your GIMP 3. Data lives in `~/.wasdengine` unless `DSH_HOME` names another directory.
+`pnpm dsh web` serves the Web UI at `http://127.0.0.1:3080` and opens your browser (`--no-open` skips it). `pnpm run dev:desktop` starts the Desktop app, and `pnpm run package:desktop:mac:arm64:unsigned` builds an unsigned app and disk image for Apple silicon (`--dir` stops at the app). From source, Blender sets itself up the first time the agent uses it, or uses the Blender you have. Data lives in `~/.wasdengine` unless `DSH_HOME` names another directory.
 
 <details>
 <summary>Moving over from an install in <code>~/.dsh</code></summary>
@@ -283,4 +273,4 @@ The game tools are fork-owned packages in [`packages/gamedev/`](../packages/game
 
 WASD Engine is distributed under the GNU General Public License, version 3 only (`GPL-3.0-only`), in [LICENSE](../LICENSE). It keeps the [license and copyright notice](../wasdengine/deepseek-harness-MIT.txt) of the MIT-licensed project it forks, and [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) lists third-party dependencies and their licenses.
 
-The tool logos are not covered by this repository's license. The Godot logo is by Andrea Calabró, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); Wilber, the GIMP logo, is by Aryeom Han, under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/); the SuperCollider logo is by Nathan Ho, under the [GPL-3.0](https://www.gnu.org/licenses/gpl-3.0.html); and the Nano Banana icon is the banana emoji as Google draws it in Noto Emoji, © 2013 Google, under the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). Blender and the Blender logo are trademarks of the Blender Foundation, ElevenLabs and the ElevenLabs logo are trademarks of ElevenLabs, and Nano Banana is a trademark of Google. The Unreal Engine icon on the introduction's Unreal Engine card is Epic Games' file from its [Brand Hub](https://brand.epicgames.com), used under Epic's brand guidelines: Unreal®, Unreal Engine®, and the Unreal Engine® logo are trademarks or registered trademarks of Epic Games, Inc. in the United States of America and elsewhere. Each logo's `icon.svg` under [`packages/gamedev/`](../packages/gamedev/README.md) carries its full credit and terms. The logos of ChatGPT, Claude, Gemini, Grok, MiniMax, Kimi, and GLM on the launch film's poster are trademarks of OpenAI, Anthropic, Google, xAI, MiniMax, Moonshot AI, and Zhipu AI; they name the models WASD Engine works with and imply no endorsement.
+The tool logos are not covered by this repository's license. The Godot logo is by Andrea Calabró, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), and the Nano Banana icon is the banana emoji as Google draws it in Noto Emoji, © 2013 Google, under the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). Blender and the Blender logo are trademarks of the Blender Foundation, ElevenLabs and the ElevenLabs logo are trademarks of ElevenLabs, and Nano Banana is a trademark of Google. The Unreal Engine icon on the introduction's Unreal Engine card is Epic Games' file from its [Brand Hub](https://brand.epicgames.com), used under Epic's brand guidelines: Unreal®, Unreal Engine®, and the Unreal Engine® logo are trademarks or registered trademarks of Epic Games, Inc. in the United States of America and elsewhere. Each logo's `icon.svg` under [`packages/gamedev/`](../packages/gamedev/README.md) carries its full credit and terms. The logos of ChatGPT, Claude, Gemini, Grok, MiniMax, Kimi, and GLM on the launch film's poster are trademarks of OpenAI, Anthropic, Google, xAI, MiniMax, Moonshot AI, and Zhipu AI; they name the models WASD Engine works with and imply no endorsement.

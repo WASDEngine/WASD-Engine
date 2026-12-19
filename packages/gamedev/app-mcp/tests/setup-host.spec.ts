@@ -97,8 +97,8 @@ describe('newestFirst', () => {
   it('orders names by their numbers, newest first, and keeps names with equal numbers in place', () => {
     const names = ['Blender', 'Blender 4.2', 'Blender 4.10', 'blender 4.10', 'Blender 4.10.1', 'Blender 3', 'Other']
     expect([...names].sort(newestFirst)).toEqual(['Blender 4.10.1', 'Blender 4.10', 'blender 4.10', 'Blender 4.2', 'Blender 3', 'Blender', 'Other'])
-    expect(newestFirst('gimp-console-3.2', 'gimp-console-3.0')).toBeLessThan(0)
-    expect(newestFirst('gimp-console-3', 'gimp-console-3.0')).toBeGreaterThan(0)
-    expect(newestFirst('GIMP 3', 'gimp 3')).toBe(0)
+    expect(newestFirst('blender-5.3', 'blender-5.0')).toBeLessThan(0)
+    expect(newestFirst('blender-5', 'blender-5.0')).toBeGreaterThan(0)
+    expect(newestFirst('Blender 5', 'blender 5')).toBe(0)
   })
 })

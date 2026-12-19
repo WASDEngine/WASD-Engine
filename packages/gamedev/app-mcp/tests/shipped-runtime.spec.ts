@@ -1,20 +1,18 @@
 /**
- * The runtime that the Desktop app ships in a plugin package: its folder, its record, the real host's file reads, and
- * the first-use unpack of a runtime that it ships as its archive.
+ * A runtime inside a plugin package: its folder, its record, and the real host's file reads; and one that a plugin
+ * downloaded: its installation from the archive, and how it is found again.
  */
 import { execFileSync } from 'node:child_process'
-import { createHash } from 'node:crypto'
-import { readFileSync } from 'node:fs'
-import { mkdir, readdir, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { z } from 'zod'
 import type { CommandArgv, CommandOptions, CommandResult } from '../src/setup-host.ts'
 import {
-  ShippedRuntimeFields, ShippedRuntimePath, findOnPath, findTar, moveIntoPlace, nodeRuntimeUnpackHost, nodeShippedRuntimeHost,
-  readPackedRuntime, readShippedRuntime, shippedRuntimeRoot, unpackPackedRuntime, unpackedRuntimeDirectory,
+  ShippedRuntimeFields, ShippedRuntimePath, findOnPath, findTar, installedRuntimeDirectory, installRuntimeArchive, moveIntoPlace,
+  nodeRuntimeUnpackHost, nodeShippedRuntimeHost, readInstalledRuntime, readShippedRuntime, shippedRuntimeRoot,
 } from '../src/shipped-runtime.ts'
-import type { PackedRuntime, RuntimeUnpackHost, ShippedRuntimeHost } from '../src/shipped-runtime.ts'
+import type { RuntimeKind, RuntimeUnpackHost, ShippedRuntimeHost } from '../src/shipped-runtime.ts'
 import { temporaryDirectory } from './harness.ts'
 
 const Record = z.object({ ...ShippedRuntimeFields, program: ShippedRuntimePath })
@@ -72,36 +70,6 @@ describe('readShippedRuntime', () => {
   })
 })
 
-describe('readPackedRuntime', () => {
-  const runtime = { format: 1, version: '5.2.3-wasd.1', platform: 'win32', arch: 'x64', program: 'python/python.exe' }
-  const packed = { format: 1, archive: 'blender-5.2.3-wasd.1-win32-x64.tar.gz', bytes: 361_000_000, sha256: 'a'.repeat(64), runtime }
-  const file = 'C:\\pkg\\runtime\\win32-x64\\archive.json'
-
-  it('reads the archive of this platform and the fields of its runtime.json', async () => {
-    const shipped = await readPackedRuntime('C:\\pkg\\runtime', host('win32', 'x64', { [file]: JSON.stringify(packed) }), Record, invalid)
-    expect(shipped).toEqual({
-      directory: 'C:\\pkg\\runtime\\win32-x64', archive: 'C:\\pkg\\runtime\\win32-x64\\blender-5.2.3-wasd.1-win32-x64.tar.gz',
-      bytes: 361_000_000, sha256: 'a'.repeat(64), record: runtime,
-    })
-    await expect(readPackedRuntime('C:\\pkg\\runtime', host('win32', 'x64', {}), Record, invalid)).resolves.toBeUndefined()
-  })
-
-  it('reports an archive record that does not match, names a path, or describes another platform', async () => {
-    const cases: readonly (readonly [object, RegExp])[] = [
-      [{ ...packed, archive: '..\\outside.tar.gz' }, /must be a file name inside the runtime folder/u],
-      [{ ...packed, archive: 'sub/archive.tar.gz' }, /must be a file name inside the runtime folder/u],
-      [{ ...packed, sha256: 'not a digest' }, /is not a format 1 runtime record: .*sha256/su],
-      [{ ...packed, bytes: 0 }, /is not a format 1 runtime record: .*bytes/su],
-      [{ ...packed, runtime: { ...runtime, program: '..\\python.exe' } }, /must be a relative path inside the runtime folder/u],
-      [{ ...packed, runtime: { ...runtime, arch: 'arm64' } }, /its archive\.json describes win32-arm64$/u],
-    ]
-    for (const [record, message] of cases) {
-      await expect(readPackedRuntime('C:\\pkg\\runtime', host('win32', 'x64', { [file]: JSON.stringify(record) }), Record, invalid))
-        .rejects.toThrow(message)
-    }
-  })
-})
-
 describe('nodeShippedRuntimeHost', () => {
   it('reads text files, and reads a missing one as undefined', async () => {
     const root = await temporaryDirectory('dsh-app-mcp-shipped-')
@@ -139,22 +107,21 @@ describe('findOnPath and findTar', () => {
   })
 })
 
-/** The archive record and folders of a runtime that a Windows app ships packed, and where it unpacks. */
-const PACKED_RUNTIME = { format: 1, version: '3.2.8-wasd.1', platform: 'win32', arch: 'x64', program: 'bin/gimp-console-3.2.exe' }
-const PACKED: PackedRuntime<typeof PACKED_RUNTIME> = {
-  directory: 'C:\\app\\runtime\\win32-x64', archive: 'C:\\app\\runtime\\win32-x64\\gimp.tar.gz', bytes: 1, sha256: 'a'.repeat(64), record: PACKED_RUNTIME,
-}
-const DATA = 'C:\\Users\\dev\\.wasdengine\\gimp'
+/** The record of a runtime for Windows, its kind, and where it is installed. */
+const RECORD = { format: 1, version: '5.3.1-wasd.1', platform: 'win32', arch: 'x64', program: 'bin/python3.13.exe' }
+const KIND: RuntimeKind<z.infer<typeof Record>> = { version: '5.3.1-wasd.1', schema: Record, program: record => record.program }
+const DATA = 'C:\\Users\\dev\\.wasdengine\\blender'
+const ARCHIVE = `${DATA}\\downloads\\blender.tar.gz`
 const RUNTIMES = `${DATA}\\runtime`
-const UNPACKED = `${RUNTIMES}\\3.2.8-wasd.1`
-const PROGRAM = `${UNPACKED}\\bin\\gimp-console-3.2.exe`
+const INSTALLED = `${RUNTIMES}\\5.3.1-wasd.1`
+const PROGRAM = `${INSTALLED}\\bin\\python3.13.exe`
 const TAR = 'C:\\Windows\\System32\\tar.exe'
 const FAILURES = {
-  invalid: (directory: string, reason: string) => new Error(`invalid ${directory}: ${reason}`),
+  invalid: (archive: string, reason: string) => new Error(`invalid ${archive}: ${reason}`),
   moveFailed: (directory: string, cause: unknown) => new Error(`move ${directory}: ${(cause as Error).message}`),
 }
 
-/** A Windows host whose tar unpacks the given runtime.json and the program into the -C folder. */
+/** A Windows host whose tar unpacks the given runtime.json and the program into its working folder. */
 class FakeUnpackHost implements RuntimeUnpackHost {
   readonly platform: NodeJS.Platform = 'win32'
   readonly arch = 'x64'
@@ -172,20 +139,16 @@ class FakeUnpackHost implements RuntimeUnpackHost {
   readonly busy = new Set<string>()
 
   constructor(
-    private readonly listing: readonly string[] = ['archive.json', 'gimp.tar.gz'],
     private readonly unpack: (destination: string) => CommandResult = (destination) => {
-      this.files.set(`${destination}\\runtime.json`, JSON.stringify({ ...PACKED_RUNTIME, sha256: {} }))
-      this.executables.add(`${destination}\\bin\\gimp-console-3.2.exe`)
+      this.files.set(`${destination}\\runtime.json`, JSON.stringify({ ...RECORD, sha256: {} }))
+      this.executables.add(`${destination}\\bin\\python3.13.exe`)
       return { exitCode: 0, signal: null, output: '' }
     },
     private readonly renaming: (from: string, to: string) => void = () => {},
   ) {}
 
   async isExecutable(file: string): Promise<boolean> { return this.executables.has(file) }
-  async listDirectory(directory: string): Promise<readonly string[]> {
-    if (directory === PACKED.directory) return this.listing
-    return directory === RUNTIMES ? this.runtimeEntries : []
-  }
+  async listDirectory(directory: string): Promise<readonly string[]> { return directory === RUNTIMES ? this.runtimeEntries : [] }
 
   async readTextFile(file: string): Promise<string | undefined> { return this.files.get(file) }
   async makeDirectory(directory: string): Promise<void> { this.made.push(directory) }
@@ -214,124 +177,100 @@ class FakeUnpackHost implements RuntimeUnpackHost {
   }
 }
 
-describe('unpackPackedRuntime', () => {
+describe('installRuntimeArchive and readInstalledRuntime', () => {
   const signal = new AbortController().signal
 
   it('names the folder under the data root by runtime version', () => {
-    expect(unpackedRuntimeDirectory('/data/gimp', '3.2.8-wasd.1', 'darwin')).toBe('/data/gimp/runtime/3.2.8-wasd.1')
-    expect(unpackedRuntimeDirectory(DATA, '3.2.8-wasd.1', 'win32')).toBe(UNPACKED)
+    expect(installedRuntimeDirectory('/data/blender', '5.3.1-wasd.1', 'darwin')).toBe('/data/blender/runtime/5.3.1-wasd.1')
+    expect(installedRuntimeDirectory(DATA, '5.3.1-wasd.1', 'win32')).toBe(INSTALLED)
   })
 
-  it('unpacks the archive with Windows tar beside its final folder once, then reuses it', async () => {
+  it('unpacks the archive with Windows tar beside its final folder, where it is found again', async () => {
     const host = new FakeUnpackHost()
-    const runtime = await unpackPackedRuntime(PACKED, PACKED_RUNTIME.program, DATA, host, signal, FAILURES)
-    expect(runtime).toMatchObject({ directory: UNPACKED, unpacked: true })
-    expect(runtime.resolve(PACKED_RUNTIME.program)).toBe(PROGRAM)
+    await expect(readInstalledRuntime(KIND, DATA, host)).resolves.toBeUndefined()
+    const runtime = await installRuntimeArchive(ARCHIVE, KIND, DATA, host, signal, FAILURES)
+    expect(runtime).toMatchObject({ directory: INSTALLED, record: RECORD })
+    expect(runtime.resolve(RECORD.program)).toBe(PROGRAM)
     const [command] = host.commands
     const partial = command!.options.cwd
-    expect(partial).toMatch(/^C:\\Users\\dev\\\.wasdengine\\gimp\\runtime\\3\.2\.8-wasd\.1\.partial-[0-9a-f]{8}$/u)
+    expect(partial).toMatch(/^C:\\Users\\dev\\\.wasdengine\\blender\\runtime\\5\.3\.1-wasd\.1\.partial-[0-9a-f]{8}$/u)
     expect(command!.argv).toEqual([TAR, '-xzf', '-'])
-    expect(command!.options).toEqual({ cwd: partial, env: host.env, signal, stdinFile: PACKED.archive })
-    expect(host.made).toEqual([`${DATA}\\runtime`, partial])
-    expect(host.renamed).toEqual([[partial, UNPACKED]])
+    expect(command!.options).toEqual({ cwd: partial, env: host.env, signal, stdinFile: ARCHIVE })
+    expect(host.made).toEqual([RUNTIMES, partial])
+    expect(host.renamed).toEqual([[partial, INSTALLED]])
     expect(host.removed).toEqual([partial])
-    await expect(unpackPackedRuntime(PACKED, PACKED_RUNTIME.program, DATA, host, signal, FAILURES))
-      .resolves.toMatchObject({ unpacked: false })
-    expect(host.commands).toHaveLength(1)
+    const found = await readInstalledRuntime(KIND, DATA, host)
+    expect(found).toMatchObject({ directory: INSTALLED, record: RECORD })
+    expect(found?.resolve(RECORD.program)).toBe(PROGRAM)
   })
 
-  it('unpacks again over a folder whose runtime.json is not JSON or describes another runtime', async () => {
-    for (const text of ['{', '[]', JSON.stringify({ ...PACKED_RUNTIME, version: '3.2.8-wasd.0' })]) {
+  it('finds no runtime in a folder whose runtime.json is not JSON or describes another runtime, or whose program is missing', async () => {
+    const texts = ['{', '[]', JSON.stringify({ ...RECORD, format: 2 }), JSON.stringify({ ...RECORD, version: '5.3.1-wasd.0' }),
+      JSON.stringify({ ...RECORD, platform: 'darwin' }), JSON.stringify({ ...RECORD, arch: 'arm64' }), JSON.stringify({ ...RECORD, program: 'bin/other.exe' })]
+    for (const text of texts) {
       const host = new FakeUnpackHost()
-      host.files.set(`${UNPACKED}\\runtime.json`, text)
+      host.files.set(`${INSTALLED}\\runtime.json`, text)
       host.executables.add(PROGRAM)
-      await expect(unpackPackedRuntime(PACKED, PACKED_RUNTIME.program, DATA, host, signal, FAILURES))
-        .resolves.toMatchObject({ unpacked: true })
+      await expect(readInstalledRuntime(KIND, DATA, host)).resolves.toBeUndefined()
+      await expect(installRuntimeArchive(ARCHIVE, KIND, DATA, host, signal, FAILURES)).resolves.toMatchObject({ directory: INSTALLED })
+      await expect(readInstalledRuntime(KIND, DATA, host)).resolves.toMatchObject({ record: RECORD })
     }
   })
 
-  it('reports a missing archive or tar, a failing tar, and an archive of another runtime, and leaves nothing behind', async () => {
+  it('reports a missing tar, a failing tar, and an archive of another runtime, and leaves nothing behind', async () => {
     const other = (destination: string): CommandResult => {
-      host.files.set(`${destination}\\runtime.json`, JSON.stringify({ ...PACKED_RUNTIME, version: '3.2.8-wasd.0' }))
+      host.files.set(`${destination}\\runtime.json`, JSON.stringify({ ...RECORD, version: '5.3.1-wasd.0' }))
       return { exitCode: 0, signal: null, output: '' }
     }
     let host = new FakeUnpackHost()
     const cases: readonly (readonly [() => FakeUnpackHost, RegExp])[] = [
-      [() => new FakeUnpackHost(['archive.json']), /its archive\.json names C:\\app\\runtime\\win32-x64\\gimp\.tar\.gz, which is missing$/u],
       [() => {
         const fake = new FakeUnpackHost()
         fake.executables.delete(TAR)
         return fake
-      }, /no tar program was found to unpack .*gimp\.tar\.gz; Windows 10 and later have one in System32$/u],
-      [() => new FakeUnpackHost(undefined, () => ({ exitCode: 1, signal: null, output: ' tar: Truncated input file\n' })), /tar could not unpack .* \(exit code 1\): tar: Truncated input file$/u],
-      [() => new FakeUnpackHost(undefined, () => ({ exitCode: null, signal: 'SIGKILL', output: '' })), /\(signal SIGKILL\): $/u],
-      [() => new FakeUnpackHost(undefined, other), /does not describe the runtime 3\.2\.8-wasd\.1 that its archive\.json names$/u],
+      }, /blender\.tar\.gz: no tar program was found to unpack it; Windows 10 and later have one in System32$/u],
+      [() => new FakeUnpackHost(() => ({ exitCode: 1, signal: null, output: ' tar: Truncated input file\n' })), /tar could not unpack it \(exit code 1\): tar: Truncated input file$/u],
+      [() => new FakeUnpackHost(() => ({ exitCode: null, signal: 'SIGKILL', output: '' })), /\(signal SIGKILL\): $/u],
+      [() => new FakeUnpackHost(other), /it does not hold the runtime 5\.3\.1-wasd\.1 for win32-x64$/u],
     ]
     for (const [make, message] of cases) {
       host = make()
-      await expect(unpackPackedRuntime(PACKED, PACKED_RUNTIME.program, DATA, host, signal, FAILURES)).rejects.toThrow(message)
+      await expect(installRuntimeArchive(ARCHIVE, KIND, DATA, host, signal, FAILURES)).rejects.toThrow(message)
       expect(host.renamed).toEqual([])
       expect(host.removed).toEqual(host.commands.length === 0 ? [] : [host.commands[0]!.options.cwd])
     }
   })
 
-  it('removes the folders of other runtime versions once the pinned one is in place, and keeps the folders of its own version', async () => {
-    const host = new FakeUnpackHost()
-    host.runtimeEntries = [
-      '3.2.8-wasd.0', '3.2.8-wasd.0.partial-1a2b3c4d', '3.2.8-wasd.1', '3.2.8-wasd.1.partial-5e6f7a8b',
-      '3.2.8-wasd.1.stale-0b6c5d1e-7f8a-4b9c-8d0e-1f2a3b4c5d6e', '3.2.8-wasd.10',
-    ]
-    await unpackPackedRuntime(PACKED, PACKED_RUNTIME.program, DATA, host, signal, FAILURES)
-    const partial = host.commands[0]!.options.cwd
-    expect(host.removed).toEqual([partial, `${RUNTIMES}\\3.2.8-wasd.0`, `${RUNTIMES}\\3.2.8-wasd.0.partial-1a2b3c4d`, `${RUNTIMES}\\3.2.8-wasd.10`])
-    // A later start that finds the runtime in place removes what an earlier one could not.
-    host.removed.length = 0
-    host.runtimeEntries = ['3.2.8-wasd.0', '3.2.8-wasd.1']
-    const reused = await unpackPackedRuntime(PACKED, PACKED_RUNTIME.program, DATA, host, signal, FAILURES)
-    expect(reused.unpacked).toBe(false)
-    expect(host.removed).toEqual([`${RUNTIMES}\\3.2.8-wasd.0`])
-  })
-
-  it('goes on when the folder of another version holds a file in use', async () => {
-    const host = new FakeUnpackHost()
-    host.runtimeEntries = ['3.2.8-wasd.0', '3.2.8-wasd.1', '3.2.9-wasd.1']
-    host.busy.add(`${RUNTIMES}\\3.2.8-wasd.0`)
-    const runtime = await unpackPackedRuntime(PACKED, PACKED_RUNTIME.program, DATA, host, signal, FAILURES)
-    expect(runtime).toMatchObject({ directory: UNPACKED, unpacked: true })
-    expect(host.removed.slice(1)).toEqual([`${RUNTIMES}\\3.2.9-wasd.1`])
-  })
-
-  it('keeps its unpack folder while it holds a file in use, after a runtime another server moved into place or a failing tar', async () => {
-    const raced: FakeUnpackHost = new FakeUnpackHost(undefined, undefined, (from) => {
+  it('keeps its unpack folder while it holds a file in use, after a runtime another process moved into place or a failing tar', async () => {
+    const raced: FakeUnpackHost = new FakeUnpackHost(undefined, (from) => {
       raced.busy.add(from)
       raced.executables.add(PROGRAM)
       throw new Error('directory not empty')
     })
-    await expect(unpackPackedRuntime(PACKED, PACKED_RUNTIME.program, DATA, raced, signal, FAILURES))
-      .resolves.toMatchObject({ directory: UNPACKED, unpacked: true })
+    await expect(installRuntimeArchive(ARCHIVE, KIND, DATA, raced, signal, FAILURES)).resolves.toMatchObject({ directory: INSTALLED })
     expect(raced.removed).toEqual([])
-    const failing: FakeUnpackHost = new FakeUnpackHost(undefined, (destination) => {
+    const failing: FakeUnpackHost = new FakeUnpackHost((destination) => {
       failing.busy.add(destination)
       return { exitCode: 1, signal: null, output: 'tar: Truncated input file' }
     })
-    await expect(unpackPackedRuntime(PACKED, PACKED_RUNTIME.program, DATA, failing, signal, FAILURES))
-      .rejects.toThrow(/tar could not unpack .* \(exit code 1\): tar: Truncated input file$/u)
+    await expect(installRuntimeArchive(ARCHIVE, KIND, DATA, failing, signal, FAILURES))
+      .rejects.toThrow(/tar could not unpack it \(exit code 1\): tar: Truncated input file$/u)
     expect(failing.removed).toEqual([])
   })
 
   it('reports a runtime it cannot move into place through moveFailed', async () => {
-    const host = new FakeUnpackHost(undefined, undefined, () => { throw new Error('read-only file system') })
-    await expect(unpackPackedRuntime(PACKED, PACKED_RUNTIME.program, DATA, host, signal, FAILURES))
-      .rejects.toThrow(`move ${UNPACKED}: read-only file system`)
+    const host = new FakeUnpackHost(undefined, () => { throw new Error('read-only file system') })
+    await expect(installRuntimeArchive(ARCHIVE, KIND, DATA, host, signal, FAILURES))
+      .rejects.toThrow(`move ${INSTALLED}: read-only file system`)
   })
 })
 
 describe('moveIntoPlace', () => {
-  const target = { directory: UNPACKED, program: PROGRAM }
+  const target = { directory: INSTALLED, program: PROGRAM }
   const failure = (cause: unknown): Error => new Error(`failed: ${(cause as Error).message}`)
 
   it('accepts a working folder that another server moved into place first', async () => {
-    const host: FakeUnpackHost = new FakeUnpackHost(undefined, undefined, () => {
+    const host: FakeUnpackHost = new FakeUnpackHost(undefined, () => {
       host.executables.add(PROGRAM)
       throw new Error('directory not empty')
     })
@@ -341,34 +280,34 @@ describe('moveIntoPlace', () => {
 
   it('moves a broken folder aside, replaces it, and deletes it', async () => {
     let renames = 0
-    const host = new FakeUnpackHost(undefined, undefined, () => { if (renames++ === 0) throw new Error('directory not empty') })
+    const host = new FakeUnpackHost(undefined, () => { if (renames++ === 0) throw new Error('directory not empty') })
     await moveIntoPlace(host, 'C:\\built', target, failure)
     const [[from, stale], [built, to]] = host.renamed as [[string, string], [string, string]]
-    expect([from, built, to]).toEqual([UNPACKED, 'C:\\built', UNPACKED])
+    expect([from, built, to]).toEqual([INSTALLED, 'C:\\built', INSTALLED])
     expect(stale).toMatch(/\.stale-[0-9a-f-]{36}$/u)
     expect(host.removed).toEqual([stale])
   })
 
   it('keeps the folder it moved into place when the broken folder it moved aside holds a file in use', async () => {
     let renames = 0
-    const host: FakeUnpackHost = new FakeUnpackHost(undefined, undefined, (from, to) => {
-      if (from === UNPACKED) host.busy.add(to)
+    const host: FakeUnpackHost = new FakeUnpackHost(undefined, (from, to) => {
+      if (from === INSTALLED) host.busy.add(to)
       if (renames++ === 0) throw new Error('directory not empty')
     })
     await expect(moveIntoPlace(host, 'C:\\built', target, failure)).resolves.toBeUndefined()
-    expect(host.renamed).toEqual([[UNPACKED, expect.stringMatching(/\.stale-[0-9a-f-]{36}$/u) as string], ['C:\\built', UNPACKED]])
+    expect(host.renamed).toEqual([[INSTALLED, expect.stringMatching(/\.stale-[0-9a-f-]{36}$/u) as string], ['C:\\built', INSTALLED]])
     expect(host.removed).toEqual([])
   })
 
   it('reports the first rename when nothing can be moved aside, and the retry when it fails', async () => {
-    const stuck = new FakeUnpackHost(undefined, undefined, () => { throw new Error('busy') })
+    const stuck = new FakeUnpackHost(undefined, () => { throw new Error('busy') })
     await expect(moveIntoPlace(stuck, 'C:\\built', target, failure)).rejects.toThrow('failed: busy')
     let renames = 0
-    const retry = new FakeUnpackHost(undefined, undefined, () => { if (renames++ !== 1) throw new Error(renames === 1 ? 'directory not empty' : 'disk full') })
+    const retry = new FakeUnpackHost(undefined, () => { if (renames++ !== 1) throw new Error(renames === 1 ? 'directory not empty' : 'disk full') })
     await expect(moveIntoPlace(retry, 'C:\\built', target, failure)).rejects.toThrow('failed: disk full')
     expect(retry.removed).toHaveLength(1)
     renames = 0
-    const raced: FakeUnpackHost = new FakeUnpackHost(undefined, undefined, () => {
+    const raced: FakeUnpackHost = new FakeUnpackHost(undefined, () => {
       renames++
       if (renames === 3) raced.executables.add(PROGRAM)
       if (renames !== 2) throw new Error('directory not empty')
@@ -383,7 +322,7 @@ describe('moveIntoPlace', () => {
     vi.useFakeTimers()
     onTestFinished(() => { vi.useRealTimers() })
     let refusals = 0
-    const host = new FakeUnpackHost(undefined, undefined, () => {
+    const host = new FakeUnpackHost(undefined, () => {
       refusals++
       if (refusals <= 3) throw refused(['EPERM', 'EACCES', 'EBUSY'][refusals - 1]!)
     })
@@ -392,7 +331,7 @@ describe('moveIntoPlace', () => {
     expect(refusals).toBe(3)
     await vi.advanceTimersByTimeAsync(1)
     await expect(moving).resolves.toBeUndefined()
-    expect(host.renamed).toEqual([['C:\\built', UNPACKED]])
+    expect(host.renamed).toEqual([['C:\\built', INSTALLED]])
   })
 
   it('gives up on a held folder after about 10 s and reports the refusal', async () => {
@@ -400,8 +339,8 @@ describe('moveIntoPlace', () => {
     onTestFinished(() => { vi.useRealTimers() })
     let attempts = 0
     // Nothing is at the final path, so moving it aside fails as Windows fails a missing folder.
-    const host = new FakeUnpackHost(undefined, undefined, (from) => {
-      if (from === UNPACKED) throw refused('ENOENT')
+    const host = new FakeUnpackHost(undefined, (from) => {
+      if (from === INSTALLED) throw refused('ENOENT')
       attempts++
       throw refused('EBUSY')
     })
@@ -418,12 +357,12 @@ describe('moveIntoPlace', () => {
     vi.useFakeTimers()
     onTestFinished(() => { vi.useRealTimers() })
     let renames = 0
-    const host = new FakeUnpackHost(undefined, undefined, () => { if (renames++ === 0) throw refused('EPERM') })
-    host.runtimeEntries = ['3.2.8-wasd.1']
+    const host = new FakeUnpackHost(undefined, () => { if (renames++ === 0) throw refused('EPERM') })
+    host.runtimeEntries = ['5.3.1-wasd.1']
     await expect(moveIntoPlace(host, 'C:\\built', target, failure)).resolves.toBeUndefined()
     expect(vi.getTimerCount()).toBe(0)
     const [[from], [built, to]] = host.renamed as [[string, string], [string, string]]
-    expect([from, built, to]).toEqual([UNPACKED, 'C:\\built', UNPACKED])
+    expect([from, built, to]).toEqual([INSTALLED, 'C:\\built', INSTALLED])
   })
 })
 
@@ -442,39 +381,27 @@ describe('nodeRuntimeUnpackHost', () => {
       .resolves.toEqual({ exitCode: 0, signal: null, output: '0123456789' })
   })
 
-  it.skipIf(process.platform === 'win32')('unpacks a packed runtime with the real tar once, reuses the unpacked folder, and removes only the other versions in the runtime folder', async () => {
+  it.skipIf(process.platform === 'win32')('installs a runtime with the real tar, and replaces a broken one', async () => {
     const root = await temporaryDirectory('dsh-app-mcp-unpack-')
-    const runtime = { ...PACKED_RUNTIME, platform: process.platform, arch: process.arch, program: 'bin/gimp-console-3.2' }
+    const record = { ...RECORD, platform: process.platform, arch: process.arch, program: 'bin/python3.13' }
     const content = join(root, 'content')
     await mkdir(join(content, 'bin'), { recursive: true })
-    await writeFile(join(content, 'bin', 'gimp-console-3.2'), '#!/bin/sh\n', { mode: 0o755 })
-    await writeFile(join(content, 'runtime.json'), JSON.stringify({ ...runtime, sha256: {} }))
-    const packedFolder = join(root, 'pkg', 'runtime', `${process.platform}-${process.arch}`)
-    await mkdir(packedFolder, { recursive: true })
-    execFileSync('tar', ['-czf', join(packedFolder, 'runtime.tar.gz'), '-C', content, 'bin', 'runtime.json'])
-    // The record pins the archive's real digest, which the unpack checks.
-    const digest = createHash('sha256').update(readFileSync(join(packedFolder, 'runtime.tar.gz'))).digest('hex')
-    await writeFile(join(packedFolder, 'archive.json'), JSON.stringify({ format: 1, archive: 'runtime.tar.gz', bytes: 1, sha256: digest, runtime }))
+    await writeFile(join(content, 'bin', 'python3.13'), '#!/bin/sh\n', { mode: 0o755 })
+    await writeFile(join(content, 'runtime.json'), JSON.stringify({ ...record, sha256: {} }))
+    const archive = join(root, 'runtime.tar.gz')
+    execFileSync('tar', ['-czf', archive, '-C', content, 'bin', 'runtime.json'])
     const host = nodeRuntimeUnpackHost(4096)
     const dataRoot = join(root, 'data ü')
-    // The runtime that an earlier WASD Engine version unpacked, a folder of the data root beside the runtimes, and a
-    // link in the runtime folder to a folder outside it.
-    await mkdir(join(dataRoot, 'runtime', '3.2.8-wasd.0', 'bin'), { recursive: true })
-    await writeFile(join(dataRoot, 'runtime', '3.2.8-wasd.0', 'bin', 'gimp-console-3.2'), '#!/bin/sh\n', { mode: 0o755 })
+    // A folder whose files were partly deleted, and a folder of the data root beside the runtimes.
+    const directory = join(dataRoot, 'runtime', '5.3.1-wasd.1')
+    await mkdir(join(directory, 'bin'), { recursive: true })
     await mkdir(join(dataRoot, 'workers'))
-    await writeFile(join(dataRoot, 'workers', 'keep.txt'), 'kept\n')
-    await mkdir(join(root, 'elsewhere'))
-    await writeFile(join(root, 'elsewhere', 'keep.txt'), 'kept\n')
-    await symlink(join(root, 'elsewhere'), join(dataRoot, 'runtime', 'linked'))
-    const packed = (await readPackedRuntime(join(root, 'pkg', 'runtime'), host, Record, invalid))!
-    const directory = join(dataRoot, 'runtime', '3.2.8-wasd.1')
-    const unpacked = await unpackPackedRuntime(packed, runtime.program, dataRoot, host, new AbortController().signal, FAILURES)
-    expect(unpacked).toMatchObject({ directory, unpacked: true })
-    await expect(readdir(join(dataRoot, 'runtime'))).resolves.toEqual(['3.2.8-wasd.1'])
-    await expect(readdir(join(dataRoot, 'workers'))).resolves.toEqual(['keep.txt'])
-    await expect(readdir(join(root, 'elsewhere'))).resolves.toEqual(['keep.txt'])
-    await expect(host.isExecutable(unpacked.resolve(runtime.program))).resolves.toBe(true)
-    await expect(unpackPackedRuntime(packed, runtime.program, dataRoot, host, new AbortController().signal, FAILURES))
-      .resolves.toMatchObject({ unpacked: false })
+    await expect(readInstalledRuntime(KIND, dataRoot, host)).resolves.toBeUndefined()
+    const installed = await installRuntimeArchive(archive, KIND, dataRoot, host, new AbortController().signal, FAILURES)
+    expect(installed).toMatchObject({ directory, record })
+    await expect(host.isExecutable(installed.resolve(record.program))).resolves.toBe(true)
+    await expect(readInstalledRuntime(KIND, dataRoot, host)).resolves.toMatchObject({ directory, record })
+    await expect(readdir(join(dataRoot, 'runtime'))).resolves.toEqual(['5.3.1-wasd.1'])
+    await expect(readdir(dataRoot)).resolves.toEqual(['runtime', 'workers'])
   })
 })

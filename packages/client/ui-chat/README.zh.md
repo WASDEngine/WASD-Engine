@@ -54,6 +54,8 @@ Session 作用域的 `conversation.chat.user.content` Factory 只渲染用户内
 
 WASD Engine：`turn-error` 注册项声明 session-scoped `conversation.chat.turn-failure.row` chain slot，并把红点行显示的每个终止失败交给它，owner props 携带轮次、失败的 `code` 及其 `message`（`AUTH` 失败时为空）；获选条目取代该行渲染，无匹配时渲染该行。`turn-process` 注册项声明 `conversation.chat.turn-failure.status`，并以相同的 owner props 把以错误结束的轮次的失败交给它；获选条目取代“处理失败”状态及其播报渲染，也可以不渲染任何内容。`ui-settings-account` 在两者中都选中 `ACCOUNT_QUOTA`，使网关因账号 AI 用量用完而拒绝的轮次以其用量用完提示卡片结束。
 
+WASD Engine：`conversation.chat.flow` 注册项还声明 session-scoped `conversation.chat.process.status` list slot；步骤组在仍可加入更多步骤期间渲染它，owner prop 为其轮次。条目说明是什么让正在运行的步骤停下来等待，例如 [`game-tool-setup`](../../gamedev/game-tool-setup/README.zh.md#what-the-window-shows) 说明某个调用在等待工具下载完成。条目显示在步骤组的主体下方，因此步骤组折叠时也会显示，并在步骤组结束时消失；没有内容可说的条目不渲染任何内容。
+
 独立的 Markdown 图片以内嵌预览显示，点击打开共享图片浮层；消息落定后，绝对本地路径按原样加载，相对路径与相对文件链接一样按 Session 的当前工作目录解析。图片文件链接保持点击打开侧栏，鼠标停留或键盘聚焦时显示缩略图，Esc 关闭缩略图。图片加载失败时保留本地化状态与图片说明；不执行重复图片过滤。
 
 设置 → 通用设置 → 网页链接默认打开方式控制普通点击 Chat HTTP(S) 链接时的目标：「应用内侧边栏」（默认）打开新的右侧 Sidebar Browser tab，「默认浏览器」打开外部标签页。该设置项位于快捷键之前，仅在 Sidebar Browser 可用时显示。若 Sidebar Browser 未注册，两种选择均使用外部浏览器；带修饰键的点击保留原生行为。已认证浏览器的 `ui-chat.linkOpening` 偏好在 Host 上持久化，设置无法持久化写入时仅在当前进程内生效。已发送的文件引用及消息日志确认调用的 skill 也可在右侧栏打开预览。文件路径使用当前查看的 Session；skill 名称由该 Session 当前的输入触发源解析。两者悬停或聚焦时均使用正文文件链接的虚线下划线。会话、目录和命令标签仍只作为引用展示。

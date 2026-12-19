@@ -1,6 +1,6 @@
 /**
  * The LibGodot release that the Godot plugin downloads (fork-owned; `wasdengine/FORK.md` lists the fork changes). The
- * Desktop app ships no game engine (`wasdengine-game-engines.ts`): after the user picks Godot, the plugin installs the
+ * Desktop app ships without it (`wasdengine-downloaded-tools.ts`): after the user picks Godot, the plugin installs the
  * release that its `runtimeVersion`, `runtimeManifestUrl`, and `runtimeManifestSha256` defaults pin, and
  * {@link LIBGODOT_RUNTIME} names the same one. `stageLibGodotRuntime` puts it into a source checkout's
  * `packages/gamedev/godot/libgodot/<platform>-<arch>/` folder for the end-to-end suites (`wasdengine-e2e-runtimes.ts`),
@@ -17,12 +17,11 @@
  * `.github/workflows/wasd-desktop-windows.yml` imports this module with plain Node before it installs dependencies, so
  * the module and those it imports use only Node's built-in modules.
  */
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
-  fileSha256, isRecord, parseRuntimeArchive, placeRuntimeArchive, type PinnedRuntime, type RuntimeArchive, type RuntimeTarget,
-  type ShippedRuntime, type ShippedRuntimeKind,
+  fileSha256, isRecord, parseRuntimeArchive, placeRuntimeArchive, runtimeReleaseProblems, type PinnedRuntime, type PlacedRuntime,
+  type RuntimeArchive, type RuntimeKind, type RuntimeTarget,
 } from './wasdengine-runtime-archive.ts'
 
 /** The LibGodot runtime that the app downloads; `wasdengine-libgodot.spec.ts` keeps it equal to the Godot plugin's defaults. */
@@ -47,9 +46,6 @@ interface Manifest {
   readonly artifacts: Readonly<Record<string, Artifact>>
 }
 
-/** The platforms that the Desktop app is released for, whose users download the runtime. */
-const RELEASE_TARGETS: readonly RuntimeTarget[] = [{ platform: 'darwin', arch: 'arm64' }, { platform: 'win32', arch: 'x64' }]
-
 function isFileName(value: unknown): value is string {
   return typeof value === 'string' && /^[^/\\]+$/u.test(value) && value !== '.' && value !== '..'
 }
@@ -61,7 +57,7 @@ function parseArtifact(value: unknown): Artifact | undefined {
   return isFileName(runner) && isFileName(library) ? { ...archive, runner, library } : undefined
 }
 
-const LIBGODOT: ShippedRuntimeKind<Artifact, Manifest> = {
+const LIBGODOT: RuntimeKind<Artifact, Manifest> = {
   ...LIBGODOT_RUNTIME,
   manifestUrl: LIBGODOT_MANIFEST_URL,
   remedy: 'Publish the runtime with .github/workflows/wasd-libgodot.yml, or set WASD_LIBGODOT_DIR to a '
@@ -112,34 +108,15 @@ const LIBGODOT: ShippedRuntimeKind<Artifact, Manifest> = {
  */
 export async function stageLibGodotRuntime(
   root: string, target: RuntimeTarget, env: NodeJS.ProcessEnv = process.env,
-): Promise<ShippedRuntime | undefined> {
+): Promise<PlacedRuntime | undefined> {
   return await placeRuntimeArchive(LIBGODOT, root, target, env)
 }
 
 /**
- * List what keeps the pinned LibGodot release from installing on the platforms that the Desktop app is released for: a
- * release that is missing or still a draft, a manifest with another SHA-256 than the pin, a platform without a build, and
- * an archive or a file in it that differs from what the manifest lists.
+ * List what keeps the pinned LibGodot release from installing on the platforms that the Desktop app is released for.
  * @param env - Environment that selects another runtime source than the pinned release, as for {@link stageLibGodotRuntime}.
  * @returns Problems, empty when the runtime downloads and unpacks as pinned for every one of those platforms.
  */
 export async function libGodotReleaseProblems(env: NodeJS.ProcessEnv = {}): Promise<string[]> {
-  const tree = await mkdtemp(join(tmpdir(), 'wasdengine-libgodot-release-'))
-  const problems = new Set<string>()
-  try {
-    const plugin = join(tree, 'node_modules', ...LIBGODOT_RUNTIME.packageName.split('/'))
-    await mkdir(plugin, { recursive: true })
-    await writeFile(join(plugin, 'package.json'), '{}\n')
-    for (const target of RELEASE_TARGETS) {
-      try {
-        const staged = await stageLibGodotRuntime(tree, target, env)
-        if (staged === undefined) problems.add(`desktop runtime: the LibGodot release has no ${target.platform}-${target.arch} build`)
-      } catch (error) {
-        problems.add((error as Error).message)
-      }
-    }
-  } finally {
-    await rm(tree, { recursive: true, force: true })
-  }
-  return [...problems]
+  return await runtimeReleaseProblems(LIBGODOT, env)
 }

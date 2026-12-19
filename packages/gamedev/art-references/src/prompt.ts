@@ -28,7 +28,7 @@ export function artReferencesPrompt(tools: PromptTools): string {
     ...tools.imageGenerate
       ? ['pass their folder to image_generate in images, and say in style what to take from them, such as the proportions and palette']
       : [],
-    'compare what you make in Blender or GIMP with them',
+    'compare what you make in Blender with them',
     'for an animation, follow the frame count and timing of the frames sheet reference_save makes for a GIF',
   ]
   return `# Art references

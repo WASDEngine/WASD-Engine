@@ -258,6 +258,12 @@ export interface TurnFailureOwnerProps {
   readonly message: string
 }
 
+/** Owner currency of the lines under the steps that run. */
+export interface ProcessStatusOwnerProps {
+  /** Turn whose steps run. */
+  readonly turn: number
+}
+
 /** Stable owner currency delivered to a keyed Chat renderer. */
 export interface ChatNodeOwnerProps {
   /** Renderer-owned Node portion selected by the grouping Definition. */
@@ -405,7 +411,7 @@ export interface ChatFlowOwnerProps extends Pick<ChatNodeOwnerProps,
 /** Full props of the Chat-owned flow renderer. */
 export type ChatFlowSlotProps =
   PropsRuntime<'conversation.chat.flow'>
-  & PropsRenderSlots<'conversation.chat.node'>
+  & PropsRenderSlots<'conversation.chat.node' | 'conversation.chat.process.status'>
   & PropsRenderFactories
   & PropsStore<ChatStore>
   & InjectFace<ChatFlowDataInjected>
@@ -491,6 +497,13 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
       hookContext: ChatNodeHookContext
       inject: ChatNodeInjected
     }
+    /**
+     * Ordered lines under the steps that run, at the end of the running Turn's last process group: under its title
+     * while the group is collapsed, and under its last row otherwise. They tell what holds the work up, such as a tool
+     * that still downloads. Each entry receives the Turn and reads its calls through `useChat`; a fresh `id` adds an
+     * entry, and one without anything to tell returns null.
+     */
+    'conversation.chat.process.status': { kind: 'list'; scope: 'session'; owner: ProcessStatusOwnerProps }
     /**
      * Message-source decoration owned and rendered by the user Node entry.
      * Selectors elect one component from the durable source and row kind.

@@ -32,7 +32,7 @@ async function setup() {
   const off = new Set<string>()
   const manager = new GameAddonManager({
     catalog,
-    downloads: { cacheDir: join(dir.root, 'archives'), fetch: fakeDownloads().fetch },
+    downloads: { cacheDir: join(dir.root, 'archives'), host: fakeDownloads() },
     blenderStore: join(dir.root, 'store'),
     assetsDir: join(dir.root, 'assets'),
     importProject: () => Promise.resolve({ issues: [] }),

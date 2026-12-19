@@ -78,5 +78,7 @@ export const remoteDefaultResponses: RemoteTable = {
     'wasdPlugins/launchPageChanges': openStream([{ revision: 0 }]),
     // game-engines (WASD Engine), as the window starts and while its Settings row or a new game's dialog shows: no engines.
     'gameEngines/follow': openStream([{ chosen: null, engines: [] }]),
+    // game-tool-setup's indicator of the introduction, the side bar, and the chat (WASD Engine): no tools, so it shows nothing.
+    'toolSetup/follow': openStream([{ items: [] }]),
   },
 }

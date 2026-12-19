@@ -1,8 +1,8 @@
 /**
  * Captures of a running game's audio mix: the harness's answer to an `audio` request, the Master bus volume that the
  * harness reports apart from the samples, the stretches of a capture that hold sound, the summary and text that
- * `godot_audio` returns, and the capture as a WAV file. The measurements and the picture are the ones that WASD
- * Engine's Audio tab and the SuperCollider tools share (`@deepseek-ai/dsh-game-audio/audio`).
+ * `godot_audio` returns, and the capture as a WAV file. The measurements and the picture are the ones of WASD Engine's
+ * Audio tab (`@deepseek-ai/dsh-game-audio/audio`).
  * @module @deepseek-ai/dsh-godot/src/audio
  */
 import { Buffer } from 'node:buffer'

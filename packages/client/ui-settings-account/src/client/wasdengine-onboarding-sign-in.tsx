@@ -5,11 +5,12 @@
  * only end a browser attempt. The introduction ends once the sign-in is stored. `WasdengineDesktopOnboardingEntry`
  * hands `DesktopOnboarding` the `renderSignIn` that draws it.
  */
-import { useCallback } from 'react'
+import { useCallback, type ReactNode } from 'react'
 import type { SignInAttemptId } from '@deepseek-ai/dsh-deepseek-account/types'
 import type { AccountSnapshot } from './AccountSection.tsx'
 import type { AccountKey } from './locales.ts'
 import { SignInDialog } from './SignInDialog.tsx'
+import type { OnboardingStatusOwner } from './wasdengine-onboarding-status.ts'
 
 /** Props of {@link OnboardingSignInStep}: the account state, actions, and copy. */
 export interface OnboardingSignInProps {
@@ -25,6 +26,8 @@ export interface OnboardingSignInProps {
    * it makes settles, so the menu opens no sign-in dialog after the introduction.
    */
   readonly showLogin: (visible: boolean) => void
+  /** Render the introduction's line on work that goes on meanwhile, which the dialog shows under its button. */
+  readonly renderStatus?: ((owner: OnboardingStatusOwner) => ReactNode) | undefined
   readonly t: (key: AccountKey) => string
 }
 
@@ -33,7 +36,7 @@ export interface OnboardingSignInProps {
  * @param props - the account state, actions, and copy.
  * @returns the dialog, or nothing once the sign-in is stored.
  */
-export function OnboardingSignInStep({ account, colorScheme, start, cancel, showLogin, t }: OnboardingSignInProps) {
+export function OnboardingSignInStep({ account, colorScheme, start, cancel, showLogin, renderStatus, t }: OnboardingSignInProps) {
   const startHere = useCallback(async (): Promise<void> => {
     try {
       await start()
@@ -44,5 +47,5 @@ export function OnboardingSignInStep({ account, colorScheme, start, cancel, show
   const close = useCallback((): void => { showLogin(false) }, [showLogin])
   if (account.view?.status === 'credential-stored') return null
   return <SignInDialog account={account} colorScheme={colorScheme} start={startHere} cancel={cancel} t={t}
-    close={close} required />
+    close={close} renderStatus={renderStatus} required />
 }

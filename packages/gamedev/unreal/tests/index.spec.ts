@@ -13,6 +13,8 @@ import { going, scratch, writeFiles } from './scratch.ts'
 import { studio, type Studio } from './studio.ts'
 
 const TOOLS = ['unreal_project', 'unreal_run', 'unreal_play', 'unreal_logs', 'unreal_stop', 'unreal_tools', 'unreal_edit', 'unreal_python', 'unreal_package']
+/** How long a state may take to show: longer than vitest's second, since preparing the engine starts processes. */
+const SOON = { timeout: 10_000 }
 
 /** The tools that the Session's agent has, and whether its system prompt has their guide. */
 const offered = async ({ ctx }: Studio): Promise<[readonly string[], boolean]> => [
@@ -82,7 +84,7 @@ describe('the choice of engines', () => {
   it('installs what WASD Engine itself installs, and shows how far it is', async () => {
     const made = await studio()
     const views = engineViews(made)
-    await vi.waitFor(() => { expect(views().at(-1)).toEqual({ id: 'unreal', state: 'ready', version: '5.9.0' }) })
+    await vi.waitFor(() => { expect(views().at(-1)).toEqual({ id: 'unreal', state: 'ready', version: '5.9.0' }) }, SOON)
     expect(views()).toContainEqual({ id: 'unreal', state: 'installing', version: '5.9', progress: { phase: 'preparing' } })
     expect(await made.ctx.gameEngines.installEngine('unreal', going)).toEqual({ id: 'unreal', state: 'ready', version: '5.9.0' })
   })
@@ -90,19 +92,19 @@ describe('the choice of engines', () => {
   it('shows an engine that is not prepared while the user does not build with it', async () => {
     const made = await studio({}, { engines: 'godot' })
     const views = engineViews(made)
-    await vi.waitFor(() => { expect(views().at(-1)).toEqual({ id: 'unreal', state: 'missing', version: '5.9' }) })
+    await vi.waitFor(() => { expect(views().at(-1)).toEqual({ id: 'unreal', state: 'missing', version: '5.9' }) }, SOON)
   })
 
   it('waits for the engine that the user installs, and shows why preparing it failed', async () => {
     const made = await studio({ plugin: { exitCode: 1, stdout: 'x: error: broken\n' } }, { config: { checkIntervalMs: 1000 }, engineFolder: 'later' })
     const views = engineViews(made)
-    await vi.waitFor(() => { expect(views().at(-1)).toEqual({ id: 'unreal', state: 'missing', version: '5.9', needs: 'engine' }) })
+    await vi.waitFor(() => { expect(views().at(-1)).toEqual({ id: 'unreal', state: 'missing', version: '5.9', needs: 'engine' }) }, SOON)
     await rename(made.engine.root, join(made.folder, 'later'))
     await vi.waitFor(() => {
       expect(views().at(-1)).toEqual({
         id: 'unreal', state: 'failed', version: '5.9', message: 'WASD Engine\'s plugin for Unreal Engine 5.9.0 did not compile:\nx: error: broken',
       })
-    }, { timeout: 10_000 })
+    }, SOON)
   }, 20_000)
 
   it('shows why it cannot look for the engine, and goes on at the next try', async () => {
@@ -114,7 +116,7 @@ describe('the choice of engines', () => {
       expect(views().at(-1)).toEqual({
         id: 'unreal', state: 'failed', version: '5.9', message: expect.stringMatching(/^WASD Engine could not look for Unreal Engine: EISDIR/u) as string,
       })
-    })
+    }, SOON)
     await rm(join(made.folder, 'later'), { recursive: true })
     expect(await made.ctx.gameEngines.installEngine('unreal', going)).toEqual({ id: 'unreal', state: 'missing', version: '5.9', needs: 'engine' })
   })
@@ -141,7 +143,7 @@ describe('the choice of engines', () => {
       id: 'unreal', state: 'failed', version: '5.9',
       message: `WASD Engine could not look for Unreal Engine: EACCES: permission denied, mkdir '${join(folder, 'plugin')}'`,
     }
-    await vi.waitFor(() => { expect(views()).toContainEqual(failed) })
+    await vi.waitFor(() => { expect(views()).toContainEqual(failed) }, SOON)
     expect(await made.ctx.gameEngines.installEngine('unreal', going)).toEqual(failed)
     expect(views()).toEqual(views().map(() => failed))
     await chmod(folder, 0o755)
@@ -154,7 +156,7 @@ describe('the choice of engines', () => {
     const message = 'WASD Engine runs Unreal Engine on Macs with Apple silicon and macOS 14 or later, and on Windows PCs with an Intel or AMD processor.'
     expect(text(await made.call('unreal_project', { name: 'Race', template: 'blank' }))).toBe(`Error: ${message}`)
     const views = tabViews(made)
-    await vi.waitFor(() => { expect(views().at(-1)).toEqual({ kind: 'unreal', state: 'unsupported', message }) })
+    await vi.waitFor(() => { expect(views().at(-1)).toEqual({ kind: 'unreal', state: 'unsupported', message }) }, SOON)
   })
 })
 
@@ -164,11 +166,11 @@ describe('the Game tab', () => {
     await writeFiles(made.work, { 'Race.uproject': '{}', 'Config/DefaultEngine.ini': '[/Script/EngineSettings.GameMapsSettings]\nGameDefaultMap=/Game/Start.Start\n' })
     made.ctx.provide('sessionController', { resolveAgent: () => Promise.resolve({ agent: made.agent }) } as never)
     const views = tabViews(made)
-    await vi.waitFor(() => { expect(views().at(-1)).toEqual({ kind: 'unreal', state: 'ready', version: '5.9.0', windowless: true, commandModifier: 'meta' }) })
+    await vi.waitFor(() => { expect(views().at(-1)).toEqual({ kind: 'unreal', state: 'ready', version: '5.9.0', windowless: true, commandModifier: 'meta' }) }, SOON)
     const run = await made.ctx.godot.run(made.agent.id, {}, going)
     expect(run).toMatchObject({ muted: false, projectName: 'Race', runtime: 'unreal' })
     const started = async (): Promise<readonly string[] | undefined> => (await made.records()).find(({ program }) => program === 'UnrealEditor-Cmd')?.args
-    await vi.waitFor(async () => { expect(await started()).toBeDefined() })
+    await vi.waitFor(async () => { expect(await started()).toBeDefined() }, SOON)
     const args = await started()
     expect(args).toEqual(expect.arrayContaining(['-ResX=1280', '-ResY=720']))
     expect(args!.some(arg => arg.includes('nosound'))).toBe(false)
@@ -179,7 +181,7 @@ describe('the Game tab', () => {
     const made = await studio({ xcode: '' })
     await writeFiles(made.work, { 'Race.uproject': '{}' })
     const views = tabViews(made)
-    await vi.waitFor(() => { expect(views().at(-1)).toMatchObject({ kind: 'unreal', state: 'missing', message: expect.stringContaining('needs Xcode') as string }) })
+    await vi.waitFor(() => { expect(views().at(-1)).toMatchObject({ kind: 'unreal', state: 'missing', message: expect.stringContaining('needs Xcode') as string }) }, SOON)
     await made.configure({ plugin: { exitCode: 1, stdout: 'x: error: broken\n' } })
     const view = await made.ctx.godot.installRuntime('unreal', going)
     expect(view).toMatchObject({ kind: 'unreal', state: 'failed', message: expect.stringContaining('did not compile') as string })
@@ -191,12 +193,12 @@ describe('a Windows PC', () => {
   it('waits for Visual Studio, then makes, plays, edits, and packages a game as a Mac does', async () => {
     const made = await studio({ visualStudio: [] }, { system: 'windows', config: { checkIntervalMs: 1000 } })
     const views = engineViews(made)
-    await vi.waitFor(() => { expect(views().at(-1)).toEqual({ id: 'unreal', state: 'missing', version: '5.9', needs: 'visualStudio' }) })
+    await vi.waitFor(() => { expect(views().at(-1)).toEqual({ id: 'unreal', state: 'missing', version: '5.9', needs: 'visualStudio' }) }, SOON)
     await made.configure({})
-    await vi.waitFor(() => { expect(views().at(-1)).toEqual({ id: 'unreal', state: 'ready', version: '5.9.0' }) }, { timeout: 10_000 })
+    await vi.waitFor(() => { expect(views().at(-1)).toEqual({ id: 'unreal', state: 'ready', version: '5.9.0' }) }, SOON)
     expect(text(await made.call('unreal_project', { name: 'Race', template: 'third_person', cpp: true }))).toContain('Race')
     const tab = tabViews(made)
-    await vi.waitFor(() => { expect(tab().at(-1)).toEqual({ kind: 'unreal', state: 'ready', version: '5.9.0', windowless: true, commandModifier: 'ctrl' }) })
+    await vi.waitFor(() => { expect(tab().at(-1)).toEqual({ kind: 'unreal', state: 'ready', version: '5.9.0', windowless: true, commandModifier: 'ctrl' }) }, SOON)
     const before = (await made.programs()).length
     expect(text(await made.call('unreal_run'))).toContain('Race runs in Unreal Engine 5.9.0')
     expect(text(await made.call('unreal_python', { code: '1', save: false }))).toBe('The code ran.')

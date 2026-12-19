@@ -36,7 +36,7 @@ describe('GameAddonManager for Blender', () => {
     const store = join(dir.root, 'store')
     const manager = new GameAddonManager({
       catalog: await loadCatalog(await writeCatalog(dir.root)),
-      downloads: { cacheDir: join(dir.root, 'archives'), fetch: fakeDownloads().fetch },
+      downloads: { cacheDir: join(dir.root, 'archives'), host: fakeDownloads() },
       blenderStore: store,
       assetsDir: join(dir.root, 'assets'),
       importProject: () => Promise.resolve({ issues: [] }),

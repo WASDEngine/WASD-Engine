@@ -142,7 +142,7 @@ export async function createGameProject(
       + (git ? 'The folder holds a Git repository with one empty commit and no game files yet. ' : 'The folder holds no game files yet, and no Git repository. ')
       + 'Before you write code, plan the game around the plugins that the server instructions list. '
       + `${startText(engines)} `
-      + 'Where a game tool takes project, pass this folder\'s absolute path; the blender_*, gimp_*, and supercollider_* tools take project '
+      + 'Where a game tool takes project, pass this folder\'s absolute path; the blender_* tools take project '
       + `only together with session.${named === undefined ? engines.map(({ engine }) => engine.modelHint === undefined ? '' : ` ${engine.modelHint}`).join('') : ''}`
     return { content: [{ type: 'text', text: guidance === '' ? text : `${text}\n\n${guidance}` }] }
   } catch (error) {

@@ -8,12 +8,13 @@ import { GameAddonCatalog } from '../src/catalog.ts'
 import { GameAddonManager } from '../src/manager.ts'
 import { gameAddonMcpProvider } from '../src/mcp.ts'
 import { gameAddonToolDefinition, SESSION_WORDING, type GameAddonToolHost } from '../src/tools.ts'
+import { fakeDownloads } from './fixtures.ts'
 
 /** A host whose tool is only declared: nothing is searched, read, installed, or resolved. */
 const HOST: GameAddonToolHost = {
   manager: new GameAddonManager({
     catalog: new GameAddonCatalog('/unused/catalog', [], new Map()),
-    downloads: { cacheDir: '/unused/archives', fetch: () => Promise.reject(new Error('The model-surface spec downloads nothing.')) },
+    downloads: { cacheDir: '/unused/archives', host: fakeDownloads({}) },
     blenderStore: '/unused/store',
     assetsDir: '/unused/assets',
     importProject: () => Promise.resolve(undefined),

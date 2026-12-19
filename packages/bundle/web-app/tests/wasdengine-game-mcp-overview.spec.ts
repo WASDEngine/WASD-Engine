@@ -27,7 +27,6 @@ import { assetMcpProvider } from '@deepseek-ai/dsh-game-assets/src/mcp.ts'
 import { audioMcpProvider } from '@deepseek-ai/dsh-game-audio/src/mcp.ts'
 import type { GameMcpProvider } from '@deepseek-ai/dsh-game-mcp'
 import { engineProviders, GameToolCatalog, OVERVIEW_LIMIT } from '@deepseek-ai/dsh-game-mcp/src/catalog.ts'
-import * as Gimp from '@deepseek-ai/dsh-gimp'
 import GodotController from '@deepseek-ai/dsh-godot'
 import { godotMcpProvider } from '@deepseek-ai/dsh-godot/src/mcp.ts'
 import * as GraphicsReview from '@deepseek-ai/dsh-graphics-review'
@@ -35,7 +34,6 @@ import { graphicsReviewMcpProvider } from '@deepseek-ai/dsh-graphics-review/src/
 import { imageMcpProvider } from '@deepseek-ai/dsh-image-generation/src/mcp.ts'
 import { PROFILE_TEMPLATES } from '@deepseek-ai/dsh-official-bundles'
 import { polyHavenMcpProvider } from '@deepseek-ai/dsh-polyhaven/src/mcp.ts'
-import * as SuperCollider from '@deepseek-ai/dsh-supercollider'
 import * as Unreal from '@deepseek-ai/dsh-unreal'
 import { unrealMcpProvider } from '@deepseek-ai/dsh-unreal/src/mcp.ts'
 import { MCP_SURFACE, MULTIPLAYER_MCP_INSTRUCTIONS, multiplayerMcpTools, multiplayerToolDefinitions } from '@deepseek-ai/dsh-wasd-plugins/src/multiplayer-tools.ts'
@@ -168,8 +166,6 @@ async function shippedProviders(): Promise<ReadonlyMap<string, GameMcpProvider>>
       WasdPlugins.Config({ dataRoot: join(DATA, 'wasd-plugins') }).exploreUrl,
       multiplayerMcpTools(multiplayerToolDefinitions(host, MCP_SURFACE)), MULTIPLAYER_MCP_INSTRUCTIONS)],
     ['@deepseek-ai/dsh-blender', await appProvider(ctx => ctx.plugin(Blender, Blender.Config({ dataRoot: join(DATA, 'blender') })))],
-    ['@deepseek-ai/dsh-gimp', await appProvider(ctx => ctx.plugin(Gimp, Gimp.Config({ dataRoot: join(DATA, 'gimp') })))],
-    ['@deepseek-ai/dsh-supercollider', await appProvider(ctx => ctx.plugin(SuperCollider, SuperCollider.Config({ dataRoot: join(DATA, 'supercollider') })))],
     ['@deepseek-ai/dsh-game-addons', gameAddonMcpProvider({
       manager: { catalog }, guides: await loadGuides(ROW_GUIDES, catalog), project: () => Promise.reject(new Error('no project in this spec')),
     } as never)],

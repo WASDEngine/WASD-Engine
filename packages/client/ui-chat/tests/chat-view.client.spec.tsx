@@ -496,6 +496,8 @@ function makeHarness(
     if (key === 'conversation.chat.node') {
       return renderNodeSlot(key, owner as RoutedChatNodeOwner, opts as Parameters<NodeRenderer>[2])
     }
+    // WASD Engine: no plugin draws a line under the running steps here.
+    if (key === 'conversation.chat.process.status') return null
     throw new Error(`Undeclared flow child: ${key}`)
   }
   /** Owner props the user-actions slot received, in render order. */

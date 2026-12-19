@@ -6120,6 +6120,38 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
+    key: 'toolSetup',
+    summary: 'Host owner of the set-up of WASD Engine\'s tools.',
+    description: 'Host owner of the set-up of WASD Engine\'s tools.',
+    methods: [
+      {
+        signature: 'installation(steps: InstallationSteps): Installation',
+        description: 'Make an installation from its steps, for a plugin that has none of its own to hand to provide.',
+        parameters: [{ name: 'steps', description: 'how the tool is found and installed.' }],
+        returns: 'the installation, which the plugin owns and disposes.',
+      },
+      {
+        signature: 'provide(provider: ToolSetupProvider): () => void',
+        description: 'Register how a tool is installed. While the set-up runs in the background, a missing tool installs in its turn.',
+        parameters: [{ name: 'provider', description: 'the tool and its installation, which its plugin owns.' }],
+        returns: 'the disposer that withdraws it.',
+        throws: ['{Error} when a provider of the same tool is registered.'],
+      },
+      {
+        signature: '@Remote({ mode: \'stream\' }) async* follow(signal: AbortSignal): AsyncIterable<ToolSetupView>',
+        description: 'Follow the set-up for the window. With `background`, the first follower starts it.',
+        parameters: [{ name: 'signal', description: 'stream cancellation.' }],
+        returns: 'the current view, then the view after changes, until cancelled or the plugin is disposed.',
+      },
+      {
+        signature: '@Remote async retry(): Promise<void>',
+        description: 'Try every failed tool again now, as the user asks, also beside one that installs. The view tells how it goes.',
+        parameters: [],
+        returns: 'once the attempts began.',
+      },
+    ],
+  },
+  {
     key: 'translator',
     summary: 'One Host service with explicit routing, cancellation and quiescent unload.',
     description: 'One Host service with explicit routing, cancellation and quiescent unload.',
@@ -9973,7 +10005,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'GameAddon',
-    declaration: 'export interface GameAddon {\n    readonly id: string;\n    readonly title: string;\n    readonly host: GameAddonHost;\n    readonly version: string;\n    readonly category: GameAddonCategory;\n    readonly cue: string;\n    readonly summary: string;\n    readonly useWhen: string;\n    readonly avoidWhen?: string;\n    readonly tags: readonly string[];\n    readonly stages: readonly GameAddonStage[];\n    readonly license: string;\n    readonly copyright: string;\n    readonly credit?: string;\n    readonly homepage: string;\n    readonly archive?: GameAddonArchive;\n    readonly assets?: GameAddonAssets;\n    readonly bundled?: true;\n    readonly icon?: GameAddonIcon;\n    readonly godot?: GodotAddonSpec;\n    readonly blender?: BlenderAddonSpec;\n    readonly conflicts?: readonly string[];\n    readonly verified: GameAddonVerification;\n}',
+    declaration: 'export interface GameAddon {\n    readonly id: string;\n    readonly title: string;\n    readonly host: GameAddonHost;\n    readonly version: string;\n    readonly category: GameAddonCategory;\n    readonly cue: string;\n    readonly summary: string;\n    readonly useWhen: string;\n    readonly avoidWhen?: string;\n    readonly tags: readonly string[];\n    readonly stages: readonly GameAddonStage[];\n    readonly license: string;\n    readonly copyright: string;\n    readonly credit?: string;\n    readonly homepage: string;\n    readonly archive?: GameAddonArchive;\n    readonly assets?: GameAddonAssets;\n    readonly toolSetup?: GameAddonToolSetup;\n    readonly icon?: GameAddonIcon;\n    readonly godot?: GodotAddonSpec;\n    readonly blender?: BlenderAddonSpec;\n    readonly conflicts?: readonly string[];\n    readonly verified: GameAddonVerification;\n}',
   },
   {
     name: 'GameAddonArchive',
@@ -10014,6 +10046,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'GameAddonStage',
     declaration: 'export type GameAddonStage = \'prototype\' | \'content\' | \'polish\' | \'ship\';',
+  },
+  {
+    name: 'GameAddonToolSetup',
+    declaration: 'export type GameAddonToolSetup = \'makehuman\' | \'animations\';',
   },
   {
     name: 'GameAddonVerification',
@@ -10898,6 +10934,22 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'InspectorJsonValue',
     declaration: 'export type InspectorJsonValue = InspectorJsonPrimitive | readonly InspectorJsonValue[] | InspectorJsonObject;',
+  },
+  {
+    name: 'Installation',
+    declaration: 'export class Installation {\n    constructor(private readonly steps: InstallationSteps);\n    async view(signal: AbortSignal): Promise<InstallationView>;\n    async install(signal: AbortSignal): Promise<InstallationView>;\n    watch(listener: () => void): () => void;\n    refresh(): void;\n    async dispose(): Promise<void>;\n}',
+  },
+  {
+    name: 'InstallationProgress',
+    declaration: 'export interface InstallationProgress {\n    downloading(receivedBytes: number, totalBytes: number): void;\n    installing(): void;\n}',
+  },
+  {
+    name: 'InstallationSteps',
+    declaration: 'export interface InstallationSteps {\n    look(signal: AbortSignal): Promise<\'unsupported\' | \'missing\' | \'ready\'>;\n    bytes?(): number | undefined;\n    install(progress: InstallationProgress, signal: AbortSignal): Promise<void>;\n}',
+  },
+  {
+    name: 'InstallationView',
+    declaration: 'export type InstallationView = {\n    readonly state: \'unsupported\';\n} | {\n    readonly state: \'missing\';\n    readonly totalBytes?: number;\n} | {\n    readonly state: \'downloading\';\n    readonly receivedBytes: number;\n    readonly totalBytes?: number;\n} | {\n    readonly state: \'installing\';\n    readonly totalBytes?: number;\n} | {\n    readonly state: \'ready\';\n    readonly totalBytes?: number;\n} | {\n    readonly state: \'failed\';\n    readonly message: string;\n    readonly receivedBytes: number;\n    readonly totalBytes?: number;\n};',
   },
   {
     name: 'InstallBundleOptions',
@@ -13520,6 +13572,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface SettingsSecretView {\n    path: string[];\n    set: boolean;\n}',
   },
   {
+    name: 'SetupInstallation',
+    declaration: 'export type SetupInstallation = Pick<Installation, \'view\' | \'install\' | \'watch\'>;',
+  },
+  {
     name: 'ShareAccess',
     declaration: 'export interface ShareAccess {\n    readonly mode: \'open\' | \'selected\';\n    readonly selected: readonly ShareAccessSelection[];\n    readonly deploymentAllowedSubjectIds: readonly string[];\n    readonly shareAllowedSubjectIds: readonly string[];\n    readonly broadenedByDeploymentSubjects: boolean;\n    readonly identityKeyAcl: true;\n}',
   },
@@ -14502,6 +14558,30 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ToolSchema',
     declaration: 'export interface ToolSchema {\n    deferLoading?: true;\n    name: string;\n    description: string;\n    parameters: Record<string, unknown>;\n}',
+  },
+  {
+    name: 'ToolSetupCalls',
+    declaration: 'export interface ToolSetupCalls {\n    readonly prefix: string;\n    readonly naming?: readonly string[];\n}',
+  },
+  {
+    name: 'ToolSetupId',
+    declaration: 'export type ToolSetupId = \'blender\' | \'godot\' | \'unreal\' | \'makehuman\' | \'animations\';',
+  },
+  {
+    name: 'ToolSetupItem',
+    declaration: 'export interface ToolSetupItem {\n    readonly id: ToolSetupId;\n    readonly state: ToolSetupState;\n    readonly receivedBytes: number;\n    readonly totalBytes?: number;\n    readonly message?: string;\n    readonly calls: ToolSetupCalls;\n}',
+  },
+  {
+    name: 'ToolSetupProvider',
+    declaration: 'export interface ToolSetupProvider {\n    readonly id: ToolSetupId;\n    readonly installation: SetupInstallation;\n    readonly calls: ToolSetupCalls;\n}',
+  },
+  {
+    name: 'ToolSetupState',
+    declaration: 'export type ToolSetupState = \'waiting\' | \'downloading\' | \'installing\' | \'ready\' | \'failed\';',
+  },
+  {
+    name: 'ToolSetupView',
+    declaration: 'export interface ToolSetupView {\n    readonly items: readonly ToolSetupItem[];\n}',
   },
   {
     name: 'ToolSpec',

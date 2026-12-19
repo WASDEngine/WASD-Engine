@@ -143,7 +143,7 @@ export interface ScriptCallReport {
   readonly script: string
   /** Absolute path of the .blend file that each run opened first, if any. */
   readonly blend?: string
-  /** What ran the script: the bpy module that WASD Engine ships, the bpy module that uv installed, or an installed Blender. */
+  /** What ran the script: WASD Engine's bpy module, the bpy module that uv installed, or an installed Blender. */
   readonly runtime: string
   /** Absolute folder of the call: `summary.json` and one folder per run. */
   readonly resultsDir: string
@@ -394,11 +394,11 @@ async function requireFile(path: string, what: string): Promise<void> {
 /**
  * What ran a call's script, for its report.
  * @param launch - the call's launch.
- * @returns a phrase such as `the bpy module that WASD Engine ships`.
+ * @returns a phrase such as `WASD Engine's bpy module`.
  */
 function runtimeOf(launch: WorkerLaunch): string {
   if (launch.backend === 'app') return `Blender at ${launch.argv[0]}`
-  return launch.shipped ? 'the bpy module that WASD Engine ships' : 'the bpy module that uv installed'
+  return launch.own ? 'WASD Engine\'s bpy module' : 'the bpy module that uv installed'
 }
 
 /** First-come, first-served places for runs; a cancelled wait leaves the queue. */

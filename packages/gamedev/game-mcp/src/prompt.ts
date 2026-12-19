@@ -27,7 +27,7 @@ export function setupPrompt(url: string, token: string, engines: readonly GameEn
   return [
     'Set up the WASD Engine MCP server, so you can use the game tools of WASD Engine, the game development app open on this computer: '
     + (engines.length === 0 ? '' : `${engines.map(({ title }) => title).join(' and ')} to run, test, and play my game, `)
-    + 'Blender for 3D models, GIMP for textures and sprites, and SuperCollider for sound effects and music.',
+    + 'Blender for 3D models, Nano Banana for images, and ElevenLabs for voices, sound effects, and music.',
     '',
     `Server name: ${SERVER_KEY}`,
     'Transport: Streamable HTTP',

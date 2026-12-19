@@ -207,6 +207,8 @@ export const ChatGroupSeat = memo(function ChatGroupSeat({ groupKey, useChatGrou
           <GroupMembers {...props} members={members} />
         </div>
       </div>
+      {/* WASD Engine: what holds the running steps up, outside the body, which the group may hide. */}
+      {closed === false && turn !== undefined && props.renderSlot('conversation.chat.process.status', { turn })}
     </div>
   )
 })

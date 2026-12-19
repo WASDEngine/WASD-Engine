@@ -2,8 +2,8 @@
 import type { AppServerOptions } from '@deepseek-ai/dsh-app-mcp'
 
 /**
- * Which Blender runs the tools: `bpy` (the Python module that the Desktop app ships or uv installs), `app` (an installed
- * Blender), or `auto`.
+ * Which Blender runs the tools: `bpy` (the Python module that WASD Engine's runtime holds or uv installs), `app` (an
+ * installed Blender), or `auto`.
  */
 export type BlenderBackend = 'auto' | 'bpy' | 'app'
 
@@ -11,6 +11,7 @@ export type BlenderBackend = 'auto' | 'bpy' | 'app'
 export interface BlenderServerOptions extends AppServerOptions {
   readonly backend: BlenderBackend
   readonly bpyVersion: string
+  readonly runtimeVersion: string
   readonly pythonVersion: string
   readonly uvPath: string
   readonly blenderPath: string

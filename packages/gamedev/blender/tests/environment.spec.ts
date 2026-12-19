@@ -1,21 +1,20 @@
 /** Worker environment resolution: executable search, bpy preparation, backend choice, and worker start. */
-import { createHash } from 'node:crypto'
-import { readFileSync } from 'node:fs'
 import { mkdir, mkdtemp, readdir, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { WorkerError, findOnPath, runCommand, unpackedRuntimeDirectory } from '@deepseek-ai/dsh-app-mcp'
+import { WorkerError, findOnPath, runCommand } from '@deepseek-ai/dsh-app-mcp'
 import type { CommandArgv, CommandOptions, CommandResult, WorkerReady } from '@deepseek-ai/dsh-app-mcp'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import {
-  BlenderSetupError, BlenderWorkers, bpyEnvironment, childEnvironment, findBlender, findPackedBpy, findShippedBpy, findUv,
-  nodeBlenderSetupHost, parseServerOptions, prepareBpy, resolveWorkerLaunch, unpackShippedBpy,
+  BlenderSetupError, BlenderWorkers, bpyEnvironment, childEnvironment, findBlender, findOwnBpy, findPackagedBpy, findUv,
+  nodeBlenderSetupHost, parseServerOptions, prepareBpy, resolveWorkerLaunch,
 } from '../src/environment.ts'
 import type { BlenderSetupHost, BlenderWorkerDependencies } from '../src/environment.ts'
 import type { BlenderServerOptions } from '../src/types.ts'
 
 const OPTIONS: BlenderServerOptions = {
-  dataRoot: '/data/blender', backend: 'auto', bpyVersion: '5.2.3', pythonVersion: '3.13', uvPath: '', blenderPath: '',
+  dataRoot: '/data/blender', backend: 'auto', bpyVersion: '5.2.3', runtimeVersion: '5.2.3-wasd.1', pythonVersion: '3.13', uvPath: '',
+  blenderPath: '',
   startupTimeoutMs: 30_000, firstStartupTimeoutMs: 180_000, requestTimeoutMs: 600_000, toolCallTimeoutMs: 900_000, graceMs: 3000,
   maxLogBytes: 65_536, maxWorkers: 4, workerMemoryBytes: 0, workerCores: 0, minAvailableMemoryBytes: 0, workerIdleTimeoutMs: 600_000,
   workerReclaimIdleMs: 120_000, addonStore: '', maxScripts: 4, scriptMemoryBytes: 0, scriptCores: 0, keptScriptResults: 20, scriptLogBytes: 16 * 1024 ** 2,
@@ -28,14 +27,17 @@ const APP = '/Applications/Blender.app/Contents/MacOS/Blender'
 const SCRIPT = '/data/blender/payload/abc/wasd_blender_worker.py'
 /** The folder that holds the copy of the `wasd_model` package. */
 const LIBRARY = '/data/blender/payload/def'
-/** The package's `runtime` folder, and the bpy runtime that a Desktop app ships in it for macOS on Apple silicon. */
+/** The package's `runtime` folder, and a bpy runtime in it for macOS on Apple silicon, as a source checkout may have. */
 const BUNDLED = '/app/dsh-blender/runtime'
-const SHIPPED = `${BUNDLED}/darwin-arm64`
-const SHIPPED_PYTHON = `${SHIPPED}/python/bin/python3.13`
-const SHIPPED_RECORD = {
+const PACKAGED = `${BUNDLED}/darwin-arm64`
+const PACKAGED_PYTHON = `${PACKAGED}/python/bin/python3.13`
+const RUNTIME_RECORD = {
   format: 1, version: '5.2.3-wasd.1', bpy: '5.2.3', python: '3.13.18', platform: 'darwin', arch: 'arm64',
   executable: 'python/bin/python3.13', sha256: {},
 }
+/** The bpy runtime that the plugin downloaded into `dataRoot`. */
+const INSTALLED = '/data/blender/runtime/5.2.3-wasd.1'
+const INSTALLED_PYTHON = `${INSTALLED}/python/bin/python3.13`
 
 interface FakeHostOptions {
   platform?: NodeJS.Platform
@@ -51,9 +53,14 @@ interface FakeHostOptions {
   remove?: (target: string) => void
 }
 
-/** A host whose package ships the bpy runtime, with the record changed as given. */
-function shippedHost(record: object = SHIPPED_RECORD, executables: readonly string[] = [SHIPPED_PYTHON]): FakeHost {
-  return new FakeHost({ executables, files: { [`${SHIPPED}/runtime.json`]: JSON.stringify(record) } })
+/** A host whose package holds the bpy runtime, with the record changed as given. */
+function packagedHost(record: object = RUNTIME_RECORD, executables: readonly string[] = [PACKAGED_PYTHON]): FakeHost {
+  return new FakeHost({ executables, files: { [`${PACKAGED}/runtime.json`]: JSON.stringify(record) } })
+}
+
+/** A host with the bpy runtime that the plugin downloaded, with the record changed as given. */
+function downloadedHost(record: object = RUNTIME_RECORD, executables: readonly string[] = [INSTALLED_PYTHON]): FakeHost {
+  return new FakeHost({ executables, files: { [`${INSTALLED}/runtime.json`]: JSON.stringify(record) } })
 }
 
 class FakeHost implements BlenderSetupHost {
@@ -111,57 +118,6 @@ class FakeHost implements BlenderSetupHost {
 
 const signal = new AbortController().signal
 
-/** The bpy runtime that a Windows Desktop app ships as its archive, and the folder under `dataRoot` it unpacks into. */
-const WIN_BUNDLED = 'C:\\app\\dsh-blender\\runtime'
-const WIN_PACKED = `${WIN_BUNDLED}\\win32-x64`
-const WIN_ARCHIVE = `${WIN_PACKED}\\blender-5.2.3-wasd.1-win32-x64.tar.gz`
-const WIN_DATA = 'C:\\Users\\dev\\.wasdengine\\blender'
-const WIN_UNPACKED = `${WIN_DATA}\\runtime\\5.2.3-wasd.1`
-const WIN_PYTHON = `${WIN_UNPACKED}\\python\\python.exe`
-const WIN_TAR = 'C:\\Windows\\System32\\tar.exe'
-const WIN_RUNTIME = { format: 1, version: '5.2.3-wasd.1', bpy: '5.2.3', python: '3.13.18', platform: 'win32', arch: 'x64', executable: 'python/python.exe' }
-const WIN_OPTIONS: BlenderServerOptions = { ...OPTIONS, dataRoot: WIN_DATA }
-
-interface PackedHostOptions {
-  /** The runtime fields of archive.json. */
-  readonly runtime?: object
-  /** The runtime.json that tar unpacks. */
-  readonly unpacked?: object
-  /** Whether System32 holds tar.exe. */
-  readonly tar?: boolean
-  /** Whether the package folder lists the archive. */
-  readonly archive?: boolean
-  readonly executables?: readonly string[]
-  readonly run?: FakeHostOptions['run']
-  readonly rename?: FakeHostOptions['rename']
-}
-
-/** A Windows host whose package ships the bpy runtime's archive; its tar unpacks runtime.json and python.exe into its working folder. */
-function packedHost(options: PackedHostOptions = {}): FakeHost {
-  const unpack: FakeHostOptions['run'] = (_argv, { cwd: destination }) => {
-    host.files.set(`${destination}\\runtime.json`, JSON.stringify({ ...options.unpacked ?? WIN_RUNTIME, sha256: {} }))
-    host.executables.add(`${destination}\\python\\python.exe`)
-    return { exitCode: 0, signal: null, output: '' }
-  }
-  const host: FakeHost = new FakeHost({
-    platform: 'win32', arch: 'x64', env: { SystemRoot: 'C:\\Windows', PATH: 'C:\\Windows\\System32' },
-    executables: [...options.tar ?? true ? [WIN_TAR] : [], ...options.executables ?? []],
-    directories: { [WIN_PACKED]: ['archive.json', ...options.archive ?? true ? ['blender-5.2.3-wasd.1-win32-x64.tar.gz'] : []] },
-    files: {
-      [`${WIN_PACKED}\\archive.json`]: JSON.stringify({
-        format: 1, archive: 'blender-5.2.3-wasd.1-win32-x64.tar.gz', bytes: 361_000_000, sha256: 'a'.repeat(64), runtime: options.runtime ?? WIN_RUNTIME,
-      }),
-    },
-    run: options.run ?? unpack,
-    ...options.rename === undefined ? {} : { rename: options.rename },
-  })
-  return host
-}
-
-/**
- * What the server hands `BlenderWorkers`: the host, the worker script copy, the model library copy, the package's
- * runtime folder, and the start.
- */
 function workerDependencies<W extends { readonly ready: WorkerReady }>(
   host: FakeHost, start: BlenderWorkerDependencies<W>['start'],
 ): BlenderWorkerDependencies<W> {
@@ -178,6 +134,7 @@ describe('parseServerOptions', () => {
     expect(parseServerOptions({ ...OPTIONS })).toEqual(OPTIONS)
     expect(() => parseServerOptions({ ...OPTIONS, backend: 'gpu' })).toThrow(/^Blender MCP server options are invalid[\s\S]*backend/)
     expect(() => parseServerOptions({ ...OPTIONS, bpyVersion: 'latest' })).toThrow(/bpyVersion/)
+    expect(() => parseServerOptions({ ...OPTIONS, runtimeVersion: '5.2.3' })).toThrow(/runtimeVersion/)
     expect(() => parseServerOptions({ ...OPTIONS, startupTimeoutMs: 0 })).toThrow(/startupTimeoutMs/)
     expect(() => parseServerOptions({ ...OPTIONS, graceMs: 0 })).toThrow(/graceMs/)
     expect(() => parseServerOptions({ ...OPTIONS, extra: true })).toThrow(/extra/)
@@ -287,88 +244,46 @@ describe('bpyEnvironment and childEnvironment', () => {
   })
 })
 
-describe('findShippedBpy', () => {
+describe('findPackagedBpy', () => {
   it('reads the runtime of this platform and its Python', async () => {
-    await expect(findShippedBpy(BUNDLED, shippedHost())).resolves.toEqual({ directory: SHIPPED, python: SHIPPED_PYTHON, bpy: '5.2.3' })
-    await expect(findShippedBpy(BUNDLED, new FakeHost())).resolves.toBeUndefined()
-    const intel = new FakeHost({ arch: 'x64', executables: [SHIPPED_PYTHON], files: { [`${SHIPPED}/runtime.json`]: JSON.stringify(SHIPPED_RECORD) } })
-    await expect(findShippedBpy(BUNDLED, intel)).resolves.toBeUndefined()
+    await expect(findPackagedBpy(BUNDLED, packagedHost())).resolves.toEqual({ directory: PACKAGED, python: PACKAGED_PYTHON, bpy: '5.2.3', packaged: true })
+    await expect(findPackagedBpy(BUNDLED, new FakeHost())).resolves.toBeUndefined()
+    const intel = new FakeHost({ arch: 'x64', executables: [PACKAGED_PYTHON], files: { [`${PACKAGED}/runtime.json`]: JSON.stringify(RUNTIME_RECORD) } })
+    await expect(findPackagedBpy(BUNDLED, intel)).resolves.toBeUndefined()
   })
 
   it('reports a runtime that cannot run, with how to recover', async () => {
     const cases: readonly (readonly [FakeHost, RegExp])[] = [
-      [shippedHost(SHIPPED_RECORD, []), /python3\.13 is not an executable file\. Reinstall WASD Engine, or set .* backend to app/u],
-      [shippedHost({ ...SHIPPED_RECORD, arch: 'x64' }), /its runtime\.json describes darwin-x64/u],
-      [shippedHost({ ...SHIPPED_RECORD, bpy: 'latest' }), /is not a format 1 runtime record/u],
-      [shippedHost({ ...SHIPPED_RECORD, executable: '/usr/bin/python3' }), /must be a relative path inside the runtime folder/u],
-      [new FakeHost({ files: { [`${SHIPPED}/runtime.json`]: '{' } }), /runtime\.json is not JSON/u],
+      [packagedHost(RUNTIME_RECORD, []), /python3\.13 is not an executable file\. Delete that folder, or set .* backend to app/u],
+      [packagedHost({ ...RUNTIME_RECORD, arch: 'x64' }), /its runtime\.json describes darwin-x64/u],
+      [packagedHost({ ...RUNTIME_RECORD, bpy: 'latest' }), /is not a format 1 runtime record/u],
+      [packagedHost({ ...RUNTIME_RECORD, executable: '/usr/bin/python3' }), /must be a relative path inside the runtime folder/u],
+      [new FakeHost({ files: { [`${PACKAGED}/runtime.json`]: '{' } }), /runtime\.json is not JSON/u],
     ]
     for (const [host, message] of cases) {
-      const failure = findShippedBpy(BUNDLED, host)
+      const failure = findPackagedBpy(BUNDLED, host)
       await expect(failure).rejects.toBeInstanceOf(BlenderSetupError)
       await expect(failure).rejects.toMatchObject({ code: 'BLENDER_RUNTIME_INVALID', message: expect.stringMatching(message) as string })
     }
   })
 })
 
-describe('findPackedBpy and unpackShippedBpy', () => {
-  it('reads the archive that the Windows app ships', async () => {
-    await expect(findPackedBpy(WIN_BUNDLED, packedHost())).resolves.toEqual({
-      directory: WIN_PACKED, archive: WIN_ARCHIVE, bytes: 361_000_000, sha256: 'a'.repeat(64), record: WIN_RUNTIME,
-    })
-    await expect(findPackedBpy(BUNDLED, new FakeHost())).resolves.toBeUndefined()
-    expect(unpackedRuntimeDirectory('/data/blender', '5.2.3-wasd.1', 'darwin')).toBe('/data/blender/runtime/5.2.3-wasd.1')
+describe('findOwnBpy', () => {
+  it('finds the runtime in the package before the one that the plugin downloaded', async () => {
+    const host = packagedHost()
+    await expect(findOwnBpy(OPTIONS, BUNDLED, host)).resolves.toMatchObject({ python: PACKAGED_PYTHON, packaged: true })
+    host.files.set(`${INSTALLED}/runtime.json`, JSON.stringify(RUNTIME_RECORD))
+    host.executables.add(INSTALLED_PYTHON)
+    await expect(findOwnBpy(OPTIONS, BUNDLED, host)).resolves.toMatchObject({ python: PACKAGED_PYTHON, packaged: true })
+    await expect(findOwnBpy(OPTIONS, BUNDLED, downloadedHost())).resolves.toEqual({ directory: INSTALLED, python: INSTALLED_PYTHON, bpy: '5.2.3', packaged: false })
+    await expect(findOwnBpy(OPTIONS, BUNDLED, new FakeHost())).resolves.toBeUndefined()
   })
 
-  it('unpacks the archive with Windows tar beside its final folder once, then reuses it', async () => {
-    const host = packedHost()
-    const packed = (await findPackedBpy(WIN_BUNDLED, host))!
-    await expect(unpackShippedBpy(packed, WIN_DATA, host, signal)).resolves.toEqual({ directory: WIN_UNPACKED, python: WIN_PYTHON, bpy: '5.2.3', unpacked: true })
-    const [command] = host.commands
-    const partial = command!.options.cwd
-    expect(partial).toMatch(/^C:\\Users\\dev\\\.wasdengine\\blender\\runtime\\5\.2\.3-wasd\.1\.partial-[0-9a-f]{8}$/u)
-    expect(command!.argv).toEqual([WIN_TAR, '-xzf', '-'])
-    expect(command!.options).toMatchObject({ cwd: partial, signal, stdinFile: WIN_ARCHIVE })
-    expect(host.made).toEqual([`${WIN_DATA}\\runtime`, partial])
-    expect(host.renamed).toEqual([[partial, WIN_UNPACKED]])
-    expect(host.removed).toEqual([partial])
-    await expect(unpackShippedBpy(packed, WIN_DATA, host, signal)).resolves.toMatchObject({ unpacked: false })
-    expect(host.commands).toHaveLength(1)
-  })
-
-  it('reports a missing archive or tar, a failing tar, and an archive of another runtime, and leaves nothing behind', async () => {
-    const cases: readonly (readonly [PackedHostOptions, RegExp])[] = [
-      [{ archive: false }, /its archive\.json names C:\\.*\.tar\.gz, which is missing/u],
-      [{ tar: false }, /cannot run: no tar program was found to unpack C:\\.*\.tar\.gz; Windows 10 and later have one in System32\. /u],
-      [{ run: () => ({ exitCode: 1, signal: null, output: 'tar: Truncated input file\n' }) }, /tar could not unpack .* \(exit code 1\): tar: Truncated input file/u],
-      [{ unpacked: { ...WIN_RUNTIME, version: '5.2.3-wasd.0' } }, /does not describe the runtime 5\.2\.3-wasd\.1 that its archive\.json names/u],
-    ]
-    for (const [options, message] of cases) {
-      const host = packedHost(options)
-      const failure = unpackShippedBpy((await findPackedBpy(WIN_BUNDLED, host))!, WIN_DATA, host, signal)
-      await expect(failure).rejects.toMatchObject({ code: 'BLENDER_RUNTIME_INVALID', message: expect.stringMatching(message) as string })
-      expect(host.renamed).toEqual([])
-      expect(host.removed).toEqual(host.commands.length === 0 ? [] : [host.commands[0]!.options.cwd])
-    }
-  })
-
-  it('reports an unpacked runtime that cannot be moved into place as an install failure', async () => {
-    const host = packedHost({ rename: () => { throw new Error('access denied') } })
-    await expect(unpackShippedBpy((await findPackedBpy(WIN_BUNDLED, host))!, WIN_DATA, host, signal)).rejects.toMatchObject({
-      code: 'BPY_INSTALL_FAILED', message: `Could not move the new bpy runtime to ${WIN_UNPACKED}: access denied. Remove that folder, then call the tool again.`,
-    })
-  })
-
-  it('looks for tar in /usr/bin, then on PATH, outside Windows', async () => {
-    const record = { ...WIN_RUNTIME, platform: 'darwin', arch: 'arm64', executable: 'python/bin/python3.13' }
-    const host = new FakeHost({
-      env: { PATH: '/opt/tools' }, executables: ['/opt/tools/tar'],
-      directories: { [SHIPPED]: ['archive.json', 'blender.tar.gz'] },
-      files: { [`${SHIPPED}/archive.json`]: JSON.stringify({ format: 1, archive: 'blender.tar.gz', bytes: 1, sha256: 'b'.repeat(64), runtime: record }) },
-      run: () => ({ exitCode: 2, signal: null, output: '' }),
-    })
-    await expect(unpackShippedBpy((await findPackedBpy(BUNDLED, host))!, '/data/blender', host, signal)).rejects.toMatchObject({ code: 'BLENDER_RUNTIME_INVALID' })
-    expect(host.commands[0]!.argv[0]).toBe('/opt/tools/tar')
+  it('passes over a runtime with another bpy module, of another version, or without its Python', async () => {
+    await expect(findOwnBpy({ ...OPTIONS, bpyVersion: '5.3.0' }, BUNDLED, packagedHost())).resolves.toBeUndefined()
+    await expect(findOwnBpy({ ...OPTIONS, bpyVersion: '5.3.0' }, BUNDLED, downloadedHost())).resolves.toBeUndefined()
+    await expect(findOwnBpy({ ...OPTIONS, runtimeVersion: '5.2.3-wasd.2' }, BUNDLED, downloadedHost())).resolves.toBeUndefined()
+    await expect(findOwnBpy(OPTIONS, BUNDLED, downloadedHost(RUNTIME_RECORD, []))).resolves.toBeUndefined()
   })
 })
 
@@ -497,57 +412,38 @@ describe('resolveWorkerLaunch', () => {
     const host = uvHost()
     const launch = await resolveWorkerLaunch(OPTIONS, SCRIPT, BUNDLED, host, signal)
     expect(launch).toEqual({
-      backend: 'bpy', shipped: false, argv: [VENV_PYTHON, '-I', '-X', 'utf8', '-u', SCRIPT], env: { PATH: '/usr/bin:/bin' },
+      backend: 'bpy', own: false, argv: [VENV_PYTHON, '-I', '-X', 'utf8', '-u', SCRIPT], env: { PATH: '/usr/bin:/bin' },
       notes: [`Installed Python 3.13 and bpy 5.2.3 into ${VENV} (first use).`],
       repair: `If the bpy environment at ${VENV} is damaged, delete that folder so that the next start installs it again.`,
     })
     expect((await resolveWorkerLaunch(OPTIONS, SCRIPT, BUNDLED, host, signal)).notes).toEqual([])
   })
 
-  it('runs the shipped bpy runtime first, without uv and without writing bytecode into it, nor letting a Python it starts', async () => {
+  it('runs WASD Engine\'s bpy runtime first, without uv', async () => {
     for (const backend of ['auto', 'bpy'] as const) {
-      const host = shippedHost(SHIPPED_RECORD, [SHIPPED_PYTHON, '/usr/bin/uv', APP])
+      const host = downloadedHost(RUNTIME_RECORD, [INSTALLED_PYTHON, '/usr/bin/uv', APP])
       await expect(resolveWorkerLaunch({ ...OPTIONS, backend }, SCRIPT, BUNDLED, host, signal)).resolves.toEqual({
-        backend: 'bpy', shipped: true, argv: [SHIPPED_PYTHON, '-I', '-X', 'utf8', '-B', '-u', SCRIPT],
-        env: { PATH: '/usr/bin:/bin', PYTHONDONTWRITEBYTECODE: '1' }, notes: [],
-        repair: `If the bpy runtime that WASD Engine ships in ${SHIPPED} is damaged, reinstall WASD Engine.`,
+        backend: 'bpy', own: true, argv: [INSTALLED_PYTHON, '-I', '-X', 'utf8', '-u', SCRIPT], env: { PATH: '/usr/bin:/bin' }, notes: [],
+        repair: `If the bpy runtime in ${INSTALLED} is damaged, delete that folder; the next call then downloads it again.`,
       })
       expect(host.commands).toEqual([])
     }
   })
 
-  it('passes over the shipped runtime for another bpyVersion and for the app backend', async () => {
-    const other = shippedHost(SHIPPED_RECORD, [SHIPPED_PYTHON, '/usr/bin/uv'])
-    const managed = await resolveWorkerLaunch({ ...OPTIONS, bpyVersion: '5.3.0' }, SCRIPT, BUNDLED, other, signal)
-    expect(managed).toMatchObject({ backend: 'bpy', argv: ['/data/blender/venv-py3.13-bpy5.3.0/bin/python', '-I', '-X', 'utf8', '-u', SCRIPT] })
-    expect(managed.shipped).toBe(false)
-    const app = shippedHost({ ...SHIPPED_RECORD, arch: 'x64' }, [SHIPPED_PYTHON, APP])
-    await expect(resolveWorkerLaunch({ ...OPTIONS, backend: 'app' }, SCRIPT, BUNDLED, app, signal)).resolves.toMatchObject({ backend: 'app', argv: [APP, '--background', '--factory-startup', '-noaudio', '--python-exit-code', '1', '--python', SCRIPT] })
-    await expect(resolveWorkerLaunch(OPTIONS, SCRIPT, BUNDLED, app, signal)).rejects.toMatchObject({ code: 'BLENDER_RUNTIME_INVALID' })
-  })
-
-  it('unpacks and runs the archive that the Windows app ships, which keeps its bytecode caches under dataRoot', async () => {
-    const host = packedHost({ executables: ['C:\\Users\\dev\\.local\\bin\\uv.exe'] })
-    await expect(resolveWorkerLaunch(WIN_OPTIONS, SCRIPT, WIN_BUNDLED, host, signal)).resolves.toEqual({
-      backend: 'bpy', shipped: true, argv: [WIN_PYTHON, '-I', '-X', 'utf8', '-u', SCRIPT], env: { SystemRoot: 'C:\\Windows', PATH: 'C:\\Windows\\System32' },
-      notes: [`Unpacked the bpy runtime that WASD Engine ships into ${WIN_UNPACKED} (first use).`],
-      repair: `If the bpy runtime that WASD Engine unpacked into ${WIN_UNPACKED} is damaged, delete that folder so that the next start unpacks it again.`,
+  it('writes no bytecode into a runtime inside the package, nor lets a Python it starts', async () => {
+    const launch = await resolveWorkerLaunch(OPTIONS, SCRIPT, BUNDLED, packagedHost(), signal)
+    expect(launch).toMatchObject({
+      own: true, argv: [PACKAGED_PYTHON, '-I', '-X', 'utf8', '-B', '-u', SCRIPT], env: { PATH: '/usr/bin:/bin', PYTHONDONTWRITEBYTECODE: '1' },
     })
-    expect((await resolveWorkerLaunch(WIN_OPTIONS, SCRIPT, WIN_BUNDLED, host, signal)).notes).toEqual([])
-    expect(host.commands.map(command => command.argv[0])).toEqual([WIN_TAR])
   })
 
-  it('falls back to an installed Blender under auto when the archive does not unpack, and fails for the bpy backend', async () => {
-    const blender = 'C:\\Blender\\blender.exe'
-    const failing = (): FakeHost => packedHost({ executables: [blender], run: () => ({ exitCode: 1, signal: null, output: 'tar: Error opening archive' }) })
-    const launch = await resolveWorkerLaunch({ ...WIN_OPTIONS, blenderPath: blender }, SCRIPT, WIN_BUNDLED, failing(), signal)
-    expect(launch).toMatchObject({ backend: 'app', shipped: false, repair: '' })
-    expect(launch.notes).toHaveLength(1)
-    expect(launch.notes[0]).toMatch(/^The bpy runtime that WASD Engine ships could not be unpacked, so Blender at /u)
-    expect(launch.notes[0]).toContain(`${blender} runs the tools instead. The bpy runtime shipped in ${WIN_PACKED} cannot run: tar could not unpack`)
-    await expect(resolveWorkerLaunch({ ...WIN_OPTIONS, backend: 'bpy', blenderPath: blender }, SCRIPT, WIN_BUNDLED, failing(), signal))
-      .rejects.toMatchObject({ code: 'BLENDER_RUNTIME_INVALID' })
-    await expect(resolveWorkerLaunch(WIN_OPTIONS, SCRIPT, WIN_BUNDLED, failing(), signal)).rejects.toMatchObject({ code: 'BLENDER_RUNTIME_INVALID' })
+  it('passes over its own runtime for another bpyVersion and for the app backend', async () => {
+    const other = packagedHost(RUNTIME_RECORD, [PACKAGED_PYTHON, '/usr/bin/uv'])
+    const managed = await resolveWorkerLaunch({ ...OPTIONS, bpyVersion: '5.3.0' }, SCRIPT, BUNDLED, other, signal)
+    expect(managed).toMatchObject({ backend: 'bpy', own: false, argv: ['/data/blender/venv-py3.13-bpy5.3.0/bin/python', '-I', '-X', 'utf8', '-u', SCRIPT] })
+    const app = packagedHost({ ...RUNTIME_RECORD, arch: 'x64' }, [PACKAGED_PYTHON, APP])
+    await expect(resolveWorkerLaunch({ ...OPTIONS, backend: 'app' }, SCRIPT, BUNDLED, app, signal)).resolves.toMatchObject({ backend: 'app', own: false, argv: [APP, '--background', '--factory-startup', '-noaudio', '--python-exit-code', '1', '--python', SCRIPT] })
+    await expect(resolveWorkerLaunch(OPTIONS, SCRIPT, BUNDLED, app, signal)).rejects.toMatchObject({ code: 'BLENDER_RUNTIME_INVALID' })
   })
 
   it('falls back to an installed Blender when auto cannot install bpy', async () => {
@@ -623,7 +519,7 @@ describe('BlenderWorkers', () => {
     gate.resolve(undefined)
     // The run's environment names the copy of the model library, as a worker's does.
     expect(await first).toEqual({
-      backend: 'bpy', shipped: false, argv: [VENV_PYTHON, '-I', '-X', 'utf8', '-u', SCRIPT],
+      backend: 'bpy', own: false, argv: [VENV_PYTHON, '-I', '-X', 'utf8', '-u', SCRIPT],
       env: { PATH: '/usr/bin:/bin', WASD_MODEL_LIBRARY: LIBRARY }, script: SCRIPT,
       notes: [`Installed Python 3.13 and bpy 5.2.3 into ${VENV} (first use).`],
       repair: `If the bpy environment at ${VENV} is damaged, delete that folder so that the next start installs it again.`,
@@ -799,23 +695,23 @@ describe('BlenderWorkers', () => {
     }), signal)
   })
 
-  it('names the shipped bpy module, and says to reinstall WASD Engine when it does not start', async () => {
+  it('names WASD Engine\'s bpy module, and says how to download it again when it does not start', async () => {
     const ready = { app: 'blender', version: '5.2.3', python: '3.13.18' }
-    const started = new BlenderWorkers(OPTIONS, workerDependencies(shippedHost(), async () => ({ ready })))
+    const started = new BlenderWorkers(OPTIONS, workerDependencies(downloadedHost(), async () => ({ ready })))
     await started.start(signal, SCOPE)
-    expect(started.takeNotes()).toEqual(['Blender 5.2.3 started (the bpy module that WASD Engine ships, Python 3.13.18) with its default scene.'])
-    const repair = `If the bpy runtime that WASD Engine ships in ${SHIPPED} is damaged, reinstall WASD Engine.`
+    expect(started.takeNotes()).toEqual(['Blender 5.2.3 started (WASD Engine\'s bpy module, Python 3.13.18) with its default scene.'])
+    const repair = `If the bpy runtime in ${INSTALLED} is damaged, delete that folder; the next call then downloads it again.`
     const failing = async (spec: { argv: readonly string[] }): Promise<{ ready: typeof ready }> => {
-      if (spec.argv[0] === SHIPPED_PYTHON) throw exitedBeforeReady('Killed: 9\n')
+      if (spec.argv[0] === INSTALLED_PYTHON) throw exitedBeforeReady('Killed: 9\n')
       return { ready: { ...ready, python: '3.11.9' } }
     }
-    const fallback = new BlenderWorkers(OPTIONS, workerDependencies(shippedHost(SHIPPED_RECORD, [SHIPPED_PYTHON, APP]), failing))
+    const fallback = new BlenderWorkers(OPTIONS, workerDependencies(downloadedHost(RUNTIME_RECORD, [INSTALLED_PYTHON, APP]), failing))
     await fallback.start(signal, SCOPE)
     expect(fallback.takeNotes()).toEqual([
       `The bpy module did not start (worker python: exited with code 1 before it reported ready; its last output line was: Killed: 9), so Blender at ${APP} runs the tools instead. ${repair}`,
       'Blender 5.2.3 started (Blender app, Python 3.11.9) with its default scene.',
     ])
-    const alone = new BlenderWorkers(OPTIONS, workerDependencies(shippedHost(), failing))
+    const alone = new BlenderWorkers(OPTIONS, workerDependencies(downloadedHost(), failing))
     await expect(alone.start(signal, SCOPE)).rejects.toMatchObject({
       code: 'WORKER_START_FAILED', message: `worker python: exited with code 1 before it reported ready. ${repair}`,
     })
@@ -863,31 +759,6 @@ describe('nodeBlenderSetupHost', () => {
     expect(result.output.endsWith('89') || result.output.endsWith('ab')).toBe(true)
     await expect(runCommand([process.execPath, '-e', 'console.log(process.cwd())'], options, 4096)).resolves.toMatchObject({ exitCode: 0 })
     await expect(runCommand([join(root, 'no-such-command')], options, 64)).rejects.toMatchObject({ code: 'ENOENT' })
-  })
-
-  it.skipIf(process.platform === 'win32')('unpacks a packed runtime with the real tar once, and reuses the unpacked folder', async () => {
-    const runtime = { ...WIN_RUNTIME, platform: process.platform, arch: process.arch, executable: 'python/bin/python3.13' }
-    const content = join(root, 'content')
-    await mkdir(join(content, 'python', 'bin'), { recursive: true })
-    await writeFile(join(content, 'python', 'bin', 'python3.13'), '#!/bin/sh\n', { mode: 0o755 })
-    await writeFile(join(content, 'runtime.json'), JSON.stringify({ ...runtime, sha256: {} }))
-    const packedFolder = join(root, 'pkg', 'runtime', `${process.platform}-${process.arch}`)
-    await mkdir(packedFolder, { recursive: true })
-    const { execFileSync } = await import('node:child_process')
-    execFileSync('tar', ['-czf', join(packedFolder, 'runtime.tar.gz'), '-C', content, 'python', 'runtime.json'])
-    // The record pins the archive's real digest, which the unpack checks.
-    const digest = createHash('sha256').update(readFileSync(join(packedFolder, 'runtime.tar.gz'))).digest('hex')
-    await writeFile(join(packedFolder, 'archive.json'), JSON.stringify({ format: 1, archive: 'runtime.tar.gz', bytes: 1, sha256: digest, runtime }))
-    const host = nodeBlenderSetupHost(4096)
-    const dataRoot = join(root, 'data ü')
-    const packed = (await findPackedBpy(join(root, 'pkg', 'runtime'), host))!
-    const directory = join(dataRoot, 'runtime', '5.2.3-wasd.1')
-    await expect(unpackShippedBpy(packed, dataRoot, host, signal)).resolves.toEqual({
-      directory, python: join(directory, 'python', 'bin', 'python3.13'), bpy: '5.2.3', unpacked: true,
-    })
-    await expect(readdir(join(dataRoot, 'runtime'))).resolves.toEqual(['5.2.3-wasd.1'])
-    await expect(host.isExecutable(join(directory, 'python', 'bin', 'python3.13'))).resolves.toBe(true)
-    await expect(unpackShippedBpy(packed, dataRoot, host, signal)).resolves.toMatchObject({ unpacked: false })
   })
 
   it('kills a command when its signal aborts', async () => {

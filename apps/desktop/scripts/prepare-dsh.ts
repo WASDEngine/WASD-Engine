@@ -24,12 +24,8 @@ import { smokePreparedRuntime } from './smoke-prepared-runtime.ts'
 import { prepareRuntimeManifests } from './prepare-runtime-manifests.ts'
 import { prepareRuntimePatches, verifyRuntimePatches } from './prepare-runtime-patches.ts'
 import { writeDesktopRuntime, writeDesktopRuntimeAsync, verifyDesktopRuntime } from '../src/runtime-tree.ts'
-import { stageAddonArchives } from './wasdengine-addon-archives.ts'
-import { stageBlenderRuntime } from './wasdengine-blender.ts'
-import { assertNoGameEngine, gameEngineFolder } from './wasdengine-game-engines.ts'
-import { stageGimpRuntime } from './wasdengine-gimp.ts'
-import { stageSuperColliderRuntime } from './wasdengine-supercollider.ts'
-import { checkWasdengineRuntimes, signWasdengineRuntimes } from './wasdengine-runtime-signing.ts'
+import { assertNoDownloadedTool, downloadedToolFolder } from './wasdengine-downloaded-tools.ts'
+import { checkWasdengineRuntimes } from './wasdengine-runtime-pins.ts'
 import {
   resolveDesktopAppId,
   resolveMacOSSigningEnvironment,
@@ -157,7 +153,7 @@ async function main(): Promise<void> {
       cpSync(modules, join(DSH_OUTPUT_ROOT, 'node_modules'), {
         recursive: true, dereference: true,
         filter: source => desktopRuntimeFileExclusion(relative(modules, source), target, officeEngine) === undefined
-          && gameEngineFolder(relative(modules, source)) === undefined,
+          && downloadedToolFolder(relative(modules, source)) === undefined,
       })
     })
     writeFileSync(join(DSH_OUTPUT_ROOT, 'package.json'), `${JSON.stringify({
@@ -172,11 +168,7 @@ async function main(): Promise<void> {
     if (!existsSync(join(DSH_OUTPUT_ROOT, 'node_modules', '@deepseek-ai', `libreoffice-kit-${officeEngine}`, 'prebuilds.json'))) {
       throw new Error(`desktop runtime: missing required LibreOffice engine ${officeEngine}`)
     }
-    await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'runtime:supercollider', () => stageSuperColliderRuntime(DSH_OUTPUT_ROOT, target))
-    await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'runtime:gimp', () => stageGimpRuntime(DSH_OUTPUT_ROOT, target))
-    await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'runtime:blender', () => stageBlenderRuntime(DSH_OUTPUT_ROOT, target))
-    await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'runtime:addon-archives', () => stageAddonArchives(DSH_OUTPUT_ROOT))
-    await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'runtime:game-engines', () => assertNoGameEngine(DSH_OUTPUT_ROOT))
+    await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'runtime:downloaded-tools', () => assertNoDownloadedTool(DSH_OUTPUT_ROOT))
     await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'runtime:wasdengine-pins', () => checkWasdengineRuntimes(DSH_OUTPUT_ROOT, target, process.env))
     if (target.platform === 'win32') verifyWindowsCuaHelper(DSH_OUTPUT_ROOT, target.arch)
     // Declared native addons are compiled and checked against their build records before macOS signing rewrites them;
@@ -188,7 +180,6 @@ async function main(): Promise<void> {
     if (process.platform === 'darwin' && process.env.DSH_DESKTOP_UNSIGNED !== '1') {
       const cacheDirectory = resolveMacOSSignatureCacheDirectory(process.env, BUILD_PATHS.root)
       await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'sign:dsh-native', () => signMacOSRuntime(DSH_OUTPUT_ROOT, resolveDesktopAppId(process.env), resolveMacOSSigningEnvironment(process.env), target.arch, cacheDirectory))
-      await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'sign:wasdengine-runtimes', () => signWasdengineRuntimes(DSH_OUTPUT_ROOT, resolveMacOSSigningEnvironment(process.env), target.arch))
       await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'sign:primary-native', () => signMacOSRuntime(join(RUNTIME_ROOT, 'primary-runtime'), resolveDesktopAppId(process.env), resolveMacOSSigningEnvironment(process.env), target.arch, cacheDirectory, 'primary'))
     }
     await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'runtime:manifests', () => prepareRuntimeManifests(DSH_OUTPUT_ROOT))

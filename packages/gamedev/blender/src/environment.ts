@@ -1,26 +1,28 @@
 /**
- * Blender worker environment, resolved in the MCP server process on the first tool call: find
- * the `bpy` runtime that the Desktop app ships, unpacking it when the app ships its archive, `uv`,
- * or a Blender executable, prepare the managed `bpy` virtual environment, and build the worker
- * command line for the selected backend. Every file-system and process effect goes through a
- * {@link BlenderSetupHost}, so resolution is testable without Blender or uv.
+ * Blender worker environment, resolved in the MCP server process on the first tool call: find WASD Engine's bpy
+ * runtime, which the Host plugin downloads (`runtime.ts`), `uv`, or a Blender executable, prepare the managed `bpy`
+ * virtual environment, and build the worker command line for the selected backend. Every file-system and process effect
+ * goes through a {@link BlenderSetupHost}, so resolution is testable without Blender or uv.
  */
 import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import { z } from 'zod'
 import {
   AGENT_IMAGE_MAX_EDGE, AppServerOptionFields, ShippedRuntimeFields, ShippedRuntimePath, WorkerError, findOnPath, firstExecutable,
-  moveIntoPlace, newestFirst, nodeRuntimeUnpackHost, parseAppServerOptions, readPackedRuntime, readShippedRuntime, removeLeftover,
-  unpackPackedRuntime, untilTurn,
+  moveIntoPlace, newestFirst, nodeRuntimeUnpackHost, parseAppServerOptions, readInstalledRuntime, readShippedRuntime, removeLeftover,
+  untilTurn,
 } from '@deepseek-ai/dsh-app-mcp'
 import type {
-  AppWorkerDependencies, AppWorkerScope, CommandArgv, CommandOptions, CommandResult, JsonObject, PackedRuntime, RuntimeUnpackHost,
+  AppWorkerDependencies, AppWorkerScope, CommandArgv, CommandOptions, CommandResult, JsonObject, RuntimeKind, RuntimeUnpackHost,
   SetupHost, ShippedRuntimeHost, WorkerReady,
 } from '@deepseek-ai/dsh-app-mcp'
 import type { BlenderServerOptions } from './types.ts'
 
 /** A `bpy` package version such as `5.3.1`. */
 export const BPY_VERSION_PATTERN = /^\d+\.\d+\.\d+$/
+
+/** A version of WASD Engine's bpy runtime, such as `5.3.1-wasd.1`: the version of its bpy module, then the build's. */
+export const RUNTIME_VERSION_PATTERN = /^\d+\.\d+\.\d+-wasd\.\d+$/
 
 /** Environment variable that names the game add-on store to the worker. */
 export const ADDON_STORE_VARIABLE = 'WASD_ADDON_STORE'
@@ -83,6 +85,7 @@ const ServerOptions = z.strictObject({
   ...AppServerOptionFields,
   backend: z.enum(['auto', 'bpy', 'app']),
   bpyVersion: z.string().regex(BPY_VERSION_PATTERN),
+  runtimeVersion: z.string().regex(RUNTIME_VERSION_PATTERN),
   pythonVersion: z.string().regex(PYTHON_VERSION_PATTERN),
   uvPath: z.string(),
   blenderPath: z.string(),
@@ -118,8 +121,8 @@ export class BlenderSetupError extends Error {
 
   /**
    * @param code - `UV_NOT_FOUND` and `BLENDER_NOT_FOUND` for missing or misconfigured executables,
-   * `BPY_INSTALL_FAILED` when uv could not create the bpy environment or it could not be moved into place,
-   * `BLENDER_RUNTIME_INVALID` for a shipped bpy runtime that its `runtime.json` does not describe.
+   * `BPY_INSTALL_FAILED` when the bpy runtime could not be downloaded or installed, or uv could not create the bpy
+   * environment, `BLENDER_RUNTIME_INVALID` for a bpy runtime in the package that its `runtime.json` does not describe.
    * @param message - actionable description for the agent and the user.
    */
   constructor(readonly code: 'UV_NOT_FOUND' | 'BLENDER_NOT_FOUND' | 'BPY_INSTALL_FAILED' | 'BLENDER_RUNTIME_INVALID', message: string) {
@@ -197,7 +200,7 @@ export async function findBlender(options: Pick<BlenderServerOptions, 'blenderPa
   return await firstExecutable(installs.map(name => paths.join(root, name, 'blender.exe')), host)
 }
 
-/** `runtime.json` of a shipped bpy runtime, as `wasdengine/blender/runtime.py` writes it. */
+/** `runtime.json` of WASD Engine's bpy runtime, as `wasdengine/blender/runtime.py` writes it. */
 const BpyRuntimeRecord = z.object({
   ...ShippedRuntimeFields,
   bpy: z.string().regex(BPY_VERSION_PATTERN),
@@ -205,79 +208,71 @@ const BpyRuntimeRecord = z.object({
   executable: ShippedRuntimePath,
 })
 
-/** The fields of a shipped bpy runtime's `runtime.json`. */
-export type BpyRuntime = z.infer<typeof BpyRuntimeRecord>
+/**
+ * The bpy runtime of one version, as its archive holds it.
+ * @param version - the runtime version, such as `5.3.1-wasd.1`.
+ * @returns how its record and its program are found.
+ */
+export function bpyRuntimeKind(version: string): RuntimeKind<z.infer<typeof BpyRuntimeRecord>> {
+  return { version, schema: BpyRuntimeRecord, program: record => record.executable }
+}
 
-/** The bpy runtime that the Desktop app ships: a Python with the bpy module installed. */
-export interface ShippedBpy {
-  /** The runtime's folder: `<platform>-<arch>` in the package, or the folder under `dataRoot` it was unpacked into. */
+/** WASD Engine's bpy runtime on this computer: a Python with the bpy module installed. */
+export interface OwnBpy {
+  /** The runtime's folder. */
   readonly directory: string
   /** The runtime's Python executable. */
   readonly python: string
   /** Version of its bpy module, such as `5.3.1`. */
   readonly bpy: string
+  /**
+   * Whether the runtime lies in the plugin package, where a source checkout or an application's packaging may put one,
+   * instead of `dataRoot`, where the plugin installs the one it downloads.
+   */
+  readonly packaged: boolean
 }
 
 /**
- * The bpy runtime that the Desktop app ships for this platform: `<bundledRoot>/<platform>-<arch>/runtime.json` names
- * its Python executable and the version of its bpy module.
+ * The bpy runtime in the plugin package for this platform: `<bundledRoot>/<platform>-<arch>/runtime.json` names its
+ * Python executable and the version of its bpy module.
  * @param bundledRoot - the package's `runtime` folder, from `shippedRuntimeRoot`.
  * @param host - environment and file checks.
- * @returns the runtime, or undefined when no runtime is shipped for this platform.
+ * @returns the runtime, or undefined when the package holds none for this platform.
  * @throws BlenderSetupError `BLENDER_RUNTIME_INVALID` when `runtime.json` is not JSON, is not a runtime record,
  *   describes another platform, or names a Python that is not an executable file.
  */
-export async function findShippedBpy(bundledRoot: string, host: ShippedRuntimeHost): Promise<ShippedBpy | undefined> {
-  const runtime = await readShippedRuntime(bundledRoot, host, BpyRuntimeRecord, shippedInvalid)
+export async function findPackagedBpy(bundledRoot: string, host: ShippedRuntimeHost): Promise<OwnBpy | undefined> {
+  const runtime = await readShippedRuntime(bundledRoot, host, BpyRuntimeRecord, packagedInvalid)
   if (runtime === undefined) return undefined
   const python = runtime.resolve(runtime.record.executable)
-  if (!await host.isExecutable(python)) throw shippedInvalid(runtime.directory, `${python} is not an executable file`)
-  return { directory: runtime.directory, python, bpy: runtime.record.bpy }
+  if (!await host.isExecutable(python)) throw packagedInvalid(runtime.directory, `${python} is not an executable file`)
+  return { directory: runtime.directory, python, bpy: runtime.record.bpy, packaged: true }
 }
 
-/** The error for a shipped bpy runtime that cannot run, with how to recover. */
-function shippedInvalid(directory: string, reason: string): BlenderSetupError {
+/** The error for a bpy runtime in the package that cannot run, with how to recover. */
+function packagedInvalid(directory: string, reason: string): BlenderSetupError {
   return new BlenderSetupError('BLENDER_RUNTIME_INVALID',
-    `The bpy runtime shipped in ${directory} cannot run: ${reason}. Reinstall WASD Engine, or set the Blender plugin setting backend to app to use an installed Blender.`)
+    `The bpy runtime in ${directory} cannot run: ${reason}. Delete that folder, or set the Blender plugin setting backend to app to use an installed Blender.`)
 }
 
 /**
- * The bpy runtime that the Desktop app ships as its archive for this platform: `<bundledRoot>/<platform>-<arch>/archive.json`
- * names the archive beside it and the fields of its `runtime.json`. The Desktop app for Windows ships the archive,
- * because the runtime's deepest files would pass Windows' path length limit below the app's install folder.
+ * WASD Engine's bpy runtime with the configured version of the bpy module: the one in the plugin package, or the one
+ * that the plugin downloaded into `dataRoot`.
+ * @param options - the data root and the versions of the runtime and its bpy module.
  * @param bundledRoot - the package's `runtime` folder, from `shippedRuntimeRoot`.
- * @param host - environment and file reads.
- * @returns the archive, or undefined when no archive is shipped for this platform.
- * @throws BlenderSetupError `BLENDER_RUNTIME_INVALID` when `archive.json` is not JSON, is not an archive record, or
- *   describes another platform.
+ * @param host - environment and file checks.
+ * @returns the runtime, or undefined when this computer has none.
+ * @throws the errors of {@link findPackagedBpy}.
  */
-export async function findPackedBpy(bundledRoot: string, host: ShippedRuntimeHost): Promise<PackedRuntime<BpyRuntime> | undefined> {
-  return await readPackedRuntime(bundledRoot, host, BpyRuntimeRecord, shippedInvalid)
-}
-
-/** How the shared unpack reports a bpy runtime archive that cannot run or cannot be moved into place. */
-const BPY_UNPACK_FAILURES = {
-  invalid: shippedInvalid,
-  moveFailed: (directory: string, cause: unknown) => installFailure({ directory }, 'bpy runtime', cause),
-}
-
-/**
- * Unpack the bpy runtime that the Desktop app ships as its archive into `<dataRoot>/runtime/<version>`, unless that
- * folder already holds it, with app-mcp's `unpackPackedRuntime`.
- * @param packed - the archive and its runtime fields, from {@link findPackedBpy}.
- * @param dataRoot - the plugin's data directory.
- * @param host - file-system and process effects.
- * @param signal - cancels the running tar.
- * @returns the unpacked runtime and whether this call unpacked it.
- * @throws BlenderSetupError `BLENDER_RUNTIME_INVALID` when the archive or tar is missing, tar fails, or the unpacked
- *   `runtime.json` does not describe the archive's runtime; `BPY_INSTALL_FAILED` when the runtime cannot be moved into place.
- */
-export async function unpackShippedBpy(
-  packed: PackedRuntime<BpyRuntime>, dataRoot: string, host: BlenderSetupHost, signal: AbortSignal,
-): Promise<ShippedBpy & { readonly unpacked: boolean }> {
-  const runtime = await unpackPackedRuntime(packed, packed.record.executable, dataRoot, host, signal, BPY_UNPACK_FAILURES)
-  const python = runtime.resolve(packed.record.executable)
-  return { directory: runtime.directory, python, bpy: packed.record.bpy, unpacked: runtime.unpacked }
+export async function findOwnBpy(
+  options: Pick<BlenderServerOptions, 'dataRoot' | 'runtimeVersion' | 'bpyVersion'>, bundledRoot: string, host: ShippedRuntimeHost,
+): Promise<OwnBpy | undefined> {
+  const packaged = await findPackagedBpy(bundledRoot, host)
+  if (packaged?.bpy === options.bpyVersion) return packaged
+  const installed = await readInstalledRuntime(bpyRuntimeKind(options.runtimeVersion), options.dataRoot, host)
+  if (installed?.record.bpy !== options.bpyVersion) return undefined
+  const { directory, record } = installed
+  return { directory, python: installed.resolve(record.executable), bpy: record.bpy, packaged: false }
 }
 
 /**
@@ -324,9 +319,16 @@ async function runSetupStep(host: BlenderSetupHost, argv: CommandArgv, options: 
   throw new BlenderSetupError('BPY_INSTALL_FAILED', `Could not ${action}: uv ${argv.slice(1, 3).join(' ')} failed with ${exitText(result)}.\n${result.output.trim()}`)
 }
 
-function installFailure(target: { readonly directory: string }, what: string, error: unknown): BlenderSetupError {
+/**
+ * The error for a folder with a new Python that could not be moved to its final path.
+ * @param directory - the final path.
+ * @param what - what the folder holds, such as `bpy environment`.
+ * @param error - the rename's error.
+ * @returns the error, which says how to recover.
+ */
+export function installFailure(directory: string, what: string, error: unknown): BlenderSetupError {
   const message = error instanceof Error ? error.message : String(error)
-  return new BlenderSetupError('BPY_INSTALL_FAILED', `Could not move the new ${what} to ${target.directory}: ${message}. Remove that folder, then call the tool again.`)
+  return new BlenderSetupError('BPY_INSTALL_FAILED', `Could not move the new ${what} to ${directory}: ${message}. Remove that folder, then call the tool again.`)
 }
 
 /**
@@ -358,7 +360,7 @@ export async function prepareBpy(
       `create a Python ${options.pythonVersion} environment`)
     await runSetupStep(host, [uv, 'pip', 'install', '--no-progress', '--python', venvPython(partial, host.platform), `bpy==${options.bpyVersion}`],
       commandOptions, `install bpy ${options.bpyVersion}`)
-    await moveIntoPlace(host, partial, { directory: target.directory, program: target.python }, cause => installFailure(target, 'bpy environment', cause))
+    await moveIntoPlace(host, partial, { directory: target.directory, program: target.python }, cause => installFailure(target.directory, 'bpy environment', cause))
   } finally {
     await removeLeftover(host, partial)
   }
@@ -368,8 +370,8 @@ export async function prepareBpy(
 /** How to start one worker process. */
 export interface WorkerLaunch {
   readonly backend: 'bpy' | 'app'
-  /** Whether the launch runs the bpy runtime that the Desktop app ships, packed or not. */
-  readonly shipped: boolean
+  /** Whether the launch runs WASD Engine's own bpy runtime. */
+  readonly own: boolean
   /** What a bpy module that does not start says to do about its runtime; empty for the app backend. */
   readonly repair: string
   readonly argv: CommandArgv
@@ -401,11 +403,11 @@ export interface ScriptLaunch extends WorkerLaunch {
 const BPY_PYTHON_OPTIONS = ['-I', '-X', 'utf8'] as const
 
 /**
- * What the runtime inside the app adds to the worker's environment. `-I` makes the worker itself ignore it, and `-B`
- * keeps the worker from writing bytecode; a Python that executed code starts, such as `subprocess.run([sys.executable,
- * ...])`, inherits it and so writes no bytecode caches into the signed application either.
+ * What a runtime inside the plugin package adds to the worker's environment. `-I` makes the worker itself ignore it, and
+ * `-B` keeps the worker from writing bytecode; a Python that executed code starts, such as `subprocess.run([sys.executable,
+ * ...])`, inherits it and so writes no bytecode caches into the package either, which a signed application may hold.
  */
-const SHIPPED_RUNTIME_ENVIRONMENT = { PYTHONDONTWRITEBYTECODE: '1' } as const
+const PACKAGED_RUNTIME_ENVIRONMENT = { PYTHONDONTWRITEBYTECODE: '1' } as const
 
 const SETUP_HELP = 'Install uv (https://docs.astral.sh/uv/getting-started/installation/) so the Blender tools can install the bpy module, '
   + 'or install Blender (https://www.blender.org/download/); then call the tool again. '
@@ -414,7 +416,7 @@ const SETUP_HELP = 'Install uv (https://docs.astral.sh/uv/getting-started/instal
 function appLaunch(blender: string, workerScript: string, env: NodeJS.ProcessEnv, notes: readonly string[]): WorkerLaunch {
   return {
     backend: 'app',
-    shipped: false,
+    own: false,
     repair: '',
     argv: [blender, '--background', '--factory-startup', '-noaudio', '--python-exit-code', '1', '--python', workerScript],
     env,
@@ -423,21 +425,20 @@ function appLaunch(blender: string, workerScript: string, env: NodeJS.ProcessEnv
 }
 
 /**
- * Choose the backend and build the worker command line. `auto` and `bpy` prefer the bpy runtime that the Desktop app
- * ships when its bpy version is `bpyVersion`, unpacking it under `dataRoot` first when the app ships its archive, then
- * the bpy module in the environment that uv manages; `auto` falls back to an installed Blender when uv is missing or
- * the archive or the bpy environment cannot be prepared. Every bpy launch runs Python with {@link BPY_PYTHON_OPTIONS}.
- * The runtime inside the app runs with `-B` and {@link SHIPPED_RUNTIME_ENVIRONMENT}, because it lives inside the signed
- * application, where neither the worker nor a Python it starts writes bytecode caches; an unpacked runtime and uv's
- * environment, under `dataRoot`, keep them.
+ * Choose the backend and build the worker command line. `auto` and `bpy` prefer WASD Engine's bpy runtime with
+ * `bpyVersion` ({@link findOwnBpy}), then the bpy module in the environment that uv manages; `auto` falls back to an
+ * installed Blender when uv is missing or the bpy environment cannot be prepared. Every bpy launch runs Python with
+ * {@link BPY_PYTHON_OPTIONS}. A runtime inside the plugin package runs with `-B` and {@link PACKAGED_RUNTIME_ENVIRONMENT},
+ * because a signed application may hold the package, where neither the worker nor a Python it starts writes bytecode
+ * caches; a runtime and uv's environment under `dataRoot` keep them.
  * @param options - backend selection, executable overrides, and versions.
  * @param workerScript - real path of `wasd_blender_worker.py`.
  * @param bundledRoot - the package's `runtime` folder, from `shippedRuntimeRoot`.
  * @param host - file-system and process effects.
- * @param signal - cancels a running bpy installation or unpack.
+ * @param signal - cancels a running bpy installation.
  * @returns the worker launch with setup notes.
  * @throws BlenderSetupError with installation instructions when no backend is usable, and the errors of
- *   {@link findShippedBpy} and {@link findPackedBpy}.
+ *   {@link findPackagedBpy}.
  */
 export async function resolveWorkerLaunch(
   options: BlenderServerOptions, workerScript: string, bundledRoot: string, host: BlenderSetupHost, signal: AbortSignal,
@@ -445,28 +446,12 @@ export async function resolveWorkerLaunch(
   // The worker's `wasd_addons` module finds the game add-on store through this variable.
   const env = { ...childEnvironment(host.env), ...options.addonStore === '' ? {} : { [ADDON_STORE_VARIABLE]: options.addonStore } }
   if (options.backend !== 'app') {
-    const shipped = await findShippedBpy(bundledRoot, host)
-    if (shipped !== undefined && shipped.bpy === options.bpyVersion) {
+    const own = await findOwnBpy(options, bundledRoot, host)
+    if (own !== undefined) {
       return {
-        backend: 'bpy', shipped: true, argv: [shipped.python, ...BPY_PYTHON_OPTIONS, '-B', '-u', workerScript],
-        env: { ...env, ...SHIPPED_RUNTIME_ENVIRONMENT }, notes: [],
-        repair: `If the bpy runtime that WASD Engine ships in ${shipped.directory} is damaged, reinstall WASD Engine.`,
-      }
-    }
-    const packed = await findPackedBpy(bundledRoot, host)
-    if (packed !== undefined && packed.record.bpy === options.bpyVersion) {
-      try {
-        const runtime = await unpackShippedBpy(packed, options.dataRoot, host, signal)
-        return {
-          backend: 'bpy', shipped: true, argv: [runtime.python, ...BPY_PYTHON_OPTIONS, '-u', workerScript], env,
-          notes: runtime.unpacked ? [`Unpacked the bpy runtime that WASD Engine ships into ${runtime.directory} (first use).`] : [],
-          repair: `If the bpy runtime that WASD Engine unpacked into ${runtime.directory} is damaged, delete that folder so that the next start unpacks it again.`,
-        }
-      } catch (error) {
-        if (options.backend === 'bpy' || !(error instanceof BlenderSetupError)) throw error
-        const blender = await findBlender(options, host)
-        if (blender === undefined) throw error
-        return appLaunch(blender, workerScript, env, [`The bpy runtime that WASD Engine ships could not be unpacked, so Blender at ${blender} runs the tools instead. ${error.message}`])
+        backend: 'bpy', own: true, argv: [own.python, ...BPY_PYTHON_OPTIONS, ...own.packaged ? ['-B'] : [], '-u', workerScript],
+        env: own.packaged ? { ...env, ...PACKAGED_RUNTIME_ENVIRONMENT } : env, notes: [],
+        repair: `If the bpy runtime in ${own.directory} is damaged, delete that folder; the next call then downloads it again.`,
       }
     }
     const uv = await findUv(options, host)
@@ -476,7 +461,7 @@ export async function resolveWorkerLaunch(
         const environment = bpyEnvironment(options, host.platform).directory
         const notes = installed ? [`Installed Python ${options.pythonVersion} and bpy ${options.bpyVersion} into ${environment} (first use).`] : []
         return {
-          backend: 'bpy', shipped: false, argv: [python, ...BPY_PYTHON_OPTIONS, '-u', workerScript], env, notes,
+          backend: 'bpy', own: false, argv: [python, ...BPY_PYTHON_OPTIONS, '-u', workerScript], env, notes,
           repair: `If the bpy environment at ${environment} is damaged, delete that folder so that the next start installs it again.`,
         }
       } catch (error) {
@@ -501,7 +486,7 @@ export async function resolveWorkerLaunch(
 
 /**
  * Dependencies of {@link BlenderWorkers}: the server's worker script copy and worker start, the copy of the model
- * library, the setup host, and the shipped runtimes.
+ * library, the setup host, and the runtimes in the package.
  */
 export interface BlenderWorkerDependencies<W extends { readonly ready: WorkerReady }> extends AppWorkerDependencies<W> {
   /**
@@ -548,7 +533,7 @@ export class BlenderWorkers<W extends { readonly ready: WorkerReady }> {
   /**
    * Prepare the environment and start one worker. When the `bpy` module does not start, such as
    * from a damaged environment, the `auto` backend starts an installed Blender instead and a note
-   * quotes the failure; otherwise the start failure says how to repair the shipped runtime or
+   * quotes the failure; otherwise the start failure says how to repair the runtime or
    * reinstall the environment. A `bpy` module that ran but did not report ready in time gets no such advice, since
    * a slow start says nothing about its files.
    * @param signal - cancels preparation and the ready wait.
@@ -580,7 +565,7 @@ export class BlenderWorkers<W extends { readonly ready: WorkerReady }> {
   /**
    * Prepare the environment and build the command line of one call's script runs: the worker launch, whose worker
    * script runs the script that {@link SCRIPT_VARIABLE} names instead of serving requests. Preparations run one at a
-   * time, also beside worker starts, so a first-use bpy installation or unpack never runs twice at once.
+   * time, also beside worker starts, so a first-use bpy installation never runs twice at once.
    * @param signal - cancels the preparation.
    * @returns the launch, whose notes report what the preparation did, such as a first-use installation, with the time
    *   its runs get to load Blender first.
@@ -647,7 +632,7 @@ export class BlenderWorkers<W extends { readonly ready: WorkerReady }> {
       throw error
     })
     this.loaded.add(executable)
-    const runtime = launch.backend === 'app' ? 'Blender app' : launch.shipped ? 'the bpy module that WASD Engine ships' : 'bpy module'
+    const runtime = launch.backend === 'app' ? 'Blender app' : launch.own ? 'WASD Engine\'s bpy module' : 'bpy module'
     const python = worker.ready.python === undefined ? '' : `, Python ${worker.ready.python}`
     this.notes.push(...launch.notes, `Blender ${worker.ready.version} started (${runtime}${python}) with its default scene.`)
     return worker

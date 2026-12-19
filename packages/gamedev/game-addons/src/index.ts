@@ -12,11 +12,12 @@
  * dialog's switches write the `allowed` setting: an add-on that the user turned off there leaves
  * the prompt section, the searches, and the guides, and agents can no longer install it or enable it in Blender. Agents
  * connected through WASD Engine's MCP server get the same tool, whose search gives them the catalog's index, and the
- * guides that go with the add-ons, such as the order in which a 3D game's look is built, through its guide action.
+ * guides that go with the add-ons, such as the order in which a 3D game's look is built, through its guide action. The
+ * add-ons that most games with people need, MakeHuman and the animation libraries, belong to the set-up of WASD Engine's
+ * tools (`toolSetup`), which downloads them before a game needs them.
  * @module @deepseek-ai/dsh-game-addons
  */
 import { isAbsolute, join, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { Service, type Context, type Volatile } from '@deepseek-ai/cordis'
 // Type-only: the Loader's `loader/volatile-update` event and `fiber.entry`, and `ctx.settings`.
 import type {} from '@deepseek-ai/cordis-plugin-loader'
@@ -26,18 +27,20 @@ import { resolveGodotProject } from '@deepseek-ai/dsh-godot'
 import type {} from '@deepseek-ai/dsh-game-mcp'
 import type {} from '@deepseek-ai/dsh-skill'
 import type {} from '@deepseek-ai/dsh-system-prompt'
+import type { Installation } from '@deepseek-ai/dsh-game-tool-setup'
 import { ToolArgsError, type ToolRunContext } from '@deepseek-ai/dsh-tools'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import type {} from '@deepseek-ai/dsh-working-directory'
 import { registerVisualDefaults } from './visual-defaults.ts'
-import { bundledArchivesDir } from './archive.ts'
 import { loadCatalog, loadGuides } from './catalog.ts'
+import { nodeDownloadHost } from './download.ts'
 import { GameAddonManager, type ImportReport } from './manager.ts'
 import { gameAddonMcpProvider } from './mcp.ts'
 import { PROMPT_SECTION, sessionPrompt } from './prompt.ts'
+import { addonSetup, setupAddons } from './setup.ts'
 import { gameAddonSkillProvider } from './skills.ts'
-import { gameAddonToolDefinition, SESSION_WORDING, type GameAddonToolHost } from './tools.ts'
-import type { GameAddon, GameAddonsCatalogView, GameAddonsProjectView } from './types.ts'
+import { gameAddonToolDefinition, SESSION_WORDING, TOOL_NAME, type GameAddonToolHost } from './tools.ts'
+import type { GameAddon, GameAddonsCatalogView, GameAddonsProjectView, GameAddonToolSetup } from './types.ts'
 
 export type * from './types.ts'
 export { GameAddonCatalogError, loadCatalog, parseGuide, searchCatalog } from './catalog.ts'
@@ -63,8 +66,6 @@ export interface Config {
    * without words and the plugin's guide for agents connected through the MCP server list each with its description.
    */
   guides: string[]
-  /** Time limit of one archive download, including its body. */
-  downloadTimeoutMs: number
   /**
    * Longest wait in milliseconds of a run or an export for another one that is installing WASD Look into the same new
    * project and importing it. Keep it above the Godot plugin's `importTimeoutMs` and `memoryWaitMs` together, with time
@@ -102,6 +103,9 @@ type ConfigInput = Partial<Omit<Config, 'allowed'>> & Pick<Config, 'catalogDir' 
 /** The config field that the switches write. */
 const ALLOWED_FIELD = 'allowed'
 
+/** The tools of the set-up that consist of add-ons. */
+const SETUP_TOOLS: readonly GameAddonToolSetup[] = ['makehuman', 'animations']
+
 declare module '@deepseek-ai/cordis' {
   interface Context {
     /** The curated game add-ons and their installation in game projects. */
@@ -120,7 +124,6 @@ export default class GameAddons extends TypertRemoteService {
     dataRoot: z.string().required(),
     blenderStore: z.string().required(),
     guides: z.array(z.string().min(1)).default([]),
-    downloadTimeoutMs: z.natural().min(1).max(2_147_483_647).default(600_000),
     prepareWaitMs: z.natural().min(1).default(600_000),
     resultChars: z.natural().min(1024).default(8192),
     batchChars: z.natural().min(1).default(40_000),
@@ -132,8 +135,10 @@ export default class GameAddons extends TypertRemoteService {
   private readonly entryId: string | undefined
   /** Ends waits for the store's locks, and the store's refresh, when the plugin stops. */
   private readonly lifetime = new AbortController()
-  /** Settles when the store refreshes begun so far have settled; it never rejects. */
+  /** Settles when the work begun so far in the store and the archive cache has settled; it never rejects. */
   private refreshing: Promise<void> = Promise.resolve()
+  /** The installations that the set-up of WASD Engine's tools shows; empty without one. */
+  private readonly setups = new Map<GameAddonToolSetup, Installation>()
 
   /**
    * @param ctx - plugin context; the tool, provider, and Remote live as long as it.
@@ -164,25 +169,23 @@ export default class GameAddons extends TypertRemoteService {
     let invalidate: (() => void) | undefined
     this.manager = new GameAddonManager({
       catalog,
-      downloads: {
-        cacheDir: join(this.config.dataRoot, 'archives'),
-        // The Desktop app's packaging puts the archives of the catalog's bundled entries in this package's archives folder.
-        bundledDir: bundledArchivesDir(resolve(fileURLToPath(new URL('..', import.meta.url)))),
-        fetch: (url, signal) => fetch(url, { signal: AbortSignal.any([signal, AbortSignal.timeout(this.config.downloadTimeoutMs)]), headers: { 'User-Agent': 'WASD Engine' } }),
-      },
+      downloads: { cacheDir: join(this.config.dataRoot, 'archives'), host: nodeDownloadHost },
       blenderStore: this.config.blenderStore,
       assetsDir: join(this.config.dataRoot, 'blender-assets'),
       importProject: (projectDir, signal) => this.importProject(projectDir, signal),
       now: () => new Date(),
       changed: () => { invalidate?.() },
       allowed: id => this.config.allowed.get()[id] !== false,
+      needed: (addon, signal) => { this.beginSetup(addon, signal) },
     })
     registerVisualDefaults(ctx, this.manager, this.config.prepareWaitMs)
     this.warnUnknownSwitches()
     // Every start writes the index and the setup script copies anew, which also replaces an index that an earlier
     // version wrote with catalog paths that Blender workers cannot read.
     await this.manager.writeStoreIndex(this.lifetime.signal)
+    this.refreshing = this.manager.removeAbandonedDownloads()
     this.refreshStore()
+    this.setUpAddons()
     const host: GameAddonToolHost = {
       manager: this.manager,
       guides,
@@ -205,12 +208,14 @@ export default class GameAddons extends TypertRemoteService {
         }
       }, control).provider
     })
-    // A switch change reaches the guides and the Blender workers' index, and an add-on turned back on gets the
-    // catalog's version in the store; the prompt section reads the switches itself.
+    // A switch change reaches the guides, the Blender workers' index, and the set-up, which leaves out an add-on that is
+    // off, and an add-on turned back on gets the catalog's version in the store; the prompt section reads the switches
+    // itself.
     ctx.on('loader/volatile-update', (paths) => {
       if (!paths.some(path => path[0] === ALLOWED_FIELD)) return
       this.warnUnknownSwitches()
       invalidate?.()
+      for (const installation of this.setups.values()) installation.refresh()
       this.manager.writeStoreIndex(this.lifetime.signal).catch((error: unknown) => {
         if (this.lifetime.signal.aborted) return
         ctx.logger.warn(`game-addons: the Blender add-on index could not follow the switches: ${error instanceof Error ? error.message : String(error)}`)
@@ -230,6 +235,34 @@ export default class GameAddons extends TypertRemoteService {
         },
       }
       inner.effect(() => inner.gameMcp.provide(gameAddonMcpProvider(mcpHost)), 'game-addons: game MCP tools')
+    })
+  }
+
+  /** Offer the add-ons that belong to the set-up of WASD Engine's tools to it. */
+  private setUpAddons(): void {
+    this.ctx.inject(['toolSetup'], (inner) => {
+      for (const id of SETUP_TOOLS) {
+        const naming = setupAddons(this.manager, id).map(addon => addon.id)
+        inner.effect(() => {
+          const installation = inner.toolSetup.installation(addonSetup(this.manager, id))
+          this.setups.set(id, installation)
+          const withdraw = inner.toolSetup.provide({ id, installation, calls: { prefix: TOOL_NAME, naming } })
+          return async () => {
+            withdraw()
+            this.setups.delete(id)
+            await installation.dispose()
+          }
+        }, `game-addons: tool set-up of ${id}`)
+      }
+    })
+  }
+
+  /** Let the set-up install the archives that an installation needs, which then shares their download, and show it. */
+  private beginSetup(addon: GameAddon, signal: AbortSignal): void {
+    if (addon.toolSetup === undefined) return
+    this.setups.get(addon.toolSetup)?.install(signal).catch((error: unknown) => {
+      // The installation that needs the archives reports why they did not arrive, and its own end.
+      void error
     })
   }
 

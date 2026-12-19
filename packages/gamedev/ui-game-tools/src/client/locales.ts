@@ -7,7 +7,7 @@ export const NS = 'gameTools'
 /** English dictionary; its keys define {@link GameToolsLocaleKey}. */
 export const en = {
   tab: 'Game tools',
-  pluginsIntro: 'Turn the agent’s ambientCG, Blender, ElevenLabs, GIMP, Nano Banana, Poly Haven, and SuperCollider tools and its game add-ons on or off in this profile. Choose Godot or Unreal Engine in Settings → General.',
+  pluginsIntro: 'Turn the agent’s ambientCG, Blender, ElevenLabs, Nano Banana, and Poly Haven tools and its game add-ons on or off in this profile. Choose Godot or Unreal Engine in Settings → General.',
   loading: 'Reading game tools…',
   error: 'Could not read the game tools.',
   denied: 'Only the owner can see the game tools.',
@@ -57,7 +57,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 /** Simplified Chinese dictionary. */
 export const zh = {
   tab: '游戏工具',
-  pluginsIntro: '开启或关闭智能体在当前 profile 中使用的 ambientCG、Blender、ElevenLabs、GIMP、Nano Banana、Poly Haven 和 SuperCollider 工具，以及游戏扩展。Godot 和 Unreal Engine 在“设置 → 通用设置”中选择。',
+  pluginsIntro: '开启或关闭智能体在当前 profile 中使用的 ambientCG、Blender、ElevenLabs、Nano Banana 和 Poly Haven 工具，以及游戏扩展。Godot 和 Unreal Engine 在“设置 → 通用设置”中选择。',
   loading: '正在读取游戏工具…',
   error: '无法读取游戏工具',
   denied: '只有所有者可以查看游戏工具',
@@ -97,7 +97,7 @@ export const zh = {
 /** Japanese dictionary. */
 export const ja = {
   tab: 'ゲームツール',
-  pluginsIntro: 'このプロファイルでエージェントが使う ambientCG、Blender、ElevenLabs、GIMP、Nano Banana、Poly Haven、SuperCollider のツールとゲームアドオンをオン・オフします。Godot と Unreal Engine は「設定 → 一般」で選びます。',
+  pluginsIntro: 'このプロファイルでエージェントが使う ambientCG、Blender、ElevenLabs、Nano Banana、Poly Haven のツールとゲームアドオンをオン・オフします。Godot と Unreal Engine は「設定 → 一般」で選びます。',
   loading: 'ゲームツールを読み込み中…',
   error: 'ゲームツールを読み込めませんでした。',
   denied: 'ゲームツールはオーナーだけが表示できます。',
@@ -137,7 +137,7 @@ export const ja = {
 /** Spanish dictionary. */
 export const es = {
   tab: 'Herramientas de juego',
-  pluginsIntro: 'Active o desactive las herramientas de ambientCG, Blender, ElevenLabs, GIMP, Nano Banana, Poly Haven y SuperCollider y las extensiones de juego que usa el agente en este perfil. Elija Godot o Unreal Engine en Configuración → General.',
+  pluginsIntro: 'Active o desactive las herramientas de ambientCG, Blender, ElevenLabs, Nano Banana y Poly Haven y las extensiones de juego que usa el agente en este perfil. Elija Godot o Unreal Engine en Configuración → General.',
   loading: 'Leyendo las herramientas de juego…',
   error: 'No se pudieron leer las herramientas de juego.',
   denied: 'Solo el propietario puede ver las herramientas de juego.',
@@ -177,7 +177,7 @@ export const es = {
 /** French dictionary. */
 export const fr = {
   tab: 'Outils de jeu',
-  pluginsIntro: 'Activez ou désactivez les outils ambientCG, Blender, ElevenLabs, GIMP, Nano Banana, Poly Haven et SuperCollider et les modules de jeu que l’agent utilise dans ce profil. Choisissez Godot ou Unreal Engine dans Paramètres → Général.',
+  pluginsIntro: 'Activez ou désactivez les outils ambientCG, Blender, ElevenLabs, Nano Banana et Poly Haven et les modules de jeu que l’agent utilise dans ce profil. Choisissez Godot ou Unreal Engine dans Paramètres → Général.',
   loading: 'Lecture des outils de jeu…',
   error: 'Impossible de lire les outils de jeu.',
   denied: 'Seul le propriétaire peut voir les outils de jeu.',
@@ -217,7 +217,7 @@ export const fr = {
 /** German dictionary. */
 export const de = {
   tab: 'Spielwerkzeuge',
-  pluginsIntro: 'Schalten Sie die ambientCG-, Blender-, ElevenLabs-, GIMP-, Nano-Banana-, Poly-Haven- und SuperCollider-Werkzeuge und die Spiel-Add-ons, die der Agent in diesem Profil verwendet, ein oder aus. Godot oder Unreal Engine wählen Sie unter Einstellungen → Allgemein.',
+  pluginsIntro: 'Schalten Sie die ambientCG-, Blender-, ElevenLabs-, Nano-Banana- und Poly-Haven-Werkzeuge und die Spiel-Add-ons, die der Agent in diesem Profil verwendet, ein oder aus. Godot oder Unreal Engine wählen Sie unter Einstellungen → Allgemein.',
   loading: 'Spielwerkzeuge werden gelesen…',
   error: 'Die Spielwerkzeuge konnten nicht gelesen werden.',
   denied: 'Nur der Eigentümer kann die Spielwerkzeuge sehen.',
@@ -257,7 +257,7 @@ export const de = {
 /** Russian dictionary. */
 export const ru = {
   tab: 'Игровые инструменты',
-  pluginsIntro: 'Включайте и выключайте инструменты ambientCG, Blender, ElevenLabs, GIMP, Nano Banana, Poly Haven и SuperCollider и игровые дополнения, которыми агент пользуется в этом профиле. Выберите Godot или Unreal Engine в разделе «Настройки» → «Общие».',
+  pluginsIntro: 'Включайте и выключайте инструменты ambientCG, Blender, ElevenLabs, Nano Banana и Poly Haven и игровые дополнения, которыми агент пользуется в этом профиле. Выберите Godot или Unreal Engine в разделе «Настройки» → «Общие».',
   loading: 'Чтение игровых инструментов…',
   error: 'Не удалось прочитать игровые инструменты.',
   denied: 'Игровые инструменты может видеть только владелец.',
@@ -297,7 +297,7 @@ export const ru = {
 /** Portuguese dictionary. */
 export const pt = {
   tab: 'Ferramentas de jogo',
-  pluginsIntro: 'Ative ou desative as ferramentas ambientCG, Blender, ElevenLabs, GIMP, Nano Banana, Poly Haven e SuperCollider e os complementos de jogo que o agente usa neste perfil. Escolha Godot ou Unreal Engine em Configurações → Geral.',
+  pluginsIntro: 'Ative ou desative as ferramentas ambientCG, Blender, ElevenLabs, Nano Banana e Poly Haven e os complementos de jogo que o agente usa neste perfil. Escolha Godot ou Unreal Engine em Configurações → Geral.',
   loading: 'Lendo as ferramentas de jogo…',
   error: 'Não foi possível ler as ferramentas de jogo.',
   denied: 'Somente o proprietário pode ver as ferramentas de jogo.',

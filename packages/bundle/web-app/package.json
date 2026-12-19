@@ -62,6 +62,7 @@
     }
   },
   "dependencies": {
+    "@deepseek-ai/dsh-game-tool-setup": "workspace:*",
     "@deepseek-ai/dsh-host-authentication-token": "workspace:*",
     "@deepseek-ai/dsh-agent-instructions": "workspace:*",
     "@deepseek-ai/dsh-agent-preset": "workspace:*",
@@ -228,7 +229,6 @@
     "@deepseek-ai/dsh-client-ui-dockkit": "workspace:*",
     "@deepseek-ai/dsh-blender": "workspace:*",
     "@deepseek-ai/dsh-elevenlabs": "workspace:*",
-    "@deepseek-ai/dsh-gimp": "workspace:*",
     "@deepseek-ai/dsh-godot": "workspace:*",
     "@deepseek-ai/dsh-image-generation": "workspace:*",
     "@deepseek-ai/dsh-art-references": "workspace:*",
@@ -242,7 +242,6 @@
     "@deepseek-ai/dsh-unreal": "workspace:*",
     "@deepseek-ai/dsh-polyhaven": "workspace:*",
     "@deepseek-ai/dsh-ambientcg": "workspace:*",
-    "@deepseek-ai/dsh-supercollider": "workspace:*",
     "@deepseek-ai/dsh-client-ui-game-tools": "workspace:*",
     "@deepseek-ai/dsh-client-ui-game-assets": "workspace:*",
     "@deepseek-ai/dsh-client-ui-game-audio": "workspace:*",

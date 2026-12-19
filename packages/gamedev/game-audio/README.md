@@ -1,5 +1,5 @@
 ---
-description: "Audio for the agent: the audio_search and audio_review tools of every Session and of WASD Engine's MCP server, which list a game project's sound effects, dialogue, and music and measure them, many in one table or one in depth as the Audio tab plays it, with a picture of their waveforms on request; and the browser-safe audio module that the Audio tab, the SuperCollider tools, and the ElevenLabs sound effects share."
+description: "Audio for the agent: the audio_search and audio_review tools of every Session and of WASD Engine's MCP server, which list a game project's sound effects, dialogue, and music and measure them, many in one table or one in depth as the Audio tab plays it, with a picture of their waveforms on request; and the browser-safe audio module that the Audio tab, the Godot tools, and the ElevenLabs sound effects share."
 kind: "package-reference"
 ---
 
@@ -64,7 +64,7 @@ Agents connected through WASD Engine's MCP server reach the tools under the prov
 
 ### The audio module
 
-The `./audio` export is browser-safe and has no dependencies: the client bundle purity gate admits `@deepseek-ai/dsh-game-audio/audio`, and only it, as an inline wire layer, so the Audio tab inlines it while the Host tools and SuperCollider import it. Its errors therefore extend `Error` rather than `HarnessError`: `WavDecodeError` and `DecodePlanError` carry the reason a file does not decode, and each tool that calls the module reads it and reports the failure in its own words.
+The `./audio` export is browser-safe and has no dependencies: the client bundle purity gate admits `@deepseek-ai/dsh-game-audio/audio`, and only it, as an inline wire layer, so the Audio tab inlines it while the Host's tools import it. Its errors therefore extend `Error` rather than `HarnessError`: `WavDecodeError` and `DecodePlanError` carry the reason a file does not decode, and each tool that calls the module reads it and reports the failure in its own words.
 
 | Export | What it does |
 |---|---|
@@ -74,7 +74,7 @@ The `./audio` export is browser-safe and has no dependencies: the client bundle 
 | `decodePlan`, `DecodePlanError` | How much audio a browser's decoder can make of a file, counted from all of its bytes before it is decoded, as the decoder reads them: a WAV file's samples to the end of the file, the samples of every FLAC frame header whose CRC-8 matches, whatever its STREAMINFO states, the chain of MP3 frames a decoder follows from the first, and the Ogg pages of the first audio stream whose CRC-32 matches, at the most each Opus or Vorbis packet yields; the count stops at a given length. For MP3 and Ogg the plan holds only the frames and pages it counted, which the window decodes alone, so the decoder cannot make more audio than the plan allows |
 | `openAiff`, `decodeAiff` | AIFF and AIFC samples, which browsers do not decode: integer PCM of 8 to 32 bits in either byte order, unsigned 8-bit, and 32-bit and 64-bit float; `openAiff` locates them and reads one at a time without copying them, and `decodeAiff` copies them all |
 | `decodeWav`, `decodeWavSteps`, `findWavData`, `encodeWav16`, `WavDecodeError`, `WAV_MAX_CHANNELS`, `WAV_SAMPLE_RATES` | WAV files of 8-, 16-, 24-, and 32-bit integer PCM or 32-bit float, also in the extensible format, with 1 to 64 channels at 1 to 768 kHz, decoded to float samples, with a reason for each file it does not decode: `findWavData` finds the samples from the chunks before them, also in the first bytes of a large file, and reads a data chunk that states 0 bytes, as a writer that streams leaves it, to the end of the file, and `decodeWav` decodes all of them or the first frames, as `decodeWavSteps` does in steps; and 16-bit PCM WAV files written from float samples, with a sampler chunk that marks the whole sound as a forward loop when asked |
-| `analyzeAudio`, `integratedLoudness`, `paddedLoudness`, `loopSeam`, `seamFrames`, `stereoImage`, `seamClicks`, `FAR_BEYOND_FULL_SCALE` | The measurements of interleaved float samples, which count each NaN or infinite sample and read it as silence, so every figure stays finite; `paddedLoudness` reads a sound shorter than one 400 ms block as the block that holds it followed by silence, `loopSeam` measures a loop's seam from the frames that `seamFrames` names on either side of its jump, and `FAR_BEYOND_FULL_SCALE`, a peak of +40 dBFS, is where the audio tools and SuperCollider's analysis warn of a fault rather than a level |
+| `analyzeAudio`, `integratedLoudness`, `paddedLoudness`, `loopSeam`, `seamFrames`, `stereoImage`, `seamClicks`, `FAR_BEYOND_FULL_SCALE` | The measurements of interleaved float samples, which count each NaN or infinite sample and read it as silence, so every figure stays finite; `paddedLoudness` reads a sound shorter than one 400 ms block as the block that holds it followed by silence, `loopSeam` measures a loop's seam from the frames that `seamFrames` names on either side of its jump, and `FAR_BEYOND_FULL_SCALE`, a peak of +40 dBFS, is where the audio tools warn of a fault rather than a level |
 | `countHits` | The hits of a sound: 10 ms windows of the channel mix every 5 ms that lie within 20 dB of the loudest, rise 9 dB or more above the quietest of the 40 ms before, and come 80 ms or more after the last such window; and whether the sound is steady, its windows' 10th to 90th percentiles under 8 dB apart |
 | `trimAndLevel` | How a made sound effect is finished: the silence cut to 2 ms before and 20 ms after the sound, with a 2 ms fade in and a 10 ms fade out, unless it loops; then gain alone to a loudness, measured as a table measures it, held so the peak stays under a ceiling |
 | `drawAudioImage`, `describeAudioImage` | The picture as raw RGB, and the sentence that states its panels and grid |
@@ -82,7 +82,7 @@ The `./audio` export is browser-safe and has no dependencies: the client bundle 
 | `analyzeAudioSteps`, `stereoImageSteps`, `paddedLoudnessSteps`, `countHitsSteps`, `drawAudioImageSteps`, `waveformColumnsSteps`, `finish` | The same measurements and pictures as generators that pause after about `STEP_FRAMES` frames or one picture column: `finish` runs one to its end at once, and the Audio tab and the Host's table run them a slice at a time between their other events |
 | `AUDIO_ERROR` | The tools' error codes, with which a window answers a request it cannot fulfil |
 
-The `./png` export, `encodePng`, encodes the picture's RGB pixels as a PNG file with `node:zlib`, so only Host code imports it: the SuperCollider tools and `godot_audio`.
+The `./png` export, `encodePng`, encodes the picture's RGB pixels as a PNG file with `node:zlib`, so only Host code imports it: `godot_audio` and `elevenlabs_sound_effect`.
 
 -----
 
@@ -125,7 +125,6 @@ These pages cover the tab that plays the sounds and the server that offers the t
 
 - [ui-game-audio](../ui-game-audio/README.md) — the Audio tab, which answers the measure requests.
 - [game-mcp](../game-mcp/README.md) — the MCP server for agents on this computer.
-- [supercollider](../supercollider/README.md) — the sound design tools, whose renders use the same measurements and picture.
 - [Game tools subsystem page](../../../docs/subsystems/gamedev.md) — the game tools, their rows, and the MCP server.
 
 -----
@@ -182,6 +181,6 @@ These limits define what the tools measure and where; they are current package c
 <details>
 <summary>Working context for maintainers — click to expand</summary>
 
-The measurements and the picture moved here from the SuperCollider package, which imports them for `render_audio` and `analyze_audio`, and reads its analysis files with `decodeWav`, so both tools report a sound the same way. `elevenlabs_sound_effect` finishes and measures its takes with `trimAndLevel`, `countHits`, and the waveform sheet, so the loudness its table reports is the one a table here measures in the saved file. Godot 4 imports WAV, Ogg Vorbis, and MP3; its WAV import names the loop mode as `edit/loop_mode` (0 follows the file's sampler chunk, 1 is off, 2 forward, 3 ping-pong, 4 backward) with `edit/loop_begin` and `edit/loop_end` in sample frames, and its Ogg and MP3 imports name `loop` and `loop_offset` in seconds.
+`godot_audio` imports the measurements and the picture, so it reports a running game's sound as `audio_review` reports a file. `elevenlabs_sound_effect` finishes and measures its takes with `trimAndLevel`, `countHits`, and the waveform sheet, so the loudness its table reports is the one a table here measures in the saved file. Godot 4 imports WAV, Ogg Vorbis, and MP3; its WAV import names the loop mode as `edit/loop_mode` (0 follows the file's sampler chunk, 1 is off, 2 forward, 3 ping-pong, 4 backward) with `edit/loop_begin` and `edit/loop_end` in sample frames, and its Ogg and MP3 imports name `loop` and `loop_offset` in seconds.
 
 </details>

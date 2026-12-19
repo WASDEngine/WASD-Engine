@@ -75,7 +75,7 @@ WASDEngine 覆盖层 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasden
 
 每个 `.wav` 声音到达后即定稿：除非它循环或 `trim` 为 false，否则把静音裁到声音之前 2 毫秒和之后 20 毫秒，并加 2 毫秒淡入和 10 毫秒淡出；然后仅用增益把它调到所要求的响度（调用或该项未指定时为 `defaultLoudness`），并限制增益使峰值不超过 -1 dBFS；最后以原声音的采样率和声道数保存为 16 位 PCM；循环声音还带有一个 sampler（`smpl`）块，把整个声音标记为正向循环，Godot 的 WAV 导入在默认的 `edit/loop_mode` 0（Detect From WAV）下会遵循它。响度在定稿后的声音上测量，方式与 `audio_review` 的表格测量文件相同：按 ITU-R BS.1770 计算积分响度，短于 0.4 秒的声音则按包含它的 400 毫秒计算。`.mp3` 声音、静音的声音以及解码器无法读取的 WAV 文件按原样保存。结果是一张表格：每个已保存的声音一行，列出其时长、响度、峰值、击打以及增益和裁剪量（循环声音则说明其衔接是否有咔哒声），然后说明哪些声音已制作但未保存（例如 API 应答后下载中断的声音）、哪些声音没有制作及其原因，可能已收费的声音单独列在一个标题下；模型接受图像时（工具在第一个请求之前确认这一点），随后附上一张按行号编号的波形图，波形图无法绘制或保存时，结果只有表格。根据 `prompt` 和 `path` 制作的单个声音，结果是一句给出同样数值的话。
 
-通过 WASD Engine 的 MCP 服务器连接的 agent 在 provider `elevenlabs` 下使用这些工具，不需要会话：`elevenlabs_voices` 标记为只读，语音和音乐工具以及单个音效要求 `path` 为绝对路径，一组音效要求 `folder` 为绝对路径，没有 `folder` 时要求各项的路径为绝对路径，`elevenlabs_clone_voice` 要求 `samples` 为绝对路径并传入 `consent: true`。它们的音频费用计入 WASD Engine 已登录的账号；未登录时，服务器拒绝每次调用。服务器指令概述中的 provider 描述及其指南要求 agent 制作音效和音乐时优先使用这些工具，而不是 SuperCollider；指南、音乐工具的描述及其结果写出 ACE Music 的署名和地址 https://acemusic.ai。该 provider 会消耗账号的 AI 用量（`spendsUsage`），因此每次调用它之后服务器都会重新读取账号；账号使用 Free 且用量已用完期间，服务器拒绝所有调用（[用完 AI 用量的 Free 账号](../game-mcp/README.zh.md#free-accounts-whose-usage-is-used-up)）。
+通过 WASD Engine 的 MCP 服务器连接的 agent 在 provider `elevenlabs` 下使用这些工具，不需要会话：`elevenlabs_voices` 标记为只读，语音和音乐工具以及单个音效要求 `path` 为绝对路径，一组音效要求 `folder` 为绝对路径，没有 `folder` 时要求各项的路径为绝对路径，`elevenlabs_clone_voice` 要求 `samples` 为绝对路径并传入 `consent: true`。它们的音频费用计入 WASD Engine 已登录的账号；未登录时，服务器拒绝每次调用。provider 的指南、音乐工具的描述及其结果写出 ACE Music 的署名和地址 https://acemusic.ai。该 provider 会消耗账号的 AI 用量（`spendsUsage`），因此每次调用它之后服务器都会重新读取账号；账号使用 Free 且用量已用完期间，服务器拒绝所有调用（[用完 AI 用量的 Free 账号](../game-mcp/README.zh.md#free-accounts-whose-usage-is-used-up)）。
 
 ### 价格与账号
 
@@ -147,7 +147,7 @@ ElevenLabs 要求其账号持有者在每次克隆时确认拥有克隆该声音
 
 #### Token 影响
 
-六个声明合计约 9,500 个字符的 JSON；provider 的一行为 MCP 服务器的说明增加约 140 个字符，它的指南约 2,400 个字符，出现在 `plugin` 为 `elevenlabs` 的 `search_game_tools` 结果中。
+六个声明合计约 9,500 个字符的 JSON；provider 的一行为 MCP 服务器的说明增加约 110 个字符，它的指南约 2,300 个字符，出现在 `plugin` 为 `elevenlabs` 的 `search_game_tools` 结果中。
 
 #### KV Cache 影响
 

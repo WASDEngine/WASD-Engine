@@ -70,8 +70,8 @@ interface SetupOptions {
   readonly batchChars?: number
   /** What each import of the project reports; default one parse error, and null for no Godot runtime. */
   readonly importIssues?: readonly string[] | null
-  /** Runs before each download with its URL and signal, as a download that lasts until the call runs out of time. */
-  readonly onDownload?: (url: string, signal: AbortSignal) => Promise<void>
+  /** Answers a download in place of the archive's server, by its URL and signal, as a server that takes very long does. */
+  readonly onDownload?: (url: string, signal: AbortSignal) => Response | undefined
   /** Runs as each import of the project starts, with its signal, as an import that lasts until the call runs out of time. */
   readonly onImport?: (signal: AbortSignal) => Promise<void>
 }
@@ -90,9 +90,9 @@ async function setup(wording: GameAddonToolWording = SESSION_WORDING, options: S
     catalog,
     downloads: {
       cacheDir: join(dir.root, 'archives'),
-      fetch: async (url, signal) => {
-        await options.onDownload?.(url, signal)
-        return await downloads.fetch(url, signal)
+      host: {
+        ...downloads,
+        fetch: async (url, init) => options.onDownload?.(url, init.signal) ?? await downloads.fetch(url, init),
       },
     },
     blenderStore: join(dir.root, 'store'),
@@ -170,11 +170,24 @@ function codePoints(value: string): number {
   return Array.from(value).length
 }
 
-/** Wait until a signal fires, then fail with its reason, as a download or a Godot import that it stops does. */
+/** Wait until a signal fires, then fail with its reason, as a Godot import that it stops does. */
 function untilAborted(signal: AbortSignal): Promise<void> {
   return new Promise((_resolve, reject) => {
     signal.addEventListener('abort', () => { reject(signal.reason as Error) }, { once: true })
   })
+}
+
+/** An answer that sends a byte a minute until a signal ends it, so that its download never stalls nor ends by itself. */
+function endlessAnswer(signal: AbortSignal): Response {
+  return new Response(new ReadableStream<Uint8Array>({
+    start(controller) {
+      signal.addEventListener('abort', () => { controller.error(signal.reason) }, { once: true })
+    },
+    async pull(controller) {
+      await new Promise<void>((resolve) => { setTimeout(resolve, 60_000) })
+      if (!signal.aborted) controller.enqueue(new Uint8Array(1))
+    },
+  }))
 }
 
 /**
@@ -642,11 +655,11 @@ describe('game_addons', () => {
     let reached = new Promise<void>((resolve) => { downloading = resolve })
     const state = await setup(SESSION_WORDING, {
       catalog: interfaceAddons,
-      onDownload: async (url, signal) => {
-        if (url !== URLS.camera) return
+      onDownload: (url, signal) => {
+        if (url !== URLS.camera) return undefined
         // The camera's archive downloads until the call's time runs out.
         downloading()
-        await untilAborted(signal)
+        return endlessAnswer(signal)
       },
     })
     const result = await callUntilLimit(state, { action: 'install', ids: ['test-hud', 'test-camera', 'test-trees'] }, reached)

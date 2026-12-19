@@ -1,5 +1,5 @@
 /**
- * Shared runtime of the headless application MCP servers (Blender, GIMP) and
+ * Shared runtime of headless application MCP servers, such as Blender's, and
  * of other plugins that hand package files to external applications. A Host
  * plugin spreads the shared `AppMcpConfig` fields into its Config and
  * registers a stdio MCP server with the MCP manager (`registerAppMcpPlugin`,
@@ -11,9 +11,9 @@
  * per calling Session, which the Host's MCP client names in each call, as many as `processLimit` allows the
  * computer's memory and processors, and starts none while the computer has too little memory available
  * (`memoryShortage`). The setup host and tool helpers carry
- * what the application servers share; `readShippedRuntime` reads a runtime that the Desktop app ships in a
- * plugin package, and `readPackedRuntime` with `unpackPackedRuntime` one that it ships as an archive, which a
- * server unpacks under its data folder on first use. `materializePayload` copies a shipped
+ * what the application servers share; `readShippedRuntime` reads a runtime inside a plugin package, and
+ * `installRuntimeArchive` installs one that a plugin downloaded under its data folder, where `readInstalledRuntime`
+ * finds it. `materializePayload` copies a shipped
  * file, possibly inside `app.asar`, to a real path. This is a library: it
  * exports no plugin.
  *
@@ -114,6 +114,7 @@ export { registerAppMcpServer } from './register.ts'
 export type { AppMcpServerRegistration } from './register.ts'
 export type { AppGameMcpIdentity } from './game-mcp.ts'
 export type { AppToolCall, AppToolMaker, AppToolMakers } from './makers.ts'
+export type { AppToolsReady } from './ready.ts'
 export { registerAppMcpPlugin } from './plugin.ts'
 export type { AppMcpPlugin, AppMcpPluginConfig } from './plugin.ts'
 export { AppServerOptionFields, TOOL_CALL_RESERVE_MS, decodeServerOptions, encodeServerOptions, parseAppServerOptions } from './options.ts'
@@ -121,15 +122,15 @@ export type { AppServerOptions } from './options.ts'
 export { firstExecutable, newestFirst, nodeSetupHost, runCommand } from './setup-host.ts'
 export type { CommandArgv, CommandOptions, CommandResult, SetupHost } from './setup-host.ts'
 export {
-  ShippedRuntimeFields, ShippedRuntimePath, findOnPath, findTar, moveIntoPlace, nodeRuntimeUnpackHost, nodeShippedRuntimeHost,
-  readPackedRuntime, readShippedRuntime, removeLeftover, renameHeldFolder, shippedRuntimeRoot, unpackPackedRuntime,
-  unpackedFolder, unpackedRuntimeDirectory,
+  ShippedRuntimeFields, ShippedRuntimePath, findOnPath, findTar, installedRuntimeDirectory, installRuntimeArchive, moveIntoPlace,
+  nodeRuntimeUnpackHost, nodeShippedRuntimeHost, readInstalledRuntime, readShippedRuntime, removeLeftover, renameHeldFolder,
+  shippedRuntimeRoot, unpackedFolder,
 } from './shipped-runtime.ts'
 export type {
-  PackedRuntime, RuntimeUnpackFailures, RuntimeUnpackHost, ShippedRuntime, ShippedRuntimeHost, UnpackedRuntime,
+  RuntimeInstallFailures, RuntimeKind, RuntimeUnpackHost, ShippedRuntime, ShippedRuntimeHost,
 } from './shipped-runtime.ts'
 export {
-  WorkerReplyError, defineAppTool, executePythonTool, formatBytes, replyParser, withSetupNotes, workerParams,
+  WorkerReplyError, defineAppTool, executePythonTool, formatBytes, replyParser, withSetupNotes,
 } from './tools.ts'
 export type { AppToolDependencies, ExecutePythonText } from './tools.ts'
 export type { JsonObject, JsonValue } from './types.ts'

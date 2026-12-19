@@ -1,7 +1,8 @@
 /**
  * The Add-ons dialog's switches through a profile that the Loader boots with the real Settings service and configuration
  * editor: `setAllowed` saves the switch in the profile patch without remounting the plugin, the prompt section, the
- * catalog that other plugins name, the dialog's view, and the Blender workers' index follow it, and a restart keeps it.
+ * catalog that other plugins name, the dialog's view, the Blender workers' index, and the set-up of WASD Engine's tools
+ * follow it, and a restart keeps it.
  */
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
@@ -15,12 +16,13 @@ import Settings from '@deepseek-ai/dsh-settings'
 import SkillRegistry from '@deepseek-ai/dsh-skill'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
+import ToolSetup, { type ToolSetupView } from '@deepseek-ai/dsh-game-tool-setup'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import TypertRegistry from '@deepseek-ai/dsh-typert-registry'
 import { expect, it, vi } from 'vitest'
 import GameAddons, { STORE_INDEX } from '../src/index.ts'
 import { PROMPT_SECTION } from '../src/prompt.ts'
-import { writeCatalog, writeProject } from './fixtures.ts'
+import { editableCatalogEntries, writeCatalog, writeProject } from './fixtures.ts'
 
 /** The Session working directory the plugin's tool would start from; this spec calls no tool. */
 class FixedWorkingDirectory extends Service {
@@ -31,8 +33,12 @@ class FixedWorkingDirectory extends Service {
 it('saves a switch without remounting the plugin, applies it at once, and keeps it after a restart', async () => {
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'dsh-game-addons-switches-')))
   let ctx: Awaited<ReturnType<typeof boot>> | undefined
+  // The set-up tries to download the camera add-on; this spec has no network.
+  const offline = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('offline'))
   try {
-    const catalogDir = await writeCatalog(home)
+    const entries = editableCatalogEntries()
+    entries['test-camera']!.toolSetup = 'animations'
+    const catalogDir = await writeCatalog(home, entries)
     const project = await writeProject(join(home, 'work', 'game'))
     const dataRoot = join(home, 'data')
     const store = join(dataRoot, 'blender')
@@ -55,6 +61,10 @@ it('saves a switch without remounting the plugin, applies it at once, and keeps 
       `        catalogDir: ${JSON.stringify(catalogDir)}`,
       `        dataRoot: ${JSON.stringify(dataRoot)}`,
       `        blenderStore: ${JSON.stringify(store)}`,
+      '    - id: game-tool-setup',
+      '      name: cordis:game-tool-setup',
+      '      config:',
+      '        background: true',
       '',
     ].join('\n'))
     writeFileSync(join(dir, 'cordis.yml'), '[]\n')
@@ -67,13 +77,23 @@ it('saves a switch without remounting the plugin, applies it at once, and keeps 
       Object.assign(root.loader.builtins, {
         editor: ConfigEditor, settings: Settings, projections: SessionProjectionRegistry, prompt: SystemPrompt, tools: ToolRuntime,
         registry: NativeToolRegistry, skills: SkillRegistry, typert: TypertRegistry, workdir: FixedWorkingDirectory, addons: GameAddons,
+        'game-tool-setup': ToolSetup,
       })
     })
     const section = async (context: Context): Promise<string | undefined> =>
       (await context.systemPrompt.assemble()).sections.find(item => item.name === PROMPT_SECTION)?.text
     const indexed = async (): Promise<unknown> => (JSON.parse(await readFile(join(store, STORE_INDEX), 'utf8')) as { addons: Record<string, unknown> }).addons['test-rig']
 
+    /** The tools that the set-up shows, as a window follows them until the app stops. */
+    const followed = (context: Context): { latest(): string[] | undefined } => {
+      const seen: ToolSetupView[] = []
+      void (async () => { for await (const view of context.toolSetup.follow(new AbortController().signal)) seen.push(view) })()
+      return { latest: () => seen.at(-1)?.items.map(item => item.id) }
+    }
+
     ctx = await start()
+    const setUp = followed(ctx)
+    await vi.waitFor(() => { expect(setUp.latest()).toEqual(['animations']) })
     const addons = ctx.get('gameAddons')!
     expect(addons.allowedEntries().map(entry => entry.id)).toEqual(['other-camera', 'test-camera', 'test-rig', 'test-trees'])
     expect(await section(ctx)).toContain('- test-camera: ')
@@ -95,6 +115,7 @@ it('saves a switch without remounting the plugin, applies it at once, and keeps 
     expect(catalog.icons).toEqual(inProject.icons)
     expect(catalog.addons).toEqual(inProject.addons.map(({ presence: _presence, ...view }) => view))
     await vi.waitFor(async () => { expect(await indexed()).toMatchObject({ allowed: false }) })
+    await vi.waitFor(() => { expect(setUp.latest()).toEqual([]) })
     expect(readFileSync(profile.patchPath, 'utf8')).toMatch(/allowed:\n\s+test-camera: false\n\s+test-rig: false\n/u)
 
     await addons.setAllowed('test-rig', true)
@@ -106,6 +127,7 @@ it('saves a switch without remounting the plugin, applies it at once, and keeps 
     expect(ctx.get('gameAddons')!.allowedEntries().map(item => item.id)).toEqual(['other-camera', 'test-rig', 'test-trees'])
     expect(await section(ctx)).not.toContain('test-camera')
   } finally {
+    offline.mockRestore()
     try { await ctx?.fiber.dispose() } finally { rmSync(home, { recursive: true, force: true }) }
   }
 })

@@ -53,6 +53,8 @@ Only the Desktop app shows the introduction. With another Host the user chooses 
 
 A chosen engine that is missing, or whose last installation failed, installs when its plugin registers it, which happens at each start of the Host, and whenever the choice changes. The user goes on meanwhile. An engine that the user picks [for a new game](#the-engine-of-a-new-game) joins the choice. Turning an engine off withdraws its tools; it neither stops a running installation nor removes the engine's files, so turning the engine on again needs no second download.
 
+The [set-up of the app's tools](../game-tool-setup/README.md) shows the installation of each engine whose tools agents get beside those of the other tools, in the introduction and at the foot of the left Sidebar, and tries a failed one again. It leaves an engine out while the engine waits for something that only the user can do, and before a choice until an agent's call installs it.
+
 What an installation does belongs to the engine's plugin: [`godot`](../godot/README.md) downloads the Godot runtime, and [`unreal`](../unreal/README.md) looks for the Unreal Engine and for the Xcode or Visual Studio that the user installed, and compiles WASD Engine's plugin for that engine, or on a Mac without them downloads WASD Engine's own build of Unreal Engine once the user accepted Epic's license.
 
 <a id="the-introductions-step"></a>
@@ -151,6 +153,7 @@ The browser half mounts the `gameEngines` Remote and registers the step, the row
 |---|---|
 | [`src/index.ts`](src/index.ts) | The choice, the registered engines, the installation of chosen ones, and the Remotes |
 | [`src/project-engine.ts`](src/project-engine.ts) | The record of a project's engine in its `.wasdengine` folder |
+| [`src/setup.ts`](src/setup.ts) | An engine as a tool of the app's set-up |
 | [`src/types.ts`](src/types.ts) | Wire types of the choice, an engine's state, its progress, and its license |
 | [`src/client/mount.ts`](src/client/mount.ts) | The Remote's mount, the registrations of the step, the row, and the dialogs' cards, and Godot for an introduction that never asked |
 | [`src/client/model.ts`](src/client/model.ts) | The follow stream, the user's picks, and their saves |
@@ -175,6 +178,7 @@ These pages cover the introduction around the step, the dialogs for a new game, 
 - [ui-game-mcp](../ui-game-mcp/README.md#start-developing) — the Start developing dialog and its prompt.
 - [godot](../godot/README.md) — the Godot runtime, its download, and the Godot tools.
 - [unreal](../unreal/README.md) — the Unreal Engine installation and the Unreal tools.
+- [game-tool-setup](../game-tool-setup/README.md) — the set-up of the app's tools, which shows how far the engines are.
 - [Game tools subsystem page](../../../docs/subsystems/gamedev.md) — how the game tools fit together.
 
 -----

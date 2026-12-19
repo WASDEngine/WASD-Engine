@@ -94,7 +94,7 @@ describe('registerAppMcpServer', () => {
 
   it('removes the registration when the plugin is disposed', async () => {
     const { ctx, unregister } = mountManager()
-    const plugin = ctx.plugin({ name: 'gimp', inject: ['mcpManager'], apply(child: Context) { registerAppMcpServer(child, { ...REGISTRATION, serverName: 'wasd_gimp' }) } })
+    const plugin = ctx.plugin({ name: 'paint', inject: ['mcpManager'], apply(child: Context) { registerAppMcpServer(child, { ...REGISTRATION, serverName: 'wasd_paint' }) } })
     await plugin.await()
     expect(unregister).not.toHaveBeenCalled()
     await plugin.dispose()

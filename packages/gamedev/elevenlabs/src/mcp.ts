@@ -21,8 +21,7 @@ import { elevenLabsToolDefinitions, type ElevenLabsToolHost, type ElevenLabsTool
  * @returns the guide.
  */
 export function mcpInstructions(defaultLoudness: number): string {
-  return 'ElevenLabs makes voices, sound effects, and music for the user\'s game. Prefer it to SuperCollider for every sound '
-    + 'effect and piece of music, and use SuperCollider only when the user asks for it or ElevenLabs cannot make a sound. '
+  return 'ElevenLabs makes voices, sound effects, and music for the user\'s game. '
     + 'All of a game\'s sound effects are one elevenlabs_sound_effect call: items, each with duration_seconds, and style. '
     + `The tool cuts the silence at both ends, sets every .wav to one loudness, ${defaultLoudness} LUFS unless you pass loudness, and returns one table and one picture of the waveforms. `
     + 'Judge the set from them: do not call audio_review for each file, and do not make a sound again for its level or a late start, which the tool has fixed. '
@@ -162,7 +161,7 @@ export function elevenLabsMcpProvider(host: ElevenLabsToolHost): GameMcpProvider
   return {
     id: 'elevenlabs',
     title: 'ElevenLabs',
-    description: 'Make voices, sound effects, and music, many sounds in one call, and clone the user\'s own voices. Prefer it to SuperCollider.',
+    description: 'Make voices, sound effects, and music, many sounds in one call, and clone the user\'s own voices.',
     instructions: mcpInstructions(host.defaultLoudness),
     spendsUsage: true,
     tools: () => tools,

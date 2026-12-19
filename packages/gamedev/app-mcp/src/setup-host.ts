@@ -148,8 +148,8 @@ function versionKey(name: string): number[] {
 /**
  * Order names by the numbers in them, newest first, for `Array.prototype.sort`. Numbers compare
  * one by one from the left, so `Blender 4.10` precedes `Blender 4.2`, and a name with more numbers
- * precedes one whose numbers are its prefix, so `GIMP 3.0.1` precedes `GIMP 3.0` and `GIMP 3`
- * precedes `GIMP`. Names with equal numbers compare equal, which keeps their order in a stable sort.
+ * precedes one whose numbers are its prefix, so `Blender 5.3.1` precedes `Blender 5.3` and `Blender 5`
+ * precedes `Blender`. Names with equal numbers compare equal, which keeps their order in a stable sort.
  * @param left - one name.
  * @param right - the other name.
  * @returns a negative number when `left` is newer, a positive number when `right` is newer, else 0.

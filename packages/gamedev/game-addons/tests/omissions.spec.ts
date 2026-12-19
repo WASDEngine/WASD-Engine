@@ -98,7 +98,7 @@ async function setup(): Promise<{ manager: GameAddonManager; project: string }> 
   const project = await writeProject(join(dir.root, 'game'))
   const manager = new GameAddonManager({
     catalog,
-    downloads: { cacheDir: join(dir.root, 'archives'), fetch: fakeDownloads({ [HEAVY_URL]: HEAVY_ARCHIVE, [KIT_URL]: KIT_ARCHIVE }).fetch },
+    downloads: { cacheDir: join(dir.root, 'archives'), host: fakeDownloads({ [HEAVY_URL]: HEAVY_ARCHIVE, [KIT_URL]: KIT_ARCHIVE }) },
     blenderStore: join(dir.root, 'store'),
     assetsDir: join(dir.root, 'assets'),
     importProject: () => Promise.resolve({ issues: [] }),

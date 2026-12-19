@@ -184,6 +184,8 @@ flowchart LR
   svc_gameAddons["ctx.gameAddons<br/>Game add-ons: catalog, installs, and project guides"]
   pkg_game_engines["game-engines"]
   svc_gameEngines["ctx.gameEngines<br/>Choice and installation of the game engines"]
+  pkg_game_tool_setup["game-tool-setup"]
+  svc_toolSetup["ctx.toolSetup<br/>Download and installation of WASD Engine's tools"]
   pkg_devlog["devlog"]
   svc_devlog["ctx.devlog<br/>Devlog: entries, clips, and devlog videos"]
   pkg_project_history["project-history"]
@@ -487,6 +489,7 @@ flowchart LR
   pkg_game_addons --> svc_gameAddons
   pkg_game_engines --> svc_gameEngines
   pkg_game_mcp --> svc_gameMcp
+  pkg_game_tool_setup --> svc_toolSetup
   pkg_goal --> svc_goals
   pkg_godot --> svc_godot
   pkg_headless --> svc_headlessStartup
@@ -873,6 +876,7 @@ flowchart LR
 | `ctx.wasdPlugins` | `service` | [`wasd-plugins`](../packages/gamedev/wasd-plugins) | - | - | - | Exports Godot games for the Web and releases them to the WASD Engine site as numbered versions with share links, through tools of every Session and of the game MCP server, and tells the window what each project released. |
 | `ctx.gameAddons` | `service` | [`game-addons`](../packages/gamedev/game-addons) | - | - | - | Lists the shipped catalog of curated Godot and Blender add-ons in the system prompt and installs one into a game project when the agent decides that the game needs it, through the game_addons tool of every Session and of the game MCP server, lists the installed add-ons' guides as skills of only that project's Sessions, and serves the Add-ons dialog's Remote. |
 | `ctx.gameEngines` | `service` | [`game-engines`](../packages/gamedev/game-engines) | - | - | - | Holds which game engines the user builds games with, Godot, Unreal Engine, or both, installs each chosen engine through the plugin that provides it, tells the engine plugins whose tools agents get, and serves the introduction's engine step and the row in Settings. |
+| `ctx.toolSetup` | `service` | [`game-tool-setup`](../packages/gamedev/game-tool-setup) | - | - | - | Downloads and installs, one after another, the tools that plugins register, such as Blender and MakeHuman, once a Desktop window shows them, tells how far each one and the chosen game engines are, and serves the set-up's line in the introduction, its row and list in the sidebar, and its line under a waiting tool call in the chat. |
 | `ctx.devlog` | `service` | [`devlog`](../packages/gamedev/devlog) | - | - | - | Appends an entry for each substantive change to the game project's devlog/DEVLOG.md through the devlog_add tool of every Session and of the game MCP server, files the entries' videos and images beside it, and serves the Create devlog dialog's Remote and clip previews. |
 | `ctx.projectHistory` | `service` | [`project-history`](../packages/gamedev/project-history) | - | - | - | Saves a version of each game project's files around every agent turn in a Git store of its own, restores versions and undoes turns from the History tab, and, while an account is signed in, uploads the versions to the account and brings a newer version from another computer, through the History tab's and Continue a game's Remote. |
 | `ctx.typert` | `core` | [`typert-registry`](../packages/typert/registry) | - | [`typert-loader`](../packages/typert/loader), [`api-gateway`](../packages/api/gateway) | - | Plugins register live zod contributions directly or through dsh-typert-loader; the API gateway consumes invocation descriptors and providers, while other runtime consumers query schemas and reflection metadata at their own edges. |

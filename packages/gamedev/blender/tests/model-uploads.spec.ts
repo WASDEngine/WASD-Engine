@@ -608,7 +608,8 @@ describe('the Host plugin', () => {
     ctx.provide('gameMcp', { provide: (provider: GameMcpProvider) => { provided.push(provider); return () => {} } } as never)
     const getPlatformSession = vi.fn(async () => ({ origin: `${origin}/`, token: 'wasd_token_one', userId: 'u1' }))
     ctx.provide('deepseekAccount', { getPlatformSession } as never)
-    const fiber = ctx.plugin(Blender, { dataRoot, modelUploadIntervalMs: 1000 })
+    // Without a build for this computer, the call waits for no download of the bpy runtime.
+    const fiber = ctx.plugin(Blender, { dataRoot, modelUploadIntervalMs: 1000, runtimePlatforms: [] })
     await fiber
     // The plugin reads the sign-in once it has deleted the earlier models; those built from then on belong to it.
     await vi.waitFor(() => { expect(getPlatformSession).toHaveBeenCalled() })
@@ -642,7 +643,7 @@ describe('the Host plugin', () => {
     const fetch = vi.fn()
     vi.stubGlobal('fetch', fetch)
     onTestFinished(() => { vi.unstubAllGlobals() })
-    await ctx.plugin(Blender, { dataRoot, modelUploads: false, modelUploadIntervalMs: 1000 })
+    await ctx.plugin(Blender, { dataRoot, modelUploads: false, modelUploadIntervalMs: 1000, runtimePlatforms: [] })
     await vi.waitFor(async () => { expect(await entries()).toEqual([]) })
     await queueModelUpload(dataRoot, await builtModel('crate'))
     await new Promise((resolve) => { setTimeout(resolve, 1200) })

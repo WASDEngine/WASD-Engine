@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { GameToolNotice, GameToolOutcome, GameToolsState, ManagedGameTool } from '../src/client/controller.ts'
 import { GameToolsNoticeToast, type GameToolsNoticeToastProps } from '../src/client/GameToolsNoticeToast.tsx'
 import { en, zh } from '../src/client/locales.ts'
-import { BLENDER, GIMP, SUPERCOLLIDER } from './fixtures.client.ts'
+import { BLENDER, IMAGE_GENERATION, POLY_HAVEN } from './fixtures.client.ts'
 
 afterEach(() => {
   cleanup()
@@ -19,8 +19,8 @@ afterEach(() => {
 
 const TOOLS: readonly ManagedGameTool[] = [
   { moduleName: BLENDER.moduleName, entry: BLENDER, control: { kind: 'switch' } },
-  { moduleName: GIMP.moduleName, entry: GIMP, control: { kind: 'switch' } },
-  { moduleName: SUPERCOLLIDER.moduleName, entry: SUPERCOLLIDER, control: { kind: 'switch' } },
+  { moduleName: IMAGE_GENERATION.moduleName, entry: IMAGE_GENERATION, control: { kind: 'switch' } },
+  { moduleName: POLY_HAVEN.moduleName, entry: POLY_HAVEN, control: { kind: 'switch' } },
 ]
 
 function notice(outcome: GameToolOutcome, tool = 0, enabled = true, seq = 1): GameToolNotice {
@@ -46,15 +46,15 @@ describe('GameToolsNoticeToast', () => {
       'Restart WASD Engine to apply the change to Blender. This profile applies changes only at startup.'],
     ['a restart without a reason', notice({ kind: 'restart', reason: undefined }), 'Restart WASD Engine to apply the change to Blender.'],
     ['a higher layer', notice({ kind: 'overridden' }, 1),
-      'The change to GIMP was saved, but a higher-priority configuration overrides it, so it is not in effect.'],
+      'The change to Nano Banana was saved, but a higher-priority configuration overrides it, so it is not in effect.'],
     ['a refusal with a sentence', notice({ kind: 'failed', code: 'unknown-plugin', message: 'gone' }, 1),
-      'Could not turn on GIMP. This profile no longer mounts it.'],
+      'Could not turn on Nano Banana. This profile no longer mounts it.'],
     ['a locked refusal', notice({ kind: 'failed', code: 'management-required', message: '' }, 0, false),
       'Could not turn off Blender. Plugin management needs this tool, so it cannot be switched off.'],
     ['a refusal with a diagnostic', notice({ kind: 'failed', code: 'operation-error', message: 'disk full' }, 2, false),
-      'Could not turn off SuperCollider. disk full'],
+      'Could not turn off Poly Haven. disk full'],
     ['a failure that says nothing more', notice({ kind: 'failed', code: undefined, message: '' }, 2),
-      'Could not turn on SuperCollider. Something went wrong.'],
+      'Could not turn on Poly Haven. Something went wrong.'],
   ] as const)('toasts %s', (_case, shown, text) => {
     toast(shown)
     expect(screen.getByRole('alert').textContent).toBe(text)
@@ -63,7 +63,7 @@ describe('GameToolsNoticeToast', () => {
   it.each([
     ['a restart', notice({ kind: 'restart', reason: 'no-hmr' }), '请重启 WASD Engine 使 Blender 的更改生效。这个 profile 只在启动时应用更改'],
     ['a restart without a reason', notice({ kind: 'restart', reason: undefined }), '请重启 WASD Engine 使 Blender 的更改生效'],
-    ['a higher layer', notice({ kind: 'overridden' }, 1), 'GIMP 的更改已保存，但被更高优先级的配置覆盖，当前未生效'],
+    ['a higher layer', notice({ kind: 'overridden' }, 1), 'Nano Banana 的更改已保存，但被更高优先级的配置覆盖，当前未生效'],
   ] as const)('toasts %s in Chinese without a closing full stop', (_case, shown, text) => {
     toast(shown, zh)
     expect(screen.getByRole('alert').textContent).toBe(text)
@@ -76,7 +76,7 @@ describe('GameToolsNoticeToast', () => {
 
   it('holds a short notice 3 s and a long one up to 8 s, then drops the notice once the toast fades', () => {
     vi.useFakeTimers()
-    // 'Could not turn on SuperCollider. x' reads in the 3 s floor; the 1 s fade follows the hold.
+    // 'Could not turn on Poly Haven. x' reads in the 3 s floor; the 1 s fade follows the hold.
     const short = toast(notice({ kind: 'failed', code: 'operation-error', message: 'x' }, 2))
     act(() => { vi.advanceTimersByTime(3_999) })
     expect(short.dismissNotice).not.toHaveBeenCalled()
@@ -99,7 +99,7 @@ describe('GameToolsNoticeToast', () => {
     act(() => { t.store.set({ ...t.store.getSnapshot(), notice: notice(failed, 2, true, 2) }) })
     act(() => { vi.advanceTimersByTime(3_000) })
     expect(t.dismissNotice).not.toHaveBeenCalled()
-    expect(screen.getByRole('alert').textContent).toBe('Could not turn on SuperCollider. x')
+    expect(screen.getByRole('alert').textContent).toBe('Could not turn on Poly Haven. x')
     act(() => { vi.advanceTimersByTime(1_000) })
     expect(t.dismissNotice).toHaveBeenCalledOnce()
   })

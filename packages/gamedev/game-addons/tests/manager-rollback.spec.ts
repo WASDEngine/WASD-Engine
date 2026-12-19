@@ -80,9 +80,12 @@ async function setup(
     catalog: await loadCatalog(await writeCatalog(dir.root, entries)),
     downloads: {
       cacheDir: join(dir.root, 'archives'),
-      fetch: async (url, fetchSignal) => {
-        await beforeDownload?.()
-        return await served.fetch(url, fetchSignal)
+      host: {
+        ...served,
+        fetch: async (url, init) => {
+          await beforeDownload?.()
+          return await served.fetch(url, init)
+        },
       },
     },
     blenderStore: join(dir.root, 'store'),

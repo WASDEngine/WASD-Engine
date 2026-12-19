@@ -6,8 +6,8 @@
  * that the user turned off stays out of the prompt, the tool, the guides, and the Blender index, a call that installs
  * several add-ons imports the project once, a store folder that an earlier catalog filled follows the catalog in the
  * background of the plugin's start, a `batchChars` below `resultChars` stops the plugin's start, the Config
- * takes no `resultChars` below 1,024, and the plugin's tool, prompt section, guides, and game MCP provider leave with
- * its fiber.
+ * takes no `resultChars` below 1,024, the set-up of WASD Engine's tools shows what a call downloads, and the plugin's
+ * tool, prompt section, guides, game MCP provider, and set-up leave with its fiber.
  */
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -22,6 +22,7 @@ import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import * as ToolSkill from '@deepseek-ai/dsh-tool-skill'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import ToolSetup, { type ToolSetupView } from '@deepseek-ai/dsh-game-tool-setup'
 import ToolRuntime, { type ToolExecutionResult } from '@deepseek-ai/dsh-tools'
 import TypertRegistry from '@deepseek-ai/dsh-typert-registry'
 import type { ApprovalRequest } from '@deepseek-ai/dsh-user-approval'
@@ -30,7 +31,9 @@ import { loadCatalog } from '../src/catalog.ts'
 import GameAddons, { STORE_INDEX, TOOL_NAME } from '../src/index.ts'
 import { STORE_MARKER, STORE_SETUP_DIR } from '../src/manager.ts'
 import { PROMPT_SECTION, sessionPrompt } from '../src/prompt.ts'
-import { editableCatalogEntries, entriesWithTreeAssets, fakeDownloads, scratch, URLS, writeCatalog, writeProject, type Scratch } from './fixtures.ts'
+import {
+  CAMERA_ARCHIVE, editableCatalogEntries, entriesWithTreeAssets, fakeDownloads, scratch, URLS, writeCatalog, writeProject, type Scratch,
+} from './fixtures.ts'
 import { CATALOG_DIR } from './shipped-catalog.ts'
 
 let dir: Scratch | undefined
@@ -63,7 +66,7 @@ async function compose(
   dir = await scratch('compose')
   const project = await writeProject(join(dir.root, 'work', 'game'))
   const downloads = fakeDownloads()
-  vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => downloads.fetch(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, init?.signal ?? signal))
+  vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => downloads.fetch(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, { headers: {}, signal: init?.signal ?? signal }))
   ctx = new Context()
   provideWorkingDirectoryFixture(ctx, project)
   await ctx.plugin(SystemPrompt)
@@ -128,9 +131,40 @@ async function promptSection(context: Context): Promise<string | undefined> {
 
 let calls = 0
 
-function call(context: Context, agent: Agent, name: string, args: Record<string, unknown>): Promise<ToolExecutionResult> {
+function call(context: Context, agent: Agent, name: string, args: Record<string, unknown>, stopped = signal): Promise<ToolExecutionResult> {
   calls += 1
-  return executeToolFixture(context, { signal, callId: ToolCallId(`compose-${calls}`), name, arguments: args, agent })
+  return executeToolFixture(context, { signal: stopped, callId: ToolCallId(`compose-${calls}`), name, arguments: args, agent })
+}
+
+/**
+ * A composition with the set-up of WASD Engine's tools, whose catalog names two of its tools, and a window that follows it.
+ * @param root - folder for the catalog.
+ * @returns the composition, the views that the window saw, and the release of the downloads, which wait for it.
+ */
+async function composeWithSetup(root: string) {
+  const entries = editableCatalogEntries()
+  entries['test-camera']!.toolSetup = 'animations'
+  entries['test-trees']!.toolSetup = 'makehuman'
+  const composed = await compose(await writeCatalog(root, entries))
+  await composed.ctx.plugin(ToolSetup)
+  const closed = new AbortController()
+  const seen: ToolSetupView[] = []
+  const following = (async () => { for await (const view of composed.ctx.toolSetup.follow(closed.signal)) seen.push(view) })()
+  const held = Promise.withResolvers<undefined>()
+  const served = vi.mocked(globalThis.fetch).getMockImplementation()!
+  vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
+    await held.promise
+    return await served(input, init)
+  })
+  return {
+    ...composed,
+    seen,
+    serve: () => { held.resolve(undefined) },
+    closeWindow: async () => {
+      closed.abort()
+      await following
+    },
+  }
 }
 
 function text(result: ToolExecutionResult): string {
@@ -297,12 +331,52 @@ describe('game add-ons plugin', () => {
       await leaveEarlierTrees(blenderStore)
       vi.mocked(globalThis.fetch).mockRejectedValue(new Error('offline'))
     })
+    // A download tries twice, a second apart.
     await vi.waitFor(() => {
       expect(warnings(context)).toEqual([
-        `game-addons: the Blender add-on store keeps an earlier version of Test Trees, which could not be updated to 2.0.0: Downloading ${URLS.trees} failed: offline`,
+        `game-addons: the Blender add-on store keeps an earlier version of Test Trees, which could not be updated to 2.0.0: Cannot reach the archive at ${URLS.trees}: offline`,
       ])
-    })
+    }, { timeout: 4000 })
     expect(await readFile(join(config.blenderStore, 'test_trees', '__init__.py'), 'utf8')).toBe('# version 1\n')
+  })
+
+  it('shows the set-up of WASD Engine\'s tools what a call downloads, and withdraws its tools with its fiber', async () => {
+    const root = await scratch('game-tool-setup-catalog')
+    try {
+      const { ctx: context, fiber, agent, downloads, seen, serve, closeWindow } = await composeWithSetup(root.root)
+      // Nothing installs by itself here, so the set-up shows nothing until a call needs a tool.
+      await vi.waitFor(() => { expect(seen).toEqual([{ items: [] }]) })
+      const installing = call(context, agent, TOOL_NAME, { action: 'install', id: 'test-camera' })
+      const calls = { prefix: TOOL_NAME, naming: ['test-camera'] }
+      await vi.waitFor(() => { expect(seen.at(-1)).toEqual({ items: [{ id: 'animations', state: 'downloading', receivedBytes: 0, totalBytes: CAMERA_ARCHIVE.byteLength, calls }] }) })
+      serve()
+      expect((await installing).isError).toBe(false)
+      await vi.waitFor(() => { expect(seen.at(-1)?.items).toMatchObject([{ id: 'animations', state: 'ready' }]) })
+      expect(downloads.requests).toEqual([URLS.camera])
+      await fiber.dispose()
+      await vi.waitFor(() => { expect(seen.at(-1)).toEqual({ items: [] }) })
+      await closeWindow()
+    } finally {
+      await root.cleanup()
+    }
+  })
+
+  it('goes on with the set-up\'s download after the user stopped the call that began it', async () => {
+    const root = await scratch('game-tool-setup-stopped')
+    try {
+      const { ctx: context, agent, downloads, seen, serve, closeWindow } = await composeWithSetup(root.root)
+      const stop = new AbortController()
+      const installing = call(context, agent, TOOL_NAME, { action: 'install', id: 'test-camera' }, stop.signal)
+      await vi.waitFor(() => { expect(seen.at(-1)?.items).toMatchObject([{ id: 'animations', state: 'downloading' }]) })
+      stop.abort(new Error('The user pressed Stop.'))
+      expect((await installing).isError).toBe(true)
+      serve()
+      await vi.waitFor(() => { expect(seen.at(-1)?.items).toMatchObject([{ id: 'animations', state: 'ready' }]) })
+      expect(downloads.requests).toEqual([URLS.camera])
+      await closeWindow()
+    } finally {
+      await root.cleanup()
+    }
   })
 
   it('shows a guide that goes with the add-ons through its tool and lists it in the game MCP provider\'s instructions', async () => {

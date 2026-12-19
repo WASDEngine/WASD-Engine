@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Préparation des outils",
+    "description": "WASD Engine télécharge les outils avec lesquels il crée des jeux, comme Blender, pendant que vous explorez, et montre où ils en sont."
+  }
+}
