@@ -106,6 +106,11 @@ export interface Config {
   syncIntervalMs: number
   /** Milliseconds after a turn's version before its project syncs. */
   syncAfterTurnMs: number
+  /**
+   * Milliseconds a project whose syncs failed waits at most before the app syncs it again by itself: `syncIntervalMs`
+   * after the first failure in a row, and twice as long after each further one.
+   */
+  syncRetryMaxMs: number
   /** Milliseconds one request to the WASD Engine site may take. */
   requestTimeoutMs: number
   /**
@@ -229,6 +234,7 @@ export default class ProjectHistoryService extends TypertRemoteService {
     syncStartDelayMs: z.natural().default(10_000),
     syncIntervalMs: z.natural().min(1000).default(2 * 60_000),
     syncAfterTurnMs: z.natural().default(2_000),
+    syncRetryMaxMs: z.natural().min(1000).default(30 * 60_000),
     requestTimeoutMs: z.natural().min(1000).default(30_000),
     closeWaitMs: z.natural().default(2_000),
     downloadVersions: z.natural().min(1).default(500),
@@ -285,6 +291,8 @@ export default class ProjectHistoryService extends TypertRemoteService {
       folders: () => this.workspaceFolders(),
       requestTimeoutMs: config.requestTimeoutMs,
       accountRefreshMs: Math.min(config.syncIntervalMs, 60_000),
+      retryMs: config.syncIntervalMs,
+      retryMaxMs: config.syncRetryMaxMs,
       holdMs: config.holdMs,
       downloadVersions: config.downloadVersions,
       warn,
@@ -346,7 +354,7 @@ export default class ProjectHistoryService extends TypertRemoteService {
     let sync = this.sync.view(opened)
     if (sync === undefined) {
       sync = { state: 'checking' }
-      void this.sync.sync(opened)
+      void this.sync.syncIfDue(opened)
     }
     return statusView(opened, sync)
   }
@@ -468,7 +476,7 @@ export default class ProjectHistoryService extends TypertRemoteService {
   }
 
   /**
-   * Sync a game project now.
+   * Sync a game project now, also while the app waits after its failed syncs before syncing it again by itself.
    * @param directory - absolute path of the project folder.
    * @param signal - cancellation.
    * @returns its state afterwards.
@@ -732,7 +740,7 @@ export default class ProjectHistoryService extends TypertRemoteService {
     clearTimeout(this.syncTimers.get(project.id))
     this.syncTimers.set(project.id, setTimeout(() => {
       this.syncTimers.delete(project.id)
-      void this.sync.sync(project)
+      void this.sync.syncIfDue(project)
     }, this.config.syncAfterTurnMs))
   }
 

@@ -4074,7 +4074,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: '@Remote async syncNow(directory: string, signal: AbortSignal): Promise<ProjectStatusView>',
-        description: 'Sync a game project now.',
+        description: 'Sync a game project now, also while the app waits after its failed syncs before syncing it again by itself.',
         parameters: [{ name: 'directory', description: 'absolute path of the project folder.' }, { name: 'signal', description: 'cancellation.' }],
         returns: 'its state afterwards.',
         throws: ['RemoteError `projectHistory/not-a-project`.'],

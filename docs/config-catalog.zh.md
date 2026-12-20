@@ -4744,6 +4744,11 @@ export interface Config {
   syncIntervalMs: number
   /** Milliseconds after a turn's version before its project syncs. */
   syncAfterTurnMs: number
+  /**
+   * Milliseconds a project whose syncs failed waits at most before the app syncs it again by itself: `syncIntervalMs`
+   * after the first failure in a row, and twice as long after each further one.
+   */
+  syncRetryMaxMs: number
   /** Milliseconds one request to the WASD Engine site may take. */
   requestTimeoutMs: number
   /**

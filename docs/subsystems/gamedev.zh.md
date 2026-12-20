@@ -1141,7 +1141,7 @@ Owner of the versions saved around agent turns, the `projectHistory` Remote, and
 @Remote async backUpAgain(directory: string, signal: AbortSignal): Promise<ProjectStatusView>
 
 /**
- * Sync a game project now.
+ * Sync a game project now, also while the app waits after its failed syncs before syncing it again by itself.
  * @param directory - absolute path of the project folder.
  * @param signal - cancellation.
  * @returns its state afterwards.
