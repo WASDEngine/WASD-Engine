@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "WasdApplication.h"
 #include "WasdFrameStream.h"
 #include "WasdGameView.h"
 #include "WasdHarness.h"
@@ -100,6 +101,9 @@ private:
 	int32 StartFrames = 0;
 	int32 CompleteFrames = 0;
 	FWasdInput Input;
+#if PLATFORM_MAC
+	TSharedPtr<FWasdApplication> Application;
+#endif
 	TArray<FSequence> Sequences;
 	TArray<FHeld> Held;
 	TArray<FWait> Waits;
