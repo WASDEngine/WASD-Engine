@@ -1,6 +1,7 @@
 """Tests for patches/: the series that build.sh applies in file-name order, each hunk's line counts, the GDScript
-profiling changes of patch 0004 that the harness relies on, the macOS export's escaped executable name of patch 0005, and
-the XML escaping of Godot's PList class in patch 0006, through which Godot's code signer reads that name back.
+profiling changes of patch 0004 that the harness relies on, the macOS export's escaped executable name of patch 0005, the
+XML escaping of Godot's PList class in patch 0006, through which Godot's code signer reads that name back, and patch
+0007, after which a game on Windows confines, moves, and captures the cursor only while it is the application in front.
 
 Run with: python3 -B -m unittest discover --start-directory wasdengine/libgodot --pattern 'test_*.py'
 """
@@ -21,6 +22,10 @@ SECTION_LINES = re.compile(r"^(?:(?:new|deleted) file mode \d+|index [0-9a-f]+\.
 VM = "modules/gdscript/gdscript_vm.cpp"
 MACOS_EXPORT = "platform/macos/export/export_plugin.cpp"
 PLIST = "core/io/plist.cpp"
+WINDOWS_DISPLAY_SERVER = "platform/windows/display_server_windows.cpp"
+WINDOWS_DISPLAY_SERVER_HEADER = "platform/windows/display_server_windows.h"
+# A call of ClipCursor, which confines or frees the cursor, and not of GetClipCursor, which reads the confinement.
+CLIP_CURSOR_CALL = re.compile(r"(?<!Get)ClipCursor\(")
 
 
 class Hunk(NamedTuple):
@@ -86,7 +91,7 @@ def parse(text: str) -> Dict[str, List[Hunk]]:
 class PatchSeriesTest(unittest.TestCase):
     def test_the_patches_are_numbered_in_the_order_build_sh_applies_them(self) -> None:
         names = patch_names()
-        self.assertGreaterEqual(len(names), 6)
+        self.assertGreaterEqual(len(names), 7)
         numbers = []
         for name in names:
             match = NAME.match(name)
@@ -168,6 +173,50 @@ class PlistXmlEscapingPatchTest(unittest.TestCase):
             "key = value.xml_unescape();",
             "var = PListNode::new_string(value.xml_unescape());",
         ])
+
+
+class WindowsCursorPatchTest(unittest.TestCase):
+    # On Windows a run opens a game window. Upstream Godot confines the cursor to it and moves the cursor to its center
+    # whether or not the game is in front, and keeps the confinement after the user turns away, so a game that an agent ran
+    # behind the user's own game took the user's cursor.
+    def setUp(self) -> None:
+        names = [name for name in patch_names() if name.startswith("0007-")]
+        self.assertEqual(len(names), 1)
+        self.files = parse(read_patch(names[0]))
+
+    def changed(self, sign: str) -> List[str]:
+        return [line[1:].strip() for hunk in self.files[WINDOWS_DISPLAY_SERVER] for line in hunk.lines if line.startswith(sign)]
+
+    def patched(self) -> str:
+        """The lines that each hunk leaves in the file, the hunks one after another."""
+        return "\n".join(line[1:] for hunk in self.files[WINDOWS_DISPLAY_SERVER] for line in hunk.lines if line[:1] in " +")
+
+    def test_the_patch_changes_only_the_windows_display_server(self) -> None:
+        self.assertEqual(sorted(self.files), [WINDOWS_DISPLAY_SERVER, WINDOWS_DISPLAY_SERVER_HEADER])
+
+    def test_only_the_two_helpers_confine_or_free_the_cursor(self) -> None:
+        # Upstream confines the cursor when a game grabs the mouse and after its window moves, and frees it when the game
+        # lets the mouse go, which also ended the confinement of the application in front.
+        removed = sorted(line for line in self.changed("-") if CLIP_CURSOR_CALL.search(line))
+        self.assertEqual(removed, ["ClipCursor(&clipRect);", "ClipCursor(&crect);", "ClipCursor(nullptr);"])
+        calls = [line for line in self.changed("+") if CLIP_CURSOR_CALL.search(line) and not line.startswith("//")]
+        self.assertEqual(calls, ["cursor_clipped = ClipCursor(&p_rect) && GetClipCursor(&cursor_clip);", "ClipCursor(nullptr);"])
+
+    def test_a_game_behind_other_applications_neither_confines_moves_nor_captures_the_cursor(self) -> None:
+        patched = self.patched()
+        self.assertIn("\t\tif (app_focused) {\n\t\t\t_clip_cursor(clipRect);\n\t\t}\n", patched)
+        self.assertIn("\t\t\tif (app_focused) {\n\t\t\t\tSetCursorPos(pos.x, pos.y);\n\t\t\t\tSetCapture(wd.hWnd);\n\t\t\t}\n", patched)
+        self.assertIn("\t\t\t\tif (app_focused && (mouse_mode == DisplayServerEnums::MOUSE_MODE_CAPTURED", patched)
+        # Input.warp_mouse() outside the captured mode.
+        self.assertIn("\t} else if (app_focused) {", patched)
+
+    def test_a_game_frees_only_its_own_confinement_when_it_lets_go_turns_away_or_ends(self) -> None:
+        patched = self.patched()
+        self.assertIn("\tif (cursor_clipped && GetClipCursor(&current) && EqualRect(&current, &cursor_clip)) {\n\t\tClipCursor(nullptr);\n\t}\n\tcursor_clipped = false;\n", patched)
+        self.assertIn("\t\t\tapp_focused = new_app_focused;\n\t\t\tif (!app_focused) {\n", patched)
+        # When the game shows the mouse, when the user turns to another application, and when the display server closes.
+        self.assertEqual(self.changed("+").count("_unclip_cursor();"), 3)
+        self.assertIn("\tcursors_cache.clear();\n\n\t// WASD Engine: a game that ends lets go of the cursor.\n\t_unclip_cursor();\n", patched)
 
 
 if __name__ == "__main__":

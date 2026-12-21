@@ -76,8 +76,14 @@ FWasdGameHarness::FWasdGameHarness(const TSharedRef<SWindow>& Window) : View(FWa
 {
 	// Another process shows this game, so Unreal never sees its window in front; without this it would mute the game.
 	FApp::SetHasFocusFunction([] { return true; });
+	FSlateApplication& Slate = FSlateApplication::Get();
+#if PLATFORM_MAC
+	// On Windows, Unreal without a window runs on an application that never reaches the computer's cursor.
+	Application = MakeShared<FWasdApplication>(Slate.GetPlatformApplication().ToSharedRef());
+	Slate.OverridePlatformApplication(Application);
+#endif
 	// A pointer of the game's own: it never reads, moves, or hides the computer's.
-	FSlateApplication::Get().UsePlatformCursorForCursorUser(false);
+	Slate.UsePlatformCursorForCursorUser(false);
 	// Without a screen to wait for, a game that sets no limit would draw as many frames as the computer can.
 	OwnMaxFps = GEngine->GetMaxFPS();
 	if (float Limit = 0; FParse::Value(FCommandLine::Get(), TEXT("-WasdMaxFps="), Limit) && Limit > 0 && (OwnMaxFps <= 0 || OwnMaxFps > Limit))
@@ -89,6 +95,16 @@ FWasdGameHarness::FWasdGameHarness(const TSharedRef<SWindow>& Window) : View(FWa
 
 FWasdGameHarness::~FWasdGameHarness()
 {
+#if PLATFORM_MAC
+	// Slate has shut down already unless the game had no view to show.
+	if (FSlateApplication::IsInitialized() && FSlateApplication::Get().GetPlatformApplication().Get() == Application.Get())
+	{
+		// Putting back the computer's application also hands the cursor user the computer's pointer, so the game gets its own
+		// again.
+		FSlateApplication::Get().OverridePlatformApplication(Application->Platform);
+		FSlateApplication::Get().UsePlatformCursorForCursorUser(false);
+	}
+#endif
 	Stream.Close();
 	while (Encoding->load() > 0)
 	{

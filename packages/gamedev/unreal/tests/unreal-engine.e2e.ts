@@ -1,14 +1,18 @@
 /**
  * The Unreal tools against a real Unreal Engine, as the agent calls them, on a Mac or a Windows PC: the plugin compiled
  * for that engine, a project from a template, its level changed in the windowless editor, its game played with keys and
- * code, and a C++ project compiled, streamed as to a window without the Mac's layer, crashed, and packaged. No runner of
- * CI has Unreal Engine, so the suite skips unless `WASD_UNREAL_DIR` names the folder that holds `Engine`.
+ * code, a C++ project compiled, streamed as to a window without the Mac's layer, crashed, and packaged, and on a Mac a game
+ * with Epic's CommonUI played with a gamepad, the mouse, and a click, which leaves the computer's cursor where it is. That
+ * case moves the cursor 40 points and back, and fails when the mouse moves meanwhile. No runner of CI has Unreal Engine,
+ * so the suite skips unless `WASD_UNREAL_DIR` names the folder that holds `Engine`.
  * `WASD_UNREAL_CACHE_DIR` keeps the compiled plugin and Unreal's shaders for the next run, which without it go to a
  * temporary folder; the user's own shader cache stays as it is either way. No process opens a window.
  */
+import { execFile } from 'node:child_process'
 import { access, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
+import { promisify } from 'node:util'
 import sharp from 'sharp'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { callTool, compose, text, type Composition } from './composition.ts'
@@ -53,6 +57,18 @@ static struct FCodedStart
 /** The values of the steps that returned one, in order. */
 function stepValues(played: string): (number | number[])[] {
   return [...played.matchAll(/^ {3}value (.+)$/gmu)].map(match => JSON.parse(match[1] as string) as number | number[])
+}
+
+/** Where the computer's cursor is on a Mac, in points from the top left corner of the main screen. */
+async function macCursor(): Promise<[number, number]> {
+  const script = 'ObjC.import("CoreGraphics"); var p = $.CGEventGetLocation($.CGEventCreate(null)); JSON.stringify([p.x, p.y])'
+  const { stdout } = await promisify(execFile)('osascript', ['-l', 'JavaScript', '-e', script])
+  return JSON.parse(stdout) as [number, number]
+}
+
+/** Put the computer's cursor somewhere on a Mac, as a person who moves the mouse would. */
+async function moveMacCursor([x, y]: [number, number]): Promise<void> {
+  await promisify(execFile)('osascript', ['-l', 'JavaScript', '-e', `ObjC.import("CoreGraphics"); $.CGWarpMouseCursorPosition({ x: ${x}, y: ${y} })`])
 }
 
 /** Whether a picture shows more than one color. */
@@ -267,4 +283,38 @@ describe.skipIf(engineRoot === '')('Unreal tools with a real Unreal Engine', { t
     // The next game takes the place of the earlier one, which is known as a packaged game.
     expect(await call('unreal_package', { project: 'coded', configuration: 'development' })).toBe(`Packaged the game: ${packaged}`)
   }, 2 * START_MS)
+
+  // On Windows, Unreal without a window runs on an application that has no pointer of the computer's.
+  it.skipIf(process.platform !== 'darwin')('leaves the computer\'s cursor where it is while a game with Epic\'s CommonUI is played', async () => {
+    await call('unreal_project', { name: 'Menu', template: 'blank', project: 'menu' })
+    const file = join(composition.work, 'menu/Menu.uproject')
+    const project = JSON.parse(await readFile(file, 'utf8')) as { Plugins?: unknown[] }
+    await writeFile(file, JSON.stringify({ ...project, Plugins: [...project.Plugins ?? [], { Name: 'CommonUI', Enabled: true }] }, null, '\t'))
+    const cursor = await macCursor()
+    expect(await call('unreal_play', {
+      project: 'menu',
+      steps: [
+        { label: 'menu', python: 'pc = unreal.GameplayStatics.get_player_controller(world, 0)\npc.show_mouse_cursor = True\npc.show_mouse_cursor' },
+        { label: 'gamepad', events: [{ key: 'Gamepad_FaceButton_Bottom' }], wait: 0.2 },
+        // Epic's CommonInput hands the game the computer's pointer as the player turns from the gamepad to the mouse.
+        { label: 'mouse', events: [{ x: 120, y: 110 }, { x: 320, y: 210 }, { x: 520, y: 310 }], wait: 0.2 },
+      ],
+    })).toContain('value true')
+    expect(await macCursor(), 'the cursor followed the game\'s pointer').toEqual(cursor)
+
+    // A click captures the mouse with the cursor hidden, in Unreal's high-precision mouse mode. On a Mac, the mode's end
+    // puts the computer's cursor, which CommonUI hid for the gamepad, back where Unreal last saw it.
+    const moved = cursor.map(at => Math.round(at + (at > 100 ? -40 : 40))) as [number, number]
+    await moveMacCursor(moved)
+    try {
+      await call('unreal_play', { project: 'menu', steps: [{ label: 'click', events: [{ button: 'left', x: 400, y: 300 }], wait: 0.5 }] })
+      expect(await macCursor(), 'the click put the cursor back').toEqual(moved)
+    } finally {
+      // Back where it was, unless the person moved it meanwhile.
+      if (JSON.stringify(await macCursor()) === JSON.stringify(moved)) {
+        await moveMacCursor(cursor)
+      }
+    }
+    expect(await call('unreal_stop', {})).toBe('Stopped the game.')
+  })
 })
