@@ -1,0 +1,128 @@
+diff --git a/platform/windows/display_server_windows.cpp b/platform/windows/display_server_windows.cpp
+index 6a7522b..d916442 100644
+--- a/platform/windows/display_server_windows.cpp
++++ b/platform/windows/display_server_windows.cpp
+@@ -292,13 +292,18 @@ void DisplayServerWindows::_set_mouse_mode_impl(DisplayServerEnums::MouseMode p_
+ 		clipRect.bottom -= off.y;
+ 		ClientToScreen(wd.hWnd, (POINT *)&clipRect.left);
+ 		ClientToScreen(wd.hWnd, (POINT *)&clipRect.right);
+-		ClipCursor(&clipRect);
++		// WASD Engine: a game confines, moves, and captures the cursor only while it is the application in front.
++		if (app_focused) {
++			_clip_cursor(clipRect);
++		}
+ 		if (p_mode == DisplayServerEnums::MOUSE_MODE_CAPTURED) {
+ 			center = window_get_size() / 2;
+ 			POINT pos = { (int)center.x, (int)center.y };
+ 			ClientToScreen(wd.hWnd, &pos);
+-			SetCursorPos(pos.x, pos.y);
+-			SetCapture(wd.hWnd);
++			if (app_focused) {
++				SetCursorPos(pos.x, pos.y);
++				SetCapture(wd.hWnd);
++			}
+ 
+ 			_register_raw_input_devices(window_id);
+ 
+@@ -314,7 +319,7 @@ void DisplayServerWindows::_set_mouse_mode_impl(DisplayServerEnums::MouseMode p_
+ 		if (!_has_moving_window()) {
+ 			ReleaseCapture();
+ 		}
+-		ClipCursor(nullptr);
++		_unclip_cursor();
+ 
+ 		_register_raw_input_devices(DisplayServerEnums::INVALID_WINDOW_ID);
+ 	}
+@@ -327,6 +332,22 @@ void DisplayServerWindows::_set_mouse_mode_impl(DisplayServerEnums::MouseMode p_
+ 	}
+ }
+ 
++// WASD Engine: confine the cursor, and remember the rectangle that Windows confined it to, which leaves out what lies
++// outside the screens, so that _unclip_cursor() recognizes the confinement.
++void DisplayServerWindows::_clip_cursor(const RECT &p_rect) {
++	cursor_clipped = ClipCursor(&p_rect) && GetClipCursor(&cursor_clip);
++}
++
++// WASD Engine: end the confinement of _clip_cursor(), unless another application confined the cursor since. Upstream
++// calls ClipCursor(nullptr), which also ends the confinement of the application in front, such as a game the user plays.
++void DisplayServerWindows::_unclip_cursor() {
++	RECT current;
++	if (cursor_clipped && GetClipCursor(&current) && EqualRect(&current, &cursor_clip)) {
++		ClipCursor(nullptr);
++	}
++	cursor_clipped = false;
++}
++
+ DisplayServerEnums::WindowID DisplayServerWindows::_get_focused_window_or_popup() const {
+ 	const List<DisplayServerEnums::WindowID>::Element *E = popup_list.back();
+ 	if (E) {
+@@ -1087,7 +1108,7 @@ void DisplayServerWindows::warp_mouse(const Point2i &p_position) {
+ 	if (mouse_mode == DisplayServerEnums::MOUSE_MODE_CAPTURED) {
+ 		old_x = p_position.x;
+ 		old_y = p_position.y;
+-	} else {
++	} else if (app_focused) { // WASD Engine: a game behind other applications leaves the cursor where it is.
+ 		POINT p;
+ 		p.x = p_position.x;
+ 		p.y = p_position.y;
+@@ -5863,6 +5884,10 @@ LRESULT DisplayServerWindows::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARA
+ 				break;
+ 			}
+ 			app_focused = new_app_focused;
++			if (!app_focused) {
++				// WASD Engine: let the cursor go when the user turns to another application.
++				_unclip_cursor();
++			}
+ 			if (OS::get_singleton()->get_main_loop()) {
+ 				OS::get_singleton()->get_main_loop()->notification(app_focused ? MainLoop::NOTIFICATION_APPLICATION_FOCUS_IN : MainLoop::NOTIFICATION_APPLICATION_FOCUS_OUT);
+ 			}
+@@ -6914,14 +6939,14 @@ LRESULT DisplayServerWindows::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARA
+ 				}
+ 
+ 				// Update cursor clip region after window rect has changed.
+-				if (mouse_mode == DisplayServerEnums::MOUSE_MODE_CAPTURED || mouse_mode == DisplayServerEnums::MOUSE_MODE_CONFINED || mouse_mode == DisplayServerEnums::MOUSE_MODE_CONFINED_HIDDEN) {
++				if (app_focused && (mouse_mode == DisplayServerEnums::MOUSE_MODE_CAPTURED || mouse_mode == DisplayServerEnums::MOUSE_MODE_CONFINED || mouse_mode == DisplayServerEnums::MOUSE_MODE_CONFINED_HIDDEN)) {
+ 					RECT crect;
+ 					GetClientRect(window.hWnd, &crect);
+ 					crect.right -= off.x;
+ 					crect.bottom -= off.y;
+ 					ClientToScreen(window.hWnd, (POINT *)&crect.left);
+ 					ClientToScreen(window.hWnd, (POINT *)&crect.right);
+-					ClipCursor(&crect);
++					_clip_cursor(crect);
+ 				}
+ 
+ 				if (!window.minimized && window.was_fullscreen_pre_min) {
+@@ -8684,6 +8709,9 @@ DisplayServerWindows::~DisplayServerWindows() {
+ 
+ 	cursors_cache.clear();
+ 
++	// WASD Engine: a game that ends lets go of the cursor.
++	_unclip_cursor();
++
+ 	if (has_winrt_queue) {
+ 		WinRTUtils::destroy_queue();
+ 	}
+diff --git a/platform/windows/display_server_windows.h b/platform/windows/display_server_windows.h
+index 39ccd43..bd5c366 100644
+--- a/platform/windows/display_server_windows.h
++++ b/platform/windows/display_server_windows.h
+@@ -277,6 +277,9 @@ class DisplayServerWindows : public DisplayServer {
+ 	HINSTANCE hInstance; // Holds The Instance Of The Application
+ 	String rendering_driver;
+ 	bool app_focused = false;
++	// WASD Engine: the rectangle that _clip_cursor() confined the cursor to, while cursor_clipped is true.
++	RECT cursor_clip = {};
++	bool cursor_clipped = false;
+ 	bool keep_screen_on = false;
+ 	bool get_object_received = false;
+ 	HANDLE power_request;
+@@ -517,6 +520,8 @@ class DisplayServerWindows : public DisplayServer {
+ 	void _update_real_mouse_position(DisplayServerEnums::WindowID p_window);
+ 
+ 	void _set_mouse_mode_impl(DisplayServerEnums::MouseMode p_mode);
++	void _clip_cursor(const RECT &p_rect);
++	void _unclip_cursor();
+ 	DisplayServerEnums::WindowID _get_focused_window_or_popup() const;
+ 	void _register_raw_input_devices(DisplayServerEnums::WindowID p_target_window);
+ 	bool _has_moving_window() const;
