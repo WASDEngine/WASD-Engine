@@ -355,6 +355,8 @@ function issueTemplate(file: string): Record<string, unknown> {
 
 const baseGateway = forkLayer('@deepseek-ai/dsh-base')
 const minimalGateway = forkLayer('@deepseek-ai/dsh-sdk-minimal')
+/** The longest the WASDEngine service keeps an uploaded image, the lifetime the DeepSeek provider rows ask for. */
+const SERVICE_FILE_SECONDS = 23 * 3600
 const allPatches = Object.keys(FORK_PATCHES).flatMap(forkLayer)
 const rowPatches = allPatches.filter(patch => patch.insert === undefined)
 
@@ -489,12 +491,15 @@ describe('WASDEngine overlay', () => {
     expect(manifest(webAppDir).dependencies?.[GAME_MCP_UI.name]).toBe('workspace:*')
   })
 
-  it('mounts the set-up of the tools from a web-app dependency, in the background in the Desktop profile alone, with the title the plugin lists show, and the Plugins page may switch it off', () => {
+  it('mounts the set-up of the tools from a web-app dependency, in the background in the Desktop profile alone, deleting the data of the removed GIMP and SuperCollider tools, with the title the plugin lists show, and the Plugins page may switch it off', () => {
     const entry = forkLayer('@deepseek-ai/dsh-web-app').flatMap(patch => patch.insert ?? []).find(row => row.id === TOOL_SETUP.id)
     expect(entry?.name).toBe(TOOL_SETUP.name)
     expect(entry?.disabled).toBeUndefined()
-    expect(Object.keys(configOf(entry))).toEqual(['background'])
+    expect(Object.keys(configOf(entry))).toEqual(['background', 'removedToolData'])
     expect(expression(configOf(entry).background, 'game-tool-setup.background')).toBe("ctx.get('profileContext')?.name === 'desktop'")
+    const removed = configOf(entry).removedToolData
+    expect(Array.isArray(removed) ? removed.map((folder, index) => expression(folder, `game-tool-setup.removedToolData[${String(index)}]`)) : removed)
+      .toEqual(["dshHomePath('gimp')", "dshHomePath('supercollider')"])
     expect(manifest(webAppDir).dependencies?.[TOOL_SETUP.name]).toBe('workspace:*')
     expect(PROTECTED_PLUGINS.has(TOOL_SETUP.name)).toBe(false)
     const meta = readPluginMeta(TOOL_SETUP.name, pathToFileURL(join(webAppDir, 'package.json')).href)
@@ -749,6 +754,13 @@ describe.each([...profiles.keys()])('%s profile', (name) => {
     }
     if (mounts('llm-deepseek-account')) {
       expect(expression(configOf(row(fork.rows, 'llm-deepseek-account')).baseURL, 'llm-deepseek-account.baseURL')).toBe(api)
+    }
+  })
+
+  it('asks for files that live as long as the WASDEngine service keeps an image on every DeepSeek provider row it mounts', () => {
+    expect(configOf(row(fork.rows, 'llm-deepseek')).fileExpiresAfterSeconds).toBe(SERVICE_FILE_SECONDS)
+    if (mounts('llm-deepseek-account')) {
+      expect(configOf(row(fork.rows, 'llm-deepseek-account')).fileExpiresAfterSeconds).toBe(SERVICE_FILE_SECONDS)
     }
   })
 
@@ -1025,7 +1037,10 @@ describe('gamedev preset', () => {
       + 'or `ambientcg_*`, or an add-on\'s assets with `game_addons`; otherwise generate 2D art, UI pieces, and tiling textures with `image_generate` instead of drawing '
       + 'them yourself (a whole set, such as every icon, in one call, with `transparent`, `width`, and `height` for sprites and UI pieces), and voices, effects, '
       + 'and music with `elevenlabs_*`.')
-    expect(skill).toContain('with a short Python script that uses Pillow, which the Python of `load_workspace_dependencies` has.')
+    // Only the Desktop profile mounts load_workspace_dependencies, and the skill loads in the Web profile too.
+    expect(skill).toContain('with a short Python script that uses Pillow: run it with the Python of `load_workspace_dependencies` when you have that tool, '
+      + 'and otherwise with the project\'s or user\'s Python, such as `python3` on PATH, once you checked that it imports Pillow. '
+      + 'When it does not, tell the user to install Pillow, and install nothing into a global environment without their agreement.')
   })
 
   it('has the persona and godot-web release and export a game as it is, and report what a check found instead of changing the game', () => {

@@ -101,7 +101,7 @@ void FWasdEditorHarness::Tick(const double Now)
 			{
 				const TSharedRef<FJsonObject> Fields = MakeShared<FJsonObject>();
 				Fields->SetStringField(TEXT("value"), Result.GetValue());
-				Answer(Call.Id, Fields);
+				Answer(Call.Id, Fields, TEXT("The tool ran: ask it for less, such as a part of what it returns, or have a tool write it to a file."));
 			}
 			Calls.RemoveAt(0);
 		}

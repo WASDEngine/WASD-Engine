@@ -70,6 +70,7 @@ function host(...answers: readonly (DownloadHost['fetch'])[]): DownloadHost & { 
   }
 }
 
+/** An answer with the whole of `body`, which does not state its length, as one that the connection's close delimits. */
 const answer = (body: BodyInit | null, status = 200): DownloadHost['fetch'] => () => Promise.resolve(new Response(body, { status }))
 const unreachable: DownloadHost['fetch'] = () => Promise.reject(new TypeError('fetch failed', {
   cause: Object.assign(new Error('getaddrinfo ENOTFOUND example.test'), { code: 'ENOTFOUND' }),
@@ -279,6 +280,14 @@ describe('downloadKept', () => {
   const rest = (from: number, data = WHOLE): DownloadHost['fetch'] => () => Promise.resolve(new Response(data.slice(from), {
     status: 206, headers: { 'content-range': `bytes ${from}-${data.length - 1}/${data.length}` },
   }))
+  /** The bytes of the file from one position to another, as a server that limits the size of its answers sends them. */
+  const capped = (from: number, to: number): DownloadHost['fetch'] => () => Promise.resolve(new Response(WHOLE.slice(from, to), {
+    status: 206, headers: { 'content-range': `bytes ${from}-${to - 1}/${WHOLE.length}` },
+  }))
+  /** The whole of a file that has `data`, as a server that states the file's length answers. */
+  const stated = (data: string): DownloadHost['fetch'] => () => Promise.resolve(new Response(data, {
+    headers: { 'content-length': String(data.length) },
+  }))
   /** Sends `data`, and the connection breaks once the file holds it; with a position, as the part of the file from there. */
   const cut = (data: string, from?: number): DownloadHost['fetch'] => () => {
     let sent = false
@@ -406,6 +415,40 @@ describe('downloadKept', () => {
     expect(await readFile(`${file}.${String(process.pid)}.part`, 'utf8')).toBe('whole')
   })
 
+  it.each<[string, DownloadHost['fetch'], string]>([
+    ['an answer that ends early', answer('whole'), `Downloading the file from ${URL_} ended after 5 of its 10 bytes.`],
+    [
+      'a part that does not say where it starts', answer(' file', 206),
+      `Downloading the file from ${URL_} failed: the server sent a part without saying where it starts.`,
+    ],
+  ])('reports %s after two attempts in a row without a new byte, and keeps what arrived', async (_case, failing, message) => {
+    const { folder, file } = await target()
+    const { outcome, ranges, waits } = await fetched(file, [cut('whole'), failing, failing])
+    expect(outcome).toEqual(new FetchError(message))
+    expect(ranges).toEqual([undefined, 'bytes=5-', 'bytes=5-'])
+    expect(waits).toEqual([1000, 1000])
+    expect(await readdir(folder)).toEqual([part()])
+    expect(await readFile(join(folder, part()), 'utf8')).toBe('whole')
+  })
+
+  it('keeps what answers that end early bring, and asks for the rest', async () => {
+    const { folder, file } = await target()
+    // A whole file whose answer does not state its length, and a part that the server limits.
+    expect(await fetched(file, [answer('whole'), capped(5, 7), rest(7)])).toEqual({
+      outcome: undefined, received: [0, 5, 5, 7, 7, 10], ranges: [undefined, 'bytes=5-', 'bytes=7-'], waits: [1000, 1000],
+    })
+    expect(await readFile(file, 'utf8')).toBe(WHOLE)
+    expect(await readdir(folder)).toEqual(['file'])
+  })
+
+  it('keeps its part when a part that the server sends does not say where it starts, and asks again', async () => {
+    const { file } = await target('whole')
+    expect(await fetched(file, [answer(' file', 206), rest(5)])).toEqual({
+      outcome: undefined, received: [5, 10], ranges: ['bytes=5-', 'bytes=5-'], waits: [1000],
+    })
+    expect(await readFile(file, 'utf8')).toBe(WHOLE)
+  })
+
   it('reports at once what another request would meet again, and keeps what arrived', async () => {
     const { file } = await target('whole')
     const { outcome, ranges } = await fetched(file, [answer('gone', 404)])
@@ -429,7 +472,7 @@ describe('downloadKept', () => {
     ['longer than the file', 'whole file and more', [], [undefined]],
     ['that the server does not continue', 'whole', [answer(null, 416)], ['bytes=5-', undefined]],
     ['that the server continues elsewhere', 'whole', [rest(4)], ['bytes=5-', undefined]],
-    ['whose rest does not say where it starts', 'whole', [answer(' file', 206)], ['bytes=5-', undefined]],
+    ['whose rest ends a shorter file', 'whole', [rest(5, 'whole fi')], ['bytes=5-', undefined]],
     ['whose rest is too long', 'whole', [rest(5, 'whole file and more')], ['bytes=5-', undefined]],
   ])('starts over once from the first byte after a kept part %s', async (_case, kept, first, ranges) => {
     const repaired = await target(kept)
@@ -443,13 +486,13 @@ describe('downloadKept', () => {
     expect(await readdir(damaged.folder)).toEqual([])
   })
 
-  it.each([
-    ['is larger', 'whole file and more', `The file from ${URL_} is larger than the 10 bytes it must have.`],
-    ['is smaller', 'whole', `The file from ${URL_} has 5 bytes instead of 10.`],
-    ['has other bytes', 'whale file', `The file from ${URL_} does not have the SHA-256 that it must have.`],
+  it.each<[string, DownloadHost['fetch'], string]>([
+    ['is larger', answer('whole file and more'), `The file from ${URL_} is larger than the 10 bytes it must have.`],
+    ['states that it is smaller', stated('whole'), `The file from ${URL_} has 5 bytes instead of 10.`],
+    ['has other bytes', answer('whale file'), `The file from ${URL_} does not have the SHA-256 that it must have.`],
   ])('refuses a file that one answer brought and that %s than declared, and keeps nothing of it', async (_case, sent, message) => {
     const { folder, file } = await target()
-    const { outcome, ranges } = await fetched(file, [answer(sent)])
+    const { outcome, ranges } = await fetched(file, [sent])
     expect(outcome).toEqual(new DamageError(message))
     expect(ranges).toEqual([undefined])
     expect(await readdir(folder)).toEqual([])

@@ -58,7 +58,7 @@ fork 的 patch 文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasde
 | `maxEditors` | `2` | 同时运行的无窗口编辑器的最大数量；每个占用数 GB 内存 |
 | `buildTimeoutMs` | `3600000` | 编译 WASD Engine 的插件或项目 C++ 代码的期限，以及解压 WASD Engine 构建版本的一个归档的期限 |
 | `packageTimeoutMs` | `7200000` | 打包游戏的期限 |
-| `checkIntervalMs` | `5000` | 两次查找用户安装的 Unreal Engine、Xcode 或 Visual Studio 之间的时间 |
+| `checkIntervalMs` | `5000` | 两次查找用户安装的 Unreal Engine、Xcode 或 Visual Studio 之间的时间，以及自己的构建版本清单读取失败后到下一次读取的时间 |
 | `outputBytes` | `8388608` | 进程的每个输出流保留的字节数 |
 
 游戏运行的限制，例如同时运行多少个以及启动所需的内存，由 [`godot` 行](../godot/README.zh.md#use-this-package)决定。
@@ -72,7 +72,7 @@ Unreal 在搭载 Apple 芯片且运行 macOS 14 或更高版本的 Mac，以及�
 - **Xcode**：在 Mac 上从 App Store 安装，并打开一次以接受它的许可条款。Unreal 用它编译代码和着色器；只有 Apple 的命令行工具是不够的。Unreal Engine 5.9 接受 Xcode 15.2 至 27.9。
 - **[Visual Studio](https://visualstudio.microsoft.com/downloads/) 2026，或 17.14 及更高版本的 2022**：在 Windows 上安装，并带有工作负载“Desktop development with C++”“Game development with C++”和“.NET desktop development”。Visual Studio 2026 还需要单个组件“MSVC Build Tools v14.50 for x64/x86”：它的工作负载附带的是最新的编译器，而 Unreal Engine 5.9 面向 14.50，并拒绝 14.51。免费的 Community 版就够用。插件查找带有 C++ 编译器的 Visual Studio；缺少其他部分的构建会失败，并写明需要添加什么。
 
-用户选择 Unreal 后，插件每隔 `checkIntervalMs` 查找这两样东西，随后为该引擎的构建把自己的插件编译到 `<dataRoot>/plugin/<build>-<hash>/`，在 Apple M5 Max 上约 20 秒；如果 Xcode 缺少 Apple 的 Metal 编译器，会先下载它。Unreal Engine 或 WASD Engine 的插件更新后会重新编译。每次编译会先删除该文件夹旁边超过一天的内容，例如为早先的引擎编译的插件；较新的文件夹会保留，因为另一个 Host 可能正在使用它们，或仍在其中编译。除了 Unreal 自己的工具写入的文件之外，引擎的文件夹没有任何改变，项目中也没有任何内容引用 WASD Engine。
+用户选择 Unreal 后，插件每隔 `checkIntervalMs` 查找这两样东西，随后为该引擎的构建把自己的插件编译到 `<dataRoot>/plugin/<build>-<hash>/`，在 Apple M5 Max 上约 20 秒；如果 Xcode 缺少 Apple 的 Metal 编译器，会先下载它。Unreal Engine 或 WASD Engine 的插件更新后会重新编译。每次编译会先删除该文件夹旁边一天内没有任何 Host 使用过的内容，例如为早先的引擎编译的插件；每次运行都会把所用的插件标记为已使用，因此另一个 Host 正在运行的插件会保留，它仍在其中编译的文件夹也会保留。除了 Unreal 自己的工具写入的文件之外，引擎的文件夹没有任何改变，项目中也没有任何内容引用 WASD Engine。
 
 <a id="own-build"></a>
 
@@ -177,7 +177,7 @@ provider `unreal` 通过 [WASD Engine 的 MCP 服务器](../game-mcp/README.zh.m
 
 在游戏中，C++ 部分回应 `input`、`wait`、`step`、`pause`、`resume`、`screenshot`、`stream`、`pace`、`cancel`、`eval` 和 `quit`，并像 Godot runner 一样计算帧数、游戏时间和时限。在 Mac 上，它把游戏绘制到桌面应用的窗口无需复制即可显示的 surface 中，所用的 macOS layer 与 Godot 游戏相同；在 Windows 上，它绘制到自己的纹理中。对不显示 layer 的每个窗口，它发送从显卡读回并编码的帧。它通过 Unreal 的界面框架 Slate 按键并移动游戏自己的指针，因此从不读取或移动电脑的指针。在 Mac 上，Unreal 自己的平台应用程序仍会触及电脑的指针。Epic 的 CommonInput 把这个指针交给游戏后（每当玩家从手柄转向鼠标，它都会这样做），Unreal 会让它随游戏的指针移动，并把它限制在游戏中；CommonUI 或游戏隐藏它之后，每当游戏放开捕获的鼠标，Unreal 都会把它放回自己最后看到它的位置，即使另一个程序在前台也是如此。因此插件给 Slate 一个自己的平台应用程序，它把指针和捕获鼠标时的高精度鼠标模式留在游戏内，并把其他所有调用转交给 Unreal 的平台应用程序。在 Windows 上，它向系统请求全速运行和精确的计时器，因为 Windows 只向用户看得见或听得到的程序保证这些。`eval` 运行 Python，或像玩家输入那样运行控制台命令，因此也能用到作弊命令以及玩家的对象标记为 `Exec` 的函数。在编辑器中，它回应 `tools`、`tool`、`eval` 和 `quit`：前两个转到 Unreal 的 toolset registry，即 Epic 自己的 agent 支持所用的工具列表。
 
-使用 WASD Engine 自己的构建版本时，每个进程的 `DEVELOPER_DIR` 都指向构建版本中替代 Xcode 的程序之一，见 [`BUILD.md`](../../../wasdengine/unreal/BUILD.md#the-build)。每个游戏和编辑器都以 `-AgentMode` 启动，它使 Unreal 不打开窗口、对话框、启动画面、Dock 图标或任务栏条目；还带有 `-stdout`，它把日志输出到 stdout。插件从中读取 C++ 部分无法发送的错误，例如带有原因和调用栈的崩溃，以及失败时引用的内容。C++ 部分的一个小模块在项目的代码之前加载，并选用 Unreal 为没有窗口的程序准备的错误设备：通常的错误设备在崩溃后会反复显示鼠标指针，直到它可见，而在 Mac 上，只要另一个程序隐藏着指针，这就永远不会结束；在 Windows 上，它还会把错误复制到剪贴板。Unreal 的构建工具启动的程序（例如为打包烘焙游戏的编辑器）通过环境变量继承该模式，因此也不显示对话框。工具和“游戏”标签页显示的日志包含蓝图与 Python 的输出、项目自己的 C++ 代码声明的类别，以及引擎的错误和警告，但不含关于编辑器自身功能、加载耗时的警告，也不含关于声音设备采样率的警告：在 Mac 上每次启动都会报告无法读取它，而声音正常播放。C++ 代码中失败的检查是一条带有调用栈的记录。
+使用 WASD Engine 自己的构建版本时，每个进程的 `DEVELOPER_DIR` 都指向构建版本中替代 Xcode 的程序之一，见 [`BUILD.md`](../../../wasdengine/unreal/BUILD.md#the-build)。每个游戏和编辑器都以 `-AgentMode` 启动，它使 Unreal 不打开窗口、对话框、启动画面、Dock 图标或任务栏条目；还带有 `-stdout`，它把日志输出到 stdout。插件从中读取 C++ 部分无法发送的错误，例如带有原因和调用栈的崩溃，以及失败时引用的内容。C++ 部分的一个小模块在项目的代码之前加载，并选用 Unreal 为没有窗口的程序准备的错误设备：通常的错误设备在崩溃后会反复显示鼠标指针，直到它可见，而在 Mac 上，只要另一个程序隐藏着指针，这就永远不会结束；在 Windows 上，它还会把错误复制到剪贴板。Unreal 的构建工具启动的程序（例如为打包烘焙游戏的编辑器）通过环境变量继承该模式，因此也不显示对话框。工具和“游戏”标签页显示的日志包含蓝图的输出、`LogTemp`、项目自己的 C++ 代码声明的类别，以及引擎的错误和警告（包括 Python 的），但不含关于编辑器自身功能、加载耗时的警告，也不含关于声音设备采样率的警告：在 Mac 上每次启动都会报告无法读取它，而声音正常播放。C++ 代码中失败的检查是一条带有调用栈的记录。
 
 | 文件 | 作用 |
 |---|---|

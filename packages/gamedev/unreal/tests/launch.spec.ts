@@ -2,7 +2,7 @@ import { rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import type { OwnBuild } from '../src/engine.ts'
-import { editorArgv, gameLaunch, UNREAL_ENV, unrealEnv, type GameStart } from '../src/launch.ts'
+import { editorArgv, gameLaunch, UNREAL_ENV, unrealEnv, windowCommand, type GameStart } from '../src/launch.ts'
 import { gameFiles, readProject, type FilesOnDisk } from '../src/project.ts'
 import { fakePlatform, type FakeSystem } from './fake-unreal.ts'
 import { going, scratch, writeFiles } from './scratch.ts'
@@ -65,6 +65,50 @@ describe('the commands that start Unreal', () => {
 
   it('starts no game with an argument that opens a window, whoever asks for it', () => {
     expect(() => gameLaunch({ ...START, args: ['-x', '-log'] }, compiled)).toThrow('args may not hold -log: it opens a window, and Unreal runs without one.')
+  })
+
+  it('refuses a console command that opens a window wherever Unreal finds -ExecCmds= in the arguments', () => {
+    const start = (args: readonly string[]) => () => gameLaunch({ ...START, args }, compiled)
+    for (const [args, refused] of [
+      // After any character but a letter or a digit: DumpGPU shows its folder in Finder or Explorer, help opens a browser on Windows.
+      [['-Name=ExecCmds=dumpgpu'], 'dumpgpu'], [['-Name=ExecCmds=help'], 'help'], [['-name=eXeCcMdS=DumpGPU'], 'DumpGPU'],
+      [['-Name=ExecCmds="stat,help"'], 'help'],
+      // A Mac quotes an argument with a space from after its first =, which leaves the option outside the quotation marks.
+      [['x -ExecCmds=dumpgpu'], 'dumpgpu'], [['x -ExecCmds=stat fps,help'], 'help'],
+      // Unreal reads on after each value, and a value that is missing in its argument is the next argument.
+      [['-ExecCmds="stat"ExecCmds=dumpgpu'], 'dumpgpu'], [['-ExecCmds=', 'dumpgpu'], 'dumpgpu'],
+      // Quotation marks pair up across arguments, and a Mac reads $ as one.
+      [['-a="', '-Name="ExecCmds=dumpgpu'], 'dumpgpu'], [['-Name="x$ExecCmds=help'], 'help'],
+      // Unreal runs a command also with more after its name.
+      [['-ExecCmds=DumpGPU/'], 'DumpGPU/'], [['-Name=ExecCmds=help@x'], 'help@x'],
+    ] as const) {
+      expect(start(args)).toThrow(`args may not hold ${refused}: it opens a window, and Unreal runs without one.`)
+    }
+    for (const args of [
+      ['-Name=ExecCmds'], ['-ExecCmds', 'help'], ['-Name=xExecCmds=help'], ['-Name="ExecCmds=dumpgpu"'], ['-Name=a -ExecCmds=help'],
+      ['-ExecCmds=stat fps,ke * Help'],
+    ]) {
+      expect(start(args)).not.toThrow()
+    }
+  })
+
+  it('refuses arguments that leave a quotation mark open, which would hide the options that -AgentMode adds after them', () => {
+    const start = (args: readonly string[]) => () => gameLaunch({ ...START, args }, compiled)
+    // Also beside the quotation marks that Unreal puts around an argument with a space, and with a $ on a Mac.
+    for (const args of [['"'], ['-a="b"', '-c="'], ['-LogCmds="LogTemp Verbose'], ['-Price=$5'], ['-a=$b c'], ['-a="$"']]) {
+      expect(start(args)).toThrow('args may not leave a quotation mark open, and on a Mac Unreal reads each $ as one: Unreal would read the options that '
+        + 'follow args, which keep it without a window, as a part of them.')
+    }
+    for (const args of [['-a="b', 'c"'], ['-LogCmds="LogTemp Verbose"'], ['-Price=$5$']]) expect(start(args)).not.toThrow()
+  })
+
+  it('finds a console command that opens a window also with more after its name', () => {
+    for (const [commands, name] of [
+      ['DumpGPU/', 'DumpGPU/'], ['stat fps|help@x', 'help@x'], ['dumpgpu_frames 2', 'dumpgpu_frames'], ['LiveCoding.Compile', 'LiveCoding.Compile'],
+    ] as const) {
+      expect(windowCommand(commands)).toBe(name)
+    }
+    for (const commands of ['helpme', 'stat help', 'r.DumpGPU.Explore 0', 'ke * Help']) expect(windowCommand(commands)).toBeUndefined()
   })
 
   it('starts the same game and editor on Windows, with the programs of that system', () => {

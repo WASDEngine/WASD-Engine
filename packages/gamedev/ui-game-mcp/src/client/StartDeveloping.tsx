@@ -1,7 +1,8 @@
 /**
  * Start developing's dialog, which a game project's tile opens while the project's folder holds no game yet
  * (`ProjectButtons.tsx`): it writes the start of a prompt for the user's agent. Another plugin adds the choice of the
- * game's engine (`game-mcp.start.engine`), which starts as the engine that the user picked when they created the project.
+ * game's engine (`game-mcp.start.engine`), which starts as the engine that the user picked when they created the project,
+ * and which the prompt names as the choice shows it.
  * Quick start offers the game's basics as pictures, a dimension, then the cameras and art styles that the dimension
  * suits, and Advanced leaves the rest of the game to the user. The prompt shows under the choices as they change and
  * ends mid-sentence, where the user goes on in the agent after pasting it; the dialog says so beside the prompt and in
@@ -115,7 +116,7 @@ export interface StartDialogProps extends Pick<PromptFooterProps, 'agent' | 'cop
   readonly open: boolean
   /** The project whose game the prompt starts. */
   readonly project: DevelopProject
-  /** Id of the engine that the user picked for the project, if any. */
+  /** Id of the engine that the project keeps, which the user picked for it, if any. */
   readonly engine: string | undefined
   /** Render the choice of the game's engine, the entry of `game-mcp.start.engine`. */
   readonly engineChoice: (owner: StartEngineOwner) => ReactNode
@@ -124,14 +125,19 @@ export interface StartDialogProps extends Pick<PromptFooterProps, 'agent' | 'cop
 }
 
 /**
- * Render Start developing's dialog. Its choices last while the tile shows, so a dialog opened again keeps them.
+ * Render Start developing's dialog. Its choices last while the tile shows, so a dialog opened again keeps them. The
+ * engine that the user picks shows in the choice and the prompt at once, until the dialog closes or the project's saved
+ * engine matches it, after which a later change of the saved engine shows too.
  * @param props - whether it shows, its close, the project with its engine, the choice of the engine, the agent's name,
  *   the clipboard, and copy.
  * @returns the dialog while it shows, else nothing.
  */
-export function StartDialog({ open, onClose, project, engine, engineChoice, reread, agent, copyText, t }: StartDialogProps) {
+export function StartDialog({ open, onClose, project, engine: saved, engineChoice, reread, agent, copyText, t }: StartDialogProps) {
   const [mode, setMode] = useState<'quick' | 'advanced'>('quick')
   const [choice, setChoice] = useState<StartChoice>({})
+  const [picked, setPicked] = useState<string>()
+  if (picked !== undefined && (!open || picked === saved)) setPicked(undefined)
+  const engine = picked ?? saved
   const pictures = useRef<readonly HTMLImageElement[]>([])
   const id = useId()
   // Every choice's picture loads as the dialog opens, so the cards of a newly chosen dimension show theirs at once. The
@@ -155,7 +161,7 @@ export function StartDialog({ open, onClose, project, engine, engineChoice, rere
     description={t('start.description', { agent })}
     footer={<PromptFooter prompt={prompt} agent={agent} copyText={copyText} onClose={onClose} t={t} />}
   >
-    <div className={css.engine}>{open && engineChoice({ projectDir: project.projectDir, engine, reread })}</div>
+    <div className={css.engine}>{open && engineChoice({ projectDir: project.projectDir, engine, show: setPicked, reread })}</div>
     <SegmentedTabs items={tabs} value={mode} onChange={setMode} label={t('start.tabs')} size="sm" className={css.tabs} />
     {mode === 'quick'
       ? <div role="tabpanel" id={tabs[0].panelId} aria-labelledby={tabs[0].id} className={css.panel}>

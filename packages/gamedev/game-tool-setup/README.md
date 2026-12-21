@@ -34,6 +34,9 @@ The fork patch file [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasdeng
   name: '@deepseek-ai/dsh-game-tool-setup'
   config:
     background: !!js "ctx.get('profileContext')?.name === 'desktop'"
+    removedToolData:
+      - !!js dshHomePath('gimp')
+      - !!js dshHomePath('supercollider')
 ```
 
 | Option | Default | Meaning |
@@ -41,8 +44,9 @@ The fork patch file [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasdeng
 | `background` | `false` | Whether missing tools install by themselves once a window follows the set-up. Otherwise each one installs when an agent's call needs it, and the window shows only what installs. |
 | `retryInitialMs` | `60000` | Milliseconds before a failed tool is tried again. The wait doubles after each further failure. |
 | `retryMaxMs` | `3600000` | The longest of these waits, at least `retryInitialMs`. |
+| `removedToolData` | `[]` | Data folders of tools that WASD Engine no longer has, which every start deletes in the background, as [Data of removed tools](#data-of-removed-tools) describes. A folder that is not absolute, or a root, stops the plugin's start. |
 
-The plugin needs `typert`. Turning its row off leaves the tools as they are with `background` off: each installs when a call needs it, and the window says nothing about it.
+The plugin needs `typert`. Turning its row off leaves the tools as they are with `background` off: each installs when a call needs it, and the window says nothing about it. The data folders of removed tools then stay.
 
 <a id="the-tools"></a>
 ### The tools
@@ -98,6 +102,11 @@ An `unsupported` view leaves the tool out, as for an engine that the user did no
 
 Both are the owner's alone: LiveShare viewers cannot call them, so they see none of this.
 
+<a id="data-of-removed-tools"></a>
+### Data of removed tools
+
+Releases up to 1.2.3 had tools for GIMP and SuperCollider, which kept their files in `gimp` and `supercollider` in WASD Engine's data folder, `~/.wasdengine` unless `DSH_HOME` moves it: worker scripts, their workers' folders, GIMP's profile, and on Windows the GIMP runtime that the app unpacked there, of hundreds of megabytes. At every start the plugin deletes the folders of `removedToolData` one after another in the background; the start does not wait for it, and nothing is shown or logged. Each folder first moves to `.<name>.removed` beside it, and goes from there. It stays until a later start while a server process of an earlier release may use it, which its folder `workers/<process id>` of a running process shows, and while the system refuses to move it, as Windows does while a program runs from it. What a deletion that was cut short left in `.<name>.removed` goes at the next start. The plugin's stop ends the clean-up before its next folder, and waits for a deletion that runs. A link in a folder goes without what it points to, and nothing outside the listed folders and their `.<name>.removed` changes: SuperCollider's own folder of the user, such as `%LOCALAPPDATA%\SuperCollider` on Windows, stays, and so does a data folder that the user's own configuration moved elsewhere.
+
 -----
 
 <a id="understand-the-implementation"></a>
@@ -116,6 +125,7 @@ The browser half follows the Host while something reads the set-up, as the Sideb
 | [`src/lane.ts`](src/lane.ts) | Tools that install one after another, and the waits after a failure |
 | [`src/tool.ts`](src/tool.ts) | One tool, and how the window shows its installation |
 | [`src/installation.ts`](src/installation.ts) | The `Installation` that a tool's plugin hands over, also the entry `/installation` |
+| [`src/removed-tools.ts`](src/removed-tools.ts) | The deletion of the data folders of removed tools |
 | [`src/types.ts`](src/types.ts) | Wire types of the tools and how far they are |
 | [`src/client/mount.ts`](src/client/mount.ts) | The Remote's mount and the three registrations |
 | [`src/client/model.ts`](src/client/model.ts) | The follow stream, and how long the window says that the tools are ready |

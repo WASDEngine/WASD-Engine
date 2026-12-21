@@ -1516,8 +1516,8 @@ function failureView(error: unknown): SyncView {
   if (error instanceof SyncError && error.code === 'no-space') return { state: 'error', error: 'no-space' }
   if (error instanceof AccountApiError) {
     if (error.status === 401) return { state: 'signed-out' }
-    // The site asked for fewer requests; the next pass goes on with the upload.
-    if (error.status === 429) return { state: 'uploading' }
+    // The site or storage asked for fewer requests: the backup waits, then tries again, and is not uploading meanwhile.
+    if (error.status === 429) return { state: 'error', error: 'rate-limited' }
     let code: SyncErrorCode = 'refused'
     if (error.code === 'storage_full') code = 'storage-full'
     else if (error.status === 0 && error.code === 'network') code = 'offline'

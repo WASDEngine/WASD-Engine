@@ -5,6 +5,7 @@
  */
 import type { GameEngineView } from '@deepseek-ai/dsh-game-engines/types'
 import type { GodotRuntimeView } from '@deepseek-ai/dsh-godot'
+import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { statusMessage, type UnrealStatus } from './installation.ts'
 import { EPIC_TERMS } from './own-build.ts'
 
@@ -30,6 +31,8 @@ export function engineView(status: UnrealStatus, version: string): GameEngineVie
     }
     case 'failed': return { ...view, state: 'failed', message: status.message }
     case 'unsupported': return { ...view, state: 'unsupported' }
+    /* v8 ignore next -- closed UnrealStatus union exhaustiveness guard */
+    default: return assertNever(status, 'UnrealStatus')
   }
 }
 

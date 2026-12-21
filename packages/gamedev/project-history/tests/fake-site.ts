@@ -12,8 +12,9 @@
  * `uploadsWait` has not settled, and answers 503 to it while `storageFails`, the site holds back its answers while
  * `answersWait` has not settled, completing a pack checks only its size, as the site, which never reads a pack, does,
  * version lists answer at most 200 newest first and go on before a time and, among versions of that time, before an id,
- * storage refuses the downloads `refusedDownloads` counts as an expired link is refused, a read-only copy of a project
- * is answered only while `copiesAllowed`, and errors carry the site's
+ * storage refuses the downloads `refusedDownloads` counts as an expired link is refused, the site answers a request for
+ * a pack's upload with 429 while `throttlesPacks`, as it answers an account that asked for too many in a minute, a
+ * read-only copy of a project is answered only while `copiesAllowed`, and errors carry the site's
  * `{ type: 'error', error: { type, code, message } }` fields.
  */
 import { createHash } from 'node:crypto'
@@ -79,6 +80,8 @@ export class FakeSite {
    * WASD Engine 1.2.3, which sent `Content-MD5`.
    */
   refusesUploads = false
+  /** Whether the site answers 429 to a request for a pack's upload, as to an account that asked for too many in a minute. */
+  throttlesPacks = false
   readonly projects = new Map<string, ProjectRecord>()
   readonly devices = new Map<string, { name: string; platform: string }>()
   readonly storage = new Map<string, Uint8Array<ArrayBuffer>>()
@@ -221,6 +224,7 @@ export class FakeSite {
       return error(409, 'project_trashed', 'This project is in the trash.')
     }
     if (resource === 'packs' && method === 'POST' && item === undefined) {
+      if (this.throttlesPacks) return error(429, 'rate_limit_error', 'This account uploaded packs too often. Wait a minute, then try again.')
       const sha256 = String(body?.sha256)
       const bytes = Number(body?.bytes)
       if (bytes > this.maxPackBytes) return error(400, 'invalid_request_error', `bytes must be the pack's size, from 1 to ${String(this.maxPackBytes)}.`)

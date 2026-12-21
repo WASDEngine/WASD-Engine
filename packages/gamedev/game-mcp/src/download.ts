@@ -118,9 +118,13 @@ type Attempt<T> = { readonly value: T } | {
   readonly status?: number
 }
 
-/** Request a URL once, with the stall limit of {@link download}. */
+/**
+ * Request a URL once, with the stall limit of {@link download}; `receive` throws what `interrupted` makes for a failure
+ * of the answer that another attempt may not meet.
+ */
 async function attemptOnce<T>(
-  host: DownloadHost, request: DownloadRequest, signal: AbortSignal, receive: (transfer: Transfer) => Promise<T>,
+  host: DownloadHost, request: DownloadRequest, signal: AbortSignal,
+  receive: (transfer: Transfer, interrupted: (message: string) => Error) => Promise<T>,
 ): Promise<Attempt<T>> {
   const { what, url } = request
   // The failures that another attempt may not meet.
@@ -153,7 +157,7 @@ async function attemptOnce<T>(
       throw status >= 500 || status === 408 || status === 429 ? interrupted(message) : request.failed(message)
     }
     const chunks = arriving(response.body, arrived, error => interrupted(`Downloading ${what} from ${url} broke off: ${fetchFailureText(error)}`, error))
-    return { value: await receive({ response, chunks, signal: ended }) }
+    return { value: await receive({ response, chunks, signal: ended }, interrupted) }
   } catch (error) {
     // What a signal ended reports only that it was aborted; the signal's reason says why.
     const failure: unknown = ended.aborted ? ended.reason : error
@@ -369,9 +373,18 @@ async function keptPart(partial: string): Promise<Arrived> {
   return part
 }
 
-/** Where in the file the bytes of an answer start: 0 from a server that sends the whole file, and NaN when a part does not say. */
-function firstByte({ status, headers }: Response): number {
-  return status === 206 ? Number(/^bytes (\d+)-/u.exec(headers.get('content-range') ?? '')?.[1]) : 0
+/**
+ * Where in the file the bytes of an answer start, and the size of the server's file where the answer states it: a part's
+ * Content-Range, or a whole file's Content-Length. The start is 0 from a server that sends the whole file, and NaN when a
+ * part does not say.
+ */
+function placement({ status, headers }: Response): { readonly first: number; readonly total: number | undefined } {
+  if (status !== 206) {
+    const length = /^\d+$/u.exec(headers.get('content-length') ?? '')?.[0]
+    return { first: 0, total: length === undefined ? undefined : Number(length) }
+  }
+  const [, first, total] = /^bytes (\d+)-(?:\d+\/(\d+))?/u.exec(headers.get('content-range') ?? '') ?? []
+  return { first: first === undefined ? Number.NaN : Number(first), total: total === undefined ? undefined : Number(total) }
 }
 
 /** The status of a server whose file ends before the requested part. */
@@ -381,6 +394,8 @@ const RANGE_NOT_SATISFIABLE = 416
  * Download a large file whose size and SHA-256 are known, unless it is there, so that a connection that
  * breaks off, a cancellation, or the end of the app loses nothing: what arrived stays in a `.part` file beside the
  * destination, and the next attempts of this call and later calls, also of another process, request only the rest.
+ * An answer may end before the file does, as one that the connection's close delimits or that a server limits: its
+ * bytes stay, and the next attempt asks for the rest, unless the answer states that the server's file has another size.
  * Attempts that bring new bytes may be many; the call fails once two in a row brought none. A part that cannot become
  * the file is deleted, and the download then starts over once from the first byte. Processes that download the
  * same file at the same time each write a part of their own; within a process, the caller runs one call per destination.
@@ -414,8 +429,10 @@ export async function downloadKept(
     let unusable: unknown
     if (part.size < request.bytes) {
       const rest = part.size === 0 ? request : { ...request, headers: { ...request.headers, range: `bytes=${part.size}-` } }
-      const attempt = await attemptOnce(host, rest, signal, async (transfer) => {
-        const first = firstByte(transfer.response)
+      const attempt = await attemptOnce(host, rest, signal, async (transfer, interrupted) => {
+        const { first, total } = placement(transfer.response)
+        // Such bytes belong nowhere, which says nothing about those that the part has.
+        if (Number.isNaN(first)) throw interrupted(`Downloading ${request.what} from ${request.url} failed: the server sent a part without saying where it starts.`)
         if (first === 0) {
           kept = 0
           part.digest = createHash('sha256')
@@ -425,6 +442,9 @@ export async function downloadKept(
           throw unusable
         }
         await save(transfer, request, partial, part, received)
+        if (part.size < request.bytes && (total === undefined || total === request.bytes)) {
+          throw interrupted(`Downloading ${request.what} from ${request.url} ended after ${part.size} of its ${request.bytes} bytes.`)
+        }
       })
       if ('failure' in attempt) {
         if (attempt.status === RANGE_NOT_SATISFIABLE || part.size > request.bytes) unusable = attempt.failure

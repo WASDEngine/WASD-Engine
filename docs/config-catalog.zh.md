@@ -2766,7 +2766,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-game-tool-setup`
 
 - `inject`: `typert`
-- `source`: [`packages/gamedev/game-tool-setup/src/index.ts:27`](../packages/gamedev/game-tool-setup/src/index.ts)
+- `source`: [`packages/gamedev/game-tool-setup/src/index.ts:30`](../packages/gamedev/game-tool-setup/src/index.ts)
 
 ```ts config-catalog
 /** Plugin configuration. */
@@ -2780,6 +2780,11 @@ export interface Config {
   retryInitialMs: number
   /** The longest of these waits. At least `retryInitialMs`. */
   retryMaxMs: number
+  /**
+   * Absolute data folders of tools that WASD Engine no longer has, which each start deletes in the background while no
+   * process of an earlier release uses them.
+   */
+  removedToolData: string[]
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-game-tool-setup -->
@@ -7125,7 +7130,10 @@ export interface Config {
   buildTimeoutMs: number
   /** Deadline of packaging a game, in milliseconds. */
   packageTimeoutMs: number
-  /** Milliseconds between two looks for an Unreal Engine, an Xcode, or a Visual Studio that the user installs. */
+  /**
+   * Milliseconds between two looks for an Unreal Engine, an Xcode, or a Visual Studio that the user installs, and from a
+   * failed read of the own build's manifest to the next read.
+   */
   checkIntervalMs: number
   /** Bytes of output kept per stream of a process. */
   outputBytes: number

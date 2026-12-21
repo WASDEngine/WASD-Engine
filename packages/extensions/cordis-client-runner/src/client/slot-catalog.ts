@@ -4234,7 +4234,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     ],
     replaceRisk: 'none',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'game-mcp.projects.actions\', () => ctx.slots.register(\n      { name: \'game-mcp.projects.actions\', id: \'my-entry\', order: 100, label: \'My entry\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
-    source: 'packages/gamedev/ui-game-mcp/src/client/projects.ts:53',
+    source: 'packages/gamedev/ui-game-mcp/src/client/projects.ts:62',
   },
   {
     key: 'game-mcp.projects.areas',
@@ -4271,7 +4271,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     ],
     replaceRisk: 'shadows-shipped-ui',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'game-mcp.projects.areas\', () => ctx.slots.register(\n      { name: \'game-mcp.projects.areas\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
-    source: 'packages/gamedev/ui-game-mcp/src/client/projects.ts:75',
+    source: 'packages/gamedev/ui-game-mcp/src/client/projects.ts:84',
   },
   {
     key: 'game-mcp.projects.cover',
@@ -4310,7 +4310,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     ],
     replaceRisk: 'shadows-shipped-ui',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'game-mcp.projects.cover\', () => ctx.slots.register(\n      { name: \'game-mcp.projects.cover\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
-    source: 'packages/gamedev/ui-game-mcp/src/client/projects.ts:58',
+    source: 'packages/gamedev/ui-game-mcp/src/client/projects.ts:67',
   },
   {
     key: 'game-mcp.projects.play',
@@ -4349,7 +4349,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     ],
     replaceRisk: 'shadows-shipped-ui',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'game-mcp.projects.play\', () => ctx.slots.register(\n      { name: \'game-mcp.projects.play\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
-    source: 'packages/gamedev/ui-game-mcp/src/client/projects.ts:63',
+    source: 'packages/gamedev/ui-game-mcp/src/client/projects.ts:72',
   },
   {
     key: 'game-mcp.start.engine',
@@ -4359,7 +4359,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     doc: 'The choice of the game\'s engine in Start developing\'s dialog, over the game\'s basics; declared while the projects\nview is.',
     registerOptions: [],
     ownerProps: [
-      '/** The game whose engine the entry of `game-mcp.start.engine` chooses. */\nexport interface StartEngineOwner {\n  /** The project folder, an absolute path. */\n  readonly projectDir: string\n  /** Id of the engine that the user picked for the game, such as `unreal`, which the prompt names; undefined without a pick. */\n  readonly engine: string | undefined\n  /** Read the project\'s pick again; the entry calls it once it saved another one. */\n  readonly reread: () => void\n}',
+      '/** The game whose engine the entry of `game-mcp.start.engine` chooses. */\nexport interface StartEngineOwner {\n  /** The project folder, an absolute path. */\n  readonly projectDir: string\n  /**\n   * Id of the engine that the choice shows and the prompt names, such as `unreal`: the user\'s latest pick until the\n   * project\'s saved engine matches it or the dialog closes, else the saved engine; undefined without either.\n   */\n  readonly engine: string | undefined\n  /**\n   * Show another engine at once.\n   * @param engine - the user\'s pick, as the entry starts to save it, or undefined to show the saved engine again, as after\n   *   a save that failed.\n   */\n  readonly show: (engine: string | undefined) => void\n  /** Read the project\'s pick again; the entry calls it once it saved another one. */\n  readonly reread: () => void\n}',
     ],
     ownerPropsReferences: [],
     standardProps: [
@@ -4388,7 +4388,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     ],
     replaceRisk: 'shadows-shipped-ui',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'game-mcp.start.engine\', () => ctx.slots.register(\n      { name: \'game-mcp.start.engine\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
-    source: 'packages/gamedev/ui-game-mcp/src/client/projects.ts:68',
+    source: 'packages/gamedev/ui-game-mcp/src/client/projects.ts:77',
   },
   {
     key: 'main',

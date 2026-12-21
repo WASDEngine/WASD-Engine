@@ -1,7 +1,9 @@
 import { access, readdir, readFile, utimes } from 'node:fs/promises'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { OwnBuild, UnrealEngine } from '../src/engine.ts'
+import { isUnused } from '../src/files.ts'
 import { statusMessage, UnrealInstallation, type InstallationOptions, type OwnBuildSource, type UnrealStatus } from '../src/installation.ts'
 import { EPIC_TERMS, type OwnBuildFound } from '../src/own-build.ts'
 import { fakeCommands, fakePlatform, installFakeUnreal, type FakeSystem, type FakeUnreal, type FakeUnrealConfig } from './fake-unreal.ts'
@@ -72,11 +74,13 @@ describe('UnrealInstallation', () => {
     expect(await installation.install(going)).toEqual({ state: 'missing', needs: 'xcode' })
     await expect(installation.require(going)).rejects.toThrow('Unreal Engine needs Xcode')
     await configure({ xcode: '/Library/Developer/CommandLineTools' })
-    expect(await installation.view()).toEqual({ state: 'missing', needs: 'xcode' })
+    expect(await installation.install(going)).toEqual({ state: 'missing', needs: 'xcode' })
     await configure({ xcode: join(folder, 'Gone.app', 'Contents', 'Developer') })
-    expect(await installation.view()).toEqual({ state: 'missing', needs: 'xcode' })
+    expect(await installation.install(going)).toEqual({ state: 'missing', needs: 'xcode' })
     await configure({})
-    expect(await installation.view()).toEqual({ state: 'uncompiled', engine })
+    // A view asks the system again once checkIntervalMs passed.
+    await until(async () => (await installation.view()).state === 'uncompiled')
+    expect(installation.latest()).toEqual({ state: 'uncompiled', engine })
   })
 
   it('needs a Visual Studio on Windows, and finds one that comes later', async () => {
@@ -84,7 +88,18 @@ describe('UnrealInstallation', () => {
     expect(await installation.install(going)).toEqual({ state: 'missing', needs: 'visualStudio' })
     await expect(installation.require(going)).rejects.toThrow('Unreal Engine needs Visual Studio 2026, or 2022 from version 17.14')
     await configure({})
-    expect(await installation.view()).toEqual({ state: 'uncompiled', engine })
+    await until(async () => (await installation.view()).state === 'uncompiled')
+    expect(installation.latest()).toEqual({ state: 'uncompiled', engine })
+  })
+
+  it('asks the system for missing compilers at most once per checkIntervalMs while views come, and at once for an installation', async () => {
+    const { installation, configure, programs } = await computer({ xcode: '' }, { checkIntervalMs: 60_000 })
+    expect(await installation.view()).toEqual({ state: 'missing', needs: 'xcode' })
+    await configure({})
+    expect(await installation.view()).toEqual({ state: 'missing', needs: 'xcode' })
+    expect(await programs()).toEqual(['xcode-select'])
+    expect(await installation.install(going)).toMatchObject({ state: 'ready' })
+    expect((await programs()).slice(0, 2)).toEqual(['xcode-select', 'xcode-select'])
   })
 
   it('downloads Apple\'s Metal compiler when Xcode lacks it, and says what to do when it cannot', async () => {
@@ -127,6 +142,16 @@ describe('UnrealInstallation', () => {
     await configure({})
     expect(await installation.install(going)).toMatchObject({ state: 'ready' })
     expect((await readdir(root)).sort()).toEqual([...others, '61469031-abc123'])
+  })
+
+  it('marks the plugin as used at each run, which keeps the compilations of other Hosts from deleting it for a day', async () => {
+    const { installation } = await computer()
+    const folder = dirname((await installation.require(going)).plugin)
+    const before = new Date(Date.now() - 25 * 60 * 60 * 1000)
+    await utimes(folder, before, before)
+    expect(await isUnused(folder)).toBe(true)
+    await installation.require(going)
+    expect(await isUnused(folder)).toBe(false)
   })
 
   it('keeps the same plugin that another Host compiled meanwhile and may run', async () => {
@@ -286,11 +311,12 @@ const OWN: OwnBuild = {
   shaderPlugins: [], developerDirs: { Libraries: '/build/Libraries', Source: '/build/Source' },
 }
 
-/** An own build that is published, which a download installs, and what it was asked. */
+/** An own build that is published, which a download installs, and what it was asked; a read of its manifest waits for `answer`. */
 function ownBuild(engine: UnrealEngine, found: OwnBuildFound = { state: 'downloadable' }): OwnBuildSource & {
   found: OwnBuildFound
   failure: Error | undefined
   unread: Error | undefined
+  answer: Promise<undefined> | undefined
   reads: number
   readonly installs: string[]
 } {
@@ -298,14 +324,15 @@ function ownBuild(engine: UnrealEngine, found: OwnBuildFound = { state: 'downloa
     found,
     failure: undefined as Error | undefined,
     unread: undefined as Error | undefined,
+    answer: undefined as Promise<undefined> | undefined,
     reads: 0,
     installs: [] as string[],
     find: () => Promise.resolve(own.found),
-    readManifest: () => {
+    readManifest: async () => {
       own.reads += 1
-      if (own.unread !== undefined) return Promise.reject(own.unread)
+      await own.answer
+      if (own.unread !== undefined) throw own.unread
       if (own.found.state === 'downloadable') own.found = { state: 'downloadable', bytes: 4_000_000_000 }
-      return Promise.resolve()
     },
     install: (source: string, progress: Parameters<OwnBuildSource['install']>[1]) => {
       own.installs.push(source)
@@ -348,15 +375,52 @@ describe('UnrealInstallation with WASD Engine\'s own build', () => {
     expect(await installation.require(going)).toEqual(ready)
   })
 
-  it('shows no size while the manifest cannot be read, which it reads once', async () => {
+  it('shows no size while the manifest cannot be read, and reads it again at a later view until a read succeeds', async () => {
     const folder = await scratch()
     const engine = { platform: fakePlatform('mac', folder), root: '/build', version: '5.9.0', build: '61469031' }
     const own = ownBuild(engine)
     own.unread = new Error('The network is gone.')
+    const answer = Promise.withResolvers<undefined>()
+    own.answer = answer.promise
     const { installation } = await computer({ xcode: '' }, { ownBuild: own })
     expect(await installation.view()).toEqual({ state: 'missing', needs: 'agreement' })
+    // One read runs at a time.
     expect(await installation.view()).toEqual({ state: 'missing', needs: 'agreement' })
     expect(own.reads).toBe(1)
+    answer.resolve(undefined)
+    await until(async () => {
+      expect(await installation.view()).toEqual({ state: 'missing', needs: 'agreement' })
+      return own.reads > 1
+    })
+    own.unread = undefined
+    const sized = { state: 'missing', needs: 'agreement', bytes: 4_000_000_000 }
+    await until(async () => JSON.stringify(await installation.view()) === JSON.stringify(sized))
+    const { reads } = own
+    expect(await installation.view()).toEqual(sized)
+    expect(own.reads).toBe(reads)
+  })
+
+  it('reads the manifest again only once checkIntervalMs passed after a read failed', async () => {
+    const folder = await scratch()
+    const engine = { platform: fakePlatform('mac', folder), root: '/build', version: '5.9.0', build: '61469031' }
+    const own = ownBuild(engine)
+    own.unread = new Error('The network is gone.')
+    const { installation } = await computer({ xcode: '' }, { ownBuild: own, checkIntervalMs: 60_000 })
+    expect(await installation.view()).toEqual({ state: 'missing', needs: 'agreement' })
+    // The read failed meanwhile.
+    await delay(20)
+    expect(await installation.view()).toEqual({ state: 'missing', needs: 'agreement' })
+    expect(own.reads).toBe(1)
+  })
+
+  it('sees the acceptance of Epic\'s license that another Host recorded', async () => {
+    const folder = await scratch()
+    const engine = { platform: fakePlatform('mac', folder), root: '/build', version: '5.9.0', build: '61469031' }
+    const installed = { state: 'installed', engine: { ...engine, own: OWN }, plugin: '/build/WasdEngine-abc123/WasdEngine.uplugin' } as const
+    const { installation, data } = await computer({ xcode: '' }, { ownBuild: ownBuild(engine, installed) })
+    expect(await installation.view()).toEqual({ state: 'missing', needs: 'agreement' })
+    await writeFiles(data, { 'agreement.json': JSON.stringify({ version: EPIC_TERMS.version }) })
+    expect(await installation.view()).toEqual({ state: 'ready', engine: installed.engine, plugin: installed.plugin })
   })
 
   it('uses the user\'s Unreal Engine while WASD Engine publishes no build of its own', async () => {

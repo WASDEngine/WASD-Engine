@@ -56,7 +56,7 @@ describe('Launch page tab', () => {
     expect(readPage.mock.calls).toEqual([[worktree]])
     fireEvent.click(screen.getByRole('radio', { name: en['share.isPrivate'] }))
     await press(en['launch.makePrivate'])
-    expect(setVisibility).toHaveBeenCalledExactlyOnceWith(worktree, 'private')
+    expect(setVisibility).toHaveBeenCalledExactlyOnceWith(worktree, 'game-1', 'private')
   })
 
   it('shows a live game\'s page as the site does, and copies and opens its link', async () => {
@@ -190,7 +190,7 @@ describe('Launch page tab', () => {
   })
 
   it('shows a private game\'s label, and its title on the site\'s gradient without a picture', async () => {
-    const bare: WasdLaunchGame = { title: 'Neon Drift', url: PAGE_URL, visibility: 'private', version: 3, releases: GAME.releases ?? [] }
+    const bare: WasdLaunchGame = { id: 'game-1', title: 'Neon Drift', url: PAGE_URL, visibility: 'private', version: 3, releases: GAME.releases ?? [] }
     preview({ cwd: FOLDER, reads: [{ view: { state: 'published', game: bare, source: { kind: 'site' }, releasing: false } }] })
     await page().findByText(en['launch.site.privateLink'])
     // The site picks the gradient from the CRC-32 of the title's UTF-8 bytes, as Python's zlib.crc32 computes it.
@@ -238,7 +238,7 @@ describe('Launch page tab', () => {
   })
 
   it('says when the page shows the project\'s record', async () => {
-    const recorded: WasdLaunchGame = { title: 'Neon Drift', url: PAGE_URL, visibility: 'private', version: 3 }
+    const recorded: WasdLaunchGame = { id: 'game-1', title: 'Neon Drift', url: PAGE_URL, visibility: 'private', version: 3 }
     preview({ cwd: FOLDER, reads: [{ view: { state: 'published', game: recorded, source: { kind: 'signed-out' }, releasing: false } }] })
     await screen.findByText(en['launch.signedOut'])
     expect(screen.getByText('Version 3 is live.')).toBeTruthy()
@@ -276,7 +276,7 @@ describe('Launch page tab', () => {
 
   /** The page as the project recorded it, while the site cannot be read. */
   const RECORDED: WasdPublishedPage = {
-    state: 'published', game: { title: 'Neon Drift', url: PAGE_URL, visibility: 'public', version: 3 },
+    state: 'published', game: { id: 'game-1', title: 'Neon Drift', url: PAGE_URL, visibility: 'public', version: 3 },
     source: { kind: 'unreachable', message: 'The site did not answer.' }, releasing: false,
   }
   const UNREACHABLE: LaunchPageRead = { view: RECORDED }

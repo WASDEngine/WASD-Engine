@@ -1310,14 +1310,17 @@ Owner of the export, release, and Browser tools and of the `wasdPlugins` Remote.
  * Change who can find the game of the project in a Session's folder: everyone, on the site's Explore page, or only
  * people with its link. Making a public game private gives it a new link, and its old link stops working. It waits for
  * the project's turn, since it rewrites the project's link to its game, and refuses while a release of the project is
- * under way, also one that began during that wait. Windows read their launch pages again after its turn, whatever it
- * came to.
+ * under way, also one that began during that wait. It changes only the game the caller names, and refuses when the
+ * project's game for the signed-in account is another by its turn, as after a sign-in with another account, a change
+ * of the project's link file, or the removal of the named game. Windows read their launch pages again after its turn,
+ * whatever it came to.
  * @param folder - absolute folder of a Session, as {@link launchPage} takes it.
+ * @param gameId - the game's ID on the site, as the launch page that the user chose on showed it.
  * @param visibility - `public` lists the game on Explore; `private` keeps it to its link.
  * @param signal - cancellation.
  * @returns the launch page as it is then, or why the game's visibility did not change or is not known to have changed.
  */
-@Remote async setVisibility(folder: string, visibility: WasdVisibility, signal: AbortSignal): Promise<WasdVisibilityChange>
+@Remote async setVisibility(folder: string, gameId: string, visibility: WasdVisibility, signal: AbortSignal): Promise<WasdVisibilityChange>
 
 /**
  * Follow the launch pages' changes on this computer: each release of a project while it runs, each visibility

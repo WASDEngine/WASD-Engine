@@ -3,20 +3,22 @@
  * the project's first release, and after WASD Engine took its game down, the bar offers the two ways to publish the game,
  * on the Explore page or with a private link, each a button that asks the Session's agent for a release. Once the game is
  * live, it moves the game between Explore and a private link after the user confirms in the bar what that does to the
- * link, lists where the latest version's builds stand, and asks the agent for a new version. From the press of such a
- * button until the agent is done with the request, the buttons that ask for a release are closed and the bar says that it
- * was asked; while a release runs, it says that instead.
+ * link, lists where the latest version's builds stand, and asks the agent for a new version; while the page is the
+ * project's record rather than the site's, it does none of these. From the press of such a button until the agent is
+ * done with the request, the buttons that ask for a release are closed and the bar says that it was asked; while a
+ * release runs, it says that instead.
  */
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import {
   Button, IconGlobeOutlineRegular, IconLinkOutlineRegular, IconLoadingOutlineRegular, IconSendOutlineRegular,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { assertNever } from '@deepseek-ai/dsh-util-values'
 import type {
   WasdDesktopPlatform, WasdDownloadStatus, WasdLaunchGame, WasdLaunchPageView, WasdPublishedPage, WasdVisibility, WasdVisibilityChange,
   WasdVisibilityRefusal,
 } from '../types.ts'
 import type { ReleaseTarget } from './ExportShareButton.tsx'
-import type { LaunchTabProps, Translate } from './launch-view.ts'
+import type { LaunchPageState, LaunchTabProps, Translate } from './launch-view.ts'
 import type { WasdPluginsUiKey } from './locales.ts'
 import { PlatformLogo } from './PlatformLogo.tsx'
 import css from './LaunchControls.module.css'
@@ -31,7 +33,7 @@ type ControlsProps = LaunchTabProps & {
   /** The page. */
   readonly view: ControlledPage
   /** Show a page that a change returned, in place of the page as last read. */
-  readonly show: (view: WasdLaunchPageView) => void
+  readonly show: LaunchPageState['show']
 }
 
 /** The desktop platforms whose builds the latest version lists, in the order a release builds them. */
@@ -51,6 +53,7 @@ const REFUSALS: Readonly<Record<WasdVisibilityRefusal['reason'], WasdPluginsUiKe
   expired: 'launch.refusedExpired',
   releasing: 'launch.refusedReleasing',
   gone: 'launch.refusedGone',
+  'other-game': 'launch.refusedOtherGame',
   failed: 'launch.refusedFailed',
   unknown: 'launch.refusedUnknown',
 }
@@ -75,6 +78,8 @@ export function LaunchControls(props: ControlsProps): ReactNode {
     case 'published':
       content = <LiveControls {...props} page={view} />
       break
+    /* v8 ignore next -- a controlled page is unpublished, taken down, or published */
+    default: return assertNever(view, 'ControlledPage')
   }
   return <section className={css.controls} aria-label={t('launch.controls')}>{content}</section>
 }
@@ -210,7 +215,8 @@ interface Outcome {
 /**
  * Whether a page tells of something newer than what a visibility change came to: a release that runs, or, as the site
  * has it, another version, link, or visibility, or that the reason the change was refused is over. The page is read again
- * after every try, so Nothing changed stays for one page that shows the game as it was.
+ * after every try, so Nothing changed stays for one page that shows the game as it was, and the refusal of a change for a
+ * game that is no longer the project's stays for one page, which shows the project's game.
  * @param outcome - what the change came to.
  * @param before - the page until now.
  * @param now - the page.
@@ -219,6 +225,7 @@ interface Outcome {
 function isOver({ change, reread }: Outcome, before: WasdPublishedPage, now: WasdPublishedPage): boolean {
   if (now.releasing) return true
   if (now.source.kind !== 'site') return false
+  if (!change.ok && change.reason === 'other-game') return reread
   const { version, url, visibility } = change.ok ? change.view.game : before.game
   if (now.game.version !== version || now.game.url !== url || now.game.visibility !== visibility) return true
   return !change.ok && (reread || change.reason !== 'failed')
@@ -228,8 +235,9 @@ function isOver({ change, reread }: Outcome, before: WasdPublishedPage, now: Was
  * A live game's controls: who can find it, as a choice between Explore and a private link that the user confirms in
  * the bar since a game made private gets a new link, with Release a new version beside it; under them what the chosen
  * visibility means, or what a change or request came to, until the page tells of something newer; then, while no change
- * waits for the user to confirm it, where the latest version's builds stand. The choice is closed while a release runs
- * and while the page is the project's record rather than the site's.
+ * waits for the user to confirm it, where the latest version's builds stand. The choice and Release a new version are
+ * closed while a release runs and while the page is the project's record rather than the site's answer for the
+ * signed-in account, since the record may show another account's game.
  * @param props - the page and the tab's face.
  * @returns the bar's content.
  */
@@ -259,14 +267,16 @@ function LiveControls(props: ControlsProps & { readonly page: WasdPublishedPage 
     if (pending === undefined) return
     setChanging(true)
     setOutcome(undefined)
-    void setVisibility(folder, pending).then((change) => {
+    // For the game that shows: the Host changes no other, such as the game of an account signed in since.
+    void setVisibility(folder, game.id, pending).then((change) => {
       if (!mounted.current) return
       setChanging(false)
       setChosen(undefined)
-      if (change.ok) show(change.view)
+      // A page the Host could not read again after the change lacks the Web builds' new addresses, so it is read again.
+      if (change.ok) show(change.view, change.partial === true)
       setOutcome({ change, reread: false })
     })
-  }, [folder, pending, setVisibility, show])
+  }, [folder, game.id, pending, setVisibility, show])
   // A release that named the visibility would undo a change the user makes before the agent releases.
   const releaseNew = useCallback(() => { ask(undefined, 'linked') }, [ask])
   const disabled = blocked || changing
@@ -319,7 +329,7 @@ function LiveControls(props: ControlsProps & { readonly page: WasdPublishedPage 
           variant="outline"
           size="sm"
           icon={<IconSendOutlineRegular size={14} />}
-          disabled={releasing || asked}
+          disabled={blocked || asked}
           onClick={releaseNew}
         >
           {t('launch.releaseNew')}

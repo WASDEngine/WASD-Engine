@@ -36,8 +36,8 @@ const VIEW = '[round(v) for v in unreal.GameplayStatics.get_player_controller(wo
 const PROCESS = 'import os\nos.getpid()'
 
 /**
- * C++ code with a console variable that shows it to be compiled in, commands that fail a check and crash the game, and an
- * option with which the game crashes before it connects.
+ * C++ code with a console variable that shows it to be compiled in, commands that fail a check, crash the game, and log a
+ * line, and an option with which the game crashes before it connects.
  */
 const COMMANDS = `
 #include "HAL/IConsoleManager.h"
@@ -47,6 +47,7 @@ const COMMANDS = `
 static TAutoConsoleVariable<int32> CVarCodedAnswer(TEXT("coded.Answer"), 42, TEXT("An answer."));
 static FAutoConsoleCommand CodedCheck(TEXT("coded.Check"), TEXT("Fail a check."), FConsoleCommandDelegate::CreateLambda([] { ensureMsgf(false, TEXT("The door has no key")); }));
 static FAutoConsoleCommand CodedFall(TEXT("coded.Fall"), TEXT("Crash the game."), FConsoleCommandDelegate::CreateLambda([] { UE_LOG(LogTemp, Fatal, TEXT("The bridge fell")); }));
+static FAutoConsoleCommand CodedRing(TEXT("coded.Ring"), TEXT("Log a line."), FConsoleCommandDelegate::CreateLambda([] { UE_LOG(LogTemp, Display, TEXT("The bell rang")); }));
 static struct FCodedStart
 {
 	FCodedStart() { FCoreDelegates::OnPostEngineInit.AddLambda([] { UE_CLOG(FParse::Param(FCommandLine::Get(), TEXT("CodedFall")), LogTemp, Fatal, TEXT("The gate fell")); }); }
@@ -124,6 +125,15 @@ describe.skipIf(engineRoot === '')('Unreal tools with a real Unreal Engine', { t
       code: 'actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem).get_all_level_actors()\n[a.get_actor_label() for a in actors if a.get_actor_label() == "Signpost"]',
     })).toContain('["Signpost"]')
     const editor = await call('unreal_python', { code: PROCESS })
+    // What a script saved itself is not saved again, which would restart a game that runs.
+    const resaved = await call('unreal_python', {
+      code: 'sign = next(a for a in unreal.get_editor_subsystem(unreal.EditorActorSubsystem).get_all_level_actors() if a.get_actor_label() == "Signpost")\n'
+        + 'sign.set_actor_location(unreal.Vector(600, 0, 201), False, False)\nsign.modify()\nunreal.EditorLoadingAndSavingUtils.save_dirty_packages(True, True)',
+    })
+    expect(resaved).toMatch(/^Value: true$/mu)
+    expect(resaved).not.toContain('Saved ')
+    // The editor answers with the first 400 lines that code printed and how many more there were.
+    expect(await call('unreal_python', { code: 'for i in range(1000):\n    print(i)', save: false })).toContain('\n59\n… 940 more lines\nThe code ran.')
 
     // The game has the shape that the editor saved, and takes the keys of a player.
     const played = await callTool(composition, 'unreal_play', {
@@ -175,8 +185,28 @@ describe.skipIf(engineRoot === '')('Unreal tools with a real Unreal Engine', { t
     // One frame of the paused game is a frame in which its time passes.
     const clock = async (): Promise<number> => Number(/^Value: (.+)$/mu.exec(await call('unreal_python', { where: 'game', code: 'unreal.GameplayStatics.get_time_seconds(world)' }))?.[1])
     const stood = await clock()
-    await composition.ctx.godot.session(composition.agent).run!.step(1, new AbortController().signal)
+    const run = composition.ctx.godot.session(composition.agent).run!
+    await run.step(1, new AbortController().signal)
     expect(await clock()).toBeGreaterThan(stood)
+
+    // An answer larger than a message may be fails with how to ask for less, and the editor and the game go on.
+    const tooLarge = /^Error: The answer takes \d+ bytes, more than the 67108863 bytes that a message to WASD Engine may hold\./u
+    for (const where of ['editor', 'game']) {
+      const large = await callTool(composition, 'unreal_python', { where, code: '"x" * (64 * 1024 * 1024)' })
+      expect(large.isError).toBe(true)
+      expect(text(large)).toMatch(tooLarge)
+      expect(text(large)).toContain('The code ran: end it with a smaller value')
+    }
+
+    // A frame that logs as it goes stays one busy frame: WASD Engine warns of it once it ends, not each time it logs.
+    const longFrame = /^Frame \d+ of the game took ([\d.]+) s,/u
+    const longFrames = (): number[] => run.logs.filter(({ message }) => longFrame.test(message))
+      .map(({ message }) => Number(longFrame.exec(message)![1]))
+    const known = longFrames().length
+    await call('unreal_python', { where: 'game', code: 'import time\nfor _ in range(17):\n    unreal.log_warning("Still at work")\n    time.sleep(1)' })
+    const took = longFrames().slice(known)
+    expect(took.length).toBeGreaterThan(0)
+    expect(Math.min(...took)).toBeGreaterThanOrEqual(16.5)
 
     // The same editor serves every call until the user takes the shape back, which the next edit's save leaves out.
     expect(await call('unreal_python', { code: PROCESS })).toBe(editor)
@@ -208,7 +238,10 @@ describe.skipIf(engineRoot === '')('Unreal tools with a real Unreal Engine', { t
     // Without the layer that a Mac's app shows, a window gets encoded frames, as every window on Windows does.
     expect(await call('unreal_run', { project: 'coded', args: ['-WasdNoLayer'] })).toContain('Coded runs in Unreal Engine 5.9')
     const run = ctx.godot.session(agent).run!
-    expect(await call('unreal_play', { project: 'coded', steps: [{ label: 'answer', console: 'coded.Answer' }] })).toContain('"42"')
+    const answered = await call('unreal_play', { project: 'coded', steps: [{ label: 'answer', console: 'coded.Answer' }, { label: 'ring', console: 'coded.Ring' }] })
+    expect(answered).toContain('"42"')
+    // A line of the game's own log category is printed once, from the game's log.
+    expect(answered.match(/The bell rang/gu)).toEqual(['The bell rang'])
     // Compiling writes nothing into the project that counts as a change since the start.
     expect(ctx.godot.session(agent).run).toBe(run)
     const frames: { readonly width: number; readonly height: number; readonly image: Uint8Array }[] = []

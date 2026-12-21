@@ -45,6 +45,12 @@ SHA256_PATTERN = re.compile(r"^[0-9a-f]{64}\Z")
 ARTIFACT_KEY_PATTERN = re.compile(r"^(?:darwin|linux|win32)-(?:arm64|x64)\Z")
 COPY_CHUNK_BYTES = 1 << 20
 NAME_MAX_LENGTH = 200
+# The parts of a file name pattern, before and after its characters, that keep out the names Windows cannot hold as they
+# are: a device name that Windows reserves in every folder, in any case, also with an extension (aux.py, NUL.tar.gz),
+# and a name that ends in a dot or a space, which Windows drops. The Windows release check unpacks every platform's
+# archive (apps/desktop/scripts/wasdengine-runtime-archive.ts), so no runtime may hold such a name.
+WINDOWS_NAME_START = r"(?!(?i:con|prn|aux|nul|com[0-9]|lpt[0-9]) *(?:\.|\Z))"
+WINDOWS_NAME_END = r"(?<![. ])"
 # PE machine type of x64 code.
 PE_MACHINE_X64 = 0x8664
 # Libraries that every Windows 10 and later holds in System32, which runtime files may load besides their own; the API

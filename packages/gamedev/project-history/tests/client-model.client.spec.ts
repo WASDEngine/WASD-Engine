@@ -76,6 +76,7 @@ describe('backup states', () => {
       [{ state: 'held-elsewhere' }, 'warning', en['sync.heldElsewhereUnnamed']],
       [{ state: 'deleted' }, 'warning', 'Deleted from your account.'],
       [{ state: 'error', error: 'offline' }, 'error', en['sync.error.offline']],
+      [{ state: 'error', error: 'rate-limited' }, 'error', en['sync.error.rate-limited']],
       [{ state: 'error' }, 'error', en['sync.error.failed']],
       [{ state: 'signed-out' }, undefined, en['sync.signedOut']],
     ]

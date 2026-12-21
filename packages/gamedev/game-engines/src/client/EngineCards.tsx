@@ -6,7 +6,7 @@
  * accepting its license, then the trademark notice that the logo of Unreal Engine calls for. Nothing shows while there is
  * no choice, before the Host's first view and where fewer than two engines run.
  */
-import { useCallback, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { IconCheckOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {} from '@deepseek-ai/dsh-client-ui-game-mcp/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -57,29 +57,32 @@ export function NewGameEngine({ engine: picked, pick, busy, useEngines, install,
 }
 
 /**
- * The engine of a project whose game the user starts: the one that they picked for it, if any. A pick shows at once, and
- * is saved with the project; one that could not be saved shows the earlier one again.
- * @param props - the project and its engine, the engines, their installation, the save, and localized copy.
+ * The engine of a project whose game the user starts, as Start developing's dialog shows it, which also names it in its
+ * prompt: the user's pick, which the dialog shows at once and the choice saves with the project, else the project's
+ * engine, if any. A pick that could not be saved shows the project's engine again.
+ * @param props - the project and the engine that the dialog shows, the engines, their installation, the save, and
+ *   localized copy.
  * @returns the choice, or nothing without one.
  */
-export function StartEngine({ projectDir, engine: saved, reread, useEngines, pickForProject, install, accept, t }: StartEngineProps) {
+export function StartEngine({ projectDir, engine: shown, show, reread, useEngines, pickForProject, install, accept, t }: StartEngineProps) {
   const snapshot = useEngines(value => value)
-  const [picked, setPicked] = useState<GameEngineId>()
   const [failed, setFailed] = useState(false)
   const picks = useRef(0)
+  // The dialog forgets a pick as it closes, which a save that fails later must not undo in a dialog opened again.
+  useEffect(() => () => { picks.current += 1 }, [])
   const choose = useCallback((engine: GameEngineView): void => {
     const turn = ++picks.current
-    setPicked(engine.id)
+    show(engine.id)
     setFailed(false)
     void pickForProject(projectDir, engine.id).then((kept) => {
       if (kept) reread()
       else if (turn === picks.current) {
-        setPicked(undefined)
+        show(undefined)
         setFailed(true)
       }
     })
-  }, [pickForProject, projectDir, reread])
-  return <EngineCards snapshot={snapshot} selected={picked ?? saved} failed={failed} choose={choose} missing="status.installing"
+  }, [pickForProject, projectDir, reread, show])
+  return <EngineCards snapshot={snapshot} selected={shown} failed={failed} choose={choose} missing="status.installing"
     install={install} accept={accept} t={t} />
 }
 

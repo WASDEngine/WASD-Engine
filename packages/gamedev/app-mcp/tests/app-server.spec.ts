@@ -120,7 +120,7 @@ function fakeApplication(workerScript: URL): FakeApplication {
         run: async () => ({
           text: JSON.stringify({
             dataRoot: dependencies.dataRoot, requestTimeoutMs: dependencies.requestTimeoutMs, maxTimeoutMs: dependencies.maxTimeoutMs,
-            starter: workers.startedWith, greeting: options.greeting,
+            session: dependencies.session ?? null, starter: workers.startedWith, greeting: options.greeting,
           }),
         }),
       }),
@@ -189,9 +189,9 @@ describe('runAppMcpServer', () => {
     onTestFinished(() => { killQuietly(worker) })
     expect(isAlive(worker)).toBe(true)
     // A worker request may use the tool-call budget less the 30 s that a worker start and the result keep; the tools
-    // also get the starter and the validated options.
+    // also get the starter and the validated options, and no Session for a call that names none.
     expect(JSON.parse(textOf(await client.callTool({ name: 'budgets', arguments: {} }))))
-      .toEqual({ dataRoot, requestTimeoutMs: 15_000, maxTimeoutMs: 45_000, starter: 'the specs', greeting: 'the specs' })
+      .toEqual({ dataRoot, requestTimeoutMs: 15_000, maxTimeoutMs: 45_000, session: null, starter: 'the specs', greeting: 'the specs' })
     expect(application.closes).toEqual([])
 
     io.stdin.end()
@@ -219,6 +219,8 @@ describe('runAppMcpServer', () => {
     // The first call of each Session reports its own worker's start, and no other Session's.
     expect(textOf(await client.callTool(inSession('alpha', 'echo', { text: 'a' })))).toBe('Fake 1.2.3 started for the specs.\n\n{"text":"a"}')
     expect(textOf(await client.callTool(inSession('beta', 'echo', { text: 'b' })))).toBe('Fake 1.2.3 started for the specs.\n\n{"text":"b"}')
+    // The tools learn the Session that each call names.
+    expect(JSON.parse(textOf(await client.callTool(inSession('beta', 'budgets'))))).toMatchObject({ session: 'beta' })
     const alpha = Number(textOf(await client.callTool(inSession('alpha', 'worker_pid'))))
     const beta = Number(textOf(await client.callTool(inSession('beta', 'worker_pid'))))
     const shared = Number(textOf(await client.callTool({ name: 'worker_pid', arguments: {} })).split('\n').at(-1))

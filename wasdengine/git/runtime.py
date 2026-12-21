@@ -56,8 +56,9 @@ RUNTIME_FIELDS = ("format", "version", "git", "platform", "arch", "executable", 
 # A Git release, such as 2.56.1, or 2.57.0.rc1 for a release candidate; one runtime version holds one Git release on
 # every platform, so Git for Windows' .windows.<n> builds count by the Git release they come from.
 GIT_PATTERN = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+(?:\.rc[0-9]+)?\Z")
-# One part of a runtime path: a file or folder name that does not start with a dot.
-NAME_PATTERN = re.compile(r"^[A-Za-z0-9_+@=,~-][A-Za-z0-9 _.+@=,~()-]*\Z")
+# One part of a runtime path: a file or folder name that does not start with a dot and that Windows holds as it is
+# (shared.WINDOWS_NAME_START).
+NAME_PATTERN = re.compile(rf"^{shared.WINDOWS_NAME_START}[A-Za-z0-9_+@=,~-][A-Za-z0-9 _.+@=,~()-]*{shared.WINDOWS_NAME_END}\Z")
 RUNTIME_FILE_MAX_BYTES = 1 << 20
 
 # What Git's make install installs that MinGit, the Git that Git for Windows publishes for applications, also leaves

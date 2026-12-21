@@ -7,19 +7,20 @@
  * with Blueprints alone.
  * @module @deepseek-ai/dsh-unreal/src/installation
  */
-import { cp, mkdir, mkdtemp, readFile, stat } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { nodeDownloadHost, removeOldDownloads } from '@deepseek-ai/dsh-game-mcp/kit'
+import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { z } from 'zod'
 import { buildToolFailure, runBuildTool } from './build-tools.ts'
 import { runCommand, untilAborted, type CommandHost, type CommandResult } from './command.ts'
 import { INSTALL_HELP, type DeveloperTools } from './developer-tools.ts'
 import { findEngine, type EngineSearch, type UnrealEngine } from './engine.ts'
 import { UNREAL_ERROR, UnrealError } from './errors.ts'
-import { exists, moveFolder, parseJson, removeUnneeded } from './files.ts'
+import { exists, isUnused, markUsed, moveFolder, parseJson, removeUnneeded } from './files.ts'
 import { EPIC_TERMS, PLUGIN_FILE, type OwnBuildInstaller, type OwnBuildProgress } from './own-build.ts'
 import type { UnrealPlatform } from './platform.ts'
 
@@ -68,7 +69,10 @@ export interface InstallationOptions {
   readonly commands: CommandHost
   /** Deadline of compiling the plugin, and of a download of Apple's Metal compiler, in milliseconds. */
   readonly buildTimeoutMs: number
-  /** Milliseconds between two looks for an engine or compilers that the user installs. */
+  /**
+   * Milliseconds between two looks for an engine or compilers that the user installs, and from a failed read of the own
+   * build's manifest to the next read.
+   */
   readonly checkIntervalMs: number
   /** Whether the user builds games with Unreal, so that WASD Engine watches for the engine. */
   readonly wanted: () => boolean
@@ -95,9 +99,6 @@ const AGREEMENT_FILE = 'agreement.json'
 
 const Agreement = z.object({ version: z.string() })
 
-/** Age from which a compiled plugin or the folder of a compilation counts as used by no other Host, in milliseconds. */
-const UNUSED_MS = 24 * 60 * 60 * 1000
-
 /** The 16 digits that name the plugin's source: the name of the folder that holds the source's copy. */
 function sourceDigits(source: string): string {
   return basename(dirname(source))
@@ -117,10 +118,14 @@ export class UnrealInstallation {
   private watching = false
   /** The folder of the compilers, once found. */
   private compilers: string | undefined
-  /** Whether the user accepted the current version of Epic's license, once read. */
-  private agreed: Promise<boolean> | undefined
-  /** Whether a look for the size of the own build's download ran. */
+  /** When a look last asked the system for the compilers and found none, in milliseconds since 1970. */
+  private missedCompilers = Number.NEGATIVE_INFINITY
+  /** Whether the user accepted the current version of Epic's license, once a look read that they did. */
+  private agreed = false
+  /** Whether a look for the size of the own build's download runs or succeeded. */
   private sized = false
+  /** When a look for the size of the own build's download last failed, in milliseconds since 1970. */
+  private unsized = Number.NEGATIVE_INFINITY
 
   /** @param options - the computer, the folders, and the limits. */
   constructor(private readonly options: InstallationOptions) {}
@@ -134,11 +139,12 @@ export class UnrealInstallation {
   }
 
   /**
-   * Look at the installation.
+   * Look at the installation. Compilers that a look found missing count as missing for `checkIntervalMs` without
+   * another look, since views can come several times a second, as while the set-up shows other tools that download.
    * @returns how far Unreal is usable now.
    */
   async view(): Promise<UnrealStatus> {
-    const found = await this.look()
+    const found = await this.look(true)
     this.publish(found)
     this.watchForUser()
     const { ownBuild } = this.options
@@ -153,7 +159,7 @@ export class UnrealInstallation {
    * @returns the status once the compilation settled.
    */
   async install(signal: AbortSignal): Promise<UnrealStatus> {
-    const found = await this.look()
+    const found = await this.look(false)
     const { ownBuild } = this.options
     if (this.building === undefined) {
       if (found.state === 'uncompiled') {
@@ -183,20 +189,22 @@ export class UnrealInstallation {
       throw new UnrealError(`WASD Engine asks to accept the version of Epic's license of ${EPIC_TERMS.version}, not ${version}. Read it again.`, UNREAL_ERROR.argument)
     }
     await writeFileAtomic(join(this.options.dataRoot, AGREEMENT_FILE), `${JSON.stringify({ version, acceptedAt: new Date().toISOString() })}\n`, { mode: 0o644 })
-    this.agreed = Promise.resolve(true)
+    this.agreed = true
     return await this.install(signal)
   }
 
   /**
-   * The engine and the plugin for a run. A plugin that is not compiled yet is compiled first.
+   * The engine and the plugin for a run. A plugin that is not compiled yet is compiled first, and the plugin's folder is
+   * marked as used, which keeps other Hosts from deleting it for a day.
    * @param signal - ends this wait; the compilation goes on.
    * @returns both.
    * @throws {UnrealError} `UNREAL_UNAVAILABLE` whose message says what is missing.
    */
   async require(signal: AbortSignal): Promise<ReadyUnreal> {
     const status = await this.install(signal)
-    if (status.state === 'ready') return status
-    throw new UnrealError(statusMessage(status, this.options.search.version), UNREAL_ERROR.unavailable)
+    if (status.state !== 'ready') throw new UnrealError(statusMessage(status, this.options.search.version), UNREAL_ERROR.unavailable)
+    await markUsed(dirname(status.plugin))
+    return status
   }
 
   /**
@@ -231,10 +239,13 @@ export class UnrealInstallation {
     this.set(found.state === 'uncompiled' || found.state === 'downloadable' ? this.failure ?? found : found)
   }
 
-  /** Look at the installation; what keeps it from looking, such as a full disk, is a status too. */
-  private async look(): Promise<UnrealStatus> {
+  /**
+   * Look at the installation; what keeps it from looking, such as a full disk, is a status too. With `reuseMiss`, compilers
+   * that a look found missing within `checkIntervalMs` count as missing without asking the system again.
+   */
+  private async look(reuseMiss: boolean): Promise<UnrealStatus> {
     try {
-      return await this.find()
+      return await this.find(reuseMiss)
     } catch (error) {
       return { state: 'failed', message: `WASD Engine could not look for Unreal Engine: ${(error as Error).message}` }
     }
@@ -244,11 +255,11 @@ export class UnrealInstallation {
    * Look for, in turn: the user's engine with the compilers, which also compiles C++ code; WASD Engine's own build,
    * unless the configuration names an engine; and what the user installs.
    */
-  private async find(): Promise<UnrealStatus> {
+  private async find(reuseMiss: boolean): Promise<UnrealStatus> {
     const { platform, search, ownBuild } = this.options
     if (platform === undefined) return { state: 'unsupported' }
     const found = await findEngine(search, platform)
-    if (typeof found === 'object' && await this.hasCompilers(platform.developerTools)) {
+    if (typeof found === 'object' && await this.hasCompilers(platform.developerTools, reuseMiss)) {
       const { engine } = found
       const plugin = join(this.pluginFolder(engine, await this.options.source()), PLUGIN_FILE)
       return await exists(plugin, 'file') ? { state: 'ready', engine, plugin } : { state: 'uncompiled', engine }
@@ -263,6 +274,8 @@ export class UnrealInstallation {
       case 'unavailable':
       case undefined:
         break
+      /* v8 ignore next -- closed OwnBuildFound union exhaustiveness guard */
+      default: return assertNever(own, 'OwnBuildFound')
     }
     if (found === undefined) return { state: 'missing', needs: 'engine' }
     if (found === 'installing') return { state: 'installing', phase: 'external' }
@@ -271,22 +284,28 @@ export class UnrealInstallation {
 
   /**
    * Whether the user accepted the current version of Epic's license. A record that is missing or cannot be read asks
-   * the user again, whose acceptance writes it anew.
+   * the user again, whose acceptance writes it anew. Each look reads the record until it finds the acceptance, which
+   * another Host that shares the data folder may write.
    */
   private async accepted(): Promise<boolean> {
-    this.agreed ??= readFile(join(this.options.dataRoot, AGREEMENT_FILE), 'utf8').then(
+    this.agreed ||= await readFile(join(this.options.dataRoot, AGREEMENT_FILE), 'utf8').then(
       text => Agreement.safeParse(parseJson(text)).data?.version === EPIC_TERMS.version,
       (_unread: unknown) => false,
     )
-    return await this.agreed
+    return this.agreed
   }
 
-  /** Read the own build's manifest once, in the background, so that the view tells the download's size. */
+  /**
+   * Read the own build's manifest in the background, so that the view tells the download's size. One read runs at a
+   * time, none follows one that succeeded, and one that failed is followed by the first view `checkIntervalMs` later.
+   */
   private sizeDownload(ownBuild: OwnBuildSource): void {
-    if (this.sized) return
+    if (this.sized || Date.now() - this.unsized < this.options.checkIntervalMs) return
     this.sized = true
     ownBuild.readManifest(this.lifetime.signal).then(async () => { await this.view() }, (_unread: unknown) => {
-      // Without the manifest the view tells no size; the download reads it again and reports its failure.
+      // Without the manifest the view tells no size until a later read succeeds, such as once the network is back.
+      this.sized = false
+      this.unsized = Date.now()
     })
   }
 
@@ -295,9 +314,15 @@ export class UnrealInstallation {
     return join(this.options.dataRoot, 'plugin', `${engine.build}-${basename(dirname(source))}`)
   }
 
-  /** Whether the compilers are there; the folder found last is asked first, since asking the system takes a program. */
-  private async hasCompilers(tools: DeveloperTools): Promise<boolean> {
-    if (this.compilers === undefined || !await exists(this.compilers, 'folder')) this.compilers = await tools.find(this.run)
+  /**
+   * Whether the compilers are there. The folder found last is asked first, and with `reuseMiss` a look within
+   * `checkIntervalMs` that found none, since asking the system takes a program.
+   */
+  private async hasCompilers(tools: DeveloperTools, reuseMiss: boolean): Promise<boolean> {
+    if (this.compilers !== undefined && await exists(this.compilers, 'folder')) return true
+    if (reuseMiss && Date.now() - this.missedCompilers < this.options.checkIntervalMs) return false
+    this.compilers = await tools.find(this.run)
+    if (this.compilers === undefined) this.missedCompilers = Date.now()
     return this.compilers !== undefined
   }
 
@@ -312,7 +337,7 @@ export class UnrealInstallation {
     const watch = async (): Promise<void> => {
       while (this.waitsForUser()) {
         await delay(this.options.checkIntervalMs, undefined, { signal })
-        this.publish(await this.look())
+        this.publish(await this.look(false))
       }
       this.watching = false
       // What another call installs, or could not install, is not tried again.
@@ -337,7 +362,7 @@ export class UnrealInstallation {
     } catch (error) {
       this.failure = { state: 'failed', message: (error as Error).message }
     }
-    const status = this.failure ?? await this.look()
+    const status = this.failure ?? await this.look(false)
     this.building = undefined
     this.set(status)
   }
@@ -361,8 +386,8 @@ export class UnrealInstallation {
     const source = await this.options.source()
     const root = join(dataRoot, 'plugin')
     await mkdir(root, { recursive: true })
-    // These are plugins for earlier engines and sources, and what compilations that were cut off left.
-    await removeOldDownloads(nodeDownloadHost, root, async name => (await stat(join(root, name))).mtimeMs < Date.now() - UNUSED_MS)
+    // These are plugins for earlier engines and sources, which each run marks as used, and what compilations that were cut off left.
+    await removeOldDownloads(nodeDownloadHost, root, async name => await isUnused(join(root, name)))
     const work = await mkdtemp(join(root, '.build-'))
     try {
       // The build tool writes beside the source, so it gets a copy of its own.
@@ -411,8 +436,14 @@ export function statusMessage(status: Exclude<UnrealStatus, { readonly state: 'r
         case 'agreement':
           return 'Before WASD Engine installs Unreal Engine, the user accepts Epic\'s license for it in Settings › General, under Game engines. '
             + 'Only the user can accept it.'
-        default: return INSTALL_HELP[status.needs]
+        case 'xcode':
+        case 'visualStudio':
+          return INSTALL_HELP[status.needs]
+        /* v8 ignore next -- closed UnrealStatus needs union exhaustiveness guard */
+        default: return assertNever(status, 'UnrealStatus.needs')
       }
     case 'failed': return status.message
+    /* v8 ignore next -- closed UnrealStatus union exhaustiveness guard */
+    default: return assertNever(status, 'UnrealStatus')
   }
 }

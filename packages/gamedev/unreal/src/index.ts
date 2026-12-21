@@ -78,7 +78,10 @@ export interface Config {
   buildTimeoutMs: number
   /** Deadline of packaging a game, in milliseconds. */
   packageTimeoutMs: number
-  /** Milliseconds between two looks for an Unreal Engine, an Xcode, or a Visual Studio that the user installs. */
+  /**
+   * Milliseconds between two looks for an Unreal Engine, an Xcode, or a Visual Studio that the user installs, and from a
+   * failed read of the own build's manifest to the next read.
+   */
   checkIntervalMs: number
   /** Bytes of output kept per stream of a process. */
   outputBytes: number

@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { chmod, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { devNull, tmpdir } from 'node:os'
-import { dirname, join, posix } from 'node:path'
+import { basename, dirname, join, posix } from 'node:path'
 import { promisify } from 'node:util'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { findSystemGit } from '@deepseek-ai/dsh-git-runtime'
@@ -51,6 +51,21 @@ async function userGit(folder: string, ...args: string[]): Promise<void> {
 async function addUnrealProject(folder: string): Promise<void> {
   for (const file of [
     'Binaries/Mac/Race', 'Content/Saved/Hero.uasset', 'DerivedDataCache/Boot.ddc', 'Intermediate/Uber.ush', 'Race.uproject', 'Saved/Logs/Race.log',
+  ]) {
+    await mkdir(dirname(join(folder, file)), { recursive: true })
+    await writeFile(join(folder, file), `${file}\n`)
+  }
+}
+
+/**
+ * Put a code plugin of an Unreal project into a folder of the project, with a library of its own, the builds of its code
+ * that Unreal Engine writes, and no ignore rules.
+ */
+async function addUnrealPlugin(folder: string): Promise<void> {
+  const name = basename(folder)
+  for (const file of [
+    `${name}.uplugin`, `Binaries/Mac/UnrealEditor-${name}.dylib`, `Intermediate/Build/Mac/${name}.o`, 'Resources/Icon128.png',
+    `Source/${name}/${name}.cpp`, 'Source/ThirdParty/Lib/Binaries/Mac/libLib.dylib',
   ]) {
     await mkdir(dirname(join(folder, file)), { recursive: true })
     await writeFile(join(folder, file), `${file}\n`)
@@ -169,6 +184,40 @@ describe.skipIf(git === undefined)('VersionStore', { timeout: 30_000 }, () => {
     await writeFile(join(project, 'cloned', 'Saved', 'Logs', 'Second.log'), 'second\n')
     await writeFile(join(project, 'worlds [old]', 'Race', 'Saved', 'Logs', 'Second.log'), 'second\n')
     expect((await store.snapshot(meta('timer'))).created).toBe(false)
+  })
+
+  it('leaves out the builds beside a plugin\'s .uplugin file, also in a nested repository, and keeps the plugin\'s other files', async () => {
+    await addUnrealProject(project)
+    await addUnrealPlugin(join(project, 'Plugins', 'Tool'))
+    await addUnrealPlugin(join(project, 'Plugins', 'Cloned'))
+    await userGit(join(project, 'Plugins', 'Cloned'), 'init', '--quiet', '--template=')
+    const store = await open()
+    // The nested repository counts as one.
+    expect((await store.pendingFiles(100, LARGE)).count).toBe(9)
+    const { version } = await store.snapshot(meta('turn-start'))
+    expect(await filesOf(store, version)).toEqual([
+      'Content/Saved/Hero.uasset', 'Plugins/Cloned/Cloned.uplugin', 'Plugins/Cloned/Resources/Icon128.png', 'Plugins/Cloned/Source/Cloned/Cloned.cpp',
+      'Plugins/Cloned/Source/ThirdParty/Lib/Binaries/Mac/libLib.dylib', 'Plugins/Tool/Resources/Icon128.png',
+      'Plugins/Tool/Source/ThirdParty/Lib/Binaries/Mac/libLib.dylib', 'Plugins/Tool/Source/Tool/Tool.cpp', 'Plugins/Tool/Tool.uplugin', 'Race.uproject',
+      'project.godot', 'scenes/main.tscn',
+    ])
+    for (const name of ['Cloned', 'Tool']) await writeFile(join(project, 'Plugins', name, 'Binaries', 'Mac', `UnrealEditor-${name}.dylib`), 'rebuilt\n')
+    expect((await store.snapshot(meta('timer'))).created).toBe(false)
+  })
+
+  it('undoes the turn that added a code plugin and leaves the library that Unreal Engine built of it since', async () => {
+    const store = await open()
+    const { version: start } = await store.snapshot(meta('turn-start'))
+    const plugin = join(project, 'Plugins', 'Tool')
+    await addUnrealPlugin(plugin)
+    const { version: end } = await store.snapshot({ ...meta('turn'), turnStart: start.id })
+    const library = join(plugin, 'Binaries', 'Mac', 'UnrealEditor-Tool.dylib')
+    await writeFile(library, 'rebuilt\n')
+    expect((await store.applyChange(end, start)).changed.map(file => file.path)).toEqual([
+      'Plugins/Tool/Resources/Icon128.png', 'Plugins/Tool/Source/ThirdParty/Lib/Binaries/Mac/libLib.dylib', 'Plugins/Tool/Source/Tool/Tool.cpp',
+      'Plugins/Tool/Tool.uplugin',
+    ])
+    expect(await readFile(library, 'utf8')).toBe('rebuilt\n')
   })
 
   it('leaves out a folder that Unreal Engine makes while the version is being saved', async () => {

@@ -54,6 +54,12 @@ class NameTest(unittest.TestCase):
         for path in ("python/.DS_Store", "python/lib/._libpython3.13.dylib", "../outside", "python//bin", "runtime.json", "a:b", "x" * 201):
             self.assertFalse(runtime.is_runtime_path(path), path)
 
+    def test_runtime_paths_refuse_names_that_windows_cannot_hold(self) -> None:
+        for name in ("aux.py", "CON", "nul.tar.gz", "Com1.dll", "lpt9", "prn .txt", "notes.", "notes "):
+            self.assertFalse(runtime.is_runtime_path(f"python/{name}"), name)
+        for name in ("auxiliary.py", "console.py", "com10.dll", "nul_device.py", "a.b"):
+            self.assertTrue(runtime.is_runtime_path(f"python/{name}"), name)
+
 
 class PrepareTest(unittest.TestCase):
     """prepare turns a python-build-standalone installation with bpy into the runtime layout."""

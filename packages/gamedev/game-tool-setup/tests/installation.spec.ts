@@ -89,6 +89,37 @@ describe('Installation', () => {
     })
   })
 
+  it('ends every caller\'s wait with a failed view, and tells its watchers, when the look after the installation fails', async () => {
+    let installed = false
+    const busy = Object.assign(new Error('EBUSY: resource busy or locked, open runtime.json'), { code: 'EBUSY' })
+    const installation = new Installation({
+      look: () => installed ? Promise.reject(busy) : Promise.resolve('missing'),
+      async install(progress) {
+        progress.installing()
+        installed = true
+      },
+    })
+    const listener = vi.fn()
+    installation.watch(listener)
+    const failed: InstallationView = { state: 'failed', message: busy.message, receivedBytes: 0 }
+    const settled: InstallationView[] = []
+    for (const caller of [installation.install(live), installation.install(live)]) void caller.then((view) => { settled.push(view) })
+    await vi.waitFor(() => { expect(settled).toEqual([failed, failed]) })
+    // Its start, its installing step, and its end.
+    expect(listener).toHaveBeenCalledTimes(3)
+  })
+
+  it('passes a failure at the end of the installation on to every caller', async () => {
+    const installation = new Installation({ look: () => Promise.resolve('missing'), install: () => Promise.resolve() })
+    let changes = 0
+    installation.watch(() => {
+      changes += 1
+      if (changes === 2) throw new Error('A watcher failed.')
+    })
+    const ends = await Promise.allSettled([installation.install(live), installation.install(live)])
+    expect(ends.map(end => end.status === 'rejected' ? (end.reason as Error).message : end.status)).toEqual(['A watcher failed.', 'A watcher failed.'])
+  })
+
   it('goes on without a caller that stops waiting', async () => {
     const { installation, runs } = thing()
     const gone = new AbortController()

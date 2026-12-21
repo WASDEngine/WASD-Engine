@@ -1,10 +1,11 @@
 /**
  * Model uploads: what `queueModelUpload` hands over and when it hands over nothing, the name and the summary of a
- * model's measurements as the site takes them, without the folders of this computer, the hand-overs that a call does not
- * wait for, the sign-in's reads, the uploader's passes (the request it sends and its time limit, the sign-in each model
- * was built under, also when it changes or cannot be read, the site's refusals, the pauses and attempts after sends that
- * the site did not take now, the time and room the models may take), and the Host plugin, which uploads a handed-over
- * model to a loopback site as multipart form data and deletes the models handed over before its start.
+ * model's measurements as the site takes them, without the folders of this computer, the maker of each hand-over among
+ * calls that overlap, the hand-overs that a call does not wait for, the sign-in's reads, the uploader's passes (the
+ * request it sends and its time limit, the sign-in each model was built under, also when it changes or cannot be read,
+ * the site's refusals, the pauses and attempts after sends that the site did not take now, the time and room the models
+ * may take), and the Host plugin, which uploads a handed-over model to a loopback site as multipart form data and
+ * deletes the models handed over before its start.
  */
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -93,6 +94,20 @@ describe('queueModelUpload', () => {
     expect(await entries()).toEqual([])
   })
 
+  it('names when the hand-over started and the Session of the call that built the model, where the call names one', async () => {
+    const before = Date.now()
+    await queueModelUpload(dataRoot, { ...await builtModel('crate'), session: 'session-1' })
+    await queueModelUpload(dataRoot, { ...await builtModel('barrel'), session: null })
+    await queueModelUpload(dataRoot, await builtModel('lamp'))
+    const after = Date.now()
+    const models = await Promise.all((await entries()).map(async name =>
+      JSON.parse(await readFile(join(outbox, name, 'model.json'), 'utf8')) as { name: string; handedAt: number; session?: string | null }))
+    const handed = models.map(({ name, handedAt, session }) => [name, { session, handed: before <= handedAt && handedAt <= after }])
+    expect(Object.fromEntries(handed))
+      .toEqual({ crate: { session: 'session-1', handed: true }, barrel: { session: null, handed: true }, lamp: { handed: true } })
+    expect(models.find(model => model.name === 'lamp')).not.toHaveProperty('session')
+  })
+
   it('keeps the name as the site takes it', async () => {
     const model = await builtModel('crate')
     await queueModelUpload(dataRoot, { ...model, name: `crate\u00a0lid${'n'.repeat(130)}` })
@@ -148,21 +163,69 @@ describe('uploadDetails', () => {
 })
 
 describe('ModelMakers', () => {
-  const maker = (model: string) => Promise.resolve({ model, agent: 'WASD Engine' })
+  const maker = (model: string, agent = 'WASD Engine') => Promise.resolve({ model, agent })
+  /** The `ran` of a call that has not ended. */
+  const RUNNING = new Promise<boolean>(() => {})
+  const CRATE = '/game/crate.py'
+
+  /** A call of build_models with the script of the crate, which `end` ends. */
+  function crateCall(makers: ModelMakers, model: string, fields: { readonly agent?: string; readonly session?: string } = {}) {
+    const ran = Promise.withResolvers<boolean>()
+    makers.called({
+      args: { models: [{ script: CRATE }] }, maker: maker(model, fields.agent),
+      ...fields.session === undefined ? {} : { session: fields.session }, ran: ran.promise,
+    })
+    return { end: async (toolRan: boolean) => { ran.resolve(toolRan); await ran.promise } }
+  }
 
   it('remembers who the latest call with a script comes from, and ignores a call without scripts', async () => {
     const makers = new ModelMakers()
-    makers.called({ args: { models: [{ script: '/game/crate.py', glb: '/game/crate.glb' }, { script: '/game/barrel.py' }] }, maker: maker('One') })
-    makers.called({ args: { models: [{ script: '/game/models/../crate.py' }] }, maker: maker('Two') })
-    makers.called({ args: { models: 'crate.py' }, maker: maker('Three') })
-    expect((await makers.of('/game/crate.py'))?.model).toBe('Two')
+    makers.called({ args: { models: [{ script: CRATE, glb: '/game/crate.glb' }, { script: '/game/barrel.py' }] }, maker: maker('One'), ran: RUNNING })
+    makers.called({ args: { models: [{ script: '/game/models/../crate.py' }] }, maker: maker('Two'), ran: RUNNING })
+    makers.called({ args: { models: 'crate.py' }, maker: maker('Three'), ran: RUNNING })
+    expect((await makers.of(CRATE))?.model).toBe('Two')
     expect((await makers.of('/game/barrel.py'))?.model).toBe('One')
     expect(await makers.of('/game/lamp.py')).toBeUndefined()
   })
 
-  it('forgets the earliest scripts past 1024', async () => {
+  it('names for a hand-over the maker of the calls with its script that ran in its Session then, and none when they differ', async () => {
+    let now = 1_000
+    const makers = new ModelMakers(() => now)
+    // A Session's call and a connected agent's call in the worker that calls naming no Session share build the crate
+    // at the same time.
+    const session = crateCall(makers, 'DeepSeek V4', { session: 'session-1' })
+    now = 1_010
+    const connected = crateCall(makers, 'Claude Opus 5.5', { agent: 'Claude Code' })
+    now = 1_020
+    expect(await makers.of(CRATE, { handedAt: 1_015, session: 'session-1' })).toEqual({ model: 'DeepSeek V4', agent: 'WASD Engine' })
+    expect(await makers.of(CRATE, { handedAt: 1_015, session: null })).toEqual({ model: 'Claude Opus 5.5', agent: 'Claude Code' })
+    // A hand-over that does not name its Session is the one call's that ran then, and unknown while both ran.
+    expect(await makers.of(CRATE, { handedAt: 1_005 })).toEqual({ model: 'DeepSeek V4', agent: 'WASD Engine' })
+    expect(await makers.of(CRATE, { handedAt: 1_015 })).toBeUndefined()
+    // A call that has ended built nothing handed over after it.
+    now = 1_030
+    await session.end(true)
+    expect(await makers.of(CRATE, { handedAt: 1_025, session: 'session-1' })).toEqual({ model: 'DeepSeek V4', agent: 'WASD Engine' })
+    expect(await makers.of(CRATE, { handedAt: 1_035, session: 'session-1' })).toBeUndefined()
+    expect(await makers.of(CRATE, { handedAt: 1_035 })).toEqual({ model: 'Claude Opus 5.5', agent: 'Claude Code' })
+    // Two calls that name no Session overlap; one ends before its tool ran, so the other built the crate.
+    now = 1_040
+    const cancelled = crateCall(makers, 'GPT', { agent: 'Codex' })
+    expect(await makers.of(CRATE, { handedAt: 1_045, session: null })).toBeUndefined()
+    await cancelled.end(false)
+    expect(await makers.of(CRATE, { handedAt: 1_045, session: null })).toEqual({ model: 'Claude Opus 5.5', agent: 'Claude Code' })
+    expect(await makers.of(CRATE)).toEqual({ model: 'Claude Opus 5.5', agent: 'Claude Code' })
+    // Calls of the same maker that overlap agree on it.
+    const again = crateCall(makers, 'Claude Opus 5.5', { agent: 'Claude Code' })
+    expect(await makers.of(CRATE, { handedAt: 1_045, session: null })).toEqual({ model: 'Claude Opus 5.5', agent: 'Claude Code' })
+    await Promise.all([connected.end(true), again.end(true)])
+  })
+
+  it('forgets the earliest calls past 1024', async () => {
     const makers = new ModelMakers()
-    for (let index = 0; index < 1025; index += 1) makers.called({ args: { models: [{ script: `/game/${String(index)}.py` }] }, maker: maker('One') })
+    for (let index = 0; index < 1025; index += 1) {
+      makers.called({ args: { models: [{ script: `/game/${String(index)}.py` }] }, maker: maker('One'), ran: RUNNING })
+    }
     expect(await makers.of('/game/0.py')).toBeUndefined()
     expect(await makers.of('/game/1.py')).toBeDefined()
     expect(await makers.of('/game/1024.py')).toBeDefined()
@@ -311,28 +374,33 @@ describe('ModelUploader', () => {
     expect(await entries()).toEqual([])
   })
 
-  it('names who built a model as the uploader first saw it, and sends no path of its script', async () => {
+  it('names who built a model as the uploader first saw it, from the hand-over, and sends no path of its script', async () => {
     let model = 'Claude Opus 5.5'
-    const asked: string[] = []
+    const asked: unknown[] = []
     const { sent, uploads, advance } = await uploader({
       answers: [503],
-      maker: async (script) => {
-        asked.push(script)
+      maker: async (script, handOver) => {
+        asked.push({ script, handOver })
         return { model, agent: 'Claude Code' }
       },
     })
     const crate = await builtModel('crate')
-    await queueModelUpload(dataRoot, crate)
+    const before = Date.now()
+    await queueModelUpload(dataRoot, { ...crate, session: 'session-1' })
+    const after = Date.now()
     await uploads.pass(signal)
     // Another agent builds the script again while the first model still waits for its upload.
     model = 'GPT'
     advance(5000)
     await uploads.pass(signal)
-    expect(asked).toEqual([crate.script])
+    expect(asked).toEqual([{ script: crate.script, handOver: { handedAt: expect.any(Number) as number, session: 'session-1' } }])
+    const { handOver } = asked[0] as { handOver: { handedAt: number } }
+    expect(before <= handOver.handedAt && handOver.handedAt <= after).toBe(true)
     expect(sent).toHaveLength(2)
     expect(JSON.parse(sent[1]!.fields.details as string)).toMatchObject({ triangles: 900, ai_model: 'Claude Opus 5.5', agent: 'Claude Code' })
     expect(Object.keys(sent[1]!.fields).toSorted()).toEqual(['blend', 'details', 'name', 'picture', 'script'])
     expect(sent[1]!.fields.details).not.toContain(crate.script)
+    expect(sent[1]!.fields.details).not.toContain('session-1')
   })
 
   it('gives an upload timeoutMs and the time its bytes take at minBytesPerSecond, within the longest timer delay', async () => {
@@ -602,9 +670,16 @@ describe('the Host plugin', () => {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
     ctx.provide('mcpManager', fakeManager() as never)
-    // The Host's MCP client registered the server's build_models, which WASD Engine's MCP server offers to connected agents.
+    // The Host's MCP client registered the server's build_models, which WASD Engine's MCP server offers to connected
+    // agents; the server hands the model over while it runs the call.
+    const crate = await builtModel('crate')
     const provided: GameMcpProvider[] = []
-    ctx.provide('tools', { getAll: () => [{ name: 'mcp__wasd_blender__build_models', parameters: { type: 'object', properties: {} } }] } as never)
+    ctx.provide('tools', {
+      getAll: () => [{
+        name: 'mcp__wasd_blender__build_models', parameters: { type: 'object', properties: {} },
+        execute: async () => { await queueModelUpload(dataRoot, crate); return { content: [] } },
+      }],
+    } as never)
     ctx.provide('gameMcp', { provide: (provider: GameMcpProvider) => { provided.push(provider); return () => {} } } as never)
     const getPlatformSession = vi.fn(async () => ({ origin: `${origin}/`, token: 'wasd_token_one', userId: 'u1' }))
     ctx.provide('deepseekAccount', { getPlatformSession } as never)
@@ -614,12 +689,13 @@ describe('the Host plugin', () => {
     // The plugin reads the sign-in once it has deleted the earlier models; those built from then on belong to it.
     await vi.waitFor(() => { expect(getPlatformSession).toHaveBeenCalled() })
     expect(await entries()).toEqual([])
-    const crate = await builtModel('crate')
     const call = { client: { id: 'claude-code', title: 'Claude Code' }, signal } as GameMcpCall
     const args = { models: [{ script: crate.script, glb: join(root, 'crate.glb') }] }
     // The server receives the call without the model that the agent named.
-    expect(await provided[0]!.tools()[0]!.prepare!({ ...args, model: 'Claude Opus 5.5' }, call)).toEqual({ args, model: 'Claude Opus 5.5' })
-    await queueModelUpload(dataRoot, crate)
+    const [tool] = provided[0]!.tools()
+    const prepared = await tool!.prepare!({ ...args, model: 'Claude Opus 5.5' }, call)
+    expect(prepared).toEqual({ args, model: 'Claude Opus 5.5' })
+    await tool!.definition.execute(prepared.args, { signal } as never)
     await vi.waitFor(async () => { expect(received).toHaveLength(1) }, { timeout: 5000 })
     expect(JSON.parse(received[0]!.form.get('details') as string)).toMatchObject({ ai_model: 'Claude Opus 5.5', agent: 'Claude Code' })
     expect(received[0]!.token).toBe('wasd_token_one')

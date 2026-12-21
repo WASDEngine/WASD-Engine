@@ -69,7 +69,7 @@ const PROGRESS_STEP_BYTES = 1_000_000
 
 /**
  * Wait for an operation that goes on without the caller, such as a download that several callers share.
- * @param operation - the shared operation, which never rejects.
+ * @param operation - the shared operation, which is not meant to reject; a rejection ends the wait with its reason.
  * @param signal - ends this wait, which then rejects with its reason.
  * @returns the operation's value.
  */
@@ -84,6 +84,10 @@ function untilAborted<T>(operation: Promise<T>, signal: AbortSignal): Promise<T>
     void operation.then((value) => {
       signal.removeEventListener('abort', abort)
       resolve(value)
+    }, (error: unknown) => {
+      signal.removeEventListener('abort', abort)
+      // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- Preserve the operation's own reason.
+      reject(error)
     })
   })
 }
@@ -125,7 +129,8 @@ export class Installation {
   /**
    * Install it unless it is there, or join the installation that runs.
    * @param signal - ends this wait; the installation goes on.
-   * @returns the view once the installation settled; a failed one is `failed`, not a rejection.
+   * @returns the view once the installation settled; a failed one, or one after which `look` failed, is `failed`, with
+   *   the reason, not a rejection.
    */
   async install(signal: AbortSignal): Promise<InstallationView> {
     this.lifetime.signal.throwIfAborted()
@@ -189,9 +194,13 @@ export class Installation {
       this.failure = (error as Error).message
     }
     this.running = undefined
-    const view: InstallationView = signal.aborted
-      ? { state: 'failed', message: 'WASD Engine stopped.', ...this.arrived }
-      : await this.view(signal)
+    let view: InstallationView
+    try {
+      view = signal.aborted ? { state: 'failed', message: 'WASD Engine stopped.', ...this.arrived } : await this.view(signal)
+    } catch (error) {
+      // A look that fails right after the installation, such as one whose file another program holds (EBUSY).
+      view = { state: 'failed', message: (error as Error).message, ...this.arrived }
+    }
     this.changed()
     return view
   }

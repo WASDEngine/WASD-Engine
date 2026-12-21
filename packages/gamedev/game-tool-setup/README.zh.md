@@ -34,6 +34,9 @@ fork 的 patch 文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasde
   name: '@deepseek-ai/dsh-game-tool-setup'
   config:
     background: !!js "ctx.get('profileContext')?.name === 'desktop'"
+    removedToolData:
+      - !!js dshHomePath('gimp')
+      - !!js dshHomePath('supercollider')
 ```
 
 | 选项 | 默认值 | 含义 |
@@ -41,8 +44,9 @@ fork 的 patch 文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasde
 | `background` | `false` | 有窗口开始跟随安装进度后，是否自动安装缺失的工具。否则每个工具在智能体的调用需要它时才安装，窗口只显示正在安装的工具。 |
 | `retryInitialMs` | `60000` | 再次尝试安装失败的工具之前等待的毫秒数。之后每失败一次，等待时间加倍。 |
 | `retryMaxMs` | `3600000` | 等待时间的上限，不小于 `retryInitialMs`。 |
+| `removedToolData` | `[]` | WASD Engine 已不再提供的工具的数据文件夹，每次启动时在后台删除，见[已移除工具的数据](#data-of-removed-tools)。其中的文件夹不是绝对路径或是根目录时，插件无法启动。 |
 
-插件需要 `typert`。关闭这一行后，工具的行为与 `background` 关闭时相同：调用需要时才安装，窗口不显示任何相关内容。
+插件需要 `typert`。关闭这一行后，工具的行为与 `background` 关闭时相同：调用需要时才安装，窗口不显示任何相关内容。已移除工具的数据文件夹也会保留。
 
 <a id="the-tools"></a>
 ### 工具
@@ -98,6 +102,11 @@ Chat 中的这一行在调用等待一秒后出现。它位于步骤组之外，
 
 两者都只属于所有者：LiveShare 观看者不能调用它们，因此看不到这些内容。
 
+<a id="data-of-removed-tools"></a>
+### 已移除工具的数据
+
+1.2.3 及更早的版本带有 GIMP 与 SuperCollider 的工具，它们把文件存放在 WASD Engine 数据文件夹中的 `gimp` 与 `supercollider` 里；数据文件夹默认为 `~/.wasdengine`，可由 `DSH_HOME` 改到别处。这些文件包括 worker 脚本、各 worker 的文件夹、GIMP 的配置文件夹，在 Windows 上还有应用解压到那里的 GIMP 运行时，有数百 MB。每次启动时，插件在后台依次删除 `removedToolData` 中的文件夹；启动不会等待它，也不会显示或记录任何内容。每个文件夹先移到它旁边的 `.<name>.removed`，再从那里删除。早期版本的服务器进程可能还在使用某个文件夹时（它的 `workers/<进程 id>` 文件夹属于一个正在运行的进程即表明这一点），或者系统拒绝移动它时（例如 Windows 上有程序从中运行时），这个文件夹会保留到之后的某次启动。中途被打断的删除留在 `.<name>.removed` 中的内容会在下次启动时删除。插件停止时，清理在处理下一个文件夹之前结束，并等待正在进行的删除完成。文件夹中的链接只删除链接本身，不删除它指向的内容；列出的文件夹及其 `.<name>.removed` 之外的任何内容都不会改变：用户自己的 SuperCollider 文件夹（例如 Windows 上的 `%LOCALAPPDATA%\SuperCollider`）会保留，用户自己的配置移到别处的数据文件夹也会保留。
+
 -----
 
 <a id="understand-the-implementation"></a>
@@ -116,6 +125,7 @@ Chat 中的这一行在调用等待一秒后出现。它位于步骤组之外，
 | [`src/lane.ts`](src/lane.ts) | 依次安装的工具，以及失败后的等待 |
 | [`src/tool.ts`](src/tool.ts) | 单个工具，以及窗口如何显示它的安装 |
 | [`src/installation.ts`](src/installation.ts) | 工具的插件交出的 `Installation`，也是入口 `/installation` |
+| [`src/removed-tools.ts`](src/removed-tools.ts) | 删除已移除工具的数据文件夹 |
 | [`src/types.ts`](src/types.ts) | 工具及其进度的传输类型 |
 | [`src/client/mount.ts`](src/client/mount.ts) | 挂载 Remote，以及三处注册 |
 | [`src/client/model.ts`](src/client/model.ts) | 跟随流，以及“已准备就绪”显示多久 |

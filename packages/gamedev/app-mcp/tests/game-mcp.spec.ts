@@ -162,19 +162,29 @@ describe('session and project', () => {
       .rejects.toThrow('Pass project, the absolute path of the game project folder, with your first call that names a session.')
   })
 
-  it('adds model to a tool whose makers the plugin asks for, and reports each call with the agent and the model it names', async () => {
+  it('adds model to a tool whose makers the plugin asks for, and reports each call that runs with the agent, the model it names, and its Session', async () => {
     const calls: AppToolCall[] = []
     const tool = await offeredTool({ makers: { tools: ['execute_python'], called: (made) => { calls.push(made) } } })
     expect((tool.inputSchema as { properties: Record<string, unknown> }).properties).toHaveProperty('model')
     const { call } = agentCall()
-    expect(await tool.prepare!({ code: 'a', model: ' Claude Opus 5.5 ' }, call)).toEqual({ args: { code: 'a' }, model: 'Claude Opus 5.5' })
-    expect(await tool.prepare!({ code: 'b' }, call)).toEqual({ args: { code: 'b' } })
-    expect(await Promise.all(calls.map(async made => ({ ...made, maker: await made.maker })))).toEqual([
-      { tool: 'execute_python', args: { code: 'a' }, maker: { model: 'Claude Opus 5.5', agent: 'claude-code' } },
-      { tool: 'execute_python', args: { code: 'b' }, maker: { model: '', agent: 'claude-code' } },
+    const named = await tool.prepare!({ code: 'a', model: ' Claude Opus 5.5 ', session: 'rigger', project: '/games/zombies' }, call)
+    expect(named).toEqual({ args: { code: 'a' }, agent: { id: '/games/zombies#rigger' }, model: 'Claude Opus 5.5' })
+    const shared = await tool.prepare!({ code: 'b' }, call)
+    expect(shared).toEqual({ args: { code: 'b' } })
+    await tool.prepare!({ code: 'c', model: 'Claude Opus 5.5' }, call)
+    await expect(tool.prepare!({ code: 'd', model: 5 }, call)).rejects.toThrow('model must be a string.')
+    // The catalog runs each prepared call with its arguments and agent; a call is reported as that run starts, and ends
+    // with it, and a call that never runs is not reported.
+    expect(calls).toEqual([])
+    const running = tool.definition.execute(named.args, { agent: named.agent, signal: call.signal } as never)
+    expect(calls).toHaveLength(1)
+    expect(await Promise.race([calls[0]!.ran, Promise.resolve('running')])).toBe('running')
+    await running
+    await tool.definition.execute(shared.args, { signal: call.signal } as never)
+    expect(await Promise.all(calls.map(async made => ({ ...made, maker: await made.maker, ran: await made.ran })))).toEqual([
+      { tool: 'execute_python', args: { code: 'a' }, maker: { model: 'Claude Opus 5.5', agent: 'claude-code' }, session: '/games/zombies#rigger', ran: true },
+      { tool: 'execute_python', args: { code: 'b' }, maker: { model: '', agent: 'claude-code' }, ran: true },
     ])
-    await expect(tool.prepare!({ code: 'c', model: 5 }, call)).rejects.toThrow('model must be a string.')
-    expect(calls).toHaveLength(2)
   })
 
   it('refuses a project without session, a relative project, and values that are not strings', async () => {

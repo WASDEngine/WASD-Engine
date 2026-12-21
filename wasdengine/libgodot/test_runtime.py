@@ -36,6 +36,14 @@ def sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+class FileNameTest(unittest.TestCase):
+    def test_file_names_refuse_names_that_windows_cannot_hold(self) -> None:
+        for name in ("aux.dll", "CON", "nul.tar.gz", "Com1.dll", "lpt9", "libgodot."):
+            self.assertIsNone(runtime.FILE_NAME_PATTERN.match(name), name)
+        for name in ("auxiliary.dll", "console", "com10.dll", LIBRARIES["darwin"], LIBRARIES["linux"]):
+            self.assertIsNotNone(runtime.FILE_NAME_PATTERN.match(name), name)
+
+
 class RuntimeToolTest(unittest.TestCase):
     def setUp(self) -> None:
         self.root = tempfile.mkdtemp(prefix="libgodot-runtime-test-")

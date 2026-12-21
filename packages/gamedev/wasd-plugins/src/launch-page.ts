@@ -163,7 +163,7 @@ async function siteGame(api: LaunchApi, games: readonly AccountGame[], account: 
  * @returns the game, without what only the site knows.
  */
 function recordedGame(record: AccountGame): WasdLaunchGame {
-  return { title: record.title, url: record.url, visibility: record.visibility ?? 'public', version: record.version }
+  return { id: record.id, title: record.title, url: record.url, visibility: record.visibility ?? 'public', version: record.version }
 }
 
 /**
@@ -217,6 +217,7 @@ function liveGame(answer: GameAnswer): WasdLaunchGame {
     return [{ platform, status, ...bytes === undefined || bytes === null ? {} : { bytes } }]
   })
   return {
+    id: game.id,
     title: game.title,
     url: game.url,
     visibility: visibilityOf(game),
@@ -291,15 +292,27 @@ async function attempt<T>(call: Promise<T>): Promise<T | LaunchPageError> {
 }
 
 /**
+ * A game as the site has it after a visibility change; `partial` when the site made the change but the game could not be
+ * read again, so its releases are those from before the change, without the addresses of their Web builds.
+ */
+interface ChangedGame {
+  readonly answer: GameAnswer
+  readonly partial: boolean
+}
+
+/**
  * Ask the site for a game's new visibility, then read the game again: a change whose answer failed or was lost may have
  * been made, and the files of a game made private move to new addresses.
  * @param api - the site.
  * @param before - the game, which has the other visibility.
  * @param visibility - who can find the game from now on.
- * @returns the game as the site has it then, or why its visibility did not change or is not known to have changed.
+ * @returns the game as the site has it then, partial when the site made the change but the game could not be read
+ * again; or why its visibility did not change or is not known to have changed.
  * @throws the signal's reason once it aborts.
  */
-async function sendVisibility(api: LaunchApi, before: GameAnswer, visibility: WasdVisibility): Promise<GameAnswer | WasdVisibilityRefusal> {
+async function sendVisibility(
+  api: LaunchApi, before: GameAnswer, visibility: WasdVisibility,
+): Promise<ChangedGame | WasdVisibilityRefusal> {
   const { id } = before.game
   const changed = await attempt(api.setVisibility(id, visibility))
   if (changed === 'expired') return { reason: 'expired' }
@@ -310,26 +323,34 @@ async function sendVisibility(api: LaunchApi, before: GameAnswer, visibility: Wa
   }
   const read = await attempt(api.game(id))
   const now = read instanceof LaunchPageError || typeof read === 'string' ? undefined : read
-  if (made) return now ?? { game: changed, releases: before.releases }
-  if (now === undefined) return { reason: 'unknown', message: changed.message }
-  return visibilityOf(now.game) === visibility ? now : { reason: 'failed', message: changed.message }
+  if (now !== undefined) {
+    if (made || visibilityOf(now.game) === visibility) return { answer: now, partial: false }
+    return { reason: 'failed', message: changed.message }
+  }
+  if (!made) return { reason: 'unknown', message: changed.message }
+  // The change's answer names no releases, and the addresses of their Web builds from before it may have stopped working.
+  const releases = before.releases.map(release => ({ ...release, web: liveRelease(release).web, play_url: null }))
+  return { answer: { game: changed, releases }, partial: true }
 }
 
 /**
  * Change who can find a project's game on the site: everyone, on its Explore page (`public`), or only people with its
  * link (`private`). Making a public game private gives it a new link, and its old link stops working. The link file
  * then holds the game's new link and visibility, as a release would write them, also when the site has the visibility
- * already. The caller runs it in the project's turn, since it rewrites the link file.
+ * already. The change is for the game a launch page showed: when the project's game for the signed-in account is
+ * another by then, nothing changes. The caller runs it in the project's turn, since it rewrites the link file.
  * @param request - the project and the site.
+ * @param gameId - the game's ID on the site, as the launch page that the user chose on showed it.
  * @param visibility - who can find the game.
  * @param fetchUrl - HTTP client.
  * @param signal - cancellation.
- * @returns the launch page as it is then, with why the link file could not be written, if it could not; or why the
- * game's visibility did not change or is not known to have changed, such as a release under way, which sets it too.
+ * @returns the launch page as it is then, with whether the game could be read again after the change and why the link
+ * file could not be written, if it could not; or why the game's visibility did not change or is not known to have
+ * changed, such as a release under way, which sets it too.
  * @throws {Error} when the link file cannot be read, and the signal's reason once it aborts.
  */
 export async function changeVisibility(
-  request: LaunchPageRequest, visibility: WasdVisibility, fetchUrl: typeof fetch, signal: AbortSignal,
+  request: LaunchPageRequest, gameId: string, visibility: WasdVisibility, fetchUrl: typeof fetch, signal: AbortSignal,
 ): Promise<WasdVisibilityChange> {
   const { access } = request
   if (await request.releasing()) return { ok: false, reason: 'releasing' }
@@ -342,10 +363,12 @@ export async function changeVisibility(
   if (found === undefined) return { ok: false, reason: 'gone' }
   if ('refused' in found) return { ok: false, reason: found.refused === 'expired' ? 'expired' : 'gone' }
   const { answer, linked } = found
+  // Another sign-in, a link file that changed, or the removal of the game the page showed leads here to another game.
+  if (answer.game.id !== gameId) return { ok: false, reason: 'other-game' }
   if (answer.game.latest_version === 0) return { ok: false, reason: 'gone' }
-  const now = visibilityOf(answer.game) === visibility ? answer : await sendVisibility(api, answer, visibility)
+  const now = visibilityOf(answer.game) === visibility ? { answer, partial: false } : await sendVisibility(api, answer, visibility)
   if ('reason' in now) return { ok: false, ...now }
-  const { game } = now
+  const { game } = now.answer
   const record: AccountGame = {
     ...linked,
     ...access.account === undefined ? {} : { account: access.account },
@@ -367,7 +390,8 @@ export async function changeVisibility(
   }
   return {
     ok: true,
-    view: { state: 'published', game: liveGame(now), source: { kind: 'site' }, releasing: await request.releasing() },
+    view: { state: 'published', game: liveGame(now.answer), source: { kind: 'site' }, releasing: await request.releasing() },
+    ...now.partial ? { partial: true } : {},
     ...unrecorded === undefined ? {} : { unrecorded },
   }
 }

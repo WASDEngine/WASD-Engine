@@ -39,7 +39,7 @@ describe('scrubFeedback', () => {
       // A shell escapes the space.
       ['cd C:/Users/Ada\\ Lovelace/Games && ls /c/Users/Ada\\\\ Lovelace/x', 'cd ~/Games && ls /c/Users/<user>/x'],
     ])
-    expect(scrubFeedback('C:\\Users\\Ada Lovelace-2 by Ada Lovelace', SPACED, true)).toBe('C:\\Users\\<user>-2 by <user>')
+    expect(scrubFeedback('C:\\Users\\Ada Lovelace-2 by Ada Lovelace', SPACED, true)).toBe('C:\\Users\\<user> by <user>')
     expectScrubbed(DOTTED, [
       ['File "/private/tmp/claude-501/-Users-ada-lovelace-Games-cave/6a0c/make.py"', 'File "/private/tmp/claude-501/~-Games-cave/6a0c/make.py"'],
       ['~/.cursor/projects/Users-ada-lovelace-Games-cave/mcps', '~/.cursor/projects/Users-<user>-Games-cave/mcps'],
@@ -99,6 +99,21 @@ describe('scrubFeedback', () => {
     ])
   })
 
+  it('replaces the whole name of an account\'s folder that starts with the user\'s name, in paths the home folder\'s patterns miss', () => {
+    // A profile folder's name may add a domain, a number, or a word to the account's name, and the home folder's patterns miss
+    // its path as Unreal Engine, Git Bash, and WSL write it, on another computer, and on another drive.
+    expectScrubbed({ homes: ['C:\\Users\\ada.ACMECORP'], userName: 'ada' }, [
+      ['LogInit: ../../../Users/ada.ACMECORP/Documents/Unreal Projects/Game/Game.uproject', 'LogInit: ../../../Users/<user>/Documents/Unreal Projects/Game/Game.uproject'],
+      ['/c/Users/ada.ACMECORP/x /mnt/c/Users/ada.ACMECORP/x \\\\PC\\Users\\ada.ACMECORP\\x D:\\Users\\ada.ACMECORP\\x', '/c/Users/<user>/x /mnt/c/Users/<user>/x \\\\PC\\Users\\<user>\\x D:\\Users\\<user>\\x'],
+      ['../../../Users/ada-work/x and /tmp/claude-1000/-home-ada-ACMECORP-cave/6a0c/make.py', '../../../Users/<user>/x and /tmp/claude-1000/-home-<user>/6a0c/make.py'],
+    ])
+    // A name with spaces goes as a whole, also in a path from macOS or Linux, where another account's name ends at a space.
+    expectScrubbed(SPACED, [
+      ['../../../Users/Ada Lovelace.ACMECORP/x /mnt/c/Users/Ada Lovelace-2/x', '../../../Users/<user>/x /mnt/c/Users/<user>/x'],
+      ['/Users/Ada Lovelace.ACMECORP/x and \\\\PC\\Users\\Ada Lovelace.ACMECORP.000\\x', '/Users/<user>/x and \\\\PC\\Users\\<user>\\x'],
+    ])
+  })
+
   it('tells an escaped line break before the account name from a folder\'s first letter after a backslash', () => {
     expectScrubbed(MAC, [
       ['C:\\Games\\nada\\x.gd, D:\\nada, and "E:\\\\Games\\\\tada\\\\x.gd"', 'C:\\Games\\nada\\x.gd, D:\\nada, and "E:\\\\Games\\\\tada\\\\x.gd"'],
@@ -153,6 +168,19 @@ describe('scrubFeedback', () => {
       ['?db=postgres%3A%2F%2Fbob%3Ap%40ss%40localhost%2Fdb&x=a%40b', '?db=postgres%3A%2F%2F<redacted>%40localhost%2Fdb&x=a%40b'],
       ['http%3a//bob%3Apw%4010.0.0.1%3A8080%2Fx res%3A%2F%2Fhero%402x.png', 'http%3a//<redacted>%4010.0.0.1%3A8080%2Fx res%3A%2F%2Fhero%402x.png'],
     ])
+  })
+
+  it('replaces the user of a web address whose password is a key or a token, also percent-encoded', () => {
+    const tokens = [
+      `ghp_${'a1B2'.repeat(9)}`, `github_pat_11ABCDEFG0${'a1B2c3'.repeat(10)}`, `sk-proj-${'Ab3'.repeat(10)}`, `glpat-${'xY9z'.repeat(6)}`,
+      'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U', 'AKIAABCDEFGHIJKLMNOP',
+    ]
+    for (const token of tokens) {
+      expectScrubbed(MAC, [
+        [`fatal: unable to access 'https://bob:${token}@github.com/acme/game.git/'`, 'fatal: unable to access \'https://<redacted>@github.com/acme/game.git/\''],
+        [`?a=https%3A%2F%2Fbob%3A${token}%40github.com&b=https%3A%2F%2Fbob:${token}%40github.com`, '?a=https%3A%2F%2F<redacted>%40github.com&b=https%3A%2F%2F<redacted>%40github.com'],
+      ])
+    }
   })
 
   it('replaces a named secret whose quotes are escaped, up to its closing quote, in any script', () => {
@@ -221,7 +249,7 @@ describe('scrubFeedback', () => {
       '-eyJ', '-eyJabcdefgh.', 'sk-a-', 'bearer ', '-----BEGIN ', '-----BEGIN PRIVATE KEY-----', 'password', 'password=\\', 'password="a', 'token=\'a b',
       '://', '://a@', '/Users/', '/Users/a b/', '/home/a b', '-Users-', '/-home-', 'C:\\Users\\', 'C--Users-', '%2FUsers', 'file:///', '/mnt/c', 'Ada ', 'ada.', 'ada-',
       'token=")', 'token="+a', 'token=" a', '"token":"', '%3A%2F%2F', '%3A%2F%2Fa%40', '../', '../../../Users/', '/Users/a\\ ', '/home/\\xc3\\xa9', '\\303\\251', '\\xc3\\xa9@',
-      'C:\\a\\n', '\\n', '\\nada', '\\u0027ada',
+      'C:\\a\\n', '\\n', '\\nada', '\\u0027ada', '/Users/<user>', '/Users/<user> ', '/-Users-<user>', '<user>.', '/c/Users/ada.lovelace.x', '/-home-ada-lovelace-x',
     ]
     for (const unit of units) {
       const text = unit.repeat(Math.ceil(60_000 / unit.length))

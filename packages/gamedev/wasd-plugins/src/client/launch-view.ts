@@ -40,12 +40,13 @@ export interface LaunchTabInjected {
    */
   readonly readPage: (folder: string) => Promise<LaunchPageRead>
   /**
-   * Change who can find the game of the project in a folder.
+   * Change who can find the game of the project in a folder, unless the project's game is another than the one named.
    * @param folder - the Session's folder.
+   * @param gameId - the game's ID on the site, as the page that the user chose on showed it.
    * @param visibility - `public` lists the game on Explore; `private` keeps it to its link.
    * @returns the page as it is then, or why the game did not change or is not known to have changed.
    */
-  readonly setVisibility: (folder: string, visibility: WasdVisibility) => Promise<WasdVisibilityChange>
+  readonly setVisibility: (folder: string, gameId: string, visibility: WasdVisibility) => Promise<WasdVisibilityChange>
   /**
    * Ask the Session's agent to release the game, unless it is not done with an earlier request.
    * @param sessionId - the Session.
@@ -125,8 +126,12 @@ export interface LaunchPageState {
   readonly playing: RefObject<boolean>
   /** Read the page again. */
   readonly read: () => void
-  /** Show a page that an operation returned, in place of any read under way. */
-  readonly show: (view: WasdLaunchPageView) => void
+  /**
+   * Show a page that an operation returned, in place of any read under way.
+   * @param view - the page.
+   * @param reread - read the page again after showing it, for a page that lacks what the operation could not read.
+   */
+  readonly show: (view: WasdLaunchPageView, reread?: boolean) => void
 }
 
 /**
@@ -197,11 +202,12 @@ export function useLaunchPage(props: Pick<LaunchTabProps, 'readPage' | 'useRevis
     return () => { clearTimeout(timer) }
   }, [loaded, read, visible])
   useEffect(() => () => { latest.current += 1 }, [])
-  const show = useCallback((view: WasdLaunchPageView) => {
+  const show = useCallback((view: WasdLaunchPageView, reread = false) => {
     latest.current += 1
     setReading(false)
     setLoaded({ state: 'ready', view, revision })
-  }, [revision])
+    if (reread) read()
+  }, [read, revision])
   return { loaded, reading, playing, read, show }
 }
 
