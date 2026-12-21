@@ -11,7 +11,8 @@
 # update, and that the installer replaces an app that does not. Runs on every pushed v* tag and on manual dispatch.
 #
 # A manual dispatch without a tag packages the dispatched branch as a test and uploads the installer as a workflow
-# artifact instead of to a release.
+# artifact instead of to a release. A test reports each of the three that does not download as pinned with a warning
+# and goes on.
 #
 # The packaging job holds no token that may write: it stages the release files (wasdengine-github-release.ts stage) and
 # keeps them as an artifact, and the publish job, which installs no package and runs only Node, git, and gh, uploads
@@ -93,22 +94,23 @@ jobs:
 
       # A release also needs what its apps download, as the tag's plugins pin it: the Blender runtime, the LibGodot
       # runtime, whose Windows build no other check downloads, and the Web export template, which
-      # wasdengine-github-release.ts publish requires too. The check runs first, because packaging takes an hour.
+      # wasdengine-github-release.ts publish requires too. The check runs first, because packaging takes an hour. A test
+      # runs it as well and reports its problems as warnings, so that they show before a tag needs the releases.
       - name: Require the releases that the app downloads
-        if: env.RELEASE_TAG != ''
         timeout-minutes: 30
         run: |
           node --input-type=module --eval @'
           const { blenderReleaseProblems } = await import('./apps/desktop/scripts/wasdengine-blender.ts')
           const { libGodotReleaseProblems } = await import('./apps/desktop/scripts/wasdengine-libgodot.ts')
           const { pinnedWebTemplateProblems } = await import('./apps/desktop/scripts/wasdengine-web-template-release.ts')
+          const test = process.env.RELEASE_TAG === ''
           const problems = [
             ...(await blenderReleaseProblems()).map(problem => `The app could not install Blender: ${problem}`),
             ...(await libGodotReleaseProblems()).map(problem => `The app could not install Godot: ${problem}`),
-            ...(await pinnedWebTemplateProblems()).map(problem => `${problem}. Re-run this workflow once the tag's Web template downloads as pinned.`),
+            ...(await pinnedWebTemplateProblems()).map(problem => test ? problem : `${problem}. Re-run this workflow once the tag's Web template downloads as pinned.`),
           ]
-          for (const problem of problems) console.log(`::error::${problem}`)
-          if (problems.length > 0) process.exit(1)
+          for (const problem of problems) console.log(`::${test ? 'warning' : 'error'}::${problem}`)
+          if (problems.length > 0 && !test) process.exit(1)
           '@
 
       - name: Install dependencies

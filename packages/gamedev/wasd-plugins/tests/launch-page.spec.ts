@@ -158,7 +158,7 @@ function siteGame(overrides: Partial<SiteGame> = {}): SiteGame {
 }
 
 /** The game as the project's record shows it. */
-const RECORDED = { title: 'Neon Drift', url: `${ORIGIN}/games/neon-drift-ab12`, visibility: 'public', version: 3 }
+const RECORDED = { id: 'game-1', title: 'Neon Drift', url: `${ORIGIN}/games/neon-drift-ab12`, visibility: 'public', version: 3 }
 
 describe('readLaunchPage', () => {
   it('offers publishing for a project that released nothing, without asking the site', async () => {
@@ -180,6 +180,7 @@ describe('readLaunchPage', () => {
       source: { kind: 'site' },
       releasing: false,
       game: {
+        id: 'game-1',
         title: 'Neon Drift',
         url: `${ORIGIN}/games/neon-drift-ab12`,
         visibility: 'public',
@@ -299,7 +300,7 @@ describe('changeVisibility', () => {
     const dir = await project()
     await rememberGame(dir, ORIGIN, RECORD)
     const { fetchUrl, calls } = site([siteGame()])
-    const change = await changeVisibility(request(dir), 'private', fetchUrl, signal)
+    const change = await changeVisibility(request(dir), 'game-1', 'private', fetchUrl, signal)
     const url = `${ORIGIN}/games/neon-drift-ab12-k3v9q2x7m4p8`
     expect(change).toMatchObject({ ok: true, view: { state: 'published', source: { kind: 'site' }, game: { url, visibility: 'private' } } })
     expect(calls.map(({ method, path, body }) => ({ method, path, body }))).toEqual([
@@ -315,7 +316,7 @@ describe('changeVisibility', () => {
   it('puts a private game on Explore, where it keeps its link', async () => {
     const dir = await project()
     await rememberGame(dir, ORIGIN, { ...RECORD, visibility: 'private' })
-    const change = await changeVisibility(request(dir), 'public', site([siteGame({ visibility: 'private' })]).fetchUrl, signal)
+    const change = await changeVisibility(request(dir), 'game-1', 'public', site([siteGame({ visibility: 'private' })]).fetchUrl, signal)
     expect(change).toMatchObject({ ok: true, view: { game: { url: RECORD.url, visibility: 'public' } } })
     expect(siteGames(await readLinks(dir), ORIGIN)).toEqual([RECORD])
   })
@@ -324,7 +325,7 @@ describe('changeVisibility', () => {
     const dir = await project()
     await rememberGame(dir, ORIGIN, RECORD)
     const { fetchUrl, calls } = site([siteGame()])
-    expect(await changeVisibility(request(dir), 'public', fetchUrl, signal)).toMatchObject({ ok: true, view: { state: 'published' } })
+    expect(await changeVisibility(request(dir), 'game-1', 'public', fetchUrl, signal)).toMatchObject({ ok: true, view: { state: 'published' } })
     expect(calls.map(call => call.method)).toEqual(['GET'])
   })
 
@@ -332,9 +333,9 @@ describe('changeVisibility', () => {
     const dir = await project()
     await rememberGame(dir, ORIGIN, RECORD)
     const signedOut = site([siteGame()])
-    expect(await changeVisibility(without(request(dir), 'access'), 'private', signedOut.fetchUrl, signal)).toEqual({ ok: false, reason: 'signed-out' })
+    expect(await changeVisibility(without(request(dir), 'access'), 'game-1', 'private', signedOut.fetchUrl, signal)).toEqual({ ok: false, reason: 'signed-out' })
     expect(signedOut.calls).toEqual([])
-    const refusal = async (game: SiteGame, options?: SiteOptions) => await changeVisibility(request(dir), 'private', site([game], options).fetchUrl, signal)
+    const refusal = async (game: SiteGame, options?: SiteOptions) => await changeVisibility(request(dir), 'game-1', 'private', site([game], options).fetchUrl, signal)
     expect(await refusal(siteGame({ status: 401 }))).toEqual({ ok: false, reason: 'expired' })
     expect(await refusal(siteGame({ status: 410 }))).toEqual({ ok: false, reason: 'gone' })
     expect(await refusal(siteGame({ id: 'game-9' }))).toEqual({ ok: false, reason: 'gone' })
@@ -344,17 +345,66 @@ describe('changeVisibility', () => {
     expect(siteGames(await readLinks(dir), ORIGIN)).toEqual([RECORD])
   })
 
+  /** Another game of the project, as the site has it and as the link file records it. */
+  const other = (id: string, overrides: Partial<AccountGame> = {}) => ({
+    game: siteGame({ id, slug: `neon-drift-${id}` }),
+    record: { ...RECORD, id, slug: `neon-drift-${id}`, url: `${ORIGIN}/games/neon-drift-${id}`, ...overrides },
+  })
+
+  /** A project whose game is another than the one the page showed by the time a change runs. */
+  interface OtherGame {
+    readonly case: string
+    /** The link file's records, in the order of their releases. */
+    readonly records: readonly AccountGame[]
+    readonly games: readonly SiteGame[]
+    /** The account signed in by then, when another than {@link ACCESS}'s. */
+    readonly account?: string
+    /** The games the site is asked for. */
+    readonly asked: readonly string[]
+  }
+
+  it.each<OtherGame>([
+    {
+      case: 'another account signed in since, whose game of the project is another',
+      records: [RECORD, other('game-2', { account: 'account-2' }).record],
+      games: [siteGame(), other('game-2').game],
+      account: 'account-2',
+      asked: ['game-2'],
+    },
+    {
+      case: 'the link file names another game since, as after a pull',
+      records: [other('game-3').record],
+      games: [siteGame(), other('game-3').game],
+      asked: ['game-3'],
+    },
+    {
+      case: 'the site removed the game, so the project\'s older game is the one there',
+      records: [other('game-0', { account: undefined, version: 1 }).record, RECORD],
+      games: [other('game-0').game],
+      asked: ['game-1', 'game-0'],
+    },
+  ])('changes only the game the page showed, and refuses when $case', async ({ records, games, account, asked }) => {
+    const dir = await project()
+    for (const record of records) await rememberGame(dir, ORIGIN, record)
+    const links = await readLinks(dir)
+    const { fetchUrl, calls } = site(games)
+    const access = account === undefined ? ACCESS : { ...ACCESS, account }
+    expect(await changeVisibility({ ...request(dir), access }, 'game-1', 'private', fetchUrl, signal)).toEqual({ ok: false, reason: 'other-game' })
+    expect(calls.map(call => `${call.method} ${call.path}`)).toEqual(asked.map(id => `GET /api/v1/games/${id}`))
+    expect(await readLinks(dir)).toEqual(links)
+  })
+
   it('passes on the site\'s refusal and keeps the project\'s link', async () => {
     const dir = await project()
     await rememberGame(dir, ORIGIN, RECORD)
     const message = 'This account changed its games too often today, so this game can\'t be made private until tomorrow.'
-    expect(await changeVisibility(request(dir), 'private', site([siteGame()], { refuseChange: { status: 429, message } }).fetchUrl, signal)).toEqual({
+    expect(await changeVisibility(request(dir), 'game-1', 'private', site([siteGame()], { refuseChange: { status: 429, message } }).fetchUrl, signal)).toEqual({
       ok: false, reason: 'failed', message: `WASD Engine could not change who can find the game: ${message}`,
     })
-    expect(await changeVisibility(request(dir), 'private', site([siteGame()], { everyGamePublic: true }).fetchUrl, signal)).toEqual({
+    expect(await changeVisibility(request(dir), 'game-1', 'private', site([siteGame()], { everyGamePublic: true }).fetchUrl, signal)).toEqual({
       ok: false, reason: 'failed', message: 'This WASD Engine site lists every game on its Explore page, so the game stays public.',
     })
-    expect(await changeVisibility(request(dir), 'private', site([], { offline: true }).fetchUrl, signal)).toEqual({
+    expect(await changeVisibility(request(dir), 'game-1', 'private', site([], { offline: true }).fetchUrl, signal)).toEqual({
       ok: false, reason: 'failed', message: expect.stringContaining(`Cannot reach WASD Engine at ${ORIGIN}`) as string,
     })
     expect(siteGames(await readLinks(dir), ORIGIN)).toEqual([RECORD])
@@ -374,8 +424,24 @@ describe('changeVisibility', () => {
   ])('reports a change that the site made although %s, and records the new link', async (_case, options) => {
     const dir = await project()
     await rememberGame(dir, ORIGIN, RECORD)
-    expect(await changeVisibility(request(dir), 'private', site([siteGame()], options).fetchUrl, signal)).toMatchObject(NOW_PRIVATE)
+    expect(await changeVisibility(request(dir), 'game-1', 'private', site([siteGame()], options).fetchUrl, signal)).toMatchObject(NOW_PRIVATE)
     expect(siteGames(await readLinks(dir), ORIGIN)).toEqual([MADE_PRIVATE])
+  })
+
+  it('shows none of the Web builds\' earlier addresses after a change when the game cannot be read again, and says so', async () => {
+    const dir = await project()
+    await rememberGame(dir, ORIGIN, RECORD)
+    const change = await changeVisibility(request(dir), 'game-1', 'private', site([siteGame()], { offlineAfterChange: true }).fetchUrl, signal)
+    expect(change).toMatchObject({ ...NOW_PRIVATE, partial: true })
+    if (!change.ok) throw new Error(`the change is ${change.reason}`)
+    // The site moves the Web builds of a game it makes private, so only the game read again has their addresses.
+    expect(change.view.game.releases).toEqual([
+      { version: 3, web: true, releasedAt: '2026-12-03T10:00:00Z', notes: 'Faster cars at night.', webBytes: 44_354_765 },
+      { version: 2, web: false, releasedAt: '2026-12-02T10:00:00Z' },
+    ])
+    const read = await changeVisibility(request(dir), 'game-1', 'private', site([siteGame()], { failAfterChange: true }).fetchUrl, signal)
+    expect(read).not.toHaveProperty('partial')
+    expect(read).toMatchObject({ view: { game: { releases: [{ version: 3, playUrl: 'https://games.test/3/index.html' }, { version: 2 }] } } })
   })
 
   it('says that nothing changed only when the game, read again, is as it was', async () => {
@@ -383,16 +449,16 @@ describe('changeVisibility', () => {
     await rememberGame(dir, ORIGIN, RECORD)
     const unreachable = expect.stringContaining(`Cannot reach WASD Engine at ${ORIGIN}`) as string
     const lost = site([siteGame()], { loseChange: 'before' })
-    expect(await changeVisibility(request(dir), 'private', lost.fetchUrl, signal)).toEqual({ ok: false, reason: 'failed', message: unreachable })
+    expect(await changeVisibility(request(dir), 'game-1', 'private', lost.fetchUrl, signal)).toEqual({ ok: false, reason: 'failed', message: unreachable })
     expect(lost.calls.map(call => call.method)).toEqual(['GET', 'PATCH', 'GET'])
     // A change whose answer is lost on a connection that stays broken may have been made.
     const game = siteGame()
     const broken = site([game], { loseChange: 'after', offlineAfterChange: true })
-    expect(await changeVisibility(request(dir), 'private', broken.fetchUrl, signal)).toEqual({ ok: false, reason: 'unknown', message: unreachable })
+    expect(await changeVisibility(request(dir), 'game-1', 'private', broken.fetchUrl, signal)).toEqual({ ok: false, reason: 'unknown', message: unreachable })
     expect(game.visibility).toBe('private')
     expect(siteGames(await readLinks(dir), ORIGIN)).toEqual([RECORD])
     // Choosing it again finds it made, and records the new link.
-    expect(await changeVisibility(request(dir), 'private', site([game]).fetchUrl, signal)).toMatchObject(NOW_PRIVATE)
+    expect(await changeVisibility(request(dir), 'game-1', 'private', site([game]).fetchUrl, signal)).toMatchObject(NOW_PRIVATE)
     expect(siteGames(await readLinks(dir), ORIGIN)).toEqual([MADE_PRIVATE])
   })
 
@@ -400,9 +466,9 @@ describe('changeVisibility', () => {
     const dir = await project()
     await rememberGame(dir, ORIGIN, RECORD)
     const { fetchUrl, calls } = site([siteGame()])
-    expect(await changeVisibility(request(dir, { releasing: [true] }), 'private', fetchUrl, signal)).toEqual({ ok: false, reason: 'releasing' })
+    expect(await changeVisibility(request(dir, { releasing: [true] }), 'game-1', 'private', fetchUrl, signal)).toEqual({ ok: false, reason: 'releasing' })
     expect(calls).toEqual([])
-    expect(await changeVisibility(request(dir, { releasing: [false, true] }), 'private', fetchUrl, signal)).toMatchObject({ ok: true, view: { releasing: true } })
+    expect(await changeVisibility(request(dir, { releasing: [false, true] }), 'game-1', 'private', fetchUrl, signal)).toMatchObject({ ok: true, view: { releasing: true } })
   })
 
   it('ends with the signal\'s reason once its window closes, also after the change was sent', async () => {
@@ -411,7 +477,7 @@ describe('changeVisibility', () => {
     for (const last of ['GET', 'PATCH']) {
       const { fetchUrl, calls } = site([siteGame()])
       const closing = new AbortController()
-      const change = changeVisibility(request(dir), 'private', async (input, init) => {
+      const change = changeVisibility(request(dir), 'game-1', 'private', async (input, init) => {
         const answer = await fetchUrl(input, init)
         if ((init?.method ?? 'GET') !== last) return answer
         closing.abort(new Error('the window closed'))
@@ -429,7 +495,7 @@ describe('changeVisibility', () => {
     const link = join(dir, STATE_DIR, LINK_FILE)
     const earlier = await readFile(link, 'utf8')
     // While the site makes the change, the link file goes and a folder takes its place, so nothing can be written there.
-    const change = await changeVisibility(request(dir), 'private', async (input, init) => {
+    const change = await changeVisibility(request(dir), 'game-1', 'private', async (input, init) => {
       const answer = await fetchUrl(input, init)
       if (init?.method === 'PATCH') {
         await rm(link)
@@ -440,7 +506,7 @@ describe('changeVisibility', () => {
     expect(change).toMatchObject({ ...NOW_PRIVATE, unrecorded: expect.stringMatching(/\S/u) as string })
     await rm(link, { recursive: true })
     await writeFile(link, earlier)
-    const again = await changeVisibility(request(dir), 'private', fetchUrl, signal)
+    const again = await changeVisibility(request(dir), 'game-1', 'private', fetchUrl, signal)
     expect(again).toMatchObject(NOW_PRIVATE)
     expect(again).not.toHaveProperty('unrecorded')
     expect(siteGames(await readLinks(dir), ORIGIN)).toEqual([MADE_PRIVATE])

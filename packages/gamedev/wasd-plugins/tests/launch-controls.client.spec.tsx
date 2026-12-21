@@ -3,13 +3,14 @@
  * The Launch page tab's controls, in a bar under the page: before a game's first release, the two ways to publish it,
  * whose buttons ask the Session's agent; a live game's choice between Explore and a private link, which changes only once
  * the user confirms and shows its result in the page above, and why a change did not happen, each until the page tells of
- * something newer; the choice closed while the page is the project's record or a release runs; the latest version's
- * builds, out of the way while the user confirms a change; and a request for a new version. While the agent is not done
- * with a request, the bar says that it was asked and sends no other.
+ * something newer; the latest version's builds, out of the way while the user confirms a change; and a request for a new
+ * version. The choice and the request are closed while the page is the project's record or a release runs. While the
+ * agent is not done with a request, the bar says that it was asked and sends no other.
  */
 import { act, cleanup, fireEvent, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
+import type { LaunchPageRead } from '../src/client/launch-view.ts'
 import { en } from '../src/client/locales.ts'
 import type { WasdLaunchGame, WasdLaunchPageView, WasdPublishedPage, WasdVisibilityChange } from '../src/types.ts'
 import { FOLDER, GAME, LIVE, PAGE_URL, renderLaunchTab, SESSION, t } from './launch-tab-fixture.client.tsx'
@@ -21,7 +22,7 @@ const PRIVATE: WasdPublishedPage = { ...LIVE, game: { ...GAME, url: `${PAGE_URL}
 
 /** The page of {@link LIVE}'s game as the project recorded it, while the site cannot be read. */
 const RECORDED: WasdPublishedPage = {
-  ...LIVE, game: { title: 'Neon Drift', url: PAGE_URL, visibility: 'public', version: 3 }, source: { kind: 'unreachable', message: 'The site did not answer.' },
+  ...LIVE, game: { id: 'game-1', title: 'Neon Drift', url: PAGE_URL, visibility: 'public', version: 3 }, source: { kind: 'unreachable', message: 'The site did not answer.' },
 }
 
 /** The bar of controls. */
@@ -173,7 +174,7 @@ describe('Launch page controls', () => {
 
   it('makes a game private once the user confirms, and shows its new link in the page', async () => {
     const privateUrl = `${PAGE_URL}-k3v9q2x7m4p8`
-    const { setVisibility } = renderLaunchTab({
+    const { readPage, setVisibility } = renderLaunchTab({
       cwd: FOLDER,
       change: { ok: true, view: { ...LIVE, game: { ...GAME, url: privateUrl, visibility: 'private' } } },
     })
@@ -189,12 +190,30 @@ describe('Launch page controls', () => {
     expect(setVisibility).not.toHaveBeenCalled()
     await choose(en['share.isPrivate'])
     await press(en['launch.makePrivate'])
-    expect(setVisibility).toHaveBeenCalledWith(FOLDER, 'private')
+    expect(setVisibility).toHaveBeenCalledWith(FOLDER, 'game-1', 'private')
     expect(bar().getByText(t('launch.nowPrivate', { title: 'Neon Drift' }))).toBeTruthy()
     expect(bar().getByRole('radio', { name: en['share.isPrivate'], checked: true })).toBeTruthy()
     // The page above shows the change at once: the new link and the private label.
     expect(screen.getByTitle(privateUrl)).toBeTruthy()
     expect(within(screen.getByRole('region', { name: en['launch.tabTitle'] })).getByText(en['launch.site.privateLink'])).toBeTruthy()
+    // The Host read the game again after the change, so the tab does not.
+    expect(readPage).toHaveBeenCalledOnce()
+  })
+
+  it('reads the page again after a change whose page the Host could not read again, which offers no Play until then', async () => {
+    const releases = (GAME.releases ?? []).map(({ playUrl: _playUrl, ...release }) => release)
+    const unread: WasdPublishedPage = { ...PRIVATE, game: { ...PRIVATE.game, releases } }
+    const { readPage } = renderLaunchTab({ cwd: FOLDER, change: { ok: true, view: unread, partial: true } })
+    await screen.findByRole('button', { name: 'Play Neon Drift' })
+    const reading = Promise.withResolvers<LaunchPageRead>()
+    readPage.mockReturnValueOnce(reading.promise)
+    await choose(en['share.isPrivate'])
+    await press(en['launch.makePrivate'])
+    expect(screen.queryByRole('button', { name: 'Play Neon Drift' })).toBeNull()
+    expect(readPage).toHaveBeenCalledTimes(2)
+    await act(async () => { reading.resolve({ view: PRIVATE }) })
+    expect(screen.getByRole('button', { name: 'Play Neon Drift' })).toBeTruthy()
+    expect(bar().getByText(t('launch.nowPrivate', { title: 'Neon Drift' }))).toBeTruthy()
   })
 
   it('asks before putting a private game on Explore', async () => {
@@ -207,7 +226,7 @@ describe('Launch page controls', () => {
     await choose(en['share.onExplore'])
     expect(bar().getByText(t('launch.confirmPublic', { title: 'Neon Drift' }))).toBeTruthy()
     await press(en['share.confirmExplore'])
-    expect(setVisibility).toHaveBeenCalledWith(FOLDER, 'public')
+    expect(setVisibility).toHaveBeenCalledWith(FOLDER, 'game-1', 'public')
     expect(bar().getByText(t('launch.nowPublic', { title: 'Neon Drift' }))).toBeTruthy()
   })
 
@@ -352,6 +371,24 @@ describe('Launch page controls', () => {
     expect(bar().getByText(en['launch.takenDownNew'])).toBeTruthy()
   })
 
+  it('changes the game that shows, and says that nothing changed when the project\'s game is another by then, also over its page', async () => {
+    const other: WasdPublishedPage = { ...LIVE, game: { ...GAME, id: 'game-2', title: 'Star Drift', url: 'https://site.test/games/star-drift-cd34' } }
+    const { revision, setVisibility } = renderLaunchTab({
+      cwd: FOLDER, change: { ok: false, reason: 'other-game' }, reads: [LIVE, other, { ...other }].map(view => ({ view })),
+    })
+    await screen.findByRole('heading', { level: 1, name: 'Neon Drift' })
+    await choose(en['share.isPrivate'])
+    await press(en['launch.makePrivate'])
+    expect(setVisibility).toHaveBeenCalledExactlyOnceWith(FOLDER, 'game-1', 'private')
+    expect(bar().getByRole('alert').textContent).toBe(en['launch.refusedOtherGame'])
+    // The page read after the change shows the project's game, and the reason stays over it.
+    await changes(revision)
+    expect(screen.getByRole('heading', { level: 1, name: 'Star Drift' })).toBeTruthy()
+    expect(bar().getByRole('alert').textContent).toBe(en['launch.refusedOtherGame'])
+    await changes(revision)
+    expect(bar().queryByRole('alert')).toBeNull()
+  })
+
   it('asks again when another account\'s game shows in place of the one the user chose for', async () => {
     const { revision, setVisibility } = renderLaunchTab({
       cwd: FOLDER, reads: [{ view: LIVE }, { view: { ...LIVE } }, { view: { ...LIVE, game: { ...GAME, url: `${PAGE_URL}-2` } } }],
@@ -366,14 +403,26 @@ describe('Launch page controls', () => {
     expect(setVisibility).not.toHaveBeenCalled()
   })
 
-  it('closes the choice while the page is the project\'s record or a release runs', async () => {
-    const recorded: WasdLaunchGame = { title: 'Neon Drift', url: PAGE_URL, visibility: 'private', version: 3 }
-    renderLaunchTab({ cwd: FOLDER, reads: [{ view: { state: 'published', game: recorded, source: { kind: 'signed-out' }, releasing: false } }] })
+  it('closes the choice and Release a new version while the page is the project\'s record or a release runs', async () => {
+    const recorded: WasdLaunchGame = { id: 'game-1', title: 'Neon Drift', url: PAGE_URL, visibility: 'private', version: 3 }
+    const { publish } = renderLaunchTab({
+      cwd: FOLDER, reads: [{ view: { state: 'published', game: recorded, source: { kind: 'signed-out' }, releasing: false } }],
+    })
     await screen.findByText(en['launch.signedOut'])
     expect(bar().getByRole('radio', { name: en['share.isPrivate'], checked: true })).toBeTruthy()
     for (const radio of bar().getAllByRole('radio')) expect(radio.hasAttribute('disabled')).toBe(true)
     expect(bar().queryByRole('list', { name: en['launch.latest'] })).toBeNull()
+    // The record may be another account's game, which a release by the account signed in later would not go to.
+    await press(en['launch.releaseNew'])
+    expect(bar().getByRole('button', { name: en['launch.releaseNew'] }).hasAttribute('disabled')).toBe(true)
+    expect(publish).not.toHaveBeenCalled()
     cleanup()
+    for (const source of [{ kind: 'expired' }, RECORDED.source] as const) {
+      renderLaunchTab({ cwd: FOLDER, reads: [{ view: { ...RECORDED, source } }] })
+      await barShows(en['launch.exploreHint'])
+      expect(bar().getByRole('button', { name: en['launch.releaseNew'] }).hasAttribute('disabled')).toBe(true)
+      cleanup()
+    }
     renderLaunchTab({ cwd: FOLDER, reads: [{ view: { ...LIVE, releasing: true } }] })
     await barShows(en['launch.releasingUpdate'])
     for (const radio of bar().getAllByRole('radio')) expect(radio.hasAttribute('disabled')).toBe(true)

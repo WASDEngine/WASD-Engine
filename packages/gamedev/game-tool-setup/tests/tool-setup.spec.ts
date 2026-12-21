@@ -1,7 +1,11 @@
 /**
  * The service of the set-up: when tools install in the background, what a window follows, the user's Try again, the
- * installation it makes for a plugin, and that a provider's disposer withdraws its tool.
+ * installation it makes for a plugin, that a provider's disposer withdraws its tool, and the deletion of the data
+ * folders of removed tools at the start.
  */
+import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, parse } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import TypertRegistry from '@deepseek-ai/dsh-typert-registry'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
@@ -32,12 +36,33 @@ async function start(config: Partial<Config> = {}) {
 }
 
 describe('the configuration', () => {
-  it('installs nothing by itself unless a profile asks for it', () => {
-    expect(ToolSetup.Config({})).toEqual({ background: false, retryInitialMs: 60_000, retryMaxMs: 3_600_000 })
+  it('installs nothing by itself unless a profile asks for it, and deletes nothing', () => {
+    expect(ToolSetup.Config({})).toEqual({ background: false, retryInitialMs: 60_000, retryMaxMs: 3_600_000, removedToolData: [] })
   })
 
   it('refuses a longest wait below the first one', async () => {
     await expect(start({ retryInitialMs: 10, retryMaxMs: 9 })).rejects.toThrow('retryMaxMs (9) must be at least retryInitialMs (10)')
+  })
+
+  it.each(['gimp', parse(tmpdir()).root])('refuses %j among the data folders of removed tools', async (folder) => {
+    await expect(start({ removedToolData: [folder] })).rejects.toThrow(
+      `Tool set-up plugin: removedToolData must hold absolute folders other than a root, got ${JSON.stringify(folder)}.`,
+    )
+  })
+})
+
+describe('the data folders of removed tools', () => {
+  it('go in the background of the start', async () => {
+    const home = realpathSync(mkdtempSync(join(tmpdir(), 'dsh-tool-setup-removed-')))
+    onTestFinished(() => { rmSync(home, { recursive: true, force: true }) })
+    for (const name of ['gimp', 'supercollider', 'blender']) {
+      mkdirSync(join(home, name, 'payload'), { recursive: true })
+      writeFileSync(join(home, name, 'payload', 'worker'), 'data\n')
+    }
+    const { fiber, problems } = await start({ removedToolData: [join(home, 'gimp'), join(home, 'supercollider')] })
+    await vi.waitFor(() => { expect(readdirSync(home)).toEqual(['blender']) })
+    await fiber.dispose()
+    expect(problems()).toEqual([])
   })
 })
 

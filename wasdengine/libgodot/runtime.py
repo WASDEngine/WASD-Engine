@@ -60,7 +60,8 @@ MANIFEST_FIELDS = ("format", "version", "godot", "artifacts")
 ARTIFACT_FIELDS = ("url", "bytes", "sha256", "runner", "library")
 # The form godot_version prints, such as 4.7.2-stable or 4.8-beta2.
 GODOT_PATTERN = re.compile(r"^[0-9]+\.[0-9]+(?:\.[0-9]+)?(?:-[A-Za-z0-9_.-]+)?\Z")
-FILE_NAME_PATTERN = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]*\Z")
+# A runtime file's name, which Windows holds as it is (shared.WINDOWS_NAME_START).
+FILE_NAME_PATTERN = re.compile(rf"^{shared.WINDOWS_NAME_START}[A-Za-z0-9_][A-Za-z0-9_.-]*{shared.WINDOWS_NAME_END}\Z")
 RUNTIME_FILE_MAX_BYTES = 64 * 1024
 
 

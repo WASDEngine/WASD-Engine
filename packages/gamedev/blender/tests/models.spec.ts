@@ -118,10 +118,10 @@ function toolDependencies(maxTimeoutMs = MAX_TIMEOUT_MS): AppToolDependencies {
  */
 function harness(
   ending: RunEnding = done, notes: readonly string[] = [], options: BuildModelsOptions = OPTIONS, copies = new SourceCopies(),
-  handOvers: Pick<ModelHandOvers, 'start'> = new ModelHandOvers(dataRoot),
+  handOvers: Pick<ModelHandOvers, 'start'> = new ModelHandOvers(dataRoot), dependencies = toolDependencies(),
 ) {
   const calls: { call: ScriptCall; specs: RunSpec[] }[] = []
-  const tool = buildModelsTool(toolDependencies(), {
+  const tool = buildModelsTool(dependencies, {
     async runAndRead<T>(call: ScriptCall, _signal: AbortSignal, read: (report: ScriptCallReport) => Promise<T>): Promise<T> {
       const specs = await Promise.all(call.runs.map(async run => JSON.parse(await readFile(run.args[0]!, 'utf8')) as RunSpec))
       calls.push({ call, specs })
@@ -613,6 +613,8 @@ describe('uploads', () => {
     expect(JSON.parse(await readFile(join(entry, 'model.json'), 'utf8'))).toEqual({
       name: 'crate',
       script: crate.script,
+      handedAt: expect.any(Number) as number,
+      session: null,
       details: {
         size: [1, 1, 1], triangles: 1200, parts: 1, empties: 0, textures: 1, animations: [], glb_bytes: 512 * 1024, seconds: 12.5,
         blender: '5.2.3', notes: [],
@@ -630,8 +632,17 @@ describe('uploads', () => {
     expect(result.images).toEqual([])
     expect(started).toEqual([{
       name: 'crate', script: crate.script, blend: join(source, 'crate.blend'), picture: Buffer.from(jpeg('crate')),
-      report: expect.objectContaining({ name: 'crate', triangles: 1200 }) as object,
+      report: expect.objectContaining({ name: 'crate', triangles: 1200 }) as object, session: null,
     }])
+  })
+
+  it('names in each hand-over the Session that the call came from', async () => {
+    const started: QueuedModel[] = []
+    const handOvers = { start: (handed: QueuedModel) => { started.push(handed) } }
+    const dependencies = { ...toolDependencies(), session: 'agent-7' }
+    const { run } = harness(saved, [], { ...OPTIONS, modelUploads: true }, new SourceCopies(), handOvers, dependencies)
+    await run({ models: [await model('crate')], pictures: false })
+    expect(started.map(({ name, session }) => ({ name, session }))).toEqual([{ name: 'crate', session: 'agent-7' }])
   })
 
   it('hands over nothing without modelUploads', async () => {

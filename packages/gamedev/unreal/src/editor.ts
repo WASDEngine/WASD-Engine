@@ -7,6 +7,7 @@
 import { randomBytes } from 'node:crypto'
 import { realpath } from 'node:fs/promises'
 import type { SubprocessHandle, SubprocessOutputReader } from '@deepseek-ai/dsh-subprocess'
+import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { z } from 'zod'
 import { untilAborted, type CommandHost } from './command.ts'
 import { EditorConnection, type EditorLogEntry, type EditorMessage } from './connection.ts'
@@ -64,7 +65,13 @@ const SIGNAL_ASKS = process.platform !== 'win32'
 const ToolResult = z.object({ value: z.string() })
 
 const PythonResult = z.object({
-  value: z.object({ value: z.json(), output: z.array(z.string()), error: z.string().optional() }),
+  value: z.object({
+    value: z.json(),
+    output: z.array(z.string()),
+    /** How many lines came after those of output, which holds the first 400; absent when none did. */
+    droppedOutput: z.number().int().optional(),
+    error: z.string().optional(),
+  }),
 })
 
 /** What a Python script returned. */
@@ -283,6 +290,8 @@ export class UnrealEditor {
       case 'busy':
       case 'exit':
         break
+      default:
+        assertNever(message, 'EditorMessage')
     }
   }
 

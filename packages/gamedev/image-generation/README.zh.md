@@ -143,11 +143,11 @@ WASD Engine API 按 Google 为 Nano Banana 3 定的 API 价格，根据 Google �
 
 #### 模型可见内容
 
-会话的 agent 看到 `image_generate`，参数为 `items`、`folder`、`style`、`prompt`、`path`、`images`、`match_first`、`aspect_ratio`、`size`、`transparent`、`width`、`height`、`margin`、`sheet`、`sheet_small`、`sheet_color` 和 `replace`，都不是必填。说明写明了模型及其能制作的游戏美术、界面美术和贴图，要求把一组的所有图像放在一次调用中，共有的外观放在 `style` 中，参考图放在 `images` 中，说明同时制作几张、返回一张编号总览图、绝不要每张图像调用一次，说明 `transparent`、`width` 和 `height` 让图标、精灵图和界面元素无需再编辑，如何请求贴图并用一段简短的 Pillow 脚本处理成无缝，以及根据总览图判断图像、只重新制作不够好的那些。`items` 的说明写明一组最多几张图像，以及每张图像大约需要几秒。连接的 agent 看到同样的工具，其中的文件以绝对路径描述，还会在服务器指令中看到提供方的那一行，并在搜索该插件时看到它的指南：指南重申一组只需一次调用，指出 `reference_save` 填充的文件夹，说明何时使用 `match_first`、`sheet_small` 和 `sheet_color`，要求先查看总览图、只重新制作不够好的图像，再把总览图文件交给 `graphics_review`，并且只把自己的脚本（例如使用 Pillow 的脚本）用于工具做不到的编辑。模型看到的任何文字都不提每张图像的费用，因此 agent 会制作游戏真正需要的内容；只有在账号的 AI 用量用完、调用失败时，才会请它把升级的事转告用户。
+会话的 agent 看到 `image_generate`，参数为 `items`、`folder`、`style`、`prompt`、`path`、`images`、`match_first`、`aspect_ratio`、`size`、`transparent`、`width`、`height`、`margin`、`sheet`、`sheet_small`、`sheet_color` 和 `replace`，都不是必填。说明写明了模型及其能制作的游戏美术、界面美术和贴图，要求把一组的所有图像放在一次调用中，共有的外观放在 `style` 中，参考图放在 `images` 中，说明同时制作几张、返回一张编号总览图、绝不要每张图像调用一次，说明 `transparent`、`width` 和 `height` 让图标、精灵图和界面元素无需再编辑，如何请求贴图并用一段简短的 Pillow 脚本处理成无缝（有 `load_workspace_dependencies` 工具时用它的 Python 运行，否则用装有 Pillow 的用户自己的 Python，再不然就等用户装好 Pillow），以及根据总览图判断图像、只重新制作不够好的那些。`items` 的说明写明一组最多几张图像，以及每张图像大约需要几秒。连接的 agent 看到同样的工具，其中的文件以绝对路径描述，还会在服务器指令中看到提供方的那一行，并在搜索该插件时看到它的指南：指南重申一组只需一次调用，指出 `reference_save` 填充的文件夹，说明何时使用 `match_first`、`sheet_small` 和 `sheet_color`，要求先查看总览图、只重新制作不够好的图像，再把总览图文件交给 `graphics_review`，并且只把自己的脚本（例如使用 Pillow 的脚本）用于工具做不到的编辑。模型看到的任何文字都不提每张图像的费用，因此 agent 会制作游戏真正需要的内容；只有在账号的 AI 用量用完、调用失败时，才会请它把升级的事转告用户。
 
 #### Token 影响
 
-会话的声明约为 5,300 个字符的 JSON：1,160 个字符的说明和约 4,100 个字符的参数。提供方的一行为 MCP 服务器的说明增加约 120 个字符，它的指南约 1,100 个字符，出现在 `plugin` 为 `image` 的 `search_game_tools` 结果中。
+会话的声明约为 5,500 个字符的 JSON：1,326 个字符的说明和约 4,100 个字符的参数。提供方的一行为 MCP 服务器的说明增加约 120 个字符，它的指南约 1,100 个字符，出现在 `plugin` 为 `image` 的 `search_game_tools` 结果中。
 
 #### KV Cache 影响
 

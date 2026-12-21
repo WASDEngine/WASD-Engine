@@ -28,6 +28,7 @@ export const PAGE_URL = 'https://site.test/games/neon-drift-ab12'
 
 /** A live game with three versions: the latest plays in browsers, the second is desktop only, the first plays too. */
 export const GAME: WasdLaunchGame = {
+  id: 'game-1',
   title: 'Neon Drift',
   url: PAGE_URL,
   visibility: 'public',

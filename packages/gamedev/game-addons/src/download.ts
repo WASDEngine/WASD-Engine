@@ -199,16 +199,30 @@ async function takeOverPart(host: DownloadHost, target: string, part: string, si
 }
 
 /**
+ * Where the bytes of a successful answer start, and the size of the server's file where the answer states it: a part's
+ * Content-Range, or a whole file's Content-Length.
+ */
+function placement(response: Response): { readonly first: number; readonly total: number | undefined } {
+  if (response.status !== 206) {
+    const length = /^\d+$/u.exec(response.headers.get('content-length') ?? '')?.[0]
+    return { first: 0, total: length === undefined ? undefined : Number(length) }
+  }
+  const [, first, total] = /^bytes (\d+)-(?:\d+\/(\d+))?/u.exec(response.headers.get('content-range') ?? '') ?? []
+  return { first: first === undefined ? Number.NaN : Number(first), total: total === undefined ? undefined : Number(total) }
+}
+
+/**
  * Ask a server for an archive from one of its bytes on.
  * @param host - HTTP client.
  * @param url - the archive's URL.
  * @param from - the first byte that is missing.
  * @param signal - ends the request.
- * @returns the answer's bytes, and the byte that they start with: 0 from a server that sends no parts of files.
+ * @returns the answer's bytes, the byte that they start with, which is 0 from a server that sends no parts of files,
+ *   and the size of the server's file where the answer states it.
  */
 async function requestFrom(
   host: DownloadHost, url: string, from: number, signal: AbortSignal,
-): Promise<{ readonly body: AsyncIterable<Uint8Array>; readonly first: number }> {
+): Promise<{ readonly body: AsyncIterable<Uint8Array>; readonly first: number; readonly total: number | undefined }> {
   const headers = { 'user-agent': 'WASD Engine', ...from === 0 ? {} : { range: `bytes=${from}-` } }
   const response = await host.fetch(url, { headers, signal }).catch((error: unknown) => {
     throw new PassingFailure(`Cannot reach the archive at ${url}: ${fetchFailureText(error)}`, { cause: error })
@@ -220,11 +234,13 @@ async function requestFrom(
     if (status >= 500 || BUSY_STATUSES.has(status)) throw new PassingFailure(message)
     throw new GameAddonArchiveError(message, 'GAME_ADDON_DOWNLOAD_FAILED')
   }
-  const first = status === 206 ? Number(/^bytes (\d+)-/u.exec(response.headers.get('content-range') ?? '')?.[1]) : 0
+  const { first, total } = placement(response)
+  // Such bytes belong nowhere, which says nothing about those that the part has.
+  if (Number.isNaN(first)) throw new PassingFailure(`Downloading the archive from ${url} failed: the server sent a part without saying where it starts.`)
   if (first !== 0 && first !== from) {
     throw new UnusablePart(`Downloading the archive from ${url} failed: the server sent another part than the one after byte ${from}.`, 'GAME_ADDON_DOWNLOAD_FAILED')
   }
-  return { body, first }
+  return { body, first, total }
 }
 
 /** The bytes of an answer as they arrive. */
@@ -236,7 +252,12 @@ async function* arriving(url: string, body: AsyncIterable<Uint8Array>): AsyncGen
   }
 }
 
-/** Request once what a part lacks, and write it behind the bytes that the part has, or over them when the server sends everything. */
+/**
+ * Request once what a part lacks, and write it behind the bytes that the part has, or over them when the server sends
+ * everything. An answer may end before the archive does, as one that the connection's close delimits or that a server
+ * limits: its bytes stay, and the next request asks for the rest, unless the answer states that the server's file has
+ * another size than the pin.
+ */
 async function requestRest(
   host: DownloadHost, archive: ArchivePin, part: string, kept: number, signal: AbortSignal, received: (receivedBytes: number) => void,
 ): Promise<void> {
@@ -247,7 +268,7 @@ async function requestRest(
   }, STALL_MS)
   const ended = AbortSignal.any([signal, request.signal])
   try {
-    const { body, first } = await requestFrom(host, url, kept, ended)
+    const { body, first, total } = await requestFrom(host, url, kept, ended)
     const file = await open(part, first === 0 ? 'w' : 'a', 0o600)
     try {
       let size = first
@@ -259,7 +280,10 @@ async function requestRest(
         await file.appendFile(chunk)
         received(size)
       }
-      if (size < bytes) throw new UnusablePart(`The archive from ${url} has ${size} bytes instead of ${bytes}.`, 'GAME_ADDON_ARCHIVE_CORRUPT')
+      if (size < bytes && total !== undefined && total !== bytes) {
+        throw new UnusablePart(`The archive from ${url} has ${size} bytes instead of ${bytes}.`, 'GAME_ADDON_ARCHIVE_CORRUPT')
+      }
+      if (size < bytes) throw new PassingFailure(`Downloading the archive from ${url} ended after ${size} of its ${bytes} bytes.`)
     } finally {
       await file.close()
     }

@@ -46,11 +46,15 @@ public:
 	/** Send what waits, for at most two seconds, and close. */
 	void Close();
 
-	/** Send a JSON message; any thread may call this. */
-	void Send(const TSharedRef<FJsonObject>& Message);
+	/**
+	 * Send a JSON message; any thread may call this.
+	 * @return the bytes of its body, its kind included. A body larger than MaxMessageBytes, for which the app would close
+	 * the connection, is not sent.
+	 */
+	int64 Send(const TSharedRef<FJsonObject>& Message);
 
-	/** Send a message of another kind; any thread may call this. */
-	void Send(EKind Kind, TConstArrayView<uint8> Header, TConstArrayView64<uint8> Body);
+	/** Send a message of another kind; any thread may call this. @return as for a JSON message. */
+	int64 Send(EKind Kind, TConstArrayView<uint8> Header, TConstArrayView64<uint8> Body);
 
 	/** Take the oldest message that arrived; only one thread may call this. */
 	TSharedPtr<FJsonObject> Receive();

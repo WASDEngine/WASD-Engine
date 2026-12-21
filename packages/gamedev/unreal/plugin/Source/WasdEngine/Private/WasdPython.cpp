@@ -112,6 +112,7 @@ FWasdPythonResult RunWasdPython(const FString& Code, const UWorld* World)
 			Result.Output.Add(Entry.Output.TrimEnd());
 		}
 	}
+	Result.DroppedOutput = Command.LogOutput.Num() - Result.Output.Num();
 	if (!bRan)
 	{
 		Result.Error = Command.CommandResult;

@@ -35,8 +35,13 @@ export interface FakeBuild {
   readonly makes?: boolean
 }
 
-/** The replies to Python code and console commands, by a part of their text. */
-export type FakeCode = Readonly<Record<string, { readonly value?: unknown; readonly output?: readonly string[]; readonly error?: string }>>
+/** The replies to Python code and console commands, by a part of their text, with what each printed and logged. */
+export type FakeCode = Readonly<Record<string, {
+  readonly value?: unknown
+  readonly output?: readonly string[]
+  readonly logged?: readonly (readonly [category: string, line: string])[]
+  readonly error?: string
+}>>
 
 /** How the stand-ins behave; tests/fixtures/fake-unreal.mjs describes each section. */
 export interface FakeUnrealConfig {

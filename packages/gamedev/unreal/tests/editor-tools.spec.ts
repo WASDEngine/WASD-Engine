@@ -141,6 +141,15 @@ describe('unreal_edit', () => {
     expect(asked.map(({ type, tool: name }) => name ?? type)).toEqual(['tools', 'Looks.CaptureToolset.One', 'eval'])
   })
 
+  it('saves what ran before a picture that it cannot keep, then reports why', async () => {
+    const made = await withEditor({ tools: { 'Looks.CaptureToolset.One': { value: await picture(8, 4) }, 'Looks.CaptureToolset.Done': {} } })
+    vi.spyOn(made.ctx.attachments, 'saveImage').mockRejectedValue(new Error('The disk is full.'))
+    const calls = [{ tool: 'CaptureToolset.Done' }, { tool: 'CaptureToolset.One' }, { tool: 'CaptureToolset.Done' }]
+    expect(await failure(made, 'unreal_edit', { calls })).toBe('Error: The disk is full.')
+    expect((await made.requests('tool')).map(({ tool: name }) => name)).toEqual(['Looks.CaptureToolset.Done', 'Looks.CaptureToolset.One'])
+    expect((await made.requests('eval')).map(({ code }) => (code as string).includes(SAVES))).toEqual([true])
+  })
+
   it('reports an editor that ends, and changes that it cannot save', async () => {
     const made = await withEditor({ closeOn: 'tool' })
     expect(await failure(made, 'unreal_edit', { calls: [{ tool: 'LevelToolset.LoadLevel' }] })).toContain('The Unreal editor closed its connection.')
@@ -151,11 +160,12 @@ describe('unreal_edit', () => {
 
 describe('unreal_python', () => {
   it('runs code in the editor and saves what it changed', async () => {
-    const lines = Array.from({ length: 62 }, (_, index) => `line ${index}`)
+    // The editor answers with the first 400 lines and how many more there were.
+    const lines = Array.from({ length: 10_000 }, (_, index) => `line ${index}`)
     const made = await withEditor({ code: {
       [SAVES]: { value: { saved: ['/Game/A'], unsaved: [] } }, many: { value: [1, 2], output: lines }, bad: { error: 'Traceback:\nboom' }, quiet: {},
     } })
-    expect(text(await made.call('unreal_python', { code: 'many' }))).toBe([...lines.slice(0, 60), '… 2 more lines', 'Value: [1,2]', '', 'Saved /Game/A.'].join('\n'))
+    expect(text(await made.call('unreal_python', { code: 'many' }))).toBe([...lines.slice(0, 60), '… 9940 more lines', 'Value: [1,2]', '', 'Saved /Game/A.'].join('\n'))
     expect(text(await made.call('unreal_python', { code: 'bad' }))).toBe('The code failed:\nTraceback:\nboom\n\nSaved /Game/A.')
     expect(text(await made.call('unreal_python', { code: 'quiet', save: false }))).toBe('The code ran.')
     expect((await made.requests('eval')).map(({ code }) => (code as string).includes(SAVES))).toEqual([false, true, false, true, false])

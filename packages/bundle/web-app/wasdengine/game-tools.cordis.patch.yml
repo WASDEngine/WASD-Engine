@@ -152,6 +152,10 @@
       name: '@deepseek-ai/dsh-game-tool-setup'
       config:
         background: !!js "ctx.get('profileContext')?.name === 'desktop'"
+        # The data folders of the GIMP and SuperCollider tools of releases up to 1.2.3, which each start deletes.
+        removedToolData:
+          - !!js dshHomePath('gimp')
+          - !!js dshHomePath('supercollider')
     - id: wasd-plugins
       name: '@deepseek-ai/dsh-wasd-plugins'
       config:

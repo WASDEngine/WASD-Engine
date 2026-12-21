@@ -82,6 +82,8 @@ export interface WasdLaunchRelease {
 
 /** A released game as its launch page on the site shows it: the game's share page. */
 export interface WasdLaunchGame {
+  /** The game's id on the site, which a visibility change names, so that it changes this game or none. */
+  readonly id: string
   /** Game title. */
   readonly title: string
   /** The launch page, which offers the latest version. */
@@ -146,21 +148,25 @@ export type WasdLaunchPageView =
 /**
  * Why a game's visibility did not change: the app is signed out of the site (`signed-out`) or its sign-in expired
  * (`expired`); a release of the project is under way (`releasing`); the project has no live game on the site to change,
- * because it is unpublished, removed, or taken down (`gone`); or the site refused or could not be reached, and the game
- * is as it was (`failed`, with the message). With `unknown` it may have changed: the site failed or could not be reached
- * after the change was sent (the message says how), and the game could not be read again.
+ * because it is unpublished, removed, or taken down (`gone`); the project's game on the site is another than the one the
+ * change named, as after a sign-in with another account, a change of the project's link file, or the removal of the
+ * named game (`other-game`); or the site refused or could not be reached, and the game is as it was (`failed`, with the
+ * message). With `unknown` it may have changed: the site failed or could not be reached after the change was sent (the
+ * message says how), and the game could not be read again.
  */
 export type WasdVisibilityRefusal =
-  | { readonly reason: 'signed-out' | 'expired' | 'releasing' | 'gone' }
+  | { readonly reason: 'signed-out' | 'expired' | 'releasing' | 'gone' | 'other-game' }
   | { readonly reason: 'failed' | 'unknown'; readonly message: string }
 
 /**
  * What a visibility change did: the launch page as it is now, or why the game's visibility is not known to have changed.
- * `unrecorded` says why the project's link file could not take the game's new link and visibility; until the next
+ * `partial` says that the game could not be read again after the site made the change: the page lists the versions as
+ * they were before it, without the addresses of their Web builds, which the change may have moved, until it is read
+ * again. `unrecorded` says why the project's link file could not take the game's new link and visibility; until the next
  * release or change writes them, the file names the earlier ones.
  */
 export type WasdVisibilityChange =
-  | { readonly ok: true; readonly view: WasdPublishedPage; readonly unrecorded?: string }
+  | { readonly ok: true; readonly view: WasdPublishedPage; readonly partial?: true; readonly unrecorded?: string }
   | ({ readonly ok: false } & WasdVisibilityRefusal)
 
 /** The launch pages' changes on this computer, as windows follow them. */

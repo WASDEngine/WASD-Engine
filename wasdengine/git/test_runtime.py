@@ -63,6 +63,14 @@ def run_tool(*args: str) -> Tuple[int, str, str]:
     return status, stdout.getvalue().strip(), stderr.getvalue()
 
 
+class NameTest(unittest.TestCase):
+    def test_runtime_paths_refuse_names_that_windows_cannot_hold(self) -> None:
+        for name in ("aux.py", "CON", "nul.tar.gz", "Com1.dll", "lpt9", "prn .txt", "notes.", "notes "):
+            self.assertFalse(runtime.is_runtime_path(f"bin/{name}"), name)
+        for name in ("auxiliary.py", "console.py", "com10.dll", "nul_device.py", "a.b"):
+            self.assertTrue(runtime.is_runtime_path(f"bin/{name}"), name)
+
+
 class TemporaryFolderTest(unittest.TestCase):
     def setUp(self) -> None:
         self.root = tempfile.mkdtemp(prefix="git-runtime-test-")

@@ -21,7 +21,13 @@ export type GameRuns = Pick<Context['godot'], 'session' | 'startGame' | 'stopGam
  */
 const END_WAIT_MS = 10_000
 
-const CodeReply = z.object({ value: z.json(), output: z.array(z.string()), error: z.string().optional() })
+const CodeReply = z.object({
+  value: z.json(),
+  output: z.array(z.string()),
+  /** How many lines came after those of output, which holds the first 400; absent when none did. */
+  droppedOutput: z.number().int().optional(),
+  error: z.string().optional(),
+})
 
 /** What code in the game returned. */
 export type CodeReply = z.infer<typeof CodeReply>

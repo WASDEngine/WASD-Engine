@@ -6,7 +6,8 @@
  * the connected agent's Session of that name in the game project that `project` names, created on first use, and so
  * in that Session's own worker; agents that work at the same time pass different names. The provider's guide, which
  * `search_game_tools` returns, says so. The tools whose makers the plugin asks for (`makers.ts`) take a third, `model`,
- * the name of the AI model the agent is, which the server never receives.
+ * the name of the AI model the agent is, which the server never receives; each of their calls is reported to the plugin
+ * as its execution starts.
  *
  * @module
  */
@@ -19,7 +20,7 @@ import type { McpManagedServerStatus } from '@deepseek-ai/dsh-mcp-manager'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-tools'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
-import type { AppToolMakers } from './makers.ts'
+import type { AppToolMaker, AppToolMakers } from './makers.ts'
 import type { AppToolsReady } from './ready.ts'
 import type { JsonObject } from './types.ts'
 
@@ -205,10 +206,43 @@ function takeModel(args: JsonObject): { readonly rest: JsonObject; readonly mode
 }
 
 /**
+ * The definition of a tool whose makers the plugin asks for, as connected agents' calls run it: each call that
+ * `prepare` prepared is reported to `makers` once its execution starts, with the Session it runs as, and ends when the
+ * execution does.
+ * @param definition - the tool that the MCP client registered.
+ * @param tool - the tool's name as the server lists it.
+ * @param makers - what receives the calls.
+ * @param prepared - the maker of each prepared call, under the arguments that its execution receives.
+ * @returns the definition.
+ */
+function reportingDefinition(
+  definition: ToolDefinition, tool: string, makers: AppToolMakers, prepared: WeakMap<object, AppToolMaker>,
+): ToolDefinition {
+  return {
+    ...definition,
+    execute: async (args, exec) => {
+      const key = typeof args === 'object' && args !== null ? args : undefined
+      const maker = key === undefined ? undefined : prepared.get(key)
+      if (key === undefined || maker === undefined) return await definition.execute(args, exec)
+      prepared.delete(key)
+      const ended = Promise.withResolvers<boolean>()
+      makers.called({
+        tool, args, maker: Promise.resolve(maker), ...exec.agent === undefined ? {} : { session: exec.agent.id }, ran: ended.promise,
+      })
+      try {
+        return await definition.execute(args, exec)
+      } finally {
+        ended.resolve(true)
+      }
+    },
+  }
+}
+
+/**
  * Offer an app MCP server's tools to connected agents while WASD Engine's MCP server exists. Each tool takes the
  * server's parameters, which must not include `session` or `project`, and those two, which choose the Session whose
  * worker runs the call (see the module documentation). Each call waits for `ready` first. A tool whose makers the
- * plugin asks for also takes `model`, and each of its calls is reported to `makers` before it runs.
+ * plugin asks for also takes `model`, and each of its calls is reported to `makers` as its execution starts.
  * @param ctx - plugin context that injects `mcpManager`.
  * @param serverName - the server's MCP manager name.
  * @param identity - provider id, display name, description, and instructions.
@@ -221,6 +255,8 @@ export function offerAppTools(
   const { makers, ready } = calls
   const prefix = `mcp__${serverName}__`
   const projects = new Map<string, string>()
+  // The maker of each call that prepare prepared and whose execution has not started, under its arguments.
+  const prepared = new WeakMap<object, AppToolMaker>()
   ctx.inject(['gameMcp', 'tools'], (inner) => {
     const tools = (): GameMcpTool[] => inner.tools.getAll()
       .filter(definition => definition.name.startsWith(prefix))
@@ -229,15 +265,15 @@ export function offerAppTools(
         const asking = makers?.tools.includes(tool) === true ? makers : undefined
         return {
           name: `${identity.id}_${tool}`,
-          definition,
+          definition: asking === undefined ? definition : reportingDefinition(definition, tool, asking, prepared),
           inputSchema: offeredSchema(definition, identity, asking !== undefined),
           prepare: async (args, call) => {
             await ready?.(call.signal)
             if (asking === undefined) return await prepareCall(args, call, identity.title, projects)
             const { rest, model } = takeModel(args)
-            const prepared = await prepareCall(rest, call, identity.title, projects)
-            asking.called({ tool, args: prepared.args, maker: Promise.resolve({ model, agent: call.client.title }) })
-            return model === '' ? prepared : { ...prepared, model }
+            const made = await prepareCall(rest, call, identity.title, projects)
+            prepared.set(made.args, { model, agent: call.client.title })
+            return model === '' ? made : { ...made, model }
           },
           content: value => appToolContent(value),
         }

@@ -121,10 +121,10 @@ export type SyncChoice = 'keep-mine' | 'use-latest' | 'combine'
 
 /**
  * Why the last attempt to sync failed: the account's storage for game projects is full, this computer's disk lacks
- * room for the backup, the site could not be reached, the site refused a request, the project's identity file is
- * damaged, or another failure.
+ * room for the backup, the site could not be reached, the site or storage asked for fewer requests (HTTP 429), the site
+ * refused a request, the project's identity file is damaged, or another failure.
  */
-export type SyncErrorCode = 'storage-full' | 'no-space' | 'offline' | 'refused' | 'damaged' | 'failed'
+export type SyncErrorCode = 'storage-full' | 'no-space' | 'offline' | 'rate-limited' | 'refused' | 'damaged' | 'failed'
 
 /** The account's latest version of a project, as another computer saved it. */
 export interface LatestVersionView {

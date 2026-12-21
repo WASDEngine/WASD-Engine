@@ -1,9 +1,10 @@
 /**
  * The set-up through profiles that the Loader boots with the row that WASD Engine's bundle ships: in the Desktop app's
  * profile a missing tool installs once a window follows the set-up, in another profile it waits until a call needs it,
- * and a plugin's tool leaves the window with its plugin.
+ * a plugin's tool leaves the window with its plugin, and the data folders of removed tools that the row names under the
+ * home folder go at the start.
  */
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
@@ -18,10 +19,12 @@ const CALLS = { prefix: 'mcp__wasd_blender__' }
 /**
  * Boot a profile whose bundle holds the set-up and a plugin that installs Blender, and follow the set-up as a window does.
  * @param name - the profile's name.
+ * @param prepare - readies the scratch home folder before the boot, and gives further lines of the set-up's config.
  */
-async function booted(name: string) {
+async function booted(name: string, prepare: (home: string) => readonly string[] = () => []) {
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'dsh-tool-setup-')))
   onTestFinished(() => { rmSync(home, { recursive: true, force: true }) })
+  const config = prepare(home)
   const dir = join(home, 'profiles', name)
   initProfile(dir, ['test-bundle'])
   const bundle = join(dir, 'node_modules', 'test-bundle')
@@ -36,6 +39,7 @@ async function booted(name: string) {
     '      name: cordis:game-tool-setup',
     '      config:',
     '        background: !!js "ctx.get(\'profileContext\')?.name === \'desktop\'"',
+    ...config,
     '    - id: blender',
     '      name: cordis:blender',
     '',
@@ -63,7 +67,7 @@ async function booted(name: string) {
   const seen: ToolSetupView[] = []
   void (async () => { for await (const view of ctx.toolSetup.follow(new AbortController().signal)) seen.push(view) })()
   await vi.waitFor(() => { expect(seen.length).toBeGreaterThan(0) })
-  return { ctx, blender, latest: () => seen.at(-1)?.items.map(({ id, state, calls }) => ({ id, state, calls })) }
+  return { ctx, home, blender, latest: () => seen.at(-1)?.items.map(({ id, state, calls }) => ({ id, state, calls })) }
 }
 
 it('installs missing tools in the background of the Desktop app, and shows a tool as long as its plugin runs', async () => {
@@ -86,4 +90,17 @@ it('leaves a missing tool to the calls that need it in another profile', async (
   await blender.end({ state: 'ready', totalBytes: 10 })
   await called
   await vi.waitFor(() => { expect(latest()).toEqual([{ id: 'blender', state: 'ready', calls: CALLS }]) })
+})
+
+it('deletes the data folders of removed tools that the row names under the home folder, in the background of the start', async () => {
+  const { home } = await booted('web', (scratch) => {
+    vi.stubEnv('DSH_HOME', scratch)
+    onTestFinished(() => { vi.unstubAllEnvs() })
+    for (const name of ['gimp', 'supercollider', 'blender']) {
+      mkdirSync(join(scratch, name, 'payload'), { recursive: true })
+      writeFileSync(join(scratch, name, 'payload', 'worker'), 'data\n')
+    }
+    return ['        removedToolData:', '          - !!js dshHomePath(\'gimp\')', '          - !!js dshHomePath(\'supercollider\')']
+  })
+  await vi.waitFor(() => { expect(readdirSync(home).sort()).toEqual(['blender', 'package.json', 'profiles']) })
 })

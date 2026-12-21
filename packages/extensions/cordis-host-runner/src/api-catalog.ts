@@ -6341,9 +6341,9 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the view; `no-project` for a folder without a Godot project, or on a network share.',
       },
       {
-        signature: '@Remote async setVisibility(folder: string, visibility: WasdVisibility, signal: AbortSignal): Promise<WasdVisibilityChange>',
-        description: 'Change who can find the game of the project in a Session\'s folder: everyone, on the site\'s Explore page, or only people with its link. Making a public game private gives it a new link, and its old link stops working. It waits for the project\'s turn, since it rewrites the project\'s link to its game, and refuses while a release of the project is under way, also one that began during that wait. Windows read their launch pages again after its turn, whatever it came to.',
-        parameters: [{ name: 'folder', description: 'absolute folder of a Session, as {@link launchPage} takes it.' }, { name: 'visibility', description: '`public` lists the game on Explore; `private` keeps it to its link.' }, { name: 'signal', description: 'cancellation.' }],
+        signature: '@Remote async setVisibility(folder: string, gameId: string, visibility: WasdVisibility, signal: AbortSignal): Promise<WasdVisibilityChange>',
+        description: 'Change who can find the game of the project in a Session\'s folder: everyone, on the site\'s Explore page, or only people with its link. Making a public game private gives it a new link, and its old link stops working. It waits for the project\'s turn, since it rewrites the project\'s link to its game, and refuses while a release of the project is under way, also one that began during that wait. It changes only the game the caller names, and refuses when the project\'s game for the signed-in account is another by its turn, as after a sign-in with another account, a change of the project\'s link file, or the removal of the named game. Windows read their launch pages again after its turn, whatever it came to.',
+        parameters: [{ name: 'folder', description: 'absolute folder of a Session, as {@link launchPage} takes it.' }, { name: 'gameId', description: 'the game\'s ID on the site, as the launch page that the user chose on showed it.' }, { name: 'visibility', description: '`public` lists the game on Explore; `private` keeps it to its link.' }, { name: 'signal', description: 'cancellation.' }],
         returns: 'the launch page as it is then, or why the game\'s visibility did not change or is not known to have changed.',
       },
       {
@@ -14117,7 +14117,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'SyncErrorCode',
-    declaration: 'export type SyncErrorCode = \'storage-full\' | \'no-space\' | \'offline\' | \'refused\' | \'damaged\' | \'failed\';',
+    declaration: 'export type SyncErrorCode = \'storage-full\' | \'no-space\' | \'offline\' | \'rate-limited\' | \'refused\' | \'damaged\' | \'failed\';',
   },
   {
     name: 'SyncState',
@@ -14933,7 +14933,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'WasdLaunchGame',
-    declaration: 'export interface WasdLaunchGame {\n    readonly title: string;\n    readonly url: string;\n    readonly visibility: WasdVisibility;\n    readonly version: number;\n    readonly description?: string;\n    readonly imageUrl?: string;\n    readonly animationUrl?: string;\n    readonly comments?: number;\n    readonly releases?: readonly WasdLaunchRelease[];\n    readonly downloads?: readonly WasdLaunchDownload[];\n}',
+    declaration: 'export interface WasdLaunchGame {\n    readonly id: string;\n    readonly title: string;\n    readonly url: string;\n    readonly visibility: WasdVisibility;\n    readonly version: number;\n    readonly description?: string;\n    readonly imageUrl?: string;\n    readonly animationUrl?: string;\n    readonly comments?: number;\n    readonly releases?: readonly WasdLaunchRelease[];\n    readonly downloads?: readonly WasdLaunchDownload[];\n}',
   },
   {
     name: 'WasdLaunchPageChanges',
@@ -15013,11 +15013,11 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'WasdVisibilityChange',
-    declaration: 'export type WasdVisibilityChange = {\n    readonly ok: true;\n    readonly view: WasdPublishedPage;\n    readonly unrecorded?: string;\n} | ({\n    readonly ok: false;\n} & WasdVisibilityRefusal);',
+    declaration: 'export type WasdVisibilityChange = {\n    readonly ok: true;\n    readonly view: WasdPublishedPage;\n    readonly partial?: true;\n    readonly unrecorded?: string;\n} | ({\n    readonly ok: false;\n} & WasdVisibilityRefusal);',
   },
   {
     name: 'WasdVisibilityRefusal',
-    declaration: 'export type WasdVisibilityRefusal = {\n    readonly reason: \'signed-out\' | \'expired\' | \'releasing\' | \'gone\';\n} | {\n    readonly reason: \'failed\' | \'unknown\';\n    readonly message: string;\n};',
+    declaration: 'export type WasdVisibilityRefusal = {\n    readonly reason: \'signed-out\' | \'expired\' | \'releasing\' | \'gone\' | \'other-game\';\n} | {\n    readonly reason: \'failed\' | \'unknown\';\n    readonly message: string;\n};',
   },
   {
     name: 'WebAdmission',

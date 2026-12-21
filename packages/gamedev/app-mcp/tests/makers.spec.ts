@@ -1,6 +1,7 @@
 /**
  * The makers of Sessions' calls: the calls of the tools a plugin asks for are reported before they run, with the
- * display name of the model the Session's agent runs on, through the real tool pipeline.
+ * display name of the model the Session's agent runs on, the Session, and whether the tool ran, through the real tool
+ * pipeline.
  */
 import { Context } from '@deepseek-ai/cordis'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
@@ -62,4 +63,22 @@ it('names the model a Session\'s agent runs on as its provider does, or by its i
   const unknown = await mount(() => Promise.reject(new Error('unknown model')))
   await unknown.run('mcp__wasd_fake__build', true)
   expect(await unknown.calls[0]!.maker).toEqual({ model: 'test-model', agent: 'WASD Engine' })
+})
+
+it('reports the Session of each call, and once the call has ended whether its tool ran', async () => {
+  const { ctx, calls, ran, run } = await mount(() => Promise.reject(new Error('no model')))
+  await run('mcp__wasd_fake__build', true)
+  await run('mcp__wasd_fake__build')
+  expect(calls.map(call => call.session)).toEqual(['owner', undefined])
+  expect(await Promise.all(calls.map(async call => await call.ran))).toEqual([true, true])
+  // A call cancelled after it was reported, before its tool ran, ended without running it.
+  const cancel = new AbortController()
+  ctx.on('tools/execute', async (_exec, next) => { cancel.abort(); return await next() })
+  const cancelled = await executeToolFixture(ctx, {
+    callId: ToolCallId('cancelled'), name: 'mcp__wasd_fake__build', arguments: { size: 2 }, signal: cancel.signal,
+  })
+  expect(cancelled.error?.info?.code).toBe('ABORTED_BEFORE_DISPATCH')
+  expect(ran).toEqual(['mcp__wasd_fake__build', 'mcp__wasd_fake__build'])
+  expect(calls).toHaveLength(3)
+  expect(await calls[2]!.ran).toBe(false)
 })

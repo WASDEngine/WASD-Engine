@@ -3,7 +3,8 @@
  * import that fails or is stopped after the add-ons took their places, a recorded version newer than the catalog's, the
  * backups of what removals and replacements take out, installations and removals that run at once or beside other
  * writers of `project.godot`, the project settings that updates, reinstallations, and removals take out, put back, or
- * keep, changes that stay inside the project, the Blender add-on store, and add-ons that the user turned off.
+ * keep, changes that stay inside the project, the Blender add-on store, the clean-up of what earlier runs left of
+ * downloads, and add-ons that the user turned off.
  */
 import { appendFile, lstat, mkdir, readdir, readFile, readlink, rm, symlink, writeFile } from 'node:fs/promises'
 import { dirname, join, posix, win32 } from 'node:path'
@@ -1390,6 +1391,31 @@ describe('GameAddonManager for Blender', () => {
     expect(result.addon).toEqual({ id: 'test-rig', title: 'Test Rig', host: 'blender', version: '5.2.3', license: 'GPL-2.0-or-later', paths: [], installedAt: '2026-11-11T12:00:00.000Z' })
     expect(downloads.requests).toEqual([])
     expect(await manager.guided(project)).toEqual(['test-rig'])
+  })
+})
+
+describe('GameAddonManager.removeAbandonedDownloads', () => {
+  /** The name under which an ended process left what it had of an archive; no system gives a process a number this high. */
+  const leftPart = (sha256: string): string => `${sha256}.zip.${2 ** 30}.part`
+
+  it.each([
+    ['a file where its store folder belongs', async (store: string) => {
+      await mkdir(store, { recursive: true })
+      await writeFile(join(store, 'test_trees'), 'not a folder\n')
+    }],
+    ['a folder where its store folder\'s marker belongs', async (store: string) => {
+      await mkdir(join(store, 'test_trees', STORE_MARKER), { recursive: true })
+    }],
+  ])('keeps what was left of the downloads of an entry with %s, and deletes the parts that nothing needs', async (_case, block) => {
+    const { manager, store } = await setup(undefined, entriesWithTreeAssets(), { 'test-trees/setup.py': 'def setup(module, assets):\n    pass\n' })
+    await block(store)
+    const trees = manager.catalog.get('test-trees')!
+    const kept = [trees.archive!.sha256, trees.assets!.sha256, manager.catalog.get('test-camera')!.archive!.sha256]
+    const cacheDir = join(dir!.root, 'archives')
+    await mkdir(cacheDir)
+    for (const sha256 of [...kept, 'a'.repeat(64)]) await writeFile(join(cacheDir, leftPart(sha256)), 'part')
+    await manager.removeAbandonedDownloads()
+    expect((await readdir(cacheDir)).sort()).toEqual(kept.map(leftPart).sort())
   })
 })
 

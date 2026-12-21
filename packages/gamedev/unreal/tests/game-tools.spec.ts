@@ -172,6 +172,15 @@ describe('unreal_play', () => {
     expect(await made.requests('wait')).toMatchObject([{ frames: 1 }, { frames: 2 }, { frames: 1 }, { seconds: 0.5 }, { frames: 2 }])
   })
 
+  it('shows each line that a console command printed once, those of the game\'s own categories from its log', async () => {
+    const made = await withProject({ game: { code: { 'ke * Jump': {
+      output: ['Ran Jump'], logged: [['LogBlueprintUserMessages', '[BP_Hero_C_0] Jumped'], ['LogConsoleResponse', 'Jump: 1 actor']],
+    } } } })
+    expect(text(await made.call('unreal_play', { steps: [{ console: 'ke * Jump' }] }))).toBe([
+      'Started the game.', '1. Step: done', '   | Ran Jump', '   | Jump: 1 actor', '   | LogBlueprintUserMessages: [BP_Hero_C_0] Jumped', '', 'No new errors or warnings.',
+    ].join('\n'))
+  })
+
   it('goes on with the running game, and starts it again when it should', async () => {
     const made = await withProject()
     const step = { steps: [{ console: 'stat unit' }] }
@@ -229,12 +238,13 @@ describe('unreal_play', () => {
 
   it('ends at a failed step, says what it did, and shortens what is too long', async () => {
     const made = await withProject({ game: { code: {
-      long: { value: 'v'.repeat(2000), output: Array.from({ length: 12 }, (_, index) => `${index} ${'p'.repeat(400)}`) },
+      long: { value: 'v'.repeat(2000), output: Array.from({ length: 1000 }, (_, index) => `${index} ${'p'.repeat(400)}`) },
       bad: { error: 'Traceback:\n  boom' },
     } } })
     const result = text(await made.call('unreal_play', { steps: [{ python: 'long' }, { python: 'bad', wait: 5, shot: true }, { wait: 1 }, { wait: 1 }] }))
     expect(result).toContain(`   value "${'v'.repeat(1499)}… (502 more characters)\n   | 0 ${'p'.repeat(298)}… (102 more characters)`)
-    expect(result).toContain('   | … 2 more lines\n2. Step: failed\n   Traceback:\n     boom\n2 steps did not run.')
+    // The game answers with the first 400 lines and how many more there were.
+    expect(result).toContain('   | … 990 more lines\n2. Step: failed\n   Traceback:\n     boom\n2 steps did not run.')
     expect(text(await made.call('unreal_play', { steps: [{ python: 'bad' }, { wait: 1 }] }))).toContain('\n1 step did not run.')
     expect(await made.requests('screenshot')).toEqual([])
   })

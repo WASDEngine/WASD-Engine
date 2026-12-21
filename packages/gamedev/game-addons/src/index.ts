@@ -183,7 +183,9 @@ export default class GameAddons extends TypertRemoteService {
     // Every start writes the index and the setup script copies anew, which also replaces an index that an earlier
     // version wrote with catalog paths that Blender workers cannot read.
     await this.manager.writeStoreIndex(this.lifetime.signal)
-    this.refreshing = this.manager.removeAbandonedDownloads()
+    this.refreshing = this.manager.removeAbandonedDownloads().catch((error: unknown) => {
+      this.ctx.logger.warn(`game-addons: what earlier runs left of downloads in the archive cache could not be deleted: ${error instanceof Error ? error.message : String(error)}`)
+    })
     this.refreshStore()
     this.setUpAddons()
     const host: GameAddonToolHost = {

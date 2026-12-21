@@ -103,16 +103,23 @@ export class EditorConnection {
 
   /** Read a program's frames; only the one that presents the token becomes the editor's connection. */
   private accept(socket: Socket): void {
-    let waiting = Buffer.alloc(0)
+    // The bytes that came and were not read yet, in their chunks, which are joined once a frame is complete: joining them
+    // as each comes would copy a large frame again for each of its chunks.
+    let waiting: Buffer[] = []
+    let bytes = 0
     const read = (): Buffer | undefined => {
-      if (waiting.length < 5) return undefined
-      const length = waiting.readUInt32LE(0)
+      if (bytes < 5) return undefined
+      if ((waiting[0] as Buffer).length < 5) waiting = [Buffer.concat(waiting, bytes)]
+      const head = waiting[0] as Buffer
+      const length = head.readUInt32LE(0)
       const limit = this.socket === socket ? FRAME_BYTES : HELLO_BYTES
-      if (length < 1 || length > limit || waiting.readUInt8(4) !== JSON_FRAME) throw new Error('not a frame of the editor')
-      if (waiting.length < length + 4) return undefined
-      const body = waiting.subarray(5, length + 4)
-      waiting = waiting.subarray(length + 4)
-      return body
+      if (length < 1 || length > limit || head.readUInt8(4) !== JSON_FRAME) throw new Error('not a frame of the editor')
+      if (bytes < length + 4) return undefined
+      const joined = waiting.length === 1 ? head : Buffer.concat(waiting, bytes)
+      const rest = joined.subarray(length + 4)
+      waiting = rest.length === 0 ? [] : [rest]
+      bytes = rest.length
+      return joined.subarray(5, length + 4)
     }
     const receive = (body: Buffer): void => {
       const message: unknown = JSON.parse(body.toString('utf8'))
@@ -124,7 +131,8 @@ export class EditorConnection {
       this.socket = socket
     }
     socket.on('data', (chunk) => {
-      waiting = waiting.length === 0 ? chunk : Buffer.concat([waiting, chunk])
+      waiting.push(chunk)
+      bytes += chunk.length
       try {
         for (let body = read(); body !== undefined; body = read()) receive(body)
       } catch {

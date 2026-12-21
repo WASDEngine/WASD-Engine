@@ -95,6 +95,13 @@ describe('backup card', () => {
     expect(operations.syncNow).toHaveBeenCalledWith(DIRECTORY)
   })
 
+  it('says that a backup the site asked to wait tries again later, and tries it at once on Try again', async () => {
+    const { operations } = renderCard({ state: 'error', error: 'rate-limited' })
+    expect(screen.getByRole('status').textContent).toBe(en['sync.error.rate-limited'])
+    await press(en['sync.retry'])
+    expect(operations.syncNow).toHaveBeenCalledWith(DIRECTORY)
+  })
+
   it('deletes a game\'s backup after the user confirms', async () => {
     const { operations } = renderCard({ state: 'up-to-date' })
     await press(en['sync.deleteBackup'])

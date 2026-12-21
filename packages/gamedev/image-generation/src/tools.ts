@@ -74,8 +74,10 @@ function description(atOnce: number): string {
     + 'image, pass prompt and path. Describe the subject, art style, view, lighting, and colors. transparent makes the background transparent, '
     + 'and width and height give the saved file its exact pixel size, so icons, sprites, and UI pieces need no editing. For a texture, ask for '
     + 'a flat, evenly lit, top-down texture without shadows, then make it seamless with a short Pillow script: first across, then down, '
-    + 'cross-fade it toward both edges into a copy of itself shifted by half its size. Judge the images from the picture in the result, and make '
-    + 'again only those that fall short: the same call with those items, better prompts, and replace: true.'
+    + 'cross-fade it toward both edges into a copy of itself shifted by half its size. Run the script with the Python of '
+    + 'load_workspace_dependencies if you have that tool, else with the user\'s Python if it has Pillow, or ask the user to install Pillow. '
+    + 'Judge the images from the picture in the result, and make again only those that fall short: the same call with those items, better '
+    + 'prompts, and replace: true.'
 }
 
 /**

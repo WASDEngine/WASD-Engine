@@ -8,7 +8,9 @@
  * because the folder is hidden, checks it in a browser, and uploads it as the version, which the share page then also
  * plays in browsers, with the desktop builds as its downloads; without it, the Windows build goes up as the version and
  * the macOS build as its second download. A game is public, on the site's Explore page, or private, reachable only
- * through its link; a release may change that, and the site applies the change as the version goes live. Calls go to
+ * through its link; a release may change that, and the site applies the change as the version goes live. A game that a
+ * release creates gets the visibility the release names, or else that of the signed-in account's earlier game of the
+ * project; without either, nothing is released, and the agent asks the user ({@link visibilityQuestion}). Calls go to
  * the site's games API (`/api/v1/games`) through `site-client.ts`. A project remembers each account's game per site in
  * its game link file (`game-link.ts`), so later releases add versions to the same game; when the site no longer has
  * that game, the release creates a new one, and a release from a folder that shares its game with another folder on
@@ -44,8 +46,8 @@ import { z } from 'zod'
 import { creditNames, type GameCredits } from './credits.ts'
 import { folderOf, type ReleaseFolders } from './folders.ts'
 import {
-  accountCandidates, accountGame, copyQuestion, DamagedLinkFile, LINK_FILE, linksTo, projectName, readLinks, rememberGame, siteGames,
-  Visibility, type AccountGame, type LinkFile,
+  accountCandidates, copyQuestion, DamagedLinkFile, LINK_FILE, linksTo, projectName, readLinks, rememberGame, siteGames, Visibility,
+  type AccountGame, type LinkFile,
 } from './game-link.ts'
 import { MultiplayerApi } from './multiplayer-api.ts'
 import {
@@ -347,7 +349,9 @@ export interface ReleaseRequest {
   readonly newGame?: boolean
   /**
    * Who can find the game from this version on: `public` lists it on the site's Explore page, `private` keeps it off
-   * Explore, reachable through its link. Undefined keeps the game's visibility; a new game is then public.
+   * Explore, reachable through its link. Undefined keeps the game's visibility; a new game then gets the visibility of
+   * the signed-in account's earlier game of the project, as the site answered for it or the link file recorded it, and
+   * without one the release refuses with {@link visibilityQuestion}.
    */
   readonly visibility?: WasdVisibility
   /**
@@ -611,6 +615,19 @@ function requireVisibility(game: GameJson, visibility: WasdVisibility | undefine
 }
 
 /**
+ * The refusal of a release that would create a game whose visibility nobody chose: the release names none, and the
+ * signed-in account has no earlier game of the project whose visibility the new game would keep.
+ * @param newGame - whether the release asked for a new game.
+ * @returns the question for the model to ask the user, and how to answer it.
+ */
+export function visibilityQuestion(newGame: boolean): string {
+  const why = newGame
+    ? 'new_game true creates a new game'
+    : 'this release would create a new game, since WASD Engine has no game that the signed-in account released from this project'
+  return `Nothing was released: ${why}, and the call names no visibility for it. Ask the user where to share it, Explore page link or Private link, even if they asked you to leave visibility out: that keeps an existing game's visibility, and this game has none yet. Then call wasd_release_game again with ${newGame ? 'new_game true and ' : ''}visibility set to their choice.`
+}
+
+/**
  * Point a multiplayer project's configuration at a game and the site, when it names another. The file gets the keys
  * that a release writes, and keeps its voice keys as they are, so voice chat set in Project Settings stays there.
  * @param projectDir - absolute project folder.
@@ -672,13 +689,14 @@ async function exportServerArchive(
  * @param signal - cancellation; a version the site already stored stays released.
  * @returns the release, its share links, its downloads, its credits, and its Web check.
  * @throws {ReleaseError} while signed out, for unusable arguments, for a damaged link file unless the release makes a
- * new game of a visibility it names (before the export), for a folder that shares its game with another one
- * and has not said which game it releases ({@link copyQuestion}, before the export), for a private release to a site
- * without private games (before the upload), for a dedicated game whose server build cannot be exported (before the
- * upload), for a player-hosted game without the Web build whose project lacks the native extensions and cannot get them
- * (before the export), and when the site refuses or fails. Any failure but a cancellation after the release updated the
- * project's add-on is a ReleaseError whose message ends with the update's note ({@link addonNote}), with the failure as
- * its cause.
+ * new game of a visibility it names (before the export), for a new game whose visibility neither the request nor the
+ * account's earlier game of the project names ({@link visibilityQuestion}, before the export), for a folder that shares
+ * its game with another one and has not said which game it releases ({@link copyQuestion}, before the export), for a
+ * private release to a site without private games (before the upload), for a dedicated game whose server build cannot
+ * be exported (before the upload), for a player-hosted game without the Web build whose project lacks the native
+ * extensions and cannot get them (before the export), and when the site refuses or fails. Any failure but a
+ * cancellation after the release updated the project's add-on is a ReleaseError whose message ends with the update's
+ * note ({@link addonNote}), with the failure as its cause.
  * @throws {WebCheckRefusal} when the Web check of a release with the Web build found problems that stop a release,
  * before anything reaches the site.
  */
@@ -706,6 +724,12 @@ export async function releaseGame(request: ReleaseRequest, dependencies: Release
   const here = await folderOf(request.projectDir)
   const siteLinks = siteGames(await releaseLinks(request), access.origin)
   let game = request.newGame === true ? undefined : await ownedGame(api, siteLinks, access.account)
+  // A game made in place of the account's game that the site no longer has, or as a new game of the project, keeps that
+  // game's visibility unless the request names one, so a private game never comes back public. A linked game that no
+  // release of this account recorded may be another account's, so its visibility is no choice of this one's.
+  const own = access.account === undefined ? undefined : siteLinks.find(linked => linked.account === access.account)
+  const visibility = request.visibility ?? (game === undefined ? own?.visibility : game.visibility ?? 'public')
+  if (visibility === undefined) throw new ReleaseError(visibilityQuestion(request.newGame === true))
   if (game !== undefined) {
     requireVisibility(game, request.visibility)
     const id = game.id
@@ -735,12 +759,9 @@ export async function releaseGame(request: ReleaseRequest, dependencies: Release
       ...linked.visibility === undefined ? {} : { visibility: linked.visibility },
     })
   }
-  // A game made in place of the one the project released to, which was removed, or as a new game of the project,
-  // keeps that game's visibility unless the request names one, so a private game never comes back public.
-  const inherited = game?.visibility ?? accountGame(siteLinks, access.account)?.visibility ?? 'public'
   const create = async (): Promise<GameJson> => {
     const name = title ?? projectName(await readFile(join(request.projectDir, 'project.godot'), 'utf8')) ?? basename(request.projectDir)
-    const created = await api.create(name.slice(0, MAX_TITLE), request.visibility ?? inherited, description)
+    const created = await api.create(name.slice(0, MAX_TITLE), visibility, description)
     // Linked before the upload: when the upload fails, or the call ends while the site still stores the build, the
     // next release adds its version to this game instead of creating another.
     await remember(created, created.latest_version)

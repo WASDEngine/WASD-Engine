@@ -67,11 +67,23 @@ async function connect() {
   return { socket, send, listen, json: message => send(1, Buffer.from(JSON.stringify(message), 'utf8')) }
 }
 
-/** The reply to Python code or a console command, which the section's `code` names by its text. */
-function codeReply(section, message) {
+/** The log categories of the game's own, as the plugin knows them: Print String's, LogTemp, and the project's. */
+const OWN = ['LogBlueprintUserMessages', 'LogTemp', ...option('WasdLogs')?.split(',') ?? []]
+
+/**
+ * The reply to Python code or a console command, which the section's `code` names by its text, with what it printed
+ * (`output`) and logged (`logged`, pairs of a category and a line) as the plugin answers: the lines of the game's own
+ * categories go out first as entries of the log, and the others after the output, of which the answer holds the first
+ * 400 lines.
+ */
+function codeReply(section, message, json) {
   const text = message.code ?? message.expression
-  const known = Object.entries(section.code ?? {}).find(([name]) => text.includes(name))
-  return { value: { value: null, output: [], ...known?.[1] }, valueType: 'result' }
+  const { output = [], logged = [], ...known } = Object.entries(section.code ?? {}).find(([name]) => text.includes(name))?.[1] ?? {}
+  const own = logged.filter(([category]) => OWN.includes(category))
+  if (own.length > 0) json({ type: 'logs', entries: own.map(([category, line]) => ({ level: 'stdout', message: `${category}: ${line}` })) })
+  const lines = [...output, ...logged.filter(([category]) => !OWN.includes(category)).map(([, line]) => line)]
+  const dropped = lines.length > 400 ? { droppedOutput: lines.length - 400 } : {}
+  return { value: { value: null, ...known, output: lines.slice(0, 400), ...dropped }, valueType: 'result' }
 }
 
 async function runEditor(section = {}) {
@@ -104,7 +116,7 @@ async function runEditor(section = {}) {
         if (reply.error !== undefined) return json({ type: 'result', id: message.id, ok: false, error: reply.error })
         return answer({ value: typeof reply.value === 'string' ? reply.value : JSON.stringify({ returnValue: reply.value ?? null }) })
       }
-      case 'eval': return answer(codeReply(section, message))
+      case 'eval': return answer(codeReply(section, message, json))
     }
   })
 }
@@ -143,7 +155,7 @@ async function runGame(section = {}) {
         return process.exit(0)
       case 'input': return answer({ events: message.events.length - (late ? 1 : 0), frames: 6, seconds: message.events[0].wait ?? 0.1, frame: 7, timedOut: late, cancelled: false })
       case 'wait': return answer({ frames: message.frames ?? 6, seconds: message.seconds ?? 0.1, frame: 13, paused, timedOut: late, cancelled: false })
-      case 'eval': return answer(codeReply(section, message))
+      case 'eval': return answer(codeReply(section, message, json))
       case 'screenshot': {
         const picture = readFileSync(join(folder, 'picture.jpg'))
         const id = Buffer.alloc(4)

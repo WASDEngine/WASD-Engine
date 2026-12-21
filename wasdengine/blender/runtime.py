@@ -64,9 +64,11 @@ RUNTIME_FIELDS = ("format", "version", "bpy", "python", "platform", "arch", "exe
 # The bpy package version, which is the Blender version: 5.3.1.
 BPY_PATTERN = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+\Z")
 PYTHON_PATTERN = re.compile(r"^3\.[0-9]+\.[0-9]+\Z")
-# One part of a runtime path: a file or folder name that does not start with a dot. Blender's camera presets also use
-# '&', as in Arri_Alexa_Mini_&_SXT.py.
-NAME_PATTERN = re.compile(r"^[A-Za-z0-9_+@=,#%()&-][A-Za-z0-9 _.+@=,#%()&-]*\Z")
+# One part of a runtime path: a file or folder name that does not start with a dot and that Windows holds as it is
+# (shared.WINDOWS_NAME_START). Blender's camera presets also use '&', as in Arri_Alexa_Mini_&_SXT.py.
+NAME_PATTERN = re.compile(
+    rf"^{shared.WINDOWS_NAME_START}[A-Za-z0-9_+@=,#%()&-][A-Za-z0-9 _.+@=,#%()&-]*{shared.WINDOWS_NAME_END}\Z"
+)
 # Names that start with a dot and still belong to the runtime: numpy keeps OpenBLAS and the Fortran runtime in
 # numpy/.dylibs, from where its extension modules load them.
 DOT_NAMES = (".dylibs",)

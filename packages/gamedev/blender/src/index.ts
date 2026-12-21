@@ -212,7 +212,7 @@ function uploadModels(ctx: Context, config: Config, makers: ModelMakers): void {
   const uploader = new ModelUploader({
     folder: join(config.dataRoot, MODEL_UPLOADS_FOLDER),
     access: signInAccess(async () => await ctx.get('deepseekAccount')?.getPlatformSession(), warn),
-    maker: async script => await makers.of(script),
+    maker: async (script, handOver) => await makers.of(script, handOver),
     fetch: (input, init) => fetch(input, init),
     timeoutMs: config.modelUploadTimeoutMs,
     minBytesPerSecond: config.modelUploadMinBytesPerSecond,

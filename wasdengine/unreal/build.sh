@@ -91,8 +91,14 @@ rm -rf "$out/plugin/Intermediate"
 if $plugin_only; then
   target=$(absolute_dir "$install_root")/darwin-arm64
   [ -f "$target/runtime.json" ] || die "$target holds no build to put the plugin into"
+  # A folder with WasdEngine.uplugin counts as the installed plugin, and cp copies that file before the binaries: the
+  # copy goes into a sibling, which one rename puts into place.
+  partial=$target/.WasdEngine.partial
+  rm -rf -- "$partial"
+  cleanup_paths+=("$partial")
+  cp -R "$out/plugin" "$partial"
   rm -rf "$target/WasdEngine-$source_digits" "$target"/WasdEngine-*
-  cp -R "$out/plugin" "$target/WasdEngine-$source_digits"
+  mv -- "$partial" "$target/WasdEngine-$source_digits"
   log "installed the plugin into $target/WasdEngine-$source_digits"
   exit 0
 fi

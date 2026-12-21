@@ -5,7 +5,8 @@
  * project sees an add-on's guide only once the add-on is installed and loads it through the `skill` tool, an add-on
  * that the user turned off stays out of the prompt, the tool, the guides, and the Blender index, a call that installs
  * several add-ons imports the project once, a store folder that an earlier catalog filled follows the catalog in the
- * background of the plugin's start, a `batchChars` below `resultChars` stops the plugin's start, the Config
+ * background of the plugin's start, a store folder that cannot be read and a clean-up of earlier downloads that fails
+ * stop neither the start nor the stop, a `batchChars` below `resultChars` stops the plugin's start, the Config
  * takes no `resultChars` below 1,024, the set-up of WASD Engine's tools shows what a call downloads, and the plugin's
  * tool, prompt section, guides, game MCP provider, and set-up leave with its fiber.
  */
@@ -29,10 +30,11 @@ import type { ApprovalRequest } from '@deepseek-ai/dsh-user-approval'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { loadCatalog } from '../src/catalog.ts'
 import GameAddons, { STORE_INDEX, TOOL_NAME } from '../src/index.ts'
-import { STORE_MARKER, STORE_SETUP_DIR } from '../src/manager.ts'
+import { GameAddonManager, STORE_MARKER, STORE_SETUP_DIR } from '../src/manager.ts'
 import { PROMPT_SECTION, sessionPrompt } from '../src/prompt.ts'
 import {
-  CAMERA_ARCHIVE, editableCatalogEntries, entriesWithTreeAssets, fakeDownloads, scratch, URLS, writeCatalog, writeProject, type Scratch,
+  CAMERA_ARCHIVE, editableCatalogEntries, entriesWithTreeAssets, fakeDownloads, pin, scratch, TREES_ARCHIVE, URLS, writeCatalog,
+  writeProject, type Scratch,
 } from './fixtures.ts'
 import { CATALOG_DIR } from './shipped-catalog.ts'
 
@@ -58,7 +60,7 @@ const signal = new AbortController().signal
  */
 async function compose(
   catalogDir?: string,
-  before?: (config: { readonly blenderStore: string }) => Promise<void>,
+  before?: (config: { readonly dataRoot: string; readonly blenderStore: string }) => Promise<void>,
   allowed?: Record<string, boolean>,
   guides?: readonly string[],
   limits?: { readonly resultChars?: number; readonly batchChars?: number; readonly prepareWaitMs?: number },
@@ -338,6 +340,30 @@ describe('game add-ons plugin', () => {
       ])
     }, { timeout: 4000 })
     expect(await readFile(join(config.blenderStore, 'test_trees', '__init__.py'), 'utf8')).toBe('# version 1\n')
+  })
+
+  it('starts and stops beside a store folder that it cannot read, and deletes what nothing needs of earlier downloads', async () => {
+    const leftPart = (sha256: string): string => `${sha256}.zip.${2 ** 30}.part`
+    const trees = leftPart(pin(URLS.trees, TREES_ARCHIVE, '').sha256)
+    const { ctx: context, fiber, config } = await compose(undefined, async ({ dataRoot, blenderStore }) => {
+      // A folder where the trees extension's marker belongs.
+      await mkdir(join(blenderStore, 'test_trees', STORE_MARKER), { recursive: true })
+      await mkdir(join(dataRoot, 'archives'), { recursive: true })
+      for (const name of [trees, leftPart('a'.repeat(64))]) await writeFile(join(dataRoot, 'archives', name), 'part')
+    })
+    await vi.waitFor(async () => { expect(await readdir(join(config.dataRoot, 'archives'))).toEqual([trees]) })
+    const kept = /^game-addons: the Blender add-on store keeps an earlier version of Test Trees, /u
+    await vi.waitFor(() => { expect(warnings(context)).toEqual([expect.stringMatching(kept)]) })
+    await fiber.dispose()
+  })
+
+  it('logs a clean-up of earlier downloads that failed, and still stops', async () => {
+    vi.spyOn(GameAddonManager.prototype, 'removeAbandonedDownloads').mockRejectedValue(new Error('EIO: i/o error, scandir'))
+    const { ctx: context, fiber } = await compose()
+    await vi.waitFor(() => {
+      expect(warnings(context)).toEqual(['game-addons: what earlier runs left of downloads in the archive cache could not be deleted: EIO: i/o error, scandir'])
+    })
+    await fiber.dispose()
   })
 
   it('shows the set-up of WASD Engine\'s tools what a call downloads, and withdraws its tools with its fiber', async () => {

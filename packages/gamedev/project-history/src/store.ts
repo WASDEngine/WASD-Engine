@@ -127,10 +127,14 @@ const LATEST_REF = 'refs/wasd/latest'
 const VERSIONS_REF = 'refs/wasd/versions/'
 
 /**
- * The folders beside a `.uproject` file that Unreal Engine and the game it runs fill: builds, caches, logs, and the game's
- * own saves. A folder of such a name that never lay beside one is part of the project.
+ * The folders that Unreal Engine and the game it runs fill beside the file that describes a project or a plugin, by the
+ * file's extension: beside a `.uproject` file, builds, caches, logs, and the game's own saves; beside a `.uplugin` file,
+ * the builds of the plugin's code. A folder of such a name that never lay beside such a file is part of the project.
  */
-const UNREAL_FOLDERS: readonly string[] = ['Binaries', 'DerivedDataCache', 'Intermediate', 'Saved']
+const UNREAL_FOLDERS: ReadonlyMap<string, readonly string[]> = new Map([
+  ['.uproject', ['Binaries', 'DerivedDataCache', 'Intermediate', 'Saved']],
+  ['.uplugin', ['Binaries', 'Intermediate']],
+])
 
 /** The file of a store whose removed versions still have files in it, which the next {@link VersionStore.compact} deletes. */
 const COMPACT_DUE_FILE = 'compact-due'
@@ -992,7 +996,8 @@ export class VersionStore {
 
   /**
    * The files of a nested repository's folder that versions hold: not its `.git`, ignored files, or large new files. The
-   * folders that Unreal Engine fills beside its `.uproject` files become ignored here, as Git does not look for them.
+   * folders that Unreal Engine fills beside its `.uproject` and `.uplugin` files become ignored here, as Git does not look
+   * for them.
    */
   private async nestedFiles(folder: string, signal: AbortSignal): Promise<string[]> {
     const files: string[] = []
@@ -1006,7 +1011,7 @@ export class VersionStore {
           if (entry.name !== '.git') entries.push({ path: `${directory}/${entry.name}`, folder: entry.isDirectory() })
         }
       }
-      const unreal = entries.filter(entry => !entry.folder && entry.path.endsWith('.uproject')).flatMap(entry => unrealFolders(entry.path))
+      const unreal = entries.filter(entry => !entry.folder).flatMap(entry => unrealFolders(entry.path))
       if (unreal.length > 0) await this.saveFoundExcludes([...await this.foundExcludes(), ...unreal])
       const ignored = await this.ignoredPaths(entries.map(entry => entry.folder ? `${entry.path}/` : entry.path))
       level = []
@@ -1095,20 +1100,21 @@ export class VersionStore {
 
   /**
    * Keep the folders that Unreal Engine fills ({@link UNREAL_FOLDERS}) out of versions: those beside each `.uproject`
-   * file, and those that lay beside one for as long as they are on disk, since an undo, a restore, or the user takes the
-   * file away and leaves what no version holds. Git does not look into nested repositories, whose folders
+   * and `.uplugin` file, and those that lay beside one for as long as they are on disk, since an undo, a restore, or the
+   * user takes the file away and leaves what no version holds. Git does not look into nested repositories, whose folders
    * {@link nestedFiles} finds.
    * @param signal - ends the work.
    */
   private async excludeUnrealFolders(signal: AbortSignal): Promise<void> {
-    const projects = await this.git.text(
-      ['ls-files', '--cached', '--others', '--exclude-standard', '-z', '--', ':(glob)**/*.uproject'], { env: { GIT_LITERAL_PATHSPECS: '0' }, signal },
+    const descriptions = await this.git.text(
+      ['ls-files', '--cached', '--others', '--exclude-standard', '-z', '--', ...[...UNREAL_FOLDERS.keys()].map(extension => `:(glob)**/*${extension}`)],
+      { env: { GIT_LITERAL_PATHSPECS: '0' }, signal },
     )
     const found = await this.withoutGoneFolders()
-    for (const project of projects.split('\0').filter(path => path !== '')) {
+    for (const description of descriptions.split('\0').filter(path => path !== '')) {
       // The index names a file until the first version after it is gone from disk.
-      const present = await this.onDisk(project)
-      for (const folder of unrealFolders(project)) if (present || await this.onDisk(folder)) found.push(folder)
+      const present = await this.onDisk(description)
+      for (const folder of unrealFolders(description)) if (present || await this.onDisk(folder)) found.push(folder)
     }
     await this.saveFoundExcludes(found)
   }
@@ -1407,10 +1413,14 @@ function escapePattern(path: string): string {
   return path.replace(/[\\*?[\]!# ]/gu, character => `\\${character}`)
 }
 
-/** The folders that Unreal Engine fills beside a `.uproject` file, their paths ending with `/`. */
-function unrealFolders(project: string): string[] {
-  const parent = project.slice(0, project.lastIndexOf('/') + 1)
-  return UNREAL_FOLDERS.map(name => `${parent}${name}/`)
+/**
+ * The folders that Unreal Engine fills beside a `.uproject` or `.uplugin` file, their paths ending with `/`; none beside
+ * another file.
+ */
+function unrealFolders(description: string): string[] {
+  const parent = description.slice(0, description.lastIndexOf('/') + 1)
+  const names = UNREAL_FOLDERS.get(description.slice(description.lastIndexOf('.'))) ?? []
+  return names.map(name => `${parent}${name}/`)
 }
 
 /** Whether a path that {@link VersionStore.foundExcludes} lists is a folder's. */

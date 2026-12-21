@@ -4,7 +4,7 @@
  * the introduction's cards, either or both of which they pick, the switches in Settings › General, of which one stays
  * on, and the cards in the dialogs for a new game, of which they pick one and which install it.
  */
-import { createRef } from 'react'
+import { createRef, useCallback, useState } from 'react'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
@@ -411,18 +411,27 @@ describe('the engine of a project that the user creates', () => {
 })
 
 describe('the engine of a project whose game the user starts', () => {
+  /** The choice in a stand-in for Start developing's dialog, which shows each engine that the choice asks it to show. */
   function start(saved?: GameEngineId, save: StartEngineProps['pickForProject'] = async () => true) {
     const operations = { reread: vi.fn(), pickForProject: vi.fn(save), install: vi.fn(), accept: vi.fn() }
+    const shows: (string | undefined)[] = []
     const useEngines = bindSnapshotSelector(createSnapshotStore(chosen(['godot'], {}, [{ id: 'godot', state: 'ready' }, { id: 'unreal', state: 'missing' }])))
     const props = { ...{} as StartEngineProps, projectDir: '/games/Racer', useEngines, t, ...operations }
-    const view = render(<StartEngine {...props} engine={saved} />)
-    return { ...view, ...operations, show: (engine: GameEngineId) => { view.rerender(<StartEngine {...props} engine={engine} />) } }
+    function Dialog() {
+      const [picked, setPicked] = useState<string>()
+      const show = useCallback((engine: string | undefined): void => {
+        shows.push(engine)
+        setPicked(engine)
+      }, [])
+      return <StartEngine {...props} engine={picked ?? saved} show={show} />
+    }
+    return { ...render(<Dialog />), ...operations, shows }
   }
   const picked = () => screen.getAllByRole<HTMLInputElement>('radio').map(radio => radio.checked)
   const pick = (name: string): void => { fireEvent.click(screen.getByRole('radio', { name })) }
   const settle = async (): Promise<void> => { await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0) }) }) }
 
-  it('is the one saved with the project, and none without a pick', () => {
+  it('is the one that the dialog shows, and none without one', () => {
     start()
     expect(picked()).toEqual([false, false])
     cleanup()
@@ -430,10 +439,11 @@ describe('the engine of a project whose game the user starts', () => {
     expect(picked()).toEqual([false, true])
   })
 
-  it('is saved with the project when the user picks it, which installs it, and then the project is read again', async () => {
+  it('has the dialog show a pick at once, saves it with the project, which installs it, and then the project is read again', async () => {
     const saving = Promise.withResolvers<boolean>()
-    const { pickForProject, reread, show } = start('godot', () => saving.promise)
+    const { pickForProject, reread, shows } = start('godot', () => saving.promise)
     pick('Unreal Engine')
+    expect(shows).toEqual(['unreal'])
     expect(pickForProject).toHaveBeenCalledExactlyOnceWith('/games/Racer', 'unreal')
     expect(engineCards()[1]).toEqual(['Unreal Engine', 'Installing…', true, false])
     expect(reread).not.toHaveBeenCalled()
@@ -441,14 +451,13 @@ describe('the engine of a project whose game the user starts', () => {
     await settle()
     expect(reread).toHaveBeenCalledOnce()
     expect(picked()).toEqual([false, true])
-    show('unreal')
-    expect(picked()).toEqual([false, true])
   })
 
-  it('is the earlier one again when the pick could not be saved, which the dialog says until the next pick', async () => {
-    const { pickForProject, reread } = start('godot', async () => false)
+  it('has the dialog show the project\'s engine again when the pick could not be saved, which it says until the next pick', async () => {
+    const { pickForProject, reread, shows } = start('godot', async () => false)
     pick('Unreal Engine')
     await settle()
+    expect(shows).toEqual(['unreal', undefined])
     expect(picked()).toEqual([true, false])
     expect(screen.getByRole('alert').textContent).toBe('Your choice could not be saved. Try again.')
     expect(reread).not.toHaveBeenCalled()
@@ -461,14 +470,26 @@ describe('the engine of a project whose game the user starts', () => {
 
   it('stays the newer pick when an older one could not be saved', async () => {
     const first = Promise.withResolvers<boolean>()
-    const { pickForProject } = start(undefined)
+    const { pickForProject, shows } = start(undefined)
     pickForProject.mockImplementationOnce(() => first.promise)
     pick('Unreal Engine')
     pick('Godot')
     first.resolve(false)
     await settle()
+    expect(shows).toEqual(['unreal', 'godot'])
     expect(picked()).toEqual([true, false])
     expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('leaves the dialog alone once it closed, also when a pick could not be saved after that', async () => {
+    const saving = Promise.withResolvers<boolean>()
+    const { reread, shows, unmount } = start('godot', () => saving.promise)
+    pick('Unreal Engine')
+    unmount()
+    saving.resolve(false)
+    await settle()
+    expect(shows).toEqual(['unreal'])
+    expect(reread).not.toHaveBeenCalled()
   })
 })
 

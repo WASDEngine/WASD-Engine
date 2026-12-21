@@ -1062,6 +1062,32 @@ describe.skipIf(git === undefined)('SyncEngine', { timeout: 30_000 }, () => {
     expect(laptop.sync.view(project)).toEqual({ state: 'error', error: 'refused' })
   })
 
+  it('tells that a game whose backup the site asked to wait tries again later, not that it uploads, and tries it at once when the user asks', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const laptop = await computer('Laptop')
+    const folder = await gameFolder('Space Frogs')
+    const project = await open(laptop, folder)
+    const start = Date.now()
+    const at = (minute: number): void => { vi.setSystemTime(start + minute * 60_000) }
+    const waiting = { state: 'error', error: 'rate-limited' }
+    site.throttlesPacks = true
+    await laptop.sync.passAll()
+    expect(packsAskedFor(project.id)).toBe(1)
+    expect(laptop.sync.view(project)).toEqual(waiting)
+    // While the wait lasts, the app's own syncs keep that state and ask for nothing.
+    at(1)
+    const requests = site.requests.length
+    await laptop.sync.passAll()
+    expect(await laptop.sync.syncIfDue(project)).toEqual(waiting)
+    expect(site.requests).toHaveLength(requests)
+    // The user's Try again tries at once, and a backup that ends well ends the wait.
+    site.throttlesPacks = false
+    expect(await laptop.sync.sync(project)).toEqual({ state: 'up-to-date' })
+    await turn(laptop, project, 'Make the frog jump', () => writeFile(join(folder, 'player.gd'), 'jump\n'))
+    expect(await laptop.sync.syncIfDue(project)).toEqual({ state: 'up-to-date' })
+    expect(site.projects.get(project.id)?.current).toBe((await project.store.latest())?.id)
+  })
+
   it.skipIf(process.platform === 'win32')('ends a download as the app closes, and leaves nothing of it in the folder of the games', async () => {
     const laptop = await computer('Laptop')
     const folder = await gameFolder('Space Frogs')
