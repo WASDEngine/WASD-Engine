@@ -244,18 +244,22 @@ export function editorTools(host: UnrealHost, surface: PictureSurface): ToolDefi
           const named = calls.map(call => ({ tool: catalog.find(call.tool).name, input: call.args ?? {} }))
           const results: { tool: string; result?: string; error?: string }[] = []
           const images: AttachedImage[] = []
+          // A failure other than a call's, such as a picture that cannot be kept, is thrown once what ran is saved.
+          let thrown: Error | undefined
           for (const { tool, input } of named) {
             try {
               const result = await readResult(tool, await editor.callTool(tool, input, exec.signal), { keep, images })
               results.push({ tool, ...result === undefined ? {} : { result } })
             } catch (error) {
               exec.signal.throwIfAborted()
-              if (editor.over || !(error instanceof UnrealError)) throw error
-              results.push({ tool, error: clip(error.message, RESULT_CHARS) })
+              if (editor.over) throw error
+              if (error instanceof UnrealError) results.push({ tool, error: clip(error.message, RESULT_CHARS) })
+              else thrown = error as Error
               break
             }
           }
           const files = await save(editor, args.save ?? true, exec.signal)
+          if (thrown !== undefined) throw thrown
           // A failed call says itself what the editor logged about it.
           const failure = results.at(-1)?.error
           const log = editor.takeLog().filter(({ message }) => failure === undefined || !message.includes(failure))
@@ -298,11 +302,11 @@ export function editorTools(host: UnrealHost, surface: PictureSurface): ToolDefi
       },
       async execute(args, exec) {
         const agent = agentOf(exec)
-        const describe = ({ value, output, error }: Awaited<ReturnType<UnrealEditor['python']>>): { value?: string; printed: string[]; error?: string } => ({
+        const describe = ({ value, output, droppedOutput = 0, error }: Awaited<ReturnType<UnrealEditor['python']>>): { value?: string; printed: string[]; error?: string } => ({
           ...value === null ? {} : { value: clip(JSON.stringify(value), RESULT_CHARS) },
           printed: [
             ...output.slice(0, MAX_PRINTED).map(line => clip(line, LINE_CHARS)),
-            ...output.length > MAX_PRINTED ? [`… ${output.length - MAX_PRINTED} more lines`] : [],
+            ...output.length > MAX_PRINTED ? [`… ${output.length - MAX_PRINTED + droppedOutput} more lines`] : [],
           ],
           ...error === undefined ? {} : { error: clip(error, RESULT_CHARS) },
         })

@@ -47,7 +47,7 @@ function shaderArgs({ own, platform }: UnrealEngine): string[] {
 const WINDOW_OPTION = /^(?:(?:--?|\/)(?:log|noagentmode|livecoding(?:=.*)?|run=.*)|[^-/].*commandlet)$/iu
 
 /** Console commands that open one: the log, the Live Coding console, and the browser or the folder with what they wrote. */
-const WINDOW_COMMAND = /^(?:showlog|livecoding(?:\.\w+)?|help|dumpgpu|stopfpschart|dump(?:shader|shaderpipeline|material)stats)$/iu
+const WINDOW_COMMAND = /^(?:showlog|livecoding|help|dumpgpu|stopfpschart|dump(?:shader|shaderpipeline|material)stats)$/iu
 
 /**
  * Find a console command that opens a window.
@@ -55,21 +55,55 @@ const WINDOW_COMMAND = /^(?:showlog|livecoding(?:\.\w+)?|help|dumpgpu|stopfpscha
  * @returns the name of the first one that does, if any.
  */
 export function windowCommand(commands: string): string | undefined {
-  return commands.split(/[|\r\n]/u).flatMap(command => /[^\s"'$]+/u.exec(command) ?? []).find(name => WINDOW_COMMAND.test(name))
+  // Unreal also runs one with more after its name than ASCII letters and digits, such as `DumpGPU/` or `help@x`.
+  return commands.split(/[|\r\n]/u).flatMap(command => /[^\s"'$]+/u.exec(command) ?? []).find(name => WINDOW_COMMAND.test(name.replace(/[^\dA-Za-z].*/su, '')))
+}
+
+/**
+ * Unreal's option of console commands with its value, where Unreal finds it in its command line: in ASCII letters of
+ * either case, after the start or a character that is no ASCII letter or digit, and outside quotation marks, which it
+ * counts anew after each value. A value that starts with a quotation mark ends at the next one, and any other runs from
+ * the first character that is no space, tab, or line break up to the next one.
+ */
+const EXEC_CMDS = /"[^"]*"?|(?<![\dA-Za-z])[Ee][Xx][Ee][Cc][Cc][Mm][Dd][Ss]=(?:"([^"]*)"?|[\t\n\r ]*([^\t\n\r ]*))/gu
+
+/**
+ * The command lines that Unreal makes of arguments, on a Mac and on Windows, after options that leave no quotation mark
+ * open. Each quotes an argument with a space from after its first `=`, Windows only one that starts with `-`, and
+ * otherwise the whole argument; a Mac then reads every `$` as a quotation mark.
+ */
+function commandLines(args: readonly string[]): string[] {
+  return [true, false].map((mac) => {
+    const line = args.map((arg) => {
+      if (!arg.includes(' ')) return arg
+      const quote = mac || arg.startsWith('-') ? arg.indexOf('=') + 1 : 0
+      return `${arg.slice(0, quote)}"${arg.slice(quote)}"`
+    }).join(' ')
+    return mac ? line.replaceAll('$', '"') : line
+  })
 }
 
 /**
  * Check a game's arguments, which Unreal reads as its own options too.
  * @param args - the arguments as the call gives them.
- * @throws {UnrealError} `UNREAL_ARGUMENT` for one that opens a window.
+ * @throws {UnrealError} `UNREAL_ARGUMENT` for one that opens a window, and for arguments that leave a quotation mark
+ *   open, which hides the options that `-AgentMode` adds after them, such as `-RenderOffScreen`, from Unreal.
  */
 export function checkGameArgs(args: readonly string[]): void {
-  for (const arg of args) {
-    // Unreal finds an option at every space, and reads a `$` as a quotation mark on a Mac.
-    const option = arg.split(/[\s"$]+/u).find(word => WINDOW_OPTION.test(word))
-    const commands = /^(?:--?|\/)execcmds=(.*)$/isu.exec(arg)?.[1]
-    const refused = option ?? commands?.split(',').map(windowCommand).find(name => name !== undefined)
-    if (refused !== undefined) throw argumentError(`args may not hold ${refused}: it opens a window, and Unreal runs without one.`)
+  // Unreal finds an option at every space, and reads a `$` as a quotation mark on a Mac.
+  const option = args.flatMap(arg => arg.split(/[\s"$]+/u)).find(word => WINDOW_OPTION.test(word))
+  const lines = commandLines(args)
+  // The console commands that an argument starting with the option asks for, and those of the option wherever else Unreal
+  // finds it, such as in `-Name=ExecCmds=help`, whose value can be the next argument.
+  const commands = [
+    ...args.flatMap(arg => /^(?:--?|\/)execcmds=(.*)$/isu.exec(arg)?.[1] ?? []),
+    ...lines.flatMap(line => [...line.matchAll(EXEC_CMDS)].flatMap(([, quoted, plain]) => quoted ?? plain ?? [])),
+  ]
+  const refused = option ?? commands.flatMap(value => value.split(',')).map(windowCommand).find(name => name !== undefined)
+  if (refused !== undefined) throw argumentError(`args may not hold ${refused}: it opens a window, and Unreal runs without one.`)
+  if (lines.some(line => line.split('"').length % 2 === 0)) {
+    throw argumentError('args may not leave a quotation mark open, and on a Mac Unreal reads each $ as one: Unreal would read the options that follow args, '
+      + 'which keep it without a window, as a part of them.')
   }
 }
 

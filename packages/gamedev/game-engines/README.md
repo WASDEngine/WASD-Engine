@@ -95,7 +95,7 @@ Two dialogs show the engines as cards under **Game engine**, of which the user p
 | Dialog | The card that shows as picked at first | What a pick does |
 |---|---|---|
 | Create game project | The first engine that the user builds games with, which is Godot for both, or Godot before a choice | Installs a missing engine, or one whose last installation failed, at once. The choice changes only with the project |
-| Start developing | The project's engine, or none when the project has none | Saves the engine with the project, adds it to the choice, and so installs it, at once |
+| Start developing | The project's engine, or none when the project has none | Shows on the cards and in the dialog's prompt, and saves the engine with the project, adds it to the choice, and so installs it, at once. A pick that could not be saved shows the project's engine again |
 
 Create game project sends the engine whose card shows as picked, also when the user did not touch the cards, so the game is made with the engine that they saw. Neither creating the project nor copying a prompt waits for an installation, and neither accepts a license for the user.
 

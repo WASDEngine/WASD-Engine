@@ -12,6 +12,7 @@
 #include "Misc/EngineVersion.h"
 #include "Misc/OutputDeviceRedirector.h"
 #include "Misc/Parse.h"
+#include "Misc/ScopeLock.h"
 #include "Misc/StringOutputDevice.h"
 #include "UObject/UObjectGlobals.h"
 
@@ -24,6 +25,10 @@ namespace
 	constexpr double BusySeconds = 1.0;
 	/** How long an orderly exit may take before the process ends at once. */
 	constexpr double QuitSeconds = 20.0;
+	/** Most lines of what a request printed that its answer holds: the first ones. */
+	constexpr int32 MaxPrintedLines = 400;
+	/** Most characters of each of those lines, and of an error that an answer names. */
+	constexpr int32 MaxLineChars = 16384;
 
 	TArray<FString> ProjectLogCategories()
 	{
@@ -53,7 +58,7 @@ bool FWasdHarness::Start(const int32 Port, const FString& InToken)
 	Token = InToken;
 	Logs = MakeUnique<FWasdLogs>(ProjectLogCategories());
 	LastFrame = FPlatformTime::Seconds();
-	if (!Connection.Open(Port, [this] { if (bSaidHello) { SendLogs(); SendBusy(); } }))
+	if (!Connection.Open(Port, [this] { if (bSaidHello) { SendBusy(); } }))
 	{
 		return false;
 	}
@@ -83,8 +88,11 @@ bool FWasdHarness::TickFrame(float)
 {
 	const double Now = FPlatformTime::Seconds();
 	const double Busy = Now - LastFrame - BusySeconds;
-	LastFrame = Now;
-	LastFrameNumber = GFrameCounter;
+	{
+		FScopeLock Scope(&FrameLock);
+		LastFrame = Now;
+		LastFrameNumber = GFrameCounter;
+	}
 	Logs->ProjectRuns();
 	if (QuitAt > 0 && Now >= QuitAt)
 	{
@@ -106,6 +114,8 @@ bool FWasdHarness::TickFrame(float)
 		LastFrame = FPlatformTime::Seconds();
 		SayHello();
 	}
+	// What the last frame and the other threads logged since.
+	SendLogs();
 	// Before the requests that arrive now, which have spent no time yet.
 	if (Busy > 0)
 	{
@@ -144,24 +154,41 @@ void FWasdHarness::Evaluate(const int64 Id, const FJsonObject& Message)
 {
 	const TSharedRef<FJsonObject> Value = MakeShared<FJsonObject>();
 	TArray<TSharedPtr<FJsonValue>> Lines;
+	int32 Dropped = 0;
+	// The answer holds the first lines that the request printed, and droppedOutput how many others it printed: those past
+	// the limit here, and those that a list of them left out already.
+	const auto Print = [&Lines, &Dropped](const TArray<FString>& Output, const int32 LeftOut)
+	{
+		for (const FString& Line : Output)
+		{
+			if (Lines.Num() < MaxPrintedLines)
+			{
+				Lines.Add(MakeShared<FJsonValueString>(Line.Left(MaxLineChars)));
+			}
+			else
+			{
+				++Dropped;
+			}
+		}
+		Dropped += LeftOut;
+	};
 	FString Source;
+	const TCHAR* Less = nullptr;
 	UWorld* World = FindWorld();
 	Value->SetField(TEXT("value"), MakeShared<FJsonValueNull>());
 	if (Message.TryGetStringField(TEXT("code"), Source))
 	{
 		const FWasdPythonResult Result = RunCode(Source, World);
-		for (const FString& Line : Result.Output)
-		{
-			Lines.Add(MakeShared<FJsonValueString>(Line));
-		}
+		Print(Result.Output, Result.DroppedOutput);
 		if (Result.Value.IsValid())
 		{
 			Value->SetField(TEXT("value"), Result.Value);
 		}
 		if (!Result.Error.IsEmpty())
 		{
-			Value->SetStringField(TEXT("error"), Result.Error);
+			Value->SetStringField(TEXT("error"), Result.Error.Left(MaxLineChars));
 		}
+		Less = TEXT("The code ran: end it with a smaller value, such as a part or the length of it, and print less.");
 	}
 	else if (Message.TryGetStringField(TEXT("expression"), Source))
 	{
@@ -174,31 +201,37 @@ void FWasdHarness::Evaluate(const int64 Id, const FJsonObject& Message)
 		const bool bAnswered = Player != nullptr ? Player->Exec(World, *Source, Printed) : GEngine->Exec(World, *Source, Printed);
 		TArray<FString> Output;
 		Printed.ParseIntoArrayLines(Output);
-		Output.Append(Logs->EndCapture());
-		for (const FString& Line : Output)
-		{
-			Lines.Add(MakeShared<FJsonValueString>(Line));
-		}
+		int32 Logged = 0;
+		Output.Append(Logs->EndCapture(Logged));
+		Print(Output, Logged);
 		if (!bAnswered)
 		{
 			Value->SetStringField(TEXT("error"), FString::Printf(TEXT("Unreal knows no console command %s"), *Source));
 		}
 	}
 	Value->SetArrayField(TEXT("output"), Lines);
+	if (Dropped > 0)
+	{
+		Value->SetNumberField(TEXT("droppedOutput"), Dropped);
+	}
 	const TSharedRef<FJsonObject> Fields = MakeShared<FJsonObject>();
 	Fields->SetObjectField(TEXT("value"), Value);
 	Fields->SetStringField(TEXT("valueType"), TEXT("result"));
-	Answer(Id, Fields);
+	Answer(Id, Fields, Less);
 }
 
-void FWasdHarness::Answer(const int64 Id, const TSharedRef<FJsonObject>& Fields)
+void FWasdHarness::Answer(const int64 Id, const TSharedRef<FJsonObject>& Fields, const TCHAR* Less)
 {
 	// What the request logged belongs to its answer.
 	SendLogs();
 	Fields->SetStringField(TEXT("type"), TEXT("result"));
 	Fields->SetNumberField(TEXT("id"), Id);
 	Fields->SetBoolField(TEXT("ok"), true);
-	Connection.Send(Fields);
+	// The app would close the connection for a larger message, which therefore did not go out.
+	if (const int64 Bytes = Connection.Send(Fields); Bytes > FWasdConnection::MaxMessageBytes)
+	{
+		Refuse(Id, TooLarge(TEXT("The answer"), Bytes - 1, Less));
+	}
 }
 
 void FWasdHarness::Refuse(const int64 Id, const FString& Message)
@@ -208,8 +241,19 @@ void FWasdHarness::Refuse(const int64 Id, const FString& Message)
 	Fields->SetStringField(TEXT("type"), TEXT("result"));
 	Fields->SetNumberField(TEXT("id"), Id);
 	Fields->SetBoolField(TEXT("ok"), false);
-	Fields->SetStringField(TEXT("error"), Message);
+	Fields->SetStringField(TEXT("error"), Message.Left(MaxLineChars));
 	Connection.Send(Fields);
+}
+
+FString FWasdHarness::TooLarge(const FString& What, const int64 Bytes, const TCHAR* Less)
+{
+	// Both numbers leave out the byte of the message's kind, as the Godot runner's harness counts them.
+	FString Text = FString::Printf(TEXT("%s takes %lld bytes, more than the %lld bytes that a message to WASD Engine may hold."), *What, Bytes, FWasdConnection::MaxMessageBytes - 1);
+	if (Less != nullptr)
+	{
+		Text.Appendf(TEXT(" %s"), Less);
+	}
+	return Text;
 }
 
 void FWasdHarness::Quit()
@@ -239,19 +283,31 @@ void FWasdHarness::SayGoodbye()
 
 void FWasdHarness::SendLogs()
 {
-	TArray<TSharedPtr<FJsonValue>> Entries = Logs->Take();
+	const TArray<TSharedPtr<FJsonValue>> Entries = Logs->Take();
+	SendLogs(Entries);
+}
+
+void FWasdHarness::SendLogs(const TConstArrayView<TSharedPtr<FJsonValue>> Entries)
+{
 	if (Entries.IsEmpty())
 	{
 		return;
 	}
 	const TSharedRef<FJsonObject> Message = MakeShared<FJsonObject>();
 	Message->SetStringField(TEXT("type"), TEXT("logs"));
-	Message->SetArrayField(TEXT("entries"), Entries);
-	Connection.Send(Message);
+	Message->SetArrayField(TEXT("entries"), TArray<TSharedPtr<FJsonValue>>(Entries));
+	// One entry fits, since the log keeps 16,384 characters of each.
+	if (Connection.Send(Message) > FWasdConnection::MaxMessageBytes && Entries.Num() > 1)
+	{
+		const int32 Half = Entries.Num() / 2;
+		SendLogs(Entries.Left(Half));
+		SendLogs(Entries.RightChop(Half));
+	}
 }
 
 void FWasdHarness::SendBusy()
 {
+	FScopeLock Scope(&FrameLock);
 	const double Now = FPlatformTime::Seconds();
 	const double Silent = Now - LastFrame;
 	if (Silent < BusySeconds || Now - LastBusy < BusySeconds)

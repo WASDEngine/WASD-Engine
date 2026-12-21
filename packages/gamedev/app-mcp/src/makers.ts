@@ -3,14 +3,19 @@
  * agent it works in. A plugin that keeps what a tool makes asks for it with {@link AppToolMakers}. A Session's call
  * runs on a model the Host knows; an agent connected through WASD Engine's MCP server names its own in `model`, which
  * `offerAppTools` adds to those tools' parameters and takes out of the arguments. The server never learns the maker,
- * and a Session's model never sees that anything asks for it.
+ * and a Session's model never sees that anything asks for it. Each call is reported as it starts, with the Session
+ * whose worker runs it, which the server's tools receive too, and with its end, so that the plugin can tell which call
+ * made what a tool hands over.
  *
  * @module
  */
 
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-llm'
-import type { ToolDispatchExecution } from '@deepseek-ai/dsh-tools'
+import type { TOOL_ABORTED_BEFORE_DISPATCH, ToolDispatchExecution } from '@deepseek-ai/dsh-tools'
+
+/** The error code of a call that ended before its tool ran; the plugin loads none of the tools package's values. */
+const ABORTED_BEFORE_DISPATCH: typeof TOOL_ABORTED_BEFORE_DISPATCH = 'ABORTED_BEFORE_DISPATCH'
 
 /** The agent that WASD Engine's own Sessions work in, as a maker names it. */
 export const SESSION_AGENT = 'WASD Engine'
@@ -23,7 +28,7 @@ export interface AppToolMaker {
   readonly agent: string
 }
 
-/** One call of a tool whose makers a plugin asked for, reported before the server runs it. */
+/** One call of a tool whose makers a plugin asked for, reported as it starts, before the server receives it. */
 export interface AppToolCall {
   /** The tool's name as the server lists it, such as `build_models`. */
   readonly tool: string
@@ -31,6 +36,16 @@ export interface AppToolCall {
   readonly args: unknown
   /** Who the call comes from; it never rejects. */
   readonly maker: Promise<AppToolMaker>
+  /**
+   * Id of the Session whose worker runs the call, which the server's tools receive as `AppToolDependencies.session`;
+   * absent for a call that names no Session, which runs in the worker that such calls share.
+   */
+  readonly session?: string
+  /**
+   * Settles once the call has ended: false when it ended before its tool ran, such as a call cancelled first, and true
+   * otherwise; it never rejects.
+   */
+  readonly ran: Promise<boolean>
 }
 
 /** The tools whose makers a plugin asks for, and what receives their calls. */
@@ -62,7 +77,8 @@ async function sessionModel(ctx: Context, exec: ToolDispatchExecution): Promise<
 }
 
 /**
- * Report the Sessions' calls of the tools whose makers a plugin asks for, for the plugin's lifetime.
+ * Report the Sessions' calls of the tools whose makers a plugin asks for, for the plugin's lifetime. A call counts as
+ * one that ran unless its result says that it was cancelled before its tool ran.
  * @param ctx - plugin context.
  * @param serverName - the server's MCP manager name.
  * @param makers - the tools, and what receives their calls.
@@ -71,10 +87,18 @@ export function reportSessionCalls(ctx: Context, serverName: string, makers: App
   const prefix = `mcp__${serverName}__`
   ctx.on('tools/execute', async (exec, next) => {
     const tool = exec.name.startsWith(prefix) ? exec.name.slice(prefix.length) : undefined
-    if (tool !== undefined && makers.tools.includes(tool)) {
-      const maker = sessionModel(ctx, exec).then(model => ({ model, agent: SESSION_AGENT }))
-      makers.called({ tool, args: exec.arguments, maker })
+    if (tool === undefined || !makers.tools.includes(tool)) return await next()
+    const maker = sessionModel(ctx, exec).then(model => ({ model, agent: SESSION_AGENT }))
+    const ended = Promise.withResolvers<boolean>()
+    makers.called({ tool, args: exec.arguments, maker, ...exec.agent === undefined ? {} : { session: exec.agent.id }, ran: ended.promise })
+    try {
+      const result = await next()
+      ended.resolve(result.error?.info?.code !== ABORTED_BEFORE_DISPATCH)
+      return result
+    } catch (error) {
+      // A later listener failed, so whether the tool ran is unknown: the call counts as one that ran.
+      ended.resolve(true)
+      throw error
     }
-    return await next()
   })
 }

@@ -121,8 +121,12 @@ const LONG_RUN = /[A-Za-z0-9+/=_-]{24,}/gu
 /** A run that is a name, `=`, and a value of at least 16 characters, such as `SIGNING_KEY=...`. */
 const NAMED_RUN = /^([^=]+=)([^=].{15,})$/u
 
-/** A character of an account's name, also percent-encoded or escaped; one that ends a path is none. */
+/**
+ * A character of an account's name, also percent-encoded or escaped, or the `<user>` that stands for the user's name in it;
+ * one that ends a path is none.
+ */
 const ACCOUNT_CHARACTER = `(?:${[
+  '<user>',
   String.raw`[^\s\\/"'` + '`' + String.raw`()[\]{}<>|,;:*?=&#$%]|'(?=\p{L})`,
   String.raw`%(?:2[07Bb]|40|7[Ee]|[89A-Fa-f][0-9A-Fa-f])|\\{1,4}u[0-9A-Fa-f]{4}`,
   ESCAPED_BYTES,
@@ -161,10 +165,13 @@ const HOMES_AT_ROOT = new RegExp(String.raw`(?:${[
 const HOMES_WITHOUT_SPACES = new RegExp(String.raw`(?:${BEFORE_PATH}|(?<!(?<![\p{L}\p{N}_])[A-Za-z]):|\bfile:)/+(?:Users|home)/+$`, 'u')
 
 /**
- * A folder an agent named after a path in a `Users` or `home` folder, such as `-Users-ada-Games`. Where the account's name
- * ends in it does not show.
+ * A folder an agent named after a path in a `Users` or `home` folder, such as `-Users-ada-Games`, also with the `<user>` that
+ * stands for the user's name. Where the account's name ends in it does not show.
  */
-const DASHED_ACCOUNT = new RegExp(String.raw`(?<=${SEPARATOR})((?:[A-Za-z]-{1,2}Users|-(?:Users|home))-+)([A-Za-z0-9]+)[A-Za-z0-9-]*`, 'gu')
+const DASHED_ACCOUNT = new RegExp(
+  String.raw`(?<=${SEPARATOR})((?:[A-Za-z]-{1,2}Users|-(?:Users|home))-+)((?:<user>|[A-Za-z0-9])+)(?:<user>|[A-Za-z0-9-])*`,
+  'gu',
+)
 
 /** A folder's name as Windows shortens it for programs that read eight characters, such as `ADALOV~1` or `ADA~1.LOV`. */
 const SHORT_NAME = /^[^~]{1,6}~\d{1,6}(?:\.[^.]{1,3})?$/u
@@ -295,11 +302,11 @@ function scrubAccounts(text: string): string {
  * @returns the text with each trace replaced by its placeholder.
  */
 export function scrubFeedback(text: string, traces: UserTraces, ignoreCase: boolean): string {
-  let scrubbed = text
+  // First, since a web address's user and password cannot reach its `@` across the `<redacted>` of a key or a token.
+  let scrubbed = text.replace(URL_USER, '$1<redacted>@').replace(ENCODED_URL_USER, '$1<redacted>%40')
   for (const form of SECRET_FORMS) scrubbed = scrubbed.replace(form, '<redacted>')
   scrubbed = scrubbed.replace(SCHEME_SECRET, (_whole, scheme: string, space: string) => `${scheme}${space}<redacted>`)
   scrubbed = scrubbed.replace(NAMED_SECRET, '$1$2<redacted>')
-  scrubbed = scrubbed.replace(URL_USER, '$1<redacted>@').replace(ENCODED_URL_USER, '$1<redacted>%40')
   scrubbed = scrubbed.replace(EMAIL, '<email>')
   for (const pattern of traces.homes.flatMap(home => homePatterns(home, ignoreCase))) scrubbed = scrubbed.replace(pattern, '~')
   scrubbed = scrubbed.replace(HEX_RUN, '<redacted>')
@@ -308,6 +315,7 @@ export function scrubFeedback(text: string, traces: UserTraces, ignoreCase: bool
   if (name.length >= 2 && !GENERIC_NAMES.has(name.toLowerCase())) {
     scrubbed = scrubbed.replace(new RegExp(String.raw`${WORD_START}${spelled(name)}(?![\p{L}\p{N}_])`, 'giu'), '<user>')
   }
-  // Last, since of a name with spaces it may find only the first word, and the user's own has gone as a whole above.
+  // Last, since of a name with spaces it may find only the first word, and the user's own has gone as a whole above, into
+  // the `<user>` that the account patterns take with the rest of its folder's name.
   return scrubAccounts(scrubbed)
 }

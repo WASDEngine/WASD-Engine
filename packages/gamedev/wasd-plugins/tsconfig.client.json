@@ -72,6 +72,9 @@
       "path": "../../typert/protocol"
     },
     {
+      "path": "../../util/values"
+    },
+    {
       "path": "../../client/ui-dockkit"
     },
     {

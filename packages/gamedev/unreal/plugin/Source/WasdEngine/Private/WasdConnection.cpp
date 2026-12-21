@@ -78,20 +78,20 @@ void FWasdConnection::Close()
 	Socket = nullptr;
 }
 
-void FWasdConnection::Send(const TSharedRef<FJsonObject>& Message)
+int64 FWasdConnection::Send(const TSharedRef<FJsonObject>& Message)
 {
 	FString Text;
 	FJsonSerializer::Serialize(Message, TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&Text));
 	const FTCHARToUTF8 Utf8(*Text, Text.Len());
-	Send(EKind::Json, {}, TConstArrayView64<uint8>(reinterpret_cast<const uint8*>(Utf8.Get()), Utf8.Length()));
+	return Send(EKind::Json, {}, TConstArrayView64<uint8>(reinterpret_cast<const uint8*>(Utf8.Get()), Utf8.Length()));
 }
 
-void FWasdConnection::Send(const EKind Kind, const TConstArrayView<uint8> Header, const TConstArrayView64<uint8> Body)
+int64 FWasdConnection::Send(const EKind Kind, const TConstArrayView<uint8> Header, const TConstArrayView64<uint8> Body)
 {
 	const int64 Length = 1 + Header.Num() + Body.Num();
 	if (bClosing || bLost || Length > MaxMessageBytes)
 	{
-		return;
+		return Length;
 	}
 	TArray64<uint8> Bytes;
 	Bytes.Reserve(4 + Length);
@@ -108,6 +108,7 @@ void FWasdConnection::Send(const EKind Kind, const TConstArrayView<uint8> Header
 		Outgoing.Add(MoveTemp(Bytes));
 	}
 	Wake->Trigger();
+	return Length;
 }
 
 TSharedPtr<FJsonObject> FWasdConnection::Receive()

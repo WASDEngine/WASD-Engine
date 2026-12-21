@@ -38,8 +38,17 @@ export interface AgentProjectOwner {
 export interface StartEngineOwner {
   /** The project folder, an absolute path. */
   readonly projectDir: string
-  /** Id of the engine that the user picked for the game, such as `unreal`, which the prompt names; undefined without a pick. */
+  /**
+   * Id of the engine that the choice shows and the prompt names, such as `unreal`: the user's latest pick until the
+   * project's saved engine matches it or the dialog closes, else the saved engine; undefined without either.
+   */
   readonly engine: string | undefined
+  /**
+   * Show another engine at once.
+   * @param engine - the user's pick, as the entry starts to save it, or undefined to show the saved engine again, as after
+   *   a save that failed.
+   */
+  readonly show: (engine: string | undefined) => void
   /** Read the project's pick again; the entry calls it once it saved another one. */
   readonly reread: () => void
 }

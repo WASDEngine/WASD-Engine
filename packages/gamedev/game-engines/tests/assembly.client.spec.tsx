@@ -169,8 +169,10 @@ mounted('installs the engine that the user picks in the Create a game project di
 mounted('keeps the engine that the user picks in Start developing with the project, and names it in the prompt', async ({ mock, start }) => {
   const { saved } = settings(mock, { step: 'done', completion: 'completed', workflow: 'standalone' })
   const racer = '/games/Racer'
+  const saving = Promise.withResolvers<undefined>()
   mock.stream('gameEngines/follow', (_args, stream) => { stream.push(GODOT_ONLY) })
   mock.unary('gameEngines/pickForProject', async () => {
+    await saving.promise
     mock.unary('gameMcp/projectState', ok({ state: 'empty', engine: 'unreal' }))
     return ok(undefined)
   })
@@ -194,7 +196,13 @@ mounted('keeps the engine that the user picks in Start developing with the proje
 
   await act(async () => { fireEvent.click(within(dialog).getByRole('radio', { name: 'Unreal Engine' })) })
   expect(mock.log.calls('gameEngines/pickForProject').map(call => call.args)).toEqual([[{ projectDir: racer, engine: 'unreal' }]])
-  await waitFor(() => { expect(dialog.textContent).toContain('Create my Racer in Unreal Engine as a game') })
+  // The card and the prompt show the pick while the Host saves it, and keep it once the project is read again.
+  expect(cards(dialog)[1]).toEqual(['Unreal Engine', en['status.installing'], true])
+  expect(dialog.textContent).toContain('Create my Racer in Unreal Engine as a game')
+  const reads = mock.log.calls('gameMcp/projectState').length
+  await act(async () => { saving.resolve(undefined) })
+  await waitFor(() => { expect(mock.log.calls('gameMcp/projectState').length).toBeGreaterThan(reads) })
+  expect(dialog.textContent).toContain('Create my Racer in Unreal Engine as a game')
   await act(async () => { mock.streams.push('gameEngines/follow', UNREAL_INSTALLING) })
   expect(cards(dialog)[1]).toEqual(['Unreal Engine', 'Downloading… 25%', true])
 }, 60_000)

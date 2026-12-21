@@ -4,7 +4,7 @@
  */
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, rename, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { DownloadHost } from '@deepseek-ai/dsh-game-mcp/kit'
@@ -16,6 +16,7 @@ import { going, scratch, writeFiles } from './scratch.ts'
 const VERSION = '5.9.0-wasd.1'
 const SOURCE = '0123456789abcdef'
 const OTHER = 'fedcba9876543210'
+const THIRD = '00112233aabbccdd'
 const MANIFEST = 'https://example.test/unreal/manifest.json'
 const RUNTIME = {
   format: 1, version: VERSION, unreal: '5.9.0', build: '61469031', platform: 'darwin', arch: 'arm64',
@@ -147,16 +148,29 @@ describe('WASD Engine\'s own build of Unreal Engine', () => {
     expect(asked.filter(url => url === MANIFEST)).toHaveLength(1)
   })
 
-  it('continues from the downloads that finished before', async () => {
+  it('continues from the downloads that finished before, and downloads one of another size again', async () => {
     const { own, root, asked } = await installer(published())
-    await writeFiles(root, { [`.part-${sha256(PARTS[0]!)}`]: PARTS[0]! })
+    await writeFiles(root, { [`.part-${sha256(PARTS[0]!)}`]: PARTS[0]!, [`.part-${sha256(PARTS[1]!)}`]: 'cut off' })
     await own.install(SOURCE, () => undefined, going)
     expect(asked).toEqual([MANIFEST, 'https://example.test/unreal/part-2.tar.xz', `https://example.test/unreal/plugin-${SOURCE}.tar.xz`])
+    expect(await own.find(SOURCE)).toMatchObject({ state: 'installed' })
   })
 
-  it('downloads only the plugin of another source into the build that is there', async () => {
+  it('stops before it downloads when it cannot give a finished download a name of its own', async () => {
+    const { own, root, asked } = await installer(published())
+    // A folder, to which the system makes no second name.
+    await writeFiles(root, { [`.part-${sha256(PARTS[0]!)}/part`]: PARTS[0]! })
+    await expect(own.install(SOURCE, () => undefined, going)).rejects.toMatchObject({ syscall: 'link' })
+    expect(asked).toEqual([MANIFEST])
+    expect((await readdir(root)).filter(name => !name.startsWith('.part-'))).toEqual([])
+  })
+
+  it('downloads only the plugin of another source into the build that is there, and deletes the plugins that no Host used for a day', async () => {
     const first = await installer(published())
     await first.own.install(SOURCE, () => undefined, going)
+    const before = new Date(Date.now() - 25 * 60 * 60 * 1000)
+    await utimes(join(first.root, VERSION, `WasdEngine-${SOURCE}`), before, before)
+    await writeFiles(join(first.root, VERSION), { [`WasdEngine-${THIRD}/WasdEngine.uplugin`]: '{}' })
     const files = published({ source: OTHER })
     const download = network(files)
     const second = new OwnBuildInstaller({
@@ -167,7 +181,26 @@ describe('WASD Engine\'s own build of Unreal Engine', () => {
     expect(await second.find(OTHER)).toEqual({ state: 'downloadable', bytes: Buffer.byteLength(plugin(OTHER)) })
     await second.install(OTHER, () => undefined, going)
     expect(download.asked).toEqual([MANIFEST, `https://example.test/unreal/plugin-${OTHER}.tar.xz`])
-    expect((await readdir(join(first.root, VERSION))).filter(name => name.startsWith('WasdEngine-'))).toEqual([`WasdEngine-${OTHER}`])
+    // Another copy of the app may run the plugin that it used within a day.
+    expect((await readdir(join(first.root, VERSION))).filter(name => name.startsWith('WasdEngine-')).sort()).toEqual([`WasdEngine-${THIRD}`, `WasdEngine-${OTHER}`])
+  })
+
+  it('lets two Hosts install at once, neither deleting a download that the other unpacks or the other\'s plugin', async () => {
+    const first = await installer(published())
+    let installed: Promise<void> | undefined
+    // Another Host installs the same build with another plugin, and finishes while this one unpacks.
+    const meanwhile = async (path: string, folder: string): Promise<void> => {
+      installed ??= first.own.install(SOURCE, () => undefined, going)
+      await installed
+      await unpack(path, folder)
+    }
+    const second = await installer(published({ source: OTHER }), { root: first.root, unpack: meanwhile })
+    await second.own.install(OTHER, () => undefined, going)
+    // The other Host used the parts that this one downloaded.
+    expect(first.asked).toEqual([MANIFEST, `https://example.test/unreal/plugin-${SOURCE}.tar.xz`])
+    expect(await first.own.find(SOURCE)).toMatchObject({ state: 'installed' })
+    expect(await second.own.find(OTHER)).toMatchObject({ state: 'installed' })
+    expect(await readdir(first.root)).toEqual([VERSION])
   })
 
   it('keeps the build that another Host installed meanwhile, and adds the plugin of this source to it', async () => {

@@ -366,6 +366,24 @@ async function holdsContent(folder: string, sha256: string): Promise<boolean> {
   return markedSha256(await readText(join(folder, STORE_MARKER))) === sha256
 }
 
+/**
+ * Wait until an operation settles, whatever its outcome.
+ * @param operation - the operation.
+ * @param signal - ends the wait.
+ * @throws the signal's reason once it aborts.
+ */
+async function settled(operation: Promise<unknown>, signal: AbortSignal): Promise<void> {
+  signal.throwIfAborted()
+  const aborted = Promise.withResolvers<never>()
+  const abort = (): void => { aborted.reject(signal.reason) }
+  signal.addEventListener('abort', abort, { once: true })
+  try {
+    await Promise.race([operation.then(() => undefined, () => undefined), aborted.promise])
+  } finally {
+    signal.removeEventListener('abort', abort)
+  }
+}
+
 /** The `version` of a `plugin.cfg`, if it names one. */
 function pluginVersion(text: string): string | undefined {
   const match = /^\s*version\s*=\s*"((?:[^"\\]|\\.)*)"/mu.exec(text)
@@ -959,6 +977,8 @@ export class GameAddonManager {
   private storeIndexWrites: Promise<void> = Promise.resolve()
   /** The last queued refresh of the store; settles without a value, whatever the refresh's outcome. */
   private storeRefreshes: Promise<void> = Promise.resolve()
+  /** The fill of each store folder that runs, by the folder's absolute path. */
+  private readonly fills = new Map<string, Promise<void>>()
   /** The catalog's archives on this computer, and their downloads. */
   readonly archives: ArchiveCache
 
@@ -1628,10 +1648,29 @@ export class GameAddonManager {
     }
   }
 
-  /** Delete what earlier runs of the app left of downloads that no installation of a catalog entry needs any more. */
+  /**
+   * Delete what earlier runs of the app left of downloads that no installation of a catalog entry needs any more. An
+   * entry whose store folders or cached archive cannot be read keeps what was left of each of its downloads, and the
+   * other entries' clean-up goes on.
+   */
   async removeAbandonedDownloads(): Promise<void> {
-    const missing = await Promise.all(this.catalog.entries.map(addon => this.missingArchives(addon)))
-    await this.archives.removeAbandoned(missing.flat())
+    const needed = await Promise.all(this.catalog.entries.map(async (addon) => {
+      try {
+        return await this.missingArchives(addon)
+      } catch (error) {
+        // EACCES, EIO, or a file or folder where the other belongs: the entry's next installation says why, and may still
+        // go on with its downloads.
+        void error
+        return this.archivesOf(addon)
+      }
+    }))
+    await this.archives.removeAbandoned(needed.flat())
+  }
+
+  /** Every archive that an installation of an add-on may download, as {@link missingArchives} looks at them. */
+  private archivesOf(addon: GameAddon): ArchivePin[] {
+    if (addon.blender === undefined) return addon.archive === undefined ? [] : [addon.archive]
+    return this.storeParts(addon).flatMap(({ archive }) => archive === undefined ? [] : [archive])
   }
 
   /**
@@ -1663,13 +1702,30 @@ export class GameAddonManager {
 
   /**
    * Fill one store folder unless it holds the catalog's content. Its archive downloads before the folder is locked, so
-   * that a download of minutes keeps nobody waiting for the lock.
+   * that a download of minutes keeps nobody waiting for the lock. One fill of a folder runs at a time in this process,
+   * such as an installation's and the set-up's: a later one waits for it and then looks again, so it uses what the
+   * first placed instead of downloading the archive again, which the first deleted once the folder held it. A fill of a
+   * folder that holds the content deletes the archive from the cache too, where another download may have put it again.
    */
   private async fillPart(addon: GameAddon, part: StorePart, signal: AbortSignal): Promise<void> {
-    const source = await part.source(signal)
-    if (await holdsContent(part.folder, source.sha256)) return
-    await source.download?.()
-    await this.storeFolder(part.folder, addon, source, part.check, signal)
+    for (let running = this.fills.get(part.folder); running !== undefined; running = this.fills.get(part.folder)) {
+      await settled(running, signal)
+    }
+    const fill = (async () => {
+      const source = await part.source(signal)
+      if (await holdsContent(part.folder, source.sha256)) {
+        await source.placed?.()
+        return
+      }
+      await source.download?.()
+      await this.storeFolder(part.folder, addon, source, part.check, signal)
+    })()
+    this.fills.set(part.folder, fill)
+    try {
+      await fill
+    } finally {
+      if (this.fills.get(part.folder) === fill) this.fills.delete(part.folder)
+    }
   }
 
   /**

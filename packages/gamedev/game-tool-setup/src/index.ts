@@ -5,9 +5,11 @@
  * installation for a plugin that has none of its own. With `background`, as in the Desktop app, missing
  * tools install one after another, Blender first, once a window follows them, and a failed one is tried again after a
  * while; without it, a tool installs when an agent's call needs it. The `toolSetup` Remote tells the window how far each
- * tool is. A Host without a window, such as the one that tests the packaged app, downloads nothing by itself.
+ * tool is. A Host without a window, such as the one that tests the packaged app, downloads nothing by itself. Each start
+ * also deletes, in the background, the data folders of tools that WASD Engine no longer has (`removedToolData`).
  * @module @deepseek-ai/dsh-game-tool-setup
  */
+import { dirname, isAbsolute } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { Context } from '@deepseek-ai/cordis'
 import { stateChanges } from '@deepseek-ai/dsh-game-mcp/kit'
@@ -16,6 +18,7 @@ import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { Installation, type InstallationSteps } from './installation.ts'
 import { SetupLane } from './lane.ts'
+import { removeToolData } from './removed-tools.ts'
 import { SetupTool, type SetupInstallation } from './tool.ts'
 import type { ToolSetupCalls, ToolSetupId, ToolSetupItem, ToolSetupView } from './types.ts'
 
@@ -34,6 +37,11 @@ export interface Config {
   retryInitialMs: number
   /** The longest of these waits. At least `retryInitialMs`. */
   retryMaxMs: number
+  /**
+   * Absolute data folders of tools that WASD Engine no longer has, which each start deletes in the background while no
+   * process of an earlier release uses them.
+   */
+  removedToolData: string[]
 }
 
 /** A tool that a plugin installs. */
@@ -72,6 +80,7 @@ export default class ToolSetup extends TypertRemoteService {
     background: z.boolean().default(false),
     retryInitialMs: z.natural().min(1).max(MAX_TIMER_DELAY_MS).default(60_000),
     retryMaxMs: z.natural().min(1).max(MAX_TIMER_DELAY_MS).default(3_600_000),
+    removedToolData: z.array(z.string()).default([]),
   })
 
   private readonly tools = new Map<ToolSetupId, SetupTool>()
@@ -81,25 +90,34 @@ export default class ToolSetup extends TypertRemoteService {
   private readonly lanes: readonly SetupLane[]
   /** Settles once the lanes ended; undefined until a window follows the set-up. */
   private running: Promise<unknown> | undefined
+  /** Settles once the clean-up of the removed tools' data folders ended; it never rejects. */
+  private readonly removing: Promise<void>
 
   /**
    * @param ctx - plugin context.
    * @param config - validated configuration.
-   * @throws {Error} when `retryMaxMs` is below `retryInitialMs`.
+   * @throws {Error} when `retryMaxMs` is below `retryInitialMs`, and when a folder of `removedToolData` is not absolute or
+   *   is a root.
    */
   constructor(ctx: Context, private readonly config: Config) {
     super(ctx, 'toolSetup', { namespace: 'toolSetup' })
-    const { retryInitialMs, retryMaxMs } = config
+    const { retryInitialMs, retryMaxMs, removedToolData } = config
     if (retryMaxMs < retryInitialMs) {
       throw new Error(`Tool set-up plugin: retryMaxMs (${String(retryMaxMs)}) must be at least retryInitialMs (${String(retryInitialMs)}).`)
+    }
+    for (const folder of removedToolData) {
+      if (!isAbsolute(folder) || dirname(folder) === folder) {
+        throw new Error(`Tool set-up plugin: removedToolData must hold absolute folders other than a root, got ${JSON.stringify(folder)}.`)
+      }
     }
     const { signal } = this.lifetime
     this.lanes = LANES.map(ids => new SetupLane(
       () => ids.flatMap(id => this.tools.get(id) ?? []), { initialMs: retryInitialMs, maxMs: retryMaxMs }, signal,
     ))
+    this.removing = removeToolData(removedToolData, signal)
     ctx.effect(() => async () => {
       this.lifetime.abort(new Error('The tool set-up plugin stopped.'))
-      await this.running
+      await Promise.all([this.running, this.removing])
     }, 'game-tool-setup: lifetime')
   }
 

@@ -54,9 +54,16 @@
 
 # Account route: x-dsh-auth-token to <API origin>/v1/messages; the model list
 # follows GET <API origin>/models.
+#
+# On both routes the service keeps an uploaded image 23 hours at most, so
+# fileExpiresAfterSeconds asks for that lifetime instead of upstream's week:
+# the provider then uploads an image again once its file has less than an
+# hour left (fileRefreshMarginSeconds' default), instead of sending the id of a
+# file the service has deleted.
 - id: llm-deepseek-account
   config:
     baseURL: *wasdengine-api-origin
+    fileExpiresAfterSeconds: 82800
 
 # API-key route ("deepseek-official"): x-api-key to
 # <API origin>/anthropic/v1/messages. The key is a WASDEngine API token, stored
@@ -75,6 +82,8 @@
         inputModalities: [text, image]
         systemPromptUpdate: in-history
         toolUpdate: addition-only
+    # The service's image lifetime, as on the account route above.
+    fileExpiresAfterSeconds: 82800
 
 # Web search and fetch: both go through the WASDEngine service, which prices
 # each successful request. The DeepSeek Search and Fetch API providers follow the

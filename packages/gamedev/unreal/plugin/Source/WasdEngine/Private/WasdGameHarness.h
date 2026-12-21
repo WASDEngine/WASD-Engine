@@ -71,6 +71,15 @@ private:
 		FWasdEncoding Encoding;
 	};
 
+	/** The answer to a screenshot, which another thread prepared: its fields and image, or why there is none. */
+	struct FShotAnswer
+	{
+		int64 Id = 0;
+		TSharedPtr<FJsonObject> Fields;
+		TArray64<uint8> Image;
+		FString Error;
+	};
+
 	void AdvanceSequences(double Now);
 	void EndSequence(const FSequence& Sequence, double Now, bool bTimedOut, bool bCancelled);
 	void LetGo(int64 Sequence, bool bAll);
@@ -78,6 +87,7 @@ private:
 	void EndWait(const FWait& Wait, bool bTimedOut, bool bCancelled);
 	void EndSteps();
 	void TakeShots(double Now);
+	void SendShot(const FShotAnswer& Shot);
 	void SendStatus(double Now);
 	void Cancel(int64 Request, double Now);
 	bool SetPaused(bool bPaused, FString& Error);
@@ -96,6 +106,9 @@ private:
 	TArray<FShot> Shots;
 	/** How many screenshots are being prepared. */
 	TSharedRef<std::atomic<int32>> Encoding = MakeShared<std::atomic<int32>>(0);
+	/** Guards ShotAnswers, which the threads that prepare screenshots fill and the main loop sends. */
+	FCriticalSection ShotLock;
+	TArray<FShotAnswer> ShotAnswers;
 	float OwnMaxFps = 0;
 	FString LastStatus;
 	double LastStatusAt = 0;

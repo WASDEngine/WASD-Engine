@@ -3,6 +3,7 @@
 #include "Containers/Ticker.h"
 #include "CoreMinimal.h"
 #include "Dom/JsonObject.h"
+#include "HAL/CriticalSection.h"
 #include "WasdConnection.h"
 #include "WasdLogs.h"
 #include "WasdPython.h"
@@ -13,6 +14,9 @@ class UWorld;
 /**
  * What a game and a windowless editor share toward WASD Engine: the connection, the log, the sign of life while the
  * main loop is busy, and the requests that run console commands and Python. The process quits when the app is gone.
+ * Every message goes out from the main loop but `busy`, which the connection's thread sends while the main loop is busy,
+ * and the frames of a stream, which go out once the frame that they show is in memory: the app takes any other message
+ * for the end of a busy frame. The entries that a request logged go out before its answer.
  */
 class FWasdHarness
 {
@@ -52,11 +56,17 @@ protected:
 	/** Run Python code for the app in that world. */
 	virtual FWasdPythonResult RunCode(const FString& Code, UWorld* World) { return RunWasdPython(Code, World); }
 
-	/** Answer a request with fields of its type. */
-	void Answer(int64 Id, const TSharedRef<FJsonObject>& Fields);
+	/**
+	 * Answer a request with fields of its type. An answer larger than a message may be becomes an error answer that says so.
+	 * @param Less the sentence of that error answer that says how to ask for less, if any.
+	 */
+	void Answer(int64 Id, const TSharedRef<FJsonObject>& Fields, const TCHAR* Less = nullptr);
 
-	/** Answer that a request failed. */
+	/** Answer that a request failed; the answer keeps the first 16,384 characters of the message. */
 	void Refuse(int64 Id, const FString& Message);
+
+	/** Say that what a message would carry, of so many bytes, is more than a message may hold, and how to ask for less. */
+	static FString TooLarge(const FString& What, int64 Bytes, const TCHAR* Less);
 
 	FWasdConnection Connection;
 
@@ -68,6 +78,8 @@ private:
 	void Quit();
 	void SayGoodbye();
 	void SendLogs();
+	/** Send entries in one message, or where that would be too large, each half in turn. */
+	void SendLogs(TConstArrayView<TSharedPtr<FJsonValue>> Entries);
 	void SendBusy();
 
 	FString Token;
@@ -77,6 +89,8 @@ private:
 	FDelegateHandle MapHandle;
 	/** The app knows this process, so it takes messages. */
 	std::atomic<bool> bSaidHello{false};
+	/** Held while a frame begins and while `busy` goes out, so no `busy` follows a message of the next frame. */
+	FCriticalSection FrameLock;
 	std::atomic<double> LastFrame{0};
 	std::atomic<uint64> LastFrameNumber{0};
 	double LastBusy = 0;

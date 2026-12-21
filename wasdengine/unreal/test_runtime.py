@@ -171,6 +171,30 @@ class ArchivesTest(unittest.TestCase):
         self.assertTrue(os.path.isfile(os.path.join(target, f"WasdEngine-{SOURCE}", "WasdEngine.uplugin")))
         self.assertTrue(os.access(os.path.join(target, "Engine", "Binaries", "Mac", "UnrealGame"), os.X_OK))
 
+    def test_moves_an_earlier_build_aside_before_it_deletes_it(self) -> None:
+        package(self.stage, self.plugin, self.out)
+        root = os.path.join(self.folder, "runtime")
+        target = os.path.join(root, "darwin-arm64")
+        args = runtime.build_parser().parse_args(["install", "--manifest", os.path.join(self.out, f"manifest-{SOURCE}.json"), "--target", "darwin-arm64", "--root", root])
+        with contextlib.redirect_stdout(io.StringIO()):
+            runtime.command_install(args)
+        write(os.path.join(target, "Engine", "Earlier.txt"), b"")
+        deleted: List[Tuple[str, bool]] = []
+        rmtree = shutil.rmtree
+
+        def watch(path: str, *rest: Any, **options: Any) -> None:
+            """Note what is deleted and whether the earlier build still holds the target's name meanwhile."""
+            deleted.append((path, os.path.exists(os.path.join(target, "Engine", "Earlier.txt"))))
+            rmtree(path, *rest, **options)
+
+        with mock.patch.object(runtime.shutil, "rmtree", watch), contextlib.redirect_stdout(io.StringIO()):
+            runtime.command_install(args)
+        # The target held the new build while a sibling's deletion ran, which could stop halfway without leaving any part
+        # of the earlier build under the target's name.
+        self.assertEqual([(os.path.dirname(path), earlier) for path, earlier in deleted], [(root, False)])
+        self.assertEqual(os.listdir(root), ["darwin-arm64"])
+        self.assertTrue(os.path.isfile(os.path.join(target, "runtime.json")))
+
     def test_lists_the_archives_of_an_earlier_manifest_for_a_new_plugin(self) -> None:
         first = package(self.stage, self.plugin, self.out)
         before = archives(self.out)

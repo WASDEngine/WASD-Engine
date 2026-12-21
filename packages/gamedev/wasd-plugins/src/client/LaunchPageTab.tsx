@@ -13,6 +13,7 @@ import {
   IconWarningOutlineRegular, IconWindowOutlineRegular,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
+import { assertNever } from '@deepseek-ai/dsh-util-values'
 import type { WasdLaunchPageView, WasdLaunchSource } from '../types.ts'
 import { LaunchControls } from './LaunchControls.tsx'
 import { useLaunchFolder, useLaunchPage, type LaunchTabProps, type Translate } from './launch-view.ts'
@@ -180,6 +181,8 @@ function PreviewBody({ view, playing, copyText, t }: {
       content = { kind: 'game', game: view.game }
       break
     }
+    /* v8 ignore next -- the five states above are every launch page */
+    default: return assertNever(view, 'WasdLaunchPageView')
   }
   return (
     <>

@@ -26,6 +26,10 @@
         inputModalities: [text, image]
         systemPromptUpdate: in-history
         toolUpdate: addition-only
+    # The service keeps an uploaded image 23 hours at most, so files ask for
+    # that lifetime instead of upstream's week, and the provider uploads an
+    # image again once its file has less than an hour left.
+    fileExpiresAfterSeconds: 82800
     # Restated from dsh-sdk-minimal's cordis.patch.yml.
     defaultContextWindow: !!js Number(process.env.DSH_CONTEXT_WINDOW ?? 1000000)
     streamIdleTimeoutMs: 172800000

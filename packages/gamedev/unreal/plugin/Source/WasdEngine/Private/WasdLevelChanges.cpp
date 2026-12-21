@@ -6,6 +6,9 @@
 #include "EngineUtils.h"
 #include "GameFramework/Actor.h"
 #include "Serialization/ArchiveObjectCrc32.h"
+#include "UObject/ObjectSaveContext.h"
+#include "UObject/Package.h"
+#include "UObject/UObjectHash.h"
 
 namespace
 {
@@ -29,11 +32,13 @@ FWasdLevelChanges::FWasdLevelChanges(UWorld* World)
 {
 	Remember(World);
 	OpenedHandle = FEditorDelegates::OnMapOpened.AddLambda([this](const FString&, bool) { Remember(GEditor->GetEditorWorldContext().World()); });
+	SavedHandle = UPackage::PackageSavedWithContextEvent.AddLambda([this](const FString&, UPackage* Package, FObjectPostSaveContext) { Saved(*Package); });
 }
 
 FWasdLevelChanges::~FWasdLevelChanges()
 {
 	FEditorDelegates::OnMapOpened.Remove(OpenedHandle);
+	UPackage::PackageSavedWithContextEvent.Remove(SavedHandle);
 	for (const TPair<TWeakObjectPtr<AActor>, uint32>& Entry : Checksums)
 	{
 		if (AActor* Actor = Entry.Key.Get(); Actor != nullptr && !Actor->GetPackage()->IsDirty() && ChecksumOf(*Actor) != Entry.Value)
@@ -55,6 +60,31 @@ void FWasdLevelChanges::Remember(UWorld* World)
 		if (!Actor->HasAnyFlags(RF_Transient) && !Actor->GetPackage()->IsDirty())
 		{
 			Checksums.Add(*Actor, ChecksumOf(**Actor));
+		}
+	}
+}
+
+void FWasdLevelChanges::Saved(const UPackage& Package)
+{
+	// A save that leaves its package clean wrote the package's actors as they are now: they changed only if they change again.
+	if (Package.IsDirty())
+	{
+		return;
+	}
+	TArray<AActor*> Actors;
+	ForEachObjectWithPackage(&Package, [&Actors](UObject* Object)
+	{
+		if (AActor* Actor = Cast<AActor>(Object))
+		{
+			Actors.Add(Actor);
+		}
+		return true;
+	});
+	for (AActor* Actor : Actors)
+	{
+		if (uint32* Checksum = Checksums.Find(Actor))
+		{
+			*Checksum = ChecksumOf(*Actor);
 		}
 	}
 }

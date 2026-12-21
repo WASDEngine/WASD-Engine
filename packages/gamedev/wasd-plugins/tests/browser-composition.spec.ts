@@ -27,6 +27,7 @@ import WasdPlugins, { type Config } from '../src/index.ts'
 import { UNCLAIMED_MESSAGE } from '../src/browser.ts'
 import { accountKey, rememberGame } from '../src/game-link.ts'
 import { MULTIPLAYER_PROMPT, MULTIPLAYER_TOOLS } from '../src/multiplayer-tools.ts'
+import { visibilityQuestion } from '../src/release.ts'
 import { ProjectQueue } from '../src/state.ts'
 import { GAME, multiplayerProject, multiplayerSite, ORIGIN, removeProjects, TOKEN } from './multiplayer-site.ts'
 import { writeNativeExtensions } from './native-extensions-fixture.ts'
@@ -200,7 +201,13 @@ describe('WASD Engine Plugins composition', () => {
     await mkdir(join(root, 'space'))
     await writeFile(join(root, 'space', 'project.godot'), '[application]\nconfig/name="Space Game"\n')
 
-    const first = await call('wasd_release_game', { project: 'space', web: true })
+    // A first release that names no visibility creates nothing: the agent asks the user who can find the game.
+    const unchosen = await call('wasd_release_game', { project: 'space', web: true })
+    expect(unchosen.isError).toBe(true)
+    expect(text(unchosen)).toContain(visibilityQuestion(false))
+    expect(checked).toEqual([])
+    expect(site.games.size).toBe(0)
+    const first = await call('wasd_release_game', { project: 'space', web: true, visibility: 'public' })
     expect(text(first)).toContain('Released Space Game version 1, with its Web build')
     expect(text(first)).toContain('Web check: a browser opened the build, Godot started the game after 2 s, it drew frames steadily from 2.5 s on, and the check watched it run for 20 s without input: longest freeze 0.3 s; 60 fps, slowest frame 18 ms; 40 draw calls per frame (median, up to 50); 12 shader programs.\nThe build printed no errors or warnings.')
     expect(checked).toEqual([join(root, 'space', '.wasdengine', 'web')])
@@ -239,7 +246,7 @@ describe('WASD Engine Plugins composition', () => {
     // A build that players could not play in a browser reaches no site, and the agent hears why.
     await mkdir(join(root, 'broken'))
     await writeFile(join(root, 'broken', 'project.godot'), '[application]\nconfig/name="Broken Game"\n')
-    const stopped = await call('wasd_release_game', { project: 'broken', web: true })
+    const stopped = await call('wasd_release_game', { project: 'broken', web: true, visibility: 'public' })
     expect(stopped.isError).toBe(true)
     expect(text(stopped)).toContain('Nothing was released: the Web check found problems that stop a release, so players could not play this build in a browser.')
     expect(text(stopped)).toContain('Problems that stop a release: the game did not start.')
@@ -285,7 +292,7 @@ describe('WASD Engine Plugins composition', () => {
     await mkdir(join(root, 'broken'))
     await writeFile(join(root, 'broken', 'project.godot'), '[application]\nconfig/name="Broken Game"\n')
 
-    const stopped = await call('wasd_release_game', { project: 'broken', web: true })
+    const stopped = await call('wasd_release_game', { project: 'broken', web: true, visibility: 'public' })
     expect(stopped.isError).toBe(true)
     const text = stopped.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('')
     expect(text).toContain('Problems that stop a release: the game did not start.')
@@ -405,13 +412,13 @@ describe('WASD Engine Plugins composition', () => {
       const signal = new AbortController().signal
       const client = { id: 'claude-code', title: 'Claude Code' }
       const session = () => Promise.reject(new Error('The Host cannot create the Session.'))
-      const prepared = await release.prepare!({ project: join(root, 'space link'), check: false }, { client, signal, session, reveal: () => {} })
+      const prepared = await release.prepare!({ project: join(root, 'space link'), check: false, visibility: 'public' }, { client, signal, session, reveal: () => {} })
       const released = await release.definition.execute(prepared.args, { signal } as ToolRunContext)
       return released as { readonly version: number; readonly gameUrl: string }
     }
 
     const [inSession, fromAgent, exported] = await Promise.all([
-      call('wasd_release_game', { project: 'space', check: false }),
+      call('wasd_release_game', { project: 'space', check: false, visibility: 'public' }),
       connected(),
       call('wasd_export_web', { project: join(root, 'space link'), check: false }),
     ])
@@ -456,7 +463,9 @@ describe('WASD Engine Plugins composition', () => {
     void (async () => {
       for await (const change of ctx.wasdPlugins.launchPageChanges(following.signal)) revision = change.revision
     })()
-    const page = { state: 'published', source: { kind: 'site' }, releasing: false, game: { url: `${SITE}/games/space-game-1`, visibility: 'public', version: 1 } }
+    const page = {
+      state: 'published', source: { kind: 'site' }, releasing: false, game: { id: 'game-1', url: `${SITE}/games/space-game-1`, visibility: 'public', version: 1 },
+    }
     expect(await ctx.wasdPlugins.launchPage(game, signal)).toMatchObject(page)
 
     // An export holds the project's turn, the change waits for it, and a release begins during that wait.
@@ -464,12 +473,12 @@ describe('WASD Engine Plugins composition', () => {
     await expect.poll(() => finishExport).toBeDefined()
     const turns = vi.spyOn(ProjectQueue.prototype, 'run')
     cleanups.push(async () => { turns.mockRestore() })
-    const waiting = ctx.wasdPlugins.setVisibility(game, 'private', signal)
+    const waiting = ctx.wasdPlugins.setVisibility(game, 'game-1', 'private', signal)
     await expect.poll(() => turns.mock.calls.length).toBe(1)
     const released = call('wasd_release_game', { project: 'space' })
     await expect.poll(() => revision).toBe(1)
     // A change asked for during the release does not wait for its turn.
-    expect(await ctx.wasdPlugins.setVisibility(game, 'private', signal)).toEqual({ ok: false, reason: 'releasing' })
+    expect(await ctx.wasdPlugins.setVisibility(game, 'game-1', 'private', signal)).toEqual({ ok: false, reason: 'releasing' })
     finishExport?.()
     expect(await waiting).toEqual({ ok: false, reason: 'releasing' })
     expect((await exported).isError).toBe(false)
@@ -478,16 +487,22 @@ describe('WASD Engine Plugins composition', () => {
     // The refused change and the release's beginning and end.
     await expect.poll(() => revision).toBe(3)
 
-    expect(await ctx.wasdPlugins.setVisibility(game, 'private', signal)).toMatchObject({ ok: true, view: { ...page, game: { visibility: 'private', version: 2 } } })
+    expect(await ctx.wasdPlugins.setVisibility(game, 'game-1', 'private', signal)).toMatchObject({
+      ok: true, view: { ...page, game: { visibility: 'private', version: 2 } },
+    })
     await expect.poll(() => revision).toBe(4)
-    site.games.delete('game-1')
-    expect(await ctx.wasdPlugins.setVisibility(game, 'public', signal)).toEqual({ ok: false, reason: 'gone' })
+    // A change for a game that is not the project's, such as another account's that a window still showed, changes none.
+    expect(await ctx.wasdPlugins.setVisibility(game, 'game-9', 'public', signal)).toEqual({ ok: false, reason: 'other-game' })
+    expect(site.games.get('game-1')).toMatchObject({ visibility: 'private' })
     await expect.poll(() => revision).toBe(5)
+    site.games.delete('game-1')
+    expect(await ctx.wasdPlugins.setVisibility(game, 'game-1', 'public', signal)).toEqual({ ok: false, reason: 'gone' })
+    await expect.poll(() => revision).toBe(6)
     // A folder without a game project has no page, and nothing to change.
     const empty = join(root, 'empty')
     await mkdir(empty)
     expect(await ctx.wasdPlugins.launchPage(empty, signal)).toEqual({ state: 'no-project' })
-    expect(await ctx.wasdPlugins.setVisibility(empty, 'public', signal)).toEqual({ ok: false, reason: 'gone' })
+    expect(await ctx.wasdPlugins.setVisibility(empty, 'game-1', 'public', signal)).toEqual({ ok: false, reason: 'gone' })
   })
 
   it('credits the models and game tools that worked on a project, and a release uploads them with its add-ons', async () => {
@@ -531,7 +546,7 @@ describe('WASD Engine Plugins composition', () => {
     const client = { id: 'claude-code', title: 'Claude Code' }
     ctx.emit('game-mcp/tool-result', { provider: 'blender', tool: 'blender_run', args: {}, client, isError: false, cancelled: false })
     ctx.emit('game-mcp/tool-result', { provider: 'polyhaven', tool: 'polyhaven_download', args: {}, client, isError: true, cancelled: false })
-    const released = await call('wasd_release_game', { project: 'space', web: true })
+    const released = await call('wasd_release_game', { project: 'space', web: true, visibility: 'public' })
     expect(released.isError).toBe(false)
     const releasedText = released.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('')
     expect(releasedText).toContain('Made with, as the game\'s page credits it: vision, Godot with Phantom Camera, Nano Banana.')
@@ -613,7 +628,7 @@ describe('WASD Engine Plugins composition', () => {
       const signal = new AbortController().signal
       const client = { id: 'claude-code', title: 'Claude Code' }
       const session = () => Promise.reject(new Error('The Host cannot create the Session.'))
-      const args = { project, check: false, ...model === undefined ? {} : { model } }
+      const args = { project, check: false, visibility: 'public', ...model === undefined ? {} : { model } }
       const prepared = await release.prepare!(args, { client, signal, session, reveal: () => {} })
       const released = await release.definition.execute(prepared.args, { signal } as ToolRunContext)
       const { credits, warnings } = released as { readonly credits?: readonly string[]; readonly warnings: readonly string[] }

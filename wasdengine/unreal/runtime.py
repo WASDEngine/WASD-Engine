@@ -690,6 +690,38 @@ def check_files(manifest: Record, key: str, folder: str) -> List[str]:
     return paths
 
 
+def replace_directory(staging: str, target: str) -> None:
+    """Move a complete directory into place, replacing an existing target, as runtime_archive.replace_directory does.
+
+    The previous target is renamed aside first, then deleted after the move, or renamed back when the move fails: a
+    deletion in place that stopped halfway would leave a runtime.json beside missing files.
+
+    @param staging: complete directory on the same file system as target.
+    @param target: destination path.
+    @raises RuntimeToolError: when the previous target cannot be moved aside or the move fails.
+    """
+    previous = None
+    try:
+        if os.path.lexists(target):
+            previous = tempfile.mkdtemp(prefix=f".{os.path.basename(target)}.previous-", dir=os.path.dirname(target))
+            os.rmdir(previous)
+            os.rename(target, previous)
+        try:
+            os.rename(staging, target)
+        except OSError:
+            if previous is not None:
+                os.rename(previous, target)
+                previous = None
+            raise
+    except OSError as error:
+        raise RuntimeToolError(f"cannot replace {target}: {error.strerror}") from error
+    if previous is not None:
+        if os.path.isdir(previous) and not os.path.islink(previous):
+            shutil.rmtree(previous)
+        else:
+            os.unlink(previous)
+
+
 def command_install(args: argparse.Namespace) -> None:
     """Install the archives that a manifest lists as <root>/<platform>-<arch>/, checked, through one rename.
 
@@ -712,9 +744,7 @@ def command_install(args: argparse.Namespace) -> None:
         unpack_part(plugin, os.path.join(staging, PLUGIN_FOLDER + manifest["artifacts"][args.target]["plugin"]["source"]))
         os.chmod(staging, 0o755)
         target = os.path.join(args.root, args.target)
-        if os.path.lexists(target):
-            shutil.rmtree(target)
-        os.rename(staging, target)
+        replace_directory(staging, target)
     except BaseException:
         shutil.rmtree(staging, ignore_errors=True)
         raise

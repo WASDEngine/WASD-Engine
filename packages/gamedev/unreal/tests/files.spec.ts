@@ -1,7 +1,7 @@
-import { chmod, mkdir, readdir, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, readdir, utimes, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it, onTestFinished } from 'vitest'
-import { exists, isNodeErrno, listFolder, moveFolder, parseJson, removeUnneeded } from '../src/files.ts'
+import { exists, isNodeErrno, isUnused, listFolder, markUsed, moveFolder, parseJson, removeUnneeded } from '../src/files.ts'
 import { scratch, writeFiles } from './scratch.ts'
 
 /** A path that no file system accepts, whose failure is none of the expected ones. */
@@ -34,6 +34,20 @@ describe('file helpers', () => {
     expect(isNodeErrno(Object.assign(new Error('odd'), { code: 5 }), 'ENOENT')).toBe(false)
     expect(isNodeErrno(new Error('plain'), 'ENOENT')).toBe(false)
     expect(isNodeErrno('ENOENT', 'ENOENT')).toBe(false)
+  })
+
+  it('marks a folder as used, which no Host then counts as unused for a day', async () => {
+    const folder = await scratch()
+    await writeFiles(folder, { 'plugin/a.txt': '' })
+    const before = new Date(Date.now() - 25 * 60 * 60 * 1000)
+    await utimes(join(folder, 'plugin'), before, before)
+    expect(await isUnused(join(folder, 'plugin'))).toBe(true)
+    await markUsed(join(folder, 'plugin'))
+    expect(await isUnused(join(folder, 'plugin'))).toBe(false)
+    // Another Host deleted it meanwhile.
+    await markUsed(join(folder, 'gone'))
+    expect(await isUnused(join(folder, 'gone'))).toBe(false)
+    await expect(isUnused(TOO_LONG)).rejects.toMatchObject({ code: 'ENAMETOOLONG' })
   })
 
   it('moves a folder with what it holds', async () => {

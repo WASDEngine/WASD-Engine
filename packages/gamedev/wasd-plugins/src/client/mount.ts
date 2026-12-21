@@ -287,8 +287,8 @@ function registerUi(ctx: Context, start: PlayAtStart): void {
           const result = await remote.launchPage(folder)
           return result.ok ? { view: result.value } : { error: result.error.message }
         },
-        async setVisibility(folder, visibility) {
-          const result = await remote.setVisibility(folder, visibility)
+        async setVisibility(folder, gameId, visibility) {
+          const result = await remote.setVisibility(folder, gameId, visibility)
           // The site may have made a change whose answer this window never got.
           return result.ok ? result.value : { ok: false, reason: 'unknown', message: result.error.message }
         },

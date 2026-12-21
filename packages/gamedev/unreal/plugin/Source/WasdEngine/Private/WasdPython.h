@@ -12,8 +12,10 @@ struct FWasdPythonResult
 	TSharedPtr<FJsonValue> Value;
 	/** The traceback, when the code stopped at an error. */
 	FString Error;
-	/** What the code printed and logged, in order. */
+	/** What the code printed and logged, in order: the first 400 lines. */
 	TArray<FString> Output;
+	/** How many lines came after those. */
+	int32 DroppedOutput = 0;
 };
 
 /**

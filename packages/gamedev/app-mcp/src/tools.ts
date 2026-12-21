@@ -42,6 +42,11 @@ export interface AppToolDependencies {
   readonly requestTimeoutMs: number
   /** Longest budget, in milliseconds, that a tool call may request for one worker request. */
   readonly maxTimeoutMs: number
+  /**
+   * Id of the Session that the tool call comes from, as the client named it, which the Host's reports of the call name
+   * too (`AppToolCall.session`); absent for a call that names no Session and for the tools of the server's tool list.
+   */
+  readonly session?: string
 }
 
 /** A worker reply that does not match its schema: the worker and the server disagree about the protocol. */

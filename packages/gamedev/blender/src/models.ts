@@ -1117,7 +1117,11 @@ export function buildModelsTool(
             // The picture is read while the run's folder is kept; the hand-over's copies do not hold up the result.
             const handedPicture = picture ?? await pictureOf(path)
             const { name, script, blend } = models[index] as PlannedModel
-            if (handedPicture !== undefined) handOvers.start({ name, script, blend, picture: handedPicture, report: outcome.report })
+            if (handedPicture !== undefined) {
+              handOvers.start({
+                name, script, blend, picture: handedPicture, report: outcome.report, session: dependencies.session ?? null,
+              })
+            }
           }
           return { batch: report, outcomes: ends, images: shown, pictures: names }
         })

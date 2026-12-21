@@ -58,15 +58,23 @@ void FWasdLogs::Serialize(const TCHAR* Text, const ELogVerbosity::Type Verbosity
 		return;
 	}
 	const uint32 Thread = FPlatformTLS::GetCurrentThreadId();
-	FScopeLock Scope(&Lock);
-	// Of a failed ensure the output has the heading, since AddEnsure adds the rest.
-	if (CapturingThread.IsSet() && CapturingThread.GetValue() == Thread && !Reporting.Contains(Thread) && Captured.Num() < MaxCaptured)
-	{
-		Captured.Add(FString(Text).Left(MaxMessageLength));
-	}
 	const bool bError = Level <= ELogVerbosity::Error && !IsSystemError(Category, Text);
 	const bool bWarning = Level == ELogVerbosity::Warning && !IsEngineNoise(Category, Text);
 	const bool bOwn = bProjectRuns && Level > ELogVerbosity::Warning && Level <= ELogVerbosity::Log && Own.Contains(Category);
+	FScopeLock Scope(&Lock);
+	// Of a failed ensure the output has the heading, since AddEnsure adds the rest. A line of the game's own is an entry,
+	// which the app shows beside the output, so the output leaves it out.
+	if (CapturingThread.IsSet() && CapturingThread.GetValue() == Thread && !Reporting.Contains(Thread) && !bOwn)
+	{
+		if (Captured.Num() < MaxCaptured)
+		{
+			Captured.Add(FString(Text).Left(MaxMessageLength));
+		}
+		else
+		{
+			++DroppedCaptured;
+		}
+	}
 	if (!bError && !bWarning && !bOwn)
 	{
 		return;
@@ -97,8 +105,10 @@ void FWasdLogs::Add(const TCHAR* Level, const FString& Message)
 {
 	if (Entries.Num() >= MaxEntries)
 	{
-		++DroppedEntries;
-		return;
+		// Keep the newest, as the app does: what a long request or frame logged last tells how it ended. A quarter goes at
+		// once, so that a flood of entries moves the others only once per 500 of them.
+		Entries.RemoveAt(0, MaxEntries / 4, EAllowShrinking::No);
+		DroppedEntries += MaxEntries / 4;
 	}
 	Entries.Add({ Level, Message.Left(MaxMessageLength) });
 }
@@ -132,12 +142,14 @@ void FWasdLogs::BeginCapture()
 {
 	FScopeLock Scope(&Lock);
 	Captured.Reset();
+	DroppedCaptured = 0;
 	CapturingThread = FPlatformTLS::GetCurrentThreadId();
 }
 
-TArray<FString> FWasdLogs::EndCapture()
+TArray<FString> FWasdLogs::EndCapture(int32& Dropped)
 {
 	FScopeLock Scope(&Lock);
 	CapturingThread.Reset();
+	Dropped = DroppedCaptured;
 	return MoveTemp(Captured);
 }

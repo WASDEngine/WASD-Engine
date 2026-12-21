@@ -26,17 +26,24 @@ public:
 	/** The project runs from now on; the engine's own modules also write to LogTemp while they load. */
 	void ProjectRuns() { bProjectRuns = true; }
 
-	/** Take the entries since the last call, as the harness protocol writes them. */
+	/** Take the entries since the last call, as the harness protocol writes them; of more than 2,000, the oldest went, 500 at a time. */
 	TArray<TSharedPtr<FJsonValue>> Take();
 
-	/** How many entries were left out because too many came between two calls of Take. */
+	/** How many of the oldest entries were left out because too many came between two calls of Take. */
 	int32 Dropped() const;
 
-	/** Keep every line of this thread from now on, for the output of a console command; of a failed ensure, the heading. */
+	/**
+	 * Keep the lines of this thread from now on, for the output of a console command: of a failed ensure the heading, and
+	 * none that is an entry of the game's own categories.
+	 */
 	void BeginCapture();
 
-	/** Stop keeping them. @return the lines, at most 400. */
-	TArray<FString> EndCapture();
+	/**
+	 * Stop keeping them.
+	 * @param Dropped receives how many lines came after the first 400.
+	 * @return the lines, at most 400.
+	 */
+	TArray<FString> EndCapture(int32& Dropped);
 
 private:
 	struct FEntry
@@ -58,6 +65,7 @@ private:
 	std::atomic<bool> bProjectRuns{false};
 	TOptional<uint32> CapturingThread;
 	TArray<FString> Captured;
+	int32 DroppedCaptured = 0;
 	/** The threads that are logging a failed ensure or a crash line by line, and the level of the lines. */
 	TMap<uint32, const TCHAR*> Reporting;
 	FDelegateHandle EnsureHandle;

@@ -14,6 +14,7 @@
 #include "Misc/App.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
+#include "Misc/ScopeLock.h"
 #include "RHI.h"
 #include "RHIShaderPlatform.h"
 
@@ -438,6 +439,15 @@ void FWasdGameHarness::Cancel(const int64 Request, const double Now)
 
 void FWasdGameHarness::TakeShots(const double Now)
 {
+	TArray<FShotAnswer> Ready;
+	{
+		FScopeLock Scope(&ShotLock);
+		Swap(Ready, ShotAnswers);
+	}
+	for (const FShotAnswer& Shot : Ready)
+	{
+		SendShot(Shot);
+	}
 	for (int32 Index = Shots.Num() - 1; Index >= 0; --Index)
 	{
 		const FShot& Shot = Shots[Index];
@@ -451,13 +461,15 @@ void FWasdGameHarness::TakeShots(const double Now)
 			continue;
 		}
 		++*Encoding;
+		// The main loop sends the answer, since the app takes an answer for a sign that the main loop runs again.
 		Async(EAsyncExecution::ThreadPool, [this, Shot, bPaused = IsPaused(), Running = Encoding]
 		{
+			FShotAnswer Prepared{ Shot.Id };
 			FWasdPicture Picture;
 			FWasdImage Image;
 			if (!View->Read(Picture) || !EncodeWasdPicture(Picture, Shot.Encoding, Image))
 			{
-				Refuse(Shot.Id, TEXT("the picture could not be read; a region must lie within the window"));
+				Prepared.Error = TEXT("the picture could not be read; a region must lie within the window");
 			}
 			else
 			{
@@ -476,14 +488,37 @@ void FWasdGameHarness::TakeShots(const double Now)
 					Fields->SetNumberField(TEXT("regionWidth"), Image.Shown.Width());
 					Fields->SetNumberField(TEXT("regionHeight"), Image.Shown.Height());
 				}
-				Answer(Shot.Id, Fields);
-				const uint32 Id = static_cast<uint32>(Shot.Id);
-				const uint8 Header[] = { static_cast<uint8>(Id), static_cast<uint8>(Id >> 8), static_cast<uint8>(Id >> 16), static_cast<uint8>(Id >> 24) };
-				Connection.Send(FWasdConnection::EKind::Image, Header, Image.Bytes);
+				Prepared.Fields = Fields;
+				Prepared.Image = MoveTemp(Image.Bytes);
+			}
+			{
+				FScopeLock Scope(&ShotLock);
+				ShotAnswers.Add(MoveTemp(Prepared));
 			}
 			--*Running;
 		});
 		Shots.RemoveAt(Index);
+	}
+}
+
+void FWasdGameHarness::SendShot(const FShotAnswer& Shot)
+{
+	const uint32 Id = static_cast<uint32>(Shot.Id);
+	const uint8 Header[] = { static_cast<uint8>(Id), static_cast<uint8>(Id >> 8), static_cast<uint8>(Id >> 16), static_cast<uint8>(Id >> 24) };
+	const int64 Bytes = UE_ARRAY_COUNT(Header) + Shot.Image.Num();
+	if (!Shot.Error.IsEmpty())
+	{
+		Refuse(Shot.Id, Shot.Error);
+	}
+	else if (1 + Bytes > FWasdConnection::MaxMessageBytes)
+	{
+		const FString Picture = FString::Printf(TEXT("The %dx%d picture"), Shot.Fields->GetIntegerField(TEXT("width")), Shot.Fields->GetIntegerField(TEXT("height")));
+		Refuse(Shot.Id, TooLarge(Picture, Bytes, TEXT("Ask for a smaller one, or for JPEG.")));
+	}
+	else
+	{
+		Answer(Shot.Id, Shot.Fields.ToSharedRef());
+		Connection.Send(FWasdConnection::EKind::Image, Header, Shot.Image);
 	}
 }
 

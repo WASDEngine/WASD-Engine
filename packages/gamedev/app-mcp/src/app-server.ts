@@ -97,7 +97,7 @@ export interface AppMcpServerDefinition<O extends AppServerOptions, W extends Ap
  * `toolCallTimeoutMs` less `TOOL_CALL_RESERVE_MS` as their `maxTimeoutMs`, which bounds a call's wait for a free worker
  * and its request together, the pool gets `toolCallTimeoutMs` less `RESULT_RESERVE_MS` as its `callDeadlineMs`, by
  * which a call's request ends however long the start of its worker took, and the tools get `dataRoot`,
- * `requestTimeoutMs`, the worker starter, and the options. Shutdown closes
+ * `requestTimeoutMs`, the calling Session's id, the worker starter, and the options. Shutdown closes
  * the pool, which stops every worker and deletes the worker folders.
  * @param definition - the application's name, instructions, worker script, options, workers, and tools.
  * @param argv - the server process's `process.argv`.
@@ -136,16 +136,20 @@ export async function runAppMcpServer<O extends AppServerOptions, W extends AppW
   })
   await pool.prepare()
   const toolsOf = (
-    scope: string, lostState: Pick<WorkerCallOptions, 'afterLostState' | 'onLostState'>,
-  ): readonly AppTool<z.ZodRawShape>[] => definition.tools({
-    call: async (method, params, callOptions) => await pool.call(scope, method, params, { ...callOptions, ...lostState }),
-    takeNotes: () => pool.takeNotes(scope),
-    stopWorker: async signal => await pool.stopWorker(scope, signal),
-    dataRoot: options.dataRoot,
-    requestTimeoutMs: options.requestTimeoutMs,
-    maxTimeoutMs,
-  }, workers, options)
-  const listed = toolsOf(SHARED_SCOPE, {})
+    session: string | undefined, lostState: Pick<WorkerCallOptions, 'afterLostState' | 'onLostState'>,
+  ): readonly AppTool<z.ZodRawShape>[] => {
+    const scope = session === undefined ? SHARED_SCOPE : `session:${session}`
+    return definition.tools({
+      call: async (method, params, callOptions) => await pool.call(scope, method, params, { ...callOptions, ...lostState }),
+      takeNotes: () => pool.takeNotes(scope),
+      stopWorker: async signal => await pool.stopWorker(scope, signal),
+      dataRoot: options.dataRoot,
+      requestTimeoutMs: options.requestTimeoutMs,
+      maxTimeoutMs,
+      ...session === undefined ? {} : { session },
+    }, workers, options)
+  }
+  const listed = toolsOf(undefined, {})
   const declared = new Map(listed.map(tool => [tool.name, tool.afterLostState]))
   await serveAppMcp({
     name: definition.name,
@@ -156,7 +160,7 @@ export async function runAppMcpServer<O extends AppServerOptions, W extends AppW
       const afterLostState = declared.get(name)
       if (afterLostState === undefined) return undefined
       const notices: string[] = []
-      const tools = toolsOf(session === undefined ? SHARED_SCOPE : `session:${session}`, {
+      const tools = toolsOf(session, {
         afterLostState, onLostState: (notice) => { notices.push(notice) },
       })
       const tool = tools.find(candidate => candidate.name === name)

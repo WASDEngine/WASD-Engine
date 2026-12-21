@@ -1,6 +1,6 @@
 import { once } from 'node:events'
 import { connect, type Socket } from 'node:net'
-import { describe, expect, it, onTestFinished } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { EditorConnection, type EditorMessage } from '../src/connection.ts'
 import { until } from './scratch.ts'
 
@@ -52,6 +52,26 @@ describe('EditorConnection', () => {
     await until(() => seen.length === 3)
     expect(seen.at(-1)).toBe('closed')
     expect(connection.send({ type: 'tools', id: 2 })).toBe(false)
+  })
+
+  it('joins a large message that comes in many chunks once, when it is complete', async () => {
+    const { seen, join } = await listen()
+    const editor = await join()
+    editor.write(frame(HELLO))
+    const entries = Array.from({ length: 4096 }, (_, index) => ({ level: 'stdout', message: `${index} ${'é'.repeat(1000)}` }))
+    const bytes = frame({ type: 'logs', entries })
+    const concat = vi.spyOn(Buffer, 'concat')
+    onTestFinished(() => { concat.mockRestore() })
+    // The head of the message comes in parts too, and the rest in pieces smaller than those that a socket reads.
+    for (const end of [2, 4]) {
+      editor.write(bytes.subarray(end - 2, end))
+      await new Promise(resolve => setTimeout(resolve, 20))
+    }
+    for (let start = 4; start < bytes.length; start += 4096) editor.write(bytes.subarray(start, start + 4096))
+    await until(() => seen.length === 1)
+    expect(seen).toEqual([{ type: 'logs', entries }])
+    const copied = concat.mock.results.reduce((sum, { value }) => sum + (value as Buffer).length, 0)
+    expect(copied).toBeLessThan(2 * bytes.length)
   })
 
   it('closes the connection of any other program', async () => {

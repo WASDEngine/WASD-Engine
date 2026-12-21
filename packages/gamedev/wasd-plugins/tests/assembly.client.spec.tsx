@@ -265,11 +265,16 @@ it('registers the Launch page tab with its guide card, opens it for a Session\'s
   expect(asked()).toEqual([`${en['share.prompt'].replace('{arguments}', '{"web":true}')}\n\n${en['share.promptKeepVisibility']}`])
   await expect(face.publish(brandString<SessionId>('session-2'), 'private', 'new')).resolves.toBeUndefined()
   expect(asked()).toEqual([en['share.promptNewGame'].replace('{arguments}', '{"visibility":"private","web":true,"new_game":true}')])
-  mock.unary('wasdPlugins/setVisibility', { ok: true, value: { ok: false, reason: 'gone' } })
-  await expect(face.setVisibility('/games/neon', 'private')).resolves.toEqual({ ok: false, reason: 'gone' })
+  // The Host hears which game the page showed, and changes no other.
+  const change = vi.fn((..._args: readonly unknown[]) => ({ ok: true, value: { ok: false, reason: 'other-game' } }))
+  mock.unary('wasdPlugins/setVisibility', change)
+  await expect(face.setVisibility('/games/neon', 'game-1', 'private')).resolves.toEqual({ ok: false, reason: 'other-game' })
+  expect(change).toHaveBeenCalledExactlyOnceWith({ folder: '/games/neon', gameId: 'game-1', visibility: 'private' })
   // A change whose answer the window never got may have been made.
   mock.unary('wasdPlugins/setVisibility', { ok: false, error: { code: 'connection-lost', message: 'The Host is not reachable.' } })
-  await expect(face.setVisibility('/games/neon', 'private')).resolves.toEqual({ ok: false, reason: 'unknown', message: 'The Host is not reachable.' })
+  await expect(face.setVisibility('/games/neon', 'game-1', 'private')).resolves.toEqual({
+    ok: false, reason: 'unknown', message: 'The Host is not reachable.',
+  })
   mock.unary('wasdPlugins/launchPage', { ok: false, error: { code: 'connection-lost', message: 'The Host is not reachable.' } })
   await expect(face.readPage('/games/neon')).resolves.toEqual({ error: 'The Host is not reachable.' })
   // The game's page opens in a new browser tab, or beside the Session in a window with Browser tabs.

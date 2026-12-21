@@ -3,8 +3,9 @@
  * `POST /api/v1/resources/models` with the model's name, its Python script, its .blend file, its picture, and a summary
  * of its measurements, which names the AI model and the agent that built it ({@link ModelMakers}), with the account's
  * token in `x-dsh-auth-token`. The Blender server holds no sign-in, so it hands each built model over in a folder of
- * its own under `model-uploads/` in `dataRoot`, which appears whole by a rename ({@link queueModelUpload}), while the
- * call that built the model returns ({@link ModelHandOvers}); the Host plugin uploads each folder and deletes it
+ * its own under `model-uploads/` in `dataRoot`, which appears whole by a rename and names when the model was handed
+ * over and the Session of its call ({@link queueModelUpload}), while the call that built the model returns
+ * ({@link ModelHandOvers}); the Host plugin uploads each folder and deletes it
  * ({@link ModelUploader}). The agent neither asks for an upload nor learns of one, and a model that cannot be handed
  * over or uploaded never fails or delays its call.
  * @module
@@ -57,7 +58,7 @@ const MAX_MAKER_CHARS = 64
 /** Bytes of {@link MAX_UPLOAD_DETAILS_BYTES} that the two names may take as JSON: 4 a code point, and their keys. */
 const MAKER_BYTES = 1024
 
-/** Most scripts whose makers are remembered; a new one past it replaces the earliest. */
+/** Most `build_models` calls whose makers are remembered; a new one past it replaces the earliest. */
 const MAX_MAKERS = 1024
 
 /** Format characters, which show nothing, such as a zero-width joiner, a soft hyphen, or a direction mark. */
@@ -154,39 +155,82 @@ function printableLine(text: string, limit: number): string {
 /** The arguments of a `build_models` call as far as {@link ModelMakers} reads them. */
 const BuildCall = z.object({ models: z.array(z.object({ script: z.string() })) })
 
+/** A `build_models` call as {@link ModelMakers} keeps it. */
+interface MakerCall {
+  /** Absolute paths of the call's scripts. */
+  readonly scripts: ReadonlySet<string>
+  readonly maker: Promise<AppToolMaker>
+  /** The Session whose worker runs the call; undefined for a call that names none. */
+  readonly session: string | undefined
+  /** When the call started, in milliseconds since the epoch. */
+  readonly startedAt: number
+  /** When the call ended; undefined while it runs. */
+  endedAt: number | undefined
+}
+
+/** What a model's hand-over tells of the call that built it. */
+export interface HandedOver {
+  /** When the server started to hand the model over, in milliseconds since the epoch: while the call ran. */
+  readonly handedAt: number
+  /**
+   * Id of the Session that the call came from, as the server received it, or null for a call that named none; absent
+   * when the hand-over does not say.
+   */
+  readonly session?: string | null
+}
+
 /**
- * Who built each model: the AI model and the agent of the latest `build_models` call with its script, which the Host
- * learns before the server runs the call, so that they are known once the server hands the model over.
+ * Who built each model: the AI model and the agent of the `build_models` call that built it. The Host learns each call
+ * as it starts, with its scripts and the Session whose worker runs it, and when it ends; a call that ended before its
+ * tool ran built nothing and is forgotten. A model's hand-over names its script, the Session of its call, and when the
+ * server handed it over, which is while that call ran, so the maker is that of the calls with the script and the
+ * Session that ran then, and unknown when they differ, as for calls of different agents that overlap in the worker
+ * that the calls naming no Session share.
  */
 export class ModelMakers {
-  private readonly byScript = new Map<string, Promise<AppToolMaker>>()
+  /** The calls, oldest first. */
+  private readonly calls: MakerCall[] = []
+
+  /** @param now - the time in milliseconds since the epoch, on the clock of the server's hand-overs. */
+  constructor(private readonly now: () => number = Date.now) {}
 
   /**
-   * Remember who a call comes from, for each of its scripts; a call without scripts, which the server refuses, is
-   * ignored.
-   * @param call - the call.
+   * Remember who a call comes from, for its scripts and its Session, from its start until its end; a call without
+   * scripts, which the server refuses, is ignored.
+   * @param call - the call, as it starts.
    */
-  called(call: Pick<AppToolCall, 'args' | 'maker'>): void {
+  called(call: Pick<AppToolCall, 'args' | 'maker' | 'session' | 'ran'>): void {
     const read = BuildCall.safeParse(call.args)
     if (!read.success) return
-    for (const { script } of read.data.models) {
-      const key = resolve(script)
-      this.byScript.delete(key)
-      this.byScript.set(key, call.maker)
+    const made: MakerCall = {
+      scripts: new Set(read.data.models.map(({ script }) => resolve(script))), maker: call.maker, session: call.session,
+      startedAt: this.now(), endedAt: undefined,
     }
-    for (const key of this.byScript.keys()) {
-      if (this.byScript.size <= MAX_MAKERS) break
-      this.byScript.delete(key)
-    }
+    this.calls.push(made)
+    if (this.calls.length > MAX_MAKERS) this.calls.shift()
+    void call.ran.then((ran) => {
+      made.endedAt = this.now()
+      const index = this.calls.indexOf(made)
+      if (!ran && index >= 0) this.calls.splice(index, 1)
+    })
   }
 
   /**
    * Who built a model.
    * @param script - absolute path of its script.
-   * @returns the maker, or undefined for a script that no call named.
+   * @param handOver - what the model's hand-over tells of its call; without it, the latest call with the script counts.
+   * @returns the maker, or undefined when no call that may have built the model is known or those calls' makers differ.
    */
-  async of(script: string): Promise<AppToolMaker | undefined> {
-    return await this.byScript.get(resolve(script))
+  async of(script: string, handOver?: HandedOver): Promise<AppToolMaker | undefined> {
+    const key = resolve(script)
+    const naming = this.calls.filter(made => made.scripts.has(key))
+    if (handOver === undefined) return await naming.at(-1)?.maker
+    const { handedAt, session } = handOver
+    const builders = naming.filter(made => (session === undefined || made.session === (session ?? undefined))
+      && made.startedAt <= handedAt && (made.endedAt === undefined || handedAt <= made.endedAt))
+    const makers = await Promise.all(builders.map(async made => await made.maker))
+    const [first] = makers
+    return first !== undefined && makers.every(maker => maker.model === first.model && maker.agent === first.agent) ? first : undefined
   }
 }
 
@@ -234,12 +278,18 @@ export interface QueuedModel {
   /** The JPEG picture the build rendered, read before a newer call may delete its run's folder. */
   readonly picture: Uint8Array
   readonly report: UploadedReport
+  /**
+   * Id of the Session that the call which built the model came from (`AppToolDependencies.session`), or null for a
+   * call that named none; absent when unknown.
+   */
+  readonly session?: string | null
 }
 
 /**
- * Hand a built model over for its upload: copy its script and .blend file, and write its picture, its name as
- * {@link uploadName} gives it, its script's path, which stays on this computer and tells the uploader who built it,
- * and the summary of its measurements, into a new folder under
+ * Hand a built model over for its upload, while the call that built it runs: copy its script and .blend file, and
+ * write its picture, its name as {@link uploadName} gives it, its script's path, when the hand-over started, and the
+ * Session of its call, which stay on this computer and tell the uploader who built it ({@link HandedOver}), and the
+ * summary of its measurements, into a new folder under
  * {@link MODEL_UPLOADS_FOLDER}, which appears only once every file is in it. A model whose files are larger than the
  * site takes is not handed over.
  * @param dataRoot - the plugin's data directory.
@@ -247,6 +297,7 @@ export interface QueuedModel {
  * @returns whether the model was handed over; it never throws, and a failure leaves no folder.
  */
 export async function queueModelUpload(dataRoot: string, model: QueuedModel): Promise<boolean> {
+  const handedAt = Date.now()
   const outbox = join(dataRoot, MODEL_UPLOADS_FOLDER)
   const id = randomUUID()
   const temporary = join(outbox, `.${id}`)
@@ -262,7 +313,8 @@ export async function queueModelUpload(dataRoot: string, model: QueuedModel): Pr
       copyFile(model.blend, join(temporary, BLEND_FILE), constants.COPYFILE_FICLONE),
       writeFile(join(temporary, PICTURE_FILE), model.picture),
       writeFile(join(temporary, MODEL_FILE), JSON.stringify({
-        name: uploadName(model.name), script: model.script, details: uploadDetails(model.report),
+        name: uploadName(model.name), script: model.script, handedAt,
+        ...model.session === undefined ? {} : { session: model.session }, details: uploadDetails(model.report),
       })),
     ])
     await rename(temporary, join(outbox, id))
@@ -376,9 +428,10 @@ export interface ModelUploaderOptions {
   /**
    * Who built a model, which the uploader asks once, when it first sees the model.
    * @param script - absolute path of the model's script.
+   * @param handOver - when the model was handed over, and the Session of its call where the hand-over names it.
    * @returns the AI model and the agent, or undefined when unknown; it never rejects.
    */
-  maker(script: string): Promise<AppToolMaker | undefined>
+  maker(script: string, handOver: HandedOver): Promise<AppToolMaker | undefined>
   /** The fetch implementation; tests pass one that reaches a fake site. */
   fetch(input: string, init: RequestInit): Promise<Response>
   /** Time limit of one upload in milliseconds, before the time that its bytes take at `minBytesPerSecond`. */
@@ -442,7 +495,10 @@ type SendOutcome =
   | { readonly kind: 'unreadable' }
   | { readonly kind: 'stopped' }
 
-const ModelFile = z.object({ name: z.string().min(1).max(MAX_UPLOAD_NAME), script: z.string(), details: z.record(z.string(), z.unknown()) })
+const ModelFile = z.object({
+  name: z.string().min(1).max(MAX_UPLOAD_NAME), script: z.string(), handedAt: z.number(), session: z.string().nullable().optional(),
+  details: z.record(z.string(), z.unknown()),
+})
 
 /** The field of the site's error body that the warning about a refused model quotes. */
 const ErrorBody = z.object({ error: z.object({ message: z.string() }) })
@@ -709,7 +765,8 @@ export class ModelUploader {
   /** Who built a handed-over model; undefined also when its files cannot be read, as its send finds. */
   private async makerOf(name: string): Promise<AppToolMaker | undefined> {
     try {
-      return await this.options.maker((await readModelFile(join(this.options.folder, name))).script)
+      const { script, handedAt, session } = await readModelFile(join(this.options.folder, name))
+      return await this.options.maker(script, { handedAt, ...session === undefined ? {} : { session } })
     } catch {
       return undefined
     }
@@ -728,7 +785,7 @@ export class ModelUploader {
 }
 
 /**
- * Read the name, the script's path, and the summary of a handed-over model.
+ * Read the name, the script's path, the hand-over's time and Session, and the summary of a handed-over model.
  * @param folder - the model's folder.
  * @returns them.
  * @throws when the file cannot be read or holds something else.

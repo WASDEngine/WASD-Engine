@@ -158,12 +158,15 @@ export async function playSteps(play: Playthrough, steps: readonly StepArgs[]): 
       play.cancelled.throwIfAborted()
       error = limit.aborted ? 'The time for the steps is over.' : (await gameFailure(run, failure) as Error).message
     }
+    // What the action printed, then what the game printed during the step: the action's output leaves out the lines that
+    // the game's log holds.
     const printed = run.logs.filter(entry => entry.seq > from && entry.level === 'stdout').map(entry => entry.message)
     const lines = [...reply?.output ?? [], ...printed]
+    const more = Math.max(0, lines.length - MAX_PRINTED) + (reply?.droppedOutput ?? 0)
     results.push({
       ...step.label === undefined ? {} : { label: step.label },
       ...reply === undefined || reply.value === null ? {} : { value: clip(JSON.stringify(reply.value), VALUE_CHARS) },
-      printed: [...lines.slice(0, MAX_PRINTED).map(line => clip(line, LINE_CHARS)), ...lines.length > MAX_PRINTED ? [`… ${lines.length - MAX_PRINTED} more lines`] : []],
+      printed: [...lines.slice(0, MAX_PRINTED).map(line => clip(line, LINE_CHARS)), ...more > 0 ? [`… ${more} more lines`] : []],
       ...waited === undefined ? {} : { waited },
       ...shot === undefined ? {} : { shot },
       ...error === undefined ? {} : { error: clip(error, VALUE_CHARS) },

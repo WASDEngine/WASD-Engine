@@ -7,7 +7,7 @@
  * @module @deepseek-ai/dsh-unreal/src/own-build
  */
 import { randomUUID } from 'node:crypto'
-import { mkdir, readFile, stat, statfs } from 'node:fs/promises'
+import { link, mkdir, readFile, stat, statfs } from 'node:fs/promises'
 import { join } from 'node:path'
 import { withFileLock } from '@deepseek-ai/dsh-atomic-write'
 import {
@@ -18,7 +18,7 @@ import { z } from 'zod'
 import { buildFailure, runCommand, type CommandHost } from './command.ts'
 import type { UnrealEngine } from './engine.ts'
 import { UNREAL_ERROR, UnrealError } from './errors.ts'
-import { exists, listFolder, parseJson, removeUnneeded } from './files.ts'
+import { exists, isNodeErrno, isUnused, listFolder, parseJson, removeUnneeded } from './files.ts'
 import type { OwnBuildPlatform, UnrealPlatform } from './platform.ts'
 
 /** The license that the user accepts before WASD Engine downloads its own build: Epic's agreement of December 10, 2026. */
@@ -185,11 +185,22 @@ function downloaded(root: string, file: DownloadEntry): string {
 }
 
 /**
- * Whether a finished download is there; it was checked against its SHA-256 before it got its name. One that cannot be
- * read downloads again, which replaces it or reports why it cannot.
+ * Give an installation a name of its own, `held`, for a finished download that it unpacks, so that another Host, whose
+ * installation ends by deleting the names that the downloads share, takes nothing from it. A download was checked
+ * against its SHA-256 before it got its shared name; one of another size downloads again, which replaces it.
+ * @returns whether the download is there.
  */
-async function isDownloaded(path: string, bytes: number): Promise<boolean> {
-  return await stat(path).then(({ size }) => size === bytes, () => false)
+async function hold(path: string, held: string, bytes: number): Promise<boolean> {
+  try {
+    await link(path, held)
+  } catch (error) {
+    // Not downloaded yet, or deleted by another Host meanwhile.
+    if (isNodeErrno(error, 'ENOENT')) return false
+    throw error
+  }
+  if ((await stat(held)).size === bytes) return true
+  await removeUnneeded(held)
+  return false
 }
 
 /** Unpack archives into one folder, a few at once; a failure stops the others before it is thrown. */
@@ -262,7 +273,9 @@ export class OwnBuildInstaller {
 
   /**
    * Download and install what is missing of the build and of the plugin compiled from a source. Downloads that finished
-   * stay for the next attempt after a failure; a successful installation deletes them and older builds.
+   * stay for the next attempt after a failure; a successful installation deletes them, older builds, and the plugins of
+   * other versions of WASD Engine that no Host used for a day. It unpacks names of its own for the downloads, which the
+   * installation of another Host that ends meanwhile cannot delete.
    * @param source - the 16 digits that name the plugin's source.
    * @param progress - told how the installation goes.
    * @param signal - cancellation.
@@ -280,23 +293,30 @@ export class OwnBuildInstaller {
     const pluginFolder = `${PLUGIN_FOLDER}${source}`
     const hasBuild = await exists(join(folder, RUNTIME_FILE), 'file')
     const parts = hasBuild ? [] : artifact.parts
-    const there = await Promise.all([...parts, artifact.plugin].map(async file => await isDownloaded(downloaded(root, file), file.bytes)))
-    const missing = [...parts, artifact.plugin].filter((_file, index) => there[index] !== true)
-    const total = missing.reduce((sum, file) => sum + file.bytes, 0)
-    await this.checkSpace(total + (hasBuild ? 0 : artifact.bytes))
-    let done = 0
-    progress({ phase: 'downloading', receivedBytes: 0, totalBytes: total })
-    for (const file of missing) {
-      await this.fetch(file, (bytes) => { progress({ phase: 'downloading', receivedBytes: done + bytes, totalBytes: total }) }, signal)
-      done += file.bytes
-    }
-    progress({ phase: 'extracting' })
+    const files = [...parts, artifact.plugin]
+    // The installation's own names of its downloads, and the folder that it unpacks them into.
+    const held = join(root, `.download-${randomUUID()}`)
+    const heldFile = (file: DownloadEntry): string => join(held, file.sha256)
     const staging = join(root, `.staging-${randomUUID()}`)
+    await mkdir(held)
     try {
+      const missing: DownloadEntry[] = []
+      for (const file of files) {
+        if (!await hold(downloaded(root, file), heldFile(file), file.bytes)) missing.push(file)
+      }
+      const total = missing.reduce((sum, file) => sum + file.bytes, 0)
+      await this.checkSpace(total + (hasBuild ? 0 : artifact.bytes))
+      let done = 0
+      progress({ phase: 'downloading', receivedBytes: 0, totalBytes: total })
+      for (const file of missing) {
+        await this.fetch(file, heldFile(file), (bytes) => { progress({ phase: 'downloading', receivedBytes: done + bytes, totalBytes: total }) }, signal)
+        done += file.bytes
+      }
+      progress({ phase: 'extracting' })
       await mkdir(join(staging, pluginFolder), { recursive: true })
-      await unpack(downloaded(root, artifact.plugin), join(staging, pluginFolder), signal)
+      await unpack(heldFile(artifact.plugin), join(staging, pluginFolder), signal)
       if (!hasBuild) {
-        await unpackAll(unpack, parts.map(part => downloaded(root, part)), staging, signal)
+        await unpackAll(unpack, parts.map(part => heldFile(part)), staging, signal)
         const unpacked = await this.read(staging)
         if (unpacked.own?.release !== version) {
           throw new UnrealError(`The downloaded build of Unreal Engine is version ${unpacked.own?.release}, not ${version}.`, UNREAL_ERROR.unavailable)
@@ -315,11 +335,14 @@ export class OwnBuildInstaller {
       }, { signal, waitMs: MOVE_LOCK_WAIT_MS })
     } finally {
       await removeUnneeded(staging)
+      await removeUnneeded(held)
     }
+    // Another copy of the app may run the plugin of its version, which each run marks as used.
     for (const { name } of await listFolder(folder)) {
-      if (name.startsWith(PLUGIN_FOLDER) && name !== pluginFolder) await removeUnneeded(join(folder, name))
+      const other = join(folder, name)
+      if (name.startsWith(PLUGIN_FOLDER) && name !== pluginFolder && await isUnused(other)) await removeUnneeded(other)
     }
-    // A newer build stays, which another copy of the app may use.
+    // Installations that run meanwhile unpack names of their own for these downloads; a newer build stays for another copy of the app.
     await removeOldDownloads(download, root, name => Promise.resolve(name.startsWith('.part-') || (!name.startsWith('.') && isOlderVersion(name, version))))
   }
 
@@ -348,8 +371,8 @@ export class OwnBuildInstaller {
     }
   }
 
-  /** Download one file under the name of its content. */
-  private async fetch(file: DownloadEntry, received: (bytes: number) => void, signal: AbortSignal): Promise<void> {
+  /** Download one file under the name of its content, and under `held`, the installation's own name for it. */
+  private async fetch(file: DownloadEntry, held: string, received: (bytes: number) => void, signal: AbortSignal): Promise<void> {
     const { root, download } = this.options
     const partial = join(root, `.download-${randomUUID()}`)
     const request: CheckedRequest & { readonly bytes: number } = {
@@ -357,6 +380,7 @@ export class OwnBuildInstaller {
     }
     try {
       await downloadFile(download, request, partial, signal, received)
+      await link(partial, held)
       await renameHeld(download, partial, downloaded(root, file), signal)
     } finally {
       await removeUnneeded(partial)

@@ -6,7 +6,7 @@
  * copies the prompt, or selects it for a keyboard copy when the host refuses; Advanced leaves the rest of the game to the
  * user.
  */
-import { cleanup, fireEvent, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { en } from '../src/client/locales.ts'
 import { START_PICTURES } from '../src/client/start-art.ts'
@@ -78,6 +78,46 @@ it('offers the game\'s engine over the choices, names the one saved with the pro
   fireEvent.click(within(dialog).getByRole('button', { name: en['develop.copy'] }))
   await settle()
   expect(copyText).toHaveBeenCalledWith(`${TOOLS}\n\nCreate my Dungeon Crawler Demo in Unreal Engine as a `)
+})
+
+it('names the engine that the choice shows as soon as the user picks it, until the project keeps that engine', async () => {
+  const { engines, copyText, projectState } = mount([
+    { state: 'empty', engine: 'godot' }, { state: 'empty', engine: 'godot' }, { state: 'empty', engine: 'unreal' }, { state: 'empty', engine: 'godot' },
+  ])
+  const dialog = await open()
+  const reread = async (engine: string): Promise<void> => {
+    fireEvent.click(within(dialog).getByRole('button', { name: `Engine: ${engine}` }))
+    await settle()
+  }
+  // The plugin shows the user's pick as it starts to save it with the project.
+  act(() => { engines.at(-1)!.show('unreal') })
+  expect(within(dialog).getByRole('button', { name: 'Engine: unreal' })).toBeTruthy()
+  expect(shown(dialog)).toBe('Create my Dungeon Crawler Demo in Unreal Engine as a game, where the player finish in Claude Code')
+  fireEvent.click(within(dialog).getByRole('button', { name: en['develop.copy'] }))
+  await settle()
+  expect(copyText).toHaveBeenCalledWith(`${TOOLS}\n\nCreate my Dungeon Crawler Demo in Unreal Engine as a game, where the player `)
+  // A read from before the save finds the earlier engine, and the pick stays; once the project keeps the pick, a later
+  // change of the project's engine shows.
+  await reread('unreal')
+  expect(within(dialog).getByRole('button', { name: 'Engine: unreal' })).toBeTruthy()
+  await reread('unreal')
+  await reread('unreal')
+  expect(projectState).toHaveBeenCalledTimes(4)
+  expect(within(dialog).getByRole('button', { name: 'Engine: godot' })).toBeTruthy()
+  expect(shown(dialog)).toBe('Create my Dungeon Crawler Demo in Godot as a game, where the player finish in Claude Code')
+})
+
+it('shows the project\'s engine again when the plugin asks, as after a pick that it could not save, and when it opens again', async () => {
+  const { engines } = mount([{ state: 'empty', engine: 'godot' }])
+  let dialog = await open()
+  act(() => { engines.at(-1)!.show('unreal') })
+  act(() => { engines.at(-1)!.show(undefined) })
+  expect(shown(dialog)).toBe('Create my Dungeon Crawler Demo in Godot as a game, where the player finish in Claude Code')
+  act(() => { engines.at(-1)!.show('unreal') })
+  fireEvent.click(within(dialog).getAllByRole('button', { name: en['develop.close'] })[0]!)
+  dialog = await open()
+  expect(within(dialog).getByRole('button', { name: 'Engine: godot' })).toBeTruthy()
+  expect(shown(dialog)).toBe('Create my Dungeon Crawler Demo in Godot as a game, where the player finish in Claude Code')
 })
 
 it('loads every choice\'s picture as the dialog opens, before a dimension shows its cameras and art styles', async () => {
