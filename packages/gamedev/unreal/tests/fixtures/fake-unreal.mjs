@@ -10,7 +10,7 @@
 //   its `stdout`, waits `delayMs`, writes what Unreal would unless `makes` is false, and exits with `exitCode`.
 // - `UnrealEditor-Cmd` is a game with `-game` and the editor without: each prints its `stdout`, with `-stdout` as Unreal
 //   prints its log, then either exits with `exitBeforeHello` or connects, says hello, and answers requests as its section
-//   says.
+//   says. An editor that `ignoresTerm` goes on after SIGTERM until the folder holds `fake.end`.
 import { once } from 'node:events'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import net from 'node:net'
@@ -87,6 +87,10 @@ function codeReply(section, message, json) {
 }
 
 async function runEditor(section = {}) {
+  if (section.ignoresTerm === true) {
+    process.on('SIGTERM', () => {})
+    setInterval(() => { if (existsSync(join(folder, 'fake.end'))) process.exit(0) }, 10)
+  }
   await log(section.stdout)
   if (section.exitBeforeHello !== undefined) process.exit(section.exitBeforeHello)
   const { socket, json, listen } = await connect()

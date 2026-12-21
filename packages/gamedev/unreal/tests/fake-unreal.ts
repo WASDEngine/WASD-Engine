@@ -75,6 +75,8 @@ export interface FakeUnrealConfig {
     readonly exitBeforeHello?: number
     readonly neverReady?: boolean
     readonly ignoresQuit?: boolean
+    /** Whether it goes on after the signal to end (SIGTERM), as a busy editor may, until {@link FakeUnreal.endEditors}. */
+    readonly ignoresTerm?: boolean
     readonly closeOn?: string
     readonly silentOn?: string
     readonly logs?: readonly FakeLogEntry[]
@@ -107,6 +109,8 @@ export interface FakeUnreal {
   readonly records: () => Promise<readonly FakeRecord[]>
   /** The programs that started, in order. */
   readonly programs: () => Promise<readonly string[]>
+  /** End the editors that ignore the signal to end. */
+  readonly endEditors: () => Promise<void>
 }
 
 async function writeProgram(path: string, folder: string): Promise<void> {
@@ -206,6 +210,7 @@ export async function installFakeUnreal(folder: string, config: FakeUnrealConfig
     configure,
     records,
     programs: async () => (await records()).flatMap(({ program }) => program === undefined ? [] : [program]),
+    endEditors: async () => { await writeFile(join(folder, 'fake.end'), '') },
   }
 }
 

@@ -79,6 +79,9 @@ const KEPT_VARIABLES = ['PATH', 'Path', 'SystemRoot', 'SYSTEMROOT', 'windir', 'W
 
 const STDERR_MAX_BYTES = 64 * 1024
 
+/** How often the process group of a command that was ended gets the signal again while any of its processes is left. */
+const GROUP_SIGNAL_INTERVAL_MS = 100
+
 /**
  * Every command maps pack files into memory 32 MiB at a time and at most 256 MiB at once, as Git does on 32-bit
  * platforms, so packing or compacting a store of many gigabytes keeps the process that small.
@@ -232,26 +235,35 @@ export class StoreGit {
 /**
  * End a command and the processes it started, which would otherwise run on and keep the command's output open: `git gc`
  * starts others, and on Windows the `git.exe` of an installation starts the real one. A Git that a signal ends removes
- * its temporary files and locks; on Windows it leaves them.
+ * its temporary files and locks; on Windows it leaves them. On POSIX the group gets the signal again until none of its
+ * processes is left: one that outlives the signal would keep the output open, and on macOS so would one that a process of
+ * the group was starting as the signal came, which misses it.
  * @param child - the command, which leads its own process group on POSIX.
  */
 function endCommand(child: ChildProcess): void {
-  if (child.pid === undefined) return
+  const { pid } = child
+  if (pid === undefined) return
   /* v8 ignore start -- Windows has no process groups, and the coverage lanes run on POSIX */
   if (process.platform === 'win32') {
     // By its full path: a bare name would run a taskkill.exe that the working folder or PATH holds first.
     const program = join(process.env['SystemRoot'] ?? 'C:\\Windows', 'System32', 'taskkill.exe')
-    execFile(program, ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true }, (error) => {
+    execFile(program, ['/PID', String(pid), '/T', '/F'], { windowsHide: true }, (error) => {
       if (error !== null) child.kill()
     })
     return
   }
   /* v8 ignore stop */
-  try {
-    process.kill(-child.pid)
-  } catch (_ended) {
-    // ESRCH, or on macOS EPERM: every process of the group ended already.
+  const signal = (): boolean => {
+    try {
+      return process.kill(-pid)
+    } catch (_ended) {
+      // ESRCH, or on macOS EPERM: every process of the group ended already.
+      return false
+    }
   }
+  signal()
+  const again = setInterval(() => { if (!signal()) clearInterval(again) }, GROUP_SIGNAL_INTERVAL_MS)
+  again.unref()
 }
 
 /**

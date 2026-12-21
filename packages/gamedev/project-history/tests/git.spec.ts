@@ -25,7 +25,16 @@ function slow(seconds: number): string[] {
   return ['-c', `alias.slow=!echo running > running.txt; sleep ${String(seconds)}; echo done`, 'slow']
 }
 
-/** Wait until the command of {@link slow} runs. */
+/**
+ * The arguments of a Git command whose shell starts another that says that it runs, outlives the first signal to end,
+ * and runs until a later one. The `:` keeps the first shell from replacing itself with the second, which would then get
+ * a second signal at once from Git, which passes the signal on to its child.
+ */
+function stubborn(): string[] {
+  return ['-c', 'alias.slow=!sh -c \'trap "trap - TERM" TERM; echo running > running.txt; while :; do sleep 1 & wait; done\'; :', 'slow']
+}
+
+/** Wait until the command of {@link slow} or {@link stubborn} runs. */
 async function running(): Promise<void> {
   while (await stat(join(root, 'running.txt')).then(() => false, () => true)) await new Promise(settle => setTimeout(settle, 20))
 }
@@ -41,10 +50,13 @@ afterEach(async () => {
 })
 
 describe.skipIf(git === undefined)('StoreGit', () => {
-  // Each test is shorter than its Git command, whose output the sleeping program would keep open.
-  it('ends a command together with the programs it started when its signal aborts', async () => {
+  // Each test is shorter than its Git command, whose output the programs that it started would keep open.
+  it.each([
+    ['when its signal aborts', slow(120)],
+    ['when its signal aborts, also one that outlives the first signal to end', stubborn()],
+  ])('ends a command together with the programs it started %s', async (_when, args) => {
     const ended = new AbortController()
-    const command = storeGit().run({ args: slow(120), signal: ended.signal })
+    const command = storeGit().run({ args, signal: ended.signal })
     const failed = expect(command).rejects.toThrow('was cancelled')
     await running()
     ended.abort()

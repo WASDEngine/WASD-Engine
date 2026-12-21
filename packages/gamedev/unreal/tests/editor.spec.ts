@@ -489,13 +489,22 @@ describe('the editors', () => {
     ['did not answer', { silentOn: 'eval' }, { callTimeoutMs: 200 }, (editors, file) => editors.use(file, going, run('1')).catch(() => {})],
   ])('count one that %s until its process is gone', async (_why, config, options, leave) => {
     const { commands, others } = await countingCommands()
-    const { editors, project } = await studio({ editor: { ignoresQuit: true, ...config } }, { commands, maxEditors: 1, ...options })
+    // Its process outlives the request to quit, the signal, and the grace, until the test ends it.
+    const { editors, project, configure, endEditors } = await studio(
+      { editor: { ignoresQuit: true, ignoresTerm: true, ...config } },
+      { commands: { ...commands, graceMs: 10_000 }, maxEditors: 1, ...options },
+    )
+    onTestFinished(endEditors)
     const [file, other] = await Promise.all([project('Race'), project('Other')])
     const editor = await editors.use(file, going, keep)
     await leave(editors, file)
     await until(() => editor.over)
     expect(editor.running).toBe(true)
-    await editors.use(other, going, keep)
+    await configure({})
+    const next = editors.use(other, going, keep)
+    expect(await soon(next)).toBe('waits')
+    await endEditors()
+    await next
     expect(editor.running).toBe(false)
     expect(others).toEqual([0, 0])
   })
