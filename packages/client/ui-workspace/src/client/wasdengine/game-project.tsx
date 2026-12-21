@@ -27,7 +27,9 @@ import type { IWorkspaces, WorkspaceId } from '@deepseek-ai/dsh-api-workspace-co
 import type { GameProjectDefaults, GameProjectNameProblem } from '@deepseek-ai/dsh-api-workspace-controller/types'
 // Type-only: pulls the generated `gameProject` and `pluginManager` Remote namespaces.
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
-import { Button, Checkbox, IconCloseOutlineRegular, Modal } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import {
+  Button, Checkbox, IconCloseOutlineRegular, IconWarningOutlineRegular, Modal, Toast,
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { HostObservable, PropsHooks, PropsLocale, PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { StartSessionOptions, UiWorkspace } from '../navigation.ts'
@@ -92,6 +94,9 @@ export const WORKTREE_BUNDLE = '@deepseek-ai/dsh-experimental-forge-bundle'
  */
 export const INTRODUCTION_ENTRY = 'ui-settings-account'
 
+/** How long the notice of a created project's failed set-up shows, as long as the Workspace's other failure notices. */
+const SETUP_NOTICE_MS = 6000
+
 /**
  * A character that the Host counts as visible in a game project name, as `GameProjectController` of
  * `@deepseek-ai/dsh-api-workspace-controller` does: a letter, digit, punctuation mark, symbol, or spacing mark other
@@ -132,6 +137,18 @@ export interface GameProjectState {
    * shows the directory flow, so the dialog offers no Open existing folder.
    */
   readonly otherAgent: boolean
+  /** The failed set-up of the project that the dialog created last, whose notice shows until it closes. */
+  readonly setupNotice: GameProjectSetupNotice | null
+}
+
+/** What part of a created project's set-up failed, which a notice tells the user after the dialog closed. */
+export interface GameProjectSetupNotice {
+  /** The project's name. */
+  readonly name: string
+  /** The Host's untranslated message. */
+  readonly message: string
+  /** Tells notices apart, so that a repeated failure shows again. */
+  readonly seq: number
 }
 
 /**
@@ -165,6 +182,8 @@ export interface GameProjectDialogInjected {
   openExistingFolder: () => void
   /** Close a dialog a user action opened. */
   settleGameProject: () => void
+  /** Close the notice of a created project's failed set-up. */
+  dismissSetupNotice: () => void
 }
 
 /** Props of the dialog entry in `shell.overlay`. */
@@ -221,8 +240,9 @@ export interface GameProjectControls {
  * @returns the dialog's opener and the keyboard commands' navigation.
  */
 export function applyGameProjects(ctx: Context, dependencies: GameProjectDependencies): GameProjectControls {
+  let setupNotices = 0
   const state = createSnapshotStore<GameProjectState>({
-    host: { status: 'pending' }, requested: false, worktrees: 'unavailable', otherAgent: false,
+    host: { status: 'pending' }, requested: false, worktrees: 'unavailable', otherAgent: false, setupNotice: null,
   })
   const update = (change: Partial<GameProjectState>): void => { state.set({ ...state.getSnapshot(), ...change }) }
   ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'ui-workspace: game project dictionaries')
@@ -329,6 +349,9 @@ export function applyGameProjects(ctx: Context, dependencies: GameProjectDepende
         const workspace = await dependencies.workspaces.create({ path: created.value.workspace.path })
         settle()
         dependencies.startSession(workspace.workspaceId, { clearPreviousDraft: false })
+        // The project exists and opens all the same; the notice says what it lacks, such as the engine the user picked.
+        const { setupFailure } = created.value
+        if (setupFailure !== undefined) update({ setupNotice: { name, message: setupFailure, seq: ++setupNotices } })
       } catch (error: unknown) {
         return { ok: false, code: 'gameProject/create-failed', message: error instanceof Error ? error.message : String(error) }
       }
@@ -343,6 +366,7 @@ export function applyGameProjects(ctx: Context, dependencies: GameProjectDepende
         addWorkspace()
       },
       settleGameProject: settle,
+      dismissSetupNotice: () => { update({ setupNotice: null }) },
     })
     inner.slots.inject('shell.overlay', () => inner.slots.register({
       name: 'shell.overlay', id: 'workspace.game-project', locale: NS, inject: injected,
@@ -391,9 +415,10 @@ export function applyGameProjects(ctx: Context, dependencies: GameProjectDepende
  */
 export function GameProjectDialog({
   useGameProjects, useWorkspaceShortcuts, useDirectoryFlow, useWorkspaces, useRemoteAccess,
-  createGameProject, openExistingFolder, settleGameProject, renderSlot, t,
+  createGameProject, openExistingFolder, settleGameProject, dismissSetupNotice, renderSlot, t,
 }: GameProjectDialogProps) {
   const host = useGameProjects(state => state.host)
+  const setupNotice = useGameProjects(state => state.setupNotice)
   const requested = useGameProjects(state => state.requested)
   const offerWorktrees = useGameProjects(state => state.worktrees === 'offer' && !state.otherAgent)
   // Only the Workspace browser shows the directory flow and settles its requests; while the user builds games with
@@ -410,20 +435,27 @@ export function GameProjectDialog({
     [renderSlot, settleGameProject],
   )
   const renderEngine = useCallback((owner: GameProjectEngineOwner) => renderSlot(GAME_PROJECT_ENGINE_SLOT, owner), [renderSlot])
-  if (host.status !== 'on' || !mayCreate || !mayAdopt || picking || !requested) return null
+  const notice = setupNotice === null ? null : (
+    <Toast key={setupNotice.seq} text={t('notice.setupFailed', { name: setupNotice.name, message: setupNotice.message })}
+      icon={<IconWarningOutlineRegular />} holdMs={SETUP_NOTICE_MS} onDone={dismissSetupNotice} />
+  )
+  if (host.status !== 'on' || !mayCreate || !mayAdopt || picking || !requested) return notice
   return (
-    <GameProjectForm
-      first={host.required && empty}
-      suggested={host.directory}
-      offerWorktrees={offerWorktrees}
-      flowAvailable={flowAvailable}
-      createGameProject={createGameProject}
-      openExistingFolder={openExistingFolder}
-      close={settleGameProject}
-      actions={renderActions}
-      engineChoice={renderEngine}
-      t={t}
-    />
+    <>
+      {notice}
+      <GameProjectForm
+        first={host.required && empty}
+        suggested={host.directory}
+        offerWorktrees={offerWorktrees}
+        flowAvailable={flowAvailable}
+        createGameProject={createGameProject}
+        openExistingFolder={openExistingFolder}
+        close={settleGameProject}
+        actions={renderActions}
+        engineChoice={renderEngine}
+        t={t}
+      />
+    </>
   )
 }
 

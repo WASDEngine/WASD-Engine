@@ -6,8 +6,8 @@ import type { GodotRun } from '@deepseek-ai/dsh-godot'
 import type { InferValue } from '@deepseek-ai/dsh-tools'
 import { argumentError } from './errors.ts'
 import { gameFailure, runConsole, runGamePython, type CodeReply } from './game.ts'
-import { EVENT_SCHEMA, gameEvents } from './input.ts'
-import { windowCommand } from './launch.ts'
+import { checkEvents, EVENT_SCHEMA, gameEvents } from './input.ts'
+import { windowCommand, windowEffect } from './launch.ts'
 import { takeShot, type Shot } from './pictures.ts'
 import { clip } from './report.ts'
 
@@ -99,8 +99,15 @@ export function checkSteps(steps: readonly StepArgs[]): void {
     if (step.wait !== undefined && !(step.wait >= 0 && step.wait <= MAX_WAIT_SECONDS)) {
       throw argumentError(`Step ${index + 1}: wait must be from 0 to ${MAX_WAIT_SECONDS} seconds.`)
     }
+    if (step.events !== undefined) {
+      try {
+        checkEvents(step.events)
+      } catch (error) {
+        throw argumentError(`Step ${index + 1}: ${(error as Error).message}`)
+      }
+    }
     const opened = windowCommand(step.console ?? '')
-    if (opened !== undefined) throw argumentError(`Step ${index + 1}: the console command ${opened} opens a window, and Unreal runs without one.`)
+    if (opened !== undefined) throw argumentError(`Step ${index + 1}: the console command ${opened} ${windowEffect(opened)}, and Unreal runs without one.`)
   }
 }
 

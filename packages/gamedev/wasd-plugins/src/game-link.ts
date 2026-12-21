@@ -120,6 +120,19 @@ export function siteGames(links: LinkFile, origin: string): AccountGame[] {
 }
 
 /**
+ * The address of a game's page as a link file records it, kept only on the site the file records it for: a link file
+ * travels with a project, as through version control, so an address elsewhere, such as a look-alike of the site, gives
+ * way to the address the site gives the game's slug.
+ * @param game - the game as the link file records it.
+ * @param origin - the site's origin.
+ * @returns the address of the game's page on the site.
+ */
+export function gamePageUrl(game: Pick<GameRecord, 'slug' | 'url'>, origin: string): string {
+  if (URL.canParse(game.url) && new URL(game.url).origin === origin) return game.url
+  return new URL(`/games/${encodeURIComponent(game.slug)}`, origin).href
+}
+
+/**
  * One account's game without asking the site: its own, else one whose release did not know its account; the latest
  * release's game when the account is unknown.
  * @param games - the site's games ({@link siteGames}).
@@ -241,7 +254,7 @@ export async function projectView(projectDir: string, origin: string, folders: R
   const other = await folders.sharedWith(origin, game.id, await folderOf(projectDir), dir => linksTo(dir, origin, game.id))
   return {
     godot,
-    game: { title: game.title, url: game.url, version: game.version, visibility: game.visibility ?? 'public' },
+    game: { title: game.title, url: gamePageUrl(game, origin), version: game.version, visibility: game.visibility ?? 'public' },
     ...other === undefined ? {} : { sharedWith: other },
   }
 }

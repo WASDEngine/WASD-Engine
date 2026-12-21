@@ -2498,7 +2498,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Make a project\'s game with the engine that the user picked for it: the project keeps the pick, and the engine joins the ones the user builds games with, so agents get its tools and it installs when it is missing.',
         parameters: [{ name: 'projectDir', description: 'absolute folder of the project.' }, { name: 'engine', description: 'the engine.' }],
         returns: 'once the pick is saved; the engine\'s view reports how the installation goes.',
-        throws: ['{RemoteError} `gateway/bad-request` when `projectDir` is not an absolute path, and the codes of {@link choose} when the engine joins the choice.'],
+        throws: ['{RemoteError} `gateway/bad-request` when `projectDir` is not an absolute path, and the codes of {@link choose} when the engine joins the choice, after which the project keeps its earlier pick.'],
       },
       {
         signature: 'async projectEngine(folder: string): Promise<GameEngineId | undefined>',
@@ -2576,7 +2576,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         signature: '@Remote(\'create\') async create(request: GameProjectCreateRequest, signal: AbortSignal): Promise<GameProjectCreateValue>',
         description: 'Create a game project folder, give it a Git repository with one empty commit when Git is available, and register it as a Workspace titled with the folder name. A Git failure leaves the folder without a repository instead of failing the creation. Cancellation stops a running Git command; a created folder is still registered.',
         parameters: [{ name: 'request', description: 'folder name, fully qualified parent folder, and the game engine that the user picked.' }, { name: 'signal', description: 'caller lifetime.' }],
-        returns: 'the registered Workspace and whether it holds a repository.',
+        returns: 'the registered Workspace, whether it holds a repository, and the message of a failed set-up by a game plugin.',
         throws: ['`gameProject/invalid-name` for a name that is not one portable folder name; `gameProject/invalid-directory` for a parent that is not fully qualified; `gameProject/exists` when the path is taken; `gameProject/create-failed` when the Host cannot create the parent or the folder, or cannot register it.'],
       },
     ],
@@ -6342,7 +6342,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: '@Remote async setVisibility(folder: string, gameId: string, visibility: WasdVisibility, signal: AbortSignal): Promise<WasdVisibilityChange>',
-        description: 'Change who can find the game of the project in a Session\'s folder: everyone, on the site\'s Explore page, or only people with its link. Making a public game private gives it a new link, and its old link stops working. It waits for the project\'s turn, since it rewrites the project\'s link to its game, and refuses while a release of the project is under way, also one that began during that wait. It changes only the game the caller names, and refuses when the project\'s game for the signed-in account is another by its turn, as after a sign-in with another account, a change of the project\'s link file, or the removal of the named game. Windows read their launch pages again after its turn, whatever it came to.',
+        description: 'Change who can find the game of the project in a Session\'s folder: everyone, on the site\'s Explore page, or only people with its link. Making a public game private gives it a new link, and its old link stops working. It waits for the project\'s turn, since it rewrites the project\'s link to its game, and refuses while a release of the project is under way, also one that began during that wait. It acts for the sign-in as of its turn, and changes only the game the caller names: it refuses when the app was signed out by then, and when the project\'s game for the signed-in account is another by then, as after a sign-in with another account, a change of the project\'s link file, or the removal of the named game. Windows read their launch pages again after its turn, whatever it came to.',
         parameters: [{ name: 'folder', description: 'absolute folder of a Session, as {@link launchPage} takes it.' }, { name: 'gameId', description: 'the game\'s ID on the site, as the launch page that the user chose on showed it.' }, { name: 'visibility', description: '`public` lists the game on Explore; `private` keeps it to its link.' }, { name: 'signal', description: 'cancellation.' }],
         returns: 'the launch page as it is then, or why the game\'s visibility did not change or is not known to have changed.',
       },
@@ -7856,7 +7856,7 @@ export const EVENT_API: readonly EventApiEntry[] = [
     mode: 'parallel',
     signature: '\'workspace/game-project-created\'(path: string, engine?: string): void | Promise<void>',
     summary: 'Let game plugins initialize a newly registered folder before its first Session starts.',
-    description: 'Let game plugins initialize a newly registered folder before its first Session starts. The creation waits for every listener; when one fails, the Host logs a warning and keeps the registered folder. Opening an existing folder emits nothing.',
+    description: 'Let game plugins initialize a newly registered folder before its first Session starts. The creation waits for every listener; when one fails, the Host logs a warning, keeps the registered folder, and answers the creation with the failure\'s message. Opening an existing folder emits nothing.',
     parameters: [{ name: 'path', description: 'absolute project folder.' }, { name: 'engine', description: 'id of the game engine that the user picked for the game, as the request gave it; undefined when the user was not asked.' }],
   },
   {
@@ -10165,7 +10165,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'GameProjectCreateValue',
-    declaration: 'export interface GameProjectCreateValue {\n    readonly workspace: WorkspaceView;\n    readonly git: boolean;\n}',
+    declaration: 'export interface GameProjectCreateValue {\n    readonly workspace: WorkspaceView;\n    readonly git: boolean;\n    readonly setupFailure?: string;\n}',
   },
   {
     name: 'GameProjectDefaults',

@@ -3,13 +3,15 @@
  * has a build for, so that the tools need neither uv nor an installed Blender. The download runs once at a time: it
  * starts when the app sets up its tools, or when an agent's first call needs it, and every call waits for it. What
  * arrived of a download that broke off stays in `<dataRoot>/downloads`, and the next one goes on from there. The server
- * finds the installed runtime with `findOwnBpy`.
+ * finds the installed runtime with `findOwnBpy`. Copies of the app share the data folder, so each one marks the runtime of
+ * its version as used while it runs ({@link keepRuntimeUsed}), and an installation deletes only the older runtimes that
+ * no Host used within a day.
  */
 import { join } from 'node:path'
-import { installRuntimeArchive } from '@deepseek-ai/dsh-app-mcp'
+import { installedRuntimeDirectory, installRuntimeArchive } from '@deepseek-ai/dsh-app-mcp'
 import {
-  downloadKept, downloadManifest, isDownloadUrl, isOlderVersion, removeAbandonedParts, removeOldDownloads, removeUnneeded,
-  type DownloadHost,
+  downloadKept, downloadManifest, isDownloadUrl, isOlderVersion, isUnused, keepMarkedUsed, removeAbandonedParts, removeOldDownloads,
+  removeUnneeded, type DownloadHost,
 } from '@deepseek-ai/dsh-game-mcp/kit'
 import { Installation, type InstallationProgress } from '@deepseek-ai/dsh-game-tool-setup/installation'
 import { z } from 'zod'
@@ -52,6 +54,21 @@ function installError(message: string, options?: ErrorOptions): BlenderSetupErro
 /** How a download of the runtime reports its failures. */
 const FAILURES = { failed: installError, damaged: installError }
 
+/**
+ * Mark the downloaded runtime of this configuration as used, now and every hour until the signal aborts, so that an
+ * installation of another copy of the app that shares the data folder keeps it while this Host may run tools on it.
+ * @param settings - which runtime, and where it goes.
+ * @param platform - this computer's operating system, which selects the path syntax.
+ * @param signal - ends the marks.
+ * @returns once the first mark is set.
+ */
+export async function keepRuntimeUsed(
+  settings: Pick<BpyRuntimeSettings, 'dataRoot' | 'runtimeVersion'>, platform: NodeJS.Platform, signal: AbortSignal,
+): Promise<void> {
+  const directory = installedRuntimeDirectory(settings.dataRoot, settings.runtimeVersion, platform)
+  await keepMarkedUsed(() => directory, signal)
+}
+
 /** Read the release's archive for this computer from its manifest. */
 async function releaseArchive(
   settings: BpyRuntimeSettings, downloads: DownloadHost, platform: string, signal: AbortSignal,
@@ -91,10 +108,12 @@ async function installRuntime(
   })
   await removeUnneeded(archive)
   await removeAbandonedParts(folder, () => false)
-  // A newer runtime stays, which another copy of the app may use.
-  await removeOldDownloads(downloads, join(dataRoot, 'runtime'), name => Promise.resolve(
-    name !== runtimeVersion && (isOlderVersion(name, runtimeVersion) || /\.(?:partial|stale)-/u.test(name)),
-  ))
+  // A newer runtime stays, which another copy of the app may use, and so do an older one and a `.partial-` or `.stale-`
+  // folder that a Host used within a day, which another Host may still be unpacking into or moving aside.
+  const runtimes = join(dataRoot, 'runtime')
+  await removeOldDownloads(downloads, runtimes, async name => name !== runtimeVersion
+    && (isOlderVersion(name, runtimeVersion) || /\.(?:partial|stale)-/u.test(name))
+    && await isUnused(join(runtimes, name)))
 }
 
 /**

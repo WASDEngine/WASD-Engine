@@ -20,6 +20,8 @@ export interface FakeRequest {
 export interface FakeFailure {
   readonly status: number
   readonly message?: string
+  /** Which requests get it; every request to the path without it. */
+  readonly when?: (request: FakeRequest) => boolean
 }
 
 /** A running fake site. */
@@ -57,7 +59,7 @@ function json(response: ServerResponse, status: number, body: unknown): void {
 
 function answer(fake: FakeSite, request: FakeRequest, response: ServerResponse): void {
   const failure = fake.failures.get(request.path)
-  if (failure !== undefined) {
+  if (failure !== undefined && (failure.when?.(request) ?? true)) {
     if (failure.message === undefined) {
       response.writeHead(failure.status, { 'content-type': 'text/plain' })
       response.end('oops')

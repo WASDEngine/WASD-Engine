@@ -5,6 +5,7 @@
  */
 import { readFile, realpath, stat } from 'node:fs/promises'
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
+import { isNetworkPath } from '@deepseek-ai/dsh-game-mcp/kit'
 import { argumentError, UNREAL_ERROR, UnrealError } from './errors.ts'
 import { exists, isNodeErrno, listFolder } from './files.ts'
 
@@ -115,15 +116,27 @@ export async function readProject(file: string): Promise<UnrealProject> {
 }
 
 /**
+ * Refuse a path on another computer, such as `\\host\share`, which opening on Windows signs in to with the user's name.
+ * @param path - the path as a call gives it.
+ * @param name - the argument that gives it, such as `project`.
+ * @returns the path.
+ * @throws {UnrealError} `UNREAL_ARGUMENT` for such a path, on every system.
+ */
+export function localPath(path: string, name: string): string {
+  if (isNetworkPath(path)) throw argumentError(`${name} must be a path on this computer, not the network path ${JSON.stringify(path)}.`)
+  return path
+}
+
+/**
  * Find and read the project that a call names.
  * @param workingDirectory - the Session's absolute folder.
  * @param requested - the project's folder or file, relative to the working directory; undefined searches that directory.
  * @param signal - cancellation.
  * @returns the project.
- * @throws {UnrealError} `UNREAL_PROJECT` when there is none.
+ * @throws {UnrealError} `UNREAL_PROJECT` when there is none, and `UNREAL_ARGUMENT` for a path on another computer.
  */
 export async function resolveProject(workingDirectory: string, requested: string | undefined, signal: AbortSignal): Promise<UnrealProject> {
-  const path = requested === undefined ? workingDirectory : resolve(workingDirectory, requested)
+  const path = requested === undefined ? workingDirectory : resolve(workingDirectory, localPath(requested, 'project'))
   const file = path.endsWith('.uproject') && await exists(path, 'file') ? path : await findProjectFile(path, signal)
   if (file === undefined) {
     throw new UnrealError(`No .uproject file in ${path} or up to ${SEARCH_DEPTH} folders below it. Create the project with unreal_project, or pass its folder as project.`, UNREAL_ERROR.project)

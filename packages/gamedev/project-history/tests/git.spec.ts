@@ -1,8 +1,9 @@
 /**
  * The end of a store's Git commands: one that its signal ends goes together with the programs it started, which would
- * keep its output open, and once the app closes no command starts, while one without a signal runs to its end.
+ * keep its output open, also those that ignore SIGTERM, and fails in time while one that no signal reaches keeps it open;
+ * once the app closes no command starts, while one without a signal runs to its end.
  */
-import { mkdtemp, realpath, rm, stat } from 'node:fs/promises'
+import { mkdtemp, readFile, realpath, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -34,7 +35,35 @@ function stubborn(): string[] {
   return ['-c', 'alias.slow=!sh -c \'trap "trap - TERM" TERM; echo running > running.txt; while :; do sleep 1 & wait; done\'; :', 'slow']
 }
 
-/** Wait until the command of {@link slow} or {@link stubborn} runs. */
+/**
+ * The arguments of a Git command whose shell starts another that writes its process ID and ignores every SIGTERM, as do
+ * the programs it starts.
+ */
+function deaf(): string[] {
+  return ['-c', 'alias.slow=!sh -c \'trap "" TERM; echo $$ > running.txt; while :; do sleep 1 & wait; done\'; :', 'slow']
+}
+
+/**
+ * The arguments of a Git command that starts a program in a session of its own, which no signal to the command's process
+ * group reaches, and which keeps the command's output open for a minute; its process ID goes to `held.txt`.
+ */
+function escaped(): string[] {
+  const script = 'const c = require("node:child_process").spawn("sleep", ["60"], { detached: true, stdio: "inherit" });'
+    + ' require("node:fs").writeFileSync("held.txt", String(c.pid)); require("node:fs").writeFileSync("running.txt", "")'
+  return ['-c', `alias.slow=!"${process.execPath}" -e '${script}'; sleep 60`, 'slow']
+}
+
+/** Whether a process runs. */
+function alive(pid: number): boolean {
+  try {
+    return process.kill(pid, 0)
+  } catch (_gone) {
+    // ESRCH: no process has the ID.
+    return false
+  }
+}
+
+/** Wait until the command of {@link slow}, {@link stubborn}, {@link deaf}, or {@link escaped} runs. */
 async function running(): Promise<void> {
   while (await stat(join(root, 'running.txt')).then(() => false, () => true)) await new Promise(settle => setTimeout(settle, 20))
 }
@@ -46,6 +75,8 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  const held = await readFile(join(root, 'held.txt'), 'utf8').then(Number, () => undefined)
+  if (held !== undefined && alive(held)) process.kill(held, 'SIGKILL')
   await rm(root, { recursive: true, force: true })
 })
 
@@ -61,6 +92,29 @@ describe.skipIf(git === undefined)('StoreGit', () => {
     await running()
     ended.abort()
     await failed
+  }, 30_000)
+
+  it.skipIf(process.platform === 'win32')('ends a command together with the programs it started also when they ignore SIGTERM', async () => {
+    const ended = new AbortController()
+    const command = storeGit().run({ args: deaf(), signal: ended.signal })
+    const failed = expect(command).rejects.toThrow('was cancelled')
+    await running()
+    const shell = Number(await readFile(join(root, 'running.txt'), 'utf8'))
+    ended.abort()
+    await failed
+    expect(alive(shell)).toBe(false)
+  }, 30_000)
+
+  it.skipIf(process.platform === 'win32')('fails a command in time while a program that no signal reaches keeps its output open', async () => {
+    const ended = new AbortController()
+    const command = storeGit().run({ args: escaped(), signal: ended.signal })
+    const failed = expect(command).rejects.toThrow('was cancelled')
+    await running()
+    const start = performance.now()
+    ended.abort()
+    await failed
+    expect(performance.now() - start).toBeLessThan(20_000)
+    expect(alive(Number(await readFile(join(root, 'held.txt'), 'utf8')))).toBe(true)
   }, 30_000)
 
   it('ends a command together with the programs it started when it runs longer than its time', async () => {

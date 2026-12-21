@@ -41,7 +41,7 @@ On an Apple M5 Max the build takes 13 minutes: 39,768 files, 5.36 GB unpacked, p
 
 ## Manifest and archives
 
-`build.sh` writes into `<out>/release/` the archives `unreal-<version>-darwin-arm64.<n>.tar.xz`, the plugin's archive `unreal-<version>-darwin-arm64-plugin-<source>.tar.xz`, `manifest-<source>.json`, and `RELEASE-NOTES.md`. `<source>` is the first 16 hexadecimal digits of the SHA-256 over the plugin files that the package ships, the same digits that name the plugin's folder under `<dataRoot>/payload/`. The manifest lists, per platform key, Epic's build, the number of files and bytes unpacked, each archive's URL, size, and SHA-256, and the plugin's archive with its source:
+`build.sh` writes into `<out>/release/` the archives `unreal-<version>-darwin-arm64.<n>.tar.xz`, the plugin's archive `unreal-<version>-darwin-arm64-plugin-<source>.tar.xz`, `manifest-<source>.json`, and `RELEASE-NOTES.md`. `<source>` is the first 16 hexadecimal digits of the SHA-256 over the plugin files that the package ships, the `.uplugin` file and `Source`, without the names that packaging leaves out, such as `.DS_Store`; the plugin computes the same digits from its copy of the files, so a `.DS_Store` file that Finder left in a checkout changes neither. The manifest lists, per platform key, Epic's build, the number of files and bytes unpacked, each archive's URL, size, and SHA-256, and the plugin's archive with its source:
 
 ```json
 {
@@ -86,7 +86,7 @@ What Epic's agreement of December 10, 2026 asks of a distributed fork, and how W
 
 | Section | Condition | In WASD Engine |
 |---|---|---|
-| 2 | Downloading or using the engine, also through an AI agent, is agreement to it | The engine's card in the introduction and Settings › General links the agreement and installs the build only after **Accept and install**, which `<dataRoot>/agreement.json` records with the agreement's version and time; no agent can accept it |
+| 2 | Downloading or using the engine, also through an AI agent, is agreement to it | The engine's card in the introduction and Settings › General links the agreement and installs the build only after **Accept and install**, which `<dataRoot>/agreement.json` records with the agreement's version and time; no agent can accept it, and the build downloads only after that press in the same run of the app, never for the record alone, which an agent could write |
 | 3 | Source code passed on carries a copy of the agreement and a notice | `LICENSE.md` and `NOTICE.txt` in the build |
 | 4 | Object code passed on carries terms that disclaim warranties and liability for Epic | `LICENSE.md` |
 | 7 | An Engine Product says prominently in its interface, readme, release notes, download pages, and user documentation that it is a fork maintained independently of Epic Games, and a headless one in its start-up banner, version output, or API metadata | The engine's card, `unreal_run`'s result, which names the build when it names the version, `RELEASE-NOTES.md`, and this file; the download page and the user guide are still to do |

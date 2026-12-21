@@ -117,6 +117,15 @@ FWasdDelivery FWasdInput::Deliver(const FJsonObject& Event)
 			{
 				return { FString::Printf(TEXT("unknown key %s; name a key as Unreal does, such as W, SpaceBar, LeftShift, Left, or Enter"), *Name) };
 			}
+			// Unreal names the mouse's buttons, axes, and wheel, touches, and gestures as keys too, which no key event can press.
+			if (Key.IsMouseButton())
+			{
+				return { FString::Printf(TEXT("%s is the mouse's: press a mouse button or turn the wheel with button at x and y, and move the mouse with x and y or dx and dy"), *Key.ToString()) };
+			}
+			if (Key.IsAnalog() || Key.IsTouch() || Key.IsGesture())
+			{
+				return { FString::Printf(TEXT("%s is no key or button that a key event can press; name a key or a gamepad button, or move a gamepad stick with stick and value"), *Key.ToString()) };
+			}
 		}
 		else if (const int32 Keycode = static_cast<int32>(Number(Event, TEXT("keycode"))); Keycode == AltKeycode || Keycode == MetaKeycode)
 		{

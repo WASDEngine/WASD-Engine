@@ -109,7 +109,7 @@ A project whose engine the user stopped building games with counts as one withou
 
 ### An introduction that never asked
 
-An installation has no choice when its introduction ended before the introduction had this step, or never showed because the user had configured an API key. Its games are Godot games, so the window saves Godot as its choice once it has read the settings of both entries, and Godot installs without a question. A pick that the user makes at the same moment stays: the window's write names the revision of the settings it read, and the Host refuses it once the pick is saved.
+An installation has no choice when its introduction ended before the introduction had this step, or never showed because the user had configured an API key. Its games are Godot games, so the window saves Godot as its choice once it has read the settings of both entries, and Godot installs without a question. A pick that the user makes at the same moment stays: the window's write names the revision of the settings it read, and the Host refuses it once the pick is saved. After a refusal the window reads the settings again and, while they still hold no choice, tries again, three times in all, logging each refusal; a write that the connection lost it logs and tries again when the settings change, as when the window reads them again.
 
 ### Register an engine
 
@@ -131,7 +131,7 @@ The plugin asks `ctx.gameEngines.offers(id)` whether agents get the engine's too
 |---|---|
 | `gameEngines/follow` | Streams the choice and the view of each engine, now and after each change |
 | `gameEngines/choose` | Saves one or both engines as the choice. It refuses an empty choice with `gateway/bad-request`, and fails with `game-engines/settings-unavailable` when the Host runs no Settings service or the plugin has no profile entry |
-| `gameEngines/pickForProject` | Saves the engine of a project's game, and adds it to the choice. It refuses a path that is not absolute with `gateway/bad-request`, and fails as `gameEngines/choose` does when it has to change the choice; LiveShare viewers cannot call it |
+| `gameEngines/pickForProject` | Saves the engine of a project's game, and adds it to the choice. It refuses a path that is not absolute with `gateway/bad-request`, and fails as `gameEngines/choose` does when it has to change the choice, after which the project keeps its earlier pick; LiveShare viewers cannot call it |
 | `gameEngines/installEngine` | Installs an engine, or joins its running installation, and returns its view once that settled. It refuses an engine that no plugin provides with `gateway/bad-request` |
 | `gameEngines/acceptTerms` | Records the user's acceptance of the license of an engine that WASD Engine installs itself, then installs it like `installEngine`. It refuses an engine without a license to accept, and another version than the current one, with `gateway/bad-request`; LiveShare viewers cannot call it |
 
@@ -145,7 +145,7 @@ The plugin asks `ctx.gameEngines.offers(id)` whether agents get the engine's too
 
 The choice lives in `engines`, a volatile field of the row's configuration. `choose` writes it through the Settings service, and the Loader then updates it in the running plugin, which tells its followers, emits `game-engines/changed`, and installs the chosen engines that are missing. A change made by hand in the profile patch takes the same path. When the plugin stops, its follow streams and its waits for installations end; an installation itself belongs to the engine's plugin.
 
-For a new project, the plugin listens to `workspace/game-project-created`, which the Workspace controller dispatches with the engine of the request, and saves it as `gameEngines/pickForProject` does; an engine that it does not know makes the listener fail, which the Host logs while it keeps the project. It answers `game-mcp/project-engine`, through which the game MCP server tells the window a project's engine.
+For a new project, the plugin listens to `workspace/game-project-created`, which the Workspace controller dispatches with the engine of the request, and saves it as `gameEngines/pickForProject` does; an engine that it does not know, or a pick that it cannot save, makes the listener fail: the Host keeps the project, and Create game project tells the user that the project lacks part of its setup, and why. It answers `game-mcp/project-engine`, through which the game MCP server tells the window a project's engine.
 
 The browser half mounts the `gameEngines` Remote and registers the step, the row, and the cards of both dialogs for as long as the Peer may call `gameEngines/follow`. All of them read one model, which reads the engines once as the window starts, so that the dialogs open with their cards, and then follows the Host only while one of them shows. A pick shows at once, and picks are saved in their order, those for a project included; the model shows the pick until the Host's view has it, and goes back to the Host's choice with a message when the Host refused it. It also holds why the Host refused the user's acceptance of a license, which the Host's view does not say, until the user accepts again or the engine installs. The browser half answers the Create game project dialog's `workspace/game-project-engine` event with the engine whose card shows as picked before the user picks one.
 

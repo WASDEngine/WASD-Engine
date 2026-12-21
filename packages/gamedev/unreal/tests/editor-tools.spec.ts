@@ -87,6 +87,16 @@ describe('unreal_edit', () => {
     expect(await made.requests('eval')).toHaveLength(1)
   })
 
+  it('leaves out the log of a failure that its result shows clipped, and keeps the log of a failure without words', async () => {
+    const long = `${'no such level '.repeat(300)}at all`
+    const clipped = await withEditor({ tools: { 'Levels.LevelToolset.LoadLevel': { error: long } }, logs: [{ level: 'error', message: `Tool failed: ${long}` }] })
+    const reply = text(await clipped.call('unreal_edit', { calls: [{ tool: 'LevelToolset.LoadLevel' }], save: false }))
+    expect(reply).toContain('more characters)')
+    expect(reply).not.toContain('The editor logged:')
+    const wordless = await withEditor({ tools: { 'Looks.CaptureToolset.Done': { error: '' } }, logs: [{ level: 'error', message: 'another' }] })
+    expect(text(await wordless.call('unreal_edit', { calls: [{ tool: 'CaptureToolset.Done' }], save: false }))).toContain('The editor logged:\n- error: another')
+  })
+
   it('checks every call before the first one runs', async () => {
     const made = await withEditor()
     expect(await failure(made, 'unreal_edit', { calls: [] })).toBe('Error: calls needs 1 to 40 calls.')
@@ -169,6 +179,8 @@ describe('unreal_python', () => {
     expect(text(await made.call('unreal_python', { code: 'bad' }))).toBe('The code failed:\nTraceback:\nboom\n\nSaved /Game/A.')
     expect(text(await made.call('unreal_python', { code: 'quiet', save: false }))).toBe('The code ran.')
     expect((await made.requests('eval')).map(({ code }) => (code as string).includes(SAVES))).toEqual([false, true, false, true, false])
+    // Only the save skips the editor's look for the actors that the code changed.
+    expect((await made.requests('eval')).map(({ levelChanges }) => levelChanges)).toEqual([undefined, false, undefined, false, undefined])
   })
 
   it('runs code in the running game', async () => {
@@ -190,5 +202,15 @@ describe('unreal_package', () => {
     expect(await readFile(join(made.work, 'out', 'Race.app', 'Contents', 'game'), 'utf8')).toBe('Development')
     await made.configure({ package: { exitCode: 25, stdout: 'ERROR: Cook failed.\n' } })
     expect(await failure(made, 'unreal_package', { folder: 'failed' })).toBe('Error: Packaging Race failed:\nERROR: Cook failed.')
+  })
+
+  it('refuses a folder or a project on another computer, which Windows would sign in to with the user\'s name', async () => {
+    const made = await withEditor()
+    const builds = (await made.records()).length
+    for (const folder of ['\\\\host\\share\\out', '//host/share/out']) {
+      expect(await failure(made, 'unreal_package', { folder })).toBe(`Error: folder must be a path on this computer, not the network path ${JSON.stringify(folder)}.`)
+      expect(await failure(made, 'unreal_package', { project: folder })).toBe(`Error: project must be a path on this computer, not the network path ${JSON.stringify(folder)}.`)
+    }
+    expect(await made.records()).toHaveLength(builds)
   })
 })

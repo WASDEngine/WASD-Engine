@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import type { SubprocessSpawnSpec } from '@deepseek-ai/dsh-subprocess'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   bundledRuntimeRoot, createRuntimeHost, GodotRuntimeError, GodotRuntimeManager, RUNTIME_MISSING_MESSAGE,
   type RuntimeHost, type RuntimeSettings,
@@ -275,6 +275,18 @@ posix('managed install', () => {
     expect(hits).toHaveLength(2)
   })
 
+  it('publishes the end of the install as a failure when the look after it fails', async () => {
+    const { manifestUrl } = await release()
+    const published: GodotRuntimeView[] = []
+    const manager = await installer(manifestUrl, published)
+    const busy = Object.assign(new Error('EBUSY: resource busy or locked, open runtime.json'), { code: 'EBUSY' })
+    vi.spyOn(manager, 'resolve').mockRejectedValueOnce(busy)
+    const failed: GodotRuntimeView = { state: 'failed', message: busy.message }
+    expect(await manager.install(signal)).toEqual(failed)
+    expect(published.at(-1)).toEqual(failed)
+    expect(await manager.view(signal)).toMatchObject({ state: 'ready' })
+  })
+
   it('reports the installing state to views and lets a caller stop waiting', async () => {
     const { manifestUrl } = await release()
     const manager = await installer(manifestUrl)
@@ -291,6 +303,7 @@ posix('managed install', () => {
   it.each([
     ['an HTTP failure', { manifest: () => '404' }, 'failed with HTTP 404'],
     ['invalid JSON', { manifest: () => '{' }, 'is not JSON'],
+    ['a manifest of more than a megabyte', { manifest: () => `${' '.repeat(1024 * 1024)}{}` }, 'is larger than the 1048576 bytes that a manifest may have'],
     ['an invalid manifest', { manifest: () => ({ format: 2 }) }, 'is invalid'],
     ['another version', { manifest: (artifact: Record<string, unknown>) => ({ format: 1, version: '9', godot: '4', artifacts: { 'linux-x64': artifact } }) }, 'describes version 9'],
     ['no build for this platform', { manifest: (artifact: Record<string, unknown>) => ({ format: 1, version: '1.0-test', godot: '4', artifacts: { 'win32-x64': artifact } }) }, 'no build for linux-x64'],
@@ -351,14 +364,18 @@ posix('managed install', () => {
     expect(await readdir(join(root, 'data', 'runtime'))).toEqual(['1.0-test'])
   })
 
-  it('deletes the older runtimes that it downloaded, and leaves every other folder', async () => {
+  it('deletes the older runtimes that it downloaded and that no Host used for a day, and leaves every other folder', async () => {
     const source = 'https://example.test/artifact.tar.gz'
+    const yesterday = new Date(Date.now() - 25 * 60 * 60 * 1000)
     const older = await managedRecord('1.9-test', 'linux', { source })
-    await managedRecord('1.10-test', 'linux', { source })
+    const oldest = await managedRecord('1.10-test', 'linux', { source })
     const local = await managedRecord('1.8-test')
     const moved = await managedRecord('1.7-test', 'linux', { source, version: '1.6-test' })
     const held = await managedRecord('1.5-test', 'linux', { source })
+    // Another copy of the app that shares the data folder ran a game on this one within the day.
+    const used = await managedRecord('1.4-test', 'linux', { source })
     const newer = await managedRecord('1.12-test', 'linux', { source })
+    for (const directory of [older, oldest, local, moved, held, newer]) await utimes(directory, yesterday, yesterday)
     const folder = join(root, 'data', 'runtime')
     await file(join(folder, 'notes', 'mine.txt'), 0o644)
     const { manifestUrl } = await release({
@@ -372,9 +389,36 @@ posix('managed install', () => {
       },
     }, '1.11-test')
     expect(await manager.install(signal)).toMatchObject({ state: 'ready' })
-    expect((await readdir(folder)).sort()).toEqual(['1.11-test', '1.12-test', '1.5-test', '1.7-test', '1.8-test', 'notes'])
-    for (const kept of [local, moved, held, newer]) expect(await readdir(kept)).toContain('godot_runner')
-    await expect(stat(older)).rejects.toMatchObject({ code: 'ENOENT' })
+    expect((await readdir(folder)).sort()).toEqual(['1.11-test', '1.12-test', '1.4-test', '1.5-test', '1.7-test', '1.8-test', 'notes'])
+    for (const kept of [local, moved, held, used, newer]) expect(await readdir(kept)).toContain('godot_runner')
+    for (const deleted of [older, oldest]) await expect(stat(deleted)).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
+  it('marks the runtime of its version as used every hour until it is disposed', async () => {
+    const directory = await managedRecord()
+    const manager = new GodotRuntimeManager(settings(), fakeHost(), () => {})
+    const twoDaysAgo = new Date(Date.now() - 48 * 60 * 60 * 1000)
+    const recent = async (): Promise<boolean> => (await stat(directory)).mtimeMs > Date.now() - 60_000
+    await utimes(directory, twoDaysAgo, twoDaysAgo)
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    try {
+      await manager.keepUsed()
+      expect(await recent()).toBe(true)
+      await utimes(directory, twoDaysAgo, twoDaysAgo)
+      vi.advanceTimersByTime(60 * 60 * 1000)
+      await until(recent)
+      await manager.dispose()
+      await utimes(directory, twoDaysAgo, twoDaysAgo)
+      vi.advanceTimersByTime(2 * 60 * 60 * 1000)
+      await new Promise(resolve => setTimeout(resolve, 50))
+      expect(await recent()).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+    // Before its install, the runtime of the version has no folder to mark.
+    await rm(directory, { recursive: true })
+    await new GodotRuntimeManager(settings(), fakeHost(), () => {}).keepUsed()
+    await expect(stat(directory)).rejects.toMatchObject({ code: 'ENOENT' })
   })
 
   it('deletes the files of an install that was cut off a day ago', async () => {

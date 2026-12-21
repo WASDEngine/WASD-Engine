@@ -54,8 +54,9 @@ async function setup(downloads: FakeDownloads = fakeDownloads()) {
   return { manager, downloads, off, project: await writeProject(join(dir.root, 'game')), cached: async () => (await readdir(cacheDir)).length }
 }
 
-/** The installation of a tool, as the set-up makes it from the steps. */
-const installed = (manager: GameAddonManager, tool: GameAddonToolSetup): Installation => new Installation(addonSetup(manager, tool))
+/** The installation of a tool, as the set-up makes it from the steps, for a user who builds games with every host. */
+const installed = (manager: GameAddonManager, tool: GameAddonToolSetup): Installation =>
+  new Installation(addonSetup(manager, tool, () => true))
 
 describe('addonSetup', () => {
   it('finds the add-ons of a tool by their catalog entries', async () => {
@@ -100,6 +101,19 @@ describe('addonSetup', () => {
     await manager.install(project, 'test-camera', {}, signal)
     expect(downloads.requests).toEqual([URLS.otherCamera, URLS.camera])
     expect(await cached()).toBe(2)
+  })
+
+  it('leaves out the Godot add-ons while the user builds no games with Godot, and looks again when that changes', async () => {
+    const { manager, downloads } = await setup()
+    let godot = false
+    const installation = new Installation(addonSetup(manager, 'animations', host => host !== 'godot' || godot))
+    expect(await installation.install(signal)).toEqual({ state: 'unsupported' })
+    expect(downloads.requests).toEqual([])
+    // MakeHuman's add-on, which Blender hosts, serves every engine.
+    expect(await new Installation(addonSetup(manager, 'makehuman', host => host !== 'godot' || godot)).view(signal)).toMatchObject({ state: 'missing' })
+    godot = true
+    installation.refresh()
+    expect(await installation.view(signal)).toEqual({ state: 'missing', totalBytes: CAMERA_ARCHIVE.byteLength + OTHER_CAMERA_ARCHIVE.byteLength })
   })
 
   it('leaves out the add-ons that the user turned off', async () => {

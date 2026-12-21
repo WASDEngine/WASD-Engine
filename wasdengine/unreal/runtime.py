@@ -304,8 +304,15 @@ def engine_version(root: str) -> Tuple[str, str]:
     return f"{version['MajorVersion']}.{version['MinorVersion']}.{version['PatchVersion']}", str(version["Changelist"])
 
 
+# Names that packaging leaves out of any package, as npm and electron-builder do, and so out of the app's copy of the
+# plugin: those that start with ".", such as .DS_Store, and CVS, npm-debug.log, and *.orig. The app's
+# pluginSourceDigits in packages/gamedev/unreal/src/own-build.ts leaves out the same.
+UNSHIPPED_NAME = re.compile(r"\..*|CVS|npm-debug\.log|.*\.orig", re.S)
+
+
 def plugin_files(folder: str) -> List[str]:
-    """List the files of WASD Engine's plugin that its package ships: the .uplugin file and Source, as package.json says.
+    """List the files of WASD Engine's plugin that its package ships: the .uplugin file and Source, as package.json says,
+    without the names that packaging leaves out.
 
     @param folder: the plugin's source, packages/gamedev/unreal/plugin.
     @returns: their paths relative to the folder, '/'-separated, in the order in which WASD Engine hashes them.
@@ -314,6 +321,8 @@ def plugin_files(folder: str) -> List[str]:
 
     def walk(inner: str) -> None:
         for name in sorted(os.listdir(os.path.join(folder, *inner.split("/")))):
+            if UNSHIPPED_NAME.fullmatch(name):
+                continue
             path = f"{inner}/{name}" if inner != "." else name
             if os.path.isdir(os.path.join(folder, *path.split("/"))):
                 walk(path)

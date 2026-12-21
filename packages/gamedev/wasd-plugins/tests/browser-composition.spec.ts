@@ -2,7 +2,8 @@
  * WASD Engine Plugins in a Host composition with the real tool, prompt, Agent, and Typert services: the Browser tools
  * and their prompt section exist without the Godot plugin, the export, release, and multiplayer tools join once it
  * exists, a release goes to the signed-in account's game and asks before a copied project folder adds to it, a change of
- * who can find a game gives way to a release, a Browser call travels through the `wasdPlugins` Remote methods to a
+ * who can find a game gives way to a release and acts for the sign-in as of its turn, windows read their launch pages
+ * again when the signed-in account changes, a Browser call travels through the `wasdPlugins` Remote methods to a
  * simulated window and back, and a server purchase asks the approval service before a simulated window opens its
  * confirmation page.
  */
@@ -19,6 +20,7 @@ import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import type { GameMcpProvider } from '@deepseek-ai/dsh-game-mcp'
+import { stateChanges } from '@deepseek-ai/dsh-game-mcp/kit'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import ToolRuntime, { defineTool, type ToolRunContext } from '@deepseek-ai/dsh-tools'
 import TypertRegistry from '@deepseek-ai/dsh-typert-registry'
@@ -503,6 +505,84 @@ describe('WASD Engine Plugins composition', () => {
     await mkdir(empty)
     expect(await ctx.wasdPlugins.launchPage(empty, signal)).toEqual({ state: 'no-project' })
     expect(await ctx.wasdPlugins.setVisibility(empty, 'game-1', 'public', signal)).toEqual({ ok: false, reason: 'gone' })
+  })
+
+  it('changes who can find a game for the sign-in as of the project\'s turn, so a sign-out while the change waited changes nothing', async () => {
+    const { ctx, root, toolNames, call } = await compose({})
+    const site = gamesSite('token-1')
+    vi.stubGlobal('fetch', site.fetch)
+    cleanups.push(async () => { vi.unstubAllGlobals() })
+    let session: { readonly origin: string; readonly token: string; readonly userId: string } | null = { origin: SITE, token: 'token-1', userId: 'user-1' }
+    ctx.provide('deepseekAccount', {
+      getState: () => Promise.resolve({ links: { usageUrl: `${SITE}/account/usage` } }),
+      getPlatformSession: () => Promise.resolve(session),
+    } as never)
+    let finishExport: (() => void) | undefined
+    ctx.provide('godot', {
+      exportWeb: ({ projectDir, outputDir }: { readonly projectDir: string; readonly outputDir: string }) => new Promise((resolve) => {
+        finishExport = () => {
+          resolve({ projectDir, outputDir, entry: 'index.html', files: [{ path: 'index.html', bytes: 4 }], totalBytes: 4, fileName: 'Space Game', warnings: [] })
+        }
+      }),
+      exportDesktop,
+    } as never)
+    await expect.poll(toolNames).toEqual([...RELEASE_TOOLS, ...MULTIPLAYER_TOOLS].sort())
+    const game = join(root, 'space')
+    await mkdir(game)
+    await writeFile(join(game, 'project.godot'), '[application]\nconfig/name="Space Game"\n')
+    site.games.set('game-1', { slug: 'space-game-1', title: 'Space Game', versions: 1, visibility: 'public', downloads: [] })
+    await rememberGame(game, SITE, { id: 'game-1', slug: 'space-game-1', title: 'Space Game', url: `${SITE}/games/space-game-1`, version: 1, account: accountKey('user-1'), visibility: 'public' })
+    const { signal } = new AbortController()
+    // An export holds the project's turn, and the app signs out while the change waits for it.
+    const exported = call('wasd_export_web', { project: 'space', check: false })
+    await expect.poll(() => finishExport).toBeDefined()
+    const turns = vi.spyOn(ProjectQueue.prototype, 'run')
+    cleanups.push(async () => { turns.mockRestore() })
+    const waiting = ctx.wasdPlugins.setVisibility(game, 'game-1', 'private', signal)
+    await expect.poll(() => turns.mock.calls.length).toBe(1)
+    session = null
+    finishExport?.()
+    expect(await waiting).toEqual({ ok: false, reason: 'signed-out' })
+    expect((await exported).isError).toBe(false)
+    expect(site.games.get('game-1')).toMatchObject({ visibility: 'public' })
+  })
+
+  it('has windows read their launch pages again when the signed-in account becomes known or another, and not for a new token of the same one', async () => {
+    const { ctx } = await compose({})
+    const watchers = new Set<() => void>()
+    let session: { readonly origin: string; readonly token: string; readonly userId: string | null } | null = { origin: SITE, token: 'token-1', userId: null }
+    const reads = vi.fn(() => Promise.resolve(session))
+    ctx.provide('deepseekAccount', {
+      getState: () => Promise.resolve({ links: { usageUrl: `${SITE}/account/usage` } }),
+      getPlatformSession: reads,
+      watch: (signal: AbortSignal) => stateChanges(watchers, signal),
+    } as never)
+    const following = new AbortController()
+    cleanups.push(async () => { following.abort() })
+    let revision = 0
+    void (async () => {
+      for await (const change of ctx.wasdPlugins.launchPageChanges(following.signal)) revision = change.revision
+    })()
+    await expect.poll(() => reads.mock.calls.length).toBe(1)
+    /** The account plugin's notice of a change, which the launch pages read the sign-in again for. */
+    const notice = async (next: typeof session): Promise<void> => {
+      const before = reads.mock.calls.length
+      session = next
+      for (const watcher of watchers) watcher()
+      await expect.poll(() => reads.mock.calls.length).toBe(before + 1)
+    }
+    // The account plugin read the profile after the sign-in, so the app knows the account's ID now.
+    await notice({ origin: SITE, token: 'token-1', userId: 'user-1' })
+    await expect.poll(() => revision).toBe(1)
+    await notice({ origin: SITE, token: 'token-2', userId: 'user-1' })
+    await notice({ origin: SITE, token: 'token-3', userId: 'user-2' })
+    await expect.poll(() => revision).toBe(2)
+    await notice(null)
+    await expect.poll(() => revision).toBe(3)
+    // The follower ends with the plugin.
+    expect(watchers.size).toBe(1)
+    await ctx.fiber.dispose()
+    expect(watchers.size).toBe(0)
   })
 
   it('credits the models and game tools that worked on a project, and a release uploads them with its add-ons', async () => {

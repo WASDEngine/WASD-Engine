@@ -158,7 +158,12 @@ export default class GameEngines extends TypertRemoteService {
       if (picked === undefined) return
       const engine = ENGINE_IDS.find(id => id === picked)
       if (engine === undefined) throw new Error(`WASD Engine builds no games with the game engine ${JSON.stringify(picked)}.`)
-      await this.pickForProject(path, engine)
+      try {
+        await this.pickForProject(path, engine)
+      } catch (error) {
+        // The creation shows this to the user, who picked the engine moments ago.
+        throw new Error(`The game engine picked for the project was not saved: ${(error as Error).message}`, { cause: error })
+      }
     })
     ctx.on('game-mcp/project-engine', projectDir => this.projectEngine(projectDir))
   }
@@ -238,15 +243,24 @@ export default class GameEngines extends TypertRemoteService {
    * @param engine - the engine.
    * @returns once the pick is saved; the engine's view reports how the installation goes.
    * @throws {RemoteError} `gateway/bad-request` when `projectDir` is not an absolute path, and the codes of
-   *   {@link choose} when the engine joins the choice.
+   *   {@link choose} when the engine joins the choice, after which the project keeps its earlier pick.
    */
   @Remote
   async pickForProject(projectDir: string, engine: GameEngineId): Promise<void> {
     if (!isAbsolute(projectDir)) throw new RemoteError('gateway/bad-request', 'projectDir must be an absolute path.', {})
-    await writeProjectEngine(projectDir, engine)
+    // The project names its engine before the choice changes, so that what follows the change finds it.
+    const undo = await writeProjectEngine(projectDir, engine)
     if (this.chosen()?.includes(engine) !== true) {
-      // The saved choice installs the engine. Agents keep the tools they have, also before the user's first choice.
-      await this.choose(ENGINE_IDS.filter(id => id === engine || this.offers(id)))
+      try {
+        // The saved choice installs the engine. Agents keep the tools they have, also before the user's first choice.
+        await this.choose(ENGINE_IDS.filter(id => id === engine || this.offers(id)))
+      } catch (error) {
+        // An engine outside the choice neither installs nor gives agents its tools, so the project keeps its earlier pick.
+        await undo().catch((undoError: unknown) => {
+          this.ctx.logger.warn(`game-engines: ${projectDir} keeps the pick of ${engine}, which the choice could not take in: ${(undoError as Error).message}`)
+        })
+        throw error
+      }
       return
     }
     const provider = this.providers.get(engine)

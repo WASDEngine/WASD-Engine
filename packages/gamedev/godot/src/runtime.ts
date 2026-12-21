@@ -11,15 +11,16 @@
  * The install downloads the release manifest, picks the `<platform>-<arch>` artifact, verifies its size and
  * SHA-256 while streaming, extracts it with `tar` into a staging folder, writes `runtime.json`, and renames the
  * folder into place under a file lock, so concurrent Hosts never publish a partial runtime. A download that the network
- * or the server fails runs once more. Then the runtimes of older versions that earlier installs downloaded are deleted.
+ * or the server fails runs once more. Then the runtimes of older versions that earlier installs downloaded are deleted,
+ * unless a Host used them within a day: copies of the app share the data folder, and each one marks the runtime of its
+ * version as used while it runs ({@link GodotRuntimeManager.keepUsed}).
  * @module @deepseek-ai/dsh-godot/src/runtime
  */
 import { createHash, randomUUID } from 'node:crypto'
 import { constants, createWriteStream } from 'node:fs'
-import { access, chmod, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { access, chmod, mkdir, readdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises'
 import { join, relative, sep } from 'node:path'
 import { Transform } from 'node:stream'
-import { buffer } from 'node:stream/consumers'
 import { pipeline } from 'node:stream/promises'
 import { withFileLock } from '@deepseek-ai/dsh-atomic-write'
 import { HarnessError } from '@deepseek-ai/dsh-error'
@@ -120,6 +121,43 @@ export class GodotRuntimeError extends HarnessError {
 
 /** Age from which the files of a download that another Host started belong to one that was cut off. */
 const CUT_OFF_MS = 24 * 60 * 60 * 1000
+
+/** Time since a Host last marked an older runtime as used after which an install may delete it. */
+const UNUSED_MS = 24 * 60 * 60 * 1000
+
+/** The most bytes that the runtime manifest may have; that of a release has a few kilobytes. */
+const MANIFEST_MAX_BYTES = 1024 * 1024
+
+/**
+ * Interval at which a Host marks the runtime of its version as used again while it runs, well within {@link UNUSED_MS}.
+ * These marks and {@link isUnused} are those of `@deepseek-ai/dsh-game-mcp/kit`, which this plugin does not import:
+ * `verify-package-dependencies` would need a reviewed exception for them.
+ */
+const USE_MARK_MS = 60 * 60 * 1000
+
+/**
+ * Mark a runtime's folder as used now by setting its modification time, which {@link isUnused} reads.
+ * @param directory - absolute runtime folder; a missing one is fine.
+ */
+async function markUsed(directory: string): Promise<void> {
+  const now = new Date()
+  try {
+    await utimes(directory, now, now)
+  } catch (error) {
+    // ENOENT before the runtime is installed; a folder that cannot be changed keeps the time of its install.
+    void error
+  }
+}
+
+/** Whether no Host marked a runtime's folder as used, or installed it, within {@link UNUSED_MS}; a missing folder is not. */
+async function isUnused(directory: string): Promise<boolean> {
+  try {
+    return (await stat(directory)).mtimeMs < Date.now() - UNUSED_MS
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false
+    throw error
+  }
+}
 
 /** Order of runtime versions, whose numbers compare as numbers: `4.8-wasd.9`, `4.8-wasd.10`, `4.9-wasd.1`. */
 const VERSION_ORDER = new Intl.Collator('en', { numeric: true })
@@ -346,7 +384,14 @@ export class GodotRuntimeManager {
         this.progress = undefined
         // A disposed manager resolves nothing more.
         if (this.lifetime.signal.aborted) return { state: 'failed', message: 'The Godot runtime install was cancelled.' }
-        return this.view(this.lifetime.signal)
+        try {
+          return await this.view(this.lifetime.signal)
+        } catch (error) {
+          // A look that fails right after the install, as at a file that another program holds (EBUSY), ends the published install too.
+          const view: GodotRuntimeView = { state: 'failed', message: (error as Error).message }
+          this.update(view)
+          return view
+        }
       })
       this.installation = installation
       this.update(this.installingView())
@@ -355,7 +400,20 @@ export class GodotRuntimeManager {
   }
 
   /**
-   * Abort a running install.
+   * Mark the managed runtime of the configured version as used, now and every hour until {@link dispose}, so that an
+   * install of another copy of the app that shares the data folder keeps it while this Host may run games on it.
+   * @returns once the first mark is set.
+   */
+  async keepUsed(): Promise<void> {
+    if (this.lifetime.signal.aborted) return
+    const timer = setInterval(() => { void markUsed(this.managedDirectory()) }, USE_MARK_MS)
+    timer.unref()
+    this.lifetime.signal.addEventListener('abort', () => { clearInterval(timer) }, { once: true })
+    await markUsed(this.managedDirectory())
+  }
+
+  /**
+   * Abort a running install and end the marks of {@link keepUsed}.
    * @returns once its partial files are removed.
    */
   async dispose(): Promise<void> {
@@ -479,8 +537,9 @@ export class GodotRuntimeManager {
 
   /**
    * Delete what earlier installs left beside the new runtime, as far as the system lets it: the older runtimes that they
-   * downloaded, and the files of an install that was cut off, as when the app was ended. A newer runtime stays, which
-   * another copy of the app may use, and so does one that names no download, such as a local build.
+   * downloaded and that no Host used within a day, and the files of an install that was cut off, as when the app was
+   * ended. A newer runtime stays, which another copy of the app may use, so does an older one that another copy marked
+   * as used ({@link keepUsed}), and so does one that names no download, such as a local build.
    * @param root - the folder of the managed runtimes.
    */
   private async removeOlder(root: string): Promise<void> {
@@ -500,15 +559,29 @@ export class GodotRuntimeManager {
     }
   }
 
-  /** Whether a folder holds a runtime that the managed install downloaded, of a version older than this one. */
+  /**
+   * Whether a folder holds a runtime that the managed install downloaded, of a version older than this one, that no Host
+   * used within a day.
+   */
   private async isOlderDownload(directory: string, name: string): Promise<boolean> {
     const record = await readRecord(directory)
-    return record?.source !== undefined && record.version === name && VERSION_ORDER.compare(name, this.settings.runtimeVersion) < 0
+    if (record?.source === undefined || record.version !== name) return false
+    if (VERSION_ORDER.compare(name, this.settings.runtimeVersion) >= 0) return false
+    return await isUnused(directory)
   }
 
   private async fetchManifest(signal: AbortSignal): Promise<z.infer<typeof RuntimeManifest>> {
     const url = this.settings.runtimeManifestUrl
-    const bytes = await this.download('the Godot runtime manifest', url, signal, ({ chunks }) => buffer(chunks))
+    const bytes = await this.download('the Godot runtime manifest', url, signal, async ({ chunks }) => {
+      const parts: Uint8Array[] = []
+      let size = 0
+      for await (const chunk of chunks) {
+        size += chunk.length
+        if (size > MANIFEST_MAX_BYTES) throw new GodotRuntimeError('RUNTIME_MANIFEST', `The Godot runtime manifest ${url} is larger than the ${MANIFEST_MAX_BYTES} bytes that a manifest may have.`)
+        parts.push(chunk)
+      }
+      return Buffer.concat(parts)
+    })
     const pinned = this.settings.runtimeManifestSha256
     if (pinned !== '') {
       const actual = createHash('sha256').update(bytes).digest('hex')

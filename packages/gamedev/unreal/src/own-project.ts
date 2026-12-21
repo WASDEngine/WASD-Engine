@@ -73,6 +73,17 @@ async function projectPlugins(folder: string, depth = 0): Promise<Map<string, bo
 }
 
 /**
+ * Whether a project has C++ code: modules of its own, or of one of its plugins, as a project made with Blueprints may have.
+ * @param project - the project.
+ * @returns whether it does.
+ * @throws {UnrealError} `UNREAL_PROJECT` for a project or plugin file that is not valid.
+ */
+export async function projectHasCode(project: UnrealProject): Promise<boolean> {
+  if (((await readDescriptor(project.file)).Modules?.length ?? 0) > 0) return true
+  return [...(await projectPlugins(join(project.dir, 'Plugins'))).values()].includes(true)
+}
+
+/**
  * Whether a kind of program on a system loads a plugin that a project names: its lists of systems and of kinds of
  * programs leave that one in.
  */

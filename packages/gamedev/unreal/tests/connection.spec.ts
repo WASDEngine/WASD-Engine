@@ -1,7 +1,7 @@
 import { once } from 'node:events'
 import { connect, type Socket } from 'node:net'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
-import { EditorConnection, type EditorMessage } from '../src/connection.ts'
+import { EditorConnection, HELLO_MS, type EditorMessage } from '../src/connection.ts'
 import { until } from './scratch.ts'
 
 const TOKEN = 'the token of this editor'
@@ -94,6 +94,28 @@ describe('EditorConnection', () => {
     const refused = once(second, 'close')
     second.write(frame(HELLO))
     await refused
+    expect(seen).toEqual([{ type: 'busy' }])
+  })
+
+  it('ends the connections of programs that do not present the token in time, and keeps the editor\'s', async () => {
+    const { seen, join } = await listen()
+    const editor = await join()
+    editor.write(frame(HELLO))
+    await new Promise(resolve => setTimeout(resolve, 20))
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    onTestFinished(() => { vi.useRealTimers() })
+    const silent = await join()
+    const partial = await join()
+    partial.write(frame(HELLO).subarray(0, 10))
+    // A connection that ends with bytes unread may end with a reset.
+    const closed = Promise.all([silent, partial].map(async socket => await new Promise(resolve => socket.once('close', resolve))))
+    // The server has accepted both once each wrote or connected; a little real time lets it see them.
+    await vi.waitFor(() => { expect(vi.getTimerCount()).toBeGreaterThanOrEqual(2) })
+    vi.advanceTimersByTime(HELLO_MS)
+    vi.useRealTimers()
+    await closed
+    editor.write(frame({ type: 'busy', frame: 1, ms: 5 }))
+    await until(() => seen.length === 1)
     expect(seen).toEqual([{ type: 'busy' }])
   })
 

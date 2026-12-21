@@ -3,10 +3,11 @@
  * creator line, the title, the Private link label, the description, and Copy link; then, on the site's band, the player
  * with its picture and Play, the bar under it, the desktop downloads, the comments, and the releases. The layout follows
  * the site's at the tab's width: one column in a narrow tab, the player across the page with the comments and releases
- * side by side in a wide one. Play starts the game's Web build in the player as the site frames it, Play on a release
- * starts that version, and Copy link copies the page's link; the site's other controls are drawn without effect. Before
- * the first release the page shows the project's title on the gradient the site gives a game without a picture, and for
- * a game WASD Engine took down, the page the site shows in its place.
+ * side by side in a wide one. Play starts the game's Web build in the player as the site frames it, without dialogs, and
+ * keeps the keyboard with the game as the site's player does; Play on a release starts that version, and Copy link
+ * copies the page's link; the site's other controls are drawn without effect. Before the first release the page shows
+ * the project's title on the gradient the site gives a game without a picture, and for a game WASD Engine took down, the
+ * page the site shows in its place.
  */
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { IconDownloadOutlineRegular, IconFullscreenOutlineRegular, IconStopFillRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -22,23 +23,38 @@ export type SitePageContent =
   | { readonly kind: 'draft'; readonly title?: string }
   | { readonly kind: 'taken-down' }
 
-/** The sandbox that the site's page gives every game's frame. */
-const FRAME_SANDBOX = 'allow-scripts allow-pointer-lock allow-popups allow-popups-to-escape-sandbox allow-forms allow-modals '
+/**
+ * The sandbox of every game's frame: the site's, without `allow-modals`, so a game cannot hold the app's window with an
+ * alert or a confirmation dialog.
+ */
+const FRAME_SANDBOX = 'allow-scripts allow-pointer-lock allow-popups allow-popups-to-escape-sandbox allow-forms '
   + 'allow-downloads allow-orientation-lock allow-presentation'
 
 /** The game frame's permissions: the site's, without the microphone, which voice chat asks for on the site alone. */
 const FRAME_ALLOW = 'fullscreen; autoplay; gamepad; clipboard-write; screen-wake-lock; xr-spatial-tracking'
 
+/** The keys that scroll a page, which a key forwarded to the game keeps from scrolling the tab. */
+const SCROLL_KEYS: ReadonlySet<string> = new Set([' ', 'Spacebar', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown', 'Home', 'End'])
+
 /**
- * The sandbox of a game's frame. As on the site, a game served from an origin of its own keeps that origin, which it
+ * The origin a game's frame keeps. As on the site, a game served from an origin of its own keeps that origin, which it
  * loads its files from and keeps its saves in; a game served from the app's own origin runs without it, so it cannot
  * reach the app.
+ * @param playUrl - the address of the game's Web build.
+ * @returns the game's origin, or undefined when its frame runs without one.
+ */
+function gameOrigin(playUrl: string): string | undefined {
+  const origin = URL.canParse(playUrl) ? new URL(playUrl).origin : undefined
+  return origin === undefined || origin === window.location.origin ? undefined : origin
+}
+
+/**
+ * The sandbox of a game's frame, which keeps the game's own origin ({@link gameOrigin}).
  * @param playUrl - the address of the game's Web build.
  * @returns the sandbox's flags.
  */
 function frameSandbox(playUrl: string): string {
-  const separate = URL.canParse(playUrl) && new URL(playUrl).origin !== window.location.origin
-  return separate ? `${FRAME_SANDBOX} allow-same-origin` : FRAME_SANDBOX
+  return gameOrigin(playUrl) === undefined ? FRAME_SANDBOX : `${FRAME_SANDBOX} allow-same-origin`
 }
 
 /** How many gradients the site draws covers on, which a game's title picks one of. */
@@ -185,6 +201,7 @@ function GamePage({ content, plays, copyText, t }: {
     setPlaying(false)
   }
   const frame = useRef<HTMLIFrameElement>(null)
+  const area = useRef<HTMLDivElement>(null)
   const chosen = releases.find(release => release.version === selected)
   const current = chosen ?? latest
   // A page without the build that plays, such as the project's record while the app is signed out, ends the game, so it
@@ -222,8 +239,8 @@ function GamePage({ content, plays, copyText, t }: {
       </header>
       <section className={css.band}>
         <div className={css.layout}>
-          <div className={css.playArea}>
-            <Stage title={title} game={game} release={current} playing={playing} play={play} frame={frame} t={t} />
+          <div ref={area} className={css.playArea}>
+            <Stage title={title} game={game} release={current} playing={playing} play={play} frame={frame} area={area} t={t} />
             <PlayerBar release={current} playing={playing} stop={stop} frame={frame} t={t} />
             {game !== undefined && <Downloads game={game} t={t} />}
           </div>
@@ -281,16 +298,18 @@ function CopyLink({ url, copyText, t }: {
  * @param props.playing - whether the version plays.
  * @param props.play - plays a version.
  * @param props.frame - receives the frame while the version plays.
+ * @param props.area - the player with its bar and downloads.
  * @param props.t - copy.
  * @returns the player.
  */
-function Stage({ title, game, release, playing, play, frame, t }: {
+function Stage({ title, game, release, playing, play, frame, area, t }: {
   readonly title: string
   readonly game: WasdLaunchGame | undefined
   readonly release: WasdLaunchRelease | undefined
   readonly playing: boolean
   readonly play: (version: number) => void
   readonly frame: RefObject<HTMLIFrameElement | null>
+  readonly area: RefObject<HTMLElement | null>
   readonly t: Translate
 }): ReactNode {
   const version = release?.version
@@ -298,15 +317,7 @@ function Stage({ title, game, release, playing, play, frame, t }: {
   if (playing && playUrl !== undefined) {
     return (
       <div className={css.stage}>
-        <iframe
-          key={playUrl}
-          ref={frame}
-          src={playUrl}
-          title={title}
-          sandbox={frameSandbox(playUrl)}
-          allow={FRAME_ALLOW}
-          className={css.frame}
-        />
+        <GameFrame key={playUrl} playUrl={playUrl} title={title} frame={frame} area={area} />
       </div>
     )
   }
@@ -329,6 +340,70 @@ function Stage({ title, game, release, playing, play, frame, t }: {
       )}
     </div>
   )
+}
+
+/**
+ * The frame a version plays in, which keeps the keyboard with the game as the site's player does. An engine such as
+ * Godot listens for keys only in the game's own page, which keeps the keyboard only while the focus moved into it
+ * through its window: focusing the frame element instead sends the keys to the tab, where Space and the arrow keys
+ * scroll it. So the game's page gets the focus through its window when it loads, unless the user is busy outside the
+ * player, and when it fills the screen; a press on the frame element that reaches the tab gives the focus to the game's
+ * page instead of the element; and a key that reaches the tab while the element holds the focus is kept from scrolling
+ * the tab, other than a shortcut with Command or Control and Tab, and is forwarded to the game, whose page takes it
+ * through the player bridge that every release carries.
+ * @param props.playUrl - the address of the version's Web build.
+ * @param props.title - the game's title.
+ * @param props.frame - receives the frame.
+ * @param props.area - the player with its bar and downloads.
+ * @returns the frame.
+ */
+function GameFrame({ playUrl, title, frame, area }: {
+  readonly playUrl: string
+  readonly title: string
+  readonly frame: RefObject<HTMLIFrameElement | null>
+  readonly area: RefObject<HTMLElement | null>
+}): ReactNode {
+  useEffect(() => {
+    const element = frame.current
+    const view = element?.ownerDocument.defaultView
+    if (element === null || view === null || view === undefined) return
+    const page = element.ownerDocument
+    const focusGame = (): void => { element.contentWindow?.focus() }
+    const loaded = (): void => {
+      const active = page.activeElement
+      if (active === null || active === page.body || area.current?.contains(active) === true) focusGame()
+    }
+    const filled = (): void => { if (page.fullscreenElement === element) focusGame() }
+    const pressed = (event: MouseEvent): void => {
+      event.preventDefault()
+      focusGame()
+    }
+    // A frame without allow-same-origin runs in an opaque origin, which only '*' addresses.
+    const origin = gameOrigin(playUrl) ?? '*'
+    const key = (event: KeyboardEvent): void => {
+      if (page.activeElement !== element || event.target !== element || event.isComposing) return
+      if (event.metaKey || event.ctrlKey || event.key === 'Tab') return
+      if (event.type === 'keydown' && SCROLL_KEYS.has(event.key)) event.preventDefault()
+      element.contentWindow?.postMessage({
+        type: 'wasd-engine:key', event: event.type, key: event.key, code: event.code, repeat: event.repeat,
+        ctrlKey: event.ctrlKey, shiftKey: event.shiftKey, altKey: event.altKey, metaKey: event.metaKey,
+      }, origin)
+      if (event.type === 'keydown') focusGame()
+    }
+    element.addEventListener('load', loaded)
+    element.addEventListener('mousedown', pressed)
+    page.addEventListener('fullscreenchange', filled)
+    view.addEventListener('keydown', key, true)
+    view.addEventListener('keyup', key, true)
+    return () => {
+      element.removeEventListener('load', loaded)
+      element.removeEventListener('mousedown', pressed)
+      page.removeEventListener('fullscreenchange', filled)
+      view.removeEventListener('keydown', key, true)
+      view.removeEventListener('keyup', key, true)
+    }
+  }, [area, frame, playUrl])
+  return <iframe ref={frame} src={playUrl} title={title} sandbox={frameSandbox(playUrl)} allow={FRAME_ALLOW} className={css.frame} />
 }
 
 /**

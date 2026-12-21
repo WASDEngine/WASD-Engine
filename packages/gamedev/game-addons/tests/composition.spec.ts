@@ -7,8 +7,9 @@
  * several add-ons imports the project once, a store folder that an earlier catalog filled follows the catalog in the
  * background of the plugin's start, a store folder that cannot be read and a clean-up of earlier downloads that fails
  * stop neither the start nor the stop, a `batchChars` below `resultChars` stops the plugin's start, the Config
- * takes no `resultChars` below 1,024, the set-up of WASD Engine's tools shows what a call downloads, and the plugin's
- * tool, prompt section, guides, game MCP provider, and set-up leave with its fiber.
+ * takes no `resultChars` below 1,024, the set-up of WASD Engine's tools shows what a call downloads and leaves out the
+ * Godot add-ons while agents get no Godot tools, and the plugin's tool, prompt section, guides, game MCP provider, and
+ * set-up leave with its fiber.
  */
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -400,6 +401,32 @@ describe('game add-ons plugin', () => {
       await vi.waitFor(() => { expect(seen.at(-1)?.items).toMatchObject([{ id: 'animations', state: 'ready' }]) })
       expect(downloads.requests).toEqual([URLS.camera])
       await closeWindow()
+    } finally {
+      await root.cleanup()
+    }
+  })
+
+  it('leaves the Godot add-ons out of the set-up while agents get no Godot tools, and installs them once the choice changes', async () => {
+    const root = await scratch('game-tool-setup-engines')
+    try {
+      const entries = editableCatalogEntries()
+      entries['test-camera']!.toolSetup = 'animations'
+      const { ctx: context, downloads } = await compose(await writeCatalog(root.root, entries))
+      let godot = false
+      context.provide('gameEngines', { offers: (id: string) => id !== 'godot' || godot } as never)
+      // As in the Desktop app, what is missing installs once a window follows the set-up.
+      await context.plugin(ToolSetup, { background: true })
+      const closed = new AbortController()
+      const seen: ToolSetupView[] = []
+      const following = (async () => { for await (const view of context.toolSetup.follow(closed.signal)) seen.push(view) })()
+      await vi.waitFor(() => { expect(seen.at(-1)).toEqual({ items: [] }) })
+      expect(downloads.requests).toEqual([])
+      godot = true
+      context.emit('game-engines/changed')
+      await vi.waitFor(() => { expect(seen.at(-1)?.items).toMatchObject([{ id: 'animations', state: 'ready' }]) })
+      expect(downloads.requests).toEqual([URLS.camera])
+      closed.abort()
+      await following
     } finally {
       await root.cleanup()
     }

@@ -247,4 +247,9 @@ export interface GameProjectCreateValue {
   readonly workspace: WorkspaceView
   /** Whether the folder holds a Git repository with one commit, which worktrees need. */
   readonly git: boolean
+  /**
+   * The message of a failed part of the set-up that game plugins give the folder, such as saving the game engine that
+   * the user picked; the project is registered all the same. Absent when every part succeeded.
+   */
+  readonly setupFailure?: string
 }

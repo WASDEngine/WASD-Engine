@@ -53,8 +53,12 @@ protected:
 	/** The world that console commands and Python code work in. */
 	virtual UWorld* FindWorld() const = 0;
 
-	/** Run Python code for the app in that world. */
-	virtual FWasdPythonResult RunCode(const FString& Code, UWorld* World) { return RunWasdPython(Code, World); }
+	/**
+	 * Run Python code for the app in that world.
+	 * @param bLevelChanges whether the code may change the open level, whose actors that it changed the editor then marks as
+	 * changed; false for code that only saves.
+	 */
+	virtual FWasdPythonResult RunCode(const FString& Code, UWorld* World, [[maybe_unused]] bool bLevelChanges) { return RunWasdPython(Code, World); }
 
 	/**
 	 * Answer a request with fields of its type. An answer larger than a message may be becomes an error answer that says so.
@@ -94,7 +98,7 @@ private:
 	std::atomic<double> LastFrame{0};
 	std::atomic<uint64> LastFrameNumber{0};
 	double LastBusy = 0;
-	double QuitAt = 0;
+	bool bQuitting = false;
 	bool bHostQuit = false;
 	bool bSaidGoodbye = false;
 

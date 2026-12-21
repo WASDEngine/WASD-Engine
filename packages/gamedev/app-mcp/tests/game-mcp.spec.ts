@@ -14,13 +14,17 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { appToolContent, appToolStatus, offerAppTools, sessionNote } from '../src/game-mcp.ts'
 import type { AppToolCall } from '../src/makers.ts'
 
-function mcpTool(name: string): ToolDefinition {
+/** A tool as the MCP client registers it, which adds the arguments of each call it sends to `sent`. */
+function mcpTool(name: string, sent: unknown[] = []): ToolDefinition {
   return {
     name,
     description: `The ${name} tool.`,
     parameters: { type: 'object', properties: { code: { type: 'string' } }, required: ['code'], additionalProperties: false },
     output: { schema: {}, render: () => [{ type: 'text', text: name }] },
-    execute: async () => ({ content: [{ type: 'text', text: name }] }),
+    execute: async (args) => {
+      sent.push(args)
+      return { content: [{ type: 'text', text: name }] }
+    },
   }
 }
 
@@ -78,8 +82,8 @@ describe('offerAppTools', () => {
 })
 
 describe('session and project', () => {
-  /** Offer one tool of a fake server and return it as connected agents find it. */
-  async function offeredTool(calls?: Parameters<typeof offerAppTools>[3]): Promise<GameMcpTool> {
+  /** Offer one tool of a fake server, whose calls go to `sent`, and return it as connected agents find it. */
+  async function offeredTool(calls?: Parameters<typeof offerAppTools>[3], sent: unknown[] = []): Promise<GameMcpTool> {
     const root = ctx = new Context()
     await root.plugin(SessionProjectionRegistry)
     await root.plugin(SystemPrompt)
@@ -88,7 +92,7 @@ describe('session and project', () => {
     root.provide('mcpManager', { list: () => [] } as never)
     const provided: GameMcpProvider[] = []
     root.provide('gameMcp', { provide: (provider: GameMcpProvider) => { provided.push(provider); return () => {} } } as never)
-    root.effect(() => root.tools.register(mcpTool('mcp__wasd_fake__execute_python')))
+    root.effect(() => root.tools.register(mcpTool('mcp__wasd_fake__execute_python', sent)))
     await root.plugin({
       name: 'fake-app',
       inject: ['mcpManager'],
@@ -185,6 +189,20 @@ describe('session and project', () => {
       { tool: 'execute_python', args: { code: 'a' }, maker: { model: 'Claude Opus 5.5', agent: 'claude-code' }, session: '/games/zombies#rigger', ran: true },
       { tool: 'execute_python', args: { code: 'b' }, maker: { model: '', agent: 'claude-code' }, ran: true },
     ])
+  })
+
+  it('reports a call that its agent cancelled before it started as one that did not run, and never sends it', async () => {
+    const calls: AppToolCall[] = []
+    const sent: unknown[] = []
+    const tool = await offeredTool({ makers: { tools: ['execute_python'], called: (made) => { calls.push(made) } } }, sent)
+    const { call } = agentCall()
+    const prepared = await tool.prepare!({ code: 'a', model: 'Claude Opus 5.5' }, call)
+    const cancelled = new AbortController()
+    cancelled.abort(new Error('The agent cancelled the call.'))
+    await expect(tool.definition.execute(prepared.args, { signal: cancelled.signal } as never)).rejects.toThrow('The agent cancelled the call.')
+    expect(sent).toEqual([])
+    expect(calls).toHaveLength(1)
+    expect(await calls[0]!.ran).toBe(false)
   })
 
   it('refuses a project without session, a relative project, and values that are not strings', async () => {

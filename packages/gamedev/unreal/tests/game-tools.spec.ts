@@ -67,6 +67,9 @@ describe('unreal_run', () => {
   it('refuses arguments that cannot work', async () => {
     const made = await withProject()
     expect(await failure(made, 'unreal_run', { width: 640 })).toBe('Error: Give width and height together.')
+    for (const [width, height] of [[20_000, 100], [0, 720], [640, -1], [16_384, 4096]]) {
+      expect(await failure(made, 'unreal_run', { width, height })).toBe('Error: width and height must be integers from 1 to 16384, with at most the pixels of 7680x4320.')
+    }
     expect(await failure(made, 'unreal_run', { wait: 121 })).toBe('Error: wait must be from 0 to 120 seconds.')
     expect(await failure(made, 'unreal_run', { map: 'Maps/Two' })).toContain('/Game/')
     expect(await failure(made, 'unreal_run', { project: 'nowhere' })).toContain('nowhere')
@@ -84,6 +87,15 @@ describe('unreal_run', () => {
     // Unreal also reads an option from the middle of an argument, and the console commands in one.
     expect(await failure(made, 'unreal_run', { args: ['-Name=a -log b'] })).toContain('args may not hold -log: ')
     expect(await failure(made, 'unreal_run', { args: ['-ExecCmds="stat fps, showlog"'] })).toContain('args may not hold showlog: ')
+    // A file's console commands or options, which no check sees, and a path on another computer.
+    for (const [args, refused] of [[['-EXEC=cmds.txt'], 'EXEC='], [['-Name=x,exec=cmds.txt'], 'exec='], [['-cmdlinefile=more.txt'], '-cmdlinefile=']] as const) {
+      expect(await failure(made, 'unreal_run', { args })).toBe(
+        `Error: args may not hold ${refused}: it runs what a file holds, which no check sees and which may open a window, and Unreal runs without one.`)
+    }
+    expect(await failure(made, 'unreal_run', { args: ['-ExecCmds=stat fps,exec cmds.txt'] })).toBe(
+      'Error: args may not hold exec: it runs console commands that no check sees, which may open a window, and Unreal runs without one.')
+    expect(await failure(made, 'unreal_run', { args: ['-abslog=\\\\host\\share\\race.log'] })).toBe(
+      'Error: args may not hold -abslog=\\\\host\\share\\race.log: it names a path on another computer; pass one on this computer.')
     expect(await made.programs()).toEqual(started)
     const args = ['-log=race.txt', '-LogCmds=LogRace Verbose', '-windowed', '-prologue', '/Game/Maps/Log', '-ExecCmds=stat fps,ke * Help']
     expect((await made.call('unreal_run', { args })).isError).toBe(false)
@@ -310,6 +322,13 @@ describe('unreal_play', () => {
     ]) {
       expect(await refused({ steps: [{}, { console }] })).toBe(`Error: Step 2: the console command ${name} opens a window, and Unreal runs without one.`)
     }
+    const unseen = /^Error: Step 1: the console command \w+ runs console commands that no check sees, which may open a window/u
+    for (const console of ['exec cmds.txt', 'stat fps | CheatScript Win']) {
+      expect(await refused({ steps: [{ console }] })).toMatch(unseen)
+    }
+    // A step's events are checked before the first step runs, except where in the picture they are.
+    expect(await refused({ steps: [{ python: 'x = 1' }, { events: [{ key: 'W', hold: 0 }] }] })).toBe('Error: Step 2: hold must be more than 0 and at most 60 seconds.')
+    expect(await refused({ steps: [{ events: [{ key: 'W', text: 'x' }] }] })).toContain('Error: Step 1: Each event needs exactly one of')
     expect(await made.programs()).not.toContain('UnrealEditor-Cmd')
   })
 })
@@ -345,6 +364,13 @@ describe('unreal_stop', () => {
     await made.call('unreal_run')
     await made.call('unreal_python', { code: '1' })
     expect(text(await made.call('unreal_stop', { editor: true }))).toBe('Stopped the game and the editor.')
+  })
+
+  it('stops nothing when the project of the editor cannot be found', async () => {
+    const made = await withProject()
+    await made.call('unreal_run')
+    expect(await failure(made, 'unreal_stop', { editor: true, project: 'missing' })).toContain(`No .uproject file in ${join(made.work, 'missing')}`)
+    expect(text(await made.call('unreal_stop'))).toBe('Stopped the game.')
   })
 })
 

@@ -70,12 +70,18 @@ describe.each<[FakeSystem, string, string, string]>([
     expect(await find(search)).toMatchObject({ engine: { root: chosen } })
   })
 
-  it('reads the backup of the launcher\'s log while the log is absent', async () => {
+  it('reads the backup of the launcher\'s log while the log is absent or names no installation, and lets the log\'s later lines count', async () => {
     const search = await computer()
     const chosen = join(search.folder, 'UE_5.9')
     await writeFiles(chosen, { [VERSION_FILE]: version() })
-    await writeFiles(search.folder, { [`${CURRENT_LOG}.prev`]: log({ installationId: 'a', artifactId: 'UE_5.9', dir: chosen, complete: true }) })
+    const line = { installationId: 'a', artifactId: 'UE_5.9', dir: chosen, complete: true }
+    await writeFiles(search.folder, { [`${CURRENT_LOG}.prev`]: log(line) })
     expect(await find(search)).toMatchObject({ engine: { root: chosen } })
+    // A launcher that started anew begins an empty log.
+    await writeFiles(search.folder, { [CURRENT_LOG]: '' })
+    expect(await find(search)).toMatchObject({ engine: { root: chosen } })
+    await writeFiles(search.folder, { [CURRENT_LOG]: log({ ...line, deleted: true }) })
+    expect(await find(search)).toBeUndefined()
   })
 
   it('says that the launcher still installs the engine, and forgets a removed one or a part of one', async () => {

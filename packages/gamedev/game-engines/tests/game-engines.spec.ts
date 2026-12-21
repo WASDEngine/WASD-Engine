@@ -215,12 +215,29 @@ describe('the engine of a project', () => {
     expect(await service.projectEngine(folder)).toBe('godot')
   })
 
-  it('is refused for a relative folder, and without the Settings service when it would join the choice', async () => {
+  it('is refused for a relative folder, and without the Settings service when it would join the choice, which leaves the earlier pick', async () => {
     const { service } = await start('godot')
     await expect(service.pickForProject('Space Frogs', 'godot')).rejects.toMatchObject({
       code: 'gateway/bad-request', message: 'projectDir must be an absolute path.',
     })
-    await expect(service.pickForProject(await project(), 'unreal')).rejects.toMatchObject({ code: 'game-engines/settings-unavailable' })
+    const folder = await project()
+    await expect(service.pickForProject(folder, 'unreal')).rejects.toMatchObject({ code: 'game-engines/settings-unavailable' })
+    await expect(readFile(join(folder, '.wasdengine', 'engine.json'))).rejects.toMatchObject({ code: 'ENOENT' })
+    await service.pickForProject(folder, 'godot')
+    await expect(service.pickForProject(folder, 'unreal')).rejects.toMatchObject({ code: 'game-engines/settings-unavailable' })
+    expect(JSON.parse(await readFile(join(folder, '.wasdengine', 'engine.json'), 'utf8'))).toEqual({ format: 1, engine: 'godot' })
+  })
+
+  it('fails the creation of a project whose pick it cannot save, with a message that says so', async () => {
+    const { ctx, service } = await start('godot')
+    const folder = await project()
+    await expect(ctx.parallel('workspace/game-project-created', folder, 'unreal')).rejects.toMatchObject({
+      errors: [{
+        message: 'The game engine picked for the project was not saved: '
+          + 'The choice of game engines needs the Settings service and a profile entry.',
+      }],
+    })
+    expect(await service.projectEngine(folder)).toBeUndefined()
   })
 
   it('is never written outside the project, nor into one that is gone', async () => {

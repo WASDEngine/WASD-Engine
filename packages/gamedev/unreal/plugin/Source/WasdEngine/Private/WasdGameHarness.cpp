@@ -85,12 +85,8 @@ FWasdGameHarness::FWasdGameHarness(const TSharedRef<SWindow>& Window) : View(FWa
 	// A pointer of the game's own: it never reads, moves, or hides the computer's.
 	Slate.UsePlatformCursorForCursorUser(false);
 	// Without a screen to wait for, a game that sets no limit would draw as many frames as the computer can.
-	OwnMaxFps = GEngine->GetMaxFPS();
-	if (float Limit = 0; FParse::Value(FCommandLine::Get(), TEXT("-WasdMaxFps="), Limit) && Limit > 0 && (OwnMaxFps <= 0 || OwnMaxFps > Limit))
-	{
-		OwnMaxFps = Limit;
-		GEngine->SetMaxFPS(Limit);
-	}
+	FParse::Value(FCommandLine::Get(), TEXT("-WasdMaxFps="), AppMaxFps);
+	LimitFps();
 }
 
 FWasdGameHarness::~FWasdGameHarness()
@@ -132,7 +128,13 @@ bool FWasdGameHarness::GetReady()
 		Compiling.FinishAllCompilation();
 	}
 	CompleteFrames = bComplete ? CompleteFrames + 1 : 0;
-	return CompleteFrames >= MinCompleteFrames || ++StartFrames >= MaxStartFrames;
+	if (CompleteFrames < MinCompleteFrames && ++StartFrames < MaxStartFrames)
+	{
+		return false;
+	}
+	// WASD Engine can show the layer from the hello on, which comes next, and takes the game to present its frames then.
+	View->SetPresenting(true);
+	return true;
 }
 
 void FWasdGameHarness::Describe(FJsonObject& Hello) const
@@ -224,7 +226,8 @@ bool FWasdGameHarness::Handle(const FString& Type, const int64 Id, const TShared
 		bool bPresent = true;
 		Message->TryGetNumberField(TEXT("maxFps"), MaxFps);
 		Message->TryGetBoolField(TEXT("present"), bPresent);
-		GEngine->SetMaxFPS(MaxFps > 0 ? static_cast<float>(MaxFps) : OwnMaxFps);
+		PaceMaxFps = static_cast<float>(MaxFps);
+		LimitFps();
 		View->SetPresenting(bPresent);
 		Answer(Id, MakeShared<FJsonObject>());
 		return true;
@@ -246,11 +249,37 @@ void FWasdGameHarness::Tick(const double Now)
 		bFocused = true;
 		Input.Focus();
 	}
+	LimitFps();
 	AdvanceWaits(Now);
 	AdvanceSequences(Now);
 	Input.Tick();
 	TakeShots(Now);
 	SendStatus(Now);
+}
+
+void FWasdGameHarness::LimitFps()
+{
+	// A game may set its own limit at any time, such as from its settings menu.
+	const float Current = GEngine->GetMaxFPS();
+	const bool bGameSet = Current != AppliedMaxFps;
+	if (bGameSet)
+	{
+		GameMaxFps = Current;
+	}
+	float Limit = 0;
+	for (const float Max : { GameMaxFps, AppMaxFps, PaceMaxFps })
+	{
+		if (Max > 0 && (Limit <= 0 || Max < Limit))
+		{
+			Limit = Max;
+		}
+	}
+	if (bGameSet || Limit != WantedMaxFps)
+	{
+		WantedMaxFps = Limit;
+		GEngine->SetMaxFPS(Limit);
+		AppliedMaxFps = GEngine->GetMaxFPS();
+	}
 }
 
 void FWasdGameHarness::Spare(const double Seconds)
@@ -340,6 +369,8 @@ void FWasdGameHarness::AdvanceSequences(const double Now)
 		{
 			double Hold = 0;
 			const bool bHold = (*Event)->TryGetNumberField(TEXT("hold"), Hold);
+			// The newest press of a key decides when it is let go.
+			Held.RemoveAll([&Delivery](const FHeld& Press) { return Press.Key == Delivery.Pressed; });
 			Held.Add({ Sequence.Id, Delivery.Pressed, bHold ? Now + FMath::Max(Hold, 0.001) : 0 });
 		}
 		else if (Delivery.Released.IsValid())

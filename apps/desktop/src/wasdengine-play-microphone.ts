@@ -48,8 +48,11 @@ const COPY: Readonly<Record<string, MicrophoneCopy>> = {
 /** Loopback hosts, whose plain-HTTP pages may ask too, as a local site in development serves its games. */
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]'])
 
-/** Permissions that the guest's page and its game frames get without a dialog: capturing the mouse and filling the screen. */
-const GAME_PERMISSIONS: ReadonlySet<string> = new Set(['pointerLock', 'fullscreen'])
+/**
+ * Permissions that the guest's page and its game frames get without a dialog: capturing the mouse and filling the
+ * screen. A frame inside a page of the app's own windows gets them too (`wasdengine-frame-permissions.ts`).
+ */
+export const GAME_PERMISSIONS: ReadonlySet<string> = new Set(['pointerLock', 'fullscreen'])
 
 /**
  * The origin of a page that may ask for a permission: an HTTPS page, or a plain-HTTP page on a loopback host.

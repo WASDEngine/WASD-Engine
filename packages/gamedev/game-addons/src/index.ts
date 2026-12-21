@@ -24,6 +24,8 @@ import type {} from '@deepseek-ai/cordis-plugin-loader'
 import type {} from '@deepseek-ai/dsh-settings'
 import z from '@deepseek-ai/schemastery'
 import { resolveGodotProject } from '@deepseek-ai/dsh-godot'
+// Type-only: `ctx.gameEngines` and its `game-engines/changed` event, which the set-up follows where a Host composes it.
+import type {} from '@deepseek-ai/dsh-game-engines'
 import type {} from '@deepseek-ai/dsh-game-mcp'
 import type {} from '@deepseek-ai/dsh-skill'
 import type {} from '@deepseek-ai/dsh-system-prompt'
@@ -40,7 +42,7 @@ import { PROMPT_SECTION, sessionPrompt } from './prompt.ts'
 import { addonSetup, setupAddons } from './setup.ts'
 import { gameAddonSkillProvider } from './skills.ts'
 import { gameAddonToolDefinition, SESSION_WORDING, TOOL_NAME, type GameAddonToolHost } from './tools.ts'
-import type { GameAddon, GameAddonsCatalogView, GameAddonsProjectView, GameAddonToolSetup } from './types.ts'
+import type { GameAddon, GameAddonHost, GameAddonsCatalogView, GameAddonsProjectView, GameAddonToolSetup } from './types.ts'
 
 export type * from './types.ts'
 export { GameAddonCatalogError, loadCatalog, parseGuide, searchCatalog } from './catalog.ts'
@@ -240,13 +242,24 @@ export default class GameAddons extends TypertRemoteService {
     })
   }
 
-  /** Offer the add-ons that belong to the set-up of WASD Engine's tools to it. */
+  /**
+   * Offer the add-ons that belong to the set-up of WASD Engine's tools to it. The add-ons of Godot count only while
+   * agents get Godot's tools, so a choice of Unreal Engine alone downloads none of them; the set-up looks again when the
+   * choice changes.
+   */
   private setUpAddons(): void {
+    const choiceChanged = (): void => {
+      for (const installation of this.setups.values()) installation.refresh()
+    }
+    this.ctx.on('game-engines/changed', choiceChanged)
+    // The choice comes and goes with its plugin, without which agents get the Godot tools.
+    this.ctx.on('internal/service', (name) => { if (name === 'gameEngines') choiceChanged() })
+    const hostUsed = (host: GameAddonHost): boolean => host !== 'godot' || (this.ctx.get('gameEngines')?.offers('godot') ?? true)
     this.ctx.inject(['toolSetup'], (inner) => {
       for (const id of SETUP_TOOLS) {
         const naming = setupAddons(this.manager, id).map(addon => addon.id)
         inner.effect(() => {
-          const installation = inner.toolSetup.installation(addonSetup(this.manager, id))
+          const installation = inner.toolSetup.installation(addonSetup(this.manager, id, hostUsed))
           this.setups.set(id, installation)
           const withdraw = inner.toolSetup.provide({ id, installation, calls: { prefix: TOOL_NAME, naming } })
           return async () => {

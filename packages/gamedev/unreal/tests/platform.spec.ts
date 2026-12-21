@@ -18,7 +18,7 @@ describe('unrealPlatform', () => {
       launcherList: join(data, LIST),
       installFolder: '/Users/Shared/Epic Games',
       developerTools: { need: 'xcode' },
-      ownBuild: { key: 'darwin-arm64', tar: '/usr/bin/tar', shaders: 'Libraries' },
+      ownBuild: { key: 'darwin-arm64', tar: '/usr/bin/tar', osascript: '/usr/bin/osascript', shaders: 'Libraries' },
     })
   })
 

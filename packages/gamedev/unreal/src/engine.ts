@@ -74,7 +74,7 @@ function parseObject(text: string): Readonly<Record<string, unknown>> | undefine
   return typeof value === 'object' && value !== null ? value as Readonly<Record<string, unknown>> : undefined
 }
 
-/** The engine installations in the current launcher's log, whose last line about an installation counts. */
+/** The engine installations in the launcher's logs, whose last line about an installation counts. */
 function launcherLogCandidates(text: string, artifact: string): Candidate[] {
   const installations = new Map<string, Candidate | undefined>()
   for (const line of text.split('\n')) {
@@ -134,7 +134,8 @@ export async function findEngine(search: EngineSearch, platform: UnrealPlatform)
   }
   const [log, previousLog, list] = await Promise.all([...platform.launcherLogs, platform.launcherList].map(readText))
   const candidates = [
-    ...launcherLogCandidates(log ?? previousLog ?? '', artifact),
+    // The log that the launcher started anew may not mention an installation yet, which the earlier one then names.
+    ...launcherLogCandidates(`${previousLog ?? ''}\n${log ?? ''}`, artifact),
     ...launcherListCandidates(list ?? '', artifact),
   ]
   const usual = join(platform.installFolder, artifact)

@@ -22,8 +22,11 @@ afterEach(() => {
 
 const preview = renderLaunchTab
 
-/** The sandbox the site gives every game's frame; a game served from an origin of its own also keeps that origin. */
-const SANDBOX = 'allow-scripts allow-pointer-lock allow-popups allow-popups-to-escape-sandbox allow-forms allow-modals allow-downloads allow-orientation-lock allow-presentation'
+/**
+ * The sandbox the site gives every game's frame, without its dialogs, which would hold the app's window; a game served
+ * from an origin of its own also keeps that origin.
+ */
+const SANDBOX = 'allow-scripts allow-pointer-lock allow-popups allow-popups-to-escape-sandbox allow-forms allow-downloads allow-orientation-lock allow-presentation'
 
 /** The page as the site shows it, without the controls under it. */
 const page = () => within(screen.getByRole('region', { name: en['launch.tabTitle'] }))
@@ -150,6 +153,67 @@ describe('Launch page tab', () => {
     await press(en['launch.site.fullScreen'])
     expect(requestFullscreen).toHaveBeenCalledOnce()
     expect(frame()).toBe(playing)
+  })
+
+  it('keeps the keyboard with the game as the site\'s player does, unless the user is busy outside the player', async () => {
+    preview({ cwd: FOLDER })
+    await screen.findByRole('heading', { level: 1, name: 'Neon Drift' })
+    await press('Play Neon Drift')
+    const playing = frame()!
+    const game = playing.contentWindow!
+    const focus = vi.spyOn(game, 'focus').mockImplementation(() => {})
+    const posted = vi.spyOn(game, 'postMessage').mockImplementation(() => {})
+    // A game that loads while the user works outside the player leaves the focus there.
+    screen.getByRole('button', { name: en['launch.reload'] }).focus()
+    fireEvent.load(playing)
+    expect(focus).not.toHaveBeenCalled()
+    // The Play that the user pressed left the page, so the game's page takes the focus once it loads, through its window.
+    ;(document.activeElement as HTMLElement).blur()
+    fireEvent.load(playing)
+    expect(focus).toHaveBeenCalledOnce()
+    // Filling the screen gives the game's page the focus too.
+    Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => playing })
+    try {
+      fireEvent(document, new Event('fullscreenchange'))
+    } finally {
+      Reflect.deleteProperty(document, 'fullscreenElement')
+    }
+    expect(focus).toHaveBeenCalledTimes(2)
+    // A press on the frame element that reaches the tab gives the focus to the game's page, not to the element.
+    expect(fireEvent.mouseDown(playing)).toBe(false)
+    expect(focus).toHaveBeenCalledTimes(3)
+    // A key that reaches the tab while the element holds the focus goes to the game, and Space does not scroll the tab.
+    playing.focus()
+    expect(document.activeElement).toBe(playing)
+    expect(fireEvent.keyDown(playing, { key: ' ', code: 'Space' })).toBe(false)
+    const key = { type: 'wasd-engine:key', event: 'keydown', key: ' ', code: 'Space', repeat: false, ctrlKey: false, shiftKey: false, altKey: false, metaKey: false }
+    expect(posted).toHaveBeenLastCalledWith(key, 'https://games.test')
+    expect(focus).toHaveBeenCalledTimes(4)
+    expect(fireEvent.keyUp(playing, { key: ' ', code: 'Space' })).toBe(true)
+    expect(posted).toHaveBeenLastCalledWith({ ...key, event: 'keyup' }, 'https://games.test')
+    // Shortcuts with Command or Control, and Tab, stay the app's.
+    for (const init of [{ key: 'r', metaKey: true }, { key: 'r', ctrlKey: true }, { key: 'Tab' }]) fireEvent.keyDown(playing, init)
+    expect(posted).toHaveBeenCalledTimes(2)
+    // A key elsewhere in the tab is none of the game's.
+    fireEvent.keyDown(screen.getByRole('button', { name: en['launch.reload'] }), { key: ' ' })
+    expect(posted).toHaveBeenCalledTimes(2)
+    // A stopped game hears no more keys.
+    await press(en['launch.site.stop'])
+    fireEvent.keyDown(playing, { key: 'ArrowUp' })
+    expect(posted).toHaveBeenCalledTimes(2)
+  })
+
+  it('addresses keys to a game served from the app\'s own origin, which has an origin of none, as any origin', async () => {
+    const playUrl = `${window.location.origin}/games/neon/3/index.html`
+    preview({ cwd: FOLDER, reads: [{ view: { ...LIVE, game: { ...GAME, releases: [{ version: 3, web: true, playUrl }] } } }] })
+    await screen.findByRole('heading', { level: 1, name: 'Neon Drift' })
+    await press('Play Neon Drift')
+    const playing = frame()!
+    vi.spyOn(playing.contentWindow!, 'focus').mockImplementation(() => {})
+    const posted = vi.spyOn(playing.contentWindow!, 'postMessage').mockImplementation(() => {})
+    playing.focus()
+    fireEvent.keyDown(playing, { key: 'ArrowLeft', code: 'ArrowLeft' })
+    expect(posted).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ key: 'ArrowLeft' }), '*')
   })
 
   it('plays a version that is pressed as soon as its page shows', async () => {
@@ -408,6 +472,9 @@ describe('Launch page tab', () => {
     expect(sizeText(999.6 * 1024 * 1024, t)).toBe('1.0 GB')
     expect(sizeText(1.1 * 1024 ** 3, t)).toBe('1.1 GB')
     expect(dateText('2026-11-09T10:00:00Z', t)).toBe('Nov 9, 2026')
+    // The site counts days in UTC, wherever the computer is.
+    expect(dateText('2026-11-09T00:30:00Z', t)).toBe('Nov 9, 2026')
+    expect(dateText('2026-11-09T23:30:00Z', t)).toBe('Nov 9, 2026')
     expect(dateText('soon', t)).toBeUndefined()
   })
 

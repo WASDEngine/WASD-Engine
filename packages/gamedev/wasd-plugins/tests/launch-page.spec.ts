@@ -137,7 +137,7 @@ async function project(): Promise<string> {
 function request(projectDir: string, { releasing = [false] }: { readonly releasing?: readonly boolean[] } = {}): LaunchPageRequest {
   const answers = [...releasing]
   return {
-    projectDir, projectTitle: 'Neon Drift', origin: ORIGIN, access: ACCESS,
+    projectDir, projectTitle: 'Neon Drift', origin: ORIGIN, access: ACCESS, timeoutMs: 30_000,
     releasing: () => Promise.resolve((answers.length > 1 ? answers.shift() : answers[0]) === true),
   }
 }
@@ -159,6 +159,25 @@ function siteGame(overrides: Partial<SiteGame> = {}): SiteGame {
 
 /** The game as the project's record shows it. */
 const RECORDED = { id: 'game-1', title: 'Neon Drift', url: `${ORIGIN}/games/neon-drift-ab12`, visibility: 'public', version: 3 }
+
+/**
+ * A site that answers the requests `answers` names as `site` does, and never answers the others: the request waits until
+ * its signal aborts.
+ * @param answers - which requests the site answers.
+ * @param fetchUrl - the site that answers them.
+ * @returns the HTTP client.
+ */
+function silentFor(answers: (method: string) => boolean, fetchUrl: typeof fetch): typeof fetch {
+  return async (input, init) => {
+    if (answers(new Request(input, init).method)) return await fetchUrl(input, init)
+    return await new Promise<Response>((_resolve, reject) => {
+      // As fetch does, with the signal's reason, which is an Error.
+      const stop = (): void => { reject(init?.signal?.reason as Error) }
+      if (init?.signal?.aborted === true) stop()
+      else init?.signal?.addEventListener('abort', stop, { once: true })
+    })
+  }
+}
 
 describe('readLaunchPage', () => {
   it('offers publishing for a project that released nothing, without asking the site', async () => {
@@ -255,6 +274,41 @@ describe('readLaunchPage', () => {
     })
   })
 
+  it('shows the record\'s link on the site that the record is for, also when the link file names another site\'s address', async () => {
+    const dir = await project()
+    // A link file that a project's repository brought, with a look-alike of the site's address.
+    await rememberGame(dir, ORIGIN, { ...RECORD, url: 'https://site.test.example/games/neon-drift-ab12' })
+    expect(await readLaunchPage(without(request(dir), 'access'), site([]).fetchUrl, signal)).toEqual({
+      state: 'published', game: RECORDED, source: { kind: 'signed-out' }, releasing: false,
+    })
+  })
+
+  it('shows the project\'s record when the site does not answer in time', async () => {
+    const dir = await project()
+    await rememberGame(dir, ORIGIN, RECORD)
+    const fetchUrl = silentFor(() => false, site([siteGame()]).fetchUrl)
+    expect(await readLaunchPage({ ...request(dir), timeoutMs: 20 }, fetchUrl, signal)).toEqual({
+      state: 'published',
+      game: RECORDED,
+      source: { kind: 'unreachable', message: `Cannot reach WASD Engine at ${ORIGIN}: it did not answer within 1 second.` },
+      releasing: false,
+    })
+    // Cancellation still ends the read with its own reason.
+    const cancelled = new AbortController()
+    const reading = readLaunchPage(request(dir), fetchUrl, cancelled.signal)
+    cancelled.abort(new Error('closed'))
+    await expect(reading).rejects.toThrow('closed')
+  })
+
+  it('names no removed game while the app does not know the signed-in account, whose games the site may not answer for', async () => {
+    const dir = await project()
+    await rememberGame(dir, ORIGIN, RECORD)
+    const { account: _account, ...unknown } = ACCESS
+    expect(await readLaunchPage({ ...request(dir), access: unknown }, site([]).fetchUrl, signal)).toEqual({
+      state: 'unpublished', title: 'Neon Drift', releasing: false,
+    })
+  })
+
   it('asks for the project\'s next game when the site removed one, and offers publishing when it has none', async () => {
     const dir = await project()
     // A release that did not know its account, then the account's own release, whose game the site removed.
@@ -319,6 +373,16 @@ describe('changeVisibility', () => {
     const change = await changeVisibility(request(dir), 'game-1', 'public', site([siteGame({ visibility: 'private' })]).fetchUrl, signal)
     expect(change).toMatchObject({ ok: true, view: { game: { url: RECORD.url, visibility: 'public' } } })
     expect(siteGames(await readLinks(dir), ORIGIN)).toEqual([RECORD])
+  })
+
+  it('says why nothing changed when the site does not answer the change in time', async () => {
+    const dir = await project()
+    await rememberGame(dir, ORIGIN, RECORD)
+    const { fetchUrl, calls } = site([siteGame()])
+    const change = await changeVisibility({ ...request(dir), timeoutMs: 20 }, 'game-1', 'private', silentFor(method => method === 'GET', fetchUrl), signal)
+    expect(change).toEqual({ ok: false, reason: 'failed', message: `Cannot reach WASD Engine at ${ORIGIN}: it did not answer within 1 second.` })
+    // The game was read again, since a change whose answer is lost may have been made.
+    expect(calls.map(call => call.method)).toEqual(['GET', 'GET'])
   })
 
   it('changes nothing for a game that has the visibility already', async () => {

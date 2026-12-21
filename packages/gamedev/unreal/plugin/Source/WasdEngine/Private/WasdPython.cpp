@@ -28,8 +28,17 @@ def _wasd_struct(value, depth):
     return fields if 0 < len(fields) <= 40 else str(value)
 
 def _wasd_value(value, depth=0):
-    if value is None or isinstance(value, (bool, int, str)):
+    if value is None or isinstance(value, (bool, str)):
         return value
+    if isinstance(value, int):
+        # A JSON number keeps an integer exactly only up to 2**53, and a larger one keeps its digits as text.
+        if -2 ** 53 < value < 2 ** 53:
+            return value
+        try:
+            return str(value)
+        except ValueError:
+            # Python writes at most 4,300 decimal digits of an integer, and any number of hexadecimal ones.
+            return hex(value)
     if isinstance(value, float):
         return value if _wasd_math.isfinite(value) else repr(value)
     try:

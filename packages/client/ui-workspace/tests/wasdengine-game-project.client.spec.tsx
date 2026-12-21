@@ -93,7 +93,7 @@ interface DialogOptions extends SlotEntries {
 function dialog(options: DialogOptions = {}) {
   const state = createSnapshotStore<GameProjectState>({
     host: { status: 'on', directory: DOCUMENTS, required: true }, requested: true, worktrees: 'unavailable', otherAgent: false,
-    ...options.state,
+    setupNotice: null, ...options.state,
   })
   const shortcuts = createWorkspaceShortcutControls()
   const createGameProject = vi.fn<GameProjectDialogInjected['createGameProject']>(async () => options.outcome ?? { ok: true })
@@ -109,6 +109,7 @@ function dialog(options: DialogOptions = {}) {
       createGameProject={createGameProject}
       openExistingFolder={openExistingFolder}
       settleGameProject={settleGameProject}
+      dismissSetupNotice={() => {}}
       renderSlot={renderEntries(options)}
     />,
   )
@@ -326,6 +327,8 @@ describe('game project registration', () => {
     readonly answer?: Promise<unknown>
     /** Whether the user builds games with another agent, so that the sidebar shows the game list. */
     readonly otherAgent?: boolean
+    /** The message of a failed part of the set-up that the Host gives each created project. */
+    readonly setupFailure?: string
   }
 
   async function bench(options: BenchOptions = {}) {
@@ -343,7 +346,11 @@ describe('game project registration', () => {
     const defaults = vi.fn(() => options.answer
       ?? Promise.resolve({ ok: true as const, value: { directory: DOCUMENTS, required: options.required ?? true } }))
     const create = vi.fn(async (request: { name: string; directory: string }) => ({
-      ok: true as const, value: { workspace: { ...project, path: `${request.directory}/${request.name}` }, git: true },
+      ok: true as const,
+      value: {
+        workspace: { ...project, path: `${request.directory}/${request.name}` }, git: true,
+        ...options.setupFailure === undefined ? {} : { setupFailure: options.setupFailure },
+      },
     }))
     const bundles = options.bundle === undefined ? [] : [{ name: WORKTREE_BUNDLE, enabled: options.bundle.enabled }]
     const listBundles = vi.fn(async () => ({ ok: true as const, value: bundles }))
@@ -384,6 +391,7 @@ describe('game project registration', () => {
         createGameProject={injected.createGameProject}
         openExistingFolder={injected.openExistingFolder}
         settleGameProject={injected.settleGameProject}
+        dismissSetupNotice={injected.dismissSetupNotice}
         renderSlot={() => null}
       />,
     )
@@ -423,6 +431,22 @@ describe('game project registration', () => {
     expect(setBundleEnabled).toHaveBeenCalledWith(WORKTREE_BUNDLE, true)
     await settle()
     expect(face().hooks.gameProjects.getSnapshot()).toMatchObject({ requested: false, worktrees: 'on' })
+  })
+
+  it('tells the user what a created project lacks once the dialog closed, until the notice closes', async () => {
+    const message = 'The game engine picked for the project was not saved: the settings file is read-only'
+    const { controls, startSession, face } = await bench({ setupFailure: message })
+    controls.request()
+    await settle()
+    show(face())
+    await act(async () => { await face().createGameProject('Space Frogs', DOCUMENTS, 'unreal', false) })
+    // The project opens all the same.
+    expect(startSession).toHaveBeenCalledOnce()
+    expect(face().hooks.gameProjects.getSnapshot()).toMatchObject({ requested: false, setupNotice: { name: 'Space Frogs', message } })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.getByText(`Created “Space Frogs”, but part of its setup failed: ${message}`)).toBeTruthy()
+    act(() => { face().dismissSetupNotice() })
+    expect(screen.queryByText(/part of its setup failed/u)).toBeNull()
   })
 
   it('creates the project with the engine that the user picked, else with the one that the dialog showed', async () => {

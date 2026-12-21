@@ -28,6 +28,8 @@ export interface OwnBuildPlatform {
   readonly key: string
   /** The system's own `tar`, which unpacks the build's xz-compressed archives. */
   readonly tar: string
+  /** The system's own `osascript`, which reads the space that macOS makes on the disk for a download. */
+  readonly osascript: string
   /**
    * How Unreal hands its shaders to the graphics processor while games and the editor run: as Metal libraries, which
    * Unreal's shader model 6 needs and which run on an Apple M2 or later with macOS 15 or later, or as Metal source code,
@@ -90,7 +92,7 @@ function mac({ home, cpu, release }: Computer): UnrealPlatform | undefined {
     ...launcherFiles(data, data),
     installFolder: '/Users/Shared/Epic Games',
     developerTools: xcode,
-    ownBuild: { key: 'darwin-arm64', tar: '/usr/bin/tar', shaders: libraries ? 'Libraries' : 'Source' },
+    ownBuild: { key: 'darwin-arm64', tar: '/usr/bin/tar', osascript: '/usr/bin/osascript', shaders: libraries ? 'Libraries' : 'Source' },
   }
 }
 

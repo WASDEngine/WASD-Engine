@@ -69,6 +69,9 @@
     },
     {
       "path": "../game-tool-setup/tsconfig.host.json"
+    },
+    {
+      "path": "../game-engines/tsconfig.host.json"
     }
   ]
 }

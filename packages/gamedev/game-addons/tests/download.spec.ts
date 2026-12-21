@@ -70,6 +70,8 @@ function server(...answers: readonly Answer[]): DownloadHost & { readonly ranges
     fetch: async (url, init) => {
       expect(url).toBe(ARCHIVE.url)
       expect(init.headers['user-agent']).toBe('WASD Engine')
+      // The archive as it is: the HTTP client decodes a compressed answer, whose bytes then differ from its length.
+      expect(init.headers['accept-encoding']).toBe('identity')
       ranges.push(init.headers.range)
       const next = answers[ranges.length - 1]
       if (next === undefined) throw new Error('unexpected request')
@@ -252,6 +254,15 @@ describe('downloadArchive', () => {
     expect(host.waits).toEqual([1000, 1000])
     expect(await readFile(file, 'utf8')).toBe(WHOLE)
     expect(await readdir(folder)).toEqual(['a.zip'])
+  })
+
+  it('keeps what an answer that the server compressed brings, whose length counts other bytes, and asks for the rest', async () => {
+    const { file } = await cache()
+    const compressed: Answer = () => Promise.resolve(new Response('whole', { headers: { 'content-encoding': 'gzip', 'content-length': '3' } }))
+    const host = server(compressed, rest(5))
+    expect(await fetched(file, host)).toEqual({ failure: undefined, received: [0, 5, 5, 10] })
+    expect(host.ranges).toEqual([undefined, 'bytes=5-'])
+    expect(await readFile(file, 'utf8')).toBe(WHOLE)
   })
 
   it('keeps its part when a part that the server sends does not say where it starts, and asks again', async () => {

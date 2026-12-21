@@ -9,12 +9,23 @@
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectHash.h"
+#include "UObject/UnrealType.h"
 
 namespace
 {
 	/** A checksum of what a saved actor and its components hold, without other objects below them, such as a landscape's textures. */
 	class FActorChecksum final : public FArchiveObjectCrc32
 	{
+	public:
+		/**
+		 * Leave out what no save keeps, which also changes with other actors: a component lists the components attached to
+		 * it, such as those of an actor that code attaches to its actor.
+		 */
+		virtual bool ShouldSkipProperty(const FProperty* Property) const override
+		{
+			return Property->HasAnyPropertyFlags(CPF_Transient);
+		}
+
 	protected:
 		virtual bool CustomSerialize(UObject* Object) override
 		{

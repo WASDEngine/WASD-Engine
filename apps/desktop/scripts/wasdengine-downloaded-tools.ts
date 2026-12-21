@@ -5,7 +5,8 @@
  * plugin works with the Unreal Engine that the user installed, or downloads WASD Engine's own build of it once the user
  * accepted Epic's license. The plugin packages of a source checkout may hold such files in git-ignored folders, so
  * `prepare-dsh.ts` leaves the folders that {@link downloadedToolFolder} finds out of the tree it copies, and its
- * `runtime:downloaded-tools` step, which runs after every staging step, stops a build whose tree holds one.
+ * `runtime:downloaded-tools` step, which runs after every staging step, stops a build whose tree holds one, or holds
+ * anywhere a file or folder that {@link downloadedToolPart} knows by its name as a part of one.
  *
  * `pnpm --filter @deepseek-ai/dsh-desktop exec tsx scripts/wasdengine-downloaded-tools.ts <folder>` checks the packaged
  * app in a folder, with the files inside its `app.asar`, as `.github/workflows/wasd-desktop-windows.yml` does after it
@@ -25,6 +26,41 @@ const DOWNLOADED_TOOL_PATHS: ReadonlyMap<string, RegExp> = new Map([
   // plugin for Unreal Engine.
   ['@deepseek-ai/dsh-unreal', /^(?:runtime|plugin\/(?:[^/]+\/)*?(?:Binaries|Intermediate))(?=\/|$)/u],
 ])
+
+/**
+ * The names of the files and folders that are parts of Blender, Godot, or Unreal Engine wherever they are: LibGodot's
+ * library and runner, Godot's export templates and editor, Blender's application and its bpy module, and Unreal
+ * Engine's editor programs, modules, and version files.
+ */
+const DOWNLOADED_TOOL_NAMES: readonly RegExp[] = [
+  /^libgodot(?:\.[^/]+)?\.(?:dylib|so|dll)$/u,
+  /^godot_runner(?:\.exe)?$/u,
+  /^web(?:_nothreads)?(?:_dlink)?_(?:release|debug)\.zip$/u,
+  /^godot\.web\.template_[^/]+\.zip$/u,
+  /\.tpz$/u,
+  /^Godot(?:_v[^/]*)?\.(?:app|exe)$/u,
+  /^godot\.[a-z]+\.editor\.[^/]+$/u,
+  /^Blender\.app$/u,
+  /^blender(?:-launcher)?\.exe$/u,
+  /^blender\.shared$/u,
+  /^UnrealEditor(?:-[^/.]+)*(?:\.(?:app|exe|dll|dylib|so|version|modules|target))?$/u,
+]
+
+/** The module file of Blender's bpy module, whose folder holds the rest of Blender. */
+const BPY_MODULE = /^(?<folder>(?:.*\/)?bpy)\/__init__(?:\.[^/]+)?\.(?:so|pyd)$/u
+
+/**
+ * Find a part of a tool that the app downloads by its name, wherever it is.
+ * @param path - Path relative to a prepared tree or a packaged app, with `/` or `\`.
+ * @returns The path with `/`, or for the module of Blender's bpy module its folder, or undefined when its name is none.
+ */
+export function downloadedToolPart(path: string): string | undefined {
+  const normal = path.replaceAll('\\', '/')
+  const bpy = BPY_MODULE.exec(normal)?.groups?.['folder']
+  if (bpy !== undefined) return bpy
+  const name = normal.slice(normal.lastIndexOf('/') + 1)
+  return DOWNLOADED_TOOL_NAMES.some(pattern => pattern.test(name)) ? normal : undefined
+}
 
 /**
  * Find the folder of a plugin package that holds a part of a tool that the app downloads and contains a path.
@@ -51,9 +87,11 @@ function archivedPaths(node: Node, path: string): string[] {
 }
 
 function refuseDownloadedTools(root: string, paths: readonly string[]): void {
-  const folders = [...new Set(paths.flatMap(path => downloadedToolFolder(path) ?? []))]
-  if (folders.length === 0) return
-  throw new Error(`desktop runtime: the app downloads Blender and the game engines, but ${root} holds ${folders.join(', ')}. `
+  const found = [...new Set(paths.flatMap(path => downloadedToolFolder(path) ?? downloadedToolPart(path) ?? []))].sort()
+  // A part inside another, such as the program inside an application's folder, is named with the outer one.
+  const parts = found.filter((path, index) => !found.slice(0, index).some(outer => path.startsWith(`${outer}/`)))
+  if (parts.length === 0) return
+  throw new Error(`desktop runtime: the app downloads Blender and the game engines, but ${root} holds ${parts.join(', ')}. `
     + 'Remove the packaging step that puts it there.')
 }
 

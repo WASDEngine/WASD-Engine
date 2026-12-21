@@ -29,6 +29,7 @@ describe('gameEvents', () => {
     const refused: readonly (readonly EventArgs[])[] = [
       [], Array.from({ length: 65 }, () => ({ wait: 1 })), [{}], [{ key: 'W', text: 'x' }], [{ key: 'W', dx: 1 }], [{ key: 'W', hold: 0 }], [{ button: 'left', hold: 61 }], [{ wait: 0 }],
       [{ wait: Number.NaN }], [{ stick: 'left_x' }], [{ stick: 'left_x', value: 1.5 }], [{ button: 'left', x: 1281 }], [{ y: -1 }], [{ x: -1 }], [{ button: 'left', y: 721 }],
+      [{ key: 'LeftMouseButton' }], [{ key: 'mousescrollup', pressed: true }], [{ key: 'MouseX' }],
     ]
     for (const events of refused) expect(() => gameEvents(events, SIZE), JSON.stringify(events)).toThrow(expect.objectContaining({ code: 'UNREAL_ARGUMENT' }))
   })

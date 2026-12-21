@@ -721,7 +721,7 @@ offers(id: GameEngineId): boolean
  * @param engine - the engine.
  * @returns once the pick is saved; the engine's view reports how the installation goes.
  * @throws {RemoteError} `gateway/bad-request` when `projectDir` is not an absolute path, and the codes of
- *   {@link choose} when the engine joins the choice.
+ *   {@link choose} when the engine joins the choice, after which the project keeps its earlier pick.
  */
 @Remote async pickForProject(projectDir: string, engine: GameEngineId): Promise<void>
 
@@ -1310,10 +1310,10 @@ Owner of the export, release, and Browser tools and of the `wasdPlugins` Remote.
  * Change who can find the game of the project in a Session's folder: everyone, on the site's Explore page, or only
  * people with its link. Making a public game private gives it a new link, and its old link stops working. It waits for
  * the project's turn, since it rewrites the project's link to its game, and refuses while a release of the project is
- * under way, also one that began during that wait. It changes only the game the caller names, and refuses when the
- * project's game for the signed-in account is another by its turn, as after a sign-in with another account, a change
- * of the project's link file, or the removal of the named game. Windows read their launch pages again after its turn,
- * whatever it came to.
+ * under way, also one that began during that wait. It acts for the sign-in as of its turn, and changes only the game
+ * the caller names: it refuses when the app was signed out by then, and when the project's game for the signed-in
+ * account is another by then, as after a sign-in with another account, a change of the project's link file, or the
+ * removal of the named game. Windows read their launch pages again after its turn, whatever it came to.
  * @param folder - absolute folder of a Session, as {@link launchPage} takes it.
  * @param gameId - the game's ID on the site, as the launch page that the user chose on showed it.
  * @param visibility - `public` lists the game on Explore; `private` keeps it to its link.

@@ -11,8 +11,8 @@
 # update, and that the installer replaces an app that does not. Runs on every pushed v* tag and on manual dispatch.
 #
 # A manual dispatch without a tag packages the dispatched branch as a test and uploads the installer as a workflow
-# artifact instead of to a release. A test reports each of the three that does not download as pinned with a warning
-# and goes on.
+# artifact instead of to a release, also when a later check fails. A test reports each of the three that does not
+# download as pinned with a warning and goes on, without the check of the Blender download when Blender's is one.
 #
 # The packaging job holds no token that may write: it stages the release files (wasdengine-github-release.ts stage) and
 # keeps them as an artifact, and the publish job, which installs no package and runs only Node, git, and gh, uploads
@@ -103,9 +103,13 @@ jobs:
           const { blenderReleaseProblems } = await import('./apps/desktop/scripts/wasdengine-blender.ts')
           const { libGodotReleaseProblems } = await import('./apps/desktop/scripts/wasdengine-libgodot.ts')
           const { pinnedWebTemplateProblems } = await import('./apps/desktop/scripts/wasdengine-web-template-release.ts')
+          const { appendFileSync } = await import('node:fs')
           const test = process.env.RELEASE_TAG === ''
+          const blender = await blenderReleaseProblems()
+          // A branch whose Blender pin is ahead of its release, as while the runtime is bumped, has none to download.
+          if (blender.length > 0) appendFileSync(process.env.GITHUB_ENV, 'BLENDER_RELEASE_MISSING=1\n')
           const problems = [
-            ...(await blenderReleaseProblems()).map(problem => `The app could not install Blender: ${problem}`),
+            ...blender.map(problem => `The app could not install Blender: ${problem}`),
             ...(await libGodotReleaseProblems()).map(problem => `The app could not install Godot: ${problem}`),
             ...(await pinnedWebTemplateProblems()).map(problem => test ? problem : `${problem}. Re-run this workflow once the tag's Web template downloads as pinned.`),
           ]
@@ -123,6 +127,7 @@ jobs:
         run: pnpm run package:desktop:win:x64:unsigned -- --check
 
       - name: Package the installer
+        id: package
         run: pnpm run package:desktop:win:x64:unsigned
 
       # Also reads the list of files inside app.asar, where packaging puts a folder that no asarUnpack pattern names.
@@ -130,8 +135,10 @@ jobs:
         run: pnpm --filter @deepseek-ai/dsh-desktop exec tsx scripts/wasdengine-downloaded-tools.ts .desktop-build/targets/win-x64/unsigned-artifacts/win-unpacked
 
       # Downloads the pinned runtime with the plugin's own code, unpacks it with Windows' own tar.exe into a data folder
-      # whose path holds characters outside ASCII, and renders, exports, and saves with Blender in it.
+      # whose path holds characters outside ASCII, and renders, exports, and saves with Blender in it. A release only
+      # gets here when the runtime downloads as pinned; a test skips the check when it does not.
       - name: Check that the Blender plugin installs its runtime and Blender runs in it
+        if: env.BLENDER_RELEASE_MISSING != '1'
         timeout-minutes: 30
         run: |
           $report = Join-Path $env:RUNNER_TEMP 'blender-download.json'
@@ -157,8 +164,9 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+      # Also after a check failed, so the installer stays available to look into the failure.
       - name: Keep the test installer
-        if: env.RELEASE_TAG == ''
+        if: ${{ !cancelled() && env.RELEASE_TAG == '' && steps.package.outcome == 'success' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-test-installer-${{ github.run_id }}-${{ github.run_attempt }}

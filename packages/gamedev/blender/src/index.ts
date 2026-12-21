@@ -26,7 +26,7 @@ import {
 import { BLENDER_GAME_MCP_DESCRIPTION, BLENDER_INSTRUCTIONS, BLENDER_SERVER_NAME } from './instructions.ts'
 import { WASD_MODEL_REFERENCE } from './model-reference.ts'
 import { MODEL_UPLOADS_FOLDER, ModelMakers, ModelUploader, signInAccess } from './model-uploads.ts'
-import { bpyRuntime, waitForBlender } from './runtime.ts'
+import { bpyRuntime, keepRuntimeUsed, waitForBlender } from './runtime.ts'
 import type { BlenderBackend } from './types.ts'
 
 export type { BlenderBackend, BlenderServerOptions } from './types.ts'
@@ -242,12 +242,21 @@ function uploadModels(ctx: Context, config: Config, makers: ModelMakers): void {
 }
 
 /**
- * Offer the installation of the bpy runtime to the app's set-up of its tools, and end it when the plugin stops.
+ * Offer the installation of the bpy runtime to the app's set-up of its tools, and end it when the plugin stops; until
+ * then, mark the runtime of this version as used, which keeps other copies of the app from deleting it.
  * @param ctx - plugin context.
+ * @param config - validated configuration.
  * @param runtime - the installation.
  */
-function setUpRuntime(ctx: Context, runtime: Installation): void {
-  ctx.effect(() => async () => { await runtime.dispose() }, 'blender: bpy runtime')
+function setUpRuntime(ctx: Context, config: Config, runtime: Installation): void {
+  ctx.effect(() => {
+    const stop = new AbortController()
+    const marked = keepRuntimeUsed(config, process.platform, stop.signal)
+    return async () => {
+      stop.abort()
+      await Promise.all([marked, runtime.dispose()])
+    }
+  }, 'blender: bpy runtime')
   ctx.inject(['toolSetup'], (inner) => {
     inner.effect(() => inner.toolSetup.provide({
       id: 'blender', installation: runtime, calls: { prefix: `mcp__${BLENDER_SERVER_NAME}__` },
@@ -297,6 +306,6 @@ export function apply(ctx: Context, config: Config): void {
     ready: async (signal) => { await waitForBlender(runtime, config, setup, signal) },
     ...config.modelUploads ? { makers: { tools: ['build_models'], called: (call) => { makers.called(call) } } } : {},
   })
-  setUpRuntime(ctx, runtime)
+  setUpRuntime(ctx, config, runtime)
   uploadModels(ctx, config, makers)
 }

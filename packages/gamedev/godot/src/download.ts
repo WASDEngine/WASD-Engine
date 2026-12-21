@@ -17,6 +17,12 @@ const ATTEMPTS = 2
 /** Milliseconds before a failed download runs again. */
 const RETRY_MS = 1000
 
+/**
+ * Request headers of every download: the bytes of the file as they are, so that a range's bytes are those that the
+ * request names, which a compressed answer that the HTTP client decodes would not be.
+ */
+const IDENTITY_HEADERS: Readonly<Record<string, string>> = { 'accept-encoding': 'identity' }
+
 /** Effects of the downloads, which tests replace. */
 export interface DownloadHost {
   /**
@@ -118,7 +124,8 @@ export async function download<T>(
     }
     const ended = AbortSignal.any([signal, stall.signal])
     try {
-      const response = await host.fetch(url, { headers: { ...request.headers }, signal: ended }).catch((error: unknown) => {
+      const headers = { ...IDENTITY_HEADERS, ...request.headers }
+      const response = await host.fetch(url, { headers, signal: ended }).catch((error: unknown) => {
         throw interrupted(`Cannot reach ${what} at ${url}: ${fetchFailureText(error)}`, error)
       })
       arrived()

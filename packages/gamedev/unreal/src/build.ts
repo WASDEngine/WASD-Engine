@@ -12,8 +12,8 @@ import { buildFailure, runCommand, type CommandHost, type CommandResult } from '
 import type { OwnBuild, UnrealEngine } from './engine.ts'
 import { argumentError, UNREAL_ERROR, UnrealError } from './errors.ts'
 import { exists, isNodeErrno, listFolder, moveFolder, removeUnneeded } from './files.ts'
-import { unrealEnv } from './launch.ts'
-import { checkOwnBuildProject } from './own-project.ts'
+import { checkCommandLineAliases, unrealEnv } from './launch.ts'
+import { checkOwnBuildProject, projectHasCode } from './own-project.ts'
 import type { UnrealPlatform } from './platform.ts'
 import type { UnrealProject } from './project.ts'
 
@@ -40,13 +40,23 @@ async function build(host: BuildHost, engine: UnrealEngine, what: string, run: O
  * @param engine - the engine.
  * @param project - the project.
  * @param signal - cancellation; it ends the build.
- * @throws {UnrealError} `UNREAL_BUILD` with the compiler's errors.
+ * @throws {UnrealError} `UNREAL_BUILD` with the compiler's errors, and `UNREAL_PROJECT` for a project or plugin file
+ *   that is not valid.
  */
 export async function compileProject(host: BuildHost, engine: UnrealEngine, project: UnrealProject, signal: AbortSignal): Promise<void> {
-  if (project.editorTarget === undefined) return
+  // A project without an editor target of its own, such as one made with Blueprints, may still have plugins with C++ code.
+  // Unreal compiles them for its own editor, as an editor that starts without their libraries asks to; an unattended one
+  // fails instead.
+  let target: string[]
+  if (project.editorTarget !== undefined) target = [project.editorTarget]
+  else if (await projectHasCode(project)) target = []
+  else return
   await build(host, engine, `Compiling the C++ code of ${project.name}`, {
     tool: 'UnrealBuildTool',
-    args: [project.editorTarget, engine.platform.name, 'Development', `-project=${project.file}`, '-WaitMutex', '-NoHotReload'],
+    args: [
+      ...target, engine.platform.name, 'Development', `-project=${project.file}`,
+      ...target.length === 0 ? ['-TargetType=Editor', '-NoEngineChanges'] : [], '-WaitMutex', '-NoHotReload',
+    ],
     cwd: project.dir,
     signal,
   })
@@ -59,9 +69,11 @@ export async function compileProject(host: BuildHost, engine: UnrealEngine, proj
  * @param engine - the engine.
  * @param project - the project.
  * @param signal - cancellation; it ends the build.
- * @throws {UnrealError} `UNREAL_BUILD` with the compiler's errors, and `UNREAL_PROJECT` for what the own build lacks.
+ * @throws {UnrealError} `UNREAL_BUILD` with the compiler's errors, and `UNREAL_PROJECT` for what the own build lacks and
+ *   for aliases of command-line options, which could open a window.
  */
 export async function prepareProject(host: BuildHost, engine: UnrealEngine, project: UnrealProject, signal: AbortSignal): Promise<void> {
+  await checkCommandLineAliases(project)
   if (engine.own === undefined) await compileProject(host, engine, project, signal)
   else await checkOwnBuildProject(engine, engine.own, project, 'edit')
 }
@@ -90,7 +102,7 @@ export interface PackageOptions {
  * @returns the absolute app or program that starts the game.
  * @throws {UnrealError} `UNREAL_ARGUMENT` for a folder where the game would replace the project or anything else than a
  *   packaged game, `UNREAL_BUILD` with the errors of the failed step, and `UNREAL_PROJECT` for what WASD Engine's own
- *   build cannot package.
+ *   build cannot package and for aliases of command-line options, which could open a window.
  */
 export async function packageGame(
   host: BuildHost, engine: UnrealEngine, project: UnrealProject, options: PackageOptions, signal: AbortSignal,
@@ -99,6 +111,7 @@ export async function packageGame(
   const alone = platform.gameProgram === '.app'
   const game = join(options.folder, alone ? `${project.name}.app` : project.name)
   await checkPlace(game, project, platform)
+  await checkCommandLineAliases(project)
   if (own !== undefined) await checkOwnBuildProject(engine, own, project, 'package')
   await mkdir(options.folder, { recursive: true })
   // The tool writes the game beside its place, so a failed build leaves an earlier game as it was.
@@ -161,16 +174,29 @@ function plistText(text: string): string {
   return text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
 }
 
-/** The identifier of a project's app: the project's setting, as Unreal fills it in, or the one that Unreal gives a project without it. */
+/**
+ * The identifier of a project's app: the project's setting, as Unreal fills it in with the project's signing prefix and
+ * name, or the one that Unreal gives a project without it. What Apple does not allow in one, such as `_`, becomes `-`.
+ */
 async function bundleIdentifier(project: UnrealProject): Promise<string> {
   let section = ''
   let identifier: string | undefined
+  let prefix = 'com.YourCompany'
   for (const line of (await readFile(join(project.dir, 'Config', 'DefaultEngine.ini'), 'utf8').catch(() => '')).split(/\r?\n/u)) {
     const text = line.trim()
     if (text.startsWith('[')) section = text.toLowerCase()
-    else if (section === MAC_APP_SECTION) identifier = /^BundleIdentifier=(.+)$/u.exec(text)?.[1] ?? identifier
+    else if (section === MAC_APP_SECTION) {
+      identifier = /^BundleIdentifier=(.+)$/u.exec(text)?.[1] ?? identifier
+      prefix = /^CodeSigningPrefix=(.+)$/u.exec(text)?.[1] ?? prefix
+    }
   }
-  return (identifier ?? `com.YourCompany.${project.name}Game`).replaceAll(/\$\(UE_PRODUCT_NAME(?:_STRIPPED)?\)/gu, project.name)
+  // Unreal leaves out underscores and spaces of the stripped name.
+  const stripped = project.name.replaceAll(/[_ ]/gu, '')
+  return (identifier ?? `$(UE_SIGNING_PREFIX).${stripped}Game`)
+    .replaceAll('$(UE_SIGNING_PREFIX)', prefix)
+    .replaceAll('$(UE_PRODUCT_NAME_STRIPPED)', stripped)
+    .replaceAll('$(UE_PRODUCT_NAME)', project.name)
+    .replaceAll(/[^\d.A-Za-z-]/gu, '-')
 }
 
 /**

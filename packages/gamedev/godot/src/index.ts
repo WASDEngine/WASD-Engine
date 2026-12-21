@@ -463,8 +463,9 @@ export default class GodotController extends TypertRemoteService {
     ]
     ctx.effect(() => {
       const cleaned = Promise.all(['runtime', 'templates'].map(folder => removeCutOffDownloads(join(config.dataRoot, folder))))
+      const marked = this.runtime.keepUsed()
       return async () => {
-        await Promise.all([cleaned, ...downloads.map(download => download.dispose())])
+        await Promise.all([cleaned, marked, ...downloads.map(download => download.dispose())])
       }
     }, 'godot: downloads')
     ctx.effect(() => async () => {
@@ -1251,14 +1252,15 @@ export default class GodotController extends TypertRemoteService {
   }
 
   /**
-   * The runtime of a new run or another Godot process. While it is not there, this waits for the install of a user who
-   * builds games with Godot, as while Godot downloads after the introduction, or who started it in the Game tab.
+   * The runtime of a new run or another Godot process. While it is not there, this installs it, or waits for its install,
+   * for a user who builds games with Godot or has not chosen the engines yet, whose agents get the Godot tools, as while
+   * Godot downloads after the introduction; and it waits for an install that the user started in the Game tab.
    * @throws {GodotUnavailableError} whose message says why there is none.
    */
   private async requireRuntime(signal: AbortSignal): Promise<ResolvedGodotRuntime> {
     const runtime = await this.runtime.resolve(signal)
     if (runtime !== undefined) return runtime
-    const wanted = this.ctx.get('gameEngines')?.chosen()?.includes('godot') === true || this.runtime.latest().state === 'installing'
+    const wanted = this.ctx.get('gameEngines')?.offers('godot') === true || this.runtime.latest().state === 'installing'
     const view = await (wanted ? this.runtime.install(signal) : this.runtime.view(signal))
     const installed = view.state === 'ready' ? await this.runtime.resolve(signal) : undefined
     if (installed !== undefined) return installed

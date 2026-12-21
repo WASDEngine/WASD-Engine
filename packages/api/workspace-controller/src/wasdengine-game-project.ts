@@ -78,8 +78,8 @@ declare module '@deepseek-ai/cordis' {
   interface Events {
     /**
      * Let game plugins initialize a newly registered folder before its first Session starts. The creation waits for
-     * every listener; when one fails, the Host logs a warning and keeps the registered folder. Opening an existing
-     * folder emits nothing.
+     * every listener; when one fails, the Host logs a warning, keeps the registered folder, and answers the creation
+     * with the failure's message. Opening an existing folder emits nothing.
      * @param path - absolute project folder.
      * @param engine - id of the game engine that the user picked for the game, as the request gave it; undefined when
      *   the user was not asked.
@@ -128,7 +128,8 @@ export class GameProjectController extends TypertRemoteService {
    * stops a running Git command; a created folder is still registered.
    * @param request - folder name, fully qualified parent folder, and the game engine that the user picked.
    * @param signal - caller lifetime.
-   * @returns the registered Workspace and whether it holds a repository.
+   * @returns the registered Workspace, whether it holds a repository, and the message of a failed set-up by a game
+   *   plugin.
    * @throws `gameProject/invalid-name` for a name that is not one portable folder name;
    * `gameProject/invalid-directory` for a parent that is not fully qualified;
    * `gameProject/exists` when the path is taken; `gameProject/create-failed` when the Host
@@ -159,13 +160,16 @@ export class GameProjectController extends TypertRemoteService {
     } catch (error: unknown) {
       throw new RemoteError('gameProject/create-failed', `cannot register "${path}": ${messageOf(error)}`, { path }, { cause: error })
     }
+    let setupFailure: string | undefined
     try {
       await this.ctx.parallel('workspace/game-project-created', path, request.engine)
     } catch (error) {
-      // Registration is durable. Optional starter files must not turn success into a retry of the same name.
-      this.ctx.logger.warn(`Game project created without all its defaults: ${messageOf(error)}`)
+      // Registration is durable. A failed set-up must not turn success into a retry of the same name; the creator
+      // learns what the project lacks.
+      setupFailure = messageOf(error)
+      this.ctx.logger.warn(`Game project created without all its defaults: ${setupFailure}`)
     }
-    return { workspace: workspaceView(workspace), git }
+    return { workspace: workspaceView(workspace), git, ...setupFailure === undefined ? {} : { setupFailure } }
   }
 
   /** `<Documents>/WASD Engine`, or null when the Host cannot find its Documents directory. */

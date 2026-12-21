@@ -14,7 +14,7 @@ protected:
 	virtual void Tick(double Now) override;
 	virtual bool Handle(const FString& Type, int64 Id, const TSharedRef<FJsonObject>& Message) override;
 	virtual UWorld* FindWorld() const override;
-	virtual FWasdPythonResult RunCode(const FString& Code, UWorld* World) override;
+	virtual FWasdPythonResult RunCode(const FString& Code, UWorld* World, bool bLevelChanges) override;
 
 private:
 	/** A tool call that waits for the editor, or whose result has not come yet. */

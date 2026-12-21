@@ -91,6 +91,8 @@ private:
 	void SendShot(const FShotAnswer& Shot);
 	void SendStatus(double Now);
 	void Cancel(int64 Request, double Now);
+	/** Hold the game to the lowest of the limits of frames per second. */
+	void LimitFps();
 	bool SetPaused(bool bPaused, FString& Error);
 	bool IsPaused() const;
 	TSharedRef<FJsonObject> PauseState() const;
@@ -113,7 +115,13 @@ private:
 	/** Guards ShotAnswers, which the threads that prepare screenshots fill and the main loop sends. */
 	FCriticalSection ShotLock;
 	TArray<FShotAnswer> ShotAnswers;
-	float OwnMaxFps = 0;
+	/** Limits of frames per second, 0 for none: the game's own, the most that the app allows, and the app's while no one looks. */
+	float GameMaxFps = 0;
+	float AppMaxFps = 0;
+	float PaceMaxFps = 0;
+	/** The limit that the harness set last, and the value that Unreal kept of it; another value is the game's own. */
+	float WantedMaxFps = 0;
+	float AppliedMaxFps = 0;
 	FString LastStatus;
 	double LastStatusAt = 0;
 	uint64 LastStatusFrame = 0;

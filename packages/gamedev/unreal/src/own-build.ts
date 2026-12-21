@@ -6,19 +6,19 @@
  * one that `wasdengine/unreal/build.sh --install` made. `wasdengine/unreal/BUILD.md` describes its folder and manifest.
  * @module @deepseek-ai/dsh-unreal/src/own-build
  */
-import { randomUUID } from 'node:crypto'
-import { link, mkdir, readFile, stat, statfs } from 'node:fs/promises'
+import { createHash, randomUUID } from 'node:crypto'
+import { link, mkdir, readdir, readFile, stat, statfs } from 'node:fs/promises'
 import { join } from 'node:path'
 import { withFileLock } from '@deepseek-ai/dsh-atomic-write'
 import {
-  downloadFile, downloadManifest, isDownloadUrl, isOlderVersion, MOVE_LOCK_WAIT_MS, removeOldDownloads, renameHeld,
+  downloadFile, downloadManifest, isDownloadUrl, isOlderVersion, isUnused, MOVE_LOCK_WAIT_MS, removeOldDownloads, renameHeld,
   type CheckedRequest, type DownloadHost,
 } from '@deepseek-ai/dsh-game-mcp/kit'
 import { z } from 'zod'
 import { buildFailure, runCommand, type CommandHost } from './command.ts'
 import type { UnrealEngine } from './engine.ts'
 import { UNREAL_ERROR, UnrealError } from './errors.ts'
-import { exists, isNodeErrno, isUnused, listFolder, parseJson, removeUnneeded } from './files.ts'
+import { exists, isNodeErrno, listFolder, parseJson, removeUnneeded } from './files.ts'
 import type { OwnBuildPlatform, UnrealPlatform } from './platform.ts'
 
 /** The license that the user accepts before WASD Engine downloads its own build: Epic's agreement of December 10, 2026. */
@@ -29,6 +29,40 @@ export const PLUGIN_FILE = 'WasdEngine.uplugin'
 
 /** A build names the folder of WASD Engine's plugin compiled from one source by this and the source's 16 digits. */
 const PLUGIN_FOLDER = 'WasdEngine-'
+
+/**
+ * Names that packaging leaves out of any package, as npm and electron-builder do, and so out of the app's copy of the
+ * plugin: those that start with `.`, such as `.DS_Store`, and `CVS`, `npm-debug.log`, and `*.orig`.
+ * `wasdengine/unreal/runtime.py` leaves out the same.
+ */
+const UNSHIPPED_NAME = /^(?:\..*|CVS|npm-debug\.log|.*\.orig)$/su
+
+/**
+ * Compute the 16 digits that name the source of WASD Engine's plugin, as `wasdengine/unreal/runtime.py` does for the
+ * plugin of a published build: the first hexadecimal digits of the SHA-256 over the path, size, and bytes of each file
+ * that the app ships, the `.uplugin` files at the top and the files under `Source`, without the names that packaging
+ * leaves out. A source checkout's folder may hold more, such as `.DS_Store` files, which change nothing.
+ * @param folder - the plugin's source.
+ * @returns the digits.
+ */
+export async function pluginSourceDigits(folder: string): Promise<string> {
+  const hash = createHash('sha256')
+  const walk = async (inner: string): Promise<void> => {
+    for (const name of (await readdir(join(folder, ...inner.split('/')))).sort()) {
+      if (UNSHIPPED_NAME.test(name)) continue
+      const path = inner === '' ? name : `${inner}/${name}`
+      const full = join(folder, ...path.split('/'))
+      if ((await stat(full)).isDirectory()) {
+        if (inner !== '' || name === 'Source') await walk(path)
+      } else if (inner !== '' || name.endsWith('.uplugin')) {
+        const bytes = await readFile(full)
+        hash.update(`${path}\0${String(bytes.length)}\0`).update(bytes)
+      }
+    }
+  }
+  await walk('')
+  return hash.digest('hex').slice(0, 16)
+}
 
 /** The file that describes a build, at the top of its folder. */
 const RUNTIME_FILE = 'runtime.json'
@@ -110,17 +144,21 @@ export interface OwnBuildOptions {
   /**
    * Find the bytes free on a folder's disk.
    * @param folder - absolute folder that exists.
+   * @param signal - cancellation.
    * @returns the bytes that the user may still write.
    */
-  readonly freeBytes: (folder: string) => Promise<number>
+  readonly freeBytes: (folder: string, signal: AbortSignal) => Promise<number>
 }
 
 /** What a look at the build found. */
 export type OwnBuildFound =
   /** The build and WASD Engine's plugin for it. */
   | { readonly state: 'installed'; readonly engine: UnrealEngine; readonly plugin: string }
-  /** What is missing can be downloaded; `bytes` is the download's size once the manifest was read. */
-  | { readonly state: 'downloadable'; readonly bytes?: number }
+  /**
+   * What is missing can be downloaded; `bytes` is the download's size once the manifest was read, and `pluginOnly` says
+   * that the build is there and lacks only the plugin.
+   */
+  | { readonly state: 'downloadable'; readonly bytes?: number; readonly pluginOnly?: true }
   /** A source checkout's build lacks the plugin compiled from this source. */
   | { readonly state: 'failed'; readonly message: string }
   /** No build is published. */
@@ -165,13 +203,33 @@ export function systemTar(commands: CommandHost, tar: string, timeoutMs: number)
 }
 
 /**
- * Find the bytes free on a folder's disk.
- * @param folder - absolute folder that exists.
- * @returns the bytes that the user may still write.
+ * The JXA program that prints the bytes that a folder's volume has for a file that the user asked for, as Finder counts
+ * them: what is free and what macOS deletes to make room, such as caches and the local copies of files that iCloud keeps.
  */
-export async function freeBytes(folder: string): Promise<number> {
-  const { bavail, bsize } = await statfs(folder)
-  return bavail * bsize
+const IMPORTANT_CAPACITY = `function run([path]) {
+  ObjC.import('Foundation')
+  const key = $.NSURLVolumeAvailableCapacityForImportantUsageKey
+  const values = $.NSURL.fileURLWithPath(path).resourceValuesForKeysError($.NSArray.arrayWithObject(key), $())
+  const value = values.isNil() ? values : values.objectForKey(key)
+  return value.isNil() ? '' : ObjC.unwrap(value.stringValue)
+}`
+
+/**
+ * The free space of a Host process: the disk's free bytes as `statfs` reports them, or more where macOS's `osascript`
+ * reads that macOS frees space to make room for a download, which `statfs` leaves out.
+ * @param commands - runs `osascript`.
+ * @param osascript - absolute path of macOS's `osascript`.
+ * @param timeoutMs - deadline of the reading, in milliseconds.
+ * @returns the freeBytes operation of {@link OwnBuildOptions}.
+ */
+export function systemFreeBytes(commands: CommandHost, osascript: string, timeoutMs: number): OwnBuildOptions['freeBytes'] {
+  return async (folder, signal) => {
+    const { bavail, bsize } = await statfs(folder)
+    const result = await runCommand(commands, { argv: [osascript, '-l', 'JavaScript', '-e', IMPORTANT_CAPACITY, folder], cwd: folder, timeoutMs, signal })
+    const capacity = result.exitCode === 0 && !result.timedOut ? Number(result.stdout.trim()) : 0
+    // A reading that failed counts for nothing; one that says less than what is free does not take the free bytes away.
+    return Math.max(bavail * bsize, Number.isSafeInteger(capacity) ? capacity : 0)
+  }
 }
 
 /** Say a size in whole gigabytes, rounded up. */
@@ -257,8 +315,9 @@ export class OwnBuildInstaller {
     }
     if (manifestUrl === '') return { state: 'unavailable' }
     const { artifact } = this
-    if (artifact === undefined) return { state: 'downloadable' }
-    return { state: 'downloadable', bytes: (hasBuild ? 0 : artifact.parts.reduce((sum, part) => sum + part.bytes, 0)) + artifact.plugin.bytes }
+    const only = hasBuild ? { pluginOnly: true } as const : {}
+    if (artifact === undefined) return { state: 'downloadable', ...only }
+    return { state: 'downloadable', ...only, bytes: (hasBuild ? 0 : artifact.parts.reduce((sum, part) => sum + part.bytes, 0)) + artifact.plugin.bytes }
   }
 
   /**
@@ -279,10 +338,13 @@ export class OwnBuildInstaller {
    * @param source - the 16 digits that name the plugin's source.
    * @param progress - told how the installation goes.
    * @param signal - cancellation.
+   * @param build - whether the user accepted Epic's license for a download of the build itself; without it, only the plugin
+   *   of a build that is there downloads.
    * @throws {UnrealError} `UNREAL_UNAVAILABLE` when the manifest is damaged, lists no build for this computer, another
-   *   version, or a plugin from another source, when the disk lacks space, and when a download or an archive fails.
+   *   version, or a plugin from another source, when the disk lacks space, when a download or an archive fails, and
+   *   without `build` when the build is not there.
    */
-  async install(source: string, progress: (progress: OwnBuildProgress) => void, signal: AbortSignal): Promise<void> {
+  async install(source: string, progress: (progress: OwnBuildProgress) => void, signal: AbortSignal, build = true): Promise<void> {
     const { root, version, download, unpack } = this.options
     const artifact = await this.load(signal)
     if (artifact.plugin.source !== source) {
@@ -292,12 +354,17 @@ export class OwnBuildInstaller {
     const folder = join(root, version)
     const pluginFolder = `${PLUGIN_FOLDER}${source}`
     const hasBuild = await exists(join(folder, RUNTIME_FILE), 'file')
+    if (!hasBuild && !build) {
+      throw unavailable('Unreal Engine is no longer installed. Before WASD Engine installs it again, the user accepts Epic\'s license for it in Settings › General, under Game engines.')
+    }
     const parts = hasBuild ? [] : artifact.parts
     const files = [...parts, artifact.plugin]
     // The installation's own names of its downloads, and the folder that it unpacks them into.
-    const held = join(root, `.download-${randomUUID()}`)
+    const held = join(root, `.download-${ownName()}`)
     const heldFile = (file: DownloadEntry): string => join(held, file.sha256)
-    const staging = join(root, `.staging-${randomUUID()}`)
+    const staging = join(root, `.staging-${ownName()}`)
+    // What an installation that was cut off left, such as when the app ended while it unpacked, takes no space from this one.
+    await removeCutOff(root)
     await mkdir(held)
     try {
       const missing: DownloadEntry[] = []
@@ -305,7 +372,7 @@ export class OwnBuildInstaller {
         if (!await hold(downloaded(root, file), heldFile(file), file.bytes)) missing.push(file)
       }
       const total = missing.reduce((sum, file) => sum + file.bytes, 0)
-      await this.checkSpace(total + (hasBuild ? 0 : artifact.bytes))
+      await this.checkSpace(total + (hasBuild ? 0 : artifact.bytes), signal)
       let done = 0
       progress({ phase: 'downloading', receivedBytes: 0, totalBytes: total })
       for (const file of missing) {
@@ -342,8 +409,10 @@ export class OwnBuildInstaller {
       const other = join(folder, name)
       if (name.startsWith(PLUGIN_FOLDER) && name !== pluginFolder && await isUnused(other)) await removeUnneeded(other)
     }
-    // Installations that run meanwhile unpack names of their own for these downloads; a newer build stays for another copy of the app.
-    await removeOldDownloads(download, root, name => Promise.resolve(name.startsWith('.part-') || (!name.startsWith('.') && isOlderVersion(name, version))))
+    // Installations that run meanwhile unpack names of their own for these downloads. A newer build stays for another copy
+    // of the app, and an older one until no copy of the app used it for a day, since each run marks its build as used.
+    await removeOldDownloads(download, root, async name => name.startsWith('.part-')
+      || (!name.startsWith('.') && isOlderVersion(name, version) && await isUnused(join(root, name))))
   }
 
   /** Read the manifest once, and the artifact of this computer from it. */
@@ -374,7 +443,7 @@ export class OwnBuildInstaller {
   /** Download one file under the name of its content, and under `held`, the installation's own name for it. */
   private async fetch(file: DownloadEntry, held: string, received: (bytes: number) => void, signal: AbortSignal): Promise<void> {
     const { root, download } = this.options
-    const partial = join(root, `.download-${randomUUID()}`)
+    const partial = join(root, `.download-${ownName()}`)
     const request: CheckedRequest & { readonly bytes: number } = {
       what: 'Unreal Engine', url: file.url, sha256: file.sha256, bytes: file.bytes, failed: unavailable, damaged: unavailable,
     }
@@ -387,9 +456,9 @@ export class OwnBuildInstaller {
     }
   }
 
-  private async checkSpace(needed: number): Promise<void> {
+  private async checkSpace(needed: number, signal: AbortSignal): Promise<void> {
     const { root, freeBytes: free } = this.options
-    const have = await free(root)
+    const have = await free(root, signal)
     if (have >= needed + SPARE_BYTES) return
     throw unavailable(`Installing Unreal Engine needs ${gigabytes(needed + SPARE_BYTES)} GB free on the disk of ${root}, which has ${gigabytes(have)} GB free. `
       + 'Free up space, then try again.')
@@ -419,6 +488,29 @@ export class OwnBuildInstaller {
         developerDirs: { Libraries: standIn('Libraries'), Source: standIn('Source') },
       },
     }
+  }
+}
+
+/** A name of an installation's own for a download or a folder, which tells the process that installs. */
+function ownName(): string {
+  return `pid${process.pid}-${randomUUID()}`
+}
+
+/** Delete the downloads and the folders of installations whose process ended before they did. */
+async function removeCutOff(root: string): Promise<void> {
+  for (const { name } of await listFolder(root)) {
+    const pid = /^\.(?:download|staging)-pid(\d+)-/u.exec(name)?.[1]
+    if (pid !== undefined && !isRunning(Number(pid))) await removeUnneeded(join(root, name))
+  }
+}
+
+/** Whether a process runs with this id, also one of another user. */
+function isRunning(pid: number): boolean {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (error) {
+    return !isNodeErrno(error, 'ESRCH')
   }
 }
 

@@ -127,9 +127,13 @@ export interface LaunchPageState {
   /** Read the page again. */
   readonly read: () => void
   /**
-   * Show a page that an operation returned, in place of any read under way.
+   * Show a page that an operation returned, in place of a read under way that began at the revision of the render whose
+   * `show` the operation called, or before, since such a read may tell of the page as it was before the operation. A
+   * read that began at a later revision, as after the change that the operation made, goes on, since it tells of the
+   * page as it is after the operation. The page counts as read at the latest revision.
    * @param view - the page.
-   * @param reread - read the page again after showing it, for a page that lacks what the operation could not read.
+   * @param reread - read the page again after showing it, for a page that lacks what the operation could not read,
+   * unless a later read is under way.
    */
   readonly show: (view: WasdLaunchPageView, reread?: boolean) => void
 }
@@ -181,20 +185,31 @@ export function useLaunchPage(props: Pick<LaunchTabProps, 'readPage' | 'useRevis
   const revision = useRevision(value => value)
   const [loaded, setLoaded] = useState<LoadedPage>({ state: 'loading' })
   const [reading, setReading] = useState(false)
+  // The read whose answer applies; a later read or a page that an operation returned replaces it.
   const latest = useRef(0)
+  // The revision at which the read under way began.
+  const readAt = useRef<number>(undefined)
+  // The latest revision, for reads and pages of operations that began at an earlier one.
+  const current = useRef(revision)
   const playing = useRef(false)
   const read = useCallback(() => {
     const seq = ++latest.current
+    const at = current.current
+    readAt.current = at
     setReading(true)
     void readPage(folder).then((answer) => {
       if (seq !== latest.current) return
+      readAt.current = undefined
       setReading(false)
-      const page: LoadedPage = 'view' in answer ? { state: 'ready', view: answer.view, revision } : { state: 'failed', message: answer.error }
+      const page: LoadedPage = 'view' in answer ? { state: 'ready', view: answer.view, revision: at } : { state: 'failed', message: answer.error }
       const plays = playing.current
-      setLoaded(shown => isCutOff(page) && shown.state === 'ready' && (plays || shown.revision === revision) ? keptPage(shown, page) : page)
+      setLoaded(shown => isCutOff(page) && shown.state === 'ready' && (plays || shown.revision === at) ? keptPage(shown, page) : page)
     })
-  }, [folder, readPage, revision])
-  useEffect(() => { if (visible) read() }, [read, visible])
+  }, [folder, readPage])
+  useEffect(() => {
+    current.current = revision
+    if (visible) read()
+  }, [read, revision, visible])
   // Every answer sets `loaded` anew, also one that leaves the page in place, so the next read follows it.
   useEffect(() => {
     if (!visible || !isScanning(loaded)) return
@@ -203,16 +218,20 @@ export function useLaunchPage(props: Pick<LaunchTabProps, 'readPage' | 'useRevis
   }, [loaded, read, visible])
   useEffect(() => () => { latest.current += 1 }, [])
   const show = useCallback((view: WasdLaunchPageView, reread = false) => {
-    latest.current += 1
-    setReading(false)
-    setLoaded({ state: 'ready', view, revision })
-    if (reread) read()
+    const later = readAt.current !== undefined && readAt.current > revision
+    if (!later) {
+      latest.current += 1
+      readAt.current = undefined
+      setReading(false)
+    }
+    setLoaded({ state: 'ready', view, revision: current.current })
+    if (reread && !later) read()
   }, [read, revision])
   return { loaded, reading, playing, read, show }
 }
 
 /**
- * The date of an instant the site wrote, as the user's language writes it.
+ * The date of an instant the site wrote, as the user's language writes it and the site counts days, in UTC.
  * @param at - an ISO 8601 instant.
  * @param t - copy, whose `launch.locale` is the language.
  * @returns the date, or undefined for text that names no instant.
@@ -220,7 +239,8 @@ export function useLaunchPage(props: Pick<LaunchTabProps, 'readPage' | 'useRevis
 export function dateText(at: string, t: Translate): string | undefined {
   const time = Date.parse(at)
   if (Number.isNaN(time)) return undefined
-  return new Intl.DateTimeFormat(t('launch.locale'), { dateStyle: 'medium' }).format(time)
+  // The site writes the day of an instant in UTC, so a release made in an evening west of Greenwich shows the same day.
+  return new Intl.DateTimeFormat(t('launch.locale'), { dateStyle: 'medium', timeZone: 'UTC' }).format(time)
 }
 
 /**

@@ -13,13 +13,13 @@ import type { UnrealEditors } from './editor.ts'
 import { argumentError } from './errors.ts'
 import { gameFailure, playedGame, startGame, unrealGame, type GameRuns } from './game.ts'
 import type { ReadyUnreal } from './installation.ts'
-import { checkGameArgs } from './launch.ts'
+import { checkGameArgs, checkPictureSize } from './launch.ts'
 import { runEngineName } from './own-build.ts'
 import { attachShots, imageBlocks, takeShot, type AttachedImage, type PictureSurface } from './pictures.ts'
 import {
   checkSteps, describeWait, passTime, pictureSize, playSteps, STEP_RESULT_SCHEMA, STEP_SCHEMA, WAITED_SCHEMA, type StepResult, type Waited,
 } from './play.ts'
-import { checkMap, projectMaps, readProject, type UnrealProject } from './project.ts'
+import { checkMap, localPath, projectMaps, readProject, type UnrealProject } from './project.ts'
 import { clip, formatGameIssues, GAME_ISSUES_SCHEMA, takeIssues } from './report.ts'
 import { createProject, TEMPLATES, type TemplateName } from './templates.ts'
 
@@ -221,7 +221,7 @@ export function gameTools(host: UnrealHost, surface: PictureSurface): ToolDefini
         ].join(' ')),
       },
       async execute(args, exec) {
-        const folder = resolve(await host.folder(agentOf(exec), exec.signal), args.project ?? '.')
+        const folder = resolve(await host.folder(agentOf(exec), exec.signal), localPath(args.project ?? '.', 'project'))
         const { engine } = await host.require(exec.signal)
         const { name, template, variant, cpp = false } = args
         const file = await createProject(engine, { name, template, variant, cpp, folder }, exec.signal)
@@ -237,7 +237,7 @@ export function gameTools(host: UnrealHost, surface: PictureSurface): ToolDefini
       parameters: {
         project: PROJECT,
         map: { type: 'string', description: 'Map to open instead of the project\'s default, such as /Game/Maps/Level1.' },
-        width: { type: 'integer', description: 'Width of the game\'s picture in pixels; give height too. Default: 1280.' },
+        width: { type: 'integer', description: 'Width of the game\'s picture in pixels, at most 7680x4320 together; give height too. Default: 1280.' },
         height: { type: 'integer', description: 'Height of the picture. Default: 720.' },
         muted: { type: 'boolean', description: 'Run without sound. Default: usually true; false lets the user hear the game.' },
         args: { type: 'array', items: { type: 'string' }, description: 'Command-line options for the game, such as -ExecCmds=stat fps.' },
@@ -271,7 +271,7 @@ export function gameTools(host: UnrealHost, surface: PictureSurface): ToolDefini
       },
       async execute(args, exec) {
         const { wait = 0, width, height } = args
-        if ((width === undefined) !== (height === undefined)) throw argumentError('Give width and height together.')
+        checkPictureSize(width, height)
         if (!(wait >= 0 && wait <= PLAY_SECONDS.fallback)) throw argumentError(`wait must be from 0 to ${PLAY_SECONDS.fallback} seconds.`)
         checkGameArgs(args.args ?? [])
         const map = args.map === undefined ? undefined : checkMap(args.map)
@@ -444,9 +444,11 @@ export function gameTools(host: UnrealHost, surface: PictureSurface): ToolDefini
       },
       async execute(args, exec) {
         const agent = agentOf(exec)
+        // A project that cannot be found fails before anything stops.
+        const project = args.editor === true ? await host.project(agent, args.project, exec.signal) : undefined
         const game = unrealGame(host.runs.session(agent))?.terminal === false
         if (game) await host.runs.stopGame(agent)
-        const editor = args.editor === true && await host.editors.stop((await host.project(agent, args.project, exec.signal)).file)
+        const editor = project !== undefined && await host.editors.stop(project.file)
         return { game, editor }
       },
     }),
