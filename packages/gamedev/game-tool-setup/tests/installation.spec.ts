@@ -82,6 +82,22 @@ describe('Installation', () => {
     await expect(again).resolves.toEqual({ state: 'ready' })
   })
 
+  it('fails an installation whose steps throw before they return a promise, and installs again on the next call', async () => {
+    let attempts = 0
+    const installation = new Installation({
+      look: () => Promise.resolve(attempts === 2 ? 'ready' : 'missing'),
+      install: () => {
+        attempts += 1
+        if (attempts === 1) throw new Error('The folder is not writable.')
+        return Promise.resolve()
+      },
+    })
+    await expect(installation.install(live)).resolves.toEqual({ state: 'failed', message: 'The folder is not writable.', receivedBytes: 0 })
+    await expect(installation.view(live)).resolves.toEqual({ state: 'failed', message: 'The folder is not writable.', receivedBytes: 0 })
+    await expect(installation.install(live)).resolves.toEqual({ state: 'ready' })
+    expect(attempts).toBe(2)
+  })
+
   it('fails an installation that ended without putting the thing in its place', async () => {
     const installation = new Installation({ look: () => Promise.resolve('missing'), install: () => Promise.resolve() })
     await expect(installation.install(live)).resolves.toEqual({

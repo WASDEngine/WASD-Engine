@@ -12,8 +12,9 @@ import { join } from 'node:path'
 import { text } from 'node:stream/consumers'
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import {
-  download, DOWNLOAD_STALL_MS, downloadFile, downloadKept, downloadManifest, isDownloadUrl, isOlderVersion, nodeDownloadHost,
-  removeAbandonedParts, removeOldDownloads, removeUnneeded, renameHeld, type DownloadHost, type Transfer,
+  download, DOWNLOAD_STALL_MS, downloadFile, downloadKept, downloadManifest, isDownloadUrl, isOlderVersion, isUnused,
+  keepMarkedUsed, markUsed, nodeDownloadHost, removeAbandonedParts, removeOldDownloads, removeUnneeded, renameHeld,
+  type DownloadHost, type Transfer,
 } from '../src/download.ts'
 
 class FetchError extends Error {}
@@ -102,11 +103,12 @@ describe('download', () => {
   it('passes the answer, its bytes, and the request headers', async () => {
     const server = host(answer('whole', 206))
     expect(await download(server, request, live, async transfer => `${transfer.response.status} ${await read(transfer)}`)).toBe('206 whole')
-    expect(server.seen).toEqual([{ headers: { range: 'bytes=0-9' } }])
+    // The file as it is: the HTTP client decodes a compressed answer, whose bytes then differ from its length.
+    expect(server.seen).toEqual([{ headers: { 'accept-encoding': 'identity', range: 'bytes=0-9' } }])
     expect(server.waits).toEqual([])
     const plain = host(answer('whole'))
     expect(await download(plain, { what: 'the file', url: URL_, failed: request.failed }, live, read)).toBe('whole')
-    expect(plain.seen).toEqual([{ headers: {} }])
+    expect(plain.seen).toEqual([{ headers: { 'accept-encoding': 'identity' } }])
   })
 
   it.each<[string, DownloadHost['fetch']]>([
@@ -242,6 +244,21 @@ describe('downloadManifest', () => {
     expect(await downloadManifest(host(answer(manifest)), { ...checked(''), sha256: '' }, live)).toEqual({ format: 1 })
   })
 
+  it('refuses a manifest of more than a megabyte without reading the rest', async () => {
+    const pulls = { count: 0 }
+    const endless = (): Promise<Response> => Promise.resolve(new Response(new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulls.count += 1
+        controller.enqueue(new Uint8Array(256 * 1024).fill(0x20))
+      },
+    }, { highWaterMark: 0 })))
+    await expect(downloadManifest(host(endless), { ...checked(''), sha256: '' }, live))
+      .rejects.toThrow(new DamageError(`The file ${URL_} is larger than the 1048576 bytes that a manifest may have.`))
+    expect(pulls.count).toBeLessThan(8)
+    const whole = ' '.repeat(1024 * 1024 - 2)
+    expect(await downloadManifest(host(answer(`${whole}{}`)), { ...checked(''), sha256: '' }, live)).toEqual({})
+  })
+
   it('refuses another manifest than the pinned one, and one that is no JSON', async () => {
     const other = downloadManifest(host(answer('{}')), checked('{"format":1}'), live)
     await expect(other).rejects.toThrow(new DamageError(`The file ${URL_} has SHA-256 ${sha256('{}')}, not the pinned ${sha256('{"format":1}')}.`))
@@ -332,6 +349,15 @@ describe('downloadKept', () => {
       .catch((error: unknown) => error)
     return { outcome, received, ranges: server.seen.map(({ headers }) => (headers as { range?: string }).range), waits: server.waits }
   }
+
+  it('goes on after an answer that the server compressed and that ended before the file, whose length counts other bytes', async () => {
+    const { file } = await target()
+    const compressed: DownloadHost['fetch'] = () => Promise.resolve(new Response('whole', {
+      headers: { 'content-encoding': 'gzip', 'content-length': '3' },
+    }))
+    expect(await fetched(file, [compressed, rest(5)])).toEqual({ outcome: undefined, received: [0, 5, 5, 10], ranges: [undefined, 'bytes=5-'], waits: [1000] })
+    expect(await readFile(file, 'utf8')).toBe(WHOLE)
+  })
 
   it('saves the file under its name once it is complete', async () => {
     const { folder, file } = await target()
@@ -570,6 +596,44 @@ describe('removeOldDownloads', () => {
       return Promise.resolve(name !== '1.2')
     })
     expect((await readdir(root)).sort()).toEqual(['.download-new', '.staging-new', '1.1', '1.2', '1.3'])
+  })
+})
+
+describe('markUsed and isUnused', () => {
+  it('marks a folder as used, which no Host then counts as unused for a day', async () => {
+    const folder = await temporaryFolder()
+    const plugin = join(folder, 'plugin')
+    await mkdir(plugin)
+    const before = new Date(Date.now() - 25 * 60 * 60 * 1000)
+    await utimes(plugin, before, before)
+    expect(await isUnused(plugin)).toBe(true)
+    await markUsed(plugin)
+    expect(await isUnused(plugin)).toBe(false)
+    // Another Host deleted it meanwhile.
+    await markUsed(join(folder, 'gone'))
+    expect(await isUnused(join(folder, 'gone'))).toBe(false)
+    await expect(isUnused(`/${'x'.repeat(5000)}`)).rejects.toMatchObject({ code: 'ENAMETOOLONG' })
+  })
+
+  it('keeps a folder marked as used every hour until the signal aborts, and marks none for an aborted signal', async () => {
+    const folder = await temporaryFolder()
+    const twoDaysAgo = new Date(Date.now() - 48 * 60 * 60 * 1000)
+    const recent = async (): Promise<boolean> => !await isUnused(folder)
+    await utimes(folder, twoDaysAgo, twoDaysAgo)
+    await keepMarkedUsed(() => folder, AbortSignal.abort())
+    expect(await recent()).toBe(false)
+    const stop = new AbortController()
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    await keepMarkedUsed(() => folder, stop.signal)
+    expect(await recent()).toBe(true)
+    await utimes(folder, twoDaysAgo, twoDaysAgo)
+    vi.advanceTimersByTime(60 * 60 * 1000)
+    await vi.waitFor(async () => { expect(await recent()).toBe(true) })
+    stop.abort()
+    await utimes(folder, twoDaysAgo, twoDaysAgo)
+    vi.advanceTimersByTime(2 * 60 * 60 * 1000)
+    await new Promise(resolve => setTimeout(resolve, 50))
+    expect(await recent()).toBe(false)
   })
 })
 

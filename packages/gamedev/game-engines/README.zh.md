@@ -109,7 +109,7 @@ Unreal Engine 卡片显示 Epic 的黑色 Unreal Engine 图标，即 Epic [Brand
 
 ### 从未询问过的引导
 
-如果引导在加入这一步之前就已结束，或因用户已配置 API Key 而从未显示，该安装就没有选择。它的游戏都是 Godot 游戏，因此窗口读到两个条目的设置后会把 Godot 保存为它的选择，Godot 随即安装，不再询问。用户同时做出的选择会保留：窗口的写入带有它所读设置的修订号，用户的选择保存后，Host 会拒绝这次写入。
+如果引导在加入这一步之前就已结束，或因用户已配置 API Key 而从未显示，该安装就没有选择。它的游戏都是 Godot 游戏，因此窗口读到两个条目的设置后会把 Godot 保存为它的选择，Godot 随即安装，不再询问。用户同时做出的选择会保留：窗口的写入带有它所读设置的修订号，用户的选择保存后，Host 会拒绝这次写入。被拒绝后，窗口会重新读取设置；只要其中仍没有选择，它就再试一次，总共最多三次，并记录每次拒绝。连接丢失的写入会被记录，并在设置变化时（例如窗口重新读取设置时）再试。
 
 ### 注册引擎
 
@@ -131,7 +131,7 @@ Unreal Engine 卡片显示 Epic 的黑色 Unreal Engine 图标，即 Epic [Brand
 |---|---|
 | `gameEngines/follow` | 以流的形式发送选择和每个引擎的视图：先发送当前的，之后每次改变时再发送 |
 | `gameEngines/choose` | 把一个或两个引擎保存为选择。空的选择以 `gateway/bad-request` 拒绝；Host 没有 Settings 服务，或插件没有 profile 条目时，以 `game-engines/settings-unavailable` 失败 |
-| `gameEngines/pickForProject` | 保存项目的游戏所用的引擎，并把它加入选择。不是绝对路径时以 `gateway/bad-request` 拒绝；需要改变选择时，会像 `gameEngines/choose` 那样失败；LiveShare 观看者不能调用它 |
+| `gameEngines/pickForProject` | 保存项目的游戏所用的引擎，并把它加入选择。不是绝对路径时以 `gateway/bad-request` 拒绝；需要改变选择时，会像 `gameEngines/choose` 那样失败，此时项目保留它之前的选择；LiveShare 观看者不能调用它 |
 | `gameEngines/installEngine` | 安装一个引擎，或加入它正在进行的安装，并在其结束后返回它的视图。没有插件提供的引擎以 `gateway/bad-request` 拒绝 |
 | `gameEngines/acceptTerms` | 记录用户接受了一个由 WASD Engine 自己安装的引擎的许可条款，然后像 `installEngine` 那样安装它。没有许可条款可接受的引擎，以及不是当前版本的许可条款，以 `gateway/bad-request` 拒绝；LiveShare 观看者不能调用它 |
 
@@ -145,7 +145,7 @@ Unreal Engine 卡片显示 Epic 的黑色 Unreal Engine 图标，即 Epic [Brand
 
 选择保存在 `engines` 中，它是该行配置的 volatile 字段。`choose` 通过 Settings 服务写入它，随后 Loader 在正在运行的插件中更新它，插件便通知它的跟随者、发出 `game-engines/changed`，并安装缺失的所选引擎。在 profile patch 中手工更改时过程相同。插件停止时，它的跟随流和它对安装的等待随之结束；安装本身属于引擎的插件。
 
-对于新项目，插件监听 `workspace/game-project-created`，Workspace 控制器派发该事件时带有请求中的引擎，插件像 `gameEngines/pickForProject` 那样保存它；插件不认识的引擎会使监听器失败，Host 把它记录到日志，并保留项目。插件还回答 `game-mcp/project-engine`，游戏 MCP 服务器通过它把项目的引擎告诉窗口。
+对于新项目，插件监听 `workspace/game-project-created`，Workspace 控制器派发该事件时带有请求中的引擎，插件像 `gameEngines/pickForProject` 那样保存它；插件不认识的引擎或无法保存的选择会使监听器失败：Host 保留项目，「创建游戏项目」告诉用户该项目缺少部分设置及其原因。插件还回答 `game-mcp/project-engine`，游戏 MCP 服务器通过它把项目的引擎告诉窗口。
 
 浏览器部分挂载 `gameEngines` Remote，并在 Peer 可以调用 `gameEngines/follow` 期间注册引导步骤、设置行和两个对话框的卡片。它们都读取同一个 model。窗口启动时，它读取一次引擎，使对话框一打开就带有卡片；此后它只在其中之一显示时才跟随 Host。用户的选择立即显示，并按先后顺序保存，为项目做出的选择也包括在内；在 Host 的视图包含该选择之前，model 一直显示它；Host 拒绝时，model 恢复显示 Host 的选择，并给出一条消息。Host 拒绝用户接受许可条款时，它的视图不说明原因，因此 model 保存该原因，直到用户再次接受或引擎开始安装。浏览器部分还回答「创建游戏项目」对话框的 `workspace/game-project-engine` 事件，给出用户选中引擎之前其卡片显示为选中的引擎。
 

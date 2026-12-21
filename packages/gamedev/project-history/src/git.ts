@@ -82,6 +82,15 @@ const STDERR_MAX_BYTES = 64 * 1024
 /** How often the process group of a command that was ended gets the signal again while any of its processes is left. */
 const GROUP_SIGNAL_INTERVAL_MS = 100
 
+/** Milliseconds after a command was ended from which its process group gets SIGKILL instead of SIGTERM. */
+const GROUP_KILL_AFTER_MS = 1_000
+
+/**
+ * Milliseconds after a command was ended after which its process group gets no further signal and the command fails
+ * also while a program it started keeps its output open.
+ */
+const END_WAIT_MS = 5_000
+
 /**
  * Every command maps pack files into memory 32 MiB at a time and at most 256 MiB at once, as Git does on 32-bit
  * platforms, so packing or compacting a store of many gigabytes keeps the process that small.
@@ -172,10 +181,19 @@ export class StoreGit {
       let stdoutBytes = 0
       let stderr = ''
       let failure: GitCommandError | undefined
+      let abandon: NodeJS.Timeout | undefined
       const stop = (error: GitCommandError): void => {
         if (failure !== undefined) return
         failure = error
         endCommand(child)
+        // A program that no signal reaches, such as one that Windows started while taskkill ended the others, would keep
+        // the command from closing for as long as it runs.
+        abandon = setTimeout(() => {
+          for (const signal of signals) signal.removeEventListener('abort', onAbort)
+          for (const stream of [child.stdin, child.stdout, child.stderr]) stream.destroy()
+          void Promise.resolve(consumed).then(() => { fail(error) })
+        }, END_WAIT_MS)
+        abandon.unref()
       }
       const onAbort = (): void => {
         const message = timeout.aborted ? `ran longer than ${String(this.limits.timeoutMs)} ms` : 'was cancelled'
@@ -214,6 +232,7 @@ export class StoreGit {
         stop(new GitCommandError(`git could not start: ${error.message}`, null, stderr, { cause: error }))
       })
       child.once('close', (code) => {
+        clearTimeout(abandon)
         for (const signal of signals) signal.removeEventListener('abort', onAbort)
         void Promise.resolve(consumed).then(() => {
           if (failure !== undefined) {
@@ -234,10 +253,13 @@ export class StoreGit {
 
 /**
  * End a command and the processes it started, which would otherwise run on and keep the command's output open: `git gc`
- * starts others, and on Windows the `git.exe` of an installation starts the real one. A Git that a signal ends removes
- * its temporary files and locks; on Windows it leaves them. On POSIX the group gets the signal again until none of its
- * processes is left: one that outlives the signal would keep the output open, and on macOS so would one that a process of
- * the group was starting as the signal came, which misses it.
+ * starts others, and on Windows the `git.exe` of an installation starts the real one. A Git that SIGTERM ends removes its
+ * temporary files and locks; SIGKILL and Windows leave them. On POSIX the group gets the signal again every
+ * {@link GROUP_SIGNAL_INTERVAL_MS} until none of its processes is left: one that outlives the signal would keep the
+ * output open, and on macOS so would one that a process of the group was starting as the signal came, which misses it.
+ * From {@link GROUP_KILL_AFTER_MS} the signal is SIGKILL, which a process cannot ignore, and after {@link END_WAIT_MS} the
+ * signals stop. The group's ID stays its own while any of its processes runs, and the signals stop at the first that
+ * finds none left.
  * @param child - the command, which leads its own process group on POSIX.
  */
 function endCommand(child: ChildProcess): void {
@@ -253,16 +275,19 @@ function endCommand(child: ChildProcess): void {
     return
   }
   /* v8 ignore stop */
+  const ended = performance.now()
   const signal = (): boolean => {
     try {
-      return process.kill(-pid)
+      return process.kill(-pid, performance.now() - ended < GROUP_KILL_AFTER_MS ? 'SIGTERM' : 'SIGKILL')
     } catch (_ended) {
       // ESRCH, or on macOS EPERM: every process of the group ended already.
       return false
     }
   }
-  signal()
-  const again = setInterval(() => { if (!signal()) clearInterval(again) }, GROUP_SIGNAL_INTERVAL_MS)
+  if (!signal()) return
+  const again = setInterval(() => {
+    if (!signal() || performance.now() - ended >= END_WAIT_MS) clearInterval(again)
+  }, GROUP_SIGNAL_INTERVAL_MS)
   again.unref()
 }
 

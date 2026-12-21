@@ -27,7 +27,7 @@ kind: "package-reference"
 
 在运行游戏或导出桌面版、移动版或网页版之前，宿主发出 `godot/prepare-project` 事件，传入解析后的项目文件夹和取消信号并等待处理完成。[游戏扩展插件](../game-addons/README.zh.md) 据此在新项目中安装一次 WASD Look。渲染指南建议新 3D 游戏使用桌面 Forward+，保留已有项目的渲染器。
 
-当 agent 需要通过运行和游玩来测试 Godot 游戏，或用户需要在对话旁观看或游玩该游戏时，选用本插件。插件为 Session 的项目启动自己的 Godot 进程，从不连接用户已打开的 Godot 编辑器。加载插件会注册其 Remote 和帧路由，并[在用户用 Godot 制作游戏时](#choice-of-engines)注册其工具和提示词部分。在游戏或脚本检查开始之前，不会启动任何 Godot 进程；只有在用户选择了 Godot 或从“游戏”标签页安装它之后，才会下载 Godot。
+当 agent 需要通过运行和游玩来测试 Godot 游戏，或用户需要在对话旁观看或游玩该游戏时，选用本插件。插件为 Session 的项目启动自己的 Godot 进程，从不连接用户已打开的 Godot 编辑器。加载插件会注册其 Remote 和帧路由，并[在用户用 Godot 制作游戏时](#choice-of-engines)注册其工具和提示词部分。在游戏或脚本检查开始之前，不会启动任何 Godot 进程；只有在用户选择了 Godot、从“游戏”标签页安装它，或在用户选择引擎之前 agent 的调用需要它时，才会下载 Godot。
 
 ### 默认组合
 
@@ -49,7 +49,7 @@ fork 的 patch 文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasde
 
 - **工具** — 在选择中包含 Godot 时、用户做出选择之前，以及没有该插件的宿主中，`godot_*` 工具、系统提示词的 `godot` 部分和 WASD Engine 的 MCP 服务器的 Godot 工具都存在。选择改变时，它们随即加入或撤下，无需重启；正在运行的游戏继续运行。
 - **安装** — 本插件向该插件注册 Godot 如何安装。用户选择 Godot 时，该插件开始[安装](#managed-runtime)；Godot 缺失或其安装失败时，在宿主启动或选择下一次改变时再次安装。运行时就位后，[Web 导出模板](#web-export)在后台下载；下载失败时，宿主记录一条警告，由第一次 Web 导出下载它。
-- **等待** — 游戏启动、检查、脚本、导出或[供其他插件使用的导入](#import-for-other-plugins)找不到运行时时，如果用户选择了 Godot 或安装正在进行，就等待安装；安装失败时，它们也失败，并说明原因。
+- **等待** — 游戏启动、检查、脚本、导出或[供其他插件使用的导入](#import-for-other-plugins)找不到运行时时，如果用户选择了 Godot 或尚未选择引擎，就开始安装或加入正在进行的安装；用户从“游戏”标签页开始的安装，它们也会等待；安装失败时，它们也失败，并说明原因。
 
 ### 关闭插件或修改设置
 
@@ -173,7 +173,7 @@ profile patch 按 id 覆盖该行。把下面的条目加入 `$DSH_HOME/profiles
 3. 从产物的 `url`（相对于 manifest URL 解析，必须是 https URL 或指向本机的 http URL）下载归档，并在接收过程中校验其大小和 SHA-256；
 4. 用 `tar` 把归档解压到暂存文件夹：`tar` 在该文件夹中运行，唯一的路径参数是 `../<归档名>`，因为 Windows 的 `tar.exe` 以 ANSI 代码页读取参数，而 ANSI 代码页无法容纳用户配置文件夹路径中的所有字符；确认 runner 与库都在其中；并写入 `runtime.json`，其中还写明归档的 URL；
 5. 在文件锁保护下把暂存文件夹重命名为 `<dataRoot>/runtime/<runtimeVersion>/`，Windows 因其他程序（例如杀毒软件）正在读取新文件而拒绝时，会在约 10 秒内反复尝试；如果另一个宿主进程在此期间已安装该运行时，则保留那一份；
-6. 删除之前的安装所下载的旧版本运行时，以及中断的安装留下的超过一天的文件。更新的版本会保留，以其他方式得到的运行时（例如本地构建）也会保留，在 Windows 上仍有游戏使用的运行时同样保留。
+6. 删除之前的安装所下载、且一天内没有 Host 使用过的旧版本运行时，以及中断的安装留下的超过一天的文件。更新的版本会保留，以其他方式得到的运行时（例如本地构建）也会保留，在 Windows 上仍有游戏使用的运行时同样保留。每个 Host 在插件启动时以及之后每小时把其 `runtimeVersion` 的运行时标记为正在使用，因此共用数据文件夹的多个应用副本（例如已安装的应用和源码检出）会保留彼此的运行时。
 
 无法访问服务器、连接中断、两分钟内没有收到任何内容，或服务器以 HTTP 408、429、500 及以上的状态应答时，下载会在一秒后再进行一次。在 `runtimePlatforms` 未列出的电脑上（例如 Intel Mac），安装不会下载任何内容，“游戏”标签页会说明 Godot 不支持这台电脑。
 
@@ -477,7 +477,7 @@ Godot 的 Blender 场景导入器通过运行编辑器设置所指定的 Blender
 | 路径 | 内容 | 生命周期 |
 |---|---|---|
 | `payload/<hash>/wasd_harness.gd`、`payload/<hash>/wasd_check.gd` | harness 与检查脚本在 Desktop 应用归档之外的副本；`<hash>` 是脚本 SHA-256 的前 16 位十六进制数字 | 脚本不变时复用；旧版本保留 |
-| `runtime/<runtimeVersion>/` | 托管运行时：runner、LibGodot 库和 `runtime.json` | 保留；新的 `runtimeVersion` 会安装在它旁边，随后删除由安装下载的旧版本 |
+| `runtime/<runtimeVersion>/` | 托管运行时：runner、LibGodot 库和 `runtime.json` | 保留；新的 `runtimeVersion` 会安装在它旁边，随后删除由安装下载、且一天内没有 Host 标记为正在使用的旧版本 |
 | `runtime/.download-<id>.tar.gz`、`runtime/.staging-<id>/`、`runtime/.older-<id>/`、`runtime/<runtimeVersion>.lock` | 进行中安装的归档、解压出的文件、正在删除的旧版本和写入锁 | 安装结束时删除；中断的安装（例如应用被强制退出时）留下的内容满一天后，在插件下次启动或下次安装时删除 |
 | `templates/<sha256>.zip`、`templates/<sha256>.exe`、`templates/<sha256>.x86_64`、`templates/<sha256>.apk` | 下载的 Web、macOS、iOS、Windows、Linux 服务器和 Android 导出模板，各自以其固定的 SHA-256 命名 | 保留；新的 SHA-256 会在旁边另行下载 |
 | `android/release.keystore`、`android/release-key.json` | 为每个 Android 构建签名的密钥及其别名和密码，只有用户本人可读 | 保留：删除后下一次 Android 导出会生成新密钥，已安装的应用将无法更新为它的构建 |

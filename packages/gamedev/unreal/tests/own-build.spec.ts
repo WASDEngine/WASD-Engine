@@ -2,14 +2,13 @@
  * WASD Engine's own build of Unreal Engine: what a look finds, and how an installation downloads, checks, unpacks,
  * continues, and cleans up, or refuses before it changes anything.
  */
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdir, readdir, readFile, rename, utimes, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { mkdir, readdir, readFile, rename, statfs, utimes, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import type { DownloadHost } from '@deepseek-ai/dsh-game-mcp/kit'
 import { describe, expect, it } from 'vitest'
-import { freeBytes, OwnBuildInstaller, runEngineName, systemTar, type OwnBuildOptions, type OwnBuildProgress } from '../src/own-build.ts'
+import { OwnBuildInstaller, pluginSourceDigits, runEngineName, systemFreeBytes, systemTar, type OwnBuildOptions, type OwnBuildProgress } from '../src/own-build.ts'
 import { fakeCommands, fakePlatform } from './fake-unreal.ts'
 import { going, scratch, writeFiles } from './scratch.ts'
 
@@ -132,7 +131,12 @@ describe('WASD Engine\'s own build of Unreal Engine', () => {
 
   it('downloads, checks, and unpacks the build and its plugin, then deletes the older build and the downloads', async () => {
     const { own, root, asked } = await installer(published())
-    await writeFiles(root, { '5.9.0-wasd.0/runtime.json': '{}', '5.9.0-wasd.2/runtime.json': '{}', '.part-left': 'left' })
+    await writeFiles(root, {
+      '5.9.0-wasd.0/runtime.json': '{}', '5.8.0-wasd.3/runtime.json': '{}', '5.9.0-wasd.2/runtime.json': '{}', '.part-left': 'left',
+    })
+    // Another copy of the app used one older build within a day.
+    const before = new Date(Date.now() - 25 * 60 * 60 * 1000)
+    await utimes(join(root, '5.9.0-wasd.0'), before, before)
     expect(await own.find(SOURCE)).toEqual({ state: 'downloadable' })
     await own.readManifest(going)
     const total = PARTS.reduce((sum, part) => sum + Buffer.byteLength(part), 0) + Buffer.byteLength(plugin(SOURCE))
@@ -143,8 +147,8 @@ describe('WASD Engine\'s own build of Unreal Engine', () => {
     expect(progress.at(-2)).toEqual({ phase: 'downloading', receivedBytes: total, totalBytes: total })
     expect(progress.at(-1)).toEqual({ phase: 'extracting' })
     expect(await own.find(SOURCE)).toMatchObject({ state: 'installed', plugin: join(root, VERSION, `WasdEngine-${SOURCE}`, 'WasdEngine.uplugin') })
-    // A newer build stays for another copy of the app that uses it.
-    expect(await readdir(root)).toEqual(['5.9.0-wasd.1', '5.9.0-wasd.2'])
+    // A newer build stays for another copy of the app that uses it, and so does an older one that a copy used within a day.
+    expect(await readdir(root)).toEqual(['5.8.0-wasd.3', '5.9.0-wasd.1', '5.9.0-wasd.2'])
     expect(asked.filter(url => url === MANIFEST)).toHaveLength(1)
   })
 
@@ -177,9 +181,11 @@ describe('WASD Engine\'s own build of Unreal Engine', () => {
       platform: fakePlatform('mac', first.folder), own: fakePlatform('mac', first.folder).ownBuild!, version: VERSION, manifestUrl: MANIFEST, manifestSha256: '',
       root: first.root, local: undefined, download, unpack, freeBytes: () => Promise.resolve(1e12),
     })
+    expect(await second.find(OTHER)).toEqual({ state: 'downloadable', pluginOnly: true })
     await second.readManifest(going)
-    expect(await second.find(OTHER)).toEqual({ state: 'downloadable', bytes: Buffer.byteLength(plugin(OTHER)) })
-    await second.install(OTHER, () => undefined, going)
+    expect(await second.find(OTHER)).toEqual({ state: 'downloadable', pluginOnly: true, bytes: Buffer.byteLength(plugin(OTHER)) })
+    // Without the user's acceptance in this run, the plugin downloads, and the build would not.
+    await second.install(OTHER, () => undefined, going, false)
     expect(download.asked).toEqual([MANIFEST, `https://example.test/unreal/plugin-${OTHER}.tar.xz`])
     // Another copy of the app may run the plugin that it used within a day.
     expect((await readdir(join(first.root, VERSION))).filter(name => name.startsWith('WasdEngine-')).sort()).toEqual([`WasdEngine-${THIRD}`, `WasdEngine-${OTHER}`])
@@ -231,6 +237,15 @@ describe('WASD Engine\'s own build of Unreal Engine', () => {
     expect(await readdir(root).catch(() => [])).toEqual([])
   })
 
+  it('downloads no build without the user\'s acceptance in this run', async () => {
+    const { own, root, asked } = await installer(published())
+    await expect(own.install(SOURCE, () => undefined, going, false)).rejects.toMatchObject({
+      code: 'UNREAL_UNAVAILABLE', message: expect.stringContaining('the user accepts Epic\'s license for it in Settings › General') as string,
+    })
+    expect(asked).toEqual([MANIFEST])
+    expect(await readdir(root)).toEqual([])
+  })
+
   it('refuses the plugin of another version of WASD Engine', async () => {
     const { own } = await installer(published({ source: OTHER }))
     await expect(own.install(SOURCE, () => undefined, going)).rejects.toThrow('holds WASD Engine\'s plugin of another version of WASD Engine. Update WASD Engine.')
@@ -245,10 +260,16 @@ describe('WASD Engine\'s own build of Unreal Engine', () => {
     expect((await readdir(root)).filter(name => !name.startsWith('.part-'))).toEqual([])
   })
 
-  it('refuses an installation that the disk has no room for', async () => {
-    const { own } = await installer(published(), { freeBytes: () => Promise.resolve(1.5e9) })
+  it('refuses an installation that the disk has no room for, once it deleted what installations that were cut off left', async () => {
+    const { own, root } = await installer(published(), { freeBytes: () => Promise.resolve(1.5e9) })
+    // The files of an installation whose process ended, and of one that runs.
+    const { pid: ended } = spawnSync(process.execPath, ['-e', ''])
+    const left = [`.staging-pid${ended}-a`, `.download-pid${ended}-b`]
+    const running = [`.staging-pid${process.pid}-c`, '.staging-d']
+    await writeFiles(root, Object.fromEntries([...left, ...running].map(name => [`${name}/file`, 'x'])))
     await expect(own.install(SOURCE, () => undefined, going))
       .rejects.toThrow(/needs 3 GB free on the disk of .*, which has 2 GB free\. Free up space, then try again\./u)
+    expect((await readdir(root)).filter(name => !name.startsWith('.part-')).sort()).toEqual(running.sort())
   })
 
   it('refuses archives that hold another version of the build', async () => {
@@ -286,8 +307,26 @@ describe('WASD Engine\'s own build of Unreal Engine', () => {
     await expect(tar(join(folder, 'missing.tar'), join(folder, 'out'), going)).rejects.toThrow('Unpacking Unreal Engine failed: ')
   })
 
-  it('tells the free bytes of a folder\'s disk', async () => {
-    expect(await freeBytes(tmpdir())).toBeGreaterThan(0)
+  it('tells the free bytes of a folder\'s disk, with the space that macOS makes for a download', async () => {
+    const folder = await scratch()
+    const commands = await fakeCommands(folder)
+    const { bavail, bsize } = await statfs(folder)
+    // A Mac counts the space that it frees on demand, and no more than the disk's size.
+    if (process.platform === 'darwin') {
+      const free = await systemFreeBytes(commands, '/usr/bin/osascript', 60_000)(folder, going)
+      expect(free).toBeGreaterThanOrEqual(bavail * bsize)
+      const { blocks } = await statfs(folder)
+      expect(free).toBeLessThanOrEqual(blocks * bsize)
+    }
+    // A reading that fails leaves the disk's free bytes.
+    const failing = join(folder, 'osascript')
+    await writeFile(failing, '#!/bin/sh\necho 1e30\nexit 1\n', { mode: 0o755 })
+    const silent = join(folder, 'silent')
+    await writeFile(silent, '#!/bin/sh\necho\n', { mode: 0o755 })
+    for (const program of process.platform === 'win32' ? [] : [failing, silent]) {
+      const free = await systemFreeBytes(commands, program, 60_000)(folder, going)
+      expect(Math.abs(free - bavail * bsize)).toBeLessThan(1e9)
+    }
   })
 
   it('names the build as a fork of Unreal Engine, and an installed engine as it reports itself', async () => {
@@ -297,5 +336,27 @@ describe('WASD Engine\'s own build of Unreal Engine', () => {
     expect(runEngineName({ ...engine, own }, 'Unreal Engine 5.9.0'))
       .toBe('Unreal Engine 5.9.0 in WASD Engine\'s own build, a fork of Unreal Engine maintained independently of Epic Games')
     expect(runEngineName(engine, 'Unreal Engine 5.9.0')).toBe('Unreal Engine 5.9.0')
+  })
+})
+
+describe('pluginSourceDigits', () => {
+  it('hashes the files that the app ships, without what packaging leaves out, as wasdengine/unreal/runtime.py does', async () => {
+    const folder = await scratch()
+    // The same files as PLUGIN_FIXTURE in wasdengine/unreal/test_runtime.py, whose digits it expects too.
+    await writeFiles(folder, {
+      'WasdEngine.uplugin': '{}',
+      'Source/WasdEngine/WasdEngine.Build.cs': 'rules',
+      'Source/WasdEngine/Private/A.cpp': 'code',
+      'Source/WasdEngine/Private.h': 'header',
+      'Source/.DS_Store': 'finder',
+      'Source/WasdEngine/._A.h': 'resource fork',
+      'Source/WasdEngine/A.cpp.orig': 'merge',
+      'Source/CVS/Entries': 'cvs',
+      'Source/.git/HEAD': 'git',
+      '.DS_Store': 'finder',
+      'Binaries/Mac/left.dylib': 'compiled in place',
+      'Intermediate/x.o': 'object',
+    })
+    expect(await pluginSourceDigits(folder)).toBe('901af108c701ede4')
   })
 })

@@ -7,7 +7,7 @@
 import type { InstallationSteps } from '@deepseek-ai/dsh-game-tool-setup'
 import type { ArchivePin } from './download.ts'
 import type { GameAddonManager } from './manager.ts'
-import type { GameAddon, GameAddonToolSetup } from './types.ts'
+import type { GameAddon, GameAddonHost, GameAddonToolSetup } from './types.ts'
 
 /** The size of several archives together. */
 function bytesOf(archives: readonly ArchivePin[]): number {
@@ -26,14 +26,18 @@ export function setupAddons(manager: GameAddonManager, tool: GameAddonToolSetup)
 
 /**
  * How the add-ons that belong to a tool of the set-up are found and installed. The add-ons that the user turned off are
- * left out, and the tool is `unsupported` once that is all of them.
+ * left out, and so are those whose host the user builds no games with, such as Godot's animation libraries once the user
+ * chose only Unreal Engine; the tool is `unsupported` once that is all of them.
  * @param manager - the add-on manager, whose own installations share the downloads.
  * @param tool - the tool.
+ * @param hostUsed - whether the user builds games with a host, read at each look: Godot while its tools are offered.
  * @returns the steps, for one installation.
  */
-export function addonSetup(manager: GameAddonManager, tool: GameAddonToolSetup): InstallationSteps {
+export function addonSetup(
+  manager: GameAddonManager, tool: GameAddonToolSetup, hostUsed: (host: GameAddonHost) => boolean,
+): InstallationSteps {
   const addons = setupAddons(manager, tool)
-  const used = (): GameAddon[] => addons.filter(addon => manager.allowed(addon.id))
+  const used = (): GameAddon[] => addons.filter(addon => manager.allowed(addon.id) && hostUsed(addon.host))
   const missing = async (): Promise<ArchivePin[]> => (await Promise.all(used().map(addon => manager.missingArchives(addon)))).flat()
   /** The size of what the last look found missing. */
   let missingBytes = 0

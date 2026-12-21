@@ -108,7 +108,9 @@ describe('the commands that start Unreal', () => {
     ] as const) {
       expect(windowCommand(commands)).toBe(name)
     }
-    for (const commands of ['helpme', 'stat help', 'r.DumpGPU.Explore 0', 'ke * Help']) expect(windowCommand(commands)).toBeUndefined()
+    for (const commands of ['helpme', 'stat help', 'r.DumpGPU.Explore 0', 'ke * Help', 'executor 1']) expect(windowCommand(commands)).toBeUndefined()
+    // Commands that run others, from a file or from the game's settings, which no check sees.
+    for (const [commands, name] of [['EXEC cmds.txt', 'EXEC'], ['stat fps|cheatscript Win', 'cheatscript']] as const) expect(windowCommand(commands)).toBe(name)
   })
 
   it('starts the same game and editor on Windows, with the programs of that system', () => {

@@ -1858,6 +1858,21 @@ describe('desktop main startup', () => {
     expect(harness.openExternal).not.toHaveBeenCalled()
   })
 
+  it('keeps a frame inside the window\'s page, such as a game on the Launch page tab, from opening another application', async () => {
+    await readyForUpdate()
+    const window = harness.windows[0]!
+    const frame = { url: 'steam://run/1', isMainFrame: false, preventDefault: vi.fn() }
+    window.webContents.emit('will-frame-navigate', frame)
+    expect(frame.preventDefault).toHaveBeenCalledOnce()
+    expect(harness.openExternal).not.toHaveBeenCalled()
+    const { session } = await import('electron')
+    const request = vi.mocked(session.defaultSession).setPermissionRequestHandler.mock.calls.at(-1)?.[0]
+    if (request === undefined || request === null) throw new Error('main did not install its permission handler')
+    const granted = vi.fn()
+    request(window.webContents as never, 'openExternal', granted, { isMainFrame: false, requestingUrl: 'https://games.test/1/index.html' })
+    expect(granted).toHaveBeenCalledExactlyOnceWith(false)
+  })
+
   async function readyForUpdate() {
     await import('../src/main.ts')
     await harness.preparing.promise

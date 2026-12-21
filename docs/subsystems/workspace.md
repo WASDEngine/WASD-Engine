@@ -301,7 +301,8 @@ Host service backing the generated `ctx.remote.gameProject` namespace.
  * stops a running Git command; a created folder is still registered.
  * @param request - folder name, fully qualified parent folder, and the game engine that the user picked.
  * @param signal - caller lifetime.
- * @returns the registered Workspace and whether it holds a repository.
+ * @returns the registered Workspace, whether it holds a repository, and the message of a failed set-up by a game
+ *   plugin.
  * @throws `gameProject/invalid-name` for a name that is not one portable folder name;
  * `gameProject/invalid-directory` for a parent that is not fully qualified;
  * `gameProject/exists` when the path is taken; `gameProject/create-failed` when the Host
@@ -779,13 +780,13 @@ Source: [`packages/workspace/workspace/src/index.ts`](../../packages/workspace/w
 
 #### `workspace/game-project-created` — parallel
 
-Let game plugins initialize a newly registered folder before its first Session starts. The creation waits for every listener; when one fails, the Host logs a warning and keeps the registered folder. Opening an existing folder emits nothing.
+Let game plugins initialize a newly registered folder before its first Session starts. The creation waits for every listener; when one fails, the Host logs a warning, keeps the registered folder, and answers the creation with the failure's message. Opening an existing folder emits nothing.
 
 ```ts cordis-catalog
 /**
  * Let game plugins initialize a newly registered folder before its first Session starts. The creation waits for
- * every listener; when one fails, the Host logs a warning and keeps the registered folder. Opening an existing
- * folder emits nothing.
+ * every listener; when one fails, the Host logs a warning, keeps the registered folder, and answers the creation
+ * with the failure's message. Opening an existing folder emits nothing.
  * @param path - absolute project folder.
  * @param engine - id of the game engine that the user picked for the game, as the request gave it; undefined when
  *   the user was not asked.

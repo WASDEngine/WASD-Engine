@@ -200,11 +200,13 @@ async function takeOverPart(host: DownloadHost, target: string, part: string, si
 
 /**
  * Where the bytes of a successful answer start, and the size of the server's file where the answer states it: a part's
- * Content-Range, or a whole file's Content-Length.
+ * Content-Range, or a whole file's Content-Length, which counts the bytes that arrive only in an answer that the server
+ * did not compress.
  */
 function placement(response: Response): { readonly first: number; readonly total: number | undefined } {
   if (response.status !== 206) {
-    const length = /^\d+$/u.exec(response.headers.get('content-length') ?? '')?.[0]
+    const encoded = (response.headers.get('content-encoding') ?? 'identity').trim().toLowerCase() !== 'identity'
+    const length = encoded ? undefined : /^\d+$/u.exec(response.headers.get('content-length') ?? '')?.[0]
     return { first: 0, total: length === undefined ? undefined : Number(length) }
   }
   const [, first, total] = /^bytes (\d+)-(?:\d+\/(\d+))?/u.exec(response.headers.get('content-range') ?? '') ?? []
@@ -223,7 +225,8 @@ function placement(response: Response): { readonly first: number; readonly total
 async function requestFrom(
   host: DownloadHost, url: string, from: number, signal: AbortSignal,
 ): Promise<{ readonly body: AsyncIterable<Uint8Array>; readonly first: number; readonly total: number | undefined }> {
-  const headers = { 'user-agent': 'WASD Engine', ...from === 0 ? {} : { range: `bytes=${from}-` } }
+  // The archive as it is, so that its length and parts count the bytes that arrive, which the HTTP client would decode.
+  const headers = { 'user-agent': 'WASD Engine', 'accept-encoding': 'identity', ...from === 0 ? {} : { range: `bytes=${from}-` } }
   const response = await host.fetch(url, { headers, signal }).catch((error: unknown) => {
     throw new PassingFailure(`Cannot reach the archive at ${url}: ${fetchFailureText(error)}`, { cause: error })
   })

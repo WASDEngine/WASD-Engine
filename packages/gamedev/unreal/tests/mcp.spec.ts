@@ -104,7 +104,7 @@ describe('the Unreal tools over WASD Engine\'s MCP server', () => {
     const summary = tools.map(tool => [tool.name, tool.inputSchema.required ?? [], tool.annotations?.readOnlyHint ?? false])
     expect(summary).toEqual([
       ['unreal_project', ['project', 'name', 'template'], false], ['unreal_run', [], false], ['unreal_play', ['steps'], false], ['unreal_logs', [], true],
-      ['unreal_stop', [], false], ['unreal_tools', [], true], ['unreal_edit', ['calls'], false], ['unreal_python', ['code'], false], ['unreal_package', [], false],
+      ['unreal_stop', [], false], ['unreal_tools', [], false], ['unreal_edit', ['calls'], false], ['unreal_python', ['code'], false], ['unreal_package', [], false],
     ])
     for (const { name, inputSchema } of tools) {
       expect(JSON.stringify(inputSchema.properties?.project)).toContain(name === 'unreal_project' ? 'Absolute path of an existing folder for the project' : 'Default: the project of your previous Unreal call.')
@@ -148,6 +148,8 @@ describe('the Unreal tools over WASD Engine\'s MCP server', () => {
     expect((await ask('unreal_stop')).text).toBe('Stopped the game.')
     // Without pictures a result has text alone.
     expect((await ask('unreal_logs')).images).toEqual([])
+    // A relative folder lies in the project's own, since connected agents have no working directory.
+    expect((await ask('unreal_package', { folder: 'out' })).text).toBe(`Packaged the game: ${join(race, 'out', 'Race.app')}`)
   }, TIMEOUT)
 
   it('runs a game for each session name, and remembers each one\'s project', async () => {
@@ -172,7 +174,10 @@ describe('the Unreal tools over WASD Engine\'s MCP server', () => {
     expect(await refused('unreal_run', {})).toContain('Pass project: the absolute path of the folder that holds the .uproject file.')
     expect(await refused('unreal_project', { name: 'Race', template: 'blank' })).toContain('project')
     expect(await refused('unreal_run', { project: 'race' })).toContain('project must be an absolute path on this computer, not "race".')
-    for (const path of ['//server/share', '\\\\server\\share', '/\\server']) expect(await refused('unreal_run', { project: path })).toContain('on this computer')
+    for (const path of ['//server/share', '\\\\server\\share', '/\\server']) {
+      expect(await refused('unreal_run', { project: path })).toContain('on this computer')
+      expect(await refused('unreal_package', { project: work, folder: path })).toContain(`folder must be a path on this computer, not the network path ${JSON.stringify(path)}.`)
+    }
     expect(await refused('unreal_run', { project: work })).toContain(`No .uproject file in ${work}`)
     expect(await refused('unreal_run', { project: 5 })).toContain('project')
   }, TIMEOUT)

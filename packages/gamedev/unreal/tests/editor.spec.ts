@@ -228,6 +228,29 @@ describe('a project\'s editor', () => {
     expect(await editors.stop('/no/Other.uproject')).toBe(false)
   })
 
+  it('starts none when it is stopped while the project compiles, and starts on the next call', async () => {
+    const compiling = Promise.withResolvers<AbortSignal>()
+    let builds = 0
+    const { editors, project, programs } = await studio({}, {
+      meanwhile: async (_project, signal) => {
+        if (builds++ > 0) return
+        compiling.resolve(signal)
+        // A build that ends when asked.
+        await new Promise((_resolve, reject) => { signal.addEventListener('abort', () => { reject(signal.reason as Error) }, { once: true }) })
+      },
+    })
+    const file = await project('Race')
+    const call = editors.use(file, going, run('1'))
+    const signal = await compiling.promise
+    expect(await editors.stop(file)).toBe(true)
+    expect(signal.aborted).toBe(true)
+    await expect(call).rejects.toMatchObject({ code: 'UNREAL_EDITOR', message: 'The Unreal editor was stopped before it started.' })
+    expect(await programs()).toEqual([])
+    expect(await editors.stop(file)).toBe(false)
+    expect(await editors.use(file, going, run('1'))).toMatchObject({ value: null })
+    expect(await programs()).toEqual(['UnrealEditor-Cmd'])
+  })
+
   it('says why it has no process, closes its port, and starts on the next call', async () => {
     const commands = await fakeCommands('/')
     const { editors, project, programs } = await studio({}, { commands })

@@ -1881,7 +1881,7 @@ export class GameAddonManager {
   /**
    * Fill a shared folder from its source once per content, under that folder's lock: a marker names the SHA-256 of
    * what the folder came from, a matching marker skips the work, and the source's `placed` step runs once the folder
-   * holds it.
+   * holds it, also when another process filled it while this one downloaded.
    */
   private async storeFolder(
     target: string,
@@ -1893,7 +1893,10 @@ export class GameAddonManager {
     const parent = dirname(target)
     await mkdir(parent, { recursive: true })
     await withFileLock(target, async () => {
-      if (await holdsContent(target, source.sha256)) return
+      if (await holdsContent(target, source.sha256)) {
+        await source.placed?.()
+        return
+      }
       const staging = join(parent, `.staging-${randomUUID()}`)
       const trash = join(parent, `.trash-${randomUUID()}`)
       let movedOld = false

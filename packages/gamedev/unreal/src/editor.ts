@@ -217,10 +217,13 @@ export class UnrealEditor {
    * Run Python code in the editor.
    * @param code - the code; its last expression is its value.
    * @param signal - cancellation; the editor finishes code that it received.
+   * @param options - `levelChanges: false` for code that changes no actor of the open levels, such as the save of what
+   *   other code changed: the editor then skips its look at each actor before and after the code, which marks the levels
+   *   whose actors the code changed as changed.
    * @returns the value, what the code printed, and the error that ended it.
    */
-  async python(code: string, signal: AbortSignal): Promise<PythonReply> {
-    return PythonResult.parse(await this.ask('eval', { code }, signal)).value
+  async python(code: string, signal: AbortSignal, options: { readonly levelChanges?: boolean } = {}): Promise<PythonReply> {
+    return PythonResult.parse(await this.ask('eval', { code, ...options }, signal)).value
   }
 
   /**
@@ -331,6 +334,8 @@ interface Desk {
   calls: number
   /** Whether a call is about to start the editor, which counts as running. */
   starting: boolean
+  /** The start of the editor that a call is about to start, such as while the project compiles, which a stop ends. */
+  start?: { readonly stop: AbortController; readonly ended: Promise<unknown> } | undefined
   /** The project's C++ code just before what the editor runs was compiled. */
   code: FilesOnDisk
   /** When the last call that used the editor ended or was cancelled, in milliseconds since the epoch. */
@@ -391,13 +396,21 @@ export class UnrealEditors {
   }
 
   /**
-   * End a project's editor.
+   * End a project's editor, also one that a call is about to start, such as while the project compiles, whose call
+   * fails.
    * @param file - the absolute project file.
-   * @returns whether one ran, once it ended.
+   * @returns whether one ran or was starting, once it ended.
    */
   async stop(file: string): Promise<boolean> {
-    const editor = this.desks.get(await this.realPath(file))?.editor
-    if (editor === undefined || editor.over) return false
+    const desk = this.desks.get(await this.realPath(file))
+    if (desk === undefined) return false
+    const { start } = desk
+    if (start !== undefined) {
+      start.stop.abort(new UnrealError('The Unreal editor was stopped before it started.', UNREAL_ERROR.editor))
+      await start.ended
+    }
+    const { editor } = desk
+    if (editor === undefined || editor.over) return start !== undefined
     await editor.stop()
     return true
   }
@@ -479,10 +492,14 @@ export class UnrealEditors {
     const running = await this.upToDate(desk, project, signal)
     if (running !== undefined) return running
     await this.takePlace(desk, signal)
+    const stop = new AbortController()
+    const started = this.start(desk, project, AbortSignal.any([signal, stop.signal]))
+    desk.start = { stop, ended: started.catch(() => {}) }
     try {
-      return await this.start(desk, project, signal)
+      return await started
     } finally {
       desk.starting = false
+      desk.start = undefined
     }
   }
 

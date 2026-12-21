@@ -5,7 +5,7 @@ import { materializePayload } from '@deepseek-ai/dsh-app-mcp'
 import type { GameEngineId, GameEnginesView } from '@deepseek-ai/dsh-game-engines'
 import type { GodotFollowItem, GodotRuntimeView } from '@deepseek-ai/dsh-godot'
 import { describe, expect, it, vi } from 'vitest'
-import { Config } from '../src/index.ts'
+import { apply, Config } from '../src/index.ts'
 import { EPIC_TERMS } from '../src/own-build.ts'
 import { unrealPrompt } from '../src/prompt.ts'
 import { text } from './composition.ts'
@@ -48,6 +48,20 @@ describe('the configuration', () => {
     // One that ignores the request to end takes the grace twice.
     expect(2 * Config({ dataRoot: '/data' }).stopGraceMs).toBeLessThanOrEqual(8000)
   })
+
+  it('refuses a time that Node cannot wait for', () => {
+    for (const field of ['startTimeoutMs', 'stopGraceMs', 'callTimeoutMs', 'editorIdleMs', 'buildTimeoutMs', 'packageTimeoutMs', 'checkIntervalMs']) {
+      expect(() => Config({ dataRoot: '/data', [field]: 2 ** 31 }), field).toThrow()
+      expect(Config({ dataRoot: '/data', [field]: 2 ** 31 - 1 })[field as 'callTimeoutMs']).toBe(2 ** 31 - 1)
+    }
+  })
+
+  it('refuses a manifest that would come without TLS from another computer', () => {
+    for (const url of ['http://example.com/manifest.json', 'ftp://example.com/manifest.json', 'manifest.json']) {
+      expect(() => { apply({} as never, Config({ dataRoot: '/data', ownBuildManifestUrl: url })) }).toThrow(
+        `Unreal plugin: ownBuildManifestUrl must be empty, an https URL, or an http URL of this computer, got ${JSON.stringify(url)}.`)
+    }
+  })
 })
 
 describe('the tools', () => {
@@ -76,6 +90,16 @@ describe('the tools', () => {
     choose('godot', 'unreal')
     expect(await offered(made)).toEqual([TOOLS, true])
     choose('godot')
+    expect(await offered(made)).toEqual([[], false])
+  })
+
+  it('are not offered by a choice that comes while the plugin stops', async () => {
+    const made = await studio({}, { engines: 'godot' })
+    const chosen = vi.spyOn(made.ctx.gameEngines, 'offers')
+    const unloaded = made.unload()
+    chosen.mockImplementation(id => id === 'unreal')
+    made.ctx.emit('game-engines/changed')
+    await unloaded
     expect(await offered(made)).toEqual([[], false])
   })
 })

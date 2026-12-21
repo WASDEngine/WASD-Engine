@@ -16,6 +16,7 @@ import { agentOf, notRun, PROJECT, textBlock, type UnrealHost } from './game-too
 import { attachImage, imageBlocks, type AttachedImage, type KeepPicture, type PictureSurface } from './pictures.ts'
 import { SET_IN_GAME } from './play.ts'
 import { clip, formatGameIssues, formatIssues, GAME_ISSUES_SCHEMA, ISSUES_SCHEMA, issuesOf, takeIssues } from './report.ts'
+import { localPath } from './project.ts'
 import { ToolCatalog } from './toolsets.ts'
 
 /** Most tool calls of one edit. */
@@ -68,7 +69,8 @@ const SAVED_SCHEMA = {
 /** Save the editor's changes when the call asks for it, and say what is on disk. */
 async function save(editor: UnrealEditor, wanted: boolean, signal: AbortSignal): Promise<{ saved: string[]; unsaved: string[] }> {
   if (!wanted) return { saved: [], unsaved: [] }
-  const { value, error } = await editor.python(SAVE_SCRIPT, signal)
+  // Saving changes no actor, so the editor need not look for actors that it changed.
+  const { value, error } = await editor.python(SAVE_SCRIPT, signal, { levelChanges: false })
   if (error !== undefined) throw new UnrealError(`The editor could not save the changes:\n${error}`, UNREAL_ERROR.editor)
   return Saved.parse(value)
 }
@@ -246,6 +248,8 @@ export function editorTools(host: UnrealHost, surface: PictureSurface): ToolDefi
           const images: AttachedImage[] = []
           // A failure other than a call's, such as a picture that cannot be kept, is thrown once what ran is saved.
           let thrown: Error | undefined
+          // The whole message of the call that failed, which its result may show clipped.
+          let failure: string | undefined
           for (const { tool, input } of named) {
             try {
               const result = await readResult(tool, await editor.callTool(tool, input, exec.signal), { keep, images })
@@ -253,16 +257,17 @@ export function editorTools(host: UnrealHost, surface: PictureSurface): ToolDefi
             } catch (error) {
               exec.signal.throwIfAborted()
               if (editor.over) throw error
-              if (error instanceof UnrealError) results.push({ tool, error: clip(error.message, RESULT_CHARS) })
-              else thrown = error as Error
+              if (error instanceof UnrealError) {
+                failure = error.message.trim()
+                results.push({ tool, error: clip(error.message, RESULT_CHARS) })
+              } else thrown = error as Error
               break
             }
           }
           const files = await save(editor, args.save ?? true, exec.signal)
           if (thrown !== undefined) throw thrown
-          // A failed call says itself what the editor logged about it.
-          const failure = results.at(-1)?.error
-          const log = editor.takeLog().filter(({ message }) => failure === undefined || !message.includes(failure))
+          // A failed call says itself what the editor logged about it; a message without words says nothing.
+          const log = editor.takeLog().filter(({ message }) => failure === undefined || failure === '' || !message.includes(failure))
           return { results, left: calls.length - results.length, ...files, images, issues: issuesOf(log) }
         })
       },
@@ -339,7 +344,7 @@ export function editorTools(host: UnrealHost, surface: PictureSurface): ToolDefi
       async execute(args, exec) {
         const agent = agentOf(exec)
         const project = await host.project(agent, args.project, exec.signal)
-        const folder = args.folder === undefined ? undefined : resolve(await host.folder(agent, exec.signal), args.folder)
+        const folder = args.folder === undefined ? undefined : resolve(await host.folder(agent, exec.signal), localPath(args.folder, 'folder'))
         return { game: await host.package(project, { configuration: args.configuration ?? 'shipping', folder }, exec.signal) }
       },
     }),

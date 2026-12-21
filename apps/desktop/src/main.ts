@@ -73,6 +73,7 @@ import { DesktopBrowserGuests } from './browser-guests.ts'
 import { registerWasdengineGameLayers } from './wasdengine-game-layer.ts'
 import { guestLinkSource, registerWasdengineLinks, SYSTEM_LINK, WasdLinkInbox } from './wasdengine-links.ts'
 import { askPlayMicrophone, PLAY_STORAGE, PlayMicrophone, systemMicrophoneAccess } from './wasdengine-play-microphone.ts'
+import { framePermissions, guardFrameNavigations } from './wasdengine-frame-permissions.ts'
 import { WASD_LINKS_IPC } from './wasdengine-links-names.ts'
 import { runWebCheckMode, webCheckCommand, webCheckRequest } from './wasdengine-web-check.ts'
 import { WasdengineUpdateDownloads } from './wasdengine-update-downloads.ts'
@@ -400,6 +401,8 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
       if (['http:', 'https:'].includes(destination.protocol)) void shell.openExternal(url)
     }
   })
+  // WASD Engine: a frame inside the page, such as a game on the Launch page tab, opens no other application.
+  guardFrameNavigations(window.webContents, SCHEME)
   return window
 }
 
@@ -951,7 +954,8 @@ async function main(): Promise<void> {
   })
 
   installDesktopDirectoryPicker(() => mainWindow)
-  installMicrophonePermissions(session.defaultSession, () => mainWindow?.webContents)
+  // WASD Engine: a frame inside an app page gets only the permissions of the Play page's games.
+  installMicrophonePermissions(framePermissions(session.defaultSession), () => mainWindow?.webContents)
   const shortcuts = installDesktopShortcuts(() => mainWindow, app.getPath('userData'),
     process.platform === 'darwin' ? 'macos' : process.platform === 'win32' ? 'windows' : 'linux', () => { refreshApplicationMenu() }, window => updateOverlays.input(window))
   app.on('will-quit', () => { shortcuts.dispose() })

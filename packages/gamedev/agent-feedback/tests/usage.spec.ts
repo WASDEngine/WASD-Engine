@@ -494,6 +494,33 @@ describe('the plugin\'s usage reports', () => {
     expect(current.site.to(USAGE_PATH)).toHaveLength(2)
   }, TIMEOUT)
 
+  it('sends a report again without its failure messages when the site refuses it as too large', async () => {
+    const current = composition = await compose({ gameMcp: true })
+    const evaluate = failingTool('mcp__wasd_godot__eval', 'SCRIPT_ERROR')
+    current.ctx.tools.register(evaluate)
+    current.server?.provide({
+      id: 'godot', title: 'Godot', description: 'Godot tools.',
+      tools: () => [{ name: 'godot_eval', definition: evaluate }],
+      status: () => Promise.resolve({ state: 'ready' }),
+    })
+    // As a site from before failure messages, which takes smaller reports.
+    current.site.failures.set(USAGE_PATH, {
+      status: 413,
+      message: 'The request body is too large.',
+      when: request => (request.body.calls as Array<Record<string, unknown>>).some(call => 'failure_messages' in call),
+    })
+    await callTool(current, 'mcp__wasd_godot__eval')
+    await current.unload()
+    expect(reported(current)).toEqual([
+      ['wasd-engine', false, false, 'godot', 'godot_eval', 1, 1, { SCRIPT_ERROR: 1 }],
+      ['wasd-engine', false, false, 'godot', 'godot_eval', 1, 1, { SCRIPT_ERROR: 1 }],
+    ])
+    expect(reportedMessages(current)).toEqual([
+      ['wasd-engine', 'godot_eval', [{ code: 'SCRIPT_ERROR', message: 'mcp__wasd_godot__eval failed', count: 1 }]],
+      ['wasd-engine', 'godot_eval', undefined],
+    ])
+  }, TIMEOUT)
+
   it('forgets counts the site refuses', async () => {
     const current = composition = await compose({ config: { reportIntervalMs: 1000 } })
     current.ctx.tools.register(sessionTool('mcp__github__create_issue'))

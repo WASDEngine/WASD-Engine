@@ -98,6 +98,7 @@
     "@deepseek-ai/dsh-client-ui-workspace": "workspace:*",
     "@deepseek-ai/dsh-config-editor": "workspace:*",
     "@deepseek-ai/dsh-error": "workspace:*",
+    "@deepseek-ai/dsh-game-engines": "workspace:*",
     "@deepseek-ai/dsh-game-tool-setup": "workspace:*",
     "@deepseek-ai/dsh-godot": "workspace:*",
     "@deepseek-ai/dsh-llm": "workspace:*",

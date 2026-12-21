@@ -130,7 +130,8 @@ export class ReportsApi {
   }
 
   /**
-   * Send the tool calls counted since the last report, for the sign-in they were counted under.
+   * Send the tool calls counted since the last report, for the sign-in they were counted under. A report that the site
+   * refuses as too large (413) goes once more without its failure messages.
    * @param signIn - the {@link signInOf} fingerprint of that sign-in.
    * @param counts - one count per key, at most as many as the site takes in one report.
    * @param signal - cancellation.
@@ -141,10 +142,33 @@ export class ReportsApi {
     const access = await this.options.access()
     if (access === undefined) return 'kept'
     if (signInOf(access) !== signIn) return 'dropped'
+    let status = await this.postUsage(access, counts, true, signal)
+    // A site from before failure messages refuses a report that they make too large: it goes once more without them,
+    // so that its counts arrive.
+    if (status === 413) status = await this.postUsage(access, counts, false, signal)
+    // No network or no answer in time: the counts wait for the next report.
+    if (status === undefined) return 'kept'
+    if (status >= 200 && status < 300) return 'sent'
+    // A sign-in the site no longer takes may be renewed, and a busy or failing site may recover; the site refuses any
+    // other report, such as one from an account that may not use WASD Engine, as it is.
+    return status === 401 || status === 429 || status >= 500 ? 'kept' : 'dropped'
+  }
+
+  /**
+   * Post one usage report.
+   * @param access - the sign-in the counts belong to.
+   * @param counts - the report's counts.
+   * @param messages - whether each count carries its failure messages.
+   * @param signal - cancellation.
+   * @returns the site's HTTP status, or undefined without an answer in time.
+   */
+  private async postUsage(
+    access: SiteAccess, counts: readonly ToolUsageCount[], messages: boolean, signal: AbortSignal,
+  ): Promise<number | undefined> {
     let response: Response
     try {
       response = await this.post(access, '/api/v1/tool-usage', {
-        calls: counts.map(({ key, calls, errors, failures, messages }) => ({
+        calls: counts.map(({ key, calls, errors, failures, messages: sent }) => ({
           connected: key.agent.connected,
           agent: key.agent.id,
           agent_title: key.agent.title,
@@ -155,18 +179,15 @@ export class ReportsApi {
           calls,
           errors,
           failures,
-          failure_messages: messages.map(({ code, message, count }) => ({ code, message, count })),
+          ...messages ? { failure_messages: sent.map(({ code, message, count }) => ({ code, message, count })) } : {},
         })),
       }, signal)
     } catch {
-      // No network or no answer in time: the counts wait for the next report.
-      return 'kept'
+      // No network, or no answer in time.
+      return undefined
     }
     await response.body?.cancel()
-    if (response.ok) return 'sent'
-    // A sign-in the site no longer takes may be renewed, and a busy or failing site may recover; the site refuses any
-    // other report, such as one from an account that may not use WASD Engine, as it is.
-    return response.status === 401 || response.status === 429 || response.status >= 500 ? 'kept' : 'dropped'
+    return response.status
   }
 
   private post(access: SiteAccess, path: string, body: object, signal: AbortSignal): Promise<Response> {

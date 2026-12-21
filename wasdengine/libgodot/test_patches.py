@@ -1,7 +1,8 @@
 """Tests for patches/: the series that build.sh applies in file-name order, each hunk's line counts, the GDScript
 profiling changes of patch 0004 that the harness relies on, the macOS export's escaped executable name of patch 0005, the
 XML escaping of Godot's PList class in patch 0006, through which Godot's code signer reads that name back, and patch
-0007, after which a game on Windows confines, moves, and captures the cursor only while it is the application in front.
+0007, after which a game on Windows confines, moves, and captures the cursor, and reads captured motion, only while it
+is the application in front.
 
 Run with: python3 -B -m unittest discover --start-directory wasdengine/libgodot --pattern 'test_*.py'
 """
@@ -209,6 +210,13 @@ class WindowsCursorPatchTest(unittest.TestCase):
         self.assertIn("\t\t\t\tif (app_focused && (mouse_mode == DisplayServerEnums::MOUSE_MODE_CAPTURED", patched)
         # Input.warp_mouse() outside the captured mode.
         self.assertIn("\t} else if (app_focused) {", patched)
+
+    def test_a_game_behind_other_applications_reads_no_motion_and_recentres_nothing_while_its_window_keeps_focus(self) -> None:
+        # Windows tells the application that it lost the front before its window loses focus, which Godot learns a timer
+        # later: until then a mouse, pointer, or WinTab move in the captured mode moved the cursor to the window's center.
+        guard = "if ((!app_focused || !windows[window_id].window_focused) && mouse_mode == DisplayServerEnums::MOUSE_MODE_CAPTURED) {"
+        self.assertEqual(self.changed("+").count(guard), 3)
+        self.assertEqual(self.changed("-").count(guard.replace("(!app_focused || !windows[window_id].window_focused)", "!windows[window_id].window_focused")), 3)
 
     def test_a_game_frees_only_its_own_confinement_when_it_lets_go_turns_away_or_ends(self) -> None:
         patched = self.patched()

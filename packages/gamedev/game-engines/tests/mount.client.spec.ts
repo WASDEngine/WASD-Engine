@@ -288,12 +288,44 @@ describe('an introduction that finished without asking for an engine', () => {
     expect(b.engines.set).not.toHaveBeenCalled()
   })
 
-  it('logs a save that failed', async () => {
+  it('logs a save that failed, and tries again when the settings change', async () => {
     const b = await bench()
     b.engines.set.mockRejectedValueOnce(new Error('connection lost'))
     b.engines.publish(choice({}))
     b.onboarding.publish(finished('completed'))
     await b.mount()
     await vi.waitFor(() => { expect(b.warnings()).toEqual(['game-engines: saving Godot as the choice failed Error: connection lost']) })
+    expect(b.engines.set).toHaveBeenCalledOnce()
+    // The settings that the form reads again once the connection is back.
+    b.engines.publish(choice({}))
+    expect(b.engines.set).toHaveBeenCalledTimes(2)
+  })
+
+  it('tries again after the Host refused the save, three times in all, and logs each refusal', async () => {
+    const b = await bench()
+    b.engines.set.mockResolvedValue(false)
+    b.engines.publish(choice({}))
+    b.onboarding.publish(finished('completed'))
+    await b.mount()
+    await vi.waitFor(() => { expect(b.engines.set).toHaveBeenCalledTimes(3) })
+    await vi.waitFor(() => { expect(b.warnings()).toHaveLength(3) })
+    expect(b.warnings()[2]).toBe('game-engines: the Host refused saving Godot as the choice, attempt 3 of 3')
+    b.engines.publish(choice({}))
+    expect(b.engines.set).toHaveBeenCalledTimes(3)
+  })
+
+  it('keeps the pick that made the Host refuse the save', async () => {
+    const b = await bench()
+    const refusal = Promise.withResolvers<boolean>()
+    b.engines.set.mockReturnValueOnce(refusal.promise)
+    b.engines.publish(choice({}))
+    b.onboarding.publish(finished('completed'))
+    await b.mount()
+    await vi.waitFor(() => { expect(b.engines.set).toHaveBeenCalledOnce() })
+    // The form reads the settings again after the refusal, and finds the pick that was saved meanwhile.
+    b.engines.publish(choice({ engines: 'unreal' }))
+    refusal.resolve(false)
+    await vi.waitFor(() => { expect(b.warnings()).toHaveLength(1) })
+    expect(b.engines.set).toHaveBeenCalledOnce()
   })
 })

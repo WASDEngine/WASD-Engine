@@ -14,7 +14,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { stateChanges } from '@deepseek-ai/dsh-game-mcp/kit'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { z } from 'zod'
-import { accountCandidates, accountGame, DamagedLinkFile, readLinks, rememberGame, siteGames, Visibility, type AccountGame } from './game-link.ts'
+import { accountCandidates, accountGame, DamagedLinkFile, gamePageUrl, readLinks, rememberGame, siteGames, Visibility, type AccountGame } from './game-link.ts'
 import { SiteClient, type SiteAccess } from './site-client.ts'
 import { realFolder } from './state.ts'
 import type {
@@ -82,23 +82,57 @@ async function refusal(response: Response): Promise<GameRefusal | undefined> {
   return found
 }
 
-/** The site's games API as the launch page calls it. */
+/**
+ * The site's games API as the launch page calls it. A call that the site has not answered whole within the timeout
+ * fails as one to a site that cannot be reached, so a read or a change never waits for the system's own network timeout.
+ */
 class LaunchApi {
-  private readonly site: SiteClient
-
-  constructor(access: SiteAccess, fetchUrl: typeof fetch, signal: AbortSignal) {
-    this.site = new SiteClient(access, fetchUrl, signal, { error: message => new LaunchPageError(message), again: 'try again' })
-  }
+  /**
+   * @param access - the signed-in site.
+   * @param fetchUrl - HTTP client.
+   * @param signal - cancellation of every call.
+   * @param timeoutMs - longest wait for one call, its answer's body included.
+   */
+  constructor(
+    private readonly access: SiteAccess,
+    private readonly fetchUrl: typeof fetch,
+    private readonly signal: AbortSignal,
+    private readonly timeoutMs: number,
+  ) {}
 
   async game(id: string): Promise<GameAnswer | GameRefusal> {
-    const response = await this.site.call('GET', `/api/v1/games/${encodeURIComponent(id)}`)
-    return await refusal(response) ?? await this.site.json(response, GameAnswer, 'read the game')
+    return await this.timed(async (site) => {
+      const response = await site.call('GET', `/api/v1/games/${encodeURIComponent(id)}`)
+      return await refusal(response) ?? await site.json(response, GameAnswer, 'read the game')
+    })
   }
 
   async setVisibility(id: string, visibility: WasdVisibility): Promise<LaunchGameJson | GameRefusal> {
     const body = { data: JSON.stringify({ visibility }), type: 'application/json' }
-    const response = await this.site.call('PATCH', `/api/v1/games/${encodeURIComponent(id)}`, body)
-    return await refusal(response) ?? (await this.site.json(response, z.object({ game: LaunchGameJson }), 'change who can find the game')).game
+    return await this.timed(async (site) => {
+      const response = await site.call('PATCH', `/api/v1/games/${encodeURIComponent(id)}`, body)
+      return await refusal(response) ?? (await site.json(response, z.object({ game: LaunchGameJson }), 'change who can find the game')).game
+    })
+  }
+
+  /**
+   * One call to the site, with a timeout of its own.
+   * @param call - the call, through a client whose signal also aborts at the timeout.
+   * @returns the call's result.
+   * @throws {LaunchPageError} when the call failed, also when the site did not answer in time; the signal's reason once
+   * it aborts.
+   */
+  private async timed<T>(call: (site: SiteClient) => Promise<T>): Promise<T> {
+    const timeout = AbortSignal.timeout(this.timeoutMs)
+    const failures = { error: (message: string) => new LaunchPageError(message), again: 'try again' }
+    try {
+      return await call(new SiteClient(this.access, this.fetchUrl, AbortSignal.any([this.signal, timeout]), failures))
+    } catch (error) {
+      if (this.signal.aborted || !timeout.aborted) throw error
+      const seconds = Math.ceil(this.timeoutMs / 1000)
+      const within = seconds === 1 ? '1 second' : `${String(seconds)} seconds`
+      throw new LaunchPageError(`Cannot reach WASD Engine at ${this.access.origin}: it did not answer within ${within}.`, { cause: error })
+    }
   }
 }
 
@@ -112,6 +146,8 @@ export interface LaunchPageRequest {
   readonly origin: string
   /** The signed-in site; absent while the app is signed out of `origin`. */
   readonly access?: SiteAccess
+  /** Longest wait for one call to the site, its answer's body included, in milliseconds. */
+  readonly timeoutMs: number
   /**
    * Whether a release of the project is under way on this computer.
    * @returns the answer as of the call, since a release may begin while a change waits or runs.
@@ -160,10 +196,11 @@ async function siteGame(api: LaunchApi, games: readonly AccountGame[], account: 
 /**
  * A game as the link file's record of its latest release from the project knows it.
  * @param record - the record, of a released game.
+ * @param origin - the site the record is for, which the page's address is on ({@link gamePageUrl}).
  * @returns the game, without what only the site knows.
  */
-function recordedGame(record: AccountGame): WasdLaunchGame {
-  return { id: record.id, title: record.title, url: record.url, visibility: record.visibility ?? 'public', version: record.version }
+function recordedGame(record: AccountGame, origin: string): WasdLaunchGame {
+  return { id: record.id, title: record.title, url: gamePageUrl(record, origin), visibility: record.visibility ?? 'public', version: record.version }
 }
 
 /**
@@ -238,8 +275,8 @@ function liveGame(answer: GameAnswer): WasdLaunchGame {
  * @param fetchUrl - HTTP client.
  * @param signal - cancellation.
  * @returns the view: `unpublished` for a project without a live version on the site, with the title of the game it
- * released before when the site no longer has that game; `taken-down` for a game WASD Engine took down; `unreadable`
- * for a damaged link file.
+ * released before when the site no longer has that game and the app knows the signed-in account; `taken-down` for a
+ * game WASD Engine took down; `unreadable` for a damaged link file.
  * @throws {Error} when the link file cannot be read, and the signal's reason once it aborts.
  */
 export async function readLaunchPage(request: LaunchPageRequest, fetchUrl: typeof fetch, signal: AbortSignal): Promise<WasdLaunchPageView> {
@@ -256,18 +293,19 @@ export async function readLaunchPage(request: LaunchPageRequest, fetchUrl: typeo
     releasing,
   })
   const fromRecord = (source: WasdLaunchSource): WasdLaunchPageView => {
-    return released === undefined ? unpublished() : { state: 'published', game: recordedGame(released), source, releasing }
+    return released === undefined ? unpublished() : { state: 'published', game: recordedGame(released, request.origin), source, releasing }
   }
   if (access === undefined) return fromRecord({ kind: 'signed-out' })
   let found: FoundGame | undefined
   try {
-    found = await siteGame(new LaunchApi(access, fetchUrl, signal), games, access.account)
+    found = await siteGame(new LaunchApi(access, fetchUrl, signal, request.timeoutMs), games, access.account)
   } catch (error) {
     if (!(error instanceof LaunchPageError)) throw error
     return fromRecord({ kind: 'unreachable', message: error.message })
   }
-  // The site has none of the project's games: the one it released was removed, so its next release makes a new game.
-  if (found === undefined) return unpublished(released?.title)
+  // The site has none of the project's games: the one it released was removed, so its next release makes a new game. Until
+  // the app knows the account, the games may be another account's, which the site does not answer for either.
+  if (found === undefined) return unpublished(access.account === undefined ? undefined : released?.title)
   if ('refused' in found) {
     return found.refused === 'expired' ? fromRecord({ kind: 'expired' }) : { state: 'taken-down', title: found.linked.title, releasing }
   }
@@ -357,7 +395,7 @@ export async function changeVisibility(
   if (access === undefined) return { ok: false, reason: 'signed-out' }
   const games = await linkedGames(request)
   if (games instanceof DamagedLinkFile) return { ok: false, reason: 'failed', message: games.message }
-  const api = new LaunchApi(access, fetchUrl, signal)
+  const api = new LaunchApi(access, fetchUrl, signal, request.timeoutMs)
   const found = await attempt(siteGame(api, games, access.account))
   if (found instanceof LaunchPageError) return { ok: false, reason: 'failed', message: found.message }
   if (found === undefined) return { ok: false, reason: 'gone' }

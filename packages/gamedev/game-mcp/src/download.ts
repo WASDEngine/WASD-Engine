@@ -8,10 +8,9 @@
  */
 import { createHash, randomUUID, type Hash } from 'node:crypto'
 import { createReadStream, createWriteStream } from 'node:fs'
-import { readdir, rename, rm, stat } from 'node:fs/promises'
+import { readdir, rename, rm, stat, utimes } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { Transform } from 'node:stream'
-import { buffer } from 'node:stream/consumers'
 import { pipeline } from 'node:stream/promises'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fetchFailureText } from './run-set.ts'
@@ -24,6 +23,15 @@ const ATTEMPTS = 2
 
 /** Milliseconds before a failed download runs again. */
 const RETRY_MS = 1000
+
+/**
+ * Request headers of every download: the bytes of the file as they are, so that the answer's Content-Length and
+ * Content-Range count the bytes that arrive, which a compressed answer that the HTTP client decodes would not.
+ */
+const IDENTITY_HEADERS: Readonly<Record<string, string>> = { 'accept-encoding': 'identity' }
+
+/** The most bytes that a manifest may have; those of the releases have a few kilobytes. */
+const MANIFEST_MAX_BYTES = 1024 * 1024
 
 /** Effects of the downloads, which tests replace. */
 export interface DownloadHost {
@@ -146,7 +154,8 @@ async function attemptOnce<T>(
   const ended = AbortSignal.any([signal, stall.signal])
   let status: number | undefined
   try {
-    const response = await host.fetch(url, { headers: { ...request.headers }, signal: ended }).catch((error: unknown) => {
+    const headers = { ...IDENTITY_HEADERS, ...request.headers }
+    const response = await host.fetch(url, { headers, signal: ended }).catch((error: unknown) => {
       throw interrupted(`Cannot reach ${what} at ${url}: ${fetchFailureText(error)}`, error)
     })
     arrived()
@@ -213,11 +222,21 @@ export interface CheckedRequest extends DownloadRequest {
  * @param request - what to download; an empty SHA-256 accepts any manifest.
  * @param signal - cancellation, whose reason the call then rejects with.
  * @returns the parsed JSON, whose fields nothing checked yet.
- * @throws the request's errors: `failed` for the network or the server, `damaged` for another SHA-256 and for no JSON.
+ * @throws the request's errors: `failed` for the network or the server, `damaged` for another SHA-256, for no JSON, and
+ *   for more than {@link MANIFEST_MAX_BYTES}.
  */
 export async function downloadManifest(host: DownloadHost, request: CheckedRequest, signal: AbortSignal): Promise<unknown> {
   const { what, url, sha256 } = request
-  const bytes = await download(host, request, signal, ({ chunks }) => buffer(chunks))
+  const bytes = await download(host, request, signal, async ({ chunks }) => {
+    const parts: Uint8Array[] = []
+    let size = 0
+    for await (const chunk of chunks) {
+      size += chunk.length
+      if (size > MANIFEST_MAX_BYTES) throw request.damaged(`${sentenceStart(what)} ${url} is larger than the ${MANIFEST_MAX_BYTES} bytes that a manifest may have.`)
+      parts.push(chunk)
+    }
+    return Buffer.concat(parts)
+  })
   const actual = createHash('sha256').update(bytes).digest('hex')
   if (sha256 !== '' && actual !== sha256) throw request.damaged(`${sentenceStart(what)} ${url} has SHA-256 ${actual}, not the pinned ${sha256}.`)
   try {
@@ -375,12 +394,13 @@ async function keptPart(partial: string): Promise<Arrived> {
 
 /**
  * Where in the file the bytes of an answer start, and the size of the server's file where the answer states it: a part's
- * Content-Range, or a whole file's Content-Length. The start is 0 from a server that sends the whole file, and NaN when a
- * part does not say.
+ * Content-Range, or a whole file's Content-Length, which counts the bytes that arrive only in an answer that the server
+ * did not compress. The start is 0 from a server that sends the whole file, and NaN when a part does not say.
  */
 function placement({ status, headers }: Response): { readonly first: number; readonly total: number | undefined } {
   if (status !== 206) {
-    const length = /^\d+$/u.exec(headers.get('content-length') ?? '')?.[0]
+    const encoded = (headers.get('content-encoding') ?? 'identity').trim().toLowerCase() !== 'identity'
+    const length = encoded ? undefined : /^\d+$/u.exec(headers.get('content-length') ?? '')?.[0]
     return { first: 0, total: length === undefined ? undefined : Number(length) }
   }
   const [, first, total] = /^bytes (\d+)-(?:\d+\/(\d+))?/u.exec(headers.get('content-range') ?? '') ?? []
@@ -555,6 +575,58 @@ export function isOlderVersion(version: string, than: string): boolean {
 
 /** Age from which the files of an install that another Host started belong to one that was cut off. */
 const CUT_OFF_MS = 24 * 60 * 60 * 1000
+
+/** Time after which a file or folder that no Host marked as used, nor changed, counts as unused by every Host. */
+const UNUSED_MS = 24 * 60 * 60 * 1000
+
+/** Interval of the marks of {@link keepMarkedUsed}, well within {@link UNUSED_MS}. */
+const USE_MARK_MS = 60 * 60 * 1000
+
+/**
+ * Mark a folder as used by this Host, which keeps another Host from deleting it for a day: its time of change is now.
+ * @param folder - absolute folder.
+ * @returns once it is marked, or not, such as when it is not there yet or another Host deleted it meanwhile, which its
+ *   next use then reports.
+ */
+export async function markUsed(folder: string): Promise<void> {
+  const now = new Date()
+  try {
+    await utimes(folder, now, now)
+  } catch (error) {
+    // Missing or not ours to change: a sweep may then delete it sooner, after which its next use downloads it again.
+    void error
+  }
+}
+
+/**
+ * Mark a folder as used now and every hour until the signal aborts, so that an install of another copy of the app that
+ * shares the data folder keeps it while this Host may use it.
+ * @param folder - the absolute folder, read for each mark.
+ * @param signal - ends the marks.
+ * @returns once the first mark is set.
+ */
+export async function keepMarkedUsed(folder: () => string, signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return
+  const timer = setInterval(() => { void markUsed(folder()) }, USE_MARK_MS)
+  timer.unref()
+  signal.addEventListener('abort', () => { clearInterval(timer) }, { once: true })
+  await markUsed(folder())
+}
+
+/**
+ * Whether no Host used a file or folder for a day: neither marked it as used nor changed it.
+ * @param path - absolute path.
+ * @returns true for one unused for that long, and false for one that is gone, such as when another Host deleted it.
+ * @throws the system's other errors.
+ */
+export async function isUnused(path: string): Promise<boolean> {
+  try {
+    return (await stat(path)).mtimeMs < Date.now() - UNUSED_MS
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false
+    throw error
+  }
+}
 
 /**
  * Delete what earlier installs left in the folder of the downloads, as far as the system lets it: the downloads that

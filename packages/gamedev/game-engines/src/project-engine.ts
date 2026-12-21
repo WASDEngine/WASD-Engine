@@ -3,7 +3,7 @@
  * has files of its engine, this record is all that tells which engine the game is made with.
  * @module @deepseek-ai/dsh-game-engines/src/project-engine
  */
-import { lstat, mkdir, readFile } from 'node:fs/promises'
+import { lstat, mkdir, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { z } from 'zod'
@@ -37,14 +37,26 @@ export async function readProjectEngine(folder: string): Promise<GameEngineId | 
   return EngineFileSchema.safeParse(record).data?.engine
 }
 
+/** The record of a project's folder as it is, or undefined where it has none or something else than a file. */
+async function earlierRecord(file: string): Promise<string | undefined> {
+  try {
+    return (await lstat(file)).isFile() ? await readFile(file, 'utf8') : undefined
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
+    throw error
+  }
+}
+
 /**
  * Keep the engine that the user picked for a project, in place of an earlier pick.
  * @param projectDir - absolute folder of the project, which must exist.
  * @param engine - the engine.
+ * @returns the undo, which puts back the record that the project held before, or deletes the new one where it held
+ *   none; its folder stays.
  * @throws {Error} when the project's folder is gone or may not be written, and when its state folder is a link or a
  *   file, so that the record never lands outside the project.
  */
-export async function writeProjectEngine(projectDir: string, engine: GameEngineId): Promise<void> {
+export async function writeProjectEngine(projectDir: string, engine: GameEngineId): Promise<() => Promise<void>> {
   const folder = join(projectDir, STATE_DIR)
   try {
     await mkdir(folder)
@@ -52,5 +64,10 @@ export async function writeProjectEngine(projectDir: string, engine: GameEngineI
     if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
   }
   if (!(await lstat(folder)).isDirectory()) throw new Error(`${folder} is not a folder.`)
-  await writeFileAtomic(join(folder, ENGINE_FILE), `${JSON.stringify({ format: 1, engine })}\n`, { mode: 0o644 })
+  const file = join(folder, ENGINE_FILE)
+  const earlier = await earlierRecord(file)
+  await writeFileAtomic(file, `${JSON.stringify({ format: 1, engine })}\n`, { mode: 0o644 })
+  return async () => {
+    await (earlier === undefined ? rm(file, { force: true }) : writeFileAtomic(file, earlier, { mode: 0o644 }))
+  }
 }

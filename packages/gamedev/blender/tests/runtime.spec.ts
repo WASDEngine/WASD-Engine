@@ -4,7 +4,7 @@
  */
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
@@ -12,7 +12,7 @@ import type { DownloadHost } from '@deepseek-ai/dsh-game-mcp/kit'
 import type { InstallationView } from '@deepseek-ai/dsh-game-tool-setup/installation'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { nodeBlenderSetupHost, type BlenderSetupHost } from '../src/environment.ts'
-import { bpyRuntime, waitForBlender, type BpyRuntimeSettings } from '../src/runtime.ts'
+import { bpyRuntime, keepRuntimeUsed, waitForBlender, type BpyRuntimeSettings } from '../src/runtime.ts'
 
 const PLATFORM = `${process.platform}-${process.arch}`
 const VERSION = '5.3.1-wasd.1'
@@ -94,7 +94,13 @@ describe('the bpy runtime', () => {
   it('downloads the release\'s archive for this computer, unpacks it, and deletes the archive and what earlier ones left', async () => {
     const { dataRoot, bytes, requests, start } = await release()
     const runtimes = join(dataRoot, 'runtime')
-    for (const name of ['5.2.5-wasd.1', '5.3.1-wasd.2', `${VERSION}.partial-0123abcd`, 'notes']) await mkdir(join(runtimes, name), { recursive: true })
+    const yesterday = new Date(Date.now() - 25 * 60 * 60 * 1000)
+    for (const name of ['5.2.5-wasd.1', '5.3.1-wasd.2', `${VERSION}.partial-0123abcd`, '5.2.5-wasd.1.stale-0123abcd', 'notes']) {
+      await mkdir(join(runtimes, name), { recursive: true })
+      await utimes(join(runtimes, name), yesterday, yesterday)
+    }
+    // Another copy of the app that shares the data folder used this one, and another installation unpacks into that one.
+    for (const name of ['5.2.4-wasd.1', `${VERSION}.partial-4567cdef`]) await mkdir(join(runtimes, name), { recursive: true })
     await mkdir(join(dataRoot, 'downloads'))
     // No system gives a process a number this high, so the part's process ended.
     await writeFile(join(dataRoot, 'downloads', `${digest('an earlier runtime')}.tar.gz.${2 ** 30}.part`), 'part')
@@ -105,12 +111,43 @@ describe('the bpy runtime', () => {
     expect(await runtime.install(signal)).toEqual({ state: 'ready', totalBytes: bytes.length })
     await vi.waitFor(() => { expect([...new Set(seen)]).toEqual(['downloading', 'installing', 'ready']) })
     expect(requests).toEqual([MANIFEST_URL, 'https://example.test/blender/blender.tar.gz'])
-    expect((await readdir(runtimes)).sort()).toEqual([VERSION, '5.3.1-wasd.2', 'notes'])
+    expect((await readdir(runtimes)).sort()).toEqual(['5.2.4-wasd.1', VERSION, `${VERSION}.partial-4567cdef`, '5.3.1-wasd.2', 'notes'])
     expect(await readdir(join(dataRoot, 'downloads'))).toEqual([])
     expect(await readFile(join(runtimes, VERSION, 'runtime.json'), 'utf8')).toBe(JSON.stringify(RECORD))
     // The next start of the app finds it without a request.
     expect(await start().install(signal)).toEqual({ state: 'ready' })
     expect(requests).toHaveLength(2)
+  })
+
+  it('marks the runtime of its version as used every hour until its signal aborts', async () => {
+    const dataRoot = await temporaryFolder()
+    const directory = join(dataRoot, 'runtime', VERSION)
+    await mkdir(directory, { recursive: true })
+    const twoDaysAgo = new Date(Date.now() - 48 * 60 * 60 * 1000)
+    const recent = async (): Promise<boolean> => (await stat(directory)).mtimeMs > Date.now() - 60_000
+    await utimes(directory, twoDaysAgo, twoDaysAgo)
+    const stop = new AbortController()
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    try {
+      await keepRuntimeUsed({ dataRoot, runtimeVersion: VERSION }, process.platform, stop.signal)
+      expect(await recent()).toBe(true)
+      await utimes(directory, twoDaysAgo, twoDaysAgo)
+      vi.advanceTimersByTime(60 * 60 * 1000)
+      for (let tries = 0; !await recent() && tries < 100; tries++) await new Promise(resolve => setTimeout(resolve, 10))
+      expect(await recent()).toBe(true)
+      stop.abort()
+      await utimes(directory, twoDaysAgo, twoDaysAgo)
+      vi.advanceTimersByTime(2 * 60 * 60 * 1000)
+      await new Promise(resolve => setTimeout(resolve, 50))
+      expect(await recent()).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+    // Before its installation, the runtime of the version has no folder to mark.
+    await rm(directory, { recursive: true })
+    await keepRuntimeUsed({ dataRoot, runtimeVersion: VERSION }, process.platform, AbortSignal.abort())
+    await keepRuntimeUsed({ dataRoot, runtimeVersion: VERSION }, process.platform, new AbortController().signal)
+    await expect(stat(directory)).rejects.toMatchObject({ code: 'ENOENT' })
   })
 
   it('needs no download when the package holds the runtime', async () => {

@@ -42,6 +42,9 @@ type RemoteAnswer = { readonly ok: true } | { readonly ok: false; readonly error
 /** Order of the row in Settings › General: after the language and theme rows, before the usage reports (91). */
 const SETTINGS_ORDER = 80
 
+/** Times a window tries to save Godot as the choice of an installation that made none, before it leaves that to the next start. */
+const ADOPT_ATTEMPTS = 3
+
 function registerUi(ctx: Context): void {
   ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'game-engines: dictionaries')
   const remote = ctx.remote.gameEngines
@@ -97,18 +100,35 @@ function registerUi(ctx: Context): void {
   ctx.effect(() => {
     const onboarding = ctx.configForms.get<OnboardingSettings>(ONBOARDING_ENTRY)
     const engines = ctx.configForms.get<EnginesSettings>(ENGINES_ENTRY)
-    let adopted = false
+    let adoption: 'waiting' | 'saving' | 'saved' | 'stopped' = 'waiting'
+    let attempts = 0
     const adopt = (): void => {
       const { status, value } = engines.getSnapshot()
-      if (adopted || status !== 'ready' || (value?.engines ?? null) !== null) return
+      if (adoption !== 'waiting' || attempts === ADOPT_ATTEMPTS || status !== 'ready' || (value?.engines ?? null) !== null) return
       if ((onboarding.getSnapshot().value?.completion ?? null) === null) return
-      adopted = true
+      adoption = 'saving'
+      attempts += 1
       // The form's write names the revision of the settings it read, so the Host refuses it once a pick was saved.
-      engines.set('engines', 'godot').catch((error: unknown) => { ctx.logger.warn('game-engines: saving Godot as the choice failed', error) })
+      engines.set('engines', 'godot').then((saved) => {
+        if (adoption === 'stopped') return
+        adoption = saved ? 'saved' : 'waiting'
+        if (saved) return
+        ctx.logger.warn(`game-engines: the Host refused saving Godot as the choice, attempt ${attempts} of ${ADOPT_ATTEMPTS}`)
+        // The form read the settings again after the refusal: a pick that was saved meanwhile ends the adoption.
+        adopt()
+      }, (error: unknown) => {
+        if (adoption === 'stopped') return
+        adoption = 'waiting'
+        // The next change of the settings, such as their reload once the connection is back, tries again.
+        ctx.logger.warn('game-engines: saving Godot as the choice failed', error)
+      })
     }
     const disposers = [onboarding.subscribe(adopt), engines.subscribe(adopt)]
     adopt()
-    return () => { for (const dispose of disposers) dispose() }
+    return () => {
+      adoption = 'stopped'
+      for (const dispose of disposers) dispose()
+    }
   }, 'game-engines: Godot for an introduction that asked for no engine')
 }
 

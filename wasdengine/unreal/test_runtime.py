@@ -81,6 +81,25 @@ def archives(folder: str) -> List[str]:
     return sorted(name for name in os.listdir(folder) if name.endswith(".tar.xz"))
 
 
+# A plugin with what packaging leaves out, and the digits of its shipped files, which the app's test of
+# pluginSourceDigits in packages/gamedev/unreal/tests/own-build.spec.ts expects too.
+PLUGIN_FIXTURE = {
+    "WasdEngine.uplugin": b"{}",
+    "Source/WasdEngine/WasdEngine.Build.cs": b"rules",
+    "Source/WasdEngine/Private/A.cpp": b"code",
+    "Source/WasdEngine/Private.h": b"header",
+    "Source/.DS_Store": b"finder",
+    "Source/WasdEngine/._A.h": b"resource fork",
+    "Source/WasdEngine/A.cpp.orig": b"merge",
+    "Source/CVS/Entries": b"cvs",
+    "Source/.git/HEAD": b"git",
+    ".DS_Store": b"finder",
+    "Binaries/Mac/left.dylib": b"compiled in place",
+    "Intermediate/x.o": b"object",
+}
+PLUGIN_FIXTURE_DIGITS = "901af108c701ede4"
+
+
 class PluginSourceTest(unittest.TestCase):
     def test_hashes_the_shipped_files_by_path_size_and_bytes(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
@@ -93,6 +112,16 @@ class PluginSourceTest(unittest.TestCase):
                 digest.update(f"{path}\0{len(data)}\0".encode() + data)
             self.assertEqual(runtime.plugin_files(folder), ["Source/WasdEngine/WasdEngine.Build.cs", "WasdEngine.uplugin"])
             self.assertEqual(runtime.plugin_source(folder), digest.hexdigest()[:16])
+
+    def test_leaves_out_what_packaging_leaves_out_and_hashes_as_the_app_does(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            for path, data in PLUGIN_FIXTURE.items():
+                write(os.path.join(folder, *path.split("/")), data)
+            self.assertEqual(runtime.plugin_files(folder), [
+                "Source/WasdEngine/Private/A.cpp", "Source/WasdEngine/Private.h", "Source/WasdEngine/WasdEngine.Build.cs", "WasdEngine.uplugin",
+            ])
+            # The digits that the app's own-build.spec.ts expects of the same files.
+            self.assertEqual(runtime.plugin_source(folder), PLUGIN_FIXTURE_DIGITS)
 
     def test_copies_the_shipped_files_and_prints_the_digits(self) -> None:
         with tempfile.TemporaryDirectory() as folder:

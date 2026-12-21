@@ -208,7 +208,8 @@ function takeModel(args: JsonObject): { readonly rest: JsonObject; readonly mode
 /**
  * The definition of a tool whose makers the plugin asks for, as connected agents' calls run it: each call that
  * `prepare` prepared is reported to `makers` once its execution starts, with the Session it runs as, and ends when the
- * execution does.
+ * execution does. A call cancelled before its execution starts ends there, never sent to the server, and counts as one
+ * that did not run, as a Session's call that ends with `ABORTED_BEFORE_DISPATCH` does.
  * @param definition - the tool that the MCP client registered.
  * @param tool - the tool's name as the server lists it.
  * @param makers - what receives the calls.
@@ -229,7 +230,9 @@ function reportingDefinition(
       makers.called({
         tool, args, maker: Promise.resolve(maker), ...exec.agent === undefined ? {} : { session: exec.agent.id }, ran: ended.promise,
       })
+      if (exec.signal.aborted) ended.resolve(false)
       try {
+        exec.signal.throwIfAborted()
         return await definition.execute(args, exec)
       } finally {
         ended.resolve(true)

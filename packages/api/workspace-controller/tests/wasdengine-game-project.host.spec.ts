@@ -105,6 +105,7 @@ describe('game project creation', () => {
 
     const path = join(directory, 'Space Frogs')
     expect(result).toMatchObject({ git: true, workspace: { path, title: 'Space Frogs' } })
+    expect(result).not.toHaveProperty('setupFailure')
     expect(ctx.workspaceRegistry.list().map(workspace => workspace.path)).toEqual([path])
     expect(execFileSync('git', ['-C', path, 'rev-list', '--count', 'HEAD'], { encoding: 'utf8' }).trim()).toBe('1')
     expect(execFileSync('git', ['-C', path, 'log', '-1', '--format=%s'], { encoding: 'utf8' }).trim()).toBe('Create Space Frogs')
@@ -123,7 +124,8 @@ describe('game project creation', () => {
     })
 
     const path = join(root, 'Game')
-    await expect(projects.create({ name: 'Game', directory: root }, signal())).resolves.toMatchObject({ git: true, workspace: { path } })
+    await expect(projects.create({ name: 'Game', directory: root }, signal()))
+      .resolves.toMatchObject({ git: true, workspace: { path }, setupFailure: 'the disk is full' })
     expect(initialized).toEqual([[path, undefined]])
     expect(ctx.workspaceRegistry.list().map(workspace => workspace.path)).toEqual([path])
     expect(warn).toHaveBeenCalledExactlyOnceWith('Game project created without all its defaults: the disk is full')

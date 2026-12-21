@@ -141,7 +141,7 @@ extends SceneTree
 ## and popups, which Godot embeds in it unless the project turns that off.
 ##
 ## A `pace` request with a positive `maxFps` caps Engine.max_fps at that rate, or at the game's own cap when that is
-## lower; `maxFps` 0 restores the game's own cap. The Host caps a game that nobody shows or uses and lifts the cap
+## lower, also one that the game sets while capped; `maxFps` 0 restores the game's own cap. The Host caps a game that nobody shows or uses and lifts the cap
 ## before the requests it sends to a capped game. Godot applies no frame limit to a game with `--fixed-fps`, so while
 ## the harness caps such a game, it sleeps at the start of each `_process` until the frame's share of the cap has
 ## passed, as Godot's frame limiter does at the end of a frame; each frame still advances game time by one fixed step. A
@@ -587,6 +587,7 @@ var _audio: AudioCapture = null  # the running audio capture
 
 var _stream_fps := 0.0
 var _own_max_fps := -1  # the game's own Engine.max_fps while the harness caps the frame rate, -1 while it does not
+var _set_max_fps := -1  # the Engine.max_fps that the harness set last while it caps the frame rate
 var _fixed_fps := 0  # the game's --fixed-fps, which --wasd-fixed-fps repeats; 0 for none
 # Tick microseconds at which the next frame of a capped game with a fixed frame rate may start; 0 while uncapped.
 var _frame_due := 0
@@ -702,6 +703,9 @@ func _exit_cause() -> String:
 
 
 func _process(delta: float) -> bool:
+	# A limit that the game sets while the harness caps its frame rate is the game's own from then on.
+	if _own_max_fps >= 0 and Engine.max_fps != _set_max_fps:
+		_apply_frame_cap()
 	var physics_end := Time.get_ticks_usec()
 	var start := _hold_frame_cap(physics_end)
 	if not _sample.is_empty():
@@ -980,8 +984,11 @@ func _hold_frame_cap(now_usec: int) -> int:
 
 
 ## Caps Engine.max_fps at the lowest of the Host's cap, the screen's refresh rate while the game does not present, and
-## the game's own cap; without a cap of the Host or the harness, it restores the game's own.
+## the game's own cap, also one that the game set while the harness capped it; without a cap of the Host or the
+## harness, it restores the game's own.
 func _apply_frame_cap() -> void:
+	if _own_max_fps >= 0 and Engine.max_fps != _set_max_fps:
+		_own_max_fps = Engine.max_fps
 	var cap := 0
 	for limit in [_pace_cap, _present_cap]:
 		if limit > 0 and (cap == 0 or limit < cap):
@@ -994,6 +1001,7 @@ func _apply_frame_cap() -> void:
 	if _own_max_fps < 0:
 		_own_max_fps = Engine.max_fps
 	Engine.max_fps = cap if _own_max_fps == 0 else mini(cap, _own_max_fps)
+	_set_max_fps = Engine.max_fps
 
 
 ## Returns the real time in seconds at which a request's `timeoutMs` ends it, 0 when it has none, or -1 after
@@ -1199,13 +1207,14 @@ func _deliver(action: Dictionary, input_event: InputEvent, source: Dictionary, n
 	Input.parse_input_event(input_event)
 	var identity := _press_identity(input_event)
 	var pressed: Dictionary = action["pressed"]
+	# The newest press or release decides when the key or button is released, so no earlier hold releases it later.
+	var holds: Array[Dictionary] = []
+	for hold in _holds:
+		if hold["identity"] != identity:
+			holds.append(hold)
+	_holds = holds
 	if not input_event.is_pressed():
 		pressed.erase(identity)
-		var holds: Array[Dictionary] = []
-		for hold in _holds:
-			if hold["sequence"] != action["sequence"] or hold["identity"] != identity:
-				holds.append(hold)
-		_holds = holds
 		return
 	pressed[identity] = input_event
 	if source.has("hold"):

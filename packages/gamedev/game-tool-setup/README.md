@@ -60,7 +60,7 @@ The plugin needs `typert`. Turning its row off leaves the tools as they are with
 
 With `background`, Blender, MakeHuman, and the animations install one after another, so that the first one has the connection to itself, and Godot installs beside them, since the user's first game needs it soon. The Game engines plugin installs a chosen engine by itself as well, and the set-up joins that installation. Unreal Engine's, whose download is large, it only shows, and tries again when the user asks.
 
-A tool that fails does not hold up the next one. It is tried again after `retryInitialMs`, then after waits that double up to `retryMaxMs`, at each start, and as soon as the user clicks **Try again**; its download goes on from the bytes that arrived. An agent's call that needs a tool installs it at once, also ahead of the order, and joins the installation that runs.
+A tool that fails does not hold up the next one. It is tried again after `retryInitialMs`, then after waits that double up to `retryMaxMs`, at each start, and as soon as the user clicks **Try again**. The downloads of Blender, MakeHuman, and the animations then go on from the bytes that arrived, and Godot's starts over. An agent's call that needs a tool installs it at once, also ahead of the order, and joins the installation that runs.
 
 The set-up starts when a window first follows it, so a Host that runs without one, such as the one that tests the packaged app, downloads nothing.
 

@@ -72,11 +72,11 @@ describe('download', () => {
   it('passes the answer, its bytes, and the request headers', async () => {
     const server = host(answer('whole', 206))
     expect(await download(server, request, live, async transfer => `${transfer.response.status} ${await read(transfer)}`)).toBe('206 whole')
-    expect(server.seen).toEqual([{ headers: { range: 'bytes=0-9' } }])
+    expect(server.seen).toEqual([{ headers: { 'accept-encoding': 'identity', range: 'bytes=0-9' } }])
     expect(server.waits).toEqual([])
     const plain = host(answer('whole'))
     expect(await download(plain, { what: 'the file', url: URL_, failed: request.failed }, live, read)).toBe('whole')
-    expect(plain.seen).toEqual([{ headers: {} }])
+    expect(plain.seen).toEqual([{ headers: { 'accept-encoding': 'identity' } }])
   })
 
   it.each<[string, DownloadHost['fetch']]>([

@@ -4,15 +4,16 @@
  * the agent's previous one, and `session`, a name that gives agents sharing one connection games of their own.
  * @module @deepseek-ai/dsh-unreal/src/mcp
  */
-import { isAbsolute } from 'node:path'
+import { isAbsolute, resolve } from 'node:path'
 import type { GameMcpCall, GameMcpContent, GameMcpProvider, GameMcpProviderStatus, GameMcpTool, JsonObject } from '@deepseek-ai/dsh-game-mcp'
+import { isNetworkPath } from '@deepseek-ai/dsh-game-mcp/kit'
 import type { ToolDefinition, ToolRunContext } from '@deepseek-ai/dsh-tools'
 import { editorTools } from './editor-tools.ts'
 import { argumentError } from './errors.ts'
 import { gameTools, type UnrealHost } from './game-tools.ts'
 import { statusMessage, type UnrealStatus } from './installation.ts'
 import type { Picture, PictureSurface } from './pictures.ts'
-import { resolveProject } from './project.ts'
+import { localPath, resolveProject } from './project.ts'
 import { unrealInstructions } from './prompt.ts'
 
 const PROJECT_PARAMETER = {
@@ -25,13 +26,19 @@ const NEW_PROJECT_PARAMETER = {
   description: 'Absolute path of an existing folder for the project, which holds no project yet, such as the one create_game_project made.',
 } as const
 
+/** What `folder` says to connected agents, which have no working directory. */
+const FOLDER_DESCRIPTION = 'Folder for the game: an absolute path, or one relative to the project\'s folder. Default: a builds folder beside the project\'s.'
+
 const SESSION_PARAMETER = {
   type: 'string',
   description: 'Name of a Session of your own, such as your task, for agents that work at the same time: each name runs its own game. Default: your shared Session.',
 } as const
 
-/** The tools that only read; the others change files or start processes that write them. */
-const READING_TOOLS: ReadonlySet<string> = new Set(['unreal_logs', 'unreal_tools'])
+/**
+ * The tools that only read; the others change files or start processes that write them. unreal_tools is not one: with no
+ * editor running it compiles the project, which runs the project's own build rules, and starts the editor.
+ */
+const READING_TOOLS: ReadonlySet<string> = new Set(['unreal_logs'])
 
 /** The tools that start the game, whose Session the window then shows. */
 const PLAYING_TOOLS: ReadonlySet<string> = new Set(['unreal_run', 'unreal_play'])
@@ -62,7 +69,7 @@ function optionalString(value: unknown, name: string): string | undefined {
 /** The absolute folder that a call names. */
 function absoluteFolder(requested: string): string {
   // Two slashes start a path on another computer, which opening it would sign in to with the user's name.
-  if (!isAbsolute(requested) || /^[\\/]{2}/u.test(requested)) throw argumentError(`project must be an absolute path on this computer, not ${JSON.stringify(requested)}.`)
+  if (!isAbsolute(requested) || isNetworkPath(requested)) throw argumentError(`project must be an absolute path on this computer, not ${JSON.stringify(requested)}.`)
   return requested
 }
 
@@ -93,21 +100,26 @@ function mcpTool(definition: ToolDefinition, images: CallPictures, projects: Map
   const { properties, required = [] } = definition.parameters as ObjectSchema
   const { project: own, ...others } = properties
   const create = definition.name === 'unreal_project'
+  const shown = Object.fromEntries(Object.entries(others).map(([name, schema]) => [name, name === 'folder' ? { ...schema, description: FOLDER_DESCRIPTION } : schema]))
   return {
     name: definition.name,
     definition,
     inputSchema: {
       type: 'object',
       additionalProperties: false,
-      properties: { project: create ? NEW_PROJECT_PARAMETER : PROJECT_PARAMETER, session: SESSION_PARAMETER, ...others },
+      properties: { project: create ? NEW_PROJECT_PARAMETER : PROJECT_PARAMETER, session: SESSION_PARAMETER, ...shown },
       required: [...create ? ['project'] : [], ...required],
     },
     readOnly: READING_TOOLS.has(definition.name),
     async prepare(args, call) {
       const { project, session, ...rest } = args
+      const place = optionalString(rest.folder, 'folder')
+      if (place !== undefined) localPath(place, 'folder')
       const { folder, agent } = await locate(create, optionalString(project, 'project'), optionalString(session, 'session'), call, projects)
       if (PLAYING_TOOLS.has(definition.name)) call.reveal(agent.id)
-      return { args: own === undefined ? rest : { ...rest, project: folder }, agent }
+      // The Session's working directory may lie above the project, so a relative folder starts at the project's own.
+      const placed = place === undefined ? rest : { ...rest, folder: resolve(folder, place) }
+      return { args: own === undefined ? placed : { ...placed, project: folder }, agent }
     },
     content(value, args, exec): GameMcpContent[] {
       const text = definition.output.render(args, value).flatMap((block): GameMcpContent[] => block.type === 'text' ? [{ type: 'text', text: block.text }] : [])

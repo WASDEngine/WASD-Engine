@@ -11,8 +11,8 @@ import { cp, mkdir, mkdtemp, readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
-import { nodeDownloadHost, removeOldDownloads } from '@deepseek-ai/dsh-game-mcp/kit'
+import { withFileLock, writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
+import { isUnused, markUsed, MOVE_LOCK_WAIT_MS, nodeDownloadHost, removeOldDownloads } from '@deepseek-ai/dsh-game-mcp/kit'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { z } from 'zod'
 import { buildToolFailure, runBuildTool } from './build-tools.ts'
@@ -20,8 +20,8 @@ import { runCommand, untilAborted, type CommandHost, type CommandResult } from '
 import { INSTALL_HELP, type DeveloperTools } from './developer-tools.ts'
 import { findEngine, type EngineSearch, type UnrealEngine } from './engine.ts'
 import { UNREAL_ERROR, UnrealError } from './errors.ts'
-import { exists, isUnused, markUsed, moveFolder, parseJson, removeUnneeded } from './files.ts'
-import { EPIC_TERMS, PLUGIN_FILE, type OwnBuildInstaller, type OwnBuildProgress } from './own-build.ts'
+import { exists, moveFolder, parseJson, removeUnneeded } from './files.ts'
+import { EPIC_TERMS, PLUGIN_FILE, pluginSourceDigits, type OwnBuildInstaller, type OwnBuildProgress } from './own-build.ts'
 import type { UnrealPlatform } from './platform.ts'
 
 /** An Unreal Engine that is ready to run games and the editor. */
@@ -39,8 +39,8 @@ export type UnrealStatus =
   /** The user must install the engine or the compilers that it needs. */
   | { readonly state: 'missing'; readonly needs: 'engine' | DeveloperTools['need'] }
   /**
-   * The user must accept Epic's license, {@link EPIC_TERMS}, before WASD Engine downloads or uses its own build; `bytes`
-   * is the download's size once WASD Engine read the manifest.
+   * The user must accept Epic's license, {@link EPIC_TERMS}, before WASD Engine uses its own build, and in this run of the
+   * Host before WASD Engine downloads one; `bytes` is the download's size once WASD Engine read the manifest.
    */
   | { readonly state: 'missing'; readonly needs: 'agreement'; readonly bytes?: number }
   /** Epic's launcher installs the engine, or WASD Engine compiles its plugin. */
@@ -49,7 +49,10 @@ export type UnrealStatus =
   | { readonly state: 'installing' } & OwnBuildProgress
   /** Both are there, and WASD Engine's plugin is not compiled for this build of the engine yet. */
   | { readonly state: 'uncompiled'; readonly engine: UnrealEngine }
-  /** The user accepted Epic's license, and WASD Engine's own build or its plugin is not downloaded yet. */
+  /**
+   * The user accepted Epic's license in this run of the Host, or earlier for a build that lacks only WASD Engine's plugin,
+   * and what is missing is not downloaded yet.
+   */
   | { readonly state: 'downloadable' }
   | { readonly state: 'ready' } & ReadyUnreal
   /** Compiling the plugin failed, or the look at the installation, such as on a full disk. */
@@ -99,11 +102,6 @@ const AGREEMENT_FILE = 'agreement.json'
 
 const Agreement = z.object({ version: z.string() })
 
-/** The 16 digits that name the plugin's source: the name of the folder that holds the source's copy. */
-function sourceDigits(source: string): string {
-  return basename(dirname(source))
-}
-
 /** The installation of Unreal Engine as this computer has it. */
 export class UnrealInstallation {
   private readonly watchers = new Set<() => void>()
@@ -112,20 +110,30 @@ export class UnrealInstallation {
   private status: UnrealStatus = { state: 'missing', needs: 'engine' }
   /** The running compilation, which reports its own status. */
   private building: Promise<void> | undefined
-  /** Why the last compilation failed, until the next one: the same source and engine would fail again. */
-  private failure: UnrealStatus | undefined
+  /**
+   * Why the last compilation or download failed, and the work that failed, as {@link workOf} names it, until the next
+   * attempt: the same work would fail again.
+   */
+  private failure: { readonly status: UnrealStatus; readonly work: string | undefined } | undefined
   /** Whether the watch for an engine or compilers runs. */
   private watching = false
   /** The folder of the compilers, once found. */
   private compilers: string | undefined
   /** When a look last asked the system for the compilers and found none, in milliseconds since 1970. */
   private missedCompilers = Number.NEGATIVE_INFINITY
-  /** Whether the user accepted the current version of Epic's license, once a look read that they did. */
+  /**
+   * Whether the user accepted the current version of Epic's license in this run of the Host, which alone lets WASD Engine
+   * download its own build: an agent could write the record in the data folder too.
+   */
+  private pressed = false
+  /** Whether the user accepted the current version of Epic's license, once a look read the record that they did. */
   private agreed = false
   /** Whether a look for the size of the own build's download runs or succeeded. */
   private sized = false
   /** When a look for the size of the own build's download last failed, in milliseconds since 1970. */
   private unsized = Number.NEGATIVE_INFINITY
+  /** The copy of the plugin's source that the digits that name it were computed for, and the digits. */
+  private digits: readonly [source: string, digits: string] | undefined
 
   /** @param options - the computer, the folders, and the limits. */
   constructor(private readonly options: InstallationOptions) {}
@@ -163,10 +171,10 @@ export class UnrealInstallation {
     const { ownBuild } = this.options
     if (this.building === undefined) {
       if (found.state === 'uncompiled') {
-        this.building = this.settle(async () => { await this.compile(found.engine) })
+        this.building = this.settle(workOf(found), async () => { await this.compile(found.engine) })
         this.set({ state: 'installing', phase: 'preparing' })
       } else if (found.state === 'downloadable' && ownBuild !== undefined) {
-        this.building = this.settle(async () => { await this.download(ownBuild) })
+        this.building = this.settle(workOf(found), async () => { await this.download(ownBuild) })
         this.set({ state: 'installing', phase: 'downloading' })
       } else this.publish(found)
     }
@@ -176,7 +184,8 @@ export class UnrealInstallation {
   }
 
   /**
-   * Record that the user accepted Epic's license, then install as {@link install} does.
+   * Record that the user accepted Epic's license, then install as {@link install} does. Only the user's press in the app
+   * calls this, which no agent can make: a download of the own build waits for it in each run of the Host.
    * @param version - the version of the license that the user read.
    * @param signal - ends this wait; the installation goes on.
    * @returns the status once the installation settled.
@@ -188,8 +197,8 @@ export class UnrealInstallation {
     if (version !== EPIC_TERMS.version) {
       throw new UnrealError(`WASD Engine asks to accept the version of Epic's license of ${EPIC_TERMS.version}, not ${version}. Read it again.`, UNREAL_ERROR.argument)
     }
+    this.pressed = true
     await writeFileAtomic(join(this.options.dataRoot, AGREEMENT_FILE), `${JSON.stringify({ version, acceptedAt: new Date().toISOString() })}\n`, { mode: 0o644 })
-    this.agreed = true
     return await this.install(signal)
   }
 
@@ -204,6 +213,8 @@ export class UnrealInstallation {
     const status = await this.install(signal)
     if (status.state !== 'ready') throw new UnrealError(statusMessage(status, this.options.search.version), UNREAL_ERROR.unavailable)
     await markUsed(dirname(status.plugin))
+    // WASD Engine's own build too, which another copy of the app deletes once it updated it and no copy used it for a day.
+    if (status.engine.own !== undefined) await markUsed(status.engine.root)
     return status
   }
 
@@ -217,10 +228,14 @@ export class UnrealInstallation {
     return () => { this.watchers.delete(listener) }
   }
 
-  /** End the compilation and the watch for the engine, and tell the watchers of no change that follows. */
-  dispose(): void {
+  /**
+   * End the compilation or the download and the watch for the engine, and tell the watchers of no change that follows.
+   * @returns once the compilation or the download deleted what it left, which an app that quits at once would keep.
+   */
+  async dispose(): Promise<void> {
     this.watchers.clear()
     this.lifetime.abort(new Error('The Unreal plugin stopped.'))
+    await this.building
   }
 
   private set(status: UnrealStatus): void {
@@ -231,12 +246,14 @@ export class UnrealInstallation {
 
   /**
    * Publish what a look found, unless a compilation or a download runs, which publishes how it goes itself. Why the last
-   * one failed stays until the next, or until the user installs the engine or the compilers anew, which is worth another.
+   * one failed stays until the next, while a look finds the same work to do or cannot look; once it finds other work,
+   * such as the user's own engine after a failed download of WASD Engine's, or none, the failure goes.
    */
   private publish(found: UnrealStatus): void {
     if (this.building !== undefined) return
-    if (found.state === 'missing' || found.state === 'installing') this.failure = undefined
-    this.set(found.state === 'uncompiled' || found.state === 'downloadable' ? this.failure ?? found : found)
+    const work = workOf(found)
+    if (found.state !== 'failed' && this.failure?.work !== work) this.failure = undefined
+    this.set(work === undefined ? found : this.failure?.status ?? found)
   }
 
   /**
@@ -264,11 +281,13 @@ export class UnrealInstallation {
       const plugin = join(this.pluginFolder(engine, await this.options.source()), PLUGIN_FILE)
       return await exists(plugin, 'file') ? { state: 'ready', engine, plugin } : { state: 'uncompiled', engine }
     }
-    const own = ownBuild === undefined || search.root !== '' ? undefined : await ownBuild.find(sourceDigits(await this.options.source()))
+    const own = ownBuild === undefined || search.root !== '' ? undefined : await ownBuild.find(await this.sourceDigits())
     switch (own?.state) {
       case 'installed': return await this.accepted() ? { state: 'ready', engine: own.engine, plugin: own.plugin } : { state: 'missing', needs: 'agreement' }
       case 'downloadable':
-        if (await this.accepted()) return { state: 'downloadable' }
+        // The build downloads only once the user accepted the license in this run; the plugin alone, for a build that is
+        // there, once the user accepted it at all, as for an update of WASD Engine.
+        if (own.pluginOnly === true ? await this.accepted() : this.pressed) return { state: 'downloadable' }
         return { state: 'missing', needs: 'agreement', ...own.bytes === undefined ? {} : { bytes: own.bytes } }
       case 'failed': return { state: 'failed', message: own.message }
       case 'unavailable':
@@ -283,12 +302,12 @@ export class UnrealInstallation {
   }
 
   /**
-   * Whether the user accepted the current version of Epic's license. A record that is missing or cannot be read asks
-   * the user again, whose acceptance writes it anew. Each look reads the record until it finds the acceptance, which
-   * another Host that shares the data folder may write.
+   * Whether the user accepted the current version of Epic's license, which lets a build that is there run. A record that
+   * is missing or cannot be read asks the user again, whose acceptance writes it anew. Each look reads the record until
+   * it finds the acceptance, which another Host that shares the data folder may write.
    */
   private async accepted(): Promise<boolean> {
-    this.agreed ||= await readFile(join(this.options.dataRoot, AGREEMENT_FILE), 'utf8').then(
+    this.agreed ||= this.pressed || await readFile(join(this.options.dataRoot, AGREEMENT_FILE), 'utf8').then(
       text => Agreement.safeParse(parseJson(text)).data?.version === EPIC_TERMS.version,
       (_unread: unknown) => false,
     )
@@ -306,7 +325,16 @@ export class UnrealInstallation {
       // Without the manifest the view tells no size until a later read succeeds, such as once the network is back.
       this.sized = false
       this.unsized = Date.now()
+    }).catch((_watcherFailed: unknown) => {
+      // Only a watcher that threw fails the view, which then told the size to the watchers before it.
     })
+  }
+
+  /** The 16 digits that name the plugin's source, as WASD Engine's own build names the plugin compiled from it. */
+  private async sourceDigits(): Promise<string> {
+    const source = await this.options.source()
+    if (this.digits?.[0] !== source) this.digits = [source, await pluginSourceDigits(source)]
+    return this.digits[1]
   }
 
   /** Where the plugin compiled for an engine goes: an update of either compiles it again. */
@@ -355,14 +383,14 @@ export class UnrealInstallation {
   }
 
   /** Compile the plugin or download the own build, and publish how it went; a failure becomes the status. */
-  private async settle(work: () => Promise<void>): Promise<void> {
+  private async settle(name: string | undefined, work: () => Promise<void>): Promise<void> {
     this.failure = undefined
     try {
       await work()
     } catch (error) {
-      this.failure = { state: 'failed', message: (error as Error).message }
+      this.failure = { status: { state: 'failed', message: (error as Error).message }, work: name }
     }
-    const status = this.failure ?? await this.look(false)
+    const status = this.failure?.status ?? await this.look(false)
     this.building = undefined
     this.set(status)
   }
@@ -370,13 +398,13 @@ export class UnrealInstallation {
   /** Download the own build, and publish its progress once per percent. */
   private async download(ownBuild: OwnBuildSource): Promise<void> {
     let shown = ''
-    await ownBuild.install(sourceDigits(await this.options.source()), (progress) => {
+    await ownBuild.install(await this.sourceDigits(), (progress) => {
       const { phase, receivedBytes = 0, totalBytes = 0 } = progress
       const step = `${phase}:${totalBytes === 0 ? 0 : Math.floor(receivedBytes / totalBytes * 100)}`
       if (step === shown) return
       shown = step
       this.set({ state: 'installing', ...progress })
-    }, this.lifetime.signal)
+    }, this.lifetime.signal, this.pressed)
   }
 
   private async compile(engine: UnrealEngine): Promise<void> {
@@ -406,15 +434,28 @@ export class UnrealInstallation {
       if (result.timedOut) throw new Error(`Compiling WASD Engine's plugin for Unreal Engine took longer than ${Math.round(timeoutMs / 60_000)} minutes.`)
       if (result.exitCode !== 0) throw new Error(`WASD Engine's plugin for Unreal Engine ${engine.version} did not compile:\n${buildToolFailure(engine, result)}`)
       const folder = this.pluginFolder(engine, source)
-      // Another Host that compiled the same meanwhile may run it already.
-      if (await exists(join(folder, PLUGIN_FILE), 'file')) return
       await removeUnneeded(join(work, 'out', 'Intermediate'))
-      await removeUnneeded(folder)
-      await moveFolder(join(work, 'out'), folder)
+      await withFileLock(folder, async () => {
+        // Another Host that compiled the same meanwhile may run it already.
+        if (await exists(join(folder, PLUGIN_FILE), 'file')) return
+        await removeUnneeded(folder)
+        await moveFolder(join(work, 'out'), folder)
+      }, { signal: this.lifetime.signal, waitMs: MOVE_LOCK_WAIT_MS })
     } finally {
       await removeUnneeded(work)
     }
   }
+}
+
+/**
+ * Name the work that a status asks of WASD Engine: compiling the plugin for one engine, or downloading WASD Engine's own
+ * build.
+ * @param status - what a look found.
+ * @returns the work's name, or undefined for a status that asks none.
+ */
+function workOf(status: UnrealStatus): string | undefined {
+  if (status.state === 'uncompiled') return `compile ${status.engine.root} ${status.engine.build}`
+  return status.state === 'downloadable' ? 'download' : undefined
 }
 
 /**

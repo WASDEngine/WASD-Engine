@@ -21,6 +21,25 @@ namespace
 	constexpr double SocketSeconds = 0.1;
 	/** Most bytes that one call reads or sends. */
 	constexpr int64 MaxCallBytes = 1024 * 1024;
+
+	/**
+	 * Writes JSON without spaces, and a number that is not finite, which JSON cannot hold and Unreal would write as inf or
+	 * nan, as null. The serializer writes every number as a double.
+	 */
+	struct FWasdJsonPrintPolicy : TCondensedJsonPrintPolicy<TCHAR>
+	{
+		static void WriteDouble(FArchive* Stream, const double Value)
+		{
+			if (FMath::IsFinite(Value))
+			{
+				TCondensedJsonPrintPolicy<TCHAR>::WriteDouble(Stream, Value);
+			}
+			else
+			{
+				WriteString(Stream, TEXTVIEW("null"));
+			}
+		}
+	};
 }
 
 FWasdConnection::FWasdConnection() : Wake(FPlatformProcess::GetSynchEventFromPool(false))
@@ -81,7 +100,7 @@ void FWasdConnection::Close()
 int64 FWasdConnection::Send(const TSharedRef<FJsonObject>& Message)
 {
 	FString Text;
-	FJsonSerializer::Serialize(Message, TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&Text));
+	FJsonSerializer::Serialize(Message, TJsonWriterFactory<TCHAR, FWasdJsonPrintPolicy>::Create(&Text));
 	const FTCHARToUTF8 Utf8(*Text, Text.Len());
 	return Send(EKind::Json, {}, TConstArrayView64<uint8>(reinterpret_cast<const uint8*>(Utf8.Get()), Utf8.Length()));
 }

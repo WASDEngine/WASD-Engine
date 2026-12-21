@@ -3,10 +3,12 @@
  * editor tools. WASD Engine's plugin comes from its data folder for the one process, so no project names it.
  * @module @deepseek-ai/dsh-unreal/src/launch
  */
+import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { GameEngineLaunch } from '@deepseek-ai/dsh-godot'
 import type { UnrealEngine } from './engine.ts'
-import { argumentError } from './errors.ts'
+import { argumentError, UNREAL_ERROR, UnrealError } from './errors.ts'
+import { isNodeErrno } from './files.ts'
 import type { ReadyUnreal } from './installation.ts'
 import { failureLines, parseErrors } from './log.ts'
 import { changedFiles, gameFiles, type FilesOnDisk, type UnrealProject } from './project.ts'
@@ -46,17 +48,70 @@ function shaderArgs({ own, platform }: UnrealEngine): string[] {
  */
 const WINDOW_OPTION = /^(?:(?:--?|\/)(?:log|noagentmode|livecoding(?:=.*)?|run=.*)|[^-/].*commandlet)$/iu
 
+/**
+ * Options that run what a file holds, which no check sees: the console commands of `EXEC=`, and the options of
+ * `-CmdLineFile=`, which Unreal reads before anything of WASD Engine's plugin runs. Unreal finds both anywhere in its
+ * command line after the start or a character that is no ASCII letter or digit, `EXEC=` also without a `-`.
+ */
+const FILE_OPTION = /(?<![\da-z])(?:exec|-cmdlinefile)=/iu
+
+/** A path on another computer, alone or as an option's value, which opening on Windows would sign in to with the user's name. */
+const NETWORK_PATH = /(?:^|[=,])[\\/]{2}/u
+
 /** Console commands that open one: the log, the Live Coding console, and the browser or the folder with what they wrote. */
 const WINDOW_COMMAND = /^(?:showlog|livecoding|help|dumpgpu|stopfpschart|dump(?:shader|shaderpipeline|material)stats)$/iu
 
+/** Console commands that run others, which no check sees: those of a file, and those of a cheat script in the game's settings. */
+const RUNNING_COMMAND = /^(?:exec|cheatscript)$/iu
+
+/** The name of a console command as Unreal runs it, which takes one with more after its name, such as `DumpGPU/` or `help@x`. */
+function commandName(name: string): string {
+  return name.replace(/[^\dA-Za-z].*/su, '')
+}
+
 /**
- * Find a console command that opens a window.
+ * Find a console command that opens a window, or that runs others, which may open one.
  * @param commands - the command, or several with `|` between them.
  * @returns the name of the first one that does, if any.
  */
 export function windowCommand(commands: string): string | undefined {
-  // Unreal also runs one with more after its name than ASCII letters and digits, such as `DumpGPU/` or `help@x`.
-  return commands.split(/[|\r\n]/u).flatMap(command => /[^\s"'$]+/u.exec(command) ?? []).find(name => WINDOW_COMMAND.test(name.replace(/[^\dA-Za-z].*/su, '')))
+  return commands.split(/[|\r\n]/u).flatMap(command => /[^\s"'$]+/u.exec(command) ?? []).find((name) => {
+    const bare = commandName(name)
+    return WINDOW_COMMAND.test(bare) || RUNNING_COMMAND.test(bare)
+  })
+}
+
+/**
+ * What a console command that {@link windowCommand} found does, which keeps it from running.
+ * @param name - the command's name as the call gives it.
+ * @returns words that follow the command, such as `opens a window`.
+ */
+export function windowEffect(name: string): string {
+  return RUNNING_COMMAND.test(commandName(name)) ? 'runs console commands that no check sees, which may open a window' : 'opens a window'
+}
+
+/** Largest side of a game's picture: that of Unreal's largest texture, beyond which the game ends as it starts. */
+const MAX_PICTURE_SIDE = 16_384
+
+/** Most pixels of a game's picture, those of 7680x4320: a larger one takes gigabytes of memory more for each of its frames. */
+const MAX_PICTURE_PIXELS = 7680 * 4320
+
+/**
+ * Check the size of a game's picture that a start asks for.
+ * @param width - its width in pixels, or undefined.
+ * @param height - its height in pixels, or undefined.
+ * @returns the size, or undefined when the start names none.
+ * @throws {UnrealError} `UNREAL_ARGUMENT` when only one is given, when either is not an integer from 1 to 16384, and for
+ *   more pixels than 7680x4320 has.
+ */
+export function checkPictureSize(width: number | undefined, height: number | undefined): { width: number; height: number } | undefined {
+  if (width === undefined && height === undefined) return undefined
+  if (width === undefined || height === undefined) throw argumentError('Give width and height together.')
+  const sides = [width, height].every(side => Number.isInteger(side) && side >= 1 && side <= MAX_PICTURE_SIDE)
+  if (!sides || width * height > MAX_PICTURE_PIXELS) {
+    throw argumentError(`width and height must be integers from 1 to ${MAX_PICTURE_SIDE}, with at most the pixels of 7680x4320.`)
+  }
+  return { width, height }
 }
 
 /**
@@ -86,12 +141,21 @@ function commandLines(args: readonly string[]): string[] {
 /**
  * Check a game's arguments, which Unreal reads as its own options too.
  * @param args - the arguments as the call gives them.
- * @throws {UnrealError} `UNREAL_ARGUMENT` for one that opens a window, and for arguments that leave a quotation mark
- *   open, which hides the options that `-AgentMode` adds after them, such as `-RenderOffScreen`, from Unreal.
+ * @throws {UnrealError} `UNREAL_ARGUMENT` for one that opens a window or runs what a file holds, for a path on another
+ *   computer, and for arguments that leave a quotation mark open, which hides the options that `-AgentMode` adds after
+ *   them, such as `-RenderOffScreen`, from Unreal.
  */
 export function checkGameArgs(args: readonly string[]): void {
   // Unreal finds an option at every space, and reads a `$` as a quotation mark on a Mac.
-  const option = args.flatMap(arg => arg.split(/[\s"$]+/u)).find(word => WINDOW_OPTION.test(word))
+  const words = args.flatMap(arg => arg.split(/[\s"$]+/u))
+  const option = words.find(word => WINDOW_OPTION.test(word))
+  if (option !== undefined) throw argumentError(`args may not hold ${option}: it opens a window, and Unreal runs without one.`)
+  const file = args.map(arg => FILE_OPTION.exec(arg)?.[0]).find(found => found !== undefined)
+  if (file !== undefined) {
+    throw argumentError(`args may not hold ${file}: it runs what a file holds, which no check sees and which may open a window, and Unreal runs without one.`)
+  }
+  const remote = words.find(word => NETWORK_PATH.test(word))
+  if (remote !== undefined) throw argumentError(`args may not hold ${remote}: it names a path on another computer; pass one on this computer.`)
   const lines = commandLines(args)
   // The console commands that an argument starting with the option asks for, and those of the option wherever else Unreal
   // finds it, such as in `-Name=ExecCmds=help`, whose value can be the next argument.
@@ -99,11 +163,39 @@ export function checkGameArgs(args: readonly string[]): void {
     ...args.flatMap(arg => /^(?:--?|\/)execcmds=(.*)$/isu.exec(arg)?.[1] ?? []),
     ...lines.flatMap(line => [...line.matchAll(EXEC_CMDS)].flatMap(([, quoted, plain]) => quoted ?? plain ?? [])),
   ]
-  const refused = option ?? commands.flatMap(value => value.split(',')).map(windowCommand).find(name => name !== undefined)
-  if (refused !== undefined) throw argumentError(`args may not hold ${refused}: it opens a window, and Unreal runs without one.`)
+  const refused = commands.flatMap(value => value.split(',')).map(windowCommand).find(name => name !== undefined)
+  if (refused !== undefined) throw argumentError(`args may not hold ${refused}: it ${windowEffect(refused)}, and Unreal runs without one.`)
   if (lines.some(line => line.split('"').length % 2 === 0)) {
     throw argumentError('args may not leave a quotation mark open, and on a Mac Unreal reads each $ as one: Unreal would read the options that follow args, '
       + 'which keep it without a window, as a part of them.')
+  }
+}
+
+/** The section of `Config/CommandLineAliases.ini` whose entries Unreal puts in the place of options as it starts. */
+const ALIASES_SECTION = '[commandlinealiases]'
+
+/**
+ * Refuse a project whose `Config/CommandLineAliases.ini` names aliases of command-line options. Unreal puts them in the
+ * place of its options as it starts, before anything of WASD Engine's plugin runs, so one could take the place of an
+ * option that keeps it without a window, or add one that opens a window.
+ * @param project - the project.
+ * @throws {UnrealError} `UNREAL_PROJECT` for a project with such aliases.
+ */
+export async function checkCommandLineAliases(project: UnrealProject): Promise<void> {
+  let text: string
+  try {
+    text = await readFile(join(project.dir, 'Config', 'CommandLineAliases.ini'), 'utf8')
+  } catch (error) {
+    if (isNodeErrno(error, 'ENOENT', 'ENOTDIR')) return
+    throw error
+  }
+  let section = ''
+  for (const line of text.replace(/^\uFEFF/u, '').split(/\r?\n/u).map(part => part.trim())) {
+    if (line.startsWith('[')) section = line.toLowerCase()
+    else if (section === ALIASES_SECTION && line !== '' && !line.startsWith(';')) {
+      throw new UnrealError(`${project.name}'s Config/CommandLineAliases.ini names aliases of command-line options, which Unreal puts in the place of the `
+        + 'options that keep it without a window as it starts. Remove its [CommandLineAliases] section, or the file.', UNREAL_ERROR.project)
+    }
   }
 }
 

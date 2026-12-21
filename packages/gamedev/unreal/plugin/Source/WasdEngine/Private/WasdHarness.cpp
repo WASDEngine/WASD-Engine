@@ -15,6 +15,11 @@
 #include "Misc/ScopeLock.h"
 #include "Misc/StringOutputDevice.h"
 #include "UObject/UObjectGlobals.h"
+#if PLATFORM_WINDOWS
+#include "Windows/WindowsHWrapper.h"
+#endif
+#include <cstdlib>
+#include <thread>
 
 DEFINE_LOG_CATEGORY_STATIC(LogWasdEngine, Log, All);
 
@@ -94,11 +99,7 @@ bool FWasdHarness::TickFrame(float)
 		LastFrameNumber = GFrameCounter;
 	}
 	Logs->ProjectRuns();
-	if (QuitAt > 0 && Now >= QuitAt)
-	{
-		FPlatformMisc::RequestExit(true, TEXT("WasdEngine"));
-	}
-	if (Connection.IsLost() && QuitAt == 0)
+	if (Connection.IsLost() && !bQuitting)
 	{
 		UE_LOG(LogWasdEngine, Display, TEXT("WASD Engine closed the connection; quitting."));
 		bSaidGoodbye = true;
@@ -106,7 +107,7 @@ bool FWasdHarness::TickFrame(float)
 	}
 	if (!bSaidHello)
 	{
-		if (QuitAt > 0 || !GetReady())
+		if (bQuitting || !GetReady())
 		{
 			return true;
 		}
@@ -178,7 +179,9 @@ void FWasdHarness::Evaluate(const int64 Id, const FJsonObject& Message)
 	Value->SetField(TEXT("value"), MakeShared<FJsonValueNull>());
 	if (Message.TryGetStringField(TEXT("code"), Source))
 	{
-		const FWasdPythonResult Result = RunCode(Source, World);
+		bool bLevelChanges = true;
+		Message.TryGetBoolField(TEXT("levelChanges"), bLevelChanges);
+		const FWasdPythonResult Result = RunCode(Source, World, bLevelChanges);
 		Print(Result.Output, Result.DroppedOutput);
 		if (Result.Value.IsValid())
 		{
@@ -258,12 +261,23 @@ FString FWasdHarness::TooLarge(const FString& What, const int64 Bytes, const TCH
 
 void FWasdHarness::Quit()
 {
-	if (QuitAt > 0)
+	if (bQuitting)
 	{
 		return;
 	}
-	QuitAt = FPlatformTime::Seconds() + QuitSeconds;
+	bQuitting = true;
 	SayGoodbye();
+	// The main loop, and the ticker with it, ends after this frame, before the exit that this bounds, which may stall.
+	std::thread([]
+	{
+		FPlatformProcess::SleepNoStats(static_cast<float>(QuitSeconds));
+		const uint8 Code = GIsCriticalError ? 3 : 0;
+#if PLATFORM_WINDOWS
+		::TerminateProcess(::GetCurrentProcess(), Code);
+#else
+		_Exit(Code);
+#endif
+	}).detach();
 	FPlatformMisc::RequestExit(false, TEXT("WasdEngine"));
 }
 

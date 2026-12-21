@@ -20,7 +20,7 @@ export const EVENT_SCHEMA = {
   type: 'object',
   additionalProperties: false,
   properties: {
-    key: { type: 'string', description: 'A key by its Unreal name, such as W, SpaceBar, LeftShift, Left, Enter, Escape, or Gamepad_FaceButton_Bottom.' },
+    key: { type: 'string', description: 'A key by its Unreal name, such as W, SpaceBar, LeftShift, Left, Enter, Escape, or Gamepad_FaceButton_Bottom. The mouse\'s buttons and wheel are button\'s.' },
     button: { type: 'string', enum: ['left', 'right', 'middle', 'wheel_up', 'wheel_down'], description: 'A mouse button or wheel step, at x and y.' },
     hold: { type: 'number', description: 'key, button: seconds to hold it down. Default: 0.1. The next event does not wait for the release.' },
     pressed: { type: 'boolean', description: 'key, button: true presses it until a later event with false releases it, instead of hold.' },
@@ -37,6 +37,9 @@ export const EVENT_SCHEMA = {
 
 /** One input event as a call gives it. */
 export type EventArgs = InferValue<typeof EVENT_SCHEMA>
+
+/** Unreal's names of the mouse's buttons, wheel, and axes, which it counts as keys too and which no key event presses. */
+const MOUSE_KEY = /^(?:(?:left|right|middle|thumb)mousebutton2?|mouse(?:scrollup|scrolldown|wheelaxis|x|y|2d))$/iu
 
 /** The gamepad axes of the harness protocol, by the names of the schema. */
 const STICKS = { left_x: 0, left_y: 1, right_x: 2, right_y: 3 } as const
@@ -62,7 +65,10 @@ function gameEvent(event: EventArgs, size: { readonly width: number; readonly he
   const press = event.pressed === undefined
     ? { pressed: true, hold: seconds(event.hold ?? TAP_SECONDS, 'hold') }
     : { pressed: event.pressed }
-  if (key !== undefined) return { kind: 'key', key, ...press }
+  if (key !== undefined) {
+    if (MOUSE_KEY.test(key)) throw argumentError(`${key} is the mouse's: press a mouse button or turn the wheel with button at x and y, and move the mouse with x and y or dx and dy.`)
+    return { kind: 'key', key, ...press }
+  }
   const x = event.x ?? size.width / 2
   const y = event.y ?? size.height / 2
   if (!(x >= 0 && x <= size.width && y >= 0 && y <= size.height)) {
@@ -82,4 +88,17 @@ function gameEvent(event: EventArgs, size: { readonly width: number; readonly he
 export function gameEvents(events: readonly EventArgs[], size: { readonly width: number; readonly height: number }): GodotInputEvent[] {
   if (events.length === 0 || events.length > MAX_EVENTS) throw argumentError(`events needs 1 to ${MAX_EVENTS} events.`)
   return events.map(event => gameEvent(event, size))
+}
+
+/** A picture of no bounds, in which every position that is no less than 0 lies. */
+const ANY_SIZE = { width: Number.POSITIVE_INFINITY, height: Number.POSITIVE_INFINITY } as const
+
+/**
+ * Check a step's events before the game runs, as far as that needs no size of its picture: all but whether their
+ * positions lie in it, which {@link gameEvents} checks as the step runs.
+ * @param events - the events as the call gives them.
+ * @throws {UnrealError} `UNREAL_ARGUMENT` for an event that the game could not take.
+ */
+export function checkEvents(events: readonly EventArgs[]): void {
+  gameEvents(events, ANY_SIZE)
 }

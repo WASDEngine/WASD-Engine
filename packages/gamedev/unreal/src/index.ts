@@ -9,12 +9,12 @@
 import { cpus, homedir, release } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import type { Context } from '@deepseek-ai/cordis'
+import { FiberState, type Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { materializePayload, unpackedFolder } from '@deepseek-ai/dsh-app-mcp'
 import type {} from '@deepseek-ai/dsh-game-engines'
 import type {} from '@deepseek-ai/dsh-game-mcp'
-import { nodeDownloadHost } from '@deepseek-ai/dsh-game-mcp/kit'
+import { isDownloadUrl, nodeDownloadHost } from '@deepseek-ai/dsh-game-mcp/kit'
 import type { GameEngineGame, GameEngineProvider, GodotRunRequest } from '@deepseek-ai/dsh-godot'
 import type {} from '@deepseek-ai/dsh-subprocess'
 import type {} from '@deepseek-ai/dsh-system-prompt'
@@ -26,9 +26,9 @@ import { editorTools } from './editor-tools.ts'
 import { UnrealEditors } from './editor.ts'
 import { gameTools, type UnrealHost } from './game-tools.ts'
 import { UnrealInstallation, type UnrealStatus } from './installation.ts'
-import { editorArgv, gameLaunch, unrealEnv } from './launch.ts'
+import { checkPictureSize, editorArgv, gameLaunch, unrealEnv } from './launch.ts'
 import { unrealMcpProvider } from './mcp.ts'
-import { freeBytes, OwnBuildInstaller, systemTar } from './own-build.ts'
+import { OwnBuildInstaller, systemFreeBytes, systemTar } from './own-build.ts'
 import { sessionPictures } from './pictures.ts'
 import { unrealPlatform } from './platform.ts'
 import { checkMap, findProjectFile, gameFiles, projectLogCategories, resolveProject } from './project.ts'
@@ -89,6 +89,9 @@ export interface Config {
 
 const MINUTE = 60_000
 
+/** Longest delay that Node waits for; it ends a longer one after a millisecond. */
+const MAX_TIMER_DELAY_MS = 2_147_483_647
+
 /** The random names that a copy of the folder `plugin` has before it gets its own, in the errors of `materializePayload`. */
 const TEMPORARY_COPY = /\.plugin\.[0-9a-f]{16}\.(?:tmp|old)/gu
 
@@ -106,14 +109,14 @@ export const Config: z<Partial<Config> & Pick<Config, 'dataRoot'>, Config> = z.o
   maxFps: z.natural().min(10).max(240).default(60),
   streamFps: z.number().min(1).max(60).default(60),
   streamMaxWidth: z.natural().min(64).max(4096).default(1920),
-  startTimeoutMs: z.natural().min(MINUTE).default(20 * MINUTE),
-  stopGraceMs: z.natural().min(1000).default(3000),
-  callTimeoutMs: z.natural().min(1000).default(10 * MINUTE),
-  editorIdleMs: z.natural().min(1000).default(10 * MINUTE),
+  startTimeoutMs: z.natural().min(MINUTE).max(MAX_TIMER_DELAY_MS).default(20 * MINUTE),
+  stopGraceMs: z.natural().min(1000).max(MAX_TIMER_DELAY_MS).default(3000),
+  callTimeoutMs: z.natural().min(1000).max(MAX_TIMER_DELAY_MS).default(10 * MINUTE),
+  editorIdleMs: z.natural().min(1000).max(MAX_TIMER_DELAY_MS).default(10 * MINUTE),
   maxEditors: z.natural().min(1).default(2),
-  buildTimeoutMs: z.natural().min(MINUTE).default(60 * MINUTE),
-  packageTimeoutMs: z.natural().min(MINUTE).default(120 * MINUTE),
-  checkIntervalMs: z.natural().min(1000).default(5000),
+  buildTimeoutMs: z.natural().min(MINUTE).max(MAX_TIMER_DELAY_MS).default(60 * MINUTE),
+  packageTimeoutMs: z.natural().min(MINUTE).max(MAX_TIMER_DELAY_MS).default(120 * MINUTE),
+  checkIntervalMs: z.natural().min(1000).max(MAX_TIMER_DELAY_MS).default(5000),
   outputBytes: z.natural().min(64 * 1024).default(8 * 1024 * 1024),
 })
 
@@ -124,8 +127,12 @@ export const inject = ['tools', 'systemPrompt', 'workingDirectory', 'subprocess'
  * Offer Unreal Engine to users who choose it.
  * @param ctx - plugin context.
  * @param config - validated configuration.
+ * @throws Error when `ownBuildManifestUrl` is neither empty, an https URL, nor an http URL of this computer.
  */
 export function apply(ctx: Context, config: Config): void {
+  if (config.ownBuildManifestUrl !== '' && !isDownloadUrl(config.ownBuildManifestUrl)) {
+    throw new Error(`Unreal plugin: ownBuildManifestUrl must be empty, an https URL, or an http URL of this computer, got ${JSON.stringify(config.ownBuildManifestUrl)}.`)
+  }
   const { engineVersion: version, engineArgs, startTimeoutMs, stopGraceMs } = config
   const commands = { subprocess: ctx.subprocess, graceMs: stopGraceMs, outputBytes: config.outputBytes }
   const offered = (): boolean => ctx.gameEngines.offers('unreal')
@@ -162,10 +169,10 @@ export function apply(ctx: Context, config: Config): void {
       local: join(packageFolder, 'runtime', own.key),
       download: nodeDownloadHost,
       unpack: systemTar(commands, own.tar, config.buildTimeoutMs),
-      freeBytes,
+      freeBytes: systemFreeBytes(commands, own.osascript, config.buildTimeoutMs),
     }),
   })
-  ctx.effect(() => () => { installation.dispose() }, 'unreal: installation')
+  ctx.effect(() => async () => { await installation.dispose() }, 'unreal: installation')
   const builds = { commands, timeoutMs: config.buildTimeoutMs }
   const editors = new UnrealEditors({
     commands,
@@ -201,7 +208,7 @@ export function apply(ctx: Context, config: Config): void {
     const project = await host.project(agent, request.project, signal)
     const ready = await installation.require(signal)
     const map = request.scene === undefined ? undefined : checkMap(request.scene)
-    const size = { width: request.width ?? config.width, height: request.height ?? config.height }
+    const size = checkPictureSize(request.width, request.height) ?? { width: config.width, height: config.height }
     const launch = gameLaunch({
       ready,
       project,
@@ -251,7 +258,8 @@ export function apply(ctx: Context, config: Config): void {
   // Agents get the tools while the user builds games with Unreal.
   let withdraw: (() => void) | undefined
   const offer = (): void => {
-    if (offered() === (withdraw !== undefined)) return
+    // A plugin that stops registers nothing more.
+    if (ctx.fiber.state === FiberState.UNLOADING || offered() === (withdraw !== undefined)) return
     withdraw?.()
     withdraw = offered() ? offerTools(ctx, host, () => installation.view(), version) : undefined
   }

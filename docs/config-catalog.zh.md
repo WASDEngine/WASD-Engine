@@ -2554,7 +2554,7 @@ export type Config = LocalConfig
 
 - `inject`: `tools` · `systemPrompt` · `workingDirectory` · `skills` · `typert`
 - `refs`: `Volatile` (`@deepseek-ai/cordis`)
-- `source`: [`packages/gamedev/game-addons/src/index.ts:56`](../packages/gamedev/game-addons/src/index.ts)
+- `source`: [`packages/gamedev/game-addons/src/index.ts:58`](../packages/gamedev/game-addons/src/index.ts)
 
 ```ts config-catalog
 /** Plugin configuration. */
@@ -7300,6 +7300,11 @@ export interface Config {
   serversPath: string
   /** How long a confirmation page a multiplayer tool opens waits for a window to take it, in milliseconds. */
   linkClaimTimeoutMs: number
+  /**
+   * Longest wait for one call of a launch page's read or visibility change to the site, its answer's body included, in
+   * milliseconds; a call that takes longer fails as one to a site that cannot be reached.
+   */
+  launchPageTimeoutMs: number
   /**
    * The archive of the native extensions that the multiplayer setup puts into player-hosted games and games with voice
    * chat (`wasdengine/voice-extensions/`), as the `wasd-native-<version>` release's `manifest.json` names it, with its

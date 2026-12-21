@@ -6,7 +6,9 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { finished } from 'node:stream/promises'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { assertNoDownloadedTool, assertNoDownloadedToolInApp, downloadedToolFolder } from '../scripts/wasdengine-downloaded-tools.ts'
+import {
+  assertNoDownloadedTool, assertNoDownloadedToolInApp, downloadedToolFolder, downloadedToolPart,
+} from '../scripts/wasdengine-downloaded-tools.ts'
 
 const builderRequire = createRequire(createRequire(import.meta.url).resolve('app-builder-lib/package.json'))
 const { createPackageWithOptions } = builderRequire('@electron/asar') as {
@@ -77,6 +79,41 @@ describe('the folder of a downloaded tool', () => {
     'is not %j', (path) => { expect(downloadedToolFolder(path)).toBeUndefined() })
 })
 
+describe('a part of a downloaded tool known by its name', () => {
+  it.each([
+    ['node_modules/@acme/engine/bin/libgodot.windows.editor.x86_64.dll'],
+    ['node_modules/@acme/engine/bin/libgodot.macos.editor.arm64.dylib'],
+    ['vendor/godot_runner'],
+    ['vendor/godot_runner.exe'],
+    ['templates/web_nothreads_release.zip'],
+    ['templates/godot.web.template_release.wasm32.nothreads.zip'],
+    ['Godot_v4.6-stable_export_templates.tpz'],
+    ['tools/Godot.app'],
+    ['tools/Godot_v4.6-stable_win64.exe'],
+    ['tools/godot.linuxbsd.editor.x86_64'],
+    ['tools/Blender.app'],
+    ['tools\\blender\\blender.exe'],
+    ['tools/blender/blender.shared'],
+    ['Engine/Binaries/Mac/UnrealEditor.app'],
+    ['Engine/Binaries/Win64/UnrealEditor-Cmd.exe'],
+    ['Engine/Binaries/Linux/UnrealEditor'],
+    ['Engine/Binaries/Mac/UnrealEditor-Core.dylib'],
+    ['Engine/Binaries/Mac/UnrealEditor.version'],
+  ])('is %j', (path) => { expect(downloadedToolPart(path)).toBe(path.replaceAll('\\', '/')) })
+
+  it('is the folder of Blender\'s bpy module', () => {
+    expect(downloadedToolPart('python/lib/python3.13/site-packages/bpy/__init__.so')).toBe('python/lib/python3.13/site-packages/bpy')
+    expect(downloadedToolPart('python\\Lib\\site-packages\\bpy\\__init__.cp313-win_amd64.pyd')).toBe('python/Lib/site-packages/bpy')
+    expect(downloadedToolPart('bpy/__init__.pyd')).toBe('bpy')
+  })
+
+  it.each([
+    ...SHIPPED, 'wasdengine/libgodot/godot_runner.c', 'src/libgodot.ts', 'typings/bpy/__init__.pyi', 'src/blender.ts',
+    `${PACKAGES}/dsh-unreal/plugin/WasdEngine/Source/WasdEngine/Private/UnrealEditor.h`, 'Source/Game/UnrealEditor.Target.cs',
+    'templates/web_release.json', 'docs/Godot.md',
+  ])('is not %j', (path) => { expect(downloadedToolPart(path)).toBeUndefined() })
+})
+
 describe('a prepared dsh tree', () => {
   it('passes with what the plugin packages ship', async () => {
     await expect(assertNoDownloadedTool(await tree('dsh', SHIPPED))).resolves.toBeUndefined()
@@ -89,6 +126,14 @@ describe('a prepared dsh tree', () => {
     for (const folder of ['dsh-blender/runtime', 'dsh-godot/libgodot', 'dsh-godot/templates', 'dsh-unreal/plugin/WASDEngine/Binaries']) {
       expect(message.split(`${PACKAGES}/${folder}`), folder).toHaveLength(2)
     }
+  })
+
+  it('stops packaging when it holds a part of a tool anywhere, and names an application once with its folder', async () => {
+    const LIBRARY = `${PACKAGES}/dsh-other/vendor/libgodot.macos.editor.arm64.dylib`
+    const EDITOR = `${PACKAGES}/dsh-other/vendor/UnrealEditor.app`
+    const dsh = await tree('dsh', [...SHIPPED, LIBRARY, `${EDITOR}/Contents/MacOS/UnrealEditor`, `${PACKAGES}/dsh-other/vendor/bpy/__init__.so`])
+    await expect(assertNoDownloadedTool(dsh)).rejects.toThrow(`holds ${PACKAGES}/dsh-other/vendor/UnrealEditor.app, `
+      + `${PACKAGES}/dsh-other/vendor/bpy, ${LIBRARY}. `)
   })
 
   it('stops packaging at such a folder without files', async () => {
@@ -108,6 +153,11 @@ describe('a packaged app', () => {
   it('is refused for a tool that is packed inside app.asar', async () => {
     await expect(assertNoDownloadedToolInApp(await packagedApp([...SHIPPED, TEMPLATE])))
       .rejects.toThrow(`holds ${ARCHIVE}/dsh/${PACKAGES}/dsh-godot/templates. `)
+  })
+
+  it('is refused for a part of a tool that is packed inside app.asar outside a plugin\'s folder', async () => {
+    await expect(assertNoDownloadedToolInApp(await packagedApp([...SHIPPED, 'node_modules/@acme/engine/bin/godot_runner'])))
+      .rejects.toThrow(`holds ${ARCHIVE}/dsh/node_modules/@acme/engine/bin/godot_runner. `)
   })
 
   it('is refused for a tool that is unpacked beside app.asar', async () => {

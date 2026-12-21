@@ -192,6 +192,7 @@ export const zh = {
   'error.gitName': '“{name}”是 Git 自己的文件夹的名称。请换一个名称。',
   'error.invalidDirectory': '请输入文件夹的完整路径。',
   'error.failed': '无法创建游戏项目：{message}',
+  'notice.setupFailed': '已创建“{name}”，但部分设置失败：{message}',
 } satisfies Record<string, string>
 
 /** The Create game project dialog key union. */
@@ -221,6 +222,7 @@ export const en = {
   'error.gitName': '“{name}” is the name of Git’s own folder. Choose another name.',
   'error.invalidDirectory': 'Enter the full path of a folder.',
   'error.failed': 'Couldn’t create the game project: {message}',
+  'notice.setupFailed': 'Created “{name}”, but part of its setup failed: {message}',
 } satisfies Record<GameProjectKey, string>
 
 /** Japanese Create game project dialog copy. */
@@ -247,6 +249,7 @@ export const ja = {
   'error.gitName': '「{name}」は Git 自身のフォルダーの名前です。別の名前を選んでください。',
   'error.invalidDirectory': 'フォルダーのフルパスを入力してください。',
   'error.failed': 'ゲームプロジェクトを作成できませんでした: {message}',
+  'notice.setupFailed': '「{name}」を作成しましたが、設定の一部に失敗しました: {message}',
 } satisfies Record<GameProjectKey, string>
 
 /** Spanish Create game project dialog copy. */
@@ -273,6 +276,7 @@ export const es = {
   'error.gitName': '“{name}” es el nombre de la carpeta propia de Git. Elige otro nombre.',
   'error.invalidDirectory': 'Escribe la ruta completa de una carpeta.',
   'error.failed': 'No se pudo crear el proyecto de juego: {message}',
+  'notice.setupFailed': 'Se creó “{name}”, pero parte de su configuración falló: {message}',
 } satisfies Record<GameProjectKey, string>
 
 /** French Create game project dialog copy. */
@@ -299,6 +303,7 @@ export const fr = {
   'error.gitName': '« {name} » est le nom du dossier propre à Git. Choisissez un autre nom.',
   'error.invalidDirectory': 'Saisissez le chemin complet d’un dossier.',
   'error.failed': 'Impossible de créer le projet de jeu : {message}',
+  'notice.setupFailed': '« {name} » a été créé, mais une partie de sa configuration a échoué : {message}',
 } satisfies Record<GameProjectKey, string>
 
 /** German Create game project dialog copy. */
@@ -325,6 +330,7 @@ export const de = {
   'error.gitName': '„{name}“ ist der Name des Ordners, den Git selbst verwendet. Wählen Sie einen anderen Namen.',
   'error.invalidDirectory': 'Geben Sie den vollständigen Pfad eines Ordners ein.',
   'error.failed': 'Das Spielprojekt konnte nicht erstellt werden: {message}',
+  'notice.setupFailed': '„{name}“ wurde erstellt, aber ein Teil der Einrichtung ist fehlgeschlagen: {message}',
 } satisfies Record<GameProjectKey, string>
 
 /** Russian Create game project dialog copy. */
@@ -351,6 +357,7 @@ export const ru = {
   'error.gitName': '«{name}» — имя собственной папки Git. Выберите другое название.',
   'error.invalidDirectory': 'Введите полный путь к папке.',
   'error.failed': 'Не удалось создать игровой проект: {message}',
+  'notice.setupFailed': '«{name}» создан, но часть настройки не удалась: {message}',
 } satisfies Record<GameProjectKey, string>
 
 /** Portuguese Create game project dialog copy. */
@@ -377,4 +384,5 @@ export const pt = {
   'error.gitName': '“{name}” é o nome da pasta do próprio Git. Escolha outro nome.',
   'error.invalidDirectory': 'Digite o caminho completo de uma pasta.',
   'error.failed': 'Não foi possível criar o projeto de jogo: {message}',
+  'notice.setupFailed': '“{name}” foi criado, mas parte da configuração falhou: {message}',
 } satisfies Record<GameProjectKey, string>

@@ -8906,7 +8906,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     ],
     replaceRisk: 'none',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'workspace.game-project.actions\', () => ctx.slots.register(\n      { name: \'workspace.game-project.actions\', id: \'my-entry\', order: 100, label: \'My entry\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
-    source: 'packages/client/ui-workspace/src/client/wasdengine/game-project.tsx:49',
+    source: 'packages/client/ui-workspace/src/client/wasdengine/game-project.tsx:51',
   },
   {
     key: 'workspace.game-project.engine',
@@ -8945,7 +8945,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     ],
     replaceRisk: 'shadows-shipped-ui',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'workspace.game-project.engine\', () => ctx.slots.register(\n      { name: \'workspace.game-project.engine\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
-    source: 'packages/client/ui-workspace/src/client/wasdengine/game-project.tsx:55',
+    source: 'packages/client/ui-workspace/src/client/wasdengine/game-project.tsx:57',
   },
   {
     key: 'workspace.picker.directoryFlow',

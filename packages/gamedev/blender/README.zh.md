@@ -123,7 +123,7 @@ profile patch 按 id 覆盖该行。把下面的条目加入 `$DSH_HOME/profiles
 
 WASD Engine 为 Apple 芯片的 macOS 和 Windows x64 自行构建 Blender 运行时：CPython 3.13 加上 `bpy` 模块及其依赖的包，因此工具既不需要 uv，也不需要已安装的 Blender。[`wasdengine/blender/BUILD.md`](../../../wasdengine/blender/BUILD.md) 说明如何用 python-build-standalone 的 CPython 和按 SHA-256 固定的 PyPI bpy wheel 构建它，并作为 GitHub 发布版本发布。任何应用都不附带它：插件会下载它（Mac 为 282 MB，Windows 为 377 MB），并安装为 `dataRoot` 下的 `runtime/<runtimeVersion>/`，在 Mac 上约占 840 MB，在 Windows 上约占 780 MB。在桌面应用中，窗口打开后由[应用的工具安装流程](../game-tool-setup/README.zh.md)开始下载。在其他环境中，或 agent 更早用到时，由首次工具调用开始下载。每个调用都在 Host 中等待正在进行的安装结束，这段等待不计入调用的时限。
 
-插件先读取发布版本的清单，其 SHA-256 由 `runtimeManifestSha256` 固定，再读取清单为这台电脑列出的归档，并检查其大小和 SHA-256。中断的下载，或两分钟内没有收到任何字节的下载，会从已收到的部分继续，这一部分保存在 `downloads/` 中；连续两次尝试都没有收到新内容时下载失败，下一次安装会从该处继续。归档用系统的 `tar`（Windows 上用其自带的 `tar.exe`）解包到 `.partial-<8 个十六进制数字>` 同级文件夹，再重命名到位，因此中断的安装不会留下解包到一半的运行时；该位置上不含可用运行时的文件夹会被替换；病毒扫描程序等读取新文件期间 Windows 拒绝的重命名会在约 10 s 内重试。运行时就位后，归档和旧版本的运行时都会被删除，但 Windows 上仍有程序从中运行的旧版本会保留；更新的版本也会保留，因为另一份应用可能在使用它。
+插件先读取发布版本的清单，其 SHA-256 由 `runtimeManifestSha256` 固定，再读取清单为这台电脑列出的归档，并检查其大小和 SHA-256。中断的下载，或两分钟内没有收到任何字节的下载，会从已收到的部分继续，这一部分保存在 `downloads/` 中；连续两次尝试都没有收到新内容时下载失败，下一次安装会从该处继续。归档用系统的 `tar`（Windows 上用其自带的 `tar.exe`）解包到 `.partial-<8 个十六进制数字>` 同级文件夹，再重命名到位，因此中断的安装不会留下解包到一半的运行时；该位置上不含可用运行时的文件夹会被替换；病毒扫描程序等读取新文件期间 Windows 拒绝的重命名会在约 10 s 内重试。运行时就位后，归档会被删除，一天内没有 Host 使用过的旧版本运行时也会被删除，但 Windows 上仍有程序从中运行的旧版本会保留；安装留下的超过一天的 `.partial-` 与 `.stale-` 文件夹同样会被删除；更新的版本也会保留，因为另一份应用可能在使用它。每个 Host 在插件启动时以及之后每小时把其 `runtimeVersion` 的运行时标记为正在使用，因此共用数据文件夹的多个应用副本（例如已安装的应用和源码检出）会保留彼此的运行时。
 
 安装失败期间，改由 uv 的环境运行工具，在 `auto` 下还可以由已安装的 Blender 运行。两者都没有时，调用以 `Blender is not installed yet.`、失败原因以及再次调用该工具的建议失败，再次调用会继续下载。
 
@@ -249,7 +249,7 @@ agent 用 `render_preview` 查看场景。它从一台临时正交相机渲染�
 |---|---|---|
 | `payload/<hash>/<script>` | 工作脚本 `wasd_blender_worker.py`、构建驱动脚本 `wasd_build_model.py` 和视频渲染器 `wasd_edit_video.py` 的副本，是 Desktop 应用归档之外的普通文件；`<hash>` 是该脚本 SHA-256 的前 16 位十六进制数字 | 脚本不变时复用；早期版本保留 |
 | `payload/<hash>/wasd_model/` | 模型库及其纹理集的副本，`WASD_MODEL_LIBRARY` 把它的父文件夹告知每个工作进程和每次运行；`<hash>` 是对其中文件的路径和字节计算的 SHA-256 的前 16 位十六进制数字 | 库不变时复用；早期版本保留 |
-| `runtime/<version>/` | WASD Engine 自己的 bpy 运行时；先解包到 `.partial-<8 个十六进制数字>` 同级文件夹，再重命名到位 | 保留到安装更新的版本为止 |
+| `runtime/<version>/` | WASD Engine 自己的 bpy 运行时；先解包到 `.partial-<8 个十六进制数字>` 同级文件夹，再重命名到位 | 保留到安装了更新的版本、且一天内没有 Host 将其标记为正在使用为止 |
 | `downloads/` | 该运行时的归档：下载期间为 `<SHA-256>.tar.gz.<process>.part`，解包之前也保存在这里 | 中断的下载已收到的部分保留到下一次尝试；运行时就位后删除归档 |
 | `uv-python/` | uv 为 `bpy` 后端安装的 Python | 保留 |
 | `venv-py<pythonVersion>-bpy<bpyVersion>/` | `bpy` 环境，先在同级的 `.partial-<uuid>` 目录中构建，再重命名到位；该位置上 Python 不可执行的目录会先被移到同级的 `.stale-<uuid>` 目录 | 保留；插件只删除安装失败后留下的同级目录和被移开的目录，Windows 上含有正在使用的文件的则保留 |

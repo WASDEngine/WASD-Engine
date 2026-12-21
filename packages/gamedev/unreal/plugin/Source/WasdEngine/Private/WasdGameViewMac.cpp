@@ -24,6 +24,11 @@ extern "C" uint32_t CGSMainConnectionID(void);
 @property(strong) CALayer* layer;
 @end
 
+// Core Animation's way to tell whether the next drawable is at hand, which Unreal's own Metal RHI also asks.
+@protocol WasdMetalLayer <NSObject>
+- (BOOL)isDrawableAvailable;
+@end
+
 DEFINE_LOG_CATEGORY_STATIC(LogWasdGameView, Log, All);
 
 namespace
@@ -38,6 +43,13 @@ namespace
 		case MTLPixelFormatRGB10A2Unorm: return EWasdPixels::Rgb10A2;
 		default: return {};
 		}
+	}
+
+	/** Whether the layer has a drawable at hand; true where Core Animation cannot tell. */
+	bool IsDrawableAvailable(CAMetalLayer* Layer)
+	{
+		static const bool bCanTell = [CAMetalLayer instancesRespondToSelector:@selector(isDrawableAvailable)];
+		return !bCanTell || [(id<WasdMetalLayer>)Layer isDrawableAvailable];
 	}
 
 	/** Copies each frame into the layer and into memory with one command buffer of Metal's. */
@@ -133,7 +145,14 @@ namespace
 				[CATransaction commit];
 				[CATransaction flush];
 			}
-			id<CAMetalDrawable> Drawable = bPresenting ? [Layer nextDrawable] : nil;
+			id<CAMetalDrawable> Drawable = nil;
+			// While WASD Engine's window is hidden, the window server keeps the layer's drawables, and asking for the next
+			// one waits a second and gets none: from then on it is asked only once one is at hand.
+			if (bPresenting && (!bStalled || IsDrawableAvailable(Layer)))
+			{
+				Drawable = [Layer nextDrawable];
+				bStalled = Drawable == nil;
+			}
 			const NSUInteger RowBytes = Source.width * 4;
 			const int32 Index = ClaimBuffer(Queue.device, RowBytes * Source.height);
 			if (Drawable == nil && Index == INDEX_NONE)
@@ -200,7 +219,10 @@ namespace
 		CAContext* Context = nil;
 		id<MTLBuffer> Buffers[MaxCopies] = {};
 		std::atomic<int32> FramesOnGpu{0};
-		std::atomic<bool> bPresenting{true};
+		/** Off until the harness says hello, which tells WASD Engine of the layer. */
+		std::atomic<bool> bPresenting{false};
+		/** Whether the last drawable that the layer was asked for did not come; only the copies touch it. */
+		bool bStalled = false;
 	};
 }
 

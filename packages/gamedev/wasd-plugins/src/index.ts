@@ -198,6 +198,11 @@ export interface Config {
   /** How long a confirmation page a multiplayer tool opens waits for a window to take it, in milliseconds. */
   linkClaimTimeoutMs: number
   /**
+   * Longest wait for one call of a launch page's read or visibility change to the site, its answer's body included, in
+   * milliseconds; a call that takes longer fails as one to a site that cannot be reached.
+   */
+  launchPageTimeoutMs: number
+  /**
    * The archive of the native extensions that the multiplayer setup puts into player-hosted games and games with voice
    * chat (`wasdengine/voice-extensions/`), as the `wasd-native-<version>` release's `manifest.json` names it, with its
    * SHA-256; empty for none.
@@ -294,6 +299,7 @@ export default class WasdPlugins extends TypertRemoteService {
     builtinModelProviders: z.array(z.string().min(1)).default(['deepseek-account', 'deepseek-official']),
     serversPath: z.string().pattern(/^\/[A-Za-z0-9/_-]*$/u).default('/account/servers'),
     linkClaimTimeoutMs: z.natural().min(1).default(5000),
+    launchPageTimeoutMs: z.natural().min(1).default(30_000),
     voiceExtensionsArchiveUrl: z.string().default('https://github.com/WASDEngine/WASD-Engine/releases/download/wasd-native-1.0.0/wasd-native-1.0.0.zip'),
     voiceExtensionsSha256: z.string().pattern(/^(?:[0-9a-f]{64})?$/u).default('744bfba0e5cb4088d613383b18a1c06d8e34d0b5e47d38fea9e212bda4019fa0'),
     voiceExtensionsPath: z.string().default(''),
@@ -350,6 +356,18 @@ export default class WasdPlugins extends TypertRemoteService {
     this.browserRequestQueue = new BrowserRequestQueue(config.browserClaimTimeoutMs, this.lifetime.signal)
     this.linkQueue = new LinkRequests(config.linkClaimTimeoutMs, this.lifetime.signal)
     this.launchChanges = new LaunchPageChanges(this.lifetime.signal)
+    // A launch page shows the game of the account that the app knows by its ID, which the account plugin learns from the
+    // account's profile some time after a sign-in, so windows read their pages again whenever that account changes.
+    ctx.inject(['deepseekAccount'], (inner) => {
+      inner.effect(() => {
+        const following = new AbortController()
+        const done = this.followAccount(inner.deepseekAccount, following.signal)
+        return async () => {
+          following.abort()
+          await done
+        }
+      }, 'wasd-plugins: launch pages follow the account')
+    })
     this.games = config.library
       ? new GameLibrary({
         root: join(config.dataRoot, 'library'),
@@ -674,19 +692,19 @@ export default class WasdPlugins extends TypertRemoteService {
    */
   @Remote
   async launchPage(folder: string, signal: AbortSignal): Promise<WasdLaunchPageView> {
-    const request = await this.launchRequest(folder, signal)
-    if (request === undefined) return { state: 'no-project' }
-    return await readLaunchPage(request, (input, init) => fetch(input, init), signal)
+    const project = await this.launchProject(folder, signal)
+    if (project === undefined) return { state: 'no-project' }
+    return await readLaunchPage(await this.launchRequest(project), (input, init) => fetch(input, init), signal)
   }
 
   /**
    * Change who can find the game of the project in a Session's folder: everyone, on the site's Explore page, or only
    * people with its link. Making a public game private gives it a new link, and its old link stops working. It waits for
    * the project's turn, since it rewrites the project's link to its game, and refuses while a release of the project is
-   * under way, also one that began during that wait. It changes only the game the caller names, and refuses when the
-   * project's game for the signed-in account is another by its turn, as after a sign-in with another account, a change
-   * of the project's link file, or the removal of the named game. Windows read their launch pages again after its turn,
-   * whatever it came to.
+   * under way, also one that began during that wait. It acts for the sign-in as of its turn, and changes only the game
+   * the caller names: it refuses when the app was signed out by then, and when the project's game for the signed-in
+   * account is another by then, as after a sign-in with another account, a change of the project's link file, or the
+   * removal of the named game. Windows read their launch pages again after its turn, whatever it came to.
    * @param folder - absolute folder of a Session, as {@link launchPage} takes it.
    * @param gameId - the game's ID on the site, as the launch page that the user chose on showed it.
    * @param visibility - `public` lists the game on Explore; `private` keeps it to its link.
@@ -695,13 +713,15 @@ export default class WasdPlugins extends TypertRemoteService {
    */
   @Remote
   async setVisibility(folder: string, gameId: string, visibility: WasdVisibility, signal: AbortSignal): Promise<WasdVisibilityChange> {
-    const request = await this.launchRequest(folder, signal)
-    if (request === undefined) return { ok: false, reason: 'gone' }
+    const project = await this.launchProject(folder, signal)
+    if (project === undefined) return { ok: false, reason: 'gone' }
     // A release, which may take minutes, sets the game's visibility too, so the change does not wait for one.
-    if (await request.releasing()) return { ok: false, reason: 'releasing' }
+    if (await this.launchChanges.releasing(project.dir)) return { ok: false, reason: 'releasing' }
     const fetchUrl: typeof fetch = (input, init) => fetch(input, init)
     try {
-      return await this.projects.run(request.projectDir, signal, () => changeVisibility(request, gameId, visibility, fetchUrl, signal))
+      return await this.projects.run(project.dir, signal, async () => {
+        return await changeVisibility(await this.launchRequest(project), gameId, visibility, fetchUrl, signal)
+      })
     } finally {
       // Also after a failure: the site may have made the change, or no longer have the game that windows show.
       this.launchChanges.changed()
@@ -980,23 +1000,30 @@ export default class WasdPlugins extends TypertRemoteService {
   }
 
   /**
-   * What the launch page of the game project in a Session's folder reads.
+   * The game project whose launch page a Session's folder shows.
    * @param folder - absolute folder of a Session.
    * @param signal - cancellation.
-   * @returns the project, the site, and whether a release of the project is under way; undefined for a folder without a
-   * Godot project, or on a network share, which the game tools refuse.
+   * @returns the project; undefined for a folder without a Godot project, or on a network share, which the game tools
+   * refuse.
    */
-  private async launchRequest(folder: string, signal: AbortSignal): Promise<LaunchPageRequest | undefined> {
+  private async launchProject(folder: string, signal: AbortSignal): Promise<GodotProject | undefined> {
     if (!isAbsolute(folder)) throw new Error('folder must be an absolute path.')
     if (networkPathError(folder, 'folder') !== undefined) return undefined
-    let project: GodotProject
     try {
-      project = await resolveGodotProject(folder, undefined, signal)
+      return await resolveGodotProject(folder, undefined, signal)
     } catch (error) {
       // A folder without a Godot project has no launch page.
       if (error instanceof Error && error.name === 'GodotProjectError') return undefined
       throw error
     }
+  }
+
+  /**
+   * What a project's launch page reads, with the sign-in as of the call.
+   * @param project - the game project.
+   * @returns the project, the site, and whether a release of the project is under way.
+   */
+  private async launchRequest(project: GodotProject): Promise<LaunchPageRequest> {
     const origin = await this.siteOrigin()
     const signedIn = await this.access()
     return {
@@ -1004,7 +1031,31 @@ export default class WasdPlugins extends TypertRemoteService {
       ...project.name === undefined ? {} : { projectTitle: project.name },
       origin,
       ...signedIn?.origin === origin ? { access: signedIn } : {},
+      timeoutMs: this.config.launchPageTimeoutMs,
       releasing: () => this.launchChanges.releasing(project.dir),
+    }
+  }
+
+  /**
+   * Count a launch page change each time the account that launch pages read for becomes another: at a sign-in, at a
+   * sign-out, and when the account's ID becomes known or another.
+   * @param account - the account plugin.
+   * @param signal - ends following.
+   */
+  private async followAccount(account: Context['deepseekAccount'], signal: AbortSignal): Promise<void> {
+    let followed: string | undefined
+    try {
+      for await (const _update of account.watch(signal, true)) {
+        const session = await account.getPlatformSession()
+        if (signal.aborted) return
+        const current = JSON.stringify(session === null ? null : [new URL(session.origin).origin, session.userId])
+        if (followed !== undefined && current !== followed) this.launchChanges.changed()
+        followed = current
+      }
+    } catch (error) {
+      if (!signal.aborted) {
+        this.ctx.logger.warn(`wasd-plugins: launch pages no longer follow the account: ${error instanceof Error ? error.message : String(error)}`)
+      }
     }
   }
 

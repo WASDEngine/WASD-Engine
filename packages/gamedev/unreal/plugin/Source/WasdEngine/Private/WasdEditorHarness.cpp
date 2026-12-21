@@ -30,10 +30,15 @@ UWorld* FWasdEditorHarness::FindWorld() const
 	return nullptr;
 }
 
-FWasdPythonResult FWasdEditorHarness::RunCode(const FString& Code, UWorld* World)
+FWasdPythonResult FWasdEditorHarness::RunCode(const FString& Code, UWorld* World, const bool bLevelChanges)
 {
+	// Finding the changes reads every actor of the level before and after the code.
+	if (!bLevelChanges)
+	{
+		return FWasdHarness::RunCode(Code, World, false);
+	}
 	const FWasdLevelChanges Changes(World);
-	return FWasdHarness::RunCode(Code, World);
+	return FWasdHarness::RunCode(Code, World, true);
 }
 
 /** Whether the editor takes tool calls: it knows the project's assets and is in no task with a progress dialog. */

@@ -20,8 +20,8 @@ export {
   type PreviewImage, type PreviewMediaType, type PreviewStore, type PreviewSurface, type ShownPreview, type WrittenAssetFile,
 } from './asset-library.ts'
 export {
-  downloadFile, downloadKept, downloadManifest, isDownloadUrl, isOlderVersion, MOVE_LOCK_WAIT_MS, nodeDownloadHost,
-  removeAbandonedParts, removeOldDownloads, removeUnneeded, renameHeld,
+  downloadFile, downloadKept, downloadManifest, isDownloadUrl, isOlderVersion, isUnused, keepMarkedUsed, markUsed,
+  MOVE_LOCK_WAIT_MS, nodeDownloadHost, removeAbandonedParts, removeOldDownloads, removeUnneeded, renameHeld,
   type CheckedRequest, type DownloadHost, type SizedRequest,
 } from './download.ts'
 export {

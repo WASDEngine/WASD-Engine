@@ -172,7 +172,8 @@ export class Installation {
   private begin(): Promise<InstallationView> {
     this.step = 'downloading'
     this.arrived = { receivedBytes: 0, ...sized(this.steps.bytes?.()) }
-    const running = this.run()
+    // The installation starts once it is the running one, which it clears when it settles, also when its steps throw at once.
+    const running = Promise.resolve().then(async () => await this.run())
     this.running = running
     this.changed()
     return running

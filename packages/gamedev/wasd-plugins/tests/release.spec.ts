@@ -12,7 +12,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type { GodotDesktopExport, GodotDesktopPlatform, GodotWebCheck, GodotWebExport } from '@deepseek-ai/dsh-godot'
 import { ReleaseFolders } from '../src/folders.ts'
 import { PREVIEW_DIR } from '../src/preview.ts'
-import { accountKey, copyQuestion, DamagedLinkFile, LINK_FILE, linkedGame, projectName, projectView } from '../src/game-link.ts'
+import { accountKey, copyQuestion, DamagedLinkFile, LINK_FILE, linkedGame, projectName, projectView, rememberGame } from '../src/game-link.ts'
 import {
   NO_DESCRIPTION_NOTE, releaseGame, ReleaseError, siteDescription, STATE_DIR, visibilityQuestion, WebCheckRefusal, type ReleaseDependencies,
 } from '../src/release.ts'
@@ -993,5 +993,16 @@ describe('projectView', () => {
     await releaseGame({ projectDir: dir, visibility: 'public' }, dependencies(server.fetch, { origin: ORIGIN, token: 'token-b', account: 'account-b' }, asA.folders), signal)
     expect(await projectView(dir, ORIGIN, asA.folders)).toEqual({ godot: true, game: game(2, 1) })
     expect(await projectView(dir, ORIGIN, asA.folders, 'account-c')).toEqual({ godot: true })
+  })
+
+  it('shows the game\'s page on the site that the link file records it for, never an address elsewhere', async () => {
+    const dir = await project()
+    // A link file that a project's repository brought, with a look-alike of the site's address.
+    await rememberGame(dir, ORIGIN, {
+      id: 'game-1', slug: 'defenders of the wall', title: 'Defenders of the Wall', url: 'https://site.test.example/games/x', version: 1, account: 'account-1',
+    })
+    expect(await projectView(dir, ORIGIN, releaseFolders(), 'account-1')).toEqual({
+      godot: true, game: { title: 'Defenders of the Wall', url: `${ORIGIN}/games/defenders%20of%20the%20wall`, version: 1, visibility: 'public' },
+    })
   })
 })

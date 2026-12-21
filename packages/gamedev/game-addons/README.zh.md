@@ -115,7 +115,7 @@ WASDEngine 覆盖层 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasden
 <a id="the-set-up-of-the-apps-tools"></a>
 ### 应用的工具安装流程
 
-插件把两个工具交给[安装流程](../game-tool-setup/README.zh.md)；在桌面应用中，窗口打开后它就会下载它们，因此第一个带人物的游戏无需等待：`makehuman` 是带有 `"toolSetup": "makehuman"` 的条目，其扩展与资源包填充 Blender 扩展存储；`animations` 是带有 `"toolSetup": "animations"` 的条目，其压缩包留在缓存中，直到有项目安装该动画库。用户关闭的条目不包括在内。如果某次安装在安装流程带来它们之前就需要其中之一，就会在安装流程中启动它，因此窗口会显示进度，两者共用一次下载。没有安装流程时（例如它的行被关闭），它们各自在安装时下载。
+插件把两个工具交给[安装流程](../game-tool-setup/README.zh.md)；在桌面应用中，窗口打开后它就会下载它们，因此第一个带人物的游戏无需等待：`makehuman` 是带有 `"toolSetup": "makehuman"` 的条目，其扩展与资源包填充 Blender 扩展存储；`animations` 是带有 `"toolSetup": "animations"` 的条目，其压缩包留在缓存中，直到有项目安装该动画库。用户关闭的条目不包括在内；agent 得不到 Godot 的工具时（例如用户只选择了 Unreal Engine），Godot 的条目（例如动画库）也不包括在内；选择变化时，安装流程会重新查看。如果某次安装在安装流程带来它们之前就需要其中之一，就会在安装流程中启动它，因此窗口会显示进度，两者共用一次下载。没有安装流程时（例如它的行被关闭），它们各自在安装时下载。
 
 ### “扩展”对话框
 

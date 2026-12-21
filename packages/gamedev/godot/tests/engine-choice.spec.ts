@@ -328,6 +328,21 @@ posix('a game while Godot is not there', () => {
     expect(requests.filter(request => request === '/runtime.tar.gz')).toHaveLength(1)
   })
 
+  it('downloads Godot for a call before the user chose the engines, whose agents get the Godot tools', async () => {
+    const { requests, config } = await release()
+    const c = await chosen(undefined, config)
+    expect(requests).toEqual([])
+    expect(await c.godot.run(OWNER, {}, signal)).toMatchObject({ runtime: 'libgodot', projectDir: c.project })
+    expect(requests.filter(request => request === '/runtime.tar.gz')).toHaveLength(1)
+  })
+
+  it('downloads nothing for a call once the user chose another engine', async () => {
+    const { requests, config } = await release()
+    const c = await chosen(['unreal'], config)
+    expect(await c.godot.importProject(c.project, signal)).toBeUndefined()
+    expect(requests).toEqual([])
+  })
+
   it('waits for a download that the user started in the Game tab, and else says how to get Godot', async () => {
     const held = Promise.withResolvers<undefined>()
     const { requests, config } = await release({ until: held.promise })

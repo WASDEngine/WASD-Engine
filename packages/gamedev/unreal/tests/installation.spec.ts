@@ -1,9 +1,10 @@
+import { createHash } from 'node:crypto'
 import { access, readdir, readFile, utimes } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { OwnBuild, UnrealEngine } from '../src/engine.ts'
-import { isUnused } from '../src/files.ts'
+import { isUnused } from '@deepseek-ai/dsh-game-mcp/kit'
 import { statusMessage, UnrealInstallation, type InstallationOptions, type OwnBuildSource, type UnrealStatus } from '../src/installation.ts'
 import { EPIC_TERMS, type OwnBuildFound } from '../src/own-build.ts'
 import { fakeCommands, fakePlatform, installFakeUnreal, type FakeSystem, type FakeUnreal, type FakeUnrealConfig } from './fake-unreal.ts'
@@ -14,6 +15,9 @@ interface Computer extends FakeUnreal {
   readonly data: string
   readonly states: UnrealStatus[]
 }
+
+/** The digits that name the source of the plugin that {@link computer} gives the installation. */
+const SOURCE_DIGITS = createHash('sha256').update('Source/WasdEngine/Private/A.cpp\x000\x00').update('WasdEngine.uplugin\x002\x00{}').digest('hex').slice(0, 16)
 
 async function computer(config: FakeUnrealConfig = {}, options: Partial<InstallationOptions> = {}, system: FakeSystem = 'mac'): Promise<Computer> {
   const folder = await scratch()
@@ -33,7 +37,7 @@ async function computer(config: FakeUnrealConfig = {}, options: Partial<Installa
     ownBuild: undefined,
     ...options,
   })
-  onTestFinished(() => { installation.dispose() })
+  onTestFinished(() => installation.dispose())
   const states: UnrealStatus[] = []
   installation.watch(() => states.push(installation.latest()))
   return { ...unreal, installation, data, states }
@@ -273,7 +277,7 @@ describe('UnrealInstallation', () => {
     await until(() => failing.installation.latest().state === 'failed')
     const ending = await computer({ xcode: '' }, { wanted: () => true })
     await ending.installation.view()
-    ending.installation.dispose()
+    await ending.installation.dispose()
     await ending.configure({})
     await new Promise(resolve => setTimeout(resolve, 50))
     expect(ending.installation.latest()).toEqual({ state: 'missing', needs: 'xcode' })
@@ -283,7 +287,7 @@ describe('UnrealInstallation', () => {
     const { installation, states, programs } = await computer({ plugin: { delayMs: 60_000 } })
     const waiting = installation.install(going)
     await until(async () => (await programs()).includes('AutomationTool.dll'))
-    installation.dispose()
+    await installation.dispose()
     expect(await waiting).toEqual({ state: 'failed', message: 'The Unreal plugin stopped.' })
     expect(states.at(-1)).toEqual({ state: 'installing', phase: 'preparing' })
   })
@@ -332,7 +336,7 @@ function ownBuild(engine: UnrealEngine, found: OwnBuildFound = { state: 'downloa
       own.reads += 1
       await own.answer
       if (own.unread !== undefined) throw own.unread
-      if (own.found.state === 'downloadable') own.found = { state: 'downloadable', bytes: 4_000_000_000 }
+      if (own.found.state === 'downloadable') own.found = { ...own.found, bytes: 4_000_000_000 }
     },
     install: (source: string, progress: Parameters<OwnBuildSource['install']>[1]) => {
       own.installs.push(source)
@@ -363,7 +367,7 @@ describe('UnrealInstallation with WASD Engine\'s own build', () => {
     await expect(installation.accept('2026-01-01', going)).rejects.toMatchObject({ code: 'UNREAL_ARGUMENT' })
     const ready = { state: 'ready', engine: { ...engine, own: OWN }, plugin: '/build/WasdEngine-abc123/WasdEngine.uplugin' }
     expect(await installation.accept(EPIC_TERMS.version, going)).toEqual(ready)
-    expect(own.installs).toEqual(['abc123'])
+    expect(own.installs).toEqual([SOURCE_DIGITS])
     expect(JSON.parse(await readFile(join(data, 'agreement.json'), 'utf8'))).toMatchObject({ version: EPIC_TERMS.version })
     // One status per percent and phase.
     expect(states.filter(({ state }) => state === 'installing')).toEqual([
@@ -400,6 +404,22 @@ describe('UnrealInstallation with WASD Engine\'s own build', () => {
     expect(own.reads).toBe(reads)
   })
 
+  it('keeps a watcher that fails at the download\'s size from failing anything else', async () => {
+    const folder = await scratch()
+    const own = ownBuild({ platform: fakePlatform('mac', folder), root: '/build', version: '5.9.0', build: '61469031' })
+    const { installation } = await computer({ xcode: '' }, { ownBuild: own })
+    let told = false
+    installation.watch(() => {
+      if (!('bytes' in installation.latest())) return
+      told = true
+      throw new Error('The watcher broke.')
+    })
+    expect(await installation.view()).toEqual({ state: 'missing', needs: 'agreement' })
+    await until(() => told)
+    // An unhandled rejection would fail the spec.
+    await delay(20)
+  })
+
   it('reads the manifest again only once checkIntervalMs passed after a read failed', async () => {
     const folder = await scratch()
     const engine = { platform: fakePlatform('mac', folder), root: '/build', version: '5.9.0', build: '61469031' }
@@ -411,6 +431,47 @@ describe('UnrealInstallation with WASD Engine\'s own build', () => {
     await delay(20)
     expect(await installation.view()).toEqual({ state: 'missing', needs: 'agreement' })
     expect(own.reads).toBe(1)
+  })
+
+  it('downloads the build only once the user accepted Epic\'s license in this run, not for a record alone, which an agent could write', async () => {
+    const folder = await scratch()
+    const engine = { platform: fakePlatform('mac', folder), root: '/build', version: '5.9.0', build: '61469031' }
+    const own = ownBuild(engine)
+    const { installation, data } = await computer({ xcode: '' }, { ownBuild: own })
+    await writeFiles(data, { 'agreement.json': JSON.stringify({ version: EPIC_TERMS.version }) })
+    expect(await installation.view()).toMatchObject({ state: 'missing', needs: 'agreement' })
+    await expect(installation.require(going)).rejects.toThrow('Only the user can accept it.')
+    expect(own.installs).toEqual([])
+    expect(await installation.accept(EPIC_TERMS.version, going)).toMatchObject({ state: 'ready' })
+    expect(own.installs).toEqual([SOURCE_DIGITS])
+  })
+
+  it('downloads the plugin of a newer WASD Engine for the build that is there once the user accepted Epic\'s license in an earlier run', async () => {
+    const folder = await scratch()
+    const engine = { platform: fakePlatform('mac', folder), root: '/build', version: '5.9.0', build: '61469031' }
+    const own = ownBuild(engine, { state: 'downloadable', pluginOnly: true })
+    const permitted: boolean[] = []
+    const install = own.install
+    own.install = async (source, progress, signal, build) => { permitted.push(build ?? true); await install(source, progress, signal) }
+    const { installation, data } = await computer({ xcode: '' }, { ownBuild: own })
+    expect(await installation.view()).toMatchObject({ state: 'missing', needs: 'agreement' })
+    await writeFiles(data, { 'agreement.json': JSON.stringify({ version: EPIC_TERMS.version }) })
+    expect(await installation.require(going)).toMatchObject({ plugin: '/build/WasdEngine-abc123/WasdEngine.uplugin' })
+    expect(permitted).toEqual([false])
+  })
+
+  it('marks the build that it runs as used, which keeps another copy of the app from deleting it for a day', async () => {
+    const folder = await scratch()
+    const root = join(folder, 'engine', '5.9.0-wasd.1')
+    await writeFiles(root, { 'WasdEngine-abc123/WasdEngine.uplugin': '{}' })
+    const before = new Date(Date.now() - 25 * 60 * 60 * 1000)
+    await utimes(root, before, before)
+    const engine = { platform: fakePlatform('mac', folder), root, version: '5.9.0', build: '61469031', own: OWN }
+    const installed = { state: 'installed', engine, plugin: join(root, 'WasdEngine-abc123', 'WasdEngine.uplugin') } as const
+    const { installation, data } = await computer({ xcode: '' }, { ownBuild: ownBuild(engine, installed) })
+    await writeFiles(data, { 'agreement.json': JSON.stringify({ version: EPIC_TERMS.version }) })
+    await installation.require(going)
+    expect(await isUnused(root)).toBe(false)
   })
 
   it('sees the acceptance of Epic\'s license that another Host recorded', async () => {
@@ -440,6 +501,17 @@ describe('UnrealInstallation with WASD Engine\'s own build', () => {
     expect(await installation.view()).toEqual({ state: 'failed', message: 'The network is gone.' })
     own.failure = undefined
     expect(await installation.install(going)).toMatchObject({ state: 'ready' })
+  })
+
+  it('forgets a failed download once the user installed Unreal Engine and Xcode', async () => {
+    const folder = await scratch()
+    const own = ownBuild({ platform: fakePlatform('mac', folder), root: '/build', version: '5.9.0', build: '61469031' })
+    own.failure = new Error('The network is gone.')
+    const { installation, configure, engine } = await computer({ xcode: '' }, { ownBuild: own })
+    expect(await installation.accept(EPIC_TERMS.version, going)).toEqual({ state: 'failed', message: 'The network is gone.' })
+    await configure({})
+    await until(async () => (await installation.view()).state !== 'failed')
+    expect(installation.latest()).toEqual({ state: 'uncompiled', engine })
   })
 
   it('asks again once Epic\'s license changed, and reports a build that is not complete', async () => {

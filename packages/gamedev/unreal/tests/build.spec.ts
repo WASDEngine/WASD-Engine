@@ -47,6 +47,20 @@ describe('prepareProject', () => {
   })
 })
 
+describe('the aliases of command-line options', () => {
+  it('refuse a project whose aliases would take the place of the options that keep Unreal without a window', async () => {
+    const aliases = { 'Config/CommandLineAliases.ini': '\uFEFF; Shortcuts\n[commandlinealiases]\nAgentMode=-log\n', 'Source/GameEditor.Target.cs': '' }
+    const { host, engine, project, programs } = await setUp({}, aliases)
+    const refusal = { code: 'UNREAL_PROJECT', message: expect.stringContaining('Game\'s Config/CommandLineAliases.ini names aliases') as string }
+    await expect(prepareProject(host, engine, project, going)).rejects.toMatchObject(refusal)
+    await expect(packageGame(host, engine, project, { configuration: 'shipping', folder: join(project.dir, '..', 'out') }, going)).rejects.toMatchObject(refusal)
+    expect(await programs()).toEqual([])
+    // A file without aliases, and comments in their section, change nothing.
+    const others = await setUp({}, { 'Config/CommandLineAliases.ini': '[Other]\nAgentMode=-log\n[CommandLineAliases]\n; none\n' })
+    await prepareProject(others.host, others.engine, others.project, going)
+  })
+})
+
 describe('compileProject', () => {
   const CODE = { 'Source/GameEditor.Target.cs': '' }
 
@@ -68,6 +82,17 @@ describe('compileProject', () => {
         UE_AGENT_MODE: '1', UE_AGENT_MODE_PARENT: String(process.pid), ...env,
       },
     }])
+  })
+
+  it('compiles the C++ plugins of a project without an editor target for Unreal\'s own editor, and skips plugins without code', async () => {
+    const without = await setUp({}, { 'Plugins/Art/Art.uplugin': '{"Modules": []}', 'Plugins/More/Deep/Deep.uplugin': '{}' })
+    await compileProject(without.host, without.engine, without.project, going)
+    expect(await without.programs()).toEqual([])
+    const plugin = await setUp({}, { 'Plugins/Tools/Doors/Doors.uplugin': '{"Modules": [{"Name": "Doors", "Type": "Runtime"}]}' })
+    await compileProject(plugin.host, plugin.engine, plugin.project, going)
+    expect((await plugin.records()).map(({ args }) => args)).toEqual([
+      ['Mac', 'Development', `-project=${plugin.project.file}`, '-TargetType=Editor', '-NoEngineChanges', '-WaitMutex', '-NoHotReload'],
+    ])
   })
 
   it('says so when the engine lacks the .NET that its tools run on', async () => {
@@ -164,6 +189,12 @@ describe('packageGame', () => {
     const folder = defaultPackageFolder(project)
     const game = await packageGame(host, own, project, { configuration: 'development', folder }, going)
     expect(await readFile(join(game, 'Contents', 'Info.plist'), 'utf8')).toBe('<string>com.YourCompany.GameGame</string>')
+    // The signing prefix and the stripped name fill in the setting, and what Apple does not allow becomes -.
+    const ini = '[/Script/MacTargetPlatform.XcodeProjectSettings]\nCodeSigningPrefix=org.my_studio\nBundleIdentifier=$(UE_SIGNING_PREFIX).$(UE_PRODUCT_NAME_STRIPPED).$(UE_PRODUCT_NAME)\n'
+    await writeFiles(project.dir, { 'Config/DefaultEngine.ini': ini })
+    const named = { ...project, name: 'Fast_Race' }
+    await packageGame(host, own, named, { configuration: 'development', folder: join(folder, '..', 'named') }, going)
+    expect(await readFile(join(folder, '..', 'named', 'Fast_Race.app', 'Contents', 'Info.plist'), 'utf8')).toBe('<string>org.my-studio.FastRace.Fast-Race</string>')
     expect((await records()).at(-2)?.args).toContain('-AdditionalCookerOptions=-NoTraceServer')
     const before = (await records()).length
     await writeFile(project.file, '{"FileVersion": 3, "Modules": []}')

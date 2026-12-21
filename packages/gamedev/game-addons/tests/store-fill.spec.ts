@@ -4,7 +4,7 @@
  * folder's lock, and no copy of the archive stays in the cache; and a fill of a folder that holds its content deletes a
  * copy of the archive that came back to the cache.
  */
-import { existsSync } from 'node:fs'
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { readdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -105,4 +105,35 @@ it('deletes a copy of the archive that came back to the cache once the store fol
   await manager.fillStore(trees, signal)
   expect(await readdir(cacheDir)).toEqual([])
   expect(downloads.requests).toEqual([URLS.trees])
+})
+
+it('deletes the archive that it downloaded when another process filled the store folder before it took the lock', async () => {
+  dir = await scratch('store-fill')
+  const downloads = fakeDownloads()
+  const store = join(dir.root, 'store')
+  const cacheDir = join(dir.root, 'archives')
+  const manager = new GameAddonManager({
+    catalog: await loadCatalog(await writeCatalog(dir.root)),
+    downloads: { cacheDir, host: downloads },
+    blenderStore: store,
+    assetsDir: join(dir.root, 'assets'),
+    importProject: () => Promise.resolve({ issues: [] }),
+    now: () => new Date('2026-11-11T12:00:00Z'),
+    changed: () => {},
+    allowed: () => true,
+  })
+  const trees = manager.catalog.get('test-trees')!
+  const folder = join(store, 'test_trees')
+  const marker = `${JSON.stringify({ id: trees.id, version: trees.version, sha256: pin(URLS.trees, TREES_ARCHIVE, '').sha256 })}\n`
+  flags.read = (path) => {
+    if (path !== join(folder, STORE_MARKER) || !existsSync(`${folder}.lock`) || existsSync(path)) return undefined
+    // Another Host placed the content after this one's look outside the lock, while this one downloaded the archive.
+    mkdirSync(folder, { recursive: true })
+    writeFileSync(path, marker)
+    return undefined
+  }
+  await manager.fillStore(trees, signal)
+  expect(downloads.requests).toEqual([URLS.trees])
+  expect(await readdir(cacheDir)).toEqual([])
+  expect(await readdir(folder)).toEqual([STORE_MARKER])
 })

@@ -216,6 +216,25 @@ describe('Launch page controls', () => {
     expect(bar().getByText(t('launch.nowPrivate', { title: 'Neon Drift' }))).toBeTruthy()
   })
 
+  it('lets a read that the change\'s own count started go on, since it reads the page as it is after the change', async () => {
+    const { readPage, setVisibility, revision } = renderLaunchTab({ cwd: FOLDER })
+    await screen.findByRole('heading', { level: 1, name: 'Neon Drift' })
+    const changing = Promise.withResolvers<WasdVisibilityChange>()
+    setVisibility.mockReturnValueOnce(changing.promise)
+    await choose(en['share.isPrivate'])
+    await press(en['launch.makePrivate'])
+    // The Host counts the change before it answers, so the tab reads the page again meanwhile.
+    const reading = Promise.withResolvers<LaunchPageRead>()
+    readPage.mockReturnValueOnce(reading.promise)
+    await changes(revision)
+    expect(readPage).toHaveBeenCalledTimes(2)
+    await act(async () => { changing.resolve({ ok: true, view: PRIVATE }) })
+    expect(screen.getByTitle(PRIVATE.game.url)).toBeTruthy()
+    await act(async () => { reading.resolve({ view: { ...PRIVATE, game: { ...PRIVATE.game, description: 'Now with rain.' } } }) })
+    expect(screen.getByText('Now with rain.')).toBeTruthy()
+    expect(bar().getByText(t('launch.nowPrivate', { title: 'Neon Drift' }))).toBeTruthy()
+  })
+
   it('asks before putting a private game on Explore', async () => {
     const { setVisibility } = renderLaunchTab({
       cwd: FOLDER,

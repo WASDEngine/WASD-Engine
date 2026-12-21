@@ -1,5 +1,5 @@
 diff --git a/platform/windows/display_server_windows.cpp b/platform/windows/display_server_windows.cpp
-index 6a7522b..d916442 100644
+index 6a7522b..781685e 100644
 --- a/platform/windows/display_server_windows.cpp
 +++ b/platform/windows/display_server_windows.cpp
 @@ -292,13 +292,18 @@ void DisplayServerWindows::_set_mouse_mode_impl(DisplayServerEnums::MouseMode p_
@@ -76,7 +76,37 @@ index 6a7522b..d916442 100644
  			if (OS::get_singleton()->get_main_loop()) {
  				OS::get_singleton()->get_main_loop()->notification(app_focused ? MainLoop::NOTIFICATION_APPLICATION_FOCUS_IN : MainLoop::NOTIFICATION_APPLICATION_FOCUS_OUT);
  			}
-@@ -6914,14 +6939,14 @@ LRESULT DisplayServerWindows::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARA
+@@ -6100,7 +6125,8 @@ LRESULT DisplayServerWindows::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARA
+ 					windows[window_id].last_pen_inverted = inverted;
+ 
+ 					// Don't calculate relative mouse movement if we don't have focus in CAPTURED mode.
+-					if (!windows[window_id].window_focused && mouse_mode == DisplayServerEnums::MOUSE_MODE_CAPTURED) {
++					// WASD Engine: nor while another application is in front, which the window's focus follows only a timer later.
++					if ((!app_focused || !windows[window_id].window_focused) && mouse_mode == DisplayServerEnums::MOUSE_MODE_CAPTURED) {
+ 						break;
+ 					}
+ 
+@@ -6354,7 +6380,8 @@ LRESULT DisplayServerWindows::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARA
+ 			}
+ 
+ 			// Don't calculate relative mouse movement if we don't have focus in CAPTURED mode.
+-			if (!windows[window_id].window_focused && mouse_mode == DisplayServerEnums::MOUSE_MODE_CAPTURED) {
++			// WASD Engine: nor while another application is in front, which the window's focus follows only a timer later.
++			if ((!app_focused || !windows[window_id].window_focused) && mouse_mode == DisplayServerEnums::MOUSE_MODE_CAPTURED) {
+ 				break;
+ 			}
+ 
+@@ -6487,7 +6514,8 @@ LRESULT DisplayServerWindows::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARA
+ 			}
+ 
+ 			// Don't calculate relative mouse movement if we don't have focus in CAPTURED mode.
+-			if (!windows[window_id].window_focused && mouse_mode == DisplayServerEnums::MOUSE_MODE_CAPTURED) {
++			// WASD Engine: nor while another application is in front, which the window's focus follows only a timer later.
++			if ((!app_focused || !windows[window_id].window_focused) && mouse_mode == DisplayServerEnums::MOUSE_MODE_CAPTURED) {
+ 				break;
+ 			}
+ 
+@@ -6914,14 +6942,14 @@ LRESULT DisplayServerWindows::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARA
  				}
  
  				// Update cursor clip region after window rect has changed.
@@ -93,7 +123,7 @@ index 6a7522b..d916442 100644
  				}
  
  				if (!window.minimized && window.was_fullscreen_pre_min) {
-@@ -8684,6 +8709,9 @@ DisplayServerWindows::~DisplayServerWindows() {
+@@ -8684,6 +8712,9 @@ DisplayServerWindows::~DisplayServerWindows() {
  
  	cursors_cache.clear();
  

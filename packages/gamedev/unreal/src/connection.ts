@@ -18,6 +18,12 @@ const HELLO_BYTES = 64 * 1024
 /** Most bytes of a frame: the list of the editor's tools has about 4 MiB. */
 const FRAME_BYTES = 64 * 1024 * 1024
 
+/**
+ * Time from a connection to its hello, after which the connection of a program that has not presented the token ends:
+ * the editor sends its hello as it connects, and any program on this computer could otherwise keep connections open.
+ */
+export const HELLO_MS = 30_000
+
 const Hello = z.object({ type: z.literal('hello'), protocol: z.literal(PROTOCOL), token: z.string(), role: z.literal('editor') })
 
 const LogEntry = z.object({ level: z.string(), message: z.string() })
@@ -65,10 +71,19 @@ export class EditorConnection {
    */
   static async listen(token: string, events: ConnectionEvents): Promise<EditorConnection> {
     const connection = new EditorConnection(token, events)
+    const { server } = connection
     const { promise, resolve, reject } = Promise.withResolvers<undefined>()
-    connection.server.once('error', reject)
-    connection.server.listen(0, '127.0.0.1', () => { resolve(undefined) })
-    await promise
+    server.once('error', reject)
+    server.listen(0, '127.0.0.1', () => { resolve(undefined) })
+    try {
+      await promise
+    } finally {
+      server.off('error', reject)
+    }
+    server.on('error', (_unaccepted: unknown) => {
+      // A connection that the server could not accept, as when the process has no file descriptor left, misses only the
+      // editor's own, whose start then fails.
+    })
     return connection
   }
 
@@ -130,6 +145,8 @@ export class EditorConnection {
       if (this.socket !== undefined || Hello.parse(message).token !== this.token) throw new Error('not the editor that WASD Engine started')
       this.socket = socket
     }
+    const unknown = setTimeout(() => { if (this.socket !== socket) socket.destroy() }, HELLO_MS)
+    unknown.unref()
     socket.on('data', (chunk) => {
       waiting.push(chunk)
       bytes += chunk.length
@@ -143,6 +160,7 @@ export class EditorConnection {
     // A broken connection closes next.
     socket.on('error', () => {})
     socket.on('close', () => {
+      clearTimeout(unknown)
       if (this.socket !== socket) return
       this.socket = undefined
       this.events.closed()
