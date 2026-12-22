@@ -74,7 +74,7 @@ async function compose(
   const created = new Context()
   ctx = created
   await mountAgentLoopTestDependencies(created)
-  await created.plugin(AgentLoop, { agents: [] })
+  await created.plugin(AgentLoop)
   await created.plugin(ToolTodo, { allowParallelInProgress: true })
   created.tools.register(defineContentToolFixture({
     name: 'finish_review',
@@ -454,7 +454,7 @@ describe('turns that get no reminder', () => {
     const context = await compose()
     const adapter = new MockAdapter([writeTodos('w1', OPEN_LIST), textResponse('Stopping here.')])
     context.llm.registerAdapter(['mock'], adapter)
-    const { agent } = await context.agentLoop.createAgent(context, {
+    const { agent } = await context.agents.create({
       sessionId: SessionId('child'),
       meta: { origin: 'subagent', delegationDepth: 1 },
       agentOptions: { provider: 'mock', model: 'mock' },
@@ -469,7 +469,7 @@ describe('turns that get no reminder', () => {
     const created = new Context()
     ctx = created
     await mountAgentLoopTestDependencies(created)
-    await created.plugin(AgentLoop, { agents: [] })
+    await created.plugin(AgentLoop)
     await created.plugin(ToolTodo, { allowParallelInProgress: true })
     const fiber = created.plugin(TodoContinuation, { maxRemindersPerTurn: 3 })
     await fiber

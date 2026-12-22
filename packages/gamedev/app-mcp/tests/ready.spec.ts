@@ -3,6 +3,7 @@
  * to the plugin, only once the wait ended, and fails with the wait's error, through the real tool pipeline.
  */
 import { Context } from '@deepseek-ai/cordis'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
@@ -17,6 +18,7 @@ import { registerAppMcpPlugin } from '../src/plugin.ts'
 async function mount(ready: (signal: AbortSignal) => Promise<void>) {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)

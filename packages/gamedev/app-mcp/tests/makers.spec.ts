@@ -4,6 +4,7 @@
  * pipeline.
  */
 import { Context } from '@deepseek-ai/cordis'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
@@ -26,6 +27,7 @@ function tool(name: string, ran: string[]): ToolDefinition {
 async function mount(describeModel: (provider: string, model: string) => Promise<{ name: string }>) {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)

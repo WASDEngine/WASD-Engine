@@ -45,9 +45,14 @@ function state(provider: string): ModelDirectoryState {
 const renderSlot: ComponentProps<typeof ModelSelect>['renderSlot'] = (name, _owner, options) =>
   name === 'conversation.input.model.options' ? <button type="button" role="menuitem">Enable agent teamwork</button> : options?.fallback ?? null
 
+/** A Session without an agent team. */
+const useProjection: ComponentProps<typeof ModelSelect>['useProjection'] =
+  (_key: 'agentTeam', select?: (value: undefined) => unknown) => select?.(undefined)
+
 function seat(provider: string): void {
   render(<ModelSelect {...responsiveHooks()} renderSlot={renderSlot} locked={false} available
-    directory={createSnapshotStore(state(provider))} load={vi.fn()} resolveText={resolveText} select={vi.fn()} t={t} />)
+    directory={createSnapshotStore(state(provider))} load={vi.fn()} resolveText={resolveText} select={vi.fn()} t={t}
+    useProjection={useProjection} />)
 }
 
 it('names the account provider as WASD Engine\'s own model', () => {

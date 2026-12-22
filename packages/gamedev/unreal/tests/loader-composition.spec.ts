@@ -104,7 +104,7 @@ async function boot(choice: object): Promise<Booted> {
     { name: '@deepseek-ai/dsh-tools' },
     { name: '@deepseek-ai/dsh-tool-registry-native' },
     { name: '@deepseek-ai/dsh-agent' },
-    { name: '@deepseek-ai/dsh-agent-loop', config: { agents: [] } },
+    { name: '@deepseek-ai/dsh-agent-loop' },
     { name: '@deepseek-ai/dsh-fs-local', config: { cwd: work } },
     { name: '@deepseek-ai/dsh-working-directory', config: { defaultDirectory: work } },
     { name: '@deepseek-ai/dsh-attachment-local', config: { dshHome: join(folder, 'home') } },

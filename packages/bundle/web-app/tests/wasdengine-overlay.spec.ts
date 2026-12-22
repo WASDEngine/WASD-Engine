@@ -40,7 +40,6 @@ import * as TodoContinuation from '@deepseek-ai/dsh-todo-continuation'
 
 const webAppDir = fileURLToPath(new URL('..', import.meta.url))
 const repoRoot = resolve(webAppDir, '../../..')
-const bundleRoot = join(repoRoot, 'packages/bundle')
 
 /** The fork's patch files, by bundle package, in the order they close that bundle's `dsh.bundle.patch` list. */
 const FORK_PATCHES: Readonly<Record<string, readonly string[]>> = {
@@ -185,7 +184,7 @@ const TARGETS: Readonly<Record<string, { name: string; schema: readonly string[]
   'product-analytics': { name: '@deepseek-ai/dsh-client-product-analytics', schema: [] },
   'ui-settings-account': {
     name: '@deepseek-ai/dsh-client-ui-settings-account',
-    schema: ['packages/client/ui-settings-account/src/index.ts'],
+    schema: ['packages/client/ui-settings-account/src/config.ts'],
   },
   'agent-preset-registry': {
     name: '@deepseek-ai/dsh-agent-preset-registry',
@@ -200,6 +199,9 @@ const TARGETS: Readonly<Record<string, { name: string; schema: readonly string[]
     schema: ['packages/client/ui-settings-models/src/index.ts', 'packages/client/ui-settings-models/src/types.ts'],
   },
   web: { name: '@deepseek-ai/dsh-web', schema: ['packages/web/web/src/index.ts'] },
+  'deepseek-chat-import': { name: '@deepseek-ai/dsh-deepseek-chat-import', schema: [] },
+  'ui-cua': { name: '@deepseek-ai/dsh-cua', schema: [] },
+  'cua-runtime': { name: '@deepseek-ai/dsh-cua/runtime-group', schema: [] },
 }
 
 /**
@@ -227,7 +229,7 @@ interface BundleManifest {
   name: string
   files: string[]
   dependencies?: Record<string, string>
-  dsh: { bundle: { patch: string | string[] } }
+  dsh?: { bundle?: { patch: string | string[] } }
 }
 
 function manifest(dir: string): BundleManifest {
@@ -235,18 +237,21 @@ function manifest(dir: string): BundleManifest {
 }
 
 function patchList(dir: string): string[] {
-  const { patch } = manifest(dir).dsh.bundle
+  const patch = manifest(dir).dsh?.bundle?.patch
+  if (patch === undefined) throw new Error(`${dir} declares no dsh.bundle.patch`)
   return typeof patch === 'string' ? [patch] : patch
 }
 
-/** Workspace directory of each bundle package under `packages/bundle`, by package name. */
-const bundleDirs = new Map(readdirSync(bundleRoot, { withFileTypes: true })
-  .filter(entry => entry.isDirectory() && existsSync(join(bundleRoot, entry.name, 'package.json')))
-  .map(entry => [manifest(join(bundleRoot, entry.name)).name, join(bundleRoot, entry.name)] as const))
+/** Workspace directory of each bundle package, by package name; most are under `packages/bundle`. */
+const bundleDirs = new Map(readdirSync(join(repoRoot, 'packages'), { withFileTypes: true })
+  .filter(group => group.isDirectory())
+  .flatMap(group => readdirSync(join(repoRoot, 'packages', group.name)).map(name => join(repoRoot, 'packages', group.name, name)))
+  .filter(dir => existsSync(join(dir, 'package.json')) && manifest(dir).dsh?.bundle !== undefined)
+  .map(dir => [manifest(dir).name, dir] as const))
 
 function bundleDir(name: string): string {
   const dir = bundleDirs.get(name)
-  if (dir === undefined) throw new Error(`profile bundle ${name} is not a package under packages/bundle`)
+  if (dir === undefined) throw new Error(`profile bundle ${name} is not a workspace package that declares dsh.bundle`)
   return dir
 }
 
@@ -282,7 +287,13 @@ function composeProfile(bundles: readonly string[]): ProfileComposition {
   }
 }
 
-const profiles = new Map(Object.entries(PROFILE_TEMPLATES).map(([name, { bundles }]) => [name, composeProfile(bundles)] as const))
+/** The bundles of each shipped profile template, by profile name. */
+const templateBundles = new Map<string, readonly string[]>(Object.entries(PROFILE_TEMPLATES).map(([name, { bundles }]) => [name, bundles]))
+
+/** The one shipped profile without a model. */
+const CUA_MCP = 'cua-mcp'
+
+const profiles = new Map([...templateBundles].map(([name, bundles]) => [name, composeProfile(bundles)] as const))
 
 function profile(name: string): ProfileComposition {
   const composition = profiles.get(name)
@@ -700,7 +711,19 @@ describe('WASDEngine overlay', () => {
   })
 })
 
-describe.each([...profiles.keys()])('%s profile', (name) => {
+describe('cua-mcp profile', () => {
+  // Upstream's `dsh cua-mcp` serves its computer use tools to other agents over stdio and never calls a model.
+  it('mounts no model, account, or collector row, so the fork configures nothing in it', () => {
+    const { fork, patches } = profile(CUA_MCP)
+    const configured = new Set(Object.entries(TARGETS).filter(([id]) => !WEB_APP_TARGETS.has(id)).map(([, target]) => target.name))
+    expect(patches).toEqual([])
+    expect(fork.warnings).toEqual([])
+    expect(allRows(rowsOf(fork.rows)).filter(({ entry }) => typeof entry.name === 'string' && configured.has(entry.name))).toEqual([])
+    expect(JSON.stringify(fork.rows)).not.toMatch(/deepseek\.com|deepseeksvc\.com/u)
+  })
+})
+
+describe.each([...profiles.keys()].filter(name => name !== CUA_MCP))('%s profile', (name) => {
   const { upstream, fork, patches } = profile(name)
   const mounts = (id: string): boolean => row(upstream.rows, id) !== undefined
 
@@ -717,7 +740,7 @@ describe.each([...profiles.keys()])('%s profile', (name) => {
 
   it('patches every row that mounts a package the fork configures', () => {
     const patched = new Set(patches.map(patch => patch.id))
-    const webApp = PROFILE_TEMPLATES[name]?.bundles.includes('@deepseek-ai/dsh-web-app') === true
+    const webApp = templateBundles.get(name)?.includes('@deepseek-ai/dsh-web-app') === true
     const packages = new Set(Object.entries(TARGETS).filter(([id]) => webApp || !WEB_APP_TARGETS.has(id)).map(([, target]) => target.name))
     for (const { id, entry } of allRows(rowsOf(upstream.rows))) {
       if (typeof entry.name === 'string' && packages.has(entry.name)) expect(patched.has(id), `${id} (${entry.name})`).toBe(true)
@@ -860,15 +883,29 @@ describe('gamedev preset', () => {
     }
   })
 
-  it('leaves computer use hidden on the Plugins page while its tool joins only a preset WASD Engine does not ship', () => {
-    const cua = loadOverlayPatches('wasdengine-overlay', join(repoRoot, 'packages/experimental/cua-bundle/cordis.patch.yml'))
-    const presets = cua.flatMap(patch => patch.insert ?? [])
-      .filter(entry => entry.id === 'cua-macos' || entry.id === 'cua-windows').map(entry => configOf(entry).agentPreset)
-    const shipped = fork.rows.filter(entry => entry.name === '@deepseek-ai/dsh-agent-preset').map(entry => configOf(entry).id)
-    expect(presets, 'the computer use bundle rows of macOS and Windows').toEqual(['ptc', 'ptc'])
-    expect(shipped).not.toContain('ptc')
-    // Its "Set to PTC" action would make every new Session fail with agent-preset/not-found.
-    expect(HIDDEN_BUNDLES.has('@deepseek-ai/dsh-cua-bundle')).toBe(true)
+  it('keeps computer use off: every row that upstream mounts for it is switched off or inside a group that is', () => {
+    const upstreamRows = loadOverlayPatches('wasdengine-overlay', join(webAppDir, 'cua.patch.yml')).flatMap(patch => patch.insert ?? [])
+    expect(upstreamRows.map(entry => entry.id)).toEqual(['ui-cua', 'cua-runtime'])
+    for (const id of ['ui-cua', 'cua-runtime']) expect(row(fork.rows, id)?.disabled, id).toBe(true)
+    const providers = allRows(rowsOf(row(fork.rows, 'cua-runtime')?.config)).map(({ entry }) => entry.name)
+    expect(providers).toEqual(expect.arrayContaining(['@deepseek-ai/dsh-cua-macos', '@deepseek-ai/dsh-cua-windows']))
+    const outside = allRows(rowsOf(fork.rows.filter(entry => entry.id !== 'cua-runtime'))).map(({ entry }) => entry.name)
+    expect(outside.filter(name => typeof name === 'string' && providers.includes(name))).toEqual([])
+  })
+
+  it('keeps computer use off in a profile that turned on the computer use bundle of an earlier build', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'wasdengine-cua-'))
+    onTestFinished(() => { rmSync(dir, { recursive: true, force: true }) })
+    initProfile(dir, [...PROFILE_TEMPLATES.web.bundles, '@deepseek-ai/dsh-cua-bundle'])
+    const loaded = loadProfileDirectory('wasdengine-overlay', dir, join(repoRoot, 'apps/cli/package.json'))
+    // app-boot replaces the retired bundle with an enabled settings row in the profile's own patch, which applies last.
+    expect(loaded.patches).toContainEqual({ id: 'ui-cua', name: '@deepseek-ai/dsh-cua', config: { enabled: true } })
+    const rows = composeEntries([...loaded.layers.map(layer => layer.patches), loaded.patches])
+    for (const id of ['ui-cua', 'cua-runtime']) expect(row(rows, id)?.disabled, id).toBe(true)
+  })
+
+  it('offers no import of DeepSeek chats, which the WASD Engine account service does not export', () => {
+    expect(row(fork.rows, 'deepseek-chat-import')).toMatchObject({ name: '@deepseek-ai/dsh-deepseek-chat-import', disabled: true })
   })
 
   /** Voice input and read aloud: each bundle's folder in `packages/experimental`, its DeepSeek speech provider, and its control. */
@@ -889,7 +926,7 @@ describe('gamedev preset', () => {
   })
 
   it('drops voice input and read aloud from a profile that turned them on, so neither speech provider nor control mounts', () => {
-    const web = PROFILE_TEMPLATES.web?.bundles ?? []
+    const web = PROFILE_TEMPLATES.web.bundles
     expect(web, 'the Web profile template').toContain('@deepseek-ai/dsh-web-app')
     const dir = mkdtempSync(join(tmpdir(), 'wasdengine-speech-'))
     onTestFinished(() => { rmSync(dir, { recursive: true, force: true }) })

@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { expectedSdkPresetPatches } from './gen-sdk-preset-patches.ts'
 import { findPackagePathViolations } from './verify-package-paths.ts'
 import { isGitIgnoredPath, isPrunedUpstreamPath } from './wasdengine-absent-paths.ts'
 
@@ -69,6 +70,22 @@ describe('isGitIgnoredPath', () => {
 
   it('matches nothing outside a git checkout', () => {
     expect(isGitIgnoredPath(root, join(root, 'packages/gamedev/blender/runtime'))).toBe(false)
+  })
+})
+
+describe('gen-sdk-preset-patches in the fork', () => {
+  it('keeps the copy of a preset declaration that the fork deletes, and renders the others from the Web bundle', () => {
+    const patches = ['./presets/standard.patch.yml', './presets/cordis.patch.yml']
+    const manifest = JSON.stringify({ dsh: { bundle: { patch: ['./cordis.patch.yml', ...patches] } } })
+    write('packages/bundle/sdk-preset/package.json', manifest)
+    write('packages/bundle/web-app/package.json', JSON.stringify({ dsh: { bundle: { patch: ['./cordis.patch.yml', './presets/cordis.patch.yml'] } } }))
+    write('packages/bundle/web-app/presets/cordis.patch.yml', '- id: preset-cordis\n')
+    write('packages/bundle/sdk-preset/presets/standard.patch.yml', '# upstream\n- id: preset-standard\n')
+    write('packages/bundle/sdk-preset/presets/cordis.patch.yml', 'stale\n')
+    const expected = expectedSdkPresetPatches(root)
+    expect(expected.patch).toEqual(['./cordis.patch.yml', ...patches])
+    expect(expected.files.get('./presets/standard.patch.yml')).toBe('# upstream\n- id: preset-standard\n')
+    expect(expected.files.get('./presets/cordis.patch.yml')).toMatch(/^# Generated from .*\n- id: preset-cordis\n$/u)
   })
 })
 

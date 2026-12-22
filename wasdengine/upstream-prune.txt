@@ -25,6 +25,7 @@ scripts/cua-helper/payload.spec.ts
 scripts/desktop-package-forms.spec.ts
 scripts/desktop-package-source.spec.ts
 scripts/desktop-publish-workflow.spec.ts
+scripts/linux-package-workflow.spec.ts
 scripts/macos-package-workflow.spec.ts
 scripts/preview-workflow.spec.ts
 scripts/tests/ci-master-platforms.spec.ts
@@ -34,16 +35,11 @@ scripts/windows-package-workflow.spec.ts
 # Issue templates, which the fork's .github/ISSUE_TEMPLATE/bug-report.yml and
 # feature-request.yml replace, and the issue-management scripts that the
 # deleted issue workflows ran against DeepSeek's organization and GitHub
-# Project; their tests read those workflows and templates. The Agent Note on
-# the workflows' review status commands links to the scripts' README pair, so
-# verify-translation-pairing rejects it once that pair is gone.
+# Project; their tests read those workflows and templates.
 .github/ISSUE_TEMPLATE/bug.md
 .github/ISSUE_TEMPLATE/feature.md
 .github/ISSUE_TEMPLATE/task.md
 .github/issue-management
-.agents/notes/implemented/process/2026-08-10-event-directed-pr-review-status.md
-.agents/notes/implemented/process/2026-08-10-event-directed-pr-review-status.zh.md
-.agents/notes/implemented/process/2026-08-10-event-directed-pr-review-status.i18n.yaml
 
 # The PR description skill, which asks for Chinese descriptions, the Issue
 # references that the deleted issue-management scripts validated, and an AI
@@ -53,8 +49,43 @@ scripts/windows-package-workflow.spec.ts
 .agents/skills/dsh-pr-description
 
 # Agent presets the fork does not ship: Game developer (wasdengine/gamedev.cordis.patch.yml)
-# takes the place of Standard, and PTC and Minimal are gone. Port upstream changes to
-# presets/standard.patch.yml into the gamedev preset when merging.
+# takes the place of Standard, and Chat, PTC, and Minimal are gone. Port upstream changes to
+# presets/standard.patch.yml into the gamedev preset when merging. The copies of the
+# SDK preset bundle stay (scripts/gen-sdk-preset-patches.ts).
 packages/bundle/web-app/presets/standard.patch.yml
+packages/bundle/web-app/presets/chat.patch.yml
 packages/bundle/web-app/presets/ptc.patch.yml
 packages/bundle/web-app/presets/minimal.patch.yml
+
+# User guides to features WASD Engine does not offer, computer use and the import
+# of DeepSeek chats (disabled rows in wasdengine/gamedev.cordis.patch.yml and
+# wasdengine/telemetry.cordis.patch.yml), with their screenshots.
+docs/user/guide/computer-use.md
+docs/user/guide/computer-use.zh.md
+docs/user/guide/computer-use.i18n.yaml
+docs/user/guide/computer-use-app-approval.png
+docs/user/guide/computer-use-app-approval.zh.png
+docs/user/guide/computer-use-enable.png
+docs/user/guide/computer-use-enable.zh.png
+docs/user/guide/computer-use-install-dsh.png
+docs/user/guide/computer-use-install-dsh.zh.png
+docs/user/guide/computer-use-mac-permissions.png
+docs/user/guide/computer-use-mac-permissions.zh.png
+docs/user/guide/computer-use-mcp.md
+docs/user/guide/computer-use-mcp.zh.md
+docs/user/guide/computer-use-mcp.i18n.yaml
+docs/user/guide/deepseek-chat-import.md
+docs/user/guide/deepseek-chat-import.zh.md
+docs/user/guide/deepseek-chat-import.i18n.yaml
+docs/user/guide/deepseek-chat-import-account.png
+docs/user/guide/deepseek-chat-import-account.zh.png
+docs/user/guide/deepseek-chat-import-chat-mode.png
+docs/user/guide/deepseek-chat-import-chat-mode.zh.png
+docs/user/guide/deepseek-chat-import-continue.png
+docs/user/guide/deepseek-chat-import-continue.zh.png
+docs/user/guide/deepseek-chat-import-settings.png
+docs/user/guide/deepseek-chat-import-settings.zh.png
+docs/user/guide/deepseek-chat-import-upload.png
+docs/user/guide/deepseek-chat-import-upload.zh.png
+docs/user/guide/deepseek-chat-import-website-export.png
+docs/user/guide/deepseek-chat-import-website-export.zh.png

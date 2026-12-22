@@ -28,19 +28,19 @@ baseline: false
 changes:
   - root: "event:agent/inbox/spliced"
     previous: "2026-12-01-wasdengine-sources"
-    after: "e77ba88b89e45ca546ee24396988d4b1c13aa2fd66a6bdc21878a4a3fb92574f"
+    after: "8455c6a52bb1e1304b5a706c69d42ab94c4d6659cafd3cb69f720abe13ad737f"
     decision: same-version
   - root: "event:developer/message"
     previous: "2026-12-01-wasdengine-sources"
-    after: "f470069415ce702df6723893677120ceaedb01541b7e1a3dd43c966767b4fea3"
+    after: "2903646f84ec14583cf22909252e508c8e4b042da05ba66c1d0f1145c29a6271"
     decision: same-version
   - root: "event:session/title-llm-request"
     previous: "2026-12-01-wasdengine-sources"
-    after: "bcca07cf275896fd70e98b632b56b8ceb50e3fef47bc70860f4abd15b3378b94"
+    after: "4cd6019f89baf7b9cfccf2d789ff018b5f1582e6e71e3ce967c42fc54c96f073"
     decision: same-version
   - root: "event:user/message"
     previous: "2026-12-01-wasdengine-sources"
-    after: "f43c97f359ba8348377d6d55a0ea8b1820eb04caf1606a75b58c72743d40809d"
+    after: "f3a2f550c5fe14ba401f0707388650b680abec21e495f28fee6507975c9347d9"
     decision: same-version
 ```
 

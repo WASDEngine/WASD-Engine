@@ -12,7 +12,7 @@ import { AppInfo, Packager } from 'app-builder-lib'
 import sharp from 'sharp'
 import { describe, expect, it, vi } from 'vitest'
 import { createElectronBuilderConfig } from '../scripts/electron-builder-config.mjs'
-import { localMacOSPackageEnvironment } from '../scripts/desktop-package-environment.mjs'
+import { localUnsignedPackageEnvironment } from '../scripts/desktop-package-environment.mjs'
 import { unpackIco, TRAY_ICON_SIZES } from '../scripts/render-tray-icon.ts'
 import { readInstallerLocales } from '../scripts/installer-locales.mjs'
 import { applyWasdengineBrand, brandInstallerLocales, wasdengineBrandFile } from '../scripts/wasdengine-builder-config.mjs'
@@ -26,7 +26,7 @@ import { de, en, es, fr, ja, pt, resolveDesktopLocale, ru, zh } from '../src/loc
 import { WASDENGINE_DESKTOP_BRAND as BRAND, WASDENGINE_ABOUT_CREDITS, WASDENGINE_DESKTOP_COPY, brandDesktopDictionaries } from '../src/wasdengine-brand.ts'
 
 const UNSIGNED_MACOS: NodeJS.ProcessEnv = {
-  ...localMacOSPackageEnvironment({}),
+  ...localUnsignedPackageEnvironment({}),
   DSH_DESKTOP_TARGET_PLATFORM: 'darwin',
   DSH_DESKTOP_TARGET_ARCH: 'arm64',
 }
@@ -130,6 +130,11 @@ describe('WASDEngine Desktop packaging identity', () => {
     expect(() => applyWasdengineBrand({ ...config, artifactName: 'harness.dmg' })).toThrow('update applyWasdengineBrand')
   })
 
+  it('refuses a Linux package, whose names and folders are still those of DeepSeek Harness', () => {
+    const config = createElectronBuilderConfig({ DSH_DESKTOP_APP_ID: BRAND.appId, DSH_DESKTOP_UNSIGNED: '1' }, 'linux', 'x64')
+    expect(() => applyWasdengineBrand(config)).toThrow('WASD Engine has no Linux app')
+  })
+
   it('refuses a DeepSeek application identifier', () => {
     expect(() => applyWasdengineBrand(createElectronBuilderConfig({ ...UNSIGNED_MACOS, DSH_DESKTOP_APP_ID: 'com.deepseek.dsh' }, 'darwin', 'arm64')))
       .toThrow('belongs to DeepSeek')
@@ -152,7 +157,7 @@ describe('WASDEngine Desktop packaging identity', () => {
   })
 
   it('runs the WASDEngine executable from the installed command launchers', () => {
-    expect(readFileSync(new URL('../cli/dsh', import.meta.url), 'utf8')).toContain(`exec "$resources/../MacOS/${BRAND.productName}" `)
+    expect(readFileSync(new URL('../cli/dsh', import.meta.url), 'utf8')).toContain(`  *) executable="$resources/../MacOS/${BRAND.productName}" ;;\n`)
     expect(readFileSync(new URL('../cli/dsh.cmd', import.meta.url), 'utf8')).toContain(`"%~dp0..\\..\\..\\..\\${BRAND.productName}.exe" `)
   })
 

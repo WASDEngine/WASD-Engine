@@ -74,7 +74,7 @@ async function compose(before?: (context: Context) => void | Promise<void>, engi
   ctx = created
   await mountAgentLoopTestDependencies(created)
   await created.plugin(FsLocal)
-  await created.plugin(AgentLoop, { agents: [] })
+  await created.plugin(AgentLoop)
   await before?.(created)
   await created.plugin(NewGameGuidance, { text: GUIDANCE, ...engines === undefined ? {} : { engines } })
   return created
@@ -259,7 +259,7 @@ describe('Sessions that get no guidance', () => {
     const folder = await newGameFolder()
     const adapter = new MockAdapter([textResponse('Here is the level.')])
     context.llm.registerAdapter(['child'], adapter)
-    const { agent } = await context.agentLoop.createAgent(context, {
+    const { agent } = await context.agents.create({
       sessionId: SessionId('child'),
       meta: { cwd: folder, origin: 'subagent', delegationDepth: 1 },
       agentOptions: { provider: 'child', model: 'mock' },
@@ -275,7 +275,7 @@ describe('Sessions that get no guidance', () => {
     ctx = created
     await mountAgentLoopTestDependencies(created)
     await created.plugin(FsLocal)
-    await created.plugin(AgentLoop, { agents: [] })
+    await created.plugin(AgentLoop)
     const fiber = created.plugin(NewGameGuidance, { text: GUIDANCE })
     await fiber
     await fiber.dispose()

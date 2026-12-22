@@ -40,6 +40,9 @@ it('forwards the documented pnpm purge command through both package scripts to t
   for (const filename of ['desktop-build-paths.mjs']) {
     await copyFile(join(root, 'apps/desktop/scripts', filename), join(scripts, filename))
   }
+  // WASDEngine fork: desktop-build-paths.mjs reads the product name.
+  await mkdir(join(directory, 'apps/desktop/src'))
+  await copyFile(join(root, 'apps/desktop/src/wasdengine-brand.ts'), join(directory, 'apps/desktop/src/wasdengine-brand.ts'))
   // Only command forwarding and parsing are under test; all external work fails closed.
   const stubs = {
     'desktop-package-environment.mjs': "export const loadDesktopPackageEnvironment = () => ({ DSH_DESKTOP_AUTO_UPDATE_ENV: 'production' })",

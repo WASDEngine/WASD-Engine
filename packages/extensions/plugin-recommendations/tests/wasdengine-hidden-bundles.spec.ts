@@ -1,6 +1,6 @@
 /**
  * WASDEngine fork (wasdengine/FORK.md): plugin recommendations offer no bundle that the Plugins page hides, such as voice
- * input and read aloud, whose speech routes the WASD Engine API does not serve, or computer use.
+ * input and read aloud, whose speech routes the WASD Engine API does not serve.
  */
 import { describe, expect, it } from 'vitest'
 import { brandString } from '@deepseek-ai/dsh-brand'
@@ -10,7 +10,7 @@ import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import { bundle, fixture, proposal } from './fixture.ts'
 
 /** Shipped optional bundles that WASD Engine hides. */
-const HIDDEN = ['@deepseek-ai/dsh-experimental-voice-input-bundle', '@deepseek-ai/dsh-read-aloud-bundle', '@deepseek-ai/dsh-cua-bundle']
+const HIDDEN = ['@deepseek-ai/dsh-experimental-voice-input-bundle', '@deepseek-ai/dsh-read-aloud-bundle']
 
 describe('WASD Engine hidden bundles', () => {
   it('leaves the bundles the Plugins page hides out of the catalog and refuses a card that names one', async () => {

@@ -6,7 +6,7 @@ import { EventEmitter } from 'node:events'
 import { readFile } from 'node:fs/promises'
 import type { IpcMainInvokeEvent } from 'electron'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { localMacOSPackageEnvironment } from '../scripts/desktop-package-environment.mjs'
+import { localUnsignedPackageEnvironment } from '../scripts/desktop-package-environment.mjs'
 import { applyWasdengineGameLayer, GAME_LAYER_FILE } from '../scripts/wasdengine-builder-config.mjs'
 import { gameLayerCompileArgs } from '../scripts/wasdengine-game-layer.ts'
 import { GAME_LAYER_IPC, GAME_LAYER_MODULE } from '../src/wasdengine-game-layer-names.ts'
@@ -172,7 +172,7 @@ describe('game layer module build and packaging', () => {
     expect(applyWasdengineGameLayer({ files: ['lib/main.js', tree], asarUnpack: ['first'] }))
       .toEqual({ files: ['lib/main.js', GAME_LAYER_FILE, tree], asarUnpack: ['first', GAME_LAYER_FILE] })
     expect(applyWasdengineGameLayer({ files: ['lib/main.js'], asarUnpack: [] }).files).toEqual(['lib/main.js', GAME_LAYER_FILE])
-    const environment = { ...localMacOSPackageEnvironment({}), DSH_DESKTOP_TARGET_PLATFORM: 'darwin', DSH_DESKTOP_TARGET_ARCH: 'arm64' }
+    const environment = { ...localUnsignedPackageEnvironment({}), DSH_DESKTOP_TARGET_PLATFORM: 'darwin', DSH_DESKTOP_TARGET_ARCH: 'arm64' }
     for (const [name, value] of Object.entries(environment)) if (value !== undefined) vi.stubEnv(name, value)
     const { default: createReleaseConfig } = await import('../electron-builder.config.mjs')
     const release = createReleaseConfig()

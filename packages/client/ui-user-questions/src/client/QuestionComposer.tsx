@@ -15,6 +15,7 @@ import type { QuestionDraftAnswer, QuestionDraftProgress } from './draft-store.t
 import { PlanReviewPanel } from './PlanReviewPanel.tsx'
 import { useAnswerImages } from './answer-images.tsx'
 import type { ImageFeedback } from './question-images.ts'
+import { answerBlockText } from './question-reply.ts'
 import css from './QuestionComposer.module.css'
 
 /**
@@ -253,29 +254,100 @@ function InlineAnswerRow({ custom, selectedCount, multiSelect, locked, onChange,
 export function QuestionComposer(props: QuestionComposerProps) {
   const question = props.matched
   const review = useMemo(() => planReviewOf(question.questions), [question])
-  return review === undefined
-    ? (
-      <QuestionFlow
-        key={question.key}
-        pending={question}
-        t={props.t}
-        useStore={props.useStore}
-        useQuestionCard={props.useQuestionCard}
-        actions={props.actions}
-        useProjection={props.useProjection}
-        {...props.useQuestionImages === undefined ? {} : { useQuestionImages: props.useQuestionImages }}
-        {...props.questionImageIntake === undefined ? {} : { questionImageIntake: props.questionImageIntake }}
-      />
-    )
-    : <PlanReviewPanel key={question.key} pending={question} review={review} t={props.t} renderSlot={props.renderSlot} />
+  if (review !== undefined) {
+    return <PlanReviewPanel key={question.key} pending={question} review={review} t={props.t} renderSlot={props.renderSlot} />
+  }
+  return (
+    <QuestionFlow
+      key={question.key}
+      pending={question}
+      t={props.t}
+      useStore={props.useStore}
+      useQuestionCard={props.useQuestionCard}
+      actions={props.actions}
+      appendToDraft={props.appendToDraft}
+      useProjection={props.useProjection}
+      {...props.useQuestionImages === undefined ? {} : { useQuestionImages: props.useQuestionImages }}
+      {...props.questionImageIntake === undefined ? {} : { questionImageIntake: props.questionImageIntake }}
+    />
+  )
 }
 
 type QuestionFlowProps =
-  { pending: PendingQuestion } & Pick<QuestionComposerProps, 't' | 'useStore' | 'useQuestionCard' | 'actions'
-  | 'useProjection' | 'useQuestionImages' | 'questionImageIntake'>
+  { pending: PendingQuestion }
+  & Pick<QuestionComposerProps, 't' | 'useStore' | 'useQuestionCard' | 'actions' | 'appendToDraft'
+    | 'useProjection' | 'useQuestionImages' | 'questionImageIntake'>
+
+/**
+ * Whether a selection still names the options a draft started with, in the same order.
+ * @param selected - the current selection.
+ * @param initial - the starting selection.
+ * @returns true when the selection is unchanged.
+ */
+function sameSelection(selected: readonly string[], initial: readonly string[] | undefined): boolean {
+  return selected.length === initial?.length && selected.every((label, index) => label === initial[index])
+}
+
+/**
+ * The answer item a submission sends for one question: a multi-select custom
+ * answer keeps the selection, a single-select one replaces it.
+ * @param question - the asked question.
+ * @param draft - its draft.
+ * @returns the item; a skipped question selects nothing.
+ */
+function submittedAnswer(question: PendingQuestion['questions'][number], draft: QuestionDraftAnswer): AskUserQuestionAnswerItem {
+  if (draft.skipped) return { id: question.id, selected: [] }
+  const custom = draft.custom.trim()
+  return {
+    id: question.id,
+    selected: custom === '' || question.multiSelect === true
+      ? draft.selected.map(label => submittedLabel(question, label))
+      : [],
+    ...(custom === '' ? {} : { custom }),
+  }
+}
+
+/**
+ * Answers to keep from a request that ended before it was submitted: each question
+ * before the current one and each question whose draft the user changed, with the
+ * answer a submission would send, written as the copy action of an answered question
+ * writes it. Questions without an answer, skipped ones included, and unchanged
+ * questions at or after the current index are left out.
+ * @param questions - the request's questions.
+ * @param progress - the current question index and one draft per question.
+ * @param initial - the drafts the card started with.
+ * @param t - question-namespace translator owning the answer labels.
+ * @returns the kept answers separated by blank lines; empty when there are none.
+ */
+function keptAnswersText(
+  questions: PendingQuestion['questions'],
+  progress: Pick<QuestionDraftProgress, 'index' | 'drafts'>,
+  initial: readonly QuestionDraftAnswer[],
+  t: QuestionFlowProps['t'],
+): string {
+  return questions.flatMap((question, questionIndex) => {
+    // Drafts mirror questions 1:1.
+    const draft = progress.drafts[questionIndex] as QuestionDraftAnswer
+    const changed = draft.custom.trim() !== '' || !sameSelection(draft.selected, initial[questionIndex]?.selected)
+    if (questionIndex >= progress.index && !changed) return []
+    const answer = submittedAnswer(question, draft)
+    const values = answer.custom === undefined ? answer.selected : [...answer.selected, answer.custom]
+    return values.length === 0 ? [] : [answerBlockText(question, values, t)]
+  }).join('\n\n')
+}
+
+/**
+ * Whether a closed card's answers move to the Session composer: its last request
+ * ended before this Client settled it, and its call is not left answerable.
+ * @param pending - the card's carrier.
+ * @returns true when the draft moves instead of being cleared.
+ */
+function movesAnswers(pending: PendingQuestion): boolean {
+  return pending.withdrawn() && pending.snapshot().state !== 'continued'
+}
 
 function QuestionFlow({
-  pending, t, useStore, useQuestionCard, actions, useProjection, useQuestionImages, questionImageIntake,
+  pending, t, useStore, useQuestionCard, actions, appendToDraft, useProjection, useQuestionImages, questionImageIntake,
 }: QuestionFlowProps) {
   const descriptionIdPrefix = useId()
   const questions = pending.questions
@@ -309,9 +381,7 @@ function QuestionFlow({
   const drafts = storedProgress?.drafts ?? initialDrafts
   const restoredWait = storedProgress?.wait
     ?? (storedProgress?.drafts.some((item, itemIndex) =>
-      item.selected.length !== initialDrafts[itemIndex]?.selected.length
-      || item.selected.some((label, labelIndex) => label !== initialDrafts[itemIndex]?.selected[labelIndex])
-      || item.custom !== '' || item.skipped) === true
+      !sameSelection(item.selected, initialDrafts[itemIndex]?.selected) || item.custom !== '' || item.skipped) === true
       ? 'editing' : undefined)
   const [busy, setBusy] = useState<'answer' | 'cancel' | null>(null)
   const [error, setError] = useState<Feedback | null>(null)
@@ -333,8 +403,20 @@ function QuestionFlow({
     setError({ key: 'error.resubmit' })
   }, [card.state])
   useEffect(() => {
-    if (card.closed) actions.clear(pending.key)
-  }, [actions, card.closed, pending.key])
+    if (card.closed && !movesAnswers(pending)) actions.clear(pending.key)
+  }, [actions, card.closed, pending])
+  // A request can end before this Client answers it, as a `run_code` deadline or
+  // a stopped turn does. The draft then outlives the closed card until it
+  // unmounts, and its answers move to the Session composer once, also when the
+  // card is shown in more than one place.
+  const progressRef = useRef({ index, drafts })
+  useEffect(() => { progressRef.current = { index, drafts } }, [index, drafts])
+  useEffect(() => () => {
+    if (!pending.snapshot().closed || !movesAnswers(pending) || !pending.markAnswersMoved()) return
+    const text = keptAnswersText(questions, progressRef.current, initialDrafts, t)
+    if (text !== '') appendToDraft(text)
+    actions.clear(pending.key)
+  }, [actions, appendToDraft, initialDrafts, pending, questions, t])
   useEffect(() => {
     actions.prune(pending.liveKeys())
   }, [actions, pending])
@@ -534,17 +616,9 @@ function QuestionFlow({
     const answer: QuestionAnswer = {
       answers: questions.map((item, itemIndex) => {
         const value = values[itemIndex] as QuestionDraftAnswer
-        if (value.skipped) return { id: item.id, selected: [] }
-        const typed = value.custom.trim()
         // An answer of images alone says so, so it does not read as a skipped question.
-        const custom = typed === '' && value.selected.length === 0 && images.count(itemIndex) > 0 ? t('images.answer') : typed
-        return {
-          id: item.id,
-          selected: custom === '' || item.multiSelect === true
-            ? value.selected.map(label => submittedLabel(item, label))
-            : [],
-          ...(custom === '' ? {} : { custom }),
-        }
+        const imagesAlone = value.selected.length === 0 && value.custom.trim() === '' && images.count(itemIndex) > 0
+        return submittedAnswer(item, imagesAlone ? { ...value, custom: t('images.answer') } : value)
       }),
     }
     setBusy('answer')
@@ -621,6 +695,9 @@ function QuestionFlow({
         onDragOver={images.drop.onDragOver}
         onDragLeave={images.drop.onDragLeave}
         onDrop={images.drop.onDrop}
+        onMouseMove={card.autoReject?.hold}
+        onFocusCapture={card.autoReject?.hold}
+        onKeyDownCapture={card.autoReject?.hold}
       >
         <header className={css.header}>
           {(question.header !== undefined || minimized) && (
@@ -634,6 +711,11 @@ function QuestionFlow({
             </div>
           )}
           <div className={css.headerActions}>
+            {card.autoReject !== undefined && (
+              <span className={css.waitStatus}>
+                {t('wait.rejectCountdown', { seconds: Math.ceil(card.autoReject.remainingMs / 1000) })}
+              </span>
+            )}
             {countdown !== undefined && card.waitState !== 'waiting' && card.waitState !== 'editing' && card.waitState !== 'continued' && (
               <span className={css.waitStatus}>
                 {t(countdown.running ? 'wait.countdown' : 'wait.paused', {
@@ -797,7 +879,8 @@ function QuestionFlow({
                     <CustomAnswerField
                       // A missing countdown does not imply an indefinite request:
                       // a timed request can still be awaiting its claim's first frame.
-                      autoFocus={canSubmit && countdown === undefined && !locked && !focusedQuestions.current.has(index)}
+                      autoFocus={canSubmit && countdown === undefined && card.autoReject === undefined
+                        && !locked && !focusedQuestions.current.has(index)}
                       index={index}
                       answered={focusedQuestions}
                       variant="block"

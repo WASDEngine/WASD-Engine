@@ -54,5 +54,33 @@
       "copyright": "",
       "iconPath": "<app icon>"
     }
+  },
+  "linux:zh-CN": {
+    "menu": [
+      { "label": "关于 WASD Engine" },
+      { "type": "separator" }
+    ],
+    "options": {
+      "applicationName": "WASD Engine (built on DeepSeek Harness)",
+      "credits": "Music may be composed with ACE Music (acemusic.ai).",
+      "applicationVersion": "1.0.0",
+      "version": "",
+      "copyright": "",
+      "iconPath": "<app icon>"
+    }
+  },
+  "linux:en-US": {
+    "menu": [
+      { "label": "About WASD Engine" },
+      { "type": "separator" }
+    ],
+    "options": {
+      "applicationName": "WASD Engine (built on DeepSeek Harness)",
+      "credits": "Music may be composed with ACE Music (acemusic.ai).",
+      "applicationVersion": "1.0.0",
+      "version": "",
+      "copyright": "",
+      "iconPath": "<app icon>"
+    }
   }
 }

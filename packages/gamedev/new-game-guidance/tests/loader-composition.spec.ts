@@ -114,8 +114,6 @@ async function boot(): Promise<Context> {
     "- name: '@deepseek-ai/dsh-fs-local'",
     "- name: '@deepseek-ai/dsh-agent'",
     "- name: '@deepseek-ai/dsh-agent-loop'",
-    '  config:',
-    '    agents: []',
     "- name: '@deepseek-ai/dsh-agent-preset-registry'",
     '  config:',
     '    default: gamedev',

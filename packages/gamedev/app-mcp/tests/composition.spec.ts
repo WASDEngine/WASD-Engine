@@ -12,6 +12,7 @@
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { Context } from '@deepseek-ai/cordis'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { GameMcpCall, GameMcpProvider, GameMcpTool, JsonObject } from '@deepseek-ai/dsh-game-mcp'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import McpServerManager from '@deepseek-ai/dsh-mcp-manager'
@@ -40,6 +41,7 @@ it('serves the registered app tools through the MCP manager for the plugin lifet
     await ctx.fiber.dispose()
     for (const { pid } of await eventsIn(events)) killQuietly(pid)
   })
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
@@ -97,6 +99,7 @@ it('serves the registered app tools through the MCP manager for the plugin lifet
 it('runs a connected agent\'s call that names a Session in that Session\'s scope through the real MCP client', async () => {
   const ctx = new Context()
   onTestFinished(async () => { await ctx.fiber.dispose() })
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)

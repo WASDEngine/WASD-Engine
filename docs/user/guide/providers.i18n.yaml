@@ -21,17 +21,17 @@
   en: e92ca9bb46f87505
   zh: f392a3c5ad1fea89
 /configure-models/advanced-configuration:
-  en: 217be2655684ec9f
-  zh: 50bb9ce264c545f3
+  en: ad5b204874494aeb
+  zh: b8f589f76e6c00ec
 /configure-models/advanced-configuration/image-input:
-  en: 8cbd1baaea758e01
-  zh: 2e64a1171ef81976
+  en: 2eb8b1b87e24340c
+  zh: 98ec68877f504031
 /configure-models/advanced-configuration/wasd-engine-account-models:
   en: 869bcc8609017e06
   zh: fe14d7df35296423
 /configure-models/advanced-configuration/reasoning-effort:
-  en: c61e7d695de1c504
-  zh: ecb03c74406376b7
+  en: 31bbc57e645bad13
+  zh: 293b1e8eb64d822f
 /configure-models/advanced-configuration/request-compatibility:
   en: cf531ba5fa83ecea
   zh: 131cd734cfc06091
@@ -39,5 +39,5 @@
   en: 0b73233f039e4818
   zh: d377cca36fdc812f
 /configure-models/troubleshooting:
-  en: 9050d88562fd6e5c
-  zh: 2ce20bc5fc21c763
+  en: b9dc55024d5ba00b
+  zh: e35d3a31da7fd84e

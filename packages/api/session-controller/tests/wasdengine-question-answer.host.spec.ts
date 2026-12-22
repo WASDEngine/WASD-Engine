@@ -4,7 +4,7 @@
  */
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry, { AgentModel, modelSelectionProjectionDefinition, type Agent } from '@deepseek-ai/dsh-agent'
-import { createInboxStub, createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createInboxStub, createLiveSession, MemorySessionDataService, registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { UserMessage } from '@deepseek-ai/dsh-llm'
 import type { Session, SessionId } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
@@ -47,7 +47,7 @@ async function composed() {
     runMaintenance: async () => { throw new Error('unexpected maintenance') },
     send: vi.fn(), inject: vi.fn(),
   }
-  await context.agents.register(agent)
+  await registerTestAgent(context, agent)
   const remote = await createSessionTestRemote(context, { defaultModelSelection: () => ({ provider: 'p', model: 'm' }), cwd: '/tmp' })
   return { remote, agent, steer, followup }
 }

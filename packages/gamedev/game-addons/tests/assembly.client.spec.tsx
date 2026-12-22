@@ -6,7 +6,7 @@
  * plugin removes them.
  */
 import { createClientTest, webApp } from '@deepseek-ai/dsh-client-test-runtime/src/assembly/index.ts'
-import { Config as OnboardingConfig } from '@deepseek-ai/dsh-client-ui-settings-account'
+import { Config as OnboardingConfig } from '../../../client/ui-settings-account/src/config.ts'
 import { afterEach, expect, vi } from 'vitest'
 import { AreaShowcase } from '../src/client/AreaShowcase.tsx'
 import { HomeShowcase } from '../src/client/HomeShowcase.tsx'

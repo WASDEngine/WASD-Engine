@@ -25,7 +25,7 @@ const HARNESS_NAME = 'WASD Engine Harness'
 const APP_NAME = 'WASD Engine'
 
 /** Packages whose READMEs describe text the app shows, where the brand dictionaries name WASD Engine. */
-const APP_PATHS = ['apps/desktop/', 'packages/client/ui-settings-account/', 'packages/experimental/cua/']
+const APP_PATHS = ['apps/desktop/', 'packages/client/ui-settings-account/', 'packages/computer-use/cua/']
 
 /** Path prefixes and files left as upstream wrote them. */
 const SKIP = [
