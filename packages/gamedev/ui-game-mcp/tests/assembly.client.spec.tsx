@@ -14,7 +14,7 @@
  */
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { createClientTest, webApp } from '@deepseek-ai/dsh-client-test-runtime/src/assembly/index.ts'
-import { Config as OnboardingConfig } from '@deepseek-ai/dsh-client-ui-settings-account'
+import { Config as OnboardingConfig } from '../../../client/ui-settings-account/src/config.ts'
 import type { OnboardingWorkflow } from '@deepseek-ai/dsh-client-ui-settings-account/client'
 import type { GameProjectDialogInjected } from '@deepseek-ai/dsh-client-ui-workspace/src/client/wasdengine/game-project.tsx'
 import type { WorkspaceId } from '@deepseek-ai/dsh-api-workspace-controller/client'

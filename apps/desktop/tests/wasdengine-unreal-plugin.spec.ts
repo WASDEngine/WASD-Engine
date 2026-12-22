@@ -1,7 +1,7 @@
 /** The Desktop app ships the source of WASD Engine's plugin for Unreal Engine as files on disk, which Unreal's build tool compiles. */
 import { readFile } from 'node:fs/promises'
 import { expect, it, vi } from 'vitest'
-import { localMacOSPackageEnvironment } from '../scripts/desktop-package-environment.mjs'
+import { localUnsignedPackageEnvironment } from '../scripts/desktop-package-environment.mjs'
 import { applyWasdengineUnrealPlugin, UNREAL_PLUGIN_ASAR_UNPACK } from '../scripts/wasdengine-builder-config.mjs'
 import { GITHUB_UPDATE_SERVICE } from '../scripts/wasdengine-update-service.mjs'
 
@@ -16,7 +16,7 @@ it('keeps the source of the Unreal Engine plugin outside app.asar, in the folder
     { DSH_DESKTOP_TARGET_PLATFORM: 'darwin', DSH_DESKTOP_TARGET_ARCH: 'arm64' },
     { DSH_DESKTOP_TARGET_PLATFORM: 'win32', DSH_DESKTOP_TARGET_ARCH: 'x64', DSH_DESKTOP_AUTO_UPDATE_ENV: GITHUB_UPDATE_SERVICE },
   ]) {
-    for (const [name, value] of Object.entries({ ...localMacOSPackageEnvironment({}), ...target })) vi.stubEnv(name, value)
+    for (const [name, value] of Object.entries({ ...localUnsignedPackageEnvironment({}), ...target })) vi.stubEnv(name, value)
     try {
       expect(createReleaseConfig().asarUnpack, target.DSH_DESKTOP_TARGET_PLATFORM).toContain(UNREAL_PLUGIN_ASAR_UNPACK)
     } finally { vi.unstubAllEnvs() }

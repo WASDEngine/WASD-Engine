@@ -86,7 +86,9 @@ jobs:
           node-version: '24'
           cache: pnpm
 
-      # Packaging builds the Windows computer-use helper (packages/experimental/cua-windows) with `dotnet publish`.
+      # Packaging builds the Windows computer-use helper (packages/computer-use/cua-windows) and its animator
+      # (packages/computer-use/cua-animations) with `dotnet publish`, and the window capture helper
+      # (packages/computer-use/app-cast) with the runner's Visual C++.
       - name: Set up .NET
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:

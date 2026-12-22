@@ -8,6 +8,10 @@ export type AgentPresetSettingsKey =
   | 'builtInGroup'
   | 'customGroup'
   | 'seatHint'
+  | 'composerSeatHint'
+  | 'composerSeatLabel'
+  | 'composerNoticeTitle'
+  | 'composerNoticeBody'
   | 'headerHint'
   | 'nav'
   | 'sectionIntro'
@@ -37,6 +41,11 @@ export const en: Record<AgentPresetSettingsKey, string> = {
     'Choose the agent’s tools and how it works. Use Game developer to build your games, or Customize mode to add capabilities to WASD Engine.',
 
   seatHint: 'Choose the agent preset for your new task',
+  composerSeatHint: 'Choose the agent preset this task continues with',
+  composerSeatLabel: 'Agent preset: {name}',
+  composerNoticeTitle: 'You can switch modes before starting the conversation',
+  composerNoticeBody:
+    'The mode sets the agent’s tools and how it works. Use Standard mode to carry out tasks, or Chat mode for conversation and everyday search.',
   headerHint: 'The agent preset chosen when this task started',
   nav: 'Agent presets',
 
@@ -74,6 +83,10 @@ export const zh: Record<AgentPresetSettingsKey, string> = {
   sectionIntro: '选择 Agent 的工具和工作方式。制作游戏用「游戏开发者」，扩展 WASD Engine 的能力用「自定义模式」。',
 
   seatHint: '选择新任务使用的 Agent 预设',
+  composerSeatHint: '选择继续本任务使用的 Agent 预设',
+  composerSeatLabel: 'Agent 预设：{name}',
+  composerNoticeTitle: '开始对话前可以切换模式',
+  composerNoticeBody: '会话模式会影响工具调用、工作方式等，执行任务可选用「标准模式」，聊天和日常搜索可用「聊天模式」。',
   headerHint: '本任务的 Agent 预设，在任务开始时确定',
   nav: 'Agent 预设',
 
@@ -116,6 +129,11 @@ export const ja = {
   'customGroup': 'カスタム',
   'sectionIntro': 'エージェントのツールと動作を選択します。ゲーム制作にはゲーム開発者を、WASD Engine に機能を追加するにはカスタマイズモードを使用してください。',
   'seatHint': '新しいタスクで使用するエージェントプリセットを選択',
+  'composerSeatHint': 'このタスクを続けるエージェントプリセットを選択',
+  'composerSeatLabel': 'エージェントプリセット: {name}',
+  'composerNoticeTitle': '会話を始める前にモードを切り替えられます',
+  'composerNoticeBody':
+    'モードによって、エージェントのツールと動作が変わります。タスクの実行には標準モードを、会話や日常の検索にはチャットモードを使用してください。',
   'headerHint': 'このタスクの開始時に選択されたエージェントプリセット',
   'nav': 'エージェントプリセット',
   'setDefault': '新しいタスクの既定に設定',
@@ -145,6 +163,11 @@ export const es = {
     'Elija las herramientas del agente y cómo funciona. Utilice Desarrollador de juegos para crear sus juegos o el modo de personalización para agregar capacidades a WASD Engine.',
 
   seatHint: 'Elija el agente preestablecido para su nueva tarea',
+  composerSeatHint: 'Elija el agente preestablecido con el que continúa esta tarea',
+  composerSeatLabel: 'Agente preestablecido: {name}',
+  composerNoticeTitle: 'Puede cambiar de modo antes de iniciar la conversación',
+  composerNoticeBody:
+    'El modo define las herramientas del agente y cómo funciona. Utilice el modo Estándar para realizar tareas o el modo Chat para conversar y hacer búsquedas cotidianas.',
   headerHint: 'El agente preestablecido elegido cuando comenzó esta tarea',
   nav: 'Ajustes preestablecidos del agente',
 
@@ -183,6 +206,11 @@ export const fr = {
     'Choisissez les outils de l’agent et son fonctionnement. Utilisez Développeur de jeux pour créer vos jeux ou le mode Personnalisation pour ajouter des fonctionnalités à WASD Engine.',
 
   seatHint: "Choisissez le préréglage d'agent pour votre nouvelle tâche",
+  composerSeatHint: "Choisissez le préréglage d'agent avec lequel cette tâche continue",
+  composerSeatLabel: "Préréglage d'agent : {name}",
+  composerNoticeTitle: 'Vous pouvez changer de mode avant de commencer la conversation',
+  composerNoticeBody:
+    'Le mode définit les outils de l’agent et son fonctionnement. Utilisez le mode Standard pour réaliser des tâches ou le mode Discussion pour converser et faire des recherches courantes.',
   headerHint: "Le préréglage d'agent choisi au démarrage de cette tâche",
   nav: "Préréglages d'agent",
 
@@ -222,6 +250,11 @@ export const de = {
     'Wählen Sie die Tools des Agenten und deren Funktionsweise aus. Verwenden Sie Spieleentwickler für Ihre Spiele oder den Anpassungsmodus, um WASD Engine Funktionen hinzuzufügen.',
 
   seatHint: 'Wählen Sie die Agentenvoreinstellung für Ihre neue Aufgabe',
+  composerSeatHint: 'Wählen Sie die Agentenvoreinstellung, mit der diese Aufgabe fortgesetzt wird',
+  composerSeatLabel: 'Agentenvoreinstellung: {name}',
+  composerNoticeTitle: 'Sie können den Modus wechseln, bevor Sie die Unterhaltung beginnen',
+  composerNoticeBody:
+    'Der Modus legt die Tools des Agenten und seine Arbeitsweise fest. Verwenden Sie den Standardmodus für Aufgaben oder den Chatmodus für Unterhaltungen und alltägliche Suchen.',
   headerHint: 'Die Agentenvoreinstellung, die beim Start dieser Aufgabe ausgewählt wurde',
   nav: 'Agentenvoreinstellungen',
 
@@ -260,6 +293,11 @@ export const ru = {
     'Выбирайте инструменты агента и то, как они работают. Используйте «Разработчик игр» для создания игр или режим настройки, чтобы расширить возможности WASD Engine.',
 
   seatHint: 'Выберите предустановку агента для вашей новой задачи',
+  composerSeatHint: 'Выберите предустановку агента, с которой продолжится эта задача',
+  composerSeatLabel: 'Предустановка агента: {name}',
+  composerNoticeTitle: 'Перед началом диалога можно сменить режим',
+  composerNoticeBody:
+    'Режим определяет инструменты агента и то, как он работает. Используйте стандартный режим для выполнения задач или режим чата для общения и повседневного поиска.',
   headerHint: 'Предварительная настройка агента, выбранная при запуске этой задачи',
   nav: 'Настройки агента',
 
@@ -299,6 +337,11 @@ export const pt = {
     'Escolha as ferramentas do agente e como funciona. Use Desenvolvedor de jogos para criar seus jogos ou o modo de personalização para adicionar recursos ao WASD Engine.',
 
   seatHint: 'Escolha a predefinição de agente para sua nova tarefa',
+  composerSeatHint: 'Escolha a predefinição de agente com a qual esta tarefa continua',
+  composerSeatLabel: 'Predefinição de agente: {name}',
+  composerNoticeTitle: 'Você pode trocar de modo antes de começar a conversa',
+  composerNoticeBody:
+    'O modo define as ferramentas do agente e como ele funciona. Use o modo Padrão para executar tarefas ou o modo de conversa para conversar e fazer buscas do dia a dia.',
   headerHint: 'A predefinição do agente escolhida quando esta tarefa foi iniciada',
   nav: 'Predefinições de agente',
 

@@ -9,7 +9,7 @@
 /** Every code a usage report names besides {@link OTHER_FAILURE}. The WASD Engine site's copy lists the same codes. */
 export const FAILURE_CODES = [
   // The harness: arguments that fail the tool's schema, the tool's time limit, a tool the agent may not call, the
-  // user's approval, and the environment a tool needs.
+  // user's approval, and the execution host a tool needs.
   'INVALID_ARGS',
   'TOOL_TIMEOUT',
   'UNKNOWN_TOOL',
@@ -17,8 +17,8 @@ export const FAILURE_CODES = [
   'APPROVAL_CANCELLED',
   'APPROVAL_UNAVAILABLE',
   'TOOL_CONTEXT_UNAVAILABLE',
-  'ENVIRONMENT_UNSUPPORTED',
-  'ENVIRONMENT_UNAVAILABLE',
+  'HOST_UNSUPPORTED',
+  'HOST_UNAVAILABLE',
   // The MCP client, for a call of an MCP server's tool whose failure names no code of its own.
   'MCP_TOOL_ERROR',
   'MCP_UNSUPPORTED_TASK_EXECUTION',

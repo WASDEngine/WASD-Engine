@@ -47,7 +47,7 @@ import {
   packageAssetRevisionedPath,
 } from './modules/src/assets.ts'
 import { CLIENT_CHUNK_FILE } from './modules/src/chunks.ts'
-import { optionalStringArray, stripClientSuffix } from './modules/src/client/manifest.ts'
+import { optionalStringArray, stripClientSuffix } from './modules/src/protocol.ts'
 import { PLATFORM_MODULES, PRELOADED_CLIENT_EXTERNALS, STATIC_MODULE_MANIFEST_EXPORT } from './web/src/platform.ts'
 import { clientBuildEnvironmentDefines, clientBuildValueDefines } from '../../scripts/client-build-environment.ts'
 import { isExperimentalPackageName } from '../../scripts/experimental-package-policy.ts'
@@ -116,7 +116,7 @@ function compiledClientStyle(
  * reveal (`dsh-client-ui-game-assets/client/project-tab`), which the Audio tab shares
  * (wasdengine/FORK.md).
  */
-export const INLINE_SAFE = /^(?:@deepseek-ai\/dsh-(?:file-reference|fs-patch|session|llm|tools|brand|error|official-bundles|deque|output-retention|typert-protocol|util-code-language|util-crypto|util-text-search|util-time|util-values|util-workspace-path)(?:\/|$)|@deepseek-ai\/dsh-util-file-drag$|@deepseek-ai\/dsh-token-meter\/client$|@deepseek-ai\/dsh-commands\/builtin$|@deepseek-ai\/dsh-native-command\/types$|@deepseek-ai\/dsh-host-open-in-app\/shared$|@deepseek-ai\/dsh-plugin-manager\/(?:grammar|registry)$|@deepseek-ai\/dsh-plugin-market-index\/source$|@deepseek-ai\/dsh-agent-preset-registry\/display$|@deepseek-ai\/dsh-api-workspace-controller\/default-workspace$|@deepseek-ai\/dsh-api-session-controller\/client\/directories$|@deepseek-ai\/dsh-spill-policy\/notice$|@deepseek-ai\/dsh-game-audio\/audio$|@deepseek-ai\/dsh-game-assets\/(?:formats|model-files)$|@deepseek-ai\/dsh-client-ui-game-assets\/client\/project-tab$|@deepseek-ai\/dsh-client-locale\/brand$)/
+export const INLINE_SAFE = /^(?:@deepseek-ai\/dsh-(?:file-reference|fs-patch|session|llm|tools|brand|error|official-bundles|deque|output-retention|typert-protocol|util-code-language|util-crypto|util-text-search|util-time|util-values|util-workspace-path)(?:\/|$)|@deepseek-ai\/dsh-util-file-drag$|@deepseek-ai\/dsh-token-meter\/client$|@deepseek-ai\/dsh-commands\/builtin$|@deepseek-ai\/dsh-native-command\/types$|@deepseek-ai\/dsh-host-open-in-app\/shared$|@deepseek-ai\/dsh-plugin-manager\/(?:grammar|registry)$|@deepseek-ai\/dsh-session-reference\/grammar$|@deepseek-ai\/dsh-plugin-market-index\/source$|@deepseek-ai\/dsh-agent-preset-registry\/display$|@deepseek-ai\/dsh-api-workspace-controller\/default-workspace$|@deepseek-ai\/dsh-api-session-controller\/client\/directories$|@deepseek-ai\/dsh-spill-policy\/notice$|@deepseek-ai\/dsh-game-audio\/audio$|@deepseek-ai\/dsh-game-assets\/(?:formats|model-files)$|@deepseek-ai\/dsh-client-ui-game-assets\/client\/project-tab$|@deepseek-ai\/dsh-client-locale\/brand$)/
 
 /**
  * Vendored framework libraries: rescoped into @deepseek-ai, so the gate below

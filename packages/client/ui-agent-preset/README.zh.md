@@ -31,6 +31,10 @@ kind: "package-reference"
 
 新会话选择器和设置页列表提供列表中的全部预设：WASDEngine 内置「游戏开发者」（`gamedev`，即默认预设）和自定义模式（`cordis`），自定义预设与之并列。选择健康定义作为默认值也会同步当前新任务页面的空白会话。自定义模式开启一个使用 `cordis` preset 的新任务。
 
+已有轮次但没有 preset 记录的会话（例如导入的 DeepSeek 会话）在输入框工具行的访问模式旁边显示同一个选择器。它显示 Host 为该会话的 Agent 装配的 preset，选择立即生效。选择器保留到有轮次在已记录的 preset 之下开始为止；之后由会话标题栏显示该 preset。选择器显示期间，标题栏不带 preset 标签。输入框工具行不超过 620px 时，选择器只显示图标、不显示 preset 名称，使工具行保持一行；名称仍是它的无障碍名称。
+
+选择器上方有一条引导，说明该会话在继续之前可以切换模式，并介绍标准模式和聊天模式。每个这样的会话都会显示这条引导，直到用户点击关闭，或在输入框的选择器里选过一次 preset；这两种情况都写入浏览器 `localStorage` 的 `dsh.agent-preset.composer-notice-dismissed`，此后该浏览器里的所有会话都不再显示。离开会话或开始一个轮次只是移除引导，不算关闭。引导会盖住输入框编辑区的一部分，所以点击引导会把焦点交给编辑区；这次点击，或在编辑区里的第一次输入，会让引导在该会话里隐藏到页面刷新为止，同样不算关闭。选择器的菜单打开时引导暂时隐藏；列表里没有标准模式或聊天模式时不显示引导，WASDEngine 的列表即是如此。输入框工具行不超过 460px 时，引导从工具行的起始边开始，不再以选择器为中心。
+
 关闭 Developer tools 时，沿用现有订阅清空所有尚未应用的选择并关闭已打开的选择器；不会隐藏任何预设，也不改变已保存的默认值。已有会话保留所选模式；新会话使用当前默认值。
 
 自定义模式提供只读的模式说明与使用示例对话框；另一个内置预设「游戏开发者」没有指南。对话框各页签保留各自的滚动位置；关闭后焦点回到打开它的操作。帮助不会改变新任务默认值。默认徽标取代卡片的分组徽标，预设 id 显示在标题旁。指南文案与示例归本包所有。
@@ -39,7 +43,7 @@ kind: "package-reference"
 
 进入自定义模式会为接收该选择的空白 Session 选择 `cordis`，不改变新任务默认值或代码工作工具设置。尚未绑定工作区或空白 Session 时，选择等待绑定完成后应用。应用后，自定义模式 Session 保留该预设；之后真正创建的新 Session 使用配置的默认值，例如「游戏开发者」。
 
-在桌面端，模式选择器中的直接选择切换到另一个内置 preset 时，可选的[产品埋点](../product-analytics/README.zh.md)服务会收到 `agent_preset_switch`：未绑定 Session 的选择在暂存给下一个 Session 时计入，已绑定空白 Session 的选择在 Host 应用后计入。事件携带按 preset id 映射的来源与目标类别（`cordis` 记为 `creator`；其他 id，包括 `gamedev`，记为 `other`），以及选择时已知的代码工作工具设置。选择自定义目标、被拒绝的选择、Host 最终落在其他 preset 的选择、默认值修改及其空白 Session 同步均不报告；来源模式或代码工作工具设置未知时做出的选择同样不报告。不采集自定义 preset 的 id 和名称。
+在桌面端，模式选择器中的直接选择切换到另一个内置 preset 时，可选的[产品埋点](../product-analytics/README.zh.md)服务会收到 `agent_preset_switch`：未绑定 Session 的选择在暂存给下一个 Session 时计入，已绑定 Session 的选择在 Host 应用后计入。事件携带按 preset id 映射的来源与目标类别（`cordis` 记为 `creator`；其他 id，包括 `gamedev`，记为 `other`），以及选择时已知的代码工作工具设置。选择自定义目标、被拒绝的选择、Host 最终落在其他 preset 的选择、默认值修改及其空白 Session 同步均不报告；来源模式或代码工作工具设置未知时做出的选择同样不报告。不采集自定义 preset 的 id 和名称。
 
 并列预设的说明从标题下方相同距离开始。较短说明将剩余空间留在下方，卡片页尾保持对齐，不将说明单独垂直居中。
 
@@ -49,11 +53,11 @@ kind: "package-reference"
 <details>
 <summary>实现细节 — 点击展开</summary>
 
-`agentPresets/list` 提供列表并标记当前默认值，`agentPresets/read` 为查看器提供一条声明的 YAML；默认值的修改写入 `agent-preset-registry` settings 命名空间。选择器、空白会话同步和只读会话标签使用记录的 preset 标识。连接重置和设置更新会刷新列表。
+`agentPresets/list` 提供列表并标记当前默认值，`agentPresets/read` 为查看器提供一条声明的 YAML；默认值的修改写入 `agent-preset-registry` settings 命名空间。选择器、空白会话同步和只读会话标签使用记录的 preset 标识；会话没有记录时，输入框的选择器用 `agentPresets/composed` 读取它的 Agent 当前装配的 preset，`agentPresetSelectable` 投影为 true 且 `sessionListMetadata` 记录了已开始的轮次时，显示输入框的选择器而不显示标签。这两个值在会话第一个 `turn/start` 的同一帧里变化，所以新会话从新会话选择器直接到标签，不显示输入框的选择器。连接重置和设置更新会刷新列表。
 
 `CreatePluginMenuItem` 使用共享的预设列表 store，向 `plugins.add.actions` 贡献菜单项。选择时先调用页面传入的 `onDismiss()`，再调用与设置页 `creatorDraft` 相同的 `startCreatorDraft` 回调。该回调通过 `AgentPresetSeatController` 暂存 `cordis`（主区空白 Session 列出其他 preset 时不暂存，因为导航会打开另一个空白 Session，原空白 Session 保持不变），再通过显式保留草稿并传入 `agentPreset: 'cordis'` 的 `uiWorkspace.startSession` 调用打开任务，由 Host 以创造模式组合被复用的空白 Session 或新 Session；没有目标工作区时，暂存选择在 Session 绑定可用时应用。暂存选择应用后即清除。代码工作工具开启或关闭时均使用同一个选择器和选择 store，`AgentPresetSeat` 通过共享的 `Toast` 组件显示拒绝原因。
 
-`AgentPresetSeatController.select()` 与 `apply()` 返回本次尝试的结果：Host 提交暂存 preset 时为 `applied`；没有当前 Session 时为 `staged`；忙碌、没有暂存选择、Session 已开始或已使用该 preset，或 Host 最终落在其他 preset 时为 `unchanged`；Host 拒绝时为携带原始原因的 `refused`。选择器注入的 `select` 根据该结果报告 `agent_preset_switch`，并且只返回拒绝原因。
+`AgentPresetSeatController.select()` 与 `apply()` 返回本次尝试的结果：Host 提交暂存 preset 时为 `applied`；没有当前 Session 时为 `staged`；忙碌、没有暂存选择、Session 的 preset 已固定或已使用该 preset，或 Host 最终落在其他 preset 时为 `unchanged`；Host 拒绝时为携带原始原因的 `refused`。已开始的 Session 不接收暂存选择，因为它指的是下一个新 Session 的 preset；在 preset 仍可更换的已开始 Session 上做的选择直接交给 Host。选择器注入的 `select` 根据该结果报告 `agent_preset_switch`，并且只返回拒绝原因。
 
 </details>
 

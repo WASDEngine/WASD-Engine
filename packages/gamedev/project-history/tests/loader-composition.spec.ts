@@ -123,7 +123,7 @@ async function boot(work: string, data: string, config: Record<string, number | 
     ...row('@deepseek-ai/dsh-tools'),
     ...row('@deepseek-ai/dsh-tool-registry-native'),
     ...row('@deepseek-ai/dsh-agent'),
-    ...row('@deepseek-ai/dsh-agent-loop', { agents: [] }),
+    ...row('@deepseek-ai/dsh-agent-loop'),
     ...row('@deepseek-ai/dsh-fs-local', { cwd: work }),
     ...row('@deepseek-ai/dsh-working-directory', { defaultDirectory: work }),
     ...row('@deepseek-ai/dsh-typert-registry'),

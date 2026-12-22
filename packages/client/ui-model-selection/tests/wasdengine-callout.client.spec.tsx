@@ -40,12 +40,15 @@ const state: ModelDirectoryState = {
   error: null,
 }
 
+/** A Session without an agent team. */
+const useProjection: ComponentProps<typeof ModelSelect>['useProjection'] = (_key: 'agentTeam', select?: (value: undefined) => unknown) => select?.(undefined)
+
 function seat(options: { readonly available?: boolean; readonly locked?: boolean; readonly directory?: ModelDirectoryState } = {}) {
   const renderSlot = vi.fn((name: string, _owner: object, slotOptions?: { readonly fallback?: ReactNode }) =>
     name === 'conversation.input.model.callout' ? <span data-testid="callout" /> : slotOptions?.fallback ?? null)
   render(<ModelSelect {...responsiveHooks()} renderSlot={renderSlot} locked={options.locked ?? false} available={options.available ?? true}
     directory={createSnapshotStore(options.directory ?? state)} load={vi.fn()} resolveText={text => typeof text === 'string' ? text : text.en}
-    select={vi.fn()} t={t} />)
+    select={vi.fn()} t={t} useProjection={useProjection} />)
   return {
     callouts: (): ModelCalloutOwner[] => renderSlot.mock.calls
       .filter(call => call[0] === 'conversation.input.model.callout')

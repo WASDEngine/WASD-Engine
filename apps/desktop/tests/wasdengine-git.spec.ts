@@ -7,7 +7,7 @@ import { createServer, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { localMacOSPackageEnvironment } from '../scripts/desktop-package-environment.mjs'
+import { localUnsignedPackageEnvironment } from '../scripts/desktop-package-environment.mjs'
 import { applyWasdengineGit, GIT_ASAR_UNPACK } from '../scripts/wasdengine-builder-config.mjs'
 import { GIT_MANIFEST_URL, GIT_RUNTIME, stageGitRuntime } from '../scripts/wasdengine-git.ts'
 import { WASDENGINE_PINNED_RUNTIMES } from '../scripts/wasdengine-runtime-pins.ts'
@@ -167,7 +167,7 @@ describe('Git packaging hooks', () => {
   it('keeps the shipped runtime outside app.asar in the ordinary release entry', async () => {
     expect(applyWasdengineGit({ asarUnpack: ['first'] })).toEqual({ asarUnpack: ['first', GIT_ASAR_UNPACK] })
     expect(GIT_ASAR_UNPACK).toBe('**/node_modules/@deepseek-ai/dsh-git-runtime/runtime/**/*')
-    const environment = { ...localMacOSPackageEnvironment({}), DSH_DESKTOP_TARGET_PLATFORM: 'darwin', DSH_DESKTOP_TARGET_ARCH: 'arm64' }
+    const environment = { ...localUnsignedPackageEnvironment({}), DSH_DESKTOP_TARGET_PLATFORM: 'darwin', DSH_DESKTOP_TARGET_ARCH: 'arm64' }
     for (const [name, value] of Object.entries(environment)) if (value !== undefined) vi.stubEnv(name, value)
     try {
       const { default: createReleaseConfig } = await import('../electron-builder.config.mjs')

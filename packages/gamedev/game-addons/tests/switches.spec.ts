@@ -9,6 +9,7 @@ import { readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Service, type Context } from '@deepseek-ai/cordis'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { boot, initProfile, readProfilePatches, type ProfileContext } from '@deepseek-ai/dsh-app-boot'
 import ConfigEditor from '@deepseek-ai/dsh-config-editor'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
@@ -51,8 +52,8 @@ it('saves a switch without remounting the plugin, applies it at once, and keeps 
     writeFileSync(join(bundle, 'cordis.patch.yml'), [
       '- insert:',
       ...[
-        'config-editor:editor', 'settings:settings', 'session-projection:projections', 'system-prompt:prompt', 'tools:tools',
-        'tool-registry-native:registry', 'skills:skills', 'typert:typert', 'working-directory:workdir',
+        'config-editor:editor', 'settings:settings', 'session-data:data', 'session-projection:projections', 'system-prompt:prompt',
+        'tools:tools', 'tool-registry-native:registry', 'skills:skills', 'typert:typert', 'working-directory:workdir',
       ]
         .flatMap((row) => { const [id, name] = row.split(':'); return [`    - id: ${id}`, `      name: cordis:${name}`] }),
       '    - id: game-addons',
@@ -75,9 +76,9 @@ it('saves a switch without remounting the plugin, applies it at once, and keeps 
     const start = () => boot('test', join(dir, 'cordis.yml'), readProfilePatches('test', profile), (root) => {
       root.provide('profileContext', profile)
       Object.assign(root.loader.builtins, {
-        editor: ConfigEditor, settings: Settings, projections: SessionProjectionRegistry, prompt: SystemPrompt, tools: ToolRuntime,
-        registry: NativeToolRegistry, skills: SkillRegistry, typert: TypertRegistry, workdir: FixedWorkingDirectory, addons: GameAddons,
-        'game-tool-setup': ToolSetup,
+        editor: ConfigEditor, settings: Settings, data: MemorySessionDataService, projections: SessionProjectionRegistry,
+        prompt: SystemPrompt, tools: ToolRuntime, registry: NativeToolRegistry, skills: SkillRegistry, typert: TypertRegistry,
+        workdir: FixedWorkingDirectory, addons: GameAddons, 'game-tool-setup': ToolSetup,
       })
     })
     const section = async (context: Context): Promise<string | undefined> =>

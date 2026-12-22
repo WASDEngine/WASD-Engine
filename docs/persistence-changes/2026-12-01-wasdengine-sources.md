@@ -27,20 +27,20 @@ id: 2026-12-01-wasdengine-sources
 baseline: false
 changes:
   - root: "event:agent/inbox/spliced"
-    previous: "2026-11-24-session-auto-resume-source"
-    after: "d63a4e8f8fa168aac273168a5dde4b2e5961bb66976ca059fdd2adb1d50cc6ec"
+    previous: "2026-11-25-latest-reminder-source"
+    after: "26f1bc3fc7397fcb0c2e2959cb6d87c415c2e777231e359a8987684d8763bf02"
     decision: same-version
   - root: "event:developer/message"
-    previous: "2026-11-24-session-auto-resume-source"
-    after: "e15a81a9a86cac8132ee8aa1bd7bbac8dc7cf95513242aae25d8fb587202d3be"
+    previous: "2026-11-25-latest-reminder-source"
+    after: "bab8635bbc076abfbf92e62d7d04e9e97fffd25c2c45add3764a9774f5a5674d"
     decision: same-version
   - root: "event:session/title-llm-request"
-    previous: "2026-11-24-session-auto-resume-source"
-    after: "3dd561f5d5009d10512e4ed76c07f0c3f9c0c3a70f62eb0cd7279408fe05423b"
+    previous: "2026-11-25-latest-reminder-source"
+    after: "3eb5c0c4ff7f3d893ccd160feeee65540d6d7387facde4aeb2d815ee4b247b7a"
     decision: same-version
   - root: "event:user/message"
-    previous: "2026-11-24-session-auto-resume-source"
-    after: "b679c73af13a9526868474fd8c089f532e22cff53f6f38a1babc4faad31c2450"
+    previous: "2026-11-25-latest-reminder-source"
+    after: "9f5180775450b5de54812d70ffcac1bd524eadc5f2d4491840893a0fee6d0495"
     decision: same-version
 ```
 
