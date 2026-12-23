@@ -4,7 +4,6 @@
  * folder new games go in, and its Workspace opens. One link shows at a time, and links that arrive meanwhile wait, each
  * project once.
  */
-import type { WorkspaceId } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { DownloadedProjectView } from '../types.ts'
 import type { Outcome } from './model.ts'
@@ -33,11 +32,11 @@ export interface CopyState {
 
 /** What the dialog needs of the Host and the app. */
 export interface CopyDependencies {
-  /** The folder new games go in, or undefined when the Host names none. */
-  readonly gamesFolder: () => Promise<string | undefined>
+  /** The folder new games go in; `projectHistory/no-folder` when the Host names none. */
+  readonly gamesFolder: () => Promise<Outcome<string>>
   readonly downloadCopy: (projectId: string, parent: string) => Promise<Outcome<DownloadedProjectView>>
-  /** Show a Workspace's Session; rejects on failure. */
-  readonly openWorkspace: (workspaceId: WorkspaceId) => Promise<void>
+  /** Show the Session of a folder's Workspace, registering the folder when no Workspace has it; rejects on failure. */
+  readonly openFolder: (directory: string) => Promise<void>
   /** Report a failure that the dialog does not show. */
   readonly warn: (message: string, error: unknown) => void
 }
@@ -135,10 +134,10 @@ export class CopyLinks {
 
   private async copy(projectId: string): Promise<Outcome<null>> {
     const parent = await this.dependencies.gamesFolder()
-    if (parent === undefined) return { ok: false, code: 'projectHistory/no-folder', message: '' }
-    const answer = await this.dependencies.downloadCopy(projectId, parent)
+    if (!parent.ok) return parent
+    const answer = await this.dependencies.downloadCopy(projectId, parent.value)
     if (!answer.ok) return answer
-    await this.dependencies.openWorkspace(answer.value.workspaceId)
+    await this.dependencies.openFolder(answer.value.directory)
     return { ok: true, value: null }
   }
 }
