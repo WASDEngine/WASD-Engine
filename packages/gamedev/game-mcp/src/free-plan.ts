@@ -125,15 +125,14 @@ function dollars(cents: number): string {
 }
 
 /**
- * The terms of a Pro offer, in the words of the app's own Pro button: what the first days or month cost, Pro's monthly
- * price after them, and that it can be cancelled.
+ * The terms of a Pro offer, in the words of the app's own Pro button: what the first month costs, Pro's monthly price
+ * after it, and that it can be cancelled.
  * @param offer - the account's Pro offer.
- * @returns the terms, such as `Free for 14 days, then $10 a month. Cancel anytime.`
+ * @returns the terms, such as `$1 for your first month, then $10 a month. Cancel anytime.`
  */
 export function offerTerms(offer: AccountProOffer): string {
   const then = `then ${dollars(offer.monthlyCents)} a month. Cancel anytime.`
   switch (offer.kind) {
-    case 'free-days': return `Free for ${new Intl.NumberFormat('en-US').format(offer.freeDays)} days, ${then}`
     case 'first-month-price': return `${dollars(offer.firstMonthCents)} for your first month, ${then}`
     case 'first-month-percent-off': return `${String(offer.percentOff)}% off your first month, ${then}`
     case 'full-price': return `${dollars(offer.monthlyCents)} a month. Cancel anytime.`

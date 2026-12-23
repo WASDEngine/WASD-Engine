@@ -120,12 +120,11 @@ export interface AccountNextPlan {
   readonly musicMinutes: number
 }
 /**
- * WASD Engine: the offer of Pro that the service makes the account, with the terms the app words: Pro free for some
- * days, the first month at a price or a percent off, or Pro at its price from the start. Every offer's checkout asks
- * for a card, and Pro renews at {@link AccountProOfferLink.monthlyCents} after the offer until it is cancelled.
+ * WASD Engine: the offer of Pro that the service makes the account, with the terms the app words: the first month at a
+ * price or a percent off, or Pro at its price from the start. Every offer's checkout asks for a card, and Pro renews at
+ * {@link AccountProOfferLink.monthlyCents} after the offer until it is cancelled.
  */
 export type AccountProOffer = AccountProOfferLink & (
-  | { readonly kind: 'free-days'; readonly freeDays: number }
   | { readonly kind: 'first-month-price'; readonly firstMonthCents: number }
   | { readonly kind: 'first-month-percent-off'; readonly percentOff: number }
   | { readonly kind: 'full-price' }

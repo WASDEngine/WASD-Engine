@@ -36,7 +36,7 @@ afterEach(() => {
 
 const branded = brandAccountDictionaries({ en, zh, ja, es, fr, de, ru, pt })
 const url = 'https://wasdengine.example/upgrade?plan=pro_offer'
-const offer: AccountProOffer = { url, monthlyCents: 1000, kind: 'free-days', freeDays: 14 }
+const offer: AccountProOffer = { url, monthlyCents: 1000, kind: 'first-month-price', firstMonthCents: 100 }
 const stored: AccountView = {
   status: 'credential-stored', attempt: null,
   links: { usageUrl: 'https://wasdengine.example/usage', topUpUrl: 'https://wasdengine.example/top_up' },
@@ -179,10 +179,10 @@ describe('WASD Engine first-run Pro offer banner', () => {
     const { dismiss } = mount({ offer })
     expect(screen.getByRole('alert').textContent).toBe(
       'Your game is running! Pro gives it full-quality music, sound effects, voices, and art. '
-      + 'Free for 14 days, then $10 a month. Cancel anytime. Try Pro for free',
+      + '$1 for your first month, then $10 a month. Cancel anytime. Try Pro for $1',
     )
     expect(open).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByRole('button', { name: 'Try Pro for free' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Try Pro for $1' }))
     expect(open).toHaveBeenCalledExactlyOnceWith(url, '_blank', 'noopener,noreferrer')
     expect(dismiss).toHaveBeenCalledOnce()
   })
@@ -225,11 +225,11 @@ assembled('offers Pro in a banner when the game first runs', async ({ start }) =
   c.mock.remote.account.getBalance.mockResolvedValue(ok(ready(offer)))
   c.mock.streams.push('account/watch', { type: 'snapshot', state: stored })
   // The sidebar's offer appears once the balance read reports it.
-  await screen.findByRole('link', { name: 'Try Pro for free' })
+  await screen.findByRole('link', { name: 'Try Pro for $1' })
   expect(c.ctx.slots.entries('shell.overlay').filter(entry => entry.options.id === FIRST_RUN_OFFER_ID)).toHaveLength(1)
   expect(screen.queryByText(/Your game is running!/u)).toBeNull()
   c.ctx.emit('account-ui/game-running')
-  expect((await screen.findByRole('button', { name: 'Try Pro for free' })).closest('[role="alert"]')?.textContent)
-    .toMatch(/^Your game is running! .* Free for 14 days, then \$10 a month\. Cancel anytime\. Try Pro for free$/u)
+  expect((await screen.findByRole('button', { name: 'Try Pro for $1' })).closest('[role="alert"]')?.textContent)
+    .toMatch(/^Your game is running! .* \$1 for your first month, then \$10 a month\. Cancel anytime\. Try Pro for \$1$/u)
   expect(localStorage.getItem(FIRST_RUN_OFFER_STORAGE_KEY)).toBe('true')
 }, 60_000)

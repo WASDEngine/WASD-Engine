@@ -38,7 +38,6 @@ type ReportedAutoRecharge = Exclude<z.infer<typeof autoRecharge>, undefined>
 const offerLink = { url: z.string(), monthly_cents: cents }
 /** The `pro_offer` of an allowance; a malformed one parses as absent. {@link projectAllowance} checks its link. */
 const proOffer = z.discriminatedUnion('kind', [
-  z.object({ ...offerLink, kind: z.literal('free_days'), free_days: z.number().int().min(1).max(366) }),
   z.object({ ...offerLink, kind: z.literal('first_month_price'), first_month_cents: z.number().int().min(0) }),
   z.object({ ...offerLink, kind: z.literal('first_month_percent_off'), percent_off: z.number().int().min(1).max(100) }),
   z.object({ ...offerLink, kind: z.literal('full_price') }),
@@ -137,7 +136,6 @@ function projectProOffer(offer: Exclude<z.infer<typeof proOffer>, undefined>, or
   try { url = browserUrl(offer.url, origin, OFFER_PAGE_PATH) } catch { return undefined }
   const link = { url, monthlyCents: offer.monthly_cents }
   switch (offer.kind) {
-    case 'free_days': return { ...link, kind: 'free-days', freeDays: offer.free_days }
     case 'first_month_price': return { ...link, kind: 'first-month-price', firstMonthCents: offer.first_month_cents }
     case 'first_month_percent_off': return { ...link, kind: 'first-month-percent-off', percentOff: offer.percent_off }
     case 'full_price': return { ...link, kind: 'full-price' }

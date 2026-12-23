@@ -39,7 +39,7 @@ const branded = brandAccountDictionaries({ en, zh, ja, es, fr, de, ru, pt })
 const copy = branded.en
 const PLANS = 'http://localhost:8081/top_up'
 const OFFER: UsageTileOffer = {
-  label: 'Try Pro for free', terms: 'Free for 14 days, then $10 a month. Cancel anytime.', url: 'http://localhost:8081/upgrade?plan=pro_offer',
+  label: 'Try Pro for $1', terms: '$1 for your first month, then $10 a month. Cancel anytime.', url: 'http://localhost:8081/upgrade?plan=pro_offer',
 }
 const free: AccountAllowance = { remainingPercent: 0, remainingShare: 0, plan: 'free', usedUp: true }
 const pro: AccountAllowance = { remainingPercent: 0, remainingShare: 0, refreshesAt: '2026-12-01T00:00:00+00:00', plan: 'pro', usedUp: true }
@@ -420,9 +420,9 @@ composition('registers the tile, with the sidebar\'s words for the Pro offer, in
   }
   // The tile words a Free account's Pro offer as the sidebar's Pro button does, and has none to show without one.
   const offerOf = tile()[0]!.inject!().offerOf as WasdengineUsageTileInjected['offerOf']
-  const proOffer = { url: 'http://localhost:8081/upgrade?plan=pro_offer', monthlyCents: 1000, kind: 'free-days', freeDays: 14 } as const
+  const proOffer = { url: 'http://localhost:8081/upgrade?plan=pro_offer', monthlyCents: 1000, kind: 'first-month-price', firstMonthCents: 100 } as const
   expect(offerOf?.({ ...free, proOffer }, makeTranslate(copy)))
-    .toEqual({ label: 'Try Pro for free', terms: 'Free for 14 days, then $10 a month. Cancel anytime.', url: proOffer.url })
+    .toEqual({ label: 'Try Pro for $1', terms: '$1 for your first month, then $10 a month. Cancel anytime.', url: proOffer.url })
   expect(offerOf?.(free, makeTranslate(copy))).toBeUndefined()
   expect(tile()[0]!.inject!().setAutoRecharge).toBeTypeOf('function')
   await c.unload('@deepseek-ai/dsh-client-ui-settings-account')
