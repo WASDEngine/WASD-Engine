@@ -4,9 +4,10 @@
  * WASD Engine waits up to `checkMs` for the first feed check. When it finds an update whose download fits on the disk,
  * {@link WasdengineLaunchUpdate} downloads it in a small window that shows the progress and installs it in the `launch`
  * mode, which has nothing to stop because nothing has started, so the app restarts into the new version without
- * opening the workspace. A check that finds no update, fails, or runs past `checkMs`, a failed download or
- * installation, an installer that fails after it started, and, until the installation starts, the window's Later button
- * or close button let the launch go on. A download that Later leaves running finishes in the background, and the
+ * opening the workspace. The user cannot put the update off: the window has no controls, and closing it before the
+ * installation starts quits the app, whose next launch begins the update again. A check that finds no update, fails, or
+ * runs past `checkMs`, a failed download or installation, an installer that fails after it started, and a window whose
+ * page fails let the launch go on. A download that a failed page leaves running finishes in the background, and the
  * automatic restart (`wasdengine-update-restart.ts`) installs it once the app is idle.
  *
  * A launch installs each version at most once: {@link LAUNCH_INSTALL_FILE} names the version before its installation
@@ -15,7 +16,7 @@
  */
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { BrowserWindow, nativeTheme } from 'electron'
+import { app, BrowserWindow, nativeTheme } from 'electron'
 import { resolveDurationMs } from './duration-env.ts'
 import type { DesktopUpdateState } from './ipc.ts'
 import type { DesktopLocale } from './locale.ts'
@@ -50,10 +51,8 @@ export interface WasdengineLaunchUpdateCopy {
   readonly verifying: string
   /** Status line once the installation has started. */
   readonly restarting: string
-  /** Line beside the Later button. */
+  /** Line under the progress bar until the installation has started. */
   readonly detail: string
-  /** Label of the button that lets the launch go on. */
-  readonly later: string
   /** Accessible name of the progress bar. */
   readonly progress: string
 }
@@ -63,42 +62,42 @@ export const WASDENGINE_LAUNCH_UPDATE_COPY: Readonly<Record<DesktopLocale['id'],
   en: {
     title: 'Updating {name}', downloading: 'Downloading version {version}…', verifying: 'Checking the download…',
     restarting: 'Restarting into version {version}…', detail: '{name} opens in the new version when the download finishes.',
-    later: 'Later', progress: 'Download progress',
+    progress: 'Download progress',
   },
   'zh-CN': {
     title: '正在更新 {name}', downloading: '正在下载版本 {version}…', verifying: '正在校验下载内容…',
     restarting: '正在重启到版本 {version}…', detail: '下载完成后，{name} 会以新版本打开。',
-    later: '稍后', progress: '下载进度',
+    progress: '下载进度',
   },
   ja: {
     title: '{name} を更新しています', downloading: 'バージョン {version} をダウンロードしています…', verifying: 'ダウンロードを確認しています…',
     restarting: 'バージョン {version} で再起動しています…', detail: 'ダウンロードが終わると、{name} は新しいバージョンで開きます。',
-    later: '後で', progress: 'ダウンロードの進行状況',
+    progress: 'ダウンロードの進行状況',
   },
   es: {
     title: 'Actualizando {name}', downloading: 'Descargando la versión {version}…', verifying: 'Comprobando la descarga…',
     restarting: 'Reiniciando en la versión {version}…', detail: '{name} se abrirá en la nueva versión cuando termine la descarga.',
-    later: 'Más tarde', progress: 'Progreso de la descarga',
+    progress: 'Progreso de la descarga',
   },
   fr: {
     title: 'Mise à jour de {name}', downloading: 'Téléchargement de la version {version}…', verifying: 'Vérification du téléchargement…',
     restarting: 'Redémarrage dans la version {version}…', detail: '{name} s’ouvrira dans la nouvelle version à la fin du téléchargement.',
-    later: 'Plus tard', progress: 'Progression du téléchargement',
+    progress: 'Progression du téléchargement',
   },
   de: {
     title: '{name} wird aktualisiert', downloading: 'Version {version} wird heruntergeladen…', verifying: 'Download wird geprüft…',
     restarting: 'Neustart in Version {version}…', detail: '{name} öffnet sich nach dem Download in der neuen Version.',
-    later: 'Später', progress: 'Downloadfortschritt',
+    progress: 'Downloadfortschritt',
   },
   ru: {
     title: 'Обновление {name}', downloading: 'Загрузка версии {version}…', verifying: 'Проверка загрузки…',
     restarting: 'Перезапуск в версии {version}…', detail: 'После загрузки {name} откроется в новой версии.',
-    later: 'Позже', progress: 'Ход загрузки',
+    progress: 'Ход загрузки',
   },
   pt: {
     title: 'Atualizando o {name}', downloading: 'Baixando a versão {version}…', verifying: 'Verificando o download…',
     restarting: 'Reiniciando na versão {version}…', detail: 'O {name} abrirá na nova versão quando o download terminar.',
-    later: 'Mais tarde', progress: 'Progresso do download',
+    progress: 'Progresso do download',
   },
 }
 
@@ -109,11 +108,10 @@ export interface WasdengineLaunchUpdateView {
   readonly title: string
   readonly status: string
   readonly detail: string
-  readonly later: string
   readonly progressLabel: string
   /** Download progress from 0 through 100; absent while the step has no measure, which draws a moving bar. */
   readonly percent?: number
-  /** Whether the installation has started, which removes Later. */
+  /** Whether the installation has started, which hides the detail and lets the user close the window. */
   readonly restarting: boolean
 }
 
@@ -129,17 +127,21 @@ export interface WasdengineLaunchUpdateView {
 export function launchUpdateView(locale: DesktopLocale['id'], productName: string, step: WasdengineLaunchUpdateStep,
   version: string, percent?: number): WasdengineLaunchUpdateView {
   const copy = WASDENGINE_LAUNCH_UPDATE_COPY[locale]
-  const fill = (text: string): string => text.replaceAll('{name}', productName).replaceAll('{version}', version)
+  const fill = (text: string, name = productName): string => text.replaceAll('{name}', name).replaceAll('{version}', version)
   return {
-    locale, title: fill(copy.title), status: fill(copy[step]), detail: fill(copy.detail), later: copy.later,
-    progressLabel: copy.progress,
+    locale, title: fill(copy.title), status: fill(copy[step]),
+    // The detail wraps, and no-break spaces keep the name on one of its lines.
+    detail: fill(copy.detail, productName.replaceAll(' ', '\u00A0')), progressLabel: copy.progress,
     ...(step === 'downloading' && percent !== undefined && Number.isFinite(percent)
       ? { percent: Math.min(100, Math.max(0, percent)) } : {}),
     restarting: step === 'restarting',
   }
 }
 
-/** The window that shows the launch update; {@link openLaunchUpdateWindow} opens the app's. */
+/**
+ * The window that shows the launch update; {@link openLaunchUpdateWindow} opens the app's. Until it draws a view whose
+ * installation has started, the user's close quits the app instead of closing the window.
+ */
 export interface WasdengineLaunchUpdateSurface {
   /**
    * Draw a view; the last view drawn before the page loads appears once it has.
@@ -151,8 +153,8 @@ export interface WasdengineLaunchUpdateSurface {
   /** Close the window. */
   close(): void
   /**
-   * Run `listener` once when the window closes, whether the user, the page's Later button, a failed load, or
-   * {@link close} closed it.
+   * Run `listener` once when the window closes: its page failed, {@link close} closed it, or the user did once the
+   * installation had started.
    * @param listener - Receives the close.
    */
   onClosed(listener: () => void): void
@@ -266,7 +268,8 @@ export class WasdengineLaunchUpdate {
    * describes. Runs once.
    * @param check - The launch's first feed check, already started.
    * @returns `restarting` once the installation has started and the app quits, which {@link dispose} reports; otherwise
-   *   `continued`, also when the installer fails after it started.
+   *   `continued`, also when the installer fails after it started, and when the app quits before the installation, which
+   *   the shell checks itself.
    * @throws when called a second time.
    */
   async run(check: Promise<DesktopUpdateState>): Promise<WasdengineLaunchUpdateOutcome> {
@@ -311,7 +314,7 @@ export class WasdengineLaunchUpdate {
     })
     const downloaded = await Promise.race([download, closed])
     if (downloaded === 'closed' || this.stopped()) {
-      if (!this.stopped()) log(`desktop update: the launch goes on while ${version} downloads in the background`)
+      if (!this.stopped()) log(`desktop update: the launch goes on while ${version} downloads in the background, because the update window failed`)
       this.close()
       return 'continued'
     }
@@ -327,7 +330,7 @@ export class WasdengineLaunchUpdate {
       this.close()
       return 'continued'
     }
-    // The window must stay closable: the installation waits until every window has closed.
+    // From this view on the window can close: the installation waits until every window has closed.
     this.draw('restarting', version)
     log(`desktop update: installing ${version} at launch`)
     // Waits from before the installation starts, so an installer failure published during the handoff counts.
@@ -383,15 +386,14 @@ const LAUNCH_UPDATE_PAGE = 'dsh-app://shell/launch-update.html'
 
 /**
  * Open the launch update window: a small sandboxed window without a preload, so its page has no channel to the main
- * process. The main process draws each view by dispatching a `launch-update` event that carries it, and the page's
- * Later button closes the window, which counts as closing it from its title bar. A page that fails to load closes the
- * window.
+ * process. The main process draws each view by dispatching a `launch-update` event that carries it. The user's close
+ * quits the app until a view says that the installation has started. A page that fails to load closes the window.
  * @param view - First view; the window appears once the page has drawn it.
  * @returns The window's surface.
  */
 export function openLaunchUpdateWindow(view: WasdengineLaunchUpdateView): WasdengineLaunchUpdateSurface {
   const window = new BrowserWindow({
-    width: 420, height: 176, useContentSize: true, center: true, show: false, title: view.title,
+    width: 420, height: 160, useContentSize: true, center: true, show: false, title: view.title,
     resizable: false, minimizable: false, maximizable: false, fullscreenable: false, autoHideMenuBar: true,
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#232324' : '#ffffff',
     webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, webSecurity: true,
@@ -411,6 +413,14 @@ export function openLaunchUpdateWindow(view: WasdengineLaunchUpdateView): Wasden
   }
   const contents = window.webContents
   window.on('page-title-updated', (event) => { event.preventDefault() })
+  window.on('close', (event) => {
+    if (current.restarting) return
+    // Closing the window must not put the update off, so it quits the app. The quit disposes the launch update, which
+    // destroys the window without another `close`. It starts once this event is over: Electron cancels a quit that is
+    // under way when a window's `close` returns prevented, and macOS would keep the app running without a window.
+    event.preventDefault()
+    setImmediate(() => { app.quit() })
+  })
   contents.setWindowOpenHandler(() => ({ action: 'deny' }))
   contents.on('will-navigate', (event) => { event.preventDefault() })
   contents.on('will-redirect', (event) => { event.preventDefault() })

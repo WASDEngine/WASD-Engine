@@ -1,5 +1,5 @@
 /**
- * The `game_addons` tool for agents connected through WASD Engine's MCP server: the Session's own definition with
+ * The `game_addons` and `game_create_human` tools for agents connected through WASD Engine's MCP server: the Session's own definition with
  * projects named by absolute path, a description that asks for the catalog's index before a game is planned, and the
  * add-on judgment in the plugin's guide, which `search_game_tools` returns, while the server instructions say what the
  * add-ons add. Connected agents have no WASD Engine skills, so they read an add-on's guide, and the guides that go with
@@ -9,8 +9,10 @@
  * @module @deepseek-ai/dsh-game-addons/src/mcp
  */
 import { isAbsolute } from 'node:path'
+import type { Context } from '@deepseek-ai/cordis'
 import type { GameMcpProvider, GameMcpTool } from '@deepseek-ai/dsh-game-mcp'
 import { ToolArgsError } from '@deepseek-ai/dsh-tools'
+import { humanTool } from './human.ts'
 import { mcpInstructions } from './prompt.ts'
 import { gameAddonToolDefinition, type GameAddonToolHost, type GameAddonToolWording } from './tools.ts'
 
@@ -25,7 +27,7 @@ const SESSION_BLENDER_TOOL = /\bmcp__wasd_blender__(?=[A-Za-z0-9])/gu
 
 /** Wording for connected agents, which name projects by absolute path and read guides with the guide action. */
 export const MCP_WORDING: GameAddonToolWording = {
-  project: 'Absolute path of the folder that holds project.godot. Required for install, remove, and list; with search and guide it adds whether the project has each add-on, and api reads the scripts of the project\'s copy.',
+  project: 'Absolute path of the folder that holds project.godot or one .uproject file (Blender add-ons only for Unreal). Required for install, remove, and list; with search and guide it adds whether the project has each add-on, and api reads the scripts of the project\'s copy.',
   installed: (ids, scripted) => {
     const [id] = ids
     if (ids.length === 1 && id !== undefined) {
@@ -45,8 +47,8 @@ export const MCP_WORDING: GameAddonToolWording = {
  * What the add-ons add, as the server instructions list it. Those instructions say in their own words when an agent
  * reads the catalog's index and installs what fits, so this line names only the jobs the add-ons do.
  */
-export const MCP_DESCRIPTION = 'Tested Godot add-ons that do common jobs better than new code, from light, effects, and terrain '
-  + 'to characters, AI, cameras, menus, and HUD.'
+export const MCP_DESCRIPTION = 'Godot add-ons and Blender tools for Godot and Unreal Engine, from rigged humans and terrain '
+  + 'to lighting, AI, cameras, menus, and HUD.'
 
 /** The sentence that the tool's description adds for connected agents, which have no catalog in a system prompt. */
 const CATALOG_FIRST = 'Before you plan a game, read the catalog\'s index with action search and no query.'
@@ -54,9 +56,10 @@ const CATALOG_FIRST = 'Before you plan a game, read the catalog\'s index with ac
 /**
  * The add-on provider of WASD Engine's MCP server.
  * @param host - the manager and project resolution; `project` must accept an absolute path without an Agent.
+ * @param ctx - the human creators and the project importer.
  * @returns the provider.
  */
-export function gameAddonMcpProvider(host: GameAddonToolHost): GameMcpProvider {
+export function gameAddonMcpProvider(host: GameAddonToolHost, ctx: Context): GameMcpProvider {
   const definition = gameAddonToolDefinition(host, MCP_WORDING)
   const tool: GameMcpTool = {
     name: definition.name,
@@ -70,17 +73,18 @@ export function gameAddonMcpProvider(host: GameAddonToolHost): GameMcpProvider {
       }
       const action = args.action
       if ((action === 'install' || action === 'remove' || action === 'list') && project === undefined) {
-        return Promise.reject(new ToolArgsError([`action ${action} needs project, the absolute folder that holds project.godot.`]))
+        return Promise.reject(new ToolArgsError([`action ${action} needs project, the absolute folder that holds project.godot or one .uproject file.`]))
       }
       return Promise.resolve({ args })
     },
   }
+  const human = humanTool(ctx, host, true)
   return {
     id: MCP_PROVIDER_ID,
     title: 'Game add-ons',
     description: MCP_DESCRIPTION,
     instructions: mcpInstructions([...host.guides.values()]),
-    tools: () => [tool],
+    tools: () => [tool, { name: human.name, definition: human, readOnly: false }],
     status: () => Promise.resolve({ state: 'ready' }),
   }
 }

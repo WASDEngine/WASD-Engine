@@ -93,14 +93,17 @@ it('creates a game project for a connected agent, which the window lists as a ga
   const textOf = (called: Awaited<ReturnType<Client['callTool']>>): string =>
     (called.content as { type: string; text?: string }[]).flatMap(block => block.type === 'text' ? [block.text ?? ''] : []).join('\n')
   const addons = textOf(await client.callTool({ name: 'search_game_tools', arguments: { plugin: 'game' } }))
+  expect(addons).toContain('game_create_human')
   expect(addons).toContain('read it with action guide and its name as id:\n- game-look: Make a 3D Godot game look finished')
   expect(textOf(await client.callTool({ name: 'game_addons', arguments: { action: 'guide', id: 'game-look' } }))).toContain('# The look of a 3D game')
   const mpfb = textOf(await client.callTool({ name: 'game_addons', arguments: { action: 'guide', id: 'mpfb' } }))
-  expect(mpfb).toContain('wasd_addons.enable("mpfb")` with `blender_execute_python`')
-  expect(mpfb).toContain('The file references/asset-packs.md, which this guide links, did not fit in this result; read it with action guide, id mpfb, and reference references/asset-packs.md.')
+  expect(mpfb).toContain('`blender_execute_python`')
+  expect(mpfb).toContain('wasd_addons.enable("mpfb")')
+  expect(mpfb).toContain('m.create(')
+  expect(mpfb).toContain('The file references/asset-packs.md, which this guide links:\n\n# Customize a human')
   expect(mpfb).not.toContain('mcp__')
   const packs = textOf(await client.callTool({ name: 'game_addons', arguments: { action: 'guide', id: 'mpfb', reference: 'references/asset-packs.md' } }))
-  expect(packs).toContain('The file references/asset-packs.md, which the guide mpfb links:\n\n# MakeHuman system assets')
+  expect(packs).toContain('The file references/asset-packs.md, which the guide mpfb links:\n\n# Customize a human')
   expect(packs).not.toContain('mcp__')
 
   // The agent names the model it is, which WASD Engine cannot see, so the game's page can credit it.

@@ -1,5 +1,111 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
+exports[`offers the same human creator to both callers, requiring an absolute project only over MCP > human creator 1`] = `
+{
+  "description": "Create and rig one dressed human in the project. Unreal prefers MetaHuman Creator (Epic cloud rigging and textures). Godot and automatic fallback use local MakeHuman. Use the returned Blueprint, mesh or GLB and keep any credit.",
+  "name": "game_create_human",
+  "parameters": {
+    "properties": {
+      "age": {
+        "description": "18–90. Creator approximates appearance with installed assets.",
+        "type": "integer",
+      },
+      "creator": {
+        "description": "Default auto. An explicit creator disables fallback.",
+        "enum": [
+          "auto",
+          "metahuman",
+          "makehuman",
+        ],
+        "type": "string",
+      },
+      "eyes": {
+        "enum": [
+          "brown",
+          "dark",
+          "hazel",
+          "green",
+          "blue",
+          "gray",
+        ],
+        "type": "string",
+      },
+      "gender": {
+        "enum": [
+          "female",
+          "male",
+        ],
+        "type": "string",
+      },
+      "hair_color": {
+        "enum": [
+          "black",
+          "dark",
+          "brown",
+          "auburn",
+          "red",
+          "blonde",
+          "gray",
+          "white",
+        ],
+        "type": "string",
+      },
+      "metahuman_preset": {
+        "description": "Require this exact installed Creator preset.",
+        "type": "string",
+      },
+      "name": {
+        "description": "New asset name, e.g. Ari. ASCII letter then up to 31 letters, digits or underscores.",
+        "type": "string",
+      },
+      "outfit": {
+        "enum": [
+          "casual",
+          "formal",
+          "work",
+          "sport",
+        ],
+        "type": "string",
+      },
+      "preset": {
+        "description": "Default lead. Overrides below are optional.",
+        "enum": [
+          "lead",
+          "runner",
+          "detective",
+          "mechanic",
+          "director",
+          "mentor",
+        ],
+        "type": "string",
+      },
+      "project": {
+        "description": "Project folder. Defaults to the nearest game.",
+        "type": "string",
+      },
+      "quality": {
+        "description": "hero (default), lighter game or crowd, or cinematic for Unreal close-ups.",
+        "enum": [
+          "hero",
+          "game",
+          "crowd",
+          "cinematic",
+        ],
+        "type": "string",
+      },
+      "seed": {
+        "description": "Defaults to a number based on name. Reuse with the same preset to repeat a face.",
+        "type": "integer",
+      },
+    },
+    "required": [
+      "name",
+    ],
+    "type": "object",
+  },
+}
+`;
+
 exports[`pins the declaration that a Session's agent reads > session declaration 1`] = `
 {
   "description": "Curated add-ons for the game, WASD Engine's own and third-party ones, each pinned to a version tested with this Godot (GDScript only, so Web releases keep working) or Blender: lighting, sky, weather, terrain, water, grass, scattering, roads, and dungeons; materials, effects, light shafts, mirrors, trails, fur, surface marks, and screen looks; humans, rigs, animations, a character controller, and crowds; cloth, ropes, ragdolls, vehicles, and destruction; AI, state charts, dialogue, and inventories; cameras and shake; menus, HUD, loading screens, and button prompts; 2D levels; starter kits; texture baking; and tests. action search without words gives the catalog's index, a few words on every add-on by category; with an add-on's id, a category, or words it says when each match helps, when to skip it, and whether the project has it. guide shows an add-on's usage guide, or a guide that a search without words lists; api lists the classes, signals, functions, and properties that an add-on's scripts declare, with their types; install adds add-ons to the project; remove takes one out of the project; list shows the project's add-ons. guide, api, and install take several ids in one call. Install an add-on yourself, without asking the user first, when the game needs what it does and Godot or Blender alone would take much longer; then tell the user what you added and its license.",
@@ -55,7 +161,7 @@ exports[`pins the declaration that a Session's agent reads > session declaration
         "type": "array",
       },
       "project": {
-        "description": "Folder containing project.godot, relative to the working directory. Default: the nearest project.godot.",
+        "description": "Folder containing project.godot or one .uproject file (Blender add-ons only for Unreal), relative to the working directory. Defaults to the nearest project.",
         "type": "string",
       },
       "query": {
@@ -144,7 +250,7 @@ exports[`pins the declaration that connected agents read > connected declaration
         "type": "array",
       },
       "project": {
-        "description": "Absolute path of the folder that holds project.godot. Required for install, remove, and list; with search and guide it adds whether the project has each add-on, and api reads the scripts of the project's copy.",
+        "description": "Absolute path of the folder that holds project.godot or one .uproject file (Blender add-ons only for Unreal). Required for install, remove, and list; with search and guide it adds whether the project has each add-on, and api reads the scripts of the project's copy.",
         "type": "string",
       },
       "query": {

@@ -29,13 +29,11 @@ kind: "package-reference"
 
 室外场景可参阅 [WASD Look 指南](../../bundle/web-app/wasdengine/addons/wasd-look/SKILL.md)，了解按种子生成地形、设置材质贴图、布置相机和按需检查画面的方法。自然和电影风格会适应大型地形，可用 `visuals/adaptive=false` 关闭。地形仅在显式启用时生成。WASD Look 1.5 会在小径两侧成片生成灌木和野花。用 `understory` 调节植被密度，用 `ruggedness` 调节山脊起伏。在高画质下，用 `cloud_shadows` 调节移动的云影，用 `valley_mist` 调节低处的雾气。搭配 WASD Water 1.1 时，`fill_lake()` 会启用透视倒影。画面检查仅在调用时于本地读取当前视口。
 
-为桌面游戏制作人物时，[MPFB](../../bundle/web-app/wasdengine/addons/mpfb/SKILL.md) 会为带面部表情的完整模型导出最高 2048 像素的贴图，并平滑网格和表情形态。搭配 WASD Character、WASD Materials 和 WASD Face，可以实现步态过渡、姿势调整、衣料细节、眨眼和视线控制。使用 `texture_size=1024` 可导出较轻量的模型。
+[MPFB 指南](../../bundle/web-app/wasdengine/addons/mpfb/SKILL.md) 介绍了如何在无窗口运行的 Blender 中用 `wasd_mpfb.create` 生成人物、服装和蒙皮。预设决定体型、脸型、发型和服饰。种子会在绑定骨骼前调整比例、五官和肤色。如需摆姿势或添加动画片段，请分步调用 `human`、`add_face` 和 `export`。
 
-MPFB 生成人物时，成人默认使用 `anatomy="natural"`。系统先调整四肢、足部和躯干，再创建骨骼并贴合衣物。使用不同的种子生成不同体型，也可以单独设置 `build` 参数。面部参数 `looks` 独立生效。WASD Character 1.3 读取带标记网格的蒙皮绑定变换，在站立和行走时还原直立姿态。旧项目可以使用 `anatomy="legacy"`。如需完整保留自制姿势，请设置 `posture_enabled=false`。
+特写镜头使用 `quality="hero"`，细分网格并在 2048 像素的皮肤贴图中为面部预留独立区域。`game` 使用 1024 像素贴图、较少的发丝和原始网格。这两档都含眼球骨骼和 15 种表情。`crowd` 使用代理网格、512 像素贴图和身体骨骼。请保留每个人物导出时返回的署名及改编发型的许可信息。设置 `cc0=True` 可仅使用系统资源包。
 
-高精度成人模型导出时会为 `long01`、`ponytail01` 和 `short02` 增加分层发丝。WASD Character 1.3 让长发发梢随头部运动，并根据髋、膝和肘的弯曲角度控制默认休闲装的褶皱。指定服装和发色时会保留原配色。请搭配 WASD Materials 1.3 和 WASD Face 1.2 检查特写和完整步态。系统通过混合形状实现这些效果。如需禁用，请先确认修改器存在，再设置 `hero.secondary_motion.active = false`。
-
-身体比例参考了[北卡罗来纳州立大学的成人测量数据](https://ergocenter.ncsu.edu/wp-content/uploads/sites/358/2025/11/Anthropometry-Summary-Table-2020.pdf)和[英国成人测量范围](https://www.roymech.co.uk/Useful_Tables/Ergonomics/Human_sizes.html)。参数之间的关联参考了[密歇根大学 BodyShapeLab 的研究方法](https://humanshape.org/Research.html)。游戏模型包含美术调整，生成器未使用人体扫描数据。
+Godot 的 GLB 为 WASD Face、Materials 和 Character 保留独立网格。用 Universal Animation Library 重定向动画以驱动移动、姿势和次级运动。Unreal 项目设置 `engine="unreal"`，将各部件合并成单个蒙皮网格，保留独立材质分区并共享变形目标。用 `unreal_python` 导入，使用生成的 Skeleton 制作动画。此流程不提供 Unreal 动画片段或 MetaHuman 控件。
 
 ### 默认组合
 
@@ -70,6 +68,8 @@ WASDEngine 覆盖层 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasden
 
 每个条目固定一个发布版本：压缩包的 URL、SHA-256 与大小，压缩包中要安装的文件夹，SPDX 许可证、版权行，以及许可证要求的署名（如有）。条目还记录它扩展的应用、它的类别和一条最多 60 个字符的提示（智能体在搜索之前只读到这两项）、何时使用它以及何时只用 Godot 或 Blender 就足够、搜索标签、它有帮助的开发阶段（`prototype`、`content`、`polish`、`ship`）、与之冲突的扩展，以及验证时使用的运行时版本。Godot 条目会给出它在 `res://addons/` 下的文件夹、编辑器插件，以及其 `_enable_plugin()` 添加的自动加载与项目设置，因为安装程序无法点击编辑器中的插件开关。它还可以指定叠加文件夹（`godot.overlay`）：目录中的文件夹，可位于它自己的目录文件夹中，也可位于各条目旁边；安装程序会把其中的文件加入扩展文件夹，但不会替换压缩包中的文件。条目可以把压缩包文件夹中的某些路径排除在安装之外（`archive.exclude`）：演示、示例场景、截图、C# 文件，以及只有 Godot 编辑器才能使用的编辑器插件，这些都不应被游戏打包；压缩包中不存在的路径会使安装失败，因此条目不会在不知不觉中与其压缩包不再相符。叠加文件可以放在被排除文件原来的位置：Starter Kit FPS 的 `objects/player.gd` 在 Web 构建中只在点击之后才捕获鼠标，Maaack's Menus Template 的制作人员名单标签以中性文本取代模板的占位内容，Controller Icons 的 `ControllerIcons.gd` 不再向浏览器查询键盘布局（那会在浏览器中打印错误），Easy Vehicle Physics 的 `scripts/wheel.gd` 在所属分组没有指明表面的地面上照常行驶，而不是报错停下；在不属于任何表面分组的地面上，它按车辆的 `Road` 表面行驶（车辆没有 `Road` 时按其第一个表面），而不是沿用上一次所在的表面；SO FLUFFY 的 `so_fluffy.gd` 读取相机和网格在世界中的位置，使毛发随主体移动而摆动、在相机支架附近保持细节，并在它添加毛发的表面下保留该表面自身的材质。这样的文件是压缩包中文件的修改副本，沿用压缩包的许可证。起始套件是一个完整的 Godot 项目，而不是扩展文件夹（`archive.projectRoot`）：安装程序会排除它的 `project.godot`、`.godot` 文件夹和 `export_presets.cfg`，把其余内容解压到条目在 `res://addons/` 下的文件夹中，并把其场景、脚本、资源、着色器以及 `.cfg` 和 `.json` 文件中的 `res://` 路径改写到该文件夹，套件的输入动作和自动加载则来自条目的 `settings` 和 `autoloads`。两个 Universal Animation Library 条目（Quaternius 的 CC0 动画包）以这种方式加入导入设置，把每个动画包导入为重定向到 Godot 人形骨架的 `AnimationLibrary`；二者都会加入 `humanoid-retarget/`，其中有骨骼映射和 `retarget.gd`，后者用来设置模型的导入，使其能播放这些片段。叠加文件会进入游戏，因此 WASD Engine 把自己编写的叠加文件贡献到公有领域（CC0-1.0），通知中的版权行也这样说明。WASD Engine 自己编写的扩展的条目没有压缩包：这样的 Godot 条目只由其叠加文件夹组成，例如 WASD Cloth 的 `wasd-cloth/addon/`（布料节点、风区、旗帜着色器与检查脚本），或 WASD Water 的 `wasd-water/addon/`（水体节点、其着色器、外观预设与泡沫纹理，以及浮体节点），或 WASD Post 的 `wasd-post/addon/`（屏幕处理通道、其着色器与外观预设）；这样的 Blender 扩展则给出 `blender.files`，即存放其 `blender_manifest.toml` 与 Python 包的目录文件夹，例如 WASD Cloth for Blender 的 `wasd-cloth-blender/extension/`。Blender 条目给出它的 Python 模块，以及它是扩展（来自压缩包或目录中的文件）还是 Blender 自带的扩展。它还可以固定一个资源包（`assets`：URL、SHA-256、大小、文件夹、SPDX 许可证和页面），并在其目录文件夹中指定一个设置脚本（`blender.setup`），Blender 工作进程启用扩展后会调用其中的 `setup(module, assets)`；MPFB 的脚本会让 MPFB 使用 MakeHuman 的 CC0 系统资源。条目可以在 `toolSetup` 中指定应用工具安装流程中的一个工具，带 MakeHuman 资源包的 MPFB 指定 `makehuman`，两个 Universal Animation Library 指定 `animations`：安装流程会在游戏需要之前下载该条目所需的内容（见[下文](#the-set-up-of-the-apps-tools)）。随附的目录只收录 GDScript 编写的 Godot 扩展，因此 Web 发布仍可正常工作，以及其运算符无需窗口即可运行的 Blender 扩展。每个条目在 [`tests/smoke/`](tests/smoke/) 中都有一个冒烟测试，由端到端测试套件运行；该套件还会用 `godot_check` 的脚本加载器，按整个项目检查的顺序及其逆序加载 Godot 条目的每个脚本，结果必须没有错误。Godot 冒烟测试的运行也不得打印任何错误，即以 `ERROR:` 或 `SCRIPT ERROR:` 开头的行，因为在浏览器中打印错误的游戏不会被发布；Godot 在关闭时报告的、关于场景仍占用的资源的内容不计在内，对于运行会打印而游戏不会遇到的其他错误行，冒烟测试在 `errors` 中各列出其中一段，例如 Beehave 的冒烟测试列出其调试器在游戏退出时打印的那一行。套件还会对每个已安装的 Godot 条目运行 Web 导出的功能扫描：条目自身的文件只能引出其冒烟测试列出的说明（`webNotes`），此时其指南要说明该扩展在 Web 构建中的表现。若两个互不冲突的条目声明了同名的全局类，套件也会失败，因为这会使二者在同一个项目中都无法加载。
 
+要生成已绑定骨骼的角色，可在会话中用 `{"name":"Ari"}` 调用 `game_create_human`。外部智能体还需用 `project` 指定项目文件夹的绝对路径。Unreal 优先使用 [MetaHuman Creator](../unreal/README.zh.md)。Godot 和自动回退路径会在允许时安装 `mpfb`，在 Blender 中运行 [MakeHuman](../blender/README.zh.md) 并导入 `Models/People/Ari.glb`。即使导入失败，文件仍然保留。请把模型旁 `Ari.glb.credits.txt` 的内容加入游戏的制作人员名单。无法创建该文件时，结果会给出完整署名。名称决定默认种子。用另一个名称复用预设和返回的种子即可重现同一张脸。
+
 ### 工具
 
 | 动作 | 作用 |
@@ -81,7 +81,7 @@ WASDEngine 覆盖层 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasden
 | `remove` | 从项目中移除 `id`，把它的文件夹保留在备份中，并列出仍在使用它的项目文件，以及保留了项目所设值的该扩展设置 |
 | `list` | 列出项目中的目录扩展，并为智能体可以使用的每个扩展注明显示其指南的调用，Godot 扩展还注明显示其声明的调用 |
 
-`project` 指定包含 `project.godot` 的文件夹，相对于工作目录；省略时会像 Godot 工具那样使用最近的项目。用户关闭的扩展不会出现在 `search` 中，其计数只包括智能体可以使用的扩展；`guide`、`api` 和 `install` 会拒绝它，消息会告诉智能体不用它完成工作，或请用户在“扩展”对话框中开启它；项目中有它时，`list` 仍会列出它并标明已关闭；`remove` 仍可将其移出。所有扩展都关闭时，`search` 会说明这一点。拒绝，以及本包能识别的失败（例如下载失败或压缩包与其固定值不符），会抛出 `GameAddonError`，或其针对目录、压缩包、路径和记录的子类，并带有 [`src/errors.ts`](src/errors.ts) 说明的代码，例如 `GAME_ADDON_CONFLICT`；缺少或不匹配的参数会抛出 `ToolArgsError`（`INVALID_ARGS`），同时给出 `id` 和 `ids`、超过 12 个 id，以及在 `search`、`remove` 或 `list` 中使用 `ids` 也是如此；带 `ids` 的调用中所有扩展都失败时，抛出 `GAME_ADDON_BATCH_FAILED`，其消息给出每个扩展的原因，只指定了一个扩展时则抛出该扩展自己的错误，而在安装任何扩展之前就用完时间的调用抛出 `GAME_ADDON_TIMED_OUT`；因此工具结果会记录各自的类和代码。计算机文件操作的失败（例如磁盘已满 `ENOSPC` 或文件夹没有权限 `EACCES`）则以 Node 自己的错误及其 `code` 抛出，工具结果只显示其消息，不带类和代码。一次 Godot 安装依次执行以下步骤：
+`project` 指定包含 `project.godot` 或一个 `.uproject` 文件的文件夹，相对于工作目录；省略时会像 Godot 工具那样使用最近的项目。用户关闭的扩展不会出现在 `search` 中，其计数只包括智能体可以使用的扩展；`guide`、`api` 和 `install` 会拒绝它，消息会告诉智能体不用它完成工作，或请用户在“扩展”对话框中开启它；项目中有它时，`list` 仍会列出它并标明已关闭；`remove` 仍可将其移出。所有扩展都关闭时，`search` 会说明这一点。拒绝，以及本包能识别的失败（例如下载失败或压缩包与其固定值不符），会抛出 `GameAddonError`，或其针对目录、压缩包、路径和记录的子类，并带有 [`src/errors.ts`](src/errors.ts) 说明的代码，例如 `GAME_ADDON_CONFLICT`；缺少或不匹配的参数会抛出 `ToolArgsError`（`INVALID_ARGS`），同时给出 `id` 和 `ids`、超过 12 个 id，以及在 `search`、`remove` 或 `list` 中使用 `ids` 也是如此；带 `ids` 的调用中所有扩展都失败时，抛出 `GAME_ADDON_BATCH_FAILED`，其消息给出每个扩展的原因，只指定了一个扩展时则抛出该扩展自己的错误，而在安装任何扩展之前就用完时间的调用抛出 `GAME_ADDON_TIMED_OUT`；因此工具结果会记录各自的类和代码。计算机文件操作的失败（例如磁盘已满 `ENOSPC` 或文件夹没有权限 `EACCES`）则以 Node 自己的错误及其 `code` 抛出，工具结果只显示其消息，不带类和代码。一次 Godot 安装依次执行以下步骤：
 
 1. 若缓存中没有固定的压缩包则下载，并检查其大小和 SHA-256。同时需要同一压缩包的安装共用一次下载，中断的下载会从已收到的字节继续。服务器上的文件不是固定的压缩包时（如果服务器声明了大小，在下载文件的任何内容之前就能得知），安装以 `GAME_ADDON_ARCHIVE_CORRUPT` 失败，并说明更新 WASD Engine 后即可获取正确的文件；此后对该压缩包的安装都会以同一原因失败，不再发出请求，直到下次启动；属于[安装流程](#the-set-up-of-the-apps-tools)的扩展则也可以由用户在其中点击**重试**。收到的是网页而不是压缩包（例如网络的登录页面）时，按失败的请求处理，已收到的字节会保留。没有压缩包的扩展不下载任何内容。
 2. 把扩展的文件夹解压到 `.wasdengine/` 下的暂存文件夹中，不含条目排除的路径；若许可证文件在压缩包中位于该文件夹之外，则一并加入，并加入条目叠加文件夹中的文件；项目压缩包还会去掉 `project.godot`、导入缓存和导出预设，并把 `res://` 路径改写到扩展的文件夹；没有压缩包的扩展只由其叠加文件组成。
@@ -190,8 +190,8 @@ WASDEngine 覆盖层 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasden
 ```markdown
 # Game add-ons
 
-game_addons installs tested add-ons, WASD Engine's own and third-party ones, into the game project: Godot add-ons written in GDScript and Blender add-ons that run without a window, each pinned to a version tested with the built-in Godot and Blender. Decide yourself when one is worth it; you do not need to ask the user first. Install an add-on when the work at hand needs what it does and building that with plain Godot or Blender would take much longer or turn out worse, at the stage of the game where it helps. Skip it when Godot's own nodes, Blender's own tools, or a short script do the job, and do not install one in case it is needed later.
-Before you build what a listed add-on does, read about it: action search with an add-on's id, a category, or words shows when it helps, when to skip it, its download size, license, and conflicts. Install every add-on that the work needs in one call, with ids. Before you write code that uses add-ons, load their guides, the skills named by their ids, and read what their scripts declare with action api and ids, in one message: the declarations, not the add-ons' source, say what each call takes. Tell the user what you added and why, with its license and any credit it requires; given a batch by another agent, install only what the batch cannot do without, and name it in your reply instead. Remove an add-on only when the game no longer uses it.
+game_addons installs tested add-ons, WASD Engine's own and third-party ones, into the game project: Godot add-ons written in GDScript and headless Blender add-ons for Godot and Unreal Engine, each pinned to a version tested with the built-in Godot and Blender. Decide yourself when one is worth it; you do not need to ask the user first. Install an add-on when the work at hand needs what it does and building that with plain Godot or Blender would take much longer or turn out worse, at the stage of the game where it helps. Skip it when Godot's own nodes, Blender's own tools, or a short script do the job, and do not install one in case it is needed later.
+Before you build what a listed add-on does, read about it: action search with an add-on's id, a category, or words shows when it helps, when to skip it, its download size, license, and conflicts. Install every add-on that the work needs in one call, with ids. Before you write code that uses add-ons, load their guides, the skills named by their ids, and for Godot add-ons read what their scripts declare with action api and ids, in one message: the declarations, not the add-ons' source, say what each call takes. Tell the user what you added and why, with its license and any credit it requires; given a batch by another agent, install only what the batch cannot do without, and name it in your reply instead. Remove an add-on only when the game no longer uses it.
 
 Every add-on, under its category, with what it is for:
 ```
@@ -201,7 +201,7 @@ Every add-on, under its category, with what it is for:
 ```markdown
 Characters: humans, rigs, animation clips, movement, faces, crowds (characters)
 - universal-animation-library: 45 humanoid clips: move, jump, fight, die; retargeting
-- mpfb (Blender): realistic rigged humans: skin, hair, clothes, a face
+- mpfb (Blender): one-call rigged humans for Godot and Unreal Engine
 Game systems: AI, state, dialogue, inventories (gameplay)
 - beehave: behavior trees for NPC and enemy AI
 ```
@@ -218,11 +218,11 @@ Game systems: AI, state, dialogue, inventories (gameplay)
 
 #### 模型看到的内容
 
-会话的智能体会看到 `game_addons`，带有 `action`（`search`、`guide`、`api`、`install`、`remove` 或 `list`）以及可选的 `query`、`category`、`host`、`stage`、`id`、`ids`、`reference`、`replace` 和 `project`；对 `guide`，`id` 也可以是 `guides` 中某份指南的名称，`reference` 可以是指南结果中列为未显示的文件；对 `api`，`reference` 指定列表中列为省略或缩短的脚本；`ids` 为 `guide`、`api` 和 `install` 接受最多 12 个扩展。`query` 的说明指出，提到 Godot 或 Blender 时只搜索该应用的扩展。描述会列出目录收录的扩展类别，说明不带查询词的搜索给出索引、带 id、类别或查询词的搜索给出细节，说明每个动作的作用（其中 `api` 列出扩展脚本声明的类、信号、函数和属性及其类型），说明 guide、api 和 install 可在一次调用中接受多个 id，并告诉模型：当游戏需要某个扩展的功能、而只用 Godot 或 Blender 会耗时更长时，无需先征求用户同意即可自行安装，然后告诉用户它添加了什么及其许可证。连接的智能体看到的是同一个工具，其中 `project` 为绝对路径，描述末尾还有一句 `Before you plan a game, read the catalog's index with action search and no query.`，因为它的系统提示词中没有目录部分。
+会话的智能体会看到 `game_addons`，带有 `action`（`search`、`guide`、`api`、`install`、`remove` 或 `list`）以及可选的 `query`、`category`、`host`、`stage`、`id`、`ids`、`reference`、`replace` 和 `project`；对 `guide`，`id` 也可以是 `guides` 中某份指南的名称，`reference` 可以是指南结果中列为未显示的文件；对 `api`，`reference` 指定列表中列为省略或缩短的脚本；`ids` 为 `guide`、`api` 和 `install` 接受最多 12 个扩展。`query` 的说明指出，提到 Godot 或 Blender 时只搜索该应用的扩展。描述会列出目录收录的扩展类别，说明不带查询词的搜索给出索引、带 id、类别或查询词的搜索给出细节，说明每个动作的作用（其中 `api` 列出扩展脚本声明的类、信号、函数和属性及其类型），说明 guide、api 和 install 可在一次调用中接受多个 id，并告诉模型：当游戏需要某个扩展的功能、而只用 Godot 或 Blender 会耗时更长时，无需先征求用户同意即可自行安装，然后告诉用户它添加了什么及其许可证。连接的智能体看到的是同一个工具，其中 `project` 为绝对路径，描述末尾还有一句 `Before you plan a game, read the catalog's index with action search and no query.`，因为它的系统提示词中没有目录部分。配套工具 `game_create_human` 接收新资产名称，可指定 `preset`、`seed`、`quality`、`gender`、`age`、`eyes`、`hair_color` 和 `outfit`。`creator` 默认为 `auto`。显式指定 `metahuman` 或 `makehuman` 后只会使用所选生成器。`metahuman_preset` 要求使用已安装的特定 Creator 角色。
 
 #### Token 影响
 
-该声明约为 3,400 个字符的 JSON，连接的智能体看到的约为 3,600 个字符，因为其 `project` 为绝对路径，描述末尾还有关于索引的那句话；其中约 500 个字符来自 `api` 和 `ids`。提供者的一行为 MCP 服务器的说明增加约 150 个字符，它的指南约 2,750 个字符（包括随附 `game-look` 与 `game-ui` 指南的两行），出现在 `plugin` 为 `game` 的 `search_game_tools` 结果中；指南不列出任何扩展，因为连接的智能体用 `action: search` 读索引，也不包含任何指南的正文，正文由 `action: guide` 返回。
+该声明约为 3,400 个字符的 JSON，连接的智能体看到的约为 3,600 个字符，因为其 `project` 为绝对路径，描述末尾还有关于索引的那句话；其中约 500 个字符来自 `api` 和 `ids`。提供者的一行为 MCP 服务器的说明增加约 150 个字符，它的指南约 2,750 个字符（包括随附 `game-look` 与 `game-ui` 指南的两行），出现在 `plugin` 为 `game` 的 `search_game_tools` 结果中；指南不列出任何扩展，因为连接的智能体用 `action: search` 读索引，也不包含任何指南的正文，正文由 `action: guide` 返回。默认角色的调用只需名称。结果列出路径、需要的署名、回退或导入说明，省去生成脚本和编辑器日志。
 
 #### KV Cache 影响
 

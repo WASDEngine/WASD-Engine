@@ -322,7 +322,9 @@ record    u32 LE image length, u16 LE width, u16 LE height, u32 LE seq, PNG or J
 <a id="game-add-ons"></a>
 ## 游戏扩展
 
-`game-addons` 行挂载 [`@deepseek-ai/dsh-game-addons`](../../packages/gamedev/game-addons/README.zh.md)。其目录为每个扩展保存一个文件夹，内含 `addon.json` 与 `SKILL.md`：前者是固定某个发布版本的压缩包 URL、SHA-256 与大小的条目，后者是该扩展的使用指南。插件启动时加载并检查整个目录。无论项目中有什么，每个 Session 都只看到一个固定的工具 `game_addons` 和一个系统提示词部分 `game-addons`，因此在用户开启或关闭某个扩展之前，已缓存的前缀保持不变；指南只会以技能形式出现在使用该扩展的项目中。
+`game-addons` 行挂载 [`@deepseek-ai/dsh-game-addons`](../../packages/gamedev/game-addons/README.zh.md)。其目录为每个扩展保存一个文件夹，内含 `addon.json` 与 `SKILL.md`：前者是固定某个发布版本的压缩包 URL、SHA-256 与大小的条目，后者是该扩展的使用指南。插件启动时加载并检查整个目录。无论项目中有什么，每个 Session 都看到两个固定的工具 `game_addons` 与 `game_create_human` 和一个系统提示词部分 `game-addons`，因此在用户开启或关闭某个扩展之前，已缓存的前缀保持不变；指南只会以技能形式出现在使用该扩展的项目中。
+
+一次 `game_create_human` 调用会根据项目描述文件识别引擎。对 Unreal 游戏，工具会先通过 Unreal 插件请求原生 MetaHuman。Godot 和自动回退路径通过 Blender 插件使用 MakeHuman 扩展。[游戏扩展](../../packages/gamedev/game-addons/README.zh.md)说明了输入参数和导入行为。
 
 | 步骤 | 内容 |
 |---|---|
@@ -459,7 +461,7 @@ record    u32 LE image length, u16 LE width, u16 LE height, u32 LE seq, PNG or J
 | `graphics_review` | `graphics`，通过 [`src/mcp.ts`](../../packages/gamedev/graphics-review/src/mcp.ts) 中的 `graphicsReviewMcpProvider` | 会话自身的工具定义，无需会话；图片为绝对路径，审查在账号的模型路由上运行，由账号付费 |
 | `devlog_add` | `devlog`，通过 [`src/mcp.ts`](../../packages/gamedev/devlog/src/mcp.ts) 中的 `devlogMcpProvider` | 会话的工具加上 `project`（游戏项目文件夹的绝对路径），无需会话；媒体路径为绝对路径或相对于该文件夹的路径，会话的工具与这个工具逐条写入每个项目的条目 |
 | `audio_search`、`audio_review` | `audio`，经由 [`src/mcp.ts`](../../packages/gamedev/game-audio/src/mcp.ts) 中的 `audioMcpProvider` | Session 自身的工具定义，在已连接 agent 于其指定的绝对路径 `project` 中的 Session 里运行；除表格中由 Host 测量的 `.wav` 文件外，由 WASD Engine 窗口测量声音，图像以 PNG 字节返回 |
-| `game_addons` | `game`，经由 [`src/mcp.ts`](../../packages/gamedev/game-addons/src/mcp.ts) 中的 `gameAddonMcpProvider` | Session 自身的工具定义，不需要 Session；项目以绝对路径的文件夹指定，智能体用 `guide` 动作阅读指南，用 `api` 动作阅读扩展的声明 |
+| `game_addons`, `game_create_human` | `game`，经由 [`src/mcp.ts`](../../packages/gamedev/game-addons/src/mcp.ts) 中的 `gameAddonMcpProvider` | Session 自身的工具定义，不需要 Session；项目以绝对路径的文件夹指定，智能体用 `guide` 动作阅读指南，用 `api` 动作阅读扩展的声明 |
 | `wasd_export_web`、`wasd_export_desktop`、`wasd_export_mobile`、`wasd_record_preview`、`wasd_release_game`、`wasd_multiplayer_*`、`wasd_lobby_stats`、`wasd_server_*` | `wasd`，经由 [`src/tools.ts`](../../packages/gamedev/wasd-plugins/src/tools.ts) 中的 `wasdMcpProvider` 与 [`src/multiplayer-tools.ts`](../../packages/gamedev/wasd-plugins/src/multiplayer-tools.ts) 中的 `multiplayerMcpTools` | Session 自身的工具定义；`project`、`preview_image` 与 `preview_gif` 是绝对路径。导出与多人联机工具不需要 Session；录制以及为缺少预览的游戏录制预览的发布，会在该连接智能体对应此项目的 Session 中运行游戏，录制把静态图作为图像字节返回，发布到 WASD Engine 已登录的网站。发布还接受 `model`，即该智能体自身 AI 模型的名称，`create_game_project` 与 `godot_run` 也接受它：游戏页面会把它与制作游戏的工具和插件一起列出，在智能体指明模型之前，由其所在应用的名称代替。连接的智能体用过的工具及其指明的模型，经由 `game-mcp/tool-result` 与 `game-mcp/project-created` 记入制作信息。服务器的购买或更改会返回网站的确认页面，支持 URL 征询的客户端会把它展示给用户 |
 | `feedback_send` | `feedback`，经由 [`src/mcp.ts`](../../packages/gamedev/agent-feedback/src/mcp.ts) 中的 `feedbackMcpProvider` | Session 自身带有 `model` 的工具定义，不需要 Session；提供方加入调用方 agent 的客户端，反馈发送到 WASD Engine 已登录的网站 |
 | `blender_*` | `blender`，经由 [`@deepseek-ai/dsh-app-mcp`](../../packages/gamedev/app-mcp/README.zh.md) 中的 `offerAppTools` | MCP 客户端注册的 `mcp__wasd_blender__*` 定义，其结果连同图像一起转交；调用以该 agent 与调用中 `session` 名称同名的 Session 运行，或不带 Session 运行 |
@@ -472,7 +474,7 @@ record    u32 LE image length, u16 LE width, u16 LE height, u32 LE seq, PNG or J
 
 **搭配其他智能体。** 桌面引导会询问用户如何制作游戏；选择「搭配其他智能体」时，`ui-settings-account` 的进度保存 `workflow` 为 `agent`，之后可在 设置 › 其他智能体 中更改。该值为 `agent` 期间，`ui-game-mcp` 以[项目视图](../../packages/gamedev/ui-game-mcp/README.zh.md#the-projects-view)代替对话：按最近活动由近到远列出游戏项目，每个项目带有 `game-mcp.projects.actions` slot 的条目。点击项目的方块或侧栏中的游戏会打开其 Session 并展开该 Session 的右栏，因为视图遮住了对话标题栏，而展开已收起右栏的按钮就在标题栏中。`godot` 添加「试玩」，显示项目的 Session 及其「游戏」标签页并启动游戏；`wasd-plugins` 添加「导出 / 分享」，`devlog` 添加「制作开发日志」，它们的对话框不向 Session 发送提示，而是按固定规则为已连接的 agent 生成提示词，并以项目文件夹作为工具的 `project`。
 
-**设置。** 每位用户都要登录 WASD Engine，桌面应用中在引导末尾登录；账号插件报告没有已存储的登录时，服务器拒绝工具调用。已登录的账号使用 Free、AI 用量已用完且自动充值关闭或已达本月上限期间，服务器同样拒绝每一次工具调用，并给出将账号升级到 Pro 的页面（[用完 AI 用量的 Free 账号](../../packages/gamedev/game-mcp/README.zh.md#free-accounts-whose-usage-is-used-up)）。付费套餐的 AI 用量用完后，消耗该用量的工具（ElevenLabs、Nano Banana、画面审查或美术参考）调用失败时会告诉 agent 原因，请它告诉用户更多用量会为游戏带来什么，并给出套餐页面（[用完 AI 用量的账号](../../packages/gamedev/game-mcp/README.zh.md#accounts-whose-usage-is-used-up)）。同一个浏览器插件在两处提供「使用其他智能体设置」：桌面引导中位于登录之前的设置步骤 `settings.account.onboarding.agents`，以及设置中的「其他智能体」分区。两处都显示 AI 智能体的标志（引导的「搭配其他智能体」卡片也通过 `settings.account.onboarding.agent-logos` 显示这些标志），并在显示期间跟随 `gameMcp.watch` 流：服务器状态、端点、带令牌的设置提示词、用该令牌调用过的 agent（包括 Host 上次启动之前调用的），以及用旧令牌调用的 agent。[LiveShare](liveshare.zh.md) 把 `gameMcp/watch` 归为仅所有者可用，并且从不把 `gameMcp` 命名空间提供给分享的观看者。
+**设置。** 每位用户都要登录 WASD Engine，桌面应用中在引导末尾登录；账号插件报告没有已存储的登录时，服务器拒绝工具调用。已登录的账号使用 Free、AI 用量已用完且自动充值关闭或已达本月上限期间，服务器同样拒绝每一次工具调用，并给出将账号升级到 Pro 的页面（[用完 AI 用量的 Free 账号](../../packages/gamedev/game-mcp/README.zh.md#free-accounts-whose-usage-is-used-up)）。付费套餐的 AI 用量用完后，消耗该用量的工具（ElevenLabs、Nano Banana、画面审查或美术参考）调用失败时会告诉 agent 原因，请它告诉用户更多用量会为游戏带来什么，并给出套餐页面（[用完 AI 用量的账号](../../packages/gamedev/game-mcp/README.zh.md#accounts-whose-usage-is-used-up)）。账号持有用量重置期间，两者都先提到它，再提到需要付费的方式，并给出可供用户使用重置的套餐页面（[账号的用量重置](../../packages/gamedev/game-mcp/README.zh.md#usage-resets-of-the-account)）。同一个浏览器插件在两处提供「使用其他智能体设置」：桌面引导中位于登录之前的设置步骤 `settings.account.onboarding.agents`，以及设置中的「其他智能体」分区。两处都显示 AI 智能体的标志（引导的「搭配其他智能体」卡片也通过 `settings.account.onboarding.agent-logos` 显示这些标志），并在显示期间跟随 `gameMcp.watch` 流：服务器状态、端点、带令牌的设置提示词、用该令牌调用过的 agent（包括 Host 上次启动之前调用的），以及用旧令牌调用的 agent。[LiveShare](liveshare.zh.md) 把 `gameMcp/watch` 归为仅所有者可用，并且从不把 `gameMcp` 命名空间提供给分享的观看者。
 
 <a id="agent-feedback"></a>
 ## agent 反馈与 MCP 用量
@@ -626,7 +628,7 @@ Source: [`packages/gamedev/devlog/src/index.ts`](../../packages/gamedev/devlog/s
 
 ### `ctx.gameAddons` — `GameAddons`
 
-Owner of the add-on catalog, the `game_addons` tool, the `game-addons` system prompt section, the add-on guides' skill provider, the user's add-on switches, and the `gameAddons` Remote.
+Owner of the add-on catalog, the `game_addons` and `game_create_human` tools, the `game-addons` system prompt section, the add-on guides' skill provider, the user's add-on switches, and the `gameAddons` Remote.
 
 ```ts cordis-catalog
 /**
@@ -638,7 +640,7 @@ Owner of the add-on catalog, the `game_addons` tool, the `game-addons` system pr
 allowedEntries(): readonly GameAddon[]
 
 /**
- * The catalog with whether agents may use each add-on and, when the folder holds a Godot project, each add-on's
+ * The catalog with whether agents may use each add-on and, when the folder holds a game project, each add-on's
  * presence there, for the Add-ons dialog.
  * @param directory - absolute folder: the project folder or a folder up to three levels above it.
  * @param signal - cancellation.
@@ -1584,6 +1586,29 @@ Collect the work of the game tools that stopping the Host would interrupt, as th
 
 Source: [`packages/gamedev/game-mcp/src/provider.ts`](../../packages/gamedev/game-mcp/src/provider.ts)
 
+<a id="game-mcpmake-human--serial"></a>
+
+#### `game-mcp/make-human` — serial
+
+Build a rigged MakeHuman model through the host's Blender worker.
+
+```ts cordis-catalog
+/**
+ * Build a rigged MakeHuman model through the host's Blender worker.
+ * @mode serial
+ * @param path - absolute destination GLB in the project.
+ * @param engine - import target.
+ * @param spec - the requested character.
+ * @param exec - the original tool call, including its cancellation and Session.
+ * @returns the exported file and rig details, absent without a Blender provider.
+ */
+'game-mcp/make-human'(path: string, engine: 'godot' | 'unreal', spec: HumanSpec, exec: ToolRunContext): Promise<MakeHumanResult | undefined>
+```
+
+Types: [ToolRunContext](tools.zh.md)
+
+Source: [`packages/gamedev/game-mcp/src/provider.ts`](../../packages/gamedev/game-mcp/src/provider.ts)
+
 <a id="game-mcpproject-created--emit"></a>
 
 #### `game-mcp/project-created` — emit
@@ -1656,6 +1681,27 @@ A connected agent's call of a provider tool finished, after its result was made;
  *   cancelled, and the failure's code and message.
  */
 'game-mcp/tool-result'(result: GameMcpToolResult): void
+```
+
+Source: [`packages/gamedev/game-mcp/src/provider.ts`](../../packages/gamedev/game-mcp/src/provider.ts)
+
+<a id="game-mcpunreal-human--serial"></a>
+
+#### `game-mcp/unreal-human` — serial
+
+Create and assemble a MetaHuman or import a rigged GLB through the project's Unreal editor.
+
+```ts cordis-catalog
+/**
+ * Create and assemble a MetaHuman or import a rigged GLB through the project's Unreal editor.
+ * @mode serial
+ * @param projectDir - absolute Unreal project directory.
+ * @param spec - the requested character.
+ * @param glb - absolute path for import, absent for MetaHuman Creator.
+ * @param signal - cancels the editor operation.
+ * @returns the created assets or reason, absent without an Unreal provider.
+ */
+'game-mcp/unreal-human'(projectDir: string, spec: HumanSpec, glb: string | undefined, signal: AbortSignal): Promise<UnrealHumanResult | undefined>
 ```
 
 Source: [`packages/gamedev/game-mcp/src/provider.ts`](../../packages/gamedev/game-mcp/src/provider.ts)

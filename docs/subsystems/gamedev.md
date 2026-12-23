@@ -322,7 +322,9 @@ Each tool package names `icon.svg` in the `icon` field of its `package.json`, so
 <a id="game-add-ons"></a>
 ## Game add-ons
 
-The `game-addons` row mounts [`@deepseek-ai/dsh-game-addons`](../../packages/gamedev/game-addons/README.md). Its catalog holds one folder per add-on with `addon.json`, an entry that pins one release's archive URL, SHA-256, and size, and `SKILL.md`, the add-on's usage guide. The plugin loads and checks the whole catalog when it starts. Every Session sees one fixed tool, `game_addons`, and one system prompt section, `game-addons`, whatever its project holds, so the cached prefix stays the same until the user turns an add-on on or off; the guides reach the model only as skills of the projects that use them.
+The `game-addons` row mounts [`@deepseek-ai/dsh-game-addons`](../../packages/gamedev/game-addons/README.md). Its catalog holds one folder per add-on with `addon.json`, an entry that pins one release's archive URL, SHA-256, and size, and `SKILL.md`, the add-on's usage guide. The plugin loads and checks the whole catalog when it starts. Every Session sees two fixed tools, `game_addons` and `game_create_human`, and one system prompt section, `game-addons`, whatever its project holds, so the cached prefix stays the same until the user turns an add-on on or off; the guides reach the model only as skills of the projects that use them.
+
+A single `game_create_human` call takes the project type from its descriptor. It requests a native MetaHuman from the Unreal plugin first for Unreal games. Godot and automatic fallback use the MakeHuman add-on through the Blender plugin. [Game add-ons](../../packages/gamedev/game-addons/README.md) documents the inputs and import behavior.
 
 | Step | What happens |
 |---|---|
@@ -459,7 +461,7 @@ The `game-mcp` row mounts [`@deepseek-ai/dsh-game-mcp`](../../packages/gamedev/g
 | `graphics_review` | `graphics`, through `graphicsReviewMcpProvider` in [`src/mcp.ts`](../../packages/gamedev/graphics-review/src/mcp.ts) | The Session's own tool definition, which needs no Session; the image is an absolute path, and the review runs on the account's model route, which the account pays for |
 | `devlog_add` | `devlog`, through `devlogMcpProvider` in [`src/mcp.ts`](../../packages/gamedev/devlog/src/mcp.ts) | The Session's tool with `project`, the game project's folder as an absolute path, which needs no Session; media paths are absolute or relative to the folder, and the Session's tool and this one write each project's entries one at a time |
 | `audio_search`, `audio_review` | `audio`, through `audioMcpProvider` in [`src/mcp.ts`](../../packages/gamedev/game-audio/src/mcp.ts) | The Session's own tool definitions, run in the connected agent's Session of the absolute `project` it names; a WASD Engine window measures each sound but a table's `.wav` files, which the Host measures, and the picture returns as PNG bytes |
-| `game_addons` | `game`, through `gameAddonMcpProvider` in [`src/mcp.ts`](../../packages/gamedev/game-addons/src/mcp.ts) | The Session's own tool definition, which needs no Session; projects are absolute folders, and an agent reads a guide with the `guide` action and an add-on's declarations with the `api` action |
+| `game_addons`, `game_create_human` | `game`, through `gameAddonMcpProvider` in [`src/mcp.ts`](../../packages/gamedev/game-addons/src/mcp.ts) | The Session's own tool definition, which needs no Session; projects are absolute folders, and an agent reads a guide with the `guide` action and an add-on's declarations with the `api` action |
 | `wasd_export_web`, `wasd_export_desktop`, `wasd_export_mobile`, `wasd_record_preview`, `wasd_release_game`, `wasd_multiplayer_*`, `wasd_lobby_stats`, `wasd_server_*` | `wasd`, through `wasdMcpProvider` in [`src/tools.ts`](../../packages/gamedev/wasd-plugins/src/tools.ts) and `multiplayerMcpTools` in [`src/multiplayer-tools.ts`](../../packages/gamedev/wasd-plugins/src/multiplayer-tools.ts) | The Session's own tool definitions; `project`, `preview_image`, and `preview_gif` are absolute paths. The exports and the multiplayer tools need no Session; the recording, and a release that records a missing preview, run the game in the connected agent's Session of the project, a recording returns its still as image bytes, and a release publishes to the site WASD Engine is signed in to. The release also takes `model`, the name of the agent's own AI model, as `create_game_project` and `godot_run` do: the game's page credits it with the tools and add-ons that made the game, and until an agent names one, its application's name stands for it. The tools connected agents used, and the models they named, reach the credits through `game-mcp/tool-result` and `game-mcp/project-created`. A server purchase or change returns the site's confirmation page, which a client with URL elicitation shows its user |
 | `feedback_send` | `feedback`, through `feedbackMcpProvider` in [`src/mcp.ts`](../../packages/gamedev/agent-feedback/src/mcp.ts) | The Session's own tool definition with `model`, which needs no Session; the provider adds the calling agent's client, and the feedback goes to the site WASD Engine is signed in to |
 | `blender_*` | `blender`, through `offerAppTools` in [`@deepseek-ai/dsh-app-mcp`](../../packages/gamedev/app-mcp/README.md) | The MCP client's registered `mcp__wasd_blender__*` definitions, whose results pass on with their images, run as the agent's Session of the call's `session` name, or without a Session |
@@ -472,7 +474,7 @@ A plugin contributes tools with `ctx.gameMcp.provide()` for its own lifetime, an
 
 **Working with another agent.** The Desktop introduction asks how the user builds games; With another agent stores `workflow` `agent` in the `ui-settings-account` progress, which Settings › Other agents changes later. While it is `agent`, `ui-game-mcp` replaces the conversation with the [projects view](../../packages/gamedev/ui-game-mcp/README.md#the-projects-view): the game projects, most recently active first, each with the entries of the `game-mcp.projects.actions` slot. A click on a project's tile, or on its game in the sidebar, opens its Session and expands that Session's right column, because the view hides the conversation header, whose button opens a collapsed column. `godot` adds Playtest, which shows the project's Session with its Game tab and starts the game; `wasd-plugins` adds Export / Share and `devlog` adds Create devlog, whose dialogs write the prompt for the connected agent from fixed rules, with the project folder as the tools' `project`, instead of prompting a Session.
 
-**Setup.** Every user signs in to WASD Engine, in the Desktop app at the end of the introduction, and the server refuses tool calls while the account plugin reports no stored sign-in. It also refuses every tool call while the signed-in account is on Free with its AI usage used up and auto recharge off or at its cap for the month, with the page that upgrades the account to Pro ([Free accounts whose usage is used up](../../packages/gamedev/game-mcp/README.md#free-accounts-whose-usage-is-used-up)). Once a paid plan's AI usage is used up, a failed call of a tool that spends it, ElevenLabs, Nano Banana, the graphics review, or the art references, tells the agent why, asks it to tell the user what more usage would add to their game, and gives the plans page ([Accounts whose usage is used up](../../packages/gamedev/game-mcp/README.md#accounts-whose-usage-is-used-up)). The same browser plugin offers Set up with another agent in two places: the Desktop introduction's setup step, `settings.account.onboarding.agents`, which comes before the sign-in, and the Other agents section of Settings. Both show the AI agents' logos, which the introduction's With another agent card also shows through `settings.account.onboarding.agent-logos`, and follow the `gameMcp.watch` stream while they show: the server's state, the endpoint, the setup prompt with the token, the agents that called with the token, also before the Host last started, and an agent that called with an earlier token. [LiveShare](liveshare.md) classifies `gameMcp/watch` as owner-only and never offers the `gameMcp` namespace to share viewers.
+**Setup.** Every user signs in to WASD Engine, in the Desktop app at the end of the introduction, and the server refuses tool calls while the account plugin reports no stored sign-in. It also refuses every tool call while the signed-in account is on Free with its AI usage used up and auto recharge off or at its cap for the month, with the page that upgrades the account to Pro ([Free accounts whose usage is used up](../../packages/gamedev/game-mcp/README.md#free-accounts-whose-usage-is-used-up)). Once a paid plan's AI usage is used up, a failed call of a tool that spends it, ElevenLabs, Nano Banana, the graphics review, or the art references, tells the agent why, asks it to tell the user what more usage would add to their game, and gives the plans page ([Accounts whose usage is used up](../../packages/gamedev/game-mcp/README.md#accounts-whose-usage-is-used-up)). While the account holds a usage reset, both name it before what costs money and give the plans page, where the user uses it ([Usage resets of the account](../../packages/gamedev/game-mcp/README.md#usage-resets-of-the-account)). The same browser plugin offers Set up with another agent in two places: the Desktop introduction's setup step, `settings.account.onboarding.agents`, which comes before the sign-in, and the Other agents section of Settings. Both show the AI agents' logos, which the introduction's With another agent card also shows through `settings.account.onboarding.agent-logos`, and follow the `gameMcp.watch` stream while they show: the server's state, the endpoint, the setup prompt with the token, the agents that called with the token, also before the Host last started, and an agent that called with an earlier token. [LiveShare](liveshare.md) classifies `gameMcp/watch` as owner-only and never offers the `gameMcp` namespace to share viewers.
 
 <a id="agent-feedback"></a>
 ## Agent feedback and MCP usage
@@ -626,7 +628,7 @@ Source: [`packages/gamedev/devlog/src/index.ts`](../../packages/gamedev/devlog/s
 
 ### `ctx.gameAddons` — `GameAddons`
 
-Owner of the add-on catalog, the `game_addons` tool, the `game-addons` system prompt section, the add-on guides' skill provider, the user's add-on switches, and the `gameAddons` Remote.
+Owner of the add-on catalog, the `game_addons` and `game_create_human` tools, the `game-addons` system prompt section, the add-on guides' skill provider, the user's add-on switches, and the `gameAddons` Remote.
 
 ```ts cordis-catalog
 /**
@@ -638,7 +640,7 @@ Owner of the add-on catalog, the `game_addons` tool, the `game-addons` system pr
 allowedEntries(): readonly GameAddon[]
 
 /**
- * The catalog with whether agents may use each add-on and, when the folder holds a Godot project, each add-on's
+ * The catalog with whether agents may use each add-on and, when the folder holds a game project, each add-on's
  * presence there, for the Add-ons dialog.
  * @param directory - absolute folder: the project folder or a folder up to three levels above it.
  * @param signal - cancellation.
@@ -1584,6 +1586,29 @@ Collect the work of the game tools that stopping the Host would interrupt, as th
 
 Source: [`packages/gamedev/game-mcp/src/provider.ts`](../../packages/gamedev/game-mcp/src/provider.ts)
 
+<a id="game-mcpmake-human--serial"></a>
+
+#### `game-mcp/make-human` — serial
+
+Build a rigged MakeHuman model through the host's Blender worker.
+
+```ts cordis-catalog
+/**
+ * Build a rigged MakeHuman model through the host's Blender worker.
+ * @mode serial
+ * @param path - absolute destination GLB in the project.
+ * @param engine - import target.
+ * @param spec - the requested character.
+ * @param exec - the original tool call, including its cancellation and Session.
+ * @returns the exported file and rig details, absent without a Blender provider.
+ */
+'game-mcp/make-human'(path: string, engine: 'godot' | 'unreal', spec: HumanSpec, exec: ToolRunContext): Promise<MakeHumanResult | undefined>
+```
+
+Types: [ToolRunContext](tools.md)
+
+Source: [`packages/gamedev/game-mcp/src/provider.ts`](../../packages/gamedev/game-mcp/src/provider.ts)
+
 <a id="game-mcpproject-created--emit"></a>
 
 #### `game-mcp/project-created` — emit
@@ -1656,6 +1681,27 @@ A connected agent's call of a provider tool finished, after its result was made;
  *   cancelled, and the failure's code and message.
  */
 'game-mcp/tool-result'(result: GameMcpToolResult): void
+```
+
+Source: [`packages/gamedev/game-mcp/src/provider.ts`](../../packages/gamedev/game-mcp/src/provider.ts)
+
+<a id="game-mcpunreal-human--serial"></a>
+
+#### `game-mcp/unreal-human` — serial
+
+Create and assemble a MetaHuman or import a rigged GLB through the project's Unreal editor.
+
+```ts cordis-catalog
+/**
+ * Create and assemble a MetaHuman or import a rigged GLB through the project's Unreal editor.
+ * @mode serial
+ * @param projectDir - absolute Unreal project directory.
+ * @param spec - the requested character.
+ * @param glb - absolute path for import, absent for MetaHuman Creator.
+ * @param signal - cancels the editor operation.
+ * @returns the created assets or reason, absent without an Unreal provider.
+ */
+'game-mcp/unreal-human'(projectDir: string, spec: HumanSpec, glb: string | undefined, signal: AbortSignal): Promise<UnrealHumanResult | undefined>
 ```
 
 Source: [`packages/gamedev/game-mcp/src/provider.ts`](../../packages/gamedev/game-mcp/src/provider.ts)

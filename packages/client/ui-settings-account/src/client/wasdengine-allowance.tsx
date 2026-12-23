@@ -4,18 +4,22 @@
  * the way the website's account page does: the balance row's amount is the whole percent left, and under the row a bar
  * shows the exact share left, with the day the usage refreshes and the credits left, as a share of a month's usage. On
  * Free, which includes no monthly AI usage, the service reports the credits left as a share of the free credits every
- * account gets once, without a refresh day, and the row says they do not refresh. While the account can use auto
- * recharge, a row under the bar has the plans page's auto recharge switch, with the price of each recharge, and while
- * it has a referral link, a row shares it. That price is the only dollar amount shown: usage and credits never are. On
- * the Unlimited tier the amount reads Unlimited, with no bar, and the row says the account has no monthly limit.
- * `AccountSection` renders the parts.
+ * account gets once, without a refresh day, and the row says they do not refresh. While the account holds usage resets,
+ * a row under the bar says how many and what one does, and its button asks whether to use one. While the account can use
+ * auto recharge, a row has the plans page's auto recharge switch, with the price of each recharge, and while it has a
+ * referral link, a row shares it. That price is the only dollar amount shown: usage and credits never are. On the
+ * Unlimited tier the amount reads Unlimited, with no bar, and the row says the account has no monthly limit.
+ * `AccountSection` renders the parts, and the sidebar's AI usage row, the usage reset's dialog, and the out-of-usage tile
+ * share their words.
  */
 import { useCallback, useEffect, useId, useState } from 'react'
 import { Button, Switch, useClipboardCopy } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {
-  AccountAllowance, AccountAutoRecharge, AccountAutoRechargeChange, AccountRechargePrice, AccountReferral,
+  AccountAllowance, AccountAutoRecharge, AccountAutoRechargeChange, AccountRechargePrice, AccountReferral, AccountUsageResets,
 } from '@deepseek-ai/dsh-deepseek-account/types'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { AccountSnapshot } from './AccountSection.tsx'
+import type { WasdengineUsageResetKey } from './locales/wasdengine-usage-reset.ts'
 import css from './wasdengine-allowance.module.css'
 
 type Translate = PropsLocale<'settings.account'>['t']
@@ -41,8 +45,20 @@ export function dollars(cents: number): string {
 }
 
 /** @returns the formatter of whole percents in the page language. */
-function percentFormat(): Intl.NumberFormat {
+export function percentFormat(): Intl.NumberFormat {
   return new Intl.NumberFormat(pageLanguage(), { style: 'percent', maximumFractionDigits: 0 })
+}
+
+/**
+ * The allowance of the signed-in account, as the last balance read reported it; absent while signed out, while the
+ * balance loads, after a failed read, and when the service reports no allowance. The reference stays the same until
+ * another read lands.
+ * @param snapshot - the account stream's snapshot.
+ * @returns the allowance, or undefined.
+ */
+export function signedInAllowance(snapshot: AccountSnapshot): AccountAllowance | undefined {
+  const balance = snapshot.details?.balance
+  return snapshot.view?.status === 'credential-stored' && balance?.status === 'ready' ? balance.allowance : undefined
 }
 
 /**
@@ -74,16 +90,22 @@ function creditsLabel(creditsPercent: number, t: Translate): string {
 }
 
 /**
- * When the usage refreshes, as the day in UTC as the service counts it, or, for a Free account's credits, which the
- * service reports without a refresh time, that they do not refresh. The sidebar's AI usage row shows the same line.
+ * @param refreshesAt - the time the service reports the usage to refresh at.
+ * @returns the month and day in UTC, as the service counts it, in the page language.
+ */
+export function refreshDay(refreshesAt: string): string {
+  return new Intl.DateTimeFormat(pageLanguage(), { month: 'long', day: 'numeric', timeZone: 'UTC' }).format(new Date(refreshesAt))
+}
+
+/**
+ * When the usage refreshes, as {@link refreshDay}, or, for a Free account's credits, which the service reports without
+ * a refresh time, that they do not refresh. The sidebar's AI usage row shows the same line.
  * @param refreshesAt - the reported refresh time, absent when the usage does not refresh.
  * @param t - the account copy.
  * @returns the refresh line.
  */
 export function refreshLabel(refreshesAt: string | undefined, t: Translate): string {
-  if (refreshesAt === undefined) return t('allowanceNoRefresh')
-  const day = new Intl.DateTimeFormat(pageLanguage(), { month: 'long', day: 'numeric', timeZone: 'UTC' })
-  return t('allowanceRefreshes', { date: day.format(new Date(refreshesAt)) })
+  return refreshesAt === undefined ? t('allowanceNoRefresh') : t('allowanceRefreshes', { date: refreshDay(refreshesAt) })
 }
 
 /**
@@ -107,6 +129,73 @@ export function WasdengineAllowanceMeter({ allowance, t }: { allowance: AccountA
       </div>
     </div>
   )
+}
+
+/**
+ * A message that counts the account's usage resets; the account copy has no plural forms, so one reset and more than
+ * one have a message each.
+ * @param held - how many resets the account holds.
+ * @param one - the message for one reset.
+ * @param many - the message for more, with `{count}` in it.
+ * @param t - the account copy.
+ * @param values - the other values that both messages name, formatted.
+ * @returns the message with the count in the page language.
+ */
+export function countedResets(
+  held: number, one: WasdengineUsageResetKey, many: WasdengineUsageResetKey, t: Translate,
+  values: Readonly<Record<string, string>> = {},
+): string {
+  return held === 1 ? t(one, values) : t(many, { ...values, count: new Intl.NumberFormat(pageLanguage()).format(held) })
+}
+
+/**
+ * What a usage reset does for the account: it sets the month's AI usage, or a Free account's credits, back to 100%;
+ * or, while all of it is left, that there is nothing to reset yet.
+ * @param allowance - what the account service reported.
+ * @param usable - whether a reset would change anything now.
+ * @param t - the account copy.
+ * @returns the sentence.
+ */
+export function usageResetNote(allowance: AccountAllowance, usable: boolean, t: Translate): string {
+  const credits = allowance.refreshesAt === undefined
+  const full = percentFormat().format(1)
+  if (usable) return t(credits ? 'usageResetCredits' : 'usageResetMonth', { full })
+  return t(credits ? 'usageResetCreditsFull' : 'usageResetMonthFull', { full })
+}
+
+/** Props of {@link WasdengineUsageResets}. */
+export interface WasdengineUsageResetsProps {
+  /** What the account service reported, with the usage and whether auto recharge is on. */
+  readonly allowance: AccountAllowance
+  /** The usage resets that the allowance carries. */
+  readonly resets: AccountUsageResets
+  /** The account copy. */
+  readonly t: Translate
+  /** Open the dialog that asks whether to use one. */
+  readonly askUsageReset: () => void
+}
+
+/**
+ * The usage resets the account holds: how many, what one does, and the button that asks whether to use one, which is
+ * off while all of the usage is left. Auto recharge charges the card although a reset waits, so the row says that it
+ * uses none while auto recharge is on.
+ * @param props - the reported allowance and its resets, the account copy, and the dialog's opener.
+ * @returns the divider and the row of the usage resets.
+ */
+export function WasdengineUsageResets({ allowance, resets, t, askUsageReset }: WasdengineUsageResetsProps) {
+  return <>
+    <div className={css.divider} />
+    <div className={css.resets}>
+      <div className={css.resetsCopy}>
+        <span>{countedResets(resets.held, 'usageResetTitleOne', 'usageResetTitleMany', t)}</span>
+        <span className={css.note}>{usageResetNote(allowance, resets.usable, t)}</span>
+        {allowance.autoRecharge?.enabled === true && <span className={css.note}>{t('usageResetAutoRecharge')}</span>}
+      </div>
+      <Button variant="outline" size="sm" className={css.resetsAction} disabled={!resets.usable} onClick={askUsageReset}>
+        {t('usageResetUse')}
+      </Button>
+    </div>
+  </>
 }
 
 /** Props of {@link WasdengineAutoRecharge}. */
@@ -185,7 +274,7 @@ export function useAutoRechargeChange(
 }
 
 /** The plans' names, the same in every language. */
-const PLAN_NAMES = {
+export const PLAN_NAMES = {
   pro: 'Pro', max: 'Max', ultra: 'Ultra',
 } as const satisfies Readonly<Record<NonNullable<AccountRechargePrice['samePricePlan']>, string>>
 

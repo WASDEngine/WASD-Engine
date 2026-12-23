@@ -11,7 +11,9 @@ import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-api-remote-access/client'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
-import type { AccountAutoRechargeChange, AccountUpdate, AccountDetails } from '@deepseek-ai/dsh-deepseek-account/types'
+import type {
+  AccountAutoRechargeChange, AccountUpdate, AccountDetails, AccountUsageResetOutcome,
+} from '@deepseek-ai/dsh-deepseek-account/types'
 import type { OnboardingChange } from './onboarding-contract.ts'
 import type { PlatformBridge } from './PlatformOverlay.tsx'
 import { ContactConfig, CONTACT_CONFIG_GLOBAL } from '../contact-config.ts'
@@ -42,6 +44,7 @@ import {
   wasdengineUsageReads,
 } from './wasdengine-sidebar-usage.ts'
 import { wasdengineFirstRunOffer } from './wasdengine-first-run-offer.tsx'
+import { createUsageReset, wasdengineUsageReset } from './wasdengine-usage-reset.tsx'
 import { proOfferLabel, proOfferTerms } from './wasdengine-pro-offer-copy.ts'
 import { DESKTOP_ONBOARDING_NAMESPACE, type OnboardingSettings } from '../onboarding-settings.ts'
 import { DesktopOnboardingController } from './onboarding-state.ts'
@@ -229,6 +232,15 @@ export function apply(ctx: Context): void {
     if (result.value !== null) await refreshAfterReturn(refreshing, refresh)
     return result.value
   }
+  // WASD Engine: use one of the account's usage resets. The balance read then reports the usage, also after a failure,
+  // since the service may have used the reset and only its answer been lost.
+  const resetUsage = async (): Promise<AccountUsageResetOutcome | null> => {
+    try {
+      const result = await ctx.remote.account.resetUsage(client(ctx.locale.getSnapshot().active))
+      if (!result.ok) throw result.error
+      return result.value
+    } finally { await refreshAfterReturn(refreshing, refresh) }
+  }
   const operations: AccountSectionInjected = {
     avatarFailed: (value) => { avatar.failed(value) },
     apiKeyEntry: config.apiKeyEntry,
@@ -296,6 +308,7 @@ export function apply(ctx: Context): void {
       }
     },
     setAutoRecharge,
+    askUsageReset: () => { usageReset.ask() },
     async cancel(id) { const result = await ctx.remote.account.cancelSignIn(id); if (!result.ok) throw new Error('account cancel failed') },
     async hasRunningAccountTasks() {
       const result = await ctx.remote.account.hasRunningAccountTasks()
@@ -308,6 +321,10 @@ export function apply(ctx: Context): void {
       throw result.error
     },
   }
+  // WASD Engine: the dialog that uses a usage reset, which the AI usage rows at the sidebar foot and in Settings and the
+  // out-of-usage tile open.
+  const usageReset = createUsageReset(operations.hooks.account, resetUsage)
+  ctx.remoteAccess.whenAccess('account/watch', () => wasdengineUsageReset(ctx, usageReset))
   if (desktop) {
     const controller = new DesktopOnboardingController(
       ctx.configForms.get<OnboardingSettings>(DESKTOP_ONBOARDING_NAMESPACE),
@@ -376,7 +393,8 @@ export function apply(ctx: Context): void {
   }, WasdengineQuotaHandoff)))
   // WASD Engine: a turn the gateway refused because the account's AI usage is used up ends in the transcript with the
   // out-of-usage tile, in place of Chat's failure row and Failed status. A Free account's Pro offer has the sidebar's
-  // words; the tile's auto recharge button switches it as Settings' switch does.
+  // words; the tile's auto recharge button switches it as Settings' switch does, and its usage reset button opens the
+  // dialog that the AI usage rows open.
   ctx.remoteAccess.whenAccess('account/watch', () => ctx.slots.inject('conversation.chat.turn-failure.row', () => ctx.slots.register({
     name: 'conversation.chat.turn-failure.row', locale: 'settings.account',
     select: owner => owner.code === 'ACCOUNT_QUOTA' ? owner : null,
@@ -385,6 +403,7 @@ export function apply(ctx: Context): void {
       ...nativePlatform === undefined ? {} : { openPlatformPage: platformPageOpener(refreshAccount) },
       refreshAccount,
       setAutoRecharge,
+      askUsageReset: usageReset.ask,
       offerOf: ({ proOffer }, t) => proOffer === undefined ? undefined : {
         label: proOfferLabel(proOffer, t), terms: proOfferTerms(proOffer, t), url: proOffer.url,
       },
@@ -413,7 +432,7 @@ export function apply(ctx: Context): void {
   // WASD Engine: the game servers row, the auto recharge card, the Pro offer, and the AI usage row above the account
   // launcher, and the balance reads that keep them current.
   ctx.remoteAccess.whenAccess('account/watch', () => wasdengineSidebarGameServers(ctx, operations.hooks.account))
-  ctx.remoteAccess.whenAccess('account/watch', () => wasdengineSidebarUsage(ctx, operations.hooks.account))
+  ctx.remoteAccess.whenAccess('account/watch', () => wasdengineSidebarUsage(ctx, operations.hooks.account, usageReset.ask))
   ctx.remoteAccess.whenAccess('account/watch', () => wasdengineSidebarProOffer(ctx, operations.hooks.account))
   ctx.remoteAccess.whenAccess('account/watch', () => wasdengineSidebarRechargeCard(ctx, {
     hooks: { account: operations.hooks.account }, refreshAccount, setAutoRecharge,

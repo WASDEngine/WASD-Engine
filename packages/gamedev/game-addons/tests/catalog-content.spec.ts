@@ -124,6 +124,18 @@ describe('the shipped add-on catalog', () => {
       .toEqual([['mpfb', 'makehuman'], ['universal-animation-library', 'animations'], ['universal-animation-library-2', 'animations']])
   })
 
+  it('keeps the complete human recipe short and ships its implementation through the Blender setup data', async () => {
+    const catalog = await loadCatalog(CATALOG_DIR)
+    const folder = catalog.folder('mpfb')
+    const path = join(folder, GUIDE_FILE)
+    const guide = parseGuide(await readFile(path, 'utf8'), path)
+    expect(guide.body.length).toBeLessThan(2048)
+    expect(guide.body).toContain('m.create(')
+    expect(guide.body).toContain('engine="unreal"')
+    expect(catalog.entries.find(entry => entry.id === 'mpfb')?.blender?.setupData).toContain('portraits')
+    expect(await readdir(join(folder, 'portraits'))).toContain('__init__.py')
+  })
+
   it('lists every entry in the system prompt section within its budget', async () => {
     const catalog = await loadCatalog(CATALOG_DIR)
     const section = sessionPrompt(catalog.entries)

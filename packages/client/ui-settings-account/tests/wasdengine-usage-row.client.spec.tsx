@@ -4,12 +4,14 @@
  * while a balance read reports the allowance, the row shows a gauge of the share left around the AI sparkle, in the
  * account avatar's 24px circle, the percent left, and the day the usage refreshes, or that a Free account's credits do not, or on the
  * Unlimited tier an infinity sign over Unlimited and its words, with no dollar amount, and links the website's account
- * page in a new browsing context; the rail shows the visual alone, named by its tooltip.
+ * page in a new browsing context; the rail shows the visual alone, named by its tooltip. While the account holds usage
+ * resets, a line under the link counts them and has the button that asks to use one, which only says why while there is
+ * nothing to reset; the rail has that button alone.
  * Without an allowance, signed out, loading, or after a failed read, it renders nothing. Every language has its
  * messages.
  */
-import { cleanup, render, screen } from '@testing-library/react'
-import { afterEach, describe, expect, it } from 'vitest'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { AccountAllowance, AccountDetails, AccountView } from '@deepseek-ai/dsh-deepseek-account/types'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
@@ -32,7 +34,12 @@ const signedIn: AccountView = {
 
 function mount(
   balance: AccountDetails['balance'] | undefined,
-  { wide = true, language = 'en', view = signedIn }: { wide?: boolean; language?: keyof typeof branded; view?: AccountView } = {},
+  { wide = true, language = 'en', view = signedIn, askUsageReset = () => {} }: {
+    wide?: boolean
+    language?: keyof typeof branded
+    view?: AccountView
+    askUsageReset?: () => void
+  } = {},
 ) {
   document.documentElement.lang = language === 'zh' ? 'zh-CN' : language
   const snapshot: AccountSnapshot = {
@@ -40,7 +47,7 @@ function mount(
   }
   const globals = {} as GlobalStandardProps
   return render(<WasdengineUsageRow {...globals} wide={wide} useAccount={selector => selector(snapshot)}
-    t={makeTranslate(branded[language])} />).container
+    askUsageReset={askUsageReset} t={makeTranslate(branded[language])} />).container
 }
 
 const allowance = (remainingPercent: number, remainingShare: number): AccountAllowance =>
@@ -108,6 +115,48 @@ describe('WASD Engine AI usage row at the sidebar foot', () => {
     cleanup()
     mount(ready(allowance(0, 0.005)), { language: 'zh' })
     expect(screen.getByRole('link', { name: '剩余 AI 用量：不到 1% · 将于12月1日刷新' })).toBeTruthy()
+  })
+
+  it('counts the usage resets under the link and asks to use one from their button', () => {
+    const askUsageReset = vi.fn()
+    const container = mount(ready({ ...allowance(38, 0.383), usageResets: { held: 2, usable: true } }), { askUsageReset })
+    expect(container.querySelector(`.${css.held}`)?.textContent).toBe('2 usage resets')
+    const use = screen.getByRole('button', { name: 'Use reset' })
+    expect([use.textContent, use.hasAttribute('aria-disabled')]).toEqual(['Use', false])
+    expect(document.getElementById(use.getAttribute('aria-describedby')!)?.textContent).toBe('Set this month\'s AI usage back to 100%.')
+    // The button is beside the link, not in it, so using a reset opens no page.
+    expect(screen.getByRole('link').contains(use)).toBe(false)
+    expect(askUsageReset).not.toHaveBeenCalled()
+    fireEvent.click(use)
+    expect(askUsageReset).toHaveBeenCalledOnce()
+    cleanup()
+    const credits = mount(ready({ remainingPercent: 20, remainingShare: 0.2, plan: 'free', usageResets: { held: 1, usable: true } }))
+    expect(credits.querySelector(`.${css.held}`)?.textContent).toBe('1 usage reset')
+    expect(screen.getByText('Fill your AI credits back up to 100%.')).toBeTruthy()
+  })
+
+  it.each([true, false])('says why there is nothing to reset yet instead of asking: wide %s', async (wide) => {
+    const askUsageReset = vi.fn()
+    mount(ready({ ...allowance(100, 1), usageResets: { held: 1, usable: false } }), { wide, askUsageReset })
+    const use = screen.getByRole('button', { name: 'Use reset' })
+    expect(use.getAttribute('aria-disabled')).toBe('true')
+    fireEvent.click(use)
+    expect(askUsageReset).not.toHaveBeenCalled()
+    expect((await screen.findByRole('tooltip')).textContent)
+      .toBe('You have 100% of this month\'s AI usage left, so there\'s nothing to reset yet.')
+  })
+
+  it('shows the usage resets as their button\'s icon in the rail, and nothing of them while the account holds none', () => {
+    const askUsageReset = vi.fn()
+    const container = mount(ready({ ...allowance(38, 0.383), usageResets: { held: 2, usable: true } }), { wide: false, askUsageReset })
+    expect(container.querySelector(`.${css.held}`)).toBeNull()
+    const use = screen.getByRole('button', { name: 'Use reset' })
+    expect([use.textContent, use.querySelector('[data-icon]')?.getAttribute('width')]).toEqual(['', '18'])
+    fireEvent.click(use)
+    expect(askUsageReset).toHaveBeenCalledOnce()
+    cleanup()
+    mount(ready(allowance(38, 0.383)))
+    expect(screen.queryByRole('button')).toBeNull()
   })
 
   it('renders nothing while signed out, while the balance loads, after a failed read, or without an allowance', () => {

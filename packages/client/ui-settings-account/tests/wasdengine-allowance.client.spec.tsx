@@ -3,11 +3,13 @@
  * WASD Engine's AI usage row (fork-owned drift spec; `wasdengine/FORK.md` lists the fork changes): when the account
  * service reports the allowance, Settings › Account shows the whole percent left in the balance row, a bar of the exact
  * share left, the day it refreshes, or that a Free account's credits do not, and the credits left as a share of a
- * month's usage, and no dollar amount; without it, the row keeps upstream's wallets. While the account can use auto
- * recharge, a row has its switch, which says what each recharge costs before it is pressed, the only amount the page
- * names, while the service reports it, and opens the card page in the browser when a card is needed; while the account
- * has a referral link, a row shares it with a copy button. With the `usageLink` option off, the More row offers Upgrade
- * without View usage. The registered dictionaries carry WASD Engine's own messages in every language.
+ * month's usage, and no dollar amount; without it, the row keeps upstream's wallets. While the account holds usage
+ * resets, a row counts them, says what one does or why there is nothing to reset yet, and asks to use one. While the
+ * account can use auto recharge, a row has its switch, which says what each recharge costs before it is pressed, the
+ * only amount the page names, while the service reports it, and opens the card page in the browser when a card is
+ * needed; while the account has a referral link, a row shares it with a copy button. With the `usageLink` option off,
+ * the More row offers Upgrade without View usage. The registered dictionaries carry WASD Engine's own messages in every
+ * language.
  */
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -23,6 +25,7 @@ import { WASDENGINE_ACCOUNT_MESSAGES } from '../src/client/locales/wasdengine.ts
 import { WASDENGINE_USAGE_TILE_MESSAGES } from '../src/client/locales/wasdengine-usage-tile.ts'
 import { WASDENGINE_RECHARGE_CARD_MESSAGES } from '../src/client/locales/wasdengine-recharge-card.ts'
 import { WASDENGINE_FIRST_RUN_OFFER_MESSAGES } from '../src/client/locales/wasdengine-first-run-offer.ts'
+import { WASDENGINE_USAGE_RESET_MESSAGES } from '../src/client/locales/wasdengine-usage-reset.ts'
 import { WASDENGINE_GAME_SERVERS_MESSAGES } from '../src/client/locales/wasdengine-game-servers.ts'
 import { brandAccountDictionaries, withWasdengineMessages } from '../src/client/wasdengine-copy.ts'
 import css from '../src/client/wasdengine-allowance.module.css'
@@ -138,6 +141,70 @@ describe('WASD Engine AI usage row', () => {
     const container = mount({ status: 'ready', value: [{ currency: 'USD', balance: '2.00' }], bonusWallets: [] })
     expect(screen.getByText('$2.00').textContent).toBeTruthy()
     expect(container.querySelector(`.${css.meter}`)).toBeNull()
+  })
+})
+
+describe('WASD Engine usage resets', () => {
+  const month = 'Set this month\'s AI usage back to 100%.'
+  const autoRecharge = 'Auto recharge won\'t use a reset for you.'
+
+  it('counts the resets under the usage, says what one does, and asks to use one', () => {
+    const askUsageReset = vi.fn()
+    mount(ready({ ...allowance(38, 0.383), usageResets: { held: 2, usable: true } }), 'en', { askUsageReset })
+    expect(screen.getByText('You have 2 usage resets')).toBeTruthy()
+    expect(screen.getByText(month)).toBeTruthy()
+    expect(askUsageReset).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Use reset' }))
+    expect(askUsageReset).toHaveBeenCalledOnce()
+    cleanup()
+    mount(ready({ remainingPercent: 20, remainingShare: 0.2, plan: 'free', usageResets: { held: 1, usable: true } }), 'en', { askUsageReset })
+    expect(screen.getByText('You have 1 usage reset')).toBeTruthy()
+    expect(screen.getByText('Fill your AI credits back up to 100%.')).toBeTruthy()
+  })
+
+  it('turns the button off and says why while all of the usage is left', () => {
+    const askUsageReset = vi.fn()
+    const full = { remainingPercent: 100, remainingShare: 1, usageResets: { held: 1, usable: false } }
+    for (const [reported, reason] of [
+      [{ ...full, refreshesAt }, 'You have 100% of this month\'s AI usage left, so there\'s nothing to reset yet.'],
+      [{ ...full, plan: 'free' }, 'You have 100% of your AI credits left, so there\'s nothing to reset yet.'],
+    ] as const) {
+      mount(ready(reported), 'en', { askUsageReset })
+      expect(screen.getByText(reason)).toBeTruthy()
+      const use = screen.getByRole<HTMLButtonElement>('button', { name: 'Use reset' })
+      expect(use.disabled).toBe(true)
+      fireEvent.click(use)
+      cleanup()
+    }
+    expect(askUsageReset).not.toHaveBeenCalled()
+  })
+
+  it('says that auto recharge uses no reset only while it is on', () => {
+    const recharging = (enabled: boolean) =>
+      ready({ ...allowance(0, 0), usageResets: { held: 1, usable: true }, autoRecharge: { enabled } })
+    mount(recharging(true), 'en', { askUsageReset: vi.fn() })
+    expect(screen.getByText(autoRecharge)).toBeTruthy()
+    cleanup()
+    mount(recharging(false), 'en', { askUsageReset: vi.fn() })
+    expect(screen.getByText(month)).toBeTruthy()
+    expect(screen.queryByText(autoRecharge)).toBeNull()
+  })
+
+  it('formats the count and the percent in the page language, with no amount', () => {
+    const container = mount(ready({ ...allowance(38, 0.383), usageResets: { held: 1200, usable: true } }), 'de', { askUsageReset: vi.fn() })
+    const own = WASDENGINE_USAGE_RESET_MESSAGES.de!
+    expect(screen.getByText(own.usageResetTitleMany.replace('{count}', '1.200'))).toBeTruthy()
+    expect(screen.getByText(/100\s%/u)).toBeTruthy()
+    expect(screen.getByRole('button', { name: own.usageResetUse })).toBeTruthy()
+    expect(container.textContent).not.toMatch(/[$¥]/u)
+  })
+
+  it('shows no row while the account holds none, or where nothing can use one', () => {
+    mount(ready(allowance(38, 0.383)), 'en', { askUsageReset: vi.fn() })
+    expect(screen.queryByRole('button', { name: 'Use reset' })).toBeNull()
+    cleanup()
+    mount(ready({ ...allowance(38, 0.383), usageResets: { held: 1, usable: true } }))
+    expect(screen.queryByText(/usage reset/u)).toBeNull()
   })
 })
 
@@ -389,7 +456,7 @@ describe('WASD Engine account messages', () => {
     expect(withWasdengineMessages({ 'x-test': { balance: 'Balance' } })['x-test'])
       .toEqual({
         balance: 'Balance', ...WASDENGINE_ACCOUNT_MESSAGES.en, ...WASDENGINE_USAGE_TILE_MESSAGES.en,
-        ...WASDENGINE_RECHARGE_CARD_MESSAGES.en, ...WASDENGINE_FIRST_RUN_OFFER_MESSAGES.en,
+        ...WASDENGINE_RECHARGE_CARD_MESSAGES.en, ...WASDENGINE_FIRST_RUN_OFFER_MESSAGES.en, ...WASDENGINE_USAGE_RESET_MESSAGES.en,
         ...WASDENGINE_GAME_SERVERS_MESSAGES.en,
       })
     expect(() => withWasdengineMessages({ en: { allowanceRefreshes: 'Renews {date}' } }))

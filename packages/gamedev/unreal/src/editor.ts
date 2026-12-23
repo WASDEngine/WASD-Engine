@@ -146,8 +146,12 @@ export class UnrealEditor {
    * @param project - the project it edits.
    * @param commands - runs the process.
    * @param limits - the deadlines.
+   * @param extraArgs - additional startup switches required by the first call, empty for an ordinary editor.
    */
-  constructor(readonly project: UnrealProject, private readonly commands: CommandHost, private readonly limits: EditorLimits) {
+  constructor(
+    readonly project: UnrealProject, private readonly commands: CommandHost, private readonly limits: EditorLimits,
+    readonly extraArgs: readonly string[] = [],
+  ) {
     // The caller of `start` hears of a failed start; later calls find it in `failure`.
     this.started.promise.catch(() => {})
   }
@@ -204,7 +208,7 @@ export class UnrealEditor {
     if (this.failure !== undefined) throw this.failure
     const output = { maxBytes: this.commands.outputBytes }
     this.process = this.commands.subprocess.spawn({
-      argv: command.argv(this.connection.port, token),
+      argv: [...command.argv(this.connection.port, token), ...this.extraArgs],
       cwd: this.project.dir,
       stdio: { stdin: 'ignore', stdout: output, stderr: output },
       graceMs: this.commands.graceMs,
@@ -250,11 +254,14 @@ export class UnrealEditor {
    * @param signal - cancellation; the editor finishes code that it received.
    * @param options - `levelChanges: false` for code that changes no actor of the open levels, such as the save of what
    *   other code changed: the editor then skips its look at each actor before and after the code, which marks the levels
-   *   whose actors the code changed as changed.
+   *   whose actors the code changed as changed. `timeoutMs` replaces the ordinary call deadline for a long operation.
    * @returns the value, what the code printed, and the error that ended it.
    */
-  async python(code: string, signal: AbortSignal, options: { readonly levelChanges?: boolean } = {}): Promise<PythonReply> {
-    return PythonResult.parse(await this.ask('eval', { code, ...options }, signal)).value
+  async python(
+    code: string, signal: AbortSignal, options: { readonly levelChanges?: boolean; readonly timeoutMs?: number } = {},
+  ): Promise<PythonReply> {
+    const { timeoutMs, ...fields } = options
+    return PythonResult.parse(await this.ask('eval', { code, ...fields }, signal, timeoutMs)).value
   }
 
   /**
@@ -285,20 +292,20 @@ export class UnrealEditor {
   }
 
   /** Send what may change the project, unless the caller is gone already, and wait for the reply as long as the caller does. */
-  private async ask(type: string, fields: object, signal: AbortSignal): Promise<ResultMessage> {
+  private async ask(type: string, fields: object, signal: AbortSignal, timeoutMs?: number): Promise<ResultMessage> {
     signal.throwIfAborted()
-    return await untilAborted(this.request(type, fields), signal)
+    return await untilAborted(this.request(type, fields, timeoutMs), signal)
   }
 
-  private async request(type: string, fields: object): Promise<ResultMessage> {
+  private async request(type: string, fields: object, timeoutMs = this.limits.callTimeoutMs): Promise<ResultMessage> {
     const id = this.nextId++
     const reply = Promise.withResolvers<ResultMessage | Error>()
     this.replies.set(id, reply)
     if (this.failure === undefined) this.connection?.send({ type, id, ...fields })
     else reply.resolve(this.failure)
     const deadline = setTimeout(() => {
-      this.end(`The Unreal editor did not answer within ${Math.round(this.limits.callTimeoutMs / 1000)} seconds, so WASD Engine ended it. The next call starts it again.`)
-    }, this.limits.callTimeoutMs)
+      this.end(`The Unreal editor did not answer within ${Math.round(timeoutMs / 1000)} seconds, so WASD Engine ended it. The next call starts it again.`)
+    }, timeoutMs)
     try {
       const result = await reply.promise
       if (result instanceof Error) throw result
@@ -388,6 +395,9 @@ interface Desk {
 
 const NO_FILES: FilesOnDisk = { states: new Map(), writtenAt: 0 }
 
+/** Preparation in the project's queue, optionally requesting additional command-line switches for the editor. */
+type BeforeEditor = (signal: AbortSignal) => Promise<void | readonly string[]>
+
 /** Every windowless editor of this app. */
 export class UnrealEditors {
   /** The desks by the real paths of their project files. */
@@ -406,12 +416,13 @@ export class UnrealEditors {
    * @param signal - cancellation; the next call still waits until the editor finished what this one asked of it.
    * @param operation - what to do with the editor.
    * @param before - runs at the call's turn, before the editor starts or is looked at, such as to change the project's own
-   *   file, for which a running editor then starts again; its failure ends the call.
+   *   file, for which a running editor then starts again. It can request extra startup switches, which also require a
+   *   restart if missing. Its failure ends the call.
    * @returns the operation's result.
    * @throws {UnrealError} `UNREAL_EDITOR` when the editor cannot start, or the error of `before` or of the preparation.
    */
   async use<T>(
-    file: string, signal: AbortSignal, operation: (editor: UnrealEditor) => Promise<T>, before?: (signal: AbortSignal) => Promise<void>,
+    file: string, signal: AbortSignal, operation: (editor: UnrealEditor) => Promise<T>, before?: BeforeEditor,
   ): Promise<T> {
     const path = await untilAborted(this.realPath(file), signal)
     const desk = this.desks.get(path) ?? { queue: Promise.resolve(), calls: 0, starting: false, code: NO_FILES, usedAt: 0 }
@@ -483,13 +494,13 @@ export class UnrealEditors {
   /** Run a call whose turn it is; a cancelled one ends once the editor finished what it was asked. */
   private async run<T>(
     desk: Desk, file: string, signal: AbortSignal, operation: (editor: UnrealEditor) => Promise<T>,
-    before: ((signal: AbortSignal) => Promise<void>) | undefined,
+    before: BeforeEditor | undefined,
   ): Promise<T> {
     try {
       signal.throwIfAborted()
       const editor = await this.untilStopped(desk, signal, async (signal) => {
-        await before?.(signal)
-        return await this.open(desk, file, signal)
+        const extraArgs = await before?.(signal)
+        return await this.open(desk, file, signal, extraArgs ?? [])
       })
       try {
         return await operation(editor)
@@ -549,25 +560,34 @@ export class UnrealEditors {
   }
 
   /** The project's running editor, or a new one. */
-  private async open(desk: Desk, file: string, signal: AbortSignal): Promise<UnrealEditor> {
+  private async open(desk: Desk, file: string, signal: AbortSignal, extraArgs: readonly string[]): Promise<UnrealEditor> {
     signal.throwIfAborted()
     const project = await readProject(file)
     const running = await this.upToDate(desk, project, signal)
-    if (running !== undefined) return running
+    if (running !== undefined) {
+      if (extraArgs.every(arg => running.extraArgs.includes(arg))) return running
+      // Restarting solely for a new switch must not discard another tool's unsaved work.
+      const dirty = await running.python('bool(unreal.EditorLoadingAndSavingUtils.get_dirty_map_packages() or unreal.EditorLoadingAndSavingUtils.get_dirty_content_packages())',
+        signal, { levelChanges: false })
+      if (dirty.error !== undefined || dirty.value !== false) {
+        throw new UnrealError('Save the project with unreal_python before restarting its editor with new plugins.', UNREAL_ERROR.editor)
+      }
+      await running.stop()
+    }
     await this.takePlace(desk, signal)
     try {
-      return await this.start(desk, project, signal)
+      return await this.start(desk, project, signal, extraArgs)
     } finally {
       desk.starting = false
     }
   }
 
   /** Get a project ready and start its editor. */
-  private async start(desk: Desk, project: UnrealProject, signal: AbortSignal): Promise<UnrealEditor> {
+  private async start(desk: Desk, project: UnrealProject, signal: AbortSignal, extraArgs: readonly string[]): Promise<UnrealEditor> {
     desk.code = (await editorFiles(project, signal)).code
     const command = await this.options.prepare(project, signal)
     signal.throwIfAborted()
-    const editor = new UnrealEditor(project, this.options.commands, this.options)
+    const editor = new UnrealEditor(project, this.options.commands, this.options, extraArgs)
     desk.editor = editor
     // Cancelling the call that starts the editor leaves no half-started one behind.
     const cancel = (): void => { void editor.stop() }

@@ -195,7 +195,7 @@ function stopLine(set: NonNullable<ImageValue['set']>, made: number, left: reado
   const after = `Stopped after ${String(made)} ${made === 1 ? 'image' : 'images'}: ${stop?.reason ?? 'the image service refused the set.'}`
   const other = `the other ${String(left.length)}`
   if (stop?.usageLimit === true) {
-    return `${after} Pass this on to the user, then make ${other} once they have upgraded their WASD Engine plan or turned on auto recharge: ${listed(left)}`
+    return `${after} Pass this on to the user, then make ${other} once they have more AI usage: ${listed(left)}`
   }
   return `${after} Not made: ${listed(left)}`
 }

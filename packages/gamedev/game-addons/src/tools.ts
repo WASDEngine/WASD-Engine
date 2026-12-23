@@ -94,8 +94,8 @@ export interface GameAddonToolHost {
    * The game project of a call.
    * @param requested - the `project` argument, or undefined for the nearest project.
    * @param exec - the call's execution.
-   * @returns the absolute folder that holds `project.godot`.
-   * @throws when there is no Godot project there.
+   * @returns the absolute game project folder.
+   * @throws when no single project matches.
    */
   project(requested: string | undefined, exec: ToolRunContext): Promise<string>
 }
@@ -129,7 +129,7 @@ export interface GameAddonToolWording {
 
 /** Wording of the Session's own tool, whose agent reads an installed add-on's guide as the skill of its id. */
 export const SESSION_WORDING: GameAddonToolWording = {
-  project: 'Folder containing project.godot, relative to the working directory. Default: the nearest project.godot.',
+  project: 'Folder containing project.godot or one .uproject file (Blender add-ons only for Unreal), relative to the working directory. Defaults to the nearest project.',
   installed: (ids, scripted) => {
     const [id] = ids
     if (ids.length === 1 && id !== undefined) {
@@ -551,7 +551,7 @@ function render(value: ToolValue, wording: GameAddonToolWording): string {
       const removed = value.remove
       if (removed === undefined) return 'Nothing was removed.'
       const moved = removed.backup === undefined || removed.removed.length === 0 ? '' : ` Its files moved to the backup ${removed.backup}: ${removed.removed.join(', ')}.`
-      const lines = [`Removed ${removed.id} and its project.godot entries and notice.${moved}`]
+      const lines = [moved === '' ? `Removed ${removed.id} from the project.` : `Removed ${removed.id} and its project.godot entries and notice.${moved}`]
       if (removed.kept !== undefined) lines.push(`The project changed these project.godot settings of the add-on since its installation, so they keep the project's values: ${removed.kept.join(', ')}.`)
       if (removed.references.length > 0) lines.push(`These files still use it and need changes:\n${removed.references.map(path => `- ${path}`).join('\n')}`)
       return lines.join('\n')

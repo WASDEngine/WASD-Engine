@@ -526,8 +526,7 @@ describe('what a set does when sounds are not made', () => {
       headline('1 of 4', 4, 2),
       HEADER,
       burstRow(1, 'a.wav'),
-      `Stopped after 1 sound: ${LIMIT} Pass this on to the user, then make the other 3 once they have upgraded their WASD Engine plan or turned on auto `
-      + 'recharge: 2 b.wav, 3 c.wav, 4 d.wav.',
+      `Stopped after 1 sound: ${LIMIT} Pass this on to the user, then make the other 3 once they have more AI usage: 2 b.wav, 3 c.wav, 4 d.wav.`,
     ].join('\n'))
     expect(valueOf(result).sounds.map(row => row.status)).toEqual(['made', 'stopped', 'not_started', 'not_started'])
     expect(prompts(current)).toEqual(['a', 'b'])
@@ -540,7 +539,7 @@ describe('what a set does when sounds are not made', () => {
       'No sound effect was made.',
       'Not made (no charge):',
       '1 x.wav: ElevenLabs could not make this audio: The prompt was refused.',
-      `Stopped after 0 sounds: ${LIMIT} Pass this on to the user, then make the other 1 once they have upgraded their WASD Engine plan or turned on auto recharge: 2 y.wav.`,
+      `Stopped after 0 sounds: ${LIMIT} Pass this on to the user, then make the other 1 once they have more AI usage: 2 y.wav.`,
     ].join('\n'))
   })
 

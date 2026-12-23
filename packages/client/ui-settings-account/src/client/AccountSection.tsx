@@ -9,7 +9,9 @@ import { formatBalance } from './formatBalance.ts'
 import { AccountAvatar } from './AccountAvatar.tsx'
 import type { AccountAvatarSnapshot } from './account-avatar.ts'
 import { authorizeUrlWithTheme } from './authorize-url.ts'
-import { allowancePercent, WasdengineAllowanceMeter, WasdengineAutoRecharge, WasdengineReferral } from './wasdengine-allowance.tsx'
+import {
+  allowancePercent, WasdengineAllowanceMeter, WasdengineAutoRecharge, WasdengineReferral, WasdengineUsageResets,
+} from './wasdengine-allowance.tsx'
 import { WasdengineGameServers } from './wasdengine-game-servers.tsx'
 import css from './AccountSection.module.css'
 
@@ -63,6 +65,11 @@ export interface AccountSectionInjected {
    * @returns the outcome, or null when the account is absent or changed.
    */
   setAutoRecharge?: (enabled: boolean) => Promise<AccountAutoRechargeChange | null>
+  /**
+   * WASD Engine: open the dialog that asks whether to use one of the account's usage resets; absent, the AI usage row
+   * offers none.
+   */
+  askUsageReset?: () => void
 
   /** Account stream owned by the Host, observed through a framework hook. */
   hooks: {
@@ -112,7 +119,7 @@ function AttemptActions({ attempt, busy, colorScheme, t, run, cancel }: {
 }
 /** @param props - localized actions, account subscription, and the shared Platform page channel. @returns account settings UI. */
 export function AccountSection({ t, useAccount, useTheme, start, cancel, openPlatformPage, avatarFailed,
-  setAutoRecharge, refreshAccount, usageLink }: AccountSectionProps) {
+  setAutoRecharge, askUsageReset, refreshAccount, usageLink }: AccountSectionProps) {
   const { view: state, details, avatar, failed: streamFailed } = useAccount(value => value)
   const colorScheme = useTheme(snapshot => snapshot.active.colorScheme)
   // The shared host owns the native view; this page holds only its own request,
@@ -216,6 +223,8 @@ export function AccountSection({ t, useAccount, useTheme, start, cancel, openPla
                 : platformLink(t('balanceUnavailable'), css.unavailableLink)}
         </div>
         {allowance !== undefined && <WasdengineAllowanceMeter allowance={allowance} t={t} />}
+        {allowance?.usageResets !== undefined && askUsageReset !== undefined && <WasdengineUsageResets
+          allowance={allowance} resets={allowance.usageResets} t={t} askUsageReset={askUsageReset} />}
         {allowance?.autoRecharge !== undefined && setAutoRecharge !== undefined && <WasdengineAutoRecharge
           recharge={allowance.autoRecharge} t={t} setAutoRecharge={setAutoRecharge} refreshAccount={refreshAccount} />}
         {signedIn && gameServers !== undefined && <WasdengineGameServers

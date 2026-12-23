@@ -24,8 +24,9 @@ import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import * as ToolSkill from '@deepseek-ai/dsh-tool-skill'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import type { GameMcpProvider, GameMcpTool } from '@deepseek-ai/dsh-game-mcp'
 import ToolSetup, { type ToolSetupView } from '@deepseek-ai/dsh-game-tool-setup'
-import ToolRuntime, { type ToolExecutionResult } from '@deepseek-ai/dsh-tools'
+import ToolRuntime, { type ToolExecutionResult, type ToolRunContext } from '@deepseek-ai/dsh-tools'
 import TypertRegistry from '@deepseek-ai/dsh-typert-registry'
 import type { ApprovalRequest } from '@deepseek-ai/dsh-user-approval'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -86,9 +87,11 @@ async function compose(
   const asked: ApprovalRequest[] = []
   ctx.provide('approval', { config: { policy: 'ask' }, overrideOf: () => undefined, request: (request: ApprovalRequest) => { asked.push(request); return Promise.resolve('rejected') } } as never)
   const providers: string[] = []
+  const mcpTools = new Map<string, GameMcpTool>()
   const instructions = new Map<string, string | undefined>()
   ctx.provide('gameMcp', {
-    provide: (provider: { id: string; instructions?: string }) => {
+    provide: (provider: GameMcpProvider) => {
+      for (const tool of provider.tools()) mcpTools.set(tool.name, tool)
       providers.push(provider.id)
       instructions.set(provider.id, provider.instructions)
       return () => { providers.splice(providers.indexOf(provider.id), 1) }
@@ -111,7 +114,7 @@ async function compose(
     whenIdle: () => Promise.resolve(),
   }
   await registerTestAgent(ctx, agent)
-  return { ctx, fiber, project, agent, downloads, imports, config, providers, instructions, asked }
+  return { ctx, fiber, project, agent, downloads, imports, config, providers, mcpTools, instructions, asked }
 }
 
 /** Leave in the store the trees extension as an earlier catalog's version 1.0.0 put it there. */
@@ -203,6 +206,66 @@ describe('game add-ons plugin', () => {
     expect(asked).toEqual([])
   })
 
+  it('installs Blender add-ons for an Unreal game through the Session and MCP, without a Godot import', async () => {
+    const { ctx: context, project, agent, imports, downloads, mcpTools } = await compose()
+    await rm(join(project, 'project.godot'))
+    const game = join(project, 'Coast')
+    await mkdir(game)
+    await writeFile(join(game, 'Coast.uproject'), '{}')
+    await writeFile(join(game, '._Coast.uproject'), '')
+    await writeProject(join(game, 'Example'))
+    // A folder in the Unreal game with the name of a Godot add-on must never be offered or removed.
+    const camera = join(game, 'addons', 'test_camera')
+    await mkdir(camera, { recursive: true })
+    const installed = await call(context, agent, TOOL_NAME, { action: 'install', id: 'test-trees' })
+    expect(installed.isError).toBe(false)
+    expect(text(installed)).toContain(game)
+    expect(await guideNames(context, project, agent)).toEqual(['test-trees'])
+    expect(text(await call(context, agent, 'skill', { name: 'test-trees' }))).toContain('Use it like this.')
+    const view = await context.gameAddons.project(project, signal)
+    expect(view.projectDir).toBe(game)
+    expect(view.addons.find(addon => addon.id === 'test-trees')?.presence?.state).toBe('installed')
+    expect(view.addons.find(addon => addon.id === 'test-camera')?.presence?.state).toBe('absent')
+    expect(text(await call(context, agent, TOOL_NAME, { action: 'list', project: 'Coast' }))).toContain('Test Trees')
+
+    for (const action of ['install', 'remove']) {
+      const denied = await call(context, agent, TOOL_NAME, { action, id: 'test-camera', project: game })
+      expect(denied.isError && denied.error.info).toMatchObject({ name: 'GameAddonError', code: 'GAME_ADDON_PROJECT_NOT_FOUND' })
+      expect(text(denied)).toContain('Unreal projects support only Blender add-ons')
+    }
+    expect(await readdir(camera)).toEqual([])
+    expect(text(await call(context, agent, TOOL_NAME, { action: 'remove', id: 'test-trees' }))).toBe('Removed test-trees from the project.')
+    expect(await guideNames(context, project, agent)).toEqual([])
+
+    const tool = mcpTools.get(TOOL_NAME)!
+    const client = { id: 'agent', title: 'Agent' }
+    const { args } = await tool.prepare!({ action: 'install', id: 'test-trees', project: game }, { signal, client, session: vi.fn(), reveal: vi.fn() })
+    const connected = await tool.definition.execute(args, { signal } as ToolRunContext)
+    expect(connected).toMatchObject({ action: 'install', projectDir: game, install: { imported: false } })
+    expect(await guideNames(context, project, agent)).toEqual(['test-trees'])
+    expect(downloads.requests).toEqual([URLS.trees])
+    expect(imports).toEqual([])
+    expect(await readFile(join(game, 'Coast.uproject'), 'utf8')).toBe('{}')
+    expect(await readdir(game)).not.toContain('project.godot')
+  })
+
+  it('requires a single nearest game before installing a Blender add-on', async () => {
+    const { ctx: context, project, agent, downloads } = await compose()
+    await rm(join(project, 'project.godot'))
+    const install = { action: 'install', id: 'test-trees' }
+    const absent = await call(context, agent, TOOL_NAME, install)
+    expect(absent.isError && absent.error.info).toMatchObject({ name: 'GameAddonError', code: 'GAME_ADDON_PROJECT_NOT_FOUND' })
+    expect(text(absent)).toContain('No project.godot or .uproject file')
+    await writeFile(join(project, 'A.uproject'), '{}')
+    await writeFile(join(project, 'B.uproject'), '{}')
+    const ambiguous = await call(context, agent, TOOL_NAME, { ...install, project })
+    expect(ambiguous.isError && ambiguous.error.info).toMatchObject({ name: 'GameAddonError', code: 'GAME_ADDON_PROJECT_NOT_FOUND' })
+    expect(text(ambiguous)).toContain('Several game projects')
+    expect((await context.gameAddons.project(project, signal)).projectDir).toBeUndefined()
+    expect(downloads.requests).toEqual([])
+    expect(await readdir(project)).not.toContain('.wasdengine')
+  })
+
   it('installs several add-ons in one call with one import of the project, and lists each one\'s guide as a skill', async () => {
     const { ctx: context, project, agent, imports, asked } = await compose()
     const installed = await call(context, agent, TOOL_NAME, { action: 'install', ids: ['test-camera', 'test-rig', 'test-trees'] })
@@ -269,6 +332,7 @@ describe('game add-ons plugin', () => {
     expect(await promptSection(context)).toBeDefined()
     await fiber.dispose()
     expect(context.tools.get(TOOL_NAME)).toBeUndefined()
+    expect(context.tools.get('game_create_human')).toBeUndefined()
     expect(await promptSection(context)).toBeUndefined()
     expect(await guideNames(context, project, agent)).toEqual([])
     expect(providers).toEqual([])
@@ -559,5 +623,139 @@ describe('first play with the shipped lighting add-on', () => {
     await game.ctx.parallel('godot/prepare-project', game.project, signal)
     expect(await readFile(file, 'utf8')).toBe(manual)
     expect(game.imports).toEqual([])
+  })
+})
+
+describe('game_create_human', () => {
+  async function cast(unreal = true, enabled = true) {
+    const catalog = await scratch('cast')
+    const rig = editableCatalogEntries()['test-rig']!
+    let current
+    try {
+      current = await compose(await writeCatalog(catalog.root, { mpfb: { ...rig, id: 'mpfb' } }), undefined, { mpfb: enabled })
+    } catch (error) {
+      await catalog.cleanup()
+      throw error
+    }
+    current.ctx.effect(() => () => catalog.cleanup(), 'cast test catalog')
+    const { ctx: context, agent, project } = current
+    if (unreal) {
+      await rm(join(project, 'project.godot'))
+      await writeFile(join(project, 'Cast.uproject'), '{}')
+    }
+    const build = vi.fn(async (path: string) => {
+      await writeFile(path, 'glTF')
+      return { path, bones: 55, expressions: 15, triangles: 12345, bytes: 4, credit: 'Asset credit' }
+    })
+    context.on('game-mcp/make-human', build)
+    const run = async (args: Record<string, unknown> = {}, signal?: AbortSignal) =>
+      await call(context, agent, 'game_create_human', { name: 'Ari', ...args }, signal)
+    return { ...current, build, run }
+  }
+
+  it('selects Creator for Unreal, supplies a complete character and returns the verified assets without installing Blender add-ons', async () => {
+    const { ctx: context, project, agent, run, build } = await cast(true, false)
+    const reply = { ok: true, character: '/Game/MetaHumans/Ari/Source/Ari', blueprint: '/Game/MetaHumans/Ari/BP_Ari', preset: 'Ada' } as const
+    const create = vi.fn(async () => await Promise.resolve(reply))
+    context.on('game-mcp/unreal-human', create)
+    const result = await run()
+    expect(create).toHaveBeenCalledWith(project, {
+      name: 'Ari', preset: 'lead', quality: 'hero', seed: 1405058614, age: 29, eyes: 'hazel', gender: 'female', hair_color: 'brown', outfit: 'casual',
+    }, undefined, expect.any(AbortSignal))
+    expect(JSON.parse(text(result))).toEqual({ creator: 'metahuman', quality: 'hero', seed: 1405058614, character: reply.character, blueprint: reply.blueprint, preset: 'Ada' })
+    expect(build).not.toHaveBeenCalled()
+    expect(await guideNames(context, project, agent)).toEqual([])
+  })
+
+  it('uses the same project and appearance in a single automatic fallback, saves credit and imports the resulting skeletal mesh', async () => {
+    const { ctx: context, project, run, build } = await cast()
+    const mesh = '/Game/People/Ari/SK_Ari'
+    context.on('game-mcp/unreal-human', async (folder, spec, glb) => {
+      expect(folder).toBe(project)
+      expect(spec).toMatchObject({ name: 'Ari', preset: 'runner', seed: 77, eyes: 'blue', age: 34 })
+      if (!glb) return { ok: false, reason: 'Install Core Data.' }
+      expect(await readFile(glb, 'utf8')).toBe('glTF')
+      return { ok: true, mesh }
+    })
+    const result = await run({ preset: 'runner', age: 34, seed: 77, eyes: 'blue', quality: 'cinematic' })
+    expect(JSON.parse(text(result))).toMatchObject({ creator: 'makehuman', quality: 'hero', fallback: 'Install Core Data.', seed: 77, credit: 'Include the text of Models/People/Ari.glb.credits.txt in game credits.', mesh })
+    expect(await readFile(join(project, 'Models/People/Ari.glb.credits.txt'), 'utf8')).toBe('Asset credit\n')
+    expect(build).toHaveBeenCalledOnce()
+    expect(build).toHaveBeenCalledWith(expect.stringMatching(/Ari\.glb$/u), 'unreal', expect.objectContaining({ preset: 'runner', eyes: 'blue' }), expect.anything())
+    expect((await run()).isError).toBe(true)
+    expect(build).toHaveBeenCalledOnce()
+  })
+
+  it('uses MakeHuman directly for Godot and returns the imported resource path', async () => {
+    const { ctx: context, project, imports, run, build } = await cast(false)
+    const unreal = vi.fn()
+    context.on('game-mcp/unreal-human', unreal)
+    expect(JSON.parse(text(await run()))).toMatchObject({ creator: 'makehuman', path: 'res://Models/People/Ari.glb', bones: 55, expressions: 15 })
+    expect(imports).toEqual([project])
+    expect(unreal).not.toHaveBeenCalled()
+    expect((await run({ creator: 'metahuman' })).isError).toBe(true)
+    expect(build).toHaveBeenCalledOnce()
+  })
+
+  it('requires absolute project folders over MCP, keeps named presets intact, and honors local-only requests', async () => {
+    const { ctx: context, project, mcpTools, build } = await cast()
+    const tool = mcpTools.get('game_create_human')!.definition
+    const exec = { signal } as ToolRunContext
+    for (const path of [undefined, 'relative']) {
+      await expect(tool.execute({ name: 'Ari', ...path === undefined ? {} : { project: path } }, exec)).rejects.toMatchObject({ code: 'INVALID_ARGS' })
+    }
+    const editor = vi.fn(async () => await Promise.resolve({ ok: false, reason: 'Offline' } as const))
+    context.on('game-mcp/unreal-human', editor)
+    await expect(tool.execute({ project, name: 'Ari', metahuman_preset: 'Ada' }, exec)).rejects.toMatchObject({ code: 'GAME_HUMAN_CREATOR_FAILED' })
+    expect(editor).toHaveBeenCalledWith(project, { name: 'Ari', preset: 'lead', seed: 1405058614, quality: 'hero', metahuman_preset: 'Ada' }, undefined, signal)
+    expect(build).not.toHaveBeenCalled()
+    editor.mockClear()
+    const result = await tool.execute({ project, name: 'Ari', creator: 'makehuman' }, exec)
+    expect(result).toMatchObject({ creator: 'makehuman', note: expect.stringContaining('Offline') as string })
+    expect(editor).toHaveBeenCalledOnce()
+    expect(editor).toHaveBeenCalledWith(project, expect.anything(), expect.stringMatching(/Ari\.glb$/u), signal)
+  })
+
+  it('rejects bad names and dimensions, occupied native paths, strict Creator failure and cancellation without substituting another human', async () => {
+    const { ctx: context, run, build } = await cast()
+    const controller = new AbortController()
+    const editor = vi.fn()
+      .mockResolvedValueOnce({ ok: false, reason: 'Already exists', fallback: false })
+      .mockResolvedValueOnce({ ok: false, reason: 'Offline' })
+      .mockImplementationOnce(() => {
+        controller.abort()
+        return Promise.resolve({ ok: false, reason: 'Offline' })
+      })
+    context.on('game-mcp/unreal-human', editor)
+    for (const args of [{ name: '../Escape' }, { name: 'NUL' }, { age: 128 }, { seed: 2147483648 }, { creator: 'makehuman', metahuman_preset: 'Ada' }]) {
+      const result = await run(args)
+      expect(result.isError && result.error.info).toMatchObject({ code: 'INVALID_ARGS' })
+    }
+    expect(editor).not.toHaveBeenCalled()
+    for (const args of [{}, { creator: 'metahuman' }]) {
+      const failed = await run(args)
+      expect(failed.isError && failed.error.info).toMatchObject({ code: 'GAME_HUMAN_CREATOR_FAILED' })
+    }
+    expect((await run({}, controller.signal)).isError).toBe(true)
+    expect(build).not.toHaveBeenCalled()
+  })
+
+  it('varies unnamed seeds across the cast and preserves an existing credits file', async () => {
+    const { run, project } = await cast(false)
+    const folder = join(project, 'Models/People')
+    await mkdir(folder, { recursive: true })
+    const path = join(folder, 'Ari.glb.credits.txt')
+    await writeFile(path, 'Credits in progress')
+    expect(JSON.parse(text(await run()))).toMatchObject({ seed: 1405058614, credit: 'Asset credit' })
+    expect(await readFile(path, 'utf8')).toBe('Credits in progress')
+    expect(JSON.parse(text(await run({ name: 'Rowan' })))).toMatchObject({ seed: 812872263 })
+  })
+
+  it('respects the MakeHuman switch even when the Unreal provider is absent', async () => {
+    const { run, build } = await cast(true, false)
+    const result = await run()
+    expect(result.isError && result.error.info).toMatchObject({ code: 'GAME_ADDON_PERMISSION_DENIED' })
+    expect(text(result)).toContain('MakeHuman is turned off')
+    expect(build).not.toHaveBeenCalled()
   })
 })

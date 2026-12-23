@@ -6,12 +6,13 @@
  * dialog, and, in the Desktop app, the following of its read-only copy links; disposing the plugin withdraws all of them
  * before the Remote.
  */
-import { Context } from '@deepseek-ai/cordis'
+import { Context, Service } from '@deepseek-ai/cordis'
+import type { GameProjectDefaults } from '@deepseek-ai/dsh-api-workspace-controller/types'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
-import { StaticRemoteAccess, TestRemote } from '@deepseek-ai/dsh-client-test-runtime'
+import { RemoteError, StaticRemoteAccess, TestRemote } from '@deepseek-ai/dsh-client-test-runtime'
 import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type { SidebarRightTabDefinition } from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
-import type { TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
+import type { RemoteResult, TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import {
   ContinueButton, ContinueDialog, CopyDialog, type ContinueButtonInjected, type ContinueDialogInjected, type CopyDialogInjected,
@@ -24,8 +25,12 @@ import { DIRECTORY, SESSION, SIGNED_IN, projectStatus } from './support.client.t
 
 const contribution: TypertRemoteContribution = { package: '@deepseek-ai/dsh-project-history', descriptors: [] }
 
-/** The Remote double, accepting the generated `projectHistory` contribution as the Client Remote service would. */
+/**
+ * The Remote double, accepting the generated `projectHistory` contribution as the Client Remote service would, and like
+ * that service giving `ctx.remote.<name>` only to a plugin that injects `remote.<name>`.
+ */
 class MountingRemote extends TestRemote {
+  readonly [Service.tracker] = { associate: 'remote' }
   readonly steps: string[] = []
 
   override $mount(value?: TypertRemoteContribution): Promise<() => Promise<void>> {
@@ -54,7 +59,9 @@ async function bench(allows: (action: string) => boolean = () => true) {
     downloadCopy: vi.fn(async () => ({ ok: true as const, value: { directory: '/games/racer 2', workspaceId: 'workspace-copy' } })),
     restoreBackup: vi.fn(async () => ({ ok: true as const, value: undefined })),
   }
-  const gameProject = { defaults: vi.fn(async () => ({ ok: true as const, value: { directory: '/Users/me/Documents/WASD Engine', required: false } })) }
+  const gameProject = {
+    defaults: vi.fn(async (): Promise<RemoteResult<GameProjectDefaults>> => ({ ok: true, value: { directory: '/Users/me/Documents/WASD Engine', required: false } })),
+  }
   const remote = new MountingRemote(ctx, { projectHistory, gameProject })
   const kinds = new Map<string, SidebarRightTabDefinition>()
   ctx.provide('sidebarRightTabs', {
@@ -83,7 +90,7 @@ async function bench(allows: (action: string) => boolean = () => true) {
   const fiber = ctx.plugin({ inject: [...inject], apply: (child: Context) => mountProjectHistory(child, contribution) })
   await fiber.await()
   const entries = (slot: (typeof SLOTS)[number]) => ctx.slots.entries(slot)
-  return { ctx, fiber, remote, projectHistory, kinds, openTab, create, openWorkspace, entries, locale }
+  return { ctx, fiber, remote, projectHistory, gameProject, kinds, openTab, create, openWorkspace, entries, locale }
 }
 
 function face(value: object | undefined): object {
@@ -93,7 +100,9 @@ function face(value: object | undefined): object {
 
 describe('project history browser plugin', () => {
   it('declares the browser services it needs', () => {
-    expect(inject).toEqual(['remote', 'slots', 'locale', 'remoteAccess', 'sidebarRightTabs', 'sidebarRight', 'workspaces', 'uiWorkspace'])
+    expect(inject).toEqual([
+      'remote', 'remote.gameProject', 'slots', 'locale', 'remoteAccess', 'sidebarRightTabs', 'sidebarRight', 'workspaces', 'uiWorkspace',
+    ])
   })
 
   it('mounts its Remote, registers the History UI, and withdraws it all before the Remote', async () => {
@@ -138,12 +147,25 @@ describe('project history browser plugin', () => {
     button.openContinue()
     expect(dialog.hooks.continue.getSnapshot().open).toBe(true)
     dialog.download('id-racer')
-    await vi.waitFor(() => { expect(f.openWorkspace).toHaveBeenCalledWith('workspace-9') })
+    await vi.waitFor(() => { expect(f.openWorkspace).toHaveBeenCalledWith('workspace-of-/games/racer') })
     expect(f.projectHistory.download).toHaveBeenCalledWith('id-racer', '/Users/me/Documents/WASD Engine')
     expect(dialog.hooks.continue.getSnapshot().open).toBe(false)
     dialog.openHere('id-cube', DIRECTORY)
     await vi.waitFor(() => { expect(f.openWorkspace).toHaveBeenLastCalledWith(`workspace-of-${DIRECTORY}`) })
     expect(f.create).toHaveBeenCalledWith({ path: DIRECTORY })
+  })
+
+  it('tells a Host that names no folder for games from one whose answer failed, and downloads nothing', async () => {
+    const f = await bench()
+    const dialog = face(f.entries('shell.overlay')[0]?.inject?.()) as ContinueDialogInjected
+    const failure = () => dialog.hooks.continue.getSnapshot().failed?.failure
+    f.gameProject.defaults.mockResolvedValueOnce({ ok: true, value: { directory: null, required: false } })
+    dialog.download('id-racer')
+    await vi.waitFor(() => { expect(failure()).toMatchObject({ code: 'projectHistory/no-folder' }) })
+    f.gameProject.defaults.mockResolvedValueOnce({ ok: false, error: new RemoteError('gateway/internal', 'The Host is stopping.', {}) })
+    dialog.download('id-racer')
+    await vi.waitFor(() => { expect(failure()).toMatchObject({ code: 'gateway/internal', message: 'The Host is stopping.' }) })
+    expect(f.projectHistory.download).not.toHaveBeenCalled()
   })
 
   it('follows the Desktop app\'s read-only copy links, opens a copy in the games folder after asking, and stops when withdrawn', async () => {
@@ -163,7 +185,7 @@ describe('project history browser plugin', () => {
     const dialog = face(f.entries('shell.overlay')[1]?.inject?.()) as CopyDialogInjected
     await vi.waitFor(() => { expect(dialog.hooks.copy.getSnapshot().projectId).toBe(project) })
     dialog.open()
-    await vi.waitFor(() => { expect(f.openWorkspace).toHaveBeenCalledWith('workspace-copy') })
+    await vi.waitFor(() => { expect(f.openWorkspace).toHaveBeenCalledWith('workspace-of-/games/racer 2') })
     expect(f.projectHistory.downloadCopy).toHaveBeenCalledWith(project, '/Users/me/Documents/WASD Engine')
     expect(dialog.hooks.copy.getSnapshot().projectId).toBeUndefined()
     expect(listeners.size).toBe(1)
@@ -188,7 +210,7 @@ describe('project history browser plugin', () => {
     await ctx.plugin(SlotRegistry).await()
     ctx.provide('locale', new LocaleRuntime(ctx))
     new StaticRemoteAccess(ctx, () => false)
-    const remote = new MountingRemote(ctx, { projectHistory: {} })
+    const remote = new MountingRemote(ctx, { projectHistory: {}, gameProject: {} })
     for (const name of ['sidebarRightTabs', 'sidebarRight', 'workspaces', 'uiWorkspace']) ctx.provide(name, {} as never)
     const fiber = ctx.plugin({ inject: [...browser.inject], apply: browser.apply })
     await fiber.await()

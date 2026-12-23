@@ -25,6 +25,12 @@ afterEach(cleanup)
 
 const LATEST = { id: brandString<VersionId>('v9'), label: 'Boss fight', createdAt: Date.now() - 60 * 60_000, deviceName: 'Laptop' }
 
+/** Answers without a folder for games, and what a dialog then says: that there is none only when the Host names none. */
+const FOLDER_FAILURES: readonly (readonly [says: string, failure: Outcome<string>, text: string])[] = [
+  ['that there is no folder', { ok: false, code: 'projectHistory/no-folder', message: '' }, en['continue.noFolder']],
+  ['what failed', { ok: false, code: 'failed', message: 'The Host is stopping.' }, 'Something went wrong. The Host is stopping.'],
+]
+
 function game(name: string, overrides: Partial<AccountProjectView> = {}): AccountProjectView {
   return {
     id: brandString<ProjectId>(`id-${name}`), name, bytes: 3 * 1024 * 1024, latest: LATEST, directory: null, deletedAt: null, purgeAt: null,
@@ -37,11 +43,10 @@ describe('Continue a game', () => {
     const dependencies = {
       accountProjects: vi.fn(async (): Promise<Outcome<AccountProjectsView>> => ({ ok: true, value: view })),
       backupSettings: vi.fn(async (): Promise<Outcome<BackupSettingsView>> => ({ ok: true, value: SIGNED_IN })),
-      gamesFolder: vi.fn(async (): Promise<string | undefined> => '/Users/me/Documents/WASD Engine'),
+      gamesFolder: vi.fn(async (): Promise<Outcome<string>> => ({ ok: true, value: '/Users/me/Documents/WASD Engine' })),
       download: vi.fn(async (projectId: string): Promise<Outcome<DownloadedProjectView>> => ({ ok: true, value: { directory: `/games/${projectId}`, workspaceId: brandString<WorkspaceId>('workspace-9') } })),
       restoreBackup: vi.fn(async (): Promise<Outcome<null>> => ({ ok: true, value: null })),
-      workspaceOf: vi.fn(async () => brandString<WorkspaceId>('workspace-1')),
-      openWorkspace: vi.fn(async () => {}),
+      openFolder: vi.fn(async (_directory: string) => {}),
       ...overrides,
     }
     const games = new ContinueGames(dependencies)
@@ -93,8 +98,7 @@ describe('Continue a game', () => {
     const { games, dependencies } = bench({ signedIn: true, projects: [game('Cube', { directory: '/games/cube' })] })
     await openDialog(games)
     await act(async () => { fireEvent.click(await screen.findByRole('button', { name: en['continue.open'] })) })
-    expect(dependencies.workspaceOf).toHaveBeenCalledWith('/games/cube')
-    expect(dependencies.openWorkspace).toHaveBeenCalledWith('workspace-1')
+    expect(dependencies.openFolder).toHaveBeenCalledWith('/games/cube')
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
@@ -103,7 +107,7 @@ describe('Continue a game', () => {
     await openDialog(games)
     await act(async () => { fireEvent.click(await screen.findByRole('button', { name: en['continue.download'] })) })
     expect(dependencies.download).toHaveBeenCalledWith('id-Racer', '/Users/me/Documents/WASD Engine')
-    expect(dependencies.openWorkspace).toHaveBeenCalledWith('workspace-9')
+    expect(dependencies.openFolder).toHaveBeenCalledWith('/games/id-Racer')
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
@@ -113,12 +117,14 @@ describe('Continue a game', () => {
     await openDialog(games)
     await act(async () => { fireEvent.click(await screen.findByRole('button', { name: en['continue.download'] })) })
     expect(within(row('Racer')).getByRole('alert').textContent).toBe(en['continue.noSpace'])
-    cleanup()
-    const noFolder = bench({ signedIn: true, projects: [game('Racer')] }, { gamesFolder: async () => undefined })
-    await openDialog(noFolder.games)
+  })
+
+  it.each(FOLDER_FAILURES)('says %s when it cannot tell where games go, and downloads nothing', async (_says, failure, text) => {
+    const { games, dependencies } = bench({ signedIn: true, projects: [game('Racer')] }, { gamesFolder: async () => failure })
+    await openDialog(games)
     await act(async () => { fireEvent.click(await screen.findByRole('button', { name: en['continue.download'] })) })
-    expect(screen.getByRole('alert').textContent).toBe(en['continue.noFolder'])
-    expect(noFolder.dependencies.download).not.toHaveBeenCalled()
+    expect(within(row('Racer')).getByRole('alert').textContent).toBe(text)
+    expect(dependencies.download).not.toHaveBeenCalled()
   })
 
   it('keeps a download running after the dialog closes and shows it running when the dialog opens again, so it starts once', async () => {
@@ -139,7 +145,7 @@ describe('Continue a game', () => {
     expect(download).toHaveBeenCalledOnce()
 
     await act(async () => { downloaded.resolve({ ok: true, value: { directory: '/games/Racer', workspaceId: brandString<WorkspaceId>('workspace-9') } }) })
-    expect(dependencies.openWorkspace).toHaveBeenCalledWith('workspace-9')
+    expect(dependencies.openFolder).toHaveBeenCalledWith('/games/Racer')
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
@@ -234,9 +240,9 @@ describe('read-only copy dialog', () => {
 
   function copies(downloadCopy: CopyDependencies['downloadCopy'] = async () => ({ ok: true, value: { directory: '/games/Space Frogs', workspaceId: brandString<WorkspaceId>('workspace-copy') } })) {
     const dependencies = {
-      gamesFolder: vi.fn(async (): Promise<string | undefined> => '/Users/me/Documents/WASD Engine'),
+      gamesFolder: vi.fn(async (): Promise<Outcome<string>> => ({ ok: true, value: '/Users/me/Documents/WASD Engine' })),
       downloadCopy: vi.fn(downloadCopy),
-      openWorkspace: vi.fn(async (_workspaceId: string) => {}),
+      openFolder: vi.fn(async (_directory: string) => {}),
       warn: vi.fn(),
     }
     const controller = new CopyLinks(dependencies)
@@ -268,7 +274,7 @@ describe('read-only copy dialog', () => {
     expect(dependencies.downloadCopy).not.toHaveBeenCalled()
 
     await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: en['copy.open'] })) })
-    await vi.waitFor(() => { expect(dependencies.openWorkspace).toHaveBeenCalledWith('workspace-copy') })
+    await vi.waitFor(() => { expect(dependencies.openFolder).toHaveBeenCalledWith('/games/Space Frogs') })
     expect(dependencies.downloadCopy).toHaveBeenCalledWith(FIRST, '/Users/me/Documents/WASD Engine')
     expect(controller.state.getSnapshot()).toEqual({ projectId: SECOND, working: false, failed: undefined })
     await act(async () => { fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: en['confirm.cancel'] })) })
@@ -296,14 +302,14 @@ describe('read-only copy dialog', () => {
     }
   })
 
-  it('says when the Host names no folder for games', async () => {
+  it.each(FOLDER_FAILURES)('says %s when it cannot tell where games go, and downloads nothing', async (_says, failure, text) => {
     const { controller, dependencies, show } = copies()
-    dependencies.gamesFolder.mockResolvedValue(undefined)
+    dependencies.gamesFolder.mockResolvedValue(failure)
     controller.follow(desktopLinks(`wasdengine://playtest/${FIRST}`).links)
     await vi.waitFor(() => { expect(controller.state.getSnapshot().projectId).toBe(FIRST) })
     show()
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: en['copy.open'] })) })
-    await vi.waitFor(() => { expect(screen.getByRole('alert').textContent).toBe(en['continue.noFolder']) })
+    await vi.waitFor(() => { expect(screen.getByRole('alert').textContent).toBe(text) })
     expect(dependencies.downloadCopy).not.toHaveBeenCalled()
   })
 

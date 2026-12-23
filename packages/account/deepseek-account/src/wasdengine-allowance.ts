@@ -1,5 +1,6 @@
 /**
- * WASD Engine's allowance, auto recharge, and referral link (fork-owned; `wasdengine/FORK.md` lists the fork changes).
+ * WASD Engine's allowance, auto recharge, usage resets, and referral link (fork-owned; `wasdengine/FORK.md` lists the
+ * fork changes).
  * The WASD Engine account service reports beside the wallets how much of the plan's monthly AI usage is left and when
  * it refreshes, the credits left as a share of that allowance, the auto recharge switch, whether the account is on the
  * Unlimited tier, the account's plan and whether its AI usage is used up, and the account's referral link, never an
@@ -11,11 +12,13 @@
  * to the plans page that opens its checkout. While the account can subscribe, it also names the next bigger plan, with
  * its price and about how many images or minutes of music its monthly AI usage makes, and the auto recharge switch says
  * what each recharge charges the card, with the plan whose month costs as much, and when auto recharge reached its cap
- * for the usage window. A malformed report is dropped, so it never fails the wallet read.
+ * for the usage window. While the account holds usage resets, it says how many and whether one would change anything
+ * now, and uses one at `use_usage_reset`. A malformed report is dropped, so it never fails the wallet read.
  */
 import { z } from 'zod'
 import type {
   AccountAllowance, AccountAutoRecharge, AccountAutoRechargeChange, AccountProOffer, AccountRechargePrice, AccountReferral,
+  AccountUsageResetOutcome,
 } from './types.ts'
 import { browserUrl, PlatformAuthError } from './protocol.ts'
 
@@ -49,6 +52,9 @@ const nextPlan = z.object({
   plan: paidPlan, monthly_cents: cents, images: count, music_minutes: count,
 }).optional().catch(undefined)
 
+/** The `usage_resets` of an allowance, which the service leaves out while none are held; a malformed one parses as absent. */
+const usageResets = z.object({ held: z.number().int().positive(), usable: z.boolean() }).optional().catch(undefined)
+
 /**
  * The `allowance` of a user summary; a malformed one parses as absent, and so does a malformed optional member except
  * `refreshes_at`, whose absence means the usage does not refresh, so a malformed one drops the whole allowance.
@@ -66,6 +72,7 @@ export const allowance = z.object({
   used_up: z.boolean().optional().catch(undefined),
   pro_offer: proOffer,
   next_plan: nextPlan,
+  usage_resets: usageResets,
 }).optional().catch(undefined)
 
 /**
@@ -122,6 +129,7 @@ export function projectAllowance(left: Exclude<z.infer<typeof allowance>, undefi
       plan: left.next_plan.plan, monthlyCents: left.next_plan.monthly_cents,
       images: left.next_plan.images, musicMinutes: left.next_plan.music_minutes,
     } }),
+    ...(left.usage_resets === undefined ? {} : { usageResets: left.usage_resets }),
   }
 }
 
@@ -173,4 +181,18 @@ export function autoRechargeChange(value: unknown, origin: string, rewriteOrigin
   if (!parsed.success) throw new PlatformAuthError('protocol')
   const { enabled, card_url: cardUrl } = parsed.data
   return cardUrl === null ? { enabled } : { enabled, cardUrl: browserUrl(cardUrl, origin, CARD_PAGE_PATH, rewriteOrigin) }
+}
+
+const usageReset = z.object({ outcome: z.enum(['used', 'full', 'none']) })
+
+/**
+ * Validate the reply of `use_usage_reset`.
+ * @param value - the reply's business payload.
+ * @returns what became of the request.
+ * @throws PlatformAuthError with code `protocol` for a malformed reply.
+ */
+export function usageResetOutcome(value: unknown): AccountUsageResetOutcome {
+  const parsed = usageReset.safeParse(value)
+  if (!parsed.success) throw new PlatformAuthError('protocol')
+  return parsed.data.outcome
 }

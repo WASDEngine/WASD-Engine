@@ -3,6 +3,7 @@
  * and record failures are its subclasses, so a tool result records each one's class and code. A failure of the
  * computer's files, such as a full disk (`ENOSPC`) or a folder without permission (`EACCES`), is none of them: it comes
  * as Node's own error, with its `code` and `syscall`. Each code names what comes next:
+ * - `GAME_HUMAN_CREATOR_FAILED`: the selected creator could not build a rigged character.
  * - `GAME_ADDON_NOT_FOUND`: no catalog add-on has the id; search the catalog for it.
  * - `GAME_ADDON_PERMISSION_DENIED`: the user turned the add-on off in the Add-ons dialog; do the work without it, or
  *   ask the user to turn it on.
@@ -12,7 +13,7 @@
  * - `GAME_ADDON_ALREADY_EXISTS`: a copy of the add-on is in `addons/` without a WASD Engine record, or the project
  *   has a newer version of it than the catalog's; install with `replace`, or keep the copy.
  * - `GAME_ADDON_NOT_INSTALLED`: the project does not have the add-on that a removal names.
- * - `GAME_ADDON_PROJECT_NOT_FOUND`: the folder holds no `project.godot`.
+ * - `GAME_ADDON_PROJECT_NOT_FOUND`: no single project matches, or a Godot add-on needs `project.godot`.
  * - `GAME_ADDON_OUTSIDE_PROJECT`: a folder of the project leads outside it, so nothing changes there.
  * - `GAME_ADDON_NOT_REGULAR_FILE`: a file that the manager edits, such as `project.godot`, is a symbolic link or not a
  *   regular file; replace it with a regular file.
@@ -35,6 +36,7 @@ import { HarnessError } from '@deepseek-ai/dsh-error'
 
 /** Every code of a game add-on failure; the module documentation gives each one's meaning. */
 export const GAME_ADDON_ERROR_CODES = [
+  'GAME_HUMAN_CREATOR_FAILED',
   'GAME_ADDON_NOT_FOUND',
   'GAME_ADDON_PERMISSION_DENIED',
   'GAME_ADDON_CONFLICT',

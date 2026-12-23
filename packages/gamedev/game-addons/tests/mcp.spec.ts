@@ -1,4 +1,5 @@
 /** The add-on tool for agents connected through WASD Engine's MCP server. */
+import { Context } from '@deepseek-ai/cordis'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { loadCatalog } from '../src/catalog.ts'
 import { gameAddonMcpProvider, MCP_DESCRIPTION, MCP_PROVIDER_ID } from '../src/mcp.ts'
@@ -23,7 +24,7 @@ async function host(): Promise<{ host: GameAddonToolHost; catalog: Awaited<Retur
 
 describe('gameAddonMcpProvider', () => {
   it('offers game_addons under the game prefix, requires absolute projects, and needs one for changes', async () => {
-    const provider = gameAddonMcpProvider((await host()).host)
+    const provider = gameAddonMcpProvider((await host()).host, new Context())
     expect(provider.id).toBe(MCP_PROVIDER_ID)
     const [tool] = provider.tools()
     expect(tool?.name).toBe(TOOL_NAME)
@@ -44,7 +45,7 @@ describe('gameAddonMcpProvider', () => {
 
   it('sends connected agents to action search for the catalog, which the server instructions do not repeat', async () => {
     const { host: toolHost } = await host()
-    const provider = gameAddonMcpProvider(toolHost)
+    const provider = gameAddonMcpProvider(toolHost, new Context())
     expect(provider.instructions).toBe(mcpInstructions([{ name: 'test-look', description: 'Make a game look finished.' }]))
     expect(provider.instructions).toContain('wasd_addons.enable')
     // The guides that go with the add-ons are read through the guide action, since connected agents have no skills.
@@ -54,11 +55,11 @@ describe('gameAddonMcpProvider', () => {
   })
 
   it('says what the add-ons add in its line of the server instructions, and asks for the catalog\'s index before a game is planned in the tool\'s description', async () => {
-    const provider = gameAddonMcpProvider((await host()).host)
+    const provider = gameAddonMcpProvider((await host()).host, new Context())
     expect(provider.description).toBe(MCP_DESCRIPTION)
     // The server instructions say in their first step when to read the index and install, so the line names only the jobs.
-    expect(MCP_DESCRIPTION).toBe('Tested Godot add-ons that do common jobs better than new code, from light, effects, and terrain '
-      + 'to characters, AI, cameras, menus, and HUD.')
+    expect(MCP_DESCRIPTION).toBe('Godot add-ons and Blender tools for Godot and Unreal Engine, from rigged humans and terrain '
+      + 'to lighting, AI, cameras, menus, and HUD.')
     // Every provider's description shares the overview's 4,096 characters, so this one grows no longer.
     expect(MCP_DESCRIPTION.length).toBeLessThanOrEqual(141)
     const [tool] = provider.tools()

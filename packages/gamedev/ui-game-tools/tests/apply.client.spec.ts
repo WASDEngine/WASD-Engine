@@ -2,7 +2,8 @@
 /**
  * The browser plugin's registrations: the Plugins page tab and the overlay entry of its notice toast once the plugin
  * manager's Remote exists, its label in the active locale, no Remote call before the tab renders, refreshes on Host
- * changes, and every registration withdrawn with the plugin fiber.
+ * changes, the entry that renders in place of the Settings header's Open configuration file button, and every
+ * registration withdrawn with the plugin fiber.
  */
 import { Context } from '@deepseek-ai/cordis'
 import type {
@@ -12,6 +13,7 @@ import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import { TestRemote, usePinnedBrowserLanguages } from '@deepseek-ai/dsh-client-test-runtime'
 import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
 import { resolveSlotLabel } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { ReactNode } from 'react'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { GameToolsNoticeToast, type GameToolsNoticeToastInjected } from '../src/client/GameToolsNoticeToast.tsx'
 import { apply, inject } from '../src/client/index.ts'
@@ -39,6 +41,7 @@ async function bench() {
     name: 'root',
     children: {
       'plugins.tab': { kind: 'list', scope: 'root' },
+      'settings.action': { kind: 'list', scope: 'root' },
       'shell.overlay': { kind: 'list', scope: 'root' },
     },
   } as never, () => null)
@@ -163,5 +166,21 @@ describe('ui-game-tools browser plugin', () => {
     await new Promise<void>((resolve) => { setTimeout(resolve, 0) })
     expect(b.listPlugins).toHaveBeenCalledOnce()
     expect(() => b.locale.register(NS, 'en', {})).not.toThrow()
+  })
+
+  it('renders nothing in place of the Open configuration file button until its fiber ends', async () => {
+    const b = await bench()
+    b.declare()
+    const Button = () => 'Open configuration file'
+    b.ctx.slots.register({ name: 'settings.action', id: 'open-document', order: 0 }, Button)
+    const rendered = () => b.ctx.slots.entriesOfSlot('settings.action').map(entry => entry.component)
+    expect(rendered()).toEqual([Button])
+    const fiber = b.ctx.plugin({ inject: [...inject], apply })
+    await fiber.await()
+    const [replacement, ...others] = rendered() as (() => ReactNode)[]
+    expect(others).toEqual([])
+    expect(replacement?.()).toBeNull()
+    await fiber.dispose()
+    expect(rendered()).toEqual([Button])
   })
 })

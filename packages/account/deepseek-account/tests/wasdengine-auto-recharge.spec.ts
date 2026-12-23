@@ -1,7 +1,8 @@
 /**
- * WASD Engine's auto recharge switch over the real Host HTTP path (fork-owned drift spec; `wasdengine/FORK.md` lists
- * the fork changes): the account service exports it on the `account` Remote, posts `{ enabled }` with the stored grant
- * and the call's client identity, returns the validated outcome, and treats a rejected grant as every account call does.
+ * WASD Engine's changes of the account over the real Host HTTP path (fork-owned drift spec; `wasdengine/FORK.md` lists
+ * the fork changes): the account service exports the auto recharge switch and the use of a usage reset on the `account`
+ * Remote, posts `{ enabled }` or nothing with the stored grant and the call's client identity, returns the validated
+ * outcome, and treats a rejected grant as every account call does.
  */
 import { afterEach, expect, it, vi } from 'vitest'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -20,6 +21,12 @@ const cleanups: Array<() => Promise<unknown>> = []
 afterEach(async () => { while (cleanups.length) await cleanups.pop()!() })
 
 const client: AccountClientMetadata = { version: '1.2.3', locale: 'en-US', timezoneOffsetSeconds: 28_800 }
+
+/** Each change, with the path it posts to and the call that makes it. */
+const CHANGES = [
+  ['setAutoRecharge', '/api/v0/users/set_auto_recharge', (account: DeepSeekAccount) => account.setAutoRecharge(true, client)],
+  ['resetUsage', '/api/v0/users/use_usage_reset', (account: DeepSeekAccount) => account.resetUsage(client)],
+] as const
 
 interface Recorded {
   readonly method: string | undefined
@@ -51,7 +58,7 @@ async function fixture() {
     requests.push({ method: req.method, url: req.url, token: req.headers['x-dsh-auth-token'] as string | undefined,
       version: req.headers['x-client-version'] as string | undefined, body: await requestBody(req) })
     res.setHeader('content-type', 'application/json')
-    if (req.url !== '/api/v0/users/set_auto_recharge') { res.writeHead(404).end('{}'); return }
+    if (!CHANGES.some(([, path]) => path === req.url)) { res.writeHead(404).end('{}'); return }
     const answer = reply(origin)
     res.writeHead(answer.status).end(JSON.stringify(answer.body))
   }
@@ -81,9 +88,13 @@ async function fixture() {
   }
 }
 
-it('exports the switch on the account Remote', async () => {
+/** @param data - the business payload. @returns the service's reply that carries it. */
+const success = (data: unknown) => ({ status: 200, body: { code: 0, msg: '', data: { biz_code: 0, biz_msg: '', biz_data: data } } })
+
+it.each(CHANGES)('exports %s on the account Remote', async (name) => {
   const f = await fixture()
-  const method = remoteMethods(f.account).find(entry => (entry.exportName ?? entry.method) === 'setAutoRecharge')
+  const method = remoteMethods(f.account).find(entry => (entry.exportName ?? entry.method) === name)
+  expect(method).toBeDefined()
   expect(method?.mode).not.toBe('stream')
   expect(f.account.typertRemote.namespace).toBe('account')
 })
@@ -93,29 +104,44 @@ it('posts the switch with the grant and the client identity, and returns the car
   await expect(f.account.setAutoRecharge(true, client))
     .resolves.toEqual({ enabled: false, cardUrl: `${f.origin}/billing/checkout?session_id=cs_test_1` })
   expect(f.requests).toEqual([{ method: 'POST', url: '/api/v0/users/set_auto_recharge', token: 'account-token', version: '1.2.3', body: '{"enabled":true}' }])
-  f.reply(() => ({ status: 200, body: { code: 0, msg: '', data: { biz_code: 0, biz_msg: '', biz_data: { enabled: false, card_url: null } } } }))
+  f.reply(() => success({ enabled: false, card_url: null }))
   await expect(f.account.setAutoRecharge(false, client)).resolves.toEqual({ enabled: false })
   expect(f.requests.at(-1)?.body).toBe('{"enabled":false}')
 })
 
-it('throws a business failure and keeps the sign-in', async () => {
+it('posts the use of a usage reset with the grant and the client identity, and returns what became of it', async () => {
+  const f = await fixture()
+  for (const outcome of ['used', 'full', 'none']) {
+    f.reply(() => success({ outcome }))
+    await expect(f.account.resetUsage(client)).resolves.toBe(outcome)
+  }
+  expect(f.requests).toHaveLength(3)
+  expect(f.requests[0]).toEqual({ method: 'POST', url: '/api/v0/users/use_usage_reset', token: 'account-token', version: '1.2.3', body: '{}' })
+  for (const malformed of [{ outcome: 'later' }, {}, null]) {
+    f.reply(() => success(malformed))
+    await expect(f.account.resetUsage(client), JSON.stringify(malformed)).rejects.toMatchObject({ code: 'protocol' })
+  }
+})
+
+it.each(CHANGES)('throws a business failure of %s and keeps the sign-in', async (_name, _path, change) => {
   const f = await fixture()
   const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
   f.reply(() => ({ status: 200, body: { code: 0, msg: '', data: { biz_code: 50300, biz_msg: 'Billing is not available right now.', biz_data: null } } }))
-  await expect(f.account.setAutoRecharge(true, client)).rejects.toMatchObject({ code: 'protocol' })
+  await expect(change(f.account)).rejects.toMatchObject({ code: 'protocol' })
   expect(await f.ctx.credentials.readRecord(f.key)).toBeDefined()
   expect(JSON.stringify(error.mock.calls)).not.toContain('Billing is not available')
   error.mockRestore()
 })
 
-it('returns null and removes a grant the service rejects, and sends nothing while signed out', async () => {
+it.each(CHANGES)('returns null from %s and removes a grant the service rejects, and sends nothing while signed out', async (_name, path, change) => {
   const f = await fixture()
   const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
   f.reply(() => ({ status: 401, body: { code: 40003, msg: 'Authentication failed. Sign in again.', data: null } }))
-  await expect(f.account.setAutoRecharge(true, client)).resolves.toBeNull()
+  await expect(change(f.account)).resolves.toBeNull()
   expect(await f.ctx.credentials.readRecord(f.key)).toBeUndefined()
+  expect(f.requests.at(-1)?.url).toBe(path)
   const sent = f.requests.length
-  await expect(f.account.setAutoRecharge(true, client)).resolves.toBeNull()
+  await expect(change(f.account)).resolves.toBeNull()
   expect(f.requests).toHaveLength(sent)
   error.mockRestore()
 })

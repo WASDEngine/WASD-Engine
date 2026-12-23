@@ -144,7 +144,7 @@ export interface McpCallResult {
   readonly confirmation?: GameMcpConfirmation
   /**
    * The refusal to put to the user in place of this failed call, whose Free account has used up its AI usage: the page
-   * that upgrades the account to Pro (`free-plan.ts`).
+   * where they get the tools back (`free-plan.ts`).
    */
   readonly usageOffer?: UsageOffer
 }

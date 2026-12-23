@@ -23,7 +23,7 @@ CROWD_BAKED res://characters/walker.glb: 2649 vertices in 4 surfaces, clips Idle
 
 - A humanoid that was retargeted for `universal-animation-library` and has no clips of its own gets that library's: name them without `ual/`. For the clips of `universal-animation-library-2`, such as `Zombie_Walk_Fwd`, bake a scene whose AnimationPlayer holds the `ual2` library, as that guide shows. Without `--clips` every clip is baked, which for that library is far too many: name the two or three the crowd needs.
 - Bake clips that loop: a member plays its clip round and round.
-- The file grows with vertices times frames, 16 bytes each before compression. Keep a crowd model under about 3,000 vertices (in Blender, a Decimate modifier above the Armature modifier; an `mpfb` human with `detail="low"` needs it too) and `--fps` at 10 to 15; frames in between are blended.
+- The file grows with vertices times frames, 16 bytes each before compression. Keep a crowd model under about 3,000 vertices (in Blender, a Decimate modifier above the Armature modifier; an `mpfb` human with `quality="crowd"` needs it too) and `--fps` at 10 to 15; frames in between are blended.
 - Each surface keeps its material's color, texture, roughness, and metal; see-through materials are cut out at 40% cover.
 
 `CROWD_FAILED` says what is missing. From code, `WasdCrowdBaker.bake(model, ["moves/Walk"], 12.0)` returns the same `WasdCrowdData` for a model instance, in the scene tree or not, in a tenth of a second for a model this size, so a game may also bake while a level loads. Free an instance that was made only for the bake:

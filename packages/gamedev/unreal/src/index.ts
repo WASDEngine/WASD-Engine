@@ -25,6 +25,7 @@ import { checkStart, defaultPackageFolder, packageGame, prepareProject } from '.
 import { editorTools } from './editor-tools.ts'
 import { UnrealEditors } from './editor.ts'
 import { gameTools, type UnrealHost } from './game-tools.ts'
+import { unrealHuman } from './human.ts'
 import { UnrealInstallation, type UnrealStatus } from './installation.ts'
 import { checkPictureSize, checkPluginPath, editorArgv, gameLaunch, unrealEnv } from './launch.ts'
 import { unrealMcpProvider } from './mcp.ts'
@@ -72,6 +73,8 @@ export interface Config {
   stopGraceMs: number
   /** Deadline of one call of the editor's tools, in milliseconds. */
   callTimeoutMs: number
+  /** Deadline for MetaHuman Creator to generate, rig, and assemble a character, in milliseconds. */
+  humanTimeoutMs: number
   /** How long an unused windowless editor stays, in milliseconds. */
   editorIdleMs: number
   /** Most windowless editors at once; each takes several GB of memory. */
@@ -114,6 +117,7 @@ export const Config: z<Partial<Config> & Pick<Config, 'dataRoot'>, Config> = z.o
   startTimeoutMs: z.natural().min(MINUTE).max(MAX_TIMER_DELAY_MS).default(20 * MINUTE),
   stopGraceMs: z.natural().min(1000).max(MAX_TIMER_DELAY_MS).default(3000),
   callTimeoutMs: z.natural().min(1000).max(MAX_TIMER_DELAY_MS).default(10 * MINUTE),
+  humanTimeoutMs: z.natural().min(1000).max(MAX_TIMER_DELAY_MS).default(45 * MINUTE),
   editorIdleMs: z.natural().min(1000).max(MAX_TIMER_DELAY_MS).default(10 * MINUTE),
   maxEditors: z.natural().min(1).default(2),
   buildTimeoutMs: z.natural().min(MINUTE).max(MAX_TIMER_DELAY_MS).default(60 * MINUTE),
@@ -278,7 +282,9 @@ export function apply(ctx: Context, config: Config): void {
     // A plugin that stops registers nothing more.
     if (ctx.fiber.state === FiberState.UNLOADING || offered() === (withdraw !== undefined)) return
     withdraw?.()
-    withdraw = offered() ? offerTools(ctx, host, () => installation.view(), version) : undefined
+    withdraw = offered()
+      ? offerTools(ctx, host, () => installation.view(), version, fileURLToPath(plugin), config.humanTimeoutMs)
+      : undefined
   }
   ctx.on('game-engines/changed', offer)
   ctx.effect(() => {
@@ -288,8 +294,11 @@ export function apply(ctx: Context, config: Config): void {
 }
 
 /** Give the Session's agent and connected agents the tools and their guide; the result withdraws them. */
-function offerTools(ctx: Context, host: UnrealHost, status: () => Promise<UnrealStatus>, version: string): () => void {
+function offerTools(
+  ctx: Context, host: UnrealHost, status: () => Promise<UnrealStatus>, version: string, plugin: string, humanTimeoutMs: number,
+): () => void {
   const surface = sessionPictures(ctx)
+  const unhuman = ctx.on('game-mcp/unreal-human', (project, spec, glb, signal) => unrealHuman(host, plugin, humanTimeoutMs, project, spec, glb, signal))
   const tools = [...gameTools(host, surface), ...editorTools(host, surface)].map(definition => ctx.tools.register(definition))
   const unguide = ctx.systemPrompt.section({ name: 'unreal', order: ctx.systemPrompt.getSectionOrder('TOOL_COMPUTER_USE'), text: unrealPrompt(version) })
   const connected = ctx.inject(['gameMcp'], (inner) => {
@@ -297,6 +306,7 @@ function offerTools(ctx: Context, host: UnrealHost, status: () => Promise<Unreal
   })
   return () => {
     void connected.dispose()
+    unhuman()
     unguide()
     for (const dispose of tools) dispose()
   }

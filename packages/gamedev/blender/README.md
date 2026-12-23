@@ -200,6 +200,8 @@ After rendering, `render_preview` restores the scene's camera, world, render set
 
 Each call keeps its results in `script-runs/<time>-<6 hex digits>/` under `dataRoot`: `summary.json`, the call's report, and one folder per run, `<n>` or `<n>-<name>`, with `output.log`, the run's standard output and standard error together up to `scriptLogBytes`, and `files/`, whose path the run finds in the `WASD_OUTPUT_DIR` environment variable for the files it writes. Each run also gets a `blender-user` folder as its `BLENDER_USER_RESOURCES` and a `tmp` folder as its `TMPDIR`, `TEMP`, and `TMP`, which holds the temporary files of Blender and of Python's `tempfile`; both go when the run ends, also when it was stopped, and one that cannot be deleted then goes with the call's folder. The result says for each run how it ended, `finished`, `failed`, `timed-out`, or `not-started`, with its exit code or signal, its last output line, and up to 5 of its files; for a single run it names up to 50 files and quotes the last 6,000 characters of its output. The result is an error result when no run finished.
 
+The `game-mcp/make-human` handler runs [the MakeHuman driver](py/wasd_make_human.py) in this queue for `game_create_human`. It leaves the current Blender scene intact, checks the export report and publishes the rigged GLB without replacing an existing file. The `cinematic` request uses the MakeHuman `hero` budget.
+
 <a id="model-builds"></a>
 ### Model builds
 
@@ -359,7 +361,7 @@ After the server connects, the MCP client adds the instructions from [`src/instr
 ##### Blender server instructions
 
 ```markdown
-Blender runs headless: no window, viewport, or screenshot. Paths are absolute. Put .glb files in the game project, under the folder that holds project.godot, and scripts and .blend files in a folder with an empty .gdignore file, such as assets/blend/, so Godot imports only the .glb files.
+Blender runs headless: no window, viewport, or screenshot. Paths are absolute. Godot imports .glb files under project.godot. Keep scripts and .blend files in a folder with an empty .gdignore. For Unreal, import the .glb from outside Content with unreal_python.
 
 Make models with build_models:
 1. Write one Python script for each model, starting with `from wasd_model import *`. A script makes shapes, gives them materials, sets parts and empties, and ends. It does not unwrap, bake, export, save, or render.
@@ -368,7 +370,7 @@ Make models with build_models:
 4. Review the batch's sheet with graphics_review three times, fixing what each lists first and rebuilding those models.
 Give each model the parts, empties, and size its line in the plan names; name a difference in your reply, not in the plan. Do not build a model step by step with execute_python or write your own helper library, bake, or render code.
 
-Script rules: meters; -Y is the front (+Z in Godot), +Z is up, the ground is z=0; colors are linear (r, g, b) from 0 to 1 or '#rrggbb'; at is a shape's center, or the origin of a profile or outline; rot is degrees about X, Y, Z. A where function gets N x 3 arrays of positions in the model and of normals. Join the shapes that move together into one part, name it for the game, and set its pivot with part(): a prop's base, a leg's joint, a lid's hinge. Godot animates a model by rotating its named parts, so build a creature from parts that overlap at the joints, not a skeleton; realistic people come from the mpfb add-on in a session, with clips from universal-animation-library. empty() marks a point the game needs. A name ending in -colonly becomes only a collision shape in Godot; -col adds one. Faces of two shapes in one plane flicker and bake black: sink one into the other. Give name= to each material the game looks up; the others share one, named after the model. The import gives bpy, math, and np too. Scripts can import a shared style.py from their folder; options() changes only what it names.
+Script rules: meters; -Y is the front (+Z in Godot), +Z is up, the ground is z=0; colors are linear (r, g, b) from 0 to 1 or '#rrggbb'; at is a shape's center, or the origin of a profile or outline; rot is degrees about X, Y, Z. A where function gets N x 3 arrays of positions in the model and of normals. Join the shapes that move together into one part, name it for the game, and set its pivot with part(): a prop's base, a leg's joint, a lid's hinge. Overlap creature parts at joints so Godot can rotate them. For realistic people, install mpfb and use wasd_mpfb.create in execute_python for a rigged Godot or Unreal character. empty() marks a point the game needs. A name ending in -colonly becomes only a collision shape in Godot; -col adds one. Faces of two shapes in one plane flicker and bake black: sink one into the other. Give name= to each material the game looks up; the others share one, named after the model. The import gives bpy, math, and np too. Scripts can import a shared style.py from their folder; options() changes only what it names.
 
 wasd_model (shapes take mat=material):
 - box(name, size, at, rot, bevel=None) cylinder(name, r, h, at, rot, r2=None, sides=16) sphere(name, r or (rx, ry, rz), at, rot, sides=16) rock(name, size, at, rot, seed): a rough stone.

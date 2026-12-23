@@ -186,7 +186,7 @@ function GameRow({ project, now, working, failure, openHere, download, restore, 
           </span>
           {summary !== undefined && <span className={css.gameMeta} title={summary}>{summary}</span>}
           {project.deletedAt !== null && project.purgeAt !== null && (
-            <span className={css.gameMeta}>{t('continue.deleted', { date: dateText(project.purgeAt, t) })}</span>
+            <span className={css.gameDeadline}>{t('continue.deleted', { date: dateText(project.purgeAt, t) })}</span>
           )}
         </div>
         {action}

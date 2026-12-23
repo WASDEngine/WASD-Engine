@@ -10,7 +10,7 @@ it('keeps the source of the Unreal Engine plugin outside app.asar, in the folder
   expect(UNREAL_PLUGIN_ASAR_UNPACK).toBe('**/node_modules/@deepseek-ai/dsh-unreal/plugin/**/*')
   const unreal = JSON.parse(await readFile(new URL('../../../packages/gamedev/unreal/package.json', import.meta.url), 'utf8')) as { name: string; files: string[] }
   expect(unreal.name).toBe('@deepseek-ai/dsh-unreal')
-  expect(unreal.files).toEqual(expect.arrayContaining(['plugin/*.uplugin', 'plugin/Source']))
+  expect(unreal.files).toEqual(expect.arrayContaining(['plugin/*.uplugin', 'plugin/Content/Python/*.py', 'plugin/Source']))
   const { default: createReleaseConfig } = await import('../electron-builder.config.mjs')
   for (const target of [
     { DSH_DESKTOP_TARGET_PLATFORM: 'darwin', DSH_DESKTOP_TARGET_ARCH: 'arm64' },

@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-See and switch the agent's game tools where plugins are listed. The Plugins page, which Settings › Plugins opens, has a Game tools tab that lists ambientCG, Blender, ElevenLabs, the game add-ons, Nano Banana, and Poly Haven with their logos and whether each one runs, with a switch for each tool, which turns it off or on in the profile. Godot is absent: Settings › General switches the game engines. The tab does not show whether a tool's application is installed; the tools' results report setup problems. Settings › General also gets the switch for tool usage reports.
+See and switch the agent's game tools where plugins are listed. The Plugins page, which Settings › Plugins opens, has a Game tools tab that lists ambientCG, Blender, ElevenLabs, the game add-ons, Nano Banana, and Poly Haven with their logos, whether each one runs, and a switch that turns it off or on in the profile. Godot is absent: Settings › General switches the game engines. The tab does not show whether a tool's application is installed; the tools' results report setup problems. Settings › General gets the tool usage reports switch, and Settings loses its **Open configuration file** button.
 
 ## Table of Contents
 
@@ -36,7 +36,7 @@ The fork patch file [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasdeng
   name: '@deepseek-ai/dsh-client-ui-game-tools'
 ```
 
-The row takes no configuration, and its Host half does nothing: the row exists so that the Host serves the browser half. The browser half needs the `pluginInventory` Remote. Its tab registers once the `pluginManager` Remote exists and appears on the page of [`ui-plugin-manager`](../../client/ui-plugin-manager/README.md). A profile patch entry `- id: ui-game-tools` with `disabled: true` removes the tab and leaves the tools running.
+The row takes no configuration, and its Host half does nothing: the row exists so that the Host serves the browser half. The browser half needs the `pluginInventory` Remote. Its tab registers once the `pluginManager` Remote exists and appears on the page of [`ui-plugin-manager`](../../client/ui-plugin-manager/README.md). A profile patch entry `- id: ui-game-tools` with `disabled: true` removes the tab and the usage reports switch, brings back the [**Open configuration file** button](#settings-header), and leaves the tools running.
 
 ### Reading a card
 
@@ -49,6 +49,11 @@ On the Plugins page tab, each tool that the profile mounts has a switch while th
 ### Usage reports
 
 Settings › General shows **Send tool usage reports** while the Host serves the `agent-feedback` row of [`@deepseek-ai/dsh-agent-feedback`](../agent-feedback/README.md), right after the Session log upload row. Its switch shows the row's `usageReports` as the Host accepted it and writes the change through the shared settings form, which applies it while the app runs: off, agents' tool calls count nothing and no usage report is sent, while `feedback_send` stays. The switch is disabled while a write runs, before the form has read the setting, and for a client that may not change settings; a toast says whether the change was saved, and a refused or failed write leaves the switch at the accepted value.
+
+<a id="settings-header"></a>
+### Settings header
+
+The header of Settings has no button besides Close. The package leaves out the **Open configuration file** button of [`ui-settings-general`](../../client/ui-settings-general/README.md), which opens the profile's `cordis.patch.yml` in a text editor on the computer that runs the app. The file stays in the profile's folder, and an edit made there by hand still applies.
 
 ### Reading again and failures
 
@@ -64,12 +69,12 @@ The tab reads each time it mounts, and again after each switch change, each chan
 
 The package adds its tab through the extension point of the Plugins page, without changing the page. In a scope that waits for `remote.pluginManager`, its browser plugin registers the tab into `plugins.tab` with id `game-tools` and order −10, after Installed and before Discover, together with the `shell.overlay` entry `game-tools.toast`, which shows the switch toasts outside the tab. Every registration uses `ctx.slots.inject()`, so it follows late slot declaration and teardown; the package imports only types from other plugins.
 
-In a scope that waits for `configForms`, the plugin also registers the usage reports switch into `settings.general.item` with id `agent-feedback.usage-reports` and order 91 for as long as `configForms.whileServed(['agent-feedback'])` holds, and its `shell.overlay` toast `agent-feedback.usage-reports.toast`. No Remote call runs while the plugin activates. The tab's controller reads `pluginInventory.list()` for `managementAvailable` and then `pluginManager.listPlugins()`, whose rows carry either a `patchId` or a `readOnlyReason`. It keeps the tab state in a snapshot store, which the tab and the toast read, numbers its reads so that only the newest answer lands, and turns each `ChangeResult` of a switch into a notice; a write that applies leaves another tool's notice in place. The tab picks the tools by package name from `GAME_TOOL_MODULES`, which the web-app overlay drift spec compares with the overlay's tool rows.
+In a scope that waits for `configForms`, the plugin also registers the usage reports switch into `settings.general.item` with id `agent-feedback.usage-reports` and order 91 for as long as `configForms.whileServed(['agent-feedback'])` holds, and its `shell.overlay` toast `agent-feedback.usage-reports.toast`. `ui-settings-general` registers its Open configuration file button in `settings.action` with id `open-document` and has no setting that removes it, so the plugin registers a component that renders nothing there, with the same id and priority −1; of two entries with one id, the slot renders the one with the lower priority. No Remote call runs while the plugin activates. The tab's controller reads `pluginInventory.list()` for `managementAvailable` and then `pluginManager.listPlugins()`, whose rows carry either a `patchId` or a `readOnlyReason`. It keeps the tab state in a snapshot store, which the tab and the toast read, numbers its reads so that only the newest answer lands, and turns each `ChangeResult` of a switch into a notice; a write that applies leaves another tool's notice in place. The tab picks the tools by package name from `GAME_TOOL_MODULES`, which the web-app overlay drift spec compares with the overlay's tool rows.
 
 | File | Role |
 |---|---|
 | [`src/index.ts`](src/index.ts) | Empty Host `apply` of the Loader row |
-| [`src/client/index.ts`](src/client/index.ts) | Dictionaries, the tab registration, and the toast registration |
+| [`src/client/index.ts`](src/client/index.ts) | Dictionaries, the registrations of the tab, the toasts, and the usage reports switch, and the entry in place of the Open configuration file button |
 | [`src/client/tools.ts`](src/client/tools.ts) | `GAME_TOOL_MODULES`, the entry lookup, and the read failure classes |
 | [`src/client/controller.ts`](src/client/controller.ts) | Plugins page tab reads, switch writes, and notices |
 | [`src/client/presentation.ts`](src/client/presentation.ts) | Lock reasons and notice sentences |

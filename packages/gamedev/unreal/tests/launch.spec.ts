@@ -136,6 +136,7 @@ describe('the commands that start Unreal', () => {
     const argv = editorArgv(START, 4242, 'secret')
     expect(argv.slice(0, 3)).toEqual(['/Epic Games/UE_5.9/Engine/Binaries/Mac/UnrealEditor-Cmd', '/work/Race/Race.uproject', '-nosound'])
     expect(argv).not.toContain('-game')
+    expect(argv).toEqual(expect.arrayContaining(['-AgentMode', '-unattended', '-NoMetaHumanAccountPortalLoginFallback']))
     expect(argv.some(option => option.endsWith('bAutoStartServer=False'))).toBe(true)
     expect(argv).toContain('-UDPMESSAGING_TRANSPORT_ENABLE=False')
     // A later option of the same setting takes its place, so the plugin's configuration has the last word.

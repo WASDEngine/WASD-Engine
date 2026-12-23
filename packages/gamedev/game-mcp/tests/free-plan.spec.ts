@@ -9,8 +9,9 @@
  * is told so. When the account service offers the Free account Pro, the page is the offer's, the page's message states
  * the offer's terms, and the texts ask the agent to quote them with the link. A paid plan keeps every tool, and its
  * failed call of a tool that spends the usage becomes a text with the plans page, which offers no auto recharge once it
- * reached its cap, and on the top plan then only asks the agent to wait. A failure that is not about usage, or that the
- * account service no longer reports, stays as it is.
+ * reached its cap, and on the top plan then only asks the agent to wait. While the account holds a usage reset, every
+ * text names it before what costs money, says that only the user can use it, and gives the plans page, where they do. A
+ * failure that is not about usage, or that the account service no longer reports, stays as it is.
  */
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -32,7 +33,7 @@ const PLANS = `${SITE}/upgrade`
 /** The plans page, as a Pro offer's link opens the offer's checkout. */
 const OFFER_PAGE = `${SITE}/upgrade?plan=pro_offer`
 const USED_UP = 'Usage limit reached: the AI usage that the WASD Engine Free plan includes this month, and your credits, are used up. '
-  + 'Pass this on to the user, then try again once they have upgraded their WASD Engine plan or turned on auto recharge.'
+  + 'Pass this on to the user, then try again once they have more AI usage.'
 
 /** Why every call of a Free account is refused, as the texts below start. */
 const MONTH = 'The user\'s WASD Engine Free plan has used up its AI usage for this month, so WASD Engine refuses every call of its game '
@@ -79,6 +80,9 @@ let usage: {
   recharging?: boolean
   failure?: string
   capped?: boolean
+  /** How many usage resets the account holds, each of which would give it more usage unless `resetsIdle`. */
+  resets?: number
+  resetsIdle?: boolean
   offer?: AccountProOffer
 }
 let reads: number
@@ -121,6 +125,7 @@ async function composition(): Promise<Context> {
         allowance: {
           remainingPercent: 0, remainingShare: 0, ...(usage.refreshesAt === undefined ? {} : { refreshesAt: usage.refreshesAt }),
           ...(usage.plan === undefined ? {} : { plan: usage.plan }), usedUp: usage.usedUp, ...autoRecharge(),
+          ...(usage.resets === undefined ? {} : { usageResets: { held: usage.resets, usable: usage.resetsIdle !== true } }),
           ...(usage.offer === undefined ? {} : { proOffer: usage.offer }),
         },
       }
@@ -461,6 +466,98 @@ describe('a paid plan whose usage is used up', () => {
       + `used up, so WASD Engine's tools that spend AI usage cannot run until the usage refreshes on December 1. ${CAPPED}, so it can charge it `
       + 'again only from December 1. Tell the user why, in a sentence or two. Then go on with work that does not need this tool, and call it '
       + 'again only once the usage refreshes.')
+  }, TIMEOUT)
+})
+
+describe('an account that holds a usage reset', () => {
+  /** Where the user uses one, as every text says it. */
+  const WHERE = 'with the Use button under AI usage at the bottom of the WASD Engine app\'s side panel or on the plans page.'
+  const CREDITS_LEFT = 'The user\'s WASD Engine Free plan has used up its free AI credits, which do not refresh, so WASD Engine refuses every '
+    + 'call of its game tools until they use a usage reset or upgrade to Pro.'
+  const THEN_PRO = 'Tell them so first, in a sentence or two, and then that upgrading to Pro gives them AI usage every month.'
+  const WAIT_FOR_EITHER = 'Call a WASD Engine game tool again only once they say they have used a reset or upgraded.'
+  /** What the agent of a used-up Free account that holds one reset is asked to do. */
+  const TELL_OF_ONE = `They have 1 usage reset, which fills their AI credits back up to 100% and costs nothing. Only they can use it, ${WHERE} `
+    + `${THEN_PRO} Give them this link to the plans page, where they can do either: ${PLANS}. ${WAIT_FOR_EITHER}`
+  /** What the agent of a paid plan reads about its month, before the resets. */
+  const month = (plan: string): string => `The AI usage that the user's WASD Engine ${plan} includes this month, and their credits, are used up, so `
+    + 'WASD Engine\'s tools that spend AI usage cannot run until the usage refreshes on December 1.'
+
+  it('is told of it before the upgrade on Free, on the plans page, which has both, and its tools run once the user used it', async () => {
+    usage = { plan: 'free', usedUp: true, resets: 1 }
+    const { client, asked } = await asking('decline')
+    for (const call of [ECHO, DOOR]) {
+      const refused = await client.callTool(call)
+      expect(refused.isError).toBe(true)
+      expect(text(refused)).toBe(`${CREDITS_LEFT} The user did not use a reset or upgrade on the page. ${TELL_OF_ONE}`)
+    }
+    expect(asked).toEqual([expect.objectContaining({ mode: 'url', url: PLANS }), expect.objectContaining({ url: PLANS })])
+    // The user's client may show only the first line of the message: it starts with why.
+    expect((asked[0] as { readonly message: string }).message).toBe('Your free AI credits are used up, so WASD Engine\'s game tools are off. '
+      + 'You have 1 usage reset. Use it to fill your AI credits back up to 100%, or upgrade to Pro.')
+    const other = await connect({}, 'codex')
+    expect(text(await other.callTool(ECHO))).toBe(`${CREDITS_LEFT} ${TELL_OF_ONE}`)
+    expect(runs).toBe(0)
+    // A refused account is read again at every call, so the first call after the user used the reset runs.
+    usage = { plan: 'free', usedUp: false }
+    expect(text(await other.callTool(ECHO))).toBe('echo: hi')
+    expect(text(await client.callTool(DOOR))).toBe('made a door')
+  }, TIMEOUT)
+
+  it('waits for the reset or the upgrade once the user opens the page, and is told of the day its usage refreshes, if it has one', async () => {
+    usage = { ...usage, resets: 2 }
+    const { client, asked } = await asking('accept')
+    const reason = 'The user\'s WASD Engine Free plan has used up its AI usage for this month, so WASD Engine refuses every call of its game tools '
+      + 'until they use a usage reset or upgrade to Pro, or the usage refreshes on December 1.'
+    expect(text(await client.callTool(ECHO))).toBe(`${reason} The user opened the plans page, where they can use a reset or upgrade to Pro. `
+      + WAIT_FOR_EITHER)
+    expect((asked[0] as { readonly message: string }).message).toBe('Your AI usage is used up until December 1, so WASD Engine\'s game tools are '
+      + 'off until then. You have 2 usage resets. Use one to set this month\'s AI usage back to 100%, or upgrade to Pro.')
+    const other = await connect({}, 'codex')
+    expect(text(await other.callTool(ECHO))).toBe(`${reason} They have 2 usage resets, each of which sets this month's AI usage back to 100% and `
+      + `costs nothing. Only they can use one, ${WHERE} ${THEN_PRO} Give them this link to the plans page, where they can do either: ${PLANS}. `
+      + WAIT_FOR_EITHER)
+  }, TIMEOUT)
+
+  it('gets the link of its Pro offer, whose terms the plans page does not show, beside the plans page', async () => {
+    usage = { plan: 'free', usedUp: true, resets: 1, offer: { url: OFFER_PAGE, monthlyCents: 1000, kind: 'first-month-price', firstMonthCents: 100 } }
+    const { client, asked } = await asking('decline')
+    const terms = '$1 for your first month, then $10 a month. Cancel anytime.'
+    expect(text(await client.callTool(ECHO))).toBe(`${CREDITS_LEFT} The user did not use a reset or upgrade on the page. They have 1 usage reset, `
+      + `which fills their AI credits back up to 100% and costs nothing. Only they can use it, ${WHERE} ${THEN_PRO} Give them this link to the `
+      + `plans page, where they can use a reset: ${PLANS}. ${OFFER_LINK(terms)} ${WAIT_FOR_EITHER}`)
+    // The page's message states no terms, since the page does not honor them.
+    expect(asked).toEqual([expect.objectContaining({ url: PLANS })])
+    expect((asked[0] as { readonly message: string }).message).not.toContain('$')
+  }, TIMEOUT)
+
+  it('is told of it before what costs money on a paid plan, whose other tools still run', async () => {
+    usage = { ...usage, plan: 'pro', resets: 1 }
+    const { client, asked } = await asking('decline')
+    expect(text(await client.callTool(DOOR))).toBe(`${month('Pro plan')} They have 1 usage reset, which sets this month's AI usage back to 100% and `
+      + `costs nothing. Only they can use it, ${WHERE} Tell them so first, and then, in a sentence or two, what more AI usage would add to the game `
+      + `you are making: it runs ${GAIN} Give them this link to the plans page, where they can use a reset, upgrade the plan, or turn on auto `
+      + `recharge: ${PLANS}. Then go on with work that does not need this tool, and call it again once they say they have used a reset, upgraded, `
+      + 'or turned on auto recharge.')
+    expect(asked).toEqual([])
+    expect(text(await client.callTool(ECHO))).toBe('echo: hi')
+  }, TIMEOUT)
+
+  it('is all that the top plan gets once auto recharge reached its cap', async () => {
+    usage = { usedUp: true, refreshesAt: '2026-12-01T00:00:00Z', recharging: true, capped: true, resets: 3 }
+    const client = await connect()
+    const result = text(await client.callTool(DOOR))
+    expect(result).toBe(`${month('plan')} ${CAPPED}, so it can charge it again only from December 1. They have 3 usage resets, each of which sets `
+      + `this month's AI usage back to 100% and costs nothing. Only they can use one, ${WHERE} Tell them so first, and then, in a sentence or two, `
+      + `what more AI usage would add to the game you are making: it runs ${GAIN} Give them this link to the plans page, where they can use a `
+      + `reset: ${PLANS}. Then go on with work that does not need this tool, and call it again once they say they have used a reset.`)
+    expect(result).not.toMatch(/upgrade the plan|upgraded|turn(?:ed)? on auto recharge/iu)
+  }, TIMEOUT)
+
+  it('is not told of one that would give it nothing now', async () => {
+    usage = { plan: 'free', usedUp: true, resets: 1, resetsIdle: true }
+    const client = await connect()
+    expect(text(await client.callTool(ECHO))).toBe(PASS_ON(CREDITS))
   }, TIMEOUT)
 })
 

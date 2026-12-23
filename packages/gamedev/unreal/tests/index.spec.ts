@@ -50,7 +50,7 @@ describe('the configuration', () => {
   })
 
   it('refuses a time that Node cannot wait for', () => {
-    for (const field of ['startTimeoutMs', 'stopGraceMs', 'callTimeoutMs', 'editorIdleMs', 'buildTimeoutMs', 'packageTimeoutMs', 'checkIntervalMs']) {
+    for (const field of ['startTimeoutMs', 'stopGraceMs', 'callTimeoutMs', 'humanTimeoutMs', 'editorIdleMs', 'buildTimeoutMs', 'packageTimeoutMs', 'checkIntervalMs']) {
       expect(() => Config({ dataRoot: '/data', [field]: 2 ** 31 }), field).toThrow()
       expect(Config({ dataRoot: '/data', [field]: 2 ** 31 - 1 })[field as 'callTimeoutMs']).toBe(2 ** 31 - 1)
     }

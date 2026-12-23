@@ -57,6 +57,12 @@ it.skipIf(!hasDisplay)('quits when the user quits while the launch update window
   expect(report.elapsedMs).toBeLessThan(UPDATE_QUIT_CLOSE_MS)
 })
 
+it.skipIf(!hasDisplay)('quits when the user closes the launch update window while the update downloads', { retry: 0 }, async () => {
+  const report = await quit('launch-close')
+  expect(report).toMatchObject({ outcome: 'quit', windows: 0 })
+  expect(report.elapsedMs).toBeLessThan(UPDATE_QUIT_CLOSE_MS)
+})
+
 it.skipIf(!hasDisplay)('installs although windows refuse to close', { retry: 0 }, async () => {
   const report = await quit('stubborn')
   expect(report).toMatchObject({ outcome: process.platform === 'darwin' ? 'install' : 'quit', windows: 0 })

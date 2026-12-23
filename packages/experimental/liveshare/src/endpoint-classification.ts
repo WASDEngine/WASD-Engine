@@ -101,6 +101,7 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'account/getNotifications': 'owner-only', // owner account and sign-in; the served page never reads it
   'account/reportNotificationEvent': 'owner-only', // owner account and sign-in; the served page never reads it
   'account/hasRunningAccountTasks': 'owner-only', // owner account and sign-in; the served page never reads it
+  'account/resetUsage': 'owner-only', // uses up one of the owner account's usage resets (WASD Engine)
   'account/setAutoRecharge': 'owner-only', // owner account's auto recharge, which charges the owner's card (WASD Engine)
   'account/signOut': 'owner-only', // owner account and sign-in; the served page never reads it
   'userQuestions/watchTimeout': 'owner-only', // only owners receive blocking questions

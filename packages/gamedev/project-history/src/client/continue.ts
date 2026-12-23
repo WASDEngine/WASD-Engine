@@ -6,7 +6,6 @@
  * a game never downloads twice at once. The Create game project dialog offers the dialog while an account is signed in
  * that backs up games.
  */
-import type { WorkspaceId } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { AccountProjectsView, BackupSettingsView, DownloadedProjectView } from '../types.ts'
 import type { Outcome } from './model.ts'
@@ -34,14 +33,12 @@ export interface ContinueState {
 export interface ContinueDependencies {
   readonly accountProjects: () => Promise<Outcome<AccountProjectsView>>
   readonly backupSettings: () => Promise<Outcome<BackupSettingsView>>
-  /** The folder new games go in, or undefined when the Host names none. */
-  readonly gamesFolder: () => Promise<string | undefined>
+  /** The folder new games go in; `projectHistory/no-folder` when the Host names none. */
+  readonly gamesFolder: () => Promise<Outcome<string>>
   readonly download: (projectId: string, parent: string) => Promise<Outcome<DownloadedProjectView>>
   readonly restoreBackup: (projectId: string) => Promise<Outcome<null>>
-  /** The Workspace of a folder, registering the folder when no Workspace has it; rejects on failure. */
-  readonly workspaceOf: (directory: string) => Promise<WorkspaceId>
-  /** Show a Workspace's Session; rejects on failure. */
-  readonly openWorkspace: (workspaceId: WorkspaceId) => Promise<void>
+  /** Show the Session of a folder's Workspace, registering the folder when no Workspace has it; rejects on failure. */
+  readonly openFolder: (directory: string) => Promise<void>
 }
 
 const CLOSED: ContinueState = { open: false, loaded: { state: 'loading' }, working: undefined, failed: undefined }
@@ -96,7 +93,7 @@ export class ContinueGames {
    */
   openHere(projectId: string, directory: string): void {
     this.run(projectId, async () => {
-      await this.dependencies.openWorkspace(await this.dependencies.workspaceOf(directory))
+      await this.dependencies.openFolder(directory)
       return { ok: true, value: null }
     })
   }
@@ -108,10 +105,10 @@ export class ContinueGames {
   download(projectId: string): void {
     this.run(projectId, async () => {
       const parent = await this.dependencies.gamesFolder()
-      if (parent === undefined) return { ok: false, code: 'projectHistory/no-folder', message: '' }
-      const answer = await this.dependencies.download(projectId, parent)
+      if (!parent.ok) return parent
+      const answer = await this.dependencies.download(projectId, parent.value)
       if (!answer.ok) return answer
-      await this.dependencies.openWorkspace(answer.value.workspaceId)
+      await this.dependencies.openFolder(answer.value.directory)
       return { ok: true, value: null }
     })
   }

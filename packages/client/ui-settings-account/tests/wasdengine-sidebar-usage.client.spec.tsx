@@ -59,10 +59,11 @@ function follow() {
     subscribe: () => () => {},
   }
   const refresh = vi.fn(() => Promise.resolve())
-  const withdraw = wasdengineSidebarUsage(ctx as never, account)
+  const askUsageReset = vi.fn()
+  const withdraw = wasdengineSidebarUsage(ctx as never, account, askUsageReset)
   const reads = [...wasdengineUsageReads(ctx as never, refresh)]
   return {
-    registrations, account, refresh,
+    registrations, account, askUsageReset, refresh,
     stopped: (running = false) => { status?.('session-1', running) },
     withdraw,
     stopReading: () => { for (const dispose of reads.reverse()) dispose() },
@@ -70,7 +71,7 @@ function follow() {
 }
 
 describe('WASD Engine AI usage row and balance reads', () => {
-  it('registers the row after the sidebar foot\'s rows with the account stream, and withdraws it', () => {
+  it('registers the row after the sidebar foot\'s rows with the account stream and the usage reset\'s dialog, and withdraws it', () => {
     const row = follow()
     expect(row.registrations).toHaveLength(1)
     const [registration] = row.registrations
@@ -79,7 +80,7 @@ describe('WASD Engine AI usage row and balance reads', () => {
     })
     expect([USAGE_ROW_ID, USAGE_ROW_ORDER]).toEqual(['wasdengine-usage', 20])
     expect(registration!.component).toBe(WasdengineUsageRow)
-    expect(registration!.options.inject?.()).toEqual({ hooks: { account: row.account } })
+    expect(registration!.options.inject?.()).toEqual({ hooks: { account: row.account }, askUsageReset: row.askUsageReset })
     row.withdraw()
     expect(registration!.disposed).toBe(true)
     row.stopReading()
