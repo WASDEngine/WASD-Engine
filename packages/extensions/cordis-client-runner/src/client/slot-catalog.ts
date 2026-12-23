@@ -7526,6 +7526,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
       'client-ui-settings-account WasdengineUsageRow',
       'client-ui-settings-account WasdengineProOffer',
       'client-ui-settings-account WasdengineRechargeCard',
+      'client-ui-settings-account WasdengineGameServersRow',
       'client-ui-cordis CordisPanel id \'cordis-panel\'',
       'game-tool-setup SetupRow',
       'client-ui-game-mcp AgentSetupLink',

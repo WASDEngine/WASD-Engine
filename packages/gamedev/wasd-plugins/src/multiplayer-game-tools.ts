@@ -8,7 +8,7 @@ import { defineTool, type ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { linkedGame } from './game-link.ts'
 import { formatPrice, MultiplayerError, type ServerPlans, type ServerSize } from './multiplayer-api.ts'
 import {
-  BOOLEAN, estimatesJson, FOR_USER, freeServersLine, INTEGER, isFile, json, JSON_VALUE, MAX_LOBBY_PLAYERS, MAX_SERVER_PLAYERS, modes,
+  BOOLEAN, coveringServersLine, estimatesJson, FOR_USER, INTEGER, isFile, json, JSON_VALUE, MAX_LOBBY_PLAYERS, MAX_SERVER_PLAYERS, modes,
   readPlans, releasedGameOf, sizeLine, SLEEP_FALLBACK, STRING, TEST_TIMEOUT_MS, text,
 } from './multiplayer-parts.ts'
 import {
@@ -145,7 +145,7 @@ export function gameTools(host: MultiplayerToolHost, surface: MultiplayerSurface
             : 'Sessions among friends work well player-hosted, and it costs nothing; the game can move to a dedicated server later without rewriting its networking.'
       const recommendation = { mode: dedicated ? 'dedicated' : 'player_hosted', reason }
       const sizes = plans === undefined ? [] : plans.sizes.map(size => sizeLine(size, plans.currency))
-      const free = plans === undefined ? undefined : freeServersLine(plans)
+      const covering = plans === undefined ? undefined : coveringServersLine(plans)
       const lines = [
         'There are two ways to put this game online, and players sign in with a WASD Engine account in both:',
         '- Player-hosted (free): one player\'s game hosts and friends join with a code. WASD Engine still brokers the connection, as a free service: it runs the lobbies, connects each player to the host, and relays the connection for players whose networks block a direct one, up to a monthly fair-use amount per game. 2 to 8 players works well. The session ends when the host leaves, and a host playing in a browser has to keep the game\'s tab open and in front.',
@@ -153,7 +153,7 @@ export function gameTools(host: MultiplayerToolHost, surface: MultiplayerSurface
           ? `- Dedicated server (a monthly price by size): WASD Engine runs the game's server, and anyone can join at any time. ${SLEEP_FALLBACK}`
           : `- Dedicated server (from ${formatPrice(Math.min(...plans.sizes.map(size => size.price_cents)), plans.currency)} a month): WASD Engine runs the game's server in ${plans.region.name}, and anyone can join at any time. ${plans.sleep?.summary ?? SLEEP_FALLBACK} ${plans.bandwidth_policy.at_limit}`,
         ...sizes.length === 0 ? [] : ['Server sizes:', ...sizes.map(line => `- ${line}`)],
-        ...free === undefined ? [] : [free],
+        ...covering === undefined ? [] : [covering],
         `Recommendation: ${dedicated ? 'a dedicated server' : 'player-hosted'}. ${reason}`,
         ...plansError === undefined ? [] : [`The server sizes could not be read: ${plansError}`],
         'Voice chat, which either way can add, comes in three kinds; choose the one that fits the game:',

@@ -1,7 +1,8 @@
 /**
  * The WASD Engine site's multiplayer API as the multiplayer tools call it: the public server sizes
- * (`GET /api/v1/servers/plans`, which also lists the free servers WASD Engine gave the account when read with its
- * sign-in), a game's dedicated servers (`/api/v1/servers`), server builds
+ * (`GET /api/v1/servers/plans`, which also lists the account's free servers, the one its plan includes among them, and
+ * those it pays for that no game uses, when read with its sign-in), a game's dedicated servers (`/api/v1/servers`),
+ * server builds
  * (`POST /api/v1/games/<id>/server-builds`), and the player-hosted lobby statistics (`GET /api/v1/play/stats`). Calls
  * carry the signed-in token in `x-dsh-auth-token`, never follow redirects, and turn the site's refusals into
  * {@link MultiplayerError}s whose messages say what the user or the agent can do. Prices and sizes always come from the
@@ -45,7 +46,7 @@ export const ServerSize = z.object({
 /** One server size, as the site sells it. */
 export type ServerSize = z.infer<typeof ServerSize>
 
-/** Free servers of one size that WASD Engine gave the signed-in account. */
+/** The signed-in account's free servers of one size: those WASD Engine gave it, and the one its plan includes. */
 export const ServerGrant = z.object({
   size: z.string(),
   granted: z.number().int(),
@@ -55,8 +56,38 @@ export const ServerGrant = z.object({
   // How many more servers of the size the account creates free.
   available: z.number().int(),
 })
-/** Free servers of one size that WASD Engine gave the signed-in account. */
+/** The signed-in account's free servers of one size: those WASD Engine gave it, and the one its plan includes. */
 export type ServerGrant = z.infer<typeof ServerGrant>
+
+/**
+ * The one server that the signed-in account's plan includes, which covers a server of its size or a smaller one. It
+ * covers one of the account's servers (`in_use`), a request awaiting confirmation holds it (`reserved`), or it is left
+ * (`available`): that one count is 1, and the others 0.
+ */
+export const IncludedServer = z.object({
+  plan_name: z.string(),
+  size: z.string(),
+  size_name: z.string(),
+  in_use: z.number().int(),
+  reserved: z.number().int(),
+  available: z.number().int(),
+})
+/** The one server that the signed-in account's plan includes. */
+export type IncludedServer = z.infer<typeof IncludedServer>
+
+/**
+ * The servers of one size that the signed-in account pays for and no game uses, as after buying one on the site: the
+ * next server of that size runs on one, with nothing more to pay.
+ */
+export const UnusedPaidServers = z.object({
+  size: z.string(),
+  // How many of them the account's requests awaiting confirmation hold, oldest first.
+  reserved: z.number().int(),
+  // How many more servers of the size add nothing to the bill.
+  available: z.number().int(),
+})
+/** The servers of one size that the signed-in account pays for and no game uses. */
+export type UnusedPaidServers = z.infer<typeof UnusedPaidServers>
 
 /** The site's server sizes and the rules every size shares. */
 export const ServerPlans = z.object({
@@ -67,8 +98,13 @@ export const ServerPlans = z.object({
   purchase: z.object({ requires: z.string() }),
   estimate_basis: z.string(),
   available: z.boolean(),
-  // The signed-in account's free servers; a site reads them only with the sign-in, and sites before grants send none.
+  // The signed-in account's free servers, the one its plan includes counted with its size; a site reads them only with
+  // the sign-in, and sites before grants send none.
   grants: z.array(ServerGrant).optional(),
+  // The server its plan includes, null on a plan without one; sites before plans included a server send none.
+  included: IncludedServer.nullish(),
+  // The servers it pays for that no game uses, only with the sign-in; sites that sell none ahead of a game send none.
+  unused_paid: z.array(UnusedPaidServers).optional(),
   // How servers sleep without players and which sizes may stay on; sites before sleeping send none.
   sleep: z.object({
     after_minutes: z.number().int().nullish(),
@@ -84,9 +120,12 @@ const Pending = z.object({
   size: z.string().nullish(),
   confirm_url: z.string(),
   expires_at: z.string(),
-  // Of a purchase, resize, or resumption: whether a free server WASD Engine gave the account is held for what it asks
-  // for, and the monthly price it would then cost; sites before such holds send neither.
+  // Of a purchase, resize, or resumption: whether one of the account's free servers is held for what it asks for,
+  // whether that is the one its plan includes, whether a server that the account pays for already is held for it
+  // instead, and the monthly price it would then cost; sites before such holds send none of them.
   granted: z.boolean().nullish(),
+  included: z.boolean().nullish(),
+  paid: z.boolean().nullish(),
   price_cents: z.number().int().nullish(),
 })
 
@@ -113,8 +152,10 @@ export const ServerRecord = z.object({
   storage: z.object({ used_bytes: z.number(), limit_bytes: z.number() }).nullish(),
   last_backup_at: z.string().nullish(),
   price_cents: z.number().int().nullish(),
-  // Whether a free server WASD Engine gave the account covers it; its price_cents is then 0.
+  // Whether one of the account's free servers covers it, its price_cents then being 0, and whether that is the one its
+  // plan includes.
   granted: z.boolean().nullish(),
+  included: z.boolean().nullish(),
   created_at: z.string().nullish(),
   always_on: z.boolean().nullish(),
   sleeps_after_minutes: z.number().int().nullish(),

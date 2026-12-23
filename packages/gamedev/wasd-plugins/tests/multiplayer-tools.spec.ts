@@ -763,7 +763,7 @@ describe('multiplayer tools of connected agents', () => {
     expect(provider.description).toMatch(/^Export the game, add online multiplayer, and release it with a share link, /u)
     expect(MULTIPLAYER_MCP_INSTRUCTIONS).toContain('When your user asks for multiplayer, tell them about both, player-hosted co-op and dedicated servers, even when they ask about one:')
     expect(MULTIPLAYER_MCP_INSTRUCTIONS).toContain('explain that WASD Engine still brokers a player-hosted game\'s connection, its lobbies, codes, and relay, as a free service.')
-    expect(MULTIPLAYER_MCP_INSTRUCTIONS).toContain('State the monthly price and what it includes before suggesting a server, or that it is free while one is left when your user confirms, if wasd_server_plans lists free servers of that size left for your user\'s account,')
+    expect(MULTIPLAYER_MCP_INSTRUCTIONS).toContain('State the monthly price and what it includes before suggesting a server, or that it is free while one is left when your user confirms, if wasd_server_plans says that one of your user\'s free servers, such as the one a paid plan includes, is left for that size,')
   })
 })
 
@@ -830,11 +830,11 @@ describe('free servers WASD Engine gave the account', () => {
     expect(free.value.confirm_message).toBe('Confirm changing the server Main to Medium on the WASD Engine site; it is free while one of your free Medium servers is left when you confirm.')
     // A free server moved to a size without a free one left is bought at that size's price; nothing credits it.
     const paid = await call(definitions, 'wasd_server_change', { size: 'large' })
-    expect(asked[1]?.prompt.en).toBe('Change the server "Main" from Small (free) to Large ($20 a month)? Large is a new purchase at $20 a month, and the free Small server stays on this account for another server. WASD Engine then opens a page on site.test where you confirm and pay; nothing is charged before that.')
-    expect(asked[1]?.prompt.ja).toBe('サーバー "Main" を Small（無料）から Large（月額 $20）に変更しますか？Large は月額 $20 の新規購入となり、無料の Small サーバーは別のサーバー用にこのアカウントに残ります。このあと WASD Engine が site.test のページを開き、そこで確認して支払います。それまで料金はかかりません。')
+    expect(asked[1]?.prompt.en).toBe('Change the server "Main" from Small (free) to Large ($20 a month)? Large is a new purchase at $20 a month, and the free server that covers it now stays on this account for another server. WASD Engine then opens a page on site.test where you confirm and pay; nothing is charged before that.')
+    expect(asked[1]?.prompt.ja).toBe('サーバー "Main" を Small（無料）から Large（月額 $20）に変更しますか？Large は月額 $20 の新規購入となり、いま使っている無料サーバーの枠は別のサーバー用にこのアカウントに残ります。このあと WASD Engine が site.test のページを開き、そこで確認して支払います。それまで料金はかかりません。')
     expectLocalizedSizes(asked[1]?.prompt)
     expect(paid.value.free).toBeUndefined()
-    expect(paid.text).toContain('This changes Main from Small (free) to Large, a new purchase at $20 a month; the free Small server stays on the account for another server.')
+    expect(paid.text).toContain('This changes Main from Small (free) to Large, a new purchase at $20 a month; the free server that covers it now stays on the account for another server.')
     expect(paid.value.confirm_message).toBe('Confirm changing the server Main to Large, a new purchase at $20 a month, on the WASD Engine site; nothing is charged until you confirm there.')
   })
 
@@ -865,7 +865,7 @@ describe('free servers WASD Engine gave the account', () => {
     expect(plans.text).toContain('Free servers WASD Engine gave this account: 1 Small (0 left; 1 held by a request awaiting confirmation). A server of a size with one left is free while one is still left when the user confirms it on the site. A request awaiting confirmation holds a free server of its size until it is confirmed, cancelled, or expires.')
     const created = await call(definitions, 'wasd_server_create', { size: 'small' })
     expect(created.value.free).toBeUndefined()
-    expect(created.text).toContain('This is a Small server for Defenders at $5 a month. The free Small servers WASD Engine gave this account are held by other requests that await confirmation; if one of them is cancelled or expires before you confirm, the page shows this server as free.')
+    expect(created.text).toContain('This is a Small server for Defenders at $5 a month. The servers of this account that would cover it at no extra cost are held by other requests that await confirmation; if one of them is cancelled or expires before you confirm, the page shows that nothing more is charged for this server.')
   })
 
   it('deletes a free server without a change to the bill', async () => {
@@ -893,23 +893,170 @@ describe('free servers WASD Engine gave the account', () => {
     expect(asked[0]?.prompt.en).toBe('Change the server "Main" from tiny to Small ($5 a month)? WASD Engine then opens a page on site.test where you confirm the change; your bill changes only after that.')
     expect(asked[0]?.prompt.zh).toBe('要把服务器 "Main" 从 tiny 改为 Small（每月 $5）吗？随后 WASD Engine 会打开 site.test 上的页面，你在那里确认更改；之后账单才会变化。')
     await call(definitions, 'wasd_server_change', { server: free?.id, size: 'small' })
-    expect(asked[1]?.prompt.en).toContain('Change the server "Spare" from tiny (free) to Small ($5 a month)? Small is a new purchase at $5 a month, and the free tiny server stays')
+    expect(asked[1]?.prompt.en).toContain('Change the server "Spare" from tiny (free) to Small ($5 a month)? Small is a new purchase at $5 a month, and the free server that covers it now stays')
     expect(asked[1]?.prompt.pt).toContain('Mudar o servidor "Spare" de tiny (grátis) para Small ($5 por mês)?')
   })
 })
 
+describe('the server that the account\'s plan includes', () => {
+  it('names the plan and the sizes its server covers with the sizes, and counts it apart from the given free servers', async () => {
+    const site = multiplayerSite({ included: { plan_name: 'Max', size: 'medium' }, grants: [{ size: 'medium', granted: 1, in_use: 0, available: 1 }] })
+    const definitions = multiplayerToolDefinitions(toolHost(site, await multiplayerProject()).host, appSurface().surface)
+    const plans = await call(definitions, 'wasd_server_plans')
+    const included = 'The account\'s Max plan includes a Medium game server, which no server uses yet: a Small or Medium server is free if the plan\'s is still unused when the user confirms on the site.'
+    expect(plans.text).toContain(`${included} Free servers WASD Engine gave this account: 1 Medium (1 left). A server of a size`)
+    expect(plans.value.included_server).toEqual({ plan_name: 'Max', size: 'medium', size_name: 'Medium', in_use: 0, reserved: 0, available: 1 })
+    expect(plans.value.free_servers).toEqual([{ size: 'medium', granted: 1, in_use: 0, reserved: 0, available: 1 }])
+    expect((await call(definitions, 'wasd_multiplayer_guide')).text).toContain(included)
+    const signedOut = multiplayerToolDefinitions(toolHost(site, await multiplayerProject(), { access: null }).host, appSurface().surface)
+    expect((await call(signedOut, 'wasd_server_plans')).value.included_server).toBeUndefined()
+  })
+
+  it('creates the plan\'s server, and a smaller one, as included, and says so in the prompt of each language', async () => {
+    for (const [size, name, price] of [['medium', 'Medium', '$10'], ['small', 'Small', '$5']] as const) {
+      const site = multiplayerSite({ included: { plan_name: 'Max', size: 'medium' } })
+      const { surface, asked } = appSurface()
+      const definitions = multiplayerToolDefinitions(toolHost(site, await multiplayerProject()).host, surface)
+      const created = await call(definitions, 'wasd_server_create', { size })
+      expect(asked[0]?.prompt.en).toBe(`Create a ${name} game server for "Defenders"? Your Max plan includes one, so it is free while no other server uses that one when you confirm. WASD Engine then opens a page on site.test where you confirm; if another server uses it by then, the page shows the price instead.`)
+      expect(asked[0]?.prompt.de).toBe(`Einen ${name}-Spielserver für "Defenders" erstellen? Dein Max-Tarif enthält einen Server, daher ist er kostenlos, solange beim Bestätigen kein anderer Server ihn verwendet. WASD Engine öffnet danach eine Seite auf site.test, auf der du bestätigst; verwendet ihn bis dahin ein anderer Server, zeigt die Seite stattdessen den Preis.`)
+      expectLocalizedSizes(asked[0]?.prompt)
+      for (const [locale, text] of Object.entries(asked[0]?.prompt ?? {})) expect(text, locale).toContain('Max')
+      expect(created.value).toMatchObject({ status: 'awaiting_confirmation', size, price, free: true })
+      const terms = `included with your Max plan while no other server uses the one it includes when you confirm; if one does by then, the page shows its price, ${price} a month, instead.`
+      expect(created.text).toContain(`This is a ${name} server for Defenders, ${terms}`)
+      expect(created.value.confirm_message).toBe(`Confirm the ${name} game server for Defenders on the WASD Engine site; it is included with your Max plan while no other server uses the one it includes when you confirm.`)
+      // The purchase that awaits confirmation holds it, and its page opens again on the same terms.
+      const plans = await call(definitions, 'wasd_server_plans')
+      expect(plans.text).toContain('The account\'s Max plan includes a Medium game server, which a request awaiting confirmation holds until it is confirmed, cancelled, or expires.')
+      expect(plans.value.free_servers).toBeUndefined()
+      expect((await call(definitions, 'wasd_server_create', { size })).text).toContain(`so WASD Engine started no other. It is ${terms}`)
+    }
+  })
+
+  it('prices a size above the plan\'s, and a second server while a request holds the plan\'s', async () => {
+    const site = multiplayerSite({ included: { plan_name: 'Max', size: 'medium' } })
+    const { surface, asked } = appSurface()
+    const definitions = multiplayerToolDefinitions(toolHost(site, await multiplayerProject()).host, surface)
+    const large = await call(definitions, 'wasd_server_create', { size: 'large' })
+    expect(asked[0]?.prompt.en).toContain('Create a Large game server for "Defenders" at $20 a month?')
+    expect([large.value.free, large.text.includes('are held by other requests')]).toEqual([undefined, false])
+    await call(definitions, 'wasd_server_create', { size: 'medium' })
+    const second = await call(definitions, 'wasd_server_create', { size: 'small' })
+    expect(asked[2]?.prompt.en).toContain('Create a Small game server for "Defenders" at $5 a month?')
+    expect(second.text).toContain('at $5 a month. The servers of this account that would cover it at no extra cost are held by other requests that await confirmation;')
+  })
+
+  it('keeps the plan\'s server through a change to a size it covers, and leaves it to another server past that', async () => {
+    const site = multiplayerSite({ included: { plan_name: 'Max', size: 'medium' } })
+    const main = site.addServer({ granted: true, included: true })
+    const { surface, asked } = appSurface('approved', false)
+    const definitions = multiplayerToolDefinitions(toolHost(site, await multiplayerProject()).host, surface)
+    expect((await call(definitions, 'wasd_server_status')).text).toContain(`Main (small, ${main.id}): running; free: the server that the account's plan includes; 3 playing`)
+    expect((await call(definitions, 'wasd_server_plans')).text).toContain('The account\'s Max plan includes a Medium game server, which one of its servers uses.')
+    const grown = await call(definitions, 'wasd_server_change', { size: 'medium' })
+    expect(asked[0]?.prompt.en).toBe('Change the server "Main" from Small (free) to Medium (free)? Your Max plan includes a game server, and the new size is free while no other server uses that one when you confirm. WASD Engine then opens a page on site.test where you confirm the change; your bill changes only after that.')
+    expectLocalizedSizes(asked[0]?.prompt)
+    expect(grown.value).toMatchObject({ status: 'awaiting_confirmation', size: 'medium', price: '$10', free: true })
+    expect(grown.text).toContain('This changes Main from Small (free) to Medium, included with your Max plan while no other server uses the one it includes when you confirm;')
+    // Asked again, the server's own request still holds it.
+    expect((await call(definitions, 'wasd_server_change', { size: 'medium' })).value).toMatchObject({ size: 'medium', free: true })
+    const bought = await call(definitions, 'wasd_server_change', { size: 'large' })
+    expect(asked[2]?.prompt.en).toContain('Large is a new purchase at $20 a month, and the free server that covers it now stays on this account for another server.')
+    expect(bought.value.free).toBeUndefined()
+  })
+})
+
+describe('an unused server the account already pays for', () => {
+  it('is listed with the sizes and in the guide, only when signed in', async () => {
+    const site = multiplayerSite({ unusedPaid: [{ size: 'small', count: 2 }, { size: 'xl', count: 1 }], included: { plan_name: 'Pro', size: 'small' } })
+    const definitions = multiplayerToolDefinitions(toolHost(site, await multiplayerProject()).host, appSurface().surface)
+    const plans = await call(definitions, 'wasd_server_plans')
+    const line = 'Unused servers this account already pays for: 2 Small (2 left), 1 XL (1 left). A server of a size with one left adds nothing to the bill while one is still left when the user confirms it on the site.'
+    expect(plans.text).toContain(`${line} The account's Pro plan includes a Small game server, which no server uses yet`)
+    expect(plans.value.unused_paid_servers).toEqual([{ size: 'small', reserved: 0, available: 2 }, { size: 'xl', reserved: 0, available: 1 }])
+    expect((await call(definitions, 'wasd_multiplayer_guide')).text).toContain(line)
+    const signedOut = await call(multiplayerToolDefinitions(toolHost(site, await multiplayerProject(), { access: null }).host, appSurface().surface), 'wasd_server_plans')
+    expect(signedOut.text).not.toContain('Unused servers')
+    expect(signedOut.value.unused_paid_servers).toBeUndefined()
+  })
+
+  it('covers a new server with nothing more to pay, ahead of a free one, and says so in the prompt of each language', async () => {
+    const site = multiplayerSite({ unusedPaid: [{ size: 'small', count: 1 }], grants: [{ size: 'small', granted: 1, in_use: 0, available: 1 }] })
+    const { surface, asked } = appSurface('approved', false)
+    const project = await multiplayerProject()
+    const definitions = multiplayerToolDefinitions(toolHost(site, project).host, surface)
+    const created = await call(definitions, 'wasd_server_create', { size: 'small' })
+    expect(asked[0]?.prompt.en).toBe('Create a Small game server for "Defenders"? Your account already pays for an unused Small server, so nothing more is charged while one is still unused when you confirm. WASD Engine then opens a page on site.test where you confirm; if none is by then, the page shows the price instead.')
+    expect(asked[0]?.prompt.zh).toBe('要为 "Defenders" 创建一台 Small 游戏服务器吗？你的账号已在为一台未使用的 Small 服务器付费，只要你确认时仍有一台未使用，就不会再收费。随后 WASD Engine 会打开 site.test 上的页面，由你确认；如果到那时已没有未使用的，页面会改为显示价格。')
+    expectLocalizedSizes(asked[0]?.prompt)
+    expect(created.value).toMatchObject({ status: 'awaiting_confirmation', size: 'small', price: '$5', already_paid: true })
+    expect(created.value.free).toBeUndefined()
+    const terms = 'covered by an unused Small server your account already pays for, so nothing more is charged while one is still unused when you confirm; if none is by then, the page shows its price, $5 a month, instead.'
+    expect(created.text).toContain(`This is a Small server for Defenders, ${terms}`)
+    expect(created.value.confirm_message).toBe('Confirm the Small game server for Defenders on the WASD Engine site; your account already pays for an unused Small server, so nothing more is charged while one is still unused when you confirm.')
+    // The purchase that awaits confirmation holds it, and its page opens again on the same terms.
+    const plans = await call(definitions, 'wasd_server_plans')
+    expect(plans.text).toContain('Unused servers this account already pays for: 1 Small (0 left; 1 held by a request awaiting confirmation).')
+    const again = await call(definitions, 'wasd_server_create', { size: 'small' })
+    expect(again.value).toMatchObject({ server_id: created.value.server_id, already_paid: true })
+    expect(again.text).toContain(`so WASD Engine started no other. It is ${terms}`)
+    expect(asked).toHaveLength(1)
+    const declined = multiplayerToolDefinitions(toolHost(multiplayerSite({ unusedPaid: [{ size: 'small', count: 1 }] }), project).host, appSurface('declined').surface)
+    expect((await call(declined, 'wasd_server_create', { size: 'small' })).value).toEqual({
+      status: 'declined', size: 'small', price: '$5', already_paid: true, for_user: 'The user declined, so nothing was created or charged.',
+    })
+  })
+
+  it('prices another size, and says so when other requests hold it', async () => {
+    const site = multiplayerSite({ unusedPaid: [{ size: 'small', count: 1 }] })
+    site.addServer({ size: 'medium' })
+    const { surface, asked } = appSurface('approved', false)
+    const definitions = multiplayerToolDefinitions(toolHost(site, await multiplayerProject()).host, surface)
+    const xl = await call(definitions, 'wasd_server_create', { size: 'xl' })
+    expect(asked[0]?.prompt.en).toContain('Create an XL game server for "Defenders" at $50 a month?')
+    expect(xl.text).toContain('This is an XL server for Defenders at $50 a month.')
+    expect([xl.value.already_paid, xl.text.includes('are held by other requests')]).toEqual([undefined, false])
+    // The game's Medium server asks to become Small, and holds the unused Small one until it is confirmed.
+    const moved = await call(definitions, 'wasd_server_change', { server: [...site.servers.values()][0]?.id, size: 'small' })
+    expect(moved.value).toMatchObject({ status: 'awaiting_confirmation', size: 'small', already_paid: true })
+    const small = await call(definitions, 'wasd_server_create', { size: 'small' })
+    expect(small.value.already_paid).toBeUndefined()
+    expect(small.text).toContain('This is a Small server for Defenders at $5 a month. The servers of this account that would cover it at no extra cost are held by other requests that await confirmation;')
+  })
+
+  it('takes a server that changes to its size, paid or free before, without charging the new size again', async () => {
+    for (const [fields, from] of [[{}, 'Small ($5 a month)'], [{ granted: true, included: true }, 'Small (free)']] as const) {
+      const site = multiplayerSite({ unusedPaid: [{ size: 'medium', count: 1 }], included: { plan_name: 'Max', size: 'medium' } })
+      site.addServer(fields)
+      const { surface, asked } = appSurface('approved', false)
+      const definitions = multiplayerToolDefinitions(toolHost(site, await multiplayerProject()).host, surface)
+      const changed = await call(definitions, 'wasd_server_change', { size: 'medium' })
+      expect(asked[0]?.prompt.en).toBe(`Change the server "Main" from ${from} to Medium ($10 a month)? Your account already pays for an unused Medium server, and this one takes it, so the new size is not charged again while one is still unused when you confirm. WASD Engine then opens a page on site.test where you confirm the change; your bill changes only after that.`)
+      expect(asked[0]?.prompt.fr).toContain('Votre compte paie déjà un serveur Medium inutilisé, et celui-ci le prend : la nouvelle taille n’est donc pas facturée une seconde fois')
+      expectLocalizedSizes(asked[0]?.prompt)
+      expect(changed.value).toMatchObject({ status: 'awaiting_confirmation', size: 'medium', price: '$10', already_paid: true })
+      expect(changed.value.free).toBeUndefined()
+      expect(changed.text).toContain(`This changes Main from ${from} to Medium, covered by an unused Medium server your account already pays for,`)
+      expect(changed.value.confirm_message).toBe('Confirm changing the server Main to Medium on the WASD Engine site; your account already pays for an unused Medium server, so nothing more is charged while one is still unused when you confirm.')
+      // Asked again, the server's own request still holds it.
+      expect((await call(definitions, 'wasd_server_change', { size: 'medium' })).value).toMatchObject({ size: 'medium', already_paid: true })
+    }
+  })
+})
+
 describe('wasd_server_create and wasd_server_change descriptions', () => {
-  it('say that only the site decides a free server when the user confirms, and what a change does to a paid and a free server\'s bill', () => {
+  it('say that only the site decides when the user confirms whether a server of the account\'s covers it, and what a change does to a paid and a free server\'s bill', () => {
     const definitions = multiplayerToolDefinitions(toolHost(multiplayerSite(), '/game').host, appSurface().surface)
-    expect(tool(definitions, 'wasd_server_create').description).toBe('Create a dedicated server for the released game, of a size the user chose from wasd_server_plans. It never charges by itself: it returns a page on the WASD Engine site where the user confirms and pays, which needs a valid payment method on their account; a size of which wasd_server_plans lists free servers left for the account is free while one is left when the user confirms, and then needs no card. While the game\'s purchase of that size still awaits confirmation, it returns that purchase\'s page again instead of starting another. Tell the user the size\'s monthly price, or that it is free while one of those free servers is left, and what it includes before calling it. The server then runs the server build of the game\'s latest release.')
-    expect(tool(definitions, 'wasd_server_change').description).toBe('Change a dedicated server\'s size, or delete the server. It never changes the bill by itself: it returns a page on the WASD Engine site where the user confirms. For a paid server, a bigger size is charged from the confirmation, prorated, and a smaller one credited. A free server (wasd_server_status marks it) moved to a size without free servers left becomes a new purchase at that size\'s monthly price, with no credit. A size with free servers left for the account (wasd_server_plans lists them) is free while one is left when the user confirms. Deleting stops the server and deletes its world 7 days later; a paid server\'s monthly price comes off the bill unless the confirmation page says another of the account\'s servers keeps it, and a free one changes no bill. Deleting a server whose purchase still awaits confirmation cancels that purchase, which never ran or charged anything. Tell the user the price difference or what deleting loses before calling it.')
+    expect(tool(definitions, 'wasd_server_create').description).toBe('Create a dedicated server for the released game, of a size the user chose from wasd_server_plans. It never charges by itself: it returns a page on the WASD Engine site where the user confirms and pays, which needs a valid payment method on their account; a size that one of the account\'s free servers covers, such as the one its plan includes (wasd_server_plans says which are left), is free while one is left when the user confirms, and then needs no card. When the account already pays for an unused server of the size, nothing more is charged while that is still unused. While the game\'s purchase of that size still awaits confirmation, it returns that purchase\'s page again instead of starting another. Tell the user the size\'s monthly price, or that it is free or already paid for while one of those servers is left, and what it includes before calling it. The server then runs the server build of the game\'s latest release.')
+    expect(tool(definitions, 'wasd_server_change').description).toBe('Change a dedicated server\'s size, or delete the server. It never changes the bill by itself: it returns a page on the WASD Engine site where the user confirms. For a paid server, a bigger size is charged from the confirmation, prorated, and a smaller one credited. A free server (wasd_server_status marks it) moved to a size that none of the account\'s free servers is left for becomes a new purchase at that size\'s monthly price, with no credit. A size that one is left for (wasd_server_plans says which) is free while one is left when the user confirms, and so is a size that the plan\'s included server covers, for the server that uses it. When the account already pays for an unused server of the new size, that size is not charged again while it is still unused. Deleting stops the server and deletes its world 7 days later; a paid server\'s monthly price comes off the bill unless the confirmation page says another of the account\'s servers keeps it, and a free one changes no bill. Deleting a server whose purchase still awaits confirmation cancels that purchase, which never ran or charged anything. Tell the user the price difference or what deleting loses before calling it.')
   })
 })
 
 describe('MULTIPLAYER_PROMPT', () => {
   it('states the four rules the agent follows before any cost', () => {
     expect(MULTIPLAYER_PROMPT).toContain('1. Tell them about both ways, player-hosted co-op and dedicated servers, even when they ask about one: call wasd_multiplayer_guide first and show the user its comparison with the costs before setting anything up, and explain that WASD Engine brokers a player-hosted game\'s connection for free.')
-    expect(MULTIPLAYER_PROMPT).toContain('2. State the monthly price and what it includes before suggesting a server; when wasd_server_plans lists free servers of a size left for the account, a server of that size is free while one is left when the user confirms, so say that instead.')
+    expect(MULTIPLAYER_PROMPT).toContain('2. State the monthly price and what it includes before suggesting a server; when wasd_server_plans says that one of the account\'s free servers, such as the one a paid plan includes, is left for a size, a server of that size is free while one is left when the user confirms, so say that instead. When it says that the account already pays for an unused server of a size, a new server of that size adds nothing to the bill: say that instead.')
     expect(MULTIPLAYER_PROMPT).toContain('3. Let the user choose the size from wasd_server_plans; never pick one for them.')
     expect(MULTIPLAYER_PROMPT).toContain('4. Explain that the owner gets emails at 70%, 90%, and 100% of a server\'s monthly bandwidth, and that at 100% the server stops until its next billing month')
   })

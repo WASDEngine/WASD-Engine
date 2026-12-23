@@ -8212,7 +8212,15 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'AccountDetails',
-    declaration: 'export interface AccountDetails {\n    readonly profile: {\n        readonly status: \'ready\';\n        readonly value: AccountProfile;\n    } | {\n        readonly status: \'failed\';\n    };\n    readonly balance: {\n        readonly status: \'ready\';\n        readonly value: readonly AccountWallet[];\n        readonly bonusWallets: readonly AccountWallet[];\n        readonly allowance?: AccountAllowance;\n        readonly referral?: AccountReferral;\n    } | {\n        readonly status: \'failed\';\n    };\n}',
+    declaration: 'export interface AccountDetails {\n    readonly profile: {\n        readonly status: \'ready\';\n        readonly value: AccountProfile;\n    } | {\n        readonly status: \'failed\';\n    };\n    readonly balance: {\n        readonly status: \'ready\';\n        readonly value: readonly AccountWallet[];\n        readonly bonusWallets: readonly AccountWallet[];\n        readonly allowance?: AccountAllowance;\n        readonly referral?: AccountReferral;\n        readonly gameServers?: AccountGameServers;\n    } | {\n        readonly status: \'failed\';\n    };\n}',
+  },
+  {
+    name: 'AccountGameServer',
+    declaration: 'export interface AccountGameServer {\n    readonly size: string;\n    readonly covered?: \'included\' | \'granted\' | \'paid\';\n    readonly state: string;\n    readonly count: number;\n    readonly name?: string;\n    readonly game?: string;\n}',
+  },
+  {
+    name: 'AccountGameServers',
+    declaration: 'export interface AccountGameServers {\n    readonly plan: \'free\' | \'pro\' | \'max\' | \'ultra\';\n    readonly total: number;\n    readonly unused: number;\n    readonly servers: readonly AccountGameServer[];\n}',
   },
   {
     name: 'AccountLinks',
