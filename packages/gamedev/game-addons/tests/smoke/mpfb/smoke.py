@@ -241,8 +241,15 @@ def exercise(folder):
     assert "body_wasd_folds" in skin["name"] and "TEXCOORD_1" in face["primitives"][0]["attributes"]
     assert "normalTexture" in skin and "metallicRoughnessTexture" in skin["pbrMetallicRoughness"]
     assert skin.get("alphaMode", "OPAQUE") == "OPAQUE"
-    assert any(".eyes_" in m["name"] for m in mats)
-    assert all(m["alphaMode"] == "MASK" for m in mats if ".eyelash" in m["name"] or ".eyebrow" in m["name"])
+    eyes = next(m for m in mats if ".eyes_" in m["name"])
+    assert eyes.get("alphaMode", "OPAQUE") == "OPAQUE"
+    assert {"baseColorTexture", "metallicRoughnessTexture"} <= set(eyes["pbrMetallicRoughness"])
+    for part, actions in ((".eyelash", {"blink_l", "blink_r"}), (".eyebrow", {"brows_up", "brows_down"})):
+        fibers = next(m for m in meshes if part in mats[m["primitives"][0]["material"]]["name"])
+        primitive = fibers["primitives"][0]
+        assert mats[primitive["material"]]["alphaMode"] == "MASK"
+        assert data["accessors"][primitive["attributes"]["POSITION"]]["count"] > 1000
+        assert actions <= set(fibers["extras"]["targetNames"])
     groom = next(m for m in meshes if "WASD_hair_" in m["name"])
     assert "COLOR_0" in groom["primitives"][0]["attributes"]
     assert "WASD_Hair_Left" in groom["extras"]["targetNames"]
@@ -293,6 +300,26 @@ def exercise(folder):
     report = creator.add_face(body)
     assert report["eye_bones"] == ["eye_l", "eye_r"]
     keys = body.data.shape_keys
+
+    def motion(blocks, action):
+        rest, posed = [np.empty((len(blocks[0].data), 3), "f") for _ in range(2)]
+        blocks[0].data.foreach_get("co", rest.ravel())
+        blocks[action].data.foreach_get("co", posed.ravel())
+        return posed - rest
+
+    for kind, action in (("Eyelashes", "blink_l"), ("Eyebrows", "brows_up")):
+        fibers = creator._parts(body)[kind]
+        fit, weights = creator.follicles.fitting(fibers.data)
+        assert np.allclose(weights.sum(axis=1), 1)
+        delta = motion(fibers.data.shape_keys.key_blocks, action)
+        expected = np.einsum("ij,ijk->ik", weights, motion(keys.key_blocks, action)[fit])
+        assert np.isfinite(delta).all() and np.max(abs(delta)) > .001
+        # The roots must follow the same skin even when lash tips curl downward.
+        stride = 2 * creator.follicles._STEPS
+        assert np.allclose(delta[::stride], expected[::stride], atol=1e-6)
+        if kind == "Eyelashes":
+            assert (delta - expected)[:, 2].min() < -.001
+
     small = creator.export(body, target, texture_size=512, refine=False)
     assert body.data.shape_keys == keys and len(body.data.vertices) == 19158
     assert "Elvaerwyn" in small["credit"] and "Perry-Smith" not in small["credit"]

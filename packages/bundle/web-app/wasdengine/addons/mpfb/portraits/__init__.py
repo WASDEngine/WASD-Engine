@@ -69,15 +69,17 @@ def _make(spec, engine):
     proxy = attach("Proxymeshes", paths["proxy"]) if "proxy" in paths else None
     people.set_character_skin(paths["skin"], body, skin_type="GAMEENGINE", material_instances=False)
     parts = {key: attach(kind, paths[key]) for key, kind in PARTS.items() if key != "proxy" and key in paths}
+    contacts = styling.features(body, parts.get("brows"), parts.get("lashes"), color=spec["color"],
+                                seed=spec["seed"], male=spec["male"], groom_brows=spec["groom_brows"],
+                                groom_lashes=spec["groom_lashes"])
     complexion.finish(body, parts["eyes"], scan=spec["scan"], iris=spec["eyes"], size=design.MAPS[quality],
-                      seed=spec["seed"], age=spec["age"], makeup=spec["makeup"])
+                      seed=spec["seed"], age=spec["age"], makeup=spec["makeup"], contacts=contacts)
     if proxy:
         proxy.data.materials.clear()
         proxy.data.materials.append(body.active_material)
     if spec["adult"]:
         visible = proxy or body
         visible.data.name = "WASD_Adult_" + visible.data.name
-    styling.features(body, parts.get("brows"), parts.get("lashes"), color=spec["color"], seed=spec["seed"], male=spec["male"])
     if spec["hair"]:
         styling.style(body, parts.get("hair"), cut=spec["hair"], color=spec["color"], seed=spec["seed"],
                       quality=quality, engine=engine)

@@ -6,6 +6,8 @@ import bpy
 import numpy as np
 from mathutils.bvhtree import BVHTree
 
+from . import follicles
+
 
 def _smooth(t):
     t = np.clip(t, 0, 1)
@@ -130,69 +132,32 @@ def _tint(obj, color, limit, *, lashes=False, cut=None):
     return _texture(source.name, pixels)
 
 
-def _brows(body, obj, color, rng, male):
-    """Project both arches onto the brow ridge. Each half of the map holds one comb."""
-    xyz = _coords(obj)
-    x = np.abs(xyz[:, 0])
-    u = (x - x.min()) / np.ptp(x)
-    v = (xyz[:, 2] - xyz[:, 2].min()) / np.ptp(xyz[:, 2])
-    eye = _group(body, "helper-l-eye").mean(axis=0)
-    # Move the tail higher than the inner corner and wrap the cards around the temple.
-    rise = 0.0016 if male else 0.003
-    xyz[:, 2] += (0.0004 if male else 0.002) + rise * np.sin(u * np.pi * 0.82)
-    tree = _head_tree(body)
-    for point in xyz:
-        hit = tree.ray_cast((point[0], eye[1] - 0.08, point[2]), (0, 1, 0))[0]
-        if hit is not None:
-            point[1] = hit[1] - 0.00085
-    obj.data.vertices.foreach_set("co", xyz.ravel())
-    uv = np.column_stack((u, (v + (xyz[:, 0] < 0)) / 2))
-    coords = uv[[loop.vertex_index for loop in obj.data.loops]]
-    obj.data.uv_layers.active.data.foreach_set("uv", coords.astype("f").ravel())
-
-    alpha = np.zeros((1024, 1024), "f")
-    arch = rng.uniform(0.08, 0.17)
-    density = rng.uniform(0.94, 1.15)
-    if male:
-        arch *= 0.62
-        density *= 1.30
-    for half in (0, 1):
-        count = 560 if male else 445
-        start = rng.beta(1.7, 2.1, (count, 1)) * 0.83 + 0.055
-        spread = rng.uniform(-1, 1, (count, 1))
-        t = np.linspace(0, 1, 150)
-        reach = rng.uniform(0.075, 0.18, (count, 1)) * _smooth(start * 5)
-        along = start + reach * t
-        center = 0.58 + arch * np.sin(4.2 * along - 0.9) - 0.17 * _smooth((along - 0.68) / 0.26)
-        span = density * (0.18 - 0.11 * _smooth(along)) * _smooth((1 - along) / 0.23)
-        height = center + span * (spread * (1 - 0.45 * t) + 0.42 * np.sin(t * np.pi) + t * (0.8 - start))
-        strength = rng.uniform(0.4, 0.96, (count, 1)) * (1 - t ** 3)
-        col = np.clip((along * 1023).astype(int), 0, 1023)
-        row = ((half + np.clip(height, 0, 1)) * 511).astype(int)
-        np.add.at(alpha, (row, col), strength)
-    # Give the fine hairs a soft penumbra under a sharp core.
-    for axis in (0, 1):
-        alpha = (np.roll(alpha, 1, axis) + 2 * alpha + np.roll(alpha, -1, axis)) / 4
-    rgba = np.empty((1024, 1024, 4), "f")
-    rgba[..., :3] = color
-    rgba[..., 3] = 1 - np.exp(-alpha * 2.2)
-    return _texture(body.name + ".brows", rgba)
+def _fine_hairs(body, obj, color, seed, male, brows):
+    rng = np.random.default_rng((seed % (1 << 64), int(brows)))
+    contact = follicles.build(body, obj, _coords(body), _coords(obj), rng, male, brows)
+    palette = np.ones((32, 64, 4), "f")
+    shade = np.linspace(.72, 1.36, 64) + np.linspace(0, .22, 32)[:, None]
+    palette[..., :3] = color * shade[..., None]
+    name = obj.active_material.name
+    _material(obj, name, _texture(name + "_fibers", palette), .26 if brows else .2)
+    return contact
 
 
-def features(body, brows, lashes, *, color, seed, male=False):
-    """Tint the requested brow and lash pair, preserving MPFB's shared images."""
+def features(body, brows, lashes, *, color, seed, male, groom_brows, groom_lashes):
+    """Fit the default brows and lashes to the moving face. Keep custom cards and their fitting data."""
     color = np.asarray(color)
+    contacts = {}
     if brows:
-        dye = np.minimum(color * 0.6 + 0.04, (0.395, 0.32, 0.25))
-        if np.ptp(color) < 0.08 and np.mean(color) > 0.3:
-            dye = np.array((0.285, 0.236, 0.207))
-        name = brows.active_material.name
-        if "eyebrow012" in name:
-            image = _brows(body, brows, dye, np.random.default_rng(seed % (1 << 64)), male)
+        dye = np.minimum(color * .64 + .04, (.395, .32, .25))
+        if np.ptp(color) < .08 and np.mean(color) > .3:
+            dye = np.array((.285, .236, .207))
+        if groom_brows:
+            contacts["brows"] = _fine_hairs(body, brows, dye, seed, male, True)
         else:
-            image = _tint(brows, dye, 1024)
-        _material(brows, name, image, 0.26)
-    if lashes:
+            _material(brows, brows.active_material.name, _tint(brows, dye, 1024), .26)
+    if lashes and groom_lashes:
+        contacts["lashes"] = _fine_hairs(body, lashes, color * .24 + .059, seed, male, False)
+    elif lashes:
         image = _tint(lashes, color * 0.20 + 0.052, 1024, lashes=True)
         tree = _head_tree(body)
         xyz = _coords(lashes)
@@ -204,6 +169,7 @@ def features(body, brows, lashes, *, color, seed, male=False):
         lashes.data.vertices.foreach_set("co", xyz.ravel())
         _colors(lashes.data, 1, 1 - 0.9 * _smooth((distances - 0.001) / 0.005))
         _material(lashes, lashes.active_material.name, image, 0.2)
+    return contacts
 
 
 def _above_ears(ears, center, lon):
@@ -218,7 +184,12 @@ def _above_ears(ears, center, lon):
     return height - _smooth(np.maximum(left - angle, angle - right) / 0.43)
 
 
-def _fit(body, paths, center, radius, ears):
+def _scalp(tree, center, axes):
+    """Project a batch of scalp directions onto this character's skin."""
+    return np.array([tree.ray_cast(center, axis)[0][:] for axis in axes.reshape(-1, 3)]).reshape(axes.shape)
+
+
+def _fit(body, paths, center, radius, ears, rng):
     # In the integer groom archives the scalp is centred at (0, 4300, 800).
     # Warp the curve bundle into this skull's frame, then seat every root on skin.
     paths = center + (paths / 100 - (0, 43, 8)) * (radius / (50, 59, 62))
@@ -228,18 +199,34 @@ def _fit(body, paths, center, radius, ears):
     paths, radial = paths[keep], radial[keep]
     tree = _head_tree(body)
     roots = paths[:, 0]
-    hits = np.array([tree.ray_cast(center, direction)[0][:] for direction in radial])
+    # A slight peak between receding temples. Keep the asymmetry and local
+    # variation on the skin, fading them out before the first locks cross.
+    x, y, z = radial.T
+    front = _smooth((-y - .37) / .4) * _smooth((.94 - z) / .32)
+    temple = np.exp(-((np.abs(x) - .43) / .17)**2)
+    rise = .027 + .08 * temple + .009 * np.sin(23 * x + 1.5) - .022 * np.exp(-(x / .13)**2)
+    radial[:, 2] += front * (rise + rng.normal(0, .025, len(x)))
+    radial = _unit(radial)
+    hits = _scalp(tree, center, radial)
     lengths = np.linalg.norm(np.diff(paths, axis=1), axis=2).cumsum(axis=1)
     arc = np.pad(lengths, ((0, 0), (1, 0)))
     # Fade local corrections before they could disturb a braid or a long lock.
     correction = (hits - roots)[:, None] * (1 - _smooth(arc / 0.065))[..., None]
-    loft = (0.004 * _smooth(arc / 0.007) - 0.0006)[..., None]
+    loft = (.0032 * _smooth(arc / np.clip(arc[:, -1:] * .70, .002, .011)) - 0.0006)[..., None]
     paths += correction + loft * _unit(paths - center)
     paths[:, 1:-1] = 0.26 * (paths[:, :-2] + paths[:, 2:]) + 0.48 * paths[:, 1:-1]
+    # Guides can intersect the curved scalp after fitting to a larger head.
+    # Give the locks a small, gradual lift over the first few centimetres.
+    indices = (arc > 0) & (arc < .043) & (paths[..., 2] > center[2] - .05)
+    unit = _unit(paths[indices] - center)
+    shell = _scalp(tree, center, unit)
+    gap = np.sum((paths[indices] - shell) * unit, axis=1)
+    lift = .0024 * _smooth(arc[indices] / .012)
+    paths[indices] += unit * np.maximum(lift - gap, 0)[:, None]
     return paths, arc, tree
 
 
-def _undercoat(tree, center, roots, columns, ears):
+def _undercoat(tree, center, roots, columns, ears, parted):
     """Sample the lower envelope of the actual roots by longitude, inside the hairline."""
     angles = np.arctan2(roots[:, 1], roots[:, 0])
     index = np.round(angles * columns / (2 * np.pi)).astype(int) % columns
@@ -249,11 +236,16 @@ def _undercoat(tree, center, roots, columns, ears):
     floor = np.minimum(floor, (np.roll(floor, 1) + np.roll(floor, -1)) / 2)
     floor = np.maximum(floor - 0.034, _above_ears(ears, center, lon) - 0.02)
     floor = 0.50 * floor + 0.25 * (np.roll(floor, -1) + np.roll(floor, 1))
+    floor += .072 * _smooth((-np.sin(lon) - .4) / .31)
     lat = np.linspace(floor, 1.564, columns // 4)
     directions = np.stack((np.cos(lat) * np.cos(lon), np.cos(lat) * np.sin(lon), np.sin(lat)), -1).reshape(-1, 3)
-    cover = np.array([tree.ray_cast(center, axis)[0][:] for axis in directions])
+    cover = _scalp(tree, center, directions)
     cover += directions * 0.00125
     cover[:columns] -= directions[:columns] * 0.00045
+    if parted:
+        # Let the scalp show through a narrow line between opposing roots.
+        part = (np.abs(directions[:, 0]) < .002) & (directions[:, 1] < -.035)
+        cover[part] -= directions[part] * .00168
     grid = np.arange(len(cover)).reshape(lat.shape)
     pairs = np.stack((grid, np.roll(grid, -1, axis=1)), axis=2)
     faces = np.concatenate((pairs[:-1], pairs[1:, :, ::-1]), axis=-1).reshape(-1, 4)
@@ -269,7 +261,7 @@ def _roots(hair, columns, count, color, rng):
     start = rng.uniform(0.004, 0.064, 181)[index]
     taper = _smooth((v - start) / 0.06)
     rgba = np.ones((512, 512, 4), "f")
-    tint = rng.uniform(0.62, 0.99, 181)[index] - 0.32 * strand + rng.normal(0, 0.034, u.shape)
+    tint = rng.uniform(.58, 1.14, 181)[index] - .42 * strand + rng.normal(0, .053, u.shape)
     rgba[..., :3] = color * tint[..., None]
     rgba[..., 3] = _smooth(4 * (taper - strand))
     _material(hair, hair.name + "_roots_curly", _texture("Roots", rgba), 0.34, undercoat=True)
@@ -303,47 +295,139 @@ def _pigment(hair, uv, t, dye, gain, name, engine):
         _material(hair, name)
 
 
-def _groom(body, cut, color, quality, rng, center, radius, engine):
-    with np.load(Path(__file__).parent / "grooms" / (cut + ".npz")) as archive:
-        raw = archive["paths"].astype("f")
-    raw = raw[np.linalg.norm(np.diff(raw, axis=1), axis=2).sum(axis=1) > 30]
-    fraction, steps, width, columns = {
-        "hero": (1.0, 25, 0.00032, 96),
-        "game": (0.42, 13, 0.00068, 64),
-    }[quality]
-    # Retain the root distribution when thinning the strands.
-    subset = rng.choice(len(raw), round(len(raw) * fraction), replace=False)
-    samples = np.linspace(0, raw.shape[1] - 1, min(raw.shape[1], steps)).round().astype(int)
-    ears = _group(body, "ears")
-    paths, arc, tree = _fit(body, raw[subset][:, samples], center, radius, ears)
-    if cut == "crop":
-        # The short sideburns have little overlap. Plant a finer layer between
-        # their roots so the trimmed region still has a visible grain.
-        short = arc[:, -1] < 0.015
-        second = paths[short] + rng.normal(0, 0.00061, (short.sum(), 1, 3))
-        paths = np.concatenate((paths, second))
-        arc = np.concatenate((arc, arc[short]))
-    n, count = paths.shape[:2]
-    t = arc / np.maximum(arc[:, -1:], 1e-8)
+def _curve(paths, samples):
+    """Round bends of coarse guide strands with a Catmull-Rom spline."""
+    u = np.linspace(0, paths.shape[1] - 1, samples)
+    i = np.minimum(u.astype(int), paths.shape[1] - 2)
+    t = (u - i)[None, :, None]
+    pad = np.pad(paths, ((0, 0), (1, 1), (0, 0)), mode="edge")
+    a, b, c, d = (pad[:, i + j] for j in range(4))
+    return b + .5 * t * ((c - a) + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a)))
 
+
+def _children(paths, count, tree, center, rng, fringe=False):
+    """Seat interpolated secondary hairs on skin and let their tips drift away from the guide."""
+    guide = paths[rng.choice(len(paths), count)]
+    roots = guide[:, 0] - center
+    spread = rng.normal(size=roots.shape) * (.0025 if fringe else .002)
+    if fringe:
+        spread[:, 2] -= .0038
+    directions = _unit(roots + spread)
+    hits = _scalp(tree, center, directions)
+    delta = hits - guide[:, 0] - directions * .0003
+    u = np.linspace(0., 1., paths.shape[1])[None, :, None]
+    bow = rng.normal(size=roots.shape) * (.0018 if fringe else .0028)
+    drift = rng.normal(size=roots.shape) * (.0014 if fringe else .0028)
+    return guide + delta[:, None] * (1 - u) + drift[:, None] * u + bow[:, None] * np.sin(np.pi * u)
+
+
+def _part(tree, center, rng, count):
+    """Sweep fine root hairs out from the part and into the two sides of the groom."""
+    u = np.linspace(0., 1., 10)
+    sign = rng.choice([-1., 1.], (count, 1))
+    crossing = .005 + .074 * rng.random((count, 1))**2
+    x = sign * (crossing + u * rng.uniform(.31, .58, (count, 1)))
+    angle = rng.uniform(.622, 1.93, (count, 1)) + rng.normal(.07, .052, (count, 1)) * u
+    arc = np.sqrt(1 - x * x)
+    axes = np.stack((x, -np.cos(angle) * arc, np.sin(angle) * arc), -1)
+    skin = _scalp(tree, center, axes)
+    height = rng.uniform(.0027, .008, (count, 1)) * np.sin(np.pi * u)**.6
+    return skin + axes * (height - .0002 + u * .002)[..., None]
+
+
+def _temples(tree, center, rng, count):
+    """Lay fine swept hairs over the shoulder of the hairline, descending into sideburns."""
+    u = np.linspace(0., 1., 5)
+    side = rng.choice([-1., 1.], (count, 1))
+    lat = rng.uniform(.07, .58, (count, 1))
+    start = np.interp(lat, [.06, .25, .44, .58], [1.24, 1.11, .99, .79])
+    yaw = start + rng.normal(0., .052, (count, 1)) + rng.uniform(.10, .27, (count, 1)) * u
+    lat = lat + ((lat - .28) * .38 + rng.normal(0, .045, (count, 1))) * u
+    axes = np.stack([side * np.sin(yaw) * np.cos(lat), -np.cos(yaw) * np.cos(lat), np.sin(lat)], -1)
+    skin = _scalp(tree, center, axes)
+    lift = rng.uniform(.0014, .0032, (count, 1)) * np.sin(2.3 * u)
+    return skin + axes * (lift - .00018)[..., None]
+
+
+def _ribbons(paths, width, rng, center):
+    n, count = paths.shape[:2]
+    distance = np.linalg.norm(np.diff(paths, axis=1), axis=2).cumsum(axis=1)
+    arc = np.pad(distance, ((0, 0), (1, 0)))
+    t = arc / np.maximum(arc[:, -1:], 1e-8)
     # Ribbon normals face away from the scalp. Carry the sign along each strand
     # so a curl that doubles back does not twist a quad through itself.
     tangent = _unit(np.gradient(paths, axis=1))
     across = _unit(np.cross(tangent, paths - center))
-    twist = rng.normal(0, 0.42, (n, 1, 1))
+    twist = rng.normal(0, 0.26, (n, 1, 1))
     across = _unit(across + twist * np.cross(tangent, across))
     for step in range(1, count):
         flipped = np.sum(across[:, step - 1] * across[:, step], axis=-1) < 0
         across[flipped, step] *= -1
-    taper = (0.08 + 0.92 * _smooth((1 - t) / 0.39)) * rng.uniform(0.48, 1.22, (n, 1))
-    taper *= 0.33 + 0.67 * _smooth(t / 0.16)
-    if cut == "crop":
-        # Narrow the short hairs along the temples.
-        width = np.minimum(width, 0.00017 + 0.00053 * _smooth(arc[:, -1:] / 0.032))
+    taper = (.04 + .96 * _smooth((1 - t) / .47)) * rng.uniform(.53, 1.23, (n, 1))
+    taper *= 0.16 + 0.84 * _smooth(t / 0.26)
     offset = across * (width * taper)[..., None]
     ribbon = np.stack((paths - offset, paths + offset), axis=2).reshape(-1, 3)
     quads = np.arange(len(ribbon)).reshape(n, count, 2)[:, :-1, 0].reshape(-1, 1) + (0, 1, 3, 2)
-    cover, cap = _undercoat(tree, center, _unit(paths[:, 0] - center), columns, ears)
+    swing = _smooth(t) * np.clip(arc / 0.26, 0.12, 1) * _smooth(arc / 0.009)
+    gain = np.repeat(rng.lognormal(0., .34, n), count * 2)
+    return ribbon, quads, t.ravel(), gain, np.repeat(swing, 2)
+
+
+def _locks(cut, paths, arc, roots, tree, center, rng, hero, width):
+    """Group guides by length so the short hairs cost fewer triangles."""
+    groups = []
+    if cut == "crop":
+        # Allocate most segments to the long, curved locks at the crown. A
+        # three-point strip suffices on the clipped back and sides.
+        short = arc[:, -1] < .015
+        sides = _curve(paths[short], 3)
+        sides[:, 1:, 2] -= (.0017, .0034)
+        second = sides + rng.normal(0, .00083, (len(sides), 1, 3))
+        normals = _unit(second[:, 0] - center)
+        second[:, 0] = _scalp(tree, center, normals) - normals * .00032
+        groups.append((np.concatenate((sides, second)), .000139))
+        guides = paths[~short]
+        groups.append((_curve(guides, 13), .000211 if hero else .00033))
+        count = 2700 if hero else 1740
+        groups.append((_children(_curve(guides, 10), count, tree, center, rng), .00010 if hero else .000157))
+        groups.append((_temples(tree, center, rng, 1550 if hero else 920), .000093))
+    else:
+        groups.append((paths, width))
+        if cut == "cascade":
+            groups.append((_children(paths, 970 if hero else 710, tree, center, rng), .00010 if hero else .00017))
+        if cut == "plaits":
+            groups.append((_part(tree, center, rng, 1600 if hero else 850), .000105))
+
+    # Follow the root sections of the actual groom with fine, short
+    # flyaways that emerge from the skin ahead of the denser hairline.
+    edge = (roots[:, 1] < -.40) & (roots[:, 2] < .69) & (arc[:, -1] > .018)
+    if edge.any():
+        tuft = _curve(paths[edge, :3], 5)
+        groups.append((_children(tuft, 1650 if hero else 960, tree, center, rng, fringe=True), .000069))
+    batches = [_ribbons(p, w, rng, center) for p, w in groups]
+    total = 0
+    for batch, faces, *_ in batches:
+        faces += total
+        total += len(batch)
+    return map(np.concatenate, zip(*batches, strict=True))
+
+
+def _groom(body, cut, color, quality, rng, center, radius, engine):
+    with np.load(Path(__file__).parent / "grooms" / (cut + ".npz")) as archive:
+        raw = archive["paths"].astype("f")
+    raw = raw[np.linalg.norm(np.diff(raw, axis=1), axis=2).sum(axis=1) > 30]
+    hero = quality == "hero"
+    fraction, steps, width, columns = {
+        "hero": (1.0, 25, .000245, 96),
+        "game": (.42, 13, .00042, 80),
+    }[quality]
+    subset = rng.choice(len(raw), round(len(raw) * fraction), replace=False)
+    samples = np.linspace(0, raw.shape[1] - 1, min(raw.shape[1], steps)).round().astype(int)
+    ears = _group(body, "ears")
+    paths, arc, tree = _fit(body, raw[subset][:, samples], center, radius, ears, rng)
+    roots = _unit(paths[:, 0] - center)
+    ribbon, quads, t, gain, swing = _locks(cut, paths, arc, roots, tree, center, rng, hero, width)
+    cover, cap = _undercoat(tree, center, roots, columns, ears, cut == "plaits")
     xyz = np.vstack((ribbon, cover))
     faces = np.vstack((quads, cap + len(ribbon))).astype("i")
     mesh = bpy.data.meshes.new("WASD_hair_" + cut)
@@ -358,12 +442,9 @@ def _groom(body, cut, color, quality, rng, center, radius, engine):
 
     uv = np.full((len(xyz), 2), 0.5, "f")
     uv[:len(ribbon), 0] = np.tile((0, 1), t.size)
-    uv[:len(ribbon), 1] = np.repeat(t.ravel(), 2)
+    uv[:len(ribbon), 1] = np.repeat(t, 2)
     color = np.asarray(color)
     dye = np.where(color < 0.04045, color / 12.92, ((color + 0.055) / 1.055) ** 2.4)
-    light = rng.lognormal(0, 0.31, n)
-    gain = np.repeat(light, count * 2)
-
     hair = bpy.data.objects.new(body.name + ".hair_" + cut, mesh)
     body.users_collection[0].objects.link(hair)
     hair.parent = body.parent
@@ -372,8 +453,7 @@ def _groom(body, cut, color, quality, rng, center, radius, engine):
     coords = uv[faces]
     coords[-len(cap):] = _roots(hair, columns, len(cap), color, rng)
     mesh.uv_layers.new().data.foreach_set("uv", coords.ravel())
-    swing = _smooth(t) * np.clip(arc / 0.26, 0.12, 1) * _smooth(arc / 0.009)
-    return hair, xyz, np.pad(np.repeat(swing, 2), (0, len(cover)))
+    return hair, xyz, np.pad(swing, (0, len(cover)))
 
 
 def _cards(body, hair, cut, color, quality, center, radius):

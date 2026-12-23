@@ -7,6 +7,8 @@ from pathlib import Path
 import bpy
 import numpy as np
 
+from . import follicles
+
 
 # Each mix has a jaw angle in radians. The speech modifiers layer over mouth_open.
 # A star applies an action to both sides. Names match MPFB's expression/units.
@@ -48,6 +50,8 @@ def _key(obj, name, target):
 
 def _fitting(services, obj):
     """The asset's own HM08 attachment triangle and weights for each vertex."""
+    if "wasd_roots" in obj.data:
+        return follicles.fitting(obj.data)
     mapping = import_module("..entities.clothes.mhclo", services.__package__).Mhclo()
     mapping.load(services.ClothesService.find_clothes_absolute_path(obj))
     if len(mapping.verts) != len(obj.data.vertices):
@@ -60,14 +64,14 @@ def _close_lid(points, delta, side):
     # Match the upper lid to this eye's lower edge from the tear duct outward.
     # In this part of HM08 the two rims use the same indices offset by 6784.
     offset = 0 if side == 1 else 6784
-    top = np.array([6847, 6886, 6844, 6841, 6838, 6785, 6784, 6790, 6793, 6796, 6799, 6802]) - offset
-    bottom = np.array([6853, 6856, 6837, 6834, 6831, 6828, 6825, 6820, 6817, 6814, 6811]) - offset
+    top = follicles.UPPER - offset
+    bottom = follicles.LOWER - offset
     x = points[:, 0] * side
     lower = np.interp(x[top], x[bottom], points[bottom, 2])
-    gain = (points[top, 2] - lower + .00035) / np.maximum(.0005, -delta[top, 2])
+    gain = (points[top, 2] - lower + .00082) / np.maximum(.0005, -delta[top, 2])
     delta[:, 2] *= np.interp(x, x[top], np.clip(gain, .45, 1.8))
     # The blinking lid has to clear the cornea even halfway through the blend.
-    delta[:, 1] -= .12 * np.maximum(0, -delta[:, 2])
+    delta[:, 1] -= .15 * np.maximum(0, -delta[:, 2])
 
 
 def _lift_cheeks(mesh, points, delta, name):
@@ -246,6 +250,8 @@ def animate(services, body, parts, shapes=None, eye_bones=True):
         _key(body, name, points + delta)
         for obj, rest, indices, weights in fitted:
             movement = np.einsum("ij,ijk->ik", weights, delta[indices])
+            if obj.data.get("wasd_brows") is False and name in ("blink_l", "blink_r", "squint"):
+                follicles.tilt(rest, movement)
             if np.max(np.abs(movement)) > .00005:
                 _key(obj, name, rest + movement)
         if angle and teeth:

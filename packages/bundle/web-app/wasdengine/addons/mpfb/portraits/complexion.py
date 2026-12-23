@@ -2,10 +2,11 @@
 
 from pathlib import Path
 
-import bmesh
 import bpy
 from io_scene_gltf2.blender.imp.pbrMetallicRoughness import get_settings_group
 import numpy as np
+
+from . import follicles
 
 
 # Iris base colors in sRGB, before the outer ring, pupil and amber fibers.
@@ -133,6 +134,7 @@ def _pbr(tree, inputs, name, relief, orm):
 # face a separate tile. The 4% margin samples the original skin on both sides of the seam.
 _ORIGIN = np.array([.699, .341], "f")
 _SPAN = .284
+_LUMA = np.array([.3, .55, .15], "f")
 
 
 def _atlas(mesh, side, points):
@@ -197,8 +199,8 @@ def _skin_source(body, rng):
     sample = color[int(.46 * h):int(.506 * h), int(.785 * w):int(.812 * w)]
     median = np.median(sample, axis=(0, 1))
     fair = _ease(median[1], .23, .69)
-    light = np.array([.73, .555, .463], "f")
-    deep = np.array([.437, .291, .223], "f")
+    light = np.array([.625, .453, .376], "f")
+    deep = np.array([.417, .285, .235], "f")
     target = (1 - fair) * deep + fair * light
     warmth = rng.uniform(-.026, .026)
     target += np.array([warmth, 0, -warmth], "f") + rng.uniform(-.047, .034)
@@ -265,67 +267,184 @@ def _creases(x, z, landmarks, flush):
     return lines * np.clip(1 - .28 * flush, .2, 1.35)
 
 
+def _specks(x, z, pitch, rng):
+    """A sparse scattering of pigment spots in millimeters, stable between texture sizes."""
+    # Give each cell a different spot with its own offset and radius. Taper the
+    # edge to zero before the cell boundary so there is no repeating square grid.
+    grid = rng.random((256, 256, 4), dtype="f")
+    u, v = x / pitch, z / pitch
+    i, j = np.floor(u).astype("i"), np.floor(v).astype("i")
+    dx, dz, radius, strength = grid[j % 256, i % 256].T
+    xoff = u - i.astype("f") - .31 - .38 * dx
+    zoff = v - j.astype("f") - .31 - .38 * dz
+    dist = (xoff**2 + zoff**2) / (.08 + .22 * radius)**2
+    return _ease(dist, 1, .06) * strength**3
+
+
+def _lip_relief(x, z, landmarks, rng):
+    """Fine grooves fan out from the lip opening, thinning near the mouth corners."""
+    relative = x / landmarks[7192, 0]
+    height = landmarks[474, 2] - landmarks[492, 2]
+    mid = landmarks[474, 2] + relative**2 * (landmarks[7192, 2] - landmarks[474, 2])
+    t = (z - mid) / max(height, 5)
+    upper = .66 + .17 * np.exp(-((np.abs(relative) - .28) / .20)**2)
+    thickness = np.where(t > 0, upper, .98)
+    lip = _ease(relative**2 + (t / thickness)**2, 1.15, .56)
+    path = x * (1 + .12 * t) + .22 * np.sin(2.7 * x + 4.1 * t)
+    lines = _sample(rng.standard_normal((32, 256), dtype="f"), 128 + path * 2, 16 + t * 1.8)
+    return lip, t, lip * _ease(lines, .1, 1.22)
+
+
 def _face(rgb, orm, xyz, landmarks, scan, age, makeup, rng):
-    """Bake pigment and regional reflectance in face space so they follow individual proportions."""
-    active = xyz[..., 1] < 42
+    """Bake head-space pigment, surface relief and oil distribution at rest."""
+    active = xyz[..., 1] < 27
     x, y, z = xyz[active].T
     a = np.abs(x)
-    u, v, mask = _register(x, y, z, landmarks)
     skin = rgb[active]
-    lip_z = landmarks[474, 2]
-    eye = ((a - 31) / 16)**2 + ((z - 2) / 8)**2
-    lid = np.exp(-eye * .72) * _ease(z, -2, 4)
-    blush = np.exp(-((a - 38) / 20)**2 - ((z + 24) / 16)**2)
-    bridge = np.exp(-(x / 13)**2 - ((z + 24) / 26)**2)
-    lip = _ease((x / landmarks[7192, 0])**2 + ((z - lip_z) / 10)**2, 1.12, .26)
     front = _ease(y, 27, 7)
-    lip *= front
+    detail = front * _ease(z, -125, -97) * _ease(z, 82, 61)
+    # Match the flush to the unpainted skin. Sample the wearer's cheeks
+    # before laying down scanned pigment.
+    sample = skin[(a > 22) & (a < 44) & (z < -18) & (z > -28)]
+    if not len(sample):
+        sample = skin
+    tone = np.median(sample, axis=0)
+    fair = _ease(tone[1], .28, .51)
     if scan:
+        u, v, mask = _register(x, y, z, landmarks)
         pigment = _sample(_scan(scan, "color"), u, v)
-        # Suppress holes and the photographed eye and lip borders. The soft profile attenuates stubble.
-        mask *= _ease(pigment.min(1), 12, 55)
+        # Exclude holes and the photographed eyes, lips and nostrils. Preserve
+        # individual coloring, attenuating stubble for the soft profile.
+        mask *= front * _ease(pigment.min(1), 12, 55)
         if scan == "soft":
             mask *= 1 - .81 * _ease(v + .24 * np.abs(u - 416), 525, 638)
-        skin += (pigment - 120) * mask[:, None] * (.00065 + skin * .00136)
+        skin += (pigment - 120) * mask[:, None] * (.00038 + skin * .00195)
 
-    # Several source photographs have a dark crease painted all around
-    # the orbit. Soften it toward the wearer's own upper cheek tone.
-    cheek = skin[(a > 23) & (a < 42) & (z < -19) & (z > -27)]
-    if len(cheek):
-        orbit = front * np.exp(-.72 * (((a - 31) / 17)**2 + ((z + 2) / 10)**2))
-        skin += (np.median(cheek, axis=0) - skin) * (.48 * orbit[:, None])
+    # Keep the texture's real surface variation separate from our freckles.
+    height = rgb @ _LUMA
+    height[active] = skin @ _LUMA
 
-    # The fields live on the head in millimeters, so freckles and vessels
-    # remain in place across texture budgets, outfits and expression poses.
-    def mottling(period):
-        samples = rng.standard_normal((256, 256), dtype="f")
-        return _sample(samples, 128 + x / period, 128 + z / period)
+    def field(period):
+        grid = rng.standard_normal((512, 512), dtype="f")
+        return _sample(grid, 256 + (x + .12 * y) / period, 256 + z / period)
 
-    detail = front * _ease(z, -110, -95) * _ease(z, 82, 61)
-    flush = mottling(4.2) + .63 * mottling(1.65)
-    flecks = _ease(mottling(1.12), 1.16, 2.55)
-    density = np.exp(-((z + 21) / 19)**2) + .24 * _ease(age, 21, 63)
-    spots = rng.uniform(.07, .23) * density * flecks
+    # Break up flat skin in layers. The muted mottling, freckle clusters and
+    # pore openings occupy different scales and follow the deformed face.
+    flush = field(4.2) + .59 * field(1.65)
+    grain = field(.38)
+    cheek = np.exp(-((a - 38) / 19)**2 - ((z + 23) / 16)**2)
+    nose = np.exp(-(x / 12)**2 - ((z + 24) / 25)**2)
+    brow = np.exp(-(x / 39)**2 - ((z - 33) / 17)**2)
+    eye = ((a - 31) / 16)**2 + ((z - 2) / 8)**2
+    lid = np.exp(-eye * .72) * _ease(z, -2, 4)
+    lip, lip_y, grooves = _lip_relief(x, z, landmarks, rng)
+    lip *= front
+    grooves *= front
+    exposed = detail * (1 - lip) * _ease(eye, .47, 2.1)
+    specks = _specks(x + .36 * flush, z + .16 * grain, 3.1, rng)
+    specks += .69 * _specks(z, x + .16 * y, 1.75, rng)
+    density = np.exp(-((z + 20) / 15)**2) + .17 + .27 * _ease(age, 21, 63)
+    spots = rng.uniform(.15, .33) * density * exposed * specks
+    skin *= 1 - spots[:, None] * np.array([.72, 1, 1.08], "f")
+    flush_strength = .41 + .59 * fair
+    skin += (flush * detail * flush_strength)[:, None] * np.array([.003, -.010, -.011], "f")
+    blush = (cheek + .48 * nose) * front * (.30 + makeup) * flush_strength
+    skin += blush[:, None] * np.array([.022, -.019, -.012], "f")
+
+    # Soften the baked shadow on the source skin to let the game's light
+    # reach the orbit. Fit the trough to the individual's lower lid.
+    distance = ((a - 31) / 17)**2 + ((z + 1.5) / 11.5)**2
+    orbit = front * _ease(distance, 2.65, .14)
+    skin += (tone - skin) * (.91 * orbit[:, None])
+    arc = z - landmarks[6828, 2] + 4.2 - .016 * (a - 30)**2
+    trough = front * np.exp(-((a - 28) / 15)**2 - (arc / 4.9)**2)
+    fold = trough * np.exp(-((arc + .28 * flush) / .72)**2)
+    skin *= 1 - (lid * front * (.012 + .13 * makeup))[:, None] * np.array([.85, 1.1, 1.06], "f")
+    skin *= 1 - trough[:, None] * np.array([.031, .049, .026], "f")
     if age > 32:
-        folds = _creases(x, z, landmarks, flush)
-        skin *= 1 - (.19 * _ease(age, 32, 76) * detail * folds)[:, None]
-    skin += (flush * detail)[:, None] * np.array([.003, -.008, -.009], "f")
-    skin *= 1 - (spots * detail)[:, None] * np.array([.61, 1, .94], "f")
-    skin += ((blush + .36 * bridge) * front * (.45 + makeup))[:, None] * np.array([.037, -.023, -.015], "f")
-    skin *= 1 - (lid * front * (.042 + .29 * makeup))[:, None] * np.array([.85, 1.1, 1.06], "f")
-    skin *= 1 - lip[:, None] * (.036 + makeup * .36) * np.array([.14, .96, .56], "f")
-    skin[:, 0] += lip * (.013 + makeup * .026)
-    # Break up large highlights. Pigment, pore relief and roughness share a seed.
-    pores = rng.standard_normal(len(x), dtype="f")
-    skin += (pores * detail * .009)[:, None]
+        fold += 2 * _ease(age, 32, 76) * detail * _creases(x, z, landmarks, flush)
+
+    # Follow the actual lid margins across both eyes. The inner corner and
+    # waterline are warmer and smoother than the skin below the lash roots.
+    wet = np.zeros_like(x)
+    for side, offset in ((1, 0), (-1, 6784)):
+        lower = landmarks[follicles.LOWER - offset]
+        upper = landmarks[follicles.UPPER - offset]
+        along = side * x
+        u = (along - side * lower[0, 0]) / abs(lower[-1, 0] - lower[0, 0])
+        region = (u > -.1) & (u < 1.06) & (np.abs(z) < 12) & (y < 0)
+        t = u[region]
+        rim = z[region] - np.interp(along[region], side * lower[:, 0], lower[:, 2])
+        duct = np.exp(-((t - .045) / .085)**2 - ((rim - .67) / 1.26)**2)
+        line = np.exp(-(rim / .57)**2) * _ease(t, -.05, .08) * _ease(t, 1.05, .89)
+        wet[region] = np.maximum(line, duct)
+        crease = z[region] - np.interp(along[region], side * upper[:, 0], upper[:, 2])
+        fold[region] += 2.1 * np.exp(-((crease - 3.3) / .84)**2 - ((t - .52) / .43)**4)
+    skin *= 1 - .065 * fold[:, None]
+    skin += wet[:, None] * np.array([.073, -.027, -.008], "f")
+
+    # Fine grooves break up the lower lip's highlight.
+    skin *= 1 - lip[:, None] * (.043 + makeup * .17) * np.array([.54, .95, .39], "f")
+    skin *= 1 - .108 * grooves[:, None]
+    pores = _ease(grain + .47 * field(.73), .50, 1.78) * exposed * (.65 + .48 * nose + .28 * cheek)
+    skin *= 1 - .080 * pores[:, None]
+    skin += (.008 * grain * detail)[:, None]
     rgb[active] = skin
-    rough = (.542 + .03 * _ease(age, 40, 80) + .026 * flush * detail
-             - front * (.096 * bridge + .132 * lip + .061 * np.exp(-((z - 29) / 30)**2)))
-    orm[..., 1][active] = np.clip(rough + pores * detail * .041, .29, .72)
-    orm[..., 0][active] *= 1 - front * (.16 * np.exp(-eye) + .14 * np.exp(-((z - lip_z) / 1.7)**2) * lip)
+    rough = (.54 + (.023 * _ease(age, 40, 80) + .022 * flush + .018 * grain) * detail
+             - front * (.094 * nose + .055 * brow + .042 * cheek)
+             - lip * (.057 + .031 * _ease(lip_y, .2, -.28)))
+    # Roughen the moist line exactly where the lips meet. A mirror-like
+    # glint along the closed mouth otherwise reads as exposed teeth.
+    seam = front * np.exp(-(lip_y / .28)**2) * _ease(a / landmarks[7192, 0], 1.15, .88)
+    rough += .24 * seam - .22 * wet
+    orm[..., 1][active] = np.clip(rough + .092 * pores + .061 * grooves, .29, .73)
+    orm[..., 0][active] *= 1 - .055 * front * np.exp(-eye) - .32 * seam
+
+    # The grain and the lip grooves affect the normal map. Freckles stay flat.
+    height[active] += .033 * detail * grain - .185 * pores - .119 * grooves - .057 * fold
+    return height
 
 
-def _skin(body, scan, size, seed, age, makeup, crowd):
+def _relief(height, orm):
+    """Bake tangent-space normals and darken the cavities in the occlusion channel."""
+    relief = np.ones_like(orm)
+    for axis in (0, 1):
+        slope = np.roll(height, 1, axis) - np.roll(height, -1, axis)
+        slope += .16 * (np.roll(height, 3, axis) - np.roll(height, -3, axis))
+        relief[..., 1 - axis] = np.clip(slope, -.34, .34)
+    relief /= np.linalg.norm(relief, axis=2, keepdims=True)
+    relief *= .5
+    relief += .5
+    cavity = height - sum(np.roll(height, step, axis) for step in (-4, 4) for axis in (0, 1)) / 4
+    orm[..., 0] *= np.clip(1 + cavity * 1.17, .43, 1)
+    return relief
+
+
+def _contact(body, xyz, rgb, orm, contacts):
+    """Soften the roots of subpixel hairs, even after mipmapping or on renderers without contact shadows."""
+    _, unit = _frame(body)
+    center = _points(body.data)[14598:14742].mean(0)
+    active = (xyz[..., 1] < 16) & (xyz[..., 2] > -14) & (xyz[..., 2] < 40)
+    x, _, z = xyz[active].T
+    # Project contact points into quarter-millimeter cells.
+    for role, points in contacts.items():
+        brow = role == "brows"
+        samples = (points - center) / unit
+        u, v = np.rint(samples[:, (0, 2)] * 4 + (320, 96)).astype("i").T
+        mask = np.zeros((320, 640), "f")
+        np.add.at(mask, (v.clip(0, 319), u.clip(0, 639)), 1)
+        blur = (1, 2, 3, 3) if brow else (1, 1, 2)
+        for axis in (0, 1):
+            for step in blur:
+                mask = .25 * (np.roll(mask, step, axis) + np.roll(mask, -step, axis)) + .5 * mask
+        depth = _sample(mask, x * 4 + 320, z * 4 + 96)
+        shade = (1 - np.exp(-depth * (4 if brow else 13))) * (.41 if brow else .50)
+        rgb[active] *= 1 - shade[:, None]
+        orm[..., 0][active] *= 1 - .41 * shade
+        orm[..., 1][active] += .22 * shade
+
+
+def _skin(body, scan, size, seed, age, makeup, crowd, contacts):
     rng = np.random.default_rng(seed)
     source = _skin_source(body, rng)
     side = size if crowd else size // 2
@@ -344,103 +463,20 @@ def _skin(body, scan, size, seed, age, makeup, crowd):
         _fold_masks(body.data, local)
         name += "_wasd_folds"
     rgb[:, side:] = _tile(source, side, _ORIGIN, _SPAN)
-    _face(rgb[:, side:], orm[:, side:], xyz, local, scan, age, makeup, rng)
-
-    # A short baseline catches pores and a longer one the creases already in the skin map.
-    light = rgb @ np.array([.3, .55, .15], "f")
-    relief = np.ones_like(rgb)
-    for axis in (0, 1):
-        slope = np.roll(light, 1, axis) - np.roll(light, -1, axis)
-        slope += .35 * (np.roll(light, 3, axis) - np.roll(light, -3, axis))
-        relief[..., 1 - axis] = np.clip(slope * 1.53, -.23, .23)
-    relief /= np.linalg.norm(relief, axis=2, keepdims=True)
-    relief *= .5
-    relief += .5
-    cavity = light - sum(np.roll(light, step, axis) for step in (-4, 4) for axis in (0, 1)) / 4
-    orm[..., 0] *= np.clip(1 + cavity * 1.75, .43, 1)
+    height = np.empty(rgb.shape[:2], "f")
+    height[:, :side] = rgb[:, :side] @ _LUMA
+    height[:, side:] = _face(rgb[:, side:], orm[:, side:], xyz, local, scan, age, makeup, rng)
+    _contact(body, xyz, rgb[:, side:], orm[:, side:], contacts)
+    relief = _relief(height, orm)
     tree, inputs = _material(body, name, rgb, .54)
     _pbr(tree, inputs, name, relief, orm)
 
 
-def _iris(side, base, rng):
-    # Each iris has its own branching radial fibers. Interpolate cyclic noise around
-    # the pupil so detail is continuous across atan2's seam.
-    axis = ((np.arange(side, dtype="f") + .5) / side - .5) * 6
-    x, y = np.meshgrid(axis, axis)
-    r = np.hypot(x, y)
-    angle = np.arctan2(y, x) / (2 * np.pi)
-
-    def ring(count, shift=0):
-        samples = rng.standard_normal(count, dtype="f")
-        return np.interp((angle + shift) * count, np.arange(count), samples, period=count).astype("f")
-
-    fibers = ring(93, .009 * r) * .13 + ring(232, -.004 * r) * .073 + ring(312) * .057
-    collarette = .56 + .035 * ring(55) + .022 * ring(160)
-    spokes = _ease(r - collarette, .08, -.1)
-    amber = np.array([.623, .416, .216], "f")
-    pigment = base + (amber - base) * (.22 * spokes[..., None])
-    pigment *= (1 + fibers + .15 * np.sin(10 * r + ring(51)) - .18 * spokes)[..., None]
-    pigment *= (1 - .65 * _ease(r + .012 * ring(83), .78, .965))[..., None]
-    pigment *= (1 - .27 * _ease(y, .09, .91))[..., None]
-    pupil = _ease(r + .006 * ring(118), .386, .305)
-    pigment += (np.array([.045, .039, .044], "f") - pigment) * pupil[..., None]
-    # The sclera warms and darkens toward the corners. Leave catchlights to the renderer.
-    white = np.array([.625, .615, .59], "f")
-    peripheral = _ease(r, 1.0, 1.95)
-    vessels = _ease(ring(154, .016 * np.sin(4 * r + ring(7))), 1.05, 2.4)
-    peripheral *= 1 + .29 * vessels
-    sclera = white - peripheral[..., None] * np.array([.142, .256, .218], "f")
-    sclera *= (1 - .3 * _ease(y + .14 * x**2, .06, .85))[..., None]
-    return pigment + (sclera - pigment) * _ease(r, .94, 1.09)[..., None]
-
-
-def _eyes(body, eyes, iris, size, seed, crowd):
-    mesh = eyes.data
-    if not crowd:
-        # In the high-poly asset each eye has a clear cornea over a recessed iris.
-        # Keep one opaque, continuous surface that meets the eyelids through blinks.
-        bm = bmesh.new()
-        try:
-            bm.from_mesh(mesh)
-            inside = [v for v in bm.verts if v.index % 532 >= 256]
-            bmesh.ops.delete(bm, geom=inside, context="VERTS")
-            bm.to_mesh(mesh)
-        finally:
-            bm.free()
-    xyz = _points(mesh)
-    uv = np.zeros((len(xyz), 2), "f")
-    face = _points(body.data)
-    for sign in (1, -1):
-        select = xyz[:, 0] * sign > 0
-        pts = xyz[select][:, (0, 2)]
-        diameter = np.ptp(pts[:, 0])
-        mid = (pts.min(0) + pts.max(0)) * .5
-        # The orbital joint sits up to 4 mm above the visible opening.
-        # Align each iris with that opening to keep the neutral gaze level.
-        offset = 0 if sign > 0 else 6784
-        inner, outer, upper, lower = face[np.array([6850, 6805, 6785, 6828]) - offset]
-        mid[0] += .36 * ((inner[0] + outer[0]) * .5 - mid[0]) - sign * diameter * .009
-        mid[1] = (upper[2] + lower[2]) * .5 + diameter * .014
-        # The iris and pupil rotate with the cornea. Separate tiles let the eye
-        # shader shade the inner corners even on a single skinned mesh.
-        uv[select] = np.clip((pts - mid) / (diameter * 1.13) + .5, .01, .99)
-        if sign < 0:
-            uv[select, 0] += 1
-    uv[:, 0] *= .5
-    indices = np.empty(len(mesh.loops), "i")
-    mesh.loops.foreach_get("vertex_index", indices)
-    mesh.uv_layers.active.data.foreach_set("uv", uv[indices].ravel())
-    mesh.polygons.foreach_set("use_smooth", np.ones(len(mesh.polygons), bool))
-    rng = np.random.default_rng(seed)
-    side = min(size // 2, 512)
-    tint = np.array(IRISES[iris], "f")
-    rgb = np.concatenate([_iris(side, tint, rng), _iris(side, tint, rng)], axis=1)
-    _material(eyes, body.name + ".eyes_" + iris, rgb, .215)
-
-
-def finish(body, eyes, *, scan, iris, size, seed, age, makeup):
+def finish(body, eyes, *, scan, iris, size, seed, age, makeup, contacts):
     """Bake an opaque skin and two corneas before building expression shapes."""
+    from .eyes import finish as bake_eyes
+
     crowd = len(eyes.data.vertices) == 96
     key = 0 if seed is None else 2 * abs(seed) + int(seed < 0)
-    _skin(body, scan, size, key, age, makeup, crowd)
-    _eyes(body, eyes, iris, size, key, crowd)
+    _skin(body, scan, size, key, age, makeup, crowd, contacts)
+    bake_eyes(body, eyes, iris, size, key, crowd)
