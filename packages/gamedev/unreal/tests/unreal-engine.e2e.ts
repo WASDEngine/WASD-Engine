@@ -8,11 +8,12 @@
  * meanwhile. No runner of CI has Unreal Engine, so the suite skips unless `WASD_UNREAL_DIR` names the folder that holds
  * `Engine`.
  * `WASD_UNREAL_CACHE_DIR` keeps the compiled plugin and Unreal's shaders for the next run, which without it go to a
- * temporary folder; the user's own shader cache stays as it is either way. No process opens a window.
+ * temporary folder; the user's own shader cache stays as it is either way. To exercise the MakeHuman importer, set
+ * `WASD_UNREAL_HUMAN_GLB` to a game or hero MakeHuman GLB exported for Unreal. No process opens a window.
  */
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { access, appendFile, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
+import { access, appendFile, copyFile, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { promisify } from 'node:util'
@@ -23,6 +24,7 @@ import { until } from './scratch.ts'
 
 const engineRoot = process.env.WASD_UNREAL_DIR ?? ''
 const cacheRoot = process.env.WASD_UNREAL_CACHE_DIR ?? ''
+const humanGlb = process.env.WASD_UNREAL_HUMAN_GLB ?? ''
 
 /** A first start compiles the shaders of everything that the template draws. */
 const START_MS = 20 * 60_000
@@ -141,6 +143,54 @@ describe.skipIf(engineRoot === '')('Unreal tools with a real Unreal Engine', { t
     vi.unstubAllEnvs()
     await rm(root, { recursive: true, force: true, maxRetries: 3 })
   }, 60_000)
+
+  it.skipIf(humanGlb === '')('imports one MakeHuman mesh and drives a facial expression on its rig', async () => {
+    const project = join(composition.work, 'crew')
+    const source = join(project, 'Models', 'People', 'Aria.glb')
+    await mkdir(dirname(source), { recursive: true })
+    await copyFile(humanGlb, source)
+    const file = join(project, 'Crew.uproject')
+    const descriptor = '{"FileVersion":3,"EngineAssociation":"5.9"}'
+    await writeFile(file, descriptor)
+    const spec = { name: 'Aria', preset: 'lead', quality: 'game', seed: 17 } as const
+    const run = () => composition.ctx.serial('game-mcp/unreal-human', project, spec, source, new AbortController().signal)
+    const result = await run()
+    if (!result?.ok || !('mesh' in result)) throw new Error(JSON.stringify(result))
+    expect(result.mesh).toMatch(/^\/Game\/People\/Aria\//u)
+    await access(join(project, 'Content', result.mesh.slice('/Game/'.length) + '.uasset'))
+    expect(returned(await call('unreal_python', { project: 'crew', save: false, code: `
+mesh = unreal.load_asset(${JSON.stringify(result.mesh)})
+comp = unreal.new_object(unreal.SkeletalMeshComponent)
+comp.set_skeletal_mesh_asset(mesh)
+comp.set_morph_target('smile', 0.8)
+[comp.get_num_bones(), comp.get_num_materials() > 0, round(comp.get_morph_target('smile'), 1)]` }))).toEqual([55, true, 0.8])
+    expect(await run()).toMatchObject({ ok: false, fallback: false })
+    expect(await readFile(file, 'utf8')).toBe(descriptor)
+    await call('unreal_stop', { project: 'crew', editor: true })
+  })
+
+  // This opt-in case requests cloud work from Epic. An installed engine or local GLB alone never enables it.
+  it.skipIf(process.env.WASD_UNREAL_TEST_CREATOR !== '1')('assembles a MetaHuman and reloads its source and actor after restarting Unreal', async () => {
+    const project = join(composition.work, 'cast')
+    await mkdir(project, { recursive: true })
+    const file = join(project, 'Cast.uproject')
+    await writeFile(file, '{"FileVersion":3,"EngineAssociation":"5.9"}')
+    const spec = {
+      name: 'Ari', preset: 'lead', quality: 'hero', seed: 1405058614,
+      gender: 'female', age: 29, eyes: 'hazel', hair_color: 'brown', outfit: 'casual',
+    } as const
+    const result = await composition.ctx.serial('game-mcp/unreal-human', project, spec, undefined, new AbortController().signal)
+    if (!result?.ok || !('blueprint' in result)) throw new Error(JSON.stringify(result))
+    expect(result.preset).toBeTruthy()
+    expect(await readFile(file, 'utf8')).toContain('MetaHumanCharacter')
+    await call('unreal_stop', { project: 'cast', editor: true })
+    const code = `
+source = unreal.load_asset(${JSON.stringify(result.character)})
+actor = unreal.EditorAssetLibrary.load_blueprint_class(${JSON.stringify(result.blueprint)})
+[isinstance(source, unreal.MetaHumanCharacter), bool(actor), source.has_high_resolution_textures]`
+    expect(returned(await call('unreal_python', { project: 'cast', save: false, code }))).toEqual([true, true, true])
+    await call('unreal_stop', { project: 'cast', editor: true })
+  }, 2 * START_MS + 45 * 60_000)
 
   it('makes a game from a template, changes its level in the editor, and plays it', async () => {
     expect(await call('unreal_project', { name: 'Walker', template: 'third_person', project: 'walker' })).toContain(`Its game opens ${LEVEL}.`)

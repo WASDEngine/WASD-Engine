@@ -69,6 +69,7 @@ describe('the files of build_models', () => {
     const files = published()
     expect(files.has('py/wasd_build_model.py')).toBe(true)
     expect(files.has('py/wasd_blender_worker.py')).toBe(true)
+    expect(files.has('py/wasd_make_human.py')).toBe(true)
     for (const file of LIBRARY_FILES) expect(files.has(`py/wasd_model/${file}`), `py/wasd_model/${file} is published`).toBe(true)
   })
 

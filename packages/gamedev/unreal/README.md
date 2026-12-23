@@ -54,6 +54,7 @@ The plugin needs the `godot` row, whose service runs its games and shows them in
 | `startTimeoutMs` | `1200000` | Deadline of a game's or an editor's start, 20 minutes, since the first start of a project compiles its shaders |
 | `stopGraceMs` | `3000` | Grace between asking a process to end and ending it; one that ignores the request takes it twice, which must fit into the few seconds that a closing app waits |
 | `callTimeoutMs` | `600000` | Deadline of one call of the editor's tools; the editor ends when it passes |
+| `humanTimeoutMs` | `2700000` | Deadline for one MetaHuman Creator operation including cloud work and assembly |
 | `editorIdleMs` | `600000` | How long an unused windowless editor stays |
 | `maxEditors` | `2` | Most windowless editors at once; each takes several GB of memory |
 | `buildTimeoutMs` | `3600000` | Deadline of compiling WASD Engine's plugin or a project's C++ code, and of unpacking one archive of WASD Engine's build or reading the free space for it |
@@ -75,6 +76,10 @@ Unreal runs on Macs with Apple silicon and macOS 14 or later, and on Windows PCs
 - **[Visual Studio](https://visualstudio.microsoft.com/downloads/) 2026, or 2022 from version 17.14**, on Windows, with the workloads "Desktop development with C++", "Game development with C++", and ".NET desktop development". Visual Studio 2026 also needs "MSVC Build Tools v14.50 for x64/x86" from its individual components: its workloads bring along the newest compiler, while Unreal Engine 5.9 is made for 14.50 and refuses 14.51. The free Community edition is enough. The plugin looks for a Visual Studio with a C++ compiler; a build that misses another part fails and says what to add.
 
 Once the user chooses Unreal, the plugin looks for both every `checkIntervalMs` and then compiles its own plugin for the engine's build into `<dataRoot>/plugin/<build>-<hash>/`, about 20 seconds on an Apple M5 Max, after downloading Apple's Metal compiler when Xcode lacks it. An update of Unreal Engine or of WASD Engine's plugin compiles it again. Each compilation first deletes what no Host used for a day beside that folder, such as plugins for earlier engines; each run marks the plugin that it uses, so a plugin that another Host runs stays, as does a folder that it still compiles in. Nothing changes in the engine's folder besides the files that Unreal's own tools write there, and nothing in a project refers to WASD Engine.
+
+For `game_create_human`, install MetaHuman Creator Core Data for Unreal 5.9 and sign in to Epic with access to the [Creator services](https://dev.epicgames.com/documentation/metahuman/metahuman-creator-python-scripting-in-unreal-engine). The tool uses the installed Creator plugin in unattended mode. It selects a preset, fits clothing, requests textures and rigging from Epic and checks the assembled Blueprint before enabling Creator in the project. It returns the editable character and Blueprint under `/Game/MetaHumans/<name>`. Age and outfit choices approximate the request using available textures and garment colors. `hero` uses Optimized High, `game` Medium, `crowd` Low with a joint rig and `cinematic` the Cinematic pipeline.
+
+When Creator is unavailable, automatic selection uses a local MakeHuman GLB. The importer checks for a single saved skeletal mesh under `/Game/People/<name>`, with facial morphs except for crowds. The tool reports why it fell back. Cancellation, occupied destinations and uncertain assembly results stop automatic substitution. Check any partially saved assets before retrying.
 
 <a id="own-build"></a>
 
@@ -245,11 +250,11 @@ While the user's choice of engines includes Unreal, the `unreal` section, under 
 The unreal_* tools make, edit, run, and test Unreal Engine 5.9 games: a folder with a .uproject file. Everything runs on the user's computer without a window, and the game plays in the Game tab, where the user watches and plays it.
 1. Start a new game with unreal_project: pick the template closest to it. Its level, character, camera, and input work at once, so change them instead of making your own.
 2. Change levels, actors, Blueprints, materials, and UI with the editor: unreal_edit runs its own tools, which unreal_tools finds, and unreal_python runs Python with the unreal module, for loops and for what the tools lack. Both save what they changed. They change a project of an older Unreal Engine only with convert true, once the user agreed to convert it. Never write .uasset or .umap files yourself: they are binary. Edit Config/*.ini and C++ files as text; the editor starts again with them by itself.
-3. Bring in models, textures, and sounds you made or downloaded as .glb, .png, and .wav files, with unreal_python, whose code parameter shows how.
+3. For humans call game_create_human with a name and project. It rigs a MetaHuman by default or imports a MakeHuman fallback. Use the returned Blueprint or mesh. Bring in other models, textures, and sounds you made or downloaded as .glb, .png, and .wav files, with unreal_python, whose code parameter shows how.
 4. Write the game's logic in Blueprints through unreal_edit. C++ needs an Unreal Engine that the user installed from Epic Games, with Xcode or Visual Studio, and unreal_project refuses cpp true without one: in a project made with cpp true, put classes under Source, and the next run or edit compiles them and reports the compiler's errors.
 5. Test with unreal_play: it restarts the game when files changed, then plays your steps with keys, mouse, and code, and shows the shots. Test a whole feature per call and fix every error it reports. unreal_run only starts the game.
 Unreal measures in centimeters, with Z up and X forward; rotations are roll, pitch, yaw in degrees. The first start of a project takes minutes while shaders compile; later ones take seconds.
-Unreal games cannot yet be shared or released on WASD Engine, use its add-ons or multiplayer servers, or be recorded: unreal_package makes an app on a Mac and a folder with an .exe on Windows.
+Unreal games cannot yet be shared or released on WASD Engine, use its Godot add-ons or multiplayer servers, or be recorded: unreal_package makes an app on a Mac and a folder with an .exe on Windows.
 ```
 
 #### Token effect
@@ -302,7 +307,7 @@ These limits define what Unreal games can do in WASD Engine; they are current pa
 - **The Windows firewall can ask about Unreal** — Unreal starts `zenserver`, the cache that all its programs on the computer share, and Windows may ask the user whether others on the network may reach it. It may ask the same about `UnrealEditor-Cmd.exe`, which runs the games and editors and listens for Unreal Trace. Games and editors work with either answer, because they reach the cache on the same computer.
 - **One release** — the plugin uses Unreal Engine 5.9. Another release needs `engineVersion` and a C++ half that compiles with it; the toolset registry and `-AgentMode` are new in 5.9.
 - **Converting a project has no way back** — `convert: true` changes only the release in the project file. The assets follow one by one, as calls change and save them: Unreal Engine 5.9 opens the others as they are, and an older engine opens none that was saved. Only a copy of the project from before, or an earlier version in its history, still works there. Of a project that names no release, WASD Engine cannot tell whether a call converts its assets, and asks nobody.
-- **No way onto WASD Engine's services** — Unreal games cannot be released or shared on Explore, exported for Web or phones, use WASD Engine's add-ons or multiplayer servers, or be recorded for a devlog or a preview.
+- **No way onto WASD Engine's services** — Unreal games cannot be released or shared on Explore, exported for Web or phones, use WASD Engine's Godot add-ons or multiplayer servers, or be recorded for a devlog or a preview.
 - **No performance or sound measurements** — `unreal_play` runs `stat` console commands, but nothing profiles a game or captures its sound as `godot_performance` and `godot_audio` do.
 - **A crash on a Mac does not name the project's function** — in a crash's call stack, Unreal for Mac prints an empty line for each function of the project's own C++ code, so the agent sees the reason and the engine's functions alone. The call stack of a failed check (`ensure`) names both.
 - **Packaged games run on the system that made them, and are unsigned** — a Mac makes apps for Macs and a Windows PC games for Windows; signing with a developer's certificate, and on a Mac notarization, are left to the user.
@@ -319,6 +324,8 @@ These limits define what Unreal games can do in WASD Engine; they are current pa
 
 <details>
 <summary>Working context for maintainers — click to expand</summary>
+
+Set `WASD_UNREAL_HUMAN_GLB` to an Unreal game or hero GLB from MakeHuman to test the importer. The separate Creator test runs only with `WASD_UNREAL_TEST_CREATOR=1`. It requests rigging and textures from Epic and needs Core Data and a signed-in account. The offline tests use stand-ins for these services.
 
 No runner of CI has Unreal Engine, so the specs use a program that plays its part, `tests/fixtures/fake-unreal.mjs`, and neither CI nor the packaging of the Desktop app compiles the C++ half. After changing `plugin/`, run the tools on a real engine; the second folder keeps the compiled plugin and the shaders for the next run, and the user's own shader cache stays as it is:
 

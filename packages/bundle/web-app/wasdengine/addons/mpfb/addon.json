@@ -4,9 +4,9 @@
   "host": "blender",
   "version": "2.0.18+wasd.8",
   "category": "characters",
-  "cue": "one-call rigged humans for Godot and Unreal Engine",
+  "cue": "game_create_human for Godot or Unreal fallback",
   "summary": "Create a dressed human with a skeleton, gaze, speech and expressions from a preset and seed. Choose hero, game or crowd detail. Portrait assets require credit. Use cc0=True for system assets only.",
-  "useWhen": "Create a realistic human player, NPC or cast for Godot or Unreal. The creator fits clothes, weights the rig and prepares the engine-specific GLB.",
+  "useWhen": "Use game_create_human for a dressed, rigged human. It runs MakeHuman for Godot and when MetaHuman Creator is unavailable in Unreal.",
   "avoidWhen": "Stylized, low-poly or non-human characters: model those, or rig them with rigify.",
   "tags": [
     "character",

@@ -200,6 +200,8 @@ After rendering, `render_preview` restores the scene's camera, world, render set
 
 Each call keeps its results in `script-runs/<time>-<6 hex digits>/` under `dataRoot`: `summary.json`, the call's report, and one folder per run, `<n>` or `<n>-<name>`, with `output.log`, the run's standard output and standard error together up to `scriptLogBytes`, and `files/`, whose path the run finds in the `WASD_OUTPUT_DIR` environment variable for the files it writes. Each run also gets a `blender-user` folder as its `BLENDER_USER_RESOURCES` and a `tmp` folder as its `TMPDIR`, `TEMP`, and `TMP`, which holds the temporary files of Blender and of Python's `tempfile`; both go when the run ends, also when it was stopped, and one that cannot be deleted then goes with the call's folder. The result says for each run how it ended, `finished`, `failed`, `timed-out`, or `not-started`, with its exit code or signal, its last output line, and up to 5 of its files; for a single run it names up to 50 files and quotes the last 6,000 characters of its output. The result is an error result when no run finished.
 
+The `game-mcp/make-human` handler runs [the MakeHuman driver](py/wasd_make_human.py) in this queue for `game_create_human`. It leaves the current Blender scene intact, checks the export report and publishes the rigged GLB without replacing an existing file. The `cinematic` request uses the MakeHuman `hero` budget.
+
 <a id="model-builds"></a>
 ### Model builds
 

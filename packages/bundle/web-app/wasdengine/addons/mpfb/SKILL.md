@@ -1,11 +1,13 @@
 ---
 name: mpfb
-description: Make a rigged person in one Blender call for Godot or Unreal. Choose a preset, seed and detail level.
+description: Customize MakeHuman models for Godot and Unreal fallback.
 ---
 
 # Create a human
 
-Run this in `mcp__wasd_blender__execute_python` with an absolute output path. The call fits the clothes, builds the skeleton and face, exports the GLB and clears just this character.
+Use `game_create_human` with a name and project. It rigs and imports a human in one call. Unreal prefers MetaHuman Creator. Godot and fallback use MakeHuman.
+
+For custom MakeHuman options run this in `mcp__wasd_blender__execute_python`.
 
 ```python
 import wasd_addons
@@ -24,4 +26,4 @@ Export inside the project. Install `wasd-face`, `wasd-materials`, `wasd-characte
 
 ## Unreal
 
-Set `engine="unreal"` and export outside Content. Use `unreal_python` to import the GLB as shown in that tool. Use the single SkeletalMesh, its own Skeleton and named morph targets such as `blink_l`, `mouth_open` and `smile`. Retarget locomotion to its skeleton. Check a pose and, for hero or game, an expression. The Godot add-ons apply only to Godot.
+For custom exports set `engine="unreal"` and import with `unreal_python`. Use the single SkeletalMesh, its own Skeleton and named morph targets such as `blink_l`, `mouth_open` and `smile`. Retarget locomotion to its skeleton. Check a pose and, for hero or game, an expression.

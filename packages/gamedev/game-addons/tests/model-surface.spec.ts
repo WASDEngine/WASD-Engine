@@ -3,8 +3,10 @@
  * connected through WASD Engine's MCP server read it, with projects named by absolute path and the request to read the
  * catalog's index before a game is planned.
  */
+import { Context } from '@deepseek-ai/cordis'
 import { expect, it } from 'vitest'
 import { GameAddonCatalog } from '../src/catalog.ts'
+import { humanTool } from '../src/human.ts'
 import { GameAddonManager } from '../src/manager.ts'
 import { gameAddonMcpProvider } from '../src/mcp.ts'
 import { gameAddonToolDefinition, SESSION_WORDING, type GameAddonToolHost } from '../src/tools.ts'
@@ -34,6 +36,17 @@ it('pins the declaration that a Session\'s agent reads', () => {
 })
 
 it('pins the declaration that connected agents read', () => {
-  const [tool] = gameAddonMcpProvider(HOST).tools()
+  const [tool] = gameAddonMcpProvider(HOST, new Context()).tools()
   expect({ name: tool?.name, description: tool?.description, parameters: tool?.definition.parameters }).toMatchSnapshot('connected declaration')
+})
+
+it('offers the same human creator to both callers, requiring an absolute project only over MCP', () => {
+  const context = new Context()
+  const session = humanTool(context, HOST, false)
+  const human = gameAddonMcpProvider(HOST, context).tools().find(tool => tool.name === 'game_create_human')!
+  expect(human.readOnly).toBe(false)
+  expect(human.definition.description).toEqual(session.description)
+  expect(session.parameters.required).toEqual(['name'])
+  expect(human.definition.parameters.required).toEqual(['name', 'project'])
+  expect({ name: session.name, description: session.description, parameters: session.parameters }).toMatchSnapshot('human creator')
 })

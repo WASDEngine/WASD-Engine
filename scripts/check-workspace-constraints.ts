@@ -300,7 +300,7 @@ const packageFileExtras: Readonly<Record<string, readonly string[]>> = {
   '@deepseek-ai/dsh-godot': ['runtime/*.gd', 'runtime/*.png'],
   // WASDEngine fork: the source of WASD Engine's plugin for Unreal Engine, which compiles on the user's computer
   // (wasdengine/FORK.md).
-  '@deepseek-ai/dsh-unreal': ['plugin/*.uplugin', 'plugin/Source'],
+  '@deepseek-ai/dsh-unreal': ['plugin/*.uplugin', 'plugin/Content/Python/*.py', 'plugin/Source'],
   // WASDEngine fork: the WASD Multiplayer add-on that wasd_multiplayer_setup copies into game projects (wasdengine/FORK.md).
   '@deepseek-ai/dsh-wasd-plugins': ['addon/wasd_multiplayer'],
   // WASDEngine fork: the Assets tab loads three.js as a lazy client chunk. Its project tab entry, which the Audio tab

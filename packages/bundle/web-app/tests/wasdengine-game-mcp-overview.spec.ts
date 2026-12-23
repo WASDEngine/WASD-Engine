@@ -168,7 +168,7 @@ async function shippedProviders(): Promise<ReadonlyMap<string, GameMcpProvider>>
     ['@deepseek-ai/dsh-blender', await appProvider(ctx => ctx.plugin(Blender, Blender.Config({ dataRoot: join(DATA, 'blender') })))],
     ['@deepseek-ai/dsh-game-addons', gameAddonMcpProvider({
       manager: { catalog }, guides: await loadGuides(ROW_GUIDES, catalog), project: () => Promise.reject(new Error('no project in this spec')),
-    } as never)],
+    } as never, new Context())],
   ])
 }
 

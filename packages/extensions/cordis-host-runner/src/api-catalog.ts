@@ -2669,8 +2669,8 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
   },
   {
     key: 'gameAddons',
-    summary: 'Owner of the add-on catalog, the `game_addons` tool, the `game-addons` system prompt section, the add-on guides\' skill provider, the user\'s add-on switches, and the `gameAddons` Remote.',
-    description: 'Owner of the add-on catalog, the `game_addons` tool, the `game-addons` system prompt section, the add-on guides\' skill provider, the user\'s add-on switches, and the `gameAddons` Remote.',
+    summary: 'Owner of the add-on catalog, the `game_addons` and `game_create_human` tools, the `game-addons` system prompt section, the add-on guides\' skill provider, the user\'s add-on switches, and the `gameAddons` Remote.',
+    description: 'Owner of the add-on catalog, the `game_addons` and `game_create_human` tools, the `game-addons` system prompt section, the add-on guides\' skill provider, the user\'s add-on switches, and the `gameAddons` Remote.',
     methods: [
       {
         signature: 'allowedEntries(): readonly GameAddon[]',
@@ -7599,6 +7599,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
     parameters: [{ name: 'next', description: 'the entries of the remaining listeners.' }],
   },
   {
+    name: 'game-mcp/make-human',
+    mode: 'serial',
+    signature: '\'game-mcp/make-human\'(path: string, engine: \'godot\' | \'unreal\', spec: HumanSpec, exec: ToolRunContext): Promise<MakeHumanResult | undefined>',
+    summary: 'Build a rigged MakeHuman model through the host\'s Blender worker.',
+    description: 'Build a rigged MakeHuman model through the host\'s Blender worker.',
+    parameters: [{ name: 'path', description: 'absolute destination GLB in the project.' }, { name: 'engine', description: 'import target.' }, { name: 'spec', description: 'the requested character.' }, { name: 'exec', description: 'the original tool call, including its cancellation and Session.' }],
+  },
+  {
     name: 'game-mcp/project-created',
     mode: 'emit',
     signature: '\'game-mcp/project-created\'(created: GameMcpProjectCreated): void',
@@ -7629,6 +7637,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
     summary: 'A connected agent\'s call of a provider tool finished, after its result was made; `search_game_tools`, `create_game_project`, a refused call, and a call of an unknown tool do not emit it.',
     description: 'A connected agent\'s call of a provider tool finished, after its result was made; `search_game_tools`, `create_game_project`, a refused call, and a call of an unknown tool do not emit it.',
     parameters: [{ name: 'result', description: 'the provider, tool, arguments, calling agent, Session, named model, whether the call failed or was cancelled, and the failure\'s code and message.' }],
+  },
+  {
+    name: 'game-mcp/unreal-human',
+    mode: 'serial',
+    signature: '\'game-mcp/unreal-human\'(projectDir: string, spec: HumanSpec, glb: string | undefined, signal: AbortSignal): Promise<UnrealHumanResult | undefined>',
+    summary: 'Create and assemble a MetaHuman or import a rigged GLB through the project\'s Unreal editor.',
+    description: 'Create and assemble a MetaHuman or import a rigged GLB through the project\'s Unreal editor.',
+    parameters: [{ name: 'projectDir', description: 'absolute Unreal project directory.' }, { name: 'spec', description: 'the requested character.' }, { name: 'glb', description: 'absolute path for import, absent for MetaHuman Creator.' }, { name: 'signal', description: 'cancels the editor operation.' }],
   },
   {
     name: 'goal/activation-changed',
@@ -11039,6 +11055,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type HostResolver = (hostname: string) => Promise<readonly string[]>;',
   },
   {
+    name: 'HumanSpec',
+    declaration: 'export interface HumanSpec {\n    readonly name: string;\n    readonly preset: \'lead\' | \'runner\' | \'detective\' | \'mechanic\' | \'mentor\' | \'director\';\n    readonly quality: \'hero\' | \'game\' | \'crowd\' | \'cinematic\';\n    readonly seed: number;\n    readonly gender?: \'male\' | \'female\';\n    readonly age?: number;\n    readonly eyes?: string;\n    readonly hair_color?: string;\n    readonly outfit?: string;\n    readonly metahuman_preset?: string;\n}',
+  },
+  {
     name: 'ImActivity',
     declaration: 'export interface ImActivity {\n    session: ImSessionRecord;\n    turn: number;\n    status: \'running\' | \'done\' | \'cancelled\' | \'error\';\n    disposed?: boolean;\n    segments: readonly ImSegment[];\n    trigger?: ImMessage;\n    error?: string;\n    startedAt: number;\n    updatedAt: number;\n}',
   },
@@ -11913,6 +11933,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'LspRange',
     declaration: 'export interface LspRange {\n    readonly start: LspPosition;\n    readonly end: LspPosition;\n}',
+  },
+  {
+    name: 'MakeHumanResult',
+    declaration: 'export interface MakeHumanResult {\n    readonly path: string;\n    readonly bones: number;\n    readonly expressions: number;\n    readonly triangles: number;\n    readonly bytes: number;\n    readonly credit?: string;\n}',
   },
   {
     name: 'ManagementError',
@@ -15505,6 +15529,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'UiRenderResult',
     declaration: 'export type UiRenderResult = UiNode;',
+  },
+  {
+    name: 'UnrealHumanResult',
+    declaration: 'export type UnrealHumanResult = {\n    readonly ok: true;\n    readonly character: string;\n    readonly blueprint: string;\n    readonly note?: string;\n    readonly preset?: string;\n} | {\n    readonly ok: true;\n    readonly mesh: string;\n} | {\n    readonly ok: false;\n    readonly reason: string;\n    readonly fallback?: boolean;\n};',
   },
   {
     name: 'UnreportedIssues',
