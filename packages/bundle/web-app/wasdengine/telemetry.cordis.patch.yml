@@ -3,16 +3,24 @@
 # profiles load it. It switches off the two dsh-web-app rows that report to the
 # DeepSeek collector, sends the account menu's Feedback item, with the
 # account and device details it appends, to WASDEngine instead of DeepSeek's
-# form, and inserts agent feedback, which reports to WASDEngine what agents
-# tell its team. The provider endpoints, the Session log request field, and the Session
-# OpenTelemetry export are set for every profile that layers over dsh-base by
+# form, switches off the import of DeepSeek chats, and inserts agent feedback,
+# which reports to WASDEngine what agents tell its team. The provider endpoints,
+# the Session log request field, and the Session OpenTelemetry export are set for
+# every profile that layers over dsh-base by
 # packages/bundle/base/wasdengine/gateway.cordis.patch.yml.
 
-# Desktop product analytics and its OTel exporter to the DeepSeek collector.
+# Product analytics and its OTel exporter to the DeepSeek collector. Upstream
+# runs both in the Desktop profile and in the Web profile of an installed release.
 - id: desktop-product-telemetry
   disabled: true
 
 - id: product-analytics
+  disabled: true
+
+# The General settings row that imports a user's DeepSeek chats. It asks the
+# account's harness origin to export them, which here is WASDEngine's, whose
+# accounts hold no DeepSeek chats and which serves no such request.
+- id: deepseek-chat-import
   disabled: true
 
 # The Feedback item opens this page with the account id, harness version, and

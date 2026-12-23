@@ -4,6 +4,7 @@
  * `session` and `project` parameters that run a call in a named Session's worker.
  */
 import { Context } from '@deepseek-ai/cordis'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { GameMcpCall, GameMcpProvider, GameMcpTool } from '@deepseek-ai/dsh-game-mcp'
 import type { McpManagedServerView } from '@deepseek-ai/dsh-mcp-manager'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
@@ -38,6 +39,7 @@ afterEach(async () => {
 describe('offerAppTools', () => {
   it('offers the server\'s registered tools under the plugin prefix while both services exist', async () => {
     const root = ctx = new Context()
+    await root.plugin(MemorySessionDataService)
     await root.plugin(SessionProjectionRegistry)
     await root.plugin(SystemPrompt)
     await root.plugin(ToolRuntime)
@@ -85,6 +87,7 @@ describe('session and project', () => {
   /** Offer one tool of a fake server, whose calls go to `sent`, and return it as connected agents find it. */
   async function offeredTool(calls?: Parameters<typeof offerAppTools>[3], sent: unknown[] = []): Promise<GameMcpTool> {
     const root = ctx = new Context()
+    await root.plugin(MemorySessionDataService)
     await root.plugin(SessionProjectionRegistry)
     await root.plugin(SystemPrompt)
     await root.plugin(ToolRuntime)

@@ -71,7 +71,7 @@ it('switches a tool from the Plugins page Game tools tab, and its toast stays wh
   await vi.waitFor(() => { expect(mock.log.calls('pluginManager/listPlugins').length).toBeGreaterThan(before) })
   const restart = 'Restart WASD Engine to apply the change to Nano Banana. This profile applies changes only at startup.'
   expect(await screen.findByText(restart)).toBeTruthy()
-  fireEvent.click(screen.getByRole('tab', { name: 'Installed' }))
+  fireEvent.click(screen.getByRole('tab', { name: 'My plugins' }))
   expect(screen.queryByRole('switch', { name: 'Enable Nano Banana' })).toBeNull()
   expect(screen.getByText(restart)).toBeTruthy()
 }, 60_000)

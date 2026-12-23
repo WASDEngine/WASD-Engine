@@ -313,7 +313,8 @@ export const WASDENGINE_ACCOUNT_MESSAGES: { readonly en: Messages; readonly [lan
  * paid plan's monthly allowance or Free's credits, which the WASD Engine account service reports
  * as a percent; neither it nor the quota notice, which the gateway raises once that usage and the
  * credits are used up, names a month, since Free's credits never refresh. Top up and the quota
- * notice open the plans page to upgrade.
+ * notice open the plans page to upgrade. Two greetings of the blank home speak of the user's game
+ * where upstream's play on DeepSeek's Chinese name and quote its slogan.
  */
 export const WASDENGINE_ACCOUNT_COPY: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   en: {
@@ -328,6 +329,8 @@ export const WASDENGINE_ACCOUNT_COPY: Readonly<Record<string, Readonly<Record<st
     quotaTitle: 'Your AI usage is used up',
     quotaDescription: "WASD Engine's built-in AI can't start new tasks until you get more AI usage. Upgrade your plan for more. You can also upgrade later in Settings → Account.",
     quotaTopUp: 'Upgrade',
+    greetingDeepDive: 'Time to build your next level',
+    greetingEvening: 'Good evening, one more level?',
   },
   zh: {
     loginDescription: '与智能体并肩，打造你的游戏',
@@ -341,6 +344,8 @@ export const WASDENGINE_ACCOUNT_COPY: Readonly<Record<string, Readonly<Record<st
     quotaTitle: 'AI 用量已用完',
     quotaDescription: '在获得更多 AI 用量之前，WASD Engine 的内置 AI 无法开始新的任务。升级套餐可获得更多用量。你也可以稍后前往 设置 → 账号与余额 进行升级。',
     quotaTopUp: '去升级',
+    greetingDeepDive: '来打造下一个关卡吧',
+    greetingEvening: '晚上好，再来一关？',
   },
   ja: {
     loginDescription: 'エージェントと一緒にゲームを作ろう。',
@@ -354,6 +359,8 @@ export const WASDENGINE_ACCOUNT_COPY: Readonly<Record<string, Readonly<Record<st
     quotaTitle: 'AI 使用量を使い切りました',
     quotaDescription: 'AI 使用量が追加されるまで、WASD Engine の内蔵 AI は新しいタスクを開始できません。プランをアップグレードして使用量を増やしてください。後から設定 → アカウントでアップグレードすることもできます。',
     quotaTopUp: 'アップグレード',
+    greetingDeepDive: '次のステージを作りましょう',
+    greetingEvening: 'こんばんは、もう 1 ステージいかがですか？',
   },
   es: {
     loginDescription: 'Crea juegos con un agente a los mandos.',
@@ -367,6 +374,8 @@ export const WASDENGINE_ACCOUNT_COPY: Readonly<Record<string, Readonly<Record<st
     quotaTitle: 'Uso de IA agotado',
     quotaDescription: 'La IA integrada de WASD Engine no puede iniciar nuevas tareas hasta que tengas más uso de IA. Mejora tu plan para tener más. También puedes mejorar el plan más tarde en Configuración → Cuenta.',
     quotaTopUp: 'Mejorar plan',
+    greetingDeepDive: 'Hora de crear tu próximo nivel',
+    greetingEvening: 'Buenas noches, ¿un nivel más?',
   },
   fr: {
     loginDescription: 'Créez des jeux avec un agent aux commandes.',
@@ -380,6 +389,8 @@ export const WASDENGINE_ACCOUNT_COPY: Readonly<Record<string, Readonly<Record<st
     quotaTitle: "Utilisation d'IA épuisée",
     quotaDescription: "L'IA intégrée de WASD Engine ne peut pas démarrer de nouvelles tâches tant que vous n'avez pas plus d'utilisation d'IA. Passez à un forfait supérieur pour en avoir plus. Vous pouvez aussi le faire plus tard dans Paramètres → Compte.",
     quotaTopUp: 'Mettre à niveau',
+    greetingDeepDive: 'Place à votre prochain niveau',
+    greetingEvening: 'Bonsoir, encore un niveau\u00A0?',
   },
   de: {
     loginDescription: 'Spiele bauen, mit einem Agenten an den Tasten.',
@@ -393,6 +404,8 @@ export const WASDENGINE_ACCOUNT_COPY: Readonly<Record<string, Readonly<Record<st
     quotaTitle: 'KI-Nutzung aufgebraucht',
     quotaDescription: 'Die integrierte KI von WASD Engine kann keine neuen Aufgaben starten, bis Sie mehr KI-Nutzung haben. Upgraden Sie Ihren Tarif für mehr Nutzung. Sie können auch später unter Einstellungen → Konto upgraden.',
     quotaTopUp: 'Upgraden',
+    greetingDeepDive: 'Zeit für Ihr nächstes Level',
+    greetingEvening: 'Guten Abend, noch ein Level?',
   },
   ru: {
     loginDescription: 'Создавайте игры вместе с агентом.',
@@ -406,6 +419,8 @@ export const WASDENGINE_ACCOUNT_COPY: Readonly<Record<string, Readonly<Record<st
     quotaTitle: 'Лимит ИИ исчерпан',
     quotaDescription: 'Встроенный ИИ WASD Engine не может запускать новые задачи, пока у вас не появится больше лимита ИИ. Перейдите на более высокий тариф, чтобы получить больше. Это также можно сделать позже в «Настройки» → «Аккаунт».',
     quotaTopUp: 'Улучшить тариф',
+    greetingDeepDive: 'Пора создать новый уровень',
+    greetingEvening: 'Добрый вечер, ещё один уровень?',
   },
   pt: {
     loginDescription: 'Crie jogos com um agente no controle.',
@@ -419,5 +434,7 @@ export const WASDENGINE_ACCOUNT_COPY: Readonly<Record<string, Readonly<Record<st
     quotaTitle: 'Uso de IA esgotado',
     quotaDescription: 'A IA integrada do WASD Engine não pode iniciar novas tarefas até que você tenha mais uso de IA. Faça upgrade do plano para ter mais. Você também pode fazer upgrade mais tarde em Configurações → Conta.',
     quotaTopUp: 'Fazer upgrade',
+    greetingDeepDive: 'Hora de criar sua próxima fase',
+    greetingEvening: 'Boa noite, mais uma fase?',
   },
 }

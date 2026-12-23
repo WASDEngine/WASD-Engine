@@ -116,11 +116,17 @@ export function applyWasdengineGameLayer(config) {
  * `DSH_DESKTOP_APP_ID`; unsigned local builds set the WASDEngine one.
  * @param {object} config - Configuration from `createElectronBuilderConfig`.
  * @returns {object} A new configuration that keeps every hook and packaging rule of `config`.
- * @throws {Error} When the application identifier is DeepSeek's, when the configuration embeds an
- * update feed other than the GitHub releases feed of `WASDENGINE_DESKTOP_BRAND.releaseRepository`, or
- * when upstream no longer ships the About panel icon or the file name start that this function replaces.
+ * @throws {Error} When the configuration builds a Linux package, when the application identifier is
+ * DeepSeek's, when the configuration embeds an update feed other than the GitHub releases feed of
+ * `WASDENGINE_DESKTOP_BRAND.releaseRepository`, or when upstream no longer ships the About panel icon
+ * or the file name start that this function replaces.
  */
 export function applyWasdengineBrand(config) {
+  // Upstream names the AppImage tools for a Linux package alone.
+  if (config.toolsets?.appimage !== undefined) {
+    throw new Error('WASDEngine desktop: WASD Engine has no Linux app; a Linux package would share the executable name, '
+      + 'the command launcher, and the data folder of DeepSeek Harness. Package for macOS or Windows')
+  }
   if (/^com\.deepseek(?:\.|$)/iu.test(config.appId)) {
     throw new Error(`WASDEngine desktop: application identifier ${config.appId} belongs to DeepSeek; set DSH_DESKTOP_APP_ID to a WASDEngine identifier such as ${BRAND.appId}`)
   }

@@ -54,11 +54,9 @@ const bundleDirs = new Map(readdirSync(bundleRoot, { withFileTypes: true }).flat
   }
 }))
 
-/** The rows a shipped profile template composes from its bundles' patch files. */
-function profileRows(name: string): EntryOptions[] {
-  const template = PROFILE_TEMPLATES[name]
-  if (template === undefined) throw new Error(`no shipped profile template ${name}`)
-  const layers = template.bundles.map((bundle) => {
+/** The rows the shipped Web profile template composes from its bundles' patch files. */
+function webProfileRows(): EntryOptions[] {
+  const layers = PROFILE_TEMPLATES.web.bundles.map((bundle) => {
     const dir = bundleDirs.get(bundle)
     if (dir === undefined) throw new Error(`profile bundle ${bundle} is not a package under packages/bundle`)
     const manifest = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as BundleManifest
@@ -84,7 +82,7 @@ function presetPackages(preset: EntryOptions): { row: string; name: string }[] {
   return walk(rowsOf(config.plugins), String(config.id))
 }
 
-const presets = profileRows('web').filter(row => row.name === PRESET_PLUGIN)
+const presets = webProfileRows().filter(row => row.name === PRESET_PLUGIN)
 const rows = presets.flatMap(presetPackages)
 const packages = [...new Set(rows.map(row => row.name))].sort()
 

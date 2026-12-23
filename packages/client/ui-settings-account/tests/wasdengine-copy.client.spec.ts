@@ -19,6 +19,8 @@ describe('WASD Engine account copy', () => {
     for (const [key, message] of Object.entries(branded[id as keyof typeof branded])) {
       expect(message, key).not.toMatch(/\bHarness\b/u)
       expect(message, key).not.toMatch(/DeepSeek(?!-V\d)/u)
+      // DeepSeek's Chinese name, which upstream's afternoon greeting plays on.
+      expect(message, key).not.toContain('深度求索')
     }
     expect(branded[id as keyof typeof branded].onboardingBrand).toBe(WASDENGINE_PRODUCT_NAME)
   })

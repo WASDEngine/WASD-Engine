@@ -1,6 +1,6 @@
 /**
  * WASDEngine fork guard for the agent preset copy: the built-in table lists Game developer and Customize mode
- * (`gamedev` and `cordis`) only, and no message in any language names the removed Standard, PTC, or Minimal
+ * (`gamedev` and `cordis`) only, and no message in any language names the removed Standard, Chat, PTC, or Minimal
  * presets or the former Creator mode name, every message names WASD Engine where upstream's names DSH, and the
  * Developer tools description no longer promises more presets.
  * `wasdengine/FORK.md` (repository root) runs this spec after every upstream merge.
@@ -13,15 +13,21 @@ const dictionaries = { en, zh, ja, es, fr, de, ru, pt }
 
 /** How each language named the removed presets and Creator mode. */
 const REMOVED_NAMES: Readonly<Record<keyof typeof dictionaries, RegExp>> = {
-  en: /Creator mode|Standard mode|PTC mode|Minimal mode/iu,
-  zh: /创造模式|标准模式|PTC 模式|极简模式/u,
-  ja: /クリエイターモード|標準モード|PTC モード|最小モード/u,
-  es: /modo creador|modo estándar|modo PTC|modo mínimo/iu,
-  fr: /mode créateur|mode standard|mode PTC|mode minimal/iu,
-  de: /Erstellermodus|Creator-Modus|Standardmodus|PTC-Modus|Minimalmodus/iu,
-  ru: /режим\S* (?:автора|Creator)|стандартн\S* режим|режим\S* PTC|минимальн\S* режим/iu,
-  pt: /modo criador|modo padrão|modo PTC|modo mínimo/iu,
+  en: /Creator mode|Standard mode|Chat mode|PTC mode|Minimal mode/iu,
+  zh: /创造模式|标准模式|聊天模式|PTC 模式|极简模式/u,
+  ja: /クリエイターモード|標準モード|チャットモード|PTC モード|最小モード/u,
+  es: /modo creador|modo estándar|modo chat|modo PTC|modo mínimo/iu,
+  fr: /mode créateur|mode standard|mode discussion|mode PTC|mode minimal/iu,
+  de: /Erstellermodus|Creator-Modus|Standardmodus|Chatmodus|PTC-Modus|Minimalmodus/iu,
+  ru: /режим\S* (?:автора|Creator|чата)|стандартн\S* режим|режим\S* PTC|минимальн\S* режим/iu,
+  pt: /modo criador|modo padrão|modo de conversa|modo PTC|modo mínimo/iu,
 }
+
+/**
+ * Upstream's composer notice, which recommends Standard mode and Chat mode. `AgentPresetComposerSeat` shows it only
+ * where the menu offers both, which no WASD Engine roster does.
+ */
+const UNSHOWN_MESSAGE = 'composerNoticeBody'
 
 /** The Customize mode name in each language. */
 const CUSTOMIZE: Readonly<Record<keyof typeof dictionaries, string>> = {
@@ -38,8 +44,10 @@ const CUSTOMIZE: Readonly<Record<keyof typeof dictionaries, string>> = {
 it.each(Object.keys(dictionaries))('names only Game developer and Customize mode in %s', (id) => {
   const language = id as keyof typeof dictionaries
   const messages: Readonly<Record<string, string>> = dictionaries[language]
-  for (const [key, message] of Object.entries(messages)) expect(message, key).not.toMatch(REMOVED_NAMES[language])
-  expect(Object.keys(messages).filter(key => /^(?:preset|guide)(?:Standard|Ptc|Minimal)/u.test(key))).toEqual([])
+  for (const [key, message] of Object.entries(messages)) {
+    if (key !== UNSHOWN_MESSAGE) expect(message, key).not.toMatch(REMOVED_NAMES[language])
+  }
+  expect(Object.keys(messages).filter(key => /^(?:preset|guide)(?:Standard|Chat|Ptc|Minimal)/u.test(key))).toEqual([])
   expect(messages.presetGamedevName).not.toBe('')
   // The app ships no engine: it installs Godot, Unreal Engine, or both, as the user picks.
   for (const engine of ['Godot', 'Unreal Engine']) expect(messages.presetGamedevDescription).toContain(engine)
@@ -57,8 +65,14 @@ it.each(Object.keys(dictionaries))('names WASD Engine instead of DSH in %s', (id
 it('treats gamedev and cordis, and no removed preset, as built-in', () => {
   expect(isBuiltInPreset({ id: 'gamedev' })).toBe(true)
   expect(isBuiltInPreset({ id: 'cordis' })).toBe(true)
-  for (const id of ['standard', 'ptc', 'minimal']) expect(isBuiltInPreset({ id }), id).toBe(false)
+  for (const id of ['standard', 'chat', 'ptc', 'minimal']) expect(isBuiltInPreset({ id }), id).toBe(false)
   expect(isBuiltInPreset({ id: 'gamedev', name: 'Mine' })).toBe(false)
+})
+
+it('shows the composer notice only where the menu offers Standard mode and Chat mode', () => {
+  const source = readFileSync(new URL('../src/client/AgentPresetComposerSeat.tsx', import.meta.url), 'utf8')
+  for (const id of ['standard', 'chat']) expect(source).toContain(`state.options.some(option => option.id === '${id}')`)
+  expect(source).toContain('noticeDismissed || !namesOfferedPresets || noticeYielded')
 })
 
 it('names Customize mode in the creation recommendations', () => {

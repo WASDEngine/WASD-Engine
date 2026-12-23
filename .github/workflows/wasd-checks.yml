@@ -103,7 +103,7 @@ jobs:
           packages/client/ui-plugin-manager/tests/wasdengine-copy.client.spec.ts
           packages/client/ui-sidebar-documentpreview/tests/wasdengine-copy.client.spec.ts
           packages/client/ui-sidebar-documentpreview/tests/office-registration.client.spec.ts
-          packages/experimental/cua/tests/wasdengine-copy.client.spec.ts
+          packages/computer-use/cua/tests/wasdengine-copy.client.spec.ts
           packages/api/workspace-controller
           packages/client/ui-workspace
           packages/client/ui-conversation

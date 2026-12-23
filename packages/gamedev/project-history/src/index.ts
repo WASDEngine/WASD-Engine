@@ -312,7 +312,7 @@ export default class ProjectHistoryService extends TypertRemoteService {
     // A tool of a turn runs once the version that starts the turn is saved, so the version holds the files before it.
     ctx.on('tools/pre-execute', async (exec, next) => {
       const session = exec.agent?.session
-      const started = session === undefined || exec.environment !== undefined ? undefined : this.turns.get(session.id)
+      const started = session === undefined || exec.host !== undefined ? undefined : this.turns.get(session.id)
       if (started !== undefined) await started
       return next()
     })

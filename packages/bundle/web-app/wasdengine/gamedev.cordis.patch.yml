@@ -1,6 +1,6 @@
 # WASDEngine game-development preset (fork-owned; wasdengine/FORK.md lists the
 # fork changes). The fork ships `gamedev` and upstream's `cordis` preset only;
-# upstream-prune.txt deletes the standard, ptc, and minimal presets. `gamedev`
+# upstream-prune.txt deletes the standard, chat, ptc, and minimal presets. `gamedev`
 # is upstream's presets/standard.patch.yml with the persona prefix, the
 # bundled skill root on skill-filesystem, the fork's new-game-guidance row
 # after time-context, and the fork's todo-continuation row after tool-todo, so
@@ -50,6 +50,8 @@
                 your turn with work left only when it needs an answer that only the user can give,
                 such as agreeing on a design, or when something you cannot fix yourself blocks it;
                 then say exactly what you need.
+          - id: progress-updates
+            name: '@deepseek-ai/dsh-progress-updates'
           - id: agent-instructions
             name: '@deepseek-ai/dsh-agent-instructions'
             config:
@@ -140,34 +142,22 @@
                   thresholdChars: 8192
                   headChars: 4096
                   tailChars: 1024
-          - id: delegation
-            name: cordis:group
-            group: true
-            isolate:
-              workflowEngine: true
+          - id: tool-subagent-control
+            name: '@deepseek-ai/dsh-tool-subagent-control'
             config:
-              - id: tool-subagent-control
-                name: '@deepseek-ai/dsh-tool-subagent-control'
-                config:
-                  interrupt: false
-              - id: tool-subagent
-                name: '@deepseek-ai/dsh-tool-subagent'
-                config:
-                  provider: spawn
-                  toolName: subagent
-                  modelSelection: true
-                  modelDiscovery: true
-              - id: tool-subagent-fork
-                name: '@deepseek-ai/dsh-tool-subagent'
-                config:
-                  provider: fork
-                  toolName: subagent_fork
-              - id: workflow-ptc
-                name: '@deepseek-ai/dsh-workflow-ptc'
-                config:
-                  provider: spawn
-              - id: tool-workflow
-                name: '@deepseek-ai/dsh-tool-workflow'
+              interrupt: false
+          - id: tool-subagent
+            name: '@deepseek-ai/dsh-tool-subagent'
+            config:
+              provider: spawn
+              toolName: subagent
+              modelSelection: true
+              modelDiscovery: true
+          - id: tool-subagent-fork
+            name: '@deepseek-ai/dsh-tool-subagent'
+            config:
+              provider: fork
+              toolName: subagent_fork
           - id: tool-ask-user
             name: '@deepseek-ai/dsh-tool-ask-user'
           - id: tool-todo
@@ -204,3 +194,14 @@
 - id: agent-preset-registry
   config:
     default: gamedev
+
+# Computer use, which upstream's cua.patch.yml mounts and turns on by default on
+# macOS and Windows, in every preset. WASD Engine does not offer it: its Desktop
+# package lacks the signed macOS helper that upstream's release pipeline builds,
+# without which the provider fails to start. With both rows off, no Session gets
+# its tool, and the Plugins page shows no Computer use item.
+- id: ui-cua
+  disabled: true
+
+- id: cua-runtime
+  disabled: true
