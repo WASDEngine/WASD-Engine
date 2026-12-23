@@ -83,6 +83,8 @@ let usage: {
   /** How many usage resets the account holds, each of which would give it more usage unless `resetsIdle`. */
   resets?: number
   resetsIdle?: boolean
+  /** The first day on which one of them expires. */
+  resetsExpire?: string
   offer?: AccountProOffer
 }
 let reads: number
@@ -125,7 +127,7 @@ async function composition(): Promise<Context> {
         allowance: {
           remainingPercent: 0, remainingShare: 0, ...(usage.refreshesAt === undefined ? {} : { refreshesAt: usage.refreshesAt }),
           ...(usage.plan === undefined ? {} : { plan: usage.plan }), usedUp: usage.usedUp, ...autoRecharge(),
-          ...(usage.resets === undefined ? {} : { usageResets: { held: usage.resets, usable: usage.resetsIdle !== true } }),
+          ...usageResets(),
           ...(usage.offer === undefined ? {} : { proOffer: usage.offer }),
         },
       }
@@ -136,6 +138,13 @@ async function composition(): Promise<Context> {
   }
   host.provide('deepseekAccount', account)
   return host
+}
+
+/** The usage resets of {@link usage}, if the account holds any. */
+function usageResets(): Pick<AccountAllowance, 'usageResets'> {
+  if (usage.resets === undefined) return {}
+  const expires = usage.resetsExpire === undefined ? {} : { expiresOn: usage.resetsExpire }
+  return { usageResets: { held: usage.resets, usable: usage.resetsIdle !== true, ...expires } }
 }
 
 /**
@@ -471,7 +480,7 @@ describe('a paid plan whose usage is used up', () => {
 
 describe('an account that holds a usage reset', () => {
   /** Where the user uses one, as every text says it. */
-  const WHERE = 'with the Use button under AI usage at the bottom of the WASD Engine app\'s side panel or on the plans page.'
+  const WHERE = 'at the bottom of the WASD Engine app\'s side panel or on the plans page.'
   const CREDITS_LEFT = 'The user\'s WASD Engine Free plan has used up its free AI credits, which do not refresh, so WASD Engine refuses every '
     + 'call of its game tools until they use a usage reset or upgrade to Pro.'
   const THEN_PRO = 'Tell them so first, in a sentence or two, and then that upgrading to Pro gives them AI usage every month.'
@@ -554,8 +563,31 @@ describe('an account that holds a usage reset', () => {
     expect(result).not.toMatch(/upgrade the plan|upgraded|turn(?:ed)? on auto recharge/iu)
   }, TIMEOUT)
 
+  it('is told of the day it expires, with the year of a day that is far off', async () => {
+    usage = { plan: 'free', usedUp: true, resets: 1, resetsExpire: '2027-01-31' }
+    const { client, asked } = await asking('decline')
+    expect(text(await client.callTool(ECHO))).toBe(`${CREDITS_LEFT} The user did not use a reset or upgrade on the page. They have 1 usage reset, `
+      + `which fills their AI credits back up to 100% and costs nothing. It expires on January 31. Only they can use it, ${WHERE} ${THEN_PRO} `
+      + `Give them this link to the plans page, where they can do either: ${PLANS}. ${WAIT_FOR_EITHER}`)
+    expect((asked[0] as { readonly message: string }).message).toBe('Your free AI credits are used up, so WASD Engine\'s game tools are off. '
+      + 'You have 1 usage reset, which expires on January 31. Use it to fill your AI credits back up to 100%, or upgrade to Pro.')
+
+    usage = { plan: 'free', usedUp: true, refreshesAt: '2026-12-01T00:00:00Z', resets: 2, resetsExpire: '2027-01-31' }
+    await client.callTool(ECHO)
+    expect((asked[1] as { readonly message: string }).message).toContain('You have 2 usage resets, the first of which expires on January 31. Use one')
+    const other = await connect({}, 'codex')
+    const passedOn = async (): Promise<string> => text(await other.callTool(ECHO))
+    expect(await passedOn()).toContain('and costs nothing. The first of them expires on January 31. Only they can use one, at the bottom')
+
+    // On November 20, 2026, a day in September of the next year is 300 days off, and one in November nearly a year.
+    usage = { ...usage, resetsExpire: '2027-09-16' }
+    expect(await passedOn()).toContain('expires on September 16. Only')
+    usage = { ...usage, resetsExpire: '2027-11-19' }
+    expect(await passedOn()).toContain('expires on November 19, 2027. Only')
+  }, TIMEOUT)
+
   it('is not told of one that would give it nothing now', async () => {
-    usage = { plan: 'free', usedUp: true, resets: 1, resetsIdle: true }
+    usage = { plan: 'free', usedUp: true, resets: 1, resetsIdle: true, resetsExpire: '2027-01-31' }
     const client = await connect()
     expect(text(await client.callTool(ECHO))).toBe(PASS_ON(CREDITS))
   }, TIMEOUT)

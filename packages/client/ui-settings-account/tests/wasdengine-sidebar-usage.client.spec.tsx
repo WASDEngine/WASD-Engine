@@ -17,7 +17,7 @@ import type { AccountSnapshot } from '../src/client/AccountSection.tsx'
 import {
   AFTER_RUN_READ_MS, FOCUS_READ_INTERVAL_MS, USAGE_ROW_ID, USAGE_ROW_ORDER, wasdengineSidebarUsage, wasdengineUsageReads,
 } from '../src/client/wasdengine-sidebar-usage.ts'
-import { WasdengineUsageRow } from '../src/client/wasdengine-usage-row.tsx'
+import { WasdengineUsageRow, type WasdengineUsageRowInjected } from '../src/client/wasdengine-usage-row.tsx'
 
 afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); vi.restoreAllMocks() })
 
@@ -59,11 +59,12 @@ function follow() {
     subscribe: () => () => {},
   }
   const refresh = vi.fn(() => Promise.resolve())
-  const askUsageReset = vi.fn()
-  const withdraw = wasdengineSidebarUsage(ctx as never, account, askUsageReset)
+  const closedPromotions: HostObservable<readonly string[]> = { getSnapshot: () => [], subscribe: () => () => {} }
+  const face: WasdengineUsageRowInjected = { hooks: { account, closedPromotions }, askUsageReset: vi.fn() }
+  const withdraw = wasdengineSidebarUsage(ctx as never, face)
   const reads = [...wasdengineUsageReads(ctx as never, refresh)]
   return {
-    registrations, account, askUsageReset, refresh,
+    registrations, face, refresh,
     stopped: (running = false) => { status?.('session-1', running) },
     withdraw,
     stopReading: () => { for (const dispose of reads.reverse()) dispose() },
@@ -80,7 +81,7 @@ describe('WASD Engine AI usage row and balance reads', () => {
     })
     expect([USAGE_ROW_ID, USAGE_ROW_ORDER]).toEqual(['wasdengine-usage', 20])
     expect(registration!.component).toBe(WasdengineUsageRow)
-    expect(registration!.options.inject?.()).toEqual({ hooks: { account: row.account }, askUsageReset: row.askUsageReset })
+    expect(registration!.options.inject?.()).toBe(row.face)
     row.withdraw()
     expect(registration!.disposed).toBe(true)
     row.stopReading()
@@ -169,7 +170,7 @@ assembled('shows the usage last in the sidebar foot, right above the account lau
   const entry = row.closest('[data-slot-item]')
   expect(entry?.parentElement?.getAttribute('data-slot')).toBe('sidebar.footer.action')
   expect(entry?.nextElementSibling).toBeNull()
-  // Without a Pro offer the row is the only one of the foot's entries that renders.
+  // Without a Pro offer or a usage reset the row is the only one of the foot's entries that renders.
   expect([...entry?.parentElement?.children ?? []].filter(item => item.childElementCount > 0)).toEqual([entry])
 
   const reads = c.mock.remote.account.getBalance.mock.calls.length

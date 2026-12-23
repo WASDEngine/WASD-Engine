@@ -5,9 +5,10 @@
  * left, and the day the usage refreshes, or that a Free account's credits do not, or on the Unlimited tier an infinity
  * sign, Unlimited, and that the account has no monthly limit. It names no dollar amount. The row links the website's
  * account page, which shows the same usage with the plan; the Desktop app's window-open handler opens it in the default
- * browser, and the Web UI in a new tab. While the account holds usage resets, a line under the link says how many and
- * has the button that asks whether to use one. In the collapsed rail the row is the visual alone, with the words in its
- * tooltip, and the usage resets are their button's icon.
+ * browser, and the Web UI in a new tab. While the account holds usage resets, a line under the link says how many, and
+ * until which day the next one works, if it expires, and has the button that asks whether to use one; the line leaves the
+ * account's only reset to the promotion card while that shows. In the collapsed rail the row is the visual alone, with
+ * the words in its tooltip, and the usage resets are their button's icon.
  */
 import { useId } from 'react'
 import { IconRefreshOutlineMedium, IconSparkleMedium, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -16,12 +17,18 @@ import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@dee
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import type { AccountAllowance, AccountUsageResets } from '@deepseek-ai/dsh-deepseek-account/types'
 import type { AccountSnapshot } from './AccountSection.tsx'
-import { allowancePercent, countedResets, refreshLabel, signedInAllowance, usageResetNote } from './wasdengine-allowance.tsx'
+import {
+  allowancePercent, countedResets, refreshLabel, resetsExpiry, signedInAllowance, usageResetNote,
+} from './wasdengine-allowance.tsx'
+import { shownPromotion } from './wasdengine-promotion-card.tsx'
 import css from './wasdengine-usage-row.module.css'
 
-/** The account stream the row reads, from the account settings plugin's own snapshot, and the usage reset's dialog. */
+/**
+ * The account stream the row reads, from the account settings plugin's own snapshot, the promotions whose card the user
+ * closed, and the usage reset's dialog.
+ */
 export interface WasdengineUsageRowInjected {
-  hooks: { account: HostObservable<AccountSnapshot> }
+  hooks: { account: HostObservable<AccountSnapshot>; closedPromotions: HostObservable<readonly string[]> }
   /** Open the dialog that asks whether to use one of the account's usage resets. */
   askUsageReset: () => void
 }
@@ -89,9 +96,10 @@ function UsageVisual({ allowance }: { readonly allowance: AccountAllowance }) {
 const RESET_ICON_SIZE = 18
 
 /**
- * The usage resets the account holds: in the wide sidebar how many, under the row's words, beside the button that asks
- * whether to use one, whose tooltip says what a reset does; in the rail the button alone, as an icon. While all of the
- * usage is left, the button does nothing but say so.
+ * The usage resets the account holds: in the wide sidebar how many, and until which day the next one works, if it
+ * expires, under the row's words, beside the button that asks whether to use one, whose tooltip says what a reset does;
+ * in the rail the button alone, as an icon, with that day in its tooltip. While all of the usage is left, the button does
+ * nothing but say so.
  * @param props - the allowance and its resets, the column's state, the dialog's opener, and the account copy.
  * @returns the line, or the rail's button.
  */
@@ -106,17 +114,22 @@ function UsageResets({ allowance, resets, wide, askUsageReset, t }: {
   const { usable } = resets
   const note = usageResetNote(allowance, usable, t)
   const action = t('usageResetUse')
+  const expires = resetsExpiry(resets, 'usageResetExpires', 'usageResetNextExpires', t)
+  const withDay = (first: string): string => wide || expires === undefined ? first : t('usageResetJoined', { first, second: expires })
   return (
     <div className={css.resets} data-collapsed={!wide}>
-      {wide && <span className={css.held}>{countedResets(resets.held, 'usageResetHeldOne', 'usageResetHeldMany', t)}</span>}
-      <Tooltip label={usable && !wide ? action : note} delayMs={500} openOnClick={!usable}>
+      {wide && <span className={css.held}>
+        <span>{countedResets(resets.held, 'usageResetHeldOne', 'usageResetHeldMany', t)}</span>
+        {expires !== undefined && <span className={css.expires}>{expires}</span>}
+      </span>}
+      <Tooltip label={usable && !wide ? withDay(action) : note} delayMs={500} openOnClick={!usable}>
         {/* A native disabled button gets no hover or focus events, which the tooltip needs. */}
         <button type="button" className={css.use} aria-label={action} aria-describedby={noteId}
           aria-disabled={usable ? undefined : true} onClick={usable ? askUsageReset : undefined}>
           {wide ? t('usageResetUseShort') : <IconRefreshOutlineMedium size={RESET_ICON_SIZE} />}
         </button>
       </Tooltip>
-      <span id={noteId} className={css.visuallyHidden}>{note}</span>
+      <span id={noteId} className={css.visuallyHidden}>{withDay(note)}</span>
     </div>
   )
 }
@@ -124,15 +137,18 @@ function UsageResets({ allowance, resets, wide, askUsageReset, t }: {
 /**
  * Render the AI usage row: in the wide sidebar the gauge, "AI usage left" with the percent, and the refresh day under
  * them, or on the Unlimited tier the infinity sign, Unlimited, and that there is no monthly limit; in the rail the
- * visual alone. The usage resets, while the account holds any, follow the link. Nothing renders until a balance read
- * reports the allowance.
+ * visual alone. The usage resets, while the account holds any that the promotion card does not offer, follow the link.
+ * Nothing renders until a balance read reports the allowance.
  * @param props - composed slot props.
  * @returns the link to the account page and the usage resets, or null.
  */
-export function WasdengineUsageRow({ wide, useAccount, askUsageReset, t }: WasdengineUsageRowProps) {
+export function WasdengineUsageRow({ wide, useAccount, useClosedPromotions, askUsageReset, t }: WasdengineUsageRowProps) {
   const allowance = useAccount(signedInAllowance)
   const usageUrl = useAccount(snapshot => snapshot.view?.links.usageUrl)
+  const closed = useClosedPromotions(ids => ids)
   if (allowance === undefined || usageUrl === undefined) return null
+  const resets = allowance.usageResets
+  const onCard = resets?.held === 1 && shownPromotion(resets, closed) !== undefined
   const unlimited = allowance.unlimited === true
   const percent = allowancePercent(allowance, t)
   const refresh = unlimited ? t('allowanceNoLimit') : refreshLabel(allowance.refreshesAt, t)
@@ -154,8 +170,8 @@ export function WasdengineUsageRow({ wide, useAccount, askUsageReset, t }: Wasde
           )}
         </a>
       </Tooltip>
-      {allowance.usageResets !== undefined && <UsageResets allowance={allowance} resets={allowance.usageResets}
-        wide={wide} askUsageReset={askUsageReset} t={t} />}
+      {resets !== undefined && !onCard && <UsageResets allowance={allowance} resets={resets} wide={wide}
+        askUsageReset={askUsageReset} t={t} />}
     </div>
   )
 }

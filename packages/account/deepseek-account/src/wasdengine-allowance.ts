@@ -12,13 +12,14 @@
  * to the plans page that opens its checkout. While the account can subscribe, it also names the next bigger plan, with
  * its price and about how many images or minutes of music its monthly AI usage makes, and the auto recharge switch says
  * what each recharge charges the card, with the plan whose month costs as much, and when auto recharge reached its cap
- * for the usage window. While the account holds usage resets, it says how many and whether one would change anything
- * now, and uses one at `use_usage_reset`. A malformed report is dropped, so it never fails the wallet read.
+ * for the usage window. While the account holds usage resets, it says how many, whether one would change anything now,
+ * until which day the next one works, if it expires, and what they were sent for, and uses one at `use_usage_reset`. A
+ * malformed report is dropped, so it never fails the wallet read.
  */
 import { z } from 'zod'
 import type {
-  AccountAllowance, AccountAutoRecharge, AccountAutoRechargeChange, AccountProOffer, AccountRechargePrice, AccountReferral,
-  AccountUsageResetOutcome,
+  AccountAllowance, AccountAutoRecharge, AccountAutoRechargeChange, AccountPromotion, AccountProOffer, AccountRechargePrice,
+  AccountReferral, AccountUsageResetOutcome, AccountUsageResets,
 } from './types.ts'
 import { browserUrl, PlatformAuthError } from './protocol.ts'
 
@@ -52,8 +53,23 @@ const nextPlan = z.object({
   plan: paidPlan, monthly_cents: cents, images: count, music_minutes: count,
 }).optional().catch(undefined)
 
-/** The `usage_resets` of an allowance, which the service leaves out while none are held; a malformed one parses as absent. */
-const usageResets = z.object({ held: z.number().int().positive(), usable: z.boolean() }).optional().catch(undefined)
+/**
+ * One of the `promotions` of `usage_resets`. A malformed one parses as null, also when only its `expires_on` is, whose
+ * absence means that the reset does not expire; an icon that this version does not know parses as a gift.
+ */
+const promotion = z.object({
+  id: z.string().min(1), icon: z.enum(['christmas', 'gift', 'party', 'heart']).catch('gift'), title: z.string().min(1),
+  message: z.string().optional().catch(undefined), expires_on: z.iso.date().optional(),
+}).nullable().catch(null)
+
+/**
+ * The `usage_resets` of an allowance, which the service leaves out while none are held; a malformed one parses as
+ * absent, also when only its `expires_on` is, whose absence means that no reset expires.
+ */
+const usageResets = z.object({
+  held: z.number().int().positive(), usable: z.boolean(), expires_on: z.iso.date().optional(),
+  promotions: z.array(promotion).optional().catch(undefined),
+}).optional().catch(undefined)
 
 /**
  * The `allowance` of a user summary; a malformed one parses as absent, and so does a malformed optional member except
@@ -129,7 +145,32 @@ export function projectAllowance(left: Exclude<z.infer<typeof allowance>, undefi
       plan: left.next_plan.plan, monthlyCents: left.next_plan.monthly_cents,
       images: left.next_plan.images, musicMinutes: left.next_plan.music_minutes,
     } }),
-    ...(left.usage_resets === undefined ? {} : { usageResets: left.usage_resets }),
+    ...(left.usage_resets === undefined ? {} : { usageResets: projectUsageResets(left.usage_resets) }),
+  }
+}
+
+/**
+ * @param resets - the parsed `usage_resets`.
+ * @returns the resets with only the members the service sent, and with the promotions that parsed, if any.
+ */
+function projectUsageResets(resets: Exclude<z.infer<typeof usageResets>, undefined>): AccountUsageResets {
+  const promotions = (resets.promotions ?? []).flatMap(sent => sent === null ? [] : [projectPromotion(sent)])
+  return {
+    held: resets.held, usable: resets.usable,
+    ...(resets.expires_on === undefined ? {} : { expiresOn: resets.expires_on }),
+    ...(promotions.length === 0 ? {} : { promotions }),
+  }
+}
+
+/**
+ * @param sent - a parsed promotion.
+ * @returns the promotion, without an empty message.
+ */
+function projectPromotion(sent: Exclude<z.infer<typeof promotion>, null>): AccountPromotion {
+  return {
+    id: sent.id, icon: sent.icon, title: sent.title,
+    ...(sent.message === undefined || sent.message === '' ? {} : { message: sent.message }),
+    ...(sent.expires_on === undefined ? {} : { expiresOn: sent.expires_on }),
   }
 }
 

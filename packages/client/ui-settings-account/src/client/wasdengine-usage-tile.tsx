@@ -3,21 +3,22 @@
  * refused because the signed-in account's AI usage is used up (`ACCOUNT_QUOTA`) ends in the transcript with this tile,
  * where the agent's reply would be, in place of Chat's failure row, and its Failed status gives way to
  * {@link WasdengineUsageStatus}. While the account service reports the usage used up, the tile says why, a Free
- * account's free AI credits, which do not refresh, or the usage until the day it refreshes, and how to get more, each way
- * in a part of its own: a heading, a sentence on what it gives and costs, and its button. A usage reset that the account
- * holds comes first, because it costs nothing: its part is the tile's title with what a reset does, its button, the
- * tile's main one, opens the usage reset dialog, and a line separates it from what costs money. Then comes the plan above
- * the account's, Pro for a Free account, through the offer of Pro that the account's A/B test makes when the service
- * sends one ({@link UsageTileOffer}): its price, and about how many images or minutes of music its monthly usage makes,
- * never the usage in dollars. Last comes auto recharge, which the top plan has alone: what each recharge costs, while the
- * service reports it, and a button that switches it as Settings' switch does, opening the card page in the browser while
- * no card is saved. Once auto recharge is on, its part says that the next message buys more credits, and, while the
- * account holds a reset, that auto recharge uses none; once it bought all it may this window, the part says so and offers
- * no recharge. A failed charge's reason shows there too. On Desktop the plans page opens in the app's account page view,
- * which reads the account again once it closes; an offer's page, and on the Web every page, opens in the browser, and the
- * app reads the account again each time it regains focus, until the usage is back, and after the card page also until
- * auto recharge reads as on or at its cap. The tile cannot be dismissed; once the account has usage again, it shrinks to
- * one line that says why the turn stopped.
+ * account's free AI credits, which do not refresh, or the usage until the day it refreshes, and how to get more, each
+ * way in a part of its own: a heading, a sentence on what it gives and costs, and its button. A usage reset that the
+ * account holds comes first, because it costs nothing: its part is the tile's title with what a reset does and until
+ * which day the next one works, if it expires, its button, the tile's main one, opens the usage reset dialog, and a
+ * line separates it from what costs money. Then comes the plan above the account's, Pro for a Free account, through the
+ * offer of Pro that the account's A/B test makes when the service sends one ({@link UsageTileOffer}): its price, and
+ * about how many images or minutes of music its monthly usage makes, never the usage in dollars. Last comes auto
+ * recharge, which the top plan has alone: what each recharge costs, while the service reports it, and a button that
+ * switches it as Settings' switch does, opening the card page in the browser while no card is saved. Once auto recharge
+ * is on, its part says that the next message buys more credits, and, while the account holds a reset, that auto
+ * recharge uses none; once it bought all it may this window, the part says so and offers no recharge. A failed charge's
+ * reason shows there too. On Desktop the plans page opens in the app's account page view, which reads the account again
+ * once it closes; an offer's page, and on the Web every page, opens in the browser, and the app reads the account again
+ * each time it regains focus, until the usage is back, and after the card page also until auto recharge reads as on or
+ * at its cap. The tile cannot be dismissed; once the account has usage again, it shrinks to one line that says why the
+ * turn stopped.
  * {@link WasdengineQuotaHandoff} takes down the refused turn's quota notice while the account reads as used up, so
  * upstream's quota Modal does not show.
  */
@@ -26,14 +27,14 @@ import { Button, IconSparkleRegular } from '@deepseek-ai/dsh-client-ui-primitive
 import type { QuotaNoticeOwnerProps, TurnFailureOwnerProps } from '@deepseek-ai/dsh-client-ui-chat/client'
 import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {
-  AccountAllowance, AccountAutoRechargeChange, AccountNextPlan, AccountRechargePrice,
+  AccountAllowance, AccountAutoRechargeChange, AccountNextPlan, AccountRechargePrice, AccountUsageResets,
 } from '@deepseek-ai/dsh-deepseek-account/types'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import type { AccountSnapshot } from './AccountSection.tsx'
 import { AccountQuotaNotice, type AccountQuotaNoticeInjected } from './AccountQuotaNotice.tsx'
 import type { PlatformPages } from './platform-pages.ts'
 import {
-  countedResets, dollars, pageLanguage, percentFormat, PLAN_NAMES, refreshDay, useAutoRechargeChange,
+  countedResets, dollars, pageLanguage, percentFormat, PLAN_NAMES, refreshDay, resetsExpiry, useAutoRechargeChange,
 } from './wasdengine-allowance.tsx'
 import css from './wasdengine-usage-tile.module.css'
 
@@ -241,18 +242,20 @@ function titleOf(refreshesAt: string | undefined, offer: TileOffer, t: Translate
 }
 
 /**
- * How many usage resets the account holds, and that one sets the month's AI usage, or a Free account's credits, back to
- * 100%.
- * @param held - how many the account holds.
+ * How many usage resets the account holds, that one sets the month's AI usage, or a Free account's credits, back to
+ * 100%, and until which day the next one works, if it expires.
+ * @param resets - the usage resets the account holds.
  * @param refreshesAt - the reported refresh time; absent on Free, whose credits do not refresh.
  * @param t - the account copy.
- * @returns the text.
+ * @returns the texts, a line each.
  */
-function resetTextOf(held: number, refreshesAt: string | undefined, t: Translate): string {
+function resetTextsOf(resets: AccountUsageResets, refreshesAt: string | undefined, t: Translate): readonly string[] {
   const values = { full: percentFormat().format(1) }
-  return refreshesAt === undefined
-    ? countedResets(held, 'usageResetTileCreditsOne', 'usageResetTileCreditsMany', t, values)
-    : countedResets(held, 'usageResetTileMonthOne', 'usageResetTileMonthMany', t, values)
+  const does = refreshesAt === undefined
+    ? countedResets(resets.held, 'usageResetTileCreditsOne', 'usageResetTileCreditsMany', t, values)
+    : countedResets(resets.held, 'usageResetTileMonthOne', 'usageResetTileMonthMany', t, values)
+  const expires = resetsExpiry(resets, 'usageResetExpiresOne', 'usageResetExpiresMany', t)
+  return expires === undefined ? [does] : [does, expires]
 }
 
 /** The button of a part of the tile. */
@@ -382,7 +385,7 @@ export function WasdengineUsageTile({
       <IconSparkleRegular size={16} className={css.glyph} />
       <div className={css.parts}>
         {resets === undefined ? title : (
-          <TilePart title={title} texts={[resetTextOf(resets.held, allowance.refreshesAt, t)]} main
+          <TilePart title={title} texts={resetTextsOf(resets, allowance.refreshesAt, t)} main
             button={{ label: t('usageResetUse'), press: askUsageReset }} />
         )}
         <div className={css.offers}>

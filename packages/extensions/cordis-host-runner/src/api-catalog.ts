@@ -8263,6 +8263,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface AccountProjectView {\n    readonly id: ProjectId;\n    readonly name: string;\n    readonly bytes: number;\n    readonly latest: LatestVersionView | null;\n    readonly directory: string | null;\n    readonly deletedAt: number | null;\n    readonly purgeAt: number | null;\n    readonly waiting: readonly {\n        readonly deviceName: string;\n        readonly bytes: number;\n        readonly since: number;\n    }[];\n}',
   },
   {
+    name: 'AccountPromotion',
+    declaration: 'export interface AccountPromotion {\n    readonly id: string;\n    readonly icon: AccountPromotionIcon;\n    readonly title: string;\n    readonly message?: string;\n    readonly expiresOn?: string;\n}',
+  },
+  {
+    name: 'AccountPromotionIcon',
+    declaration: 'export type AccountPromotionIcon = \'christmas\' | \'gift\' | \'party\' | \'heart\';',
+  },
+  {
     name: 'AccountProOffer',
     declaration: 'export type AccountProOffer = AccountProOfferLink & ({\n    readonly kind: \'first-month-price\';\n    readonly firstMonthCents: number;\n} | {\n    readonly kind: \'first-month-percent-off\';\n    readonly percentOff: number;\n} | {\n    readonly kind: \'full-price\';\n});',
   },
@@ -8292,7 +8300,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'AccountUsageResets',
-    declaration: 'export interface AccountUsageResets {\n    readonly held: number;\n    readonly usable: boolean;\n}',
+    declaration: 'export interface AccountUsageResets {\n    readonly held: number;\n    readonly usable: boolean;\n    readonly expiresOn?: string;\n    readonly promotions?: readonly AccountPromotion[];\n}',
   },
   {
     name: 'AccountUserId',

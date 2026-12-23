@@ -5,12 +5,12 @@
  * shows the exact share left, with the day the usage refreshes and the credits left, as a share of a month's usage. On
  * Free, which includes no monthly AI usage, the service reports the credits left as a share of the free credits every
  * account gets once, without a refresh day, and the row says they do not refresh. While the account holds usage resets,
- * a row under the bar says how many and what one does, and its button asks whether to use one. While the account can use
- * auto recharge, a row has the plans page's auto recharge switch, with the price of each recharge, and while it has a
- * referral link, a row shares it. That price is the only dollar amount shown: usage and credits never are. On the
- * Unlimited tier the amount reads Unlimited, with no bar, and the row says the account has no monthly limit.
- * `AccountSection` renders the parts, and the sidebar's AI usage row, the usage reset's dialog, and the out-of-usage tile
- * share their words.
+ * a row under the bar says how many, what one does, and until which day the next one works, if it expires, and its button
+ * asks whether to use one. While the account can use auto recharge, a row has the plans page's auto recharge switch, with
+ * the price of each recharge, and while it has a referral link, a row shares it. That price is the only dollar amount
+ * shown: usage and credits never are. On the Unlimited tier the amount reads Unlimited, with no bar, and the row says the
+ * account has no monthly limit. `AccountSection` renders the parts, and the sidebar's AI usage row and promotion card, the
+ * usage reset's dialog, and the out-of-usage tile share their words.
  */
 import { useCallback, useEffect, useId, useState } from 'react'
 import { Button, Switch, useClipboardCopy } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -148,6 +148,38 @@ export function countedResets(
   return held === 1 ? t(one, values) : t(many, { ...values, count: new Intl.NumberFormat(pageLanguage()).format(held) })
 }
 
+const DAY_MS = 86_400_000
+
+/** A last day more than this many days ahead shows its year; a nearer month and day name only one day. */
+const FAR_OFF_DAYS = 300
+
+/**
+ * @param day - the last day a usage reset works, as the service reports it, `YYYY-MM-DD`.
+ * @returns the month and day in the page language, with the year when the day is far off.
+ */
+export function expiryDay(day: string): string {
+  const date = new Date(`${day}T00:00:00Z`)
+  return new Intl.DateTimeFormat(pageLanguage(), {
+    month: 'long', day: 'numeric', timeZone: 'UTC',
+    ...(date.getTime() - Date.now() > FAR_OFF_DAYS * DAY_MS ? { year: 'numeric' } : {}),
+  }).format(date)
+}
+
+/**
+ * Until which day the account's usage resets work: the only one's last day, or the last day of the one used next.
+ * @param resets - the usage resets the account holds.
+ * @param one - the message for one reset, with `{date}` in it.
+ * @param many - the message for more.
+ * @param t - the account copy.
+ * @returns the message, or undefined while no reset expires.
+ */
+export function resetsExpiry(
+  { held, expiresOn }: AccountUsageResets, one: WasdengineUsageResetKey, many: WasdengineUsageResetKey, t: Translate,
+): string | undefined {
+  if (expiresOn === undefined) return undefined
+  return t(held === 1 ? one : many, { date: expiryDay(expiresOn) })
+}
+
 /**
  * What a usage reset does for the account: it sets the month's AI usage, or a Free account's credits, back to 100%;
  * or, while all of it is left, that there is nothing to reset yet.
@@ -176,19 +208,21 @@ export interface WasdengineUsageResetsProps {
 }
 
 /**
- * The usage resets the account holds: how many, what one does, and the button that asks whether to use one, which is
- * off while all of the usage is left. Auto recharge charges the card although a reset waits, so the row says that it
- * uses none while auto recharge is on.
+ * The usage resets the account holds: how many, what one does, until which day the next one works, if it expires, and
+ * the button that asks whether to use one, which is off while all of the usage is left. Auto recharge charges the card
+ * although a reset waits, so the row says that it uses none while auto recharge is on.
  * @param props - the reported allowance and its resets, the account copy, and the dialog's opener.
  * @returns the divider and the row of the usage resets.
  */
 export function WasdengineUsageResets({ allowance, resets, t, askUsageReset }: WasdengineUsageResetsProps) {
+  const expires = resetsExpiry(resets, 'usageResetExpires', 'usageResetNextExpires', t)
   return <>
     <div className={css.divider} />
     <div className={css.resets}>
       <div className={css.resetsCopy}>
         <span>{countedResets(resets.held, 'usageResetTitleOne', 'usageResetTitleMany', t)}</span>
         <span className={css.note}>{usageResetNote(allowance, resets.usable, t)}</span>
+        {expires !== undefined && <span className={css.note}>{expires}</span>}
         {allowance.autoRecharge?.enabled === true && <span className={css.note}>{t('usageResetAutoRecharge')}</span>}
       </div>
       <Button variant="outline" size="sm" className={css.resetsAction} disabled={!resets.usable} onClick={askUsageReset}>

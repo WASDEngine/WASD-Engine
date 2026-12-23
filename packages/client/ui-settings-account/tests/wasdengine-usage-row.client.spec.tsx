@@ -5,15 +5,16 @@
  * account avatar's 24px circle, the percent left, and the day the usage refreshes, or that a Free account's credits do not, or on the
  * Unlimited tier an infinity sign over Unlimited and its words, with no dollar amount, and links the website's account
  * page in a new browsing context; the rail shows the visual alone, named by its tooltip. While the account holds usage
- * resets, a line under the link counts them and has the button that asks to use one, which only says why while there is
- * nothing to reset; the rail has that button alone.
+ * resets, a line under the link counts them, says until which day the next one works, if it expires, and has the button
+ * that asks to use one, which only says why while there is nothing to reset; the rail has that button alone. The line
+ * leaves the account's only reset to the promotion card while that shows.
  * Without an allowance, signed out, loading, or after a failed read, it renders nothing. Every language has its
  * messages.
  */
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots/client'
-import type { AccountAllowance, AccountDetails, AccountView } from '@deepseek-ai/dsh-deepseek-account/types'
+import type { AccountAllowance, AccountDetails, AccountPromotion, AccountUsageResets, AccountView } from '@deepseek-ai/dsh-deepseek-account/types'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import type { AccountSnapshot } from '../src/client/AccountSection.tsx'
 import { de, en, es, fr, ja, pt, ru, zh } from '../src/client/locales.ts'
@@ -22,7 +23,7 @@ import { brandAccountDictionaries } from '../src/client/wasdengine-copy.ts'
 import { accountPageUrl, WasdengineUsageRow } from '../src/client/wasdengine-usage-row.tsx'
 import css from '../src/client/wasdengine-usage-row.module.css'
 
-afterEach(() => { cleanup(); document.documentElement.lang = '' })
+afterEach(() => { cleanup(); document.documentElement.lang = ''; vi.useRealTimers() })
 
 const dictionaries = { en, zh, ja, es, fr, de, ru, pt }
 const branded = brandAccountDictionaries(dictionaries)
@@ -34,10 +35,12 @@ const signedIn: AccountView = {
 
 function mount(
   balance: AccountDetails['balance'] | undefined,
-  { wide = true, language = 'en', view = signedIn, askUsageReset = () => {} }: {
+  { wide = true, language = 'en', view = signedIn, closed = [], askUsageReset = () => {} }: {
     wide?: boolean
     language?: keyof typeof branded
     view?: AccountView
+    /** The promotions whose card the user closed. */
+    closed?: readonly string[]
     askUsageReset?: () => void
   } = {},
 ) {
@@ -47,7 +50,8 @@ function mount(
   }
   const globals = {} as GlobalStandardProps
   return render(<WasdengineUsageRow {...globals} wide={wide} useAccount={selector => selector(snapshot)}
-    askUsageReset={askUsageReset} t={makeTranslate(branded[language])} />).container
+    useClosedPromotions={selector => selector(closed)} askUsageReset={askUsageReset}
+    t={makeTranslate(branded[language])} />).container
 }
 
 const allowance = (remainingPercent: number, remainingShare: number): AccountAllowance =>
@@ -157,6 +161,43 @@ describe('WASD Engine AI usage row at the sidebar foot', () => {
     cleanup()
     mount(ready(allowance(38, 0.383)))
     expect(screen.queryByRole('button')).toBeNull()
+  })
+
+  it('says until which day the reset used next works, with the year once that day is far off', () => {
+    vi.useFakeTimers({ now: new Date('2026-12-23T12:00:00Z'), toFake: ['Date'] })
+    const expires = (usageResets: AccountUsageResets, language: keyof typeof branded = 'en'): string | undefined => {
+      const container = mount(ready({ ...allowance(38, 0.383), usageResets }), { language })
+      const text = container.querySelector(`.${css.expires}`)?.textContent
+      cleanup()
+      return text
+    }
+    expect(expires({ held: 1, usable: true, expiresOn: '2027-01-31' })).toBe('Expires January 31')
+    expect(expires({ held: 2, usable: true, expiresOn: '2027-01-31' })).toBe('Next one expires January 31')
+    expect(expires({ held: 1, usable: true, expiresOn: '2027-12-31' })).toBe('Expires December 31, 2027')
+    expect(expires({ held: 1, usable: true, expiresOn: '2027-01-31' }, 'de')).toBe('Gültig bis 31. Januar')
+    expect(expires({ held: 2, usable: true })).toBeUndefined()
+  })
+
+  it('has the day in the tooltip and the description of the rail\'s button', async () => {
+    mount(ready({ ...allowance(38, 0.383), usageResets: { held: 1, usable: true, expiresOn: '2027-01-31' } }), { wide: false })
+    const use = screen.getByRole('button', { name: 'Use reset', description: 'Set this month\'s AI usage back to 100%. · Expires January 31' })
+    fireEvent.focus(use)
+    expect((await screen.findByRole('tooltip')).textContent).toBe('Use reset · Expires January 31')
+  })
+
+  it.each([true, false])('leaves the only reset to the promotion card while that shows, until the user closes it: wide %s', (wide) => {
+    const christmas: AccountPromotion = { id: '12', icon: 'christmas', title: 'Merry Christmas!' }
+    const offers = (usageResets: AccountUsageResets, closed: readonly string[] = []): boolean => {
+      mount(ready({ ...allowance(38, 0.383), usageResets }), { wide, closed })
+      const offered = screen.queryByRole('button', { name: 'Use reset' }) !== null
+      cleanup()
+      return offered
+    }
+    expect(offers({ held: 1, usable: true, promotions: [christmas] })).toBe(false)
+    expect(offers({ held: 1, usable: true, promotions: [christmas] }, ['11'])).toBe(false)
+    expect(offers({ held: 1, usable: true, promotions: [christmas] }, ['12'])).toBe(true)
+    // The card tells of one reset; the row counts them all.
+    expect(offers({ held: 2, usable: true, promotions: [christmas] })).toBe(true)
   })
 
   it('renders nothing while signed out, while the balance loads, after a failed read, or without an allowance', () => {

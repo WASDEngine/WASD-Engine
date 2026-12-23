@@ -7,17 +7,18 @@
  * request that spends usage charges a recharge, so its calls run. The agent reads why WASD Engine's game tools cannot
  * run, is asked to tell the user in a sentence or two what Pro would give the game it is making, and gives the user the
  * page; it calls a tool again once the user says they upgraded. While the account holds a usage reset, which gives it
- * its usage back at no cost, every text names it before what costs money, and the page is the plans page, where the user
- * uses it or upgrades; the texts say that only the user can use one. A call is decided on a reading of the account taken
- * anew when the last one is a minute old, when it found the account refused, and after a call of a tool that spends the
- * usage (`GameMcpProvider.spendsUsage`), which may use it up; a reading that started before such a call ended answers
- * no later call. An account service that cannot answer leaves the last reading, and without one the call runs. A paid
- * plan keeps every tool: a call of a tool that spends the usage that fails because the usage limit was reached becomes
- * a text that says why, with the day the usage refreshes, why auto recharge turned off, if it did, and that it reached
- * its cap, if it did, asks the agent to tell the user what more usage would add to the game it is making, naming those
- * providers, and gives the plans page, which upgrades the plan and, below the cap, turns on auto recharge
- * ({@link FreePlan.reply}). The top plan whose auto recharge reached its cap, without a usage reset, has nothing to get
- * there: its text asks the agent to go on with other work until the usage refreshes.
+ * its usage back at no cost, every text names it before what costs money, with its last day, if it expires, and the
+ * page is the plans page, where the user uses it or upgrades; the texts say that only the user can use one. A call is
+ * decided on a reading of the account taken anew when the last one is a minute old, when it found the account refused,
+ * and after a call of a tool that spends the usage (`GameMcpProvider.spendsUsage`), which may use it up; a reading that
+ * started before such a call ended answers no later call. An account service that cannot answer leaves the last
+ * reading, and without one the call runs. A paid plan keeps every tool: a call of a tool that spends the usage that
+ * fails because the usage limit was reached becomes a text that says why, with the day the usage refreshes, why auto
+ * recharge turned off, if it did, and that it reached its cap, if it did, asks the agent to tell the user what more
+ * usage would add to the game it is making, naming those providers, and gives the plans page, which upgrades the plan
+ * and, below the cap, turns on auto recharge ({@link FreePlan.reply}). The top plan whose auto recharge reached its
+ * cap, without a usage reset, has nothing to get there: its text asks the agent to go on with other work until the
+ * usage refreshes.
  * @module @deepseek-ai/dsh-game-mcp/src/free-plan
  */
 import type { Context } from '@deepseek-ai/cordis'
@@ -99,6 +100,11 @@ interface Reading {
    */
   readonly resets?: number
   /**
+   * The first day on which one of the resets expires, as the texts name it ({@link expiryDay}); absent when none does,
+   * or without {@link Reading.resets}.
+   */
+  readonly resetExpires?: string
+  /**
    * The account service's offer of Pro to the account, which it makes only to a Free account that never had a plan;
    * absent otherwise. Its link is the service's plans page on the service's origin, which opens the offer's checkout.
    */
@@ -115,6 +121,22 @@ type ExhaustedReading = Reading & { readonly exhausted: true }
  */
 function dayOf(time: number): string {
   return new Date(time).toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' })
+}
+
+const DAY_MS = 86_400_000
+
+/** A last day more than this many days ahead is named with its year; a nearer month and day name only one day. */
+const FAR_OFF_DAYS = 300
+
+/**
+ * The last day of a usage reset, as the texts name it: `January 31`, with its year when the day is far off.
+ * @param day - the day, `YYYY-MM-DD`.
+ * @param now - the time now, in milliseconds since the epoch.
+ * @returns the day.
+ */
+function expiryDay(day: string, now: number): string {
+  const time = Date.parse(`${day}T00:00:00Z`)
+  return time - now > FAR_OFF_DAYS * DAY_MS ? `${dayOf(time)}, ${day.slice(0, 4)}` : dayOf(time)
 }
 
 /**
@@ -190,17 +212,20 @@ function listed(names: readonly string[], word: 'and' | 'or' = 'and'): string {
 }
 
 /**
- * The usage resets the account holds, as the agent reads them: what one does, that it costs nothing, and that only the
- * user can use it, with where.
+ * The usage resets the account holds, as the agent reads them: what one does, that it costs nothing, the day the first
+ * of them expires, if one does, and that only the user can use one, with where.
  * @param resets - how many the account holds.
  * @param reading - the reading that found the account's usage used up.
  * @returns the sentences.
  */
 function resetsHeld(resets: number, reading: Reading): string {
   const does = reading.refreshesAt === undefined ? 'fills their AI credits back up to 100%' : 'sets this month\'s AI usage back to 100%'
-  const [held, one] = resets === 1 ? ['1 usage reset, which', 'it'] : [`${String(resets)} usage resets, each of which`, 'one']
-  return `They have ${held} ${does} and costs nothing. Only they can use ${one}, with the Use button under AI usage at the bottom of the `
-    + 'WASD Engine app\'s side panel or on the plans page.'
+  const [held, first, one] = resets === 1
+    ? ['1 usage reset, which', 'It', 'it']
+    : [`${String(resets)} usage resets, each of which`, 'The first of them', 'one']
+  const expires = reading.resetExpires === undefined ? '' : ` ${first} expires on ${reading.resetExpires}.`
+  return `They have ${held} ${does} and costs nothing.${expires} Only they can use ${one}, at the bottom of the WASD Engine app's side panel or `
+    + 'on the plans page.'
 }
 
 /**
@@ -294,10 +319,10 @@ function waitFor(reading: ExhaustedReading): string {
 /**
  * The refusal of every tool call of a Free account whose AI usage is used up: with a refresh time, its usage for the
  * month; without one, its free AI credits, which do not refresh. The user's client shows the message beside the page,
- * and may show only its first line, so it starts with why and what the page does. While the account holds a usage reset,
- * the page is the plans page and the message names the reset first; otherwise the page upgrades the account to Pro, and
- * the message states the terms of the account's Pro offer, if it has one. The agent of a client that cannot show the page
- * reads the pass-on text.
+ * and may show only its first line, so it starts with why and what the page does. While the account holds a usage
+ * reset, the page is the plans page and the message names the reset first, with the day it expires, if it does;
+ * otherwise the page upgrades the account to Pro, and the message states the terms of the account's Pro offer, if it
+ * has one. The agent of a client that cannot show the page reads the pass-on text.
  * @param pages - the pages to link.
  * @param reading - the reading that found the account on Free with its usage used up.
  * @param providers - the providers that spend the account's usage.
@@ -312,9 +337,12 @@ function usageOffer(pages: RefusalPages, reading: ExhaustedReading, providers: r
     const terms = reading.offer === undefined ? '' : ` Pro: ${offerTerms(reading.offer)}`
     return { url: pages.upgrade, message: `${used} Upgrade to Pro to keep using them.${terms}`, passOn }
   }
-  const [held, one] = reading.resets === 1 ? ['1 usage reset', 'it'] : [`${String(reading.resets)} usage resets`, 'one']
+  const [held, first, one] = reading.resets === 1
+    ? ['1 usage reset', 'which', 'it']
+    : [`${String(reading.resets)} usage resets`, 'the first of which', 'one']
+  const expires = reading.resetExpires === undefined ? '' : `, ${first} expires on ${reading.resetExpires}`
   const does = reading.refreshesAt === undefined ? 'fill your AI credits back up to 100%' : 'set this month\'s AI usage back to 100%'
-  return { url: pages.plans, message: `${used} You have ${held}. Use ${one} to ${does}, or upgrade to Pro.`, passOn }
+  return { url: pages.plans, message: `${used} You have ${held}${expires}. Use ${one} to ${does}, or upgrade to Pro.`, passOn }
 }
 
 /**
@@ -611,6 +639,7 @@ export class FreePlan {
       const usedUp = allowance?.usedUp === true && allowance.unlimited !== true
       const recharge = allowance?.autoRecharge
       const rechargeFailure = recharge?.failure
+      const resets = allowance?.usageResets
       this.reading = {
         ...allowance?.plan === undefined ? {} : { plan: allowance.plan },
         usedUp,
@@ -620,7 +649,8 @@ export class FreePlan {
         ...Number.isFinite(refreshesAt) ? { refreshesAt } : {},
         ...rechargeFailure === undefined ? {} : { rechargeFailure },
         ...recharge?.capped === true ? { rechargeCapped: true as const } : {},
-        ...allowance?.usageResets?.usable === true ? { resets: allowance.usageResets.held } : {},
+        ...resets?.usable === true ? { resets: resets.held } : {},
+        ...resets?.usable === true && resets.expiresOn !== undefined ? { resetExpires: expiryDay(resets.expiresOn, this.readAt) } : {},
         ...allowance?.proOffer === undefined ? {} : { offer: allowance.proOffer },
       }
       return this.reading
