@@ -1,9 +1,9 @@
 ---
 name: wasd-materials
-description: WASD Materials 1.6.0 gives meshes procedural or textured surfaces, skin, hair, eyes, woven clothing, outlines, glass and glow. Load before dressing characters or scenery.
+description: WASD Materials 1.7.0 gives meshes procedural or textured surfaces, skin, hair, eyes, woven clothing, outlines, glass and glow. Load before dressing characters or scenery.
 ---
 
-# WASD Materials 1.6.0
+# WASD Materials 1.7.0
 
 `res://addons/wasd_materials/` (CC0, written by WASD Engine; a global class, no plugin to enable). `WasdSurface`'s static functions return materials that draw the same on Forward+, Mobile, and in Web builds.
 
@@ -57,7 +57,7 @@ Beside stylized models, a surface at real size is busier than all before it. Giv
 
 ## Humans
 
-A character from MPFB, like many .glb characters, comes into Godot with every material see-through and none made for a face: eyes, teeth, and hair show through the skin, lashes smear into a band, and teeth turn sky blue.
+Use `WasdSurface.human` to add Godot skin, eye and hair shaders to a character and correct transparency in older models.
 
 ```gdscript
 var human := preload("res://characters/human.glb").instantiate()
@@ -65,9 +65,9 @@ add_child(human)
 WasdSurface.human(human)
 ```
 
-puts that right and returns what it took each mesh for. A `WasdFace3D` of `wasd-face`, so also a `WasdCharacter3D`, calls it for a human that the `mpfb` guide's `wasd_mpfb` made; call it yourself for any other. It tells each surface by its material's or mesh's name, the rest by whether its picture has holes:
+The result lists how each mesh was classified. `WasdFace3D`, including the one in `WasdCharacter3D`, calls this for an MPFB character with a face. For a crowd model call it directly. It uses the material and mesh names and checks the texture for holes.
 
-- **Skin** (`body`, `skin`): light wraps into the shade and turns warm there, for subsurface scattering, so a face's shaded side is neither black nor flat; it shines in patches and through pores; the picture's lines, such as wrinkles, are pressed in. It reads a glTF material's roughness and occlusion pictures, which `wasd_mpfb` makes for the head, and takes a normal map of no strength for the face's folds, as those humans bring them: a `WasdFace3D` presses them in as the face smiles and frowns.
+- **Skin** (`body`, `skin`) uses the normal, roughness and occlusion textures from the GLB. Light wraps around into shadow and warms the shaded side. `WasdFace3D` deepens the folds of a smile or frown on compatible faces.
 - **Eyes** (`eye`): shaded under the lids and in their corners, wet, with one small catchlight as bright as the scene wherever the lights stand, and pink inner corners where one mesh holds both eyes.
 - **Teeth and tongue** (`teeth`, `tongue`): they take little of the sun and none of the sky's color, and fall dark toward the back of the mouth.
 - **Brows and lashes** (`brow`, `lash`): each lash thin and dark from any side, brows a soft band of hairs, and no shadow of their cards on the lids.

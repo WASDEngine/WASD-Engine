@@ -9,7 +9,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-api-remote-access/client'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-api-session-controller/client'
-import type { WorkspaceId } from '@deepseek-ai/dsh-api-workspace-controller/client'
+import type {} from '@deepseek-ai/dsh-api-workspace-controller/client'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
@@ -30,12 +30,15 @@ import { ContinueGames } from './continue.ts'
 import { CopyLinks, type DesktopCopyLinks } from './copy-links.ts'
 import { HistoryTab, HistoryTabTitle, type HistoryTabInjected, type StatusHooks } from './HistoryTab.tsx'
 import { de, en, es, fr, ja, NS, pt, ru, zh } from './locales.ts'
+import type { Outcome } from './model.ts'
 import { historyOperations, outcome, type ProjectHistoryRemote } from './operations.ts'
 import { HistoryButton, SyncBanner, type HistoryButtonInjected, type SyncBannerInjected } from './SessionViews.tsx'
 import { ProjectStatuses } from './statuses.ts'
 
 /** Services required before the Remote contribution mounts. */
-export const inject = ['remote', 'slots', 'locale', 'remoteAccess', 'sidebarRightTabs', 'sidebarRight', 'workspaces', 'uiWorkspace']
+export const inject = [
+  'remote', 'remote.gameProject', 'slots', 'locale', 'remoteAccess', 'sidebarRightTabs', 'sidebarRight', 'workspaces', 'uiWorkspace',
+]
 
 /** Registry id of the History tab type, also its slot key. */
 export const TAB_ID = '@deepseek-ai/dsh-project-history'
@@ -62,6 +65,7 @@ function registerUi(ctx: Context): void {
   ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'project-history: dictionaries')
   const t = ctx.locale.bind(NS)
   const remote: ProjectHistoryRemote = ctx.remote.projectHistory
+  const { gameProject } = ctx.remote
   const warn = (message: string, error: unknown): void => { ctx.logger.warn(message, error) }
   const statuses = new ProjectStatuses(
     directory => outcome(() => remote.status(directory)),
@@ -77,11 +81,18 @@ function registerUi(ctx: Context): void {
   const dismissed = createSnapshotStore<ReadonlySet<string>>(new Set())
   const dismiss = (key: string): void => { dismissed.set(new Set([...dismissed.getSnapshot(), key])) }
 
-  const gamesFolder = async (): Promise<string | undefined> => {
-    const answer = await outcome(() => ctx.remote.gameProject.defaults())
-    return answer.ok ? answer.value.directory ?? undefined : undefined
+  const gamesFolder = async (): Promise<Outcome<string>> => {
+    const answer = await outcome(() => gameProject.defaults())
+    if (!answer.ok) return answer
+    const { directory } = answer.value
+    return directory === null ? { ok: false, code: 'projectHistory/no-folder', message: '' } : { ok: true, value: directory }
   }
-  const openWorkspace = (workspaceId: WorkspaceId): Promise<void> => ctx.uiWorkspace.openWorkspace(workspaceId)
+  const openFolder = async (directory: string): Promise<void> => {
+    // The Host's own registration of a downloaded folder may arrive after the download's answer; this idempotent one
+    // puts the Workspace into the Client's list, which navigation reads.
+    const { workspaceId } = await ctx.workspaces.create({ path: directory })
+    await ctx.uiWorkspace.openWorkspace(workspaceId)
+  }
   const continueGames = new ContinueGames({
     accountProjects: () => outcome(() => remote.accountProjects()),
     backupSettings: operations.backupSettings,
@@ -91,13 +102,12 @@ function registerUi(ctx: Context): void {
       const answer = await outcome(() => remote.restoreBackup(projectId))
       return answer.ok ? { ok: true, value: null } : answer
     },
-    workspaceOf: async directory => (await ctx.workspaces.create({ path: directory })).workspaceId,
-    openWorkspace,
+    openFolder,
   })
   const copyLinks = new CopyLinks({
     gamesFolder,
     downloadCopy: (projectId, parent) => outcome(() => remote.downloadCopy(projectId, parent)),
-    openWorkspace,
+    openFolder,
     warn,
   })
 

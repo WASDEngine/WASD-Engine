@@ -2,11 +2,11 @@
   "id": "mpfb",
   "title": "MPFB (MakeHuman)",
   "host": "blender",
-  "version": "2.0.18+wasd.7",
+  "version": "2.0.18+wasd.8",
   "category": "characters",
-  "cue": "realistic rigged humans: skin, hair, clothes, a face",
-  "summary": "Rigged MakeHuman adults with scan-derived faces and individual hair strands. Portraits require credit and adapted grooms use share-alike terms. CC0 options available.",
-  "useWhen": "The game needs realistic human characters (player, NPCs, crowds) with a standard humanoid skeleton, and modelling and rigging them by hand would take too long.",
+  "cue": "one-call rigged humans for Godot and Unreal Engine",
+  "summary": "Create a dressed human with a skeleton, gaze, speech and expressions from a preset and seed. Choose hero, game or crowd detail. Portrait assets require credit. Use cc0=True for system assets only.",
+  "useWhen": "Create a realistic human player, NPC or cast for Godot or Unreal. The creator fits clothes, weights the rig and prepares the engine-specific GLB.",
   "avoidWhen": "Stylized, low-poly or non-human characters: model those, or rig them with rigify.",
   "tags": [
     "character",
@@ -16,7 +16,12 @@
     "3d",
     "people",
     "npc",
-    "outfit"
+    "outfit",
+    "rig",
+    "unreal",
+    "portrait",
+    "crowd",
+    "skeleton"
   ],
   "stages": [
     "content"
@@ -54,6 +59,6 @@
   "toolSetup": "makehuman",
   "verified": {
     "bpy": "5.3.1",
-    "date": "2026-12-15"
+    "date": "2026-12-23"
   }
 }

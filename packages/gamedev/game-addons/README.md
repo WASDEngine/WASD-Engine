@@ -29,13 +29,11 @@ With WASD Look enabled, `workspace/game-project-created` marks a new folder with
 
 For outdoor scenes, the [WASD Look guide](../../bundle/web-app/wasdengine/addons/wasd-look/SKILL.md) describes the seeded landscape, surface maps, camera placement and on-demand frame checks. Natural and Cinematic adapt to large terrain unless `visuals/adaptive=false`. Landscape generation is opt-in. WASD Look 1.5 grows shrubs and flowers in patches along the trail. Tune their density with `understory` and ridge relief with `ruggedness`. On High, use `cloud_shadows` for moving shade and `valley_mist` for low fog. With WASD Water 1.1, `fill_lake()` enables perspective reflections. Frame checks read the active viewport locally when called.
 
-For a desktop human, [MPFB](../../bundle/web-app/wasdengine/addons/mpfb/SKILL.md) exports a full model with a face at up to 2048 pixels per map and smooths the mesh and expressions. Use WASD Character with WASD Materials and WASD Face for gait transitions, posture, fabric, blinking and gaze. Use `texture_size=1024` to keep the lighter export.
+The [MPFB guide](../../bundle/web-app/wasdengine/addons/mpfb/SKILL.md) shows how to use `wasd_mpfb.create` to make a dressed, skinned human in headless Blender. A preset chooses the body, face, hair and wardrobe. A seed varies proportions, facial features and complexion before the rig is fitted. Use `human`, `add_face` and `export` separately to pose the rig or add clips.
 
-Adult MPFB humans use `anatomy="natural"` by default. Arms, legs, feet and torso are fitted before the skeleton and clothing. Vary the seed for different frames, or set individual `build` controls. The face setting `looks` works independently. WASD Character 1.3 reads the tagged mesh's skin bind transforms to restore an upright stance during locomotion. For older content use `anatomy="legacy"`. Set `posture_enabled=false` for a fully authored pose.
+Use `quality="hero"` for subdivided close-ups with a dedicated region for the face in the 2048-pixel skin atlas. The `game` tier uses 1024-pixel maps, fewer strands and the original mesh. Both include gaze bones and 15 expressions. The `crowd` tier uses a proxy, 512-pixel maps and a body rig only. Keep the credit returned for each portrait and the license on adapted hair. Use `cc0=True` for the system pack alone.
 
-Refined adult exports add layered strands to `long01`, `ponytail01` and `short02`. WASD Character 1.3 follows the moving head with the loose ends of long hair and drives folds in the stock casual outfits from hip, knee and elbow angles. Explicit outfits and hair colors retain their own palette. Inspect a close-up and a full stride with WASD Materials 1.3 and WASD Face 1.2. These corrections use blend shapes. To disable them, set `hero.secondary_motion.active = false` if the modifier exists.
-
-Proportions use [NC State’s adult measurements](https://ergocenter.ncsu.edu/wp-content/uploads/sites/358/2025/11/Anthropometry-Summary-Table-2020.pdf) and [British adult ranges](https://www.roymech.co.uk/Useful_Tables/Ergonomics/Human_sizes.html) as guides. The [Michigan BodyShapeLab methodology](https://humanshape.org/Research.html) informed which dimensions vary together. These are game models with artistic adjustments. The generator uses no scan data.
+For Godot, the GLB keeps separate meshes for WASD Face, Materials and Character. Retarget through the Universal Animation Library for movement, posture and secondary motion. For Unreal, `engine="unreal"` puts the parts into a single skinned mesh with separate material sections and shared morph targets. Import with `unreal_python` and use the resulting Skeleton for animation. This path supplies no Unreal animation clips or MetaHuman controls.
 
 ### Default composition
 
@@ -190,8 +188,8 @@ The Session's agent sees the `game-addons` section just before the Godot games s
 ```markdown
 # Game add-ons
 
-game_addons installs tested add-ons, WASD Engine's own and third-party ones, into the game project: Godot add-ons written in GDScript and Blender add-ons that run without a window, each pinned to a version tested with the built-in Godot and Blender. Decide yourself when one is worth it; you do not need to ask the user first. Install an add-on when the work at hand needs what it does and building that with plain Godot or Blender would take much longer or turn out worse, at the stage of the game where it helps. Skip it when Godot's own nodes, Blender's own tools, or a short script do the job, and do not install one in case it is needed later.
-Before you build what a listed add-on does, read about it: action search with an add-on's id, a category, or words shows when it helps, when to skip it, its download size, license, and conflicts. Install every add-on that the work needs in one call, with ids. Before you write code that uses add-ons, load their guides, the skills named by their ids, and read what their scripts declare with action api and ids, in one message: the declarations, not the add-ons' source, say what each call takes. Tell the user what you added and why, with its license and any credit it requires; given a batch by another agent, install only what the batch cannot do without, and name it in your reply instead. Remove an add-on only when the game no longer uses it.
+game_addons installs tested add-ons, WASD Engine's own and third-party ones, into the game project: Godot add-ons written in GDScript and headless Blender add-ons for Godot and Unreal Engine, each pinned to a version tested with the built-in Godot and Blender. Decide yourself when one is worth it; you do not need to ask the user first. Install an add-on when the work at hand needs what it does and building that with plain Godot or Blender would take much longer or turn out worse, at the stage of the game where it helps. Skip it when Godot's own nodes, Blender's own tools, or a short script do the job, and do not install one in case it is needed later.
+Before you build what a listed add-on does, read about it: action search with an add-on's id, a category, or words shows when it helps, when to skip it, its download size, license, and conflicts. Install every add-on that the work needs in one call, with ids. Before you write code that uses add-ons, load their guides, the skills named by their ids, and for Godot add-ons read what their scripts declare with action api and ids, in one message: the declarations, not the add-ons' source, say what each call takes. Tell the user what you added and why, with its license and any credit it requires; given a batch by another agent, install only what the batch cannot do without, and name it in your reply instead. Remove an add-on only when the game no longer uses it.
 
 Every add-on, under its category, with what it is for:
 ```
@@ -201,7 +199,7 @@ Every add-on, under its category, with what it is for:
 ```markdown
 Characters: humans, rigs, animation clips, movement, faces, crowds (characters)
 - universal-animation-library: 45 humanoid clips: move, jump, fight, die; retargeting
-- mpfb (Blender): realistic rigged humans: skin, hair, clothes, a face
+- mpfb (Blender): one-call rigged humans for Godot and Unreal Engine
 Game systems: AI, state, dialogue, inventories (gameplay)
 - beehave: behavior trees for NPC and enemy AI
 ```

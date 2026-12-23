@@ -25,7 +25,7 @@ const SESSION_BLENDER_TOOL = /\bmcp__wasd_blender__(?=[A-Za-z0-9])/gu
 
 /** Wording for connected agents, which name projects by absolute path and read guides with the guide action. */
 export const MCP_WORDING: GameAddonToolWording = {
-  project: 'Absolute path of the folder that holds project.godot. Required for install, remove, and list; with search and guide it adds whether the project has each add-on, and api reads the scripts of the project\'s copy.',
+  project: 'Absolute path of the folder that holds project.godot or one .uproject file (Blender add-ons only for Unreal). Required for install, remove, and list; with search and guide it adds whether the project has each add-on, and api reads the scripts of the project\'s copy.',
   installed: (ids, scripted) => {
     const [id] = ids
     if (ids.length === 1 && id !== undefined) {
@@ -45,8 +45,8 @@ export const MCP_WORDING: GameAddonToolWording = {
  * What the add-ons add, as the server instructions list it. Those instructions say in their own words when an agent
  * reads the catalog's index and installs what fits, so this line names only the jobs the add-ons do.
  */
-export const MCP_DESCRIPTION = 'Tested Godot add-ons that do common jobs better than new code, from light, effects, and terrain '
-  + 'to characters, AI, cameras, menus, and HUD.'
+export const MCP_DESCRIPTION = 'Godot add-ons and Blender tools for Godot and Unreal Engine, from rigged humans and terrain '
+  + 'to lighting, AI, cameras, menus, and HUD.'
 
 /** The sentence that the tool's description adds for connected agents, which have no catalog in a system prompt. */
 const CATALOG_FIRST = 'Before you plan a game, read the catalog\'s index with action search and no query.'
@@ -70,7 +70,7 @@ export function gameAddonMcpProvider(host: GameAddonToolHost): GameMcpProvider {
       }
       const action = args.action
       if ((action === 'install' || action === 'remove' || action === 'list') && project === undefined) {
-        return Promise.reject(new ToolArgsError([`action ${action} needs project, the absolute folder that holds project.godot.`]))
+        return Promise.reject(new ToolArgsError([`action ${action} needs project, the absolute folder that holds project.godot or one .uproject file.`]))
       }
       return Promise.resolve({ args })
     },

@@ -23,7 +23,6 @@ import { Service, type Context, type Volatile } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/cordis-plugin-loader'
 import type {} from '@deepseek-ai/dsh-settings'
 import z from '@deepseek-ai/schemastery'
-import { resolveGodotProject } from '@deepseek-ai/dsh-godot'
 // Type-only: `ctx.gameEngines` and its `game-engines/changed` event, which the set-up follows where a Host composes it.
 import type {} from '@deepseek-ai/dsh-game-engines'
 import type {} from '@deepseek-ai/dsh-game-mcp'
@@ -36,8 +35,10 @@ import type {} from '@deepseek-ai/dsh-working-directory'
 import { registerVisualDefaults } from './visual-defaults.ts'
 import { loadCatalog, loadGuides } from './catalog.ts'
 import { nodeDownloadHost } from './download.ts'
+import { GameAddonError } from './errors.ts'
 import { GameAddonManager, type ImportReport } from './manager.ts'
 import { gameAddonMcpProvider } from './mcp.ts'
+import { addonProject } from './project.ts'
 import { PROMPT_SECTION, sessionPrompt } from './prompt.ts'
 import { addonSetup, setupAddons } from './setup.ts'
 import { gameAddonSkillProvider } from './skills.ts'
@@ -195,7 +196,7 @@ export default class GameAddons extends TypertRemoteService {
       guides,
       resultChars: this.config.resultChars,
       batchChars: this.config.batchChars,
-      project: async (requested, exec) => (await resolveGodotProject(await this.base(requested, exec), requested, exec.signal)).dir,
+      project: async (requested, exec) => await addonProject(await this.base(requested, exec), requested, exec.signal),
     }
     ctx.tools.register(gameAddonToolDefinition(host, SESSION_WORDING))
     // The Godot games section's slot. The text changes only with the shipped catalog and the user's switches, so it
@@ -203,14 +204,9 @@ export default class GameAddons extends TypertRemoteService {
     ctx.systemPrompt.section({ name: PROMPT_SECTION, order: ctx.systemPrompt.getSectionOrder('TOOL_COMPUTER_USE'), text: () => sessionPrompt(this.manager.allowedEntries()), interpolate: false })
     ctx.skills.registerProvider((control) => {
       invalidate = control.invalidate
-      return gameAddonSkillProvider(this.manager, async (cwd, signal) => {
-        try {
-          return (await resolveGodotProject(cwd, undefined, signal ?? AbortSignal.timeout(30_000))).dir
-        } catch {
-          // A working directory without a Godot project lists no guides.
-          return undefined
-        }
-      }, control).provider
+      return gameAddonSkillProvider(
+        this.manager, (cwd, signal) => this.projectIn(cwd, signal ?? AbortSignal.timeout(30_000)), control,
+      ).provider
     })
     // A switch change reaches the guides, the Blender workers' index, and the set-up, which leaves out an add-on that is
     // off, and an add-on turned back on gets the catalog's version in the store; the prompt section reads the switches
@@ -234,8 +230,8 @@ export default class GameAddons extends TypertRemoteService {
         resultChars: this.config.resultChars,
         batchChars: this.config.batchChars,
         project: async (requested, exec) => {
-          if (requested === undefined || !isAbsolute(requested)) throw new ToolArgsError(['pass project as the absolute folder that holds project.godot.'])
-          return (await resolveGodotProject(requested, requested, exec.signal)).dir
+          if (requested === undefined || !isAbsolute(requested)) throw new ToolArgsError(['pass project as the absolute folder that holds project.godot or a .uproject file.'])
+          return await addonProject(requested, requested, exec.signal)
         },
       }
       inner.effect(() => inner.gameMcp.provide(gameAddonMcpProvider(mcpHost)), 'game-addons: game MCP tools')
@@ -310,7 +306,7 @@ export default class GameAddons extends TypertRemoteService {
   }
 
   /**
-   * The catalog with whether agents may use each add-on and, when the folder holds a Godot project, each add-on's
+   * The catalog with whether agents may use each add-on and, when the folder holds a game project, each add-on's
    * presence there, for the Add-ons dialog.
    * @param directory - absolute folder: the project folder or a folder up to three levels above it.
    * @param signal - cancellation.
@@ -360,13 +356,13 @@ export default class GameAddons extends TypertRemoteService {
     await settings.mutate(this.entryId, [{ op: 'set', path: [ALLOWED_FIELD, id], value: allowed }])
   }
 
-  /** The Godot project of a folder, or undefined when it holds none. */
+  /** The game project of a folder, or undefined when there is no single nearest project. */
   private async projectIn(directory: string, signal: AbortSignal): Promise<string | undefined> {
     try {
-      return (await resolveGodotProject(directory, undefined, signal)).dir
+      return await addonProject(directory, undefined, signal)
     } catch (error) {
       // The switches apply to every project, so a folder without one shows them without presence.
-      if (error instanceof Error && error.name === 'GodotProjectError') return undefined
+      if (error instanceof GameAddonError && error.code === 'GAME_ADDON_PROJECT_NOT_FOUND') return undefined
       throw error
     }
   }

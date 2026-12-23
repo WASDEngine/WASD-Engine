@@ -279,9 +279,8 @@ static func glow(color: Color, energy := 3.0) -> StandardMaterial3D:
 ## whose red is how open each point lies to the sky, such as a glTF material's occlusion; `tint` (Color);
 ## `roughness` (float, 0.5), where there is no `gloss`; `soft` (float, 0.36): how far light wraps; `shine` (float, 0.75):
 ## how strong the highlights are; `pores` (float, 0.3): how deep the pores; `creases` (float, 0.45): how deep the
-## picture's lines; `folds` (bool): the relief is that of a face's folds, as the mpfb guide's humans bring it, with
-## the mesh's second UV map telling where a smile (U) and a frown (V) fold the face: the skin then presses the folds
-## in only as far as a WasdFace3D says the face smiles and frowns.
+## picture's lines. With `fold_mask` true, UV2 carries smile and frown weights. WasdFace3D drives the folds
+## over the ordinary normal map. Earlier models use `folds` true with a separate relief of the grooves.
 static func skin(picture: Texture2D, options := {}) -> ShaderMaterial:
 	var material := ShaderMaterial.new()
 	material.shader = SKIN_SHADER
@@ -302,7 +301,9 @@ static func skin(picture: Texture2D, options := {}) -> ShaderMaterial:
 	material.set_shader_parameter(&"shine", options.get("shine", 0.75))
 	material.set_shader_parameter(&"pores", options.get("pores", 0.3))
 	material.set_shader_parameter(&"creases", options.get("creases", 0.45))
-	material.set_shader_parameter(&"has_folds", bool(options.get("folds", false)))
+	var fold_mask := bool(options.get("fold_mask", false))
+	material.set_shader_parameter(&"fold_mask", fold_mask)
+	material.set_shader_parameter(&"has_folds", fold_mask or bool(options.get("folds", false)))
 	return material
 
 
@@ -540,14 +541,18 @@ static func human(root: Node) -> Dictionary:
 				# A mesh that holds both eyes has an inner corner for each.
 				mesh.set_surface_override_material(surface, eye(material.albedo_texture, 1.0, eye_middles(mesh.mesh, surface)))
 			elif kind == "teeth":
-				mesh.set_surface_override_material(surface, mouth(material.albedo_texture, material.albedo_color))
+				var inside := mouth(material.albedo_texture, material.albedo_color)
+				if by.contains("wasd_teeth") or by.contains("wasd_tongue"):
+					inside.set_shader_parameter(&"shine", 0.024)
+				mesh.set_surface_override_material(surface, inside)
 			elif kind == "skin":
 				mesh.set_surface_override_material(surface, skin(material.albedo_texture, {
 					"relief": material.normal_texture if material.normal_enabled else null,
 					"gloss": material.roughness_texture, "shade": material.ao_texture if material.ao_enabled else null,
 					"tint": material.albedo_color, "roughness": 0.5,
-					# A normal map of no strength is a face's folds, as the mpfb guide's humans bring them: a
-					# stock material shows none of them, and this skin presses them in as the face moves.
+					"fold_mask": by.contains("body_wasd_folds") and mesh.mesh is ArrayMesh
+							and (mesh.mesh.surface_get_format(surface) & Mesh.ARRAY_FORMAT_TEX_UV2) != 0,
+					# Legacy faces signal a dedicated fold map by setting its strength to zero.
 					"folds": material.normal_enabled and is_zero_approx(material.normal_scale),
 				}))
 	return report

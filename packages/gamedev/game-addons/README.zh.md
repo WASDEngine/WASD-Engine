@@ -29,13 +29,11 @@ kind: "package-reference"
 
 室外场景可参阅 [WASD Look 指南](../../bundle/web-app/wasdengine/addons/wasd-look/SKILL.md)，了解按种子生成地形、设置材质贴图、布置相机和按需检查画面的方法。自然和电影风格会适应大型地形，可用 `visuals/adaptive=false` 关闭。地形仅在显式启用时生成。WASD Look 1.5 会在小径两侧成片生成灌木和野花。用 `understory` 调节植被密度，用 `ruggedness` 调节山脊起伏。在高画质下，用 `cloud_shadows` 调节移动的云影，用 `valley_mist` 调节低处的雾气。搭配 WASD Water 1.1 时，`fill_lake()` 会启用透视倒影。画面检查仅在调用时于本地读取当前视口。
 
-为桌面游戏制作人物时，[MPFB](../../bundle/web-app/wasdengine/addons/mpfb/SKILL.md) 会为带面部表情的完整模型导出最高 2048 像素的贴图，并平滑网格和表情形态。搭配 WASD Character、WASD Materials 和 WASD Face，可以实现步态过渡、姿势调整、衣料细节、眨眼和视线控制。使用 `texture_size=1024` 可导出较轻量的模型。
+[MPFB 指南](../../bundle/web-app/wasdengine/addons/mpfb/SKILL.md) 介绍了如何在无窗口运行的 Blender 中用 `wasd_mpfb.create` 生成人物、服装和蒙皮。预设决定体型、脸型、发型和服饰。种子会在绑定骨骼前调整比例、五官和肤色。如需摆姿势或添加动画片段，请分步调用 `human`、`add_face` 和 `export`。
 
-MPFB 生成人物时，成人默认使用 `anatomy="natural"`。系统先调整四肢、足部和躯干，再创建骨骼并贴合衣物。使用不同的种子生成不同体型，也可以单独设置 `build` 参数。面部参数 `looks` 独立生效。WASD Character 1.3 读取带标记网格的蒙皮绑定变换，在站立和行走时还原直立姿态。旧项目可以使用 `anatomy="legacy"`。如需完整保留自制姿势，请设置 `posture_enabled=false`。
+特写镜头使用 `quality="hero"`，细分网格并在 2048 像素的皮肤贴图中为面部预留独立区域。`game` 使用 1024 像素贴图、较少的发丝和原始网格。这两档都含眼球骨骼和 15 种表情。`crowd` 使用代理网格、512 像素贴图和身体骨骼。请保留每个人物导出时返回的署名及改编发型的许可信息。设置 `cc0=True` 可仅使用系统资源包。
 
-高精度成人模型导出时会为 `long01`、`ponytail01` 和 `short02` 增加分层发丝。WASD Character 1.3 让长发发梢随头部运动，并根据髋、膝和肘的弯曲角度控制默认休闲装的褶皱。指定服装和发色时会保留原配色。请搭配 WASD Materials 1.3 和 WASD Face 1.2 检查特写和完整步态。系统通过混合形状实现这些效果。如需禁用，请先确认修改器存在，再设置 `hero.secondary_motion.active = false`。
-
-身体比例参考了[北卡罗来纳州立大学的成人测量数据](https://ergocenter.ncsu.edu/wp-content/uploads/sites/358/2025/11/Anthropometry-Summary-Table-2020.pdf)和[英国成人测量范围](https://www.roymech.co.uk/Useful_Tables/Ergonomics/Human_sizes.html)。参数之间的关联参考了[密歇根大学 BodyShapeLab 的研究方法](https://humanshape.org/Research.html)。游戏模型包含美术调整，生成器未使用人体扫描数据。
+Godot 的 GLB 为 WASD Face、Materials 和 Character 保留独立网格。用 Universal Animation Library 重定向动画以驱动移动、姿势和次级运动。Unreal 项目设置 `engine="unreal"`，将各部件合并成单个蒙皮网格，保留独立材质分区并共享变形目标。用 `unreal_python` 导入，使用生成的 Skeleton 制作动画。此流程不提供 Unreal 动画片段或 MetaHuman 控件。
 
 ### 默认组合
 
@@ -190,8 +188,8 @@ WASDEngine 覆盖层 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasden
 ```markdown
 # Game add-ons
 
-game_addons installs tested add-ons, WASD Engine's own and third-party ones, into the game project: Godot add-ons written in GDScript and Blender add-ons that run without a window, each pinned to a version tested with the built-in Godot and Blender. Decide yourself when one is worth it; you do not need to ask the user first. Install an add-on when the work at hand needs what it does and building that with plain Godot or Blender would take much longer or turn out worse, at the stage of the game where it helps. Skip it when Godot's own nodes, Blender's own tools, or a short script do the job, and do not install one in case it is needed later.
-Before you build what a listed add-on does, read about it: action search with an add-on's id, a category, or words shows when it helps, when to skip it, its download size, license, and conflicts. Install every add-on that the work needs in one call, with ids. Before you write code that uses add-ons, load their guides, the skills named by their ids, and read what their scripts declare with action api and ids, in one message: the declarations, not the add-ons' source, say what each call takes. Tell the user what you added and why, with its license and any credit it requires; given a batch by another agent, install only what the batch cannot do without, and name it in your reply instead. Remove an add-on only when the game no longer uses it.
+game_addons installs tested add-ons, WASD Engine's own and third-party ones, into the game project: Godot add-ons written in GDScript and headless Blender add-ons for Godot and Unreal Engine, each pinned to a version tested with the built-in Godot and Blender. Decide yourself when one is worth it; you do not need to ask the user first. Install an add-on when the work at hand needs what it does and building that with plain Godot or Blender would take much longer or turn out worse, at the stage of the game where it helps. Skip it when Godot's own nodes, Blender's own tools, or a short script do the job, and do not install one in case it is needed later.
+Before you build what a listed add-on does, read about it: action search with an add-on's id, a category, or words shows when it helps, when to skip it, its download size, license, and conflicts. Install every add-on that the work needs in one call, with ids. Before you write code that uses add-ons, load their guides, the skills named by their ids, and for Godot add-ons read what their scripts declare with action api and ids, in one message: the declarations, not the add-ons' source, say what each call takes. Tell the user what you added and why, with its license and any credit it requires; given a batch by another agent, install only what the batch cannot do without, and name it in your reply instead. Remove an add-on only when the game no longer uses it.
 
 Every add-on, under its category, with what it is for:
 ```
@@ -201,7 +199,7 @@ Every add-on, under its category, with what it is for:
 ```markdown
 Characters: humans, rigs, animation clips, movement, faces, crowds (characters)
 - universal-animation-library: 45 humanoid clips: move, jump, fight, die; retargeting
-- mpfb (Blender): realistic rigged humans: skin, hair, clothes, a face
+- mpfb (Blender): one-call rigged humans for Godot and Unreal Engine
 Game systems: AI, state, dialogue, inventories (gameplay)
 - beehave: behavior trees for NPC and enemy AI
 ```
