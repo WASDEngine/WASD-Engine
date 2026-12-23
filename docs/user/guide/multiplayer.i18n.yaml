@@ -3,17 +3,17 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/user/guide/multiplayer.md
 /online-multiplayer:
-  en: 7e87fcf5279826a7
-  zh: 2f42671b3d94dad4
+  en: 47e56e3c89076ade
+  zh: ef11a061dcc7988e
 /online-multiplayer/choose-a-mode:
-  en: f0d6a9e495cf94cf
-  zh: dccc410c4d778078
+  en: fa9a486fff839569
+  zh: 22ff83cdf0227255
 /online-multiplayer/player-hosted-games:
   en: cdedec5e6eb47749
   zh: 0aaf902ea635e8e4
 /online-multiplayer/dedicated-servers:
-  en: 637c2811817415bb
-  zh: c6c6427044244552
+  en: 3ee1a670679ccc0c
+  zh: e82e7d99d0b604ed
 /online-multiplayer/players-sign-in:
   en: b0454ad80bc2dcb7
   zh: 2db914fad484529c

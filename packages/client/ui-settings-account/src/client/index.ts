@@ -38,7 +38,8 @@ import {
   type WasdengineQuotaHandoffInjected, type WasdengineUsageTileInjected,
 } from './wasdengine-usage-tile.tsx'
 import {
-  wasdengineSidebarProOffer, wasdengineSidebarRechargeCard, wasdengineSidebarUsage, wasdengineUsageReads,
+  wasdengineSidebarGameServers, wasdengineSidebarProOffer, wasdengineSidebarRechargeCard, wasdengineSidebarUsage,
+  wasdengineUsageReads,
 } from './wasdengine-sidebar-usage.ts'
 import { wasdengineFirstRunOffer } from './wasdengine-first-run-offer.tsx'
 import { proOfferLabel, proOfferTerms } from './wasdengine-pro-offer-copy.ts'
@@ -409,8 +410,9 @@ export function apply(ctx: Context): void {
   ctx.remoteAccess.whenAccess('account/watch', () => ctx.slots.inject('settings.launcher', () => ctx.slots.register({
     name: 'settings.launcher', locale: 'settings.account', inject: () => operations,
   }, AccountMenu)))
-  // WASD Engine: the auto recharge card, the Pro offer, and the AI usage row above the account launcher, and the balance
-  // reads that keep them current.
+  // WASD Engine: the game servers row, the auto recharge card, the Pro offer, and the AI usage row above the account
+  // launcher, and the balance reads that keep them current.
+  ctx.remoteAccess.whenAccess('account/watch', () => wasdengineSidebarGameServers(ctx, operations.hooks.account))
   ctx.remoteAccess.whenAccess('account/watch', () => wasdengineSidebarUsage(ctx, operations.hooks.account))
   ctx.remoteAccess.whenAccess('account/watch', () => wasdengineSidebarProOffer(ctx, operations.hooks.account))
   ctx.remoteAccess.whenAccess('account/watch', () => wasdengineSidebarRechargeCard(ctx, {

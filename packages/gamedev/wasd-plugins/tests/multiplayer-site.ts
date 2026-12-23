@@ -59,10 +59,22 @@ export interface SiteServer {
   players_online: number
   version: number | null
   /** A request awaiting confirmation; a purchase or a resize says whether a free server covers it, and its price. */
-  pending: { kind: string; size: string | null; confirm_url: string; expires_at: string; granted?: boolean; price_cents?: number } | null
+  pending: {
+    kind: string
+    size: string | null
+    confirm_url: string
+    expires_at: string
+    granted?: boolean
+    included?: boolean
+    /** Whether an unused server that the account pays for covers it. */
+    paid?: boolean
+    price_cents?: number
+  } | null
   always_on?: boolean
   sleeps_after_minutes?: number | null
   granted?: boolean
+  /** Whether the free server that covers it is the one the plan includes. */
+  included?: boolean
 }
 
 /** Options of {@link multiplayerSite}. */
@@ -77,6 +89,16 @@ export interface SiteOptions {
    * sizes report those held as `reserved`, and `available` without them.
    */
   readonly grants?: readonly { size: string; granted: number; in_use: number; available: number }[]
+  /**
+   * The server the account's plan includes, which covers its size and smaller ones after the given free servers. The
+   * sizes list it only for a signed-in call, and count it among the free servers of its size, as the site does.
+   */
+  readonly included?: { plan_name: string; size: string }
+  /**
+   * The servers the account pays for that no game uses, before pending purchases and resizes, which each hold one of
+   * their size ahead of any free server. The sizes list them only for a signed-in call, those held as `reserved`.
+   */
+  readonly unusedPaid?: readonly { size: string; count: number }[]
 }
 
 const json = (status: number, body: unknown): Response => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
@@ -110,17 +132,42 @@ export function multiplayerSite(options: SiteOptions = {}) {
   // Free servers of a size that pending requests hold, and those left for a request: a server's new request replaces
   // its own pending one.
   const held = (size: string, without?: string): number => [...servers.values()]
-    .filter(server => server.id !== without && server.pending?.granted === true && server.pending.size === size).length
+    .filter(server => server.id !== without && server.pending?.granted === true)
+    .filter(server => server.pending?.included !== true && server.pending?.size === size)
+    .length
   const left = (size: string, without?: string): number => {
     return Math.max(0, (options.grants?.find(grant => grant.size === size)?.available ?? 0) - held(size, without))
   }
+  // The server the plan includes: in use by a server it covers, held by a request for a size it covers, or left.
+  const slots = (size: string | undefined): number => PLANS.sizes.find(candidate => candidate.id === size)?.slots ?? Infinity
+  const includedServer = (without?: string) => {
+    if (options.included === undefined) return undefined
+    const others = [...servers.values()].filter(server => server.id !== without)
+    const used = others.some(server => server.included === true && server.state !== 'awaiting_confirmation')
+    const reserved = !used && others.some(server => server.pending?.included === true)
+    const { plan_name, size } = options.included
+    return {
+      plan: plan_name.toLowerCase(), plan_name, size, size_name: PLANS.sizes.find(candidate => candidate.id === size)?.name ?? size,
+      in_use: Number(used), reserved: Number(reserved), available: Number(!used && !reserved),
+    }
+  }
+  // Unused servers of a size that the account pays for, and how many of them pending requests hold.
+  const heldPaid = (size: string, without?: string): number => [...servers.values()]
+    .filter(server => server.id !== without && server.pending?.paid === true && server.pending.size === size).length
+  const leftPaid = (size: string, without?: string): number => {
+    return (options.unusedPaid?.find(unused => unused.size === size)?.count ?? 0) - heldPaid(size, without)
+  }
   const pending = (server: SiteServer, kind: string, size: string | null) => {
     const claims = kind === 'create' || kind === 'resize'
-    const granted = claims && size !== null && left(size, server.id) > 0
-    const price = PLANS.sizes.find(candidate => candidate.id === size)?.price_cents ?? 0
+    const paid = claims && size !== null && leftPaid(size, server.id) > 0
+    const given = claims && size !== null && !paid && left(size, server.id) > 0
+    const included = claims && size !== null && !paid && !given && includedServer(server.id)?.available === 1
+      && slots(size) <= slots(options.included?.size)
+    const free = given || included
+    const price = free ? 0 : PLANS.sizes.find(candidate => candidate.id === size)?.price_cents ?? 0
     server.pending = {
       kind, size, confirm_url: `${ORIGIN}/servers/confirm/token-${String(next++)}`, expires_at: '2026-11-13T00:00:00Z',
-      ...claims ? { granted, price_cents: granted ? 0 : price } : {},
+      ...claims ? { granted: free, included, paid, price_cents: price } : {},
     }
     return json(202, { server: serverJson(server), confirm_url: server.pending.confirm_url, expires_at: server.pending.expires_at })
   }
@@ -138,8 +185,26 @@ export function multiplayerSite(options: SiteOptions = {}) {
     if (init?.redirect !== 'error') throw new Error('the multiplayer API must not follow redirects')
     if (url.pathname === '/api/v1/servers/plans') {
       if (options.plans === 'error') return json(500, {})
-      const grants = options.grants?.map(grant => ({ ...grant, reserved: held(grant.size), available: left(grant.size) }))
-      return json(200, { ...options.plans ?? PLANS, ...authorized && grants !== undefined ? { grants } : {} })
+      let grants = options.grants?.map(grant => ({ ...grant, reserved: held(grant.size), available: left(grant.size) }))
+      const included = includedServer()
+      if (included !== undefined) {
+        // The site counts the plan's server among the free ones of its size.
+        const { size } = included
+        const given = grants?.find(grant => grant.size === size) ?? { size, granted: 0, in_use: 0, reserved: 0, available: 0 }
+        const counted = {
+          ...given, granted: given.granted + 1, in_use: given.in_use + included.in_use,
+          reserved: given.reserved + included.reserved, available: given.available + included.available,
+        }
+        grants = [counted, ...(grants ?? []).filter(grant => grant.size !== size)]
+      }
+      return json(200, {
+        ...options.plans ?? PLANS,
+        ...authorized && grants !== undefined ? { grants } : {},
+        ...authorized && included !== undefined ? { included } : {},
+        ...authorized && options.unusedPaid !== undefined
+          ? { unused_paid: options.unusedPaid.map(({ size }) => ({ size, reserved: heldPaid(size), available: leftPaid(size) })) }
+          : {},
+      })
     }
     if (!authorized) return failure(401, 'authentication_error', 'Missing, invalid, or expired WASD Engine token.')
     if (url.pathname === '/api/v1/play/stats') {
