@@ -32,7 +32,8 @@
  * comes, and the retry tells the agent why its calls are refused and what to do next. Other clients get a text that
  * says why, asks the agent to tell the user what Pro would give their game, and gives the page, with the terms of the
  * account's Pro offer when the account service makes it one. A paid plan's failure becomes a text with the plans page,
- * for every client, and its other calls run.
+ * for every client, and its other calls run. While the account holds a usage reset, these texts name it before what
+ * costs money, and the page is the plans page, where the user uses it.
  * @module @deepseek-ai/dsh-game-mcp/src/server
  */
 import { randomBytes } from 'node:crypto'
@@ -56,7 +57,7 @@ export const SERVER_VERSION = '1.0.0'
 /** Key of a call's confirmation page among its input requests. */
 export const CONFIRM_INPUT = 'confirm'
 
-/** Key of the page that upgrades a Free account whose AI usage is used up among a call's input requests. */
+/** Key of the page for a Free account whose AI usage is used up ({@link UsageOffer}) among a call's input requests. */
 export const USAGE_INPUT = 'usage'
 
 /** Seconds a call that waits for its confirmation page can be retried. */
@@ -92,7 +93,7 @@ export interface GameMcpServing {
   /**
    * Decide whether a tool call of the signed-in account may run now, as far as its AI usage goes: a Free account whose
    * usage is used up is refused every call.
-   * @returns undefined to run it, or the refusal, which names the page that upgrades the account to Pro.
+   * @returns undefined to run it, or the refusal, which names the page where the user gets the tools back.
    */
   usageRefusal(): Promise<UsageOffer | undefined>
   /** Record that a call of a tool that spends the account's AI usage ran, which may have used the usage up. */
@@ -125,8 +126,7 @@ export interface GameMcpServing {
    */
   usageReply(failure: string): Promise<UsageReply | undefined>
   /**
-   * What a retried call tells the agent after the user answered the page that upgrades the account, with why its calls
-   * are refused.
+   * What a retried call tells the agent after the user answered the page of a refusal, with why its calls are refused.
    * @param answer - how the user answered.
    * @returns the text of the call's error result.
    */
@@ -302,7 +302,7 @@ export function createGameMcpHandler(serving: GameMcpServing, report: (error: Er
       using _running = serving.running()
       const refused = await serving.refusal()
       if (refused !== undefined) return answer(errorResult(refused))
-      // The page that upgrades the account for a client that shows pages; for any other, the text the agent passes on.
+      // The refusal's page for a client that shows pages; for any other, the text the agent passes on.
       const offered = (offer: UsageOffer): CallToolResult | InputRequiredResult => declaresUrlElicitation(context)
         ? inputRequired({ inputRequests: { [USAGE_INPUT]: inputRequired.elicitUrl({ message: offer.message, url: offer.url }) } })
         : answer(errorResult(offer.passOn))
@@ -314,7 +314,7 @@ export function createGameMcpHandler(serving: GameMcpServing, report: (error: Er
         return answer({ content: [...state.content, { type: 'text', text: confirmationNote(responses[CONFIRM_INPUT]) }] })
       }
       if (responses !== undefined && USAGE_INPUT in responses) {
-        // The retry after the user answered the page that upgrades the account: the call was refused or failed, and
+        // The retry after the user answered the refusal's page: the call was refused or failed, and
         // the answer needs no state, so it holds however late it comes.
         return answer(errorResult(await serving.usageAnswer(actionOf(responses[USAGE_INPUT]))))
       }

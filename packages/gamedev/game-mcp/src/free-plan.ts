@@ -6,7 +6,9 @@
  * account service makes it one, as its A/B test does. With auto recharge on and below its cap, the account's next
  * request that spends usage charges a recharge, so its calls run. The agent reads why WASD Engine's game tools cannot
  * run, is asked to tell the user in a sentence or two what Pro would give the game it is making, and gives the user the
- * page; it calls a tool again once the user says they upgraded. A call is decided on a reading of the account taken
+ * page; it calls a tool again once the user says they upgraded. While the account holds a usage reset, which gives it
+ * its usage back at no cost, every text names it before what costs money, and the page is the plans page, where the user
+ * uses it or upgrades; the texts say that only the user can use one. A call is decided on a reading of the account taken
  * anew when the last one is a minute old, when it found the account refused, and after a call of a tool that spends the
  * usage (`GameMcpProvider.spendsUsage`), which may use it up; a reading that started before such a call ended answers
  * no later call. An account service that cannot answer leaves the last reading, and without one the call runs. A paid
@@ -14,8 +16,8 @@
  * a text that says why, with the day the usage refreshes, why auto recharge turned off, if it did, and that it reached
  * its cap, if it did, asks the agent to tell the user what more usage would add to the game it is making, naming those
  * providers, and gives the plans page, which upgrades the plan and, below the cap, turns on auto recharge
- * ({@link FreePlan.reply}). The top plan whose auto recharge reached its cap has nothing to get there: its text asks the
- * agent to go on with other work until the usage refreshes.
+ * ({@link FreePlan.reply}). The top plan whose auto recharge reached its cap, without a usage reset, has nothing to get
+ * there: its text asks the agent to go on with other work until the usage refreshes.
  * @module @deepseek-ai/dsh-game-mcp/src/free-plan
  */
 import type { Context } from '@deepseek-ai/cordis'
@@ -26,7 +28,7 @@ import { assertNever } from '@deepseek-ai/dsh-util-values'
 /** Path of the account service's page that buys Pro as soon as it loads, for a Free account the service offers no Pro offer. */
 export const UPGRADE_PATH = '/upgrade?plan=pro'
 
-/** Path of the account service's plans page, where a paid plan upgrades or turns on auto recharge. */
+/** Path of the account service's plans page, where every plan uses a usage reset, upgrades, or turns on auto recharge. */
 export const PLANS_PATH = '/upgrade'
 
 /** What the failure of a tool that spends the account's usage says when the account service refused it for that usage. */
@@ -48,12 +50,9 @@ const TOOLS_BACK = 'WASD Engine\'s game tools are available again. Call the tool
 const USAGE_GAIN = 'which give a game full-quality voices, sound effects, music, and art; without them, its audio and art come from procedural '
   + 'tools and sound and look simpler. Name the parts of this game that would gain from them.'
 
-/** What the agent is asked to do once it gave the user the page that upgrades the account. */
-const WAIT_FOR_UPGRADE = 'Call a WASD Engine game tool again only once they say they have upgraded.'
-
 /** The refusal of a tool call while the account is on Free with its AI usage used up. */
 export interface UsageOffer {
-  /** The page that upgrades the account to Pro. */
+  /** The page that upgrades the account to Pro, or, while it holds a usage reset, the plans page, which has both. */
   readonly url: string
   /** What the user reads beside the page, as their agent's client shows it. */
   readonly message: string
@@ -68,7 +67,7 @@ export type UsageReply =
   /** A paid plan: the text the agent reads in place of the failure. */
   | { readonly kind: 'paid'; readonly text: string }
 
-/** How the user answered the page that upgrades the account: opened it, declined it, or dismissed it (undefined). */
+/** How the user answered the page of a {@link UsageOffer}: opened it, declined it, or dismissed it (undefined). */
 export type UsageAnswer = 'accept' | 'decline' | undefined
 
 /** One reading of the account. */
@@ -94,6 +93,11 @@ interface Reading {
    * so it buys no credits until the window ends, which for a paid plan is when its usage refreshes; absent otherwise.
    */
   readonly rechargeCapped?: true
+  /**
+   * How many usage resets the account holds, while using one would give it more usage: each sets a plan's usage for the
+   * month, or a Free account's credits, back to all of it, at no cost, and only the user uses one. Absent otherwise.
+   */
+  readonly resets?: number
   /**
    * The account service's offer of Pro to the account, which it makes only to a Free account that never had a plan;
    * absent otherwise. Its link is the service's plans page on the service's origin, which opens the offer's checkout.
@@ -177,11 +181,26 @@ function sentence(text: string): string {
 /**
  * Names in prose: `A`, `A and B`, or `A, B, and C`.
  * @param names - the names.
+ * @param word - the word before the last one.
  * @returns the list.
  */
-function listed(names: readonly string[]): string {
-  if (names.length <= 2) return names.join(' and ')
-  return `${names.slice(0, -1).join(', ')}, and ${names.at(-1) ?? ''}`
+function listed(names: readonly string[], word: 'and' | 'or' = 'and'): string {
+  if (names.length <= 2) return names.join(` ${word} `)
+  return `${names.slice(0, -1).join(', ')}, ${word} ${names.at(-1) ?? ''}`
+}
+
+/**
+ * The usage resets the account holds, as the agent reads them: what one does, that it costs nothing, and that only the
+ * user can use it, with where.
+ * @param resets - how many the account holds.
+ * @param reading - the reading that found the account's usage used up.
+ * @returns the sentences.
+ */
+function resetsHeld(resets: number, reading: Reading): string {
+  const does = reading.refreshesAt === undefined ? 'fills their AI credits back up to 100%' : 'sets this month\'s AI usage back to 100%'
+  const [held, one] = resets === 1 ? ['1 usage reset, which', 'it'] : [`${String(resets)} usage resets, each of which`, 'one']
+  return `They have ${held} ${does} and costs nothing. Only they can use ${one}, with the Use button under AI usage at the bottom of the `
+    + 'WASD Engine app\'s side panel or on the plans page.'
 }
 
 /**
@@ -210,18 +229,20 @@ function spendingTools(providers: readonly NamedProvider[]): string {
 
 /**
  * Why every tool call of a Free account is refused, as the agent reads it: its free AI credits, which do not refresh,
- * or its usage for the month, until the day it refreshes, with why auto recharge turned off and that it reached its
- * cap, if it did.
+ * or its usage for the month, until the day it refreshes, with what ends it, a usage reset the account holds among it,
+ * why auto recharge turned off, and that it reached its cap, if it did.
  * @param reading - the reading that found the account on Free with its usage used up.
  * @returns the reason.
  */
 function refusedReason(reading: ExhaustedReading): string {
-  const used = reading.refreshesAt === undefined
-    ? 'The user\'s WASD Engine Free plan has used up its free AI credits, which do not refresh, so WASD Engine refuses every call of its game '
-      + 'tools until they upgrade to Pro.'
-    : 'The user\'s WASD Engine Free plan has used up its AI usage for this month, so WASD Engine refuses every call of its game tools until '
-      + `they upgrade to Pro or the usage refreshes on ${dayOf(reading.refreshesAt)}.`
-  return `${used}${rechargeReason(reading)}`
+  let used = 'free AI credits, which do not refresh'
+  let until = reading.resets === undefined ? 'they upgrade to Pro' : 'they use a usage reset or upgrade to Pro'
+  if (reading.refreshesAt !== undefined) {
+    used = 'AI usage for this month'
+    until += `${reading.resets === undefined ? '' : ','} or the usage refreshes on ${dayOf(reading.refreshesAt)}`
+  }
+  return `The user's WASD Engine Free plan has used up its ${used}, so WASD Engine refuses every call of its game tools until ${until}.`
+    + rechargeReason(reading)
 }
 
 /**
@@ -235,26 +256,65 @@ function proPitch(providers: readonly NamedProvider[]): string {
     + `and AI usage every month for ${spendingTools(providers)}, ${USAGE_GAIN}`
 }
 
+/** The pages that a refused Free account's texts link. */
+interface RefusalPages {
+  /** The page that upgrades the account to Pro: the offer's, when the account has one. */
+  readonly upgrade: string
+  /** The plans page, where the user uses a usage reset or upgrades. */
+  readonly plans: string
+}
+
+/**
+ * What the agent of a refused Free account does next: it tells the user of a usage reset the account holds before the
+ * upgrade, with the plans page, which has both, and the page of the account's Pro offer, if it has one, which that page
+ * does not show; without a reset, it makes the case for Pro and gives the page that upgrades the account. Then it waits.
+ * @param pages - the pages to link.
+ * @param reading - the reading that found the account on Free with its usage used up.
+ * @param providers - the providers that spend the account's usage.
+ * @returns the request.
+ */
+function refusedRequest(pages: RefusalPages, reading: ExhaustedReading, providers: readonly NamedProvider[]): string {
+  if (reading.resets === undefined) return `${proPitch(providers)} ${upgradeLink(pages.upgrade, reading.offer)} ${waitFor(reading)}`
+  const links = reading.offer === undefined
+    ? `where they can do either: ${pages.plans}.`
+    : `where they can use a reset: ${pages.plans}. ${upgradeLink(pages.upgrade, reading.offer)}`
+  return `${resetsHeld(reading.resets, reading)} Tell them so first, in a sentence or two, and then that upgrading to Pro gives them AI usage `
+    + `every month. Give them this link to the plans page, ${links} ${waitFor(reading)}`
+}
+
+/**
+ * What the agent waits for before it calls a tool of a refused Free account again.
+ * @param reading - the reading that found the account on Free with its usage used up.
+ * @returns the request.
+ */
+function waitFor(reading: ExhaustedReading): string {
+  return `Call a WASD Engine game tool again only once they say they have ${reading.resets === undefined ? 'upgraded' : 'used a reset or upgraded'}.`
+}
+
 /**
  * The refusal of every tool call of a Free account whose AI usage is used up: with a refresh time, its usage for the
  * month; without one, its free AI credits, which do not refresh. The user's client shows the message beside the page,
- * and may show only its first line, so it starts with why and what the page does, and then states the terms of the
- * account's Pro offer, if it has one. The agent of a client that cannot show the page reads the pass-on text, which
- * asks it to quote those terms with the link.
- * @param url - the page that upgrades the account to Pro: the offer's, when the account has one.
+ * and may show only its first line, so it starts with why and what the page does. While the account holds a usage reset,
+ * the page is the plans page and the message names the reset first; otherwise the page upgrades the account to Pro, and
+ * the message states the terms of the account's Pro offer, if it has one. The agent of a client that cannot show the page
+ * reads the pass-on text.
+ * @param pages - the pages to link.
  * @param reading - the reading that found the account on Free with its usage used up.
  * @param providers - the providers that spend the account's usage.
  * @returns the refusal.
  */
-function usageOffer(url: string, reading: ExhaustedReading, providers: readonly NamedProvider[]): UsageOffer {
+function usageOffer(pages: RefusalPages, reading: ExhaustedReading, providers: readonly NamedProvider[]): UsageOffer {
   const used = reading.refreshesAt === undefined
     ? 'Your free AI credits are used up, so WASD Engine\'s game tools are off.'
     : `Your AI usage is used up until ${dayOf(reading.refreshesAt)}, so WASD Engine's game tools are off until then.`
-  return {
-    url,
-    message: `${used} Upgrade to Pro to keep using them.${reading.offer === undefined ? '' : ` Pro: ${offerTerms(reading.offer)}`}`,
-    passOn: `${refusedReason(reading)} ${proPitch(providers)} ${upgradeLink(url, reading.offer)} ${WAIT_FOR_UPGRADE}`,
+  const passOn = `${refusedReason(reading)} ${refusedRequest(pages, reading, providers)}`
+  if (reading.resets === undefined) {
+    const terms = reading.offer === undefined ? '' : ` Pro: ${offerTerms(reading.offer)}`
+    return { url: pages.upgrade, message: `${used} Upgrade to Pro to keep using them.${terms}`, passOn }
   }
+  const [held, one] = reading.resets === 1 ? ['1 usage reset', 'it'] : [`${String(reading.resets)} usage resets`, 'one']
+  const does = reading.refreshesAt === undefined ? 'fill your AI credits back up to 100%' : 'set this month\'s AI usage back to 100%'
+  return { url: pages.plans, message: `${used} You have ${held}. Use ${one} to ${does}, or upgrade to Pro.`, passOn }
 }
 
 /**
@@ -279,22 +339,26 @@ interface PaidOffer {
 }
 
 /**
- * What the plans page gives a paid plan whose usage is used up: a bigger plan, below the top one, and auto recharge,
- * unless it reached its cap, which it cannot pass this month however it is set.
+ * What the plans page gives a paid plan whose usage is used up: a usage reset, while the account holds one; a bigger
+ * plan, below the top one; and auto recharge, unless it reached its cap, which it cannot pass this month however it is
+ * set.
  * @param reading - the reading that found the account's usage used up.
- * @returns the offer, or undefined on the top plan whose auto recharge reached its cap, which the page gives nothing.
+ * @returns the offer, or undefined on the top plan whose auto recharge reached its cap, which the page gives nothing
+ * without a reset.
  */
 function paidOffer(reading: Reading): PaidOffer | undefined {
-  const upgrades = planName(reading.plan) !== undefined
-  const recharges = reading.rechargeCapped !== true
-  if (upgrades && recharges) return { does: 'upgrade the plan or turn on auto recharge', done: 'upgraded or turned on auto recharge' }
-  if (upgrades) return { does: 'upgrade the plan', done: 'upgraded' }
-  return recharges ? { does: 'turn on auto recharge', done: 'turned on auto recharge' } : undefined
+  const ways: readonly PaidOffer[] = [
+    ...reading.resets === undefined ? [] : [{ does: 'use a reset', done: 'used a reset' }],
+    ...planName(reading.plan) === undefined ? [] : [{ does: 'upgrade the plan', done: 'upgraded' }],
+    ...reading.rechargeCapped === true ? [] : [{ does: 'turn on auto recharge', done: 'turned on auto recharge' }],
+  ]
+  return ways.length === 0 ? undefined : { does: listed(ways.map(way => way.does), 'or'), done: listed(ways.map(way => way.done), 'or') }
 }
 
 /**
- * What the agent reads in place of a paid plan's failure: why, the request to tell the user what more AI usage would add
- * to their game, and the plans page with what it gives the plan.
+ * What the agent reads in place of a paid plan's failure: why, the usage resets the account holds, if any, which cost
+ * nothing, the request to tell the user what more AI usage would add to their game, and the plans page with what it gives
+ * the plan.
  * @param url - the plans page.
  * @param offer - what the plans page gives the plan.
  * @param reading - the reading that found the account's usage used up.
@@ -302,7 +366,8 @@ function paidOffer(reading: Reading): PaidOffer | undefined {
  * @returns the text.
  */
 function paidUsedUp(url: string, offer: PaidOffer, reading: Reading, providers: readonly NamedProvider[]): string {
-  return `${paidReason(reading)} Tell the user, in a sentence or two, what more AI usage would add to the game you are making: it runs `
+  const tell = reading.resets === undefined ? 'Tell the user,' : `${resetsHeld(reading.resets, reading)} Tell them so first, and then,`
+  return `${paidReason(reading)} ${tell} in a sentence or two, what more AI usage would add to the game you are making: it runs `
     + `${spendingTools(providers)}, ${USAGE_GAIN} Give them this link to the plans page, where they can ${offer.does}: ${url}. Then go on with `
     + `work that does not need this tool, and call it again once they say they have ${offer.done}.`
 }
@@ -319,23 +384,28 @@ function paidWait(reading: Reading): string {
 }
 
 /**
- * What a retried call tells the agent after the user answered the page that upgrades a Free account: why its calls are
- * refused, and what to do next. Once the user opened the page, the agent waits for the upgrade; otherwise it tells the
- * user what Pro would give their game and gives the page, with the terms of the account's Pro offer, if it has one.
+ * What a retried call tells the agent after the user answered the page of a refused Free account: why its calls are
+ * refused, and what to do next. Once the user opened the page, the agent waits for what they do there; otherwise it tells
+ * the user how to get the tools back, as the agent of a client that cannot show the page does.
  * @param answer - how the user answered.
  * @param reading - the reading that found the account on Free with its usage used up.
- * @param url - the page that upgrades the account to Pro: the offer's, when the account has one.
+ * @param pages - the pages to link.
  * @param providers - the providers that spend the account's usage.
  * @returns the text of the call's error result.
  */
-function answerText(answer: UsageAnswer, reading: ExhaustedReading, url: string, providers: readonly NamedProvider[]): string {
+function answerText(answer: UsageAnswer, reading: ExhaustedReading, pages: RefusalPages, providers: readonly NamedProvider[]): string {
   const reason = refusedReason(reading)
   switch (answer) {
-    case 'accept':
-      return `${reason} The user opened the page that upgrades the account to Pro. ${WAIT_FOR_UPGRADE}`
+    case 'accept': {
+      const page = reading.resets === undefined
+        ? 'the page that upgrades the account to Pro'
+        : 'the plans page, where they can use a reset or upgrade to Pro'
+      return `${reason} The user opened ${page}. ${waitFor(reading)}`
+    }
     case 'decline':
     case undefined:
-      return `${reason} The user did not upgrade on the page. ${proPitch(providers)} ${upgradeLink(url, reading.offer)} ${WAIT_FOR_UPGRADE}`
+      return `${reason} The user did not ${reading.resets === undefined ? 'upgrade' : 'use a reset or upgrade'} on the page. `
+        + refusedRequest(pages, reading, providers)
     default:
       return assertNever(answer)
   }
@@ -403,7 +473,8 @@ export class FreePlan {
   /**
    * The refusal of a tool call now: while the signed-in account is on Free with its AI usage used up and auto recharge
    * off or at its cap, every call is refused with the page that upgrades the account to Pro, on its Pro offer's terms
-   * when the account service makes it one. The account is read again first when no reading was taken within a minute,
+   * when the account service makes it one, or, while the account holds a usage reset, with the plans page, where the user
+   * uses it or upgrades. The account is read again first when no reading was taken within a minute,
    * when the last reading found the account refused, and after a call of a tool that spends the usage. It never fails:
    * an account service that does not answer leaves the last reading, and without one the call runs.
    * @returns the refusal, or undefined to run the call.
@@ -423,8 +494,8 @@ export class FreePlan {
    * What a failed call of a tool that spends the account's usage becomes: only a failure that says the usage limit was
    * reached, and only while the account service reports the account's usage used up, in a reading that started after
    * the call ended ({@link spent}). A Free account gets the refusal that every later call gets too; a paid plan gets the
-   * text that says why and links the plans page, or, on the top plan whose auto recharge reached its cap, the text that
-   * asks the agent to go on with other work until the usage refreshes.
+   * text that says why and links the plans page, or, on the top plan whose auto recharge reached its cap and that holds
+   * no usage reset, the text that asks the agent to go on with other work until the usage refreshes.
    * @param failure - the failed call's text.
    * @returns the reply, or undefined to keep the failure as it is, as when the account or its page cannot be read.
    */
@@ -443,17 +514,17 @@ export class FreePlan {
   }
 
   /**
-   * What a retried call tells the agent after the user answered the page that upgrades a Free account. The question
-   * carries no state, so the text comes from a reading of the account taken for the retry; when the account is no
-   * longer refused, as after an upgrade, the agent is told to call the tool again.
+   * What a retried call tells the agent after the user answered the page of a refused Free account. The question carries
+   * no state, so the text comes from a reading of the account taken for the retry; when the account is no longer
+   * refused, as after a usage reset or an upgrade, the agent is told to call the tool again.
    * @param answer - how the user answered.
    * @returns the text of the call's error result.
    */
   async answer(answer: UsageAnswer): Promise<string> {
     const reading = await this.read()
     if (!isExhausted(reading)) return TOOLS_BACK
-    const url = await this.upgradeUrl(reading)
-    return url === undefined ? TOOLS_BACK : answerText(answer, reading, url, this.spending())
+    const pages = await this.pages(reading)
+    return pages === undefined ? TOOLS_BACK : answerText(answer, reading, pages, this.spending())
   }
 
   /**
@@ -468,21 +539,22 @@ export class FreePlan {
   /**
    * The refusal of a Free account whose usage is used up.
    * @param reading - the reading that found it so.
-   * @returns the refusal, or undefined when the page that upgrades the account cannot be found.
+   * @returns the refusal, or undefined when its page cannot be found.
    */
   private async offer(reading: ExhaustedReading): Promise<UsageOffer | undefined> {
-    const url = await this.upgradeUrl(reading)
-    return url === undefined ? undefined : usageOffer(url, reading, this.spending())
+    const pages = await this.pages(reading)
+    return pages === undefined ? undefined : usageOffer(pages, reading, this.spending())
   }
 
   /**
-   * The page that upgrades a Free account to Pro: its Pro offer's, which the account service checked is its own plans
-   * page, or else the page that buys Pro at its price.
+   * The pages of a refused Free account: the page that upgrades the account to Pro, its Pro offer's, which the account
+   * service checked is on its own origin, or else the page that buys Pro at its price; and the plans page, on that origin.
    * @param reading - the reading of the account.
-   * @returns its URL, or undefined without an offer and without an account service or a readable page origin.
+   * @returns their URLs, or undefined without an offer and without an account service or a readable page origin.
    */
-  private async upgradeUrl(reading: Reading): Promise<string | undefined> {
-    return reading.offer?.url ?? await this.pageUrl(UPGRADE_PATH)
+  private async pages(reading: Reading): Promise<RefusalPages | undefined> {
+    const upgrade = reading.offer?.url ?? await this.pageUrl(UPGRADE_PATH)
+    return upgrade === undefined ? undefined : { upgrade, plans: new URL(PLANS_PATH, upgrade).href }
   }
 
   /**
@@ -548,6 +620,7 @@ export class FreePlan {
         ...Number.isFinite(refreshesAt) ? { refreshesAt } : {},
         ...rechargeFailure === undefined ? {} : { rechargeFailure },
         ...recharge?.capped === true ? { rechargeCapped: true as const } : {},
+        ...allowance?.usageResets?.usable === true ? { resets: allowance.usageResets.held } : {},
         ...allowance?.proOffer === undefined ? {} : { offer: allowance.proOffer },
       }
       return this.reading

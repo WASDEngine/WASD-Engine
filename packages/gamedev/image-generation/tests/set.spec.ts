@@ -319,8 +319,8 @@ describe('image_generate with items', () => {
     expect(lines[0]).toMatch(/^Made 3 of 10 images \(Nano Banana 3, 1K, 1:1\) in \d+ s, 4 at a time\.$/u)
     expect(lines.slice(1)).toEqual([
       'In game/icons: 1 i01.png, 3 i03.png, 4 i04.png',
-      `Stopped after 3 images: ${LIMIT} Pass this on to the user, then make the other 7 once they have upgraded their WASD Engine plan or turned on `
-        + 'auto recharge: 2 i02.png, 5 i05.png, 6 i06.png, 7 i07.png, 8 i08.png, 9 i09.png, 10 i10.png',
+      `Stopped after 3 images: ${LIMIT} Pass this on to the user, then make the other 7 once they have more AI usage: `
+        + '2 i02.png, 5 i05.png, 6 i06.png, 7 i07.png, 8 i08.png, 9 i09.png, 10 i10.png',
       `Picture: ${sheet} (${String(picture.width)}×${String(picture.height)}), numbered as above.`,
     ])
     expect(await files(join(current.work, 'game', 'icons'))).toEqual(['i01.png', 'i03.png', 'i04.png'])

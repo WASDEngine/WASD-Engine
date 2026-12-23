@@ -147,7 +147,7 @@ describe('elevenlabs_speech', () => {
     const args = { text: 'Hi.', voice_id: 'JBFqnCBsd6RMkjVDRZzb', path: 'line.mp3' }
     const cases: Array<[number, string | undefined, string]> = [
       // The API's message names the account page where the user pays; the agent passes it on.
-      [402, LIMIT, `${LIMIT} Pass this on to the user, then try again once they have upgraded their WASD Engine plan or turned on auto recharge.`],
+      [402, LIMIT, `${LIMIT} Pass this on to the user, then try again once they have more AI usage.`],
       [400, 'The voice Lydia has a custom price that WASD Engine does not offer. Choose another voice.', 'ElevenLabs could not make this audio: The voice Lydia has a custom price that WASD Engine does not offer. Choose another voice.'],
       [403, 'Confirm your email address first.', 'Confirm your email address first.'],
       [429, 'The audio service is busy. Retry shortly.', 'ElevenLabs is busy. Wait a few seconds, then try again.'],

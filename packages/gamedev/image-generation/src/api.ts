@@ -349,7 +349,7 @@ export class ImageApi {
       case 401:
         return new ImageRequestError('The WASD Engine sign-in has expired. Ask the user to sign in to WASD Engine again, then try again.', status, details)
       case 402:
-        return new ImageRequestError(`${message ?? 'Usage limit reached.'} Pass this on to the user, then try again once they have upgraded their WASD Engine plan or turned on auto recharge.`, status, details)
+        return new ImageRequestError(`${message ?? 'Usage limit reached.'} Pass this on to the user, then try again once they have more AI usage.`, status, details)
       case 403:
         return new ImageRequestError(message ?? 'WASD Engine refused the signed-in account.', status, details)
       case 429:
