@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-game-tool-setup",
   "description": "The download and installation of WASD Engine's own tools while the user goes through the introduction, plays, and builds, and how far each one is",
-  "version": "1.2.3",
+  "version": "1.3.0",
   "publishConfig": {
     "access": "public"
   },
