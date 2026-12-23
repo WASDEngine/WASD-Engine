@@ -309,6 +309,8 @@ export default class WasdPlugins extends TypertRemoteService {
   private readonly browserRequestQueue: BrowserRequestQueue
   private readonly folders: ReleaseFolders
   private readonly credits = new CreditsLedger()
+  /** The credits changes still running, which disposal waits for. */
+  private readonly crediting = new Set<Promise<void>>()
   private readonly projects = new ProjectQueue()
   private readonly linkQueue: LinkRequests
   private readonly launchChanges: LaunchPageChanges
@@ -325,7 +327,11 @@ export default class WasdPlugins extends TypertRemoteService {
     if (config.previewMinWidth > config.previewWebpWidth) throw new TypeError('wasd-plugins: previewMinWidth must be at most previewWebpWidth')
     if (!isAbsolute(config.dataRoot)) throw new TypeError(`wasd-plugins: dataRoot must be an absolute path, got ${JSON.stringify(config.dataRoot)}`)
     this.folders = new ReleaseFolders(join(config.dataRoot, 'release-folders'))
-    ctx.effect(() => () => { this.lifetime.abort() }, 'wasd-plugins: lifetime')
+    // Disposal waits for the credits changes still running, so that none writes into a project once it settled.
+    ctx.effect(() => async () => {
+      this.lifetime.abort()
+      await Promise.all(this.crediting)
+    }, 'wasd-plugins: lifetime')
     // A game's credits: the models and game tools that worked on each project, from the calls of Sessions' agents and
     // of agents connected through WASD Engine's MCP server.
     ctx.on('tools/result', (exec, result) => {
@@ -926,9 +932,10 @@ export default class WasdPlugins extends TypertRemoteService {
 
   /** Run a credits change in the background; a change that fails credits nothing and leaves the call's result alone. */
   private track(change: Promise<void>): void {
-    change.catch((error: unknown) => {
+    const tracked = change.catch((error: unknown) => {
       if (!this.lifetime.signal.aborted) this.ctx.logger.debug(`wasd-plugins: a game's credits were not updated: ${error instanceof Error ? error.message : String(error)}`)
-    })
+    }).finally(() => { this.crediting.delete(tracked) })
+    this.crediting.add(tracked)
   }
 
   /**
