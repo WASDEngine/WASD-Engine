@@ -1,0 +1,37 @@
+/* WASD Engine's dialog that uses a usage reset (fork-owned; wasdengine/FORK.md lists the fork changes), in the shared
+   Modal. While the account service uses the reset, a spinner takes the place of the button's label, which goes on
+   holding the button's width. */
+.confirm:disabled:has(.spinner) {
+  opacity: 1;
+}
+
+.action {
+  display: grid;
+  place-items: center;
+}
+
+.label,
+.spinner {
+  grid-area: 1 / 1;
+}
+
+.label:has(+ .spinner) {
+  visibility: hidden;
+}
+
+.spinner {
+  animation: spin 1s linear infinite;
+}
+
+@keyframes spin { to { transform: rotate(360deg); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner { animation: none; }
+}
+
+.failed {
+  margin: 0;
+  font-size: 14px;
+  line-height: 22px;
+  color: var(--dsw-alias-state-warn-label);
+}

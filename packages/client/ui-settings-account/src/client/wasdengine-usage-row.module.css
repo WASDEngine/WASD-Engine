@@ -6,11 +6,25 @@
    avatar's size. The visual is a disc tinted like the avatar's, around the AI sparkle or the Unlimited tier's infinity
    sign. Its purple and amber are the Settings › Account bar's: the brand mark's purple, and amber once nothing is
    left; the gauge's track otherwise takes the composer context ring's border color, which a ring needs to read as
-   whole in the light theme. The sidebar root defines the --dsh-sidebar-* properties. */
-.link {
+   whole in the light theme. The usage resets, while the account holds any, are a line under the link that starts where
+   its words do and ends where its percent does, with a small button in the Pro offer's tint; in the rail they are a
+   36x36 box under the visual's, the rail's 12px below it. The sidebar root defines the --dsh-sidebar-* properties. */
+.row {
   --usage-fill: light-dark(#8e63ff, #a585ff);
   /* The account row's avatar starts 8px into the foot: its 2px margin and 6px padding. */
   --usage-visual-inset: 8px;
+  flex: none;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.row[data-collapsed='true'] {
+  align-items: center;
+  gap: 12px;
+}
+
+.link {
   flex: none;
   min-width: 0;
   display: flex;
@@ -145,4 +159,89 @@
   font-size: 12px;
   line-height: 16px;
   color: var(--dsw-alias-label-tertiary);
+}
+
+/* 24px for the visual and 8px for the gap after it bring the count under the words. The button goes to a line of its
+   own where the count and it do not fit the narrowest sidebar together. */
+.resets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 8px;
+  min-width: 0;
+  padding: 0 var(--usage-visual-inset) 4px calc(var(--usage-visual-inset) + 24px + 8px);
+}
+
+.resets[data-collapsed='true'] {
+  padding: 0;
+}
+
+.held {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.use {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 24px;
+  padding: 0 10px;
+  box-sizing: border-box;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: color-mix(in srgb, var(--usage-fill) 14%, transparent);
+  box-shadow: inset 0 0 0 var(--dsh-hairline-width, 0.5px) color-mix(in srgb, var(--usage-fill) 45%, transparent);
+  color: light-dark(#6a3fe0, #c2aaff);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.resets[data-collapsed='true'] .use {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: var(--dsw-radius-md);
+  background: transparent;
+  box-shadow: none;
+  color: var(--usage-fill);
+}
+
+/* The button stays reachable by the pointer and the keyboard while a reset would change nothing, so its tooltip can say why. */
+.use[aria-disabled='true'] {
+  opacity: 0.4;
+  cursor: default;
+}
+
+@media (hover: hover) {
+  .use:not([aria-disabled='true']):hover {
+    background: color-mix(in srgb, var(--usage-fill) 22%, transparent);
+  }
+
+  .resets[data-collapsed='true'] .use:not([aria-disabled='true']):hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+
+.use:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
+.visuallyHidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
 }

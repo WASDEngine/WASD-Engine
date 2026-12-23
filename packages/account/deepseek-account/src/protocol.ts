@@ -181,6 +181,21 @@ export function requestAutoRecharge(origin: string, token: string, enabled: bool
   }, signal)
 }
 
+/**
+ * WASD Engine: use one of the account's usage resets at the WASD Engine account service.
+ * @param origin - configured origin matching the grant issuer.
+ * @param token - stored account grant.
+ * @param signal - credential lifetime and request timeout.
+ * @param headers - deployment and client identity headers for this origin.
+ * @returns successful business payload, which `wasdengine-allowance.ts` validates.
+ */
+export function requestUsageReset(origin: string, token: string,
+  signal: AbortSignal, headers: Record<string, string>): Promise<unknown> {
+  return platformRequest(`${origin}/api/v0/users/use_usage_reset`, {
+    method: 'POST', headers: { ...accountHeaders(headers, token), 'content-type': 'application/json' }, body: '{}',
+  }, signal)
+}
+
 /** A Platform answer whose business code its caller interprets. */
 export interface AccountBusinessAnswer {
   /** `biz_code` of the answer; zero and the endpoint's documented non-zero codes are all outcomes, not failures. */
