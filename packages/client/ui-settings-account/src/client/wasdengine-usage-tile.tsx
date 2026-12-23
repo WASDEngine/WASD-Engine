@@ -38,11 +38,11 @@ type Translate = PropsLocale<'settings.account'>['t']
 
 /** The offer of Pro that a Free account's A/B test makes, worded for the tile. */
 export interface UsageTileOffer {
-  /** The button's label, such as "Try Pro for free". */
+  /** The button's label, such as "Try Pro for $1". */
   readonly label: string
   /**
-   * The offer's terms, shown under the text, such as "Free for 14 days, then $10 a month. Cancel anytime."; absent when
-   * the label says all.
+   * The offer's terms, shown under the text, such as "$1 for your first month, then $10 a month. Cancel anytime.";
+   * absent when the label says all.
    */
   readonly terms?: string
   /** The account service's page that opens the offer's checkout, opened in the browser. */
@@ -92,9 +92,10 @@ type QuotaHandoffProps = PropsRuntime<'shell.quota-notice'>
   & InjectFace<WasdengineQuotaHandoffInjected>
 
 /**
- * The allowance the tile speaks of: the signed-in account's, while its AI usage is used up and it is not Unlimited.
+ * The allowance the tile and the sidebar's auto recharge card speak of: the signed-in account's, while its AI usage is
+ * used up and it is not Unlimited.
  * @param snapshot - the account state.
- * @returns the allowance, or undefined while the tile has nothing to show.
+ * @returns the allowance, or undefined while they have nothing to show.
  */
 export function usedUpAllowance(snapshot: AccountSnapshot): AccountAllowance | undefined {
   if (snapshot.view?.status !== 'credential-stored') return undefined
@@ -132,10 +133,11 @@ export function reportsAllowance(snapshot: AccountSnapshot): boolean {
 type TileOffer = 'pro' | 'upgrade' | 'recharge'
 
 /**
- * What the tile says of auto recharge: it offers to turn it on, says it is on, says it bought all it may this window,
- * or, while the account cannot turn it on or its service does not report it, nothing of its own.
+ * What the tile and the sidebar's auto recharge card say of auto recharge: they offer to turn it on, say it is on, say
+ * it bought all it may this window, or, while the account cannot turn it on or its service does not report it, nothing
+ * of their own.
  */
-type RechargeState = 'offer' | 'on' | 'capped' | 'none'
+export type RechargeState = 'offer' | 'on' | 'capped' | 'none'
 
 /**
  * @param plan - the account's plan, as the service reports it.
@@ -153,9 +155,9 @@ function offerFor(plan: AccountAllowance['plan']): TileOffer {
 
 /**
  * @param recharge - the account's auto recharge, as the service reports it.
- * @returns what the tile says of it; a cap reached this window holds whether auto recharge is on or off.
+ * @returns what to say of it; a cap reached this window holds whether auto recharge is on or off.
  */
-function rechargeStateOf(recharge: AccountAllowance['autoRecharge']): RechargeState {
+export function rechargeStateOf(recharge: AccountAllowance['autoRecharge']): RechargeState {
   if (recharge === undefined) return 'none'
   if (recharge.capped === true) return 'capped'
   return recharge.enabled ? 'on' : 'offer'

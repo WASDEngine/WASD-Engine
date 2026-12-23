@@ -35,7 +35,9 @@ import {
   usageUsedUp, WasdengineQuotaHandoff, WasdengineUsageStatus, WasdengineUsageTile,
   type WasdengineQuotaHandoffInjected, type WasdengineUsageTileInjected,
 } from './wasdengine-usage-tile.tsx'
-import { wasdengineSidebarProOffer, wasdengineSidebarUsage, wasdengineUsageReads } from './wasdengine-sidebar-usage.ts'
+import {
+  wasdengineSidebarProOffer, wasdengineSidebarRechargeCard, wasdengineSidebarUsage, wasdengineUsageReads,
+} from './wasdengine-sidebar-usage.ts'
 import { wasdengineFirstRunOffer } from './wasdengine-first-run-offer.tsx'
 import { proOfferLabel, proOfferTerms } from './wasdengine-pro-offer-copy.ts'
 import { DESKTOP_ONBOARDING_NAMESPACE, type OnboardingSettings } from '../onboarding-settings.ts'
@@ -216,8 +218,8 @@ export function apply(ctx: Context): void {
       onClose(reason)
       if (reason === 'returned' && page === 'top-up') void refreshAfterReturn(refreshing, reRead)
     })
-  // WASD Engine: the auto recharge switch of the AI usage row and of the out-of-usage tile; the balance read then reports
-  // the new state.
+  // WASD Engine: the auto recharge switch of the AI usage row, of the out-of-usage tile, and of the sidebar's auto
+  // recharge card; the balance read then reports the new state.
   const setAutoRecharge = async (enabled: boolean): Promise<AccountAutoRechargeChange | null> => {
     const result = await ctx.remote.account.setAutoRecharge(enabled, client(ctx.locale.getSnapshot().active))
     if (!result.ok) throw new Error('account auto recharge failed')
@@ -401,9 +403,13 @@ export function apply(ctx: Context): void {
   ctx.remoteAccess.whenAccess('account/watch', () => ctx.slots.inject('settings.launcher', () => ctx.slots.register({
     name: 'settings.launcher', locale: 'settings.account', inject: () => operations,
   }, AccountMenu)))
-  // WASD Engine: the Pro offer and the AI usage row above the account launcher, and the balance reads that keep them current.
+  // WASD Engine: the auto recharge card, the Pro offer, and the AI usage row above the account launcher, and the balance
+  // reads that keep them current.
   ctx.remoteAccess.whenAccess('account/watch', () => wasdengineSidebarUsage(ctx, operations.hooks.account))
   ctx.remoteAccess.whenAccess('account/watch', () => wasdengineSidebarProOffer(ctx, operations.hooks.account))
+  ctx.remoteAccess.whenAccess('account/watch', () => wasdengineSidebarRechargeCard(ctx, {
+    hooks: { account: operations.hooks.account }, refreshAccount, setAutoRecharge,
+  }))
   ctx.remoteAccess.whenAccess('account/watch', () => wasdengineUsageReads(ctx, refresh))
   // WASD Engine: the Pro offer of a Free account the first time its game runs.
   ctx.remoteAccess.whenAccess('account/watch', () => wasdengineFirstRunOffer(ctx, operations.hooks.account))

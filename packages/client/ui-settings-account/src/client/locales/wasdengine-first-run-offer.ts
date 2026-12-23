@@ -1,8 +1,8 @@
 /**
  * WASD Engine's copy for the Pro offer that a Free account sees the first time its game runs (fork-owned;
  * `wasdengine/FORK.md` lists the fork changes), which upstream's `settings.account` dictionaries do not have: that the
- * game runs and what Pro gives it, followed by the offer's terms. `{terms}` is the offer's terms, such as "Free for 14
- * days, then $10 a month. Cancel anytime."
+ * game runs and what Pro gives it, followed by the offer's terms. `{terms}` is the offer's terms, such as "$1 for your
+ * first month, then $10 a month. Cancel anytime."
  */
 
 /** English messages; every language has the same keys. */

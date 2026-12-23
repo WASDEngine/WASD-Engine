@@ -1,0 +1,53 @@
+/* WASD Engine's auto recharge card at the sidebar foot (fork-owned; wasdengine/FORK.md lists the fork changes), in the
+   wide column only. It has the settings cards' fill and hairline, neutral beside the purple Pro offer under it, and
+   sits inside the sidebar's 3px paint inset, so its edges line up with that offer's and with the rows' hover paint.
+   Its text has the size of the AI usage row's second line. The sidebar root defines the --dsh-sidebar-* properties. */
+.card {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0 var(--dsh-sidebar-paint-inset);
+  padding: 10px 12px;
+  box-sizing: border-box;
+  border: 0.5px solid var(--dsw-alias-settings-card-stroke);
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-alias-settings-card-fill);
+  color: var(--dsw-alias-label-primary);
+}
+
+/* On the translucent macOS sidebar the fill is the wash of the New Session control. */
+:global([data-platform='darwin']:not([data-fullscreen])) .card {
+  background: var(--dsw-specific-sidebar-glass-fill);
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 20px;
+}
+
+.text,
+.warning {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.text {
+  color: var(--dsw-alias-label-secondary);
+}
+
+.text a {
+  color: inherit;
+  text-decoration: underline;
+}
+
+.warning {
+  color: var(--dsw-alias-state-warn-label);
+}

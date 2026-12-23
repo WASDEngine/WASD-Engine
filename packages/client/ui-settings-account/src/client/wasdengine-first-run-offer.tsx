@@ -3,7 +3,7 @@
  * Godot plugin reports that the user's game reached its running phase in the Session on screen (`account-ui/game-running`)
  * while the account service offers the signed-in account Pro, which it does only for a Free account that never had a
  * plan, a banner at the top of the window says that the game runs and what Pro gives it, states the offer's terms, and
- * ends with the offer's label, such as "Try Pro for free", which opens the offer's page in the browser. The banner shows
+ * ends with the offer's label, such as "Try Pro for $1", which opens the offer's page in the browser. The banner shows
  * once on this device, which the `wasd.firstRunOffer.shown` local storage entry records; a run while no account is
  * signed in, while the balance loads, or while the service makes no offer leaves the banner for a later run.
  */

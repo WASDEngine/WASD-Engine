@@ -5,16 +5,18 @@
  * introduces game development, and the balance, Top up and quota notice speak of the plan's
  * monthly AI usage and its upgrade, which `/top_up` offers. The messages that replace upstream's,
  * and WASD Engine's own messages, which upstream's dictionaries lack, come from `locales/wasdengine.ts`,
- * the out-of-usage tile's from `locales/wasdengine-usage-tile.ts`, and the Pro offer of a Free account's first game run from
+ * the out-of-usage tile's from `locales/wasdengine-usage-tile.ts`, the sidebar's auto recharge card's from
+ * `locales/wasdengine-recharge-card.ts`, and the Pro offer of a Free account's first game run from
  * `locales/wasdengine-first-run-offer.ts`.
  */
 import { brandDictionaries } from '@deepseek-ai/dsh-client-locale/brand'
 import { WASDENGINE_ACCOUNT_COPY, WASDENGINE_ACCOUNT_MESSAGES, type WasdengineAccountKey as OwnAccountKey } from './locales/wasdengine.ts'
 import { WASDENGINE_USAGE_TILE_MESSAGES, type WasdengineUsageTileKey } from './locales/wasdengine-usage-tile.ts'
+import { WASDENGINE_RECHARGE_CARD_MESSAGES, type WasdengineRechargeCardKey } from './locales/wasdengine-recharge-card.ts'
 import { WASDENGINE_FIRST_RUN_OFFER_MESSAGES, type WasdengineFirstRunOfferKey } from './locales/wasdengine-first-run-offer.ts'
 
-/** Keys of WASD Engine's own account messages, the out-of-usage tile's and the first-run offer's included. */
-export type WasdengineAccountKey = OwnAccountKey | WasdengineUsageTileKey | WasdengineFirstRunOfferKey
+/** Keys of WASD Engine's own account messages, the out-of-usage tile's, the auto recharge card's, and the first-run offer's included. */
+export type WasdengineAccountKey = OwnAccountKey | WasdengineUsageTileKey | WasdengineRechargeCardKey | WasdengineFirstRunOfferKey
 
 /** The product and account name shown in place of the upstream names. */
 export const WASDENGINE_PRODUCT_NAME = 'WASD Engine'
@@ -46,6 +48,7 @@ export function withWasdengineMessages<T extends Record<string, Record<string, s
     const own = {
       ...WASDENGINE_ACCOUNT_MESSAGES[language] ?? WASDENGINE_ACCOUNT_MESSAGES.en,
       ...WASDENGINE_USAGE_TILE_MESSAGES[language] ?? WASDENGINE_USAGE_TILE_MESSAGES.en,
+      ...WASDENGINE_RECHARGE_CARD_MESSAGES[language] ?? WASDENGINE_RECHARGE_CARD_MESSAGES.en,
       ...WASDENGINE_FIRST_RUN_OFFER_MESSAGES[language] ?? WASDENGINE_FIRST_RUN_OFFER_MESSAGES.en,
     }
     for (const key of Object.keys(own)) {

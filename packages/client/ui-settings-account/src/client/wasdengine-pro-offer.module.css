@@ -6,7 +6,7 @@
    properties. */
 .offer {
   --offer-purple: light-dark(#8e63ff, #a585ff);
-  flex: 1;
+  flex: none;
   min-width: 0;
   display: flex;
   align-items: center;
@@ -47,7 +47,6 @@
 }
 
 .offer[data-collapsed='true'] {
-  flex: none;
   width: 36px;
   height: 36px;
   min-height: 0;

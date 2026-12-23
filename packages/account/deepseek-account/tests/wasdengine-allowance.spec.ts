@@ -178,7 +178,6 @@ const offerLink = { url: 'https://platform.example/upgrade?plan=pro_offer', mont
 const freeAllowance = { remaining_percent: 80, remaining_share: 0.8, plan: 'free' }
 
 it.each([
-  [{ kind: 'free_days', free_days: 14 }, { kind: 'free-days', freeDays: 14 }],
   [{ kind: 'first_month_price', first_month_cents: 100 }, { kind: 'first-month-price', firstMonthCents: 100 }],
   [{ kind: 'first_month_percent_off', percent_off: 50 }, { kind: 'first-month-percent-off', percentOff: 50 }],
   [{ kind: 'full_price' }, { kind: 'full-price' }],
@@ -197,8 +196,8 @@ it.each([
   { ...offerLink, url: 'https://elsewhere.example/upgrade?plan=pro_offer', kind: 'full_price' },
   { ...offerLink, url: 'https://platform.example/account', kind: 'full_price' },
   { ...offerLink, url: 'https://platform.example/upgrade#pay', kind: 'full_price' },
-  { ...offerLink, kind: 'two_for_one' },
-  { ...offerLink, kind: 'free_days' },
+  { ...offerLink, kind: 'free_days', free_days: 14 },
+  { ...offerLink, kind: 'first_month_price' },
   { ...offerLink, kind: 'first_month_percent_off', percent_off: 150 },
   { ...offerLink, monthly_cents: 0, kind: 'full_price' },
   'free',

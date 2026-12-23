@@ -1,9 +1,8 @@
 /**
  * WASD Engine's words for the account's Pro offer (fork-owned; `wasdengine/FORK.md` lists the fork changes): the label
- * of a button that opens the offer's checkout, such as "Try Pro for free" or "Try Pro for $1", or "Upgrade to Pro" for
- * Pro at its price, and the terms that go with it, such as "Free for 14 days, then $10 a month. Cancel anytime.", and
- * the same terms for any plan at its price. The service reports the amounts in US cents; the words format them in the
- * page language.
+ * of a button that opens the offer's checkout, such as "Try Pro for $1", or "Upgrade to Pro" for Pro at its price, and
+ * the terms that go with it, such as "$1 for your first month, then $10 a month. Cancel anytime.", and the same terms
+ * for any plan at its price. The service reports the amounts in US cents; the words format them in the page language.
  */
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { AccountProOffer } from '@deepseek-ai/dsh-deepseek-account/types'
@@ -24,11 +23,10 @@ function percent(value: number): string {
  * The label of the button that opens the offer's checkout.
  * @param offer - the account's Pro offer.
  * @param t - the `settings.account` translator.
- * @returns "Try Pro for free", "Try Pro for $1", "Try Pro for 50% off", or "Upgrade to Pro", in the page language.
+ * @returns "Try Pro for $1", "Try Pro for 50% off", or "Upgrade to Pro", in the page language.
  */
 export function proOfferLabel(offer: AccountProOffer, t: Translate): string {
   switch (offer.kind) {
-    case 'free-days': return t('proOfferFree')
     case 'first-month-price': return t('proOfferPrice', { price: dollars(offer.firstMonthCents) })
     case 'first-month-percent-off': return t('proOfferPercentOff', { percent: percent(offer.percentOff) })
     case 'full-price': return t('proOfferFullPrice')
@@ -37,7 +35,7 @@ export function proOfferLabel(offer: AccountProOffer, t: Translate): string {
 }
 
 /**
- * The offer's terms: what the first days or month cost, Pro's monthly price after them, and that it can be cancelled.
+ * The offer's terms: what the first month costs, Pro's monthly price after it, and that it can be cancelled.
  * @param offer - the account's Pro offer.
  * @param t - the `settings.account` translator.
  * @returns a sentence or two, such as "$1 for your first month, then $10 a month. Cancel anytime."
@@ -45,8 +43,6 @@ export function proOfferLabel(offer: AccountProOffer, t: Translate): string {
 export function proOfferTerms(offer: AccountProOffer, t: Translate): string {
   const monthly = dollars(offer.monthlyCents)
   switch (offer.kind) {
-    case 'free-days':
-      return t('proOfferFreeTerms', { days: new Intl.NumberFormat(pageLanguage()).format(offer.freeDays), monthly })
     case 'first-month-price': return t('proOfferPriceTerms', { price: dollars(offer.firstMonthCents), monthly })
     case 'first-month-percent-off': return t('proOfferPercentOffTerms', { percent: percent(offer.percentOff), monthly })
     case 'full-price': return t('proOfferFullPriceTerms', { monthly })

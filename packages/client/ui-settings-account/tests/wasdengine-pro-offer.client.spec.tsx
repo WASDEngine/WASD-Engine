@@ -28,7 +28,6 @@ const dictionaries = { en, zh, ja, es, fr, de, ru, pt }
 const branded = brandAccountDictionaries(dictionaries)
 const url = 'https://wasdengine.example/upgrade?plan=pro_offer'
 const offers = {
-  free: { url, monthlyCents: 1000, kind: 'free-days', freeDays: 14 },
   dollar: { url, monthlyCents: 1000, kind: 'first-month-price', firstMonthCents: 100 },
   half: { url, monthlyCents: 1000, kind: 'first-month-percent-off', percentOff: 50 },
   full: { url, monthlyCents: 1000, kind: 'full-price' },
@@ -61,7 +60,6 @@ function mount(
 
 describe('WASD Engine Pro offer at the sidebar foot', () => {
   it.each([
-    [offers.free, 'Try Pro for free', 'Free for 14 days, then $10 a month. Cancel anytime.'],
     [offers.dollar, 'Try Pro for $1', '$1 for your first month, then $10 a month. Cancel anytime.'],
     [offers.half, 'Try Pro for 50% off', '50% off your first month, then $10 a month. Cancel anytime.'],
     [offers.full, 'Upgrade to Pro', '$10 a month. Cancel anytime.'],
@@ -103,7 +101,7 @@ describe('WASD Engine Pro offer at the sidebar foot', () => {
     const signedOut: AccountView = { ...stored, status: 'signed-out' }
     const noAllowance: AccountDetails['balance'] = { status: 'ready', value: [], bonusWallets: [] }
     for (const [balance, view] of [
-      [ready(offers.free), signedOut], [undefined, stored], [{ status: 'failed' }, stored], [noAllowance, stored], [ready(), stored],
+      [ready(offers.dollar), signedOut], [undefined, stored], [{ status: 'failed' }, stored], [noAllowance, stored], [ready(), stored],
     ] as const) {
       expect(mount(balance, { view }).childElementCount).toBe(0)
       cleanup()
@@ -114,11 +112,10 @@ describe('WASD Engine Pro offer at the sidebar foot', () => {
     const messages = branded[id as keyof typeof branded]
     expect(messages.proOfferPrice).toContain('{price}')
     expect(messages.proOfferPercentOff).toContain('{percent}')
-    for (const key of ['proOfferFree', 'proOfferFullPrice'] as const) expect(messages[key]).toMatch(/Pro/u)
-    expect(messages.proOfferFreeTerms).toContain('{days}')
+    expect(messages.proOfferFullPrice).toMatch(/Pro/u)
     expect(messages.proOfferPriceTerms).toContain('{price}')
     expect(messages.proOfferPercentOffTerms).toContain('{percent}')
-    for (const key of ['proOfferFreeTerms', 'proOfferPriceTerms', 'proOfferPercentOffTerms', 'proOfferFullPriceTerms'] as const) {
+    for (const key of ['proOfferPriceTerms', 'proOfferPercentOffTerms', 'proOfferFullPriceTerms'] as const) {
       expect(messages[key], key).toContain('{monthly}')
     }
     const t = makeTranslate(messages)
@@ -159,9 +156,9 @@ const assembled = createClientTest({ roster: webApp }, { mount: true })
 assembled('shows the offer first in the sidebar foot, right above the AI usage row', async ({ start }) => {
   vi.stubEnv('DSH_CLIENT_VERSION', '0.0.0-test')
   const c = await start()
-  c.mock.remote.account.getBalance.mockResolvedValue(ok(ready(offers.free)))
+  c.mock.remote.account.getBalance.mockResolvedValue(ok(ready(offers.dollar)))
   c.mock.streams.push('account/watch', { type: 'snapshot', state: stored })
-  const offer = await screen.findByRole('link', { name: 'Try Pro for free' })
+  const offer = await screen.findByRole('link', { name: 'Try Pro for $1' })
   expect(offer.getAttribute('href')).toBe(url)
   const usage = screen.getByRole('link', { name: 'AI usage left: 80% · Free credits don\'t refresh' })
   const account = screen.getByRole('button', { name: 'Account menu' })

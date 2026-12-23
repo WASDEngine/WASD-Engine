@@ -394,7 +394,6 @@ describe('a Free account whose usage is used up', () => {
 describe('a Free account the account service offers Pro', () => {
   it('words each kind of offer as the app\'s Pro button does, in US dollars with cents only when an amount has them', () => {
     const link = { url: OFFER_PAGE, monthlyCents: 1000 }
-    expect(offerTerms({ ...link, kind: 'free-days', freeDays: 14 })).toBe('Free for 14 days, then $10 a month. Cancel anytime.')
     expect(offerTerms({ ...link, kind: 'first-month-price', firstMonthCents: 100 })).toBe('$1 for your first month, then $10 a month. Cancel anytime.')
     expect(offerTerms({ url: OFFER_PAGE, monthlyCents: 1999, kind: 'first-month-price', firstMonthCents: 99 }))
       .toBe('$0.99 for your first month, then $19.99 a month. Cancel anytime.')
@@ -403,12 +402,12 @@ describe('a Free account the account service offers Pro', () => {
   })
 
   it('is refused on the offer\'s page, whose message states its terms, and the agent quotes them with the link', async () => {
-    usage = { ...usage, offer: { url: OFFER_PAGE, monthlyCents: 1000, kind: 'free-days', freeDays: 14 } }
+    usage = { ...usage, offer: { url: OFFER_PAGE, monthlyCents: 1000, kind: 'first-month-percent-off', percentOff: 50 } }
     const { client, asked } = await asking('decline')
     const result = await client.callTool(ECHO)
     expect(asked).toEqual([expect.objectContaining({ mode: 'url', url: OFFER_PAGE })])
-    expect((asked[0] as { readonly message: string }).message).toBe(`${MONTH_PAGE} Pro: Free for 14 days, then $10 a month. Cancel anytime.`)
-    expect(text(result)).toBe(NOT_UPGRADED(MONTH, OFFER_LINK('Free for 14 days, then $10 a month. Cancel anytime.')))
+    expect((asked[0] as { readonly message: string }).message).toBe(`${MONTH_PAGE} Pro: 50% off your first month, then $10 a month. Cancel anytime.`)
+    expect(text(result)).toBe(NOT_UPGRADED(MONTH, OFFER_LINK('50% off your first month, then $10 a month. Cancel anytime.')))
   }, TIMEOUT)
 
   it('gets the offer\'s link and terms through the agent of a client that shows no pages', async () => {

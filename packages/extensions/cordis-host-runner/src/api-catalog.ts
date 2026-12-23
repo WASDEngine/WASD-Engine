@@ -7965,7 +7965,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'AccountProOffer',
-    declaration: 'export type AccountProOffer = AccountProOfferLink & ({\n    readonly kind: \'free-days\';\n    readonly freeDays: number;\n} | {\n    readonly kind: \'first-month-price\';\n    readonly firstMonthCents: number;\n} | {\n    readonly kind: \'first-month-percent-off\';\n    readonly percentOff: number;\n} | {\n    readonly kind: \'full-price\';\n});',
+    declaration: 'export type AccountProOffer = AccountProOfferLink & ({\n    readonly kind: \'first-month-price\';\n    readonly firstMonthCents: number;\n} | {\n    readonly kind: \'first-month-percent-off\';\n    readonly percentOff: number;\n} | {\n    readonly kind: \'full-price\';\n});',
   },
   {
     name: 'AccountProOfferLink',

@@ -1,10 +1,10 @@
 /**
  * WASD Engine's Pro offer at the sidebar foot (fork-owned; `wasdengine/FORK.md` lists the fork changes): while the
  * account service offers the signed-in account Pro, which it does only for a Free account that never had a plan, a
- * button right above the AI usage row names the offer, such as "Try Pro for free", and states its terms
- * in its tooltip. It links the service's plans page, which goes on to the offer's checkout, where the user enters a card;
- * the Desktop app's window-open handler opens it in the default browser, and the Web UI in a new tab. In the collapsed
- * rail the button is its sparkle alone, with the label in its tooltip.
+ * button right above the AI usage row names the offer, such as "Try Pro for $1", and states its terms in its tooltip.
+ * It links the service's plans page, which goes on to the offer's checkout, where the user enters a card; the Desktop
+ * app's window-open handler opens it in the default browser, and the Web UI in a new tab. In the collapsed rail the
+ * button is its sparkle alone, with the label in its tooltip.
  */
 import { IconSparkleMedium, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'

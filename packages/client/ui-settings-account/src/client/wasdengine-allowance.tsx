@@ -141,8 +141,9 @@ export interface AutoRechargeChange {
  * Switch auto recharge as the account service does: turning it on without a saved card opens the service's card page
  * in the browser and keeps a link to it while its caller still offers to turn auto recharge on, and the account is read
  * again each time the app regains focus meanwhile. The Settings switch offers it until a balance read reports auto
- * recharge on; the out-of-usage tile, also until the account's usage is back or auto recharge reached its cap. Once the
- * caller stops offering it, the link is dropped, so it does not come back with a later offer.
+ * recharge on; the out-of-usage tile and the sidebar's auto recharge card, also until the account's usage is back or
+ * auto recharge reached its cap. Once the caller stops offering it, the link is dropped, so it does not come back with a
+ * later offer.
  * @param offering - whether the caller offers to turn auto recharge on, as the last balance read reported the account.
  * @param setAutoRecharge - the account operation that switches it and then reads the balance again.
  * @param refreshAccount - read the account again.
