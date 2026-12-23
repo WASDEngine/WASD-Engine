@@ -17,7 +17,7 @@ result = m.create("/absolute/Anna.glb", "lead", seed=7, engine="godot")
 ```
 
 - Start with `lead` (F29), `runner` (F24), `detective` (M43), `mechanic` (M35), `director` (F51) or `mentor` (M68). Keep the preset and seed for the same person. Override only what matters, e.g. `age=36, eyes="brown", outfit="formal"`.
-- Use `quality="hero"` (default) for close-ups, `"game"` for lighter speaking characters or `"crowd"` for distant bodies without facial controls.
+- The default `quality="hero"` bakes 8K skin color, normals and surface properties for close-ups. It adds procedural detail to the source skin and uses more memory. Use `"game"` for lighter speaking characters or `"crowd"` for distant bodies without facial controls.
 - Include the returned `credit` in game credits, describe further edits and keep adapted strand hair under CC BY-SA 4.0. For system assets alone use `cc0=True`. More options in `references/asset-packs.md` via `game_addons` action `guide`, id `mpfb`, reference.
 
 ## Godot

@@ -61,11 +61,16 @@ void fragment() {
 	float red = smoothstep(0.1, 0.3, shown.r - (shown.g + shown.b) * 0.5);
 	float open = has_shade ? texture(shade, UV).r : 1.0;
 	vec3 bump = has_relief ? texture(relief, UV).rgb : vec3(0.5, 0.5, 1.0);
+	ivec2 size = textureSize(picture, 0);
+	bool full_skin = fold_mask && size.x == size.y;
 	if (fold_mask) {
 		// The face atlas already contains freckles, pores and creases. Blend
 		// neighboring skin tones to soften pigment without blurring silhouettes.
-		shown = mix(shown, texture(picture, UV, 2.15).rgb * tint, 0.49);
-		bump.xy = mix(vec2(0.5), bump.xy, 0.66);
+		// Red light travels farther through the skin than blue. Leave
+		// surface detail sharp on the new full-body normal map.
+		vec3 scatter = full_skin ? vec3(0.55, 0.30, 0.18) : vec3(0.49);
+		shown = mix(shown, texture(picture, UV, 2.15).rgb * tint, scatter);
+		bump.xy = mix(vec2(0.5), bump.xy, full_skin ? 0.87 : 0.66);
 		// Narrow each interpolated band toward its center. Recover the slope in the
 		// original face UVs, so highlights move with the cheek as the mouth opens.
 		float depth = clamp(dot(UV2 * UV2, folds), 0.0, 1.0);
@@ -74,8 +79,10 @@ void fragment() {
 		float area = du.x * dv.y - du.y * dv.x;
 		vec2 slope = dFdx(depth) * vec2(dv.y, -dv.x) + dFdy(depth) * vec2(-du.y, du.x);
 		slope *= sign(area) / max(abs(area), 1e-12);
-		// The atlas is twice as wide as it is tall. Texture V points down and normal-map Y points up.
-		bump.xy += clamp(slope * vec2(0.00028, -0.00056), vec2(-0.12), vec2(0.12));
+		// The face occupies 28.4% of the square skin or the right half of
+		// the older 2:1 atlas. Texture V points down and normal Y up.
+		vec2 span = full_skin ? vec2(0.284) : vec2(0.5, 1.0);
+		bump.xy += clamp(slope * span * vec2(0.00056, -0.00056), vec2(-0.12), vec2(0.12));
 		open *= 1.0 - 0.30 * depth;
 		shown *= 1.0 - 0.14 * depth;
 	} else if (has_relief && has_folds) {
@@ -96,7 +103,8 @@ void fragment() {
 	vec3 hollow = mix(vec3(1.0), vec3(1.0, 0.84, 0.76), smoothstep(0.3, 0.8, 1.0 - open) * 0.5 * mix(0.4, 1.0, fair));
 	if (fold_mask) {
 		float rough = has_gloss ? texture(gloss, UV).g : roughness;
-		ROUGHNESS = clamp(rough + 0.032, 0.40, 1.0);
+		// Preserve the smoother nail beds and the matte, dry cuticle rims.
+		ROUGHNESS = full_skin ? clamp(rough, 0.28, 1.0) : clamp(rough + 0.032, 0.40, 1.0);
 		SPECULAR = mix(0.16, 0.28, red) * open;
 	} else {
 		// Uneven pigmentation and pores stay in the skin UVs as the face deforms.

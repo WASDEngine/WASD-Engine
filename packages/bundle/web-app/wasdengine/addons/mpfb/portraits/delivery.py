@@ -180,8 +180,8 @@ def write(body, proxy, path, texture_size, refine):
     target = destination(path)
     quality = body.get("wasd_quality", "game")
     limit = texture_size if texture_size is not None else design.MAPS[quality]
-    if type(limit) is not int or not 128 <= limit <= 4096:
-        raise ValueError("texture_size must be an integer from 128 to 4096.")
+    if type(limit) is not int or not 128 <= limit <= design.MAPS["hero"]:
+        raise ValueError(f"texture_size must be an integer from 128 to {design.MAPS['hero']}.")
     if refine is None:
         refine = limit >= 2048
     if not isinstance(refine, bool):

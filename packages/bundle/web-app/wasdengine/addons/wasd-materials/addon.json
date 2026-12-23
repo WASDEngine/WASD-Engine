@@ -2,7 +2,7 @@
   "id": "wasd-materials",
   "title": "WASD Materials",
   "host": "godot",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "category": "rendering",
   "cue": "materials by name, no textures or UVs: bricks, wood, metal",
   "summary": "Materials by name with no texture files and no UV maps: concrete, bricks, planks, metal, rock, and more; right materials and cut-outs from downloaded textures; toon with outlines, glass, glow, skin.",

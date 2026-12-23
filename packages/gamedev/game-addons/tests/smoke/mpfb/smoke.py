@@ -171,6 +171,55 @@ def read_glb(path):
         return json.loads(stream.read(size))
 
 
+def jpeg_size(stream, end):
+    """Skip metadata up to the JPEG frame header without decoding the full map."""
+    assert stream.read(2) == b"\xff\xd8"
+    while stream.tell() + 4 <= end:
+        prefix, marker, size = struct.unpack(">BBH", stream.read(4))
+        assert prefix == 0xFF and marker not in (0xDA, 0xD9)
+        assert size >= 2 and stream.tell() + size - 2 <= end
+        if marker in (0xC0, 0xC1, 0xC2):
+            assert size >= 8
+            height, width = struct.unpack(">xHH", stream.read(5))
+            return width, height
+        stream.seek(size - 2, os.SEEK_CUR)
+    raise AssertionError("Missing JPEG frame header")
+
+
+def check_skin_maps(path, data, dimensions, *, crowd=False, jpeg_albedo=False):
+    """Read just the embedded image headers linked to the exported skin."""
+    skin, = [m for m in data["materials"] if ".body" in m["name"]]
+    pbr = skin["pbrMetallicRoughness"]
+    maps = [pbr["baseColorTexture"]]
+    if not crowd:
+        maps.extend([skin["normalTexture"], pbr["metallicRoughnessTexture"]])
+        assert skin["occlusionTexture"]["index"] == pbr["metallicRoughnessTexture"]["index"]
+    sources = [data["textures"][ref["index"]]["source"] for ref in maps]
+    assert len(set(sources)) == len(maps)
+    with path.open("rb") as stream:
+        stream.seek(12)
+        json_size, = struct.unpack("<I", stream.read(4))
+        stream.seek(20 + json_size)
+        length, kind = struct.unpack("<I4s", stream.read(8))
+        assert kind == b"BIN\0"
+        start = stream.tell()
+        for source in sources:
+            image = data["images"][source]
+            view = data["bufferViews"][image["bufferView"]]
+            offset = view.get("byteOffset", 0)
+            end = offset + view["byteLength"]
+            assert end <= length
+            stream.seek(start + offset)
+            if image["mimeType"] == "image/jpeg":
+                assert jpeg_albedo and source == sources[0]
+                actual = jpeg_size(stream, start + end)
+            else:
+                assert image["mimeType"] == "image/png" and view["byteLength"] >= 24
+                assert stream.read(16) == b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"
+                actual = struct.unpack(">II", stream.read(8))
+            assert actual == dimensions, (image.get("name"), actual, dimensions)
+
+
 def expect_error(operation, message):
     try:
         operation()
@@ -239,7 +288,7 @@ def exercise(folder):
     mats = data["materials"]
     skin = mats[face["primitives"][0]["material"]]
     assert "body_wasd_folds" in skin["name"] and "TEXCOORD_1" in face["primitives"][0]["attributes"]
-    assert "normalTexture" in skin and "metallicRoughnessTexture" in skin["pbrMetallicRoughness"]
+    check_skin_maps(target, data, (8192, 8192), jpeg_albedo=True)
     assert skin.get("alphaMode", "OPAQUE") == "OPAQUE"
     eyes = next(m for m in mats if ".eyes_" in m["name"])
     assert eyes.get("alphaMode", "OPAQUE") == "OPAQUE"
@@ -261,6 +310,7 @@ def exercise(folder):
     path = target.with_name("Detective.glb")
     game = creator.create(path, "detective", engine="unreal", quality="game")
     data = read_glb(path)
+    check_skin_maps(path, data, (1024, 512))
     mesh, = data["meshes"]
     node, = [n for n in data["nodes"] if "mesh" in n]
     assert node["skin"] == 0 and node["mesh"] == 0 and len(mesh["primitives"]) >= 8
@@ -294,8 +344,25 @@ def exercise(folder):
     assert "credit" not in plain and "copyright" not in read_glb(target)["asset"]
     lite = creator.create(target, "runner", quality="crowd", engine="unreal")
     assert lite["bones"] == 53 and lite["expressions"] == 0 and lite["bytes"] < plain["bytes"]
-    assert all("targets" not in p for p in read_glb(target)["meshes"][0]["primitives"])
+    data = read_glb(target)
+    assert all("targets" not in p for p in data["meshes"][0]["primitives"])
+    check_skin_maps(target, data, (512, 512), crowd=True)
     body = creator.human(hair="daisy", scan=False)
+    # The fitted plate should catch a narrower highlight than the knuckle.
+    # Read only the relevant texels, avoiding an extra full 8K buffer.
+    nodes = body.active_material.node_tree.nodes
+    orm = next(n.image for n in nodes if n.type == "TEX_IMAGE" and "_orm" in n.image.name)
+    uv = {loop.vertex_index: body.data.uv_layers.active.data[loop.index].uv.copy() for loop in body.data.loops}
+    width, height = orm.size
+
+    def roughness(point):
+        x, y = int(point.x * width), int(point.y * height)
+        return orm.pixels[4 * (y * width + x) + 1]
+
+    for hand in (0, 6668):
+        for root, knuckle in ((2766, 2687), (2068, 1984), (2260, 2176), (2452, 2368), (2644, 2560)):
+            center = (uv[hand + root] + uv[hand + root + 1]) / 2
+            assert roughness(center) + .1 < roughness(uv[hand + knuckle])
     expect_error(lambda: creator.add_face(body, shapes=["bad"]), "shapes")
     report = creator.add_face(body)
     assert report["eye_bones"] == ["eye_l", "eye_r"]
@@ -320,10 +387,14 @@ def exercise(folder):
         if kind == "Eyelashes":
             assert (delta - expected)[:, 2].min() < -.001
 
+    expect_error(lambda: creator.export(body, target, texture_size=8193), "8192")
     small = creator.export(body, target, texture_size=512, refine=False)
+    assert tuple(orm.size) == (8192, 8192)
     assert body.data.shape_keys == keys and len(body.data.vertices) == 19158
     assert "Elvaerwyn" in small["credit"] and "Perry-Smith" not in small["credit"]
-    assert "elvs_daisy_hair" in read_glb(target)["asset"]["copyright"]
+    data = read_glb(target)
+    check_skin_maps(target, data, (512, 512), jpeg_albedo=True)
+    assert "elvs_daisy_hair" in data["asset"]["copyright"]
     # A face's own NLA clip must survive the clothing masks and subdivision.
     blink = keys.key_blocks["blink_l"]
     for frame, value in ((1, 0.), (3, 1.), (5, 0.)):

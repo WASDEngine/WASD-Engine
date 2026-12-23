@@ -31,7 +31,9 @@ kind: "package-reference"
 
 [MPFB 指南](../../bundle/web-app/wasdengine/addons/mpfb/SKILL.md) 介绍了如何在无窗口运行的 Blender 中用 `wasd_mpfb.create` 生成人物、服装和蒙皮。预设决定体型、脸型、发型和服饰。种子会在绑定骨骼前调整比例、五官和肤色。如需摆姿势或添加动画片段，请分步调用 `human`、`add_face` 和 `export`。
 
-特写镜头使用 `quality="hero"`，细分网格并在 2048 像素的皮肤贴图中为面部预留独立区域。`game` 使用 1024 像素贴图、较少的发丝和原始网格。这两档都含眼球骨骼和 15 种表情。`crowd` 使用代理网格、512 像素贴图和身体骨骼。请保留每个人物导出时返回的署名及改编发型的许可信息。设置 `cc0=True` 可仅使用系统资源包。
+默认的 `quality="hero"` 会细分网格，使用 MakeHuman 原始 UV 坐标烘焙三张 8192 × 8192 的皮肤贴图。它会在原始皮肤上以程序方式生成毛孔、甲床、手纹和关节褶皱。GLB 使用高质量 JPEG 保存肤色，以无损 PNG 分别保存法线贴图和打包了环境光遮蔽、粗糙度与金属度的贴图。制作特写镜头时请预留更多内存。调用 `export` 时可以设置 `texture_size` 限制贴图最长边的像素数，且不影响可编辑模型。
+
+`game` 使用 1024 像素贴图、较少的发丝和原始网格。这两档都含眼球骨骼和 15 种表情。`crowd` 使用代理网格、512 像素贴图和身体骨骼。请保留每个人物导出时返回的署名及改编发型的许可信息。设置 `cc0=True` 可仅使用系统资源包。
 
 Godot 的 GLB 为 WASD Face、Materials 和 Character 保留独立网格。用 Universal Animation Library 重定向动画以驱动移动、姿势和次级运动。Unreal 项目设置 `engine="unreal"`，将各部件合并成单个蒙皮网格，保留独立材质分区并共享变形目标。用 `unreal_python` 导入，使用生成的 Skeleton 制作动画。此流程不提供 Unreal 动画片段或 MetaHuman 控件。
 

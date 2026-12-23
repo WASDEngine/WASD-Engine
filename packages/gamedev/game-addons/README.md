@@ -31,7 +31,9 @@ For outdoor scenes, the [WASD Look guide](../../bundle/web-app/wasdengine/addons
 
 The [MPFB guide](../../bundle/web-app/wasdengine/addons/mpfb/SKILL.md) shows how to use `wasd_mpfb.create` to make a dressed, skinned human in headless Blender. A preset chooses the body, face, hair and wardrobe. A seed varies proportions, facial features and complexion before the rig is fitted. Use `human`, `add_face` and `export` separately to pose the rig or add clips.
 
-Use `quality="hero"` for subdivided close-ups with a dedicated region for the face in the 2048-pixel skin atlas. The `game` tier uses 1024-pixel maps, fewer strands and the original mesh. Both include gaze bones and 15 expressions. The `crowd` tier uses a proxy, 512-pixel maps and a body rig only. Keep the credit returned for each portrait and the license on adapted hair. Use `cc0=True` for the system pack alone.
+The default `quality="hero"` subdivides the mesh and bakes three 8192 × 8192 skin maps in the original MakeHuman UVs. It adds pores, nail beds, hand creases and joint folds to the source skin procedurally. The GLB stores color as a high-quality JPEG and keeps normals and packed occlusion, roughness and metallic values in lossless PNGs. Allow extra memory for close-ups. Set `texture_size` on `export` to cap the longest side without changing the editable model.
+
+The `game` tier uses 1024-pixel maps, fewer strands and the original mesh. Both include gaze bones and 15 expressions. The `crowd` tier uses a proxy, 512-pixel maps and a body rig only. Keep the credit returned for each portrait and the license on adapted hair. Use `cc0=True` for the system pack alone.
 
 For Godot, the GLB keeps separate meshes for WASD Face, Materials and Character. Retarget through the Universal Animation Library for movement, posture and secondary motion. For Unreal, `engine="unreal"` puts the parts into a single skinned mesh with separate material sections and shared morph targets. Import with `unreal_python` and use the resulting Skeleton for animation. This path supplies no Unreal animation clips or MetaHuman controls.
 

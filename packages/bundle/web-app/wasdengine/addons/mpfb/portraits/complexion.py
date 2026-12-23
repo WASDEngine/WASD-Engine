@@ -1,12 +1,13 @@
 """Fit scan relief to an HM08 head and bake the individual's game materials."""
 
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import bpy
 from io_scene_gltf2.blender.imp.pbrMetallicRoughness import get_settings_group
 import numpy as np
 
-from . import follicles
+from . import design, follicles, joints
 
 
 # Iris base colors in sRGB, before the outer ring, pupil and amber fibers.
@@ -91,11 +92,23 @@ def sculpt(body, scan):
 def _image(tree, name, rgb, linear=False):
     height, width = rgb.shape[:2]
     image = bpy.data.images.new(name, width, height, alpha=False, is_data=linear)
-    rgba = np.ones((height, width, 4), "f")
-    rgba[..., :3] = np.clip(rgb, 0, 1)
+    rgba = np.empty((height, width, 4), "f")
+    np.clip(rgb, 0, 1, out=rgba[..., :3])
+    rgba[..., 3] = 1
     image.pixels.foreach_set(rgba.ravel())
+    del rgba
     image.update()
-    image.pack()
+    # Only encode full-resolution pigment as a photograph. Normal and
+    # packed data maps need exact values in all three channels.
+    if not linear and width == design.MAPS["hero"]:
+        with TemporaryDirectory() as folder:
+            image.file_format = "JPEG"
+            image.filepath_raw = str(Path(folder) / "skin.jpg")
+            image.save(quality=96)
+            image.pack()
+            image.filepath_raw = ""
+    else:
+        image.pack()
     node = tree.nodes.new("ShaderNodeTexImage")
     node.image = image
     return node.outputs["Color"]
@@ -130,15 +143,15 @@ def _pbr(tree, inputs, name, relief, orm):
     tree.links.new(channels.outputs["Red"], output.inputs["Occlusion"])
 
 
-# A regular MakeHuman skin uses less than a tenth of its width between the eyes. Give the
-# face a separate tile. The 4% margin samples the original skin on both sides of the seam.
+# The game tier enlarges the head into its own tile. The 8K skin can shade the
+# face at native UVs without sacrificing any of the body's texel density.
 _ORIGIN = np.array([.699, .341], "f")
 _SPAN = .284
 _LUMA = np.array([.3, .55, .15], "f")
 
 
-def _atlas(mesh, side, points):
-    """Move whole polygons to the face tile and interpolate head coordinates at its texels."""
+def _atlas(mesh, side, points, native_origin=None):
+    """Project head coordinates into a face tile or a window of the original skin."""
     layer = mesh.uv_layers.active.data
     uv = np.empty((len(layer), 2), "f")
     layer.foreach_get("uv", uv.ravel())
@@ -151,14 +164,17 @@ def _atlas(mesh, side, points):
     mesh.polygons.foreach_get("loop_start", starts)
     faces = np.logical_and.reduceat(inside, starts)
     select = np.repeat(faces, np.diff(starts, append=len(layer)))
-    uv[select] = tile[select] + (1, 0)
-    uv[:, 0] *= .5
-    layer.foreach_set("uv", uv.ravel())
+    if native_origin is None:
+        uv[select] = tile[select] + (1, 0)
+        uv[:, 0] *= .5
+        layer.foreach_set("uv", uv.ravel())
+        pixels = tile * side - .5
+    else:
+        pixels = uv * design.MAPS["hero"] - native_origin - .5
 
     triangles = np.empty((len(mesh.loop_triangles), 3), "i")
     mesh.loop_triangles.foreach_get("loops", triangles.ravel())
     triangles = triangles[select[triangles[:, 0]]]
-    pixels = tile * side - .5
     xyz = np.zeros((side, side, 3), "f")
     xyz[..., 1] = 100  # outside the scan
     # Project one batch at a time to bound temporary memory on 4K faces.
@@ -444,13 +460,56 @@ def _contact(body, xyz, rgb, orm, contacts):
         orm[..., 1][active] += .22 * shade
 
 
+def _hero(body, source, scan, size, seed, age, makeup, contacts, rng):
+    from . import dermis
+
+    rgb, height, orm = dermis.bake(body, source, size, seed, age)
+    # Address the original face chart at exact texel centers. Never resample
+    # the rest of the body or change UVs on polygons crossing this window.
+    x, y = np.floor(_ORIGIN * size).astype("i")
+    side = int(np.ceil(_SPAN * size))
+    head = np.s_[y:y + side, x:x + side]
+    local, _ = _frame(body)
+    xyz = _atlas(body.data, side, local, np.array([x, y], "f"))
+    # Facial relief includes the source luminance. Blend just its residual
+    # into the zero-centered body height to avoid a ridge at the jaw.
+    base = rgb[head] @ _LUMA
+    detail = _face(rgb[head], orm[head], xyz, local, scan, age, makeup, rng)
+    front = _ease(xyz[..., 1], 27, 7)
+    height[head] += front * (detail - base - height[head])
+    _contact(body, xyz, rgb[head], orm[head], contacts)
+    del detail, base, front, xyz
+    name = body.name + ".body"
+    if body.get("wasd_engine") == "godot":
+        _fold_masks(body.data, local)
+        name += "_wasd_folds"
+    tree, inputs = _material(body, name, rgb, .54)
+    del rgb
+
+    # Include the four rows on either side needed for cavity shading. Keep the
+    # same edge sampling as the smaller maps without 8K derivative buffers.
+    relief = np.empty_like(orm)
+    for start in range(0, size, 128):
+        rows = np.arange(start - 4, start + 132) % size
+        block = orm[rows]
+        normals = _relief(height[rows], block)
+        relief[start:start + 128] = normals[4:-4]
+        orm[start:start + 128] = block[4:-4]
+    del height
+    _pbr(tree, inputs, name, relief, orm)
+
+
 def _skin(body, scan, size, seed, age, makeup, crowd, contacts):
     rng = np.random.default_rng(seed)
     source = _skin_source(body, rng)
+    if size == design.MAPS["hero"]:
+        _hero(body, source, scan, size, seed, age, makeup, contacts, rng)
+        return
     side = size if crowd else size // 2
     rgb = np.empty((side, size, 3), "f")
     rgb[:, :side] = _tile(source, side, (0, 0), 1)
     name = body.name + ".body"
+    joints.apply(body, rgb[:, :side], seed, age)
     if crowd:
         _material(body, name, rgb, .54)
         return

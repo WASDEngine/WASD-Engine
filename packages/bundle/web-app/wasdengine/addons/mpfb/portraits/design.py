@@ -13,7 +13,7 @@ COLORS = {
     "auburn": (.43, .202, .12), "red": (.64, .29, .14), "blonde": (.74, .57, .39),
     "gray": (.48, .46, .43), "white": (.85, .82, .75),
 }
-MAPS = {"hero": 2048, "game": 1024, "crowd": 512}
+MAPS = {"hero": 8192, "game": 1024, "crowd": 512}
 RIGS = ("game_engine", "game_engine_with_breast")
 ANCESTRY = ("african", "asian", "caucasian")
 BUILD = ("height", "weight", "muscle", "proportions", "cupsize", "firmness")
