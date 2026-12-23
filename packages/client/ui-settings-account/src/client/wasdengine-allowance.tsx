@@ -129,7 +129,7 @@ export interface WasdengineAutoRechargeProps {
 export interface AutoRechargeChange {
   /** The state the running request asks for; undefined while none runs. */
   readonly requested: boolean | undefined
-  /** Whether the last request failed. */
+  /** Whether the last request failed, while no balance read since reports the account as that request asked. */
   readonly failed: boolean
   /** The card page the last request opened in the browser, while its caller still offers to turn auto recharge on. */
   readonly cardUrl: string | undefined
@@ -143,23 +143,29 @@ export interface AutoRechargeChange {
  * again each time the app regains focus meanwhile. The Settings switch offers it until a balance read reports auto
  * recharge on; the out-of-usage tile and the sidebar's auto recharge card, also until the account's usage is back or
  * auto recharge reached its cap. Once the caller stops offering it, the link is dropped, so it does not come back with a
- * later offer.
- * @param offering - whether the caller offers to turn auto recharge on, as the last balance read reported the account.
+ * later offer. A failed request counts as failed only until the account is reported as it asked, since the service may
+ * have made the change and only its answer have been lost.
+ * @param offering - whether the caller offers to turn auto recharge on, as the last balance read reported the account;
+ * undefined while no read reports it, which ends neither the link nor a failure.
  * @param setAutoRecharge - the account operation that switches it and then reads the balance again.
  * @param refreshAccount - read the account again.
  * @returns the requests' state, and the operation that makes one.
  */
 export function useAutoRechargeChange(
-  offering: boolean,
+  offering: boolean | undefined,
   setAutoRecharge: WasdengineAutoRechargeProps['setAutoRecharge'],
   refreshAccount: () => Promise<void>,
 ): AutoRechargeChange {
   const [requested, setRequested] = useState<boolean | undefined>(undefined)
-  const [failed, setFailed] = useState(false)
+  // The state that the last request asked for and failed to answer for.
+  const [unanswered, setUnanswered] = useState<boolean | undefined>(undefined)
   const [opened, setOpened] = useState<string | undefined>(undefined)
   // Drops the page once the offer ends, also when its request answers after that.
-  useEffect(() => { if (!offering && opened !== undefined) setOpened(undefined) }, [offering, opened])
-  const cardUrl = offering ? opened : undefined
+  useEffect(() => { if (offering === false && opened !== undefined) setOpened(undefined) }, [offering, opened])
+  const cardUrl = offering === false ? undefined : opened
+  // Drops the failure once the account is as the request asked, also when the request fails after that.
+  const reached = unanswered !== undefined && offering === !unanswered
+  useEffect(() => { if (reached) setUnanswered(undefined) }, [reached])
   useEffect(() => {
     if (cardUrl === undefined) return undefined
     const read = (): void => { void refreshAccount() }
@@ -167,15 +173,15 @@ export function useAutoRechargeChange(
     return () => { window.removeEventListener('focus', read) }
   }, [cardUrl, refreshAccount])
   const change = useCallback((next: boolean): void => {
-    setFailed(false)
+    setUnanswered(undefined)
     setRequested(next)
     void setAutoRecharge(next).then((outcome) => {
       if (outcome === null) return
       setOpened(outcome.cardUrl)
       if (outcome.cardUrl !== undefined) window.open(outcome.cardUrl, '_blank', 'noopener,noreferrer')
-    }).catch(() => { setFailed(true) }).finally(() => { setRequested(undefined) })
+    }).catch(() => { setUnanswered(next) }).finally(() => { setRequested(undefined) })
   }, [setAutoRecharge])
-  return { requested, failed, cardUrl, change }
+  return { requested, failed: unanswered !== undefined && !reached, cardUrl, change }
 }
 
 /** The plans' names, the same in every language. */

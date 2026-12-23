@@ -53,7 +53,7 @@ fork 的 patch 文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasde
 
 所选引擎缺失或上次安装失败时，会在其插件注册它时（即 Host 每次启动时）以及每次选择改变时安装，用户在此期间可以继续操作。关闭某个引擎会撤回它的工具，但既不会停止正在进行的安装，也不会删除引擎的文件，因此再次打开它不需要重新下载。用户[为新游戏](#the-engine-of-a-new-game)选中的引擎会加入选择。
 
-对于 agent 获得其工具的每个引擎，[应用的工具安装流程](../game-tool-setup/README.zh.md)会在引导和左侧边栏底部把它的安装与其他工具的安装一起显示，并重试失败的安装。引擎在等待只有用户才能完成的事时，它不显示该引擎；在用户做出选择之前，则要等到 agent 的调用安装引擎时才显示。
+对于 agent 获得其工具的每个引擎，[应用的工具安装流程](../game-tool-setup/README.zh.md)会在引导和左侧边栏底部把它的安装与其他工具的安装一起显示，并重试失败的安装；出现错误的文件（视图带有 `wrongFile`）之后则不重试，只有用户点击**重试**和 Host 的下一次启动才会再次下载它。引擎在等待只有用户才能完成的事时，它不显示该引擎；在用户做出选择之前，则要等到 agent 的调用安装引擎时才显示。
 
 安装具体做什么由引擎的插件决定：[`godot`](../godot/README.zh.md) 下载 Godot 运行时；[`unreal`](../unreal/README.zh.md) 查找用户安装的 Unreal Engine，以及 Xcode 或 Visual Studio，并为该引擎编译 WASD Engine 的插件；在没有它们的 Mac 上，则在用户接受 Epic 的许可条款后下载 WASD Engine 自己的 Unreal Engine 构建版本。
 
@@ -77,12 +77,12 @@ Unreal Engine 卡片显示 Epic 的黑色 Unreal Engine 图标，即 Epic [Brand
 |---|---|---|
 | `missing` | 选择该引擎后会安装它 | — |
 | `missing`，需要 `engine` | 应安装哪个版本的 Unreal Engine | 打开 Epic Games 的[下载页面](https://www.unrealengine.com/download) |
-| `missing`，需要 `xcode` | 安装 Xcode 并打开一次 | 打开 App Store 中的 Xcode 页面 |
+| `missing`，需要 `xcode` | 安装 Xcode 并打开一次；如何选定不在 `/Applications/Xcode.app` 的 Xcode，写在引擎工具的错误信息中 | 打开 App Store 中的 Xcode 页面 |
 | `missing`，需要 `visualStudio` | 安装或更新 Visual Studio，以及需要它的哪些部分 | 打开 Visual Studio 的[下载页面](https://visualstudio.microsoft.com/downloads/) |
 | `missing`，需要 `agreement` | WASD Engine 会安装它自己的引擎构建版本，这是独立于 Epic Games 维护的分支；已知时写明下载多少；以及许可条款也适用于用户的游戏 | 阅读 `terms` 链接的许可条款，并点击**接受并安装**，它以许可条款的版本调用 `gameEngines/acceptTerms`；Host 拒绝时，引擎的状态会说明原因，直到用户再次接受 |
 | `installing` | 安装正在做什么；下载大小已知时还有百分比和进度条 | — |
 | `ready` | 已安装的版本；对带有 `terms` 的引擎，还写明它是 WASD Engine 自己的构建版本，一个独立于 Epic Games 维护的分支 | 阅读许可条款 |
-| `failed` | 安装停止的原因 | 重试 |
+| `failed` | 安装停止的原因；带有 `wrongFile` 时，说明引擎服务器上的文件不是所需的文件，更新后即可获取正确的文件 | 重试 |
 | `unsupported` | 该引擎暂不支持这台电脑 | — |
 
 除许可条款的链接外，链接和按钮只对所选引擎显示。
@@ -119,7 +119,7 @@ Unreal Engine 卡片显示 Epic 的黑色 Unreal Engine 图标，即 Epic [Brand
 |---|---|
 | `id` | `godot` 或 `unreal` |
 | `view(signal)` | 该引擎现在的可用程度，类型为 `GameEngineView`；reject 时该引擎显示为 `failed`，并附上错误消息 |
-| `install(signal)` | 安装 WASD Engine 自己能安装的内容，或加入正在进行的安装，并在其结束后返回视图；失败时返回 `failed` 视图而不是 reject，`signal` 只结束等待，不结束安装 |
+| `install(signal, again)` | 安装 WASD Engine 自己能安装的内容，或加入正在进行的安装，并在其结束后返回视图；失败时返回 `failed` 视图而不是 reject，`signal` 只结束等待，不结束安装。视图带有 `wrongFile` 之后，只有 `again` 表明是用户要求时才再次下载 |
 | `accept(version, signal)` | 可选：记录用户接受了视图的 `terms` 所指版本的许可条款，像 `install` 那样安装，其他版本则 reject |
 | `watch(listener)` | 视图每次改变后调用 `listener`，直到调用返回的函数 |
 

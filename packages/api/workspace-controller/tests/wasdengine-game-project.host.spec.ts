@@ -17,6 +17,7 @@ import WorkspaceRegistry from '@deepseek-ai/dsh-workspace'
 import RemoteAccessService from '@deepseek-ai/dsh-api-remote-access'
 import WorkspaceController, { type Config } from '../src/index.ts'
 import { GAME_PROJECTS_DIRECTORY, GameProjectController, type GitRunner } from '../src/wasdengine-game-project.ts'
+import { misreadCharacter } from '../../../gamedev/unreal/src/launch.ts'
 import { MemoryStorageBackend } from '../../../storage/storage-domain/tests/helpers/memory-backend.ts'
 
 const roots: Context[] = []
@@ -176,6 +177,41 @@ describe('game project creation', () => {
     // Names that only contain a device name, a hidden character among visible ones, or a dot-name other than .git are folders.
     for (const name of ['Console', 'COM10', 'NUL Runner', 'Game\u200b', '.gitkeeper', 'Pixel ⚔']) {
       await expect(projects.create({ name, directory: root }, signal()), name).resolves.toMatchObject({ workspace: { title: name } })
+    }
+  })
+
+  it('refuses a path that Unreal Engine misreads for a game made with it, and makes no folder', async () => {
+    const { ctx, root, projects } = await harness()
+    const directory = join(root, GAME_PROJECTS_DIRECTORY)
+    for (const [name, parent] of [['Laps 1–2', directory], ['Race', join(directory, 'Laps 1–2')]] as const) {
+      const path = join(parent, name)
+      const refused = await failure(projects.create({ name, directory: parent, engine: 'unreal' }, signal()))
+      expect(refused.code).toBe('gameProject/unreal-path')
+      expect(refused.details).toEqual({ path, character: '–' })
+      expect(refused.message).toBe(`Unreal Engine misreads "–" in the path "${path}"`)
+    }
+    expect(existsSync(directory)).toBe(false)
+    expect(ctx.workspaceRegistry.list()).toEqual([])
+    // Other engines take the path as it is.
+    await expect(projects.create({ name: 'Laps 1–2', directory, engine: 'godot' }, signal())).resolves.toMatchObject({ workspace: { title: 'Laps 1–2' } })
+    await expect(projects.create({ name: 'Laps 3–4', directory }, signal())).resolves.toMatchObject({ workspace: { title: 'Laps 3–4' } })
+  })
+
+  it('refuses the characters that the Unreal plugin refuses in a project\'s path, and no others', async () => {
+    const { ctx, root } = await registryHarness()
+    const missing: GitRunner = () => Promise.reject(new Error('no Git'))
+    const projects = new GameProjectController(ctx, { documentsLookupTimeoutMs: 1, required: true }, missing)
+    const windows = process.platform === 'win32'
+    const ascii = Array.from({ length: 0x5f }, (_, index) => String.fromCharCode(0x20 + index))
+    const characters = [...ascii, '\u00a0', '\u2013', '\u2014', '\u3000'].filter(character => !(windows ? '<>:"/\\|?*' : '/').includes(character))
+    for (const [index, character] of characters.entries()) {
+      for (const name of ['Race', 'My Race']) {
+        const directory = join(root, `${index}${character}x`)
+        const refused = await projects.create({ name, directory, engine: 'unreal' }, signal())
+          .then(() => undefined, (error: unknown) => (error as RemoteError).code)
+        const misread = misreadCharacter(join(directory, name), windows ? 'Win64' : 'Mac')
+        expect(refused, JSON.stringify([character, name])).toBe(misread === undefined ? undefined : 'gameProject/unreal-path')
+      }
     }
   })
 

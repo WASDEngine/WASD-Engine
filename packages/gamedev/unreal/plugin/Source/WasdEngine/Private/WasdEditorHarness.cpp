@@ -3,14 +3,47 @@
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
+#include "ToolsetRegistry/ToolAccessMode.h"
 #include "ToolsetRegistry/ToolsetJsonSchema.h"
 #include "ToolsetRegistry/ToolsetRegistry.h"
 #include "UObject/GarbageCollection.h"
-#include "WasdLevelChanges.h"
 
 namespace
 {
 	constexpr double StatusSeconds = 1.0;
+
+	/**
+	 * Whether a tool runs code that its caller wrote, such as execute_python of Unreal's own tools, or does not say what
+	 * it does. The other tools change nothing, or tell the editor what they change.
+	 */
+	bool RunsCode(UE::ToolsetRegistry::FToolsetRegistry& Registry, const FString& Tool)
+	{
+		using namespace UE::ToolsetRegistry;
+		const TValueOrError<FToolDescriptor, FString> Name = FToolDescriptor::FromString(Tool);
+		const TSharedPtr<FToolset> Toolset = Name.HasValue() ? Registry.Find(Name.GetValue().ToolsetName) : nullptr;
+		if (!Toolset.IsValid())
+		{
+			return false;
+		}
+		const FToolsetJsonSchema Schema = Toolset->GetJsonSchema();
+		const TArray<TSharedPtr<FJsonValue>>* Tools = nullptr;
+		if (!Schema.IsEmpty() && Schema.GetJsonObject()->TryGetArrayField(TEXT("tools"), Tools))
+		{
+			for (const TSharedPtr<FJsonValue>& Entry : *Tools)
+			{
+				// Not every plugin's toolset puts its own name before those of its tools.
+				const FString EntryName = FToolsetJsonSchema::TryGetToolName(Entry).Get(FString());
+				if (EntryName == Tool || EntryName == Name.GetValue().ToolName)
+				{
+					const TSharedPtr<FJsonObject>* Annotations = nullptr;
+					FString Mode;
+					return !Entry->AsObject()->TryGetObjectField(TEXT("annotations"), Annotations) || !(*Annotations)->TryGetStringField(TEXT("accessMode"), Mode)
+						|| ParseAccessMode(Mode).Get(EToolAccessMode::Execute) == EToolAccessMode::Execute;
+				}
+			}
+		}
+		return true;
+	}
 }
 
 void FWasdEditorHarness::Describe(FJsonObject& Hello) const
@@ -93,10 +126,17 @@ void FWasdEditorHarness::Tick(const double Now)
 		FCall& Call = Calls[0];
 		if (!Call.Result.IsValid() && bNowReady)
 		{
-			Call.Result = UE::ToolsetRegistry::FToolsetRegistry::Get()->ExecuteTool(Call.Tool, Call.Input);
+			UE::ToolsetRegistry::FToolsetRegistry& Registry = *UE::ToolsetRegistry::FToolsetRegistry::Get();
+			if (RunsCode(Registry, Call.Tool))
+			{
+				Call.Changes = MakeUnique<FWasdLevelChanges>(FindWorld());
+			}
+			Call.Result = Registry.ExecuteTool(Call.Tool, Call.Input);
 		}
 		if (Call.Result.IsValid() && Call.Result.IsReady())
 		{
+			// What this logs belongs to the answer.
+			Call.Changes.Reset();
 			const TValueOrError<FString, FString> Result = Call.Result.Consume();
 			if (Result.HasError())
 			{

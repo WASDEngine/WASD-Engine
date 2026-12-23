@@ -44,24 +44,28 @@ export interface CommandResult extends SubprocessOutcome {
  * Run a command until it ends, its deadline passes, or the signal aborts.
  * @param host - the subprocess service and the limits.
  * @param command - the command.
- * @returns how it ended and what it printed.
+ * @returns how it ended and what it printed; the programs that it started have ended too when it was made to end.
  * @throws the signal's reason once the signal aborted, and the subprocess service's error when the program cannot start.
  */
 export async function runCommand(host: CommandHost, command: Command): Promise<CommandResult> {
   // The subprocess service names an abort before the start its own way.
   command.signal.throwIfAborted()
   const deadline = AbortSignal.timeout(command.timeoutMs)
+  const ending = AbortSignal.any([command.signal, deadline])
   const output = { maxBytes: host.outputBytes }
   const handle = host.subprocess.spawn({
     argv: command.argv,
     cwd: command.cwd,
     stdio: { stdin: 'ignore', stdout: output, stderr: output },
     graceMs: host.graceMs,
-    signal: AbortSignal.any([command.signal, deadline]),
+    signal: ending,
     // The Desktop Host runs as Node inside Electron, which no program of Unreal's may take over.
     env: { ...command.env, ELECTRON_RUN_AS_NODE: undefined },
   })
   const outcome = await handle.done
+  // The programs that a build tool started, such as the editor that cooks a game, may outlive it for a moment and go on
+  // writing into a folder that the caller deletes next. A service that lost sight of them cannot tell when they ended.
+  if (ending.aborted) await handle.waitForExit().catch(() => {})
   command.signal.throwIfAborted()
   // Both streams are collected, so both readers exist.
   const read = (stream: 'stdout' | 'stderr'): string => (handle.collected[stream] as SubprocessOutputReader).readFrom(0).text

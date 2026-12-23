@@ -1924,6 +1924,33 @@ describe('desktop main startup', () => {
     expect(granted).toHaveBeenCalledExactlyOnceWith(false)
   })
 
+  it('forwards to the Host only what the window\'s page asks for, not a frame inside it, such as a game on the Launch page tab', async () => {
+    const host = await readyForUpdate()
+    const { serveWebDocument, forwardWebRequest } = await import('../src/web-document.ts')
+    const answer = new Response('from the Host')
+    vi.mocked(forwardWebRequest).mockResolvedValue(answer)
+    onTestFinished(() => { vi.mocked(forwardWebRequest).mockReset() })
+    const handler = harness.protocolHandle.mock.calls[0]![1]
+    // Electron adds the origin that made a request to a standard Request, and leaves it out where no page asked.
+    const asked = (path: string, initiator: { initiatorOrigin?: string }) => Object.assign(new Request(`dsh-app://app${path}`), initiator)
+    for (const initiator of [
+      {}, { initiatorOrigin: 'null' }, { initiatorOrigin: 'https://games.test' },
+      { initiatorOrigin: 'dsh-app://shell' }, { initiatorOrigin: 'dsh-app://app.evil' },
+    ]) {
+      for (const path of ['/api/session/list', '/api/file?path=notes.txt', '/plugins/a/client.js']) {
+        expect((await handler(asked(path, initiator))).status, `${path} for ${initiator.initiatorOrigin}`).toBe(403)
+      }
+    }
+    expect(forwardWebRequest).not.toHaveBeenCalled()
+    const own = asked('/api/session/list', { initiatorOrigin: 'dsh-app://app' })
+    expect(await handler(own)).toBe(answer)
+    expect(forwardWebRequest).toHaveBeenCalledExactlyOnceWith(own, host.url, 'dsh-desktop-session=test-private')
+    // No page asks for the window's page itself, which comes from the app's own files.
+    const page = asked('/', {})
+    await handler(page)
+    expect(serveWebDocument).toHaveBeenLastCalledWith(page, expect.stringContaining('dsh-web-frontend'))
+  })
+
   async function readyForUpdate() {
     await import('../src/main.ts')
     await harness.preparing.promise

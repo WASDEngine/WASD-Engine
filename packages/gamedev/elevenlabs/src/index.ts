@@ -7,7 +7,7 @@
  * plugin, and trims and levels each .wav. A clone in a Session waits for the user to confirm consent in WASD Engine's
  * approval prompt. The audio comes from the WASD Engine API at `apiOrigin`, which makes it with ElevenLabs and charges
  * it to the signed-in account's plan, so the tools need a signed-in account and no ElevenLabs key. Each piece of music
- * saved in a Godot project goes in that project's music record with the model that composed it. Activation makes no
+ * saved in a game project goes in that project's music record with the model that composed it. Activation makes no
  * request.
  *
  * Function plugin: named exports `name`, `inject`, `Config`, and `apply`.

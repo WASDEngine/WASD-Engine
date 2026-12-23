@@ -54,11 +54,12 @@ export interface GameEngineProvider {
   view(signal: AbortSignal): Promise<GameEngineView>
   /**
    * Install what WASD Engine installs by itself, or join the installation already running. An engine that its own
-   * installer must install first stays `missing`.
+   * installer must install first stays `missing`, and one with {@link GameEngineView.wrongFile} `failed` unless `again`.
    * @param signal - ends this wait; the installation continues.
+   * @param again - whether the user asks for this installation.
    * @returns the view once the installation settled; a failed one is `failed`, not a rejection.
    */
-  install(signal: AbortSignal): Promise<GameEngineView>
+  install(signal: AbortSignal, again?: boolean): Promise<GameEngineView>
   /**
    * Observe changes of the view.
    * @param listener - called after each change.
@@ -138,7 +139,7 @@ export default class GameEngines extends TypertRemoteService {
       for (const id of ENGINE_IDS) {
         const installation = engineSetup({
           view: async signal => await this.setupView(id, signal),
-          install: async signal => await this.installEngine(id, signal),
+          install: async (signal, again) => await this.install(id, signal, again),
           watch: (listener) => {
             this.watchers.add(listener)
             return () => { this.watchers.delete(listener) }
@@ -279,7 +280,7 @@ export default class GameEngines extends TypertRemoteService {
   }
 
   /**
-   * Install an engine, or join its running installation, such as again after one failed.
+   * Install an engine as the user asks, or join its running installation, such as again after one failed.
    * @param id - the engine.
    * @param signal - ends this wait; the installation continues.
    * @returns the engine once the installation settled.
@@ -287,9 +288,7 @@ export default class GameEngines extends TypertRemoteService {
    */
   @Remote
   async installEngine(id: GameEngineId, signal: AbortSignal): Promise<GameEngineView> {
-    const provider = this.providers.get(id)
-    if (provider === undefined) throw new RemoteError('gateway/bad-request', `No plugin provides the game engine ${id}.`, {})
-    return await provider.install(signal)
+    return await this.install(id, signal, true)
   }
 
   /**
@@ -311,6 +310,12 @@ export default class GameEngines extends TypertRemoteService {
       signal.throwIfAborted()
       throw new RemoteError('gateway/bad-request', (error as Error).message, {})
     }
+  }
+
+  private async install(id: GameEngineId, signal: AbortSignal, again: boolean): Promise<GameEngineView> {
+    const provider = this.providers.get(id)
+    if (provider === undefined) throw new RemoteError('gateway/bad-request', `No plugin provides the game engine ${id}.`, {})
+    return await provider.install(signal, again)
   }
 
   private async view(signal: AbortSignal): Promise<GameEnginesView> {

@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import sharp from 'sharp'
 import { describe, expect, it, vi } from 'vitest'
+import { INSTALL_HELP } from '../src/developer-tools.ts'
 import { callTool, text } from './composition.ts'
 import type { FakeUnrealConfig } from './fake-unreal.ts'
 import { writeFiles } from './scratch.ts'
@@ -189,6 +190,67 @@ describe('unreal_python', () => {
     expect(await failure(made, 'unreal_python', { code: 'where', where: 'game' })).toContain('unreal_run')
     await made.call('unreal_run')
     expect(text(await made.call('unreal_python', { code: 'where', where: 'game' }))).toBe('Value: "here"\n\nThe game logged:\n- error: Accessed None')
+  })
+})
+
+describe('a project of another Unreal Engine', () => {
+  const naming = (release: string): string => `{"EngineAssociation": "${release}"}`
+  const file = (made: Studio): Promise<string> => readFile(join(made.work, 'Race.uproject'), 'utf8')
+  const editors = async (made: Studio): Promise<number> => (await made.programs()).filter(program => program === 'UnrealEditor-Cmd').length
+
+  it.each<[string, Record<string, unknown>]>([
+    ['unreal_edit', { calls: [{ tool: 'CaptureToolset.Done' }] }],
+    ['unreal_python', { code: '1' }],
+  ])('is changed by %s only after the user agreed to convert it, once, when that one is older', async (name, args) => {
+    const made = await withEditor({ tools: { 'Looks.CaptureToolset.Done': {} } })
+    await writeFiles(made.work, { 'Race.uproject': naming('5.3') })
+    const refusal = 'Error: Race was made with Unreal Engine 5.3, and WASD Engine runs Unreal Engine 5.9: every asset that this call changes would be saved for 5.9, and '
+      + '5.3 cannot open it any more. Ask the user whether to convert this project, or to work on a copy of it. To convert it, call again with convert: true. For a copy, '
+      + 'copy its folder, and pass the copy as project with convert: true.'
+    // Also when the call saves nothing, since the editor keeps the change for the next call that does.
+    for (const more of [{}, { convert: false }, { save: false }]) expect(await failure(made, name, { ...args, ...more })).toBe(refusal)
+    expect(await editors(made)).toBe(0)
+    expect(await file(made)).toBe(naming('5.3'))
+    expect((await made.call(name, { ...args, convert: true })).isError).toBe(false)
+    expect(await file(made)).toBe(naming('5.9'))
+    expect((await made.call(name, args)).isError).toBe(false)
+    expect(await editors(made)).toBe(1)
+  })
+
+  it('lists its editor\'s tools without asking, and starts that editor again for the converted project', async () => {
+    const made = await withEditor({ tools: { 'Looks.CaptureToolset.Done': {} } })
+    await writeFiles(made.work, { 'Race.uproject': naming('5.3') })
+    expect(text(await made.call('unreal_tools'))).toContain('The editor has 7 tools')
+    expect(await file(made)).toBe(naming('5.3'))
+    expect((await made.call('unreal_edit', { calls: [{ tool: 'CaptureToolset.Done' }], convert: true })).isError).toBe(false)
+    expect(await editors(made)).toBe(2)
+  })
+
+  it('runs its game, and code in it, without asking', async () => {
+    const made = await withEditor()
+    await writeFiles(made.work, { 'Race.uproject': naming('5.3') })
+    expect((await made.call('unreal_run')).isError).toBe(false)
+    expect((await made.call('unreal_python', { code: '1', where: 'game' })).isError).toBe(false)
+    expect(await file(made)).toBe(naming('5.3'))
+  })
+
+  it('stays as it is while no engine can run, and when that one is newer', async () => {
+    const without = await studio({ xcode: '' })
+    await writeFiles(without.work, { 'Race.uproject': naming('5.3') })
+    expect(await failure(without, 'unreal_python', { code: '1', convert: true })).toBe(`Error: ${INSTALL_HELP.xcode}`)
+    expect(await file(without)).toBe(naming('5.3'))
+    const made = await withEditor()
+    await writeFiles(made.work, { 'Race.uproject': naming('6.0') })
+    expect(await failure(made, 'unreal_python', { code: '1', convert: true })).toContain('Race was made with Unreal Engine 6.0, and WASD Engine runs Unreal Engine 5.9,')
+    expect(await file(made)).toBe(naming('6.0'))
+    expect(await editors(made)).toBe(0)
+  })
+
+  it('stays as it is when no editor can start with it, also after the user agreed', async () => {
+    const made = await withEditor()
+    await writeFiles(made.work, { 'Race.uproject': naming('5.3'), 'Config/CommandLineAliases.ini': '[CommandLineAliases]\nLook=-log\n' })
+    expect(await failure(made, 'unreal_python', { code: '1', convert: true })).toContain('CommandLineAliases.ini')
+    expect(await file(made)).toBe(naming('5.3'))
   })
 })
 

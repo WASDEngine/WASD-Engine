@@ -30,6 +30,7 @@ describe('the views of the installation', () => {
       id: 'unreal', version: '5.9', state: 'installing', progress: { phase: 'downloading', receivedBytes: 1, totalBytes: 2 },
     })
     expect(engineView({ state: 'failed', message: 'why' }, '5.9')).toEqual({ id: 'unreal', version: '5.9', state: 'failed', message: 'why' })
+    expect(engineView({ state: 'failed', message: 'why', wrongFile: true }, '5.9')).toMatchObject({ state: 'failed', wrongFile: true })
     expect(engineView({ state: 'unsupported' }, '5.9')).toEqual({ id: 'unreal', version: '5.9', state: 'unsupported' })
   })
 
@@ -38,5 +39,7 @@ describe('the views of the installation', () => {
     expect(runtimeView({ state: 'downloadable' }, '5.9')).toMatchObject({ kind: 'unreal', state: 'missing', message: expect.stringContaining('about to download') as string })
     expect(runtimeView({ state: 'missing', needs: 'agreement' }, '5.9')).toMatchObject({ state: 'missing', message: expect.stringContaining('Epic\'s license') as string })
     expect(runtimeView({ state: 'installing', phase: 'extracting' }, '5.9')).toMatchObject({ state: 'installing' })
+    expect(runtimeView({ state: 'failed', message: 'why' }, '5.9')).toEqual({ kind: 'unreal', state: 'failed', message: 'why' })
+    expect(runtimeView({ state: 'failed', message: 'why', wrongFile: true }, '5.9')).toEqual({ kind: 'unreal', state: 'failed', message: 'why', wrongFile: true })
   })
 })

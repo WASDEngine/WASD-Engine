@@ -2,11 +2,12 @@ import { glob, readdir, readFile } from 'node:fs/promises'
 import { basename, join, relative } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import type { UnrealEngine } from '../src/engine.ts'
-import { moveFolder } from '../src/files.ts'
+import { exists, moveFolder, readUnrealText } from '../src/files.ts'
 import { createProject, type NewProject } from '../src/templates.ts'
+import { WorkFolders } from '../src/work-folders.ts'
 import { writeTemplates } from './fake-templates.ts'
 import { fakePlatform } from './fake-unreal.ts'
-import { going, scratch, writeFiles } from './scratch.ts'
+import { going, scratch, utf16, writeFiles } from './scratch.ts'
 
 vi.mock(import('../src/files.ts'), async (original) => {
   const files = await original()
@@ -16,6 +17,7 @@ vi.mock(import('../src/files.ts'), async (original) => {
 interface Creating {
   readonly engine: UnrealEngine
   readonly folder: string
+  readonly workFolders: WorkFolders
   readonly create: (project: Partial<NewProject>, signal?: AbortSignal) => Promise<string>
 }
 
@@ -24,10 +26,13 @@ async function setUp(): Promise<Creating> {
   const engine = { platform: fakePlatform('mac', root), root: join(root, 'UE_5.9'), version: '5.9.1', build: '1' }
   await writeTemplates(engine.root)
   const folder = join(root, 'work', 'race')
+  const workFolders = new WorkFolders(join(root, 'records'), 5000)
+  const defaults = { name: 'Race', template: 'third_person', variant: undefined, cpp: false, folder } as const
   return {
     engine,
     folder,
-    create: (project, signal = going) => createProject(engine, { name: 'Race', template: 'third_person', variant: undefined, cpp: false, folder, ...project }, signal),
+    workFolders,
+    create: (project, signal = going) => createProject(engine, { ...defaults, ...project }, workFolders, signal),
   }
 }
 
@@ -40,9 +45,9 @@ async function filesOf(folder: string): Promise<string[]> {
 
 describe('createProject', () => {
   it('makes no C++ project with WASD Engine\'s own build, which has no compilers', async () => {
-    const { engine, folder } = await setUp()
+    const { engine, folder, workFolders } = await setUp()
     const own = { ...engine, own: { release: '5.9.1-wasd.1', plugins: new Set<string>(), runtimePlugins: new Set<string>(), gamePlugins: new Set<string>(), shaderPlugins: [], developerDirs: { Libraries: '', Source: '' } } }
-    await expect(createProject(own, { name: 'Race', template: 'vehicle', variant: undefined, cpp: true, folder }, going)).rejects.toMatchObject({
+    await expect(createProject(own, { name: 'Race', template: 'vehicle', variant: undefined, cpp: true, folder }, workFolders, going)).rejects.toMatchObject({
       code: 'UNREAL_ARGUMENT',
       message: 'WASD Engine\'s own build of Unreal Engine comes without compilers, so its games are made with Blueprints alone: leave cpp out. '
         + 'For C++, the user installs Unreal Engine 5.9 from Epic Games and Xcode.',
@@ -111,29 +116,59 @@ describe('createProject', () => {
     expect(await readFile(join(folder, 'Config/DefaultEngine.ini'), 'utf8')).toContain('FontDPI=72')
   })
 
-  it('keeps the folders that Unreal generates out of the project\'s versions, after the rules that the folder already has', async () => {
+  it('keeps the encoding and the line ends of the template\'s settings', async () => {
+    const { engine, folder, create } = await setUp()
+    await writeFiles(join(engine.root, 'Templates', 'TP_BlankBP'), {
+      'TP_BlankBP.uproject': utf16('{"FileVersion": 3, "Description": "Köln", "Modules": []}'),
+      'Config/TemplateDefs.ini': utf16('; Köln\r\nFilesToIgnore="%TEMPLATENAME%.uproject"\r\nFilesToIgnore=Config/TemplateDefs.ini\r\nFoldersToIgnore=Media\r\n'),
+      'Config/DefaultEngine.ini': utf16('; Köln\r\n[/Script/EngineSettings.GameMapsSettings]\r\nGameDefaultMap=/Engine/Maps/Templates/OpenWorld\r\n'),
+      'Config/DefaultGame.ini': '\uFEFF; Köln\n',
+      'Media/TP_BlankBP.png': 'left out',
+    })
+    await create({ template: 'blank' })
+    expect(await filesOf(folder)).toEqual(['.gitignore', 'Config/DefaultEngine.ini', 'Config/DefaultGame.ini', 'Race.uproject'])
+    expect(JSON.parse(await readFile(join(folder, 'Race.uproject'), 'utf8'))).toEqual({ FileVersion: 3, Description: 'Köln', EngineAssociation: '5.9' })
+    const engineIni = await readUnrealText(join(folder, 'Config/DefaultEngine.ini'))
+    expect(engineIni).toEqual({ mark: 'utf16le', text: expect.stringMatching(/^; Köln\r\n(?:[^\r\n]*\r\n)*FontDPI=72\r\n(?:[^\r\n]*\r\n)*$/u) as string })
+    const gameIni = await readUnrealText(join(folder, 'Config/DefaultGame.ini'))
+    expect(gameIni).toEqual({ mark: 'utf8', text: expect.stringMatching(/^; Köln\n(?:[^\r\n]*\n)*ProjectName=Race\n(?:[^\r\n]*\n)*$/u) as string })
+  })
+
+  it('keeps what Unreal writes out of the project\'s versions, after the rules that the folder already has, and nothing else', async () => {
     const ignored = async (rules?: string): Promise<string> => {
       const { folder, create } = await setUp()
       if (rules !== undefined) await writeFiles(folder, { '.gitignore': rules })
       await create({})
       return readFile(join(folder, '.gitignore'), 'utf8')
     }
-    expect(await ignored()).toBe('Binaries/\nDerivedDataCache/\nIntermediate/\nSaved/\n')
-    expect(await ignored('mine\n')).toBe('mine\nBinaries/\nDerivedDataCache/\nIntermediate/\nSaved/\n')
-    expect(await ignored('/Saved/\r\nBinaries')).toBe('/Saved/\r\nBinaries\nDerivedDataCache/\nIntermediate/\n')
-    const whole = 'Intermediate/\nSaved\nBinaries/\nDerivedDataCache/'
+    // A rule without a slash at its start would leave out the libraries of a plugin, and a content folder of that name.
+    expect(await ignored()).toBe('/Binaries/\n/DerivedDataCache/\n/Intermediate/\n/Saved/\n/Plugins/*/Intermediate/\n')
+    expect(await ignored('mine\n')).toBe('mine\n/Binaries/\n/DerivedDataCache/\n/Intermediate/\n/Saved/\n/Plugins/*/Intermediate/\n')
+    expect(await ignored('/Saved/\r\nBinaries')).toBe('/Saved/\r\nBinaries\n/DerivedDataCache/\n/Intermediate/\n/Plugins/*/Intermediate/\n')
+    const whole = 'Intermediate/\nSaved\nBinaries/\nPlugins/*/Intermediate\nDerivedDataCache/'
     expect(await ignored(whole)).toBe(whole)
+    expect(await ignored('\uFEFFSaved/\n')).toBe('\uFEFFSaved/\n/Binaries/\n/DerivedDataCache/\n/Intermediate/\n/Plugins/*/Intermediate/\n')
   })
 
   it('keeps what a folder holds, and refuses one that holds a project', async () => {
     const { folder, create } = await setUp()
-    await writeFiles(folder, { 'notes.md': 'my notes' })
+    // What a Mac kept beside a project that was deleted on another computer is no project.
+    await writeFiles(folder, { 'notes.md': 'my notes', '._Old.uproject': 'Mac OS X' })
     await create({})
     expect(await readFile(join(folder, 'notes.md'), 'utf8')).toBe('my notes')
     await expect(create({ name: 'Other' })).rejects.toMatchObject({ code: 'UNREAL_PROJECT', message: expect.stringContaining('already holds') as string })
     const other = join(folder, '..', 'other')
     await writeFiles(other, { 'Other.uproject': '{}' })
     await expect(create({ folder: other })).rejects.toMatchObject({ code: 'UNREAL_PROJECT', message: expect.stringContaining('already holds Other.uproject') as string })
+  })
+
+  it('makes nothing in a folder whose path Unreal misreads', async () => {
+    const { folder, create } = await setUp()
+    const cash = join(folder, 'Cash $ Rush')
+    await expect(create({ folder: cash })).rejects.toMatchObject({
+      code: 'UNREAL_PROJECT', message: expect.stringContaining(`cannot open ${join(cash, 'Race.uproject')}: it misreads $ in a project's path.`) as string,
+    })
+    expect(await exists(cash, 'folder')).toBe(false)
   })
 
   it('refuses a folder whose own entries differ from a project\'s in letter case alone', async () => {
@@ -144,6 +179,15 @@ describe('createProject', () => {
       await expect(create({ folder: taken })).rejects.toThrow(`${taken} already holds ${entry}, so no new project can go there.`)
       expect(await filesOf(taken)).toEqual([join(entry, file)])
     }
+  })
+
+  it('takes away what a crash left of an earlier one', async () => {
+    const { folder, create } = await setUp()
+    const name = 'new-project-0a1b2c'
+    await writeFiles(join(folder, '..', '..', 'records'), { [name]: folder })
+    await writeFiles(join(folder, `.${name}`), { 'project/Content/Mesh.uasset': 'half' })
+    await create({})
+    expect((await readdir(folder)).sort()).toEqual(['.gitignore', 'Config', 'Content', 'Race.uproject'])
   })
 
   it('leaves the folder free for another try when a part of the project cannot move into it', async () => {

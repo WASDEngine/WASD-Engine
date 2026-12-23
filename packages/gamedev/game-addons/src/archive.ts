@@ -13,8 +13,8 @@ import type { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { open as openZip, type Entry, type ZipFile } from 'yauzl'
 import type { DownloadHost } from '@deepseek-ai/dsh-game-mcp/kit'
-import { downloadArchive, removeLeftParts, statOf, type ArchivePin } from './download.ts'
-import { GameAddonArchiveError } from './errors.ts'
+import { digestOf, downloadArchive, removeLeftParts, statOf, type ArchivePin } from './download.ts'
+import { GameAddonArchiveError, WrongArchiveError } from './errors.ts'
 
 /** Archive entries that are never installed: macOS resource forks and Finder metadata. */
 function isMetadata(name: string): boolean {
@@ -88,6 +88,8 @@ class SharedDownload {
 export class ArchiveCache {
   /** The downloads that run, by SHA-256. */
   private readonly running = new Map<string, SharedDownload>()
+  /** What told of an archive that its server has another file, by the SHA-256 of the archive's pin. */
+  private readonly wrong = new Map<string, WrongArchiveError>()
 
   /** @param downloads - the cache folder, and how archives are downloaded. */
   constructor(private readonly downloads: ArchiveDownloads) {}
@@ -103,16 +105,21 @@ export class ArchiveCache {
 
   /**
    * An archive as a checked file: the cached one, whose bytes are checked each time, so that one which another program
-   * changed is never unpacked, or a download, which callers that need the same archive share.
+   * changed is never unpacked, or a download, which callers that need the same archive share. Once its server had another
+   * file, every further call fails at once with that reason, without a request, until {@link askAgain}.
    * @param archive - the catalog's pin.
    * @param signal - ends this wait; the download goes on while another caller waits for it.
    * @param received - told the bytes that arrived, those of earlier downloads included.
    * @returns its absolute path.
-   * @throws {GameAddonArchiveError} when the request fails or the archive's size or SHA-256 differs from the pin.
+   * @throws {WrongArchiveError} when the server's file has another size or SHA-256 than the pin.
+   * @throws {GameAddonArchiveError} when a request fails.
    */
   async get(archive: ArchivePin, signal: AbortSignal, received: (receivedBytes: number) => void = () => {}): Promise<string> {
     for (;;) {
       signal.throwIfAborted()
+      const wrong = this.wrong.get(archive.sha256)
+      // Another copy of the app may have brought the archive since.
+      if (wrong !== undefined && await digestOf(this.file(archive)) !== archive.sha256) throw wrong
       const download = this.running.get(archive.sha256) ?? this.begin(archive)
       if (!download.stopped) {
         await download.join(signal, received)
@@ -121,6 +128,14 @@ export class ArchiveCache {
       // Two downloads of one file cannot run at the same time.
       await download.ended
     }
+  }
+
+  /**
+   * Let the next {@link get} ask the server of an archive again that had another file, as when the user wants to try again.
+   * @param archive - the catalog's pin.
+   */
+  askAgain(archive: ArchivePin): void {
+    this.wrong.delete(archive.sha256)
   }
 
   /**
@@ -150,7 +165,10 @@ export class ArchiveCache {
       await downloadArchive(host, archive, this.file(archive), signal, received)
     })
     this.running.set(archive.sha256, download)
-    void download.ended.then(() => { this.running.delete(archive.sha256) })
+    void download.ended.then((failure) => {
+      this.running.delete(archive.sha256)
+      if (failure?.error instanceof WrongArchiveError) this.wrong.set(archive.sha256, failure.error)
+    })
     return download
   }
 }

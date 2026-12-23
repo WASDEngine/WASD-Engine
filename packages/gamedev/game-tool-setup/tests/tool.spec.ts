@@ -25,6 +25,10 @@ describe('what the window shows', () => {
       { state: 'failed', message: 'No space.', receivedBytes: 3, totalBytes: 10 },
       { state: 'failed', message: 'No space.', receivedBytes: 3, totalBytes: 10 },
     ],
+    [
+      { state: 'failed', message: 'Another file.', wrongFile: true, receivedBytes: 3 },
+      { state: 'failed', message: 'Another file.', wrongFile: true, receivedBytes: 3 },
+    ],
   ])('tells %j as an item with its bytes', async (view, expected) => {
     expect(await item(view)).toEqual({ id: 'blender', calls, ...expected })
   })

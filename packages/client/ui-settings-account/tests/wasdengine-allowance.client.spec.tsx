@@ -235,11 +235,9 @@ describe('WASD Engine auto recharge switch', () => {
     expect(refreshAccount).toHaveBeenCalledOnce()
   })
 
-  it('drops the card link once a read reports auto recharge on', async () => {
-    const card = 'https://wasdengine.example/billing/checkout?session_id=cs_test_1'
-    vi.spyOn(window, 'open').mockReturnValue(null)
+  /** Mount the section with the switch off; `read` shows the balance that a later read reports. */
+  function mountOff(setAutoRecharge: (enabled: boolean) => Promise<AccountAutoRechargeChange | null>) {
     const refreshAccount = vi.fn(() => Promise.resolve())
-    const setAutoRecharge = vi.fn(() => Promise.resolve<AccountAutoRechargeChange | null>({ enabled: false, cardUrl: card }))
     let balance = recharging(false)
     const snapshot = (): AccountSnapshot => ({
       view: { status: 'credential-stored', attempt: null, links: { usageUrl: 'http://localhost:8081/usage', topUpUrl: 'http://localhost:8081/top_up' } },
@@ -258,10 +256,17 @@ describe('WASD Engine auto recharge switch', () => {
     const section = () => <AccountSection {...globals} {...props} useAccount={selector => selector(snapshot())}
       useTheme={selector => selector(theme)} close={() => {}} t={makeTranslate(branded.en)} />
     const view = render(section())
+    const read = (next: AccountDetails['balance']): void => { balance = next; view.rerender(section()) }
+    return { refreshAccount, read }
+  }
+
+  it('drops the card link once a read reports auto recharge on', async () => {
+    const card = 'https://wasdengine.example/billing/checkout?session_id=cs_test_1'
+    vi.spyOn(window, 'open').mockReturnValue(null)
+    const { refreshAccount, read } = mountOff(() => Promise.resolve({ enabled: false, cardUrl: card }))
     await act(async () => { fireEvent.click(screen.getByRole('switch', { name: label })) })
     expect(screen.getByText(/^Save a card in your browser/u)).toBeTruthy()
-    balance = recharging(true)
-    view.rerender(section())
+    read(recharging(true))
     expect(screen.queryByText(/Save a card/u)).toBeNull()
     expect(screen.getByRole('switch', { name: label }).getAttribute('aria-checked')).toBe('true')
     window.dispatchEvent(new Event('focus'))
@@ -276,6 +281,15 @@ describe('WASD Engine auto recharge switch', () => {
     await act(async () => { fireEvent.click(screen.getByRole('switch', { name: label })) })
     expect(screen.getByRole('alert').textContent).toBe('Auto recharge could not be changed. Try again.')
     expect(screen.getByRole('switch', { name: label }).getAttribute('aria-checked')).toBe('false')
+  })
+
+  it('drops a switch that failed once a read reports auto recharge as it asked', async () => {
+    const { read } = mountOff(() => Promise.reject(new Error('account auto recharge failed')))
+    await act(async () => { fireEvent.click(screen.getByRole('switch', { name: label })) })
+    expect(screen.getByRole('alert').textContent).toBe('Auto recharge could not be changed. Try again.')
+    read(recharging(true))
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getByRole('switch', { name: label }).getAttribute('aria-checked')).toBe('true')
   })
 
   it('names no amount in any language but what each recharge costs', () => {

@@ -91,6 +91,8 @@ export interface GodotRunSpec {
   readonly startedBy: GodotRunStarter
   /** Project to run. */
   readonly project: GodotProject
+  /** Whether the project's music record credits a piece to ACE Music (`creditsAceMusic`). */
+  readonly aceMusic?: boolean
   /** `res://` or `uid://` scene to run instead of the main scene. */
   readonly scene?: string
   /** Window size in pixels. */
@@ -759,6 +761,7 @@ export class GodotRun {
       startedBy: this.spec.startedBy,
       projectDir: this.spec.project.dir,
       ...this.spec.project.name === undefined ? {} : { projectName: this.spec.project.name },
+      ...this.spec.aceMusic === true ? { aceMusic: true } : {},
       launch: {
         ...this.spec.scene === undefined ? {} : { scene: this.spec.scene },
         ...this.spec.scale === undefined ? this.spec.size : { scale: this.spec.scale },

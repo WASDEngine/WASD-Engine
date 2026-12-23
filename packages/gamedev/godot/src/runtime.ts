@@ -11,15 +11,16 @@
  * The install downloads the release manifest, picks the `<platform>-<arch>` artifact, verifies its size and
  * SHA-256 while streaming, extracts it with `tar` into a staging folder, writes `runtime.json`, and renames the
  * folder into place under a file lock, so concurrent Hosts never publish a partial runtime. A download that the network
- * or the server fails runs once more. Then the runtimes of older versions that earlier installs downloaded are deleted,
+ * or the server fails runs once more. Once a server has another file than the pinned one, only an install that the user
+ * asks for downloads it again. Then the runtimes of older versions that earlier installs downloaded are deleted,
  * unless a Host used them within a day: copies of the app share the data folder, and each one marks the runtime of its
  * version as used while it runs ({@link GodotRuntimeManager.keepUsed}).
  * @module @deepseek-ai/dsh-godot/src/runtime
  */
 import { createHash, randomUUID } from 'node:crypto'
 import { constants, createWriteStream } from 'node:fs'
-import { access, chmod, mkdir, readdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises'
-import { join, relative, sep } from 'node:path'
+import { access, chmod, mkdir, readdir, readFile, stat, utimes, writeFile } from 'node:fs/promises'
+import { dirname, join, relative, sep } from 'node:path'
 import { Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { withFileLock } from '@deepseek-ai/dsh-atomic-write'
@@ -27,7 +28,9 @@ import { HarnessError } from '@deepseek-ai/dsh-error'
 import type { SubprocessOutputReader, SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { z } from 'zod'
 import { untilAborted } from './abort.ts'
-import { download, MOVE_LOCK_WAIT_MS, nodeDownloadHost, removeUnneeded, renameHeld, type DownloadHost, type Transfer } from './download.ts'
+import {
+  download, isWebPage, MOVE_LOCK_WAIT_MS, nodeDownloadHost, removeUnneeded, renameHeld, WRONG_FILE_ADVICE, type DownloadHost, type Transfer,
+} from './download.ts'
 import { describeExit } from './output.ts'
 import type { GodotRuntimeInstallProgress, GodotRuntimeView } from './types.ts'
 import { unpackedFolder } from '@deepseek-ai/dsh-app-mcp'
@@ -117,6 +120,32 @@ export class GodotRuntimeError extends HarnessError {
   constructor(code: GodotRuntimeErrorCode, message: string, options?: ErrorOptions) {
     super(message, code, options)
   }
+}
+
+/** Why an install stopped; `wrongFile` as in {@link GodotRuntimeView}. */
+interface InstallFailure {
+  readonly message: string
+  readonly wrongFile?: true
+}
+
+/** The failure of an install, from what one of its steps threw. */
+function installFailure(error: unknown): InstallFailure {
+  // Install steps fail with Errors: file system, fetch, and GodotRuntimeError.
+  const { message } = error as Error
+  const wrongFile = error instanceof GodotRuntimeError && (error.code === 'RUNTIME_MANIFEST' || error.code === 'RUNTIME_INTEGRITY')
+  return wrongFile ? { message: `${message} ${WRONG_FILE_ADVICE}`, wrongFile } : { message }
+}
+
+/** The bytes that an answer with a whole file says the file has; undefined when it does not say, or is compressed. */
+function statedBytes({ headers }: Response): number | undefined {
+  if ((headers.get('content-encoding') ?? 'identity').trim().toLowerCase() !== 'identity') return undefined
+  const length = /^\d+$/u.exec(headers.get('content-length') ?? '')?.[0]
+  return length === undefined ? undefined : Number(length)
+}
+
+/** What the failure of a download says that brought a web page; the reason comes first, since the URL may be long. */
+function pageInstead(what: string, url: string): string {
+  return `A web page arrived in place of ${what}, such as the sign-in page of a network: ${url}`
 }
 
 /** Age from which the files of a download that another Host started belong to one that was cut off. */
@@ -266,7 +295,7 @@ export async function removeCutOffDownloads(folder: string): Promise<void> {
 export class GodotRuntimeManager {
   private installation: Promise<GodotRuntimeView> | undefined
   private progress: GodotRuntimeInstallProgress | undefined
-  private failure: string | undefined
+  private failure: InstallFailure | undefined
   private published: GodotRuntimeView
   private readonly lifetime = new AbortController()
 
@@ -364,21 +393,20 @@ export class GodotRuntimeManager {
 
   /**
    * Install the managed runtime, or join the install already running. A computer that the release has no build for
-   * downloads nothing.
+   * downloads nothing. After a wrong file, only the user's wish starts another install.
    * @param signal - stops this caller's wait; the install itself runs until it settles or the manager is disposed.
+   * @param again - whether the user asks for this install.
    * @returns the view after the install settles; a failed install yields `failed` with its message.
    */
-  install(signal: AbortSignal): Promise<GodotRuntimeView> {
+  install(signal: AbortSignal, again: boolean = false): Promise<GodotRuntimeView> {
     this.lifetime.signal.throwIfAborted()
     if (!this.supported()) return this.view(signal)
     if (this.installation === undefined) {
+      if (this.failure?.wrongFile === true && !again) return this.view(signal)
       this.progress = undefined
       const installation = this.runInstall(this.lifetime.signal).then(
         () => { this.failure = undefined },
-        (error: unknown) => {
-          // Install steps fail with Errors: file system, fetch, and GodotRuntimeError.
-          this.failure = (error as Error).message
-        },
+        (error: unknown) => { this.failure = installFailure(error) },
       ).then(async (): Promise<GodotRuntimeView> => {
         this.installation = undefined
         this.progress = undefined
@@ -439,7 +467,7 @@ export class GodotRuntimeManager {
         message: `The Godot runtime ${runtimeVersion} has no build for this computer (${this.platformKey()}), only for ${runtimePlatforms.join(', ')}. To use a LibGodot build of your own, set libgodotPath and runnerPath in the Godot plugin configuration.`,
       }
     }
-    return this.failure === undefined ? { state: 'missing', message: RUNTIME_MISSING_MESSAGE } : { state: 'failed', message: this.failure }
+    return this.failure === undefined ? { state: 'missing', message: RUNTIME_MISSING_MESSAGE } : { state: 'failed', ...this.failure }
   }
 
   private installingView(): GodotRuntimeView {
@@ -494,7 +522,8 @@ export class GodotRuntimeManager {
   private async runInstall(signal: AbortSignal): Promise<void> {
     const root = join(this.settings.dataRoot, 'runtime')
     await mkdir(root, { recursive: true })
-    if (await this.managed() !== undefined) return
+    // A folder that cannot be replaced ends the install before the download, which would have no place to go.
+    if (await this.replaceManaged(signal)) return
     const manifest = await this.fetchManifest(signal)
     const artifact = manifest.artifacts[this.platformKey()]
     if (artifact === undefined) {
@@ -521,18 +550,38 @@ export class GodotRuntimeManager {
       }
       await writeFile(join(staging, 'runtime.json'), `${JSON.stringify(record, null, 2)}\n`, { mode: 0o644 })
       signal.throwIfAborted()
-      const destination = this.managedDirectory()
-      await withFileLock(destination, async () => {
-        // Another Host may have published a complete runtime while this one downloaded.
-        if (await this.managed() !== undefined) return
-        await rm(destination, { recursive: true, force: true })
-        await renameHeld(this.host, staging, destination, signal)
-      }, { signal, waitMs: MOVE_LOCK_WAIT_MS })
+      await this.replaceManaged(signal, staging)
     } finally {
       await removeUnneeded(archive)
       await removeUnneeded(staging)
     }
     await this.removeOlder(root)
+  }
+
+  /**
+   * Replace what is at the managed runtime's place, unless it is a runtime, as one that another Host published while this
+   * one downloaded. A folder without one, such as a folder whose files were partly deleted, is moved aside and deleted as
+   * far as the system lets it.
+   * @param signal - cancellation.
+   * @param staging - the unpacked runtime that goes there; without it, the place stays free.
+   * @returns whether a runtime was there.
+   * @throws the rename's error for a folder that Windows does not let move, since a program holds a file of it.
+   */
+  private async replaceManaged(signal: AbortSignal, staging?: string): Promise<boolean> {
+    const destination = this.managedDirectory()
+    return await withFileLock(destination, async () => {
+      if (await this.managed() !== undefined) return true
+      const older = join(dirname(destination), `.older-${randomUUID()}`)
+      try {
+        await renameHeld(this.host, destination, older, signal)
+        await removeUnneeded(older)
+      } catch (error) {
+        // Nothing is there before the first install.
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+      }
+      if (staging !== undefined) await renameHeld(this.host, staging, destination, signal)
+      return false
+    }, { signal, waitMs: MOVE_LOCK_WAIT_MS })
   }
 
   /**
@@ -572,7 +621,9 @@ export class GodotRuntimeManager {
 
   private async fetchManifest(signal: AbortSignal): Promise<z.infer<typeof RuntimeManifest>> {
     const url = this.settings.runtimeManifestUrl
-    const bytes = await this.download('the Godot runtime manifest', url, signal, async ({ chunks }) => {
+    const what = 'the Godot runtime manifest'
+    const bytes = await this.download(what, url, signal, async ({ response, chunks }, interrupted) => {
+      if (isWebPage(response)) throw interrupted(pageInstead(what, url))
       const parts: Uint8Array[] = []
       let size = 0
       for await (const chunk of chunks) {
@@ -603,13 +654,24 @@ export class GodotRuntimeManager {
     return parsed.data
   }
 
-  private async download<T>(what: string, url: string, signal: AbortSignal, receive: (transfer: Transfer) => Promise<T>): Promise<T> {
+  private async download<T>(
+    what: string, url: string, signal: AbortSignal, receive: (transfer: Transfer, interrupted: (message: string) => Error) => Promise<T>,
+  ): Promise<T> {
     const failed = (message: string, options?: ErrorOptions): GodotRuntimeError => new GodotRuntimeError('RUNTIME_DOWNLOAD', message, options)
     return await download(this.host, { what, url, failed }, signal, receive)
   }
 
   private async fetchArchive(url: string, destination: string, artifact: RuntimeArtifact, signal: AbortSignal): Promise<void> {
-    await this.download('the Godot runtime', url, signal, async (transfer) => {
+    const what = 'the Godot runtime'
+    // Where the last answer ended, when it did not state its size.
+    let ended: number | undefined
+    await this.download(what, url, signal, async (transfer, interrupted) => {
+      // An answer that cannot bring the archive is refused before any byte of it is read.
+      const stated = statedBytes(transfer.response)
+      if (stated !== artifact.bytes) {
+        if (isWebPage(transfer.response)) throw interrupted(pageInstead(what, url))
+        if (stated !== undefined) throw this.otherSize(stated, artifact)
+      }
       const digest = createHash('sha256')
       let completedBytes = 0
       this.report({ phase: 'downloading', completedBytes, totalBytes: artifact.bytes })
@@ -628,14 +690,22 @@ export class GodotRuntimeManager {
       })
       // A second attempt writes over what the first one received.
       await pipeline(transfer.chunks, hashing, createWriteStream(destination, { mode: 0o600 }), { signal: transfer.signal })
-      this.report({ phase: 'verifying', completedBytes, totalBytes: artifact.bytes })
-      if (completedBytes !== artifact.bytes) {
-        throw new GodotRuntimeError('RUNTIME_INTEGRITY', `The Godot runtime download has ${completedBytes} bytes; its manifest declares ${artifact.bytes}.`)
+      const unsized = stated === undefined && completedBytes > 0
+      // Connections do not end at the same byte again: the server's file does.
+      if (completedBytes < artifact.bytes && !(unsized && completedBytes === ended)) {
+        ended = unsized ? completedBytes : undefined
+        throw interrupted(`Downloading ${what} from ${url} ended after ${completedBytes} of its ${artifact.bytes} bytes.`)
       }
+      this.report({ phase: 'verifying', completedBytes, totalBytes: artifact.bytes })
+      if (completedBytes !== artifact.bytes) throw this.otherSize(completedBytes, artifact)
       if (digest.digest('hex') !== artifact.sha256) {
         throw new GodotRuntimeError('RUNTIME_INTEGRITY', 'The Godot runtime download does not match the SHA-256 its manifest declares.')
       }
     })
+  }
+
+  private otherSize(bytes: number, artifact: RuntimeArtifact): GodotRuntimeError {
+    return new GodotRuntimeError('RUNTIME_INTEGRITY', `The Godot runtime download has ${bytes} bytes; its manifest declares ${artifact.bytes}.`)
   }
 }
 

@@ -4,7 +4,7 @@ import { describe, expect, it, onTestFinished } from 'vitest'
 import { findEngine, type EngineFound } from '../src/engine.ts'
 import type { UnrealPlatform } from '../src/platform.ts'
 import { fakePlatform, type FakeSystem } from './fake-unreal.ts'
-import { scratch, writeFiles } from './scratch.ts'
+import { scratch, utf16, writeFiles } from './scratch.ts'
 
 const version = (fields: object = {}): string => JSON.stringify({ MajorVersion: 5, MinorVersion: 9, PatchVersion: 1, BuildId: '61469031', ...fields })
 
@@ -108,6 +108,14 @@ describe.each<[FakeSystem, string, string, string]>([
     expect(await find(search)).toMatchObject({ engine: { root: chosen } })
     await writeFiles(search.folder, { [EARLIER_LIST]: '{"InstallationList": "broken"}' })
     expect(await find(search)).toBeUndefined()
+  })
+
+  it('finds a folder whose name is beyond ASCII, for which the earlier launcher lists it in UTF-16', async () => {
+    const search = await computer()
+    const chosen = join(search.folder, 'Spiele für Köln', 'UE_5.9')
+    await writeFiles(chosen, { [VERSION_FILE]: version() })
+    await writeFiles(search.folder, { [EARLIER_LIST]: utf16(JSON.stringify({ InstallationList: [{ AppName: 'UE_5.9', InstallLocation: chosen }] })) })
+    expect(await find(search)).toMatchObject({ engine: { root: chosen } })
   })
 
   it('skips a list that it may not read, and reports one that is broken in another way', async () => {

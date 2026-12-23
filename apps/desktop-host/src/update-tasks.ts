@@ -4,6 +4,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-jobs'
 import type {} from '@deepseek-ai/dsh-client-connection'
+import { hasConnectedAgentCalls } from './wasdengine-connected-agents.ts'
 
 /**
  * Whether stopping the Host now would interrupt work: a generating or tool-running
@@ -23,7 +24,8 @@ export function hasDesktopActiveTasks(liveAgents: ReturnType<Context['agents']['
 /**
  * Register update admission on the owning Host context.
  * @param ctx - Booted Desktop profile context; disposal removes the request listener.
- * @returns Task inspector whose lock refuses new API requests, drains admitted requests, and rechecks work.
+ * @returns Task inspector whose lock refuses new API requests, drains admitted requests, and rechecks work,
+ *   connected agents' tool calls included.
  */
 export function installDesktopUpdateTaskControl(ctx: Context): (action: 'inspect' | 'lock' | 'unlock') => Promise<boolean> {
   let locked = false
@@ -57,6 +59,6 @@ export function installDesktopUpdateTaskControl(ctx: Context): (action: 'inspect
       if (stopped) throw new Error('desktop update: Host is stopping')
       if (generation !== lockGeneration) throw new Error('desktop update: admission lock was superseded')
     }
-    return hasDesktopActiveTasks(agents.list(), jobs)
+    return hasDesktopActiveTasks(agents.list(), jobs) || hasConnectedAgentCalls(ctx)
   }
 }

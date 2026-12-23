@@ -195,7 +195,12 @@ describe('how ready the tools are', () => {
 
   it('is what the installation says', async () => {
     const { provider: given } = await provider({ xcode: '' })
-    expect(await given.status(going)).toEqual({ state: 'unavailable', message: 'Unreal Engine needs Xcode, which the user installs from the App Store and opens once.' })
+    expect(await given.status(going)).toEqual({
+      state: 'unavailable',
+      message: 'Unreal Engine needs Xcode, which the user installs from the App Store and opens once. An Xcode anywhere but at /Applications/Xcode.app works '
+        + 'once the user selects it, for which they enter their Mac password: in its Settings, in the Locations tab, in the Command Line Tools dropdown, or in '
+        + 'Terminal with "sudo xcode-select -s <path of that Xcode>".',
+    })
   })
 
   const engine = { platform: fakePlatform('mac', '/'), root: '/UE_5.9', version: '5.9.0', build: '1' }

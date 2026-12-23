@@ -14,7 +14,8 @@ import { ReleaseFolders } from '../src/folders.ts'
 import { PREVIEW_DIR } from '../src/preview.ts'
 import { accountKey, copyQuestion, DamagedLinkFile, LINK_FILE, linkedGame, projectName, projectView, rememberGame } from '../src/game-link.ts'
 import {
-  NO_DESCRIPTION_NOTE, releaseGame, ReleaseError, siteDescription, STATE_DIR, visibilityQuestion, WebCheckRefusal, type ReleaseDependencies,
+  newLinkNote, NO_DESCRIPTION_NOTE, releaseGame, ReleaseError, siteDescription, STATE_DIR, visibilityQuestion, WebCheckRefusal,
+  type ReleaseDependencies,
 } from '../src/release.ts'
 import type { SiteAccess } from '../src/site-client.ts'
 
@@ -144,7 +145,10 @@ function siteWith(options: SiteOptions, ...tokens: string[]) {
       }
       game.versions++
       const visibility = url.searchParams.get('visibility')
-      if (options.legacy !== true && (visibility === 'public' || visibility === 'private')) game.visibility = visibility
+      if (options.legacy !== true && (visibility === 'public' || visibility === 'private')) {
+        if (visibility === 'private' && game.visibility === 'public') game.slug += '-k3v9q2x7m4p8'
+        game.visibility = visibility
+      }
       const release = { version: game.versions, url: `${ORIGIN}/games/${game.slug}?v=${game.versions}` }
       return json(201, platform === null
         ? { game: gameJson(game), release: { ...release, play_url: `${ORIGIN}/game-files/${game.id}/${game.versions}/index.html`, total_bytes: 12 } }
@@ -300,6 +304,23 @@ describe('releaseGame', () => {
     expect(await projectView(dir, ORIGIN, deps.folders, 'account-1')).toEqual({ godot: true, game: game(1, 2) })
     expect(await projectView(dir, 'https://other.test', deps.folders, 'account-1')).toEqual({ godot: true })
     expect(await readdir(scratch)).toEqual([])
+  })
+
+  it('says that a public game made private has a new link and that its earlier one stopped working', async () => {
+    const dir = await project()
+    const deps = dependencies(site().fetch)
+    const NEW_LINK = expect.stringContaining('earlier link no longer works') as string
+    expect((await releaseGame({ projectDir: dir, visibility: 'public' }, deps, signal)).warnings).not.toContainEqual(NEW_LINK)
+    const moved = `${gameUrl(1)}-k3v9q2x7m4p8`
+    const released = await releaseGame({ projectDir: dir, visibility: 'private' }, deps, signal)
+    expect(released).toMatchObject({ version: 2, visibility: 'private', gameUrl: moved })
+    expect(released.warnings).toContain(newLinkNote(moved))
+    expect((await link(dir)).accounts?.[ORIGIN]).toEqual([expect.objectContaining({ url: moved, version: 2, visibility: 'private' })])
+    // Its link stays from then on, also when a release names the visibility it has or puts it back on Explore.
+    for (const visibility of [undefined, 'private', 'public'] as const) {
+      const next = await releaseGame({ projectDir: dir, ...visibility === undefined ? {} : { visibility } }, deps, signal)
+      expect([next.gameUrl, next.warnings.some(note => note.includes('new share link'))]).toEqual([moved, false])
+    }
   })
 
   it('replaces the link file whole at each change, so no reader or interrupted write meets part of it', async () => {

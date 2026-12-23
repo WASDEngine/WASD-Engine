@@ -34,6 +34,8 @@ Edit this package when the installation's bundle selection or the plugin manager
 
 `OPTIONAL_BUNDLES` names the bundles the installation ships for a person to switch on. Each must be a runtime dependency of the `dsh` app that declares `dsh.bundle.patch`, an icon, and `./locale/*.json` display metadata, and no template may select it; [`verify-default-product-isolation`](../../../scripts/verify-default-product-isolation.ts) checks these rules. The [plugin manager](../../boot/plugin-manager/README.md#use-this-package) reports these bundles as `optional`. `RETIRED_BUNDLES` names bundles the installation no longer carries; app-boot removes them from a profile's bundle list when it loads the profile. WASD Engine also names voice input and read aloud there, which the installation still carries, so app-boot switches them off in every profile.
 
+WASD Engine also lists single plugins that an earlier release shipped and the installation no longer carries, because the presets and patches that a person wrote go on naming them. `RENAMED_PLUGINS` maps the earlier package of a plugin to the package that replaced it and reads the same row configuration; `RETIRED_PLUGINS` names the plugins without such a replacement. App-boot applies [both lists](../../boot/app-boot/README.md#profiles) to a row whose package is not installed.
+
 <a id="plugin-manager-lists"></a>
 ### Plugin manager lists
 
@@ -63,6 +65,7 @@ Repository checks read the lists in `src/bundles.ts` as TypeScript literals with
 |---|---|
 | [`src/bundles.ts`](src/bundles.ts) | Profile templates and the default, installation-owned, retired, optional, on-demand, and connector bundle lists |
 | [`src/plugin-manager.ts`](src/plugin-manager.ts) | Protected plugin packages and the Web plugin page's hidden, ordered, and experimental bundle lists |
+| [`src/wasdengine-retired-plugins.ts`](src/wasdengine-retired-plugins.ts) | Plugins of earlier WASD Engine releases that were renamed or retired |
 | [`src/catalog.generated.ts`](src/catalog.generated.ts) | Generated offline metadata for the on-demand and connector bundles |
 | [`src/index.ts`](src/index.ts) | Public exports and the catalog entry type |
 

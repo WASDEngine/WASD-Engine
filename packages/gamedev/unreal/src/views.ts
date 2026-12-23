@@ -29,7 +29,7 @@ export function engineView(status: UnrealStatus, version: string): GameEngineVie
       const { state: _installing, ...progress } = status
       return { ...view, state: 'installing', progress }
     }
-    case 'failed': return { ...view, state: 'failed', message: status.message }
+    case 'failed': return { ...view, ...status }
     case 'unsupported': return { ...view, state: 'unsupported' }
     /* v8 ignore next -- closed UnrealStatus union exhaustiveness guard */
     default: return assertNever(status, 'UnrealStatus')
@@ -47,6 +47,7 @@ export function runtimeView(status: UnrealStatus, version: string): GodotRuntime
     const { version: installed, platform } = status.engine
     return { kind: 'unreal', state: 'ready', version: installed, windowless: true, commandModifier: platform.commandModifier }
   }
+  if (status.state === 'failed') return { kind: 'unreal', ...status }
   const message = statusMessage(status, version)
   return { kind: 'unreal', state: status.state === 'uncompiled' || status.state === 'downloadable' ? 'missing' : status.state, message }
 }

@@ -1,7 +1,8 @@
 /**
  * A frame inside a page of the app's own windows, such as a game on the Launch page tab, and a check that names no frame
  * get only pointer lock and full screen from the app's session, and a frame cannot navigate to an address that another
- * application opens; the page itself keeps what the handlers behind the frame check give it.
+ * application opens; the page itself keeps what the handlers behind the frame check give it. A request to the app's
+ * scheme counts as the page's only by the origin that Electron names for it.
  */
 import { EventEmitter } from 'node:events'
 import type { Session, WebContents } from 'electron'
@@ -13,7 +14,7 @@ vi.mock('electron', () => ({
   systemPreferences: { getMediaAccessStatus: () => 'granted', askForMediaAccess: () => Promise.resolve(true) },
 }))
 
-const { framePermissions, guardFrameNavigations } = await import('../src/wasdengine-frame-permissions.ts')
+const { framePermissions, guardFrameNavigations, isAppPageRequest } = await import('../src/wasdengine-frame-permissions.ts')
 
 /** The session's handlers as {@link framePermissions} installs them over handlers that grant everything. */
 function installed() {
@@ -87,4 +88,14 @@ it('cancels a frame\'s navigation to another application\'s scheme, and leaves w
     expect(navigate(url)).toBe(false)
   }
   expect(navigate('steam://run/1', true)).toBe(false)
+})
+
+it('takes a request for the page\'s own only by the origin that Electron names, not by what the request says of itself', () => {
+  // Electron hands the scheme's handler a standard Request with the origin beside its fields.
+  const request = () => new Request('dsh-app://app/api/file', { headers: { origin: 'dsh-app://app', referer: 'dsh-app://app/' } })
+  expect(isAppPageRequest(Object.assign(request(), { initiatorOrigin: 'dsh-app://app' }))).toBe(true)
+  expect(isAppPageRequest(request())).toBe(false)
+  for (const initiatorOrigin of ['null', '', 'https://games.test', 'http://127.0.0.1:3080', 'https://app', 'dsh-app://shell', 'dsh-app://app.evil', 'dsh-app://ap']) {
+    expect(isAppPageRequest(Object.assign(request(), { initiatorOrigin })), initiatorOrigin).toBe(false)
+  }
 })

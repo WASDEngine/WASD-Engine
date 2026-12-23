@@ -1,5 +1,5 @@
 /** What the plugin offers to agents, to the Game tab, and to the choice of engines, as the user's choice changes. */
-import { chmod, mkdir, rename, rm } from 'node:fs/promises'
+import { chmod, mkdir, readdir, rename, rm } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { materializePayload } from '@deepseek-ai/dsh-app-mcp'
 import type { GameEngineId, GameEnginesView } from '@deepseek-ai/dsh-game-engines'
@@ -9,7 +9,7 @@ import { apply, Config } from '../src/index.ts'
 import { EPIC_TERMS } from '../src/own-build.ts'
 import { unrealPrompt } from '../src/prompt.ts'
 import { text } from './composition.ts'
-import { going, scratch, writeFiles } from './scratch.ts'
+import { going, scratch, until, writeFiles } from './scratch.ts'
 import { studio, type Studio } from './studio.ts'
 
 const TOOLS = ['unreal_project', 'unreal_run', 'unreal_play', 'unreal_logs', 'unreal_stop', 'unreal_tools', 'unreal_edit', 'unreal_python', 'unreal_package']
@@ -245,7 +245,8 @@ describe('a build', () => {
     const made = await studio()
     await made.call('unreal_project', { name: 'Race', template: 'third_person', cpp: true })
     const events = async (): Promise<readonly string[]> => (await made.records()).flatMap(({ program, editor, request }) => {
-      if (program !== undefined) return [program]
+      // Each start first asks which Xcode is selected.
+      if (program !== undefined) return program === 'xcode-select' ? [] : [program]
       return editor !== undefined && request?.type === 'quit' ? ['quit'] : []
     })
     for (const build of ['unreal_run', 'unreal_package']) {
@@ -258,9 +259,33 @@ describe('a build', () => {
       expect((await events()).slice(before, before + 2)).toEqual(['quit', build === 'unreal_run' ? 'UnrealBuildTool.dll' : 'AutomationTool.dll'])
     }
   })
+
+  it('that packages a game ends with the plugin, which has stopped only once nothing of that game is left', async () => {
+    const made = await studio()
+    await made.call('unreal_project', { name: 'Race', template: 'blank' })
+    await made.configure({ package: { delayMs: 60_000 } })
+    const packaging = made.call('unreal_package')
+    await until(async () => (await made.records()).some(({ args }) => args?.[0] === 'BuildCookRun'), SOON.timeout)
+    expect(await readdir(`${made.work} builds`)).toHaveLength(1)
+    await made.unload()
+    expect(await readdir(`${made.work} builds`)).toEqual([])
+    expect(text(await packaging)).toContain('The Unreal plugin stopped.')
+  })
 })
 
 describe('the compiled plugin', () => {
+  it('starts neither a game nor an editor from a folder whose path Unreal misreads', async () => {
+    const made = await studio({}, { config: { dataRoot: join(await scratch(), 'A–B') } })
+    expect((await made.call('unreal_project', { name: 'Race', template: 'third_person' })).isError).toBe(false)
+    for (const tool of ['unreal_run', 'unreal_tools']) {
+      const result = await made.call(tool)
+      expect(result.isError).toBe(true)
+      expect(text(result)).toContain('A–B/plugin/')
+      expect(text(result)).toContain(': it misreads an en dash (–) in that path. ')
+    }
+    expect(await made.programs()).not.toContain('UnrealEditor-Cmd')
+  })
+
   it('is the folder of the app\'s own source', async () => {
     const made = await studio()
     await made.call('unreal_project', { name: 'Race', template: 'blank' })

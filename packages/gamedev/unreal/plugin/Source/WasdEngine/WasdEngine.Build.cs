@@ -9,8 +9,8 @@ public class WasdEngine : ModuleRules
 		bUseUnity = false;
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
-			"ApplicationCore", "AssetRegistry", "Core", "CoreUObject", "Engine", "ImageCore", "ImageWrapper", "InputCore", "Json", "PythonScriptPlugin",
-			"RHI", "RenderCore", "Slate", "SlateCore", "Sockets", "ToolsetRegistry", "UnrealEd",
+			"ApplicationCore", "AssetRegistry", "Core", "CoreUObject", "Engine", "GeometryFramework", "ImageCore", "ImageWrapper", "InputCore", "Json",
+			"LevelEditor", "PythonScriptPlugin", "RHI", "RenderCore", "Slate", "SlateCore", "Sockets", "ToolsetRegistry", "UnrealEd",
 		});
 		if (Target.Platform == UnrealTargetPlatform.Mac)
 		{

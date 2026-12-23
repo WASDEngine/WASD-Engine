@@ -555,6 +555,21 @@ export type WorkspaceSessionAdopter = (sessionId: SessionId) => void
  */
 export type WorkspaceSelectedHandler = (workspaceId: WorkspaceId, adopt: WorkspaceSessionAdopter) => Promise<void>
 
+declare module '@deepseek-ai/cordis' {
+  interface Events {
+    /**
+     * WASD Engine: ask, when a Workspace is picked in the main Hero and before it opens, for what keeps the preset that
+     * the Hero shows, because the Host puts the blank Session of a picked Workspace under the default preset. The plugin
+     * that fills `conversation.hero.agentPreset` answers.
+     * @mode bail
+     * @returns the call that the shell makes with the Session it opens, in the step that shows it and after the draft
+     * moved there, or undefined while the Hero shows no Session. A pick that fails, or that a later navigation
+     * supersedes, makes no call.
+     */
+    'conversation/workspace-picked'(): ((sessionId: SessionId) => void) | undefined
+  }
+}
+
 /** Business callbacks injected into the main Conversation shell. */
 export interface ConversationShellInjected {
   /** Open the Workspace's blank Session as the main Session. */

@@ -19,12 +19,26 @@ const HELLO_BYTES = 64 * 1024
 const FRAME_BYTES = 64 * 1024 * 1024
 
 /**
- * Time from a connection to its hello, after which the connection of a program that has not presented the token ends:
- * the editor sends its hello as it connects, and any program on this computer could otherwise keep connections open.
+ * Most connections that wait without having presented the token, which any program on this computer could open. How long
+ * one waits says nothing about it: the editor connects as its process starts and sends its hello once it takes calls,
+ * minutes later for a large project. So one connection more than these ends, never one that waits, which may be the editor's.
  */
-export const HELLO_MS = 30_000
+export const MAX_PENDING = 8
 
-const Hello = z.object({ type: z.literal('hello'), protocol: z.literal(PROTOCOL), token: z.string(), role: z.literal('editor') })
+const Token = z.object({ token: z.string() })
+
+const Hello = z.object({
+  type: z.literal('hello'),
+  protocol: z.literal(PROTOCOL),
+  role: z.literal('editor'),
+  /** The name of the project that the editor opened, of which Unreal keeps the first 63 characters; empty for none. */
+  project: z.string(),
+  /** The absolute path of that project's file; absent when the editor opened none, or its plugin names the project alone. */
+  projectFile: z.string().optional(),
+})
+
+/** What an editor says as soon as it takes calls. */
+export type EditorHello = z.infer<typeof Hello>
 
 const LogEntry = z.object({ level: z.string(), message: z.string() })
 
@@ -46,6 +60,11 @@ export type EditorLogEntry = z.infer<typeof LogEntry>
 /** Receives what happens on a connection. */
 export interface ConnectionEvents {
   /**
+   * The editor presented the token; its messages follow.
+   * @param hello - what it said of itself.
+   */
+  opened(hello: EditorHello): void
+  /**
    * The editor sent a message.
    * @param message - the message.
    */
@@ -57,6 +76,9 @@ export interface ConnectionEvents {
 /** A loopback server for the one editor process that knows its token. */
 export class EditorConnection {
   private socket: Socket | undefined
+  /** The connections that have not presented the token, at most {@link MAX_PENDING}, the editor's among them until its hello. */
+  private readonly pending = new Set<Socket>()
+  private crowded = false
   private readonly server
 
   private constructor(private readonly token: string, private readonly events: ConnectionEvents) {
@@ -110,14 +132,36 @@ export class EditorConnection {
     return true
   }
 
-  /** Close the connection and the server. */
+  /**
+   * Whether a connection ended for lack of room before the editor presented the token, which may have been the editor's.
+   * @returns false once the editor presented it.
+   */
+  get turnedAway(): boolean {
+    return this.crowded
+  }
+
+  /** Close the connection, those of other programs, and the server. */
   close(): void {
     this.server.close()
     this.socket?.destroy()
+    this.endPending()
+  }
+
+  /** End the connections that have not presented the token. */
+  private endPending(): void {
+    for (const socket of this.pending) socket.destroy()
   }
 
   /** Read a program's frames; only the one that presents the token becomes the editor's connection. */
   private accept(socket: Socket): void {
+    // A broken connection closes next.
+    socket.on('error', () => {})
+    if (this.socket !== undefined || this.pending.size === MAX_PENDING) {
+      this.crowded = this.socket === undefined
+      socket.destroy()
+      return
+    }
+    this.pending.add(socket)
     // The bytes that came and were not read yet, in their chunks, which are joined once a frame is complete: joining them
     // as each comes would copy a large frame again for each of its chunks.
     let waiting: Buffer[] = []
@@ -142,11 +186,13 @@ export class EditorConnection {
         this.events.message(Message.parse(message))
         return
       }
-      if (this.socket !== undefined || Hello.parse(message).token !== this.token) throw new Error('not the editor that WASD Engine started')
+      if (Token.parse(message).token !== this.token) throw new Error('not the editor that WASD Engine started')
       this.socket = socket
+      this.crowded = false
+      this.pending.delete(socket)
+      this.endPending()
+      this.events.opened(Hello.parse(message))
     }
-    const unknown = setTimeout(() => { if (this.socket !== socket) socket.destroy() }, HELLO_MS)
-    unknown.unref()
     socket.on('data', (chunk) => {
       waiting.push(chunk)
       bytes += chunk.length
@@ -157,10 +203,8 @@ export class EditorConnection {
         socket.destroy()
       }
     })
-    // A broken connection closes next.
-    socket.on('error', () => {})
     socket.on('close', () => {
-      clearTimeout(unknown)
+      this.pending.delete(socket)
       if (this.socket !== socket) return
       this.socket = undefined
       this.events.closed()

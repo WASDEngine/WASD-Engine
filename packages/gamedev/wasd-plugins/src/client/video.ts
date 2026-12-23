@@ -2,7 +2,7 @@
  * The right Sidebar's preview of MP4, M4V, MOV, and WebM files: a document preview implementation whose body plays the
  * file in a `<video>` element from the Host's `GET /api/wasd-plugins.video` route, which streams it by byte ranges, so
  * that a video of any size plays and seeks. The implementation ranks with the product's own: a renderer an installed
- * extension registers for these extensions comes first. Below a video of a Godot project whose music record
+ * extension registers for these extensions comes first. Below a video of a game project whose music record
  * (`.wasdengine/music.json`, which the ElevenLabs plugin writes with each piece of music) credits a piece to ACE Music,
  * the body credits ACE Music, as ACE Music's license asks of every screen that plays music it composed.
  */
@@ -35,7 +35,7 @@ export function videoUrl(baseUri: string, path: string, version: string): string
   return new URL(`${VIDEO_ROUTE}?${new URLSearchParams({ path, v: version }).toString()}`, baseUri).href
 }
 
-/** Path of a Godot project's music record in the project's folder. */
+/** Path of a game project's music record in the project's folder. */
 const MUSIC_RECORD = '.wasdengine/music.json'
 
 /** Folders the preview looks in for a music record: the video's own and the seven above it. */
@@ -64,7 +64,7 @@ export function recordCreditsAceMusic(text: string): boolean {
 }
 
 /**
- * Whether the music record nearest above a video, which the Godot project holding the video keeps, credits any piece to
+ * Whether the music record nearest above a video, which the game project holding the video keeps, credits any piece to
  * ACE Music, so the video may play music that ACE Music composed.
  * @param readRecord - reads the text of a record by its path relative to the video's folder; undefined when none is
  * there or it cannot be read.

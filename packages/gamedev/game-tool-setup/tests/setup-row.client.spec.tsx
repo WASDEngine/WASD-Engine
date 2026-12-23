@@ -167,6 +167,14 @@ describe('the list', () => {
     expect(list()).toBe(dialog)
   })
 
+  it('says in the user\'s language that only an update brings the right file, with the Host\'s words as the hover text', () => {
+    const message = 'The archive has 5 bytes instead of 10.'
+    mount({ ...FAILED, items: [item('makehuman', 'failed', { message, wrongFile: true })] })
+    const failed = open().querySelector<HTMLElement>('[data-tool="makehuman"]')!
+    expect(failed.textContent).toBe(`MakeHuman${en['failed.wrongFile']}Try again`)
+    expect(within(failed).getByText(en['failed.wrongFile']).title).toBe(message)
+  })
+
   it('stays open once the tools are ready, until the user closes it', () => {
     const { row, show } = mount(RUNNING)
     const dialog = open()

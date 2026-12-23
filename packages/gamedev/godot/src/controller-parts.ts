@@ -79,6 +79,7 @@ export function godotEngineView(view: GodotRuntimeView): GameEngineView {
       progress: { phase: view.progress.phase, receivedBytes: view.progress.completedBytes, totalBytes: view.progress.totalBytes },
     },
     ...view.message === undefined ? {} : { message: view.message },
+    ...view.wrongFile === undefined ? {} : { wrongFile: view.wrongFile },
   }
 }
 

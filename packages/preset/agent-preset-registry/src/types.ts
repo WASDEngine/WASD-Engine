@@ -50,7 +50,10 @@ export interface AgentPresetRoster {
 export interface AgentPresetDocument {
   /** The preset the composition belongs to. */
   readonly agentPreset: string
-  /** The declared child plugin list as entry-list YAML, `!!js` expressions included. */
+  /**
+   * The declared child plugin list as entry-list YAML, `!!js` expressions included. Comments above it name the rows
+   * that admission denied, with the reasons.
+   */
   readonly content: string
   /** Display name the preset published. */
   readonly name?: string

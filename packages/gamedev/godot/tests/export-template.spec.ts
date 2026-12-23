@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { deflateRawSync, crc32 } from 'node:zlib'
 import { afterEach, describe, expect, it } from 'vitest'
-import type { DownloadHost } from '../src/download.ts'
+import { WRONG_FILE_ADVICE, type DownloadHost } from '../src/download.ts'
 import { ExportTemplateManager, GodotTemplateError, type ExportTemplateSettings } from '../src/export-template.ts'
 import { until } from './helpers.ts'
 
@@ -184,9 +184,13 @@ describe('ExportTemplateManager', () => {
     expect(server.waits).toEqual([1000, 1000, 100])
   })
 
-  it('refuses a template whose SHA-256 differs from the pinned one', async () => {
-    const manager = new ExportTemplateManager(await settings({ sha256: '0'.repeat(64) }), rangeServer(archive({ [ENTRY]: TEMPLATE })))
+  it('refuses a template whose SHA-256 differs from the pinned one, and downloads it for no later call', async () => {
+    const server = rangeServer(archive({ [ENTRY]: TEMPLATE }))
+    const manager = new ExportTemplateManager(await settings({ sha256: '0'.repeat(64) }), server)
     await expect(manager.resolve(signal)).rejects.toThrow(/Web export template does not match the SHA-256[\s\S]*webTemplateSha256/u)
+    const { requests } = server
+    await expect(manager.resolve(signal)).rejects.toThrow(WRONG_FILE_ADVICE)
+    expect(server.requests).toBe(requests)
   })
 
   it('explains a server without range requests instead of downloading the whole archive', async () => {

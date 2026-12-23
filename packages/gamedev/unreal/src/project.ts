@@ -3,11 +3,11 @@
  * since its game started or behind its editor's back.
  * @module @deepseek-ai/dsh-unreal/src/project
  */
-import { readFile, realpath, stat } from 'node:fs/promises'
+import { realpath, stat } from 'node:fs/promises'
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { isNetworkPath } from '@deepseek-ai/dsh-game-mcp/kit'
 import { argumentError, UNREAL_ERROR, UnrealError } from './errors.ts'
-import { exists, isNodeErrno, listFolder } from './files.ts'
+import { exists, isNodeErrno, listFolder, readUnrealText } from './files.ts'
 
 /** An Unreal project. */
 export interface UnrealProject {
@@ -17,7 +17,7 @@ export interface UnrealProject {
   readonly file: string
   /** The project's name: its file's name without the extension. */
   readonly name: string
-  /** The map its game opens, such as `/Game/Maps/Level1`; absent when the project names none. */
+  /** The map its game opens, such as `/Game/Maps/Level1`; absent when the project names none that {@link checkMap} takes. */
   readonly map?: string
   /** The build target of its editor, such as `MyGameEditor`; absent for a project without C++ code. */
   readonly editorTarget?: string
@@ -43,6 +43,30 @@ const SOURCE_BYTES = 1024 * 1024
 
 /** The section of `DefaultEngine.ini` that names the project's maps. */
 const MAPS_SECTION = '[/script/enginesettings.gamemapssettings]'
+
+/**
+ * The package name of a map, such as `/Game/Maps/Level1`, in any language, that Unreal opens from its command line on every
+ * system. It has none of the characters that Unreal refuses in all package names, `INVALID_LONGPACKAGE_CHARACTERS` in its
+ * `NameTypes.h`, of which `?` and `#` would start options of the map. It has none either that Unreal takes in the name of a
+ * folder or a level, and misreads on its command line: white space of other kinds, which ends the name, as some control
+ * characters do; `=`, since Unreal finds an option such as `EXEC=` in the middle of a word; `$`, a quotation mark on a Mac;
+ * and an en dash, at which Unreal ends. Nor does it end in `Commandlet`: Unreal would run a program of that name in place of
+ * the game, and show its log in a window when there is none. Any other character does no harm; a `+` separates maps only in
+ * options that nothing here passes.
+ */
+const MAP_NAME = /^(?!.*commandlet$)(?:\/[^\s\p{Cc}/\\:*?"<>|',.&!~@#=$\u2013]+){2,}$/iu
+
+/** The section of `DefaultEngine.ini` that names the build target to use where a project has several of one type. */
+const BUILD_SECTION = '[/script/buildsettings.buildsettings]'
+
+/** A file that declares a build target, which is named as the file is. */
+const TARGET_FILE = /^([^.]+)\.Target\.cs$/iu
+
+/** A comment in C#. */
+const CSHARP_COMMENT = /\/\/.*|\/\*[\s\S]*?\*\//gu
+
+/** Where a build target sets its type. Settings that targets share may compare the type, which sets none. */
+const TARGET_TYPE = /\bType\s*=\s*(?:[\w:]+\.)*TargetType\.(\w+)/u
 
 /** A declaration of a log category in C++. */
 const LOG_CATEGORY = /\b(?:DECLARE_LOG_CATEGORY_(?:EXTERN|CLASS)|DEFINE_LOG_CATEGORY_STATIC)\(\s*(\w+)/gu
@@ -78,23 +102,47 @@ export async function findProjectFile(folder: string, signal: AbortSignal): Prom
 /** Read a file that may be absent. */
 async function readOptional(path: string): Promise<string> {
   try {
-    return await readFile(path, 'utf8')
+    return (await readUnrealText(path)).text
   } catch (error) {
     if (isNodeErrno(error, 'ENOENT')) return ''
     throw error
   }
 }
 
-/** The map that the project's settings name for its game. */
-function defaultMap(settings: string): string | undefined {
+/** The value in a section of the project's settings: the first group of the last line there that matches. */
+function readSetting(settings: string, wanted: string, value: RegExp): string | undefined {
   let section = ''
-  let map: string | undefined
+  let found: string | undefined
   for (const line of settings.split(/\r?\n/u).map(text => text.trim())) {
     if (line.startsWith('[')) section = line.toLowerCase()
-    // The value is the map's package, `/Game/Maps/Level1`, with or without the object in it, `.Level1`.
-    else if (section === MAPS_SECTION) map = /^GameDefaultMap=([^.]+)/u.exec(line)?.[1] ?? map
+    else if (section === wanted) found = value.exec(line)?.[1] ?? found
   }
-  return map
+  return found
+}
+
+/**
+ * Find the build target of a project's editor by the type that its file sets, as Unreal's build tools do: the name does
+ * not tell it, since the game of a project named `TrackEditor` has the target `TrackEditor`.
+ * @param project - the project's folder and name.
+ * @param settings - the text of its `DefaultEngine.ini`.
+ * @returns the target's name; undefined when the project has none.
+ */
+async function findEditorTarget(project: Pick<UnrealProject, 'dir' | 'name'>, settings: string): Promise<string | undefined> {
+  const source = join(project.dir, 'Source')
+  const editors: string[] = []
+  const untyped: string[] = []
+  for (const entry of await listFolder(source)) {
+    const target = TARGET_FILE.exec(entry.name)?.[1]
+    if (target === undefined) continue
+    const type = TARGET_TYPE.exec((await readOptional(join(source, entry.name))).replace(CSHARP_COMMENT, ''))?.[1]
+    if (type === 'Editor') editors.push(target)
+    else if (type === undefined) untyped.push(target)
+  }
+  const chosen = readSetting(settings, BUILD_SECTION, /^DefaultEditorTarget\s*=\s*"?([^"]+)/u)
+  if (chosen !== undefined && [...editors, ...untyped].includes(chosen)) return chosen
+  // A target that extends another one may leave the type to it, and then only its name tells what it builds.
+  const targets = editors.length > 0 ? editors : untyped.filter(target => target.endsWith('Editor'))
+  return targets.find(target => target === `${project.name}Editor`) ?? targets[0]
 }
 
 /**
@@ -104,14 +152,17 @@ function defaultMap(settings: string): string | undefined {
  */
 export async function readProject(file: string): Promise<UnrealProject> {
   const dir = dirname(file)
-  const map = defaultMap(await readOptional(join(dir, 'Config', 'DefaultEngine.ini')))
-  const target = (await listFolder(join(dir, 'Source'))).find(entry => entry.name.endsWith('Editor.Target.cs'))
+  const name = basename(file, '.uproject')
+  const settings = await readOptional(join(dir, 'Config', 'DefaultEngine.ini'))
+  // The value is the map's package, `/Game/Maps/Level1`, with or without the object in it, `.Level1`.
+  const map = readSetting(settings, MAPS_SECTION, /^GameDefaultMap\s*=\s*"?([^".]+)/u)
+  const editorTarget = await findEditorTarget({ dir, name }, settings)
   return {
     dir,
     file,
-    name: basename(file, '.uproject'),
-    ...map === undefined ? {} : { map },
-    ...target === undefined ? {} : { editorTarget: basename(target.name, '.Target.cs') },
+    name,
+    ...map === undefined || !MAP_NAME.test(map) ? {} : { map },
+    ...editorTarget === undefined ? {} : { editorTarget },
   }
 }
 
@@ -210,7 +261,7 @@ async function visitFiles(
 }
 
 /**
- * The maps of a project's own content.
+ * The maps of a project's own content whose names {@link checkMap} takes.
  * @param folder - the project's absolute folder.
  * @param signal - cancellation.
  * @returns their package names, such as `/Game/Maps/Level1`, in name order.
@@ -222,7 +273,7 @@ export async function projectMaps(folder: string, signal: AbortSignal): Promise<
     if (path.endsWith('.umap')) maps.push(`/Game/${pathBelow(content, path).slice(0, -'.umap'.length)}`)
     return Promise.resolve()
   })
-  return maps
+  return maps.filter(map => MAP_NAME.test(map))
 }
 
 /**
@@ -236,7 +287,7 @@ export async function projectLogCategories(project: UnrealProject, signal: Abort
   if (project.editorTarget === undefined) return []
   await visitFiles(join(project.dir, 'Source'), 'other', signal, async (path) => {
     if (!/\.(?:h|cpp)$/u.test(path) || (await stat(path)).size > SOURCE_BYTES) return
-    for (const match of (await readFile(path, 'utf8')).matchAll(LOG_CATEGORY)) categories.add(match[1] as string)
+    for (const match of (await readUnrealText(path)).text.matchAll(LOG_CATEGORY)) categories.add(match[1] as string)
   })
   return [...categories]
 }
@@ -323,16 +374,16 @@ export function changedFiles(before: FilesOnDisk, now: FilesOnDisk): string[] {
   return [...paths].filter(path => before.states.get(path) !== now.states.get(path)).sort()
 }
 
-/** A map's package name: the game's own content or the engine's, without spaces, dots, or options. */
-const MAP_NAME = /^\/[A-Za-z0-9_]+(?:\/[A-Za-z0-9_-]+)+$/u
-
 /**
  * Check the map that a call names.
  * @param map - the map as the call gives it: a package name such as `/Game/Maps/Level1`.
  * @returns the map.
- * @throws {UnrealError} `UNREAL_ARGUMENT` for anything else.
+ * @throws {UnrealError} `UNREAL_ARGUMENT` for anything else, and for a map that Unreal cannot open from its command line.
  */
 export function checkMap(map: string): string {
-  if (!MAP_NAME.test(map)) throw argumentError(`map must be a map's package name such as /Game/Maps/Level1, not ${JSON.stringify(map)}.`)
+  if (!MAP_NAME.test(map)) {
+    throw argumentError(`map must be a map's package name such as /Game/Maps/Level1, not ${JSON.stringify(map)}. A map whose name holds white space, =, $, or an `
+      + 'en dash (–), or ends in Commandlet, needs another name first, since Unreal misreads that on its command line.')
+  }
   return map
 }

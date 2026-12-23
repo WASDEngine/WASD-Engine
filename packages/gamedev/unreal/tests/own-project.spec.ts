@@ -8,7 +8,7 @@ import type { OwnBuild, UnrealEngine } from '../src/engine.ts'
 import { checkOwnBuildProject } from '../src/own-project.ts'
 import { readProject } from '../src/project.ts'
 import { fakePlatform } from './fake-unreal.ts'
-import { scratch, writeFiles } from './scratch.ts'
+import { scratch, utf16, writeFiles, type Files } from './scratch.ts'
 
 const OWN: OwnBuild = {
   release: '5.9.0-wasd.1',
@@ -20,7 +20,7 @@ const OWN: OwnBuild = {
 }
 
 /** A project of `files`, beside a build of the stand-in engine. */
-async function check(files: Readonly<Record<string, string>>, use: 'edit' | 'package' = 'edit'): Promise<void> {
+async function check(files: Files, use: 'edit' | 'package' = 'edit'): Promise<void> {
   const folder = await scratch()
   await writeFiles(join(folder, 'game'), files)
   const engine: UnrealEngine = { platform: fakePlatform('mac', folder), root: join(folder, 'build'), version: '5.9.0', build: '61469031', own: OWN }
@@ -68,6 +68,7 @@ describe('a project with WASD Engine\'s own build', () => {
         ],
       }),
       'Plugins/Group/Tools/Tools.uplugin': '{}',
+      'Plugins/Group/Tools/._Tools.uplugin': 'Mac OS X',
       'Plugins/Content/Skipped/Skipped.uplugin': '{"Modules": [{"Name": "Skipped"}]}',
     })
   })
@@ -76,6 +77,14 @@ describe('a project with WASD Engine\'s own build', () => {
     const files = { 'Race.uproject': project({ Plugins: [{ Name: 'Paper2D', Enabled: true }] }) }
     await check(files)
     await expect(check(files, 'package')).rejects.toThrow('Race.uproject turns on the plugin Paper2D, whose code is not in the games that WASD Engine\'s own build of Unreal Engine packages. Turn it off to package the game, or install')
+  })
+
+  it('reads the files that Unreal wrote as UTF-16, since they hold a character beyond ASCII', async () => {
+    const race = utf16(project({ Description: 'Ein Rennen in Köln', Plugins: [{ Name: 'Paper2D', Enabled: true }] }))
+    await check({ 'Race.uproject': race })
+    await expect(check({ 'Race.uproject': race }, 'package')).rejects.toThrow('Race.uproject turns on the plugin Paper2D, whose code is not in the games')
+    const tools = utf16(JSON.stringify({ Description: 'Türen', Modules: [{ Name: 'Tools', Type: 'Runtime' }] }))
+    await expect(check({ 'Race.uproject': race, 'Plugins/Tools/Tools.uplugin': tools })).rejects.toThrow('Race has C++ code')
   })
 
   it('refuses a project file that is not Unreal\'s JSON', async () => {

@@ -366,4 +366,18 @@ posix('the run limits and the Godot tools beside another engine\'s game', () => 
     expect(text(await callTool(c, 'godot_stop'))).toBe('Stopped the game.')
     expect(c.godot.session(c.owner.agent).run?.view()).toMatchObject({ phase: 'exited', runtime: 'unreal' })
   })
+
+  it('reports what each engine\'s replaced game logged with that engine\'s results only', async () => {
+    const c = await composed({}, { logs: [{ level: 'error', message: 'Accessed None', time_ms: 1 }] })
+    const other = await c.godot.startGame(c.owner.agent, 'unreal', { project: 'world' }, signal)
+    await until(() => other.view().errorCount === 1)
+    // The Godot game that replaces the other engine's did not log the error, nor restart.
+    const played = text(await callTool(c, 'godot_run'))
+    expect(played).toContain('The game is running: Fake game')
+    expect(played).not.toContain('Accessed None')
+    await c.godot.startGame(c.owner.agent, 'unreal', { project: 'world' }, signal)
+    const session = c.godot.session(c.owner.agent)
+    expect(session.takeUnreported().replaced).toMatchObject([{ runtimeKind: 'unreal', entries: [{ message: 'Accessed None' }] }])
+    expect(session.replaced).toEqual([])
+  })
 })

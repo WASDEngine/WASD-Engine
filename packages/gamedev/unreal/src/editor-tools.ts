@@ -38,6 +38,12 @@ const LINE_CHARS = 500
 /** Deadline of a script in the running game, in milliseconds. */
 const GAME_SCRIPT_MS = 60_000
 
+/** The `convert` argument of the tools that save a project's assets. */
+const CONVERT = {
+  type: 'boolean',
+  description: 'Convert a project of an older Unreal Engine, which cannot open what this one saves. Only after the user agreed to it. Default: false.',
+} as const
+
 /** Brings a file into a project, for the description of the tool that runs it. */
 const IMPORT_SCRIPT = `task = unreal.AssetImportTask(); task.filename = '/absolute/model.glb'; task.destination_path = '/Game/Models'; task.automated = True; task.save = True
 unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task]); list(task.imported_object_paths)`
@@ -198,6 +204,7 @@ export function editorTools(host: UnrealHost, surface: PictureSurface): ToolDefi
           description: `1 to ${MAX_CALLS} calls.`,
         },
         save: { type: 'boolean', description: 'Save every changed asset and level afterwards, so that the game has the changes. Default: true.' },
+        convert: CONVERT,
       },
       output: {
         schema: {
@@ -269,7 +276,7 @@ export function editorTools(host: UnrealHost, surface: PictureSurface): ToolDefi
           // A failed call says itself what the editor logged about it; a message without words says nothing.
           const log = editor.takeLog().filter(({ message }) => failure === undefined || failure === '' || !message.includes(failure))
           return { results, left: calls.length - results.length, ...files, images, issues: issuesOf(log) }
-        })
+        }, signal => host.allowChanges(project, args.convert === true, signal))
       },
     }),
     defineTool({
@@ -286,6 +293,7 @@ export function editorTools(host: UnrealHost, surface: PictureSurface): ToolDefi
         },
         where: { type: 'string', enum: ['editor', 'game'], description: `Where the code runs. Default: editor. In the game, ${SET_IN_GAME}` },
         save: { type: 'boolean', description: 'editor: save every changed asset and level afterwards. Default: true.' },
+        convert: CONVERT,
       },
       output: {
         schema: {
@@ -325,7 +333,7 @@ export function editorTools(host: UnrealHost, surface: PictureSurface): ToolDefi
           const reply = await editor.python(args.code, exec.signal)
           const files = await save(editor, args.save ?? true, exec.signal)
           return { ...describe(reply), ...files, issues: issuesOf(editor.takeLog()) }
-        })
+        }, signal => host.allowChanges(project, args.convert === true, signal))
       },
     }),
     defineTool({

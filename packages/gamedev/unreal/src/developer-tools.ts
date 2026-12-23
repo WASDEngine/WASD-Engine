@@ -6,28 +6,45 @@
 import { join } from 'node:path'
 import { z } from 'zod'
 import { buildFailure, type CommandResult } from './command.ts'
+import { UNREAL_ERROR, UnrealError } from './errors.ts'
 import { exists, parseJson } from './files.ts'
 
-/** Runs a program until it ends or its deadline, in milliseconds, passes. */
-export type RunProgram = (argv: readonly string[], timeoutMs: number) => Promise<CommandResult>
+/** Runs a program, with changes to the Host's environment where it needs any, until it ends or its deadline, in milliseconds, passes. */
+export type RunProgram = (argv: readonly string[], timeoutMs: number, env?: Readonly<Record<string, string>>) => Promise<CommandResult>
+
+/** Compilers that a look found. */
+export interface FoundTools {
+  /** The folder that holds them. */
+  readonly folder: string
+  /** The compilers, with the environment in which Unreal's programs find them. */
+  readonly tools: DeveloperTools
+}
 
 /** The compilers for one system. */
 export interface DeveloperTools {
   /** What the user installs. */
   readonly need: 'xcode' | 'visualStudio'
-  /** Environment of the builds, which the compilers inherit. */
+  /**
+   * Whether the user selects them for every program of the computer, as with `xcode-select`, and may select others at any
+   * time, so that each start looks for them again.
+   */
+  readonly selectable: boolean
+  /**
+   * Environment of the builds, which the compilers inherit. A `DEVELOPER_DIR` in it names an Xcode that the system does not
+   * name, and goes to every game and editor too, which ask for Xcode themselves and through their shader compiler.
+   */
   readonly env: Readonly<Record<string, string>>
   /**
    * Look for them.
    * @param run - runs the programs that know.
-   * @returns the folder that holds them, or undefined when the user has yet to install them or the part for C++.
+   * @returns them, or undefined when the user has yet to install them or the part for C++.
    */
-  find(run: RunProgram): Promise<string | undefined>
+  find(run: RunProgram): Promise<FoundTools | undefined>
   /**
    * Add what comes apart from them and needs no action of the user.
    * @param run - runs their programs.
    * @param timeoutMs - deadline of a download, in milliseconds.
-   * @throws {Error} whose message says what the user does about a part that could not be added.
+   * @throws {UnrealError} `UNREAL_UNAVAILABLE` whose message says what the user does about a part that could not be added.
    */
   prepare(run: RunProgram, timeoutMs: number): Promise<void>
   /**
@@ -50,7 +67,10 @@ const PARTS = 'the workloads "Desktop development with C++", "Game development w
 
 /** What the user does when the compilers are missing. */
 export const INSTALL_HELP = {
-  xcode: 'Unreal Engine needs Xcode, which the user installs from the App Store and opens once.',
+  // An Xcode in another place is not looked for: only the user knows which of several to use.
+  xcode: 'Unreal Engine needs Xcode, which the user installs from the App Store and opens once. An Xcode anywhere but at /Applications/Xcode.app works '
+    + 'once the user selects it, for which they enter their Mac password: in its Settings, in the Locations tab, in the Command Line Tools dropdown, or in '
+    + 'Terminal with "sudo xcode-select -s <path of that Xcode>".',
   visualStudio: 'Unreal Engine needs Visual Studio 2026, or 2022 from version 17.14, which the user installs from https://visualstudio.microsoft.com '
     + `with ${PARTS}. The free Community edition is enough.`,
 } as const satisfies Record<DeveloperTools['need'], string>
@@ -59,28 +79,51 @@ export const INSTALL_HELP = {
 export const TOOLS_NAME = { xcode: 'Xcode', visualStudio: 'Visual Studio' } as const satisfies Record<DeveloperTools['need'], string>
 
 /** Whether Apple's Metal compiler works, which Unreal compiles shaders with. */
-async function hasMetalCompiler(run: RunProgram): Promise<boolean> {
-  return (await run(['/usr/bin/xcrun', '--sdk', 'macosx', 'metal', '--version'], LOOK_TIMEOUT_MS)).exitCode === 0
+async function hasMetalCompiler(run: RunProgram, env: DeveloperTools['env']): Promise<boolean> {
+  return (await run(['/usr/bin/xcrun', '--sdk', 'macosx', 'metal', '--version'], LOOK_TIMEOUT_MS, env)).exitCode === 0
 }
 
-/** Apple's Xcode. */
-export const xcode: DeveloperTools = {
-  need: 'xcode',
-  env: {},
-  async find(run) {
-    const folder = (await run(['/usr/bin/xcode-select', '-p'], LOOK_TIMEOUT_MS)).stdout.trim()
+/**
+ * Apple's Xcode. Apple's tools and Unreal's programs all ask the system for its `Developer` folder, and take one that
+ * `DEVELOPER_DIR` names over the system's.
+ * @param developerDir - the folder of an Xcode that the system does not name; undefined for the Xcode that it names, which
+ *   the user selected, or which a `DEVELOPER_DIR` of their own names.
+ * @returns the compilers.
+ */
+function xcodeIn(developerDir?: string): DeveloperTools {
+  const env: DeveloperTools['env'] = developerDir === undefined ? {} : { DEVELOPER_DIR: developerDir }
+  return {
+    need: 'xcode',
+    selectable: true,
+    env,
+    find: findXcode,
+    async prepare(run, timeoutMs) {
+      if (await hasMetalCompiler(run, env)) return
+      // Newer Xcodes download their Metal compiler apart.
+      const download = await run(['/usr/bin/xcodebuild', '-downloadComponent', 'MetalToolchain'], timeoutMs, env)
+      if (await hasMetalCompiler(run, env)) return
+      const command = `${developerDir === undefined ? '' : `DEVELOPER_DIR=${developerDir} `}xcodebuild -downloadComponent MetalToolchain`
+      throw new UnrealError('Unreal Engine needs Apple\'s Metal compiler, which Xcode could not download. Open Xcode once to accept its license, then run '
+        + `"${command}" in Terminal.\n${buildFailure(download)}`, UNREAL_ERROR.unavailable)
+    },
+    help: () => undefined,
+  }
+}
+
+/** The Xcode that the system names. */
+export const xcode: DeveloperTools = xcodeIn()
+
+/** The Xcode where the App Store installs it, which the system does not name while Apple's command line tools are selected. */
+const appStoreXcode = xcodeIn('/Applications/Xcode.app/Contents/Developer')
+
+/** Look for the Xcode that the system names, and for the App Store's where it names none. */
+async function findXcode(run: RunProgram): Promise<FoundTools | undefined> {
+  for (const tools of [xcode, appStoreXcode]) {
+    const folder = (await run(['/usr/bin/xcode-select', '-p'], LOOK_TIMEOUT_MS, tools.env)).stdout.trim()
     // Apple's command line tools alone, which lie in no app, cannot compile Unreal's code.
-    return folder.includes('.app/') && await exists(folder, 'folder') ? folder : undefined
-  },
-  async prepare(run, timeoutMs) {
-    if (await hasMetalCompiler(run)) return
-    // Newer Xcodes download their Metal compiler apart.
-    const download = await run(['/usr/bin/xcodebuild', '-downloadComponent', 'MetalToolchain'], timeoutMs)
-    if (await hasMetalCompiler(run)) return
-    throw new Error('Unreal Engine needs Apple\'s Metal compiler, which Xcode could not download. Open Xcode once to accept its license, then run '
-      + `"xcodebuild -downloadComponent MetalToolchain" in Terminal.\n${buildFailure(download)}`)
-  },
-  help: () => undefined,
+    if (folder.includes('.app/') && await exists(folder, 'folder')) return { folder, tools }
+  }
+  return undefined
 }
 
 /** The installations that Visual Studio's own locator lists. */
@@ -121,8 +164,10 @@ const WINDOWS_FAILURES: readonly { readonly output: RegExp; readonly help: strin
  */
 export function visualStudio(programs: string): DeveloperTools {
   const locator = join(programs, 'Microsoft Visual Studio', 'Installer', 'vswhere.exe')
-  return {
+  const tools: DeveloperTools = {
     need: 'visualStudio',
+    // Unreal picks one of the installations itself.
+    selectable: false,
     // English messages, where Visual Studio has them, instead of the user's language in the encoding of the user's console.
     env: { VSLANG: '1033' },
     async find(run) {
@@ -131,9 +176,11 @@ export function visualStudio(programs: string): DeveloperTools {
         locator, '-products', '*', '-prerelease', '-requires', ...COMPILERS, '-requiresAny', '-format', 'json', '-utf8', '-nologo',
       ], LOOK_TIMEOUT_MS)
       const { data: installations = [] } = Installations.safeParse(parseJson(stdout))
-      return installations.find(({ installationVersion }) => acceptsVisualStudio(installationVersion))?.installationPath
+      const folder = installations.find(({ installationVersion }) => acceptsVisualStudio(installationVersion))?.installationPath
+      return folder === undefined ? undefined : { folder, tools }
     },
     prepare: () => Promise.resolve(),
     help: text => WINDOWS_FAILURES.find(({ output }) => output.test(text))?.help,
   }
+  return tools
 }

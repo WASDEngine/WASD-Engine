@@ -8,7 +8,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, stat, utimes, writeFile } from '
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
-import type { DownloadHost } from '@deepseek-ai/dsh-game-mcp/kit'
+import { WRONG_FILE_ADVICE, type DownloadHost } from '@deepseek-ai/dsh-game-mcp/kit'
 import type { InstallationView } from '@deepseek-ai/dsh-game-tool-setup/installation'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { nodeBlenderSetupHost, type BlenderSetupHost } from '../src/environment.ts'
@@ -197,6 +197,31 @@ describe('the bpy runtime', () => {
     expect(await readdir(join(broken.dataRoot, 'downloads'))).toEqual([`${digest(broken.bytes)}.tar.gz.${process.pid}.part`])
   })
 
+  it('downloads an archive or a manifest that is not the pinned one once, until the user wants to try again', async () => {
+    const good = await archiveOf(RECORD)
+    let served: Response = new Response(new Uint8Array(good.toReversed()))
+    const { start, requests } = await release({ archive: good, answer: () => served })
+    const runtime = start()
+    const failed: InstallationView = {
+      state: 'failed', wrongFile: true, receivedBytes: good.length, totalBytes: good.length,
+      message: `The Blender runtime from https://example.test/blender/blender.tar.gz does not have the SHA-256 that it must have. ${WRONG_FILE_ADVICE}`,
+    }
+    expect(await runtime.install(signal)).toEqual(failed)
+    expect(await runtime.install(signal)).toEqual(failed)
+    expect(requests).toHaveLength(2)
+    served = new Response(new Uint8Array(good))
+    expect(await runtime.install(signal, true)).toMatchObject({ state: 'ready' })
+    const other = await release({}, { runtimeManifestSha256: 'a'.repeat(64) })
+    const unpinned = other.start()
+    for (let calls = 0; calls < 2; calls++) {
+      expect(await unpinned.install(signal)).toMatchObject({
+        state: 'failed', wrongFile: true,
+        message: expect.stringMatching(/ has SHA-256 [0-9a-f]{64}, not the pinned a{64}\. The file on its server is not/u) as string,
+      })
+    }
+    expect(other.requests).toEqual([MANIFEST_URL])
+  })
+
   it('says how to recover when the unpacked runtime cannot be moved into place', async () => {
     const { dataRoot, start } = await release()
     const setup: BlenderSetupHost = { ...nodeBlenderSetupHost(4096), rename: () => Promise.reject(new Error('read-only file system')) }
@@ -236,5 +261,12 @@ describe('waitForBlender', () => {
         message: 'Blender is not installed yet. Cannot reach the Blender runtime. Call the tool again to go on with the download, which keeps what arrived.',
       })
     }
+  })
+
+  it('does not ask for another call after a file that another download would bring again', async () => {
+    const wrong: InstallationView = { state: 'failed', message: `Another file. ${WRONG_FILE_ADVICE}`, wrongFile: true, receivedBytes: 5 }
+    await expect(wait(wrong, 'bpy')).rejects.toMatchObject({
+      code: 'BPY_INSTALL_FAILED', message: `Blender is not installed. Another file. ${WRONG_FILE_ADVICE}`,
+    })
   })
 })

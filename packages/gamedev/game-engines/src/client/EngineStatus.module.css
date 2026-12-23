@@ -10,7 +10,8 @@
 
 .status[data-state='failed'] { color: var(--dsw-alias-state-error-primary); }
 
-.text {
+.text,
+.advice {
   min-width: 0;
   overflow-wrap: anywhere;
 }

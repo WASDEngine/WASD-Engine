@@ -10,9 +10,11 @@
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerState.h"
 #include "GameFramework/WorldSettings.h"
+#include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
 #include "Misc/App.h"
 #include "Misc/CommandLine.h"
+#include "Misc/CoreDelegates.h"
 #include "Misc/Parse.h"
 #include "Misc/ScopeLock.h"
 #include "RHI.h"
@@ -87,10 +89,13 @@ FWasdGameHarness::FWasdGameHarness(const TSharedRef<SWindow>& Window) : View(FWa
 	// Without a screen to wait for, a game that sets no limit would draw as many frames as the computer can.
 	FParse::Value(FCommandLine::Get(), TEXT("-WasdMaxFps="), AppMaxFps);
 	LimitFps();
+	// Unreal waits for its own limit at the same point, where the last frame has gone out completely.
+	StartHandle = FCoreDelegates::OnBeginFrame.AddRaw(this, &FWasdGameHarness::HoldFrame);
 }
 
 FWasdGameHarness::~FWasdGameHarness()
 {
+	FCoreDelegates::OnBeginFrame.Remove(StartHandle);
 #if PLATFORM_MAC
 	// Slate has shut down already unless the game had no view to show.
 	if (FSlateApplication::IsInitialized() && FSlateApplication::Get().GetPlatformApplication().Get() == Application.Get())
@@ -222,12 +227,10 @@ bool FWasdGameHarness::Handle(const FString& Type, const int64 Id, const TShared
 	}
 	if (Type == TEXT("pace"))
 	{
-		double MaxFps = 0;
 		bool bPresent = true;
-		Message->TryGetNumberField(TEXT("maxFps"), MaxFps);
+		Pace = 0;
+		Message->TryGetNumberField(TEXT("maxFps"), Pace);
 		Message->TryGetBoolField(TEXT("present"), bPresent);
-		PaceMaxFps = static_cast<float>(MaxFps);
-		LimitFps();
 		View->SetPresenting(bPresent);
 		Answer(Id, MakeShared<FJsonObject>());
 		return true;
@@ -267,7 +270,7 @@ void FWasdGameHarness::LimitFps()
 		GameMaxFps = Current;
 	}
 	float Limit = 0;
-	for (const float Max : { GameMaxFps, AppMaxFps, PaceMaxFps })
+	for (const float Max : { GameMaxFps, AppMaxFps })
 	{
 		if (Max > 0 && (Limit <= 0 || Max < Limit))
 		{
@@ -280,6 +283,20 @@ void FWasdGameHarness::LimitFps()
 		GEngine->SetMaxFPS(Limit);
 		AppliedMaxFps = GEngine->GetMaxFPS();
 	}
+}
+
+void FWasdGameHarness::HoldFrame()
+{
+	if (Pace <= 0)
+	{
+		FrameDue = 0;
+		return;
+	}
+	if (const double Wait = FrameDue - FPlatformTime::Seconds(); Wait > 0)
+	{
+		FPlatformProcess::Sleep(static_cast<float>(Wait));
+	}
+	FrameDue = FPlatformTime::Seconds() + 1 / Pace;
 }
 
 void FWasdGameHarness::Spare(const double Seconds)

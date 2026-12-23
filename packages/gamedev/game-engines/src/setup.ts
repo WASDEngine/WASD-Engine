@@ -20,9 +20,10 @@ export interface SetupEngine {
   /**
    * Install the engine, or join its running installation.
    * @param signal - ends this wait; the installation goes on.
+   * @param again - whether the user asks for this attempt.
    * @returns the view once the installation settled.
    */
-  install(signal: AbortSignal): Promise<GameEngineView>
+  install(signal: AbortSignal, again: boolean): Promise<GameEngineView>
   /**
    * Observe changes of the view.
    * @param listener - called after each change.
@@ -40,7 +41,7 @@ export interface SetupEngine {
 export function engineSetup(engine: SetupEngine): SetupInstallation {
   /** What arrived of the engine's last download, which its view leaves out once the download ended. */
   let arrived: { readonly receivedBytes: number; readonly totalBytes?: number } = { receivedBytes: 0 }
-  const viewOf = ({ state, progress, needs, message }: GameEngineView): InstallationView => {
+  const viewOf = ({ state, progress, needs, message, wrongFile }: GameEngineView): InstallationView => {
     const { totalBytes } = arrived
     const sized = totalBytes === undefined ? {} : { totalBytes }
     switch (state) {
@@ -56,7 +57,7 @@ export function engineSetup(engine: SetupEngine): SetupInstallation {
         }
         return { state: 'downloading', ...arrived }
       case 'ready': return { state, ...sized }
-      case 'failed': return { state, message: message ?? '', ...arrived }
+      case 'failed': return { state, message: message ?? '', ...wrongFile === undefined ? {} : { wrongFile }, ...arrived }
       /* v8 ignore next -- closed GameEngineState union exhaustiveness guard */
       default: return assertNever(state, 'GameEngineView.state')
     }
@@ -66,7 +67,7 @@ export function engineSetup(engine: SetupEngine): SetupInstallation {
       const view = await engine.view(signal)
       return view === undefined ? NONE : viewOf(view)
     },
-    async install(signal) { return viewOf(await engine.install(signal)) },
+    async install(signal, again = false) { return viewOf(await engine.install(signal, again)) },
     watch: listener => engine.watch(listener),
   }
 }

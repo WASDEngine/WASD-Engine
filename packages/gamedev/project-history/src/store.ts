@@ -6,8 +6,9 @@
  * `WASD-*` trailers. The store holds its own copy of every file and borrows nothing from the project's own `.git`, so
  * the user's own Git commands never break a version; the files of a nested Git repository, such as an add-on cloned
  * with Git, are versioned as ordinary files. A restore never destroys a file that no version holds: a file of that kind
- * where the restore writes is moved to the kept folder first. Files that hold secrets ({@link StoreExcludes.secrets})
- * and files in the folders that Unreal Engine fills stay out of every new version, also those that earlier versions hold.
+ * where the restore writes is moved to the kept folder first. Files that hold secrets ({@link StoreExcludes.secrets}),
+ * files in the folders that Unreal Engine fills, and the builds of the plugins whose source is here
+ * ({@link rebuiltPlugins}) stay out of every new version, also those that earlier versions hold.
  * Callers serialize all calls on one store.
  */
 import { createHash, randomUUID } from 'node:crypto'
@@ -16,6 +17,7 @@ import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { ChangedFileView, VersionId, VersionKind } from './types.ts'
 import { GitCommandError, StoreGit, userExcludesFile, type GitLimits } from './git.ts'
+import { buildPatterns, buildsFolderOf, PLUGIN_FILES, rebuiltPlugins } from './unreal-plugins.ts'
 
 /** What a new version records besides the project's files. */
 export interface VersionMeta {
@@ -71,8 +73,8 @@ export interface StoredVersion {
 export interface StoreExcludes {
   /**
    * Git exclude patterns, as `info/exclude` reads them, besides the project's own `.gitignore` files, the
-   * `.git/info/exclude` of the project's own repository, the user's global Git ignore file, and the folders that Unreal
-   * Engine fills.
+   * `.git/info/exclude` of the project's own repository, the user's global Git ignore file, and what Unreal Engine
+   * writes.
    */
   readonly patterns: readonly string[]
   /**
@@ -129,12 +131,16 @@ const VERSIONS_REF = 'refs/wasd/versions/'
 /**
  * The folders that Unreal Engine and the game it runs fill beside the file that describes a project or a plugin, by the
  * file's extension: beside a `.uproject` file, builds, caches, logs, and the game's own saves; beside a `.uplugin` file,
- * the builds of the plugin's code. A folder of such a name that never lay beside such a file is part of the project.
+ * what a build of the plugin's code works with. A folder of such a name that never lay beside such a file is part of the
+ * project. A plugin's `Binaries` folder is none of them: {@link rebuiltPlugins} tells whose builds in it stay out.
  */
 const UNREAL_FOLDERS: ReadonlyMap<string, readonly string[]> = new Map([
   ['.uproject', ['Binaries', 'DerivedDataCache', 'Intermediate', 'Saved']],
-  ['.uplugin', ['Binaries', 'Intermediate']],
+  ['.uplugin', ['Intermediate']],
 ])
+
+/** Follows the path of a plugin's `Binaries` folder where the store lists only the builds in it, which no file's path ends with. */
+const BUILDS = '*/'
 
 /** The file of a store whose removed versions still have files in it, which the next {@link VersionStore.compact} deletes. */
 const COMPACT_DUE_FILE = 'compact-due'
@@ -334,9 +340,9 @@ export class VersionStore {
    * ignored file at a path the version holds or a folder where the version holds a file, is first moved to the kept
    * folder ({@link StoreExcludes.keptDir}). A file whose name differs from the version's only where the file system
    * ignores it, in letter case or Unicode form, takes the version's name. Restoring every file leaves the files that
-   * hold secrets and those in the folders that Unreal Engine fills as the folder has them, and writes one that the
-   * version holds only where the folder lacks it. The caller saves a version first, so nothing that a version can hold
-   * is lost.
+   * hold secrets, those in the folders that Unreal Engine fills, and the builds of the plugins whose source the version
+   * holds ({@link rebuiltPlugins}) as the folder has them, and writes one that the version holds only where the folder
+   * lacks it. The caller saves a version first, so nothing that a version can hold is lost.
    * @param version - the version to restore.
    * @param paths - the files to restore, with `/` separators; all when omitted.
    * @param signal - ends a restore of every file partway, for a folder that is deleted then, as a download's is.
@@ -349,8 +355,13 @@ export class VersionStore {
     await this.unlockIndex()
     await this.forgetGoneFolders()
     const source = paths === undefined ? await this.withoutPresentLeftOut(version.tree) : version.tree
-    const kept = await this.prepareWrites(await this.treeEntries(source, paths))
+    const written = await this.treeEntries(source, paths)
+    const kept = await this.prepareWrites(written)
     if (paths === undefined) {
+      // The restore deletes the files that the index has and the version lacks; the builds of the version's plugins stay.
+      const gone = [...(await this.indexEntries()).keys()].filter(path => !written.has(path))
+      const rebuilt = await this.rebuiltIn(version.tree, gone)
+      await this.forget(gone.filter(path => rebuilt.get(path) === true))
       await this.git.run({ args: ['restore', `--source=${source}`, '--staged', '--worktree', '--no-overlay', '--', '.'], ...signalOf(signal) })
     } else {
       await this.git.run({
@@ -370,8 +381,8 @@ export class VersionStore {
    * differences when its text combines with the change, its executable bit too; otherwise nothing changes and the
    * files are reported. Undoing a turn applies the change from the version that ended it to the version that started
    * it; combining another computer's version applies the change from the last version both had to it. Files no
-   * version holds that stand where the change writes are moved out of the way as {@link restore} does, and files that
-   * hold secrets and those in the folders that Unreal Engine fills stay as they are. The caller saves a version first.
+   * version holds that stand where the change writes are moved out of the way as {@link restore} does, and the files
+   * that a restore of `to` leaves as the folder has them stay as they are. The caller saves a version first.
    * @param from - the version the change starts from.
    * @param to - the version the change leads to.
    * @param refused - files the change may not touch, such as files another Session's turn changed meanwhile; each one
@@ -383,12 +394,15 @@ export class VersionStore {
     const current = await this.latest()
     if (current === undefined) return { changed: [], kept: undefined }
     await this.forgetGoneFolders()
-    const leftOut = new Set([...await this.leftOutIn(from.tree), ...await this.leftOutIn(to.tree)])
+    const leftOut = new Set(await this.leftOutIn(to.tree))
     const change = (await this.treeChanges(from.tree, to.tree)).filter(entry => !leftOut.has(entry.path))
     const differences = new Map((await this.treeChanges(from.tree, current.tree)).map(entry => [entry.path, entry]))
+    const indexed = await this.indexEntries()
     const updates: { readonly path: string; readonly entry: TreeEntry | undefined }[] = []
     const conflicts: string[] = []
     for (const file of change) {
+      // Nothing to delete: the project lacks the file, or versions leave it out now and it stays on disk.
+      if (file.after === undefined && !indexed.has(file.path)) continue
       const difference = differences.get(file.path)
       const now = difference === undefined ? file.before : difference.after
       if (sameEntry(now, file.after)) continue
@@ -409,9 +423,14 @@ export class VersionStore {
     const target = await this.treeWith(current.tree, updates)
     const writes = new Map(updates.flatMap(update => update.entry === undefined ? [] : [[update.path, update.entry] as const]))
     const kept = await this.prepareWrites(writes)
+    // Git refuses a path that neither the target nor the index has: the old spelling of a file that is written under
+    // another, which has left the index, and a file in a folder whose place a written file takes, which leaves it then.
+    const left = await this.indexEntries()
+    const named = updates.filter(({ path, entry }) => entry !== undefined
+      || (left.has(path) && !ancestors(path).some(folder => writes.has(folder))))
     await this.git.run({
       args: ['restore', `--source=${target}`, '--staged', '--worktree', '--no-overlay', '--pathspec-from-file=-', '--pathspec-file-nul'],
-      input: updates.map(update => update.path).join('\0'),
+      input: named.map(update => update.path).join('\0'),
     })
     const changed = (await this.treeChanges(current.tree, target)).map(changeView).sort((a, b) => a.path.localeCompare(b.path))
     return { changed, kept }
@@ -747,8 +766,8 @@ export class VersionStore {
   }
 
   /**
-   * The files that differ between two trees. One that only `from` has and that later versions leave out
-   * ({@link leftOutIn}) does not count, since they do so without its being deleted.
+   * The files that differ between two trees. One that only `from` has does not count when later versions leave it out
+   * ({@link leftOutIn}), or `to` as a build of a plugin whose source it holds, since they do so without its being deleted.
    */
   private async treeChanges(from: string, to: string): Promise<TreeChange[]> {
     if (from === to) return []
@@ -767,9 +786,11 @@ export class VersionStore {
         after: ZERO_ID.test(afterBlob) ? undefined : { mode: afterMode, blob: afterBlob },
       })
     }
-    if (changes.every(change => change.after !== undefined)) return changes
+    const gone = changes.flatMap(change => change.after === undefined ? [change.path] : [])
+    if (gone.length === 0) return changes
     const leftOut = new Set(await this.leftOutIn(from))
-    return changes.filter(change => change.after !== undefined || !leftOut.has(change.path))
+    const rebuilt = await this.rebuiltIn(to, gone.filter(path => !leftOut.has(path)))
+    return changes.filter(change => change.after !== undefined || !(leftOut.has(change.path) || rebuilt.get(change.path) === true))
   }
 
   /**
@@ -786,15 +807,62 @@ export class VersionStore {
 
   /**
    * The files among those of a tree or, without one, of the store's index that later versions leave out although Git
-   * would go on saving them: the files that hold secrets, and the files in the folders that Unreal Engine fills which
-   * the ignore rules leave out as they are now.
+   * would go on saving them: the files that hold secrets, and what Unreal Engine writes ({@link excludeUnrealFolders}),
+   * which the ignore rules leave out as they are now. The builds of a plugin that a tree holds without all of its source
+   * are none of these files: that plugin needs them, whatever the project folder has now.
    */
   private async leftOutIn(tree?: string, signal?: AbortSignal): Promise<string[]> {
     const secrets = await this.secretsIn(tree, signal)
-    const folders = new Set((await this.foundExcludes()).filter(isFolderPath).map(path => this.fold(path.slice(0, -1))))
-    if (folders.size === 0) return secrets
+    const found = new Set((await this.foundExcludes()).filter(isFolderPath).map(path => this.fold(path)))
+    if (found.size === 0) return secrets
     const ignored = await this.matched(['--exclude-standard'], tree, signal)
-    return [...new Set([...secrets, ...ignored.filter(path => ancestors(this.fold(path)).some(folder => folders.has(folder)))])]
+    const rebuilt = tree === undefined ? undefined : await this.rebuiltIn(tree, ignored)
+    const written = ignored.filter((path) => {
+      if (ancestors(this.fold(path)).some(folder => found.has(`${folder}/`))) return true
+      const builds = buildsFolderOf(path)
+      return builds !== undefined && found.has(this.fold(`${builds}${BUILDS}`)) && rebuilt?.get(path) !== false
+    })
+    return [...new Set([...secrets, ...written])]
+  }
+
+  /**
+   * For the files among some that are builds of a plugin by their names and whose plugin a tree holds, whether it holds
+   * the source that makes them again ({@link rebuiltPlugins}).
+   */
+  private async rebuiltIn(tree: string, files: readonly string[]): Promise<Map<string, boolean>> {
+    const builds = files.flatMap((path) => {
+      const folder = buildsFolderOf(path)
+      return folder === undefined ? [] : [{ path, folder: this.fold(folder) }]
+    })
+    if (builds.length === 0) return new Map()
+    const entries = await this.treeEntries(tree, undefined)
+    const blobs = await this.blobs([...entries].flatMap(([path, { blob }]) => /\.(?:uplugin|build\.cs)$/iu.test(path) ? [blob] : []))
+    const read = (path: string): Promise<Buffer | undefined> => Promise.resolve(blobs.get(entries.get(path)?.blob ?? ''))
+    const folders = new Set(builds.map(build => build.folder))
+    const plugins = await rebuiltPlugins([...entries.keys()], read, path => this.fold(path), folders)
+    const rebuilt = new Map([...plugins].map(([folder, value]) => [this.fold(folder), value]))
+    return new Map(builds.flatMap(({ path, folder }) => {
+      const value = rebuilt.get(folder)
+      return value === undefined ? [] : [[path, value] as const]
+    }))
+  }
+
+  /** The bytes of blobs, by id, which one command reads, not one for each. A damaged store may lack some. */
+  private async blobs(ids: readonly string[]): Promise<Map<string, Buffer>> {
+    const blobs = new Map<string, Buffer>()
+    if (ids.length === 0) return blobs
+    const { stdout } = await this.git.run({ args: ['cat-file', '--batch'], input: ids.join('\n') + '\n' })
+    let at = 0
+    for (const id of ids) {
+      // Each answers, in order, with a line; that of a blob ends with its size, and its bytes and a line break follow.
+      const start = stdout.indexOf('\n', at) + 1
+      const size = / blob (\d+)\n$/u.exec(stdout.toString('latin1', at, start))?.[1]
+      at = start
+      if (size === undefined) continue
+      blobs.set(id, stdout.subarray(start, start + Number(size)))
+      at += Number(size) + 1
+    }
+    return blobs
   }
 
   /** The files of a tree or, without one, of the store's index that exclude rules, given as options of `ls-files`, match. */
@@ -808,9 +876,13 @@ export class VersionStore {
 
   /** Drop the files that versions leave out from the index, which leaves them on disk, so that `git add` passes over them. */
   private async forgetLeftOut(signal: AbortSignal): Promise<void> {
-    const leftOut = await this.leftOutIn(undefined, signal)
-    if (leftOut.length === 0) return
-    await this.git.run({ args: ['update-index', '--force-remove', '-z', '--stdin'], input: leftOut.join('\0') + '\0', signal })
+    await this.forget(await this.leftOutIn(undefined, signal), signal)
+  }
+
+  /** Drop files from the index, which leaves them on disk. */
+  private async forget(paths: readonly string[], signal?: AbortSignal): Promise<void> {
+    if (paths.length === 0) return
+    await this.git.run({ args: ['update-index', '--force-remove', '-z', '--stdin'], input: paths.join('\0') + '\0', ...signalOf(signal) })
   }
 
   /** A tree without those of its files that versions leave out and that the project folder has. */
@@ -980,7 +1052,9 @@ export class VersionStore {
     const links = staged.split('\0').flatMap(line => /^160000 [0-9a-f]+ \d\t(.+)$/su.exec(line)?.slice(1, 2) ?? [])
     const folders = [...links]
     if (incomplete) {
-      const left = await this.git.text(['ls-files', '--others', '--exclude-standard', '--directory', '-z'], { signal })
+      // Without `--directory`, which names only the topmost folder that has nothing in the index: Git ends the path of a
+      // folder with its own `.git` with a `/` and does not look into it.
+      const left = await this.git.text(['ls-files', '--others', '--exclude-standard', '-z'], { signal })
       for (const entry of left.split('\0')) {
         if (!entry.endsWith('/')) continue
         const folder = entry.slice(0, -1)
@@ -995,11 +1069,27 @@ export class VersionStore {
   }
 
   /**
-   * The files of a nested repository's folder that versions hold: not its `.git`, ignored files, or large new files. The
-   * folders that Unreal Engine fills beside its `.uproject` and `.uplugin` files become ignored here, as Git does not look
-   * for them.
+   * The files of a nested repository's folder that versions hold: not its `.git`, ignored files, or large new files. What
+   * Unreal Engine writes there ({@link excludeUnrealFolders}) becomes ignored here, as Git does not look for it.
    */
   private async nestedFiles(folder: string, signal: AbortSignal): Promise<string[]> {
+    const files = await this.includedFiles(folder, signal)
+    if (!files.some(isPlugin)) return files
+    const before = await this.foundExcludes()
+    const found = new Set(before)
+    await this.excludeBuilds(files, found)
+    await this.saveFoundExcludes(found)
+    // A plugin that came back without its source needs the builds that its rule left out of the listing.
+    if (before.some(path => !found.has(path))) return await this.includedFiles(folder, signal)
+    const ignored = await this.ignoredPaths(files)
+    return files.filter((_, index) => ignored[index] !== true)
+  }
+
+  /**
+   * The files at any depth of a nested repository's folder that the store's rules let in, once the folders that Unreal
+   * Engine fills beside a file there are among the rules.
+   */
+  private async includedFiles(folder: string, signal: AbortSignal): Promise<string[]> {
     const files: string[] = []
     let level = [folder]
     while (level.length > 0) {
@@ -1026,17 +1116,22 @@ export class VersionStore {
 
   /** Whether the store's ignore rules leave out each path; a folder's path ends with `/`. */
   private async ignoredPaths(paths: readonly string[]): Promise<boolean[]> {
+    return (await this.decidingPatterns(paths)).map(pattern => pattern !== '' && !pattern.startsWith('!'))
+  }
+
+  /**
+   * The pattern of the store's ignore rules that decides about each path, or an empty text where none does; one that
+   * starts with `!` lets the path in. A folder that such a pattern lets in tells it only without a `/` at its end.
+   */
+  private async decidingPatterns(paths: readonly string[]): Promise<string[]> {
     if (paths.length === 0) return []
     // `check-ignore` takes no literal paths; a leading `./` keeps a name such as `:x` from reading as pathspec magic.
     const output = await this.git.text(['check-ignore', '--no-index', '--verbose', '--non-matching', '-z', '--stdin'], {
       input: paths.map(path => `./${path}`).join('\0') + '\0', env: { GIT_LITERAL_PATHSPECS: '0' }, allowExit: [1],
     })
     const fields = output.split('\0')
-    // Each path answers, in order, with its pattern's source, line, and pattern, then itself; a `!` pattern lets it in.
-    return paths.map((_, index) => {
-      const pattern = fields[index * 4 + 2] ?? ''
-      return pattern !== '' && !pattern.startsWith('!')
-    })
+    // Each path answers, in order, with its pattern's source, line, and pattern, then itself.
+    return paths.map((_, index) => fields[index * 4 + 2] ?? '')
   }
 
   /**
@@ -1092,31 +1187,60 @@ export class VersionStore {
       ...this.excludes.patterns,
       ...this.excludes.secrets,
       `/${escapePattern(this.excludes.keptDir)}/`,
-      ...found.map(path => `/${escapePattern(path)}`),
+      ...found.flatMap(foundPatterns),
       ...await this.userIgnores(),
     ].join('\n') + '\n'
     await writeChanged(join(this.git.gitDir, 'info', 'exclude'), text)
   }
 
   /**
-   * Keep the folders that Unreal Engine fills ({@link UNREAL_FOLDERS}) out of versions: those beside each `.uproject`
-   * and `.uplugin` file, and those that lay beside one for as long as they are on disk, since an undo, a restore, or the
-   * user takes the file away and leaves what no version holds. Git does not look into nested repositories, whose folders
-   * {@link nestedFiles} finds.
+   * Keep what Unreal Engine writes out of versions: the folders that it fills ({@link UNREAL_FOLDERS}) beside each
+   * `.uproject` and `.uplugin` file, the builds of each plugin whose source is here, and those that lay beside such a file
+   * for as long as they are on disk, since an undo, a restore, or the user takes the file away and leaves what no version
+   * holds. Git does not look into nested repositories, where {@link nestedFiles} does the same.
    * @param signal - ends the work.
    */
   private async excludeUnrealFolders(signal: AbortSignal): Promise<void> {
-    const descriptions = await this.git.text(
-      ['ls-files', '--cached', '--others', '--exclude-standard', '-z', '--', ...[...UNREAL_FOLDERS.keys()].map(extension => `:(glob)**/*${extension}`)],
-      { env: { GIT_LITERAL_PATHSPECS: '0' }, signal },
-    )
-    const found = await this.withoutGoneFolders()
-    for (const description of descriptions.split('\0').filter(path => path !== '')) {
-      // The index names a file until the first version after it is gone from disk.
+    const files = await this.listing(['ls-files', '--cached', '--others', '--exclude-standard'], [...UNREAL_FOLDERS.keys(), ...PLUGIN_FILES], signal)
+    const found = new Set(await this.withoutGoneFolders())
+    // The index names a file until the first version after it is gone from disk or lies beyond a link.
+    if (files.some(isPlugin)) {
+      const gone = new Set(await this.listing(['diff-files', '--name-only', '--diff-filter=D'], PLUGIN_FILES, signal))
+      await this.excludeBuilds(files.filter(path => !gone.has(path)), found)
+    }
+    for (const description of files.filter(path => unrealFolders(path).length > 0)) {
       const present = await this.onDisk(description)
-      for (const folder of unrealFolders(description)) if (present || await this.onDisk(folder)) found.push(folder)
+      for (const folder of unrealFolders(description)) if (present || await this.onDisk(folder)) found.add(folder)
     }
     await this.saveFoundExcludes(found)
+  }
+
+  /** The paths that a Git command lists of the files whose names end as given, in any letter case. */
+  private async listing(command: readonly string[], endings: readonly string[], signal: AbortSignal): Promise<string[]> {
+    const output = await this.git.text(
+      [...command, '-z', '--', ...endings.map(ending => `:(glob,icase)**/*${ending}`)], { env: { GIT_LITERAL_PATHSPECS: '0' }, signal },
+    )
+    return output.split('\0').filter(path => path !== '')
+  }
+
+  /**
+   * Bring what {@link foundExcludes} lists of the plugins among some files of the project up to date: the builds of each
+   * plugin whose source is among them ({@link rebuiltPlugins}), unless a `!` pattern of the project or the user lets its
+   * `Binaries` folder in, and nothing of the others, whose libraries versions hold.
+   * @param files - the files on disk that the ignore rules leave in, of which those that end with one of
+   * {@link PLUGIN_FILES} count.
+   * @param found - the list, which changes.
+   */
+  private async excludeBuilds(files: readonly string[], found: Set<string>): Promise<void> {
+    const read = async (path: string): Promise<Buffer | undefined> => await readFile(join(this.git.workTree, ...path.split('/'))).catch(() => undefined)
+    const plugins = [...await rebuiltPlugins(files, read, path => this.fold(path))]
+    const patterns = await this.decidingPatterns(plugins.map(([folder]) => folder.slice(0, -1)))
+    // A plugin may have lost its source since, and an earlier build of the app listed the whole folder of each.
+    const folders = new Set(plugins.map(([folder]) => this.fold(folder)))
+    for (const path of found) if (folders.has(this.fold(listedFolder(path)))) found.delete(path)
+    for (const [index, [folder, rebuilt]] of plugins.entries()) {
+      if (rebuilt && patterns[index]?.startsWith('!') !== true) found.add(`${folder}${BUILDS}`)
+    }
   }
 
   /** Forget Unreal Engine's folders that are gone from disk before a restore or an undo writes the game's own in their place. */
@@ -1127,7 +1251,7 @@ export class VersionStore {
   /** What {@link foundExcludes} lists but the folders that are gone from disk. */
   private async withoutGoneFolders(): Promise<string[]> {
     const found: string[] = []
-    for (const path of await this.foundExcludes()) if (!isFolderPath(path) || await this.onDisk(path)) found.push(path)
+    for (const path of await this.foundExcludes()) if (!isFolderPath(path) || await this.onDisk(listedFolder(path))) found.push(path)
     return found
   }
 
@@ -1189,7 +1313,8 @@ export class VersionStore {
 
   /**
    * What the store found in the project that stays out of versions, as `large-files.json` lists it: the files kept out
-   * for their size, and the folders that Unreal Engine fills, whose paths end with `/`.
+   * for their size, the folders that Unreal Engine fills, whose paths end with `/`, and the `Binaries` folders of the
+   * plugins whose builds stay out, whose paths end with `/` and {@link BUILDS}.
    */
   private async foundExcludes(): Promise<string[]> {
     try {
@@ -1419,13 +1544,29 @@ function escapePattern(path: string): string {
  */
 function unrealFolders(description: string): string[] {
   const parent = description.slice(0, description.lastIndexOf('/') + 1)
-  const names = UNREAL_FOLDERS.get(description.slice(description.lastIndexOf('.'))) ?? []
+  const names = UNREAL_FOLDERS.get(description.slice(description.lastIndexOf('.')).toLowerCase()) ?? []
   return names.map(name => `${parent}${name}/`)
 }
 
-/** Whether a path that {@link VersionStore.foundExcludes} lists is a folder's. */
+/** Whether a file describes a plugin of Unreal Engine. */
+function isPlugin(path: string): boolean {
+  return /\.uplugin$/iu.test(path)
+}
+
+/** Whether a path that {@link VersionStore.foundExcludes} lists is a folder's, for all of it or for the builds in it. */
 function isFolderPath(path: string): boolean {
   return path.endsWith('/')
+}
+
+/** A path that {@link VersionStore.foundExcludes} lists, without what tells that only the builds in the folder stay out. */
+function listedFolder(path: string): string {
+  return path.endsWith(`/${BUILDS}`) ? path.slice(0, -BUILDS.length) : path
+}
+
+/** The exclude patterns of a path that {@link VersionStore.foundExcludes} lists. */
+function foundPatterns(path: string): string[] {
+  const pattern = `/${escapePattern(listedFolder(path))}`
+  return path.endsWith(`/${BUILDS}`) ? buildPatterns(pattern) : [pattern]
 }
 
 /** The revisions of a pack of versions for `pack-objects --revs`, one a line. */

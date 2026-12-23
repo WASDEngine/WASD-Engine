@@ -3,9 +3,8 @@
  * build of it (`own-build.ts`).
  * @module @deepseek-ai/dsh-unreal/src/engine
  */
-import { readFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
-import { isNodeErrno, parseJson } from './files.ts'
+import { isNodeErrno, parseJson, readUnrealText } from './files.ts'
 import type { UnrealPlatform } from './platform.ts'
 
 /** What WASD Engine's own build of Unreal Engine holds, as its `runtime.json` lists it. */
@@ -41,6 +40,15 @@ export interface UnrealEngine {
   readonly own?: OwnBuild
 }
 
+/**
+ * The release of an engine without its patch, by which projects and Epic's launchers name it.
+ * @param engine - the engine.
+ * @returns `major.minor`, such as `5.9`.
+ */
+export function engineRelease(engine: UnrealEngine): string {
+  return engine.version.split('.').slice(0, 2).join('.')
+}
+
 /** Which engine to look for. */
 export interface EngineSearch {
   /** The release, `major.minor`. */
@@ -61,7 +69,7 @@ interface Candidate {
 /** Read a file that may be absent, or that the user or a program that has it open may keep from being read. */
 async function readText(path: string): Promise<string | undefined> {
   try {
-    return await readFile(path, 'utf8')
+    return (await readUnrealText(path)).text
   } catch (error) {
     if (isNodeErrno(error, 'ENOENT', 'ENOTDIR', 'EACCES', 'EPERM', 'EBUSY')) return undefined
     throw error

@@ -38,6 +38,11 @@ export interface ToolSetupItem {
   readonly totalBytes?: number
   /** Why the last installation stopped, while `failed`. */
   readonly message?: string
+  /**
+   * Set while `failed` because its server has another file than the one that this version of WASD Engine expects: only the
+   * user's Try again and the next start of the app download it again, and an update of WASD Engine expects the new file.
+   */
+  readonly wrongFile?: true
   /** The calls that wait for it. */
   readonly calls: ToolSetupCalls
 }

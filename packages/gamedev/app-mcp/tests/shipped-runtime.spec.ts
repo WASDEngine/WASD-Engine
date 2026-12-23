@@ -4,7 +4,7 @@
  */
 import { execFileSync } from 'node:child_process'
 import { mkdir, readdir, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, win32 } from 'node:path'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { z } from 'zod'
 import type { CommandArgv, CommandOptions, CommandResult } from '../src/setup-host.ts'
@@ -121,54 +121,107 @@ const FAILURES = {
   moveFailed: (directory: string, cause: unknown) => new Error(`move ${directory}: ${(cause as Error).message}`),
 }
 
-/** A Windows host whose tar unpacks the given runtime.json and the program into its working folder. */
+/** The files of a whole runtime, by their paths inside its folder. */
+const RUNTIME_FILES = {
+  'runtime.json': JSON.stringify({ ...RECORD, sha256: {} }), 'bin\\python3.13.exe': 'program', 'bin\\python313.dll': 'library', 'lib\\site.py': 'module',
+}
+
+/** An error with the code that Node gives a rename or a removal that the system refuses. */
+const refused = (code: string): Error => Object.assign(new Error(`${code}: refused`), { code })
+
+/**
+ * A Windows host with its disk in memory, whose tar unpacks {@link RUNTIME_FILES} into its working folder. As on
+ * Windows, a folder replaces no other folder, not even an empty one; a folder with a file that a program uses neither
+ * moves nor goes away; and the used file itself moves.
+ */
 class FakeUnpackHost implements RuntimeUnpackHost {
   readonly platform: NodeJS.Platform = 'win32'
   readonly arch = 'x64'
   readonly env: NodeJS.ProcessEnv = { SystemRoot: 'C:\\Windows' }
   readonly homeDirectory = 'C:\\Users\\dev'
-  readonly files = new Map<string, string>()
-  readonly executables = new Set<string>([TAR])
+  /** What each path holds: the text of a file, programs included, and null for a folder. */
+  private readonly disk = new Map<string, string | null>()
+  /** The files that a program runs from or holds open. */
+  readonly inUse = new Set<string>()
   readonly commands: { argv: CommandArgv; options: CommandOptions }[] = []
   readonly made: string[] = []
   readonly renamed: [string, string][] = []
   readonly removed: string[] = []
-  /** What the data root's runtime folder lists. */
-  runtimeEntries: readonly string[] = []
-  /** Paths whose removal fails, as Windows fails one that holds a file in use. */
-  readonly busy = new Set<string>()
 
   constructor(
     private readonly unpack: (destination: string) => CommandResult = (destination) => {
-      this.files.set(`${destination}\\runtime.json`, JSON.stringify({ ...RECORD, sha256: {} }))
-      this.executables.add(`${destination}\\bin\\python3.13.exe`)
+      this.put(destination, RUNTIME_FILES)
       return { exitCode: 0, signal: null, output: '' }
     },
+    /** Called before each rename; what it throws refuses the rename. */
     private readonly renaming: (from: string, to: string) => void = () => {},
-  ) {}
+  ) {
+    this.put('C:\\Windows\\System32', { 'tar.exe': 'program' })
+    this.addFolder(RUNTIMES)
+  }
 
-  async isExecutable(file: string): Promise<boolean> { return this.executables.has(file) }
-  async listDirectory(directory: string): Promise<readonly string[]> { return directory === RUNTIMES ? this.runtimeEntries : [] }
+  /** Put files into a folder, by their paths inside it, and make the folders that they need. */
+  put(folder: string, texts: Readonly<Record<string, string>>): void {
+    for (const [name, text] of Object.entries(texts)) {
+      this.addFolder(win32.dirname(win32.join(folder, name)))
+      this.disk.set(win32.join(folder, name), text)
+    }
+  }
 
-  async readTextFile(file: string): Promise<string | undefined> { return this.files.get(file) }
-  async makeDirectory(directory: string): Promise<void> { this.made.push(directory) }
+  private addFolder(folder: string): void {
+    if (this.disk.has(folder)) return
+    this.disk.set(folder, null)
+    this.addFolder(win32.dirname(folder))
+  }
+
+  /** The files below a folder, by their paths inside it. */
+  contents(folder: string): Readonly<Record<string, string>> {
+    return Object.fromEntries(this.at(folder).flatMap((entry) => {
+      const text = this.disk.get(entry)
+      return typeof text === 'string' ? [[win32.relative(folder, entry), text]] : []
+    }))
+  }
+
+  /** The file or folder at a path, and everything below it. */
+  private at(target: string): string[] {
+    return [...this.disk.keys()].filter(entry => entry === target || entry.startsWith(`${target}\\`))
+  }
+
+  private busy(target: string): boolean {
+    return this.at(target).some(entry => this.inUse.has(entry))
+  }
+
+  async isExecutable(file: string): Promise<boolean> { return typeof this.disk.get(file) === 'string' }
+
+  async listDirectory(directory: string): Promise<readonly string[]> {
+    return this.at(directory).filter(entry => entry !== directory && win32.dirname(entry) === directory).map(entry => win32.basename(entry))
+  }
+
+  async readTextFile(file: string): Promise<string | undefined> { return this.disk.get(file) ?? undefined }
+
+  async makeDirectory(directory: string): Promise<void> {
+    this.made.push(directory)
+    this.addFolder(directory)
+  }
+
   async rename(from: string, to: string): Promise<void> {
     this.renaming(from, to)
+    if (!this.disk.has(from) || !this.disk.has(win32.dirname(to))) throw refused('ENOENT')
+    const folder = this.disk.get(from) === null
+    if (folder ? this.disk.has(to) || this.busy(from) : this.disk.get(to) === null || this.busy(to)) throw refused('EPERM')
     this.renamed.push([from, to])
-    for (const [file, text] of [...this.files]) {
-      if (!file.startsWith(`${from}\\`)) continue
-      this.files.delete(file)
-      this.files.set(to + file.slice(from.length), text)
-    }
-    for (const file of [...this.executables].filter(file => file.startsWith(`${from}\\`))) {
-      this.executables.delete(file)
-      this.executables.add(to + file.slice(from.length))
+    for (const entry of this.at(from)) {
+      const moved = to + entry.slice(from.length)
+      this.disk.set(moved, this.disk.get(entry) ?? null)
+      this.disk.delete(entry)
+      if (this.inUse.delete(entry)) this.inUse.add(moved)
     }
   }
 
   async remove(target: string): Promise<void> {
-    if (this.busy.has(target)) throw Object.assign(new Error(`EBUSY: resource busy or locked, rmdir '${target}'`), { code: 'EBUSY' })
+    if (this.busy(target)) throw refused('EBUSY')
     this.removed.push(target)
+    for (const entry of this.at(target)) this.disk.delete(entry)
   }
 
   async run(argv: CommandArgv, options: CommandOptions): Promise<CommandResult> {
@@ -204,29 +257,32 @@ describe('installRuntimeArchive and readInstalledRuntime', () => {
     expect(found?.resolve(RECORD.program)).toBe(PROGRAM)
   })
 
-  it('finds no runtime in a folder whose runtime.json is not JSON or describes another runtime, or whose program is missing', async () => {
-    const texts = ['{', '[]', JSON.stringify({ ...RECORD, format: 2 }), JSON.stringify({ ...RECORD, version: '5.3.1-wasd.0' }),
+  it('finds no runtime in a folder with a missing, empty, or damaged runtime.json, with another runtime, or without the program, and replaces it', async () => {
+    const program = { 'bin\\python3.13.exe': 'program of a broken runtime' }
+    const texts = ['', '\0'.repeat(300), '{', '[]', JSON.stringify({ ...RECORD, format: 2 }), JSON.stringify({ ...RECORD, version: '5.3.1-wasd.0' }),
       JSON.stringify({ ...RECORD, platform: 'darwin' }), JSON.stringify({ ...RECORD, arch: 'arm64' }), JSON.stringify({ ...RECORD, program: 'bin/other.exe' })]
-    for (const text of texts) {
+    const broken = [program, { 'runtime.json': RUNTIME_FILES['runtime.json'] }, ...texts.map(text => ({ ...program, 'runtime.json': text }))]
+    for (const files of broken) {
       const host = new FakeUnpackHost()
-      host.files.set(`${INSTALLED}\\runtime.json`, text)
-      host.executables.add(PROGRAM)
+      host.put(INSTALLED, files)
       await expect(readInstalledRuntime(KIND, DATA, host)).resolves.toBeUndefined()
       await expect(installRuntimeArchive(ARCHIVE, KIND, DATA, host, signal, FAILURES)).resolves.toMatchObject({ directory: INSTALLED })
       await expect(readInstalledRuntime(KIND, DATA, host)).resolves.toMatchObject({ record: RECORD })
+      expect(host.contents(INSTALLED)).toEqual(RUNTIME_FILES)
+      await expect(host.listDirectory(RUNTIMES)).resolves.toEqual(['5.3.1-wasd.1'])
     }
   })
 
   it('reports a missing tar, a failing tar, and an archive of another runtime, and leaves nothing behind', async () => {
     const other = (destination: string): CommandResult => {
-      host.files.set(`${destination}\\runtime.json`, JSON.stringify({ ...RECORD, version: '5.3.1-wasd.0' }))
+      host.put(destination, { ...RUNTIME_FILES, 'runtime.json': JSON.stringify({ ...RECORD, version: '5.3.1-wasd.0' }) })
       return { exitCode: 0, signal: null, output: '' }
     }
     let host = new FakeUnpackHost()
     const cases: readonly (readonly [() => FakeUnpackHost, RegExp])[] = [
       [() => {
         const fake = new FakeUnpackHost()
-        fake.executables.delete(TAR)
+        fake.env.SystemRoot = 'C:\\Missing'
         return fake
       }, /blender\.tar\.gz: no tar program was found to unpack it; Windows 10 and later have one in System32$/u],
       [() => new FakeUnpackHost(() => ({ exitCode: 1, signal: null, output: ' tar: Truncated input file\n' })), /tar could not unpack it \(exit code 1\): tar: Truncated input file$/u],
@@ -243,14 +299,14 @@ describe('installRuntimeArchive and readInstalledRuntime', () => {
 
   it('keeps its unpack folder while it holds a file in use, after a runtime another process moved into place or a failing tar', async () => {
     const raced: FakeUnpackHost = new FakeUnpackHost(undefined, (from) => {
-      raced.busy.add(from)
-      raced.executables.add(PROGRAM)
-      throw new Error('directory not empty')
+      raced.inUse.add(`${from}\\runtime.json`)
+      raced.put(INSTALLED, RUNTIME_FILES)
     })
     await expect(installRuntimeArchive(ARCHIVE, KIND, DATA, raced, signal, FAILURES)).resolves.toMatchObject({ directory: INSTALLED })
     expect(raced.removed).toEqual([])
     const failing: FakeUnpackHost = new FakeUnpackHost((destination) => {
-      failing.busy.add(destination)
+      failing.put(destination, RUNTIME_FILES)
+      failing.inUse.add(`${destination}\\runtime.json`)
       return { exitCode: 1, signal: null, output: 'tar: Truncated input file' }
     })
     await expect(installRuntimeArchive(ARCHIVE, KIND, DATA, failing, signal, FAILURES))
@@ -266,86 +322,122 @@ describe('installRuntimeArchive and readInstalledRuntime', () => {
 })
 
 describe('moveIntoPlace', () => {
-  const target = { directory: INSTALLED, program: PROGRAM }
+  const BUILT = 'C:\\built'
+  /** A runtime that does not work, since its record is empty. */
+  const BROKEN_FILES = { 'runtime.json': '', 'bin\\python3.13.exe': 'old program', 'bin\\python313.dll': 'old library', 'lib\\site.py': 'old module' }
+  const STALE = expect.stringMatching(/\\5\.3\.1-wasd\.1\.stale-[0-9a-f-]{36}$/u) as string
   const failure = (cause: unknown): Error => new Error(`failed: ${(cause as Error).message}`)
 
+  /** A host with a built runtime, and what is at its final path, whose renames the given function may refuse. */
+  function hostWith(installed: Readonly<Record<string, string>>, renaming?: (from: string, to: string) => void): FakeUnpackHost {
+    const host = new FakeUnpackHost(undefined, renaming)
+    host.put(BUILT, RUNTIME_FILES)
+    host.put(INSTALLED, installed)
+    return host
+  }
+
+  /** Move the built runtime of a host to its final path. */
+  async function move(host: FakeUnpackHost): Promise<void> {
+    const works = async (): Promise<boolean> => await readInstalledRuntime(KIND, DATA, host) !== undefined
+    await moveIntoPlace(host, BUILT, { directory: INSTALLED, program: PROGRAM, works }, failure)
+  }
+
   it('accepts a working folder that another server moved into place first', async () => {
-    const host: FakeUnpackHost = new FakeUnpackHost(undefined, () => {
-      host.executables.add(PROGRAM)
-      throw new Error('directory not empty')
-    })
-    await expect(moveIntoPlace(host, 'C:\\built', target, failure)).resolves.toBeUndefined()
+    const others = { ...RUNTIME_FILES, 'lib\\site.py': 'module of the other server' }
+    const host = hostWith(others)
+    await expect(move(host)).resolves.toBeUndefined()
+    expect(host.contents(INSTALLED)).toEqual(others)
+    expect(host.renamed).toEqual([])
     expect(host.removed).toEqual([])
   })
 
-  it('moves a broken folder aside, replaces it, and deletes it', async () => {
-    let renames = 0
-    const host = new FakeUnpackHost(undefined, () => { if (renames++ === 0) throw new Error('directory not empty') })
-    await moveIntoPlace(host, 'C:\\built', target, failure)
-    const [[from, stale], [built, to]] = host.renamed as [[string, string], [string, string]]
-    expect([from, built, to]).toEqual([INSTALLED, 'C:\\built', INSTALLED])
-    expect(stale).toMatch(/\.stale-[0-9a-f-]{36}$/u)
-    expect(host.removed).toEqual([stale])
+  it('moves a broken folder aside, replaces it, and deletes it, also when its program is there', async () => {
+    const host = hostWith(BROKEN_FILES)
+    await move(host)
+    expect(host.contents(INSTALLED)).toEqual(RUNTIME_FILES)
+    expect(host.renamed).toEqual([[INSTALLED, STALE], [BUILT, INSTALLED]])
+    expect(host.removed).toEqual([STALE])
   })
 
   it('keeps the folder it moved into place when the broken folder it moved aside holds a file in use', async () => {
-    let renames = 0
-    const host: FakeUnpackHost = new FakeUnpackHost(undefined, (from, to) => {
-      if (from === INSTALLED) host.busy.add(to)
-      if (renames++ === 0) throw new Error('directory not empty')
-    })
-    await expect(moveIntoPlace(host, 'C:\\built', target, failure)).resolves.toBeUndefined()
-    expect(host.renamed).toEqual([[INSTALLED, expect.stringMatching(/\.stale-[0-9a-f-]{36}$/u) as string], ['C:\\built', INSTALLED]])
+    // A malware scanner opens a file of the folder once it is aside.
+    const host = hostWith(BROKEN_FILES, (from, to) => { if (from === INSTALLED) host.inUse.add(`${to}\\lib\\site.py`) })
+    await expect(move(host)).resolves.toBeUndefined()
+    expect(host.renamed).toEqual([[INSTALLED, STALE], [BUILT, INSTALLED]])
     expect(host.removed).toEqual([])
   })
 
-  it('reports the first rename when nothing can be moved aside, and the retry when it fails', async () => {
-    const stuck = new FakeUnpackHost(undefined, () => { throw new Error('busy') })
-    await expect(moveIntoPlace(stuck, 'C:\\built', target, failure)).rejects.toThrow('failed: busy')
-    let renames = 0
-    const retry = new FakeUnpackHost(undefined, () => { if (renames++ !== 1) throw new Error(renames === 1 ? 'directory not empty' : 'disk full') })
-    await expect(moveIntoPlace(retry, 'C:\\built', target, failure)).rejects.toThrow('failed: disk full')
-    expect(retry.removed).toHaveLength(1)
-    renames = 0
-    const raced: FakeUnpackHost = new FakeUnpackHost(undefined, () => {
-      renames++
-      if (renames === 3) raced.executables.add(PROGRAM)
-      if (renames !== 2) throw new Error('directory not empty')
-    })
-    await expect(moveIntoPlace(raced, 'C:\\built', target, failure)).resolves.toBeUndefined()
+  it('replaces a broken folder that a program runs from where it is, its program last, and leaves the used files aside', async () => {
+    vi.useFakeTimers()
+    onTestFinished(() => { vi.useRealTimers() })
+    const host = hostWith({ ...BROKEN_FILES, 'lib\\cache.pyc': 'old cache' })
+    host.inUse.add(PROGRAM).add(`${INSTALLED}\\bin\\python313.dll`)
+    const moving = move(host)
+    await vi.advanceTimersByTimeAsync(10_000)
+    await expect(moving).resolves.toBeUndefined()
+    expect(host.contents(INSTALLED)).toEqual(RUNTIME_FILES)
+    expect(host.renamed.at(0)?.[0]).toBe(PROGRAM)
+    expect(host.renamed.at(-1)?.[1]).toBe(PROGRAM)
+    expect([...host.inUse]).toEqual([
+      expect.stringMatching(/\.stale-[0-9a-f-]{36}\\[0-9a-f-]{36}$/u), expect.stringMatching(/\.stale-[0-9a-f-]{36}\\[0-9a-f-]{36}$/u),
+    ])
+    expect(host.removed).toEqual([])
   })
 
-  /** An error with the code that Node gives a failed rename. */
-  const refused = (code: string): Error => Object.assign(new Error(`${code}: rename refused`), { code })
+  it('reports a file that its program does not let move, and leaves a folder that the next installation replaces', async () => {
+    vi.useFakeTimers()
+    onTestFinished(() => { vi.useRealTimers() })
+    const library = `${INSTALLED}\\bin\\python313.dll`
+    const host = hostWith(BROKEN_FILES, (from) => { if (from === library && host.inUse.has(library)) throw refused('EBUSY') })
+    host.inUse.add(library)
+    const failed = expect(move(host)).rejects.toThrow('failed: EBUSY: refused')
+    await vi.advanceTimersByTimeAsync(10_000)
+    await failed
+    await expect(readInstalledRuntime(KIND, DATA, host)).resolves.toBeUndefined()
+    host.inUse.clear()
+    host.put(BUILT, RUNTIME_FILES)
+    await move(host)
+    expect(host.contents(INSTALLED)).toEqual(RUNTIME_FILES)
+  })
+
+  it('reports the first rename when nothing can be moved aside, and the retry when it fails', async () => {
+    const stuck = hostWith(BROKEN_FILES, () => { throw new Error('read-only file system') })
+    await expect(move(stuck)).rejects.toThrow('failed: read-only file system')
+    const full = hostWith(BROKEN_FILES, () => { if (full.renamed.length > 0) throw new Error('disk full') })
+    await expect(move(full)).rejects.toThrow('failed: disk full')
+    expect(full.removed).toEqual([STALE])
+    const raced = hostWith(BROKEN_FILES, () => { if (raced.renamed.length > 0) raced.put(INSTALLED, RUNTIME_FILES) })
+    await expect(move(raced)).resolves.toBeUndefined()
+    expect(raced.renamed).toEqual([[INSTALLED, STALE]])
+  })
 
   it('tries a rename that Windows refuses while a program holds a file inside the folder again, sooner at first', async () => {
     vi.useFakeTimers()
     onTestFinished(() => { vi.useRealTimers() })
     let refusals = 0
-    const host = new FakeUnpackHost(undefined, () => {
+    const host = hostWith({}, () => {
       refusals++
       if (refusals <= 3) throw refused(['EPERM', 'EACCES', 'EBUSY'][refusals - 1]!)
     })
-    const moving = moveIntoPlace(host, 'C:\\built', target, failure)
+    const moving = move(host)
     await vi.advanceTimersByTimeAsync(699)
     expect(refusals).toBe(3)
     await vi.advanceTimersByTimeAsync(1)
     await expect(moving).resolves.toBeUndefined()
-    expect(host.renamed).toEqual([['C:\\built', INSTALLED]])
+    expect(host.renamed).toEqual([[BUILT, INSTALLED]])
   })
 
   it('gives up on a held folder after about 10 s and reports the refusal', async () => {
     vi.useFakeTimers()
     onTestFinished(() => { vi.useRealTimers() })
     let attempts = 0
-    // Nothing is at the final path, so moving it aside fails as Windows fails a missing folder.
-    const host = new FakeUnpackHost(undefined, (from) => {
-      if (from === INSTALLED) throw refused('ENOENT')
+    // Nothing is at the final path, so nothing can be moved aside either.
+    const host = hostWith({}, (from) => {
+      if (from !== BUILT) return
       attempts++
       throw refused('EBUSY')
     })
-    const moving = moveIntoPlace(host, 'C:\\built', target, failure)
-    const failed = expect(moving).rejects.toThrow('failed: EBUSY: rename refused')
+    const failed = expect(move(host)).rejects.toThrow('failed: EBUSY: refused')
     await vi.advanceTimersByTimeAsync(9999)
     expect(attempts).toBe(8)
     await vi.advanceTimersByTimeAsync(1)
@@ -356,13 +448,10 @@ describe('moveIntoPlace', () => {
   it('does not wait when a folder is at the destination, which Windows refuses with the same codes', async () => {
     vi.useFakeTimers()
     onTestFinished(() => { vi.useRealTimers() })
-    let renames = 0
-    const host = new FakeUnpackHost(undefined, () => { if (renames++ === 0) throw refused('EPERM') })
-    host.runtimeEntries = ['5.3.1-wasd.1']
-    await expect(moveIntoPlace(host, 'C:\\built', target, failure)).resolves.toBeUndefined()
+    const host = hostWith(BROKEN_FILES)
+    await expect(move(host)).resolves.toBeUndefined()
     expect(vi.getTimerCount()).toBe(0)
-    const [[from], [built, to]] = host.renamed as [[string, string], [string, string]]
-    expect([from, built, to]).toEqual([INSTALLED, 'C:\\built', INSTALLED])
+    expect(host.renamed).toEqual([[INSTALLED, STALE], [BUILT, INSTALLED]])
   })
 })
 
@@ -381,7 +470,7 @@ describe('nodeRuntimeUnpackHost', () => {
       .resolves.toEqual({ exitCode: 0, signal: null, output: '0123456789' })
   })
 
-  it.skipIf(process.platform === 'win32')('installs a runtime with the real tar, and replaces a broken one', async () => {
+  it.skipIf(process.platform === 'win32')('installs a runtime with the real tar, and replaces a broken one, also with its program there', async () => {
     const root = await temporaryDirectory('dsh-app-mcp-unpack-')
     const record = { ...RECORD, platform: process.platform, arch: process.arch, program: 'bin/python3.13' }
     const content = join(root, 'content')
@@ -403,5 +492,11 @@ describe('nodeRuntimeUnpackHost', () => {
     await expect(readInstalledRuntime(KIND, dataRoot, host)).resolves.toMatchObject({ directory, record })
     await expect(readdir(join(dataRoot, 'runtime'))).resolves.toEqual(['5.3.1-wasd.1'])
     await expect(readdir(dataRoot)).resolves.toEqual(['runtime', 'workers'])
+    // What a power cut leaves of a file whose content was not on the disk yet.
+    await writeFile(join(directory, 'runtime.json'), '')
+    await expect(readInstalledRuntime(KIND, dataRoot, host)).resolves.toBeUndefined()
+    await installRuntimeArchive(archive, KIND, dataRoot, host, new AbortController().signal, FAILURES)
+    await expect(readInstalledRuntime(KIND, dataRoot, host)).resolves.toMatchObject({ directory, record })
+    await expect(readdir(join(dataRoot, 'runtime'))).resolves.toEqual(['5.3.1-wasd.1'])
   })
 })

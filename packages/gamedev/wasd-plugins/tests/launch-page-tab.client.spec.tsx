@@ -240,7 +240,7 @@ describe('Launch page tab', () => {
     }
   })
 
-  it('plays a game served from the app\'s own origin without that origin, so it cannot reach the app', async () => {
+  it('plays a game served from the app\'s own origin without that origin, so it cannot reach the app\'s page', async () => {
     // An address without an origin loads from the app's too.
     for (const playUrl of [`${window.location.origin}/games/neon/3/index.html`, '/games/neon/3/index.html']) {
       const game: WasdLaunchGame = { ...GAME, releases: [{ version: 3, web: true, playUrl }] }
@@ -262,6 +262,21 @@ describe('Launch page tab', () => {
     expect([artHue('Neon Drift'), artHue('霓虹漂移'), artHue('A')]).toEqual([2, 0, 3])
     expect(screen.queryByText(en['launch.site.install'])).toBeNull()
     expect(screen.getByRole('heading', { name: en['launch.site.comments'] })).toBeTruthy()
+  })
+
+  it('credits ACE Music with its link under the player of a game that credits it, also while the game plays', async () => {
+    const credit = (): Element | null => document.querySelector('[data-ace-music-credit="launch"]')
+    preview({ cwd: FOLDER })
+    await screen.findByText(en['launch.site.install'])
+    expect(credit()).toBeNull()
+    cleanup()
+    preview({ cwd: FOLDER, reads: [{ view: { ...LIVE, game: { ...GAME, aceMusic: true } } }] })
+    await screen.findByText(en['launch.site.install'])
+    expect(credit()?.textContent).toBe('Music may be composed with ACE Music')
+    expect(page().getByRole('link', { name: 'ACE Music' }).getAttribute('href')).toBe('https://acemusic.ai')
+    await press('Play Neon Drift')
+    expect(document.querySelector('iframe')).toBeTruthy()
+    expect(credit()?.textContent).toBe('Music may be composed with ACE Music')
   })
 
   it('says that a page has no comments only when the site counted none, and before the first release', async () => {

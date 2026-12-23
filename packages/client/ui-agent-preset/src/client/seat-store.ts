@@ -75,8 +75,10 @@ export class AgentPresetSeatController {
 
   /** Only the newest roster read may publish after overlapping refreshes. */
   private loadGeneration = 0
-  /** Completion of the active Host selection; Settings choices wait before staging. */
-  private pendingSelection: Promise<undefined> | undefined
+  /** Preset the Host is being asked for, which the chip names, and the completion that choices made elsewhere wait for. */
+  private pendingSelection: { readonly preset: string; readonly settled: Promise<undefined> } | undefined
+  /** The choice staged here since a Workspace was picked, unless the Host refused it. */
+  private choice: string | undefined
 
   constructor(
     private readonly ctx: ClientContext,
@@ -120,8 +122,9 @@ export class AgentPresetSeatController {
     const error = this.store.getSnapshot().error
     this.set({
       options: presetOptions(presets),
-      // Staged pick first, then the composition the current session
-      // already carries, then the Host-effective default. The middle term is
+      // Staged pick first, then the one the Host is still composing, then the
+      // composition the current session already carries, then the
+      // Host-effective default. The Session's own term is
       // what keeps a late-landing load from regressing the display after
       // an applied stage was consumed — the chip mounts (and loads) only
       // once the flow's session is current, so the reply can arrive after
@@ -148,9 +151,13 @@ export class AgentPresetSeatController {
     }
   }
 
-  /** The preset the chip names: the stage, then the current Session's preset, then the Host-effective default without one. */
+  /**
+   * The preset the chip names: the stage, then the one the Host is being asked for, then the current Session's preset,
+   * then the Host-effective default without one.
+   */
   private shown(session: SeatSession | undefined): string {
-    return this.staged.id ?? (session === undefined ? this.fallback : this.presetOfSession(session) ?? '')
+    return this.staged.id ?? this.pendingSelection?.preset
+      ?? (session === undefined ? this.fallback : this.presetOfSession(session) ?? '')
   }
 
   /** The preset a Session's log records, or the one its Agent is composed under while it records none. */
@@ -191,6 +198,7 @@ export class AgentPresetSeatController {
    * chip should announce itself on the session it lands on.
    */
   stage(id: string, introduce = false): void {
+    this.choice = id
     this.staged.id = id
     this.staged.introduce = introduce
     this.set({ current: id, error: null, introduce })
@@ -215,21 +223,45 @@ export class AgentPresetSeatController {
   }
 
   /**
-   * Apply a Settings choice only if its captured Session is still current and
+   * Note what the chip names as a Workspace is picked, for the Session that opens. That may be the Session shown, which
+   * the Host puts under the default as it opens: there a choice made since counts, and else the noted preset. For any
+   * other Session, what this chip names once that one opens counts.
+   * @returns the call that asks for the preset on the blank Session that the main view now shows, given that Session's
+   * controller and id. It asks as a pick on that Session's chip does, so a refusal has the same Toast and leaves the
+   * Session under the preset it has. This chip's roster names the preset until the other one has read its own.
+   */
+  handOver(): (next: AgentPresetSeatController, sessionId: SessionSummary['id']) => void {
+    const noted = this.store.getSnapshot().current
+    this.choice = undefined
+    return (next, sessionId) => {
+      const { options, current } = this.store.getSnapshot()
+      const preset = next === this ? this.choice ?? noted : current
+      if (preset === '') return
+      if (next.store.getSnapshot().options.length === 0) next.set({ options })
+      // The list may still name the preset that the Session had before the Host put it under the default.
+      void next.syncBlankSession(sessionId, preset, preset !== this.fallback)
+    }
+  }
+
+  /**
+   * Apply a choice made in Settings, or on the Session before, only if its captured Session is still current and
    * blank after any pending selection settles. The selection uses the existing stage/apply path.
-   * @param expectedSessionId - blank Session captured before the Settings write.
-   * @param id - the effective default that the write persisted.
+   * @param expectedSessionId - blank Session the choice is for, captured before a Settings write.
+   * @param id - the chosen preset; for a Settings write, the effective default that it persisted.
+   * @param evenIfListed - ask the Host also when the list names the preset for the Session already; the Host leaves a
+   * Session that runs it as it is.
    * @returns the Host refusal text, or undefined when applied or no longer relevant.
    */
   async syncBlankSession(
     expectedSessionId: SessionSummary['id'],
     id: string,
+    evenIfListed = false,
   ): Promise<string | undefined> {
-    while (this.pendingSelection !== undefined) await this.pendingSelection
+    while (this.pendingSelection !== undefined) await this.pendingSelection.settled
     const session = this.currentSession()
     if (session === undefined || !session.blank || session.id !== expectedSessionId) return undefined
     this.stage(id)
-    const outcome = await this.apply()
+    const outcome = await this.apply(evenIfListed)
     return outcome.kind === 'refused' ? outcome.reason : undefined
   }
 
@@ -246,9 +278,10 @@ export class AgentPresetSeatController {
    * Called both by `select()` and by whoever observes the current session
    * changing, because the session may appear either before or after the pick.
    * List updates do not repeat a selection while its response is pending.
+   * @param evenIfListed - ask the Host also when the list names the staged preset for the Session already.
    * @returns how this attempt settled; only a Host commit of the staged preset is applied.
    */
-  async apply(): Promise<AgentPresetApplyOutcome> {
+  async apply(evenIfListed = false): Promise<AgentPresetApplyOutcome> {
     if (this.store.getSnapshot().busy) return UNCHANGED
     const staged = this.staged.id
     const session = this.currentSession()
@@ -260,7 +293,7 @@ export class AgentPresetSeatController {
     }
     if (session === undefined) return { kind: 'staged' }
     // The stage names the next new session's preset, so a started session never takes it.
-    if (!session.blank || presetOf(session) === staged) {
+    if (!session.blank || (!evenIfListed && presetOf(session) === staged)) {
       this.clearStage()
       return UNCHANGED
     }
@@ -279,8 +312,9 @@ export class AgentPresetSeatController {
     id: string,
   ): Promise<AgentPresetApplyOutcome> {
     const completion = Promise.withResolvers<undefined>()
-    this.pendingSelection = completion.promise
+    this.pendingSelection = { preset: id, settled: completion.promise }
     const refuse = (reason: string): AgentPresetApplyOutcome => {
+      this.choice = undefined
       this.set({
         error: { reason, preset: this.store.getSnapshot().options.find(option => option.id === id) ?? { id } },
         current: this.staged.id ?? this.presetOfSession(session) ?? '',

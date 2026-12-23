@@ -17,13 +17,29 @@ export type InstallationView =
   | { readonly state: 'installing'; readonly totalBytes?: number }
   /** It is there; with the size of its download when this app's installation brought it. */
   | { readonly state: 'ready'; readonly totalBytes?: number }
-  /** It is not there, because the last installation stopped; with the bytes that had arrived, and its size once that was known. */
-  | { readonly state: 'failed'; readonly message: string; readonly receivedBytes: number; readonly totalBytes?: number }
+  /**
+   * It is not there, because the last installation stopped; with the bytes that had arrived, and its size once that was
+   * known. With `wrongFile`, its server has another file than the one that this version of WASD Engine expects, so only an
+   * attempt that the user asks for downloads it again.
+   */
+  | {
+    readonly state: 'failed'
+    readonly message: string
+    readonly wrongFile?: true
+    readonly receivedBytes: number
+    readonly totalBytes?: number
+  }
 
 /** What arrived of a download, and its size once that is known. */
 interface ArrivedBytes {
   readonly receivedBytes: number
   readonly totalBytes?: number
+}
+
+/** Why an installation stopped; `wrongFile` as in {@link InstallationView}. */
+interface InstallationFailure {
+  readonly message: string
+  readonly wrongFile?: true
 }
 
 /** What a running installation tells of itself. */
@@ -55,8 +71,16 @@ export interface InstallationSteps {
    * Download and install it. It runs once at a time, and only after `look` found it missing.
    * @param progress - told how it goes.
    * @param signal - aborts when the plugin stops.
+   * @param again - whether the user asked for this attempt, which then also asks a server again that had a wrong file.
    */
-  install(progress: InstallationProgress, signal: AbortSignal): Promise<void>
+  install(progress: InstallationProgress, signal: AbortSignal, again: boolean): Promise<void>
+  /**
+   * Whether `install` failed because a server has another file than the one that this version of WASD Engine expects, so
+   * that another attempt would download the same file again. Without it, no failure counts as one.
+   * @param error - what `install` threw.
+   * @returns true for such a failure.
+   */
+  isWrongFile?(error: unknown): boolean
 }
 
 /** A size as an optional field: left out while it is unknown. */
@@ -101,7 +125,7 @@ export class Installation {
   /** The download of the installation that runs or ran last. */
   private arrived: ArrivedBytes = { receivedBytes: 0 }
   /** Why the last installation stopped; undefined after one that succeeded. */
-  private failure: string | undefined
+  private failure: InstallationFailure | undefined
   private readonly watchers = new Set<() => void>()
   private readonly lifetime = new AbortController()
 
@@ -122,21 +146,24 @@ export class Installation {
     if (meanwhile !== undefined) return meanwhile
     if (state === 'unsupported') return { state }
     if (state === 'ready') return { state, ...sized(this.arrived.totalBytes) }
-    if (this.failure !== undefined) return { state: 'failed', message: this.failure, ...this.arrived }
+    if (this.failure !== undefined) return { state: 'failed', ...this.failure, ...this.arrived }
     return { state, ...sized(this.steps.bytes?.()) }
   }
 
   /**
-   * Install it unless it is there, or join the installation that runs.
+   * Install it unless it is there, or join the installation that runs. After a wrong file, only the user's wish starts
+   * another one.
    * @param signal - ends this wait; the installation goes on.
+   * @param again - whether the user asks for this attempt.
    * @returns the view once the installation settled; a failed one, or one after which `look` failed, is `failed`, with
    *   the reason, not a rejection.
    */
-  async install(signal: AbortSignal): Promise<InstallationView> {
+  async install(signal: AbortSignal, again: boolean = false): Promise<InstallationView> {
     this.lifetime.signal.throwIfAborted()
     const view = await this.view(signal)
     if (view.state === 'ready' || view.state === 'unsupported') return view
-    return await untilAborted(this.running ?? this.begin(), signal)
+    if (view.state === 'failed' && view.wrongFile === true && !again) return view
+    return await untilAborted(this.running ?? this.begin(again), signal)
   }
 
   /**
@@ -149,8 +176,12 @@ export class Installation {
     return () => { this.watchers.delete(listener) }
   }
 
-  /** Tell the observers that something else than the installation changed what `look` finds, such as a setting. */
+  /**
+   * Tell the observers that something else than the installation changed what `look` finds, such as a setting. What is
+   * missing now may need another file than the one that was wrong, so a caller's next `install` tries again.
+   */
   refresh(): void {
+    if (this.failure?.wrongFile === true) this.failure = undefined
     this.changed()
   }
 
@@ -169,17 +200,17 @@ export class Installation {
     return this.step === 'downloading' ? { state: this.step, ...this.arrived } : { state: this.step, ...sized(this.arrived.totalBytes) }
   }
 
-  private begin(): Promise<InstallationView> {
+  private begin(again: boolean): Promise<InstallationView> {
     this.step = 'downloading'
     this.arrived = { receivedBytes: 0, ...sized(this.steps.bytes?.()) }
     // The installation starts once it is the running one, which it clears when it settles, also when its steps throw at once.
-    const running = Promise.resolve().then(async () => await this.run())
+    const running = Promise.resolve().then(async () => await this.run(again))
     this.running = running
     this.changed()
     return running
   }
 
-  private async run(): Promise<InstallationView> {
+  private async run(again: boolean): Promise<InstallationView> {
     const { signal } = this.lifetime
     try {
       await this.steps.install({
@@ -188,11 +219,14 @@ export class Installation {
           this.step = 'installing'
           this.changed()
         },
-      }, signal)
+      }, signal, again)
       // Otherwise whoever installs what is missing would install it again and again.
-      this.failure = await this.steps.look(signal) === 'missing' ? 'The installation ended, but did not put everything in its place.' : undefined
+      this.failure = await this.steps.look(signal) === 'missing'
+        ? { message: 'The installation ended, but did not put everything in its place.' }
+        : undefined
     } catch (error) {
-      this.failure = (error as Error).message
+      const { message } = error as Error
+      this.failure = this.steps.isWrongFile?.(error) === true ? { message, wrongFile: true } : { message }
     }
     this.running = undefined
     let view: InstallationView

@@ -14,6 +14,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { stateChanges } from '@deepseek-ai/dsh-game-mcp/kit'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { z } from 'zod'
+import type { ToolCredit } from './credits.ts'
 import { accountCandidates, accountGame, DamagedLinkFile, gamePageUrl, readLinks, rememberGame, siteGames, Visibility, type AccountGame } from './game-link.ts'
 import { SiteClient, type SiteAccess } from './site-client.ts'
 import { realFolder } from './state.ts'
@@ -21,6 +22,9 @@ import type {
   WasdLaunchDownload, WasdLaunchGame, WasdLaunchPageChanges, WasdLaunchPageView, WasdLaunchRelease, WasdLaunchSource, WasdVisibility,
   WasdVisibilityChange, WasdVisibilityRefusal,
 } from './types.ts'
+
+/** The credit of a game with music that ACE Music composed, among the tools its credits name (`credits.ts`). */
+const ACE_MUSIC_CREDIT: ToolCredit = 'ace-music'
 
 const LaunchDownloadJson = z.object({
   platform: z.enum(['windows', 'macos']),
@@ -41,6 +45,8 @@ const LaunchGameJson = z.object({
   // Absent from sites that keep every game public.
   visibility: Visibility.optional(),
   comment_count: z.number().int().optional(),
+  // What the game was made with; credits that are none or have another form name no tool and leave the game readable.
+  credits: z.object({ tools: z.array(z.unknown()) }).optional().catch(undefined),
 })
 type LaunchGameJson = z.infer<typeof LaunchGameJson>
 const visibilityOf = (game: LaunchGameJson): WasdVisibility => game.visibility ?? 'public'
@@ -263,6 +269,7 @@ function liveGame(answer: GameAnswer): WasdLaunchGame {
     ...imageUrl === undefined ? {} : { imageUrl },
     ...animationUrl === undefined ? {} : { animationUrl },
     ...game.comment_count === undefined ? {} : { comments: game.comment_count },
+    ...game.credits?.tools.includes(ACE_MUSIC_CREDIT) === true ? { aceMusic: true } : {},
     releases: [...answer.releases].sort((a, b) => b.version - a.version).map(liveRelease),
     ...downloads === undefined ? {} : { downloads },
   }

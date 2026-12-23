@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 /**
  * Game tab body: connection states, runtime install states, the run toolbar,
- * run phases, the Play pill, action failures, the log drawer, the frame view,
- * the layer that the Desktop shell shows instead, and input capture.
+ * run phases, the Play pill, action failures, ACE Music's credit, the log
+ * drawer, the frame view, the layer that the Desktop shell shows instead, and
+ * input capture.
  */
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -179,6 +180,10 @@ describe('GameTab runtime', () => {
     cleanup()
     tab(live(state({ runtime: { state: 'failed' } })))
     expect(screen.getByRole('alert').textContent).toBe('Godot could not be installed: ')
+    cleanup()
+    tab(live(state({ runtime: { state: 'failed', message: 'checksum mismatch', wrongFile: true } })))
+    expect(screen.getByRole('alert').textContent).toBe(`Godot could not be installed: ${en['runtime.wrongFile']}`)
+    expect(installButton()).toBeDefined()
   })
 
   it.each([
@@ -400,6 +405,21 @@ describe('GameTab Play pill', () => {
     }
     h.set(live(state({ run: ended })))
     expect(pill()).toBeDefined()
+  })
+})
+
+describe('GameTab music credit', () => {
+  it('credits ACE Music with its link while the run\'s project has music it composed, also once the game ended', () => {
+    const credit = (): Element | null => document.querySelector('[data-ace-music-credit="game"]')
+    const h = tab(live(state()))
+    expect(credit()).toBeNull()
+    h.set(live(state({ run: run('r1') })))
+    expect(credit()).toBeNull()
+    h.set(live(state({ run: run('r2', { aceMusic: true }) })))
+    expect(credit()?.textContent).toBe('Music may be composed with ACE Music')
+    expect(screen.getByRole('link', { name: 'ACE Music' }).getAttribute('href')).toBe('https://acemusic.ai')
+    h.set(live(state({ run: run('r2', { aceMusic: true, phase: 'exited', exitCode: 0 }) })))
+    expect(credit()?.textContent).toBe('Music may be composed with ACE Music')
   })
 })
 

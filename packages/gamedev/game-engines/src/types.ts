@@ -64,6 +64,11 @@ export interface GameEngineView {
   /** Why the last installation stopped, while `failed`. */
   readonly message?: string
   /**
+   * Set while `failed` because the engine's server has another file than the one that this version of WASD Engine expects:
+   * only an installation that the user asks for and the next start of the app download it again.
+   */
+  readonly wrongFile?: true
+  /**
    * The license of the engine that WASD Engine installs itself, in every state; absent for an engine that the user
    * installs from its maker. While the user has not accepted it, the engine is `missing` and needs `agreement`.
    */

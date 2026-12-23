@@ -1,4 +1,7 @@
-/** Body and chip title of the Game tab: the run toolbar, the game view that takes keyboard and mouse input, and the log drawer. */
+/**
+ * Body and chip title of the Game tab: the run toolbar, the game view that takes keyboard and mouse input, ACE Music's
+ * credit while the run's project has music it composed, and the log drawer.
+ */
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import {
@@ -93,6 +96,9 @@ type Translate = GameTabProps['t']
 type GameAction = 'play' | 'stop' | 'control' | 'install'
 
 const NO_ACTIONS: ReadonlySet<GameAction> = new Set()
+
+/** ACE Music's address, which its credit links to. */
+const ACE_MUSIC_URL = 'https://acemusic.ai'
 
 const PHASE_KEYS = {
   preparing: 'phase.preparing',
@@ -217,8 +223,21 @@ export function GameTab({
         <StageMessage state={state} t={t}
           play={playable && <PlayPill busy={pending.has('play')} onClick={startPlay} t={t} />} />
       </div>
+      {run?.aceMusic === true && <AceMusicLine t={t} />}
       <LogDrawer run={run} logs={state.logs} open={logsOpen} onToggle={toggleLogs} t={t} />
     </div>
+  )
+}
+
+/** ACE Music's credit below the view of a game that may play music it composed, as ACE Music's license asks. */
+function AceMusicLine({ t }: { readonly t: Translate }): ReactNode {
+  const [before, after] = t('credit.aceMusic').split('{name}')
+  return (
+    <p className={css.credit} data-ace-music-credit="game">
+      {before}
+      <a className={css.creditLink} href={ACE_MUSIC_URL} target="_blank" rel="noopener noreferrer">{t('credit.aceMusicName')}</a>
+      {after}
+    </p>
   )
 }
 
@@ -350,9 +369,10 @@ function StageMessage({ state, play, t }: {
     return <div className={css.overlay}><div className={css.message}><p>{copy}</p></div></div>
   }
   if (runtime.state === 'failed') {
+    const message = runtime.wrongFile === true ? t('runtime.wrongFile') : runtime.message ?? ''
     return (
       <div className={css.overlay}>
-        <div className={css.message} role="alert"><p>{t('runtime.failed', { engine: engineName(runtime, t), message: runtime.message ?? '' })}</p></div>
+        <div className={css.message} role="alert"><p>{t('runtime.failed', { engine: engineName(runtime, t), message })}</p></div>
       </div>
     )
   }

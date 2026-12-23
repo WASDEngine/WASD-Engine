@@ -8,6 +8,7 @@ import { join, relative } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import type { SubprocessSpawnSpec } from '@deepseek-ai/dsh-subprocess'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { WRONG_FILE_ADVICE } from '../src/download.ts'
 import {
   bundledRuntimeRoot, createRuntimeHost, GodotRuntimeError, GodotRuntimeManager, RUNTIME_MISSING_MESSAGE,
   type RuntimeHost, type RuntimeSettings,
@@ -239,11 +240,12 @@ async function release(options: ReleaseOptions = {}): Promise<Release> {
 
 async function installer(
   manifestUrl: string, published: GodotRuntimeView[] = [], overrides: Partial<RuntimeHost> = {}, version = '1.0-test',
+  pin: Partial<RuntimeSettings> = {},
 ): Promise<GodotRuntimeManager> {
   host ??= await subprocessFixture()
   const real = createRuntimeHost(host.subprocess, { outputBytes: 4096, graceMs: 1000 })
   return new GodotRuntimeManager(
-    settings({ runtimeManifestUrl: manifestUrl, runtimeVersion: version }),
+    settings({ runtimeManifestUrl: manifestUrl, runtimeVersion: version, ...pin }),
     { ...real, platform: 'linux', arch: 'x64', wait: async () => {}, ...overrides },
     (view) => { published.push(view) },
   )
@@ -322,6 +324,119 @@ posix('managed install', () => {
     expect(await readdir(join(root, 'data', 'runtime'))).toEqual([])
   })
 
+  it.each<[string, Partial<RuntimeSettings>, (artifact: Record<string, unknown>) => Record<string, unknown>, string]>([
+    ['a manifest without the pinned SHA-256', { runtimeManifestSha256: '0'.repeat(64) }, artifact => artifact, 'not the pinned'],
+    ['an archive without the SHA-256 of the manifest', {}, artifact => ({ ...artifact, sha256: '0'.repeat(64) }), 'does not match the SHA-256'],
+  ])('downloads %s again only when the user asks', async (_what, pin, change, message) => {
+    const { manifestUrl, hits } = await release({
+      manifest: artifact => ({ format: 1, version: '1.0-test', godot: '4.7.2', artifacts: { 'linux-x64': change(artifact) } }),
+    })
+    const manager = await installer(manifestUrl, [], {}, '1.0-test', pin)
+    const view = await manager.install(signal)
+    expect(view).toEqual({ state: 'failed', message: expect.stringContaining(message) as string, wrongFile: true })
+    expect(view.message?.endsWith(` ${WRONG_FILE_ADVICE}`)).toBe(true)
+    const asked = hits.length
+    expect(await manager.install(signal)).toEqual(view)
+    expect(hits).toHaveLength(asked)
+    expect(await manager.install(signal, true)).toEqual(view)
+    expect(hits).toHaveLength(asked * 2)
+  })
+
+  it('refuses an archive that states another size before it reads any of it', async () => {
+    const { manifestUrl, bytes } = await release()
+    let read = 0
+    const manager = await installer(manifestUrl, [], {
+      fetch: async (url, init) => url.endsWith('.json') ? await fetch(url, init) : new Response(new ReadableStream<Uint8Array>({
+        pull(controller) {
+          read += 1024
+          controller.enqueue(new Uint8Array(1024))
+        },
+      }, { highWaterMark: 0 }), { headers: { 'content-length': String(bytes * 2) } }),
+    })
+    expect(await manager.install(signal)).toEqual({
+      state: 'failed', message: `The Godot runtime download has ${bytes * 2} bytes; its manifest declares ${bytes}. ${WRONG_FILE_ADVICE}`, wrongFile: true,
+    })
+    expect(read).toBe(0)
+  })
+
+  it('takes an archive that ends early for a broken connection, and for another file once it ends at the same byte again', async () => {
+    const { manifestUrl, bytes } = await release()
+    // Where the answers with the archive end, none of which states its size.
+    const ends: number[] = []
+    const manager = await installer(manifestUrl, [], {
+      fetch: async (url, init) => {
+        const answer = await fetch(url, init)
+        return url.endsWith('.json') ? answer : new Response(new Uint8Array(await answer.arrayBuffer()).subarray(0, ends.shift()))
+      },
+    })
+    ends.push(20, 10)
+    expect(await manager.install(signal)).toEqual({
+      state: 'failed', message: `Downloading the Godot runtime from ${new URL('files/artifact.tar.gz', manifestUrl).href} ended after 10 of its ${bytes} bytes.`,
+    })
+    ends.push(20, 20)
+    expect(await manager.install(signal)).toEqual({
+      state: 'failed', message: `The Godot runtime download has 20 bytes; its manifest declares ${bytes}. ${WRONG_FILE_ADVICE}`, wrongFile: true,
+    })
+    ends.push(20)
+    expect(await manager.install(signal, true)).toMatchObject({ state: 'ready' })
+  })
+
+  it('takes a web page in place of a file for a network that asks for a sign-in, and installs once the files arrive', async () => {
+    const { manifestUrl, bytes } = await release()
+    let page = '.json'
+    const manager = await installer(manifestUrl, [], {
+      fetch: async (url, init) => {
+        if (url.endsWith(page)) return new Response('<html>Sign in</html>', { headers: { 'content-type': 'text/html; charset=utf-8', 'content-length': '20' } })
+        const answer = await fetch(url, init)
+        // A server may call every file a web page; one of the archive's size is read.
+        return url.endsWith('.json') ? answer : new Response(answer.body, { headers: { 'content-type': 'text/html', 'content-length': String(bytes) } })
+      },
+    })
+    const instead = 'arrived in place of the Godot runtime'
+    expect(await manager.install(signal)).toEqual({
+      state: 'failed', message: `A web page ${instead} manifest, such as the sign-in page of a network: ${manifestUrl}`,
+    })
+    page = '.tar.gz'
+    expect(await manager.install(signal)).toEqual({
+      state: 'failed', message: `A web page ${instead}, such as the sign-in page of a network: ${new URL('files/artifact.tar.gz', manifestUrl).href}`,
+    })
+    page = '.none'
+    expect(await manager.install(signal)).toMatchObject({ state: 'ready' })
+  })
+
+  it.each<[string, (directory: string) => Promise<unknown>]>([
+    ['a damaged runtime.json', directory => writeFile(join(directory, 'runtime.json'), '{"format":1,')],
+    ['an empty runtime.json', directory => writeFile(join(directory, 'runtime.json'), '')],
+    ['no library', directory => rm(join(directory, 'libgodot.so'))],
+  ])('replaces a runtime with %s', async (_what, damage) => {
+    const directory = await managedRecord()
+    await damage(directory)
+    const { manifestUrl, hits } = await release()
+    const manager = await installer(manifestUrl)
+    expect(await manager.install(signal)).toMatchObject({ state: 'ready' })
+    expect(await readdir(join(root, 'data', 'runtime'))).toEqual(['1.0-test'])
+    expect(hits).toHaveLength(2)
+  })
+
+  it('downloads nothing while a program holds a folder without a runtime at its place, and installs once it lets go', async () => {
+    const directory = await managedRecord()
+    await writeFile(join(directory, 'runtime.json'), '')
+    const { manifestUrl, hits } = await release()
+    let held = true
+    const manager = await installer(manifestUrl, [], {
+      rename: async (from, to) => {
+        // Windows refuses to rename the folder of a file that a program holds.
+        if (held && from === directory) throw Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' })
+        await rename(from, to)
+      },
+    })
+    expect(await manager.install(signal)).toEqual({ state: 'failed', message: 'EPERM: operation not permitted, rename' })
+    expect(hits).toEqual([])
+    held = false
+    expect(await manager.install(signal)).toMatchObject({ state: 'ready' })
+    expect(await readdir(join(root, 'data', 'runtime'))).toEqual(['1.0-test'])
+  })
+
   it('downloads the archive once more, over what the first attempt received, after the network failed it', async () => {
     const { manifestUrl, hits } = await release()
     const published: GodotRuntimeView[] = []
@@ -354,7 +469,7 @@ posix('managed install', () => {
     let refusals = 2
     const manager = await installer(manifestUrl, [], {
       rename: async (from, to) => {
-        if (refusals-- > 0) throw Object.assign(new Error('operation not permitted'), { code: 'EPERM' })
+        if (from.includes('.staging-') && refusals-- > 0) throw Object.assign(new Error('operation not permitted'), { code: 'EPERM' })
         await rename(from, to)
       },
       wait: async (milliseconds) => { waits.push(milliseconds) },
@@ -463,7 +578,8 @@ posix('managed install', () => {
     })
     const manager = await installer(manifestUrl)
     expect(await manager.install(signal)).toEqual({
-      state: 'failed', message: 'The Godot runtime manifest names the archive http://files.example/a.tar.gz, which is not an https URL.',
+      state: 'failed', wrongFile: true,
+      message: `The Godot runtime manifest names the archive http://files.example/a.tar.gz, which is not an https URL. ${WRONG_FILE_ADVICE}`,
     })
     expect(hits).toEqual(['/release/manifest.json'])
   })

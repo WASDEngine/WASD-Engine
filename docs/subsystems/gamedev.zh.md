@@ -156,7 +156,7 @@ kind 5    u32 LE request id, LE f32 samples, left and right interleaved   harnes
 
 | `type` | 字段 | 发送时机 |
 |---|---|---|
-| `hello` | `protocol`（3）、`token`、`pid`、`godot`（Godot 版本字符串，或其他引擎的名称与版本，例如 `Unreal Engine 5.9.0`）、`project`（`application/config/name`）、`mainScene`、`displayServer`、`renderingDriver`、`renderingMethod`、`width`、`height`；游戏绘制到 macOS 嵌入式显示服务器的图层时，还有 `layer`：其 CAContext `context`，以及每个图层点对应的游戏窗口像素数 `scale`；`wasdRuntime`，即运行时是否带有 WASD Engine 的 LibGodot 构建中的 `WASDEngineRuntime` 单例 | 最先发送，仅一次 |
+| `hello` | `protocol`（3）、`token`、`pid`、`godot`（Godot 版本字符串，或其他引擎的名称与版本，例如 `Unreal Engine 5.9.0`）、`project`（`application/config/name`，或 Unreal Engine 项目的名称）、`projectFile`（Unreal Engine 打开的 `.uproject` 文件的绝对路径；未打开项目时不存在）、`mainScene`、`displayServer`、`renderingDriver`、`renderingMethod`、`width`、`height`；游戏绘制到 macOS 嵌入式显示服务器的图层时，还有 `layer`：其 CAContext `context`，以及每个图层点对应的游戏窗口像素数 `scale`；`wasdRuntime`，即运行时是否带有 WASD Engine 的 LibGodot 构建中的 `WASDEngineRuntime` 单例 | 最先发送，仅一次 |
 | `status` | `frame`、`fps`、`paused`、`scene`（当前场景的 `res://` 文件；第一帧中，游戏打开的场景尚未成为当前场景时，为该场景的文件；否则为空）、`mouseMode`、`width`、`height`、`droppedLogs` | 每秒一次，以及当前场景或鼠标模式发生变化的那一帧 |
 | `busy` | `frame`，即最近一次开始 `_process` 的帧，以及 `ms`，即此后经过的毫秒数 | 主循环已有一秒没有进入 harness 的 `_process` 时，由 harness 的一个线程每秒发送一次；其余消息都来自主循环 |
 | `logs` | `entries`，每项含 `level`、`message`、`time_ms`，以及已知时的 `file`、`line`、`function`、`code`，和由 `function`、`file`、`line` 组成的 `backtrace` 帧 | 每个有新条目的帧；连接建立之前记录的条目在连接打开后发送 |
@@ -193,7 +193,7 @@ harness 日志记录器至多保留 4,000 条未发送条目，超出时丢弃�
 - `ctx.godot` 以 `id` 0 发送 `quit`，并且不等待其回答。
 - `locate` 最多访问 50,000 个节点（包括内部子节点），范围是根视口以及 Godot 嵌入游戏窗口中的可见窗口（例如对话框和弹出菜单），并跳过其他视口，结果中用 `elsewhere` 指出；文本匹配的优先级依次为：完全匹配的按钮、完全匹配的控件、忽略大小写匹配的按钮、忽略大小写匹配的控件，同等匹配时以树顺序中的最后一个为准。
 - harness 在每次应答之前清空其日志缓冲区，因此请求的代码打印的行会先于其应答到达 Host。因错误而停止的 `eval` 代码，其错误应答带有 `script`，即消息中所列条目所属的 `res://wasd_eval_<n>.gd` 路径；工具在结尾报告中恰好略去这些条目。编译为单个表达式、且唯一错误为 `Trying to get a return value of a method that returns "void"` 的 `eval` 代码应答 null，该错误也不会留在日志中。等待中的 `eval` 代码在其 `timeoutMs` 过去或有 `cancel` 指名它时以错误作答，并继续运行，除非其请求带有 `stoppable: true`（`godot_play` 发送步骤的代码时即如此）：此时 harness 释放运行该代码的节点，代码在其等待处结束。
-- **无人显示的游戏的帧率。** 无窗口游戏连接后、其最后一个视图结束后，或其最后一个请求结束后经过 `hiddenDelayMs`（默认 30 秒），`ctx.godot` 会向它发送带 `hiddenFps`（默认 10）的 `pace`。视图是指“游戏”标签页显示运行画面期间持有的 `godot.view` 流，或帧流。新视图以及除 `pace` 与 `stream` 之外的任何请求都会先发送 `maxFps` 为 0 的 `pace`，因此请求以游戏自身的帧率运行。有窗口的游戏（Linux 与 Windows 上）从不受此限制。
+- **无人显示的游戏的帧率。** 无窗口游戏连接后、其最后一个视图结束后，或其最后一个请求结束后经过 `hiddenDelayMs`（默认 30 秒），`ctx.godot` 会向它发送带 `hiddenFps`（默认 10）的 `pace`。视图是指“游戏”标签页显示运行画面期间持有的 `godot.view` 流，或帧流。新视图以及除 `pace` 与 `stream` 之外的任何请求都会先发送 `maxFps` 为 0 的 `pace`，因此请求以游戏自身的帧率运行。harness 通过在每帧开始时等待来保持该上限，从不把它写入 `Engine.max_fps`，因为游戏可能保存并恢复该值。有窗口的游戏（Linux 与 Windows 上）从不受此限制。
 - **无人显示的游戏的呈现。** 无窗口游戏只在有显示器显示它时呈现其帧：显示器即“游戏”标签页显示运行画面期间持有的 `godot.view` 流。没有显示时，`ctx.godot` 发送带 `present: false` 的 `pace`，harness 把根视口从屏幕上分离，让它每帧更新到其纹理中（截图与帧流读取该纹理），并把 `Engine.max_fps` 限制为屏幕的刷新率，与呈现时的节奏相同。呈现要等待窗口服务器，而另一个进程大量呈现帧时，窗口服务器会迟迟才归还窗口的帧，因此在另一个呈现帧的游戏旁边呈现的游戏会一次卡顿数百毫秒。
 
 <a id="input-events"></a>
@@ -734,7 +734,7 @@ offers(id: GameEngineId): boolean
 async projectEngine(folder: string): Promise<GameEngineId | undefined>
 
 /**
- * Install an engine, or join its running installation, such as again after one failed.
+ * Install an engine as the user asks, or join its running installation, such as again after one failed.
  * @param id - the engine.
  * @param signal - ends this wait; the installation continues.
  * @returns the engine once the installation settled.
@@ -789,6 +789,14 @@ toolOwner(name: string): GameMcpToolOwner | undefined
  * @returns the entries, in the order the listeners put them.
  */
 async activity(): Promise<readonly GameActivity[]>
+
+/**
+ * Whether a tool call of a connected agent runs now, from the arrival of its request until its response is made. The
+ * Desktop app asks before it quits or installs an update, which would cut the call off. Unlike `activity`, the answer
+ * waits for no other plugin.
+ * @returns true while a call runs.
+ */
+callsRunning(): boolean
 
 /**
  * Follow the server for the window: its state, endpoint, and setup prompt, and the agents seen.
@@ -912,7 +920,7 @@ async stopGame(agent: Agent): Promise<void>
 @Remote({ mode: 'stream' }) async * view(sessionId: SessionId, runId: string, signal: AbortSignal): AsyncIterable<GodotViewItem>
 
 /**
- * Install a missing runtime, or join the install already running.
+ * Install a missing runtime, or join the install already running, as the user asks.
  * @param kind - the runtime that the Game tab reports missing.
  * @param signal - stops this wait; the install continues.
  * @returns the runtime view after the install settled; `godot/runtime-unavailable` when no plugin runs games of `kind`.
@@ -1263,7 +1271,8 @@ provide(provider: ToolSetupProvider): () => void
 @Remote({ mode: 'stream' }) async* follow(signal: AbortSignal): AsyncIterable<ToolSetupView>
 
 /**
- * Try every failed tool again now, as the user asks, also beside one that installs. The view tells how it goes.
+ * Try every failed tool again now, as the user asks, also beside one that installs, and also one whose server had a
+ * wrong file. The view tells how it goes.
  * @returns once the attempts began.
  */
 @Remote async retry(): Promise<void>

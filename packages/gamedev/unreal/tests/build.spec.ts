@@ -1,12 +1,13 @@
 import { access, mkdir, readdir, readFile, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
-import { compileProject, defaultPackageFolder, packageGame, prepareProject, type BuildHost } from '../src/build.ts'
+import { checkStart, compileProject, defaultPackageFolder, packageGame, prepareProject, type PackageHost } from '../src/build.ts'
 import type { OwnBuild } from '../src/engine.ts'
-import { moveFolder } from '../src/files.ts'
+import { exists, moveFolder } from '../src/files.ts'
 import { readProject, type UnrealProject } from '../src/project.ts'
+import { WorkFolders } from '../src/work-folders.ts'
 import { fakeCommands, installFakeUnreal, type FakeSystem, type FakeUnreal, type FakeUnrealConfig } from './fake-unreal.ts'
-import { going, scratch, until, writeFiles } from './scratch.ts'
+import { going, scratch, until, utf16, writeFiles, type Files } from './scratch.ts'
 
 vi.mock(import('../src/files.ts'), async (original) => {
   const files = await original()
@@ -20,44 +21,112 @@ const OWN: OwnBuild = {
 }
 
 interface Building extends FakeUnreal {
-  readonly host: BuildHost
+  readonly host: PackageHost
   readonly project: UnrealProject
 }
 
 async function setUp(
-  config: FakeUnrealConfig, files: Readonly<Record<string, string>> = {}, system: FakeSystem = 'mac', timeoutMs = 30_000,
+  config: FakeUnrealConfig, files: Files = {}, system: FakeSystem = 'mac', timeoutMs = 30_000,
 ): Promise<Building> {
   const folder = await scratch()
   const unreal = await installFakeUnreal(folder, config, system)
   await writeFiles(join(folder, 'work', 'game'), { 'Game.uproject': '{}', ...files })
-  return { ...unreal, host: { commands: await fakeCommands(folder), timeoutMs }, project: await readProject(join(folder, 'work', 'game', 'Game.uproject')) }
+  const host = { commands: await fakeCommands(folder), timeoutMs, workFolders: new WorkFolders(join(folder, 'records'), 5000) }
+  return { ...unreal, host, project: await readProject(join(folder, 'work', 'game', 'Game.uproject')) }
 }
 
 describe('prepareProject', () => {
   it('compiles with an installed engine, and only checks the project with WASD Engine\'s own build', async () => {
     const code = await setUp({}, { 'Source/GameEditor.Target.cs': '' })
+    // The check alone comes before a change to the project, and compiles nothing.
+    await checkStart(code.engine, code.project)
+    expect(await code.records()).toHaveLength(0)
     await prepareProject(code.host, code.engine, code.project, going)
     expect(await code.records()).toHaveLength(1)
-    await expect(prepareProject(code.host, { ...code.engine, own: OWN }, code.project, going)).rejects.toMatchObject({
+    const refusal = {
       code: 'UNREAL_PROJECT', message: expect.stringContaining('Game has C++ code, which WASD Engine\'s own build of Unreal Engine cannot compile') as string,
-    })
+    }
+    await expect(prepareProject(code.host, { ...code.engine, own: OWN }, code.project, going)).rejects.toMatchObject(refusal)
+    await expect(checkStart({ ...code.engine, own: OWN }, code.project)).rejects.toMatchObject(refusal)
     const blueprint = await setUp({})
     await prepareProject(blueprint.host, { ...blueprint.engine, own: OWN }, blueprint.project, going)
     expect(await blueprint.programs()).toEqual([])
   })
 })
 
+describe('a path that Unreal misreads', () => {
+  it('is neither opened nor packaged from, on the system that misreads it', async () => {
+    const path = join('Cash $ Rush', 'Race.uproject')
+    const { host, engine, folder, programs } = await setUp({})
+    await writeFiles(folder, { [path]: '{}', 'Cash $ Rush/Source/RaceEditor.Target.cs': '' })
+    const project = await readProject(join(folder, path))
+    const refusal = { code: 'UNREAL_PROJECT', message: expect.stringContaining(`cannot open ${project.file}: it misreads $ in a project's path.`) as string }
+    const out = join(folder, 'out')
+    await expect(prepareProject(host, engine, project, going)).rejects.toMatchObject(refusal)
+    await expect(packageGame(host, engine, project, { configuration: 'shipping', folder: out }, going)).rejects.toMatchObject(refusal)
+    expect(await programs()).toEqual([])
+    expect(await exists(out, 'folder')).toBe(false)
+    const windows = await setUp({}, {}, 'windows')
+    await writeFiles(windows.folder, { [path]: '{}', 'Cash $ Rush/Source/RaceEditor.Target.cs': '' })
+    await prepareProject(windows.host, windows.engine, await readProject(join(windows.folder, path)), going)
+    expect(await windows.programs()).toEqual(['UnrealBuildTool.dll'])
+  })
+
+  it('is no place for a packaged game: any with WASD Engine\'s own build, which cooks the project there, and one with an en dash with every engine', async () => {
+    const { host, engine, folder, project, programs } = await setUp({})
+    const own = { ...engine, own: OWN }
+    for (const [used, name, character] of [[own, 'E=mc2 builds', '= together with a space'], [own, 'Laps 1–2', 'an en dash (–)'], [engine, 'Laps 1–2', 'an en dash (–)']] as const) {
+      const out = join(folder, name)
+      await expect(packageGame(host, used, project, { configuration: 'shipping', folder: out }, going)).rejects.toMatchObject({
+        code: 'UNREAL_ARGUMENT', message: `Unreal Engine cannot package a game into ${out}: it misreads ${character} in the path. Pass another folder.`,
+      })
+      expect(await exists(out, 'folder')).toBe(false)
+    }
+    expect(await programs()).toEqual([])
+    const out = join(folder, 'E=mc2 builds')
+    expect(await packageGame(host, engine, project, { configuration: 'shipping', folder: out }, going)).toBe(join(out, 'Game.app'))
+  })
+})
+
+describe('a project of another Unreal Engine', () => {
+  const made = (release: string): Files => ({ 'Game.uproject': `{"EngineAssociation": "${release}"}`, 'Source/GameEditor.Target.cs': '' })
+
+  it('is neither opened nor packaged when that one is newer', async () => {
+    const { host, engine, project, programs } = await setUp({}, made('5.10'))
+    const refusal = { code: 'UNREAL_PROJECT', message: expect.stringContaining('Game was made with Unreal Engine 5.10, and WASD Engine runs Unreal Engine 5.9,') as string }
+    const folder = defaultPackageFolder(project)
+    await expect(prepareProject(host, engine, project, going)).rejects.toMatchObject(refusal)
+    await expect(packageGame(host, engine, project, { configuration: 'shipping', folder }, going)).rejects.toMatchObject(refusal)
+    expect(await programs()).toEqual([])
+    expect(await exists(folder, 'folder')).toBe(false)
+  })
+
+  it('opens and is packaged as it is when that one is older, since neither saves its assets', async () => {
+    const { host, engine, project, programs } = await setUp({}, made('5.3'))
+    const before = await readFile(project.file, 'utf8')
+    await prepareProject(host, engine, project, going)
+    await packageGame(host, engine, project, { configuration: 'shipping', folder: defaultPackageFolder(project) }, going)
+    expect(await programs()).toEqual(['UnrealBuildTool.dll', 'AutomationTool.dll'])
+    expect(await readFile(project.file, 'utf8')).toBe(before)
+  })
+})
+
 describe('the aliases of command-line options', () => {
-  it('refuse a project whose aliases would take the place of the options that keep Unreal without a window', async () => {
-    const aliases = { 'Config/CommandLineAliases.ini': '\uFEFF; Shortcuts\n[commandlinealiases]\nAgentMode=-log\n', 'Source/GameEditor.Target.cs': '' }
-    const { host, engine, project, programs } = await setUp({}, aliases)
+  it.each<[string, string | Uint8Array]>([
+    ['UTF-8', '\uFEFF; Shortcuts\n[commandlinealiases]\nAgentMode=-log\n'],
+    ['UTF-16', utf16('; Shortcuts\r\n[CommandLineAliases]\r\nAgentMode=-log\r\n')],
+    ['lines that end as on an old Mac', '; Shortcuts\r[CommandLineAliases]\rAgentMode=-log\r'],
+  ])('refuse a project whose aliases, in %s, would take the place of the options that keep Unreal without a window', async (_how, aliases) => {
+    const { host, engine, project, programs } = await setUp({}, { 'Config/CommandLineAliases.ini': aliases, 'Source/GameEditor.Target.cs': '' })
     const refusal = { code: 'UNREAL_PROJECT', message: expect.stringContaining('Game\'s Config/CommandLineAliases.ini names aliases') as string }
     await expect(prepareProject(host, engine, project, going)).rejects.toMatchObject(refusal)
     await expect(packageGame(host, engine, project, { configuration: 'shipping', folder: join(project.dir, '..', 'out') }, going)).rejects.toMatchObject(refusal)
     expect(await programs()).toEqual([])
-    // A file without aliases, and comments in their section, change nothing.
-    const others = await setUp({}, { 'Config/CommandLineAliases.ini': '[Other]\nAgentMode=-log\n[CommandLineAliases]\n; none\n' })
-    await prepareProject(others.host, others.engine, others.project, going)
+  })
+
+  it('change nothing as comments, or in another section', async () => {
+    const { host, engine, project } = await setUp({}, { 'Config/CommandLineAliases.ini': '[Other]\nAgentMode=-log\n[CommandLineAliases]\n; none\n' })
+    await prepareProject(host, engine, project, going)
   })
 })
 
@@ -191,7 +260,7 @@ describe('packageGame', () => {
     expect(await readFile(join(game, 'Contents', 'Info.plist'), 'utf8')).toBe('<string>com.YourCompany.GameGame</string>')
     // The signing prefix and the stripped name fill in the setting, and what Apple does not allow becomes -.
     const ini = '[/Script/MacTargetPlatform.XcodeProjectSettings]\nCodeSigningPrefix=org.my_studio\nBundleIdentifier=$(UE_SIGNING_PREFIX).$(UE_PRODUCT_NAME_STRIPPED).$(UE_PRODUCT_NAME)\n'
-    await writeFiles(project.dir, { 'Config/DefaultEngine.ini': ini })
+    await writeFiles(project.dir, { 'Config/DefaultEngine.ini': utf16(ini) })
     const named = { ...project, name: 'Fast_Race' }
     await packageGame(host, own, named, { configuration: 'development', folder: join(folder, '..', 'named') }, going)
     expect(await readFile(join(folder, '..', 'named', 'Fast_Race.app', 'Contents', 'Info.plist'), 'utf8')).toBe('<string>org.my-studio.FastRace.Fast-Race</string>')
@@ -226,7 +295,7 @@ describe('packageGame', () => {
   })
 
   it('keeps the earlier game when the new one cannot take its place', async () => {
-    const { host, engine, project } = await setUp({}, {}, 'windows')
+    const { host, engine, project, configure } = await setUp({}, {}, 'windows')
     const folder = defaultPackageFolder(project)
     const package_ = (configuration: 'shipping' | 'development'): Promise<string> => packageGame(host, engine, project, { configuration, folder }, going)
     const move = vi.mocked(moveFolder).getMockImplementation()!
@@ -239,12 +308,17 @@ describe('packageGame', () => {
     await expect(package_('development')).rejects.toBe(held)
     expect(await readdir(folder)).toEqual(['Game'])
     expect(await readFile(join(folder, 'Game', 'Game.exe'), 'utf8')).toBe('Shipping')
-    // An earlier game that cannot go back either stays in the folder, and the message says where.
+    // An earlier game that cannot go back either stays beside its place, and the message says where.
     vi.mocked(moveFolder).mockImplementationOnce(move).mockRejectedValueOnce(held).mockRejectedValueOnce(new Error('EPERM again'))
     const failure = await package_('development').catch((error: unknown) => error as Error)
     const [kept = ''] = await readdir(folder)
-    expect(failure).toMatchObject({ code: 'UNREAL_BUILD', message: `EPERM: operation not permitted\nThe game packaged earlier is now in ${join(folder, kept)}.`, cause: held })
-    expect(await readFile(join(folder, kept, 'Game.exe'), 'utf8')).toBe('Shipping')
+    const aside = join(folder, kept, 'previous', 'Game')
+    expect(failure).toMatchObject({ code: 'UNREAL_BUILD', message: `EPERM: operation not permitted\nThe game packaged earlier is now in ${aside}. The next packaging puts it back.`, cause: held })
+    expect(await readFile(join(aside, 'Game.exe'), 'utf8')).toBe('Shipping')
+    await configure({ package: { exitCode: 25 } })
+    await expect(package_('development')).rejects.toMatchObject({ code: 'UNREAL_BUILD' })
+    expect(await readdir(folder)).toEqual(['Game'])
+    expect(await readFile(join(folder, 'Game', 'Game.exe'), 'utf8')).toBe('Shipping')
   })
 
   it('reports a tool that ends well without a game', async () => {
@@ -257,12 +331,12 @@ describe('packageGame', () => {
 })
 
 describe('the place of a packaged game', () => {
-  type Files = Readonly<Record<string, string>>
+  type Texts = Readonly<Record<string, string>>
 
-  const RACE: Files = { 'Race/Race.uproject': '{}', 'Race/Content/Hero.uasset': 'hero', 'Race/Saved/Race.exe': 'own program' }
+  const RACE: Texts = { 'Race/Race.uproject': '{}', 'Race/Content/Hero.uasset': 'hero', 'Race/Saved/Race.exe': 'own program' }
 
   /** Package the project among `files` into `folder`, and return why that is refused before anything starts or changes. */
-  async function refusal(system: FakeSystem, files: Files, folder: string): Promise<string> {
+  async function refusal(system: FakeSystem, files: Texts, folder: string): Promise<string> {
     const { host, engine, programs, folder: root } = await setUp({}, {}, system)
     await writeFiles(root, files)
     await symlink(root, join(root, 'link'), 'dir')
@@ -276,7 +350,7 @@ describe('the place of a packaged game', () => {
     return (error as Error).message.replaceAll(root, '<root>')
   }
 
-  it.each<[string, Files, string, string]>([
+  it.each<[string, Texts, string, string]>([
     ['the folder of the project\'s', RACE, '', '<root>/Race builds'],
     ['a link to that folder', RACE, 'link', '<root>/Race builds'],
     // With what a packaged game has at its top.
@@ -290,7 +364,7 @@ describe('the place of a packaged game', () => {
     expect(await refusal('windows', { 'race/Race.uproject': '{}' }, '')).toContain('The game would replace <root>/Race, which holds the project itself.')
   })
 
-  it.each<[FakeSystem, string, string, Files]>([
+  it.each<[FakeSystem, string, string, Texts]>([
     ['windows', 'a folder of that name', 'Race', { 'builds/Race/notes.txt': 'mine', 'builds/Race/tools/setup.exe': 'mine' }],
     ['windows', 'a game without Unreal\'s files', 'Race', { 'builds/Race/Race.exe': 'mine' }],
     ['windows', 'a file', 'Race', { 'builds/Race': 'mine' }],

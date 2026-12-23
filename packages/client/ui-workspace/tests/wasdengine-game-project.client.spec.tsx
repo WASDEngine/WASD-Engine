@@ -236,6 +236,21 @@ describe('Create game project dialog', () => {
     expect(createButton().hasAttribute('disabled')).toBe(false)
   })
 
+  it('names the character of the path that Unreal Engine misreads until the user picks another engine', async () => {
+    dialog({
+      engineChoice: ({ pick }) => <button type="button" onClick={() => { pick('godot') }}>Godot</button>,
+      outcome: { ok: false, code: 'gameProject/unreal-path', message: 'misread', character: '$' },
+    })
+    fireEvent.change(nameField(), { target: { value: 'Cash $ Rush' } })
+    fireEvent.click(createButton())
+    await settle()
+    expect(screen.getByRole('alert').textContent)
+      .toBe('Unreal Engine can’t open a game whose folder path contains “$”. Choose another name or location.')
+    expect(nameField().value).toBe('Cash $ Rush')
+    fireEvent.click(screen.getByRole('button', { name: 'Godot' }))
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
   it('offers Create only once the name has a visible character, as the Host requires', () => {
     const { createGameProject } = dialog()
     for (const value of ['   ', '\u200b', '\u200d\u3164', '\u2800']) {
@@ -475,6 +490,12 @@ describe('game project registration', () => {
     } as never)
     await expect(face().createGameProject('CON', DOCUMENTS, undefined, false))
       .resolves.toEqual({ ok: false, code: 'gameProject/invalid-name', message: 'reserved', problem: 'device' })
+    // And a path that Unreal Engine misreads, the character that the message names.
+    create.mockResolvedValueOnce({
+      ok: false, error: { code: 'gameProject/unreal-path', message: 'misread', details: { path: '/x/A$', character: '$' } },
+    } as never)
+    await expect(face().createGameProject('A$', DOCUMENTS, 'unreal', false))
+      .resolves.toEqual({ ok: false, code: 'gameProject/unreal-path', message: 'misread', character: '$' })
     expect(adopt).not.toHaveBeenCalled()
     expect(startSession).not.toHaveBeenCalled()
   })

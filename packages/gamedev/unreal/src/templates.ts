@@ -5,13 +5,15 @@
  */
 import { randomBytes } from 'node:crypto'
 import { constants } from 'node:fs'
-import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, writeFile } from 'node:fs/promises'
 import { dirname, extname, join } from 'node:path'
-import type { UnrealEngine } from './engine.ts'
+import { engineRelease, type UnrealEngine } from './engine.ts'
 import { argumentError, UNREAL_ERROR, UnrealError } from './errors.ts'
-import { exists, listFolder, moveFolder, removeUnneeded } from './files.ts'
+import { exists, listFolder, moveFolder, readUnrealText, removeUnneeded, unrealTextBytes, type UnrealText } from './files.ts'
+import { checkProjectPath } from './launch.ts'
 import { userInstalls } from './own-project.ts'
 import { projectMaps } from './project.ts'
+import type { WorkFolders } from './work-folders.ts'
 
 /** The templates that a new game starts from, by the name the tool takes, and Epic's name of each. */
 export const TEMPLATES = {
@@ -64,8 +66,12 @@ const NAMED_FILES = new Set(['.cpp', '.h', '.ini', '.cs'])
 /** What a new project adds to its folder; a folder that holds one of them holds a project already. */
 const PROJECT_ENTRIES = ['Config', 'Content', 'Source'] as const
 
-/** The folders that Unreal fills while it works; a version or backup of a project needs none of them. */
-const GENERATED_FOLDERS = ['Binaries', 'DerivedDataCache', 'Intermediate', 'Saved'] as const
+/**
+ * The rules of a new project's `.gitignore` for what Unreal writes while it works, which no version or backup needs: the
+ * folders beside the project file, and what a build of a plugin's code works with. Folders of such names elsewhere are
+ * the project's own: a plugin that came built has its libraries in `Binaries`.
+ */
+const IGNORE_RULES = ['/Binaries/', '/DerivedDataCache/', '/Intermediate/', '/Saved/', '/Plugins/*/Intermediate/'] as const
 
 /** Longest project name that Unreal accepts. */
 const NAME_CHARS = 20
@@ -107,11 +113,6 @@ const BLANK_PROJECT: readonly Setting[] = [
   { section: INTERFACE, key: 'FontDPI', value: '72', mode: 'set' },
 ]
 
-/** Read a text file that Unreal's tools wrote, without its byte order mark. */
-async function readText(path: string): Promise<string> {
-  return (await readFile(path, 'utf8')).replace(/^﻿/u, '')
-}
-
 /** The names of the shared content in a `SharedContentPacks` value. */
 function packNames(value: string): string[] {
   return [...value.matchAll(/MountName="([^"]+)"/gu)].map(match => match[1] as string)
@@ -121,7 +122,7 @@ async function readRules(folder: string, template: string): Promise<TemplateRule
   const ignored: string[] = []
   const packs: string[] = []
   const variants = new Map<string, readonly string[]>()
-  for (const line of (await readText(join(folder, 'Config', 'TemplateDefs.ini'))).split(/\r?\n/u)) {
+  for (const line of (await readUnrealText(join(folder, 'Config', 'TemplateDefs.ini'))).text.split(/\r?\n/u)) {
     const skip = /^(?:FoldersToIgnore|FilesToIgnore)="?([^"]+)"?$/u.exec(line.trim())?.[1]
     if (skip !== undefined) ignored.push(skip.replace('%TEMPLATENAME%', template).toLowerCase())
     if (line.startsWith('SharedContentPacks=')) packs.push(...packNames(line))
@@ -173,9 +174,9 @@ async function copyTemplate(
       continue
     }
     const target = renamed(file, template, name)
-    const text = await readText(join(from, file))
+    const { text, mark } = await readUnrealText(join(from, file))
     await mkdir(dirname(join(to, target)), { recursive: true })
-    await writeFile(join(to, target), renamed(text, template, name))
+    await writeFile(join(to, target), unrealTextBytes({ text: renamed(text, template, name), mark }))
     // A header that Unreal's header tool reads declares a class with the file's name.
     const declares = file.endsWith('.h') && baseName(target) !== baseName(file) && text.toLowerCase().includes('.generated.h"')
     if (declares) classes.set(baseName(file), baseName(target))
@@ -208,7 +209,7 @@ async function copyPack(engine: UnrealEngine, pack: string, to: string, signal: 
  * Change a config file.
  * @param text - the file's text.
  * @param settings - the settings; one whose section is missing adds it at the end.
- * @returns the new text.
+ * @returns the new text, with the line ends of the old one.
  */
 function withSettings(text: string, settings: readonly Setting[]): string {
   const lines = text.split(/\r?\n/u)
@@ -225,12 +226,13 @@ function withSettings(text: string, settings: readonly Setting[]): string {
     if (found === -1) lines.splice(start + 1, 0, line)
     else if (mode === 'set') lines[found] = line
   }
-  return lines.join('\n')
+  return lines.join(text.includes('\r\n') ? '\r\n' : '\n')
 }
 
 async function changeConfig(project: string, file: string, settings: readonly Setting[]): Promise<void> {
   const path = join(project, 'Config', file)
-  await writeFile(path, withSettings(await readText(path), settings))
+  const { text, mark } = await readUnrealText(path)
+  await writeFile(path, unrealTextBytes({ text: withSettings(text, settings), mark }))
 }
 
 /** The identity that Unreal gives each project, in the form its settings hold it. */
@@ -318,25 +320,31 @@ async function writeProject(engine: UnrealEngine, project: NewProject, to: strin
   ])
   // Epic's templates are project files of this engine, so their modules have names. Unreal's packaging takes a project
   // with a "Modules" list for one with C++ code, also when the list is empty, as in Epic's blank template.
-  const { Modules: templateModules, ...descriptor } = JSON.parse(await readText(join(from, `${template}.uproject`))) as {
+  const { Modules: templateModules, ...descriptor } = JSON.parse((await readUnrealText(join(from, `${template}.uproject`))).text) as {
     readonly Modules?: ReadonlyArray<{ readonly Name: string }>
   }
   const modules = templateModules?.map(module => ({ ...module, Name: renamed(module.Name, template, name) })) ?? []
   await writeFile(join(to, `${name}.uproject`), `${JSON.stringify({
     ...descriptor,
-    EngineAssociation: engine.version.split('.').slice(0, 2).join('.'),
+    EngineAssociation: engineRelease(engine),
     ...modules.length === 0 ? {} : { Modules: modules },
   }, undefined, '\t')}\n`)
 }
 
-/** Keep the folders that Unreal generates out of the project's versions, after the rules that the folder already has. */
+/** An ignore rule without a slash at its start or end, to compare it with another. */
+function bareRule(rule: string): string {
+  return rule.trim().replace(/^\/|\/$/gu, '')
+}
+
+/** Keep what Unreal writes out of the project's versions, after the rules that the folder already has. */
 async function ignoreGenerated(folder: string): Promise<void> {
   const file = join(folder, '.gitignore')
-  const rules = await exists(file, 'file') ? await readText(file) : ''
-  const ignored = new Set(rules.split('\n').map(line => line.trim().replace(/^\/|\/$/gu, '')))
-  const missing = GENERATED_FOLDERS.filter(name => !ignored.has(name))
+  const { text: rules, mark }: UnrealText = await exists(file, 'file') ? await readUnrealText(file) : { text: '', mark: undefined }
+  const ignored = new Set(rules.split('\n').map(bareRule))
+  const missing = IGNORE_RULES.filter(rule => !ignored.has(bareRule(rule)))
   if (missing.length === 0) return
-  await writeFile(file, `${rules}${rules === '' || rules.endsWith('\n') ? '' : '\n'}${missing.map(name => `${name}/\n`).join('')}`)
+  const text = `${rules}${rules === '' || rules.endsWith('\n') ? '' : '\n'}${missing.map(rule => `${rule}\n`).join('')}`
+  await writeFile(file, unrealTextBytes({ text, mark }))
 }
 
 /** Move a finished project into its folder; when one of its entries cannot move, the folder gets none of them. */
@@ -357,14 +365,19 @@ async function moveProject(from: string, folder: string): Promise<void> {
  * Create a project.
  * @param engine - the installed engine, whose templates it copies.
  * @param project - what to create.
+ * @param workFolders - the folders in which new projects come together.
  * @param signal - cancellation; nothing stays behind.
  * @returns the absolute project file.
  * @throws {UnrealError} `UNREAL_ARGUMENT` for a name or variant that cannot be used and for C++ with WASD Engine's own
- *   build, which has no compilers, and `UNREAL_PROJECT` when the folder holds a project.
+ *   build, which has no compilers, and `UNREAL_PROJECT` when the folder holds a project or Unreal misreads its path.
  */
-export async function createProject(engine: UnrealEngine, project: NewProject, signal: AbortSignal): Promise<string> {
+export async function createProject(
+  engine: UnrealEngine, project: NewProject, workFolders: WorkFolders, signal: AbortSignal,
+): Promise<string> {
   const { folder, name } = project
+  const file = join(folder, `${name}.uproject`)
   checkName(name)
+  checkProjectPath(file, engine.platform.name)
   if (project.cpp && engine.own !== undefined) {
     throw argumentError('WASD Engine\'s own build of Unreal Engine comes without compilers, so its games are made with Blueprints alone: leave cpp out. '
       + `For C++, the user installs ${userInstalls(engine)}.`)
@@ -372,14 +385,13 @@ export async function createProject(engine: UnrealEngine, project: NewProject, s
   await checkFolder(folder)
   await mkdir(folder, { recursive: true })
   // The project comes together beside its place, so a failure leaves nothing there.
-  const work = await mkdtemp(join(folder, '.new-project-'))
-  try {
-    await writeProject(engine, project, work, signal)
+  await workFolders.use('new-project', folder, signal, async (work, signal) => {
+    // The work folder holds a file of its own, which is no part of the project.
+    const made = join(work, 'project')
+    await writeProject(engine, project, made, signal)
     signal.throwIfAborted()
     await ignoreGenerated(folder)
-    await moveProject(work, folder)
-  } finally {
-    await rm(work, { recursive: true, force: true })
-  }
-  return join(folder, `${name}.uproject`)
+    await moveProject(made, folder)
+  })
+  return file
 }

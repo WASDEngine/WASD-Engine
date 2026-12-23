@@ -1,8 +1,10 @@
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import LocalSubprocessRuntime from '@deepseek-ai/dsh-subprocess-local'
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest'
 import { buildFailure, runCommand, untilAborted, type CommandHost } from '../src/command.ts'
-import { going } from './scratch.ts'
+import { going, scratch, until } from './scratch.ts'
 
 const ctx = new Context()
 let host: CommandHost
@@ -34,6 +36,21 @@ describe('runCommand', () => {
     const running = runCommand(host, { argv: node('setInterval(() => {}, 1000)'), cwd: '/', timeoutMs: 30_000, signal: controller.signal })
     controller.abort(new Error('never mind'))
     await expect(running).rejects.toThrow('never mind')
+  })
+
+  it('waits until the programs that a cancelled command started have ended too', async () => {
+    const file = join(await scratch(), 'pid')
+    // The command ends when it is asked to; the program that it started goes on until it is made to end.
+    const program = `process.on("SIGTERM", () => {}); setInterval(() => {}, 1000); require("fs").writeFileSync(${JSON.stringify(file)}, String(process.pid))`
+    const script = `require("child_process").spawn(process.execPath, ["-e", ${JSON.stringify(program)}], { stdio: "ignore" }); setInterval(() => {}, 1000)`
+    const controller = new AbortController()
+    const running = runCommand({ ...host, graceMs: 300 }, { argv: node(script), cwd: '/', timeoutMs: 30_000, signal: controller.signal })
+    const started = async (): Promise<number> => Number(await readFile(file, 'utf8').catch(() => ''))
+    await until(async () => await started() > 0)
+    controller.abort(new Error('never mind'))
+    await expect(running).rejects.toThrow('never mind')
+    const pid = await started()
+    expect(() => process.kill(pid, 0)).toThrow('ESRCH')
   })
 
   it('starts no command that the caller cancelled before, and fails with the caller\'s reason', async () => {

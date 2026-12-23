@@ -23,6 +23,13 @@ const RETRY_MS = 1000
  */
 const IDENTITY_HEADERS: Readonly<Record<string, string>> = { 'accept-encoding': 'identity' }
 
+/**
+ * What the error of a file that differs from its pin says after how it differs: another attempt would bring the same
+ * file again. The words are those of `@deepseek-ai/dsh-game-mcp/kit`, which this plugin does not import, nor
+ * {@link isWebPage} from it: `verify-package-dependencies` would need a reviewed exception for them.
+ */
+export const WRONG_FILE_ADVICE = 'The file on its server is not the one that this version of WASD Engine expects; an update of WASD Engine brings the right one.'
+
 /** Effects of the downloads, which tests replace. */
 export interface DownloadHost {
   /**
@@ -76,6 +83,17 @@ export interface Transfer {
   readonly signal: AbortSignal
 }
 
+/**
+ * Whether an answer calls itself a web page, which no file here is. A network that asks for a sign-in, or a proxy that
+ * holds a download back, answers with one in place of any file, until the user has signed in or the proxy lets the
+ * download through.
+ * @param response - the answer.
+ * @returns true for HTML.
+ */
+export function isWebPage(response: Response): boolean {
+  return /^\s*(?:text\/html|application\/xhtml\+xml)\s*(?:;|$)/iu.test(response.headers.get('content-type') ?? '')
+}
+
 /** The bytes of an answer, reporting each arrival; a failed read rejects with what `broken` makes of it. */
 async function* arriving(
   body: AsyncIterable<Uint8Array>, arrived: () => void, broken: (error: unknown) => Error,
@@ -97,12 +115,14 @@ async function* arriving(
  * @param host - HTTP client and waits.
  * @param request - what to download.
  * @param signal - cancellation, whose reason the call then rejects with.
- * @param receive - consumes one attempt; each attempt starts from the first byte.
+ * @param receive - consumes one attempt; each attempt starts from the first byte. It throws what `interrupted` makes for
+ *   an answer that another attempt may not meet.
  * @returns what `receive` returned.
  * @throws the request's error for a failure of the network or the server, and what `receive` throws.
  */
 export async function download<T>(
-  host: DownloadHost, request: DownloadRequest, signal: AbortSignal, receive: (transfer: Transfer) => Promise<T>,
+  host: DownloadHost, request: DownloadRequest, signal: AbortSignal,
+  receive: (transfer: Transfer, interrupted: (message: string) => Error) => Promise<T>,
 ): Promise<T> {
   const { what, url } = request
   for (let attempt = 1; ; attempt++) {
@@ -135,10 +155,12 @@ export async function download<T>(
         throw response.status >= 500 || response.status === 408 || response.status === 429 ? interrupted(message) : request.failed(message)
       }
       const chunks = arriving(response.body, arrived, error => interrupted(`Downloading ${what} from ${url} broke off: ${fetchFailureText(error)}`, error))
-      return await receive({ response, chunks, signal: ended })
+      return await receive({ response, chunks, signal: ended }, interrupted)
     } catch (error) {
       // What a signal ended reports only that it was aborted; the signal's reason says why.
       const failure: unknown = ended.aborted ? ended.reason : error
+      // Nobody reads the rest of the answer, which may be a hundred megabytes.
+      stall.abort()
       if (attempt === ATTEMPTS || !passing.has(failure)) throw failure
     } finally {
       clearTimeout(timer)

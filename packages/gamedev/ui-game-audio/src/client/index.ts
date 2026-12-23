@@ -8,7 +8,7 @@
  * the transcript row of the ElevenLabs plugin's `elevenlabs_music` calls, which links to ACE Music beside the summary of
  * music that ACE Music composed, and, while the conversation service is present, the line "Music by ACE Music" below the
  * answer of each Turn in which ACE Music composed music, from a hidden Chat node per piece. The tab reads the music
- * record (`.wasdengine/music.json`) of each Godot project its walk lists to tell which model composed each piece.
+ * record (`.wasdengine/music.json`) of each game project its walk lists to tell which model composed each piece.
  */
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'

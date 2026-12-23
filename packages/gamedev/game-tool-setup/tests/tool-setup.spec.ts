@@ -212,6 +212,8 @@ describe('the user\'s Try again', () => {
     expect(tools.makehuman.install).toHaveBeenCalledOnce()
     await service.retry()
     expect(tools.blender.install).toHaveBeenCalledTimes(2)
+    // A lane's own attempt, and the user's, which also asks a server again that had a wrong file.
+    expect(tools.blender.install.mock.calls.map(([, again]) => again)).toEqual([false, true])
     await vi.waitFor(() => { expect(window.states()).toEqual(['blender: downloading', 'makehuman: downloading', 'animations: ready']) })
     expect(tools.makehuman.install).toHaveBeenCalledOnce()
     expect(tools.animations.install).not.toHaveBeenCalled()

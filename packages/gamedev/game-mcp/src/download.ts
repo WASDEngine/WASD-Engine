@@ -33,6 +33,12 @@ const IDENTITY_HEADERS: Readonly<Record<string, string>> = { 'accept-encoding': 
 /** The most bytes that a manifest may have; those of the releases have a few kilobytes. */
 const MANIFEST_MAX_BYTES = 1024 * 1024
 
+/**
+ * What the error of a file that differs from its pin says after how it differs: another attempt would bring the same
+ * file again.
+ */
+export const WRONG_FILE_ADVICE = 'The file on its server is not the one that this version of WASD Engine expects; an update of WASD Engine brings the right one.'
+
 /** Effects of the downloads, which tests replace. */
 export interface DownloadHost {
   /**
@@ -170,6 +176,8 @@ async function attemptOnce<T>(
   } catch (error) {
     // What a signal ended reports only that it was aborted; the signal's reason says why.
     const failure: unknown = ended.aborted ? ended.reason : error
+    // Nobody reads the rest of the answer, which may be hundreds of megabytes.
+    stall.abort()
     return { failure, passing: passing.has(failure), ...status === undefined ? {} : { status } }
   } finally {
     clearTimeout(timer)
@@ -183,12 +191,14 @@ async function attemptOnce<T>(
  * @param host - HTTP client and waits.
  * @param request - what to download.
  * @param signal - cancellation, whose reason the call then rejects with.
- * @param receive - consumes one attempt; each attempt starts from the first byte.
+ * @param receive - consumes one attempt, which starts from the first byte; it throws what `interrupted` makes for an
+ *   answer that another attempt may not meet.
  * @returns what `receive` returned.
  * @throws the request's error for a failure of the network or the server, and what `receive` throws.
  */
 export async function download<T>(
-  host: DownloadHost, request: DownloadRequest, signal: AbortSignal, receive: (transfer: Transfer) => Promise<T>,
+  host: DownloadHost, request: DownloadRequest, signal: AbortSignal,
+  receive: (transfer: Transfer, interrupted: (message: string) => Error) => Promise<T>,
 ): Promise<T> {
   for (let count = 1; ; count++) {
     const attempt = await attemptOnce(host, request, signal, receive)
@@ -208,7 +218,8 @@ export interface CheckedRequest extends DownloadRequest {
   /** The SHA-256 that its bytes must have, in lowercase hex. */
   readonly sha256: string
   /**
-   * Make the error of a download that is not what it must be.
+   * Make the error of a download that is not what it must be, because its server has another file: a further attempt
+   * would bring the same again.
    * @param message - how it differs.
    * @param options - the failure that caused it.
    * @returns the error.
@@ -217,32 +228,49 @@ export interface CheckedRequest extends DownloadRequest {
 }
 
 /**
+ * Whether an answer calls itself a web page, which no file here is. A network that asks for a sign-in, or a proxy that
+ * holds a download back, answers with one in place of any file, until the user has signed in or the proxy lets the
+ * download through.
+ */
+function isWebPage({ headers }: Response): boolean {
+  return /^\s*(?:text\/html|application\/xhtml\+xml)\s*(?:;|$)/iu.test(headers.get('content-type') ?? '')
+}
+
+/** What the failure of a download says that brought a web page; the reason comes first, since the URL may be long. */
+function pageInstead({ what, url }: DownloadRequest): string {
+  return `A web page arrived in place of ${what}, such as the sign-in page of a network: ${url}`
+}
+
+/**
  * Download a manifest, the JSON file that lists the files of a release.
  * @param host - HTTP client and waits.
  * @param request - what to download; an empty SHA-256 accepts any manifest.
  * @param signal - cancellation, whose reason the call then rejects with.
  * @returns the parsed JSON, whose fields nothing checked yet.
- * @throws the request's errors: `failed` for the network or the server, `damaged` for another SHA-256, for no JSON, and
- *   for more than {@link MANIFEST_MAX_BYTES}.
+ * @throws the request's errors: `failed` for the network or the server and for a web page in place of the manifest,
+ *   `damaged` for another SHA-256, for no JSON, and for more than {@link MANIFEST_MAX_BYTES}.
  */
 export async function downloadManifest(host: DownloadHost, request: CheckedRequest, signal: AbortSignal): Promise<unknown> {
   const { what, url, sha256 } = request
-  const bytes = await download(host, request, signal, async ({ chunks }) => {
+  const other = (response: Response, message: string, options?: ErrorOptions): Error => {
+    return isWebPage(response) ? request.failed(pageInstead(request)) : request.damaged(`${sentenceStart(what)} ${url} ${message}`, options)
+  }
+  const { answer, bytes } = await download(host, request, signal, async ({ response, chunks }) => {
     const parts: Uint8Array[] = []
     let size = 0
     for await (const chunk of chunks) {
       size += chunk.length
-      if (size > MANIFEST_MAX_BYTES) throw request.damaged(`${sentenceStart(what)} ${url} is larger than the ${MANIFEST_MAX_BYTES} bytes that a manifest may have.`)
+      if (size > MANIFEST_MAX_BYTES) throw other(response, `is larger than the ${MANIFEST_MAX_BYTES} bytes that a manifest may have.`)
       parts.push(chunk)
     }
-    return Buffer.concat(parts)
+    return { answer: response, bytes: Buffer.concat(parts) }
   })
   const actual = createHash('sha256').update(bytes).digest('hex')
-  if (sha256 !== '' && actual !== sha256) throw request.damaged(`${sentenceStart(what)} ${url} has SHA-256 ${actual}, not the pinned ${sha256}.`)
+  if (sha256 !== '' && actual !== sha256) throw other(answer, `has SHA-256 ${actual}, not the pinned ${sha256}.`)
   try {
     return JSON.parse(bytes.toString('utf8'))
   } catch (error) {
-    throw request.damaged(`${sentenceStart(what)} ${url} is not JSON.`, { cause: error })
+    throw other(answer, 'is not JSON.', { cause: error })
   }
 }
 
@@ -289,29 +317,68 @@ async function save(
   await pipeline(chunks, check, createWriteStream(file, { mode: 0o600, flags }), { signal })
 }
 
+/** What the error of a file says that has another size than the request asks for. */
+function otherSize({ what, url, bytes }: SizedRequest, size: number): string {
+  return `${sentenceStart(what)} from ${url} has ${size} bytes instead of ${bytes}.`
+}
+
+/** What the error of an answer says that ended before the file did. */
+function endedEarly({ what, url, bytes }: SizedRequest, size: number): string {
+  return `Downloading ${what} from ${url} ended after ${size} of its ${bytes} bytes.`
+}
+
 /** How a file that arrived differs from what the request asks for, or undefined when it does not. */
-function difference({ what, url, bytes, sha256 }: SizedRequest, { digest, size }: Arrived): string | undefined {
-  const name = `${sentenceStart(what)} from ${url}`
-  if (size !== bytes) return `${name} has ${size} bytes instead of ${bytes}.`
-  return digest.digest('hex') === sha256 ? undefined : `${name} does not have the SHA-256 that it must have.`
+function difference(request: SizedRequest, { digest, size }: Arrived): string | undefined {
+  if (size !== request.bytes) return otherSize(request, size)
+  return digest.digest('hex') === request.sha256 ? undefined : `${sentenceStart(request.what)} from ${request.url} does not have the SHA-256 that it must have.`
 }
 
 /**
- * Download a file whose size and SHA-256 are known, as from a manifest; both are checked while it arrives.
+ * Where the bytes of an answer go in the file ({@link placement}). An answer that cannot bring the file is refused before
+ * any byte of it is read: a web page ({@link isWebPage}), unless it states the file's size, and a whole file that states
+ * another size.
+ * @param request - what to download, and its size.
+ * @param response - the answer.
+ * @param interrupted - makes the error of a web page, which another attempt may not meet.
+ * @returns where its bytes go.
+ * @throws what `interrupted` makes, or the request's `damaged` for a whole file of another size.
+ */
+function admitted(request: SizedRequest, response: Response, interrupted: (message: string) => Error): Placement {
+  const placed = placement(response)
+  const { first, total } = placed
+  if (isWebPage(response) && total !== request.bytes) throw interrupted(pageInstead(request))
+  if (first === 0 && total !== undefined && total !== request.bytes) throw request.damaged(otherSize(request, total))
+  return placed
+}
+
+/**
+ * Download a file whose size and SHA-256 are known, as from a manifest; both are checked while it arrives, and an answer
+ * that states another size is refused before. One that states no size and ends early counts as a connection that broke
+ * off, and as another file once the next one ends at the same byte.
  * @param host - HTTP client and waits.
  * @param request - what to download, and its size.
  * @param destination - absolute path that receives the file. A second attempt writes over what the first one received.
  * @param signal - cancellation, whose reason the call then rejects with.
  * @param received - told the bytes that arrived so far, from 0 again for a second attempt.
  * @returns once the file is complete; after a failure, the caller deletes what arrived.
- * @throws the request's errors: `failed` for the network or the server, `damaged` for another size or SHA-256.
+ * @throws the request's errors: `failed` for the network or the server and for a web page in place of the file,
+ *   `damaged` for another size or SHA-256.
  */
 export async function downloadFile(
   host: DownloadHost, request: SizedRequest, destination: string, signal: AbortSignal, received: (bytes: number) => void,
 ): Promise<void> {
-  await download(host, request, signal, async (transfer) => {
+  // Where the last answer ended, when it did not state its size.
+  let ended: number | undefined
+  await download(host, request, signal, async (transfer, interrupted) => {
+    const { total } = admitted(request, transfer.response, interrupted)
     const part: Arrived = { digest: createHash('sha256'), size: 0 }
     await save(transfer, request, destination, part, received)
+    const unsized = total === undefined && part.size > 0
+    // Connections do not end at the same byte again: the server's file does.
+    if (part.size < request.bytes && !(unsized && part.size === ended)) {
+      ended = unsized ? part.size : undefined
+      throw interrupted(endedEarly(request, part.size))
+    }
     const damage = difference(request, part)
     if (damage !== undefined) throw request.damaged(damage)
   })
@@ -326,14 +393,20 @@ function partOf(destination: string): string {
 }
 
 /**
- * Longest time in which a running download writes nothing to its part: it waits that long for an answer, before another
- * attempt, and while it reads what it has.
+ * Interval at which a running download marks its part, so that other processes leave the part alone. Its writes do not
+ * suffice: none come while it waits for the server, and Windows may show their time only once the file is closed.
  */
-const SILENT_PART_MS = DOWNLOAD_STALL_MS + 30_000
+const PART_MARK_MS = 30_000
 
 /**
- * Whether no other process continues the part of a download: the process that wrote it ended, or wrote nothing for
- * longer than a running download does, as when another program has its number by now.
+ * Time without a mark after which a part counts as abandoned. A running download takes less from one mark to the next:
+ * the interval, or as long as it reads the part, waits before another attempt, and renames the complete file.
+ */
+const SILENT_PART_MS = 5 * PART_MARK_MS
+
+/**
+ * Whether no other process continues the part of a download: the process that wrote it ended, or did not mark it for
+ * {@link SILENT_PART_MS}, as when another program has its number by now.
  */
 async function isAbandoned(path: string): Promise<boolean> {
   const pid = Number(/\.(\d+)\.part$/u.exec(path)?.[1])
@@ -392,12 +465,19 @@ async function keptPart(partial: string): Promise<Arrived> {
   return part
 }
 
+/** Where the bytes of an answer go in the file. */
+interface Placement {
+  /** The byte with which they start: 0 from a server that sends the whole file, NaN when a part does not say. */
+  readonly first: number
+  /** The size of the server's file, where the answer states it. */
+  readonly total: number | undefined
+}
+
 /**
- * Where in the file the bytes of an answer start, and the size of the server's file where the answer states it: a part's
- * Content-Range, or a whole file's Content-Length, which counts the bytes that arrive only in an answer that the server
- * did not compress. The start is 0 from a server that sends the whole file, and NaN when a part does not say.
+ * Where the bytes of an answer go in the file, from a part's Content-Range, or from a whole file's Content-Length, which
+ * counts the bytes that arrive only in an answer that the server did not compress.
  */
-function placement({ status, headers }: Response): { readonly first: number; readonly total: number | undefined } {
+function placement({ status, headers }: Response): Placement {
   if (status !== 206) {
     const encoded = (headers.get('content-encoding') ?? 'identity').trim().toLowerCase() !== 'identity'
     const length = encoded ? undefined : /^\d+$/u.exec(headers.get('content-length') ?? '')?.[0]
@@ -415,17 +495,19 @@ const RANGE_NOT_SATISFIABLE = 416
  * breaks off, a cancellation, or the end of the app loses nothing: what arrived stays in a `.part` file beside the
  * destination, and the next attempts of this call and later calls, also of another process, request only the rest.
  * An answer may end before the file does, as one that the connection's close delimits or that a server limits: its
- * bytes stay, and the next attempt asks for the rest, unless the answer states that the server's file has another size.
- * Attempts that bring new bytes may be many; the call fails once two in a row brought none. A part that cannot become
- * the file is deleted, and the download then starts over once from the first byte. Processes that download the
- * same file at the same time each write a part of their own; within a process, the caller runs one call per destination.
+ * bytes stay, and the next attempt asks for the rest. Attempts that bring new bytes may be many; the call fails once two
+ * in a row brought none. A web page and a whole file that states another size are refused before anything of them is
+ * read, and leave alone what arrived earlier. A part that cannot become the file is deleted, and the download then
+ * starts over once from the first byte, unless one answer had brought the part whole. Processes that download the same
+ * file at the same time each write a part of their own; within a process, the caller runs one call per destination.
  * @param host - HTTP client, waits, and renames.
  * @param request - what to download, and its size.
  * @param destination - absolute path of the file, in a folder that exists; only the complete, checked file takes it.
  * @param signal - cancellation, whose reason the call then rejects with.
  * @param received - told the bytes that the file has so far, those of earlier calls included.
  * @returns once the destination holds the file.
- * @throws the request's errors: `failed` for the network or the server, `damaged` for another size or SHA-256.
+ * @throws the request's errors: `failed` for the network or the server and for a web page in place of the file,
+ *   `damaged` for another size or SHA-256.
  */
 export async function downloadKept(
   host: DownloadHost, request: SizedRequest, destination: string, signal: AbortSignal, received: (bytes: number) => void,
@@ -441,7 +523,11 @@ export async function downloadKept(
   // Attempts in a row that brought no new byte.
   let fruitless = 0
   let restarted = false
+  // Where the last answer ended, when it sent the whole file from its first byte and did not state its size.
+  let ended: number | undefined
   for (;;) {
+    // At once, since the part of an earlier call, or one that this call took over, has an old time.
+    await markUsed(partial)
     const part = await keptPart(partial)
     furthest = Math.max(furthest, part.size)
     // The bytes that the file had from earlier answers; none once an answer begins at the first byte.
@@ -449,8 +535,9 @@ export async function downloadKept(
     let unusable: unknown
     if (part.size < request.bytes) {
       const rest = part.size === 0 ? request : { ...request, headers: { ...request.headers, range: `bytes=${part.size}-` } }
+      const marks = setInterval(() => { void markUsed(partial) }, PART_MARK_MS)
       const attempt = await attemptOnce(host, rest, signal, async (transfer, interrupted) => {
-        const { first, total } = placement(transfer.response)
+        const { first, total } = admitted(request, transfer.response, interrupted)
         // Such bytes belong nowhere, which says nothing about those that the part has.
         if (Number.isNaN(first)) throw interrupted(`Downloading ${request.what} from ${request.url} failed: the server sent a part without saying where it starts.`)
         if (first === 0) {
@@ -460,12 +547,20 @@ export async function downloadKept(
         } else if (first !== part.size) {
           unusable = request.failed(`Downloading ${request.what} from ${request.url} failed: the server sent another part than the one after byte ${part.size}.`)
           throw unusable
+        } else if (total !== undefined && total !== request.bytes) {
+          unusable = request.damaged(otherSize(request, total))
+          throw unusable
         }
         await save(transfer, request, partial, part, received)
-        if (part.size < request.bytes && (total === undefined || total === request.bytes)) {
-          throw interrupted(`Downloading ${request.what} from ${request.url} ended after ${part.size} of its ${request.bytes} bytes.`)
+        const unsized = first === 0 && total === undefined && part.size > 0
+        if (unsized && part.size === ended) {
+          // Connections do not end at the same byte again: the server's file does.
+          unusable = request.damaged(otherSize(request, ended))
+          throw unusable
         }
-      })
+        ended = unsized ? part.size : undefined
+        if (part.size < request.bytes) throw interrupted(endedEarly(request, part.size))
+      }).finally(() => { clearInterval(marks) })
       if ('failure' in attempt) {
         if (attempt.status === RANGE_NOT_SATISFIABLE || part.size > request.bytes) unusable = attempt.failure
         if (unusable === undefined) {
@@ -480,7 +575,8 @@ export async function downloadKept(
       received(part.size)
     }
     if (unusable === undefined) {
-      const damage = difference(request, part)
+      // What is on the disk decides: another process may have taken the part over, as after the computer slept.
+      const damage = difference(request, await keptPart(partial))
       if (damage === undefined) {
         await renameHeld(host, partial, destination, signal)
         return
@@ -584,7 +680,8 @@ const USE_MARK_MS = 60 * 60 * 1000
 
 /**
  * Mark a folder as used by this Host, which keeps another Host from deleting it for a day: its time of change is now.
- * @param folder - absolute folder.
+ * {@link downloadKept} marks its part so, which another Host then leaves alone while the download may go on.
+ * @param folder - absolute folder, or the file of the part.
  * @returns once it is marked, or not, such as when it is not there yet or another Host deleted it meanwhile, which its
  *   next use then reports.
  */

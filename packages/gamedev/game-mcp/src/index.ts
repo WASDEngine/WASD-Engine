@@ -21,10 +21,11 @@
  * `game-mcp/tool-result` event reports each finished call of a provider tool, and the `game-mcp/project-created` event
  * reports each game project an agent created. Both events carry the AI model the agent named in the call, when the tool
  * takes one. `activity` collects the `game-mcp/activity` waterfall, whose server entry counts the tool calls that run
- * and when the latest one started or ended. While its port is held, the server asks the holder to prove that it holds
- * the same token, as the server of another WASD Engine sharing the data folder does: then it stands by, keeping the
- * token, and otherwise the token changes; either way it listens once the port is free. The agents that called with the
- * token are kept in the data folder for the window of the next run, and the agents that send an earlier token are named.
+ * and when the latest one started or ended, and `callsRunning` tells at once whether one runs. While its port is held,
+ * the server asks the holder to prove that it holds the same token, as the server of another WASD Engine sharing the
+ * data folder does: then it stands by, keeping the token, and otherwise the token changes; either way it listens once
+ * the port is free. The agents that called with the token are kept in the data folder for the window of the next run,
+ * and the agents that send an earlier token are named.
  * @module @deepseek-ai/dsh-game-mcp
  */
 import { isAbsolute, join } from 'node:path'
@@ -304,6 +305,16 @@ export default class GameMcpServer extends TypertRemoteService {
    */
   async activity(): Promise<readonly GameActivity[]> {
     return await this.ctx.waterfall('game-mcp/activity', () => Promise.resolve([]))
+  }
+
+  /**
+   * Whether a tool call of a connected agent runs now, from the arrival of its request until its response is made. The
+   * Desktop app asks before it quits or installs an update, which would cut the call off. Unlike `activity`, the answer
+   * waits for no other plugin.
+   * @returns true while a call runs.
+   */
+  callsRunning(): boolean {
+    return this.calls.report().busy
   }
 
   /**

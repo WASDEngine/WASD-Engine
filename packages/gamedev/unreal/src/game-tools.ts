@@ -22,6 +22,7 @@ import {
 import { checkMap, localPath, projectMaps, readProject, type UnrealProject } from './project.ts'
 import { clip, formatGameIssues, GAME_ISSUES_SCHEMA, takeIssues } from './report.ts'
 import { createProject, TEMPLATES, type TemplateName } from './templates.ts'
+import type { WorkFolders } from './work-folders.ts'
 
 /** The operations of the plugin that the tools call. */
 export interface UnrealHost {
@@ -29,6 +30,8 @@ export interface UnrealHost {
   readonly runs: GameRuns
   /** The windowless editors. */
   readonly editors: UnrealEditors
+  /** The folders in which new projects come together. */
+  readonly workFolders: WorkFolders
   /**
    * The engine and WASD Engine's plugin for it.
    * @param signal - cancellation of the wait.
@@ -50,6 +53,15 @@ export interface UnrealHost {
    * @returns the project.
    */
   readonly project: (agent: Agent, requested: string | undefined, signal: AbortSignal) => Promise<UnrealProject>
+  /**
+   * Get a project ready for a call that saves its assets, which only the running Unreal Engine or a newer one opens then.
+   * @param project - the project.
+   * @param convert - whether the user agreed to convert a project of an older Unreal Engine.
+   * @param signal - cancellation.
+   * @returns once the call may start the project's editor; rejects with `UNREAL_PROJECT` for a project of an older Unreal
+   *   Engine before the user agreed.
+   */
+  readonly allowChanges: (project: UnrealProject, convert: boolean, signal: AbortSignal) => Promise<void>
   /**
    * Package a project's game for this computer's system.
    * @param project - the project.
@@ -224,7 +236,7 @@ export function gameTools(host: UnrealHost, surface: PictureSurface): ToolDefini
         const folder = resolve(await host.folder(agentOf(exec), exec.signal), localPath(args.project ?? '.', 'project'))
         const { engine } = await host.require(exec.signal)
         const { name, template, variant, cpp = false } = args
-        const file = await createProject(engine, { name, template, variant, cpp, folder }, exec.signal)
+        const file = await createProject(engine, { name, template, variant, cpp, folder }, host.workFolders, exec.signal)
         const { dir, map } = await readProject(file)
         const others = (await projectMaps(dir, exec.signal)).filter(other => other !== map)
         return { file, ...map === undefined ? {} : { map }, others }

@@ -49,6 +49,16 @@ const GIT_FOLDER = '.git'
 /** Longest folder name, in UTF-8 bytes, that common file systems store. */
 const MAX_NAME_BYTES = 255
 
+/**
+ * The characters that Unreal Engine misreads in a path on its command line, `spaced` in a path with an ordinary space and
+ * `plain` in one without: a copy of `MISREAD` in `launch.ts` of `@deepseek-ai/dsh-unreal`, which says why, and which refuses
+ * every project with such a path.
+ */
+const UNREAL_MISREAD = {
+  mac: { spaced: /[\u2013"$=]/u, plain: /[\u2013"$]/u },
+  windows: { spaced: /\u2013/u, plain: /[\u2013\s]/u },
+} as const
+
 /** Variables that would point Git at a repository other than the new folder's own. */
 const GIT_SELECTORS: ReadonlySet<string> = new Set([
   'GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES',
@@ -132,6 +142,7 @@ export class GameProjectController extends TypertRemoteService {
    *   plugin.
    * @throws `gameProject/invalid-name` for a name that is not one portable folder name;
    * `gameProject/invalid-directory` for a parent that is not fully qualified;
+   * `gameProject/unreal-path` when the user picked Unreal Engine, which misreads a character of the path;
    * `gameProject/exists` when the path is taken; `gameProject/create-failed` when the Host
    * cannot create the parent or the folder, or cannot register it.
    */
@@ -142,6 +153,7 @@ export class GameProjectController extends TypertRemoteService {
     const name = projectName(request.name)
     const parent = projectDirectory(request.directory, paths)
     const path = paths.join(parent, name)
+    if (request.engine === 'unreal') checkUnrealPath(path, paths)
     try {
       await mkdir(parent, { recursive: true })
     } catch (error: unknown) {
@@ -254,6 +266,15 @@ function projectDirectory(directory: string, paths: typeof posix): string {
     throw new RemoteError('gameProject/invalid-directory', `"${directory}" is not a fully qualified folder path`, { path: directory })
   }
   return paths.normalize(directory)
+}
+
+/** Refuse, with `gameProject/unreal-path`, a project path that Unreal Engine misreads. */
+function checkUnrealPath(path: string, paths: typeof posix): void {
+  const { spaced, plain } = UNREAL_MISREAD[paths === win32 ? 'windows' : 'mac']
+  const character = (path.includes(' ') ? spaced : plain).exec(path)?.[0]
+  if (character !== undefined) {
+    throw new RemoteError('gameProject/unreal-path', `Unreal Engine misreads "${character}" in the path "${path}"`, { path, character })
+  }
 }
 
 const runGit: GitRunner = async (args, cwd, signal) => {

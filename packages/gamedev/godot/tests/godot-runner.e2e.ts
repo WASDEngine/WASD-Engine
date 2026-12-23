@@ -213,6 +213,18 @@ const THREADS_PROJECT = {
   'main.tscn': '[gd_scene format=3]\n\n[ext_resource type="Script" path="res://main.gd" id="1"]\n\n[node name="Main" type="Node2D"]\nscript = ExtResource("1")\n',
 }
 
+// A game that, once armed, waits for ten frames in a row as slow as the hidden frame rate's, saves its frame rate limit,
+// lowers it for five frames, and restores it, as a game does that saves power while nobody plays it.
+const LIMIT_PROJECT = {
+  'project.godot': 'config_version=5\n\n[application]\n\nconfig/name="LimitTest"\nrun/main_scene="res://main.tscn"\nconfig/features=PackedStringArray("4.8")\n',
+  'main.gd': [
+    'extends Node2D', 'var armed := false', 'var slow := 0', 'var saved := -1', 'func _process(delta):', '\tif not armed or delta < 0.05:', '\t\treturn',
+    '\tslow += 1', '\tif slow == 10:', '\t\tsaved = Engine.max_fps', '\t\tEngine.max_fps = 5', '\telif slow == 15:',
+    '\t\tEngine.max_fps = saved', '\t\tarmed = false', '\t\tprint("limit restored")', '',
+  ].join('\n'),
+  'main.tscn': '[gd_scene format=3]\n\n[ext_resource type="Script" path="res://main.gd" id="1"]\n\n[node name="Main" type="Node2D"]\nscript = ExtResource("1")\n',
+}
+
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
 
 /** The first item of a Session's follow stream: the run and its logs as they are, without a request to the game. */
@@ -1123,7 +1135,7 @@ describe.skipIf(runner === undefined || library === undefined || !existsSync(run
   }, 240_000)
 })
 
-describe.skipIf(runner === undefined || library === undefined || !existsSync(runner) || !existsSync(library))('a game with a fixed frame rate on the real LibGodot runner', () => {
+describe.skipIf(runner === undefined || library === undefined || !existsSync(runner) || !existsSync(library))('a game that nobody shows on the real LibGodot runner', () => {
   let c: Composition
 
   beforeAll(async () => {
@@ -1161,6 +1173,33 @@ describe.skipIf(runner === undefined || library === undefined || !existsSync(run
     const value = measured.value as { fps: number; context: { refreshRate: number; presenting: boolean } }
     expect(value.context.presenting).toBe(false)
     expect(value.fps).toBeLessThan(Math.max(60, value.context.refreshRate) * 1.25)
+    expect(text(await callTool(c, 'godot_stop'))).toBe('Stopped the game.')
+  }, 240_000)
+
+  it('keeps the hidden frame rate out of the limit that a game saves, lowers, and restores while nobody shows it', async () => {
+    const dir = join(c.dir.root, 'work', 'limits')
+    await mkdir(dir, { recursive: true })
+    for (const [file, content] of Object.entries(LIMIT_PROJECT)) await writeFile(join(dir, file), content)
+    const started = await callTool(c, 'godot_run', { project: 'limits', width: 640, height: 360 })
+    expect(started.isError, text(started)).toBe(false)
+    if (process.platform !== 'darwin') {
+      // A game with a window keeps its own frame rate.
+      expect(text(await callTool(c, 'godot_stop'))).toBe('Stopped the game.')
+      return
+    }
+    await vi.waitFor(async () => {
+      const hidden = (await snapshot(c)).run as GodotRunView
+      expect(hidden.fps).toBeGreaterThan(4)
+      expect(hidden.fps).toBeLessThanOrEqual(13)
+    }, { timeout: 120_000, interval: 1000 })
+    const limit = answer(await callTool(c, 'godot_eval', { code: 'scene.armed = true\nreturn Engine.max_fps' }))
+    await vi.waitFor(async () => {
+      expect((await snapshot(c)).logs.map(entry => entry.message)).toContain('limit restored')
+    }, { timeout: 60_000, interval: 500 })
+    const left = await callTool(c, 'godot_eval', { code: 'return [scene.saved, Engine.max_fps]' })
+    expect(answer(left)).toBe(limit.replace(/^int: (\d+)$/u, 'Array: [$1,$1]'))
+    const measured = await callTool(c, 'godot_performance', { seconds: 1, scripts: false })
+    expect((measured.value as { fps: number }).fps).toBeGreaterThan(20)
     expect(text(await callTool(c, 'godot_stop'))).toBe('Stopped the game.')
   }, 240_000)
 })

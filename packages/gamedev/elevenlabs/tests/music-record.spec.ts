@@ -1,5 +1,5 @@
 /**
- * The music record of a Godot project: `elevenlabs_music` records the model of each piece it saves in the project, as
+ * The music record of a game project: `elevenlabs_music` records the model of each piece it saves in the project, as
  * the Session's agent calls it through the real tool runtime against a fake WASD Engine API, also when the call is
  * stopped once the piece is saved, whose result then keeps the piece's text and ACE Music's credit after the error.
  */
@@ -53,6 +53,20 @@ describe('the music record of elevenlabs_music', () => {
     expect(await recorded(current.project)).toEqual({
       format: 1, pieces: [{ path: 'audio/music/shanty.mp3', model: ELEVEN }, { path: 'audio/music/menu.mp3', model: ELEVEN }],
     })
+  })
+
+  it('records a piece in the nearest project above it, of Unreal Engine as of Godot', async () => {
+    const current = await withProject()
+    current.api.model = ACE
+    const world = join(current.project, 'worlds', 'Coded')
+    await mkdir(world, { recursive: true })
+    await writeFile(join(world, 'Coded.uproject'), '{}')
+    // A folder with a project file's name is no project.
+    await mkdir(join(world, 'Audio', 'Old.uproject'), { recursive: true })
+    expect((await callTool(current, 'elevenlabs_music', { prompt: 'calm lofi', path: 'game/worlds/Coded/Audio/menu.mp3' })).isError).toBe(false)
+    expect((await callTool(current, 'elevenlabs_music', { prompt: 'calm lofi', path: 'game/worlds/map.mp3' })).isError).toBe(false)
+    expect(await recorded(world)).toEqual({ format: 1, pieces: [{ path: 'Audio/menu.mp3', model: ACE }] })
+    expect(await recorded(current.project)).toEqual({ format: 1, pieces: [{ path: 'worlds/map.mp3', model: ACE }] })
   })
 
   it('records both pieces that two calls save in one project at once, and nothing for a piece outside every project', async () => {

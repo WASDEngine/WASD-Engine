@@ -42,6 +42,11 @@ export interface GodotRuntimeView {
   readonly progress?: GodotRuntimeInstallProgress
   /** Human-readable reason while `missing`, `failed`, or `unsupported`. */
   readonly message?: string
+  /**
+   * Set while `failed` because the runtime's server has another file than the one that this version of WASD Engine expects:
+   * only an install that the user asks for and the next start of the app download it again.
+   */
+  readonly wrongFile?: true
 }
 
 /** Lifecycle phase of a run. */
@@ -94,6 +99,11 @@ export interface GodotRunView {
   readonly projectDir: string
   /** Project name from `application/config/name`, when known. */
   readonly projectName?: string
+  /**
+   * Whether ACE Music composed any of the project's music when the run started, whose license asks every screen that
+   * plays the game to credit it with a link; absent when it did not.
+   */
+  readonly aceMusic?: boolean
   /** Scene and window size of the start request. */
   readonly launch: GodotRunLaunch
   /** `res://` path of the running scene, when known. */

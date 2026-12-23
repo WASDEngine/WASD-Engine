@@ -116,6 +116,7 @@ jobs:
           packages/experimental/liveshare/tests/endpoint-classification.client.spec.ts
           packages/client/ui-agent-preset
           packages/preset/agent-preset-registry
+          packages/preset/agent-preset/tests/wasdengine-upgrade-versions.spec.ts
           packages/client/ui-settings-general
           packages/client/ui-entry-customization
           packages/gamedev
@@ -126,6 +127,8 @@ jobs:
           packages/client/ui-plugin-manager/tests/components.client.spec.tsx
           packages/util/official-bundles
           packages/boot/plugin-manager/tests/manager.spec.ts
+          packages/boot/app-boot/tests/wasdengine-retired-plugins.spec.ts
+          packages/boot/app-boot/tests/compatibility-preflight.spec.ts
           packages/extensions/plugin-recommendations
           scripts/optional-bundles.spec.ts
           scripts/wasdengine-absent-paths.spec.ts

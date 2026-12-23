@@ -16,12 +16,12 @@ import { isUnused, markUsed, MOVE_LOCK_WAIT_MS, nodeDownloadHost, removeOldDownl
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { z } from 'zod'
 import { buildToolFailure, runBuildTool } from './build-tools.ts'
-import { runCommand, untilAborted, type CommandHost, type CommandResult } from './command.ts'
-import { INSTALL_HELP, type DeveloperTools } from './developer-tools.ts'
+import { runCommand, untilAborted, type CommandHost } from './command.ts'
+import { INSTALL_HELP, type DeveloperTools, type FoundTools, type RunProgram } from './developer-tools.ts'
 import { findEngine, type EngineSearch, type UnrealEngine } from './engine.ts'
 import { UNREAL_ERROR, UnrealError } from './errors.ts'
 import { exists, moveFolder, parseJson, removeUnneeded } from './files.ts'
-import { EPIC_TERMS, PLUGIN_FILE, pluginSourceDigits, type OwnBuildInstaller, type OwnBuildProgress } from './own-build.ts'
+import { EPIC_TERMS, PLUGIN_FILE, pluginSourceDigits, WrongBuildError, type OwnBuildInstaller, type OwnBuildProgress } from './own-build.ts'
 import type { UnrealPlatform } from './platform.ts'
 
 /** An Unreal Engine that is ready to run games and the editor. */
@@ -55,8 +55,12 @@ export type UnrealStatus =
    */
   | { readonly state: 'downloadable' }
   | { readonly state: 'ready' } & ReadyUnreal
-  /** Compiling the plugin failed, or the look at the installation, such as on a full disk. */
-  | { readonly state: 'failed'; readonly message: string }
+  /**
+   * Compiling the plugin failed, or a download, or the look at the installation, such as on a full disk. With `wrongFile`,
+   * the own build's server has another file than the pinned one, which only an installation that the user asks for and the
+   * next start of the app download again.
+   */
+  | { readonly state: 'failed'; readonly message: string; readonly wrongFile?: true }
 
 /** What an installation needs from its plugin. */
 export interface InstallationOptions {
@@ -114,11 +118,11 @@ export class UnrealInstallation {
    * Why the last compilation or download failed, and the work that failed, as {@link workOf} names it, until the next
    * attempt: the same work would fail again.
    */
-  private failure: { readonly status: UnrealStatus; readonly work: string | undefined } | undefined
+  private failure: { readonly status: Extract<UnrealStatus, { readonly state: 'failed' }>; readonly work: string | undefined } | undefined
   /** Whether the watch for an engine or compilers runs. */
   private watching = false
-  /** The folder of the compilers, once found. */
-  private compilers: string | undefined
+  /** The compilers, once found. */
+  private compilers: FoundTools | undefined
   /** When a look last asked the system for the compilers and found none, in milliseconds since 1970. */
   private missedCompilers = Number.NEGATIVE_INFINITY
   /**
@@ -147,7 +151,7 @@ export class UnrealInstallation {
   }
 
   /**
-   * Look at the installation. Compilers that a look found missing count as missing for `checkIntervalMs` without
+   * Look at the installation. Compilers count as the last look found them, missing ones for `checkIntervalMs`, without
    * another look, since views can come several times a second, as while the set-up shows other tools that download.
    * @returns how far Unreal is usable now.
    */
@@ -161,19 +165,21 @@ export class UnrealInstallation {
   }
 
   /**
-   * Compile the plugin, or join the running compilation. An engine or compilers that the user must install first stay
-   * `missing`.
+   * Compile the plugin or download the own build, or join the running work. An engine or compilers that the user must
+   * install first stay `missing`. After a wrong file, only the user's wish starts another download.
    * @param signal - ends this wait; the compilation goes on.
+   * @param again - whether the user asks for this installation.
    * @returns the status once the compilation settled.
    */
-  async install(signal: AbortSignal): Promise<UnrealStatus> {
+  async install(signal: AbortSignal, again: boolean = false): Promise<UnrealStatus> {
     const found = await this.look(false)
     const { ownBuild } = this.options
     if (this.building === undefined) {
+      const hopeless = this.failure?.status.wrongFile === true && !again
       if (found.state === 'uncompiled') {
         this.building = this.settle(workOf(found), async () => { await this.compile(found.engine) })
         this.set({ state: 'installing', phase: 'preparing' })
-      } else if (found.state === 'downloadable' && ownBuild !== undefined) {
+      } else if (found.state === 'downloadable' && ownBuild !== undefined && !hopeless) {
         this.building = this.settle(workOf(found), async () => { await this.download(ownBuild) })
         this.set({ state: 'installing', phase: 'downloading' })
       } else this.publish(found)
@@ -199,7 +205,7 @@ export class UnrealInstallation {
     }
     this.pressed = true
     await writeFileAtomic(join(this.options.dataRoot, AGREEMENT_FILE), `${JSON.stringify({ version, acceptedAt: new Date().toISOString() })}\n`, { mode: 0o644 })
-    return await this.install(signal)
+    return await this.install(signal, true)
   }
 
   /**
@@ -257,12 +263,12 @@ export class UnrealInstallation {
   }
 
   /**
-   * Look at the installation; what keeps it from looking, such as a full disk, is a status too. With `reuseMiss`, compilers
-   * that a look found missing within `checkIntervalMs` count as missing without asking the system again.
+   * Look at the installation; what keeps it from looking, such as a full disk, is a status too. With `reuse`, compilers
+   * count as the last look found them, missing ones for `checkIntervalMs`, without asking the system again.
    */
-  private async look(reuseMiss: boolean): Promise<UnrealStatus> {
+  private async look(reuse: boolean): Promise<UnrealStatus> {
     try {
-      return await this.find(reuseMiss)
+      return await this.find(reuse)
     } catch (error) {
       return { state: 'failed', message: `WASD Engine could not look for Unreal Engine: ${(error as Error).message}` }
     }
@@ -272,14 +278,17 @@ export class UnrealInstallation {
    * Look for, in turn: the user's engine with the compilers, which also compiles C++ code; WASD Engine's own build,
    * unless the configuration names an engine; and what the user installs.
    */
-  private async find(reuseMiss: boolean): Promise<UnrealStatus> {
+  private async find(reuse: boolean): Promise<UnrealStatus> {
     const { platform, search, ownBuild } = this.options
     if (platform === undefined) return { state: 'unsupported' }
     const found = await findEngine(search, platform)
-    if (typeof found === 'object' && await this.hasCompilers(platform.developerTools, reuseMiss)) {
-      const { engine } = found
-      const plugin = join(this.pluginFolder(engine, await this.options.source()), PLUGIN_FILE)
-      return await exists(plugin, 'file') ? { state: 'ready', engine, plugin } : { state: 'uncompiled', engine }
+    if (typeof found === 'object') {
+      const developerTools = await this.findCompilers(platform.developerTools, reuse)
+      if (developerTools !== undefined) {
+        const engine = { ...found.engine, platform: { ...platform, developerTools } }
+        const plugin = join(this.pluginFolder(engine, await this.options.source()), PLUGIN_FILE)
+        return await exists(plugin, 'file') ? { state: 'ready', engine, plugin } : { state: 'uncompiled', engine }
+      }
     }
     const own = ownBuild === undefined || search.root !== '' ? undefined : await ownBuild.find(await this.sourceDigits())
     switch (own?.state) {
@@ -343,19 +352,22 @@ export class UnrealInstallation {
   }
 
   /**
-   * Whether the compilers are there. The folder found last is asked first, and with `reuseMiss` a look within
-   * `checkIntervalMs` that found none, since asking the system takes a program.
+   * The compilers, if they are there. With `reuse`, what a look found last will do, since asking the system takes a
+   * program: compilers while their folder is there, and none for `checkIntervalMs`. Without it, the system is asked again,
+   * except about compilers that the user does not select and whose folder is still there.
    */
-  private async hasCompilers(tools: DeveloperTools, reuseMiss: boolean): Promise<boolean> {
-    if (this.compilers !== undefined && await exists(this.compilers, 'folder')) return true
-    if (reuseMiss && Date.now() - this.missedCompilers < this.options.checkIntervalMs) return false
-    this.compilers = await tools.find(this.run)
-    if (this.compilers === undefined) this.missedCompilers = Date.now()
-    return this.compilers !== undefined
+  private async findCompilers(tools: DeveloperTools, reuse: boolean): Promise<DeveloperTools | undefined> {
+    const last = this.compilers
+    if (last !== undefined && (reuse || !tools.selectable) && await exists(last.folder, 'folder')) return last.tools
+    if (reuse && Date.now() - this.missedCompilers < this.options.checkIntervalMs) return undefined
+    const found = await tools.find(this.run)
+    this.compilers = found
+    if (found === undefined) this.missedCompilers = Date.now()
+    return found?.tools
   }
 
-  private readonly run = async (argv: readonly string[], timeoutMs: number): Promise<CommandResult> =>
-    await runCommand(this.options.commands, { argv, cwd: homedir(), timeoutMs, signal: this.lifetime.signal })
+  private readonly run: RunProgram = async (argv, timeoutMs, env = {}) =>
+    await runCommand(this.options.commands, { argv, cwd: homedir(), env, timeoutMs, signal: this.lifetime.signal })
 
   /** Look again and again while the user installs the engine or the compilers, and compile the plugin once both are there. */
   private watchForUser(): void {
@@ -388,7 +400,8 @@ export class UnrealInstallation {
     try {
       await work()
     } catch (error) {
-      this.failure = { status: { state: 'failed', message: (error as Error).message }, work: name }
+      const { message } = error as Error
+      this.failure = { status: { state: 'failed', message, ...error instanceof WrongBuildError ? { wrongFile: true } : {} }, work: name }
     }
     const status = this.failure?.status ?? await this.look(false)
     this.building = undefined

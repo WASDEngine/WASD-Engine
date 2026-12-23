@@ -5,8 +5,9 @@
  * switch, off, whose description states what each recharge charges. The switch turns auto recharge on at once with a
  * card on file, and otherwise opens the page that saves one in the browser, links it, and reads the account when the
  * app regains focus. Once it turned auto recharge on, the card stays and says that the next message buys the credits,
- * until the account has usage again. A failed switch and a charge that failed earlier show under the switch. The card
- * shows to nobody else, not without a price, and not in the rail. Every language has the words. In the shipped Web
+ * until the account has usage again, also across a balance read that fails. A failed switch, until the account reads as
+ * it asked, and a charge that failed earlier show under the switch. The card shows to nobody else, not without a price,
+ * and not in the rail. Every language has the words. In the shipped Web
  * client the card is the first of the account's entries in the sidebar foot, above the Pro offer and the AI usage row.
  */
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
@@ -173,6 +174,59 @@ describe('WASD Engine auto recharge card at the sidebar foot', () => {
     expect(screen.getByRole('alert').textContent).toBe('Auto recharge could not be changed. Try again.')
     expect(screen.queryByText(declined)).toBeNull()
     expect(toggle().getAttribute('aria-checked')).toBe('false')
+  })
+
+  it('drops a failed switch once the account is as it asked, whichever comes first, and does not bring it back', async () => {
+    let fail = (): void => {}
+    const { read } = mount(account(usedUp(off)), {
+      change: () => new Promise((_resolve, reject) => { fail = () => { reject(new Error('account auto recharge failed')) } }),
+    })
+    const settle = () => act(async () => { fail(); await Promise.resolve() })
+    // The service turned it on, and only its answer was lost: the next read says so.
+    await press()
+    await settle()
+    expect(screen.getByRole('alert').textContent).toBe('Auto recharge could not be changed. Try again.')
+    read(account(usedUp(on)))
+    expect(screen.getByRole('group').textContent).toBe(`Auto recharge${ON_TEXT}`)
+    // The same for turning it off, with the read before the request gives up.
+    await press()
+    read(account(usedUp(off)))
+    await settle()
+    expect(screen.getByRole('group').textContent).toBe(`Auto recharge${OFFER_TEXT}`)
+    // An offer after more usage starts afresh, with why the last charge failed.
+    await press()
+    await settle()
+    expect(screen.getByRole('alert')).toBeTruthy()
+    read(account({ ...usedUp(on), usedUp: false }))
+    read(account(usedUp({ ...off, failure: 'Your card was declined.' })))
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getByText(/Your card was declined\./u)).toBeTruthy()
+  })
+
+  it('comes back after a balance read that reports nothing, with the card page it opened and what the switch did', async () => {
+    vi.spyOn(window, 'open').mockReturnValue(null)
+    const { container, refreshAccount, read } = mount(account(usedUp(off)), {
+      change: () => Promise.resolve({ enabled: false, cardUrl: CARD_PAGE }),
+    })
+    await press()
+    const { allowance: _allowance, ...unread } = ready(usedUp(off)) as Extract<AccountDetails['balance'], { status: 'ready' }>
+    let reads = 0
+    // The read on the way back fails, the service cannot tell the allowance, or the account stream starts over.
+    for (const details of [{ balance: { status: 'failed' } }, { balance: unread }, undefined] as const) {
+      read({ view: stored, details, avatar: undefined, failed: false })
+      expect(container.childElementCount).toBe(0)
+      act(() => { window.dispatchEvent(new Event('focus')) })
+      expect(refreshAccount).toHaveBeenCalledTimes(++reads)
+      read(account(usedUp(off)))
+      expect(screen.getByRole('link', { name: 'Open again' }).getAttribute('href')).toBe(CARD_PAGE)
+    }
+    read({ view: stored, details: { balance: { status: 'failed' } }, avatar: undefined, failed: false })
+    read(account(usedUp(on)))
+    expect(screen.getByRole('group').textContent).toBe(`Auto recharge${ON_TEXT}`)
+    // Another sign-in starts afresh.
+    read(account(usedUp(on), { ...stored, status: 'signed-out' }))
+    read(account(usedUp(on)))
+    expect(container.childElementCount).toBe(0)
   })
 
   it.each(Object.keys(branded))('has the card\'s messages in %s, with the price in place', (id) => {

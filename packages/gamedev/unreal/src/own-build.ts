@@ -12,7 +12,7 @@ import { join } from 'node:path'
 import { withFileLock } from '@deepseek-ai/dsh-atomic-write'
 import {
   downloadFile, downloadManifest, isDownloadUrl, isOlderVersion, isUnused, MOVE_LOCK_WAIT_MS, removeOldDownloads, renameHeld,
-  type CheckedRequest, type DownloadHost,
+  WRONG_FILE_ADVICE, type CheckedRequest, type DownloadHost,
 } from '@deepseek-ai/dsh-game-mcp/kit'
 import { z } from 'zod'
 import { buildFailure, runCommand, type CommandHost } from './command.ts'
@@ -115,6 +115,17 @@ const Runtime = z.object({
   gamePlugins: z.array(z.string()),
   shaderPlugins: z.array(z.string()),
 })
+
+/** The error of a build whose server has another file than the pinned one: another download would bring that file again. */
+export class WrongBuildError extends UnrealError {
+  /**
+   * @param message - how the server's file differs from the pin.
+   * @param options - the failure that caused it.
+   */
+  constructor(message: string, options?: ErrorOptions) {
+    super(`${message} ${WRONG_FILE_ADVICE}`, UNREAL_ERROR.unavailable, options)
+  }
+}
 
 /** Where the build comes from, and what it must be. */
 export interface OwnBuildOptions {
@@ -420,7 +431,7 @@ export class OwnBuildInstaller {
     const { manifestUrl, manifestSha256, version, own, download } = this.options
     this.manifest ??= (async () => {
       const value = await downloadManifest(download, {
-        what: 'the manifest of Unreal Engine', url: manifestUrl, sha256: manifestSha256, failed: unavailable, damaged: unavailable,
+        what: 'the manifest of Unreal Engine', url: manifestUrl, sha256: manifestSha256, failed: unavailable, damaged: wrongFile,
       }, signal)
       const parsed = Manifest.safeParse(value)
       if (!parsed.success) throw unavailable(`The manifest of Unreal Engine at ${manifestUrl} is damaged: ${z.prettifyError(parsed.error)}`)
@@ -445,7 +456,7 @@ export class OwnBuildInstaller {
     const { root, download } = this.options
     const partial = join(root, `.download-${ownName()}`)
     const request: CheckedRequest & { readonly bytes: number } = {
-      what: 'Unreal Engine', url: file.url, sha256: file.sha256, bytes: file.bytes, failed: unavailable, damaged: unavailable,
+      what: 'Unreal Engine', url: file.url, sha256: file.sha256, bytes: file.bytes, failed: unavailable, damaged: wrongFile,
     }
     try {
       await downloadFile(download, request, partial, signal, received)
@@ -517,4 +528,9 @@ function isRunning(pid: number): boolean {
 /** The error of a build that cannot be installed now. */
 function unavailable(message: string, options?: ErrorOptions): UnrealError {
   return new UnrealError(message, UNREAL_ERROR.unavailable, options)
+}
+
+/** The error of a manifest or a download that differs from its pin. */
+function wrongFile(message: string, options?: ErrorOptions): UnrealError {
+  return new WrongBuildError(message, options)
 }

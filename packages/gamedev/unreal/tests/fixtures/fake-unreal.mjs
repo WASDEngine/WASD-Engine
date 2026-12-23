@@ -10,7 +10,9 @@
 //   its `stdout`, waits `delayMs`, writes what Unreal would unless `makes` is false, and exits with `exitCode`.
 // - `UnrealEditor-Cmd` is a game with `-game` and the editor without: each prints its `stdout`, with `-stdout` as Unreal
 //   prints its log, then either exits with `exitBeforeHello` or connects, says hello, and answers requests as its section
-//   says. An editor that `ignoresTerm` goes on after SIGTERM until the folder holds `fake.end`.
+//   says. An editor opens the project file `opens` ("" for none) in place of the one that it was given, and its hello names
+//   that file unless it `namesOnly` the project. One whose `helloWaits` says hello once the folder holds `fake.hello`, and
+//   `fake.log` tells that it connected. One that `ignoresTerm` goes on after SIGTERM until the folder holds `fake.end`.
 import { once } from 'node:events'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import net from 'node:net'
@@ -96,7 +98,13 @@ async function runEditor(section = {}) {
   const { socket, json, listen } = await connect()
   if (section.ignoresQuit !== true) socket.on('close', () => process.exit(0))
   else setInterval(() => {}, 1000)
-  json({ type: 'hello', protocol: 3, token: option('WasdToken'), role: 'editor' })
+  if (section.helloWaits === true) {
+    record({ editor: option('WasdPort'), connected: true })
+    while (!existsSync(join(folder, 'fake.hello'))) await sleep(10)
+  }
+  const file = section.opens ?? args[0]
+  const named = section.namesOnly === true || file === '' ? {} : { projectFile: file }
+  json({ type: 'hello', protocol: 3, token: option('WasdToken'), role: 'editor', project: basename(file, '.uproject'), ...named })
   json({ type: 'status', ready: false, level: '' })
   if (section.neverReady === true) return
   json({ type: 'busy', frame: 1, ms: 1200 })

@@ -73,6 +73,13 @@ function host(...answers: readonly (DownloadHost['fetch'])[]): DownloadHost & { 
 
 /** An answer with the whole of `body`, which does not state its length, as one that the connection's close delimits. */
 const answer = (body: BodyInit | null, status = 200): DownloadHost['fetch'] => () => Promise.resolve(new Response(body, { status }))
+/** An answer that states its headers alone, whose bytes nobody may read. */
+const unread = (headers: Readonly<Record<string, string>>): DownloadHost['fetch'] => () => Promise.resolve(new Response(
+  new ReadableStream<Uint8Array>({ pull() { throw new Error('someone read the answer') } }, { highWaterMark: 0 }), { headers },
+))
+/** The sign-in page of a network, as an answer to any request, and what a download says of it. */
+const page = (headers: Readonly<Record<string, string>> = {}): DownloadHost['fetch'] => unread({ 'content-type': 'text/html; charset=utf-8', ...headers })
+const PAGE_FAILURE = `A web page arrived in place of the file, such as the sign-in page of a network: ${URL_}`
 const unreachable: DownloadHost['fetch'] = () => Promise.reject(new TypeError('fetch failed', {
   cause: Object.assign(new Error('getaddrinfo ENOTFOUND example.test'), { code: 'ENOTFOUND' }),
 }))
@@ -143,6 +150,16 @@ describe('download', () => {
     const full = host(answer('whole'))
     await expect(download(full, request, live, () => Promise.reject(new Error('no space left')))).rejects.toThrow('no space left')
     expect([missing, empty, full].map(server => server.seen.length)).toEqual([1, 1, 1])
+  })
+
+  it('lets go of the connection of an answer that its receiver refuses', async () => {
+    let connection: AbortSignal | undefined
+    const server = host((_url, { signal }) => {
+      connection = signal
+      return Promise.resolve(new Response('whole'))
+    })
+    await expect(download(server, request, live, () => Promise.reject(new Error('not this file')))).rejects.toThrow('not this file')
+    expect(connection?.aborted).toBe(true)
   })
 
   it.each<[string, DownloadHost['fetch']]>([
@@ -266,6 +283,18 @@ describe('downloadManifest', () => {
     expect(failure).toEqual(new DamageError(`The file ${URL_} is not JSON.`))
     expect((failure as DamageError).cause).toBeInstanceOf(SyntaxError)
   })
+
+  it('reports a web page in place of the manifest as a failure of the network, not of the manifest', async () => {
+    const html = (body: string): DownloadHost['fetch'] => () => Promise.resolve(new Response(body, { headers: { 'content-type': 'text/html' } }))
+    const cases = [
+      downloadManifest(host(html('<html>')), checked('{"format":1}'), live),
+      downloadManifest(host(html('<html>')), { ...checked(''), sha256: '' }, live),
+      downloadManifest(host(html(' '.repeat(1024 * 1024 + 1))), checked('{"format":1}'), live),
+    ]
+    for (const outcome of cases) await expect(outcome).rejects.toThrow(new FetchError(PAGE_FAILURE))
+    // The pinned manifest is what its SHA-256 says, whatever the server calls it.
+    await expect(downloadManifest(host(html('{"format":1}')), checked('{"format":1}'), live)).resolves.toEqual({ format: 1 })
+  })
 })
 
 describe('downloadFile', () => {
@@ -280,13 +309,36 @@ describe('downloadFile', () => {
 
   it.each([
     ['is larger', 'whole', 4, 'whole', `The file from ${URL_} is larger than the 4 bytes it must have.`],
-    ['is smaller', 'whole', 6, 'whole', `The file from ${URL_} has 5 bytes instead of 6.`],
     ['has other bytes', 'whale', 5, 'whole', `The file from ${URL_} does not have the SHA-256 that it must have.`],
   ])('refuses a file that %s than declared, without another attempt', async (_case, sent, bytes, declared, message) => {
     const server = host(answer(sent))
     const target = join(await temporaryFolder(), 'file')
     await expect(downloadFile(server, { ...checked(declared), bytes }, target, live, () => {})).rejects.toThrow(new DamageError(message))
     expect(server.seen).toHaveLength(1)
+  })
+
+  it.each([
+    ['whole', [' ', 'whole'], undefined],
+    ['at another byte', ['who', 'whol'], new FetchError(`Downloading the file from ${URL_} ended after 4 of its 5 bytes.`)],
+    ['before the first byte again', ['', ''], new FetchError(`Downloading the file from ${URL_} ended after 0 of its 5 bytes.`)],
+    ['at the same byte', ['who', 'who'], new DamageError(`The file from ${URL_} has 3 bytes instead of 5.`)],
+  ])('asks once more after an answer that ended early and did not state its size, when the next one ends %s', async (_where, answers, outcome) => {
+    const server = host(...answers.map(body => answer(body)))
+    const target = join(await temporaryFolder(), 'file')
+    const failure = await downloadFile(server, { ...checked('whole'), bytes: 5 }, target, live, () => {}).catch((error: unknown) => error)
+    expect(failure).toEqual(outcome)
+    expect(server.seen).toHaveLength(2)
+  })
+
+  it('refuses an answer that states another size before it reads it, and asks once more after a web page', async () => {
+    const folder = await temporaryFolder()
+    const other = downloadFile(host(unread({ 'content-length': '6' })), { ...checked('whole'), bytes: 5 }, join(folder, 'file'), live, () => {})
+    await expect(other).rejects.toThrow(new DamageError(`The file from ${URL_} has 6 bytes instead of 5.`))
+    const signIn = downloadFile(host(page(), page()), { ...checked('whole'), bytes: 5 }, join(folder, 'file'), live, () => {})
+    await expect(signIn).rejects.toThrow(new FetchError(PAGE_FAILURE))
+    expect(await readdir(folder)).toEqual([])
+    await downloadFile(host(page(), answer('whole')), { ...checked('whole'), bytes: 5 }, join(folder, 'file'), live, () => {})
+    expect(await readFile(join(folder, 'file'), 'utf8')).toBe('whole')
   })
 })
 
@@ -402,6 +454,68 @@ describe('downloadKept', () => {
     expect((await readdir(folder)).sort()).toEqual(['file', `file2.${String(ended)}.part`].sort())
   })
 
+  it('keeps the part of an earlier call from another process, from its first request to the end of its longest wait', async () => {
+    const { folder, file } = await target('whole')
+    const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000)
+    await utimes(join(folder, part()), yesterday, yesterday)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
+    /** Wait until the last moment before a stall; reading the folder lets what a timer started reach the disk. */
+    const wait = async (): Promise<void> => {
+      for (let second = 1; second < DOWNLOAD_STALL_MS / 1000; second++) {
+        vi.advanceTimersByTime(1000)
+        await readdir(folder)
+      }
+      vi.advanceTimersByTime(999)
+    }
+    /** What downloads of the same file ask for in another live process, the one that runs these tests' workers. */
+    const others: unknown[] = []
+    const elsewhere = async (): Promise<void> => {
+      const pid = vi.spyOn(process, 'pid', 'get').mockReturnValue(process.ppid)
+      const { outcome, ranges } = await fetched(file, [answer(WHOLE)])
+      pid.mockRestore()
+      others.push({ outcome, ranges })
+      await rm(file)
+    }
+    /** Answers at the last moment, and calls `arrive` at the last moment of the wait for the first bytes. */
+    const late = async (arrive: (body: ReadableStreamDefaultController<Uint8Array>) => Promise<void> | void): Promise<Response> => {
+      await wait()
+      return new Response(new ReadableStream<Uint8Array>({
+        async pull(body) {
+          await wait()
+          await arrive(body)
+        },
+      }, { highWaterMark: 0 }), { status: 206, headers: { 'content-range': 'bytes 5-9/10' } })
+    }
+    const own = await fetched(file, [
+      async () => {
+        await elsewhere()
+        return await late((body) => {
+          vi.advanceTimersByTime(1)
+          body.error(new DOMException('This operation was aborted', 'AbortError'))
+        })
+      },
+      () => late(async (body) => {
+        await elsewhere()
+        body.enqueue(Buffer.from(' file'))
+        body.close()
+      }),
+    ])
+    expect(others).toEqual([{ outcome: undefined, ranges: [undefined] }, { outcome: undefined, ranges: [undefined] }])
+    expect(own).toMatchObject({ outcome: undefined, ranges: ['bytes=5-', 'bytes=5-'] })
+    expect(await readFile(file, 'utf8')).toBe(WHOLE)
+    expect(await readdir(folder)).toEqual(['file'])
+  })
+
+  it('starts over when another process took its part while it waited, as after the computer slept', async () => {
+    const { folder, file } = await target('whole')
+    const taken: DownloadHost['fetch'] = async (url, init) => {
+      await rename(join(folder, part()), join(folder, part(process.ppid)))
+      return await rest(5)(url, init)
+    }
+    expect(await fetched(file, [taken, answer(WHOLE)])).toMatchObject({ outcome: undefined, ranges: ['bytes=5-', undefined] })
+    expect(await readFile(file, 'utf8')).toBe(WHOLE)
+  })
+
   it('goes on with its own part when it cannot take over a longer one', async () => {
     const { folder, file } = await target('whole')
     await writeFile(join(folder, part(await endedProcess())), 'whole f')
@@ -441,20 +555,66 @@ describe('downloadKept', () => {
     expect(await readFile(`${file}.${String(process.pid)}.part`, 'utf8')).toBe('whole')
   })
 
-  it.each<[string, DownloadHost['fetch'], string]>([
-    ['an answer that ends early', answer('whole'), `Downloading the file from ${URL_} ended after 5 of its 10 bytes.`],
+  it.each<[string, readonly [DownloadHost['fetch'], DownloadHost['fetch']], string]>([
+    ['answers that end early', [capped(5, 5), capped(5, 5)], `Downloading the file from ${URL_} ended after 5 of its 10 bytes.`],
     [
-      'a part that does not say where it starts', answer(' file', 206),
+      'parts that do not say where they start', [answer(' file', 206), answer(' file', 206)],
       `Downloading the file from ${URL_} failed: the server sent a part without saying where it starts.`,
     ],
+    ['the pages of a network that asks for a sign-in', [page({ 'content-length': '4550' }), page()], PAGE_FAILURE],
   ])('reports %s after two attempts in a row without a new byte, and keeps what arrived', async (_case, failing, message) => {
     const { folder, file } = await target()
-    const { outcome, ranges, waits } = await fetched(file, [cut('whole'), failing, failing])
+    const { outcome, ranges, waits } = await fetched(file, [cut('whole'), ...failing])
     expect(outcome).toEqual(new FetchError(message))
     expect(ranges).toEqual([undefined, 'bytes=5-', 'bytes=5-'])
     expect(waits).toEqual([1000, 1000])
     expect(await readdir(folder)).toEqual([part()])
     expect(await readFile(join(folder, part()), 'utf8')).toBe('whole')
+  })
+
+  it('goes on after what arrived once a network that asked for a sign-in lets the file through', async () => {
+    const { file } = await target('whole')
+    expect(await fetched(file, [page(), rest(5)])).toEqual({
+      outcome: undefined, received: [5, 10], ranges: ['bytes=5-', 'bytes=5-'], waits: [1000],
+    })
+    expect(await readFile(file, 'utf8')).toBe(WHOLE)
+  })
+
+  it('takes an answer that states the size of the file, whatever the server calls it', async () => {
+    const { file } = await target()
+    const named: DownloadHost['fetch'] = () => Promise.resolve(new Response(WHOLE, { headers: { 'content-type': 'text/html', 'content-length': '10' } }))
+    expect((await fetched(file, [named])).outcome).toBeUndefined()
+    expect(await readFile(file, 'utf8')).toBe(WHOLE)
+  })
+
+  it('refuses a whole file that states another size before it reads it, and leaves alone what arrived', async () => {
+    for (const kept of [undefined, 'whole']) {
+      const { folder, file } = await target(kept)
+      const { outcome, received, waits } = await fetched(file, [unread({ 'content-length': '12' })])
+      expect(outcome).toEqual(new DamageError(`The file from ${URL_} has 12 bytes instead of 10.`))
+      expect([received, waits]).toEqual([[], []])
+      expect(await readdir(folder)).toEqual(kept === undefined ? [] : [part()])
+    }
+  })
+
+  it('refuses a file that ends at the same byte in two whole answers, neither of which states its size', async () => {
+    const wrong = new DamageError(`The file from ${URL_} has 5 bytes instead of 10.`)
+    // A server that cannot send parts, and one that has nothing after that byte.
+    for (const answers of [[answer('whole'), answer('whole')], [answer('whole'), answer(null, 416), answer('whole')]]) {
+      const { folder, file } = await target()
+      const { outcome, ranges } = await fetched(file, answers)
+      expect(outcome).toEqual(wrong)
+      expect(ranges).toHaveLength(answers.length)
+      expect(await readdir(folder)).toEqual([])
+    }
+  })
+
+  it('takes answers that end at different bytes, or before the first, for broken connections', async () => {
+    for (const [answers, bytes] of [[['whole f', 'whole', 'who'], 3], [['', ''], 0]] as const) {
+      const { file } = await target()
+      const { outcome } = await fetched(file, answers.map(data => answer(data)))
+      expect(outcome).toEqual(new FetchError(`Downloading the file from ${URL_} ended after ${bytes} of its 10 bytes.`))
+    }
   })
 
   it('keeps what answers that end early bring, and asks for the rest', async () => {

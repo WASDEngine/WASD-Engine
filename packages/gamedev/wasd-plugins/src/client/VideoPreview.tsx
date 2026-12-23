@@ -14,6 +14,7 @@ import type {} from '@deepseek-ai/dsh-client-resources/client'
 import type { DocumentPreviewProps } from '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/client'
 import { Button, FileTypeIcon, StateDot, classifyFileType } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
+import { AceMusicLine } from './AceMusicLine.tsx'
 import type { NS } from './locales.ts'
 import css from './VideoPreview.module.css'
 
@@ -27,7 +28,7 @@ export interface VideoPreviewInjected {
    */
   readonly videoUrl: (path: string, version: string) => string | undefined
   /**
-   * Whether the music record of the Godot project that holds a video credits any piece to ACE Music, so the video may
+   * Whether the music record of the game project that holds a video credits any piece to ACE Music, so the video may
    * play music that ACE Music composed.
    * @param path - the video's absolute path in the Host's filesystem.
    * @param signal - cancellation.
@@ -35,9 +36,6 @@ export interface VideoPreviewInjected {
    */
   readonly aceMusic: (path: string, signal: AbortSignal) => Promise<boolean>
 }
-
-/** ACE Music's address, which its credit links to. */
-const ACE_MUSIC_URL = 'https://acemusic.ai'
 
 /** The document body's standard props, WASD Engine Plugins' copy, and the registration's addresses. */
 export type VideoPreviewProps = DocumentPreviewProps & PropsLocale<typeof NS> & InjectFace<VideoPreviewInjected>
@@ -114,7 +112,6 @@ export function VideoPreview(props: VideoPreviewProps): ReactNode {
       </div>
     )
   }
-  const [before, after] = t('video.aceMusic').split('{name}')
   return (
     <div className={css.frame} data-video-preview data-ace-music-credited={credited ? '' : undefined}>
       {current.state === 'loading' && loading}
@@ -135,13 +132,7 @@ export function VideoPreview(props: VideoPreviewProps): ReactNode {
           request.failed()
         }}
       />
-      {credited && (
-        <p className={css.credit} data-ace-music-credit="video">
-          {before}
-          <a className={css.creditLink} href={ACE_MUSIC_URL} target="_blank" rel="noopener noreferrer">{t('video.aceMusicName')}</a>
-          {after}
-        </p>
-      )}
+      {credited && <AceMusicLine screen="video" className={css.credit} linkClassName={css.creditLink} t={t} />}
     </div>
   )
 }

@@ -6,11 +6,12 @@
  */
 import { randomBytes } from 'node:crypto'
 import { realpath } from 'node:fs/promises'
+import { resolve } from 'node:path'
 import type { SubprocessHandle, SubprocessOutputReader } from '@deepseek-ai/dsh-subprocess'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { z } from 'zod'
 import { untilAborted, type CommandHost } from './command.ts'
-import { EditorConnection, type EditorLogEntry, type EditorMessage } from './connection.ts'
+import { EditorConnection, type EditorHello, type EditorLogEntry, type EditorMessage } from './connection.ts'
 import { UNREAL_ERROR, UnrealError } from './errors.ts'
 import { failureLines } from './log.ts'
 import { changedFiles, editorFiles, readProject, type FilesOnDisk, type UnrealProject } from './project.ts'
@@ -62,6 +63,9 @@ const MAX_LOG_ENTRIES = 200
 /** Whether a program that is told to end may still quit by itself: on Windows it ends at once. */
 const SIGNAL_ASKS = process.platform !== 'win32'
 
+/** Most characters that Unreal keeps of a project's name. */
+const PROJECT_NAME_LENGTH = 63
+
 const ToolResult = z.object({ value: z.string() })
 
 const PythonResult = z.object({
@@ -103,6 +107,26 @@ function couldNotStart(error: unknown): string {
   return `The Unreal editor could not start: ${(error as Error).message}`
 }
 
+/**
+ * What to add to the failure of an editor that said nothing: its connection may be one that ended for lack of room, and
+ * such an editor quits by itself.
+ */
+function lackOfRoom(connection: EditorConnection | undefined): string {
+  if (connection?.turnedAway !== true) return ''
+  return ' Other programs on this computer held every connection that may wait for the editor, so WASD Engine may have refused the editor\'s own. Try again.'
+}
+
+/** The one path that the system has for a file, whatever links and letter case lead to it; one that is gone has only its own. */
+async function systemPath(file: string): Promise<string> {
+  return await realpath(file).catch(() => resolve(file))
+}
+
+/** Whether an editor opened a project, whose file its hello names unless its plugin names the project alone. */
+async function openedProject({ project, projectFile }: EditorHello, own: UnrealProject): Promise<boolean> {
+  if (projectFile === undefined) return project === own.name.slice(0, PROJECT_NAME_LENGTH)
+  return await systemPath(projectFile) === await systemPath(own.file)
+}
+
 /** A running windowless editor. */
 export class UnrealEditor {
   private readonly started = Promise.withResolvers<undefined>()
@@ -111,6 +135,8 @@ export class UnrealEditor {
   private log: EditorLogEntry[] = []
   private nextId = 1
   private connection: EditorConnection | undefined
+  /** Settles once the project that the editor opened was looked at; another one than its own ended the editor by then. */
+  private opened: Promise<void> | undefined
   /** The process from its start until it ended. */
   private process: SubprocessHandle | undefined
   private failure: UnrealError | undefined
@@ -146,7 +172,8 @@ export class UnrealEditor {
    * Start the process.
    * @param command - the command for a port and a token, and its environment.
    * @returns once the editor takes calls.
-   * @throws {UnrealError} `UNREAL_EDITOR` when it could not start, ended, or did not get ready in time.
+   * @throws {UnrealError} `UNREAL_EDITOR` when it could not start, ended, opened another project, or did not get ready
+   *   in time.
    */
   async start(command: EditorCommand): Promise<void> {
     try {
@@ -157,7 +184,7 @@ export class UnrealEditor {
       this.ended.resolve(undefined)
     }
     const deadline = setTimeout(() => {
-      this.end(`The Unreal editor of ${this.project.name} did not get ready within ${Math.round(this.limits.startTimeoutMs / 1000)} seconds.`)
+      this.end(`The Unreal editor of ${this.project.name} did not get ready within ${Math.round(this.limits.startTimeoutMs / 1000)} seconds.${lackOfRoom(this.connection)}`)
     }, this.limits.startTimeoutMs)
     try {
       await this.started.promise
@@ -170,6 +197,7 @@ export class UnrealEditor {
   private async launch(command: EditorCommand): Promise<void> {
     const token = randomBytes(24).toString('hex')
     this.connection = await EditorConnection.listen(token, {
+      opened: (hello) => { this.opened = this.checkProject(hello) },
       message: (message) => { this.receive(message) },
       closed: () => { this.end('The Unreal editor closed its connection.', true) },
     })
@@ -183,7 +211,10 @@ export class UnrealEditor {
       env: command.env,
     })
     this.process.done.then(
-      (outcome) => { this.end(`The Unreal editor of ${this.project.name} ended${outcome.exitCode === null ? '' : ` with exit code ${outcome.exitCode}`}.`, true) },
+      (outcome) => {
+        const code = outcome.exitCode === null ? '' : ` with exit code ${outcome.exitCode}`
+        this.end(`The Unreal editor of ${this.project.name} ended${code}.${lackOfRoom(this.connection)}`, true)
+      },
       (error: unknown) => { this.end(couldNotStart(error), true) },
     ).finally(() => {
       this.process = undefined
@@ -279,10 +310,19 @@ export class UnrealEditor {
     }
   }
 
+  /** End an editor that opened another project than its own, such as the user's last one, which Unreal opens when it can read no path. */
+  private async checkProject(hello: EditorHello): Promise<void> {
+    if (await openedProject(hello, this.project)) return
+    const { projectFile, project } = hello
+    const opened = projectFile ?? (project === '' || project === 'None' ? 'no project' : project)
+    this.end(`The Unreal editor opened ${opened} instead of ${this.project.file}, so WASD Engine ended it before it changed anything. Unreal may misread `
+      + 'the path: ask the user to give the project\'s folders plain names, and try again.')
+  }
+
   private receive(message: EditorMessage): void {
     switch (message.type) {
       case 'status':
-        if (message.ready) this.started.resolve(undefined)
+        if (message.ready) void this.opened?.then(() => { this.started.resolve(undefined) })
         break
       case 'logs':
         this.log = [...this.log, ...message.entries].slice(-MAX_LOG_ENTRIES)
@@ -334,7 +374,7 @@ interface Desk {
   calls: number
   /** Whether a call is about to start the editor, which counts as running. */
   starting: boolean
-  /** The start of the editor that a call is about to start, such as while the project compiles, which a stop ends. */
+  /** What the call whose turn it is does until it has its editor, such as compiling the project; a stop ends it. */
   start?: { readonly stop: AbortController; readonly ended: Promise<unknown> } | undefined
   /** The project's C++ code just before what the editor runs was compiled. */
   code: FilesOnDisk
@@ -365,16 +405,20 @@ export class UnrealEditors {
    * @param file - the absolute project file.
    * @param signal - cancellation; the next call still waits until the editor finished what this one asked of it.
    * @param operation - what to do with the editor.
+   * @param before - runs at the call's turn, before the editor starts or is looked at, such as to change the project's own
+   *   file, for which a running editor then starts again; its failure ends the call.
    * @returns the operation's result.
-   * @throws {UnrealError} `UNREAL_EDITOR` when the editor cannot start, or the preparation's error.
+   * @throws {UnrealError} `UNREAL_EDITOR` when the editor cannot start, or the error of `before` or of the preparation.
    */
-  async use<T>(file: string, signal: AbortSignal, operation: (editor: UnrealEditor) => Promise<T>): Promise<T> {
+  async use<T>(
+    file: string, signal: AbortSignal, operation: (editor: UnrealEditor) => Promise<T>, before?: (signal: AbortSignal) => Promise<void>,
+  ): Promise<T> {
     const path = await untilAborted(this.realPath(file), signal)
     const desk = this.desks.get(path) ?? { queue: Promise.resolve(), calls: 0, starting: false, code: NO_FILES, usedAt: 0 }
     this.desks.set(path, desk)
     clearTimeout(desk.idle)
     desk.calls++
-    const call = desk.queue.then(() => this.run(desk, file, AbortSignal.any([signal, this.lifetime.signal]), operation))
+    const call = desk.queue.then(() => this.run(desk, file, AbortSignal.any([signal, this.lifetime.signal]), operation, before))
     // The caller receives the failure; the queue only orders the calls.
     desk.queue = call.catch(() => {})
     return await untilAborted(call, signal)
@@ -396,10 +440,11 @@ export class UnrealEditors {
   }
 
   /**
-   * End a project's editor, also one that a call is about to start, such as while the project compiles, whose call
-   * fails.
+   * End a project's editor, also one that a call is about to start, such as while the project compiles or before the call
+   * has converted it, whose call fails, and wait for one that is ending already, which has the project open until its
+   * process is gone.
    * @param file - the absolute project file.
-   * @returns whether one ran or was starting, once it ended.
+   * @returns whether one ran or was starting, once its process is gone.
    */
   async stop(file: string): Promise<boolean> {
     const desk = this.desks.get(await this.realPath(file))
@@ -410,9 +455,9 @@ export class UnrealEditors {
       await start.ended
     }
     const { editor } = desk
-    if (editor === undefined || editor.over) return start !== undefined
-    await editor.stop()
-    return true
+    const ran = start !== undefined || editor?.running === true
+    await editor?.stop()
+    return ran
   }
 
   /**
@@ -428,18 +473,24 @@ export class UnrealEditors {
     }))
   }
 
-  /** The one path that the system has for a project file, whatever links and letter case lead to it. */
+  /** The real path of a project file, looked for after the earlier look of the same file. */
   private async realPath(file: string): Promise<string> {
-    // A file that is gone has none; the call that names it says so.
-    const path = Promise.resolve(this.paths.get(file)).then(() => realpath(file)).catch(() => file)
+    const path = Promise.resolve(this.paths.get(file)).then(() => systemPath(file))
     this.paths.set(file, path)
     return await path
   }
 
   /** Run a call whose turn it is; a cancelled one ends once the editor finished what it was asked. */
-  private async run<T>(desk: Desk, file: string, signal: AbortSignal, operation: (editor: UnrealEditor) => Promise<T>): Promise<T> {
+  private async run<T>(
+    desk: Desk, file: string, signal: AbortSignal, operation: (editor: UnrealEditor) => Promise<T>,
+    before: ((signal: AbortSignal) => Promise<void>) | undefined,
+  ): Promise<T> {
     try {
-      const editor = await this.open(desk, file, signal)
+      signal.throwIfAborted()
+      const editor = await this.untilStopped(desk, signal, async (signal) => {
+        await before?.(signal)
+        return await this.open(desk, file, signal)
+      })
       try {
         return await operation(editor)
       } finally {
@@ -451,6 +502,18 @@ export class UnrealEditors {
       if (desk.calls === 0 && !this.lifetime.signal.aborted) {
         desk.idle = setTimeout(() => { void desk.editor?.stop() }, this.options.idleMs).unref()
       }
+    }
+  }
+
+  /** Do what gives a call its editor, which {@link stop} ends. */
+  private async untilStopped(desk: Desk, signal: AbortSignal, open: (signal: AbortSignal) => Promise<UnrealEditor>): Promise<UnrealEditor> {
+    const stop = new AbortController()
+    const opened = open(AbortSignal.any([signal, stop.signal]))
+    desk.start = { stop, ended: opened.catch(() => {}) }
+    try {
+      return await opened
+    } finally {
+      desk.start = undefined
     }
   }
 
@@ -492,14 +555,10 @@ export class UnrealEditors {
     const running = await this.upToDate(desk, project, signal)
     if (running !== undefined) return running
     await this.takePlace(desk, signal)
-    const stop = new AbortController()
-    const started = this.start(desk, project, AbortSignal.any([signal, stop.signal]))
-    desk.start = { stop, ended: started.catch(() => {}) }
     try {
-      return await started
+      return await this.start(desk, project, signal)
     } finally {
       desk.starting = false
-      desk.start = undefined
     }
   }
 

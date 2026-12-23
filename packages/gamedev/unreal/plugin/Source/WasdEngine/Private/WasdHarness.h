@@ -1,6 +1,5 @@
 #pragma once
 
-#include "Containers/Ticker.h"
 #include "CoreMinimal.h"
 #include "Dom/JsonObject.h"
 #include "HAL/CriticalSection.h"
@@ -75,7 +74,12 @@ protected:
 	FWasdConnection Connection;
 
 private:
-	bool TickFrame(float);
+	/**
+	 * Run what the app asked for, once per frame. Unreal's core ticker must not do that: a request may bake materials or
+	 * build a level of detail, for which Unreal ticks the core ticker itself while it waits, and that may not happen
+	 * within one of its own ticks.
+	 */
+	void TickFrame();
 	void SayHello();
 	void Dispatch(const TSharedRef<FJsonObject>& Message);
 	void Evaluate(int64 Id, const FJsonObject& Message);
@@ -88,7 +92,7 @@ private:
 
 	FString Token;
 	TUniquePtr<FWasdLogs> Logs;
-	FTSTicker::FDelegateHandle Ticker;
+	FDelegateHandle FrameHandle;
 	FDelegateHandle ExitHandle;
 	FDelegateHandle MapHandle;
 	/** The app knows this process, so it takes messages. */
@@ -98,6 +102,8 @@ private:
 	std::atomic<double> LastFrame{0};
 	std::atomic<uint64> LastFrameNumber{0};
 	double LastBusy = 0;
+	/** The requests of a frame run now. */
+	bool bInFrame = false;
 	bool bQuitting = false;
 	bool bHostQuit = false;
 	bool bSaidGoodbye = false;

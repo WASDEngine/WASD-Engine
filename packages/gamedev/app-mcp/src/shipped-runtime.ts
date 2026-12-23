@@ -137,7 +137,7 @@ function resolver(directory: string, platform: NodeJS.Platform): (relative: stri
 /** File-system and process effects of installing a runtime from its archive. */
 export interface RuntimeUnpackHost extends ShippedRuntimeHost {
   /**
-   * Rename a directory; rejects when the destination exists and is not empty.
+   * Rename a file or directory; rejects when the destination is a directory that is not empty.
    * @param from - existing path.
    * @param to - new path.
    */
@@ -219,6 +219,11 @@ export async function findTar(host: SetupHost): Promise<string | undefined> {
  */
 const HELD_FILE_CODES = new Set(['EPERM', 'EACCES', 'EBUSY'])
 
+/** Whether a rename failed with one of the {@link HELD_FILE_CODES}. */
+function isHeld(error: unknown): boolean {
+  return error instanceof Error && 'code' in error && HELD_FILE_CODES.has(String(error.code))
+}
+
 /**
  * Milliseconds between the attempts of a rename that {@link HELD_FILE_CODES} refused while nothing was at its
  * destination: 10 s in all, shorter at first, since a scanner usually lets a new file go within a second.
@@ -238,11 +243,11 @@ async function exists(host: Pick<RuntimeUnpackHost, 'platform' | 'listDirectory'
 }
 
 /**
- * Rename a folder, and while a program holds a file inside it, try again for about 10 s ({@link HELD_FILE_WAITS_MS}).
- * A refusal while something is at the destination fails at once, since Windows refuses a folder over an existing one
- * with the same codes.
+ * Rename a folder or a file, and while a program holds it or a file inside it, try again for about 10 s
+ * ({@link HELD_FILE_WAITS_MS}). A refusal while something is at the destination fails at once, since Windows refuses a
+ * folder over an existing one with the same codes.
  * @param host - renames and directory listings.
- * @param from - the folder to rename.
+ * @param from - the folder or file to rename.
  * @param to - its new path.
  * @throws the error of the last attempt.
  */
@@ -254,8 +259,7 @@ export async function renameHeldFolder(
       await host.rename(from, to)
       return
     } catch (error) {
-      const code = error instanceof Error && 'code' in error ? String(error.code) : ''
-      if (!HELD_FILE_CODES.has(code) || await exists(host, to)) throw error
+      if (!isHeld(error) || await exists(host, to)) throw error
     }
     await new Promise<void>((resolve) => { setTimeout(resolve, wait) })
   }
@@ -279,37 +283,94 @@ export async function removeLeftover(host: RuntimeUnpackHost, folder: string): P
 }
 
 /**
- * Move a built or unpacked folder to its final path. A folder already there whose program is not executable, such as
- * one whose files were partly deleted, is moved aside and deleted as far as it can be ({@link removeLeftover}), so a
- * file held in it never fails the move; a working one that a concurrent server moved there first is accepted. A rename
- * that Windows refuses because a program, such as a malware scanner, holds a file inside the folder is tried again for
- * about 10 s.
+ * Move the entries of a folder into another one, and what is there under the same names aside. A folder there that
+ * Windows does not let move, since a program holds a file inside it, gets the new entries one by one in turn.
+ * @param host - renames and directory listings.
+ * @param from - the folder whose entries move.
+ * @param to - the folder that gets them.
+ * @param aside - an existing folder for what they replace.
+ * @throws the rename's error for a file there that its program does not let move.
+ */
+async function replaceEntries(host: RuntimeUnpackHost, from: string, to: string, aside: string): Promise<void> {
+  const paths = pathsOf(host.platform)
+  const present = new Set(await host.listDirectory(to))
+  for (const entry of await host.listDirectory(from)) {
+    const source = paths.join(from, entry)
+    const destination = paths.join(to, entry)
+    if (present.has(entry)) {
+      try {
+        await host.rename(destination, paths.join(aside, randomUUID()))
+      } catch (error) {
+        if ((await host.listDirectory(source)).length === 0) throw error
+        await replaceEntries(host, source, destination, aside)
+        continue
+      }
+    }
+    await renameHeldFolder(host, source, destination)
+  }
+}
+
+/**
+ * Replace a folder that Windows does not let move aside, since a program runs from it or holds a file inside it.
+ * Windows still moves the files themselves, also the ones of a running program, so its entries are replaced where they
+ * are ({@link replaceEntries}). The program there goes first and the new one comes last, so that the folder does not
+ * count as a working one before it is whole.
+ * @param host - renames, directory listings, and file checks.
+ * @param built - the new folder.
+ * @param target - the final folder and the program inside it.
+ * @param aside - a new folder for what is replaced.
+ * @throws the rename's error for a file that its program does not let move.
+ */
+async function replaceHeldFolder(
+  host: RuntimeUnpackHost, built: string, target: { readonly directory: string; readonly program: string }, aside: string,
+): Promise<void> {
+  const paths = pathsOf(host.platform)
+  await host.makeDirectory(aside)
+  if (await host.isExecutable(target.program)) await renameHeldFolder(host, target.program, paths.join(aside, randomUUID()))
+  const program = paths.join(aside, randomUUID())
+  await renameHeldFolder(host, paths.join(built, paths.relative(target.directory, target.program)), program)
+  await replaceEntries(host, built, target.directory, aside)
+  await renameHeldFolder(host, program, target.program)
+}
+
+/**
+ * Move a built or unpacked folder to its final path. A folder already there is kept only when it works, as one that a
+ * concurrent server moved there first does. Any other, such as one whose files were partly deleted or that a power cut
+ * left with an empty record, is moved aside and deleted as far as it can be ({@link removeLeftover}), so a file held in
+ * it never fails the move; one that Windows does not let move is replaced where it is ({@link replaceHeldFolder}). A
+ * rename that Windows refuses because a program, such as a malware scanner, holds a file inside the folder is tried
+ * again for about 10 s.
  * @param host - renames, removals, and file checks.
  * @param built - the folder to move.
- * @param target - the final folder and the program inside it that a working folder holds.
+ * @param target - the final folder, the program inside it, and `works`, which tells whether that folder works, by the
+ *   check with which the caller found that it needs a new one.
  * @param failure - builds the error for a folder that cannot be moved into place, from the rename's error.
  * @throws the error that `failure` builds.
  */
 export async function moveIntoPlace(
-  host: RuntimeUnpackHost, built: string, target: { readonly directory: string; readonly program: string },
+  host: RuntimeUnpackHost, built: string,
+  target: { readonly directory: string; readonly program: string; readonly works: () => Promise<boolean> },
   failure: (cause: unknown) => Error,
 ): Promise<void> {
   try {
     await renameHeldFolder(host, built, target.directory)
     return
   } catch (error) {
-    if (await host.isExecutable(target.program)) return
+    if (await target.works()) return
     const stale = `${target.directory}.stale-${randomUUID()}`
+    let held = false
     try {
       await renameHeldFolder(host, target.directory, stale)
-    } catch {
-      // Nothing could be moved aside, so the failure of the first rename is the cause.
-      throw failure(error)
+    } catch (asideError) {
+      // Without a folder there, or with one that no program holds, the failure of the first rename is the cause.
+      if (!isHeld(asideError)) throw failure(error)
+      held = true
     }
     try {
-      await renameHeldFolder(host, built, target.directory)
+      if (held) await replaceHeldFolder(host, built, target, stale)
+      else await renameHeldFolder(host, built, target.directory)
     } catch (retryError) {
-      if (!await host.isExecutable(target.program)) throw failure(retryError)
+      if (!await target.works()) throw failure(retryError)
     } finally {
       await removeLeftover(host, stale)
     }
@@ -389,9 +450,9 @@ export interface RuntimeInstallFailures {
 /**
  * Install a runtime from its archive into {@link installedRuntimeDirectory}. The archive unpacks into a uniquely named
  * sibling folder that is renamed into place, so an interrupted unpack never leaves a half-unpacked runtime at the final
- * path; a folder there that holds no working runtime is replaced, and a runtime that another process installed first is
- * accepted. The sibling folder is then deleted as far as it can be, so a file held in it neither fails the call nor
- * replaces the call's error.
+ * path; a folder there in which {@link readInstalledRuntime} finds no runtime is replaced, and a runtime that another
+ * process installed first is accepted ({@link moveIntoPlace}). The sibling folder is then deleted as far as it can be,
+ * so a file held in it neither fails the call nor replaces the call's error.
  * @param archive - absolute path of the gzip-compressed tar archive, whose bytes the caller checked.
  * @param kind - the version and record of the runtime that the archive must hold.
  * @param dataRoot - the plugin's data directory.
@@ -425,8 +486,11 @@ export async function installRuntimeArchive<R extends RuntimeIdentity>(
     const unpacked = await workingRuntime(partial, kind, host)
     if (unpacked === undefined) throw failures.invalid(archive, `it does not hold the runtime ${kind.version} for ${host.platform}-${host.arch}`)
     const { record } = unpacked
-    const runtime = { directory, program: resolve(kind.program(record)) }
-    await moveIntoPlace(host, partial, runtime, cause => failures.moveFailed(directory, cause))
+    const target = {
+      directory, program: resolve(kind.program(record)),
+      works: async () => await workingRuntime(directory, kind, host) !== undefined,
+    }
+    await moveIntoPlace(host, partial, target, cause => failures.moveFailed(directory, cause))
     return { directory, record, resolve }
   } finally {
     await removeLeftover(host, partial)

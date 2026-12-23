@@ -1,6 +1,6 @@
 /**
- * One installation runs at a time and every caller shares it; its view tells how far it is, and a failure stays until
- * another installation succeeds.
+ * One installation runs at a time and every caller shares it; its view tells how far it is, a failure stays until
+ * another installation succeeds, and a wrong file is downloaded again only when the user asks for it.
  */
 import { describe, expect, it, vi } from 'vitest'
 import { Installation, type InstallationProgress, type InstallationSteps, type InstallationView } from '../src/installation.ts'
@@ -31,6 +31,23 @@ function thing(options: { readonly there?: boolean; readonly bytes?: number } = 
   const seen: Promise<InstallationView>[] = []
   installation.watch(() => { seen.push(installation.view(live)) })
   return { installation, runs, seen }
+}
+
+/** The failure of a download whose server has another file than the expected one. */
+class WrongFile extends Error {}
+
+/** Something whose installation fails with `error` while that is set; `asked` tells of each attempt whether the user asked for it. */
+function failing(error: Error) {
+  const state: { error: Error | undefined; readonly asked: boolean[] } = { error, asked: [] }
+  const installation = new Installation({
+    look: () => Promise.resolve(state.error === undefined ? 'ready' : 'missing'),
+    install: (_progress, _signal, again) => {
+      state.asked.push(again)
+      return state.error === undefined ? Promise.resolve() : Promise.reject(state.error)
+    },
+    isWrongFile: failure => failure instanceof WrongFile,
+  })
+  return { installation, state }
 }
 
 describe('Installation', () => {
@@ -80,6 +97,33 @@ describe('Installation', () => {
     await expect(installation.view(live)).resolves.toEqual({ state: 'downloading', receivedBytes: 0 })
     runs[1]!.end.resolve(undefined)
     await expect(again).resolves.toEqual({ state: 'ready' })
+  })
+
+  it('downloads a wrong file again only when the user asks for it', async () => {
+    const { installation, state } = failing(new WrongFile('The file has 5 bytes instead of 10.'))
+    const failed: InstallationView = { state: 'failed', message: 'The file has 5 bytes instead of 10.', wrongFile: true, receivedBytes: 0 }
+    await expect(installation.install(live)).resolves.toEqual(failed)
+    await expect(installation.install(live)).resolves.toEqual(failed)
+    await expect(installation.view(live)).resolves.toEqual(failed)
+    expect(state.asked).toEqual([false])
+    await expect(installation.install(live, true)).resolves.toEqual(failed)
+    state.error = undefined
+    await expect(installation.install(live, true)).resolves.toEqual({ state: 'ready' })
+    expect(state.asked).toEqual([false, true])
+  })
+
+  it('installs again after a wrong file once something else changed what is missing, but keeps any other failure', async () => {
+    const { installation, state } = failing(new WrongFile('The file has 5 bytes instead of 10.'))
+    await installation.install(live)
+    installation.refresh()
+    await expect(installation.view(live)).resolves.toEqual({ state: 'missing' })
+    state.error = new Error('The server is busy.')
+    const failed: InstallationView = { state: 'failed', message: 'The server is busy.', receivedBytes: 0 }
+    await expect(installation.install(live)).resolves.toEqual(failed)
+    installation.refresh()
+    await expect(installation.view(live)).resolves.toEqual(failed)
+    await installation.install(live)
+    expect(state.asked).toEqual([false, false, false])
   })
 
   it('fails an installation whose steps throw before they return a promise, and installs again on the next call', async () => {

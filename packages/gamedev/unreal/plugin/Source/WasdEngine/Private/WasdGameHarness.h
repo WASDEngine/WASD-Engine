@@ -91,8 +91,14 @@ private:
 	void SendShot(const FShotAnswer& Shot);
 	void SendStatus(double Now);
 	void Cancel(int64 Request, double Now);
-	/** Hold the game to the lowest of the limits of frames per second. */
+	/** Hold the game to the lower of its own limit of frames per second and the most that the app allows. */
 	void LimitFps();
+	/**
+	 * Hold a game that no one looks at to the app's pace: wait at the start of a frame until its share of the time has
+	 * passed. Unreal's own limit must not say so, since what lowers that for a while, such as a sequence that plays at a
+	 * frame rate of its own, puts back the limit that it found, however long the pace is over by then.
+	 */
+	void HoldFrame();
 	bool SetPaused(bool bPaused, FString& Error);
 	bool IsPaused() const;
 	TSharedRef<FJsonObject> PauseState() const;
@@ -115,13 +121,16 @@ private:
 	/** Guards ShotAnswers, which the threads that prepare screenshots fill and the main loop sends. */
 	FCriticalSection ShotLock;
 	TArray<FShotAnswer> ShotAnswers;
-	/** Limits of frames per second, 0 for none: the game's own, the most that the app allows, and the app's while no one looks. */
+	/** Limits of frames per second, 0 for none: the game's own, and the most that the app allows. */
 	float GameMaxFps = 0;
 	float AppMaxFps = 0;
-	float PaceMaxFps = 0;
 	/** The limit that the harness set last, and the value that Unreal kept of it; another value is the game's own. */
 	float WantedMaxFps = 0;
 	float AppliedMaxFps = 0;
+	/** The app's pace, in frames per second, 0 for none, and when the next frame may start. */
+	double Pace = 0;
+	double FrameDue = 0;
+	FDelegateHandle StartHandle;
 	FString LastStatus;
 	double LastStatusAt = 0;
 	uint64 LastStatusFrame = 0;
