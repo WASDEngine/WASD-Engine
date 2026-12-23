@@ -2674,7 +2674,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: '@Remote async project(directory: string, signal: AbortSignal): Promise<GameAddonsProjectView>',
-        description: 'The catalog with whether agents may use each add-on and, when the folder holds a Godot project, each add-on\'s presence there, for the Add-ons dialog.',
+        description: 'The catalog with whether agents may use each add-on and, when the folder holds a game project, each add-on\'s presence there, for the Add-ons dialog.',
         parameters: [{ name: 'directory', description: 'absolute folder: the project folder or a folder up to three levels above it.' }, { name: 'signal', description: 'cancellation.' }],
         returns: 'the project folder when there is one, every catalog add-on, and their icons.',
         throws: ['Error when the folder is not an absolute path.'],

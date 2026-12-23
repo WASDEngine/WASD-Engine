@@ -37,10 +37,9 @@ uniform float sheen : hint_range(0.0, 1.0) = 0.15;
 uniform float pores : hint_range(0.0, 1.0) = 0.3;
 // How deep the picture's own lines are pressed into the skin: wrinkles, the lips' edge, the folds beside the nose.
 uniform float creases : hint_range(0.0, 2.0) = 0.45;
-// Whether the relief is that of a face's folds: the grooves that a smile presses into it, beside the nose, at the
-// mouth's corners, and under the eyes, and a frown's, between the brows and over the chin. Such a mesh says in its
-// second UV map where a smile folds it (U) and where a frown does (V), as the mpfb guide's humans do, and the
-// grooves are pressed in by how far the face smiles and frowns now, which WasdFace3D sets as the face moves.
+// WasdFace3D supplies the current smile and frown. New models carry crease masks in UV2.
+// Older models use UV2 to gate a dedicated normal texture of the grooves.
+uniform bool fold_mask = false;
 uniform bool has_folds = false;
 uniform vec2 folds = vec2(0.0);
 
@@ -62,7 +61,24 @@ void fragment() {
 	float red = smoothstep(0.1, 0.3, shown.r - (shown.g + shown.b) * 0.5);
 	float open = has_shade ? texture(shade, UV).r : 1.0;
 	vec3 bump = has_relief ? texture(relief, UV).rgb : vec3(0.5, 0.5, 1.0);
-	if (has_relief && has_folds) {
+	if (fold_mask) {
+		// The face atlas already contains freckles, pores and creases. Blend
+		// neighboring skin tones to soften pigment without blurring silhouettes.
+		shown = mix(shown, texture(picture, UV, 2.15).rgb * tint, 0.49);
+		bump.xy = mix(vec2(0.5), bump.xy, 0.66);
+		// Narrow each interpolated band toward its center. Recover the slope in the
+		// original face UVs, so highlights move with the cheek as the mouth opens.
+		float depth = clamp(dot(UV2 * UV2, folds), 0.0, 1.0);
+		vec2 du = dFdx(UV);
+		vec2 dv = dFdy(UV);
+		float area = du.x * dv.y - du.y * dv.x;
+		vec2 slope = dFdx(depth) * vec2(dv.y, -dv.x) + dFdy(depth) * vec2(-du.y, du.x);
+		slope *= sign(area) / max(abs(area), 1e-12);
+		// The atlas is twice as wide as it is tall. Texture V points down and normal-map Y points up.
+		bump.xy += clamp(slope * vec2(0.00028, -0.00056), vec2(-0.12), vec2(0.12));
+		open *= 1.0 - 0.30 * depth;
+		shown *= 1.0 - 0.14 * depth;
+	} else if (has_relief && has_folds) {
 		// A face's folds are pressed in by as much as the face smiles or frowns where the mesh says a smile or a
 		// frown folds it. A groove's sides turn to and from a lamp or the sun, and its floor, whose depth is what
 		// the relief's blue lacks of a whole normal, shuts out some of the sky's light.
@@ -78,41 +94,54 @@ void fragment() {
 	// the warmth out again for lamps and the sun. What light reaches a deep hollow has passed through flesh.
 	vec3 warm = mix(vec3(1.0), WARM, warmth * mix(0.3, 1.0, fair));
 	vec3 hollow = mix(vec3(1.0), vec3(1.0, 0.84, 0.76), smoothstep(0.3, 0.8, 1.0 - open) * 0.5 * mix(0.4, 1.0, fair));
-	// Uneven pigmentation and pores stay in the skin UVs as the face deforms.
-	vec4 freckles = texture(grain,UV*41.0);
-	float detail = 1.0-smoothstep(0.018,0.14,length(fwidth(UV*41.0)));
-	float spots = smoothstep(0.64,0.81,freckles.b)*smoothstep(0.49,0.71,freckles.a);
-	float flush = texture(grain,UV*9.0).a-0.5;
-	shown *= 1.0+vec3(0.09,0.18,0.21)*flush;
-	shown *= 1.0-detail*(spots*vec3(0.085,0.13,0.16)+(freckles.b-0.5)*0.086);
-	ALBEDO = shown * hollow * warm * mix(0.90,0.59,fair) / max(warm.r, 0.001);
+	if (fold_mask) {
+		float rough = has_gloss ? texture(gloss, UV).g : roughness;
+		ROUGHNESS = clamp(rough + 0.032, 0.40, 1.0);
+		SPECULAR = mix(0.16, 0.28, red) * open;
+	} else {
+		// Uneven pigmentation and pores stay in the skin UVs as the face deforms.
+		vec4 freckles = texture(grain,UV*41.0);
+		float detail = 1.0-smoothstep(0.018,0.14,length(fwidth(UV*41.0)));
+		float spots = smoothstep(0.64,0.81,freckles.b)*smoothstep(0.49,0.71,freckles.a);
+		float flush = texture(grain,UV*9.0).a-0.5;
+		shown *= 1.0+vec3(0.09,0.18,0.21)*flush;
+		shown *= 1.0-detail*(spots*vec3(0.085,0.13,0.16)+(freckles.b-0.5)*0.086);
+		// Skin is glossy and matte in patches a thumb wide, which keeps the sky from lying on it in one even sheet.
+		float rough = (has_gloss ? texture(gloss, UV).g : roughness) + (texture(grain, UV * 7.0).a - 0.5) * 0.2;
+		ROUGHNESS = clamp(rough * mix(1.0, 0.86, red), 0.34, 1.0);
+		// A hollow mirrors no sky.
+		SPECULAR = mix(0.2, 0.4, red) * mix(0.4, 1.0, open);
+		// Pores: the noise's slope, laid on the skin many times over, and gone where a pore is smaller than a pixel.
+		vec2 fine = UV * 83.0;
+		float near = 1.0 - smoothstep(0.15, 0.6, max(length(dFdx(fine)), length(dFdy(fine))));
+		bump.xy += (texture(grain, fine).rg - 0.5) * 0.17 * pores * near;
+		// The picture's own lines: what is painted dark lies deeper than what is painted light beside it.
+		vec2 step_over = vec2(1.0 / 700.0, 0.0);
+		vec3 before = texture(picture, UV - step_over).rgb;
+		vec3 after = texture(picture, UV + step_over).rgb;
+		vec3 under_it = texture(picture, UV + step_over.yx).rgb;
+		vec3 over_it = texture(picture, UV - step_over.yx).rgb;
+		float across = dot(before - after, WEIGHTS);
+		float down = dot(under_it - over_it, WEIGHTS);
+		// A wrinkle is darker than the skin round it and of the same color. Where the color itself turns, as at the
+		// edge of the lips' red, nothing is pressed in: the edge of a color is no groove, and one drawn there runs
+		// round the mouth as a dark line on its shaded side.
+		float groove = 1.0 - smoothstep(0.04, 0.16, abs(ruddy(before) - ruddy(after)) + abs(ruddy(under_it) - ruddy(over_it)));
+		// A line is as deep as it is dark beside the skin round it, whatever the skin's tone; the speckle of a dark
+		// picture, which is coarse in so few steps of light, is no line.
+		bump.xy += clamp(vec2(across, down) / max(dot(shown, WEIGHTS), 0.14), vec2(-0.2), vec2(0.2)) * creases * 0.32 * (1.0 - red) * groove;
+	}
+	ALBEDO = shown * hollow * warm * mix(0.90, fold_mask ? 0.70 : 0.59, fair) / max(warm.r, 0.001);
 	AO = open;
 	AO_LIGHT_AFFECT = 0.48;
-	// Skin is glossy and matte in patches a thumb wide, which keeps the sky from lying on it in one even sheet.
-	float rough = (has_gloss ? texture(gloss, UV).g : roughness) + (texture(grain, UV * 7.0).a - 0.5) * 0.2;
-	ROUGHNESS = clamp(rough * mix(1.0, 0.86, red), 0.34, 1.0);
-	// A hollow mirrors no sky.
-	SPECULAR = mix(0.2, 0.4, red) * mix(0.4, 1.0, open);
-	// Pores: the noise's slope, laid on the skin many times over, and gone where a pore is smaller than a pixel.
-	vec2 fine = UV * 83.0;
-	float near = 1.0 - smoothstep(0.15, 0.6, max(length(dFdx(fine)), length(dFdy(fine))));
-	bump.xy += (texture(grain, fine).rg - 0.5) * 0.17 * pores * near;
-	// The picture's own lines: what is painted dark lies deeper than what is painted light beside it.
-	vec2 step_over = vec2(1.0 / 700.0, 0.0);
-	vec3 before = texture(picture, UV - step_over).rgb;
-	vec3 after = texture(picture, UV + step_over).rgb;
-	vec3 under_it = texture(picture, UV + step_over.yx).rgb;
-	vec3 over_it = texture(picture, UV - step_over.yx).rgb;
-	float across = dot(before - after, WEIGHTS);
-	float down = dot(under_it - over_it, WEIGHTS);
-	// A wrinkle is darker than the skin round it and of the same color. Where the color itself turns, as at the
-	// edge of the lips' red, nothing is pressed in: the edge of a color is no groove, and one drawn there runs
-	// round the mouth as a dark line on its shaded side.
-	float groove = 1.0 - smoothstep(0.04, 0.16, abs(ruddy(before) - ruddy(after)) + abs(ruddy(under_it) - ruddy(over_it)));
-	// A line is as deep as it is dark beside the skin round it, whatever the skin's tone; the speckle of a dark
-	// picture, which is coarse in so few steps of light, is no line.
-	bump.xy += clamp(vec2(across, down) / max(dot(shown, WEIGHTS), 0.14), vec2(-0.2), vec2(0.2)) * creases * 0.32 * (1.0 - red) * groove;
-	NORMAL_MAP = bump;
+	// On the compatibility renderer some interpolated tangents collapse when
+	// a blend shape reaches full weight. Retain the geometric normal there.
+	vec2 offset = bump.xy * 2.0 - 1.0;
+	float upright = sqrt(max(1.0 - dot(offset, offset), 0.0));
+	vec3 mapped = NORMAL * upright + TANGENT * offset.x - BINORMAL * offset.y;
+	if (dot(mapped, NORMAL) > 0.01) {
+		NORMAL = normalize(mapped);
+	}
 }
 
 void light() {
@@ -138,7 +167,7 @@ void light() {
 	float facing = clamp(dot(NORMAL, normalize(LIGHT + VIEW)), 0.0, 1.0);
 	// Matte skin (ROUGHNESS 1) has a power of 0, and pow(0, 0) has no value: the power is at least 1, the base above 0.
 	float glint = pow(max(facing, 0.0001), max(shiny, 1.0)) * (shiny + 8.0) / 25.0;
-	SPECULAR_LIGHT += glint * 0.04 * shine * clamp(toward, 0.0, 1.0) * ATTENUATION * LIGHT_COLOR;
+	SPECULAR_LIGHT += glint * (fold_mask ? 0.025 : 0.04) * shine * clamp(toward, 0.0, 1.0) * ATTENUATION * LIGHT_COLOR;
 	// The sheen: light that grazes the skin on the side it comes from.
 	float edge = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 4.0);
 	SPECULAR_LIGHT += edge * sheen * 0.12 * wrapped * ATTENUATION * LIGHT_COLOR;

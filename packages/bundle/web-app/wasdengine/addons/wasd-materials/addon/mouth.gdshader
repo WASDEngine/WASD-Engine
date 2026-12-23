@@ -9,6 +9,7 @@ uniform sampler2D picture : source_color, filter_linear_mipmap_anisotropic;
 uniform vec3 tint : source_color = vec3(1.0);
 // The share of the sun's light that still reaches teeth in the lips' shade, off the lips and through them.
 uniform float leak : hint_range(0.0, 1.0) = 0.45;
+uniform float shine : hint_range(0.0, 1.0) = 0.25;
 
 // The color that the scene's own light takes on its way off the lips and the tongue.
 const vec3 WARM = vec3(1.0, 0.84, 0.75);
@@ -27,5 +28,5 @@ void light() {
 	DIFFUSE_LIGHT += toward * 0.8 * reach / WARM * LIGHT_COLOR / PI;
 	// Wet teeth catch a small highlight.
 	float glint = pow(clamp(dot(NORMAL, normalize(LIGHT + VIEW)), 0.0, 1.0), 48.0);
-	SPECULAR_LIGHT += glint * 0.25 * ATTENUATION * LIGHT_COLOR;
+	SPECULAR_LIGHT += glint * shine * ATTENUATION * LIGHT_COLOR;
 }

@@ -15,7 +15,7 @@ var face := WasdFace3D.add_to(model)      # null when the model has no face to m
 
 It adds one `WasdFace3D` under the model's `Skeleton3D` (`WasdFace3D.fits(model)` asks without adding). A `WasdCharacter3D` of `wasd-character` does this by itself: its face is `hero.face`, or null. From then on the face blinks every few seconds and its eyes wander a little, over any animation that plays.
 
-A human that the `mpfb` guide's `wasd_mpfb` made is also dressed, where `wasd-materials` is installed: `add_to` has `WasdSurface.human(model)` give it skin, eyes, a mouth, lashes, and hair that hold up close. Install both add-ons for such a human: with the materials it comes in with, its lashes smear into a band over each eye and its teeth take the sky's blue. `WasdFace3D.dress_humans = false`, set before, keeps a model's own materials.
+For a hero or game character from `wasd_mpfb.create`, install `wasd-materials` too. Then `add_to` calls `WasdSurface.human(model)` to add skin, eye and hair shaders. Set `WasdFace3D.dress_humans = false` first to keep the GLB materials. Crowd characters have no face controls.
 
 The face moves what the model has, and keeps still where a part is missing. `face.has("blink")`, `"mouth"`, `"eyes"`, and `"head"` tell:
 

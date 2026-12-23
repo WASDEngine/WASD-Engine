@@ -1,6 +1,6 @@
 /**
  * A game project's record of the add-ons installed through WASD Engine: `.wasdengine/addons.json` in the folder that
- * holds `project.godot`, beside the `game.json` of WASD Engine Plugins. The record names what an installation created,
+ * holds `project.godot` or the Unreal `.uproject` file. The record names what an installation created,
  * and a removal takes out those paths when they lie in the add-on's own folder. The project can carry a record that
  * someone else wrote, so a path counts only when it is relative, with `/` separators, and names nothing another
  * platform reads as a separator or a drive. Writers hold the record's file lock and replace the file atomically; an

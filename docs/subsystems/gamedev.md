@@ -638,7 +638,7 @@ Owner of the add-on catalog, the `game_addons` tool, the `game-addons` system pr
 allowedEntries(): readonly GameAddon[]
 
 /**
- * The catalog with whether agents may use each add-on and, when the folder holds a Godot project, each add-on's
+ * The catalog with whether agents may use each add-on and, when the folder holds a game project, each add-on's
  * presence there, for the Add-ons dialog.
  * @param directory - absolute folder: the project folder or a folder up to three levels above it.
  * @param signal - cancellation.

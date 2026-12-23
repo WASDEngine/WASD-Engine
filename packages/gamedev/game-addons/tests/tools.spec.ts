@@ -525,7 +525,7 @@ describe('game_addons', () => {
     expect((await state.manager.presence(state.project)).get('test-camera')).toEqual({ state: 'absent' })
     // A Blender add-on leaves no folder in the project, so its removal moves nothing to a backup.
     expect((await call(state, { action: 'install', id: 'test-trees' })).isError).toBe(false)
-    expect(text(await call(state, { action: 'remove', id: 'test-trees' }))).toBe('Removed test-trees and its project.godot entries and notice.')
+    expect(text(await call(state, { action: 'remove', id: 'test-trees' }))).toBe('Removed test-trees from the project.')
     expect(state.asked).toEqual([])
   })
 

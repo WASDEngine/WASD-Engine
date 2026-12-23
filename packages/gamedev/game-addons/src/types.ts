@@ -311,7 +311,7 @@ export interface GameAddonsCatalogView {
 
 /** What the Add-ons dialog shows for the game project of a Workspace folder. */
 export interface GameAddonsProjectView extends GameAddonsCatalogView {
-  /** Absolute folder that holds `project.godot`; absent while the folder holds no Godot project. */
+  /** Absolute game project folder, absent when no single project matches. */
   readonly projectDir?: string
   /**
    * Every catalog add-on with whether agents may use it and, when there is a project, its presence there, Godot add-ons
@@ -324,7 +324,7 @@ export interface GameAddonsProjectView extends GameAddonsCatalogView {
 export interface GameAddonInstallResult {
   /** The installed add-on. */
   readonly addon: InstalledGameAddon
-  /** Absolute folder that holds `project.godot`. */
+  /** Absolute game project folder. */
   readonly projectDir: string
   /** Whether it was already installed at the catalog's version, so nothing changed. */
   readonly unchanged: boolean
@@ -360,7 +360,7 @@ export type GameAddonBatchOutcome =
 
 /** The outcome of an installation of several add-ons into one project, which imports the project once after the last. */
 export interface GameAddonBatchInstallResult {
-  /** Absolute folder that holds `project.godot`. */
+  /** Absolute game project folder. */
   readonly projectDir: string
   /** Each add-on that the call named, once, in the order named. */
   readonly outcomes: readonly GameAddonBatchOutcome[]
@@ -379,7 +379,7 @@ export interface GameAddonBatchInstallResult {
 export interface GameAddonRemoveResult {
   /** Catalog id. */
   readonly id: string
-  /** Absolute folder that holds `project.godot`. */
+  /** Absolute game project folder. */
   readonly projectDir: string
   /** Project-relative paths that were taken out of the project. */
   readonly removed: readonly string[]

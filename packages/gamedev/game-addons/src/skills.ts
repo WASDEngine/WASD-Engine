@@ -118,7 +118,7 @@ export class ProjectWatcher {
 /**
  * The skill provider of add-on guides.
  * @param manager - the add-on manager whose catalog and projects it reads.
- * @param findProject - the Godot project of a working directory, as the Godot tools resolve it, or undefined.
+ * @param findProject - the nearest game project in a working directory, or undefined.
  * @param control - the registration's lifetime and invalidation.
  * @returns the provider and the watcher it uses, which the caller disposes with the registration.
  */

@@ -24,8 +24,9 @@ import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import * as ToolSkill from '@deepseek-ai/dsh-tool-skill'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import type { GameMcpProvider, GameMcpTool } from '@deepseek-ai/dsh-game-mcp'
 import ToolSetup, { type ToolSetupView } from '@deepseek-ai/dsh-game-tool-setup'
-import ToolRuntime, { type ToolExecutionResult } from '@deepseek-ai/dsh-tools'
+import ToolRuntime, { type ToolExecutionResult, type ToolRunContext } from '@deepseek-ai/dsh-tools'
 import TypertRegistry from '@deepseek-ai/dsh-typert-registry'
 import type { ApprovalRequest } from '@deepseek-ai/dsh-user-approval'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -86,9 +87,11 @@ async function compose(
   const asked: ApprovalRequest[] = []
   ctx.provide('approval', { config: { policy: 'ask' }, overrideOf: () => undefined, request: (request: ApprovalRequest) => { asked.push(request); return Promise.resolve('rejected') } } as never)
   const providers: string[] = []
+  const mcpTools = new Map<string, GameMcpTool>()
   const instructions = new Map<string, string | undefined>()
   ctx.provide('gameMcp', {
-    provide: (provider: { id: string; instructions?: string }) => {
+    provide: (provider: GameMcpProvider) => {
+      for (const tool of provider.tools()) mcpTools.set(tool.name, tool)
       providers.push(provider.id)
       instructions.set(provider.id, provider.instructions)
       return () => { providers.splice(providers.indexOf(provider.id), 1) }
@@ -111,7 +114,7 @@ async function compose(
     whenIdle: () => Promise.resolve(),
   }
   await registerTestAgent(ctx, agent)
-  return { ctx, fiber, project, agent, downloads, imports, config, providers, instructions, asked }
+  return { ctx, fiber, project, agent, downloads, imports, config, providers, mcpTools, instructions, asked }
 }
 
 /** Leave in the store the trees extension as an earlier catalog's version 1.0.0 put it there. */
@@ -201,6 +204,66 @@ describe('game add-ons plugin', () => {
     expect((await call(context, agent, TOOL_NAME, { action: 'remove', id: 'test-camera' })).isError).toBe(false)
     expect(await guideNames(context, project, agent)).toEqual([])
     expect(asked).toEqual([])
+  })
+
+  it('installs Blender add-ons for an Unreal game through the Session and MCP, without a Godot import', async () => {
+    const { ctx: context, project, agent, imports, downloads, mcpTools } = await compose()
+    await rm(join(project, 'project.godot'))
+    const game = join(project, 'Coast')
+    await mkdir(game)
+    await writeFile(join(game, 'Coast.uproject'), '{}')
+    await writeFile(join(game, '._Coast.uproject'), '')
+    await writeProject(join(game, 'Example'))
+    // A folder in the Unreal game with the name of a Godot add-on must never be offered or removed.
+    const camera = join(game, 'addons', 'test_camera')
+    await mkdir(camera, { recursive: true })
+    const installed = await call(context, agent, TOOL_NAME, { action: 'install', id: 'test-trees' })
+    expect(installed.isError).toBe(false)
+    expect(text(installed)).toContain(game)
+    expect(await guideNames(context, project, agent)).toEqual(['test-trees'])
+    expect(text(await call(context, agent, 'skill', { name: 'test-trees' }))).toContain('Use it like this.')
+    const view = await context.gameAddons.project(project, signal)
+    expect(view.projectDir).toBe(game)
+    expect(view.addons.find(addon => addon.id === 'test-trees')?.presence?.state).toBe('installed')
+    expect(view.addons.find(addon => addon.id === 'test-camera')?.presence?.state).toBe('absent')
+    expect(text(await call(context, agent, TOOL_NAME, { action: 'list', project: 'Coast' }))).toContain('Test Trees')
+
+    for (const action of ['install', 'remove']) {
+      const denied = await call(context, agent, TOOL_NAME, { action, id: 'test-camera', project: game })
+      expect(denied.isError && denied.error.info).toMatchObject({ name: 'GameAddonError', code: 'GAME_ADDON_PROJECT_NOT_FOUND' })
+      expect(text(denied)).toContain('Unreal projects support only Blender add-ons')
+    }
+    expect(await readdir(camera)).toEqual([])
+    expect(text(await call(context, agent, TOOL_NAME, { action: 'remove', id: 'test-trees' }))).toBe('Removed test-trees from the project.')
+    expect(await guideNames(context, project, agent)).toEqual([])
+
+    const tool = mcpTools.get(TOOL_NAME)!
+    const client = { id: 'agent', title: 'Agent' }
+    const { args } = await tool.prepare!({ action: 'install', id: 'test-trees', project: game }, { signal, client, session: vi.fn(), reveal: vi.fn() })
+    const connected = await tool.definition.execute(args, { signal } as ToolRunContext)
+    expect(connected).toMatchObject({ action: 'install', projectDir: game, install: { imported: false } })
+    expect(await guideNames(context, project, agent)).toEqual(['test-trees'])
+    expect(downloads.requests).toEqual([URLS.trees])
+    expect(imports).toEqual([])
+    expect(await readFile(join(game, 'Coast.uproject'), 'utf8')).toBe('{}')
+    expect(await readdir(game)).not.toContain('project.godot')
+  })
+
+  it('requires a single nearest game before installing a Blender add-on', async () => {
+    const { ctx: context, project, agent, downloads } = await compose()
+    await rm(join(project, 'project.godot'))
+    const install = { action: 'install', id: 'test-trees' }
+    const absent = await call(context, agent, TOOL_NAME, install)
+    expect(absent.isError && absent.error.info).toMatchObject({ name: 'GameAddonError', code: 'GAME_ADDON_PROJECT_NOT_FOUND' })
+    expect(text(absent)).toContain('No project.godot or .uproject file')
+    await writeFile(join(project, 'A.uproject'), '{}')
+    await writeFile(join(project, 'B.uproject'), '{}')
+    const ambiguous = await call(context, agent, TOOL_NAME, { ...install, project })
+    expect(ambiguous.isError && ambiguous.error.info).toMatchObject({ name: 'GameAddonError', code: 'GAME_ADDON_PROJECT_NOT_FOUND' })
+    expect(text(ambiguous)).toContain('Several game projects')
+    expect((await context.gameAddons.project(project, signal)).projectDir).toBeUndefined()
+    expect(downloads.requests).toEqual([])
+    expect(await readdir(project)).not.toContain('.wasdengine')
   })
 
   it('installs several add-ons in one call with one import of the project, and lists each one\'s guide as a skill', async () => {

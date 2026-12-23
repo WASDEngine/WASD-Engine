@@ -1079,7 +1079,7 @@ export class GameAddonManager {
   /**
    * Install one catalog add-on into a project. Installations and removals of one project take turns while they change
    * its files.
-   * @param projectDir - absolute folder that holds `project.godot`.
+   * @param projectDir - absolute game project folder.
    * @param id - catalog id.
    * @param options - whether to replace a folder copied in by hand or a newer version than the catalog's.
    * @param signal - cancellation; until the add-on takes its place it leaves the project as it was, afterwards it stops
@@ -1106,7 +1106,7 @@ export class GameAddonManager {
    * project once after the last. An add-on that fails is undone as one installation is and does not stop the others,
    * unless its undo failed too (`GAME_ADDON_UNDO_INCOMPLETE`): then the add-ons after it do not start, and the project
    * is not imported over what its installation left.
-   * @param projectDir - absolute folder that holds `project.godot`.
+   * @param projectDir - absolute game project folder.
    * @param ids - catalog ids in the order to install them; an id named twice installs once.
    * @param options - whether to replace folders copied in by hand and newer versions than the catalog's.
    * @param signal - cancellation of the whole call: an add-on that has not started once it fires is not installed, and
@@ -1178,7 +1178,7 @@ export class GameAddonManager {
    * Remove one add-on from a project: an installed one by its record, or a catalog add-on found in `res://addons/`. The
    * add-on's folder moves to a new backup folder of the add-on, `.wasdengine/backups/<id>/<time>/`, beside the backups
    * of earlier changes.
-   * @param projectDir - absolute folder that holds `project.godot`.
+   * @param projectDir - absolute game project folder.
    * @param id - catalog id.
    * @param signal - cancellation before the removal changes the project.
    * @returns the paths taken out, their backup folder, the project files that still name the add-on, and the settings
@@ -1345,7 +1345,7 @@ export class GameAddonManager {
     const presence = await this.presenceOf(projectDir, entries)
     this.checkConflicts(addon, presence)
     const projectText = await readProjectText(projectDir, 'project.godot')
-    if (projectText === undefined) throw new GameAddonError(`No project.godot in ${projectDir}.`, 'GAME_ADDON_PROJECT_NOT_FOUND')
+    if (projectText === undefined) throw new GameAddonError(`No project.godot in ${projectDir}. Unreal projects support only Blender add-ons.`, 'GAME_ADDON_PROJECT_NOT_FOUND')
     const own = presence.get(addon.id) ?? { state: 'absent' }
     if (own.state === 'found' && options.replace !== true) {
       const version = own.version === undefined ? '' : ` (version ${own.version})`
@@ -1548,9 +1548,15 @@ export class GameAddonManager {
 
   /** The presence of every catalog add-on in a project with the given record entries. */
   private async presenceOf(projectDir: string, entries: readonly InstalledGameAddon[]): Promise<Map<string, GameAddonPresence>> {
+    const godot = await exists(join(projectDir, 'project.godot'))
     const recorded = new Map(entries.map(addon => [addon.id, addon]))
     const result = new Map<string, GameAddonPresence>()
     for (const addon of this.catalog.entries) {
+      // An Unreal folder named addons/ is unrelated to Godot, even when its names match a catalog entry.
+      if (addon.host === 'godot' && !godot) {
+        result.set(addon.id, { state: 'absent' })
+        continue
+      }
       const record = recorded.get(addon.id)
       if (record !== undefined) {
         result.set(addon.id, { state: 'installed', version: record.version })
@@ -1592,6 +1598,9 @@ export class GameAddonManager {
    * @throws {GameAddonPathError} when a folder on the way to the add-on leads outside the project.
    */
   private async removalPlan(projectDir: string, addon: GameAddon, entries: readonly InstalledGameAddon[]): Promise<TakenEntry[]> {
+    if (addon.host === 'godot' && await readProjectText(projectDir, 'project.godot') === undefined) {
+      throw new GameAddonError(`No project.godot in ${projectDir}. Unreal projects support only Blender add-ons.`, 'GAME_ADDON_PROJECT_NOT_FOUND')
+    }
     const record = entries.find(item => item.id === addon.id)
     const presence = (await this.presenceOf(projectDir, entries)).get(addon.id)
     if (record === undefined && presence?.state !== 'found') throw new GameAddonError(`${addon.title} is not in this project.`, 'GAME_ADDON_NOT_INSTALLED')
