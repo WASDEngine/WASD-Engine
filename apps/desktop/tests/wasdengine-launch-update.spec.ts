@@ -21,8 +21,9 @@ import {
   type WasdengineLaunchUpdateView,
 } from '../src/wasdengine-launch-update.ts'
 
-const native = vi.hoisted(() => ({ create: vi.fn<(options: BrowserWindowConstructorOptions) => object>(), dark: false }))
+const native = vi.hoisted(() => ({ create: vi.fn<(options: BrowserWindowConstructorOptions) => object>(), dark: false, quit: vi.fn() }))
 vi.mock('electron', () => ({
+  app: { quit: native.quit },
   BrowserWindow: function (options: BrowserWindowConstructorOptions) { return native.create(options) },
   nativeTheme: { get shouldUseDarkColors() { return native.dark } },
 }))
@@ -112,8 +113,8 @@ describe('copy', () => {
   it('composes each step, with a measured bar only while downloading', () => {
     expect(launchUpdateView('en', 'WASD Engine', 'downloading', VERSION, 140)).toEqual({
       locale: 'en', title: 'Updating WASD Engine', status: 'Downloading version 1.2.0…',
-      detail: 'WASD Engine opens in the new version when the download finishes.', later: 'Later',
-      progressLabel: 'Download progress', percent: 100, restarting: false,
+      detail: 'WASD\u00A0Engine opens in the new version when the download finishes.', progressLabel: 'Download progress',
+      percent: 100, restarting: false,
     })
     expect(launchUpdateView('en', 'WASD Engine', 'downloading', VERSION, -3).percent).toBe(0)
     expect(launchUpdateView('en', 'WASD Engine', 'downloading', VERSION, Number.NaN)).not.toHaveProperty('percent')
@@ -276,7 +277,7 @@ describe('WasdengineLaunchUpdate', () => {
     expect(log).toHaveBeenCalledWith(expect.stringContaining('does not fit on the disk'))
   })
 
-  it('goes on when the user chooses Later, leaving the download running', async () => {
+  it('goes on when the page of the window fails, leaving the download running', async () => {
     const launch = create()
     const downloaded = Promise.withResolvers<DesktopUpdateState>()
     download.mockReturnValueOnce(downloaded.promise)
@@ -432,6 +433,39 @@ describe('openLaunchUpdateWindow', () => {
     expect(closed).toHaveBeenCalledTimes(2)
   })
 
+  it('quits the app when the user closes the window, until the installation has started', async () => {
+    const window = makeWindow()
+    native.create.mockReturnValue(window)
+    const opened = openLaunchUpdateWindow(view)
+    window.webContents.emit('did-finish-load')
+    await vi.advanceTimersByTimeAsync(0)
+    const closed = vi.fn()
+    opened.onClosed(closed)
+    /** Ask the window to close, as its title bar does. */
+    const close = () => {
+      const event = { preventDefault: vi.fn() }
+      window.emit('close', event)
+      return event.preventDefault
+    }
+    expect(close()).toHaveBeenCalledOnce()
+    // Electron cancels a quit that begins before the prevented event, with its microtasks, is over.
+    await Promise.resolve()
+    expect(native.quit).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(native.quit).toHaveBeenCalledOnce()
+    opened.render(launchUpdateView('en', 'WASD Engine', 'verifying', VERSION))
+    expect(close()).toHaveBeenCalledOnce()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(native.quit).toHaveBeenCalledTimes(2)
+    // The launch does not go on behind the quit.
+    expect(closed).not.toHaveBeenCalled()
+    // Electron installs only once every window has closed.
+    opened.render(launchUpdateView('en', 'WASD Engine', 'restarting', VERSION))
+    expect(close()).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(native.quit).toHaveBeenCalledTimes(2)
+  })
+
   it('blocks navigation, new windows, and title changes, and closes when the page cannot load', async () => {
     const window = makeWindow()
     window.loadURL.mockRejectedValueOnce(new Error('ERR_FILE_NOT_FOUND'))
@@ -453,6 +487,7 @@ describe('openLaunchUpdateWindow', () => {
     opened.onClosed(closed)
     await vi.advanceTimersByTimeAsync(0)
     expect(closed).toHaveBeenCalledOnce()
+    expect(native.quit).not.toHaveBeenCalled()
   })
 })
 
@@ -493,27 +528,27 @@ describe('launch-update page', () => {
     expect(document.getElementById('fill')?.style.width).toBe('42.4%')
   })
 
-  it('draws a moving bar without a percent while verifying, and removes Later once the restart began', () => {
-    const { document, draw, close } = load()
+  it('draws a moving bar without a percent while verifying, and hides the detail once the restart began', () => {
+    const { document, draw } = load()
     draw(launchUpdateView('en', 'WASD Engine', 'verifying', VERSION))
     const bar = document.getElementById('bar')!
     expect(bar.classList.contains('indeterminate')).toBe(true)
     expect(bar.hasAttribute('aria-valuenow')).toBe(false)
     expect(document.getElementById('percent')?.textContent).toBe('')
+    expect(document.getElementById('detail')?.hidden).toBe(false)
+    expect(document.getElementById('detail')?.textContent).toBe('WASD\u00A0Engine opens in the new version when the download finishes.')
     draw(launchUpdateView('en', 'WASD Engine', 'restarting', VERSION))
-    expect(document.getElementById('footer')?.hidden).toBe(true)
-    document.getElementById('later')!.click()
-    document.dispatchEvent(new document.defaultView!.KeyboardEvent('keydown', { key: 'Escape' }))
-    expect(close).not.toHaveBeenCalled()
+    expect(document.getElementById('detail')?.hidden).toBe(true)
   })
 
-  it('closes the window from Later and from Escape while the download runs', () => {
+  it.each(['downloading', 'verifying', 'restarting'] as const)('offers no way past the update while %s', (step) => {
     const { document, draw, close } = load()
-    draw(launchUpdateView('en', 'WASD Engine', 'downloading', VERSION, 5))
-    expect(document.getElementById('later')?.textContent).toBe('Later')
-    document.getElementById('later')!.click()
-    document.dispatchEvent(new document.defaultView!.KeyboardEvent('keydown', { key: 'Escape' }))
-    expect(close).toHaveBeenCalledTimes(2)
+    draw(launchUpdateView('en', 'WASD Engine', step, VERSION, 5))
+    expect(document.querySelectorAll('a, button, input, select, textarea, [tabindex], [role="button"], [role="link"]')).toHaveLength(0)
+    for (const key of ['Escape', 'Enter', ' ']) {
+      document.dispatchEvent(new document.defaultView!.KeyboardEvent('keydown', { key, bubbles: true }))
+    }
+    expect(close).not.toHaveBeenCalled()
   })
 
   it('reaches nothing outside the shell', () => {

@@ -7,6 +7,7 @@
  *
  * - `launch-install`: the launch update downloads and installs an update, beside the hidden main window.
  * - `launch-quit`: the user quits the app while the launch update shows the restart.
+ * - `launch-close`: the user closes the launch update's window while the update downloads.
  * - `stubborn`: a window that is not closable, one whose close a listener prevents, and one whose page prevents its
  *   unload, with the app's guard.
  */
@@ -68,8 +69,13 @@ autoUpdater.on('error', (error) => {
 app.on('will-quit', () => { report('quit', 0) })
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit() })
 
-/** Open the launch update window and run the launch update to the point where `quit` starts, beside the hidden main window. */
-async function launchUpdate(quit) {
+/**
+ * Open the launch update window and run the launch update beside the hidden main window.
+ * @param quit - Starts the quit once the window shows the restart.
+ * @param downloading - Receives the window once its page has drawn the download, which then never finishes; without it,
+ *   the download finishes and the installation starts.
+ */
+async function launchUpdate(quit, downloading) {
   const { openLaunchUpdateWindow, WasdengineLaunchUpdate } = await load('wasdengine-launch-update.js')
   await new BrowserWindow({ show: false }).loadURL('about:blank')
   const state = { phase: 'available', version: VERSION }
@@ -77,18 +83,26 @@ async function launchUpdate(quit) {
   const launch = new WasdengineLaunchUpdate({
     updates: () => ({
       state, revision: 0,
-      download: async () => { await drawn.promise; return { phase: 'ready', version: VERSION } },
+      download: async () => {
+        const window = await drawn.promise
+        if (downloading === undefined) return { phase: 'ready', version: VERSION }
+        downloading(window)
+        return new Promise(() => {})
+      },
       install: async () => { setTimeout(quit, 250); return { phase: 'installing', version: VERSION } },
     }),
     fits: () => true, config: { checkMs: 5_000 }, locale: () => 'en', productName: 'WASD Engine', userData,
     open: (view) => {
       const surface = openLaunchUpdateWindow(view)
       const window = BrowserWindow.getAllWindows().find(candidate => candidate.getTitle() === view.title)
-      window.webContents.once('did-finish-load', () => { drawn.resolve() })
+      window.webContents.once('did-finish-load', () => { drawn.resolve(window) })
       return surface
     },
     log: (message) => { process.stdout.write(`${message}\n`) },
   })
+  // The app disposes the launch update as it quits (`finishQuit` in main.ts). Nothing delays the quit here, so it only
+  // completes when the window asks for it after its `close` event: Electron cancels one that began during the event.
+  if (downloading !== undefined) app.once('before-quit', () => { launch.dispose() })
   await launch.run(Promise.resolve(state))
 }
 
@@ -113,6 +127,7 @@ async function run() {
   setTimeout(() => { report('stuck', 3) }, STUCK_MS)
   if (scenario === 'launch-install') await launchUpdate(quitToInstall)
   else if (scenario === 'launch-quit') await launchUpdate(() => { began = Date.now(); app.quit() })
+  else if (scenario === 'launch-close') await launchUpdate(() => {}, (window) => { began = Date.now(); window.close() })
   else if (scenario === 'stubborn') await stubbornWindows()
   else throw new Error(`unknown scenario ${scenario}`)
 }
