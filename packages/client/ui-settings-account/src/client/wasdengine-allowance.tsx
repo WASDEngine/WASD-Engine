@@ -176,7 +176,8 @@ export function expiryDay(day: string): string {
 export function resetsExpiry(
   { held, expiresOn }: AccountUsageResets, one: WasdengineUsageResetKey, many: WasdengineUsageResetKey, t: Translate,
 ): string | undefined {
-  return expiresOn === undefined ? undefined : t(held === 1 ? one : many, { date: expiryDay(expiresOn) })
+  if (expiresOn === undefined) return undefined
+  return t(held === 1 ? one : many, { date: expiryDay(expiresOn) })
 }
 
 /**
