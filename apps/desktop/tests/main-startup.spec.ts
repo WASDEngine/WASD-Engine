@@ -3775,7 +3775,24 @@ describe('desktop main startup', () => {
     expect(launch.open).toBe(true)
   })
 
-  it('opens the workspace when the user chooses Later, and leaves the download running', async () => {
+  it('quits without opening the workspace when the user closes the launch window', async () => {
+    harness.updateState = { phase: 'available', version: '1.0.1' }
+    harness.updateDownload.mockImplementation(() => new Promise(() => {}))
+    await import('../src/main.ts')
+    await vi.waitFor(() => { expect(harness.launchWindows).toHaveLength(1) })
+    // The real window answers the user's close with this quit (wasdengine-launch-update.spec.ts).
+    harness.app.quit()
+    await harness.quitCompleted.promise
+    expect(harness.launchWindows[0]!.open).toBe(false)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(harness.dialog.showMessageBox).not.toHaveBeenCalled()
+    expect(harness.applyRelease).not.toHaveBeenCalled()
+    expect(harness.hosts).toHaveLength(0)
+    expect(harness.windows[0]!.show).not.toHaveBeenCalled()
+    expect(harness.updateInstall).not.toHaveBeenCalled()
+  })
+
+  it('opens the workspace when the launch window fails, and leaves the download running', async () => {
     harness.updateState = { phase: 'available', version: '1.0.1' }
     harness.updateDownload.mockImplementation(() => new Promise(() => {}))
     await import('../src/main.ts')

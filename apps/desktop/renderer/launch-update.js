@@ -1,28 +1,18 @@
 /**
  * Draws the views that the main process dispatches as `launch-update` events. The page has no channel to the main
- * process: Later and Escape close the window, which lets the launch go on, and neither works once the restart began.
+ * process and no controls, because the user cannot put the update off.
  */
 (() => {
-  const later = document.getElementById('later')
-  const footer = document.getElementById('footer')
   const bar = document.getElementById('bar')
-  let view
-  const close = () => { if (view !== undefined && !view.restarting) window.close() }
-  later.addEventListener('click', close)
-  document.addEventListener('keydown', (event) => {
-    if (event.key !== 'Escape') return
-    event.preventDefault()
-    close()
-  })
+  const detail = document.getElementById('detail')
   document.addEventListener('launch-update', (event) => {
-    view = event.detail
+    const view = event.detail
     document.documentElement.lang = view.locale
     document.title = view.title
     document.getElementById('status').textContent = view.status
-    document.getElementById('detail').textContent = view.detail
-    // Without Later and the detail, the status and the bar stay centered in the window.
-    footer.hidden = view.restarting
-    later.textContent = view.later
+    detail.textContent = view.detail
+    // Without the detail, the status and the bar stay centered in the window.
+    detail.hidden = view.restarting
     bar.setAttribute('aria-label', view.progressLabel)
     const percent = document.getElementById('percent')
     if (view.percent === undefined) {
