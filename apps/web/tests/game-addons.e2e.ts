@@ -5,7 +5,9 @@
  * once the add-on is in the project, while the tool declarations, apart from those of MCP servers that finish
  * connecting during the turn, stay the same in every request. With the add-on turned off in the row's `allowed`, as the
  * Add-ons dialog's switch writes it, the prompt leaves it out and the model can neither find, read, nor install it. The
- * overlay points the row at a one-entry test catalog whose archive the test serves in place of its pinned URL.
+ * overlay points the row at a one-entry test catalog whose archive the test serves in place of its pinned URL, and
+ * names no computer that the Godot runtime has a build for, since an installation downloads a missing runtime to import
+ * the project.
  */
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
@@ -156,6 +158,10 @@ async function runTurn(script: readonly ScriptedCall[], allowed?: Readonly<Recor
     `    dataRoot: ${JSON.stringify(join(root, 'data'))}`,
     `    blenderStore: ${JSON.stringify(join(root, 'data', 'blender'))}`,
     ...allowed === undefined ? [] : [`    allowed: ${JSON.stringify(allowed)}`],
+    '- id: godot',
+    '  config:',
+    `    dataRoot: ${JSON.stringify(join(root, 'data', 'godot'))}`,
+    '    runtimePlatforms: []',
     '',
   ].join('\n'))
   const realFetch = globalThis.fetch

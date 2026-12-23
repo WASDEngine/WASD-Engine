@@ -4,6 +4,7 @@
  */
 import { readdir } from 'node:fs/promises'
 import { join } from 'node:path'
+import { WRONG_FILE_ADVICE } from '@deepseek-ai/dsh-game-mcp/kit'
 import { Installation, type InstallationView } from '@deepseek-ai/dsh-game-tool-setup/installation'
 import { afterEach, describe, expect, it } from 'vitest'
 import { loadCatalog } from '../src/catalog.ts'
@@ -134,5 +135,38 @@ describe('addonSetup', () => {
     archives[URLS.camera] = CAMERA_ARCHIVE
     expect(await installation.install(signal)).toEqual({ state: 'ready', totalBytes: CAMERA_ARCHIVE.byteLength })
     expect(downloads.requests).toEqual([URLS.otherCamera, URLS.camera, URLS.camera])
+  })
+
+  it('downloads an archive that is not the pinned one once, for itself and for the projects, until the user wants to try again', async () => {
+    const wrong = CAMERA_ARCHIVE.toReversed()
+    const archives: Record<string, Uint8Array> = { [URLS.otherCamera]: OTHER_CAMERA_ARCHIVE, [URLS.camera]: wrong }
+    const { manager, downloads, project } = await setup(fakeDownloads(archives))
+    const installation = installed(manager, 'animations')
+    const message = `The archive from ${URLS.camera} does not have the SHA-256 that it must have. ${WRONG_FILE_ADVICE}`
+    const totalBytes = OTHER_CAMERA_ARCHIVE.byteLength + CAMERA_ARCHIVE.byteLength
+    const failed: InstallationView = { state: 'failed', message, wrongFile: true, receivedBytes: totalBytes, totalBytes }
+    expect(await installation.install(signal)).toEqual(failed)
+    expect(await installation.install(signal)).toEqual(failed)
+    await expect(manager.install(project, 'test-camera', {}, signal)).rejects.toThrow(message)
+    expect(downloads.requests).toEqual([URLS.otherCamera, URLS.camera])
+    archives[URLS.camera] = CAMERA_ARCHIVE
+    expect(await installation.install(signal, true)).toEqual({ state: 'ready', totalBytes: CAMERA_ARCHIVE.byteLength })
+    expect(downloads.requests).toEqual([URLS.otherCamera, URLS.camera, URLS.camera])
+  })
+
+  it('installs the others once the user turns off the add-on whose archive is not the pinned one', async () => {
+    const { manager, downloads, off } = await setup(fakeDownloads({ [URLS.otherCamera]: TREES_ARCHIVE, [URLS.camera]: CAMERA_ARCHIVE }))
+    const installation = installed(manager, 'animations')
+    expect(await installation.install(signal)).toMatchObject({ state: 'failed', wrongFile: true })
+    const asked = downloads.requests.length
+    off.add('other-camera')
+    installation.refresh()
+    expect(await installation.install(signal)).toEqual({ state: 'ready', totalBytes: CAMERA_ARCHIVE.byteLength })
+    expect(downloads.requests.slice(asked)).toEqual([URLS.camera])
+    // Turned on again, it still needs no request to tell what is wrong.
+    off.clear()
+    installation.refresh()
+    expect(await installation.install(signal)).toMatchObject({ state: 'failed', wrongFile: true })
+    expect(downloads.requests).toHaveLength(asked + 1)
   })
 })

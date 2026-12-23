@@ -202,6 +202,19 @@ export function apply(ctx: ClientContext): void {
       scope.uiWorkspace.startSession(undefined, { clearPreviousDraft: false, agentPreset: 'cordis' })
     }
 
+    // A Workspace picked on the new-task screen opens its blank under the Host default, so the chip's preset is asked
+    // for there, as a pick staged without a Session is asked for on the first one. A refusal keeps the Workspace open.
+    scope.on('conversation/workspace-picked', () => {
+      const handOver = mainBlankSeat()?.handOver()
+      if (handOver === undefined) return undefined
+      return (sessionId) => {
+        // This plugin may be unloaded by now; an error here would stop the Workspace from opening.
+        if (scope.fiber.uid === null) return
+        const binding = ctx.sessions.binding(sessionId)
+        if (binding !== undefined) handOver(seatFor(binding), sessionId)
+      }
+    })
+
     scope.effect(() => {
       creatorDraft = startCreatorDraft
       const chip = scope.slots.register({

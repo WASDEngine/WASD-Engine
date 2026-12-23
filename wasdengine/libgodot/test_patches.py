@@ -218,6 +218,17 @@ class WindowsCursorPatchTest(unittest.TestCase):
         self.assertEqual(self.changed("+").count(guard), 3)
         self.assertEqual(self.changed("-").count(guard.replace("(!app_focused || !windows[window_id].window_focused)", "!windows[window_id].window_focused")), 3)
 
+    def test_a_game_behind_other_applications_reads_no_raw_motion_that_godot_reads_before_windows_says_so(self) -> None:
+        # Godot reads the raw moves of the captured mode in bulk before the messages, WM_ACTIVATEAPP among them, and moved
+        # the cursor to the window's center after them, whichever application was in front by then.
+        raw = [hunk for hunk in self.files[WINDOWS_DISPLAY_SERVER] if "\tif (p_relative == Vector2()) {" in [line[1:] for line in hunk.lines]]
+        self.assertEqual(len(raw), 1)
+        added = [line[1:] for line in raw[0].lines if line.startswith("+") and not line[1:].strip().startswith("//")]
+        self.assertEqual(added, ["\tif (get_focused_process_id() != (ProcessID)GetCurrentProcessId()) {", "\t\treturn;", "\t}"])
+        # The guard comes before the first thing that the moves are used for.
+        lines = [line[1:].strip() for line in raw[0].lines]
+        self.assertLess(lines.index("if (get_focused_process_id() != (ProcessID)GetCurrentProcessId()) {"), lines.index("Ref<InputEventMouseMotion> mm;"))
+
     def test_a_game_frees_only_its_own_confinement_when_it_lets_go_turns_away_or_ends(self) -> None:
         patched = self.patched()
         self.assertIn("\tif (cursor_clipped && GetClipCursor(&current) && EqualRect(&current, &cursor_clip)) {\n\t\tClipCursor(nullptr);\n\t}\n\tcursor_clipped = false;\n", patched)

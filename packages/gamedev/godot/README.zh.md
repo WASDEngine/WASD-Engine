@@ -48,8 +48,8 @@ fork 的 patch 文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasde
 [`game-engines`](../game-engines/README.zh.md) 插件保存用户用哪些引擎制作游戏，用户在桌面引导或「设置 › 通用」中做出选择。本插件遵循这一选择：
 
 - **工具** — 在选择中包含 Godot 时、用户做出选择之前，以及没有该插件的宿主中，`godot_*` 工具、系统提示词的 `godot` 部分和 WASD Engine 的 MCP 服务器的 Godot 工具都存在。选择改变时，它们随即加入或撤下，无需重启；正在运行的游戏继续运行。
-- **安装** — 本插件向该插件注册 Godot 如何安装。用户选择 Godot 时，该插件开始[安装](#managed-runtime)；Godot 缺失或其安装失败时，在宿主启动或选择下一次改变时再次安装。运行时就位后，[Web 导出模板](#web-export)在后台下载；下载失败时，宿主记录一条警告，由第一次 Web 导出下载它。
-- **等待** — 游戏启动、检查、脚本、导出或[供其他插件使用的导入](#import-for-other-plugins)找不到运行时时，如果用户选择了 Godot 或尚未选择引擎，就开始安装或加入正在进行的安装；用户从“游戏”标签页开始的安装，它们也会等待；安装失败时，它们也失败，并说明原因。
+- **安装** — 本插件向该插件注册 Godot 如何安装。用户选择 Godot 时，该插件开始[安装](#managed-runtime)；Godot 缺失或其安装失败时，在宿主启动或选择下一次改变时再次安装；出现[错误的文件](#managed-runtime)之后，选择的改变不会下载任何内容。运行时就位后，[Web 导出模板](#web-export)在后台下载；下载失败时，宿主记录一条警告，由第一次 Web 导出下载它。
+- **等待** — 游戏启动、检查、脚本、导出或[供其他插件使用的导入](#import-for-other-plugins)找不到运行时时，如果用户选择了 Godot 或尚未选择引擎，就开始安装或加入正在进行的安装；用户从“游戏”标签页开始的安装，它们也会等待；安装失败时，它们也失败，并说明原因。出现[错误的文件](#managed-runtime)之后，它们不再开始安装，而是立即以该原因失败。
 
 ### 关闭插件或修改设置
 
@@ -166,16 +166,18 @@ profile patch 按 id 覆盖该行。把下面的条目加入 `$DSH_HOME/profiles
 <a id="managed-runtime"></a>
 ### 安装托管运行时
 
-托管运行时是以 LibGodot 形式构建、带有 WASD Engine 补丁的 Godot 4.8；[LibGodot 构建指南](../../../wasdengine/libgodot/BUILD.md)说明了 runner、归档、`runtime.json` 和 manifest。WASD Engine 的任何部分都不附带它：它在用户[选择 Godot](#choice-of-engines) 时下载，或通过“游戏”标签页中的 **安装 Godot** 下载，该按钮在运行时缺失或其安装失败时显示，并调用 `installRuntime` Remote 方法。macOS 的归档约 60 MB，Linux 与 Windows 的约 90 MB。一次安装会：
+托管运行时是以 LibGodot 形式构建、带有 WASD Engine 补丁的 Godot 4.8；[LibGodot 构建指南](../../../wasdengine/libgodot/BUILD.md)说明了 runner、归档、`runtime.json` 和 manifest。WASD Engine 的任何部分都不附带它：它在用户[选择 Godot](#choice-of-engines) 时下载，或通过“游戏”标签页中的 **安装 Godot** 下载，该按钮在运行时缺失或其安装失败时显示，并调用 `installRuntime` Remote 方法。macOS 的归档约 60 MB，Linux 与 Windows 的约 90 MB。一次安装首先腾出运行时的位置 `<dataRoot>/runtime/<runtimeVersion>/`：该处没有可用运行时的文件夹会被移开并删除；如果某个程序占用其中的文件，使 Windows 不允许移动该文件夹，安装会在下载任何内容之前结束。然后它会：
 
 1. 下载 `runtimeManifestUrl`，要求其字节的 SHA-256 等于 `runtimeManifestSha256`（为空时不检查），并要求其 `version` 等于 `runtimeVersion`；
 2. 为宿主的 `<platform>-<arch>` 键（例如 `darwin-arm64`）选择产物；
-3. 从产物的 `url`（相对于 manifest URL 解析，必须是 https URL 或指向本机的 http URL）下载归档，并在接收过程中校验其大小和 SHA-256；
+3. 从产物的 `url`（相对于 manifest URL 解析，必须是 https URL 或指向本机的 http URL）下载归档；如果响应声明的大小与 manifest 不同，则在读取任何内容之前拒绝它；并在接收过程中校验归档的大小和 SHA-256；
 4. 用 `tar` 把归档解压到暂存文件夹：`tar` 在该文件夹中运行，唯一的路径参数是 `../<归档名>`，因为 Windows 的 `tar.exe` 以 ANSI 代码页读取参数，而 ANSI 代码页无法容纳用户配置文件夹路径中的所有字符；确认 runner 与库都在其中；并写入 `runtime.json`，其中还写明归档的 URL；
-5. 在文件锁保护下把暂存文件夹重命名为 `<dataRoot>/runtime/<runtimeVersion>/`，Windows 因其他程序（例如杀毒软件）正在读取新文件而拒绝时，会在约 10 秒内反复尝试；如果另一个宿主进程在此期间已安装该运行时，则保留那一份；
+5. 在文件锁保护下把暂存文件夹重命名到运行时的位置，Windows 因其他程序（例如杀毒软件）正在读取新文件而拒绝时，会在约 10 秒内反复尝试；如果另一个宿主进程在此期间已安装该运行时，则保留那一份；
 6. 删除之前的安装所下载、且一天内没有 Host 使用过的旧版本运行时，以及中断的安装留下的超过一天的文件。更新的版本会保留，以其他方式得到的运行时（例如本地构建）也会保留，在 Windows 上仍有游戏使用的运行时同样保留。每个 Host 在插件启动时以及之后每小时把其 `runtimeVersion` 的运行时标记为正在使用，因此共用数据文件夹的多个应用副本（例如已安装的应用和源码检出）会保留彼此的运行时。
 
-无法访问服务器、连接中断、两分钟内没有收到任何内容，或服务器以 HTTP 408、429、500 及以上的状态应答时，下载会在一秒后再进行一次。在 `runtimePlatforms` 未列出的电脑上（例如 Intel Mac），安装不会下载任何内容，“游戏”标签页会说明 Godot 不支持这台电脑。
+无法访问服务器、连接中断或在收到整个文件之前结束、两分钟内没有收到任何内容、服务器以 HTTP 408、429、500 及以上的状态应答，或收到的是网页而不是文件（例如网络的登录页面）时，下载会在一秒后再进行一次。在 `runtimePlatforms` 未列出的电脑上（例如 Intel Mac），安装不会下载任何内容，“游戏”标签页会说明 Godot 不支持这台电脑。
+
+如果 manifest 或归档因大小、SHA-256 或 manifest 的内容不同而不是所需的那一个，它就是错误的文件，再次尝试也只会得到同一个文件。此时视图带有 `wrongFile`，其消息说明更新 WASD Engine 后即可获得正确的文件。只有用户要求的安装（“游戏”标签页中的 **安装 Godot**，或“设置”以及应用工具安装流程中的 **重试**）和宿主的下一次启动才会再次下载它。
 
 安装期间，每个“游戏”标签页都会显示带百分比的“正在下载 Godot”，随后显示“正在校验 Godot”和“正在解压 Godot”。第二个请求会加入正在进行的安装；关闭标签页只会停止它的等待，卸载插件（例如退出应用时）则会取消安装。无论成功、失败还是取消，下载文件和暂存文件都会被删除；失败时会显示原因：manifest 无法访问或其 HTTP 状态、manifest 的 SHA-256 与锁定值不符、manifest 无效或属于其他版本、没有对应平台的构建、下载出错、大小或 SHA-256 不匹配，或归档中缺少运行时文件。`wasdengine/libgodot/build.sh --install <dataRoot>` 会把本地构建安装到同一位置。
 
@@ -184,7 +186,7 @@ profile patch 按 id 覆盖该行。把下面的条目加入 `$DSH_HOME/profiles
 
 一个 Session 最多运行一个游戏。`godot_run`、重启游戏的 `godot_play` 和“游戏”标签页中的 **运行** 会先停止 Session 当前的游戏，再启动下一个；宿主在所有 Session（包括已连接 agent 的 Session）中最多同时运行运行上限个游戏；游戏在其进程结束前一直计入，包括其 Session 关闭后仍在停止的游戏。运行上限是 [`@deepseek-ai/dsh-app-mcp`](../app-mcp/README.zh.md#build-the-tools) 的 `processLimit` 按 `maxRuns`、`runMemoryBytes` 与 `runCores` 算出的值：按默认设置，8 GiB 内存的电脑运行一个游戏，16 GiB 内存、8 个逻辑处理器的电脑运行两个，32 GiB 内存、16 个逻辑处理器的电脑运行四个。在 Apple M3 Pro 上，一个 Defenders of the Wall 游戏的内存峰值为 0.9 GiB。启动时若所有位置都已占用，会先停止由 agent 启动、没有“游戏”标签页显示、也没有请求在用、且闲置最久的游戏，前提是它已闲置 `idleRunStopMs`；该游戏的视图随后说明 WASD Engine 为启动另一个 Session 的游戏而停止了它，agent 的下一次调用也会得到再次调用 `godot_run` 的提示。有视图显示、正在处理请求、闲置时间较短，或由用户用 **运行** 启动的游戏不会这样被停止。agent 的启动找不到可停止的游戏时，最多等待 `runSlotWaitMs`，每当有游戏结束、或有游戏可能已闲置 `idleRunStopMs` 时再次检查；其间其他启动可以占用空出的位置。等待不会占住它的 Session：该 Session 之后的启动或停止（例如“游戏”标签页的 **运行** 或 **停止**）会立即结束等待中的启动，使其以 `GODOT_GAME_ENDED` 失败，并说明游戏被再次启动或被停止；Session 关闭则让它以 Session 已关闭的消息结束。从“游戏”标签页发起的启动，以及等待超时的 agent 启动，以 `godot/too-many-runs` 失败；给 agent 的消息会说明它等了多久，并提示稍后再次调用 `godot_run`，或请用户停止一个游戏。各 Session 的启动逐个获准，因此两个启动不会占用同一个空出的位置。启动还要求电脑有 `minAvailableMemoryBytes` 的可用内存（以操作系统报告的数值为准，因此其他程序以及 Blender 的工作进程都计入其中）；agent 的启动最多等待 `memoryWaitMs`，每隔 `memoryRecheckMs` 检查一次，其 Session 之后的启动、停止或关闭会像结束对空位的等待那样结束这一等待，仍然不足的启动以 `godot/low-memory` 失败，不启动任何进程。Session 的 Agent 结束时（例如 Session 关闭），其游戏会停止；卸载插件会停止所有游戏。
 
-无人显示或使用的无窗口游戏以 `hiddenFps` 的帧率运行：游戏连接后、最后一个[“游戏”标签页](#game-tab)或帧流不再显示它后，或其最后一个请求结束后，经过 `hiddenDelayMs`，宿主就通过 harness 为 `Engine.max_fps` 设置上限；游戏自身的上限更低时保留后者。Godot 不为使用 `--fixed-fps` 的游戏限制帧率，因此 harness 为这样的游戏设置上限时，会在每帧开始时等待，直到这一帧在上限中所占的时间过去，就像 Godot 的帧率限制器在帧结束时所做的那样；每一帧仍让游戏时间前进固定的步长，因此这时游戏时间比实际时间过得慢。显示该游戏的“游戏”标签页，以及工具或标签页的每个请求，都会立即解除上限，且在请求到达游戏之前解除，因此 `godot_wait`、`godot_input`、`godot_performance` 及其他工具看到的都是游戏自身的帧率。受限期间，只要项目的物理节拍能放进受限后的帧（默认每帧最多 8 个物理步，即每秒 10 帧时每秒 80 个节拍），游戏时间就保持原有速度；每帧按固定量移动、不考虑帧间隔的逻辑会变慢。Linux 与 Windows 上有窗口的游戏保持自身帧率，因为用户能看到窗口。在 Apple M3 Pro 上，一个无人显示的 Defenders of the Wall 游戏以自身帧率运行时占用 0.33 个核心，限制为每秒 10 帧后占用 0.04 个核心。
+无人显示或使用的无窗口游戏以 `hiddenFps` 的帧率运行：游戏连接后、最后一个[“游戏”标签页](#game-tab)或帧流不再显示它后，或其最后一个请求结束后，经过 `hiddenDelayMs`，宿主就让 harness 把它保持在该帧率：harness 在每帧开始时等待，直到这一帧在上限中所占的时间过去，就像 Godot 的帧率限制器在帧结束时所做的那样。`Engine.max_fps` 仍归游戏所有：游戏自身更低的上限照样生效，游戏也可以在此期间保存、更改并恢复它。Godot 的 `TIME_PROCESS` 监视器会把这段等待计算在内，直到上限解除后最多两秒。使用 `--fixed-fps` 的游戏每一帧仍让游戏时间前进固定的步长，因此这时它的时间比实际时间过得慢。显示该游戏的“游戏”标签页，以及工具或标签页的每个请求，都会立即解除上限，且在请求到达游戏之前解除，因此 `godot_wait`、`godot_input`、`godot_performance` 及其他工具看到的都是游戏自身的帧率。受限期间，只要项目的物理节拍能放进受限后的帧（默认每帧最多 8 个物理步，即每秒 10 帧时每秒 80 个节拍），游戏时间就保持原有速度；每帧按固定量移动、不考虑帧间隔的逻辑会变慢。Linux 与 Windows 上有窗口的游戏保持自身帧率，因为用户能看到窗口。在 Apple M3 Pro 上，一个无人显示的 Defenders of the Wall 游戏以自身帧率运行时占用 0.33 个核心，限制为每秒 10 帧后占用 0.04 个核心。
 
 无窗口游戏只在有显示器显示它时才呈现（present）其帧：显示该游戏的“游戏”标签页持有一个 `godot.view` 流，它计为一个显示。没有显示时，harness 把根视口从屏幕上分离，但仍让它把每一帧绘制到其纹理中，截图、录制和帧流读取的正是该纹理，帧率最多为屏幕的刷新率，与呈现时的节奏相同，使用 `--fixed-fps` 的游戏也是如此。一帧呈现时要等窗口服务器（window server）收回上一帧，而其他进程大量呈现帧时，它会迟迟才收回：在 Apple M3 Pro 上，一个游戏旁边另有一个呈现帧的游戏时，它每秒多次卡顿 100 到 600 毫秒；第二个游戏停止呈现后，尽管它仍绘制每一帧，第一个游戏便稳定地以每秒 120 帧运行。只渲染而不呈现的帧不会拖累第一个游戏，只占用处理器的繁忙游戏也不会。
 
@@ -334,6 +336,8 @@ harness 不会被复制到项目中：每次运行都通过 Godot 的 `--script`
 
 输入按批发送，每批最多 256 个事件，每次重绘一批，连续的鼠标移动会合并；下一批要等宿主接受上一批后才发送。宿主每次向游戏转发一批，排队超过 256 个时丢弃最早的事件。发给已结束运行的输入会被丢弃。一批输入因其他原因失败时，标签页记录一次失败，直到某一批再次成功，并在下一批中、或在画面失去焦点时，再次发送失败那一批中的按键和鼠标按钮释放，使游戏不会一直按住某个键或按钮。
 
+只要运行所用项目的音乐记录（其文件夹中的 `.wasdengine/music.json`，由 [`@deepseek-ai/dsh-elevenlabs`](../elevenlabs/README.zh.md) 在保存每首乐曲时写入）把任何乐曲归于 ACE Music，画面与抽屉之间就显示“音乐可能由 ACE Music 创作”一行，其中 ACE Music 链接到 https://acemusic.ai，这是 ACE Music 的许可对每个播放其所作音乐的界面的要求。无论是 Godot 游戏还是[其他引擎的游戏](#other-engines)，只要标签页显示该运行，这一行就一直保留，游戏结束之后也是如此。宿主在运行启动时读取一次这份记录，因此之后保存的乐曲从下一次运行起计入。
+
 画面下方的 **日志** 抽屉显示运行的错误数和警告数；展开后，最新的条目排在最前，并附有其 `res://` 文件和行号。标签页保留当前运行最新的 500 条，跟随流两次更新之间到达超过 200 条时，只会收到最新的 200 条。运行结束时，画面显示游戏是已退出、已崩溃还是无法启动，并附上退出码或信号以及引用的输出。跟随流在送达快照后结束时，标签页立即重新跟随该 Session，并保留最后的状态。跟随流在送达快照前停止时，标签页在 1 s 后重新跟随，延迟逐次加倍，最长 30 s，用户按 **重试** 时则立即重新跟随；在此期间，它在最后的状态上方显示“与游戏的连接已断开”和 **重试**，游戏画面既不推流也不接收输入。
 
 在对话中，`godot_screenshot`、`godot_play`、`godot_input` 和 `godot_wait` 的调用显示为“游戏截图”“游戏测试”“游戏输入”和“等待游戏”行。行的摘要显示结果图像（截图或 `godot_play` 的截图拼图）的尺寸、结果的第一行、“失败”或“已停止”；展开后显示图像（点击可打开大图预览）和结果文本。其他 Godot 工具使用标准工具行。
@@ -353,7 +357,7 @@ harness 不会被复制到项目中：每次运行都通过 Godot 的 `--script`
 | `control(session, request)` | `GodotRunView` | `pause`、`resume`，或带 1 到 100000 个 `frames` 的 `step` |
 | `input(session, runId, events)` | 无 | 为指定运行排队最多 256 个事件，不等待游戏处理 |
 | `view(session, runId)` | `GodotViewItem` 流 | 流保持打开期间把指定运行计为一个显示，使无窗口游戏保持自身帧率并呈现其帧；显示计入后产出 `{ type: 'shown' }`，运行结束时结束，并以 `godot/not-running` 或 `godot/stale-run` 拒绝 |
-| `installRuntime(kind)` | `GodotRuntimeView` | 类型为 `libgodot` 时安装托管运行时，为其他类型时安装[该引擎](#other-engines)缺少的内容，或加入正在进行的安装，并在其结束后返回 |
+| `installRuntime(kind)` | `GodotRuntimeView` | 类型为 `libgodot` 时安装托管运行时（由于是用户的要求，出现[错误的文件](#managed-runtime)之后也会安装），为其他类型时安装[该引擎](#other-engines)缺少的内容，或加入正在进行的安装，并在其结束后返回 |
 
 拒绝时使用以下代码：`godot/no-project`（附搜索的 `directory`）、`godot/runtime-unavailable`（也用于没有插件注册的引擎）、`godot/not-running`、`godot/stale-run`（输入或视图所针对的运行已不是当前运行）、`godot/too-many-runs`（附 `limit`）、`godot/low-memory`（附可用内存不足的启动的 `availableBytes` 与 `requiredBytes`）、`godot/request-failed`（游戏拒绝了请求或没有应答，或者另一个引擎的插件无法完成请求，此时附其消息），以及用于无效事件、大小或帧数的 `gateway/bad-request`。恢复失败的 `run` 带有 Session 控制器的代码，例如 `session/not-found`，或另一个宿主进程写入该 Session 时的 `session/writer-held`。LiveShare 把每个方法归为仅所有者可用，并把该命名空间排除在共享之外。
 
@@ -378,7 +382,7 @@ harness 只在至少有一个帧响应打开时推流，帧率为 `streamFps`，
 
 Godot 的网页运行时不绘制启动画面；只有页面的加载界面会在项目的 `application/boot_splash/bg_color` 背景上、进度条上方显示启动图片 `index.png`，除非项目的 `application/boot_splash/image` 指定了图片，否则 Godot 在那里写入自己的标志。对于没有自己图片的项目，导出会把 Godot 的标志换成 WASD Engine 的标志：一张 1600 x 1200 的图片，标志居中于透明画布上，页面像缩放 Godot 的图片一样缩放它；启动画面颜色的相对亮度低于 0.189 时（例如 Godot 默认的深灰色）使用浅色文字标，更亮的颜色使用深色文字标。有自己图片、或关闭了 `application/boot_splash/show_image` 的项目保留 Godot 的图片。`apps/desktop/scripts/wasdengine-render-icons.ts` 从 WASD Engine 标志把这两张图片渲染到 `runtime/` 中。
 
-Web 模板是 WASD Engine 构建的 Godot 单线程 Web 发布模板，修复了 Forward+ 游戏在 Web 上遇到的 Compatibility 渲染器限制：未过滤的 `SOFT_VERY_LOW` 阴影、`emit_particle()`，以及主线程等待着色器编译和帧缓冲检查（[构建说明](../../../wasdengine/web-template/BUILD.md)）。它的导出模板归档只包含该模板。为[选择了 Godot](#choice-of-engines) 的用户安装好 Godot 后，该模板在后台下载；其他情况下，第一次导出会下载它。下载用 HTTP 范围请求读取归档的 ZIP 目录，只取 `webTemplateEntry`（约 10 MB），检查其大小、CRC-32 和 `webTemplateSha256`，并以 `templates/<sha256>.zip` 发布（约 32 MB，因为模板以不压缩方式存储，其摘要只取决于其中的文件）；同时进行的导出共享同一次下载，该下载在与[运行时下载](#managed-runtime)相同的条件下再进行一次。不响应范围请求的服务器会使导出失败，并提示设置 `webTemplatePath`。
+Web 模板是 WASD Engine 构建的 Godot 单线程 Web 发布模板，修复了 Forward+ 游戏在 Web 上遇到的 Compatibility 渲染器限制：未过滤的 `SOFT_VERY_LOW` 阴影、`emit_particle()`，以及主线程等待着色器编译和帧缓冲检查（[构建说明](../../../wasdengine/web-template/BUILD.md)）。它的导出模板归档只包含该模板。为[选择了 Godot](#choice-of-engines) 的用户安装好 Godot 后，该模板在后台下载；其他情况下，第一次导出会下载它。下载用 HTTP 范围请求读取归档的 ZIP 目录，只取 `webTemplateEntry`（约 10 MB），检查其大小、CRC-32 和 `webTemplateSha256`，并以 `templates/<sha256>.zip` 发布（约 32 MB，因为模板以不压缩方式存储，其摘要只取决于其中的文件）；同时进行的导出共享同一次下载，该下载在与[运行时下载](#managed-runtime)相同的条件下再进行一次。如果模板的 SHA-256 不符，在宿主下一次启动之前，每次导出都会以此原因失败，而不再下载。不响应范围请求的服务器会使导出失败，并提示设置 `webTemplatePath`。
 
 导出页面的 head 会运行 [`src/web-clipboard.ts`](src/web-clipboard.ts) 中的剪贴板脚本，因为 Godot 4.8 的网页运行时会取消它收到的每次按键的默认操作，浏览器的粘贴也随之取消。游戏的画布或文本输入元素获得焦点时，脚本不让 Godot 收到 Ctrl+V、Shift+Insert 以及 Apple 设备上的 Command+V，使浏览器执行粘贴，并在 Godot 自己的 `paste` 监听器取得剪贴板中的文本后把该组合键交给 Godot，使获得焦点的文本框粘贴这段文本；从浏览器菜单执行的粘贴也以同样方式送达游戏。在页面失去焦点之前，Clipboard API 的 `readText` 以页面最近一次粘贴或写入的文本作答，因此浏览器不会询问玩家；浏览器拒绝的 `writeText`（例如在页面不允许 `clipboard-write` 的框架中）改用复制命令复制。Windows 与 macOS 构建自行读写系统剪贴板。
 
@@ -478,7 +482,7 @@ Godot 的 Blender 场景导入器通过运行编辑器设置所指定的 Blender
 |---|---|---|
 | `payload/<hash>/wasd_harness.gd`、`payload/<hash>/wasd_check.gd` | harness 与检查脚本在 Desktop 应用归档之外的副本；`<hash>` 是脚本 SHA-256 的前 16 位十六进制数字 | 脚本不变时复用；旧版本保留 |
 | `runtime/<runtimeVersion>/` | 托管运行时：runner、LibGodot 库和 `runtime.json` | 保留；新的 `runtimeVersion` 会安装在它旁边，随后删除由安装下载、且一天内没有 Host 标记为正在使用的旧版本 |
-| `runtime/.download-<id>.tar.gz`、`runtime/.staging-<id>/`、`runtime/.older-<id>/`、`runtime/<runtimeVersion>.lock` | 进行中安装的归档、解压出的文件、正在删除的旧版本和写入锁 | 安装结束时删除；中断的安装（例如应用被强制退出时）留下的内容满一天后，在插件下次启动或下次安装时删除 |
+| `runtime/.download-<id>.tar.gz`、`runtime/.staging-<id>/`、`runtime/.older-<id>/`、`runtime/<runtimeVersion>.lock` | 进行中安装的归档、解压出的文件、正在删除的旧版本或没有运行时的文件夹，以及写入锁 | 安装结束时删除；中断的安装（例如应用被强制退出时）留下的内容满一天后，在插件下次启动或下次安装时删除 |
 | `templates/<sha256>.zip`、`templates/<sha256>.exe`、`templates/<sha256>.x86_64`、`templates/<sha256>.apk` | 下载的 Web、macOS、iOS、Windows、Linux 服务器和 Android 导出模板，各自以其固定的 SHA-256 命名 | 保留；新的 SHA-256 会在旁边另行下载 |
 | `android/release.keystore`、`android/release-key.json` | 为每个 Android 构建签名的密钥及其别名和密码，只有用户本人可读 | 保留：删除后下一次 Android 导出会生成新密钥，已安装的应用将无法更新为它的构建 |
 | `android/release.keystore.lock` | Android 导出生成密钥期间的写入锁 | 密钥生成后删除 |
@@ -542,12 +546,13 @@ Client 侧先挂载生成的 `godot` Remote，再挂载 UI；撤下时先撤 UI�
 | [`src/script.ts`](src/script.ts) | `godot_script` 运行与供其他插件使用的导入报告 |
 | [`src/record.ts`](src/record.ts) | 供其他插件使用的录制：请求、其取值范围与截取时钟 |
 | [`src/project.ts`](src/project.ts) | 项目搜索、`project.godot` 设置和 `res://` 路径 |
+| [`src/music-record.ts`](src/music-record.ts) | 项目的音乐记录是否把乐曲归于 ACE Music |
 | [`src/captures.ts`](src/captures.ts) | 捕获所保存的文件：文件名、截图文件夹及其标记文件，以及让两次保存不落到同一路径的占位 |
 | [`src/blender-import.ts`](src/blender-import.ts) | 在含有 `.blend` 文件的项目中关闭 Blender 导入器 |
 | [`src/input.ts`](src/input.ts)、[`src/logs.ts`](src/logs.ts) | 输入校验与截图坐标；日志环形缓冲区及其游标 |
 | [`src/follow.ts`](src/follow.ts)、[`src/frames.ts`](src/frames.ts) | 跟随流和帧路由 |
 | [`src/client/index.ts`](src/client/index.ts) | 浏览器入口：Remote、“游戏”标签页、工具卡片和自动打开 |
-| [`src/client/GameTab.tsx`](src/client/GameTab.tsx) | “游戏”标签页正文：工具栏、游戏画面和日志抽屉 |
+| [`src/client/GameTab.tsx`](src/client/GameTab.tsx) | “游戏”标签页正文：工具栏、游戏画面、ACE Music 的署名和日志抽屉 |
 | [`src/client/GameGuideCard.tsx`](src/client/GameGuideCard.tsx) | 右侧栏引导页的“游戏”卡片 |
 | [`src/client/PlaytestAction.tsx`](src/client/PlaytestAction.tsx)、[`src/client/playtest.ts`](src/client/playtest.ts) | 项目视图中的“试玩”：按钮，以及显示 Session 的“游戏”标签页并启动游戏的步骤 |
 | [`src/client/input.ts`](src/client/input.ts)、[`src/client/frames.ts`](src/client/frames.ts) | 键盘与鼠标捕获；帧的读取与绘制 |

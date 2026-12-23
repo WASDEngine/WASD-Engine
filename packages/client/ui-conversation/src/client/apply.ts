@@ -335,7 +335,14 @@ export function apply(ctx: Context, config: SyncedConfig<ConversationConfig>): v
   })
 
   const shellInjected: ConversationShellInjected = {
-    openWorkspace: (workspaceId, adopt) => workspaceNavigation.openWorkspace(workspaceId, adopt),
+    openWorkspace: (workspaceId, adopt) => {
+      // Asked first: the blank Session that opens may be the one shown, which then changes to the default preset too.
+      const keepPreset = ctx.bail('conversation/workspace-picked')
+      return workspaceNavigation.openWorkspace(workspaceId, (sessionId) => {
+        adopt(sessionId)
+        keepPreset?.(sessionId)
+      })
+    },
   }
 
   const registerConversationRoot = () => slots.register({

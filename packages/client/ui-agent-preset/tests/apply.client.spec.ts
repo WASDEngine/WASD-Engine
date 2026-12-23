@@ -801,6 +801,214 @@ describe('ui-agent-preset apply', () => {
     expect(calls).toContain('select:minimal')
   })
 
+  describe('a Workspace picked on the new-task screen', () => {
+    /**
+     * The new-task screen of the blank `s1`, which runs the preset picked there, beside `s2`, the blank that another
+     * Workspace opens under the default preset.
+     */
+    async function newTaskScreen(options: Parameters<typeof bench>[0] = {}) {
+      const b = await bench({ presets: [
+        { id: 'standard', isDefault: true }, { id: 'mine', name: 'My mode', isDefault: false }, { id: 'chat', isDefault: false },
+      ], ...options })
+      declareRoot(b.slots)
+      declareConversation(b.slots)
+      b.ctx.provide('conversation', {} as never)
+      const state: Parameters<typeof sessionsDouble>[1] = {
+        current: 's1',
+        byId: {
+          s1: { id: 's1', blank: true, projectionValues: { agentPreset: 'mine' } },
+          s2: { id: 's2', blank: true, projectionValues: { agentPreset: 'standard' } },
+        },
+      }
+      const sessions = sessionsDouble(b.ctx, state)
+      b.ctx.provide('sessions', sessions as never)
+      b.ctx.provide('uiWorkspace', uiWorkspaceDouble() as never)
+      const feature = b.ctx.plugin({ inject: [...inject, 'conversation', 'sessions', 'uiWorkspace'], apply })
+      await feature.await()
+      const chip = (id?: string): AgentPresetSeatInjected => (b.slots.entries('conversation.hero.agentPreset')[0]!
+        .inject as (sessionId?: SessionId) => AgentPresetSeatInjected & Record<string, unknown>)(
+        id === undefined ? undefined : brandString<SessionId>(id),
+      )
+      return {
+        ...b, state, sessions, chip, feature,
+        /** Report the preset that the Host has put a blank Session, `s1` unless named, under. */
+        hostRuns: (agentPreset: string, id = 's1'): void => {
+          state.byId[id] = { id, blank: true, projectionValues: { agentPreset } }
+          sessions.notify()
+        },
+        shown: (id: string) => chip(id).hooks.agentPresetSeat.getSnapshot(),
+        picked: () => b.ctx.bail('conversation/workspace-picked'),
+        selections: () => b.calls.filter(call => call.startsWith('select:')),
+      }
+    }
+
+    it('keeps the preset that the chip shows, named from the first moment on', async () => {
+      const selection = Promise.withResolvers<undefined>()
+      const b = await newTaskScreen({ selectGate: selection.promise })
+      await b.chip('s1').load()
+      const keep = b.picked()
+
+      b.state.current = 's2'
+      keep?.(brandString<SessionId>('s2'))
+      expect(b.selections()).toEqual(['select:mine'])
+      expect(b.shown('s2')).toMatchObject({ current: 'mine', busy: true, options: [{ id: 'standard' }, { id: 'mine' }, { id: 'chat' }] })
+
+      // The opened Session's chip reads its own roster while the Host composes the preset, and still names it.
+      await b.chip('s2').load()
+      expect(b.shown('s2').current).toBe('mine')
+      expect(b.picked()).toBeDefined()
+
+      selection.resolve(undefined)
+      await vi.waitFor(() => { expect(b.shown('s2')).toMatchObject({ current: 'mine', busy: false, error: null }) })
+      expect(b.selections()).toEqual(['select:mine'])
+    })
+
+    it('keeps the preset when the picked Workspace is the one on screen', async () => {
+      const b = await newTaskScreen()
+      await b.chip('s1').load()
+      // Another window has changed the preset since the last choice here, so that choice no longer counts.
+      await b.chip('s1').select('chat')
+      b.hostRuns('mine')
+      const keep = b.picked()
+
+      // Opening it again reuses its blank, which the Host puts under the default.
+      b.hostRuns('standard')
+      expect(b.shown('s1').current).toBe('standard')
+      keep?.(brandString<SessionId>('s1'))
+
+      expect(b.selections()).toEqual(['select:chat', 'select:mine'])
+      expect(b.shown('s1').current).toBe('mine')
+    })
+
+    it.each(['s1', 's2'])('keeps the preset for %s although the list names it there until the Host reports the default', async (opened) => {
+      const b = await newTaskScreen()
+      // Both blanks run the preset, as after a switch to the other Workspace and back.
+      b.hostRuns('mine', 's2')
+      await b.chip('s1').load()
+      const keep = b.picked()
+
+      // The Host has put the blank under the default, and answers before the list tells.
+      b.state.current = opened
+      keep?.(brandString<SessionId>(opened))
+      expect(b.selections()).toEqual(['select:mine'])
+      b.hostRuns('standard', opened)
+      expect(b.shown(opened)).toMatchObject({ current: 'mine', busy: true })
+      await vi.waitFor(() => { expect(b.shown(opened)).toMatchObject({ busy: false, error: null }) })
+      b.hostRuns('mine', opened)
+      expect(b.shown(opened).current).toBe('mine')
+      expect(b.selections()).toEqual(['select:mine'])
+    })
+
+    it('lets the Workspace open when the plugin is unloaded after the pick', async () => {
+      const b = await newTaskScreen()
+      await b.chip('s1').load()
+      const keep = b.picked()
+      await b.feature.dispose()
+      b.state.current = 's2'
+      expect(() => keep?.(brandString<SessionId>('s2'))).not.toThrow()
+      expect(b.selections()).toEqual([])
+      expect(b.picked()).toBeUndefined()
+    })
+
+    it('takes a preset chosen while the picked Workspace opens', async () => {
+      const b = await newTaskScreen()
+      await b.chip('s1').load()
+      const keep = b.picked()
+      await b.chip('s1').select('chat')
+      b.state.current = 's2'
+      keep?.(brandString<SessionId>('s2'))
+
+      expect(b.selections()).toEqual(['select:chat', 'select:chat'])
+      expect(b.shown('s2').current).toBe('chat')
+    })
+
+    it.each([['before', 'chat'], ['after', 'chat'], ['before', 'standard'], ['after', 'standard']])(
+      'takes a preset chosen while the Workspace on screen opens again, with the default put there %s the choice of %s',
+      async (order, preset) => {
+        const b = await newTaskScreen()
+        await b.chip('s1').load()
+        const keep = b.picked()
+        if (order === 'before') b.hostRuns('standard')
+        await b.chip('s1').select(preset)
+        b.hostRuns(order === 'before' ? preset : 'standard')
+        keep?.(brandString<SessionId>('s1'))
+
+        await vi.waitFor(() => { expect(b.shown('s1')).toMatchObject({ current: preset, busy: false }) })
+        expect(b.selections()).not.toContain('select:mine')
+      },
+    )
+
+    it('keeps the preset that the chip goes back to when the Host refuses a choice while the Workspace opens', async () => {
+      const selection = Promise.withResolvers<undefined>()
+      const b = await newTaskScreen({ selectGate: selection.promise, selectRefused: true })
+      await b.chip('s1').load()
+      const refused = b.chip('s1').select('chat')
+      const keep = b.picked()
+      selection.resolve(undefined)
+      await expect(refused).resolves.toBe('selection refused')
+      b.state.current = 's2'
+      keep?.(brandString<SessionId>('s2'))
+      expect(b.selections()).toEqual(['select:chat', 'select:mine'])
+    })
+
+    it('keeps the preset shown at the pick when the Host refuses a choice while the Workspace on screen opens again', async () => {
+      const b = await newTaskScreen({ selectRefused: true })
+      await b.chip('s1').load()
+      const keep = b.picked()
+      await expect(b.chip('s1').select('chat')).resolves.toBe('selection refused')
+      b.hostRuns('standard')
+      keep?.(brandString<SessionId>('s1'))
+      expect(b.selections()).toEqual(['select:chat', 'select:mine'])
+    })
+
+    it('asks the Host for nothing when the opened Session already runs the preset', async () => {
+      const b = await newTaskScreen()
+      b.hostRuns('standard')
+      await b.chip('s1').load()
+      const keep = b.picked()
+      b.state.current = 's2'
+      keep?.(brandString<SessionId>('s2'))
+
+      expect(b.selections()).toEqual([])
+      expect(b.shown('s2')).toMatchObject({ current: 'standard', busy: false, error: null })
+    })
+
+    it('leaves the opened Session under the default when the Host refuses, and names the preset and the reason', async () => {
+      const b = await newTaskScreen({ selectRefused: true })
+      await b.chip('s1').load()
+      const keep = b.picked()
+      b.state.current = 's2'
+      keep?.(brandString<SessionId>('s2'))
+
+      await vi.waitFor(() => {
+        expect(b.shown('s2')).toMatchObject({
+          current: 'standard', busy: false, error: { preset: { id: 'mine', name: 'My mode' }, reason: 'selection refused' },
+        })
+      })
+      // The refused preset is spent: neither Session is asked for it again.
+      b.sessions.notify()
+      await b.chip('s2').load()
+      expect(b.selections()).toEqual(['select:mine'])
+    })
+
+    it('has nothing to keep without a Session, before the chip names a preset, or for a Session that is gone', async () => {
+      const b = await newTaskScreen()
+      b.picked()?.(brandString<SessionId>('s1'))
+      await b.chip('s1').load()
+      b.picked()?.(brandString<SessionId>('gone'))
+      expect(b.selections()).toEqual([])
+
+      // A pick made before any Session exists waits for the first one, whichever Workspace opens it.
+      delete b.state.current
+      await b.chip().load()
+      await b.chip().select('mine')
+      expect(b.picked()).toBeUndefined()
+      b.state.current = 's2'
+      await b.chip('s2').load()
+      expect(b.selections()).toEqual(['select:mine'])
+    })
+  })
+
   it('selects for a started Session that records no preset, through the composer chip', async () => {
     const { ctx, slots, calls } = await bench({ composed: 'standard', presets: [
       { id: 'standard', isDefault: true }, { id: 'chat', isDefault: false },

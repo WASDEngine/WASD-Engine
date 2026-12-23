@@ -772,7 +772,7 @@ exports[`pins the tool declarations a Session's agent reads > session tool decla
           "type": "string",
         },
         "visibility": {
-          "description": "public lists the game on WASD Engine's Explore page; private keeps it off Explore, so only people with its link can find it. Pass the user's choice: public for Explore page link, the recommended one, or private for Private link. The choice applies to the whole game from this version on. Default: the game's current visibility; a new game gets that of the signed-in account's earlier game of this project, and without one the call fails before building anything, so pass it on a first release.",
+          "description": "public lists the game on WASD Engine's Explore page; private keeps it off Explore, so only people with its link can find it. A public game made private gets a new link, and its earlier link stops working. Pass the user's choice: public for Explore page link, the recommended one, or private for Private link. The choice applies to the whole game from this version on. Default: the game's current visibility; a new game gets that of the signed-in account's earlier game of this project, and without one the call fails before building anything, so pass it on a first release.",
           "enum": [
             "public",
             "private",
@@ -948,7 +948,7 @@ exports[`pins the tool declarations and instructions connected agents read > con
           "type": "string",
         },
         "visibility": {
-          "description": "public lists the game on WASD Engine's Explore page; private keeps it off Explore, so only people with its link can find it. Pass the user's choice: public for Explore page link, the recommended one, or private for Private link. The choice applies to the whole game from this version on. Default: the game's current visibility; a new game gets that of the signed-in account's earlier game of this project, and without one the call fails before building anything, so pass it on a first release.",
+          "description": "public lists the game on WASD Engine's Explore page; private keeps it off Explore, so only people with its link can find it. A public game made private gets a new link, and its earlier link stops working. Pass the user's choice: public for Explore page link, the recommended one, or private for Private link. The choice applies to the whole game from this version on. Default: the game's current visibility; a new game gets that of the signed-in account's earlier game of this project, and without one the call fails before building anything, so pass it on a first release.",
           "enum": [
             "public",
             "private",

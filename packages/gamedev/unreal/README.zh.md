@@ -40,7 +40,7 @@ fork 的 patch 文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasde
 
 | 选项 | 默认值 | 含义 |
 |---|---|---|
-| `dataRoot` | 必填 | 存放 WASD Engine 已编译的插件、它下载的 Unreal Engine 构建版本，以及用户对 Epic 许可条款的接受记录的绝对文件夹 |
+| `dataRoot` | 必填 | 存放 WASD Engine 已编译的插件、它下载的 Unreal Engine 构建版本、用户对 Epic 许可条款的接受记录，以及[未完成的游戏和项目](#packaging)的记录的绝对文件夹 |
 | `engineVersion` | `5.9` | 使用的 Unreal Engine 版本，形如 `主版本.次版本` |
 | `engineRoot` | 空 | 包含 `Engine` 的绝对文件夹，设置后也会关闭 WASD Engine 自己的构建版本；为空时先查找 Epic Games Launcher 记录的安装位置，再查找该 launcher 的默认文件夹：在 Mac 上是 `/Users/Shared/Epic Games/UE_<version>`，在 Windows 上是 `C:\Program Files\Epic Games\UE_<version>` |
 | `ownBuildVersion` | `5.9.0-wasd.1` | [WASD Engine 自己的构建版本](#own-build)的版本 |
@@ -71,7 +71,7 @@ fork 的 patch 文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasde
 Unreal 在搭载 Apple 芯片且运行 macOS 14 或更高版本的 Mac，以及采用 Intel 或 AMD 处理器的 Windows 电脑上运行。如果用户安装了两样东西，即引擎和自己系统的编译器，插件就使用它们：
 
 - **Unreal Engine 5.9**：按 Epic Games 的许可条款，用 [Epic Games Launcher](https://www.unrealengine.com/download) 安装。安装选项“Templates and Feature Packs”包含新项目所用的模板。
-- **Xcode**：在 Mac 上从 App Store 安装，并打开一次以接受它的许可条款。Unreal 用它编译代码和着色器；只有 Apple 的命令行工具是不够的。Unreal Engine 5.9 接受 Xcode 15.2 至 27.9。
+- **Xcode**：在 Mac 上从 App Store 安装，并打开一次以接受它的许可条款。Unreal 用它编译代码和着色器；只有 Apple 的命令行工具是不够的。插件使用用户在 Xcode 的设置中或用 `xcode-select` 选定的 Xcode，或用户自己的 `DEVELOPER_DIR` 指向的 Xcode。系统没有指向任何 Xcode 时（例如选定的是命令行工具），插件使用 `/Applications/Xcode.app`；名称不同或位于其他位置的 Xcode，在用户选定后即可使用。Unreal Engine 5.9 接受 Xcode 15.2 至 27.9。
 - **[Visual Studio](https://visualstudio.microsoft.com/downloads/) 2026，或 17.14 及更高版本的 2022**：在 Windows 上安装，并带有工作负载“Desktop development with C++”“Game development with C++”和“.NET desktop development”。Visual Studio 2026 还需要单个组件“MSVC Build Tools v14.50 for x64/x86”：它的工作负载附带的是最新的编译器，而 Unreal Engine 5.9 面向 14.50，并拒绝 14.51。免费的 Community 版就够用。插件查找带有 C++ 编译器的 Visual Studio；缺少其他部分的构建会失败，并写明需要添加什么。
 
 用户选择 Unreal 后，插件每隔 `checkIntervalMs` 查找这两样东西，随后为该引擎的构建把自己的插件编译到 `<dataRoot>/plugin/<build>-<hash>/`，在 Apple M5 Max 上约 20 秒；如果 Xcode 缺少 Apple 的 Metal 编译器，会先下载它。Unreal Engine 或 WASD Engine 的插件更新后会重新编译。每次编译会先删除该文件夹旁边一天内没有任何 Host 使用过的内容，例如为早先的引擎编译的插件；每次运行都会把所用的插件标记为已使用，因此另一个 Host 正在运行的插件会保留，它仍在其中编译的文件夹也会保留。除了 Unreal 自己的工具写入的文件之外，引擎的文件夹没有任何改变，项目中也没有任何内容引用 WASD Engine。
@@ -83,7 +83,7 @@ Unreal 在搭载 Apple 芯片且运行 macOS 14 或更高版本的 Mac，以及�
 | 状态 | 含义 | [引擎的卡片](../game-engines/README.zh.md#what-a-state-shows) |
 |---|---|---|
 | `unsupported` | 既不是搭载 Apple 芯片且运行 macOS 14 或更高版本的 Mac，也不是采用 Intel 或 AMD 处理器的 Windows 电脑 | `unsupported` |
-| `missing`，需要 `engine`、`xcode` 或 `visualStudio` | 用户还没有安装它 | `missing`，并写明需要什么 |
+| `missing`，需要 `engine`、`xcode` 或 `visualStudio` | 用户还没有安装它，或还没有选定不在 `/Applications/Xcode.app` 的 Xcode | `missing`，并写明需要什么 |
 | `installing`，阶段 `external` | Epic Games Launcher 正在安装引擎 | `installing` |
 | `uncompiled` | 两者都已就绪，但插件还没有为这个构建编译 | `missing` |
 | `installing`，阶段 `preparing` | 正在编译插件 | `installing` |
@@ -91,7 +91,7 @@ Unreal 在搭载 Apple 芯片且运行 macOS 14 或更高版本的 Mac，以及�
 | `downloadable` | 用户在本次运行的应用中接受了许可条款，或者更早接受过、而构建版本只缺 WASD Engine 的插件；下载即将开始 | `missing` |
 | `installing`，阶段 `downloading` 或 `extracting` | 正在下载构建版本（带有已收到的字节数）或解压它 | `installing`，并带有进度 |
 | `ready` | 游戏和编辑器可以启动 | `ready`，并带有引擎的版本；使用 WASD Engine 自己的构建版本时，还带有许可条款的链接和它是一个分支的说明 |
-| `failed` | 编译失败，消息引用编译器的错误；WASD Engine 的构建版本没有下载或解压成功；或者有什么使插件无法查找，例如磁盘已满 | `failed`，并带有**重试** |
+| `failed` | 编译失败，消息引用编译器的错误；WASD Engine 的构建版本没有下载或解压成功；或者有什么使插件无法查找，例如磁盘已满。如果构建版本的服务器上的文件不是锁定的文件，消息会说明更新 WASD Engine 后即可获得正确的文件，并且只有**重试**和**接受并安装**会再次下载它，agent 的调用不会 | `failed`，并带有**重试** |
 
 工具调用发现插件还没有编译时会先编译它；缺少引擎或编译器时调用失败，并说明用户必须安装什么。用户接受 Epic 的许可条款之前，调用失败，并说明只有用户能在“设置 › 通用”中接受它；构建版本下载期间，调用说明几分钟后再试。
 
@@ -113,6 +113,12 @@ Unreal 在搭载 Apple 芯片且运行 macOS 14 或更高版本的 Mac，以及�
 
 WASD Engine 自己的构建版本不编译任何东西。在 Unreal 启动之前，插件会拒绝带有 C++ 代码的项目，或开启了该构建版本所没有的插件的项目，并说明要改什么；`unreal_package` 还会拒绝构建版本的游戏程序所不含代码的插件。
 
+Unreal 会误读命令行上项目路径中的某些字符：在所有系统上是短破折号（–）；在 Mac 上还有 `$`、`"`，以及含有空格的路径中的 `=`；在 Windows 上则是不含普通空格的路径中的其他任何空白字符，例如日文文本中的全角空格。短破折号会使 Unreal 在启动时结束；遇到其他字符时，它会读成另一个路径，在那里找不到项目，它的编辑器就会打开用户上次打开的项目。因此，工具不会创建、打开或打包位于这种路径的项目，也不会把游戏打包到这种路径中；失败消息会指明该字符，让用户可以重命名文件夹。用户在新游戏的对话框中选择 Unreal Engine 时，对话框也会拒绝这种路径。
+
+`unreal_run` 打开的地图也在这条命令行上。它的名称可以使用任何语言，例如 `/Game/マップ/レベル1`。名称不能含有 Unreal 在所有包名中都拒绝的字符，也不能含有 Unreal 允许用于文件夹名称、却会在命令行上误读的字符：其他空白字符、`=`、`$` 和短破折号。名称也不能以 `Commandlet` 结尾，否则 Unreal 会运行这个名称的程序，而不是游戏。WASD Engine 自己的插件的路径同样在命令行上，它位于 `dataRoot` 之下：如果其中含有短破折号，或在 Mac 上含有 `$` 或 `"`，游戏和编辑器都不会启动，失败消息会请用户移动 WASD Engine 的数据文件夹；该文件夹是 `~/.wasdengine`，除非 `DSH_HOME` 指定了别处。
+
+Unreal 按正在运行的引擎的版本保存资产，此后更旧的引擎就无法再打开它。因此，当 `.uproject` 文件的 `EngineAssociation` 指明的版本比 WASD Engine 运行的版本更旧时，`unreal_edit` 和 `unreal_python` 会在编辑器启动之前拒绝，并要求 agent 询问用户是转换项目，还是在项目的副本上工作。用户同意后，带有 `convert: true` 的调用会把正在运行的版本写入项目文件，与 Epic 的项目浏览器中的 **Convert in-place** 相同，之后的调用不再需要 `convert`。运行、游玩和打包旧版本的项目，以及为它列出编辑器的工具，都不需要转换，因为它们都不会保存项目的资产。任何工具都不会启动更新版本的项目，因为正在运行的引擎无法打开它的资产。没有指明版本的项目（例如属于从源代码构建的引擎的项目）按原样使用。
+
 <a id="the-game"></a>
 ### 游戏
 
@@ -127,15 +133,18 @@ Mac 的桌面应用直接显示游戏自己的画面，无需复制。在 Window
 <a id="the-editor"></a>
 ### 无窗口编辑器
 
-`unreal_tools`、`unreal_edit` 和 `unreal_python` 为每个项目使用一个无窗口编辑器，它在 13 到 20 秒内启动，并为下一次调用保留。同一项目的调用依次等待，也会等待编辑器完成它为已取消的调用所做的工作。编辑器在 `editorIdleMs` 内没有调用时结束，也会由 `unreal_stop` 结束；已有 `maxEditors` 个编辑器运行（正在结束的编辑器在其进程消失前也计入）而另一个项目需要编辑器时，最久未用的一个会结束；如果它们都在工作，则调用失败。编辑器把读过的资产保留在内存中，保存时会覆盖磁盘上的资产，因此如果项目在它不知情时发生改变，下一次调用会在编译 C++ 代码后重新启动编辑器：项目文件、`Config/` 下的文件、资产或关卡自上次调用以来被更改、新增或删除（例如因为用户撤销了一个轮次，或在 Unreal Editor 中保存），或者 `Source/` 下的文件自其代码编译以来被更改、新增或删除。项目插件中的此类文件也算在内，而链接（例如放在别处的插件的链接）按其指向的内容计算。为此，每次调用在工作前后都会查看每个此类文件的大小和时间，在 Apple M5 Max 上查看 38,000 个资产每次约需三分之一秒。每次调用都会保存所有改变的资产和关卡，除非传入 `save: false`；结果写明保存了什么，以及什么不在磁盘上。
+`unreal_tools`、`unreal_edit` 和 `unreal_python` 为每个项目使用一个无窗口编辑器，它在 13 到 20 秒内启动，并为下一次调用保留。同一项目的调用依次等待，也会等待编辑器完成它为已取消的调用所做的工作。编辑器在 `editorIdleMs` 内没有调用时结束，也会由 `unreal_stop` 结束；已有 `maxEditors` 个编辑器运行（正在结束的编辑器在其进程消失前也计入）而另一个项目需要编辑器时，最久未用的一个会结束；如果它们都在工作，则调用失败。`unreal_stop` 要等编辑器的进程消失后才返回，编辑器已经在结束时也是如此，因此 Unreal Editor 或构建这时就可以使用该项目。编辑器把读过的资产保留在内存中，保存时会覆盖磁盘上的资产，因此如果项目在它不知情时发生改变，下一次调用会在编译 C++ 代码后重新启动编辑器：项目文件、`Config/` 下的文件、资产或关卡自上次调用以来被更改、新增或删除（例如因为用户撤销了一个轮次，或在 Unreal Editor 中保存），或者 `Source/` 下的文件自其代码编译以来被更改、新增或删除。项目插件中的此类文件也算在内，而链接（例如放在别处的插件的链接）按其指向的内容计算。为此，每次调用在工作前后都会查看每个此类文件的大小和时间，在 Apple M5 Max 上查看 38,000 个资产每次约需三分之一秒。每次调用都会保存所有改变的资产和关卡，除非传入 `save: false`；结果写明保存了什么，以及什么不在磁盘上。
 
 Windows 会锁定正在运行的程序的库，因此构建项目的 C++ 代码或打包的游戏之前，如果项目在无窗口编辑器不知情时发生了改变，会先结束该编辑器。
 
 用户可以同时在 Unreal Editor 中打开该项目；那个编辑器不会注意到它已打开的关卡发生的改变，并且两者写入相同的文件。在 Windows 上，这样的项目的 C++ 代码在用户于那里关闭项目之前无法编译，失败的构建会说明这一点。
 
+<a id="packaging"></a>
 ### 打包
 
 `unreal_package` 用 Unreal 自己的工具构建、烘焙和暂存项目，并把游戏放在项目文件夹旁边名为 `<project folder> builds` 的文件夹中，或调用指定的文件夹中。在 Mac 上，它是应用 `<Project>.app`。在 Windows 上，它是文件夹 `<Project>`，玩家需要整个文件夹：启动游戏的 `.exe`、游戏的文件，以及 Microsoft 为游戏所需的库提供的安装程序，缺少这些库时游戏会启动它。构建失败时，之前的游戏保持不变；在 Windows 上，之前打包的游戏仍在运行时也是如此，调用会说明这一点。新游戏只替换之前打包的游戏：如果它在某个文件夹中会取代项目本身或其他任何内容，调用会拒绝该文件夹。打包的游戏不含 WASD Engine 的任何内容。
+
+游戏在其位置旁边的隐藏文件夹（例如 `.package-1f3a9c`）中组装，新项目则在 `.new-project-1f3a9c` 这样的文件夹中组装。工作完成、失败或被取消时，插件会删除该文件夹；WASD Engine 关闭时也会删除它，并为此最多等待 `stopGraceMs` 的两倍。崩溃会把该文件夹留在那里，其中最多可能有数 GB 的内容。插件在制作下一个游戏或项目之前，不论放在哪里，都会先清理：如果崩溃使之前的游戏没有回到自己的位置，而那里现在没有其他内容，就把它放回去，然后删除其余内容。它通过 `<dataRoot>/work/` 中的记录找到这些文件夹，每条记录在其工作进行期间都被锁定，因此另一个 Host 中的工作不受影响，使用其他数据文件夹或在其他电脑上进行的所有工作也不受影响。每个这样的文件夹中都有一个 `.gitignore`，使它不进入项目的版本和用户的 Git 仓库。
 
 使用 WASD Engine 自己的构建版本时，打包用构建版本的游戏程序烘焙和暂存游戏，而不编译游戏程序，再由插件像 Xcode 那样组装应用：`Info.plist` 带有游戏的名称，以及项目的 `Config/DefaultEngine.ini` 中 `[/Script/MacTargetPlatform.XcodeProjectSettings]` 下的 `BundleIdentifier` 指定的标识符；程序是 `Contents/MacOS/<Project>`，暂存的文件位于 `Contents/UE` 下；应用带有不含身份的签名和 Epic 的沙盒授权。这样的游戏需要搭载 M2 或更新芯片、运行 macOS 15 的 Mac，因为 Epic 的模板面向着色器模型 6。
 
@@ -152,15 +161,15 @@ provider `unreal` 通过 [WASD Engine 的 MCP 服务器](../game-mcp/README.zh.m
 | 代码 | 何时出现 |
 |---|---|
 | `UNREAL_ARGUMENT` | 参数无法使用，例如在 WASD Engine 自己的构建版本上使用 C++，或 Epic 许可条款的版本不是当前版本 |
-| `UNREAL_UNAVAILABLE` | 缺少 Unreal Engine、Xcode 或 Visual Studio、用户没有为 WASD Engine 自己的构建版本接受 Epic 的许可条款、引擎正在安装、下载或不完整、WASD Engine 的插件没有编译成功，或这台电脑不能运行 Unreal |
-| `UNREAL_PROJECT` | 文件夹中没有项目、该文件夹不能放入新项目，或 WASD Engine 自己的构建版本不能运行或打包该项目 |
+| `UNREAL_UNAVAILABLE` | 缺少 Unreal Engine、Xcode 或 Visual Studio、没有选定不在 `/Applications/Xcode.app` 的 Xcode、用户没有为 WASD Engine 自己的构建版本接受 Epic 的许可条款、引擎正在安装、下载或不完整、WASD Engine 的插件没有编译成功或位于 Unreal 会误读的路径、这台电脑不能运行 Unreal，或插件已停止 |
+| `UNREAL_PROJECT` | 文件夹中没有项目、该文件夹不能放入新项目、Unreal 会误读其路径、项目属于更新版本的 Unreal Engine、用户还没有同意转换就要更改旧版本的项目，或 WASD Engine 自己的构建版本不能运行或打包该项目 |
 | `UNREAL_BUILD` | 项目的 C++ 代码没有编译成功（附带编译器的错误）、游戏没有打包成功，或它的应用没有签名成功 |
-| `UNREAL_EDITOR` | 无窗口编辑器没有启动、已经结束或拒绝了请求 |
+| `UNREAL_EDITOR` | 无窗口编辑器没有启动、打开了其他项目、已经结束或拒绝了请求 |
 | `UNREAL_NOT_RUNNING` | Session 没有正在运行的 Unreal 游戏，或游戏在启动时结束（附带其日志的末尾） |
 
 ### 进程可以访问的内容
 
-每个游戏和编辑器都通过回环端口，用各自的随机 token 连接到本插件，并在该连接结束时退出；30 秒后仍未出示 token 的连接会被结束。编辑器自己的 MCP 服务器会不经密码回应电脑上的任何程序，因此保持关闭；编辑器发送给 Epic Games 的使用统计，以及它在网络上对其他 Unreal 程序的查找，也保持关闭。构建工具只在这台电脑上编译，不请求其他电脑帮忙。Unreal 崩溃时，或 C++ 代码中的检查失败时（`ensure`），会向 Epic Games 发送报告，除非用户已在 Unreal Editor 的偏好设置 **Privacy > Bug Reports** 中关闭它：如果某个进程只为自己改变这一选择，它会重新启动与用户的编辑器共用的缓存服务器。Unreal 的输出及其工具的结果会发送给 Session 使用的模型；这方面参见 [Epic Games 的许可条款](#epics-license)。
+每个游戏和编辑器都通过回环端口，用各自的随机 token 连接到本插件，并在该连接结束时退出。没有出示 token 的连接，会在游戏或编辑器出示 token 时结束，或在其启动失败时结束。在此之前没有时限会结束它：编辑器只有在能够接受调用时才出示 token，对大型项目来说是在连接数分钟之后。每个编辑器最多有 8 个连接这样等待，因此其他程序无法让连接越积越多；如果来过更多连接而启动失败，失败消息会说明这一点。编辑器自己的 MCP 服务器会不经密码回应电脑上的任何程序，因此保持关闭；编辑器发送给 Epic Games 的使用统计，以及它在网络上对其他 Unreal 程序的查找，也保持关闭。构建工具只在这台电脑上编译，不请求其他电脑帮忙。Unreal 会把崩溃和 C++ 代码中失败的检查（`ensure`）报告给 Epic Games。WASD Engine 启动的游戏或编辑器在加载 WASD Engine 的插件之后不会报告这两者，而插件在项目自己的代码运行之前就已加载。其余会报告的部分遵循用户在 Unreal Editor 偏好设置 **Privacy > Bug Reports** 中的选择，在用户关闭之前，报告是开启的：为打包烘焙游戏的编辑器、会报告自身崩溃的缓存服务器，以及项目可以开启的卡死检测（`HangDuration`）。Unreal 的构建工具不报告任何内容，WASD Engine 自己的构建版本不含发送这类报告的程序。编辑器会自行联系 Epic Games 的在线服务，这是为了它的 Fab 插件，该插件的工具可以查找 Epic 商城中的资产并添加到项目中；游戏不会联系。每个游戏和编辑器都会在电脑的所有网络接口上监听 Unreal 自带的性能分析器 Unreal Trace 的命令，使用端口 1985，该端口被占用时则使用随机端口。没有选项可以关闭这一监听，带控制台和日志打包的游戏也会这样监听。Unreal 的输出及其工具的结果会发送给 Session 使用的模型；这方面参见 [Epic Games 的许可条款](#epics-license)。
 
 <a id="epics-license"></a>
 ### Epic Games 的许可条款
@@ -175,11 +184,11 @@ provider `unreal` 通过 [WASD Engine 的 MCP 服务器](../game-mcp/README.zh.m
 <details>
 <summary>实现细节——点击展开</summary>
 
-本包有两个部分。TypeScript 部分查找引擎、编译、启动进程并定义工具。C++ 部分位于 `plugin/`，是每个游戏和编辑器用 `-PLUGIN=` 加载的 Unreal 插件，因此没有项目列出它。它连接到命令行指定的端口，并使用 [Godot runner](../godot/README.zh.md#understand-the-implementation) 的 harness 协议第 3 版：先发送带 token 的 hello，之后每帧一条 JSON 消息。
+本包有两个部分。TypeScript 部分查找引擎、编译、启动进程并定义工具。C++ 部分位于 `plugin/`，是每个游戏和编辑器用 `-PLUGIN=` 加载的 Unreal 插件，因此没有项目列出它。它连接到命令行指定的端口，并使用 [Godot runner](../godot/README.zh.md#understand-the-implementation) 的 harness 协议第 3 版：先发送带 token 的 hello，之后每帧一条 JSON 消息。编辑器的 hello 还指明它打开的项目：C++ 部分发送项目文件的路径时用该路径，否则用项目的名称；如果编辑器打开的不是为其启动它的项目，TypeScript 部分会结束它。
 
-在游戏中，C++ 部分回应 `input`、`wait`、`step`、`pause`、`resume`、`screenshot`、`stream`、`pace`、`cancel`、`eval` 和 `quit`，并像 Godot runner 一样计算帧数、游戏时间和时限。在 Mac 上，它把游戏绘制到桌面应用的窗口无需复制即可显示的 surface 中，所用的 macOS layer 与 Godot 游戏相同；在 Windows 上，它绘制到自己的纹理中。对不显示 layer 的每个窗口，它发送从显卡读回并编码的帧。它通过 Unreal 的界面框架 Slate 按键并移动游戏自己的指针，因此从不读取或移动电脑的指针。在 Mac 上，Unreal 自己的平台应用程序仍会触及电脑的指针。Epic 的 CommonInput 把这个指针交给游戏后（每当玩家从手柄转向鼠标，它都会这样做），Unreal 会让它随游戏的指针移动，并把它限制在游戏中；CommonUI 或游戏隐藏它之后，每当游戏放开捕获的鼠标，Unreal 都会把它放回自己最后看到它的位置，即使另一个程序在前台也是如此。因此插件给 Slate 一个自己的平台应用程序，它把指针和捕获鼠标时的高精度鼠标模式留在游戏内，并把其他所有调用转交给 Unreal 的平台应用程序。在 Windows 上，它向系统请求全速运行和精确的计时器，因为 Windows 只向用户看得见或听得到的程序保证这些。`eval` 运行 Python，或像玩家输入那样运行控制台命令，因此也能用到作弊命令以及玩家的对象标记为 `Exec` 的函数。值中超过 2^53 的整数以其数字的字符串返回，非有限的数以 `null` 返回。在编辑器中，它回应 `tools`、`tool`、`eval` 和 `quit`：前两个转到 Unreal 的 toolset registry，即 Epic 自己的 agent 支持所用的工具列表。编辑器的 `eval` 在代码运行前后查看已打开关卡的每个 actor，并把代码改动了其 actor 的关卡标记为已更改；每次调用的保存会跳过这一步。`quit` 之后，进程在 20 秒内结束，退出卡住时也是如此。游戏和编辑器都不会在其他程序中打开网页或文件，例如 `DumpShaderStats` 的表格或 `DumpGPU` 的文件夹。
+在游戏中，C++ 部分回应 `input`、`wait`、`step`、`pause`、`resume`、`screenshot`、`stream`、`pace`、`cancel`、`eval` 和 `quit`，并像 Godot runner 一样计算帧数、游戏时间和时限。在 Mac 上，它把游戏绘制到桌面应用的窗口无需复制即可显示的 surface 中，所用的 macOS layer 与 Godot 游戏相同；在 Windows 上，它绘制到自己的纹理中。对不显示 layer 的每个窗口，它发送从显卡读回并编码的帧。它通过 Unreal 的界面框架 Slate 按键并移动游戏自己的指针，因此从不读取或移动电脑的指针。在 Mac 上，Unreal 自己的平台应用程序仍会触及电脑的指针。Epic 的 CommonInput 把这个指针交给游戏后（每当玩家从手柄转向鼠标，它都会这样做），Unreal 会让它随游戏的指针移动，并把它限制在游戏中；CommonUI 或游戏隐藏它之后，每当游戏放开捕获的鼠标，Unreal 都会把它放回自己最后看到它的位置，即使另一个程序在前台也是如此。因此插件给 Slate 一个自己的平台应用程序，它把指针和捕获鼠标时的高精度鼠标模式留在游戏内，并把其他所有调用转交给 Unreal 的平台应用程序。在 Windows 上，它向系统请求全速运行和精确的计时器，因为 Windows 只向用户看得见或听得到的程序保证这些。`eval` 运行 Python，或像玩家输入那样运行控制台命令，因此也能用到作弊命令以及玩家的对象标记为 `Exec` 的函数。值中超过 2^53 的整数以其数字的字符串返回，非有限的数以 `null` 返回。在编辑器中，它回应 `tools`、`tool`、`eval` 和 `quit`：前两个转到 Unreal 的 toolset registry，即 Epic 自己的 agent 支持所用的工具列表。编辑器的 `eval`，以及 Unreal 自己的、会运行调用方代码的工具（例如 `execute_python`），在代码运行前后查看已打开关卡的每个 actor，并把代码改动过的每个 actor 所在的文件标记为已更改，因为代码直接调用的 Unreal 函数不会通知编辑器。代码在此期间保存、加载或编译的内容从那时起重新计算，只被读取、加载或卸载的 actor 保持原样。任何保存都无法保留的更改会在日志中成为一条指明该 actor 的警告。每次调用的保存会跳过这一切。`quit` 之后，进程在 20 秒内结束，退出卡住时也是如此。游戏和编辑器都不会在其他程序中打开网页或文件，例如 `DumpShaderStats` 的表格或 `DumpGPU` 的文件夹。
 
-使用 WASD Engine 自己的构建版本时，每个进程的 `DEVELOPER_DIR` 都指向构建版本中替代 Xcode 的程序之一，见 [`BUILD.md`](../../../wasdengine/unreal/BUILD.md#the-build)。每个游戏和编辑器都以 `-AgentMode` 启动，它使 Unreal 不打开窗口、对话框、启动画面、Dock 图标或任务栏条目；还带有 `-stdout`，它把日志输出到 stdout。插件从中读取 C++ 部分无法发送的错误，例如带有原因和调用栈的崩溃，以及失败时引用的内容。C++ 部分的一个小模块在项目的代码之前加载，并选用 Unreal 为没有窗口的程序准备的错误设备：通常的错误设备在崩溃后会反复显示鼠标指针，直到它可见，而在 Mac 上，只要另一个程序隐藏着指针，这就永远不会结束；在 Windows 上，它还会把错误复制到剪贴板。Unreal 的构建工具启动的程序（例如为打包烘焙游戏的编辑器）通过环境变量继承该模式，因此也不显示对话框。工具和“游戏”标签页显示的日志包含蓝图的输出、`LogTemp`、项目自己的 C++ 代码声明的类别，以及引擎的错误和警告（包括 Python 的），但不含关于编辑器自身功能、加载耗时的警告，也不含关于声音设备采样率的警告：在 Mac 上每次启动都会报告无法读取它，而声音正常播放。C++ 代码中失败的检查是一条带有调用栈的记录。
+使用 WASD Engine 自己的构建版本时，每个进程的 `DEVELOPER_DIR` 都指向构建版本中替代 Xcode 的程序之一，见 [`BUILD.md`](../../../wasdengine/unreal/BUILD.md#the-build)。使用用户的引擎时，只有系统没有指向任何 Xcode，每个进程才会得到这个变量，它指向 `/Applications/Xcode.app` 的 `Developer` 文件夹：Unreal 的构建工具、游戏和编辑器，以及它们启动的着色器编译器，都向系统询问 Xcode 的文件夹，并优先采用该变量。每次启动都会重新询问系统，因为用户可能在 WASD Engine 运行期间选定另一个 Xcode。每个游戏和编辑器都以 `-AgentMode` 启动，它使 Unreal 不打开窗口、对话框、启动画面、Dock 图标或任务栏条目；还带有 `-stdout`，它把日志输出到 stdout。插件从中读取 C++ 部分无法发送的错误，例如带有原因和调用栈的崩溃，以及失败时引用的内容。C++ 部分的一个小模块在项目的代码之前加载，并选用 Unreal 为没有窗口的程序准备的错误设备：通常的错误设备在崩溃后会反复显示鼠标指针，直到它可见，而在 Mac 上，只要另一个程序隐藏着指针，这就永远不会结束；在 Windows 上，它还会把错误复制到剪贴板。这个模块还使崩溃不经过 Unreal 的崩溃报告程序，并且只在进程崩溃时才这样做：如果某个进程在启动时用选项决定这一点，它会重新启动与用户的编辑器共用的缓存服务器。Unreal 的构建工具启动的程序（例如为打包烘焙游戏的编辑器）通过环境变量继承该模式，因此也不显示对话框。工具和“游戏”标签页显示的日志包含蓝图的输出、`LogTemp`、项目自己的 C++ 代码声明的类别，以及引擎的错误和警告（包括 Python 的），但不含关于编辑器自身功能、加载耗时的警告，也不含关于声音设备采样率的警告：在 Mac 上每次启动都会报告无法读取它，而声音正常播放。C++ 代码中失败的检查是一条带有调用栈的记录。
 
 | 文件 | 作用 |
 |---|---|
@@ -190,8 +199,9 @@ provider `unreal` 通过 [WASD Engine 的 MCP 服务器](../game-mcp/README.zh.m
 | [`src/views.ts`](src/views.ts) | 引擎卡片和“游戏”标签页所显示的安装状态 |
 | [`src/engine.ts`](src/engine.ts) | 在 Epic Games Launcher 的记录中查找已安装的引擎 |
 | [`src/launch.ts`](src/launch.ts) | 游戏与编辑器的命令行 |
-| [`src/project.ts`](src/project.ts)、[`src/templates.ts`](src/templates.ts) | 查找与读取项目、改变的文件，以及用模板创建新项目 |
+| [`src/project.ts`](src/project.ts)、[`src/project-release.ts`](src/project-release.ts)、[`src/templates.ts`](src/templates.ts) | 查找与读取项目、改变的文件、项目所属的 Unreal Engine 版本，以及用模板创建新项目 |
 | [`src/build.ts`](src/build.ts)、[`src/build-tools.ts`](src/build-tools.ts)、[`src/command.ts`](src/command.ts) | 编译项目的 C++ 代码、打包，以及运行 Unreal 的构建工具 |
+| [`src/work-folders.ts`](src/work-folders.ts) | 组装游戏和新项目的隐藏文件夹，以及崩溃在其中留下的内容 |
 | [`src/editor.ts`](src/editor.ts)、[`src/connection.ts`](src/connection.ts)、[`src/toolsets.ts`](src/toolsets.ts) | 无窗口编辑器、它们的回环连接，以及对编辑器工具的搜索 |
 | [`src/game-tools.ts`](src/game-tools.ts)、[`src/play.ts`](src/play.ts)、[`src/input.ts`](src/input.ts)、[`src/game.ts`](src/game.ts) | 创建、运行和测试游戏的工具 |
 | [`src/editor-tools.ts`](src/editor-tools.ts) | 使用编辑器的工具，以及 `unreal_package` |
@@ -234,7 +244,7 @@ provider `unreal` 通过 [WASD Engine 的 MCP 服务器](../game-mcp/README.zh.m
 # Unreal Engine
 The unreal_* tools make, edit, run, and test Unreal Engine 5.9 games: a folder with a .uproject file. Everything runs on the user's computer without a window, and the game plays in the Game tab, where the user watches and plays it.
 1. Start a new game with unreal_project: pick the template closest to it. Its level, character, camera, and input work at once, so change them instead of making your own.
-2. Change levels, actors, Blueprints, materials, and UI with the editor: unreal_edit runs its own tools, which unreal_tools finds, and unreal_python runs Python with the unreal module, for loops and for what the tools lack. Both save what they changed. Never write .uasset or .umap files yourself: they are binary. Edit Config/*.ini and C++ files as text; the editor starts again with them by itself.
+2. Change levels, actors, Blueprints, materials, and UI with the editor: unreal_edit runs its own tools, which unreal_tools finds, and unreal_python runs Python with the unreal module, for loops and for what the tools lack. Both save what they changed. They change a project of an older Unreal Engine only with convert true, once the user agreed to convert it. Never write .uasset or .umap files yourself: they are binary. Edit Config/*.ini and C++ files as text; the editor starts again with them by itself.
 3. Bring in models, textures, and sounds you made or downloaded as .glb, .png, and .wav files, with unreal_python, whose code parameter shows how.
 4. Write the game's logic in Blueprints through unreal_edit. C++ needs an Unreal Engine that the user installed from Epic Games, with Xcode or Visual Studio, and unreal_project refuses cpp true without one: in a project made with cpp true, put classes under Source, and the next run or edit compiles them and reports the compiler's errors.
 5. Test with unreal_play: it restarts the game when files changed, then plays your steps with keys, mouse, and code, and shows the shots. Test a whole feature per call and fix every error it reports. unreal_run only starts the game.
@@ -244,7 +254,7 @@ Unreal games cannot yet be shared or released on WASD Engine, use its add-ons or
 
 #### Token 影响
 
-该段落约 1,900 个字符。
+该段落约 2,000 个字符。
 
 #### KV Cache 影响
 
@@ -254,11 +264,11 @@ Unreal games cannot yet be shared or released on WASD Engine, use its add-ons or
 
 #### 模型可见内容
 
-上面的九个 `unreal_*` 工具，每个都带有可选的 `project`。`unreal_play` 描述步骤中的事件（用 Unreal 的名称按键、移动鼠标、使用手柄摇杆或输入文字）以及 Python 和控制台步骤。`unreal_python` 给出导入文件的代码，两者都说明 Python 如何改变正在运行的游戏。连接的 agent 看到相同的工具，其中 `project` 是绝对路径，对 `unreal_project` 为必填，并多出 `session`。
+上面的九个 `unreal_*` 工具，每个都带有可选的 `project`。`unreal_play` 描述步骤中的事件（用 Unreal 的名称按键、移动鼠标、使用手柄摇杆或输入文字）以及 Python 和控制台步骤。`unreal_python` 给出导入文件的代码，两者都说明 Python 如何改变正在运行的游戏。`unreal_edit` 和 `unreal_python` 接受 `convert`，它只用于用户同意转换旧版本 Unreal Engine 的项目之后。连接的 agent 看到相同的工具，其中 `project` 是绝对路径，对 `unreal_project` 为必填，并多出 `session`。
 
 #### Token 影响
 
-这些声明约 11,400 个字符的 JSON，面向连接的 agent 时约 14,200 个；provider 的那一行和第一步中提到 `unreal_project` 的部分为 MCP 服务器的指令增加约 100 个字符，它的指南约 2,300 个字符，出现在 `plugin` 为 `unreal` 的 `search_game_tools` 结果中。
+这些声明约 11,800 个字符的 JSON，面向连接的 agent 时约 14,300 个；provider 的那一行和第一步中提到 `unreal_project` 的部分为 MCP 服务器的指令增加约 100 个字符，它的指南约 2,400 个字符，出现在 `plugin` 为 `unreal` 的 `search_game_tools` 结果中。
 
 #### KV Cache 影响
 
@@ -268,7 +278,7 @@ Unreal games cannot yet be shared or released on WASD Engine, use its add-ons or
 
 #### 模型可见内容
 
-结果用一行说明发生了什么，例如 `HillRun runs in Unreal Engine 5.9.0, map /Game/ThirdPerson/Lvl_ThirdPerson, at 1280x720, muted.`，随后是游戏或编辑器新的错误与警告，最多 12 条不同的，并写明每条记录了多少次。`unreal_play` 列出各步骤及其值和输出的行，`unreal_edit` 列出各次调用及其结果，两者都写明失败后有多少没有运行。某一步的等待因游戏暂停而用了实际时间，或到达时限而结束时，该步骤之下或 `unreal_run` 的结果中会有一行说明。改变项目的结果写明保存的资产和不在磁盘上的资产。游戏的图片是一张 JPEG，每边最多 1,568 像素，多次截图是其中的编号图块；编辑器工具返回的图片是 PNG 文件，一次 `unreal_edit` 最多 4 张，跨其各次调用编号。编译失败时引用编译器的错误，游戏或编辑器结束时引用其日志中最后的错误，或最后几行。
+结果用一行说明发生了什么，例如 `HillRun runs in Unreal Engine 5.9.0, map /Game/ThirdPerson/Lvl_ThirdPerson, at 1280x720, muted.`，随后是游戏或编辑器新的错误与警告，最多 12 条不同的，并写明每条记录了多少次。`unreal_play` 列出各步骤及其值和输出的行，`unreal_edit` 列出各次调用及其结果，两者都写明失败后有多少没有运行。某一步的等待因游戏暂停而用了实际时间，或到达时限而结束时，该步骤之下或 `unreal_run` 的结果中会有一行说明。改变项目的结果写明保存的资产和不在磁盘上的资产。游戏的图片是一张 JPEG，每边最多 1,568 像素，多次截图是其中的编号图块；编辑器工具返回的图片是 PNG 文件，一次 `unreal_edit` 最多 4 张，跨其各次调用编号。编译失败时引用编译器的错误，游戏或编辑器结束时引用其日志中最后的错误，或最后几行。会更改旧版本 Unreal Engine 的项目的调用会失败，并写明要问用户什么。
 
 #### Token 影响
 
@@ -289,8 +299,9 @@ Unreal games cannot yet be shared or released on WASD Engine, use its add-ons or
 - **WASD Engine 自己的构建版本尚未发布，只面向 Mac，只支持蓝图**：在发布之前 `ownBuildManifestUrl` 保持为空，而发布需要 Epic 的 Release Form，以及 [`BUILD.md`](../../../wasdengine/unreal/BUILD.md#release) 列出的问题的答案。Windows 电脑需要 Unreal Engine 和 Visual Studio；C++ 代码和该构建版本所没有的插件需要用户自己的引擎。
 - **构建版本未在 M1 和 macOS 14 上测试**：这样的 Mac 用着色器模型 5 和 Metal 源代码运行游戏，而测试只在运行 macOS 27 的 Apple M5 Max 上玩过游戏；它打包的游戏需要 M2 和 macOS 15。
 - **对 Epic 许可条款的接受只保存在这台电脑上**：WASD Engine 不在其他地方保留它的记录。
-- **Windows 防火墙可能就 Unreal 询问一次**：Unreal 会启动 `zenserver`，即电脑上所有 Unreal 程序共用的缓存，Windows 可能会询问用户是否允许网络上的其他电脑访问它。无论如何回答，游戏和编辑器都能工作，因为它们在同一台电脑上访问它。
+- **Windows 防火墙可能就 Unreal 询问**：Unreal 会启动 `zenserver`，即电脑上所有 Unreal 程序共用的缓存，Windows 可能会询问用户是否允许网络上的其他电脑访问它。对运行游戏和编辑器并监听 Unreal Trace 的 `UnrealEditor-Cmd.exe`，它也可能这样询问。无论如何回答，游戏和编辑器都能工作，因为它们在同一台电脑上访问该缓存。
 - **一个版本**：本插件使用 Unreal Engine 5.9。其他版本需要 `engineVersion` 和能与之编译的 C++ 部分；toolset registry 和 `-AgentMode` 是 5.9 新增的。
+- **转换项目后不能还原**：`convert: true` 只更改项目文件中的版本。资产会在调用更改并保存它们时逐个跟进：Unreal Engine 5.9 仍按原样打开其余资产，而旧版本的引擎无法打开任何已保存的资产。只有转换之前的项目副本，或其历史记录中更早的版本，仍能在旧版本中使用。对于没有指明版本的项目，WASD Engine 无法得知调用是否会转换它的资产，因此不会询问。
 - **不能使用 WASD Engine 的服务**：Unreal 游戏不能发布到探索页或分享，不能导出为 Web 或手机版本，不能使用 WASD Engine 的附加组件或多人游戏服务器，也不能为开发日志或预览录制。
 - **不能测量性能或声音**：`unreal_play` 可以运行 `stat` 控制台命令，但没有工具像 `godot_performance` 和 `godot_audio` 那样分析游戏或捕获它的声音。
 - **Mac 上的崩溃不指明项目的函数**：在崩溃的调用栈中，Mac 版 Unreal 为项目自身 C++ 代码的每个函数只打印一个空行，因此 agent 只能看到原因和引擎的函数。未通过的检查（`ensure`）的调用栈则两者都有。
@@ -340,6 +351,7 @@ WASD_UNREAL_RELEASE_DIR="$HOME/unreal-build/release" pnpm exec vitest run --conf
 - 主线程静止五分钟的游戏会被 Unreal 结束，而第一次启动会超过这个时间；`-HangTimeout` 把它提高到 `startTimeoutMs`。
 - 编辑器对 `tools` 的回应约 4 MB，因此连接在 hello 之后接受最大 64 MiB 的帧。
 - Unreal 会把同一帧内收到的同一手柄轴的值相加，因此 C++ 部分在处理完该帧的事件后，每帧只发送每个轴一次。
+- `.uproject` 或 `.uplugin` 文件一旦含有 ASCII 之外的字符（例如在说明中），Unreal 就会把它写成 UTF-16，因此 `files.ts` 按字节顺序标记读取文本文件，修改这些文件的代码则保留其编码和换行符。
 - 项目开启了引擎所没有的插件时，Unreal 在启动时会一直等待，因此插件在启动 WASD Engine 自己的构建版本之前读取项目的插件列表。
 - AutomationTool 把文件中写有 `"Modules"` 的项目（即使列表为空）当作带有 C++ 代码的项目，没有编译器时会在暂存阶段以退出代码 103 停止；新项目不带空列表。
 - 已安装的引擎打包开启了自己的插件的蓝图项目时，会经过一个临时的 C++ target，这需要编译器，但位于名为 `Templates` 的文件夹下的项目除外：`build.ts` 通过链接 `<work>/Templates/<Project>` 打包自己的构建版本的游戏。

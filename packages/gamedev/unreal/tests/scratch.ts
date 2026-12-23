@@ -14,16 +14,28 @@ export async function scratch(): Promise<string> {
   return folder
 }
 
+/** Files by their paths relative to a folder: the text of each, or its bytes. */
+export type Files = Readonly<Record<string, string | Uint8Array>>
+
 /**
  * Write files below a folder.
  * @param folder - absolute folder.
- * @param files - each file's text by its path relative to the folder.
+ * @param files - the files.
  */
-export async function writeFiles(folder: string, files: Readonly<Record<string, string>>): Promise<void> {
-  for (const [path, text] of Object.entries(files)) {
+export async function writeFiles(folder: string, files: Files): Promise<void> {
+  for (const [path, content] of Object.entries(files)) {
     await mkdir(dirname(join(folder, path)), { recursive: true })
-    await writeFile(join(folder, path), text)
+    await writeFile(join(folder, path), content)
   }
+}
+
+/**
+ * A text file as Unreal writes one that holds a character beyond ASCII.
+ * @param text - its text.
+ * @returns its bytes: UTF-16 after a byte order mark.
+ */
+export function utf16(text: string): Uint8Array {
+  return Buffer.from(`\uFEFF${text}`, 'utf16le')
 }
 
 /**

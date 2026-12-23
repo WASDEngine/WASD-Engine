@@ -191,6 +191,7 @@ export const zh = {
   'error.deviceName': '“{name}”是 Windows 为设备保留的名称。请换一个名称。',
   'error.gitName': '“{name}”是 Git 自己的文件夹的名称。请换一个名称。',
   'error.invalidDirectory': '请输入文件夹的完整路径。',
+  'error.unrealPath': 'Unreal Engine 无法打开文件夹路径中含有“{character}”的游戏。请换一个名称或位置。',
   'error.failed': '无法创建游戏项目：{message}',
   'notice.setupFailed': '已创建“{name}”，但部分设置失败：{message}',
 } satisfies Record<string, string>
@@ -221,6 +222,7 @@ export const en = {
   'error.deviceName': '“{name}” is a name that Windows keeps for a device. Choose another name.',
   'error.gitName': '“{name}” is the name of Git’s own folder. Choose another name.',
   'error.invalidDirectory': 'Enter the full path of a folder.',
+  'error.unrealPath': 'Unreal Engine can’t open a game whose folder path contains “{character}”. Choose another name or location.',
   'error.failed': 'Couldn’t create the game project: {message}',
   'notice.setupFailed': 'Created “{name}”, but part of its setup failed: {message}',
 } satisfies Record<GameProjectKey, string>
@@ -248,6 +250,7 @@ export const ja = {
   'error.deviceName': '「{name}」は Windows がデバイス用に予約している名前です。別の名前を選んでください。',
   'error.gitName': '「{name}」は Git 自身のフォルダーの名前です。別の名前を選んでください。',
   'error.invalidDirectory': 'フォルダーのフルパスを入力してください。',
+  'error.unrealPath': 'Unreal Engine は、フォルダーのパスに「{character}」を含むゲームを開けません。別の名前か場所を選んでください。',
   'error.failed': 'ゲームプロジェクトを作成できませんでした: {message}',
   'notice.setupFailed': '「{name}」を作成しましたが、設定の一部に失敗しました: {message}',
 } satisfies Record<GameProjectKey, string>
@@ -275,6 +278,7 @@ export const es = {
   'error.deviceName': '“{name}” es un nombre que Windows reserva para un dispositivo. Elige otro nombre.',
   'error.gitName': '“{name}” es el nombre de la carpeta propia de Git. Elige otro nombre.',
   'error.invalidDirectory': 'Escribe la ruta completa de una carpeta.',
+  'error.unrealPath': 'Unreal Engine no puede abrir un juego cuya ruta de carpeta contiene “{character}”. Elige otro nombre u otra ubicación.',
   'error.failed': 'No se pudo crear el proyecto de juego: {message}',
   'notice.setupFailed': 'Se creó “{name}”, pero parte de su configuración falló: {message}',
 } satisfies Record<GameProjectKey, string>
@@ -302,6 +306,7 @@ export const fr = {
   'error.deviceName': '« {name} » est un nom que Windows réserve à un périphérique. Choisissez un autre nom.',
   'error.gitName': '« {name} » est le nom du dossier propre à Git. Choisissez un autre nom.',
   'error.invalidDirectory': 'Saisissez le chemin complet d’un dossier.',
+  'error.unrealPath': 'Unreal Engine ne peut pas ouvrir un jeu dont le chemin de dossier contient « {character} ». Choisissez un autre nom ou un autre emplacement.',
   'error.failed': 'Impossible de créer le projet de jeu : {message}',
   'notice.setupFailed': '« {name} » a été créé, mais une partie de sa configuration a échoué : {message}',
 } satisfies Record<GameProjectKey, string>
@@ -329,6 +334,7 @@ export const de = {
   'error.deviceName': '„{name}“ ist ein Name, den Windows für ein Gerät reserviert. Wählen Sie einen anderen Namen.',
   'error.gitName': '„{name}“ ist der Name des Ordners, den Git selbst verwendet. Wählen Sie einen anderen Namen.',
   'error.invalidDirectory': 'Geben Sie den vollständigen Pfad eines Ordners ein.',
+  'error.unrealPath': 'Unreal Engine kann kein Spiel öffnen, dessen Ordnerpfad „{character}“ enthält. Wählen Sie einen anderen Namen oder Speicherort.',
   'error.failed': 'Das Spielprojekt konnte nicht erstellt werden: {message}',
   'notice.setupFailed': '„{name}“ wurde erstellt, aber ein Teil der Einrichtung ist fehlgeschlagen: {message}',
 } satisfies Record<GameProjectKey, string>
@@ -356,6 +362,7 @@ export const ru = {
   'error.deviceName': '«{name}» — имя, которое Windows резервирует для устройства. Выберите другое название.',
   'error.gitName': '«{name}» — имя собственной папки Git. Выберите другое название.',
   'error.invalidDirectory': 'Введите полный путь к папке.',
+  'error.unrealPath': 'Unreal Engine не может открыть игру, путь к папке которой содержит «{character}». Выберите другое название или расположение.',
   'error.failed': 'Не удалось создать игровой проект: {message}',
   'notice.setupFailed': '«{name}» создан, но часть настройки не удалась: {message}',
 } satisfies Record<GameProjectKey, string>
@@ -383,6 +390,7 @@ export const pt = {
   'error.deviceName': '“{name}” é um nome que o Windows reserva para um dispositivo. Escolha outro nome.',
   'error.gitName': '“{name}” é o nome da pasta do próprio Git. Escolha outro nome.',
   'error.invalidDirectory': 'Digite o caminho completo de uma pasta.',
+  'error.unrealPath': 'O Unreal Engine não consegue abrir um jogo cujo caminho da pasta contém “{character}”. Escolha outro nome ou local.',
   'error.failed': 'Não foi possível criar o projeto de jogo: {message}',
   'notice.setupFailed': '“{name}” foi criado, mas parte da configuração falhou: {message}',
 } satisfies Record<GameProjectKey, string>

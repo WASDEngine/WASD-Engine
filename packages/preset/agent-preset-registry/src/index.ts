@@ -265,8 +265,12 @@ export class AgentPresetRegistry extends TypertRemoteService {
         { agentPreset, available: [...this.definitions.keys()] }))
     }
     const { id, name, description, plugins } = record.config
+    // WASDEngine fork: a mounted preset runs without the rows that admission denied, and only this text tells its author.
+    const denied = record.generation?.mount.denied ?? []
+    const notes = denied.length === 0 ? ''
+      : `${['These rows are off, and the rest runs without them:', ...denied].join('\n').replace(/^/gmu, '# ')}\n`
     // The Loader's own dialect, so `!!js` conditions read as declared rather than as expression objects.
-    const content = stringifyEntryYaml(plugins, { lineWidth: -1 })
+    const content = notes + stringifyEntryYaml(plugins, { lineWidth: -1 })
     return Promise.resolve({
       agentPreset: id, content, ...(name === undefined ? {} : { name }), ...(description === undefined ? {} : { description }),
     })

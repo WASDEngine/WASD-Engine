@@ -74,7 +74,7 @@ import { DesktopBrowserGuests } from './browser-guests.ts'
 import { registerWasdengineGameLayers } from './wasdengine-game-layer.ts'
 import { guestLinkSource, registerWasdengineLinks, SYSTEM_LINK, WasdLinkInbox } from './wasdengine-links.ts'
 import { askPlayMicrophone, PLAY_STORAGE, PlayMicrophone, systemMicrophoneAccess } from './wasdengine-play-microphone.ts'
-import { framePermissions, guardFrameNavigations } from './wasdengine-frame-permissions.ts'
+import { framePermissions, guardFrameNavigations, isAppPageRequest } from './wasdengine-frame-permissions.ts'
 import { WASD_LINKS_IPC } from './wasdengine-links-names.ts'
 import { runWebCheckMode, webCheckCommand, webCheckRequest } from './wasdengine-web-check.ts'
 import { WasdengineUpdateDownloads } from './wasdengine-update-downloads.ts'
@@ -979,6 +979,8 @@ async function main(): Promise<void> {
       if (backend.host === undefined || hostUrl === undefined || hostCookie === undefined) {
         return Promise.resolve(new Response(null, { status: 503 }))
       }
+      // WASD Engine: only the app's own page reaches the Host, not a game in a frame of its Launch page tab.
+      if (!isAppPageRequest(request)) return Promise.resolve(new Response(null, { status: 403 }))
       return forwardWebRequest(request, hostUrl, hostCookie)
     }
     return Promise.resolve(new Response(null, { status: 404 }))

@@ -140,12 +140,14 @@ interface ReleaseOptions {
   readonly until?: Promise<unknown>
   /** Refuses the archive. */
   readonly refused?: boolean
+  /** Serves another archive than the manifest lists. */
+  readonly changed?: boolean
   /** The path whose answer does not go on: the archive arrives in part, and the export templates not at all. */
   readonly stalls?: '/runtime.tar.gz' | '/templates.tpz'
 }
 
 /** Serve a release of Godot's runtime for this computer, whose runner is the fake one, and nothing else. */
-async function release({ until: held, refused = false, stalls }: ReleaseOptions = {}) {
+async function release({ until: held, refused = false, changed = false, stalls }: ReleaseOptions = {}) {
   const files = await scratch('release')
   cleanups.push(() => files.cleanup())
   const path = join(files.root, 'runtime.tar.gz')
@@ -163,7 +165,7 @@ async function release({ until: held, refused = false, stalls }: ReleaseOptions 
     if (request.url === '/manifest.json') response.end(JSON.stringify(manifest))
     else if (request.url === stalls) {
       if (stalls === '/runtime.tar.gz') response.write(archive.subarray(0, 100))
-    } else if (request.url === '/runtime.tar.gz' && !refused) void Promise.resolve(held).then(() => { response.end(archive) })
+    } else if (request.url === '/runtime.tar.gz' && !refused) void Promise.resolve(held).then(() => { response.end(changed ? Buffer.concat([archive, archive]) : archive) })
     else response.writeHead(404).end()
   })
   server.listen(0, '127.0.0.1')
@@ -366,6 +368,24 @@ posix('a game while Godot is not there', () => {
     })
     expect(await c.godot.importProject(c.project, signal)).toBeUndefined()
     expect(requests.filter(request => request === '/manifest.json')).toHaveLength(2)
+  })
+
+  it('downloads a file that is not the expected one again only when the user asks, and says so to agents', async () => {
+    const { requests, config } = await release({ changed: true })
+    const c = await chosen(['godot'], config)
+    const reason = /^Godot could not be installed: .* The file on its server is not the one that this version of WASD Engine expects;/u
+    for (const _call of [1, 2]) {
+      await expect(c.godot.run(OWNER, {}, signal)).rejects.toMatchObject({
+        code: 'godot/runtime-unavailable', message: expect.stringMatching(reason) as string,
+      })
+    }
+    expect(await c.choice.godot?.install(signal)).toMatchObject({ id: 'godot', state: 'failed', wrongFile: true })
+    const downloads = (): number => requests.filter(request => request === '/runtime.tar.gz').length
+    expect(downloads()).toBe(1)
+    expect(await c.godot.installRuntime('libgodot', signal)).toMatchObject({ state: 'failed', wrongFile: true })
+    expect(downloads()).toBe(2)
+    expect(await c.choice.godot?.install(signal, true)).toMatchObject({ id: 'godot', state: 'failed', wrongFile: true })
+    expect(downloads()).toBe(3)
   })
 
   it('says that Godot is missing when its files are gone again right after the installation', async () => {

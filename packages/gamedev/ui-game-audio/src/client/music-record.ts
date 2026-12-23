@@ -1,5 +1,5 @@
 /**
- * The music record of a Godot project, as the ElevenLabs plugin (`@deepseek-ai/dsh-elevenlabs`) writes it when its
+ * The music record of a game project, as the ElevenLabs plugin (`@deepseek-ai/dsh-elevenlabs`) writes it when its
  * music tool saves a piece: `.wasdengine/music.json` in the project's folder, a JSON object whose `format` is 1 and whose
  * `pieces` name each piece's `path` in the project, `/`-separated, and the id of the `model` that composed it, earliest
  * first. Paths that differ only in case may have separate entries, as they do when a piece was saved again under
@@ -9,7 +9,7 @@
 import { childPath } from '@deepseek-ai/dsh-client-ui-game-assets/client/project-tab'
 import { ACE_MUSIC_MODEL } from './music-tool.ts'
 
-/** Path of the record in a Godot project's folder. */
+/** Path of the record in a game project's folder. */
 export const MUSIC_RECORD_PATH = '.wasdengine/music.json'
 
 /** Whether ACE Music composed each recorded piece, by the piece's workspace path in lowercase. */

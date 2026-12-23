@@ -6,6 +6,7 @@
  */
 import type { InstallationSteps } from '@deepseek-ai/dsh-game-tool-setup'
 import type { ArchivePin } from './download.ts'
+import { WrongArchiveError } from './errors.ts'
 import type { GameAddonManager } from './manager.ts'
 import type { GameAddon, GameAddonHost, GameAddonToolSetup } from './types.ts'
 
@@ -49,11 +50,12 @@ export function addonSetup(
       return archives.length === 0 ? 'ready' : 'missing'
     },
     bytes: () => missingBytes,
-    async install(progress, signal) {
+    async install(progress, signal, again) {
       const archives = await missing()
       const totalBytes = bytesOf(archives)
       let arrived = 0
       for (const archive of archives) {
+        if (again) manager.archives.askAgain(archive)
         const before = arrived
         await manager.archives.get(archive, signal, (receivedBytes) => { progress.downloading(before + receivedBytes, totalBytes) })
         arrived += archive.bytes
@@ -61,5 +63,6 @@ export function addonSetup(
       progress.installing()
       for (const addon of used()) await manager.fillStore(addon, signal)
     },
+    isWrongFile: error => error instanceof WrongArchiveError,
   }
 }

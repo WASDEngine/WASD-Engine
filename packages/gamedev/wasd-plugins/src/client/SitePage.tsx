@@ -1,17 +1,18 @@
 /**
  * A game's page on the WASD Engine site as the Launch page tab draws it: the site's navigation bar; the header with the
  * creator line, the title, the Private link label, the description, and Copy link; then, on the site's band, the player
- * with its picture and Play, the bar under it, the desktop downloads, the comments, and the releases. The layout follows
- * the site's at the tab's width: one column in a narrow tab, the player across the page with the comments and releases
- * side by side in a wide one. Play starts the game's Web build in the player as the site frames it, without dialogs, and
- * keeps the keyboard with the game as the site's player does; Play on a release starts that version, and Copy link
- * copies the page's link; the site's other controls are drawn without effect. Before the first release the page shows
- * the project's title on the gradient the site gives a game without a picture, and for a game WASD Engine took down, the
- * page the site shows in its place.
+ * with its picture and Play, the bar under it, ACE Music's credit for a game that credits ACE Music, the desktop
+ * downloads, the comments, and the releases. The layout follows the site's at the tab's width: one column in a narrow
+ * tab, the player across the page with the comments and releases side by side in a wide one. Play starts the game's Web
+ * build in the player as the site frames it, without dialogs, and keeps the keyboard with the game as the site's player
+ * does; Play on a release starts that version, and Copy link copies the page's link; the site's other controls are drawn
+ * without effect. Before the first release the page shows the project's title on the gradient the site gives a game
+ * without a picture, and for a game WASD Engine took down, the page the site shows in its place.
  */
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { IconDownloadOutlineRegular, IconFullscreenOutlineRegular, IconStopFillRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { WasdDesktopPlatform, WasdLaunchGame, WasdLaunchRelease } from '../types.ts'
+import { AceMusicLine } from './AceMusicLine.tsx'
 import { dateText, sizeText, type Translate } from './launch-view.ts'
 import type { WasdPluginsUiKey } from './locales.ts'
 import { PlatformLogo } from './PlatformLogo.tsx'
@@ -39,7 +40,8 @@ const SCROLL_KEYS: ReadonlySet<string> = new Set([' ', 'Spacebar', 'ArrowUp', 'A
 /**
  * The origin a game's frame keeps. As on the site, a game served from an origin of its own keeps that origin, which it
  * loads its files from and keeps its saves in; a game served from the app's own origin runs without it, so it cannot
- * reach the app.
+ * reach the app's page. The frame does not stop a game's requests to the app's API: the Host refuses them in a browser,
+ * and the shell does in the Desktop app, whose scheme every frame can address.
  * @param playUrl - the address of the game's Web build.
  * @returns the game's origin, or undefined when its frame runs without one.
  */
@@ -242,6 +244,7 @@ function GamePage({ content, plays, copyText, t }: {
           <div ref={area} className={css.playArea}>
             <Stage title={title} game={game} release={current} playing={playing} play={play} frame={frame} area={area} t={t} />
             <PlayerBar release={current} playing={playing} stop={stop} frame={frame} t={t} />
+            {game?.aceMusic === true && <AceMusicLine screen="launch" className={css.credit} linkClassName={css.creditLink} t={t} />}
             {game !== undefined && <Downloads game={game} t={t} />}
           </div>
           <Comments count={game === undefined ? 0 : game.comments} t={t} />

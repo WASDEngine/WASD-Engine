@@ -140,16 +140,19 @@ extends SceneTree
 ## included, and of the viewports below the root only the visible windows that the game window shows, such as dialogs
 ## and popups, which Godot embeds in it unless the project turns that off.
 ##
-## A `pace` request with a positive `maxFps` caps Engine.max_fps at that rate, or at the game's own cap when that is
-## lower, also one that the game sets while capped; `maxFps` 0 restores the game's own cap. The Host caps a game that nobody shows or uses and lifts the cap
-## before the requests it sends to a capped game. Godot applies no frame limit to a game with `--fixed-fps`, so while
-## the harness caps such a game, it sleeps at the start of each `_process` until the frame's share of the cap has
-## passed, as Godot's frame limiter does at the end of a frame; each frame still advances game time by one fixed step. A
-## boolean `present` says whether the game presents its frames to its window. Without presenting, the root viewport
-## leaves the screen and draws every frame into its texture, which screenshots and streamed frames read, and the frame
-## rate stays at most the screen's refresh rate, as presenting paces it. A game that no view shows then never waits for
-## the window server, which takes back the frames that a window presents late while other processes present frames. The
-## answer carries the resulting `maxFps` and `presenting`.
+## A `pace` request with a positive `maxFps` caps the frame rate there; `maxFps` 0 ends that. The Host caps a game that
+## nobody shows or uses and lifts the cap before the requests it sends to a capped game. The harness sleeps at the start
+## of each `_process` until the frame's share of the cap has passed, as Godot's frame limiter does at the end of a
+## frame. It never writes that cap to Engine.max_fps, where a game that saves its limit, lowers it, and later restores
+## it would pick the cap up as its own and keep it. Performance.TIME_PROCESS counts the sleep, up to two seconds after
+## the cap ended. A boolean `present` says whether the game presents its frames to its window. Without presenting, the
+## root viewport leaves the screen and draws every frame into its texture, which screenshots and streamed frames read,
+## and Engine.max_fps is at most the screen's refresh rate, as presenting paces it, or the game's own limit when that is
+## lower, also one that the game sets meanwhile; presenting restores the game's own. A game that no view shows then
+## never waits for the window server, which takes back the frames that a window presents late while other processes
+## present frames. Godot applies no limit to a game with `--fixed-fps`, so the harness holds such a game to that rate by
+## sleeping too; each frame still advances game time by one fixed step. The answer carries the resulting limit as
+## `maxFps`, 0 for none, and `presenting`.
 ##
 ## An `audio` request captures the mix of the Master bus, as players hear it, for `seconds` of audio: an
 ## AudioEffectCapture at the end of the bus's effects takes the mix, whose Master volume the answer's `masterVolumes`
@@ -586,11 +589,10 @@ var _engine_calls_safe := false
 var _audio: AudioCapture = null  # the running audio capture
 
 var _stream_fps := 0.0
-var _own_max_fps := -1  # the game's own Engine.max_fps while the harness caps the frame rate, -1 while it does not
-var _set_max_fps := -1  # the Engine.max_fps that the harness set last while it caps the frame rate
+var _own_max_fps := -1  # the game's own Engine.max_fps while the harness caps that, -1 while it does not
+var _set_max_fps := -1  # the Engine.max_fps that the harness set last while it caps that
 var _fixed_fps := 0  # the game's --fixed-fps, which --wasd-fixed-fps repeats; 0 for none
-# Tick microseconds at which the next frame of a capped game with a fixed frame rate may start; 0 while uncapped.
-var _frame_due := 0
+var _frame_due := 0  # tick microseconds at which the next frame may start while the harness holds frames back, else 0
 var _pace_cap := 0  # the Host's frame rate cap, 0 for none
 var _presenting := true  # whether the root viewport presents its frames to the window
 var _present_cap := 0  # the screen's refresh rate while the game does not present, 0 while it does
@@ -703,7 +705,7 @@ func _exit_cause() -> String:
 
 
 func _process(delta: float) -> bool:
-	# A limit that the game sets while the harness caps its frame rate is the game's own from then on.
+	# A limit that the game sets while the harness caps Engine.max_fps is the game's own from then on.
 	if _own_max_fps >= 0 and Engine.max_fps != _set_max_fps:
 		_apply_frame_cap()
 	var physics_end := Time.get_ticks_usec()
@@ -941,7 +943,7 @@ func _pace(id, message: Dictionary) -> void:
 	if present is bool and present != _presenting:
 		_set_presenting(present)
 	_apply_frame_cap()
-	_reply(id, {"maxFps": Engine.max_fps, "presenting": _presenting})
+	_reply(id, {"maxFps": _lower_limit(_pace_cap, Engine.max_fps), "presenting": _presenting})
 
 
 func _set_presenting(on: bool) -> void:
@@ -967,15 +969,19 @@ func _leave_screen() -> void:
 	RenderingServer.viewport_set_update_mode(viewport, RenderingServer.VIEWPORT_UPDATE_ALWAYS)
 
 
-## Holds a capped game that has a fixed frame rate, which Godot does not limit, to Engine.max_fps: waits until the
-## frame's share of the cap has passed since the previous frame's start. Like Godot's frame limiter, the next start is
-## due one share later, but never more than one share before or after now, so a slow frame neither delays the following
-## ones nor lets them hurry. Returns the tick microseconds after the wait.
+## Holds the game to the Host's cap, and one that has a fixed frame rate, which Godot does not limit, also to
+## Engine.max_fps while the harness caps that: waits until the frame's share of the cap has passed since the previous
+## frame's start. Like Godot's frame limiter, the next start is due one share later, but never more than one share before
+## or after now, so a slow frame neither delays the following ones nor lets them hurry. Returns the tick microseconds
+## after the wait.
 func _hold_frame_cap(now_usec: int) -> int:
-	if _fixed_fps <= 0 or _own_max_fps < 0 or Engine.max_fps <= 0:
+	var cap := _pace_cap
+	if _fixed_fps > 0 and _own_max_fps >= 0:
+		cap = _lower_limit(cap, Engine.max_fps)
+	if cap == 0:
 		_frame_due = 0
 		return now_usec
-	var share := int(USEC_PER_SECOND / Engine.max_fps)
+	var share := int(USEC_PER_SECOND / cap)
 	if _frame_due > now_usec:
 		OS.delay_usec(_frame_due - now_usec)
 		now_usec = Time.get_ticks_usec()
@@ -983,25 +989,26 @@ func _hold_frame_cap(now_usec: int) -> int:
 	return now_usec
 
 
-## Caps Engine.max_fps at the lowest of the Host's cap, the screen's refresh rate while the game does not present, and
-## the game's own cap, also one that the game set while the harness capped it; without a cap of the Host or the
-## harness, it restores the game's own.
+## Caps Engine.max_fps at the screen's refresh rate while the game does not present, or at the game's own limit when that
+## is lower, also one that the game set meanwhile; restores the game's own once it presents. A game that saved the
+## refresh rate as its limit, and restores it later, loses no frame that the screen would show.
 func _apply_frame_cap() -> void:
 	if _own_max_fps >= 0 and Engine.max_fps != _set_max_fps:
 		_own_max_fps = Engine.max_fps
-	var cap := 0
-	for limit in [_pace_cap, _present_cap]:
-		if limit > 0 and (cap == 0 or limit < cap):
-			cap = limit
-	if cap == 0:
+	if _present_cap == 0:
 		if _own_max_fps >= 0:
 			Engine.max_fps = _own_max_fps
 			_own_max_fps = -1
 		return
 	if _own_max_fps < 0:
 		_own_max_fps = Engine.max_fps
-	Engine.max_fps = cap if _own_max_fps == 0 else mini(cap, _own_max_fps)
+	Engine.max_fps = _lower_limit(_present_cap, _own_max_fps)
 	_set_max_fps = Engine.max_fps
+
+
+## Returns the lower of two frame rate limits, each 0 for none.
+func _lower_limit(one: int, other: int) -> int:
+	return mini(one, other) if one > 0 and other > 0 else maxi(one, other)
 
 
 ## Returns the real time in seconds at which a request's `timeoutMs` ends it, 0 when it has none, or -1 after

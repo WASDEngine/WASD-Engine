@@ -6,6 +6,7 @@ import { fakeInstallation, type FakeInstallation } from './fixtures.ts'
 
 const RETRIES = { initialMs: 1_000, maxMs: 3_000 }
 const FAILED = { state: 'failed', message: 'The connection broke.', receivedBytes: 4 } as const
+const WRONG_FILE = { state: 'failed', message: 'The file has 5 bytes instead of 10.', wrongFile: true, receivedBytes: 5 } as const
 
 /** A lane of tools by name, whose watchers wake it as the service's do. */
 function lane(installations: Readonly<Record<string, FakeInstallation>>) {
@@ -65,6 +66,19 @@ describe('one pass', () => {
     expect(failed.install).not.toHaveBeenCalled()
   })
 
+  it('goes on after a tool whose server has a wrong file, and tells of no failure that a later pass may mend', async () => {
+    vi.useFakeTimers()
+    const wrong = fakeInstallation(WRONG_FILE)
+    const missing = fakeInstallation()
+    const { lane: value } = lane({ wrong, missing })
+    const passed = value.pass(true)
+    await settle()
+    expect(missing.install).toHaveBeenCalledOnce()
+    void missing.end({ state: 'ready' })
+    expect(await passed).toBe(false)
+    expect(wrong.install).not.toHaveBeenCalled()
+  })
+
   it('joins an installation that runs, such as one that an agent\'s call started', async () => {
     vi.useFakeTimers()
     const running = fakeInstallation({ state: 'downloading', receivedBytes: 1 })
@@ -105,6 +119,25 @@ describe('a running lane', () => {
     void tool.end(FAILED)
     await vi.advanceTimersByTimeAsync(1_000)
     expect(tool.install).toHaveBeenCalledTimes(7)
+    stop()
+    await expect(run).rejects.toThrow('stopped')
+  })
+
+  it('downloads a wrong file once, and the tool again once something changed what it needs', async () => {
+    vi.useFakeTimers()
+    const tool = fakeInstallation()
+    const { lane: value, stop } = lane({ tool })
+    const run = value.run()
+    run.catch(() => undefined)
+    await settle()
+    expect(tool.install).toHaveBeenCalledOnce()
+    void tool.end(WRONG_FILE)
+    await vi.advanceTimersByTimeAsync(24 * 60 * 60_000)
+    expect(tool.install).toHaveBeenCalledOnce()
+    expect(vi.getTimerCount()).toBe(0)
+    tool.show({ state: 'missing' })
+    await settle()
+    expect(tool.install).toHaveBeenCalledTimes(2)
     stop()
     await expect(run).rejects.toThrow('stopped')
   })

@@ -1062,6 +1062,41 @@ describe.skipIf(git === undefined)('SyncEngine', { timeout: 30_000 }, () => {
     expect(laptop.sync.view(project)).toEqual({ state: 'error', error: 'refused' })
   })
 
+  it('backs a game up with its first sync after the connection is back, however long it was gone', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const laptop = await computer('Laptop', { warnings: [] })
+    const folder = await gameFolder('Space Frogs')
+    const project = await open(laptop, folder)
+    const start = Date.now()
+    const at = (minute: number): void => { vi.setSystemTime(start + minute * 60_000) }
+    expect(await laptop.sync.sync(project)).toEqual({ state: 'up-to-date' })
+    // An hour without a connection, with the app's passes every 2 minutes.
+    site.offline = true
+    for (let minute = 2; minute <= 60; minute += 2) {
+      at(minute)
+      await laptop.sync.passAll()
+    }
+    expect(laptop.sync.view(project)).toEqual({ state: 'error', error: 'offline' })
+    site.offline = false
+    at(61)
+    await turn(laptop, project, 'Make the frog jump', () => writeFile(join(folder, 'player.gd'), 'jump\n'))
+    expect(await laptop.sync.syncIfDue(project)).toEqual({ state: 'up-to-date' })
+    expect(site.projects.get(project.id)?.current).toBe((await project.store.latest())?.id)
+
+    // The wait of a game whose uploads storage refuses neither ends nor grows while the connection is gone.
+    site.refusesUploads = true
+    await turn(laptop, project, 'Make the frog swim', () => writeFile(join(folder, 'player.gd'), 'swim\n'))
+    const tried: number[] = []
+    for (let minute = 62; minute <= 90; minute += 2) {
+      at(minute)
+      site.offline = minute === 68 || minute === 70
+      const asked = packsAskedFor(project.id)
+      await laptop.sync.passAll()
+      if (packsAskedFor(project.id) > asked) tried.push(minute)
+    }
+    expect(tried).toEqual([62, 64, 72, 80])
+  })
+
   it('tells that a game whose backup the site asked to wait tries again later, not that it uploads, and tries it at once when the user asks', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     const laptop = await computer('Laptop')

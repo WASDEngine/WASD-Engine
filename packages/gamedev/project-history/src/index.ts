@@ -108,7 +108,8 @@ export interface Config {
   syncAfterTurnMs: number
   /**
    * Milliseconds a project whose syncs failed waits at most before the app syncs it again by itself: `syncIntervalMs`
-   * after the first failure in a row, and twice as long after each further one.
+   * after the first failure in a row, and twice as long after each further one. A sync that cannot reach the site or
+   * storage begins no wait.
    */
   syncRetryMaxMs: number
   /** Milliseconds one request to the WASD Engine site may take. */
@@ -135,11 +136,11 @@ export interface Config {
 }
 
 /**
- * What stays out of versions by default, besides the files that hold secrets and the folders that Unreal Engine fills,
- * which the store leaves out beside each `.uproject` and `.uplugin` file: Godot's caches and exports, WASD Engine's
- * build files, and system files. Of WASD Engine's folder, versions keep the project's identity, its link to a released
- * game, the record and settings of its add-ons, its credits, and the record of which model made each music file, which
- * credits the music.
+ * What stays out of versions by default, besides the files that hold secrets and what Unreal Engine writes beside each
+ * `.uproject` and `.uplugin` file, which the store leaves out: Godot's caches and exports, WASD Engine's build files,
+ * and system files. Of WASD Engine's folder, versions keep the project's identity, its link to a released game, the
+ * record and settings of its add-ons, its credits, and the record of which model made each music file, which credits the
+ * music.
  */
 const DEFAULT_EXCLUDES = [
   '/.godot/',

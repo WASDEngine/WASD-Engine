@@ -347,7 +347,8 @@ export async function prepareBpy(
   uv: string, options: BlenderServerOptions, host: BlenderSetupHost, signal: AbortSignal,
 ): Promise<{ python: string; installed: boolean }> {
   const target = bpyEnvironment(options, host.platform)
-  if (await host.isExecutable(target.python)) return { python: target.python, installed: false }
+  const works = async (): Promise<boolean> => await host.isExecutable(target.python)
+  if (await works()) return { python: target.python, installed: false }
   await host.makeDirectory(options.dataRoot)
   const partial = `${target.directory}.partial-${randomUUID()}`
   const commandOptions: CommandOptions = {
@@ -360,7 +361,8 @@ export async function prepareBpy(
       `create a Python ${options.pythonVersion} environment`)
     await runSetupStep(host, [uv, 'pip', 'install', '--no-progress', '--python', venvPython(partial, host.platform), `bpy==${options.bpyVersion}`],
       commandOptions, `install bpy ${options.bpyVersion}`)
-    await moveIntoPlace(host, partial, { directory: target.directory, program: target.python }, cause => installFailure(target.directory, 'bpy environment', cause))
+    await moveIntoPlace(host, partial, { directory: target.directory, program: target.python, works },
+      cause => installFailure(target.directory, 'bpy environment', cause))
   } finally {
     await removeLeftover(host, partial)
   }

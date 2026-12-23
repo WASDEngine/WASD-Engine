@@ -5,17 +5,19 @@
  * `GameApp` folder, which a Mac's own `codesign` signs.
  * @module @deepseek-ai/dsh-unreal/src/build
  */
-import { chmod, copyFile, cp, mkdir, mkdtemp, readFile, realpath, rename, symlink, writeFile } from 'node:fs/promises'
+import { chmod, copyFile, cp, mkdir, readFile, realpath, rename, symlink, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, sep } from 'node:path'
 import { buildToolFailure, runBuildTool, type BuildToolRun } from './build-tools.ts'
 import { buildFailure, runCommand, type CommandHost, type CommandResult } from './command.ts'
-import type { OwnBuild, UnrealEngine } from './engine.ts'
+import { engineRelease, type OwnBuild, type UnrealEngine } from './engine.ts'
 import { argumentError, UNREAL_ERROR, UnrealError } from './errors.ts'
-import { exists, isNodeErrno, listFolder, moveFolder, removeUnneeded } from './files.ts'
-import { checkCommandLineAliases, unrealEnv } from './launch.ts'
+import { exists, isNodeErrno, listFolder, moveFolder, readUnrealText, removeUnneeded } from './files.ts'
+import { checkCommandLineAliases, checkProjectPath, misreadCharacter, unrealEnv } from './launch.ts'
 import { checkOwnBuildProject, projectHasCode } from './own-project.ts'
 import type { UnrealPlatform } from './platform.ts'
+import { refuseNewerProject } from './project-release.ts'
 import type { UnrealProject } from './project.ts'
+import { PREVIOUS, type WorkFolders } from './work-folders.ts'
 
 /** What a build needs. */
 export interface BuildHost {
@@ -62,6 +64,24 @@ export async function compileProject(host: BuildHost, engine: UnrealEngine, proj
   })
 }
 
+/** Refuse a project that no Unreal process of this engine may start with. */
+async function checkProject(engine: UnrealEngine, project: UnrealProject): Promise<void> {
+  checkProjectPath(project.file, engine.platform.name)
+  await refuseNewerProject(project, engineRelease(engine))
+  await checkCommandLineAliases(project)
+}
+
+/**
+ * Refuse a project that neither an editor nor a game can start with, before anything of it is compiled or changed.
+ * @param engine - the engine.
+ * @param project - the project.
+ * @throws {UnrealError} `UNREAL_PROJECT` for what {@link prepareProject} refuses.
+ */
+export async function checkStart(engine: UnrealEngine, project: UnrealProject): Promise<void> {
+  await checkProject(engine, project)
+  if (engine.own !== undefined) await checkOwnBuildProject(engine, engine.own, project, 'edit')
+}
+
 /**
  * Get a project ready for an editor or a game: an installed engine compiles its C++ code, and WASD Engine's own build,
  * which compiles nothing, refuses what it cannot run before Unreal waits for it forever.
@@ -69,13 +89,13 @@ export async function compileProject(host: BuildHost, engine: UnrealEngine, proj
  * @param engine - the engine.
  * @param project - the project.
  * @param signal - cancellation; it ends the build.
- * @throws {UnrealError} `UNREAL_BUILD` with the compiler's errors, and `UNREAL_PROJECT` for what the own build lacks and
- *   for aliases of command-line options, which could open a window.
+ * @throws {UnrealError} `UNREAL_BUILD` with the compiler's errors, and `UNREAL_PROJECT` for a path that Unreal misreads,
+ *   for a project of a newer Unreal Engine, for what the own build lacks, and for aliases of command-line options, which
+ *   could open a window.
  */
 export async function prepareProject(host: BuildHost, engine: UnrealEngine, project: UnrealProject, signal: AbortSignal): Promise<void> {
-  await checkCommandLineAliases(project)
+  await checkStart(engine, project)
   if (engine.own === undefined) await compileProject(host, engine, project, signal)
-  else await checkOwnBuildProject(engine, engine.own, project, 'edit')
 }
 
 /** The settings of a project that name its app on a Mac. */
@@ -83,6 +103,12 @@ const MAC_APP_SECTION = '[/script/mactargetplatform.xcodeprojectsettings]'
 
 /** Deadline of signing a game's app, in milliseconds. */
 const SIGN_TIMEOUT_MS = 10 * 60_000
+
+/** What packaging a game needs. */
+export interface PackageHost extends BuildHost {
+  /** The folders in which games come together. */
+  readonly workFolders: WorkFolders
+}
 
 /** How a game is packaged. */
 export interface PackageOptions {
@@ -94,29 +120,30 @@ export interface PackageOptions {
 
 /**
  * Package a project's game: as an app on a Mac, and as a folder with a program on Windows.
- * @param host - the tools and the deadline.
+ * @param host - the tools, the deadline, and the work folders.
  * @param engine - the engine.
  * @param project - the project.
  * @param options - the configuration and the folder.
  * @param signal - cancellation; it ends the build.
  * @returns the absolute app or program that starts the game.
- * @throws {UnrealError} `UNREAL_ARGUMENT` for a folder where the game would replace the project or anything else than a
- *   packaged game, `UNREAL_BUILD` with the errors of the failed step, and `UNREAL_PROJECT` for what WASD Engine's own
- *   build cannot package and for aliases of command-line options, which could open a window.
+ * @throws {UnrealError} `UNREAL_ARGUMENT` for a folder whose path Unreal misreads and for one where the game would replace
+ *   the project or anything else than a packaged game, `UNREAL_BUILD` with the errors of the failed step, and
+ *   `UNREAL_PROJECT` for what WASD Engine's own build cannot package and for what {@link prepareProject} refuses of any
+ *   engine's projects.
  */
 export async function packageGame(
-  host: BuildHost, engine: UnrealEngine, project: UnrealProject, options: PackageOptions, signal: AbortSignal,
+  host: PackageHost, engine: UnrealEngine, project: UnrealProject, options: PackageOptions, signal: AbortSignal,
 ): Promise<string> {
   const { platform, own } = engine
   const alone = platform.gameProgram === '.app'
   const game = join(options.folder, alone ? `${project.name}.app` : project.name)
+  await checkProject(engine, project)
+  checkPackageFolder(engine, project, options.folder)
   await checkPlace(game, project, platform)
-  await checkCommandLineAliases(project)
   if (own !== undefined) await checkOwnBuildProject(engine, own, project, 'package')
   await mkdir(options.folder, { recursive: true })
   // The tool writes the game beside its place, so a failed build leaves an earlier game as it was.
-  const work = await mkdtemp(join(options.folder, '.package-'))
-  try {
+  return await host.workFolders.use('package', options.folder, signal, async (work, signal) => {
     const staged = join(work, 'out')
     const result = await build(host, engine, `Packaging ${project.name}`, {
       tool: 'AutomationTool',
@@ -141,11 +168,9 @@ export async function packageGame(
     // A build takes minutes to hours, in which something else may have come to the game's place.
     await checkPlace(game, project, platform)
     // The tool names an app after its configuration, such as Race-Mac-Shipping.app, and a folder after the system.
-    await replaceGame(alone ? program : dirname(program), game, `${work}-previous`)
+    await replaceGame(alone ? program : dirname(program), game, join(work, PREVIOUS))
     return alone ? game : join(game, basename(program))
-  } finally {
-    await removeUnneeded(work)
-  }
+  })
 }
 
 /**
@@ -182,7 +207,8 @@ async function bundleIdentifier(project: UnrealProject): Promise<string> {
   let section = ''
   let identifier: string | undefined
   let prefix = 'com.YourCompany'
-  for (const line of (await readFile(join(project.dir, 'Config', 'DefaultEngine.ini'), 'utf8').catch(() => '')).split(/\r?\n/u)) {
+  const settings = await readUnrealText(join(project.dir, 'Config', 'DefaultEngine.ini')).then(({ text }) => text, () => '')
+  for (const line of settings.split(/\r?\n/u)) {
     const text = line.trim()
     if (text.startsWith('[')) section = text.toLowerCase()
     else if (section === MAC_APP_SECTION) {
@@ -233,6 +259,16 @@ async function assembleApp(
 }
 
 /**
+ * Refuse a folder for the game whose path Unreal misreads. WASD Engine's own build cooks the project by its link in it. Of
+ * an installed engine only the program that packs the game's files takes the path, and an en dash alone ends that one.
+ */
+function checkPackageFolder({ own, platform }: UnrealEngine, project: UnrealProject, folder: string): void {
+  if (own === undefined && !folder.includes('\u2013')) return
+  const character = misreadCharacter(join(folder, project.name), platform.name)
+  if (character !== undefined) throw argumentError(`Unreal Engine cannot package a game into ${folder}: it misreads ${character} in the path. Pass another folder.`)
+}
+
+/**
  * Refuse a place for the game, which replaces what is there, that holds the project or anything else than a packaged
  * game. The system names a folder by one real path, whatever links and letter case lead to it.
  */
@@ -252,17 +288,20 @@ async function isPackagedGame(path: string, { gameProgram }: UnrealPlatform): Pr
   return await exists(join(path, 'Engine'), 'folder') && (await listFolder(path)).some(({ name }) => name.endsWith(gameProgram))
 }
 
-/** Put a new game into its place. An earlier game waits in `aside`, and is deleted only once the new one is there. */
-async function replaceGame(made: string, game: string, aside: string): Promise<void> {
+/** Put a new game into its place. An earlier game waits in the folder `previous`, and goes with the work folder around it. */
+async function replaceGame(made: string, game: string, previous: string): Promise<void> {
+  const aside = join(previous, basename(game))
   const replaces = await exists(game, 'folder')
-  if (replaces) await setAside(game, aside)
+  if (replaces) {
+    await mkdir(previous)
+    await setAside(game, aside)
+  }
   try {
     await moveFolder(made, game)
   } catch (error) {
     if (replaces) await putBack(aside, game, error)
     throw error
   }
-  await removeUnneeded(aside)
 }
 
 /** Move an earlier game back after `failure` kept the new one from its place. */
@@ -271,7 +310,7 @@ async function putBack(aside: string, game: string, failure: unknown): Promise<v
     await moveFolder(aside, game)
   } catch (_held) {
     // The first failure says what went wrong; a program holds a file of the earlier game, which stays where it is.
-    throw new UnrealError(`${(failure as Error).message}\nThe game packaged earlier is now in ${aside}.`, UNREAL_ERROR.build, { cause: failure })
+    throw new UnrealError(`${(failure as Error).message}\nThe game packaged earlier is now in ${aside}. The next packaging puts it back.`, UNREAL_ERROR.build, { cause: failure })
   }
 }
 

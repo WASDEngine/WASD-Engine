@@ -353,7 +353,7 @@ describe('GameMcpServer', () => {
     expect(updates).toHaveLength(count)
   }, TIMEOUT)
 
-  it('reports the connected agents\' tool calls through activity() while they run, and stops listening once the server stops', async () => {
+  it('reports the connected agents\' tool calls through activity() and callsRunning() while they run, and stops listening once the server stops', async () => {
     let finish = (): void => {}
     const finished = new Promise<void>((resolve) => { finish = resolve })
     const slow = defineTool({
@@ -373,6 +373,7 @@ describe('GameMcpServer', () => {
     expect(await listeners()).toEqual([])
     const { server, view, fiber } = await start()
     expect(await server.activity()).toEqual([{ source: 'connected-agents', busy: false }])
+    expect(server.callsRunning()).toBe(false)
     ctx.effect(() => server.provide({ ...alpha, tools: () => [{ name: 'alpha_slow', definition: slow }] }))
     const token = (await readFile(join(root, 'data', 'token'), 'utf8')).trim()
     const client = await connect(view.url as string, token)
@@ -381,8 +382,10 @@ describe('GameMcpServer', () => {
     await vi.waitFor(async () => {
       expect(await server.activity()).toEqual([{ source: 'connected-agents', busy: true, lastBusyAt: expect.any(Number) as number }])
     }, { timeout: TIMEOUT })
+    expect(server.callsRunning()).toBe(true)
     finish()
     expect(text(await call)).toBe('done')
+    expect(server.callsRunning()).toBe(false)
     const [entry] = await server.activity()
     expect(entry).toMatchObject({ source: 'connected-agents', busy: false })
     expect(entry?.lastBusyAt).toBeGreaterThanOrEqual(before)

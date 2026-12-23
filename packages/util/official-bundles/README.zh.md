@@ -34,6 +34,8 @@ kind: "package-library"
 
 `OPTIONAL_BUNDLES` 列出安装随附、供用户开启的组合包。每一项都必须是 `dsh` 应用的运行时依赖，并声明 `dsh.bundle.patch`、图标和 `./locale/*.json` 显示元信息，且不能被任何模板选中；[`verify-default-product-isolation`](../../../scripts/verify-default-product-isolation.ts) 检查这些规则。[插件管理器](../../boot/plugin-manager/README.zh.md#use-this-package)把这些组合包报告为 `optional`。`RETIRED_BUNDLES` 列出安装不再携带的组合包；app-boot 在加载 profile 时将它们从该 profile 的组合包列表中移除。WASD Engine 还在其中列出语音输入和朗读，安装仍携带这两个组合包，因此 app-boot 会在每个 profile 中关闭它们。
 
+WASD Engine 还列出早期版本随附、而安装不再携带的单个插件，因为用户自己编写的 preset 和 patch 仍会引用它们。`RENAMED_PLUGINS` 把插件早期的包映射到取代它、并读取同一行配置的包；`RETIRED_PLUGINS` 列出没有这种替代的插件。App-boot 把[这两个列表](../../boot/app-boot/README.zh.md#profiles)应用于包未安装的行。
+
 <a id="plugin-manager-lists"></a>
 ### 插件管理器列表
 
@@ -63,6 +65,7 @@ kind: "package-library"
 |---|---|
 | [`src/bundles.ts`](src/bundles.ts) | Profile 模板，以及默认、安装持有、已退役、可选、按需和连接器组合包列表 |
 | [`src/plugin-manager.ts`](src/plugin-manager.ts) | 受保护的插件包，以及 Web 插件页的隐藏、排序和实验性组合包列表 |
+| [`src/wasdengine-retired-plugins.ts`](src/wasdengine-retired-plugins.ts) | WASD Engine 早期版本中已改名或已退役的插件 |
 | [`src/catalog.generated.ts`](src/catalog.generated.ts) | 按需组合包和连接器组合包的生成离线元信息 |
 | [`src/index.ts`](src/index.ts) | 公开导出与目录条目类型 |
 

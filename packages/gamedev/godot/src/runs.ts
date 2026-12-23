@@ -18,6 +18,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session'
 import { GODOT_ERROR, GodotError } from './errors.ts'
 import { addIssues, countIssues, type ReportMark, type UnreportedIssues } from './logs.ts'
 import type { GodotRun } from './run.ts'
+import type { GodotRuntimeKind } from './types.ts'
 
 /** What a follow stream is woken for. */
 export type SessionChange = 'run' | 'logs' | 'end'
@@ -59,6 +60,8 @@ export const UNREPORTED: ReportMark = { seq: 0, errors: 0, warnings: 0 }
 
 /** The errors and warnings of a run that a start replaced, which no result reported. */
 export interface ReplacedRunIssues extends UnreportedIssues {
+  /** Which engine ran the game, whose tools report them. */
+  readonly runtimeKind: GodotRuntimeKind
   /** The run's project folder, in which `res://` paths resolve. */
   readonly projectDir: string
   /** When the run's game process started, in milliseconds since the epoch; undefined when it never started. */
@@ -263,15 +266,17 @@ export class GodotSession {
   }
 
   /**
-   * Take the errors and warnings that no result reported, for a report that gives them all, listed or counted: those of
-   * the replaced runs, and those of the current run after the report mark, which then moves past every entry of the
-   * current run.
+   * Take the errors and warnings that no result reported, for a report of the current run's engine that gives them all,
+   * listed or counted: those of the replaced runs of that engine, and those of the current run after the report mark,
+   * which then moves past every entry of the current run. Those of another engine's replaced runs stay for a report of
+   * that engine, once it runs the Session's game again.
    * @returns the replaced runs' errors and warnings, oldest run first, and the current run's, absent without a run.
    */
   takeUnreported(): { readonly replaced: readonly ReplacedRunIssues[]; readonly current?: UnreportedIssues } {
-    const replaced = this.replaced
-    this.replaced = []
-    if (this.run === undefined) return { replaced }
+    if (this.run === undefined) return { replaced: [] }
+    const { runtimeKind } = this.run
+    const replaced = this.replaced.filter(issues => issues.runtimeKind === runtimeKind)
+    this.replaced = this.replaced.filter(issues => issues.runtimeKind !== runtimeKind)
     const current = this.run.logs.unreported(this.reportMark)
     this.reportMark = this.run.logs.reported(this.reportMark)
     return { replaced, current }
@@ -291,7 +296,9 @@ export class GodotSession {
     const { entries, dropped } = previous.logs.unreported(this.reportMark)
     const kept = stoppedAt === undefined ? entries : entries.filter(entry => entry.seq <= stoppedAt || entry.source !== 'process')
     if (kept.length === 0 && dropped.errors === 0 && dropped.warnings === 0) return
-    this.replaced.push({ projectDir: previous.project.dir, spawnedAt: previous.spawnedAt, entries: kept, dropped })
+    this.replaced.push({
+      runtimeKind: previous.runtimeKind, projectDir: previous.project.dir, spawnedAt: previous.spawnedAt, entries: kept, dropped,
+    })
     let excess = this.replaced.reduce((sum, issues) => sum + issues.entries.length, 0) - capacity
     this.replaced = this.replaced.map((issues) => {
       const cut = Math.min(Math.max(excess, 0), issues.entries.length)

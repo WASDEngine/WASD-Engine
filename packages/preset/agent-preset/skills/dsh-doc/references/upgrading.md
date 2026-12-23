@@ -6,6 +6,23 @@ When the user asks what an upgrade affects, report the applicable guides and the
 
 ## Choose the guides
 
+WASD Engine contains DSH and numbers its own releases, so first find out which of the two a version number belongs to:
+
+- WASD Engine: the running version that `references/locate-docs.md` finds, which `engines.dsh` is checked against, and a version that a WASD Engine user names.
+- DSH: the `upgrade-guide/v<T>/` directories, the `@deepseek-ai/dsh*` packages of the npm registry, which a lockfile records, and the requirements of a plugin made for DSH itself.
+
+The steps below compare DSH versions. Replace a WASD Engine version with the DSH version that it contains:
+
+| WASD Engine | DSH |
+| --- | --- |
+| 0.1.0 to 0.1.1 | 0.2.2-rc.1 |
+| 0.1.2 to 0.2.6 | 0.2.2-rc.2 |
+| 1.0.0 | 0.2.3-alpha.3 |
+| 1.1.0 to 1.2.3 | 0.2.3-alpha.4 |
+| after 1.2.3 | 0.3.0-rc.4 |
+
+For the installation that this skill belongs to, the last row applies even if it reports an earlier version, as a source checkout does between releases. WASD Engine can also contain DSH changes made after the version in its row, so step 5 applies to it.
+
 1. Target version: the running installation's version from `references/locate-docs.md`, unless the user names another target.
 2. Starting version: an exact version from the user, the old installation, a lockfile, or the plugin's history. A manifest range such as `engines.dsh` or a `@deepseek-ai/dsh-*` dependency range only bounds the candidates; never report it as the starting version. Without an exact version, continue with the candidate directories and check each guide against the plugin's code and the target's APIs. Ask only when the migration order or data safety depends on the exact starting version.
 3. Affected surfaces: the packages the plugin imports or names in its patch, and the configuration fields, services, events, slots, commands, and stored data it uses.

@@ -6,11 +6,11 @@
  */
 import { createHash } from 'node:crypto'
 import { createReadStream, type Stats } from 'node:fs'
-import { open, readdir, rename, rm, stat } from 'node:fs/promises'
+import { open, readdir, rename, rm, stat, utimes } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fetchFailureText, type DownloadHost } from '@deepseek-ai/dsh-game-mcp/kit'
-import { GameAddonArchiveError } from './errors.ts'
+import { GameAddonArchiveError, WrongArchiveError } from './errors.ts'
 import type { GameAddonArchive } from './types.ts'
 
 /** Where a pinned archive is, and what it must be. */
@@ -25,8 +25,17 @@ const RETRY_MS = 1000
 /** Requests in a row without a new byte that end a download. */
 const FRUITLESS_REQUESTS = 2
 
-/** Longest time in which a running download writes nothing: it waits for an answer, or before a request, or reads its part. */
-const QUIET_MS = STALL_MS + 30_000
+/**
+ * Interval at which a running download marks its part, so that other processes leave the part alone. Its writes do not
+ * suffice: none come while it waits for the server, and Windows may show their time only once the file is closed.
+ */
+const PART_MARK_MS = 30_000
+
+/**
+ * Time without a mark after which a part counts as left. A running download takes less from one mark to the next: the
+ * interval, or as long as it reads the part, waits before another request, and renames the complete archive.
+ */
+const QUIET_MS = 5 * PART_MARK_MS
 
 /** The status of a server whose file ends before the requested rest. */
 const RANGE_NOT_SATISFIABLE = 416
@@ -54,7 +63,12 @@ class PassingFailure extends GameAddonArchiveError {
 }
 
 /** A part that cannot become the archive, so that the download has to start over. */
-class UnusablePart extends GameAddonArchiveError {}
+class UnusablePart extends GameAddonArchiveError {
+  /** @param failure - what the download fails with when it does not start over. */
+  constructor(readonly failure: GameAddonArchiveError) {
+    super(failure.message, failure.code)
+  }
+}
 
 /** Whether a failure says that nothing is at a path. */
 function isMissing(error: unknown): boolean {
@@ -76,8 +90,12 @@ export async function statOf(path: string): Promise<Stats | undefined> {
   }
 }
 
-/** The SHA-256 of a file, or undefined where none is. */
-async function digestOf(path: string): Promise<string | undefined> {
+/**
+ * The SHA-256 of a file.
+ * @param path - absolute path.
+ * @returns it in lowercase hex, or undefined where no file is.
+ */
+export async function digestOf(path: string): Promise<string | undefined> {
   const hash = createHash('sha256')
   try {
     for await (const chunk of createReadStream(path) as AsyncIterable<Buffer>) hash.update(chunk)
@@ -95,6 +113,17 @@ async function removePart(path: string): Promise<void> {
     await rm(path, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 })
   } catch (error) {
     // EBUSY or EPERM from a file that another program holds: what stays wastes space and breaks nothing.
+    void error
+  }
+}
+
+/** Mark a part as one that a running download goes on with: its time of change is now. */
+async function markPart(path: string): Promise<void> {
+  const now = new Date()
+  try {
+    await utimes(path, now, now)
+  } catch (error) {
+    // ENOENT before the first byte. Without the mark another process may take the part, and this download starts over.
     void error
   }
 }
@@ -119,8 +148,8 @@ interface LeftPart {
 }
 
 /**
- * The parts in a folder that other processes left: their process ended, or wrote nothing for longer than a running
- * download does, as when another program has its number by now.
+ * The parts in a folder that other processes left: their process ended, or did not mark them for {@link QUIET_MS}, as
+ * when another program has its number by now.
  */
 async function leftParts(folder: string): Promise<LeftPart[]> {
   const left: LeftPart[] = []
@@ -214,17 +243,34 @@ function placement(response: Response): { readonly first: number; readonly total
 }
 
 /**
- * Ask a server for an archive from one of its bytes on.
+ * Whether an answer calls itself a web page, which no archive is. A network that asks for a sign-in, or a proxy that
+ * holds a download back, answers with one in place of any file, until the user has signed in or the proxy lets the
+ * download through.
+ */
+function isWebPage({ headers }: Response): boolean {
+  return /^\s*(?:text\/html|application\/xhtml\+xml)\s*(?:;|$)/iu.test(headers.get('content-type') ?? '')
+}
+
+/** The failure of a server whose archive has another size than the pin. */
+function otherSize({ url, bytes }: ArchivePin, size: number): WrongArchiveError {
+  return new WrongArchiveError(`The archive from ${url} has ${size} bytes instead of ${bytes}.`)
+}
+
+/**
+ * Ask a server for an archive from one of its bytes on. An answer that cannot bring the archive is refused before any
+ * byte of it is read, so that the part keeps what it has: a web page ({@link isWebPage}), unless it states the archive's
+ * size, and a whole file that states another size.
  * @param host - HTTP client.
- * @param url - the archive's URL.
+ * @param archive - the catalog's pin.
  * @param from - the first byte that is missing.
  * @param signal - ends the request.
  * @returns the answer's bytes, the byte that they start with, which is 0 from a server that sends no parts of files,
- *   and the size of the server's file where the answer states it.
+ *   and whether the answer states the size of the server's file, which is then the pinned one.
  */
 async function requestFrom(
-  host: DownloadHost, url: string, from: number, signal: AbortSignal,
-): Promise<{ readonly body: AsyncIterable<Uint8Array>; readonly first: number; readonly total: number | undefined }> {
+  host: DownloadHost, archive: ArchivePin, from: number, signal: AbortSignal,
+): Promise<{ readonly body: AsyncIterable<Uint8Array>; readonly first: number; readonly sized: boolean }> {
+  const { url, bytes } = archive
   // The archive as it is, so that its length and parts count the bytes that arrive, which the HTTP client would decode.
   const headers = { 'user-agent': 'WASD Engine', 'accept-encoding': 'identity', ...from === 0 ? {} : { range: `bytes=${from}-` } }
   const response = await host.fetch(url, { headers, signal }).catch((error: unknown) => {
@@ -233,17 +279,24 @@ async function requestFrom(
   const { status, body } = response
   if (!response.ok || body === null) {
     const message = `Downloading the archive from ${url} failed with HTTP ${status}.`
-    if (status === RANGE_NOT_SATISFIABLE) throw new UnusablePart(message, 'GAME_ADDON_DOWNLOAD_FAILED')
     if (status >= 500 || BUSY_STATUSES.has(status)) throw new PassingFailure(message)
-    throw new GameAddonArchiveError(message, 'GAME_ADDON_DOWNLOAD_FAILED')
+    const failure = new GameAddonArchiveError(message, 'GAME_ADDON_DOWNLOAD_FAILED')
+    throw status === RANGE_NOT_SATISFIABLE ? new UnusablePart(failure) : failure
   }
   const { first, total } = placement(response)
+  if (isWebPage(response) && total !== bytes) {
+    throw new PassingFailure(`A web page arrived in place of the archive, such as the sign-in page of a network: ${url}`)
+  }
+  if (first === 0 && total !== undefined && total !== bytes) throw otherSize(archive, total)
   // Such bytes belong nowhere, which says nothing about those that the part has.
   if (Number.isNaN(first)) throw new PassingFailure(`Downloading the archive from ${url} failed: the server sent a part without saying where it starts.`)
   if (first !== 0 && first !== from) {
-    throw new UnusablePart(`Downloading the archive from ${url} failed: the server sent another part than the one after byte ${from}.`, 'GAME_ADDON_DOWNLOAD_FAILED')
+    throw new UnusablePart(new GameAddonArchiveError(
+      `Downloading the archive from ${url} failed: the server sent another part than the one after byte ${from}.`, 'GAME_ADDON_DOWNLOAD_FAILED',
+    ))
   }
-  return { body, first, total }
+  if (total !== undefined && total !== bytes) throw new UnusablePart(otherSize(archive, total))
+  return { body, first, sized: total !== undefined }
 }
 
 /** The bytes of an answer as they arrive. */
@@ -255,37 +308,48 @@ async function* arriving(url: string, body: AsyncIterable<Uint8Array>): AsyncGen
   }
 }
 
+/** The part of an archive that a download writes. */
+interface OwnPart {
+  readonly path: string
+  /** The bytes that it has from earlier answers; none once an answer begins at the first byte. */
+  kept: number
+  /** Where the last answer ended, when it sent the whole file from its first byte and did not state its size. */
+  ended: number | undefined
+}
+
 /**
  * Request once what a part lacks, and write it behind the bytes that the part has, or over them when the server sends
  * everything. An answer may end before the archive does, as one that the connection's close delimits or that a server
- * limits: its bytes stay, and the next request asks for the rest, unless the answer states that the server's file has
- * another size than the pin.
+ * limits: its bytes stay, and the next request asks for the rest.
  */
 async function requestRest(
-  host: DownloadHost, archive: ArchivePin, part: string, kept: number, signal: AbortSignal, received: (receivedBytes: number) => void,
+  host: DownloadHost, archive: ArchivePin, part: OwnPart, signal: AbortSignal, received: (receivedBytes: number) => void,
 ): Promise<void> {
   const { url, bytes } = archive
   const request = new AbortController()
   const timer = setTimeout(() => {
     request.abort(new PassingFailure(`Downloading the archive from ${url} stalled: nothing arrived for ${STALL_MS / 1000} s.`))
   }, STALL_MS)
+  const marks = setInterval(() => { void markPart(part.path) }, PART_MARK_MS)
   const ended = AbortSignal.any([signal, request.signal])
   try {
-    const { body, first, total } = await requestFrom(host, url, kept, ended)
-    const file = await open(part, first === 0 ? 'w' : 'a', 0o600)
+    const { body, first, sized } = await requestFrom(host, archive, part.kept, ended)
+    part.kept = first
+    const file = await open(part.path, first === 0 ? 'w' : 'a', 0o600)
     try {
       let size = first
       received(size)
       for await (const chunk of arriving(url, body)) {
         timer.refresh()
         size += chunk.byteLength
-        if (size > bytes) throw new UnusablePart(`The archive from ${url} is larger than the ${bytes} bytes it must have.`, 'GAME_ADDON_ARCHIVE_CORRUPT')
+        if (size > bytes) throw new UnusablePart(new WrongArchiveError(`The archive from ${url} is larger than the ${bytes} bytes it must have.`))
         await file.appendFile(chunk)
         received(size)
       }
-      if (size < bytes && total !== undefined && total !== bytes) {
-        throw new UnusablePart(`The archive from ${url} has ${size} bytes instead of ${bytes}.`, 'GAME_ADDON_ARCHIVE_CORRUPT')
-      }
+      const unsized = first === 0 && !sized && size > 0
+      // Connections do not end at the same byte again: the server's file does.
+      if (unsized && size === part.ended) throw new UnusablePart(otherSize(archive, size))
+      part.ended = unsized ? size : undefined
       if (size < bytes) throw new PassingFailure(`Downloading the archive from ${url} ended after ${size} of its ${bytes} bytes.`)
     } finally {
       await file.close()
@@ -298,22 +362,25 @@ async function requestRest(
     throw failure
   } finally {
     clearTimeout(timer)
+    clearInterval(marks)
   }
 }
 
 /**
  * Download an archive unless it is there. Requests that bring new bytes may be many; the download fails once two in a
- * row brought none, or when the server refuses, and what arrived stays for the next one. A part that several requests
- * brought and that turns out to be no part of the archive is deleted, and the download then starts over once.
- * Processes that download the same archive at the same time each write a part of their own; within a process, the caller
- * runs one download per archive.
+ * row brought none, or when the server refuses, and what arrived stays for the next one. A web page and a whole file that
+ * states another size are refused before anything of them is read, and leave alone what arrived earlier. A part that
+ * turns out to be no part of the archive is deleted, and the download then starts over once, unless one answer had
+ * brought all of it. Processes that download the same archive at the same time each write a part of their own; within a
+ * process, the caller runs one download per archive.
  * @param host - HTTP client, waits, and renames.
  * @param archive - the catalog's pin.
  * @param target - absolute path of the archive, in a folder that exists; only the complete, checked file takes it.
  * @param signal - cancellation, whose reason the call then rejects with.
  * @param received - told the bytes that the file has so far, those of earlier downloads included.
  * @returns once the archive is in its place.
- * @throws {GameAddonArchiveError} when a request fails or the archive's size or SHA-256 differs from the pin.
+ * @throws {WrongArchiveError} when the server's file has another size or SHA-256 than the pin.
+ * @throws {GameAddonArchiveError} when a request fails.
  */
 export async function downloadArchive(
   host: DownloadHost, archive: ArchivePin, target: string, signal: AbortSignal, received: (receivedBytes: number) => void,
@@ -323,29 +390,31 @@ export async function downloadArchive(
     received(bytes)
     return
   }
-  const part = `${target}.${process.pid}.part`
-  await takeOverPart(host, target, part, signal)
+  const part: OwnPart = { path: `${target}.${process.pid}.part`, kept: 0, ended: undefined }
+  await takeOverPart(host, target, part.path, signal)
   // The most bytes that the part had since the download last started from the first one.
   let furthest = 0
   let fruitless = 0
   let restarted = false
   for (;;) {
-    const kept = await sizeOf(part)
-    furthest = Math.max(furthest, kept)
+    // At once, since the part of an earlier download, or one that this one took over, has an old time.
+    await markPart(part.path)
+    part.kept = await sizeOf(part.path)
+    furthest = Math.max(furthest, part.kept)
     try {
-      if (kept < bytes) await requestRest(host, archive, part, kept, signal, received)
+      if (part.kept < bytes) await requestRest(host, archive, part, signal, received)
       else received(bytes)
-      if (await digestOf(part) !== sha256) throw new UnusablePart(`The archive from ${url} does not have the SHA-256 that it must have.`, 'GAME_ADDON_ARCHIVE_CORRUPT')
+      if (await digestOf(part.path) !== sha256) throw new UnusablePart(new WrongArchiveError(`The archive from ${url} does not have the SHA-256 that it must have.`))
       break
     } catch (error) {
       if (error instanceof PassingFailure) {
-        fruitless = await sizeOf(part) > furthest ? 0 : fruitless + 1
+        fruitless = await sizeOf(part.path) > furthest ? 0 : fruitless + 1
         if (fruitless === FRUITLESS_REQUESTS) throw error
         await host.wait(RETRY_MS, signal)
       } else if (error instanceof UnusablePart) {
-        await removePart(part)
+        await removePart(part.path)
         // What one answer brought whole will be the same again.
-        if (restarted || kept === 0) throw error
+        if (restarted || part.kept === 0) throw error.failure
         restarted = true
         furthest = 0
       } else {
@@ -353,5 +422,5 @@ export async function downloadArchive(
       }
     }
   }
-  await renameHeld(host, part, target, signal)
+  await renameHeld(host, part.path, target, signal)
 }

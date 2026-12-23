@@ -25,9 +25,9 @@ const PROJECT: Readonly<Record<string, readonly string[]>> = {
   node_modules: ['ignored.wav'],
 }
 
-function listing(path: string): RemoteResult<WorkspaceDirectoryListing> {
+function listing(path: string, folders = PROJECT): RemoteResult<WorkspaceDirectoryListing> {
   const key = path === '.' ? '' : path
-  const names = PROJECT[key]
+  const names = folders[key]
   if (names === undefined) return { ok: false, error: new RemoteError('workspace-file/not-found', 'gone', { path }) }
   const entries = names.map(name => name.endsWith('/') ? { name: name.slice(0, -1), type: 'directory' as const } : { name, type: 'file' as const, size: 10 })
   return { ok: true, value: { path: key, entries, truncated: false } }
@@ -47,6 +47,14 @@ describe('scanSounds', () => {
     expect(result.ok && result.value.sounds.map(sound => sound.path)).toEqual(['title.ogg', 'audio/theme.mp3', 'audio/sfx/coin.wav', 'audio/sfx/jump.wav', 'audio/voice/hello.wav'])
     expect(result.ok && result.value).toMatchObject({ truncated: false, unreadable: 0, projects: [''] })
     expect(list.mock.calls.map(call => call[0]).sort()).toEqual(['.', 'audio', 'audio/sfx', 'audio/voice'])
+  })
+
+  it('lists the folder of each Godot and Unreal Engine project once', async () => {
+    const folders = {
+      '': ['godot/', 'unreal/', 'notes/'], godot: ['project.godot'], unreal: ['Coded.uproject', 'CodedOld.uproject'], notes: ['uproject.txt'],
+    }
+    const result = await scanSounds(async path => listing(path, folders), { maxFolders: 100, maxSounds: 100 }, new AbortController().signal)
+    expect(result.ok && result.value.projects).toEqual(['godot', 'unreal'])
   })
 
   it('stops at the folder and sound caps, counts unreadable folders, and fails with the project folder', async () => {

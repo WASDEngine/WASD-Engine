@@ -74,6 +74,12 @@ export interface FakeUnrealConfig {
     readonly stdout?: string
     readonly exitBeforeHello?: number
     readonly neverReady?: boolean
+    /** Whether it says hello only at {@link FakeUnreal.sayHello}, as one that loads a large project for minutes. */
+    readonly helloWaits?: boolean
+    /** The project file that it opens in place of its own; '' for none. */
+    readonly opens?: string
+    /** Whether its hello names the project alone, without the project's file. */
+    readonly namesOnly?: boolean
     readonly ignoresQuit?: boolean
     /** Whether it goes on after the signal to end (SIGTERM), as a busy editor may, until {@link FakeUnreal.endEditors}. */
     readonly ignoresTerm?: boolean
@@ -86,7 +92,7 @@ export interface FakeUnrealConfig {
   }
 }
 
-/** What a stand-in recorded: a start, or a request to a game or an editor. */
+/** What a stand-in recorded: a start, a request to a game or an editor, or an editor that connected and waits to say hello. */
 export interface FakeRecord {
   readonly program?: string
   readonly args?: readonly string[]
@@ -95,6 +101,7 @@ export interface FakeRecord {
   readonly game?: string
   readonly editor?: string
   readonly request?: Readonly<Record<string, unknown>>
+  readonly connected?: boolean
 }
 
 /** The stand-ins of one spec. */
@@ -111,6 +118,8 @@ export interface FakeUnreal {
   readonly programs: () => Promise<readonly string[]>
   /** End the editors that ignore the signal to end. */
   readonly endEditors: () => Promise<void>
+  /** Let the editors that wait with it say hello. */
+  readonly sayHello: () => Promise<void>
 }
 
 async function writeProgram(path: string, folder: string): Promise<void> {
@@ -211,6 +220,7 @@ export async function installFakeUnreal(folder: string, config: FakeUnrealConfig
     records,
     programs: async () => (await records()).flatMap(({ program }) => program === undefined ? [] : [program]),
     endEditors: async () => { await writeFile(join(folder, 'fake.end'), '') },
+    sayHello: async () => { await writeFile(join(folder, 'fake.hello'), '') },
   }
 }
 

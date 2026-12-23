@@ -6,9 +6,10 @@
  * switch works as Settings' does: with a card on file auto recharge turns on at once, and without one the account
  * service's page that saves a card opens in the browser, and the card links that page and reads the account again each
  * time the app regains focus. After the switch turned auto recharge on, the card stays until the account has usage
- * again and says that the next message buys the credits, so the user sees that it worked and can still turn it off. It
- * shows to no account whose auto recharge was on already or charged as often as it may this month, and not in the
- * collapsed rail, which has no room for the price.
+ * again and says that the next message buys the credits, so the user sees that it worked and can still turn it off. A
+ * balance read that fails meanwhile hides the card only until the next one that works. It shows to no account whose auto
+ * recharge was on already or charged as often as it may this month, and not in the collapsed rail, which has no room for
+ * the price.
  */
 import { useCallback, useEffect, useId, useState } from 'react'
 import { Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -18,7 +19,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import type { AccountAutoRecharge, AccountAutoRechargeChange } from '@deepseek-ai/dsh-deepseek-account/types'
 import type { AccountSnapshot } from './AccountSection.tsx'
 import { dollars, useAutoRechargeChange } from './wasdengine-allowance.tsx'
-import { rechargeStateOf, usedUpAllowance } from './wasdengine-usage-tile.tsx'
+import { accountKnown, rechargeStateOf, usedUpAllowance } from './wasdengine-usage-tile.tsx'
 import css from './wasdengine-recharge-card.module.css'
 
 /** The account stream the card reads, and the account operations its switch uses. */
@@ -55,14 +56,15 @@ function usedUpRecharge(snapshot: AccountSnapshot): AccountAutoRecharge | undefi
  */
 export function WasdengineRechargeCard({ wide, useAccount, refreshAccount, setAutoRecharge, t }: WasdengineRechargeCardProps) {
   const recharge = useAccount(usedUpRecharge)
+  const known = useAccount(accountKnown)
   const state = rechargeStateOf(recharge)
   const titleId = useId()
   const textId = useId()
   // Whether the switch was pressed since the usage ran out, which keeps the card once auto recharge is on.
   const [pressed, setPressed] = useState(false)
-  const { requested, failed, cardUrl, change } = useAutoRechargeChange(state === 'offer', setAutoRecharge, refreshAccount)
+  const { requested, failed, cardUrl, change } = useAutoRechargeChange(known ? state === 'offer' : undefined, setAutoRecharge, refreshAccount)
   const usedUp = recharge !== undefined
-  useEffect(() => { if (!usedUp) setPressed(false) }, [usedUp])
+  useEffect(() => { if (known && !usedUp) setPressed(false) }, [known, usedUp])
   const press = useCallback((next: boolean): void => {
     setPressed(true)
     change(next)

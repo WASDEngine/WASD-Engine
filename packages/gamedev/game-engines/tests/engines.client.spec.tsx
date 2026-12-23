@@ -60,6 +60,10 @@ describe('an engine\'s status', () => {
     ['Version 4.8 installed', { id: 'godot', state: 'ready', version: '4.8' }],
     ['Could not be installed: No space left.', { id: 'godot', state: 'failed', message: 'No space left.' }],
     [
+      'Could not be installed: The file on its server is not the one that this version of WASD Engine expects. An update brings the right one.',
+      { id: 'godot', state: 'failed', message: 'The download has 5 bytes instead of 8.', wrongFile: true },
+    ],
+    [
       'WASD Engine installs its own build of Unreal Engine, a fork that it maintains independently of Epic Games. To install it, accept Epic\'s license, which also applies to your games.',
       { id: 'unreal', state: 'missing', needs: 'agreement', terms: TERMS },
     ],

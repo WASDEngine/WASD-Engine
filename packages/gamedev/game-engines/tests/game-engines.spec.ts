@@ -356,7 +356,7 @@ describe('the gameEngines Remote', () => {
     service.provide(unreal)
     const { signal } = new AbortController()
     expect(await service.installEngine('unreal', signal)).toEqual({ id: 'unreal', state: 'ready' })
-    expect(unreal.install).toHaveBeenCalledExactlyOnceWith(signal)
+    expect(unreal.install).toHaveBeenCalledExactlyOnceWith(signal, true)
     await expect(service.installEngine('godot', signal)).rejects.toMatchObject({
       code: 'gateway/bad-request', message: 'No plugin provides the game engine godot.',
     })

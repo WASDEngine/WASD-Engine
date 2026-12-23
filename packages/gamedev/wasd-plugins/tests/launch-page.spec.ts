@@ -34,6 +34,8 @@ interface SiteGame {
   readonly latest: number
   /** A status the site answers for the game instead of the game, such as 404 for a removed game. */
   readonly status?: number
+  /** What the site says the game was made with; a site that says nothing names no credits. */
+  readonly credits?: unknown
 }
 
 /** How a test's site answers changes. */
@@ -72,6 +74,7 @@ function site(games: readonly SiteGame[], options: SiteOptions = {}) {
     webp_url: options.otherSchemes === true ? 'ftp://files.test/preview.webp' : `https://files.test/${game.id}/preview.webp`,
     comment_count: 4,
     ...options.everyGamePublic === true ? {} : { visibility: game.visibility },
+    ...'credits' in game ? { credits: game.credits } : {},
   })
   const releaseJson = (version: number) => ({
     version,
@@ -219,6 +222,24 @@ describe('readLaunchPage', () => {
       },
     })
     expect(calls).toEqual([{ method: 'GET', path: '/api/v1/games/game-1', token: 'wasd_token' }])
+  })
+
+  it('names ACE Music only for a game whose credits do, and reads a game whose credits have another form', async () => {
+    const dir = await project()
+    await rememberGame(dir, ORIGIN, RECORD)
+    const answers = [
+      { models: [{ builtin: true }], tools: ['godot', 'ace-music'], addons: [] },
+      { models: [], tools: ['godot', 'elevenlabs'], addons: [] },
+      { models: [], tools: [{ id: 'ace-music' }], addons: [] },
+      { tools: 'ace-music' },
+      null,
+    ]
+    const named: unknown[] = []
+    for (const credits of answers) {
+      const view = await readLaunchPage(request(dir), site([siteGame({ credits })]).fetchUrl, signal)
+      named.push(view.state === 'published' ? view.game.aceMusic : view.state)
+    }
+    expect(named).toEqual([true, undefined, undefined, undefined, undefined])
   })
 
   it('keeps only web addresses of the site\'s pictures and Web builds', async () => {

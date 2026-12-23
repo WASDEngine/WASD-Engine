@@ -3,14 +3,14 @@
  * editor tools. WASD Engine's plugin comes from its data folder for the one process, so no project names it.
  * @module @deepseek-ai/dsh-unreal/src/launch
  */
-import { readFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import type { GameEngineLaunch } from '@deepseek-ai/dsh-godot'
 import type { UnrealEngine } from './engine.ts'
 import { argumentError, UNREAL_ERROR, UnrealError } from './errors.ts'
-import { isNodeErrno } from './files.ts'
+import { isNodeErrno, readUnrealText } from './files.ts'
 import type { ReadyUnreal } from './installation.ts'
 import { failureLines, parseErrors } from './log.ts'
+import type { UnrealPlatform } from './platform.ts'
 import { changedFiles, gameFiles, type FilesOnDisk, type UnrealProject } from './project.ts'
 
 /** The environment of every Unreal process. */
@@ -24,17 +24,19 @@ export const UNREAL_ENV: Readonly<Record<string, string | undefined>> = {
 }
 
 /**
- * The environment of the Unreal processes of an engine. WASD Engine's own build also names the answers to Unreal's
- * questions about Xcode: for the shaders that this computer runs, and for a cook always Metal libraries, which every
- * Mac that runs a packaged game takes.
+ * The environment of the Unreal processes of an engine. The user's engine also gets the `Developer` folder of the Xcode
+ * that it uses, where the system names another. WASD Engine's own build names the answers to Unreal's questions about
+ * Xcode instead: for the shaders that this computer runs, and for a cook always Metal libraries, which every Mac that
+ * runs a packaged game takes.
  * @param engine - the engine.
  * @param use - `run` for a game or an editor, `cook` for packaging.
  * @returns the changes to the Host's environment.
  */
 export function unrealEnv(engine: UnrealEngine, use: 'run' | 'cook'): Readonly<Record<string, string | undefined>> {
-  const { own } = engine
-  if (own === undefined) return UNREAL_ENV
-  return { ...UNREAL_ENV, DEVELOPER_DIR: own.developerDirs[use === 'run' && engine.platform.ownBuild?.shaders === 'Source' ? 'Source' : 'Libraries'] }
+  const { own, platform } = engine
+  const shaders = use === 'run' && platform.ownBuild?.shaders === 'Source' ? 'Source' : 'Libraries'
+  const DEVELOPER_DIR = own === undefined ? platform.developerTools.env.DEVELOPER_DIR : own.developerDirs[shaders]
+  return DEVELOPER_DIR === undefined ? UNREAL_ENV : { ...UNREAL_ENV, DEVELOPER_DIR }
 }
 
 /** Unreal's option for shader model 5 where WASD Engine's own build hands Metal source code to the graphics processor. */
@@ -44,9 +46,10 @@ function shaderArgs({ own, platform }: UnrealEngine): string[] {
 
 /**
  * Options that open a window: Unreal's log, its Live Coding console on Windows, the game's own picture outside agent
- * mode, and a commandlet in place of the game, for which Unreal shows its log when it finds none of that name.
+ * mode, and a commandlet in place of the game, for which Unreal shows its log when it finds none of that name. It takes
+ * any word that ends so for one, also after a `/`, and only a `-` before it makes an option of it.
  */
-const WINDOW_OPTION = /^(?:(?:--?|\/)(?:log|noagentmode|livecoding(?:=.*)?|run=.*)|[^-/].*commandlet)$/iu
+const WINDOW_OPTION = /^(?:(?:--?|\/)(?:log|noagentmode|livecoding(?:=.*)?|run=.*)|(?!-).*commandlet)$/iu
 
 /**
  * Options that run what a file holds, which no check sees: the console commands of `EXEC=`, and the options of
@@ -171,6 +174,77 @@ export function checkGameArgs(args: readonly string[]): void {
   }
 }
 
+/**
+ * The characters that Unreal misreads in a path on its command line, `spaced` in a path with an ordinary space, `plain` in
+ * one without, and `quoted` in one that is in quotation marks, as the value of an option can be. An en dash ends every
+ * program of Unreal's as it starts. On a Mac, Unreal reads each `$` as a quotation mark, and quotes an argument with a space
+ * from after its first `=`. On Windows it quotes the whole path, but only one with an ordinary space: any other white
+ * space, such as the wide space of Japanese text, ends the path.
+ */
+const MISREAD = {
+  Mac: { spaced: /[\u2013"$=]/u, plain: /[\u2013"$]/u, quoted: /[\u2013"$]/u },
+  Win64: { spaced: /\u2013/u, plain: /[\u2013\s]/u, quoted: /\u2013/u },
+} as const satisfies Record<UnrealPlatform['name'], object>
+
+/** The first misread character of a path in words, since an en dash looks like a hyphen and white space like nothing. */
+function nameMisread(path: string, misread: RegExp): string | undefined {
+  const [character] = misread.exec(path) ?? []
+  switch (character) {
+    case undefined: return undefined
+    case '\u2013': return 'an en dash (–)'
+    case '=': return '= together with a space'
+    case '"': case '$': return character
+    default: return `the white space U+${character.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}`
+  }
+}
+
+/**
+ * Find a character that Unreal misreads in a path on its command line. `wasdengine-game-project.ts` in
+ * `@deepseek-ai/dsh-api-workspace-controller` keeps a copy for the folder of a new game.
+ * @param path - absolute path.
+ * @param system - Unreal's name of the system.
+ * @returns the character in words; undefined for none.
+ */
+export function misreadCharacter(path: string, system: UnrealPlatform['name']): string | undefined {
+  return nameMisread(path, MISREAD[system][path.includes(' ') ? 'spaced' : 'plain'])
+}
+
+/**
+ * Refuse a project whose path Unreal misreads on its command line: its editor would open the user's last project instead,
+ * and its other programs end without saying why.
+ * @param file - the absolute project file.
+ * @param system - Unreal's name of the system.
+ * @throws {UnrealError} `UNREAL_PROJECT` that names the character.
+ */
+export function checkProjectPath(file: string, system: UnrealPlatform['name']): void {
+  const character = misreadCharacter(file, system)
+  if (character === undefined) return
+  throw new UnrealError(`Unreal Engine cannot open ${file}: it misreads ${character} in a project's path. Ask the user to rename the folder or file that has it, `
+    + 'or use a folder whose path has none.', UNREAL_ERROR.project)
+}
+
+/**
+ * Unreal's option that loads WASD Engine's plugin. Unreal itself puts a path with an ordinary space in quotation marks.
+ * In one without them, it ends the path at a comma or a closing parenthesis, and on Windows takes what follows other
+ * white space for the map to open.
+ */
+function pluginArg(plugin: string): string {
+  return !plugin.includes(' ') && /[\s,)]/u.test(plugin) ? `-PLUGIN="${plugin}"` : `-PLUGIN=${plugin}`
+}
+
+/**
+ * Refuse a start for which Unreal misreads the path of WASD Engine's plugin on its command line: a game or an editor
+ * without the plugin never answers. The plugin lies in WASD Engine's data folder, which `DSH_HOME` moves.
+ * @param ready - the engine and the compiled plugin.
+ * @throws {UnrealError} `UNREAL_UNAVAILABLE` that names the plugin's folder and the character.
+ */
+export function checkPluginPath(ready: ReadyUnreal): void {
+  const character = nameMisread(ready.plugin, MISREAD[ready.engine.platform.name].quoted)
+  if (character === undefined) return
+  throw new UnrealError(`Unreal Engine cannot load WASD Engine's plugin from ${dirname(ready.plugin)}: it misreads ${character} in that path. Ask the user to `
+    + 'quit WASD Engine, move its data folder, which holds the plugin, to a path without it, and set the environment variable DSH_HOME to the new path.', UNREAL_ERROR.unavailable)
+}
+
 /** The section of `Config/CommandLineAliases.ini` whose entries Unreal puts in the place of options as it starts. */
 const ALIASES_SECTION = '[commandlinealiases]'
 
@@ -184,13 +258,13 @@ const ALIASES_SECTION = '[commandlinealiases]'
 export async function checkCommandLineAliases(project: UnrealProject): Promise<void> {
   let text: string
   try {
-    text = await readFile(join(project.dir, 'Config', 'CommandLineAliases.ini'), 'utf8')
+    text = (await readUnrealText(join(project.dir, 'Config', 'CommandLineAliases.ini'))).text
   } catch (error) {
     if (isNodeErrno(error, 'ENOENT', 'ENOTDIR')) return
     throw error
   }
   let section = ''
-  for (const line of text.replace(/^\uFEFF/u, '').split(/\r?\n/u).map(part => part.trim())) {
+  for (const line of text.split(/[\r\n]/u).map(part => part.trim())) {
     if (line.startsWith('[')) section = line.toLowerCase()
     else if (section === ALIASES_SECTION && line !== '' && !line.startsWith(';')) {
       throw new UnrealError(`${project.name}'s Config/CommandLineAliases.ini names aliases of command-line options, which Unreal puts in the place of the `
@@ -230,7 +304,7 @@ export interface GameStart extends UnrealStart {
 /** The options of both the game and the editor. */
 function sharedArgs(start: UnrealStart, port: number, token: string): string[] {
   return [
-    `-PLUGIN=${start.ready.plugin}`, `-WasdPort=${port}`, `-WasdToken=${token}`, ...shaderArgs(start.ready.engine),
+    pluginArg(start.ready.plugin), `-WasdPort=${port}`, `-WasdToken=${token}`, ...shaderArgs(start.ready.engine),
     // No window, no splash screen, no dialog, also after a crash, and the whole log on stdout, as text.
     '-AgentMode', '-unattended', '-stdout', '-AgentModeTextStdOut', '-NoTraceServer',
     // The editor's own server for AI agents answers anyone on this computer, and its statistics go to Epic Games.
@@ -283,6 +357,8 @@ export function editorArgv(start: UnrealStart, port: number, token: string): str
     '-ini:EditorSettings:[/Script/WorldPartitionEditor.WorldPartitionEditorSettings]:bEnableLoadingInEditor=False',
     // The editor would look for other Unreal programs on the network, about which Windows' firewall asks the user.
     '-UDPMESSAGING_TRANSPORT_ENABLE=False',
+    // Without a window the editor's home screen has no use, but it asks www.google.com every 30 seconds whether the computer is online.
+    '-ini:Engine:[ConsoleVariables]:HomeScreen.EnableHomeScreen=0',
     ...sharedArgs(start, port, token),
   ]
 }
@@ -293,10 +369,12 @@ export function editorArgv(start: UnrealStart, port: number, token: string): str
  * @param prepare - compiles the project's code, and returns the project's files as they were just before; its failure
  *   says why the game cannot start.
  * @returns the launch.
- * @throws {UnrealError} `UNREAL_ARGUMENT` for an argument that opens a window.
+ * @throws {UnrealError} `UNREAL_ARGUMENT` for an argument that opens a window, and `UNREAL_UNAVAILABLE` where Unreal
+ *   misreads the path of WASD Engine's plugin.
  */
 export function gameLaunch(start: GameStart, prepare: (signal: AbortSignal) => Promise<FilesOnDisk>): GameEngineLaunch {
   checkGameArgs(start.args)
+  checkPluginPath(start.ready)
   let files: FilesOnDisk | undefined
   return {
     kind: 'unreal',

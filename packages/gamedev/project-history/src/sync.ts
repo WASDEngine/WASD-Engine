@@ -244,7 +244,7 @@ export class SyncEngine {
   private readonly downloads = new Map<string, Promise<string>>()
   /** For each project, by id, the failure the log named last, which it names again only after a pass ended well. */
   private readonly logged = new Map<string, string>()
-  /** For each project whose last pass failed, by id, the wait before the app's own passes try it again. */
+  /** For each project whose passes fail, by id, the wait before the app's own passes try it again. */
   private readonly retries = new Map<string, Retry>()
 
   /** @param options - what the engine needs. */
@@ -691,8 +691,8 @@ export class SyncEngine {
   }
 
   /**
-   * Whether the app's own passes may try a project now: its last pass did not fail, the wait after its failures is
-   * over, or the account signed in again since the last of them.
+   * Whether the app's own passes may try a project now: it does not wait after a failure, that wait is over, or the
+   * account signed in again since the failure.
    * @param project - the project.
    * @returns whether to try it.
    */
@@ -737,7 +737,8 @@ export class SyncEngine {
   /**
    * One pass over a project, then its daily pruning; the view it reaches is kept for {@link view}. A pass that the app
    * closes during ends where it is, with the view it had, and the next run's first pass goes on. A failed pass makes
-   * the app's own passes wait before they try the project again, and one that ends well ends the wait.
+   * the app's own passes wait before they try the project again, and one that ends well ends the wait. One that could not
+   * reach the site or storage begins no wait, so the first pass after the connection is back backs the project up.
    */
   private async pass(project: Project, refresh: boolean): Promise<SyncView> {
     const started = Date.now()
@@ -760,7 +761,7 @@ export class SyncEngine {
     } catch (error) {
       if (this.closing.aborted) return this.views.get(project.id) ?? { state: 'checking' }
       view = this.failed(project, `syncing ${project.directory} failed`, error)
-      await this.retryLater(project, started)
+      if (view.state !== 'error' || view.error !== 'offline') await this.retryLater(project, started)
       // The version this computer last agreed on stays for the next pass, which compares with it.
       keep = await this.recordedBase(project).catch(() => new Set<string>())
     }

@@ -214,6 +214,8 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'gameProject/invalid-name': { readonly name: string; readonly problem: GameProjectNameProblem }
     /** The location is not a fully qualified directory path. */
     'gameProject/invalid-directory': { readonly path: string }
+    /** Unreal Engine, which the user picked for the game, misreads `character` in the project's path. */
+    'gameProject/unreal-path': { readonly path: string; readonly character: string }
     /** A file or folder already uses the project's path. */
     'gameProject/exists': { readonly path: string }
     /** The Host could not create the folder or register it. */

@@ -1,15 +1,18 @@
 /**
  * The Unreal tools against a real Unreal Engine, as the agent calls them, on a Mac or a Windows PC: the plugin compiled
  * for that engine, a project from a template, its level changed in the windowless editor, its game played with keys and
- * code, a C++ project compiled, streamed as to a window without the Mac's layer, crashed, and packaged, and on a Mac a game
- * with Epic's CommonUI played with a gamepad, the mouse, and a click, which leaves the computer's cursor where it is. That
- * case moves the cursor 40 points and back, and fails when the mouse moves meanwhile. No runner of CI has Unreal Engine,
- * so the suite skips unless `WASD_UNREAL_DIR` names the folder that holds `Engine`.
+ * code, a level that scripts change in every way that Unreal does not notice by itself, a game that no one looks at and
+ * that changes its level, a C++ project compiled, streamed as to a window without the Mac's layer, crashed without a report
+ * to Epic Games, and packaged, and on a Mac a game with Epic's CommonUI played with a gamepad, the mouse, and a click, which
+ * leaves the computer's cursor where it is. That case moves the cursor 40 points and back, and fails when the mouse moves
+ * meanwhile. No runner of CI has Unreal Engine, so the suite skips unless `WASD_UNREAL_DIR` names the folder that holds
+ * `Engine`.
  * `WASD_UNREAL_CACHE_DIR` keeps the compiled plugin and Unreal's shaders for the next run, which without it go to a
  * temporary folder; the user's own shader cache stays as it is either way. No process opens a window.
  */
 import { execFile } from 'node:child_process'
-import { access, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { access, appendFile, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { promisify } from 'node:util'
@@ -36,10 +39,12 @@ const VIEW = '[round(v) for v in unreal.GameplayStatics.get_player_controller(wo
 const PROCESS = 'import os\nos.getpid()'
 
 /**
- * C++ code with a console variable that shows it to be compiled in, commands that fail a check, crash the game, and log a
- * line, and an option with which the game crashes before it connects.
+ * C++ code with a console variable that shows it to be compiled in, commands that fail a check, crash the process, log a
+ * line, and tick Unreal's core ticker, as Unreal does while it waits for a texture that a bake of a material needs, and an
+ * option with which the game crashes before it connects.
  */
 const COMMANDS = `
+#include "Containers/Ticker.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/CommandLine.h"
 #include "Misc/CoreDelegates.h"
@@ -48,11 +53,44 @@ static TAutoConsoleVariable<int32> CVarCodedAnswer(TEXT("coded.Answer"), 42, TEX
 static FAutoConsoleCommand CodedCheck(TEXT("coded.Check"), TEXT("Fail a check."), FConsoleCommandDelegate::CreateLambda([] { ensureMsgf(false, TEXT("The door has no key")); }));
 static FAutoConsoleCommand CodedFall(TEXT("coded.Fall"), TEXT("Crash the game."), FConsoleCommandDelegate::CreateLambda([] { UE_LOG(LogTemp, Fatal, TEXT("The bridge fell")); }));
 static FAutoConsoleCommand CodedRing(TEXT("coded.Ring"), TEXT("Log a line."), FConsoleCommandDelegate::CreateLambda([] { UE_LOG(LogTemp, Display, TEXT("The bell rang")); }));
+static FAutoConsoleCommand CodedWait(TEXT("coded.Wait"), TEXT("Wait."), FConsoleCommandDelegate::CreateLambda([] { FTSTicker::GetCoreTicker().Tick(0.f); UE_LOG(LogTemp, Display, TEXT("The wait is over")); }));
 static struct FCodedStart
 {
 	FCodedStart() { FCoreDelegates::OnPostEngineInit.AddLambda([] { UE_CLOG(FParse::Param(FCommandLine::Get(), TEXT("CodedFall")), LogTemp, Fatal, TEXT("The gate fell")); }); }
 } CodedStart;
 `
+
+/**
+ * Names for the editor's Python: its actors and levels, functions that place, find, and lift an actor, and one that gives
+ * it a dynamic material that belongs to the world.
+ */
+const YARD = `
+actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+levels = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
+def place(name, shape, x, y):
+    actor = actors.spawn_actor_from_object(unreal.load_asset('/Engine/BasicShapes/' + shape), unreal.Vector(x, y, 200))
+    actor.set_actor_label(name)
+    return actor
+def find(name):
+    return next((actor for actor in actors.get_all_level_actors() if actor.get_actor_label() == name), None)
+def lift(actor, z):
+    at = actor.get_actor_location()
+    actor.set_actor_location(unreal.Vector(at.x, at.y, z), False, False)
+def tint(actor):
+    material = unreal.MaterialLibrary.create_dynamic_material_instance(world, unreal.load_asset('/Engine/BasicShapes/BasicShapeMaterial'))
+    actor.static_mesh_component.set_material(0, material)
+    return material
+`
+
+/** The value that a call's code returned. */
+function returned(answer: string): unknown {
+  return JSON.parse(/^Value: (.+)$/mu.exec(answer)?.[1] ?? 'null')
+}
+
+/** The packages that a call saved. */
+function savedPackages(answer: string): string[] {
+  return /^Saved (.+)\.$/mu.exec(answer)?.[1]?.split(', ') ?? []
+}
 
 /** The values of the steps that returned one, in order. */
 function stepValues(played: string): (number | number[])[] {
@@ -79,6 +117,7 @@ async function showsSomething(image: Uint8Array): Promise<boolean> {
 
 describe.skipIf(engineRoot === '')('Unreal tools with a real Unreal Engine', { timeout: START_MS, retry: 0 }, () => {
   let root = ''
+  let cache = ''
   let composition: Composition
 
   /** Call a tool that must succeed, and return its text. */
@@ -90,15 +129,11 @@ describe.skipIf(engineRoot === '')('Unreal tools with a real Unreal Engine', { t
 
   beforeAll(async () => {
     root = await realpath(await mkdtemp(join(tmpdir(), 'dsh-unreal-e2e-')))
-    const cache = cacheRoot === '' ? join(root, 'cache') : cacheRoot
+    cache = cacheRoot === '' ? join(root, 'cache') : cacheRoot
     await mkdir(join(cache, 'zen'), { recursive: true })
     // Every Unreal process finds the suite's cache server by this variable, whose hyphen is an underscore on a Mac.
     vi.stubEnv(process.platform === 'win32' ? 'UE-ZenSubprocessDataPath' : 'UE_ZenSubprocessDataPath', join(cache, 'zen'))
-    composition = await compose({ root, config: {
-      engineRoot, dataRoot: join(cache, 'unreal'),
-      // Epic Games gets no report of the crash below. The cache server that this option restarts is the suite's own.
-      engineArgs: ['-ini:EditorSettings:[/Script/UnrealEd.CrashReportsPrivacySettings]:bSendUnattendedBugReports=False'],
-    } })
+    composition = await compose({ root, config: { engineRoot, dataRoot: join(cache, 'unreal') }, godot: { hiddenDelayMs: 2000 } })
   })
 
   afterAll(async () => {
@@ -118,13 +153,13 @@ describe.skipIf(engineRoot === '')('Unreal tools with a real Unreal Engine', { t
         { tool: 'LevelToolset.AddToSceneFromAsset', args: { assetPath: '/Engine/BasicShapes/Cone', name: 'Signpost', xform: { translation: { x: 600, y: 0, z: 200 } } } },
       ],
     })
-    expect(edited).not.toContain('failed')
+    expect(edited).not.toContain(': failed: ')
     expect(edited).toContain('/Game/__ExternalActors__/ThirdPerson/Lvl_ThirdPerson/')
     // A script in the editor sees the same level and what the tools changed in it.
     expect(await call('unreal_python', {
       code: 'actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem).get_all_level_actors()\n[a.get_actor_label() for a in actors if a.get_actor_label() == "Signpost"]',
     })).toContain('["Signpost"]')
-    const editor = await call('unreal_python', { code: PROCESS })
+    const editor = returned(await call('unreal_python', { code: PROCESS }))
     // What a script saved itself is not saved again, which would restart a game that runs.
     const resaved = await call('unreal_python', {
       code: 'sign = next(a for a in unreal.get_editor_subsystem(unreal.EditorActorSubsystem).get_all_level_actors() if a.get_actor_label() == "Signpost")\n'
@@ -209,7 +244,7 @@ describe.skipIf(engineRoot === '')('Unreal tools with a real Unreal Engine', { t
     expect(Math.min(...took)).toBeGreaterThanOrEqual(16.5)
 
     // The same editor serves every call until the user takes the shape back, which the next edit's save leaves out.
-    expect(await call('unreal_python', { code: PROCESS })).toBe(editor)
+    expect(returned(await call('unreal_python', { code: PROCESS }))).toBe(editor)
     const signpost = join(composition.work, 'walker/Content', `${/\/Game\/(__ExternalActors__\/[\w/]+)/u.exec(edited)![1]!}.uasset`)
     await rm(signpost)
     const next = await call('unreal_edit', {
@@ -218,19 +253,263 @@ describe.skipIf(engineRoot === '')('Unreal tools with a real Unreal Engine', { t
         { tool: 'LevelToolset.AddToSceneFromAsset', args: { assetPath: '/Engine/BasicShapes/Cube', name: 'Milestone', xform: { translation: { x: 600, y: 0, z: 200 } } } },
       ],
     })
-    expect(next).not.toContain('failed')
+    expect(next).not.toContain(': failed: ')
     expect(next).toContain('/Game/__ExternalActors__/ThirdPerson/Lvl_ThirdPerson/')
     await expect(access(signpost)).rejects.toThrow('ENOENT')
     expect(await call('unreal_python', {
       code: 'actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem).get_all_level_actors()\nsorted(a.get_actor_label() for a in actors if a.get_actor_label() in ("Signpost", "Milestone"))',
     })).toContain('["Milestone"]')
-    expect(await call('unreal_python', { code: PROCESS })).not.toBe(editor)
+    expect(returned(await call('unreal_python', { code: PROCESS }))).not.toBe(editor)
 
     expect(await call('unreal_stop', { editor: true })).toBe('Stopped the game and the editor.')
   })
 
+  it('saves what a script changes in a level, and nothing that it only looks at', async () => {
+    await call('unreal_project', { name: 'Yard', template: 'blank', project: 'yard' })
+    const python = async (code: string): Promise<string> => await call('unreal_python', { project: 'yard', code })
+    const lost = (names: string): RegExp => new RegExp(`warning: LogWasdEngine: What changed of these actors is lost, .*: ${names}$`, 'mu')
+    const unkept = (name: string): RegExp => new RegExp(`warning: LogWasdEngine: The game does not get what these actors use here, .*: ${name} uses MID_BasicShapeMaterial_\\d+$`, 'mu')
+    // Each actor of this level has a file of its own, so the files that a call saved say which actors it changed.
+    const yard = await python(`${YARD}
+levels.new_level('/Game/Yard', True)
+place('Ball', 'Sphere', 0, 0).get_package().get_name()`)
+    expect(yard).not.toContain('LogWasdEngine')
+    const ball = returned(yard) as string
+    expect(ball).toContain('/Game/__ExternalActors__/Yard/')
+    expect(savedPackages(await python('[[actor.get_actor_label(), str(actor.get_actor_bounds(False))] for actor in actors.get_all_level_actors()]'))).toEqual([])
+
+    // The script saves an actor that it made, and changes it after that.
+    const made = await python(`crate = place('Crate', 'Cube', 300, 0)
+unreal.EditorLoadingAndSavingUtils.save_dirty_packages(True, True)
+lift(crate, 300)
+crate.get_package().get_name()`)
+    const crate = returned(made) as string
+    expect(savedPackages(made)).toEqual([crate])
+
+    // A dynamic material and the triangles of a dynamic mesh belong to a component of the actor.
+    expect(savedPackages(await python('paint = find("Ball").static_mesh_component.create_dynamic_material_instance(0)'))).toEqual([ball])
+    const red = 'paint.set_vector_parameter_value("Color", unreal.LinearColor(1, 0, 0, 1))'
+    expect(savedPackages(await python(red))).toEqual([ball])
+    expect(savedPackages(await python(red))).toEqual([])
+    const shape = returned(await python('shape = actors.spawn_actor_from_class(unreal.DynamicMeshActor, unreal.Vector(900, 0, 200))\nshape.get_package().get_name()')) as string
+    expect(savedPackages(await python('shape.dynamic_mesh_component.get_dynamic_mesh().reset_to_cube()'))).toEqual([shape])
+
+    // Every game has the classes that Unreal itself brings, so an actor can name them.
+    const area = await python(`area = actors.spawn_actor_from_class(unreal.NavModifierVolume, unreal.Vector(0, 1500, 200))
+area.set_area_class(unreal.NavArea_Obstacle)
+area.get_package().get_name()`)
+    expect(area).not.toContain('LogWasdEngine')
+    const cleared = await python('area.set_area_class(unreal.NavArea_Default)')
+    expect(cleared).not.toContain('LogWasdEngine')
+    expect(savedPackages(cleared)).toEqual([returned(area)])
+
+    // For the regions below, two actors that Unreal itself changes while it loads and unloads them: the component of one
+    // makes a child actor and takes it away, and the other, an effect, starts and stops listening to its component.
+    const lights = await python(`lantern = actors.spawn_actor_from_class(unreal.Actor, unreal.Vector(0, 1200, 200))
+lantern.set_actor_label('Lantern')
+subobjects = unreal.get_engine_subsystem(unreal.SubobjectDataSubsystem)
+root = subobjects.k2_gather_subobject_data_for_instance(lantern)[0]
+subobjects.add_new_subobject(unreal.AddNewSubobjectParams(parent_handle=root, new_class=unreal.ChildActorComponent))
+lantern.get_component_by_class(unreal.ChildActorComponent).set_child_actor_class(unreal.PointLight)
+fire = actors.spawn_actor_from_class(unreal.NiagaraActor, unreal.Vector(300, 1200, 200))
+[actor.get_package().get_name() for actor in (lantern, fire)]`)
+    expect(lights).not.toContain('LogWasdEngine')
+    const untouched = returned(lights) as [string, string]
+
+    // Compiling a Blueprint puts new actors in the place of those that it made.
+    const barrels = returned(await python(`factory = unreal.BlueprintFactory()
+factory.set_editor_property('parent_class', unreal.StaticMeshActor)
+barrel = unreal.AssetToolsHelpers.get_asset_tools().create_asset('BP_Barrel', '/Game', unreal.Blueprint, factory)
+unreal.BlueprintEditorLibrary.compile_blueprint(barrel)
+barrels = [actors.spawn_actor_from_class(barrel.generated_class(), unreal.Vector(600, y, 200)) for y in (0, 200)]
+[actor.get_package().get_name() for actor in barrels]`)) as string[]
+    expect(savedPackages(await python('lift(barrels[0], 400)\nunreal.BlueprintEditorLibrary.compile_blueprint(barrel)'))).toEqual([barrels[0]])
+    expect(savedPackages(await python('unreal.BlueprintEditorLibrary.compile_blueprint(barrel)\nlift(barrels[1], 300)'))).toEqual([barrels[1]])
+
+    // Unreal's own tool for scripts.
+    const content = `import unreal\n${YARD}\nlift(find('Ball'), 500)`
+    expect(savedPackages(await call('unreal_edit', { project: 'yard', calls: [{ tool: 'PythonScriptingTools.execute_python', args: { script: { content, language: 'Python' } } }] })))
+      .toEqual([ball])
+
+    // A level that the script makes, with the brush that Unreal puts into it. Its one file keeps a material that belongs to the world.
+    expect(savedPackages(await python(`levels.new_level('/Game/Shed', False)
+lift(unreal.GameplayStatics.get_all_actors_of_class(unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world(), unreal.Brush)[0], 100)`)))
+      .toEqual(['/Game/Shed'])
+    const varnished = await python('place("Stool", "Cube", 0, 0)\nvarnish = tint(find("Stool"))')
+    expect(varnished).not.toContain('LogWasdEngine')
+    expect(savedPackages(await python('varnish.set_vector_parameter_value("Color", unreal.LinearColor(0, 1, 0, 1))'))).toEqual(['/Game/Shed'])
+
+    // A level that the script opens, and one that it leaves with changes, which the answer names.
+    expect(savedPackages(await python('levels.load_level("/Game/Yard")\nlift(find("Ball"), 600)'))).toEqual([ball])
+    const left = await python('lift(find("Crate"), 900)\nplace("Pole", "Cone", 0, 900)\nlevels.load_level("/Game/Shed")')
+    expect(left).toMatch(lost('Crate, Pole'))
+    expect(savedPackages(left)).toEqual([])
+
+    // The same holds for a level that the script adds to the open one, and an instance of a level keeps no change at all.
+    await python('levels.new_level("/Game/Hall", False)\nplace("Bench", "Cube", 0, 0)\nactors.spawn_actor_from_class(unreal.NiagaraActor, unreal.Vector(0, 300, 200))')
+    await python('levels.load_level("/Game/Shed")')
+    expect(savedPackages(await python('hall = unreal.EditorLevelUtils.add_level_to_world(world, "/Game/Hall", unreal.LevelStreamingDynamic)\nlift(find("Bench"), 400)')))
+      .toContain('/Game/Hall')
+    // Hiding and showing the level changes its effect too.
+    for (const visible of ['False', 'True']) {
+      expect(savedPackages(await python(`unreal.EditorLevelUtils.set_level_visibility(hall.get_loaded_level(), ${visible}, False, unreal.LevelVisibilityDirtyMode.DONT_MODIFY)`)))
+        .toEqual([])
+    }
+    const removed = await python('lift(find("Bench"), 500)\nunreal.EditorLevelUtils.remove_level_from_world(hall.get_loaded_level())')
+    expect(removed).toMatch(lost('Bench'))
+    expect(savedPackages(removed)).not.toContain('/Game/Hall')
+    await python('hall = actors.spawn_actor_from_class(unreal.LevelInstance, unreal.Vector(0, 0, 0))\nhall.set_world_asset(unreal.load_asset("/Game/Hall"))\nhall.load_level_instance()')
+    expect(await python('lift(next(actor for actor in unreal.GameplayStatics.get_all_actors_of_class(world, unreal.StaticMeshActor) if actor.get_level() == hall.get_loaded_level()), 500)'))
+      .toMatch(/warning: LogWasdEngine: Unreal does not save what changed of these actors, .*: Bench$/mu)
+
+    // No file of an actor keeps a material that belongs to the world, so another such one is no change that a save keeps.
+    await python('levels.load_level("/Game/Yard")')
+    expect(await python('tint(place("Pole", "Cone", 0, 900))')).toMatch(unkept('Pole'))
+    const tinted = await python('tint(find("Crate"))')
+    expect(tinted).toMatch(unkept('Crate'))
+    expect(savedPackages(tinted)).toEqual([crate])
+    const again = await python('tint(find("Crate"))')
+    expect(again).toMatch(unkept('Crate'))
+    expect(savedPackages(again)).toEqual([])
+    expect(savedPackages(await python('find("Crate").static_mesh_component.set_material(0, unreal.load_asset("/Engine/BasicShapes/BasicShapeMaterial"))'))).toEqual([crate])
+
+    // A bake of materials, during which Unreal ticks parts of itself.
+    expect(savedPackages(await python(`boxes = [place('Box', 'Cube', 1200, y) for y in (0, 200)]
+boxes[1].static_mesh_component.set_material(0, unreal.load_asset('/Engine/EngineMaterials/WorldGridMaterial'))
+settings = unreal.MeshMergingSettings()
+settings.set_editor_property('merge_materials', True)
+options = unreal.MergeStaticMeshActorsOptions()
+options.set_editor_property('base_package_name', '/Game/Wall')
+options.set_editor_property('destroy_source_actors', True)
+options.set_editor_property('mesh_merging_settings', settings)
+unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem).merge_static_mesh_actors(boxes, options).get_name()`))).toContain('/Game/SM_Wall')
+
+    // The game has all of it.
+    expect(await call('unreal_run', { project: 'yard', map: '/Game/Yard' })).toContain('map /Game/Yard')
+    const [heights, color, triangles] = returned(await call('unreal_python', { where: 'game', project: 'yard', code: `shapes = {}
+for actor in unreal.GameplayStatics.get_all_actors_of_class(world, unreal.StaticMeshActor):
+    mesh = actor.static_mesh_component.static_mesh
+    shapes[mesh.get_name() if mesh else f'barrel at {round(actor.get_actor_location().y)}'] = actor
+[
+    {name: round(actor.get_actor_location().z) for name, actor in shapes.items()},
+    shapes['Sphere'].static_mesh_component.get_material(0).get_vector_parameter_value('Color').to_tuple(),
+    unreal.GameplayStatics.get_actor_of_class(world, unreal.DynamicMeshActor).dynamic_mesh_component.get_dynamic_mesh().get_triangle_count(),
+]` })) as [Record<string, number>, number[], number]
+    expect(heights).toEqual({ Sphere: 600, Cube: 300, Cone: 200, 'barrel at 0': 400, 'barrel at 200': 300, SM_Wall: expect.any(Number) as number })
+    expect(color).toEqual([1, 0, 0, 1])
+    expect(triangles).toBe(12)
+    expect(await call('unreal_stop', { project: 'yard', editor: true })).toBe('Stopped the game and the editor.')
+
+    // An editor that loads a world by its regions can unload one that holds a change. Unreal saves the change all the same,
+    // unless it frees the actor within the call, as it does when it deletes an asset.
+    const regions = await compose({ root, config: {
+      engineRoot, dataRoot: join(cache, 'unreal'),
+      engineArgs: ['-ini:EditorSettings:[/Script/WorldPartitionEditor.WorldPartitionEditorSettings]:bEnableLoadingInEditor=True'],
+    } })
+    const inRegions = async (code: string): Promise<string> => text(await callTool(regions, 'unreal_python', { project: 'yard', code }))
+    const files = async (): Promise<unknown> => await Promise.all(untouched.map(async (name) => {
+      const file = join(composition.work, 'yard/Content', `${name.slice('/Game/'.length)}.uasset`)
+      return [createHash('sha256').update(await readFile(file)).digest('hex'), (await stat(file)).mtimeMs]
+    }))
+    const kept = await files()
+    try {
+      const freed = await inRegions(`${YARD}
+levels.load_level('/Game/Yard')
+unreal.EditorAssetLibrary.duplicate_asset('/Engine/BasicShapes/BasicShapeMaterial', '/Game/Spare')
+library = unreal.WorldPartitionBlueprintLibrary
+part = [actor.guid for actor in library.get_actor_descs() if str(actor.actor_package) in ${JSON.stringify([crate, ...untouched])}]
+library.load_actors(part)
+lift(find('Crate'), 900)
+library.unload_actors(part)
+unreal.EditorAssetLibrary.delete_asset('/Game/Spare')`)
+      expect(freed).toMatch(lost('Crate'))
+      expect(savedPackages(freed)).toEqual([])
+
+      // What Unreal itself changes in an actor while it loads and unloads it is no change of the script.
+      for (const code of ['library.load_actors(part)', 'library.unload_actors(part)\nlibrary.load_actors(part)', 'library.unload_actors(part)']) {
+        const answer = await inRegions(code)
+        expect(answer, code).not.toContain('LogWasdEngine')
+        expect(savedPackages(answer), code).toEqual([])
+      }
+
+      const unloaded = await inRegions(`seen = [find('Crate') is not None]
+library.load_actors(part)
+seen.append(find('Crate') is not None)
+lift(find('Crate'), 700)
+library.unload_actors(part)
+seen.append(find('Crate') is not None)
+seen`)
+      expect(returned(unloaded)).toEqual([false, true, false])
+      expect(unloaded).not.toContain('LogWasdEngine')
+      expect(savedPackages(unloaded)).toEqual([crate])
+      expect(await files()).toEqual(kept)
+
+      // The script's own changes are saved: of an actor that it still holds after unloading it, and of a child actor that
+      // was made again meanwhile. Unreal keeps the actors that the call before saved loaded until the level opens again.
+      const held = await inRegions(`levels.load_level('/Game/Yard')
+library.load_actors(part)
+crate = find('Crate')
+library.unload_actors(part)
+lift(crate, 800)
+find('Crate') is None`)
+      expect(returned(held)).toBe(true)
+      expect(savedPackages(held)).toEqual([crate])
+      const lamp = "find('Lantern').get_component_by_class(unreal.ChildActorComponent).child_actor.light_component"
+      const relit = await inRegions(`library.load_actors(part)
+library.unload_actors(part)
+gone = find('Lantern') is None
+library.load_actors(part)
+${lamp}.set_intensity(50)
+gone`)
+      expect(returned(relit)).toBe(true)
+      expect(savedPackages(relit)).toEqual([untouched[0]])
+      expect(returned(await inRegions(`levels.load_level('/Game/Yard')
+library.load_actors(part)
+[find('Crate').get_actor_location().z, ${lamp}.intensity]`))).toEqual([800, 50])
+    } finally {
+      await regions.cleanup()
+    }
+  })
+
+  it('slows a game that no one looks at beside the game\'s own limit, and lets go of a level that the game leaves', async () => {
+    await call('unreal_project', { name: 'Lane', template: 'third_person', project: 'lane' })
+    // In such a project, a name that code left for an object of the old level would keep the level in memory.
+    await appendFile(join(composition.work, 'lane/Config/DefaultEngine.ini'), '\n[/Script/Engine.GarbageCollectionSettings]\ngc.GarbageEliminationEnabled=False\n')
+    await call('unreal_run', { project: 'lane' })
+    const game = async (code: string): Promise<unknown> => returned(await call('unreal_python', { where: 'game', project: 'lane', code }))
+    await game(`import time
+frames = []
+def note(_):
+    frames.append((time.time(), unreal.SystemLibrary.get_console_variable_float_value('t.MaxFPS')))
+watch = unreal.register_slate_post_tick_callback(note)`)
+    await new Promise(resolve => setTimeout(resolve, 6000))
+    const [rate, limits] = await game(`unreal.unregister_slate_post_tick_callback(watch)
+late = [limit for at, limit in frames if 4 < at - frames[0][0] < 5]
+[len(late), sorted(set(late))]`) as [number, number[]]
+    expect(rate).toBeGreaterThan(5)
+    expect(rate).toBeLessThan(15)
+    // What lowers the limit for a while, such as a sequence with a frame rate of its own, puts back the limit that it found.
+    expect(limits).toEqual([60])
+
+    const travelled = await call('unreal_play', {
+      project: 'lane',
+      steps: [
+        { label: 'keep', python: 'player = unreal.GameplayStatics.get_player_pawn(world, 0)\nplayer.get_name()' },
+        { label: 'leave', python: `unreal.GameplayStatics.open_level(world, '${LEVEL}')`, wait: 1.5 },
+        { label: 'arrive', python: 'unreal.GameplayStatics.get_player_pawn(world, 0) is not None' },
+      ],
+    })
+    expect(travelled).toContain('value true')
+    expect(travelled).toContain('No new errors or warnings.')
+    expect(await call('unreal_stop', {})).toBe('Stopped the game.')
+  })
+
   it('compiles a C++ game, streams it, reports errors in its code, and packages it', async () => {
     await call('unreal_project', { name: 'Coded', template: 'third_person', project: 'coded', cpp: true })
+    // Should a crash below reach Unreal's crash reporter after all, the report goes nowhere instead of to Epic Games.
+    for (const config of ['DefaultEngine.ini', 'DefaultEditor.ini']) {
+      await appendFile(join(composition.work, 'coded/Config', config), '\n[CrashReportClient]\nDataRouterUrl="http://127.0.0.1:9/"\n')
+    }
     const file = join(composition.work, 'coded/Source/Coded/CodedCharacter.cpp')
     const code = await readFile(file, 'utf8') + COMMANDS
     await writeFile(file, code)
@@ -238,8 +517,11 @@ describe.skipIf(engineRoot === '')('Unreal tools with a real Unreal Engine', { t
     // Without the layer that a Mac's app shows, a window gets encoded frames, as every window on Windows does.
     expect(await call('unreal_run', { project: 'coded', args: ['-WasdNoLayer'] })).toContain('Coded runs in Unreal Engine 5.9')
     const run = ctx.godot.session(agent).run!
-    const answered = await call('unreal_play', { project: 'coded', steps: [{ label: 'answer', console: 'coded.Answer' }, { label: 'ring', console: 'coded.Ring' }] })
+    const answered = await call('unreal_play', {
+      project: 'coded', steps: [{ label: 'answer', console: 'coded.Answer' }, { label: 'ring', console: 'coded.Ring' }, { label: 'wait', console: 'coded.Wait' }],
+    })
     expect(answered).toContain('"42"')
+    expect(answered).toContain('The wait is over')
     // A line of the game's own log category is printed once, from the game's log.
     expect(answered.match(/The bell rang/gu)).toEqual(['The bell rang'])
     // Compiling writes nothing into the project that counts as a change since the start.
@@ -251,6 +533,11 @@ describe.skipIf(engineRoot === '')('Unreal tools with a real Unreal Engine', { t
     expect(frames.at(-1)).toMatchObject({ width: 1280, height: 720 })
     expect(await showsSomething(frames.at(-1)!.image)).toBe(true)
 
+    // Before Unreal starts its crash reporter, it writes a report into the user's folder on a Mac, and into the project's on Windows.
+    const usersFolder = returned(await call('unreal_python', { where: 'game', project: 'coded', code: 'unreal.Paths.convert_relative_path_to_full(unreal.Paths.game_agnostic_saved_dir())' })) as string
+    const reports = async (): Promise<string[]> => (await Promise.all([usersFolder, join(composition.work, 'coded/Saved')]
+      .map(async saved => await readdir(join(saved, 'Crashes')).catch(() => [])))).flat()
+    const known = await reports()
     // A failed check is one error, though Unreal logs each of its lines, and a crash names its reason, which is only in the printed log.
     const checked = await call('unreal_play', { project: 'coded', steps: [{ label: 'check', console: 'coded.Check', wait: 0.2 }] })
     expect(checked.match(/^- (?:error|warning): .*$/gmu)).toEqual([expect.stringMatching(/^- error: Ensure condition failed: /u)])
@@ -263,6 +550,12 @@ describe.skipIf(engineRoot === '')('Unreal tools with a real Unreal Engine', { t
     const unstarted = text(await callTool(composition, 'unreal_run', { project: 'coded', args: ['-CodedFall'] }))
     expect(unstarted).toMatch(/^Error: The game exited before it connected \(.+\)\.\n/u)
     expect(unstarted).toMatch(/^Last output:\nThe process crashed: Fatal error: .* The gate fell\n {2}in /mu)
+
+    // So does a crash of the editor. Unreal wrote no report of these crashes, nor of the failed check.
+    const fallen = await callTool(composition, 'unreal_python', { project: 'coded', code: 'unreal.SystemLibrary.execute_console_command(world, "coded.Fall")' })
+    expect(fallen.isError).toBe(true)
+    expect(text(fallen)).toContain('The bridge fell')
+    expect(await reports()).toEqual(known)
 
     // The code is compiled while its editor runs, which ends first, since Windows locks the libraries of a running program.
     expect(await call('unreal_python', { project: 'coded', code: '1 + 1' })).toContain('Value: 2')

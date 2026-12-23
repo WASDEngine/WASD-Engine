@@ -9,7 +9,7 @@ import { HarnessError } from '@deepseek-ai/dsh-error'
 export const UNREAL_ERROR = {
   /** A call's arguments cannot be used. */
   argument: 'UNREAL_ARGUMENT',
-  /** Unreal Engine is not installed, not ready yet, or cannot run on this computer. */
+  /** Unreal Engine is not installed, not ready yet, or cannot run on this computer, or the plugin stopped. */
   unavailable: 'UNREAL_UNAVAILABLE',
   /** No usable Unreal project, or one that cannot be created. */
   project: 'UNREAL_PROJECT',

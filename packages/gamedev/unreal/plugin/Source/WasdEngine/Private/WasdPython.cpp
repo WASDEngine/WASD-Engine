@@ -11,7 +11,10 @@ namespace
 {
 	constexpr int32 MaxOutputLines = 400;
 
-	/** Defines `_wasd_run`, which answers with JSON as hexadecimal digits, so that no character of it needs escaping. */
+	/**
+	 * Defines `_wasd_run`, which answers with JSON as hexadecimal digits, so that no character of it needs escaping, and
+	 * `_wasd_forget`.
+	 */
 	const TCHAR* Prelude = TEXT(R"(
 import ast as _wasd_ast, base64 as _wasd_base64, json as _wasd_json, math as _wasd_math, traceback as _wasd_traceback, types as _wasd_types
 import unreal
@@ -75,7 +78,30 @@ def _wasd_run(code, world):
             frames = frames.tb_next
         answer = {'error': ''.join(_wasd_traceback.format_exception(type(error), error, frames)).strip()}
     return _wasd_json.dumps(answer).encode('utf-8').hex()
+
+def _wasd_forget(world):
+    world = unreal.find_object(None, world)
+    if world:
+        unreal.purge_object_references(world)
 )");
+
+	/**
+	 * Make the names that code left, `world` among them, let go of a level that the game leaves. In a project without
+	 * garbage elimination they would keep it in memory, and Unreal would report it as leaked. The editor's Python does this
+	 * by itself.
+	 */
+	void ForgetWorld(UWorld* World, bool, bool)
+	{
+		IPythonScriptPlugin* Python = IPythonScriptPlugin::Get();
+		if (Python != nullptr && Python->IsPythonInitialized())
+		{
+			FPythonCommandEx Command;
+			Command.ExecutionMode = EPythonCommandExecutionMode::ExecuteStatement;
+			Command.Flags = EPythonCommandFlags::Unattended;
+			Command.Command = FString::Printf(TEXT("_wasd_forget('%s')"), *World->GetPathName().ReplaceCharWithEscapedChar());
+			Python->ExecPythonCommandEx(Command);
+		}
+	}
 
 	bool RunPrelude(IPythonScriptPlugin& Python)
 	{
@@ -87,6 +113,10 @@ def _wasd_run(code, world):
 			Command.FileExecutionScope = EPythonFileExecutionScope::Public;
 			Command.Command = Prelude;
 			bRan = Python.ExecPythonCommandEx(Command);
+			if (bRan && !GIsEditor)
+			{
+				FWorldDelegates::OnWorldCleanup.AddStatic(&ForgetWorld);
+			}
 		}
 		return bRan;
 	}

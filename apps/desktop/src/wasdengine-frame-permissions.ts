@@ -5,7 +5,9 @@
  * that names no frame, get only the permissions that the Play page gives its games, capturing the mouse and filling the
  * screen ({@link GAME_PERMISSIONS}), and a frame's navigation to an address that is neither a web page nor one of the
  * app's own is cancelled, so a game can neither open another application through a link of that application's scheme
- * nor use anything else that its page could.
+ * nor use a permission that its page has. A game's origin and sandbox keep it from the page's document but not from the
+ * app's scheme, whose requests the shell forwards to the Host with the owner's cookie, so the shell forwards only those
+ * that the page itself made ({@link isAppPageRequest}).
  */
 import type { Session } from 'electron'
 import { GAME_PERMISSIONS } from './wasdengine-play-microphone.ts'
@@ -63,4 +65,17 @@ export function guardFrameNavigations(contents: FrameNavigations, appScheme: str
     const scheme = URL.canParse(event.url) ? new URL(event.url).protocol : ''
     if (!FRAME_SCHEMES.has(scheme) && scheme !== `${appScheme}:`) event.preventDefault()
   })
+}
+
+/**
+ * Whether the app's own page made a request to the app's scheme. Any frame inside the page can send such a request and
+ * read the answer, and most requests carry no `Origin` header, but Electron names the origin that made each one, which
+ * no page can set. The page's workers and the frames that share its origin count as the page; every other origin does
+ * not, an opaque one (`null`) included. Neither does a request that names no origin: Electron leaves it out where no
+ * page asked, as when a window loads its page, which the shell serves without the Host.
+ * @param request - the request as the scheme's handler gets it.
+ * @returns true when the app's page made the request.
+ */
+export function isAppPageRequest(request: Request & { readonly initiatorOrigin?: string }): boolean {
+  return request.initiatorOrigin === 'dsh-app://app'
 }

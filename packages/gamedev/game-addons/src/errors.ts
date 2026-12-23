@@ -20,8 +20,8 @@
  *   add-on's folder; fix or delete it.
  * - `GAME_ADDON_RECORD_UNREADABLE`: that file exists but cannot be read.
  * - `GAME_ADDON_DOWNLOAD_FAILED`: an archive's request failed or answered an error status; try again later.
- * - `GAME_ADDON_ARCHIVE_CORRUPT`: an archive does not match its pin, cannot be read as a zip, or holds an entry that
- *   would leave its folder; nothing of it was installed.
+ * - `GAME_ADDON_ARCHIVE_CORRUPT`: an archive does not match its pin, so that only an update of WASD Engine brings the
+ *   right one, cannot be read as a zip, or holds an entry that would leave its folder; nothing of it was installed.
  * - `GAME_ADDON_CATALOG_INVALID`: the catalog, a guide, or an entry that no longer fits its archive cannot be used.
  * - `GAME_ADDON_UNDO_INCOMPLETE`: a change failed and could not be undone completely; the message names what stays in
  *   the project, and `cause` holds the failure.
@@ -85,6 +85,20 @@ export class GameAddonArchiveError extends GameAddonError {
   constructor(message: string, code: GameAddonErrorCode, options?: ErrorOptions) {
     super(message, code, options)
     this.name = 'GameAddonArchiveError'
+  }
+}
+
+/** What the error of a server with a wrong file says after how the file differs, in the words of the other tools' downloads. */
+const WRONG_FILE_ADVICE = 'The file on its server is not the one that this version of WASD Engine expects; an update of WASD Engine brings the right one.'
+
+/**
+ * An archive whose server has another file than its pin (`GAME_ADDON_ARCHIVE_CORRUPT`): another download would bring that
+ * file again.
+ */
+export class WrongArchiveError extends GameAddonArchiveError {
+  /** @param message - how the server's file differs from the pin. */
+  constructor(message: string) {
+    super(`${message} ${WRONG_FILE_ADVICE}`, 'GAME_ADDON_ARCHIVE_CORRUPT')
   }
 }
 

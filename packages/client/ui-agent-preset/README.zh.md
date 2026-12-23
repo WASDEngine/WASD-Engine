@@ -35,9 +35,9 @@ kind: "package-reference"
 
 选择器上方有一条引导，说明该会话在继续之前可以切换模式，并介绍标准模式和聊天模式。每个这样的会话都会显示这条引导，直到用户点击关闭，或在输入框的选择器里选过一次 preset；这两种情况都写入浏览器 `localStorage` 的 `dsh.agent-preset.composer-notice-dismissed`，此后该浏览器里的所有会话都不再显示。离开会话或开始一个轮次只是移除引导，不算关闭。引导会盖住输入框编辑区的一部分，所以点击引导会把焦点交给编辑区；这次点击，或在编辑区里的第一次输入，会让引导在该会话里隐藏到页面刷新为止，同样不算关闭。选择器的菜单打开时引导暂时隐藏；列表里没有标准模式或聊天模式时不显示引导，WASDEngine 的列表即是如此。输入框工具行不超过 460px 时，引导从工具行的起始边开始，不再以选择器为中心。
 
-关闭 Developer tools 时，沿用现有订阅清空所有尚未应用的选择并关闭已打开的选择器；不会隐藏任何预设，也不改变已保存的默认值。已有会话保留所选模式；新会话使用当前默认值。
+关闭 Developer tools 时，沿用现有订阅清空所有尚未应用的选择并关闭已打开的选择器；不会隐藏任何预设，也不改变已保存的默认值。已有会话保留所选模式；新会话使用当前默认值。在新任务页面选择的工作区以选择器显示的模式打开，包括在工作区打开期间才选择的模式。该模式已删除或无法再加载而被 Host 拒绝时，工作区以当前默认值打开，并由 Toast 显示该模式的名称和原因。
 
-自定义模式提供只读的模式说明与使用示例对话框；另一个内置预设「游戏开发者」没有指南。对话框各页签保留各自的滚动位置；关闭后焦点回到打开它的操作。帮助不会改变新任务默认值。默认徽标取代卡片的分组徽标，预设 id 显示在标题旁。指南文案与示例归本包所有。
+自定义模式提供只读的模式说明与使用示例对话框；另一个内置预设「游戏开发者」没有指南。对话框各页签保留各自的滚动位置；关闭后焦点回到打开它的操作。帮助不会改变新任务默认值。默认徽标取代卡片的分组徽标。名称占用卡片的整个宽度并可换行，徽标与预设 id 共用名称下方的行，因此较长的译文或 id 都不会挤短名称。指南文案与示例归本包所有。
 
 插件页**添加插件**箭头菜单中的**让 Agent 创建插件**进入与设置页相同的自定义模式流程，不发送消息，并保留未发送的草稿。读取预设列表或自定义模式不可用时，菜单项禁用并说明原因。Host 拒绝切换预设时，两处入口均通过 Toast 显示原因。
 
@@ -58,6 +58,8 @@ kind: "package-reference"
 `CreatePluginMenuItem` 使用共享的预设列表 store，向 `plugins.add.actions` 贡献菜单项。选择时先调用页面传入的 `onDismiss()`，再调用与设置页 `creatorDraft` 相同的 `startCreatorDraft` 回调。该回调通过 `AgentPresetSeatController` 暂存 `cordis`（主区空白 Session 列出其他 preset 时不暂存，因为导航会打开另一个空白 Session，原空白 Session 保持不变），再通过显式保留草稿并传入 `agentPreset: 'cordis'` 的 `uiWorkspace.startSession` 调用打开任务，由 Host 以创造模式组合被复用的空白 Session 或新 Session；没有目标工作区时，暂存选择在 Session 绑定可用时应用。暂存选择应用后即清除。代码工作工具开启或关闭时均使用同一个选择器和选择 store，`AgentPresetSeat` 通过共享的 `Toast` 组件显示拒绝原因。
 
 `AgentPresetSeatController.select()` 与 `apply()` 返回本次尝试的结果：Host 提交暂存 preset 时为 `applied`；没有当前 Session 时为 `staged`；忙碌、没有暂存选择、Session 的 preset 已固定或已使用该 preset，或 Host 最终落在其他 preset 时为 `unchanged`；Host 拒绝时为携带原始原因的 `refused`。已开始的 Session 不接收暂存选择，因为它指的是下一个新 Session 的 preset；在 preset 仍可更换的已开始 Session 上做的选择直接交给 Host。选择器注入的 `select` 根据该结果报告 `agent_preset_switch`，并且只返回拒绝原因。
+
+`handOver()` 以一个调用应答 Conversation 外壳的 `conversation/workspace-picked` 事件：该调用在所选工作区打开的 Session 上选择选择器显示的 preset，此时 Host 已把该 Session 置于默认 preset 之下。该调用在 Session 打开时读取选择器，因此期间做出的选择也算数。打开的就是当前显示的 Session 时，它的选择器此时显示的是默认值，所以该调用使用选取工作区之后的最后一次选择，没有时使用选取时显示的 preset。这次选择经由 `syncBlankSession()`，不报告 `agent_preset_switch`。除默认 preset 外，即使 Session 列表已为该 Session 标出要选的 preset，也会向 Host 发出选择，因为列表显示的可能仍是打开之前的 preset。
 
 </details>
 

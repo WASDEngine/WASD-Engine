@@ -61,7 +61,7 @@ export function engineStatusText(engine: GameEngineView, t: Translate): string {
     case 'ready':
       if (engine.version === undefined) return t('status.ready')
       return t(engine.terms === undefined ? 'status.readyVersion' : 'status.readyOwnBuild', { version: engine.version })
-    case 'failed': return t('status.failed', { message: engine.message ?? '' })
+    case 'failed': return t('status.failed', { message: engine.wrongFile === true ? t('status.wrongFile') : engine.message ?? '' })
     case 'missing': return missingText(engine, t)
     /* v8 ignore next -- closed GameEngineState union exhaustiveness guard */
     default: return assertNever(engine.state, 'GameEngineView.state')
@@ -92,7 +92,8 @@ export interface EngineStatusProps {
 
 /**
  * Show how far an engine is installed and, while the user wants it, the next step that only the user can take. A long
- * failure shows its first lines, and all of it as hover text.
+ * failure shows its first lines, and all of it as hover text, but a wrong file shows whole that an update brings the right
+ * one.
  * @param props - the engine, whether it is chosen, a refused acceptance, the retry, and localized copy.
  * @returns the status line.
  */
@@ -103,7 +104,8 @@ export function EngineStatus({ engine, chosen, refusal, install, accept, t }: En
   const { terms } = engine
   const percent = engine.state === 'installing' ? downloadPercent(engine.progress) : undefined
   return <div className={css.status} data-state={engine.state}>
-    <span className={css.text} role={failed ? 'alert' : 'status'} title={failed ? engine.message : undefined}>{engineStatusText(engine, t)}</span>
+    <span className={engine.wrongFile === true ? css.advice : css.text} role={failed ? 'alert' : 'status'}
+      title={failed ? engine.message : undefined}>{engineStatusText(engine, t)}</span>
     {chosen && failed && (
       <button type="button" className={css.action} onClick={() => { install(engine.id) }}>{t('action.retry')}</button>
     )}

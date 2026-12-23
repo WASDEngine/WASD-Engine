@@ -2,16 +2,17 @@
  * WASD Engine's bpy runtime, a Python with the bpy module, which the Host plugin downloads on the computers its release
  * has a build for, so that the tools need neither uv nor an installed Blender. The download runs once at a time: it
  * starts when the app sets up its tools, or when an agent's first call needs it, and every call waits for it. What
- * arrived of a download that broke off stays in `<dataRoot>/downloads`, and the next one goes on from there. The server
- * finds the installed runtime with `findOwnBpy`. Copies of the app share the data folder, so each one marks the runtime of
- * its version as used while it runs ({@link keepRuntimeUsed}), and an installation deletes only the older runtimes that
- * no Host used within a day.
+ * arrived of a download that broke off stays in `<dataRoot>/downloads`, and the next one goes on from there; once the
+ * release has another file than the pinned one, only the user's Try again and the next start download it again. The
+ * server finds the installed runtime with `findOwnBpy`. Copies of the app share the data folder, so each one marks the
+ * runtime of its version as used while it runs ({@link keepRuntimeUsed}), and an installation deletes only the older
+ * runtimes that no Host used within a day.
  */
 import { join } from 'node:path'
 import { installedRuntimeDirectory, installRuntimeArchive } from '@deepseek-ai/dsh-app-mcp'
 import {
   downloadKept, downloadManifest, isDownloadUrl, isOlderVersion, isUnused, keepMarkedUsed, removeAbandonedParts, removeOldDownloads,
-  removeUnneeded, type DownloadHost,
+  removeUnneeded, WRONG_FILE_ADVICE, type DownloadHost,
 } from '@deepseek-ai/dsh-game-mcp/kit'
 import { Installation, type InstallationProgress } from '@deepseek-ai/dsh-game-tool-setup/installation'
 import { z } from 'zod'
@@ -51,8 +52,19 @@ function installError(message: string, options?: ErrorOptions): BlenderSetupErro
   return Object.assign(new BlenderSetupError('BPY_INSTALL_FAILED', message), options)
 }
 
+/** The error of a runtime or manifest whose server has another file than the pinned one. */
+class WrongRuntimeError extends BlenderSetupError {
+  /** @param message - how the server's file differs from the pin. */
+  constructor(message: string) {
+    super('BPY_INSTALL_FAILED', `${message} ${WRONG_FILE_ADVICE}`)
+  }
+}
+
 /** How a download of the runtime reports its failures. */
-const FAILURES = { failed: installError, damaged: installError }
+const FAILURES = {
+  failed: installError,
+  damaged: (message: string, options?: ErrorOptions): Error => Object.assign(new WrongRuntimeError(message), options),
+}
 
 /**
  * Mark the downloaded runtime of this configuration as used, now and every hour until the signal aborts, so that an
@@ -136,13 +148,14 @@ export function bpyRuntime(settings: BpyRuntimeSettings, bundledRoot: string, ho
       return await findOwnBpy(settings, bundledRoot, setup) === undefined ? 'missing' : 'ready'
     },
     async install(progress, signal) { await installRuntime(settings, hosts, platform, progress, signal) },
+    isWrongFile: error => error instanceof WrongRuntimeError,
   })
 }
 
 /**
  * Wait until the server can run Blender for a tool call: until the runtime is installed, or until its installation
  * failed while uv or an installed Blender can run the tools instead.
- * @param runtime - the runtime's installation, which this starts when it is missing.
+ * @param runtime - the runtime's installation, which this starts when it is missing, unless its server had a wrong file.
  * @param options - the backend and the paths of uv and Blender.
  * @param setup - environment and file checks.
  * @param signal - the call's cancellation.
@@ -156,5 +169,7 @@ export async function waitForBlender(
   if (view.state !== 'failed') return
   if (await findUv(options, setup) !== undefined) return
   if (options.backend === 'auto' && await findBlender(options, setup) !== undefined) return
-  throw new BlenderSetupError('BPY_INSTALL_FAILED', `Blender is not installed yet. ${view.message} Call the tool again to go on with the download, which keeps what arrived.`)
+  throw new BlenderSetupError('BPY_INSTALL_FAILED', view.wrongFile === true
+    ? `Blender is not installed. ${view.message}`
+    : `Blender is not installed yet. ${view.message} Call the tool again to go on with the download, which keeps what arrived.`)
 }

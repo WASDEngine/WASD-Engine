@@ -10,6 +10,7 @@ export {
   PROFILE_TEMPLATES, RETIRED_BUNDLES, type ProfileTemplate,
 } from './bundles.ts'
 export { DESKTOP_ONLY_BUNDLES, EXPERIMENTAL_BUNDLES, EXTENSION_BUNDLES, HIDDEN_BUNDLES, MORE_BUNDLES, PROTECTED_PLUGINS, WASD_ENGINE_PLUGINS } from './plugin-manager.ts'
+export { RENAMED_PLUGINS, RETIRED_PLUGINS } from './wasdengine-retired-plugins.ts'
 
 /** Offline discovery metadata; installation state and the requested version belong to the running host. */
 export interface OfficialBundleCatalogEntry {

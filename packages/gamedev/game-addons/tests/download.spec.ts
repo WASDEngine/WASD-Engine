@@ -11,7 +11,7 @@ import { join } from 'node:path'
 import type { DownloadHost } from '@deepseek-ai/dsh-game-mcp/kit'
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { downloadArchive, nodeDownloadHost, removeLeftParts, STALL_MS, statOf } from '../src/download.ts'
-import { GameAddonArchiveError } from '../src/errors.ts'
+import { GameAddonArchiveError, WrongArchiveError } from '../src/errors.ts'
 
 const WHOLE = 'whole file'
 const ARCHIVE = { url: 'https://example.test/a.zip', sha256: createHash('sha256').update(WHOLE).digest('hex'), bytes: WHOLE.length }
@@ -23,8 +23,6 @@ type Answer = DownloadHost['fetch']
 
 /** An answer with the whole of `body`, which does not state its length, as one that the connection's close delimits. */
 const answer = (body: string | null, status = 200): Answer => () => Promise.resolve(new Response(body, { status }))
-/** The whole of a file that has `body`, as a server that states the file's length answers. */
-const stated = (body: string): Answer => () => Promise.resolve(new Response(body, { headers: { 'content-length': String(body.length) } }))
 /** The rest of a file, as a server that can send parts answers a request for it. */
 const rest = (from: number, data = WHOLE): Answer => () => Promise.resolve(new Response(data.slice(from), {
   status: 206, headers: { 'content-range': `bytes ${from}-${data.length - 1}/${data.length}` },
@@ -33,6 +31,13 @@ const rest = (from: number, data = WHOLE): Answer => () => Promise.resolve(new R
 const capped = (from: number, to: number): Answer => () => Promise.resolve(new Response(WHOLE.slice(from, to), {
   status: 206, headers: { 'content-range': `bytes ${from}-${to - 1}/${WHOLE.length}` },
 }))
+/** An answer that states its headers alone, whose bytes nobody may read. */
+const unread = (headers: Readonly<Record<string, string>>): Answer => () => Promise.resolve(new Response(
+  new ReadableStream<Uint8Array>({ pull() { throw new Error('someone read the answer') } }, { highWaterMark: 0 }), { headers },
+))
+/** The sign-in page of a network, as an answer to any request, and what a download says of it. */
+const page = (headers: Readonly<Record<string, string>> = {}): Answer => unread({ 'content-type': 'text/html; charset=utf-8', ...headers })
+const PAGE_FAILURE = `A web page arrived in place of the archive, such as the sign-in page of a network: ${ARCHIVE.url}`
 const unreachable: Answer = () => Promise.reject(new TypeError('fetch failed', {
   cause: Object.assign(new Error('getaddrinfo ENOTFOUND example.test'), { code: 'ENOTFOUND' }),
 }))
@@ -119,8 +124,16 @@ async function fetched(file: string, host: DownloadHost, signal = live): Promise
 }
 
 /** The failure of a download, as a tool result records it. */
-const failed = (message: string, code = 'GAME_ADDON_DOWNLOAD_FAILED'): unknown =>
-  expect.objectContaining({ name: 'GameAddonArchiveError', code, message })
+const failed = (message: string): unknown => expect.objectContaining({ name: 'GameAddonArchiveError', code: 'GAME_ADDON_DOWNLOAD_FAILED', message })
+
+/** Check that a download failed because its server has another file than the pinned one, with how it differs. */
+function expectWrong(failure: unknown, difference: string): void {
+  expect(failure).toBeInstanceOf(WrongArchiveError)
+  expect(failure).toMatchObject({
+    name: 'GameAddonArchiveError', code: 'GAME_ADDON_ARCHIVE_CORRUPT',
+    message: `The archive from ${ARCHIVE.url} ${difference} The file on its server is not the one that this version of WASD Engine expects; an update of WASD Engine brings the right one.`,
+  })
+}
 
 describe('downloadArchive', () => {
   it('gives the archive its name once it is complete', async () => {
@@ -175,6 +188,46 @@ describe('downloadArchive', () => {
     expect((await readdir(folder)).sort()).toEqual(['a.zip', `b.zip.${String(first)}.part`])
   })
 
+  it('keeps the part of an earlier download from another process, from its first request on and while bytes come slowly', async () => {
+    const { folder, file } = await cache('whole')
+    const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000)
+    await utimes(join(folder, part()), yesterday, yesterday)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
+    /** What downloads of the same archive ask for in another live process, the one that runs these tests' workers. */
+    const others: unknown[] = []
+    const elsewhere = async (): Promise<void> => {
+      const host = server(answer(WHOLE))
+      const pid = vi.spyOn(process, 'pid', 'get').mockReturnValue(process.ppid)
+      const { failure } = await fetched(file, host)
+      pid.mockRestore()
+      others.push({ failure, ranges: host.ranges })
+      await rm(file)
+    }
+    const left = [...Buffer.from(' file')]
+    const slow: Answer = async () => {
+      await elsewhere()
+      return new Response(new ReadableStream<Uint8Array>({
+        async pull(body) {
+          // Until the last moment before a stall; reading the folder lets what a timer started reach the disk.
+          for (let second = 1; second < STALL_MS / 1000; second++) {
+            vi.advanceTimersByTime(1000)
+            await readdir(folder)
+          }
+          vi.advanceTimersByTime(999)
+          await elsewhere()
+          body.enqueue(Uint8Array.of(left.shift()!))
+          if (left.length === 0) body.close()
+        },
+      }, { highWaterMark: 0 }), { status: 206, headers: { 'content-range': 'bytes 5-9/10' } })
+    }
+    const host = server(slow)
+    expect((await fetched(file, host)).failure).toBeUndefined()
+    expect(host.ranges).toEqual(['bytes=5-'])
+    expect(others).toEqual(Array.from({ length: 6 }, () => ({ failure: undefined, ranges: [undefined] })))
+    expect(await readFile(file, 'utf8')).toBe(WHOLE)
+    expect(await readdir(folder)).toEqual(['a.zip'])
+  })
+
   it('goes on with its own part when that is the longest, or when it cannot take over a longer one', async () => {
     const longest = await cache('whole f')
     await writeFile(join(longest.folder, part(await endedProcess())), 'whole')
@@ -219,11 +272,13 @@ describe('downloadArchive', () => {
     ['an unreachable server', unreachable, `Cannot reach the archive at ${ARCHIVE.url}: fetch failed: getaddrinfo ENOTFOUND example.test`],
     ['a broken connection', cut('', 5), `Downloading the archive from ${ARCHIVE.url} broke off: terminated: other side closed`],
     ['a broken server', answer(null, 500), `Downloading the archive from ${ARCHIVE.url} failed with HTTP 500.`],
-    ['an answer that ends early', answer('whole'), `Downloading the archive from ${ARCHIVE.url} ended after 5 of its 10 bytes.`],
+    ['an answer that ends early', capped(5, 5), `Downloading the archive from ${ARCHIVE.url} ended after 5 of its 10 bytes.`],
     [
       'a part that does not say where it starts', answer(' file', 206),
       `Downloading the archive from ${ARCHIVE.url} failed: the server sent a part without saying where it starts.`,
     ],
+    ['the page of a network that asks for a sign-in', page(), PAGE_FAILURE],
+    ['such a page that states its size', page({ 'content-length': '4550' }), PAGE_FAILURE],
   ])('reports %s after two requests in a row without a new byte, and keeps what arrived', async (_case, failing, message) => {
     const { folder, file } = await cache()
     const host = server(cut('whole'), failing, failing)
@@ -233,6 +288,21 @@ describe('downloadArchive', () => {
     expect(host.ranges).toEqual([undefined, 'bytes=5-', 'bytes=5-'])
     expect(await readdir(folder)).toEqual([part()])
     expect(await readFile(join(folder, part()), 'utf8')).toBe('whole')
+  })
+
+  it('goes on after what arrived once a network that asked for a sign-in lets the archive through', async () => {
+    const { file } = await cache('whole')
+    const host = server(page(), rest(5))
+    expect(await fetched(file, host)).toEqual({ failure: undefined, received: [5, 10] })
+    expect(host.ranges).toEqual(['bytes=5-', 'bytes=5-'])
+    expect(await readFile(file, 'utf8')).toBe(WHOLE)
+  })
+
+  it('takes an answer that states the size of the archive, whatever the server calls it', async () => {
+    const { file } = await cache()
+    const named: Answer = () => Promise.resolve(new Response(WHOLE, { headers: { 'content-type': 'text/html', 'content-length': '10' } }))
+    expect((await fetched(file, server(named))).failure).toBeUndefined()
+    expect(await readFile(file, 'utf8')).toBe(WHOLE)
   })
 
   it('reports at once what another request would meet again, and keeps what arrived', async () => {
@@ -299,28 +369,60 @@ describe('downloadArchive', () => {
     expect(await readdir(repaired.folder)).toEqual(['a.zip'])
     const damaged = await cache(kept)
     const bad = await fetched(damaged.file, server(...first, answer('whale file')))
-    expect(bad.failure).toEqual(failed(`The archive from ${ARCHIVE.url} does not have the SHA-256 that it must have.`, 'GAME_ADDON_ARCHIVE_CORRUPT'))
+    expectWrong(bad.failure, 'does not have the SHA-256 that it must have.')
     expect(await readdir(damaged.folder)).toEqual([])
   })
 
   it('gives up an archive that several requests brought wrong twice', async () => {
     const { folder, file } = await cache('WHOLE')
     const host = server(rest(5), cut('whale'), rest(5))
-    expect((await fetched(file, host)).failure).toEqual(failed(`The archive from ${ARCHIVE.url} does not have the SHA-256 that it must have.`, 'GAME_ADDON_ARCHIVE_CORRUPT'))
+    expectWrong((await fetched(file, host)).failure, 'does not have the SHA-256 that it must have.')
     expect(host.ranges).toEqual(['bytes=5-', undefined, 'bytes=5-'])
     expect(await readdir(folder)).toEqual([])
   })
 
   it.each<[string, Answer, string]>([
-    ['is larger', answer('whole file and more'), `The archive from ${ARCHIVE.url} is larger than the 10 bytes it must have.`],
-    ['states that it is smaller', stated('whole'), `The archive from ${ARCHIVE.url} has 5 bytes instead of 10.`],
-    ['has other bytes', answer('whale file'), `The archive from ${ARCHIVE.url} does not have the SHA-256 that it must have.`],
-  ])('refuses an archive that one answer brought and that %s than pinned, and keeps nothing of it', async (_case, sent, message) => {
-    const { folder, file } = await cache()
-    const host = server(sent)
-    expect((await fetched(file, host)).failure).toEqual(failed(message, 'GAME_ADDON_ARCHIVE_CORRUPT'))
-    expect(host.ranges).toEqual([undefined])
-    expect(await readdir(folder)).toEqual([])
+    ['is larger', answer('whole file and more'), 'is larger than the 10 bytes it must have.'],
+    ['has other bytes', answer('whale file'), 'does not have the SHA-256 that it must have.'],
+  ])('refuses an archive that one answer brought and that %s than pinned, and keeps nothing of it', async (_case, sent, difference) => {
+    // A server that cannot send parts sends everything also to a request for the rest.
+    for (const kept of [undefined, 'whole']) {
+      const { folder, file } = await cache(kept)
+      const host = server(sent)
+      expectWrong((await fetched(file, host)).failure, difference)
+      expect(host.ranges).toHaveLength(1)
+      expect(await readdir(folder)).toEqual([])
+    }
+  })
+
+  it('refuses a whole file that states another size before it reads it, and leaves alone what arrived', async () => {
+    for (const kept of [undefined, 'whole']) {
+      const { folder, file } = await cache(kept)
+      const host = server(unread({ 'content-length': '12' }))
+      const { failure, received } = await fetched(file, host)
+      expectWrong(failure, 'has 12 bytes instead of 10.')
+      expect([received, host.waits]).toEqual([[], []])
+      expect(await readdir(folder)).toEqual(kept === undefined ? [] : [part()])
+    }
+  })
+
+  it('refuses an archive that ends at the same byte in two whole answers, neither of which states its size', async () => {
+    // A server that cannot send parts, and one that has nothing after that byte.
+    for (const answers of [[answer('whole'), answer('whole')], [answer('whole'), answer(null, 416), answer('whole')]]) {
+      const { folder, file } = await cache()
+      const host = server(...answers)
+      expectWrong((await fetched(file, host)).failure, 'has 5 bytes instead of 10.')
+      expect(host.ranges).toHaveLength(answers.length)
+      expect(await readdir(folder)).toEqual([])
+    }
+  })
+
+  it('takes answers that end at different bytes, or before the first, for broken connections', async () => {
+    for (const [answers, bytes] of [[['whole f', 'whole', 'who'], 3], [['', ''], 0]] as const) {
+      const { file } = await cache()
+      const { failure } = await fetched(file, server(...answers.map(body => answer(body))))
+      expect(failure).toEqual(failed(`Downloading the archive from ${ARCHIVE.url} ended after ${bytes} of its 10 bytes.`))
+    }
   })
 
   it('ends a request whose server never answers, and says so after the second', async () => {

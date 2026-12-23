@@ -3,6 +3,7 @@ import { readFile, rm, utimes } from 'node:fs/promises'
 import { join } from 'node:path'
 import sharp from 'sharp'
 import { describe, expect, it, vi } from 'vitest'
+import { INSTALL_HELP } from '../src/developer-tools.ts'
 import { callTool, text } from './composition.ts'
 import { going, until, writeFiles } from './scratch.ts'
 import { studio, type Studio } from './studio.ts'
@@ -35,8 +36,7 @@ describe('unreal_project', () => {
 
   it('says what the engine lacks', async () => {
     const made = await studio({ xcode: '' })
-    expect(await failure(made, 'unreal_project', { name: 'Race', template: 'blank' })).toBe(
-      'Error: Unreal Engine needs Xcode, which the user installs from the App Store and opens once.')
+    expect(await failure(made, 'unreal_project', { name: 'Race', template: 'blank' })).toBe(`Error: ${INSTALL_HELP.xcode}`)
   })
 })
 
@@ -52,6 +52,12 @@ describe('unreal_run', () => {
     expect(await made.requests('screenshot')).toMatchObject([{ maxWidth: 640, format: 'jpeg' }])
     const { args } = (await made.records()).findLast(({ program }) => program === 'UnrealEditor-Cmd')!
     expect(args).toEqual(expect.arrayContaining([join(made.work, 'Race.uproject'), '/Game/Maps/Two', '-game', '-ResX=640', '-ResY=360', '-ExecCmds=stat fps']))
+  })
+
+  it('opens a map whose name is in another language', async () => {
+    const made = await withProject({ game: { scene: '/Game/マップ/レベル1' } })
+    expect(text(await made.call('unreal_run', { map: '/Game/マップ/レベル1' }))).toContain(', map /Game/マップ/レベル1, ')
+    expect((await made.records()).findLast(({ program }) => program === 'UnrealEditor-Cmd')?.args?.[1]).toBe('/Game/マップ/レベル1')
   })
 
   it('takes the project\'s own map, the default size, and no picture unless asked', async () => {
@@ -80,7 +86,7 @@ describe('unreal_run', () => {
     const made = await withProject()
     const started = await made.programs()
     for (const [refused, ...others] of [
-      ['-log', '-x'], ['-NoAgentMode'], ['/LOG'], ['--noagentmode'], ['-LiveCoding'], ['-run=Cook'], ['CookCommandlet'],
+      ['-log', '-x'], ['-NoAgentMode'], ['/LOG'], ['--noagentmode'], ['-LiveCoding'], ['-run=Cook'], ['CookCommandlet'], ['/CookCommandlet'],
     ] as const) {
       expect(await failure(made, 'unreal_run', { args: [...others, refused] })).toBe(`Error: args may not hold ${refused}: it opens a window, and Unreal runs without one.`)
     }

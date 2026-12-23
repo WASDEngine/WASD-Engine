@@ -156,7 +156,7 @@ kind 5    u32 LE request id, LE f32 samples, left and right interleaved   harnes
 
 | `type` | Fields | Sent |
 |---|---|---|
-| `hello` | `protocol` (3), `token`, `pid`, `godot` (the Godot version string, or the name and version of another engine, such as `Unreal Engine 5.9.0`), `project` (`application/config/name`), `mainScene`, `displayServer`, `renderingDriver`, `renderingMethod`, `width`, `height`, and, when the game draws into the macOS embedded display server's layer, `layer`: its CAContext `context` and the game window pixels per layer point, `scale`; `wasdRuntime`, whether the runtime has the `WASDEngineRuntime` singleton of WASD Engine's LibGodot builds | First, once |
+| `hello` | `protocol` (3), `token`, `pid`, `godot` (the Godot version string, or the name and version of another engine, such as `Unreal Engine 5.9.0`), `project` (`application/config/name`, or the name of an Unreal Engine project), `projectFile` (the absolute path of the `.uproject` file that Unreal Engine opened, absent when it opened none), `mainScene`, `displayServer`, `renderingDriver`, `renderingMethod`, `width`, `height`, and, when the game draws into the macOS embedded display server's layer, `layer`: its CAContext `context` and the game window pixels per layer point, `scale`; `wasdRuntime`, whether the runtime has the `WASDEngineRuntime` singleton of WASD Engine's LibGodot builds | First, once |
 | `status` | `frame`, `fps`, `paused`, `scene` (the current scene's `res://` file; in the first frame, before the scene the game opens is current, that scene's file; otherwise empty), `mouseMode`, `width`, `height`, `droppedLogs` | Every second, and in the frame where the current scene or the mouse mode changes |
 | `busy` | `frame`, whose `_process` began last, and `ms`, the milliseconds since | Every second while the main loop has not reached the harness's `_process` for a second, from a thread of the harness; every other message comes from the main loop |
 | `logs` | `entries`, each with `level`, `message`, `time_ms`, and when known `file`, `line`, `function`, `code`, and `backtrace` frames of `function`, `file`, and `line` | In each frame that has new entries; entries logged before the connection follow once it opens |
@@ -193,7 +193,7 @@ The harness logger keeps at most 4,000 unsent entries, drops the oldest beyond t
 - `ctx.godot` sends `quit` with `id` 0 and does not wait for its answer.
 - `locate` visits at most 50,000 nodes, internal children included, of the root viewport and of the visible windows that Godot embeds in the game window, such as dialogs and popups, and skips other viewports, which `elsewhere` names; text matches rank an exact button, an exact control, a button without case, then a control without case, and the last in tree order wins among equals.
 - The harness flushes its log buffer before each answer, so the lines a request's code printed reach the Host before its answer. The error answer of `eval` code that stopped at an error carries `script`, the `res://wasd_eval_<n>.gd` path whose entries its message lists; tools leave exactly those entries out of their closing report. `eval` code compiled as one expression whose only error is `Trying to get a return value of a method that returns "void"` answers null, and that error stays out of the log. `eval` code that awaits answers with an error once its `timeoutMs` passes or a `cancel` names it, and keeps running unless its request carried `stoppable: true`, as `godot_play` sends its steps' code: the harness then frees the node that runs it, which ends it where it awaits.
-- **Frame rate of a game nobody shows.** `ctx.godot` sends `pace` with `hiddenFps` (10 by default) to a windowless game once `hiddenDelayMs` (30 s by default) passed since the game connected, since the last view of it ended, or since its last request settled. A view is a `godot.view` stream, which the Game tab holds while it shows the run's picture, or a frame stream. A new view, and any request other than `pace` and `stream`, first sends `pace` with `maxFps` 0, so the request runs at the game's own frame rate. A game with a window, on Linux and Windows, is never capped.
+- **Frame rate of a game nobody shows.** `ctx.godot` sends `pace` with `hiddenFps` (10 by default) to a windowless game once `hiddenDelayMs` (30 s by default) passed since the game connected, since the last view of it ended, or since its last request settled. A view is a `godot.view` stream, which the Game tab holds while it shows the run's picture, or a frame stream. A new view, and any request other than `pace` and `stream`, first sends `pace` with `maxFps` 0, so the request runs at the game's own frame rate. The harness keeps the cap by waiting at the start of each frame and never writes it to `Engine.max_fps`, which a game may save and restore. A game with a window, on Linux and Windows, is never capped.
 - **Presentation of a game nobody displays.** A windowless game presents its frames only while a display shows it: a `godot.view` stream, which the Game tab holds while it shows the run's picture. Without one, `ctx.godot` sends `pace` with `present: false`, and the harness detaches the root viewport from the screen, has it update every frame into its texture, which screenshots and frame streams read, and caps `Engine.max_fps` at the screen's refresh rate, as presenting paces it. Presenting waits for the window server, which returns a window's frames late while another process presents many frames, so a game that presents beside another presenting game stalls for hundreds of milliseconds at a time.
 
 <a id="input-events"></a>
@@ -734,7 +734,7 @@ offers(id: GameEngineId): boolean
 async projectEngine(folder: string): Promise<GameEngineId | undefined>
 
 /**
- * Install an engine, or join its running installation, such as again after one failed.
+ * Install an engine as the user asks, or join its running installation, such as again after one failed.
  * @param id - the engine.
  * @param signal - ends this wait; the installation continues.
  * @returns the engine once the installation settled.
@@ -789,6 +789,14 @@ toolOwner(name: string): GameMcpToolOwner | undefined
  * @returns the entries, in the order the listeners put them.
  */
 async activity(): Promise<readonly GameActivity[]>
+
+/**
+ * Whether a tool call of a connected agent runs now, from the arrival of its request until its response is made. The
+ * Desktop app asks before it quits or installs an update, which would cut the call off. Unlike `activity`, the answer
+ * waits for no other plugin.
+ * @returns true while a call runs.
+ */
+callsRunning(): boolean
 
 /**
  * Follow the server for the window: its state, endpoint, and setup prompt, and the agents seen.
@@ -912,7 +920,7 @@ async stopGame(agent: Agent): Promise<void>
 @Remote({ mode: 'stream' }) async * view(sessionId: SessionId, runId: string, signal: AbortSignal): AsyncIterable<GodotViewItem>
 
 /**
- * Install a missing runtime, or join the install already running.
+ * Install a missing runtime, or join the install already running, as the user asks.
  * @param kind - the runtime that the Game tab reports missing.
  * @param signal - stops this wait; the install continues.
  * @returns the runtime view after the install settled; `godot/runtime-unavailable` when no plugin runs games of `kind`.
@@ -1263,7 +1271,8 @@ provide(provider: ToolSetupProvider): () => void
 @Remote({ mode: 'stream' }) async* follow(signal: AbortSignal): AsyncIterable<ToolSetupView>
 
 /**
- * Try every failed tool again now, as the user asks, also beside one that installs. The view tells how it goes.
+ * Try every failed tool again now, as the user asks, also beside one that installs, and also one whose server had a
+ * wrong file. The view tells how it goes.
  * @returns once the attempts began.
  */
 @Remote async retry(): Promise<void>

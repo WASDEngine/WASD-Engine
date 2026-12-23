@@ -33,6 +33,8 @@ export interface PresetMount {
   readonly tree: EntryTree
   /** The standing scope key agents are parented to (undefined only in torn-down records). */
   readonly key: ScopeKey | undefined
+  /** WASDEngine fork: the rows that admission denied, each rendered as one diagnostic with its reason. */
+  readonly denied: readonly string[]
 }
 
 /**
@@ -206,11 +208,14 @@ export async function mountPreset(ctx: Context, id: string, plugins: PresetDefin
   await ctx.fiber.await()
   const tree = new PresetTree(ctx)
   ctx.effect(() => () =>{  tree.root.stop() }, 'agent-preset.tree')
-  await tree.root.update(prepareProfileEntries(ctx, plugins as EntryOptions[], ctx.baseUrl))
+  const denied: string[] = []
+  await tree.root.update(prepareProfileEntries(ctx, plugins as EntryOptions[], ctx.baseUrl, undefined, (row, reason) => {
+    denied.push(`${typeof row.id === 'string' ? row.id : row.name}: ${reason}`)
+  }))
   const audit = await auditRows(tree)
   const leaked = leakedServices(ctx, ctx.fiber)
   if (audit.failed.length > 0) throw new Error(audit.failed.join('\n'))
   if (leaked.length > 0) throw new Error(`Preset services require isolate realms: ${leaked.join(', ')}`)
-  const mount = { presetId: id, fiber: ctx.fiber, tree, key: scopeOf(ctx) }
+  const mount = { presetId: id, fiber: ctx.fiber, tree, key: scopeOf(ctx), denied }
   return mount
 }

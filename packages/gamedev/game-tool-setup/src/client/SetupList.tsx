@@ -28,6 +28,14 @@ function ItemMark({ item }: { readonly item: ToolSetupItem }) {
   }
 }
 
+/** What the tool is for, or why it could not be installed; the Host's own words, which may be cut, are the hover text. */
+function ItemDetail({ item, t }: { readonly item: ToolSetupItem; readonly t: Translate }) {
+  const { id, state, message, wrongFile } = item
+  if (state !== 'failed') return <span className={css.purpose}>{t(`${id}.purpose`)}</span>
+  if (wrongFile === true) return <span className={css.advice} title={message}>{t('failed.wrongFile')}</span>
+  return <span className={css.reason} title={message}>{message}</span>
+}
+
 /** Props of {@link SetupList}. */
 export interface SetupListProps {
   /** The list's element, which the row reads to tell whether a click or the focus left it. */
@@ -64,15 +72,13 @@ export function SetupList({ listRef, id, anchor, setup, retry, t }: SetupListPro
       {phase === 'running' && <p className={css.hint}>{t('list.hint')}</p>}
       <ul className={css.items}>
         {items.map((item) => {
-          const { id: tool, state, message } = item
+          const { id: tool, state } = item
           return (
             <li key={tool} className={css.item} data-tool={tool}>
               <span className={css.mark} aria-hidden="true"><ItemMark item={item} /></span>
               <span className={css.words}>
                 <span className={css.name}>{t(`${tool}.name`)}</span>
-                {state === 'failed'
-                  ? <span className={css.reason} title={message}>{message}</span>
-                  : <span className={css.purpose}>{t(`${tool}.purpose`)}</span>}
+                <ItemDetail item={item} t={t} />
               </span>
               {state === 'failed' ? <SetupRetry retry={retry} t={t} /> : <span className={css.amount}>{itemText(state, item, t)}</span>}
             </li>

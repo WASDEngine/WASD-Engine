@@ -20,7 +20,7 @@ import { createInflateRaw, crc32 } from 'node:zlib'
 import { withFileLock } from '@deepseek-ai/dsh-atomic-write'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import { untilAborted } from './abort.ts'
-import { download, MOVE_LOCK_WAIT_MS, removeUnneeded, renameHeld, type DownloadHost, type Transfer } from './download.ts'
+import { download, MOVE_LOCK_WAIT_MS, removeUnneeded, renameHeld, WRONG_FILE_ADVICE, type DownloadHost, type Transfer } from './download.ts'
 import { GODOT_ERROR } from './errors.ts'
 
 /** One template of the plugin configuration. */
@@ -59,6 +59,9 @@ export class GodotTemplateError extends HarnessError {
   }
 }
 
+/** The failure of a template whose archive holds another file than the pinned one: another download would bring it again. */
+class WrongTemplateError extends GodotTemplateError {}
+
 /** The tail read first: the end-of-directory record plus the largest archive comment. */
 const TAIL_BYTES = 65_536 + 22
 const END_OF_DIRECTORY = 0x06054b50
@@ -88,6 +91,8 @@ async function isFile(path: string): Promise<boolean> {
 /** Resolves, and on first use downloads, one export template. */
 export class ExportTemplateManager {
   private pending: Promise<string> | undefined
+  /** The failure of a download that brought another file than the pinned one, which ends every later call too. */
+  private wrong: WrongTemplateError | undefined
   private readonly lifetime = new AbortController()
 
   /**
@@ -106,7 +111,7 @@ export class ExportTemplateManager {
 
   /**
    * The template file, downloading it once when neither a configured nor a downloaded one exists. Concurrent calls
-   * share one download.
+   * share one download, and after one that brought another file than the pinned one, none starts again.
    * @param signal - stops this caller's wait; a download another caller shares continues.
    * @returns the absolute template path.
    * @throws {GodotTemplateError} when the configured file is missing, or the download fails or does not match.
@@ -120,7 +125,11 @@ export class ExportTemplateManager {
     }
     const installed = this.installedPath()
     if (await isFile(installed)) return installed
-    this.pending ??= this.install().finally(() => { this.pending = undefined })
+    if (this.wrong !== undefined) throw this.wrong
+    this.pending ??= this.install().catch((error: unknown) => {
+      if (error instanceof WrongTemplateError) this.wrong = error
+      throw error
+    }).finally(() => { this.pending = undefined })
     return await untilAborted(this.pending, signal)
   }
 
@@ -258,7 +267,7 @@ export class ExportTemplateManager {
       else await pipeline(transfer.chunks, check, sink, { signal: transfer.signal })
       if (size !== entry.size || checksum >>> 0 !== entry.crc) throw new GodotTemplateError(`The downloaded ${platform} export template is damaged.`)
       if (digest.digest('hex') !== this.settings.sha256) {
-        throw new GodotTemplateError(`The downloaded ${platform} export template does not match the SHA-256 the Godot plugin configuration pins; set ${this.settings.field}Sha256 for the configured runtime version.`)
+        throw new WrongTemplateError(`The downloaded ${platform} export template does not match the SHA-256 the Godot plugin configuration pins; set ${this.settings.field}Sha256 for the configured runtime version. ${WRONG_FILE_ADVICE}`)
       }
     })
   }

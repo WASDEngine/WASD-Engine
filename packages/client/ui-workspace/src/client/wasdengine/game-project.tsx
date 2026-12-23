@@ -152,12 +152,18 @@ export interface GameProjectSetupNotice {
 }
 
 /**
- * Outcome of one creation attempt; a failure carries the Host's error code and message, and a refused name the Host's
- * reason.
+ * Outcome of one creation attempt; a failure carries the Host's error code and message, a refused name the Host's reason,
+ * and a path that Unreal Engine misreads the character that it misreads.
  */
 export type GameProjectOutcome =
   | { readonly ok: true }
-  | { readonly ok: false; readonly code: string; readonly message: string; readonly problem?: GameProjectNameProblem }
+  | {
+    readonly ok: false
+    readonly code: string
+    readonly message: string
+    readonly problem?: GameProjectNameProblem
+    readonly character?: string
+  }
 
 /** Business face of the dialog. */
 export interface GameProjectDialogInjected {
@@ -341,9 +347,10 @@ export function applyGameProjects(ctx: Context, dependencies: GameProjectDepende
         const created = await remote.create({ name, directory, ...engine === undefined ? {} : { engine } })
         if (!created.ok) {
           const { error } = created
-          return error.code === 'gameProject/invalid-name'
-            ? { ok: false, code: error.code, message: error.message, problem: error.details.problem }
-            : { ok: false, code: error.code, message: error.message }
+          const { code, message } = error
+          if (error.code === 'gameProject/invalid-name') return { ok: false, code, message, problem: error.details.problem }
+          if (error.code === 'gameProject/unreal-path') return { ok: false, code, message, character: error.details.character }
+          return { ok: false, code, message }
         }
         // Adoption is idempotent and merges the row into the Client list that navigation reads.
         const workspace = await dependencies.workspaces.create({ path: created.value.workspace.path })
@@ -494,6 +501,7 @@ function GameProjectForm({
   const dismiss = useCallback((): void => {
     if (!creating) close()
   }, [close, creating])
+  const pickEngine = useCallback((picked: string): void => { setEngine(picked); setError(null) }, [])
   const submit = useCallback((): void => {
     if (blocked) return
     setCreating(true)
@@ -511,6 +519,9 @@ function GameProjectForm({
           break
         case 'gameProject/invalid-directory':
           setError(t('error.invalidDirectory'))
+          break
+        case 'gameProject/unreal-path':
+          setError(t('error.unrealPath', { character: outcome.character ?? '' }))
           break
         default:
           setError(t('error.failed', { message: outcome.message }))
@@ -561,7 +572,7 @@ function GameProjectForm({
           />
           <span className={css.hint}>{suggested === null ? t('hint.noLocation') : t('hint.location')}</span>
         </label>
-        {engineChoice({ engine, pick: setEngine, busy: creating })}
+        {engineChoice({ engine, pick: pickEngine, busy: creating })}
         {offerWorktrees && (
           <div className={css.option}>
             <Checkbox checked={isolate} disabled={creating} onChange={setIsolate} label={t('worktrees.label')} />

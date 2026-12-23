@@ -12,8 +12,10 @@
 #include "Misc/EngineVersion.h"
 #include "Misc/OutputDeviceRedirector.h"
 #include "Misc/Parse.h"
+#include "Misc/Paths.h"
 #include "Misc/ScopeLock.h"
 #include "Misc/StringOutputDevice.h"
+#include "Templates/UnrealTemplate.h"
 #include "UObject/UObjectGlobals.h"
 #if PLATFORM_WINDOWS
 #include "Windows/WindowsHWrapper.h"
@@ -47,7 +49,7 @@ namespace
 
 FWasdHarness::~FWasdHarness()
 {
-	FTSTicker::RemoveTicker(Ticker);
+	FCoreDelegates::OnEndFrame.Remove(FrameHandle);
 	FCoreDelegates::OnEnginePreExit.Remove(ExitHandle);
 	FCoreUObjectDelegates::PreLoadMap.Remove(MapHandle);
 	if (Logs.IsValid())
@@ -68,7 +70,7 @@ bool FWasdHarness::Start(const int32 Port, const FString& InToken)
 		return false;
 	}
 	GLog->AddOutputDevice(Logs.Get());
-	Ticker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FWasdHarness::TickFrame));
+	FrameHandle = FCoreDelegates::OnEndFrame.AddRaw(this, &FWasdHarness::TickFrame);
 	ExitHandle = FCoreDelegates::OnEnginePreExit.AddRaw(this, &FWasdHarness::SayGoodbye);
 	// The first map loads before the first frame, and its actors begin to play while it does.
 	MapHandle = FCoreUObjectDelegates::PreLoadMap.AddLambda([this](const FString&) { Logs->ProjectRuns(); });
@@ -84,13 +86,24 @@ void FWasdHarness::SayHello()
 	Hello->SetNumberField(TEXT("pid"), FPlatformProcess::GetCurrentProcessId());
 	Hello->SetStringField(TEXT("godot"), FString::Printf(TEXT("Unreal Engine %s"), *FEngineVersion::Current().ToString(EVersionComponent::Patch)));
 	Hello->SetStringField(TEXT("project"), FApp::GetProjectName());
+	// Two projects may have the same name.
+	if (FPaths::IsProjectFilePathSet())
+	{
+		Hello->SetStringField(TEXT("projectFile"), FPaths::ConvertRelativePathToFull(FPaths::GetProjectFilePath()));
+	}
 	Describe(*Hello);
 	Connection.Send(Hello);
 	bSaidHello = true;
 }
 
-bool FWasdHarness::TickFrame(float)
+void FWasdHarness::TickFrame()
 {
+	// A request that runs whole frames of Unreal must not start the next request within itself.
+	if (bInFrame)
+	{
+		return;
+	}
+	const TGuardValue<bool> Guard(bInFrame, true);
 	const double Now = FPlatformTime::Seconds();
 	const double Busy = Now - LastFrame - BusySeconds;
 	{
@@ -109,7 +122,7 @@ bool FWasdHarness::TickFrame(float)
 	{
 		if (bQuitting || !GetReady())
 		{
-			return true;
+			return;
 		}
 		// Getting ready may have taken long, which no sign of life needs to excuse any more.
 		LastFrame = FPlatformTime::Seconds();
@@ -127,7 +140,6 @@ bool FWasdHarness::TickFrame(float)
 		Dispatch(Message.ToSharedRef());
 	}
 	Tick(Now);
-	return true;
 }
 
 void FWasdHarness::Dispatch(const TSharedRef<FJsonObject>& Message)
@@ -267,7 +279,7 @@ void FWasdHarness::Quit()
 	}
 	bQuitting = true;
 	SayGoodbye();
-	// The main loop, and the ticker with it, ends after this frame, before the exit that this bounds, which may stall.
+	// The main loop ends with this frame, before the exit that this bounds, which may stall.
 	std::thread([]
 	{
 		FPlatformProcess::SleepNoStats(static_cast<float>(QuitSeconds));

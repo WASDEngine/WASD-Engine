@@ -500,12 +500,12 @@ posix('messages and requests', () => {
   })
 
   it('fails an answer that a stopped game never gives with why, also when its deadline comes due with the silence check', async () => {
-    const { run } = await running({ game: { freezeOn: 'screenshot', onQuit: 'ignore' } }, { requestTimeoutMs: 200, stopGraceMs: 5000 })
+    const { run } = await running({ game: { freezeOn: 'screenshot', onQuit: 'ignore' } }, { requestTimeoutMs: 1000, stopGraceMs: 5000 })
     await run.evaluate('1', undefined, signal)
     // The request goes out right after the game's last answer, and the Host then runs nothing else past its deadline,
-    // so the deadline and the silence check come due together.
+    // so the deadline and the silence check come due together, neither late by half of requestTimeoutMs.
     const shot = run.screenshot(320, signal)
-    const until = Date.now() + 230
+    const until = Date.now() + 1030
     while (Date.now() < until) {
       // The Host's event loop is busy.
     }

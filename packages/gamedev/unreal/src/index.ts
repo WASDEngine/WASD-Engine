@@ -21,19 +21,21 @@ import type {} from '@deepseek-ai/dsh-system-prompt'
 import type {} from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-working-directory'
 import z from '@deepseek-ai/schemastery'
-import { defaultPackageFolder, packageGame, prepareProject } from './build.ts'
+import { checkStart, defaultPackageFolder, packageGame, prepareProject } from './build.ts'
 import { editorTools } from './editor-tools.ts'
 import { UnrealEditors } from './editor.ts'
 import { gameTools, type UnrealHost } from './game-tools.ts'
 import { UnrealInstallation, type UnrealStatus } from './installation.ts'
-import { checkPictureSize, editorArgv, gameLaunch, unrealEnv } from './launch.ts'
+import { checkPictureSize, checkPluginPath, editorArgv, gameLaunch, unrealEnv } from './launch.ts'
 import { unrealMcpProvider } from './mcp.ts'
 import { OwnBuildInstaller, systemFreeBytes, systemTar } from './own-build.ts'
 import { sessionPictures } from './pictures.ts'
 import { unrealPlatform } from './platform.ts'
+import { convertOlderProject } from './project-release.ts'
 import { checkMap, findProjectFile, gameFiles, projectLogCategories, resolveProject } from './project.ts'
 import { unrealPrompt } from './prompt.ts'
 import { engineView, runtimeView } from './views.ts'
+import { WorkFolders } from './work-folders.ts'
 
 /** Plugin configuration. */
 export interface Config {
@@ -182,23 +184,37 @@ export function apply(ctx: Context, config: Config): void {
     maxEditors: config.maxEditors,
     prepare: async (project, signal) => {
       const ready = await installation.require(signal)
+      checkPluginPath(ready)
       await prepareProject(builds, ready.engine, project, signal)
       return { argv: (port, token) => editorArgv({ ready, project, engineArgs }, port, token), env: unrealEnv(ready.engine, 'run') }
     },
   })
   ctx.effect(() => async () => { await editors.dispose() }, 'unreal: editors')
+  // A build tool that ignores the request to end takes the grace once, and the rest is for deleting what it wrote.
+  const workFolders = new WorkFolders(join(config.dataRoot, 'work'), 2 * stopGraceMs)
+  ctx.effect(() => async () => { await workFolders.dispose() }, 'unreal: work folders')
 
   const folder = async (agent: Agent, signal: AbortSignal): Promise<string> => await ctx.workingDirectory.ensure(agent, signal)
   const host: UnrealHost = {
     runs: ctx.godot,
     editors,
+    workFolders,
     require: signal => installation.require(signal),
     folder,
     project: async (agent, requested, signal) => await resolveProject(await folder(agent, signal), requested, signal),
+    allowChanges: async (project, convert, signal) => {
+      if (convert) {
+        // Without an engine that can start with it, the project stays as it is.
+        const ready = await installation.require(signal)
+        checkPluginPath(ready)
+        await checkStart(ready.engine, project)
+      }
+      await convertOlderProject(project, version, convert)
+    },
     package: async (project, options, signal) => {
       const { engine } = await installation.require(signal)
       await editors.endOutdated(project, signal)
-      return await packageGame({ commands, timeoutMs: config.packageTimeoutMs }, engine, project, {
+      return await packageGame({ commands, timeoutMs: config.packageTimeoutMs, workFolders }, engine, project, {
         configuration: options.configuration, folder: options.folder ?? defaultPackageFolder(project),
       }, signal)
     },
@@ -244,13 +260,14 @@ export function apply(ctx: Context, config: Config): void {
     view: async () => runtimeView(await installation.view(), version),
     latest: () => runtimeView(installation.latest(), version),
     watch: listener => installation.watch(listener),
-    install: async signal => runtimeView(await installation.install(signal), version),
+    // The user's press of the Game tab's Install button.
+    install: async signal => runtimeView(await installation.install(signal, true), version),
   }
   ctx.effect(() => ctx.godot.registerEngine(provider), 'unreal: Game tab')
   ctx.effect(() => ctx.gameEngines.provide({
     id: 'unreal',
     view: async () => engineView(await installation.view(), version),
-    install: async signal => engineView(await installation.install(signal), version),
+    install: async (signal, again) => engineView(await installation.install(signal, again), version),
     watch: listener => installation.watch(listener),
     accept: async (terms, signal) => engineView(await installation.accept(terms, signal), version),
   }), 'unreal: choice of engines')

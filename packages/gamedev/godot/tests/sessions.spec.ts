@@ -175,6 +175,7 @@ posix('GodotSessions', () => {
     expect(first.logs.issues.warnings).toBe(1)
     expect(session.reportMark).toEqual(UNREPORTED)
     expect(session.replaced).toEqual([{
+      runtimeKind: 'libgodot',
       projectDir: first.project.dir,
       spawnedAt: first.spawnedAt,
       entries: [expect.objectContaining({ message: 'three' })],

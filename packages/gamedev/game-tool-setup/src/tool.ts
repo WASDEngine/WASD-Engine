@@ -35,10 +35,11 @@ export class SetupTool {
   /**
    * Install the tool, or join its running installation.
    * @param signal - ends this wait; the installation goes on.
+   * @param again - whether the user asks for this attempt, which also a tool gets whose server had a wrong file.
    * @returns the view once the installation settled.
    */
-  async install(signal: AbortSignal): Promise<InstallationView> {
-    return await this.attempt(signal, () => this.installation.install(signal))
+  async install(signal: AbortSignal, again: boolean = false): Promise<InstallationView> {
+    return await this.attempt(signal, () => this.installation.install(signal, again))
   }
 
   /**
@@ -66,7 +67,10 @@ export class SetupTool {
       case 'downloading': return { id, state: view.state, receivedBytes: view.receivedBytes, ...sized, calls }
       case 'installing':
       case 'ready': return { id, state: view.state, receivedBytes: view.totalBytes ?? 0, ...sized, calls }
-      case 'failed': return { id, state: view.state, receivedBytes: view.receivedBytes, ...sized, message: view.message, calls }
+      case 'failed': {
+        const { state, receivedBytes, message, wrongFile } = view
+        return { id, state, receivedBytes, ...sized, message, ...wrongFile === true ? { wrongFile } : {}, calls }
+      }
       /* v8 ignore next -- closed InstallationView union exhaustiveness guard */
       default: return assertNever(view, 'InstallationView')
     }

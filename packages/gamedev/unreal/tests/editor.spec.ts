@@ -4,6 +4,7 @@ import { createConnection } from 'node:net'
 import { dirname, join } from 'node:path'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { CommandHost } from '../src/command.ts'
+import { MAX_PENDING } from '../src/connection.ts'
 import { UnrealEditor, UnrealEditors, type EditorsOptions } from '../src/editor.ts'
 import { editorArgv, UNREAL_ENV, unrealEnv } from '../src/launch.ts'
 import { editorFiles, readProject, type UnrealProject } from '../src/project.ts'
@@ -148,6 +149,66 @@ describe('a project\'s editor', () => {
     await expect(missing.editors.use(await missing.project('Race'), going, run('1'))).rejects.toThrow('The Unreal editor could not start: ')
   })
 
+  it('may load a large project for minutes before it says hello', async () => {
+    const { editors, project, records, sayHello } = await studio({ editor: { helloWaits: true } }, { startTimeoutMs: 600_000 })
+    const file = await project('Race')
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    onTestFinished(() => { vi.useRealTimers() })
+    const call = editors.use(file, going, run('1'))
+    await vi.waitFor(async () => { expect((await records()).at(-1)).toMatchObject({ connected: true }) }, { timeout: 5000 })
+    vi.advanceTimersByTime(580_000)
+    vi.useRealTimers()
+    await sayHello()
+    expect(await call).toMatchObject({ value: null })
+  })
+
+  it.each<[string, NonNullable<FakeUnrealConfig['editor']>, Partial<EditorsOptions>, string]>([
+    ['quits', {}, {}, 'ended with exit code 0.'],
+    ['goes on', { ignoresQuit: true }, { startTimeoutMs: 1000 }, 'did not get ready within 1 seconds.'],
+  ])('says that its connection may have found no room among those of other programs when it %s', async (_what, config, options, failure) => {
+    const commands = await fakeCommands('/')
+    const { editors, project } = await studio({ editor: config }, { commands, ...options })
+    const spawn = commands.subprocess.spawn.bind(commands.subprocess)
+    vi.spyOn(commands.subprocess, 'spawn').mockImplementationOnce((spec) => {
+      const port = Number(/-WasdPort=(\d+)/u.exec(spec.argv.join(' '))?.[1])
+      // One more than may wait, so that one finds no room before the editor connects.
+      for (let count = 0; count <= MAX_PENDING; count++) {
+        const stranger = createConnection(port, '127.0.0.1').on('error', () => {})
+        onTestFinished(() => { stranger.destroy() })
+      }
+      return spawn(spec)
+    })
+    await expect(editors.use(await project('Race'), going, run('1'))).rejects.toThrow(`The Unreal editor of Race ${failure} Other programs on this computer held every `
+      + 'connection that may wait for the editor, so WASD Engine may have refused the editor\'s own. Try again.')
+  })
+
+  it.each<[string, NonNullable<FakeUnrealConfig['editor']>, string]>([
+    ['another project of the same name', { opens: '/elsewhere/Race.uproject' }, '/elsewhere/Race.uproject'],
+    ['no project', { opens: '' }, 'no project'],
+    ['another project, of which its plugin knows only the name', { opens: '/elsewhere/Rally.uproject', namesOnly: true }, 'Rally'],
+  ])('is not asked for anything when it opened %s', async (_what, config, opened) => {
+    const { editors, project, records } = await studio({ editor: config })
+    const file = await project('Race')
+    await expect(editors.use(file, going, run('1'))).rejects.toMatchObject({
+      code: 'UNREAL_EDITOR',
+      message: `The Unreal editor opened ${opened} instead of ${file}, so WASD Engine ended it before it changed anything. Unreal may misread the path: `
+        + 'ask the user to give the project\'s folders plain names, and try again.',
+    })
+    const requests = async (): Promise<unknown[]> => (await records()).flatMap(({ request }) => request?.type ?? [])
+    await until(async () => (await requests()).length > 0)
+    expect(await requests()).toEqual(['quit'])
+  })
+
+  it('takes calls when it names its project by a link to it, or by its name alone', async () => {
+    const { editors, project, folder, configure } = await studio({})
+    const [file, long] = await Promise.all([project('Race'), project('R'.repeat(70))])
+    await symlink(dirname(file), join(folder, 'link'), 'junction')
+    await configure({ editor: { opens: join(folder, 'link', 'Race.uproject') } })
+    expect(await editors.use(file, going, run('1'))).toMatchObject({ value: null })
+    await configure({ editor: { opens: `/elsewhere/${'R'.repeat(63)}.uproject`, namesOnly: true } })
+    expect(await editors.use(long, going, run('1'))).toMatchObject({ value: null })
+  })
+
   it('quotes what it printed as errors when it logged nothing', async () => {
     const argv = (): string[] => ['/bin/sh', '-c', 'echo "dyld: Library not loaded" >&2; exit 134']
     const { editors, project } = await studio({}, { prepare: () => Promise.resolve({ argv, env: UNREAL_ENV }) })
@@ -228,6 +289,36 @@ describe('a project\'s editor', () => {
     expect(await editors.stop('/no/Other.uproject')).toBe(false)
   })
 
+  it('has its project open until its process is gone, for which a stop waits also when it is ending already', async () => {
+    // Its process outlives the request to quit and the signal, until the test ends it.
+    const { editors, project, endEditors } = await studio(
+      { editor: { ignoresQuit: true, ignoresTerm: true, silentOn: 'eval' } }, { callTimeoutMs: 200, graceMs: 10_000 },
+    )
+    onTestFinished(endEditors)
+    const file = await project('Race')
+    await expect(editors.use(file, going, run('1'))).rejects.toThrow('did not answer')
+    const stopped = editors.stop(file)
+    expect(await soon(stopped)).toBe('waits')
+    await endEditors()
+    expect(await stopped).toBe(true)
+    expect(await editors.stop(file)).toBe(false)
+  })
+
+  it('is gone after a stop while it loads its project, whose call fails before that', async () => {
+    const { editors, project, records, endEditors } = await studio(
+      { editor: { ignoresQuit: true, ignoresTerm: true, helloWaits: true } }, { graceMs: 10_000 },
+    )
+    onTestFinished(endEditors)
+    const file = await project('Race')
+    const call = expect(editors.use(file, going, run('1'))).rejects.toThrow('The Unreal editor was stopped before it started.')
+    await until(async () => (await records()).some(({ connected }) => connected === true))
+    const stopped = editors.stop(file)
+    await call
+    expect(await soon(stopped)).toBe('waits')
+    await endEditors()
+    expect(await stopped).toBe(true)
+  })
+
   it('starts none when it is stopped while the project compiles, and starts on the next call', async () => {
     const compiling = Promise.withResolvers<AbortSignal>()
     let builds = 0
@@ -248,6 +339,40 @@ describe('a project\'s editor', () => {
     expect(await programs()).toEqual([])
     expect(await editors.stop(file)).toBe(false)
     expect(await editors.use(file, going, run('1'))).toMatchObject({ value: null })
+    expect(await programs()).toEqual(['UnrealEditor-Cmd'])
+  })
+
+  it('starts none when it is stopped before its call has done what comes first', async () => {
+    const { editors, project, programs } = await studio({})
+    const file = await project('Race')
+    const waits = Promise.withResolvers<undefined>()
+    // Such as while the call waits for WASD Engine's plugin to compile before it converts an older project.
+    const call = editors.use(file, going, run('1'), async (signal) => {
+      const stopped = once(signal, 'abort')
+      waits.resolve(undefined)
+      await stopped
+      signal.throwIfAborted()
+    })
+    await waits.promise
+    expect(await editors.stop(file)).toBe(true)
+    await expect(call).rejects.toMatchObject({ code: 'UNREAL_EDITOR', message: 'The Unreal editor was stopped before it started.' })
+    expect(await editors.stop(file)).toBe(false)
+    expect(await programs()).toEqual([])
+  })
+
+  it('starts none when it is stopped while its call waits until the editor of another project is gone', async () => {
+    const { editors, project, programs, records, endEditors } = await studio(
+      { editor: { ignoresQuit: true, ignoresTerm: true } }, { maxEditors: 1, graceMs: 10_000 },
+    )
+    onTestFinished(endEditors)
+    await editors.use(await project('Other'), going, run('1'))
+    const file = await project('Race')
+    const call = expect(editors.use(file, going, run('1'))).rejects.toThrow('The Unreal editor was stopped before it started.')
+    await until(async () => (await records()).some(({ request }) => request?.type === 'quit'))
+    const stopped = editors.stop(file)
+    await endEditors()
+    expect(await stopped).toBe(true)
+    await call
     expect(await programs()).toEqual(['UnrealEditor-Cmd'])
   })
 
@@ -329,6 +454,32 @@ describe('the editors', () => {
     await moment()
     await expect(editors.use(file, AbortSignal.abort(new Error('cancelled')), keep)).rejects.toThrow('cancelled')
     await editors.use(file, going, keep)
+    expect(prepared).toHaveLength(2)
+  })
+
+  it('let a call act on the project at its turn, before its editor starts or answers it', async () => {
+    const { editors, project, prepared } = await studio({})
+    const file = await project('Race')
+    const refuse = (): Promise<void> => Promise.reject(new Error('not this project'))
+    await expect(editors.use(file, going, keep, refuse)).rejects.toThrow('not this project')
+    expect(prepared).toEqual([])
+    const release = Promise.withResolvers<undefined>()
+    const order: string[] = []
+    const first = editors.use(file, going, async (editor) => {
+      await release.promise
+      order.push('first call')
+      return editor
+    })
+    const refused = expect(editors.use(file, going, keep, refuse)).rejects.toThrow('not this project')
+    const second = editors.use(file, going, keep, async () => {
+      order.push('before the third')
+      expect((await first).over).toBe(false)
+      await writeFiles(dirname(file), { 'Race.uproject': '{ "changed": true }' })
+    })
+    release.resolve(undefined)
+    await refused
+    expect([(await second).over, (await first).over]).toEqual([false, true])
+    expect(order).toEqual(['first call', 'before the third'])
     expect(prepared).toHaveLength(2)
   })
 

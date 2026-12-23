@@ -2746,7 +2746,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: '@Remote async installEngine(id: GameEngineId, signal: AbortSignal): Promise<GameEngineView>',
-        description: 'Install an engine, or join its running installation, such as again after one failed.',
+        description: 'Install an engine as the user asks, or join its running installation, such as again after one failed.',
         parameters: [{ name: 'id', description: 'the engine.' }, { name: 'signal', description: 'ends this wait; the installation continues.' }],
         returns: 'the engine once the installation settled.',
         throws: ['{RemoteError} `gateway/bad-request` for an engine that no plugin provides.'],
@@ -2785,6 +2785,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the entries, in the order the listeners put them.',
       },
       {
+        signature: 'callsRunning(): boolean',
+        description: 'Whether a tool call of a connected agent runs now, from the arrival of its request until its response is made. The Desktop app asks before it quits or installs an update, which would cut the call off. Unlike `activity`, the answer waits for no other plugin.',
+        parameters: [],
+        returns: 'true while a call runs.',
+      },
+      {
         signature: '@Remote({ mode: \'stream\' }) async* watch(signal: AbortSignal): AsyncIterable<GameMcpView>',
         description: 'Follow the server for the window: its state, endpoint, and setup prompt, and the agents seen.',
         parameters: [{ name: 'signal', description: 'stream cancellation.' }],
@@ -2815,7 +2821,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Create a game project folder, give it a Git repository with one empty commit when Git is available, and register it as a Workspace titled with the folder name. A Git failure leaves the folder without a repository instead of failing the creation. Cancellation stops a running Git command; a created folder is still registered.',
         parameters: [{ name: 'request', description: 'folder name, fully qualified parent folder, and the game engine that the user picked.' }, { name: 'signal', description: 'caller lifetime.' }],
         returns: 'the registered Workspace, whether it holds a repository, and the message of a failed set-up by a game plugin.',
-        throws: ['`gameProject/invalid-name` for a name that is not one portable folder name; `gameProject/invalid-directory` for a parent that is not fully qualified; `gameProject/exists` when the path is taken; `gameProject/create-failed` when the Host cannot create the parent or the folder, or cannot register it.'],
+        throws: ['`gameProject/invalid-name` for a name that is not one portable folder name; `gameProject/invalid-directory` for a parent that is not fully qualified; `gameProject/unreal-path` when the user picked Unreal Engine, which misreads a character of the path; `gameProject/exists` when the path is taken; `gameProject/create-failed` when the Host cannot create the parent or the folder, or cannot register it.'],
       },
     ],
   },
@@ -2956,7 +2962,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: '@Remote async installRuntime(kind: GodotRuntimeKind, signal: AbortSignal): Promise<GodotRuntimeView>',
-        description: 'Install a missing runtime, or join the install already running.',
+        description: 'Install a missing runtime, or join the install already running, as the user asks.',
         parameters: [{ name: 'kind', description: 'the runtime that the Game tab reports missing.' }, { name: 'signal', description: 'stops this wait; the install continues.' }],
         returns: 'the runtime view after the install settled; `godot/runtime-unavailable` when no plugin runs games of `kind`.',
       },
@@ -6427,7 +6433,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: '@Remote async retry(): Promise<void>',
-        description: 'Try every failed tool again now, as the user asks, also beside one that installs. The view tells how it goes.',
+        description: 'Try every failed tool again now, as the user asks, also beside one that installs, and also one whose server had a wrong file. The view tells how it goes.',
         parameters: [],
         returns: 'once the attempts began.',
       },
@@ -10596,7 +10602,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'GameEngineView',
-    declaration: 'export interface GameEngineView {\n    readonly id: GameEngineId;\n    readonly state: GameEngineState;\n    readonly version?: string;\n    readonly progress?: GameEngineInstallProgress;\n    readonly needs?: GameEngineNeed;\n    readonly message?: string;\n    readonly terms?: GameEngineTerms;\n    readonly downloadBytes?: number;\n}',
+    declaration: 'export interface GameEngineView {\n    readonly id: GameEngineId;\n    readonly state: GameEngineState;\n    readonly version?: string;\n    readonly progress?: GameEngineInstallProgress;\n    readonly needs?: GameEngineNeed;\n    readonly message?: string;\n    readonly wrongFile?: true;\n    readonly terms?: GameEngineTerms;\n    readonly downloadBytes?: number;\n}',
   },
   {
     name: 'GameMcpCall',
@@ -10884,7 +10890,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'GodotRunSpec',
-    declaration: 'export interface GodotRunSpec {\n    readonly runId: string;\n    readonly startedBy: GodotRunStarter;\n    readonly project: GodotProject;\n    readonly scene?: string;\n    readonly size?: {\n        readonly width: number;\n        readonly height: number;\n    };\n    readonly scale?: number;\n    readonly args: readonly string[];\n    readonly engineArgs: readonly string[];\n    readonly muted: boolean;\n    readonly web: boolean;\n    readonly runtime: ResolvedGodotRuntime | GameEngineLaunch;\n    readonly windowless: boolean;\n    readonly harnessPath: string;\n    readonly hostPid: number;\n    readonly importBeforeRun: boolean;\n    readonly importTimeoutMs: number;\n    readonly startTimeoutMs: number;\n    readonly requestTimeoutMs: number;\n    readonly busyTimeoutMs: number;\n    readonly stopGraceMs: number;\n    readonly outputBytes: number;\n    readonly maxLogEntries: number;\n    readonly stream: StreamSettings;\n    readonly hidden: {\n        readonly fps: number;\n        readonly delayMs: number;\n    };\n}',
+    declaration: 'export interface GodotRunSpec {\n    readonly runId: string;\n    readonly startedBy: GodotRunStarter;\n    readonly project: GodotProject;\n    readonly aceMusic?: boolean;\n    readonly scene?: string;\n    readonly size?: {\n        readonly width: number;\n        readonly height: number;\n    };\n    readonly scale?: number;\n    readonly args: readonly string[];\n    readonly engineArgs: readonly string[];\n    readonly muted: boolean;\n    readonly web: boolean;\n    readonly runtime: ResolvedGodotRuntime | GameEngineLaunch;\n    readonly windowless: boolean;\n    readonly harnessPath: string;\n    readonly hostPid: number;\n    readonly importBeforeRun: boolean;\n    readonly importTimeoutMs: number;\n    readonly startTimeoutMs: number;\n    readonly requestTimeoutMs: number;\n    readonly busyTimeoutMs: number;\n    readonly stopGraceMs: number;\n    readonly outputBytes: number;\n    readonly maxLogEntries: number;\n    readonly stream: StreamSettings;\n    readonly hidden: {\n        readonly fps: number;\n        readonly delayMs: number;\n    };\n}',
   },
   {
     name: 'GodotRunStarter',
@@ -10900,11 +10906,11 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'GodotRuntimeView',
-    declaration: 'export interface GodotRuntimeView {\n    readonly state: \'ready\' | \'missing\' | \'installing\' | \'failed\' | \'unsupported\';\n    readonly kind?: GodotRuntimeKind;\n    readonly version?: string;\n    readonly windowless?: boolean;\n    readonly commandModifier?: \'meta\' | \'ctrl\';\n    readonly progress?: GodotRuntimeInstallProgress;\n    readonly message?: string;\n}',
+    declaration: 'export interface GodotRuntimeView {\n    readonly state: \'ready\' | \'missing\' | \'installing\' | \'failed\' | \'unsupported\';\n    readonly kind?: GodotRuntimeKind;\n    readonly version?: string;\n    readonly windowless?: boolean;\n    readonly commandModifier?: \'meta\' | \'ctrl\';\n    readonly progress?: GodotRuntimeInstallProgress;\n    readonly message?: string;\n    readonly wrongFile?: true;\n}',
   },
   {
     name: 'GodotRunView',
-    declaration: 'export interface GodotRunView {\n    readonly runId: string;\n    readonly phase: GodotRunPhase;\n    readonly startedBy: GodotRunStarter;\n    readonly projectDir: string;\n    readonly projectName?: string;\n    readonly launch: GodotRunLaunch;\n    readonly scene?: string;\n    readonly width?: number;\n    readonly height?: number;\n    readonly fps?: number;\n    readonly frame?: number;\n    readonly mouseMode?: number;\n    readonly renderer?: string;\n    readonly muted: boolean;\n    readonly windowless: boolean;\n    readonly layer?: GodotRunLayer;\n    readonly runtime: GodotRuntimeKind;\n    readonly exitCode?: number | null;\n    readonly signal?: string | null;\n    readonly message?: string;\n    readonly errorCount: number;\n    readonly warningCount: number;\n    readonly startedAt: number;\n}',
+    declaration: 'export interface GodotRunView {\n    readonly runId: string;\n    readonly phase: GodotRunPhase;\n    readonly startedBy: GodotRunStarter;\n    readonly projectDir: string;\n    readonly projectName?: string;\n    readonly aceMusic?: boolean;\n    readonly launch: GodotRunLaunch;\n    readonly scene?: string;\n    readonly width?: number;\n    readonly height?: number;\n    readonly fps?: number;\n    readonly frame?: number;\n    readonly mouseMode?: number;\n    readonly renderer?: string;\n    readonly muted: boolean;\n    readonly windowless: boolean;\n    readonly layer?: GodotRunLayer;\n    readonly runtime: GodotRuntimeKind;\n    readonly exitCode?: number | null;\n    readonly signal?: string | null;\n    readonly message?: string;\n    readonly errorCount: number;\n    readonly warningCount: number;\n    readonly startedAt: number;\n}',
   },
   {
     name: 'GodotServerExport',
@@ -11520,7 +11526,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'Installation',
-    declaration: 'export class Installation {\n    constructor(private readonly steps: InstallationSteps);\n    async view(signal: AbortSignal): Promise<InstallationView>;\n    async install(signal: AbortSignal): Promise<InstallationView>;\n    watch(listener: () => void): () => void;\n    refresh(): void;\n    async dispose(): Promise<void>;\n}',
+    declaration: 'export class Installation {\n    constructor(private readonly steps: InstallationSteps);\n    async view(signal: AbortSignal): Promise<InstallationView>;\n    async install(signal: AbortSignal, again: boolean = false): Promise<InstallationView>;\n    watch(listener: () => void): () => void;\n    refresh(): void;\n    async dispose(): Promise<void>;\n}',
   },
   {
     name: 'InstallationProgress',
@@ -11528,11 +11534,11 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'InstallationSteps',
-    declaration: 'export interface InstallationSteps {\n    look(signal: AbortSignal): Promise<\'unsupported\' | \'missing\' | \'ready\'>;\n    bytes?(): number | undefined;\n    install(progress: InstallationProgress, signal: AbortSignal): Promise<void>;\n}',
+    declaration: 'export interface InstallationSteps {\n    look(signal: AbortSignal): Promise<\'unsupported\' | \'missing\' | \'ready\'>;\n    bytes?(): number | undefined;\n    install(progress: InstallationProgress, signal: AbortSignal, again: boolean): Promise<void>;\n    isWrongFile?(error: unknown): boolean;\n}',
   },
   {
     name: 'InstallationView',
-    declaration: 'export type InstallationView = {\n    readonly state: \'unsupported\';\n} | {\n    readonly state: \'missing\';\n    readonly totalBytes?: number;\n} | {\n    readonly state: \'downloading\';\n    readonly receivedBytes: number;\n    readonly totalBytes?: number;\n} | {\n    readonly state: \'installing\';\n    readonly totalBytes?: number;\n} | {\n    readonly state: \'ready\';\n    readonly totalBytes?: number;\n} | {\n    readonly state: \'failed\';\n    readonly message: string;\n    readonly receivedBytes: number;\n    readonly totalBytes?: number;\n};',
+    declaration: 'export type InstallationView = {\n    readonly state: \'unsupported\';\n} | {\n    readonly state: \'missing\';\n    readonly totalBytes?: number;\n} | {\n    readonly state: \'downloading\';\n    readonly receivedBytes: number;\n    readonly totalBytes?: number;\n} | {\n    readonly state: \'installing\';\n    readonly totalBytes?: number;\n} | {\n    readonly state: \'ready\';\n    readonly totalBytes?: number;\n} | {\n    readonly state: \'failed\';\n    readonly message: string;\n    readonly wrongFile?: true;\n    readonly receivedBytes: number;\n    readonly totalBytes?: number;\n};',
   },
   {
     name: 'InstallBundleOptions',
@@ -13088,7 +13094,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ReplacedRunIssues',
-    declaration: 'export interface ReplacedRunIssues extends UnreportedIssues {\n    readonly projectDir: string;\n    readonly spawnedAt: number | undefined;\n}',
+    declaration: 'export interface ReplacedRunIssues extends UnreportedIssues {\n    readonly runtimeKind: GodotRuntimeKind;\n    readonly projectDir: string;\n    readonly spawnedAt: number | undefined;\n}',
   },
   {
     name: 'ReplayEnvelope',
@@ -15236,7 +15242,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ToolSetupItem',
-    declaration: 'export interface ToolSetupItem {\n    readonly id: ToolSetupId;\n    readonly state: ToolSetupState;\n    readonly receivedBytes: number;\n    readonly totalBytes?: number;\n    readonly message?: string;\n    readonly calls: ToolSetupCalls;\n}',
+    declaration: 'export interface ToolSetupItem {\n    readonly id: ToolSetupId;\n    readonly state: ToolSetupState;\n    readonly receivedBytes: number;\n    readonly totalBytes?: number;\n    readonly message?: string;\n    readonly wrongFile?: true;\n    readonly calls: ToolSetupCalls;\n}',
   },
   {
     name: 'ToolSetupProvider',
@@ -15600,7 +15606,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'WasdLaunchGame',
-    declaration: 'export interface WasdLaunchGame {\n    readonly id: string;\n    readonly title: string;\n    readonly url: string;\n    readonly visibility: WasdVisibility;\n    readonly version: number;\n    readonly description?: string;\n    readonly imageUrl?: string;\n    readonly animationUrl?: string;\n    readonly comments?: number;\n    readonly releases?: readonly WasdLaunchRelease[];\n    readonly downloads?: readonly WasdLaunchDownload[];\n}',
+    declaration: 'export interface WasdLaunchGame {\n    readonly id: string;\n    readonly title: string;\n    readonly url: string;\n    readonly visibility: WasdVisibility;\n    readonly version: number;\n    readonly description?: string;\n    readonly imageUrl?: string;\n    readonly animationUrl?: string;\n    readonly comments?: number;\n    readonly aceMusic?: boolean;\n    readonly releases?: readonly WasdLaunchRelease[];\n    readonly downloads?: readonly WasdLaunchDownload[];\n}',
   },
   {
     name: 'WasdLaunchPageChanges',

@@ -4,9 +4,10 @@
  * as the game engines plugin does for the engines that the user chose, and {@link ToolSetup.installation} makes the
  * installation for a plugin that has none of its own. With `background`, as in the Desktop app, missing
  * tools install one after another, Blender first, once a window follows them, and a failed one is tried again after a
- * while; without it, a tool installs when an agent's call needs it. The `toolSetup` Remote tells the window how far each
- * tool is. A Host without a window, such as the one that tests the packaged app, downloads nothing by itself. Each start
- * also deletes, in the background, the data folders of tools that WASD Engine no longer has (`removedToolData`).
+ * while, unless its server has another file than the expected one; without it, a tool installs when an agent's call needs
+ * it. The `toolSetup` Remote tells the window how far each tool is. A Host without a window, such as the one that tests
+ * the packaged app, downloads nothing by itself. Each start also deletes, in the background, the data folders of tools
+ * that WASD Engine no longer has (`removedToolData`).
  * @module @deepseek-ai/dsh-game-tool-setup
  */
 import { dirname, isAbsolute } from 'node:path'
@@ -33,7 +34,10 @@ export interface Config {
    * call needs it.
    */
   background: boolean
-  /** Milliseconds before a failed tool is tried again, which double after each further failure. */
+  /**
+   * Milliseconds before a failed tool is tried again, which double after each further failure; one whose server has a
+   * wrong file is not tried again by itself.
+   */
   retryInitialMs: number
   /** The longest of these waits. At least `retryInitialMs`. */
   retryMaxMs: number
@@ -172,7 +176,8 @@ export default class ToolSetup extends TypertRemoteService {
   }
 
   /**
-   * Try every failed tool again now, as the user asks, also beside one that installs. The view tells how it goes.
+   * Try every failed tool again now, as the user asks, also beside one that installs, and also one whose server had a
+   * wrong file. The view tells how it goes.
    * @returns once the attempts began.
    */
   @Remote
@@ -180,7 +185,7 @@ export default class ToolSetup extends TypertRemoteService {
     const { signal } = this.lifetime
     for (const tool of [...this.tools.values()]) {
       if ((await tool.view(signal)).state !== 'failed') continue
-      tool.install(signal).catch((error: unknown) => { this.stopped(error) })
+      tool.install(signal, true).catch((error: unknown) => { this.stopped(error) })
     }
   }
 

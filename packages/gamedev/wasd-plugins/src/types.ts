@@ -100,6 +100,11 @@ export interface WasdLaunchGame {
   readonly animationUrl?: string
   /** Comments on the page; absent when the site was not read. */
   readonly comments?: number
+  /**
+   * Whether the game's credits name ACE Music, whose license asks every screen that plays the game to credit it with a
+   * link; absent when they do not or the site was not read, which leaves the game without a build to play here.
+   */
+  readonly aceMusic?: boolean
   /** Every live version, newest first; absent when the site was not read. */
   readonly releases?: readonly WasdLaunchRelease[]
   /** The latest version's desktop builds, in platform order; absent when the site was not read. */

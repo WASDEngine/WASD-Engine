@@ -165,7 +165,7 @@ export interface ElevenLabsToolHost {
    * Without it, each set of definitions keeps its own.
    */
   readonly making?: Set<string>
-  /** The record of the model that composed each piece of music saved in a Godot project, shared by every surface's tools. */
+  /** The record of the model that composed each piece of music saved in a game project, shared by every surface's tools. */
   readonly music: MusicRecords
 }
 

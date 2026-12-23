@@ -45,7 +45,7 @@ export interface ProbeEntry {
 export type ProbeSound = (sound: SoundEntry, signal: AbortSignal) => Promise<AudioProbe | undefined>
 
 /**
- * Read a Godot project's music record.
+ * Read a game project's music record.
  * @param folder - workspace path of the project folder; empty for the workspace folder.
  * @param signal - cancellation.
  * @returns whether ACE Music composed each recorded piece; nothing for a project without a readable record.

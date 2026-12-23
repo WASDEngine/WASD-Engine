@@ -56,6 +56,11 @@ describe('an engine\'s installation', () => {
     expect(await show({ state: 'ready' })).toEqual({ state: 'ready', totalBytes: 8 })
   })
 
+  it('tells of a server that has a wrong file', async () => {
+    expect(await setup().show({ state: 'failed', message: 'It has another size.', wrongFile: true }))
+      .toEqual({ state: 'failed', message: 'It has another size.', wrongFile: true, receivedBytes: 0 })
+  })
+
   it('names no size for an engine that was there, and no reason where its plugin gives none', async () => {
     const { installation, show } = setup()
     expect(await show({ state: 'ready' })).toEqual({ state: 'ready' })
@@ -113,6 +118,21 @@ describe('in the set-up', () => {
     await vi.waitFor(() => { expect(unreal.install).toHaveBeenCalledTimes(2) })
     await fiber.dispose()
     await vi.waitFor(() => { expect(states()).toEqual([]) })
+  })
+
+  it('tries an engine whose server has a wrong file again only when the user asks', async () => {
+    const { ctx, seen } = await start('godot')
+    const godot = provider('godot')
+    godot.install.mockImplementation(async () => godot.show({ state: 'failed', message: 'It has another size.', wrongFile: true }))
+    ctx.gameEngines.provide(godot)
+    await vi.waitFor(() => { expect(seen.at(-1)?.items).toMatchObject([{ id: 'godot', state: 'failed', wrongFile: true }]) })
+    const begun = godot.install.mock.calls.length
+    // Ten of the waits after which another failure is tried again.
+    await new Promise((resolve) => { setTimeout(resolve, 200) })
+    expect(godot.install).toHaveBeenCalledTimes(begun)
+    expect(godot.install.mock.calls.some(([, again]) => again === true)).toBe(false)
+    await ctx.toolSetup.retry()
+    await vi.waitFor(() => { expect(godot.install.mock.calls.slice(begun).map(([, again]) => again)).toEqual([true]) })
   })
 
   it('waits between two attempts although the engine tells of its failure more than once', async () => {

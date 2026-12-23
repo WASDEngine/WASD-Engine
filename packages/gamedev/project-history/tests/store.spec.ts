@@ -1,8 +1,8 @@
 import { execFile } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { chmod, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { devNull, tmpdir } from 'node:os'
-import { basename, dirname, join, posix } from 'node:path'
+import { basename, dirname, join, posix, relative } from 'node:path'
 import { promisify } from 'node:util'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { findSystemGit } from '@deepseek-ai/dsh-git-runtime'
@@ -57,19 +57,65 @@ async function addUnrealProject(folder: string): Promise<void> {
   }
 }
 
+/** Write files, by their paths, into a folder. */
+async function writeFiles(folder: string, files: Readonly<Record<string, string>>): Promise<void> {
+  for (const [file, text] of Object.entries(files)) {
+    await mkdir(dirname(join(folder, file)), { recursive: true })
+    await writeFile(join(folder, file), text)
+  }
+}
+
+/** The texts of the files below a folder, by their paths relative to it with `/` separators. */
+async function textsBelow(folder: string): Promise<Record<string, string>> {
+  const entries = await readdir(folder, { recursive: true, withFileTypes: true })
+  const files = entries.filter(entry => entry.isFile()).map(entry => join(entry.parentPath, entry.name))
+  return Object.fromEntries(await Promise.all(files.map(async file => [relative(folder, file).replaceAll('\\', '/'), await readFile(file, 'utf8')] as const)))
+}
+
+/** The source of a plugin's module, which Unreal's build tool builds. */
+const pluginSource = (name: string): Record<string, string> => ({
+  [`Source/${name}/${name}.Build.cs`]: 'PublicDependencyModuleNames.Add("Core");\n', [`Source/${name}/${name}.cpp`]: `${name}.cpp\n`,
+})
+
+/** What Unreal's build tool writes for a plugin's module, except what it works with in `Intermediate`. */
+const pluginBuilds = (name: string, text = 'built\n'): Record<string, string> => ({
+  [`Binaries/Mac/UnrealEditor-${name}.dylib`]: text, 'Binaries/Mac/UnrealEditor.modules': text,
+})
+
+/** A release of a plugin that came built, without source: its module and another vendor's libraries. */
+const builtPlugin = (name: string, release = '1.0'): Record<string, string> => ({
+  [`${name}.uplugin`]: `${JSON.stringify({ VersionName: release, Modules: [{ Name: name }] })}\n`,
+  ...pluginBuilds(name, `built by the vendor for ${release}\n`),
+  'Binaries/Mac/libsound.dylib': `sound of ${release}\n`, 'Binaries/ThirdParty/Mac/libvideo.dylib': `video of ${release}\n`,
+})
+
 /**
  * Put a code plugin of an Unreal project into a folder of the project, with a library of its own, the builds of its code
  * that Unreal Engine writes, and no ignore rules.
  */
 async function addUnrealPlugin(folder: string): Promise<void> {
   const name = basename(folder)
-  for (const file of [
-    `${name}.uplugin`, `Binaries/Mac/UnrealEditor-${name}.dylib`, `Intermediate/Build/Mac/${name}.o`, 'Resources/Icon128.png',
-    `Source/${name}/${name}.cpp`, 'Source/ThirdParty/Lib/Binaries/Mac/libLib.dylib',
-  ]) {
-    await mkdir(dirname(join(folder, file)), { recursive: true })
-    await writeFile(join(folder, file), `${file}\n`)
-  }
+  await writeFiles(folder, {
+    [`${name}.uplugin`]: `${JSON.stringify({ Modules: [{ Name: name }] })}\n`, ...pluginSource(name), ...pluginBuilds(name),
+    [`Intermediate/Build/Mac/${name}.o`]: 'built\n', 'Resources/Icon128.png': 'icon\n',
+    'Source/ThirdParty/Lib/Binaries/Mac/libLib.dylib': 'library\n',
+  })
+}
+
+/** Save a version of the project in its store. */
+async function save(values: VersionMeta): Promise<StoredVersion> {
+  return (await (await open()).snapshot(values)).version
+}
+
+/** Save a version of the project under rules of the project's own Git, after which the store lists `found` as what it left out. */
+async function saveUnder(rules: readonly string[], values: VersionMeta, found: readonly string[]): Promise<StoredVersion> {
+  const file = join(project, '.git', 'info', 'exclude')
+  await mkdir(dirname(file), { recursive: true })
+  await writeFile(file, `${rules.join('\n')}\n`)
+  const version = await save(values)
+  await rm(file)
+  await writeFile(join(root, 'store', 'large-files.json'), JSON.stringify(found))
+  return version
 }
 
 /**
@@ -77,13 +123,8 @@ async function addUnrealPlugin(folder: string): Promise<void> {
  * of the project's own Git let them in, and the store then lists none.
  */
 async function saveWithUnrealFolders(values: VersionMeta): Promise<StoredVersion> {
-  const rules = join(project, '.git', 'info', 'exclude')
-  await mkdir(dirname(rules), { recursive: true })
-  await writeFile(rules, '!/Binaries/\n!/DerivedDataCache/\n!/Intermediate/\n!/Saved/\n')
-  const { version } = await (await open()).snapshot(values)
-  await rm(rules)
-  await rm(join(root, 'store', 'large-files.json'), { force: true })
-  return version
+  const folders = ['Binaries', 'DerivedDataCache', 'Intermediate', 'Saved', 'Plugins/*/Binaries', 'Plugins/*/Intermediate']
+  return await saveUnder(folders.map(folder => `!/${folder}/`), values, [])
 }
 
 beforeEach(async () => {
@@ -193,13 +234,14 @@ describe.skipIf(git === undefined)('VersionStore', { timeout: 30_000 }, () => {
     await userGit(join(project, 'Plugins', 'Cloned'), 'init', '--quiet', '--template=')
     const store = await open()
     // The nested repository counts as one.
-    expect((await store.pendingFiles(100, LARGE)).count).toBe(9)
+    expect((await store.pendingFiles(100, LARGE)).count).toBe(10)
     const { version } = await store.snapshot(meta('turn-start'))
     expect(await filesOf(store, version)).toEqual([
-      'Content/Saved/Hero.uasset', 'Plugins/Cloned/Cloned.uplugin', 'Plugins/Cloned/Resources/Icon128.png', 'Plugins/Cloned/Source/Cloned/Cloned.cpp',
+      'Content/Saved/Hero.uasset', 'Plugins/Cloned/Cloned.uplugin', 'Plugins/Cloned/Resources/Icon128.png',
+      'Plugins/Cloned/Source/Cloned/Cloned.Build.cs', 'Plugins/Cloned/Source/Cloned/Cloned.cpp',
       'Plugins/Cloned/Source/ThirdParty/Lib/Binaries/Mac/libLib.dylib', 'Plugins/Tool/Resources/Icon128.png',
-      'Plugins/Tool/Source/ThirdParty/Lib/Binaries/Mac/libLib.dylib', 'Plugins/Tool/Source/Tool/Tool.cpp', 'Plugins/Tool/Tool.uplugin', 'Race.uproject',
-      'project.godot', 'scenes/main.tscn',
+      'Plugins/Tool/Source/ThirdParty/Lib/Binaries/Mac/libLib.dylib', 'Plugins/Tool/Source/Tool/Tool.Build.cs', 'Plugins/Tool/Source/Tool/Tool.cpp',
+      'Plugins/Tool/Tool.uplugin', 'Race.uproject', 'project.godot', 'scenes/main.tscn',
     ])
     for (const name of ['Cloned', 'Tool']) await writeFile(join(project, 'Plugins', name, 'Binaries', 'Mac', `UnrealEditor-${name}.dylib`), 'rebuilt\n')
     expect((await store.snapshot(meta('timer'))).created).toBe(false)
@@ -214,10 +256,231 @@ describe.skipIf(git === undefined)('VersionStore', { timeout: 30_000 }, () => {
     const library = join(plugin, 'Binaries', 'Mac', 'UnrealEditor-Tool.dylib')
     await writeFile(library, 'rebuilt\n')
     expect((await store.applyChange(end, start)).changed.map(file => file.path)).toEqual([
-      'Plugins/Tool/Resources/Icon128.png', 'Plugins/Tool/Source/ThirdParty/Lib/Binaries/Mac/libLib.dylib', 'Plugins/Tool/Source/Tool/Tool.cpp',
-      'Plugins/Tool/Tool.uplugin',
+      'Plugins/Tool/Resources/Icon128.png', 'Plugins/Tool/Source/ThirdParty/Lib/Binaries/Mac/libLib.dylib', 'Plugins/Tool/Source/Tool/Tool.Build.cs',
+      'Plugins/Tool/Source/Tool/Tool.cpp', 'Plugins/Tool/Tool.uplugin',
     ])
     expect(await readFile(library, 'utf8')).toBe('rebuilt\n')
+    // What stays on disk is no part of later versions either, also once the app restarted.
+    expect((await store.snapshot(meta('undo'))).version.tree).toBe(start.tree)
+    expect((await (await open()).snapshot(meta('timer'))).created).toBe(false)
+  })
+
+  it('holds the libraries that no build brings back: of plugins that came built, and of other vendors beside the builds', async () => {
+    const plugins = join(project, 'Plugins')
+    await writeFiles(join(plugins, 'Prebuilt'), builtPlugin('Prebuilt'))
+    // This one says that it came built, and its source came with it.
+    await writeFiles(join(plugins, 'Bought'), {
+      ...builtPlugin('Bought'), ...pluginSource('Bought'), 'Bought.uplugin': '{ "Installed": true, "Modules": [{ "Name": "Bought" }] }\n',
+    })
+    // Plugins in the folders of others, and names in other letter case.
+    await writeFiles(join(plugins, 'Mixed'), { ...builtPlugin('Mixed'), ...pluginSource('Mixed'), 'Binaries/ThirdParty/UnrealEditorBridge/bridge.dylib': 'bridge\n' })
+    await writeFiles(join(plugins, 'Mixed', 'Extras', 'Inner'), builtPlugin('Inner'))
+    await writeFiles(join(plugins, 'Prebuilt', 'Extras', 'Loud'), {
+      'Loud.UPLUGIN': '{ "Modules": [{ "Name": "Loud" }] }\n', 'Source/Loud/Loud.build.cs': '\n', 'Source/Loud/Loud.CPP': '\n', ...pluginBuilds('Loud'),
+    })
+    const store = await open()
+    const { version } = await store.snapshot(meta('turn-start'))
+    const held = await filesOf(store, version)
+    expect(held.filter(file => file.includes('/Binaries/'))).toEqual([
+      'Plugins/Bought/Binaries/Mac/UnrealEditor-Bought.dylib', 'Plugins/Bought/Binaries/Mac/UnrealEditor.modules',
+      'Plugins/Bought/Binaries/Mac/libsound.dylib', 'Plugins/Bought/Binaries/ThirdParty/Mac/libvideo.dylib',
+      'Plugins/Mixed/Binaries/Mac/libsound.dylib', 'Plugins/Mixed/Binaries/ThirdParty/Mac/libvideo.dylib',
+      'Plugins/Mixed/Binaries/ThirdParty/UnrealEditorBridge/bridge.dylib',
+      'Plugins/Mixed/Extras/Inner/Binaries/Mac/UnrealEditor-Inner.dylib', 'Plugins/Mixed/Extras/Inner/Binaries/Mac/UnrealEditor.modules',
+      'Plugins/Mixed/Extras/Inner/Binaries/Mac/libsound.dylib', 'Plugins/Mixed/Extras/Inner/Binaries/ThirdParty/Mac/libvideo.dylib',
+      'Plugins/Prebuilt/Binaries/Mac/UnrealEditor-Prebuilt.dylib', 'Plugins/Prebuilt/Binaries/Mac/UnrealEditor.modules',
+      'Plugins/Prebuilt/Binaries/Mac/libsound.dylib', 'Plugins/Prebuilt/Binaries/ThirdParty/Mac/libvideo.dylib',
+    ])
+
+    // Another computer gets the plugins whole, but for the builds that it makes itself.
+    const elsewhere = join(root, 'Elsewhere')
+    await mkdir(elsewhere)
+    const other = await open('other-store', elsewhere)
+    await store.writePack([version.id], [], join(root, 'plugins.pack'))
+    await other.readPack(join(root, 'plugins.pack'))
+    await other.adopt([version.id])
+    await other.restore(version)
+    expect(Object.keys(await textsBelow(elsewhere)).sort()).toEqual([...held].sort())
+    expect(await textsBelow(join(elsewhere, 'Plugins', 'Mixed', 'Extras', 'Inner'))).toEqual(builtPlugin('Inner'))
+  })
+
+  it.each<[string, (plugins: string) => Promise<void>]>([
+    ['deletes', plugins => rm(plugins, { recursive: true })],
+    ['updates', async (plugins) => {
+      await writeFiles(join(plugins, 'Prebuilt'), builtPlugin('Prebuilt', '2.0'))
+      await writeFiles(join(plugins, 'Mixed'), { ...builtPlugin('Mixed', '2.0'), 'Source/Mixed/Mixed.cpp': '2.0\n' })
+    }],
+    ['moves', plugins => rename(plugins, join(project, 'Moved'))],
+  ])('brings plugins back whole when a turn that %s them is undone', async (_, change) => {
+    const plugins = join(project, 'Plugins')
+    await writeFiles(join(plugins, 'Prebuilt'), builtPlugin('Prebuilt'))
+    const { 'Mixed.uplugin': description, 'Binaries/ThirdParty/Mac/libvideo.dylib': video, 'Binaries/Mac/libsound.dylib': sound } = builtPlugin('Mixed')
+    await writeFiles(join(plugins, 'Mixed'), { ...builtPlugin('Mixed'), ...pluginSource('Mixed') })
+    const store = await open()
+    const { version: start } = await store.snapshot(meta('turn-start'))
+    await change(plugins)
+    const { version: end } = await store.snapshot({ ...meta('turn'), turnStart: start.id })
+    await store.applyChange(end, start)
+    expect(await textsBelow(join(plugins, 'Prebuilt'))).toEqual(builtPlugin('Prebuilt'))
+    expect(await textsBelow(join(plugins, 'Mixed'))).toMatchObject({
+      'Mixed.uplugin': description, 'Binaries/ThirdParty/Mac/libvideo.dylib': video, 'Binaries/Mac/libsound.dylib': sound, ...pluginSource('Mixed'),
+    })
+  })
+
+  it.each([
+    ['this release', save], ['an earlier release', saveWithUnrealFolders],
+  ])('undoes the turn that gave a built plugin its source, and the turn that had added the plugin, in versions of %s', async (_, saveVersion) => {
+    const plugin = join(project, 'Plugins', 'Tool')
+    const before = await saveVersion(meta('turn-start'))
+    await writeFiles(plugin, builtPlugin('Tool'))
+    const added = await saveVersion({ ...meta('turn'), turnStart: before.id })
+    const since = { ...pluginSource('Tool'), ...pluginBuilds('Tool', 'built here\n') }
+    await writeFiles(plugin, since)
+    const sourced = await saveVersion({ ...meta('turn'), turnStart: added.id })
+
+    const store = await open()
+    await store.snapshot(meta('timer'))
+    // What came after the plugin stays: its source, and the builds in the place of the ones it came with.
+    expect((await store.applyChange(added, before)).changed).toEqual([
+      { path: 'Plugins/Tool/Binaries/Mac/libsound.dylib', change: 'deleted' }, { path: 'Plugins/Tool/Binaries/ThirdParty/Mac/libvideo.dylib', change: 'deleted' },
+      { path: 'Plugins/Tool/Tool.uplugin', change: 'deleted' },
+    ])
+    expect(await textsBelow(plugin)).toEqual(since)
+    await store.snapshot(meta('undo'))
+    await store.restore(sourced)
+    await store.snapshot(meta('restore'))
+
+    const { kept } = await store.applyChange(sourced, added)
+    expect(await textsBelow(plugin)).toEqual(builtPlugin('Tool'))
+    expect(await textsBelow(join(project, ...(kept?.folder ?? '').split('/')))).toEqual({
+      'Plugins/Tool/Binaries/Mac/UnrealEditor-Tool.dylib': 'built here\n', 'Plugins/Tool/Binaries/Mac/UnrealEditor.modules': 'built here\n',
+    })
+  })
+
+  it('leaves out the builds of a plugin once its source is here, holds them again once it is gone, and deletes them neither way', async () => {
+    const plugin = join(project, 'Plugins', 'Tool')
+    const builds = ['Plugins/Tool/Binaries/Mac/UnrealEditor-Tool.dylib', 'Plugins/Tool/Binaries/Mac/UnrealEditor.modules']
+    const source = Object.keys(pluginSource('Tool')).map(file => `Plugins/Tool/${file}`)
+    await writeFiles(plugin, builtPlugin('Tool'))
+    const store = await open()
+    const { version: built } = await store.snapshot(meta('turn-start'))
+    expect(await filesOf(store, built)).toEqual(expect.arrayContaining(builds))
+    await writeFiles(plugin, pluginSource('Tool'))
+    const { version: sourced } = await store.snapshot({ ...meta('turn'), turnStart: built.id })
+    expect((await filesOf(store, sourced)).filter(file => builds.includes(file))).toEqual([])
+    expect(await store.changes(sourced)).toEqual(source.map(path => ({ path, change: 'added' })))
+    await rm(join(plugin, 'Source'), { recursive: true })
+    const { version: without } = await store.snapshot({ ...meta('turn'), turnStart: sourced.id })
+    expect(await store.changes(without)).toEqual([...builds.map(path => ({ path, change: 'added' })), ...source.map(path => ({ path, change: 'deleted' }))])
+
+    // The version with the source lacks the builds because it does not need them, so nothing deletes them.
+    const back = source.map(path => ({ path, change: 'added' }))
+    expect(await store.applyChange(without, sourced)).toEqual({ changed: back, kept: undefined })
+    expect(await textsBelow(plugin)).toEqual({ ...builtPlugin('Tool'), ...pluginSource('Tool') })
+    await store.restore(built)
+    await store.snapshot(meta('restore'))
+    expect(await store.restore(sourced)).toEqual({ changed: back, kept: undefined })
+    expect(await textsBelow(plugin)).toEqual({ ...builtPlugin('Tool'), ...pluginSource('Tool') })
+  })
+
+  it('holds the libraries of a plugin in a nested repository from the first version after it came back without its source', async () => {
+    const plugin = join(project, 'Plugins', 'Tool')
+    const store = await open()
+    const { version: without } = await store.snapshot(meta('turn-start'))
+    await addUnrealPlugin(plugin)
+    await store.snapshot(meta('turn'))
+    // The builds stay on disk, and versions go on leaving them out until the plugin is back.
+    await store.restore(without)
+    expect((await store.snapshot(meta('restore'))).version.tree).toBe(without.tree)
+    await writeFiles(plugin, builtPlugin('Tool', '2.0'))
+    await userGit(plugin, 'init', '--quiet', '--template=')
+    const { version } = await store.snapshot(meta('turn'))
+    expect(await filesOf(store, version)).toEqual(expect.arrayContaining(Object.keys(builtPlugin('Tool')).map(file => `Plugins/Tool/${file}`)))
+  })
+
+  it('goes on holding the libraries of built plugins that versions of an earlier release hold, and drops the builds of plugins with source', async () => {
+    await writeFiles(join(project, 'Plugins', 'Prebuilt'), builtPlugin('Prebuilt'))
+    await addUnrealPlugin(join(project, 'Plugins', 'Tool'))
+    await saveWithUnrealFolders(meta('turn'))
+    const store = await open()
+    expect((await store.snapshot(meta('timer'))).created).toBe(false)
+    await writeFile(join(project, 'player.gd'), 'extends Node\n')
+    const { version } = await store.snapshot(meta('turn'))
+    expect(await store.changes(version)).toEqual([{ path: 'player.gd', change: 'added' }])
+    expect((await filesOf(store, version)).filter(file => file.includes('/Binaries/'))).toEqual([
+      ...Object.keys(builtPlugin('Prebuilt')).filter(file => file.startsWith('Binaries/')).map(file => `Plugins/Prebuilt/${file}`),
+      'Plugins/Tool/Source/ThirdParty/Lib/Binaries/Mac/libLib.dylib',
+    ])
+  })
+
+  it('takes in the libraries that versions lack since the app left out the whole Binaries folder of each plugin, before the next turn', async () => {
+    await writeFiles(join(project, 'Plugins', 'Prebuilt'), builtPlugin('Prebuilt'))
+    await addUnrealPlugin(join(project, 'Plugins', 'Tool'))
+    await saveUnder(['/Plugins/*/Binaries/', '/Plugins/*/Intermediate/'], meta('turn'), [
+      'Plugins/Prebuilt/Binaries/', 'Plugins/Prebuilt/Intermediate/', 'Plugins/Tool/Binaries/', 'Plugins/Tool/Intermediate/',
+    ])
+    const store = await open()
+    const { version: start } = await store.snapshot(meta('turn-start'))
+    const libraries = Object.keys(builtPlugin('Prebuilt')).filter(file => file.startsWith('Binaries/')).map(file => `Plugins/Prebuilt/${file}`)
+    expect(new Set(await store.changes(start))).toEqual(new Set(libraries.map(path => ({ path, change: 'added' }))))
+    await writeFile(join(project, 'player.gd'), 'extends Node\n')
+    const { version: end } = await store.snapshot({ ...meta('turn'), turnStart: start.id })
+    expect(await store.changes(end)).toEqual([{ path: 'player.gd', change: 'added' }])
+  })
+
+  it('saves the builds of a plugin where the project\'s .gitignore lets its Binaries folder in', async () => {
+    const plugin = join(project, 'Plugins', 'Tool')
+    await addUnrealPlugin(plugin)
+    await writeFile(join(project, '.gitignore'), '!/Plugins/Tool/Binaries/\n')
+    const store = await open()
+    const { version } = await store.snapshot(meta('timer'))
+    expect(await filesOf(store, version)).toEqual(expect.arrayContaining(['Plugins/Tool/Binaries/Mac/UnrealEditor-Tool.dylib']))
+    await writeFiles(plugin, pluginBuilds('Tool', 'rebuilt\n'))
+    await store.snapshot(meta('timer'))
+    await store.restore(version)
+    expect(await textsBelow(plugin)).toMatchObject(pluginBuilds('Tool'))
+  })
+
+  it('counts the libraries of a built plugin before the first version, and leaves out one over the size limit as any other file', async () => {
+    const plugin = join(project, 'Plugins', 'Prebuilt')
+    await writeFiles(plugin, builtPlugin('Prebuilt'))
+    const store = await open()
+    const small = await store.pendingFiles(100, LARGE)
+    expect(small.count).toBe(2 + Object.keys(builtPlugin('Prebuilt')).length)
+    await writeFile(join(plugin, 'Binaries', 'ThirdParty', 'Mac', 'libvideo.dylib'), Buffer.alloc(1000 * 1024))
+    expect((await store.pendingFiles(100, LARGE)).bytes).toBeGreaterThan(small.bytes + 999 * 1024)
+    await writeFile(join(plugin, 'Binaries', 'ThirdParty', 'Mac', 'libvideo.dylib'), Buffer.alloc(LARGE))
+    const { version } = await store.snapshot(meta('turn-start'))
+    expect((await filesOf(store, version)).filter(file => file.includes('/Binaries/'))).toEqual([
+      'Plugins/Prebuilt/Binaries/Mac/UnrealEditor-Prebuilt.dylib', 'Plugins/Prebuilt/Binaries/Mac/UnrealEditor.modules',
+      'Plugins/Prebuilt/Binaries/Mac/libsound.dylib',
+    ])
+  })
+
+  it('goes on listing and undoing changes where the store lost the file that describes another plugin', async () => {
+    const plugin = join(project, 'Plugins', 'Tool')
+    await addUnrealPlugin(join(project, 'Plugins', 'Lost'))
+    await writeFiles(plugin, builtPlugin('Tool'))
+    const store = await open()
+    const { version: start } = await store.snapshot(meta('turn-start'))
+    await writeFiles(plugin, { ...pluginSource('Tool'), ...pluginBuilds('Tool', 'built here\n') })
+    const { version: end } = await store.snapshot({ ...meta('turn'), turnStart: start.id })
+    const blob = (await store.git.text(['rev-parse', `${end.id}:Plugins/Lost/Lost.uplugin`])).trim()
+    await rm(join(root, 'store', 'objects', blob.slice(0, 2), blob.slice(2)))
+    expect(await store.changes(end)).toEqual(Object.keys(pluginSource('Tool')).map(file => ({ path: `Plugins/Tool/${file}`, change: 'added' })))
+    await store.applyChange(end, start)
+    expect(await textsBelow(plugin)).toEqual(builtPlugin('Tool'))
+  })
+
+  it.skipIf(process.platform === 'win32')('goes on saving versions once a plugin\'s folder is a link to one elsewhere', async () => {
+    const plugin = join(project, 'Plugins', 'Tool')
+    await addUnrealPlugin(plugin)
+    const store = await open()
+    await store.snapshot(meta('timer'))
+    await rename(plugin, join(root, 'Tool'))
+    await symlink(join(root, 'Tool'), plugin)
+    const { version } = await store.snapshot(meta('timer'))
+    expect(await filesOf(store, version)).toEqual(['Plugins/Tool', 'project.godot', 'scenes/main.tscn'])
   })
 
   it('leaves out a folder that Unreal Engine makes while the version is being saved', async () => {
@@ -499,6 +762,17 @@ describe.skipIf(git === undefined)('VersionStore', { timeout: 30_000 }, () => {
     expect(await readFile(join(tool, 'plugin.gd'), 'utf8')).toBe('extends EditorPlugin\n')
   })
 
+  it('keeps the files of a nested Git repository without a commit where versions hold nothing else beside it', async () => {
+    const folders = ['Plugins/Vendor/Tool', 'addons/draft']
+    for (const folder of folders) {
+      await writeFiles(join(project, folder), { 'main.txt': `${folder}\n` })
+      await userGit(join(project, folder), 'init', '--quiet', '--template=')
+    }
+    const store = await open()
+    const { version } = await store.snapshot(meta('turn-start'))
+    expect(await filesOf(store, version)).toEqual([...folders.map(folder => `${folder}/main.txt`), 'project.godot', 'scenes/main.tscn'])
+  })
+
   it('keeps bytes exactly, line endings and encodings included, whatever the project\'s .gitattributes says', async () => {
     await writeFile(join(project, '.gitattributes'), '* text=auto eol=lf\n*.gd filter=lfs\n*.txt working-tree-encoding=UTF-16\n*.cfg ident\n')
     await writeFile(join(project, 'crlf.gd'), 'a\r\nb\r\n')
@@ -617,6 +891,31 @@ describe.skipIf(git === undefined)('VersionStore', { timeout: 30_000 }, () => {
     })
     expect(await readFile(join(project, 'notes.txt'), 'utf8')).toBe('one\ntwo\nthree\nfour\nFIVE\n')
     expect(await readFile(join(project, 'scenes', 'main.tscn'), 'utf8')).toBe('[gd_scene format=3]\n')
+  })
+
+  it.skipIf(!foldsCase)('undoes a turn that renamed a file only in letter case, with its other changes', async () => {
+    await writeFiles(project, { 'scripts/player.gd': 'player\n', 'scripts/enemy.gd': 'enemy\n' })
+    const store = await open()
+    const { version: start } = await store.snapshot(meta('turn-start'))
+    await rename(join(project, 'scripts', 'player.gd'), join(project, 'scripts', 'Player.gd'))
+    await writeFiles(project, { 'scripts/enemy.gd': 'changed\n', 'scripts/new.gd': 'new\n' })
+    const { version: end } = await store.snapshot({ ...meta('turn'), turnStart: start.id })
+    expect((await store.applyChange(end, start)).kept).toBeUndefined()
+    expect(await textsBelow(join(project, 'scripts'))).toEqual({ 'player.gd': 'player\n', 'enemy.gd': 'enemy\n' })
+    expect((await store.snapshot(meta('undo'))).version.tree).toBe(start.tree)
+  })
+
+  it('undoes a turn that put a folder where a file was and a file where a folder was', async () => {
+    const files = { 'data': 'a file\n', 'levels/one.txt': 'one\n', 'levels/two.txt': 'two\n' }
+    await writeFiles(project, files)
+    const store = await open()
+    const { version: start } = await store.snapshot(meta('turn-start'))
+    for (const name of ['data', 'levels']) await rm(join(project, name), { recursive: true })
+    await writeFiles(project, { 'data/a.txt': 'a\n', 'levels': 'a file\n' })
+    const { version: end } = await store.snapshot({ ...meta('turn'), turnStart: start.id })
+    expect((await store.applyChange(end, start)).kept).toBeUndefined()
+    expect(await textsBelow(project)).toEqual({ ...files, 'project.godot': 'config_version=5\n', 'scenes/main.tscn': '[gd_scene format=3]\n' })
+    expect((await store.snapshot(meta('undo'))).version.tree).toBe(start.tree)
   })
 
   it.skipIf(process.platform === 'win32')('keeps a later change of a file\'s executable bit when it undoes a turn', async () => {

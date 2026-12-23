@@ -305,6 +305,7 @@ Host service backing the generated `ctx.remote.gameProject` namespace.
  *   plugin.
  * @throws `gameProject/invalid-name` for a name that is not one portable folder name;
  * `gameProject/invalid-directory` for a parent that is not fully qualified;
+ * `gameProject/unreal-path` when the user picked Unreal Engine, which misreads a character of the path;
  * `gameProject/exists` when the path is taken; `gameProject/create-failed` when the Host
  * cannot create the parent or the folder, or cannot register it.
  */

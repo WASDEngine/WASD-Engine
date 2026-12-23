@@ -5,7 +5,7 @@ import {
   changedFiles, checkMap, editorFiles, findProjectFile, gameFiles, projectLogCategories, projectMaps, readProject, resolveProject,
   type UnrealProject,
 } from '../src/project.ts'
-import { going, scratch, writeFiles } from './scratch.ts'
+import { type Files, going, scratch, utf16, writeFiles } from './scratch.ts'
 
 vi.mock('node:fs/promises', { spy: true })
 
@@ -19,7 +19,8 @@ describe('finding a project', () => {
     expect(await findProjectFile(folder, going)).toBeUndefined()
     await writeFiles(folder, { 'z/y/x/Third.uproject': '{}' })
     expect(await findProjectFile(folder, going)).toBe(join(folder, 'z/y/x/Third.uproject'))
-    await writeFiles(folder, { 'games/Near.uproject': '{}' })
+    // On a disk such as an exFAT one, a Mac keeps a file beside the project's that sorts before it.
+    await writeFiles(folder, { 'games/Near.uproject': '{}', 'games/._Near.uproject': 'Mac OS X' })
     expect(await findProjectFile(folder, going)).toBe(join(folder, 'games/Near.uproject'))
   })
 
@@ -47,6 +48,61 @@ describe('finding a project', () => {
     expect(await readProject(plain.file)).toEqual(plain)
   })
 
+  /** The file of a build target, as Epic's templates have it. */
+  const target = (type: string, before = ''): string =>
+    `${before}using UnrealBuildTool;\n\npublic class RaceTarget : TargetRules\n{\n\tpublic RaceTarget(TargetInfo Target) : base(Target)\n\t{\n\t\tType = TargetType.${type};\n\t}\n}\n`
+
+  it.each<[string, string, Files, string | undefined]>([
+    ['the editor\'s target of a project whose own name ends in Editor', 'TrackEditor', { 'TrackEditor.Target.cs': target('Game'), 'TrackEditorEditor.Target.cs': target('Editor') }, 'TrackEditorEditor'],
+    ['no target for such a project with a game alone', 'TrackEditor', { 'TrackEditor.Target.cs': target('Game') }, undefined],
+    ['an editor\'s target with a name of its own', 'Race', { 'Race.Target.cs': target('Game'), 'RaceServer.Target.cs': target('Server'), 'Workshop.Target.cs': target('Editor') }, 'Workshop'],
+    ['the type outside comments', 'Race', {
+      'AEditor.Target.cs': target('Game', '// Type = TargetType.Editor;\n/* Not\n * Type = TargetType.Editor;\n */\n'), 'Race.Target.cs': target('Editor', '// Type = TargetType.Game;\n'),
+    }, 'Race'],
+    ['the type that a target sets, not one that it compares', 'Race', {
+      'Race.Target.cs': target('Game').replace('Type =', 'if (Target.Type == TargetType.Editor) bUseChecks = true;\n\t\tType ='), 'RaceTools.Target.cs': target('Editor').replace('Type = ', 'this.Type=UnrealBuildTool.'),
+    }, 'RaceTools'],
+    ['targets in UTF-16', 'TrackEditor', { 'TrackEditor.Target.cs': utf16(target('Game', '// © Köln\r\n')), 'TrackEditorEditor.Target.cs': utf16(target('Editor', '// © Köln\r\n')) }, 'TrackEditorEditor'],
+    ['the project\'s own among several', 'Race', { 'CityEditor.Target.cs': target('Editor'), 'RaceEditor.Target.cs': target('Editor') }, 'RaceEditor'],
+    ['the first among several with other names', 'Race', { 'Town.Target.cs': target('Editor'), 'City.Target.cs': target('Editor') }, 'City'],
+    ['by its name a target that leaves the type to the one that it extends', 'TrackEditor', { 'TrackEditor.Target.cs': target('Game'), 'TrackEditorEditor.Target.cs': 'public class TrackEditorEditorTarget : ToolsTarget {}' }, 'TrackEditorEditor'],
+    ['no file that macOS keeps beside a target on another system\'s disk', 'Race', { '._RaceEditor.Target.cs': 'Mac OS X', 'RaceEditor.Target.cs': target('Editor') }, 'RaceEditor'],
+    ['a target in any letter case', 'Race', { 'RaceEditor.target.cs': target('Editor') }, 'RaceEditor'],
+  ])('builds the editor with %s', async (_case, name, targets, editorTarget) => {
+    const folder = await scratch()
+    await writeFiles(folder, { [`${name}.uproject`]: '{}' })
+    await writeFiles(join(folder, 'Source'), targets)
+    expect((await readProject(join(folder, `${name}.uproject`))).editorTarget).toBe(editorTarget)
+  })
+
+  it.each([
+    ['=TownEditor', 'TownEditor'], [' = "TownEditor"', 'TownEditor'], ['=Shared', 'Shared'], ['=Race', 'RaceEditor'], ['=Gone', 'RaceEditor'],
+  ])('builds the editor with the one of several targets that DefaultEditorTarget%s in the settings names, if there is one', async (chosen, editorTarget) => {
+    const folder = await scratch()
+    await writeFiles(folder, {
+      'Race.uproject': '{}', 'Source/Race.Target.cs': target('Game'), 'Source/Shared.Target.cs': 'public class SharedTarget : TownEditorTarget {}',
+      'Source/CityEditor.Target.cs': target('Editor'), 'Source/RaceEditor.Target.cs': target('Editor'), 'Source/TownEditor.Target.cs': target('Editor'),
+      'Config/DefaultEngine.ini': `${MAPS}\nDefaultEditorTarget=Shared\n[/Script/BuildSettings.BuildSettings]\nDefaultGameTarget=Race\nDefaultEditorTarget${chosen}\n`,
+    })
+    expect(await readProject(join(folder, 'Race.uproject'))).toMatchObject({ map: '/Game/Maps/Level1', editorTarget })
+  })
+
+  it('reads settings in UTF-16', async () => {
+    const folder = await scratch()
+    await writeFiles(folder, { 'Race.uproject': '{}', 'Config/DefaultEngine.ini': utf16(`; Köln\r\n${MAPS}`) })
+    expect(await readProject(join(folder, 'Race.uproject'))).toMatchObject({ map: '/Game/Maps/Level1' })
+  })
+
+  it.each([
+    ['/Game/マップ/レベル1.レベル1', '/Game/マップ/レベル1'], ['"/Game/Karten/Übungsplatz.Übungsplatz"', '/Game/Karten/Übungsplatz'], ['/Game/Maps/Level+1', '/Game/Maps/Level+1'],
+    // A call could not name these, and a part of such a name could be another map's.
+    ['/Game/My Maps/Level1.Level1', undefined], ['/Game/A=B/Level1.Level1', undefined], ['/Game/Maps/Level1 2', undefined],
+  ])('names the map %s of the settings only if a call can', async (value, map) => {
+    const folder = await scratch()
+    await writeFiles(folder, { 'Race.uproject': '{}', 'Config/DefaultEngine.ini': `[/Script/EngineSettings.GameMapsSettings]\nGameDefaultMap=${value}\n` })
+    expect((await readProject(join(folder, 'Race.uproject'))).map).toBe(map)
+  })
+
   it('reports settings that are no file', async () => {
     const folder = await scratch()
     await writeFiles(folder, { 'Plain.uproject': '{}' })
@@ -63,13 +119,14 @@ describe('log categories', () => {
       'Source/Code/Code.h': 'DECLARE_LOG_CATEGORY_EXTERN(LogCode, Log, All);\n  DECLARE_LOG_CATEGORY_CLASS( LogInner, Log, All);',
       'Source/Code/Code.cpp': 'DEFINE_LOG_CATEGORY(LogCode);\nDEFINE_LOG_CATEGORY_STATIC(LogLocal, Log, All);',
       'Source/Code/Huge.cpp': `DEFINE_LOG_CATEGORY_STATIC(LogHuge, Log, All);${' '.repeat(1024 * 1024)}`,
+      'Source/Code/Wide.cpp': utf16('// Köln\r\nDEFINE_LOG_CATEGORY_STATIC(LogWide, Log, All);'),
       'Source/Code/notes.txt': 'DEFINE_LOG_CATEGORY_STATIC(LogNotes, Log, All);',
       'Plugins/Other/Source/Other.cpp': 'DEFINE_LOG_CATEGORY_STATIC(LogOther, Log, All);',
     })
     const project = await readProject(join(folder, 'Code.uproject'))
     expect(await projectLogCategories(project, going)).toEqual([])
     await writeFiles(folder, { 'Source/CodeEditor.Target.cs': '' })
-    expect(await projectLogCategories(await readProject(project.file), going)).toEqual(['LogLocal', 'LogCode', 'LogInner'])
+    expect(await projectLogCategories(await readProject(project.file), going)).toEqual(['LogLocal', 'LogCode', 'LogInner', 'LogWide'])
   })
 })
 
@@ -115,6 +172,12 @@ describe('the files on disk', () => {
     for (const path of [...own, 'Plugins/Tool/Saved/Tool.log', 'Content/Scripts/node_modules/a.js', 'Content/.git/b']) await writeFiles(project.dir, { [path]: '' })
     expect(changedFiles(before, await gameFiles(project, going))).toEqual(own)
     expect(await projectMaps(project.dir, going)).toEqual(['/Game/Binaries/Level2', '/Game/Maps/Level', '/Game/Maps/Saved/Level3'])
+  })
+
+  it('lists the maps that a call can name', async () => {
+    const { project } = await oldProject()
+    for (const name of ['レベル1', 'Level 2', 'A$', 'TestCommandlet']) await writeFiles(project.dir, { [`Content/Maps/${name}.umap`]: '' })
+    expect(await projectMaps(project.dir, going)).toEqual(['/Game/Maps/Level', '/Game/Maps/レベル1'])
   })
 
   it('knows what an editor reads: the code apart from the files that it writes itself', async () => {
@@ -203,10 +266,19 @@ describe('the files on disk', () => {
 
 describe('checkMap', () => {
   it('takes package names alone', () => {
-    expect(checkMap('/Game/Maps/Level1')).toBe('/Game/Maps/Level1')
-    expect(checkMap('/Engine/Maps/Templates/OpenWorld')).toBe('/Engine/Maps/Templates/OpenWorld')
-    for (const map of ['Level1', '/Game', '/Game/Maps/Level1.umap', '/Game/Maps/Level1?game=X', '-game', '/Game/A B', '']) {
+    for (const map of ['/Game/Maps/Level1', '/Engine/Maps/Templates/OpenWorld', '/Game/Maps-2/Level+1', '/Game/Commandlets/Level1']) expect(checkMap(map)).toBe(map)
+    for (const map of ['Level1', '/Game', '/Game/', '/Game/Maps/', '/Game//Level1', '//host/share/Level1', '/Game/Maps/Level1.umap', '/Game/Maps/Level1?game=X', '-game', '/Game/A B', '']) {
       expect(() => checkMap(map)).toThrow(expect.objectContaining({ code: 'UNREAL_ARGUMENT' }))
+    }
+  })
+
+  it('takes names in any language, also with accents apart from their letters, as a Mac can keep them', () => {
+    for (const map of ['/Game/Karten/Übungsplatz', '/Game/Karten/Übungsplatz'.normalize('NFD'), '/Game/マップ/レベル1', '/Игра/Карты/Уровень1']) expect(checkMap(map)).toBe(map)
+  })
+
+  it('refuses names that Unreal takes and misreads on its command line', () => {
+    for (const name of ['A\u3000B', 'A\u00A0B', 'A\tB', 'A\u0001B', 'EXEC=B', 'A$B', 'A–B', 'TestCommandlet', 'commandlet']) {
+      expect(() => checkMap(`/Game/Maps/${name}`), name).toThrow('or ends in Commandlet, needs another name first, since Unreal misreads that on its command line.')
     }
   })
 })

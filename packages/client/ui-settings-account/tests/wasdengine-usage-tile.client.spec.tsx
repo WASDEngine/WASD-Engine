@@ -10,7 +10,8 @@
  * turns auto recharge on as Settings' switch does; once auto recharge is on, or bought all it may this window, the tile
  * says so and offers no recharge. On Desktop the plans page opens in the app's account page view; an offer's page, and
  * on the Web every page, opens in the browser, and the app reads the account again when it regains focus, until the
- * usage is back, and after the card page also until auto recharge reads as on. The tile has no dismiss button, and once
+ * usage is back, and after the card page also until auto recharge reads as on; a read that fails ends neither. The tile
+ * has no dismiss button, and once
  * the account has usage it says only why the turn stopped. The account quota notice of a refused turn reads the account
  * again and gives way to the tile, or shows upstream's quota Modal when the account still has usage or reports no
  * allowance. The account service tells other plugins whether the usage is used up.
@@ -185,6 +186,24 @@ describe('WASD Engine out-of-usage tile', () => {
     expect(screen.queryByRole('link', { name: copy.autoRechargeCardOpen })).toBeNull()
     act(() => { window.dispatchEvent(new Event('focus')) })
     expect(refreshAccount).toHaveBeenCalledOnce()
+  })
+
+  it('goes on reading the account on return after a read that failed, for the card page and the plans page', async () => {
+    vi.spyOn(window, 'open').mockReturnValue(null)
+    const cardUrl = 'http://localhost:8081/billing/checkout?session=cs_1'
+    const usedUp = account({ ...pro, autoRecharge: { enabled: false } })
+    const failed: AccountSnapshot = { ...usedUp, details: { balance: { status: 'failed' } } }
+    for (const name of [copy.usageTileTurnOnRecharge, copy.usageTileUpgrade]) {
+      const { refreshAccount, read } = mountTile(usedUp, { change: () => Promise.resolve({ enabled: false, cardUrl }) })
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name })) })
+      read(failed)
+      act(() => { window.dispatchEvent(new Event('focus')) })
+      expect(refreshAccount, name).toHaveBeenCalledOnce()
+      read(usedUp)
+      act(() => { window.dispatchEvent(new Event('focus')) })
+      expect(refreshAccount, name).toHaveBeenCalledTimes(2)
+      cleanup()
+    }
   })
 
   it('words a Free account\'s Pro offer with its own terms beside what Pro makes each month', () => {

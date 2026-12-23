@@ -129,6 +129,17 @@ export function reportsAllowance(snapshot: AccountSnapshot): boolean {
   return snapshot.view?.status === 'credential-stored' && balance?.status === 'ready' && balance.allowance !== undefined
 }
 
+/**
+ * Whether it is known how the account stands: it is signed out, or its last balance read carried its allowance. A read
+ * that failed, or that still runs after a change of the account stream, says nothing of the account, so what waits for
+ * the account to change goes on waiting.
+ * @param snapshot - the account state.
+ * @returns false while a signed-in account's last balance read reports no allowance.
+ */
+export function accountKnown(snapshot: AccountSnapshot): boolean {
+  return snapshot.view?.status !== 'credential-stored' || reportsAllowance(snapshot)
+}
+
 /** What the tile offers: Pro to a Free account, a bigger plan or auto recharge to a Pro or Max plan, auto recharge to the top plan. */
 type TileOffer = 'pro' | 'upgrade' | 'recharge'
 
@@ -269,6 +280,7 @@ export function WasdengineUsageTile({
   useAccount, openPlatformPage, refreshAccount, setAutoRecharge, offerOf, t,
 }: UsageTileProps) {
   const allowance = useAccount(usedUpAllowance)
+  const known = useAccount(accountKnown)
   const plansUrl = useAccount(snapshot => snapshot.view?.links.topUpUrl)
   const titleId = useId()
   const rechargeTermsId = useId()
@@ -279,9 +291,9 @@ export function WasdengineUsageTile({
   // The tile offers auto recharge while the usage is used up and auto recharge is off and below its cap; the card page
   // it opened, and the reads on focus that follow it, end with that offer.
   const offersRecharge = allowance !== undefined && rechargeStateOf(allowance.autoRecharge) === 'offer'
-  const recharge = useAutoRechargeChange(offersRecharge, setAutoRecharge, refreshAccount)
+  const recharge = useAutoRechargeChange(known ? offersRecharge : undefined, setAutoRecharge, refreshAccount)
   useEffect(() => () => { releasePage.current?.(); releasePage.current = undefined }, [])
-  useEffect(() => { if (!usedUp) setAwaitingReturn(false) }, [usedUp])
+  useEffect(() => { if (known && !usedUp) setAwaitingReturn(false) }, [known, usedUp])
   useEffect(() => {
     if (!awaitingReturn) return undefined
     const read = (): void => { void refreshAccount() }

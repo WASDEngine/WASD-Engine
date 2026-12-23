@@ -3009,7 +3009,10 @@ export interface Config {
    * call needs it.
    */
   background: boolean
-  /** Milliseconds before a failed tool is tried again, which double after each further failure. */
+  /**
+   * Milliseconds before a failed tool is tried again, which double after each further failure; one whose server has a
+   * wrong file is not tried again by itself.
+   */
   retryInitialMs: number
   /** The longest of these waits. At least `retryInitialMs`. */
   retryMaxMs: number
@@ -5052,7 +5055,8 @@ export interface Config {
   syncAfterTurnMs: number
   /**
    * Milliseconds a project whose syncs failed waits at most before the app syncs it again by itself: `syncIntervalMs`
-   * after the first failure in a row, and twice as long after each further one.
+   * after the first failure in a row, and twice as long after each further one. A sync that cannot reach the site or
+   * storage begins no wait.
    */
   syncRetryMaxMs: number
   /** Milliseconds one request to the WASD Engine site may take. */

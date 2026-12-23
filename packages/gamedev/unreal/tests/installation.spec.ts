@@ -1,14 +1,15 @@
 import { createHash } from 'node:crypto'
-import { access, readdir, readFile, utimes } from 'node:fs/promises'
+import { access, readdir, readFile, utimes, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { OwnBuild, UnrealEngine } from '../src/engine.ts'
 import { isUnused } from '@deepseek-ai/dsh-game-mcp/kit'
 import { statusMessage, UnrealInstallation, type InstallationOptions, type OwnBuildSource, type UnrealStatus } from '../src/installation.ts'
-import { EPIC_TERMS, type OwnBuildFound } from '../src/own-build.ts'
+import { EPIC_TERMS, WrongBuildError, type OwnBuildFound } from '../src/own-build.ts'
 import { fakeCommands, fakePlatform, installFakeUnreal, type FakeSystem, type FakeUnreal, type FakeUnrealConfig } from './fake-unreal.ts'
 import { going, scratch, until, writeFiles } from './scratch.ts'
+import { studio } from './studio.ts'
 
 interface Computer extends FakeUnreal {
   readonly installation: UnrealInstallation
@@ -43,9 +44,29 @@ async function computer(config: FakeUnrealConfig = {}, options: Partial<Installa
   return { ...unreal, installation, data, states }
 }
 
+/** Where the App Store installs Xcode, another Xcode, and Apple's command line tools. */
+const APP_STORE = '/Applications/Xcode.app/Contents/Developer'
+const BETA = '/Applications/Xcode-beta.app/Contents/Developer'
+const LINE_TOOLS = '/Library/Developer/CommandLineTools'
+
+/**
+ * Give a computer a second Xcode and an `xcode-select` that answers as Apple's does: with the folder that `DEVELOPER_DIR`
+ * names, and else with the selected one. The computer's Applications folder is the spec's own.
+ */
+async function select(folder: string, selected: string): Promise<void> {
+  await writeFiles(folder, { [`${BETA.slice('/Applications/'.length)}/notes.txt`]: '' })
+  await writeFile(join(folder, 'bin', 'xcode-select'), `#!/bin/sh\necho "\${DEVELOPER_DIR:-${selected}}" | sed 's|^/Applications/|${folder}/|'\n`)
+}
+
+/** Name a developer folder in the user's own environment, or none, until the running test ends. */
+function nameXcode(folder: string | undefined): void {
+  vi.stubEnv('DEVELOPER_DIR', folder)
+  onTestFinished(() => { vi.unstubAllEnvs() })
+}
+
 describe('UnrealInstallation', () => {
   it.each<{ system: FakeSystem; asks: string[]; options: string[] }>([
-    { system: 'mac', asks: ['xcode-select', 'xcrun'], options: ['-HostPlatforms=Mac', '-NoTargetPlatforms', '-architecture_Mac=arm64'] },
+    { system: 'mac', asks: ['xcrun'], options: ['-HostPlatforms=Mac', '-NoTargetPlatforms', '-architecture_Mac=arm64'] },
     { system: 'windows', asks: ['vswhere.exe'], options: ['-HostPlatforms=Win64', '-NoTargetPlatforms'] },
   ])('compiles the plugin for the installed engine once on $system', async ({ system, asks, options }) => {
     const { installation, engine, data, states, programs, records } = await computer({}, {}, system)
@@ -58,9 +79,12 @@ describe('UnrealInstallation', () => {
     // The compiler's own files and the plugin's object files went.
     expect(await readdir(join(data, 'plugin'))).toEqual(['61469031-abc123'])
     expect(await readdir(join(data, 'plugin', '61469031-abc123'))).toEqual(['WasdEngine.uplugin'])
+    const started = await programs()
     expect(await installation.view()).toEqual({ state: 'ready', engine, plugin })
-    expect(await programs()).toEqual([...asks, 'AutomationTool.dll'])
-    const build = (await records()).at(-1)
+    // A view asks nothing about compilers that were found, and an installation only which Xcode is selected.
+    expect(await programs()).toEqual(started)
+    expect(started.filter(program => program !== 'xcode-select')).toEqual([...asks, 'AutomationTool.dll'])
+    const build = (await records()).find(({ program }) => program === 'AutomationTool.dll')
     expect(build?.args?.filter(arg => !arg.startsWith('-P'))).toEqual(['BuildPlugin', ...options, '-unattended', '-utf8output', '-nop4', '-WaitForUATMutex'])
   })
 
@@ -87,6 +111,47 @@ describe('UnrealInstallation', () => {
     expect(installation.latest()).toEqual({ state: 'uncompiled', engine })
   })
 
+  it.each([
+    { selected: LINE_TOOLS, named: undefined, told: APP_STORE },
+    { selected: BETA, named: undefined, told: undefined },
+    // The user's own variable stays, unless it names no Xcode.
+    { selected: LINE_TOOLS, named: BETA, told: BETA },
+    { selected: APP_STORE, named: LINE_TOOLS, told: APP_STORE },
+  ])('compiles with the Xcode that the system names, else with the App Store\'s: %o', async ({ selected, named, told }) => {
+    nameXcode(named)
+    const { installation, folder, records } = await computer()
+    await select(folder, selected)
+    expect(await installation.install(going)).toMatchObject({ state: 'ready' })
+    expect((await records()).find(({ program }) => program === 'AutomationTool.dll')?.env?.DEVELOPER_DIR).toBe(told)
+  })
+
+  it('uses for each start the Xcode that is selected by then', async () => {
+    nameXcode(undefined)
+    const { installation, folder } = await computer()
+    for (const [selected, env] of [
+      [APP_STORE, {}], [LINE_TOOLS, { DEVELOPER_DIR: APP_STORE }], [BETA, {}], [LINE_TOOLS, { DEVELOPER_DIR: APP_STORE }],
+    ] as const) {
+      await select(folder, selected)
+      expect((await installation.require(going)).engine.platform.developerTools.env).toEqual(env)
+    }
+  })
+
+  it('tells every build tool that an agent\'s calls start which Xcode it uses where the system names another', async () => {
+    const made = await studio()
+    // Only now, since the composition ends every stub of the environment once the plugin saw its computer.
+    nameXcode(undefined)
+    await select(made.folder, LINE_TOOLS)
+    for (const [name, args] of [
+      ['unreal_project', { name: 'Race', template: 'third_person', cpp: true }], ['unreal_run', {}], ['unreal_package', {}],
+    ] as const) {
+      expect((await made.call(name, args)).isError, name).toBe(false)
+    }
+    const told = (await made.records()).flatMap(({ program, args, env }) => env === undefined ? [] : [`${program} ${args?.[0]} ${env.DEVELOPER_DIR}`])
+    expect(new Set(told)).toEqual(new Set([
+      `AutomationTool.dll BuildPlugin ${APP_STORE}`, `UnrealBuildTool.dll RaceEditor ${APP_STORE}`, `AutomationTool.dll BuildCookRun ${APP_STORE}`,
+    ]))
+  })
+
   it('needs a Visual Studio on Windows, and finds one that comes later', async () => {
     const { installation, configure, engine } = await computer({ visualStudio: [] }, {}, 'windows')
     expect(await installation.install(going)).toEqual({ state: 'missing', needs: 'visualStudio' })
@@ -101,15 +166,16 @@ describe('UnrealInstallation', () => {
     expect(await installation.view()).toEqual({ state: 'missing', needs: 'xcode' })
     await configure({})
     expect(await installation.view()).toEqual({ state: 'missing', needs: 'xcode' })
-    expect(await programs()).toEqual(['xcode-select'])
+    // One look asks for the Xcode that the system names, and for the App Store's.
+    expect(await programs()).toEqual(['xcode-select', 'xcode-select'])
     expect(await installation.install(going)).toMatchObject({ state: 'ready' })
-    expect((await programs()).slice(0, 2)).toEqual(['xcode-select', 'xcode-select'])
+    expect((await programs()).slice(0, 4)).toEqual(['xcode-select', 'xcode-select', 'xcode-select', 'xcrun'])
   })
 
   it('downloads Apple\'s Metal compiler when Xcode lacks it, and says what to do when it cannot', async () => {
     const downloads = await computer({ metal: 'downloads' })
     expect(await downloads.installation.install(going)).toMatchObject({ state: 'ready' })
-    expect(await downloads.programs()).toEqual(['xcode-select', 'xcrun', 'xcodebuild', 'xcrun', 'AutomationTool.dll'])
+    expect(await downloads.programs()).toEqual(['xcode-select', 'xcrun', 'xcodebuild', 'xcrun', 'AutomationTool.dll', 'xcode-select'])
     const missing = await computer({ metal: 'missing' })
     const status = await missing.installation.install(going)
     expect(status).toMatchObject({ state: 'failed', message: expect.stringContaining('xcodebuild -downloadComponent MetalToolchain') as string })
@@ -501,6 +567,23 @@ describe('UnrealInstallation with WASD Engine\'s own build', () => {
     expect(await installation.view()).toEqual({ state: 'failed', message: 'The network is gone.' })
     own.failure = undefined
     expect(await installation.install(going)).toMatchObject({ state: 'ready' })
+  })
+
+  it('downloads a build whose server has a wrong file again only when the user asks, and says so to agents', async () => {
+    const folder = await scratch()
+    const own = ownBuild({ platform: fakePlatform('mac', folder), root: '/build', version: '5.9.0', build: '61469031' })
+    own.failure = new WrongBuildError('Unreal Engine has 5 bytes instead of 8.')
+    const { installation } = await computer({ xcode: '' }, { ownBuild: own })
+    const failed = { state: 'failed', message: own.failure.message, wrongFile: true }
+    expect(await installation.accept(EPIC_TERMS.version, going)).toEqual(failed)
+    expect(await installation.view()).toEqual(failed)
+    await expect(installation.require(going)).rejects.toThrow(own.failure.message)
+    expect(await installation.install(going)).toEqual(failed)
+    expect(own.installs).toHaveLength(1)
+    expect(await installation.install(going, true)).toEqual(failed)
+    expect(own.installs).toHaveLength(2)
+    own.failure = undefined
+    expect(await installation.install(going, true)).toMatchObject({ state: 'ready' })
   })
 
   it('forgets a failed download once the user installed Unreal Engine and Xcode', async () => {

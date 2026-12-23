@@ -782,6 +782,34 @@ describe('Conversation inject API', () => {
     await b.runtime.dispose()
   })
 
+  it('lets a plugin keep the preset of the Session that a Workspace pick replaces', async () => {
+    const b = await bench()
+    const other = 'preset-target' as SessionId
+    await b.runtime.sessions.add({ id: other, session: {} })
+    b.inputApi(ROOT).actions.setDraft('carry me')
+    const steps: string[] = []
+    b.runtime.ctx.on('conversation/workspace-picked', () => {
+      steps.push('asked')
+      return (id) => {
+        // The draft has moved, and the main view still holds the Session before beside the one that opens.
+        steps.push(`keep ${id}: ${b.inputApi(other).state.getSnapshot().draft}, opened ${String(b.opened.mock.calls.length)}`)
+      }
+    })
+    b.connectWorkspace.mockImplementationOnce(async () => {
+      steps.push('connect')
+      return other
+    })
+    await b.selectWorkspace(ROOT, 'workspace-2' as WorkspaceId)
+    expect(steps).toEqual(['asked', 'connect', 'keep preset-target: carry me, opened 0'])
+    expect(b.opened).toHaveBeenCalledExactlyOnceWith(other)
+
+    steps.length = 0
+    b.connectWorkspace.mockRejectedValueOnce(new Error('offline'))
+    await expect(b.selectWorkspace(other, 'workspace-3' as WorkspaceId)).rejects.toThrow('offline')
+    expect(steps).toEqual(['asked'])
+    await b.runtime.dispose()
+  })
+
   it('supports no-Session navigation and propagates Workspace connection failure', async () => {
     const b = await bench()
     b.connectWorkspace.mockResolvedValueOnce(ROOT)

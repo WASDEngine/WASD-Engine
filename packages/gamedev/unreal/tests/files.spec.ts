@@ -1,7 +1,8 @@
+import { execFileSync } from 'node:child_process'
 import { chmod, mkdir, readdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it, onTestFinished } from 'vitest'
-import { exists, isNodeErrno, listFolder, moveFolder, parseJson, removeUnneeded } from '../src/files.ts'
+import { exists, isNodeErrno, listFolder, moveFolder, parseJson, readUnrealText, removeUnneeded, unrealTextBytes, type UnrealText } from '../src/files.ts'
 import { scratch, writeFiles } from './scratch.ts'
 
 /** A path that no file system accepts, whose failure is none of the expected ones. */
@@ -17,6 +18,13 @@ describe('file helpers', () => {
     expect(await listFolder(join(folder, 'absent'))).toEqual([])
     expect(await listFolder(join(folder, 'a.txt'))).toEqual([])
     await expect(listFolder(TOO_LONG)).rejects.toMatchObject({ code: 'ENAMETOOLONG' })
+  })
+
+  it('lists no file that a Mac keeps beside another one on a disk such as an exFAT one', async () => {
+    const folder = await scratch()
+    await writeFiles(folder, { '._Race.uproject': 'Mac OS X', '._Content': 'Mac OS X', '.gitignore': '', 'Race.uproject': '{}', 'Content/._Level.umap': 'Mac OS X' })
+    expect((await listFolder(folder)).map(entry => entry.name)).toEqual(['.gitignore', 'Content', 'Race.uproject'])
+    expect(await listFolder(join(folder, 'Content'))).toEqual([])
   })
 
   it('tells files from folders', async () => {
@@ -54,6 +62,41 @@ describe('file helpers', () => {
     onTestFinished(() => chmod(join(folder, 'held'), 0o700))
     await removeUnneeded(join(folder, 'held'))
     expect(await readdir(folder)).toEqual(['held'])
+  })
+
+  it.skipIf(process.platform !== 'darwin')('gives up within a second on a file that cannot go, however deep it lies, and deletes the rest', async () => {
+    const folder = await scratch()
+    const held = join(folder, 'old/a/b/c/d/held.txt')
+    await writeFiles(folder, { 'old/a/b/c/d/held.txt': '', 'old/a/b/c/free.txt': '', 'old/a/free.txt': '' })
+    // A Mac refuses to delete a file with this flag as Windows does one that a program holds. With Node's own retries the
+    // removal below would take a quarter of an hour.
+    execFileSync('chflags', ['uchg', held])
+    onTestFinished(() => { execFileSync('chflags', ['nouchg', held]) })
+    await removeUnneeded(join(folder, 'old'))
+    expect(await readdir(join(folder, 'old'), { recursive: true })).toEqual(['a', join('a', 'b'), join('a', 'b', 'c'), join('a', 'b', 'c', 'd'), join('a', 'b', 'c', 'd', 'held.txt')])
+  })
+
+  it.each<[string, UnrealText['mark'], readonly number[]]>([
+    ['UTF-8 without a byte order mark', undefined, [0x5B, 0xC3, 0xA9, 0x5D]],
+    ['UTF-8 with one', 'utf8', [0xEF, 0xBB, 0xBF, 0x5B, 0xC3, 0xA9, 0x5D]],
+    ['UTF-16 LE', 'utf16le', [0xFF, 0xFE, 0x5B, 0, 0xE9, 0, 0x5D, 0]],
+    ['UTF-16 BE', 'utf16be', [0xFE, 0xFF, 0, 0x5B, 0, 0xE9, 0, 0x5D]],
+  ])('reads a text in %s, and holds another as the same bytes', async (_encoding, mark, bytes) => {
+    const file = join(await scratch(), 'text.ini')
+    await writeFile(file, Uint8Array.from(bytes))
+    expect(await readUnrealText(file)).toEqual({ text: '[é]', mark })
+    expect([...unrealTextBytes({ text: '[é]', mark })]).toEqual(bytes)
+  })
+
+  it.each<[string, readonly number[], UnrealText]>([
+    ['is empty', [], { text: '', mark: undefined }],
+    ['holds a mark alone', [0xFF, 0xFE], { text: '', mark: 'utf16le' }],
+    ['ends within a character', [0xFF, 0xFE, 0x41, 0, 0x42], { text: 'A', mark: 'utf16le' }],
+    ['ends within a character of UTF-16 BE', [0xFE, 0xFF, 0, 0x41, 0], { text: 'A', mark: 'utf16be' }],
+  ])('reads a text file that %s', async (_what, bytes, read) => {
+    const file = join(await scratch(), 'text.ini')
+    await writeFile(file, Uint8Array.from(bytes))
+    expect(await readUnrealText(file)).toEqual(read)
   })
 
   it('reads JSON, and nothing from a text that is none', () => {

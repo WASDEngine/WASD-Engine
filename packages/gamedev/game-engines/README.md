@@ -53,7 +53,7 @@ Only the Desktop app shows the introduction. With another Host the user chooses 
 
 A chosen engine that is missing, or whose last installation failed, installs when its plugin registers it, which happens at each start of the Host, and whenever the choice changes. The user goes on meanwhile. An engine that the user picks [for a new game](#the-engine-of-a-new-game) joins the choice. Turning an engine off withdraws its tools; it neither stops a running installation nor removes the engine's files, so turning the engine on again needs no second download.
 
-The [set-up of the app's tools](../game-tool-setup/README.md) shows the installation of each engine whose tools agents get beside those of the other tools, in the introduction and at the foot of the left Sidebar, and tries a failed one again. It leaves an engine out while the engine waits for something that only the user can do, and before a choice until an agent's call installs it.
+The [set-up of the app's tools](../game-tool-setup/README.md) shows the installation of each engine whose tools agents get beside those of the other tools, in the introduction and at the foot of the left Sidebar, and tries a failed one again, except after a wrong file (`wrongFile` in the view), which only the user's **Try again** and the next start of the Host download once more. It leaves an engine out while the engine waits for something that only the user can do, and before a choice until an agent's call installs it.
 
 What an installation does belongs to the engine's plugin: [`godot`](../godot/README.md) downloads the Godot runtime, and [`unreal`](../unreal/README.md) looks for the Unreal Engine and for the Xcode or Visual Studio that the user installed, and compiles WASD Engine's plugin for that engine, or on a Mac without them downloads WASD Engine's own build of Unreal Engine once the user accepted Epic's license.
 
@@ -77,12 +77,12 @@ Settings › General shows **Game engines** with the state of each engine and a 
 |---|---|---|
 | `missing` | That the engine installs once it is picked | — |
 | `missing`, needs `engine` | Which version of Unreal Engine to install | Open Epic Games' [download page](https://www.unrealengine.com/download) |
-| `missing`, needs `xcode` | To install Xcode and open it once | Open Xcode's page in the App Store |
+| `missing`, needs `xcode` | To install Xcode and open it once; how to select one that is not at `/Applications/Xcode.app` is in the error of the engine's tools | Open Xcode's page in the App Store |
 | `missing`, needs `visualStudio` | To install or update Visual Studio, and with which of its parts | Open Visual Studio's [download page](https://visualstudio.microsoft.com/downloads/) |
 | `missing`, needs `agreement` | That WASD Engine installs its own build of the engine, a fork maintained independently of Epic Games, how much it downloads once known, and that the license applies to the user's games too | Read the license that `terms` links, and **Accept and install**, which calls `gameEngines/acceptTerms` with the license's version; when the Host refuses it, the engine's status says why until the user accepts again |
 | `installing` | What the installation is doing, with a percentage and a bar while a download of known size runs | — |
 | `ready` | The installed version, and for an engine with `terms` that it is WASD Engine's own build, a fork maintained independently of Epic Games | Read the license |
-| `failed` | Why the installation stopped | Try again |
+| `failed` | Why the installation stopped; with `wrongFile`, that the file on the engine's server is not the expected one and an update brings the right one | Try again |
 | `unsupported` | That the engine is not available on this computer yet | — |
 
 The links and the buttons show only for a chosen engine, except the license's link.
@@ -119,7 +119,7 @@ The plugin of an engine calls `ctx.gameEngines.provide()` with these members and
 |---|---|
 | `id` | `godot` or `unreal` |
 | `view(signal)` | How far the engine is usable now, as a `GameEngineView`; a rejection shows the engine as `failed` with the error's message |
-| `install(signal)` | Installs what WASD Engine can install by itself, or joins the running installation, and resolves with the view once that settled; a failure is a `failed` view, not a rejection, and `signal` ends the wait, not the installation |
+| `install(signal, again)` | Installs what WASD Engine can install by itself, or joins the running installation, and resolves with the view once that settled; a failure is a `failed` view, not a rejection, and `signal` ends the wait, not the installation. After a view with `wrongFile`, it downloads again only when `again` tells that the user asks |
 | `accept(version, signal)` | Optional: records that the user accepted the license whose version the view's `terms` named, installs like `install`, and rejects another version |
 | `watch(listener)` | Calls `listener` after each change of the view until the returned function is called |
 

@@ -45,6 +45,7 @@ import { GodotInputError, hasPointerEvents, parseInputEvents, parseWindowSize, s
 import { defaultWindowSize, fixedFps, MAX_FIXED_FPS, parseEngineArgs, parseGameArgs } from './launch.ts'
 import { LogSequence } from './logs.ts'
 import { godotMcpProvider } from './mcp.ts'
+import { creditsAceMusic } from './music-record.ts'
 import { refuseCSharp, resolveGodotProject, resolveScene } from './project.ts'
 import { GodotRun, MAX_INPUT_EVENTS, type GodotRunSpec } from './run.ts'
 import { GodotSessions, LowMemoryError, type GodotSession } from './runs.ts'
@@ -541,7 +542,7 @@ export default class GodotController extends TypertRemoteService {
       inner.effect(() => inner.gameEngines.provide({
         id: 'godot',
         view: async signal => godotEngineView(await this.runtime.view(signal)),
-        install: signal => this.installGodot(signal),
+        install: (signal, again) => this.installGodot(signal, again),
         watch: listener => this.watchRuntime(listener),
       }), 'godot: installation')
     })
@@ -606,8 +607,8 @@ export default class GodotController extends TypertRemoteService {
    * Install what Godot games need, for the choice of game engines: the runtime, and the Web template that the first
    * share of a game needs, whose download goes on afterwards; that share downloads it when this one fails.
    */
-  private async installGodot(signal: AbortSignal): Promise<GameEngineView> {
-    const view = await this.runtime.install(signal)
+  private async installGodot(signal: AbortSignal, again: boolean | undefined): Promise<GameEngineView> {
+    const view = await this.runtime.install(signal, again)
     if (view.state === 'ready') {
       this.templates.resolve(new AbortController().signal).catch((error: unknown) => {
         // A plugin that stops ends the download.
@@ -791,7 +792,7 @@ export default class GodotController extends TypertRemoteService {
   }
 
   /**
-   * Install a missing runtime, or join the install already running.
+   * Install a missing runtime, or join the install already running, as the user asks.
    * @param kind - the runtime that the Game tab reports missing.
    * @param signal - stops this wait; the install continues.
    * @returns the runtime view after the install settled; `godot/runtime-unavailable` when no plugin runs games of `kind`.
@@ -799,7 +800,7 @@ export default class GodotController extends TypertRemoteService {
   @Remote
   async installRuntime(kind: GodotRuntimeKind, signal: AbortSignal): Promise<GodotRuntimeView> {
     try {
-      return await (kind === 'libgodot' ? this.runtime : this.registeredEngine(kind)).install(signal)
+      return await (kind === 'libgodot' ? this.runtime.install(signal, true) : this.registeredEngine(kind).install(signal))
     } catch (error) {
       throw remoteFailure(error)
     }
@@ -1348,16 +1349,19 @@ export default class GodotController extends TypertRemoteService {
    * @param signal - cancellation of the wait.
    * @returns the new run, launched.
    */
-  private launch(
+  private async launch(
     session: GodotSession,
-    game: Omit<GodotRunSpec, 'runId' | 'hostPid' | 'importTimeoutMs' | 'requestTimeoutMs' | 'busyTimeoutMs' | 'outputBytes' | 'maxLogEntries' | 'stream' | 'hidden'>
+    game: Omit<GodotRunSpec, 'aceMusic' | 'runId' | 'hostPid' | 'importTimeoutMs' | 'requestTimeoutMs' | 'busyTimeoutMs' | 'outputBytes' | 'maxLogEntries' | 'stream' | 'hidden'>
       & Pick<GameEngineGame, 'stream'>,
     signal: AbortSignal,
   ): Promise<GodotRun> {
     const { config } = this
     const wait = game.startedBy === 'agent' ? { slotMs: config.runSlotWaitMs, memoryMs: config.memoryWaitMs, signal } : undefined
-    return this.sessions.replace(session, () => GodotRun.launch({
+    const aceMusic = await creditsAceMusic(game.project.dir)
+    signal.throwIfAborted()
+    return await this.sessions.replace(session, () => GodotRun.launch({
       ...game,
+      aceMusic,
       runId: randomUUID(),
       hostPid: process.pid,
       importTimeoutMs: config.importTimeoutMs,

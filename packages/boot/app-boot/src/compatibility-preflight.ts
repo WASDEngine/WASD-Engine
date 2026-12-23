@@ -6,6 +6,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import type { Context } from '@deepseek-ai/cordis'
 import type { EntryOptions } from '@deepseek-ai/cordis-plugin-loader'
 import { applyEntryPatches, parseEntryYaml, type PatchOptions } from '@deepseek-ai/cordis-plugin-include'
+import { RENAMED_PLUGINS, RETIRED_PLUGINS } from '@deepseek-ai/dsh-official-bundles'
 import { resolvePluginResource } from './package-meta.ts'
 import { barePackageName } from './profile-resolution/resolver.ts'
 import type {} from './profile-resolution/service.ts'
@@ -64,15 +65,20 @@ function manifestOf(ctx: Context, name: string, parentURL: string): object | und
  * Only a compatibility conflict denies a row: an entry whose manifest cannot be resolved keeps
  * the Loader's own import failure. A denied ordinary row gains `disabled`; a native Include that
  * reaches a denied plugin is denied as a whole, because its file is never rewritten.
+ * WASDEngine fork: a row outside an included file that names a plugin an earlier release shipped, in a
+ * package that is not installed, is denied as well when the plugin is in {@link RETIRED_PLUGINS}, and
+ * names its successor when it is in {@link RENAMED_PLUGINS}.
  * @param ctx Context carrying launcher-owned profile facts; non-profile contexts retain their rows.
  * @param entries Complete effective entry list, after patch composition.
  * @param parentURL Resolution base of the tree that will import these rows.
  * @param binName Diagnostic prefix for a denied row; defaults to `dsh`.
+ * @param onDenied Called for each denied row after its diagnostic, with the reason that the diagnostic gives.
  * @returns Detached rows with incompatible entries denied; reads the profile compatibility file once.
  * @throws For malformed compatibility permissions or a profile composition without a resolution base.
  */
 export function prepareProfileEntries(
   ctx: Context, entries: readonly EntryOptions[], parentURL: string | undefined, binName = 'dsh',
+  onDenied?: (row: EntryOptions, reason: string) => void,
 ): EntryOptions[] {
   // Admission runs before the composed tree mounts, so no plugin-owned logger exporter exists yet;
   // composition-stage diagnostics go to stderr like the profile launcher's skipped-bundle report.
@@ -80,6 +86,7 @@ export function prepareProfileEntries(
     // Preset rows may omit ids, and a bundle row's name is its resolved module URL.
     const label = typeof row.id === 'string' ? `row ${JSON.stringify(row.id)}` : row.name
     process.stderr.write(`${binName}: disabling profile plugin ${label}: ${reason}\n`)
+    onDenied?.(row, reason)
   }).rows
 }
 
@@ -97,10 +104,20 @@ function preflight(
   const { exemptions, warnings } = readProfileCompatibility(profile.dir)
   for (const warning of warnings) process.stderr.write(`${warning}\n`)
   const includes = new Set<string>()
-  /** Only a compatibility conflict denies a row; every other failure keeps the Loader's own diagnosis. */
+  /** Only a compatibility conflict or a retired plugin denies a row; every other failure keeps the Loader's own diagnosis. */
   const denial = (row: EntryOptions, base: string): string | undefined => {
     try {
-      const manifest = manifestOf(ctx, row.name, base)
+      let manifest = manifestOf(ctx, row.name, base)
+      // WASDEngine fork: the row may name a plugin that an earlier release shipped. An included file is never
+      // rewritten, so the Loader still reports the failed import of such a row there.
+      if (manifest === undefined && includes.size === 0) {
+        if (RETIRED_PLUGINS.has(row.name)) return `${row.name} is no longer part of this version`
+        const successor = RENAMED_PLUGINS.get(row.name)
+        if (successor !== undefined) {
+          row.name = successor
+          manifest = manifestOf(ctx, successor, base)
+        }
+      }
       if (manifest === undefined) return undefined
       const issue = evaluatePluginCompatibility(manifest, exemptions)
       return issue === undefined || issue.exempted ? undefined : pluginCompatibilityWarning(issue)

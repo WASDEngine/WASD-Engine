@@ -2,7 +2,9 @@ import { rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import type { OwnBuild } from '../src/engine.ts'
-import { editorArgv, gameLaunch, UNREAL_ENV, unrealEnv, windowCommand, type GameStart } from '../src/launch.ts'
+import {
+  checkPluginPath, checkProjectPath, editorArgv, gameLaunch, misreadCharacter, UNREAL_ENV, unrealEnv, windowCommand, type GameStart,
+} from '../src/launch.ts'
 import { gameFiles, readProject, type FilesOnDisk } from '../src/project.ts'
 import { fakePlatform, type FakeSystem } from './fake-unreal.ts'
 import { going, scratch, writeFiles } from './scratch.ts'
@@ -46,6 +48,16 @@ describe('the commands that start Unreal', () => {
     expect(gameLaunch(ownStart(libraries), compiled).argv(1, 't')).not.toContain('-sm5')
     expect(gameLaunch(ownStart(source), compiled).argv(1, 't')).toContain('-sm5')
     expect(editorArgv(ownStart(source), 1, 't')).toContain('-sm5')
+  })
+
+  it('tells games and editors which Xcode the user\'s engine uses where the system names another', () => {
+    const { platform } = START.ready.engine
+    const env = { DEVELOPER_DIR: '/Applications/Xcode.app/Contents/Developer' }
+    const engine = { ...START.ready.engine, platform: { ...platform, developerTools: { ...platform.developerTools, env } } }
+    expect(unrealEnv(engine, 'run')).toEqual({ ...UNREAL_ENV, ...env })
+    expect(gameLaunch({ ...START, ready: { ...START.ready, engine } }, compiled)).toMatchObject({ env })
+    // What the compilers of a Windows PC inherit is nothing to a game.
+    expect(unrealEnv(READY('windows').engine, 'run')).toBe(UNREAL_ENV)
   })
 
   it('starts a game without a window, with the plugin and the options of the run', () => {
@@ -131,6 +143,10 @@ describe('the commands that start Unreal', () => {
     expect(whole).toBeGreaterThan(0)
     expect(argv.indexOf('-extra')).toBeGreaterThan(whole)
     expect(gameLaunch(START, compiled).argv(4242, 'secret').some(option => option.includes('bEnableLoadingInEditor'))).toBe(false)
+    // The editor's home screen would ask www.google.com whether the computer is online.
+    const home = '-ini:Engine:[ConsoleVariables]:HomeScreen.EnableHomeScreen=0'
+    expect(argv).toContain(home)
+    expect(gameLaunch(START, compiled).argv(4242, 'secret')).not.toContain(home)
   })
 
   it('has Unreal print its whole log as text, which says why a start failed or a game crashed', () => {
@@ -164,5 +180,75 @@ describe('the commands that start Unreal', () => {
     expect(await launch.changedFiles(going)).toEqual(['Source/Race/Race.cpp'])
     await rm(join(folder, 'Source/Race/Door.cpp'))
     expect(await launch.changedFiles(going)).toEqual(['Source/Race/Door.cpp', 'Source/Race/Race.cpp'])
+  })
+})
+
+describe('a project\'s path on Unreal\'s command line', () => {
+  it.each<['Mac' | 'Win64', string, string]>([
+    // A Mac reads $ as a quotation mark, and puts its own after the first = of an argument with a space.
+    ['Mac', '/Users/me/WASD Engine/Cash $ Rush/Race.uproject', '$'],
+    ['Mac', '/Users/me/A$$/Race.uproject', '$'],
+    ['Mac', '/Users/me/WASD Engine/E=mc2/Race.uproject', '= together with a space'],
+    ['Mac', '/Users/me/The "best"/Race.uproject', '"'],
+    ['Mac', '/Users/me/Laps 1–2/Race.uproject', 'an en dash (–)'],
+    ['Win64', 'C:\\WASD Engine\\Laps 1–2\\Race.uproject', 'an en dash (–)'],
+    ['Win64', 'C:\\Games\\1–2\\Race.uproject', 'an en dash (–)'],
+    // Windows quotes no path without an ordinary space, so its other white space ends it.
+    ['Win64', 'C:\\Games\\東京\u3000レース\\Race.uproject', 'the white space U+3000'],
+    ['Win64', 'C:\\Games\\My\u00A0Race\\Race.uproject', 'the white space U+00A0'],
+  ])('is refused where Unreal misreads it, on %s: %s', (system, file, character) => {
+    expect(misreadCharacter(file, system)).toBe(character)
+    expect(() => { checkProjectPath(file, system) }).toThrow(expect.objectContaining({
+      code: 'UNREAL_PROJECT',
+      message: `Unreal Engine cannot open ${file}: it misreads ${character} in a project's path. Ask the user to rename the folder or file that has it, `
+        + 'or use a folder whose path has none.',
+    }) as Error)
+  })
+
+  it.each<['Mac' | 'Win64', string]>([
+    ['Mac', '/Users/me/E=mc2/Race.uproject'],
+    ['Mac', '/Users/me/WASD Engine/Rock \'n\' Roll & 100% fun — a Köln (2)/Race.uproject'],
+    ['Mac', '/Users/me/東京\u3000レース/Race.uproject'],
+    ['Win64', 'C:\\WASD Engine\\E=mc2 for $5\\Race.uproject'],
+    ['Win64', 'C:\\WASD Engine\\東京\u3000レース\\Race.uproject'],
+  ])('is taken where Unreal reads it right, on %s: %s', (system, file) => {
+    expect(misreadCharacter(file, system)).toBeUndefined()
+    checkProjectPath(file, system)
+  })
+})
+
+describe('the path of WASD Engine\'s plugin on Unreal\'s command line', () => {
+  const start = (system: FakeSystem, plugin: string): GameStart => ({ ...START, ready: { ...READY(system), plugin } })
+
+  it.each<[FakeSystem, string, 'as it is' | 'in quotation marks']>([
+    ['mac', '/Users/me/.wasdengine/WasdEngine.uplugin', 'as it is'],
+    ['windows', 'C:/Users/me/A=$5/WasdEngine.uplugin', 'as it is'],
+    // Unreal puts its own quotation marks around the value of an option with a space.
+    ['mac', '/Volumes/Data (1), E=mc2/WasdEngine.uplugin', 'as it is'],
+    ['windows', 'C:/Users/山田 太郎\u3000(2)/WasdEngine.uplugin', 'as it is'],
+    ['mac', '/Volumes/Data(1)/WasdEngine.uplugin', 'in quotation marks'],
+    ['windows', 'D:/Spiele,privat/WasdEngine.uplugin', 'in quotation marks'],
+    ['windows', 'C:/Users/山田\u3000太郎/WasdEngine.uplugin', 'in quotation marks'],
+  ])('is whole for a game and an editor, on %s: %s, %s', (system, plugin, how) => {
+    const option = how === 'as it is' ? `-PLUGIN=${plugin}` : `-PLUGIN="${plugin}"`
+    expect(gameLaunch(start(system, plugin), compiled).argv(1, 't')).toContain(option)
+    checkPluginPath(start(system, plugin).ready)
+    expect(editorArgv(start(system, plugin), 1, 't')).toContain(option)
+  })
+
+  it.each<[FakeSystem, string, string]>([
+    ['mac', '/Volumes/A–B/plugin/1', 'an en dash (–)'],
+    ['mac', '/Volumes/Cash $ Rush/plugin/1', '$'],
+    ['mac', '/Volumes/The"best"/plugin/1', '"'],
+    ['windows', 'C:/Users/Ann–Marie Li/plugin/1', 'an en dash (–)'],
+  ])('is refused where Unreal misreads it also in quotation marks, on %s: %s', (system, folder, character) => {
+    const { ready } = start(system, `${folder}/WasdEngine.uplugin`)
+    const refusal = expect.objectContaining({
+      code: 'UNREAL_UNAVAILABLE',
+      message: `Unreal Engine cannot load WASD Engine's plugin from ${folder}: it misreads ${character} in that path. Ask the user to quit WASD Engine, move its `
+        + 'data folder, which holds the plugin, to a path without it, and set the environment variable DSH_HOME to the new path.',
+    }) as Error
+    expect(() => { checkPluginPath(ready) }).toThrow(refusal)
+    expect(() => gameLaunch({ ...START, ready }, compiled)).toThrow(refusal)
   })
 })

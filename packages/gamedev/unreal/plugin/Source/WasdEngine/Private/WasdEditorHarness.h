@@ -2,8 +2,10 @@
 
 #include "Async/Future.h"
 #include "CoreMinimal.h"
+#include "Templates/UniquePtr.h"
 #include "Templates/ValueOrError.h"
 #include "WasdHarness.h"
+#include "WasdLevelChanges.h"
 
 /** The windowless editor's side: the tools of Unreal's toolset registry, which edit the project. */
 class FWasdEditorHarness final : public FWasdHarness
@@ -23,6 +25,8 @@ private:
 		int64 Id = 0;
 		FString Tool;
 		FString Input;
+		/** Finds what the tool changes, when it runs code that its caller wrote. */
+		TUniquePtr<FWasdLevelChanges> Changes;
 		TFuture<TValueOrError<FString, FString>> Result;
 	};
 

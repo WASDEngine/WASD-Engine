@@ -8,7 +8,10 @@ import { mkdir, readdir, readFile, rename, statfs, utimes, writeFile } from 'nod
 import { dirname, join } from 'node:path'
 import type { DownloadHost } from '@deepseek-ai/dsh-game-mcp/kit'
 import { describe, expect, it } from 'vitest'
-import { OwnBuildInstaller, pluginSourceDigits, runEngineName, systemFreeBytes, systemTar, type OwnBuildOptions, type OwnBuildProgress } from '../src/own-build.ts'
+import {
+  OwnBuildInstaller, pluginSourceDigits, runEngineName, systemFreeBytes, systemTar, WrongBuildError,
+  type OwnBuildOptions, type OwnBuildProgress,
+} from '../src/own-build.ts'
 import { fakeCommands, fakePlatform } from './fake-unreal.ts'
 import { going, scratch, writeFiles } from './scratch.ts'
 
@@ -255,9 +258,21 @@ describe('WASD Engine\'s own build of Unreal Engine', () => {
     const files = published()
     files.set('https://example.test/unreal/part-2.tar.xz', 'other bytes!')
     const { own, root } = await installer(files)
-    await expect(own.install(SOURCE, () => undefined, going)).rejects
-      .toThrow(`Unreal Engine from https://example.test/unreal/part-2.tar.xz has 12 bytes instead of ${String(PARTS[1]!.length)}.`)
+    await expect(own.install(SOURCE, () => undefined, going)).rejects.toEqual(new WrongBuildError(
+      `Unreal Engine from https://example.test/unreal/part-2.tar.xz has 12 bytes instead of ${String(PARTS[1]!.length)}.`,
+    ))
     expect((await readdir(root)).filter(name => !name.startsWith('.part-'))).toEqual([])
+  })
+
+  it('tells a manifest that differs from its pin from the sign-in page of a network in its place', async () => {
+    const pin = sha256('another manifest')
+    const { own } = await installer(published(), { manifestSha256: pin })
+    await expect(own.install(SOURCE, () => undefined, going)).rejects.toEqual(new WrongBuildError(
+      `The manifest of Unreal Engine ${MANIFEST} has SHA-256 ${sha256(published().get(MANIFEST)!)}, not the pinned ${pin}.`,
+    ))
+    const page = (): Promise<Response> => Promise.resolve(new Response('<html>Sign in</html>', { headers: { 'content-type': 'text/html' } }))
+    const behind = await installer(published(), { manifestSha256: pin, download: { ...network(published()), fetch: page } })
+    await expect(behind.own.install(SOURCE, () => undefined, going)).rejects.toSatisfy(error => !(error instanceof WrongBuildError))
   })
 
   it('refuses an installation that the disk has no room for, once it deleted what installations that were cut off left', async () => {

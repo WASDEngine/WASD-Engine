@@ -5,13 +5,12 @@
  * game, and packaging of the build checks its project first.
  * @module @deepseek-ai/dsh-unreal/src/own-project
  */
-import { readFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { z } from 'zod'
 import { TOOLS_NAME } from './developer-tools.ts'
-import type { OwnBuild, UnrealEngine } from './engine.ts'
+import { engineRelease, type OwnBuild, type UnrealEngine } from './engine.ts'
 import { UNREAL_ERROR, UnrealError } from './errors.ts'
-import { listFolder } from './files.ts'
+import { listFolder, readUnrealText } from './files.ts'
 import type { UnrealProject } from './project.ts'
 
 /** A plugin that a project names, with the computers and programs that load it. */
@@ -41,13 +40,13 @@ const SKIPPED = new Set(['Binaries', 'Content', 'Intermediate', 'Resources', 'Sa
 const PLUGIN_DEPTH = 4
 
 /**
- * Read a file that Unreal's tools wrote, which may start with a byte order mark and hold commas before a closing bracket.
+ * Read a file that Unreal's tools wrote, which may be UTF-16 and hold commas before a closing bracket.
  * @param path - absolute `.uproject` or `.uplugin` file.
  * @returns the parts that the checks read.
  * @throws {UnrealError} `UNREAL_PROJECT` for a file that is not such JSON.
  */
 async function readDescriptor(path: string): Promise<z.infer<typeof Descriptor>> {
-  const text = (await readFile(path, 'utf8')).replace(/^\uFEFF/u, '').replace(/,(\s*[}\]])/gu, '$1')
+  const text = (await readUnrealText(path)).text.replace(/,(\s*[}\]])/gu, '$1')
   let value: unknown
   try {
     value = JSON.parse(text)
@@ -100,7 +99,7 @@ function loads(entry: PluginReference, system: string, program: 'Editor' | 'Game
  * @returns such as `Unreal Engine 5.9 from Epic Games and Xcode`.
  */
 export function userInstalls(engine: UnrealEngine): string {
-  return `Unreal Engine ${engine.version.split('.').slice(0, 2).join('.')} from Epic Games and ${TOOLS_NAME[engine.platform.developerTools.need]}`
+  return `Unreal Engine ${engineRelease(engine)} from Epic Games and ${TOOLS_NAME[engine.platform.developerTools.need]}`
 }
 
 /** What the user installs to use what the build lacks. */

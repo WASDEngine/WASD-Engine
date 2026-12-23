@@ -130,6 +130,15 @@ export function siteDescription(text: string): string {
 /** What a release's result says of a game the site describes with nothing. */
 export const NO_DESCRIPTION_NOTE = 'The game has no description, so its page, Explore, and search engines say little about it. Pass description with the next release: two to four sentences on what kind of game it is, its goal, and how to play it.'
 
+/**
+ * What a release's result says of a public game that it made private, to which the site then gave a new link.
+ * @param url - the game's new share link.
+ * @returns the note for the agent.
+ */
+export function newLinkNote(url: string): string {
+  return `The game went off Explore, so it has a new share link and its earlier link no longer works. Tell the user to send players the new one: ${url}`
+}
+
 /** Image types the site takes as a game's picture, by file extension. */
 const IMAGE_TYPES: Readonly<Record<string, string>> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' }
 
@@ -864,6 +873,7 @@ export async function releaseGame(request: ReleaseRequest, dependencies: Release
     const prior = siteLinks.find(entry => entry.id === released.game.id)
     const uploaded: PreviewDigests = prior === undefined ? {} : { image: prior.image, gif: prior.gif, webp: prior.webp }
     await remember(released.game, released.release.version, uploaded)
+    if (released.game.visibility === 'private' && released.game.url !== game.url) warnings.push(newLinkNote(released.game.url))
     if (released.game.description === '') warnings.push(NO_DESCRIPTION_NOTE)
     if (multiplayer !== undefined) multiplayer = await pointConfig(request.projectDir, multiplayer, released.game.id, access.origin)
     let serverBuild: WasdServerBuild | undefined

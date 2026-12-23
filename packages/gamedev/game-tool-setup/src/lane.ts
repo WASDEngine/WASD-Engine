@@ -1,6 +1,7 @@
 /**
  * A lane of the set-up: tools that install one after another, so that the first one has the whole connection. While
- * the lane runs, it installs what is missing, waits for a change, and tries what failed again after a while.
+ * the lane runs, it installs what is missing, waits for a change, and tries what failed again after a while, unless a
+ * server has a wrong file, which another attempt would only download again.
  * @module @deepseek-ai/dsh-game-tool-setup/src/lane
  */
 import type { SetupTool } from './tool.ts'
@@ -41,8 +42,8 @@ export class SetupLane {
 
   /**
    * Install each tool that is missing, in order, once; a running installation is joined.
-   * @param retry - whether to try failed tools again as well.
-   * @returns whether a tool is failed at the end.
+   * @param retry - whether to try failed tools again as well, except those with a wrong file.
+   * @returns whether a tool is failed at the end that a later pass may install.
    */
   async pass(retry: boolean): Promise<boolean> {
     const tried = new Set<SetupTool>()
@@ -51,8 +52,10 @@ export class SetupLane {
       let failed = false
       let next: SetupTool | undefined
       for (const tool of this.tools()) {
-        const { state } = await tool.view(this.signal)
+        const view = await tool.view(this.signal)
+        const { state } = view
         if (state === 'ready' || state === 'unsupported') continue
+        if (state === 'failed' && view.wrongFile === true) continue
         if (!tried.has(tool) && (state !== 'failed' || retry)) {
           next = tool
           break

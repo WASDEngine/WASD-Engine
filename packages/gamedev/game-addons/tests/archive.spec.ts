@@ -4,10 +4,11 @@
  */
 import { mkdir, readdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { WRONG_FILE_ADVICE } from '@deepseek-ai/dsh-game-mcp/kit'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ArchiveCache, readArchiveFile, unpackFolder, type ArchiveDownloads } from '../src/archive.ts'
-import { GameAddonArchiveError } from '../src/errors.ts'
-import { CAMERA_ARCHIVE, fakeDownloads, pin, scratch, URLS, zip, type Scratch } from './fixtures.ts'
+import { GameAddonArchiveError, WrongArchiveError } from '../src/errors.ts'
+import { CAMERA_ARCHIVE, fakeDownloads, OTHER_CAMERA_ARCHIVE, pin, scratch, URLS, zip, type Scratch } from './fixtures.ts'
 
 let dir: Scratch | undefined
 
@@ -168,11 +169,11 @@ describe('ArchiveCache', () => {
       .then(() => { throw new Error('The archive was accepted.') }, (error: unknown) => error as GameAddonArchiveError)
     const serving = (bytes: Uint8Array) => fakeDownloads({ [URLS.camera]: bytes })
     for (const [host, archive, message] of [
-      [serving(tampered), CAMERA, `The archive from ${URLS.camera} does not have the SHA-256 that it must have.`],
-      [serving(CAMERA_ARCHIVE), { ...CAMERA, bytes: 100 }, `The archive from ${URLS.camera} is larger than the 100 bytes it must have.`],
+      [serving(tampered), CAMERA, `The archive from ${URLS.camera} does not have the SHA-256 that it must have. ${WRONG_FILE_ADVICE}`],
+      [serving(CAMERA_ARCHIVE), { ...CAMERA, bytes: 100 }, `The archive from ${URLS.camera} is larger than the 100 bytes it must have. ${WRONG_FILE_ADVICE}`],
     ] as const) {
       const error = await refusal(host, archive)
-      expect(error).toBeInstanceOf(GameAddonArchiveError)
+      expect(error).toBeInstanceOf(WrongArchiveError)
       expect(error).toMatchObject({ name: 'GameAddonArchiveError', code: 'GAME_ADDON_ARCHIVE_CORRUPT', message })
     }
     const offline = new Error('offline')
@@ -185,6 +186,34 @@ describe('ArchiveCache', () => {
       expect(error.cause).toBe(cause)
     }
     expect(await readdir(cacheDir)).toEqual([])
+  })
+
+  it('asks a server that had another file no more, until the user wants to try again', async () => {
+    const archives: Record<string, Uint8Array> = { [URLS.camera]: OTHER_CAMERA_ARCHIVE, [URLS.otherCamera]: OTHER_CAMERA_ARCHIVE }
+    const downloads = fakeDownloads(archives)
+    const cache = new ArchiveCache({ cacheDir: await cacheFolder(), host: downloads })
+    const refusal = await cache.get(CAMERA, signal).catch((error: unknown) => error)
+    expect(refusal).toBeInstanceOf(WrongArchiveError)
+    const asked = downloads.requests.length
+    await expect(cache.get(CAMERA, signal)).rejects.toBe(refusal)
+    // Another archive comes from its server as before.
+    await cache.get(pin(URLS.otherCamera, OTHER_CAMERA_ARCHIVE, ''), signal)
+    expect(downloads.requests.slice(asked)).toEqual([URLS.otherCamera])
+    archives[URLS.camera] = CAMERA_ARCHIVE
+    cache.askAgain(CAMERA)
+    expect(new Uint8Array(await readFile(await cache.get(CAMERA, signal)))).toEqual(CAMERA_ARCHIVE)
+  })
+
+  it('uses an archive that another copy of the app brought after its server had another file', async () => {
+    const cacheDir = await cacheFolder()
+    const downloads = fakeDownloads({ [URLS.camera]: OTHER_CAMERA_ARCHIVE })
+    const cache = new ArchiveCache({ cacheDir, host: downloads })
+    await expect(cache.get(CAMERA, signal)).rejects.toThrow(WrongArchiveError)
+    const asked = downloads.requests.length
+    const path = join(cacheDir, `${CAMERA.sha256}.zip`)
+    await writeFile(path, CAMERA_ARCHIVE)
+    expect(await cache.get(CAMERA, signal)).toBe(path)
+    expect(downloads.requests).toHaveLength(asked)
   })
 
   it('reports a cache path that the file system refuses', async () => {

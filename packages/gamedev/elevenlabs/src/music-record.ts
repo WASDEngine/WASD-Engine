@@ -1,23 +1,23 @@
 /**
- * The record of the model that composed each piece of music that `elevenlabs_music` saved in a Godot project, so that
- * what shows or releases the project's music later credits ACE Music for the pieces it composed: the game's credits,
- * the Audio tab, and the video preview. The record is `.wasdengine/music.json` in the folder of the nearest
- * `project.godot` above the piece, a JSON object such as
+ * The record of the model that composed each piece of music that `elevenlabs_music` saved in a game project, so that
+ * what shows, plays, or releases the project's music later credits ACE Music for the pieces it composed: the game's
+ * credits, the Audio tab, the Game tab, and the video preview. The record is `.wasdengine/music.json` in the folder of
+ * the nearest `project.godot` or `.uproject` file above the piece, a JSON object such as
  * `{ "format": 1, "pieces": [{ "path": "audio/music/menu.mp3", "model": "ace-music-v1-flash" }] }`, whose `path` is the
  * piece's path relative to that folder with `/` separators and whose `model` is the id that the WASD Engine API named
  * the model by, earliest first. A piece saved again at the same path replaces its entry, and past
  * {@link MAX_RECORDED_PIECES} the earliest entries go. Paths that differ only in case keep separate entries, so on macOS
  * and Windows, where they name one file, readers that match paths without case may find an earlier model beside the
- * latest one and credit ACE Music if either is ACE Music's. A piece outside every Godot project is not recorded, and a
+ * latest one and credit ACE Music if either is ACE Music's. A piece outside every game project is not recorded, and a
  * record that is not this format is replaced.
  * @module @deepseek-ai/dsh-elevenlabs/src/music-record
  */
-import { readFile } from 'node:fs/promises'
+import { readdir, readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { pathWithin, statOf, writeWhole } from '@deepseek-ai/dsh-game-mcp/kit'
 import { z } from 'zod'
 
-/** Path of the record in a Godot project's folder. */
+/** Path of the record in a game project's folder. */
 export const MUSIC_RECORD_PATH = '.wasdengine/music.json'
 
 /** Version of the record's format. */
@@ -38,14 +38,25 @@ const RecordFile = z.object({ format: z.literal(MUSIC_RECORD_FORMAT), pieces: z.
 
 const Piece = z.object({ path: z.string().min(1), model: z.string().min(1) })
 
+/** Whether a folder holds a `.uproject` file, as Unreal Engine's projects do; false for one that cannot be read. */
+async function holdsUnrealProject(folder: string): Promise<boolean> {
+  try {
+    return (await readdir(folder, { withFileTypes: true })).some(entry => entry.isFile() && entry.name.endsWith('.uproject'))
+  } catch (_unreadable: unknown) {
+    // A folder above the project that this user may not list holds no project of theirs.
+    return false
+  }
+}
+
 /**
- * The folder of the nearest `project.godot` above a file; a folder that cannot be read counts as one without it.
+ * The folder of the nearest game project above a file: of Godot, whose folder holds `project.godot`, or of Unreal Engine,
+ * whose folder holds a `.uproject` file. A folder that cannot be read counts as one without either.
  * @param path - absolute path of the file.
- * @returns the absolute folder, or undefined when no folder above the file holds a `project.godot`.
+ * @returns the absolute folder, or undefined when no folder above the file holds a project.
  */
-async function godotProjectOf(path: string): Promise<string | undefined> {
+async function gameProjectOf(path: string): Promise<string | undefined> {
   for (let folder = dirname(path); ; folder = dirname(folder)) {
-    if ((await statOf(join(folder, 'project.godot')))?.isFile() === true) return folder
+    if ((await statOf(join(folder, 'project.godot')))?.isFile() === true || await holdsUnrealProject(folder)) return folder
     if (dirname(folder) === folder) return undefined
   }
 }
@@ -102,7 +113,7 @@ export class MusicRecords {
   constructor(private readonly report: (error: unknown) => void) {}
 
   /**
-   * Record the model that composed a piece of music just saved. It never fails: a piece outside every Godot project
+   * Record the model that composed a piece of music just saved. It never fails: a piece outside every game project
    * leaves every record alone, and a record that cannot be read or written stays as it was while `report` receives the
    * failure.
    * @param path - absolute path of the piece.
@@ -110,7 +121,7 @@ export class MusicRecords {
    * @returns once the record holds the piece, or the change failed.
    */
   async record(path: string, model: string): Promise<void> {
-    const project = await godotProjectOf(path)
+    const project = await gameProjectOf(path)
     const relative = project === undefined ? undefined : pathWithin(project, path)
     if (project === undefined || relative === undefined || relative === '') return
     const file = join(project, MUSIC_RECORD_PATH)
