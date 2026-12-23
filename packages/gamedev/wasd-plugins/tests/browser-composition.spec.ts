@@ -747,6 +747,15 @@ describe('WASD Engine Plugins composition', () => {
     expect(await credits('unnamed')).toBeUndefined()
   })
 
+  it('finishes the credits it is still writing before it stops, so none reaches a project afterwards', async () => {
+    const { ctx, root } = await compose({})
+    const game = join(root, 'space')
+    await mkdir(game)
+    ctx.emit('game-mcp/project-created', { client: { id: 'agent', title: 'Agent' }, path: game, model: 'Test Model' })
+    await ctx.fiber.dispose()
+    expect(JSON.parse(await readFile(join(game, '.wasdengine', 'credits.json'), 'utf8'))).toMatchObject({ models: [{ name: 'Test Model' }] })
+  })
+
   it('credits a built-in provider\'s model as WASD Engine\'s built-in AI', async () => {
     const { ctx, root, call } = await compose({ builtinModelProviders: ['test'] })
     await mkdir(join(root, 'space'))
