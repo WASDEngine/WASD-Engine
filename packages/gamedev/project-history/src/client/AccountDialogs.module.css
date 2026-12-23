@@ -82,9 +82,15 @@
 .gameMeta {
   overflow: hidden;
   color: var(--dsw-alias-label-tertiary);
-  font-size: var(--dsw-font-xxs-12);
+  font: var(--dsw-font-xxs-12);
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+/* Until when a deleted game can be restored: the line wraps, so the date always shows. */
+.gameDeadline {
+  color: var(--dsw-alias-label-tertiary);
+  font: var(--dsw-font-xxs-12);
 }
 
 .waiting {
@@ -93,7 +99,7 @@
   gap: 6px;
   margin: 0;
   color: var(--dsw-alias-label-secondary);
-  font-size: var(--dsw-font-xxs-12);
+  font: var(--dsw-font-xxs-12);
 }
 
 .warning {
