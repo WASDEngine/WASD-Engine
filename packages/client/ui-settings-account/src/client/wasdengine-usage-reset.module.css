@@ -29,9 +29,17 @@
   .spinner { animation: none; }
 }
 
+.expires,
 .failed {
   margin: 0;
   font-size: 14px;
   line-height: 22px;
+}
+
+.expires {
+  color: var(--dsw-alias-label-secondary);
+}
+
+.failed {
   color: var(--dsw-alias-state-warn-label);
 }

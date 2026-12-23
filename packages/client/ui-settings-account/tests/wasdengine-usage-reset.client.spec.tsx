@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 /**
  * WASD Engine's usage reset dialog (fork-owned drift spec; `wasdengine/FORK.md` lists the fork changes): the sidebar's
- * AI usage row, Settings › Account, and the out-of-usage tile, whose own spec opens it from there, open one dialog in
- * `shell.overlay`, which says how much AI usage is left and what a reset does, uses one only once the user confirms, and
- * then says in a banner what became of it. A request that fails leaves the dialog open to try again, unless a balance
- * read since shows that the service used the reset; signing out closes it. Every language has the words. In the shipped
- * Web client a reset used from the sidebar or from Settings sets the usage that both show back to 100%.
+ * AI usage row, Settings › Account, and the out-of-usage tile and the promotion card, whose own specs open it from there,
+ * open one dialog in `shell.overlay`, which says how much AI usage is left, what a reset does, and until which day the
+ * next one works, if it expires, uses one only once the user confirms, and then says in a banner what became of it. A
+ * request that fails leaves the dialog open to try again, unless a balance read since shows that the service used the
+ * reset; signing out closes it. Every language has the words. In the shipped Web client a reset used from the sidebar or
+ * from Settings sets the usage that both show back to 100%.
  */
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
@@ -157,7 +158,7 @@ describe('WASD Engine usage reset', () => {
     expect(f.notice()?.outcome).toBe('used')
   })
 
-  it.each(['before', 'after'] as const)('counts a request whose answer was lost as used once a read %s its failure reports fewer resets', async (when) => {
+  it.each(['before', 'after'] as const)('counts a request whose answer was lost as used once a read %s its failure reports fewer resets and more usage', async (when) => {
     const f = follow(account(pro(28, 2)))
     const read = (): void => { f.account(account(pro(100, 1))) }
     f.reset.ask()
@@ -167,6 +168,17 @@ describe('WASD Engine usage reset', () => {
       read()
     }
     expect(f.reset.state.getSnapshot()).toEqual({ question: null, notice: { id: 1, outcome: 'used', credits: false } })
+  })
+
+  it('does not count a reset that expired after a failed request as used', async () => {
+    const f = follow(account(pro(28, 1)))
+    f.reset.ask()
+    await f.use('lost')
+    // The usage is as it was, so nothing used the reset; the service answers a second try that none is left.
+    f.account(account(pro(28, 0)))
+    expect(f.reset.state.getSnapshot()).toEqual({ question: { allowance: pro(28, 1), held: 1, request: 'failed' }, notice: null })
+    await f.use('none')
+    expect(f.reset.state.getSnapshot()).toEqual({ question: null, notice: { id: 1, outcome: 'none', credits: false } })
   })
 
   it('speaks of the latest balance read while it asks', () => {
@@ -295,6 +307,21 @@ describe('WASD Engine usage reset dialog', () => {
     expect([again.disabled, again.querySelector('[data-icon]')]).toEqual([false, null])
   })
 
+  it('says until which day the reset used next works, beside a failure too', () => {
+    vi.useFakeTimers({ now: new Date('2026-12-23T12:00:00Z'), toFake: ['Date'] })
+    const expiring = (held: number): AccountAllowance => ({ ...pro(28, held), usageResets: { held, usable: true, expiresOn: '2027-01-31' } })
+    mount({ question: question(expiring(1)) })
+    expect(screen.getByText('Your reset expires on January 31.')).toBeTruthy()
+    expect(screen.queryByRole('alert')).toBeNull()
+    cleanup()
+    mount({ question: question(expiring(2), 'failed') })
+    expect(screen.getByText('Your next reset expires on January 31.')).toBeTruthy()
+    expect(screen.getByRole('alert').textContent).toBe('Your reset could not be used. Try again.')
+    cleanup()
+    mount({ question: question(pro(28, 2)) })
+    expect(screen.queryByText(/expires/iu)).toBeNull()
+  })
+
   it.each([
     ['used', false, 'Your AI usage is back to 100%'],
     ['used', true, 'Your AI credits are back to 100%'],
@@ -322,7 +349,8 @@ describe('WASD Engine usage reset dialog', () => {
     const values = (message: string): string[] => [...message.matchAll(/\{(\w+)\}/gu)].map(([, name]) => name!).sort()
     for (const [key, message] of Object.entries(WASDENGINE_USAGE_RESET_MESSAGES.en)) {
       expect(values(own[key as keyof typeof own]), key).toEqual(values(message))
-      if (language !== 'en') expect(own[key as keyof typeof own], key).not.toBe(message)
+      // `usageResetJoined` puts two texts side by side and has no words of its own.
+      if (language !== 'en' && key !== 'usageResetJoined') expect(own[key as keyof typeof own], key).not.toBe(message)
     }
     // Usage and credits are never named in dollars.
     expect(Object.values(own).join(' ')).not.toMatch(/[$¥€]/u)

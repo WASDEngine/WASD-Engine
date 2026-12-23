@@ -3,18 +3,19 @@
  * WASD Engine's out-of-usage tile (fork-owned drift spec; `wasdengine/FORK.md` lists the fork changes): a turn the
  * gateway refused because the account's AI usage is used up ends in the transcript with the tile, in place of Chat's
  * failure row and Failed status. While the account service reports the usage used up, the tile says why, a Free
- * account's free credits or the usage until the day it refreshes, and offers more, each way in a part of its own with its
- * button. A usage reset that the account holds comes first, and its button opens the usage reset dialog; then come the
- * offers: the next plan, for a Free account through the offer of the account's A/B test when there is one, with about how
- * many images or minutes of music it makes each month and its price, and auto recharge, which the top plan has alone,
- * with what each recharge costs, while the service reports it, before its button turns auto recharge on as Settings'
- * switch does; once auto recharge is on, or bought all it may this window, its part says so and offers no recharge. On
- * Desktop the plans page opens in the app's account page view; an offer's page, and on the Web every page, opens in the
- * browser, and the app reads the account again when it regains focus, until the usage is back, and after the card page
- * also until auto recharge reads as on; a read that fails ends neither. The tile has no dismiss button, and once the
- * account has usage it says only why the turn stopped. The account quota notice of a refused turn reads the account again
- * and gives way to the tile, or shows upstream's quota Modal when the account still has usage or reports no allowance.
- * The account service tells other plugins whether the usage is used up.
+ * account's free credits or the usage until the day it refreshes, and offers more, each way in a part of its own
+ * with its button. A usage reset that the account holds comes first, with until which day the next one works, if it
+ * expires, and its button opens the usage reset dialog; then come the offers: the next plan, for a Free account
+ * through the offer of the account's A/B test when there is one, with about how many images or minutes of music it
+ * makes each month and its price, and auto recharge, which the top plan has alone, with what each recharge costs,
+ * while the service reports it, before its button turns auto recharge on as Settings' switch does; once auto
+ * recharge is on, or bought all it may this window, its part says so and offers no recharge. On Desktop the plans
+ * page opens in the app's account page view; an offer's page, and on the Web every page, opens in the browser, and
+ * the app reads the account again when it regains focus, until the usage is back, and after the card page also until
+ * auto recharge reads as on; a read that fails ends neither. The tile has no dismiss button, and once the account
+ * has usage it says only why the turn stopped. The account quota notice of a refused turn reads the account again
+ * and gives way to the tile, or shows upstream's quota Modal when the account still has usage or reports no
+ * allowance. The account service tells other plugins whether the usage is used up.
  */
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -35,7 +36,7 @@ import {
   type WasdengineUsageTileInjected,
 } from '../src/client/wasdengine-usage-tile.tsx'
 
-afterEach(() => { cleanup(); document.documentElement.lang = ''; vi.unstubAllEnvs(); vi.restoreAllMocks() })
+afterEach(() => { cleanup(); document.documentElement.lang = ''; vi.useRealTimers(); vi.unstubAllEnvs(); vi.restoreAllMocks() })
 
 const branded = brandAccountDictionaries({ en, zh, ja, es, fr, de, ru, pt })
 const copy = branded.en
@@ -349,6 +350,17 @@ describe('WASD Engine out-of-usage tile', () => {
     cleanup()
     mountTile(account({ ...pro, usageResets: { held: 2, usable: true } }))
     expect(screen.getByText("You have 2 usage resets. Use one to set this month's AI usage back to 100%.")).toBeTruthy()
+  })
+
+  it('says until which day the reset used next works, under what it does', () => {
+    vi.useFakeTimers({ now: new Date('2026-12-23T12:00:00Z'), toFake: ['Date'] })
+    mountTile(account({ ...free, usageResets: { held: 1, usable: true, expiresOn: '2027-01-31' } }))
+    const does = 'You have 1 usage reset. Use it to fill your AI credits back up to 100%.'
+    expect(shown().slice(0, 4)).toEqual([copy.usageTileCreditsTitle, does, 'Your reset expires on January 31.', '[* Use reset]'])
+    expect(screen.getByRole('button', { name: copy.usageResetUse, description: `${does} Your reset expires on January 31.` })).toBeTruthy()
+    cleanup()
+    mountTile(account({ ...free, usageResets: { held: 2, usable: true, expiresOn: '2027-12-31' } }))
+    expect(shown()[2]).toBe('Your next reset expires on December 31, 2027.')
   })
 
   it('says that auto recharge uses no reset while the next message would buy more credits', () => {

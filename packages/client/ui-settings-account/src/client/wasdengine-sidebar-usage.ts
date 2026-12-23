@@ -1,10 +1,10 @@
 /**
- * WASD Engine's AI usage row, Pro offer, and auto recharge card at the sidebar foot, and the balance reads that keep the
- * account's usage and offer current (fork-owned; `wasdengine/FORK.md` lists the fork changes). The account settings
- * plugin reads the balance at sign-in and on each Settings entry; while it has access to the account state, it also
- * reads it shortly after an agent stops running, since agents spend the usage, and when the window regains focus, at
- * most once a minute, for usage spent while the user was elsewhere, such as by another agent through WASD Engine's game
- * tools, on another device, or on the website.
+ * WASD Engine's AI usage row, Pro offer, auto recharge card, and promotion card at the sidebar foot, and the balance
+ * reads that keep the account's usage, offer, and usage resets current (fork-owned; `wasdengine/FORK.md` lists the fork
+ * changes). The account settings plugin reads the balance at sign-in and on each Settings entry; while it has access to
+ * the account state, it also reads it shortly after an agent stops running, since agents spend the usage, and when the
+ * window regains focus, at most once a minute, for usage spent while the user was elsewhere, such as by another agent
+ * through WASD Engine's game tools, on another device, or on the website.
  */
 import type { Context } from '@deepseek-ai/cordis'
 import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -14,6 +14,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type { AccountSnapshot } from './AccountSection.tsx'
 import { WasdengineProOffer, type WasdengineProOfferInjected } from './wasdengine-pro-offer.tsx'
+import { WasdenginePromotionCard, type WasdenginePromotionCardInjected } from './wasdengine-promotion-card.tsx'
 import { WasdengineRechargeCard, type WasdengineRechargeCardInjected } from './wasdengine-recharge-card.tsx'
 import { WasdengineUsageRow, type WasdengineUsageRowInjected } from './wasdengine-usage-row.tsx'
 
@@ -29,10 +30,16 @@ export const PRO_OFFER_ID = 'wasdengine-pro-offer'
 /** Order of the Pro offer: after the auto recharge card, and right above the AI usage row. */
 export const PRO_OFFER_ORDER = 10
 
+/** Id of the promotion card in `sidebar.footer.action`. */
+export const PROMOTION_CARD_ID = 'wasdengine-promotion'
+
+/** Order of the promotion card: after the rows that keep the default order, and above the auto recharge card. */
+export const PROMOTION_CARD_ORDER = 3
+
 /** Id of the auto recharge card in `sidebar.footer.action`. */
 export const RECHARGE_CARD_ID = 'wasdengine-recharge-card'
 
-/** Order of the auto recharge card: after the rows that keep the default order, and above the Pro offer. */
+/** Order of the auto recharge card: after the promotion card, and above the Pro offer. */
 export const RECHARGE_CARD_ORDER = 5
 
 /**
@@ -47,17 +54,27 @@ export const FOCUS_READ_INTERVAL_MS = 60_000
 /**
  * Register the AI usage row last among the sidebar foot's rows.
  * @param ctx - the account settings plugin's Client context.
- * @param account - the plugin's account stream, which the row reads.
- * @param askUsageReset - opens the dialog that asks whether to use one of the account's usage resets.
+ * @param face - the plugin's account stream and the closed promotions, which the row reads, and the usage reset's dialog.
  * @returns the disposer that withdraws the row.
  */
-export function wasdengineSidebarUsage(
-  ctx: Context, account: HostObservable<AccountSnapshot>, askUsageReset: () => void,
-): () => void {
+export function wasdengineSidebarUsage(ctx: Context, face: WasdengineUsageRowInjected): () => void {
   return ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({
     name: 'sidebar.footer.action', id: USAGE_ROW_ID, order: USAGE_ROW_ORDER, locale: 'settings.account',
-    inject: (): WasdengineUsageRowInjected => ({ hooks: { account }, askUsageReset }),
+    inject: () => face,
   }, WasdengineUsageRow))
+}
+
+/**
+ * Register the promotion card above the foot's other WASD Engine entries.
+ * @param ctx - the account settings plugin's Client context.
+ * @param face - the plugin's account stream and the closed promotions, which the card reads, and what its buttons do.
+ * @returns the disposer that withdraws the card.
+ */
+export function wasdengineSidebarPromotionCard(ctx: Context, face: WasdenginePromotionCardInjected): () => void {
+  return ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({
+    name: 'sidebar.footer.action', id: PROMOTION_CARD_ID, order: PROMOTION_CARD_ORDER, locale: 'settings.account',
+    inject: () => face,
+  }, WasdenginePromotionCard))
 }
 
 /**

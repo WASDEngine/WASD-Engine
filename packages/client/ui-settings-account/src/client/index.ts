@@ -40,8 +40,10 @@ import {
   type WasdengineQuotaHandoffInjected, type WasdengineUsageTileInjected,
 } from './wasdengine-usage-tile.tsx'
 import {
-  wasdengineSidebarProOffer, wasdengineSidebarRechargeCard, wasdengineSidebarUsage, wasdengineUsageReads,
+  wasdengineSidebarPromotionCard, wasdengineSidebarProOffer, wasdengineSidebarRechargeCard, wasdengineSidebarUsage,
+  wasdengineUsageReads,
 } from './wasdengine-sidebar-usage.ts'
+import { closePromotion, createClosedPromotions } from './wasdengine-promotion-card.tsx'
 import { wasdengineFirstRunOffer } from './wasdengine-first-run-offer.tsx'
 import { createUsageReset, wasdengineUsageReset } from './wasdengine-usage-reset.tsx'
 import { proOfferLabel, proOfferTerms } from './wasdengine-pro-offer-copy.ts'
@@ -320,8 +322,8 @@ export function apply(ctx: Context): void {
       throw result.error
     },
   }
-  // WASD Engine: the dialog that uses a usage reset, which the AI usage rows at the sidebar foot and in Settings and the
-  // out-of-usage tile open.
+  // WASD Engine: the dialog that uses a usage reset, which the promotion card and the AI usage row at the sidebar foot,
+  // the row in Settings, and the out-of-usage tile open.
   const usageReset = createUsageReset(operations.hooks.account, resetUsage)
   ctx.remoteAccess.whenAccess('account/watch', () => wasdengineUsageReset(ctx, usageReset))
   if (desktop) {
@@ -428,9 +430,15 @@ export function apply(ctx: Context): void {
   ctx.remoteAccess.whenAccess('account/watch', () => ctx.slots.inject('settings.launcher', () => ctx.slots.register({
     name: 'settings.launcher', locale: 'settings.account', inject: () => operations,
   }, AccountMenu)))
-  // WASD Engine: the auto recharge card, the Pro offer, and the AI usage row above the account launcher, and the balance
-  // reads that keep them current.
-  ctx.remoteAccess.whenAccess('account/watch', () => wasdengineSidebarUsage(ctx, operations.hooks.account, usageReset.ask))
+  // WASD Engine: the promotion card, the auto recharge card, the Pro offer, and the AI usage row above the account
+  // launcher, and the balance reads that keep them current. The row leaves the account's only usage reset to the
+  // promotion card until the user closes that.
+  const closedPromotions = createClosedPromotions()
+  const resetFace = { hooks: { account: operations.hooks.account, closedPromotions }, askUsageReset: usageReset.ask }
+  ctx.remoteAccess.whenAccess('account/watch', () => wasdengineSidebarUsage(ctx, resetFace))
+  ctx.remoteAccess.whenAccess('account/watch', () => wasdengineSidebarPromotionCard(ctx, {
+    ...resetFace, closePromotion: (id) => { closePromotion(closedPromotions, id) },
+  }))
   ctx.remoteAccess.whenAccess('account/watch', () => wasdengineSidebarProOffer(ctx, operations.hooks.account))
   ctx.remoteAccess.whenAccess('account/watch', () => wasdengineSidebarRechargeCard(ctx, {
     hooks: { account: operations.hooks.account }, refreshAccount, setAutoRecharge,

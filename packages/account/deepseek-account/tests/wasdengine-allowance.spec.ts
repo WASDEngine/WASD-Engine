@@ -153,6 +153,43 @@ it('projects the usage resets the account holds, and drops a malformed report', 
   }
 })
 
+it('projects until which day the next usage reset works and what the resets were sent for', async () => {
+  const allowance = { remaining_percent: 28, remaining_share: 0.284, plan: 'pro' }
+  const read = async (usageResets: unknown) => {
+    const balance = await readBalance({ normal_wallets: [], bonus_wallets: [], allowance: { ...allowance, usage_resets: usageResets } })
+    return balance.status === 'ready' ? balance.allowance?.usageResets : undefined
+  }
+  const christmas = {
+    id: '12', icon: 'christmas', title: 'Merry Christmas!', message: 'One reset for every plan.', expires_on: '2027-01-31',
+  }
+  const projected = {
+    id: '12', icon: 'christmas', title: 'Merry Christmas!', message: 'One reset for every plan.', expiresOn: '2027-01-31',
+  }
+  await expect(read({ held: 2, usable: true, expires_on: '2027-01-31', promotions: [christmas, { id: '9', icon: 'heart', title: 'Thanks', message: '' }] }))
+    .resolves.toEqual({
+      held: 2, usable: true, expiresOn: '2027-01-31', promotions: [projected, { id: '9', icon: 'heart', title: 'Thanks' }],
+    })
+  // A drawing of a later version is a gift; a service with nothing to say leaves the members out or sends an empty list.
+  await expect(read({ held: 1, usable: true, promotions: [{ ...christmas, icon: 'sparkler' }] }))
+    .resolves.toEqual({ held: 1, usable: true, promotions: [{ ...projected, icon: 'gift' }] })
+  await expect(read({ held: 1, usable: true, promotions: [] })).resolves.toEqual({ held: 1, usable: true })
+  // A malformed reason takes only itself out, and a malformed list only the list.
+  for (const malformed of [
+    { ...christmas, id: 12 }, { ...christmas, id: '' }, { ...christmas, title: '' }, { id: '12', icon: 'gift' },
+    { ...christmas, expires_on: 'January 31' }, { ...christmas, expires_on: '2027-02-30' }, null, 'christmas',
+  ]) {
+    await expect(read({ held: 1, usable: true, promotions: [malformed, christmas] }), JSON.stringify(malformed))
+      .resolves.toEqual({ held: 1, usable: true, promotions: [projected] })
+  }
+  await expect(read({ held: 1, usable: true, promotions: { 0: christmas } })).resolves.toEqual({ held: 1, usable: true })
+  await expect(read({ held: 1, usable: true, promotions: [{ ...christmas, message: 7 }] })).resolves
+    .toEqual({ held: 1, usable: true, promotions: [{ id: '12', icon: 'christmas', title: 'Merry Christmas!', expiresOn: '2027-01-31' }] })
+  // Without its last day a reset would read as one that never expires, so the whole report goes.
+  for (const expires of ['January 31', '2027-01-31T00:00:00Z', '2027-02-30', 20270131, null]) {
+    await expect(read({ held: 1, usable: true, expires_on: expires }), JSON.stringify(expires)).resolves.toBeUndefined()
+  }
+})
+
 it('accepts the outcomes of using a usage reset, and refuses any other reply', () => {
   for (const outcome of ['used', 'full', 'none']) expect(usageResetOutcome({ outcome })).toBe(outcome)
   for (const reply of [{ outcome: 'later' }, {}, null, 'used']) {

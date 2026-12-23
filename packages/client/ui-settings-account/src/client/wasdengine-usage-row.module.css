@@ -179,10 +179,16 @@
 
 .held {
   min-width: 0;
+  display: flex;
+  flex-direction: column;
   overflow-wrap: anywhere;
   font-size: 12px;
   line-height: 16px;
   color: var(--dsw-alias-label-secondary);
+}
+
+.expires {
+  color: var(--dsw-alias-label-tertiary);
 }
 
 .use {

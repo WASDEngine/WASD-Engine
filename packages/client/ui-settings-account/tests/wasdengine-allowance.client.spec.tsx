@@ -4,12 +4,12 @@
  * service reports the allowance, Settings › Account shows the whole percent left in the balance row, a bar of the exact
  * share left, the day it refreshes, or that a Free account's credits do not, and the credits left as a share of a
  * month's usage, and no dollar amount; without it, the row keeps upstream's wallets. While the account holds usage
- * resets, a row counts them, says what one does or why there is nothing to reset yet, and asks to use one. While the
- * account can use auto recharge, a row has its switch, which says what each recharge costs before it is pressed, the
- * only amount the page names, while the service reports it, and opens the card page in the browser when a card is
- * needed; while the account has a referral link, a row shares it with a copy button. With the `usageLink` option off,
- * the More row offers Upgrade without View usage. The registered dictionaries carry WASD Engine's own messages in every
- * language.
+ * resets, a row counts them, says what one does or why there is nothing to reset yet, and until which day the next one
+ * works, if it expires, and asks to use one. While the account can use auto recharge, a row has its switch, which says
+ * what each recharge costs before it is pressed, the only amount the page names, while the service reports it, and opens
+ * the card page in the browser when a card is needed; while the account has a referral link, a row shares it with a copy
+ * button. With the `usageLink` option off, the More row offers Upgrade without View usage. The registered dictionaries
+ * carry WASD Engine's own messages in every language.
  */
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -29,7 +29,7 @@ import { WASDENGINE_USAGE_RESET_MESSAGES } from '../src/client/locales/wasdengin
 import { brandAccountDictionaries, withWasdengineMessages } from '../src/client/wasdengine-copy.ts'
 import css from '../src/client/wasdengine-allowance.module.css'
 
-afterEach(() => { cleanup(); document.documentElement.lang = ''; vi.restoreAllMocks() })
+afterEach(() => { cleanup(); document.documentElement.lang = ''; vi.useRealTimers(); vi.restoreAllMocks() })
 
 const dictionaries = { en, zh, ja, es, fr, de, ru, pt }
 const branded = brandAccountDictionaries(dictionaries)
@@ -196,6 +196,22 @@ describe('WASD Engine usage resets', () => {
     expect(screen.getByText(/100\s%/u)).toBeTruthy()
     expect(screen.getByRole('button', { name: own.usageResetUse })).toBeTruthy()
     expect(container.textContent).not.toMatch(/[$¥]/u)
+  })
+
+  it('says until which day the reset used next works, with the year once that day is far off', () => {
+    vi.useFakeTimers({ now: new Date('2026-12-23T12:00:00Z'), toFake: ['Date'] })
+    for (const [usageResets, expires] of [
+      [{ held: 1, usable: true, expiresOn: '2027-01-31' }, 'Expires January 31'],
+      [{ held: 1, usable: true, expiresOn: '2027-12-31' }, 'Expires December 31, 2027'],
+      [{ held: 3, usable: true, expiresOn: '2027-01-31' }, 'Next one expires January 31'],
+    ] as const) {
+      mount(ready({ ...allowance(38, 0.383), usageResets }), 'en', { askUsageReset: vi.fn() })
+      expect(screen.getByText(expires)).toBeTruthy()
+      expect(screen.getByText(month)).toBeTruthy()
+      cleanup()
+    }
+    mount(ready({ ...allowance(38, 0.383), usageResets: { held: 1, usable: true } }), 'en', { askUsageReset: vi.fn() })
+    expect(screen.queryByText(/expires/iu)).toBeNull()
   })
 
   it('shows no row while the account holds none, or where nothing can use one', () => {

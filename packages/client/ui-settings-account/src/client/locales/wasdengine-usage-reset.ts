@@ -1,11 +1,12 @@
 /**
  * WASD Engine's copy for usage resets (fork-owned; `wasdengine/FORK.md` lists the fork changes), which upstream's
  * `settings.account` dictionaries do not have: how many the account holds, in the sidebar's AI usage row and in Settings;
- * what one does, or that all of the usage is left, so there is nothing to reset; both, in the out-of-usage tile that
- * ends a refused turn; the dialog that asks whether to use one, with how much is left now and what a reset does; and
- * what became of it. A plan's messages speak of the month's AI usage, which still refreshes on its day, and a Free
- * account's of its credits, which do not refresh. `{count}` is a formatted number of 2 or more, `{percent}` the
- * formatted percent left, `{full}` a formatted 100%, and `{date}` a formatted month and day.
+ * until which day the one used next works, if it expires; what one does, or that all of the usage is left, so there is
+ * nothing to reset; all three, in the out-of-usage tile that ends a refused turn; the dialog that asks whether to use
+ * one, with how much is left now and what a reset does; and what became of it. A plan's messages speak of the month's AI
+ * usage, which still refreshes on its day, and a Free account's of its credits, which do not refresh. `{count}` is a
+ * formatted number of 2 or more, `{percent}` the formatted percent left, `{full}` a formatted 100%, and `{date}` a
+ * formatted day. `usageResetJoined` joins two short texts in a tooltip or a description.
  */
 
 /** English messages; every language has the same keys. */
@@ -16,6 +17,11 @@ const en = {
   usageResetUse: 'Use reset',
   usageResetTitleOne: 'You have 1 usage reset',
   usageResetTitleMany: 'You have {count} usage resets',
+  usageResetExpires: 'Expires {date}',
+  usageResetNextExpires: 'Next one expires {date}',
+  usageResetExpiresOne: 'Your reset expires on {date}.',
+  usageResetExpiresMany: 'Your next reset expires on {date}.',
+  usageResetJoined: '{first} · {second}',
   usageResetMonth: "Set this month's AI usage back to {full}.",
   usageResetCredits: 'Fill your AI credits back up to {full}.',
   usageResetMonthFull: "You have {full} of this month's AI usage left, so there's nothing to reset yet.",
@@ -54,6 +60,11 @@ export const WASDENGINE_USAGE_RESET_MESSAGES: { readonly en: Messages; readonly 
     usageResetUse: '使用重置',
     usageResetTitleOne: '你有 1 次用量重置机会',
     usageResetTitleMany: '你有 {count} 次用量重置机会',
+    usageResetExpires: '{date}到期',
+    usageResetNextExpires: '最早的一次将于{date}到期',
+    usageResetExpiresOne: '你的重置机会将于{date}到期。',
+    usageResetExpiresMany: '你最早的一次重置机会将于{date}到期。',
+    usageResetJoined: '{first} · {second}',
     usageResetMonth: '将本月剩余的 AI 用量恢复到 {full}。',
     usageResetCredits: '将剩余的 AI 额度恢复到 {full}。',
     usageResetMonthFull: '本月的 AI 用量还剩 {full}，暂时无需重置。',
@@ -84,6 +95,11 @@ export const WASDENGINE_USAGE_RESET_MESSAGES: { readonly en: Messages; readonly 
     usageResetUse: 'リセットを使う',
     usageResetTitleOne: '使用量リセットが 1 回分あります',
     usageResetTitleMany: '使用量リセットが {count} 回分あります',
+    usageResetExpires: '有効期限：{date}',
+    usageResetNextExpires: '次の期限：{date}',
+    usageResetExpiresOne: 'リセットの有効期限は{date}です。',
+    usageResetExpiresMany: 'リセットの有効期限は、最も早いもので{date}です。',
+    usageResetJoined: '{first} · {second}',
     usageResetMonth: '今月の残りの AI 使用量を {full} に戻します。',
     usageResetCredits: '残りの AI クレジットを {full} に戻します。',
     usageResetMonthFull: '今月の AI 使用量は {full} 残っているので、まだリセットの必要はありません。',
@@ -114,6 +130,11 @@ export const WASDENGINE_USAGE_RESET_MESSAGES: { readonly en: Messages; readonly 
     usageResetUse: 'Usar reinicio',
     usageResetTitleOne: 'Tienes 1 reinicio de uso',
     usageResetTitleMany: 'Tienes {count} reinicios de uso',
+    usageResetExpires: 'Caduca el {date}',
+    usageResetNextExpires: 'El próximo caduca el {date}',
+    usageResetExpiresOne: 'Tu reinicio caduca el {date}.',
+    usageResetExpiresMany: 'Tu próximo reinicio caduca el {date}.',
+    usageResetJoined: '{first} · {second}',
     usageResetMonth: 'Devuelve el uso de IA restante de este mes al {full}.',
     usageResetCredits: 'Devuelve tus créditos de IA restantes al {full}.',
     usageResetMonthFull: 'Te queda el {full} del uso de IA de este mes, así que aún no hay nada que reiniciar.',
@@ -144,6 +165,11 @@ export const WASDENGINE_USAGE_RESET_MESSAGES: { readonly en: Messages; readonly 
     usageResetUse: 'Utiliser la réinitialisation',
     usageResetTitleOne: "Vous avez 1 réinitialisation d'utilisation",
     usageResetTitleMany: "Vous avez {count} réinitialisations d'utilisation",
+    usageResetExpires: 'Expire le {date}',
+    usageResetNextExpires: 'La prochaine expire le {date}',
+    usageResetExpiresOne: 'Votre réinitialisation expire le {date}.',
+    usageResetExpiresMany: 'Votre prochaine réinitialisation expire le {date}.',
+    usageResetJoined: '{first} · {second}',
     usageResetMonth: "Ramenez l'utilisation d'IA restante de ce mois-ci à {full}.",
     usageResetCredits: "Ramenez vos crédits d'IA restants à {full}.",
     usageResetMonthFull: "Il vous reste {full} de l'utilisation d'IA de ce mois-ci : il n'y a encore rien à réinitialiser.",
@@ -174,6 +200,11 @@ export const WASDENGINE_USAGE_RESET_MESSAGES: { readonly en: Messages; readonly 
     usageResetUse: 'Reset einlösen',
     usageResetTitleOne: 'Sie haben 1 Nutzungs-Reset',
     usageResetTitleMany: 'Sie haben {count} Nutzungs-Resets',
+    usageResetExpires: 'Gültig bis {date}',
+    usageResetNextExpires: 'Nächster gültig bis {date}',
+    usageResetExpiresOne: 'Ihr Reset ist bis zum {date} gültig.',
+    usageResetExpiresMany: 'Ihr nächster Reset ist bis zum {date} gültig.',
+    usageResetJoined: '{first} · {second}',
     usageResetMonth: 'Setzen Sie Ihre verbleibende KI-Nutzung für diesen Monat auf {full} zurück.',
     usageResetCredits: 'Füllen Sie Ihr KI-Guthaben wieder auf {full} auf.',
     usageResetMonthFull: 'Sie haben noch {full} Ihrer KI-Nutzung für diesen Monat, es gibt also noch nichts zurückzusetzen.',
@@ -204,6 +235,11 @@ export const WASDENGINE_USAGE_RESET_MESSAGES: { readonly en: Messages; readonly 
     usageResetUse: 'Применить сброс',
     usageResetTitleOne: 'У вас 1 сброс лимита',
     usageResetTitleMany: 'У вас сбросов лимита: {count}',
+    usageResetExpires: 'Истекает {date}',
+    usageResetNextExpires: 'Ближайший истекает {date}',
+    usageResetExpiresOne: 'Ваш сброс истекает {date}.',
+    usageResetExpiresMany: 'Ближайший сброс истекает {date}.',
+    usageResetJoined: '{first} · {second}',
     usageResetMonth: 'Верните остаток ИИ на этот месяц к {full}.',
     usageResetCredits: 'Восполните кредиты ИИ до {full}.',
     usageResetMonthFull: 'У вас осталось {full} лимита ИИ на этот месяц, сбрасывать пока нечего.',
@@ -234,6 +270,11 @@ export const WASDENGINE_USAGE_RESET_MESSAGES: { readonly en: Messages; readonly 
     usageResetUse: 'Usar redefinição',
     usageResetTitleOne: 'Você tem 1 redefinição de uso',
     usageResetTitleMany: 'Você tem {count} redefinições de uso',
+    usageResetExpires: 'Expira em {date}',
+    usageResetNextExpires: 'A próxima expira em {date}',
+    usageResetExpiresOne: 'Sua redefinição expira em {date}.',
+    usageResetExpiresMany: 'Sua próxima redefinição expira em {date}.',
+    usageResetJoined: '{first} · {second}',
     usageResetMonth: 'Volte o uso de IA restante deste mês para {full}.',
     usageResetCredits: 'Volte seus créditos de IA restantes para {full}.',
     usageResetMonthFull: 'Você ainda tem {full} do uso de IA deste mês, então não há nada para redefinir por enquanto.',

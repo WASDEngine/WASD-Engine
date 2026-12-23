@@ -1,0 +1,162 @@
+/* WASD Engine's promotion card at the sidebar foot (fork-owned; wasdengine/FORK.md lists the fork changes). It has the
+   auto recharge card's fill, padding, and text sizes, and like it sits inside the sidebar's 3px paint inset. Two colors
+   of its drawing tint two corners of the fill, the one behind the drawing and the one across from it, and leave the
+   middle, where the words are, to the fill. In the rail it is the 36x36 box of the other rail controls around the
+   drawing. The sidebar root defines the --dsh-sidebar-* properties. */
+.card {
+  --promotion-from: #8e63ff;
+  --promotion-to: #ffb52e;
+  --promotion-fill: var(--dsw-alias-settings-card-fill);
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0 var(--dsh-sidebar-paint-inset);
+  padding: 10px 12px 12px;
+  box-sizing: border-box;
+  border: 0.5px solid color-mix(in srgb, var(--promotion-from) 20%, var(--dsw-alias-settings-card-stroke));
+  border-radius: var(--dsw-radius-lg);
+  background:
+    radial-gradient(120% 100% at 0 0, color-mix(in srgb, var(--promotion-from) 20%, transparent), transparent 70%),
+    radial-gradient(120% 100% at 100% 100%, color-mix(in srgb, var(--promotion-to) 20%, transparent), transparent 70%),
+    var(--promotion-fill);
+  color: var(--dsw-alias-label-primary);
+}
+
+/* On the translucent macOS sidebar the fill is the wash of the New Session control. */
+:global([data-platform='darwin']:not([data-fullscreen])) .card {
+  --promotion-fill: var(--dsw-specific-sidebar-glass-fill);
+}
+
+.card[data-wasdengine-promotion='christmas'] {
+  --promotion-from: #e5383b;
+  --promotion-to: #2f9e44;
+}
+
+.card[data-wasdengine-promotion='party'] {
+  --promotion-from: #f59f1b;
+  --promotion-to: #8e63ff;
+}
+
+.card[data-wasdengine-promotion='heart'] {
+  --promotion-from: #f43f5e;
+  --promotion-to: #ff8a5c;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.drawing {
+  flex: none;
+  width: 36px;
+  height: 36px;
+}
+
+.heading {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.title,
+.expires,
+.text {
+  overflow-wrap: anywhere;
+}
+
+.title {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 18px;
+}
+
+.expires,
+.text {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.text {
+  margin: 0;
+}
+
+/* The 24px button reaches into the card's padding, so its cross lines up with the text's end. */
+.close {
+  flex: none;
+  align-self: flex-start;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin: -4px -6px 0 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+  cursor: pointer;
+}
+
+/* The longest labels, in French and German, wrap in the narrowest sidebar. */
+.use {
+  width: 100%;
+  height: auto;
+  min-height: 28px;
+  padding-block: 5px;
+}
+
+/* The button stays reachable by the pointer and the keyboard while a reset would change nothing, so its tooltip can say why. */
+.use[aria-disabled='true'],
+.railUse[aria-disabled='true'] {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.railUse {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-md);
+  background: transparent;
+  cursor: pointer;
+}
+
+.railDrawing {
+  width: 24px;
+  height: 24px;
+}
+
+@media (hover: hover) {
+  .close:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+    color: var(--dsw-alias-label-primary);
+  }
+
+  .railUse:not([aria-disabled='true']):hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+
+.close:focus-visible,
+.use:focus-visible,
+.railUse:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
+.visuallyHidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}

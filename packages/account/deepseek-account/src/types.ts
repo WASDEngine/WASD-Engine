@@ -111,13 +111,36 @@ export interface AccountAllowance {
 /**
  * WASD Engine: the usage resets the account holds, which the people who run the service send. Each one sets the plan's
  * monthly AI usage back to all of it, once, or a Free account's credits back to the free credits every account gets.
+ * The service uses the one that expires first, and reports none that has expired.
  */
 export interface AccountUsageResets {
   /** How many the account holds; at least 1. */
   readonly held: number
   /** Whether one would change anything now: false while all of the usage, or of the free credits, is left. */
   readonly usable: boolean
+  /** The last day the reset used next works, as `YYYY-MM-DD`; absent when none of them expires. */
+  readonly expiresOn?: string
+  /** Why the account got resets that it still holds, newest first; absent when all came without a reason. */
+  readonly promotions?: readonly AccountPromotion[]
 }
+/**
+ * WASD Engine: what a usage reset was sent for, such as a holiday, in the words of the people who run the service,
+ * which are the same in every language. They are plain text.
+ */
+export interface AccountPromotion {
+  /** Identifies the reason for as long as the service reports it. */
+  readonly id: string
+  /** The drawing that goes with the words. */
+  readonly icon: AccountPromotionIcon
+  /** The headline; never empty. */
+  readonly title: string
+  /** The sentences under the headline; absent when it has none. */
+  readonly message?: string
+  /** The last day the reset works, as `YYYY-MM-DD`; absent when it does not expire. */
+  readonly expiresOn?: string
+}
+/** WASD Engine: the drawings an {@link AccountPromotion} can have; one that this version does not know is a gift. */
+export type AccountPromotionIcon = 'christmas' | 'gift' | 'party' | 'heart'
 /**
  * WASD Engine: the next bigger plan, with its price and about how much media its monthly AI usage makes, each figure
  * on its own and rounded down by the service; never the usage in dollars.

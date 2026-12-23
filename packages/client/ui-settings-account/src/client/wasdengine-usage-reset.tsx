@@ -3,12 +3,13 @@
  * AI usage row, Settings › Account, and the out-of-usage tile that ends a refused turn each offer to use one of the
  * resets the account holds, and all open this one dialog, which the window's `shell.overlay` hosts, so it and what
  * became of the reset stay on screen when the Settings page closes or the tile takes its offer down. The dialog says how
- * much AI usage is left, as the last balance read reported it, and what a reset does, and uses one only once the user
- * confirms; Cancel, Escape, and a click outside close it, except while the account service uses the reset. A banner at
- * the top of the window then says what became of it: the usage is back to 100%, or all of it was left already, so the
- * account keeps the reset, or the account holds none. A request that fails leaves the dialog open to try again, unless a
- * balance read since reports fewer resets than the account held: then the service used one and only its answer was lost.
- * Signing out closes the dialog.
+ * much AI usage is left, as the last balance read reported it, what a reset does, and until which day the next one
+ * works, if it expires, and uses one only once the user confirms; Cancel, Escape, and a click outside close it, except
+ * while the account service uses the reset. A banner at the top of the window then says what became of it: the usage is
+ * back to 100%, or all of it was left already, so the account keeps the reset, or the account holds none. A request that
+ * fails leaves the dialog open to try again, unless a balance read since reports fewer resets and more usage left than
+ * the account had: then the service used one and only its answer was lost. Fewer resets alone may have expired. Signing
+ * out closes the dialog.
  */
 import type { ReactNode } from 'react'
 import type { Context } from '@deepseek-ai/cordis'
@@ -23,7 +24,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type { AccountAllowance, AccountUsageResetOutcome } from '@deepseek-ai/dsh-deepseek-account/types'
 import type { AccountSnapshot } from './AccountSection.tsx'
-import { countedResets, percentFormat, refreshDay, signedInAllowance } from './wasdengine-allowance.tsx'
+import { countedResets, percentFormat, refreshDay, resetsExpiry, signedInAllowance } from './wasdengine-allowance.tsx'
 import css from './wasdengine-usage-reset.module.css'
 
 type Translate = PropsLocale<'settings.account'>['t']
@@ -104,7 +105,9 @@ export function createUsageReset(
     const allowance = signedInAllowance(snapshot)
     if (question.request === 'running' || allowance === undefined || allowance === question.allowance) return
     const held = allowance.usageResets?.held ?? 0
-    if (question.request === 'failed' && held < question.held) settle(question, 'used')
+    // A reset that expired since is gone too, but only a used one gives usage back.
+    const used = held < question.held && allowance.remainingShare > question.allowance.remainingShare
+    if (question.request === 'failed' && used) settle(question, 'used')
     else if (allowance.usageResets?.usable === true) show({ ...question, allowance, held })
   }
   return {
@@ -222,7 +225,10 @@ function UsageResetDialog({ question, cancel, confirm, t }: {
   readonly t: Translate
 }) {
   const running = question.request === 'running'
+  const failed = question.request === 'failed'
   const action = t('usageResetUse')
+  const { usageResets } = question.allowance
+  const expires = usageResets === undefined ? undefined : resetsExpiry(usageResets, 'usageResetExpiresOne', 'usageResetExpiresMany', t)
   return (
     <Modal open title={countedResets(question.held, 'usageResetAskOne', 'usageResetAskMany', t)} closeLabel={t('close')}
       onClose={cancel} description={questionText(question.allowance, t)}
@@ -235,7 +241,12 @@ function UsageResetDialog({ question, cancel, confirm, t }: {
           </span>
         </Button>
       </>}>
-      {question.request === 'failed' ? <p className={css.failed} role="alert">{t('usageResetError')}</p> : undefined}
+      {expires !== undefined || failed
+        ? <>
+          {expires !== undefined && <p className={css.expires}>{expires}</p>}
+          {failed && <p className={css.failed} role="alert">{t('usageResetError')}</p>}
+        </>
+        : undefined}
     </Modal>
   )
 }
