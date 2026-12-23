@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-在列出插件的地方查看并开关 agent（智能体）的游戏工具。「插件」页面（「设置 › 插件」也会打开它）有一个「游戏工具」标签页，列出 ambientCG、Blender、ElevenLabs、游戏扩展、Nano Banana 与 Poly Haven 及其标志，以及每个工具是否在运行，并为每个工具提供一个开关，用于在 profile 中关闭或开启该工具。列表中没有 Godot，因为游戏引擎在「设置 › 通用」中开启和关闭。该标签页不显示工具的应用程序是否已安装；安装问题由工具自身的结果报告。「设置 › 通用」还会显示工具使用报告的开关。
+在列出插件的地方查看并开关 agent（智能体）的游戏工具。「插件」页面（「设置 › 插件」也会打开它）有一个「游戏工具」标签页，列出 ambientCG、Blender、ElevenLabs、游戏扩展、Nano Banana 与 Poly Haven 及其标志，以及每个工具是否在运行，并为每个工具提供一个开关，用于在 profile 中关闭或开启该工具。列表中没有 Godot，因为游戏引擎在「设置 › 通用」中开启和关闭。该标签页不显示工具的应用程序是否已安装；安装问题由工具自身的结果报告。「设置 › 通用」还会显示工具使用报告的开关，设置顶部则没有**打开配置文件**按钮。
 
 ## 目录
 
@@ -36,7 +36,7 @@ fork 的 patch 文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasde
   name: '@deepseek-ai/dsh-client-ui-game-tools'
 ```
 
-该行不接受配置，其 Host 半区什么也不做：这一行的存在只是为了让 Host 提供浏览器半区。浏览器半区需要 `pluginInventory` Remote。它的标签页在 `pluginManager` Remote 存在后才注册，并出现在 [`ui-plugin-manager`](../../client/ui-plugin-manager/README.zh.md) 的页面上。带 `disabled: true` 的 profile patch 条目 `- id: ui-game-tools` 会移除该标签页，工具本身照常运行。
+该行不接受配置，其 Host 半区什么也不做：这一行的存在只是为了让 Host 提供浏览器半区。浏览器半区需要 `pluginInventory` Remote。它的标签页在 `pluginManager` Remote 存在后才注册，并出现在 [`ui-plugin-manager`](../../client/ui-plugin-manager/README.zh.md) 的页面上。带 `disabled: true` 的 profile patch 条目 `- id: ui-game-tools` 会移除该标签页和使用报告开关，并恢复[**打开配置文件**按钮](#settings-header)，工具本身照常运行。
 
 ### 阅读卡片
 
@@ -49,6 +49,11 @@ fork 的 patch 文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasde
 ### 使用报告
 
 当 Host 提供 [`@deepseek-ai/dsh-agent-feedback`](../agent-feedback/README.zh.md) 的 `agent-feedback` 行时，设置 › 通用会紧接在 Session 日志上传行之后显示**发送工具使用报告**。它的开关显示该行由 Host 接受的 `usageReports`，并通过共享的设置表单写入更改，更改在应用运行时生效：关闭时，agent 的工具调用不再计数，也不发送用量报告，`feedback_send` 保留。写入进行中、表单尚未读取该设置，以及客户端无权更改设置时，开关处于禁用状态；toast 会说明更改是否已保存，被拒绝或失败的写入会让开关保持已接受的值。
+
+<a id="settings-header"></a>
+### 设置顶部
+
+设置顶部除关闭按钮外没有其他按钮。本包去掉了 [`ui-settings-general`](../../client/ui-settings-general/README.zh.md) 的**打开配置文件**按钮；该按钮会在运行应用的计算机上用文本编辑器打开 profile 的 `cordis.patch.yml`。该文件仍在 profile 的文件夹中，在那里手工编辑仍然生效。
 
 ### 重新读取与失败
 
@@ -64,12 +69,12 @@ fork 的 patch 文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasde
 
 本包通过「插件」页面的扩展点添加它的标签页，不修改该页面。它的浏览器插件在一个等待 `remote.pluginManager` 的 scope 中，以 id `game-tools` 和顺序 −10 把标签页注册到 `plugins.tab`，排在「已安装」之后、「发现」之前，同时注册 `shell.overlay` 条目 `game-tools.toast`，在标签页之外显示开关的 toast。每次注册都使用 `ctx.slots.inject()`，因此能跟随 slot 的延迟声明与 teardown；本包从其他插件只导入类型。
 
-插件还在一个等待 `configForms` 的 scope 中，只要 `configForms.whileServed(['agent-feedback'])` 成立，就以 id `agent-feedback.usage-reports` 和顺序 91 把使用报告开关注册到 `settings.general.item`，并注册它的 `shell.overlay` toast `agent-feedback.usage-reports.toast`。插件激活期间不执行任何 Remote 调用。标签页的控制器先读取 `pluginInventory.list()` 以获得 `managementAvailable`，再读取 `pluginManager.listPlugins()`，后者的每一行要么带 `patchId`，要么带 `readOnlyReason`。控制器把标签页状态保存在快照存储中，标签页与 toast 都读取它；控制器为读取编号，只采用最新一次读取的结果，并把开关的每个 `ChangeResult` 转换为一条提示；应用成功的写入会保留另一个工具的提示。该标签页按包名从 `GAME_TOOL_MODULES` 中挑选工具，web-app overlay 的漂移测试会把该列表与 overlay 中的工具行比对。
+插件还在一个等待 `configForms` 的 scope 中，只要 `configForms.whileServed(['agent-feedback'])` 成立，就以 id `agent-feedback.usage-reports` 和顺序 91 把使用报告开关注册到 `settings.general.item`，并注册它的 `shell.overlay` toast `agent-feedback.usage-reports.toast`。`ui-settings-general` 以 id `open-document` 在 `settings.action` 中注册它的「打开配置文件」按钮，且没有移除该按钮的设置，因此插件在那里以相同的 id 和优先级 −1 注册一个不渲染任何内容的组件；id 相同的两个条目中，slot 渲染优先级数值较低的一个。插件激活期间不执行任何 Remote 调用。标签页的控制器先读取 `pluginInventory.list()` 以获得 `managementAvailable`，再读取 `pluginManager.listPlugins()`，后者的每一行要么带 `patchId`，要么带 `readOnlyReason`。控制器把标签页状态保存在快照存储中，标签页与 toast 都读取它；控制器为读取编号，只采用最新一次读取的结果，并把开关的每个 `ChangeResult` 转换为一条提示；应用成功的写入会保留另一个工具的提示。该标签页按包名从 `GAME_TOOL_MODULES` 中挑选工具，web-app overlay 的漂移测试会把该列表与 overlay 中的工具行比对。
 
 | 文件 | 作用 |
 |---|---|
 | [`src/index.ts`](src/index.ts) | Loader 行的空 Host `apply` |
-| [`src/client/index.ts`](src/client/index.ts) | 字典、标签页的注册与 toast 的注册 |
+| [`src/client/index.ts`](src/client/index.ts) | 字典，标签页、toast 与使用报告开关的注册，以及代替「打开配置文件」按钮的条目 |
 | [`src/client/tools.ts`](src/client/tools.ts) | `GAME_TOOL_MODULES`、条目查找与读取失败分类 |
 | [`src/client/controller.ts`](src/client/controller.ts) | 插件页面标签页的读取、开关写入与提示 |
 | [`src/client/presentation.ts`](src/client/presentation.ts) | 锁定原因与提示语句 |

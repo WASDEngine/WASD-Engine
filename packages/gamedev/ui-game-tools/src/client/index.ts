@@ -3,7 +3,8 @@
  * Blender, ElevenLabs, the game add-ons, Nano Banana, and Poly Haven with their package logos and Loader state and
  * switches each tool in the profile patch through the `pluginManager` Remote; a `shell.overlay` entry shows what a
  * switch write left to say. The tab does not read the Host before it renders. Settings → General also gets
- * the usage reports switch of Agent feedback while the Host serves that entry.
+ * the usage reports switch of Agent feedback while the Host serves that entry, and the header of Settings loses its Open
+ * configuration file button.
  */
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
@@ -11,8 +12,8 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 // Type-only: the ctx.remote merge with its forwarded-event keys, and the plugin manager's event declarations `$on` reads.
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-plugin-manager/types'
-// Type-only: the `settings.general.item`, `plugins.tab`, and `shell.overlay` SlotMap merges; their owners declare the
-// slots at runtime.
+// Type-only: the `settings.general.item`, `settings.action`, `plugins.tab`, and `shell.overlay` SlotMap merges; their
+// owners declare the slots at runtime.
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
@@ -41,9 +42,15 @@ const USAGE_REPORTS_ID = 'agent-feedback.usage-reports'
 /** Services the tab reads besides `remote.pluginManager`, which the tab and its toast wait for on their own. */
 export const inject = ['slots', 'locale', 'remote', 'remote.pluginInventory']
 
+/** Renders nothing where ui-settings-general's Open configuration file button would be. */
+function NoConfigurationFileButton(): null {
+  return null
+}
+
 /**
- * Contribute the Game tools tab of the Plugins page and the toast of its switch writes. Both register in their own scope
- * once `remote.pluginManager` exists.
+ * Contribute the Game tools tab of the Plugins page and the toast of its switch writes, which register in their own scope
+ * once `remote.pluginManager` exists, and the usage reports switch of Settings → General, and take the Open configuration
+ * file button out of the header of Settings.
  * @param ctx - the browser plugin context.
  */
 export function apply(ctx: ClientContext): void {
@@ -80,6 +87,11 @@ export function apply(ctx: ClientContext): void {
       inject: () => notices,
     }, GameToolsNoticeToast))
   })
+
+  // The button has no switch of its own. An entry with its id and a lower priority renders in its place.
+  ctx.slots.inject('settings.action', () => ctx.slots.register({
+    name: 'settings.action', id: 'open-document', priority: -1,
+  }, NoConfigurationFileButton))
 
   // Agent feedback's usage reports switch, in Settings → General while the Host serves the `agent-feedback` entry; its
   // notice outlives Settings.
