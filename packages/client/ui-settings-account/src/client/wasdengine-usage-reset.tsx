@@ -1,0 +1,256 @@
+/**
+ * WASD Engine's dialog that uses a usage reset (fork-owned; `wasdengine/FORK.md` lists the fork changes). The sidebar's
+ * AI usage row, Settings › Account, and the out-of-usage tile that ends a refused turn each offer to use one of the
+ * resets the account holds, and all open this one dialog, which the window's `shell.overlay` hosts, so it and what
+ * became of the reset stay on screen when the Settings page closes or the tile takes its offer down. The dialog says how
+ * much AI usage is left, as the last balance read reported it, and what a reset does, and uses one only once the user
+ * confirms; Cancel, Escape, and a click outside close it, except while the account service uses the reset. A banner at
+ * the top of the window then says what became of it: the usage is back to 100%, or all of it was left already, so the
+ * account keeps the reset, or the account holds none. A request that fails leaves the dialog open to try again, unless a
+ * balance read since reports fewer resets than the account held: then the service used one and only its answer was lost.
+ * Signing out closes the dialog.
+ */
+import type { ReactNode } from 'react'
+import type { Context } from '@deepseek-ai/cordis'
+import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
+import {
+  Button, IconLoadingOutlineRegular, IconWarningOutlineRegular, Modal, Toast,
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
+// Type-only: the `shell.overlay` slot declaration.
+import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
+// Type-only: the SlotRegistry service merge (ctx.slots).
+import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
+import type { AccountAllowance, AccountUsageResetOutcome } from '@deepseek-ai/dsh-deepseek-account/types'
+import type { AccountSnapshot } from './AccountSection.tsx'
+import { countedResets, percentFormat, refreshDay, signedInAllowance } from './wasdengine-allowance.tsx'
+import css from './wasdengine-usage-reset.module.css'
+
+type Translate = PropsLocale<'settings.account'>['t']
+
+/** Id of the dialog and its banner in `shell.overlay`. */
+export const USAGE_RESET_ID = 'wasdengine-usage-reset'
+
+/** The question whether to use a usage reset, while the dialog asks it. */
+export interface UsageResetQuestion {
+  /** The allowance it speaks of. */
+  readonly allowance: AccountAllowance
+  /** How many resets the account held as that allowance was read. */
+  readonly held: number
+  /** The request to use one: not made yet, running, or failed. */
+  readonly request: 'none' | 'running' | 'failed'
+}
+
+/** What became of a usage reset, while the banner says so. */
+export interface UsageResetNotice {
+  /** Counts the banners, so that each has its own time on screen. */
+  readonly id: number
+  readonly outcome: AccountUsageResetOutcome
+  /** Whether the reset was for a Free account's credits instead of a plan's monthly AI usage. */
+  readonly credits: boolean
+}
+
+/** What the dialog and the banner show; null for each while it is closed. */
+export interface UsageResetState {
+  readonly question: UsageResetQuestion | null
+  readonly notice: UsageResetNotice | null
+}
+
+/** The one usage reset dialog of a window, which every place that offers a reset opens. */
+export interface UsageReset {
+  /** What the dialog and the banner show. */
+  readonly state: HostObservable<UsageResetState>
+  /** Ask whether to use a reset; does nothing unless the account holds one that would change anything now. */
+  readonly ask: () => void
+  /** Close the question, unless the reset is being used. */
+  readonly cancel: () => void
+  /** Use one reset; a second call while it is being used does nothing. */
+  readonly confirm: () => Promise<void>
+  /** Take the banner down. */
+  readonly dismiss: () => void
+  /**
+   * Keep the open question on the account's latest balance read, and close it once the account signs out.
+   * @returns the disposer, which also closes the dialog and the banner.
+   */
+  readonly follow: () => () => void
+}
+
+const CLOSED: UsageResetState = { question: null, notice: null }
+
+/**
+ * @param account - the account settings plugin's account stream.
+ * @param resetUsage - use one of the account's usage resets, then read the balance again; returns what became of it, or
+ * null when the account is absent or changed.
+ * @returns the closed dialog.
+ */
+export function createUsageReset(
+  account: HostObservable<AccountSnapshot>, resetUsage: () => Promise<AccountUsageResetOutcome | null>,
+): UsageReset {
+  const state = createSnapshotStore<UsageResetState>(CLOSED)
+  let notices = 0
+  const show = (question: UsageResetQuestion | null): void => { state.set({ ...state.getSnapshot(), question }) }
+  const settle = ({ allowance }: UsageResetQuestion, outcome: AccountUsageResetOutcome): void => {
+    notices += 1
+    state.set({ question: null, notice: { id: notices, outcome, credits: allowance.refreshesAt === undefined } })
+  }
+  const update = (): void => {
+    const { question } = state.getSnapshot()
+    if (question === null) return
+    const snapshot = account.getSnapshot()
+    if (snapshot.view?.status !== 'credential-stored') {
+      show(null)
+      return
+    }
+    const allowance = signedInAllowance(snapshot)
+    if (question.request === 'running' || allowance === undefined || allowance === question.allowance) return
+    const held = allowance.usageResets?.held ?? 0
+    if (question.request === 'failed' && held < question.held) settle(question, 'used')
+    else if (allowance.usageResets?.usable === true) show({ ...question, allowance, held })
+  }
+  return {
+    state,
+    ask: () => {
+      const allowance = signedInAllowance(account.getSnapshot())
+      if (allowance?.usageResets?.usable !== true || state.getSnapshot().question !== null) return
+      show({ allowance, held: allowance.usageResets.held, request: 'none' })
+    },
+    cancel: () => {
+      if (state.getSnapshot().question?.request !== 'running') show(null)
+    },
+    confirm: async () => {
+      const { question } = state.getSnapshot()
+      if (question === null || question.request === 'running') return
+      const running: UsageResetQuestion = { ...question, request: 'running' }
+      show(running)
+      const outcome = await resetUsage().catch(() => 'failed' as const)
+      // A question that closed meanwhile belonged to an account that has signed out.
+      if (state.getSnapshot().question !== running) return
+      if (outcome === null) show(null)
+      else if (outcome !== 'failed') settle(running, outcome)
+      else {
+        show({ ...running, request: 'failed' })
+        update()
+      }
+    },
+    dismiss: () => { state.set({ ...state.getSnapshot(), notice: null }) },
+    follow: () => {
+      const unfollow = account.subscribe(update)
+      return () => {
+        unfollow()
+        state.set(CLOSED)
+      }
+    },
+  }
+}
+
+/** The dialog's state and what the user does with it, which the `shell.overlay` entry reads. */
+export interface WasdengineUsageResetInjected {
+  hooks: { reset: HostObservable<UsageResetState> }
+  cancel: () => void
+  confirm: () => void
+  dismiss: () => void
+}
+
+/** Props of {@link WasdengineUsageReset}: the dialog's state, what the user does with it, and the account copy. */
+export type WasdengineUsageResetProps =
+  PropsRuntime<'shell.overlay'> & PropsLocale<'settings.account'> & InjectFace<WasdengineUsageResetInjected>
+
+/**
+ * Show the usage reset dialog and its banner while the `shell.overlay` seat exists, and keep them on the account.
+ * @param ctx - the account settings plugin's Client context.
+ * @param reset - the dialog, which stays usable after the disposer ran and before another call.
+ * @returns the disposer that withdraws both and closes the dialog.
+ */
+export function wasdengineUsageReset(ctx: Context, reset: UsageReset): () => void {
+  return ctx.slots.inject('shell.overlay', () => {
+    const withdraw = ctx.slots.register({
+      name: 'shell.overlay', id: USAGE_RESET_ID, locale: 'settings.account',
+      inject: (): WasdengineUsageResetInjected => ({
+        hooks: { reset: reset.state }, cancel: reset.cancel, confirm: () => { void reset.confirm() }, dismiss: reset.dismiss,
+      }),
+    }, WasdengineUsageReset)
+    const unfollow = reset.follow()
+    return () => {
+      unfollow()
+      withdraw()
+    }
+  })
+}
+
+/**
+ * How much AI usage is left, or of a Free account's credits, and what a reset does to it.
+ * @param allowance - the allowance the question speaks of.
+ * @param t - the account copy.
+ * @returns the dialog's text.
+ */
+function questionText({ remainingPercent, remainingShare, refreshesAt }: AccountAllowance, t: Translate): string {
+  const credits = refreshesAt === undefined
+  const percent = percentFormat()
+  const values = {
+    // The service rounds the percent down, so what reads 0 while anything is left is less than 1%.
+    percent: percent.format(Math.max(remainingPercent, 1) / 100),
+    full: percent.format(1),
+    ...(credits ? {} : { date: refreshDay(refreshesAt) }),
+  }
+  if (remainingShare === 0) return t(credits ? 'usageResetCreditsUsedUp' : 'usageResetMonthUsedUp', values)
+  if (remainingPercent === 0) return t(credits ? 'usageResetCreditsUnderOnePercent' : 'usageResetMonthUnderOnePercent', values)
+  return t(credits ? 'usageResetCreditsLeft' : 'usageResetMonthLeft', values)
+}
+
+/**
+ * @param notice - what became of the reset.
+ * @param t - the account copy.
+ * @returns the banner's text.
+ */
+function noticeText({ outcome, credits }: UsageResetNotice, t: Translate): string {
+  if (outcome === 'none') return t('usageResetGone')
+  const full = percentFormat().format(1)
+  if (outcome === 'full') return t('usageResetKept', { full })
+  return t(credits ? 'usageResetCreditsDone' : 'usageResetMonthDone', { full })
+}
+
+/**
+ * The question, over Cancel, which has the first focus so that a second press of Enter uses nothing, and the button
+ * that uses the reset, whose spinner takes its label's place while the service does.
+ * @param props - the question, what the user does with it, and the account copy.
+ * @returns the open dialog.
+ */
+function UsageResetDialog({ question, cancel, confirm, t }: {
+  readonly question: UsageResetQuestion
+  readonly cancel: () => void
+  readonly confirm: () => void
+  readonly t: Translate
+}) {
+  const running = question.request === 'running'
+  const action = t('usageResetUse')
+  return (
+    <Modal open title={countedResets(question.held, 'usageResetAskOne', 'usageResetAskMany', t)} closeLabel={t('close')}
+      onClose={cancel} description={questionText(question.allowance, t)}
+      footer={<>
+        <Button variant="outline" data-modal-autofocus="" disabled={running} onClick={cancel}>{t('cancel')}</Button>
+        <Button variant="primary" className={css.confirm} aria-label={action} aria-busy={running} disabled={running} onClick={confirm}>
+          <span className={css.action}>
+            <span className={css.label}>{action}</span>
+            {running && <IconLoadingOutlineRegular className={css.spinner} />}
+          </span>
+        </Button>
+      </>}>
+      {question.request === 'failed' ? <p className={css.failed} role="alert">{t('usageResetError')}</p> : undefined}
+    </Modal>
+  )
+}
+
+/**
+ * Render the question while the dialog is open, and the banner that says what became of a reset until it has faded.
+ * @param props - composed slot props.
+ * @returns the dialog and the banner, both portaled to the page's body.
+ */
+export function WasdengineUsageReset({ useReset, cancel, confirm, dismiss, t }: WasdengineUsageResetProps): ReactNode {
+  const question = useReset(state => state.question)
+  const notice = useReset(state => state.notice)
+  return <>
+    {question !== null && <UsageResetDialog question={question} cancel={cancel} confirm={confirm} t={t} />}
+    {notice !== null && <Toast key={notice.id} text={noticeText(notice, t)} onDone={dismiss}
+      {...(notice.outcome === 'used' ? { tone: 'success' } : { icon: <IconWarningOutlineRegular size={18} /> })} />}
+  </>
+}

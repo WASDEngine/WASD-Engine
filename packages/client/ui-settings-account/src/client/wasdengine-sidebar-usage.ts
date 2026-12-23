@@ -48,12 +48,15 @@ export const FOCUS_READ_INTERVAL_MS = 60_000
  * Register the AI usage row last among the sidebar foot's rows.
  * @param ctx - the account settings plugin's Client context.
  * @param account - the plugin's account stream, which the row reads.
+ * @param askUsageReset - opens the dialog that asks whether to use one of the account's usage resets.
  * @returns the disposer that withdraws the row.
  */
-export function wasdengineSidebarUsage(ctx: Context, account: HostObservable<AccountSnapshot>): () => void {
+export function wasdengineSidebarUsage(
+  ctx: Context, account: HostObservable<AccountSnapshot>, askUsageReset: () => void,
+): () => void {
   return ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({
     name: 'sidebar.footer.action', id: USAGE_ROW_ID, order: USAGE_ROW_ORDER, locale: 'settings.account',
-    inject: (): WasdengineUsageRowInjected => ({ hooks: { account } }),
+    inject: (): WasdengineUsageRowInjected => ({ hooks: { account }, askUsageReset }),
   }, WasdengineUsageRow))
 }
 

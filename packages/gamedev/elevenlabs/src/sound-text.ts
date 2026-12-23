@@ -277,7 +277,7 @@ export function unmadeLines(value: SoundEffectValue): string[] {
     const reason = numbered.find(([, row]) => row.status === 'stopped')?.[1].reason ?? 'the set stopped.'
     lines.push(usageLimit === undefined
       ? `${after} ${reason} Then make the other ${stopped.length}: ${listed(stopped)}.`
-      : `${after} ${usageLimit} Pass this on to the user, then make the other ${stopped.length} once they have upgraded their WASD Engine plan or turned on auto recharge: ${listed(stopped)}.`)
+      : `${after} ${usageLimit} Pass this on to the user, then make the other ${stopped.length} once they have more AI usage: ${listed(stopped)}.`)
   }
   const unstarted = numbered.filter(([, row]) => row.status === 'not_started' && row.reason === 'time')
   if (unstarted.length > 0) lines.push(`Not started before the call's time limit: ${listed(unstarted)}. Call again with only these items.`)

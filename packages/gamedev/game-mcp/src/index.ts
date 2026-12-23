@@ -13,8 +13,8 @@
  * call with a message that asks the user to sign in; a Host without the account plugin runs every call. While the
  * signed-in account is on Free with its AI usage used up, the server refuses every tool call with the page that
  * upgrades it to Pro, on the terms of its Pro offer when the account service makes it one, and once a paid plan's usage
- * is used up, a failed call of a tool that spends it tells the agent why and gives the page that gets more
- * (`free-plan.ts`). The `gameMcp`
+ * is used up, a failed call of a tool that spends it tells the agent why and gives the page that gets more; a usage
+ * reset that the account holds comes first in both (`free-plan.ts`). The `gameMcp`
  * Remote streams the endpoint, the setup prompt, and the agents seen to the window and tells it whether a game
  * project's folder holds a game yet and, as a `game-mcp/project-engine` listener answers, which engine the user picked
  * for it (`projectState`), the `game-mcp/reveal` event asks the window to show a Session, the

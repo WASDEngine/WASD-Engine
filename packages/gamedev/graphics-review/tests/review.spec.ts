@@ -389,7 +389,7 @@ describe('graphics_review', () => {
     await png(join(current.work, 'a.png'), 600, 600)
     const call = async (): Promise<string> => text(await review(current!, { image: 'a.png', work: 'crate', subject: 'a crate' }))
     current.models.reply = failedReply('ACCOUNT_QUOTA', LIMIT)
-    expect(await call()).toContain(`${LIMIT} Pass this on to the user, then try again once they have upgraded their WASD Engine plan or turned on auto recharge.`)
+    expect(await call()).toContain(`${LIMIT} Pass this on to the user, then try again once they have more AI usage.`)
     current.models.reply = failedReply('AUTH', WAITLISTED)
     expect(await call()).toContain(`${WAITLISTED} Pass this on to the user, and go on without a review until they have done what it says.`)
     current.models.reply = failedReply('AUTH', 'DeepSeek Messages request failed (403)')

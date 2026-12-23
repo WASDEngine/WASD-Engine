@@ -329,7 +329,7 @@ describe('image_generate with prompt and path', () => {
     const request = (code: string) => ({ name: 'ImageRequestError', code })
     const cases: Array<[number, string | undefined, string, number, { name: string; code: string }]> = [
       // The API's message names the account page where the user pays; the agent passes it on.
-      [402, LIMIT, `${LIMIT} Pass this on to the user, then try again once they have upgraded their WASD Engine plan or turned on auto recharge.`, 1,
+      [402, LIMIT, `${LIMIT} Pass this on to the user, then try again once they have more AI usage.`, 1,
         request('IMAGE_USAGE_LIMIT')],
       [422, 'Google\'s safety filters blocked this image (IMAGE_SAFETY). Change the prompt or the images.', 'Nano Banana could not make this image: Google\'s safety filters blocked this image (IMAGE_SAFETY). Change the prompt or the images.', 1,
         request('IMAGE_DECLINED')],
@@ -502,7 +502,7 @@ describe('ImageApi', () => {
     const limit = await generationError(imageApi(brokenAnswer(402)))
     expect(limit).toMatchObject({
       kind: 'status', status: 402, code: 'IMAGE_USAGE_LIMIT',
-      message: 'Usage limit reached. Pass this on to the user, then try again once they have upgraded their WASD Engine plan or turned on auto recharge.',
+      message: 'Usage limit reached. Pass this on to the user, then try again once they have more AI usage.',
     })
     expect(classifyFailure(limit)).toEqual({ kind: 'stop' })
     expect(classifyFailure(await generationError(imageApi(brokenAnswer(429, { 'retry-after': '3' }))))).toEqual({ kind: 'busy', retryAfterSeconds: 3 })

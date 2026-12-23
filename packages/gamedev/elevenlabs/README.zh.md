@@ -79,7 +79,7 @@ WASDEngine 覆盖层 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasden
 
 ### 价格与账号
 
-WASD Engine API 按制作每次生成的模型的价格（ElevenLabs 的模型按 ElevenLabs 的 API 价格），把费用计入账号套餐的 AI 用量：语音按其文本的字符数计费，音效和音乐按返回音频的时长计费。查找声音、被拒绝的生成和从未发出的请求不产生费用；API 应答后下载中断的生成仍会计费，一组音效会把它列为已制作但未保存的声音。连接在请求发出后失败、途中的服务器代替 API 返回了 502 或 504、应答中没有音频，或在时间上限内没有应答的生成可能已经计费。它的错误会这样说明，一组音效中未制作声音的列表也会。请求经由进程的 HTTP 分发器发出，它遵循代理设置；请求等待应答和音频的每一部分，最多为 `searchTimeoutMs`、`generationTimeoutMs` 和 `musicTimeoutMs` 中最长的一个再加 60 秒，因此结束请求的是工具的时间上限，而不是 undici 自身 300 秒的上限。套餐的 AI 用量用完后，调用失败并附上 API 的 “Usage limit reached” 消息，并请 agent 让用户升级套餐或开启自动充值。WASD Engine 未登录时，每次调用都请 agent 让用户登录；API 拒绝的令牌（HTTP 401）会报告给账号服务，若它仍是已保存的令牌，账号服务会退出登录。
+WASD Engine API 按制作每次生成的模型的价格（ElevenLabs 的模型按 ElevenLabs 的 API 价格），把费用计入账号套餐的 AI 用量：语音按其文本的字符数计费，音效和音乐按返回音频的时长计费。查找声音、被拒绝的生成和从未发出的请求不产生费用；API 应答后下载中断的生成仍会计费，一组音效会把它列为已制作但未保存的声音。连接在请求发出后失败、途中的服务器代替 API 返回了 502 或 504、应答中没有音频，或在时间上限内没有应答的生成可能已经计费。它的错误会这样说明，一组音效中未制作声音的列表也会。请求经由进程的 HTTP 分发器发出，它遵循代理设置；请求等待应答和音频的每一部分，最多为 `searchTimeoutMs`、`generationTimeoutMs` 和 `musicTimeoutMs` 中最长的一个再加 60 秒，因此结束请求的是工具的时间上限，而不是 undici 自身 300 秒的上限。套餐的 AI 用量用完后，调用失败并附上 API 的 “Usage limit reached” 消息，该消息说明用户如何获得更多用量（账号持有用量重置时先提到它），并请 agent 把它转告用户。WASD Engine 未登录时，每次调用都请 agent 让用户登录；API 拒绝的令牌（HTTP 401）会报告给账号服务，若它仍是已保存的令牌，账号服务会退出登录。
 
 ### 失败代码
 
@@ -143,7 +143,7 @@ ElevenLabs 要求其账号持有者在每次克隆时确认拥有克隆该声音
 
 #### 模型可见内容
 
-会话的 agent 看到 `elevenlabs_voices`，带可选的 `query`、`source`、`gender`、`age`、`accent`、`language`、`use_case`、`page` 与 `limit`；`elevenlabs_speech`，带 `text`、`voice_id`、`path` 与可选的 `language`、`speed`、`stability`、`similarity`、`style`、`seed`、`previous_text`、`next_text` 和 `replace`；`elevenlabs_sound_effect`，带可选的 `items`、`folder`、`style`、`prompt`、`path`、`duration_seconds`、`loop`、`prompt_influence`、`loudness`、`trim` 和 `replace`，调用时传入 `items`，或传入 `prompt` 和 `path`；`elevenlabs_music`，带 `prompt`、`path` 与可选的 `duration_seconds`、`instrumental` 和 `replace`；`elevenlabs_clone_voice`，带 `name`、`samples` 与可选的 `description` 和 `remove_background_noise`；以及 `elevenlabs_delete_voice`，带 `voice_id`。描述给出模型名称（ACE Music v1 Flash 旁附有 ACE Music 的署名和地址）和描述示例，要求 agent 在音乐中不写出艺术家或歌曲的名字，提到音频标签，要求在一次调用中制作一组音效的全部声音，并说明克隆需要说话人的许可（由用户在 WASD Engine 中确认）以及 Pro 或 Max 套餐。连接的 agent 看到同样的工具，只是 `path`、`folder` 和 `samples` 被描述为绝对路径，各项的 `path` 被描述为相对于 `folder` 的路径或绝对路径，克隆工具多一个必填的 `consent`，还会在服务器指令中看到 provider 的那一行，并在搜索该插件时看到它的指南：指南要求在一次调用中制作游戏的全部音效，并根据其表格和波形图判断它们，而不是对每个文件调用 `audio_review`；只在声音本身不对时重新制作；为每个声音设定它与其他声音相比应有的响度，使游戏代码以满音量播放每个 `.wav`；由另一个 agent 编写代码时，在回复中列出循环播放的文件和每段音乐的响度；并用一次带 `paths` 的 `audio_review` 调用测量音乐；指南还引用了同意声明。模型看到的任何文字都不提每次生成的费用，因此 agent 会制作游戏真正需要的内容；只有在账号的 AI 用量用完、调用失败时，才会请它把升级的事转告用户。
+会话的 agent 看到 `elevenlabs_voices`，带可选的 `query`、`source`、`gender`、`age`、`accent`、`language`、`use_case`、`page` 与 `limit`；`elevenlabs_speech`，带 `text`、`voice_id`、`path` 与可选的 `language`、`speed`、`stability`、`similarity`、`style`、`seed`、`previous_text`、`next_text` 和 `replace`；`elevenlabs_sound_effect`，带可选的 `items`、`folder`、`style`、`prompt`、`path`、`duration_seconds`、`loop`、`prompt_influence`、`loudness`、`trim` 和 `replace`，调用时传入 `items`，或传入 `prompt` 和 `path`；`elevenlabs_music`，带 `prompt`、`path` 与可选的 `duration_seconds`、`instrumental` 和 `replace`；`elevenlabs_clone_voice`，带 `name`、`samples` 与可选的 `description` 和 `remove_background_noise`；以及 `elevenlabs_delete_voice`，带 `voice_id`。描述给出模型名称（ACE Music v1 Flash 旁附有 ACE Music 的署名和地址）和描述示例，要求 agent 在音乐中不写出艺术家或歌曲的名字，提到音频标签，要求在一次调用中制作一组音效的全部声音，并说明克隆需要说话人的许可（由用户在 WASD Engine 中确认）以及 Pro 或 Max 套餐。连接的 agent 看到同样的工具，只是 `path`、`folder` 和 `samples` 被描述为绝对路径，各项的 `path` 被描述为相对于 `folder` 的路径或绝对路径，克隆工具多一个必填的 `consent`，还会在服务器指令中看到 provider 的那一行，并在搜索该插件时看到它的指南：指南要求在一次调用中制作游戏的全部音效，并根据其表格和波形图判断它们，而不是对每个文件调用 `audio_review`；只在声音本身不对时重新制作；为每个声音设定它与其他声音相比应有的响度，使游戏代码以满音量播放每个 `.wav`；由另一个 agent 编写代码时，在回复中列出循环播放的文件和每段音乐的响度；并用一次带 `paths` 的 `audio_review` 调用测量音乐；指南还引用了同意声明。模型看到的任何文字都不提每次生成的费用，因此 agent 会制作游戏真正需要的内容；只有在账号的 AI 用量用完、调用失败时，才会请它告诉用户如何获得更多用量。
 
 #### Token 影响
 
@@ -157,7 +157,7 @@ ElevenLabs 要求其账号持有者在每次克隆时确认拥有克隆该声音
 
 #### 模型可见内容
 
-查找声音的结果先给出搜索和筛选条件，然后每个声音一行，列出其 ID、名称、标签以及截断到 160 个字符的描述，再说明是否还有下一页，以及 ID 应传给 `elevenlabs_speech`。生成的结果给出文件、大小、是否替换了已有文件、音频时长、模型，语音还给出声音和字符数，ACE Music v1 Flash 所作的音乐以 `Credit: ACE Music, https://acemusic.ai` 一行结尾，保存乐曲之后才以错误结束的调用也会在错误之后、这首乐曲的文本之后带有这一行；循环音效和音乐还说明 Godot 如何循环它们：定稿的 `.wav` 循环使用默认导入设置即可，其他则附上需要设置的导入选项。一组音效的结果先说明制作了多少个声音以及如何定稿，然后每个已保存的声音一行，列出其时长、响度、峰值、击打以及增益和裁剪量，再说明哪些声音没有制作及其原因；模型接受图像时，随后附上波形图；单个音效的结果是一句给出同样数值的话。失败时说明要改什么：超出范围的参数、已存在的路径、API 拒绝的声音、用完的套餐（WASD Engine API 的消息会给出用户升级或开启自动充值的账号页面，并请 agent 把这条消息转告用户），或未登录的应用。克隆的结果给出声音、其 ID、录音以及账号保留了几个克隆声音；删除的结果给出声音和剩余的克隆声音数。
+查找声音的结果先给出搜索和筛选条件，然后每个声音一行，列出其 ID、名称、标签以及截断到 160 个字符的描述，再说明是否还有下一页，以及 ID 应传给 `elevenlabs_speech`。生成的结果给出文件、大小、是否替换了已有文件、音频时长、模型，语音还给出声音和字符数，ACE Music v1 Flash 所作的音乐以 `Credit: ACE Music, https://acemusic.ai` 一行结尾，保存乐曲之后才以错误结束的调用也会在错误之后、这首乐曲的文本之后带有这一行；循环音效和音乐还说明 Godot 如何循环它们：定稿的 `.wav` 循环使用默认导入设置即可，其他则附上需要设置的导入选项。一组音效的结果先说明制作了多少个声音以及如何定稿，然后每个已保存的声音一行，列出其时长、响度、峰值、击打以及增益和裁剪量，再说明哪些声音没有制作及其原因；模型接受图像时，随后附上波形图；单个音效的结果是一句给出同样数值的话。失败时说明要改什么：超出范围的参数、已存在的路径、API 拒绝的声音、用完的套餐（WASD Engine API 的消息会给出用户使用用量重置、升级或开启自动充值的账号页面，并请 agent 把这条消息转告用户），或未登录的应用。克隆的结果给出声音、其 ID、录音以及账号保留了几个克隆声音；删除的结果给出声音和剩余的克隆声音数。
 
 #### Token 影响
 

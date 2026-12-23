@@ -3,18 +3,18 @@
  * WASD Engine's out-of-usage tile (fork-owned drift spec; `wasdengine/FORK.md` lists the fork changes): a turn the
  * gateway refused because the account's AI usage is used up ends in the transcript with the tile, in place of Chat's
  * failure row and Failed status. While the account service reports the usage used up, the tile says why, a Free
- * account's free credits or the usage until the day it refreshes, and offers more: Pro for a Free account, through the
- * offer of the account's A/B test when there is one, or paying as it goes with auto recharge, a bigger plan or auto
- * recharge for Pro and Max, auto recharge for the top plan. It says about how many images or minutes of music the next
- * plan makes each month, with its price, and what each recharge costs, while the service reports it, before its button
- * turns auto recharge on as Settings' switch does; once auto recharge is on, or bought all it may this window, the tile
- * says so and offers no recharge. On Desktop the plans page opens in the app's account page view; an offer's page, and
- * on the Web every page, opens in the browser, and the app reads the account again when it regains focus, until the
- * usage is back, and after the card page also until auto recharge reads as on; a read that fails ends neither. The tile
- * has no dismiss button, and once
- * the account has usage it says only why the turn stopped. The account quota notice of a refused turn reads the account
- * again and gives way to the tile, or shows upstream's quota Modal when the account still has usage or reports no
- * allowance. The account service tells other plugins whether the usage is used up.
+ * account's free credits or the usage until the day it refreshes, and offers more, each way in a part of its own with its
+ * button. A usage reset that the account holds comes first, and its button opens the usage reset dialog; then come the
+ * offers: the next plan, for a Free account through the offer of the account's A/B test when there is one, with about how
+ * many images or minutes of music it makes each month and its price, and auto recharge, which the top plan has alone,
+ * with what each recharge costs, while the service reports it, before its button turns auto recharge on as Settings'
+ * switch does; once auto recharge is on, or bought all it may this window, its part says so and offers no recharge. On
+ * Desktop the plans page opens in the app's account page view; an offer's page, and on the Web every page, opens in the
+ * browser, and the app reads the account again when it regains focus, until the usage is back, and after the card page
+ * also until auto recharge reads as on; a read that fails ends neither. The tile has no dismiss button, and once the
+ * account has usage it says only why the turn stopped. The account quota notice of a refused turn reads the account again
+ * and gives way to the tile, or shows upstream's quota Modal when the account still has usage or reports no allowance.
+ * The account service tells other plugins whether the usage is used up.
  */
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -29,6 +29,7 @@ import { de, en, es, fr, ja, pt, ru, zh } from '../src/client/locales.ts'
 import { WASDENGINE_USAGE_TILE_MESSAGES } from '../src/client/locales/wasdengine-usage-tile.ts'
 import { createPlatformPages } from '../src/client/platform-pages.ts'
 import { brandAccountDictionaries } from '../src/client/wasdengine-copy.ts'
+import { WasdengineUsageReset, type WasdengineUsageResetInjected } from '../src/client/wasdengine-usage-reset.tsx'
 import {
   usageUsedUp, WasdengineQuotaHandoff, WasdengineUsageStatus, WasdengineUsageTile, type UsageTileOffer,
   type WasdengineUsageTileInjected,
@@ -63,20 +64,27 @@ function mountTile(snapshot: AccountSnapshot, options: { desktop?: boolean; offe
   const open = vi.spyOn(pages, 'open')
   const refreshAccount = vi.fn(() => Promise.resolve())
   const setAutoRecharge = vi.fn<SetAutoRecharge>(options.change ?? (enabled => Promise.resolve({ enabled })))
+  const askUsageReset = vi.fn()
   const offerOf = vi.fn(() => options.offer)
   const tile = (current: AccountSnapshot) => (
     <WasdengineUsageTile {...({} as PropsRuntime<'conversation.chat.turn-failure.row'>)} matched={REFUSED}
       {...options.desktop === true ? { openPlatformPage: pages.open } : {}}
       useAccount={selector => selector(current)}
-      refreshAccount={refreshAccount} setAutoRecharge={setAutoRecharge} offerOf={offerOf} t={makeTranslate(copy)} />
+      refreshAccount={refreshAccount} setAutoRecharge={setAutoRecharge} askUsageReset={askUsageReset} offerOf={offerOf}
+      t={makeTranslate(copy)} />
   )
   const rendered = render(tile(snapshot))
   /** Render the tile again with the account as a later read reports it. */
   const read = (next: AccountSnapshot): void => { rendered.rerender(tile(next)) }
-  return { open, refreshAccount, setAutoRecharge, offerOf, read }
+  return { open, refreshAccount, setAutoRecharge, askUsageReset, offerOf, read }
 }
 
-const buttons = () => screen.queryAllByRole('button').map(button => button.textContent)
+/** What the tile shows, line by line in reading order: each button in brackets, the main one, which is solid, with a star. */
+const shown = (): string[] => [...screen.getByRole('region').querySelectorAll('p, button')].map((element) => {
+  if (element.tagName !== 'BUTTON') return element.textContent
+  return /primary/u.test(element.className) ? `[* ${element.textContent}]` : `[${element.textContent}]`
+})
+const UNTIL = 'Your AI usage is used up until December 1'
 const toPro = { plan: 'pro', monthlyCents: 1000, images: 160, musicMinutes: 45 } as const
 const toMax = { plan: 'max', monthlyCents: 4000, images: 800, musicMinutes: 230 } as const
 
@@ -84,20 +92,18 @@ describe('WASD Engine out-of-usage tile', () => {
   it('tells a Free account its free credits are used up and opens the plans page in the app on Desktop', () => {
     const { open, offerOf } = mountTile(account(free), { desktop: true })
     const tile = screen.getByRole('region', { name: copy.usageTileCreditsTitle })
-    expect(tile.textContent).toContain(copy.usageTileFreeBody)
     expect(tile.getAttribute('data-wasdengine-usage-tile')).toBe('pro')
     expect(offerOf).toHaveBeenCalledWith(free, expect.any(Function))
-    // The offer's button is the tile's only control: it has no dismiss button.
-    expect(screen.getAllByRole('button').map(button => button.textContent)).toEqual([copy.usageTileUpgradePro])
-    fireEvent.click(screen.getByRole('button', { name: copy.usageTileUpgradePro }))
+    // The upgrade is the tile's only control: it has no dismiss button.
+    expect(shown()).toEqual([copy.usageTileCreditsTitle, 'Pro plan', copy.usageTilePlanMore, '[* Upgrade]'])
+    fireEvent.click(screen.getByRole('button', { name: copy.usageTileUpgrade }))
     expect(open).toHaveBeenCalledWith('top-up', expect.any(Function))
   })
 
   it('shows the Pro offer of the account\'s A/B test and opens its page in the browser, reading the account on return', () => {
     const opened = vi.spyOn(window, 'open').mockReturnValue(null)
     const { open, refreshAccount } = mountTile(account(free), { desktop: true, offer: OFFER })
-    expect(screen.getByText(OFFER.terms!)).toBeTruthy()
-    expect(screen.queryByRole('button', { name: copy.usageTileUpgradePro })).toBeNull()
+    expect(shown()).toEqual([copy.usageTileCreditsTitle, 'Pro plan', OFFER.terms, `[* ${OFFER.label}]`])
     fireEvent.click(screen.getByRole('button', { name: OFFER.label }))
     expect(opened).toHaveBeenCalledWith(OFFER.url, '_blank', 'noopener,noreferrer')
     expect(open).not.toHaveBeenCalled()
@@ -109,17 +115,16 @@ describe('WASD Engine out-of-usage tile', () => {
   it('opens the plans page in a new tab on the Web', () => {
     const opened = vi.spyOn(window, 'open').mockReturnValue(null)
     mountTile(account(free))
-    fireEvent.click(screen.getByRole('button', { name: copy.usageTileUpgradePro }))
+    fireEvent.click(screen.getByRole('button', { name: copy.usageTileUpgrade }))
     expect(opened).toHaveBeenCalledWith(PLANS, '_blank', 'noopener,noreferrer')
   })
 
-  it('tells a Pro plan the day its usage refreshes and offers a bigger plan or auto recharge, without the Pro offer', () => {
+  it('tells a Pro plan the day its usage refreshes and offers a bigger plan, without the Pro offer', () => {
     const { open, offerOf } = mountTile(account(pro), { desktop: true, offer: OFFER })
-    const tile = screen.getByRole('region', { name: 'Your AI usage is used up until December 1' })
-    expect(tile.textContent).toContain(copy.usageTilePaidBody)
+    const tile = screen.getByRole('region', { name: UNTIL })
     expect(tile.getAttribute('data-wasdengine-usage-tile')).toBe('upgrade')
     expect(offerOf).not.toHaveBeenCalled()
-    expect(screen.queryByText(OFFER.terms!)).toBeNull()
+    expect(shown()).toEqual([UNTIL, copy.usageTileBiggerPlan, copy.usageTilePlanMore, '[* Upgrade]'])
     fireEvent.click(screen.getByRole('button', { name: copy.usageTileUpgrade }))
     expect(open).toHaveBeenCalledWith('top-up', expect.any(Function))
   })
@@ -129,10 +134,11 @@ describe('WASD Engine out-of-usage tile', () => {
     const { setAutoRecharge, open } = mountTile(
       account({ ...top, autoRecharge: { enabled: false, failure: 'Your card was declined.' } }), { desktop: true },
     )
-    const tile = screen.getByRole('region', { name: 'Your AI usage is used up until December 1' })
-    expect(tile.textContent).toContain(copy.usageTileTopRechargeBody)
-    expect(tile.textContent).toContain('Auto recharge turned off because its last charge failed: Your card was declined.')
-    expect(buttons()).toEqual([copy.usageTileTurnOnRecharge])
+    expect(shown()).toEqual([
+      UNTIL, 'Auto recharge', copy.usageTileRechargeBuys,
+      'Auto recharge turned off because its last charge failed: Your card was declined. Turn it on again to save another card.',
+      '[* Turn on]',
+    ])
     fireEvent.click(screen.getByRole('button', { name: copy.usageTileTurnOnRecharge }))
     expect(setAutoRecharge).toHaveBeenCalledWith(true)
     expect(open).not.toHaveBeenCalled()
@@ -140,24 +146,24 @@ describe('WASD Engine out-of-usage tile', () => {
 
   it('leaves the top plan the plans page while the service reports no switch', () => {
     const { plan: _plan, ...top } = pro
-    mountTile(account(top), { desktop: true })
-    expect(screen.getByRole('region').textContent).toContain(copy.usageTileTopBody)
-    expect(buttons()).toEqual([copy.usageTilePlans])
+    const { open } = mountTile(account(top), { desktop: true })
+    expect(shown()).toEqual([UNTIL, 'Auto recharge', copy.usageTileRechargeBuys, '[* See plans]'])
+    fireEvent.click(screen.getByRole('button', { name: copy.usageTilePlans }))
+    expect(open).toHaveBeenCalledWith('top-up', expect.any(Function))
   })
 
-  it('offers a Free account Pro, in images and minutes of music at its price, or paying as it goes', async () => {
+  it('offers a Free account Pro, at its price with about what it makes, or more credits as they run out', async () => {
     const opened = vi.spyOn(window, 'open').mockReturnValue(null)
     const cardUrl = 'http://localhost:8081/billing/checkout?session=cs_1'
     const { setAutoRecharge, refreshAccount } = mountTile(
       account({ ...free, nextPlan: toPro, autoRecharge: { enabled: false } }),
       { desktop: true, change: () => Promise.resolve({ enabled: false, cardUrl }) },
     )
-    const tile = screen.getByRole('region', { name: copy.usageTileCreditsTitle })
-    expect(tile.textContent).toContain(copy.usageTileFreeBody)
-    expect(tile.textContent).toContain('Pro includes about 160 images or 45 minutes of music each month.')
-    expect(tile.textContent).toContain('$10 a month. Cancel anytime.')
-    expect(tile.textContent).toContain(copy.usageTilePayAsYouGo)
-    expect(buttons()).toEqual([copy.usageTileUpgradePro, copy.usageTileTurnOnRecharge])
+    expect(shown()).toEqual([
+      copy.usageTileCreditsTitle,
+      'Pro plan', '$10 a month for about 160 images or 45 minutes of music. Cancel anytime.', '[* Upgrade]',
+      'Auto recharge', copy.usageTileRechargeBuys, '[Turn on]',
+    ])
     // Without a saved card, turning auto recharge on opens the card page in the browser, and returning reads the account.
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: copy.usageTileTurnOnRecharge })) })
     expect(setAutoRecharge).toHaveBeenCalledWith(true)
@@ -208,95 +214,167 @@ describe('WASD Engine out-of-usage tile', () => {
 
   it('words a Free account\'s Pro offer with its own terms beside what Pro makes each month', () => {
     mountTile(account({ ...free, nextPlan: toPro, autoRecharge: { enabled: false } }), { offer: OFFER })
-    const tile = screen.getByRole('region')
-    expect(tile.textContent).toContain(OFFER.terms!)
-    expect(screen.queryByText('$10 a month. Cancel anytime.')).toBeNull()
-    expect(tile.textContent).toContain('Pro includes about 160 images or 45 minutes of music each month.')
-    expect(buttons()).toEqual([OFFER.label, copy.usageTileTurnOnRecharge])
+    expect(shown()).toEqual([
+      copy.usageTileCreditsTitle,
+      'Pro plan', 'About 160 images or 45 minutes of music each month.', OFFER.terms, `[* ${OFFER.label}]`,
+      'Auto recharge', copy.usageTileRechargeBuys, '[Turn on]',
+    ])
   })
 
-  it('offers a Pro plan Max, in images and minutes of music at its price, or auto recharge', () => {
+  it('words an offer of Pro at its price as the plan, and still opens the offer\'s page', () => {
+    const opened = vi.spyOn(window, 'open').mockReturnValue(null)
+    const proOffer = { url: 'http://localhost:8081/upgrade?plan=pro_offer', monthlyCents: 1000, kind: 'full-price' } as const
+    const offer = { label: copy.proOfferFullPrice, terms: '$10 a month. Cancel anytime.', url: proOffer.url }
+    mountTile(account({ ...free, nextPlan: toPro, proOffer }), { desktop: true, offer })
+    expect(shown()).toEqual([
+      copy.usageTileCreditsTitle, 'Pro plan', '$10 a month for about 160 images or 45 minutes of music. Cancel anytime.', '[* Upgrade]',
+    ])
+    fireEvent.click(screen.getByRole('button', { name: copy.usageTileUpgrade }))
+    expect(opened).toHaveBeenCalledWith(proOffer.url, '_blank', 'noopener,noreferrer')
+    cleanup()
+    // Without what Pro makes each month, the offer's own words are all there is to say.
+    mountTile(account({ ...free, proOffer }), { offer })
+    expect(shown()).toEqual([copy.usageTileCreditsTitle, 'Pro plan', offer.terms, '[* Upgrade to Pro]'])
+  })
+
+  it('offers a Pro plan Max, at its price with about what it makes, or auto recharge', () => {
     document.documentElement.lang = 'de'
     mountTile(account({ ...pro, nextPlan: { ...toMax, images: 1600 }, autoRecharge: { enabled: false } }), { desktop: true })
-    const tile = screen.getByRole('region', { name: 'Your AI usage is used up until 1. Dezember' })
-    expect(tile.textContent).toContain(copy.usageTilePaidBody)
-    // Figures and prices are formatted in the page language.
-    expect(tile.textContent).toContain('Max includes about 1.600 images or 230 minutes of music each month.')
-    expect(tile.textContent).toMatch(/40\s\$ a month\. Cancel anytime\./u)
-    expect(tile.textContent).not.toContain(copy.usageTilePayAsYouGo)
-    expect(buttons()).toEqual([copy.usageTileUpgrade, copy.usageTileTurnOnRecharge])
+    // Figures, prices, and days are formatted in the page language; the price keeps its sign on its line.
+    expect(shown()).toEqual([
+      'Your AI usage is used up until 1. Dezember',
+      'Max plan', '40\u00a0$ a month for about 1.600 images or 230 minutes of music. Cancel anytime.', '[* Upgrade]',
+      'Auto recharge', copy.usageTileRechargeBuys, '[Turn on]',
+    ])
   })
 
   it('says what each recharge costs before its button turns auto recharge on, on every plan', () => {
     const price = { cents: 1000, samePricePlan: 'pro' } as const
-    const costs = 'Auto recharge costs $10 each time you run out.'
-    const asYouGo = 'Or pay as you go: auto recharge costs $10 each time you run out.'
-    const recharge = { name: copy.usageTileTurnOnRecharge }
-    // Free reads it in its pay-as-you-go line, beside Pro's price; a screen reader reads it with the button.
-    const { setAutoRecharge } = mountTile(account({ ...free, nextPlan: toPro, autoRecharge: { enabled: false, price } }))
-    expect(screen.getByText(asYouGo)).toBeTruthy()
-    expect(screen.queryByText(copy.usageTilePayAsYouGo)).toBeNull()
-    expect(screen.getByText('$10 a month. Cancel anytime.')).toBeTruthy()
-    expect(screen.getByRole('button', { ...recharge, description: asYouGo })).toBeTruthy()
-    expect(setAutoRecharge).not.toHaveBeenCalled()
-    cleanup()
-    mountTile(account({ ...pro, nextPlan: toMax, autoRecharge: { enabled: false, price } }))
-    expect(screen.getByText(costs)).toBeTruthy()
-    expect(screen.getByText('$40 a month. Cancel anytime.')).toBeTruthy()
-    expect(screen.getByRole('button', { ...recharge, description: costs })).toBeTruthy()
-    cleanup()
+    const costs = '$10 for more credits each time you run out.'
+    for (const allowance of [{ ...free, nextPlan: toPro }, { ...pro, nextPlan: toMax }]) {
+      const { setAutoRecharge } = mountTile(account({ ...allowance, autoRecharge: { enabled: false, price } }))
+      expect(shown().slice(-3), allowance.plan).toEqual(['Auto recharge', costs, '[Turn on]'])
+      // Assistive technology reads what the button turns on, and what it costs, with the button.
+      const button = { name: copy.usageTileTurnOnRecharge, description: `Auto recharge ${costs}` }
+      expect(screen.getByRole('button', button), allowance.plan).toBeTruthy()
+      expect(setAutoRecharge).not.toHaveBeenCalled()
+      cleanup()
+    }
     const { plan: _plan, ...top } = pro
     // A saved card is charged the amount it was saved with, which the service reports.
     mountTile(account({ ...top, autoRecharge: { enabled: false, price: { cents: 2500 } } }))
-    expect(screen.getByRole('region').textContent).toContain(copy.usageTileTopRechargeBody)
-    expect(screen.getByRole('button', { ...recharge, description: 'Auto recharge costs $25 each time you run out.' })).toBeTruthy()
-    cleanup()
-    document.documentElement.lang = 'de'
-    mountTile(account({ ...pro, autoRecharge: { enabled: false, price } }))
-    expect(screen.getByRole('region').textContent).toMatch(/Auto recharge costs 10\s\$ each time you run out\./u)
+    expect(shown()).toEqual([UNTIL, 'Auto recharge', '$25 for more credits each time you run out.', '[* Turn on]'])
   })
 
-  it('names no price of a recharge while the service reports none, or while the tile offers none', () => {
+  it('names no price of a recharge while the service reports none, or while no recharge can follow', () => {
     const price = { cents: 1000, samePricePlan: 'pro' } as const
-    mountTile(account({ ...free, autoRecharge: { enabled: false } }))
-    expect(screen.getByText(copy.usageTilePayAsYouGo)).toBeTruthy()
-    expect(screen.getByRole('region').textContent).not.toContain('$')
-    cleanup()
-    for (const autoRecharge of [{ enabled: false }, { enabled: true, price }, { enabled: true, capped: true, price }] as const) {
+    for (const autoRecharge of [{ enabled: false }, { enabled: true }, { enabled: true, capped: true, price }] as const) {
       mountTile(account({ ...pro, autoRecharge }))
       expect(screen.getByRole('region').textContent, JSON.stringify(autoRecharge)).not.toContain('$')
       cleanup()
     }
   })
 
-  it('says the next message buys more credits once auto recharge is on, and offers no recharge', () => {
-    mountTile(account({ ...pro, nextPlan: toMax, autoRecharge: { enabled: true } }), { desktop: true })
-    expect(screen.getByRole('region').textContent).toContain(copy.usageTileRechargeOn)
-    expect(buttons()).toEqual([copy.usageTileUpgrade])
+  it('says the next message buys more credits once auto recharge is on, and at which price, and offers no recharge', () => {
+    const price = { cents: 1000, samePricePlan: 'pro' } as const
+    mountTile(account({ ...pro, nextPlan: toMax, autoRecharge: { enabled: true, price } }), { desktop: true })
+    expect(shown()).toEqual([
+      UNTIL, 'Max plan', '$40 a month for about 800 images or 230 minutes of music. Cancel anytime.', '[* Upgrade]',
+      'Auto recharge', "It's on. Your next message buys more credits for $10.",
+    ])
     cleanup()
     const { plan: _plan, ...top } = pro
     mountTile(account({ ...top, autoRecharge: { enabled: true } }), { desktop: true })
-    expect(screen.getByRole('region').textContent).toContain(copy.usageTileRechargeOn)
-    expect(buttons()).toEqual([])
+    expect(shown()).toEqual([UNTIL, 'Auto recharge', copy.usageTileRechargeOn])
   })
 
   it('says auto recharge bought all it may this window, and offers only the upgrade', () => {
     mountTile(account({ ...pro, nextPlan: toMax, autoRecharge: { enabled: true, capped: true } }), { desktop: true })
-    const tile = screen.getByRole('region')
-    expect(tile.textContent).toContain(copy.usageTileUpgradeBody)
-    expect(tile.textContent).toContain(copy.usageTileRechargeCapped)
-    expect(buttons()).toEqual([copy.usageTileUpgrade])
+    expect(shown()).toEqual([
+      UNTIL, 'Max plan', '$40 a month for about 800 images or 230 minutes of music. Cancel anytime.', '[* Upgrade]',
+      'Auto recharge', copy.usageTileRechargeCapped,
+    ])
     cleanup()
     const { plan: _plan, ...top } = pro
     mountTile(account({ ...top, autoRecharge: { enabled: false, capped: true } }), { desktop: true })
-    expect(screen.getByRole('region').textContent).toContain(copy.usageTileRechargeCapped)
-    expect(buttons()).toEqual([copy.usageTilePlans])
+    expect(shown()).toEqual([UNTIL, 'Auto recharge', copy.usageTileRechargeCapped, '[* See plans]'])
+  })
+
+  it('makes auto recharge the main button where no page offers the upgrade', () => {
+    const snapshot = account({ ...pro, nextPlan: toMax, autoRecharge: { enabled: false } })
+    const view = snapshot.view!
+    mountTile({ ...snapshot, view: { ...view, links: { ...view.links, topUpUrl: '' } } })
+    expect(shown().filter(line => line.startsWith('['))).toEqual(['[* Turn on]'])
   })
 
   it('says when auto recharge could not be turned on', async () => {
     mountTile(account({ ...pro, autoRecharge: { enabled: false } }), { change: () => Promise.reject(new Error('offline')) })
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: copy.usageTileTurnOnRecharge })) })
     expect(screen.getByRole('alert').textContent).toBe(copy.autoRechargeError)
+  })
+
+  it('offers a usage reset first, above the offers and their prices, and asks before it uses one', () => {
+    const offers = { ...pro, nextPlan: toMax, autoRecharge: { enabled: false, price: { cents: 1000, samePricePlan: 'pro' } } } as const
+    const { askUsageReset, open, setAutoRecharge } = mountTile(
+      account({ ...offers, usageResets: { held: 1, usable: true } }), { desktop: true },
+    )
+    expect(screen.getByRole('region', { name: UNTIL })).toBeTruthy()
+    const reset = "You have 1 usage reset. Use it to set this month's AI usage back to 100%."
+    expect(shown()).toEqual([
+      UNTIL, reset, '[* Use reset]',
+      'Max plan', '$40 a month for about 800 images or 230 minutes of music. Cancel anytime.', '[Upgrade]',
+      'Auto recharge', '$10 for more credits each time you run out.', '[Turn on]',
+    ])
+    fireEvent.click(screen.getByRole('button', { name: copy.usageResetUse, description: reset }))
+    expect(askUsageReset).toHaveBeenCalledOnce()
+    fireEvent.click(screen.getByRole('button', { name: copy.usageTileUpgrade }))
+    expect(open).toHaveBeenCalledWith('top-up', expect.any(Function))
+    expect(setAutoRecharge).not.toHaveBeenCalled()
+    expect(askUsageReset).toHaveBeenCalledOnce()
+  })
+
+  it('counts the resets, and speaks of a Free account\'s credits, beside its Pro offer', () => {
+    document.documentElement.lang = 'de'
+    mountTile(account({ ...free, nextPlan: toPro, usageResets: { held: 1200, usable: true } }), { offer: OFFER })
+    // The count and the percent are formatted in the page language.
+    expect(shown()).toEqual([
+      copy.usageTileCreditsTitle,
+      'You have 1.200 usage resets. Use one to fill your AI credits back up to 100\u00a0%.', '[* Use reset]',
+      'Pro plan', 'About 160 images or 45 minutes of music each month.', OFFER.terms, `[${OFFER.label}]`,
+    ])
+    cleanup()
+    document.documentElement.lang = ''
+    mountTile(account({ ...free, usageResets: { held: 1, usable: true } }))
+    expect(screen.getByText('You have 1 usage reset. Use it to fill your AI credits back up to 100%.')).toBeTruthy()
+    cleanup()
+    mountTile(account({ ...pro, usageResets: { held: 2, usable: true } }))
+    expect(screen.getByText("You have 2 usage resets. Use one to set this month's AI usage back to 100%.")).toBeTruthy()
+  })
+
+  it('says that auto recharge uses no reset while the next message would buy more credits', () => {
+    const { plan: _plan, ...top } = pro
+    const usageResets = { held: 1, usable: true }
+    mountTile(account({ ...top, usageResets, autoRecharge: { enabled: true } }), { desktop: true })
+    expect(shown().slice(2)).toEqual(['[* Use reset]', 'Auto recharge', copy.usageTileRechargeOn, copy.usageTileRechargeKeepsReset])
+    cleanup()
+    mountTile(account({ ...top, usageResets, autoRecharge: { enabled: false } }), { desktop: true })
+    expect(shown().slice(2)).toEqual(['[* Use reset]', 'Auto recharge', copy.usageTileRechargeBuys, '[Turn on]'])
+    cleanup()
+    mountTile(account({ ...top, usageResets, autoRecharge: { enabled: true, capped: true } }), { desktop: true })
+    expect(shown().slice(2)).toEqual(['[* Use reset]', 'Auto recharge', copy.usageTileRechargeCapped, '[See plans]'])
+  })
+
+  it('offers no reset that would change nothing, and none once the account has usage again', () => {
+    mountTile(account({ ...pro, usageResets: { held: 1, usable: false } }), { desktop: true })
+    expect(shown()).toEqual([UNTIL, copy.usageTileBiggerPlan, copy.usageTilePlanMore, '[* Upgrade]'])
+    cleanup()
+    const { read } = mountTile(account({ ...pro, usageResets: { held: 2, usable: true } }), { desktop: true })
+    expect(shown()).toContain('[* Use reset]')
+    const full: AccountAllowance = { ...pro, remainingPercent: 100, remainingShare: 1, usedUp: false }
+    act(() => { read(account({ ...full, usageResets: { held: 1, usable: false } })) })
+    expect(screen.queryByRole('region')).toBeNull()
+    expect(screen.queryByRole('button')).toBeNull()
+    expect(screen.getByText(copy.usageTileStopped)).toBeTruthy()
   })
 
   it('says only why the turn stopped while usage is left, on Unlimited, signed out, or with no allowance reported', () => {
@@ -315,18 +393,19 @@ describe('WASD Engine out-of-usage tile', () => {
     expect(screen.getByRole('status').textContent).toBe(copy.usageTileStopped)
   })
 
-  it('has its messages in every language, with the refresh day in the dated title', () => {
+  it('has its messages in every language, with the values that the English ones take', () => {
+    const keys = Object.keys(WASDENGINE_USAGE_TILE_MESSAGES.en) as Array<keyof typeof WASDENGINE_USAGE_TILE_MESSAGES.en>
+    const values = (message: string): string[] => (message.match(/\{\w+\}/gu) ?? []).sort()
     expect(Object.keys(WASDENGINE_USAGE_TILE_MESSAGES).sort()).toEqual(Object.keys(branded).sort())
     for (const [language, messages] of Object.entries(branded)) {
-      expect(messages.usageTileUntilTitle, language).toContain('{date}')
-      // Of the amounts, the tile's own messages name only what each recharge costs; the plan's price is planPriceTerms'.
-      const priced = Object.entries(WASDENGINE_USAGE_TILE_MESSAGES[language]!).filter(([, message]) => /[$¥]|\{price\}/u.test(message))
-      expect(priced.map(([key]) => key), language).toEqual(['usageTilePayAsYouGoPrice', 'usageTileRechargePrice'])
-      expect(priced.filter(([, message]) => /[$¥]/u.test(message)), language).toEqual([])
-      if (language === 'en') continue
-      for (const key of Object.keys(WASDENGINE_USAGE_TILE_MESSAGES.en) as Array<keyof typeof WASDENGINE_USAGE_TILE_MESSAGES.en>) {
-        expect(messages[key], `${language} ${key}`).not.toBe(copy[key])
+      for (const key of keys) {
+        expect(values(messages[key]), `${language} ${key}`).toEqual(values(copy[key]))
+        // Every amount comes from the service.
+        expect(messages[key], `${language} ${key}`).not.toMatch(/[$¥]/u)
+        if (language !== 'en') expect(messages[key], `${language} ${key}`).not.toBe(copy[key])
       }
+      // What assistive technology calls the button contains what the button shows, for people who say it to press it.
+      expect(messages.usageTileTurnOnRecharge.toLowerCase(), language).toContain(messages.usageTileTurnOn.toLowerCase())
     }
   })
 })
@@ -418,6 +497,23 @@ composition('tells other plugins when the account\'s AI usage is used up', async
   c.mock.streams.push('account/watch', { type: 'snapshot', state: account(undefined, 'signed-out').view! })
   await vi.waitFor(() => { expect(usedUp.getSnapshot()).toBe(false) })
   expect(told).toHaveLength(before)
+}, 60_000)
+
+composition('opens the usage reset dialog from the tile', async ({ start }) => {
+  vi.stubEnv('DSH_CLIENT_VERSION', '0.0.0-test')
+  const c = await start()
+  const held: AccountAllowance = { ...pro, usageResets: { held: 1, usable: true } }
+  c.mock.remote.account.getBalance.mockResolvedValue(ok(account(held).details!.balance!))
+  c.mock.streams.push('account/watch', { type: 'snapshot', state: account().view! })
+  await vi.waitFor(() => { expect(c.ctx.accountUi.usedUp.getSnapshot()).toBe(true) })
+  const tile = c.ctx.slots.entries('conversation.chat.turn-failure.row').find(entry => entry.component === WasdengineUsageTile)!
+  const dialog = c.ctx.slots.entries('shell.overlay').find(entry => entry.component === WasdengineUsageReset)!
+  const { reset } = dialog.inject!().hooks as WasdengineUsageResetInjected['hooks']
+  expect(reset.getSnapshot().question).toBeNull()
+  const askUsageReset = tile.inject!().askUsageReset as WasdengineUsageTileInjected['askUsageReset']
+  askUsageReset()
+  expect(reset.getSnapshot().question).toEqual({ allowance: held, held: 1, request: 'none' })
+  expect(c.mock.remote.account.resetUsage).not.toHaveBeenCalled()
 }, 60_000)
 
 composition('registers the tile, with the sidebar\'s words for the Pro offer, in the failure seats of the transcript and the quota notice handoff, and removes them on unload', async ({ start }) => {

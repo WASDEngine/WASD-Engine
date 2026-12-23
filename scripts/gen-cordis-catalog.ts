@@ -1255,6 +1255,7 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
   AccountDetails: 'account.md',
   AccountClientMetadata: 'account.md',
   AccountAutoRechargeChange: 'account.md',
+  AccountUsageResetOutcome: 'account.md',
   AccountNotificationBatch: 'account.md',
   AccountNotificationId: 'account.md',
   AccountNotification: 'account.md',

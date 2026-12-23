@@ -1,15 +1,17 @@
 /* WASD Engine's out-of-usage tile (fork-owned; wasdengine/FORK.md lists the fork changes): a card in the transcript
    where the agent's reply would be, with the border and surface of the transcript's question card, a sparkle in the
-   purple of the brand mark's W key, why the AI usage is used up and how to get more, and the offer's buttons. In a
-   narrow transcript the buttons wrap under the text, at its end, and on a phone they fill that line, or a line each.
-   Once the account has usage again, one line in the size of Chat's failure row says why the turn stopped. */
+   purple of the brand mark's W key, why the AI usage is used up, and the ways to get more, a part each: its name, a
+   sentence in the smaller, quieter type of a row's details, and its button beside them. The buttons share one column, as
+   wide as the widest of them. While the account holds a usage reset, the title's own part offers it, and a line in the
+   card's border separates it from the offers. In a narrow card, such as beside a running game, a button that leaves its
+   text too little room goes under it, at its end, and on a phone it fills that line. Once the account has usage again, one
+   line in the size of Chat's failure row says why the turn stopped. */
 .card {
   container-type: inline-size;
   box-sizing: border-box;
   display: flex;
-  flex-wrap: wrap;
   align-items: flex-start;
-  gap: 10px 12px;
+  gap: 12px;
   margin: 4px 0;
   padding: 14px 16px;
   border: 0.5px solid var(--dsw-alias-border-l1);
@@ -26,17 +28,50 @@
   color: light-dark(#8e63ff, #a585ff);
 }
 
-.text {
+.parts {
+  display: grid;
+  flex: 1 1 0;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px 16px;
+  min-width: 0;
+}
+
+.parts > *,
+.offers > * {
+  grid-column: 1 / -1;
+}
+
+/* A part puts its text and its button in the two columns that every part shares. */
+.offers,
+.part {
+  display: grid;
+  grid-template-columns: subgrid;
+}
+
+.offers {
+  row-gap: 14px;
+}
+
+.part + .offers {
+  padding-top: 12px;
+  border-top: 0.5px solid var(--dsw-alias-border-l1);
+}
+
+.part {
+  align-items: center;
+}
+
+.text,
+.words {
   display: flex;
-  flex: 1 1 240px;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
   min-width: 0;
 }
 
 .title,
+.name,
 .body,
-.terms,
 .failure,
 .stopped {
   margin: 0;
@@ -45,47 +80,56 @@
 
 .title {
   font-weight: 600;
+  text-wrap: balance;
+}
+
+.name {
+  font-weight: 500;
+}
+
+.body,
+.failure {
+  font-size: var(--dsh-content-font-size-secondary, 13px);
+  line-height: calc(20px + var(--dsh-content-font-delta-secondary, 0px));
+  text-wrap: pretty;
 }
 
 .body {
   color: var(--dsw-alias-label-secondary);
 }
 
-.terms,
-.failure {
-  margin-top: 2px;
-  font-size: var(--dsh-content-font-size-secondary, 13px);
-  line-height: calc(20px + var(--dsh-content-font-delta-secondary, 0px));
-}
-
-.terms {
-  color: var(--dsw-alias-label-tertiary);
-}
-
 .failure {
   color: var(--dsw-alias-state-warn-primary);
 }
 
-.actions {
-  display: flex;
-  flex: none;
-  flex-wrap: wrap;
-  align-items: center;
-  align-self: center;
-  justify-content: flex-end;
-  gap: 4px;
-  max-width: 100%;
-  margin-left: auto;
+.action {
+  min-width: 84px;
 }
 
-@container (max-width: 360px) {
-  .actions {
-    flex: 1 1 100%;
-    gap: 8px;
+@container (max-width: 480px) {
+  .part {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 16px;
   }
 
-  .actions > * {
-    flex: 1 1 auto;
+  .text {
+    flex: 1 1 200px;
+  }
+
+  .action {
+    flex: none;
+    margin-left: auto;
+  }
+}
+
+/* A label longer than the line, as some languages' offers are, takes a second one. */
+@container (max-width: 360px) {
+  .part .action {
+    flex: 1 1 100%;
+    height: auto;
+    min-height: 28px;
+    padding-block: 4px;
   }
 }
 

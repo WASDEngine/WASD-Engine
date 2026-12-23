@@ -120,7 +120,7 @@ describe('AudioRequestError for a set of sounds', () => {
   it('keeps the API\'s own message, and names what a request met', async () => {
     const limit = await failureOf(refusal(402, 'Usage limit reached: the AI usage of this month is used up.'))
     expect(limit).toMatchObject({ status: 402, apiMessage: 'Usage limit reached: the AI usage of this month is used up.' })
-    expect(limit.message).toBe('Usage limit reached: the AI usage of this month is used up. Pass this on to the user, then try again once they have upgraded their WASD Engine plan or turned on auto recharge.')
+    expect(limit.message).toBe('Usage limit reached: the AI usage of this month is used up. Pass this on to the user, then try again once they have more AI usage.')
     expect(await failureOf(() => new Response('', { status: 200, headers: { 'x-audio-duration-ms': '1000' } }))).toMatchObject({
       kind: 'unanswered', status: 200, message: 'WASD Engine answered without audio. The audio may have been made and charged.',
     })
@@ -139,7 +139,7 @@ describe('AudioRequestError for a set of sounds', () => {
     const limit = await failureOf(breaking(402))
     expect(limit).toMatchObject({
       status: 402, kind: 'status', apiMessage: undefined,
-      message: 'Usage limit reached. Pass this on to the user, then try again once they have upgraded their WASD Engine plan or turned on auto recharge.',
+      message: 'Usage limit reached. Pass this on to the user, then try again once they have more AI usage.',
     })
     expect(classifyFailure(limit)).toEqual({ kind: 'stop' })
     expect(classifyFailure(await failureOf(breaking(429)))).toEqual({ kind: 'busy', retryAfterSeconds: 4 })

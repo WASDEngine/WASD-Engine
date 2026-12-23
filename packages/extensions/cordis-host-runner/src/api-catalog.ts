@@ -1229,6 +1229,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the outcome, or null if signed out or the grant changed during the request.',
       },
       {
+        signature: '@Remote async resetUsage(client: AccountClientMetadata): Promise<AccountUsageResetOutcome | null>',
+        description: 'WASD Engine: use one of the usage resets that a ready balance\'s allowance carries as `usageResets`, which sets the account\'s AI usage back to all of it; `wasdengine-allowance.ts` validates the reply.',
+        parameters: [{ name: 'client', description: 'identity of the requesting UI for this call.' }],
+        returns: 'what became of the request, or null if signed out or the grant changed during it.',
+      },
+      {
         signature: '@Remote async getNotifications(client: AccountClientMetadata): Promise<AccountNotificationBatch | null>',
         description: 'Query unconsumed account notifications in server order without reading profile data.',
         parameters: [{ name: 'client', description: 'identity of the requesting UI for this call; its language selects the server-authored message.' }],
@@ -8174,7 +8180,7 @@ export const EVENT_API: readonly EventApiEntry[] = [
 export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'AccountAllowance',
-    declaration: 'export interface AccountAllowance {\n    readonly remainingPercent: number;\n    readonly remainingShare: number;\n    readonly refreshesAt?: string;\n    readonly creditsPercent?: number;\n    readonly autoRecharge?: AccountAutoRecharge;\n    readonly unlimited?: true;\n    readonly plan?: \'free\' | \'pro\' | \'max\' | \'ultra\';\n    readonly usedUp?: boolean;\n    readonly proOffer?: AccountProOffer;\n    readonly nextPlan?: AccountNextPlan;\n}',
+    declaration: 'export interface AccountAllowance {\n    readonly remainingPercent: number;\n    readonly remainingShare: number;\n    readonly refreshesAt?: string;\n    readonly creditsPercent?: number;\n    readonly autoRecharge?: AccountAutoRecharge;\n    readonly unlimited?: true;\n    readonly plan?: \'free\' | \'pro\' | \'max\' | \'ultra\';\n    readonly usedUp?: boolean;\n    readonly proOffer?: AccountProOffer;\n    readonly nextPlan?: AccountNextPlan;\n    readonly usageResets?: AccountUsageResets;\n}',
   },
   {
     name: 'AccountAutoRecharge',
@@ -8255,6 +8261,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'AccountUpdate',
     declaration: 'export interface AccountUpdate {\n    readonly type: \'snapshot\' | \'credentials-changed\';\n    readonly state: AccountView;\n}',
+  },
+  {
+    name: 'AccountUsageResetOutcome',
+    declaration: 'export type AccountUsageResetOutcome = \'used\' | \'full\' | \'none\';',
+  },
+  {
+    name: 'AccountUsageResets',
+    declaration: 'export interface AccountUsageResets {\n    readonly held: number;\n    readonly usable: boolean;\n}',
   },
   {
     name: 'AccountUserId',

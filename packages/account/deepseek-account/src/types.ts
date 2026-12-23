@@ -105,6 +105,18 @@ export interface AccountAllowance {
   readonly proOffer?: AccountProOffer
   /** The next bigger plan, which the out-of-usage tile offers; absent on the top plan and while the account cannot subscribe. */
   readonly nextPlan?: AccountNextPlan
+  /** The usage resets the account holds; absent while it holds none. */
+  readonly usageResets?: AccountUsageResets
+}
+/**
+ * WASD Engine: the usage resets the account holds, which the people who run the service send. Each one sets the plan's
+ * monthly AI usage back to all of it, once, or a Free account's credits back to the free credits every account gets.
+ */
+export interface AccountUsageResets {
+  /** How many the account holds; at least 1. */
+  readonly held: number
+  /** Whether one would change anything now: false while all of the usage, or of the free credits, is left. */
+  readonly usable: boolean
 }
 /**
  * WASD Engine: the next bigger plan, with its price and about how much media its monthly AI usage makes, each figure
@@ -180,6 +192,11 @@ export interface AccountAutoRechargeChange {
    */
   readonly cardUrl?: string
 }
+/**
+ * WASD Engine: what became of a request to use a usage reset: `used`, and the usage is back to all of it; `full`, all of
+ * it was left already, so the account keeps the reset; or `none`, the account holds no reset.
+ */
+export type AccountUsageResetOutcome = 'used' | 'full' | 'none'
 /** Independent query outcomes allow profile and balance failures to render separately. */
 export interface AccountDetails {
   readonly profile: { readonly status: 'ready'; readonly value: AccountProfile } | { readonly status: 'failed' }

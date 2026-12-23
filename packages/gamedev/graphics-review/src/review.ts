@@ -90,7 +90,7 @@ export class ReviewFailure extends HarnessError {
 const USED_UP = 'Usage limit reached: the AI usage of the WASD Engine account is used up.'
 
 /** What the agent does with a used-up account's message. */
-const PASS_ON = 'Pass this on to the user, then try again once they have upgraded their WASD Engine plan or turned on auto recharge.'
+const PASS_ON = 'Pass this on to the user, then try again once they have more AI usage.'
 
 /** What the agent does with the account's own refusal, such as an unconfirmed email address or the waitlist. */
 const PASS_ON_REFUSAL = 'Pass this on to the user, and go on without a review until they have done what it says.'

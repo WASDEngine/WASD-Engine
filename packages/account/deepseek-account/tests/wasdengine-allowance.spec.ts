@@ -1,16 +1,17 @@
 /**
  * WASD Engine's allowance and referral link (fork-owned drift spec; `wasdengine/FORK.md` lists the fork changes): the
  * balance read projects the `allowance` that the WASD Engine account service reports beside the wallets, with the
- * credits and the auto recharge switch, and without a refresh time for a Free account's credits, which do not refresh,
- * also when the service sends one for apps released before Free changed, and the `referral` link, and drops a malformed
- * one, or a malformed member, without failing the wallet read. Neither carries a dollar amount of usage; the next bigger
- * plan carries its price and media figures, and the auto recharge switch what each recharge charges the card. The
- * referral link, the Pro offer's link, and the auto recharge switch's reply may name only the service's own pages.
+ * credits, the auto recharge switch, and the usage resets the account holds, and without a refresh time for a Free
+ * account's credits, which do not refresh, also when the service sends one for apps released before Free changed, and
+ * the `referral` link, and drops a malformed one, or a malformed member, without failing the wallet read. Neither
+ * carries a dollar amount of usage; the next bigger plan carries its price and media figures, and the auto recharge
+ * switch what each recharge charges the card. The referral link, the Pro offer's link, and the auto recharge switch's
+ * reply may name only the service's own pages.
  */
 import { afterEach, expect, it, vi } from 'vitest'
 import { readAccountDetail } from '../src/details.ts'
 import { PlatformAuthError, requestAccount } from '../src/protocol.ts'
-import { autoRechargeChange } from '../src/wasdengine-allowance.ts'
+import { autoRechargeChange, usageResetOutcome } from '../src/wasdengine-allowance.ts'
 
 vi.mock('../src/protocol.ts', async importOriginal => ({
   ...await importOriginal<typeof import('../src/protocol.ts')>(),
@@ -135,6 +136,27 @@ it('projects the next bigger plan, with its price and media figures, and drops a
     const balance = await readBalance({ normal_wallets: [], bonus_wallets: [], allowance: { ...allowance, next_plan: malformed } })
     expect(balance.status === 'ready' ? balance.allowance : undefined, JSON.stringify(malformed))
       .toEqual({ remainingPercent: 0, remainingShare: 0, plan: 'pro' })
+  }
+})
+
+it('projects the usage resets the account holds, and drops a malformed report', async () => {
+  const allowance = { remaining_percent: 28, remaining_share: 0.284, plan: 'pro', usage_resets: { held: 2, usable: true } }
+  await expect(readBalance({ normal_wallets: [], bonus_wallets: [], allowance })).resolves.toEqual({
+    status: 'ready', value: [], bonusWallets: [],
+    allowance: { remainingPercent: 28, remainingShare: 0.284, plan: 'pro', usageResets: { held: 2, usable: true } },
+  })
+  // The service leaves the report out while the account holds none, so a count of none is malformed too.
+  for (const malformed of [{ held: 0, usable: false }, { held: 1.5, usable: true }, { held: 1 }, { held: '1', usable: true }, null, 'two']) {
+    const balance = await readBalance({ normal_wallets: [], bonus_wallets: [], allowance: { ...allowance, usage_resets: malformed } })
+    expect(balance.status === 'ready' ? balance.allowance : undefined, JSON.stringify(malformed))
+      .toEqual({ remainingPercent: 28, remainingShare: 0.284, plan: 'pro' })
+  }
+})
+
+it('accepts the outcomes of using a usage reset, and refuses any other reply', () => {
+  for (const outcome of ['used', 'full', 'none']) expect(usageResetOutcome({ outcome })).toBe(outcome)
+  for (const reply of [{ outcome: 'later' }, {}, null, 'used']) {
+    expect(() => usageResetOutcome(reply), JSON.stringify(reply)).toThrow(PlatformAuthError)
   }
 })
 

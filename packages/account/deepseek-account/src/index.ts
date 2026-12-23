@@ -11,16 +11,16 @@ import Schema from '@deepseek-ai/schemastery'
 import { z } from 'zod'
 import { clientIdentityHeaders } from './client-identity.ts'
 import { mergePlatformCookies, platformClientHeaders, platformWireLocale } from './client-metadata.ts'
-import { type AccountAutoRechargeChange, type AccountNotification, type AccountNotificationBatch, type AccountNotificationEvent, type AccountNotificationId, type AccountClientMetadata, type ChatHistoryExportAccess, type AccountDetails, type AccountRequestCredential, type AccountUserId, type AccountView, type AccountUpdate, type PlatformSession, type SignInAttemptId, type SignInAttemptView } from './types.ts'
+import { type AccountAutoRechargeChange, type AccountNotification, type AccountNotificationBatch, type AccountNotificationEvent, type AccountNotificationId, type AccountClientMetadata, type ChatHistoryExportAccess, type AccountDetails, type AccountRequestCredential, type AccountUserId, type AccountView, type AccountUpdate, type PlatformSession, type SignInAttemptId, type SignInAttemptView, type AccountUsageResetOutcome } from './types.ts'
 import { credentialKey } from '@deepseek-ai/dsh-credentials'
 import type { AuthorizationSession } from '@deepseek-ai/dsh-authorization'
 import { profile, readAccountDetail } from './details.ts'
 import { readExport, requestExport } from './chat-history.ts'
 import { readNotificationContent, readNotifications, sendNotificationEvent } from './notifications.ts'
 import { revokeAccount, type LogoutRetryPolicy } from './logout.ts'
-import { ACCOUNT_TOKEN_HEADER, AccountUnauthorizedError, PlatformAuthError, platformHeaders, platformOrigin, browserUrl, requestPlatform, initialization, exchange, loginOrigin, requestAutoRecharge } from './protocol.ts'
+import { ACCOUNT_TOKEN_HEADER, AccountUnauthorizedError, PlatformAuthError, platformHeaders, platformOrigin, browserUrl, requestPlatform, initialization, exchange, loginOrigin, requestAutoRecharge, requestUsageReset } from './protocol.ts'
 import { carriesForeignGrantToDeepSeek, harnessOriginFor, inferenceOriginFor } from './wasdengine-harness-origin.ts'
-import { autoRechargeChange } from './wasdengine-allowance.ts'
+import { autoRechargeChange, usageResetOutcome } from './wasdengine-allowance.ts'
 
 export type * from './types.ts'
 
@@ -273,13 +273,31 @@ export class DeepSeekAccount extends TypertRemoteService {
    */
   @Remote
   async setAutoRecharge(enabled: boolean, client: AccountClientMetadata): Promise<AccountAutoRechargeChange | null> {
+    return this.changeAccount(client, async (token, signal, headers) => autoRechargeChange(
+      await requestAutoRecharge(this.origin, token, enabled, signal, headers), this.origin, this.rewriteBrowserOrigin))
+  }
+
+  /**
+   * WASD Engine: use one of the usage resets that a ready balance's allowance carries as `usageResets`, which sets the
+   * account's AI usage back to all of it; `wasdengine-allowance.ts` validates the reply.
+   * @param client - identity of the requesting UI for this call.
+   * @returns what became of the request, or null if signed out or the grant changed during it.
+   */
+  @Remote
+  async resetUsage(client: AccountClientMetadata): Promise<AccountUsageResetOutcome | null> {
+    return this.changeAccount(client, async (token, signal, headers) => usageResetOutcome(
+      await requestUsageReset(this.origin, token, signal, headers)))
+  }
+
+  /** WASD Engine: make one change of the account at its service with the stored grant, and expire a grant it rejects. */
+  private async changeAccount<T>(client: AccountClientMetadata,
+    change: (token: string, signal: AbortSignal, headers: Record<string, string>) => Promise<T>): Promise<T | null> {
     const lifetime = this.detailsLifetime
     const stored = await this.readCurrentGrant(lifetime)
     if (stored === null) return null
     try {
-      const reply = await requestAutoRecharge(this.origin, stored.token, enabled,
+      return await change(stored.token,
         AbortSignal.any([lifetime.signal, AbortSignal.timeout(this.requestTimeout)]), this.detailHeaders(client))
-      return autoRechargeChange(reply, this.origin, this.rewriteBrowserOrigin)
     } catch (error) {
       if (error instanceof AccountUnauthorizedError) {
         if (this.detailsLifetime === lifetime) await this.expireCredential(stored.token, lifetime)
