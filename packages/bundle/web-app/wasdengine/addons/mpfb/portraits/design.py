@@ -181,7 +181,41 @@ def recipe(assets, irises, gender="female", age=27, ethnicity="caucasian", *, qu
         face = "angular" if male else "oval"
     return dict(paths=paths, clothes=clothes, face=choice("face", face, FACES), adult=adult,
                 age=age, ancestry=ancestry, male=male, frame=frame, seed=seed, looks=looks, rig=rig,
-                eyes=eyes, hair=hair, color=color(hair_color), quality=quality, scan=scan, makeup=makeup)
+                eyes=eyes, groom_lashes=lashes is None, groom_brows=brows is None,
+                hair=hair, color=color(hair_color), quality=quality, scan=scan, makeup=makeup)
+
+
+def _resting_lips(xyz):
+    # Close the sliver of daylight at the inner lip rims while keeping
+    # the Cupid's bow and the jaw in the original fitted positions.
+    middle = (xyz[474] + xyz[493]) * .5
+    delta = xyz[:13380] - middle
+    zone = np.exp(-np.sum((delta / [.018, .005, .003]) ** 2, axis=1))
+    xyz[:13380, 2] -= .00055 * np.tanh(delta[:, 2] / .0005) * zone
+    # The outside of a resting lip can meet while its inner edge still
+    # exposes the teeth on either side of the cupid's bow. Seat the lower
+    # rim against the upper, blending the lift out before the chin.
+    upper = [522, 515, 516, 7268, 7262, 7263]
+    inner = [517, 518, 519, 7264, 7265, 7266]
+    edge = [487, 481, 475, 7242, 7236, 7230]
+    pad = [488, 482, 476, 7243, 7237, 7231]
+    gap = xyz[upper, 2] - np.maximum(xyz[inner, 2], xyz[edge, 2])
+    seal = np.clip(gap + .0008, 0., .00145)
+    xyz[inner, 2] += seal
+    xyz[edge, 2] += .84 * seal
+    xyz[pad, 2] += .36 * seal
+    # Finish the seam at the corners where it turns back into the mouth.
+    corners = [437, 444, 7197, 7204]
+    above = [420, 433, 7180, 7193]
+    lift = np.clip(xyz[above, 2] - xyz[corners, 2] + .00084, 0, .00255)
+    xyz[corners, 2] += .66 * lift
+    xyz[[438, 443, 7198, 7203], 2] += .51 * lift
+    xyz[above, 2] -= .48 * lift
+    xyz[[418, 436, 7178, 7196], 2] -= .26 * lift
+    xyz[[3732, 10400], 2] -= .23 * lift[1::2]
+    xyz[[429, 7189], 2] += .09 * lift[1::2]
+    xyz[[3706, 10374], 2] += .29 * lift[1::2]
+    xyz[[3707, 10375], 2] += .32 * lift[1::2]
 
 
 def body_mesh(services, spec):
@@ -264,16 +298,15 @@ def body_mesh(services, spec):
         # Relax the upper eyelid only on a wide-open eye. Keep the corners
         # fixed and move neither the eyeball nor the gaze pivot.
         opening = xyz[6785, 2] - xyz[6828, 2]
-        drop = np.clip((opening - .008) * .5, 0, .0011)
+        drop = np.clip((opening - .0077) * .61, 0, .00165)
         distance = offset[:13380] - (0, -.002, .0055)
         lid = np.exp(-np.sum((distance / [.011, .008, .005]) ** 2, axis=1))
         xyz[:13380, 2] -= lid * drop
-        # Close the sliver of daylight at the inner lip rims while keeping
-        # the Cupid's bow and the jaw in the original fitted positions.
-        middle = (xyz[474] + xyz[493]) * .5
-        delta = xyz[:13380] - middle
-        zone = np.exp(-np.sum((delta / [.018, .005, .003]) ** 2, axis=1))
-        xyz[:13380, 2] -= .00055 * np.tanh(delta[:, 2] / .0005) * zone
+        # Carry the lid forward over the corneal dome. Recess the fold just
+        # above it, while leaving the lash roots and inner corner on the rim.
+        fold = np.exp(-np.sum(((distance - (0, 0, .0018)) / (.012, .007, .0016)) ** 2, axis=1))
+        xyz[:13380, 1] += (.00065 * fold - .00055 * lid) * strength
+        _resting_lips(xyz)
         mesh.vertices.foreach_set("co", xyz.ravel())
         mesh.update()
     return body

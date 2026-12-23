@@ -200,6 +200,8 @@ agent 用 `render_preview` 查看场景。它从一台临时正交相机渲染�
 
 每次调用把结果保存在 `dataRoot` 下的 `script-runs/<time>-<6 位十六进制数字>/` 中：`summary.json` 是该调用的报告；每次运行各有一个文件夹 `<n>` 或 `<n>-<name>`，其中 `output.log` 合并保存该运行的标准输出与标准错误（最多 `scriptLogBytes`），`files/` 用于存放运行写出的文件，运行从环境变量 `WASD_OUTPUT_DIR` 得到它的路径。每次运行还有一个 `blender-user` 文件夹作为其 `BLENDER_USER_RESOURCES`，以及一个 `tmp` 文件夹作为其 `TMPDIR`、`TEMP` 与 `TMP`，存放 Blender 和 Python 的 `tempfile` 的临时文件；两者都在运行结束时删除，运行被停止时也是如此，当时无法删除的文件夹随调用的文件夹一并删除。结果说明每次运行的结束方式（`finished`、`failed`、`timed-out` 或 `not-started`），以及它的退出码或信号、最后一行输出和最多 5 个文件；单次运行时列出最多 50 个文件，并引用其输出的最后 6,000 个字符。没有任何运行完成时，结果为错误结果。
 
+`game-mcp/make-human` 处理程序通过此队列为 `game_create_human` 运行 [MakeHuman 脚本](py/wasd_make_human.py)。它保留当前 Blender 场景，核对导出报告，写入已绑定骨骼的 GLB 而不会覆盖已有文件。`cinematic` 请求采用 MakeHuman 的 `hero` 规格。
+
 <a id="model-builds"></a>
 ### 模型构建
 

@@ -4,7 +4,8 @@
  * `game-mcp/tool-result` event, which reports each finished call of those tools; the `game-mcp/project-created`
  * event, which reports each game project that `create_game_project` created; the `game-mcp/activity` waterfall, which
  * collects the work of the game tools that stopping the Host would interrupt; and the `game-mcp/project-engine` question,
- * which engine the user picked for a game project.
+ * which engine the user picked for a game project. The two human creation requests let a single tool use the loaded
+ * engine and Blender plugins in a Session or through MCP.
  * @module @deepseek-ai/dsh-game-mcp/src/provider
  */
 import type {} from '@deepseek-ai/cordis'
@@ -270,8 +271,74 @@ export interface GameActivity {
   readonly lastBusyAt?: number
 }
 
+/** The parameters shared by a Creator character and a rigged MakeHuman export. */
+export interface HumanSpec {
+  /** Portable asset name, unique in the project. */
+  readonly name: string
+  /** Defaults for appearance and wardrobe. */
+  readonly preset: 'lead' | 'runner' | 'detective' | 'mechanic' | 'mentor' | 'director'
+  /** Target assembly or export budget. */
+  readonly quality: 'hero' | 'game' | 'crowd' | 'cinematic'
+  /** Reproducible choice of face. */
+  readonly seed: number
+  /** Override the preset's body. */
+  readonly gender?: 'male' | 'female'
+  /** Apparent age in years. */
+  readonly age?: number
+  /** Iris color. */
+  readonly eyes?: string
+  /** Hair color. */
+  readonly hair_color?: string
+  /** Wardrobe style. */
+  readonly outfit?: string
+  /** Exact Creator preset name, when requested. */
+  readonly metahuman_preset?: string
+}
+
+/** A finished rigged GLB and the credits that must travel with it. */
+export interface MakeHumanResult {
+  /** Absolute file written by Blender. */
+  readonly path: string
+  /** Bones in the armature. */
+  readonly bones: number
+  /** Facial expression shapes. */
+  readonly expressions: number
+  /** Triangles in all meshes. */
+  readonly triangles: number
+  /** Export size. */
+  readonly bytes: number
+  /** Attribution for assets that require it. */
+  readonly credit?: string
+}
+
+/** Editor asset paths on success. Failures that must stop even automatic selection set fallback to false. */
+export type UnrealHumanResult =
+  | { readonly ok: true; readonly character: string; readonly blueprint: string; readonly note?: string; readonly preset?: string }
+  | { readonly ok: true; readonly mesh: string }
+  | { readonly ok: false; readonly reason: string; readonly fallback?: boolean }
+
 declare module '@deepseek-ai/cordis' {
   interface Events {
+    /**
+     * Build a rigged MakeHuman model through the host's Blender worker.
+     * @mode serial
+     * @param path - absolute destination GLB in the project.
+     * @param engine - import target.
+     * @param spec - the requested character.
+     * @param exec - the original tool call, including its cancellation and Session.
+     * @returns the exported file and rig details, absent without a Blender provider.
+     */
+    'game-mcp/make-human'(path: string, engine: 'godot' | 'unreal', spec: HumanSpec, exec: ToolRunContext): Promise<MakeHumanResult | undefined>
+    /**
+     * Create and assemble a MetaHuman or import a rigged GLB through the project's Unreal editor.
+     * @mode serial
+     * @param projectDir - absolute Unreal project directory.
+     * @param spec - the requested character.
+     * @param glb - absolute path for import, absent for MetaHuman Creator.
+     * @param signal - cancels the editor operation.
+     * @returns the created assets or reason, absent without an Unreal provider.
+     */
+    'game-mcp/unreal-human'(projectDir: string, spec: HumanSpec, glb: string | undefined, signal: AbortSignal): Promise<UnrealHumanResult | undefined>
     /**
      * Collect the work of the game tools that stopping the Host would interrupt, as the Desktop app's automatic
      * update restart reads it through `ctx.gameMcp.activity()` before it restarts the app: each listener puts its own

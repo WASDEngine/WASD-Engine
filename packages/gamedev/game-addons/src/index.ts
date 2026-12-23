@@ -1,7 +1,8 @@
 /**
  * Game add-ons: a curated catalog of Godot add-ons and Blender add-ons, WASD Engine's own and third-party ones, each
  * pinned to an archive and a SHA-256 or shipped in the catalog, and verified with WASD Engine's Godot and Blender,
- * offered to the agent through one `game_addons` tool. The `game-addons` system prompt section lists every add-on that
+ * offered through `game_addons`. The companion `game_create_human` tool routes characters to MetaHuman Creator or to
+ * the catalog's MakeHuman add-on. The `game-addons` system prompt section lists every add-on that
  * agents may use under its category with a few words on its use, and the agent installs one when it decides that the
  * game needs it, without asking the user. Installing one unpacks it into the game project (Godot) or the shared Blender
  * add-on store, records it in the project's `.wasdengine/addons.json`, and makes its usage guide a skill of the
@@ -37,6 +38,7 @@ import { loadCatalog, loadGuides } from './catalog.ts'
 import { nodeDownloadHost } from './download.ts'
 import { GameAddonError } from './errors.ts'
 import { GameAddonManager, type ImportReport } from './manager.ts'
+import { humanTool } from './human.ts'
 import { gameAddonMcpProvider } from './mcp.ts'
 import { addonProject } from './project.ts'
 import { PROMPT_SECTION, sessionPrompt } from './prompt.ts'
@@ -117,7 +119,7 @@ declare module '@deepseek-ai/cordis' {
 }
 
 /**
- * Owner of the add-on catalog, the `game_addons` tool, the `game-addons` system prompt section, the add-on guides'
+ * Owner of the add-on catalog, the `game_addons` and `game_create_human` tools, the `game-addons` system prompt section, the add-on guides'
  * skill provider, the user's add-on switches, and the `gameAddons` Remote.
  */
 export default class GameAddons extends TypertRemoteService {
@@ -199,6 +201,7 @@ export default class GameAddons extends TypertRemoteService {
       project: async (requested, exec) => await addonProject(await this.base(requested, exec), requested, exec.signal),
     }
     ctx.tools.register(gameAddonToolDefinition(host, SESSION_WORDING))
+    ctx.tools.register(humanTool(ctx, host, false))
     // The Godot games section's slot. The text changes only with the shipped catalog and the user's switches, so it
     // stays in the cached prefix between switch changes.
     ctx.systemPrompt.section({ name: PROMPT_SECTION, order: ctx.systemPrompt.getSectionOrder('TOOL_COMPUTER_USE'), text: () => sessionPrompt(this.manager.allowedEntries()), interpolate: false })
@@ -234,7 +237,7 @@ export default class GameAddons extends TypertRemoteService {
           return await addonProject(requested, requested, exec.signal)
         },
       }
-      inner.effect(() => inner.gameMcp.provide(gameAddonMcpProvider(mcpHost)), 'game-addons: game MCP tools')
+      inner.effect(() => inner.gameMcp.provide(gameAddonMcpProvider(mcpHost, inner)), 'game-addons: game MCP tools')
     })
   }
 

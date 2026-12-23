@@ -3,7 +3,8 @@
  * that ships inside Blender, runs an add-on's setup script with its asset folder, names what it enabled, enables them
  * and runs the setup again after `new_scene` or executed code loaded factory settings, keeps Blender's user resources in
  * the folder the Host names, and explains an add-on it cannot enable, such as one that the user turned off in the
- * Add-ons dialog. Runs with uv's cached bpy 5.3.1 and skips without it.
+ * Add-ons dialog. Runs with uv's cached bpy 5.3.1 and skips without it. Set WASD_ADDON_STORE to a prepared
+ * store with MPFB and its assets to exercise a complete MakeHuman export.
  */
 import { spawnSync } from 'node:child_process'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
@@ -13,9 +14,10 @@ import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { JsonLineWorker } from '@deepseek-ai/dsh-app-mcp'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
-import { ADDON_STORE_VARIABLE, childEnvironment, findUv, nodeBlenderSetupHost } from '../src/environment.ts'
+import { ADDON_STORE_VARIABLE, SCRIPT_VARIABLE, childEnvironment, findUv, nodeBlenderSetupHost } from '../src/environment.ts'
 
 const WORKER = fileURLToPath(new URL('../py/wasd_blender_worker.py', import.meta.url))
+const HUMAN = fileURLToPath(new URL('../py/wasd_make_human.py', import.meta.url))
 const uv = await findUv({ uvPath: '' }, nodeBlenderSetupHost(64 * 1024))
 const uvRun = (uvPath: string): string[] => [uvPath, 'run', '--offline', '--python', '3.13', '--no-project', '--with', 'bpy==5.3.1', 'python', '-I']
 const bpyCached = uv !== undefined && spawnSync(uv, [...uvRun(uv).slice(1), '-c', 'import bpy'], { stdio: 'ignore', timeout: 300_000 }).status === 0
@@ -72,6 +74,45 @@ describe.skipIf(!bpyCached)('wasd_addons in the Blender worker', () => {
   })
   afterAll(async () => { await rm(root, { recursive: true, force: true }) })
 
+  async function makeHuman(addons: string, path: string) {
+    const user = await mkdtemp(join(root, 'human-user-'))
+    const options = JSON.stringify({ preset: 'mechanic', engine: 'unreal', quality: 'game', seed: 17 })
+    const [command = '', ...args] = uvRun(uv!)
+    return spawnSync(command, [...args, '-B', WORKER, '--', path, options], {
+      cwd: root, encoding: 'utf8', timeout: 120_000, windowsHide: true,
+      env: { ...childEnvironment(process.env), [ADDON_STORE_VARIABLE]: addons, [SCRIPT_VARIABLE]: HUMAN, BLENDER_USER_RESOURCES: user },
+    })
+  }
+
+  it('refuses a disabled MakeHuman in script mode', async () => {
+    const blocked = await mkdtemp(join(root, 'blocked-'))
+    const mpfb = { module: 'mpfb', kind: 'extension', allowed: false, message: 'MakeHuman is off.' }
+    await writeFile(join(blocked, 'catalog.json'), JSON.stringify({ format: 1, addons: { mpfb } }))
+    const run = await makeHuman(blocked, join(blocked, 'Sam.glb'))
+    expect(run.status).toBe(1)
+    expect(run.stderr).toContain('MakeHuman is off.')
+    await expect(readFile(join(blocked, 'Sam.glb'))).rejects.toMatchObject({ code: 'ENOENT' })
+  }, 180_000)
+
+  it.skipIf(!process.env[ADDON_STORE_VARIABLE])('exports one MakeHuman rig with facial animation and credits', async () => {
+    const path = join(root, 'Sam.glb')
+    const run = await makeHuman(process.env[ADDON_STORE_VARIABLE]!, path)
+    expect(run.status, run.stderr).toBe(0)
+    const glb = await readFile(path)
+    expect(glb.toString('ascii', 0, 4)).toBe('glTF')
+    const scene = JSON.parse(glb.toString('utf8', 20, 20 + glb.readUInt32LE(12))) as {
+      skins: { joints: number[] }[]
+      meshes: { name: string; extras: { targetNames: string[] } }[]
+    }
+    expect(scene.skins).toHaveLength(1)
+    expect(scene.meshes.map(mesh => mesh.name)).toEqual(['Sam'])
+    expect(scene.meshes[0]!.extras.targetNames).toContain('blink_l')
+    const report = JSON.parse(await readFile(join(root, 'report.json'), 'utf8')) as { expressions: number; credit: string }
+    expect(report).toMatchObject({ path, bytes: glb.length, bones: scene.skins[0]!.joints.length })
+    expect(report.expressions).toBeGreaterThan(0)
+    expect(report.credit).toContain('CC BY')
+  }, 180_000)
+
   it('enables store extensions and core add-ons by id, and again after factory settings', async () => {
     const userResources = join(root, 'blender-user')
     await mkdir(userResources, { recursive: true })
@@ -119,7 +160,7 @@ describe.skipIf(!bpyCached)('wasd_addons in the Blender worker', () => {
     const worker = await JsonLineWorker.start({
       argv: [...uvRun(uv as string), WORKER],
       cwd: root,
-      env: childEnvironment(process.env),
+      env: { ...childEnvironment(process.env), [ADDON_STORE_VARIABLE]: '' },
       readyTimeoutMs: 120_000,
       logTailBytes: 64 * 1024,
     })

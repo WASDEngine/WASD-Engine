@@ -30,7 +30,7 @@ import {
   type WasdenginePromotionCardInjected,
 } from '../src/client/wasdengine-promotion-card.tsx'
 import {
-  PROMOTION_CARD_ID, PROMOTION_CARD_ORDER, RECHARGE_CARD_ORDER, wasdengineSidebarPromotionCard,
+  GAME_SERVERS_ROW_ORDER, PROMOTION_CARD_ID, PROMOTION_CARD_ORDER, wasdengineSidebarPromotionCard,
 } from '../src/client/wasdengine-sidebar-usage.ts'
 
 beforeEach(() => {
@@ -250,7 +250,7 @@ describe('WASD Engine promotion card at the sidebar foot', () => {
     expect(registration!.options).toMatchObject({
       name: 'sidebar.footer.action', id: PROMOTION_CARD_ID, order: PROMOTION_CARD_ORDER, locale: 'settings.account',
     })
-    expect([PROMOTION_CARD_ID, PROMOTION_CARD_ORDER > 0, PROMOTION_CARD_ORDER < RECHARGE_CARD_ORDER])
+    expect([PROMOTION_CARD_ID, PROMOTION_CARD_ORDER > 0, PROMOTION_CARD_ORDER < GAME_SERVERS_ROW_ORDER])
       .toEqual(['wasdengine-promotion', true, true])
     expect(registration!.component).toBe(WasdenginePromotionCard)
     expect((registration!.options.inject as () => unknown)()).toBe(face)
@@ -266,16 +266,20 @@ assembled('shows the card above the account\'s other entries, opens the reset\'s
   const c = await start()
   const { getBalance, resetUsage } = c.mock.remote.account
   const { refreshesAt: _refreshesAt, ...left } = pro(resets([christmas], { expiresOn: '2027-01-31' }))
-  getBalance.mockResolvedValue(ok(ready({
-    ...left, plan: 'free', proOffer: { url: 'https://wasdengine.example/upgrade?plan=pro_offer', monthlyCents: 1000, kind: 'full-price' },
-  })))
+  getBalance.mockResolvedValue(ok({
+    ...ready({
+      ...left, plan: 'free', proOffer: { url: 'https://wasdengine.example/upgrade?plan=pro_offer', monthlyCents: 1000, kind: 'full-price' },
+    }),
+    gameServers: { plan: 'free', total: 1, unused: 1, servers: [{ size: 'Small', covered: 'granted', state: 'unused', count: 1 }] },
+  }))
   c.mock.streams.push('account/watch', { type: 'snapshot', state: stored })
   const card = await screen.findByRole('group', { name: 'Merry Christmas!' })
   const entry = card.closest('[data-slot-item]')
   expect(entry?.parentElement?.getAttribute('data-slot')).toBe('sidebar.footer.action')
+  const servers = screen.getByRole('link', { name: /^Game servers: 1 unused/u }).closest('[data-slot-item]')
   const offer = screen.getByRole('link', { name: 'Upgrade to Pro' }).closest('[data-slot-item]')
   const usage = screen.getByRole('link', { name: 'AI usage left: 28% · Free credits don\'t refresh' }).closest<HTMLElement>('[data-slot-item]')!
-  expect([...entry?.parentElement?.children ?? []].filter(item => item.childElementCount > 0)).toEqual([entry, offer, usage])
+  expect([...entry?.parentElement?.children ?? []].filter(item => item.childElementCount > 0)).toEqual([entry, servers, offer, usage])
   // The card offers the account's only reset, so the row does not.
   expect(within(usage).queryByRole('button', { name: 'Use reset' })).toBeNull()
 

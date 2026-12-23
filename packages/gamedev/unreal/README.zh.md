@@ -54,6 +54,7 @@ fork 的 patch 文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasde
 | `startTimeoutMs` | `1200000` | 游戏或编辑器启动的期限，20 分钟，因为项目第一次启动时要编译着色器 |
 | `stopGraceMs` | `3000` | 从请求进程结束到强制结束之间的宽限时间；忽略请求的进程会用去两倍的时间，而这必须在应用关闭时等待的几秒之内 |
 | `callTimeoutMs` | `600000` | 编辑器工具单次调用的期限；超过后编辑器会被结束 |
+| `humanTimeoutMs` | `2700000` | 单次 MetaHuman Creator 操作的时限，包括云端处理和组装 |
 | `editorIdleMs` | `600000` | 没有使用的无窗口编辑器保留多久 |
 | `maxEditors` | `2` | 同时运行的无窗口编辑器的最大数量；每个占用数 GB 内存 |
 | `buildTimeoutMs` | `3600000` | 编译 WASD Engine 的插件或项目 C++ 代码的期限，以及解压 WASD Engine 构建版本的一个归档或读取其可用空间的期限 |
@@ -75,6 +76,10 @@ Unreal 在搭载 Apple 芯片且运行 macOS 14 或更高版本的 Mac，以及�
 - **[Visual Studio](https://visualstudio.microsoft.com/downloads/) 2026，或 17.14 及更高版本的 2022**：在 Windows 上安装，并带有工作负载“Desktop development with C++”“Game development with C++”和“.NET desktop development”。Visual Studio 2026 还需要单个组件“MSVC Build Tools v14.50 for x64/x86”：它的工作负载附带的是最新的编译器，而 Unreal Engine 5.9 面向 14.50，并拒绝 14.51。免费的 Community 版就够用。插件查找带有 C++ 编译器的 Visual Studio；缺少其他部分的构建会失败，并写明需要添加什么。
 
 用户选择 Unreal 后，插件每隔 `checkIntervalMs` 查找这两样东西，随后为该引擎的构建把自己的插件编译到 `<dataRoot>/plugin/<build>-<hash>/`，在 Apple M5 Max 上约 20 秒；如果 Xcode 缺少 Apple 的 Metal 编译器，会先下载它。Unreal Engine 或 WASD Engine 的插件更新后会重新编译。每次编译会先删除该文件夹旁边一天内没有任何 Host 使用过的内容，例如为早先的引擎编译的插件；每次运行都会把所用的插件标记为已使用，因此另一个 Host 正在运行的插件会保留，它仍在其中编译的文件夹也会保留。除了 Unreal 自己的工具写入的文件之外，引擎的文件夹没有任何改变，项目中也没有任何内容引用 WASD Engine。
+
+使用 `game_create_human` 时，请为 Unreal 5.9 安装 MetaHuman Creator Core Data，并登录有权使用 [Creator 服务](https://dev.epicgames.com/documentation/metahuman/metahuman-creator-python-scripting-in-unreal-engine)的 Epic 账户。工具以无人值守模式运行已安装的 Creator 插件，选择预设、适配服装、向 Epic 请求纹理与骨骼绑定，在验证组装后的蓝图后才为项目启用 Creator。它返回 `/Game/MetaHumans/<name>` 中的可编辑角色和蓝图。年龄与服装按可用纹理及服装颜色近似匹配。`hero` 使用 Optimized High，`game` 使用 Medium，`crowd` 使用 Low 和纯关节绑定，`cinematic` 使用 Cinematic 管线。
+
+当 Creator 不可用时，自动模式使用本地 MakeHuman GLB。导入器检查 `/Game/People/<name>` 中是否只保存了一个骨骼网格体，并检查非群演角色的面部变形目标。工具会说明回退原因。取消、目标已存在或组装结果不确定时，工具会停止自动替换。重试前请先检查部分保存的资产。
 
 <a id="own-build"></a>
 
@@ -245,11 +250,11 @@ provider `unreal` 通过 [WASD Engine 的 MCP 服务器](../game-mcp/README.zh.m
 The unreal_* tools make, edit, run, and test Unreal Engine 5.9 games: a folder with a .uproject file. Everything runs on the user's computer without a window, and the game plays in the Game tab, where the user watches and plays it.
 1. Start a new game with unreal_project: pick the template closest to it. Its level, character, camera, and input work at once, so change them instead of making your own.
 2. Change levels, actors, Blueprints, materials, and UI with the editor: unreal_edit runs its own tools, which unreal_tools finds, and unreal_python runs Python with the unreal module, for loops and for what the tools lack. Both save what they changed. They change a project of an older Unreal Engine only with convert true, once the user agreed to convert it. Never write .uasset or .umap files yourself: they are binary. Edit Config/*.ini and C++ files as text; the editor starts again with them by itself.
-3. Bring in models, textures, and sounds you made or downloaded as .glb, .png, and .wav files, with unreal_python, whose code parameter shows how.
+3. For humans call game_create_human with a name and project. It rigs a MetaHuman by default or imports a MakeHuman fallback. Use the returned Blueprint or mesh. Bring in other models, textures, and sounds you made or downloaded as .glb, .png, and .wav files, with unreal_python, whose code parameter shows how.
 4. Write the game's logic in Blueprints through unreal_edit. C++ needs an Unreal Engine that the user installed from Epic Games, with Xcode or Visual Studio, and unreal_project refuses cpp true without one: in a project made with cpp true, put classes under Source, and the next run or edit compiles them and reports the compiler's errors.
 5. Test with unreal_play: it restarts the game when files changed, then plays your steps with keys, mouse, and code, and shows the shots. Test a whole feature per call and fix every error it reports. unreal_run only starts the game.
 Unreal measures in centimeters, with Z up and X forward; rotations are roll, pitch, yaw in degrees. The first start of a project takes minutes while shaders compile; later ones take seconds.
-Unreal games cannot yet be shared or released on WASD Engine, use its add-ons or multiplayer servers, or be recorded: unreal_package makes an app on a Mac and a folder with an .exe on Windows.
+Unreal games cannot yet be shared or released on WASD Engine, use its Godot add-ons or multiplayer servers, or be recorded: unreal_package makes an app on a Mac and a folder with an .exe on Windows.
 ```
 
 #### Token 影响
@@ -302,7 +307,7 @@ Unreal games cannot yet be shared or released on WASD Engine, use its add-ons or
 - **Windows 防火墙可能就 Unreal 询问**：Unreal 会启动 `zenserver`，即电脑上所有 Unreal 程序共用的缓存，Windows 可能会询问用户是否允许网络上的其他电脑访问它。对运行游戏和编辑器并监听 Unreal Trace 的 `UnrealEditor-Cmd.exe`，它也可能这样询问。无论如何回答，游戏和编辑器都能工作，因为它们在同一台电脑上访问该缓存。
 - **一个版本**：本插件使用 Unreal Engine 5.9。其他版本需要 `engineVersion` 和能与之编译的 C++ 部分；toolset registry 和 `-AgentMode` 是 5.9 新增的。
 - **转换项目后不能还原**：`convert: true` 只更改项目文件中的版本。资产会在调用更改并保存它们时逐个跟进：Unreal Engine 5.9 仍按原样打开其余资产，而旧版本的引擎无法打开任何已保存的资产。只有转换之前的项目副本，或其历史记录中更早的版本，仍能在旧版本中使用。对于没有指明版本的项目，WASD Engine 无法得知调用是否会转换它的资产，因此不会询问。
-- **不能使用 WASD Engine 的服务**：Unreal 游戏不能发布到探索页或分享，不能导出为 Web 或手机版本，不能使用 WASD Engine 的附加组件或多人游戏服务器，也不能为开发日志或预览录制。
+- **不能使用 WASD Engine 的服务**：Unreal 游戏不能发布到探索页或分享，不能导出为 Web 或手机版本，不能使用 WASD Engine 的 Godot 扩展或多人游戏服务器，也不能为开发日志或预览录制。
 - **不能测量性能或声音**：`unreal_play` 可以运行 `stat` 控制台命令，但没有工具像 `godot_performance` 和 `godot_audio` 那样分析游戏或捕获它的声音。
 - **Mac 上的崩溃不指明项目的函数**：在崩溃的调用栈中，Mac 版 Unreal 为项目自身 C++ 代码的每个函数只打印一个空行，因此 agent 只能看到原因和引擎的函数。未通过的检查（`ensure`）的调用栈则两者都有。
 - **打包的游戏只在制作它的系统上运行，且没有签名**：Mac 制作面向 Mac 的应用，Windows 电脑制作面向 Windows 的游戏；用开发者证书签名，以及在 Mac 上公证，由用户完成。
@@ -319,6 +324,8 @@ Unreal games cannot yet be shared or released on WASD Engine, use its add-ons or
 
 <details>
 <summary>面向维护者的工作背景——点击展开</summary>
+
+将 `WASD_UNREAL_HUMAN_GLB` 设为 MakeHuman 为 Unreal 导出的 game 或 hero GLB 路径，可测试导入器。独立的 Creator 测试只在设置了 `WASD_UNREAL_TEST_CREATOR=1` 时运行。它会向 Epic 请求绑定与纹理，需要 Core Data 和已登录的账户。离线测试会模拟这些服务。
 
 CI 的任何 runner 都没有 Unreal Engine，因此 spec 使用一个扮演它的程序 `tests/fixtures/fake-unreal.mjs`，CI 和桌面应用的打包都不编译 C++ 部分。修改 `plugin/` 后，请在真实的引擎上运行这些工具；第二个文件夹为下一次运行保留编译好的插件和着色器，用户自己的着色器缓存保持不变：
 

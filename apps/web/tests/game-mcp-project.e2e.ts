@@ -93,6 +93,7 @@ it('creates a game project for a connected agent, which the window lists as a ga
   const textOf = (called: Awaited<ReturnType<Client['callTool']>>): string =>
     (called.content as { type: string; text?: string }[]).flatMap(block => block.type === 'text' ? [block.text ?? ''] : []).join('\n')
   const addons = textOf(await client.callTool({ name: 'search_game_tools', arguments: { plugin: 'game' } }))
+  expect(addons).toContain('game_create_human')
   expect(addons).toContain('read it with action guide and its name as id:\n- game-look: Make a 3D Godot game look finished')
   expect(textOf(await client.callTool({ name: 'game_addons', arguments: { action: 'guide', id: 'game-look' } }))).toContain('# The look of a 3D game')
   const mpfb = textOf(await client.callTool({ name: 'game_addons', arguments: { action: 'guide', id: 'mpfb' } }))

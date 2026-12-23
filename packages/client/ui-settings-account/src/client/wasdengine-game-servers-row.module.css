@@ -1,0 +1,146 @@
+/* WASD Engine's game servers row at the sidebar foot (fork-owned; wasdengine/FORK.md lists the fork changes). It has the
+   AI usage row's geometry (wasdengine-usage-row.module.css), so its picture and words line up with that row's and the
+   account row's: two lines 44px tall in the wide column, and the 36x36 box of the other rail controls in the rail. Its
+   picture is a disc in the brand mark's purple, as that row's is, around two rack units. The hover card's text takes the
+   sizes and colors of the sidebar's other hover cards. The sidebar root defines the --dsh-sidebar-* properties. */
+.link {
+  --servers-fill: light-dark(#8e63ff, #a585ff);
+  /* The account row's avatar starts 8px into the foot: its 2px margin and 6px padding. */
+  --servers-visual-inset: 8px;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  margin: 0;
+  padding: 5px calc(var(--servers-visual-inset) - var(--dsh-sidebar-paint-inset));
+  box-sizing: border-box;
+  border-inline: var(--dsh-sidebar-paint-inset) solid transparent;
+  border-radius: var(--dsw-radius-md);
+  background: transparent;
+  background-clip: padding-box;
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .link:hover {
+    background-color: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+
+.link:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
+.link[data-collapsed='true'] {
+  width: 36px;
+  height: 36px;
+  min-height: 0;
+  justify-content: center;
+  gap: 0;
+  padding: 0;
+  border-inline: 0;
+  background-clip: border-box;
+}
+
+.visual {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  corner-shape: round;
+  background: color-mix(in srgb, var(--servers-fill) 16%, transparent);
+  color: var(--servers-fill);
+}
+
+.visual > svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.3px;
+  stroke-linecap: round;
+}
+
+.text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.label,
+.summary {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.value {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.summary {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.title,
+.name {
+  color: var(--dsw-alias-hovercard-label-primary);
+  overflow-wrap: anywhere;
+}
+
+.title {
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.about {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--dsw-alias-hovercard-label-secondary);
+  overflow-wrap: anywhere;
+}
+
+.servers {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.server {
+  display: flex;
+  flex-direction: column;
+}
+
+.name {
+  font-size: 12px;
+  line-height: 18px;
+}

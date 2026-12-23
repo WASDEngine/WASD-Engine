@@ -1,17 +1,29 @@
 /**
  * The approval prompts of the multiplayer tools in WASD Engine's languages, which the Session's approval prompt shows
  * before a server purchase, a size change, a deletion, or a restore; `en` is also the audit text. A purchase or a
- * change still needs the user's confirmation on the site afterwards; the prompt says so, with the price, or that the
- * server is free while one of the free servers of its size that WASD Engine gave the account is left when the user
- * confirms, which only the site decides then. For a free server, a change to a size without a free one left is a new
- * purchase at that size's price, and a deletion leaves the bill as it is.
+ * change still needs the user's confirmation on the site afterwards; the prompt says so, with the price, or that a
+ * server of the account's covers it while one is left when the user confirms, which only the site decides then: one that
+ * WASD Engine gave it or the one its plan includes, which are free, or an unused one it pays for already, so that
+ * nothing more is charged. For a free server, a change to a size that none is left for is a new purchase at that size's
+ * price, and a deletion leaves the bill as it is.
  * @module @deepseek-ai/dsh-wasd-plugins/src/multiplayer-prompts
  */
+
+import type { ServerCover } from './multiplayer-parts.ts'
 
 /** One prompt in WASD Engine's languages; `en` is the audit text. */
 export interface LocalizedPrompt {
   readonly en: string
   readonly [locale: string]: string
+}
+
+/**
+ * A size's name with its English article, such as `a Small` or `an XL`.
+ * @param size - the size's name.
+ * @returns the article and the name.
+ */
+export function aSize(size: string): string {
+  return `${size.startsWith('XL') ? 'an' : 'a'} ${size}`
 }
 
 /** WASD Engine's languages. */
@@ -23,7 +35,7 @@ export interface PromptSize {
   readonly name: string
   /** The monthly price, such as `$5`; undefined when the site no longer lists the size. */
   readonly price: string | undefined
-  /** Whether the server is free at this size: one of the free servers WASD Engine gave the account covers it, or one is left for it. */
+  /** Whether the server is free at this size: one of the account's free servers covers it, or one is left for it. */
   readonly free: boolean
 }
 
@@ -56,7 +68,7 @@ export function sizeLabels(size: PromptSize): Readonly<Record<PromptLocale, stri
 export function createPrompt(size: string, price: string, game: string, site: string): LocalizedPrompt {
   const quoted = JSON.stringify(game)
   return {
-    en: `Create a ${size} game server for ${quoted} at ${price} a month? WASD Engine then opens a page on ${site} where you confirm and pay; nothing is charged before that.`,
+    en: `Create ${aSize(size)} game server for ${quoted} at ${price} a month? WASD Engine then opens a page on ${site} where you confirm and pay; nothing is charged before that.`,
     zh: `要为 ${quoted} 创建一台 ${size} 游戏服务器，每月 ${price} 吗？随后 WASD Engine 会打开 ${site} 上的页面，你在那里确认并付款；在此之前不会扣费。`,
     ja: `${quoted} の ${size} ゲームサーバーを月額 ${price} で作成しますか？このあと WASD Engine が ${site} のページを開き、そこで確認して支払います。それまで料金はかかりません。`,
     es: `¿Crear un servidor de juego ${size} para ${quoted} por ${price} al mes? Después, WASD Engine abre una página en ${site} donde confirmas y pagas; no se cobra nada antes.`,
@@ -68,15 +80,50 @@ export function createPrompt(size: string, price: string, game: string, site: st
 }
 
 /**
- * The prompt before a new server of a size with one of the account's free servers left. It is free while one is left
- * when the user confirms on the site, which shows the price instead once none is.
+ * The prompt before a new server of a size of which the account pays for a server that no game uses. Nothing more is
+ * charged while one is still unused when the user confirms on the site, which shows the price instead once none is.
  * @param size - the size's name, such as `Small`.
  * @param game - the game's title.
  * @param site - the site's host, such as `app.wasdengine.com`.
  * @returns the prompt.
  */
-export function createFreePrompt(size: string, game: string, site: string): LocalizedPrompt {
+export function createPaidPrompt(size: string, game: string, site: string): LocalizedPrompt {
   const quoted = JSON.stringify(game)
+  return {
+    en: `Create ${aSize(size)} game server for ${quoted}? Your account already pays for an unused ${size} server, so nothing more is charged while one is still unused when you confirm. WASD Engine then opens a page on ${site} where you confirm; if none is by then, the page shows the price instead.`,
+    zh: `要为 ${quoted} 创建一台 ${size} 游戏服务器吗？你的账号已在为一台未使用的 ${size} 服务器付费，只要你确认时仍有一台未使用，就不会再收费。随后 WASD Engine 会打开 ${site} 上的页面，由你确认；如果到那时已没有未使用的，页面会改为显示价格。`,
+    ja: `${quoted} の ${size} ゲームサーバーを作成しますか？このアカウントは未使用の ${size} サーバーの料金をすでに支払っており、確認する時点で 1 台でも未使用のままであれば追加料金はかかりません。このあと WASD Engine が ${site} のページを開き、そこで確認します。その時点で未使用のものがなければ、ページには代わりに料金が表示されます。`,
+    es: `¿Crear un servidor de juego ${size} para ${quoted}? Tu cuenta ya paga un servidor ${size} sin usar, así que no se cobra nada más mientras quede uno sin usar cuando confirmes. Después, WASD Engine abre una página en ${site} donde confirmas; si para entonces no queda ninguno, la página muestra el precio.`,
+    fr: `Créer un serveur de jeu ${size} pour ${quoted} ? Votre compte paie déjà un serveur ${size} inutilisé : rien de plus n’est donc facturé tant qu’il en reste un inutilisé quand vous confirmez. WASD Engine ouvre ensuite une page sur ${site} où vous confirmez ; s’il n’en reste plus d’ici là, la page affiche le prix à la place.`,
+    de: `Einen ${size}-Spielserver für ${quoted} erstellen? Dein Konto bezahlt bereits einen ungenutzten ${size}-Server, daher wird nichts zusätzlich berechnet, solange beim Bestätigen noch einer ungenutzt ist. WASD Engine öffnet danach eine Seite auf ${site}, auf der du bestätigst; ist bis dahin keiner mehr ungenutzt, zeigt die Seite stattdessen den Preis.`,
+    ru: `Создать игровой сервер ${size} для ${quoted}? Ваш аккаунт уже оплачивает неиспользуемый сервер ${size}, поэтому дополнительно ничего не спишется, если при подтверждении один из них ещё не используется. Затем WASD Engine откроет страницу на ${site}, где вы подтвердите; если к тому времени таких не останется, страница покажет цену.`,
+    pt: `Criar um servidor de jogo ${size} para ${quoted}? Sua conta já paga por um servidor ${size} sem uso, então nada mais é cobrado enquanto restar um sem uso quando você confirmar. Depois, o WASD Engine abre uma página em ${site} onde você confirma; se não restar nenhum até lá, a página mostra o preço.`,
+  }
+}
+
+/**
+ * The prompt before a new server of a size that one of the account's free servers is left for. It is free while one is
+ * left when the user confirms on the site, which shows the price instead once none is.
+ * @param size - the size's name, such as `Small`.
+ * @param game - the game's title.
+ * @param site - the site's host, such as `app.wasdengine.com`.
+ * @param plan - the name of the account's plan, such as `Pro`, when the free server is the one it includes.
+ * @returns the prompt.
+ */
+export function createFreePrompt(size: string, game: string, site: string, plan?: string): LocalizedPrompt {
+  const quoted = JSON.stringify(game)
+  if (plan !== undefined) {
+    return {
+      en: `Create ${aSize(size)} game server for ${quoted}? Your ${plan} plan includes one, so it is free while no other server uses that one when you confirm. WASD Engine then opens a page on ${site} where you confirm; if another server uses it by then, the page shows the price instead.`,
+      zh: `要为 ${quoted} 创建一台 ${size} 游戏服务器吗？你的 ${plan} 套餐已包含一台，只要你确认时没有其他服务器占用它，就是免费的。随后 WASD Engine 会打开 ${site} 上的页面，由你确认；如果到那时它已被占用，页面会改为显示价格。`,
+      ja: `${quoted} の ${size} ゲームサーバーを作成しますか？${plan} プランにはサーバーが 1 台含まれており、確認する時点でほかのサーバーがそれを使っていなければ無料です。このあと WASD Engine が ${site} のページを開き、そこで確認します。その時点で使われていれば、ページには代わりに料金が表示されます。`,
+      es: `¿Crear un servidor de juego ${size} para ${quoted}? Tu plan ${plan} incluye uno, así que es gratis mientras ningún otro servidor lo use cuando confirmes. Después, WASD Engine abre una página en ${site} donde confirmas; si para entonces otro servidor lo usa, la página muestra el precio.`,
+      fr: `Créer un serveur de jeu ${size} pour ${quoted} ? Votre forfait ${plan} en inclut un : il est donc gratuit tant qu’aucun autre serveur ne l’utilise quand vous confirmez. WASD Engine ouvre ensuite une page sur ${site} où vous confirmez ; si un autre serveur l’utilise d’ici là, la page affiche le prix à la place.`,
+      de: `Einen ${size}-Spielserver für ${quoted} erstellen? Dein ${plan}-Tarif enthält einen Server, daher ist er kostenlos, solange beim Bestätigen kein anderer Server ihn verwendet. WASD Engine öffnet danach eine Seite auf ${site}, auf der du bestätigst; verwendet ihn bis dahin ein anderer Server, zeigt die Seite stattdessen den Preis.`,
+      ru: `Создать игровой сервер ${size} для ${quoted}? В ваш тариф ${plan} входит один сервер, поэтому он бесплатен, если при подтверждении его не занимает другой сервер. Затем WASD Engine откроет страницу на ${site}, где вы подтвердите; если к тому времени он будет занят, страница покажет цену.`,
+      pt: `Criar um servidor de jogo ${size} para ${quoted}? Seu plano ${plan} inclui um, então ele é gratuito enquanto nenhum outro servidor o usar quando você confirmar. Depois, o WASD Engine abre uma página em ${site} onde você confirma; se outro servidor o usar até lá, a página mostra o preço.`,
+    }
+  }
   return {
     en: `Create a free ${size} game server for ${quoted}? WASD Engine gave this account free ${size} servers, and it is free while one of them is left when you confirm. WASD Engine then opens a page on ${site} where you confirm; if none is left by then, the page shows the price instead.`,
     zh: `要为 ${quoted} 创建一台免费的 ${size} 游戏服务器吗？WASD Engine 为此账号提供了免费的 ${size} 服务器，只要你确认时还剩一台，它就是免费的。随后 WASD Engine 会打开 ${site} 上的页面，由你确认；如果到那时一台都不剩，页面会改为显示价格。`,
@@ -95,20 +142,49 @@ function beforeCjk(label: string): string {
 }
 
 /**
- * The prompt before a new size. A new size with one of the account's free servers left is free while one is left when
- * the user confirms; a free server moved to a size without one left is a new purchase at that size's price.
+ * The prompt before a new size. A new size that one of the account's free servers is left for is free while one is left
+ * when the user confirms, and one of which the account pays for an unused server is not charged again; a free server
+ * moved to a size that none is left for is a new purchase at that size's price.
  * @param server - the server's name.
  * @param from - the current size, free when one of the account's free servers covers the server.
- * @param to - the new size with its price, free when one of the account's free servers of the size is left.
+ * @param to - the new size with its price, free when one of the account's free servers is left for it.
  * @param site - the site's host.
+ * @param cover - the server of the account's that is left for the new size, if any.
  * @returns the prompt.
  */
-export function resizePrompt(server: string, from: PromptSize, to: PromptSize & { readonly price: string }, site: string): LocalizedPrompt {
+export function resizePrompt(
+  server: string, from: PromptSize, to: PromptSize & { readonly price: string }, site: string, cover?: ServerCover,
+): LocalizedPrompt {
   const quoted = JSON.stringify(server)
   const f = sizeLabels(from)
   const t = sizeLabels(to)
   const [fz, tz, fj, tj] = [beforeCjk(f.zh), beforeCjk(t.zh), beforeCjk(f.ja), beforeCjk(t.ja)]
-  if (to.free) {
+  if (cover?.kind === 'paid') {
+    return {
+      en: `Change the server ${quoted} from ${f.en} to ${t.en}? Your account already pays for an unused ${to.name} server, and this one takes it, so the new size is not charged again while one is still unused when you confirm. WASD Engine then opens a page on ${site} where you confirm the change; your bill changes only after that.`,
+      zh: `要把服务器 ${quoted} 从 ${fz}改为 ${tz}吗？你的账号已在为一台未使用的 ${to.name} 服务器付费，只要你确认时仍有一台未使用，这台服务器就会使用它，新规格不会再次收费。随后 WASD Engine 会打开 ${site} 上的页面，你在那里确认更改；之后账单才会变化。`,
+      ja: `サーバー ${quoted} を ${fj}から ${tj}に変更しますか？このアカウントは未使用の ${to.name} サーバーの料金をすでに支払っており、確認する時点で 1 台でも未使用のままであればこのサーバーがそれを使うため、新しいサイズの料金が重ねてかかることはありません。このあと WASD Engine が ${site} のページを開き、そこで変更を確認します。請求はそのあとで変わります。`,
+      es: `¿Cambiar el servidor ${quoted} de ${f.es} a ${t.es}? Tu cuenta ya paga un servidor ${to.name} sin usar, y este lo ocupa, así que el nuevo tamaño no se cobra otra vez mientras quede uno sin usar cuando confirmes. Después, WASD Engine abre una página en ${site} donde confirmas el cambio; tu factura cambia solo después.`,
+      fr: `Passer le serveur ${quoted} de ${f.fr} à ${t.fr} ? Votre compte paie déjà un serveur ${to.name} inutilisé, et celui-ci le prend : la nouvelle taille n’est donc pas facturée une seconde fois tant qu’il en reste un inutilisé quand vous confirmez. WASD Engine ouvre ensuite une page sur ${site} où vous confirmez le changement ; votre facture ne change qu’après.`,
+      de: `Den Server ${quoted} von ${f.de} auf ${t.de} ändern? Dein Konto bezahlt bereits einen ungenutzten ${to.name}-Server, und dieser Server übernimmt ihn, daher wird die neue Größe nicht noch einmal berechnet, solange beim Bestätigen noch einer ungenutzt ist. WASD Engine öffnet danach eine Seite auf ${site}, auf der du die Änderung bestätigst; erst dann ändert sich deine Rechnung.`,
+      ru: `Изменить сервер ${quoted} с ${f.ru} на ${t.ru}? Ваш аккаунт уже оплачивает неиспользуемый сервер ${to.name}, и этот сервер займёт его, поэтому новый размер не оплачивается повторно, если при подтверждении один из них ещё не используется. Затем WASD Engine откроет страницу на ${site}, где вы подтвердите изменение; счёт изменится только после этого.`,
+      pt: `Mudar o servidor ${quoted} de ${f.pt} para ${t.pt}? Sua conta já paga por um servidor ${to.name} sem uso, e este passa a usá-lo, então o novo tamanho não é cobrado de novo enquanto restar um sem uso quando você confirmar. Depois, o WASD Engine abre uma página em ${site} onde você confirma a mudança; sua conta só muda depois disso.`,
+    }
+  }
+  if (cover?.kind === 'plan') {
+    const { plan } = cover
+    return {
+      en: `Change the server ${quoted} from ${f.en} to ${t.en}? Your ${plan} plan includes a game server, and the new size is free while no other server uses that one when you confirm. WASD Engine then opens a page on ${site} where you confirm the change; your bill changes only after that.`,
+      zh: `要把服务器 ${quoted} 从 ${fz}改为 ${tz}吗？你的 ${plan} 套餐已包含一台游戏服务器，只要你确认时没有其他服务器占用它，新规格就是免费的。随后 WASD Engine 会打开 ${site} 上的页面，你在那里确认更改；之后账单才会变化。`,
+      ja: `サーバー ${quoted} を ${fj}から ${tj}に変更しますか？${plan} プランにはゲームサーバーが 1 台含まれており、確認する時点でほかのサーバーがそれを使っていなければ新しいサイズは無料です。このあと WASD Engine が ${site} のページを開き、そこで変更を確認します。請求はそのあとで変わります。`,
+      es: `¿Cambiar el servidor ${quoted} de ${f.es} a ${t.es}? Tu plan ${plan} incluye un servidor de juego, y el nuevo tamaño es gratis mientras ningún otro servidor lo use cuando confirmes. Después, WASD Engine abre una página en ${site} donde confirmas el cambio; tu factura cambia solo después.`,
+      fr: `Passer le serveur ${quoted} de ${f.fr} à ${t.fr} ? Votre forfait ${plan} inclut un serveur de jeu, et la nouvelle taille est gratuite tant qu’aucun autre serveur ne l’utilise quand vous confirmez. WASD Engine ouvre ensuite une page sur ${site} où vous confirmez le changement ; votre facture ne change qu’après.`,
+      de: `Den Server ${quoted} von ${f.de} auf ${t.de} ändern? Dein ${plan}-Tarif enthält einen Spielserver, und die neue Größe ist kostenlos, solange beim Bestätigen kein anderer Server ihn verwendet. WASD Engine öffnet danach eine Seite auf ${site}, auf der du die Änderung bestätigst; erst dann ändert sich deine Rechnung.`,
+      ru: `Изменить сервер ${quoted} с ${f.ru} на ${t.ru}? В ваш тариф ${plan} входит игровой сервер, и новый размер бесплатен, если при подтверждении его не занимает другой сервер. Затем WASD Engine откроет страницу на ${site}, где вы подтвердите изменение; счёт изменится только после этого.`,
+      pt: `Mudar o servidor ${quoted} de ${f.pt} para ${t.pt}? Seu plano ${plan} inclui um servidor de jogo, e o novo tamanho é gratuito enquanto nenhum outro servidor o usar quando você confirmar. Depois, o WASD Engine abre uma página em ${site} onde você confirma a mudança; sua conta só muda depois disso.`,
+    }
+  }
+  if (cover?.kind === 'given') {
     return {
       en: `Change the server ${quoted} from ${f.en} to ${t.en}? WASD Engine gave this account free ${to.name} servers, and the new size is free while one of them is left when you confirm. WASD Engine then opens a page on ${site} where you confirm the change; your bill changes only after that.`,
       zh: `要把服务器 ${quoted} 从 ${fz}改为 ${tz}吗？WASD Engine 为此账号提供了免费的 ${to.name} 服务器，只要你确认时还剩一台，新规格就是免费的。随后 WASD Engine 会打开 ${site} 上的页面，你在那里确认更改；之后账单才会变化。`,
@@ -122,14 +198,14 @@ export function resizePrompt(server: string, from: PromptSize, to: PromptSize & 
   }
   if (from.free) {
     return {
-      en: `Change the server ${quoted} from ${f.en} to ${t.en}? ${to.name} is a new purchase at ${to.price} a month, and the free ${from.name} server stays on this account for another server. WASD Engine then opens a page on ${site} where you confirm and pay; nothing is charged before that.`,
-      zh: `要把服务器 ${quoted} 从 ${fz}改为 ${tz}吗？${to.name} 属于新购买，每月 ${to.price}；免费的 ${from.name} 服务器名额会留在此账号上，供另一台服务器使用。随后 WASD Engine 会打开 ${site} 上的页面，你在那里确认并付款；在此之前不会扣费。`,
-      ja: `サーバー ${quoted} を ${fj}から ${tj}に変更しますか？${to.name} は月額 ${to.price} の新規購入となり、無料の ${from.name} サーバーは別のサーバー用にこのアカウントに残ります。このあと WASD Engine が ${site} のページを開き、そこで確認して支払います。それまで料金はかかりません。`,
-      es: `¿Cambiar el servidor ${quoted} de ${f.es} a ${t.es}? ${to.name} es una compra nueva por ${to.price} al mes, y el servidor ${from.name} gratuito queda en esta cuenta para otro servidor. Después, WASD Engine abre una página en ${site} donde confirmas y pagas; no se cobra nada antes.`,
-      fr: `Passer le serveur ${quoted} de ${f.fr} à ${t.fr} ? ${to.name} est un nouvel achat à ${to.price} par mois, et le serveur ${from.name} gratuit reste sur ce compte pour un autre serveur. WASD Engine ouvre ensuite une page sur ${site} où vous confirmez et payez ; rien n’est facturé avant.`,
-      de: `Den Server ${quoted} von ${f.de} auf ${t.de} ändern? ${to.name} ist ein neuer Kauf für ${to.price} im Monat, und der kostenlose ${from.name}-Server bleibt diesem Konto für einen anderen Server erhalten. WASD Engine öffnet danach eine Seite auf ${site}, auf der du bestätigst und bezahlst; vorher wird nichts berechnet.`,
-      ru: `Изменить сервер ${quoted} с ${f.ru} на ${t.ru}? ${to.name} — это новая покупка за ${to.price} в месяц, а бесплатный сервер ${from.name} остаётся на этом аккаунте для другого сервера. Затем WASD Engine откроет страницу на ${site}, где вы подтвердите и оплатите; до этого ничего не списывается.`,
-      pt: `Mudar o servidor ${quoted} de ${f.pt} para ${t.pt}? ${to.name} é uma nova compra por ${to.price} por mês, e o servidor ${from.name} gratuito fica nesta conta para outro servidor. Depois, o WASD Engine abre uma página em ${site} onde você confirma e paga; nada é cobrado antes disso.`,
+      en: `Change the server ${quoted} from ${f.en} to ${t.en}? ${to.name} is a new purchase at ${to.price} a month, and the free server that covers it now stays on this account for another server. WASD Engine then opens a page on ${site} where you confirm and pay; nothing is charged before that.`,
+      zh: `要把服务器 ${quoted} 从 ${fz}改为 ${tz}吗？${to.name} 属于新购买，每月 ${to.price}；它现在使用的免费服务器名额会留在此账号上，供另一台服务器使用。随后 WASD Engine 会打开 ${site} 上的页面，你在那里确认并付款；在此之前不会扣费。`,
+      ja: `サーバー ${quoted} を ${fj}から ${tj}に変更しますか？${to.name} は月額 ${to.price} の新規購入となり、いま使っている無料サーバーの枠は別のサーバー用にこのアカウントに残ります。このあと WASD Engine が ${site} のページを開き、そこで確認して支払います。それまで料金はかかりません。`,
+      es: `¿Cambiar el servidor ${quoted} de ${f.es} a ${t.es}? ${to.name} es una compra nueva por ${to.price} al mes, y el servidor gratuito que lo cubre ahora queda en esta cuenta para otro servidor. Después, WASD Engine abre una página en ${site} donde confirmas y pagas; no se cobra nada antes.`,
+      fr: `Passer le serveur ${quoted} de ${f.fr} à ${t.fr} ? ${to.name} est un nouvel achat à ${to.price} par mois, et le serveur gratuit qui le couvre actuellement reste sur ce compte pour un autre serveur. WASD Engine ouvre ensuite une page sur ${site} où vous confirmez et payez ; rien n’est facturé avant.`,
+      de: `Den Server ${quoted} von ${f.de} auf ${t.de} ändern? ${to.name} ist ein neuer Kauf für ${to.price} im Monat, und der kostenlose Server, der ihn jetzt abdeckt, bleibt diesem Konto für einen anderen Server erhalten. WASD Engine öffnet danach eine Seite auf ${site}, auf der du bestätigst und bezahlst; vorher wird nichts berechnet.`,
+      ru: `Изменить сервер ${quoted} с ${f.ru} на ${t.ru}? ${to.name} — это новая покупка за ${to.price} в месяц, а бесплатный сервер, который покрывает его сейчас, остаётся на этом аккаунте для другого сервера. Затем WASD Engine откроет страницу на ${site}, где вы подтвердите и оплатите; до этого ничего не списывается.`,
+      pt: `Mudar o servidor ${quoted} de ${f.pt} para ${t.pt}? ${to.name} é uma nova compra por ${to.price} por mês, e o servidor gratuito que o cobre agora fica nesta conta para outro servidor. Depois, o WASD Engine abre uma página em ${site} onde você confirma e paga; nada é cobrado antes disso.`,
     }
   }
   return {

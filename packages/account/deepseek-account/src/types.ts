@@ -205,6 +205,38 @@ export interface AccountReferral {
   /** How many accounts that signed up through the link were let in. */
   readonly joined: number
 }
+/**
+ * WASD Engine: one of the account's dedicated game servers, which keep a multiplayer game's world online, or several
+ * alike that no game uses.
+ */
+export interface AccountGameServer {
+  /** The size's name, the same in every language: Small, Medium, Large, or XL. */
+  readonly size: string
+  /**
+   * What covers the server: the account's plan, a free grant, or a payment; absent while nothing does, as for a
+   * suspended server and a purchase that waits for the user's confirmation.
+   */
+  readonly covered?: 'included' | 'granted' | 'paid'
+  /** `unused` while no game uses it, else the server's state as the service names it, such as `running`. */
+  readonly state: string
+  /** How many servers the entry stands for; above 1 only for unused ones. */
+  readonly count: number
+  /** The server's name; absent for an unused one. */
+  readonly name?: string
+  /** The title of the server's game; absent for an unused one. */
+  readonly game?: string
+}
+/** WASD Engine: the account's dedicated game servers, whether a game uses them or not. */
+export interface AccountGameServers {
+  /** The account's plan, which includes one of them on Pro, Max, and Ultra. */
+  readonly plan: 'free' | 'pro' | 'max' | 'ultra'
+  /** How many servers the account has. */
+  readonly total: number
+  /** How many of them no game uses. */
+  readonly unused: number
+  /** The servers, the unused ones first; the service lists the first 20 entries. Never empty. */
+  readonly servers: readonly AccountGameServer[]
+}
 /** WASD Engine: the outcome of switching auto recharge on or off. */
 export interface AccountAutoRechargeChange {
   /** Whether auto recharge is on now. */
@@ -223,7 +255,7 @@ export type AccountUsageResetOutcome = 'used' | 'full' | 'none'
 /** Independent query outcomes allow profile and balance failures to render separately. */
 export interface AccountDetails {
   readonly profile: { readonly status: 'ready'; readonly value: AccountProfile } | { readonly status: 'failed' }
-  readonly balance: { readonly status: 'ready'; readonly value: readonly AccountWallet[]; readonly bonusWallets: readonly AccountWallet[]; readonly allowance?: AccountAllowance; readonly referral?: AccountReferral } | { readonly status: 'failed' }
+  readonly balance: { readonly status: 'ready'; readonly value: readonly AccountWallet[]; readonly bonusWallets: readonly AccountWallet[]; readonly allowance?: AccountAllowance; readonly referral?: AccountReferral; readonly gameServers?: AccountGameServers } | { readonly status: 'failed' }
 }
 
 /** Opaque string notification identity; stable across devices, sign-ins, and languages. */

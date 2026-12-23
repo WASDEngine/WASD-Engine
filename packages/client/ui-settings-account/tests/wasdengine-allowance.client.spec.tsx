@@ -26,6 +26,7 @@ import { WASDENGINE_USAGE_TILE_MESSAGES } from '../src/client/locales/wasdengine
 import { WASDENGINE_RECHARGE_CARD_MESSAGES } from '../src/client/locales/wasdengine-recharge-card.ts'
 import { WASDENGINE_FIRST_RUN_OFFER_MESSAGES } from '../src/client/locales/wasdengine-first-run-offer.ts'
 import { WASDENGINE_USAGE_RESET_MESSAGES } from '../src/client/locales/wasdengine-usage-reset.ts'
+import { WASDENGINE_GAME_SERVERS_MESSAGES } from '../src/client/locales/wasdengine-game-servers.ts'
 import { brandAccountDictionaries, withWasdengineMessages } from '../src/client/wasdengine-copy.ts'
 import css from '../src/client/wasdengine-allowance.module.css'
 
@@ -472,6 +473,7 @@ describe('WASD Engine account messages', () => {
       .toEqual({
         balance: 'Balance', ...WASDENGINE_ACCOUNT_MESSAGES.en, ...WASDENGINE_USAGE_TILE_MESSAGES.en,
         ...WASDENGINE_RECHARGE_CARD_MESSAGES.en, ...WASDENGINE_FIRST_RUN_OFFER_MESSAGES.en, ...WASDENGINE_USAGE_RESET_MESSAGES.en,
+        ...WASDENGINE_GAME_SERVERS_MESSAGES.en,
       })
     expect(() => withWasdengineMessages({ en: { allowanceRefreshes: 'Renews {date}' } }))
       .toThrow('WASD Engine account messages: en already has a message allowanceRefreshes')

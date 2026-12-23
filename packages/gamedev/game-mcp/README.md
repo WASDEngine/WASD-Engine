@@ -113,6 +113,8 @@ MCP sends the instructions once, in the answer to `initialize` or `server/discov
 
 The window's projects view asks `gameMcp.projectState` whether a game project's folder holds a game yet, to offer Start developing on the project's tile while it holds none, and Play with Keep developing once it does ([`@deepseek-ai/dsh-client-ui-game-mcp`](../ui-game-mcp/README.md)). A folder whose entries are all hidden, with names that start with a period, such as the Git repository that a new project starts with, or are Windows' `Thumbs.db` and `desktop.ini`, holds none and is `empty`; any other entry makes it `started`; a folder that is gone, is not a folder, or may not be read is `unreadable`. With the folder's `state` comes `engine`, the id of the game engine that the user picked for the game, such as `unreal`, once a listener of the serial `game-mcp/project-engine` event names one, as the [choice of game engines](../game-engines/README.md#the-engine-of-a-new-game) does. The call takes only an absolute path and refuses another with `gateway/bad-request`; LiveShare keeps it for the owner.
 
+Sessions and connected agents use the same `game_create_human` definition from [game add-ons](../game-addons/README.md). Two local serial events share a `HumanSpec`. `game-mcp/unreal-human` requests a Creator assembly or imports a GLB. `game-mcp/make-human` requests a Blender export. A missing provider leaves its request unanswered.
+
 <a id="games-in-the-wasd-engine-window"></a>
 ### Games in the WASD Engine window
 

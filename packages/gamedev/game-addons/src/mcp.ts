@@ -1,5 +1,5 @@
 /**
- * The `game_addons` tool for agents connected through WASD Engine's MCP server: the Session's own definition with
+ * The `game_addons` and `game_create_human` tools for agents connected through WASD Engine's MCP server: the Session's own definition with
  * projects named by absolute path, a description that asks for the catalog's index before a game is planned, and the
  * add-on judgment in the plugin's guide, which `search_game_tools` returns, while the server instructions say what the
  * add-ons add. Connected agents have no WASD Engine skills, so they read an add-on's guide, and the guides that go with
@@ -9,8 +9,10 @@
  * @module @deepseek-ai/dsh-game-addons/src/mcp
  */
 import { isAbsolute } from 'node:path'
+import type { Context } from '@deepseek-ai/cordis'
 import type { GameMcpProvider, GameMcpTool } from '@deepseek-ai/dsh-game-mcp'
 import { ToolArgsError } from '@deepseek-ai/dsh-tools'
+import { humanTool } from './human.ts'
 import { mcpInstructions } from './prompt.ts'
 import { gameAddonToolDefinition, type GameAddonToolHost, type GameAddonToolWording } from './tools.ts'
 
@@ -54,9 +56,10 @@ const CATALOG_FIRST = 'Before you plan a game, read the catalog\'s index with ac
 /**
  * The add-on provider of WASD Engine's MCP server.
  * @param host - the manager and project resolution; `project` must accept an absolute path without an Agent.
+ * @param ctx - the human creators and the project importer.
  * @returns the provider.
  */
-export function gameAddonMcpProvider(host: GameAddonToolHost): GameMcpProvider {
+export function gameAddonMcpProvider(host: GameAddonToolHost, ctx: Context): GameMcpProvider {
   const definition = gameAddonToolDefinition(host, MCP_WORDING)
   const tool: GameMcpTool = {
     name: definition.name,
@@ -75,12 +78,13 @@ export function gameAddonMcpProvider(host: GameAddonToolHost): GameMcpProvider {
       return Promise.resolve({ args })
     },
   }
+  const human = humanTool(ctx, host, true)
   return {
     id: MCP_PROVIDER_ID,
     title: 'Game add-ons',
     description: MCP_DESCRIPTION,
     instructions: mcpInstructions([...host.guides.values()]),
-    tools: () => [tool],
+    tools: () => [tool, { name: human.name, definition: human, readOnly: false }],
     status: () => Promise.resolve({ state: 'ready' }),
   }
 }

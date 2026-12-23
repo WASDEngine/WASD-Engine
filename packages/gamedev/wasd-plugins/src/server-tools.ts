@@ -5,15 +5,27 @@
 import { defineTool, type ToolDefinition, type ToolRunContext } from '@deepseek-ai/dsh-tools'
 import { formatPrice, MultiplayerError } from './multiplayer-api.ts'
 import {
-  BOOLEAN, chooseServer, estimatesJson, findSize, FOR_USER, freeLeft, freeOnConfirm, freeServersLine, freeWhileLeft, heldFree, holdsFree,
-  hostOf, json, JSON_VALUE, notApproved, readPlans, releasedGame, releasedGameOf, SERVER, serverJson, serverLine, signedIn, sizeLine,
-  STRING, text,
+  BOOLEAN, chooseServer, coveredOnConfirm, coveredWhileLeft, coverFields, coverFor, coveringServersLine, estimatesJson,
+  findSize, FOR_USER, givenServers, heldCovers, hostOf, json, JSON_VALUE, notApproved, pendingCover, readPlans,
+  releasedGame, releasedGameOf, SERVER, serverJson, serverLine, signedIn, sizeLine, STRING, text, type ServerCover,
 } from './multiplayer-parts.ts'
 import {
-  createFreePrompt, createPrompt, deletePrompt, resizePrompt, restorePrompt, sizeLabels, type DeletedServer, type PromptSize,
+  aSize, createFreePrompt, createPaidPrompt, createPrompt, deletePrompt, resizePrompt, restorePrompt, sizeLabels,
+  type DeletedServer, type LocalizedPrompt, type PromptSize,
 } from './multiplayer-prompts.ts'
 import { estimateSizes, readTestRecord } from './multiplayer-test.ts'
 import type { MultiplayerSurface, MultiplayerToolHost } from './multiplayer-tools.ts'
+
+/** The prompt before a new server of a size, by what covers it; without a cover it is a purchase. */
+function newServerPrompt(size: string, price: string, game: string, site: string, cover: ServerCover | undefined): LocalizedPrompt {
+  switch (cover?.kind) {
+    case undefined: return createPrompt(size, price, game, site)
+    case 'paid': return createPaidPrompt(size, game, site)
+    case 'given': return createFreePrompt(size, game, site)
+    case 'plan': return createFreePrompt(size, game, site, cover.plan)
+    default: return cover satisfies never
+  }
+}
 
 /**
  * The multiplayer tools of dedicated servers: their plans, their purchase, deployment, state, logs, management, and
@@ -27,7 +39,7 @@ export function serverTools(host: MultiplayerToolHost, surface: MultiplayerSurfa
 
   const plansTool = defineTool({
     name: 'wasd_server_plans',
-    description: 'List the dedicated server sizes with their monthly prices, CPU, RAM, bandwidth, storage, and how many players each holds, from the WASD Engine site, and the free servers WASD Engine gave the signed-in account, which cost nothing. After wasd_multiplayer_test, it also fits each size to what the test measured. Show the user the sizes and prices and let them choose; never pick a size for them.',
+    description: 'List the dedicated server sizes with their monthly prices, CPU, RAM, bandwidth, storage, and how many players each holds, from the WASD Engine site, and the signed-in account\'s servers that a new one can run on with nothing more to pay: the one its plan includes and those WASD Engine gave it, which are free, and unused ones it already pays for. After wasd_multiplayer_test, it also fits each size to what the test measured. Show the user the sizes and prices and let them choose; never pick a size for them.',
     parameters: { project: PROJECT },
     output: {
       schema: {
@@ -43,7 +55,9 @@ export function serverTools(host: MultiplayerToolHost, surface: MultiplayerSurfa
           estimate_basis: STRING,
           measured: { type: 'json', description: 'What the project\'s last wasd_multiplayer_test measured.' },
           estimates: { type: 'json', description: 'Each size fitted to that test.' },
+          included_server: { type: 'json', description: 'The one server that the signed-in account\'s plan includes, which covers a server of its size or a smaller one: in use, reserved by a request awaiting confirmation, or available.' },
           free_servers: { type: 'json', description: 'The free servers WASD Engine gave the signed-in account, by size: how many, how many are in use, and how many more it creates free.' },
+          unused_paid_servers: { type: 'json', description: 'The servers the signed-in account already pays for that no game uses, by size: how many more servers of the size add nothing to its bill, and how many requests awaiting confirmation hold.' },
           for_user: FOR_USER,
         },
       },
@@ -70,9 +84,10 @@ export function serverTools(host: MultiplayerToolHost, surface: MultiplayerSurfa
         `Bandwidth: emails at ${plans.bandwidth_policy.emails_at_percent.map(percent => `${String(percent)}%`).join(', ')}. ${plans.bandwidth_policy.at_limit}`,
         `Buying: ${plans.purchase.requires} The user confirms every purchase on the site.`,
       ]
-      const free = freeServersLine(plans)
-      if (free !== undefined) lines.push(free)
-      const grants = (plans.grants ?? []).filter(grant => grant.granted > 0)
+      const covering = coveringServersLine(plans)
+      if (covering !== undefined) lines.push(covering)
+      const grants = givenServers(plans)
+      const unused = plans.unused_paid ?? []
       return {
         available: plans.available,
         currency: plans.currency,
@@ -83,7 +98,9 @@ export function serverTools(host: MultiplayerToolHost, surface: MultiplayerSurfa
         estimate_basis: plans.estimate_basis,
         ...measured === undefined ? {} : { measured: json(measured) },
         ...estimates === undefined ? {} : { estimates: estimatesJson(estimates) },
+        ...plans.included == null ? {} : { included_server: json(plans.included) },
         ...grants.length === 0 ? {} : { free_servers: json(grants) },
+        ...unused.length === 0 ? {} : { unused_paid_servers: json(unused) },
         for_user: lines.join('\n'),
       }
     },
@@ -97,7 +114,8 @@ export function serverTools(host: MultiplayerToolHost, surface: MultiplayerSurfa
       server_id: { type: 'string' },
       size: { type: 'string' },
       price: { type: 'string', description: 'Monthly price of the size.' },
-      free: { type: 'boolean', description: 'true when one of the free servers WASD Engine gave the account was left for it: it is free while one is left when the user confirms on the site.' },
+      free: { type: 'boolean', description: 'true when one of the account\'s free servers, such as the one its plan includes, was left for it: it is free while one is left when the user confirms on the site.' },
+      already_paid: { type: 'boolean', description: 'true when a server that the account already pays for and no game uses was left for it: nothing more is charged while one is still unused when the user confirms on the site.' },
       confirm_url: { type: 'string', description: 'The page where the user confirms; nothing happens before that.' },
       expires_at: { type: 'string' },
       opened: { type: 'boolean', description: 'Whether WASD Engine opened the page in the user\'s browser.' },
@@ -121,7 +139,7 @@ export function serverTools(host: MultiplayerToolHost, surface: MultiplayerSurfa
 
   const create = defineTool({
     name: 'wasd_server_create',
-    description: 'Create a dedicated server for the released game, of a size the user chose from wasd_server_plans. It never charges by itself: it returns a page on the WASD Engine site where the user confirms and pays, which needs a valid payment method on their account; a size of which wasd_server_plans lists free servers left for the account is free while one is left when the user confirms, and then needs no card. While the game\'s purchase of that size still awaits confirmation, it returns that purchase\'s page again instead of starting another. Tell the user the size\'s monthly price, or that it is free while one of those free servers is left, and what it includes before calling it. The server then runs the server build of the game\'s latest release.',
+    description: 'Create a dedicated server for the released game, of a size the user chose from wasd_server_plans. It never charges by itself: it returns a page on the WASD Engine site where the user confirms and pays, which needs a valid payment method on their account; a size that one of the account\'s free servers covers, such as the one its plan includes (wasd_server_plans says which are left), is free while one is left when the user confirms, and then needs no card. When the account already pays for an unused server of the size, nothing more is charged while that is still unused. While the game\'s purchase of that size still awaits confirmation, it returns that purchase\'s page again instead of starting another. Tell the user the size\'s monthly price, or that it is free or already paid for while one of those servers is left, and what it includes before calling it. The server then runs the server build of the game\'s latest release.',
     parameters: {
       project: PROJECT,
       size: { type: 'string', required: true, description: 'Size id from wasd_server_plans, such as small.' },
@@ -138,53 +156,54 @@ export function serverTools(host: MultiplayerToolHost, surface: MultiplayerSurfa
       const size = findSize(plans, args.size)
       const price = formatPrice(size.price_cents, plans.currency)
       // The game's purchase of this size that still awaits confirmation is the one to confirm: another would wait beside
-      // it and find the free server that the first one holds taken.
+      // it and find the server of the account's that the first one holds taken.
       const waiting = (await api.servers(game.id)).find(server => server.size === size.id && server.pending?.kind === 'create')
       let started: {
         readonly id: string
         readonly confirm_url: string
         readonly expires_at: string
-        readonly free: boolean
+        readonly cover: ServerCover | undefined
         readonly what: string
       }
       if (waiting?.pending != null) {
-        const free = waiting.pending.granted === true
+        const cover = pendingCover(plans, waiting.pending)
         started = {
           id: waiting.id,
           confirm_url: waiting.pending.confirm_url,
           expires_at: waiting.pending.expires_at,
-          free,
-          what: `This is the ${size.name} server for ${game.title} whose purchase was started earlier and still awaits confirmation, so WASD Engine started no other. ${free ? `It is ${freeWhileLeft(size.name, price)}` : `It costs ${price} a month.`}`,
+          cover,
+          what: `This is the ${size.name} server for ${game.title} whose purchase was started earlier and still awaits confirmation, so WASD Engine started no other. ${cover === undefined ? `It costs ${price} a month.` : `It is ${coveredWhileLeft(size.name, price, cover)}`}`,
         }
       } else {
-        const free = freeLeft(plans, size.id) > 0
-        const held = !free && heldFree(plans, size.id) > 0
-          ? ` The free ${size.name} servers WASD Engine gave this account are held by other requests that await confirmation; if one of them is cancelled or expires before you confirm, the page shows this server as free.`
+        const cover = coverFor(plans, size.id)
+        const held = cover === undefined && heldCovers(plans, size.id) > 0
+          ? ' The servers of this account that would cover it at no extra cost are held by other requests that await confirmation; if one of them is cancelled or expires before you confirm, the page shows that nothing more is charged for this server.'
           : ''
-        const what = free
-          ? `This is a ${size.name} server for ${game.title}, ${freeWhileLeft(size.name, price)}`
-          : `This is a ${size.name} server for ${game.title} at ${price} a month.${held}`
-        const site = hostOf(access.origin)
-        const prompt = free ? createFreePrompt(size.name, game.title, site) : createPrompt(size.name, price, game.title, site)
+        const what = cover === undefined
+          ? `This is ${aSize(size.name)} server for ${game.title} at ${price} a month.${held}`
+          : `This is ${aSize(size.name)} server for ${game.title}, ${coveredWhileLeft(size.name, price, cover)}`
+        const prompt = newServerPrompt(size.name, price, game.title, hostOf(access.origin), cover)
         const answer = await surface.approve(exec, 'wasd_server_create', prompt)
-        if (answer !== 'approved') return { status: answer, size: size.id, price, ...free ? { free } : {}, for_user: notApproved(answer, 'created or charged') }
+        if (answer !== 'approved') {
+          return { status: answer, size: size.id, price, ...coverFields(cover), for_user: notApproved(answer, 'created or charged') }
+        }
         const pending = await api.create(game.id, size.id, args.name?.trim())
-        started = { id: pending.server.id, confirm_url: pending.confirm_url, expires_at: pending.expires_at, free, what }
+        started = { id: pending.server.id, confirm_url: pending.confirm_url, expires_at: pending.expires_at, cover, what }
       }
-      const free = started.free
+      const cover = started.cover
       const shown = await confirmation(started.confirm_url, started.what, exec)
       return {
         status: 'awaiting_confirmation' as const,
         server_id: started.id,
         size: size.id,
         price,
-        ...free ? { free } : {},
+        ...coverFields(cover),
         confirm_url: started.confirm_url,
         expires_at: started.expires_at,
         opened: shown.opened,
-        confirm_message: free
-          ? `Confirm the ${size.name} game server for ${game.title} on the WASD Engine site; ${freeOnConfirm(size.name)}`
-          : `Confirm the ${size.name} game server for ${game.title} at ${price} a month on the WASD Engine site; nothing is charged until you confirm there.`,
+        confirm_message: cover === undefined
+          ? `Confirm the ${size.name} game server for ${game.title} at ${price} a month on the WASD Engine site; nothing is charged until you confirm there.`
+          : `Confirm the ${size.name} game server for ${game.title} on the WASD Engine site; ${coveredOnConfirm(size.name, cover)}`,
         for_user: shown.forUser,
       }
     },
@@ -312,7 +331,7 @@ export function serverTools(host: MultiplayerToolHost, surface: MultiplayerSurfa
 
   const change = defineTool({
     name: 'wasd_server_change',
-    description: 'Change a dedicated server\'s size, or delete the server. It never changes the bill by itself: it returns a page on the WASD Engine site where the user confirms. For a paid server, a bigger size is charged from the confirmation, prorated, and a smaller one credited. A free server (wasd_server_status marks it) moved to a size without free servers left becomes a new purchase at that size\'s monthly price, with no credit. A size with free servers left for the account (wasd_server_plans lists them) is free while one is left when the user confirms. Deleting stops the server and deletes its world 7 days later; a paid server\'s monthly price comes off the bill unless the confirmation page says another of the account\'s servers keeps it, and a free one changes no bill. Deleting a server whose purchase still awaits confirmation cancels that purchase, which never ran or charged anything. Tell the user the price difference or what deleting loses before calling it.',
+    description: 'Change a dedicated server\'s size, or delete the server. It never changes the bill by itself: it returns a page on the WASD Engine site where the user confirms. For a paid server, a bigger size is charged from the confirmation, prorated, and a smaller one credited. A free server (wasd_server_status marks it) moved to a size that none of the account\'s free servers is left for becomes a new purchase at that size\'s monthly price, with no credit. A size that one is left for (wasd_server_plans says which) is free while one is left when the user confirms, and so is a size that the plan\'s included server covers, for the server that uses it. When the account already pays for an unused server of the new size, that size is not charged again while it is still unused. Deleting stops the server and deletes its world 7 days later; a paid server\'s monthly price comes off the bill unless the confirmation page says another of the account\'s servers keeps it, and a free one changes no bill. Deleting a server whose purchase still awaits confirmation cancels that purchase, which never ran or charged anything. Tell the user the price difference or what deleting loses before calling it.',
     parameters: {
       project: PROJECT,
       server: SERVER,
@@ -354,38 +373,38 @@ export function serverTools(host: MultiplayerToolHost, surface: MultiplayerSurfa
       if (size.id === server.size) throw new MultiplayerError(`${server.name} is already ${size.name}.`)
       const current = plans.sizes.find(candidate => candidate.id === server.size)
       const price = formatPrice(size.price_cents, plans.currency)
-      const free = freeLeft(plans, size.id) > 0 || holdsFree(server, size.id)
+      const cover = coverFor(plans, size.id, server)
+      const free = cover !== undefined && cover.kind !== 'paid'
       const from: PromptSize = {
         name: current?.name ?? server.size,
         price: current === undefined ? undefined : formatPrice(current.price_cents, plans.currency),
         free: granted,
       }
       const fromLabel = sizeLabels(from).en
-      const answer = await surface.approve(exec, 'wasd_server_change', resizePrompt(server.name, from, { name: size.name, price, free }, hostOf(access.origin)))
-      if (answer !== 'approved') return { status: answer, server_id: server.id, size: size.id, price, ...free ? { free } : {}, for_user: notApproved(answer, 'changed') }
+      const answer = await surface.approve(exec, 'wasd_server_change', resizePrompt(server.name, from, { name: size.name, price, free }, hostOf(access.origin), cover))
+      if (answer !== 'approved') return { status: answer, server_id: server.id, size: size.id, price, ...coverFields(cover), for_user: notApproved(answer, 'changed') }
       const pending = await api.resize(server.id, size.id)
-      // A free server moved to a size without a free one left is bought at that size's price, with no credit.
-      const purchase = granted && !free
-      const what = free
-        ? `This changes ${server.name} from ${fromLabel} to ${size.name}, ${freeWhileLeft(size.name, price)}`
-        : purchase
-          ? `This changes ${server.name} from ${fromLabel} to ${size.name}, a new purchase at ${price} a month; the free ${from.name} server stays on the account for another server.`
-          : `This changes ${server.name} from ${fromLabel} to ${size.name} at ${price} a month.`
+      let what = `This changes ${server.name} from ${fromLabel} to ${size.name} at ${price} a month.`
+      let confirmMessage = `Confirm changing the server ${server.name} to ${size.name} at ${price} a month on the WASD Engine site.`
+      if (cover !== undefined) {
+        what = `This changes ${server.name} from ${fromLabel} to ${size.name}, ${coveredWhileLeft(size.name, price, cover)}`
+        confirmMessage = `Confirm changing the server ${server.name} to ${size.name} on the WASD Engine site; ${coveredOnConfirm(size.name, cover)}`
+      } else if (granted) {
+        // A free server moved to a size without a free one left is bought at that size's price, with no credit.
+        what = `This changes ${server.name} from ${fromLabel} to ${size.name}, a new purchase at ${price} a month; the free server that covers it now stays on the account for another server.`
+        confirmMessage = `Confirm changing the server ${server.name} to ${size.name}, a new purchase at ${price} a month, on the WASD Engine site; nothing is charged until you confirm there.`
+      }
       const shown = await confirmation(pending.confirm_url, what, exec)
       return {
         status: 'awaiting_confirmation' as const,
         server_id: server.id,
         size: size.id,
         price,
-        ...free ? { free } : {},
+        ...coverFields(cover),
         confirm_url: pending.confirm_url,
         expires_at: pending.expires_at,
         opened: shown.opened,
-        confirm_message: free
-          ? `Confirm changing the server ${server.name} to ${size.name} on the WASD Engine site; ${freeOnConfirm(size.name)}`
-          : purchase
-            ? `Confirm changing the server ${server.name} to ${size.name}, a new purchase at ${price} a month, on the WASD Engine site; nothing is charged until you confirm there.`
-            : `Confirm changing the server ${server.name} to ${size.name} at ${price} a month on the WASD Engine site.`,
+        confirm_message: confirmMessage,
         for_user: shown.forUser,
       }
     },

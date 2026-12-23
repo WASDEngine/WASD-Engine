@@ -24,6 +24,7 @@ import {
   BPY_VERSION_PATTERN, MIN_MODEL_TIMEOUT_MS, MIN_SHEET_PIXELS, nodeBlenderSetupHost, PYTHON_VERSION_PATTERN, RUNTIME_VERSION_PATTERN,
 } from './environment.ts'
 import { BLENDER_GAME_MCP_DESCRIPTION, BLENDER_INSTRUCTIONS, BLENDER_SERVER_NAME } from './instructions.ts'
+import { provideMakeHuman } from './make-human.ts'
 import { WASD_MODEL_REFERENCE } from './model-reference.ts'
 import { MODEL_UPLOADS_FOLDER, ModelMakers, ModelUploader, signInAccess } from './model-uploads.ts'
 import { bpyRuntime, keepRuntimeUsed, waitForBlender } from './runtime.ts'
@@ -285,6 +286,7 @@ export function apply(ctx: Context, config: Config): void {
   const setup = nodeBlenderSetupHost(config.maxLogBytes)
   const bundledRoot = shippedRuntimeRoot(fileURLToPath(new URL('..', import.meta.url)))
   const runtime = bpyRuntime(config, bundledRoot, { setup, downloads: nodeDownloadHost })
+  const ready = async (signal: AbortSignal): Promise<void> => { await waitForBlender(runtime, config, setup, signal) }
   registerAppMcpPlugin(ctx, config, {
     app: 'Blender',
     serverName: BLENDER_SERVER_NAME,
@@ -303,9 +305,10 @@ export function apply(ctx: Context, config: Config): void {
       // instructions alone (worker.ts).
       instructions: `${BLENDER_INSTRUCTIONS}\n\n${WASD_MODEL_REFERENCE}`,
     },
-    ready: async (signal) => { await waitForBlender(runtime, config, setup, signal) },
+    ready,
     ...config.modelUploads ? { makers: { tools: ['build_models'], called: (call) => { makers.called(call) } } } : {},
   })
   setUpRuntime(ctx, config, runtime)
+  provideMakeHuman(ctx, config.dataRoot, ready)
   uploadModels(ctx, config, makers)
 }

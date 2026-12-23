@@ -107,7 +107,7 @@ WASDEngine 覆盖层 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasden
 <a id="multiplayer"></a>
 ### 多人联机
 
-Godot 游戏可以通过两种方式之一上线，两种方式中玩家都需要用 WASD Engine 账号登录。玩家主持是免费的：由一位玩家的游戏充当主机，网站用大厅代码让玩家相互发现，并为无法直连的连接提供中继；它适合 2 到 8 人（最多 16 人）的合作与派对游戏。专用服务器在 WASD Engine 的机器上运行游戏的服务器构建，按规格按月计费，任何人都可以随时加入；它适合持久世界和规模更大的游戏。没有玩家时服务器会休眠并保留其世界，有玩家加入时会在几秒内唤醒。规格、价格、地区、带宽规则和休眠规则都来自网站的 `GET /api/v1/servers/plans`，因此本包自身不给出任何价格。带着登录信息读取时，规格中还会列出 WASD Engine 赠送给该账号的免费服务器；某一规格还剩免费服务器时，只要用户确认时仍有剩余，该规格的服务器就是免费的，这由网站在确认时决定，工具会说明这一点，而不是给出价格。免费服务器改为没有剩余免费服务器的规格时，属于按该规格月价的新购买；删除免费服务器不会改变账单。
+Godot 游戏可以通过两种方式之一上线，两种方式中玩家都需要用 WASD Engine 账号登录。玩家主持是免费的：由一位玩家的游戏充当主机，网站用大厅代码让玩家相互发现，并为无法直连的连接提供中继；它适合 2 到 8 人（最多 16 人）的合作与派对游戏。专用服务器在 WASD Engine 的机器上运行游戏的服务器构建，按规格按月计费，任何人都可以随时加入；它适合持久世界和规模更大的游戏。没有玩家时服务器会休眠并保留其世界，有玩家加入时会在几秒内唤醒。规格、价格、地区、带宽规则和休眠规则都来自网站的 `GET /api/v1/servers/plans`，因此本包自身不给出任何价格。带着登录信息读取时，规格中还会列出该账号的免费服务器：WASD Engine 赠送的服务器，每台只适用于自己的规格；以及 Pro、Max 或 Ultra 套餐包含的那一台，适用于同一规格或更小规格的服务器。还剩适用的免费服务器时，只要用户确认时仍有剩余，服务器就是免费的，这由网站在确认时决定，工具会说明这一点，而不是给出价格，套餐包含时还会写明套餐名称。使用套餐所含服务器的服务器，改为该服务器适用的任何规格都保持免费；免费服务器改为没有剩余免费服务器适用的规格时，属于按该规格月价的新购买；删除免费服务器不会改变账单。规格中还会列出该账号已付费但没有游戏使用的服务器，例如在网站的 Game servers 页面上购买之后：下一台该规格的服务器，或改为该规格的服务器，会先于任何免费服务器使用它，只要用户确认时它仍未被使用，就不会再收费。
 
 | 工具 | 作用 |
 |---|---|
@@ -115,7 +115,7 @@ Godot 游戏可以通过两种方式之一上线，两种方式中玩家都需�
 | `wasd_multiplayer_setup` | 把 WASD Multiplayer 插件从本包的 [`addon/wasd_multiplayer/`](addon/wasd_multiplayer/README.zh.md) 复制到 `res://addons/wasd_multiplayer/`，替换插件自身的文件以及代替它们的链接，替换前先把游戏改动过的文件复制、把这类链接移动到新的备份文件夹 `.wasdengine/backups/wasd_multiplayer/<time>/`（目标为相对路径的链接会改为绝对路径，使其仍指向游戏的文件；结果在 `addon_backup_files` 中按它们在项目中的路径给出其中的文件），并保留游戏改动或删除的示例文件、游戏改动过的 Markdown 文件以及游戏新增的文件；把它的 `WasdMultiplayer` 自动加载项和编辑器插件加入 `project.godot` 并保留其余每一行；再把用户选择的 `mode`、`max_players`（玩家主持默认 8，专用服务器默认 32）、网站来源和已关联的游戏写入 `res://wasd_multiplayer.cfg`，并保留其中的其他键、段和注释。带有 `voice`（`lobby`、`party`、`proximity` 或 `none`）和 `voice_party_radio` 时，它还会把游戏的语音聊天写成 `voice` 和 `voice_party_radio`，并在选择语音模式时打开 `project.godot` 中的 `audio/driver/enable_input`，桌面版本通过它读取麦克风；不带它们时，文件中的语音键保持原样，`none` 也会保留音频输入设置，因为游戏可能还有别的用途。保留其在 1.5.0 之前的插件下已有语音聊天的游戏，会像发布的更新那样得到 `voice_auto_start=false` 和 `voice_push_to_talk="voice_talk"`（配置已设置的键除外），并有一条后续步骤指明它们；语音相关的后续步骤遵循配置：除非这些键另有设置，语音聊天会在玩家主持或加入时打开，并使用开放麦克风。对于 `player_hosted` 或语音模式，它会用原生扩展（见上文的 `voiceExtensions*`；[`src/native-extensions.ts`](src/native-extensions.ts)）webrtc-native 和 TwoVoip 替换 `addons/wasd_native/`，桌面版本加载它们来实现玩家主持的联机游玩和语音聊天，项目有 `.godot/extension_list.cfg` 时还会在其中列出这两个扩展；项目原有的副本会先移到一旁，新副本无法放到原位时再移回，系统暂时拒绝的移动会重试。没有扩展可给或下载失败时，`desktop_extensions` 为 `unavailable`，并有一条下一步说明原因。备份会先得到所有副本和链接，之后才有条目离开插件文件夹。在改动插件文件夹或 `project.godot` 之前，设置会以 `MultiplayerSetupError`（一种 `HarnessError`，工具结果会保留其代码）拒绝：若 `addons/` 或 `addons/wasd_multiplayer/` 是指向项目之外的链接（此时设置既不读取也不写入它）或指向不存在的文件夹，或者有链接把备份文件夹引到项目之外，代码为 `WASD_MULTIPLAYER_OUTSIDE_PROJECT`；若系统拒绝创建备份中的链接（Windows 在未开启开发者模式时就会如此），代码为 `WASD_MULTIPLAYER_LINK_REFUSED` |
 | `wasd_multiplayer_test` | 通过 `ctx.godot.runInstances()`，以插件的测试模式把主机（或专用服务器）和 1 到 3 个客户端作为项目的无窗口实例运行，经由回环网络通信，不使用 WASD Engine 的服务；专用服务器测试会像网站那样用随机密钥为每个客户端签发加入票据。在有语音聊天的游戏中，这些实例还会用模拟语音轮流说话（`WASD_TEST_VOICE`），因此流量中始终包含一名玩家说话的语音；只有每名玩家的语音聊天都已启动，并且在两名及以上玩家时有一名玩家听到了另一名玩家，测试才算通过，否则结果会说明流量中不含语音。它报告哪些客户端已连接，以及帧耗时、内存、处理器占用和每玩家小时的流量，把它们保存到 `.wasdengine/multiplayer-test.json`，并据此匹配规格 |
 | `wasd_lobby_stats` | 已发布游戏当前开放的大厅、其中的玩家，以及本月中继流量与合理使用上限的对比；超出上限后，该游戏的中继停用到下个月 |
-| `wasd_server_plans` | 各规格的价格、处理器、内存、带宽、存储和玩家人数，并与上一次测试相匹配，以及该账号的免费服务器和其中被待确认请求占用的数量 |
+| `wasd_server_plans` | 各规格的价格、处理器、内存、带宽、存储和玩家人数，并与上一次测试相匹配，以及该账号中新服务器可以使用而无需再付费的服务器，即免费服务器（包括其套餐包含的那一台）和已付费但未使用的服务器，以及其中被待确认请求占用的数量 |
 | `wasd_server_create` | 向网站申请用户所选规格的服务器，并返回用户确认并付款的页面；若该游戏同一规格的购买仍待确认，则返回该购买的页面，不再申请新的 |
 | `wasd_server_deploy` | 把服务器切换到游戏最新发布版本（玩家加入的版本）的服务器构建，或回滚到 `version`；玩家会提前 60 秒收到警告；最新发布版本没有服务器构建时，调用会以网站给出的消息失败 |
 | `wasd_server_status` | 游戏的服务器：状态、地址、版本、玩家、本月带宽与存储用量，以及等待确认的页面 |
@@ -125,7 +125,7 @@ Godot 游戏可以通过两种方式之一上线，两种方式中玩家都需�
 
 工具和发布像扩展一样读取项目的多人联机配置：`res://wasd_multiplayer.cfg` 的每个 `[wasd]` 键覆盖项目设置中 `wasd_multiplayer/config/` 下的同名键，因此只在项目设置中设置的模式或语音模式，同样作用于指南、设置、测试、桌面构建的原生扩展，以及发布所发送的语音模式。它们只写入该文件，并且只在设置被要求加入语音聊天时才写入其语音键。
 
-每个结果都带有 `for_user`，即供智能体转述的纯文本。没有任何工具会自行收费或删除：只有在已登录的用户于网站页面上确认之后，网站才会执行购买、更换规格或删除，而这需要账户中有有效的付款方式。在会话中，`wasd_server_create` 和 `wasd_server_change` 会先用窗口的语言通过审批提示征求同意，并用该语言给出各规格及其月价，若该账号还剩该规格的免费服务器，则说明只要用户确认时仍有剩余，它就是免费的，恢复备份也会征求同意；重新打开仍待确认的购买则不征求同意；随后桌面窗口在系统浏览器中打开该页面，结果中也会给出该页面。连接的智能体的购买会在 `for_user` 中返回该页面，服务器还会向支持 URL 模式征询的客户端以征询形式发送该页面，详见 [game-mcp](../game-mcp/README.zh.md#confirmation-pages)；其恢复备份需要 `confirm: true`。服务器的月带宽用到 70%、90% 和 100% 时会给所有者发送邮件，用到 100% 时服务器停止，直到下一个计费月；没有工具出售额外带宽。
+每个结果都带有 `for_user`，即供智能体转述的纯文本。没有任何工具会自行收费或删除：只有在已登录的用户于网站页面上确认之后，网站才会执行购买、更换规格或删除，而这需要账户中有有效的付款方式。在会话中，`wasd_server_create` 和 `wasd_server_change` 会先用窗口的语言通过审批提示征求同意，并用该语言给出各规格及其月价，若该账号还剩适用的服务器，则说明只要用户确认时仍有剩余，它就是免费的、包含在该账号的套餐中，或已经付过费，恢复备份也会征求同意；重新打开仍待确认的购买则不征求同意；随后桌面窗口在系统浏览器中打开该页面，结果中也会给出该页面。连接的智能体的购买会在 `for_user` 中返回该页面，服务器还会向支持 URL 模式征询的客户端以征询形式发送该页面，详见 [game-mcp](../game-mcp/README.zh.md#confirmation-pages)；其恢复备份需要 `confirm: true`。服务器的月带宽用到 70%、90% 和 100% 时会给所有者发送邮件，用到 100% 时服务器停止，直到下一个计费月；没有工具出售额外带宽。
 
 发布会顾及多人联机：在 `dedicated` 模式下，发布会在任何内容到达网站之前，与桌面版构建一起通过 `ctx.godot.exportServer()` 导出 Linux 专用服务器构建，并把 `server.x86_64` 连同导出时写在它旁边的 GDExtension 库一起打包为 ZIP；网页版发布之后，再以新版本号把该归档上传到 `POST /api/v1/games/<id>/server-builds?version=<n>`，网站随后在向玩家发出警告后把游戏的服务器切换到该构建。联机游戏需要游戏的最新版本，没有服务器构建就没有玩家能加入，因此服务器构建无法导出时什么都不会发布；网页版发布之后才失败的上传会成为结果中的一条警告。
 
@@ -139,7 +139,7 @@ Godot 游戏可以通过两种方式之一上线，两种方式中玩家都需�
 
 用户搭配其他智能体制作游戏时，“导出 / 分享”也位于代替对话的[项目视图](../ui-game-mcp/README.zh.md#the-projects-view)中每个项目的标题下方，是以项目标题命名的带文字按钮。其对话框提供相同的选项，但最后一个按钮 **生成提示词** 不发送提示，而是显示给该智能体的提示词：固定规则根据所选项以窗口的语言写出相同的请求，前面加上一行，写明项目文件夹并请智能体把它作为 `project` 传给每个接受它的工具，引用的参数中 `project` 排在最前。**复制提示词** 复制它，窗口拒绝写入剪贴板时则选中它；**返回** 回到选项。
 
-当会话属于某个游戏项目，并且 Peer 可以向该会话发送提示并调用 `wasdPlugins/multiplayer` 时，“多人联机”按钮出现在会话标题栏中“导出 / 分享”旁边。标题栏容不下标题和所有按钮的文字时，它与“扩展”一样只显示图标，名称仍提供给屏幕阅读器，工具提示也保留。它的对话框在设置之前展示两种方式及各自的费用；游戏采用玩家主持后说明这是免费的；对专用服务器游戏则列出其服务器及状态、玩家人数和本月带宽占比，并链接到网站的服务器页面。它的按钮以窗口的语言向会话发送一条提示，请智能体设置多人联机、测试多人联机，或展示服务器规格及其价格，因此用户在对话中做出选择并确认；对话框本身不做任何更改。
+当会话属于某个游戏项目，并且 Peer 可以向该会话发送提示并调用 `wasdPlugins/multiplayer` 时，“多人联机”按钮出现在会话标题栏中“导出 / 分享”旁边。标题栏容不下标题和所有按钮的文字时，它与“扩展”一样只显示图标，名称仍提供给屏幕阅读器，工具提示也保留。它的对话框在设置之前展示两种方式及各自的费用，以及每个付费套餐包含的服务器；游戏采用玩家主持后说明这是免费的；对专用服务器游戏则列出其服务器及状态、玩家人数和本月带宽占比，并链接到网站的服务器页面。它的按钮以窗口的语言向会话发送一条提示，请智能体设置多人联机、测试多人联机，或展示服务器规格及其价格，因此用户在对话中做出选择并确认；对话框本身不做任何更改。
 
 <a id="share-card"></a>
 ### 分享卡片
@@ -392,7 +392,7 @@ WASD Engine puts Godot games online two ways, and players sign in with a WASD En
 
 When the user wants multiplayer:
 1. Tell them about both ways, player-hosted co-op and dedicated servers, even when they ask about one: call wasd_multiplayer_guide first and show the user its comparison with the costs before setting anything up, and explain that WASD Engine brokers a player-hosted game's connection for free. Then call wasd_multiplayer_setup with the mode they choose, and wasd_multiplayer_test once the game connects players.
-2. State the monthly price and what it includes before suggesting a server; when wasd_server_plans lists free servers of a size left for the account, a server of that size is free while one is left when the user confirms, so say that instead.
+2. State the monthly price and what it includes before suggesting a server; when wasd_server_plans says that one of the account's free servers, such as the one a paid plan includes, is left for a size, a server of that size is free while one is left when the user confirms, so say that instead. When it says that the account already pays for an unused server of a size, a new server of that size adds nothing to the bill: say that instead.
 3. Let the user choose the size from wasd_server_plans; never pick one for them. wasd_server_create and wasd_server_change only open a page where the user confirms on the WASD Engine site; nothing is charged before that.
 4. Explain that the owner gets emails at 70%, 90%, and 100% of a server's monthly bandwidth, and that at 100% the server stops until its next billing month; suggest a smaller size when a server is mostly idle.
 5. Every server sleeps while nobody plays. When the world must change meanwhile, such as crops that grow, have the game save the time with its world and catch up on the time that passed when the server starts.
@@ -411,7 +411,7 @@ Godot 插件加载期间，声明和段落都是静态的，因此保留在已�
 
 #### 模型可见内容
 
-每个结果都是带有 `for_user` 的 JSON，由智能体转述：比较指南的对比与推荐；设置后的 GDScript 后续步骤，以及设置替换掉的插件文件的游戏版本被保存到的路径；测试中已连接的客户端、测量结果、匹配的规格，以及某个实例报告的第一个问题；带价格的规格；待确认的购买或更改，附带其 `confirm_url`、价格（或说明只要用户确认时仍剩该规格的免费服务器，它就是免费的）以及窗口是否已打开它；以及网站报告的服务器、日志行和备份。审批被拒绝、取消或无人应答时，结果说明没有购买、更改或恢复任何东西。失败会说明该怎么做，例如登录、先发布一次、在多台服务器中选择一台、把指向项目之外的 `addons/` 或插件文件夹改为项目自己的文件夹，或者在 Windows 上开启开发者模式，使设置能在备份中保留游戏的链接。
+每个结果都是带有 `for_user` 的 JSON，由智能体转述：比较指南的对比与推荐；设置后的 GDScript 后续步骤，以及设置替换掉的插件文件的游戏版本被保存到的路径；测试中已连接的客户端、测量结果、匹配的规格，以及某个实例报告的第一个问题；带价格的规格；待确认的购买或更改，附带其 `confirm_url`、价格（或说明只要用户确认时该账号仍剩适用的服务器，它就是免费的或已经付过费）以及窗口是否已打开它；以及网站报告的服务器、日志行和备份。审批被拒绝、取消或无人应答时，结果说明没有购买、更改或恢复任何东西。失败会说明该怎么做，例如登录、先发布一次、在多台服务器中选择一台、把指向项目之外的 `addons/` 或插件文件夹改为项目自己的文件夹，或者在 Windows 上开启开发者模式，使设置能在备份中保留游戏的链接。
 
 #### Token 影响
 

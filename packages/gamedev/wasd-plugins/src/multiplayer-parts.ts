@@ -6,7 +6,9 @@ import { stat } from 'node:fs/promises'
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { linkedGame } from './game-link.ts'
-import { formatPrice, MultiplayerApi, MultiplayerError, type ServerPlans, type ServerRecord, type ServerSize } from './multiplayer-api.ts'
+import {
+  formatPrice, MultiplayerApi, MultiplayerError, type ServerGrant, type ServerPlans, type ServerRecord, type ServerSize,
+} from './multiplayer-api.ts'
 import type { SizeEstimate } from './multiplayer-test.ts'
 import type { ApprovalAnswer, MultiplayerToolHost } from './multiplayer-tools.ts'
 import type { SiteAccess } from './site-client.ts'
@@ -175,7 +177,8 @@ function gigabytes(bytes: number): string {
  */
 export function serverLine(server: ServerRecord): string {
   const parts = [`${server.name} (${server.size}, ${server.id}): ${describeState(server.state)}`]
-  if (server.granted === true) parts.push('free: one of the free servers WASD Engine gave the account')
+  if (server.included === true) parts.push('free: the server that the account\'s plan includes')
+  else if (server.granted === true) parts.push('free: one of the free servers WASD Engine gave the account')
   if (server.players_online !== null && server.players_online !== undefined) parts.push(`${String(server.players_online)} playing`)
   if (server.version !== null && server.version !== undefined) parts.push(`version ${String(server.version)}`)
   if (server.bandwidth !== null && server.bandwidth !== undefined) {
@@ -231,53 +234,150 @@ export function findSize(plans: ServerPlans, id: string): ServerSize {
 }
 
 /**
- * How many more servers of a size the signed-in account creates free.
+ * A server of the account's that covers a game's server with nothing more to pay: one the account pays for already and
+ * no game uses (`paid`), one that WASD Engine gave the account (`given`), or the one that its plan, of this name,
+ * includes (`plan`). The last two are free.
+ */
+export type ServerCover =
+  | { readonly kind: 'paid' }
+  | { readonly kind: 'given' }
+  | { readonly kind: 'plan'; readonly plan: string }
+
+/**
+ * The server of the account's that a request awaiting confirmation holds.
+ * @param plans - the plans, read with the sign-in.
+ * @param pending - the request, as the site reports it.
+ * @returns undefined when confirming it is a purchase.
+ */
+export function pendingCover(plans: ServerPlans, pending: NonNullable<ServerRecord['pending']>): ServerCover | undefined {
+  if (pending.paid === true) return { kind: 'paid' }
+  if (pending.granted !== true) return undefined
+  return pending.included === true && plans.included != null ? { kind: 'plan', plan: plans.included.plan_name } : { kind: 'given' }
+}
+
+/**
+ * The result fields that say what covers a server: `free`, or `already_paid`; neither for a purchase.
+ * @param cover - what covers it, if anything.
+ * @returns the fields.
+ */
+export function coverFields(cover: ServerCover | undefined): { free?: true; already_paid?: true } {
+  if (cover === undefined) return {}
+  return cover.kind === 'paid' ? { already_paid: true } : { free: true }
+}
+
+/** Whether the server that the account's plan includes covers a server of a size: one of its own size, or a smaller one. */
+function planCovers(plans: ServerPlans, size: string): boolean {
+  const slots = (id: string | undefined): number | undefined => plans.sizes.find(candidate => candidate.id === id)?.slots
+  const asked = slots(size)
+  const included = slots(plans.included?.size)
+  return asked !== undefined && included !== undefined && asked <= included
+}
+
+/**
+ * The server of the account's that covers a new server of a size, or a server's change to that size, in the order the
+ * site takes them: one of that size that the account pays for and no game uses, one of that size that WASD Engine gave
+ * the account, else the one its plan includes. A server that the plan's covers keeps it through a change to a size it
+ * covers too. One that the server's own pending change to the size holds is no longer counted as left, but a new
+ * request for the size replaces the server's own and takes it over.
  * @param plans - the sizes, read with the sign-in.
  * @param size - the size id.
- * @returns 0 without free servers of the size left, or when the site sent none.
+ * @param server - the server that changes to the size, as the site reports it; absent for a new one.
+ * @returns undefined when none is left for it, or the site sent none.
  */
-export function freeLeft(plans: ServerPlans, size: string): number {
-  return plans.grants?.find(grant => grant.size === size)?.available ?? 0
+export function coverFor(plans: ServerPlans, size: string, server?: ServerRecord): ServerCover | undefined {
+  if (server?.pending?.kind === 'resize' && server.pending.size === size) {
+    const held = pendingCover(plans, server.pending)
+    if (held !== undefined) return held
+  }
+  if ((plans.unused_paid?.find(unused => unused.size === size)?.available ?? 0) > 0) return { kind: 'paid' }
+  const plan = plans.included ?? undefined
+  const covers = plan !== undefined && planCovers(plans, size)
+  if (covers && server?.included === true) return { kind: 'plan', plan: plan.plan_name }
+  // The count of the plan's own size has the plan's server in it.
+  const left = plans.grants?.find(grant => grant.size === size)?.available ?? 0
+  if (left > (plan?.size === size ? plan.available : 0)) return { kind: 'given' }
+  return covers && plan.available > 0 ? { kind: 'plan', plan: plan.plan_name } : undefined
 }
 
 /**
- * Whether the server's own pending resize to a size holds one of the account's free servers of it. The sizes no
- * longer count that one as left, but a new request for the size replaces the server's own and takes it over.
- * @param server - the server, as the site reports it.
- * @param size - the size id.
- * @returns false also for a site that does not say what a pending request holds.
- */
-export function holdsFree(server: ServerRecord, size: string): boolean {
-  return server.pending?.kind === 'resize' && server.pending.size === size && server.pending.granted === true
-}
-
-/**
- * How many of the account's free servers of a size its requests awaiting confirmation hold.
+ * How many of the account's servers that would cover a size with nothing more to pay its requests awaiting confirmation
+ * hold.
  * @param plans - the plans.
  * @param size - the size id.
  * @returns 0 also for a site that does not say.
  */
-export function heldFree(plans: ServerPlans, size: string): number {
-  return plans.grants?.find(grant => grant.size === size)?.reserved ?? 0
+export function heldCovers(plans: ServerPlans, size: string): number {
+  const paid = plans.unused_paid?.find(unused => unused.size === size)?.reserved ?? 0
+  const free = plans.grants?.find(grant => grant.size === size)?.reserved ?? 0
+  const plan = plans.included != null && plans.included.size !== size && planCovers(plans, size) ? plans.included.reserved : 0
+  return paid + free + plan
 }
 
 /**
- * The line of a result that says which sizes the account's free servers cover, and how many of them requests awaiting
- * confirmation hold.
+ * The free servers that WASD Engine gave the account, by size, without the one its plan includes, which the site counts
+ * with its size.
  * @param plans - the plans.
- * @returns the line, or undefined when WASD Engine gave the account no free servers.
+ * @returns the sizes with at least one.
  */
-export function freeServersLine(plans: ServerPlans): string | undefined {
-  const grants = (plans.grants ?? []).filter(grant => grant.granted > 0)
+export function givenServers(plans: ServerPlans): ServerGrant[] {
+  const plan = plans.included
+  return (plans.grants ?? []).map((grant) => {
+    if (grant.size !== plan?.size) return grant
+    return {
+      ...grant,
+      granted: grant.granted - 1,
+      in_use: grant.in_use - plan.in_use,
+      ...grant.reserved === undefined ? {} : { reserved: grant.reserved - plan.reserved },
+      available: grant.available - plan.available,
+    }
+  }).filter(grant => grant.granted > 0)
+}
+
+/** What the server that the account's plan includes covers, and whether it is left; undefined on a plan without one. */
+function includedServerLine(plans: ServerPlans): string | undefined {
+  const plan = plans.included
+  if (plan == null) return undefined
+  const includes = `The account's ${plan.plan_name} plan includes a ${plan.size_name} game server`
+  if (plan.in_use > 0) return `${includes}, which one of its servers uses.`
+  if (plan.reserved > 0) return `${includes}, which a request awaiting confirmation holds until it is confirmed, cancelled, or expires.`
+  const names = plans.sizes.filter(size => planCovers(plans, size.id)).map(size => size.name)
+  return `${includes}, which no server uses yet: a ${names.join(' or ')} server is free if the plan's is still unused when the user confirms on the site.`
+}
+
+/**
+ * The line of a result that says which sizes the account's own servers cover with nothing more to pay, and how many of
+ * them requests awaiting confirmation hold: those it pays for that no game uses, the one its plan includes, and those
+ * WASD Engine gave it.
+ * @param plans - the plans.
+ * @returns the line, or undefined when the account has none.
+ */
+export function coveringServersLine(plans: ServerPlans): string | undefined {
+  const lines = [unusedPaidLine(plans), includedServerLine(plans), givenServersLine(plans)].filter(line => line !== undefined)
+  return lines.length === 0 ? undefined : lines.join(' ')
+}
+
+/** How many servers of a size there are, how many are left, and how many requests awaiting confirmation hold. */
+function sizeCount(plans: ServerPlans, size: string, count: number, available: number, held: number): string {
+  const name = plans.sizes.find(candidate => candidate.id === size)?.name ?? size
+  let holds = ''
+  if (held === 1) holds = '; 1 held by a request awaiting confirmation'
+  else if (held > 1) holds = `; ${String(held)} held by requests awaiting confirmation`
+  return `${String(count)} ${name} (${String(available)} left${holds})`
+}
+
+/** The servers that the account pays for and no game uses, as {@link coveringServersLine} says them; undefined without any. */
+function unusedPaidLine(plans: ServerPlans): string | undefined {
+  const unused = plans.unused_paid ?? []
+  if (unused.length === 0) return undefined
+  const parts = unused.map(({ size, reserved, available }) => sizeCount(plans, size, reserved + available, available, reserved))
+  return `Unused servers this account already pays for: ${parts.join(', ')}. A server of a size with one left adds nothing to the bill while one is still left when the user confirms it on the site.`
+}
+
+/** The free servers that WASD Engine gave the account, as {@link coveringServersLine} says them; undefined without any. */
+function givenServersLine(plans: ServerPlans): string | undefined {
+  const grants = givenServers(plans)
   if (grants.length === 0) return undefined
-  const names = new Map(plans.sizes.map(size => [size.id, size.name]))
-  const parts = grants.map((grant) => {
-    const held = grant.reserved ?? 0
-    let holds = ''
-    if (held === 1) holds = '; 1 held by a request awaiting confirmation'
-    else if (held > 1) holds = `; ${String(held)} held by requests awaiting confirmation`
-    return `${String(grant.granted)} ${names.get(grant.size) ?? grant.size} (${String(grant.available)} left${holds})`
-  })
+  const parts = grants.map(grant => sizeCount(plans, grant.size, grant.granted, grant.available, grant.reserved ?? 0))
   const holding = grants.some(grant => (grant.reserved ?? 0) > 0)
     ? ' A request awaiting confirmation holds a free server of its size until it is confirmed, cancelled, or expires.'
     : ''
@@ -285,22 +385,34 @@ export function freeServersLine(plans: ServerPlans): string | undefined {
 }
 
 /**
- * What a size costs while the account has a free server of it left.
+ * What a size costs while a server of the account's is left that covers it.
  * @param size - the size.
  * @param price - the size's monthly price.
+ * @param cover - the server that covers it.
  * @returns the sentence.
  */
-export function freeWhileLeft(size: string, price: string): string {
-  return `free while one of the free ${size} servers WASD Engine gave this account is left when you confirm; if none is left by then, the page shows its price, ${price} a month, instead.`
+export function coveredWhileLeft(size: string, price: string, cover: ServerCover): string {
+  switch (cover.kind) {
+    case 'paid': return `covered by an unused ${size} server your account already pays for, so nothing more is charged while one is still unused when you confirm; if none is by then, the page shows its price, ${price} a month, instead.`
+    case 'given': return `free while one of the free ${size} servers WASD Engine gave this account is left when you confirm; if none is left by then, the page shows its price, ${price} a month, instead.`
+    case 'plan': return `included with your ${cover.plan} plan while no other server uses the one it includes when you confirm; if one does by then, the page shows its price, ${price} a month, instead.`
+    default: return cover satisfies never
+  }
 }
 
 /**
- * What the confirmation page says of a size that one of the account's free servers would cover.
+ * What the confirmation page says of a size that a server of the account's would cover.
  * @param size - the size.
+ * @param cover - the server that covers it.
  * @returns the sentence.
  */
-export function freeOnConfirm(size: string): string {
-  return `it is free while one of your free ${size} servers is left when you confirm.`
+export function coveredOnConfirm(size: string, cover: ServerCover): string {
+  switch (cover.kind) {
+    case 'paid': return `your account already pays for an unused ${size} server, so nothing more is charged while one is still unused when you confirm.`
+    case 'given': return `it is free while one of your free ${size} servers is left when you confirm.`
+    case 'plan': return `it is included with your ${cover.plan} plan while no other server uses the one it includes when you confirm.`
+    default: return cover satisfies never
+  }
 }
 
 /**
