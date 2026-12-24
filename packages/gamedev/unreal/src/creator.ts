@@ -1,6 +1,6 @@
 /**
  * Local requirements for creating a MetaHuman. Both the engine picker and the tool check the same assets before
- * the editor can start. Cloud access is checked by Creator only when it requests textures and a rig.
+ * the editor can start. The editor checks the preset itself for local textures and an existing facial rig.
  * @module @deepseek-ai/dsh-unreal/src/creator
  */
 import { glob, stat } from 'node:fs/promises'
@@ -11,7 +11,7 @@ import { isNodeErrno } from './files.ts'
 /** The plugin that Unreal loads for a Creator request. */
 export const CREATOR = 'MetaHumanCharacter'
 
-/** The editor module and Epic sign-in library in the two managed runtimes. */
+/** The Creator editor module and its SDK dependency in the two managed runtimes. */
 const LIBRARIES = {
   Mac: { editor: 'Mac/libUnrealEditor-MetaHumanCharacterEditor.dylib', eos: 'ThirdParty/EOSSDK/Mac/libEOSSDK-Mac-Shipping.dylib' },
   Win64: { editor: 'Win64/UnrealEditor-MetaHumanCharacterEditor.dll', eos: 'Win64/EOSSDK-Win64-Shipping.dll' },

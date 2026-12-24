@@ -7374,7 +7374,7 @@ export interface Config {
   stopGraceMs: number
   /** Deadline of one call of the editor's tools, in milliseconds. */
   callTimeoutMs: number
-  /** Deadline for MetaHuman Creator to generate, rig, and assemble a character, in milliseconds. */
+  /** Deadline for a local human import or preset assembly, in milliseconds. */
   humanTimeoutMs: number
   /** How long an unused windowless editor stays, in milliseconds. */
   editorIdleMs: number

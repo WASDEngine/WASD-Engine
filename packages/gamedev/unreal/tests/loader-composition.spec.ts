@@ -244,15 +244,17 @@ describe('Unreal in a Loader-booted composition', () => {
       const managedRoot = join(computer.folder, 'home', 'unreal', 'engine', VERSION)
       const executable = join('Engine', 'Binaries', 'Win64', 'UnrealEditor-Cmd.exe')
       await copyFile(join(engine.root, executable), join(managedRoot, executable))
-      const character = { ok: true, character: '/Game/MetaHumans/Ada/Source/Ada', blueprint: '/Game/MetaHumans/Ada/BP_Ada', preset: 'Ada', note: '' }
-      await computer.configure({ editor: { code: { 'def create_human': { value: character } } } })
+      const character = { ok: true, mesh: '/Game/People/Ada/Ada/SkeletalMeshes/Ada' }
+      await computer.configure({ editor: { code: { 'def import_human': { value: character } } } })
       await writeFiles(work, { 'Demo.uproject': '{}' })
       const spec = { name: 'Ada', quality: 'hero', preset: 'lead', seed: 17 } as const
-      expect(await ctx.serial('game-mcp/unreal-human', work, spec, undefined, going)).toEqual(character)
+      expect(await ctx.serial('game-mcp/unreal-human', work, spec, join(work, 'Ada.glb'), going)).toEqual(character)
+      expect(await readFile(join(work, 'Demo.uproject'), 'utf8')).toBe('{}')
       expect(await computer.programs()).toEqual(['UnrealEditor-Cmd.exe'])
       const args = (await computer.records()).find(record => record.program === 'UnrealEditor-Cmd.exe')?.args
+      expect(args).not.toContain('-EnablePlugins=MetaHumanCharacter')
       expect(args).toEqual(expect.arrayContaining([
-        '-AgentMode', '-unattended', '-EnablePlugins=MetaHumanCharacter', '-NoMetaHumanAccountPortalLoginFallback',
+        '-AgentMode', '-unattended', '-NoMetaHumanAccountPortalLoginFallback',
         `-PLUGIN=${join(managedRoot, `WasdEngine-${source}`, 'WasdEngine.uplugin')}`,
       ]))
     }

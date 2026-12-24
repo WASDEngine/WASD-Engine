@@ -1,6 +1,6 @@
 /**
- * The Unreal side of game_create_human. Try Creator in the project's editor with a process-local plugin switch. Only a
- * completed assembly makes that plugin a project dependency. MakeHuman exports use Unreal's own Interchange importer.
+ * The Unreal side of game_create_human. Import the local MakeHuman GLB with Interchange. Only explicit requests for a
+ * MetaHuman preset start Creator, and only a completed assembly makes that plugin a project dependency.
  * @module @deepseek-ai/dsh-unreal/src/human
  */
 import { readFile, realpath, stat } from 'node:fs/promises'
@@ -91,8 +91,7 @@ async function run(
   editor: UnrealEditor, code: string, creator: boolean, humanTimeoutMs: number, signal: AbortSignal,
 ): Promise<UnrealHumanResult> {
   try {
-    const options = creator ? { levelChanges: false, timeoutMs: humanTimeoutMs } : { levelChanges: false }
-    const { value, error } = await editor.python(code, signal, options)
+    const { value, error } = await editor.python(code, signal, { levelChanges: false, timeoutMs: humanTimeoutMs })
     if (error !== undefined) throw new UnrealError(error.split('\n').at(-1) ?? error, UNREAL_ERROR.editor)
     const reply = (creator ? CreatorReply : ImportReply).safeParse(value)
     if (!reply.success) throw new UnrealError('The Unreal editor returned no recognizable character result.', UNREAL_ERROR.editor)
@@ -114,7 +113,7 @@ async function run(
  * script can confirm that a retry with MakeHuman is safe.
  * @param host - the Unreal tools' editor and installation.
  * @param plugin - folder of the packaged plugin scripts.
- * @param humanTimeoutMs - deadline of an assembly, in milliseconds.
+ * @param humanTimeoutMs - deadline of an import or assembly, in milliseconds.
  * @param projectDir - absolute Unreal project folder.
  * @param spec - character choices.
  * @param glb - absolute MakeHuman GLB for import, absent for Creator.

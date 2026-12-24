@@ -311,7 +311,7 @@ export interface MakeHumanResult {
   readonly credit?: string
 }
 
-/** Editor asset paths on success. Failures that must stop even automatic selection set fallback to false. */
+/** Editor asset paths on success. Failures can rule out a safe retry with another creator by setting fallback to false. */
 export type UnrealHumanResult =
   | { readonly ok: true; readonly character: string; readonly blueprint: string; readonly note?: string; readonly preset?: string }
   | { readonly ok: true; readonly mesh: string }

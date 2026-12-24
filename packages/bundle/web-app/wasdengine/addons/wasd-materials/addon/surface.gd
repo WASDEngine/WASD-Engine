@@ -539,11 +539,16 @@ static func human(root: Node) -> Dictionary:
 				material.cull_mode = BaseMaterial3D.CULL_BACK
 			if kind == "eyes":
 				# A mesh that holds both eyes has an inner corner for each.
-				mesh.set_surface_override_material(surface, eye(material.albedo_texture, 1.0, eye_middles(mesh.mesh, surface)))
+				var cornea := eye(material.albedo_texture, 1.0, eye_middles(mesh.mesh, surface))
+				if by.contains(".eyes_"):
+					cornea.set_shader_parameter(&"fitted_cornea", true)
+					cornea.set_shader_parameter(&"lid_shade", 0.47)
+				mesh.set_surface_override_material(surface, cornea)
 			elif kind == "teeth":
 				var inside := mouth(material.albedo_texture, material.albedo_color)
 				if by.contains("wasd_teeth") or by.contains("wasd_tongue"):
 					inside.set_shader_parameter(&"shine", 0.024)
+					inside.set_shader_parameter(&"leak", 0.17)
 				mesh.set_surface_override_material(surface, inside)
 			elif kind == "skin":
 				mesh.set_surface_override_material(surface, skin(material.albedo_texture, {

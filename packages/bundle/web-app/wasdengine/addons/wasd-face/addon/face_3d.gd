@@ -61,6 +61,19 @@ const FEELINGS := {
 	"afraid": ["afraid", "fear", "scared"],
 	"disgusted": ["disgusted", "disgust"],
 }
+## On a MakeHuman rig a capture may include both the original expression and the same motion split into
+## individual controls. Prefer the individual controls, even when one side is held at zero.
+const _CAPTURE_ALIASES := {
+	"blink_l": ["eyeBlinkLeft"], "blink_r": ["eyeBlinkRight"],
+	"mouth_open": ["jawOpen"], "mouth_narrow": ["mouthPucker", "mouthFunnel"],
+	"mouth_wide": ["mouthStretchLeft", "mouthStretchRight"],
+	"brows_up": ["browInnerUp", "browOuterUpLeft", "browOuterUpRight"],
+	"brows_down": ["browDownLeft", "browDownRight"], "squint": ["eyeSquintLeft", "eyeSquintRight"],
+	"smile": ["mouthSmileLeft", "mouthSmileRight"], "grin": ["mouthSmileLeft", "mouthSmileRight"],
+	"sad": ["mouthFrownLeft", "mouthFrownRight"], "angry": ["browDownLeft", "browDownRight"],
+	"surprised": ["eyeWideLeft", "eyeWideRight"], "afraid": ["eyeWideLeft", "eyeWideRight"],
+	"disgusted": ["noseSneerLeft", "noseSneerRight"],
+}
 ## The script of the wasd-materials add-on's WasdSurface, which is loaded by its path because it may not be installed.
 const SURFACE := "res://addons/wasd_materials/surface.gd"
 const HEAD_BONES := ["Head", "head", "mixamorig:Head", "mixamorig_Head"]
@@ -82,6 +95,10 @@ var _roles := {}
 var _expressions := {}
 ## The value each shape has now, of those the face moved off 0.
 var _shown := {}
+## A nonempty input holds a capture pose, even when the model recognizes none of its channels.
+var _capturing := false
+var _capture := {}
+var _restore_gaze := false
 var _head := -1
 var _neck := -1
 var _eyes: Array[int] = []
@@ -356,10 +373,36 @@ func talk(seconds: float) -> void:
 
 ## Blinks once, now.
 func blink() -> void:
-	if _blink_time < 0.0:
+	if not _capturing and _blink_time < 0.0:
 		_blink_time = 0.0
 		_since_blink = 0.0
 		blinked.emit()
+
+
+## Apply one complete frame by exact blend shape name. Omitted controls return to zero.
+## Hold this frame over procedural motion until the next call. An empty frame resumes normal motion.
+func apply_capture(weights: Dictionary) -> void:
+	if not _capturing and not weights.is_empty():
+		_restore_gaze = true
+	_capturing = not weights.is_empty()
+	_capture.clear()
+	for key: Variant in weights:
+		if not _shapes.has(key):
+			continue
+		var amount: Variant = weights[key]
+		if (amount is float or amount is int) and is_finite(float(amount)):
+			_capture[String(key)] = clampf(float(amount), 0.0, 1.0)
+	for alias: String in _CAPTURE_ALIASES:
+		if _capture.has(alias):
+			for channel: String in _CAPTURE_ALIASES[alias]:
+				if _capture.has(channel):
+					_capture.erase(alias)
+					break
+	# mouthClose seals open lips without moving the teeth. More than jawOpen would push the lips past each other.
+	if _capture.has("mouthClose"):
+		_capture["mouthClose"] = minf(_capture["mouthClose"], _capture.get("jawOpen", 0.0))
+	if active:
+		_present(_capture)
 
 
 ## Brings a blend shape to an amount from 0 to 1 over some seconds and holds it there: a smile, raised brows, or any
@@ -411,8 +454,10 @@ func _rhythm(at: float) -> float:
 func _process(delta: float) -> void:
 	if not active:
 		# A face that is switched off rests.
-		for shape: String in _shown.keys():
-			_show(shape, 0.0)
+		_present({})
+		return
+	if _capturing:
+		_present(_capture)
 		return
 	# Blinks: the lids fall fast, stay shut for a moment, and rise a little slower; now and then two follow each other.
 	var lids := 0.0
@@ -507,6 +552,10 @@ func _process(delta: float) -> void:
 	_raise(values, _roles.get("brows_up", ""), _stress * 0.4 * liveliness)
 	if _whim != "" and _whim_now > 0.002:
 		_raise(values, _whim, _whim_now)
+	_present(values)
+
+
+func _present(values: Dictionary) -> void:
 	for shape: String in values:
 		_show(shape, values[shape])
 	for shape: String in _shown.keys():
@@ -517,6 +566,8 @@ func _process(delta: float) -> void:
 	if not _skin_materials.is_empty():
 		var smiling := maxf(_of(values, "smile"), _of(values, "grin")) + 0.6 * _of(values, "disgusted")
 		var frowning := maxf(maxf(_of(values, "angry"), _of(values, "brows_down") * 0.7), maxf(_of(values, "sad"), _of(values, "disgusted")) * 0.6)
+		smiling = maxf(smiling, 0.5 * (_of(values, "mouthSmileLeft") + _of(values, "mouthSmileRight")))
+		frowning = maxf(frowning, 0.5 * (_of(values, "browDownLeft") + _of(values, "browDownRight")))
 		var folds := Vector2(clampf(smiling, 0.0, 1.0), clampf(frowning, 0.0, 1.0))
 		if not folds.is_equal_approx(_folds):
 			_folds = folds
@@ -538,12 +589,14 @@ func _raise(values: Dictionary, shape: String, value: float) -> void:
 ## Sets a blend shape on every mesh that has it, when its value changed. A shape that the face leaves at 0 is never
 ## written, so an animation or the game may move it.
 func _show(shape: String, value: float) -> void:
-	if value < 0.001:
+	# Preserve small changes in captured data. Only procedural motion needs a threshold as it eases to rest.
+	var threshold := 0.0 if _capturing else 0.001
+	if value <= threshold:
 		if not _shown.has(shape):
 			return
 		_shown.erase(shape)
 		value = 0.0
-	elif absf(value - float(_shown.get(shape, 0.0))) < 0.001:
+	elif absf(value - float(_shown.get(shape, 0.0))) <= threshold:
 		return
 	else:
 		_shown[shape] = value
@@ -568,6 +621,16 @@ func _process_modification_with_delta(delta: float) -> void:
 	var ahead := (turned * front).normalized()
 	var up := (turned * Vector3.UP).normalized()
 	var side := up.cross(ahead).normalized()
+	if _capturing:
+		if _restore_gaze:
+			# On a static skeleton Godot keeps the last modified pose until a bone changes. Republish the
+			# underlying animation once so the previous gaze doesn't linger under captured eye movements.
+			for bone: int in [_neck, _head] + _eyes:
+				if bone >= 0:
+					skeleton.set_bone_pose_rotation(bone, skeleton.get_bone_pose_rotation(bone))
+			_restore_gaze = false
+		_track_head(skeleton, pose, side, up, ahead)
+		return
 	# Where the head as a whole would have to turn, to the side and up.
 	var wish := Vector2.ZERO
 	var point := Vector3.ZERO
@@ -648,6 +711,10 @@ func _process_modification_with_delta(delta: float) -> void:
 		if _eye_turns[index].length() > 0.0005:
 			var roll := Basis(eye_up, _eye_turns[index].x) * Basis(eye_side, -_eye_turns[index].y)
 			skeleton.set_bone_global_pose(_eyes[index], Transform3D(roll * eye_pose.basis, eye_pose.origin))
+	_track_head(skeleton, pose, side, up, ahead)
+
+
+func _track_head(skeleton: Skeleton3D, pose: Transform3D, side: Vector3, up: Vector3, ahead: Vector3) -> void:
 	# The node itself sits between the eyes and faces as the head does, so another face can look at this one and a
 	# camera can be aimed at it.
 	var seat := pose.origin + up * 0.07

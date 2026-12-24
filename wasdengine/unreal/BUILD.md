@@ -48,7 +48,7 @@ The builder runs AutomationTool and UnrealBuildTool with the engine's .NET host.
 
 ## Shared files
 
-Core Data travels in the engine archives. It accounts for about 6.18 GB unpacked in Epic's Mac build 61469031. The installer uses the manifest for the actual download and disk requirements. The local assets support editing. Creating a new facial rig or requesting missing high-resolution textures requires a signed-in Epic account with access to [MetaHuman Cloud](https://dev.epicgames.com/documentation/metahuman/metahuman-creator-python-scripting-in-unreal-engine#cloudservicebehavior). The engine license prompt does not sign the user in. Keep MakeHuman available when Creator cannot finish.
+Core Data travels in the engine archives. It accounts for about 6.18 GB unpacked in Epic's Mac build 61469031. The installer uses the manifest for the actual download and disk requirements. Both engines use local MakeHuman rigging by default. An explicit MetaHuman request requires an installed preset with a rig and high-resolution textures. WASD Engine neither opens an Epic sign-in window nor submits cloud jobs. The engine license step still applies.
 
 ### runtime.json
 
@@ -99,7 +99,7 @@ python3 -I -B wasdengine/unreal/runtime.py merge --manifest "mac/manifest-${sour
 python3 -I -B wasdengine/unreal/runtime.py verify --manifest "combined/manifest-${source}.json"
 ```
 
-Here `${source}` is the plugin source ID in both filenames. On each native test machine without an installed toolchain, point `WASD_UNREAL_RELEASE_DIR` at the combined directory and keep the checkout's `runtime/` absent. With authorization to use the build, run `pnpm exec vitest run --config vitest.e2e.config.ts packages/gamedev/unreal/tests/own-build.e2e.ts`. It serves the archives over loopback, installs into an isolated cache, creates, edits, plays and exports a Blueprint game without a window, and checks that C++ is refused. Separately check a dressed MetaHuman with an authorized Epic session and the MakeHuman fallback without one. Synthetic tests in CI cannot establish native Unreal or cloud compatibility.
+Here `${source}` is the plugin source ID in both filenames. On each native test machine without an installed toolchain, point `WASD_UNREAL_RELEASE_DIR` at the combined directory and keep the checkout's `runtime/` absent. With authorization to use the build, run `pnpm exec vitest run --config vitest.e2e.config.ts packages/gamedev/unreal/tests/own-build.e2e.ts`. It serves the archives over loopback, installs into an isolated cache, creates, edits, plays and exports a Blueprint game without a window, and checks that C++ is refused. Check the default MakeHuman import without an Epic session, including jaw, gaze and blink controls after reopening the project. Test a prepared local MetaHuman preset separately and verify that an incomplete preset stops without prompting for credentials. Synthetic tests in CI cannot establish native Unreal compatibility.
 
 ## Release
 

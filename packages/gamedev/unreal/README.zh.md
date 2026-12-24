@@ -54,7 +54,7 @@ fork 的 patch 文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasde
 | `startTimeoutMs` | `1200000` | 游戏或编辑器启动的期限，20 分钟，因为项目第一次启动时要编译着色器 |
 | `stopGraceMs` | `3000` | 从请求进程结束到强制结束之间的宽限时间；忽略请求的进程会用去两倍的时间，而这必须在应用关闭时等待的几秒之内 |
 | `callTimeoutMs` | `600000` | 编辑器工具单次调用的期限；超过后编辑器会被结束 |
-| `humanTimeoutMs` | `2700000` | 单次 MetaHuman Creator 操作的时限，包括云端处理和组装 |
+| `humanTimeoutMs` | `2700000` | 本地导入角色或组装预设的时限 |
 | `editorIdleMs` | `600000` | 没有使用的无窗口编辑器保留多久 |
 | `maxEditors` | `2` | 同时运行的无窗口编辑器的最大数量；每个占用数 GB 内存 |
 | `buildTimeoutMs` | `3600000` | 编译 WASD Engine 的插件或项目 C++ 代码的期限，以及解压 WASD Engine 构建版本的一个归档或读取其可用空间的期限 |
@@ -79,11 +79,11 @@ Unreal 在搭载 Apple 芯片且运行 macOS 14 或更高版本的 Mac 和 Windo
 
 使用外部引擎时，插件每隔 `checkIntervalMs` 查找这两样东西，随后为该引擎的构建把自己的插件编译到 `<dataRoot>/plugin/<build>-<hash>/`，在 Apple M5 Max 上约 20 秒；如果 Xcode 缺少 Apple 的 Metal 编译器，会先下载它。Unreal Engine 或 WASD Engine 的插件更新后会重新编译。每次编译会先删除该文件夹旁边一天内没有任何 Host 使用过的内容，例如为早先的引擎编译的插件；每次运行都会把所用的插件标记为已使用，因此另一个 Host 正在运行的插件会保留，它仍在其中编译的文件夹也会保留。除了 Unreal 自己的工具写入的文件之外，引擎的文件夹没有任何改变，项目中也没有任何内容引用 WASD Engine。
 
-两种自有构建版本都包含 MetaHuman Creator 和 Core Data。引擎卡片会显示本地文件是否齐全。调用 `game_create_human` 时，WASD Engine 选择预设、适配服装，并复用兼容的绑定和纹理数据。生成新的面部绑定或获取缺少的高分辨率纹理源文件时，需要联网并已登录有权使用 [Creator 服务](https://dev.epicgames.com/documentation/metahuman/metahuman-creator-python-scripting-in-unreal-engine)的 Epic 账户。接受引擎许可条款不会自动登录账户。Creator 将拟合后的头部几何数据和绑定设置发送给 Epic。Unreal 在本地将返回的面部绑定数据（DNA）应用到角色上。播放已组装角色的动画时无需调用绑定服务。
+即使安装了 Creator，`game_create_human` 也默认在本地生成并绑定 MakeHuman 模型，无需 Epic 账户。Unreal 将 GLB 导入 `/Game/People/<name>`。工具会检查 Unreal 是否保存了一个带身体绑定的骨骼网格体。除 `crowd` 质量外，它还会检查眼部骨骼和面部变形目标。在骨骼网格体组件上调用 `set_morph_target`，用 0 到 1 之间的权重控制 `jawOpen`、`eyeBlinkLeft` 或 `mouthSmileRight`。也可以使用 `mouth_open`、`blink_l` 和 `smile` 等短名称。
 
-工具在验证组装后的蓝图后才为项目启用 Creator。它返回 `/Game/MetaHumans/<name>` 中的可编辑角色和蓝图。年龄与服装按可用纹理及服装颜色近似匹配。`hero` 使用 Optimized High，`game` 使用 Medium，`crowd` 使用 Low 和纯关节绑定，`cinematic` 使用 Cinematic 管线。
+两种自有构建版本都包含 MetaHuman Creator 和 Core Data。引擎卡片会显示本地文件是否齐全。用 `creator: "metahuman"` 组装已安装的预设，或用 `metahuman_preset` 按名称指定预设。预设必须已有面部绑定和高分辨率纹理。找不到符合要求的预设时，工具会停止。它不会向 Epic 请求绑定、纹理或登录。
 
-当 Creator 不可用时，自动模式使用本地 MakeHuman GLB。导入器检查 `/Game/People/<name>` 中是否只保存了一个骨骼网格体，并检查非群演角色的面部变形目标。工具会说明回退原因。取消、目标已存在或组装结果不确定时，工具会停止自动替换。重试前请先检查部分保存的资产。
+预设保留其年龄和皮肤纹理。服装样式会调整支持改色的服装颜色。`hero` 使用 Optimized High，`game` 使用 Medium，`crowd` 使用 Low，`cinematic` 使用 Cinematic 管线。工具验证组装后的蓝图后才会为项目启用 Creator，并返回 `/Game/MetaHumans/<name>` 中的可编辑角色和蓝图。重试前请先检查部分保存的资产。
 
 <a id="own-build"></a>
 
@@ -261,7 +261,7 @@ provider `unreal` 通过 [WASD Engine 的 MCP 服务器](../game-mcp/README.zh.m
 The unreal_* tools make, edit, run, and test Unreal Engine 5.9 games: a folder with a .uproject file. Everything runs on the user's computer without a window, and the game plays in the Game tab, where the user watches and plays it.
 1. Start a new game with unreal_project: pick the template closest to it. Its level, character, camera, and input work at once, so change them instead of making your own.
 2. Change levels, actors, Blueprints, materials, and UI with the editor: unreal_edit runs its own tools, which unreal_tools finds, and unreal_python runs Python with the unreal module, for loops and for what the tools lack. Both save what they changed. They change a project of an older Unreal Engine only with convert true, once the user agreed to convert it. Never write .uasset or .umap files yourself: they are binary. Edit Config/*.ini and C++ files as text; the editor starts again with them by itself.
-3. For humans call game_create_human with a name and project. It rigs a MetaHuman by default or imports a MakeHuman fallback. Use the returned Blueprint or mesh. Bring in other models, textures, and sounds you made or downloaded as .glb, .png, and .wav files, with unreal_python, whose code parameter shows how.
+3. For humans call game_create_human with a name and project. Use the local MakeHuman mesh. Animate its facial morphs such as jawOpen, eyeBlinkLeft and mouthSmileRight. Bring in other models, textures, and sounds you made or downloaded as .glb, .png, and .wav files, with unreal_python, whose code parameter shows how.
 4. Write the game's logic in Blueprints through unreal_edit. Use cpp true only with an external Unreal Engine and Xcode or Visual Studio. The managed build supports Blueprints only. In a C++ project put classes under Source. The next run or edit compiles them and reports the compiler's errors.
 5. Test with unreal_play: it restarts the game when files changed, then plays your steps with keys, mouse, and code, and shows the shots. Test a whole feature per call and fix every error it reports. unreal_run only starts the game.
 Unreal measures in centimeters, with Z up and X forward; rotations are roll, pitch, yaw in degrees. The first start of a project takes minutes while shaders compile; later ones take seconds.
@@ -336,7 +336,7 @@ Unreal games cannot yet be shared or released on WASD Engine, use its Godot add-
 <details>
 <summary>面向维护者的工作背景——点击展开</summary>
 
-将 `WASD_UNREAL_HUMAN_GLB` 设为 MakeHuman 为 Unreal 导出的 game 或 hero GLB 路径，可测试导入器。独立的 Creator 测试只在设置了 `WASD_UNREAL_TEST_CREATOR=1` 时运行。它会向 Epic 请求绑定与纹理，需要 Core Data 和已登录的账户。离线测试会模拟这些服务。
+将 `WASD_UNREAL_HUMAN_GLB` 设为 MakeHuman 为 Unreal 导出的 game 或 hero GLB 路径。测试会重启编辑器，对比已保存网格体与 GLB 的变形目标名称，并应用面部表情。安装原始的 Grace 预设后，设置 `WASD_UNREAL_TEST_CREATOR=stock` 可检查工具是否拒绝不完整的预设。设置为 `1` 可用已完成绑定并带有纹理的预设测试组装。两项 Creator 测试都需要 Core Data。
 
 CI 的任何 runner 都没有 Unreal Engine，因此 spec 使用一个扮演它的程序 `tests/fixtures/fake-unreal.mjs`，CI 和桌面应用的打包都不编译 C++ 部分。修改 `plugin/` 后，请在真实的引擎上运行这些工具；第二个文件夹为下一次运行保留编译好的插件和着色器，用户自己的着色器缓存保持不变：
 

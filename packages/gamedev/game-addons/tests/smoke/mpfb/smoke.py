@@ -282,7 +282,7 @@ def exercise(folder):
     assert not any(any(m.get("weights", [])) for m in meshes), "The character must start at rest"
     face = next(m for m in meshes if "WASD_Adult_" in m["name"])
     assert face["extras"]["targetNames"] == list(creator.FACE_SHAPES)
-    assert len(face["primitives"][0]["targets"]) == hero["expressions"] == 15
+    assert len(face["primitives"][0]["targets"]) == hero["expressions"] == 67
     assert all({"JOINTS_0", "WEIGHTS_0", "NORMAL", "TEXCOORD_0"} <= set(p["attributes"])
                for mesh in meshes for p in mesh["primitives"])
     mats = data["materials"]
@@ -335,9 +335,9 @@ def exercise(folder):
     assert all(blocks.get(name) for name in creator.FACE_SHAPES)
     rest, posed = [np.empty(3 * len(reloaded.data.vertices), "f") for _ in range(2)]
     blocks[0].data.foreach_get("co", rest)
-    for name in ("blink_l", "mouth_open", "grin"):
+    for name in creator.FACE_SHAPES:
         blocks[name].data.foreach_get("co", posed)
-        assert np.isfinite(posed).all() and .002 < abs(rest - posed).max() < .06, name
+        assert np.isfinite(posed).all() and .0003 < abs(rest - posed).max() < .06, name
     clear()
 
     plain = creator.create(target, "runner", quality="game", cc0=True)
@@ -373,6 +373,37 @@ def exercise(folder):
         blocks[0].data.foreach_get("co", rest.ravel())
         blocks[action].data.foreach_get("co", posed.ravel())
         return posed - rest
+
+    # Exercise the fitted rig before export. The two mouth corners move
+    # independently. Lip contact can be restored with the jaw still open.
+    face = {name: motion(keys.key_blocks, name) for name in report["shapes"]}
+    assert len(face) == 67 and set(face) == set(creator.FACE_SHAPES)
+    for side, near, far in (("Left", 10374, 3706), ("Right", 3706, 10374)):
+        smile = face["mouthSmile" + side]
+        assert smile[near, 2] > .004 and abs(smile[far, 2]) < .0001
+        assert np.allclose(face["eyeBlink" + side], face["blink_" + side[0].lower()])
+    opening = face["jawOpen"]
+    assert opening[474, 2] - opening[493, 2] > .012
+    closed = opening + face["mouthClose"]
+    assert np.linalg.norm(closed[474] - closed[493]) < .0001
+    assert np.allclose(face["jawLeft"], -face["jawRight"])
+    parts = creator._parts(body)
+    teeth = parts["Teeth"].data.shape_keys.key_blocks
+    slide = motion(teeth, "jawLeft")
+    moved = slide[:, 0] > .001
+    assert moved.any() and (~moved).any()
+    assert np.allclose(slide[moved], slide[moved][0], atol=1e-6)
+    opened = motion(teeth, "jawOpen")
+    assert np.allclose(opened[~moved], 0) and opened[moved, 2].min() < -.01
+    tongue = motion(parts["Tongue"].data.shape_keys.key_blocks, "tongueOut")
+    assert tongue[:, 1].min() < -.02 and abs(tongue[:, 1]).min() < .012
+    eyes = parts["Eyes"].data.shape_keys.key_blocks
+    for side, sign in (("Left", 1), ("Right", -1)):
+        active = np.array([v.co.x * sign > 0 for v in eyes[0].data])
+        for direction in ("Up", "Down", "In", "Out"):
+            delta = motion(eyes, "eyeLook" + direction + side)
+            assert abs(delta[active]).max() > .001 and np.allclose(delta[~active], 0)
+    expect_error(lambda: creator.add_face(body), "once")
 
     for kind, action in (("Eyelashes", "blink_l"), ("Eyebrows", "brows_up")):
         fibers = creator._parts(body)[kind]

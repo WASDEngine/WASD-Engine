@@ -10,3 +10,11 @@ Pass overrides to `m.create`. Keep the seed and change one feature at a time.
 - Use `outfit="casual"`, `"formal"`, `"sport"`, `"work"` or an exact list such as `["male_worksuit01", "shoes02"]`. Inspect custom fits in motion. List asset folders with `os.listdir(os.path.join(wasd_addons.assets("mpfb"), "clothes"))`.
 
 For custom animation, keep an editable body with `body = m.human("male", age=36, quality="game")`. The armature is `body.parent`. Call `m.add_face(body)` once before animating, except for crowds. Use `m.export(body, path)` to write the rig and its clips. For Unreal, pass `engine="unreal"` to `human`, export at rest and animate facial morphs in Unreal.
+
+## Animate the face
+
+Hero and game characters have 52 capture controls with ARKit-style names, plus 15 expressions including `smile`, `grin` and `mouth_open`. Inspect `m.FACE_SHAPES` for every name. Weights run from 0 to 1. Left and right belong to the character.
+
+- In Godot, call `WasdFace3D.add_to(model)` once with WASD Face and WASD Materials installed. Send the returned face a complete frame such as `face.apply_capture({"mouthSmileLeft": 0.7, "browOuterUpRight": 0.5})`. Missing channels reset. Call `face.apply_capture({})` to resume automatic motion.
+- In Unreal, set the same names on the Skeletal Mesh Component with `Set Morph Target`. Reset unused weights to zero. The single mesh carries the fitted lashes, eyes and mouth.
+- Combine `jawOpen` with up to the same weight of `mouthClose` to bring the lips together while the jaw stays lowered. Use `tongueOut` on its own for an open mouth with extended tongue. Use either directional `eyeLook` controls or the two eye bones for gaze. Avoid doubling a motion such as `blink_l` and `eyeBlinkLeft`.

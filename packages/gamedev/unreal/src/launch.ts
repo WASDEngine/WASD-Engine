@@ -354,7 +354,7 @@ export function gameArgv(start: GameStart, port: number, token: string): string[
 export function editorArgv(start: UnrealStart, port: number, token: string): string[] {
   return [
     program(start), start.project.file, '-nosound',
-    // A project can already have Creator enabled. Never open a sign-in window when the saved Epic login expires.
+    // Keep the account portal disabled even for projects that already enable Creator.
     '-NoMetaHumanAccountPortalLoginFallback',
     // The whole level opens, with every object of one that the game loads piece by piece, and objects that are new stay in it.
     '-ini:EditorSettings:[/Script/WorldPartitionEditor.WorldPartitionEditorSettings]:bEnableLoadingInEditor=False',

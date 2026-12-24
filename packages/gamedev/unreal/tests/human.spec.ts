@@ -87,7 +87,9 @@ describe('game_create_human in Unreal', () => {
     expect(launches[0]?.args).toEqual(expect.arrayContaining([
       '-AgentMode', '-unattended', '-nop4', '-EnablePlugins=MetaHumanCharacter', '-NoMetaHumanAccountPortalLoginFallback',
     ]))
-    expect((await made.requests('eval'))[0]?.code).toContain('scope["create_human"]')
+    const script = (await made.requests('eval'))[0]?.code
+    expect(script).toContain('scope["create_human"]')
+    expect(script).not.toMatch(/request_auto_rigging|request_texture_sources|request_high_resolution_textures|\.login\(/iu)
   })
 
   it('restarts an ordinary editor with Creator only when it can leave the project safely', async () => {
@@ -109,7 +111,7 @@ describe('game_create_human in Unreal', () => {
   })
 
   it.each([
-    { value: { ok: false, reason: 'Sign in first.' }, fallback: undefined },
+    { value: { ok: false, reason: 'No prepared preset.' }, fallback: undefined },
     { value: { ok: false, reason: 'Choose a new name.', fallback: false }, fallback: false },
     { value: { ok: true, character: OUTPUT.character }, fallback: false },
     { value: MESH, fallback: false },
@@ -122,10 +124,11 @@ describe('game_create_human in Unreal', () => {
     expect(await readFile(file, 'utf8')).toBe('{}')
   })
 
-  it('does not retry a timed out assembly and keeps the ordinary editor deadline separate', async () => {
+  it.each(['assembly', 'import'])('does not retry a timed out %s and keeps the ordinary editor deadline separate', async (kind) => {
     const made = await studio({ editor: { silentOn: 'eval' } }, { config: { humanTimeoutMs: 1000 } })
     const file = await creator(made)
-    expect(await create(made)).toMatchObject({ ok: false, reason: expect.stringContaining('within 1 seconds') as string, fallback: false })
+    const glb = kind === 'import' ? join(made.work, 'Aria.glb') : undefined
+    expect(await create(made, glb)).toMatchObject({ ok: false, reason: expect.stringContaining('within 1 seconds') as string, fallback: false })
     expect(await readFile(file, 'utf8')).toBe('{}')
   })
 

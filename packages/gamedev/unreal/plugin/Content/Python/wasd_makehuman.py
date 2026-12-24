@@ -33,7 +33,8 @@ def import_human(spec, glb):
         return {"ok": False, "reason": f"Unreal did not import a usable skeleton in {destination}."}
     if spec["quality"] != "crowd":
         shapes = {str(key) for key in mesh.get_all_morph_target_names()}
-        if not {"eye_l", "eye_r"} <= bones or not {"blink_l", "mouth_open", "smile"} <= shapes:
+        required = {"blink_l", "mouth_open", "smile", "eyeBlinkLeft", "jawOpen", "mouthSmileRight"}
+        if not {"eye_l", "eye_r"} <= bones or not required <= shapes:
             return {"ok": False, "reason": f"Unreal did not import the facial rig in {destination}."}
     package = mesh.get_path_name().split(".", 1)[0]
     if not package.startswith(destination + "/") or not (content / (package[6:] + ".uasset")).is_file():

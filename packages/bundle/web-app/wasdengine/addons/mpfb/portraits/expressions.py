@@ -7,7 +7,7 @@ from pathlib import Path
 import bpy
 import numpy as np
 
-from . import follicles
+from . import articulation, follicles, gaze
 
 
 # Each mix has a jaw angle in radians. The speech modifiers layer over mouth_open.
@@ -31,7 +31,7 @@ _MIXES = {
     "brows_down": (0, {"eyebrows-*-down": 1}),
     "squint": (0, {"eye-*-slit": .68, "eyebrows-*-down": .26}),
 }
-SHAPES = tuple(_MIXES)
+SHAPES = tuple(_MIXES) + articulation.CHANNELS
 
 
 def _points(obj):
@@ -58,20 +58,6 @@ def _fitting(services, obj):
         raise ValueError(f"Add the face before editing the topology of {obj.name}")
     rows = [mapping.verts[i] for i in range(len(mapping.verts))]
     return np.array([row["verts"] for row in rows]), np.array([row["weights"] for row in rows])
-
-
-def _close_lid(points, delta, side):
-    # Match the upper lid to this eye's lower edge from the tear duct outward.
-    # In this part of HM08 the two rims use the same indices offset by 6784.
-    offset = 0 if side == 1 else 6784
-    top = follicles.UPPER - offset
-    bottom = follicles.LOWER - offset
-    x = points[:, 0] * side
-    lower = np.interp(x[top], x[bottom], points[bottom, 2])
-    gain = (points[top, 2] - lower + .00082) / np.maximum(.0005, -delta[top, 2])
-    delta[:, 2] *= np.interp(x, x[top], np.clip(gain, .45, 1.8))
-    # The blinking lid has to clear the cornea even halfway through the blend.
-    delta[:, 1] -= .15 * np.maximum(0, -delta[:, 2])
 
 
 def _lift_cheeks(mesh, points, delta, name):
@@ -102,7 +88,7 @@ def _lift_cheeks(mesh, points, delta, name):
     delta *= 1 + .055 * np.tanh(points[:, :1] / .02)
 
 
-def _expressions(services, body, points, names):
+def _fit_face(services, body, points):
     root = Path(services.LocationService.get_mpfb_data()) / "targets/expression/units"
     weights = services.TargetService.get_macro_info_dict_from_basemesh(body)["race"]
     # Actions in the pack use decimeters, Y up. Preserve the character's
@@ -121,7 +107,20 @@ def _expressions(services, body, points, names):
             units[action] = shift
         return units[action]
 
+    return articulation.Face(points, unit, scale)
+
+
+def _expressions(face, body, eyes, names):
+    points, unit = face.points, face.unit
     for name in names:
+        if name.startswith("eyeLook"):
+            delta, eye_delta = gaze.look(points, eyes, name)
+            yield name, 0, delta, eye_delta
+            continue
+        if name in articulation.CHANNELS:
+            angle, delta = face.action(name, lambda movement: _lift_cheeks(body.data, points, movement, name))
+            yield name, angle, delta, None
+            continue
         angle, mix = _MIXES[name]
         delta = np.zeros_like(points)
         for action, amount in mix.items():
@@ -130,10 +129,10 @@ def _expressions(services, body, points, names):
             else:
                 delta += amount * unit(action)
         if name in ("blink_l", "blink_r"):
-            _close_lid(points, delta, 1 if name == "blink_l" else -1)
+            gaze.close_lid(points, delta, 1 if name == "blink_l" else -1)
         if name in ("smile", "grin"):
             _lift_cheeks(body.data, points, delta, name)
-        yield name, angle, delta
+        yield name, angle, delta, None
 
 
 def _oral_material(obj, kind):
@@ -189,12 +188,6 @@ def _bite(services, points, teeth):
     return vertices, lower
 
 
-def _jaw(points, hinge, angle):
-    # Rotate around the transverse axis through joint-mouth, not the chin.
-    c, s = np.cos(angle), np.sin(angle)
-    return (points - hinge) @ np.array([[1, 0, 0], [0, c, s], [0, -s, c]]) + hinge
-
-
 def _eyes(rig, eyes, points):
     # The center of each orbital helper remains stable when a cornea is removed.
     mesh = _points(eyes)
@@ -237,7 +230,7 @@ def animate(services, body, parts, shapes=None, eye_bones=True):
         obj = parts.get(role)
         if obj:
             fitted.append((obj, _points(obj), *_fitting(services, obj)))
-    hinge = points[14590:14598].mean(axis=0)
+    eyes = _points(parts["eyes"]) if parts.get("eyes") else np.empty((0, 3))
     teeth, tongue = parts.get("teeth"), parts.get("tongue")
     if teeth:
         dentition, lower = _bite(services, points, teeth)
@@ -246,20 +239,25 @@ def animate(services, body, parts, shapes=None, eye_bones=True):
         rest_tongue = _points(tongue)
         _oral_material(tongue, "tongue")
 
-    for name, angle, delta in _expressions(services, body, points, names):
+    face = _fit_face(services, body, points)
+    for name, angle, delta, eye_delta in _expressions(face, body, eyes, names):
+        if eye_delta is not None and len(eyes):
+            _key(parts["eyes"], name, eyes + eye_delta)
         _key(body, name, points + delta)
         for obj, rest, indices, weights in fitted:
             movement = np.einsum("ij,ijk->ik", weights, delta[indices])
-            if obj.data.get("wasd_brows") is False and name in ("blink_l", "blink_r", "squint"):
+            if obj.data.get("wasd_brows") is False and name.startswith(("blink_", "squint", "eyeBlink", "eyeSquint")):
                 follicles.tilt(rest, movement)
             if np.max(np.abs(movement)) > .00005:
                 _key(obj, name, rest + movement)
-        if angle and teeth:
+        if not angle and name not in face.slides:
+            continue
+        if teeth:
             moved = dentition.copy()
-            moved[lower] = _jaw(dentition[lower], hinge, angle)
+            moved[lower] = face.jaw(dentition[lower], name, angle)
             _key(teeth, name, moved)
-        if angle and tongue:
-            _key(tongue, name, _jaw(rest_tongue, hinge, angle))
-    eyes = _eyes(body.parent, parts["eyes"], points) if eye_bones and parts.get("eyes") else []
+        if tongue:
+            _key(tongue, name, face.tongue(rest_tongue, name, angle))
+    bones = _eyes(body.parent, parts["eyes"], points) if eye_bones and parts.get("eyes") else []
     body["wasd_face"] = True
-    return {"shapes": names, "eye_bones": eyes}
+    return {"shapes": names, "eye_bones": bones}

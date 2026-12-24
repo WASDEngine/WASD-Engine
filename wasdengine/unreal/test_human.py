@@ -1,6 +1,5 @@
-"""Offline Creator contract tests. No editor, sign-in or cloud requests."""
+"""Offline tests for local MetaHuman assembly and MakeHuman import in Unreal."""
 
-import json
 import runpy
 import sys
 import tempfile
@@ -18,11 +17,9 @@ ACTOR = FOLDER + "/BP_Mika"
 class Character:
     def __init__(self, name):
         self.name = name
-        self.has_high_resolution_textures = False
+        self.has_high_resolution_textures = True
         self.eyes = Obj(eye_left=Obj(iris=Obj()), eye_right=Obj(iris=Obj()))
         self.eyes_settings = Obj(copy=lambda: self.eyes)
-        self.skin = Obj(skin=Obj(face_texture_index=0), desired_texture_sources_resolutions=Obj())
-        self.skin_settings = Obj(copy=lambda: self.skin)
 
     def get_path_name(self):
         return f"{SOURCE}.{self.name}"
@@ -57,10 +54,6 @@ class CreatorTests(unittest.TestCase):
             path = self.data / item
             path.parent.mkdir(parents=True)
             path.touch()
-        (self.data / "TextureSynthesis/T/texture_attributes.json").write_text(json.dumps({"attributes": {
-            "Face Wrinkles": {"names": ["Low", "Medium", "High"], "values": [0, 1, 2, 2]},
-            "Face Marks": {"values": [0, 0, 0, 0]}, "Face Stubble": {"values": [0, 0, 1, 0]},
-        }}))
         self.spec = dict(name="Mika", seed=17, preset="lead", gender="female", quality="hero",
                          age=62, eyes="hazel", hair_color="brown", outfit="work")
         self.unreal = u = Mock()
@@ -69,7 +62,6 @@ class CreatorTests(unittest.TestCase):
         u.MetaHumanCharacter = Character
         u.SkeletalMeshComponent = Mesh
         u.ChaosClothComponent = Cloth
-        u.MetaHumanCharacterTextureRequestParams = u.MetaHumanCharacterAutoRiggingRequestParams = Obj
         u.MetaHumanCharacterEditorBuildParameters = u.MetaHumanPipelineSlotSelection = u.MetaHumanPaletteItemPath = Obj
         self.original = Character("Ada")
         self.draft = Character("Mika")
@@ -101,8 +93,10 @@ class CreatorTests(unittest.TestCase):
         self.pigment = Obj(name="Melanin", set_float=Mock(return_value=True))
         self.shirt = Obj(name="PrimaryColorShirt", set_color=Mock(return_value=True))
         instance.get_instance_parameters.return_value = [self.pigment, self.shirt]
-        editor.request_texture_sources.side_effect = lambda c, request: setattr(c, "has_high_resolution_textures", True)
-        editor.can_build_meta_human.side_effect = [False, True]
+        editor.can_build_meta_human.return_value = True
+        self.addCleanup(editor.request_auto_rigging.assert_not_called)
+        self.addCleanup(editor.request_texture_sources.assert_not_called)
+        self.addCleanup(editor.commit_skin_settings.assert_not_called)
         with patch.dict(sys.modules, {"unreal": u}):
             self.create = runpy.run_path(str(SCRIPT))["create_human"]
 
@@ -114,7 +108,7 @@ class CreatorTests(unittest.TestCase):
             path.touch()
         return True
 
-    def test_hero_styled_on_a_copy_then_rigged_and_saved(self):
+    def test_hero_styled_on_a_copy_then_assembled_with_its_local_rig(self):
         result = self.create(self.spec)
         self.assertTrue(result["ok"], result)
         self.assertEqual((result["character"], result["blueprint"], result["preset"]), (SOURCE, ACTOR, "Ada"))
@@ -124,33 +118,23 @@ class CreatorTests(unittest.TestCase):
         self.pigment.set_float.assert_called_once()
         self.shirt.set_color.assert_called_once()
         self.assertEqual(self.draft.eyes.eye_left.iris.primary_color_u, self.draft.eyes.eye_right.iris.primary_color_u)
-        self.assertEqual(self.draft.skin.skin.face_texture_index, 3)
-        self.assertEqual(self.draft.skin.desired_texture_sources_resolutions.face_normal, self.unreal.RequestTextureResolution.RES4K)
-        textures = self.editor.request_texture_sources.call_args.args[1]
-        rig = self.editor.request_auto_rigging.call_args.args[1]
-        self.assertTrue(textures.blocking and rig.blocking)
-        self.assertFalse(textures.report_progress or rig.report_progress)
-        self.assertEqual(rig.rig_type, self.unreal.MetaHumanRigType.JOINTS_AND_BLEND_SHAPES)
+        self.assertIn("retains its age", result["note"])
         params = self.editor.build_meta_human.call_args.args[1]
         self.assertEqual(params.pipeline_quality, self.unreal.MetaHumanQualityLevel.HIGH)
         self.assertEqual(params.common_folder_path, FOLDER + "/Common")
 
     def test_exact_preset_keeps_colors_and_uses_an_existing_rig(self):
-        self.draft.has_high_resolution_textures = True
-        self.editor.can_build_meta_human.side_effect = [True]
         result = self.create(dict(name="Mika", seed=0, metahuman_preset="Ada", quality="cinematic"))
         self.assertTrue(result["ok"], result)
         self.pigment.set_float.assert_not_called()
         self.shirt.set_color.assert_not_called()
         self.editor.commit_eyes_settings.assert_not_called()
-        self.editor.request_auto_rigging.assert_not_called()
-        self.editor.request_texture_sources.assert_not_called()
         self.assertEqual(self.editor.build_meta_human.call_args.args[1].pipeline_type,
                          self.unreal.MetaHumanDefaultPipelineType.CINEMATIC)
 
-    def test_preflight_refuses_a_missing_texture_model_and_interactive_sign_in(self):
+    def test_preflight_requires_core_data_and_unattended_editor_flags(self):
         self.unreal.SystemLibrary.get_command_line.return_value = "-AgentMode -unattended -nop4"
-        self.assertIn("sign-in", self.create(self.spec)["reason"])
+        self.assertIn("Agent Mode", self.create(self.spec)["reason"])
         self.unreal.SystemLibrary.get_command_line.return_value += " -NoMetaHumanAccountPortalLoginFallback"
         (self.data / "TextureSynthesis/T/model.ar").unlink()
         self.assertIn("Core Data", self.create(self.spec)["reason"])
@@ -169,7 +153,6 @@ class CreatorTests(unittest.TestCase):
         result = self.create(dict(self.spec, gender="male"))
         self.assertTrue(result["fallback"])
         self.assets.delete_loaded_asset.assert_called_once_with(self.draft)
-        self.editor.request_texture_sources.assert_not_called()
 
     def test_no_clothes_no_success(self):
         self.instance.try_add_slot_selection.side_effect = None
@@ -177,7 +160,6 @@ class CreatorTests(unittest.TestCase):
         result = self.create(self.spec)
         self.assertIn("outfit", result["reason"])
         self.assets.delete_loaded_asset.assert_called_once_with(self.draft)
-        self.editor.request_texture_sources.assert_not_called()
 
     def test_adds_a_bound_groom_if_the_preset_has_no_hair(self):
         self.selections.clear()
@@ -191,21 +173,35 @@ class CreatorTests(unittest.TestCase):
             "Hair", "/MetaHumanCharacter/Optional/Grooms/Bindings/Hair/WI_Hair_L_Straight"
         )
 
-    def test_missing_sign_in_does_not_advance_to_rigging(self):
-        self.editor.request_texture_sources.side_effect = None
+    def test_missing_local_textures_skip_the_exact_preset_before_editing(self):
+        (self.data / "Presets/Eve.uasset").touch()
+        self.original.has_high_resolution_textures = False
+        result = self.create(dict(self.spec, metahuman_preset="Ada"))
+        self.assertIn("high-resolution textures", result["reason"])
+        self.unreal.load_asset.assert_called_once_with("/MetaHumanCharacter/Optional/Presets/Ada")
+        self.tools.duplicate_asset.assert_not_called()
+        self.editor.try_add_object_to_edit.assert_not_called()
+
+    def test_incomplete_rig_discards_only_the_draft_before_styling(self):
+        self.editor.can_build_meta_human.return_value = False
         result = self.create(self.spec)
-        self.assertIn("sign-in", result["reason"])
-        self.assertTrue(result["fallback"])
-        self.editor.request_auto_rigging.assert_not_called()
+        self.assertIn("facial rig", result["reason"])
+        self.editor.commit_eyes_settings.assert_not_called()
         self.editor.remove_object_to_edit.assert_called_once_with(self.draft)
+        self.assets.delete_loaded_asset.assert_called_once_with(self.draft)
+        self.editor.build_meta_human.assert_not_called()
+
+    def test_rig_invalidated_during_styling_is_not_rebuilt(self):
+        self.editor.can_build_meta_human.side_effect = [True, False]
+        self.assertIn("invalidated", self.create(self.spec)["reason"])
+        self.editor.build_meta_human.assert_not_called()
         self.assets.delete_loaded_asset.assert_called_once_with(self.draft)
 
     def test_incomplete_rig_and_failed_cleanup_stop_before_assembly(self):
-        self.editor.can_build_meta_human.side_effect = [False, False]
+        self.editor.can_build_meta_human.return_value = False
         self.assets.delete_loaded_asset.return_value = False
         result = self.create(dict(self.spec, quality="crowd"))
         self.assertFalse(result["fallback"])
-        self.assertEqual(self.editor.request_auto_rigging.call_args.args[1].rig_type, self.unreal.MetaHumanRigType.JOINTS_ONLY)
         self.editor.build_meta_human.assert_not_called()
 
     def test_incomplete_blueprint_prevents_second_character(self):
@@ -222,7 +218,40 @@ class CreatorTests(unittest.TestCase):
         self.assets.save_directory.assert_not_called()
         self.assets.get_metadata_tag.return_value = "High"
         self.assets.save_directory.side_effect = None
-        self.editor.can_build_meta_human.side_effect = [True]
         result = self.create(self.spec)
         self.assertFalse(result["fallback"])
         self.assertIn("save", result["reason"])
+
+
+class MakeHumanTests(unittest.TestCase):
+    def test_import_requires_both_sets_of_morphs_except_for_crowds(self):
+        unreal = Mock()
+        with patch.dict(sys.modules, {"unreal": unreal}):
+            load = runpy.run_path(str(SCRIPT.with_name("wasd_makehuman.py")))["import_human"]
+        unreal.get_editor_subsystem.return_value.does_directory_exist.return_value = False
+        unreal.SkeletalMesh = Mock
+        mesh = Mock()
+        unreal.AssetImportTask.return_value.get_objects.return_value = [mesh]
+        component = unreal.new_object.return_value
+        mesh.get_path_name.return_value = "/Game/People/A/A.A"
+        short = ["blink_l", "smile", "mouth_open"]
+        full = ["jawOpen", "mouthSmileRight", "eyeBlinkLeft"]
+        for quality, shapes, expected in (("hero", short, False), ("game", full, False),
+                                          ("hero", short + full, True), ("crowd", [], True)):
+            with self.subTest(quality=quality, shapes=shapes), tempfile.TemporaryDirectory() as folder:
+                unreal.Paths.convert_relative_path_to_full.return_value = folder
+                bones = ["pelvis", "head", "foot_l", "hand_r"]
+                if quality != "crowd":
+                    bones.extend(["eye_l", "eye_r"])
+                component.get_num_bones.return_value = len(bones)
+                component.get_bone_name.side_effect = bones.__getitem__
+                mesh.get_all_morph_target_names.return_value = shapes
+
+                def save(_tasks, root=Path(folder)):
+                    path = root / "People/A/A.uasset"
+                    path.parent.mkdir(parents=True)
+                    path.touch()
+
+                unreal.AssetToolsHelpers.get_asset_tools.return_value.import_asset_tasks.side_effect = save
+                result = load({"name": "A", "quality": quality}, "A.glb")
+                self.assertEqual(result["ok"], expected, result)

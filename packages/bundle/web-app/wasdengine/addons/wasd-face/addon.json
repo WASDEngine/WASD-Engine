@@ -2,15 +2,17 @@
   "id": "wasd-face",
   "title": "WASD Face",
   "host": "godot",
-  "version": "1.2.1",
+  "version": "1.3.0",
   "category": "characters",
-  "cue": "faces: blinking, eyes that follow, a mouth moved by voice",
-  "summary": "A character's face in one node: blinks, eyes and a head that turn to what they look at, a mouth that follows any voice recording's loudness, and expressions, on models with face shapes or eye bones.",
+  "cue": "faces: blinking, gaze, speech and facial capture",
+  "summary": "Animate facial expressions, blinks, gaze and speech on models with face shapes or eye bones. Drive the face directly with captured blend shape weights.",
   "useWhen": "A character is seen up close or speaks: a hero in third person, a shopkeeper, a companion, anyone in a dialogue or a cutscene. Works on MPFB humans given a face as the mpfb guide says, on VRM models, on models with ARKit's shapes, and on any model with blink and mouth blend shapes or eye bones.",
   "avoidWhen": "Characters seen only from afar or in a crowd; a model with neither face blend shapes nor eye bones, which it cannot move; or lip sync by phoneme, which needs visemes made for each line.",
   "tags": [
     "face",
     "facial-animation",
+    "facial-capture",
+    "arkit",
     "blink",
     "eyes",
     "look-at",
@@ -52,6 +54,6 @@
   },
   "verified": {
     "godot": "4.8",
-    "date": "2026-12-15"
+    "date": "2026-12-23"
   }
 }

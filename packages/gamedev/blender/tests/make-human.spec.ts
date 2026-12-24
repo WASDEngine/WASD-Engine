@@ -15,7 +15,7 @@ interface Script {
 }
 
 const spec: HumanSpec = { name: 'Sam', preset: 'runner', quality: 'hero', seed: 9 }
-const measurements = { bones: 55, expressions: 15, triangles: 81547, bytes: 4 }
+const measurements = { bones: 55, expressions: 67, triangles: 81547, bytes: 4 }
 let ctx: Context
 let root: string
 let path: string
@@ -59,7 +59,7 @@ async function finish(staged: string, report: object): Promise<void> {
   await writeFile(join(dirname(staged), 'report.json'), JSON.stringify({ path: staged, ...report }))
 }
 
-it('runs the packaged driver with appearance options and delivers the Unreal fallback with its credits', async () => {
+it('runs the packaged driver with appearance options and delivers the Unreal model with its credits', async () => {
   await activate()
   const appearance = { age: 40, eyes: 'green', hair_color: 'black', outfit: 'formal', gender: 'female' } as const
   const credit = 'Portrait credit'

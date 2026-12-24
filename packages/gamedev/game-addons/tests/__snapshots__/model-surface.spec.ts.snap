@@ -2,16 +2,16 @@
 
 exports[`offers the same human creator to both callers, requiring an absolute project only over MCP > human creator 1`] = `
 {
-  "description": "Create and rig one dressed human in the project. Unreal prefers MetaHuman Creator (Epic cloud rigging and textures). Godot and automatic fallback use local MakeHuman. Use the returned Blueprint, mesh or GLB and keep any credit.",
+  "description": "Create a dressed human with body and facial rigs locally in Godot or Unreal. Use the returned mesh, GLB or Blueprint and keep any credit.",
   "name": "game_create_human",
   "parameters": {
     "properties": {
       "age": {
-        "description": "18–90. Creator approximates appearance with installed assets.",
+        "description": "18–90.",
         "type": "integer",
       },
       "creator": {
-        "description": "Default auto. An explicit creator disables fallback.",
+        "description": "auto (default) uses MakeHuman in both engines. metahuman requires a local Unreal preset with rig and textures.",
         "enum": [
           "auto",
           "metahuman",
@@ -51,7 +51,7 @@ exports[`offers the same human creator to both callers, requiring an absolute pr
         "type": "string",
       },
       "metahuman_preset": {
-        "description": "Require this exact installed Creator preset.",
+        "description": "Require this exact local MetaHuman preset in Unreal.",
         "type": "string",
       },
       "name": {
@@ -84,7 +84,7 @@ exports[`offers the same human creator to both callers, requiring an absolute pr
         "type": "string",
       },
       "quality": {
-        "description": "hero (default), lighter game or crowd, or cinematic for Unreal close-ups.",
+        "description": "MakeHuman hero (default) and lighter game include ARKit-style facial controls. crowd rigs the body only. cinematic uses hero on MakeHuman.",
         "enum": [
           "hero",
           "game",

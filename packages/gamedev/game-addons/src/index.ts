@@ -1,8 +1,8 @@
 /**
  * Game add-ons: a curated catalog of Godot add-ons and Blender add-ons, WASD Engine's own and third-party ones, each
  * pinned to an archive and a SHA-256 or shipped in the catalog, and verified with WASD Engine's Godot and Blender,
- * offered through `game_addons`. The companion `game_create_human` tool routes characters to MetaHuman Creator or to
- * the catalog's MakeHuman add-on. The `game-addons` system prompt section lists every add-on that
+ * offered through `game_addons`. The companion `game_create_human` tool uses MakeHuman locally in both engines
+ * and supports explicit requests for prepared Unreal MetaHumans. The `game-addons` system prompt section lists every add-on that
  * agents may use under its category with a few words on its use, and the agent installs one when it decides that the
  * game needs it, without asking the user. Installing one unpacks it into the game project (Godot) or the shared Blender
  * add-on store, records it in the project's `.wasdengine/addons.json`, and makes its usage guide a skill of the

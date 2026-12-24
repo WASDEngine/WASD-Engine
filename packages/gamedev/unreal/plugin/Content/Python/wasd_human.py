@@ -1,6 +1,5 @@
-"""Build a playable MetaHuman from the user's installed Creator content in Unreal Agent Mode."""
+"""Assemble an installed, fully rigged MetaHuman preset locally in Unreal Agent Mode."""
 
-import json
 import random
 import re
 from pathlib import Path
@@ -51,31 +50,6 @@ def _candidates(data, spec):
     else:
         random.Random(spec["seed"]).shuffle(presets)
     return [f"{_OPTIONAL}/{p.relative_to(data).with_suffix('').as_posix()}" for p in presets]
-
-
-def _face_texture(data, spec, current):
-    """Approximate age with Creator's wrinkle bands while preserving stubble and marks."""
-    if "age" not in spec:
-        return current
-    files = list((data / "TextureSynthesis").rglob("texture_attributes.json"))
-    if len(files) != 1:
-        return current
-    attributes = json.loads(files[0].read_text(encoding="utf-8-sig"))["attributes"]
-    wrinkles = attributes["Face Wrinkles"]
-    band = "Medium"
-    if spec["age"] < 35:
-        band = "Low"
-    elif spec["age"] >= 60:
-        band = "High"
-    target = wrinkles["names"].index(band)
-    traits = [attributes[key]["values"] for key in ("Face Stubble", "Face Marks")]
-    choices = [
-        i for i, level in enumerate(wrinkles["values"])
-        if level == target and all(t[i] == t[current] for t in traits)
-    ]
-    if current in choices or not choices:
-        return current
-    return random.Random(spec["seed"]).choice(choices)
 
 
 def _matches_body(editor, character, gender):
@@ -163,30 +137,6 @@ def _prepare(editor, character, spec, data):
         editor.commit_eyes_settings(character, eyes)
     _dress(editor, character, spec, data)
 
-    # Both blocking calls return void, including on authentication and service failures.
-    quality = spec["quality"]
-    skin = character.skin_settings.copy()
-    texture = _face_texture(data, spec, skin.skin.face_texture_index)
-    if not character.has_high_resolution_textures or texture != skin.skin.face_texture_index:
-        sizes = unreal.RequestTextureResolution
-        size = {"cinematic": sizes.RES8K, "hero": sizes.RES4K, "game": sizes.RES2K, "crowd": sizes.RES2K}[quality]
-        skin.skin.face_texture_index = texture
-        sources = skin.desired_texture_sources_resolutions
-        sources.face_albedo = sources.face_normal = sources.face_cavity = sources.face_animated_maps = size
-        sources.body_albedo = sources.body_normal = sources.body_cavity = sources.body_masks = size
-        editor.commit_skin_settings(character, skin)
-        request = unreal.MetaHumanCharacterTextureRequestParams(blocking=True, report_progress=False)
-        editor.request_texture_sources(character, request)
-        if not character.has_high_resolution_textures:
-            raise _Unavailable("Creator could not download textures. Check MetaHuman sign-in and connectivity.")
-    if not editor.can_build_meta_human(character):
-        rigs = unreal.MetaHumanRigType
-        rig = rigs.JOINTS_ONLY if quality == "crowd" else rigs.JOINTS_AND_BLEND_SHAPES
-        request = unreal.MetaHumanCharacterAutoRiggingRequestParams(blocking=True, report_progress=False, rig_type=rig)
-        editor.request_auto_rigging(character, request)
-        if not editor.can_build_meta_human(character):
-            raise _Unavailable("Creator could not finish the rig. Check MetaHuman sign-in and connectivity.")
-
 
 def _build_params(quality, folder):
     pipelines = unreal.MetaHumanDefaultPipelineType
@@ -250,7 +200,7 @@ def create_human(spec):
             raise _Unavailable("MetaHuman Creator is unavailable in this Unreal session.")
         flags = unreal.SystemLibrary.get_command_line().lower().split()
         if not {"-agentmode", "-unattended", "-nometahumanaccountportalloginfallback", "-nop4"}.issubset(flags):
-            raise _Unavailable("Restart Unreal in WASD Engine to use unattended MetaHuman sign-in.")
+            raise _Unavailable("Restart Unreal in WASD Engine to assemble a preset in Agent Mode.")
         data = _core_data()
         candidates = _candidates(data, spec)
         if not candidates:
@@ -261,7 +211,7 @@ def create_human(spec):
         for path in candidates:
             stage = "opening a Creator preset"
             preset = unreal.load_asset(path)
-            if not isinstance(preset, unreal.MetaHumanCharacter):
+            if not isinstance(preset, unreal.MetaHumanCharacter) or not preset.has_high_resolution_textures:
                 continue
             # Duplicate a complete Creator preset, including its facial state, materials,
             # fitted grooms and clothing. Never edit or save the installed original.
@@ -273,12 +223,18 @@ def create_human(spec):
             try:
                 if not editor.try_add_object_to_edit(character):
                     raise _Unavailable("Creator cannot edit this preset. Check installed Core Data.")
+                # Creator checks for local face DNA and textures only on drafts open for editing.
+                # Skip incomplete presets without requesting either service.
+                if not editor.can_build_meta_human(character):
+                    continue
                 if "gender" in spec and not _matches_body(editor, character, spec["gender"]):
                     if spec.get("metahuman_preset"):
                         return {"ok": False, "reason": "The preset and body type conflict. Choose one.", "fallback": False}
                     continue
-                stage = "styling and rigging the character"
+                stage = "styling the character"
                 _prepare(editor, character, spec, data)
+                if not editor.can_build_meta_human(character):
+                    raise _Unavailable("Styling invalidated the local MetaHuman rig or textures.")
                 stage = f"assembling {folder}"
                 building = True
                 editor.build_meta_human(character, params)
@@ -301,12 +257,12 @@ def create_human(spec):
                 raise _Unavailable(f"Could not save the complete MetaHuman. Check {folder} before retrying.")
             return {
                 "ok": True, "character": source, "blueprint": blueprint, "preset": preset.get_name(),
-                "note": "Age uses approximate wrinkle bands. Outfit styles adjust supported garment colors.",
+                "note": "The preset retains its age, skin textures and facial rig. Outfit styles adjust supported garment colors.",
             }
-        raise _Unavailable("No installed Creator preset matched. Choose a specific MetaHuman preset.")
+        raise _Unavailable("No matching local MetaHuman preset has both a facial rig and high-resolution textures. Choose a prepared preset or use MakeHuman.")
     except _Unavailable as error:
         return {"ok": False, "reason": str(error), "fallback": fallback}
     except Exception as error:
-        # Unreal exceptions can contain external service messages and local paths.
+        # Unreal exceptions can contain local paths.
         reason = f"MetaHuman failed while {stage} ({type(error).__name__}). Check the Unreal log."
         return {"ok": False, "reason": reason, "fallback": fallback}

@@ -144,7 +144,7 @@ describe.skipIf(engineRoot === '')('Unreal tools with a real Unreal Engine', { t
     await rm(root, { recursive: true, force: true, maxRetries: 3 })
   }, 60_000)
 
-  it.skipIf(humanGlb === '')('imports one MakeHuman mesh and drives a facial expression on its rig', async () => {
+  it.skipIf(humanGlb === '')('imports one MakeHuman mesh and drives its face after restarting Unreal', async () => {
     const project = join(composition.work, 'crew')
     const source = join(project, 'Models', 'People', 'Aria.glb')
     await mkdir(dirname(source), { recursive: true })
@@ -158,18 +158,41 @@ describe.skipIf(engineRoot === '')('Unreal tools with a real Unreal Engine', { t
     if (!result?.ok || !('mesh' in result)) throw new Error(JSON.stringify(result))
     expect(result.mesh).toMatch(/^\/Game\/People\/Aria\//u)
     await access(join(project, 'Content', result.mesh.slice('/Game/'.length) + '.uasset'))
+    await call('unreal_stop', { project: 'crew', editor: true })
+    const glb = await readFile(source)
+    const scene = JSON.parse(glb.toString('utf8', 20, 20 + glb.readUInt32LE(12))) as { meshes: { extras: { targetNames: string[] } }[] }
+    const targets = scene.meshes[0]!.extras.targetNames.toSorted()
+    expect(targets).toEqual(expect.arrayContaining(['blink_l', 'smile', 'mouth_open', 'jawOpen', 'eyeBlinkLeft', 'mouthSmileRight']))
     expect(returned(await call('unreal_python', { project: 'crew', save: false, code: `
 mesh = unreal.load_asset(${JSON.stringify(result.mesh)})
 comp = unreal.new_object(unreal.SkeletalMeshComponent)
 comp.set_skeletal_mesh_asset(mesh)
-comp.set_morph_target('smile', 0.8)
-[comp.get_num_bones(), comp.get_num_materials() > 0, round(comp.get_morph_target('smile'), 1)]` }))).toEqual([55, true, 0.8])
+targets = sorted(str(key) for key in mesh.get_all_morph_target_names())
+pose = {'smile': 0.2, 'jawOpen': 0.5, 'eyeBlinkLeft': 1.0, 'mouthSmileRight': 0.8}
+for key, value in pose.items():
+    comp.set_morph_target(key, value)
+weights = [round(comp.get_morph_target(key), 1) for key in pose]
+[comp.get_num_bones(), comp.get_num_materials() > 0, targets, weights]` }))).toEqual([55, true, targets, [0.2, 0.5, 1, 0.8]])
     expect(await run()).toMatchObject({ ok: false, fallback: false })
     expect(await readFile(file, 'utf8')).toBe(descriptor)
     await call('unreal_stop', { project: 'crew', editor: true })
+  }, 2 * START_MS)
+
+  it.skipIf(process.env.WASD_UNREAL_TEST_CREATOR !== 'stock')('declines a stock preset without modifying the project', async () => {
+    const project = join(composition.work, 'stock')
+    await mkdir(project, { recursive: true })
+    const file = join(project, 'Stock.uproject')
+    const descriptor = '{"FileVersion":3,"EngineAssociation":"5.9"}'
+    await writeFile(file, descriptor)
+    const spec = { name: 'Ari', preset: 'lead', quality: 'hero', seed: 17, metahuman_preset: 'Grace' } as const
+    const result = await composition.ctx.serial('game-mcp/unreal-human', project, spec, undefined, new AbortController().signal)
+    expect(result).toMatchObject({ ok: false, reason: expect.stringContaining('facial rig and high-resolution textures') as string })
+    expect(await readFile(file, 'utf8')).toBe(descriptor)
+    await expect(access(join(project, 'Content/MetaHumans/Ari'))).rejects.toMatchObject({ code: 'ENOENT' })
+    await call('unreal_stop', { project: 'stock', editor: true })
   })
 
-  // This opt-in case requests cloud work from Epic. An installed engine or local GLB alone never enables it.
+  // Enable only with a locally rigged, fully textured Creator preset installed.
   it.skipIf(process.env.WASD_UNREAL_TEST_CREATOR !== '1')('assembles a MetaHuman and reloads its source and actor after restarting Unreal', async () => {
     const project = join(composition.work, 'cast')
     await mkdir(project, { recursive: true })

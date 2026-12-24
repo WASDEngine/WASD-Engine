@@ -87,7 +87,7 @@ Settings › General shows **Game engines** with the state of each engine and a 
 
 The links and the buttons show only for a chosen engine, except the license's link.
 
-When the Unreal plugin reports `metaHumanCoreData`, the engine card and Settings show whether MetaHuman Creator Core Data is included in the download or already installed. If the data is missing, the default human creator uses MakeHuman automatically.
+When the Unreal plugin reports `metaHumanCoreData`, the engine card and Settings show whether MetaHuman Creator Core Data is included in the download or already installed. The default MakeHuman rig runs locally with or without Core Data.
 
 <a id="the-engine-of-a-new-game"></a>
 ### The engine of a new game

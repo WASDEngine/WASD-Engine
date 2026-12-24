@@ -1,6 +1,6 @@
 /**
- * One character call for both project types. Unreal's provider owns Creator and imports. Blender owns rigging and
- * export when the project uses Godot or Creator is unavailable. A completed GLB remains usable if import fails.
+ * Blender rigs and exports a local MakeHuman character for either engine. Only an explicit MetaHuman request
+ * selects a prepared Unreal preset. A completed GLB remains usable if import fails.
  * @module @deepseek-ai/dsh-game-addons/src/human
  */
 import { writeFile } from 'node:fs/promises'
@@ -48,7 +48,6 @@ const OUTPUT = {
     bytes: { type: 'integer' },
     credit: { type: 'string' },
     creditFile: { type: 'string' },
-    fallback: { type: 'string', description: 'Why this Unreal project used MakeHuman.' },
     note: { type: 'string', description: 'Appearance limits or import work remaining after the rig was saved.' },
   },
 } as const
@@ -66,14 +65,35 @@ function validate(spec: HumanSpec): void {
   }
 }
 
-async function importRig(ctx: Context, folder: string, spec: HumanSpec, glb: string, engine: 'godot' | 'unreal', signal: AbortSignal): Promise<Pick<HumanValue, 'note' | 'mesh'>> {
-  try {
-    if (engine === 'godot') {
-      const report = await ctx.get('godot')?.importProject(folder, signal)
-      if (report === undefined) return { note: 'Run Godot import when the runtime is available.' }
-      const issue = report.issues[0]
-      return issue === undefined ? {} : { note: `Check the Godot project import. ${issue.message.slice(0, 400)}` }
+/** The add-on batch imports the finished GLB along with its helpers. Never retry an interrupted import. */
+async function importGodotRig(
+  ctx: Context, manager: GameAddonToolHost['manager'], folder: string, quality: HumanSpec['quality'], signal: AbortSignal,
+): Promise<Pick<HumanValue, 'note'>> {
+  const helpers = quality === 'crowd' ? [] : manager.allowedEntries().filter(entry =>
+    entry.host === 'godot' && (entry.id === 'wasd-face' || entry.id === 'wasd-materials'))
+  if (helpers.length > 0) {
+    const presence = await manager.presence(folder)
+    const missing = helpers.map(entry => entry.id).filter(id => presence.get(id)?.state === 'absent')
+    if (missing.length > 0) {
+      const batch = await manager.installAll(folder, missing, {}, signal)
+      signal.throwIfAborted()
+      const failure = batch.outcomes.find(outcome => outcome.state === 'failed')
+      const notes = [batch.notes[0], batch.importIssues[0], failure?.error.message].filter(Boolean).join(' ')
+      return notes ? { note: `GLB saved. ${notes.slice(0, 400)}` } : {}
     }
+  }
+  const report = await ctx.get('godot')?.importProject(folder, signal)
+  if (report === undefined) return { note: 'GLB saved. Import pending. The Godot runtime is unavailable.' }
+  const issue = report.issues[0]
+  return issue === undefined ? {} : { note: `Check the Godot project import. ${issue.message.slice(0, 400)}` }
+}
+
+async function importRig(
+  ctx: Context, manager: GameAddonToolHost['manager'], folder: string, spec: HumanSpec, glb: string, engine: 'godot' | 'unreal', signal: AbortSignal,
+): Promise<Pick<HumanValue, 'note' | 'mesh'>> {
+  try {
+    signal.throwIfAborted()
+    if (engine === 'godot') return await importGodotRig(ctx, manager, folder, spec.quality, signal)
     const result = await ctx.serial('game-mcp/unreal-human', folder, spec, glb, signal)
     if (result?.ok && 'mesh' in result) return { mesh: result.mesh }
     return { note: `GLB saved. Import pending. ${result?.ok === false ? result.reason : NO_EDITOR}` }
@@ -95,12 +115,8 @@ async function saveCredit(glb: string, credit: string | undefined): Promise<Pick
   }
 }
 
-function nativeResult(result: UnrealHumanResult | undefined, spec: HumanSpec): HumanValue | string {
-  if (!result) return NO_EDITOR
-  if (!result.ok) {
-    if (result.fallback === false) throw new GameAddonError(result.reason, 'GAME_HUMAN_CREATOR_FAILED')
-    return result.reason
-  }
+function nativeResult(result: UnrealHumanResult | undefined, spec: HumanSpec): HumanValue {
+  if (!result?.ok) throw new GameAddonError(result?.reason ?? NO_EDITOR, 'GAME_HUMAN_CREATOR_FAILED')
   if (!('blueprint' in result)) throw new GameAddonError('Creator returned no assembled Blueprint.', 'GAME_HUMAN_CREATOR_FAILED')
   const { character, blueprint, preset, note } = result
   return { creator: 'metahuman', quality: spec.quality, seed: spec.seed, character, blueprint, ...preset === undefined ? {} : { preset }, ...note === undefined ? {} : { note } }
@@ -116,19 +132,19 @@ function nativeResult(result: UnrealHumanResult | undefined, spec: HumanSpec): H
 export function humanTool(ctx: Context, host: GameAddonToolHost, connected: boolean): ToolDefinition {
   return defineTool({
     name: HUMAN_TOOL,
-    description: 'Create and rig one dressed human in the project. Unreal prefers MetaHuman Creator (Epic cloud rigging and textures). Godot and automatic fallback use local MakeHuman. Use the returned Blueprint, mesh or GLB and keep any credit.',
+    description: 'Create a dressed human with body and facial rigs locally in Godot or Unreal. Use the returned mesh, GLB or Blueprint and keep any credit.',
     parameters: {
       name: { type: 'string', required: true, description: 'New asset name, e.g. Ari. ASCII letter then up to 31 letters, digits or underscores.' },
       preset: { type: 'string', enum: PRESETS, description: 'Default lead. Overrides below are optional.' },
-      quality: { type: 'string', enum: QUALITY, description: 'hero (default), lighter game or crowd, or cinematic for Unreal close-ups.' },
+      quality: { type: 'string', enum: QUALITY, description: 'MakeHuman hero (default) and lighter game include ARKit-style facial controls. crowd rigs the body only. cinematic uses hero on MakeHuman.' },
       seed: { type: 'integer', description: 'Defaults to a number based on name. Reuse with the same preset to repeat a face.' },
       gender: { type: 'string', enum: ['female', 'male'] },
-      age: { type: 'integer', description: '18–90. Creator approximates appearance with installed assets.' },
+      age: { type: 'integer', description: '18–90.' },
       eyes: { type: 'string', enum: ['brown', 'dark', 'hazel', 'green', 'blue', 'gray'] },
       hair_color: { type: 'string', enum: ['black', 'dark', 'brown', 'auburn', 'red', 'blonde', 'gray', 'white'] },
       outfit: { type: 'string', enum: ['casual', 'formal', 'work', 'sport'] },
-      creator: { type: 'string', enum: ['auto', 'metahuman', 'makehuman'], description: 'Default auto. An explicit creator disables fallback.' },
-      metahuman_preset: { type: 'string', description: 'Require this exact installed Creator preset.' },
+      creator: { type: 'string', enum: ['auto', 'metahuman', 'makehuman'], description: 'auto (default) uses MakeHuman in both engines. metahuman requires a local Unreal preset with rig and textures.' },
+      metahuman_preset: { type: 'string', description: 'Require this exact local MetaHuman preset in Unreal.' },
       project: { type: 'string', ...connected ? { required: true } : {}, description: connected ? 'Absolute project folder.' : 'Project folder. Defaults to the nearest game.' },
     },
     output: {
@@ -139,7 +155,7 @@ export function humanTool(ctx: Context, host: GameAddonToolHost, connected: bool
         return [{ type: 'text', text: JSON.stringify(fields) }]
       },
     },
-    // The cold editor start, cloud assembly and a possible local export each have their own shorter time limits.
+    // Local export and a cold editor import have separate, shorter time limits.
     timeoutMs: 90 * 60_000,
     isConcurrencySafe: () => false,
     async execute(args, exec): Promise<HumanValue> {
@@ -163,39 +179,31 @@ export function humanTool(ctx: Context, host: GameAddonToolHost, connected: bool
         throw new ToolArgsError(['MetaHuman Creator and metahuman_preset require an Unreal project and cannot use MakeHuman.'])
       }
       signal.throwIfAborted()
-      let fallback: string | undefined
-      if (engine === 'unreal' && creator !== 'makehuman') {
+      if (requireNative) {
         const nativeSpec = metahuman_preset === undefined ? { ...CAST[preset], ...spec } : spec
         const result = await ctx.serial('game-mcp/unreal-human', folder, nativeSpec, undefined, signal)
         signal.throwIfAborted()
-        const native = nativeResult(result, spec)
-        if (typeof native !== 'string') return native
-        if (requireNative) throw new GameAddonError(native, 'GAME_HUMAN_CREATOR_FAILED')
-        fallback = native
+        return nativeResult(result, spec)
       }
       const relative = `${PEOPLE}/${name}.glb`
       if (await projectEntry(folder, relative) !== undefined) throw new ToolArgsError([`${relative} exists. Choose a new name.`])
-      if (fallback !== undefined && !host.manager.allowed('mpfb')) {
-        throw new GameAddonError(`${fallback} MakeHuman is turned off in Add-ons.`, 'GAME_ADDON_PERMISSION_DENIED')
-      }
+      if (!host.manager.allowed('mpfb')) throw new GameAddonError('MakeHuman is turned off in Add-ons.', 'GAME_ADDON_PERMISSION_DENIED')
       await host.manager.install(folder, 'mpfb', {}, signal)
       const path = join(await projectFolder(folder, PEOPLE), `${name}.glb`)
       signal.throwIfAborted()
       const rig = await ctx.serial('game-mcp/make-human', path, engine, spec, exec).catch((error: unknown) => {
         signal.throwIfAborted()
         if (error instanceof HarnessError) throw error
-        const reason = fallback === undefined ? '' : `${fallback} `
-        throw new GameAddonError(`${reason}MakeHuman failed. ${errorMessage(error)}`, 'GAME_HUMAN_CREATOR_FAILED', { cause: error })
+        throw new GameAddonError(`MakeHuman failed. ${errorMessage(error)}`, 'GAME_HUMAN_CREATOR_FAILED', { cause: error })
       })
       signal.throwIfAborted()
       if (!rig) throw new ToolContextUnavailableError('MakeHuman needs the WASD Engine Blender tools.')
       const attribution = await saveCredit(path, rig.credit)
-      const imported = await importRig(ctx, folder, spec, path, engine, signal)
+      const imported = await importRig(ctx, host.manager, folder, spec, path, engine, signal)
       signal.throwIfAborted()
       return {
         creator: 'makehuman', seed, quality: quality === 'cinematic' ? 'hero' : quality, ...rig, ...attribution,
         path: engine === 'godot' ? `res://${relative}` : rig.path, ...imported,
-        ...fallback === undefined ? {} : { fallback },
       }
     },
   })

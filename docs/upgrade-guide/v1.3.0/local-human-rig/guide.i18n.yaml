@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v1.3.0/local-human-rig/guide.md
+/:
+  en: d60c723bba9fc0b7
+  zh: 590e257995338d73
+/using-local-human-rigs-in-unreal-and-godot:
+  en: a6926560d4b881fa
+  zh: 652d518a5be9a646
+/using-local-human-rigs-in-unreal-and-godot/change:
+  en: 523c29718e26250f
+  zh: 696bd311ee07407c
+/using-local-human-rigs-in-unreal-and-godot/migration:
+  en: df40682518f999da
+  zh: b8e951bc1515f721

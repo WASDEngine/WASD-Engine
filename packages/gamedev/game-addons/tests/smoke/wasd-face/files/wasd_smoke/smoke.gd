@@ -215,6 +215,42 @@ func _center_pixel() -> Color:
 	return image.get_pixel(image.get_width() / 2, image.get_height() / 2)
 
 
+## Hold complete frames on a rig with both individual and legacy controls, then return it to automatic motion.
+func _check_capture() -> String:
+	var bones := _model(SHAPES + ["eyeBlinkLeft", "eyeLookOutLeft", "jawOpen", "mouthClose", "mouthSmileRight", "tongueOut"])
+	var face := WasdFace3D.add_to(bones)
+	face.look_at_point(_place(30.0, 0.0))
+	face.mouth = 0.8
+	face.express("smile", 0.7, 0.0)
+	if not await _until(func() -> bool: return _value(bones, "smile") > 0.6 and _turn(bones, "Head").x > 5.0, 3.0):
+		return "the face never moved before capture"
+	var frame := {"blink_l": 0.9, "eyeBlinkLeft": 2, "mouth_open": 1, "jawOpen": 0.35, "mouthClose": 1, "smile": 1, "mouthSmileRight": 0.4, "eyeLookOutLeft": 0.6, "tongueOut": -1}
+	face.apply_capture(frame)
+	frame.clear()
+	face.blink()
+	await _wait(0.1)
+	for shape: String in SHAPES + ["tongueOut"]:
+		if not is_zero_approx(_value(bones, shape)):
+			return "capture kept an automatic or duplicate shape " + shape
+	if _turn(bones, "Head").length() > 0.01 or _turn(bones, "LeftEye").length() > 0.01:
+		return "head %s, eye %s, face %s during capture" % [_turn(bones, "Head"), _turn(bones, "LeftEye"), face.global_basis.z]
+	var expected := {"eyeBlinkLeft": 1.0, "jawOpen": 0.35, "mouthClose": 0.35, "mouthSmileRight": 0.4, "eyeLookOutLeft": 0.6}
+	for shape: String in expected:
+		if not is_equal_approx(_value(bones, shape), expected[shape]):
+			return "capture lost or misapplied " + shape
+	face.apply_capture({"blink_r": 0.0005, "mouthClose": 1.0, "jawopen": 0.5, "tongueOut": NAN})
+	for shape: String in expected:
+		if not is_zero_approx(_value(bones, shape)):
+			return "a later frame retained " + shape
+	if not is_equal_approx(_value(bones, "blink_r"), 0.0005) or not is_zero_approx(_value(bones, "tongueOut")):
+		return "capture dropped an original shape or accepted an invalid weight"
+	face.apply_capture({})
+	if not await _until(func() -> bool: return _value(bones, "smile") > 0.6 and _value(bones, "mouth_open") > 0.6 and _turn(bones, "Head").x > 5.0, 3.0):
+		return "automatic motion did not resume after capture"
+	bones.get_parent().queue_free()
+	return ""
+
+
 func _run() -> void:
 	if RenderingServer.get_current_rendering_method() != "gl_compatibility":
 		return _fail("the run draws with %s" % [RenderingServer.get_current_rendering_method()])
@@ -237,6 +273,9 @@ func _run() -> void:
 		return _fail("fits() is %s for a face, eyes alone, shapes alone, neither, and nothing" % [fits])
 	for other: Skeleton3D in [only_eyes, plain]:
 		other.get_parent().queue_free()
+	var capture_issue := await _check_capture()
+	if capture_issue != "":
+		return _fail(capture_issue)
 
 	# 2. The parts it finds, and blinking by itself.
 	var face := WasdFace3D.new()

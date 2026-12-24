@@ -96,7 +96,7 @@ describe('WASD Engine\'s own build of Unreal Engine', () => {
     ['a game without RigLogic', { runtime: { ...RUNTIME, gamePlugins: ['MetaHumanCharacter', 'MetaHumanSDK'] } }],
     ['another engine build', { runtime: { ...RUNTIME, build: 'old' } }],
     ['no Creator', { creatorFiles: {} }],
-    ['no authentication library', { creatorFiles: { ...CREATOR_FILES, 'Engine/Binaries/ThirdParty/EOSSDK/Mac/libEOSSDK-Mac-Shipping.dylib': '' } }],
+    ['missing Creator SDK dependency', { creatorFiles: { ...CREATOR_FILES, 'Engine/Binaries/ThirdParty/EOSSDK/Mac/libEOSSDK-Mac-Shipping.dylib': '' } }],
     ['an empty preset', { creatorFiles: { ...CREATOR_FILES, [`${OPTIONAL}/Presets/Ada.uasset`]: '' } }],
     ['a truncated texture model', { creatorFiles: { ...CREATOR_FILES, [`${OPTIONAL}/TextureSynthesis/TS/compressed.ar`]: 'cut' } }],
   ] as const)('keeps the previous release when the archive contains %s', async (_problem, options) => {
