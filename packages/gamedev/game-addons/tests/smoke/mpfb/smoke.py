@@ -229,6 +229,38 @@ def expect_error(operation, message):
         raise AssertionError(f"Accepted invalid {message}")
 
 
+def check_complexion(creator, body):
+    """Measure color separately from the pores and creases that move in light."""
+    import numpy as np
+
+    c = creator.complexion
+    # A common UV boundary. Do not draw dark pixels into the adjacent skin
+    # while softening the small colored speckles in the source pigment.
+    source = np.empty((64, 512, 3), "f")
+    source[:, :256] = (.60, .42, .36)
+    source[:, 256:] = (.13, .07, .05)
+    source[:, :250:3, 1] -= .036
+    delta = (source[..., 0] - source[..., 1])[:, :240].std()
+    c._even_pigment(source)
+    assert (source[..., 0] - source[..., 1])[:, :240].std() < .35 * delta
+    assert np.allclose(source[:, 255], (.60, .42, .36), atol=.002)
+    assert np.allclose(source[:, 256], (.13, .07, .05), atol=.002)
+
+    # Sample the cheek in head space at a fixed resolution. Test both scan
+    # profiles against a plain complexion to isolate added color variation.
+    landmarks, _ = c._frame(body)
+    z, x = np.mgrid[-32:-18:128j, 25:43:160j].astype("f")
+    xyz = np.stack((x, np.zeros_like(x), z), axis=-1)
+    for profile, tone in (("soft", (.64, .47, .42)), ("defined", (.4, .25, .2))):
+        skin = np.full_like(xyz, tone)
+        orm = np.ones_like(skin)
+        height = c._face(skin, orm, xyz, landmarks, profile, 36, .1, np.random.default_rng(19))
+        assert (skin[..., 0] - skin[..., 1]).std() < .005
+        assert np.allclose(skin.mean(axis=(0, 1)), tone, atol=.02)
+        assert c._relief(height, orm)[..., :2].std() > .008
+        assert orm[..., 1].std() > .01
+
+
 def exercise(folder):
     from contextlib import redirect_stdout
     from io import StringIO
@@ -348,6 +380,7 @@ def exercise(folder):
     assert all("targets" not in p for p in data["meshes"][0]["primitives"])
     check_skin_maps(target, data, (512, 512), crowd=True)
     body = creator.human(hair="daisy", scan=False)
+    check_complexion(creator, body)
     # The fitted plate should catch a narrower highlight than the knuckle.
     # Read only the relevant texels, avoiding an extra full 8K buffer.
     nodes = body.active_material.node_tree.nodes

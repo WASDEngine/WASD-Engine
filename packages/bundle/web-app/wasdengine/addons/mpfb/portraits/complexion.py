@@ -202,6 +202,29 @@ def _atlas(mesh, side, points, native_origin=None):
     return xyz
 
 
+def _even_pigment(color):
+    """Separate the wearer's broad complexion from small, uneven dye patches."""
+    # Filter at the source resolution before the 8K expansion. Two box passes
+    # give a triangular kernel. Replicate the border so UV edges never wrap.
+    nearby = color
+    for _ in range(2):
+        for axis in (0, 1):
+            radius = max(1, round(color.shape[axis] * .007))
+            width = 2 * radius + 1
+            pad = [(0, 0)] * 3
+            pad[axis] = (radius + 1, radius)
+            total = np.pad(nearby, pad, mode="edge")
+            np.cumsum(total, axis=axis, out=total)
+            rows = total.swapaxes(0, axis)
+            nearby = ((rows[width:] - rows[:-width]) / width).swapaxes(0, axis)
+
+    # Keep the lips, brows, deep creases and UV boundaries sharp. Retain
+    # more local light and dark detail than variation in hue.
+    delta = color - nearby
+    blend = _ease(np.max(np.abs(delta), axis=2), .125, .045)
+    color -= blend[..., None] * (.84 * delta - .24 * (delta @ _LUMA)[..., None])
+
+
 def _skin_source(body, rng):
     tree = body.data.materials[0].node_tree
     image = next((node.image for node in tree.nodes if node.type == "TEX_IMAGE" and node.image), None)
@@ -220,6 +243,7 @@ def _skin_source(body, rng):
     target = (1 - fair) * deep + fair * light
     warmth = rng.uniform(-.026, .026)
     target += np.array([warmth, 0, -warmth], "f") + rng.uniform(-.047, .034)
+    _even_pigment(color)
     color += (target - median) * .84
     return color
 
@@ -334,7 +358,10 @@ def _face(rgb, orm, xyz, landmarks, scan, age, makeup, rng):
         mask *= front * _ease(pigment.min(1), 12, 55)
         if scan == "soft":
             mask *= 1 - .81 * _ease(v + .24 * np.abs(u - 416), 525, 638)
-        skin += (pigment - 120) * mask[:, None] * (.00038 + skin * .00195)
+        # Transfer bounded light and dark detail. The donor's skin color
+        # and its capillary pattern would stack with the fitted complexion.
+        contrast = .045 * np.tanh((pigment @ _LUMA - 120) / 28)
+        skin *= 1 + (contrast * mask)[:, None]
 
     # Keep the texture's real surface variation separate from our freckles.
     height = rgb @ _LUMA
@@ -344,8 +371,8 @@ def _face(rgb, orm, xyz, landmarks, scan, age, makeup, rng):
         grid = rng.standard_normal((512, 512), dtype="f")
         return _sample(grid, 256 + (x + .12 * y) / period, 256 + z / period)
 
-    # Break up flat skin in layers. The muted mottling, freckle clusters and
-    # pore openings occupy different scales and follow the deformed face.
+    # Keep fine variation in roughness, pore relief and the contours of
+    # creases. Blood flow gives the cheeks broad, smooth warmth.
     flush = field(4.2) + .59 * field(1.65)
     grain = field(.38)
     cheek = np.exp(-((a - 38) / 19)**2 - ((z + 23) / 16)**2)
@@ -360,11 +387,10 @@ def _face(rgb, orm, xyz, landmarks, scan, age, makeup, rng):
     specks = _specks(x + .36 * flush, z + .16 * grain, 3.1, rng)
     specks += .69 * _specks(z, x + .16 * y, 1.75, rng)
     density = np.exp(-((z + 20) / 15)**2) + .17 + .27 * _ease(age, 21, 63)
-    spots = rng.uniform(.15, .33) * density * exposed * specks
-    skin *= 1 - spots[:, None] * np.array([.72, 1, 1.08], "f")
+    spots = rng.uniform(.025, .084) * density * exposed * specks
+    skin *= 1 - spots[:, None] * np.array([.94, 1, 1.04], "f")
     flush_strength = .41 + .59 * fair
-    skin += (flush * detail * flush_strength)[:, None] * np.array([.003, -.010, -.011], "f")
-    blush = (cheek + .48 * nose) * front * (.30 + makeup) * flush_strength
+    blush = (cheek + .38 * nose) * front * (.15 + .8 * makeup) * flush_strength
     skin += blush[:, None] * np.array([.022, -.019, -.012], "f")
 
     # Soften the baked shadow on the source skin to let the game's light
@@ -403,8 +429,8 @@ def _face(rgb, orm, xyz, landmarks, scan, age, makeup, rng):
     skin *= 1 - lip[:, None] * (.043 + makeup * .17) * np.array([.54, .95, .39], "f")
     skin *= 1 - .108 * grooves[:, None]
     pores = _ease(grain + .47 * field(.73), .50, 1.78) * exposed * (.65 + .48 * nose + .28 * cheek)
-    skin *= 1 - .080 * pores[:, None]
-    skin += (.008 * grain * detail)[:, None]
+    skin *= 1 - .033 * pores[:, None]
+    skin += (.004 * grain * detail)[:, None]
     rgb[active] = skin
     rough = (.54 + (.023 * _ease(age, 40, 80) + .022 * flush + .018 * grain) * detail
              - front * (.094 * nose + .055 * brow + .042 * cheek)

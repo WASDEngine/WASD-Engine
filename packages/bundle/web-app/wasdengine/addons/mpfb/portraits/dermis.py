@@ -65,10 +65,11 @@ def bake(body, source, size, seed, age):
         j = y[band] - bottom
         fraction = dy[band, None]
         rgb[band] = columns[j] * (1 - fraction) + columns[j + 1] * fraction
-        speckle = sample(pigment, band)
-        warmth = sample(flush, band)
-        melanin = .022 * speckle - .15 * np.maximum(speckle - 1.88, 0)
-        for channel, color in enumerate((.006, .028, .034)):
+        # Bound the pigment independently of the pore relief. Large negative
+        # excursions in green and blue otherwise leave red islands on the skin.
+        melanin = .012 * np.tanh(sample(pigment, band))
+        warmth = np.tanh(sample(flush, band))
+        for channel, color in enumerate((.003, .006, .007)):
             rgb[band, :, channel] *= 1 + melanin + color * warmth
         height[band].reshape(len(grain), -1, len(grain))[:] = grain[:, None]
         orm[band, :, 0] = 1
