@@ -450,7 +450,8 @@ static func human(root: Node) -> Dictionary:
 			for material: Material in [mesh.mesh.surface_get_material(surface), mesh.get_active_material(surface)]:
 				if material != null and _human_part(material.resource_name) != "":
 					named[_human_part(material.resource_name)] = true
-					layered = layered or material.resource_name.to_lower().begins_with("wasd_hair_strands")
+					var name_lower := material.resource_name.to_lower()
+					layered = layered or name_lower.begins_with("wasd_hair_strands") or name_lower.begins_with("wasd_hair_fibers_")
 		var by_mesh := _human_part(mesh.name)
 		var kinds := {}
 		# The name that told each surface's part, for brows among lashes and for curls.
@@ -494,6 +495,12 @@ static func human(root: Node) -> Dictionary:
 				# Fine hairs that lie on the skin: blended over it, which is safe now that the skin under them is solid.
 				var brows := by.contains("brow")
 				mesh.set_surface_override_material(surface, lashes(material.albedo_texture, material.albedo_color, 0.5 if brows else 1.0, 0.0 if brows else 1.0))
+				continue
+			if kind == "hair" and by.begins_with("wasd_hair_wisps"):
+				# Fine hairs can blend over the scalp once the main locks have written depth.
+				var wisps := lashes(material.albedo_texture, material.albedo_color, 0.0, 0.0)
+				wisps.render_priority = 1
+				mesh.set_surface_override_material(surface, wisps)
 				continue
 			if kind == "hair" and by.begins_with("wasd_hair_fibers_"):
 				var groom := ShaderMaterial.new()

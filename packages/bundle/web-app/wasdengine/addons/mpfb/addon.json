@@ -2,7 +2,7 @@
   "id": "mpfb",
   "title": "MPFB (MakeHuman)",
   "host": "blender",
-  "version": "2.0.18+wasd.12",
+  "version": "2.0.18+wasd.13",
   "category": "characters",
   "cue": "game_create_human for Godot or Unreal",
   "summary": "Create a dressed human with a skeleton, gaze, speech and expressions from a preset and seed. Choose hero, game or crowd detail. Portrait assets require credit. Use cc0=True for system assets only.",

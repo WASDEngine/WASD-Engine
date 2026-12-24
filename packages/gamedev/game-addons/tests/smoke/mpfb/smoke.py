@@ -334,6 +334,14 @@ def exercise(folder):
     groom = next(m for m in meshes if "WASD_hair_" in m["name"])
     assert "COLOR_0" in groom["primitives"][0]["attributes"]
     assert "WASD_Hair_Left" in groom["extras"]["targetNames"]
+    # Keep opaque locks, translucent wisps and the fitted undercoat on
+    # separate surfaces so a soft hairline cannot punch holes in the crown.
+    layers = [mats[p["material"]] for p in groom["primitives"]]
+    assert layers[0]["name"].startswith("WASD_hair_fibers_")
+    assert layers[0].get("alphaMode", "OPAQUE") == "OPAQUE"
+    assert layers[1]["name"].startswith("WASD_hair_wisps") and "_roots" in layers[2]["name"]
+    assert all(m["alphaMode"] == "MASK" and "baseColorTexture" in m["pbrMetallicRoughness"] for m in layers[1:])
+    assert all(len(p["targets"]) == len(groom["extras"]["targetNames"]) for p in groom["primitives"])
     assert any("WASD_Knee_l" in m.get("extras", {}).get("targetNames", []) for m in meshes)
     assert "animations" not in data and hero["triangles"] > 100000
 
@@ -349,6 +357,7 @@ def exercise(folder):
     keys = mesh["extras"]["targetNames"]
     assert set(creator.FACE_SHAPES) <= set(keys)
     assert mesh["weights"] == [0] * len(keys)
+    assert any(m["name"].startswith("WASD_hair_wisps") and m["alphaMode"] == "MASK" for m in data["materials"])
     assert game["bytes"] < hero["bytes"] and game["triangles"] < hero["triangles"]
     for part in mesh["primitives"]:
         assert len(part["targets"]) == len(keys)
@@ -450,6 +459,11 @@ def exercise(folder):
         assert np.allclose(delta[::stride], expected[::stride], atol=1e-6)
         if kind == "Eyelashes":
             assert (delta - expected)[:, 2].min() < -.001
+        else:
+            assert np.allclose(delta, expected, atol=1e-6)
+            palette = next(n.image for n in fibers.active_material.node_tree.nodes if n.type == "TEX_IMAGE")
+            alpha = np.asarray(palette.pixels[:])[3::4]
+            assert .26 < alpha.min() < .4 and .7 < alpha.max() < 1
 
     expect_error(lambda: creator.export(body, target, texture_size=8193), "8192")
     small = creator.export(body, target, texture_size=512, refine=False)

@@ -475,12 +475,12 @@ def _contact(body, xyz, rgb, orm, contacts):
         u, v = np.rint(samples[:, (0, 2)] * 4 + (320, 96)).astype("i").T
         mask = np.zeros((320, 640), "f")
         np.add.at(mask, (v.clip(0, 319), u.clip(0, 639)), 1)
-        blur = (1, 2, 3, 3) if brow else (1, 1, 2)
+        blur = (1, 2, 3, 4, 4) if brow else (1, 1, 2)
         for axis in (0, 1):
             for step in blur:
                 mask = .25 * (np.roll(mask, step, axis) + np.roll(mask, -step, axis)) + .5 * mask
         depth = _sample(mask, x * 4 + 320, z * 4 + 96)
-        shade = (1 - np.exp(-depth * (4 if brow else 13))) * (.41 if brow else .50)
+        shade = (1 - np.exp(-depth * (3.6 if brow else 13))) * (.35 if brow else .50)
         rgb[active] *= 1 - shade[:, None]
         orm[..., 0][active] *= 1 - .41 * shade
         orm[..., 1][active] += .22 * shade

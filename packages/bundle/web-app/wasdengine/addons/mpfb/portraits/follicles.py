@@ -52,21 +52,33 @@ def _brows(body, points, cage, rng, male):
     body.data.loop_triangles.foreach_get('vertices', indices.ravel())
     indices = indices[(indices.max(1) < 13380) & (points[indices[:, 0], 2] > cage[:, 2].min() - .025)]
     tree = BVHTree.FromPolygons(points, indices, all_triangles=True)
-    all_paths, anchors, weights = [], [], []
-    n = 350 if male else 290
-    arch = rng.uniform(.065, .112) * (.8 if male else 1)
+    all_paths, anchors, weights, widths, tones = [], [], [], [], []
+    n = 370 if male else 315
+    arch = rng.uniform(.09, .145) * (.73 if male else 1)
+    fullness = rng.uniform(.92, 1.10) * (.214 if male else .165)
     for side in (-1, 1):
         region = cage[cage[:, 0] * side > 0]
         x0, y0, z0 = region.min(0)
         width, _, height = np.ptp(region, axis=0)
-        u = rng.beta(1.83, 2.25, (n, 1)) * .855 + .048
-        spread = np.clip(rng.normal(0, .57, (n, 1)), -1.3, 1.3)
-        # Upright at the nose, angling outward through the arch, down at the tail.
-        along = u + rng.uniform(.061, .148, (n, 1)) * np.minimum(1, u * 4.3) * t
-        center = .518 + arch * np.sin(4.45 * along - .84) - .19 * np.clip((along - .64) / .34, 0, 1)**1.5
-        span = (.174 if male else .139) * (1 - .68 * along**1.56)
-        rise = 1.23 - 1.94 * u + rng.normal(0, .24, (n, 1))
-        v = center + span * (spread * (1 - .31 * t) + rise * (t - .35) + .41 * np.sin(t * np.pi))
+        # A fuller inner third, with a few short, upright hairs at the nose.
+        # The upper and lower rows meet in a ridge, then sweep down the tail.
+        u = rng.beta(1.53, 1.87, (n, 1)) * .788 + .090
+        row = rng.beta(1.75, 1.75, (n, 1)) * 2 - 1
+        head = np.exp(-((u - .08) / .17)**2)
+        tail = np.clip((u - .57) / .35, 0, 1)
+        phase = rng.uniform(0, 2 * np.pi)
+        # Adjacent hairs tend to share a direction. A small number grow
+        # beyond the main contour, with finer tips and lighter pigmentation.
+        fringe = rng.random((n, 1)) < .1
+        flow = .11 * np.sin(51 * u + phase) + rng.normal(0, .09, (n, 1))
+        sweep = rng.uniform(.073, .132, (n, 1)) * (1 - .46 * head - .27 * tail)
+        along = u + sweep * t * (1 + head * (t - 1))
+        center = .505 + arch * np.sin(4.92 * along - 1.25) - .21 * np.clip((along - .65) / .32, 0, 1)**1.4
+        center += rng.uniform(-.018, .018) + .012 * np.sin(22 * along + phase)
+        span = fullness * (1 - .54 * along**1.4) * (1 - .38 * tail)
+        root = row * (1 + .41 * fringe) - .45 * head
+        rise = .90 * head + .06 - .23 * tail + flow
+        v = center + span * (root * (1 - .63 * t) + rise * t + .10 * np.sin(t * np.pi))
         xs = (x0 if side > 0 else x0 + width) + side * width * along
         zs = z0 + height * (v + (.050 if male else .138))
         # Ray cast each sample so long hairs bend around the temple.
@@ -77,7 +89,7 @@ def _brows(body, points, cage, rng, male):
             if any(hit is None for hit, *_ in hits):
                 continue
             for k, (hit, normal, face, _) in enumerate(hits):
-                strand[j, k] = hit + normal * (.00012 + .00041 * np.sin(t[k] * 2.2))
+                strand[j, k] = hit + normal * (.00014 + .00044 * np.sin(t[k] * 2.45))
                 triangle = indices[face]
                 a, b, c = points[triangle]
                 e, f = b - a, c - a
@@ -89,9 +101,11 @@ def _brows(body, points, cage, rng, male):
                 weights.append((1 - w1 - w2, w1, w2))
             keep.append(j)
         all_paths.append(strand[keep])
-    paths = np.concatenate(all_paths)
-    return (paths, rng.uniform(.000049, .000084, len(paths)), np.asarray(anchors),
-            np.asarray(weights), rng.uniform(.01, .99, len(paths)))
+        fine = (.28 * head + .29 * tail + .13 * abs(row) + .20 * fringe).ravel()
+        widths.append((rng.uniform(.000078, .000119, n) * (1 - fine))[keep])
+        tones.append(np.clip(rng.uniform(.04, .73, n) + .54 * fine, 0, 1)[keep])
+    return (np.concatenate(all_paths), np.concatenate(widths), np.asarray(anchors),
+            np.asarray(weights), np.concatenate(tones))
 
 
 def build(body, obj, points, cage, rng, male, brows):
