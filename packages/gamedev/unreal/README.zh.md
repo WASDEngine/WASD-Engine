@@ -79,11 +79,13 @@ Unreal 在搭载 Apple 芯片且运行 macOS 14 或更高版本的 Mac 和 Windo
 
 使用外部引擎时，插件每隔 `checkIntervalMs` 查找这两样东西，随后为该引擎的构建把自己的插件编译到 `<dataRoot>/plugin/<build>-<hash>/`，在 Apple M5 Max 上约 20 秒；如果 Xcode 缺少 Apple 的 Metal 编译器，会先下载它。Unreal Engine 或 WASD Engine 的插件更新后会重新编译。每次编译会先删除该文件夹旁边一天内没有任何 Host 使用过的内容，例如为早先的引擎编译的插件；每次运行都会把所用的插件标记为已使用，因此另一个 Host 正在运行的插件会保留，它仍在其中编译的文件夹也会保留。除了 Unreal 自己的工具写入的文件之外，引擎的文件夹没有任何改变，项目中也没有任何内容引用 WASD Engine。
 
-即使安装了 Creator，`game_create_human` 也默认在本地生成并绑定 MakeHuman 模型，无需 Epic 账户。Unreal 将 GLB 导入 `/Game/People/<name>`。工具会检查 Unreal 是否保存了一个带身体绑定的骨骼网格体。除 `crowd` 质量外，它还会检查眼部骨骼和面部变形目标。在骨骼网格体组件上调用 `set_morph_target`，用 0 到 1 之间的权重控制 `jawOpen`、`eyeBlinkLeft` 或 `mouthSmileRight`。也可以使用 `mouth_open`、`blink_l` 和 `smile` 等短名称。
+默认情况下，`game_create_human` 会优先尝试组装本机符合要求、已有面部绑定和高分辨率纹理的 MetaHuman 预设。工具会检查 Creator 自带的预设和项目在 Presets Directories 中配置的预设目录，跳过尚未保存的修改。两种自有构建版本都包含 MetaHuman Creator 和 Core Data。即便自带预设都缺少本地绑定或纹理，引擎卡片也会显示核心数据已安装。如果 Creator 不可用或已安装的预设都不符合要求，同一次调用会改用 MakeHuman 在本机生成角色。两种方式都不会要求用户登录 Epic，也不会向 Epic 请求绑定或纹理。
 
-两种自有构建版本都包含 MetaHuman Creator 和 Core Data。引擎卡片会显示本地文件是否齐全。用 `creator: "metahuman"` 组装已安装的预设，或用 `metahuman_preset` 按名称指定预设。预设必须已有面部绑定和高分辨率纹理。找不到符合要求的预设时，工具会停止。它不会向 Epic 请求绑定、纹理或登录。
+用 `creator: "makehuman"` 可直接使用 MakeHuman。Unreal 将其 GLB 导入 `/Game/People/<name>`。工具会检查 Unreal 是否保存了一个带身体绑定的骨骼网格体。除 `crowd` 质量外，它还会检查眼部骨骼和面部变形目标。在骨骼网格体组件上调用 `set_morph_target`，用 0 到 1 之间的权重控制 `jawOpen`、`eyeBlinkLeft` 或 `mouthSmileRight`。也可以使用 `mouth_open`、`blink_l` 和 `smile` 等短名称。
 
-预设保留其年龄和皮肤纹理。服装样式会调整支持改色的服装颜色。`hero` 使用 Optimized High，`game` 使用 Medium，`crowd` 使用 Low，`cinematic` 使用 Cinematic 管线。工具验证组装后的蓝图后才会为项目启用 Creator，并返回 `/Game/MetaHumans/<name>` 中的可编辑角色和蓝图。重试前请先检查部分保存的资产。
+用 `creator: "metahuman"` 可要求使用准备就绪的 MetaHuman 预设，也可以用 `metahuman_preset` 按名称指定预设。找不到符合要求的预设时，这两种方式都会报错并停止。
+
+预设保留其年龄和皮肤纹理。服装样式会调整支持改色的服装颜色。`hero` 使用 Optimized High，`game` 使用 Medium，`crowd` 使用 Low，`cinematic` 使用 Cinematic 管线。工具验证组装后的蓝图后才会为项目启用 Creator，并返回 `/Game/MetaHumans/<name>` 中的可编辑角色和蓝图。如果组装可能留下不完整的资产，或组装结果不明，工具即使在自动模式下也会停止。请在重试前检查项目资产。
 
 <a id="own-build"></a>
 
@@ -261,7 +263,7 @@ provider `unreal` 通过 [WASD Engine 的 MCP 服务器](../game-mcp/README.zh.m
 The unreal_* tools make, edit, run, and test Unreal Engine 5.9 games: a folder with a .uproject file. Everything runs on the user's computer without a window, and the game plays in the Game tab, where the user watches and plays it.
 1. Start a new game with unreal_project: pick the template closest to it. Its level, character, camera, and input work at once, so change them instead of making your own.
 2. Change levels, actors, Blueprints, materials, and UI with the editor: unreal_edit runs its own tools, which unreal_tools finds, and unreal_python runs Python with the unreal module, for loops and for what the tools lack. Both save what they changed. They change a project of an older Unreal Engine only with convert true, once the user agreed to convert it. Never write .uasset or .umap files yourself: they are binary. Edit Config/*.ini and C++ files as text; the editor starts again with them by itself.
-3. For humans call game_create_human with a name and project. Use the local MakeHuman mesh. Animate its facial morphs such as jawOpen, eyeBlinkLeft and mouthSmileRight. Bring in other models, textures, and sounds you made or downloaded as .glb, .png, and .wav files, with unreal_python, whose code parameter shows how.
+3. For humans call game_create_human with a name and project. Use the returned MetaHuman Blueprint or MakeHuman mesh. Animate MakeHuman facial morphs such as jawOpen, eyeBlinkLeft and mouthSmileRight. Bring in other models, textures, and sounds you made or downloaded as .glb, .png, and .wav files, with unreal_python, whose code parameter shows how.
 4. Write the game's logic in Blueprints through unreal_edit. Use cpp true only with an external Unreal Engine and Xcode or Visual Studio. The managed build supports Blueprints only. In a C++ project put classes under Source. The next run or edit compiles them and reports the compiler's errors.
 5. Test with unreal_play: it restarts the game when files changed, then plays your steps with keys, mouse, and code, and shows the shots. Test a whole feature per call and fix every error it reports. unreal_run only starts the game.
 Unreal measures in centimeters, with Z up and X forward; rotations are roll, pitch, yaw in degrees. The first start of a project takes minutes while shaders compile; later ones take seconds.

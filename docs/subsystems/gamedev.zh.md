@@ -324,7 +324,7 @@ record    u32 LE image length, u16 LE width, u16 LE height, u32 LE seq, PNG or J
 
 `game-addons` 行挂载 [`@deepseek-ai/dsh-game-addons`](../../packages/gamedev/game-addons/README.zh.md)。其目录为每个扩展保存一个文件夹，内含 `addon.json` 与 `SKILL.md`：前者是固定某个发布版本的压缩包 URL、SHA-256 与大小的条目，后者是该扩展的使用指南。插件启动时加载并检查整个目录。无论项目中有什么，每个 Session 都看到两个固定的工具 `game_addons` 与 `game_create_human` 和一个系统提示词部分 `game-addons`，因此在用户开启或关闭某个扩展之前，已缓存的前缀保持不变；指南只会以技能形式出现在使用该扩展的项目中。
 
-一次 `game_create_human` 调用会根据项目描述文件识别引擎。Godot 和 Unreal 都通过 Blender 插件使用 MakeHuman 扩展在本机完成身体和面部绑定。显式请求 MetaHuman 时，必须在本机备好包含绑定和纹理的 Unreal 预设。[游戏扩展](../../packages/gamedev/game-addons/README.zh.md)说明了输入参数和导入行为。
+一次 `game_create_human` 调用会根据项目描述文件识别引擎。Unreal 优先使用本机已有面部绑定和高分辨率纹理的 MetaHuman 预设。Godot 和 Unreal 的自动回退流程都通过 Blender 插件使用 MakeHuman 扩展。两种方式均无需 Epic 账号。[游戏扩展](../../packages/gamedev/game-addons/README.zh.md)说明了输入参数和导入行为。
 
 | 步骤 | 内容 |
 |---|---|

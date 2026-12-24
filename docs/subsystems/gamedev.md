@@ -324,7 +324,7 @@ Each tool package names `icon.svg` in the `icon` field of its `package.json`, so
 
 The `game-addons` row mounts [`@deepseek-ai/dsh-game-addons`](../../packages/gamedev/game-addons/README.md). Its catalog holds one folder per add-on with `addon.json`, an entry that pins one release's archive URL, SHA-256, and size, and `SKILL.md`, the add-on's usage guide. The plugin loads and checks the whole catalog when it starts. Every Session sees two fixed tools, `game_addons` and `game_create_human`, and one system prompt section, `game-addons`, whatever its project holds, so the cached prefix stays the same until the user turns an add-on on or off; the guides reach the model only as skills of the projects that use them.
 
-A single `game_create_human` call takes the project type from its descriptor. Godot and Unreal both use the MakeHuman add-on through the Blender plugin to rig the body and face locally. An explicit MetaHuman request needs a prepared Unreal preset with a rig and textures on disk. [Game add-ons](../../packages/gamedev/game-addons/README.md) documents the inputs and import behavior.
+A single `game_create_human` call takes the project type from its descriptor. Unreal prefers a local MetaHuman preset with a facial rig and high-resolution textures. Godot and automatic fallback in Unreal use the MakeHuman add-on through the Blender plugin. Both paths work without an Epic account. [Game add-ons](../../packages/gamedev/game-addons/README.md) documents the inputs and import behavior.
 
 | Step | What happens |
 |---|---|

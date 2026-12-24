@@ -1,6 +1,6 @@
 ---
 kind: upgrade-guide
-description: "game_create_human now rigs faces and bodies locally with MakeHuman by default in Unreal and Godot. Unreal callers that need a MetaHuman Blueprint must request it explicitly."
+description: "Unreal game_create_human calls can return a prepared local MetaHuman Blueprint or a MakeHuman mesh without Epic sign-in."
 ---
 
 # Using local human rigs in Unreal and Godot
@@ -9,10 +9,11 @@ English | [中文](guide.zh.md)
 
 ## Change
 
-Previously, `game_create_human` tried MetaHuman Creator first in Unreal. Now a call with `{"name":"Ari"}` or `creator` set to `auto` uses MakeHuman in both engines. The tool builds and imports a dressed character locally without an Epic account. The `hero` and `game` tiers add 52 ARKit-style controls alongside the original 15 facial controls. The `crowd` tier still rigs only the body.
+Previously, MetaHuman Creator could request cloud rigging and textures. In Unreal, `game_create_human` now assembles only a local preset with a facial rig and high-resolution textures. A name-only call or `creator` set to `auto` uses MakeHuman if no such preset matches. Godot always uses MakeHuman. Neither engine requires an Epic account for character creation.
 
 ## Migration
 
-1. For a local rig, keep the name-only call. Connected agents still pass an absolute `project` folder. Check that MakeHuman is enabled in Add-ons.
-2. Use `path` for the GLB and `mesh` for the imported Unreal skeletal mesh. If import fails, read `note`. Remove checks for a `fallback` reason. The `expressions` count comes from the exported rig.
-3. If your Unreal project requires a `blueprint`, pass `{"name":"Ari","creator":"metahuman"}` or name an exact `metahuman_preset`. This requires a local preset with a rig and textures. If unavailable, the call fails without starting cloud rigging or creating a substitute.
+1. Keep the name-only call for automatic selection. Connected agents still pass an absolute `project` folder. Enable MakeHuman in Add-ons for automatic fallback.
+2. Check the returned `creator`. For `metahuman`, use `blueprint`. For `makehuman`, use `path` for the GLB and `mesh` for the imported Unreal skeletal mesh. Read `note` if import fails. Remove checks for a `fallback` reason.
+3. For a guaranteed MakeHuman rig, pass `{"name":"Ari","creator":"makehuman"}`. The `hero` and `game` tiers add 52 ARKit-style controls to the original 15. Check `expressions` for the exported count. The `crowd` tier rigs only the body.
+4. If you require a MetaHuman Blueprint, pass `{"name":"Ari","creator":"metahuman"}` or specify `metahuman_preset` by name. The call fails if no matching preset is ready.

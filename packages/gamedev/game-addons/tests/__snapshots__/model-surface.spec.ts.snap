@@ -7,11 +7,11 @@ exports[`offers the same human creator to both callers, requiring an absolute pr
   "parameters": {
     "properties": {
       "age": {
-        "description": "18–90.",
+        "description": "18–90. MetaHuman keeps the preset’s age.",
         "type": "integer",
       },
       "creator": {
-        "description": "auto (default) uses MakeHuman in both engines. metahuman requires a local Unreal preset with rig and textures.",
+        "description": "Leave on auto (default). Unreal prefers a locally rigged and textured MetaHuman, otherwise uses MakeHuman. Godot uses MakeHuman. An explicit creator disables fallback.",
         "enum": [
           "auto",
           "metahuman",
@@ -84,7 +84,7 @@ exports[`offers the same human creator to both callers, requiring an absolute pr
         "type": "string",
       },
       "quality": {
-        "description": "MakeHuman hero (default) and lighter game include ARKit-style facial controls. crowd rigs the body only. cinematic uses hero on MakeHuman.",
+        "description": "hero (default), lighter game or crowd, or cinematic for MetaHuman close-ups. MakeHuman uses hero for cinematic and rigs only the body for crowd.",
         "enum": [
           "hero",
           "game",

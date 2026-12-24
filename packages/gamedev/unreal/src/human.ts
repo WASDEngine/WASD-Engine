@@ -1,6 +1,6 @@
 /**
- * The Unreal side of game_create_human. Import the local MakeHuman GLB with Interchange. Only explicit requests for a
- * MetaHuman preset start Creator, and only a completed assembly makes that plugin a project dependency.
+ * The Unreal side of game_create_human. Assemble a prepared local MetaHuman or import a MakeHuman GLB with
+ * Interchange. Only a completed assembly makes Creator a project dependency.
  * @module @deepseek-ai/dsh-unreal/src/human
  */
 import { readFile, realpath, stat } from 'node:fs/promises'

@@ -87,7 +87,7 @@ Unreal Engine 卡片显示 Epic 的黑色 Unreal Engine 图标，即 Epic [Brand
 
 除许可条款的链接外，链接和按钮只对所选引擎显示。
 
-Unreal 插件报告 `metaHumanCoreData` 时，引擎卡片和设置会显示后台下载是否包含 MetaHuman Creator Core Data，或这些数据是否已经安装。无论是否安装核心数据，默认的 MakeHuman 绑定流程都会在本机运行。
+Unreal 插件报告 `metaHumanCoreData` 时，引擎卡片和设置会显示后台下载是否包含 MetaHuman Creator Core Data，或这些数据是否已经安装。此状态只反映文件是否齐全。[Unreal](../unreal/README.zh.md) 还需要本机已有的、带绑定和纹理的 MetaHuman 预设。没有可用预设时，自动创建角色会改用 MakeHuman。
 
 <a id="the-engine-of-a-new-game"></a>
 ### 新游戏的引擎

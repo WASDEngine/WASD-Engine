@@ -48,7 +48,7 @@ The builder runs AutomationTool and UnrealBuildTool with the engine's .NET host.
 
 ## Shared files
 
-Core Data travels in the engine archives. It accounts for about 6.18 GB unpacked in Epic's Mac build 61469031. The installer uses the manifest for the actual download and disk requirements. Both engines use local MakeHuman rigging by default. An explicit MetaHuman request requires an installed preset with a rig and high-resolution textures. WASD Engine neither opens an Epic sign-in window nor submits cloud jobs. The engine license step still applies.
+Core Data travels in the engine archives. It accounts for about 6.18 GB unpacked in Epic's Mac build 61469031. The installer uses the manifest for the actual download and disk requirements. Core Data alone does not guarantee a ready character. Unreal prefers a preset that already has a facial rig and high-resolution textures. If none matches, automatic creation uses MakeHuman locally. WASD Engine neither opens an Epic sign-in window nor submits cloud jobs. The engine license step still applies.
 
 ### runtime.json
 

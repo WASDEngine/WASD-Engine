@@ -41,15 +41,37 @@ def _core_data():
     return data
 
 
-def _candidates(data, spec):
-    presets = sorted((data / "Presets").rglob("*.uasset"))
-    if not presets:
-        raise _Unavailable(_CORE_DATA)
-    if spec.get("metahuman_preset"):
-        presets = [p for p in presets if p.stem.casefold() == spec["metahuman_preset"].casefold()]
-    else:
-        random.Random(spec["seed"]).shuffle(presets)
-    return [f"{_OPTIONAL}/{p.relative_to(data).with_suffix('').as_posix()}" for p in presets]
+def _candidates(spec, dirty):
+    # Search Creator's preset library, including the project's configured folders.
+    # Never cast arbitrary characters from elsewhere in the project or use unsaved edits.
+    settings = unreal.get_default_object(unreal.MetaHumanCharacterEditorSettings)
+    folders = {f"{_OPTIONAL}/Presets"}
+    for entry in settings.get_editor_property("presets_directories"):
+        path = entry.path.rstrip("/")
+        if path:
+            folders.add(path)
+    registry = unreal.AssetRegistryHelpers.get_asset_registry()
+    requested = spec.get("metahuman_preset", "").casefold()
+    presets = set()
+    found = False
+    for folder in folders:
+        for asset in registry.get_assets_by_path(folder, recursive=True, include_only_on_disk_assets=True) or ():
+            if str(asset.asset_class_path.asset_name) != "MetaHumanCharacter":
+                continue
+            if requested and str(asset.asset_name).casefold() != requested:
+                continue
+            found = True
+            path = str(asset.package_name)
+            # Stock presets advertise missing textures. Skip them without loading every
+            # head, but verify the character itself when the registry has no tag.
+            if path.casefold() not in dirty and asset.get_tag_value("bHasHighResolutionTextures") != "False":
+                presets.add(path)
+    if requested and not found:
+        raise _Unavailable("Choose an installed MetaHuman preset name.")
+    paths = sorted(presets)
+    if not requested:
+        random.Random(spec["seed"]).shuffle(paths)
+    return paths
 
 
 def _matches_body(editor, character, gender):
@@ -192,9 +214,9 @@ def create_human(spec):
         content = Path(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_content_dir()))
         # A discarded draft can leave an empty registry path. Conversely, the asset
         # registry can miss unsaved nested packages. Check the disk and dirty packages.
-        dirty = unreal.EditorLoadingAndSavingUtils.get_dirty_content_packages()
+        dirty = {p.get_name().casefold() for p in unreal.EditorLoadingAndSavingUtils.get_dirty_content_packages()}
         prefix = folder.casefold() + "/"
-        if (content / folder[6:]).exists() or any(p.get_name().casefold().startswith(prefix) for p in dirty):
+        if (content / folder[6:]).exists() or any(path.startswith(prefix) for path in dirty):
             return {"ok": False, "reason": f"{folder} already exists. Choose a new name.", "fallback": False}
         if not hasattr(unreal, "MetaHumanCharacterEditorSubsystem"):
             raise _Unavailable("MetaHuman Creator is unavailable in this Unreal session.")
@@ -202,9 +224,7 @@ def create_human(spec):
         if not {"-agentmode", "-unattended", "-nometahumanaccountportalloginfallback", "-nop4"}.issubset(flags):
             raise _Unavailable("Restart Unreal in WASD Engine to assemble a preset in Agent Mode.")
         data = _core_data()
-        candidates = _candidates(data, spec)
-        if not candidates:
-            return {"ok": False, "reason": "Choose an installed MetaHuman preset name.", "fallback": False}
+        candidates = _candidates(spec, dirty)
         editor = unreal.get_editor_subsystem(unreal.MetaHumanCharacterEditorSubsystem)
         tools = unreal.AssetToolsHelpers.get_asset_tools()
         params = _build_params(spec["quality"], folder)
@@ -261,7 +281,7 @@ def create_human(spec):
             }
         raise _Unavailable("No matching local MetaHuman preset has both a facial rig and high-resolution textures. Choose a prepared preset or use MakeHuman.")
     except _Unavailable as error:
-        return {"ok": False, "reason": str(error), "fallback": fallback}
+        return {"ok": False, "reason": str(error), "fallback": fallback and not spec.get("metahuman_preset")}
     except Exception as error:
         # Unreal exceptions can contain local paths.
         reason = f"MetaHuman failed while {stage} ({type(error).__name__}). Check the Unreal log."

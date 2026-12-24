@@ -1,6 +1,6 @@
 /**
- * Blender rigs and exports a local MakeHuman character for either engine. Only an explicit MetaHuman request
- * selects a prepared Unreal preset. A completed GLB remains usable if import fails.
+ * Unreal prefers a locally rigged and textured MetaHuman preset. Blender handles automatic fallback and
+ * Godot with MakeHuman. A completed GLB remains usable if import fails.
  * @module @deepseek-ai/dsh-game-addons/src/human
  */
 import { writeFile } from 'node:fs/promises'
@@ -136,14 +136,14 @@ export function humanTool(ctx: Context, host: GameAddonToolHost, connected: bool
     parameters: {
       name: { type: 'string', required: true, description: 'New asset name, e.g. Ari. ASCII letter then up to 31 letters, digits or underscores.' },
       preset: { type: 'string', enum: PRESETS, description: 'Default lead. Overrides below are optional.' },
-      quality: { type: 'string', enum: QUALITY, description: 'MakeHuman hero (default) and lighter game include ARKit-style facial controls. crowd rigs the body only. cinematic uses hero on MakeHuman.' },
+      quality: { type: 'string', enum: QUALITY, description: 'hero (default), lighter game or crowd, or cinematic for MetaHuman close-ups. MakeHuman uses hero for cinematic and rigs only the body for crowd.' },
       seed: { type: 'integer', description: 'Defaults to a number based on name. Reuse with the same preset to repeat a face.' },
       gender: { type: 'string', enum: ['female', 'male'] },
-      age: { type: 'integer', description: '18–90.' },
+      age: { type: 'integer', description: '18–90. MetaHuman keeps the preset’s age.' },
       eyes: { type: 'string', enum: ['brown', 'dark', 'hazel', 'green', 'blue', 'gray'] },
       hair_color: { type: 'string', enum: ['black', 'dark', 'brown', 'auburn', 'red', 'blonde', 'gray', 'white'] },
       outfit: { type: 'string', enum: ['casual', 'formal', 'work', 'sport'] },
-      creator: { type: 'string', enum: ['auto', 'metahuman', 'makehuman'], description: 'auto (default) uses MakeHuman in both engines. metahuman requires a local Unreal preset with rig and textures.' },
+      creator: { type: 'string', enum: ['auto', 'metahuman', 'makehuman'], description: 'Leave on auto (default). Unreal prefers a locally rigged and textured MetaHuman, otherwise uses MakeHuman. Godot uses MakeHuman. An explicit creator disables fallback.' },
       metahuman_preset: { type: 'string', description: 'Require this exact local MetaHuman preset in Unreal.' },
       project: { type: 'string', ...connected ? { required: true } : {}, description: connected ? 'Absolute project folder.' : 'Project folder. Defaults to the nearest game.' },
     },
@@ -179,11 +179,12 @@ export function humanTool(ctx: Context, host: GameAddonToolHost, connected: bool
         throw new ToolArgsError(['MetaHuman Creator and metahuman_preset require an Unreal project and cannot use MakeHuman.'])
       }
       signal.throwIfAborted()
-      if (requireNative) {
+      if (engine === 'unreal' && creator !== 'makehuman') {
         const nativeSpec = metahuman_preset === undefined ? { ...CAST[preset], ...spec } : spec
         const result = await ctx.serial('game-mcp/unreal-human', folder, nativeSpec, undefined, signal)
         signal.throwIfAborted()
-        return nativeResult(result, spec)
+        // A failed assembly can leave assets behind. Only retry when the provider permits it.
+        if (requireNative || result?.ok || result?.fallback === false) return nativeResult(result, spec)
       }
       const relative = `${PEOPLE}/${name}.glb`
       if (await projectEntry(folder, relative) !== undefined) throw new ToolArgsError([`${relative} exists. Choose a new name.`])

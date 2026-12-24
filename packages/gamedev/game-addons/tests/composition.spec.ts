@@ -655,7 +655,7 @@ describe('game_create_human', () => {
     return { ...current, build, run }
   }
 
-  it('uses only the local GLB importer for a name-only Unreal call even with a prepared MetaHuman available', async () => {
+  it('honors an explicit MakeHuman choice even with a prepared MetaHuman available', async () => {
     const { ctx: context, project, run, build, imports } = await cast(true, true, { 'wasd-face': true, 'wasd-materials': true })
     const paths: (string | undefined)[] = []
     context.on('game-mcp/unreal-human', (_folder, _spec, glb) => {
@@ -664,7 +664,7 @@ describe('game_create_human', () => {
       return Promise.resolve({ ok: true, mesh: '/Game/People/Ari/SK_Ari' })
     })
     const path = join(await realpath(project), 'Models/People/Ari.glb')
-    const result: unknown = JSON.parse(text(await run()))
+    const result: unknown = JSON.parse(text(await run({ creator: 'makehuman' })))
     expect(result).toMatchObject({ creator: 'makehuman', quality: 'hero', bones: 55, expressions: 67, mesh: '/Game/People/Ari/SK_Ari', path })
     expect(result).not.toHaveProperty('fallback')
     expect(build).toHaveBeenCalledOnce()
@@ -673,37 +673,75 @@ describe('game_create_human', () => {
     expect(await readdir(project)).not.toContain('addons')
   })
 
-  it('uses a prepared MetaHuman on explicit request without installing Blender add-ons', async () => {
-    const { ctx: context, project, agent, run, build } = await cast(true, false)
+  it.each([
+    { options: {}, makehuman: true },
+    { options: { creator: 'auto' }, makehuman: false },
+    { options: { creator: 'metahuman' }, makehuman: false },
+  ])('uses a prepared MetaHuman without installing Blender add-ons for $options', async ({ options, makehuman }) => {
+    const { ctx: context, project, agent, run, build, downloads } = await cast(true, makehuman)
     const reply = { ok: true, character: '/Game/MetaHumans/Ari/Source/Ari', blueprint: '/Game/MetaHumans/Ari/BP_Ari', preset: 'Ada' } as const
     const create = vi.fn(async () => await Promise.resolve(reply))
     context.on('game-mcp/unreal-human', create)
-    const result = await run({ creator: 'metahuman' })
+    const result = await run(options)
+    expect(create).toHaveBeenCalledOnce()
     expect(create).toHaveBeenCalledWith(project, {
       name: 'Ari', preset: 'lead', quality: 'hero', seed: 1405058614, age: 29, eyes: 'hazel', gender: 'female', hair_color: 'brown', outfit: 'casual',
     }, undefined, expect.any(AbortSignal))
     expect(JSON.parse(text(result))).toEqual({ creator: 'metahuman', quality: 'hero', seed: 1405058614, character: reply.character, blueprint: reply.blueprint, preset: 'Ada' })
     expect(build).not.toHaveBeenCalled()
+    expect(downloads.requests).toEqual([])
+    expect(await readdir(project)).not.toContain('Models')
     expect(await guideNames(context, project, agent)).toEqual([])
   })
 
-  it('keeps appearance and credit, imports the local skeletal mesh and prevents overwrite with explicit auto', async () => {
+  it('tries the requested look in Creator, then imports a MakeHuman with the original choices when no local preset matches', async () => {
     const { ctx: context, project, run, build } = await cast()
+    const spec = { name: 'Ari', preset: 'runner', age: 34, seed: 77, eyes: 'blue', quality: 'cinematic' }
     const mesh = '/Game/People/Ari/SK_Ari'
-    context.on('game-mcp/unreal-human', async (folder, spec, glb) => {
-      expect(folder).toBe(project)
-      expect(spec).toMatchObject({ name: 'Ari', preset: 'runner', seed: 77, eyes: 'blue', age: 34 })
-      if (!glb) throw new Error('Unexpected MetaHuman request')
-      expect(await readFile(glb, 'utf8')).toBe('glTF')
-      return { ok: true, mesh }
+    const path = join(await realpath(project), 'Models/People/Ari.glb')
+    const editor = vi.fn(async (_folder: string, _spec: HumanSpec, glb: string | undefined) => {
+      if (glb === undefined) return { ok: false, reason: 'No local rig', fallback: true } as const
+      return { ok: true, mesh } as const
     })
-    const result = await run({ creator: 'auto', preset: 'runner', age: 34, seed: 77, eyes: 'blue', quality: 'cinematic' })
+    context.on('game-mcp/unreal-human', editor)
+    const result = await run({ creator: 'auto', ...spec })
+    expect(editor).toHaveBeenCalledTimes(2)
+    expect(editor).toHaveBeenNthCalledWith(1, project, { ...spec, gender: 'female', hair_color: 'black', outfit: 'sport' }, undefined, expect.any(AbortSignal))
+    expect(editor).toHaveBeenNthCalledWith(2, project, spec, path, expect.any(AbortSignal))
     expect(JSON.parse(text(result))).toMatchObject({ creator: 'makehuman', quality: 'hero', seed: 77, credit: 'Include the text of Models/People/Ari.glb.credits.txt in game credits.', mesh })
+    expect(await readFile(path, 'utf8')).toBe('glTF')
     expect(await readFile(join(project, 'Models/People/Ari.glb.credits.txt'), 'utf8')).toBe('Asset credit\n')
     expect(build).toHaveBeenCalledOnce()
-    expect(build).toHaveBeenCalledWith(expect.stringMatching(/Ari\.glb$/u), 'unreal', expect.objectContaining({ preset: 'runner', eyes: 'blue' }), expect.anything())
+    expect(build).toHaveBeenCalledWith(path, 'unreal', spec, expect.anything())
     expect((await run()).isError).toBe(true)
     expect(build).toHaveBeenCalledOnce()
+  })
+
+  it('keeps the rigged GLB when the Unreal provider is absent', async () => {
+    const { project, run } = await cast()
+    expect(JSON.parse(text(await run()))).toMatchObject({ creator: 'makehuman', note: expect.stringContaining('Import pending') as string })
+    expect(await readFile(join(project, 'Models/People/Ari.glb'), 'utf8')).toBe('glTF')
+  })
+
+  it('stops automatic creation after an unsafe, unexpected, interrupted or cancelled Creator response', async () => {
+    const { ctx: context, run, project, build } = await cast()
+    const controller = new AbortController()
+    const editor = vi.fn()
+      .mockResolvedValueOnce({ ok: false, reason: 'Partial assembly', fallback: false })
+      .mockResolvedValueOnce({ ok: true, mesh: '/Game/People/Ari/SK_Ari' })
+      .mockRejectedValueOnce(new Error('Lost editor connection'))
+      .mockImplementationOnce(() => {
+        controller.abort()
+        return Promise.resolve({ ok: false, reason: 'No local rig', fallback: true })
+      })
+    context.on('game-mcp/unreal-human', editor)
+    expect(text(await run())).toContain('Partial assembly')
+    expect(text(await run())).toContain('no assembled Blueprint')
+    expect((await run()).isError).toBe(true)
+    expect((await run({}, controller.signal)).isError).toBe(true)
+    expect(editor).toHaveBeenCalledTimes(4)
+    expect(build).not.toHaveBeenCalled()
+    expect(await readdir(project)).not.toContain('Models')
   })
 
   it('uses MakeHuman directly for Godot and returns the imported resource path', async () => {
@@ -760,7 +798,7 @@ describe('game_create_human', () => {
     expect(await readFile(join(project, 'Models/People/Ari.glb'), 'utf8')).toBe('glTF')
   })
 
-  it('requires absolute project folders over MCP, keeps named presets intact, and honors local-only requests', async () => {
+  it('requires absolute project folders over MCP and honors named presets, explicit MakeHuman and automatic fallback', async () => {
     const { ctx: context, project, mcpTools, build } = await cast()
     const tool = mcpTools.get('game_create_human')!.definition
     const exec = { signal } as ToolRunContext
@@ -780,8 +818,9 @@ describe('game_create_human', () => {
     editor.mockClear()
     const crowd = await tool.execute({ project, name: 'Rin', quality: 'crowd' }, exec)
     expect(crowd).toMatchObject({ creator: 'makehuman', expressions: 0, bones: 55 })
-    expect(editor).toHaveBeenCalledOnce()
-    expect(editor).toHaveBeenCalledWith(project, expect.anything(), expect.stringMatching(/Rin\.glb$/u), signal)
+    expect(editor).toHaveBeenCalledTimes(2)
+    expect(editor).toHaveBeenNthCalledWith(1, project, expect.objectContaining({ name: 'Rin', quality: 'crowd' }), undefined, signal)
+    expect(editor).toHaveBeenNthCalledWith(2, project, expect.anything(), expect.stringMatching(/Rin\.glb$/u), signal)
   })
 
   it('rejects bad names and dimensions, occupied native paths, strict Creator failure and cancellation without substituting another human', async () => {
@@ -819,14 +858,17 @@ describe('game_create_human', () => {
     expect(JSON.parse(text(await run({ name: 'Rowan' })))).toMatchObject({ seed: 812872263 })
   })
 
-  it('respects the MakeHuman switch without trying MetaHuman', async () => {
+  it('respects the MakeHuman switch for explicit and fallback creation', async () => {
     const { ctx: context, run, build } = await cast(true, false)
-    const editor = vi.fn()
+    const editor = vi.fn().mockResolvedValue({ ok: false, reason: 'No local preset' })
     context.on('game-mcp/unreal-human', editor)
-    const result = await run()
-    expect(result.isError && result.error.info).toMatchObject({ code: 'GAME_ADDON_PERMISSION_DENIED' })
-    expect(text(result)).toContain('MakeHuman is turned off')
+    const direct = await run({ creator: 'makehuman' })
+    expect(direct.isError && direct.error.info).toMatchObject({ code: 'GAME_ADDON_PERMISSION_DENIED' })
+    expect(text(direct)).toContain('MakeHuman is turned off')
     expect(editor).not.toHaveBeenCalled()
+    const fallback = await run()
+    expect(fallback.isError && fallback.error.info).toMatchObject({ code: 'GAME_ADDON_PERMISSION_DENIED' })
+    expect(editor).toHaveBeenCalledOnce()
     expect(build).not.toHaveBeenCalled()
   })
 
@@ -835,7 +877,7 @@ describe('game_create_human', () => {
     const editor = vi.fn()
     context.on('game-mcp/unreal-human', editor)
     build.mockRejectedValueOnce(new Error('Missing local face asset'))
-    const result = await run()
+    const result = await run({ creator: 'makehuman' })
     expect(result.isError && result.error.info).toMatchObject({ code: 'GAME_HUMAN_CREATOR_FAILED' })
     expect(text(result)).toContain('Missing local face asset')
     expect(editor).not.toHaveBeenCalled()

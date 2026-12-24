@@ -50,7 +50,7 @@ class CreatorTests(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.content = Path(folder.name)
         self.data = self.content / "Optional"
-        for item in ("BodyTextures/B.uasset", "TextureSynthesis/T/model.ar", "Presets/Ada.uasset"):
+        for item in ("BodyTextures/B.uasset", "TextureSynthesis/T/model.ar"):
             path = self.data / item
             path.parent.mkdir(parents=True)
             path.touch()
@@ -73,8 +73,14 @@ class CreatorTests(unittest.TestCase):
         self.assets.save_directory.side_effect = self._save
         self.assets.get_metadata_tag.return_value = "High"
         self.actor = Obj(generated_class=lambda: "Mika_C")
-        loaded = {"/MetaHumanCharacter/Optional/Presets/Ada": self.original, ACTOR: self.actor}
-        u.load_asset.side_effect = lambda path: loaded.get(path, path)
+        presets = "/MetaHumanCharacter/Optional/Presets"
+        self.loaded = {presets + "/Ada": self.original, ACTOR: self.actor}
+        u.load_asset.side_effect = lambda path: self.loaded.get(path, path)
+        self.directories = []
+        u.get_default_object.return_value.get_editor_property.return_value = self.directories
+        self.library = {presets: [self._preset(presets + "/Ada")]}
+        registry = u.AssetRegistryHelpers.get_asset_registry.return_value
+        registry.get_assets_by_path.side_effect = lambda path, **kwargs: self.library.get(path)
         self.components = [Mesh("Body"), Mesh("Face"), Cloth()]
         u.get_engine_subsystem.return_value.k2_gather_subobject_data_for_blueprint.return_value = self.components
         u.SubobjectDataBlueprintFunctionLibrary.get_data.side_effect = lambda handle: handle
@@ -96,9 +102,15 @@ class CreatorTests(unittest.TestCase):
         editor.can_build_meta_human.return_value = True
         self.addCleanup(editor.request_auto_rigging.assert_not_called)
         self.addCleanup(editor.request_texture_sources.assert_not_called)
+        self.addCleanup(editor.request_high_resolution_textures.assert_not_called)
         self.addCleanup(editor.commit_skin_settings.assert_not_called)
         with patch.dict(sys.modules, {"unreal": u}):
             self.create = runpy.run_path(str(SCRIPT))["create_human"]
+
+    @staticmethod
+    def _preset(path, textures=None, kind="MetaHumanCharacter"):
+        return Obj(asset_name=path.split("/")[-1], package_name=path, asset_class_path=Obj(asset_name=kind),
+                   get_tag_value=lambda key: textures if key == "bHasHighResolutionTextures" else None)
 
     def _save(self, folder):
         self.assertEqual(folder, FOLDER)
@@ -174,13 +186,36 @@ class CreatorTests(unittest.TestCase):
         )
 
     def test_missing_local_textures_skip_the_exact_preset_before_editing(self):
-        (self.data / "Presets/Eve.uasset").touch()
+        root = "/MetaHumanCharacter/Optional/Presets"
+        self.library[root].append(self._preset(root + "/Eve"))
         self.original.has_high_resolution_textures = False
         result = self.create(dict(self.spec, metahuman_preset="Ada"))
         self.assertIn("high-resolution textures", result["reason"])
         self.unreal.load_asset.assert_called_once_with("/MetaHumanCharacter/Optional/Presets/Ada")
         self.tools.duplicate_asset.assert_not_called()
         self.editor.try_add_object_to_edit.assert_not_called()
+
+    def test_stock_presets_skip_asset_loads_and_allow_local_fallback(self):
+        root = "/MetaHumanCharacter/Optional/Presets"
+        self.library[root] = [self._preset(root + "/Ada", "False")]
+        result = self.create(self.spec)
+        self.assertTrue(result["fallback"])
+        self.assertIn("high-resolution textures", result["reason"])
+        self.unreal.load_asset.assert_not_called()
+        self.tools.duplicate_asset.assert_not_called()
+
+    def test_project_library_skips_unsaved_and_unrelated_assets(self):
+        path = "/Game/Cast/Ready"
+        self.directories.append(Obj(path="/Game/Cast/"))
+        self.library["/Game/Cast"] = [self._preset(path, "True"), self._preset("/Game/Cast/Hat", kind="StaticMesh")]
+        self.library["/Game/Elsewhere"] = [self._preset("/Game/Elsewhere/Other")]
+        self.dirty.return_value = [Obj(get_name=lambda: "/metahumancharacter/optional/presets/ada")]
+        prepared = self.loaded[path] = Character("Ready")
+        result = self.create(self.spec)
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["preset"], "Ready")
+        self.tools.duplicate_asset.assert_called_once_with("Mika", FOLDER + "/Source", prepared)
+        self.assertEqual(self.unreal.load_asset.call_args_list[0].args, (path,))
 
     def test_incomplete_rig_discards_only_the_draft_before_styling(self):
         self.editor.can_build_meta_human.return_value = False
