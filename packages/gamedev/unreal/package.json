@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-unreal",
   "description": "Make, edit, run, and test Unreal Engine games: the unreal_* tools over the user's own Unreal Engine or WASD Engine's own build of it, with WASD Engine's plugin and the running game in the Game tab",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "publishConfig": {
     "access": "public"
   },

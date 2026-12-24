@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-client-ui-game-audio",
   "description": "Audio tab of the right Sidebar: search a game project's sound effects, dialogue, and music or browse them by folder, listen to them with their waveform, and read their loudness and length; the conversation's row of the ElevenLabs music tool's calls; and ACE Music's credit for the music it composed, in that row, below each such Turn's answer, and in the tab",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "publishConfig": {
     "access": "public"
   },

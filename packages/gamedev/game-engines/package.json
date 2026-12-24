@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-game-engines",
   "description": "The game engines the user builds games with: their choice in the Desktop introduction, in Settings, and for each new game, and their installation once chosen",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "publishConfig": {
     "access": "public"
   },
