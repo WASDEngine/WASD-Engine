@@ -1,9 +1,9 @@
 # The fork's checks on every push to main and every pull request: the build, the vitest runs that steps 3 to 7 of
 # the merge checklist name (wasdengine/FORK.md), the recorded-session snapshot replays, the runtime script tests, the
 # documentation checks of step 10, and, in jobs of their own, the hygiene gates and lint of step 8, the fork's Web e2e
-# of step 9, and the game tools' end-to-end suites.
+# of step 9, the game tools' end-to-end suites, and the packaging tests of the Unreal build for Windows.
 # Upstream's CI targets DeepSeek's runners and secrets, so the fork deletes it; this workflow runs the part the fork
-# relies on, on macOS, where the fork is developed.
+# relies on, on macOS, where the fork is developed, apart from the last job, which runs on Windows.
 #
 # Actions are pinned to full commit SHAs (the release is noted beside each).
 name: WASD checks
@@ -97,6 +97,7 @@ jobs:
           packages/client/ui-sidebar-right
           packages/client/ui-sidebar/tests
           packages/client/ui-layout/tests
+          packages/client/ui-session-status
           apps/web/tests/app-icons.spec.ts
           apps/web/tests/wasdengine-app-icons.spec.ts
           packages/client/locale/tests/wasdengine-copy.client.spec.ts

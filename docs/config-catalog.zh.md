@@ -729,12 +729,13 @@ export interface Config extends AppMcpConfig {
   addonStore: string
   /**
    * Most script runs that run at once on any computer, whichever calls asked for them: the runs of `run_script`, one per
-   * model and one per sheet of `build_models`, and one per `edit_video` call.
+   * model and one per sheet of `build_models`, one per `edit_video` call, and one per person of `game_create_human`.
    */
   maxScripts: number
   /**
    * Bytes of the computer's physical memory for each script run: at most the computer's memory divided by this,
-   * rounded to the nearest whole number, run at once; 0 leaves memory out of the limit.
+   * rounded to the nearest whole number, run at once. Builds of people, which take more, run at once only as far as they
+   * also fit into half of the computer's memory. 0 leaves memory out of both limits.
    */
   scriptMemoryBytes: number
   /**
