@@ -126,6 +126,8 @@ const harness = await vi.hoisted(async () => {
     async (_version: string, _revision?: number, _mode?: DesktopUpdateInstallMode): Promise<DesktopUpdateState> => updateState)
   // WASD Engine: what the free-space check of an automatic download measures; undefined downloads without the check.
   const updateSpace = vi.fn<(version: string) => { needed: number; free: number } | undefined>(() => undefined)
+  // WASD Engine: whether the updater's cache holds the finished download of a version.
+  const updateHeld = vi.fn<(version: string) => boolean>(() => false)
   const popup = vi.fn<(options: { window: FakeWindow; x?: number; y?: number; callback?: () => void }) => void>()
   const menuBuilder = vi.fn<(template: MenuItemConstructorOptions[]) => { popup: typeof popup }>(() => ({ popup }))
   const menu = Object.assign(menuBuilder, { buildFromTemplate: menuBuilder, setApplicationMenu: vi.fn() })
@@ -287,7 +289,7 @@ const harness = await vi.hoisted(async () => {
     nativeTheme, analytics,
     trays, FakeTray, backgroundNotice, shellDialog,
     menu, popup, socketHeaders: vi.fn(), connectWelcome: vi.fn(), removeLegacyHostCookies: vi.fn(async () => {}), hostCookies: {},
-    loginShell, readLoginShell, updateCheck, updateDownload, updateInstall, updateSpace,
+    loginShell, readLoginShell, updateCheck, updateDownload, updateInstall, updateSpace, updateHeld,
     platformDispose,
     platformCloseAndWait,
 
@@ -365,6 +367,7 @@ const harness = await vi.hoisted(async () => {
       updateDownload.mockReset().mockImplementation(async () => updateState)
       updateInstall.mockReset().mockImplementation(async () => updateState)
       updateSpace.mockReset().mockReturnValue(undefined)
+      updateHeld.mockReset().mockReturnValue(false)
       nativeTheme.removeAllListeners()
       nativeTheme.themeSource = 'system'; nativeTheme.shouldUseDarkColors = false
       preparing = deferred(); prepared = deferred(); hostStarted = deferred()
@@ -512,6 +515,7 @@ vi.mock('../src/wasdengine-launch-update.ts', async importOriginal => ({
 }))
 vi.mock('../src/wasdengine-update-space.ts', () => ({ WasdengineUpdateSpace: class {
   measure(version: string) { return harness.updateSpace(version) }
+  holds(version: string) { return harness.updateHeld(version) }
   dispose() {}
 } }))
 vi.mock('../src/platform-view.ts', async importOriginal => ({
@@ -3839,6 +3843,32 @@ describe('desktop main startup', () => {
     await vi.waitFor(() => { expect(harness.windows[0]!.show).toHaveBeenCalledOnce() })
     expect(harness.openLaunchWindow).not.toHaveBeenCalled()
     expect(harness.updateInstall).not.toHaveBeenCalled()
+  })
+
+  it('opens the workspace while an update whose download failed at an earlier launch downloads in the background', async () => {
+    writeFileSync(join(harness.app.getPath('userData'), 'wasdengine-launch-update.json'), JSON.stringify({ unfinishedDownload: '1.0.1' }))
+    harness.updateState = { phase: 'available', version: '1.0.1' }
+    harness.updateCheck.mockImplementation(async () => harness.publishUpdate(harness.updateState))
+    await readyForUpdate()
+    await vi.waitFor(() => { expect(harness.windows[0]!.show).toHaveBeenCalledOnce() })
+    expect(harness.openLaunchWindow).not.toHaveBeenCalled()
+    expect(harness.updateDownload).toHaveBeenCalledExactlyOnceWith('1.0.1', 0)
+  })
+
+  it('installs at launch the update whose failed download has finished in the background since', async () => {
+    writeFileSync(join(harness.app.getPath('userData'), 'wasdengine-launch-update.json'), JSON.stringify({ unfinishedDownload: '1.0.1' }))
+    harness.updateHeld.mockImplementation(version => version === '1.0.1')
+    harness.updateState = { phase: 'available', version: '1.0.1' }
+    harness.updateDownload.mockImplementation(async () => {
+      harness.updateState = { phase: 'ready', version: '1.0.1' }
+      return harness.updateState
+    })
+    const install = installAtHandoff('1.0.1')
+    await import('../src/main.ts')
+    await vi.waitFor(() => { expect(harness.updateInstall).toHaveBeenCalledExactlyOnceWith('1.0.1', 0, 'launch') })
+    await expect(install.prepared).resolves.toBe(true)
+    expect(harness.launchWindows).toHaveLength(1)
+    expect(harness.hosts).toHaveLength(0)
   })
 
   it('destroys a window that has not closed three seconds after an installation began to quit the app', async () => {

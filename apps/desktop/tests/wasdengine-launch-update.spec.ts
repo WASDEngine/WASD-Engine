@@ -1,12 +1,13 @@
 /**
  * WASDEngine fork spec for the launch update: at launch, an update that the first check finds and that fits on the disk
  * downloads in a small window and installs in the `launch` mode, once per version, and every other outcome lets the
- * launch go on. `wasdengine-update-quit.e2e.ts` runs the window in Electron. `wasdengine/FORK.md` (repository root) runs
- * this spec after every upstream merge.
+ * launch go on, a download that fails or takes too long included, for which no later launch waits again.
+ * `wasdengine-update-quit.e2e.ts` runs the window in Electron. `wasdengine/FORK.md` (repository root) runs this spec
+ * after every upstream merge.
  */
 
 import { EventEmitter } from 'node:events'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -17,7 +18,7 @@ import type { DesktopUpdateState } from '../src/ipc.ts'
 import type { DesktopUpdateInstallMode } from '../src/update-coordinator.ts'
 import {
   LAUNCH_INSTALL_FILE, WASDENGINE_LAUNCH_UPDATE_COPY, WasdengineLaunchUpdate, launchUpdateView, openLaunchUpdateWindow,
-  readLaunchInstall, resolveWasdengineLaunchUpdateConfig, writeLaunchInstall, type WasdengineLaunchUpdateSurface,
+  readLaunchRecord, resolveWasdengineLaunchUpdateConfig, writeLaunchRecord, type WasdengineLaunchUpdateSurface,
   type WasdengineLaunchUpdateView,
 } from '../src/wasdengine-launch-update.ts'
 
@@ -29,11 +30,12 @@ vi.mock('electron', () => ({
 }))
 
 const VERSION = '1.2.0'
-const CONFIG = { checkMs: 5_000 }
+const CONFIG = { checkMs: 5_000, downloadMs: 600_000 }
 
 let state: DesktopUpdateState
 let revision: number
 let fits: boolean
+let cached: boolean
 let userData: string
 const download = vi.fn(async (_version: string, _revision?: number): Promise<DesktopUpdateState> => state)
 const install = vi.fn(async (_version: string, _revision?: number, _mode?: DesktopUpdateInstallMode): Promise<DesktopUpdateState> => state)
@@ -61,8 +63,8 @@ const open = vi.fn((view: WasdengineLaunchUpdateView): WasdengineLaunchUpdateSur
 })
 
 function create(): WasdengineLaunchUpdate {
-  return new WasdengineLaunchUpdate({ updates: () => updates, fits: () => fits, config: CONFIG, locale: () => 'en',
-    productName: 'WASD Engine', userData, open, log })
+  return new WasdengineLaunchUpdate({ updates: () => updates, fits: () => fits, downloaded: () => cached, config: CONFIG,
+    locale: () => 'en', productName: 'WASD Engine', userData, open, log })
 }
 
 /** Publish one state as the coordinator does: the shell passes it on to the launch update. */
@@ -77,6 +79,7 @@ beforeEach(() => {
   state = { phase: 'idle' }
   revision = 0
   fits = true
+  cached = false
   userData = mkdtempSync(join(tmpdir(), 'wasd-launch-update-'))
   surface = makeSurface()
   download.mockImplementation(async () => state)
@@ -89,10 +92,14 @@ afterEach(() => {
 })
 
 describe('resolveWasdengineLaunchUpdateConfig', () => {
-  it('waits five seconds for the launch check unless the environment says otherwise', () => {
-    expect(resolveWasdengineLaunchUpdateConfig({})).toEqual({ checkMs: 5_000 })
-    expect(resolveWasdengineLaunchUpdateConfig({ WASD_DESKTOP_LAUNCH_UPDATE_CHECK_MS: '2000' })).toEqual({ checkMs: 2_000 })
-    expect(() => resolveWasdengineLaunchUpdateConfig({ WASD_DESKTOP_LAUNCH_UPDATE_CHECK_MS: 'soon' })).toThrow('WASD_DESKTOP_LAUNCH_UPDATE_CHECK_MS')
+  it('waits five seconds for the launch check and ten minutes for the download unless the environment says otherwise', () => {
+    expect(resolveWasdengineLaunchUpdateConfig({})).toEqual({ checkMs: 5_000, downloadMs: 600_000 })
+    expect(resolveWasdengineLaunchUpdateConfig({
+      WASD_DESKTOP_LAUNCH_UPDATE_CHECK_MS: '2000', WASD_DESKTOP_LAUNCH_UPDATE_DOWNLOAD_MS: '60000',
+    })).toEqual({ checkMs: 2_000, downloadMs: 60_000 })
+    for (const name of ['WASD_DESKTOP_LAUNCH_UPDATE_CHECK_MS', 'WASD_DESKTOP_LAUNCH_UPDATE_DOWNLOAD_MS']) {
+      expect(() => resolveWasdengineLaunchUpdateConfig({ [name]: 'soon' })).toThrow(name)
+    }
   })
 })
 
@@ -102,7 +109,7 @@ describe('copy', () => {
     for (const [locale, copy] of Object.entries(WASDENGINE_LAUNCH_UPDATE_COPY)) {
       for (const key of Object.keys(english) as (keyof typeof english)[]) {
         expect(copy[key], `${locale}.${key}`).not.toBe('')
-        for (const placeholder of ['{name}', '{version}']) {
+        for (const placeholder of ['{name}', '{version}', '{minutes}']) {
           expect(copy[key].includes(placeholder), `${locale}.${key} ${placeholder}`).toBe(english[key].includes(placeholder))
         }
       }
@@ -111,16 +118,22 @@ describe('copy', () => {
   })
 
   it('composes each step, with a measured bar only while downloading', () => {
-    expect(launchUpdateView('en', 'WASD Engine', 'downloading', VERSION, 140)).toEqual({
+    expect(launchUpdateView('en', 'WASD Engine', CONFIG.downloadMs, 'downloading', VERSION, 140)).toEqual({
       locale: 'en', title: 'Updating WASD Engine', status: 'Downloading version 1.2.0…',
-      detail: 'WASD\u00A0Engine opens in the new version when the download finishes.', progressLabel: 'Download progress',
-      percent: 100, restarting: false,
+      detail: 'WASD\u00A0Engine opens when the download finishes, or after 10 minutes at the latest.',
+      progressLabel: 'Download progress', percent: 100, restarting: false,
     })
-    expect(launchUpdateView('en', 'WASD Engine', 'downloading', VERSION, -3).percent).toBe(0)
-    expect(launchUpdateView('en', 'WASD Engine', 'downloading', VERSION, Number.NaN)).not.toHaveProperty('percent')
-    expect(launchUpdateView('en', 'WASD Engine', 'verifying', VERSION, 100)).not.toHaveProperty('percent')
-    expect(launchUpdateView('zh-CN', 'WASD Engine', 'restarting', VERSION)).toMatchObject({
+    expect(launchUpdateView('en', 'WASD Engine', 90_000, 'verifying', VERSION).detail).toContain('after 2 minutes at the latest')
+    expect(launchUpdateView('en', 'WASD Engine', CONFIG.downloadMs, 'downloading', VERSION, -3).percent).toBe(0)
+    expect(launchUpdateView('en', 'WASD Engine', CONFIG.downloadMs, 'downloading', VERSION, Number.NaN)).not.toHaveProperty('percent')
+    expect(launchUpdateView('en', 'WASD Engine', CONFIG.downloadMs, 'verifying', VERSION, 100)).not.toHaveProperty('percent')
+    expect(launchUpdateView('zh-CN', 'WASD Engine', CONFIG.downloadMs, 'restarting', VERSION)).toMatchObject({
       title: '正在更新 WASD Engine', status: '正在重启到版本 1.2.0…', restarting: true })
+  })
+
+  it('says how long the app waits for a download only while the launch waits for one', () => {
+    expect(launchUpdateView('en', 'WASD Engine', undefined, 'verifying', VERSION)).not.toHaveProperty('detail')
+    expect(launchUpdateView('en', 'WASD Engine', CONFIG.downloadMs, 'restarting', VERSION)).not.toHaveProperty('detail')
   })
 })
 
@@ -165,7 +178,7 @@ describe('WasdengineLaunchUpdate', () => {
     download.mockImplementation(async version => ({ phase: 'ready', version }))
     install.mockImplementation(async (version) => {
       // The record exists before the installer takes over.
-      expect(readLaunchInstall(userData)).toBe(version)
+      expect(readLaunchRecord(userData)).toEqual({ version })
       return { phase: 'installing', version }
     })
     state = available
@@ -196,9 +209,165 @@ describe('WasdengineLaunchUpdate', () => {
     await expect(later).resolves.toBe('restarting')
   })
 
-  it('goes on without installing when it cannot record the installation', async () => {
+  const failure: DesktopUpdateState = { phase: 'error', failedOperation: 'download', version: VERSION, message: 'net::ERR_CONNECTION_RESET' }
+
+  it('waits for a download that fails at one launch only, and installs it at a launch once the cache holds the file', async () => {
+    const available: DesktopUpdateState = { phase: 'available', version: VERSION }
+    state = available
+    download.mockResolvedValueOnce(failure)
+    await expect(create().run(Promise.resolve(state))).resolves.toBe('continued')
+    expect(open).toHaveBeenCalledOnce()
+    expect(readLaunchRecord(userData)).toEqual({ unfinishedDownload: VERSION })
+
+    // The next launches open the workspace, where the automatic downloads try again.
+    for (let launch = 0; launch < 2; launch++) {
+      await expect(create().run(Promise.resolve(available))).resolves.toBe('continued')
+      expect(log).toHaveBeenLastCalledWith('desktop update: the launch goes on without 1.2.0, whose download at an earlier launch did not finish')
+    }
+    expect(open).toHaveBeenCalledOnce()
+    expect(download).toHaveBeenCalledOnce()
+
+    cached = true
+    surface = makeSurface()
+    const ready = create()
+    download.mockImplementationOnce(async (version) => {
+      // The coordinator begins with a download at 0 percent, although the updater only checks the file in its cache.
+      publish(ready, { phase: 'downloading', version, percent: 0 })
+      return { phase: 'ready', version }
+    })
+    install.mockImplementationOnce(async version => ({ phase: 'installing', version }))
+    const outcome = ready.run(Promise.resolve(available))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(install).toHaveBeenCalledExactlyOnceWith(VERSION, 0, 'launch')
+    expect(surface.views.map(view => view.status)).toEqual(['Checking the download…', 'Restarting into version 1.2.0…'])
+    // Nothing downloads, so the window names no wait for a download.
+    expect(surface.views.filter(view => view.detail !== undefined)).toEqual([])
+    expect(readLaunchRecord(userData)).toEqual({ version: VERSION })
+    ready.dispose()
+    await expect(outcome).resolves.toBe('restarting')
+  })
+
+  it('shows the download and how long the app waits for it when the file in the cache turns out to be damaged', async () => {
+    cached = true
+    const launch = create()
+    download.mockReturnValueOnce(new Promise(() => {}))
+    state = { phase: 'available', version: VERSION }
+    void launch.run(Promise.resolve(state))
+    await vi.advanceTimersByTimeAsync(0)
+    publish(launch, { phase: 'downloading', version: VERSION, percent: 0 })
+    expect(surface.views).toHaveLength(1)
+    expect(surface.views[0]).not.toHaveProperty('detail')
+    publish(launch, { phase: 'downloading', version: VERSION, percent: 3 })
+    expect(surface.views.at(-1)).toMatchObject({ status: 'Downloading version 1.2.0…', percent: 3, detail: expect.stringContaining('after 10 minutes') as string })
+    publish(launch, { phase: 'verifying', version: VERSION, percent: 100 })
+    expect(surface.views.at(-1)).toMatchObject({ status: 'Checking the download…', detail: expect.stringContaining('after 10 minutes') as string })
+    launch.dispose()
+  })
+
+  it('waits for the download of a newer version than the one that failed', async () => {
+    writeLaunchRecord(userData, { version: '1.1.0', unfinishedDownload: VERSION })
+    state = { phase: 'available', version: '1.2.1' }
+    download.mockResolvedValueOnce({ ...failure, version: '1.2.1' })
+    await expect(create().run(Promise.resolve(state))).resolves.toBe('continued')
+    expect(surface.views[0]).toMatchObject({ status: 'Downloading version 1.2.1…', percent: 0 })
+    expect(readLaunchRecord(userData)).toEqual({ version: '1.1.0', unfinishedDownload: '1.2.1' })
+  })
+
+  it('opens the workspace after ten minutes while the same download goes on, whatever the computer\'s clock says', async () => {
+    const launch = create()
+    const downloaded = Promise.withResolvers<DesktopUpdateState>()
+    download.mockReturnValueOnce(downloaded.promise)
+    const available: DesktopUpdateState = { phase: 'available', version: VERSION }
+    state = available
+    let outcome: string | undefined
+    void launch.run(Promise.resolve(state)).then((result) => { outcome = result })
+    await vi.advanceTimersByTimeAsync(0)
+    publish(launch, { phase: 'downloading', version: VERSION, percent: 1 })
+    vi.setSystemTime(Date.now() + 24 * 3_600_000)
+    await vi.advanceTimersByTimeAsync(CONFIG.downloadMs - 1)
+    expect(outcome).toBeUndefined()
+    expect(surface.open).toBe(true)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(outcome).toBe('continued')
+    expect(launch.open).toBe(false)
+    expect(surface.close).toHaveBeenCalledOnce()
+    expect(log).toHaveBeenLastCalledWith('desktop update: the launch goes on while 1.2.0 downloads in the background, because the download took longer than 10 minutes')
+
+    // The download that finishes behind the workspace installs at no launch but the next.
+    downloaded.resolve({ phase: 'ready', version: VERSION })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(download).toHaveBeenCalledOnce()
+    expect(install).not.toHaveBeenCalled()
+
+    // A user who quits before it finishes does not wait for it again.
+    open.mockClear()
+    await expect(create().run(Promise.resolve(available))).resolves.toBe('continued')
+    expect(open).not.toHaveBeenCalled()
+  })
+
+  it('waits again at the next launch when the app quits during the download', async () => {
+    const launch = create()
+    const downloaded = Promise.withResolvers<DesktopUpdateState>()
+    download.mockReturnValueOnce(downloaded.promise)
+    state = { phase: 'available', version: VERSION }
+    const outcome = launch.run(Promise.resolve(state))
+    await vi.advanceTimersByTimeAsync(CONFIG.downloadMs - 1)
+    launch.dispose()
+    // The quit ends the download too.
+    downloaded.resolve(failure)
+    await expect(outcome).resolves.toBe('continued')
+    await vi.advanceTimersByTimeAsync(CONFIG.downloadMs)
+    expect(readLaunchRecord(userData)).toEqual({})
+    download.mockReturnValueOnce(new Promise(() => {}))
+    const next = create()
+    void next.run(Promise.resolve(state))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(open).toHaveBeenCalledTimes(2)
+    next.dispose()
+  })
+
+  /** Put a folder where the record belongs, which can neither be read nor replaced as a file. */
+  const blockRecord = (): void => {
+    rmSync(join(userData, LAUNCH_INSTALL_FILE), { force: true })
     mkdirSync(join(userData, LAUNCH_INSTALL_FILE))
-    download.mockImplementation(async () => ({ phase: 'ready', version: VERSION }))
+  }
+
+  it('opens the workspace at once, at every launch, when the record of earlier launches cannot be read', async () => {
+    blockRecord()
+    expect(() => readLaunchRecord(userData)).toThrow(/EISDIR/u)
+    state = { phase: 'available', version: VERSION }
+    for (let launch = 0; launch < 2; launch++) await expect(create().run(Promise.resolve(state))).resolves.toBe('continued')
+    expect(open).not.toHaveBeenCalled()
+    expect(download).not.toHaveBeenCalled()
+    expect(log).toHaveBeenLastCalledWith(
+      expect.stringMatching(/^desktop update: the launch goes on without 1\.2\.0, because it cannot record.*EISDIR/u))
+  })
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0).each([
+    ['read but not replaced', 0o400], ['replaced but not read', 0o200],
+  ])('opens the workspace at once when the record can be %s', async (_case, mode) => {
+    writeLaunchRecord(userData, { version: '1.1.0' })
+    chmodSync(join(userData, LAUNCH_INSTALL_FILE), mode)
+    state = { phase: 'available', version: VERSION }
+    await expect(create().run(Promise.resolve(state))).resolves.toBe('continued')
+    expect(open).not.toHaveBeenCalled()
+    expect(download).not.toHaveBeenCalled()
+    expect(log).toHaveBeenLastCalledWith(
+      expect.stringMatching(/^desktop update: the launch goes on without 1\.2\.0, because it cannot record.*EACCES/u))
+    chmodSync(join(userData, LAUNCH_INSTALL_FILE), 0o600)
+    expect(readLaunchRecord(userData)).toEqual({ version: '1.1.0' })
+  })
+
+  it('goes on when it cannot record that a download failed', async () => {
+    download.mockImplementationOnce(async () => { blockRecord(); return failure })
+    state = { phase: 'available', version: VERSION }
+    await expect(create().run(Promise.resolve(state))).resolves.toBe('continued')
+    expect(surface.close).toHaveBeenCalled()
+    expect(log).toHaveBeenLastCalledWith(expect.stringContaining('the next launch waits for the download of 1.2.0 again'))
+  })
+
+  it('goes on without installing when it cannot record the installation', async () => {
+    download.mockImplementation(async () => { blockRecord(); return { phase: 'ready', version: VERSION } })
     state = { phase: 'available', version: VERSION }
     await expect(create().run(Promise.resolve(state))).resolves.toBe('continued')
     expect(surface.close).toHaveBeenCalled()
@@ -207,7 +376,7 @@ describe('WasdengineLaunchUpdate', () => {
   })
 
   it('goes on when the installer fails after it started, also when it fails during the handoff', async () => {
-    const failure: DesktopUpdateState = { phase: 'error', version: VERSION, failedOperation: 'install', message: 'installer could not start' }
+    const refused: DesktopUpdateState = { phase: 'error', version: VERSION, failedOperation: 'install', message: 'installer could not start' }
     state = { phase: 'available', version: VERSION }
     download.mockImplementation(async () => ({ phase: 'ready', version: VERSION }))
     const later = create()
@@ -216,7 +385,7 @@ describe('WasdengineLaunchUpdate', () => {
     await vi.advanceTimersByTimeAsync(0)
     expect(install).toHaveBeenCalledOnce()
     publish(later, { phase: 'installing', version: VERSION })
-    publish(later, failure)
+    publish(later, refused)
     await expect(outcome).resolves.toBe('continued')
     expect(surface.close).toHaveBeenCalledOnce()
     expect(log).toHaveBeenLastCalledWith('desktop update: the launch goes on, because the installer of 1.2.0 failed')
@@ -226,7 +395,7 @@ describe('WasdengineLaunchUpdate', () => {
     state = { phase: 'available', version: VERSION }
     const during = create()
     install.mockImplementationOnce(async () => {
-      during.published(failure)
+      during.published(refused)
       return { phase: 'installing', version: VERSION }
     })
     await expect(during.run(Promise.resolve(state))).resolves.toBe('continued')
@@ -294,14 +463,16 @@ describe('WasdengineLaunchUpdate', () => {
   })
 
   it.each([
-    ['the download fails', { phase: 'error', failedOperation: 'download', version: VERSION, message: 'net::ERR_CONNECTION_RESET' }],
-    ['another version downloads', { phase: 'ready', version: '1.3.0' }],
-  ] satisfies [string, DesktopUpdateState][])('closes the window and goes on when %s', async (_name, result) => {
+    ['the download fails', failure, { unfinishedDownload: VERSION }],
+    ['another version downloads', { phase: 'ready', version: '1.3.0' }, {}],
+    ['updates are suspended', { phase: 'error', failedOperation: 'configuration', message: '/settings.json' }, {}],
+  ] satisfies [string, DesktopUpdateState, object][])('closes the window and goes on when %s', async (_name, result, record) => {
     download.mockResolvedValueOnce(result)
     state = { phase: 'available', version: VERSION }
     await expect(create().run(Promise.resolve(state))).resolves.toBe('continued')
     expect(surface.close).toHaveBeenCalled()
     expect(install).not.toHaveBeenCalled()
+    expect(readLaunchRecord(userData)).toEqual(record)
   })
 
   it('closes the window and goes on when the download does not start', async () => {
@@ -365,18 +536,23 @@ describe('WasdengineLaunchUpdate', () => {
   })
 })
 
-describe('the record of a launch installation', () => {
-  it('keeps the last version, in a file that only the user reads', () => {
-    expect(readLaunchInstall(userData)).toBeUndefined()
-    writeLaunchInstall(userData, '1.2.0')
-    writeLaunchInstall(userData, '1.2.1')
-    expect(readLaunchInstall(userData)).toBe('1.2.1')
+describe('the record of the updates that launches tried', () => {
+  it('keeps the last installation and the last unfinished download, in a file that only the user reads', () => {
+    expect(readLaunchRecord(userData)).toEqual({})
+    writeLaunchRecord(userData, { version: '1.2.0' })
+    writeLaunchRecord(userData, { version: '1.2.1', unfinishedDownload: '1.2.2' })
+    expect(readLaunchRecord(userData)).toEqual({ version: '1.2.1', unfinishedDownload: '1.2.2' })
     if (process.platform !== 'win32') expect(statSync(join(userData, LAUNCH_INSTALL_FILE)).mode & 0o777).toBe(0o600)
   })
 
-  it.each(['', '{"version": "1.2', 'null', '"1.2.0"', '{}', '{"version": 120}'])('counts a file that holds %j as none', (text) => {
+  it('reads the file of releases that recorded installations only', () => {
+    writeFileSync(join(userData, LAUNCH_INSTALL_FILE), '{"version":"1.2.0"}\n')
+    expect(readLaunchRecord(userData)).toEqual({ version: '1.2.0' })
+  })
+
+  it.each(['', '{"version": "1.2', 'null', '"1.2.0"', '{}', '{"version": 120, "unfinishedDownload": null}'])('counts a file that holds %j as none', (text) => {
     writeFileSync(join(userData, LAUNCH_INSTALL_FILE), text)
-    expect(readLaunchInstall(userData)).toBeUndefined()
+    expect(readLaunchRecord(userData)).toEqual({})
   })
 })
 
@@ -394,7 +570,7 @@ describe('openLaunchUpdateWindow', () => {
     })
     return window
   }
-  const view = launchUpdateView('en', 'WASD Engine', 'downloading', VERSION, 0)
+  const view = launchUpdateView('en', 'WASD Engine', CONFIG.downloadMs, 'downloading', VERSION, 0)
 
   /** The view that one `executeJavaScript` call dispatches to the page. */
   function dispatched(code: string): unknown {
@@ -453,14 +629,14 @@ describe('openLaunchUpdateWindow', () => {
     expect(native.quit).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(0)
     expect(native.quit).toHaveBeenCalledOnce()
-    opened.render(launchUpdateView('en', 'WASD Engine', 'verifying', VERSION))
+    opened.render(launchUpdateView('en', 'WASD Engine', CONFIG.downloadMs, 'verifying', VERSION))
     expect(close()).toHaveBeenCalledOnce()
     await vi.advanceTimersByTimeAsync(0)
     expect(native.quit).toHaveBeenCalledTimes(2)
     // The launch does not go on behind the quit.
     expect(closed).not.toHaveBeenCalled()
     // Electron installs only once every window has closed.
-    opened.render(launchUpdateView('en', 'WASD Engine', 'restarting', VERSION))
+    opened.render(launchUpdateView('en', 'WASD Engine', CONFIG.downloadMs, 'restarting', VERSION))
     expect(close()).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(0)
     expect(native.quit).toHaveBeenCalledTimes(2)
@@ -515,7 +691,7 @@ describe('launch-update page', () => {
   it('stays hidden until the first view and draws the download with a localized percent', () => {
     const { document, draw } = load()
     expect(document.getElementById('content')?.hidden).toBe(true)
-    draw(launchUpdateView('fr', 'WASD Engine', 'downloading', VERSION, 42.4))
+    draw(launchUpdateView('fr', 'WASD Engine', CONFIG.downloadMs, 'downloading', VERSION, 42.4))
     expect(document.getElementById('content')?.hidden).toBe(false)
     expect(document.documentElement.lang).toBe('fr')
     expect(document.title).toBe('Mise à jour de WASD Engine')
@@ -530,20 +706,29 @@ describe('launch-update page', () => {
 
   it('draws a moving bar without a percent while verifying, and hides the detail once the restart began', () => {
     const { document, draw } = load()
-    draw(launchUpdateView('en', 'WASD Engine', 'verifying', VERSION))
     const bar = document.getElementById('bar')!
+    for (const percent of [0, 99.6]) {
+      draw(launchUpdateView('en', 'WASD Engine', CONFIG.downloadMs, 'downloading', VERSION, percent))
+      expect(document.getElementById('fill')?.style.width).toBe(`${percent}%`)
+      draw(launchUpdateView('en', 'WASD Engine', CONFIG.downloadMs, 'verifying', VERSION))
+      // The moving bar's width is the style sheet's again, not the download's last one.
+      expect(document.getElementById('fill')?.style.width).toBe('')
+    }
     expect(bar.classList.contains('indeterminate')).toBe(true)
     expect(bar.hasAttribute('aria-valuenow')).toBe(false)
     expect(document.getElementById('percent')?.textContent).toBe('')
     expect(document.getElementById('detail')?.hidden).toBe(false)
-    expect(document.getElementById('detail')?.textContent).toBe('WASD\u00A0Engine opens in the new version when the download finishes.')
-    draw(launchUpdateView('en', 'WASD Engine', 'restarting', VERSION))
+    expect(document.getElementById('detail')?.textContent).toBe('WASD\u00A0Engine opens when the download finishes, or after 10 minutes at the latest.')
+    draw(launchUpdateView('en', 'WASD Engine', CONFIG.downloadMs, 'restarting', VERSION))
     expect(document.getElementById('detail')?.hidden).toBe(true)
+    draw(launchUpdateView('en', 'WASD Engine', undefined, 'verifying', VERSION))
+    expect(document.getElementById('detail')?.hidden).toBe(true)
+    expect(document.getElementById('detail')?.textContent).toBe('')
   })
 
   it.each(['downloading', 'verifying', 'restarting'] as const)('offers no way past the update while %s', (step) => {
     const { document, draw, close } = load()
-    draw(launchUpdateView('en', 'WASD Engine', step, VERSION, 5))
+    draw(launchUpdateView('en', 'WASD Engine', CONFIG.downloadMs, step, VERSION, 5))
     expect(document.querySelectorAll('a, button, input, select, textarea, [tabindex], [role="button"], [role="link"]')).toHaveLength(0)
     for (const key of ['Escape', 'Enter', ' ']) {
       document.dispatchEvent(new document.defaultView!.KeyboardEvent('keydown', { key, bubbles: true }))

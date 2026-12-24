@@ -12,9 +12,11 @@ import type { DesktopUpdateScheduleConfig } from './update-schedule.ts'
 import type { WasdengineUpdateSpace } from './wasdengine-update-space.ts'
 
 /**
- * Automatic downloads of one version in one run of the application, the first included. Each attempt fetches the
- * whole installer (about 850 MB), because electron-updater deletes a failed download's file; after the last one the
- * indicator offers Retry update, and the update otherwise waits for the next launch or for Check for Updates….
+ * Automatic downloads of one version in one run of the application, the first included. Each attempt starts over,
+ * because electron-updater deletes a failed download's file: it fetches the parts that differ from the previous
+ * version's file in the updater's cache, or the whole installer of several hundred megabytes when the cache has none or
+ * this fails. After the last one the indicator offers Retry update, and the update otherwise waits for the next launch
+ * or for Check for Updates….
  */
 export const WASDENGINE_UPDATE_DOWNLOAD_ATTEMPTS = 3
 
@@ -49,8 +51,8 @@ export class WasdengineUpdateDownloads {
    *   failed download; an explicit one passes that hold, and the `available` state it publishes restarts the download.
    *   Once the retries stop, nothing passes the hold until the user's Retry update, their own Check for Updates…, or
    *   the next launch.
-   * @param space - Measures whether an automatic download of a version fits on the updater cache's volume; this object
-   *   owns it and disposes it in {@link dispose}.
+   * @param space - Measures whether an automatic download of a version fits on the updater cache's volume, and reads
+   *   whether the cache already holds it; this object owns it and disposes it in {@link dispose}.
    * @param random - Uniform sample in [0, 1) for the jitter.
    * @param attempts - Automatic downloads of one version in this run, the first included; a positive integer.
    * @throws {RangeError} When `attempts` is not a positive integer.
@@ -60,7 +62,7 @@ export class WasdengineUpdateDownloads {
     private readonly config: DesktopUpdateScheduleConfig,
     private readonly allowed: () => boolean,
     private readonly recheck: () => Promise<DesktopUpdateState>,
-    private readonly space: Pick<WasdengineUpdateSpace, 'measure' | 'dispose'>,
+    private readonly space: Pick<WasdengineUpdateSpace, 'measure' | 'holds' | 'dispose'>,
     private readonly random: () => number = Math.random,
     private readonly attempts: number = WASDENGINE_UPDATE_DOWNLOAD_ATTEMPTS,
   ) {
@@ -136,6 +138,15 @@ export class WasdengineUpdateDownloads {
    */
   fits(version: string): boolean {
     return version !== this.unfit
+  }
+
+  /**
+   * Whether the updater's cache holds the finished download of a version, which then installs without a download.
+   * @param version - Version of an available update.
+   * @returns false also when the last check found another version.
+   */
+  downloaded(version: string): boolean {
+    return this.space.holds(version)
   }
 
   /** Cancel a pending start or retry and stop measuring space; a download already running stays with the coordinator. */
