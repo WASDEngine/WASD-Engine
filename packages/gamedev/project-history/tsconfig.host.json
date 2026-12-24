@@ -46,6 +46,9 @@
       "path": "../../workspace/workspace"
     },
     {
+      "path": "../game-engines/tsconfig.host.json"
+    },
+    {
       "path": "../game-mcp"
     },
     {

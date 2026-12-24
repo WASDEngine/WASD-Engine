@@ -1,5 +1,5 @@
 ---
-description: "agent（智能体）告诉 WASD Engine 团队的内容：每个会话和 WASD Engine 的 MCP 服务器都提供 feedback_send 工具，用于发送关于 WASD Engine 的反馈，不含用户的主文件夹、账户名、电子邮件地址或机密；用量报告统计 agent 调用 WASD Engine 每个工具的频率，并附上少量经过清理的失败调用消息，可在设置中关闭；两者都以已登录账号的身份发送到 WASD Engine 网站。"
+description: "agent（智能体）告诉 WASD Engine 团队的内容：每个会话和 WASD Engine 的 MCP 服务器都提供 feedback_send 工具，用于发送关于 WASD Engine 的反馈，不含用户的主文件夹、账户名、电子邮件地址或机密；用量报告统计 agent 调用 WASD Engine 每个工具的频率，附上少量经过清理的失败调用消息，并列出 agent 可以使用的游戏引擎，可在设置中关闭；两者都以已登录账号的身份发送到 WASD Engine 网站。"
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-agent 反馈插件让 agent（智能体）告诉 WASD Engine 团队是什么妨碍了它们：它的 `feedback_send` 工具供会话和通过 WASD Engine 的 MCP 服务器连接的 agent 使用，发送缺陷、缺失的功能、令人困惑之处或建议。插件还统计 agent 调用 WASD Engine 工具的次数，附上少量失败调用的消息，并把对用户自己的 MCP 服务器的调用合为一个不含名称的总数；除非在设置中关闭报告，否则每分钟报告一次。两者都发送到已登录账号的 WASD Engine 网站，发送前会去掉用户的主文件夹、账户名、电子邮件地址和机密。
+agent 反馈插件让 agent（智能体）告诉 WASD Engine 团队是什么妨碍了它们：`feedback_send` 供会话和通过 WASD Engine 的 MCP 服务器连接的 agent 使用，发送缺陷、缺失的功能、令人困惑之处或建议。插件还统计 agent 调用 WASD Engine 工具的次数，附上少量失败调用的消息，并把对用户自己的 MCP 服务器的调用合为一个不含名称的总数；除非在设置中关闭报告，否则插件会报告这些次数，以及 agent 可以使用的游戏引擎。两者都发送到已登录账号的 WASD Engine 网站，发送前会去掉用户的主文件夹、账户名、电子邮件地址和机密。
 
 ## 目录
 
@@ -36,12 +36,12 @@ WASDEngine 覆盖层 [`telemetry.cordis.patch.yml`](../../bundle/web-app/wasdeng
     appVersion: !!js process.env.DSH_CLIENT_VERSION ?? ''
 ```
 
-插件页面以“智能体反馈”之名列出这一行，其开关会在配置补丁中写入 `- id: agent-feedback` 和 `disabled: true` 来关闭它，这会同时停止工具和用量报告。设置 › 通用中的**发送工具使用报告**由 [`ui-game-tools`](../ui-game-tools/README.zh.md) 在 Host 提供这一行时添加，它通过设置表单写入该行的 `usageReports`，只关闭或打开用量报告；`feedback_send` 保留。插件需要 `tools` 服务。每次请求从 `deepseekAccount` 服务的 `getPlatformSession()` 读取账号的网站和令牌；在有 [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.zh.md) 的 `gameMcp` 服务时，插件把工具提供给连接的 agent，并统计它们的调用。
+插件页面以“智能体反馈”之名列出这一行，其开关会在配置补丁中写入 `- id: agent-feedback` 和 `disabled: true` 来关闭它，这会同时停止工具和用量报告。设置 › 通用中的**发送工具使用报告**由 [`ui-game-tools`](../ui-game-tools/README.zh.md) 在 Host 提供这一行时添加，它通过设置表单写入该行的 `usageReports`，只关闭或打开用量报告；`feedback_send` 保留。插件需要 `tools` 服务。每次请求从 `deepseekAccount` 服务的 `getPlatformSession()` 读取账号的网站和令牌；在有 [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.zh.md) 的 `gameMcp` 服务时，插件把工具提供给连接的 agent，并统计它们的调用。[`@deepseek-ai/dsh-game-engines`](../game-engines/README.zh.md) 的 `gameEngines` 服务告诉它 agent 可以使用哪些游戏引擎。
 
 | 字段 | 默认值 | 含义 |
 |---|---|---|
-| `usageReports` | `true` | 统计 agent 的 MCP 工具调用并报告；这是设置开关在应用运行时修改的实时字段：`false` 时不统计任何调用，在下一个报告时间丢弃已有的计数，不发送任何内容，`feedback_send` 保留 |
-| `reportIntervalMs` | `60000` | 两次用量报告之间的时间；只有自上次报告以来统计到调用时才发送报告 |
+| `usageReports` | `true` | 统计 agent 的 MCP 工具调用，并报告这些调用和 agent 可以使用的游戏引擎；这是设置开关在应用运行时修改的实时字段：`false` 时不统计任何调用，在下一个报告时间丢弃已有的计数，不发送任何内容，`feedback_send` 保留 |
+| `reportIntervalMs` | `60000` | 两次用量报告之间的时间；只有自上次报告以来统计到调用时才发送报告，只有网站还没有当前的游戏引擎时才发送它们 |
 | `requestTimeoutMs` | `15000` | 对网站的单次请求的时间限制 |
 | `finalReportTimeoutMs` | `3000` | 插件停止时（例如应用退出时）发送的最后一次用量报告的时间限制 |
 | `appVersion` | 空 | 反馈中注明的应用版本；网站会拒绝的版本会被记入日志并省略 |
@@ -54,6 +54,7 @@ WASDEngine 覆盖层 [`telemetry.cordis.patch.yml`](../../bundle/web-app/wasdeng
 
 结果说明发送了什么以及团队会阅读但不会回复，有内容被替换时也会说明，然后列出网站收到的每个字段：类型、涉及内容、agent、模型、应用版本、平台，以及发送的消息。未发送任何内容的调用会说明原因和应对办法：超出范围的参数、应用未登录、网站不再接受的登录、网站自己的拒绝消息（例如一天内反馈过多），或网站没有响应。
 
+<a id="the-usage-report"></a>
 ### 用量报告
 
 在 `usageReports` 打开时，插件统计会话 agent 每次完成的工具调用，以及 WASD Engine 的 MCP 服务器通过 `game-mcp/tool-result` 报告的每次调用。当 `gameMcp.toolOwner()` 找到提供该工具的提供方时，会话的调用计入该提供方，并使用连接 agent 所用的工具名，因此会话的 `mcp__wasd_blender__execute_python` 计为 Blender 的 `blender_execute_python`。没有提供方提供、名为 `mcp__<server>__<tool>` 的工具属于用户添加的 MCP 服务器，所有这类调用都计入同一个键：服务器 `added-mcp-servers`（标题为 MCP servers the user added）和工具 `all-tools`，因此报告绝不会说出这类服务器或其工具的名称。其他工具（例如读取文件）不计数。连接 agent 的调用计入其提供方和客户端。
@@ -61,6 +62,8 @@ WASDEngine 覆盖层 [`telemetry.cordis.patch.yml`](../../bundle/web-app/wasdeng
 每个计数是一个键，即谁调用了哪个服务器的哪个工具，带有调用次数、失败次数，以及按失败代码分列的失败次数。会话的失败计入其结果错误信息中的代码（抛出的 `HarnessError` 会给出该代码），连接 agent 的失败计入其 `game-mcp/tool-result` 的 `errorCode`；没有代码的失败，或者代码不在 [`src/failures.ts`](src/failures.ts) 封闭列表中的失败，计为 `other`，因此报告绝不会带有失败的类名或其他代码。该列表收录工具抛出的代码：harness 的代码，例如 `INVALID_ARGS` 和 `TOOL_TIMEOUT`；MCP 客户端的代码，例如 `MCP_TOOL_ERROR`；Blender 服务器的 worker 代码，例如 `WORKER_EXITED`、`WORKER_TIMEOUT` 和 `LOW_MEMORY`，该服务器在错误结果中给出这些代码；`SCRIPT_ERROR`，表示 agent 自己的脚本或代码抛出的异常；以及游戏工具自己的代码，例如 `GODOT_TOO_MANY_RUNS`、`GODOT_NOT_RESPONDING`、`IMAGE_USAGE_LIMIT` 和 `ELEVENLABS_BUSY`。一个计数最多列出 8 个代码：除 `other` 外已列出 7 个时，其他代码的失败计为 `other`。被取消的调用不算失败：会话中代码为 `ABORTED` 的结果，或者连接 agent 的 `game-mcp/tool-result` 标明 `cancelled` 的调用（例如调用结束前 agent 的请求已关闭）。在工具运行前就被取消的调用不计数。插件每隔 `reportIntervalMs` 把计数发送到 `POST /api/v1/tool-usage`，停止时再发送一次。计数属于统计它们时的登录，插件在账号登录服务启动时以及每次报告时读取登录：如果届时应用已登录到另一个账号或重新登录过，或者计数是在未登录时统计的，这些计数会被丢弃，绝不会发送给当前登录的账号。网站以后可能接受的计数会留到下一次报告：未登录、没有网络，或网站返回 401、429 或 5xx 时。网站以过大（413）为由拒绝的报告（早于失败消息的网站可能如此）会不带失败消息再发送一次。网站原样拒绝的计数（例如等候名单上的账号的计数）会被丢弃。一次报告最多包含 500 个键，即网站一次接受的上限；在报告发送之前，其他工具的调用不计数，插件每次遇到这种情况时记录一次日志。
 
 游戏工具的计数还带有其失败调用的不同消息，最多 3 条，每条带有其代码以及给出它的失败调用次数；一次报告最多 25 条，超出时，新消息对应的失败照常计数，但不带消息。会话的消息是其结果的错误消息，连接 agent 的消息是其 `game-mcp/tool-result` 的 `errorMessage`：即准备或运行调用时抛出的错误的消息，或者说明工具的时限结束了调用。计数收下消息之前，消息会去掉终端转义序列和其他控制字符、连续一个以上的空行，以及 `feedback_send` 从反馈中去掉的内容：主文件夹、账户名、电子邮件地址和机密。超过 4,000 个字符的消息保留开头和结尾，中间以 `…` 隔开（[`src/messages.ts`](src/messages.ts)）。用户添加的 MCP 服务器的总数不带消息，被取消的调用也没有消息。
+
+插件每隔 `reportIntervalMs` 还会通过 `ctx.gameEngines.usable()` 查看 agent 可以使用的游戏引擎，即用户用来制作游戏且已就绪的引擎，因此报告绝不会列出用户只为其他用途安装的引擎。它把这些引擎和操作系统发送到 `POST /api/v1/tool-usage`，与计数分开报告：每次运行中对每个登录发送一次，改变时再次发送；网站为每种操作系统保存最后一次的内容。网站以后可能接受的报告会像计数那样在下一个报告时间再次发送；网站拒绝的报告（早于这种报告的网站会拒绝它）在引擎改变或应用重新启动之前不再发送。没有 `gameEngines` 服务时，插件不报告任何引擎。
 
 -----
 
@@ -70,7 +73,7 @@ WASDEngine 覆盖层 [`telemetry.cordis.patch.yml`](../../bundle/web-app/wasdeng
 <details>
 <summary>实现细节——点击展开</summary>
 
-请求发往 `getPlatformSession()` 的源，即账号登录的 `platformOrigin`，从不跟随重定向，并在 `requestTimeoutMs` 后结束。用量报告的请求体为 `{ calls: [{ connected, agent, agent_title, custom, server, server_title, tool, calls, errors, failures, failure_messages }] }`，其中 `failures` 把代码映射到次数，例如 `{ "SCRIPT_ERROR": 2, "other": 1 }`，没有失败的计数则为空；`failure_messages` 列出消息，例如 `[{ "code": "SCRIPT_ERROR", "message": "NameError: name 'player' is not defined", "count": 2 }]`。登录通过网站源和账号令牌的 SHA-256 指纹区分，该指纹从不发送，也不记入日志。报告从不重叠：每次报告都等待前一次结束，因此插件停止时的最后一次报告会先结束正在发送的报告（其计数会退回），然后一并发送全部计数。定时器和最后一次报告运行在一个注入 `deepseekAccount` 的 fiber 中，并通过注入的服务读取登录信息：作为登录服务的依赖方，整个 Host 停止时该 fiber 先于登录服务停止，而且在其停止过程中注入的服务仍可应答，此时 `ctx.get()` 已经找不到该服务。
+请求发往 `getPlatformSession()` 的源，即账号登录的 `platformOrigin`，从不跟随重定向，并在 `requestTimeoutMs` 后结束。用量报告的请求体为 `{ calls: [{ connected, agent, agent_title, custom, server, server_title, tool, calls, errors, failures, failure_messages }] }`，其中 `failures` 把代码映射到次数，例如 `{ "SCRIPT_ERROR": 2, "other": 1 }`，没有失败的计数则为空；`failure_messages` 列出消息，例如 `[{ "code": "SCRIPT_ERROR", "message": "NameError: name 'player' is not defined", "count": 2 }]`。游戏引擎的报告为 `{ calls: [], engines: { platform, installed } }`，带有 Node 命名的操作系统和各引擎的 id，例如 `{ "platform": "darwin", "installed": ["godot"] }`。登录通过网站源和账号令牌的 SHA-256 指纹区分，该指纹从不发送，也不记入日志。报告从不重叠：每次报告都等待前一次结束，因此插件停止时的最后一次报告会先结束正在发送的报告（其计数会退回），然后一并发送全部计数。定时器和最后一次报告运行在一个注入 `deepseekAccount` 的 fiber 中，并通过注入的服务读取登录信息：作为登录服务的依赖方，整个 Host 停止时该 fiber 先于登录服务停止，而且在其停止过程中注入的服务仍可应答，此时 `ctx.get()` 已经找不到该服务。
 
 | 文件 | 作用 |
 |---|---|
@@ -79,6 +82,7 @@ WASDEngine 覆盖层 [`telemetry.cordis.patch.yml`](../../bundle/web-app/wasdeng
 | [`src/tools.ts`](src/tools.ts) | 两种调用方的工具定义、参数检查和结果文本 |
 | [`src/mcp.ts`](src/mcp.ts) | 面向连接 agent 的工具、提供给它们的参数结构和提供方说明 |
 | [`src/usage.ts`](src/usage.ts) | 哪些调用计数，以及两次报告之间的计数和它们所属的登录 |
+| [`src/engines.ts`](src/engines.ts) | 网站何时需要 agent 可以使用的游戏引擎 |
 | [`src/failures.ts`](src/failures.ts) | 报告可列出的失败代码的封闭列表，以及其他所有失败所用的 `other` |
 | [`src/messages.ts`](src/messages.ts) | 失败调用的消息在报告带上它之前去掉的内容，以及过长消息的截断位置 |
 | [`src/scrub.ts`](src/scrub.ts) | 反馈和失败消息在发送前去掉的内容 |
@@ -149,6 +153,6 @@ WASDEngine 覆盖层 [`telemetry.cordis.patch.yml`](../../bundle/web-app/wasdeng
 <details>
 <summary>面向维护者的工作背景——点击展开</summary>
 
-网站按自己的规则校验每个名称，只要有一个条目无效就拒绝整份报告，因此报告只发送 harness 自身产生的名称：提供方 id、用户自己的服务器所用的固定名称 `added-mcp-servers` 和 `all-tools`、游戏 MCP 服务器的客户端 id，以及 `wasd-engine`。
+网站按自己的规则校验每个名称，只要有一个条目无效就拒绝整份报告，因此报告只发送 harness 自身产生的名称：提供方 id、游戏引擎的 id、用户自己的服务器所用的固定名称 `added-mcp-servers` 和 `all-tools`、游戏 MCP 服务器的客户端 id，以及 `wasd-engine`。
 
 </details>

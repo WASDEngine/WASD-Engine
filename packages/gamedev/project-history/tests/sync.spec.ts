@@ -24,7 +24,7 @@ const RETRY_MAX_MS = 30 * 60_000
 
 /**
  * One computer: its history, its sync engine, their work, which the app ends as it closes, the notes its agents would
- * get, and the game folders its app lists.
+ * get, the game folders its app lists, and the game engine that the app tells for a folder.
  */
 interface Computer {
   readonly history: ProjectHistory
@@ -32,6 +32,7 @@ interface Computer {
   readonly work: Work
   readonly notes: { readonly cause: NoteCause; readonly changed: readonly ChangedFileView[] }[]
   readonly folders: string[]
+  readonly engines: Map<string, string>
 }
 
 let root: string
@@ -84,11 +85,13 @@ async function computer(
   })
   const notes: Computer['notes'] = []
   const folders: string[] = []
+  const engines = new Map<string, string>()
   const sync = new SyncEngine({
     history,
     dataRoot,
     access: () => Promise.resolve(signedIn ? { origin: site.origin, token: site.token, account: ACCOUNT } : undefined),
     folders: () => folders,
+    engine: directory => Promise.resolve(engines.get(directory)),
     requestTimeoutMs: 10_000,
     accountRefreshMs: options.accountRefreshMs ?? 0,
     retryMs: RETRY_MS,
@@ -109,7 +112,7 @@ async function computer(
     },
     work,
   })
-  return { history, sync, work, notes, folders }
+  return { history, sync, work, notes, folders, engines }
 }
 
 async function gameFolder(name: string): Promise<string> {
@@ -467,6 +470,26 @@ describe.skipIf(git === undefined)('SyncEngine', { timeout: 30_000 }, () => {
     site.quotaBytes = 1024 * 1024 * 1024
     site.offline = true
     expect(await laptop.sync.sync(project)).toEqual({ state: 'error', error: 'offline' })
+  })
+
+  it('names the game engine that a game is made with to the account, again only once it changed', async () => {
+    const laptop = await computer('Laptop')
+    const folder = await gameFolder('Space Frogs')
+    const project = await open(laptop, folder)
+    const told = () => site.requests.filter(request => request.startsWith(`PUT /api/v1/projects/${project.id}/devices/`)).length
+    // Nothing tells the engine yet, as in a Host without the choice of engines.
+    expect(await laptop.sync.sync(project)).toEqual({ state: 'up-to-date' })
+    expect(site.projects.get(project.id)?.engine).toBeUndefined()
+    const before = told()
+    laptop.engines.set(folder, 'godot')
+    expect(await laptop.sync.sync(project)).toEqual({ state: 'up-to-date' })
+    expect(site.projects.get(project.id)?.engine).toBe('godot')
+    expect(told()).toBe(before + 1)
+    expect(await laptop.sync.sync(project)).toEqual({ state: 'up-to-date' })
+    expect(told()).toBe(before + 1)
+    laptop.engines.set(folder, 'unreal')
+    expect(await laptop.sync.sync(project)).toEqual({ state: 'up-to-date' })
+    expect(site.projects.get(project.id)?.engine).toBe('unreal')
   })
 
   it('deletes a pack that the account lacks the room for, and packs again only once the account has room', async () => {

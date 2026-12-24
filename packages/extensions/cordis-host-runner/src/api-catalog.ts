@@ -2725,6 +2725,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'whether its plugin offers its tools.',
       },
       {
+        signature: 'async usable(signal: AbortSignal): Promise<GameEngineId[]>',
+        description: 'The engines that agents can use now. An engine that agents get no tools for is not looked at, so this never tells that the user has one installed for something else.',
+        parameters: [{ name: 'signal', description: 'cancellation.' }],
+        returns: 'the engines whose tools agents get and that are `ready`, in display order.',
+      },
+      {
         signature: 'usesMetaHumanCloud(): boolean',
         description: 'Read the current choice before preparing a character.',
         parameters: [],
@@ -2762,6 +2768,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'The engine that the user picked for a project, which tells the engine of a game that has no files yet.',
         parameters: [{ name: 'folder', description: 'absolute project folder, or the Git worktree of one of the project\'s Sessions.' }],
         returns: 'the engine, or undefined when the user picked none or stopped building games with it, so that agents have no tools for it.',
+      },
+      {
+        signature: 'async madeWith(folder: string, signal: AbortSignal): Promise<GameEngineId | undefined>',
+        description: 'The engine that a project\'s game is made with.',
+        parameters: [{ name: 'folder', description: 'absolute project folder.' }, { name: 'signal', description: 'cancellation, which rejects with its reason.' }],
+        returns: 'the engine whose project file lies nearest in the folder, at most three folders down; for a game without one, {@link projectEngine}.',
       },
       {
         signature: '@Remote async installEngine(id: GameEngineId, signal: AbortSignal): Promise<GameEngineView>',

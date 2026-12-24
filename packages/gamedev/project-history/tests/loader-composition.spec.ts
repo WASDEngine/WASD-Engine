@@ -11,7 +11,8 @@
  * the rest of that folder, and the files that hold secrets but the `.env.example` that lists their names. Its entry in
  * the `game-mcp/activity` waterfall, which the Desktop app's update restart reads, keeps the other game tools' entries.
  * A connected agent's game tool call in the game, which runs no turn, keeps the game in use, so the versions saved
- * between turns hold the agent's changes.
+ * between turns hold the agent's changes. With an account signed in and the `game-engines` plugin, a sync names the
+ * engine of the game to the account.
  */
 import { execFile } from 'node:child_process'
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
@@ -19,7 +20,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import Include from '@deepseek-ai/cordis-plugin-include'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
@@ -28,6 +29,7 @@ import type { Agent, AgentHandle } from '@deepseek-ai/dsh-agent'
 import * as AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import { loadOverlayPatches } from '@deepseek-ai/dsh-app-boot'
 import * as LocalFileSystem from '@deepseek-ai/dsh-fs-local'
+import GameEngines from '@deepseek-ai/dsh-game-engines'
 import { findSystemGit } from '@deepseek-ai/dsh-git-runtime'
 import * as Llm from '@deepseek-ai/dsh-llm'
 import { createUserMessage, type GenerateOptions } from '@deepseek-ai/dsh-llm'
@@ -44,6 +46,7 @@ import * as TypertRegistry from '@deepseek-ai/dsh-typert-registry'
 import * as WorkingDirectory from '@deepseek-ai/dsh-working-directory'
 import { MockAdapter, textResponse, toolCallResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
 import * as ProjectHistory from '../src/index.ts'
+import { FakeSite } from './fake-site.ts'
 import { stuckGit } from './stuck-git.ts'
 
 /** The fork's overlay that inserts the shipped `project-history` row. */
@@ -547,6 +550,27 @@ describe.skipIf(git === undefined)('project history in a Loader-booted compositi
       const { stdout } = await promisify(execFile)(git!.path, ['--git-dir', store, 'show', 'refs/wasd/latest:player.gd'])
       expect(stdout).toBe('extends Node\n\nfunc jump():\n\tpass\n')
     }, { timeout: 15_000, interval: 200 })
+  })
+
+  it('names the engine of a game, which its project file tells, to the account that backs it up', async () => {
+    root = await mkdtemp(join(tmpdir(), 'dsh-project-history-loader-'))
+    const work = join(root, 'Space Frogs')
+    await mkdir(work, { recursive: true })
+    const site = new FakeSite()
+    vi.stubGlobal('fetch', site.fetch)
+    onTestFinished(() => { vi.unstubAllGlobals() })
+    const ctx = await boot(work, join(root, 'data'))
+    const session = { origin: site.origin, token: site.token, userId: 'user-1' }
+    ctx.provide('deepseekAccount', { getPlatformSession: () => Promise.resolve(session) } as never)
+    await ctx.plugin(GameEngines, {})
+    const told = () => [...site.projects.values()].map(project => [project.name, project.engine])
+    const { signal } = new AbortController()
+    // The user creates the project, and its agent makes the game in it afterwards.
+    expect(await ctx.projectHistory.syncNow(work, signal)).toMatchObject({ sync: { state: 'up-to-date' } })
+    expect(told()).toEqual([['Space Frogs', undefined]])
+    await writeFile(join(work, 'Frogs.uproject'), '{}\n')
+    expect(await ctx.projectHistory.syncNow(work, signal)).toMatchObject({ sync: { state: 'up-to-date' } })
+    expect(told()).toEqual([['Space Frogs', 'unreal']])
   })
 
   it('reports a folder that is not a game project and keeps no versions of it', async () => {

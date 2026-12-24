@@ -2,7 +2,7 @@
 
 [English](gamedev.md) | 中文
 
-fork 自有的 [`packages/gamedev/`](../../packages/gamedev/README.zh.md) 包组让 agent（智能体）用 Blender 制作游戏素材，并用[用户选择的游戏引擎](#game-engines)运行、测试和游玩 Session 的游戏。应用会下载 Godot。选择 Unreal 时，搭载 Apple 芯片的 Mac 和 Windows x64 电脑会优先使用托管构建版本（若可用）。用户接受 Epic 的许可条款后，应用会一并下载引擎、MetaHuman Creator 和核心数据。有关外部安装的说明，请参阅 [Unreal 引擎选择](../../packages/gamedev/unreal/README.zh.md#what-the-user-installs)。Blender 在 MCP 服务器之后无窗口运行；该服务器把工具提供给每个 Session，并为每个调用这些工具的 Session 运行一个长期运行的 Blender 工作进程。Godot 通过 LibGodot（从不通过已安装的 Godot 编辑器）把每个 Session 的游戏作为独立进程运行，为 agent 提供原生 `godot_*` 工具，并把游戏画面推送到右侧 Sidebar 的 Game 标签页，用户在其中观看和游玩；Unreal Engine 的游戏在同一个标签页中运行，并有原生 `unreal_*` 工具；旁边的「素材」标签页显示项目的图片与模型及其动画和详细信息，原生 `asset_*` 工具让 agent 查找这些素材，并看到该标签页为它们绘制的画面；「音频」标签页播放项目的音效、对白和音乐，原生 `audio_*` 工具让 agent 列出并测量这些声音。原生 `polyhaven_*` 工具在 Poly Haven 资源库中查找 CC0 的 HDRI、纹理和 3D 模型，并把它们下载到游戏项目中；原生 `ambientcg_*` 工具对 ambientCG 的 CC0 PBR 材质、贴花、图集和 HDRI 做同样的事。原生 `elevenlabs_*` 工具为角色查找或克隆声音，并把语音、一次调用制作的全部游戏音效和音乐保存到游戏项目中；音频由 WASDEngine API 用 ElevenLabs 制作；10 秒及以上的纯音乐，在 WASD Engine 自己的服务器有空闲时由 [ACE Music](https://acemusic.ai) v1 Flash 作曲；费用计入已登录账号的套餐。原生 `image_generate` 工具用 Google 的 Nano Banana 3 制作游戏美术、界面元素、概念图和贴图，一次调用即可制作一整套，并可按要求使用透明背景、输出精确尺寸，再保存到游戏项目中，并给出一张带编号的整套总览图；图像由 WASDEngine API 制作，费用同样计入该套餐。原生 `reference_*` 工具在网上为 agent 即将制作的美术查找参考图像、动画和视频封面，并把选中的保存到游戏项目中，一个系统提示词段落让 agent 在制作美术之前收集它们。原生 `devlog_add` 工具维护游戏的开发日志：为每项重要改动在项目的 `devlog/DEVLOG.md` 中记一条带日期的条目，并附上画面上可见改动的视频，一个系统提示词段落要求 agent 在每项这样的改动之后添加一条；“制作开发日志”按钮把选中的条目和片段做成开发日志视频，由新会话用 Blender 的 `edit_video` 完成解说、配乐和剪辑。`game_addons` 工具把精选的第三方 Godot 与 Blender 扩展安装到游戏项目中，只有该项目的 Session 才能以技能形式看到它们的使用指南。项目历史在 agent 回合前后保存每个游戏项目的版本，可在「历史」标签页中恢复版本和撤销回合；用户开启备份后，它通过已登录账号同步游戏，使游戏可以在另一台电脑上继续。一个专门的 MCP 服务器把同样的工具提供给这台电脑上的其他 agent（例如 Claude Code 或 Codex），它们的游戏在同一个 Game 标签页中播放。`feedback_send` 工具让 Session 的 agent 和连接的 agent 向 WASD Engine 团队发送关于 WASD Engine 的反馈，用量报告统计 agent 调用每个游戏工具的频率，并把用户添加的 MCP 服务器的工具作为一个总数统计，用户可以在「设置 › 通用」中关闭它；两者都以已登录账号的身份发送到 WASDEngine 网站。本页说明这些包如何相互连接，以及它们的进程之间交换的格式；配置、工具目录、模型可见文本与限制由各包的 README 说明。
+fork 自有的 [`packages/gamedev/`](../../packages/gamedev/README.zh.md) 包组让 agent（智能体）用 Blender 制作游戏素材，并用[用户选择的游戏引擎](#game-engines)运行、测试和游玩 Session 的游戏。应用会下载 Godot。选择 Unreal 时，搭载 Apple 芯片的 Mac 和 Windows x64 电脑会优先使用托管构建版本（若可用）。用户接受 Epic 的许可条款后，应用会一并下载引擎、MetaHuman Creator 和核心数据。有关外部安装的说明，请参阅 [Unreal 引擎选择](../../packages/gamedev/unreal/README.zh.md#what-the-user-installs)。Blender 在 MCP 服务器之后无窗口运行；该服务器把工具提供给每个 Session，并为每个调用这些工具的 Session 运行一个长期运行的 Blender 工作进程。Godot 通过 LibGodot（从不通过已安装的 Godot 编辑器）把每个 Session 的游戏作为独立进程运行，为 agent 提供原生 `godot_*` 工具，并把游戏画面推送到右侧 Sidebar 的 Game 标签页，用户在其中观看和游玩；Unreal Engine 的游戏在同一个标签页中运行，并有原生 `unreal_*` 工具；旁边的「素材」标签页显示项目的图片与模型及其动画和详细信息，原生 `asset_*` 工具让 agent 查找这些素材，并看到该标签页为它们绘制的画面；「音频」标签页播放项目的音效、对白和音乐，原生 `audio_*` 工具让 agent 列出并测量这些声音。原生 `polyhaven_*` 工具在 Poly Haven 资源库中查找 CC0 的 HDRI、纹理和 3D 模型，并把它们下载到游戏项目中；原生 `ambientcg_*` 工具对 ambientCG 的 CC0 PBR 材质、贴花、图集和 HDRI 做同样的事。原生 `elevenlabs_*` 工具为角色查找或克隆声音，并把语音、一次调用制作的全部游戏音效和音乐保存到游戏项目中；音频由 WASDEngine API 用 ElevenLabs 制作；10 秒及以上的纯音乐，在 WASD Engine 自己的服务器有空闲时由 [ACE Music](https://acemusic.ai) v1 Flash 作曲；费用计入已登录账号的套餐。原生 `image_generate` 工具用 Google 的 Nano Banana 3 制作游戏美术、界面元素、概念图和贴图，一次调用即可制作一整套，并可按要求使用透明背景、输出精确尺寸，再保存到游戏项目中，并给出一张带编号的整套总览图；图像由 WASDEngine API 制作，费用同样计入该套餐。原生 `reference_*` 工具在网上为 agent 即将制作的美术查找参考图像、动画和视频封面，并把选中的保存到游戏项目中，一个系统提示词段落让 agent 在制作美术之前收集它们。原生 `devlog_add` 工具维护游戏的开发日志：为每项重要改动在项目的 `devlog/DEVLOG.md` 中记一条带日期的条目，并附上画面上可见改动的视频，一个系统提示词段落要求 agent 在每项这样的改动之后添加一条；“制作开发日志”按钮把选中的条目和片段做成开发日志视频，由新会话用 Blender 的 `edit_video` 完成解说、配乐和剪辑。`game_addons` 工具把精选的第三方 Godot 与 Blender 扩展安装到游戏项目中，只有该项目的 Session 才能以技能形式看到它们的使用指南。项目历史在 agent 回合前后保存每个游戏项目的版本，可在「历史」标签页中恢复版本和撤销回合；用户开启备份后，它通过已登录账号同步游戏，使游戏可以在另一台电脑上继续。一个专门的 MCP 服务器把同样的工具提供给这台电脑上的其他 agent（例如 Claude Code 或 Codex），它们的游戏在同一个 Game 标签页中播放。`feedback_send` 工具让 Session 的 agent 和连接的 agent 向 WASD Engine 团队发送关于 WASD Engine 的反馈，用量报告统计 agent 调用每个游戏工具的频率，把用户添加的 MCP 服务器的工具作为一个总数统计，并列出 agent 可以使用的游戏引擎，用户可以在「设置 › 通用」中关闭它；两者都以已登录账号的身份发送到 WASDEngine 网站。本页说明这些包如何相互连接，以及它们的进程之间交换的格式；配置、工具目录、模型可见文本与限制由各包的 README 说明。
 
 ## 组成
 
@@ -68,7 +68,7 @@ fd 3   failure  {"id": <integer>, "ok": false, "error": {"type": "<exception cla
 <a id="game-engines"></a>
 ## 游戏引擎
 
-应用不附带任何游戏引擎。`ctx.gameEngines` 是 [`@deepseek-ai/dsh-game-engines`](../../packages/gamedev/game-engines/README.zh.md) 默认导出的服务，它保存用户用 Godot、Unreal Engine 还是两者制作游戏，用户在桌面引导或「设置 › 通用」中做出选择。用户还为每款新游戏选一个引擎：缺失时会安装它，它也会加入上述选择；项目保存选中的引擎，使 agent 和 Game 标签页在游戏有文件之前就知道它的引擎（[新游戏的引擎](../../packages/gamedev/game-engines/README.zh.md#the-engine-of-a-new-game)）。每个引擎的插件通过 `ctx.gameEngines.provide` 注册自己的引擎如何安装；该服务让缺失的所选引擎得到安装，并向用户显示每个引擎的进展。视图中指明了许可条款的引擎（例如 WASD Engine 自己的 Unreal Engine 构建版本），只有在用户通过仅限所有者的 `gameEngines/acceptTerms` Remote 接受它之后才会安装，provider 的 `accept` 记录这次接受。`ctx.gameEngines.offers` 对某个引擎返回 true 时，其插件向 agent 提供它的工具；插件在启动时以及每次 `game-engines/changed` 事件时查询：所选引擎返回 true，Godot 在用户做出选择之前也返回 true。在没有该服务的 Host 中，agent 获得 Godot 工具。
+应用不附带任何游戏引擎。`ctx.gameEngines` 是 [`@deepseek-ai/dsh-game-engines`](../../packages/gamedev/game-engines/README.zh.md) 默认导出的服务，它保存用户用 Godot、Unreal Engine 还是两者制作游戏，用户在桌面引导或「设置 › 通用」中做出选择。用户还为每款新游戏选一个引擎：缺失时会安装它，它也会加入上述选择；项目保存选中的引擎，使 agent 和 Game 标签页在游戏有文件之前就知道它的引擎（[新游戏的引擎](../../packages/gamedev/game-engines/README.zh.md#the-engine-of-a-new-game)）。每个引擎的插件通过 `ctx.gameEngines.provide` 注册自己的引擎如何安装；该服务让缺失的所选引擎得到安装，并向用户显示每个引擎的进展。视图中指明了许可条款的引擎（例如 WASD Engine 自己的 Unreal Engine 构建版本），只有在用户通过仅限所有者的 `gameEngines/acceptTerms` Remote 接受它之后才会安装，provider 的 `accept` 记录这次接受。`ctx.gameEngines.offers` 对某个引擎返回 true 时，其插件向 agent 提供它的工具；插件在启动时以及每次 `game-engines/changed` 事件时查询：所选引擎返回 true，Godot 在用户做出选择之前也返回 true。在没有该服务的 Host 中，agent 获得 Godot 工具。`ctx.gameEngines.usable` 告诉[用量报告](#agent-feedback) agent 可以使用哪些引擎，`madeWith` 告诉[备份](#project-history)其项目使用哪个引擎。
 
 每个引擎的游戏都是 `ctx.godot` 的运行。其他引擎的插件通过 `ctx.godot.registerEngine` 注册，此后[运行生命周期](#run-lifecycle)、[harness 协议](#harness-protocol)、[进程上限](#process-limits)、[帧流](#frame-stream)和 [Game 标签页](#game-tab)都适用于它的游戏。只有启动和帧流的设置不同：插件的 `open` 给出项目、地图与画面大小，并在需要自己的设置时给出帧流的每秒帧数与宽度，其 `prepare` 代替 Godot 的导入步骤让游戏做好准备，其 `argv` 是命令行，把端口与令牌交给游戏中的 harness。[Godot README](../../packages/gamedev/godot/README.zh.md#other-engines) 说明这些成员，以及 Session 的文件夹如何决定其引擎。
 
@@ -432,7 +432,7 @@ record    u32 LE image length, u16 LE width, u16 LE height, u32 LE seq, PNG or J
 <a id="project-history"></a>
 ## 项目历史
 
-`project-history` 行挂载 [`@deepseek-ai/dsh-project-history`](../../packages/gamedev/project-history/README.zh.md)，它在每个顶层 agent 回合开始和结束时，以及项目使用期间的回合之间（例如通过游戏工具连接的 agent 正在制作它时），把游戏项目文件的一个版本保存到该行 `dataRoot`（即 `dshHomePath('project-history')`）下它自己的 Git 存储中；存储位于项目及其自己的 Git 仓库之外，因此用户的 Git 从不改变版本，版本也从不改变用户的 Git。存储运行 [`@deepseek-ai/dsh-git-runtime`](../../packages/gamedev/git-runtime/README.zh.md) 找到的 Git：Desktop 应用附带的 Git，否则是 `PATH` 上的 Git。插件的浏览器部分在游戏项目会话的标题栏中放一个“历史”按钮，它打开右侧 Sidebar 的「历史」标签页；该标签页通过插件的 `projectHistory` Remote 恢复一个版本或其中的文件，并撤销一个 agent 回合，之后项目的 agent 会收到一条说明，写明改动的文件。登录账号期间，电脑上的每个游戏项目都会通过账号的游戏项目 API 备份，且没有关闭备份的选项：每次对所有项目的同步也会打开应用各 Workspace 的文件夹，因此插件开始保存版本之前制作的游戏同样会备份；同一时间只有一台电脑持有一个游戏，另一台电脑的较新版本会在没有回合运行时替换文件。“创建游戏项目”对话框的“继续游戏”把账号中这台电脑没有的游戏下载到新文件夹，其中的第一个会话会收到一条交接说明。`projectHistory` Remote 的每个方法在 LiveShare 中都是 `owner-only`，共享也不包含 `projectHistory` 命名空间。
+`project-history` 行挂载 [`@deepseek-ai/dsh-project-history`](../../packages/gamedev/project-history/README.zh.md)，它在每个顶层 agent 回合开始和结束时，以及项目使用期间的回合之间（例如通过游戏工具连接的 agent 正在制作它时），把游戏项目文件的一个版本保存到该行 `dataRoot`（即 `dshHomePath('project-history')`）下它自己的 Git 存储中；存储位于项目及其自己的 Git 仓库之外，因此用户的 Git 从不改变版本，版本也从不改变用户的 Git。存储运行 [`@deepseek-ai/dsh-git-runtime`](../../packages/gamedev/git-runtime/README.zh.md) 找到的 Git：Desktop 应用附带的 Git，否则是 `PATH` 上的 Git。插件的浏览器部分在游戏项目会话的标题栏中放一个“历史”按钮，它打开右侧 Sidebar 的「历史」标签页；该标签页通过插件的 `projectHistory` Remote 恢复一个版本或其中的文件，并撤销一个 agent 回合，之后项目的 agent 会收到一条说明，写明改动的文件。登录账号期间，电脑上的每个游戏项目都会通过账号的游戏项目 API 备份，且没有关闭备份的选项：每次对所有项目的同步也会打开应用各 Workspace 的文件夹，因此插件开始保存版本之前制作的游戏同样会备份；同一时间只有一台电脑持有一个游戏，另一台电脑的较新版本会在没有回合运行时替换文件。每台电脑还会告诉账号项目使用哪个游戏引擎。“创建游戏项目”对话框的“继续游戏”把账号中这台电脑没有的游戏下载到新文件夹，其中的第一个会话会收到一条交接说明。`projectHistory` Remote 的每个方法在 LiveShare 中都是 `owner-only`，共享也不包含 `projectHistory` 命名空间。
 
 | 数据 | 通道 | 时机 |
 |---|---|---|
@@ -479,7 +479,7 @@ record    u32 LE image length, u16 LE width, u16 LE height, u32 LE seq, PNG or J
 <a id="agent-feedback"></a>
 ## agent 反馈与 MCP 用量
 
-fork 的 [`telemetry.cordis.patch.yml`](../../packages/bundle/web-app/wasdengine/telemetry.cordis.patch.yml) 把 `agent-feedback` 行插入每个 Web 和 Desktop 配置，该行挂载 [`@deepseek-ai/dsh-agent-feedback`](../../packages/gamedev/agent-feedback/README.zh.md)。它的 `feedback_send` 工具把一条关于 WASD Engine 的反馈发送到 `POST /api/v1/feedback`，它的用量报告每分钟一次、并在 Host 停止时，把自上次报告以来统计的 MCP 工具调用发送到 `POST /api/v1/tool-usage`。每个计数包含调用次数、失败次数，以及按代码分列的失败次数，代码来自 [`src/failures.ts`](../../packages/gamedev/agent-feedback/src/failures.ts) 中的封闭列表或为 `other`；游戏工具的计数还带有其失败调用的最多三条不同消息，一次报告最多 25 条，每条都去掉终端转义序列、用户的主目录、账户名、电子邮件地址和像密钥的字符串，且最多 4,000 个字符，而用户添加的 MCP 服务器的总数不带消息。agent 自己取消的调用不算失败。两者都使用账号登录的 `getPlatformSession()` 给出的源和令牌，未登录时不发送任何内容；WASDEngine 网站为该账号保存两者。反馈在发送前去掉用户的主目录、账户名、电子邮件地址和像密钥的字符串，工具结果显示实际发送的文本。计数属于收集它们时的登录，因此未登录时或在先前的登录下收集的计数会被丢弃，绝不发送给当前登录的账号。只有用量报告随该行的实时字段 `usageReports` 停止；Host 提供该行时，「设置 › 通用」中的**发送工具使用报告**通过设置表单写入该字段，这个开关属于 [`ui-game-tools`](../../packages/gamedev/ui-game-tools/README.zh.md)。
+fork 的 [`telemetry.cordis.patch.yml`](../../packages/bundle/web-app/wasdengine/telemetry.cordis.patch.yml) 把 `agent-feedback` 行插入每个 Web 和 Desktop 配置，该行挂载 [`@deepseek-ai/dsh-agent-feedback`](../../packages/gamedev/agent-feedback/README.zh.md)。它的 `feedback_send` 工具把一条关于 WASD Engine 的反馈发送到 `POST /api/v1/feedback`，它的用量报告每分钟一次、并在 Host 停止时，把自上次报告以来统计的 MCP 工具调用发送到 `POST /api/v1/tool-usage`。每个计数包含调用次数、失败次数，以及按代码分列的失败次数，代码来自 [`src/failures.ts`](../../packages/gamedev/agent-feedback/src/failures.ts) 中的封闭列表或为 `other`；游戏工具的计数还带有其失败调用的最多三条不同消息，一次报告最多 25 条，每条都去掉终端转义序列、用户的主目录、账户名、电子邮件地址和像密钥的字符串，且最多 4,000 个字符，而用户添加的 MCP 服务器的总数不带消息。agent 自己取消的调用不算失败。除计数外，报告还列出 agent 可以使用的游戏引擎和操作系统，每次运行中对每个登录发送一次，改变时再次发送。两者都使用账号登录的 `getPlatformSession()` 给出的源和令牌，未登录时不发送任何内容；WASDEngine 网站为该账号保存两者。反馈在发送前去掉用户的主目录、账户名、电子邮件地址和像密钥的字符串，工具结果显示实际发送的文本。计数属于收集它们时的登录，因此未登录时或在先前的登录下收集的计数会被丢弃，绝不发送给当前登录的账号。只有用量报告随该行的实时字段 `usageReports` 停止；Host 提供该行时，「设置 › 通用」中的**发送工具使用报告**通过设置表单写入该字段，这个开关属于 [`ui-game-tools`](../../packages/gamedev/ui-game-tools/README.zh.md)。
 
 报告统计两类调用：
 
@@ -700,6 +700,14 @@ chosen(): readonly GameEngineId[] | undefined
 offers(id: GameEngineId): boolean
 
 /**
+ * The engines that agents can use now. An engine that agents get no tools for is not looked at, so this never tells
+ * that the user has one installed for something else.
+ * @param signal - cancellation.
+ * @returns the engines whose tools agents get and that are `ready`, in display order.
+ */
+async usable(signal: AbortSignal): Promise<GameEngineId[]>
+
+/**
  * Read the current choice before preparing a character.
  * @returns whether the owner allows Epic to prepare stock presets for Unreal.
  */
@@ -748,6 +756,15 @@ usesMetaHumanCloud(): boolean
  *   no tools for it.
  */
 async projectEngine(folder: string): Promise<GameEngineId | undefined>
+
+/**
+ * The engine that a project's game is made with.
+ * @param folder - absolute project folder.
+ * @param signal - cancellation, which rejects with its reason.
+ * @returns the engine whose project file lies nearest in the folder, at most three folders down; for a game without
+ *   one, {@link projectEngine}.
+ */
+async madeWith(folder: string, signal: AbortSignal): Promise<GameEngineId | undefined>
 
 /**
  * Install an engine as the user asks, or join its running installation, such as again after one failed.

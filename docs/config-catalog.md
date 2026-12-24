@@ -89,11 +89,15 @@ export interface Config {
 /** Deployment configuration. */
 export interface Config {
   /**
-   * Report how often agents call each MCP tool; false counts nothing, drops the counts held, sends no reports, and
-   * keeps `feedback_send`. The usage reports switch in Settings › General changes it while the app runs.
+   * Report how often agents call each MCP tool and which game engines they can use; false counts nothing, drops the
+   * counts held, sends no reports, and keeps `feedback_send`. The usage reports switch in Settings › General changes it
+   * while the app runs.
    */
   usageReports: Volatile<boolean>
-  /** Milliseconds between two usage reports; a report is sent only when calls were counted since the last one. */
+  /**
+   * Milliseconds between two usage reports; a report is sent only when calls were counted since the last one, and the
+   * game engines only when the site has not taken the same ones for the sign-in in this run.
+   */
   reportIntervalMs: number
   /** Time limit of one request to the WASD Engine site, in milliseconds. */
   requestTimeoutMs: number
