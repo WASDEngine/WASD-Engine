@@ -1,26 +1,25 @@
 /**
- * WASD Engine's own build of Unreal Engine on macOS and Windows, with or without Epic's installation, downloaded from a loopback
- * copy of its release once the user accepted Epic's license, then a Blueprint game made from a template, changed in the
- * windowless editor, played, and packaged, and C++ refused. The suite skips unless `WASD_UNREAL_RELEASE_DIR` names the
- * folder in which the native build script made the release. The plugin takes a build of the source checkout in
- * `runtime/` instead, so that folder must be moved aside. `WASD_UNREAL_CACHE_DIR` keeps the download and Unreal's shaders for the next
- * run, which without it go to a temporary folder. No process opens a window.
+ * Set WASD_UNREAL_RELEASE_DIR to check real local archives in a fresh temporary folder. No consent is recorded
+ * and no engine runs. WASD_UNREAL_TEST_GAME=1 adds a manual license prompt for the tester, followed by the real
+ * app installation and headless game, packaging and character tests. Only the shader cache can persist between runs.
  */
-import { createHash } from 'node:crypto'
-import { createReadStream } from 'node:fs'
 import { access, mkdir, mkdtemp, readdir, readFile, realpath, rm } from 'node:fs/promises'
-import { createServer, type Server } from 'node:http'
-import type { AddressInfo } from 'node:net'
-import { tmpdir } from 'node:os'
+import { cpus, homedir, release as kernel, tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import type { GameEngineView } from '@deepseek-ai/dsh-game-engines'
+import { nodeDownloadHost } from '@deepseek-ai/dsh-game-mcp/kit'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
-import { EPIC_TERMS, pluginSourceDigits } from '../src/own-build.ts'
+import { Config } from '../src/index.ts'
+import { EPIC_TERMS, OwnBuildInstaller, pluginSourceDigits, systemFreeBytes, systemTar } from '../src/own-build.ts'
+import { unrealPlatform } from '../src/platform.ts'
 import { callTool, compose, text, type Composition } from './composition.ts'
+import { nativeHumans } from './native-humans.ts'
+import { serveRelease, type Release } from './native-release.ts'
 
 const releaseRoot = process.env.WASD_UNREAL_RELEASE_DIR ?? ''
 const cacheRoot = process.env.WASD_UNREAL_CACHE_DIR ?? ''
+const play = process.env.WASD_UNREAL_TEST_GAME === '1'
+if (play && !releaseRoot) throw new Error('Set WASD_UNREAL_RELEASE_DIR to the local release under test')
 
 /** A first start compiles the shaders of everything that the template draws. */
 const START_MS = 20 * 60_000
@@ -32,41 +31,11 @@ const PLAYER = '[round(v) for v in unreal.GameplayStatics.get_player_pawn(world,
 
 const packageFolder = dirname(dirname(fileURLToPath(import.meta.url)))
 
-/** The release's files, and its manifest with their addresses on a loopback server. */
-interface Release {
-  readonly server: Server
-  readonly manifestUrl: string
-  readonly sha256: string
-}
-
-/** Serve the manifest of a version of the plugin's source and the files that it lists. */
-async function serveRelease(folder: string, source: string): Promise<Release> {
-  const manifest = await readFile(join(folder, `manifest-${source}.json`), 'utf8')
-  let served = ''
-  const server = createServer((request, response) => {
-    const name = decodeURIComponent(new URL(request.url ?? '/', 'http://127.0.0.1').pathname.slice(1))
-    if (name === 'manifest.json') {
-      response.end(served)
-      return
-    }
-    if (!/^[\w.-]+\.tar\.(?:xz|gz)$/u.test(name)) {
-      response.writeHead(404).end()
-      return
-    }
-    createReadStream(join(folder, name)).on('error', () => { response.writeHead(404).end() }).pipe(response)
-  })
-  await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', resolve) })
-  const { port } = server.address() as AddressInfo
-  served = manifest.replaceAll(/"url": "[^"]*\/([^/"]+)"/gu, `"url": "http://127.0.0.1:${String(port)}/$1"`)
-  return { server, manifestUrl: `http://127.0.0.1:${String(port)}/manifest.json`, sha256: createHash('sha256').update(served).digest('hex') }
-}
-
 describe.skipIf(releaseRoot === '')('WASD Engine\'s own build of Unreal Engine', { timeout: START_MS, retry: 0 }, () => {
   let root = ''
+  let source: string
   let release: Release
   let composition: Composition
-  /** Whether an earlier run left the build in the cache. */
-  let cached = false
 
   /** Call a tool that must succeed, and return its text. */
   const call = async (name: string, args: Record<string, unknown>): Promise<string> => {
@@ -76,98 +45,150 @@ describe.skipIf(releaseRoot === '')('WASD Engine\'s own build of Unreal Engine',
   }
 
   beforeAll(async () => {
-    await expect(access(join(packageFolder, 'runtime')), 'move the source checkout\'s build in runtime/ aside').rejects.toThrow()
+    await expect(access(join(packageFolder, 'runtime')), 'move the source checkout’s build in runtime/ aside')
+      .rejects.toMatchObject({ code: 'ENOENT' })
     root = await realpath(await mkdtemp(join(tmpdir(), 'dsh-unreal-own-e2e-')))
-    const source = await pluginSourceDigits(join(packageFolder, 'plugin'))
+    source = await pluginSourceDigits(join(packageFolder, 'plugin'))
     release = await serveRelease(releaseRoot, source)
-    const cache = cacheRoot === '' ? join(root, 'cache') : cacheRoot
-    await mkdir(join(cache, 'zen'), { recursive: true })
-    // Every Unreal process finds the suite's cache server by this variable.
-    vi.stubEnv(process.platform === 'win32' ? 'UE-ZenSubprocessDataPath' : 'UE_ZenSubprocessDataPath', join(cache, 'zen'))
-    // A cache keeps the build and the shaders; every run asks for Epic's license anew.
-    await rm(join(cache, 'unreal', 'agreement.json'), { force: true })
-    cached = await access(join(cache, 'unreal', 'engine')).then(() => true, () => false)
+    if (play) {
+      const zen = join(cacheRoot || root, 'zen')
+      await mkdir(zen, { recursive: true })
+      vi.stubEnv(process.platform === 'win32' ? 'UE-ZenSubprocessDataPath' : 'UE_ZenSubprocessDataPath', zen)
+    }
     composition = await compose({
       root,
-      config: { engineRoot: '', dataRoot: join(cache, 'unreal'), ownBuildManifestUrl: release.manifestUrl, ownBuildManifestSha256: release.sha256 },
+      config: { engineRoot: '', dataRoot: join(root, 'unreal'), ownBuildManifestUrl: release.manifestUrl, ownBuildManifestSha256: release.sha256 },
     })
   })
 
   afterAll(async () => {
-    await composition.cleanup()
-    vi.unstubAllEnvs()
-    release.server.close()
-    await rm(root, { recursive: true, force: true, maxRetries: 3 })
-  }, 60_000)
-
-  it('asks for Epic\'s license, then downloads and installs the build', async () => {
-    const { gameEngines } = composition.ctx
-    const watch = new AbortController()
-    const views: GameEngineView[] = []
-    const following = (async () => {
-      try {
-        for await (const view of gameEngines.follow(watch.signal)) views.push(...view.engines.filter(engine => engine.id === 'unreal'))
-      } catch (error) {
-        // The follow ends with the abort of its signal below.
-        if (!watch.signal.aborted) throw error
-      }
-    })()
     try {
-      const refused = await callTool(composition, 'unreal_project', { name: 'Early', template: 'blank', project: 'early' })
-      expect(refused.isError).toBe(true)
-      expect(text(refused)).toContain('the user accepts Epic\'s license for it in Settings › General')
-      const ready = await gameEngines.acceptTerms('unreal', EPIC_TERMS.version, new AbortController().signal)
-      expect(ready).toMatchObject({ id: 'unreal', state: 'ready', version: '5.9.0', terms: EPIC_TERMS, metaHumanCoreData: 'included' })
+      await composition?.cleanup()
     } finally {
-      watch.abort()
-      await following
+      vi.unstubAllEnvs()
+      await release?.close()
+      if (root) await rm(root, { recursive: true, force: true, maxRetries: 3 })
     }
-    expect(views[0]).toMatchObject({ state: 'missing', needs: 'agreement', terms: EPIC_TERMS, metaHumanCoreData: 'included' })
-    const phases = views.flatMap(view => view.state === 'installing' ? [view.progress?.phase] : [])
-    if (!cached) expect(phases).toEqual(expect.arrayContaining(['downloading', 'extracting']))
+  }, START_MS)
+
+  it('refuses a tool request before consent and fetches no archives', async ({ signal }) => {
+    const waiting = await composition.ctx.gameEngines.installEngine('unreal', signal)
+    expect(waiting).toMatchObject({ state: 'missing', needs: 'agreement', terms: EPIC_TERMS, metaHumanCoreData: 'included' })
+    const refused = await callTool(composition, 'unreal_project', { name: 'Early', template: 'blank', project: 'early' })
+    expect(refused.isError).toBe(true)
+    expect(text(refused)).toContain('the user accepts Epic\'s license for it in Settings › General')
+    expect(release.requests).toEqual([])
+    await expect(access(join(root, 'unreal', 'agreement.json'))).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
+  // Exercise the archive reader in a disposable directory separate from the app's installations.
+  it.skipIf(play)('downloads and extracts the native archives and verifies Core Data without starting Unreal', async ({ signal }) => {
+    const platform = unrealPlatform({
+      platform: process.platform, arch: process.arch, cpu: cpus()[0]?.model, release: kernel(), home: homedir(), env: process.env,
+    })
+    const own = platform?.ownBuild
+    if (!platform || !own) throw new Error('Use a supported Apple silicon Mac or Windows x64 computer')
+    const config = Config({ dataRoot: join(root, 'archive-check') })
+    const commands = { subprocess: composition.ctx.subprocess, graceMs: config.stopGraceMs, outputBytes: config.outputBytes }
+    const installer = new OwnBuildInstaller({
+      platform, own, version: config.ownBuildVersion, root: join(config.dataRoot, 'engine'), local: undefined,
+      manifestUrl: release.manifestUrl, manifestSha256: release.sha256, download: nodeDownloadHost,
+      unpack: systemTar(commands, own.tar, config.buildTimeoutMs),
+      freeBytes: systemFreeBytes(commands, own.osascript, config.buildTimeoutMs),
+    })
+    await installer.readManifest(signal)
+    const found = await installer.find(source)
+    if (found.state !== 'downloadable' || !found.bytes) throw new Error('Expected a fresh download')
+    let received = 0
+    const phases = new Set<string>()
+    await installer.install(source, (step) => {
+      phases.add(step.phase)
+      if (step.receivedBytes !== undefined) received = step.receivedBytes
+    }, signal)
+    expect(received).toBe(found.bytes)
+    expect([...phases]).toEqual(['downloading', 'extracting'])
+    expect(await installer.find(source)).toMatchObject({ state: 'installed', engine: { version: '5.9.0', own: { release: config.ownBuildVersion } } })
+    expect(release.requests.length).toBeGreaterThan(1)
+    expect(release.requests.every(name => name.includes(`-${own.key}.`) || name.includes(`-${own.key}-plugin-${source}.`))).toBe(true)
+    await expect(access(join(config.dataRoot, 'agreement.json'))).rejects.toMatchObject({ code: 'ENOENT' })
+    await expect(access(join(root, 'unreal', 'agreement.json'))).rejects.toMatchObject({ code: 'ENOENT' })
   }, 2 * START_MS)
 
-  it('makes a game with Blueprints, changes its level in the editor, plays it, and packages it', async () => {
-    expect(await call('unreal_project', { name: 'Walker', template: 'third_person', project: 'walker' })).toContain(`Its game opens ${LEVEL}.`)
-    const edited = await call('unreal_edit', {
-      calls: [
-        { tool: 'LevelToolset.LoadLevel', args: { levelPath: LEVEL } },
-        { tool: 'LevelToolset.AddToSceneFromAsset', args: { assetPath: '/Engine/BasicShapes/Cone', name: 'Signpost', xform: { translation: { x: 600, y: 0, z: 200 } } } },
-      ],
+  describe.skipIf(!play)('interactive test of the managed build', () => {
+    beforeAll(async () => {
+      const review = release.review()
+      console.info(`Review Epic's terms for this test on this computer at ${review.url}`)
+      if (!await review.decision) throw new Error('The tester cancelled the installation')
+      const { gameEngines } = composition.ctx
+      const watch = new AbortController()
+      const phases = new Set<string>()
+      const following = (async () => {
+        try {
+          for await (const { engines } of gameEngines.follow(watch.signal)) {
+            for (const view of engines) {
+              if (view.id === 'unreal' && view.state === 'installing' && view.progress) phases.add(view.progress.phase)
+            }
+          }
+        } catch (error) {
+          if (!watch.signal.aborted) throw error
+        }
+      })()
+      try {
+        const ready = await gameEngines.acceptTerms('unreal', EPIC_TERMS.version, watch.signal)
+        expect(ready, ready.message).toMatchObject({ id: 'unreal', state: 'ready', version: '5.9.0', terms: EPIC_TERMS, metaHumanCoreData: 'included' })
+      } finally {
+        watch.abort()
+        await following
+      }
+      expect([...phases]).toEqual(expect.arrayContaining(['downloading', 'extracting']))
+      expect(release.requests.length).toBeGreaterThan(1)
+      expect(gameEngines.usesMetaHumanCloud()).toBe(false)
+    }, 2 * START_MS)
+
+    nativeHumans(() => composition, call, START_MS)
+
+    it('makes a game with Blueprints, changes its level in the editor, plays it, and packages it', async () => {
+      expect(await call('unreal_project', { name: 'Walker', template: 'third_person', project: 'walker' })).toContain(`Its game opens ${LEVEL}.`)
+      const edited = await call('unreal_edit', {
+        calls: [
+          { tool: 'LevelToolset.LoadLevel', args: { levelPath: LEVEL } },
+          { tool: 'LevelToolset.AddToSceneFromAsset', args: { assetPath: '/Engine/BasicShapes/Cone', name: 'Signpost', xform: { translation: { x: 600, y: 0, z: 200 } } } },
+        ],
+      })
+      expect(edited).not.toContain('failed')
+
+      expect(await call('unreal_run', {})).toContain('runs in Unreal Engine 5.9.0 in WASD Engine\'s own build, a fork of Unreal Engine maintained independently of Epic Games')
+      const played = await call('unreal_play', {
+        steps: [
+          { label: 'shape', python: '[a.static_mesh_component.static_mesh.get_name() for a in unreal.GameplayStatics.get_all_actors_of_class(world, unreal.StaticMeshActor) if a.static_mesh_component.static_mesh].count("Cone")' },
+          { label: 'before', python: PLAYER },
+          { label: 'walk', events: [{ key: 'W', hold: 0.5 }], wait: 0.8 },
+          { label: 'after', python: PLAYER },
+        ],
+      })
+      const [cones, before, after] = [...played.matchAll(/^ {3}value (.+)$/gmu)]
+        .map(match => JSON.parse(match[1] as string) as number | number[])
+      expect(cones).toBe(1)
+      const [[fromX, fromY], [toX, toY]] = [before as [number, number], after as [number, number]]
+      expect(Math.hypot(toX - fromX, toY - fromY)).toBeGreaterThan(50)
+      expect(played).toContain('No new errors or warnings.')
+      expect(await call('unreal_stop', { editor: true })).toBe('Stopped the game and the editor.')
+
+      const packaged = /^Packaged the game: (.+)$/u.exec(await call('unreal_package', { configuration: 'development' }))?.[1] ?? ''
+      const windows = process.platform === 'win32'
+      expect(basename(packaged)).toBe(windows ? 'Walker.exe' : 'Walker.app')
+      const files = (await readdir(windows ? dirname(packaged) : packaged, { recursive: true, withFileTypes: true }))
+        .filter(entry => entry.isFile()).map(({ name }) => name)
+      expect(files).toContain(windows ? 'UnrealGame.exe' : 'Walker')
+      expect(files.some(name => name.endsWith('.pak') || name.endsWith('.ucas'))).toBe(true)
+      expect(files.filter(name => /wasd/iu.test(name))).toEqual([])
+      if (!windows) expect(await readFile(join(packaged, 'Contents', 'Info.plist'), 'utf8')).toContain('<string>Walker</string>')
+    }, 3 * START_MS)
+
+    it('refuses C++, which needs compilers', async () => {
+      const refused = await callTool(composition, 'unreal_project', { name: 'Coded', template: 'third_person', project: 'coded', cpp: true })
+      expect(refused.isError).toBe(true)
+      expect(text(refused)).toContain('comes without compilers, so its games are made with Blueprints alone')
     })
-    expect(edited).not.toContain('failed')
-
-    expect(await call('unreal_run', {})).toContain('runs in Unreal Engine 5.9.0 in WASD Engine\'s own build, a fork of Unreal Engine maintained independently of Epic Games')
-    const played = await call('unreal_play', {
-      steps: [
-        { label: 'shape', python: '[a.static_mesh_component.static_mesh.get_name() for a in unreal.GameplayStatics.get_all_actors_of_class(world, unreal.StaticMeshActor) if a.static_mesh_component.static_mesh].count("Cone")' },
-        { label: 'before', python: PLAYER },
-        { label: 'walk', events: [{ key: 'W', hold: 0.5 }], wait: 0.8 },
-        { label: 'after', python: PLAYER },
-      ],
-    })
-    const [cones, before, after] = [...played.matchAll(/^ {3}value (.+)$/gmu)]
-      .map(match => JSON.parse(match[1] as string) as number | number[])
-    expect(cones).toBe(1)
-    const [[fromX, fromY], [toX, toY]] = [before as [number, number], after as [number, number]]
-    expect(Math.hypot(toX - fromX, toY - fromY)).toBeGreaterThan(50)
-    expect(played).toContain('No new errors or warnings.')
-    expect(await call('unreal_stop', { editor: true })).toBe('Stopped the game and the editor.')
-
-    const packaged = /^Packaged the game: (.+)$/u.exec(await call('unreal_package', { configuration: 'development' }))?.[1] ?? ''
-    const windows = process.platform === 'win32'
-    expect(basename(packaged)).toBe(windows ? 'Walker.exe' : 'Walker.app')
-    const files = (await readdir(windows ? dirname(packaged) : packaged, { recursive: true, withFileTypes: true }))
-      .filter(entry => entry.isFile()).map(({ name }) => name)
-    expect(files).toContain(windows ? 'UnrealGame.exe' : 'Walker')
-    expect(files.some(name => name.endsWith('.pak') || name.endsWith('.ucas'))).toBe(true)
-    expect(files.filter(name => /wasd/iu.test(name))).toEqual([])
-    if (!windows) expect(await readFile(join(packaged, 'Contents', 'Info.plist'), 'utf8')).toContain('<string>Walker</string>')
-  }, 3 * START_MS)
-
-  it('refuses C++, which needs compilers', async () => {
-    const refused = await callTool(composition, 'unreal_project', { name: 'Coded', template: 'third_person', project: 'coded', cpp: true })
-    expect(refused.isError).toBe(true)
-    expect(text(refused)).toContain('comes without compilers, so its games are made with Blueprints alone')
   })
 })

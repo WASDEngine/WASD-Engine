@@ -8,10 +8,10 @@
 <h3 align="center">The Ultimate Open-Source Harness for AI Game Dev</h3>
 
 <p align="center">
-  WASD Engine bundles
+  WASD Engine lets any AI agent use
   <img src="../packages/gamedev/godot/icon.svg" width="16" height="16" alt=""> <b>Godot Engine</b>
   and <img src="../packages/gamedev/blender/icon.svg" width="16" height="16" alt=""> <b>Blender</b>
-  into a single open-source agent harness, so any AI agent can build complete games.
+  to build complete games in a single open-source agent harness.
 </p>
 
 <p align="center">
@@ -20,6 +20,11 @@
   <a href="https://wasdengine.com">Website</a>
   &nbsp;·&nbsp;
   <a href="#run-from-source">Run from source</a>
+</p>
+
+<p align="center">
+  <b><a href="../docs/user/guide/unreal-engine.md">Unreal Engine</a> is optional.</b>
+  Where offered, the separate download is a fork of Unreal Engine that WASD Engine maintains independently of Epic Games.
 </p>
 
 <p align="center">

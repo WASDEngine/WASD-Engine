@@ -510,25 +510,29 @@ describe('game_create_human in Unreal', () => {
     expect(existsSync(join(made.work, folder))).toBe(false)
   })
 
+  // Five rounds of file removal retries take three seconds on their own. Leave time to start the editor fixture too.
   it.skipIf(process.platform === 'win32' || process.getuid?.() === 0).each([
     ['a moment, and gives the person', 900],
     ['longer, and says that the next call would delete the person', undefined],
-  ])('waits while another program holds the mark of a finished person for %s', async (_what, releaseMs) => {
+  ])('waits while another program holds the mark of a finished person for %s', { timeout: 15_000 }, async (_what, releaseMs) => {
     const made = await studio({ editor: { code: { 'def import_human': { writes: HALF, goesOn: true, value: MESH } } } })
     await writeFiles(made.work, { [PROJECT]: '{}' })
     const call = create(made, join(made.work, 'Aria.glb'))
     await until(() => existsSync(join(made.work, MARK)))
     const held = join(made.work, PEOPLE, 'Aria')
     await chmod(held, 0o555)
-    await made.finishCode()
-    if (releaseMs !== undefined) {
-      await setTimeout(releaseMs)
+    try {
+      await made.finishCode()
+      if (releaseMs !== undefined) {
+        await setTimeout(releaseMs)
+        await chmod(held, 0o755)
+      }
+      const reason = `Another program holds ${join(made.work, MARK)}. Delete that file, or the next call for Aria deletes the folder it is in.`
+      expect(await call).toEqual(releaseMs === undefined ? { ok: false, reason, fallback: false } : MESH)
+      expect(existsSync(join(made.work, MARK))).toBe(releaseMs === undefined)
+    } finally {
       await chmod(held, 0o755)
     }
-    const reason = `Another program holds ${join(made.work, MARK)}. Delete that file, or the next call for Aria deletes the folder it is in.`
-    expect(await call).toEqual(releaseMs === undefined ? { ok: false, reason, fallback: false } : MESH)
-    await chmod(held, 0o755)
-    expect(existsSync(join(made.work, MARK))).toBe(releaseMs === undefined)
   })
 
   it('waits with the same import until a cancelled one has ended and is gone', async () => {

@@ -10,6 +10,17 @@
  * `wasdengine/FORK.md` in the repository root lists every upstream file that reads it.
  */
 
+/**
+ * Keep Epic's two notices in their original wording in every language.
+ * @param music - localized ACE Music credit with its website address.
+ * @returns The credits for the Desktop About panel.
+ */
+function aboutCredits(music: string): string {
+  return `${music}\n\nWASD Engine uses Unreal® Engine. Unreal® is a trademark or registered trademark of Epic Games, Inc. `
+    + 'in the United States of America and elsewhere.\n'
+    + `Unreal® Engine, Copyright 1998 - ${String(new Date().getUTCFullYear())}, Epic Games, Inc. All rights reserved.`
+}
+
 /** The WASDEngine Desktop identity; icon paths are relative to `apps/desktop`. */
 export const WASDENGINE_DESKTOP_BRAND = {
   /** Application, bundle, and executable name; Electron derives its data and log directories from it. */
@@ -34,7 +45,7 @@ export const WASDENGINE_DESKTOP_BRAND = {
    * Credits of the macOS About panel. ACE Music's license asks an app that makes music with it to name ACE Music on its
    * About page, with the address written out where the text is no link.
    */
-  aboutCredits: 'Music may be composed with ACE Music (acemusic.ai).',
+  aboutCredits: aboutCredits('Music may be composed with ACE Music (acemusic.ai).'),
   /** Text of the macOS microphone permission prompt. */
   microphoneUsage: 'WASD Engine uses your microphone to transcribe speech into message drafts.',
   /**
@@ -128,18 +139,18 @@ export const WASDENGINE_DESKTOP_COPY: Readonly<Record<string, Readonly<Record<st
 }
 
 /**
- * The ACE Music credit by language, which the Windows About dialog shows below the version, as
+ * The music and Unreal Engine credits by language, which the Windows About dialog shows below the version, as
  * {@link WASDENGINE_DESKTOP_BRAND.aboutCredits} shows it in the macOS About panel.
  */
 export const WASDENGINE_ABOUT_CREDITS: Readonly<Record<string, string>> = {
   en: WASDENGINE_DESKTOP_BRAND.aboutCredits,
-  zh: '音乐可能由 ACE Music（acemusic.ai）创作。',
-  ja: '音楽は ACE Music（acemusic.ai）で作曲される場合があります。',
-  es: 'La música puede componerse con ACE Music (acemusic.ai).',
-  fr: 'La musique peut être composée avec ACE Music (acemusic.ai).',
-  de: 'Musik kann mit ACE Music (acemusic.ai) komponiert werden.',
-  ru: 'Музыка может быть создана с помощью ACE Music (acemusic.ai).',
-  pt: 'A música pode ser composta com ACE Music (acemusic.ai).',
+  zh: aboutCredits('音乐可能由 ACE Music（acemusic.ai）创作。'),
+  ja: aboutCredits('音楽は ACE Music（acemusic.ai）で作曲される場合があります。'),
+  es: aboutCredits('La música puede componerse con ACE Music (acemusic.ai).'),
+  fr: aboutCredits('La musique peut être composée avec ACE Music (acemusic.ai).'),
+  de: aboutCredits('Musik kann mit ACE Music (acemusic.ai) komponiert werden.'),
+  ru: aboutCredits('Музыка может быть создана с помощью ACE Music (acemusic.ai).'),
+  pt: aboutCredits('A música pode ser composta com ACE Music (acemusic.ai).'),
 }
 
 /**

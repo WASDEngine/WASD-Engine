@@ -28,6 +28,7 @@ Agent（智能体）可以读取和编辑工作区文件、运行命令、委派
 - [在 Session 之间发送消息](../session-control.zh.md)
 - [使用 Python SDK](./python-sdk.zh.md)
 - [在反向代理之后发布 Web UI](./public-deployments.zh.md)
+- [在桌面应用中使用 Unreal Engine](./unreal-engine.zh.md)
 - [添加联机多人游戏](./multiplayer.zh.md)
 - [卸载 WASD Engine](./desktop-uninstall-cleanup.zh.md)
 - [使用其他 CLI 模式](../../../apps/cli/README.zh.md)

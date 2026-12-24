@@ -6,7 +6,7 @@ import type { GameEngineId, GameEnginesView } from '@deepseek-ai/dsh-game-engine
 import type { GodotFollowItem, GodotRuntimeView } from '@deepseek-ai/dsh-godot'
 import { describe, expect, it, vi } from 'vitest'
 import { apply, Config } from '../src/index.ts'
-import { EPIC_TERMS } from '../src/own-build.ts'
+import { EPIC_TERMS, pluginSourceDigits } from '../src/own-build.ts'
 import { unrealPrompt } from '../src/prompt.ts'
 import { text } from './composition.ts'
 import { going, scratch, until, writeFiles } from './scratch.ts'
@@ -44,6 +44,16 @@ function tabViews(made: Studio): () => GodotRuntimeView[] {
 }
 
 describe('the configuration', () => {
+  it('pins the managed release built from the plugin in this app', async () => {
+    const config = Config({ dataRoot: '/data' })
+    const source = await pluginSourceDigits(join(import.meta.dirname, '../plugin'))
+    expect(config.engineRoot).toBe('')
+    expect(config.ownBuildManifestUrl).toBe(
+      `https://github.com/WASDEngine/WASD-Engine/releases/download/unreal-${config.ownBuildVersion}/manifest-${source}.json`,
+    )
+    expect(config.ownBuildManifestSha256).toMatch(/^[0-9a-f]{64}$/u)
+  })
+
   it('ends every process within the few seconds that a closing app has', () => {
     // One that ignores the request to end takes the grace twice.
     expect(2 * Config({ dataRoot: '/data' }).stopGraceMs).toBeLessThanOrEqual(8000)
