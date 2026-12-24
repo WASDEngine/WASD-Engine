@@ -32,6 +32,14 @@
 /* The introduction marks its page as English in every language but Chinese, and sets its text there in the brand's font. */
 .status:lang(en) { font-family: var(--dsw-font-family-brand); }
 
+.tip {
+  margin: 8px 0 0;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
 /*
  * Epic's trademark notice, centered in the band between the window's bottom edge and the bottom edge of Continue, which
  * is 44 pixels high on the 32 pixel row that the introduction places clamp(24px, 7.61vh, 70px) above that edge: two

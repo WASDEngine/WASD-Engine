@@ -251,6 +251,7 @@ describe('the introduction\'s step', () => {
     const { card, install, accept } = step(chosen(['unreal'], {}, [GODOT, offer]))
     expect(within(card('unreal')).getByRole('status').textContent).toContain('about 10 GB')
     expect(within(card('unreal')).getByText('The background download includes MetaHuman Creator Core Data.')).toBeTruthy()
+    expect(within(card('unreal')).getByText(en['cloud.tip'])).toBeTruthy()
     expect(within(card('godot')).queryByText(/MetaHuman/u)).toBeNull()
     expect(accept).not.toHaveBeenCalled()
     const buttons = within(card('unreal')).getAllByRole('button')
@@ -258,6 +259,18 @@ describe('the introduction\'s step', () => {
     fireEvent.click(buttons[0]!)
     expect(accept).toHaveBeenCalledExactlyOnceWith('unreal', TERMS.version)
     expect(install).not.toHaveBeenCalled()
+  })
+
+  it('leaves Epic sign-in to Settings and lets the player continue with Unreal alone', () => {
+    const ready: GameEngineView = { id: 'unreal', state: 'ready', metaHumanCoreData: 'included', metaHumanCloud: 'off' }
+    step(chosen(['godot'], {}, [GODOT, ready]))
+    expect(screen.queryByText(en['cloud.tip'])).toBeNull()
+    cleanup()
+    const { next } = step(chosen(['unreal'], {}, [GODOT, ready]))
+    expect(screen.getByText(en['cloud.tip'])).toBeTruthy()
+    expect(screen.queryByRole('button', { name: en['cloud.enable'] })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
+    expect(next).toHaveBeenCalledOnce()
   })
 
   it('shows its heading alone before the first view, and says when a pick was not saved', () => {
@@ -280,10 +293,11 @@ describe('the introduction\'s step', () => {
 
 describe('the row in Settings › General', () => {
   function row(snapshot: EnginesSnapshot) {
-    const operations = { toggle: vi.fn(), install: vi.fn(), accept: vi.fn() }
-    const useEngines = bindSnapshotSelector(createSnapshotStore(snapshot))
+    const operations = { toggle: vi.fn(), install: vi.fn(), accept: vi.fn(), setMetaHumanCloud: vi.fn(async (_enabled: boolean) => true) }
+    const store = createSnapshotStore(snapshot)
+    const useEngines = bindSnapshotSelector(store)
     const view = render(<EnginesRow {...{} as EnginesRowProps} useEngines={useEngines} t={t} {...operations} />)
-    return { ...view, ...operations }
+    return { ...view, ...operations, store }
   }
   const switches = () => screen.getAllByRole<HTMLButtonElement>('switch')
     .map(control => ({ label: control.getAttribute('aria-label'), on: control.getAttribute('aria-checked') === 'true', locked: control.disabled, title: control.title }))
@@ -342,6 +356,52 @@ describe('the row in Settings › General', () => {
     expect(accept).toHaveBeenCalledExactlyOnceWith('unreal', TERMS.version)
     expect(toggle).not.toHaveBeenCalled()
     expect(install).not.toHaveBeenCalled()
+  })
+
+  it('keeps high-fidelity MetaHumans optional, cancellable and independent of the engine switches', async () => {
+    const snapshot = (metaHumanCloud: NonNullable<GameEngineView['metaHumanCloud']>, enabled = true) =>
+      chosen(enabled ? ['unreal'] : ['godot'], {}, [GODOT, { id: 'unreal', state: 'ready', metaHumanCoreData: 'included', metaHumanCloud }])
+    const { setMetaHumanCloud, store, toggle, install, accept } = row(snapshot('off', false))
+    expect(screen.queryByText(en['cloud.title'])).toBeNull()
+    act(() => { store.set(snapshot('off')) })
+    const section = within(screen.getByRole('group', { name: en['cloud.title'] }))
+    expect(section.getByText(/stock MetaHumans.*Epic.*rigging.*up to 8K/u)).toBeTruthy()
+    expect(section.getByText(/create characters offline/u)).toBeTruthy()
+    expect(setMetaHumanCloud).not.toHaveBeenCalled()
+    const press = async (name: string) => { await act(async () => { fireEvent.click(section.getByRole('button', { name })) }) }
+    await press('Enable with Epic')
+    expect(setMetaHumanCloud).toHaveBeenCalledExactlyOnceWith(true)
+    act(() => { store.set(snapshot('connecting')) })
+    expect(section.getByRole('status').textContent).toBe(en['cloud.connecting'])
+    await press('Cancel')
+    act(() => { store.set(snapshot('off')) })
+    await press('Enable with Epic')
+    act(() => { store.set(snapshot('failed')) })
+    expect(section.getByRole('alert').textContent).toBe(en['cloud.failed'])
+    await press('Enable with Epic')
+    act(() => { store.set(snapshot('on')) })
+    expect(section.queryByRole('alert')).toBeNull()
+    expect(section.getByRole('status').textContent).toBe(en['cloud.on'])
+    await press('Turn off')
+    expect(setMetaHumanCloud.mock.calls).toEqual([[true], [false], [true], [true], [false]])
+    expect(toggle).not.toHaveBeenCalled()
+    expect(install).not.toHaveBeenCalled()
+    expect(accept).not.toHaveBeenCalled()
+  })
+
+  it('shows a refused change without claiming Epic sign-in or changing the saved setting', async () => {
+    const { setMetaHumanCloud } = row(chosen(['unreal'], {}, [{ id: 'unreal', state: 'ready', metaHumanCloud: 'on' }]))
+    const request = Promise.withResolvers<boolean>()
+    setMetaHumanCloud.mockReturnValueOnce(request.promise)
+    const button = screen.getByRole<HTMLButtonElement>('button', { name: en['cloud.disable'] })
+    fireEvent.click(button)
+    expect(button.disabled).toBe(true)
+    await act(async () => { request.resolve(false) })
+    expect(screen.getByRole('alert').textContent).toBe(en['save.failed'])
+    expect(button.disabled).toBe(false)
+    await act(async () => { fireEvent.click(button) })
+    expect(setMetaHumanCloud.mock.calls).toEqual([[false], [false]])
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 
   it('shows the same automatic fallback for every ready build without Creator data', () => {

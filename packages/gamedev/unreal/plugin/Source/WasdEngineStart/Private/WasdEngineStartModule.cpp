@@ -25,7 +25,7 @@ namespace
 }
 
 /**
- * Prepares a process that the WASD Engine app started, which `-WasdPort=` says, before the project's own code runs in it.
+ * Prepares a WASD Engine session or its isolated MetaHuman sign-in process before the project's own code runs in it.
  * Any other start of Unreal leaves this module idle.
  */
 class FWasdEngineStartModule final : public IModuleInterface
@@ -34,7 +34,7 @@ public:
 	virtual void StartupModule() override
 	{
 		int32 Port = 0;
-		if (!FParse::Value(FCommandLine::Get(), TEXT("-WasdPort="), Port))
+		if (!FParse::Value(FCommandLine::Get(), TEXT("-WasdPort="), Port) && !FParse::Param(FCommandLine::Get(), TEXT("WasdMetaHumanSignIn")))
 		{
 			return;
 		}

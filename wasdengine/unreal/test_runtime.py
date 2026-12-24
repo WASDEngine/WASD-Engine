@@ -67,7 +67,8 @@ def make_stage(folder: str) -> None:
 def make_plugin(folder: str, text: bytes = b"{}") -> None:
     """Write a compiled plugin in miniature."""
     write(os.path.join(folder, "WasdEngine.uplugin"), text)
-    write(os.path.join(folder, "Binaries", "Mac", "libUnrealEditor-WasdEngine.dylib"), b"library", 0o755)
+    for name in ("WasdEngine", "WasdEngineStart", "WasdMetaHumanSignIn"):
+        write(os.path.join(folder, "Binaries", "Mac", f"libUnrealEditor-{name}.dylib"), b"library", 0o755)
 
 
 def write_in_turn(jobs: List[Tuple[str, str, int, List[Tuple[str, int, int]]]]) -> List[Dict[str, Any]]:

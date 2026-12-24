@@ -79,11 +79,15 @@ Unreal 在搭载 Apple 芯片且运行 macOS 14 或更高版本的 Mac 和 Windo
 
 使用外部引擎时，插件每隔 `checkIntervalMs` 查找这两样东西，随后为该引擎的构建把自己的插件编译到 `<dataRoot>/plugin/<build>-<hash>/`，在 Apple M5 Max 上约 20 秒；如果 Xcode 缺少 Apple 的 Metal 编译器，会先下载它。Unreal Engine 或 WASD Engine 的插件更新后会重新编译。每次编译会先删除该文件夹旁边一天内没有任何 Host 使用过的内容，例如为早先的引擎编译的插件；每次运行都会把所用的插件标记为已使用，因此另一个 Host 正在运行的插件会保留，它仍在其中编译的文件夹也会保留。除了 Unreal 自己的工具写入的文件之外，引擎的文件夹没有任何改变，项目中也没有任何内容引用 WASD Engine。
 
-默认情况下，`game_create_human` 会优先尝试组装本机符合要求、已有面部绑定和高分辨率纹理的 MetaHuman 预设。工具会检查 Creator 自带的预设和项目在 Presets Directories 中配置的预设目录，跳过尚未保存的修改。两种自有构建版本都包含 MetaHuman Creator 和 Core Data。即便自带预设都缺少本地绑定或纹理，引擎卡片也会显示核心数据已安装。如果 Creator 不可用或已安装的预设都不符合要求，同一次调用会改用 MakeHuman 在本机生成角色。两种方式都不会要求用户登录 Epic，也不会向 Epic 请求绑定或纹理。
+用于创建角色的 Epic 服务默认关闭。`game_create_human` 会优先在 Creator 自带的预设和项目在 Presets Directories 中配置的目录中查找本机已有面部绑定和纹理的 MetaHuman，跳过尚未保存的修改。两种自有构建版本都包含 Creator 和 Core Data。自带预设即使能预览，也可能缺少面部绑定或全分辨率源纹理。没有可用预设且项目可安全重试时，自动创建流程会改用 MakeHuman 在本机生成角色。
+
+打开**设置 › 通用 › 游戏引擎 › 高精度 MetaHuman**，选择**通过 Epic 启用**。独立的无界面 Unreal 进程会打开空项目，请求 Epic 复用已有登录状态或打开账号登录页面。Epic 的 SDK 管理登录，WASD Engine 只在 profile 中保存偏好。取消登录或登录失败时，此选项保持关闭。若登录已过期，可关闭后重新启用此选项。
+
+启用后，同一工具可向 Epic 请求所选自带预设的面部和身体源纹理，并将该预设的面部几何数据发送给 Epic 完成绑定。项目中的预设仍在本地处理。每个角色按需请求，外部智能体的调用也适用。MetaHuman 的默认质量改为 `cinematic`。`cinematic` 和 `hero` 请求最高 8K 的源纹理，`game` 和 `crowd` 请求 2K。组装时可能降低部分纹理的分辨率。**关闭**后，新角色请求会在本机处理，不影响正在进行的任务、已保存的项目资源或 Epic 的登录状态。
 
 用 `creator: "makehuman"` 可直接使用 MakeHuman。Unreal 将其 GLB 导入 `/Game/People/<name>`。工具会检查 Unreal 是否保存了一个带身体绑定的骨骼网格体。除 `crowd` 质量外，它还会检查眼部骨骼和面部变形目标。在骨骼网格体组件上调用 `set_morph_target`，用 0 到 1 之间的权重控制 `jawOpen`、`eyeBlinkLeft` 或 `mouthSmileRight`。也可以使用 `mouth_open`、`blink_l` 和 `smile` 等短名称。
 
-用 `creator: "metahuman"` 可要求使用准备就绪的 MetaHuman 预设，也可以用 `metahuman_preset` 按名称指定预设。找不到符合要求的预设时，这两种方式都会报错并停止。
+用 `creator: "metahuman"` 可要求使用 MetaHuman 预设，也可以用 `metahuman_preset` 按名称指定预设。找不到符合要求的预设时，这两种方式都会报错并停止。
 
 预设保留其年龄和皮肤纹理。服装样式会调整支持改色的服装颜色。`hero` 使用 Optimized High，`game` 使用 Medium，`crowd` 使用 Low，`cinematic` 使用 Cinematic 管线。工具验证组装后的蓝图后才会为项目启用 Creator，并返回 `/Game/MetaHumans/<name>` 中的可编辑角色和蓝图。如果组装可能留下不完整的资产，或组装结果不明，工具即使在自动模式下也会停止。请在重试前检查项目资产。
 

@@ -2923,6 +2923,8 @@ export interface Config {
    * installs by itself.
    */
   engines: Volatile<GameEngineChoice | null | undefined>
+  /** Allow Epic to prepare stock MetaHumans on demand. Only Settings starts an interactive sign-in. */
+  metaHumanCloud: Volatile<boolean>
 }
 
 /** A saved choice: one engine, or `both`. */

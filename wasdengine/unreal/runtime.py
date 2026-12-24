@@ -726,6 +726,11 @@ def command_package(args: argparse.Namespace) -> None:
     if key == windows.KEY:
         windows.check_stage(args.stage)
         windows.check_plugin(args.plugin)
+    else:
+        for module in ("WasdEngine", "WasdEngineStart", "WasdMetaHumanSignIn"):
+            binary = os.path.join(args.plugin, "Binaries", "Mac", f"libUnrealEditor-{module}.dylib")
+            if not os.path.isfile(binary) or not os.path.getsize(binary):
+                raise RuntimeToolError(f"missing editor module {binary}")
     extension = "tar.gz" if key == windows.KEY else "tar.xz"
     base = f"https://github.com/{args.repository}/releases/download/unreal-{record['version']}/"
     mtime = archive_mtime()

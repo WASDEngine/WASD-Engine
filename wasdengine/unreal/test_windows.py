@@ -86,7 +86,7 @@ def make_engine(folder: Path) -> None:
 def compile_fixtures(folder: Path) -> None:
     """Add compiler products for the editor plugin and both game configurations."""
     put(folder / "plugin/WasdEngine.uplugin", {})
-    for name in ("WasdEngine", "WasdEngineStart"):
+    for name in ("WasdEngine", "WasdEngineStart", "WasdMetaHumanSignIn"):
         put(folder / "plugin/Binaries/Win64" / f"UnrealEditor-{name}.dll", pe())
     put(folder / "game/WasdGame.uproject", {"Plugins": [{"Name": "MetaHumanCharacter", "Enabled": True}]})
     binaries = folder / "game/Binaries/Win64"

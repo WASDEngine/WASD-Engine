@@ -80,6 +80,8 @@ function EngineCard({ engine, chosen, refusal, busy, classNames, toggle, install
     <span className={classNames.cardDescription}>{t(`${engine.id}.description`)}</span>
     <div className={css.status}>
       <EngineStatus engine={engine} chosen={chosen} refusal={refusal} install={install} accept={accept} t={t} />
+      {chosen && engine.id === 'unreal' && engine.metaHumanCoreData === 'included' && engine.metaHumanCloud !== 'on' &&
+        <p className={css.tip}>{t('cloud.tip')}</p>}
     </div>
   </div>
 }

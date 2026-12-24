@@ -1,0 +1,19 @@
+# Bilingual-pair consistency record for 2026-12-23-optional-metahuman-services.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2026-12-23-optional-metahuman-services.md
+/agent-note-optional-metahuman-services:
+  en: 1d03ec6feb24a3ed
+  zh: c87faaf429b32736
+/agent-note-optional-metahuman-services/problem:
+  en: 33b2eb300ceec1e3
+  zh: d0a9da885d87d89c
+/agent-note-optional-metahuman-services/decision:
+  en: 02e3ab99a4066628
+  zh: d2a74262fd98cf20
+/agent-note-optional-metahuman-services/alternatives-considered:
+  en: 63086693dd18fcf7
+  zh: 9d4e0eda65e7834f
+/agent-note-optional-metahuman-services/consequences:
+  en: 007d164bf8b60a56
+  zh: 3436a0b7a880fc2d

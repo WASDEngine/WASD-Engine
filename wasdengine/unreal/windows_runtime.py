@@ -94,10 +94,10 @@ def check_stage(root: str) -> None:
 
 
 def check_plugin(root: str) -> None:
-    """Require both editor modules compiled by AutomationTool."""
+    """Require all three editor modules compiled by AutomationTool."""
     if not Path(root, "WasdEngine.uplugin").is_file():
         raise RuntimeToolError(f"{root} lacks WasdEngine.uplugin")
-    for name in ("WasdEngine", "WasdEngineStart"):
+    for name in ("WasdEngine", "WasdEngineStart", "WasdMetaHumanSignIn"):
         require_x64(Path(root, "Binaries", "Win64", f"UnrealEditor-{name}.dll"))
 
 

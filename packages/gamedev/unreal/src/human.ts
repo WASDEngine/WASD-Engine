@@ -73,10 +73,11 @@ async function enableCreator(file: string): Promise<void> {
 }
 
 /** Give the script its own namespace in the persistent Python session. All tool inputs cross as JSON data. */
-async function script(plugin: string, spec: HumanSpec, glb: string | undefined): Promise<string> {
+async function script(plugin: string, spec: HumanSpec, glb: string | undefined, epicCloud: () => boolean): Promise<string> {
   const file = glb === undefined ? 'wasd_human.py' : 'wasd_makehuman.py'
   const source = await readFile(join(plugin, 'Content', 'Python', file), 'utf8')
-  const args = glb === undefined ? [spec] : [spec, localPath(glb, 'glb')]
+  // Read permission only when the editor queue reaches this call. A tool argument cannot grant it.
+  const args = glb === undefined ? [spec, epicCloud()] : [spec, localPath(glb, 'glb')]
   const fn = glb === undefined ? 'create_human' : 'import_human'
   return `def _wasd_human():
     import json
@@ -118,17 +119,19 @@ async function run(
  * @param spec - character choices.
  * @param glb - absolute MakeHuman GLB for import, absent for Creator.
  * @param signal - cancellation of the wait.
+ * @param epicCloud - read the owner's permission for stock Creator requests at dispatch.
  * @returns the saved asset paths or the reason and whether the caller may fall back.
  */
 export async function unrealHuman(
   host: UnrealHost, plugin: string, humanTimeoutMs: number,
   projectDir: string, spec: HumanSpec, glb: string | undefined, signal: AbortSignal,
+  epicCloud: () => boolean,
 ): Promise<UnrealHumanResult> {
   try {
     signal.throwIfAborted()
     const project = await resolveProject(localPath(projectDir, 'project'), undefined, signal)
     return await host.editors.use(project.file, signal, async (editor) => {
-      const code = await script(plugin, spec, glb)
+      const code = await script(plugin, spec, glb, epicCloud)
       return await run(editor, code, glb === undefined, humanTimeoutMs, signal)
     }, async (signal) => {
       await host.allowChanges(project, false, signal)

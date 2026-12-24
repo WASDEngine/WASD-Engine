@@ -17,7 +17,7 @@ import type {} from '@deepseek-ai/dsh-game-engines/remote'
 import type { TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
 import type { GameEnginesView } from '../types.ts'
 import { NewGameEngine, StartEngine, type StartEngineInjected } from './EngineCards.tsx'
-import { EnginesRow } from './EnginesRow.tsx'
+import { EnginesRow, type EnginesRowInjected } from './EnginesRow.tsx'
 import { EnginesStep, type EnginesInjected } from './EnginesStep.tsx'
 import { de, en, es, fr, ja, NS, pt, ru, zh } from './locales.ts'
 import { createEnginesModel, suggestedEngine } from './model.ts'
@@ -87,7 +87,11 @@ function registerUi(ctx: Context): void {
       name: 'settings.account.onboarding.engines', locale: NS, inject: injected,
     }, EnginesStep))
     yield ctx.slots.inject('settings.general.item', () => ctx.slots.register({
-      name: 'settings.general.item', id: 'game-engines', order: SETTINGS_ORDER, locale: NS, inject: injected,
+      name: 'settings.general.item', id: 'game-engines', order: SETTINGS_ORDER, locale: NS,
+      inject: (): EnginesRowInjected => ({
+        ...injected(),
+        setMetaHumanCloud: async enabled => await attempt('changing MetaHuman cloud access', () => remote.setMetaHumanCloud(enabled)) === undefined,
+      }),
     }, EnginesRow))
     yield ctx.slots.inject('workspace.game-project.engine', () => ctx.slots.register({
       name: 'workspace.game-project.engine', locale: NS, inject: injected,

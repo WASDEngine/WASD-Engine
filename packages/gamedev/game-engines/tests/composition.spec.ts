@@ -13,7 +13,7 @@ import ConfigEditor from '@deepseek-ai/dsh-config-editor'
 import Settings from '@deepseek-ai/dsh-settings'
 import TypertRegistry from '@deepseek-ai/dsh-typert-registry'
 import { expect, it, onTestFinished, vi } from 'vitest'
-import GameEngines, { type GameEngineId, type GameEngineView } from '../src/index.ts'
+import GameEngines, { type GameEngineId, type GameEnginesView, type GameEngineView } from '../src/index.ts'
 
 /** Boot a profile whose bundle holds the game engines plugin beside the services it saves with. */
 function profile() {
@@ -61,6 +61,66 @@ function provide(ctx: Context, id: GameEngineId) {
 
 const form = (ctx: Context) => ctx.settings.describe().find(descriptor => (descriptor.ns as string) === 'game-engines')!
 const chosenInForm = (ctx: Context): unknown => (form(ctx).value as { engines?: unknown }).engines ?? null
+
+it('saves Epic preparation only after sign-in and remembers the choice without opening the portal on startup', async () => {
+  const app = profile()
+  const engines = (await app.start()).gameEngines
+  const login = Promise.withResolvers<boolean>()
+  const connect = vi.fn(() => login.promise)
+  const view = async (): Promise<GameEngineView> => ({ id: 'unreal', state: 'ready', metaHumanCoreData: 'included' })
+  const provider = { id: 'unreal', view, install: view, watch: () => () => {}, connectMetaHuman: connect } as const
+  engines.provide(provider)
+  await expect(engines.setMetaHumanCloud(true)).rejects.toThrow('Choose Unreal')
+  await engines.choose(['unreal'])
+  expect(connect).not.toHaveBeenCalled()
+  const stop = new AbortController()
+  const stream = engines.follow(stop.signal)[Symbol.asyncIterator]()
+  const state = async () => ((await stream.next()).value as GameEnginesView).engines[0]?.metaHumanCloud
+  expect(await state()).toBe('off')
+  await engines.setMetaHumanCloud(true)
+  await engines.setMetaHumanCloud(true)
+  expect(connect).toHaveBeenCalledOnce()
+  expect(await state()).toBe('connecting')
+  expect(engines.usesMetaHumanCloud()).toBe(false)
+  login.resolve(true)
+  await vi.waitFor(() => { expect(engines.usesMetaHumanCloud()).toBe(true) })
+  expect(await state()).toBe('on')
+  stop.abort()
+  expect(app.saved()).toContain('metaHumanCloud: true')
+  const restarted = (await app.start()).gameEngines
+  restarted.provide(provider)
+  expect(restarted.usesMetaHumanCloud()).toBe(true)
+  expect(connect).toHaveBeenCalledOnce()
+  await restarted.setMetaHumanCloud(false)
+  expect(restarted.usesMetaHumanCloud()).toBe(false)
+  expect((await app.start()).gameEngines.usesMetaHumanCloud()).toBe(false)
+})
+
+it('keeps failed and cancelled Epic sign-ins off, even if the helper reports a late success', async () => {
+  const app = profile()
+  const engines = (await app.start()).gameEngines
+  const view = async (): Promise<GameEngineView> => ({ id: 'unreal', state: 'ready', metaHumanCoreData: 'included' })
+  const login = Promise.withResolvers<boolean>()
+  const connect = vi.fn((_signal: AbortSignal) => login.promise).mockRejectedValueOnce(new Error('private detail')).mockResolvedValueOnce(false)
+  engines.provide({ id: 'unreal', view, install: view, watch: () => () => {}, connectMetaHuman: connect })
+  await engines.choose(['unreal'])
+  for (let i = 0; i < 2; i++) {
+    await engines.setMetaHumanCloud(true)
+    await vi.waitFor(async () => {
+      for await (const snapshot of engines.follow(new AbortController().signal)) {
+        expect(snapshot.engines[0]).toEqual({ ...await view(), metaHumanCloud: 'failed' })
+        break
+      }
+    })
+  }
+  await engines.setMetaHumanCloud(true)
+  const cancel = engines.setMetaHumanCloud(false)
+  expect(connect.mock.calls.at(-1)?.[0].aborted).toBe(true)
+  login.resolve(true)
+  await cancel
+  expect(engines.usesMetaHumanCloud()).toBe(false)
+  expect(app.saved()).not.toContain('metaHumanCloud: true')
+})
 
 it('saves the choice without restarting the plugin, installs what it names, and keeps it after a restart', async () => {
   const app = profile()

@@ -20,6 +20,7 @@ import type {} from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-working-directory'
 import z from '@deepseek-ai/schemastery'
 import { checkStart, defaultPackageFolder, packageGame, prepareProject } from './build.ts'
+import { connectMetaHuman } from './creator-sign-in.ts'
 import { editorTools } from './editor-tools.ts'
 import { UnrealEditors } from './editor.ts'
 import { gameTools, type UnrealHost } from './game-tools.ts'
@@ -272,6 +273,11 @@ export function apply(ctx: Context, config: Config): void {
     install: async (signal, again) => engineView(await installation.install(signal, again), version),
     watch: listener => installation.watch(listener),
     accept: async (terms, signal) => engineView(await installation.accept(terms, signal), version),
+    connectMetaHuman: async (signal) => {
+      const ready = await installation.view()
+      if (ready.state !== 'ready' || !offered()) return false
+      return await connectMetaHuman(commands, ready, config.dataRoot, startTimeoutMs, signal)
+    },
   }), 'unreal: choice of engines')
 
   // Agents get the tools while the user builds games with Unreal.
@@ -296,7 +302,8 @@ function offerTools(
   ctx: Context, host: UnrealHost, status: () => Promise<UnrealStatus>, version: string, plugin: string, humanTimeoutMs: number,
 ): () => void {
   const surface = sessionPictures(ctx)
-  const unhuman = ctx.on('game-mcp/unreal-human', (project, spec, glb, signal) => unrealHuman(host, plugin, humanTimeoutMs, project, spec, glb, signal))
+  const unhuman = ctx.on('game-mcp/unreal-human', (project, spec, glb, signal) =>
+    unrealHuman(host, plugin, humanTimeoutMs, project, spec, glb, signal, () => ctx.gameEngines.usesMetaHumanCloud()))
   const tools = [...gameTools(host, surface), ...editorTools(host, surface)].map(definition => ctx.tools.register(definition))
   const unguide = ctx.systemPrompt.section({ name: 'unreal', order: ctx.systemPrompt.getSectionOrder('TOOL_COMPUTER_USE'), text: unrealPrompt(version) })
   const connected = ctx.inject(['gameMcp'], (inner) => {

@@ -39,6 +39,7 @@ fork 的 patch 文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasde
 | 选项 | 默认值 | 含义 |
 |---|---|---|
 | `engines` | 无 | 用户用来制作游戏的引擎：`godot`、`unreal` 或 `both`；用户做出选择之前没有此项或为 `null`。插件把用户的选择写入 profile patch，正在运行的 Host 会应用对它的更改。 |
+| `metaHumanCloud` | `false` | 允许 Epic 按需处理自带的 MetaHuman 预设。登录成功后，设置会在 profile 中保存此偏好，不保存 Epic 凭据。 |
 
 只有桌面应用会显示引导。使用其他 Host 时，用户在「设置 › 通用」中选择，或随第一个游戏项目选择；在 profile patch 中写入 `engines: godot`，则无需选择，Host 启动时就会安装 Godot。
 
@@ -87,7 +88,7 @@ Unreal Engine 卡片显示 Epic 的黑色 Unreal Engine 图标，即 Epic [Brand
 
 除许可条款的链接外，链接和按钮只对所选引擎显示。
 
-Unreal 插件报告 `metaHumanCoreData` 时，引擎卡片和设置会显示后台下载是否包含 MetaHuman Creator Core Data，或这些数据是否已经安装。此状态只反映文件是否齐全。[Unreal](../unreal/README.zh.md) 还需要本机已有的、带绑定和纹理的 MetaHuman 预设。没有可用预设时，自动创建角色会改用 MakeHuman。
+Unreal 插件报告 `metaHumanCoreData` 时，引擎卡片和设置会显示后台下载是否包含 MetaHuman Creator Core Data，或这些数据是否已经安装。此状态只反映文件是否齐全。待 Unreal 和核心数据就绪，**设置 › 通用 › 游戏引擎**会提供**高精度 MetaHuman** 选项。引导会提示此选项，无需登录。Epic 接收哪些数据以及如何回退到本机处理，详见 [Unreal](../unreal/README.zh.md)。
 
 <a id="the-engine-of-a-new-game"></a>
 ### 新游戏的引擎
@@ -123,6 +124,7 @@ Unreal 插件报告 `metaHumanCoreData` 时，引擎卡片和设置会显示后�
 | `view(signal)` | 该引擎现在的可用程度，类型为 `GameEngineView`；reject 时该引擎显示为 `failed`，并附上错误消息 |
 | `install(signal, again)` | 安装 WASD Engine 自己能安装的内容，或加入正在进行的安装，并在其结束后返回视图；失败时返回 `failed` 视图而不是 reject，`signal` 只结束等待，不结束安装。视图带有 `wrongFile` 之后，只有 `again` 表明是用户要求时才再次下载 |
 | `accept(version, signal)` | 可选：记录用户接受了视图的 `terms` 所指版本的许可条款，像 `install` 那样安装，其他版本则 reject |
+| `connectMetaHuman(signal)` | Unreal 可选择实现。为设置启动可取消的登录流程，并返回 Epic 是否已确认登录。 |
 | `watch(listener)` | 视图每次改变后调用 `listener`，直到调用返回的函数 |
 
 插件在启动时以及每次 `game-engines/changed` 事件时，通过 `ctx.gameEngines.offers(id)` 查询 agent 是否获得该引擎的工具。`ctx.gameEngines.chosen()` 返回用户选择的引擎，做出选择之前返回 `undefined`。`ctx.gameEngines.projectEngine(folder)` 给出用户为项目选中的引擎，没有时为 `undefined`。
@@ -136,6 +138,7 @@ Unreal 插件报告 `metaHumanCoreData` 时，引擎卡片和设置会显示后�
 | `gameEngines/pickForProject` | 保存项目的游戏所用的引擎，并把它加入选择。不是绝对路径时以 `gateway/bad-request` 拒绝；需要改变选择时，会像 `gameEngines/choose` 那样失败，此时项目保留它之前的选择；LiveShare 观看者不能调用它 |
 | `gameEngines/installEngine` | 安装一个引擎，或加入它正在进行的安装，并在其结束后返回它的视图。没有插件提供的引擎以 `gateway/bad-request` 拒绝 |
 | `gameEngines/acceptTerms` | 记录用户接受了一个由 WASD Engine 自己安装的引擎的许可条款，然后像 `installEngine` 那样安装它。没有许可条款可接受的引擎，以及不是当前版本的许可条款，以 `gateway/bad-request` 拒绝；LiveShare 观看者不能调用它 |
+| `gameEngines/setMetaHumanCloud` | 所有者可以启动 Epic 登录流程，也可以取消登录并停用后续请求。引擎状态流会报告 `off`、`connecting`、`failed` 或 `on`。即便 Epic 登录状态随后过期，重启后仍会保留此设置。 |
 
 -----
 

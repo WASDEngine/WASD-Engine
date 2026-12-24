@@ -17,8 +17,7 @@
 DEFINE_LOG_CATEGORY_STATIC(LogWasdEngineModule, Log, All);
 
 /**
- * Starts this process's side of WASD Engine when the app started the process, which `-WasdPort=` and `-WasdToken=` on
- * the command line say. Any other start of Unreal leaves this module idle.
+ * Starts a WASD Engine session with its port and token, or loads the separate sign-in module for Settings.
  */
 class FWasdEngineModule final : public IModuleInterface
 {
@@ -29,6 +28,11 @@ public:
 		FString Token;
 		if (!FParse::Value(FCommandLine::Get(), TEXT("-WasdPort="), Port) || !FParse::Value(FCommandLine::Get(), TEXT("-WasdToken="), Token))
 		{
+			if (GIsEditor && FParse::Param(FCommandLine::Get(), TEXT("WasdMetaHumanSignIn"))
+				&& !FModuleManager::Get().LoadModule(TEXT("WasdMetaHumanSignIn")))
+			{
+				FPlatformMisc::RequestExit(false, TEXT("WasdMetaHumanSignIn"));
+			}
 			return;
 		}
 		RequestFullSpeed();

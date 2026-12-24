@@ -113,6 +113,7 @@ describe('WASD Engine\'s own build of Unreal Engine', () => {
     'Engine/Binaries/Win64/EOSSDK-Win64-Shipping.dll',
     'Engine/Plugins/MetaHuman/MetaHumanCharacter/Binaries/Win64/UnrealEditor-MetaHumanCharacterEditor.dll',
     'Binaries/Win64/UnrealEditor-WasdEngineStart.dll',
+    'Binaries/Win64/UnrealEditor-WasdMetaHumanSignIn.dll',
   ])('keeps the previous Windows build if unpacking leaves an empty %s', async (file) => {
     const platform = fakePlatform('windows', await scratch())
     const { own, root } = await installer(published({ windows: true }), {

@@ -315,8 +315,28 @@ function sharedArgs(start: UnrealStart, port: number, token: string): string[] {
   ]
 }
 
-function program({ ready: { engine } }: UnrealStart): string {
+function program({ ready: { engine } }: Pick<UnrealStart, 'ready'>): string {
   return join(engine.root, 'Engine', 'Binaries', engine.platform.name, engine.platform.editor)
+}
+
+/**
+ * Only the Settings helper may ask EOS to open Epic's account portal. It has no game project, custom arguments,
+ * agent connection or log file.
+ * @param ready - the engine and compiled plugin.
+ * @param file - private empty project created for this attempt.
+ * @returns the sign-in command.
+ */
+export function signInArgv(ready: ReadyUnreal, file: string): string[] {
+  checkProjectPath(file, ready.engine.platform.name)
+  checkPluginPath(ready)
+  return [
+    program({ ready }), file, pluginArg(ready.plugin), ...shaderArgs(ready.engine),
+    '-AgentMode', '-unattended', '-nosound', '-nop4', '-NoTraceServer', '-WasdMetaHumanSignIn',
+    '-NoDefaultLog', '-NoDebugOutput', '-NoConsole', '-UDPMESSAGING_TRANSPORT_ENABLE=False',
+    '-ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False',
+    '-ini:EditorSettings:[/Script/UnrealEd.AnalyticsPrivacySettings]:bSendUsageData=False',
+    '-ini:Engine:[ConsoleVariables]:HomeScreen.EnableHomeScreen=0',
+  ]
 }
 
 /**

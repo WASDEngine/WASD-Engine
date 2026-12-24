@@ -1,5 +1,5 @@
 /**
- * Unreal prefers a locally rigged and textured MetaHuman preset. Blender handles automatic fallback and
+ * Unreal prefers MetaHuman with optional Epic preparation for stock presets. Blender handles automatic fallback and
  * Godot with MakeHuman. A completed GLB remains usable if import fails.
  * @module @deepseek-ai/dsh-game-addons/src/human
  */
@@ -132,18 +132,18 @@ function nativeResult(result: UnrealHumanResult | undefined, spec: HumanSpec): H
 export function humanTool(ctx: Context, host: GameAddonToolHost, connected: boolean): ToolDefinition {
   return defineTool({
     name: HUMAN_TOOL,
-    description: 'Create a dressed human with body and facial rigs locally in Godot or Unreal. Use the returned mesh, GLB or Blueprint and keep any credit.',
+    description: 'Create a dressed human with body and facial rigs in Godot or Unreal. Use the returned mesh, GLB or Blueprint and keep any credit.',
     parameters: {
       name: { type: 'string', required: true, description: 'New asset name, e.g. Ari. ASCII letter then up to 31 letters, digits or underscores.' },
       preset: { type: 'string', enum: PRESETS, description: 'Default lead. Overrides below are optional.' },
-      quality: { type: 'string', enum: QUALITY, description: 'hero (default), lighter game or crowd, or cinematic for MetaHuman close-ups. MakeHuman uses hero for cinematic and rigs only the body for crowd.' },
+      quality: { type: 'string', enum: QUALITY, description: 'Defaults to hero, or cinematic for MetaHuman with Epic enabled. Use game or crowd for lighter models. MakeHuman uses hero for cinematic and rigs only the body for crowd.' },
       seed: { type: 'integer', description: 'Defaults to a number based on name. Reuse with the same preset to repeat a face.' },
       gender: { type: 'string', enum: ['female', 'male'] },
       age: { type: 'integer', description: '18–90. MetaHuman keeps the preset’s age.' },
       eyes: { type: 'string', enum: ['brown', 'dark', 'hazel', 'green', 'blue', 'gray'] },
       hair_color: { type: 'string', enum: ['black', 'dark', 'brown', 'auburn', 'red', 'blonde', 'gray', 'white'] },
       outfit: { type: 'string', enum: ['casual', 'formal', 'work', 'sport'] },
-      creator: { type: 'string', enum: ['auto', 'metahuman', 'makehuman'], description: 'Leave on auto (default). Unreal prefers a locally rigged and textured MetaHuman, otherwise uses MakeHuman. Godot uses MakeHuman. An explicit creator disables fallback.' },
+      creator: { type: 'string', enum: ['auto', 'metahuman', 'makehuman'], description: 'Leave on auto (default). Unreal prefers MetaHuman with the user’s settings and falls back to MakeHuman. Godot uses MakeHuman. An explicit creator disables fallback.' },
       metahuman_preset: { type: 'string', description: 'Require this exact local MetaHuman preset in Unreal.' },
       project: { type: 'string', ...connected ? { required: true } : {}, description: connected ? 'Absolute project folder.' : 'Project folder. Defaults to the nearest game.' },
     },
@@ -180,11 +180,14 @@ export function humanTool(ctx: Context, host: GameAddonToolHost, connected: bool
       }
       signal.throwIfAborted()
       if (engine === 'unreal' && creator !== 'makehuman') {
-        const nativeSpec = metahuman_preset === undefined ? { ...CAST[preset], ...spec } : spec
+        const nativeSpec: HumanSpec = {
+          ...metahuman_preset === undefined ? CAST[preset] : {}, ...spec,
+          quality: args.quality === undefined && ctx.get('gameEngines')?.usesMetaHumanCloud() ? 'cinematic' : quality,
+        }
         const result = await ctx.serial('game-mcp/unreal-human', folder, nativeSpec, undefined, signal)
         signal.throwIfAborted()
         // A failed assembly can leave assets behind. Only retry when the provider permits it.
-        if (requireNative || result?.ok || result?.fallback === false) return nativeResult(result, spec)
+        if (requireNative || result?.ok || result?.fallback === false) return nativeResult(result, nativeSpec)
       }
       const relative = `${PEOPLE}/${name}.glb`
       if (await projectEntry(folder, relative) !== undefined) throw new ToolArgsError([`${relative} exists. Choose a new name.`])

@@ -37,10 +37,12 @@ export interface Config {
    * installs by itself.
    */
   engines: Volatile<GameEngineChoice | null | undefined>
+  /** Allow Epic to prepare stock MetaHumans on demand. Only Settings starts an interactive sign-in. */
+  metaHumanCloud: Volatile<boolean>
 }
 
 /** The configuration as a profile writes it, before the Loader turns `engines` into a reference. */
-type ConfigInput = { engines?: GameEngineChoice | null }
+type ConfigInput = { engines?: GameEngineChoice | null; metaHumanCloud?: boolean }
 
 /** How an engine plugin installs its engine. */
 export interface GameEngineProvider {
@@ -75,6 +77,12 @@ export interface GameEngineProvider {
    * @throws {Error} for another version than the view's, such as after the license changed.
    */
   accept?(version: string, signal: AbortSignal): Promise<GameEngineView>
+  /**
+   * Ask Epic to sign the user in, separately from any game or agent.
+   * @param signal - cancellation when the user cancels or the provider stops.
+   * @returns whether Epic confirmed sign-in.
+   */
+  connectMetaHuman?(signal: AbortSignal): Promise<boolean>
 }
 
 declare module '@deepseek-ai/cordis' {
@@ -118,12 +126,15 @@ export default class GameEngines extends TypertRemoteService {
   static inject = ['typert']
   static Config: z<ConfigInput, Config> = z.object({
     engines: z.union(['godot', 'unreal', 'both', z.const(null)]).volatile(),
+    metaHumanCloud: z.boolean().default(false).volatile(),
   })
 
   private readonly providers = new Map<GameEngineId, GameEngineProvider>()
   private readonly watchers = new Set<() => void>()
   /** Ends follow streams and waits for installations when the plugin stops. */
   private readonly lifetime = new AbortController()
+  private signIn: { readonly stop: AbortController; readonly done: Promise<void> } | undefined
+  private signInFailed = false
   /** Profile entry id whose `engines` a choice writes; undefined when the plugin runs without the Loader. */
   private readonly entryId: string | undefined
 
@@ -134,7 +145,10 @@ export default class GameEngines extends TypertRemoteService {
   constructor(ctx: Context, private readonly config: Config) {
     super(ctx, 'gameEngines', { namespace: 'gameEngines' })
     this.entryId = ctx.fiber.entry?.options.id
-    ctx.effect(() => () => { this.lifetime.abort(new Error('The game engines plugin stopped.')) }, 'game-engines: lifetime')
+    ctx.effect(() => async () => {
+      this.lifetime.abort(new Error('The game engines plugin stopped.'))
+      await this.signIn?.done
+    }, 'game-engines: lifetime')
     ctx.inject(['toolSetup'], (inner) => {
       for (const id of ENGINE_IDS) {
         const installation = engineSetup({
@@ -150,7 +164,11 @@ export default class GameEngines extends TypertRemoteService {
       }
     })
     ctx.on('loader/volatile-update', (paths) => {
-      if (!paths.some(path => path[0] === ENGINES_FIELD)) return
+      if (!paths.some(path => path[0] === ENGINES_FIELD)) {
+        if (paths.some(path => path[0] === 'metaHumanCloud')) this.changed()
+        return
+      }
+      if (!this.offers('unreal')) this.signIn?.stop.abort()
       this.changed()
       ctx.emit('game-engines/changed')
       for (const provider of this.providers.values()) this.installChosen(provider)
@@ -182,6 +200,7 @@ export default class GameEngines extends TypertRemoteService {
     this.changed()
     this.installChosen(provider)
     return () => {
+      if (provider.id === 'unreal') this.signIn?.stop.abort()
       unwatch()
       this.providers.delete(provider.id)
       this.changed()
@@ -205,6 +224,61 @@ export default class GameEngines extends TypertRemoteService {
    */
   offers(id: GameEngineId): boolean {
     return this.chosen()?.includes(id) ?? id === 'godot'
+  }
+
+  /**
+   * Read the current choice before preparing a character.
+   * @returns whether the owner allows Epic to prepare stock presets for Unreal.
+   */
+  usesMetaHumanCloud(): boolean {
+    return this.offers('unreal') && this.config.metaHumanCloud.get()
+  }
+
+  /**
+   * Start signing in for high-resolution stock MetaHumans, or cancel and turn off future requests.
+   * @param enabled - the owner's choice in Settings.
+   * @returns once sign-in starts or the opt-out is saved. The follow stream reports the sign-in result.
+   * @throws {RemoteError} when Settings or the chosen Unreal provider is unavailable.
+   */
+  @Remote
+  async setMetaHumanCloud(enabled: boolean): Promise<void> {
+    const settings = this.ctx.get('settings')
+    const entry = this.entryId
+    if (settings === undefined || entry === undefined) {
+      throw new RemoteError('game-engines/settings-unavailable', 'MetaHuman preferences require Settings and a profile entry.', {})
+    }
+    const save = async (): Promise<void> => {
+      await settings.mutate(entry, [{ op: 'set', path: ['metaHumanCloud'], value: enabled }])
+    }
+    if (!enabled) {
+      this.signIn?.stop.abort()
+      await this.signIn?.done
+      if (this.config.metaHumanCloud.get()) await save()
+      this.signInFailed = false
+      this.changed()
+      return
+    }
+    const provider = this.providers.get('unreal')
+    if (!this.offers('unreal') || provider?.connectMetaHuman === undefined) {
+      throw new RemoteError('gateway/bad-request', 'Choose Unreal Engine before enabling MetaHuman services.', {})
+    }
+    if (this.signIn !== undefined || this.usesMetaHumanCloud()) return
+    const stop = new AbortController()
+    const signal = AbortSignal.any([stop.signal, this.lifetime.signal])
+    this.signInFailed = false
+    const done = provider.connectMetaHuman(signal).then(async (connected) => {
+      if (signal.aborted) return
+      if (connected) await save()
+      else this.signInFailed = true
+    }).catch(() => {
+      // Never send authentication diagnostics to the window or the log.
+      this.signInFailed = !signal.aborted
+    }).finally(() => {
+      this.signIn = undefined
+      this.changed()
+    })
+    this.signIn = { stop, done }
+    this.changed()
   }
 
   /**
@@ -320,7 +394,14 @@ export default class GameEngines extends TypertRemoteService {
 
   private async view(signal: AbortSignal): Promise<GameEnginesView> {
     const providers = ENGINE_IDS.flatMap(id => this.providers.get(id) ?? [])
-    return { chosen: this.chosen() ?? null, engines: await Promise.all(providers.map(async provider => await look(provider, signal))) }
+    const engines = await Promise.all(providers.map(async (provider): Promise<GameEngineView> => {
+      const view = await look(provider, signal)
+      if (view.id !== 'unreal' || !provider.connectMetaHuman || view.state !== 'ready' || view.metaHumanCoreData !== 'included') return view
+      if (this.signIn !== undefined) return { ...view, metaHumanCloud: 'connecting' }
+      if (this.usesMetaHumanCloud()) return { ...view, metaHumanCloud: 'on' }
+      return { ...view, metaHumanCloud: this.signInFailed ? 'failed' : 'off' }
+    }))
+    return { chosen: this.chosen() ?? null, engines }
   }
 
   /**

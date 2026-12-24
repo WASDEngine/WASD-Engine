@@ -21,6 +21,12 @@
 			"Type": "UncookedOnly",
 			"LoadingPhase": "PostEngineInit",
 			"PlatformAllowList": ["Mac", "Win64"]
+		},
+		{
+			"Name": "WasdMetaHumanSignIn",
+			"Type": "Editor",
+			"LoadingPhase": "None",
+			"PlatformAllowList": ["Mac", "Win64"]
 		}
 	],
 	"Plugins": [
@@ -35,6 +41,12 @@
 		{
 			"Name": "ToolsetRegistry",
 			"Enabled": true
+		},
+		{
+			"Name": "MetaHumanSDK",
+			"Enabled": true,
+			"Optional": true,
+			"TargetAllowList": ["Editor"]
 		}
 	]
 }

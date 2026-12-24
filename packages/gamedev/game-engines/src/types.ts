@@ -80,6 +80,8 @@ export interface GameEngineView {
    * A missing optional component leaves Unreal usable. Omitted when unknown or inapplicable.
    */
   readonly metaHumanCoreData?: 'included' | 'missing'
+  /** Optional Epic services for stock presets. `on` means the user enabled them, not that a session cannot expire. */
+  readonly metaHumanCloud?: 'off' | 'connecting' | 'on' | 'failed'
 }
 
 /** The user's choice and every engine this computer's WASD Engine knows. */

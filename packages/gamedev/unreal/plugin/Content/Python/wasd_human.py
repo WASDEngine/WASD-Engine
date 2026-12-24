@@ -1,4 +1,4 @@
-"""Assemble an installed, fully rigged MetaHuman preset locally in Unreal Agent Mode."""
+"""Assemble a prepared MetaHuman or, with the user's opt-in, prepare an Epic stock preset."""
 
 import random
 import re
@@ -9,7 +9,9 @@ import unreal
 
 _ROOT = "/Game/MetaHumans"
 _OPTIONAL = "/MetaHumanCharacter/Optional"
+_STOCK = f"{_OPTIONAL}/Presets"
 _CORE_DATA = "MetaHuman Creator Core Data is unavailable in this Unreal session."
+_RECONNECT = "Check the connection and reconnect to Epic in Settings > General."
 
 # Iris palette coordinates, hair pigment parameters and linear garment colors.
 _IRIS = {
@@ -41,11 +43,11 @@ def _core_data():
     return data
 
 
-def _candidates(spec, dirty):
+def _candidates(spec, dirty, epic_cloud):
     # Search Creator's preset library, including the project's configured folders.
     # Never cast arbitrary characters from elsewhere in the project or use unsaved edits.
     settings = unreal.get_default_object(unreal.MetaHumanCharacterEditorSettings)
-    folders = {f"{_OPTIONAL}/Presets"}
+    folders = {_STOCK}
     for entry in settings.get_editor_property("presets_directories"):
         path = entry.path.rstrip("/")
         if path:
@@ -53,6 +55,7 @@ def _candidates(spec, dirty):
     registry = unreal.AssetRegistryHelpers.get_asset_registry()
     requested = spec.get("metahuman_preset", "").casefold()
     presets = set()
+    stock = set()
     found = False
     for folder in folders:
         for asset in registry.get_assets_by_path(folder, recursive=True, include_only_on_disk_assets=True) or ():
@@ -62,16 +65,22 @@ def _candidates(spec, dirty):
                 continue
             found = True
             path = str(asset.package_name)
-            # Stock presets advertise missing textures. Skip them without loading every
-            # head, but verify the character itself when the registry has no tag.
-            if path.casefold() not in dirty and asset.get_tag_value("bHasHighResolutionTextures") != "False":
+            if path.casefold() in dirty:
+                continue
+            # Project characters stay local. Only original Creator presets are eligible
+            # for Epic's services, even when the user added other preset directories.
+            if epic_cloud is True and path.startswith(_STOCK + "/"):
+                stock.add(path)
+            elif asset.get_tag_value("bHasHighResolutionTextures") != "False":
                 presets.add(path)
     if requested and not found:
         raise _Unavailable("Choose an installed MetaHuman preset name.")
-    paths = sorted(presets)
+    paths, online = sorted(presets), sorted(stock)
     if not requested:
-        random.Random(spec["seed"]).shuffle(paths)
-    return paths
+        rng = random.Random(spec["seed"])
+        rng.shuffle(paths)
+        rng.shuffle(online)
+    return [(path, False) for path in paths] + [(path, True) for path in online]
 
 
 def _matches_body(editor, character, gender):
@@ -160,6 +169,57 @@ def _prepare(editor, character, spec, data):
     _dress(editor, character, spec, data)
 
 
+def _has_sources(character, size):
+    # Creator sets the flag when either group stores a single source. Verify
+    # both groups and the animated face maps that assembly requires. Color and
+    # auxiliary maps may be smaller than the full-resolution normal maps.
+    if not character.has_high_resolution_textures:
+        return False
+    face, body = character.synthesized_face_textures_info, character.high_res_body_textures_info
+    f, b = unreal.FaceTextureType, unreal.BodyTextureType
+    required = (
+        f.BASECOLOR, f.CAVITY, f.BASECOLOR_ANIMATED_CM1, f.BASECOLOR_ANIMATED_CM2, f.BASECOLOR_ANIMATED_CM3,
+        f.NORMAL_ANIMATED_WM1, f.NORMAL_ANIMATED_WM2, f.NORMAL_ANIMATED_WM3,
+    )
+    for group, normal in ((face, f.NORMAL), (body, b.BODY_NORMAL)):
+        if normal not in group:
+            return False
+        if any(group[normal].get_editor_property(axis) < size.value for axis in ("size_x", "size_y")):
+            return False
+    return all(key in face for key in required) and b.BODY_BASECOLOR in body
+
+
+def _prepare_stock(editor, character, quality):
+    # Creator checks Epic's saved session for the texture request. Stop on a failed
+    # download before submitting face geometry. Both blocking calls return void.
+    sizes = unreal.RequestTextureResolution
+    size = sizes.RES8K if quality in ("cinematic", "hero") else sizes.RES2K
+    if not _has_sources(character, size):
+        skin = character.skin_settings.copy()
+        sources = skin.desired_texture_sources_resolutions
+        sources.face_albedo = sources.face_normal = sources.face_cavity = sources.face_animated_maps = size
+        sources.body_albedo = sources.body_normal = sources.body_cavity = sources.body_masks = size
+        editor.commit_skin_settings(character, skin)
+        request = unreal.MetaHumanCharacterTextureRequestParams(blocking=True, report_progress=False)
+        editor.request_texture_sources(character, request)
+        if not _has_sources(character, size):
+            raise _Unavailable(f"Creator could not download all face and body textures. {_RECONNECT}")
+
+    def ready():
+        return editor.can_build_meta_human(character) and (
+            quality == "crowd" or character.get_editor_property("has_face_dna_blendshapes")
+        )
+
+    if not ready():
+        rigs = unreal.MetaHumanRigType
+        rig = rigs.JOINTS_ONLY if quality == "crowd" else rigs.JOINTS_AND_BLEND_SHAPES
+        request = unreal.MetaHumanCharacterAutoRiggingRequestParams(blocking=True, report_progress=False, rig_type=rig)
+        editor.request_auto_rigging(character, request)
+        if not ready():
+            raise _Unavailable(f"Creator could not finish the facial rig. {_RECONNECT}")
+    return size.value // 1024
+
+
 def _build_params(quality, folder):
     pipelines = unreal.MetaHumanDefaultPipelineType
     levels = unreal.MetaHumanQualityLevel
@@ -199,8 +259,8 @@ def _assembled(assets, blueprint):
     return len(rigged) == 2 and dressed
 
 
-def create_human(spec):
-    """Return verified editable and playable assets, or a reason and whether fallback is safe."""
+def create_human(spec, epic_cloud=False):
+    """Only the host's separate opt-in permits using Epic services for stock presets."""
     name = spec["name"]
     if not re.fullmatch("[A-Za-z_][A-Za-z0-9_]*", name):
         return {"ok": False, "reason": "Use a portable character name.", "fallback": False}
@@ -224,14 +284,18 @@ def create_human(spec):
         if not {"-agentmode", "-unattended", "-nometahumanaccountportalloginfallback", "-nop4"}.issubset(flags):
             raise _Unavailable("Restart Unreal in WASD Engine to assemble a preset in Agent Mode.")
         data = _core_data()
-        candidates = _candidates(spec, dirty)
+        candidates = _candidates(spec, dirty, epic_cloud)
         editor = unreal.get_editor_subsystem(unreal.MetaHumanCharacterEditorSubsystem)
         tools = unreal.AssetToolsHelpers.get_asset_tools()
         params = _build_params(spec["quality"], folder)
-        for path in candidates:
+        for path, online in candidates:
             stage = "opening a Creator preset"
             preset = unreal.load_asset(path)
-            if not isinstance(preset, unreal.MetaHumanCharacter) or not preset.has_high_resolution_textures:
+            if not isinstance(preset, unreal.MetaHumanCharacter):
+                continue
+            if online and preset.get_path_name() != f"{path}.{preset.get_name()}":
+                continue
+            if not online and not preset.has_high_resolution_textures:
                 continue
             # Duplicate a complete Creator preset, including its facial state, materials,
             # fitted grooms and clothing. Never edit or save the installed original.
@@ -244,8 +308,7 @@ def create_human(spec):
                 if not editor.try_add_object_to_edit(character):
                     raise _Unavailable("Creator cannot edit this preset. Check installed Core Data.")
                 # Creator checks for local face DNA and textures only on drafts open for editing.
-                # Skip incomplete presets without requesting either service.
-                if not editor.can_build_meta_human(character):
+                if not online and not editor.can_build_meta_human(character):
                     continue
                 if "gender" in spec and not _matches_body(editor, character, spec["gender"]):
                     if spec.get("metahuman_preset"):
@@ -253,7 +316,15 @@ def create_human(spec):
                     continue
                 stage = "styling the character"
                 _prepare(editor, character, spec, data)
-                if not editor.can_build_meta_human(character):
+                note = (
+                    "The preset retains its age, skin textures and facial rig. "
+                    "Outfit styles adjust supported garment colors."
+                )
+                if online:
+                    stage = "preparing the stock preset with Epic"
+                    size = _prepare_stock(editor, character, spec["quality"])
+                    note = f"Verified {size}K face and body normal maps on the source. Assembly can downsize maps."
+                elif not editor.can_build_meta_human(character):
                     raise _Unavailable("Styling invalidated the local MetaHuman rig or textures.")
                 stage = f"assembling {folder}"
                 building = True
@@ -277,12 +348,12 @@ def create_human(spec):
                 raise _Unavailable(f"Could not save the complete MetaHuman. Check {folder} before retrying.")
             return {
                 "ok": True, "character": source, "blueprint": blueprint, "preset": preset.get_name(),
-                "note": "The preset retains its age, skin textures and facial rig. Outfit styles adjust supported garment colors.",
+                "note": note,
             }
         raise _Unavailable("No matching local MetaHuman preset has both a facial rig and high-resolution textures. Choose a prepared preset or use MakeHuman.")
     except _Unavailable as error:
         return {"ok": False, "reason": str(error), "fallback": fallback and not spec.get("metahuman_preset")}
     except Exception as error:
-        # Unreal exceptions can contain local paths.
+        # Unreal exceptions can contain service responses and local paths.
         reason = f"MetaHuman failed while {stage} ({type(error).__name__}). Check the Unreal log."
-        return {"ok": False, "reason": reason, "fallback": fallback}
+        return {"ok": False, "reason": reason, "fallback": fallback and not spec.get("metahuman_preset")}

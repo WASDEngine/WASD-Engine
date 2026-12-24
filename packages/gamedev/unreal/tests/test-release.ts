@@ -45,7 +45,12 @@ export const PARTS = archives(RUNTIME, CREATOR_FILES)
  * @returns the archive of the matching plugin.
  */
 export function plugin(source: string): string {
-  return archive({ 'WasdEngine.uplugin': `{"source": "${source}"}` })
+  return archive({
+    'WasdEngine.uplugin': `{"source": "${source}"}`,
+    'Binaries/Mac/libUnrealEditor-WasdEngine.dylib': 'plugin',
+    'Binaries/Mac/libUnrealEditor-WasdEngineStart.dylib': 'start',
+    'Binaries/Mac/libUnrealEditor-WasdMetaHumanSignIn.dylib': 'login',
+  })
 }
 
 /**
@@ -77,6 +82,7 @@ export function published(options: {
     'WasdEngine.uplugin': `{"source": "${source}"}`,
     'Binaries/Win64/UnrealEditor-WasdEngine.dll': 'plugin',
     'Binaries/Win64/UnrealEditor-WasdEngineStart.dll': 'start',
+    'Binaries/Win64/UnrealEditor-WasdMetaHumanSignIn.dll': 'login',
   })
   const windowsPlugin = `https://example.test/unreal/win-plugin-${source}.tar.gz`
   const winParts = windows.map((text, index) => listed(`https://example.test/unreal/win-${index + 1}.tar.gz`, text))

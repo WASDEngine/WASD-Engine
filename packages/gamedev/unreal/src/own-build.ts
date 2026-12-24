@@ -320,11 +320,11 @@ async function checkCreatorData(engine: UnrealEngine, expected: string, signal: 
 }
 
 // Both configurations of a Blueprint game and the precompiled plugin must run without a Windows toolchain.
-async function checkWindowsFiles(folder: string, names: readonly string[]): Promise<void> {
+async function checkBinaries(folder: string, names: readonly string[]): Promise<void> {
   for (const name of names) {
     const file = join(folder, name)
     if (!await exists(file, 'file') || (await stat(file)).size === 0) {
-      throw new WrongBuildError(`The downloaded Windows build of Unreal Engine lacks ${name}.`)
+      throw new WrongBuildError(`The downloaded build of Unreal Engine lacks ${name}.`)
     }
   }
 }
@@ -440,17 +440,16 @@ export class OwnBuildInstaller {
       await mkdir(join(staging, pluginFolder), { recursive: true })
       await unpack(heldFile(artifact.plugin), join(staging, pluginFolder), signal)
       const windows = this.options.own.key === 'win32-x64'
-      if (windows) {
-        await checkWindowsFiles(join(staging, pluginFolder), [
-          PLUGIN_FILE, 'Binaries/Win64/UnrealEditor-WasdEngine.dll', 'Binaries/Win64/UnrealEditor-WasdEngineStart.dll',
-        ])
-      }
+      const modules = ['WasdEngine', 'WasdEngineStart', 'WasdMetaHumanSignIn']
+      await checkBinaries(join(staging, pluginFolder), [
+        PLUGIN_FILE, ...modules.map(name => windows ? `Binaries/Win64/UnrealEditor-${name}.dll` : `Binaries/Mac/libUnrealEditor-${name}.dylib`),
+      ])
       if (!hasBuild) {
         await unpackAll(unpack, parts.map(part => heldFile(part)), staging, signal)
         const unpacked = await this.read(staging)
         checkBuild(unpacked)
         if (windows) {
-          await checkWindowsFiles(join(staging, 'Engine/Binaries/Win64'), [
+          await checkBinaries(join(staging, 'Engine/Binaries/Win64'), [
             'UnrealEditor-Cmd.exe', 'UnrealGame.exe', 'UnrealGame-Win64-Shipping.exe',
           ])
         }

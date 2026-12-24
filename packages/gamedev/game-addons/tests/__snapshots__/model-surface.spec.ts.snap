@@ -2,7 +2,7 @@
 
 exports[`offers the same human creator to both callers, requiring an absolute project only over MCP > human creator 1`] = `
 {
-  "description": "Create a dressed human with body and facial rigs locally in Godot or Unreal. Use the returned mesh, GLB or Blueprint and keep any credit.",
+  "description": "Create a dressed human with body and facial rigs in Godot or Unreal. Use the returned mesh, GLB or Blueprint and keep any credit.",
   "name": "game_create_human",
   "parameters": {
     "properties": {
@@ -11,7 +11,7 @@ exports[`offers the same human creator to both callers, requiring an absolute pr
         "type": "integer",
       },
       "creator": {
-        "description": "Leave on auto (default). Unreal prefers a locally rigged and textured MetaHuman, otherwise uses MakeHuman. Godot uses MakeHuman. An explicit creator disables fallback.",
+        "description": "Leave on auto (default). Unreal prefers MetaHuman with the user’s settings and falls back to MakeHuman. Godot uses MakeHuman. An explicit creator disables fallback.",
         "enum": [
           "auto",
           "metahuman",
@@ -84,7 +84,7 @@ exports[`offers the same human creator to both callers, requiring an absolute pr
         "type": "string",
       },
       "quality": {
-        "description": "hero (default), lighter game or crowd, or cinematic for MetaHuman close-ups. MakeHuman uses hero for cinematic and rigs only the body for crowd.",
+        "description": "Defaults to hero, or cinematic for MetaHuman with Epic enabled. Use game or crowd for lighter models. MakeHuman uses hero for cinematic and rigs only the body for crowd.",
         "enum": [
           "hero",
           "game",

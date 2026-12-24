@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { HumanSpec, UnrealHumanResult } from '@deepseek-ai/dsh-game-mcp'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { readUnrealText } from '../src/files.ts'
 import { CREATOR_FILES } from './creator-files.ts'
 import { going, until, utf16, writeFiles } from './scratch.ts'
@@ -89,7 +89,7 @@ describe('game_create_human in Unreal', () => {
     ]))
     const script = (await made.requests('eval'))[0]?.code
     expect(script).toContain('scope["create_human"]')
-    expect(script).not.toMatch(/request_auto_rigging|request_texture_sources|request_high_resolution_textures|\.login\(/iu)
+    expect(script).toContain(JSON.stringify(JSON.stringify([HUMAN, false])))
   })
 
   it('restarts an ordinary editor with Creator only when it can leave the project safely', async () => {
@@ -99,6 +99,21 @@ describe('game_create_human in Unreal', () => {
     expect(await create(made)).toEqual(OUTPUT)
     expect(JSON.parse(await readFile(file, 'utf8'))).toEqual({ FileVersion: 3, Plugins: [CREATOR] })
     expect((await made.programs()).filter(program => program === 'UnrealEditor-Cmd')).toHaveLength(2)
+  })
+
+  it('reads the current permission for each character in the same portal-free editor', async () => {
+    const made = await studio({ editor: { code: { 'def create_human': { value: OUTPUT } } } })
+    await creator(made)
+    const cloud = vi.spyOn(made.ctx.gameEngines, 'usesMetaHumanCloud').mockReturnValueOnce(true)
+    expect(await create(made)).toEqual(OUTPUT)
+    expect(await create(made)).toEqual(OUTPUT)
+    expect(cloud).toHaveBeenCalledTimes(2)
+    const requests = await made.requests('eval')
+    expect(requests[0]?.code).toContain(JSON.stringify(JSON.stringify([HUMAN, true])))
+    expect(requests[1]?.code).toContain(JSON.stringify(JSON.stringify([HUMAN, false])))
+    const launches = (await made.records()).filter(({ program }) => program === 'UnrealEditor-Cmd')
+    expect(launches).toHaveLength(1)
+    expect(launches[0]?.args).toContain('-NoMetaHumanAccountPortalLoginFallback')
   })
 
   it('leaves an editor with unsaved work running', async () => {

@@ -12,7 +12,7 @@ import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type { TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { NewGameEngine, StartEngine, type StartEngineInjected } from '../src/client/EngineCards.tsx'
-import { EnginesRow } from '../src/client/EnginesRow.tsx'
+import { EnginesRow, type EnginesRowInjected } from '../src/client/EnginesRow.tsx'
 import { EnginesStep, type EnginesInjected } from '../src/client/EnginesStep.tsx'
 import { NS } from '../src/client/locales.ts'
 import { FOLLOW_RETRY_INITIAL_MS } from '../src/client/model.ts'
@@ -44,6 +44,7 @@ async function bench(allows: (action: string) => boolean = () => true) {
     pickForProject: vi.fn<(projectDir: string, engine: GameEngineId) => Promise<Answer>>(async () => ({ ok: true, value: undefined })),
     installEngine: vi.fn<(engine: GameEngineId) => Promise<Answer>>(async () => ({ ok: true, value: undefined })),
     acceptTerms: vi.fn<(engine: GameEngineId, version: string) => Promise<Answer>>(async () => ({ ok: true, value: undefined })),
+    setMetaHumanCloud: vi.fn<(enabled: boolean) => Promise<Answer>>(async () => ({ ok: true, value: undefined })),
   }
   const remote = new TestRemote(ctx)
   const step = () => ctx.slots.entries('settings.account.onboarding.engines')
@@ -118,6 +119,18 @@ describe('the registrations', () => {
 })
 
 describe('the step and the row', () => {
+  it('offer Epic sign-in only from Settings and report when the Host refuses the change', async () => {
+    const b = await bench()
+    await b.mount()
+    expect(injected(b.step()[0]!)).not.toHaveProperty('setMetaHumanCloud')
+    const { setMetaHumanCloud } = (b.row()[0]!.inject!() as object) as EnginesRowInjected
+    expect(b.gameEngines.setMetaHumanCloud).not.toHaveBeenCalled()
+    expect(await setMetaHumanCloud(true)).toBe(true)
+    b.gameEngines.setMetaHumanCloud.mockResolvedValueOnce({ ok: false, error: { message: 'The profile is read-only.' } })
+    expect(await setMetaHumanCloud(false)).toBe(false)
+    expect(b.gameEngines.setMetaHumanCloud.mock.calls).toEqual([[true], [false]])
+  })
+
   it('have the engines before anything shows them, follow the Host while something does, and stop with the plugin', async () => {
     const b = await bench()
     const unmount = await b.mount()

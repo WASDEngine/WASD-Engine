@@ -30,9 +30,26 @@
   line-height: 20px;
 }
 
+.cloud {
+  margin-top: 12px;
+  overflow-wrap: anywhere;
+}
+
+.cloudHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.failed,
+.error {
+  color: var(--dsw-alias-state-error-primary);
+}
+
 .failed {
   margin: 12px 0 0;
-  color: var(--dsw-alias-state-error-primary);
   font-size: 12px;
   line-height: 18px;
 }

@@ -256,6 +256,7 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'gameEngines/choose': 'owner-only', // owner chooses the engines games are made with, which then install (WASD Engine)
   'gameEngines/pickForProject': 'owner-only', // owner picks the engine of a project's game, which writes into the owner's project and installs it (WASD Engine)
   'gameEngines/acceptTerms': 'owner-only', // owner accepts an engine's license for the owner's computer (WASD Engine)
+  'gameEngines/setMetaHumanCloud': 'owner-only', // only the owner may start Epic sign-in and enable cloud requests
   'gameEngines/installEngine': 'owner-only', // owner installs an engine on the owner's computer (WASD Engine)
   'toolSetup/retry': 'owner-only', // owner tries the failed downloads to the owner's computer again (WASD Engine)
   'cuaAccess/animationsAvailable': 'owner-only', // owner computer-use permissions

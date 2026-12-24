@@ -1,4 +1,4 @@
-"""Offline tests for local MetaHuman assembly and MakeHuman import in Unreal."""
+"""Offline tests for MetaHuman preparation, assembly and MakeHuman import in Unreal."""
 
 import runpy
 import sys
@@ -12,6 +12,7 @@ SCRIPT = Path(__file__).resolve().parents[2] / "packages/gamedev/unreal/plugin/C
 FOLDER = "/Game/MetaHumans/Mika"
 SOURCE = FOLDER + "/Source/Mika"
 ACTOR = FOLDER + "/BP_Mika"
+STOCK = "/MetaHumanCharacter/Optional/Presets"
 
 
 class Character:
@@ -44,7 +45,7 @@ class Cloth:
         return "garment"
 
 
-class CreatorTests(unittest.TestCase):
+class CreatorFixture(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
@@ -100,10 +101,7 @@ class CreatorTests(unittest.TestCase):
         self.shirt = Obj(name="PrimaryColorShirt", set_color=Mock(return_value=True))
         instance.get_instance_parameters.return_value = [self.pigment, self.shirt]
         editor.can_build_meta_human.return_value = True
-        self.addCleanup(editor.request_auto_rigging.assert_not_called)
-        self.addCleanup(editor.request_texture_sources.assert_not_called)
         self.addCleanup(editor.request_high_resolution_textures.assert_not_called)
-        self.addCleanup(editor.commit_skin_settings.assert_not_called)
         with patch.dict(sys.modules, {"unreal": u}):
             self.create = runpy.run_path(str(SCRIPT))["create_human"]
 
@@ -119,6 +117,14 @@ class CreatorTests(unittest.TestCase):
             path.parent.mkdir(exist_ok=True, parents=True)
             path.touch()
         return True
+
+
+class CreatorTests(CreatorFixture):
+    def setUp(self):
+        super().setUp()
+        self.addCleanup(self.editor.request_auto_rigging.assert_not_called)
+        self.addCleanup(self.editor.request_texture_sources.assert_not_called)
+        self.addCleanup(self.editor.commit_skin_settings.assert_not_called)
 
     def test_hero_styled_on_a_copy_then_assembled_with_its_local_rig(self):
         result = self.create(self.spec)
@@ -204,6 +210,30 @@ class CreatorTests(unittest.TestCase):
         self.unreal.load_asset.assert_not_called()
         self.tools.duplicate_asset.assert_not_called()
 
+    def test_model_input_cannot_enable_epic_services(self):
+        self.original.has_high_resolution_textures = False
+        result = self.create(dict(self.spec, epic_cloud=True))
+        self.assertTrue(result["fallback"])
+        self.tools.duplicate_asset.assert_not_called()
+
+    def test_opt_in_never_submits_other_projects_presets_or_redirects(self):
+        self.directories.append(Obj(path="/Game/Cast"))
+        self.library["/Game/Cast"] = [self._preset("/Game/Cast/Custom", "False")]
+        self.loaded["/Game/Cast/Custom"] = Character("Custom")
+        # A redirect under the stock folder resolves outside it.
+        self.original.get_path_name = lambda: "/Game/Cast/Custom.Custom"
+        result = self.create(self.spec, True)
+        self.assertTrue(result["fallback"])
+        self.tools.duplicate_asset.assert_not_called()
+
+    def test_prepared_project_preset_stays_local_even_with_epic_enabled(self):
+        path = "/Game/Cast/Custom"
+        self.directories.append(Obj(path="/Game/Cast"))
+        self.library["/Game/Cast"] = [self._preset(path, "True")]
+        self.loaded[path] = Character("Custom")
+        result = self.create(self.spec, True)
+        self.assertEqual(result["preset"], "Custom")
+
     def test_project_library_skips_unsaved_and_unrelated_assets(self):
         path = "/Game/Cast/Ready"
         self.directories.append(Obj(path="/Game/Cast/"))
@@ -256,6 +286,118 @@ class CreatorTests(unittest.TestCase):
         result = self.create(self.spec)
         self.assertFalse(result["fallback"])
         self.assertIn("save", result["reason"])
+
+
+class EpicTests(CreatorFixture):
+    def setUp(self):
+        super().setUp()
+        self.library[STOCK] = [self._preset(STOCK + "/Ada", "False")]
+        self.original.get_path_name = lambda: STOCK + "/Ada.Ada"
+        self.original.has_high_resolution_textures = self.draft.has_high_resolution_textures = False
+        self.unreal.MetaHumanCharacterTextureRequestParams = Obj
+        self.unreal.MetaHumanCharacterAutoRiggingRequestParams = Obj
+        self.unreal.RequestTextureResolution = Obj(RES8K=Obj(value=8192), RES2K=Obj(value=2048))
+        self.draft.skin_settings = Obj(copy=lambda: Obj(desired_texture_sources_resolutions=Obj()))
+        self.draft.get_editor_property = Mock(return_value=False)
+        self.editor.can_build_meta_human.return_value = False
+        self.editor.request_texture_sources.side_effect = self._download
+        self.editor.request_auto_rigging.side_effect = self._rig
+
+    def _download(self, character, request):
+        self.assertIs(character, self.draft)
+        self.assertEqual(request, Obj(blocking=True, report_progress=False))
+        settings = self.editor.commit_skin_settings.call_args.args[1]
+        size = settings.desired_texture_sources_resolutions.face_albedo.value
+        normal = Obj(get_editor_property=lambda name: {"size_x": size, "size_y": size}[name])
+        auxiliary = Obj(get_editor_property=lambda name: 2048)
+        character.has_high_resolution_textures = True
+        face, body = self.unreal.FaceTextureType, self.unreal.BodyTextureType
+        character.synthesized_face_textures_info = {
+            face.BASECOLOR: auxiliary, face.NORMAL: normal, face.CAVITY: auxiliary,
+            face.BASECOLOR_ANIMATED_CM1: auxiliary, face.NORMAL_ANIMATED_WM1: auxiliary,
+            face.BASECOLOR_ANIMATED_CM2: auxiliary, face.NORMAL_ANIMATED_WM2: auxiliary,
+            face.BASECOLOR_ANIMATED_CM3: auxiliary, face.NORMAL_ANIMATED_WM3: auxiliary,
+        }
+        character.high_res_body_textures_info = {body.BODY_BASECOLOR: auxiliary, body.BODY_NORMAL: normal}
+
+    def _rig(self, character, request):
+        self.assertIs(character, self.draft)
+        self.assertTrue(character.has_high_resolution_textures)
+        self.editor.can_build_meta_human.return_value = True
+        full = self.unreal.MetaHumanRigType.JOINTS_AND_BLEND_SHAPES
+        character.get_editor_property.return_value = request.rig_type == full
+
+    def test_requested_8k_source_maps_and_full_rig_on_one_stock_draft(self):
+        result = self.create(self.spec, True)
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["preset"], "Ada")
+        self.assertIn("8K", result["note"])
+        self.assertFalse(self.original.has_high_resolution_textures)
+        self.editor.request_texture_sources.assert_called_once()
+        resolutions = self.editor.commit_skin_settings.call_args.args[1].desired_texture_sources_resolutions
+        self.assertEqual(len(vars(resolutions)), 8)
+        self.assertTrue(all(res.value == 8192 for res in vars(resolutions).values()))
+        full = self.unreal.MetaHumanRigType.JOINTS_AND_BLEND_SHAPES
+        self.editor.request_auto_rigging.assert_called_once_with(
+            self.draft, Obj(blocking=True, report_progress=False, rig_type=full)
+        )
+        self.editor.build_meta_human.assert_called_once()
+
+    def test_explicit_crowd_quality_requests_smaller_sources_and_joints(self):
+        result = self.create(dict(self.spec, quality="crowd"), True)
+        self.assertTrue(result["ok"], result)
+        resolutions = self.editor.commit_skin_settings.call_args.args[1].desired_texture_sources_resolutions
+        self.assertTrue(all(res.value == 2048 for res in vars(resolutions).values()))
+        rig = self.editor.request_auto_rigging.call_args.args[1].rig_type
+        self.assertEqual(rig, self.unreal.MetaHumanRigType.JOINTS_ONLY)
+
+    def test_opt_in_body_mismatch_discards_draft_before_sending_anything(self):
+        result = self.create(dict(self.spec, gender="male"), True)
+        self.assertTrue(result["fallback"])
+        self.editor.request_texture_sources.assert_not_called()
+        self.editor.request_auto_rigging.assert_not_called()
+        self.assets.delete_loaded_asset.assert_called_once_with(self.draft)
+
+    def test_partial_texture_success_never_sends_face_or_starts_assembly(self):
+        def partial(character, request):
+            self._download(character, request)
+            character.high_res_body_textures_info.clear()
+
+        self.editor.request_texture_sources.side_effect = partial
+        result = self.create(self.spec, True)
+        self.assertTrue(result["fallback"])
+        self.assertIn("Settings > General", result["reason"])
+        self.editor.request_auto_rigging.assert_not_called()
+        self.editor.build_meta_human.assert_not_called()
+        self.assets.delete_loaded_asset.assert_called_once_with(self.draft)
+
+    def test_cinematic_requires_full_resolution_normals(self):
+        def partial(character, request):
+            self._download(character, request)
+            normal = self.unreal.FaceTextureType.NORMAL
+            character.synthesized_face_textures_info[normal] = Obj(get_editor_property=lambda key: 2048)
+
+        self.editor.request_texture_sources.side_effect = partial
+        result = self.create(dict(self.spec, quality="cinematic"), True)
+        self.assertIn("textures", result["reason"])
+        self.editor.request_auto_rigging.assert_not_called()
+        self.editor.build_meta_human.assert_not_called()
+
+    def test_hero_requires_blendshapes_and_never_substitutes_a_named_preset(self):
+        self.editor.request_auto_rigging.side_effect = None
+        self.editor.can_build_meta_human.return_value = True
+        result = self.create(dict(self.spec, metahuman_preset="Ada"), True)
+        self.assertFalse(result["fallback"])
+        self.assertIn("facial rig", result["reason"])
+        self.editor.build_meta_human.assert_not_called()
+        self.assets.delete_loaded_asset.assert_called_once_with(self.draft)
+
+    def test_service_exception_does_not_disclose_response_details(self):
+        self.editor.request_texture_sources.side_effect = RuntimeError("private service response")
+        result = self.create(self.spec, True)
+        self.assertTrue(result["fallback"])
+        self.assertNotIn("private", result["reason"])
+        self.assets.delete_loaded_asset.assert_called_once_with(self.draft)
 
 
 class MakeHumanTests(unittest.TestCase):

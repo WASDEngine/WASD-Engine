@@ -655,6 +655,20 @@ describe('game_create_human', () => {
     return { ...current, build, run }
   }
 
+  it('defaults to cinematic with Epic enabled and still honors explicit quality choices', async () => {
+    const { ctx: context, run } = await cast()
+    context.provide('gameEngines', { offers: () => true, usesMetaHumanCloud: () => true } as never)
+    const qualities: string[] = []
+    context.on('game-mcp/unreal-human', async (_folder, spec) => {
+      qualities.push(spec.quality)
+      return { ok: true, character: '/Game/Ada', blueprint: '/Game/BP_Ada' } as const
+    })
+    expect(JSON.parse(text(await run()))).toMatchObject({ creator: 'metahuman', quality: 'cinematic' })
+    expect(JSON.parse(text(await run({ quality: 'hero' })))).toMatchObject({ quality: 'hero' })
+    expect(JSON.parse(text(await run({ quality: 'crowd' })))).toMatchObject({ quality: 'crowd' })
+    expect(qualities).toEqual(['cinematic', 'hero', 'crowd'])
+  })
+
   it('honors an explicit MakeHuman choice even with a prepared MetaHuman available', async () => {
     const { ctx: context, project, run, build, imports } = await cast(true, true, { 'wasd-face': true, 'wasd-materials': true })
     const paths: (string | undefined)[] = []

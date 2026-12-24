@@ -39,6 +39,7 @@ The window reads the settings of the entry `game-engines`, so the row keeps this
 | Option | Default | Meaning |
 |---|---|---|
 | `engines` | absent | The engines the user builds games with: `godot`, `unreal`, or `both`; absent or `null` before the user chose. The plugin writes the user's choice into the profile patch, and a running Host applies a change of it. |
+| `metaHumanCloud` | `false` | Allow Epic to prepare stock MetaHumans on demand. Settings saves this preference in the profile after sign-in succeeds. It never stores Epic credentials. |
 
 Only the Desktop app shows the introduction. With another Host the user chooses in Settings › General or with the first game project; `engines: godot` in the profile patch installs Godot without that, when the Host starts.
 
@@ -87,7 +88,7 @@ Settings › General shows **Game engines** with the state of each engine and a 
 
 The links and the buttons show only for a chosen engine, except the license's link.
 
-When the Unreal plugin reports `metaHumanCoreData`, the engine card and Settings show whether MetaHuman Creator Core Data is included in the download or already installed. This status covers the files only. [Unreal](../unreal/README.md) also needs a locally rigged and textured MetaHuman preset. If none is ready, automatic character creation uses MakeHuman.
+When the Unreal plugin reports `metaHumanCoreData`, the engine card and Settings show whether MetaHuman Creator Core Data is included in the download or already installed. This status covers the files only. Once Unreal and Core Data are ready, **Settings › General › Game engines** offers **High-fidelity MetaHumans**. The introduction mentions this option without starting sign-in. See [Unreal](../unreal/README.md) for the data that Epic receives and the local fallback.
 
 <a id="the-engine-of-a-new-game"></a>
 ### The engine of a new game
@@ -123,6 +124,7 @@ The plugin of an engine calls `ctx.gameEngines.provide()` with these members and
 | `view(signal)` | How far the engine is usable now, as a `GameEngineView`; a rejection shows the engine as `failed` with the error's message |
 | `install(signal, again)` | Installs what WASD Engine can install by itself, or joins the running installation, and resolves with the view once that settled; a failure is a `failed` view, not a rejection, and `signal` ends the wait, not the installation. After a view with `wrongFile`, it downloads again only when `again` tells that the user asks |
 | `accept(version, signal)` | Optional: records that the user accepted the license whose version the view's `terms` named, installs like `install`, and rejects another version |
+| `connectMetaHuman(signal)` | Optional for Unreal. Run a cancellable sign-in for Settings and return whether Epic confirmed the session. |
 | `watch(listener)` | Calls `listener` after each change of the view until the returned function is called |
 
 The plugin asks `ctx.gameEngines.offers(id)` whether agents get the engine's tools, when it starts and on each `game-engines/changed` event. `ctx.gameEngines.chosen()` returns the engines the user chose, or `undefined` before a choice. `ctx.gameEngines.projectEngine(folder)` resolves with the engine that the user picked for a project, or `undefined` without one.
@@ -136,6 +138,7 @@ The plugin asks `ctx.gameEngines.offers(id)` whether agents get the engine's too
 | `gameEngines/pickForProject` | Saves the engine of a project's game, and adds it to the choice. It refuses a path that is not absolute with `gateway/bad-request`, and fails as `gameEngines/choose` does when it has to change the choice, after which the project keeps its earlier pick; LiveShare viewers cannot call it |
 | `gameEngines/installEngine` | Installs an engine, or joins its running installation, and returns its view once that settled. It refuses an engine that no plugin provides with `gateway/bad-request` |
 | `gameEngines/acceptTerms` | Records the user's acceptance of the license of an engine that WASD Engine installs itself, then installs it like `installEngine`. It refuses an engine without a license to accept, and another version than the current one, with `gateway/bad-request`; LiveShare viewers cannot call it |
+| `gameEngines/setMetaHumanCloud` | The owner can start Epic sign-in or cancel it and turn off future requests. The engine stream reports `off`, `connecting`, `failed` or `on`. The setting persists across restarts even if the Epic session later expires. |
 
 -----
 

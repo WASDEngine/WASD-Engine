@@ -53,6 +53,7 @@ export interface FakeUnrealConfig {
   readonly build?: FakeBuild
   readonly package?: FakeBuild
   readonly codesign?: FakeBuild
+  readonly signIn?: FakeBuild
   readonly game?: {
     readonly stdout?: string
     readonly exitBeforeHello?: number

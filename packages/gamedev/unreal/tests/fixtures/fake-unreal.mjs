@@ -242,5 +242,8 @@ switch (program) {
   case 'UnrealBuildTool.dll': await work(config.build, () => {}); break
   case 'codesign': await work(config.codesign, () => {}); break
   case 'UnrealEditor-Cmd':
-  case 'UnrealEditor-Cmd.exe': await (args.includes('-game') ? runGame(config.game) : runEditor(config.editor)); break
+  case 'UnrealEditor-Cmd.exe':
+    if (args.includes('-WasdMetaHumanSignIn')) await work(config.signIn, () => write('Saved/WasdMetaHuman.result', 'connected'))
+    else await (args.includes('-game') ? runGame(config.game) : runEditor(config.editor))
+    break
 }

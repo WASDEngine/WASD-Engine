@@ -2725,6 +2725,19 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'whether its plugin offers its tools.',
       },
       {
+        signature: 'usesMetaHumanCloud(): boolean',
+        description: 'Read the current choice before preparing a character.',
+        parameters: [],
+        returns: 'whether the owner allows Epic to prepare stock presets for Unreal.',
+      },
+      {
+        signature: '@Remote async setMetaHumanCloud(enabled: boolean): Promise<void>',
+        description: 'Start signing in for high-resolution stock MetaHumans, or cancel and turn off future requests.',
+        parameters: [{ name: 'enabled', description: 'the owner\'s choice in Settings.' }],
+        returns: 'once sign-in starts or the opt-out is saved. The follow stream reports the sign-in result.',
+        throws: ['{RemoteError} when Settings or the chosen Unreal provider is unavailable.'],
+      },
+      {
         signature: '@Remote({ mode: \'stream\' }) async* follow(signal: AbortSignal): AsyncIterable<GameEnginesView>',
         description: 'Follow the choice and the engines for the window.',
         parameters: [{ name: 'signal', description: 'stream cancellation.' }],
@@ -10648,7 +10661,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'GameEngineView',
-    declaration: 'export interface GameEngineView {\n    readonly id: GameEngineId;\n    readonly state: GameEngineState;\n    readonly version?: string;\n    readonly progress?: GameEngineInstallProgress;\n    readonly needs?: GameEngineNeed;\n    readonly message?: string;\n    readonly wrongFile?: true;\n    readonly terms?: GameEngineTerms;\n    readonly downloadBytes?: number;\n    readonly metaHumanCoreData?: \'included\' | \'missing\';\n}',
+    declaration: 'export interface GameEngineView {\n    readonly id: GameEngineId;\n    readonly state: GameEngineState;\n    readonly version?: string;\n    readonly progress?: GameEngineInstallProgress;\n    readonly needs?: GameEngineNeed;\n    readonly message?: string;\n    readonly wrongFile?: true;\n    readonly terms?: GameEngineTerms;\n    readonly downloadBytes?: number;\n    readonly metaHumanCoreData?: \'included\' | \'missing\';\n    readonly metaHumanCloud?: \'off\' | \'connecting\' | \'on\' | \'failed\';\n}',
   },
   {
     name: 'GameMcpCall',
