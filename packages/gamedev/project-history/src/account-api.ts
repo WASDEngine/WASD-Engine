@@ -405,19 +405,26 @@ export class ProjectsApi {
   }
 
   /**
-   * Tell the account what this computer has not uploaded, which other computers show.
+   * Tell the account what this computer has not uploaded, which other computers show, and the project's game engine.
    * @param projectId - the project's id.
    * @param deviceId - this computer's id.
-   * @param status - the version this computer last agreed on, since when it has changes, and their bytes.
+   * @param status - the version this computer last agreed on, since when it has changes, their bytes, and the engine
+   *   that the project is made with, such as `godot`, when known.
    */
   async reportStatus(
     projectId: string, deviceId: string,
-    status: { readonly baseVersion: string | null; readonly changedSince: number | null; readonly waitingBytes: number },
+    status: {
+      readonly baseVersion: string | null
+      readonly changedSince: number | null
+      readonly waitingBytes: number
+      readonly engine?: string
+    },
   ): Promise<void> {
     await this.request('PUT', `${encodeURIComponent(projectId)}/devices/${encodeURIComponent(deviceId)}`, {
       base_version: status.baseVersion,
       changed_since: status.changedSince === null ? null : new Date(status.changedSince).toISOString(),
       waiting_bytes: status.waitingBytes,
+      ...status.engine === undefined ? {} : { engine: status.engine },
     }, z.unknown())
   }
 

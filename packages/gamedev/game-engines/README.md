@@ -129,6 +129,16 @@ The plugin of an engine calls `ctx.gameEngines.provide()` with these members and
 
 The plugin asks `ctx.gameEngines.offers(id)` whether agents get the engine's tools, when it starts and on each `game-engines/changed` event. `ctx.gameEngines.chosen()` returns the engines the user chose, or `undefined` before a choice. `ctx.gameEngines.projectEngine(folder)` resolves with the engine that the user picked for a project, or `undefined` without one.
 
+<a id="ask-which-engines-are-in-use"></a>
+### Ask which engines are in use
+
+Two methods answer the plugins that tell the signed-in account about its games:
+
+| Method | Returns |
+|---|---|
+| `usable(signal)` | The engines that agents can use now: those whose tools they get that are `ready`. It looks at no other engine, so it never tells that the user has one for something else. The [usage report](../agent-feedback/README.md#the-usage-report) names them |
+| `madeWith(folder, signal)` | The engine of the project file that lies nearest in a project's folder, at most three folders down: Godot for `project.godot`, also where both lie equally near, and Unreal Engine for a `.uproject` file. For a game without one, the user's pick, and `undefined` without either. [Project history](../project-history/README.md#backups-and-other-computers) names it to the account that backs the project up |
+
 ### Remotes
 
 | Remote | Behavior |
@@ -158,6 +168,7 @@ The browser half mounts the `gameEngines` Remote and registers the step, the row
 |---|---|
 | [`src/index.ts`](src/index.ts) | The choice, the registered engines, the installation of chosen ones, and the Remotes |
 | [`src/project-engine.ts`](src/project-engine.ts) | The record of a project's engine in its `.wasdengine` folder |
+| [`src/project-files.ts`](src/project-files.ts) | The engine that a project's files are made for |
 | [`src/setup.ts`](src/setup.ts) | An engine as a tool of the app's set-up |
 | [`src/types.ts`](src/types.ts) | Wire types of the choice, an engine's state, its progress, and its license |
 | [`src/client/mount.ts`](src/client/mount.ts) | The Remote's mount, the registrations of the step, the row, and the dialogs' cards, and Godot for an introduction that never asked |

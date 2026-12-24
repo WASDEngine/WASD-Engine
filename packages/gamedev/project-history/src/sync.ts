@@ -56,6 +56,11 @@ export interface SyncOptions {
    * them never throws.
    */
   readonly folders: () => readonly string[]
+  /**
+   * The game engine that the game in a folder is made with, such as `godot`, or undefined when nothing tells it; it
+   * rejects only once the app closes.
+   */
+  readonly engine: (directory: string) => Promise<string | undefined>
   /** Milliseconds one API request may take. */
   readonly requestTimeoutMs: number
   /** Milliseconds the account's list of projects is reused before a pass reads it again. */
@@ -1176,14 +1181,19 @@ export class SyncEngine {
     }
   }
 
-  /** Tell the account whether this computer has changes the account's latest version lacks, which other computers show. */
+  /**
+   * Tell the account whether this computer has changes the account's latest version lacks, which other computers show,
+   * and the game engine that the project is made with.
+   */
   private async report(project: Project, api: ProjectsApi, record: SyncRecord, deviceId: string): Promise<void> {
     const local = await project.store.latest()
     const changed = local !== undefined && local.id !== record.base
+    const engine = await this.options.engine(project.directory)
     const status = {
       baseVersion: record.base,
       changedSince: changed ? local.createdAt : null,
       waitingBytes: changed ? record.uploading?.bytes ?? record.refused?.bytes ?? 0 : 0,
+      ...engine === undefined ? {} : { engine },
     }
     const text = JSON.stringify(status)
     if (record.reported === text) return

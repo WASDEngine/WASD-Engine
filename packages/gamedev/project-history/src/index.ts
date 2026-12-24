@@ -20,6 +20,7 @@ import type {} from '@deepseek-ai/dsh-tools'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import type {} from '@deepseek-ai/dsh-working-directory'
 import type {} from '@deepseek-ai/dsh-workspace'
+import type {} from '@deepseek-ai/dsh-game-engines'
 import type {} from '@deepseek-ai/dsh-game-mcp'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import { AccountApiError, type AccountAccess } from './account-api.ts'
@@ -291,6 +292,7 @@ export default class ProjectHistoryService extends TypertRemoteService {
       dataRoot: config.dataRoot,
       access: () => this.access(),
       folders: () => this.workspaceFolders(),
+      engine: async directory => await ctx.get('gameEngines')?.madeWith(directory, this.work.closing),
       requestTimeoutMs: config.requestTimeoutMs,
       accountRefreshMs: Math.min(config.syncIntervalMs, 60_000),
       retryMs: config.syncIntervalMs,

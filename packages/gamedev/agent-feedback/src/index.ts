@@ -7,9 +7,10 @@
  * key that names none of them. Both go to the WASD Engine site the app is signed in to, for its account; nothing is
  * sent while signed out, counts go only to the sign-in they were gathered under, and a report holds names, failure
  * codes from a closed list, counts, and the messages of failed calls without the user's home folder, account name,
- * email addresses, or secrets, never those of the MCP servers the user added. `usageReports`, which the usage reports
- * switch in Settings › General changes while the app runs, turns the report off without stopping `feedback_send`;
- * turned off, it drops the counts it holds and sends nothing.
+ * email addresses, or secrets, never those of the MCP servers the user added. A report of its own names the game
+ * engines that agents can use on this computer and its operating system. `usageReports`, which the usage reports switch
+ * in Settings › General changes while the app runs, turns the reports off without stopping `feedback_send`; turned off,
+ * the plugin drops the counts it holds and sends nothing.
  *
  * Function plugin: named exports `name`, `inject`, `Config`, and `apply`.
  * @module @deepseek-ai/dsh-agent-feedback
@@ -19,10 +20,12 @@ import type { Context, Volatile } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
 import type {} from '@deepseek-ai/dsh-deepseek-account'
+import type {} from '@deepseek-ai/dsh-game-engines'
 import type {} from '@deepseek-ai/dsh-game-mcp'
 import type {} from '@deepseek-ai/dsh-llm'
 import { TOOL_ABORTED, TOOL_ABORTED_BEFORE_DISPATCH, type ToolExecutionResult, type ToolRunContext } from '@deepseek-ai/dsh-tools'
 import { ReportsApi, type ReportsApiOptions, type SiteAccess, type UsageOutcome } from './api.ts'
+import { EngineReport } from './engines.ts'
 import { failureCode, type FailureCode } from './failures.ts'
 import { feedbackMcpProvider } from './mcp.ts'
 import { failureMessage, type MessageScrub } from './messages.ts'
@@ -41,11 +44,15 @@ export const inject = ['tools']
 /** Deployment configuration. */
 export interface Config {
   /**
-   * Report how often agents call each MCP tool; false counts nothing, drops the counts held, sends no reports, and
-   * keeps `feedback_send`. The usage reports switch in Settings › General changes it while the app runs.
+   * Report how often agents call each MCP tool and which game engines they can use; false counts nothing, drops the
+   * counts held, sends no reports, and keeps `feedback_send`. The usage reports switch in Settings › General changes it
+   * while the app runs.
    */
   usageReports: Volatile<boolean>
-  /** Milliseconds between two usage reports; a report is sent only when calls were counted since the last one. */
+  /**
+   * Milliseconds between two usage reports; a report is sent only when calls were counted since the last one, and the
+   * game engines only when the site has not taken the same ones for the sign-in in this run.
+   */
   reportIntervalMs: number
   /** Time limit of one request to the WASD Engine site, in milliseconds. */
   requestTimeoutMs: number
@@ -140,17 +147,24 @@ function userTraces(logger: Context['logger']): UserTraces {
 /**
  * Count the MCP tool calls of Sessions' agents and of connected agents while `usageReports` is on, with the messages of
  * failed calls as `scrub` leaves them, and report them every `reportIntervalMs` and once more as the plugin stops, each
- * time only for the sign-in the calls were counted under. While it is off, calls count nothing and each report time
+ * time only for the sign-in the calls were counted under. Every `reportIntervalMs` also tells the site the game engines
+ * that agents can use, if it does not have them. While `usageReports` is off, calls count nothing and each report time
  * drops the counts held.
  */
 function reportUsage(ctx: Context, settings: ApiSettings, config: Config, scrub: MessageScrub): void {
   // The client of the reports' current account sign-in; none while no sign-in service runs.
   let api: ReportsApi | undefined
   const reporting = (): boolean => config.usageReports.get()
+  const signIn = (): Promise<string | undefined> => api === undefined ? Promise.resolve(undefined) : api.signIn()
   const report = new ToolUsageReport({
-    signIn: () => api === undefined ? Promise.resolve(undefined) : api.signIn(),
+    signIn,
     send: (signIn, counts, signal): Promise<UsageOutcome> => api === undefined ? Promise.resolve('kept') : api.sendUsage(signIn, counts, signal),
     overflow: () => { ctx.logger.warn(`agent-feedback: the usage report counts at most ${MAX_REPORT_ENTRIES} tools; calls of other tools wait for the next report`) },
+  })
+  const engines = new EngineReport({
+    signIn,
+    usable: async signal => await ctx.get('gameEngines')?.usable(signal),
+    send: (signIn, ids, signal): Promise<UsageOutcome> => api === undefined ? Promise.resolve('kept') : api.sendEngines(signIn, ids, signal),
   })
   // Turned off, the report sends nothing, including what it counted before.
   const flush = (signal: AbortSignal): Promise<void> => reporting() ? report.flush(signal) : report.clear()
@@ -185,7 +199,10 @@ function reportUsage(ctx: Context, settings: ApiSettings, config: Config, scrub:
       // The calls counted from now on belong to the sign-in of this moment.
       void report.begin()
       const lifetime = new AbortController()
-      const timer = setInterval(() => { void flush(lifetime.signal) }, config.reportIntervalMs)
+      const timer = setInterval(() => {
+        void flush(lifetime.signal)
+        if (reporting()) void engines.flush(lifetime.signal)
+      }, config.reportIntervalMs)
       timer.unref()
       return async () => {
         clearInterval(timer)

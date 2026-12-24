@@ -1,7 +1,7 @@
 /**
  * The Host owner of the choice of game engines, with providers that stand in for the engine plugins: which engines
- * agents get tools for, when a chosen engine installs, which engine a project's game is made with, what the window
- * follows, and what its Remote refuses.
+ * agents get tools for and can use, when a chosen engine installs, which engine a project's game is made with, what the
+ * window follows, and what its Remote refuses.
  */
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -84,6 +84,39 @@ describe('the choice', () => {
     save('unreal', [['other'], ['engines']])
     expect(changes).toHaveBeenCalledOnce()
     expect(service.offers('unreal')).toBe(true)
+  })
+})
+
+describe('the engines that agents can use', () => {
+  it('are the ones they get tools for that are ready, and no other engine is looked at', async () => {
+    const { service, save } = await start()
+    const { signal } = new AbortController()
+    expect(await service.usable(signal)).toEqual([])
+    const unreal = provider('unreal', 'ready')
+    const godot = provider('godot', 'installing')
+    service.provide(unreal)
+    service.provide(godot)
+    expect(await service.usable(signal)).toEqual([])
+    godot.change('ready')
+    // The user has Unreal Engine for something else, and builds no games with it here.
+    expect(await service.usable(signal)).toEqual(['godot'])
+    expect(unreal.view).not.toHaveBeenCalled()
+    save('both')
+    expect(await service.usable(signal)).toEqual(['godot', 'unreal'])
+    godot.view.mockRejectedValueOnce(new Error('The disk cannot be read.'))
+    expect(await service.usable(signal)).toEqual(['unreal'])
+  })
+
+  it('are not told once the wait for them ends', async () => {
+    const { service } = await start()
+    const stop = new AbortController()
+    const godot = provider('godot', 'ready')
+    service.provide(godot)
+    godot.view.mockImplementationOnce(async () => {
+      stop.abort(new Error('The plugin stopped.'))
+      throw new Error('The look ended.')
+    })
+    await expect(service.usable(stop.signal)).rejects.toThrow('The plugin stopped.')
   })
 })
 
@@ -266,6 +299,47 @@ describe('the engine of a project', () => {
       errors: [{ message: 'WASD Engine builds no games with the game engine "unity".' }],
     })
     expect(await service.projectEngine(folder)).toBe('unreal')
+  })
+})
+
+describe('the engine that a game is made with', () => {
+  /** A project folder that holds these files, each empty; a path that ends in `/` is a folder. */
+  async function game(...paths: string[]): Promise<string> {
+    const folder = await project()
+    for (const path of paths) {
+      await mkdir(join(folder, path.endsWith('/') ? path : join(path, '..')), { recursive: true })
+      if (!path.endsWith('/')) await writeFile(join(folder, path), '')
+    }
+    return folder
+  }
+
+  it.each([
+    ['godot', ['project.godot', 'player.gd']],
+    ['unreal', ['Frogs.uproject', 'Content/']],
+    ['godot', ['game/client/app/project.godot']],
+    ['unreal', ['game/Frogs.uproject', 'game/samples/project.godot']],
+    ['godot', ['project.godot', 'Frogs.uproject']],
+    [undefined, ['index.html', 'src/main.ts', '._Frogs.uproject', 'project.godot/', 'one/two/three/four/project.godot']],
+    [undefined, ['node_modules/kit/project.godot', '.agents/worktrees/jump/project.godot', 'Saved/Backup/Frogs.uproject']],
+  ] as const)('is %s for one with the files %j', async (engine, paths) => {
+    const { service } = await start('both')
+    expect(await service.madeWith(await game(...paths), new AbortController().signal)).toBe(engine)
+  })
+
+  it('is the user\'s pick until the game has a project file, which tells more than the pick', async () => {
+    const { service } = await start('both')
+    const { signal } = new AbortController()
+    const folder = await game('README.md')
+    await service.pickForProject(folder, 'unreal')
+    expect(await service.madeWith(folder, signal)).toBe('unreal')
+    await writeFile(join(folder, 'project.godot'), '')
+    expect(await service.madeWith(folder, signal)).toBe('godot')
+  })
+
+  it('is none for a folder that is gone, and not told once the wait for it ends', async () => {
+    const { service } = await start('both')
+    expect(await service.madeWith(join(await project(), 'gone'), new AbortController().signal)).toBeUndefined()
+    await expect(service.madeWith(await game('project.godot'), AbortSignal.abort(new Error('The app closes.')))).rejects.toThrow('The app closes.')
   })
 })
 

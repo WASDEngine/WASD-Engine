@@ -21,6 +21,7 @@ import { stateChanges } from '@deepseek-ai/dsh-game-mcp/kit'
 import z from '@deepseek-ai/schemastery'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { readProjectEngine, writeProjectEngine } from './project-engine.ts'
+import { engineOfFiles } from './project-files.ts'
 import { engineSetup } from './setup.ts'
 import type { GameEngineId, GameEnginesView, GameEngineView } from './types.ts'
 
@@ -230,6 +231,18 @@ export default class GameEngines extends TypertRemoteService {
   }
 
   /**
+   * The engines that agents can use now. An engine that agents get no tools for is not looked at, so this never tells
+   * that the user has one installed for something else.
+   * @param signal - cancellation.
+   * @returns the engines whose tools agents get and that are `ready`, in display order.
+   */
+  async usable(signal: AbortSignal): Promise<GameEngineId[]> {
+    const offered = ENGINE_IDS.flatMap(id => this.offers(id) ? this.providers.get(id) ?? [] : [])
+    const views = await Promise.all(offered.map(async provider => await look(provider, signal)))
+    return views.filter(({ state }) => state === 'ready').map(({ id }) => id)
+  }
+
+  /**
    * Read the current choice before preparing a character.
    * @returns whether the owner allows Epic to prepare stock presets for Unreal.
    */
@@ -354,6 +367,17 @@ export default class GameEngines extends TypertRemoteService {
   async projectEngine(folder: string): Promise<GameEngineId | undefined> {
     const engine = await readProjectEngine(folder)
     return engine !== undefined && this.offers(engine) ? engine : undefined
+  }
+
+  /**
+   * The engine that a project's game is made with.
+   * @param folder - absolute project folder.
+   * @param signal - cancellation, which rejects with its reason.
+   * @returns the engine whose project file lies nearest in the folder, at most three folders down; for a game without
+   *   one, {@link projectEngine}.
+   */
+  async madeWith(folder: string, signal: AbortSignal): Promise<GameEngineId | undefined> {
+    return await engineOfFiles(folder, signal) ?? await this.projectEngine(folder)
   }
 
   /**

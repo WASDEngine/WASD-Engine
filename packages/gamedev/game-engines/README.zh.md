@@ -129,6 +129,16 @@ Unreal 插件报告 `metaHumanCoreData` 时，引擎卡片和设置会显示后�
 
 插件在启动时以及每次 `game-engines/changed` 事件时，通过 `ctx.gameEngines.offers(id)` 查询 agent 是否获得该引擎的工具。`ctx.gameEngines.chosen()` 返回用户选择的引擎，做出选择之前返回 `undefined`。`ctx.gameEngines.projectEngine(folder)` 给出用户为项目选中的引擎，没有时为 `undefined`。
 
+<a id="ask-which-engines-are-in-use"></a>
+### 查询正在使用的引擎
+
+两个方法供向已登录账号说明其游戏的插件使用：
+
+| 方法 | 返回 |
+|---|---|
+| `usable(signal)` | agent 现在可以使用的引擎，即它们获得其工具且状态为 `ready` 的引擎。它不查看其他引擎，因此绝不会说出用户为其他用途安装了某个引擎。[用量报告](../agent-feedback/README.zh.md#the-usage-report)列出这些引擎 |
+| `madeWith(folder, signal)` | 项目文件夹中位置最近的项目文件所属的引擎，最多向下查找三层文件夹：`project.godot` 对应 Godot，两者同样近时也是 Godot；`.uproject` 文件对应 Unreal Engine。游戏没有项目文件时为用户选中的引擎，两者都没有时为 `undefined`。[项目历史](../project-history/README.zh.md#backups-and-other-computers)把它告诉备份该项目的账号 |
+
 ### Remote
 
 | Remote | 行为 |
@@ -158,6 +168,7 @@ Unreal 插件报告 `metaHumanCoreData` 时，引擎卡片和设置会显示后�
 |---|---|
 | [`src/index.ts`](src/index.ts) | 选择、已注册的引擎、所选引擎的安装，以及各个 Remote |
 | [`src/project-engine.ts`](src/project-engine.ts) | 项目的 `.wasdengine` 文件夹中对其引擎的记录 |
+| [`src/project-files.ts`](src/project-files.ts) | 项目的文件所属的引擎 |
 | [`src/setup.ts`](src/setup.ts) | 作为应用安装流程中一个工具的引擎 |
 | [`src/types.ts`](src/types.ts) | 选择、引擎状态、安装进度与许可条款的传输类型 |
 | [`src/client/mount.ts`](src/client/mount.ts) | 挂载 Remote、注册引导步骤、设置行与对话框的卡片，以及为从未询问过的引导选择 Godot |
