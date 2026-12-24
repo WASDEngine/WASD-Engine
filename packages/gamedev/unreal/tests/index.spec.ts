@@ -234,8 +234,8 @@ describe('a Windows PC', () => {
 })
 
 describe('Epic\'s license', () => {
-  it('has none to accept on a Windows PC, which uses the Unreal Engine that the user installed', async () => {
-    const made = await studio({}, { system: 'windows' })
+  it.each(['mac', 'windows'] as const)('cannot accept the managed license with an explicit %s engine path', async (system) => {
+    const made = await studio({}, { system })
     await expect(made.ctx.gameEngines.acceptTerms('unreal', EPIC_TERMS.version, going)).rejects.toThrow('WASD Engine has no build of Unreal Engine of its own for this computer.')
   })
 })

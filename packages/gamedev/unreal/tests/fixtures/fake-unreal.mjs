@@ -213,6 +213,26 @@ switch (program) {
           write(join(staged, 'Mac', 'Manifest_UFSFiles_Mac.txt'), '')
           return write(join(staged, 'Mac', `Game-Mac-${option('clientconfig')}.app`, 'Contents', 'game'), option('clientconfig'))
         }
+        if (!args.includes('-build')) {
+          // A managed Windows cook uses an existing receipt and bootstrap program, without compiling a target.
+          const root = process.env.uebp_LOCAL_ROOT
+          const project = option('project')
+          const name = basename(project, '.uproject')
+          readFileSync(project)
+          const executable = option('clientconfig') === 'Shipping' ? 'UnrealGame-Win64-Shipping' : 'UnrealGame'
+          const binaries = 'Engine/Binaries/Win64'
+          const redist = 'Engine/Extras/Redist/en-us'
+          const stage = (source, destination = source) => {
+            const path = join(root, source)
+            if (existsSync(path)) write(join(staged, 'Windows', destination), readFileSync(path))
+          }
+          readFileSync(join(root, binaries, `${executable}.target`))
+          stage(`${binaries}/${executable}.exe`)
+          stage(`${binaries}/BootstrapPackagedGame-Win64-Shipping.exe`, `${name}.exe`)
+          stage(`${redist}/vc_redist.x64.exe`)
+          stage(`${redist}/vc_redist.arm64.exe`)
+          return write(join(staged, 'Windows', name, 'Content', 'Paks', 'game.pak'), option('clientconfig'))
+        }
         write(join(staged, 'Windows', 'Engine', 'Extras', 'Redist', 'en-us', 'vc_redist.x64.exe'), '')
         write(join(staged, 'Windows', 'Game', 'Content', 'Paks', 'game.pak'), '')
         write(join(staged, 'Windows', 'Game.exe'), option('clientconfig'))

@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Unreal Engine",
-    "description": "与智能体一起制作、编辑、运行和测试 Unreal Engine 5.9 游戏。使用你从 Epic Games 安装的 Unreal Engine，需要装有 Xcode 的 Mac 或装有 Visual Studio 的 Windows 电脑。"
+    "description": "与智能体一起制作、编辑、运行和测试 Unreal Engine 5.9 游戏。在搭载 Apple 芯片的 Mac 和 Windows x64 电脑上，WASD Engine 会优先使用包含 MetaHuman Creator 的自有构建版本（若可用）。"
   }
 }

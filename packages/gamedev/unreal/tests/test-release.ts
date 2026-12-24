@@ -2,7 +2,7 @@
 import { createHash } from 'node:crypto'
 import { readFile, rename } from 'node:fs/promises'
 import type { DownloadHost } from '@deepseek-ai/dsh-game-mcp/kit'
-import { CREATOR_DIGEST, CREATOR_FILES, CREATOR_PLUGINS } from './creator-files.ts'
+import { CREATOR_DIGEST, CREATOR_FILES, CREATOR_PLUGINS, WINDOWS_CREATOR_FILES } from './creator-files.ts'
 import { writeFiles } from './scratch.ts'
 
 export const VERSION = '5.9.0-wasd.2'
@@ -54,6 +54,7 @@ export function plugin(source: string): string {
  * @returns the files that a manifest lists, by URL, and the manifest.
  */
 export function published(options: {
+  readonly windows?: boolean
   readonly source?: string
   readonly runtime?: object
   readonly creatorFiles?: Readonly<Record<string, string>>
@@ -63,9 +64,33 @@ export function published(options: {
   const parts = archives(runtime, creatorFiles)
   const files = new Map(parts.map((part, index) => [`https://example.test/unreal/part-${index + 1}.tar.xz`, part]))
   files.set(`https://example.test/unreal/plugin-${source}.tar.xz`, plugin(source))
+  const windows = options.windows ? [
+    archive({
+      'runtime.json': JSON.stringify({ ...RUNTIME, platform: 'win32', arch: 'x64' }),
+      'Engine/Binaries/Win64/UnrealEditor-Cmd.exe': 'editor',
+      'Engine/Binaries/Win64/UnrealGame.exe': 'game',
+      'Engine/Binaries/Win64/UnrealGame-Win64-Shipping.exe': 'shipping',
+    }),
+    archive(WINDOWS_CREATOR_FILES),
+  ] : []
+  const dlls = archive({
+    'WasdEngine.uplugin': `{"source": "${source}"}`,
+    'Binaries/Win64/UnrealEditor-WasdEngine.dll': 'plugin',
+    'Binaries/Win64/UnrealEditor-WasdEngineStart.dll': 'start',
+  })
+  const windowsPlugin = `https://example.test/unreal/win-plugin-${source}.tar.gz`
+  const winParts = windows.map((text, index) => listed(`https://example.test/unreal/win-${index + 1}.tar.gz`, text))
+  for (const [index, part] of winParts.entries()) files.set(part.url, windows[index]!)
+  if (options.windows) files.set(windowsPlugin, dlls)
   const manifest = {
     format: 1, version: VERSION, unreal: '5.9.0',
     artifacts: {
+      ...options.windows ? {
+        'win32-x64': {
+          build: RUNTIME.build, files: 4 + Object.keys(WINDOWS_CREATOR_FILES).length, bytes: 4000, creatorDataSha256: CREATOR_DIGEST,
+          parts: winParts, plugin: { source, ...listed(windowsPlugin, dlls) },
+        },
+      } : {},
       'darwin-arm64': {
         build: '61469031', files: 4 + Object.keys(creatorFiles).length, bytes: 4000, creatorDataSha256: CREATOR_DIGEST,
         parts: [...files].filter(([url]) => url.includes('/part-')).map(([url, text]) => listed(url, text)),

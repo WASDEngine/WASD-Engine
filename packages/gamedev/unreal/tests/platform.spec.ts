@@ -31,7 +31,7 @@ describe('unrealPlatform', () => {
   })
 
   it('knows Unreal on a Windows PC, in the folders that Windows names', () => {
-    const env = windowsFolders('/pc')
+    const env: Record<string, string> = { ...windowsFolders('/pc'), SystemRoot: 'D:\\Windows' }
     expect(unrealPlatform({ platform: 'win32', arch: 'x64', cpu: 'AMD Ryzen 9', release: '10.0.26100', home: '/pc/home', env })).toMatchObject({
       name: 'Win64',
       editor: 'UnrealEditor-Cmd.exe',
@@ -41,11 +41,12 @@ describe('unrealPlatform', () => {
       launcherList: join(env.ProgramData!, LIST),
       installFolder: join('/pc/Program Files', 'Epic Games'),
       developerTools: { need: 'visualStudio' },
-      ownBuild: undefined,
+      ownBuild: { key: 'win32-x64', tar: 'D:\\Windows\\System32\\tar.exe' },
     })
     // A process started with a bare environment finds the folders where Windows puts them.
     expect(unrealPlatform({ platform: 'win32', arch: 'x64', cpu: '', release: '10.0.26100', home: '/pc/home', env: {} })).toMatchObject({
       launcherLogs: [join('/pc/home', 'AppData', 'Local', LOG), join('/pc/home', 'AppData', 'Local', `${LOG}.prev`)],
+      ownBuild: { key: 'win32-x64', tar: 'C:\\Windows\\System32\\tar.exe' },
       launcherList: join('C:\\ProgramData', LIST),
       installFolder: join('C:\\Program Files', 'Epic Games'),
     })

@@ -247,7 +247,7 @@ def create_human(spec):
         if (content / folder[6:]).exists() or any(p.get_name().casefold().startswith(prefix) for p in dirty):
             return {"ok": False, "reason": f"{folder} already exists. Choose a new name.", "fallback": False}
         if not hasattr(unreal, "MetaHumanCharacterEditorSubsystem"):
-            raise _Unavailable("Enable the MetaHuman Creator plugin in Unreal.")
+            raise _Unavailable("MetaHuman Creator is unavailable in this Unreal session.")
         flags = unreal.SystemLibrary.get_command_line().lower().split()
         if not {"-agentmode", "-unattended", "-nometahumanaccountportalloginfallback", "-nop4"}.issubset(flags):
             raise _Unavailable("Restart Unreal in WASD Engine to use unattended MetaHuman sign-in.")

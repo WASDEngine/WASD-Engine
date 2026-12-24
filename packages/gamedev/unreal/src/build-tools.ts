@@ -71,7 +71,7 @@ export async function runBuildTool(commands: CommandHost, engine: UnrealEngine, 
       // that cooks a game, then show no window and no dialog either.
       UE_AGENT_MODE: '1',
       UE_AGENT_MODE_PARENT: String(process.pid),
-      ...engine.platform.developerTools.env,
+      ...engine.own === undefined ? engine.platform.developerTools.env : {},
       ...logs === undefined ? {} : { uebp_LogFolder: logs, uebp_FinalLogFolder: logs },
       ...env,
     },
@@ -87,6 +87,8 @@ export async function runBuildTool(commands: CommandHost, engine: UnrealEngine, 
  * @returns the lines.
  */
 export function buildToolFailure(engine: UnrealEngine, result: CommandResult): string {
+  // The managed build runs without any external compiler. A Visual Studio or Xcode repair cannot fix its files.
+  if (engine.own !== undefined) return buildFailure(result)
   const help = engine.platform.developerTools.help(`${result.stdout}\n${result.stderr}`)
   return [buildFailure(result), ...help === undefined ? [] : [help]].join('\n')
 }

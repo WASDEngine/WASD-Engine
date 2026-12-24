@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Stage, package, install, and verify WASD Engine's Unreal runtime.
 
-build.sh runs these commands; BUILD.md describes the runtime's layout, runtime.json, and its manifests, and
+build.sh and build_windows.py run these commands. BUILD.md describes the runtime's layout, runtime.json, and its manifests, and
 selection.py which files of Unreal Engine the runtime takes. The script needs only the standard library of Python 3.8
-or newer; stage also runs install_name_tool, strip, and codesign. Every failure prints one "runtime.py: error:" line on
+or newer. Staging for the Mac also runs install_name_tool, strip, and codesign. Every failure prints one "runtime.py: error:" line on
 stderr and exits with status 1. What it shares with the other tools' runtime scripts is in ../runtime_archive.py.
 """
 
@@ -11,7 +11,9 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import contextlib
 import functools
+import gzip
 import hashlib
 import json
 import os
@@ -33,13 +35,12 @@ from typing import Any, Dict, List, Optional, Tuple
 sys.path[:0] = [os.path.dirname(os.path.dirname(os.path.abspath(__file__))), os.path.dirname(os.path.abspath(__file__))]
 
 import selection  # noqa: E402
+import windows_runtime as windows  # noqa: E402
 from runtime_archive import (  # noqa: E402
-    ARCHES,
     ARTIFACT_FIELDS,
     ARTIFACT_KEY_PATTERN,
     COPY_CHUNK_BYTES,
     FORMAT,
-    PLATFORMS,
     REPOSITORY_PATTERN,
     RUNTIME_FILE,
     SHA256_PATTERN,
@@ -57,6 +58,8 @@ from runtime_archive import (  # noqa: E402
     write_text_atomic,
 )
 
+MAC = "darwin-arm64"
+TARGETS = (MAC, windows.KEY)
 RUNTIME_FIELDS = ("format", "version", "unreal", "build", "platform", "arch", "plugins", "runtimePlugins", "gamePlugins", "shaderPlugins")
 PLUGIN_LISTS = ("plugins", "runtimePlugins", "gamePlugins", "shaderPlugins")
 MANIFEST_FIELDS = ("format", "version", "unreal", "artifacts")
@@ -265,14 +268,15 @@ def install_game_app(game: str, stage: str) -> None:
     write_text_atomic(plist, plistlib.dumps({**info, **APP_NAMES}, fmt=plistlib.FMT_XML).decode("utf-8"))
 
 
-def install_own_files(stage: str, unreal: str) -> None:
+def install_own_files(stage: str, unreal: str, target: str = MAC) -> None:
     """Add what this folder holds for the runtime: the answers about Xcode, and the license with its notice.
 
     @param stage: the runtime's folder.
     @param unreal: the version of Unreal Engine.
     """
     here = os.path.dirname(os.path.abspath(__file__))
-    for name, version in STAND_INS.items():
+    stand_ins = STAND_INS if target == MAC else {}
+    for name, version in stand_ins.items():
         contents = os.path.join(stage, STAND_IN, f"{name}.app", "Contents")
         for program in ("xcrun", "xcodebuild"):
             copy_file(os.path.join(here, "xcode-stand-in", program), os.path.join(contents, "Developer", "usr", "bin", program))
@@ -299,7 +303,7 @@ def shader_plugins(root: str, plugins: List[selection.Plugin]) -> List[str]:
         source = os.path.join(root, plugin.folder, "Source")
         modules = [module["Name"] for module in plugin.descriptor.get("Modules", []) if module["Type"] in GAME_MODULES]
         paths = (os.path.join(directory, name) for directory, _, names in os.walk(source)
-                 if any(f"/{module}/" in directory + "/" for module in modules) for name in names if name.endswith(SOURCE_SUFFIXES))
+                 if any(f"/{module}/" in directory.replace(os.sep, "/") + "/" for module in modules) for name in names if name.endswith(SOURCE_SUFFIXES))
         if any(SHADER_MACRO.search(open(path, encoding="utf-8", errors="replace").read()) for path in paths):
             found.append(plugin.name)
     return sorted(found)
@@ -377,14 +381,15 @@ def command_source(args: argparse.Namespace) -> None:
     print(plugin_source(args.plugin))
 
 
-def creator_inventory(root: str) -> str:
+def creator_inventory(root: str, target: str = MAC) -> str:
     """Check Creator's files and identify the Core Data tree without reading gigabytes of content.
 
     @param root: an Epic installation, a stage or an unpacked runtime.
     @returns: SHA-256 over sorted UTF-8 path, NUL, decimal byte count and newline for each file under Optional.
     @raises RuntimeToolError: when Creator, its cloud library or a required content group is missing or empty.
     """
-    for name in CREATOR_FILES:
+    required = (CREATOR_FILES[0], *windows.CREATOR_LIBRARIES) if target == windows.KEY else CREATOR_FILES
+    for name in required:
         path = Path(root, name)
         if not path.is_file() or not path.stat().st_size:
             raise RuntimeToolError(f"MetaHuman Creator requires {path}")
@@ -394,7 +399,7 @@ def creator_inventory(root: str) -> str:
             raise RuntimeToolError(f"Install MetaHuman Creator Core Data in Epic Games Launcher. Missing {data}/{pattern}")
     digest = hashlib.sha256()
     for name in sorted(selection.files_below(str(data), ".")):
-        if selection.matches("/" + name, selection.UNUSED_FILES):
+        if selection.matches("/" + name, selection.WIN_UNUSED if target == windows.KEY else selection.UNUSED_FILES):
             continue
         path = data / name
         size = path.stat().st_size
@@ -421,44 +426,75 @@ def command_stage(args: argparse.Namespace) -> None:
     unreal, build = engine_version(root)
     if os.path.exists(stage):
         raise RuntimeToolError(f"{stage} exists; stage makes the folder")
-    creator = creator_inventory(root)
+    on_windows = args.target == windows.KEY
+    platform = "Win64" if on_windows else "Mac"
+    suffixes = windows.SUFFIXES if on_windows else SUFFIXES
+    creator = creator_inventory(root, args.target)
+    if on_windows:
+        windows.crt_directory(args.crt)
     plugins = selection.find_plugins(root)
     game = selection.read_unreal_json(os.path.join(args.game, f"{GAME}.uproject"))
     users = [selection.read_unreal_json(args.plugin), *selection.template_projects(root)]
-    needed = {name for user in users for name, on, optional in selection.references(user) if on and not optional}
-    chosen = selection.choose_plugins(plugins, game, needed)
+    needed = {name for user in users for name, on, optional in selection.references(user, platform) if on and not optional}
+    chosen = selection.choose_plugins(plugins, game, needed, platform)
     names = {plugin.name for plugin in chosen}
     missing = sorted(needed - names)
     if missing:
         raise RuntimeToolError(f"the engine has no plugin {', '.join(missing)}, which WASD Engine's plugin or a template needs")
-    binaries = os.path.join(args.game, "Binaries", "Mac")
+    binaries = os.path.join(args.game, "Binaries", platform)
     compiled = selection.read_unreal_json(os.path.join(binaries, f"{GAME}.target"))["BuildPlugins"]
     require_creator_plugins(compiled, f"{GAME}.target")
-    shipping = f"{GAME}{SUFFIXES['Shipping']}.target"
-    require_creator_plugins(selection.read_unreal_json(os.path.join(binaries, shipping))["BuildPlugins"], shipping)
+    shipping = f"{GAME}{suffixes['Shipping']}.target"
+    shipped = selection.read_unreal_json(os.path.join(binaries, shipping))["BuildPlugins"]
+    require_creator_plugins(shipped, shipping)
+    if on_windows and set(compiled) != set(shipped):
+        # A Blueprint can be packaged in either configuration. Only advertise plugins present in both.
+        compiled = sorted(set(compiled).intersection(shipped))
     left_out = sorted(set(compiled) - names)
     if left_out:
         raise RuntimeToolError(f"the game program holds {', '.join(left_out)}, which the runtime leaves out; turn them off in {GAME}.uproject")
 
-    files = [path for path in selection.select_files(root, plugins, chosen) if not is_foreign_program(os.path.join(root, path))]
+    files = [path for path in selection.select_files(root, plugins, chosen, platform)
+             if on_windows or not is_foreign_program(os.path.join(root, path))]
     log(f"copying {len(files)} files with {len(chosen)} plugins of Unreal Engine {unreal}")
+
+    def copy(path: str) -> None:
+        source, dest = os.path.join(root, path), os.path.join(stage, path)
+        if on_windows:
+            os.makedirs(os.path.dirname(dest), exist_ok=True)
+            shutil.copyfile(source, dest)
+        else:
+            copy_file(source, dest)
+
     with concurrent.futures.ThreadPoolExecutor() as pool:
-        list(pool.map(lambda path: copy_file(os.path.join(root, path), os.path.join(stage, path)), files))
-    if creator_inventory(stage) != creator:
+        list(pool.map(copy, files))
+    if creator_inventory(stage, args.target) != creator:
         raise RuntimeToolError("the staged MetaHuman Creator Core Data differs from the installed engine")
     for program in selection.PROGRAMS:
-        receipt = os.path.join(stage, selection.BINARIES, f"{program}.target")
-        write_unreal_json(receipt, trim_receipt(selection.read_unreal_json(receipt), stage))
-    for configuration in SUFFIXES:
-        install_game_program(args.game, stage, configuration)
-    install_game_app(args.game, stage)
-    install_own_files(stage, unreal)
+        receipt = os.path.join(stage, "Engine", "Binaries", platform, f"{program}.target")
+        receipt_data = trim_receipt(selection.read_unreal_json(receipt), stage)
+        if on_windows and program == "UnrealEditor":
+            receipt_data.update(Launch=windows.EDITOR, LaunchCmd=windows.EDITOR)
+        write_unreal_json(receipt, receipt_data)
+    if on_windows:
+        for configuration, suffix in suffixes.items():
+            receipt_data = windows.install_game(args.game, root, stage, configuration)
+            write_unreal_json(os.path.join(stage, selection.WIN_BINARIES, f"{EPIC_GAME}{suffix}.target"), receipt_data)
+        windows.install_crt(args.crt, stage)
+        windows.check_stage(stage)
+    else:
+        for configuration in SUFFIXES:
+            install_game_program(args.game, stage, configuration)
+        install_game_app(args.game, stage)
+    install_own_files(stage, unreal, args.target)
+    system, arch = args.target.split("-")
     runtime_plugins = [plugin.name for plugin in chosen if any(module["Type"] in GAME_MODULES for module in plugin.descriptor.get("Modules", []))]
-    write_text_atomic(os.path.join(stage, RUNTIME_FILE), json_text({
-        "format": FORMAT, "version": args.version, "unreal": unreal, "build": build, "platform": "darwin", "arch": "arm64",
+    record = {
+        "format": FORMAT, "version": args.version, "unreal": unreal, "build": build, "platform": system, "arch": arch,
         "plugins": sorted(names), "runtimePlugins": sorted(runtime_plugins), "gamePlugins": sorted(compiled),
         "shaderPlugins": shader_plugins(root, [plugins[name] for name in compiled]),
-    }))
+    }
+    write_text_atomic(os.path.join(stage, RUNTIME_FILE), json_text(parse_runtime(record, RUNTIME_FILE)))
 
 
 def parse_runtime(value: Any, where: str) -> Record:
@@ -477,7 +513,7 @@ def parse_runtime(value: Any, where: str) -> Record:
     check_version(require_string(record, "version", where))
     require_string(record, "unreal", where, UNREAL_PATTERN)
     require_string(record, "build", where, BUILD_PATTERN)
-    if record["platform"] not in PLATFORMS or record["arch"] not in ARCHES:
+    if f"{record['platform']}-{record['arch']}" not in TARGETS:
         raise RuntimeToolError(f"{where}: platform {record['platform']!r} and arch {record['arch']!r} are not supported")
     for field in PLUGIN_LISTS:
         if not isinstance(record[field], list) or not all(isinstance(name, str) and name for name in record[field]):
@@ -564,7 +600,7 @@ def is_runtime_path(path: str) -> bool:
     @param path: candidate path.
     @returns: whether it can.
     """
-    return "\\" not in path and "\0" not in path and all(part not in ("", ".", "..") for part in path.split("/"))
+    return not any(char in path for char in "\\\0:") and all(part not in ("", ".", "..") for part in path.split("/"))
 
 
 def stage_entries(stage: str) -> List[Tuple[str, int, int]]:
@@ -605,7 +641,7 @@ def split_parts(entries: List[Tuple[str, int, int]], part_bytes: int) -> List[Li
 
 
 def write_part(path: str, directory: str, mtime: int, entries: List[Tuple[str, int, int]]) -> Record:
-    """Write one xz-compressed archive of files at their relative paths.
+    """Write one archive of files at their relative paths. Windows uses gzip with the system tar and Mac uses xz.
 
     @param path: archive path.
     @param directory: the folder that holds the files.
@@ -613,7 +649,13 @@ def write_part(path: str, directory: str, mtime: int, entries: List[Tuple[str, i
     @param entries: the files.
     @returns: the archive's size and SHA-256.
     """
-    with tarfile.open(path, mode="w:xz", format=tarfile.GNU_FORMAT, preset=6) as archive:
+    with contextlib.ExitStack() as stack:
+        if path.endswith(".tar.gz"):
+            output = stack.enter_context(open(path, "wb"))
+            compressed = stack.enter_context(gzip.GzipFile(filename="", mode="wb", fileobj=output, mtime=mtime, compresslevel=6))
+            archive = stack.enter_context(tarfile.open(fileobj=compressed, mode="w", format=tarfile.GNU_FORMAT))
+        else:
+            archive = stack.enter_context(tarfile.open(path, mode="w:xz", format=tarfile.GNU_FORMAT, preset=6))
         for name, mode, size in entries:
             entry = tarfile.TarInfo(name)
             entry.size, entry.mode, entry.mtime = size, mode, mtime
@@ -679,17 +721,21 @@ def command_package(args: argparse.Namespace) -> None:
     if SOURCE_PATTERN.match(args.source) is None:
         raise RuntimeToolError(f"invalid --source {args.source!r}: pass the 16 digits that name the plugin's source")
     record = parse_runtime(read_json(os.path.join(args.stage, RUNTIME_FILE)), RUNTIME_FILE)
-    creator = creator_inventory(args.stage)
     key = f"{record['platform']}-{record['arch']}"
+    creator = creator_inventory(args.stage, key)
+    if key == windows.KEY:
+        windows.check_stage(args.stage)
+        windows.check_plugin(args.plugin)
+    extension = "tar.gz" if key == windows.KEY else "tar.xz"
     base = f"https://github.com/{args.repository}/releases/download/unreal-{record['version']}/"
     mtime = archive_mtime()
-    plugin_name = f"unreal-{record['version']}-{key}-plugin-{args.source}.tar.xz"
+    plugin_name = f"unreal-{record['version']}-{key}-plugin-{args.source}.{extension}"
     plugin_job = (os.path.join(args.out, plugin_name), args.plugin, mtime, stage_entries(args.plugin))
     os.makedirs(args.out, exist_ok=True)
     if args.parts_from is None:
         entries = stage_entries(args.stage)
         parts = split_parts(entries, args.part_bytes)
-        names = [f"unreal-{record['version']}-{key}.{index + 1}.tar.xz" for index in range(len(parts))]
+        names = [f"unreal-{record['version']}-{key}.{index + 1}.{extension}" for index in range(len(parts))]
         log(f"packing {len(entries)} files into {len(parts)} archives")
         *written, plugin = write_parts([*((os.path.join(args.out, name), args.stage, mtime, part) for name, part in zip(names, parts)), plugin_job])
         runtime = {
@@ -730,7 +776,7 @@ def unpack_part(path: str, directory: str) -> int:
     @raises RuntimeToolError: on another kind of entry, a path outside the runtime, or a repeated one.
     """
     count = 0
-    with tarfile.open(path, mode="r:xz") as archive:
+    with tarfile.open(path, mode="r:gz" if path.endswith(".tar.gz") else "r:xz") as archive:
         for entry in archive:
             target = os.path.join(directory, *entry.name.split("/"))
             if not entry.isfile() or not is_runtime_path(entry.name) or os.path.lexists(target):
@@ -759,7 +805,10 @@ def check_files(manifest: Record, key: str, folder: str) -> List[str]:
     artifact = manifest["artifacts"][key]
     paths = []
     for entry in [*artifact["parts"], artifact["plugin"]]:
-        path = os.path.join(folder, entry["url"].rsplit("/", 1)[1])
+        name = entry["url"].rsplit("/", 1)[1]
+        if not is_runtime_path(name):
+            raise RuntimeToolError(f"invalid archive name {name!r}")
+        path = os.path.join(folder, name)
         if not os.path.isfile(path) or os.path.getsize(path) != entry["bytes"] or sha256_file(path) != entry["sha256"]:
             raise RuntimeToolError(f"{path} is missing or does not match the size and SHA-256 that the manifest lists")
         paths.append(path)
@@ -817,9 +866,16 @@ def command_install(args: argparse.Namespace) -> None:
         record = parse_runtime(read_json(os.path.join(staging, RUNTIME_FILE)), RUNTIME_FILE)
         if record["version"] != manifest["version"]:
             raise RuntimeToolError(f"the archives hold runtime {record['version']}, not {manifest['version']}")
-        if creator_inventory(staging) != manifest["artifacts"][args.target].get("creatorDataSha256"):
+        artifact = manifest["artifacts"][args.target]
+        if f"{record['platform']}-{record['arch']}" != args.target or record["build"] != artifact["build"] or record["unreal"] != manifest["unreal"]:
+            raise RuntimeToolError("the unpacked Unreal build differs from the target in the manifest")
+        if creator_inventory(staging, args.target) != artifact.get("creatorDataSha256"):
             raise RuntimeToolError("the unpacked MetaHuman Creator Core Data differs from the manifest")
-        unpack_part(plugin, os.path.join(staging, PLUGIN_FOLDER + manifest["artifacts"][args.target]["plugin"]["source"]))
+        plugin_root = os.path.join(staging, PLUGIN_FOLDER + artifact["plugin"]["source"])
+        unpack_part(plugin, plugin_root)
+        if args.target == windows.KEY:
+            windows.check_stage(staging)
+            windows.check_plugin(plugin_root)
         os.chmod(staging, 0o755)
         target = os.path.join(args.root, args.target)
         replace_directory(staging, target)
@@ -838,10 +894,55 @@ def command_verify(args: argparse.Namespace) -> None:
     folder = os.path.dirname(os.path.abspath(args.manifest))
     listed = {os.path.basename(path) for key in manifest["artifacts"] for path in check_files(manifest, key, folder)}
     # The plugins of other sources, which their own manifests list, may lie beside the archives.
-    unlisted = sorted(name for name in os.listdir(folder) if name.startswith("unreal-") and name.endswith(".tar.xz") and "-plugin-" not in name and name not in listed)
+    unlisted = sorted(name for name in os.listdir(folder) if name.startswith("unreal-") and name.endswith((".tar.xz", ".tar.gz")) and "-plugin-" not in name and name not in listed)
     if unlisted:
         raise RuntimeToolError(f"{folder} holds archives that the manifest does not list: {', '.join(unlisted)}")
     log(f"{args.manifest}: {len(listed)} archives match")
+
+
+def command_merge(args: argparse.Namespace) -> None:
+    """Verify matching per-platform releases and copy them into one new folder for a shared manifest pin."""
+    out = Path(args.out)
+    if out.exists():
+        raise RuntimeToolError(f"{out} exists. Use a new directory for the combined release.")
+    artifacts: Dict[str, Record] = {}
+    files: Dict[str, Path] = {}
+    version = unreal = source = repository = None
+    for path in args.manifest:
+        manifest = parse_manifest(read_json(path), path)
+        for key, artifact in manifest["artifacts"].items():
+            if key not in TARGETS or key in artifacts:
+                raise RuntimeToolError(f"{path} repeats or does not support {key}")
+            if "creatorDataSha256" not in artifact:
+                raise RuntimeToolError(f"{path} lacks the Creator inventory for {key}")
+            if not artifacts:
+                version, unreal, source = manifest["version"], manifest["unreal"], artifact["plugin"]["source"]
+                repository = artifact["plugin"]["url"].rsplit("/", 1)[0]
+            if (manifest["version"], manifest["unreal"], artifact["plugin"]["source"]) != (version, unreal, source):
+                raise RuntimeToolError("merge requires the same version, Unreal release and plugin source for every platform")
+            artifacts[key] = artifact
+            for part in (*artifact["parts"], artifact["plugin"]):
+                base, name = part["url"].rsplit("/", 1)
+                if base != repository or name in files or not name.startswith(f"unreal-{version}-{key}") or not is_runtime_path(name):
+                    raise RuntimeToolError(f"{path} has an invalid or duplicate archive name or a different release location")
+                files[name] = Path(path).parent / name
+    if set(artifacts) != set(TARGETS) or source is None:
+        raise RuntimeToolError("merge requires both darwin-arm64 and win32-x64")
+    combined = {"format": FORMAT, "version": version, "unreal": unreal, "artifacts": {key: artifacts[key] for key in TARGETS}}
+    out.parent.mkdir(parents=True, exist_ok=True)
+    name = manifest_name(source)
+    with tempfile.TemporaryDirectory(prefix=".merge-", dir=out.parent) as work:
+        staging = Path(work, "release")
+        staging.mkdir()
+        for filename, original in files.items():
+            shutil.copyfile(original, staging / filename)
+        write_text_atomic(str(staging / name), json_text(combined))
+        builds = ", ".join(f"{key} {artifacts[key]['build']}" for key in TARGETS)
+        notes = release_notes({**combined, "build": builds})
+        write_text_atomic(str(staging / "RELEASE-NOTES.md"), notes)
+        command_verify(argparse.Namespace(manifest=str(staging / name)))
+        staging.rename(out)
+    log(f"{out / name}: SHA-256 {sha256_file(str(out / name))}")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -859,7 +960,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     creator = commands.add_parser("check-creator", help="check for MetaHuman Creator and Core Data before compiling")
     creator.add_argument("--engine", required=True, help="the installed engine, the folder that holds Engine")
-    creator.set_defaults(run=lambda args: creator_inventory(args.engine))
+    creator.add_argument("--target", choices=TARGETS, default=MAC)
+    creator.set_defaults(run=lambda args: creator_inventory(args.engine, args.target))
 
     stage = commands.add_parser("stage", help="copy the runtime's files out of an installed Unreal Engine")
     stage.add_argument("--engine", required=True, help="the installed engine, the folder that holds Engine")
@@ -867,6 +969,8 @@ def build_parser() -> argparse.ArgumentParser:
     stage.add_argument("--plugin", required=True, help="WASD Engine's WasdEngine.uplugin")
     stage.add_argument("--stage", required=True, help="the folder to make")
     stage.add_argument("--version", required=True, help="the runtime's version")
+    stage.add_argument("--target", choices=TARGETS, default=MAC)
+    stage.add_argument("--crt", default="", help="x64 Microsoft.VC14*.CRT folder for Windows, defaults to VCToolsRedistDir/x64/Microsoft.VC14*.CRT")
     stage.set_defaults(run=command_stage)
 
     package = commands.add_parser("package", help="pack a staged runtime and the compiled plugin")
@@ -881,9 +985,14 @@ def build_parser() -> argparse.ArgumentParser:
 
     install = commands.add_parser("install", help="install packed archives for a source checkout")
     install.add_argument("--manifest", required=True, help="manifest-<source>.json beside the archives")
-    install.add_argument("--target", required=True, help="the platform, such as darwin-arm64")
+    install.add_argument("--target", required=True, choices=TARGETS)
     install.add_argument("--root", required=True, help="the folder that receives <platform>-<arch>/")
     install.set_defaults(run=command_install)
+
+    merge = commands.add_parser("merge", help="combine the checked Windows and Mac releases under one manifest")
+    merge.add_argument("--manifest", required=True, action="append", help="one manifest per platform, each beside its archives")
+    merge.add_argument("--out", required=True, help="a new release directory")
+    merge.set_defaults(run=command_merge)
 
     verify = commands.add_parser("verify", help="check archives against a manifest")
     verify.add_argument("--manifest", required=True, help="manifest-<source>.json beside the archives")

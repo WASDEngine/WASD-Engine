@@ -55,7 +55,7 @@ fork 的 patch 文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasde
 
 对于 agent 获得其工具的每个引擎，[应用的工具安装流程](../game-tool-setup/README.zh.md)会在引导和左侧边栏底部把它的安装与其他工具的安装一起显示，并重试失败的安装；出现错误的文件（视图带有 `wrongFile`）之后则不重试，只有用户点击**重试**和 Host 的下一次启动才会再次下载它。引擎在等待只有用户才能完成的事时，它不显示该引擎；在用户做出选择之前，则要等到 agent 的调用安装引擎时才显示。
 
-[Godot 插件](../godot/README.zh.md) 下载 Godot 运行时。在搭载 Apple 芯片的 Mac 上，即使已安装 Epic 的引擎，[Unreal 插件](../unreal/README.zh.md) 也会优先使用 WASD Engine 管理的构建版本。用户在 WASD Engine 中接受 Epic 的许可条款后，后台下载才会开始。若显式指定了引擎目录或没有可用的自有构建版本，插件会使用外部引擎。
+[Godot 插件](../godot/README.zh.md) 下载 Godot 运行时。在搭载 Apple 芯片的 Mac 和 Windows x64 电脑上，即使已安装 Epic 的引擎，[Unreal 插件](../unreal/README.zh.md) 也会优先使用 WASD Engine 管理的、包含 MetaHuman Creator 的构建版本。用户在 WASD Engine 中接受 Epic 的许可条款后，后台下载才会开始。若显式指定了引擎目录或没有可用的自有构建版本，插件会使用外部引擎。
 
 <a id="the-introductions-step"></a>
 ### 引导中的一步

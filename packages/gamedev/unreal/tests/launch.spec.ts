@@ -1,6 +1,6 @@
 import { rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import { describe, expect, it, vi } from 'vitest'
+import { assert, describe, expect, it, vi } from 'vitest'
 import type { OwnBuild } from '../src/engine.ts'
 import {
   checkPluginPath, checkProjectPath, editorArgv, gameLaunch, misreadCharacter, UNREAL_ENV, unrealEnv, windowCommand, type GameStart,
@@ -34,10 +34,25 @@ const OWN: OwnBuild = {
 const compiled = (): Promise<FilesOnDisk> => Promise.resolve({ states: new Map(), writtenAt: 0 })
 
 describe('the commands that start Unreal', () => {
+  it('runs the managed Windows game and editor headlessly without any Mac settings', () => {
+    const { engine, plugin } = READY('windows')
+    const { developerDirs: _mac, ...own } = OWN
+    const start = { ...START, ready: { engine: { ...engine, own }, plugin } }
+    const game = gameLaunch(start, compiled)
+    expect(game.env).toBe(UNREAL_ENV)
+    expect(unrealEnv(start.ready.engine, 'cook')).toBe(UNREAL_ENV)
+    for (const args of [game.argv(1, 't'), editorArgv(start, 1, 't')]) {
+      expect(args[0]).toBe(join(engine.root, 'Engine', 'Binaries', 'Win64', 'UnrealEditor-Cmd.exe'))
+      expect(args).toEqual(expect.arrayContaining(['-AgentMode', '-unattended', '-NoTraceServer', `-PLUGIN=${plugin}`]))
+      expect(args).not.toContain('-sm5')
+    }
+  })
+
   it('runs WASD Engine\'s own build with the answers about Xcode, and Metal source code where the Mac needs it', () => {
     const libraries = { ...READY('mac').engine, own: OWN }
     const platform = fakePlatform('mac', '/')
-    const source = { ...libraries, platform: { ...platform, ownBuild: { ...platform.ownBuild!, shaders: 'Source' as const } } }
+    assert(platform.ownBuild?.key === 'darwin-arm64')
+    const source = { ...libraries, platform: { ...platform, ownBuild: { ...platform.ownBuild, shaders: 'Source' as const } } }
     expect(unrealEnv(READY('mac').engine, 'run')).toBe(UNREAL_ENV)
     expect(unrealEnv(libraries, 'run')).toEqual({ ...UNREAL_ENV, DEVELOPER_DIR: '/build/Libraries' })
     expect(unrealEnv(source, 'run')).toEqual({ ...UNREAL_ENV, DEVELOPER_DIR: '/build/Source' })

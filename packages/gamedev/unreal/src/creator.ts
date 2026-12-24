@@ -11,6 +11,12 @@ import { isNodeErrno } from './files.ts'
 /** The plugin that Unreal loads for a Creator request. */
 export const CREATOR = 'MetaHumanCharacter'
 
+/** The editor module and Epic sign-in library in the two managed runtimes. */
+const LIBRARIES = {
+  Mac: { editor: 'Mac/libUnrealEditor-MetaHumanCharacterEditor.dylib', eos: 'ThirdParty/EOSSDK/Mac/libEOSSDK-Mac-Shipping.dylib' },
+  Win64: { editor: 'Win64/UnrealEditor-MetaHumanCharacterEditor.dll', eos: 'Win64/EOSSDK-Win64-Shipping.dll' },
+} as const
+
 /** The plugin's contents live in the engine that runs the project, including for an Epic Launcher installation. */
 function pluginFolder(root: string): string {
   return join(root, 'Engine', 'Plugins', 'MetaHuman', CREATOR)
@@ -56,8 +62,8 @@ export async function creatorStatus(engine: UnrealEngine): Promise<'plugin' | 'd
     for (const name of [CREATOR, 'MetaHumanSDK', 'RigLogic']) {
       if (!own.plugins.has(name) || !own.runtimePlugins.has(name) || !own.gamePlugins.has(name)) return 'plugin'
     }
-    if (!await hasFile(join(plugin, 'Binaries/Mac/libUnrealEditor-MetaHumanCharacterEditor.dylib'))
-      || !await hasFile(join(root, 'Engine/Binaries/ThirdParty/EOSSDK/Mac/libEOSSDK-Mac-Shipping.dylib'))) return 'plugin'
+    const { editor, eos } = LIBRARIES[engine.platform.name]
+    if (!await hasFile(join(plugin, 'Binaries', editor)) || !await hasFile(join(root, 'Engine/Binaries', eos))) return 'plugin'
   }
   const data = creatorDataFolder(root)
   if (!await hasFile(join(data, 'Clothing', 'WI_DefaultGarment.uasset'))) return 'data'

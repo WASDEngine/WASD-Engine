@@ -1,8 +1,8 @@
 /**
- * WASD Engine's own build of Unreal Engine on a Mac, with or without Epic's installation, downloaded from a loopback
+ * WASD Engine's own build of Unreal Engine on macOS and Windows, with or without Epic's installation, downloaded from a loopback
  * copy of its release once the user accepted Epic's license, then a Blueprint game made from a template, changed in the
  * windowless editor, played, and packaged, and C++ refused. The suite skips unless `WASD_UNREAL_RELEASE_DIR` names the
- * folder in which `wasdengine/unreal/build.sh` made the release. The plugin takes a build of the source checkout in
+ * folder in which the native build script made the release. The plugin takes a build of the source checkout in
  * `runtime/` instead, so that folder must be moved aside. `WASD_UNREAL_CACHE_DIR` keeps the download and Unreal's shaders for the next
  * run, which without it go to a temporary folder. No process opens a window.
  */
@@ -13,11 +13,10 @@ import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
-import { materializePayload } from '@deepseek-ai/dsh-app-mcp'
+import { fileURLToPath } from 'node:url'
 import type { GameEngineView } from '@deepseek-ai/dsh-game-engines'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
-import { EPIC_TERMS } from '../src/own-build.ts'
+import { EPIC_TERMS, pluginSourceDigits } from '../src/own-build.ts'
 import { callTool, compose, text, type Composition } from './composition.ts'
 
 const releaseRoot = process.env.WASD_UNREAL_RELEASE_DIR ?? ''
@@ -50,7 +49,7 @@ async function serveRelease(folder: string, source: string): Promise<Release> {
       response.end(served)
       return
     }
-    if (!/^[\w.-]+\.tar\.xz$/u.test(name)) {
+    if (!/^[\w.-]+\.tar\.(?:xz|gz)$/u.test(name)) {
       response.writeHead(404).end()
       return
     }
@@ -79,12 +78,12 @@ describe.skipIf(releaseRoot === '')('WASD Engine\'s own build of Unreal Engine',
   beforeAll(async () => {
     await expect(access(join(packageFolder, 'runtime')), 'move the source checkout\'s build in runtime/ aside').rejects.toThrow()
     root = await realpath(await mkdtemp(join(tmpdir(), 'dsh-unreal-own-e2e-')))
-    const source = basename(dirname(await materializePayload(pathToFileURL(join(packageFolder, 'plugin')), join(root, 'source'))))
+    const source = await pluginSourceDigits(join(packageFolder, 'plugin'))
     release = await serveRelease(releaseRoot, source)
     const cache = cacheRoot === '' ? join(root, 'cache') : cacheRoot
     await mkdir(join(cache, 'zen'), { recursive: true })
     // Every Unreal process finds the suite's cache server by this variable.
-    vi.stubEnv('UE_ZenSubprocessDataPath', join(cache, 'zen'))
+    vi.stubEnv(process.platform === 'win32' ? 'UE-ZenSubprocessDataPath' : 'UE_ZenSubprocessDataPath', join(cache, 'zen'))
     // A cache keeps the build and the shaders; every run asks for Epic's license anew.
     await rm(join(cache, 'unreal', 'agreement.json'), { force: true })
     cached = await access(join(cache, 'unreal', 'engine')).then(() => true, () => false)
@@ -156,13 +155,14 @@ describe.skipIf(releaseRoot === '')('WASD Engine\'s own build of Unreal Engine',
     expect(await call('unreal_stop', { editor: true })).toBe('Stopped the game and the editor.')
 
     const packaged = /^Packaged the game: (.+)$/u.exec(await call('unreal_package', { configuration: 'development' }))?.[1] ?? ''
-    expect(basename(packaged)).toBe('Walker.app')
-    const files = (await readdir(packaged, { recursive: true, withFileTypes: true }))
+    const windows = process.platform === 'win32'
+    expect(basename(packaged)).toBe(windows ? 'Walker.exe' : 'Walker.app')
+    const files = (await readdir(windows ? dirname(packaged) : packaged, { recursive: true, withFileTypes: true }))
       .filter(entry => entry.isFile()).map(({ name }) => name)
-    expect(files).toContain('Walker')
+    expect(files).toContain(windows ? 'UnrealGame.exe' : 'Walker')
     expect(files.some(name => name.endsWith('.pak') || name.endsWith('.ucas'))).toBe(true)
     expect(files.filter(name => /wasd/iu.test(name))).toEqual([])
-    expect(await readFile(join(packaged, 'Contents', 'Info.plist'), 'utf8')).toContain('<string>Walker</string>')
+    if (!windows) expect(await readFile(join(packaged, 'Contents', 'Info.plist'), 'utf8')).toContain('<string>Walker</string>')
   }, 3 * START_MS)
 
   it('refuses C++, which needs compilers', async () => {

@@ -55,7 +55,7 @@ A chosen engine that is missing, or whose last installation failed, installs whe
 
 The [set-up of the app's tools](../game-tool-setup/README.md) shows the installation of each engine whose tools agents get beside those of the other tools, in the introduction and at the foot of the left Sidebar, and tries a failed one again, except after a wrong file (`wrongFile` in the view), which only the user's **Try again** and the next start of the Host download once more. It leaves an engine out while the engine waits for something that only the user can do, and before a choice until an agent's call installs it.
 
-The [Godot plugin](../godot/README.md) downloads the Godot runtime. On Apple silicon Macs the [Unreal plugin](../unreal/README.md) prefers WASD Engine's managed build even when Epic's engine is present. The user accepts Epic's license in WASD Engine before the background download. An explicit engine folder or the absence of a managed build selects an external installation.
+The [Godot plugin](../godot/README.md) downloads the Godot runtime. On Apple silicon Macs and Windows x64, the [Unreal plugin](../unreal/README.md) prefers WASD Engine's managed build with MetaHuman Creator, even when Epic's engine is present. The user accepts Epic's license in WASD Engine before the background download. An explicit engine folder or the absence of a managed build selects an external installation.
 
 <a id="the-introductions-step"></a>
 ### The introduction's step

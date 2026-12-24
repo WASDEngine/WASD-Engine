@@ -6,7 +6,7 @@
  * and plays its game, and receives the report and the picture. Without a choice, as in a new profile, the model has
  * neither. A synthetic release exercises the licensed background installation with and without an Epic installation.
  */
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { Context, FiberState } from '@deepseek-ai/cordis'
@@ -37,10 +37,10 @@ import * as Engine from '../src/engine.ts'
 import * as Unreal from '../src/index.ts'
 import * as Build from '../src/own-build.ts'
 import { onRelease } from './composition.ts'
-import { CREATOR_FILES, OPTIONAL } from './creator-files.ts'
+import { CREATOR_FILES, OPTIONAL, WINDOWS_CREATOR_FILES } from './creator-files.ts'
 import { COMPUTERS, fakeToolsRuntime, installFakeUnreal, onComputer, type FakeUnreal } from './fake-unreal.ts'
 import { going, scratch, until, writeFiles } from './scratch.ts'
-import { MANIFEST, network, published, sha256, unpack } from './test-release.ts'
+import { MANIFEST, network, published, sha256, unpack, VERSION } from './test-release.ts'
 
 /** The fork's overlay that inserts the shipped rows of the game tools. */
 const GAME_TOOLS_OVERLAY = fileURLToPath(new URL('../../../bundle/web-app/wasdengine/game-tools.cordis.patch.yml', import.meta.url))
@@ -79,15 +79,16 @@ async function installationFiles(root: string): Promise<Map<string, Buffer>> {
 /**
  * Boot the test composition through the Loader.
  * @param choice - the profile's saved choice of engines, if any.
- * @param release - a Mac with the managed download configured and no explicit engine path.
+ * @param release - a computer with the managed download configured and no explicit engine path.
  * @returns the context, the stand-ins, and the working directory.
  */
 async function boot(choice: object, release?: {
   readonly computer: FakeUnreal
   readonly config: Pick<Unreal.Config, 'ownBuildManifestUrl' | 'ownBuildManifestSha256'>
 }): Promise<Booted> {
-  onComputer(COMPUTERS.mac)
-  onRelease(COMPUTERS.mac.release)
+  const system = release?.computer.engine.platform.name === 'Win64' ? COMPUTERS.windows : COMPUTERS.mac
+  onComputer(system)
+  onRelease(system.release)
   const unreal = release?.computer ?? await installFakeUnreal(await scratch())
   const { folder } = unreal
   await sharp({ create: { width: 64, height: 36, channels: 3, background: '#ff0000' } }).jpeg().toFile(join(folder, 'picture.jpg'))
@@ -199,18 +200,18 @@ describe('Unreal in a Loader-booted composition', () => {
     expect(args.find(arg => arg.startsWith('-PLUGIN='))).toContain(join(booted.folder, 'home', 'unreal', 'plugin'))
   })
 
-  it.each([
+  it.each((['mac', 'windows'] as const).flatMap(system => [
     'no Epic installation', 'Epic without Core Data', 'Epic with Core Data',
-  ])('installs managed Unreal and Creator after consent on a Mac with %s', async (existing) => {
-    const computer = await installFakeUnreal(await scratch())
+  ].map(existing => ({ system, existing }))))('installs managed Unreal and Creator after consent on $system with $existing', async ({ system, existing }) => {
+    const computer = await installFakeUnreal(await scratch(), {}, system)
     const { engine } = computer
     if (existing !== 'no Epic installation') {
-      const files = Object.entries(CREATOR_FILES).filter(([path]) => existing === 'Epic with Core Data' || !path.startsWith(OPTIONAL))
+      const files = Object.entries(system === 'windows' ? WINDOWS_CREATOR_FILES : CREATOR_FILES).filter(([path]) => existing === 'Epic with Core Data' || !path.startsWith(OPTIONAL))
       await writeFiles(engine.root, Object.fromEntries(files))
     }
     const before = await installationFiles(engine.root)
     const source = await Build.pluginSourceDigits(fileURLToPath(new URL('../plugin/', import.meta.url)))
-    const files = published({ source })
+    const files = published({ source, windows: true })
     const download = network(files)
     const launcher = vi.spyOn(Engine, 'findEngine').mockResolvedValue(existing === 'no Epic installation' ? undefined : { engine })
     const Installer = Build.OwnBuildInstaller
@@ -221,7 +222,7 @@ describe('Unreal in a Loader-booted composition', () => {
       managed.mockRestore()
       launcher.mockRestore()
     })
-    const { ctx } = await boot({ engines: 'unreal' }, {
+    const { ctx, work } = await boot({ engines: 'unreal' }, {
       computer, config: { ownBuildManifestUrl: MANIFEST, ownBuildManifestSha256: sha256(files.get(MANIFEST)!) },
     })
     // Choosing Unreal starts the background size check without fetching any archives.
@@ -234,9 +235,27 @@ describe('Unreal in a Loader-booted composition', () => {
     const ready = await ctx.gameEngines.acceptTerms('unreal', Build.EPIC_TERMS.version, going)
     expect(ready, ready.message).toMatchObject({ state: 'ready', version: '5.9.0', terms: Build.EPIC_TERMS, metaHumanCoreData: 'included' })
     expect(await ctx.gameEngines.installEngine('unreal', going)).toEqual(ready)
-    expect(download.asked.toSorted()).toEqual([...files.keys()].sort())
+    const suffix = system === 'windows' ? '.tar.gz' : '.tar.xz'
+    expect(download.asked.toSorted()).toEqual([...files.keys()].filter(url => url === MANIFEST || url.endsWith(suffix)).sort())
     expect(launcher).not.toHaveBeenCalled()
     expect(await computer.programs()).toEqual([])
+    if (system === 'windows' && existing === 'no Epic installation') {
+      // Replace the inert fixture executable with a stub speaking the editor protocol from the managed directory.
+      const managedRoot = join(computer.folder, 'home', 'unreal', 'engine', VERSION)
+      const executable = join('Engine', 'Binaries', 'Win64', 'UnrealEditor-Cmd.exe')
+      await copyFile(join(engine.root, executable), join(managedRoot, executable))
+      const character = { ok: true, character: '/Game/MetaHumans/Ada/Source/Ada', blueprint: '/Game/MetaHumans/Ada/BP_Ada', preset: 'Ada', note: '' }
+      await computer.configure({ editor: { code: { 'def create_human': { value: character } } } })
+      await writeFiles(work, { 'Demo.uproject': '{}' })
+      const spec = { name: 'Ada', quality: 'hero', preset: 'lead', seed: 17 } as const
+      expect(await ctx.serial('game-mcp/unreal-human', work, spec, undefined, going)).toEqual(character)
+      expect(await computer.programs()).toEqual(['UnrealEditor-Cmd.exe'])
+      const args = (await computer.records()).find(record => record.program === 'UnrealEditor-Cmd.exe')?.args
+      expect(args).toEqual(expect.arrayContaining([
+        '-AgentMode', '-unattended', '-EnablePlugins=MetaHumanCharacter', '-NoMetaHumanAccountPortalLoginFallback',
+        `-PLUGIN=${join(managedRoot, `WasdEngine-${source}`, 'WasdEngine.uplugin')}`,
+      ]))
+    }
     expect(await installationFiles(engine.root)).toEqual(before)
   })
 

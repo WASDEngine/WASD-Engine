@@ -1,4 +1,4 @@
-import { access, mkdir, readdir, readFile, symlink, writeFile } from 'node:fs/promises'
+import { access, mkdir, readdir, readFile, symlink, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { checkStart, compileProject, defaultPackageFolder, packageGame, prepareProject, type PackageHost } from '../src/build.ts'
@@ -18,6 +18,25 @@ vi.mock(import('../src/files.ts'), async (original) => {
 const OWN: OwnBuild = {
   release: '5.9.0-wasd.1', plugins: new Set(), runtimePlugins: new Set(), gamePlugins: new Set(), shaderPlugins: [],
   developerDirs: { Libraries: '/build/Libraries', Source: '/build/Source' },
+}
+
+/** Windows uses the precompiled Blueprint game named by each configuration's receipt. */
+const WINDOWS: OwnBuild = {
+  release: '5.9.0-wasd.2', plugins: new Set(['MetaHumanCharacter']), runtimePlugins: new Set(['MetaHumanCharacter']),
+  gamePlugins: new Set(['MetaHumanCharacter']), shaderPlugins: ['RigLogic'],
+}
+
+const BINARIES = 'Engine/Binaries/Win64'
+const BOOTSTRAP = `${BINARIES}/BootstrapPackagedGame-Win64-Shipping.exe`
+const REDIST = 'Engine/Extras/Redist/en-us'
+const WINDOWS_FILES = {
+  [BOOTSTRAP]: 'launcher',
+  [`${BINARIES}/UnrealGame-Win64-Shipping.exe`]: 'Shipping',
+  [`${BINARIES}/UnrealGame-Win64-Shipping.target`]: '{}',
+  [`${BINARIES}/UnrealGame.exe`]: 'Development',
+  [`${BINARIES}/UnrealGame.target`]: '{}',
+  [`${REDIST}/vc_redist.x64.exe`]: 'x64',
+  [`${REDIST}/vc_redist.arm64.exe`]: 'arm64',
 }
 
 interface Building extends FakeUnreal {
@@ -288,6 +307,65 @@ describe('packageGame', () => {
     expect((await readdir(join(folder, 'Game'), { recursive: true })).filter(path => path.includes('.')).sort()).toEqual([
       join('Engine', 'Extras', 'Redist', 'en-us', 'vc_redist.x64.exe'), 'Game.exe', join('Game', 'Content', 'Paks', 'game.pak'),
     ])
+  })
+
+  it('packages Windows Blueprint games from the managed runtime without compiling or signing', async () => {
+    const { host, engine, project, records, programs } = await setUp({ visualStudio: [] }, {
+      'Game.uproject': '{"Plugins":[{"Name":"MetaHumanCharacter","Enabled":true}]}',
+    }, 'windows')
+    await writeFiles(engine.root, WINDOWS_FILES)
+    const managed = { ...engine, own: WINDOWS }
+    await prepareProject(host, managed, project, going)
+    const folder = defaultPackageFolder(project)
+    const game = join(folder, 'Game')
+    for (const configuration of ['shipping', 'development'] as const) {
+      const launch = await packageGame(host, managed, project, { configuration, folder }, going)
+      expect(launch).toBe(join(game, 'Game.exe'))
+      expect(await readFile(launch, 'utf8')).toBe('launcher')
+      const binary = configuration === 'shipping' ? 'UnrealGame-Win64-Shipping.exe' : 'UnrealGame.exe'
+      expect(await readFile(join(game, BINARIES, binary), 'utf8')).toBe(WINDOWS_FILES[`${BINARIES}/${binary}`])
+      expect(await readFile(join(game, REDIST, 'vc_redist.x64.exe'), 'utf8')).toBe('x64')
+      expect(await readFile(join(game, REDIST, 'vc_redist.arm64.exe'), 'utf8')).toBe('arm64')
+      await access(join(game, 'Game', 'Content', 'Paks', 'game.pak'))
+      await access(project.file)
+      expect(await readdir(folder)).toEqual(['Game'])
+      const cook = (await records()).at(-1)
+      expect(cook?.args).toEqual(expect.arrayContaining([
+        'BuildCookRun', '-platform=Win64', '-cook', '-stage', '-pak', '-prereqs', '-unattended',
+        '-NoCompile', '-NoCompileEditor', '-specifiedarchitecture=x64', '-unrealexe=UnrealEditor-Cmd.exe',
+        '-AdditionalCookerOptions=-EnablePlugins=RigLogic -NoTraceServer',
+      ]))
+      expect(cook?.args).not.toContain('-build')
+      expect(cook?.args?.find(arg => arg.startsWith('-project='))).toContain(join('Templates', 'Game', 'Game.uproject'))
+      expect(cook?.env).toMatchObject({ UE_AGENT_MODE: '1', UE_AGENT_MODE_PARENT: String(process.pid) })
+    }
+    expect(await programs()).toEqual(['AutomationTool.dll', 'AutomationTool.dll'])
+  })
+
+  it.each([
+    [BOOTSTRAP, 'Game.exe'],
+    [`${BINARIES}/UnrealGame-Win64-Shipping.exe`, 'UnrealGame-Win64-Shipping.exe'],
+    [`${REDIST}/vc_redist.x64.exe`, 'vc_redist.x64.exe'],
+  ] as const)('keeps the previous Windows export if the managed cook omits %s', async (file, missing) => {
+    const { host, engine, project } = await setUp({}, {}, 'windows')
+    await writeFiles(engine.root, WINDOWS_FILES)
+    await unlink(join(engine.root, file))
+    const folder = defaultPackageFolder(project)
+    await writeFiles(folder, { 'Game/Game.exe': 'earlier', 'Game/Engine/marker': '' })
+    const cook = packageGame(host, { ...engine, own: WINDOWS }, project, { configuration: 'shipping', folder }, going)
+    await expect(cook).rejects.toMatchObject({
+      code: 'UNREAL_BUILD', message: expect.stringContaining(missing) as string,
+    })
+    expect(await readFile(join(folder, 'Game', 'Game.exe'), 'utf8')).toBe('earlier')
+    expect(await readdir(folder)).toEqual(['Game'])
+  })
+
+  it('keeps managed Windows cook failures independent of Visual Studio setup', async () => {
+    const line = 'ERROR: Win64 is not a valid platform to build'
+    const { host, engine, project } = await setUp({ package: { exitCode: 1, stdout: line } }, {}, 'windows')
+    await expect(packageGame(host, { ...engine, own: WINDOWS }, project, {
+      configuration: 'shipping', folder: defaultPackageFolder(project),
+    }, going)).rejects.toMatchObject({ code: 'UNREAL_BUILD', message: `Packaging Game failed:\n${line}` })
   })
 
   it('says so when the earlier game is in use, and keeps it', async () => {

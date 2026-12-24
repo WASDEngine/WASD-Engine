@@ -147,7 +147,7 @@ export function apply(ctx: Context, config: Config): void {
   const platform = unrealPlatform({
     platform: process.platform, arch: process.arch, cpu: cpus()[0]?.model, release: release(), home: homedir(), env: process.env,
   })
-  const own = platform?.ownBuild
+  const own = config.engineRoot === '' ? platform?.ownBuild : undefined
   const installation = new UnrealInstallation({
     platform,
     search: { version, root: config.engineRoot },
@@ -169,7 +169,7 @@ export function apply(ctx: Context, config: Config): void {
       manifestUrl: config.ownBuildManifestUrl,
       manifestSha256: config.ownBuildManifestSha256,
       root: join(config.dataRoot, 'engine'),
-      // A source checkout's build, which wasdengine/unreal/build.sh --install puts there; the app holds none.
+      // A source checkout's build, made with --install. The app holds none.
       local: join(packageFolder, 'runtime', own.key),
       download: nodeDownloadHost,
       unpack: systemTar(commands, own.tar, config.buildTimeoutMs),

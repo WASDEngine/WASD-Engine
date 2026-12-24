@@ -1,8 +1,8 @@
 /**
  * Building with Unreal's own tools: a project's C++ code for the editor, before its game or editor starts, and the
  * packaged game that players get. WASD Engine's own build of Unreal Engine packages without compilers: Unreal's
- * packaging takes the game program that the build holds, and WASD Engine puts the game's app together from the build's
- * `GameApp` folder, which a Mac's own `codesign` signs.
+ * packaging takes the game program that the build holds. Windows gets a launcher from AutomationTool. On a Mac
+ * WASD Engine puts the app together from the build's `GameApp` folder and signs it with `codesign`.
  * @module @deepseek-ai/dsh-unreal/src/build
  */
 import { chmod, copyFile, cp, mkdir, readFile, realpath, rename, symlink, writeFile } from 'node:fs/promises'
@@ -145,25 +145,28 @@ export async function packageGame(
   // The tool writes the game beside its place, so a failed build leaves an earlier game as it was.
   return await host.workFolders.use('package', options.folder, signal, async (work, signal) => {
     const staged = join(work, 'out')
+    const projectFile = own === undefined ? project.file : await linkProject(work, project, platform)
+    const shipping = options.configuration === 'shipping'
     const result = await build(host, engine, `Packaging ${project.name}`, {
       tool: 'AutomationTool',
       args: [
-        'BuildCookRun', `-project=${own === undefined ? project.file : await linkProject(work, project)}`, `-platform=${platform.name}`,
-        `-clientconfig=${options.configuration === 'shipping' ? 'Shipping' : 'Development'}`, ...own === undefined ? ['-build'] : [], '-cook', '-stage', '-pak',
+        'BuildCookRun', `-project=${projectFile}`, `-platform=${platform.name}`,
+        `-clientconfig=${shipping ? 'Shipping' : 'Development'}`, ...own === undefined ? ['-build'] : [], '-cook', '-stage', '-pak',
         // A Windows game brings the installer of the Microsoft libraries that it needs, and starts it where they are missing.
         '-prereqs', '-nodebuginfo',
         // The tool's -archive option finds no app of a project without C++ code and reports success; the staged game is complete.
         `-stagingdirectory=${staged}`, '-unattended', '-utf8output', '-nop4', '-WaitForUATMutex',
-        ...own === undefined ? [] : [cookerOptions(own)],
+        ...own === undefined ? [] : managedCookOptions(own, platform),
       ],
       cwd: project.dir,
       logs: join(work, 'logs'),
       ...own === undefined ? {} : { env: unrealEnv(engine, 'cook') },
       signal,
     })
-    const program = await (own === undefined
-      ? findProgram(staged, platform.gameProgram)
-      : assembleApp(host, engine, project, { staged: join(staged, platform.name), work, shipping: options.configuration === 'shipping' }, signal))
+    let program: string | undefined
+    if (own === undefined) program = await findProgram(staged, platform.gameProgram)
+    else if (platform.name === 'Win64') program = await windowsLauncher(staged, project.name, shipping)
+    else program = await assembleApp(host, engine, project, { staged: join(staged, platform.name), work, shipping }, signal)
     if (program === undefined) throw new UnrealError(`Packaging ${project.name} made no game:\n${buildToolFailure(engine, result)}`, UNREAL_ERROR.build)
     // A build takes minutes to hours, in which something else may have come to the game's place.
     await checkPlace(game, project, platform)
@@ -178,10 +181,11 @@ export async function packageGame(
  * Unreal's packaging takes the game program that the engine holds, instead of compiling one for a project whose
  * plugins differ from the engine's.
  */
-async function linkProject(work: string, project: UnrealProject): Promise<string> {
+async function linkProject(work: string, project: UnrealProject, platform: UnrealPlatform): Promise<string> {
   const link = join(work, 'Templates', project.name)
   await mkdir(dirname(link))
-  await symlink(project.dir, link, 'dir')
+  // A directory junction on Windows works without Developer Mode or the privilege to create symbolic links.
+  await symlink(project.dir, link, platform.name === 'Win64' ? 'junction' : 'dir')
   return join(link, basename(project.file))
 }
 
@@ -189,9 +193,28 @@ async function linkProject(work: string, project: UnrealProject): Promise<string
  * The cook's options for WASD Engine's own build: the plugins whose shaders the game program needs, which a game whose
  * project leaves them off would otherwise lack at its start, and no trace server, which would outlive the cook.
  */
-function cookerOptions(own: OwnBuild): string {
+function managedCookOptions(own: OwnBuild, platform: UnrealPlatform): string[] {
   const plugins = own.shaderPlugins.length === 0 ? '' : `-EnablePlugins=${own.shaderPlugins.join(',')} `
-  return `-AdditionalCookerOptions=${plugins}-NoTraceServer`
+  const options = `-AdditionalCookerOptions=${plugins}-NoTraceServer`
+  if (platform.name === 'Mac') return [options]
+  return ['-NoCompile', '-NoCompileEditor', '-specifiedarchitecture=x64', `-unrealexe=${platform.editor}`, options]
+}
+
+/**
+ * Win64 stages a launcher at the top of Windows/ and the precompiled game under Engine/. Searching recursively
+ * could return a prerequisites installer or the inner executable without the project arguments the launcher adds.
+ */
+async function windowsLauncher(staged: string, name: string, shipping: boolean): Promise<string> {
+  const folder = join(staged, 'Windows')
+  const launcher = `${name}.exe`
+  const game = shipping ? 'UnrealGame-Win64-Shipping.exe' : 'UnrealGame.exe'
+  const redist = 'Engine/Extras/Redist/en-us'
+  for (const file of [launcher, `Engine/Binaries/Win64/${game}`, `${redist}/vc_redist.x64.exe`, `${redist}/vc_redist.arm64.exe`]) {
+    if (!await exists(join(folder, file), 'file')) {
+      throw new UnrealError(`Packaging ${name} left out ${file} from the Windows game.`, UNREAL_ERROR.build)
+    }
+  }
+  return join(folder, launcher)
 }
 
 /** Write text where it goes into a property list. */

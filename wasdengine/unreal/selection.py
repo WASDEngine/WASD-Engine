@@ -20,6 +20,18 @@ from runtime_archive import RuntimeToolError
 
 ENGINE = "Engine"
 BINARIES = "Engine/Binaries/Mac"
+WIN_BINARIES = "Engine/Binaries/Win64"
+# WinPlatform.Automation.cs stages both redistributables for -prereqs, even for an x64 game.
+WIN_REDIST = "Engine/Extras/Redist/en-us"
+WIN_REQUIRED = (
+    *(f"{WIN_BINARIES}/{name}.exe" for name in ("UnrealEditor-Cmd", "ShaderCompileWorker", "InterchangeWorker", "UnrealPak",
+                                                "BootstrapPackagedGame-Win64-Shipping")),
+    f"{WIN_BINARIES}/UnrealEditor.modules", f"{WIN_BINARIES}/UnrealEditor.version",
+    # ShaderFormatD3D.Build.cs loads these while cooking, even on a host with no Visual Studio.
+    "Engine/Binaries/ThirdParty/Windows/DirectX/x64/d3dcompiler_47.dll",
+    *(f"Engine/Binaries/ThirdParty/ShaderConductor/Win64/{name}.dll" for name in ("dxcompiler", "ShaderConductor", "dxil")),
+    f"{WIN_REDIST}/vc_redist.x64.exe", f"{WIN_REDIST}/vc_redist.arm64.exe",
+)
 # The programs of the runtime whose receipts name their files: the editor, which also runs the game and cooks, its
 # helpers, and the tool that packs a game's files.
 PROGRAMS = ("UnrealEditor", "ShaderCompileWorker", "InterchangeWorker", "UnrealPak")
@@ -32,6 +44,7 @@ UNUSED_PRODUCTS = (
     "Engine/Binaries/Mac/crashpad_handler", "Engine/Binaries/Mac/CrashReportClient*", "Engine/Binaries/DotNET/OidcToken/*",
     "Engine/Binaries/ThirdParty/svn/*", "Engine/Binaries/ThirdParty/Steamworks/*",
     "Engine/Binaries/ThirdParty/USD/*",
+    f"{WIN_BINARIES}/UnrealEditor.exe", f"{WIN_BINARIES}/CrashReportClient*", f"{WIN_BINARIES}/EpicWebHelper.exe",
 )
 # Folders and files taken whole, each with the patterns that it leaves out.
 FOLDERS: Tuple[Tuple[str, Tuple[str, ...]], ...] = (
@@ -48,11 +61,6 @@ FOLDERS: Tuple[Tuple[str, Tuple[str, ...]], ...] = (
         "Engine/Content/Tutorial/*", "Engine/Content/FbxEditorAutomation/*",
     )),
     ("Engine/Binaries/DotNET/UnrealBuildTool", ("*.xml",)),
-    ("Engine/Binaries/DotNET/AutomationTool", ("*.xml", "*/runtimes/[!o]*", "*/runtimes/osx-x64/*", "Engine/Binaries/DotNET/AutomationTool/AutomationScripts/*")),
-    ("Engine/Binaries/DotNET/AutomationTool/AutomationScripts/Scripts", ("*.xml", "*/runtimes/[!o]*", "*/runtimes/osx-x64/*")),
-    ("Engine/Binaries/DotNET/AutomationTool/AutomationScripts/Platforms/Mac", ("*.xml", "*/runtimes/[!o]*", "*/runtimes/osx-x64/*")),
-    ("Engine/Binaries/DotNET/AutomationTool/AutomationScripts/Platforms/Apple", ("*.xml", "*/runtimes/[!o]*", "*/runtimes/osx-x64/*")),
-    ("Engine/Binaries/DotNET/AutomationTool/AutomationScripts/Turnkey", ("*.xml", "*/runtimes/[!o]*", "*/runtimes/osx-x64/*")),
     ("Engine/Intermediate/Build/BuildRules", ()),
     ("Engine/Intermediate/TargetInfo.json", ()),
     ("Engine/Source/ThirdParty/Licenses", ()),
@@ -64,7 +72,12 @@ DOTNET = "Engine/Binaries/ThirdParty/DotNet"
 DOTNET_PARTS = ("dotnet", "LICENSE.txt", "ThirdPartyNotices.txt", "host", "shared")
 # The scripts of Unreal's build tool whose records the runtime keeps; the tool loads every script that has a record.
 SCRIPT_RECORDS = "Engine/Intermediate/ScriptModules"
-SCRIPTS = ("AutomationScripts", "AutomationUtils", "Apple", "Mac", "Turnkey")
+SCRIPTS = ("AutomationScripts", "AutomationUtils", "Turnkey")
+AUTOMATION = "Engine/Binaries/DotNET/AutomationTool"
+WIN_UNUSED = tuple(pattern for pattern in UNUSED_FILES if pattern != "*.exe") + (
+    "*.pdb", "*.exp", "*.lib", "*.obj", "*.dylib", "*/runtimes/win-arm*/*", "*/runtimes/win-x86/*",
+    "*/Binaries/Mac/*", "*/Binaries/Linux/*", "*/Binaries/Win32/*", "*/Binaries/WinArm64/*",
+)
 # The build rules of every module, which packaging reads.
 RULES = ("*.Build.cs", "*.Target.cs")
 # The folders of a plugin that only compilers read, and the one whose files come from the receipts.
@@ -126,37 +139,37 @@ def find_plugins(root: str) -> Dict[str, Plugin]:
     return plugins
 
 
-def runs_on_mac(descriptor: Dict[str, Any]) -> bool:
-    """Tell whether a plugin concerns the Mac at all.
+def runs_on(descriptor: Dict[str, Any], platform: str) -> bool:
+    """Tell whether a plugin supports this platform.
 
     @param descriptor: the parsed .uplugin file.
-    @returns: whether its list of platforms leaves the Mac in.
+    @returns: whether its list of platforms leaves this platform in.
     """
     platforms = descriptor.get("SupportedTargetPlatforms")
-    return not platforms or "Mac" in platforms
+    return not platforms or platform in platforms
 
 
-def editor_looks_for(entry: Dict[str, Any]) -> bool:
-    """Tell whether the editor on a Mac looks for a plugin that a project or another plugin names.
+def editor_looks_for(entry: Dict[str, Any], platform: str = "Mac") -> bool:
+    """Tell whether the editor on this platform looks for a plugin that a project or another plugin names.
 
     The editor ends at one that is missing, also at one that only games for other platforms load.
 
     @param entry: an entry of the file's plugin list.
-    @returns: whether its lists of computers and of kinds of programs leave the editor on a Mac in.
+    @returns: whether its lists of computers and of kinds of programs leave the editor on this platform in.
     """
     platforms, programs = entry.get("PlatformAllowList", []), entry.get("TargetAllowList", [])
-    if (platforms or entry.get("HasExplicitPlatforms")) and "Mac" not in platforms:
+    if (platforms or entry.get("HasExplicitPlatforms")) and platform not in platforms:
         return False
-    return "Mac" not in entry.get("PlatformDenyList", []) and (not programs or "Editor" in programs) and "Editor" not in entry.get("TargetDenyList", [])
+    return platform not in entry.get("PlatformDenyList", []) and (not programs or "Editor" in programs) and "Editor" not in entry.get("TargetDenyList", [])
 
 
-def references(descriptor: Dict[str, Any]) -> List[Tuple[str, bool, bool]]:
-    """List the plugins that a project or plugin file names for the editor on a Mac.
+def references(descriptor: Dict[str, Any], platform: str = "Mac") -> List[Tuple[str, bool, bool]]:
+    """List the plugins that a project or plugin file names for the editor on this platform.
 
     @param descriptor: the parsed .uproject or .uplugin file.
     @returns: each one's name, whether the file turns it on, and whether it may be missing.
     """
-    entries = [entry for entry in descriptor.get("Plugins", []) if editor_looks_for(entry)]
+    entries = [entry for entry in descriptor.get("Plugins", []) if editor_looks_for(entry, platform)]
     return [(entry["Name"], bool(entry.get("Enabled", True)), bool(entry.get("Optional", False))) for entry in entries]
 
 
@@ -169,7 +182,7 @@ def template_projects(root: str) -> List[Dict[str, Any]]:
     return [read_unreal_json(os.path.join(root, "Templates", name, f"{name}.uproject")) for name in TEMPLATES]
 
 
-def choose_plugins(plugins: Dict[str, Plugin], game: Dict[str, Any], needed: Iterable[str]) -> List[Plugin]:
+def choose_plugins(plugins: Dict[str, Plugin], game: Dict[str, Any], needed: Iterable[str], platform: str = "Mac") -> List[Plugin]:
     """Choose the runtime's plugins: those that every project gets and the game program's, without the ones that its
     project turns off, and everything that they need.
 
@@ -179,9 +192,9 @@ def choose_plugins(plugins: Dict[str, Plugin], game: Dict[str, Any], needed: Ite
     @returns: the chosen plugins, sorted by folder.
     @raises RuntimeToolError: when another chosen plugin needs one that the project turns off.
     """
-    named = references(game)
+    named = references(game, platform)
     off = {name for name, on, _ in named if not on}
-    start = {name for name, plugin in plugins.items() if plugin.descriptor.get("EnabledByDefault") is True and runs_on_mac(plugin.descriptor)}
+    start = {name for name, plugin in plugins.items() if plugin.descriptor.get("EnabledByDefault") is True and runs_on(plugin.descriptor, platform)}
     chosen: Set[str] = set()
 
     def add(names: Iterable[str], unwanted: Set[str]) -> None:
@@ -194,7 +207,7 @@ def choose_plugins(plugins: Dict[str, Plugin], game: Dict[str, Any], needed: Ite
             if name in unwanted:
                 raise RuntimeToolError(f"{user} needs the plugin {name}, which the game program's project turns off")
             chosen.add(name)
-            wanted.extend((other, name) for other, on, optional in references(plugins[name].descriptor) if on and not optional)
+            wanted.extend((other, name) for other, on, optional in references(plugins[name].descriptor, platform) if on and not optional)
 
     add(sorted(needed), set())
     add(sorted((start - off) | {name for name, on, _ in named if on}), off)
@@ -208,7 +221,13 @@ def receipt_path(value: str) -> Optional[str]:
     @returns: the relative path, or None for a path outside the engine.
     """
     prefix = "$(EngineDir)/"
-    return ENGINE + "/" + value[len(prefix):] if value.startswith(prefix) else None
+    value = value.replace("\\", "/")
+    if not value.startswith(prefix):
+        return None
+    name = value[len(prefix):]
+    if ":" in name or any(part in ("", ".", "..") for part in name.split("/")):
+        raise RuntimeToolError(f"invalid path in an Unreal receipt: {value!r}")
+    return ENGINE + "/" + name
 
 
 def receipt_files(receipt: Dict[str, Any]) -> Set[str]:
@@ -254,7 +273,7 @@ def files_below(root: str, folder: str) -> List[str]:
     if os.path.isfile(start):
         return [folder]
     if not os.path.isdir(start):
-        raise RuntimeToolError(f"{start} is missing; the runtime is made from an installed Unreal Engine 5.9 for the Mac")
+        raise RuntimeToolError(f"{start} is missing; the runtime is made from an installed Unreal Engine 5.9")
     found = []
     for directory, _, names in os.walk(start):
         found.extend(os.path.relpath(os.path.join(directory, name), root).replace(os.sep, "/") for name in names)
@@ -278,21 +297,22 @@ def template_packs(root: str) -> Set[str]:
     return folders
 
 
-def dotnet_folder(root: str) -> str:
-    """Find the .NET that runs Unreal's build tools on Apple silicon.
+def dotnet_folder(root: str, platform: str = "Mac") -> str:
+    """Find the .NET that runs Unreal's build tools for the given platform.
 
     @param root: the engine's root.
     @returns: its folder, relative to the root.
     @raises RuntimeToolError: when the engine holds none or several.
     """
     base = os.path.join(root, *DOTNET.split("/"))
-    versions = sorted(name for name in os.listdir(base) if os.path.isfile(os.path.join(base, name, "mac-arm64", "dotnet")))
+    arch, binary = ("win-x64", "dotnet.exe") if platform == "Win64" else ("mac-arm64", "dotnet")
+    versions = sorted(name for name in os.listdir(base) if os.path.isfile(os.path.join(base, name, arch, binary)))
     if len(versions) != 1:
-        raise RuntimeToolError(f"{base} must hold one .NET for Apple silicon, found {versions}")
-    return f"{DOTNET}/{versions[0]}/mac-arm64"
+        raise RuntimeToolError(f"{base} must hold one .NET for {arch}, found {versions}")
+    return f"{DOTNET}/{versions[0]}/{arch}"
 
 
-def select_files(root: str, plugins: Dict[str, Plugin], chosen: List[Plugin]) -> List[str]:
+def select_files(root: str, plugins: Dict[str, Plugin], chosen: List[Plugin], platform: str = "Mac") -> List[str]:
     """Choose the runtime's files, other than the game program's.
 
     @param root: the engine's root.
@@ -303,11 +323,34 @@ def select_files(root: str, plugins: Dict[str, Plugin], chosen: List[Plugin]) ->
     files: Set[str] = set()
     for folder, unused in FOLDERS:
         files.update(path for path in files_below(root, folder) if not matches(path, unused))
-    dotnet = dotnet_folder(root)
+    windows = platform == "Win64"
+    # UAT locates each platform extension via its script record. The Windows assembly uses Microsoft, SteamDeck
+    # and BuildGraph, whereas the Mac assembly needs Apple. Each script's runtime libraries must match the host.
+    if windows:
+        extensions = ("Microsoft", "Win", "SteamDeck", "BuildGraph")
+        scripts = ("Platforms/Windows", "Platforms/Microsoft", "Platforms/SteamDeck", "BuildGraph")
+        excluded = ("*.xml", "*/runtimes/[!w]*")
+        for name in WIN_REQUIRED:
+            if not os.path.isfile(os.path.join(root, name)):
+                raise RuntimeToolError(f"Windows runtime requires {name}")
+            files.add(name)
+        game_input = f"{WIN_REDIST}/GameInputRedist.msi"
+        if os.path.isfile(os.path.join(root, game_input)):
+            files.add(game_input)
+    else:
+        extensions = ("Mac", "Apple")
+        scripts = ("Platforms/Mac", "Platforms/Apple")
+        excluded = ("*.xml", "*/runtimes/[!o]*", "*/runtimes/osx-x64/*")
+    files.update(path for path in files_below(root, AUTOMATION) if not matches(path, (*excluded, f"{AUTOMATION}/AutomationScripts/*")))
+    for script in ("Scripts", "Turnkey", *scripts):
+        files.update(path for path in files_below(root, f"{AUTOMATION}/AutomationScripts/{script}") if not matches(path, excluded))
+    dotnet = dotnet_folder(root, platform)
     for part in DOTNET_PARTS:
+        if windows and part == "dotnet":
+            part = "dotnet.exe"
         files.update(files_below(root, f"{dotnet}/{part}"))
     records = files_below(root, SCRIPT_RECORDS)
-    files.update(path for path in records if not path.endswith(".Automation.json") or os.path.basename(path).split(".")[0] in SCRIPTS)
+    files.update(path for path in records if not path.endswith(".Automation.json") or os.path.basename(path).split(".")[0] in (*SCRIPTS, *extensions))
     for top in ("Engine/Source", *(plugin.folder for plugin in chosen)):
         files.update(path for path in files_below(root, top) if matches(path, RULES))
     for plugin in chosen:
@@ -320,10 +363,10 @@ def select_files(root: str, plugins: Dict[str, Plugin], chosen: List[Plugin]) ->
 
     left_out = tuple(f"{plugin.folder}/*" for name, plugin in plugins.items() if plugin not in chosen)
     for program in PROGRAMS:
-        receipt = f"{BINARIES}/{program}.target"
+        receipt = f"{WIN_BINARIES if windows else BINARIES}/{program}.target"
         named = receipt_files(read_unreal_json(os.path.join(root, receipt)))
         files.add(receipt)
         for path in named:
             if os.path.isfile(os.path.join(root, path)) and not matches(path, left_out) and not matches(path, UNUSED_PRODUCTS):
                 files.add(path)
-    return sorted(path for path in files if not matches(path, UNUSED_FILES))
+    return sorted(path for path in files if not matches(path, WIN_UNUSED if windows else UNUSED_FILES))

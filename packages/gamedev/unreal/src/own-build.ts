@@ -1,9 +1,9 @@
 /**
  * WASD Engine's own build of Unreal Engine: the parts of Epic's engine that Blueprint games need to be made, played,
- * and packaged, a game program compiled once for them, the answers to Unreal's questions about Xcode, and WASD Engine's
+ * and packaged, a game program compiled once for them, the answers to Unreal's questions about Xcode on macOS, and WASD Engine's
  * plugin compiled for the build, so that the user installs neither Unreal Engine nor a compiler. WASD Engine downloads
  * it into its data folder once the user picked Unreal Engine and accepted Epic's license; a source checkout may hold
- * one that `wasdengine/unreal/build.sh --install` made. `wasdengine/unreal/BUILD.md` describes its folder and manifest.
+ * a build made with `--install`. `wasdengine/unreal/BUILD.md` describes its folder and manifest.
  * @module @deepseek-ai/dsh-unreal/src/own-build
  */
 import { createHash, randomUUID } from 'node:crypto'
@@ -200,7 +200,8 @@ export function runEngineName(engine: UnrealEngine, reported: string): string {
 }
 
 /**
- * The unpacking of a Host process: the system's own `tar`, which reads xz-compressed archives.
+ * The system's own `tar` reads gzip archives on Windows and xz on macOS. Use the destination as cwd and pass only
+ * a relative archive name because Windows' tar can misread a Unicode profile folder on the command line.
  * @param commands - runs the process.
  * @param tar - absolute path of `tar`.
  * @param timeoutMs - deadline of one archive, in milliseconds.
@@ -208,7 +209,8 @@ export function runEngineName(engine: UnrealEngine, reported: string): string {
  */
 export function systemTar(commands: CommandHost, tar: string, timeoutMs: number): OwnBuildOptions['unpack'] {
   return async (archive, folder, signal) => {
-    const result = await runCommand(commands, { argv: [tar, '-xf', archive, '-C', folder], cwd: folder, timeoutMs, signal })
+    const name = relative(folder, archive).split(sep).join('/')
+    const result = await runCommand(commands, { argv: [tar, '-xf', name], cwd: folder, timeoutMs, signal })
     if (result.exitCode !== 0 || result.timedOut) {
       throw new UnrealError(`Unpacking Unreal Engine failed: ${buildFailure(result)}`, UNREAL_ERROR.unavailable)
     }
@@ -231,13 +233,15 @@ const IMPORTANT_CAPACITY = `function run([path]) {
  * The free space of a Host process: the disk's free bytes as `statfs` reports them, or more where macOS's `osascript`
  * reads that macOS frees space to make room for a download, which `statfs` leaves out.
  * @param commands - runs `osascript`.
- * @param osascript - absolute path of macOS's `osascript`.
+ * @param osascript - absolute path of macOS's `osascript`, absent on Windows.
  * @param timeoutMs - deadline of the reading, in milliseconds.
  * @returns the freeBytes operation of {@link OwnBuildOptions}.
  */
-export function systemFreeBytes(commands: CommandHost, osascript: string, timeoutMs: number): OwnBuildOptions['freeBytes'] {
+export function systemFreeBytes(commands: CommandHost, osascript: string | undefined, timeoutMs: number): OwnBuildOptions['freeBytes'] {
   return async (folder, signal) => {
+    signal.throwIfAborted()
     const { bavail, bsize } = await statfs(folder)
+    if (osascript === undefined) return bavail * bsize
     const result = await runCommand(commands, { argv: [osascript, '-l', 'JavaScript', '-e', IMPORTANT_CAPACITY, folder], cwd: folder, timeoutMs, signal })
     const capacity = result.exitCode === 0 && !result.timedOut ? Number(result.stdout.trim()) : 0
     // A reading that failed counts for nothing; one that says less than what is free does not take the free bytes away.
@@ -315,6 +319,16 @@ async function checkCreatorData(engine: UnrealEngine, expected: string, signal: 
   if (hash.digest('hex') !== expected) throw new WrongBuildError('The unpacked MetaHuman Creator Core Data differs from its manifest.')
 }
 
+// Both configurations of a Blueprint game and the precompiled plugin must run without a Windows toolchain.
+async function checkWindowsFiles(folder: string, names: readonly string[]): Promise<void> {
+  for (const name of names) {
+    const file = join(folder, name)
+    if (!await exists(file, 'file') || (await stat(file)).size === 0) {
+      throw new WrongBuildError(`The downloaded Windows build of Unreal Engine lacks ${name}.`)
+    }
+  }
+}
+
 /** WASD Engine's own build of Unreal Engine on this computer. */
 export class OwnBuildInstaller {
   /** The manifest once read; a failed read leaves it for the next one. */
@@ -337,9 +351,10 @@ export class OwnBuildInstaller {
     if (local !== undefined && await exists(join(local, RUNTIME_FILE), 'file')) {
       const engine = await this.read(local)
       if (await exists(plugin(local), 'file')) return { state: 'installed', engine, plugin: plugin(local) }
+      const rebuild = this.options.own.key === 'win32-x64' ? 'py -3 -I -B wasdengine/unreal/build_windows.py' : 'wasdengine/unreal/build.sh'
       return {
         state: 'failed',
-        message: `The Unreal Engine build in ${local} holds no WASD Engine plugin compiled from this source. Run wasdengine/unreal/build.sh --out <folder> --plugin-only --install packages/gamedev/unreal/runtime.`,
+        message: `The Unreal Engine build in ${local} holds no WASD Engine plugin compiled from this source. Run ${rebuild} --out <folder> --plugin-only --install packages/gamedev/unreal/runtime.`,
       }
     }
     const folder = join(root, version)
@@ -392,6 +407,13 @@ export class OwnBuildInstaller {
     if (!hasBuild && !build) {
       throw unavailable('Unreal Engine is no longer installed. Before WASD Engine installs it again, the user accepts Epic\'s license for it in Settings › General, under Game engines.')
     }
+    const checkBuild = (engine: UnrealEngine): void => {
+      if (engine.own?.release !== version) {
+        throw new WrongBuildError(`The downloaded build of Unreal Engine is version ${engine.own?.release}, not ${version}.`)
+      }
+      if (engine.build !== artifact.build) throw new WrongBuildError('The unpacked Unreal Engine does not match the build in its manifest.')
+    }
+    if (hasBuild) checkBuild(await this.read(folder))
     const parts = hasBuild ? [] : artifact.parts
     const files = [...parts, artifact.plugin]
     // The installation's own names of its downloads, and the folder that it unpacks them into.
@@ -417,14 +439,20 @@ export class OwnBuildInstaller {
       progress({ phase: 'extracting' })
       await mkdir(join(staging, pluginFolder), { recursive: true })
       await unpack(heldFile(artifact.plugin), join(staging, pluginFolder), signal)
+      const windows = this.options.own.key === 'win32-x64'
+      if (windows) {
+        await checkWindowsFiles(join(staging, pluginFolder), [
+          PLUGIN_FILE, 'Binaries/Win64/UnrealEditor-WasdEngine.dll', 'Binaries/Win64/UnrealEditor-WasdEngineStart.dll',
+        ])
+      }
       if (!hasBuild) {
         await unpackAll(unpack, parts.map(part => heldFile(part)), staging, signal)
         const unpacked = await this.read(staging)
-        if (unpacked.own?.release !== version) {
-          throw new UnrealError(`The downloaded build of Unreal Engine is version ${unpacked.own?.release}, not ${version}.`, UNREAL_ERROR.unavailable)
-        }
-        if (unpacked.build !== artifact.build) {
-          throw new WrongBuildError('The unpacked Unreal Engine does not match the build in its manifest.')
+        checkBuild(unpacked)
+        if (windows) {
+          await checkWindowsFiles(join(staging, 'Engine/Binaries/Win64'), [
+            'UnrealEditor-Cmd.exe', 'UnrealGame.exe', 'UnrealGame-Win64-Shipping.exe',
+          ])
         }
         await checkCreatorData(unpacked, artifact.creatorDataSha256, signal)
       }
@@ -435,6 +463,7 @@ export class OwnBuildInstaller {
           await renameHeld(download, staging, folder, signal)
         } else {
           // The build that was there, or that another Host installed meanwhile, stays; the plugin of this source joins it.
+          checkBuild(await this.read(folder))
           await removeUnneeded(join(folder, pluginFolder))
           await renameHeld(download, join(staging, pluginFolder), join(folder, pluginFolder), signal)
         }
@@ -524,7 +553,7 @@ export class OwnBuildInstaller {
         runtimePlugins: new Set(runtimePlugins),
         gamePlugins: new Set(gamePlugins),
         shaderPlugins,
-        developerDirs: { Libraries: standIn('Libraries'), Source: standIn('Source') },
+        ...own.key === 'darwin-arm64' ? { developerDirs: { Libraries: standIn('Libraries'), Source: standIn('Source') } } : {},
       },
     }
   }

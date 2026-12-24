@@ -2,10 +2,8 @@
 export const CREATOR_PLUGINS = ['MetaHumanCharacter', 'MetaHumanSDK', 'RigLogic']
 const PLUGIN = 'Engine/Plugins/MetaHuman/MetaHumanCharacter'
 export const OPTIONAL = `${PLUGIN}/Content/Optional`
-export const CREATOR_FILES = {
+const ASSETS = {
   [`${PLUGIN}/MetaHumanCharacter.uplugin`]: '{}',
-  [`${PLUGIN}/Binaries/Mac/libUnrealEditor-MetaHumanCharacterEditor.dylib`]: 'editor',
-  'Engine/Binaries/ThirdParty/EOSSDK/Mac/libEOSSDK-Mac-Shipping.dylib': 'editor',
   [`${OPTIONAL}/Animation/TemplateAnimations/Idle.uasset`]: 'asset',
   [`${OPTIONAL}/Body/FixedCompatibility/body.dna`]: 'asset',
   [`${OPTIONAL}/BodyTextures/skin.uasset`]: 'asset',
@@ -13,6 +11,17 @@ export const CREATOR_FILES = {
   [`${OPTIONAL}/Grooms/Bindings/Hair/WI_Hair_A.uasset`]: 'asset',
   [`${OPTIONAL}/Presets/Ada.uasset`]: 'asset',
   [`${OPTIONAL}/TextureSynthesis/TS/compressed.ar`]: 'asset',
+}
+
+export const CREATOR_FILES = {
+  ...ASSETS,
+  [`${PLUGIN}/Binaries/Mac/libUnrealEditor-MetaHumanCharacterEditor.dylib`]: 'editor',
+  'Engine/Binaries/ThirdParty/EOSSDK/Mac/libEOSSDK-Mac-Shipping.dylib': 'editor',
+}
+export const WINDOWS_CREATOR_FILES = {
+  ...ASSETS,
+  [`${PLUGIN}/Binaries/Win64/UnrealEditor-MetaHumanCharacterEditor.dll`]: 'editor',
+  'Engine/Binaries/Win64/EOSSDK-Win64-Shipping.dll': 'eos',
 }
 
 // The same inventory as the Python fixture in wasdengine/unreal/test_runtime.py.

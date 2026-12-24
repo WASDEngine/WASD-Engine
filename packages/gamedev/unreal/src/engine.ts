@@ -21,9 +21,9 @@ export interface OwnBuild {
   readonly shaderPlugins: readonly string[]
   /**
    * The answers to Unreal's questions about Xcode, which nothing in the build needs, for each way of handing shaders
-   * to the graphics processor: absolute `Developer` folders, which `DEVELOPER_DIR` names.
+   * to the graphics processor: absolute `Developer` folders, which `DEVELOPER_DIR` names. Absent on Windows.
    */
-  readonly developerDirs: { readonly Libraries: string; readonly Source: string }
+  readonly developerDirs?: { readonly Libraries: string; readonly Source: string }
 }
 
 /** An installed Unreal Engine. */

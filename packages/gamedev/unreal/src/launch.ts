@@ -25,7 +25,7 @@ export const UNREAL_ENV: Readonly<Record<string, string | undefined>> = {
 
 /**
  * The environment of the Unreal processes of an engine. The user's engine also gets the `Developer` folder of the Xcode
- * that it uses, where the system names another. WASD Engine's own build names the answers to Unreal's questions about
+ * that it uses, where the system names another. WASD Engine's Mac build names the answers to Unreal's questions about
  * Xcode instead: for the shaders that this computer runs, and for a cook always Metal libraries, which every Mac that
  * runs a packaged game takes.
  * @param engine - the engine.
@@ -34,8 +34,9 @@ export const UNREAL_ENV: Readonly<Record<string, string | undefined>> = {
  */
 export function unrealEnv(engine: UnrealEngine, use: 'run' | 'cook'): Readonly<Record<string, string | undefined>> {
   const { own, platform } = engine
+  if (platform.name === 'Win64') return UNREAL_ENV
   const shaders = use === 'run' && platform.ownBuild?.shaders === 'Source' ? 'Source' : 'Libraries'
-  const DEVELOPER_DIR = own === undefined ? platform.developerTools.env.DEVELOPER_DIR : own.developerDirs[shaders]
+  const DEVELOPER_DIR = own === undefined ? platform.developerTools.env.DEVELOPER_DIR : own.developerDirs?.[shaders]
   return DEVELOPER_DIR === undefined ? UNREAL_ENV : { ...UNREAL_ENV, DEVELOPER_DIR }
 }
 

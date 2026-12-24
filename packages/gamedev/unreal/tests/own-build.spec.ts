@@ -4,7 +4,8 @@
  */
 import { execFileSync, spawnSync } from 'node:child_process'
 import { mkdir, readdir, readFile, statfs, utimes, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import {
   OwnBuildInstaller, pluginSourceDigits, runEngineName, systemFreeBytes, systemTar, WrongBuildError,
@@ -25,7 +26,7 @@ async function installer(files: ReadonlyMap<string, string>, options: Partial<Ow
   readonly asked: string[]
 }> {
   const folder = await scratch()
-  const platform = fakePlatform('mac', folder)
+  const platform = options.platform ?? fakePlatform('mac', folder)
   const download = network(files)
   const root = join(folder, 'engine')
   const own = new OwnBuildInstaller({
@@ -105,6 +106,81 @@ describe('WASD Engine\'s own build of Unreal Engine', () => {
     await expect(own.install(SOURCE, () => undefined, going)).rejects.toBeInstanceOf(WrongBuildError)
     expect((await readdir(root)).filter(name => !name.startsWith('.part-'))).toEqual([previous])
   })
+
+  it.each([
+    'Engine/Binaries/Win64/UnrealGame-Win64-Shipping.exe',
+    'Engine/Binaries/Win64/UnrealEditor-Cmd.exe',
+    'Engine/Binaries/Win64/EOSSDK-Win64-Shipping.dll',
+    'Engine/Plugins/MetaHuman/MetaHumanCharacter/Binaries/Win64/UnrealEditor-MetaHumanCharacterEditor.dll',
+    'Binaries/Win64/UnrealEditor-WasdEngineStart.dll',
+  ])('keeps the previous Windows build if unpacking leaves an empty %s', async (file) => {
+    const platform = fakePlatform('windows', await scratch())
+    const { own, root } = await installer(published({ windows: true }), {
+      platform,
+      unpack: async (path, folder) => {
+        await unpack(path, folder)
+        if (Object.hasOwn(JSON.parse(await readFile(path, 'utf8')) as object, file)) await writeFile(join(folder, file), '')
+      },
+    })
+    await writeFiles(root, { '5.9.0-wasd.1/runtime.json': '{}' })
+    await expect(own.install(SOURCE, () => undefined, going)).rejects.toBeInstanceOf(WrongBuildError)
+    expect((await readdir(root)).filter(name => !name.startsWith('.part-'))).toEqual(['5.9.0-wasd.1'])
+  })
+
+  it('checks the installed Windows build before replacing only the plugin', async () => {
+    const platform = fakePlatform('windows', await scratch())
+    const { own, root, asked } = await installer(published({ windows: true }), { platform })
+    const descriptor = `${VERSION}/runtime.json`
+    const windows = { ...RUNTIME, platform: 'win32', arch: 'x64' }
+    await writeFiles(root, { [descriptor]: JSON.stringify(RUNTIME) })
+    await expect(own.install(SOURCE, () => undefined, going, false)).rejects.toThrow('for this computer')
+    await writeFiles(root, { [descriptor]: JSON.stringify({ ...windows, build: 'different' }) })
+    await expect(own.install(SOURCE, () => undefined, going, false)).rejects.toBeInstanceOf(WrongBuildError)
+    expect(asked).toEqual([MANIFEST])
+    await writeFiles(root, { [descriptor]: JSON.stringify(windows) })
+    await own.install(SOURCE, () => undefined, going, false)
+    expect(asked).toEqual([MANIFEST, `https://example.test/unreal/win-plugin-${SOURCE}.tar.gz`])
+  })
+
+  it('resumes the Windows builder’s split archives and extracts them under a non-ASCII profile', async () => {
+    const folder = await scratch()
+    const platform = fakePlatform('windows', folder)
+    const script = 'from test_windows import make_release; import sys; print(make_release(sys.argv[1]))'
+    const manifest = execFileSync(process.platform === 'win32' ? 'python' : 'python3', ['-B', '-c', script, folder], {
+      cwd: fileURLToPath(new URL('../../../../wasdengine/unreal/', import.meta.url)), encoding: 'utf8', windowsHide: true,
+    }).trim()
+    const commands = await fakeCommands(folder)
+    const free = systemFreeBytes(commands, platform.ownBuild!.osascript, 60_000)
+    expect(await free(folder, going)).toBeGreaterThan(0)
+    const requests: string[] = []
+    let interrupted = false
+    const download = {
+      ...network(new Map()),
+      fetch: async (url: string) => {
+        requests.push(url)
+        if (!interrupted && url.endsWith('.2.tar.gz')) {
+          interrupted = true
+          return new Response('interrupted', { status: 404 })
+        }
+        const path = url === MANIFEST ? manifest : join(dirname(manifest), basename(url))
+        return new Response(new Uint8Array(await readFile(path)))
+      },
+    }
+    const root = join(folder, 'Zoë 王', 'engine')
+    const tar = process.platform === 'win32' ? platform.ownBuild!.tar : '/usr/bin/tar'
+    const { own } = await installer(new Map(), {
+      platform, root, download, manifestSha256: sha256(await readFile(manifest, 'utf8')), unpack: systemTar(commands, tar, 60_000),
+    })
+    await expect(own.install(SOURCE, () => undefined, going)).rejects.toThrow('404')
+    expect(await readdir(root)).toEqual([expect.stringMatching(/^\.part-/u)])
+    await own.install(SOURCE, () => undefined, going)
+    expect(requests.filter(url => url.endsWith('.1.tar.gz'))).toHaveLength(1)
+    expect(requests.filter(url => url.endsWith('.2.tar.gz'))).toHaveLength(2)
+    const found = await own.find(SOURCE)
+    expect(found).toMatchObject({ state: 'installed', engine: { platform: { name: 'Win64' }, own: { release: VERSION } } })
+    if (found.state === 'installed') expect(found.engine.own?.developerDirs).toBeUndefined()
+    expect(await readdir(root)).toEqual([VERSION])
+  }, 30_000)
 
   it('continues from the downloads that finished before, and downloads one of another size again', async () => {
     const { own, root, asked } = await installer(published())

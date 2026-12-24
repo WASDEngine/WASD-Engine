@@ -3,14 +3,14 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/upgrade-guide/v1.3.0/unreal-engine-selection/guide.md
 /:
-  en: d50a747ca4f04ddc
-  zh: 43216b0fb7732b70
-/selecting-unreal-engine-for-c-projects-on-mac:
-  en: 579a091f088bccd7
-  zh: c0624e6d3c1b4d5c
-/selecting-unreal-engine-for-c-projects-on-mac/change:
-  en: 6fa3f22490c34fb5
-  zh: 2142f006145c3eca
-/selecting-unreal-engine-for-c-projects-on-mac/migration:
-  en: 228227c4d0d562f1
-  zh: cfaf8a2ac556f6e6
+  en: 78f11aaeac781d48
+  zh: e4ca72eda42cddff
+/selecting-unreal-engine-for-c-projects-on-mac-and-windows:
+  en: 8025d93120f236ca
+  zh: 9a027d3c58539ae0
+/selecting-unreal-engine-for-c-projects-on-mac-and-windows/change:
+  en: 45b01fb4a48cf5b6
+  zh: 96a360087c08a4e0
+/selecting-unreal-engine-for-c-projects-on-mac-and-windows/migration:
+  en: 1489ccc1c78c51d5
+  zh: e203a170c90cd45e

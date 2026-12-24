@@ -3,7 +3,7 @@
  * with an Intel or AMD processor, and everything in which Unreal Engine differs between them.
  * @module @deepseek-ai/dsh-unreal/src/platform
  */
-import { join } from 'node:path'
+import { join, win32 } from 'node:path'
 import { visualStudio, xcode, type DeveloperTools } from './developer-tools.ts'
 
 /** A computer. */
@@ -23,11 +23,11 @@ export interface Computer {
 }
 
 /** How WASD Engine's own build of Unreal Engine runs on a kind of computer. */
-export interface OwnBuildPlatform {
-  /** The build's name of the computer, `<platform>-<arch>`, under which its manifests list its downloads. */
-  readonly key: string
-  /** The system's own `tar`, which unpacks the build's xz-compressed archives. */
+export type OwnBuildPlatform = {
+  /** The system's own `tar` unpacks the platform's archives. */
   readonly tar: string
+} & ({
+  readonly key: 'darwin-arm64'
   /** The system's own `osascript`, which reads the space that macOS makes on the disk for a download. */
   readonly osascript: string
   /**
@@ -36,7 +36,11 @@ export interface OwnBuildPlatform {
    * which macOS compiles and Unreal's shader model 5 runs on every Mac.
    */
   readonly shaders: 'Libraries' | 'Source'
-}
+} | {
+  readonly key: 'win32-x64'
+  readonly osascript?: never
+  readonly shaders?: never
+})
 
 /** Unreal Engine on one kind of computer. */
 export interface UnrealPlatform {
@@ -107,8 +111,8 @@ function windows({ home, env }: Computer): UnrealPlatform {
     ...launcherFiles(env.LOCALAPPDATA ?? join(home, 'AppData', 'Local'), env.ProgramData ?? 'C:\\ProgramData'),
     installFolder: join(env.ProgramFiles ?? 'C:\\Program Files', 'Epic Games'),
     developerTools: visualStudio(env['ProgramFiles(x86)'] ?? 'C:\\Program Files (x86)'),
-    // Only a Windows PC with Unreal Engine and Visual Studio can make it.
-    ownBuild: undefined,
+    // Git for Windows also distributes tar. Use Windows' own bsdtar regardless of PATH.
+    ownBuild: { key: 'win32-x64', tar: win32.join(env.SystemRoot ?? env.windir ?? 'C:\\Windows', 'System32', 'tar.exe') },
   }
 }
 
