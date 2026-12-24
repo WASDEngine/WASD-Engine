@@ -13,7 +13,7 @@ afterEach(() => { vi.useRealTimers() })
 
 const settle = async (): Promise<void> => { await vi.advanceTimersByTimeAsync(0) }
 
-const blender = (state: ToolSetupState): ToolSetupItem => ({ id: 'blender', state, receivedBytes: 30, totalBytes: 100, calls: { prefix: 'b_' } })
+const blender = (state: ToolSetupState): ToolSetupItem => ({ id: 'blender', state, receivedBytes: 30, totalBytes: 100, calls: [{ prefix: 'b_' }] })
 const viewOf = (state: ToolSetupState): ToolSetupView => ({ items: [blender(state)] })
 
 /** A follow stream the test feeds. */

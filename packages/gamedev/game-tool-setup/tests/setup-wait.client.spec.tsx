@@ -18,8 +18,8 @@ beforeEach(() => { vi.useFakeTimers() })
 afterEach(() => { cleanup(); vi.useRealTimers() })
 
 const MB = 1e6
-const BLENDER: ToolSetupItem = { id: 'blender', state: 'downloading', receivedBytes: 63 * MB, totalBytes: 100 * MB, calls: { prefix: 'mcp__wasd_blender__' } }
-const MAKEHUMAN: ToolSetupItem = { id: 'makehuman', state: 'waiting', receivedBytes: 0, calls: { prefix: 'install_addon', naming: ['mpfb', 'makehuman-assets'] } }
+const BLENDER: ToolSetupItem = { id: 'blender', state: 'downloading', receivedBytes: 63 * MB, totalBytes: 100 * MB, calls: [{ prefix: 'mcp__wasd_blender__' }] }
+const MAKEHUMAN: ToolSetupItem = { id: 'makehuman', state: 'waiting', receivedBytes: 0, calls: [{ prefix: 'install_addon', naming: ['mpfb', 'makehuman-assets'] }] }
 
 type Started = Extract<ToolCallBlock, { phase: 'start' }>
 let calls = 0
@@ -111,6 +111,19 @@ describe('the call that waits', () => {
   it('names the tool in its arguments, where the tool\'s calls share their name with others', () => {
     expect(shows(chatWith(started('install_addon', '{"addon":"mpfb"}')), setupWith(BLENDER, MAKEHUMAN))).toBe('Waiting for MakeHuman to download')
     expect(shows(chatWith(started('install_addon', '{"addon":"terrain3d"}')), setupWith(BLENDER, MAKEHUMAN))).toBe('')
+  })
+
+  it('gets to the engine last, when it needs several tools', () => {
+    const person = chatWith(started('game_create_human', '{"name":"Ari"}'))
+    const calls = [{ prefix: 'game_create_human' }]
+    const unreal: ToolSetupItem = { id: 'unreal', state: 'downloading', receivedBytes: 3 * MB, totalBytes: 100 * MB, calls: [{ prefix: 'unreal_' }, ...calls] }
+    const makehuman: ToolSetupItem = { ...MAKEHUMAN, calls: [...MAKEHUMAN.calls, ...calls] }
+    const blender: ToolSetupItem = { ...BLENDER, calls: [...BLENDER.calls, ...calls] }
+    expect(shows(person, setupWith(blender, unreal, makehuman))).toBe('Waiting for Blender to download63%')
+    expect(shows(person, setupWith({ ...blender, state: 'ready' }, unreal, makehuman))).toBe('Waiting for MakeHuman to download')
+    expect(shows(person, setupWith({ ...blender, state: 'ready' }, unreal, { ...makehuman, state: 'ready' }))).toBe('Waiting for Unreal Engine to download3%')
+    // Nobody can tell which of two engines the project needs.
+    expect(shows(person, setupWith({ ...unreal, calls: [{ prefix: 'unreal_' }] }, { ...makehuman, state: 'ready' }))).toBe('')
   })
 
   it.each<[string, ChatSnapshot, SetupSnapshot, number]>([

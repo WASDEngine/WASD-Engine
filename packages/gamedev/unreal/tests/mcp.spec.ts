@@ -220,6 +220,13 @@ describe('how ready the tools are', () => {
     expect(await unrealMcpProvider({} as never, () => Promise.resolve(status), '5.9').status(going)).toEqual(expected)
   })
 
+  it('says of a new project what the guide says that Unreal games cannot do, which leaves people and Blender\'s add-ons', async () => {
+    const { provider: given } = await provider()
+    const limits = 'Unreal games cannot yet be shared or released on WASD Engine, use its Godot add-ons or multiplayer servers, or be recorded'
+    expect(given.engine?.newProject).toMatch(new RegExp(` ${limits}\\.$`, 'u'))
+    expect(given.instructions).toContain(limits)
+  })
+
   it('checks the types of the arguments that it adds itself', async () => {
     const { provider: given } = await provider()
     const tool = given.tools().find(({ name }) => name === 'unreal_run')!

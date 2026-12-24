@@ -43,8 +43,8 @@ export interface ToolSetupItem {
    * user's Try again and the next start of the app download it again, and an update of WASD Engine expects the new file.
    */
   readonly wrongFile?: true
-  /** The calls that wait for it. */
-  readonly calls: ToolSetupCalls
+  /** The calls that wait for it: those that any of these describes. */
+  readonly calls: readonly ToolSetupCalls[]
 }
 
 /** Every tool of the set-up on this computer. */

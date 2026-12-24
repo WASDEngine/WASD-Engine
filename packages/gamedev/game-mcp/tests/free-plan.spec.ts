@@ -18,7 +18,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import type { DeepSeekAccount } from '@deepseek-ai/dsh-deepseek-account'
-import type { AccountAllowance, AccountProOffer } from '@deepseek-ai/dsh-deepseek-account/types'
+import type { AccountAllowance, AccountProOffer, AccountUsageResetId } from '@deepseek-ai/dsh-deepseek-account/types'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import TypertRegistry from '@deepseek-ai/dsh-typert-registry'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
@@ -144,7 +144,7 @@ async function composition(): Promise<Context> {
 function usageResets(): Pick<AccountAllowance, 'usageResets'> {
   if (usage.resets === undefined) return {}
   const expires = usage.resetsExpire === undefined ? {} : { expiresOn: usage.resetsExpire }
-  return { usageResets: { held: usage.resets, usable: usage.resetsIdle !== true, ...expires } }
+  return { usageResets: { held: usage.resets, next: 'a-reset' as AccountUsageResetId, usable: usage.resetsIdle !== true, ...expires } }
 }
 
 /**

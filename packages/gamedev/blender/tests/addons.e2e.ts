@@ -95,7 +95,8 @@ describe.skipIf(!bpyCached)('wasd_addons in the Blender worker', () => {
   }, 180_000)
 
   it.skipIf(!process.env[ADDON_STORE_VARIABLE])('exports one MakeHuman rig with facial animation and credits', async () => {
-    const path = join(root, 'Sam.glb')
+    const folder = await mkdtemp(join(root, 'export-'))
+    const path = join(folder, 'Sam.glb')
     const run = await makeHuman(process.env[ADDON_STORE_VARIABLE]!, path)
     expect(run.status, run.stderr).toBe(0)
     const glb = await readFile(path)
@@ -105,9 +106,10 @@ describe.skipIf(!bpyCached)('wasd_addons in the Blender worker', () => {
       meshes: { name: string; extras: { targetNames: string[] } }[]
     }
     expect(scene.skins).toHaveLength(1)
-    expect(scene.meshes.map(mesh => mesh.name)).toEqual(['Sam'])
+    // One mesh for each set of morph targets, the face first: Unreal's importer copies a whole mesh for each of its targets.
+    expect(scene.meshes.map(mesh => mesh.name)).toEqual(['Sam', 'Sam_2', 'Sam_3', 'Sam_4'])
     expect(scene.meshes[0]!.extras.targetNames).toContain('blink_l')
-    const report = JSON.parse(await readFile(join(root, 'report.json'), 'utf8')) as { expressions: number; credit: string }
+    const report = JSON.parse(await readFile(join(folder, 'report.json'), 'utf8')) as { expressions: number; credit: string }
     expect(report).toMatchObject({ path, bytes: glb.length, bones: scene.skins[0]!.joints.length })
     expect(report.expressions).toBeGreaterThan(0)
     expect(report.credit).toContain('CC BY')

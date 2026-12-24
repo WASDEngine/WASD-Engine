@@ -14,7 +14,7 @@ import { expect, it, onTestFinished, vi } from 'vitest'
 import ToolSetup, { type ToolSetupView } from '../src/index.ts'
 import { fakeInstallation } from './fixtures.ts'
 
-const CALLS = { prefix: 'mcp__wasd_blender__' }
+const CALLS = [{ prefix: 'mcp__wasd_blender__' }]
 
 /**
  * Boot a profile whose bundle holds the set-up and a plugin that installs Blender, and follow the set-up as a window does.

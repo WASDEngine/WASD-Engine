@@ -26,6 +26,8 @@ const START: GameStart = {
   startTimeoutMs: 1_200_000,
 }
 
+const editorArgs = (start: GameStart, port = 1, token = 't'): string[] => editorArgv({ ...start, longestMs: 2_700_000 }, port, token)
+
 const OWN: OwnBuild = {
   release: '5.9.0-wasd.1', plugins: new Set(), runtimePlugins: new Set(), gamePlugins: new Set(), shaderPlugins: [],
   developerDirs: { Libraries: '/build/Libraries', Source: '/build/Source' },
@@ -41,7 +43,7 @@ describe('the commands that start Unreal', () => {
     const game = gameLaunch(start, compiled)
     expect(game.env).toBe(UNREAL_ENV)
     expect(unrealEnv(start.ready.engine, 'cook')).toBe(UNREAL_ENV)
-    for (const args of [game.argv(1, 't'), editorArgv(start, 1, 't')]) {
+    for (const args of [game.argv(1, 't'), editorArgs(start)]) {
       expect(args[0]).toBe(join(engine.root, 'Engine', 'Binaries', 'Win64', 'UnrealEditor-Cmd.exe'))
       expect(args).toEqual(expect.arrayContaining(['-AgentMode', '-unattended', '-NoTraceServer', `-PLUGIN=${plugin}`]))
       expect(args).not.toContain('-sm5')
@@ -62,7 +64,7 @@ describe('the commands that start Unreal', () => {
     expect(gameLaunch(ownStart(libraries), compiled)).toMatchObject({ env: { DEVELOPER_DIR: '/build/Libraries' } })
     expect(gameLaunch(ownStart(libraries), compiled).argv(1, 't')).not.toContain('-sm5')
     expect(gameLaunch(ownStart(source), compiled).argv(1, 't')).toContain('-sm5')
-    expect(editorArgv(ownStart(source), 1, 't')).toContain('-sm5')
+    expect(editorArgs(ownStart(source))).toContain('-sm5')
   })
 
   it('tells games and editors which Xcode the user\'s engine uses where the system names another', () => {
@@ -144,16 +146,18 @@ describe('the commands that start Unreal', () => {
     const start = { ...START, ready: READY('windows') }
     const program = '/Epic Games/UE_5.9/Engine/Binaries/Win64/UnrealEditor-Cmd.exe'
     expect(gameLaunch(start, compiled).argv(1, 't')).toEqual([program, ...gameLaunch(START, compiled).argv(1, 't').slice(1)])
-    expect(editorArgv(start, 1, 't')).toEqual([program, ...editorArgv(START, 1, 't').slice(1)])
+    expect(editorArgs(start)).toEqual([program, ...editorArgs(START).slice(1)])
   })
 
   it('starts an editor that neither serves other programs nor makes a sound', () => {
-    const argv = editorArgv(START, 4242, 'secret')
+    const argv = editorArgs(START, 4242, 'secret')
     expect(argv.slice(0, 3)).toEqual(['/Epic Games/UE_5.9/Engine/Binaries/Mac/UnrealEditor-Cmd', '/work/Race/Race.uproject', '-nosound'])
     expect(argv).not.toContain('-game')
     expect(argv).toEqual(expect.arrayContaining(['-AgentMode', '-unattended', '-NoMetaHumanAccountPortalLoginFallback']))
     expect(argv.some(option => option.endsWith('bAutoStartServer=False'))).toBe(true)
     expect(argv).toContain('-UDPMESSAGING_TRANSPORT_ENABLE=False')
+    // Of this option, which keeps Unreal from ending an editor that stands still for a long call, the first one counts.
+    expect(argv.indexOf('-HangTimeout=2700')).toBeGreaterThan(argv.indexOf('-extra'))
     // A later option of the same setting takes its place, so the plugin's configuration has the last word.
     const whole = argv.findIndex(option => option.endsWith('bEnableLoadingInEditor=False'))
     expect(whole).toBeGreaterThan(0)
@@ -166,7 +170,7 @@ describe('the commands that start Unreal', () => {
   })
 
   it('has Unreal print its whole log as text, which says why a start failed or a game crashed', () => {
-    for (const argv of [gameLaunch(START, compiled).argv(1, 't'), editorArgv(START, 1, 't')]) {
+    for (const argv of [gameLaunch(START, compiled).argv(1, 't'), editorArgs(START)]) {
       expect(argv).toEqual(expect.arrayContaining(['-stdout', '-AgentModeTextStdOut']))
     }
   })
@@ -249,7 +253,7 @@ describe('the path of WASD Engine\'s plugin on Unreal\'s command line', () => {
     const option = how === 'as it is' ? `-PLUGIN=${plugin}` : `-PLUGIN="${plugin}"`
     expect(gameLaunch(start(system, plugin), compiled).argv(1, 't')).toContain(option)
     checkPluginPath(start(system, plugin).ready)
-    expect(editorArgv(start(system, plugin), 1, 't')).toContain(option)
+    expect(editorArgs(start(system, plugin))).toContain(option)
   })
 
   it.each<[FakeSystem, string, string]>([

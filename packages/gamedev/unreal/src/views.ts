@@ -25,7 +25,12 @@ export async function engineView(status: UnrealStatus, version: string): Promise
     }
     case 'missing':
       if (status.needs !== 'agreement') return { ...view, state: 'missing', needs: status.needs }
-      return { ...view, state: 'missing', needs: 'agreement', terms: EPIC_TERMS, metaHumanCoreData: 'included', ...status.bytes === undefined ? {} : { downloadBytes: status.bytes } }
+      return {
+        ...view, state: 'missing', needs: 'agreement', terms: EPIC_TERMS,
+        ...status.bytes === undefined ? {} : { downloadBytes: status.bytes },
+        // Every build that WASD Engine publishes holds the data; one that is there may be older.
+        ...status.installed === true ? {} : { metaHumanCoreData: 'included' },
+      }
     case 'uncompiled':
     case 'downloadable':
       return { ...view, state: 'missing' }

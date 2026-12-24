@@ -16,7 +16,7 @@ import type { Context, Volatile } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/cordis-plugin-loader'
 import type {} from '@deepseek-ai/dsh-api-workspace-controller'
 import type {} from '@deepseek-ai/dsh-settings'
-import type {} from '@deepseek-ai/dsh-game-tool-setup'
+import type { ToolSetupCalls } from '@deepseek-ai/dsh-game-tool-setup'
 import { stateChanges } from '@deepseek-ai/dsh-game-mcp/kit'
 import z from '@deepseek-ai/schemastery'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
@@ -159,8 +159,11 @@ export default class GameEngines extends TypertRemoteService {
             return () => { this.watchers.delete(listener) }
           },
         })
-        // The names of each engine's tools start with the engine.
-        inner.effect(() => inner.toolSetup.provide({ id, installation, calls: { prefix: `${id}_` } }), `game-engines: tool set-up of ${id}`)
+        // The names of each engine's tools start with the engine. The character tool of the game add-ons imports a person with
+        // the engine of the project, which is certain only for a user who builds games with one engine.
+        const alone = (): boolean => ENGINE_IDS.every(other => this.offers(other) === (other === id))
+        const calls = (): ToolSetupCalls[] => [{ prefix: `${id}_` }, ...alone() ? [{ prefix: 'game_create_human' }] : []]
+        inner.effect(() => inner.toolSetup.provide({ id, installation, calls }), `game-engines: tool set-up of ${id}`)
       }
     })
     ctx.on('loader/volatile-update', (paths) => {

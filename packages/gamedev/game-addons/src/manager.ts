@@ -372,7 +372,7 @@ async function holdsContent(folder: string, sha256: string): Promise<boolean> {
  * @param signal - ends the wait.
  * @throws the signal's reason once it aborts.
  */
-async function settled(operation: Promise<unknown>, signal: AbortSignal): Promise<void> {
+export async function settled(operation: Promise<unknown>, signal: AbortSignal): Promise<void> {
   signal.throwIfAborted()
   const aborted = Promise.withResolvers<never>()
   const abort = (): void => { aborted.reject(signal.reason) }
@@ -401,8 +401,13 @@ function outermost(paths: readonly string[]): string[] {
   return distinct.filter(path => !distinct.some(other => path.startsWith(`${other}/`)))
 }
 
-/** A location inside the project as a project-relative path with `/` separators. */
-function projectRelative(root: string, location: string): string {
+/**
+ * A location inside the project as a project-relative path with `/` separators.
+ * @param root - the project folder's real path.
+ * @param location - the location's real path, whose folders have the names that the disk has for them.
+ * @returns the path.
+ */
+export function projectRelative(root: string, location: string): string {
   return relative(root, location).split(sep).join('/')
 }
 
@@ -892,8 +897,9 @@ function compareVersions(a: string, b: string): number | undefined {
  * Whether a project's copy of an add-on is a newer version than the catalog's.
  * @param version - the copy's version, if anything names it.
  * @param addon - the catalog entry.
+ * @returns false also when the two versions have no order.
  */
-function newerThanCatalog(version: string | undefined, addon: GameAddon): boolean {
+export function newerThanCatalog(version: string | undefined, addon: GameAddon): boolean {
   return version !== undefined && (compareVersions(version, addon.version) ?? 0) > 0
 }
 
@@ -1574,6 +1580,26 @@ export class GameAddonManager {
       result.set(addon.id, { state: 'absent' })
     }
     return result
+  }
+
+  /**
+   * Whether a project's copy of a Godot add-on that WASD Engine wrote is the catalog's version, which a copy without a
+   * record does not tell: it has every file that the catalog ships for the add-on, the same but for its line ends.
+   * @param projectDir - absolute project folder.
+   * @param addon - the catalog entry, whose add-on consists of catalog files alone.
+   * @returns false also when the project has no copy.
+   */
+  async isCurrentCopy(projectDir: string, addon: GameAddon): Promise<boolean> {
+    const copy = join(projectDir, ...addonFolder(addon).split('/'))
+    const lines = async (folder: string, file: string): Promise<string | undefined> =>
+      (await readText(join(folder, ...file.split('/'))))?.replaceAll('\r\n', '\n')
+    for (const overlay of addon.godot?.overlay ?? []) {
+      const source = join(this.catalog.dir, ...overlay.split('/'))
+      for (const file of await overlayFiles(source)) {
+        if (await lines(copy, file) !== await lines(source, file)) return false
+      }
+    }
+    return true
   }
 
   /**

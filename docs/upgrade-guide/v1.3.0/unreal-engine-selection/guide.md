@@ -15,5 +15,14 @@ Previously, an empty `engineRoot` gave priority to Epic's Unreal Engine with Xco
 
 Blueprint projects using the included plugins can keep the default. To keep using an external engine for a profile, follow these steps.
 
-1. In the profile's `cordis.patch.yml`, set `engineRoot` in the `unreal` row's `config` to the absolute folder containing `Engine`. Examples include `C:\Program Files\Epic Games\UE_5.9` on Windows and `/Users/Shared/Epic Games/UE_5.9` on Mac.
+1. In `$DSH_HOME/profiles/<profile>/cordis.patch.yml`, which is `~/.wasdengine/profiles/desktop/cordis.patch.yml` for the Desktop app, add this entry with `engineRoot` set to the absolute folder containing `Engine`. The patch replaces the row's whole `config`, so keep `dataRoot` as it is here. Without it the plugin does not load, and the Unreal tools are gone.
+
+   ```yaml
+   - id: unreal
+     config:
+       dataRoot: !!js dshHomePath('unreal')
+       engineRoot: '/Users/Shared/Epic Games/UE_5.9'
+   ```
+
+   Write a Windows path in single quotes too, such as `'C:\Program Files\Epic Games\UE_5.9'`. In double quotes, YAML takes its backslashes for escapes. If the file already has an `unreal` entry, add `engineRoot` to its `config` instead.
 2. Restart WASD Engine with that profile. In **Settings → General → Game engines**, check that the Unreal card shows the installed version without the managed build label.

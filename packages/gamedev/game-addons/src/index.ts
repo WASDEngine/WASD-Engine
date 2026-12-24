@@ -38,7 +38,7 @@ import { loadCatalog, loadGuides } from './catalog.ts'
 import { nodeDownloadHost } from './download.ts'
 import { GameAddonError } from './errors.ts'
 import { GameAddonManager, type ImportReport } from './manager.ts'
-import { humanTool } from './human.ts'
+import { HUMAN_TOOL, humanTool } from './human.ts'
 import { gameAddonMcpProvider } from './mcp.ts'
 import { addonProject } from './project.ts'
 import { PROMPT_SECTION, sessionPrompt } from './prompt.ts'
@@ -260,7 +260,8 @@ export default class GameAddons extends TypertRemoteService {
         inner.effect(() => {
           const installation = inner.toolSetup.installation(addonSetup(this.manager, id, hostUsed))
           this.setups.set(id, installation)
-          const withdraw = inner.toolSetup.provide({ id, installation, calls: { prefix: TOOL_NAME, naming } })
+          const calls = [{ prefix: TOOL_NAME, naming }, ...id === 'makehuman' ? [{ prefix: HUMAN_TOOL }] : []]
+          const withdraw = inner.toolSetup.provide({ id, installation, calls })
           return async () => {
             withdraw()
             this.setups.delete(id)
@@ -359,7 +360,7 @@ export default class GameAddons extends TypertRemoteService {
     await settings.mutate(this.entryId, [{ op: 'set', path: [ALLOWED_FIELD, id], value: allowed }])
   }
 
-  /** The game project of a folder, or undefined when there is no single nearest project. */
+  /** The nearest game project of a folder, or undefined when there is none or that folder holds several. */
   private async projectIn(directory: string, signal: AbortSignal): Promise<string | undefined> {
     try {
       return await addonProject(directory, undefined, signal)

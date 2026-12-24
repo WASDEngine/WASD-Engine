@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto'
 import { access, readdir, readFile, utimes, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
+import { pathToFileURL } from 'node:url'
+import { materializePayload } from '@deepseek-ai/dsh-app-mcp'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { OwnBuild, UnrealEngine } from '../src/engine.ts'
 import { isUnused } from '@deepseek-ai/dsh-game-mcp/kit'
@@ -19,6 +21,8 @@ interface Computer extends FakeUnreal {
 
 /** The digits that name the source of the plugin that {@link computer} gives the installation. */
 const SOURCE_DIGITS = createHash('sha256').update('Source/WasdEngine/Private/A.cpp\x000\x00').update('WasdEngine.uplugin\x002\x00{}').digest('hex').slice(0, 16)
+/** The folder of that plugin, compiled for the engine that {@link installFakeUnreal} installs. */
+const COMPILED = `61469031-${SOURCE_DIGITS}`
 
 async function computer(config: FakeUnrealConfig = {}, options: Partial<InstallationOptions> = {}, system: FakeSystem = 'mac'): Promise<Computer> {
   const folder = await scratch()
@@ -72,13 +76,13 @@ describe('UnrealInstallation', () => {
     const { installation, engine, data, states, programs, records } = await computer({}, {}, system)
     expect(installation.latest()).toEqual({ state: 'missing', needs: 'engine' })
     expect(await installation.view()).toEqual({ state: 'uncompiled', engine })
-    const plugin = join(data, 'plugin', '61469031-abc123', 'WasdEngine.uplugin')
+    const plugin = join(data, 'plugin', COMPILED, 'WasdEngine.uplugin')
     expect(await Promise.all([installation.install(going), installation.require(going)])).toEqual([{ state: 'ready', engine, plugin }, { state: 'ready', engine, plugin }])
     expect(states.map(({ state }) => state)).toEqual(['uncompiled', 'installing', 'ready'])
     await access(plugin)
     // The compiler's own files and the plugin's object files went.
-    expect(await readdir(join(data, 'plugin'))).toEqual(['61469031-abc123'])
-    expect(await readdir(join(data, 'plugin', '61469031-abc123'))).toEqual(['WasdEngine.uplugin'])
+    expect(await readdir(join(data, 'plugin'))).toEqual([COMPILED])
+    expect(await readdir(join(data, 'plugin', COMPILED))).toEqual(['WasdEngine.uplugin'])
     const started = await programs()
     expect(await installation.view()).toEqual({ state: 'ready', engine, plugin })
     // A view asks nothing about compilers that were found, and an installation only which Xcode is selected.
@@ -211,7 +215,23 @@ describe('UnrealInstallation', () => {
     expect((await readdir(root)).sort()).toEqual(others)
     await configure({})
     expect(await installation.install(going)).toMatchObject({ state: 'ready' })
-    expect((await readdir(root)).sort()).toEqual([...others, '61469031-abc123'])
+    expect((await readdir(root)).sort()).toEqual([...others, COMPILED])
+  })
+
+  it('keeps the compiled plugin while an update changes only its scripts, and compiles it again for other C++ code', async () => {
+    const release = async (script: string, code: string): Promise<string> => {
+      const folder = join(await scratch(), 'plugin')
+      await writeFiles(folder, { 'WasdEngine.uplugin': '{}', 'Content/Python/wasd_human.py': script, 'Source/WasdEngine/Private/A.cpp': code })
+      return await materializePayload(pathToFileURL(folder), dirname(folder))
+    }
+    let source = await release('one = 1', '')
+    const { installation } = await computer({}, { source: () => Promise.resolve(source) })
+    const compiled = await installation.install(going)
+    expect(compiled).toMatchObject({ state: 'ready' })
+    source = await release('two = 2', '')
+    expect(await installation.view()).toEqual(compiled)
+    source = await release('two = 2', 'int Two;')
+    expect(await installation.view()).toMatchObject({ state: 'uncompiled' })
   })
 
   it('marks the plugin as used at each run, which keeps the compilations of other Hosts from deleting it for a day', async () => {
@@ -228,11 +248,11 @@ describe('UnrealInstallation', () => {
     const { installation, data, programs } = await computer({ plugin: { delayMs: 300 } })
     const compiled = installation.install(going)
     await until(async () => (await programs()).includes('AutomationTool.dll'))
-    const folder = join(data, 'plugin', '61469031-abc123')
+    const folder = join(data, 'plugin', COMPILED)
     await writeFiles(folder, { 'WasdEngine.uplugin': '{}', 'Binaries/Mac/UnrealEditor-WasdEngine.dylib': 'the other Host runs it' })
     expect(await compiled).toMatchObject({ state: 'ready' })
     expect((await readdir(folder)).sort()).toEqual(['Binaries', 'WasdEngine.uplugin'])
-    expect(await readdir(join(data, 'plugin'))).toEqual(['61469031-abc123'])
+    expect(await readdir(join(data, 'plugin'))).toEqual([COMPILED])
   })
 
   it('goes on compiling when a caller stops waiting, and looks again meanwhile', async () => {
@@ -325,8 +345,9 @@ describe('UnrealInstallation', () => {
 
   it('shows what keeps it from looking as a failure, and forgets it once a look works', async () => {
     let broken = true
+    const source = await scratch()
     const { installation, engine } = await computer({}, {
-      source: () => broken ? Promise.reject(new Error('no space left')) : Promise.resolve('/payload/abc123/plugin'),
+      source: () => broken ? Promise.reject(new Error('no space left')) : Promise.resolve(source),
     })
     const failed = { state: 'failed', message: 'WASD Engine could not look for Unreal Engine: no space left' }
     expect(await installation.view()).toEqual(failed)
@@ -520,7 +541,7 @@ describe('UnrealInstallation with WASD Engine\'s own build', () => {
     const install = own.install
     own.install = async (source, progress, signal, build) => { permitted.push(build ?? true); await install(source, progress, signal) }
     const { installation, data } = await computer({ xcode: '' }, { ownBuild: own })
-    expect(await installation.view()).toMatchObject({ state: 'missing', needs: 'agreement' })
+    expect(await installation.view()).toMatchObject({ state: 'missing', needs: 'agreement', installed: true })
     await writeFiles(data, { 'agreement.json': JSON.stringify({ version: EPIC_TERMS.version }) })
     expect(await installation.require(going)).toMatchObject({ plugin: '/build/WasdEngine-abc123/WasdEngine.uplugin' })
     expect(permitted).toEqual([false])
@@ -545,7 +566,7 @@ describe('UnrealInstallation with WASD Engine\'s own build', () => {
     const engine = { platform: fakePlatform('mac', folder), root: '/build', version: '5.9.0', build: '61469031' }
     const installed = { state: 'installed', engine: { ...engine, own: OWN }, plugin: '/build/WasdEngine-abc123/WasdEngine.uplugin' } as const
     const { installation, data } = await computer({ xcode: '' }, { ownBuild: ownBuild(engine, installed) })
-    expect(await installation.view()).toEqual({ state: 'missing', needs: 'agreement' })
+    expect(await installation.view()).toEqual({ state: 'missing', needs: 'agreement', installed: true })
     await writeFiles(data, { 'agreement.json': JSON.stringify({ version: EPIC_TERMS.version }) })
     expect(await installation.view()).toEqual({ state: 'ready', engine: installed.engine, plugin: installed.plugin })
   })
@@ -611,7 +632,7 @@ describe('UnrealInstallation with WASD Engine\'s own build', () => {
     const own = ownBuild(engine, { state: 'installed', engine: { ...engine, own: OWN }, plugin: '/build/WasdEngine-abc123/WasdEngine.uplugin' })
     const { installation, data } = await computer({ xcode: '' }, { ownBuild: own })
     await writeFiles(data, { 'agreement.json': JSON.stringify({ version: '2026-01-01' }) })
-    expect(await installation.view()).toEqual({ state: 'missing', needs: 'agreement' })
+    expect(await installation.view()).toEqual({ state: 'missing', needs: 'agreement', installed: true })
     own.found = { state: 'failed', message: 'No plugin.' }
     expect(await installation.view()).toEqual({ state: 'failed', message: 'No plugin.' })
   })
@@ -626,7 +647,7 @@ describe('UnrealInstallation with WASD Engine\'s own build', () => {
     await writeFiles(root, { 'WasdEngine-abc123/WasdEngine.uplugin': '{}' })
     await writeFiles(data, {
       'agreement.json': JSON.stringify({ version: EPIC_TERMS.version }),
-      'plugin/61469031-abc123/WasdEngine.uplugin': '{}',
+      [`plugin/${COMPILED}/WasdEngine.uplugin`]: '{}',
     })
     expect(await installation.view()).toEqual({ state: 'ready', engine, plugin })
     expect(await installation.require(going)).toEqual({ state: 'ready', engine, plugin })

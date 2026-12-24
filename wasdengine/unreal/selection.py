@@ -269,7 +269,8 @@ def files_below(root: str, folder: str) -> List[str]:
     @returns: relative paths.
     @raises RuntimeToolError: when nothing is there.
     """
-    start = os.path.join(root, *folder.split("/"))
+    # Behind the prefix for long paths, Windows takes "." for a name.
+    start = os.path.join(root, *(name for name in folder.split("/") if name != "."))
     if os.path.isfile(start):
         return [folder]
     if not os.path.isdir(start):

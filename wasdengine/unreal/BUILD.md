@@ -14,6 +14,7 @@ WASD Engine maintains this fork of Unreal Engine independently of Epic Games. Ea
 | [xcode-stand-in/](xcode-stand-in) | The `xcrun`, `xcodebuild`, and `Info.plist` of the stand-ins for Xcode. |
 | [LICENSE-UNREAL.md](LICENSE-UNREAL.md), [NOTICE.txt](NOTICE.txt) | Epic's agreement of December 10, 2026, and the notice of the fork, which the build carries as `LICENSE.md` and `NOTICE.txt`. |
 | [test_build.py](test_build.py), [test_runtime.py](test_runtime.py), [test_windows.py](test_windows.py) | Test the builders, inventories, archives, installation and updates with synthetic files. |
+| [test_human.py](test_human.py) | Tests the plugin's Python scripts that import and assemble people, with stand-ins for Unreal's Python API. |
 
 ## The build
 
@@ -42,7 +43,7 @@ py -3 -I -B wasdengine/unreal/runtime.py check-creator --target win32-x64 --engi
 py -3 -I -B wasdengine/unreal/build_windows.py --out C:\w --engine "C:\Program Files\Epic Games\UE_5.9"
 ```
 
-Use `--install packages/gamedev/unreal/runtime` to install into the source checkout's `win32-x64` folder as well. Add `--plugin-only` to refresh just the plugin of a matching local build. For a plugin release, `--parts-from` can reuse the earlier engine archives in the same output directory.
+Use `--install packages/gamedev/unreal/runtime` to install into the source checkout's `win32-x64` folder as well. Core Data holds a path of 205 characters, so some files there have paths of more than 259. The installer and Unreal open them through Windows' `\\?\` prefix. Other programs, such as File Explorer, may not open or delete them unless Windows has long paths turned on. Add `--plugin-only` to refresh just the plugin of a matching local build. For a plugin release, `--parts-from` can reuse the earlier engine archives in the same output directory.
 
 The builder runs AutomationTool and UnrealBuildTool with the engine's .NET host. It prepares Development and Shipping game targets, rebases their receipts to the packaged engine and checks the x64 binaries, both Creator libraries and the compiled plugin. It places the Microsoft runtime DLLs beside the editor and .NET host. The managed cook uses the prebuilt game through a directory junction and checks the staged launcher, game executable and redistributables before replacing an export.
 

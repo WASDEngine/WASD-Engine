@@ -30,7 +30,7 @@ _SHIRT = {
 
 
 class _Unavailable(Exception):
-    """Creator cannot finish this request. Only our own messages can reach the caller."""
+    """Creator cannot finish this request."""
 
 
 def _core_data():
@@ -41,6 +41,11 @@ def _core_data():
     if not any((data / "BodyTextures").glob("*.uasset")) or not any((data / "TextureSynthesis").rglob("*.ar")):
         raise _Unavailable(_CORE_DATA)
     return data
+
+
+def _random(spec):
+    # Python takes a seed and its negative for the same one.
+    return random.Random(spec["seed"] % 2 ** 32)
 
 
 def _candidates(spec, dirty, epic_cloud):
@@ -77,7 +82,7 @@ def _candidates(spec, dirty, epic_cloud):
         raise _Unavailable("Choose an installed MetaHuman preset name.")
     paths, online = sorted(presets), sorted(stock)
     if not requested:
-        rng = random.Random(spec["seed"])
+        rng = _random(spec)
         rng.shuffle(paths)
         rng.shuffle(online)
     return [(path, False) for path in paths] + [(path, True) for path in online]
@@ -119,7 +124,7 @@ def _groom(data, spec):
         "detective": ("_S_", "Crop"), "mechanic": ("_S_", "Fade"), "mentor": ("Curl", "_S_"),
     }
     matches = [path for path in hair if any(style in path.stem for style in styles[spec["preset"]])]
-    selected = random.Random(spec["seed"]).choice(matches or hair)
+    selected = _random(spec).choice(matches or hair)
     return f"{_OPTIONAL}/Grooms/Bindings/Hair/{selected.stem}"
 
 
@@ -201,7 +206,8 @@ def _prepare_stock(editor, character, quality):
         sources.body_albedo = sources.body_normal = sources.body_cavity = sources.body_masks = size
         editor.commit_skin_settings(character, skin)
         request = unreal.MetaHumanCharacterTextureRequestParams(blocking=True, report_progress=False)
-        editor.request_texture_sources(character, request)
+        # What Epic's services answered stays in the Unreal log.
+        _logged(editor.request_texture_sources, character, request)
         if not _has_sources(character, size):
             raise _Unavailable(f"Creator could not download all face and body textures. {_RECONNECT}")
 
@@ -214,7 +220,7 @@ def _prepare_stock(editor, character, quality):
         rigs = unreal.MetaHumanRigType
         rig = rigs.JOINTS_ONLY if quality == "crowd" else rigs.JOINTS_AND_BLEND_SHAPES
         request = unreal.MetaHumanCharacterAutoRiggingRequestParams(blocking=True, report_progress=False, rig_type=rig)
-        editor.request_auto_rigging(character, request)
+        _logged(editor.request_auto_rigging, character, request)
         if not ready():
             raise _Unavailable(f"Creator could not finish the facial rig. {_RECONNECT}")
     return size.value // 1024
@@ -259,8 +265,38 @@ def _assembled(assets, blueprint):
     return len(rigged) == 2 and dressed
 
 
-def create_human(spec, epic_cloud=False):
-    """Only the host's separate opt-in permits using Epic services for stock presets."""
+def _first_line(error):
+    # Unreal's messages can go on for many lines. WASD Engine takes the local folders out of them.
+    return next(iter(str(error).splitlines()), "")[:300]
+
+
+def _logged(call, *args):
+    # Unreal raises the first script error that a call logged once the call has returned, also when the call succeeded,
+    # as with a control rig that cannot break a link. What the call was to make tells whether it did.
+    try:
+        call(*args)
+    except RuntimeError as error:
+        return _first_line(error)
+    return ""
+
+
+def _saved(assets, folder):
+    try:
+        return assets.save_directory(folder)
+    except RuntimeError:
+        # A script failed meanwhile, which does not tell whether the save did. A second one takes only what is left.
+        return assets.save_directory(folder)
+
+
+def create_human(spec, epic_cloud, unfinished):
+    """Return verified editable and playable assets, or a reason and whether fallback is safe.
+
+    Only the host's separate opt-in permits using Epic services for stock presets. With it, nothing that Unreal logs or
+    raises is quoted, since that can repeat what the services answered and name the user's account.
+
+    The file `unfinished` marks the folder as this assembly's, whatever ends it. WASD Engine deletes it once this returned,
+    and the whole folder if the call was stopped.
+    """
     name = spec["name"]
     if not re.fullmatch("[A-Za-z_][A-Za-z0-9_]*", name):
         return {"ok": False, "reason": "Use a portable character name.", "fallback": False}
@@ -276,12 +312,14 @@ def create_human(spec, epic_cloud=False):
         # registry can miss unsaved nested packages. Check the disk and dirty packages.
         dirty = {p.get_name().casefold() for p in unreal.EditorLoadingAndSavingUtils.get_dirty_content_packages()}
         prefix = folder.casefold() + "/"
-        if (content / folder[6:]).exists() or any(path.startswith(prefix) for path in dirty):
+        directory = content / folder[6:]
+        draft = content / f"{source[6:]}.uasset"
+        if directory.exists() or any(path.startswith(prefix) for path in dirty):
             return {"ok": False, "reason": f"{folder} already exists. Choose a new name.", "fallback": False}
         if not hasattr(unreal, "MetaHumanCharacterEditorSubsystem"):
             raise _Unavailable("MetaHuman Creator is unavailable in this Unreal session.")
         flags = unreal.SystemLibrary.get_command_line().lower().split()
-        if not {"-agentmode", "-unattended", "-nometahumanaccountportalloginfallback", "-nop4"}.issubset(flags):
+        if not {"-agentmode", "-unattended", "-nometahumanaccountportalloginfallback"}.issubset(flags):
             raise _Unavailable("Restart Unreal in WASD Engine to assemble a preset in Agent Mode.")
         data = _core_data()
         candidates = _candidates(spec, dirty, epic_cloud)
@@ -327,33 +365,53 @@ def create_human(spec, epic_cloud=False):
                 elif not editor.can_build_meta_human(character):
                     raise _Unavailable("Styling invalidated the local MetaHuman rig or textures.")
                 stage = f"assembling {folder}"
+                # The preparation can take minutes. What came into the folder meanwhile is not this call's to mark, except
+                # for the draft, which Unreal saves as it copies the preset in a project with source control.
+                if any(file.is_file() and file != draft for file in directory.rglob("*")):
+                    return {"ok": False, "reason": f"{folder} already exists. Choose a new name.", "fallback": False}
+                directory.mkdir(parents=True, exist_ok=True)
+                (directory / unfinished).touch()
                 building = True
-                editor.build_meta_human(character, params)
+                logged = _logged(editor.build_meta_human, character, params)
+                logged = f" Unreal logged an error during the assembly: {logged}" if logged and epic_cloud is not True else ""
             finally:
                 if editor.is_object_added_for_editing(character):
-                    editor.remove_object_to_edit(character)
+                    # An error logged while the draft closes says nothing about the character.
+                    _logged(editor.remove_object_to_edit, character)
                 if not building:
                     # Only discard this invocation's unsaved draft. Once assembly starts
                     # there may be other packages referring to it. Never delete those.
-                    if (content / f"{source[6:]}.uasset").exists() or not assets.delete_loaded_asset(character):
+                    if draft.exists() or not assets.delete_loaded_asset(character):
                         raise _Unavailable(f"Check {source} before retrying. Creator could not discard its draft.")
                     fallback = True
 
             stage = f"saving {folder}"
             if not _assembled(assets, blueprint):
-                raise _Unavailable(f"Could not verify the assembled face, body and clothes. Check {folder} before retrying.")
-            if not assets.save_directory(folder) or not all(
+                raise _Unavailable(f"Could not verify the assembled face, body and clothes. Check {folder} before retrying.{logged}")
+            if not _saved(assets, folder) or not all(
                 (content / f"{package[6:]}.uasset").is_file() for package in (source, blueprint)
             ):
                 raise _Unavailable(f"Could not save the complete MetaHuman. Check {folder} before retrying.")
+            # Creator deleted the baked hair of the far levels, which stays in memory until Unreal collects its garbage. Until
+            # then the editor counts it as unsaved, and a later call would refuse to start the editor again.
+            _logged(unreal.SystemLibrary.collect_garbage)
             return {
                 "ok": True, "character": source, "blueprint": blueprint, "preset": preset.get_name(),
-                "note": note,
+                "note": f"{note}{logged}",
             }
-        raise _Unavailable("No matching local MetaHuman preset has both a facial rig and high-resolution textures. Choose a prepared preset or use MakeHuman.")
+        option = "" if epic_cloud is True else (
+            " The user can enable High-fidelity MetaHumans in Settings > General to use Epic's stock presets."
+        )
+        raise _Unavailable(
+            f"No matching local MetaHuman preset has both a facial rig and high-resolution textures.{option} "
+            "Use MakeHuman or a preset that the user prepared."
+        )
     except _Unavailable as error:
         return {"ok": False, "reason": str(error), "fallback": fallback and not spec.get("metahuman_preset")}
     except Exception as error:
-        # Unreal exceptions can contain service responses and local paths.
-        reason = f"MetaHuman failed while {stage} ({type(error).__name__}). Check the Unreal log."
+        said = "." if epic_cloud is True else f": {_first_line(error)}"
+        reason = f"MetaHuman failed while {stage}. {type(error).__name__}{said}"
+        if not fallback:
+            # A draft or an assembly may have left something there.
+            reason = f"{reason.rstrip('.')}. Check {folder} before retrying."
         return {"ok": False, "reason": reason, "fallback": fallback and not spec.get("metahuman_preset")}

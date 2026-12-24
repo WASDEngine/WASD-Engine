@@ -15,17 +15,17 @@
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
 /deepseek-ai-dsh-game-addons/use-this-package:
-  en: 45b8eed00a710fde
-  zh: f914d2b9858b5d3a
+  en: 8edefc90976481c0
+  zh: 0334bae49ae6c4e5
 /deepseek-ai-dsh-game-addons/use-this-package/default-composition:
   en: afae28778a18bd5e
   zh: 6a70e25d0e6f2e3e
 /deepseek-ai-dsh-game-addons/use-this-package/the-catalog:
-  en: 57e23d037b081c2c
-  zh: bf7c0b694f482636
+  en: b3fda4d59ba878ab
+  zh: 91bcf20f935ab8b2
 /deepseek-ai-dsh-game-addons/use-this-package/the-tool:
-  en: c26facfc2df0a412
-  zh: b4e330daee1f9e1d
+  en: 42f170af8d8b3665
+  zh: fb2ea54441548429
 /deepseek-ai-dsh-game-addons/use-this-package/when-the-agent-installs-one:
   en: ce7e6eacadc8da6d
   zh: c71387e67df8d054
@@ -78,11 +78,11 @@
   en: 5ae2356d17bdfb07
   zh: 3db1377eb0f3c532
 /deepseek-ai-dsh-game-addons/model-experience/tool-declaration/what-the-model-sees:
-  en: ed545933a0fc016a
-  zh: 360385b3af455dd6
+  en: 30c3af18002acd7d
+  zh: c0427022078c7d8b
 /deepseek-ai-dsh-game-addons/model-experience/tool-declaration/token-effect:
-  en: 66402c03c7f0996e
-  zh: 8a0e082dd5688cfe
+  en: 9cc007ec4e2a4484
+  zh: b15207363e023f83
 /deepseek-ai-dsh-game-addons/model-experience/tool-declaration/kv-cache-effect:
   en: f9644afc85a6b1ee
   zh: 4d65a72a2dbd24d2

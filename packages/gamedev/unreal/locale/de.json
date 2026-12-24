@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Unreal Engine",
-    "description": "Erstelle, bearbeite, starte und teste Spiele für Unreal Engine 5.9 mit dem Agenten. Auf Macs mit Apple-Chip und unter Windows x64 bevorzugt WASD Engine die eigene Version mit MetaHuman Creator, sofern sie verfügbar ist."
+    "description": "Erstelle, bearbeite, starte und teste Spiele für Unreal Engine 5.9 mit dem Agenten. Genutzt wird die eigene Version von WASD Engine, sofern es sie gibt, sonst die Unreal Engine, die du von Epic Games installierst, auf einem Mac mit Xcode oder einem Windows-PC mit Visual Studio."
   }
 }

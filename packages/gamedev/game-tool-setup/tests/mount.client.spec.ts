@@ -20,7 +20,7 @@ import type { ToolSetupView } from '../src/types.ts'
 usePinnedBrowserLanguages('en-US')
 
 const CONTRIBUTION: TypertRemoteContribution = { package: '@deepseek-ai/dsh-game-tool-setup', descriptors: [] }
-const VIEW: ToolSetupView = { items: [{ id: 'blender', state: 'downloading', receivedBytes: 1, totalBytes: 4, calls: { prefix: 'mcp__wasd_blender__' } }] }
+const VIEW: ToolSetupView = { items: [{ id: 'blender', state: 'downloading', receivedBytes: 1, totalBytes: 4, calls: [{ prefix: 'mcp__wasd_blender__' }] }] }
 const SLOTS = ['settings.account.onboarding.status', 'sidebar.footer.action', 'conversation.chat.process.status'] as const
 type Answer = { ok: true; value: undefined } | { ok: false; error: { message: string } }
 

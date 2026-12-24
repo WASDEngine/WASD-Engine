@@ -30,6 +30,25 @@ export class UnrealError extends HarnessError {
 }
 
 /**
+ * A call that a project's editor did not take, such as one that is busy with other work or has no place to start. Nothing
+ * of the project changed, and the same call works once what the message names is out of the way.
+ */
+export class EditorRefusal extends UnrealError {
+  /** @param message - why, and what to do about it. */
+  constructor(message: string) {
+    super(message, UNREAL_ERROR.editor)
+  }
+}
+
+/** A call for which a project's editor would have to start again, while it holds changes that nobody saved. */
+export class UnsavedChangesError extends UnrealError {
+  /** @param message - why the editor has to start again, and to save the project first. */
+  constructor(message: string) {
+    super(message, UNREAL_ERROR.editor)
+  }
+}
+
+/**
  * The failure of a call whose arguments cannot be used.
  * @param message - which argument is wrong, and how.
  * @returns the error.

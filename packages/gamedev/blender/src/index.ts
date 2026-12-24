@@ -14,7 +14,9 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
-import { AGENT_IMAGE_MAX_EDGE, AppMcpConfig, TOOL_CALL_RESERVE_MS, registerAppMcpPlugin, shippedRuntimeRoot } from '@deepseek-ai/dsh-app-mcp'
+import {
+  AGENT_IMAGE_MAX_EDGE, AppMcpConfig, TOOL_CALL_RESERVE_MS, nodeMachine, registerAppMcpPlugin, shippedRuntimeRoot,
+} from '@deepseek-ai/dsh-app-mcp'
 import { isDownloadUrl, nodeDownloadHost } from '@deepseek-ai/dsh-game-mcp/kit'
 import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
 import type {} from '@deepseek-ai/dsh-deepseek-account'
@@ -88,12 +90,13 @@ export interface Config extends AppMcpConfig {
   addonStore: string
   /**
    * Most script runs that run at once on any computer, whichever calls asked for them: the runs of `run_script`, one per
-   * model and one per sheet of `build_models`, and one per `edit_video` call.
+   * model and one per sheet of `build_models`, one per `edit_video` call, and one per person of `game_create_human`.
    */
   maxScripts: number
   /**
    * Bytes of the computer's physical memory for each script run: at most the computer's memory divided by this,
-   * rounded to the nearest whole number, run at once; 0 leaves memory out of the limit.
+   * rounded to the nearest whole number, run at once. Builds of people, which take more, run at once only as far as they
+   * also fit into half of the computer's memory. 0 leaves memory out of both limits.
    */
   scriptMemoryBytes: number
   /**
@@ -260,7 +263,10 @@ function setUpRuntime(ctx: Context, config: Config, runtime: Installation): void
   }, 'blender: bpy runtime')
   ctx.inject(['toolSetup'], (inner) => {
     inner.effect(() => inner.toolSetup.provide({
-      id: 'blender', installation: runtime, calls: { prefix: `mcp__${BLENDER_SERVER_NAME}__` },
+      id: 'blender',
+      installation: runtime,
+      // The character tool of the game add-ons builds each person in Blender.
+      calls: [{ prefix: `mcp__${BLENDER_SERVER_NAME}__` }, { prefix: 'game_create_human' }],
     }), 'blender: tool set-up')
   })
 }
@@ -309,6 +315,7 @@ export function apply(ctx: Context, config: Config): void {
     ...config.modelUploads ? { makers: { tools: ['build_models'], called: (call) => { makers.called(call) } } } : {},
   })
   setUpRuntime(ctx, config, runtime)
-  provideMakeHuman(ctx, config.dataRoot, ready)
+  // Half of the computer's memory, which leaves the rest to the app, the game, and the other script runs.
+  provideMakeHuman(ctx, config.dataRoot, ready, config.scriptMemoryBytes === 0 ? Infinity : nodeMachine().totalMemoryBytes / 2)
   uploadModels(ctx, config, makers)
 }

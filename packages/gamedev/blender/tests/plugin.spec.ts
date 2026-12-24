@@ -121,7 +121,7 @@ it('offers its bpy runtime to the app\'s set-up of its tools until it is dispose
   // No release has a build for this computer, so nothing downloads.
   const fiber = ctx.plugin(Blender, { dataRoot: '/nonexistent/wasd-blender-plugin-spec', runtimePlatforms: [] })
   await fiber
-  expect(provided).toMatchObject([{ id: 'blender', calls: { prefix: 'mcp__wasd_blender__' } }])
+  expect(provided).toMatchObject([{ id: 'blender', calls: [{ prefix: 'mcp__wasd_blender__' }, { prefix: 'game_create_human' }] }])
   expect(await provided[0]!.installation.view(new AbortController().signal)).toEqual({ state: 'unsupported' })
   await fiber.dispose()
   expect(provided).toEqual([])

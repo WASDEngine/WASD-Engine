@@ -16,7 +16,7 @@ afterEach(() => { cleanup(); vi.useRealTimers() })
 
 const MB = 1e6
 const item = (id: ToolSetupId, state: ToolSetupState, extra: Partial<ToolSetupItem> = {}): ToolSetupItem =>
-  ({ id, state, receivedBytes: 0, calls: { prefix: `${id}_` }, ...extra })
+  ({ id, state, receivedBytes: 0, calls: [{ prefix: `${id}_` }], ...extra })
 const IDLE: SetupSnapshot = { phase: 'idle', items: [], percent: undefined, secondsLeft: undefined }
 const RUNNING: SetupSnapshot = {
   phase: 'running', percent: 63, secondsLeft: 61,

@@ -9,7 +9,7 @@ import type { ToolSetupId, ToolSetupItem, ToolSetupState } from '../src/types.ts
 const t = makeTranslate(en)
 
 const item = (id: ToolSetupId, state: ToolSetupState, receivedBytes = 0, totalBytes?: number): ToolSetupItem =>
-  ({ id, state, receivedBytes, ...totalBytes === undefined ? {} : { totalBytes }, calls: { prefix: `${id}_` } })
+  ({ id, state, receivedBytes, ...totalBytes === undefined ? {} : { totalBytes }, calls: [{ prefix: `${id}_` }] })
 
 const setup = (phase: SetupPhase, items: readonly ToolSetupItem[] = [], percent?: number): SetupSnapshot =>
   ({ phase, items, percent, secondsLeft: undefined })

@@ -44,8 +44,15 @@ const CONVERT = {
   description: 'Convert a project of an older Unreal Engine, which cannot open what this one saves. Only after the user agreed to it. Default: false.',
 } as const
 
-/** Brings a file into a project, for the description of the tool that runs it. */
-const IMPORT_SCRIPT = `task = unreal.AssetImportTask(); task.filename = '/absolute/model.glb'; task.destination_path = '/Game/Models'; task.automated = True; task.save = True
+/**
+ * Brings a file into a project, for the description of the tool that runs it. A project's settings for glTF make a skeletal
+ * mesh of each mesh of a character, whose animations and shapes then play apart, so the import takes copies that do not.
+ */
+const IMPORT_SCRIPT = `file = '/absolute/model.glb'; task = unreal.AssetImportTask(); task.filename = file; task.destination_path = '/Game/Models'; task.automated = True; task.save = True
+settings = unreal.InterchangeProjectSettingsScript.get_pipeline_stack_from_source_data(False, unreal.InterchangeManager.create_source_data(file)); task.options = unreal.InterchangePipelineStackOverride()
+for part in settings:
+    if isinstance(part, unreal.InterchangeGenericAssetsPipeline): part.mesh_pipeline.combine_skeletal_meshes_behavior = unreal.InterchangeCombineSkeletalMeshesBehavior.BY_SKELETON
+    task.options.add_pipeline(part)
 unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task]); list(task.imported_object_paths)`
 
 /** Saves what the editor changed, in a function of its own, so that no name of it stays in the agent's scripts. */
@@ -289,7 +296,7 @@ export function editorTools(host: UnrealHost, surface: PictureSurface): ToolDefi
         code: {
           type: 'string',
           required: true,
-          description: `The code. unreal is imported, and world is the open level's or the running game's world. This imports a .glb, .png, or .wav file:\n${IMPORT_SCRIPT}`,
+          description: `The code. unreal is imported, and world is the open level's or the running game's world. This imports a .glb, .png, or .wav file, with the meshes of one skeleton as one:\n${IMPORT_SCRIPT}`,
         },
         where: { type: 'string', enum: ['editor', 'game'], description: `Where the code runs. Default: editor. In the game, ${SET_IN_GAME}` },
         save: { type: 'boolean', description: 'editor: save every changed asset and level afterwards. Default: true.' },

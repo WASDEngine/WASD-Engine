@@ -344,17 +344,30 @@ export interface EditorFiles {
 }
 
 /**
+ * Whether a file lies in a folder of its project.
+ * @param folder - the folder relative to the project's, with `/` separators.
+ * @param path - the file's path, given the same way.
+ * @returns true also where one of the two has other letter cases, as on a disk that takes both.
+ */
+export function isBelow(folder: string, path: string): boolean {
+  return path.toLowerCase().startsWith(`${folder.toLowerCase()}/`)
+}
+
+/**
  * Look at the files that a project's editor reads.
  * @param project - the project.
  * @param signal - cancellation.
+ * @param without - a folder whose files the look leaves out, relative to the project's with `/` separators.
  * @returns the files.
  */
-export async function editorFiles(project: UnrealProject, signal: AbortSignal): Promise<EditorFiles> {
+export async function editorFiles(project: UnrealProject, signal: AbortSignal, without?: string): Promise<EditorFiles> {
   const code: string[] = []
   const data = [project.file]
   const sort = (path: string): Promise<void> => {
+    const place = pathBelow(project.dir, path)
+    if (without !== undefined && isBelow(without, place)) return Promise.resolve()
     // In a plugin, the first of these folders below the plugin's own says what a file is.
-    const folder = /^(?:Plugins\/.+?\/)?(Config|Content|Source)\//u.exec(pathBelow(project.dir, path))?.[1]
+    const folder = /^(?:Plugins\/.+?\/)?(Config|Content|Source)\//u.exec(place)?.[1]
     if (folder === 'Source') code.push(path)
     else if (folder === 'Config' || path.endsWith('.uplugin') || ASSET.test(path)) data.push(path)
     return Promise.resolve()

@@ -18,12 +18,14 @@ export const WAIT_SHOWN_AFTER_MS = 1000
 /** Props of {@link SetupWait}: the Turn whose steps run, the followed set-up, and copy. */
 export type SetupWaitProps = Pick<PropsRuntime<'conversation.chat.process.status'>, 'turn' | 'useChat'> & PropsLocale<typeof NS> & SetupFace
 
-/** The tool that a call waits for: one on its way whose calls have the call's name and, for some tools, name it. */
+/**
+ * The tool that a call waits for: one on its way whose calls have the call's name and, for some tools, name it. Of several,
+ * the game engine comes last, since it takes in what the others make.
+ */
 function awaitedTool(items: readonly ToolSetupItem[], { name, argsRaw }: StartedToolCall): ToolSetupItem | undefined {
-  return items.find((item) => {
-    const { prefix, naming } = item.calls
-    return isPending(item) && name.startsWith(prefix) && (naming === undefined || naming.some(id => argsRaw.includes(id)))
-  })
+  const awaited = items.filter(item => isPending(item) && item.calls.some(({ prefix, naming }) =>
+    name.startsWith(prefix) && (naming === undefined || naming.some(id => argsRaw.includes(id)))))
+  return awaited.find(({ id }) => id !== 'godot' && id !== 'unreal') ?? awaited[0]
 }
 
 /** The first call that waits for a tool among one that runs and the calls that it made. */

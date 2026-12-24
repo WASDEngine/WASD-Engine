@@ -24,7 +24,7 @@ import { connectMetaHuman } from './creator-sign-in.ts'
 import { editorTools } from './editor-tools.ts'
 import { UnrealEditors } from './editor.ts'
 import { gameTools, type UnrealHost } from './game-tools.ts'
-import { unrealHuman } from './human.ts'
+import { checkHumanImport, unrealHuman } from './human.ts'
 import { UnrealInstallation, type UnrealStatus } from './installation.ts'
 import { checkPictureSize, checkPluginPath, editorArgv, gameLaunch, unrealEnv } from './launch.ts'
 import { unrealMcpProvider } from './mcp.ts'
@@ -179,6 +179,7 @@ export function apply(ctx: Context, config: Config): void {
   })
   ctx.effect(() => async () => { await installation.dispose() }, 'unreal: installation')
   const builds = { commands, timeoutMs: config.buildTimeoutMs }
+  const longestMs = Math.max(startTimeoutMs, config.callTimeoutMs, config.humanTimeoutMs)
   const editors = new UnrealEditors({
     commands,
     startTimeoutMs,
@@ -189,7 +190,7 @@ export function apply(ctx: Context, config: Config): void {
       const ready = await installation.require(signal)
       checkPluginPath(ready)
       await prepareProject(builds, ready.engine, project, signal)
-      return { argv: (port, token) => editorArgv({ ready, project, engineArgs }, port, token), env: unrealEnv(ready.engine, 'run') }
+      return { argv: (port, token) => editorArgv({ ready, project, engineArgs, longestMs }, port, token), env: unrealEnv(ready.engine, 'run') }
     },
   })
   ctx.effect(() => async () => { await editors.dispose() }, 'unreal: editors')
@@ -302,8 +303,12 @@ function offerTools(
   ctx: Context, host: UnrealHost, status: () => Promise<UnrealStatus>, version: string, plugin: string, humanTimeoutMs: number,
 ): () => void {
   const surface = sessionPictures(ctx)
-  const unhuman = ctx.on('game-mcp/unreal-human', (project, spec, glb, signal) =>
-    unrealHuman(host, plugin, humanTimeoutMs, project, spec, glb, signal, () => ctx.gameEngines.usesMetaHumanCloud()))
+  const uncheck = ctx.on('game-mcp/check-unreal-human', (project, name, built, convert, signal) => checkHumanImport(host, version, project, name, built, convert, signal))
+  // As for a cancelled call, nobody may hear of what a call left that WASD Engine's end cuts off.
+  const unhuman = ctx.on('game-mcp/unreal-human', (project, spec, glb, convert, caller) => {
+    const signal = AbortSignal.any([caller, host.editors.closing])
+    return unrealHuman(host, plugin, humanTimeoutMs, project, spec, glb, convert, signal, () => ctx.gameEngines.usesMetaHumanCloud())
+  })
   const tools = [...gameTools(host, surface), ...editorTools(host, surface)].map(definition => ctx.tools.register(definition))
   const unguide = ctx.systemPrompt.section({ name: 'unreal', order: ctx.systemPrompt.getSectionOrder('TOOL_COMPUTER_USE'), text: unrealPrompt(version) })
   const connected = ctx.inject(['gameMcp'], (inner) => {
@@ -311,6 +316,7 @@ function offerTools(
   })
   return () => {
     void connected.dispose()
+    uncheck()
     unhuman()
     unguide()
     for (const dispose of tools) dispose()

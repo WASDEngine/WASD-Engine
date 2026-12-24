@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ntpath
 import os
 import shutil
 import struct
@@ -23,6 +24,20 @@ CRT = ("msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll")
 CRT_LIBRARIES = (*CRT, "msvcp140_1.dll", "msvcp140_2.dll", "msvcp140_atomic_wait.dll", "msvcp140_codecvt_ids.dll",
                  "vcruntime140_threads.dll", "concrt140.dll", "vccorlib140.dll")
 EDITOR = "$(EngineDir)/Binaries/Win64/UnrealEditor-Cmd.exe"
+
+
+def long_path(folder: str) -> str:
+    """Name a folder so that Windows opens the files below it whose paths pass 259 characters, as Unreal Engine names them.
+
+    One path of Core Data alone has 205 characters inside the build.
+
+    @param folder: the folder's path.
+    @returns: on Windows its absolute path behind the prefix for long paths, on other systems the path as it is.
+    """
+    if os.name != "nt" or folder.startswith("\\\\?\\"):
+        return folder
+    path = ntpath.abspath(folder)
+    return "\\\\?\\UNC" + path[1:] if path.startswith("\\\\") else "\\\\?\\" + path
 
 
 def require_x64(file: Path) -> None:

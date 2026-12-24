@@ -94,12 +94,15 @@ function loads(entry: PluginReference, system: string, program: 'Editor' | 'Game
 }
 
 /**
- * How to select an engine that supports C++ or plugins missing from the managed build.
+ * What the user does for a game that needs C++ or a plugin that the managed build lacks: use Epic's own engine.
  * @param engine - the managed build.
- * @returns the external engine setting and compiler for this platform.
+ * @returns the steps, which end with the lines for the profile's patch file.
  */
-export function selectExternalEngine(engine: UnrealEngine): string {
-  return `set engineRoot to the Unreal Engine ${engineRelease(engine)} folder from Epic Games and use ${TOOLS_NAME[engine.platform.developerTools.need]}`
+export function externalEngineSteps(engine: UnrealEngine): string {
+  const release = engineRelease(engine)
+  return `have the user switch WASD Engine to Unreal Engine ${release} from Epic Games: they install it and ${TOOLS_NAME[engine.platform.developerTools.need]}, `
+    + 'add these lines, with the folder of their engine, to the file cordis.patch.yml in .wasdengine/profiles/desktop in their home folder, and restart WASD Engine:\n'
+    + `- id: unreal\n  config:\n    dataRoot: !!js dshHomePath('unreal')\n    engineRoot: '${join(engine.platform.installFolder, `UE_${release}`)}'`
 }
 
 /**
@@ -116,7 +119,7 @@ export async function checkOwnBuildProject(engine: UnrealEngine, own: OwnBuild, 
   const file = basename(project.file)
   if (project.editorTarget !== undefined || (descriptor.Modules?.length ?? 0) > 0 || [...plugins.values()].includes(true)) {
     throw new UnrealError(`${project.name} has C++ code, which WASD Engine's own build of Unreal Engine cannot compile, since it comes without compilers. `
-      + `Make the game with Blueprints alone, or ${selectExternalEngine(engine)}.`, UNREAL_ERROR.project)
+      + `Make the game with Blueprints alone, or ${externalEngineSteps(engine)}`, UNREAL_ERROR.project)
   }
   if (descriptor.Modules !== undefined && use === 'package') {
     throw new UnrealError(`${file} holds an empty "Modules" list, which makes Unreal's packaging look for C++ code. Remove that list from it.`, UNREAL_ERROR.project)
@@ -126,11 +129,11 @@ export async function checkOwnBuildProject(engine: UnrealEngine, own: OwnBuild, 
     if (!entry.Enabled || entry.Optional || plugins.has(entry.Name)) continue
     if (loads(entry, system, 'Editor') && !own.plugins.has(entry.Name)) {
       throw new UnrealError(`${file} turns on the plugin ${entry.Name}, which WASD Engine's own build of Unreal Engine does not have. `
-        + `Turn it off in the project's plugin list, or ${selectExternalEngine(engine)}.`, UNREAL_ERROR.project)
+        + `Turn it off in the project's plugin list, or ${externalEngineSteps(engine)}`, UNREAL_ERROR.project)
     }
     if (use === 'package' && loads(entry, system, 'Game') && own.runtimePlugins.has(entry.Name) && !own.gamePlugins.has(entry.Name)) {
       throw new UnrealError(`${file} turns on the plugin ${entry.Name}, whose code is not in the games that WASD Engine's own build of Unreal Engine `
-        + `packages. Turn it off to package the game, or ${selectExternalEngine(engine)}.`, UNREAL_ERROR.project)
+        + `packages. Turn it off to package the game, or ${externalEngineSteps(engine)}`, UNREAL_ERROR.project)
     }
   }
 }

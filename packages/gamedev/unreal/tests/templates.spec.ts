@@ -3,6 +3,7 @@ import { basename, join, relative } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import type { UnrealEngine } from '../src/engine.ts'
 import { exists, moveFolder, readUnrealText } from '../src/files.ts'
+import { externalEngineSteps } from '../src/own-project.ts'
 import { createProject, type NewProject } from '../src/templates.ts'
 import { WorkFolders } from '../src/work-folders.ts'
 import { writeTemplates } from './fake-templates.ts'
@@ -54,7 +55,7 @@ describe('createProject', () => {
     await expect(createProject(own, { ...project, cpp: true }, workFolders, going)).rejects.toMatchObject({
       code: 'UNREAL_ARGUMENT',
       message: 'WASD Engine\'s own build of Unreal Engine comes without compilers, so its games are made with Blueprints alone: leave cpp out. '
-        + 'For C++, set engineRoot to the Unreal Engine 5.9 folder from Epic Games and use Xcode.',
+        + `For C++, ${externalEngineSteps(own)}`,
     })
   })
 

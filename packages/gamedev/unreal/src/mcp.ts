@@ -14,7 +14,7 @@ import { gameTools, type UnrealHost } from './game-tools.ts'
 import { statusMessage, type UnrealStatus } from './installation.ts'
 import type { Picture, PictureSurface } from './pictures.ts'
 import { localPath, resolveProject } from './project.ts'
-import { unrealInstructions } from './prompt.ts'
+import { GODOT_ONLY, unrealInstructions } from './prompt.ts'
 
 const PROJECT_PARAMETER = {
   type: 'string',
@@ -157,7 +157,7 @@ export function unrealMcpProvider(host: UnrealHost, status: () => Promise<Unreal
       when: 'the user asks for Unreal Engine or the game needs its realistic 3D graphics',
       setup: 'call unreal_project',
       newProject: 'fill it with unreal_project, whose templates bring a level, a character, and input that work at once, and write no project.godot. '
-        + 'WASD Engine releases and the multiplayer and add-on tools work only with Godot games.',
+        + `${GODOT_ONLY}.`,
       runTool: 'unreal_run',
       playTool: 'unreal_play',
     },

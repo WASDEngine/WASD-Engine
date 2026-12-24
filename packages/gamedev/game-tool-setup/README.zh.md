@@ -79,7 +79,7 @@ fork 的 patch 文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasde
 
 点击侧边栏中的这一行会打开工具列表，列出每个工具的用途、进度以及无法安装的原因，底部按最近 30 秒的速度估算下载还需多久。列表保持打开，直到点击其他位置、按下 Escape 或焦点离开它。
 
-Chat 中的这一行在调用等待一秒后出现。它位于步骤组之外，因此无论步骤组是否展开都会显示。当调用的名称以工具的 `prefix` 开头，且对扩展而言其参数提到了其中一个扩展时，该调用就在等待这个工具；由其他调用发起的调用同样计入。
+Chat 中的这一行在调用等待一秒后出现。它位于步骤组之外，因此无论步骤组是否展开都会显示。当调用的名称以工具的某个 `prefix` 开头，且对扩展而言其参数提到了其中一个扩展时，该调用就在等待这个工具；由其他调用发起的调用同样计入。`game_create_human` 算作在等待 MakeHuman 和 Blender；如果用户只用一种引擎制作游戏，还算作在等待该引擎。其他工具都就绪后，这一行才会显示引擎。Unreal 查找或组装已准备好的 MetaHuman 时也是如此，尽管此时只需要引擎。
 
 ### 交出安装
 
@@ -89,7 +89,7 @@ Chat 中的这一行在调用等待一秒后出现。它位于步骤组之外，
 |---|---|
 | `id` | `blender`、`godot`、`unreal`、`makehuman` 或 `animations` |
 | `installation` | `view(signal)`、`install(signal, again)` 与 `watch(listener)`，与 [`src/installation.ts`](src/installation.ts) 的类 `Installation` 相同。失败以 `failed` 视图表示；reject 也视为失败。视图带有 `wrongFile` 时，表示服务器上的文件不是所需的文件，安装流程只在用户要求时再次安装该工具，并以 `again` 告知这一点 |
-| `calls` | `prefix`：需要该工具的智能体工具的名称如何开头；可选的 `naming`：这类调用的参数须包含其中之一的词 |
+| `calls` | 需要该工具的调用：一个列表，或一个在每次查看时给出该列表的函数。每一项有 `prefix`（智能体工具的名称如何开头）和可选的 `naming`（这类调用的参数须包含其中之一的词） |
 
 视图为 `unsupported` 时不显示该工具，例如用户没有选择的引擎，或无法运行 Blender 构建版本的电脑。
 

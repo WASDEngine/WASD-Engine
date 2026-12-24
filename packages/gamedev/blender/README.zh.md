@@ -87,8 +87,8 @@ profile patch 按 id 覆盖该行。把下面的条目加入 `$DSH_HOME/profiles
 | `workerIdleTimeoutMs` | `1,800,000` | Session 的 Blender 工作进程在没有调用多长时间后停止，其未保存的场景随之丢失 |
 | `workerReclaimIdleMs` | `120,000` | Session 的 Blender 工作进程没有调用多长时间后，另一个 Session 正在等待工作进程的调用可以占用它；该工作进程随之停止，其未保存的场景丢失 |
 | `addonStore` | `''` | [游戏扩展](../game-addons/README.zh.md)存储目录的绝对路径，每个工作进程以 `WASD_ADDON_STORE` 接收它；为空时 `wasd_addons` 没有可用的扩展。WASDEngine 覆盖层把它设为 `game-addons` 行的 `blenderStore` |
-| `maxScripts` | `4` | 任何电脑上同时运行的[脚本运行](#script-runs)数上限（无论来自哪些调用）：包括 `run_script` 的运行、[`build_models`](#model-builds) 每个模型和每张总览图各一次运行，以及每次 [`edit_video`](#video-edits) 调用的一次运行；取值 1 到 64；某台电脑的上限可能更低 |
-| `scriptMemoryBytes` | `2,147,483,648`（2 GiB） | 每次脚本运行所需的电脑物理内存：同时运行的数量至多为电脑内存除以此值并四舍五入到整数；`0` 表示不考虑内存 |
+| `maxScripts` | `4` | 任何电脑上同时运行的[脚本运行](#script-runs)数上限（无论来自哪些调用）：包括 `run_script` 的运行、[`build_models`](#model-builds) 每个模型和每张总览图各一次运行、每次 [`edit_video`](#video-edits) 调用的一次运行，以及 `game_create_human` 每个人物的一次运行；取值 1 到 64；某台电脑的上限可能更低 |
+| `scriptMemoryBytes` | `2,147,483,648`（2 GiB） | 每次脚本运行所需的电脑物理内存：同时运行的数量至多为电脑内存除以此值并四舍五入到整数；`0` 表示不考虑内存，生成[人物](#script-runs)时也是如此 |
 | `scriptCores` | `2` | 每次脚本运行所需的逻辑处理器数：同时运行的数量至多为电脑的逻辑处理器数除以此值并向下取整，`wasd_model` 库在一次运行中也以这么多线程烘焙和渲染；`0` 表示不考虑处理器，此时库使用 2 个线程 |
 | `keptScriptResults` | `20` | `dataRoot` 下 `script-runs/` 中保留的脚本调用文件夹数，取值 1 到 1,000，带总览图的 `build_models` 调用算作两个；新调用会删除超出此数量的最旧文件夹，仍在运行或其工具仍在读取其文件的调用的文件夹除外 |
 | `scriptLogBytes` | `16,777,216`（16 MiB） | 每次脚本运行在其 `output.log` 中保留的最多输出字节数，此后日志会说明其余输出已被省略 |
@@ -200,7 +200,7 @@ agent 用 `render_preview` 查看场景。它从一台临时正交相机渲染�
 
 每次调用把结果保存在 `dataRoot` 下的 `script-runs/<time>-<6 位十六进制数字>/` 中：`summary.json` 是该调用的报告；每次运行各有一个文件夹 `<n>` 或 `<n>-<name>`，其中 `output.log` 合并保存该运行的标准输出与标准错误（最多 `scriptLogBytes`），`files/` 用于存放运行写出的文件，运行从环境变量 `WASD_OUTPUT_DIR` 得到它的路径。每次运行还有一个 `blender-user` 文件夹作为其 `BLENDER_USER_RESOURCES`，以及一个 `tmp` 文件夹作为其 `TMPDIR`、`TEMP` 与 `TMP`，存放 Blender 和 Python 的 `tempfile` 的临时文件；两者都在运行结束时删除，运行被停止时也是如此，当时无法删除的文件夹随调用的文件夹一并删除。结果说明每次运行的结束方式（`finished`、`failed`、`timed-out` 或 `not-started`），以及它的退出码或信号、最后一行输出和最多 5 个文件；单次运行时列出最多 50 个文件，并引用其输出的最后 6,000 个字符。没有任何运行完成时，结果为错误结果。
 
-`game-mcp/make-human` 处理程序通过此队列为 `game_create_human` 运行 [MakeHuman 脚本](py/wasd_make_human.py)。它保留当前 Blender 场景，核对导出报告，写入已绑定骨骼的 GLB 而不会覆盖已有文件。`cinematic` 请求采用 MakeHuman 的 `hero` 规格。
+`game-mcp/make-human` 处理程序通过此队列为 `game_create_human` 运行 [MakeHuman 脚本](py/wasd_make_human.py)。它保留当前 Blender 场景，核对导出报告，写入已绑定骨骼的 GLB 而不会覆盖已有文件。对于 Godot 项目，它还会写入生成器在模型旁生成的导入设置 `<name>.glb.import`，让 Godot 在显存中以压缩格式保存贴图。如果项目中还留有已删除模型的设置，只会把其中 Godot 对贴图的默认值从 `gltf/embedded_image_handling=1` 改为 `2`，结果的 `note` 会说明这一点，并列出 Godot 此前保存贴图的文件。人物按调用到达的顺序开始生成，只有在它们的内存峰值（从 `crowd` 的 1.2 GB 到 `cinematic` 的 8.5 GB）合计不超过电脑内存的一半时才会同时生成；所需内存超过一半的人物单独生成。脚本运行的时限在这段等待之后才开始计算。
 
 <a id="model-builds"></a>
 ### 模型构建

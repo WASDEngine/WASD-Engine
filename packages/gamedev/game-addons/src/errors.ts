@@ -13,7 +13,7 @@
  * - `GAME_ADDON_ALREADY_EXISTS`: a copy of the add-on is in `addons/` without a WASD Engine record, or the project
  *   has a newer version of it than the catalog's; install with `replace`, or keep the copy.
  * - `GAME_ADDON_NOT_INSTALLED`: the project does not have the add-on that a removal names.
- * - `GAME_ADDON_PROJECT_NOT_FOUND`: no single project matches, or a Godot add-on needs `project.godot`.
+ * - `GAME_ADDON_PROJECT_NOT_FOUND`: there is no project, its folder holds several, or a Godot add-on needs `project.godot`.
  * - `GAME_ADDON_OUTSIDE_PROJECT`: a folder of the project leads outside it, so nothing changes there.
  * - `GAME_ADDON_NOT_REGULAR_FILE`: a file that the manager edits, such as `project.godot`, is a symbolic link or not a
  *   regular file; replace it with a regular file.

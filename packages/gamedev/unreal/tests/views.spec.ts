@@ -22,6 +22,8 @@ describe('the views of the installation', () => {
     expect(await engineView({ state: 'ready', engine: OWN, plugin: '/p' }, '5.9')).toEqual({ id: 'unreal', version: '5.9.0', state: 'ready', metaHumanCoreData: 'missing', terms: EPIC_TERMS })
     expect(await engineView({ state: 'missing', needs: 'agreement' }, '5.9')).toEqual({ id: 'unreal', version: '5.9', state: 'missing', needs: 'agreement', metaHumanCoreData: 'included', terms: EPIC_TERMS })
     expect(await engineView({ state: 'missing', needs: 'agreement', bytes: 4e9 }, '5.9')).toMatchObject({ terms: EPIC_TERMS, downloadBytes: 4e9 })
+    // A build that is there downloads none of Creator's data, which an older one may lack.
+    expect(await engineView({ state: 'missing', needs: 'agreement', installed: true }, '5.9')).toEqual({ id: 'unreal', version: '5.9', state: 'missing', needs: 'agreement', terms: EPIC_TERMS })
     expect(await engineView({ state: 'missing', needs: 'xcode' }, '5.9')).toEqual({ id: 'unreal', version: '5.9', state: 'missing', needs: 'xcode' })
   })
 

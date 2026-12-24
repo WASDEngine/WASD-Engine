@@ -80,12 +80,13 @@ async function installationFiles(root: string): Promise<Map<string, Buffer>> {
  * Boot the test composition through the Loader.
  * @param choice - the profile's saved choice of engines, if any.
  * @param release - a computer with the managed download configured and no explicit engine path.
+ * @param patch - a profile's patch file for the shipped `unreal` row, given the engine's folder; the row alone without one.
  * @returns the context, the stand-ins, and the working directory.
  */
 async function boot(choice: object, release?: {
   readonly computer: FakeUnreal
   readonly config: Pick<Unreal.Config, 'ownBuildManifestUrl' | 'ownBuildManifestSha256'>
-}): Promise<Booted> {
+}, patch?: (engineRoot: string) => string): Promise<Booted> {
   const system = release?.computer.engine.platform.name === 'Win64' ? COMPUTERS.windows : COMPUTERS.mac
   onComputer(system)
   onRelease(system.release)
@@ -132,10 +133,13 @@ async function boot(choice: object, release?: {
     shippedRow('game-engines', choice),
     // A start of a game needs this much free memory, which the computer that runs the specs may lack.
     shippedRow('godot', { minAvailableMemoryBytes: 0 }),
-    shippedRow('unreal', release?.config ?? { engineRoot: unreal.engine.root }),
+    ...patch === undefined ? [shippedRow('unreal', release?.config ?? { engineRoot: unreal.engine.root })] : [],
   ]
   const config = join(folder, 'cordis.yml')
   await writeFile(config, rows.map(row => `- ${JSON.stringify(row)}\n`).join(''))
+  const profile = join(folder, 'cordis.patch.yml')
+  if (patch !== undefined) await writeFile(profile, patch(unreal.engine.root))
+  const patches = patch === undefined ? [] : [{ insert: [shippedRow('unreal', {})] }, ...loadOverlayPatches('unreal', profile)]
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
   ctx.baseUrl = `${pathToFileURL(folder).href}/`
@@ -149,7 +153,7 @@ async function boot(choice: object, release?: {
       ? Promise.resolve(modules.get(specifier))
       : Promise.reject(new Error(`unexpected Loader import: ${specifier}`)),
   })
-  await ctx.loader.create({ name: 'cordis:include', config: { path: pathToFileURL(config).href } })
+  await ctx.loader.create({ name: 'cordis:include', config: { path: pathToFileURL(config).href, patches } })
   await ctx.loader.await()
   expect([...ctx.loader.entries()].filter(({ fiber }) => fiber?.state !== FiberState.ACTIVE).map(({ options }) => options.name)).toEqual([])
   return { ...unreal, ctx, work }
@@ -200,6 +204,18 @@ describe('Unreal in a Loader-booted composition', () => {
     expect(args.find(arg => arg.startsWith('-PLUGIN='))).toContain(join(booted.folder, 'home', 'unreal', 'plugin'))
   })
 
+  it.each(['README.md', 'README.zh.md'])('uses the external engine that the profile patch in %s selects, and loads', async (readme) => {
+    const text = await readFile(new URL(`../${readme}`, import.meta.url), 'utf8')
+    const entry = [...text.matchAll(/```yaml\n(.*?)```/gsu)].map(([, block]) => block!).find(block => block.includes('engineRoot'))
+    expect(entry).toMatch(/engineRoot: '[^']+'\n$/u)
+    const { ctx } = await boot({ engines: 'unreal' }, undefined, root => entry!.replace(/'[^']+'\n$/u, () => `'${root}'\n`))
+    expect(ctx.tools.get('unreal_run')).toBeDefined()
+    const view = await ctx.gameEngines.installEngine('unreal', going)
+    expect(view).toMatchObject({ state: 'ready', version: '5.9.0' })
+    // Only the managed build has a license that the user accepts in the app.
+    expect(view.terms).toBeUndefined()
+  })
+
   it.each((['mac', 'windows'] as const).flatMap(system => [
     'no Epic installation', 'Epic without Core Data', 'Epic with Core Data',
   ].map(existing => ({ system, existing }))))('installs managed Unreal and Creator after consent on $system with $existing', async ({ system, existing }) => {
@@ -248,7 +264,7 @@ describe('Unreal in a Loader-booted composition', () => {
       await computer.configure({ editor: { code: { 'def import_human': { value: character } } } })
       await writeFiles(work, { 'Demo.uproject': '{}' })
       const spec = { name: 'Ada', quality: 'hero', preset: 'lead', seed: 17 } as const
-      expect(await ctx.serial('game-mcp/unreal-human', work, spec, join(work, 'Ada.glb'), going)).toEqual(character)
+      expect(await ctx.serial('game-mcp/unreal-human', work, spec, join(work, 'Ada.glb'), false, going)).toEqual(character)
       expect(await readFile(join(work, 'Demo.uproject'), 'utf8')).toBe('{}')
       expect(await computer.programs()).toEqual(['UnrealEditor-Cmd.exe'])
       const args = (await computer.records()).find(record => record.program === 'UnrealEditor-Cmd.exe')?.args
