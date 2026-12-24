@@ -42,7 +42,7 @@ describe('a project with WASD Engine\'s own build', () => {
     ['a plugin with code', { 'Race.uproject': project({}), 'Plugins/Tools/Tools.uplugin': JSON.stringify({ Modules: [{ Name: 'Tools', Type: 'Runtime' }] }) }],
   ])('refuses C++ code in %s, which the build cannot compile', async (_where, files) => {
     await expect(check(files)).rejects.toThrow('Race has C++ code, which WASD Engine\'s own build of Unreal Engine cannot compile, since it comes without compilers. '
-      + 'Make the game with Blueprints alone, or install Unreal Engine 5.9 from Epic Games and Xcode, which WASD Engine then uses instead.')
+      + 'Make the game with Blueprints alone, or set engineRoot to the Unreal Engine 5.9 folder from Epic Games and use Xcode.')
   })
 
   it('packages no project with an empty list of modules, which Unreal\'s packaging takes for C++ code', async () => {
@@ -53,7 +53,7 @@ describe('a project with WASD Engine\'s own build', () => {
 
   it('refuses a plugin that the build lacks, unless the project brings it or the editor does not load it', async () => {
     await expect(check({ 'Race.uproject': project({ Plugins: [{ Name: 'Water', Enabled: true }] }) }))
-      .rejects.toThrow('Race.uproject turns on the plugin Water, which WASD Engine\'s own build of Unreal Engine does not have. Turn it off in the project\'s plugin list, or install')
+      .rejects.toThrow('Race.uproject turns on the plugin Water, which WASD Engine\'s own build of Unreal Engine does not have. Turn it off in the project\'s plugin list, or set engineRoot')
     await check({
       'Race.uproject': project({
         Plugins: [
@@ -76,7 +76,7 @@ describe('a project with WASD Engine\'s own build', () => {
   it('packages no game with a plugin whose code the game program lacks', async () => {
     const files = { 'Race.uproject': project({ Plugins: [{ Name: 'Paper2D', Enabled: true }] }) }
     await check(files)
-    await expect(check(files, 'package')).rejects.toThrow('Race.uproject turns on the plugin Paper2D, whose code is not in the games that WASD Engine\'s own build of Unreal Engine packages. Turn it off to package the game, or install')
+    await expect(check(files, 'package')).rejects.toThrow('Race.uproject turns on the plugin Paper2D, whose code is not in the games that WASD Engine\'s own build of Unreal Engine packages. Turn it off to package the game, or set engineRoot')
   })
 
   it('reads the files that Unreal wrote as UTF-16, since they hold a character beyond ASCII', async () => {

@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-Unreal 插件让 agent（智能体）制作、编辑、运行、测试和打包 Unreal Engine 5.9 游戏，前提是用户的[引擎选择](../game-engines/README.zh.md)包含 Unreal。它在没有窗口的情况下运行 Unreal Engine：用户自己安装的版本；或者在没有安装的 Mac 上，运行 WASD Engine 自己的构建版本，这是独立于 Epic Games 维护的 Unreal Engine 分支，在用户接受 Epic 的许可条款后下载。游戏在“游戏”标签页中运行，无窗口编辑器修改关卡、蓝图和资产。桌面应用不附带 Unreal Engine 的任何部分。通过 WASD Engine 的 MCP 服务器连接的 agent 获得相同的工具。
+Unreal 插件让 agent（智能体）制作、编辑、运行、测试和打包 Unreal Engine 5.9 游戏，前提是用户的[引擎选择](../game-engines/README.zh.md)包含 Unreal。Unreal Engine 在无窗口模式下运行。在搭载 Apple 芯片的 Mac 上，插件优先使用可用的 WASD Engine 自有构建版本。这个 Unreal Engine 分支独立于 Epic Games 维护，在用户接受 Epic 的许可条款后下载。游戏在“游戏”标签页中运行，无窗口编辑器修改关卡、蓝图和资产。桌面应用不附带 Unreal Engine 的任何部分。通过 WASD Engine 的 MCP 服务器连接的 agent 获得相同的工具。
 
 ## 目录
 
@@ -42,9 +42,9 @@ fork 的 patch 文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasde
 |---|---|---|
 | `dataRoot` | 必填 | 存放 WASD Engine 已编译的插件、它下载的 Unreal Engine 构建版本、用户对 Epic 许可条款的接受记录，以及[未完成的游戏和项目](#packaging)的记录的绝对文件夹 |
 | `engineVersion` | `5.9` | 使用的 Unreal Engine 版本，形如 `主版本.次版本` |
-| `engineRoot` | 空 | 包含 `Engine` 的绝对文件夹，设置后也会关闭 WASD Engine 自己的构建版本；为空时先查找 Epic Games Launcher 记录的安装位置，再查找该 launcher 的默认文件夹：在 Mac 上是 `/Users/Shared/Epic Games/UE_<version>`，在 Windows 上是 `C:\Program Files\Epic Games\UE_<version>` |
+| `engineRoot` | 空 | 填入包含 `Engine` 的绝对路径时，只使用指定的外部引擎。留空时优先使用 WASD Engine 管理的构建版本。若当前平台没有已安装或已发布的此类版本，插件会查找 Epic 启动器的安装记录和默认目录 |
 | `ownBuildVersion` | `5.9.0-wasd.2` | [WASD Engine 自己的构建版本](#own-build)的版本 |
-| `ownBuildManifestUrl` | 空 | 该构建版本清单的 URL，[`BUILD.md`](../../../wasdengine/unreal/BUILD.md#manifest-and-archives) 介绍了它：`https` URL，或这台电脑的 `http` URL；为空时不提供构建版本 |
+| `ownBuildManifestUrl` | 空 | 该构建版本清单的 URL，[`BUILD.md`](../../../wasdengine/unreal/BUILD.md#manifest-and-archives) 介绍了它：`https` URL，或这台电脑的 `http` URL；为空时不下载新版本，但仍可使用已安装的版本 |
 | `ownBuildManifestSha256` | 空 | 该清单的 SHA-256，小写十六进制；为空时不检查清单 |
 | `engineArgs` | `[]` | 每个启动的游戏和编辑器附加的命令行选项。没有任何检查，因此不要写入会打开窗口的选项，即 [`unreal_run` 所拒绝的](#the-game)那些 |
 | `width`、`height` | `1280`、`720` | 启动时没有指定大小时，游戏画面的像素大小；启动时每边可指定 1 到 16384，总像素数最多为 7680x4320 的像素数 |
@@ -69,21 +69,23 @@ fork 的 patch 文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasde
 <a id="what-the-user-installs"></a>
 ### 运行哪个 Unreal Engine
 
-Unreal 在搭载 Apple 芯片且运行 macOS 14 或更高版本的 Mac，以及采用 Intel 或 AMD 处理器的 Windows 电脑上运行。如果用户安装了两样东西，即引擎和自己系统的编译器，插件就使用它们：
+Unreal 在搭载 Apple 芯片且运行 macOS 14 或更高版本的 Mac，以及采用 Intel 或 AMD 处理器的 Windows 电脑上运行。在支持的 Mac 上，只要有已安装或可下载的[自有构建版本](#own-build)，WASD Engine 就会使用它，即使已安装 Epic 的引擎和 Xcode 也是如此。等待用户接受许可条款和重试下载时，插件仍使用自有构建版本，不会改动 Epic 安装的文件。
+
+对于 C++ 项目，将 `engineRoot` 设为外部 Unreal 的安装目录。该配置下的蓝图项目也会使用这个外部引擎。只有在没有可用的自有构建版本时（包括在 Windows 上），插件才会自动查找外部引擎。使用外部引擎需要同时安装引擎和编译器。
 
 - **Unreal Engine 5.9**：按 Epic Games 的许可条款，用 [Epic Games Launcher](https://www.unrealengine.com/download) 安装。安装选项“Templates and Feature Packs”包含新项目所用的模板。
 - **Xcode**：在 Mac 上从 App Store 安装，并打开一次以接受它的许可条款。Unreal 用它编译代码和着色器；只有 Apple 的命令行工具是不够的。插件使用用户在 Xcode 的设置中或用 `xcode-select` 选定的 Xcode，或用户自己的 `DEVELOPER_DIR` 指向的 Xcode。系统没有指向任何 Xcode 时（例如选定的是命令行工具），插件使用 `/Applications/Xcode.app`；名称不同或位于其他位置的 Xcode，在用户选定后即可使用。Unreal Engine 5.9 接受 Xcode 15.2 至 27.9。
 - **[Visual Studio](https://visualstudio.microsoft.com/downloads/) 2026，或 17.14 及更高版本的 2022**：在 Windows 上安装，并带有工作负载“Desktop development with C++”“Game development with C++”和“.NET desktop development”。Visual Studio 2026 还需要单个组件“MSVC Build Tools v14.50 for x64/x86”：它的工作负载附带的是最新的编译器，而 Unreal Engine 5.9 面向 14.50，并拒绝 14.51。免费的 Community 版就够用。插件查找带有 C++ 编译器的 Visual Studio；缺少其他部分的构建会失败，并写明需要添加什么。
 
-用户选择 Unreal 后，插件每隔 `checkIntervalMs` 查找这两样东西，随后为该引擎的构建把自己的插件编译到 `<dataRoot>/plugin/<build>-<hash>/`，在 Apple M5 Max 上约 20 秒；如果 Xcode 缺少 Apple 的 Metal 编译器，会先下载它。Unreal Engine 或 WASD Engine 的插件更新后会重新编译。每次编译会先删除该文件夹旁边一天内没有任何 Host 使用过的内容，例如为早先的引擎编译的插件；每次运行都会把所用的插件标记为已使用，因此另一个 Host 正在运行的插件会保留，它仍在其中编译的文件夹也会保留。除了 Unreal 自己的工具写入的文件之外，引擎的文件夹没有任何改变，项目中也没有任何内容引用 WASD Engine。
+使用外部引擎时，插件每隔 `checkIntervalMs` 查找这两样东西，随后为该引擎的构建把自己的插件编译到 `<dataRoot>/plugin/<build>-<hash>/`，在 Apple M5 Max 上约 20 秒；如果 Xcode 缺少 Apple 的 Metal 编译器，会先下载它。Unreal Engine 或 WASD Engine 的插件更新后会重新编译。每次编译会先删除该文件夹旁边一天内没有任何 Host 使用过的内容，例如为早先的引擎编译的插件；每次运行都会把所用的插件标记为已使用，因此另一个 Host 正在运行的插件会保留，它仍在其中编译的文件夹也会保留。除了 Unreal 自己的工具写入的文件之外，引擎的文件夹没有任何改变，项目中也没有任何内容引用 WASD Engine。
 
-使用 `game_create_human` 时，WASD Engine 管理的 Mac 构建版本已包含 MetaHuman Creator 和 Core Data。如果通过 Epic Games Launcher 安装了 Unreal Engine，请关闭打开的 Unreal 项目，在 Unreal 5.9 卡片上选择 **Options → MetaHuman Creator Core Data → Apply**。WASD Engine 检查该安装的文件，不会修改它们。引擎卡片仅显示本地文件的状态。两种安装方式都需要提前登录有权使用 [Creator 服务](https://dev.epicgames.com/documentation/metahuman/metahuman-creator-python-scripting-in-unreal-engine)的 Epic 账户。工具以无人值守模式运行已安装的 Creator 插件，选择预设、适配服装、向 Epic 请求纹理与骨骼绑定，在验证组装后的蓝图后才为项目启用 Creator。它返回 `/Game/MetaHumans/<name>` 中的可编辑角色和蓝图。年龄与服装按可用纹理及服装颜色近似匹配。`hero` 使用 Optimized High，`game` 使用 Medium，`crowd` 使用 Low 和纯关节绑定，`cinematic` 使用 Cinematic 管线。
+使用 `game_create_human` 时，WASD Engine 管理的 Mac 构建版本已包含 MetaHuman Creator 和 Core Data。引擎卡片会显示本地文件是否齐全。创建 MetaHuman 还需要提前登录有权使用 [Creator 服务](https://dev.epicgames.com/documentation/metahuman/metahuman-creator-python-scripting-in-unreal-engine)的 Epic 账户。工具以无人值守模式运行已安装的 Creator 插件，选择预设、适配服装、向 Epic 请求纹理与骨骼绑定，在验证组装后的蓝图后才为项目启用 Creator。它返回 `/Game/MetaHumans/<name>` 中的可编辑角色和蓝图。年龄与服装按可用纹理及服装颜色近似匹配。`hero` 使用 Optimized High，`game` 使用 Medium，`crowd` 使用 Low 和纯关节绑定，`cinematic` 使用 Cinematic 管线。
 
 当 Creator 不可用时，自动模式使用本地 MakeHuman GLB。导入器检查 `/Game/People/<name>` 中是否只保存了一个骨骼网格体，并检查非群演角色的面部变形目标。工具会说明回退原因。取消、目标已存在或组装结果不确定时，工具会停止自动替换。重试前请先检查部分保存的资产。
 
 <a id="own-build"></a>
 
-在缺少其中任何一样的 Mac 上，插件改为安装 WASD Engine 自己的 Unreal Engine 5.9.0 构建版本，[`wasdengine/unreal/BUILD.md`](../../../wasdengine/unreal/BUILD.md) 介绍了它。它既不需要 Epic 的 launcher，也不需要 Xcode，而且不含编译器，因此它的游戏只用蓝图制作。引导和“设置 › 通用”中的引擎卡片会先链接 Epic 的许可条款，并请用户接受。只有在同一次运行的应用中按下这个按钮，才会下载构建版本：插件也会把接受记录在 `<dataRoot>/agreement.json` 中，这份记录能让已安装的构建版本在重启后运行，也能让 WASD Engine 的更新下载它的插件，但不会下载构建版本，因为 agent 也可以写入这个文件。许可条款有新版本、构建版本更新，或该记录无法读取时会再次询问。配置发布版本后，同一后台安装任务将构建版本、已编译的插件和 Creator Core Data 下载到 `<dataRoot>/engine/`。`ownBuildManifestUrl` 指定的清单提供下载和解压后的大小。安装程序额外预留 2 GB，校验归档，并使用 `creatorDataSha256` 核对解压出的 Creator 文件，然后再将构建版本移到目标位置。仅更新插件时会复用现有引擎和 Core Data，包括其他 Host 同时安装的构建版本。源代码 checkout 会先使用包中 `runtime/darwin-arm64/` 里的构建版本，再考虑下载。用户装好 Unreal Engine 和 Xcode 后，以它们为准。Windows 电脑没有这样的构建版本。
+[Mac 自有构建版本](../../../wasdengine/unreal/BUILD.md) 包含 Unreal Engine 5.9.0。它既不需要 Epic 的 launcher，也不需要 Xcode，而且不含编译器，因此它的游戏只用蓝图制作。引导和“设置 › 通用”中的引擎卡片会先链接 Epic 的许可条款，并请用户接受。只有在同一次运行的应用中按下这个按钮，才会下载构建版本：插件也会把接受记录在 `<dataRoot>/agreement.json` 中，这份记录能让已安装的构建版本在重启后运行，也能让 WASD Engine 的更新下载它的插件，但不会下载构建版本，因为 agent 也可以写入这个文件。许可条款有新版本、构建版本更新，或该记录无法读取时会再次询问。配置发布版本后，同一后台安装任务将构建版本、已编译的插件和 Creator Core Data 下载到 `<dataRoot>/engine/`。`ownBuildManifestUrl` 指定的清单提供下载和解压后的大小。安装程序额外预留 2 GB，校验归档，并使用 `creatorDataSha256` 核对解压出的 Creator 文件，然后再将构建版本移到目标位置。仅更新插件时会复用现有引擎和 Core Data，包括其他 Host 同时安装的构建版本。源代码 checkout 会先使用包中 `runtime/darwin-arm64/` 里的构建版本，再考虑下载。
 
 | 状态 | 含义 | [引擎的卡片](../game-engines/README.zh.md#what-a-state-shows) |
 |---|---|---|
@@ -252,7 +254,7 @@ The unreal_* tools make, edit, run, and test Unreal Engine 5.9 games: a folder w
 1. Start a new game with unreal_project: pick the template closest to it. Its level, character, camera, and input work at once, so change them instead of making your own.
 2. Change levels, actors, Blueprints, materials, and UI with the editor: unreal_edit runs its own tools, which unreal_tools finds, and unreal_python runs Python with the unreal module, for loops and for what the tools lack. Both save what they changed. They change a project of an older Unreal Engine only with convert true, once the user agreed to convert it. Never write .uasset or .umap files yourself: they are binary. Edit Config/*.ini and C++ files as text; the editor starts again with them by itself.
 3. For humans call game_create_human with a name and project. It rigs a MetaHuman by default or imports a MakeHuman fallback. Use the returned Blueprint or mesh. Bring in other models, textures, and sounds you made or downloaded as .glb, .png, and .wav files, with unreal_python, whose code parameter shows how.
-4. Write the game's logic in Blueprints through unreal_edit. C++ needs an Unreal Engine that the user installed from Epic Games, with Xcode or Visual Studio, and unreal_project refuses cpp true without one: in a project made with cpp true, put classes under Source, and the next run or edit compiles them and reports the compiler's errors.
+4. Write the game's logic in Blueprints through unreal_edit. Use cpp true only with an external Unreal Engine and Xcode or Visual Studio. The managed build supports Blueprints only. In a C++ project put classes under Source. The next run or edit compiles them and reports the compiler's errors.
 5. Test with unreal_play: it restarts the game when files changed, then plays your steps with keys, mouse, and code, and shows the shots. Test a whole feature per call and fix every error it reports. unreal_run only starts the game.
 Unreal measures in centimeters, with Z up and X forward; rotations are roll, pitch, yaw in degrees. The first start of a project takes minutes while shaders compile; later ones take seconds.
 Unreal games cannot yet be shared or released on WASD Engine, use its Godot add-ons or multiplayer servers, or be recorded: unreal_package makes an app on a Mac and a folder with an .exe on Windows.
@@ -341,7 +343,7 @@ $env:WASD_UNREAL_DIR = 'C:\Program Files\Epic Games\UE_5.9'; $env:WASD_UNREAL_CA
 pnpm exec vitest run --config vitest.e2e.config.ts packages/gamedev/unreal/tests
 ```
 
-WASD Engine 自己的构建版本有一套自己的测试，它通过回环服务器，从 `wasdengine/unreal/build.sh` 制作构建版本的文件夹中安装它。请先把构建版本移出 `runtime/`；在装有 Xcode 的 Mac 上，请在拒绝访问 `/Applications/Xcode.app`、`/Library/Developer` 和 `/Users/Shared/Epic Games` 的 `sandbox-exec` 配置中运行它，让插件看到其他 Mac 看到的情况：
+自有构建版本的测试通过回环服务器提供 `wasdengine/unreal/build.sh` 生成的发布文件。先将本地构建版本移出 `runtime/`。测试可以在已安装 Epic 引擎和 Xcode 的 Mac 上运行。若要验证独立运行能力，还可以使用禁止访问 `/Applications/Xcode.app`、`/Library/Developer` 和 `/Users/Shared/Epic Games` 的 `sandbox-exec` 配置运行测试。
 
 ```bash
 WASD_UNREAL_RELEASE_DIR="$HOME/unreal-build/release" pnpm exec vitest run --config vitest.e2e.config.ts packages/gamedev/unreal/tests/own-build.e2e.ts

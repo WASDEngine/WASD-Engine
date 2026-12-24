@@ -1,10 +1,9 @@
 /**
- * WASD Engine's own build of Unreal Engine as a Mac without Unreal Engine and Xcode gets it: downloaded from a loopback
+ * WASD Engine's own build of Unreal Engine on a Mac, with or without Epic's installation, downloaded from a loopback
  * copy of its release once the user accepted Epic's license, then a Blueprint game made from a template, changed in the
  * windowless editor, played, and packaged, and C++ refused. The suite skips unless `WASD_UNREAL_RELEASE_DIR` names the
  * folder in which `wasdengine/unreal/build.sh` made the release. The plugin takes a build of the source checkout in
- * `runtime/` instead, so that folder must be moved aside, and on a Mac with Xcode a sandbox that hides it shows what other
- * Macs see, as the package's Dev Note shows. `WASD_UNREAL_CACHE_DIR` keeps the download and Unreal's shaders for the next
+ * `runtime/` instead, so that folder must be moved aside. `WASD_UNREAL_CACHE_DIR` keeps the download and Unreal's shaders for the next
  * run, which without it go to a temporary folder. No process opens a window.
  */
 import { createHash } from 'node:crypto'
@@ -119,12 +118,12 @@ describe.skipIf(releaseRoot === '')('WASD Engine\'s own build of Unreal Engine',
       expect(refused.isError).toBe(true)
       expect(text(refused)).toContain('the user accepts Epic\'s license for it in Settings › General')
       const ready = await gameEngines.acceptTerms('unreal', EPIC_TERMS.version, new AbortController().signal)
-      expect(ready).toMatchObject({ id: 'unreal', state: 'ready', version: '5.9.0', terms: EPIC_TERMS })
+      expect(ready).toMatchObject({ id: 'unreal', state: 'ready', version: '5.9.0', terms: EPIC_TERMS, metaHumanCoreData: 'included' })
     } finally {
       watch.abort()
       await following
     }
-    expect(views[0]).toMatchObject({ state: 'missing', needs: 'agreement', terms: EPIC_TERMS })
+    expect(views[0]).toMatchObject({ state: 'missing', needs: 'agreement', terms: EPIC_TERMS, metaHumanCoreData: 'included' })
     const phases = views.flatMap(view => view.state === 'installing' ? [view.progress?.phase] : [])
     if (!cached) expect(phases).toEqual(expect.arrayContaining(['downloading', 'extracting']))
   }, 2 * START_MS)

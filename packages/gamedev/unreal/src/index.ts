@@ -1,9 +1,7 @@
 /**
  * Unreal Engine as a second engine of WASD Engine, for users who choose it: the `unreal_*` tools, its games in the Game
- * tab, and the installation that the choice of engines shows. Where the user installed Unreal Engine and its compilers,
- * WASD Engine compiles its own plugin for that engine into its data folder, so nothing changes in the engine or in the
- * user's projects. Elsewhere WASD Engine downloads its own build of Unreal Engine, with the plugin compiled for it, once
- * the user accepted Epic's license; its games are made with Blueprints alone.
+ * tab, and installation from the engine picker. A managed build includes MetaHuman Creator and the compiled plugin.
+ * Users accept Epic's license in the app before the download. External engines support projects with C++ code.
  * @module @deepseek-ai/dsh-unreal
  */
 import { cpus, homedir, release } from 'node:os'
@@ -44,11 +42,11 @@ export interface Config {
   dataRoot: string
   /** The Unreal Engine release to use, `major.minor`. */
   engineVersion: string
-  /** Absolute folder that holds `Engine`; empty finds the installation of Epic's launcher, else WASD Engine's own build. */
+  /** Absolute folder containing `Engine`. Empty prefers WASD Engine's managed build over Epic's installation. */
   engineRoot: string
   /** The version of WASD Engine's own build of Unreal Engine, which names its folder. */
   ownBuildVersion: string
-  /** The manifest of the own build's downloads; empty while none is published, so that the user installs Unreal Engine. */
+  /** URL of the managed build's manifest. Empty disables new downloads and still allows an installed build. */
   ownBuildManifestUrl: string
   /** SHA-256 of that manifest in lowercase hex; empty takes any manifest. */
   ownBuildManifestSha256: string

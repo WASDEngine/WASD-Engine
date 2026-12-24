@@ -11,7 +11,7 @@ import { engineRelease, type UnrealEngine } from './engine.ts'
 import { argumentError, UNREAL_ERROR, UnrealError } from './errors.ts'
 import { exists, listFolder, moveFolder, readUnrealText, removeUnneeded, unrealTextBytes, type UnrealText } from './files.ts'
 import { checkProjectPath } from './launch.ts'
-import { userInstalls } from './own-project.ts'
+import { selectExternalEngine } from './own-project.ts'
 import { projectMaps } from './project.ts'
 import type { WorkFolders } from './work-folders.ts'
 
@@ -290,6 +290,9 @@ async function writeProject(engine: UnrealEngine, project: NewProject, to: strin
   const template = `${TEMPLATES[project.template]}${project.cpp ? '' : 'BP'}`
   const from = join(engine.root, 'Templates', template)
   if (!await exists(from, 'folder')) {
+    if (engine.own !== undefined) {
+      throw new UnrealError(`WASD Engine's managed Unreal build is missing the ${template} template. Try another project template.`, UNREAL_ERROR.unavailable)
+    }
     throw new UnrealError(`This Unreal Engine has no ${template} template. Add "Templates and Feature Packs" to the installation's options in the Epic Games Launcher.`, UNREAL_ERROR.unavailable)
   }
   const { name } = project
@@ -380,7 +383,7 @@ export async function createProject(
   checkProjectPath(file, engine.platform.name)
   if (project.cpp && engine.own !== undefined) {
     throw argumentError('WASD Engine\'s own build of Unreal Engine comes without compilers, so its games are made with Blueprints alone: leave cpp out. '
-      + `For C++, the user installs ${userInstalls(engine)}.`)
+      + `For C++, ${selectExternalEngine(engine)}.`)
   }
   await checkFolder(folder)
   await mkdir(folder, { recursive: true })

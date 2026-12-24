@@ -81,7 +81,7 @@ function coreDataText(engine: GameEngineView, t: Translate): string | undefined 
   if (engine.state === 'missing' && engine.needs === 'agreement' && engine.metaHumanCoreData === 'included') return t('status.coreDataDownload')
   if (engine.state !== 'ready') return undefined
   if (engine.metaHumanCoreData === 'included') return t('status.coreDataInstalled')
-  return t(engine.terms === undefined ? 'status.coreDataLauncher' : 'status.coreDataMissing')
+  return t('status.coreDataMissing')
 }
 
 /** Props of {@link EngineStatus}. */

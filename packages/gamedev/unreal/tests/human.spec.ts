@@ -47,7 +47,7 @@ describe('game_create_human in Unreal', () => {
     await writeFiles(made.work, { [PROJECT]: '{}' })
     expect(await create(made)).toMatchObject({ ok: false, reason: expect.stringContaining('MetaHuman Creator plugin') as string })
     await writeFiles(made.engine.root, { 'Engine/Plugins/MetaHuman/MetaHumanCharacter/MetaHumanCharacter.uplugin': '{}' })
-    expect(await create(made)).toMatchObject({ ok: false, reason: expect.stringContaining('Core Data') as string })
+    expect(await create(made)).toMatchObject({ ok: false, reason: 'This Unreal Engine installation lacks MetaHuman Creator Core Data. MakeHuman is available in automatic mode.' })
     expect(await made.programs()).not.toContain('UnrealEditor-Cmd')
     const path = join(made.work, 'An "artist"\'s models', 'Aria.glb')
     expect(await create(made, path)).toEqual(MESH)

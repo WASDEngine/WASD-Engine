@@ -170,6 +170,14 @@ describe('compileProject', () => {
     await expect(compileProject(host, { ...engine, root }, project, going)).rejects.toMatchObject({ code: 'UNREAL_UNAVAILABLE', message: expect.stringContaining(`The Unreal Engine in ${root} lacks the .NET`) as string })
   })
 
+  it('identifies a missing managed runtime without sending the user to repair an external engine', async () => {
+    const { host, engine, project } = await setUp({})
+    const managed = { ...engine, own: OWN, root: await scratch() }
+    await expect(packageGame(host, managed, project, { configuration: 'shipping', folder: defaultPackageFolder(project) }, going)).rejects.toMatchObject({
+      code: 'UNREAL_UNAVAILABLE', message: `WASD Engine's managed Unreal build ${OWN.release} is missing the .NET runtime needed to package games.`,
+    })
+  })
+
   it('tells what ends a failure that only Windows has', async () => {
     const line = 'LINK : fatal error LNK1104: cannot open file \'C:\\Game\\Binaries\\Win64\\UnrealEditor-Game.dll\''
     const { host, engine, project } = await setUp({ build: { exitCode: 6, stdout: `${line}\n` } }, CODE, 'windows')

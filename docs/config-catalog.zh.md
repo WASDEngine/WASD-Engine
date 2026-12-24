@@ -7347,11 +7347,11 @@ export interface Config {
   dataRoot: string
   /** The Unreal Engine release to use, `major.minor`. */
   engineVersion: string
-  /** Absolute folder that holds `Engine`; empty finds the installation of Epic's launcher, else WASD Engine's own build. */
+  /** Absolute folder containing `Engine`. Empty prefers WASD Engine's managed build over Epic's installation. */
   engineRoot: string
   /** The version of WASD Engine's own build of Unreal Engine, which names its folder. */
   ownBuildVersion: string
-  /** The manifest of the own build's downloads; empty while none is published, so that the user installs Unreal Engine. */
+  /** URL of the managed build's manifest. Empty disables new downloads and still allows an installed build. */
   ownBuildManifestUrl: string
   /** SHA-256 of that manifest in lowercase hex; empty takes any manifest. */
   ownBuildManifestSha256: string

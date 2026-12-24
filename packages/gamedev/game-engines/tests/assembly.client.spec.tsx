@@ -103,7 +103,8 @@ mounted('comes back to the step, saves a pick, shows its installation, and leads
   } })
   const heading = await screen.findByRole('heading', { level: 1, name: en['step.title'] })
   expect(document.activeElement).toBe(heading)
-  expect(await screen.findByText(en['status.coreDataLauncher'])).toBeTruthy()
+  expect(await screen.findByText(en['status.coreDataMissing'])).toBeTruthy()
+  expect(screen.queryByText(/Launcher/u)).toBeNull()
   expect(screen.queryByRole('button', { name: en['step.continue'] })).toBeNull()
   // The introduction stays at the saved step: it writes none by itself.
   expect(writes).toEqual([])

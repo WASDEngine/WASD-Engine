@@ -333,7 +333,18 @@ describe('the row in Settings › General', () => {
     expect(screen.getByRole('alert').title).toBe('No space left.')
   })
 
-  it('keeps Unreal available and directs only Epic installations to the Launcher for missing Creator data', () => {
+  it('offers the managed download even when Unreal is the only engine already selected', () => {
+    const { accept, install, toggle } = row(chosen(['unreal'], {}, [GODOT, { ...AGREEMENT, metaHumanCoreData: 'included' }]))
+    expect(screen.getByRole<HTMLButtonElement>('switch', { name: 'Build games with Unreal Engine' }).disabled).toBe(true)
+    expect(screen.getByText(en['status.coreDataDownload'])).toBeTruthy()
+    expect(screen.getAllByRole('link').map(link => link.textContent)).toEqual([en['action.readTerms']])
+    fireEvent.click(screen.getByRole('button', { name: 'Accept and install' }))
+    expect(accept).toHaveBeenCalledExactlyOnceWith('unreal', TERMS.version)
+    expect(toggle).not.toHaveBeenCalled()
+    expect(install).not.toHaveBeenCalled()
+  })
+
+  it('shows the same automatic fallback for every ready build without Creator data', () => {
     const ready: GameEngineView = { id: 'unreal', state: 'ready', version: '5.9.0' }
     const show = (engine: GameEngineView) => {
       cleanup()
@@ -343,14 +354,11 @@ describe('the row in Settings › General', () => {
     }
     show(ready)
     expect(screen.queryByText(/MetaHuman/u)).toBeNull()
-    show({ ...ready, metaHumanCoreData: 'missing' })
-    expect(screen.getByText('Version 5.9.0 installed')).toBeTruthy()
-    expect(screen.getByText(/Epic Games Launcher/u).textContent).toContain('Options → MetaHuman Creator Core Data → Apply')
-    expect(screen.getByText(/MakeHuman/u)).toBeTruthy()
-    show({ ...ready, terms: TERMS, metaHumanCoreData: 'missing' })
-    expect(screen.getByText(/MakeHuman/u)).toBeTruthy()
-    expect(screen.queryByText(/Epic Games Launcher/u)).toBeNull()
     for (const engine of [ready, { ...ready, terms: TERMS }]) {
+      show({ ...engine, metaHumanCoreData: 'missing' })
+      expect(screen.getByText(/Version 5\.9\.0 installed/u)).toBeTruthy()
+      expect(screen.getByText('MetaHuman is unavailable. WASD Engine uses MakeHuman automatically.')).toBeTruthy()
+      expect(screen.queryByText(/Epic Games Launcher/u)).toBeNull()
       show({ ...engine, metaHumanCoreData: 'included' })
       expect(screen.getByText('MetaHuman Creator Core Data installed')).toBeTruthy()
       expect(screen.queryByText(/MakeHuman/u)).toBeNull()

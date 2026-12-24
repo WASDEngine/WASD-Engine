@@ -4,9 +4,9 @@
  * `unreal` rows through the vendored Loader, with stand-ins for Unreal Engine and Apple's developer tools. For a user
  * who chose Unreal, a scripted model that sees images has the Unreal section and tools in its request, makes a project
  * and plays its game, and receives the report and the picture. Without a choice, as in a new profile, the model has
- * neither. A synthetic release exercises the licensed background installation on a Mac without a local engine.
+ * neither. A synthetic release exercises the licensed background installation with and without an Epic installation.
  */
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { Context, FiberState } from '@deepseek-ai/cordis'
@@ -37,8 +37,9 @@ import * as Engine from '../src/engine.ts'
 import * as Unreal from '../src/index.ts'
 import * as Build from '../src/own-build.ts'
 import { onRelease } from './composition.ts'
+import { CREATOR_FILES, OPTIONAL } from './creator-files.ts'
 import { COMPUTERS, fakeToolsRuntime, installFakeUnreal, onComputer, type FakeUnreal } from './fake-unreal.ts'
-import { going, scratch, until } from './scratch.ts'
+import { going, scratch, until, writeFiles } from './scratch.ts'
 import { MANIFEST, network, published, sha256, unpack } from './test-release.ts'
 
 /** The fork's overlay that inserts the shipped rows of the game tools. */
@@ -65,17 +66,30 @@ interface Booted extends FakeUnreal {
   readonly work: string
 }
 
+async function installationFiles(root: string): Promise<Map<string, Buffer>> {
+  const files = new Map<string, Buffer>()
+  for (const entry of await readdir(root, { recursive: true, withFileTypes: true })) {
+    if (!entry.isFile()) continue
+    const path = join(entry.parentPath, entry.name)
+    files.set(path, await readFile(path))
+  }
+  return files
+}
+
 /**
  * Boot the test composition through the Loader.
  * @param choice - the profile's saved choice of engines, if any.
- * @param release - when supplied, download the managed build from this manifest instead of using a local Unreal.
+ * @param release - a Mac with the managed download configured and no explicit engine path.
  * @returns the context, the stand-ins, and the working directory.
  */
-async function boot(choice: object, release?: Pick<Unreal.Config, 'ownBuildManifestUrl' | 'ownBuildManifestSha256'>): Promise<Booted> {
+async function boot(choice: object, release?: {
+  readonly computer: FakeUnreal
+  readonly config: Pick<Unreal.Config, 'ownBuildManifestUrl' | 'ownBuildManifestSha256'>
+}): Promise<Booted> {
   onComputer(COMPUTERS.mac)
   onRelease(COMPUTERS.mac.release)
-  const folder = await scratch()
-  const unreal = await installFakeUnreal(folder)
+  const unreal = release?.computer ?? await installFakeUnreal(await scratch())
+  const { folder } = unreal
   await sharp({ create: { width: 64, height: 36, channels: 3, background: '#ff0000' } }).jpeg().toFile(join(folder, 'picture.jpg'))
   const work = join(folder, 'game')
   await mkdir(work)
@@ -117,7 +131,7 @@ async function boot(choice: object, release?: Pick<Unreal.Config, 'ownBuildManif
     shippedRow('game-engines', choice),
     // A start of a game needs this much free memory, which the computer that runs the specs may lack.
     shippedRow('godot', { minAvailableMemoryBytes: 0 }),
-    shippedRow('unreal', release ?? { engineRoot: unreal.engine.root }),
+    shippedRow('unreal', release?.config ?? { engineRoot: unreal.engine.root }),
   ]
   const config = join(folder, 'cordis.yml')
   await writeFile(config, rows.map(row => `- ${JSON.stringify(row)}\n`).join(''))
@@ -185,11 +199,20 @@ describe('Unreal in a Loader-booted composition', () => {
     expect(args.find(arg => arg.startsWith('-PLUGIN='))).toContain(join(booted.folder, 'home', 'unreal', 'plugin'))
   })
 
-  it('downloads Creator Core Data with the chosen engine only after the user accepts the license', async () => {
+  it.each([
+    'no Epic installation', 'Epic without Core Data', 'Epic with Core Data',
+  ])('installs managed Unreal and Creator after consent on a Mac with %s', async (existing) => {
+    const computer = await installFakeUnreal(await scratch())
+    const { engine } = computer
+    if (existing !== 'no Epic installation') {
+      const files = Object.entries(CREATOR_FILES).filter(([path]) => existing === 'Epic with Core Data' || !path.startsWith(OPTIONAL))
+      await writeFiles(engine.root, Object.fromEntries(files))
+    }
+    const before = await installationFiles(engine.root)
     const source = await Build.pluginSourceDigits(fileURLToPath(new URL('../plugin/', import.meta.url)))
     const files = published({ source })
     const download = network(files)
-    const launcher = vi.spyOn(Engine, 'findEngine').mockResolvedValue(undefined)
+    const launcher = vi.spyOn(Engine, 'findEngine').mockResolvedValue(existing === 'no Epic installation' ? undefined : { engine })
     const Installer = Build.OwnBuildInstaller
     const managed = vi.spyOn(Build, 'OwnBuildInstaller').mockImplementation(function (options: Build.OwnBuildOptions) {
       return new Installer({ ...options, local: undefined, download, unpack, freeBytes: () => Promise.resolve(1e12) })
@@ -199,7 +222,7 @@ describe('Unreal in a Loader-booted composition', () => {
       launcher.mockRestore()
     })
     const { ctx } = await boot({ engines: 'unreal' }, {
-      ownBuildManifestUrl: MANIFEST, ownBuildManifestSha256: sha256(files.get(MANIFEST)!),
+      computer, config: { ownBuildManifestUrl: MANIFEST, ownBuildManifestSha256: sha256(files.get(MANIFEST)!) },
     })
     // Choosing Unreal starts the background size check without fetching any archives.
     await until(() => download.asked.includes(MANIFEST))
@@ -209,9 +232,12 @@ describe('Unreal in a Loader-booted composition', () => {
     })
     expect(download.asked).toEqual([MANIFEST])
     const ready = await ctx.gameEngines.acceptTerms('unreal', Build.EPIC_TERMS.version, going)
-    expect(ready, ready.message).toMatchObject({ state: 'ready', version: '5.9.0', metaHumanCoreData: 'included' })
+    expect(ready, ready.message).toMatchObject({ state: 'ready', version: '5.9.0', terms: Build.EPIC_TERMS, metaHumanCoreData: 'included' })
     expect(await ctx.gameEngines.installEngine('unreal', going)).toEqual(ready)
     expect(download.asked.toSorted()).toEqual([...files.keys()].sort())
+    expect(launcher).not.toHaveBeenCalled()
+    expect(await computer.programs()).toEqual([])
+    expect(await installationFiles(engine.root)).toEqual(before)
   })
 
   it('offers no Unreal before the user chose', async () => {

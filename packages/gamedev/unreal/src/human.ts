@@ -35,11 +35,8 @@ const ImportReply = z.union([Failure, z.object({ ok: z.literal(true), mesh: z.st
 async function checkCreator(engine: UnrealEngine): Promise<void> {
   const status = await creatorStatus(engine)
   if (status === 'included') return
-  if (engine.own !== undefined) {
-    throw new UnrealError("WASD Engine's Unreal build lacks the MetaHuman Creator plugin or Core Data. Install a complete build with Creator.", UNREAL_ERROR.unavailable)
-  }
-  if (status === 'plugin') throw new UnrealError('This Unreal Engine installation lacks the MetaHuman Creator plugin.', UNREAL_ERROR.unavailable)
-  throw new UnrealError('Install MetaHuman Creator Core Data in the Unreal Engine options in Epic Games Launcher.', UNREAL_ERROR.unavailable)
+  const missing = status === 'plugin' ? 'the MetaHuman Creator plugin' : 'MetaHuman Creator Core Data'
+  throw new UnrealError(`This Unreal Engine installation lacks ${missing}. MakeHuman is available in automatic mode.`, UNREAL_ERROR.unavailable)
 }
 
 /** Keep the project's formatting, trailing commas and other plugin choices intact. */

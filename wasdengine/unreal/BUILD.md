@@ -1,6 +1,6 @@
 # Unreal Engine build
 
-The Unreal plugin (`@deepseek-ai/dsh-unreal`) runs WASD Engine's own build of Unreal Engine on a Mac with Apple silicon where the user has not installed Unreal Engine 5.9 from Epic Games together with Xcode. The build is a fork of Unreal Engine that WASD Engine maintains independently of Epic Games: the parts of Epic's Unreal Engine 5.9.0 for Macs that make, run, and package games made with Blueprints, a game program compiled from Epic's source, WASD Engine's plugin compiled for it, and two stand-ins that answer Unreal's questions about Xcode. It holds no compiler, so its games have no C++ code of their own. The Desktop app ships none of it: once the user picks Unreal Engine and accepts Epic's license in the app, the plugin downloads the archives that a manifest lists into `<dataRoot>/engine/<version>/`. Windows PCs get no such build; they need Unreal Engine and Visual Studio.
+The Unreal plugin (`@deepseek-ai/dsh-unreal`) prefers WASD Engine's own build on Apple silicon Macs, including those with Epic's Unreal Engine and Xcode. Setting `engineRoot` explicitly selects an external engine. Without a local build or published manifest, the plugin looks for Epic's installation. The build is a fork of Unreal Engine that WASD Engine maintains independently of Epic Games: the parts of Epic's Unreal Engine 5.9.0 for Macs that make, run, and package games made with Blueprints, a game program compiled from Epic's source, WASD Engine's plugin compiled for it, and two stand-ins that answer Unreal's questions about Xcode. It holds no compiler, so its games have no C++ code of their own. The Desktop app ships none of it: once the user picks Unreal Engine and accepts Epic's license in the app, the plugin downloads the archives that a manifest lists into `<dataRoot>/engine/<version>/`. Windows PCs get no such build; they need Unreal Engine and Visual Studio.
 
 | Path | Role |
 |---|---|
@@ -66,7 +66,7 @@ wasdengine/unreal/build.sh --out ~/unreal-build --install "$PWD/packages/gamedev
 wasdengine/unreal/build.sh --out ~/unreal-build --install "$PWD/packages/gamedev/unreal/runtime" --plugin-only
 ```
 
-`build.sh --help` lists every option. The plugin package's `runtime/` folder is ignored by Git, and Desktop packaging stops when it is in the app. With a build there, a source checkout uses it on a Mac without Unreal Engine and Xcode, or where Xcode is hidden, before it downloads one; the user still accepts Epic's license first.
+`build.sh --help` lists every option. The plugin package's `runtime/` folder is ignored by Git, and Desktop packaging stops when it is in the app. A source checkout with an empty `engineRoot` uses a build there before checking for a download or an external installation. The user still accepts Epic's license first.
 
 ## Release
 

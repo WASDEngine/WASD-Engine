@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v1.3.0/unreal-engine-selection/guide.md
+/:
+  en: d50a747ca4f04ddc
+  zh: 43216b0fb7732b70
+/selecting-unreal-engine-for-c-projects-on-mac:
+  en: 579a091f088bccd7
+  zh: c0624e6d3c1b4d5c
+/selecting-unreal-engine-for-c-projects-on-mac/change:
+  en: 6fa3f22490c34fb5
+  zh: 2142f006145c3eca
+/selecting-unreal-engine-for-c-projects-on-mac/migration:
+  en: 228227c4d0d562f1
+  zh: cfaf8a2ac556f6e6

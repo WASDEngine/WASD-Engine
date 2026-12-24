@@ -41,6 +41,9 @@ async function findDotnet(engine: UnrealEngine): Promise<string> {
     const program = join(releases, name, engine.platform.dotnet)
     if (await exists(program, 'file')) return program
   }
+  if (engine.own !== undefined) {
+    throw new UnrealError(`WASD Engine's managed Unreal build ${engine.own.release} is missing the .NET runtime needed to package games.`, UNREAL_ERROR.unavailable)
+  }
   throw new UnrealError(`The Unreal Engine in ${engine.root} lacks the .NET that its build tools run on. Verify the installation in the Epic Games Launcher.`, UNREAL_ERROR.unavailable)
 }
 

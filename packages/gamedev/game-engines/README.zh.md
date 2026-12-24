@@ -55,7 +55,7 @@ fork 的 patch 文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasde
 
 对于 agent 获得其工具的每个引擎，[应用的工具安装流程](../game-tool-setup/README.zh.md)会在引导和左侧边栏底部把它的安装与其他工具的安装一起显示，并重试失败的安装；出现错误的文件（视图带有 `wrongFile`）之后则不重试，只有用户点击**重试**和 Host 的下一次启动才会再次下载它。引擎在等待只有用户才能完成的事时，它不显示该引擎；在用户做出选择之前，则要等到 agent 的调用安装引擎时才显示。
 
-安装具体做什么由引擎的插件决定：[`godot`](../godot/README.zh.md) 下载 Godot 运行时；[`unreal`](../unreal/README.zh.md) 查找用户安装的 Unreal Engine，以及 Xcode 或 Visual Studio，并为该引擎编译 WASD Engine 的插件；在没有它们的 Mac 上，则在用户接受 Epic 的许可条款后下载 WASD Engine 自己的 Unreal Engine 构建版本。
+[Godot 插件](../godot/README.zh.md) 下载 Godot 运行时。在搭载 Apple 芯片的 Mac 上，即使已安装 Epic 的引擎，[Unreal 插件](../unreal/README.zh.md) 也会优先使用 WASD Engine 管理的构建版本。用户在 WASD Engine 中接受 Epic 的许可条款后，后台下载才会开始。若显式指定了引擎目录或没有可用的自有构建版本，插件会使用外部引擎。
 
 <a id="the-introductions-step"></a>
 ### 引导中的一步
@@ -87,7 +87,7 @@ Unreal Engine 卡片显示 Epic 的黑色 Unreal Engine 图标，即 Epic [Brand
 
 除许可条款的链接外，链接和按钮只对所选引擎显示。
 
-Unreal 插件报告 `metaHumanCoreData` 时，卡片和设置会说明后台下载是否包含 MetaHuman Creator Core Data，或已安装的引擎是否已有这些数据。缺少数据时，Unreal 仍可用，用户可以改用 MakeHuman。只有通过 Epic 安装的版本才会显示如何在 Epic Games 启动器中添加这些数据。
+Unreal 插件报告 `metaHumanCoreData` 时，引擎卡片和设置会显示后台下载是否包含 MetaHuman Creator Core Data，或这些数据是否已经安装。缺少数据时，默认的人物创建工具会自动使用 MakeHuman。
 
 <a id="the-engine-of-a-new-game"></a>
 ### 新游戏的引擎

@@ -1,10 +1,7 @@
 /**
- * How far Unreal Engine is usable on this computer, and what WASD Engine itself installs for it. Where the user installed
- * Unreal Engine from Epic Games and the compilers of the computer's system, Xcode or Visual Studio, WASD Engine compiles
- * its own plugin for that build of the engine into its data folder, so nothing changes in the engine or in the user's
- * projects, and games may have C++ code. Elsewhere, on a computer for which WASD Engine makes its own build of Unreal
- * Engine (`own-build.ts`), WASD Engine downloads that build once the user accepted Epic's license, and games are made
- * with Blueprints alone.
+ * WASD Engine prefers its own Unreal Engine with MetaHuman Creator, even on computers with Epic's engine and a
+ * compiler. An explicit engine folder or the absence of a managed build selects an external engine, for which
+ * WASD Engine compiles its plugin in its own data folder.
  * @module @deepseek-ai/dsh-unreal/src/installation
  */
 import { cp, mkdir, mkdtemp, readFile } from 'node:fs/promises'
@@ -253,7 +250,7 @@ export class UnrealInstallation {
   /**
    * Publish what a look found, unless a compilation or a download runs, which publishes how it goes itself. Why the last
    * one failed stays until the next, while a look finds the same work to do or cannot look; once it finds other work,
-   * such as the user's own engine after a failed download of WASD Engine's, or none, the failure goes.
+   * such as a plugin update after another Host installed the engine, or none, the failure goes.
    */
   private publish(found: UnrealStatus): void {
     if (this.building !== undefined) return
@@ -275,21 +272,12 @@ export class UnrealInstallation {
   }
 
   /**
-   * Look for, in turn: the user's engine with the compilers, which also compiles C++ code; WASD Engine's own build,
-   * unless the configuration names an engine; and what the user installs.
+   * An explicit engine folder opts out of managed installation. Otherwise check the managed build before looking
+   * for Epic's engine or compilers. Pending consent and download errors keep the same choice on the next attempt.
    */
   private async find(reuse: boolean): Promise<UnrealStatus> {
     const { platform, search, ownBuild } = this.options
     if (platform === undefined) return { state: 'unsupported' }
-    const found = await findEngine(search, platform)
-    if (typeof found === 'object') {
-      const developerTools = await this.findCompilers(platform.developerTools, reuse)
-      if (developerTools !== undefined) {
-        const engine = { ...found.engine, platform: { ...platform, developerTools } }
-        const plugin = join(this.pluginFolder(engine, await this.options.source()), PLUGIN_FILE)
-        return await exists(plugin, 'file') ? { state: 'ready', engine, plugin } : { state: 'uncompiled', engine }
-      }
-    }
     const own = ownBuild === undefined || search.root !== '' ? undefined : await ownBuild.find(await this.sourceDigits())
     switch (own?.state) {
       case 'installed': return await this.accepted() ? { state: 'ready', engine: own.engine, plugin: own.plugin } : { state: 'missing', needs: 'agreement' }
@@ -305,9 +293,14 @@ export class UnrealInstallation {
       /* v8 ignore next -- closed OwnBuildFound union exhaustiveness guard */
       default: return assertNever(own, 'OwnBuildFound')
     }
+    const found = await findEngine(search, platform)
     if (found === undefined) return { state: 'missing', needs: 'engine' }
     if (found === 'installing') return { state: 'installing', phase: 'external' }
-    return { state: 'missing', needs: platform.developerTools.need }
+    const developerTools = await this.findCompilers(platform.developerTools, reuse)
+    if (developerTools === undefined) return { state: 'missing', needs: platform.developerTools.need }
+    const engine = { ...found.engine, platform: { ...platform, developerTools } }
+    const plugin = join(this.pluginFolder(engine, await this.options.source()), PLUGIN_FILE)
+    return await exists(plugin, 'file') ? { state: 'ready', engine, plugin } : { state: 'uncompiled', engine }
   }
 
   /**

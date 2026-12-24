@@ -10,7 +10,7 @@ import unreal
 
 _ROOT = "/Game/MetaHumans"
 _OPTIONAL = "/MetaHumanCharacter/Optional"
-_CORE_DATA = "Install MetaHuman Creator Core Data from the Epic Games Launcher and restart Unreal."
+_CORE_DATA = "MetaHuman Creator Core Data is unavailable in this Unreal session."
 
 # Iris palette coordinates, hair pigment parameters and linear garment colors.
 _IRIS = {

@@ -44,13 +44,17 @@ async function filesOf(folder: string): Promise<string[]> {
 }
 
 describe('createProject', () => {
-  it('makes no C++ project with WASD Engine\'s own build, which has no compilers', async () => {
+  it('keeps managed build guidance in WASD Engine for C++ projects and missing templates', async () => {
     const { engine, folder, workFolders } = await setUp()
     const own = { ...engine, own: { release: '5.9.1-wasd.1', plugins: new Set<string>(), runtimePlugins: new Set<string>(), gamePlugins: new Set<string>(), shaderPlugins: [], developerDirs: { Libraries: '', Source: '' } } }
-    await expect(createProject(own, { name: 'Race', template: 'vehicle', variant: undefined, cpp: true, folder }, workFolders, going)).rejects.toMatchObject({
+    const project = { name: 'Race', template: 'vehicle', variant: undefined, folder } as const
+    await expect(createProject(own, { ...project, cpp: false }, workFolders, going)).rejects.toMatchObject({
+      code: 'UNREAL_UNAVAILABLE', message: "WASD Engine's managed Unreal build is missing the TP_VehicleAdvBP template. Try another project template.",
+    })
+    await expect(createProject(own, { ...project, cpp: true }, workFolders, going)).rejects.toMatchObject({
       code: 'UNREAL_ARGUMENT',
       message: 'WASD Engine\'s own build of Unreal Engine comes without compilers, so its games are made with Blueprints alone: leave cpp out. '
-        + 'For C++, the user installs Unreal Engine 5.9 from Epic Games and Xcode.',
+        + 'For C++, set engineRoot to the Unreal Engine 5.9 folder from Epic Games and use Xcode.',
     })
   })
 
