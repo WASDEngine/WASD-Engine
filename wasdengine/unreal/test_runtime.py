@@ -24,15 +24,22 @@ assert SPEC is not None and SPEC.loader is not None
 runtime = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(runtime)
 
-VERSION = "5.9.0-wasd.1"
+VERSION = "5.9.0-wasd.2"
 SOURCE = "0123456789abcdef"
 OTHER_SOURCE = "fedcba9876543210"
 REPOSITORY = "WASDEngine/WASD-Engine"
 BASE_URL = f"https://github.com/{REPOSITORY}/releases/download/unreal-{VERSION}/"
+CREATOR_PLUGINS = ["MetaHumanCharacter", "MetaHumanSDK", "RigLogic"]
+DATA_FOLDER = "Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/Optional"
+CORE_DATA = (
+    "Animation/TemplateAnimations/Idle.uasset", "Body/FixedCompatibility/body.dna", "BodyTextures/skin.uasset",
+    "Clothing/WI_DefaultGarment.uasset", "Grooms/Bindings/Hair/WI_Hair_A.uasset", "Presets/Ada.uasset",
+    "TextureSynthesis/TS/compressed.ar",
+)
 RUNTIME: Dict[str, Any] = {
     "format": 1, "version": VERSION, "unreal": "5.9.0", "build": "61469031", "platform": "darwin", "arch": "arm64",
-    "plugins": ["DataRegistry", "EnhancedInput", "Paper2D"], "runtimePlugins": ["DataRegistry", "EnhancedInput"],
-    "gamePlugins": ["EnhancedInput"], "shaderPlugins": [],
+    "plugins": ["DataRegistry", "EnhancedInput", "Paper2D", *CREATOR_PLUGINS], "runtimePlugins": ["DataRegistry", "EnhancedInput", *CREATOR_PLUGINS],
+    "gamePlugins": ["EnhancedInput", *CREATOR_PLUGINS], "shaderPlugins": [],
 }
 
 
@@ -45,12 +52,16 @@ def write(path: str, data: bytes, mode: int = 0o644) -> None:
 
 
 def make_stage(folder: str) -> None:
-    """Write a build in miniature: runtime.json, a program, two engine files, and a game app's Info.plist."""
+    """Write a build in miniature with the game, Creator and its Core Data."""
     write(os.path.join(folder, "runtime.json"), json.dumps(RUNTIME).encode())
     write(os.path.join(folder, "Engine", "Binaries", "Mac", "UnrealGame"), b"program" * 4, 0o755)
     write(os.path.join(folder, "Engine", "Config", "BaseEngine.ini"), b"[Core.System]\n")
     write(os.path.join(folder, "Engine", "Content", "Big.uasset"), b"x" * 64)
     write(os.path.join(folder, "GameApp", "Info.plist"), b"<plist/>")
+    for path in runtime.CREATOR_FILES:
+        write(os.path.join(folder, path), b"editor")
+    for path in CORE_DATA:
+        write(os.path.join(folder, DATA_FOLDER, path), b"asset")
 
 
 def make_plugin(folder: str, text: bytes = b"{}") -> None:
@@ -139,7 +150,23 @@ class PluginSourceTest(unittest.TestCase):
 
 class RuntimeRecordTest(unittest.TestCase):
     def test_accepts_a_build_whose_lists_name_its_plugins(self) -> None:
-        self.assertEqual(runtime.parse_runtime(dict(RUNTIME), "runtime.json")["runtimePlugins"], ["DataRegistry", "EnhancedInput"])
+        self.assertEqual(runtime.parse_runtime(dict(RUNTIME), "runtime.json")["runtimePlugins"], RUNTIME["runtimePlugins"])
+
+    def test_assembled_characters_need_creator_and_its_dependencies_in_the_game(self) -> None:
+        for field in ("runtimePlugins", "gamePlugins"):
+            for name in CREATOR_PLUGINS:
+                with self.subTest(field=field, name=name), self.assertRaisesRegex(runtime.RuntimeToolError, name):
+                    runtime.parse_runtime({**RUNTIME, field: [p for p in RUNTIME[field] if p != name]}, "runtime.json")
+
+    def test_game_includes_creator_and_staging_keeps_its_cloud_library(self) -> None:
+        selection = runtime.selection
+        game = selection.read_unreal_json(os.path.join(os.path.dirname(__file__), "game", "WasdGame.uproject"))
+        plugins = {
+            name: selection.Plugin(name, name, {"Plugins": [{"Name": other} for other in CREATOR_PLUGINS[1:]] if name == "MetaHumanCharacter" else []})
+            for name in CREATOR_PLUGINS
+        }
+        self.assertCountEqual([item.name for item in selection.choose_plugins(plugins, game, [])], CREATOR_PLUGINS)
+        self.assertFalse(selection.matches("Engine/Binaries/ThirdParty/EOSSDK/Mac/libEOSSDK-Mac-Shipping.dylib", selection.UNUSED_PRODUCTS))
 
     def test_refuses_a_list_with_a_plugin_that_the_build_lacks(self) -> None:
         with self.assertRaisesRegex(runtime.RuntimeToolError, "Niagara must also be in plugins"):
@@ -181,7 +208,10 @@ class ArchivesTest(unittest.TestCase):
     def test_packs_the_build_in_parts_and_the_plugin_by_its_source(self) -> None:
         manifest = package(self.stage, self.plugin, self.out)
         artifact = manifest["artifacts"]["darwin-arm64"]
-        self.assertEqual((manifest["version"], manifest["unreal"], artifact["build"], artifact["files"]), (VERSION, "5.9.0", "61469031", 5))
+        self.assertEqual((manifest["version"], manifest["unreal"], artifact["build"]), (VERSION, "5.9.0", "61469031"))
+        self.assertEqual(artifact["files"], 5 + len(runtime.CREATOR_FILES) + len(CORE_DATA))
+        inventory = "".join(f"{path}\0{5}\n" for path in CORE_DATA).encode()
+        self.assertEqual(artifact["creatorDataSha256"], hashlib.sha256(inventory).hexdigest())
         self.assertGreater(len(artifact["parts"]), 1)
         self.assertTrue(all(part["url"].startswith(BASE_URL) for part in artifact["parts"]))
         self.assertEqual(artifact["plugin"]["url"], f"{BASE_URL}unreal-{VERSION}-darwin-arm64-plugin-{SOURCE}.tar.xz")
@@ -199,6 +229,33 @@ class ArchivesTest(unittest.TestCase):
         self.assertEqual(printed.getvalue().strip(), target)
         self.assertTrue(os.path.isfile(os.path.join(target, f"WasdEngine-{SOURCE}", "WasdEngine.uplugin")))
         self.assertTrue(os.access(os.path.join(target, "Engine", "Binaries", "Mac", "UnrealGame"), os.X_OK))
+        for path in CORE_DATA:
+            self.assertTrue(os.path.isfile(os.path.join(target, DATA_FOLDER, path)))
+
+    def test_refuses_missing_or_empty_core_data_before_packing(self) -> None:
+        for path in CORE_DATA:
+            file = os.path.join(self.stage, DATA_FOLDER, path)
+            os.remove(file)
+            with self.subTest(path=path), self.assertRaisesRegex(runtime.RuntimeToolError, "Creator Core Data"):
+                package(self.stage, self.plugin, self.out)
+            write(file, b"asset")
+        write(os.path.join(self.stage, DATA_FOLDER, "Presets", "Empty.uasset"), b"")
+        with self.assertRaisesRegex(runtime.RuntimeToolError, "nonempty"):
+            package(self.stage, self.plugin, self.out)
+        self.assertFalse(os.path.exists(self.out))
+
+    def test_incomplete_inventory_cannot_replace_a_working_installation(self) -> None:
+        manifest = package(self.stage, self.plugin, self.out)
+        manifest["artifacts"]["darwin-arm64"]["creatorDataSha256"] = "0" * 64
+        path = os.path.join(self.out, f"manifest-{SOURCE}.json")
+        write(path, json.dumps(manifest).encode())
+        root = os.path.join(self.folder, "runtime")
+        previous = os.path.join(root, "darwin-arm64", "earlier")
+        write(previous, b"installed")
+        with self.assertRaisesRegex(runtime.RuntimeToolError, "differs from the manifest"):
+            runtime.command_install(runtime.build_parser().parse_args(["install", "--manifest", path, "--target", "darwin-arm64", "--root", root]))
+        self.assertTrue(os.path.isfile(previous))
+        self.assertEqual(os.listdir(root), ["darwin-arm64"])
 
     def test_moves_an_earlier_build_aside_before_it_deletes_it(self) -> None:
         package(self.stage, self.plugin, self.out)
@@ -240,6 +297,17 @@ class ArchivesTest(unittest.TestCase):
         write(os.path.join(self.stage, "runtime.json"), json.dumps({**RUNTIME, "build": "61469032"}).encode())
         with self.assertRaisesRegex(runtime.RuntimeToolError, "lists no archives of runtime"):
             package(self.stage, self.plugin, self.out, OTHER_SOURCE, os.path.join(self.out, f"manifest-{SOURCE}.json"))
+
+    def test_refuses_to_reuse_parts_from_a_different_or_absent_creator_inventory(self) -> None:
+        manifest = package(self.stage, self.plugin, self.out)
+        path = os.path.join(self.out, f"manifest-{SOURCE}.json")
+        write(os.path.join(self.stage, DATA_FOLDER, "Presets", "Bo.uasset"), b"another")
+        with self.assertRaisesRegex(runtime.RuntimeToolError, "matching MetaHuman Creator Core Data"):
+            package(self.stage, self.plugin, self.out, OTHER_SOURCE, path)
+        del manifest["artifacts"]["darwin-arm64"]["creatorDataSha256"]
+        write(path, json.dumps(manifest).encode())
+        with self.assertRaisesRegex(runtime.RuntimeToolError, "matching MetaHuman Creator Core Data"):
+            package(self.stage, self.plugin, self.out, OTHER_SOURCE, path)
 
     def test_verify_finds_a_damaged_archive(self) -> None:
         manifest = package(self.stage, self.plugin, self.out)

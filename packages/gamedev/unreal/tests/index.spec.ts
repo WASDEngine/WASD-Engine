@@ -108,9 +108,9 @@ describe('the choice of engines', () => {
   it('installs what WASD Engine itself installs, and shows how far it is', async () => {
     const made = await studio()
     const views = engineViews(made)
-    await vi.waitFor(() => { expect(views().at(-1)).toEqual({ id: 'unreal', state: 'ready', version: '5.9.0' }) }, SOON)
+    await vi.waitFor(() => { expect(views().at(-1)).toEqual({ id: 'unreal', state: 'ready', version: '5.9.0', metaHumanCoreData: 'missing' }) }, SOON)
     expect(views()).toContainEqual({ id: 'unreal', state: 'installing', version: '5.9', progress: { phase: 'preparing' } })
-    expect(await made.ctx.gameEngines.installEngine('unreal', going)).toEqual({ id: 'unreal', state: 'ready', version: '5.9.0' })
+    expect(await made.ctx.gameEngines.installEngine('unreal', going)).toEqual({ id: 'unreal', state: 'ready', version: '5.9.0', metaHumanCoreData: 'missing' })
   })
 
   it('shows an engine that is not prepared while the user does not build with it', async () => {
@@ -152,7 +152,7 @@ describe('the choice of engines', () => {
     await writeFiles(join(made.folder, 'unreal'), { payload: '' })
     expect(await made.ctx.gameEngines.installEngine('unreal', going)).toMatchObject({ id: 'unreal', state: 'failed' })
     await rm(copies)
-    expect(await made.ctx.gameEngines.installEngine('unreal', going)).toEqual({ id: 'unreal', state: 'ready', version: '5.9.0' })
+    expect(await made.ctx.gameEngines.installEngine('unreal', going)).toEqual({ id: 'unreal', state: 'ready', version: '5.9.0', metaHumanCoreData: 'missing' })
   })
 
   it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('reports the same failure at each look while it cannot write the copy of its plugin\'s source', async () => {
@@ -171,7 +171,7 @@ describe('the choice of engines', () => {
     expect(await made.ctx.gameEngines.installEngine('unreal', going)).toEqual(failed)
     expect(views()).toEqual(views().map(() => failed))
     await chmod(folder, 0o755)
-    expect(await made.ctx.gameEngines.installEngine('unreal', going)).toEqual({ id: 'unreal', state: 'ready', version: '5.9.0' })
+    expect(await made.ctx.gameEngines.installEngine('unreal', going)).toEqual({ id: 'unreal', state: 'ready', version: '5.9.0', metaHumanCoreData: 'missing' })
   })
 
   it.each([['Intel', 'x64', '25.1.0'], ['macOS 13', 'arm64', '22.6.0']])('says that a Mac with %s does not run it', async (_mac, arch, release) => {
@@ -219,7 +219,7 @@ describe('a Windows PC', () => {
     const views = engineViews(made)
     await vi.waitFor(() => { expect(views().at(-1)).toEqual({ id: 'unreal', state: 'missing', version: '5.9', needs: 'visualStudio' }) }, SOON)
     await made.configure({})
-    await vi.waitFor(() => { expect(views().at(-1)).toEqual({ id: 'unreal', state: 'ready', version: '5.9.0' }) }, SOON)
+    await vi.waitFor(() => { expect(views().at(-1)).toEqual({ id: 'unreal', state: 'ready', version: '5.9.0', metaHumanCoreData: 'missing' }) }, SOON)
     expect(text(await made.call('unreal_project', { name: 'Race', template: 'third_person', cpp: true }))).toContain('Race')
     const tab = tabViews(made)
     await vi.waitFor(() => { expect(tab().at(-1)).toEqual({ kind: 'unreal', state: 'ready', version: '5.9.0', windowless: true, commandModifier: 'ctrl' }) }, SOON)

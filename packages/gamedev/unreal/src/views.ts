@@ -6,6 +6,7 @@
 import type { GameEngineView } from '@deepseek-ai/dsh-game-engines/types'
 import type { GodotRuntimeView } from '@deepseek-ai/dsh-godot'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
+import { creatorStatus } from './creator.ts'
 import { statusMessage, type UnrealStatus } from './installation.ts'
 import { EPIC_TERMS } from './own-build.ts'
 
@@ -15,13 +16,16 @@ import { EPIC_TERMS } from './own-build.ts'
  * @param version - the Unreal Engine release, `major.minor`.
  * @returns the engine's view.
  */
-export function engineView(status: UnrealStatus, version: string): GameEngineView {
+export async function engineView(status: UnrealStatus, version: string): Promise<GameEngineView> {
   const view = { id: 'unreal', version } as const
   switch (status.state) {
-    case 'ready': return { ...view, state: 'ready', version: status.engine.version, ...status.engine.own === undefined ? {} : { terms: EPIC_TERMS } }
+    case 'ready': {
+      const metaHumanCoreData = await creatorStatus(status.engine) === 'included' ? 'included' : 'missing'
+      return { ...view, state: 'ready', version: status.engine.version, metaHumanCoreData, ...status.engine.own === undefined ? {} : { terms: EPIC_TERMS } }
+    }
     case 'missing':
       if (status.needs !== 'agreement') return { ...view, state: 'missing', needs: status.needs }
-      return { ...view, state: 'missing', needs: 'agreement', terms: EPIC_TERMS, ...status.bytes === undefined ? {} : { downloadBytes: status.bytes } }
+      return { ...view, state: 'missing', needs: 'agreement', terms: EPIC_TERMS, metaHumanCoreData: 'included', ...status.bytes === undefined ? {} : { downloadBytes: status.bytes } }
     case 'uncompiled':
     case 'downloadable':
       return { ...view, state: 'missing' }

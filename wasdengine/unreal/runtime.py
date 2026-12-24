@@ -25,6 +25,7 @@ import sys
 import tarfile
 import tempfile
 import time
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 # The functions every tool's runtime script shares (../runtime_archive.py) and the runtime's contents (selection.py);
@@ -61,6 +62,19 @@ PLUGIN_LISTS = ("plugins", "runtimePlugins", "gamePlugins", "shaderPlugins")
 MANIFEST_FIELDS = ("format", "version", "unreal", "artifacts")
 KEY_FIELDS = ("build", "files", "bytes", "parts", "plugin")
 PLUGIN_FIELDS = ("source", *ARTIFACT_FIELDS)
+# The default assembly pipeline loads Creator's runtime modules, the SDK and facial rig in packaged games.
+CREATOR_PLUGINS = {"MetaHumanCharacter", "MetaHumanSDK", "RigLogic"}
+CREATOR = "Engine/Plugins/MetaHuman/MetaHumanCharacter"
+CREATOR_FILES = (
+    f"{CREATOR}/MetaHumanCharacter.uplugin",
+    f"{CREATOR}/Binaries/Mac/libUnrealEditor-MetaHumanCharacterEditor.dylib",
+    # MetaHumanSDKEditor authenticates to Epic's texture and rigging services through EOSShared.
+    "Engine/Binaries/ThirdParty/EOSSDK/Mac/libEOSSDK-Mac-Shipping.dylib",
+)
+CREATOR_CONTENT = (
+    "BodyTextures/*.uasset", "TextureSynthesis/**/*.ar", "Presets/**/*.uasset", "Grooms/Bindings/Hair/WI_Hair_*.uasset",
+    "Clothing/WI_DefaultGarment.uasset", "Animation/**/*.uasset", "Body/**/*.dna",
+)
 UNREAL_PATTERN = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+\Z")
 BUILD_PATTERN = re.compile(r"^[0-9]+\Z")
 # The first 16 hexadecimal digits of the SHA-256 of the plugin's source, as packages/gamedev/unreal computes it.
@@ -363,6 +377,40 @@ def command_source(args: argparse.Namespace) -> None:
     print(plugin_source(args.plugin))
 
 
+def creator_inventory(root: str) -> str:
+    """Check Creator's files and identify the Core Data tree without reading gigabytes of content.
+
+    @param root: an Epic installation, a stage or an unpacked runtime.
+    @returns: SHA-256 over sorted UTF-8 path, NUL, decimal byte count and newline for each file under Optional.
+    @raises RuntimeToolError: when Creator, its cloud library or a required content group is missing or empty.
+    """
+    for name in CREATOR_FILES:
+        path = Path(root, name)
+        if not path.is_file() or not path.stat().st_size:
+            raise RuntimeToolError(f"MetaHuman Creator requires {path}")
+    data = Path(root, CREATOR, "Content", "Optional")
+    for pattern in CREATOR_CONTENT:
+        if not any(path.is_file() for path in data.glob(pattern)):
+            raise RuntimeToolError(f"Install MetaHuman Creator Core Data in Epic Games Launcher. Missing {data}/{pattern}")
+    digest = hashlib.sha256()
+    for name in sorted(selection.files_below(str(data), ".")):
+        if selection.matches("/" + name, selection.UNUSED_FILES):
+            continue
+        path = data / name
+        size = path.stat().st_size
+        if not size or not path.is_file() or path.is_symlink():
+            raise RuntimeToolError(f"MetaHuman Creator Core Data requires a nonempty plain file at {path}")
+        digest.update(f"{name}\0{size}\n".encode())
+    return digest.hexdigest()
+
+
+def require_creator_plugins(names: List[str], where: str) -> None:
+    """Check that the named plugins include the modules needed by MetaHuman characters."""
+    missing = CREATOR_PLUGINS.difference(names)
+    if missing:
+        raise RuntimeToolError(f"{where} lacks MetaHuman plugins {', '.join(sorted(missing))}")
+
+
 def command_stage(args: argparse.Namespace) -> None:
     """Copy the runtime's files out of an installed Unreal Engine and add the game program.
 
@@ -373,6 +421,7 @@ def command_stage(args: argparse.Namespace) -> None:
     unreal, build = engine_version(root)
     if os.path.exists(stage):
         raise RuntimeToolError(f"{stage} exists; stage makes the folder")
+    creator = creator_inventory(root)
     plugins = selection.find_plugins(root)
     game = selection.read_unreal_json(os.path.join(args.game, f"{GAME}.uproject"))
     users = [selection.read_unreal_json(args.plugin), *selection.template_projects(root)]
@@ -382,7 +431,11 @@ def command_stage(args: argparse.Namespace) -> None:
     missing = sorted(needed - names)
     if missing:
         raise RuntimeToolError(f"the engine has no plugin {', '.join(missing)}, which WASD Engine's plugin or a template needs")
-    compiled = selection.read_unreal_json(os.path.join(args.game, "Binaries", "Mac", f"{GAME}.target"))["BuildPlugins"]
+    binaries = os.path.join(args.game, "Binaries", "Mac")
+    compiled = selection.read_unreal_json(os.path.join(binaries, f"{GAME}.target"))["BuildPlugins"]
+    require_creator_plugins(compiled, f"{GAME}.target")
+    shipping = f"{GAME}{SUFFIXES['Shipping']}.target"
+    require_creator_plugins(selection.read_unreal_json(os.path.join(binaries, shipping))["BuildPlugins"], shipping)
     left_out = sorted(set(compiled) - names)
     if left_out:
         raise RuntimeToolError(f"the game program holds {', '.join(left_out)}, which the runtime leaves out; turn them off in {GAME}.uproject")
@@ -391,6 +444,8 @@ def command_stage(args: argparse.Namespace) -> None:
     log(f"copying {len(files)} files with {len(chosen)} plugins of Unreal Engine {unreal}")
     with concurrent.futures.ThreadPoolExecutor() as pool:
         list(pool.map(lambda path: copy_file(os.path.join(root, path), os.path.join(stage, path)), files))
+    if creator_inventory(stage) != creator:
+        raise RuntimeToolError("the staged MetaHuman Creator Core Data differs from the installed engine")
     for program in selection.PROGRAMS:
         receipt = os.path.join(stage, selection.BINARIES, f"{program}.target")
         write_unreal_json(receipt, trim_receipt(selection.read_unreal_json(receipt), stage))
@@ -430,6 +485,8 @@ def parse_runtime(value: Any, where: str) -> Record:
     outside = sorted(set().union(*(record[field] for field in PLUGIN_LISTS[1:])) - set(record["plugins"]))
     if outside:
         raise RuntimeToolError(f"{where}: {', '.join(outside)} must also be in plugins")
+    for field in ("runtimePlugins", "gamePlugins"):
+        require_creator_plugins(record[field], f"{where}.{field}")
     return record
 
 
@@ -483,7 +540,13 @@ def parse_manifest(value: Any, where: str) -> Record:
         place = f"{where}: artifacts.{key}"
         if ARTIFACT_KEY_PATTERN.match(key) is None:
             raise RuntimeToolError(f"{where}: artifact key {key!r} is not <platform>-<arch>")
-        artifact = require_fields(value_of_key, KEY_FIELDS, place)
+        # Older manifests can still be verified or replaced in the release folder. Only a matching inventory
+        # permits reusing their engine archives for an updated plugin.
+        fields = KEY_FIELDS
+        if isinstance(value_of_key, dict) and "creatorDataSha256" in value_of_key:
+            require_string(value_of_key, "creatorDataSha256", place, SHA256_PATTERN)
+            fields = (*fields, "creatorDataSha256")
+        artifact = require_fields(value_of_key, fields, place)
         require_string(artifact, "build", place, BUILD_PATTERN)
         require_count(artifact, "files", place)
         require_count(artifact, "bytes", place)
@@ -592,7 +655,8 @@ def release_notes(record: Record) -> str:
         f"# Unreal Engine {unreal} for WASD Engine ({version})\n\n"
         f"WASD Engine's own build of Unreal Engine {unreal} is a fork of Unreal Engine that WASD Engine maintains independently of Epic "
         f"Games. It holds the parts of Epic's Unreal Engine {unreal} (build {record['build']}) that WASD Engine uses to make, run, and "
-        "package games made with Blueprints, a game program compiled from Epic's source, and WASD Engine's plugin compiled for it. "
+        "package games made with Blueprints, MetaHuman Creator and its Core Data, a game program compiled from Epic's source, "
+        "and WASD Engine's plugin compiled for it. "
         "WASD Engine downloads these files itself once the user picked Unreal Engine and accepted Epic's license.\n\n"
         f"Unreal Engine is licensed under the Unreal Engine End User License Agreement, {EPIC_LICENSE_URL}, of which LICENSE.md in the "
         "archives is a copy. Downloading or using these files means agreeing to it. Games packaged with this build contain Unreal "
@@ -615,6 +679,7 @@ def command_package(args: argparse.Namespace) -> None:
     if SOURCE_PATTERN.match(args.source) is None:
         raise RuntimeToolError(f"invalid --source {args.source!r}: pass the 16 digits that name the plugin's source")
     record = parse_runtime(read_json(os.path.join(args.stage, RUNTIME_FILE)), RUNTIME_FILE)
+    creator = creator_inventory(args.stage)
     key = f"{record['platform']}-{record['arch']}"
     base = f"https://github.com/{args.repository}/releases/download/unreal-{record['version']}/"
     mtime = archive_mtime()
@@ -636,12 +701,14 @@ def command_package(args: argparse.Namespace) -> None:
         artifact = earlier["artifacts"].get(key)
         if (earlier["version"], earlier["unreal"]) != (record["version"], record["unreal"]) or artifact is None or artifact["build"] != record["build"]:
             raise RuntimeToolError(f"{args.parts_from} lists no archives of runtime {record['version']} for {key}")
+        if artifact.get("creatorDataSha256") != creator:
+            raise RuntimeToolError(f"{args.parts_from} lacks matching MetaHuman Creator Core Data. Pack again without --parts-from.")
         check_files(earlier, key, args.out)
         plugin, = write_parts([plugin_job])
         runtime = {field: artifact[field] for field in KEY_FIELDS if field != "plugin"}
     manifest = {
         "format": FORMAT, "version": record["version"], "unreal": record["unreal"],
-        "artifacts": {key: {**runtime, "plugin": {"source": args.source, "url": base + plugin_name, **plugin}}},
+        "artifacts": {key: {**runtime, "creatorDataSha256": creator, "plugin": {"source": args.source, "url": base + plugin_name, **plugin}}},
     }
     path = os.path.join(args.out, manifest_name(args.source))
     if os.path.exists(path):
@@ -750,6 +817,8 @@ def command_install(args: argparse.Namespace) -> None:
         record = parse_runtime(read_json(os.path.join(staging, RUNTIME_FILE)), RUNTIME_FILE)
         if record["version"] != manifest["version"]:
             raise RuntimeToolError(f"the archives hold runtime {record['version']}, not {manifest['version']}")
+        if creator_inventory(staging) != manifest["artifacts"][args.target].get("creatorDataSha256"):
+            raise RuntimeToolError("the unpacked MetaHuman Creator Core Data differs from the manifest")
         unpack_part(plugin, os.path.join(staging, PLUGIN_FOLDER + manifest["artifacts"][args.target]["plugin"]["source"]))
         os.chmod(staging, 0o755)
         target = os.path.join(args.root, args.target)
@@ -787,6 +856,10 @@ def build_parser() -> argparse.ArgumentParser:
     source.add_argument("--plugin", required=True, help="packages/gamedev/unreal/plugin")
     source.add_argument("--copy", required=True, help="the folder to make")
     source.set_defaults(run=command_source)
+
+    creator = commands.add_parser("check-creator", help="check for MetaHuman Creator and Core Data before compiling")
+    creator.add_argument("--engine", required=True, help="the installed engine, the folder that holds Engine")
+    creator.set_defaults(run=lambda args: creator_inventory(args.engine))
 
     stage = commands.add_parser("stage", help="copy the runtime's files out of an installed Unreal Engine")
     stage.add_argument("--engine", required=True, help="the installed engine, the folder that holds Engine")

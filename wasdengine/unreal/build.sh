@@ -11,7 +11,7 @@
 #   --out <dir>                 output directory (required); the clone, the compiled programs, the stage, and the
 #                               archives go under it
 #   --engine <dir>              Unreal Engine 5.9 from Epic's launcher (default /Users/Shared/Epic Games/UE_5.9)
-#   --version <version>         the build's version (default 5.9.0-wasd.1)
+#   --version <version>         the build's version (default 5.9.0-wasd.2)
 #   --repository <owner/name>   GitHub repository whose release unreal-<version> hosts the archives
 #                               (default WASDEngine/WASD-Engine)
 #   --parts-from <manifest>     list the build's archives of an earlier manifest in <out>/release instead of packing
@@ -27,7 +27,7 @@ source "$script_dir/../lib.sh"
 
 out_dir=
 engine=/Users/Shared/Epic\ Games/UE_5.9
-version=5.9.0-wasd.1
+version=5.9.0-wasd.2
 repository=WASDEngine/WASD-Engine
 parts_from=
 install_root=
@@ -63,8 +63,11 @@ if $plugin_only && [ -z "$install_root" ]; then
   die "--plugin-only puts the plugin into an installed build: pass --install <root>"
 fi
 
+python=(python3 -I -B "$script_dir/runtime.py")
+if ! $plugin_only; then
+  "${python[@]}" check-creator --engine "$engine"
+fi
 out=$(absolute_dir "$out_dir")
-python=(python3 -I "$script_dir/runtime.py")
 clone=$out/engine
 version_file=Engine/Build/Build.version
 if [ -d "$clone" ] && ! cmp -s "$engine/$version_file" "$clone/$version_file"; then

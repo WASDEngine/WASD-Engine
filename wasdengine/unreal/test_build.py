@@ -65,14 +65,28 @@ class EngineCloneTest(unittest.TestCase):
         write(os.path.join(self.engine, "Engine", "Build", "InstalledBuild.txt"), "")
         write(os.path.join(self.engine, "Engine", "Build", "Build.version"), '{"PatchVersion": 0}')
         write(os.path.join(self.engine, "Engine", "Build", "BatchFiles", "RunUAT.sh"), "#!/bin/sh\nexit 1\n")
+        creator = os.path.join(self.engine, "Engine", "Plugins", "MetaHuman", "MetaHumanCharacter")
+        write(os.path.join(creator, "MetaHumanCharacter.uplugin"), "{}")
+        write(os.path.join(creator, "Binaries", "Mac", "libUnrealEditor-MetaHumanCharacterEditor.dylib"), "editor")
+        write(os.path.join(self.engine, "Engine", "Binaries", "ThirdParty", "EOSSDK", "Mac", "libEOSSDK-Mac-Shipping.dylib"), "sdk")
+        self.data = os.path.join(creator, "Content", "Optional")
+        for item in ("BodyTextures/skin.uasset", "TextureSynthesis/TS/compressed.ar", "Presets/Ada.uasset",
+                     "Grooms/Bindings/Hair/WI_Hair_A.uasset", "Clothing/WI_DefaultGarment.uasset",
+                     "Animation/Idle.uasset", "Body/FixedCompatibility/body.dna"):
+            write(os.path.join(self.data, item), "asset")
 
-    def build(self) -> str:
+    def build(self, expected: str = "compiling the plugin failed") -> str:
         """Run a build up to its first use of the clone, and give what it said."""
         env = dict(os.environ, PATH=self.bin + os.pathsep + os.environ.get("PATH", ""))
         result = subprocess.run(["bash", BUILD, "--out", self.out, "--engine", self.engine], env=env, capture_output=True, text=True, timeout=60)
         self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertIn("compiling the plugin failed", result.stderr)
+        self.assertIn(expected, result.stderr)
         return result.stderr
+
+    def test_stops_before_cloning_if_creator_core_data_is_incomplete(self) -> None:
+        os.remove(os.path.join(self.data, "TextureSynthesis", "TS", "compressed.ar"))
+        self.assertIn("TextureSynthesis", self.build("Install MetaHuman Creator Core Data"))
+        self.assertFalse(os.path.exists(self.clone))
 
     def test_uses_a_finished_clone_again(self) -> None:
         self.assertIn(f"cloning {self.engine} into", self.build())

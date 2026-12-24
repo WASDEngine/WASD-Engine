@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url'
 import type { HumanSpec, UnrealHumanResult } from '@deepseek-ai/dsh-game-mcp'
 import { describe, expect, it } from 'vitest'
 import { readUnrealText } from '../src/files.ts'
+import { CREATOR_FILES } from './creator-files.ts'
 import { going, until, utf16, writeFiles } from './scratch.ts'
 import { studio, type Studio } from './studio.ts'
 
@@ -19,12 +20,7 @@ const MESH = { ok: true, mesh: '/Game/People/Aria/Aria/SkeletalMeshes/Aria' } as
 
 async function creator(made: Studio, descriptor: string | Uint8Array = '{}'): Promise<string> {
   await writeFiles(made.work, { [PROJECT]: descriptor })
-  await writeFiles(join(made.engine.root, 'Engine/Plugins/MetaHuman/MetaHumanCharacter'), {
-    'MetaHumanCharacter.uplugin': '{}',
-    'Content/Optional/Presets/Ada.uasset': '',
-    'Content/Optional/TextureSynthesis/model.ar': '',
-    'Content/Optional/BodyTextures/body.uasset': '',
-  })
+  await writeFiles(made.engine.root, CREATOR_FILES)
   return join(made.work, PROJECT)
 }
 

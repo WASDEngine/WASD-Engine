@@ -4,7 +4,7 @@
  * `unreal` rows through the vendored Loader, with stand-ins for Unreal Engine and Apple's developer tools. For a user
  * who chose Unreal, a scripted model that sees images has the Unreal section and tools in its request, makes a project
  * and plays its game, and receives the report and the picture. Without a choice, as in a new profile, the model has
- * neither.
+ * neither. A synthetic release exercises the licensed background installation on a Mac without a local engine.
  */
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -31,12 +31,15 @@ import * as Tools from '@deepseek-ai/dsh-tools'
 import * as TypertRegistry from '@deepseek-ai/dsh-typert-registry'
 import * as WorkingDirectory from '@deepseek-ai/dsh-working-directory'
 import sharp from 'sharp'
-import { describe, expect, it, onTestFinished } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { MockAdapter, textResponse, toolCallResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
+import * as Engine from '../src/engine.ts'
 import * as Unreal from '../src/index.ts'
+import * as Build from '../src/own-build.ts'
 import { onRelease } from './composition.ts'
 import { COMPUTERS, fakeToolsRuntime, installFakeUnreal, onComputer, type FakeUnreal } from './fake-unreal.ts'
-import { scratch } from './scratch.ts'
+import { going, scratch, until } from './scratch.ts'
+import { MANIFEST, network, published, sha256, unpack } from './test-release.ts'
 
 /** The fork's overlay that inserts the shipped rows of the game tools. */
 const GAME_TOOLS_OVERLAY = fileURLToPath(new URL('../../../bundle/web-app/wasdengine/game-tools.cordis.patch.yml', import.meta.url))
@@ -65,9 +68,10 @@ interface Booted extends FakeUnreal {
 /**
  * Boot the test composition through the Loader.
  * @param choice - the profile's saved choice of engines, if any.
+ * @param release - when supplied, download the managed build from this manifest instead of using a local Unreal.
  * @returns the context, the stand-ins, and the working directory.
  */
-async function boot(choice: object): Promise<Booted> {
+async function boot(choice: object, release?: Pick<Unreal.Config, 'ownBuildManifestUrl' | 'ownBuildManifestSha256'>): Promise<Booted> {
   onComputer(COMPUTERS.mac)
   onRelease(COMPUTERS.mac.release)
   const folder = await scratch()
@@ -113,7 +117,7 @@ async function boot(choice: object): Promise<Booted> {
     shippedRow('game-engines', choice),
     // A start of a game needs this much free memory, which the computer that runs the specs may lack.
     shippedRow('godot', { minAvailableMemoryBytes: 0 }),
-    shippedRow('unreal', { engineRoot: unreal.engine.root }),
+    shippedRow('unreal', release ?? { engineRoot: unreal.engine.root }),
   ]
   const config = join(folder, 'cordis.yml')
   await writeFile(config, rows.map(row => `- ${JSON.stringify(row)}\n`).join(''))
@@ -179,6 +183,35 @@ describe('Unreal in a Loader-booted composition', () => {
     // The plugin is compiled into the row's own data folder, and the game ends with the composition.
     const { args = [] } = (await booted.records()).findLast(({ program }) => program === 'UnrealEditor-Cmd')!
     expect(args.find(arg => arg.startsWith('-PLUGIN='))).toContain(join(booted.folder, 'home', 'unreal', 'plugin'))
+  })
+
+  it('downloads Creator Core Data with the chosen engine only after the user accepts the license', async () => {
+    const source = await Build.pluginSourceDigits(fileURLToPath(new URL('../plugin/', import.meta.url)))
+    const files = published({ source })
+    const download = network(files)
+    const launcher = vi.spyOn(Engine, 'findEngine').mockResolvedValue(undefined)
+    const Installer = Build.OwnBuildInstaller
+    const managed = vi.spyOn(Build, 'OwnBuildInstaller').mockImplementation(function (options: Build.OwnBuildOptions) {
+      return new Installer({ ...options, local: undefined, download, unpack, freeBytes: () => Promise.resolve(1e12) })
+    })
+    onTestFinished(() => {
+      managed.mockRestore()
+      launcher.mockRestore()
+    })
+    const { ctx } = await boot({ engines: 'unreal' }, {
+      ownBuildManifestUrl: MANIFEST, ownBuildManifestSha256: sha256(files.get(MANIFEST)!),
+    })
+    // Choosing Unreal starts the background size check without fetching any archives.
+    await until(() => download.asked.includes(MANIFEST))
+    const waiting = await ctx.gameEngines.installEngine('unreal', going)
+    expect(waiting, waiting.message).toMatchObject({
+      state: 'missing', needs: 'agreement', terms: Build.EPIC_TERMS, metaHumanCoreData: 'included',
+    })
+    expect(download.asked).toEqual([MANIFEST])
+    const ready = await ctx.gameEngines.acceptTerms('unreal', Build.EPIC_TERMS.version, going)
+    expect(ready, ready.message).toMatchObject({ state: 'ready', version: '5.9.0', metaHumanCoreData: 'included' })
+    expect(await ctx.gameEngines.installEngine('unreal', going)).toEqual(ready)
+    expect(download.asked.toSorted()).toEqual([...files.keys()].sort())
   })
 
   it('offers no Unreal before the user chose', async () => {

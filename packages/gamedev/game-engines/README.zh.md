@@ -87,6 +87,8 @@ Unreal Engine 卡片显示 Epic 的黑色 Unreal Engine 图标，即 Epic [Brand
 
 除许可条款的链接外，链接和按钮只对所选引擎显示。
 
+Unreal 插件报告 `metaHumanCoreData` 时，卡片和设置会说明后台下载是否包含 MetaHuman Creator Core Data，或已安装的引擎是否已有这些数据。缺少数据时，Unreal 仍可用，用户可以改用 MakeHuman。只有通过 Epic 安装的版本才会显示如何在 Epic Games 启动器中添加这些数据。
+
 <a id="the-engine-of-a-new-game"></a>
 ### 新游戏的引擎
 

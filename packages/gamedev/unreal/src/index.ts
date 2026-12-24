@@ -105,7 +105,7 @@ export const Config: z<Partial<Config> & Pick<Config, 'dataRoot'>, Config> = z.o
   dataRoot: z.string().required(),
   engineVersion: z.string().default('5.9'),
   engineRoot: z.string().default(''),
-  ownBuildVersion: z.string().pattern(/^[0-9A-Za-z][0-9A-Za-z.+-]*$/u).default('5.9.0-wasd.1'),
+  ownBuildVersion: z.string().pattern(/^[0-9A-Za-z][0-9A-Za-z.+-]*$/u).default('5.9.0-wasd.2'),
   ownBuildManifestUrl: z.string().default(''),
   ownBuildManifestSha256: z.string().pattern(/^(?:[0-9a-f]{64})?$/u).default(''),
   engineArgs: z.array(z.string()).default([]),

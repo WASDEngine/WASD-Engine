@@ -30,7 +30,7 @@ DEBUG_TYPES = ("SymbolFile", "DebugNonUFS", "DebugUFS")
 UNUSED_PRODUCTS = (
     "Engine/Binaries/Mac/UnrealEditor", "Engine/Binaries/Mac/UnrealEditor.app/*", "Engine/Binaries/Mac/EpicWebHelper",
     "Engine/Binaries/Mac/crashpad_handler", "Engine/Binaries/Mac/CrashReportClient*", "Engine/Binaries/DotNET/OidcToken/*",
-    "Engine/Binaries/ThirdParty/svn/*", "Engine/Binaries/ThirdParty/EOSSDK/*", "Engine/Binaries/ThirdParty/Steamworks/*",
+    "Engine/Binaries/ThirdParty/svn/*", "Engine/Binaries/ThirdParty/Steamworks/*",
     "Engine/Binaries/ThirdParty/USD/*",
 )
 # Folders and files taken whole, each with the patterns that it leaves out.

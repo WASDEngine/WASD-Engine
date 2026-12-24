@@ -1,13 +1,16 @@
-/*
- * In the introduction's layout for short windows, whose cards these outgrow by the status line, the step starts higher,
- * so that its cards end above the row of Back and Continue down to the window's smallest height of 600 px. The doubled
- * class outranks the introduction's whichever sheet loads last.
- */
+/* Keep long setup instructions and license actions above the fixed Back and Continue row. */
+.step.step {
+  top: 40px;
+  bottom: calc(clamp(24px, 7.61vh, 70px) + 48px);
+  box-sizing: content-box;
+  padding-inline: 24px;
+  justify-content: safe center;
+  overflow-y: auto;
+}
+
 @media (max-height: 760px) {
-  .step.step {
-    top: calc(50% - 228px);
-    gap: 28px;
-  }
+  .step.step { gap: 20px; }
+  .step .card.card { padding-block: 20px; }
 }
 
 /* The introduction's cards leave room under their text; the status line takes it. */

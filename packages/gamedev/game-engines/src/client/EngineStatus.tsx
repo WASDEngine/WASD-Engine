@@ -2,6 +2,7 @@
  * One engine's installation, as the introduction's cards and the Settings row show it: a line of text and what the user
  * can do. An engine that WASD Engine installs under a license, {@link GameEngineView.terms}, links the license and offers
  * to accept it, says why the Host refused that, and says while it is installed that it is WASD Engine's own build.
+ * Unreal can also report whether its optional MetaHuman data is included.
  */
 import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
@@ -75,6 +76,14 @@ function missingText({ needs, version, downloadBytes }: GameEngineView, t: Trans
   return downloadBytes === undefined ? t('status.needsAgreement') : t('status.needsAgreementSize', { size: Math.ceil(downloadBytes / GIGABYTE) })
 }
 
+function coreDataText(engine: GameEngineView, t: Translate): string | undefined {
+  if (engine.id !== 'unreal' || engine.metaHumanCoreData === undefined) return undefined
+  if (engine.state === 'missing' && engine.needs === 'agreement' && engine.metaHumanCoreData === 'included') return t('status.coreDataDownload')
+  if (engine.state !== 'ready') return undefined
+  if (engine.metaHumanCoreData === 'included') return t('status.coreDataInstalled')
+  return t(engine.terms === undefined ? 'status.coreDataLauncher' : 'status.coreDataMissing')
+}
+
 /** Props of {@link EngineStatus}. */
 export interface EngineStatusProps {
   /** The engine. */
@@ -102,10 +111,12 @@ export function EngineStatus({ engine, chosen, refusal, install, accept, t }: En
   const needs = engine.state === 'missing' ? engine.needs : undefined
   const needed = needs === undefined || needs === 'agreement' ? undefined : NEEDS[needs]
   const { terms } = engine
+  const coreData = coreDataText(engine, t)
   const percent = engine.state === 'installing' ? downloadPercent(engine.progress) : undefined
   return <div className={css.status} data-state={engine.state}>
     <span className={engine.wrongFile === true ? css.advice : css.text} role={failed ? 'alert' : 'status'}
       title={failed ? engine.message : undefined}>{engineStatusText(engine, t)}</span>
+    {coreData !== undefined && <span className={css.advice}>{coreData}</span>}
     {chosen && failed && (
       <button type="button" className={css.action} onClick={() => { install(engine.id) }}>{t('action.retry')}</button>
     )}

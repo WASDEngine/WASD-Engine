@@ -91,7 +91,7 @@ it('fills the introduction\'s step, adds a row to Settings › General, and offe
 mounted('comes back to the step, saves a pick, shows its installation, and leads on', async ({ mock, start }) => {
   const { saved, writes } = settings(mock, { step: 'engines' })
   const views: Record<string, GameEnginesView> = {
-    none: { chosen: null, engines: [{ id: 'godot', state: 'missing' }, { id: 'unreal', state: 'missing', version: '5.9', needs: 'engine' }] },
+    none: { chosen: null, engines: [{ id: 'godot', state: 'missing' }, { id: 'unreal', state: 'ready', version: '5.9', metaHumanCoreData: 'missing' }] },
     godot: { chosen: ['godot'], engines: [{ id: 'godot', state: 'installing', progress: { phase: 'downloading', receivedBytes: 10, totalBytes: 40 } }, { id: 'unreal', state: 'missing', version: '5.9', needs: 'engine' }] },
   }
   mock.stream('gameEngines/follow', (_args, stream) => { stream.push(views['none']) })
@@ -103,6 +103,7 @@ mounted('comes back to the step, saves a pick, shows its installation, and leads
   } })
   const heading = await screen.findByRole('heading', { level: 1, name: en['step.title'] })
   expect(document.activeElement).toBe(heading)
+  expect(await screen.findByText(en['status.coreDataLauncher'])).toBeTruthy()
   expect(screen.queryByRole('button', { name: en['step.continue'] })).toBeNull()
   // The introduction stays at the saved step: it writes none by itself.
   expect(writes).toEqual([])

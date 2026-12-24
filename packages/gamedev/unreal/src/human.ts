@@ -9,15 +9,15 @@ import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { errorMessage } from '@deepseek-ai/dsh-error'
 import type { HumanSpec, UnrealHumanResult } from '@deepseek-ai/dsh-game-mcp'
 import { z } from 'zod'
+import { CREATOR, creatorStatus } from './creator.ts'
 import type { UnrealEditor } from './editor.ts'
 import type { UnrealEngine } from './engine.ts'
 import { UNREAL_ERROR, UnrealError } from './errors.ts'
-import { exists, parseJson, readUnrealText, unrealTextBytes } from './files.ts'
+import { parseJson, readUnrealText, unrealTextBytes } from './files.ts'
 import type { UnrealHost } from './game-tools.ts'
 import { localPath, resolveProject } from './project.ts'
 import { clip } from './report.ts'
 
-const CREATOR = 'MetaHumanCharacter'
 const CREATOR_ARGS = [`-EnablePlugins=${CREATOR}`, '-nop4']
 
 const Descriptor = z.looseObject({
@@ -33,15 +33,13 @@ const ImportReply = z.union([Failure, z.object({ ok: z.literal(true), mesh: z.st
 
 /** Do not launch an editor with an unavailable plugin. Missing plugins can block startup even in unattended mode. */
 async function checkCreator(engine: UnrealEngine): Promise<void> {
-  const plugin = join(engine.root, 'Engine', 'Plugins', 'MetaHuman', CREATOR)
-  if (engine.own?.plugins.has(CREATOR) === false || !await exists(join(plugin, `${CREATOR}.uplugin`), 'file')) {
-    throw new UnrealError('MetaHuman Creator requires the Unreal Engine installation from Epic Games with the MetaHuman Creator plugin.', UNREAL_ERROR.unavailable)
+  const status = await creatorStatus(engine)
+  if (status === 'included') return
+  if (engine.own !== undefined) {
+    throw new UnrealError("WASD Engine's Unreal build lacks the MetaHuman Creator plugin or Core Data. Install a complete build with Creator.", UNREAL_ERROR.unavailable)
   }
-  for (const part of ['BodyTextures', 'TextureSynthesis', 'Presets']) {
-    if (!await exists(join(plugin, 'Content', 'Optional', part), 'folder')) {
-      throw new UnrealError('Install MetaHuman Creator Core Data in the Unreal Engine options in Epic Games Launcher.', UNREAL_ERROR.unavailable)
-    }
-  }
+  if (status === 'plugin') throw new UnrealError('This Unreal Engine installation lacks the MetaHuman Creator plugin.', UNREAL_ERROR.unavailable)
+  throw new UnrealError('Install MetaHuman Creator Core Data in the Unreal Engine options in Epic Games Launcher.', UNREAL_ERROR.unavailable)
 }
 
 /** Keep the project's formatting, trailing commas and other plugin choices intact. */

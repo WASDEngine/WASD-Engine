@@ -9,7 +9,7 @@ import type { UnrealPlatform } from './platform.ts'
 
 /** What WASD Engine's own build of Unreal Engine holds, as its `runtime.json` lists it. */
 export interface OwnBuild {
-  /** The build's version, such as `5.9.0-wasd.1`. */
+  /** The build's version, such as `5.9.0-wasd.2`. */
   readonly release: string
   /** Every plugin of the build, by name. */
   readonly plugins: ReadonlySet<string>

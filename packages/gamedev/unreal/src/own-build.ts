@@ -8,7 +8,7 @@
  */
 import { createHash, randomUUID } from 'node:crypto'
 import { link, mkdir, readdir, readFile, stat, statfs } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, relative, sep } from 'node:path'
 import { withFileLock } from '@deepseek-ai/dsh-atomic-write'
 import {
   downloadFile, downloadManifest, isDownloadUrl, isOlderVersion, isUnused, MOVE_LOCK_WAIT_MS, removeOldDownloads, renameHeld,
@@ -16,6 +16,7 @@ import {
 } from '@deepseek-ai/dsh-game-mcp/kit'
 import { z } from 'zod'
 import { buildFailure, runCommand, type CommandHost } from './command.ts'
+import { creatorDataFolder, creatorStatus } from './creator.ts'
 import type { UnrealEngine } from './engine.ts'
 import { UNREAL_ERROR, UnrealError } from './errors.ts'
 import { exists, isNodeErrno, listFolder, parseJson, removeUnneeded } from './files.ts'
@@ -94,6 +95,7 @@ const Manifest = z.object({
     build: z.string(),
     files: z.number().int().positive(),
     bytes: z.number().int().positive(),
+    creatorDataSha256: z.string().regex(/^[0-9a-f]{64}$/u),
     parts: z.array(Download).min(1),
     plugin: Download.extend({ source: z.string().regex(/^[0-9a-f]{16}$/u) }),
   })),
@@ -133,7 +135,7 @@ export interface OwnBuildOptions {
   readonly platform: UnrealPlatform
   /** How the build runs on this computer. */
   readonly own: OwnBuildPlatform
-  /** The build's version, such as `5.9.0-wasd.1`, which names its folder. */
+  /** The build's version, such as `5.9.0-wasd.2`, which names its folder. */
   readonly version: string
   /** The manifest of the build's downloads; empty while none is published. */
   readonly manifestUrl: string
@@ -291,6 +293,28 @@ async function unpackAll(unpack: OwnBuildOptions['unpack'], archives: readonly s
   if (stop.signal.aborted) throw stop.signal.reason
 }
 
+/**
+ * The archives already cover the contents by SHA-256. Check the unpacked inventory against runtime.py once before
+ * publishing the folder, so a missing file or a mixed set of parts cannot pass as a working Creator installation.
+ */
+async function checkCreatorData(engine: UnrealEngine, expected: string, signal: AbortSignal): Promise<void> {
+  if (await creatorStatus(engine) !== 'included') {
+    throw new WrongBuildError('The downloaded Unreal build lacks MetaHuman Creator, its game plugins or Core Data.')
+  }
+  const data = creatorDataFolder(engine.root)
+  const files = (await readdir(data, { recursive: true, withFileTypes: true }))
+    .filter(entry => entry.isFile() && entry.name !== '.DS_Store')
+    .map(entry => relative(data, join(entry.parentPath, entry.name)).split(sep).join('/'))
+    .sort()
+  const hash = createHash('sha256')
+  for (const name of files) {
+    signal.throwIfAborted()
+    const { size } = await stat(join(data, name))
+    hash.update(`${name}\0${size}\n`)
+  }
+  if (hash.digest('hex') !== expected) throw new WrongBuildError('The unpacked MetaHuman Creator Core Data differs from its manifest.')
+}
+
 /** WASD Engine's own build of Unreal Engine on this computer. */
 export class OwnBuildInstaller {
   /** The manifest once read; a failed read leaves it for the next one. */
@@ -399,6 +423,10 @@ export class OwnBuildInstaller {
         if (unpacked.own?.release !== version) {
           throw new UnrealError(`The downloaded build of Unreal Engine is version ${unpacked.own?.release}, not ${version}.`, UNREAL_ERROR.unavailable)
         }
+        if (unpacked.build !== artifact.build) {
+          throw new WrongBuildError('The unpacked Unreal Engine does not match the build in its manifest.')
+        }
+        await checkCreatorData(unpacked, artifact.creatorDataSha256, signal)
       }
       signal.throwIfAborted()
       await withFileLock(folder, async () => {

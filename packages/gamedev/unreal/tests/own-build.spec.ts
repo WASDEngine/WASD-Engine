@@ -3,84 +3,20 @@
  * continues, and cleans up, or refuses before it changes anything.
  */
 import { execFileSync, spawnSync } from 'node:child_process'
-import { createHash } from 'node:crypto'
-import { mkdir, readdir, readFile, rename, statfs, utimes, writeFile } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
-import type { DownloadHost } from '@deepseek-ai/dsh-game-mcp/kit'
+import { mkdir, readdir, readFile, statfs, utimes, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   OwnBuildInstaller, pluginSourceDigits, runEngineName, systemFreeBytes, systemTar, WrongBuildError,
   type OwnBuildOptions, type OwnBuildProgress,
 } from '../src/own-build.ts'
+import { CREATOR_FILES, CREATOR_PLUGINS, OPTIONAL } from './creator-files.ts'
 import { fakeCommands, fakePlatform } from './fake-unreal.ts'
 import { going, scratch, writeFiles } from './scratch.ts'
+import { MANIFEST, network, PARTS, plugin, published, RUNTIME, sha256, SOURCE, unpack, VERSION } from './test-release.ts'
 
-const VERSION = '5.9.0-wasd.1'
-const SOURCE = '0123456789abcdef'
 const OTHER = 'fedcba9876543210'
 const THIRD = '00112233aabbccdd'
-const MANIFEST = 'https://example.test/unreal/manifest.json'
-const RUNTIME = {
-  format: 1, version: VERSION, unreal: '5.9.0', build: '61469031', platform: 'darwin', arch: 'arm64',
-  plugins: ['DataRegistry', 'EnhancedInput', 'Paper2D'], runtimePlugins: ['DataRegistry', 'EnhancedInput'], gamePlugins: ['EnhancedInput'], shaderPlugins: [],
-}
-
-/** An archive of the stand-in unpacking: the files it holds, as JSON. */
-const archive = (files: Readonly<Record<string, string>>): string => JSON.stringify(files)
-const sha256 = (text: string): string => createHash('sha256').update(text).digest('hex')
-const listed = (url: string, text: string): { url: string; bytes: number; sha256: string } => (
-  { url, bytes: Buffer.byteLength(text), sha256: sha256(text) }
-)
-
-const PARTS = [
-  archive({ 'runtime.json': JSON.stringify(RUNTIME), 'Engine/Binaries/Mac/UnrealEditor-Cmd': 'editor' }),
-  archive({ 'GameApp/Info.plist': '<plist/>', 'XcodeStandIn/Libraries.app/Contents/Developer/usr/bin/xcrun': 'answers' }),
-]
-const plugin = (source: string): string => archive({ 'WasdEngine.uplugin': `{"source": "${source}"}` })
-
-/** The files that a manifest lists, by URL, and the manifest. */
-function published(options: { readonly source?: string; readonly runtime?: object; readonly manifest?: object } = {}): Map<string, string> {
-  const { source = SOURCE } = options
-  const parts = options.runtime === undefined ? PARTS : [archive({ 'runtime.json': JSON.stringify(options.runtime) }), PARTS[1]!]
-  const files = new Map(parts.map((part, index) => [`https://example.test/unreal/part-${index + 1}.tar.xz`, part]))
-  files.set(`https://example.test/unreal/plugin-${source}.tar.xz`, plugin(source))
-  const manifest = {
-    format: 1, version: VERSION, unreal: '5.9.0',
-    artifacts: {
-      'darwin-arm64': {
-        build: '61469031', files: 4, bytes: 4000,
-        parts: [...files].filter(([url]) => url.includes('/part-')).map(([url, text]) => listed(url, text)),
-        plugin: { source, ...listed(`https://example.test/unreal/plugin-${source}.tar.xz`, plugin(source)) },
-      },
-    },
-    ...options.manifest,
-  }
-  files.set(MANIFEST, JSON.stringify(manifest))
-  return files
-}
-
-/** A network that serves `files`, and the URLs that it was asked for. */
-function network(files: ReadonlyMap<string, string>): DownloadHost & { readonly asked: string[] } {
-  const asked: string[] = []
-  return {
-    asked,
-    fetch: (url) => {
-      asked.push(url)
-      const text = files.get(url)
-      return Promise.resolve(text === undefined ? new Response('missing', { status: 404 }) : new Response(text))
-    },
-    rename,
-    wait: () => Promise.resolve(),
-  }
-}
-
-/** Unpack an archive of the stand-in unpacking. */
-async function unpack(path: string, folder: string): Promise<void> {
-  for (const [name, text] of Object.entries(JSON.parse(await readFile(path, 'utf8')) as Record<string, string>)) {
-    await mkdir(dirname(join(folder, name)), { recursive: true })
-    await writeFile(join(folder, name), text)
-  }
-}
 
 async function installer(files: ReadonlyMap<string, string>, options: Partial<OwnBuildOptions> = {}): Promise<{
   readonly own: OwnBuildInstaller
@@ -107,7 +43,7 @@ describe('WASD Engine\'s own build of Unreal Engine', () => {
 
   it('finds the build of a source checkout, with the plugin of this source, before it downloads one', async () => {
     const folder = await scratch()
-    await writeFiles(folder, { 'runtime.json': JSON.stringify(RUNTIME), [`WasdEngine-${SOURCE}/WasdEngine.uplugin`]: '{}' })
+    await writeFiles(folder, { ...CREATOR_FILES, 'runtime.json': JSON.stringify(RUNTIME), [`WasdEngine-${SOURCE}/WasdEngine.uplugin`]: '{}' })
     const { own, asked } = await installer(published(), { local: folder })
     const found = await own.find(SOURCE)
     expect(found).toMatchObject({ state: 'installed', plugin: join(folder, `WasdEngine-${SOURCE}`, 'WasdEngine.uplugin') })
@@ -117,7 +53,7 @@ describe('WASD Engine\'s own build of Unreal Engine', () => {
       release: VERSION, shaderPlugins: [],
       developerDirs: { Libraries: join(folder, 'XcodeStandIn', 'Libraries.app', 'Contents', 'Developer'), Source: join(folder, 'XcodeStandIn', 'Source.app', 'Contents', 'Developer') },
     })
-    expect([...found.engine.own!.runtimePlugins]).toEqual(['DataRegistry', 'EnhancedInput'])
+    expect([...found.engine.own!.runtimePlugins]).toEqual(['DataRegistry', 'EnhancedInput', ...CREATOR_PLUGINS])
     expect(await own.find(OTHER)).toEqual({
       state: 'failed',
       message: `The Unreal Engine build in ${folder} holds no WASD Engine plugin compiled from this source. Run wasdengine/unreal/build.sh --out <folder> --plugin-only --install packages/gamedev/unreal/runtime.`,
@@ -135,7 +71,7 @@ describe('WASD Engine\'s own build of Unreal Engine', () => {
   it('downloads, checks, and unpacks the build and its plugin, then deletes the older build and the downloads', async () => {
     const { own, root, asked } = await installer(published())
     await writeFiles(root, {
-      '5.9.0-wasd.0/runtime.json': '{}', '5.8.0-wasd.3/runtime.json': '{}', '5.9.0-wasd.2/runtime.json': '{}', '.part-left': 'left',
+      '5.9.0-wasd.0/runtime.json': '{}', '5.8.0-wasd.3/runtime.json': '{}', '5.9.0-wasd.3/runtime.json': '{}', '.part-left': 'left',
     })
     // Another copy of the app used one older build within a day.
     const before = new Date(Date.now() - 25 * 60 * 60 * 1000)
@@ -151,8 +87,23 @@ describe('WASD Engine\'s own build of Unreal Engine', () => {
     expect(progress.at(-1)).toEqual({ phase: 'extracting' })
     expect(await own.find(SOURCE)).toMatchObject({ state: 'installed', plugin: join(root, VERSION, `WasdEngine-${SOURCE}`, 'WasdEngine.uplugin') })
     // A newer build stays for another copy of the app that uses it, and so does an older one that a copy used within a day.
-    expect(await readdir(root)).toEqual(['5.8.0-wasd.3', '5.9.0-wasd.1', '5.9.0-wasd.2'])
+    expect(await readdir(root)).toEqual(['5.8.0-wasd.3', VERSION, '5.9.0-wasd.3'])
     expect(asked.filter(url => url === MANIFEST)).toHaveLength(1)
+  })
+
+  it.each([
+    ['a game without RigLogic', { runtime: { ...RUNTIME, gamePlugins: ['MetaHumanCharacter', 'MetaHumanSDK'] } }],
+    ['another engine build', { runtime: { ...RUNTIME, build: 'old' } }],
+    ['no Creator', { creatorFiles: {} }],
+    ['no authentication library', { creatorFiles: { ...CREATOR_FILES, 'Engine/Binaries/ThirdParty/EOSSDK/Mac/libEOSSDK-Mac-Shipping.dylib': '' } }],
+    ['an empty preset', { creatorFiles: { ...CREATOR_FILES, [`${OPTIONAL}/Presets/Ada.uasset`]: '' } }],
+    ['a truncated texture model', { creatorFiles: { ...CREATOR_FILES, [`${OPTIONAL}/TextureSynthesis/TS/compressed.ar`]: 'cut' } }],
+  ] as const)('keeps the previous release when the archive contains %s', async (_problem, options) => {
+    const { own, root } = await installer(published(options))
+    const previous = '5.9.0-wasd.1'
+    await writeFiles(root, { [`${previous}/runtime.json`]: '{}' })
+    await expect(own.install(SOURCE, () => undefined, going)).rejects.toBeInstanceOf(WrongBuildError)
+    expect((await readdir(root)).filter(name => !name.startsWith('.part-'))).toEqual([previous])
   })
 
   it('continues from the downloads that finished before, and downloads one of another size again', async () => {
@@ -219,7 +170,7 @@ describe('WASD Engine\'s own build of Unreal Engine', () => {
       await unpack(path, folder)
       if (installed) return
       installed = true
-      await writeFiles(join(root, VERSION), { 'runtime.json': JSON.stringify(RUNTIME), 'Engine/theirs.txt': 'theirs' })
+      await writeFiles(join(root, VERSION), { ...CREATOR_FILES, 'runtime.json': JSON.stringify(RUNTIME), 'Engine/theirs.txt': 'theirs' })
     }
     const made = await installer(published(), { unpack: meanwhile })
     root = made.root

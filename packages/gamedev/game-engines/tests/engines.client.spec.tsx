@@ -22,6 +22,7 @@ afterEach(() => { cleanup() })
 const t = makeTranslate(en)
 const GODOT: GameEngineView = { id: 'godot', state: 'missing' }
 const TERMS = { version: '2026-12-10', url: 'https://www.unrealengine.com/en-US/eula/unreal' }
+const AGREEMENT: GameEngineView = { id: 'unreal', state: 'missing', needs: 'agreement', terms: TERMS }
 const UNREAL: GameEngineView = { id: 'unreal', state: 'missing', version: '5.9', needs: 'engine' }
 
 /** A snapshot of the Host's choice over two engines. */
@@ -245,6 +246,20 @@ describe('the introduction\'s step', () => {
     expect(accept).toHaveBeenCalledExactlyOnceWith('unreal', '2026-12-10')
   })
 
+  it('includes Creator data in the same background install and waits for a single acceptance', () => {
+    const offer: GameEngineView = { ...AGREEMENT, metaHumanCoreData: 'included', downloadBytes: 9_150_000_000 }
+    const { card, install, accept } = step(chosen(['unreal'], {}, [GODOT, offer]))
+    expect(within(card('unreal')).getByRole('status').textContent).toContain('about 10 GB')
+    expect(within(card('unreal')).getByText('The background download includes MetaHuman Creator Core Data.')).toBeTruthy()
+    expect(within(card('godot')).queryByText(/MetaHuman/u)).toBeNull()
+    expect(accept).not.toHaveBeenCalled()
+    const buttons = within(card('unreal')).getAllByRole('button')
+    expect(buttons.map(button => button.textContent)).toEqual(['Accept and install'])
+    fireEvent.click(buttons[0]!)
+    expect(accept).toHaveBeenCalledExactlyOnceWith('unreal', TERMS.version)
+    expect(install).not.toHaveBeenCalled()
+  })
+
   it('shows its heading alone before the first view, and says when a pick was not saved', () => {
     const { container } = step(UNREAD)
     expect(container.querySelectorAll('.card')).toHaveLength(0)
@@ -317,6 +332,30 @@ describe('the row in Settings › General', () => {
     row(chosen(['unreal'], { refused: { engine: 'unreal', message: 'No space left.' } }, [GODOT, { id: 'unreal', state: 'missing', needs: 'agreement', terms: TERMS }]))
     expect(screen.getByRole('alert').title).toBe('No space left.')
   })
+
+  it('keeps Unreal available and directs only Epic installations to the Launcher for missing Creator data', () => {
+    const ready: GameEngineView = { id: 'unreal', state: 'ready', version: '5.9.0' }
+    const show = (engine: GameEngineView) => {
+      cleanup()
+      row(chosen(['unreal'], {}, [GODOT, engine]))
+      expect(screen.queryByRole('alert')).toBeNull()
+      expect(screen.queryByRole('button')).toBeNull()
+    }
+    show(ready)
+    expect(screen.queryByText(/MetaHuman/u)).toBeNull()
+    show({ ...ready, metaHumanCoreData: 'missing' })
+    expect(screen.getByText('Version 5.9.0 installed')).toBeTruthy()
+    expect(screen.getByText(/Epic Games Launcher/u).textContent).toContain('Options → MetaHuman Creator Core Data → Apply')
+    expect(screen.getByText(/MakeHuman/u)).toBeTruthy()
+    show({ ...ready, terms: TERMS, metaHumanCoreData: 'missing' })
+    expect(screen.getByText(/MakeHuman/u)).toBeTruthy()
+    expect(screen.queryByText(/Epic Games Launcher/u)).toBeNull()
+    for (const engine of [ready, { ...ready, terms: TERMS }]) {
+      show({ ...engine, metaHumanCoreData: 'included' })
+      expect(screen.getByText('MetaHuman Creator Core Data installed')).toBeTruthy()
+      expect(screen.queryByText(/MakeHuman/u)).toBeNull()
+    }
+  })
 })
 
 /** Each engine card in order: its name, what it says under it, whether it is the picked one, and whether it is locked. */
@@ -324,8 +363,6 @@ const engineCards = () => screen.getAllByRole<HTMLInputElement>('radio').map((ra
   const text = (attribute: string): string | null | undefined => document.getElementById(radio.getAttribute(attribute) ?? '')?.textContent
   return [text('aria-labelledby'), text('aria-describedby'), radio.checked, radio.matches(':disabled')]
 })
-const AGREEMENT: GameEngineView = { id: 'unreal', state: 'missing', needs: 'agreement', terms: TERMS }
-
 describe('the engine of a project that the user creates', () => {
   function create(snapshot: EnginesSnapshot, props: Partial<Pick<NewGameEngineProps, 'engine' | 'busy'>> = {}) {
     const operations = { pick: vi.fn(), install: vi.fn(), accept: vi.fn() }

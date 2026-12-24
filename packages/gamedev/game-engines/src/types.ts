@@ -75,6 +75,11 @@ export interface GameEngineView {
   readonly terms?: GameEngineTerms
   /** Bytes that the installation downloads, while `missing` before it starts; absent when unknown. */
   readonly downloadBytes?: number
+  /**
+   * Whether the offered Unreal build includes MetaHuman Creator Core Data or a ready engine has it installed.
+   * A missing optional component leaves Unreal usable. Omitted when unknown or inapplicable.
+   */
+  readonly metaHumanCoreData?: 'included' | 'missing'
 }
 
 /** The user's choice and every engine this computer's WASD Engine knows. */

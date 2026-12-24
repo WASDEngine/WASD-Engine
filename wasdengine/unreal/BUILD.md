@@ -14,24 +14,28 @@ The Unreal plugin (`@deepseek-ai/dsh-unreal`) runs WASD Engine's own build of Un
 
 ## The build
 
-`build.sh` runs on a Mac with Apple silicon that has Unreal Engine 5.9 from Epic's launcher, with its option "Templates and Feature Packs", and Xcode. It never changes the installed engine: it clones it with APFS's copy on write into `<out>/engine`, where Unreal's tools write their logs and intermediate files. A later build uses the clone again, and clones the engine anew once its version, `Engine/Build/Build.version`, is another. In the clone it compiles WASD Engine's plugin from the files that the plugin package ships, with `RunUAT.sh BuildPlugin` for arm64, and the game program from `game/` in its Development and Shipping configurations with Unreal's build tool. `runtime.py stage` then copies from the installed engine:
+Use a Mac with Apple silicon, Xcode and Unreal Engine 5.9 from Epic Games Launcher. In the options for this engine, install **Templates and Feature Packs** and **MetaHuman Creator Core Data**. The full build runs `runtime.py check-creator` before cloning or compiling. To run this check alone, use `python3 -I -B wasdengine/unreal/runtime.py check-creator --engine "/Users/Shared/Epic Games/UE_5.9"`.
 
-- the programs whose receipts list their files: `UnrealEditor` without its window application, which runs games and windowless editors and cooks, `ShaderCompileWorker`, `InterchangeWorker`, and `UnrealPak`, of universal programs and libraries only the arm64 part;
-- the plugins that `game/WasdGame.uproject`, WASD Engine's plugin, and the five Blueprint templates use, with the plugins that those need, 387 in Unreal Engine 5.9.0;
-- the templates `TP_BlankBP`, `TP_FirstPersonBP`, `TP_ThirdPersonBP`, `TP_TopDownBP`, and `TP_VehicleAdvBP` with their shared resources, and the engine's configuration, shaders, content, build scripts, and .NET with UnrealBuildTool and AutomationTool.
+`build.sh` leaves the installed engine untouched. It makes an APFS clone in `<out>/engine` for logs and intermediate files and replaces it when `Engine/Build/Build.version` changes. In the clone, `RunUAT.sh BuildPlugin` compiles WASD Engine's plugin for arm64 from the files that the plugin package ships. UnrealBuildTool compiles the game program from `game/` in its Development and Shipping configurations. Both receipts must include `MetaHumanCharacter`, `MetaHumanSDK` and `RigLogic` so that assembled characters work in packaged games.
+
+`runtime.py stage` copies these files from the installed engine.
+
+- The arm64 code and libraries from the receipts of `UnrealEditor` (without its window application), `ShaderCompileWorker`, `InterchangeWorker` and `UnrealPak`.
+- The plugins that `game/WasdGame.uproject`, WASD Engine's plugin and the five Blueprint templates use, with their dependencies. These include Creator, its Core Data under `Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/Optional` and the EOS SDK library that Creator uses to authenticate with Epic.
+- The templates `TP_BlankBP`, `TP_FirstPersonBP`, `TP_ThirdPersonBP`, `TP_TopDownBP` and `TP_VehicleAdvBP` with their shared resources, plus the engine's configuration, shaders, content, build scripts and .NET with UnrealBuildTool and AutomationTool.
 
 It leaves out C++ headers and libraries for compiling, other platforms, the crash reporters that send reports to Epic Games, the editor's translations, Epic's shader cache of 2.4 GB, and the plugins that only the editor's window, a source control system, or a store use. The game program replaces `UnrealGame` and `UnrealGame-Mac-Shipping`, the programs that Unreal's packaging copies into every game, and the files that Xcode put around it become `GameApp/`, from which WASD Engine makes a game's app without Xcode: its `Info.plist` names the game by placeholders that the plugin fills in as text. Then the plugin compiled for the build goes into `WasdEngine-<source>/`.
 
 Unreal checks for Xcode before it compiles a shader, and Xcode's license forbids passing Xcode on. `XcodeStandIn/Libraries.app` and `XcodeStandIn/Source.app` each hold an `xcrun` and an `xcodebuild` that answer those checks, and the plugin points `DEVELOPER_DIR` at one. With `Libraries.app`, which says that it is Xcode 16.0, Unreal compiles shaders into Metal libraries through Apple's Metal shader converter, which the engine brings along; that takes shader model 6, which needs a Mac with an M2 or later and macOS 15. A Mac with an M1 or macOS 14 runs its games and editors with `-sm5` and `Source.app`, which says that it is Xcode 9.0, so that Unreal keeps shaders as Metal source code, which macOS compiles as the game runs. Packaging always cooks Metal libraries, because Epic's templates target shader model 6 alone, so packaged games need an M2 and macOS 15.
 
-On an Apple M5 Max the build takes 13 minutes: 39,768 files, 5.36 GB unpacked, packed into six archives of 1.48 GB.
+Core Data travels in the engine archives. It accounts for about 6.18 GB unpacked in Epic's Mac build 61469031. The installer uses the manifest for the actual download and disk requirements. Generating a character also needs an Epic account with access to the texture and rigging services.
 
 ### runtime.json
 
 | Field | Meaning |
 |---|---|
 | `format` | `1` |
-| `version` | The build's version, such as `5.9.0-wasd.1`, which the plugin's `ownBuildVersion` names |
+| `version` | The build's version, such as `5.9.0-wasd.2`, which the plugin's `ownBuildVersion` names |
 | `unreal`, `build` | Epic's version and build of the engine it was made from |
 | `platform`, `arch` | `darwin`, `arm64` |
 | `plugins` | Every plugin of the build; a project that turns on another one is refused before Unreal starts, since Unreal waits forever for a missing plugin |
@@ -41,22 +45,13 @@ On an Apple M5 Max the build takes 13 minutes: 39,768 files, 5.36 GB unpacked, p
 
 ## Manifest and archives
 
-`build.sh` writes into `<out>/release/` the archives `unreal-<version>-darwin-arm64.<n>.tar.xz`, the plugin's archive `unreal-<version>-darwin-arm64-plugin-<source>.tar.xz`, `manifest-<source>.json`, and `RELEASE-NOTES.md`. `<source>` is the first 16 hexadecimal digits of the SHA-256 over the plugin files that the package ships, the `.uplugin` file and `Source`, without the names that packaging leaves out, such as `.DS_Store`; the plugin computes the same digits from its copy of the files, so a `.DS_Store` file that Finder left in a checkout changes neither. The manifest lists, per platform key, Epic's build, the number of files and bytes unpacked, each archive's URL, size, and SHA-256, and the plugin's archive with its source:
+`build.sh` writes into `<out>/release/` the archives `unreal-<version>-darwin-arm64.<n>.tar.xz`, the plugin's archive `unreal-<version>-darwin-arm64-plugin-<source>.tar.xz`, `manifest-<source>.json`, and `RELEASE-NOTES.md`. `<source>` is the first 16 hexadecimal digits of the SHA-256 over the plugin files that the package ships, the `.uplugin` file and `Source`, without the names that packaging leaves out, such as `.DS_Store`; the plugin computes the same digits from its copy of the files, so a `.DS_Store` file that Finder left in a checkout changes neither.
 
-```json
-{
-  "format": 1, "version": "5.9.0-wasd.1", "unreal": "5.9.0",
-  "artifacts": {
-    "darwin-arm64": {
-      "build": "61469031", "files": 39768, "bytes": 5362708214,
-      "parts": [{ "url": "https://github.com/WASDEngine/WASD-Engine/releases/download/unreal-5.9.0-wasd.1/unreal-5.9.0-wasd.1-darwin-arm64.1.tar.xz", "bytes": 248078592, "sha256": "…" }],
-      "plugin": { "source": "1184cb0e890b6e4c", "url": "…-plugin-1184cb0e890b6e4c.tar.xz", "bytes": 160920, "sha256": "…" }
-    }
-  }
-}
-```
+Each platform entry in `artifacts` names Epic's build, the unpacked file count and byte count, `creatorDataSha256`, the engine archives in `parts` and the compiled `plugin` archive with its source ID. Every archive has a URL, byte count and SHA-256.
 
-The plugin downloads the manifest from `ownBuildManifestUrl`, checks it against `ownBuildManifestSha256`, and refuses one whose plugin comes from another source than its own. It downloads the missing archives as `.part-<sha256>` files under `<dataRoot>/engine/`, which a failed installation keeps for the next, checks each, unpacks them with macOS's `tar` into a hidden folder, checks the unpacked `runtime.json`, and moves the folder into place under a file lock. It needs room on the disk for the missing archives and the unpacked build and 2 GB more, about 9 GB for a first installation, and deletes the archives once the build is in place. A new version of WASD Engine whose plugin source changed needs only a new plugin archive: `build.sh --parts-from <earlier manifest>` lists the earlier archives of the engine in the new manifest, and an installed build then downloads 161 kB.
+`creatorDataSha256` identifies the inventory under `Optional/`. For each file in path order, SHA-256 receives the UTF-8 bytes of its relative path with forward slashes, a NUL, the decimal byte count and a newline. Staging compares this inventory with the installed engine. Archive hashes protect file contents. For a plugin update, `build.sh --parts-from <earlier manifest>` reuses engine archives only for the same version, platform, Epic build and Core Data inventory. If Core Data changes, use a new build version and pack all archives.
+
+The plugin downloads the manifest from `ownBuildManifestUrl`, checks it against `ownBuildManifestSha256`, and rejects a plugin compiled from different source. It downloads missing archives under `<dataRoot>/engine/` as `.part-<sha256>`, keeps completed downloads after a failure, and checks each archive. It unpacks into a hidden folder, verifies `runtime.json` and the Core Data inventory, and moves the build into place under a file lock. Installation needs room for the missing archives, the unpacked build and 2 GB more. Once the build is in place the installer deletes the archives.
 
 ## Build locally
 
@@ -75,7 +70,7 @@ wasdengine/unreal/build.sh --out ~/unreal-build --install "$PWD/packages/gamedev
 
 ## Release
 
-Nothing publishes the build yet, and `ownBuildManifestUrl` is empty, so the plugin offers no download. Publishing it distributes Unreal Engine, which Epic's agreement allows to licensees under its conditions:
+The default `ownBuildManifestUrl` is empty, so the plugin offers no download. Publishing this build distributes Unreal Engine, MetaHuman Creator, Core Data and the EOS SDK library. Confirm distribution rights for these components with Epic or counsel before publishing.
 
 1. Submit Epic's Release Form at https://www.unrealengine.com/release before distributing the build (section 20), and settle with Epic or counsel the questions below.
 2. Build from a clean checkout of the commit that the release of WASD Engine names, with `build.sh --out <dir>`.

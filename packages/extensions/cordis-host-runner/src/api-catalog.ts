@@ -10648,7 +10648,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'GameEngineView',
-    declaration: 'export interface GameEngineView {\n    readonly id: GameEngineId;\n    readonly state: GameEngineState;\n    readonly version?: string;\n    readonly progress?: GameEngineInstallProgress;\n    readonly needs?: GameEngineNeed;\n    readonly message?: string;\n    readonly wrongFile?: true;\n    readonly terms?: GameEngineTerms;\n    readonly downloadBytes?: number;\n}',
+    declaration: 'export interface GameEngineView {\n    readonly id: GameEngineId;\n    readonly state: GameEngineState;\n    readonly version?: string;\n    readonly progress?: GameEngineInstallProgress;\n    readonly needs?: GameEngineNeed;\n    readonly message?: string;\n    readonly wrongFile?: true;\n    readonly terms?: GameEngineTerms;\n    readonly downloadBytes?: number;\n    readonly metaHumanCoreData?: \'included\' | \'missing\';\n}',
   },
   {
     name: 'GameMcpCall',

@@ -87,6 +87,8 @@ Settings › General shows **Game engines** with the state of each engine and a 
 
 The links and the buttons show only for a chosen engine, except the license's link.
 
+When the Unreal plugin reports `metaHumanCoreData`, the card and Settings say whether the background download includes MetaHuman Creator Core Data or the installed engine already has it. If the data is missing, Unreal stays available and the user can use MakeHuman. Only Epic installations show how to add the data in Epic Games Launcher.
+
 <a id="the-engine-of-a-new-game"></a>
 ### The engine of a new game
 
