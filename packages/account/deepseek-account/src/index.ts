@@ -11,7 +11,7 @@ import Schema from '@deepseek-ai/schemastery'
 import { z } from 'zod'
 import { clientIdentityHeaders } from './client-identity.ts'
 import { mergePlatformCookies, platformClientHeaders, platformWireLocale } from './client-metadata.ts'
-import { type AccountAutoRechargeChange, type AccountNotification, type AccountNotificationBatch, type AccountNotificationEvent, type AccountNotificationId, type AccountClientMetadata, type ChatHistoryExportAccess, type AccountDetails, type AccountRequestCredential, type AccountUserId, type AccountView, type AccountUpdate, type PlatformSession, type SignInAttemptId, type SignInAttemptView, type AccountUsageResetOutcome } from './types.ts'
+import { type AccountAutoRechargeChange, type AccountNotification, type AccountNotificationBatch, type AccountNotificationEvent, type AccountNotificationId, type AccountClientMetadata, type ChatHistoryExportAccess, type AccountDetails, type AccountRequestCredential, type AccountUserId, type AccountView, type AccountUpdate, type PlatformSession, type SignInAttemptId, type SignInAttemptView, type AccountUsageResetId, type AccountUsageResetOutcome } from './types.ts'
 import { credentialKey } from '@deepseek-ai/dsh-credentials'
 import type { AuthorizationSession } from '@deepseek-ai/dsh-authorization'
 import { profile, readAccountDetail } from './details.ts'
@@ -278,15 +278,17 @@ export class DeepSeekAccount extends TypertRemoteService {
   }
 
   /**
-   * WASD Engine: use one of the usage resets that a ready balance's allowance carries as `usageResets`, which sets the
-   * account's AI usage back to all of it; `wasdengine-allowance.ts` validates the reply.
+   * WASD Engine: use a usage reset that a ready balance's allowance named as the `next` of its `usageResets`, which sets
+   * the account's AI usage back to all of it. Asking again for the same reset, as after a lost answer, never uses
+   * another one; `wasdengine-allowance.ts` validates the reply.
+   * @param reset - the reset to use.
    * @param client - identity of the requesting UI for this call.
    * @returns what became of the request, or null if signed out or the grant changed during it.
    */
   @Remote
-  async resetUsage(client: AccountClientMetadata): Promise<AccountUsageResetOutcome | null> {
+  async resetUsage(reset: AccountUsageResetId, client: AccountClientMetadata): Promise<AccountUsageResetOutcome | null> {
     return this.changeAccount(client, async (token, signal, headers) => usageResetOutcome(
-      await requestUsageReset(this.origin, token, signal, headers)))
+      await requestUsageReset(this.origin, token, reset, signal, headers)))
   }
 
   /** WASD Engine: make one change of the account at its service with the stored grant, and expire a grant it rejects. */

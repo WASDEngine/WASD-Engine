@@ -770,6 +770,34 @@ describe('WASD Engine Plugins composition', () => {
       .toEqual({ format: 1, models: [{ builtin: true }], tools: ['godot'] })
   })
 
+  // Elsewhere than on Windows a path that starts with two slashes opens the folder of the same path with one.
+  it.skipIf(process.platform === 'win32')('credits no project that a call names on another computer, unless the Session works there', async () => {
+    const { ctx, root, call } = await compose({})
+    const game = join(root, 'space')
+    await mkdir(game)
+    await writeFile(join(game, 'project.godot'), '[application]\nconfig/name="Space Game"\n')
+    // Each of these tools leaves a project argument that it does not declare unread.
+    for (const name of ['godot_logs', 'image_generate']) {
+      ctx.tools.register(defineTool({
+        name, description: name, parameters: {},
+        output: { schema: { type: 'object', additionalProperties: false, properties: {} }, render: () => [] },
+        execute: () => Promise.resolve({}),
+      }))
+    }
+    const credits = () => readFile(join(game, '.wasdengine', 'credits.json'), 'utf8').then((text): unknown => JSON.parse(text), () => undefined)
+
+    const shared = { project: `/${game}` }
+    expect((await call('godot_logs', shared)).isError).toBe(false)
+    const client = { id: 'claude-code', title: 'Claude Code' }
+    ctx.emit('game-mcp/tool-result', { provider: 'godot', tool: 'godot_logs', args: shared, client, isError: false, cancelled: false })
+    await call('image_generate', {})
+    await expect.poll(credits).toEqual({ format: 1, models: [{ name: 'vision' }], tools: ['nano-banana'] })
+
+    vi.spyOn(ctx.workingDirectory, 'ensure').mockResolvedValue(`/${root}`)
+    await call('godot_logs', shared)
+    await expect.poll(credits).toEqual({ format: 1, models: [{ name: 'vision' }], tools: ['godot', 'nano-banana'] })
+  })
+
   it('refuses a network path that a Session\'s agent names before it opens the folder', async () => {
     const { ctx, toolNames, call } = await compose({})
     ctx.provide('godot', { exportWeb: () => Promise.reject(new Error('not used')) } as never)

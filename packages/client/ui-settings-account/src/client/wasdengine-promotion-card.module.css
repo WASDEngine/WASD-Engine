@@ -68,10 +68,12 @@
   overflow-wrap: anywhere;
 }
 
+/* A headline written from right to left stays beside the drawing too. */
 .title {
   font-size: 13px;
   font-weight: 500;
   line-height: 18px;
+  text-align: left;
 }
 
 .expires,
@@ -83,6 +85,15 @@
 
 .text {
   margin: 0;
+}
+
+/* In a short window the headline takes at most two lines, and the button's tooltip says the sentences. */
+.card[data-short='true'] .title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
 }
 
 /* The 24px button reaches into the card's padding, so its cross lines up with the text's end. */

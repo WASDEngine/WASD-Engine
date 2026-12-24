@@ -140,13 +140,19 @@ it('projects the next bigger plan, with its price and media figures, and drops a
 })
 
 it('projects the usage resets the account holds, and drops a malformed report', async () => {
-  const allowance = { remaining_percent: 28, remaining_share: 0.284, plan: 'pro', usage_resets: { held: 2, usable: true } }
+  const allowance = { remaining_percent: 28, remaining_share: 0.284, plan: 'pro', usage_resets: { held: 2, next: 'a-reset', usable: true } }
   await expect(readBalance({ normal_wallets: [], bonus_wallets: [], allowance })).resolves.toEqual({
     status: 'ready', value: [], bonusWallets: [],
-    allowance: { remainingPercent: 28, remainingShare: 0.284, plan: 'pro', usageResets: { held: 2, usable: true } },
+    allowance: { remainingPercent: 28, remainingShare: 0.284, plan: 'pro', usageResets: { held: 2, next: 'a-reset', usable: true } },
   })
-  // The service leaves the report out while the account holds none, so a count of none is malformed too.
-  for (const malformed of [{ held: 0, usable: false }, { held: 1.5, usable: true }, { held: 1 }, { held: '1', usable: true }, null, 'two']) {
+  // The service leaves the report out while the account holds none, so a count of none is malformed too, and so is a
+  // report that does not name the reset to use.
+  const next = 'a-reset'
+  for (const malformed of [
+    { held: 0, next, usable: false }, { held: 1.5, next, usable: true }, { held: 1, next }, { held: '1', next, usable: true },
+    { held: 1, usable: true }, { held: 1, next: '', usable: true }, { held: 1, next: 7, usable: true }, { held: 1, next: null, usable: true },
+    null, 'two',
+  ]) {
     const balance = await readBalance({ normal_wallets: [], bonus_wallets: [], allowance: { ...allowance, usage_resets: malformed } })
     expect(balance.status === 'ready' ? balance.allowance : undefined, JSON.stringify(malformed))
       .toEqual({ remainingPercent: 28, remainingShare: 0.284, plan: 'pro' })
@@ -155,6 +161,7 @@ it('projects the usage resets the account holds, and drops a malformed report', 
 
 it('projects until which day the next usage reset works and what the resets were sent for', async () => {
   const allowance = { remaining_percent: 28, remaining_share: 0.284, plan: 'pro' }
+  const next = 'a-reset'
   const read = async (usageResets: unknown) => {
     const balance = await readBalance({ normal_wallets: [], bonus_wallets: [], allowance: { ...allowance, usage_resets: usageResets } })
     return balance.status === 'ready' ? balance.allowance?.usageResets : undefined
@@ -165,33 +172,33 @@ it('projects until which day the next usage reset works and what the resets were
   const projected = {
     id: '12', icon: 'christmas', title: 'Merry Christmas!', message: 'One reset for every plan.', expiresOn: '2027-01-31',
   }
-  await expect(read({ held: 2, usable: true, expires_on: '2027-01-31', promotions: [christmas, { id: '9', icon: 'heart', title: 'Thanks', message: '' }] }))
+  await expect(read({ held: 2, next, usable: true, expires_on: '2027-01-31', promotions: [christmas, { id: '9', icon: 'heart', title: 'Thanks', message: '' }] }))
     .resolves.toEqual({
-      held: 2, usable: true, expiresOn: '2027-01-31', promotions: [projected, { id: '9', icon: 'heart', title: 'Thanks' }],
+      held: 2, next, usable: true, expiresOn: '2027-01-31', promotions: [projected, { id: '9', icon: 'heart', title: 'Thanks' }],
     })
   // A drawing of a later version is a gift; a service with nothing to say leaves the members out or sends an empty list.
-  await expect(read({ held: 1, usable: true, promotions: [{ ...christmas, icon: 'sparkler' }] }))
-    .resolves.toEqual({ held: 1, usable: true, promotions: [{ ...projected, icon: 'gift' }] })
-  await expect(read({ held: 1, usable: true, promotions: [] })).resolves.toEqual({ held: 1, usable: true })
+  await expect(read({ held: 1, next, usable: true, promotions: [{ ...christmas, icon: 'sparkler' }] }))
+    .resolves.toEqual({ held: 1, next, usable: true, promotions: [{ ...projected, icon: 'gift' }] })
+  await expect(read({ held: 1, next, usable: true, promotions: [] })).resolves.toEqual({ held: 1, next, usable: true })
   // A malformed reason takes only itself out, and a malformed list only the list.
   for (const malformed of [
     { ...christmas, id: 12 }, { ...christmas, id: '' }, { ...christmas, title: '' }, { id: '12', icon: 'gift' },
     { ...christmas, expires_on: 'January 31' }, { ...christmas, expires_on: '2027-02-30' }, null, 'christmas',
   ]) {
-    await expect(read({ held: 1, usable: true, promotions: [malformed, christmas] }), JSON.stringify(malformed))
-      .resolves.toEqual({ held: 1, usable: true, promotions: [projected] })
+    await expect(read({ held: 1, next, usable: true, promotions: [malformed, christmas] }), JSON.stringify(malformed))
+      .resolves.toEqual({ held: 1, next, usable: true, promotions: [projected] })
   }
-  await expect(read({ held: 1, usable: true, promotions: { 0: christmas } })).resolves.toEqual({ held: 1, usable: true })
-  await expect(read({ held: 1, usable: true, promotions: [{ ...christmas, message: 7 }] })).resolves
-    .toEqual({ held: 1, usable: true, promotions: [{ id: '12', icon: 'christmas', title: 'Merry Christmas!', expiresOn: '2027-01-31' }] })
+  await expect(read({ held: 1, next, usable: true, promotions: { 0: christmas } })).resolves.toEqual({ held: 1, next, usable: true })
+  await expect(read({ held: 1, next, usable: true, promotions: [{ ...christmas, message: 7 }] })).resolves
+    .toEqual({ held: 1, next, usable: true, promotions: [{ id: '12', icon: 'christmas', title: 'Merry Christmas!', expiresOn: '2027-01-31' }] })
   // Without its last day a reset would read as one that never expires, so the whole report goes.
   for (const expires of ['January 31', '2027-01-31T00:00:00Z', '2027-02-30', 20270131, null]) {
-    await expect(read({ held: 1, usable: true, expires_on: expires }), JSON.stringify(expires)).resolves.toBeUndefined()
+    await expect(read({ held: 1, next, usable: true, expires_on: expires }), JSON.stringify(expires)).resolves.toBeUndefined()
   }
 })
 
 it('accepts the outcomes of using a usage reset, and refuses any other reply', () => {
-  for (const outcome of ['used', 'full', 'none']) expect(usageResetOutcome({ outcome })).toBe(outcome)
+  for (const outcome of ['used', 'full', 'already', 'none']) expect(usageResetOutcome({ outcome })).toBe(outcome)
   for (const reply of [{ outcome: 'later' }, {}, null, 'used']) {
     expect(() => usageResetOutcome(reply), JSON.stringify(reply)).toThrow(PlatformAuthError)
   }

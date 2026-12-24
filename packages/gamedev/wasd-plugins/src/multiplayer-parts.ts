@@ -7,7 +7,8 @@ import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { linkedGame } from './game-link.ts'
 import {
-  formatPrice, MultiplayerApi, MultiplayerError, type ServerGrant, type ServerPlans, type ServerRecord, type ServerSize,
+  formatPrice, MultiplayerApi, MultiplayerError, type PendingServer, type ServerGrant, type ServerPlans, type ServerRecord,
+  type ServerSize,
 } from './multiplayer-api.ts'
 import type { SizeEstimate } from './multiplayer-test.ts'
 import type { ApprovalAnswer, MultiplayerToolHost } from './multiplayer-tools.ts'
@@ -234,6 +235,15 @@ export function findSize(plans: ServerPlans, id: string): ServerSize {
 }
 
 /**
+ * Mark the branch of a closed union that no member reaches.
+ * @param value - the impossible value, which the type checker rules out.
+ * @returns never; it always throws.
+ */
+export function assertNever(value: never): never {
+  throw /* plain-error: no member of the closed union reaches this. */ new Error(`unexpected value ${JSON.stringify(value)}`)
+}
+
+/**
  * A server of the account's that covers a game's server with nothing more to pay: one the account pays for already and
  * no game uses (`paid`), one that WASD Engine gave the account (`given`), or the one that its plan, of this name,
  * includes (`plan`). The last two are free.
@@ -276,27 +286,39 @@ function planCovers(plans: ServerPlans, size: string): boolean {
 /**
  * The server of the account's that covers a new server of a size, or a server's change to that size, in the order the
  * site takes them: one of that size that the account pays for and no game uses, one of that size that WASD Engine gave
- * the account, else the one its plan includes. A server that the plan's covers keeps it through a change to a size it
- * covers too. One that the server's own pending change to the size holds is no longer counted as left, but a new
- * request for the size replaces the server's own and takes it over.
+ * the account, else the one its plan includes, which a server that it covers now keeps at every size it covers. One that
+ * the server's own pending request holds is no longer counted as left, but a new request replaces that one and takes it
+ * over: the one held for the same size, and the plan's for every size it covers. The site, which knows the account's
+ * other servers and requests, has the last word ({@link answeredCover}).
  * @param plans - the sizes, read with the sign-in.
  * @param size - the size id.
  * @param server - the server that changes to the size, as the site reports it; absent for a new one.
  * @returns undefined when none is left for it, or the site sent none.
  */
 export function coverFor(plans: ServerPlans, size: string, server?: ServerRecord): ServerCover | undefined {
-  if (server?.pending?.kind === 'resize' && server.pending.size === size) {
-    const held = pendingCover(plans, server.pending)
-    if (held !== undefined) return held
-  }
+  const own = server?.pending ?? undefined
+  const held = own === undefined ? undefined : pendingCover(plans, own)
+  if (held !== undefined && own?.kind === 'resize' && own.size === size) return held
   if ((plans.unused_paid?.find(unused => unused.size === size)?.available ?? 0) > 0) return { kind: 'paid' }
   const plan = plans.included ?? undefined
-  const covers = plan !== undefined && planCovers(plans, size)
-  if (covers && server?.included === true) return { kind: 'plan', plan: plan.plan_name }
   // The count of the plan's own size has the plan's server in it.
   const left = plans.grants?.find(grant => grant.size === size)?.available ?? 0
   if (left > (plan?.size === size ? plan.available : 0)) return { kind: 'given' }
-  return covers && plan.available > 0 ? { kind: 'plan', plan: plan.plan_name } : undefined
+  if (plan === undefined || !planCovers(plans, size)) return undefined
+  const free = plan.available > 0 || server?.included === true || held?.kind === 'plan'
+  return free ? { kind: 'plan', plan: plan.plan_name } : undefined
+}
+
+/**
+ * The server of the account's that covers a purchase or a change of size, as the site's answer to the request says.
+ * @param plans - the plans, read with the sign-in.
+ * @param answer - the site's answer.
+ * @param expected - what {@link coverFor} expected, for a site that does not say.
+ * @returns undefined when confirming the request is a purchase.
+ */
+export function answeredCover(plans: ServerPlans, answer: PendingServer, expected: ServerCover | undefined): ServerCover | undefined {
+  const { pending } = answer.server
+  return pending?.granted == null ? expected : pendingCover(plans, pending)
 }
 
 /**
@@ -396,7 +418,7 @@ export function coveredWhileLeft(size: string, price: string, cover: ServerCover
     case 'paid': return `covered by an unused ${size} server your account already pays for, so nothing more is charged while one is still unused when you confirm; if none is by then, the page shows its price, ${price} a month, instead.`
     case 'given': return `free while one of the free ${size} servers WASD Engine gave this account is left when you confirm; if none is left by then, the page shows its price, ${price} a month, instead.`
     case 'plan': return `included with your ${cover.plan} plan while no other server uses the one it includes when you confirm; if one does by then, the page shows its price, ${price} a month, instead.`
-    default: return cover satisfies never
+    default: return assertNever(cover)
   }
 }
 
@@ -411,7 +433,7 @@ export function coveredOnConfirm(size: string, cover: ServerCover): string {
     case 'paid': return `your account already pays for an unused ${size} server, so nothing more is charged while one is still unused when you confirm.`
     case 'given': return `it is free while one of your free ${size} servers is left when you confirm.`
     case 'plan': return `it is included with your ${cover.plan} plan while no other server uses the one it includes when you confirm.`
-    default: return cover satisfies never
+    default: return assertNever(cover)
   }
 }
 
@@ -426,7 +448,7 @@ export function notApproved(answer: Exclude<ApprovalAnswer, 'approved'>, what: s
     case 'declined': return `The user declined, so nothing was ${what}.`
     case 'cancelled': return `The question was cancelled, so nothing was ${what}.`
     case 'unavailable': return `WASD Engine could not ask the user, so nothing was ${what}. Ask the user in the conversation, then call the tool again.`
-    default: return answer satisfies never
+    default: return assertNever(answer)
   }
 }
 

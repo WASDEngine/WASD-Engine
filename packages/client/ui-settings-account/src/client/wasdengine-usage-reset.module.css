@@ -1,8 +1,12 @@
 /* WASD Engine's dialog that uses a usage reset (fork-owned; wasdengine/FORK.md lists the fork changes), in the shared
-   Modal. While the account service uses the reset, a spinner takes the place of the button's label, which goes on
-   holding the button's width. */
-.confirm:disabled:has(.spinner) {
-  opacity: 1;
+   Modal. While the account service uses the reset, both buttons do nothing but keep the keyboard focus, and a spinner
+   takes the place of the button's label, which goes on holding the button's width. */
+.button[aria-disabled='true'] {
+  cursor: default;
+}
+
+.button[aria-disabled='true']:not(:has(.spinner)) {
+  opacity: 0.4;
 }
 
 .action {

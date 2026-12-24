@@ -160,10 +160,13 @@ export function multiplayerSite(options: SiteOptions = {}) {
   const pending = (server: SiteServer, kind: string, size: string | null) => {
     const claims = kind === 'create' || kind === 'resize'
     const paid = claims && size !== null && leftPaid(size, server.id) > 0
+    const fits = claims && size !== null && slots(size) <= slots(options.included?.size) && includedServer(server.id)?.available === 1
     const given = claims && size !== null && !paid && left(size, server.id) > 0
-    const included = claims && size !== null && !paid && !given && includedServer(server.id)?.available === 1
-      && slots(size) <= slots(options.included?.size)
+    const included = fits && !paid && !given
     const free = given || included
+    if (server.state === 'suspended' && kind === 'resize' && !paid && !free) {
+      return failure(409, 'billing_suspended', 'This server isn\'t paid for. Resume it first, then change its size.')
+    }
     const price = free ? 0 : PLANS.sizes.find(candidate => candidate.id === size)?.price_cents ?? 0
     server.pending = {
       kind, size, confirm_url: `${ORIGIN}/servers/confirm/token-${String(next++)}`, expires_at: '2026-11-13T00:00:00Z',

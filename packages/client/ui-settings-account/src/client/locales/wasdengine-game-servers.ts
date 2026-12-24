@@ -3,8 +3,10 @@
  * upstream's `settings.account` dictionaries do not have: the row at the sidebar foot with its hover card, and the rows
  * of Settings › Account. They say what a game server is for, name each server, or its size while no game uses it, what
  * covers it, and its state, in the words of the app's Multiplayer menu, and how to use an unused one. `{count}` is a
- * formatted number, `{size}` a size's name and `{plan}` a plan's, which are the same in every language, and `{servers}`
- * the row's second line.
+ * formatted number, `{size}` a size's name and `{plan}` a plan's, which are the same in every language, `{server}` a
+ * server's name, or its size while no game uses it, `{state}` a state in the words below, and `{servers}` the row's
+ * second line. `gameServerWithState` begins with the server in every language, since the row cuts a long name off
+ * before the state.
  */
 
 /** English messages; every language has the same keys. */
@@ -19,6 +21,7 @@ const en = {
   gameServersManage: 'Manage',
   gameServerOfSize: '{size} server',
   gameServersOfSize: '{count} {size} servers',
+  gameServerWithState: '{server} ({state})',
   gameServerIncluded: 'Included with {plan}',
   gameServerFree: 'Free',
   gameServerPaid: 'Billed monthly',
@@ -54,6 +57,7 @@ export const WASDENGINE_GAME_SERVERS_MESSAGES: { readonly en: Messages; readonly
     gameServersManage: '管理',
     gameServerOfSize: '{size} 服务器',
     gameServersOfSize: '{count} 台 {size} 服务器',
+    gameServerWithState: '{server}（{state}）',
     gameServerIncluded: '{plan} 套餐已包含',
     gameServerFree: '免费',
     gameServerPaid: '按月付费',
@@ -81,6 +85,7 @@ export const WASDENGINE_GAME_SERVERS_MESSAGES: { readonly en: Messages; readonly
     gameServersManage: '管理',
     gameServerOfSize: '{size} サーバー',
     gameServersOfSize: '{size} サーバー {count} 台',
+    gameServerWithState: '{server}（{state}）',
     gameServerIncluded: '{plan} に含まれています',
     gameServerFree: '無料',
     gameServerPaid: '月額払い',
@@ -108,6 +113,7 @@ export const WASDENGINE_GAME_SERVERS_MESSAGES: { readonly en: Messages; readonly
     gameServersManage: 'Administrar',
     gameServerOfSize: 'Servidor {size}',
     gameServersOfSize: '{count} servidores {size}',
+    gameServerWithState: '{server} ({state})',
     gameServerIncluded: 'Incluido con {plan}',
     gameServerFree: 'Gratis',
     gameServerPaid: 'Pago mensual',
@@ -135,6 +141,7 @@ export const WASDENGINE_GAME_SERVERS_MESSAGES: { readonly en: Messages; readonly
     gameServersManage: 'Gérer',
     gameServerOfSize: 'Serveur {size}',
     gameServersOfSize: '{count} serveurs {size}',
+    gameServerWithState: '{server} ({state})',
     gameServerIncluded: 'Inclus avec {plan}',
     gameServerFree: 'Gratuit',
     gameServerPaid: 'Facturé chaque mois',
@@ -162,6 +169,7 @@ export const WASDENGINE_GAME_SERVERS_MESSAGES: { readonly en: Messages; readonly
     gameServersManage: 'Verwalten',
     gameServerOfSize: '{size}-Server',
     gameServersOfSize: '{count} {size}-Server',
+    gameServerWithState: '{server} ({state})',
     gameServerIncluded: 'In {plan} enthalten',
     gameServerFree: 'Kostenlos',
     gameServerPaid: 'Monatlich berechnet',
@@ -189,6 +197,7 @@ export const WASDENGINE_GAME_SERVERS_MESSAGES: { readonly en: Messages; readonly
     gameServersManage: 'Управление',
     gameServerOfSize: 'Сервер {size}',
     gameServersOfSize: 'Серверы {size}: {count}',
+    gameServerWithState: '{server} ({state})',
     gameServerIncluded: 'Входит в {plan}',
     gameServerFree: 'Бесплатно',
     gameServerPaid: 'Оплата помесячно',
@@ -216,6 +225,7 @@ export const WASDENGINE_GAME_SERVERS_MESSAGES: { readonly en: Messages; readonly
     gameServersManage: 'Gerenciar',
     gameServerOfSize: 'Servidor {size}',
     gameServersOfSize: '{count} servidores {size}',
+    gameServerWithState: '{server} ({state})',
     gameServerIncluded: 'Incluído no {plan}',
     gameServerFree: 'Grátis',
     gameServerPaid: 'Cobrado por mês',

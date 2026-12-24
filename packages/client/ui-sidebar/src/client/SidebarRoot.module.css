@@ -598,9 +598,13 @@
   flex-direction: column;
 }
 
-/* The workspace section is `100cqh` of this bounded region, one viewport tall without a resize observer. */
+/* The workspace section is `100cqh` of this bounded region, one viewport tall without a resize observer.
+   In a short window the footer actions scroll, and the region keeps 236px: the navigation, the section's header, its
+   first two rows, and the space under them, so a list of two rows does not scroll. Below 600px, which only a browser
+   window reaches, it gives up height before the actions do. */
 .root:not(.collapsed) .scrollRegion {
   container-type: size;
+  min-height: clamp(120px, 100dvh - 364px, 236px);
 }
 
 /* Both gaps scroll away; ordinary rows do not force overflow when they fit. The
@@ -917,6 +921,64 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+
+/* Expanded, the actions scroll in a window too short for them and the minimum of the region above, so Settings below
+   them stays in the window. The box reaches through the column's padding, so it clips nothing at the sides and its bar
+   sits 2px from the sidebar edge, in line with the workspace section's; its position makes the actions' visually hidden
+   texts scroll with them. The bar shows without the pointer, because nothing else tells that there are more actions. */
+.root:not(.collapsed) .footArea {
+  flex: 0 1 auto;
+  min-height: 0;
+}
+
+.root:not(.collapsed) .footerActions {
+  position: relative;
+  flex: 0 1 auto;
+  min-height: 0;
+  width: auto;
+  margin-inline: calc(-1 * var(--dsh-sidebar-inline-padding)) calc(2px - var(--dsh-sidebar-inline-padding));
+  padding-inline: var(--dsh-sidebar-inline-padding) calc(var(--dsh-sidebar-inline-padding) - 2px);
+  overflow: hidden auto;
+  scroll-padding-block: 4px 24px;
+  container-type: scroll-state;
+  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
+  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
+}
+
+/* The WebKit bar has a width everywhere but on iOS. Its place is always kept, in the padding instead of beside it, so
+   the actions end where Settings does. */
+@supports selector(::-webkit-scrollbar) and (not (-webkit-touch-callout: none)) {
+  .root:not(.collapsed) .footerActions {
+    padding-right: calc(var(--dsh-sidebar-inline-padding) - 2px - var(--dsh-scrollbar-width));
+    overflow-y: scroll;
+  }
+}
+
+/* While more actions follow below, the last one in the box fades out like the last row of the region above; the scroll
+   padding keeps a focused one out of the fade, and its ring, which reaches 4px out, inside the top edge. The margin
+   takes back the fade's height and the gap before it. */
+.root:not(.collapsed) .footerActions::after {
+  content: '';
+  position: sticky;
+  bottom: 0;
+  flex: none;
+  height: 24px;
+  margin-top: -34px;
+  background: linear-gradient(to bottom, transparent, var(--dsw-specific-sidebar-fill));
+  opacity: 0;
+  pointer-events: none;
+}
+
+@container scroll-state(scrollable: bottom) {
+  .root:not(.collapsed) .footerActions::after {
+    opacity: 1;
+  }
+}
+
+/* The translucent macOS column has no fill to fade into. */
+:global([data-platform='darwin']:not([data-fullscreen])) .footerActions::after {
+  display: none;
 }
 
 .collapsed .footArea {

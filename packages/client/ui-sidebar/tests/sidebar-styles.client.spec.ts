@@ -84,6 +84,67 @@ describe('SidebarRoot.module.css', () => {
     expect(declarations('.collapsed .newSessionEntry')?.get('gap')).toBe('4px')
   })
 
+  it('keeps rows of the lists and Settings in a short window, where the foot actions scroll between them', () => {
+    const expanded = '.root:not(.collapsed)'
+    const [, least, rest, most] = /^clamp\((\d+)px, 100dvh - (\d+)px, (\d+)px\)$/u
+      .exec(declarations(`${expanded} .scrollRegion`)?.get('min-height') ?? '')?.map(Number) ?? []
+    const px = (selector: string, property: string): number => Number(/^(\d+)px$/u.exec(declarations(selector)?.get(property) ?? '')?.[1])
+    // The gap above the navigation, New Session, Plugins, and More, the gap under them, and the workspace section's 36px
+    // header, first two 32px rows, 2px apart, and 16px under its last row, so that one game project does not scroll.
+    const gaps = declarations('.scrollArea')?.get('grid-template-rows')?.matchAll(/(\d+)px/gu) ?? []
+    const [gap, section] = [...gaps].map(match => Number(match[1]))
+    const navigation = 3 * px('.panelRow', 'min-height') + 2 * px('.panelList', 'gap') + px('.panelList', 'margin-bottom')
+    expect(most).toBeGreaterThanOrEqual(gap! + navigation + section! + 36 + 2 * 32 + 2 + 16)
+    // The Desktop window is never shorter than 600px; a browser window can be, and there the minimum gives way first.
+    expect(600 - rest!).toBe(most)
+    expect(least).toBeLessThan(most!)
+    // The column shrinks the foot, and the foot its actions alone.
+    for (const box of ['.footArea', '.footerActions']) {
+      expect(declarations(`${expanded} ${box}`)?.get('flex')).toBe('0 1 auto')
+      expect(declarations(`${expanded} ${box}`)?.get('min-height')).toBe('0')
+    }
+    expect(declarations('.settingsArea')?.get('flex')).toBe('none')
+    const actions = declarations(`${expanded} .footerActions`)
+    // The quiet column hides the other bars while the pointer is elsewhere.
+    expect(actions?.get('--dsh-scrollbar-thumb')).toBe('var(--dsw-alias-scrollbar-bg-l2)')
+    // The rail keeps its own layout.
+    expect(declarations('.footerActions')?.get('overflow')).toBeUndefined()
+    expect(declarations('.footArea')?.get('flex')).toBe('none')
+  })
+
+  it('ends the foot actions where Settings ends, and puts their bar 2px from the edge, as the workspace section does', () => {
+    const selector = '.root:not(.collapsed) .footerActions'
+    const actions = declarations(selector)
+    expect(actions?.get('width')).toBe('auto')
+    expect(actions?.get('margin-inline')).toBe(
+      'calc(-1 * var(--dsh-sidebar-inline-padding)) calc(2px - var(--dsh-sidebar-inline-padding))',
+    )
+    // Without a bar that takes width, the padding alone returns the rows to the column's own.
+    expect(actions?.get('padding-inline')).toBe('var(--dsh-sidebar-inline-padding) calc(var(--dsh-sidebar-inline-padding) - 2px)')
+    expect(actions?.get('overflow')).toBe('hidden auto')
+    const withBar = /@supports selector\(::-webkit-scrollbar\) and \(not \(-webkit-touch-callout: none\)\) \{([^{}]+)\{([^{}]*)\}\s*\}/u
+      .exec(css)
+    expect(withBar?.[1]?.trim()).toBe(selector)
+    expect(withBar?.[2]).toContain('padding-right: calc(var(--dsh-sidebar-inline-padding) - 2px - var(--dsh-scrollbar-width));')
+    expect(withBar?.[2]).toContain('overflow-y: scroll;')
+  })
+
+  it('fades the last foot action where more follow, but not into the translucent macOS column', () => {
+    const fade = declarations('.root:not(.collapsed) .footerActions::after')
+    expect(fade?.get('position')).toBe('sticky')
+    expect(fade?.get('pointer-events')).toBe('none')
+    expect(fade?.get('opacity')).toBe('0')
+    // It lies over the last action: its own height and the gap before it, taken back.
+    const height = Number(/^(\d+)px$/u.exec(fade?.get('height') ?? '')?.[1])
+    const gap = Number(/^\.footerActions \{[^}]*\bgap: (\d+)px;/mu.exec(css)?.[1])
+    expect(fade?.get('margin-top')).toBe(`-${height + gap}px`)
+    // A control that the keyboard reaches stops above it, and below the box's top edge by the 4px its focus ring takes.
+    expect(declarations('.root:not(.collapsed) .footerActions')?.get('scroll-padding-block')).toBe(`4px ${height}px`)
+    const shown = /@container scroll-state\(scrollable: bottom\) \{([^{}]+)\{\s*opacity: 1;/u.exec(css)
+    expect(shown?.[1]?.trim()).toBe('.root:not(.collapsed) .footerActions::after')
+    expect(declarations(":global([data-platform='darwin']:not([data-fullscreen])) .footerActions::after")?.get('display')).toBe('none')
+  })
+
   it('owns a shared scrollport whose gaps scroll away', () => {
     const root = declarations('.root')
     const scrollport = declarations('.scrollArea')

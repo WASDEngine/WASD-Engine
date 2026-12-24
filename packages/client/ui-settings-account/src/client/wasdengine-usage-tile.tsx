@@ -22,7 +22,7 @@
  * {@link WasdengineQuotaHandoff} takes down the refused turn's quota notice while the account reads as used up, so
  * upstream's quota Modal does not show.
  */
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { Button, IconSparkleRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { QuotaNoticeOwnerProps, TurnFailureOwnerProps } from '@deepseek-ai/dsh-client-ui-chat/client'
 import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -267,9 +267,26 @@ interface PartButton {
   readonly press: () => void
 }
 
+/** The tile's title, which names the tile to assistive technology. */
+interface TileTitle {
+  readonly id: string
+  readonly text: string
+}
+
+/** What became of a part's button, under its texts. */
+interface PartNote {
+  readonly text: string
+  /** Whether the note says that something failed. */
+  readonly failure: boolean
+  /** How assistive technology announces the note; absent for one that the tile opened with. */
+  readonly role?: 'alert' | 'status'
+  /** A page that the note sends the user to, after its text. */
+  readonly link?: { readonly url: string; readonly label: string }
+}
+
 interface TilePartProps {
   /** The tile's title, in the part that carries it. */
-  readonly title?: ReactNode
+  readonly title?: TileTitle
   /** What the part offers, in every other part. */
   readonly name?: string
   /** What it gives and costs, a line each. */
@@ -278,26 +295,35 @@ interface TilePartProps {
   /** Whether the button is the tile's main one, its only solid one. */
   readonly main: boolean
   /** What became of the button's last press, or why it has to be pressed again. */
-  readonly children?: ReactNode
+  readonly notes?: readonly PartNote[]
+}
+
+/** @param props - the title. @returns the tile's title line. */
+function TileTitleLine({ id, text }: TileTitle) {
+  return <p id={id} className={css.title}>{text}</p>
 }
 
 /**
  * One way to go on: what it is, what it gives and costs, and, beside them, its button, which they describe to assistive
  * technology.
- * @param props - the part's texts and button.
+ * @param props - the part's texts, notes, and button.
  * @returns the part.
  */
-function TilePart({ title, name, texts, button, main, children }: TilePartProps) {
+function TilePart({ title, name, texts, button, main, notes = [] }: TilePartProps) {
   const wordsId = useId()
   return (
     <div className={css.part}>
       <div className={css.text}>
-        {title}
+        {title !== undefined && <TileTitleLine {...title} />}
         <div id={wordsId} className={css.words}>
           {name !== undefined && <p className={css.name}>{name}</p>}
           {texts.map(line => <p key={line} className={css.body}>{line}</p>)}
         </div>
-        {children}
+        {notes.map(({ text, failure, role, link }) => (
+          <p key={text} className={failure ? css.failure : css.body} role={role}>
+            {text}{link !== undefined && <> <a href={link.url} target="_blank" rel="noreferrer">{link.label}</a></>}
+          </p>
+        ))}
       </div>
       {button !== undefined && (
         <Button variant={main ? 'primary' : 'outline'} size="sm" className={css.action} disabled={button.disabled}
@@ -363,7 +389,7 @@ export function WasdengineUsageTile({
   }
   const rechargeState = rechargeStateOf(allowance.autoRecharge)
   const opens = offerUrl !== undefined || openPlatformPage !== undefined || (plansUrl !== undefined && plansUrl !== '')
-  const title = <p id={titleId} className={css.title}>{titleOf(allowance.refreshesAt, offer, t)}</p>
+  const title: TileTitle = { id: titleId, text: titleOf(allowance.refreshesAt, offer, t) }
   // A reset that the account holds is the tile's main action; one that would change nothing is not offered.
   const resets = allowance.usageResets?.usable === true ? allowance.usageResets : undefined
   const next = allowance.nextPlan
@@ -380,11 +406,19 @@ export function WasdengineUsageTile({
   const rechargeTexts = [rechargeTextOf(rechargeState, allowance.autoRecharge?.price, t)]
   if (resets !== undefined && rechargeState === 'on') rechargeTexts.push(t('usageTileRechargeKeepsReset'))
   const failure = allowance.autoRecharge?.failure
+  const rechargeNotes: PartNote[] = []
+  if (failure !== undefined) rechargeNotes.push({ text: t('autoRechargeFailed', { reason: failure }), failure: true })
+  if (offersRecharge && recharge.cardUrl !== undefined) {
+    rechargeNotes.push({
+      text: t('autoRechargeCard'), failure: false, role: 'status', link: { url: recharge.cardUrl, label: t('autoRechargeCardOpen') },
+    })
+  }
+  if (recharge.failed) rechargeNotes.push({ text: t('autoRechargeError'), failure: true, role: 'alert' })
   return (
     <section className={css.card} aria-labelledby={titleId} data-wasdengine-usage-tile={offer}>
       <IconSparkleRegular size={16} className={css.glyph} />
       <div className={css.parts}>
-        {resets === undefined ? title : (
+        {resets === undefined ? <TileTitleLine {...title} /> : (
           <TilePart title={title} texts={resetTextsOf(resets, allowance.refreshesAt, t)} main
             button={{ label: t('usageResetUse'), press: askUsageReset }} />
         )}
@@ -394,14 +428,8 @@ export function WasdengineUsageTile({
               main={resets === undefined} />
           )}
           {(!upgrades || rechargeState !== 'none') && (
-            <TilePart name={t('rechargeCardTitle')} texts={rechargeTexts} button={offersRecharge ? turnOnButton : plansButton}
-              main={resets === undefined && !(upgrades && opens)}>
-              {failure !== undefined && <p className={css.failure}>{t('autoRechargeFailed', { reason: failure })}</p>}
-              {offersRecharge && recharge.cardUrl !== undefined && <p className={css.body} role="status">
-                {t('autoRechargeCard')} <a href={recharge.cardUrl} target="_blank" rel="noreferrer">{t('autoRechargeCardOpen')}</a>
-              </p>}
-              {recharge.failed && <p className={css.failure} role="alert">{t('autoRechargeError')}</p>}
-            </TilePart>
+            <TilePart name={t('rechargeCardTitle')} texts={rechargeTexts} notes={rechargeNotes}
+              button={offersRecharge ? turnOnButton : plansButton} main={resets === undefined && !(upgrades && opens)} />
           )}
         </div>
       </div>

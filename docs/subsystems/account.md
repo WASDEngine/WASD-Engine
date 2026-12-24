@@ -67,12 +67,14 @@ Account login, credentials, and client-safe Remote operations.
 @Remote async setAutoRecharge(enabled: boolean, client: AccountClientMetadata): Promise<AccountAutoRechargeChange | null>
 
 /**
- * WASD Engine: use one of the usage resets that a ready balance's allowance carries as `usageResets`, which sets the
- * account's AI usage back to all of it; `wasdengine-allowance.ts` validates the reply.
+ * WASD Engine: use a usage reset that a ready balance's allowance named as the `next` of its `usageResets`, which sets
+ * the account's AI usage back to all of it. Asking again for the same reset, as after a lost answer, never uses
+ * another one; `wasdengine-allowance.ts` validates the reply.
+ * @param reset - the reset to use.
  * @param client - identity of the requesting UI for this call.
  * @returns what became of the request, or null if signed out or the grant changed during it.
  */
-@Remote async resetUsage(client: AccountClientMetadata): Promise<AccountUsageResetOutcome | null>
+@Remote async resetUsage(reset: AccountUsageResetId, client: AccountClientMetadata): Promise<AccountUsageResetOutcome | null>
 
 /**
  * Query unconsumed account notifications in server order without reading profile data.

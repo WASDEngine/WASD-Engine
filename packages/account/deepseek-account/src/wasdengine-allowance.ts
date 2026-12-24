@@ -12,14 +12,14 @@
  * to the plans page that opens its checkout. While the account can subscribe, it also names the next bigger plan, with
  * its price and about how many images or minutes of music its monthly AI usage makes, and the auto recharge switch says
  * what each recharge charges the card, with the plan whose month costs as much, and when auto recharge reached its cap
- * for the usage window. While the account holds usage resets, it says how many, whether one would change anything now,
- * until which day the next one works, if it expires, and what they were sent for, and uses one at `use_usage_reset`. A
- * malformed report is dropped, so it never fails the wallet read.
+ * for the usage window. While the account holds usage resets, it says how many, which one is used next, whether one would
+ * change anything now, until which day the next one works, if it expires, and what they were sent for, and uses the one
+ * that a request names at `use_usage_reset`. A malformed report is dropped, so it never fails the wallet read.
  */
 import { z } from 'zod'
 import type {
-  AccountAllowance, AccountAutoRecharge, AccountAutoRechargeChange, AccountPromotion, AccountProOffer, AccountRechargePrice,
-  AccountReferral, AccountUsageResetOutcome, AccountUsageResets,
+  AccountAllowance, AccountAutoRecharge, AccountAutoRechargeChange, AccountPromotion, AccountPromotionId, AccountProOffer,
+  AccountRechargePrice, AccountReferral, AccountUsageResetId, AccountUsageResetOutcome, AccountUsageResets,
 } from './types.ts'
 import { browserUrl, PlatformAuthError } from './protocol.ts'
 
@@ -64,10 +64,11 @@ const promotion = z.object({
 
 /**
  * The `usage_resets` of an allowance, which the service leaves out while none are held; a malformed one parses as
- * absent, also when only its `expires_on` is, whose absence means that no reset expires.
+ * absent, also when only its `next` is, without which no request can name a reset, or its `expires_on`, whose absence
+ * means that no reset expires.
  */
 const usageResets = z.object({
-  held: z.number().int().positive(), usable: z.boolean(), expires_on: z.iso.date().optional(),
+  held: z.number().int().positive(), next: z.string().min(1), usable: z.boolean(), expires_on: z.iso.date().optional(),
   promotions: z.array(promotion).optional().catch(undefined),
 }).optional().catch(undefined)
 
@@ -156,7 +157,7 @@ export function projectAllowance(left: Exclude<z.infer<typeof allowance>, undefi
 function projectUsageResets(resets: Exclude<z.infer<typeof usageResets>, undefined>): AccountUsageResets {
   const promotions = (resets.promotions ?? []).flatMap(sent => sent === null ? [] : [projectPromotion(sent)])
   return {
-    held: resets.held, usable: resets.usable,
+    held: resets.held, next: resets.next as AccountUsageResetId, usable: resets.usable,
     ...(resets.expires_on === undefined ? {} : { expiresOn: resets.expires_on }),
     ...(promotions.length === 0 ? {} : { promotions }),
   }
@@ -168,7 +169,7 @@ function projectUsageResets(resets: Exclude<z.infer<typeof usageResets>, undefin
  */
 function projectPromotion(sent: Exclude<z.infer<typeof promotion>, null>): AccountPromotion {
   return {
-    id: sent.id, icon: sent.icon, title: sent.title,
+    id: sent.id as AccountPromotionId, icon: sent.icon, title: sent.title,
     ...(sent.message === undefined || sent.message === '' ? {} : { message: sent.message }),
     ...(sent.expires_on === undefined ? {} : { expiresOn: sent.expires_on }),
   }
@@ -224,7 +225,7 @@ export function autoRechargeChange(value: unknown, origin: string, rewriteOrigin
   return cardUrl === null ? { enabled } : { enabled, cardUrl: browserUrl(cardUrl, origin, CARD_PAGE_PATH, rewriteOrigin) }
 }
 
-const usageReset = z.object({ outcome: z.enum(['used', 'full', 'none']) })
+const usageReset = z.object({ outcome: z.enum(['used', 'full', 'already', 'none']) })
 
 /**
  * Validate the reply of `use_usage_reset`.

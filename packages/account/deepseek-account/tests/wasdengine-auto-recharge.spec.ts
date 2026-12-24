@@ -1,8 +1,8 @@
 /**
  * WASD Engine's changes of the account over the real Host HTTP path (fork-owned drift spec; `wasdengine/FORK.md` lists
  * the fork changes): the account service exports the auto recharge switch and the use of a usage reset on the `account`
- * Remote, posts `{ enabled }` or nothing with the stored grant and the call's client identity, returns the validated
- * outcome, and treats a rejected grant as every account call does.
+ * Remote, posts `{ enabled }` or the `{ reset }` to use with the stored grant and the call's client identity, returns the
+ * validated outcome, and treats a rejected grant as every account call does.
  */
 import { afterEach, expect, it, vi } from 'vitest'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -14,18 +14,19 @@ import AuthorizationService from '@deepseek-ai/dsh-authorization'
 import { LocalCredentialProvider } from '@deepseek-ai/dsh-credentials-local'
 import { credentialKey } from '@deepseek-ai/dsh-credentials'
 import { remoteMethods } from '@deepseek-ai/dsh-typert-protocol'
-import type { AccountClientMetadata } from '@deepseek-ai/dsh-deepseek-account'
+import type { AccountClientMetadata, AccountUsageResetId } from '@deepseek-ai/dsh-deepseek-account'
 import { DeepSeekAccount } from '../src/index.ts'
 
 const cleanups: Array<() => Promise<unknown>> = []
 afterEach(async () => { while (cleanups.length) await cleanups.pop()!() })
 
 const client: AccountClientMetadata = { version: '1.2.3', locale: 'en-US', timezoneOffsetSeconds: 28_800 }
+const RESET = '0b3ed0a4-6f0f-4c64-9a53-3f3f0d6b7c11' as AccountUsageResetId
 
 /** Each change, with the path it posts to and the call that makes it. */
 const CHANGES = [
   ['setAutoRecharge', '/api/v0/users/set_auto_recharge', (account: DeepSeekAccount) => account.setAutoRecharge(true, client)],
-  ['resetUsage', '/api/v0/users/use_usage_reset', (account: DeepSeekAccount) => account.resetUsage(client)],
+  ['resetUsage', '/api/v0/users/use_usage_reset', (account: DeepSeekAccount) => account.resetUsage(RESET, client)],
 ] as const
 
 interface Recorded {
@@ -109,17 +110,17 @@ it('posts the switch with the grant and the client identity, and returns the car
   expect(f.requests.at(-1)?.body).toBe('{"enabled":false}')
 })
 
-it('posts the use of a usage reset with the grant and the client identity, and returns what became of it', async () => {
+it('posts the usage reset to use with the grant and the client identity, and returns what became of it', async () => {
   const f = await fixture()
-  for (const outcome of ['used', 'full', 'none']) {
+  for (const outcome of ['used', 'full', 'already', 'none']) {
     f.reply(() => success({ outcome }))
-    await expect(f.account.resetUsage(client)).resolves.toBe(outcome)
+    await expect(f.account.resetUsage(RESET, client)).resolves.toBe(outcome)
   }
-  expect(f.requests).toHaveLength(3)
-  expect(f.requests[0]).toEqual({ method: 'POST', url: '/api/v0/users/use_usage_reset', token: 'account-token', version: '1.2.3', body: '{}' })
+  expect(f.requests).toHaveLength(4)
+  expect(f.requests[0]).toEqual({ method: 'POST', url: '/api/v0/users/use_usage_reset', token: 'account-token', version: '1.2.3', body: `{"reset":"${RESET}"}` })
   for (const malformed of [{ outcome: 'later' }, {}, null]) {
     f.reply(() => success(malformed))
-    await expect(f.account.resetUsage(client), JSON.stringify(malformed)).rejects.toMatchObject({ code: 'protocol' })
+    await expect(f.account.resetUsage(RESET, client), JSON.stringify(malformed)).rejects.toMatchObject({ code: 'protocol' })
   }
 })
 
