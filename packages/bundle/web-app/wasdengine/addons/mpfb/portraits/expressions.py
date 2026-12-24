@@ -31,7 +31,8 @@ _MIXES = {
     "brows_down": (0, {"eyebrows-*-down": 1}),
     "squint": (0, {"eye-*-slit": .68, "eyebrows-*-down": .26}),
 }
-SHAPES = tuple(_MIXES) + articulation.CHANNELS
+EXPRESSIONS = tuple(_MIXES)
+SHAPES = EXPRESSIONS + articulation.CHANNELS
 
 
 def _points(obj):
@@ -188,7 +189,7 @@ def _bite(services, points, teeth):
     return vertices, lower
 
 
-def _eyes(rig, eyes, points):
+def _eyes(rig, head, eyes, points):
     # The center of each orbital helper remains stable when a cornea is removed.
     mesh = _points(eyes)
     names = ["eye_l", "eye_r"]
@@ -198,8 +199,8 @@ def _eyes(rig, eyes, points):
     try:
         bones = rig.data.edit_bones
         for index, name in enumerate(names):
-            bone = bones.new(name)
-            bone.parent = bones["head"]
+            bone = bones.get(name) or bones.new(name)
+            bone.parent = bones[head]
             start = 14598 + 72 * index
             bone.head = points[start:start + 72].mean(axis=0)
             bone.tail = bone.head
@@ -222,9 +223,14 @@ def animate(services, body, parts, shapes=None, eye_bones=True):
     names = list(SHAPES if shapes is None else shapes)
     if any(name not in SHAPES for name in names) or len(names) != len(set(names)):
         raise ValueError("Choose distinct shapes from " + ", ".join(SHAPES))
+    if len(body.data.vertices) != 19158 or body.get("wasd_face"):
+        raise ValueError("Add the face once, before deleting HM08 helpers")
+    # A body that MPFB's own services shaped still has its shape in target keys.
+    if body.data.shape_keys:
+        services.TargetService.bake_targets(body)
     points = _points(body)
-    if len(points) != 19158 or body.data.shape_keys or body.get("wasd_face"):
-        raise ValueError("Add the face once, after baking targets and before deleting HM08 helpers")
+    # MPFB's rigs name this bone in three ways. A rig without it gets no gaze bones.
+    head = next((name for name in ("head", "Head", "mixamorig:Head") if name in body.parent.data.bones), None)
     fitted = []
     for role in ("brows", "lashes"):
         obj = parts.get(role)
@@ -240,7 +246,11 @@ def animate(services, body, parts, shapes=None, eye_bones=True):
         _oral_material(tongue, "tongue")
 
     face = _fit_face(services, body, points)
+    lids = gaze.Lids(points, parts["eyes"].data) if len(eyes) else None
     for name, angle, delta, eye_delta in _expressions(face, body, eyes, names):
+        # A blink and a gaze fit the lids to the eyes themselves.
+        if lids and eye_delta is None and not name.startswith(("blink_", "eyeBlink")):
+            lids.slide(delta)
         if eye_delta is not None and len(eyes):
             _key(parts["eyes"], name, eyes + eye_delta)
         _key(body, name, points + delta)
@@ -258,6 +268,6 @@ def animate(services, body, parts, shapes=None, eye_bones=True):
             _key(teeth, name, moved)
         if tongue:
             _key(tongue, name, face.tongue(rest_tongue, name, angle))
-    bones = _eyes(body.parent, parts["eyes"], points) if eye_bones and parts.get("eyes") else []
+    bones = _eyes(body.parent, head, parts["eyes"], points) if eye_bones and head and parts.get("eyes") else []
     body["wasd_face"] = True
     return {"shapes": names, "eye_bones": bones}

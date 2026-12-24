@@ -11,7 +11,7 @@ import { engineRelease, type UnrealEngine } from './engine.ts'
 import { argumentError, UNREAL_ERROR, UnrealError } from './errors.ts'
 import { exists, listFolder, moveFolder, readUnrealText, removeUnneeded, unrealTextBytes, type UnrealText } from './files.ts'
 import { checkProjectPath } from './launch.ts'
-import { selectExternalEngine } from './own-project.ts'
+import { externalEngineSteps } from './own-project.ts'
 import { projectMaps } from './project.ts'
 import type { WorkFolders } from './work-folders.ts'
 
@@ -383,7 +383,7 @@ export async function createProject(
   checkProjectPath(file, engine.platform.name)
   if (project.cpp && engine.own !== undefined) {
     throw argumentError('WASD Engine\'s own build of Unreal Engine comes without compilers, so its games are made with Blueprints alone: leave cpp out. '
-      + `For C++, ${selectExternalEngine(engine)}.`)
+      + `For C++, ${externalEngineSteps(engine)}`)
   }
   await checkFolder(folder)
   await mkdir(folder, { recursive: true })

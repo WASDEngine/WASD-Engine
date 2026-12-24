@@ -5,11 +5,11 @@ import { SetupTool } from '../src/tool.ts'
 import type { ToolSetupItem } from '../src/types.ts'
 import { fakeInstallation } from './fixtures.ts'
 
-const calls = { prefix: 'mcp__wasd_blender__' }
+const calls = [{ prefix: 'mcp__wasd_blender__' }]
 const signal = new AbortController().signal
 
 const item = async (view: InstallationView, expected = true): Promise<ToolSetupItem | undefined> =>
-  await new SetupTool('blender', calls, fakeInstallation(view)).item(signal, expected)
+  await new SetupTool('blender', () => calls, fakeInstallation(view)).item(signal, expected)
 
 describe('what the window shows', () => {
   it.each<[InstallationView, Omit<ToolSetupItem, 'id' | 'calls'>]>([
@@ -44,7 +44,7 @@ describe('an installation that throws', () => {
     const installation = fakeInstallation()
     installation.view.mockRejectedValue(new Error('The folder cannot be read.'))
     installation.install.mockRejectedValue(new Error('The folder cannot be written.'))
-    const tool = new SetupTool('blender', calls, installation)
+    const tool = new SetupTool('blender', () => calls, installation)
     expect(await tool.view(signal)).toEqual({ state: 'failed', message: 'The folder cannot be read.', receivedBytes: 0 })
     expect(await tool.install(signal)).toEqual({ state: 'failed', message: 'The folder cannot be written.', receivedBytes: 0 })
     expect(await tool.item(signal, true)).toMatchObject({ state: 'failed', message: 'The folder cannot be read.' })
@@ -53,7 +53,7 @@ describe('an installation that throws', () => {
   it('ends with the reason of a cancelled wait instead', async () => {
     const installation = fakeInstallation()
     const ended = new AbortController()
-    const waiting = new SetupTool('blender', calls, installation).install(ended.signal)
+    const waiting = new SetupTool('blender', () => calls, installation).install(ended.signal)
     ended.abort(new Error('The window closed.'))
     await expect(waiting).rejects.toThrow('The window closed.')
   })

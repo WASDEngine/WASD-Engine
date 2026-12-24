@@ -1,8 +1,12 @@
 """Local gaze and lid contact on a fitted HM08 head, in Blender metres."""
 
 import numpy as np
+from mathutils.bvhtree import BVHTree
 
 from . import follicles
+
+# A lid that moves stays this far in front of the eyeball, or as far as it is at rest if that is less.
+_LID = .002
 
 
 def _rims(points, side):
@@ -20,6 +24,41 @@ def _rims(points, side):
 
 def _falloff(distance, radius):
     return np.maximum(0, 1 - (distance / radius) ** 2) ** 2
+
+
+class Lids:
+    """The lids of both eyes, which slide over the bulge of the cornea instead of cutting through it."""
+
+    def __init__(self, points, eyes):
+        self.points, z = points, points[:, 2]
+        self.eyes = BVHTree.FromPolygons([v.co for v in eyes.vertices], [p.vertices[:] for p in eyes.polygons])
+        self.near, self.sides = np.zeros(len(points)), []
+        for side in (1, -1):
+            x, width, arc, top, bottom = _rims(points, side)
+            upper = np.interp(x, x[top], z[top])
+            lower = np.interp(x, x[bottom], z[bottom])
+            near = (arc > 0) * _falloff(np.maximum(0, np.maximum(z - upper, lower - z)), .27 * width)
+            self.near += near
+            self.sides.append((bottom, near * arc * (z > (upper + lower) / 2)))
+        skin = np.flatnonzero(self.near)
+        ahead = self._ahead(points[skin])
+        front = (ahead > 0) & np.isfinite(ahead)
+        self.skin, self.rest = skin[front], np.minimum(ahead[front], _LID)
+
+    def _ahead(self, places):
+        """How far each place lies in front of an eyeball. Infinite where there is none behind it."""
+        hits = [self.eyes.ray_cast((x, -1, z), (0, 1, 0))[0] for x, _, z in places.tolist()]
+        return np.array([np.inf if hit is None else hit.y for hit in hits]) - places[:, 1]
+
+    def slide(self, delta):
+        """Bring the lids that a shape moves forward, out of the eyeball."""
+        push = np.zeros(len(delta))
+        push[self.skin] = self.rest - self._ahead(self.points[self.skin] + delta[self.skin])
+        push = self.near * np.maximum(0, push)
+        # The upper lid arches as far forward as the lower one. Else a blink or a second shape pushes that through it.
+        for bottom, upper in self.sides:
+            push = np.maximum(push, upper * push[bottom].max())
+        delta[self.skin, 1] -= push[self.skin]
 
 
 def close_lid(points, delta, side):

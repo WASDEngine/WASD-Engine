@@ -2,6 +2,7 @@
 import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { isNetworkPath } from '@deepseek-ai/dsh-game-mcp/kit'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   GodotCSharpError, GodotProjectError, listProjectFiles, parseProjectSettings, projectDataDirectory, PROJECT_SEARCH_DEPTH, readGodotProject,
@@ -158,6 +159,26 @@ describe('resolveGodotProject', () => {
     await expect(resolveGodotProject(root, 'games', signal)).rejects.toMatchObject({ directory: join(root, 'games') })
     await writeFile(join(root, 'file'), '')
     await expect(resolveGodotProject(root, 'file', signal)).rejects.toThrow(GodotProjectError)
+  })
+
+  it('refuses a project on another computer, which opening on Windows signs in to, but not the one that the Session works in', async () => {
+    await project(root)
+    // On a Mac and on Linux, two slashes lead to the same folder, whose project a call would find.
+    const paths = [`/${root}`, `/${root}/project.godot`, '\\\\host\\share', '//host/share/game', '\\\\?\\UNC\\host\\share', '\\/host\\share\\project.godot']
+    for (const path of paths) {
+      expect(isNetworkPath(path)).toBe(true)
+      const refusal = await resolveGodotProject(root, path, signal).catch((error: unknown) => error)
+      expect(refusal).toMatchObject({ code: 'GODOT_ARGUMENT', message: `${path} is a network path; pass a folder on this computer.` })
+      // Another engine is asked only for a project that a GodotProjectError did not find.
+      expect(refusal).not.toBeInstanceOf(GodotProjectError)
+    }
+    const share = '\\\\nas\\games\\race'
+    for (const own of [share, '//NAS/games/race', `${share}\\levels\\project.godot`]) {
+      await expect(resolveGodotProject(share, own, signal)).rejects.toThrow('No project.godot in')
+    }
+    for (const other of ['\\\\nas\\games', '\\\\nas\\games\\race-2', '\\\\nas\\games\\race\\..\\other', '\\\\other\\games\\race']) {
+      await expect(resolveGodotProject(share, other, signal)).rejects.toMatchObject({ code: 'GODOT_ARGUMENT' })
+    }
   })
 
   it('words a missing project.godot for callers that name folders relative to the working directory or absolute', async () => {

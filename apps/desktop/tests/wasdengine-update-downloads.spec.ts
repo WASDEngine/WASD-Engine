@@ -34,7 +34,10 @@ let revision: number
 const download = vi.fn(async (_version: string, _revision?: number): Promise<DesktopUpdateState> => state)
 const recheck = vi.fn(async (): Promise<DesktopUpdateState> => state)
 const updates = { get state() { return state }, get revision() { return revision }, download }
-const space = { measure: vi.fn((_version: string): WasdengineUpdateSpaceReading | undefined => undefined), dispose: vi.fn() }
+const space = {
+  measure: vi.fn((_version: string): WasdengineUpdateSpaceReading | undefined => undefined),
+  holds: vi.fn((_version: string) => false), dispose: vi.fn(),
+}
 
 /** Publish one state as the coordinator does: the shell passes it on before it presents it. */
 function publish(downloads: WasdengineUpdateDownloads, next: DesktopUpdateState): void {
@@ -335,6 +338,13 @@ describe('the free-space check of automatic downloads', () => {
     expect(downloads.fits(VERSION)).toBe(true)
   })
 
+  it('tells the launch update whether the cache holds the download of a version', () => {
+    const downloads = create()
+    expect(downloads.downloaded(VERSION)).toBe(false)
+    space.holds.mockImplementationOnce(version => version === VERSION)
+    expect(downloads.downloaded(VERSION)).toBe(true)
+  })
+
   it('measures again at each check that publishes the update, and downloads once it fits', async () => {
     space.measure.mockReturnValue({ needed: 3 * GIB, free: 2 * GIB })
     const downloads = create()
@@ -428,17 +438,65 @@ describe('the free space of the updater cache', () => {
     expect(log).toHaveBeenCalledExactlyOnceWith('desktop update: could not read the free space of the update cache', denied)
   })
 
-  it('leaves unchecked an update whose download the cache already holds, which electron-updater reuses', async () => {
+  it('holds an update whose finished download the cache keeps, which electron-updater reuses without the space', async () => {
+    const folder = await mkdtemp(join(tmpdir(), 'wasdengine-update-space-'))
+    try {
+      const pending = join(folder, 'pending')
+      const updater = new EventEmitter()
+      const statfs = vi.fn((_path: string) => ({ bavail: 0, bsize: 4_096 }))
+      const measured = new WasdengineUpdateSpace(updater, folder, 'darwin', statfs)
+      expect(measured.holds(VERSION)).toBe(false)
+      updater.emit('update-available', found(VERSION, [7]))
+      expect(measured.holds(VERSION)).toBe(false)
+      await mkdir(pending)
+      // A download that is under way, or that the app's end cut off, has no record.
+      await writeFile(join(pending, 'temp-installer-0'), 'install')
+      expect(measured.holds(VERSION)).toBe(false)
+      await writeFile(join(pending, 'installer-0'), 'install')
+      await writeFile(join(pending, 'update-info.json'), JSON.stringify({ fileName: 'installer-0', sha512: 'digest' }))
+      expect(measured.holds(VERSION)).toBe(true)
+      expect(measured.holds('0.1.3')).toBe(false)
+      expect(measured.measure(VERSION)).toBeUndefined()
+      expect(statfs).not.toHaveBeenCalled()
+      updater.emit('update-available', found(VERSION, [undefined]))
+      expect(measured.holds(VERSION)).toBe(true)
+      updater.emit('update-available', { version: VERSION, files: [{ url: 'installer-0.zip', sha512: 'another', size: 7 }] })
+      expect(measured.holds(VERSION)).toBe(false)
+    } finally {
+      await rm(folder, { recursive: true, force: true })
+    }
+  })
+
+  it.each([
+    ['a virus scanner took', undefined],
+    ['is cut off', 'inst'],
+  ])('does not hold an update whose downloaded file %s, and measures its space again', async (_name, left) => {
     const folder = await mkdtemp(join(tmpdir(), 'wasdengine-update-space-'))
     try {
       await mkdir(join(folder, 'pending'))
       await writeFile(join(folder, 'pending', 'update-info.json'), JSON.stringify({ fileName: 'installer-0', sha512: 'digest' }))
+      if (left !== undefined) await writeFile(join(folder, 'pending', 'installer-0'), left)
       const updater = new EventEmitter()
-      const statfs = vi.fn((_path: string) => ({ bavail: 0, bsize: 4_096 }))
-      const measured = new WasdengineUpdateSpace(updater, folder, 'darwin', statfs)
-      updater.emit('update-available', found(VERSION, [GIB]))
-      expect(measured.measure(VERSION)).toBeUndefined()
-      expect(statfs).not.toHaveBeenCalled()
+      const measured = new WasdengineUpdateSpace(updater, folder, 'darwin', () => ({ bavail: 1, bsize: 4_096 }))
+      updater.emit('update-available', found(VERSION, [7]))
+      expect(measured.holds(VERSION)).toBe(false)
+      expect(measured.measure(VERSION)?.needed).toBe(14 + WASDENGINE_UPDATE_SPACE_RESERVE)
+    } finally {
+      await rm(folder, { recursive: true, force: true })
+    }
+  })
+
+  it('does not hold an update when the cache cannot be read', async () => {
+    const folder = await mkdtemp(join(tmpdir(), 'wasdengine-update-space-'))
+    try {
+      await mkdir(join(folder, 'pending'))
+      await writeFile(join(folder, 'pending', 'update-info.json'), '{"fileName":')
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const updater = new EventEmitter()
+      const measured = new WasdengineUpdateSpace(updater, folder, 'win32', () => ({ bavail: 1, bsize: 4_096 }))
+      updater.emit('update-available', found(VERSION, [7]))
+      expect(measured.holds(VERSION)).toBe(false)
+      expect(log).toHaveBeenCalledExactlyOnceWith('desktop update: could not read the update cache', expect.any(SyntaxError))
     } finally {
       await rm(folder, { recursive: true, force: true })
     }

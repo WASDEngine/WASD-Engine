@@ -9,7 +9,7 @@ import type { ToolSetupId, ToolSetupItem, ToolSetupState } from '../src/types.ts
 const MB = 1e6
 
 function item(id: ToolSetupId, state: ToolSetupState, received = 0, total?: number): ToolSetupItem {
-  return { id, state, receivedBytes: received * MB, ...total === undefined ? {} : { totalBytes: total * MB }, calls: { prefix: `${id}_` } }
+  return { id, state, receivedBytes: received * MB, ...total === undefined ? {} : { totalBytes: total * MB }, calls: [{ prefix: `${id}_` }] }
 }
 
 /** Feed views, each with the second at which it comes. */

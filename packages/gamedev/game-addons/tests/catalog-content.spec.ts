@@ -118,6 +118,23 @@ describe('the shipped add-on catalog', () => {
     }
   })
 
+  it("names the entry's own version where a guide's description or heading names one", async () => {
+    const catalog = await loadCatalog(CATALOG_DIR)
+    let named = 0
+    for (const entry of catalog.entries) {
+      const path = join(catalog.folder(entry.id), GUIDE_FILE)
+      const guide = parseGuide(await readFile(path, 'utf8'), path)
+      for (const text of [guide.description, /^# .*$/mu.exec(guide.body)?.[0] ?? '']) {
+        const [version] = /\d+(?:[.-]\d+)+(?:-[a-z]+\d*)?/u.exec(text) ?? []
+        if (version === undefined) continue
+        named += 1
+        // What follows a plus sign is a commit or WASD Engine's own change. A guide writes a day with hyphens.
+        expect(version.replace(/^(\d{4})-(\d\d)-(\d\d)$/u, '$1.$2.$3'), `${entry.id}: ${text}`).toBe(entry.version.replace(/\+.*$/u, ''))
+      }
+    }
+    expect(named).toBeGreaterThan(0)
+  })
+
   it('gives MPFB and the animation libraries to the set-up of WASD Engine\'s tools, and no other entry', async () => {
     const catalog = await loadCatalog(CATALOG_DIR)
     expect(catalog.entries.flatMap(({ id, toolSetup }) => toolSetup === undefined ? [] : [[id, toolSetup]]).sort())
@@ -141,5 +158,12 @@ describe('the shipped add-on catalog', () => {
     const section = sessionPrompt(catalog.entries)
     for (const entry of catalog.entries) expect(section, entry.id).toContain(`\n- ${entry.id}${entry.host === 'blender' ? ' (Blender)' : ''}: ${entry.cue}`)
     expect(section.length).toBeLessThanOrEqual(SECTION_BUDGET)
+    // The lines that both READMEs quote are the section's own.
+    for (const readme of ['README.md', 'README.zh.md']) {
+      const text = await readFile(new URL(`../${readme}`, import.meta.url), 'utf8')
+      const [, quoted = ''] = /```markdown\n(Characters: [^`]*\n)```/u.exec(text) ?? []
+      expect(quoted, readme).toContain('\n- mpfb (Blender): ')
+      expect(quoted.split('\n').filter(line => !section.split('\n').includes(line)), readme).toEqual([])
+    }
   })
 })

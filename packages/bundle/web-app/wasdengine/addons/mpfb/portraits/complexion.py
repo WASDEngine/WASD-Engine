@@ -100,7 +100,7 @@ def _image(tree, name, rgb, linear=False):
     image.update()
     # Only encode full-resolution pigment as a photograph. Normal and
     # packed data maps need exact values in all three channels.
-    if not linear and width == design.MAPS["hero"]:
+    if not linear and width >= design.MAPS["hero"]:
         with TemporaryDirectory() as folder:
             image.file_format = "JPEG"
             image.filepath_raw = str(Path(folder) / "skin.jpg")
@@ -170,7 +170,7 @@ def _atlas(mesh, side, points, native_origin=None):
         layer.foreach_set("uv", uv.ravel())
         pixels = tile * side - .5
     else:
-        pixels = uv * design.MAPS["hero"] - native_origin - .5
+        pixels = uv * design.BAKE - native_origin - .5
 
     triangles = np.empty((len(mesh.loop_triangles), 3), "i")
     mesh.loop_triangles.foreach_get("loops", triangles.ravel())
@@ -244,6 +244,12 @@ def _skin_source(body, rng):
     warmth = rng.uniform(-.026, .026)
     target += np.array([warmth, 0, -warmth], "f") + rng.uniform(-.047, .034)
     _even_pigment(color)
+    # A shift that darkens the skin would leave the inside of the mouth a pure red. Give it the color of the gums.
+    # A fingertip lies beside the upper part of its place in the map.
+    for low, high, left in ((.006, .1175, .752), (.1175, .143, .764)):
+        mouth = color[int(low * h):int(high * h), int(left * w):int(.931 * w)]
+        mouth *= np.array([.41, .125, .13], "f") / np.median(mouth, axis=(0, 1))
+        mouth -= (target - median) * .84
     color += (target - median) * .84
     return color
 
@@ -486,14 +492,22 @@ def _contact(body, xyz, rgb, orm, contacts):
         orm[..., 1][active] += .22 * shade
 
 
+def _shrink(image, step):
+    """Average each square of step by step texels. Slopes and colors keep their mean, as in a mipmap."""
+    h, w = image.shape[:2]
+    return image.reshape(h // step, step, w // step, step, 3).mean((1, 3)) if step > 1 else image
+
+
 def _hero(body, source, scan, size, seed, age, makeup, contacts, rng):
     from . import dermis
 
-    rgb, height, orm = dermis.bake(body, source, size, seed, age)
+    full = design.BAKE
+    step = full // size
+    rgb, height, orm = dermis.bake(body, source, full, seed, age)
     # Address the original face chart at exact texel centers. Never resample
     # the rest of the body or change UVs on polygons crossing this window.
-    x, y = np.floor(_ORIGIN * size).astype("i")
-    side = int(np.ceil(_SPAN * size))
+    x, y = np.floor(_ORIGIN * full).astype("i")
+    side = int(np.ceil(_SPAN * full))
     head = np.s_[y:y + side, x:x + side]
     local, _ = _frame(body)
     xyz = _atlas(body.data, side, local, np.array([x, y], "f"))
@@ -509,26 +523,29 @@ def _hero(body, source, scan, size, seed, age, makeup, contacts, rng):
     if body.get("wasd_engine") == "godot":
         _fold_masks(body.data, local)
         name += "_wasd_folds"
+    rgb = _shrink(rgb, step)
     tree, inputs = _material(body, name, rgb, .54)
     del rgb
 
     # Include the four rows on either side needed for cavity shading. Keep the
     # same edge sampling as the smaller maps without 8K derivative buffers.
-    relief = np.empty_like(orm)
-    for start in range(0, size, 128):
-        rows = np.arange(start - 4, start + 132) % size
+    relief = np.empty((size, size, 3), "f")
+    surface = np.empty_like(relief)
+    for start in range(0, full, 128):
+        rows = np.arange(start - 4, start + 132) % full
         block = orm[rows]
         normals = _relief(height[rows], block)
-        relief[start:start + 128] = normals[4:-4]
-        orm[start:start + 128] = block[4:-4]
-    del height
-    _pbr(tree, inputs, name, relief, orm)
+        band = slice(start // step, (start + 128) // step)
+        relief[band] = _shrink(normals[4:-4], step)
+        surface[band] = _shrink(block[4:-4], step)
+    del height, orm
+    _pbr(tree, inputs, name, relief, surface)
 
 
 def _skin(body, scan, size, seed, age, makeup, crowd, contacts):
     rng = np.random.default_rng(seed)
     source = _skin_source(body, rng)
-    if size == design.MAPS["hero"]:
+    if size >= design.MAPS["hero"]:
         _hero(body, source, scan, size, seed, age, makeup, contacts, rng)
         return
     side = size if crowd else size // 2

@@ -17,7 +17,7 @@ import type { ToolSetupItem, ToolSetupView } from '../src/types.ts'
 const SELF = '@deepseek-ai/dsh-game-tool-setup'
 const it = createClientTest({ roster: webApp })
 
-const BLENDER: ToolSetupItem = { id: 'blender', state: 'downloading', receivedBytes: 40, totalBytes: 100, calls: { prefix: 'mcp__wasd_blender__' } }
+const BLENDER: ToolSetupItem = { id: 'blender', state: 'downloading', receivedBytes: 40, totalBytes: 100, calls: [{ prefix: 'mcp__wasd_blender__' }] }
 const view = (...items: ToolSetupItem[]): ToolSetupView => ({ items })
 
 beforeEach(() => {

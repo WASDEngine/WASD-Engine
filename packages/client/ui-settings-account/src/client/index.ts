@@ -12,7 +12,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-api-remote-access/client'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type {
-  AccountAutoRechargeChange, AccountUpdate, AccountDetails, AccountUsageResetOutcome,
+  AccountAutoRechargeChange, AccountUpdate, AccountDetails, AccountUsageResetId, AccountUsageResetOutcome,
 } from '@deepseek-ai/dsh-deepseek-account/types'
 import type { OnboardingChange } from './onboarding-contract.ts'
 import type { PlatformBridge } from './PlatformOverlay.tsx'
@@ -43,9 +43,9 @@ import {
   wasdengineSidebarGameServers, wasdengineSidebarPromotionCard, wasdengineSidebarProOffer, wasdengineSidebarRechargeCard,
   wasdengineSidebarUsage, wasdengineUsageReads,
 } from './wasdengine-sidebar-usage.ts'
-import { closePromotion, createClosedPromotions } from './wasdengine-promotion-card.tsx'
+import { createClosedPromotions } from './wasdengine-promotion-card.tsx'
 import { wasdengineFirstRunOffer } from './wasdengine-first-run-offer.tsx'
-import { createUsageReset, wasdengineUsageReset } from './wasdengine-usage-reset.tsx'
+import { createUsageReset, wasdengineUsageReset, withAllUsageLeft } from './wasdengine-usage-reset.tsx'
 import { proOfferLabel, proOfferTerms } from './wasdengine-pro-offer-copy.ts'
 import { DESKTOP_ONBOARDING_NAMESPACE, type OnboardingSettings } from '../onboarding-settings.ts'
 import { DesktopOnboardingController } from './onboarding-state.ts'
@@ -233,14 +233,27 @@ export function apply(ctx: Context): void {
     if (result.value !== null) await refreshAfterReturn(refreshing, refresh)
     return result.value
   }
-  // WASD Engine: use one of the account's usage resets. The balance read then reports the usage, also after a failure,
-  // since the service may have used the reset and only its answer been lost.
-  const resetUsage = async (): Promise<AccountUsageResetOutcome | null> => {
+  // WASD Engine: use one of the account's usage resets, and read the balance again. An answer that all of the usage is left
+  // shows at once. Only a failure waits for that read, since the service may have used the reset and only its answer been
+  // lost, which the balance tells.
+  const resetUsage = async (reset: AccountUsageResetId): Promise<AccountUsageResetOutcome | null> => {
+    let outcome: AccountUsageResetOutcome | null
     try {
-      const result = await ctx.remote.account.resetUsage(client(ctx.locale.getSnapshot().active))
+      const result = await ctx.remote.account.resetUsage(reset, client(ctx.locale.getSnapshot().active))
       if (!result.ok) throw result.error
-      return result.value
-    } finally { await refreshAfterReturn(refreshing, refresh) }
+      outcome = result.value
+    } catch (error) {
+      await refreshAfterReturn(refreshing, refresh)
+      throw error
+    }
+    if (outcome === 'used' || outcome === 'full') {
+      // A read that began before this answer may bring the usage from before it, so it publishes nothing any more.
+      revision++
+      refreshing = undefined
+      publish(withAllUsageLeft(snapshot))
+    }
+    void refreshAfterReturn(refreshing, refresh)
+    return outcome
   }
   const operations: AccountSectionInjected = {
     avatarFailed: (value) => { avatar.failed(value) },
@@ -433,11 +446,11 @@ export function apply(ctx: Context): void {
   // WASD Engine: the promotion card, the game servers row, the auto recharge card, the Pro offer, and the AI usage row
   // above the account launcher, and the balance reads that keep them current. The AI usage row leaves the account's only
   // usage reset to the promotion card until the user closes that.
-  const closedPromotions = createClosedPromotions()
-  const resetFace = { hooks: { account: operations.hooks.account, closedPromotions }, askUsageReset: usageReset.ask }
-  ctx.remoteAccess.whenAccess('account/watch', () => wasdengineSidebarPromotionCard(ctx, {
-    ...resetFace, closePromotion: (id) => { closePromotion(closedPromotions, id) },
-  }))
+  const closedPromotions = createClosedPromotions(operations.hooks.account)
+  ctx.effect(closedPromotions.follow, 'account: closed promotion cards')
+  const resetFace = { hooks: { account: operations.hooks.account, closedPromotions: closedPromotions.ids }, askUsageReset: usageReset.ask }
+  ctx.remoteAccess.whenAccess('account/watch', () =>
+    wasdengineSidebarPromotionCard(ctx, { ...resetFace, closePromotion: closedPromotions.close }))
   ctx.remoteAccess.whenAccess('account/watch', () => wasdengineSidebarGameServers(ctx, operations.hooks.account))
   ctx.remoteAccess.whenAccess('account/watch', () => wasdengineSidebarUsage(ctx, resetFace))
   ctx.remoteAccess.whenAccess('account/watch', () => wasdengineSidebarProOffer(ctx, operations.hooks.account))

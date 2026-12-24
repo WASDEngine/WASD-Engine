@@ -119,13 +119,32 @@ export class WasdengineUpdateSpace {
     }
   }
 
+  /**
+   * Whether the cache holds the finished download of a version, which electron-updater then reuses.
+   * @param version - Version that the coordinator published as available.
+   * @returns false also when the last check found another version or the cache cannot be read.
+   */
+  holds(version: string): boolean {
+    const info = this.found
+    if (info?.version !== version) return false
+    try {
+      return this.downloaded(info.files)
+    } catch (error) {
+      console.error('desktop update: could not read the update cache', error)
+      return false
+    }
+  }
+
   /** Stop listening to the updater. */
   dispose(): void {
     this.updater.off('update-available', this.onAvailable)
   }
 
-  /** Whether `pending/update-info.json` names a file of this update, whose download electron-updater then reuses. */
-  private downloaded(files: readonly Pick<UpdateFileInfo, 'sha512'>[]): boolean {
+  /**
+   * Whether `pending/update-info.json` names a file of this update and `pending/` still holds it with the size that the
+   * feed lists, so that electron-updater reuses the download.
+   */
+  private downloaded(files: readonly Pick<UpdateFileInfo, 'sha512' | 'size'>[]): boolean {
     let text: string
     try {
       text = readFileSync(join(this.folder, 'pending', 'update-info.json'), 'utf8')
@@ -134,8 +153,12 @@ export class WasdengineUpdateSpace {
       throw error
     }
     const record: unknown = JSON.parse(text)
-    const sha512 = typeof record === 'object' && record !== null && 'sha512' in record ? record.sha512 : undefined
-    return typeof sha512 === 'string' && files.some(file => file.sha512 === sha512)
+    if (typeof record !== 'object' || record === null || !('sha512' in record) || !('fileName' in record)) return false
+    const { sha512, fileName } = record
+    const file = files.find(candidate => candidate.sha512 === sha512)
+    if (file === undefined || typeof fileName !== 'string') return false
+    const bytes = fileBytes(join(this.folder, 'pending', fileName))
+    return file.size === undefined ? bytes > 0 : bytes === file.size
   }
 
   private freeBytes(): number {

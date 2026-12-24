@@ -12,7 +12,9 @@
 //   prints its log, then either exits with `exitBeforeHello` or connects, says hello, and answers requests as its section
 //   says. An editor opens the project file `opens` ("" for none) in place of the one that it was given, and its hello names
 //   that file unless it `namesOnly` the project. One whose `helloWaits` says hello once the folder holds `fake.hello`, and
-//   `fake.log` tells that it connected. One that `ignoresTerm` goes on after SIGTERM until the folder holds `fake.end`.
+//   `fake.log` tells that it connected. One that `ignoresTerm` goes on after SIGTERM until the folder holds `fake.end`. The
+//   `code` that says so `writes` files into its project and `logs` first, and goes on (`goesOn`) until the folder holds
+//   `fake.finished`.
 import { once } from 'node:events'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import net from 'node:net'
@@ -72,6 +74,12 @@ async function connect() {
 /** The log categories of the game's own, as the plugin knows them: Print String's, LogTemp, and the project's. */
 const OWN = ['LogBlueprintUserMessages', 'LogTemp', ...option('WasdLogs')?.split(',') ?? []]
 
+/** What the section's `code` says of Python code or a console command, which it names by a part of its text. */
+function knownCode(section, message) {
+  const text = message.code ?? message.expression
+  return Object.entries(section.code ?? {}).find(([name]) => text.includes(name))?.[1] ?? {}
+}
+
 /**
  * The reply to Python code or a console command, which the section's `code` names by its text, with what it printed
  * (`output`) and logged (`logged`, pairs of a category and a line) as the plugin answers: the lines of the game's own
@@ -79,8 +87,7 @@ const OWN = ['LogBlueprintUserMessages', 'LogTemp', ...option('WasdLogs')?.split
  * 400 lines.
  */
 function codeReply(section, message, json) {
-  const text = message.code ?? message.expression
-  const { output = [], logged = [], ...known } = Object.entries(section.code ?? {}).find(([name]) => text.includes(name))?.[1] ?? {}
+  const { output = [], logged = [], goesOn: _goesOn, writes: _writes, logs: _logs, ...known } = knownCode(section, message)
   const own = logged.filter(([category]) => OWN.includes(category))
   if (own.length > 0) json({ type: 'logs', entries: own.map(([category, line]) => ({ level: 'stdout', message: `${category}: ${line}` })) })
   const lines = [...output, ...logged.filter(([category]) => !OWN.includes(category)).map(([, line]) => line)]
@@ -128,7 +135,15 @@ async function runEditor(section = {}) {
         if (reply.error !== undefined) return json({ type: 'result', id: message.id, ok: false, error: reply.error })
         return answer({ value: typeof reply.value === 'string' ? reply.value : JSON.stringify({ returnValue: reply.value ?? null }) })
       }
-      case 'eval': return answer(codeReply(section, message, json))
+      case 'eval': {
+        // A spec can change how the running editor answers.
+        const { code } = JSON.parse(readFileSync(join(folder, 'fake.json'), 'utf8')).editor ?? {}
+        const { goesOn, writes = {}, logs = [] } = knownCode({ code }, message)
+        for (const [path, text] of Object.entries(writes)) write(join(args[0], '..', path), text)
+        if (logs.length > 0) json({ type: 'logs', entries: logs })
+        while (goesOn === true && !existsSync(join(folder, 'fake.finished'))) await sleep(10)
+        return answer(codeReply({ code }, message, json))
+      }
     }
   })
 }

@@ -1229,9 +1229,9 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the outcome, or null if signed out or the grant changed during the request.',
       },
       {
-        signature: '@Remote async resetUsage(client: AccountClientMetadata): Promise<AccountUsageResetOutcome | null>',
-        description: 'WASD Engine: use one of the usage resets that a ready balance\'s allowance carries as `usageResets`, which sets the account\'s AI usage back to all of it; `wasdengine-allowance.ts` validates the reply.',
-        parameters: [{ name: 'client', description: 'identity of the requesting UI for this call.' }],
+        signature: '@Remote async resetUsage(reset: AccountUsageResetId, client: AccountClientMetadata): Promise<AccountUsageResetOutcome | null>',
+        description: 'WASD Engine: use a usage reset that a ready balance\'s allowance named as the `next` of its `usageResets`, which sets the account\'s AI usage back to all of it. Asking again for the same reset, as after a lost answer, never uses another one; `wasdengine-allowance.ts` validates the reply.',
+        parameters: [{ name: 'reset', description: 'the reset to use.' }, { name: 'client', description: 'identity of the requesting UI for this call.' }],
         returns: 'what became of the request, or null if signed out or the grant changed during it.',
       },
       {
@@ -7612,6 +7612,22 @@ export const EVENT_API: readonly EventApiEntry[] = [
     parameters: [{ name: 'next', description: 'the entries of the remaining listeners.' }],
   },
   {
+    name: 'game-mcp/check-make-human',
+    mode: 'serial',
+    signature: '\'game-mcp/check-make-human\'(signal: AbortSignal): Promise<true | undefined>',
+    summary: 'Ask whether the host\'s Blender worker can build a MakeHuman model, before a project gets the add-on for one.',
+    description: 'Ask whether the host\'s Blender worker can build a MakeHuman model, before a project gets the add-on for one.',
+    parameters: [{ name: 'signal', description: 'cancels the question, which waits while Blender is still being installed.' }],
+  },
+  {
+    name: 'game-mcp/check-unreal-human',
+    mode: 'serial',
+    signature: '\'game-mcp/check-unreal-human\'(projectDir: string, name: string, built: boolean, convert: boolean, signal: AbortSignal): Promise<void>',
+    summary: 'Ask whether an Unreal project can take a rigged GLB, before one is built for it.',
+    description: 'Ask whether an Unreal project can take a rigged GLB, before one is built for it. Nothing of the project changes.',
+    parameters: [{ name: 'projectDir', description: 'absolute Unreal project directory.' }, { name: 'name', description: 'asset name of the requested character.' }, { name: 'built', description: 'whether the GLB is there already, after an import that failed or was cut off; what that import left in the project is then no reason against it.' }, { name: 'convert', description: 'whether the user agreed to convert a project of an older Unreal Engine.' }, { name: 'signal', description: 'cancels the question.' }],
+  },
+  {
     name: 'game-mcp/make-human',
     mode: 'serial',
     signature: '\'game-mcp/make-human\'(path: string, engine: \'godot\' | \'unreal\', spec: HumanSpec, exec: ToolRunContext): Promise<MakeHumanResult | undefined>',
@@ -7654,10 +7670,10 @@ export const EVENT_API: readonly EventApiEntry[] = [
   {
     name: 'game-mcp/unreal-human',
     mode: 'serial',
-    signature: '\'game-mcp/unreal-human\'(projectDir: string, spec: HumanSpec, glb: string | undefined, signal: AbortSignal): Promise<UnrealHumanResult | undefined>',
+    signature: '\'game-mcp/unreal-human\'(projectDir: string, spec: HumanSpec, glb: string | undefined, convert: boolean, signal: AbortSignal): Promise<UnrealHumanResult | undefined>',
     summary: 'Create and assemble a MetaHuman or import a rigged GLB through the project\'s Unreal editor.',
-    description: 'Create and assemble a MetaHuman or import a rigged GLB through the project\'s Unreal editor.',
-    parameters: [{ name: 'projectDir', description: 'absolute Unreal project directory.' }, { name: 'spec', description: 'the requested character.' }, { name: 'glb', description: 'absolute path for import, absent for MetaHuman Creator.' }, { name: 'signal', description: 'cancels the editor operation.' }],
+    description: 'Create and assemble a MetaHuman or import a rigged GLB through the project\'s Unreal editor. An import that did not succeed and an assembly that was stopped leave nothing that stands in the way of the same call.',
+    parameters: [{ name: 'projectDir', description: 'absolute Unreal project directory.' }, { name: 'spec', description: 'the requested character.' }, { name: 'glb', description: 'absolute path for import, absent for MetaHuman Creator.' }, { name: 'convert', description: 'whether the user agreed to convert a project of an older Unreal Engine.' }, { name: 'signal', description: 'cancels the editor operation.' }],
   },
   {
     name: 'goal/activation-changed',
@@ -8277,11 +8293,15 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'AccountPromotion',
-    declaration: 'export interface AccountPromotion {\n    readonly id: string;\n    readonly icon: AccountPromotionIcon;\n    readonly title: string;\n    readonly message?: string;\n    readonly expiresOn?: string;\n}',
+    declaration: 'export interface AccountPromotion {\n    readonly id: AccountPromotionId;\n    readonly icon: AccountPromotionIcon;\n    readonly title: string;\n    readonly message?: string;\n    readonly expiresOn?: string;\n}',
   },
   {
     name: 'AccountPromotionIcon',
     declaration: 'export type AccountPromotionIcon = \'christmas\' | \'gift\' | \'party\' | \'heart\';',
+  },
+  {
+    name: 'AccountPromotionId',
+    declaration: 'export type AccountPromotionId = Branded<\'AccountPromotionId\'>;',
   },
   {
     name: 'AccountProOffer',
@@ -8308,12 +8328,16 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface AccountUpdate {\n    readonly type: \'snapshot\' | \'credentials-changed\';\n    readonly state: AccountView;\n}',
   },
   {
+    name: 'AccountUsageResetId',
+    declaration: 'export type AccountUsageResetId = Branded<\'AccountUsageResetId\'>;',
+  },
+  {
     name: 'AccountUsageResetOutcome',
-    declaration: 'export type AccountUsageResetOutcome = \'used\' | \'full\' | \'none\';',
+    declaration: 'export type AccountUsageResetOutcome = \'used\' | \'full\' | \'already\' | \'none\';',
   },
   {
     name: 'AccountUsageResets',
-    declaration: 'export interface AccountUsageResets {\n    readonly held: number;\n    readonly usable: boolean;\n    readonly expiresOn?: string;\n    readonly promotions?: readonly AccountPromotion[];\n}',
+    declaration: 'export interface AccountUsageResets {\n    readonly held: number;\n    readonly next: AccountUsageResetId;\n    readonly usable: boolean;\n    readonly expiresOn?: string;\n    readonly promotions?: readonly AccountPromotion[];\n}',
   },
   {
     name: 'AccountUserId',
@@ -11965,7 +11989,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'MakeHumanResult',
-    declaration: 'export interface MakeHumanResult {\n    readonly path: string;\n    readonly bones: number;\n    readonly expressions: number;\n    readonly triangles: number;\n    readonly bytes: number;\n    readonly credit?: string;\n}',
+    declaration: 'export interface MakeHumanResult {\n    readonly path: string;\n    readonly bones: number;\n    readonly expressions: number;\n    readonly triangles: number;\n    readonly bytes: number;\n    readonly credit?: string;\n    readonly note?: string;\n}',
   },
   {
     name: 'ManagementError',
@@ -15309,11 +15333,11 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ToolSetupItem',
-    declaration: 'export interface ToolSetupItem {\n    readonly id: ToolSetupId;\n    readonly state: ToolSetupState;\n    readonly receivedBytes: number;\n    readonly totalBytes?: number;\n    readonly message?: string;\n    readonly wrongFile?: true;\n    readonly calls: ToolSetupCalls;\n}',
+    declaration: 'export interface ToolSetupItem {\n    readonly id: ToolSetupId;\n    readonly state: ToolSetupState;\n    readonly receivedBytes: number;\n    readonly totalBytes?: number;\n    readonly message?: string;\n    readonly wrongFile?: true;\n    readonly calls: readonly ToolSetupCalls[];\n}',
   },
   {
     name: 'ToolSetupProvider',
-    declaration: 'export interface ToolSetupProvider {\n    readonly id: ToolSetupId;\n    readonly installation: SetupInstallation;\n    readonly calls: ToolSetupCalls;\n}',
+    declaration: 'export interface ToolSetupProvider {\n    readonly id: ToolSetupId;\n    readonly installation: SetupInstallation;\n    readonly calls: readonly ToolSetupCalls[] | (() => readonly ToolSetupCalls[]);\n}',
   },
   {
     name: 'ToolSetupState',
@@ -15561,7 +15585,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'UnrealHumanResult',
-    declaration: 'export type UnrealHumanResult = {\n    readonly ok: true;\n    readonly character: string;\n    readonly blueprint: string;\n    readonly note?: string;\n    readonly preset?: string;\n} | {\n    readonly ok: true;\n    readonly mesh: string;\n} | {\n    readonly ok: false;\n    readonly reason: string;\n    readonly fallback?: boolean;\n};',
+    declaration: 'export type UnrealHumanResult = {\n    readonly ok: true;\n    readonly character: string;\n    readonly blueprint: string;\n    readonly note?: string;\n    readonly preset?: string;\n} | {\n    readonly ok: true;\n    readonly mesh: string;\n} | {\n    readonly ok: false;\n    readonly reason: string;\n    readonly fallback?: boolean;\n    readonly unsaved?: boolean;\n};',
   },
   {
     name: 'UnreportedIssues',

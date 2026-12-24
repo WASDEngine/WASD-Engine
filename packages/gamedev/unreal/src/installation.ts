@@ -6,7 +6,7 @@
  */
 import { cp, mkdir, mkdtemp, readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { basename, dirname, join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { withFileLock, writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { isUnused, markUsed, MOVE_LOCK_WAIT_MS, nodeDownloadHost, removeOldDownloads } from '@deepseek-ai/dsh-game-mcp/kit'
@@ -37,9 +37,10 @@ export type UnrealStatus =
   | { readonly state: 'missing'; readonly needs: 'engine' | DeveloperTools['need'] }
   /**
    * The user must accept Epic's license, {@link EPIC_TERMS}, before WASD Engine uses its own build, and in this run of the
-   * Host before WASD Engine downloads one; `bytes` is the download's size once WASD Engine read the manifest.
+   * Host before WASD Engine downloads one; `bytes` is the download's size once WASD Engine read the manifest, and
+   * `installed` says that the build is there and lacks nothing, or only WASD Engine's plugin.
    */
-  | { readonly state: 'missing'; readonly needs: 'agreement'; readonly bytes?: number }
+  | { readonly state: 'missing'; readonly needs: 'agreement'; readonly bytes?: number; readonly installed?: true }
   /** Epic's launcher installs the engine, or WASD Engine compiles its plugin. */
   | { readonly state: 'installing'; readonly phase: 'external' | 'preparing' }
   /** WASD Engine downloads or unpacks its own build. */
@@ -280,12 +281,12 @@ export class UnrealInstallation {
     if (platform === undefined) return { state: 'unsupported' }
     const own = ownBuild === undefined || search.root !== '' ? undefined : await ownBuild.find(await this.sourceDigits())
     switch (own?.state) {
-      case 'installed': return await this.accepted() ? { state: 'ready', engine: own.engine, plugin: own.plugin } : { state: 'missing', needs: 'agreement' }
+      case 'installed': return await this.accepted() ? { state: 'ready', engine: own.engine, plugin: own.plugin } : { state: 'missing', needs: 'agreement', installed: true }
       case 'downloadable':
         // The build downloads only once the user accepted the license in this run; the plugin alone, for a build that is
         // there, once the user accepted it at all, as for an update of WASD Engine.
         if (own.pluginOnly === true ? await this.accepted() : this.pressed) return { state: 'downloadable' }
-        return { state: 'missing', needs: 'agreement', ...own.bytes === undefined ? {} : { bytes: own.bytes } }
+        return { state: 'missing', needs: 'agreement', ...own.bytes === undefined ? {} : { bytes: own.bytes }, ...own.pluginOnly === true ? { installed: true } : {} }
       case 'failed': return { state: 'failed', message: own.message }
       case 'unavailable':
       case undefined:
@@ -299,7 +300,7 @@ export class UnrealInstallation {
     const developerTools = await this.findCompilers(platform.developerTools, reuse)
     if (developerTools === undefined) return { state: 'missing', needs: platform.developerTools.need }
     const engine = { ...found.engine, platform: { ...platform, developerTools } }
-    const plugin = join(this.pluginFolder(engine, await this.options.source()), PLUGIN_FILE)
+    const plugin = join(await this.pluginFolder(engine), PLUGIN_FILE)
     return await exists(plugin, 'file') ? { state: 'ready', engine, plugin } : { state: 'uncompiled', engine }
   }
 
@@ -332,16 +333,16 @@ export class UnrealInstallation {
     })
   }
 
-  /** The 16 digits that name the plugin's source, as WASD Engine's own build names the plugin compiled from it. */
+  /** The 16 digits that name the plugin's C++ code, as WASD Engine's own build names the plugin compiled from it. */
   private async sourceDigits(): Promise<string> {
     const source = await this.options.source()
     if (this.digits?.[0] !== source) this.digits = [source, await pluginSourceDigits(source)]
     return this.digits[1]
   }
 
-  /** Where the plugin compiled for an engine goes: an update of either compiles it again. */
-  private pluginFolder(engine: UnrealEngine, source: string): string {
-    return join(this.options.dataRoot, 'plugin', `${engine.build}-${basename(dirname(source))}`)
+  /** Where the plugin compiled for an engine goes: a change of the engine or of the plugin's C++ code compiles it again. */
+  private async pluginFolder(engine: UnrealEngine): Promise<string> {
+    return join(this.options.dataRoot, 'plugin', `${engine.build}-${await this.sourceDigits()}`)
   }
 
   /**
@@ -439,7 +440,7 @@ export class UnrealInstallation {
       })
       if (result.timedOut) throw new Error(`Compiling WASD Engine's plugin for Unreal Engine took longer than ${Math.round(timeoutMs / 60_000)} minutes.`)
       if (result.exitCode !== 0) throw new Error(`WASD Engine's plugin for Unreal Engine ${engine.version} did not compile:\n${buildToolFailure(engine, result)}`)
-      const folder = this.pluginFolder(engine, source)
+      const folder = await this.pluginFolder(engine)
       await removeUnneeded(join(work, 'out', 'Intermediate'))
       await withFileLock(folder, async () => {
         // Another Host that compiled the same meanwhile may run it already.

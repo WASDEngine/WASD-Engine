@@ -2,18 +2,23 @@
 
 import random
 from collections.abc import Mapping
+from numbers import Integral, Real
 from pathlib import Path
 
 import numpy as np
 
 GROOMS = ("cascade", "crop", "curls", "plaits")
 CARDS = {"daisy": "elvs_daisy_hair", "sweep": "elvs_grump_hair", "braided_bun": "elvs_braid_bun"}
+# The MakeHuman cut that a preset wears where its own hair's license or detail has no place.
+SYSTEM = {"crop": "short01", "curls": "short01", "plaits": "bob02", "braided_bun": "ponytail01"}
 COLORS = {
     "black": (.105, .077, .071), "dark": (.18, .12, .095), "brown": (.33, .207, .143),
     "auburn": (.43, .202, .12), "red": (.64, .29, .14), "blonde": (.74, .57, .39),
     "gray": (.48, .46, .43), "white": (.85, .82, .75),
 }
-MAPS = {"hero": 8192, "game": 1024, "crowd": 512}
+MAPS = {"cinematic": 8192, "hero": 4096, "game": 1024, "crowd": 512}
+# Pores, nails and folds are drawn in texels of this map. A hero keeps every one of them at half the size.
+BAKE = 8192
 RIGS = ("game_engine", "game_engine_with_breast")
 ANCESTRY = ("african", "asian", "caucasian")
 BUILD = ("height", "weight", "muscle", "proportions", "cupsize", "firmness")
@@ -50,14 +55,15 @@ def choice(field, value, choices):
 
 
 def number(field, value, low=0, high=1):
-    if type(value) not in (int, float) or not low <= value <= high:
+    if not isinstance(value, Real) or isinstance(value, bool) or not low <= value <= high:
         raise ValueError(f"{field} must be a number in [{low}, {high}].")
-    return value
+    return float(value)
 
 
 def color(value):
-    if isinstance(value, (tuple, list)) and len(value) == 3:
-        return tuple(number("hair_color", v) for v in value)
+    """The sRGB color of a name, or of three numbers that an alpha may follow."""
+    if not isinstance(value, str) and hasattr(value, "__len__") and len(value) in (3, 4):
+        return tuple(number("hair_color", v) for v in tuple(value)[:3])
     return COLORS[choice("hair_color", value, COLORS)]
 
 
@@ -104,13 +110,16 @@ def recipe(assets, irises, gender="female", age=27, ethnicity="caucasian", *, qu
            face=None, seed=0, build=None, eyes="brown", hair=None, hair_color=None, skin=None,
            outfit=None, brows=None, lashes=None, scan=None, makeup=None, looks=1.0,
            rig="game_engine", anatomy="natural", detail=None, cc0=False):
-    choice("gender", gender, ("female", "male"))
-    male = gender == "male"
-    number("age", age, 12, 90)
-    number("looks", looks)
-    if makeup is None:
-        makeup = .08 if male else .27
-    number("makeup", makeup)
+    # MakeHuman's own scale runs from 0 for female to 1 for male.
+    if isinstance(gender, Real) and not isinstance(gender, bool):
+        share = number("gender", gender)
+    else:
+        share = float(choice("gender", gender, ("female", "male")) == "male")
+    male = share >= .5
+    gender = "male" if male else "female"
+    age = number("age", age, 12, 90)
+    looks = number("looks", looks)
+    makeup = number("makeup", (.08 if male else .27) if makeup is None else makeup)
     choice("eyes", eyes, irises)
     choice("rig", rig, RIGS)
     choice("anatomy", anatomy, ("natural", "legacy"))
@@ -122,8 +131,8 @@ def recipe(assets, irises, gender="female", age=27, ethnicity="caucasian", *, qu
             raise ValueError("Choose detail='low' or omit detail for a crowd.")
     if seed is None:
         seed = 0
-    if type(seed) is not int or not -(2**31) <= seed < 2**31:
-        raise ValueError("seed must be a signed 32-bit integer.")
+    if not isinstance(seed, Integral) or isinstance(seed, bool):
+        raise ValueError("seed must be an integer, such as 7 or zlib.crc32(name.encode()).")
     if type(cc0) is not bool:
         raise ValueError("cc0 must be True or False.")
     frame = {}
@@ -147,12 +156,15 @@ def recipe(assets, irises, gender="female", age=27, ethnicity="caucasian", *, qu
         if crowd or not adult or cc0:
             raise ValueError("scan requires an adult, hero or game quality, and cc0=False.")
     if hair is None:
-        if adult and not crowd and not cc0:
+        # Hair follows the largest share of the ancestry, as the skin does.
+        if group == "african":
+            hair = "afro01"
+        elif adult and not crowd and not cc0:
             hair = "crop" if male else "cascade"
         else:
             hair = "short02" if male else "long01"
     if hair_color is None:
-        hair_color = "gray" if age >= 62 else "dark" if male else "brown"
+        hair_color = "gray" if age >= 62 else "dark" if male or group == "african" else "brown"
     paths = {
         "skin": asset(assets, "skins", skin, "mhmat"),
         "eyes": asset(assets, "eyes", "low-poly" if crowd else "high-poly"),
@@ -180,7 +192,7 @@ def recipe(assets, irises, gender="female", age=27, ethnicity="caucasian", *, qu
     if face is None:
         face = "angular" if male else "oval"
     return dict(paths=paths, clothes=clothes, face=choice("face", face, FACES), adult=adult,
-                age=age, ancestry=ancestry, male=male, frame=frame, seed=seed, looks=looks, rig=rig,
+                age=age, ancestry=ancestry, male=male, gender=share, frame=frame, seed=int(seed), looks=looks, rig=rig,
                 eyes=eyes, groom_lashes=lashes is None, groom_brows=brows is None,
                 hair=hair, color=color(hair_color), quality=quality, scan=scan, makeup=makeup)
 
@@ -226,7 +238,7 @@ def body_mesh(services, spec):
     seed = spec["seed"]
     rng = random.Random(f"build/{seed}")
     macro = targets.get_default_macro_info_dict()
-    macro.update(gender=float(male), race=spec["ancestry"],
+    macro.update(gender=spec["gender"], race=spec["ancestry"],
                  age=(age - 1) / 48 if age < 25 else .5 + (age - 25) / 130)
     if spec["adult"]:
         macro.update(height=.53 + rng.uniform(-.065, .065), muscle=.57 + .06 * male + rng.uniform(-.08, .08),
@@ -307,6 +319,9 @@ def body_mesh(services, spec):
         fold = np.exp(-np.sum(((distance - (0, 0, .0018)) / (.012, .007, .0016)) ** 2, axis=1))
         xyz[:13380, 1] += (.00065 * fold - .00055 * lid) * strength
         _resting_lips(xyz)
+        # MPFB stood the body on the ground before the leg targets changed its height. Carry the
+        # helpers along, since the bones, clothes and proxy are fitted to them.
+        xyz[:, 2] -= xyz[:13380, 2].min()
         mesh.vertices.foreach_set("co", xyz.ravel())
         mesh.update()
     return body

@@ -15,5 +15,14 @@ description: "在搭载 Apple 芯片的 Mac 和 Windows x64 电脑上，即使�
 
 只使用内置插件的蓝图项目可以保留默认配置。若要继续为某个配置使用外部引擎，请按以下步骤操作。
 
-1. 在配置的 `cordis.patch.yml` 文件中找到 `unreal` 行的 `config`，将 `engineRoot` 设为包含 `Engine` 的文件夹的绝对路径，例如 Windows 上的 `C:\Program Files\Epic Games\UE_5.9` 或 Mac 上的 `/Users/Shared/Epic Games/UE_5.9`。
+1. 在 `$DSH_HOME/profiles/<profile>/cordis.patch.yml` 中加入下面的条目，将 `engineRoot` 设为包含 `Engine` 的文件夹的绝对路径。桌面应用的这个文件是 `~/.wasdengine/profiles/desktop/cordis.patch.yml`。patch 会替换该行的整个 `config`，所以请照样保留 `dataRoot`。缺少它时插件不会加载，Unreal 工具也会消失。
+
+   ```yaml
+   - id: unreal
+     config:
+       dataRoot: !!js dshHomePath('unreal')
+       engineRoot: '/Users/Shared/Epic Games/UE_5.9'
+   ```
+
+   Windows 路径也要用单引号括起来，例如 `'C:\Program Files\Epic Games\UE_5.9'`。在双引号中，YAML 会把反斜杠当作转义符。如果文件中已有 `unreal` 条目，只需在它的 `config` 中加入 `engineRoot`。
 2. 用该配置重启 WASD Engine。在**设置 → 通用 → 游戏引擎**中，确认 Unreal 卡片显示已安装的版本号，且没有自有构建版本标记。

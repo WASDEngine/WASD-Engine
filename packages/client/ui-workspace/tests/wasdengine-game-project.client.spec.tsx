@@ -333,6 +333,20 @@ describe('Create game project dialog', () => {
   })
 })
 
+/**
+ * A method of the Remote double that refuses a call as the Remote client does: the client counts the arguments, and an
+ * optional parameter of the Host's method counts too.
+ * @param parameters - how many parameters the Host's method has.
+ * @param answer - answers a call that the client lets through.
+ * @returns the method.
+ */
+function remoteMethod<Arguments extends readonly unknown[], Answer>(parameters: number, answer: (...values: Arguments) => Promise<Answer>) {
+  return vi.fn(async (...values: Arguments): Promise<Answer> => {
+    if (values.length !== parameters) throw new Error(`expected ${String(parameters)} argument(s), got ${String(values.length)}`)
+    return await answer(...values)
+  })
+}
+
 describe('game project registration', () => {
   interface BenchOptions {
     readonly gameProject?: boolean
@@ -358,9 +372,9 @@ describe('game project registration', () => {
       const form = createSnapshotStore({ status: 'ready' as const, writable: true, value: { step: 'done', workflow: 'agent' } })
       ctx.provide('configForms', { get: () => form })
     }
-    const defaults = vi.fn(() => options.answer
+    const defaults = remoteMethod(0, () => options.answer
       ?? Promise.resolve({ ok: true as const, value: { directory: DOCUMENTS, required: options.required ?? true } }))
-    const create = vi.fn(async (request: { name: string; directory: string }) => ({
+    const create = remoteMethod(1, async (request: { name: string; directory: string }) => ({
       ok: true as const,
       value: {
         workspace: { ...project, path: `${request.directory}/${request.name}` }, git: true,
@@ -368,12 +382,20 @@ describe('game project registration', () => {
       },
     }))
     const bundles = options.bundle === undefined ? [] : [{ name: WORKTREE_BUNDLE, enabled: options.bundle.enabled }]
-    const listBundles = vi.fn(async () => ({ ok: true as const, value: bundles }))
-    const setBundleEnabled = vi.fn(async () => ({ ok: true as const, value: { application: 'applied' as const } }))
-    new TestRemote(ctx, {
-      ...options.gameProject === false ? {} : { gameProject: { defaults, create } },
-      pluginManager: { listBundles, setBundleEnabled },
+    const listBundles = remoteMethod(1, async ({ names }: { readonly names?: readonly string[] }) =>
+      ({ ok: true as const, value: bundles.filter(bundle => names?.includes(bundle.name) ?? true) }))
+    const setBundleEnabled = remoteMethod(2, async (_name: string, _enabled: boolean) =>
+      ({ ok: true as const, value: { application: 'applied' as const } }))
+    const gameProject = { defaults, create }
+    const remote = Object.assign(new TestRemote(ctx, { pluginManager: { listBundles, setBundleEnabled } }), { gameProject })
+    // The plugin whose Remote the composition serves; disposing it takes the Remote away.
+    const served = ctx.plugin({
+      name: 'game projects',
+      apply: (inner: Context) => {
+        if (options.gameProject !== false) inner.provide('remote.gameProject', remote.gameProject as never)
+      },
     })
+    await served.await()
     const adopt = vi.fn(async (input: { path: string }) => ({ ...project, path: input.path }))
     const startSession = vi.fn()
     const shortcuts = createWorkspaceShortcutControls()
@@ -391,7 +413,7 @@ describe('game project registration', () => {
       const injected: object = registration.inject()
       return injected as GameProjectDialogInjected
     }
-    return { ctx, slots, controls, shortcuts, defaults, create, listBundles, setBundleEnabled, adopt, startSession, add, face }
+    return { ctx, slots, served, controls, shortcuts, defaults, create, listBundles, setBundleEnabled, adopt, startSession, add, face }
   }
 
   /** Render the registered dialog over its own hooks, as the overlay does. */
@@ -418,6 +440,14 @@ describe('game project registration', () => {
     expect(slots.entries('shell.overlay')).toEqual([])
   })
 
+  it('withdraws the dialog once the composition no longer serves game projects', async () => {
+    const { controls, served, slots } = await bench()
+    expect(slots.entries('shell.overlay')).toHaveLength(1)
+    await served.dispose()
+    expect(slots.entries('shell.overlay')).toEqual([])
+    expect(controls.request()).toBe(false)
+  })
+
   it('opens on request once the Host serves game projects, and asks again after a reconnection', async () => {
     const { ctx, controls, defaults, listBundles, face } = await bench({ required: false, bundle: { enabled: false } })
     expect(face().hooks.gameProjects.getSnapshot()).toMatchObject({ host: { status: 'on', directory: DOCUMENTS, required: false }, requested: false })
@@ -432,7 +462,7 @@ describe('game project registration', () => {
 
   it('reads the worktree offer at startup when first use waits for a game project', async () => {
     const { face, listBundles } = await bench({ bundle: { enabled: true } })
-    expect(listBundles).toHaveBeenCalledTimes(1)
+    expect(listBundles.mock.calls).toEqual([[{ names: [WORKTREE_BUNDLE] }]])
     expect(face().hooks.gameProjects.getSnapshot().worktrees).toBe('on')
   })
 

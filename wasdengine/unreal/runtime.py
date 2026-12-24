@@ -862,8 +862,10 @@ def command_install(args: argparse.Namespace) -> None:
     """
     manifest = parse_manifest(read_json(args.manifest), args.manifest)
     *parts, plugin = check_files(manifest, args.target, os.path.dirname(os.path.abspath(args.manifest)))
-    os.makedirs(args.root, exist_ok=True)
-    staging = tempfile.mkdtemp(prefix=f".{args.target}.install-", dir=args.root)
+    # Below a source checkout, files of the build have longer paths than Windows opens without its prefix.
+    root = windows.long_path(args.root)
+    os.makedirs(root, exist_ok=True)
+    staging = tempfile.mkdtemp(prefix=f".{args.target}.install-", dir=root)
     try:
         count = sum(unpack_part(path, staging) for path in parts)
         if count != manifest["artifacts"][args.target]["files"]:
@@ -882,12 +884,11 @@ def command_install(args: argparse.Namespace) -> None:
             windows.check_stage(staging)
             windows.check_plugin(plugin_root)
         os.chmod(staging, 0o755)
-        target = os.path.join(args.root, args.target)
-        replace_directory(staging, target)
+        replace_directory(staging, os.path.join(root, args.target))
     except BaseException:
         shutil.rmtree(staging, ignore_errors=True)
         raise
-    print(target)
+    print(os.path.join(args.root, args.target))
 
 
 def command_verify(args: argparse.Namespace) -> None:

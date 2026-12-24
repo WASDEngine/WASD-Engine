@@ -37,6 +37,12 @@ export interface FakeBuild {
 
 /** The replies to Python code and console commands, by a part of their text, with what each printed and logged. */
 export type FakeCode = Readonly<Record<string, {
+  /** The files that an editor writes as it begins, by their paths in the project, such as `Content/Rock.uasset`. */
+  readonly writes?: Readonly<Record<string, string>>
+  /** What an editor logs as it begins. */
+  readonly logs?: readonly FakeLogEntry[]
+  /** Whether an editor goes on with the code until {@link FakeUnreal.finishCode}. */
+  readonly goesOn?: boolean
   readonly value?: unknown
   readonly output?: readonly string[]
   readonly logged?: readonly (readonly [category: string, line: string])[]
@@ -121,6 +127,8 @@ export interface FakeUnreal {
   readonly endEditors: () => Promise<void>
   /** Let the editors that wait with it say hello. */
   readonly sayHello: () => Promise<void>
+  /** Let the editors finish the code that they go on with. */
+  readonly finishCode: () => Promise<void>
 }
 
 async function writeProgram(path: string, folder: string): Promise<void> {
@@ -222,6 +230,7 @@ export async function installFakeUnreal(folder: string, config: FakeUnrealConfig
     programs: async () => (await records()).flatMap(({ program }) => program === undefined ? [] : [program]),
     endEditors: async () => { await writeFile(join(folder, 'fake.end'), '') },
     sayHello: async () => { await writeFile(join(folder, 'fake.hello'), '') },
+    finishCode: async () => { await writeFile(join(folder, 'fake.finished'), '') },
   }
 }
 

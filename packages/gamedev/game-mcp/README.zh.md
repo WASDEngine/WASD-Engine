@@ -113,7 +113,7 @@ MCP 只发送一次指令，即在对 `initialize` 或 `server/discover` 的回�
 
 窗口的项目视图通过 `gameMcp.projectState` 询问游戏项目的文件夹里是否已有游戏，以便在还没有游戏时在项目磁贴上提供「开始开发」，有了游戏后提供「开始游戏」和「继续开发」（[`@deepseek-ai/dsh-client-ui-game-mcp`](../ui-game-mcp/README.zh.md)）。文件夹中的条目若全部是隐藏条目（名称以句点开头，例如新项目自带的 Git 仓库），或是 Windows 的 `Thumbs.db` 与 `desktop.ini`，则尚无游戏，为 `empty`；任何其他条目都使其成为 `started`；已不存在、不是文件夹或无法读取的文件夹为 `unreadable`。除文件夹的 `state` 外，结果还有 `engine`，即用户为这款游戏选中的游戏引擎的 id，例如 `unreal`；只有 serial 事件 `game-mcp/project-engine` 的某个监听器给出引擎时才有它，[游戏引擎的选择](../game-engines/README.zh.md#the-engine-of-a-new-game)就是这样的监听器。该调用只接受绝对路径，其他路径以 `gateway/bad-request` 拒绝；LiveShare 只为所有者保留它。
 
-会话和外部智能体共用[游戏扩展](../game-addons/README.zh.md)中的 `game_create_human` 定义。两个本地串行事件共用 `HumanSpec`。`game-mcp/unreal-human` 请求 Creator 组装角色或导入 GLB。`game-mcp/make-human` 请求 Blender 导出。缺少提供方时，相应请求没有返回值。
+会话和外部智能体共用[游戏扩展](../game-addons/README.zh.md)中的 `game_create_human` 定义。两个本地串行事件共用 `HumanSpec`。`game-mcp/unreal-human` 请求 Creator 组装角色或导入 GLB，并传递用户是否同意转换旧版本 Unreal Engine 的项目；请求取消后，要等编辑器处理完该项目才会结束。`game-mcp/make-human` 请求 Blender 导出。导出之前，`game-mcp/check-unreal-human` 询问 Unreal 项目能否接收该角色，不能时以原因拒绝；`game-mcp/check-make-human` 询问 Blender 能否生成角色，Blender 仍在安装时会等待安装完成。缺少提供方时，相应请求没有返回值。
 
 <a id="games-in-the-wasd-engine-window"></a>
 ### WASD Engine 窗口中的游戏

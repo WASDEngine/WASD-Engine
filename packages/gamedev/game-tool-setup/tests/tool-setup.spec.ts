@@ -12,7 +12,7 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import ToolSetup, { type Config, type ToolSetupView } from '../src/index.ts'
 import { fakeInstallation, settle } from './fixtures.ts'
 
-const calls = { prefix: 'mcp__wasd_blender__' }
+const calls = [{ prefix: 'mcp__wasd_blender__' }]
 const FAILED = { state: 'failed', message: 'The connection broke.', receivedBytes: 4 } as const
 
 async function start(config: Partial<Config> = {}) {
@@ -187,8 +187,8 @@ describe('a failed tool', () => {
     const { service, follow } = await start({ background: true, retryInitialMs: 20, retryMaxMs: 20 })
     const godot = fakeInstallation()
     const unreal = fakeInstallation(FAILED)
-    service.provide({ id: 'godot', installation: godot, calls: { prefix: 'godot_' } })
-    service.provide({ id: 'unreal', installation: unreal, calls: { prefix: 'unreal_' } })
+    service.provide({ id: 'godot', installation: godot, calls: [{ prefix: 'godot_' }] })
+    service.provide({ id: 'unreal', installation: unreal, calls: [{ prefix: 'unreal_' }] })
     const window = follow()
     for (let attempt = 1; attempt < 4; attempt += 1) {
       await vi.waitFor(() => { expect(godot.install).toHaveBeenCalledTimes(attempt) })

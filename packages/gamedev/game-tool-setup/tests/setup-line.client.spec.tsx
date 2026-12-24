@@ -16,7 +16,7 @@ import type { ToolSetupItem } from '../src/types.ts'
 afterEach(() => { cleanup() })
 
 const IDLE: SetupSnapshot = { phase: 'idle', items: [], percent: undefined, secondsLeft: undefined }
-const MAKEHUMAN: ToolSetupItem = { id: 'makehuman', state: 'failed', message: 'Cannot reach the archive.', receivedBytes: 0, calls: { prefix: 'm_' } }
+const MAKEHUMAN: ToolSetupItem = { id: 'makehuman', state: 'failed', message: 'Cannot reach the archive.', receivedBytes: 0, calls: [{ prefix: 'm_' }] }
 
 function mount(setup: Partial<SetupSnapshot>, lasting = false) {
   const store = createSnapshotStore<SetupSnapshot>({ ...IDLE, ...setup })

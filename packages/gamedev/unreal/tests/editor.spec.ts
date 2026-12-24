@@ -2,6 +2,7 @@ import { once } from 'node:events'
 import { readFile, rm, symlink, utimes } from 'node:fs/promises'
 import { createConnection } from 'node:net'
 import { dirname, join } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { CommandHost } from '../src/command.ts'
 import { MAX_PENDING } from '../src/connection.ts'
@@ -42,7 +43,7 @@ async function studio(config: FakeUnrealConfig, { meanwhile, graceMs, ...options
     prepare: async (project, signal) => {
       prepared.push(project.name)
       await meanwhile?.(project, signal)
-      const start = { ready: { engine: unreal.engine, plugin: '/data/WasdEngine.uplugin' }, project, engineArgs: [] }
+      const start = { ready: { engine: unreal.engine, plugin: '/data/WasdEngine.uplugin' }, project, engineArgs: [], longestMs: 60_000 }
       return { argv: (port, token) => editorArgv(start, port, token), env: unrealEnv(unreal.engine, 'run') }
     },
     ...options,
@@ -625,6 +626,57 @@ describe('the editors', () => {
     expect(editor.over).toBe(false)
     await editors.use(other, going, keep)
     expect(editor.over).toBe(true)
+  })
+
+  it.each([
+    ['go on with the changes of other calls once work that a stopped call left is done', 1, {}],
+    ['start again after such work when something else changed meanwhile', 2, { 'Content/Maps/Level.umap': 'undone' }],
+  ])('%s, and make no call wait for it without a word', async (_what, starts, meanwhile) => {
+    const { editors, project, records, prepared, finishCode } = await studio({ editor: { code: { import: { goesOn: true } } } })
+    const file = await project('Race')
+    await writeFiles(dirname(file), { [LEVEL]: 'level' })
+    await editors.use(file, going, keep)
+    const caller = new AbortController()
+    const call = editors.use(file, caller.signal, async (editor, leave) => {
+      try {
+        return await editor.python('import', caller.signal)
+      } catch (error) {
+        leave({ work: 'importing Ari', folder: 'Content/People/Ari' })
+        throw error
+      }
+    })
+    await until(async () => (await records()).some(({ request }) => request?.type === 'eval'))
+    const operation = vi.fn(keep)
+    const race = await readProject(file)
+    const told = {
+      code: 'UNREAL_EDITOR',
+      message: 'The Unreal editor of Race is still importing Ari for a call that was stopped, and holds changes of other calls that are not saved. '
+        + 'Try again once it is done. An agent can end it with unreal_stop and editor: true, which loses them.',
+    }
+    const refused = (): Promise<void>[] => [editors.use(file, going, operation), editors.endOutdated(race, going)]
+      .map(wait => expect(wait).rejects.toMatchObject(told))
+    const waited = refused()
+    expect(await soon(Promise.race(waited), 50)).toBe('waits')
+    // The editor saves a file of the work just as the editors look at what the call leaves. The disk may have another
+    // letter case for a folder on the way.
+    const { editorFiles: look } = await vi.importActual<typeof import('../src/project.ts')>('../src/project.ts')
+    vi.mocked(editorFiles).mockImplementationOnce(async (...args) => {
+      await delay(5)
+      await writeFiles(dirname(file), { 'Content/people/Ari/Skin.uasset': 'skin' })
+      return await look(...args)
+    })
+    const { mock } = vi.mocked(editorFiles)
+    const earlier = mock.calls.length
+    caller.abort(new Error('never mind'))
+    await expect(call).rejects.toThrow('never mind')
+    await Promise.all([...waited, ...refused()])
+    // The editors have seen what the call left, so what changes from now on is another program's or the work's.
+    await until(() => mock.settledResults.slice(earlier).every(({ type }) => type === 'fulfilled'))
+    await writeFiles(dirname(file), { 'Content/people/Ari/Ari.uasset': 'mesh', ...meanwhile })
+    await finishCode()
+    await vi.waitFor(async () => { await editors.use(file, going, keep) }, { timeout: 5000 })
+    expect(prepared).toHaveLength(starts)
+    expect(operation).not.toHaveBeenCalled()
   })
 
   it('start again when an asset went while they still finished what a cancelled call began', async () => {

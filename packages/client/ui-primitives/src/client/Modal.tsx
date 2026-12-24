@@ -29,8 +29,8 @@ type ModalProps = ModalBaseProps & (
 /**
  * Render a centered, body-portaled modal over a blurred page mask.
  * @param props.open - whether the dialog is showing.
- * @param props.onClose - application close command, Escape, or mask click; while a menu is open inside the
- * dialog, Escape belongs to that menu first.
+ * @param props.onClose - application close command, Escape, or mask click, except the second click of a double click,
+ * whose first one may have opened the dialog; while a menu is open inside the dialog, Escape belongs to that menu first.
  * @param props.title - dialog heading (aria-label in every mode).
  * @param props.tone - warning adds an amber title icon and compact title-to-body spacing; ignored for headless dialogs.
  * @param props.closeLabel - localized accessible close-button label.
@@ -58,7 +58,8 @@ export function Modal({
 
   return createPortal((
     <div className={css.root} role="presentation" onKeyDownCapture={onKeyDownCapture}>
-      <div className={css.mask} style={backdropBlur ? undefined : { backdropFilter: 'none' }} aria-hidden="true" onClick={onClose} />
+      <div className={css.mask} style={backdropBlur ? undefined : { backdropFilter: 'none' }} aria-hidden="true"
+        onClick={(event) => { if (event.detail <= 1) onClose() }} />
       <div
         ref={dialog}
         tabIndex={-1}

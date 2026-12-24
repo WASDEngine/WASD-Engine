@@ -102,6 +102,15 @@
   color: var(--dsw-alias-label-tertiary);
 }
 
+/* The server that the line begins with: a long name is cut off here, which leaves room for the state after it. */
+.lead {
+  display: inline-block;
+  max-width: 60%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+}
+
 .card {
   display: flex;
   flex-direction: column;

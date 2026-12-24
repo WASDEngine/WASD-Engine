@@ -8,14 +8,18 @@
 import { Tag, type TagTone } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { AccountGameServer, AccountGameServers } from '@deepseek-ai/dsh-deepseek-account/types'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
+import { assertNever } from '@deepseek-ai/dsh-util-values'
 import type { WasdengineGameServersKey } from './locales/wasdengine-game-servers.ts'
 import { pageLanguage } from './wasdengine-allowance.tsx'
 import css from './wasdengine-game-servers.module.css'
 
 type Translate = PropsLocale<'settings.account'>['t']
 
-/** The state that the account service gives a server that no game uses. */
+/** The state that the account service gives a server that is ready for a game and that none uses. */
 const UNUSED = 'unused'
+
+/** The state that the account service gives a server whose invoice is not paid; no game runs on it until it is. */
+const SUSPENDED = 'suspended'
 
 /** The plans' names, the same in every language. */
 const PLAN_NAMES = {
@@ -33,7 +37,7 @@ const STATES: Readonly<Record<string, readonly [WasdengineGameServersKey, TagTon
   sleeping: ['gameServerStateSleeping', 'neutral'],
   stopped: ['gameServerStateStopped', 'neutral'],
   stopped_bandwidth: ['gameServerStateBandwidth', 'warning'],
-  suspended: ['gameServerStateSuspended', 'warning'],
+  [SUSPENDED]: ['gameServerStateSuspended', 'warning'],
   crashed: ['gameServerStateCrashed', 'danger'],
 }
 
@@ -56,6 +60,25 @@ export function serversPageUrl(usageUrl: string): string {
 }
 
 /**
+ * Whether a server is unused: ready for a game that asks for one of its size. A server that no game uses is not while
+ * the service gives it another state, such as `suspended` when it is not paid for.
+ * @param server - the server, or those alike.
+ * @returns whether it is.
+ */
+export function serverUnused(server: AccountGameServer): boolean {
+  return server.state === UNUSED
+}
+
+/**
+ * Whether a server is suspended: its invoice is not paid.
+ * @param server - the server, or those alike.
+ * @returns whether it is.
+ */
+export function serverSuspended(server: AccountGameServer): boolean {
+  return server.state === SUSPENDED
+}
+
+/**
  * What a server is called: its own name, or its size while no game uses it.
  * @param server - the server, or the unused ones alike.
  * @param t - the account copy.
@@ -66,6 +89,24 @@ export function serverTitle(server: AccountGameServer, t: Translate): string {
   return server.count === 1
     ? t('gameServerOfSize', { size: server.size })
     : t('gameServersOfSize', { size: server.size, count: serverCount(server.count) })
+}
+
+/**
+ * Name each entry of a report for React, so that an entry keeps its name when others come, go, or move: by the server's
+ * name, size, and cover, and by its place among those that share all three.
+ * @param servers - the reported servers, or the first of them.
+ * @returns the entries with their keys, in the same order.
+ */
+export function keyedServers(
+  servers: readonly AccountGameServer[],
+): readonly { readonly key: string; readonly server: AccountGameServer }[] {
+  const counts = new Map<string, number>()
+  return servers.map((server) => {
+    const alike = JSON.stringify([server.name, server.size, server.covered])
+    const place = counts.get(alike) ?? 0
+    counts.set(alike, place + 1)
+    return { key: `${alike}${place}`, server }
+  })
 }
 
 /**
@@ -81,6 +122,7 @@ export function serverCovered(server: AccountGameServer, plan: AccountGameServer
     case 'granted': return t('gameServerFree')
     case 'paid': return t('gameServerPaid')
     case undefined: return undefined
+    default: return assertNever(server.covered, 'AccountGameServer.covered')
   }
 }
 
@@ -129,7 +171,7 @@ export function WasdengineGameServers({ gameServers, usageUrl, t }: {
       </div>
       <span className={css.note}>{t('gameServersAbout')}</span>
       <ul className={css.servers}>
-        {servers.map((server, index) => <li key={index} className={css.server}>
+        {keyedServers(servers).map(({ key, server }) => <li key={key} className={css.server}>
           <span className={css.copy}>
             <span className={css.name}>{serverTitle(server, t)}</span>
             <span className={css.note}>{serverDetail(server, plan, t)}</span>

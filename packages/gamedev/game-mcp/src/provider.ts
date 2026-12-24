@@ -4,7 +4,7 @@
  * `game-mcp/tool-result` event, which reports each finished call of those tools; the `game-mcp/project-created`
  * event, which reports each game project that `create_game_project` created; the `game-mcp/activity` waterfall, which
  * collects the work of the game tools that stopping the Host would interrupt; and the `game-mcp/project-engine` question,
- * which engine the user picked for a game project. The two human creation requests let a single tool use the loaded
+ * which engine the user picked for a game project. The three human creation requests let a single tool use the loaded
  * engine and Blender plugins in a Session or through MCP.
  * @module @deepseek-ai/dsh-game-mcp/src/provider
  */
@@ -309,16 +309,28 @@ export interface MakeHumanResult {
   readonly bytes: number
   /** Attribution for assets that require it. */
   readonly credit?: string
+  /** What the build changed beside the file, for the caller to pass on. */
+  readonly note?: string
 }
 
-/** Editor asset paths on success. Failures can rule out a safe retry with another creator by setting fallback to false. */
+/**
+ * Editor asset paths on success. Failures can rule out a safe retry with another creator by setting fallback to false.
+ * With unsaved, only unsaved changes in the editor were in the way, which the agent can save.
+ */
 export type UnrealHumanResult =
   | { readonly ok: true; readonly character: string; readonly blueprint: string; readonly note?: string; readonly preset?: string }
   | { readonly ok: true; readonly mesh: string }
-  | { readonly ok: false; readonly reason: string; readonly fallback?: boolean }
+  | { readonly ok: false; readonly reason: string; readonly fallback?: boolean; readonly unsaved?: boolean }
 
 declare module '@deepseek-ai/cordis' {
   interface Events {
+    /**
+     * Ask whether the host's Blender worker can build a MakeHuman model, before a project gets the add-on for one.
+     * @mode serial
+     * @param signal - cancels the question, which waits while Blender is still being installed.
+     * @returns true once it can, absent without a Blender provider; rejects when Blender could not be installed.
+     */
+    'game-mcp/check-make-human'(signal: AbortSignal): Promise<true | undefined>
     /**
      * Build a rigged MakeHuman model through the host's Blender worker.
      * @mode serial
@@ -330,15 +342,31 @@ declare module '@deepseek-ai/cordis' {
      */
     'game-mcp/make-human'(path: string, engine: 'godot' | 'unreal', spec: HumanSpec, exec: ToolRunContext): Promise<MakeHumanResult | undefined>
     /**
-     * Create and assemble a MetaHuman or import a rigged GLB through the project's Unreal editor.
+     * Ask whether an Unreal project can take a rigged GLB, before one is built for it. Nothing of the project changes.
+     * @mode serial
+     * @param projectDir - absolute Unreal project directory.
+     * @param name - asset name of the requested character.
+     * @param built - whether the GLB is there already, after an import that failed or was cut off; what that import left in
+     *   the project is then no reason against it.
+     * @param convert - whether the user agreed to convert a project of an older Unreal Engine.
+     * @param signal - cancels the question.
+     * @returns once it can, also without an Unreal provider; rejects with the reason, such as a conversion that the user
+     *   has not agreed to.
+     */
+    'game-mcp/check-unreal-human'(projectDir: string, name: string, built: boolean, convert: boolean, signal: AbortSignal): Promise<void>
+    /**
+     * Create and assemble a MetaHuman or import a rigged GLB through the project's Unreal editor. An import that did not
+     * succeed and an assembly that was stopped leave nothing that stands in the way of the same call.
      * @mode serial
      * @param projectDir - absolute Unreal project directory.
      * @param spec - the requested character.
      * @param glb - absolute path for import, absent for MetaHuman Creator.
+     * @param convert - whether the user agreed to convert a project of an older Unreal Engine.
      * @param signal - cancels the editor operation.
-     * @returns the created assets or reason, absent without an Unreal provider.
+     * @returns the created assets or reason, absent without an Unreal provider. After a cancellation it settles only once
+     *   the editor is done with the project, and an import that the editor finished by then resolves.
      */
-    'game-mcp/unreal-human'(projectDir: string, spec: HumanSpec, glb: string | undefined, signal: AbortSignal): Promise<UnrealHumanResult | undefined>
+    'game-mcp/unreal-human'(projectDir: string, spec: HumanSpec, glb: string | undefined, convert: boolean, signal: AbortSignal): Promise<UnrealHumanResult | undefined>
     /**
      * Collect the work of the game tools that stopping the Host would interrupt, as the Desktop app's automatic
      * update restart reads it through `ctx.gameMcp.activity()` before it restarts the app: each listener puts its own

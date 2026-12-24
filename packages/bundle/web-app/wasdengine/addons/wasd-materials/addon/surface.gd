@@ -351,11 +351,11 @@ static func eye_middles(mesh: Mesh, surface := 0) -> Vector4:
 
 
 ## Hair from its picture, whose see-through parts are its strands' ends: solid where the picture is, soft at its
-## edges, and broken up into strands where the mesh says that the hair thins out, in the alpha of its vertices'
-## color, as the mpfb guide's humans say it along their hairline. `tint` colors the picture. Options: `strands`
-## (float, 220): how many strands lie side by side across the picture; `across` (bool): the strands run across the
-## picture instead of down it; `straight` (float, 1): how straight the hair is, 0 for curls, across which no band of
-## light runs.
+## edges in Forward+ and cut out along them in the other renderers, and broken up into strands where the mesh says
+## that the hair thins out, in the alpha of its vertices' color, as the mpfb guide's humans say it along their
+## hairline. `tint` colors the picture. Options: `strands` (float, 220): how many strands lie side by side across the
+## picture; `across` (bool): the strands run across the picture instead of down it; `straight` (float, 1): how
+## straight the hair is, 0 for curls, which stand off the scalp and across which no band of light runs.
 static func hair(picture: Texture2D, tint := Color.WHITE, options := {}) -> ShaderMaterial:
 	var material := ShaderMaterial.new()
 	material.shader = HAIR_SHADER
@@ -547,7 +547,9 @@ static func human(root: Node) -> Dictionary:
 			if kind == "eyes":
 				# A mesh that holds both eyes has an inner corner for each.
 				var cornea := eye(material.albedo_texture, 1.0, eye_middles(mesh.mesh, surface))
-				if by.contains(".eyes_"):
+				if by.contains(".eyes_") and by.contains("_shaded"):
+					# The picture holds the lids' shade and the inner corners. WASD Engine 1.3.0 and earlier named their
+					# eyes ".eyes_" too, and left both to this shader.
 					cornea.set_shader_parameter(&"fitted_cornea", true)
 					cornea.set_shader_parameter(&"lid_shade", 0.47)
 				mesh.set_surface_override_material(surface, cornea)

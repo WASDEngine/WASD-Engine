@@ -12,7 +12,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ok } from '@deepseek-ai/dsh-remote-mock'
 import { createClientTest, webApp } from '@deepseek-ai/dsh-client-test-runtime/src/assembly/index.ts'
 import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
-import type { AccountDetails, AccountView } from '@deepseek-ai/dsh-deepseek-account/types'
+import type { AccountDetails, AccountPromotionId, AccountView } from '@deepseek-ai/dsh-deepseek-account/types'
 import type { AccountSnapshot } from '../src/client/AccountSection.tsx'
 import {
   AFTER_RUN_READ_MS, FOCUS_READ_INTERVAL_MS, USAGE_ROW_ID, USAGE_ROW_ORDER, wasdengineSidebarUsage, wasdengineUsageReads,
@@ -59,7 +59,7 @@ function follow() {
     subscribe: () => () => {},
   }
   const refresh = vi.fn(() => Promise.resolve())
-  const closedPromotions: HostObservable<readonly string[]> = { getSnapshot: () => [], subscribe: () => () => {} }
+  const closedPromotions: HostObservable<readonly AccountPromotionId[]> = { getSnapshot: () => [], subscribe: () => () => {} }
   const face: WasdengineUsageRowInjected = { hooks: { account, closedPromotions }, askUsageReset: vi.fn() }
   const withdraw = wasdengineSidebarUsage(ctx as never, face)
   const reads = [...wasdengineUsageReads(ctx as never, refresh)]

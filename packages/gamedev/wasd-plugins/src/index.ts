@@ -939,15 +939,17 @@ export default class WasdPlugins extends TypertRemoteService {
   }
 
   /**
-   * The Godot project a credited call worked on.
+   * The Godot project a credited call worked on. The call may have succeeded without reading the project it named, so a
+   * path on another computer is opened only when it lies in `base`, which the Session has open.
    * @param requested - the project the call named, absolute or relative to `base`.
    * @param base - the calling Session's working directory; absent for a connected agent's call without a Session.
    * @param signal - cancellation.
-   * @returns the absolute folder holding `project.godot`, or undefined when the call named none and `base` is absent,
-   * or the project cannot be found.
+   * @returns the absolute folder holding `project.godot`, or undefined when the call named none and `base` is absent, it
+   * named one on another computer outside `base`, or the project cannot be found.
    */
   private async projectOf(requested: string | undefined, base: string | undefined, signal: AbortSignal): Promise<string | undefined> {
-    const from = requested !== undefined && isAbsolute(requested) ? requested : base
+    const local = requested !== undefined && isAbsolute(requested) && networkPathError(requested, 'folder') === undefined
+    const from = local ? requested : base
     if (from === undefined) return undefined
     try {
       return (await resolveGodotProject(from, requested, signal)).dir

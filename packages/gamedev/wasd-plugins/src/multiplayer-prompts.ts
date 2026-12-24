@@ -5,11 +5,12 @@
  * server of the account's covers it while one is left when the user confirms, which only the site decides then: one that
  * WASD Engine gave it or the one its plan includes, which are free, or an unused one it pays for already, so that
  * nothing more is charged. For a free server, a change to a size that none is left for is a new purchase at that size's
- * price, and a deletion leaves the bill as it is.
+ * price, and a deletion leaves the bill as it is, unless the site's page says otherwise. A suspended server, which
+ * nothing pays for now, is named as suspended, never by a price.
  * @module @deepseek-ai/dsh-wasd-plugins/src/multiplayer-prompts
  */
 
-import type { ServerCover } from './multiplayer-parts.ts'
+import { assertNever, type ServerCover } from './multiplayer-parts.ts'
 
 /** One prompt in WASD Engine's languages; `en` is the audit text. */
 export interface LocalizedPrompt {
@@ -37,16 +38,24 @@ export interface PromptSize {
   readonly price: string | undefined
   /** Whether the server is free at this size: one of the account's free servers covers it, or one is left for it. */
   readonly free: boolean
+  /** Whether the server is suspended at this size, since nothing pays for it now. */
+  readonly suspended?: boolean
 }
 
 /**
- * A size with its monthly price, or that it is free, as each language names it, such as `Small ($5 a month)` or
- * `Small (free)`; a size without a price is its name alone.
+ * A size with its monthly price, or that it is free or suspended, as each language names it, such as
+ * `Small ($5 a month)`, `Small (free)`, or `Small (suspended)`; a size without a price is its name alone.
  * @param size - the size.
  * @returns the label in each language.
  */
 export function sizeLabels(size: PromptSize): Readonly<Record<PromptLocale, string>> {
   const { name, price } = size
+  if (size.suspended === true) {
+    return {
+      en: `${name} (suspended)`, zh: `${name}（已暂停）`, ja: `${name}（一時停止中）`, es: `${name} (suspendido)`,
+      fr: `${name} (suspendu)`, de: `${name} (ausgesetzt)`, ru: `${name} (приостановлен)`, pt: `${name} (suspenso)`,
+    }
+  }
   if (size.free) {
     return { en: `${name} (free)`, zh: `${name}（免费）`, ja: `${name}（無料）`, es: `${name} (gratis)`, fr: `${name} (gratuit)`, de: `${name} (kostenlos)`, ru: `${name} (бесплатно)`, pt: `${name} (grátis)` }
   }
@@ -146,7 +155,8 @@ function beforeCjk(label: string): string {
  * when the user confirms, and one of which the account pays for an unused server is not charged again; a free server
  * moved to a size that none is left for is a new purchase at that size's price.
  * @param server - the server's name.
- * @param from - the current size, free when one of the account's free servers covers the server.
+ * @param from - the current size, free when one of the account's free servers covers the server, and suspended when
+ * nothing does.
  * @param to - the new size with its price, free when one of the account's free servers is left for it.
  * @param site - the site's host.
  * @param cover - the server of the account's that is left for the new size, if any.
@@ -222,15 +232,17 @@ export function resizePrompt(
 
 /**
  * What a deletion asks for: a paid server's deletion, the deletion of a server one of the account's free servers
- * covers, or, for a server still awaiting the user's confirmation of its purchase, cancelling that purchase.
+ * covers, that of a suspended one, which nothing pays for, or, for a server still awaiting the user's confirmation of
+ * its purchase, cancelling that purchase.
  */
-export type DeletedServer = 'paid' | 'free' | 'purchase'
+export type DeletedServer = 'paid' | 'free' | 'suspended' | 'purchase'
 
 /**
  * The prompt before a deletion. A paid server's monthly price comes off the bill unless another of the account's
  * servers keeps the unit it paid for, such as a suspended one that starts again in its place, which the site's
- * confirmation page then names; a free server's deletion changes no bill; and a purchase still awaiting confirmation
- * never ran or charged anything, so cancelling it costs nothing.
+ * confirmation page then names; the deletion of a free or a suspended server changes no bill, unless the server is on an
+ * unpaid invoice, which that page then says; and a purchase still awaiting confirmation never ran or charged anything,
+ * so cancelling it costs nothing.
  * @param server - the server's name.
  * @param deleted - what the deletion asks for.
  * @param site - the site's host.
@@ -250,14 +262,24 @@ export function deletePrompt(server: string, deleted: DeletedServer, site: strin
       pt: `Cancelar a compra do servidor ${quoted}? Ele nunca funcionou nem foi cobrado, então cancelar não custa nada. Depois, o WASD Engine abre uma página em ${site} onde você confirma.`,
     }
     case 'free': return {
-      en: `Delete the free server ${quoted}? It stops for every player and its world is deleted 7 days later; your bill does not change, and the free server can cover another one. WASD Engine then opens a page on ${site} where you confirm.`,
-      zh: `要删除免费服务器 ${quoted} 吗？它会对所有玩家停止，7 天后其世界数据会被删除；你的账单不会变化，这个免费名额可以留给另一台服务器。随后 WASD Engine 会打开 ${site} 上的页面，由你确认。`,
-      ja: `無料サーバー ${quoted} を削除しますか？すべてのプレイヤーに対して停止し、7 日後にワールドが削除されます。請求は変わらず、この無料サーバーの枠は別のサーバーに使えます。このあと WASD Engine が ${site} のページを開き、そこで確認します。`,
-      es: `¿Eliminar el servidor gratuito ${quoted}? Se detiene para todos los jugadores y su mundo se elimina 7 días después; tu factura no cambia y el servidor gratuito puede cubrir otro. Después, WASD Engine abre una página en ${site} donde confirmas.`,
-      fr: `Supprimer le serveur gratuit ${quoted} ? Il s’arrête pour tous les joueurs et son monde est supprimé 7 jours plus tard ; votre facture ne change pas, et le serveur gratuit peut en couvrir un autre. WASD Engine ouvre ensuite une page sur ${site} où vous confirmez.`,
-      de: `Den kostenlosen Server ${quoted} löschen? Er stoppt für alle Spieler, und seine Welt wird 7 Tage später gelöscht; deine Rechnung ändert sich nicht, und der kostenlose Server kann einen anderen abdecken. WASD Engine öffnet danach eine Seite auf ${site}, auf der du bestätigst.`,
-      ru: `Удалить бесплатный сервер ${quoted}? Он остановится для всех игроков, а его мир будет удалён через 7 дней; счёт не изменится, и бесплатный сервер сможет покрыть другой. Затем WASD Engine откроет страницу на ${site}, где вы подтвердите.`,
-      pt: `Excluir o servidor gratuito ${quoted}? Ele para para todos os jogadores e o mundo dele é excluído 7 dias depois; sua fatura não muda, e o servidor gratuito pode cobrir outro. Depois, o WASD Engine abre uma página em ${site} onde você confirma.`,
+      en: `Delete the free server ${quoted}? It stops for every player and its world is deleted 7 days later. Your bill does not change, unless the confirmation page says it does, and the free server can cover another one. WASD Engine then opens a page on ${site} where you confirm.`,
+      zh: `要删除免费服务器 ${quoted} 吗？它会对所有玩家停止，7 天后其世界数据会被删除。你的账单不会变化，除非确认页面另有说明；这个免费名额可以留给另一台服务器。随后 WASD Engine 会打开 ${site} 上的页面，由你确认。`,
+      ja: `無料サーバー ${quoted} を削除しますか？すべてのプレイヤーに対して停止し、7 日後にワールドが削除されます。確認ページに別の記載がない限り請求は変わらず、この無料サーバーの枠は別のサーバーに使えます。このあと WASD Engine が ${site} のページを開き、そこで確認します。`,
+      es: `¿Eliminar el servidor gratuito ${quoted}? Se detiene para todos los jugadores y su mundo se elimina 7 días después. Tu factura no cambia, salvo que la página de confirmación diga lo contrario, y el servidor gratuito puede cubrir otro. Después, WASD Engine abre una página en ${site} donde confirmas.`,
+      fr: `Supprimer le serveur gratuit ${quoted} ? Il s’arrête pour tous les joueurs et son monde est supprimé 7 jours plus tard. Votre facture ne change pas, sauf indication contraire sur la page de confirmation, et le serveur gratuit peut en couvrir un autre. WASD Engine ouvre ensuite une page sur ${site} où vous confirmez.`,
+      de: `Den kostenlosen Server ${quoted} löschen? Er stoppt für alle Spieler, und seine Welt wird 7 Tage später gelöscht. Deine Rechnung ändert sich nicht, außer die Bestätigungsseite sagt etwas anderes, und der kostenlose Server kann einen anderen abdecken. WASD Engine öffnet danach eine Seite auf ${site}, auf der du bestätigst.`,
+      ru: `Удалить бесплатный сервер ${quoted}? Он остановится для всех игроков, а его мир будет удалён через 7 дней. Счёт не изменится, если только на странице подтверждения не указано иное, и бесплатный сервер сможет покрыть другой. Затем WASD Engine откроет страницу на ${site}, где вы подтвердите.`,
+      pt: `Excluir o servidor gratuito ${quoted}? Ele para para todos os jogadores e o mundo dele é excluído 7 dias depois. Sua fatura não muda, a menos que a página de confirmação diga o contrário, e o servidor gratuito pode cobrir outro. Depois, o WASD Engine abre uma página em ${site} onde você confirma.`,
+    }
+    case 'suspended': return {
+      en: `Delete the suspended server ${quoted}? Its world is deleted 7 days later. You pay nothing for it now, so your bill does not change, unless the confirmation page says it does. WASD Engine then opens a page on ${site} where you confirm.`,
+      zh: `要删除已暂停的服务器 ${quoted} 吗？7 天后其世界数据会被删除。你目前没有为它付费，因此账单不会变化，除非确认页面另有说明。随后 WASD Engine 会打开 ${site} 上的页面，由你确认。`,
+      ja: `一時停止中のサーバー ${quoted} を削除しますか？7 日後にワールドが削除されます。現在このサーバーに料金は発生していないため、確認ページに別の記載がない限り、請求は変わりません。このあと WASD Engine が ${site} のページを開き、そこで確認します。`,
+      es: `¿Eliminar el servidor suspendido ${quoted}? Su mundo se elimina 7 días después. Ahora no pagas nada por él, así que tu factura no cambia, salvo que la página de confirmación diga lo contrario. Después, WASD Engine abre una página en ${site} donde confirmas.`,
+      fr: `Supprimer le serveur suspendu ${quoted} ? Son monde est supprimé 7 jours plus tard. Vous ne payez rien pour ce serveur actuellement : votre facture ne change donc pas, sauf indication contraire sur la page de confirmation. WASD Engine ouvre ensuite une page sur ${site} où vous confirmez.`,
+      de: `Den ausgesetzten Server ${quoted} löschen? Seine Welt wird 7 Tage später gelöscht. Du zahlst zurzeit nichts für ihn, daher ändert sich deine Rechnung nicht, außer die Bestätigungsseite sagt etwas anderes. WASD Engine öffnet danach eine Seite auf ${site}, auf der du bestätigst.`,
+      ru: `Удалить приостановленный сервер ${quoted}? Его мир будет удалён через 7 дней. Сейчас вы за него не платите, поэтому счёт не изменится, если только на странице подтверждения не указано иное. Затем WASD Engine откроет страницу на ${site}, где вы подтвердите.`,
+      pt: `Excluir o servidor suspenso ${quoted}? O mundo dele é excluído 7 dias depois. Você não paga nada por ele no momento, então sua fatura não muda, a menos que a página de confirmação diga o contrário. Depois, o WASD Engine abre uma página em ${site} onde você confirma.`,
     }
     case 'paid': return {
       en: `Delete the server ${quoted}? It stops for every player and its world is deleted 7 days later. Its monthly price comes off your bill, unless the confirmation page says another of your servers keeps it. WASD Engine then opens a page on ${site} where you confirm.`,
@@ -269,7 +291,7 @@ export function deletePrompt(server: string, deleted: DeletedServer, site: strin
       ru: `Удалить сервер ${quoted}? Он остановится для всех игроков, а его мир будет удалён через 7 дней. Его ежемесячная плата уйдёт из счёта, если только страница подтверждения не укажет, что её берёт на себя другой ваш сервер. Затем WASD Engine откроет страницу на ${site}, где вы подтвердите.`,
       pt: `Excluir o servidor ${quoted}? Ele para para todos os jogadores e o mundo dele é excluído 7 dias depois. O preço mensal dele sai da sua fatura, a menos que a página de confirmação diga que outro dos seus servidores fica com ele. Depois, o WASD Engine abre uma página em ${site} onde você confirma.`,
     }
-    default: return deleted satisfies never
+    default: return assertNever(deleted)
   }
 }
 

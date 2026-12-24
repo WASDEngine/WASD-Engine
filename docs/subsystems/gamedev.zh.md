@@ -1600,6 +1600,48 @@ Collect the work of the game tools that stopping the Host would interrupt, as th
 
 Source: [`packages/gamedev/game-mcp/src/provider.ts`](../../packages/gamedev/game-mcp/src/provider.ts)
 
+<a id="game-mcpcheck-make-human--serial"></a>
+
+#### `game-mcp/check-make-human` — serial
+
+Ask whether the host's Blender worker can build a MakeHuman model, before a project gets the add-on for one.
+
+```ts cordis-catalog
+/**
+ * Ask whether the host's Blender worker can build a MakeHuman model, before a project gets the add-on for one.
+ * @mode serial
+ * @param signal - cancels the question, which waits while Blender is still being installed.
+ * @returns true once it can, absent without a Blender provider; rejects when Blender could not be installed.
+ */
+'game-mcp/check-make-human'(signal: AbortSignal): Promise<true | undefined>
+```
+
+Source: [`packages/gamedev/game-mcp/src/provider.ts`](../../packages/gamedev/game-mcp/src/provider.ts)
+
+<a id="game-mcpcheck-unreal-human--serial"></a>
+
+#### `game-mcp/check-unreal-human` — serial
+
+Ask whether an Unreal project can take a rigged GLB, before one is built for it. Nothing of the project changes.
+
+```ts cordis-catalog
+/**
+ * Ask whether an Unreal project can take a rigged GLB, before one is built for it. Nothing of the project changes.
+ * @mode serial
+ * @param projectDir - absolute Unreal project directory.
+ * @param name - asset name of the requested character.
+ * @param built - whether the GLB is there already, after an import that failed or was cut off; what that import left in
+ *   the project is then no reason against it.
+ * @param convert - whether the user agreed to convert a project of an older Unreal Engine.
+ * @param signal - cancels the question.
+ * @returns once it can, also without an Unreal provider; rejects with the reason, such as a conversion that the user
+ *   has not agreed to.
+ */
+'game-mcp/check-unreal-human'(projectDir: string, name: string, built: boolean, convert: boolean, signal: AbortSignal): Promise<void>
+```
+
+Source: [`packages/gamedev/game-mcp/src/provider.ts`](../../packages/gamedev/game-mcp/src/provider.ts)
+
 <a id="game-mcpmake-human--serial"></a>
 
 #### `game-mcp/make-human` — serial
@@ -1703,19 +1745,22 @@ Source: [`packages/gamedev/game-mcp/src/provider.ts`](../../packages/gamedev/gam
 
 #### `game-mcp/unreal-human` — serial
 
-Create and assemble a MetaHuman or import a rigged GLB through the project's Unreal editor.
+Create and assemble a MetaHuman or import a rigged GLB through the project's Unreal editor. An import that did not succeed and an assembly that was stopped leave nothing that stands in the way of the same call.
 
 ```ts cordis-catalog
 /**
- * Create and assemble a MetaHuman or import a rigged GLB through the project's Unreal editor.
+ * Create and assemble a MetaHuman or import a rigged GLB through the project's Unreal editor. An import that did not
+ * succeed and an assembly that was stopped leave nothing that stands in the way of the same call.
  * @mode serial
  * @param projectDir - absolute Unreal project directory.
  * @param spec - the requested character.
  * @param glb - absolute path for import, absent for MetaHuman Creator.
+ * @param convert - whether the user agreed to convert a project of an older Unreal Engine.
  * @param signal - cancels the editor operation.
- * @returns the created assets or reason, absent without an Unreal provider.
+ * @returns the created assets or reason, absent without an Unreal provider. After a cancellation it settles only once
+ *   the editor is done with the project, and an import that the editor finished by then resolves.
  */
-'game-mcp/unreal-human'(projectDir: string, spec: HumanSpec, glb: string | undefined, signal: AbortSignal): Promise<UnrealHumanResult | undefined>
+'game-mcp/unreal-human'(projectDir: string, spec: HumanSpec, glb: string | undefined, convert: boolean, signal: AbortSignal): Promise<UnrealHumanResult | undefined>
 ```
 
 Source: [`packages/gamedev/game-mcp/src/provider.ts`](../../packages/gamedev/game-mcp/src/provider.ts)

@@ -14,6 +14,7 @@ import { ok } from '@deepseek-ai/dsh-remote-mock'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import { createClientTest, webApp } from '@deepseek-ai/dsh-client-test-runtime/src/assembly/index.ts'
 import type { GlobalStandardProps, HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
+import { gameServers as reportedServers, projectGameServers } from '@deepseek-ai/dsh-deepseek-account/src/wasdengine-game-servers.ts'
 import type { AccountDetails, AccountGameServer, AccountGameServers, AccountView } from '@deepseek-ai/dsh-deepseek-account/types'
 import type { AccountSnapshot } from '../src/client/AccountSection.tsx'
 import { de, en, es, fr, ja, pt, ru, zh } from '../src/client/locales.ts'
@@ -41,6 +42,19 @@ const included: AccountGameServer = { size: 'Small', covered: 'included', state:
 const lantern: AccountGameServer = {
   size: 'Medium', covered: 'paid', state: 'running', count: 1, name: 'Lantern Keep server', game: 'Lantern Keep',
 }
+
+/** Entries of the `game_servers` that the account service answers with. */
+const keep = {
+  size: 'small', size_name: 'Small', covered: 'included', state: 'running', count: 1, name: 'Lantern Keep server', game: 'Lantern Keep',
+}
+const unpaid = { size: 'medium', size_name: 'Medium', covered: null, state: 'suspended', count: 1, name: null, game: null }
+const waiting = { size: 'small', size_name: 'Small', covered: 'paid', state: 'awaiting_confirmation', count: 1, name: null, game: null }
+const tide = { ...keep, name: 'Tide Runner server', game: 'Tide Runner' }
+/** A server that a game uses and whose invoice is not paid. */
+const offline = { ...unpaid, name: keep.name, game: keep.game }
+
+/** @param answer - the service's `game_servers`. @returns the servers as the Host reports them to the client. */
+const reported = (answer: unknown): AccountGameServers | undefined => projectGameServers(reportedServers.parse(answer)!)
 
 /** @param servers - the servers. @param unused - how many no game uses. @param total - how many there are. @returns a Pro account's. */
 const pro = (servers: readonly AccountGameServer[], unused = 1, total = servers.length): AccountGameServers =>
@@ -109,7 +123,7 @@ describe('WASD Engine game servers row at the sidebar foot', () => {
   it('names every unused server, and, while a game uses each, the servers or the one server\'s state', () => {
     const bought: AccountGameServer = { size: 'Large', covered: 'granted', state: 'unused', count: 2 }
     mount(ready(pro([included, bought, lantern], 3, 4)))
-    expect(screen.getByRole('link', { name: 'Game servers: 3 unused · Small server · 2 Large servers' })).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Game servers: 3 unused · Small · 2 × Large' })).toBeTruthy()
     cleanup()
     mount(ready(pro([lantern], 0)))
     const alone = screen.getByRole('link', { name: 'Game servers: 1 · Lantern Keep server · Running' })
@@ -119,6 +133,95 @@ describe('WASD Engine game servers row at the sidebar foot', () => {
     vi.useRealTimers()
     mount(ready(pro([lantern, { ...lantern, name: 'Europe' }], 0)))
     expect(screen.getByRole('link', { name: 'Game servers: 2 · Lantern Keep server · Europe' })).toBeTruthy()
+  })
+
+  it('shows one that is not paid for by its state, where no long name cuts it off, beside the server that a game uses', () => {
+    mount(ready(reported({ plan: 'pro', total: 2, unused: 0, servers: [unpaid, keep] })))
+    const link = screen.getByRole('link', { name: 'Game servers: 2 · Medium (Suspended) · Lantern Keep server' })
+    expect(link.getAttribute('aria-description')).toBe(branded.en.gameServersAbout)
+    const card = hover(link)
+    expect(card.lines).toEqual(['Game servers', branded.en.gameServersAbout])
+    expect(card.servers).toEqual([['Medium server', 'Suspended'], ['Lantern Keep server', 'Running · Small · Included with Pro']])
+  })
+
+  it('shows a server that a game uses and that is not paid for by its state too, before every other one', () => {
+    mount(ready(reported({ plan: 'pro', total: 2, unused: 0, servers: [tide, offline] })))
+    const link = screen.getByRole('link', { name: 'Game servers: 2 · Lantern Keep server (Suspended) · Tide Runner server' })
+    expect(hover(link).servers)
+      .toEqual([['Tide Runner server', 'Running · Small · Included with Pro'], ['Lantern Keep server', 'Suspended · Medium']])
+    cleanup()
+    vi.useRealTimers()
+    mount(ready(reported({ plan: 'pro', total: 3, unused: 0, servers: [{ ...unpaid, size: 'large', size_name: 'Large' }, tide, offline] })))
+    expect(screen.getByRole('link', {
+      name: 'Game servers: 3 · Lantern Keep server (Suspended) · Large (Suspended) · Tide Runner server',
+    })).toBeTruthy()
+    cleanup()
+    // Its resumption waits for the user: the service names the server under both states.
+    const resumes = { ...offline, covered: 'paid', state: 'awaiting_confirmation' }
+    mount(ready(reported({ plan: 'pro', total: 3, unused: 0, servers: [resumes, tide, offline] })))
+    expect(screen.getByRole('link', { name: 'Game servers: 3 · Lantern Keep server (Suspended) · Tide Runner server' })).toBeTruthy()
+    cleanup()
+    mount(ready(reported({ plan: 'free', total: 1, unused: 0, servers: [offline] })))
+    expect(screen.getByRole('link', { name: 'Game servers: 1 · Lantern Keep server · Suspended' })).toBeTruthy()
+  })
+
+  it('sets the name that the line begins with apart from the state after it, for which a long name makes room', () => {
+    const lead = (container: HTMLElement): (string | null)[] =>
+      [`.${css.summary}`, `.${css.lead}`].map(selector => container.querySelector(selector)?.textContent ?? null)
+    expect(lead(mount(ready(pro([lantern], 0))))).toEqual(['Lantern Keep server · Running', 'Lantern Keep server'])
+    cleanup()
+    expect(lead(mount(ready(reported({ plan: 'pro', total: 2, unused: 0, servers: [unpaid, keep] })))))
+      .toEqual(['Medium (Suspended) · Lantern Keep server', null])
+    cleanup()
+    expect(lead(mount(ready(reported({ plan: 'pro', total: 2, unused: 0, servers: [keep, tide] })))))
+      .toEqual(['Lantern Keep server · Tide Runner server', null])
+  })
+
+  it('never counts a server that is not paid for among the ones ready for a game', () => {
+    const unused = { ...keep, state: 'unused', name: null, game: null }
+    mount(ready(reported({ plan: 'pro', total: 2, unused: 1, servers: [unused, unpaid] })))
+    const link = screen.getByRole('link', { name: 'Game servers: 1 unused · Small · Included with Pro' })
+    expect(hover(link).servers).toEqual([['Small server', 'Unused · Included with Pro'], ['Medium server', 'Suspended']])
+    cleanup()
+    vi.useRealTimers()
+    mount(ready(reported({ plan: 'free', total: 2, unused: 0, servers: [{ ...unpaid, count: 2 }] })))
+    expect(screen.getByRole('link', { name: 'Game servers: 2 · 2 × Medium · Suspended' })).toBeTruthy()
+  })
+
+  it('names each server once while a change waits for the user, and says what the server it frees or takes waits for', () => {
+    // A Small server moves off the plan's Medium one onto the paid Small one once the user confirms the new Medium server.
+    // The paid one comes last: its state's words would leave the names no room.
+    const siege = { ...keep, size: 'medium', size_name: 'Medium', state: 'awaiting_confirmation', name: 'Harbor Siege server', game: 'Harbor Siege' }
+    mount(ready(reported({ plan: 'max', total: 3, unused: 0, servers: [waiting, keep, siege] })))
+    const link = screen.getByRole('link', {
+      name: 'Game servers: 3 · Lantern Keep server · Harbor Siege server · Small (Waiting for your confirmation)',
+    })
+    expect(hover(link).servers).toEqual([
+      ['Small server', 'Waiting for your confirmation · Billed monthly'],
+      ['Lantern Keep server', 'Running · Small · Included with Max'],
+      ['Harbor Siege server', 'Waiting for your confirmation · Medium · Included with Max'],
+    ])
+    cleanup()
+    vi.useRealTimers()
+    // Its own change of size: the service names the server at both sizes.
+    mount(ready(reported({ plan: 'pro', total: 2, unused: 0, servers: [{ ...waiting, name: keep.name, game: keep.game }, keep] })))
+    expect(screen.getByRole('link', { name: 'Game servers: 2 · Lantern Keep server' })).toBeTruthy()
+  })
+
+  it.each(Object.keys(branded))('says the state of a server that is not paid for in the words of %s', (id) => {
+    const language = id as keyof typeof branded
+    const state = branded[language].gameServerStateSuspended
+    const about = ['zh', 'ja'].includes(id) ? `（${state}）` : ` (${state})`
+    const container = mount(ready(reported({ plan: 'pro', total: 3, unused: 0, servers: [unpaid, tide, offline] })), { language })
+    expect(container.querySelector(`.${css.summary}`)?.textContent)
+      .toBe(`Lantern Keep server${about} · Medium${about} · Tide Runner server`)
+    expect(container.querySelector(`.${css.lead}`)?.textContent).toBe('Lantern Keep server')
+  })
+
+  it.each(Object.keys(branded))('names unused servers by their sizes alone in %s, which leaves the narrowest sidebar room for them', (id) => {
+    const bought: AccountGameServer = { size: 'Medium', covered: 'paid', state: 'unused', count: 3 }
+    const container = mount(ready(pro([{ ...included, size: 'Large' }, bought], 4, 4)), { language: id as keyof typeof branded })
+    expect(container.querySelector(`.${css.summary}`)?.textContent).toBe('Large · 3 × Medium')
   })
 
   it('lists five servers in the card and counts the others', () => {
@@ -134,7 +237,7 @@ describe('WASD Engine game servers row at the sidebar foot', () => {
     expect(screen.getByRole('link', { name: 'Spielserver: 1 ungenutzt · Small · In Pro enthalten' })).toBeTruthy()
     cleanup()
     mount(ready(pro([{ ...included, covered: 'paid', count: 2 }], 2, 2)), { language: 'fr' })
-    expect(screen.getByRole('link', { name: 'Serveurs de jeu : 2 non utilisés · 2 serveurs Small · Facturé chaque mois' })).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Serveurs de jeu : 2 non utilisés · 2 × Small · Facturé chaque mois' })).toBeTruthy()
     cleanup()
     mount(ready(pro([included])), { language: 'zh' })
     expect(screen.getByRole('link', { name: '游戏服务器：1 台未使用 · Small · Pro 套餐已包含' })).toBeTruthy()

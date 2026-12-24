@@ -11,7 +11,7 @@ const WRONG_FILE = { state: 'failed', message: 'The file has 5 bytes instead of 
 /** A lane of tools by name, whose watchers wake it as the service's do. */
 function lane(installations: Readonly<Record<string, FakeInstallation>>) {
   const ended = new AbortController()
-  const tools = Object.values(installations).map(installation => new SetupTool('blender', { prefix: 'a_' }, installation))
+  const tools = Object.values(installations).map(installation => new SetupTool('blender', () => [{ prefix: 'a_' }], installation))
   const value = new SetupLane(() => tools, RETRIES, ended.signal)
   for (const tool of tools) tool.watch(() => { value.changed() })
   return { lane: value, tools, stop: () => { ended.abort(new Error('stopped')) } }
@@ -174,7 +174,7 @@ describe('a running lane', () => {
     const value = new SetupLane(() => tools, RETRIES, ended.signal)
     const add = (): FakeInstallation => {
       const installation = fakeInstallation()
-      const tool = new SetupTool('blender', { prefix: 'a_' }, installation)
+      const tool = new SetupTool('blender', () => [{ prefix: 'a_' }], installation)
       tool.watch(() => { value.changed() })
       tools.push(tool)
       value.changed()

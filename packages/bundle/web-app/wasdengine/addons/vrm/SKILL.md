@@ -37,7 +37,18 @@ assert bpy.ops.vrm.model_validate(armature_object_name=arm.name) == {'FINISHED'}
 result = bpy.ops.export_scene.vrm(filepath="/abs/path/hero.vrm", armature_object_name=arm.name)
 ```
 
-For an MPFB human, use its rig instead of `make_basic_armature`: `HumanService.add_builtin_rig(body, "game_engine")`, bake it (the guide of `mpfb`, `game_addons` action guide), then assign and export with `armature_object_name="Human.rig"` (tested: 52 human bones in the file). For VRM 0.x set `ext.spec_version = "0.0"`, run `assign_vrm0_humanoid_human_bones_automatically`, fill `ext.vrm0.meta.title` and `.author`, then export.
+For an MPFB human, use its rig instead of `make_basic_armature`. Install and enable `mpfb` too, make a body, and bake it:
+
+```python
+from bl_ext.wasd.mpfb.services import HumanService, TargetService
+from bl_ext.wasd.mpfb.services.exportservice import ExportService
+body = HumanService.create_human()
+arm = HumanService.add_builtin_rig(body, "game_engine")              # before baking, which removes what places the bones
+TargetService.bake_targets(body)
+ExportService.bake_modifiers_remove_helpers(body, bake_masks=True)
+```
+
+Then assign and export as above with `arm.name`, `Human.rig` (tested: 52 human bones in the file). For VRM 0.x set `ext.spec_version = "0.0"`, run `assign_vrm0_humanoid_human_bones_automatically`, fill `ext.vrm0.meta.title` and `.author`, then export.
 
 ## Import a .vrm and convert it for Godot
 

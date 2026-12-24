@@ -302,6 +302,12 @@ export interface GameStart extends UnrealStart {
   readonly startTimeoutMs: number
 }
 
+/** The windowless editor of a project. */
+export interface EditorStart extends UnrealStart {
+  /** The longest time that one of its calls or its start may take, in milliseconds; the editor may stand still for all of it. */
+  readonly longestMs: number
+}
+
 /** The options of both the game and the editor. */
 function sharedArgs(start: UnrealStart, port: number, token: string): string[] {
   return [
@@ -366,12 +372,12 @@ export function gameArgv(start: GameStart, port: number, token: string): string[
 
 /**
  * The command that starts a project's editor without a window.
- * @param start - the engine and the project.
+ * @param start - the engine, the project, and the editor's longest limit.
  * @param port - loopback port that WASD Engine's plugin connects to.
  * @param token - token that the plugin presents.
  * @returns the argv.
  */
-export function editorArgv(start: UnrealStart, port: number, token: string): string[] {
+export function editorArgv(start: EditorStart, port: number, token: string): string[] {
   return [
     program(start), start.project.file, '-nosound',
     // Keep the account portal disabled even for projects that already enable Creator.
@@ -383,6 +389,8 @@ export function editorArgv(start: UnrealStart, port: number, token: string): str
     // Without a window the editor's home screen has no use, but it asks www.google.com every 30 seconds whether the computer is online.
     '-ini:Engine:[ConsoleVariables]:HomeScreen.EnableHomeScreen=0',
     ...sharedArgs(start, port, token),
+    // Unreal would end an editor that stands still for 15 minutes; WASD Engine itself ends one that exceeds a limit.
+    `-HangTimeout=${Math.ceil(start.longestMs / 1000)}`,
   ]
 }
 

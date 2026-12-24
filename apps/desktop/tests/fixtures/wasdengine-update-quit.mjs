@@ -91,7 +91,8 @@ async function launchUpdate(quit, downloading) {
       },
       install: async () => { setTimeout(quit, 250); return { phase: 'installing', version: VERSION } },
     }),
-    fits: () => true, config: { checkMs: 5_000 }, locale: () => 'en', productName: 'WASD Engine', userData,
+    fits: () => true, downloaded: () => false, config: { checkMs: 5_000, downloadMs: 600_000 },
+    locale: () => 'en', productName: 'WASD Engine', userData,
     open: (view) => {
       const surface = openLaunchUpdateWindow(view)
       const window = BrowserWindow.getAllWindows().find(candidate => candidate.getTitle() === view.title)

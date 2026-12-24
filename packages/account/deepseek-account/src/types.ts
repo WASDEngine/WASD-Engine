@@ -116,6 +116,8 @@ export interface AccountAllowance {
 export interface AccountUsageResets {
   /** How many the account holds; at least 1. */
   readonly held: number
+  /** The reset used next, which a request to use one names, so that it uses that reset or none. */
+  readonly next: AccountUsageResetId
   /** Whether one would change anything now: false while all of the usage, or of the free credits, is left. */
   readonly usable: boolean
   /** The last day the reset used next works, as `YYYY-MM-DD`; absent when none of them expires. */
@@ -123,13 +125,16 @@ export interface AccountUsageResets {
   /** Why the account got resets that it still holds, newest first; absent when all came without a reason. */
   readonly promotions?: readonly AccountPromotion[]
 }
+/** WASD Engine: opaque identity of one usage reset, which the account service gives it. */
+export type AccountUsageResetId = Branded<'AccountUsageResetId'>
+/** WASD Engine: opaque identity of one reason for usage resets, for as long as the account service reports it. */
+export type AccountPromotionId = Branded<'AccountPromotionId'>
 /**
  * WASD Engine: what a usage reset was sent for, such as a holiday, in the words of the people who run the service,
  * which are the same in every language. They are plain text.
  */
 export interface AccountPromotion {
-  /** Identifies the reason for as long as the service reports it. */
-  readonly id: string
+  readonly id: AccountPromotionId
   /** The drawing that goes with the words. */
   readonly icon: AccountPromotionIcon
   /** The headline; never empty. */
@@ -217,13 +222,17 @@ export interface AccountGameServer {
    * suspended server and a purchase that waits for the user's confirmation.
    */
   readonly covered?: 'included' | 'granted' | 'paid'
-  /** `unused` while no game uses it, else the server's state as the service names it, such as `running`. */
+  /**
+   * `unused` while it is ready for a game and none uses it, else the state as the service names it: a used server's, such
+   * as `running`, or what keeps a game from a server that none uses, `suspended` while it is not paid for and
+   * `awaiting_confirmation` while it waits for the user to confirm a change.
+   */
   readonly state: string
-  /** How many servers the entry stands for; above 1 only for unused ones. */
+  /** How many servers the entry stands for; above 1 only for those that no game uses. */
   readonly count: number
-  /** The server's name; absent for an unused one. */
+  /** The server's name; absent while no game uses it. */
   readonly name?: string
-  /** The title of the server's game; absent for an unused one. */
+  /** The title of the server's game; absent while no game uses it. */
   readonly game?: string
 }
 /** WASD Engine: the account's dedicated game servers, whether a game uses them or not. */
@@ -232,7 +241,7 @@ export interface AccountGameServers {
   readonly plan: 'free' | 'pro' | 'max' | 'ultra'
   /** How many servers the account has. */
   readonly total: number
-  /** How many of them no game uses. */
+  /** How many of them are `unused`. */
   readonly unused: number
   /** The servers, the unused ones first; the service lists the first 20 entries. Never empty. */
   readonly servers: readonly AccountGameServer[]
@@ -249,9 +258,10 @@ export interface AccountAutoRechargeChange {
 }
 /**
  * WASD Engine: what became of a request to use a usage reset: `used`, and the usage is back to all of it; `full`, all of
- * it was left already, so the account keeps the reset; or `none`, the account holds no reset.
+ * it was left already, so the account keeps the reset; `already`, the reset was used before, so the request changed
+ * nothing; or `none`, the account holds no such reset any more, as after the reset's last day.
  */
-export type AccountUsageResetOutcome = 'used' | 'full' | 'none'
+export type AccountUsageResetOutcome = 'used' | 'full' | 'already' | 'none'
 /** Independent query outcomes allow profile and balance failures to render separately. */
 export interface AccountDetails {
   readonly profile: { readonly status: 'ready'; readonly value: AccountProfile } | { readonly status: 'failed' }

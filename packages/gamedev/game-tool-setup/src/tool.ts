@@ -13,12 +13,12 @@ export type SetupInstallation = Pick<Installation, 'view' | 'install' | 'watch'>
 export class SetupTool {
   /**
    * @param id - the tool.
-   * @param calls - the agents' calls that wait for it.
+   * @param calls - tells which of the agents' calls wait for it.
    * @param installation - its installation.
    */
   constructor(
     readonly id: ToolSetupId,
-    private readonly calls: ToolSetupCalls,
+    private readonly calls: () => readonly ToolSetupCalls[],
     private readonly installation: SetupInstallation,
   ) {}
 
@@ -59,7 +59,8 @@ export class SetupTool {
    */
   async item(signal: AbortSignal, expected: boolean): Promise<ToolSetupItem | undefined> {
     const view = await this.view(signal)
-    const { id, calls } = this
+    const { id } = this
+    const calls = this.calls()
     const sized = 'totalBytes' in view ? { totalBytes: view.totalBytes } : {}
     switch (view.state) {
       case 'unsupported': return undefined

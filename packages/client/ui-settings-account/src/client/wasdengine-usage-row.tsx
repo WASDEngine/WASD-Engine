@@ -15,7 +15,7 @@ import { IconRefreshOutlineMedium, IconSparkleMedium, Tooltip } from '@deepseek-
 import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 // Type-only: the sidebar's slot declarations, `sidebar.footer.action` among them.
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
-import type { AccountAllowance, AccountUsageResets } from '@deepseek-ai/dsh-deepseek-account/types'
+import type { AccountAllowance, AccountPromotionId, AccountUsageResets } from '@deepseek-ai/dsh-deepseek-account/types'
 import type { AccountSnapshot } from './AccountSection.tsx'
 import {
   allowancePercent, countedResets, refreshLabel, resetsExpiry, signedInAllowance, usageResetNote,
@@ -28,7 +28,7 @@ import css from './wasdengine-usage-row.module.css'
  * closed, and the usage reset's dialog.
  */
 export interface WasdengineUsageRowInjected {
-  hooks: { account: HostObservable<AccountSnapshot>; closedPromotions: HostObservable<readonly string[]> }
+  hooks: { account: HostObservable<AccountSnapshot>; closedPromotions: HostObservable<readonly AccountPromotionId[]> }
   /** Open the dialog that asks whether to use one of the account's usage resets. */
   askUsageReset: () => void
 }

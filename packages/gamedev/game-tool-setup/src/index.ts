@@ -54,8 +54,8 @@ export interface ToolSetupProvider {
   readonly id: ToolSetupId
   /** Its installation. */
   readonly installation: SetupInstallation
-  /** The calls of agents' tools that wait for it. */
-  readonly calls: ToolSetupCalls
+  /** The calls of agents' tools that wait for it: those that any of these describes; a function tells them for each view. */
+  readonly calls: readonly ToolSetupCalls[] | (() => readonly ToolSetupCalls[])
 }
 
 declare module '@deepseek-ai/cordis' {
@@ -143,7 +143,7 @@ export default class ToolSetup extends TypertRemoteService {
   provide(provider: ToolSetupProvider): () => void {
     const { id, installation, calls } = provider
     if (this.tools.has(id)) throw new Error(`Tool set-up plugin: ${id} already has a provider.`)
-    const tool = new SetupTool(id, calls, installation)
+    const tool = new SetupTool(id, typeof calls === 'function' ? calls : () => calls, installation)
     this.tools.set(id, tool)
     const lane = LANES.findIndex(ids => ids.includes(id))
     const changed = (): void => {

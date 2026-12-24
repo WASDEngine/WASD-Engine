@@ -813,6 +813,7 @@ async function main(): Promise<void> {
   const launchUpdate = new WasdengineLaunchUpdate({
     updates: () => updates,
     fits: version => automaticDownloads.fits(version),
+    downloaded: version => automaticDownloads.downloaded(version),
     config: resolveWasdengineLaunchUpdateConfig(process.env),
     locale: () => locale.id,
     productName: WASDENGINE_DESKTOP_BRAND.productName,

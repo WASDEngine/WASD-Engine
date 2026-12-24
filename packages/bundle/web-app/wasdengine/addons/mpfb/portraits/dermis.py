@@ -17,7 +17,9 @@ def _pores(rng):
         i, j = np.floor(u).astype("i"), np.floor(v).astype("i")
         a, b = u - i.astype("f"), v - j.astype("f")
         lo = grid[j, i % freq] * (1 - a) + grid[j, (i + 1) % freq] * a
-        hi = grid[(j + 1) % (freq // 4), i % freq] * (1 - a) + grid[(j + 1) % (freq // 4), (i + 1) % freq] * a
+        # The slant has moved the columns by the time the tile starts over.
+        j, i = (j + 1) % len(grid), i - (j + 1) // len(grid) * int(slant * freq)
+        hi = grid[j, i % freq] * (1 - a) + grid[j, (i + 1) % freq] * a
         return lo * (1 - b) + hi * b
 
     furrows = np.minimum(field(96, .5), field(80, -1))

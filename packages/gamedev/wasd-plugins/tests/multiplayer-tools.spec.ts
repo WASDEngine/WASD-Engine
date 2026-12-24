@@ -88,6 +88,19 @@ function appSurface(answer: ApprovalAnswer = 'approved', opened = true) {
   return { surface, asked, links }
 }
 
+/** A Session's surface whose user approves only after `meanwhile` happened, such as a request in another window. */
+function slowSurface(meanwhile: () => void) {
+  const app = appSurface('approved', false)
+  const surface: MultiplayerSurface = {
+    ...app.surface,
+    approve: (...request) => {
+      meanwhile()
+      return app.surface.approve(...request)
+    },
+  }
+  return { ...app, surface }
+}
+
 function tool(definitions: readonly ToolDefinition[], name: string): ToolDefinition {
   const found = definitions.find(definition => definition.name === name)
   if (found === undefined) throw new Error(`no tool ${name}`)
@@ -112,6 +125,11 @@ const voiceEvent = (role: string, error: string) => `WASD_TEST_EVENT ${JSON.stri
  */
 const BILLING_ENDS = new RegExp([
   'billing ends', '计费结束', '課金が終わり', 'facturación termina', 'facturation prend fin', 'Abrechnung endet', 'оплата прекратится', 'cobrança termina',
+].join('|'), 'u')
+
+/** The site's confirmation page, as each language of a prompt names it. */
+const CONFIRMATION_PAGE = new RegExp([
+  'confirmation page', '确认页面', '確認ページ', 'página de confirmación', 'page de confirmation', 'Bestätigungsseite', 'странице подтверждения', 'página de confirmação',
 ].join('|'), 'u')
 
 /** Every language of a prompt names sizes, prices, and free servers in its own words, never in English. */
@@ -868,17 +886,22 @@ describe('free servers WASD Engine gave the account', () => {
     expect(created.text).toContain('This is a Small server for Defenders at $5 a month. The servers of this account that would cover it at no extra cost are held by other requests that await confirmation; if one of them is cancelled or expires before you confirm, the page shows that nothing more is charged for this server.')
   })
 
-  it('deletes a free server without a change to the bill', async () => {
+  it('stops a free server without a word of a monthly price, and deletes it without a change to the bill unless the site\'s page says one', async () => {
     const site = multiplayerSite()
     site.addServer({ granted: true })
     const { surface, asked } = appSurface('approved', false)
     const definitions = multiplayerToolDefinitions(toolHost(site, await multiplayerProject()).host, surface)
+    const stopped = await call(definitions, 'wasd_server_manage', { action: 'stop' })
+    expect(stopped.text).toContain('Main is stopping after a warning to its players; its world stays, and it still counts as one of the account\'s free servers.')
+    expect(stopped.text).not.toContain('price')
     const deleted = await call(definitions, 'wasd_server_change', { delete: true })
-    expect(asked[0]?.prompt.en).toBe('Delete the free server "Main"? It stops for every player and its world is deleted 7 days later; your bill does not change, and the free server can cover another one. WASD Engine then opens a page on site.test where you confirm.')
-    expect(asked[0]?.prompt.zh).toBe('要删除免费服务器 "Main" 吗？它会对所有玩家停止，7 天后其世界数据会被删除；你的账单不会变化，这个免费名额可以留给另一台服务器。随后 WASD Engine 会打开 site.test 上的页面，由你确认。')
+    expect(asked[0]?.prompt.en).toBe('Delete the free server "Main"? It stops for every player and its world is deleted 7 days later. Your bill does not change, unless the confirmation page says it does, and the free server can cover another one. WASD Engine then opens a page on site.test where you confirm.')
+    expect(asked[0]?.prompt.zh).toBe('要删除免费服务器 "Main" 吗？它会对所有玩家停止，7 天后其世界数据会被删除。你的账单不会变化，除非确认页面另有说明；这个免费名额可以留给另一台服务器。随后 WASD Engine 会打开 site.test 上的页面，由你确认。')
     expect(Object.keys(asked[0]?.prompt ?? {}).sort()).toEqual(['de', 'en', 'es', 'fr', 'ja', 'pt', 'ru', 'zh'])
+    // The site's page has the last word on the bill, in every language.
+    for (const [locale, prompt] of Object.entries(asked[0]?.prompt ?? {})) expect(prompt, locale).toMatch(CONFIRMATION_PAGE)
     expect(deleted.value).toMatchObject({ status: 'awaiting_confirmation', confirm_message: 'Confirm deleting the server Main on the WASD Engine site; its world is deleted 7 days later.' })
-    expect(deleted.text).toContain('This deletes Main: it stops for every player and its world is deleted 7 days later; it is one of the account\'s free servers, so the bill does not change.')
+    expect(deleted.text).toContain('This deletes Main: it stops for every player and its world is deleted 7 days later; it is one of the account\'s free servers, so the bill does not change, unless the confirmation page says it does.')
     expect(`${deleted.text}\n${Object.values(asked[0]?.prompt ?? {}).join('\n')}`).not.toMatch(BILLING_ENDS)
   })
 
@@ -965,6 +988,118 @@ describe('the server that the account\'s plan includes', () => {
     expect(asked[2]?.prompt.en).toContain('Large is a new purchase at $20 a month, and the free server that covers it now stays on this account for another server.')
     expect(bought.value.free).toBeUndefined()
   })
+
+  it('moves a server on the plan\'s to one WASD Engine gave the account while one of the new size is left, as the site does', async () => {
+    const site = multiplayerSite({ included: { plan_name: 'Max', size: 'medium' }, grants: [{ size: 'medium', granted: 1, in_use: 0, available: 1 }] })
+    site.addServer({ granted: true, included: true })
+    const { surface, asked } = appSurface()
+    const definitions = multiplayerToolDefinitions(toolHost(site, await multiplayerProject()).host, surface)
+    const grown = await call(definitions, 'wasd_server_change', { size: 'medium' })
+    expect(asked[0]?.prompt.en).toContain('from Small (free) to Medium (free)? WASD Engine gave this account free Medium servers, and the new size is free while one of them is left when you confirm.')
+    expect(grown.text).toContain('This changes Main from Small (free) to Medium, free while one of the free Medium servers WASD Engine gave this account is left when you confirm;')
+  })
+
+  it('covers every size the plan\'s covers for a server whose own pending request holds the plan\'s', async () => {
+    const holds = { confirm_url: `${ORIGIN}/servers/confirm/token-0`, expires_at: '2026-11-13T00:00:00Z', granted: true, included: true, paid: false, price_cents: 0 }
+    // A change to another size, and a suspended server's resumption, which names no size.
+    for (const [fields, from] of [
+      [{ pending: { kind: 'resize', size: 'medium', ...holds } }, 'Small ($5 a month)'],
+      [{ state: 'suspended', pending: { kind: 'resume', size: null, ...holds } }, 'Small (suspended)'],
+    ] as const) {
+      const site = multiplayerSite({ included: { plan_name: 'Ultra', size: 'large' } })
+      site.addServer(fields)
+      const { surface, asked } = appSurface('approved', false)
+      const definitions = multiplayerToolDefinitions(toolHost(site, await multiplayerProject()).host, surface)
+      expect((await call(definitions, 'wasd_server_plans')).value.included_server).toMatchObject({ reserved: 1, available: 0 })
+      const changed = await call(definitions, 'wasd_server_change', { size: 'large' })
+      expect(asked[0]?.prompt.en).toBe(`Change the server "Main" from ${from} to Large (free)? Your Ultra plan includes a game server, and the new size is free while no other server uses that one when you confirm. WASD Engine then opens a page on site.test where you confirm the change; your bill changes only after that.`)
+      expect(changed.value).toMatchObject({ status: 'awaiting_confirmation', size: 'large', free: true })
+      expect(changed.text).toContain(`This changes Main from ${from} to Large, included with your Ultra plan while no other server uses the one it includes when you confirm;`)
+      // A larger size than the plan's is still a purchase.
+      if (fields.pending.kind === 'resize') {
+        const bought = await call(definitions, 'wasd_server_change', { size: 'xl' })
+        expect(asked[1]?.prompt.en).toContain('from Small ($5 a month) to XL ($50 a month)?')
+        expect(bought.value.free).toBeUndefined()
+      }
+    }
+  })
+
+  it('says what a request costs as the site answers it, whatever changed since the user was asked', async () => {
+    const taken = { state: 'running', granted: true, included: true }
+    const freed = { granted: false, included: false }
+    for (const [before, meanwhile, name, cost, fields] of [
+      [freed, taken, 'wasd_server_change', 'at $10 a month', { free: undefined }],
+      [taken, freed, 'wasd_server_change', 'included with your Max plan', { free: true }],
+      [freed, taken, 'wasd_server_create', 'at $10 a month', { free: undefined }],
+      [taken, freed, 'wasd_server_create', 'included with your Max plan', { free: true }],
+    ] as const) {
+      const site = multiplayerSite({ included: { plan_name: 'Max', size: 'medium' } })
+      const main = site.addServer({ size: 'large' })
+      const other = site.addServer({ name: 'Other', size: 'medium', ...before })
+      const { surface } = slowSurface(() => { Object.assign(other, meanwhile) })
+      const definitions = multiplayerToolDefinitions(toolHost(site, await multiplayerProject()).host, surface)
+      const { value, text } = await call(definitions, name, { size: 'medium', ...name === 'wasd_server_change' ? { server: main.id } : {} })
+      expect([name, value.status, value.free, value.already_paid]).toEqual([name, 'awaiting_confirmation', fields.free, undefined])
+      const what = name === 'wasd_server_change'
+        ? 'This changes Main from Large ($20 a month) to Medium'
+        : 'This is a Medium server for Defenders'
+      expect(text).toContain(`${what}${cost.startsWith('at') ? '' : ','} ${cost}`)
+      expect(value.confirm_message).toContain(cost.startsWith('at') ? cost : 'it is included with your Max plan')
+    }
+  })
+})
+
+describe('a suspended server, which nothing pays for', () => {
+  const SUSPENDED = { size: 'medium', state: 'suspended', granted: false, included: false }
+  /** The word for a suspended server's size in each language's prompt. */
+  const LABELS = {
+    en: '(suspended)', zh: '（已暂停）', ja: '（一時停止中）', es: '(suspendido)', fr: '(suspendu)', de: '(ausgesetzt)', ru: '(приостановлен)', pt: '(suspenso)',
+  }
+
+  it('is changed to a size that the plan covers, stopped, and deleted without a price it does not cost', async () => {
+    const site = multiplayerSite({ included: { plan_name: 'Pro', size: 'small' } })
+    site.addServer(SUSPENDED)
+    const { surface, asked } = appSurface('approved', false)
+    const definitions = multiplayerToolDefinitions(toolHost(site, await multiplayerProject()).host, surface)
+    const changed = await call(definitions, 'wasd_server_change', { size: 'small' })
+    expect(asked[0]?.prompt.en).toBe('Change the server "Main" from Medium (suspended) to Small (free)? Your Pro plan includes a game server, and the new size is free while no other server uses that one when you confirm. WASD Engine then opens a page on site.test where you confirm the change; your bill changes only after that.')
+    expect(asked[0]?.prompt.ja).toContain('サーバー "Main" を Medium（一時停止中）から Small（無料）に変更しますか？')
+    for (const [locale, label] of Object.entries(LABELS)) expect(asked[0]?.prompt[locale], locale).toMatch(new RegExp(`Medium ?${label.replace(/[()]/gu, '\\$&')}`, 'u'))
+    expect(changed.value).toMatchObject({ status: 'awaiting_confirmation', size: 'small', free: true })
+    expect(changed.text).toContain('This changes Main from Medium (suspended) to Small, included with your Pro plan while no other server uses the one it includes when you confirm;')
+
+    const deleted = await call(definitions, 'wasd_server_change', { delete: true })
+    expect(asked[1]?.prompt.en).toBe('Delete the suspended server "Main"? Its world is deleted 7 days later. You pay nothing for it now, so your bill does not change, unless the confirmation page says it does. WASD Engine then opens a page on site.test where you confirm.')
+    expect(asked[1]?.prompt.de).toBe('Den ausgesetzten Server "Main" löschen? Seine Welt wird 7 Tage später gelöscht. Du zahlst zurzeit nichts für ihn, daher ändert sich deine Rechnung nicht, außer die Bestätigungsseite sagt etwas anderes. WASD Engine öffnet danach eine Seite auf site.test, auf der du bestätigst.')
+    expect(Object.keys(asked[1]?.prompt ?? {}).sort()).toEqual(['de', 'en', 'es', 'fr', 'ja', 'pt', 'ru', 'zh'])
+    expect(new Set(Object.values(asked[1]?.prompt ?? {})).size).toBe(8)
+    expect(deleted.text).toContain('This deletes Main: its world is deleted 7 days later; it is suspended and nothing pays for it now, so the bill does not change, unless the confirmation page says it does.')
+    expect(`${deleted.text}\n${Object.values(asked[1]?.prompt ?? {}).join('\n')}`).not.toMatch(/\$|monthly price|stops for every player/u)
+
+    for (const action of ['start', 'stop', 'restart']) {
+      const { text } = await call(definitions, 'wasd_server_manage', { action })
+      expect(text, action).toContain('Nothing pays for Main now, so it is suspended and does not run until it is paid for again; its card on the WASD Engine site\'s game servers page says how. Main (medium, ')
+      expect(text, action).not.toMatch(/price|is starting|is stopping|restarts/u)
+    }
+  })
+
+  it('is not asked about for a size that nothing covers, which the site refuses until it is paid for again', async () => {
+    const site = multiplayerSite({ included: { plan_name: 'Pro', size: 'small' } })
+    site.addServer(SUSPENDED)
+    const { surface, asked } = appSurface('approved', false)
+    const definitions = multiplayerToolDefinitions(toolHost(site, await multiplayerProject()).host, surface)
+    await expect(call(definitions, 'wasd_server_change', { size: 'large' })).rejects.toThrow(
+      'Main is suspended, since nothing pays for it now, and no free or unused server of the account\'s covers a Large one. Its size can change once it is paid for again; its card on the WASD Engine site\'s game servers page says how.',
+    )
+    expect(asked).toEqual([])
+    expect(site.calls.some(entry => entry.method === 'PATCH')).toBe(false)
+    // While an unused server that the account pays for is left, another server may move to it and leave the plan's.
+    const unused = multiplayerSite({ unusedPaid: [{ size: 'xl', count: 1 }] })
+    unused.addServer(SUSPENDED)
+    const other = multiplayerToolDefinitions(toolHost(unused, await multiplayerProject()).host, surface)
+    await expect(call(other, 'wasd_server_change', { size: 'large' })).rejects.toThrow('This server isn\'t paid for. Resume it first, then change its size.')
+    expect(asked).toHaveLength(1)
+  })
 })
 
 describe('an unused server the account already pays for', () => {
@@ -1049,7 +1184,7 @@ describe('wasd_server_create and wasd_server_change descriptions', () => {
   it('say that only the site decides when the user confirms whether a server of the account\'s covers it, and what a change does to a paid and a free server\'s bill', () => {
     const definitions = multiplayerToolDefinitions(toolHost(multiplayerSite(), '/game').host, appSurface().surface)
     expect(tool(definitions, 'wasd_server_create').description).toBe('Create a dedicated server for the released game, of a size the user chose from wasd_server_plans. It never charges by itself: it returns a page on the WASD Engine site where the user confirms and pays, which needs a valid payment method on their account; a size that one of the account\'s free servers covers, such as the one its plan includes (wasd_server_plans says which are left), is free while one is left when the user confirms, and then needs no card. When the account already pays for an unused server of the size, nothing more is charged while that is still unused. While the game\'s purchase of that size still awaits confirmation, it returns that purchase\'s page again instead of starting another. Tell the user the size\'s monthly price, or that it is free or already paid for while one of those servers is left, and what it includes before calling it. The server then runs the server build of the game\'s latest release.')
-    expect(tool(definitions, 'wasd_server_change').description).toBe('Change a dedicated server\'s size, or delete the server. It never changes the bill by itself: it returns a page on the WASD Engine site where the user confirms. For a paid server, a bigger size is charged from the confirmation, prorated, and a smaller one credited. A free server (wasd_server_status marks it) moved to a size that none of the account\'s free servers is left for becomes a new purchase at that size\'s monthly price, with no credit. A size that one is left for (wasd_server_plans says which) is free while one is left when the user confirms, and so is a size that the plan\'s included server covers, for the server that uses it. When the account already pays for an unused server of the new size, that size is not charged again while it is still unused. Deleting stops the server and deletes its world 7 days later; a paid server\'s monthly price comes off the bill unless the confirmation page says another of the account\'s servers keeps it, and a free one changes no bill. Deleting a server whose purchase still awaits confirmation cancels that purchase, which never ran or charged anything. Tell the user the price difference or what deleting loses before calling it.')
+    expect(tool(definitions, 'wasd_server_change').description).toBe('Change a dedicated server\'s size, or delete the server. It never changes the bill by itself: it returns a page on the WASD Engine site where the user confirms. For a paid server, a bigger size is charged from the confirmation, prorated, and a smaller one credited. A free server (wasd_server_status marks it) moved to a size that none of the account\'s free servers is left for becomes a new purchase at that size\'s monthly price, with no credit. A size that one is left for (wasd_server_plans says which) is free while one is left when the user confirms, and so is a size that the plan\'s included server covers, for the server that uses it. When the account already pays for an unused server of the new size, that size is not charged again while it is still unused. A suspended server, which nothing pays for now, changes only to a size that a free or unused paid server of the account\'s covers, and then starts again; otherwise its size can change once it is paid for again, and its card on the site\'s game servers page says how. Deleting stops the server and deletes its world 7 days later; a paid server\'s monthly price comes off the bill unless the confirmation page says another of the account\'s servers keeps it, and a free or suspended one changes no bill unless that page says so. Deleting a server whose purchase still awaits confirmation cancels that purchase, which never ran or charged anything. Tell the user the price difference or what deleting loses before calling it.')
   })
 })
 

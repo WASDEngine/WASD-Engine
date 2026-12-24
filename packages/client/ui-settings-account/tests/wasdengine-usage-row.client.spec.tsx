@@ -14,7 +14,9 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots/client'
-import type { AccountAllowance, AccountDetails, AccountPromotion, AccountUsageResets, AccountView } from '@deepseek-ai/dsh-deepseek-account/types'
+import type {
+  AccountAllowance, AccountDetails, AccountPromotion, AccountPromotionId, AccountUsageResetId, AccountUsageResets, AccountView,
+} from '@deepseek-ai/dsh-deepseek-account/types'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import type { AccountSnapshot } from '../src/client/AccountSection.tsx'
 import { de, en, es, fr, ja, pt, ru, zh } from '../src/client/locales.ts'
@@ -27,6 +29,8 @@ afterEach(() => { cleanup(); document.documentElement.lang = ''; vi.useRealTimer
 
 const dictionaries = { en, zh, ja, es, fr, de, ru, pt }
 const branded = brandAccountDictionaries(dictionaries)
+/** The reset that is used next, as the service names it. */
+const RESET = 'reset-1' as AccountUsageResetId
 const refreshesAt = '2026-12-01T00:00:00+00:00'
 const signedIn: AccountView = {
   status: 'credential-stored', attempt: null,
@@ -40,7 +44,7 @@ function mount(
     language?: keyof typeof branded
     view?: AccountView
     /** The promotions whose card the user closed. */
-    closed?: readonly string[]
+    closed?: readonly AccountPromotionId[]
     askUsageReset?: () => void
   } = {},
 ) {
@@ -123,7 +127,7 @@ describe('WASD Engine AI usage row at the sidebar foot', () => {
 
   it('counts the usage resets under the link and asks to use one from their button', () => {
     const askUsageReset = vi.fn()
-    const container = mount(ready({ ...allowance(38, 0.383), usageResets: { held: 2, usable: true } }), { askUsageReset })
+    const container = mount(ready({ ...allowance(38, 0.383), usageResets: { held: 2, next: RESET, usable: true } }), { askUsageReset })
     expect(container.querySelector(`.${css.held}`)?.textContent).toBe('2 usage resets')
     const use = screen.getByRole('button', { name: 'Use reset' })
     expect([use.textContent, use.hasAttribute('aria-disabled')]).toEqual(['Use', false])
@@ -134,14 +138,14 @@ describe('WASD Engine AI usage row at the sidebar foot', () => {
     fireEvent.click(use)
     expect(askUsageReset).toHaveBeenCalledOnce()
     cleanup()
-    const credits = mount(ready({ remainingPercent: 20, remainingShare: 0.2, plan: 'free', usageResets: { held: 1, usable: true } }))
+    const credits = mount(ready({ remainingPercent: 20, remainingShare: 0.2, plan: 'free', usageResets: { held: 1, next: RESET, usable: true } }))
     expect(credits.querySelector(`.${css.held}`)?.textContent).toBe('1 usage reset')
     expect(screen.getByText('Fill your AI credits back up to 100%.')).toBeTruthy()
   })
 
   it.each([true, false])('says why there is nothing to reset yet instead of asking: wide %s', async (wide) => {
     const askUsageReset = vi.fn()
-    mount(ready({ ...allowance(100, 1), usageResets: { held: 1, usable: false } }), { wide, askUsageReset })
+    mount(ready({ ...allowance(100, 1), usageResets: { held: 1, next: RESET, usable: false } }), { wide, askUsageReset })
     const use = screen.getByRole('button', { name: 'Use reset' })
     expect(use.getAttribute('aria-disabled')).toBe('true')
     fireEvent.click(use)
@@ -152,7 +156,9 @@ describe('WASD Engine AI usage row at the sidebar foot', () => {
 
   it('shows the usage resets as their button\'s icon in the rail, and nothing of them while the account holds none', () => {
     const askUsageReset = vi.fn()
-    const container = mount(ready({ ...allowance(38, 0.383), usageResets: { held: 2, usable: true } }), { wide: false, askUsageReset })
+    const container = mount(
+      ready({ ...allowance(38, 0.383), usageResets: { held: 2, next: RESET, usable: true } }), { wide: false, askUsageReset },
+    )
     expect(container.querySelector(`.${css.held}`)).toBeNull()
     const use = screen.getByRole('button', { name: 'Use reset' })
     expect([use.textContent, use.querySelector('[data-icon]')?.getAttribute('width')]).toEqual(['', '18'])
@@ -171,33 +177,34 @@ describe('WASD Engine AI usage row at the sidebar foot', () => {
       cleanup()
       return text
     }
-    expect(expires({ held: 1, usable: true, expiresOn: '2027-01-31' })).toBe('Expires January 31')
-    expect(expires({ held: 2, usable: true, expiresOn: '2027-01-31' })).toBe('Next one expires January 31')
-    expect(expires({ held: 1, usable: true, expiresOn: '2027-12-31' })).toBe('Expires December 31, 2027')
-    expect(expires({ held: 1, usable: true, expiresOn: '2027-01-31' }, 'de')).toBe('Gültig bis 31. Januar')
-    expect(expires({ held: 2, usable: true })).toBeUndefined()
+    expect(expires({ held: 1, next: RESET, usable: true, expiresOn: '2027-01-31' })).toBe('Expires January 31')
+    expect(expires({ held: 2, next: RESET, usable: true, expiresOn: '2027-01-31' })).toBe('Next one expires January 31')
+    expect(expires({ held: 1, next: RESET, usable: true, expiresOn: '2027-12-31' })).toBe('Expires December 31, 2027')
+    expect(expires({ held: 1, next: RESET, usable: true, expiresOn: '2027-01-31' }, 'de')).toBe('Gültig bis 31. Januar')
+    expect(expires({ held: 2, next: RESET, usable: true })).toBeUndefined()
   })
 
   it('has the day in the tooltip and the description of the rail\'s button', async () => {
-    mount(ready({ ...allowance(38, 0.383), usageResets: { held: 1, usable: true, expiresOn: '2027-01-31' } }), { wide: false })
+    mount(ready({ ...allowance(38, 0.383), usageResets: { held: 1, next: RESET, usable: true, expiresOn: '2027-01-31' } }), { wide: false })
     const use = screen.getByRole('button', { name: 'Use reset', description: 'Set this month\'s AI usage back to 100%. · Expires January 31' })
     fireEvent.focus(use)
     expect((await screen.findByRole('tooltip')).textContent).toBe('Use reset · Expires January 31')
   })
 
   it.each([true, false])('leaves the only reset to the promotion card while that shows, until the user closes it: wide %s', (wide) => {
-    const christmas: AccountPromotion = { id: '12', icon: 'christmas', title: 'Merry Christmas!' }
-    const offers = (usageResets: AccountUsageResets, closed: readonly string[] = []): boolean => {
+    const id = '12' as AccountPromotionId
+    const christmas: AccountPromotion = { id, icon: 'christmas', title: 'Merry Christmas!' }
+    const offers = (usageResets: AccountUsageResets, closed: readonly AccountPromotionId[] = []): boolean => {
       mount(ready({ ...allowance(38, 0.383), usageResets }), { wide, closed })
       const offered = screen.queryByRole('button', { name: 'Use reset' }) !== null
       cleanup()
       return offered
     }
-    expect(offers({ held: 1, usable: true, promotions: [christmas] })).toBe(false)
-    expect(offers({ held: 1, usable: true, promotions: [christmas] }, ['11'])).toBe(false)
-    expect(offers({ held: 1, usable: true, promotions: [christmas] }, ['12'])).toBe(true)
+    expect(offers({ held: 1, next: RESET, usable: true, promotions: [christmas] })).toBe(false)
+    expect(offers({ held: 1, next: RESET, usable: true, promotions: [christmas] }, ['11' as AccountPromotionId])).toBe(false)
+    expect(offers({ held: 1, next: RESET, usable: true, promotions: [christmas] }, [id])).toBe(true)
     // The card tells of one reset; the row counts them all.
-    expect(offers({ held: 2, usable: true, promotions: [christmas] })).toBe(true)
+    expect(offers({ held: 2, next: RESET, usable: true, promotions: [christmas] })).toBe(true)
   })
 
   it('renders nothing while signed out, while the balance loads, after a failed read, or without an allowance', () => {

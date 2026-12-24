@@ -16,7 +16,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ThemeSnapshot } from '@deepseek-ai/dsh-client-ui-theme/client'
 import type {
-  AccountAllowance, AccountAutoRechargeChange, AccountDetails, AccountRechargePrice, AccountReferral,
+  AccountAllowance, AccountAutoRechargeChange, AccountDetails, AccountRechargePrice, AccountReferral, AccountUsageResetId,
 } from '@deepseek-ai/dsh-deepseek-account/types'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import { AccountSection, type AccountSectionInjected, type AccountSnapshot } from '../src/client/AccountSection.tsx'
@@ -34,6 +34,8 @@ afterEach(() => { cleanup(); document.documentElement.lang = ''; vi.useRealTimer
 
 const dictionaries = { en, zh, ja, es, fr, de, ru, pt }
 const branded = brandAccountDictionaries(dictionaries)
+/** The reset that is used next, as the service names it. */
+const RESET = 'reset-1' as AccountUsageResetId
 const theme: ThemeSnapshot = {
   preference: 'light', fontSizes: { text: 14, code: 11, terminal: 13 }, fontFamilies: { text: '', code: '', terminal: '' },
   active: { id: 'light', colorScheme: 'light', tokens: {} }, themes: [], revision: 0,
@@ -150,21 +152,21 @@ describe('WASD Engine usage resets', () => {
 
   it('counts the resets under the usage, says what one does, and asks to use one', () => {
     const askUsageReset = vi.fn()
-    mount(ready({ ...allowance(38, 0.383), usageResets: { held: 2, usable: true } }), 'en', { askUsageReset })
+    mount(ready({ ...allowance(38, 0.383), usageResets: { held: 2, next: RESET, usable: true } }), 'en', { askUsageReset })
     expect(screen.getByText('You have 2 usage resets')).toBeTruthy()
     expect(screen.getByText(month)).toBeTruthy()
     expect(askUsageReset).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: 'Use reset' }))
     expect(askUsageReset).toHaveBeenCalledOnce()
     cleanup()
-    mount(ready({ remainingPercent: 20, remainingShare: 0.2, plan: 'free', usageResets: { held: 1, usable: true } }), 'en', { askUsageReset })
+    mount(ready({ remainingPercent: 20, remainingShare: 0.2, plan: 'free', usageResets: { held: 1, next: RESET, usable: true } }), 'en', { askUsageReset })
     expect(screen.getByText('You have 1 usage reset')).toBeTruthy()
     expect(screen.getByText('Fill your AI credits back up to 100%.')).toBeTruthy()
   })
 
   it('turns the button off and says why while all of the usage is left', () => {
     const askUsageReset = vi.fn()
-    const full = { remainingPercent: 100, remainingShare: 1, usageResets: { held: 1, usable: false } }
+    const full = { remainingPercent: 100, remainingShare: 1, usageResets: { held: 1, next: RESET, usable: false } }
     for (const [reported, reason] of [
       [{ ...full, refreshesAt }, 'You have 100% of this month\'s AI usage left, so there\'s nothing to reset yet.'],
       [{ ...full, plan: 'free' }, 'You have 100% of your AI credits left, so there\'s nothing to reset yet.'],
@@ -181,7 +183,7 @@ describe('WASD Engine usage resets', () => {
 
   it('says that auto recharge uses no reset only while it is on', () => {
     const recharging = (enabled: boolean) =>
-      ready({ ...allowance(0, 0), usageResets: { held: 1, usable: true }, autoRecharge: { enabled } })
+      ready({ ...allowance(0, 0), usageResets: { held: 1, next: RESET, usable: true }, autoRecharge: { enabled } })
     mount(recharging(true), 'en', { askUsageReset: vi.fn() })
     expect(screen.getByText(autoRecharge)).toBeTruthy()
     cleanup()
@@ -191,7 +193,7 @@ describe('WASD Engine usage resets', () => {
   })
 
   it('formats the count and the percent in the page language, with no amount', () => {
-    const container = mount(ready({ ...allowance(38, 0.383), usageResets: { held: 1200, usable: true } }), 'de', { askUsageReset: vi.fn() })
+    const container = mount(ready({ ...allowance(38, 0.383), usageResets: { held: 1200, next: RESET, usable: true } }), 'de', { askUsageReset: vi.fn() })
     const own = WASDENGINE_USAGE_RESET_MESSAGES.de!
     expect(screen.getByText(own.usageResetTitleMany.replace('{count}', '1.200'))).toBeTruthy()
     expect(screen.getByText(/100\s%/u)).toBeTruthy()
@@ -202,16 +204,16 @@ describe('WASD Engine usage resets', () => {
   it('says until which day the reset used next works, with the year once that day is far off', () => {
     vi.useFakeTimers({ now: new Date('2026-12-23T12:00:00Z'), toFake: ['Date'] })
     for (const [usageResets, expires] of [
-      [{ held: 1, usable: true, expiresOn: '2027-01-31' }, 'Expires January 31'],
-      [{ held: 1, usable: true, expiresOn: '2027-12-31' }, 'Expires December 31, 2027'],
-      [{ held: 3, usable: true, expiresOn: '2027-01-31' }, 'Next one expires January 31'],
+      [{ held: 1, next: RESET, usable: true, expiresOn: '2027-01-31' }, 'Expires January 31'],
+      [{ held: 1, next: RESET, usable: true, expiresOn: '2027-12-31' }, 'Expires December 31, 2027'],
+      [{ held: 3, next: RESET, usable: true, expiresOn: '2027-01-31' }, 'Next one expires January 31'],
     ] as const) {
       mount(ready({ ...allowance(38, 0.383), usageResets }), 'en', { askUsageReset: vi.fn() })
       expect(screen.getByText(expires)).toBeTruthy()
       expect(screen.getByText(month)).toBeTruthy()
       cleanup()
     }
-    mount(ready({ ...allowance(38, 0.383), usageResets: { held: 1, usable: true } }), 'en', { askUsageReset: vi.fn() })
+    mount(ready({ ...allowance(38, 0.383), usageResets: { held: 1, next: RESET, usable: true } }), 'en', { askUsageReset: vi.fn() })
     expect(screen.queryByText(/expires/iu)).toBeNull()
   })
 
@@ -219,7 +221,7 @@ describe('WASD Engine usage resets', () => {
     mount(ready(allowance(38, 0.383)), 'en', { askUsageReset: vi.fn() })
     expect(screen.queryByRole('button', { name: 'Use reset' })).toBeNull()
     cleanup()
-    mount(ready({ ...allowance(38, 0.383), usageResets: { held: 1, usable: true } }))
+    mount(ready({ ...allowance(38, 0.383), usageResets: { held: 1, next: RESET, usable: true } }))
     expect(screen.queryByText(/usage reset/u)).toBeNull()
   })
 })

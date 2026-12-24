@@ -79,7 +79,7 @@ Nothing shows when every tool was there from the start. The percentage covers th
 
 A click on the Sidebar's row opens the list of the tools with what each is for, how far it is, and why one could not be installed, over how long the downloads still take at the speed of the last 30 seconds. The list stays open until a click beside it, Escape, or the focus leaving it.
 
-The line in the Chat appears once a call waited for a second. It stands outside the group of steps, so it shows whether or not the group is open. A call waits for a tool when its name starts with the tool's `prefix` and, for the add-ons, its arguments name one of them; calls that another call makes count too.
+The line in the Chat appears once a call waited for a second. It stands outside the group of steps, so it shows whether or not the group is open. A call waits for a tool when its name starts with a `prefix` of the tool and, for the add-ons, its arguments name one of them; calls that another call makes count too. `game_create_human` counts as waiting for MakeHuman, for Blender, and, while the user builds games with one engine, for that engine; the line names the engine only once the others are there. It does so also while Unreal looks for a prepared MetaHuman or assembles one, which needs only the engine.
 
 ### Hand over an installation
 
@@ -89,7 +89,7 @@ A plugin that installs a tool calls `ctx.toolSetup.provide()` and disposes the r
 |---|---|
 | `id` | `blender`, `godot`, `unreal`, `makehuman`, or `animations` |
 | `installation` | `view(signal)`, `install(signal, again)`, and `watch(listener)`, as the class `Installation` of [`src/installation.ts`](src/installation.ts) has them. A failure is a `failed` view; a rejection counts as one. With `wrongFile`, the view says that the server has another file than the expected one, and the set-up installs the tool again only as the user asks, which `again` tells |
-| `calls` | `prefix`, how the names of the agents' tools start that need it, and optionally `naming`, the words one of which such a call's arguments hold |
+| `calls` | The calls that need it, as a list or as a function that gives the list for each view. Each entry has `prefix`, how the names of the agents' tools start, and optionally `naming`, the words one of which such a call's arguments hold |
 
 An `unsupported` view leaves the tool out, as for an engine that the user did not choose and for a computer that cannot run Blender's build.
 

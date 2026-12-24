@@ -311,7 +311,7 @@ export interface GameAddonsCatalogView {
 
 /** What the Add-ons dialog shows for the game project of a Workspace folder. */
 export interface GameAddonsProjectView extends GameAddonsCatalogView {
-  /** Absolute game project folder, absent when no single project matches. */
+  /** Absolute game project folder, absent when there is none or the nearest one holds several projects. */
   readonly projectDir?: string
   /**
    * Every catalog add-on with whether agents may use it and, when there is a project, its presence there, Godot add-ons

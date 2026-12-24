@@ -16,7 +16,7 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import { createClientTest, webApp } from '@deepseek-ai/dsh-client-test-runtime/src/assembly/index.ts'
 import { Config as OnboardingConfig } from '../../../client/ui-settings-account/src/config.ts'
 import type { OnboardingWorkflow } from '@deepseek-ai/dsh-client-ui-settings-account/client'
-import type { GameProjectDialogInjected } from '@deepseek-ai/dsh-client-ui-workspace/src/client/wasdengine/game-project.tsx'
+import { WORKTREE_BUNDLE, type GameProjectDialogInjected } from '@deepseek-ai/dsh-client-ui-workspace/src/client/wasdengine/game-project.tsx'
 import type { WorkspaceId } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { cleanup, screen } from '@testing-library/react'
@@ -130,7 +130,10 @@ it('shows the projects view in place of the conversation while the user builds g
   c.ctx.on('workspace/game-project-request', requests)
   injected().newGame()
   expect(requests).toHaveBeenCalledTimes(1)
-  await vi.waitFor(() => { expect(mock.log.calls('pluginManager/listBundles')).toHaveLength(1) })
+  await vi.waitFor(() => {
+    // The Remote client refuses the call without its optional argument; this mock takes any.
+    expect(mock.log.calls('pluginManager/listBundles').map(call => call.args)).toEqual([[{ names: [WORKTREE_BUNDLE] }]])
+  })
   // The dialog follows the same choice: the game list replaced the Workspace browser, the only surface that shows the
   // folder flow of Open existing folder, so the dialog offers no Open existing folder.
   const dialog = c.ctx.slots.entries('shell.overlay').find(entry => entry.options.id === 'workspace.game-project')?.inject

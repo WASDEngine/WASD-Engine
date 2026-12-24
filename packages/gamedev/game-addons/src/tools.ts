@@ -95,7 +95,7 @@ export interface GameAddonToolHost {
    * @param requested - the `project` argument, or undefined for the nearest project.
    * @param exec - the call's execution.
    * @returns the absolute game project folder.
-   * @throws when no single project matches.
+   * @throws when there is no project, its folder holds several, or the path is on another computer.
    */
   project(requested: string | undefined, exec: ToolRunContext): Promise<string>
 }

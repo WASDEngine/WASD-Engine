@@ -238,6 +238,18 @@ posix('observing the game', () => {
     expect(text(await callTool(c, 'godot_view', { path: 'shots/view.png' }))).toContain('already exists; pass replace: true to overwrite it')
   })
 
+  it('saves nothing on another computer, which opening on Windows signs in to', async () => {
+    const c = await started()
+    for (const [tool, path] of [
+      ['godot_screenshot', '\\\\host\\share\\frame.png'], ['godot_view', '//host/share/view.png'], ['godot_audio', '\\\\host\\share\\mix.wav'],
+    ] as const) {
+      const refused = await callTool(c, tool, { path })
+      expect(refused.isError).toBe(true)
+      expect(text(refused)).toContain(`${path} is a network path; pass a path on this computer.`)
+    }
+    expect(await readdir(join(c.dir.root, 'work'))).not.toContainEqual(expect.stringContaining('host'))
+  })
+
   it('saves at a res:// path in the running game\'s project, and refuses one that leads out of it', async () => {
     const c = await started()
     const shot = await callTool(c, 'godot_screenshot', { path: 'res://shots/frame.png' })

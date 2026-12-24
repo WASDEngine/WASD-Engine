@@ -1065,6 +1065,7 @@ describe('gamedev preset', () => {
     const persona = String(configOf(gameRow('persona')).prefix)
     expect(persona).toContain('The tested add-ons of game_addons and the CC0 assets of polyhaven_* and ambientcg_* are the exception: add them yourself when the game needs them.')
     // Each of those plugins has a row that the Plugins page can switch off, so the persona asks for the tools the agent has.
+    expect(persona).toContain('Create and rig each human with game_create_human in one call, when you have that tool.')
     expect(persona).toContain('For each asset, first look for one to download from Poly Haven, ambientCG, or a catalog add-on, with whichever of those tools you have, '
       + 'and use it when it suits the game\'s art style. '
       + 'Otherwise generate 2D art with image_generate instead of drawing it yourself in code, and voices, sound effects, and music with the '

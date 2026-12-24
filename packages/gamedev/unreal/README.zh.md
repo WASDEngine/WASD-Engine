@@ -54,7 +54,7 @@ fork 的 patch 文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasde
 | `startTimeoutMs` | `1200000` | 游戏或编辑器启动的期限，20 分钟，因为项目第一次启动时要编译着色器 |
 | `stopGraceMs` | `3000` | 从请求进程结束到强制结束之间的宽限时间；忽略请求的进程会用去两倍的时间，而这必须在应用关闭时等待的几秒之内 |
 | `callTimeoutMs` | `600000` | 编辑器工具单次调用的期限；超过后编辑器会被结束 |
-| `humanTimeoutMs` | `2700000` | 本地导入角色或组装预设的时限 |
+| `humanTimeoutMs` | `2700000` | 本地导入角色或组装预设的时限。它与 `startTimeoutMs`、`callTimeoutMs` 中最长的一个，也是 Unreal 自行结束停滞的编辑器之前等待的时间，否则该时间为 15 分钟 |
 | `editorIdleMs` | `600000` | 没有使用的无窗口编辑器保留多久 |
 | `maxEditors` | `2` | 同时运行的无窗口编辑器的最大数量；每个占用数 GB 内存 |
 | `buildTimeoutMs` | `3600000` | 编译 WASD Engine 的插件或项目 C++ 代码的期限，以及解压 WASD Engine 构建版本的一个归档或读取其可用空间的期限 |
@@ -71,25 +71,36 @@ fork 的 patch 文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasde
 
 Unreal 在搭载 Apple 芯片且运行 macOS 14 或更高版本的 Mac 和 Windows x64 电脑上运行。只要有已安装或可下载的[自有构建版本](#own-build)，WASD Engine 就会优先使用它，即使已安装 Epic 的引擎和开发工具也是如此。等待用户接受许可条款和重试下载时，插件仍选用自有构建版本，不会改动 Epic 安装的文件。
 
-对于 C++ 项目，将 `engineRoot` 设为外部 Unreal 的安装目录。该配置下的蓝图项目也会使用这个外部引擎。只有在没有可用的自有构建版本时，插件才会自动查找外部引擎。使用外部引擎需要同时安装引擎和编译器。
+对于 C++ 项目，在 `$DSH_HOME/profiles/<profile>/cordis.patch.yml`（桌面应用中为 `~/.wasdengine/profiles/desktop/cordis.patch.yml`）中将 `engineRoot` 设为外部 Unreal 的安装目录，然后重新启动 WASD Engine。patch 会替换该行的整个 `config`，所以必须保留 `dataRoot`，缺少它时插件不会加载：
+
+```yaml
+- id: unreal
+  config:
+    dataRoot: !!js dshHomePath('unreal')
+    engineRoot: '/Users/Shared/Epic Games/UE_5.9'
+```
+
+Windows 路径也要用单引号括起来，例如 `'C:\Program Files\Epic Games\UE_5.9'`：在双引号中，YAML 会把反斜杠当作转义符。该配置下的蓝图项目也会使用这个外部引擎。只有在没有可用的自有构建版本时，插件才会自动查找外部引擎。使用外部引擎需要同时安装引擎和编译器。
 
 - **Unreal Engine 5.9**：按 Epic Games 的许可条款，用 [Epic Games Launcher](https://www.unrealengine.com/download) 安装。安装选项“Templates and Feature Packs”包含新项目所用的模板。
 - **Xcode**：在 Mac 上从 App Store 安装，并打开一次以接受它的许可条款。Unreal 用它编译代码和着色器；只有 Apple 的命令行工具是不够的。插件使用用户在 Xcode 的设置中或用 `xcode-select` 选定的 Xcode，或用户自己的 `DEVELOPER_DIR` 指向的 Xcode。系统没有指向任何 Xcode 时（例如选定的是命令行工具），插件使用 `/Applications/Xcode.app`；名称不同或位于其他位置的 Xcode，在用户选定后即可使用。Unreal Engine 5.9 接受 Xcode 15.2 至 27.9。
 - **[Visual Studio](https://visualstudio.microsoft.com/downloads/) 2026，或 17.14 及更高版本的 2022**：在 Windows 上安装，并带有工作负载“Desktop development with C++”“Game development with C++”和“.NET desktop development”。Visual Studio 2026 还需要单个组件“MSVC Build Tools v14.50 for x64/x86”：它的工作负载附带的是最新的编译器，而 Unreal Engine 5.9 面向 14.50，并拒绝 14.51。免费的 Community 版就够用。插件查找带有 C++ 编译器的 Visual Studio；缺少其他部分的构建会失败，并写明需要添加什么。
 
-使用外部引擎时，插件每隔 `checkIntervalMs` 查找这两样东西，随后为该引擎的构建把自己的插件编译到 `<dataRoot>/plugin/<build>-<hash>/`，在 Apple M5 Max 上约 20 秒；如果 Xcode 缺少 Apple 的 Metal 编译器，会先下载它。Unreal Engine 或 WASD Engine 的插件更新后会重新编译。每次编译会先删除该文件夹旁边一天内没有任何 Host 使用过的内容，例如为早先的引擎编译的插件；每次运行都会把所用的插件标记为已使用，因此另一个 Host 正在运行的插件会保留，它仍在其中编译的文件夹也会保留。除了 Unreal 自己的工具写入的文件之外，引擎的文件夹没有任何改变，项目中也没有任何内容引用 WASD Engine。
+使用外部引擎时，插件每隔 `checkIntervalMs` 查找这两样东西，随后为该引擎的构建把自己的插件编译到 `<dataRoot>/plugin/<build>-<hash>/`，在 Apple M5 Max 上约 20 秒；如果 Xcode 缺少 Apple 的 Metal 编译器，会先下载它。Unreal Engine 或插件的 C++ 代码更新后会重新编译；只更新插件的 Python 脚本则不会。每次编译会先删除该文件夹旁边一天内没有任何 Host 使用过的内容，例如为早先的引擎编译的插件；每次运行都会把所用的插件标记为已使用，因此另一个 Host 正在运行的插件会保留，它仍在其中编译的文件夹也会保留。除了 Unreal 自己的工具写入的文件之外，引擎的文件夹没有任何改变，项目中也没有任何内容引用 WASD Engine。
 
-用于创建角色的 Epic 服务默认关闭。`game_create_human` 会优先在 Creator 自带的预设和项目在 Presets Directories 中配置的目录中查找本机已有面部绑定和纹理的 MetaHuman，跳过尚未保存的修改。两种自有构建版本都包含 Creator 和 Core Data。自带预设即使能预览，也可能缺少面部绑定或全分辨率源纹理。没有可用预设且项目可安全重试时，自动创建流程会改用 MakeHuman 在本机生成角色。
+用于创建角色的 Epic 服务默认关闭。`game_create_human` 会优先在 Creator 自带的预设和项目在 Presets Directories 中配置的目录中查找本机已有面部绑定和纹理的 MetaHuman，跳过尚未保存的修改。两种自有构建版本都包含 Creator 和 Core Data，引擎卡片会显示这些文件是否齐全。自带预设即使能预览，也可能缺少面部绑定或全分辨率源纹理：Core Data 自带的 29 个预设都没有这些纹理，因此不启用 Epic 时，只有用户自己准备好的预设可用。没有可用预设且项目可安全重试时，自动创建流程会改用 MakeHuman 在本机生成角色。如果编辑器中有未保存的更改，而加载 Creator 或清除之前组装遗留的资产需要重启编辑器，从而丢失这些更改，也会改用 MakeHuman，因为导入 MakeHuman 角色无需重启。此时结果的 `note` 会提示先保存项目，再传入 `creator: "metahuman"`。如果项目自身已启用 Creator，其编辑器已经加载 Creator，会直接继续使用。如果编辑器仍在完成被中止的调用，或者已有 `maxEditors` 个其他编辑器在工作而无法启动，工具会停止并说明原因。
 
 打开**设置 › 通用 › 游戏引擎 › 高精度 MetaHuman**，选择**通过 Epic 启用**。独立的无界面 Unreal 进程会打开空项目，请求 Epic 复用已有登录状态或打开账号登录页面。Epic 的 SDK 管理登录，WASD Engine 只在 profile 中保存偏好。取消登录或登录失败时，此选项保持关闭。若登录已过期，可关闭后重新启用此选项。
 
-启用后，同一工具可向 Epic 请求所选自带预设的面部和身体源纹理，并将该预设的面部几何数据发送给 Epic 完成绑定。项目中的预设仍在本地处理。每个角色按需请求，外部智能体的调用也适用。MetaHuman 的默认质量改为 `cinematic`。`cinematic` 和 `hero` 请求最高 8K 的源纹理，`game` 和 `crowd` 请求 2K。组装时可能降低部分纹理的分辨率。**关闭**后，新角色请求会在本机处理，不影响正在进行的任务、已保存的项目资源或 Epic 的登录状态。
+启用后，同一工具可向 Epic 请求所选自带预设的面部和身体源纹理，并将该预设的面部几何数据发送给 Epic 完成绑定。项目中的预设仍在本地处理。每个角色按需请求，外部智能体的调用也适用。MetaHuman 的默认质量改为 `cinematic`。`cinematic` 和 `hero` 请求最高 8K 的源纹理，`game` 和 `crowd` 请求 2K。组装时可能降低部分纹理的分辨率。**关闭**后，新角色请求会在本机处理，不影响正在进行的任务、已保存的项目资源或 Epic 的登录状态。启用 Epic 时，组装失败的原因和 `note` 都不会引用 Unreal 日志中的任何内容，因为日志可能包含用户的 Epic 账号名称。
 
-用 `creator: "makehuman"` 可直接使用 MakeHuman。Unreal 将其 GLB 导入 `/Game/People/<name>`。工具会检查 Unreal 是否保存了一个带身体绑定的骨骼网格体。除 `crowd` 质量外，它还会检查眼部骨骼和面部变形目标。在骨骼网格体组件上调用 `set_morph_target`，用 0 到 1 之间的权重控制 `jawOpen`、`eyeBlinkLeft` 或 `mouthSmileRight`。也可以使用 `mouth_open`、`blink_l` 和 `smile` 等短名称。
+用 `creator: "makehuman"` 可直接使用 MakeHuman，无需 Epic 账号。Unreal 将其 GLB 导入 `/Game/People/<name>`，并把其中共用一个骨架的网格体合并为一个骨骼网格体。眉毛、睫毛和带遮罩的头发会改用 Unreal 为 glTF 遮罩提供的父材质 `MI_Default_Mask_DS`：启用 Substrate 时，导入器会把它们设为半透明，使发丝的前后顺序出错，边缘发白。带有变形目标的角色，其每个材质都会标记为可用于变形目标。只有编辑器会自动补上这个标记；没有它时，变形目标一旦使某个部位变形，游戏就会用 Unreal 的灰色默认材质绘制该部位。工具会检查 Unreal 是否保存了该网格体，它是否带有身体绑定，以及是否包含每个使任一顶点移动至少半毫米的变形目标。除 `crowd` 质量外，角色还必须有眼部骨骼以及变形目标 `blink_l`、`mouth_open` 和 `smile`。在骨骼网格体组件上调用 `set_morph_target`，用 0 到 1 之间的权重控制它们，或控制 `jawOpen`、`eyeBlinkLeft` 和 `mouthSmileRight` 等 ARKit 名称的变形目标。
 
 用 `creator: "metahuman"` 可要求使用 MetaHuman 预设，也可以用 `metahuman_preset` 按名称指定预设。找不到符合要求的预设时，这两种方式都会报错并停止。
 
-预设保留其年龄和皮肤纹理。服装样式会调整支持改色的服装颜色。`hero` 使用 Optimized High，`game` 使用 Medium，`crowd` 使用 Low，`cinematic` 使用 Cinematic 管线。工具验证组装后的蓝图后才会为项目启用 Creator，并返回 `/Game/MetaHumans/<name>` 中的可编辑角色和蓝图。如果组装可能留下不完整的资产，或组装结果不明，工具即使在自动模式下也会停止。请在重试前检查项目资产。
+预设保留其年龄和皮肤纹理。服装样式会调整支持改色的服装颜色。`hero` 使用 Optimized High，`game` 使用 Medium，`crowd` 使用 Low，`cinematic` 使用 Cinematic 管线。工具验证组装后的蓝图后才会为项目启用 Creator，并返回 `/Game/MetaHumans/<name>` 中的可编辑角色和蓝图。如果组装已完成但 Unreal 在过程中记录了错误，结果的 `note` 会给出该错误。如果组装可能留下不完整的资产，或组装结果不明，工具即使在自动模式下也会停止。请在重试前检查项目资产。
+
+生成 MakeHuman 模型之前，插件会拒绝无法接收它的项目：更新版本 Unreal Engine 的项目；旧版本的项目，直到调用像[保存资产的工具](#the-tools)那样传入 `convert: true`；以及已有同名角色的项目。
 
 <a id="own-build"></a>
 
@@ -112,6 +123,7 @@ Unreal 在搭载 Apple 芯片且运行 macOS 14 或更高版本的 Mac 和 Windo
 
 工具调用发现插件还没有编译时会先编译它；缺少引擎或编译器时调用失败，并说明用户必须安装什么。用户接受 Epic 的许可条款之前，调用失败，并说明只有用户能在“设置 › 通用”中接受它；构建版本下载期间，调用说明几分钟后再试。
 
+<a id="the-tools"></a>
 ### 工具
 
 | 工具 | 作用 |
@@ -134,7 +146,7 @@ Unreal 会误读命令行上项目路径中的某些字符：在所有系统上�
 
 `unreal_run` 打开的地图也在这条命令行上。它的名称可以使用任何语言，例如 `/Game/マップ/レベル1`。名称不能含有 Unreal 在所有包名中都拒绝的字符，也不能含有 Unreal 允许用于文件夹名称、却会在命令行上误读的字符：其他空白字符、`=`、`$` 和短破折号。名称也不能以 `Commandlet` 结尾，否则 Unreal 会运行这个名称的程序，而不是游戏。WASD Engine 自己的插件的路径同样在命令行上，它位于 `dataRoot` 之下：如果其中含有短破折号，或在 Mac 上含有 `$` 或 `"`，游戏和编辑器都不会启动，失败消息会请用户移动 WASD Engine 的数据文件夹；该文件夹是 `~/.wasdengine`，除非 `DSH_HOME` 指定了别处。
 
-Unreal 按正在运行的引擎的版本保存资产，此后更旧的引擎就无法再打开它。因此，当 `.uproject` 文件的 `EngineAssociation` 指明的版本比 WASD Engine 运行的版本更旧时，`unreal_edit` 和 `unreal_python` 会在编辑器启动之前拒绝，并要求 agent 询问用户是转换项目，还是在项目的副本上工作。用户同意后，带有 `convert: true` 的调用会把正在运行的版本写入项目文件，与 Epic 的项目浏览器中的 **Convert in-place** 相同，之后的调用不再需要 `convert`。运行、游玩和打包旧版本的项目，以及为它列出编辑器的工具，都不需要转换，因为它们都不会保存项目的资产。任何工具都不会启动更新版本的项目，因为正在运行的引擎无法打开它的资产。没有指明版本的项目（例如属于从源代码构建的引擎的项目）按原样使用。
+Unreal 按正在运行的引擎的版本保存资产，此后更旧的引擎就无法再打开它。因此，当 `.uproject` 文件的 `EngineAssociation` 指明的版本比 WASD Engine 运行的版本更旧时，`unreal_edit`、`unreal_python` 和 `game_create_human` 会在编辑器启动之前拒绝，并要求 agent 询问用户是转换项目，还是在项目的副本上工作。用户同意后，带有 `convert: true` 的调用会把正在运行的版本写入项目文件，与 Epic 的项目浏览器中的 **Convert in-place** 相同，之后的调用不再需要 `convert`。运行、游玩和打包旧版本的项目，以及为它列出编辑器的工具，都不需要转换，因为它们都不会保存项目的资产。任何工具都不会启动更新版本的项目，因为正在运行的引擎无法打开它的资产。没有指明版本的项目（例如属于从源代码构建的引擎的项目）按原样使用。
 
 <a id="the-game"></a>
 ### 游戏
@@ -150,7 +162,7 @@ Mac 的桌面应用直接显示游戏自己的画面，无需复制。在 Window
 <a id="the-editor"></a>
 ### 无窗口编辑器
 
-`unreal_tools`、`unreal_edit` 和 `unreal_python` 为每个项目使用一个无窗口编辑器，它在 13 到 20 秒内启动，并为下一次调用保留。同一项目的调用依次等待，也会等待编辑器完成它为已取消的调用所做的工作。编辑器在 `editorIdleMs` 内没有调用时结束，也会由 `unreal_stop` 结束；已有 `maxEditors` 个编辑器运行（正在结束的编辑器在其进程消失前也计入）而另一个项目需要编辑器时，最久未用的一个会结束；如果它们都在工作，则调用失败。`unreal_stop` 要等编辑器的进程消失后才返回，编辑器已经在结束时也是如此，因此 Unreal Editor 或构建这时就可以使用该项目。编辑器把读过的资产保留在内存中，保存时会覆盖磁盘上的资产，因此如果项目在它不知情时发生改变，下一次调用会在编译 C++ 代码后重新启动编辑器：项目文件、`Config/` 下的文件、资产或关卡自上次调用以来被更改、新增或删除（例如因为用户撤销了一个轮次，或在 Unreal Editor 中保存），或者 `Source/` 下的文件自其代码编译以来被更改、新增或删除。项目插件中的此类文件也算在内，而链接（例如放在别处的插件的链接）按其指向的内容计算。为此，每次调用在工作前后都会查看每个此类文件的大小和时间，在 Apple M5 Max 上查看 38,000 个资产每次约需三分之一秒。每次调用都会保存所有改变的资产和关卡，除非传入 `save: false`；结果写明保存了什么，以及什么不在磁盘上。
+`unreal_tools`、`unreal_edit` 和 `unreal_python` 为每个项目使用一个无窗口编辑器，它在 13 到 20 秒内启动，并为下一次调用保留。同一项目的调用依次等待，也会等待编辑器完成它为已取消的调用所做的工作。角色的导入或组装可能持续到 `humanTimeoutMs`，因此取消它时会直接结束编辑器，并删除届时已保存的该角色的资产。如果编辑器中还有其他调用未保存的更改，它会保留并完成该角色，完成的角色会留在项目中；原本需要等待它的调用会立即失败并说明原因，以及可以用带 `editor: true` 的 `unreal_stop` 结束它。失败的导入会以同样的方式清理，失败原因会引用 Unreal 最后记录的错误。自行失败的组装会保留其资产，失败原因会提示检查它们，因为到之后的调用时，其他资产可能已经引用它们。其余遗留资产（例如编辑器中有未保存的更改时，被取消后又失败的组装所留下的，或导入过程中应用结束所留下的）会在下一次创建该角色之前删除；编辑器中有未保存的更改时，该次调用会要求先保存项目。角色文件夹中的 `.wasd-unfinished` 文件标记这些资产，没有该文件的文件夹都不会被删除。因此同一调用总能再次导入已完成的 GLB，或重新组装 MetaHuman。编辑器在 `editorIdleMs` 内没有调用时结束，也会由 `unreal_stop` 结束；已有 `maxEditors` 个编辑器运行（正在结束的编辑器在其进程消失前也计入）而另一个项目需要编辑器时，最久未用的一个会结束；如果它们都在工作，则调用失败。`unreal_stop` 要等编辑器的进程消失后才返回，编辑器已经在结束时也是如此，因此 Unreal Editor 或构建这时就可以使用该项目。编辑器把读过的资产保留在内存中，保存时会覆盖磁盘上的资产，因此如果项目在它不知情时发生改变，下一次调用会在编译 C++ 代码后重新启动编辑器：项目文件、`Config/` 下的文件、资产或关卡自上次调用以来被更改、新增或删除（例如因为用户撤销了一个轮次，或在 Unreal Editor 中保存），或者 `Source/` 下的文件自其代码编译以来被更改、新增或删除。项目插件中的此类文件也算在内，而链接（例如放在别处的插件的链接）按其指向的内容计算。为此，每次调用在工作前后都会查看每个此类文件的大小和时间，在 Apple M5 Max 上查看 38,000 个资产每次约需三分之一秒。每次调用都会保存所有改变的资产和关卡，除非传入 `save: false`；结果写明保存了什么，以及什么不在磁盘上。
 
 Windows 会锁定正在运行的程序的库，因此构建项目的 C++ 代码或打包的游戏之前，如果项目在无窗口编辑器不知情时发生了改变，会先结束该编辑器。
 
@@ -183,7 +195,7 @@ provider `unreal` 通过 [WASD Engine 的 MCP 服务器](../game-mcp/README.zh.m
 | `UNREAL_UNAVAILABLE` | 缺少 Unreal Engine、Xcode 或 Visual Studio、没有选定不在 `/Applications/Xcode.app` 的 Xcode、用户没有为 WASD Engine 自己的构建版本接受 Epic 的许可条款、引擎正在安装、下载或不完整、WASD Engine 的插件没有编译成功或位于 Unreal 会误读的路径、这台电脑不能运行 Unreal，或插件已停止 |
 | `UNREAL_PROJECT` | 文件夹中没有项目、该文件夹不能放入新项目、Unreal 会误读其路径、项目属于更新版本的 Unreal Engine、用户还没有同意转换就要更改旧版本的项目，或 WASD Engine 自己的构建版本不能运行或打包该项目 |
 | `UNREAL_BUILD` | 项目的 C++ 代码没有编译成功（附带编译器的错误）、游戏没有打包成功，或它的应用没有签名成功 |
-| `UNREAL_EDITOR` | 无窗口编辑器没有启动、打开了其他项目、已经结束或拒绝了请求 |
+| `UNREAL_EDITOR` | 无窗口编辑器没有启动、打开了其他项目、已经结束、拒绝了请求，或仍在完成一个已停止的调用的角色 |
 | `UNREAL_NOT_RUNNING` | Session 没有正在运行的 Unreal 游戏，或游戏在启动时结束（附带其日志的末尾） |
 
 ### 进程可以访问的内容
@@ -267,7 +279,7 @@ provider `unreal` 通过 [WASD Engine 的 MCP 服务器](../game-mcp/README.zh.m
 The unreal_* tools make, edit, run, and test Unreal Engine 5.9 games: a folder with a .uproject file. Everything runs on the user's computer without a window, and the game plays in the Game tab, where the user watches and plays it.
 1. Start a new game with unreal_project: pick the template closest to it. Its level, character, camera, and input work at once, so change them instead of making your own.
 2. Change levels, actors, Blueprints, materials, and UI with the editor: unreal_edit runs its own tools, which unreal_tools finds, and unreal_python runs Python with the unreal module, for loops and for what the tools lack. Both save what they changed. They change a project of an older Unreal Engine only with convert true, once the user agreed to convert it. Never write .uasset or .umap files yourself: they are binary. Edit Config/*.ini and C++ files as text; the editor starts again with them by itself.
-3. For humans call game_create_human with a name and project. Use the returned MetaHuman Blueprint or MakeHuman mesh. Animate MakeHuman facial morphs such as jawOpen, eyeBlinkLeft and mouthSmileRight. Bring in other models, textures, and sounds you made or downloaded as .glb, .png, and .wav files, with unreal_python, whose code parameter shows how.
+3. Make people with game_create_human, when you have it: it builds, rigs, and imports one in a call. Use the MetaHuman Blueprint or MakeHuman mesh that it returns, and animate the facial morphs of a MakeHuman mesh, such as jawOpen, eyeBlinkLeft, and mouthSmileRight. Bring in other models, textures, and sounds you made or downloaded as .glb, .png, and .wav files, with unreal_python, whose code parameter shows how.
 4. Write the game's logic in Blueprints through unreal_edit. Use cpp true only with an external Unreal Engine and Xcode or Visual Studio. The managed build supports Blueprints only. In a C++ project put classes under Source. The next run or edit compiles them and reports the compiler's errors.
 5. Test with unreal_play: it restarts the game when files changed, then plays your steps with keys, mouse, and code, and shows the shots. Test a whole feature per call and fix every error it reports. unreal_run only starts the game.
 Unreal measures in centimeters, with Z up and X forward; rotations are roll, pitch, yaw in degrees. The first start of a project takes minutes while shaders compile; later ones take seconds.
@@ -276,7 +288,7 @@ Unreal games cannot yet be shared or released on WASD Engine, use its Godot add-
 
 #### Token 影响
 
-该段落约 2,000 个字符。
+该段落约 2,300 个字符。
 
 #### KV Cache 影响
 
@@ -286,11 +298,11 @@ Unreal games cannot yet be shared or released on WASD Engine, use its Godot add-
 
 #### 模型可见内容
 
-上面的九个 `unreal_*` 工具，每个都带有可选的 `project`。`unreal_play` 描述步骤中的事件（用 Unreal 的名称按键、移动鼠标、使用手柄摇杆或输入文字）以及 Python 和控制台步骤。`unreal_python` 给出导入文件的代码，两者都说明 Python 如何改变正在运行的游戏。`unreal_edit` 和 `unreal_python` 接受 `convert`，它只用于用户同意转换旧版本 Unreal Engine 的项目之后。连接的 agent 看到相同的工具，其中 `project` 是绝对路径，对 `unreal_project` 为必填，并多出 `session`。
+上面的九个 `unreal_*` 工具，每个都带有可选的 `project`。`unreal_play` 描述步骤中的事件（用 Unreal 的名称按键、移动鼠标、使用手柄摇杆或输入文字）以及 Python 和控制台步骤。`unreal_python` 给出导入文件的代码（会把共用一个骨架的网格体合并为一个），两者都说明 Python 如何改变正在运行的游戏。`unreal_edit` 和 `unreal_python` 接受 `convert`，它只用于用户同意转换旧版本 Unreal Engine 的项目之后。连接的 agent 看到相同的工具，其中 `project` 是绝对路径，对 `unreal_project` 为必填，并多出 `session`。
 
 #### Token 影响
 
-这些声明约 11,800 个字符的 JSON，面向连接的 agent 时约 14,300 个；provider 的那一行和第一步中提到 `unreal_project` 的部分为 MCP 服务器的指令增加约 100 个字符，它的指南约 2,400 个字符，出现在 `plugin` 为 `unreal` 的 `search_game_tools` 结果中。
+这些声明约 12,300 个字符的 JSON，面向连接的 agent 时约 14,800 个；provider 的那一行和第一步中提到 `unreal_project` 的部分为 MCP 服务器的指令增加约 100 个字符，它的指南约 2,600 个字符，出现在 `plugin` 为 `unreal` 的 `search_game_tools` 结果中。
 
 #### KV Cache 影响
 
@@ -333,7 +345,7 @@ Unreal games cannot yet be shared or released on WASD Engine, use its Godot add-
 - **只有游戏项目文件夹中的项目有历史记录和备份**：WASD Engine 只为在它的某个游戏项目的文件夹中创建的 Unreal 项目保留这两者，不为从其他位置打开的项目保留。
 - **两个编辑器可能互相覆盖**：没有任何机制阻止用户自己的 Unreal Editor 与无窗口编辑器保存同一个资产，而在一次调用运行期间发生的改变会被当作无窗口编辑器自己的改变。
 - **撤销一个轮次后，编辑器中可能仍有未保存的更改**：已取消的调用或带 `save: false` 的调用所做但未保存的更改会留在无窗口编辑器中，并由下一次调用保存；只有当撤销改变了磁盘上的文件时，编辑器才会重新启动，不再带有这些更改。
-- **不检查编辑器所需的可用空间或内存**：无论有多少可用内存，无窗口编辑器都会启动；引擎和项目的缓存会在 Unreal 自己的文件夹中增长。
+- **不检查编辑器所需的可用空间或内存**：无论有多少可用内存，无窗口编辑器都会启动；引擎和项目的缓存会在 Unreal 自己的文件夹中增长。在 Apple M5 Max 上，编辑器导入一个 `hero` 或 `cinematic` 角色时最多占用约 17 GB 内存，组装一个 MetaHuman 时约 24 GB。
 - **引擎文件夹中的 Python 文件**：Unreal 自己的构建工具会在那里写入日志和编译后的 Python 文件，与用户自己运行它们时一样。
 
 <a id="dev-note"></a>

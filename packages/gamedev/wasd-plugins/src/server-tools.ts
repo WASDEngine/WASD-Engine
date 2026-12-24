@@ -5,8 +5,8 @@
 import { defineTool, type ToolDefinition, type ToolRunContext } from '@deepseek-ai/dsh-tools'
 import { formatPrice, MultiplayerError } from './multiplayer-api.ts'
 import {
-  BOOLEAN, chooseServer, coveredOnConfirm, coveredWhileLeft, coverFields, coverFor, coveringServersLine, estimatesJson,
-  findSize, FOR_USER, givenServers, heldCovers, hostOf, json, JSON_VALUE, notApproved, pendingCover, readPlans,
+  answeredCover, assertNever, BOOLEAN, chooseServer, coveredOnConfirm, coveredWhileLeft, coverFields, coverFor, coveringServersLine,
+  estimatesJson, findSize, FOR_USER, givenServers, heldCovers, hostOf, json, JSON_VALUE, notApproved, pendingCover, readPlans,
   releasedGame, releasedGameOf, SERVER, serverJson, serverLine, signedIn, sizeLine, STRING, text, type ServerCover,
 } from './multiplayer-parts.ts'
 import {
@@ -23,7 +23,7 @@ function newServerPrompt(size: string, price: string, game: string, site: string
     case 'paid': return createPaidPrompt(size, game, site)
     case 'given': return createFreePrompt(size, game, site)
     case 'plan': return createFreePrompt(size, game, site, cover.plan)
-    default: return cover satisfies never
+    default: return assertNever(cover)
   }
 }
 
@@ -175,19 +175,20 @@ export function serverTools(host: MultiplayerToolHost, surface: MultiplayerSurfa
           what: `This is the ${size.name} server for ${game.title} whose purchase was started earlier and still awaits confirmation, so WASD Engine started no other. ${cover === undefined ? `It costs ${price} a month.` : `It is ${coveredWhileLeft(size.name, price, cover)}`}`,
         }
       } else {
-        const cover = coverFor(plans, size.id)
+        const expected = coverFor(plans, size.id)
+        const prompt = newServerPrompt(size.name, price, game.title, hostOf(access.origin), expected)
+        const answer = await surface.approve(exec, 'wasd_server_create', prompt)
+        if (answer !== 'approved') {
+          return { status: answer, size: size.id, price, ...coverFields(expected), for_user: notApproved(answer, 'created or charged') }
+        }
+        const pending = await api.create(game.id, size.id, args.name?.trim())
+        const cover = answeredCover(plans, pending, expected)
         const held = cover === undefined && heldCovers(plans, size.id) > 0
           ? ' The servers of this account that would cover it at no extra cost are held by other requests that await confirmation; if one of them is cancelled or expires before you confirm, the page shows that nothing more is charged for this server.'
           : ''
         const what = cover === undefined
           ? `This is ${aSize(size.name)} server for ${game.title} at ${price} a month.${held}`
           : `This is ${aSize(size.name)} server for ${game.title}, ${coveredWhileLeft(size.name, price, cover)}`
-        const prompt = newServerPrompt(size.name, price, game.title, hostOf(access.origin), cover)
-        const answer = await surface.approve(exec, 'wasd_server_create', prompt)
-        if (answer !== 'approved') {
-          return { status: answer, size: size.id, price, ...coverFields(cover), for_user: notApproved(answer, 'created or charged') }
-        }
-        const pending = await api.create(game.id, size.id, args.name?.trim())
         started = { id: pending.server.id, confirm_url: pending.confirm_url, expires_at: pending.expires_at, cover, what }
       }
       const cover = started.cover
@@ -281,7 +282,7 @@ export function serverTools(host: MultiplayerToolHost, surface: MultiplayerSurfa
 
   const manage = defineTool({
     name: 'wasd_server_manage',
-    description: 'Start, stop, restart, back up, or restore a dedicated server. Stopping keeps the world and the monthly price; only deleting ends billing. Players get a warning before a stop or restart. restore replaces the current world with a backup from wasd_server_status or the backup list it returns, so ask the user first.',
+    description: 'Start, stop, restart, back up, or restore a dedicated server. Stopping keeps the world and a paid server\'s monthly price, which only deleting the server ends. Players get a warning before a stop or restart. restore replaces the current world with a backup from wasd_server_status or the backup list it returns, so ask the user first.',
     parameters: {
       project: PROJECT,
       server: SERVER,
@@ -318,20 +319,28 @@ export function serverTools(host: MultiplayerToolHost, surface: MultiplayerSurfa
       }
       const action = args.action
       const changed = await api.act(server.id, action, action === 'restore' ? args.backup_id : undefined)
+      const kept = changed.granted === true
+        ? 'its world stays, and it still counts as one of the account\'s free servers'
+        : 'its world and its monthly price stay'
       const done: Record<typeof action, string> = {
         start: `${changed.name} is starting.`,
-        stop: `${changed.name} is stopping after a warning to its players; its world and its monthly price stay.`,
+        stop: `${changed.name} is stopping after a warning to its players; ${kept}.`,
         restart: `${changed.name} restarts after a warning to its players.`,
         backup: `${changed.name} is backing up its world.`,
         restore: `${changed.name} is restoring the backup; players get a warning before it restarts.`,
       }
-      return { status: 'done', server: serverJson(changed), for_user: `${done[action]} ${serverLine(changed)}` }
+      // A suspended server runs only once something pays for it again, whether it is started or stopped meanwhile.
+      const idle = changed.state === 'suspended' && action !== 'backup' && action !== 'restore'
+      const what = idle
+        ? `Nothing pays for ${changed.name} now, so it is suspended and does not run until it is paid for again; its card on the WASD Engine site's game servers page says how.`
+        : done[action]
+      return { status: 'done', server: serverJson(changed), for_user: `${what} ${serverLine(changed)}` }
     },
   })
 
   const change = defineTool({
     name: 'wasd_server_change',
-    description: 'Change a dedicated server\'s size, or delete the server. It never changes the bill by itself: it returns a page on the WASD Engine site where the user confirms. For a paid server, a bigger size is charged from the confirmation, prorated, and a smaller one credited. A free server (wasd_server_status marks it) moved to a size that none of the account\'s free servers is left for becomes a new purchase at that size\'s monthly price, with no credit. A size that one is left for (wasd_server_plans says which) is free while one is left when the user confirms, and so is a size that the plan\'s included server covers, for the server that uses it. When the account already pays for an unused server of the new size, that size is not charged again while it is still unused. Deleting stops the server and deletes its world 7 days later; a paid server\'s monthly price comes off the bill unless the confirmation page says another of the account\'s servers keeps it, and a free one changes no bill. Deleting a server whose purchase still awaits confirmation cancels that purchase, which never ran or charged anything. Tell the user the price difference or what deleting loses before calling it.',
+    description: 'Change a dedicated server\'s size, or delete the server. It never changes the bill by itself: it returns a page on the WASD Engine site where the user confirms. For a paid server, a bigger size is charged from the confirmation, prorated, and a smaller one credited. A free server (wasd_server_status marks it) moved to a size that none of the account\'s free servers is left for becomes a new purchase at that size\'s monthly price, with no credit. A size that one is left for (wasd_server_plans says which) is free while one is left when the user confirms, and so is a size that the plan\'s included server covers, for the server that uses it. When the account already pays for an unused server of the new size, that size is not charged again while it is still unused. A suspended server, which nothing pays for now, changes only to a size that a free or unused paid server of the account\'s covers, and then starts again; otherwise its size can change once it is paid for again, and its card on the site\'s game servers page says how. Deleting stops the server and deletes its world 7 days later; a paid server\'s monthly price comes off the bill unless the confirmation page says another of the account\'s servers keeps it, and a free or suspended one changes no bill unless that page says so. Deleting a server whose purchase still awaits confirmation cancels that purchase, which never ran or charged anything. Tell the user the price difference or what deleting loses before calling it.',
     parameters: {
       project: PROJECT,
       server: SERVER,
@@ -344,15 +353,19 @@ export function serverTools(host: MultiplayerToolHost, surface: MultiplayerSurfa
       const { api, game, access } = await releasedGameOf(host, args.project, exec)
       const server = await chooseServer(api, game.id, args.server)
       const granted = server.granted === true
+      const suspended = server.state === 'suspended'
       if (args.delete === true) {
+        let deleted: DeletedServer = granted ? 'free' : 'paid'
         // Deleting a server whose purchase still awaits confirmation cancels that purchase, on the site's page too.
-        const deleted: DeletedServer = server.state === 'awaiting_confirmation' ? 'purchase' : granted ? 'free' : 'paid'
+        if (server.state === 'awaiting_confirmation') deleted = 'purchase'
+        else if (suspended) deleted = 'suspended'
         const answer = await surface.approve(exec, 'wasd_server_change', deletePrompt(server.name, deleted, hostOf(access.origin)))
         if (answer !== 'approved') return { status: answer, server_id: server.id, for_user: notApproved(answer, deleted === 'purchase' ? 'cancelled' : 'deleted') }
         const pending = await api.remove(server.id)
         const what: Record<DeletedServer, string> = {
           purchase: `This cancels the purchase of ${server.name}: it never ran and was never charged, so cancelling it costs nothing.`,
-          free: `This deletes ${server.name}: it stops for every player and its world is deleted 7 days later; it is one of the account's free servers, so the bill does not change.`,
+          free: `This deletes ${server.name}: it stops for every player and its world is deleted 7 days later; it is one of the account's free servers, so the bill does not change, unless the confirmation page says it does.`,
+          suspended: `This deletes ${server.name}: its world is deleted 7 days later; it is suspended and nothing pays for it now, so the bill does not change, unless the confirmation page says it does.`,
           paid: `This deletes ${server.name}: it stops for every player and its world is deleted 7 days later; its monthly price comes off the bill, unless the confirmation page says another of the account's servers keeps it.`,
         }
         const shown = await confirmation(pending.confirm_url, what[deleted], exec)
@@ -373,17 +386,24 @@ export function serverTools(host: MultiplayerToolHost, surface: MultiplayerSurfa
       if (size.id === server.size) throw new MultiplayerError(`${server.name} is already ${size.name}.`)
       const current = plans.sizes.find(candidate => candidate.id === server.size)
       const price = formatPrice(size.price_cents, plans.currency)
-      const cover = coverFor(plans, size.id, server)
-      const free = cover !== undefined && cover.kind !== 'paid'
+      const expected = coverFor(plans, size.id, server)
+      // The site changes a suspended server only to a size that one of the account's servers covers. While one that the
+      // account pays for is unused, another server may move to it and leave the plan's, which only the site can tell.
+      if (suspended && expected === undefined && (plans.unused_paid ?? []).length === 0) {
+        throw new MultiplayerError(`${server.name} is suspended, since nothing pays for it now, and no free or unused server of the account's covers ${aSize(size.name)} one. Its size can change once it is paid for again; its card on the WASD Engine site's game servers page says how.`, 'billing_suspended')
+      }
+      const free = expected !== undefined && expected.kind !== 'paid'
       const from: PromptSize = {
         name: current?.name ?? server.size,
         price: current === undefined ? undefined : formatPrice(current.price_cents, plans.currency),
         free: granted,
+        suspended,
       }
       const fromLabel = sizeLabels(from).en
-      const answer = await surface.approve(exec, 'wasd_server_change', resizePrompt(server.name, from, { name: size.name, price, free }, hostOf(access.origin), cover))
-      if (answer !== 'approved') return { status: answer, server_id: server.id, size: size.id, price, ...coverFields(cover), for_user: notApproved(answer, 'changed') }
+      const answer = await surface.approve(exec, 'wasd_server_change', resizePrompt(server.name, from, { name: size.name, price, free }, hostOf(access.origin), expected))
+      if (answer !== 'approved') return { status: answer, server_id: server.id, size: size.id, price, ...coverFields(expected), for_user: notApproved(answer, 'changed') }
       const pending = await api.resize(server.id, size.id)
+      const cover = answeredCover(plans, pending, expected)
       let what = `This changes ${server.name} from ${fromLabel} to ${size.name} at ${price} a month.`
       let confirmMessage = `Confirm changing the server ${server.name} to ${size.name} at ${price} a month on the WASD Engine site.`
       if (cover !== undefined) {

@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Unreal Engine",
-    "description": "エージェントと Unreal Engine 5.9 のゲームを制作、編集、実行、テストします。Apple シリコン搭載の Mac と Windows x64 では、MetaHuman Creator を含む WASD Engine 独自のビルドが利用可能な場合は、そのビルドを優先します。"
+    "description": "エージェントと Unreal Engine 5.9 のゲームを制作、編集、実行、テストします。WASD Engine 独自のビルドが利用できる場合はそれを使い、できない場合は Epic Games からインストールした Unreal Engine を、Xcode のある Mac または Visual Studio のある Windows PC で使います。"
   }
 }

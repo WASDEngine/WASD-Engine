@@ -16,6 +16,7 @@ import { useCallback, useEffect, useId, useState } from 'react'
 import { Button, Switch, useClipboardCopy } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {
   AccountAllowance, AccountAutoRecharge, AccountAutoRechargeChange, AccountRechargePrice, AccountReferral, AccountUsageResets,
+  AccountUserId,
 } from '@deepseek-ai/dsh-deepseek-account/types'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { AccountSnapshot } from './AccountSection.tsx'
@@ -47,6 +48,14 @@ export function dollars(cents: number): string {
 /** @returns the formatter of whole percents in the page language. */
 export function percentFormat(): Intl.NumberFormat {
   return new Intl.NumberFormat(pageLanguage(), { style: 'percent', maximumFractionDigits: 0 })
+}
+
+/**
+ * @param snapshot - the account settings plugin's snapshot.
+ * @returns the account's id, or undefined while its profile is not read.
+ */
+export function accountId({ details }: AccountSnapshot): AccountUserId | undefined {
+  return details?.profile?.status === 'ready' ? details.profile.value.id ?? undefined : undefined
 }
 
 /**

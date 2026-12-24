@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import errno
 import io
 import json
 import os
@@ -185,6 +186,36 @@ class WindowsRuntimeTest(unittest.TestCase):
         win.check_plugin(str(installed / ("WasdEngine-" + mac.SOURCE)))
         update = mac.package(str(self.stage), str(self.folder / "plugin"), str(self.manifest.parent), mac.OTHER_SOURCE, str(self.manifest))
         self.assertEqual(update["artifacts"][win.KEY]["parts"], artifact["parts"])
+
+    def test_names_a_folder_for_paths_past_the_length_that_windows_opens(self) -> None:
+        self.assertEqual(win.long_path("/builds/runtime"), "\\\\?\\" + os.path.abspath("/builds/runtime") if os.name == "nt" else "/builds/runtime")
+        with mock.patch.object(win.os, "name", "nt"):
+            self.assertEqual(win.long_path("C:\\src\\engine/runtime"), "\\\\?\\C:\\src\\engine\\runtime")
+            self.assertEqual(win.long_path("\\\\pc\\share\\runtime"), "\\\\?\\UNC\\pc\\share\\runtime")
+            self.assertEqual(win.long_path("\\\\?\\C:\\src\\runtime"), "\\\\?\\C:\\src\\runtime")
+
+    @unittest.skipIf(os.name == "nt", "a link takes the place of the prefix that Windows has")
+    def test_installs_and_replaces_a_build_whose_paths_are_too_long_for_windows(self) -> None:
+        """Windows finds nothing below the root here, unless the root has the form for long paths."""
+        self.install.mkdir()
+        prefixed = self.root / "prefixed"
+        prefixed.symlink_to(self.install, target_is_directory=True)
+
+        def limited(function: Any) -> Any:
+            def call(path: Any, *args: Any, **options: Any) -> Any:
+                if str(path).startswith(str(self.install) + os.sep):
+                    raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), str(path))
+                return function(path, *args, **options)
+            return call
+
+        with mock.patch.object(win, "long_path", return_value=str(prefixed), create=True), \
+             mock.patch.object(runtime, "open", limited(open), create=True), \
+             mock.patch.object(runtime, "creator_inventory", limited(runtime.creator_inventory)), \
+             mock.patch.object(runtime.shutil, "rmtree", limited(runtime.shutil.rmtree)):
+            for _ in range(2):
+                self.command("install", "--manifest", str(self.manifest), "--target", win.KEY, "--root", str(self.install))
+        self.assertEqual(os.listdir(self.install), [win.KEY])
+        win.check_stage(str(self.install / win.KEY))
 
     def test_system_tar_unpacks_hashed_downloads_from_a_unicode_working_directory(self) -> None:
         """Match systemTar in own-build.ts, including names without extensions and relative paths."""

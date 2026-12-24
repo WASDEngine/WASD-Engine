@@ -101,7 +101,8 @@ async function start(engines: GameEngineChoice | null, background = true) {
   await ctx.plugin(ToolSetup, { background, retryInitialMs: 20, retryMaxMs: 20 })
   const seen: ToolSetupView[] = []
   void (async () => { for await (const view of ctx.toolSetup.follow(ended.signal)) seen.push(view) })()
-  return { ctx, fiber, seen, states: () => seen.at(-1)?.items.map(({ id, state, calls }) => [id, state, calls.prefix]) }
+  const states = () => seen.at(-1)?.items.map(({ id, state, calls }) => [id, state, ...calls.map(({ prefix }) => prefix)])
+  return { ctx, fiber, seen, states }
 }
 
 describe('in the set-up', () => {
@@ -139,7 +140,7 @@ describe('in the set-up', () => {
     const { ctx, states } = await start('godot')
     const godot = provider('godot')
     ctx.gameEngines.provide(godot)
-    await vi.waitFor(() => { expect(states()).toEqual([['godot', 'failed', 'godot_']]) })
+    await vi.waitFor(() => { expect(states()).toEqual([['godot', 'failed', 'godot_', 'game_create_human']]) })
     const begun = performance.now()
     const before = godot.install.mock.calls.length
     await vi.waitFor(() => { expect(godot.install.mock.calls.length).toBeGreaterThan(before + 2) })
@@ -152,7 +153,7 @@ describe('in the set-up', () => {
     const unreal = provider('unreal', { state: 'ready' })
     ctx.gameEngines.provide(unreal)
     ctx.gameEngines.provide(provider('godot', { state: 'ready' }))
-    await vi.waitFor(() => { expect(states()).toEqual([['godot', 'ready', 'godot_']]) })
+    await vi.waitFor(() => { expect(states()).toEqual([['godot', 'ready', 'godot_', 'game_create_human']]) })
     expect(seen.length).toBeGreaterThan(0)
     expect(unreal.view).not.toHaveBeenCalled()
   })
@@ -164,6 +165,6 @@ describe('in the set-up', () => {
     await vi.waitFor(() => { expect(states()).toEqual([]) })
     expect(godot.install).not.toHaveBeenCalled()
     godot.show({ state: 'installing', progress: { phase: 'downloading', receivedBytes: 1, totalBytes: 4 } })
-    await vi.waitFor(() => { expect(states()).toEqual([['godot', 'downloading', 'godot_']]) })
+    await vi.waitFor(() => { expect(states()).toEqual([['godot', 'downloading', 'godot_', 'game_create_human']]) })
   })
 })

@@ -1,10 +1,15 @@
-/** WASD Engine: the account card and the out-of-usage tile keep their text and controls apart in a narrow window. */
+/**
+ * WASD Engine: the account card and the out-of-usage tile keep their text and controls apart in a narrow window, the
+ * promotion card leaves room for the chats above it in a short one, and a server's long name for its state.
+ */
 import { readFileSync } from 'node:fs'
 import { expect, it } from 'vitest'
 
 const read = (file: string): string => readFileSync(new URL(`../src/client/${file}`, import.meta.url), 'utf8')
 const account = read('AccountSection.module.css')
 const tile = read('wasdengine-usage-tile.module.css')
+const promotion = read('wasdengine-promotion-card.module.css')
+const servers = read('wasdengine-game-servers-row.module.css')
 
 /** The declarations of the last rule of `sheet` with exactly `selector`, which wins over earlier ones. */
 const rule = (sheet: string, selector: string): string =>
@@ -43,4 +48,17 @@ it('keeps the buttons of a usage reset and of the offers under it in one column,
   // The line separates the reset, which costs nothing, from the offers; without a reset there is none.
   expect(rule(wide, '.part + .offers')).toContain('border-top: 0.5px solid var(--dsw-alias-border-l1);')
   expect(rule(wide, '.offers')).not.toContain('border')
+})
+
+it('lets the promotion card\'s headline take two lines at most in a short window', () => {
+  const short = rule(promotion, ".card[data-short='true'] .title")
+  expect(short).toContain('line-clamp: 2;')
+  expect(short).toContain('overflow: hidden;')
+})
+
+it('cuts a server\'s long name off before the state that follows it in the sidebar row', () => {
+  const lead = rule(servers, '.lead')
+  expect(lead).toContain('display: inline-block;')
+  expect(lead).toContain('max-width: 60%;')
+  expect(lead).toContain('text-overflow: ellipsis;')
 })

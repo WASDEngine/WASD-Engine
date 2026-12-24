@@ -1,6 +1,6 @@
 /** Validated platform HTTP messages and restricted browser destinations. */
 import { z } from 'zod'
-import type { AccountNotificationEvent, AccountNotificationId, SignInErrorCode } from './types.ts'
+import type { AccountNotificationEvent, AccountNotificationId, AccountUsageResetId, SignInErrorCode } from './types.ts'
 
 /** Request header carrying the account token on every request the token authenticates. */
 export const ACCOUNT_TOKEN_HEADER = 'x-dsh-auth-token'
@@ -185,14 +185,16 @@ export function requestAutoRecharge(origin: string, token: string, enabled: bool
  * WASD Engine: use one of the account's usage resets at the WASD Engine account service.
  * @param origin - configured origin matching the grant issuer.
  * @param token - stored account grant.
+ * @param reset - the reset to use; the service uses no other in its place.
  * @param signal - credential lifetime and request timeout.
  * @param headers - deployment and client identity headers for this origin.
  * @returns successful business payload, which `wasdengine-allowance.ts` validates.
  */
-export function requestUsageReset(origin: string, token: string,
+export function requestUsageReset(origin: string, token: string, reset: AccountUsageResetId,
   signal: AbortSignal, headers: Record<string, string>): Promise<unknown> {
   return platformRequest(`${origin}/api/v0/users/use_usage_reset`, {
-    method: 'POST', headers: { ...accountHeaders(headers, token), 'content-type': 'application/json' }, body: '{}',
+    method: 'POST', headers: { ...accountHeaders(headers, token), 'content-type': 'application/json' },
+    body: JSON.stringify({ reset }),
   }, signal)
 }
 

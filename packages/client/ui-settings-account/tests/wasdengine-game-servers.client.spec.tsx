@@ -16,7 +16,9 @@ import { AccountSection, type AccountSectionInjected, type AccountSnapshot } fro
 import { de, en, es, fr, ja, pt, ru, zh } from '../src/client/locales.ts'
 import { WASDENGINE_GAME_SERVERS_MESSAGES } from '../src/client/locales/wasdengine-game-servers.ts'
 import { brandAccountDictionaries } from '../src/client/wasdengine-copy.ts'
-import { serverDetail, serversPageUrl, serverState, serverTitle } from '../src/client/wasdengine-game-servers.tsx'
+import {
+  keyedServers, serverDetail, serversPageUrl, serverState, serverTitle, WasdengineGameServers,
+} from '../src/client/wasdengine-game-servers.tsx'
 
 afterEach(() => { cleanup(); document.documentElement.lang = '' })
 
@@ -35,7 +37,7 @@ const lantern: AccountGameServer = {
   size: 'Medium', covered: 'paid', state: 'running', count: 1, name: 'Lantern Keep server', game: 'Lantern Keep',
 }
 const pro = (servers: readonly AccountGameServer[], total = servers.length): AccountGameServers => ({
-  plan: 'pro', total, unused: servers.filter(server => server.name === undefined).length, servers,
+  plan: 'pro', total, unused: servers.filter(server => server.state === 'unused').length, servers,
 })
 
 function mount(gameServers: AccountGameServers | undefined, language: keyof typeof branded = 'en', view: AccountView = signedIn) {
@@ -85,6 +87,35 @@ describe('WASD Engine game servers in Settings › Account', () => {
     mount(pro([{ ...included, count: 3 }], 3))
     expect(rows()).toEqual([[['3 Small servers', 'Included with Pro'], 'Unused']])
     expect(screen.queryByText(/^And /u)).toBeNull()
+  })
+
+  it('lists a server that no game uses and that is not ready for one with its state, and never says how to use it', () => {
+    mount(pro([
+      { size: 'Medium', state: 'suspended', count: 1 },
+      { size: 'Small', covered: 'paid', state: 'awaiting_confirmation', count: 1 },
+      lantern,
+    ]))
+    expect(rows()).toEqual([
+      [['Medium server', ''], 'Suspended'],
+      [['Small server', 'Billed monthly'], 'Waiting for your confirmation'],
+      [['Lantern Keep server', 'Medium · Billed monthly'], 'Running'],
+    ])
+    expect(screen.queryByText(branded.en.gameServersUse)).toBeNull()
+  })
+
+  it('keeps the row of a server while others come, go, and change, also of two that read alike', () => {
+    const list = (servers: readonly AccountGameServer[]) => (
+      <WasdengineGameServers gameServers={pro(servers)} usageUrl={signedIn.links.usageUrl} t={makeTranslate(branded.en)} />
+    )
+    const { rerender } = render(list([lantern, lantern]))
+    const [first, second] = screen.getAllByRole('listitem')
+    rerender(list([included, { ...lantern, state: 'sleeping' }, lantern]))
+    const [, third, fourth] = screen.getAllByRole('listitem')
+    expect([third === first, fourth === second]).toEqual([true, true])
+    expect(within(first!).getByText('Asleep')).toBeTruthy()
+    const keys = keyedServers([included, lantern, lantern]).map(({ key }) => key)
+    expect(new Set(keys).size).toBe(3)
+    expect(keyedServers([lantern, included]).map(({ key }) => key)).toEqual([keys[1], keys[0]])
   })
 
   it('has no game servers rows without a server or before an account is signed in', () => {

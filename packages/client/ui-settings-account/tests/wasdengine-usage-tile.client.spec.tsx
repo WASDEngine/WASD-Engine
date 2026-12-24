@@ -21,7 +21,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { GlobalStandardProps, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { QuotaNoticeOwnerProps, TurnFailureOwnerProps } from '@deepseek-ai/dsh-client-ui-chat/client'
-import type { AccountAllowance, AccountDetails } from '@deepseek-ai/dsh-deepseek-account/types'
+import type { AccountAllowance, AccountDetails, AccountUsageResetId } from '@deepseek-ai/dsh-deepseek-account/types'
 import { ok } from '@deepseek-ai/dsh-remote-mock'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import { createClientTest, webApp } from '@deepseek-ai/dsh-client-test-runtime/src/assembly/index.ts'
@@ -39,6 +39,8 @@ import {
 afterEach(() => { cleanup(); document.documentElement.lang = ''; vi.useRealTimers(); vi.unstubAllEnvs(); vi.restoreAllMocks() })
 
 const branded = brandAccountDictionaries({ en, zh, ja, es, fr, de, ru, pt })
+/** The reset that is used next, as the service names it. */
+const RESET = 'reset-1' as AccountUsageResetId
 const copy = branded.en
 const PLANS = 'http://localhost:8081/top_up'
 const OFFER: UsageTileOffer = {
@@ -317,7 +319,7 @@ describe('WASD Engine out-of-usage tile', () => {
   it('offers a usage reset first, above the offers and their prices, and asks before it uses one', () => {
     const offers = { ...pro, nextPlan: toMax, autoRecharge: { enabled: false, price: { cents: 1000, samePricePlan: 'pro' } } } as const
     const { askUsageReset, open, setAutoRecharge } = mountTile(
-      account({ ...offers, usageResets: { held: 1, usable: true } }), { desktop: true },
+      account({ ...offers, usageResets: { held: 1, next: RESET, usable: true } }), { desktop: true },
     )
     expect(screen.getByRole('region', { name: UNTIL })).toBeTruthy()
     const reset = "You have 1 usage reset. Use it to set this month's AI usage back to 100%."
@@ -336,7 +338,7 @@ describe('WASD Engine out-of-usage tile', () => {
 
   it('counts the resets, and speaks of a Free account\'s credits, beside its Pro offer', () => {
     document.documentElement.lang = 'de'
-    mountTile(account({ ...free, nextPlan: toPro, usageResets: { held: 1200, usable: true } }), { offer: OFFER })
+    mountTile(account({ ...free, nextPlan: toPro, usageResets: { held: 1200, next: RESET, usable: true } }), { offer: OFFER })
     // The count and the percent are formatted in the page language.
     expect(shown()).toEqual([
       copy.usageTileCreditsTitle,
@@ -345,27 +347,27 @@ describe('WASD Engine out-of-usage tile', () => {
     ])
     cleanup()
     document.documentElement.lang = ''
-    mountTile(account({ ...free, usageResets: { held: 1, usable: true } }))
+    mountTile(account({ ...free, usageResets: { held: 1, next: RESET, usable: true } }))
     expect(screen.getByText('You have 1 usage reset. Use it to fill your AI credits back up to 100%.')).toBeTruthy()
     cleanup()
-    mountTile(account({ ...pro, usageResets: { held: 2, usable: true } }))
+    mountTile(account({ ...pro, usageResets: { held: 2, next: RESET, usable: true } }))
     expect(screen.getByText("You have 2 usage resets. Use one to set this month's AI usage back to 100%.")).toBeTruthy()
   })
 
   it('says until which day the reset used next works, under what it does', () => {
     vi.useFakeTimers({ now: new Date('2026-12-23T12:00:00Z'), toFake: ['Date'] })
-    mountTile(account({ ...free, usageResets: { held: 1, usable: true, expiresOn: '2027-01-31' } }))
+    mountTile(account({ ...free, usageResets: { held: 1, next: RESET, usable: true, expiresOn: '2027-01-31' } }))
     const does = 'You have 1 usage reset. Use it to fill your AI credits back up to 100%.'
     expect(shown().slice(0, 4)).toEqual([copy.usageTileCreditsTitle, does, 'Your reset expires on January 31.', '[* Use reset]'])
     expect(screen.getByRole('button', { name: copy.usageResetUse, description: `${does} Your reset expires on January 31.` })).toBeTruthy()
     cleanup()
-    mountTile(account({ ...free, usageResets: { held: 2, usable: true, expiresOn: '2027-12-31' } }))
+    mountTile(account({ ...free, usageResets: { held: 2, next: RESET, usable: true, expiresOn: '2027-12-31' } }))
     expect(shown()[2]).toBe('Your next reset expires on December 31, 2027.')
   })
 
   it('says that auto recharge uses no reset while the next message would buy more credits', () => {
     const { plan: _plan, ...top } = pro
-    const usageResets = { held: 1, usable: true }
+    const usageResets = { held: 1, next: RESET, usable: true }
     mountTile(account({ ...top, usageResets, autoRecharge: { enabled: true } }), { desktop: true })
     expect(shown().slice(2)).toEqual(['[* Use reset]', 'Auto recharge', copy.usageTileRechargeOn, copy.usageTileRechargeKeepsReset])
     cleanup()
@@ -377,13 +379,13 @@ describe('WASD Engine out-of-usage tile', () => {
   })
 
   it('offers no reset that would change nothing, and none once the account has usage again', () => {
-    mountTile(account({ ...pro, usageResets: { held: 1, usable: false } }), { desktop: true })
+    mountTile(account({ ...pro, usageResets: { held: 1, next: RESET, usable: false } }), { desktop: true })
     expect(shown()).toEqual([UNTIL, copy.usageTileBiggerPlan, copy.usageTilePlanMore, '[* Upgrade]'])
     cleanup()
-    const { read } = mountTile(account({ ...pro, usageResets: { held: 2, usable: true } }), { desktop: true })
+    const { read } = mountTile(account({ ...pro, usageResets: { held: 2, next: RESET, usable: true } }), { desktop: true })
     expect(shown()).toContain('[* Use reset]')
     const full: AccountAllowance = { ...pro, remainingPercent: 100, remainingShare: 1, usedUp: false }
-    act(() => { read(account({ ...full, usageResets: { held: 1, usable: false } })) })
+    act(() => { read(account({ ...full, usageResets: { held: 1, next: RESET, usable: false } })) })
     expect(screen.queryByRole('region')).toBeNull()
     expect(screen.queryByRole('button')).toBeNull()
     expect(screen.getByText(copy.usageTileStopped)).toBeTruthy()
@@ -514,7 +516,7 @@ composition('tells other plugins when the account\'s AI usage is used up', async
 composition('opens the usage reset dialog from the tile', async ({ start }) => {
   vi.stubEnv('DSH_CLIENT_VERSION', '0.0.0-test')
   const c = await start()
-  const held: AccountAllowance = { ...pro, usageResets: { held: 1, usable: true } }
+  const held: AccountAllowance = { ...pro, usageResets: { held: 1, next: RESET, usable: true } }
   c.mock.remote.account.getBalance.mockResolvedValue(ok(account(held).details!.balance!))
   c.mock.streams.push('account/watch', { type: 'snapshot', state: account().view! })
   await vi.waitFor(() => { expect(c.ctx.accountUi.usedUp.getSnapshot()).toBe(true) })
@@ -524,7 +526,7 @@ composition('opens the usage reset dialog from the tile', async ({ start }) => {
   expect(reset.getSnapshot().question).toBeNull()
   const askUsageReset = tile.inject!().askUsageReset as WasdengineUsageTileInjected['askUsageReset']
   askUsageReset()
-  expect(reset.getSnapshot().question).toEqual({ allowance: held, held: 1, request: 'none' })
+  expect(reset.getSnapshot().question).toEqual({ reset: RESET, allowance: held, held: 1, request: 'none' })
   expect(c.mock.remote.account.resetUsage).not.toHaveBeenCalled()
 }, 60_000)
 

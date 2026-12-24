@@ -46,7 +46,7 @@ import { defaultWindowSize, fixedFps, MAX_FIXED_FPS, parseEngineArgs, parseGameA
 import { LogSequence } from './logs.ts'
 import { godotMcpProvider } from './mcp.ts'
 import { creditsAceMusic } from './music-record.ts'
-import { refuseCSharp, resolveGodotProject, resolveScene } from './project.ts'
+import { refuseCSharp, refuseNetworkPath, resolveGodotProject, resolveScene } from './project.ts'
 import { GodotRun, MAX_INPUT_EVENTS, type GodotRunSpec } from './run.ts'
 import { GodotSessions, LowMemoryError, type GodotSession } from './runs.ts'
 import {
@@ -492,7 +492,11 @@ export default class GodotController extends TypertRemoteService {
       },
       check: (agent, request, signal) => this.check(agent, request, signal),
       script: (agent, request, signal) => this.script(agent, request, signal),
-      resolvePath: async (agent, path, signal) => isAbsolute(path) ? path : resolve(await ctx.workingDirectory.ensure(agent, signal), path),
+      resolvePath: async (agent, path, signal) => {
+        const workingDirectory = await ctx.workingDirectory.ensure(agent, signal)
+        refuseNetworkPath(workingDirectory, path, 'path')
+        return isAbsolute(path) ? path : resolve(workingDirectory, path)
+      },
       resolveProject: async (agent, project, signal) => (await this.requestedProject(agent, project, signal)).project,
       record: async (agent, run, request, signal) => {
         // The gateway keeps a request no window answers for a window that connects later; a call made while no window is

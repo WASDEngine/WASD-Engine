@@ -2,13 +2,17 @@
 
 exports[`offers the same human creator to both callers, requiring an absolute project only over MCP > human creator 1`] = `
 {
-  "description": "Create a dressed human with body and facial rigs in Godot or Unreal. Use the returned mesh, GLB or Blueprint and keep any credit.",
+  "description": "Create a dressed human with body and facial rigs in Godot or Unreal. Use the returned mesh, GLB or Blueprint, keep any credit, and tell the user which add-ons it added or updated.",
   "name": "game_create_human",
   "parameters": {
     "properties": {
       "age": {
         "description": "18–90. MetaHuman keeps the preset’s age.",
         "type": "integer",
+      },
+      "convert": {
+        "description": "Convert a project of an older Unreal Engine, which cannot open what this one saves. Only after the user agreed to it. Default: false.",
+        "type": "boolean",
       },
       "creator": {
         "description": "Leave on auto (default). Unreal prefers MetaHuman with the user’s settings and falls back to MakeHuman. Godot uses MakeHuman. An explicit creator disables fallback.",
@@ -84,7 +88,7 @@ exports[`offers the same human creator to both callers, requiring an absolute pr
         "type": "string",
       },
       "quality": {
-        "description": "Defaults to hero, or cinematic for MetaHuman with Epic enabled. Use game or crowd for lighter models. MakeHuman uses hero for cinematic and rigs only the body for crowd.",
+        "description": "Defaults to hero, or cinematic for MetaHuman with Epic enabled. MakeHuman hero and game have 15 expressions and 52 ARKit-style facial controls. game has lighter maps and hair, for Web and phone games. crowd rigs the body only. cinematic is hero with 8K skin.",
         "enum": [
           "hero",
           "game",

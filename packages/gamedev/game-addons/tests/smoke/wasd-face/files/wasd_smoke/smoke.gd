@@ -570,14 +570,15 @@ func _run() -> void:
 
 	# 14. The face finds the materials it drives by what their shaders take. Skin that takes a face's folds has them
 	# pressed in as the face smiles, and loses them as the smile goes; an eye that takes the head's up direction
-	# gets it, so that the lids' shade stays under the lids of a head that leans.
+	# gets it, so that the lids' shade stays under the lids of a head that leans. A copy made with duplicate() smiles
+	# and leans on its own.
 	var folded := Node3D.new()
 	var folded_bones := _model(SHAPES, true, false, folded)
 	var surfaces := load("res://addons/wasd_materials/surface.gd") as GDScript
 	var cheek := MeshInstance3D.new()
 	cheek.mesh = SphereMesh.new()
 	var skin := surfaces.call(&"skin", null, {"folds": true}) as ShaderMaterial
-	cheek.material_override = skin
+	cheek.set_surface_override_material(0, skin)
 	folded_bones.add_child(cheek)
 	var pupil := MeshInstance3D.new()
 	pupil.mesh = SphereMesh.new()
@@ -599,6 +600,17 @@ func _run() -> void:
 	var lean: Variant = wet.get_shader_parameter(&"head_up")
 	if not (lean is Vector3) or absf((lean as Vector3).length() - 1.0) > 0.01 or (lean as Vector3).y < 0.7:
 		return _fail("the eye was told that the head's up is %s" % [lean])
+	folded_face.feel("smile", 1.0, 0.1)
+	await _until(func() -> bool: return (skin.get_shader_parameter(&"folds") as Vector2).x > 0.98, 1.5)
+	var twin := folded.duplicate() as Node3D
+	add_child(twin)
+	twin.position = Vector3(3, -80, 0)
+	WasdFace3D.add_to(twin).liveliness = 0.0
+	var twin_skin := (twin.get_child(folded_bones.get_index()).get_child(cheek.get_index()) as MeshInstance3D).get_active_material(0) as ShaderMaterial
+	await _wait(0.4)
+	if cheek.get_active_material(0) != skin or (skin.get_shader_parameter(&"folds") as Vector2).x < 0.98 or twin_skin.get_shader_parameter(&"folds") != Vector2.ZERO:
+		return _fail("beside a face that smiles, the skin of its copy has the folds %s" % [twin_skin.get_shader_parameter(&"folds")])
+	twin.queue_free()
 	folded.queue_free()
 
 	print("SMOKE_PASS ", ID)

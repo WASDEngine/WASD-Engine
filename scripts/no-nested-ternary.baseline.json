@@ -2931,8 +2931,7 @@
   },
   "packages/gamedev/wasd-plugins/src/server-tools.ts": {
     "18c4815a94314cad215ab6548e005837649259cf6e3ca8c389de6e43b486fc0a": 1,
-    "683785e905445acaae61cfc561af50170f820f27353de014bc0fc859f4979fb6": 1,
-    "8be1ebdff64458e6c1acd250f9d8971686896a478ad56d8369a10ed418306420": 1
+    "683785e905445acaae61cfc561af50170f820f27353de014bc0fc859f4979fb6": 1
   },
   "packages/gamedev/wasd-plugins/src/tools.ts": {
     "668841991de3bef9cc6fd20d54e0dbe502bb9406bc22cc81a38e6f3bce42c650": 1,

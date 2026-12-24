@@ -31,11 +31,21 @@ kind: "package-reference"
 
 [MPFB 指南](../../bundle/web-app/wasdengine/addons/mpfb/SKILL.md) 介绍了如何在无窗口运行的 Blender 中用 `wasd_mpfb.create` 生成人物、服装和蒙皮。预设决定体型、脸型、发型和服饰。种子会在绑定骨骼前调整比例、五官和肤色。如需摆姿势或添加动画片段，请分步调用 `human`、`add_face` 和 `export`。
 
-默认的 `quality="hero"` 会细分网格，使用 MakeHuman 原始 UV 坐标烘焙三张 8192 × 8192 的皮肤贴图。它会在原始皮肤上以程序方式生成毛孔、甲床、手纹和关节褶皱。GLB 使用高质量 JPEG 保存肤色，以无损 PNG 分别保存法线贴图和打包了环境光遮蔽、粗糙度与金属度的贴图。制作特写镜头时请预留更多内存。调用 `export` 时可以设置 `texture_size` 限制贴图最长边的像素数，且不影响可编辑模型。
+默认的 `quality="hero"` 会细分网格，使用 MakeHuman 原始 UV 坐标以 8192 × 8192 烘焙皮肤的颜色、法线，以及打包的环境光遮蔽、粗糙度与金属度。它会在原始皮肤上以程序方式生成毛孔、甲床、手纹和关节褶皱。GLB 以 4096 × 4096 保存这些贴图，肤色用高质量 JPEG，其余用无损 PNG。`cinematic` 是同一个人物，贴图为 8192 × 8192。调用 `export` 时可以设置 `texture_size` 限制贴图最长边的像素数，且不影响可编辑模型。
 
-`game` 使用 1024 像素贴图、较少的发丝和原始网格。这两档都含眼球骨骼和 67 个面部控件。其中 52 个控件按 ARKit 风格命名，例如 `jawOpen`、`eyeBlinkLeft` 和 `mouthSmileRight`。已有动画可以继续使用原来的 15 个表情和口型控件。`crowd` 使用代理网格、512 像素贴图和身体骨骼。请保留每个人物导出时返回的署名及改编发型的许可信息。设置 `cc0=True` 可仅使用系统资源包。
+`game` 使用 1024 像素贴图、较少的发丝和原始网格。这两档都含眼球骨骼和 67 个面部控件。其中 52 个控件按 ARKit 风格命名，例如 `jawOpen`、`eyeBlinkLeft` 和 `mouthSmileRight`。已有动画可以继续使用原来的 15 个表情和口型控件。如果 Web 或手机游戏中人物很多，设置 `capture=False` 可省去这 52 个控件。`crowd` 使用代理网格、512 像素贴图和身体骨骼。请保留每个人物导出时返回的署名及改编发型的许可信息。设置 `cc0=True` 可仅使用系统资源包。
 
-Godot 的 GLB 为 WASD Face、Materials 和 Character 保留独立网格。用 Universal Animation Library 重定向动画以驱动移动、姿势和次级运动。Unreal 项目设置 `engine="unreal"`，将各部件合并成单个蒙皮网格，保留独立材质分区并共享变形目标。`game_create_human` 工具会自动导入 GLB。如果直接从 Blender 导出，请用 `unreal_python` 导入，再使用生成的 Skeleton 制作动画。此流程不提供 Unreal 动画片段或 MetaHuman 控件。
+Godot 的 GLB 为 WASD Face、Materials 和 Character 保留独立网格。用 Universal Animation Library 重定向动画以驱动移动、姿势和次级运动。Godot 的无窗口导入不压缩纹理，并为网格的所有顶点保存每个形态键。因此，生成器会在 GLB 旁写入导入设置 `<name>.glb.import`，让贴图以 Basis Universal 保存，并把任何表情都不会移动的皮肤分成独立网格。如果设置文件已经存在，只会改动其中 Godot 对贴图的默认值，并在结果中说明。发丝没有形态键，由材质驱动摆动。在 Apple M5 Max 上的 Godot 4.8 中，按占用较多的渲染器计算，`lead` 预设的占用如下：
+
+| `quality` | 纹理内存 | 几何数据 | Web 构建 | 首次导入 |
+|---|---|---|---|---|
+| `cinematic` | 379 MB | 89 MB | 98 MiB | 29 秒 |
+| `hero` | 107 MB | 89 MB | 65 MiB | 13 秒 |
+| `game` | 13 MB | 26 MB | 18 MiB | 3 秒 |
+| `game`，`capture=False` | 13 MB | 20 MB | 13 MiB | 3 秒 |
+| `crowd` | 6 MB | 1 MB | 2 MiB | 2 秒 |
+
+Unreal 项目设置 `engine="unreal"`，按变形目标把各部件分成几个蒙皮网格：面部及其眉毛、睫毛、眼睛和口腔，头发，衣服，以及没有变形目标的部分。Interchange 导入时会为每个变形目标保留整个网格的副本，含发丝的单个网格会占用数十 GB 内存；两个网格的变形目标同名时，它还会重命名所有变形目标。`game_create_human` 工具会自动把 GLB 导入为一个骨骼网格体。如果直接从 Blender 导出，请用 `unreal_python` 导入，按骨骼合并网格，再使用生成的 Skeleton 制作动画。此流程不提供 Unreal 动画片段或 MetaHuman 控件。
 
 ### 默认组合
 
@@ -70,9 +80,13 @@ WASDEngine 覆盖层 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasden
 
 每个条目固定一个发布版本：压缩包的 URL、SHA-256 与大小，压缩包中要安装的文件夹，SPDX 许可证、版权行，以及许可证要求的署名（如有）。条目还记录它扩展的应用、它的类别和一条最多 60 个字符的提示（智能体在搜索之前只读到这两项）、何时使用它以及何时只用 Godot 或 Blender 就足够、搜索标签、它有帮助的开发阶段（`prototype`、`content`、`polish`、`ship`）、与之冲突的扩展，以及验证时使用的运行时版本。Godot 条目会给出它在 `res://addons/` 下的文件夹、编辑器插件，以及其 `_enable_plugin()` 添加的自动加载与项目设置，因为安装程序无法点击编辑器中的插件开关。它还可以指定叠加文件夹（`godot.overlay`）：目录中的文件夹，可位于它自己的目录文件夹中，也可位于各条目旁边；安装程序会把其中的文件加入扩展文件夹，但不会替换压缩包中的文件。条目可以把压缩包文件夹中的某些路径排除在安装之外（`archive.exclude`）：演示、示例场景、截图、C# 文件，以及只有 Godot 编辑器才能使用的编辑器插件，这些都不应被游戏打包；压缩包中不存在的路径会使安装失败，因此条目不会在不知不觉中与其压缩包不再相符。叠加文件可以放在被排除文件原来的位置：Starter Kit FPS 的 `objects/player.gd` 在 Web 构建中只在点击之后才捕获鼠标，Maaack's Menus Template 的制作人员名单标签以中性文本取代模板的占位内容，Controller Icons 的 `ControllerIcons.gd` 不再向浏览器查询键盘布局（那会在浏览器中打印错误），Easy Vehicle Physics 的 `scripts/wheel.gd` 在所属分组没有指明表面的地面上照常行驶，而不是报错停下；在不属于任何表面分组的地面上，它按车辆的 `Road` 表面行驶（车辆没有 `Road` 时按其第一个表面），而不是沿用上一次所在的表面；SO FLUFFY 的 `so_fluffy.gd` 读取相机和网格在世界中的位置，使毛发随主体移动而摆动、在相机支架附近保持细节，并在它添加毛发的表面下保留该表面自身的材质。这样的文件是压缩包中文件的修改副本，沿用压缩包的许可证。起始套件是一个完整的 Godot 项目，而不是扩展文件夹（`archive.projectRoot`）：安装程序会排除它的 `project.godot`、`.godot` 文件夹和 `export_presets.cfg`，把其余内容解压到条目在 `res://addons/` 下的文件夹中，并把其场景、脚本、资源、着色器以及 `.cfg` 和 `.json` 文件中的 `res://` 路径改写到该文件夹，套件的输入动作和自动加载则来自条目的 `settings` 和 `autoloads`。两个 Universal Animation Library 条目（Quaternius 的 CC0 动画包）以这种方式加入导入设置，把每个动画包导入为重定向到 Godot 人形骨架的 `AnimationLibrary`；二者都会加入 `humanoid-retarget/`，其中有骨骼映射和 `retarget.gd`，后者用来设置模型的导入，使其能播放这些片段。叠加文件会进入游戏，因此 WASD Engine 把自己编写的叠加文件贡献到公有领域（CC0-1.0），通知中的版权行也这样说明。WASD Engine 自己编写的扩展的条目没有压缩包：这样的 Godot 条目只由其叠加文件夹组成，例如 WASD Cloth 的 `wasd-cloth/addon/`（布料节点、风区、旗帜着色器与检查脚本），或 WASD Water 的 `wasd-water/addon/`（水体节点、其着色器、外观预设与泡沫纹理，以及浮体节点），或 WASD Post 的 `wasd-post/addon/`（屏幕处理通道、其着色器与外观预设）；这样的 Blender 扩展则给出 `blender.files`，即存放其 `blender_manifest.toml` 与 Python 包的目录文件夹，例如 WASD Cloth for Blender 的 `wasd-cloth-blender/extension/`。Blender 条目给出它的 Python 模块，以及它是扩展（来自压缩包或目录中的文件）还是 Blender 自带的扩展。它还可以固定一个资源包（`assets`：URL、SHA-256、大小、文件夹、SPDX 许可证和页面），并在其目录文件夹中指定一个设置脚本（`blender.setup`），Blender 工作进程启用扩展后会调用其中的 `setup(module, assets)`；MPFB 的脚本会让 MPFB 使用 MakeHuman 的 CC0 系统资源。条目可以在 `toolSetup` 中指定应用工具安装流程中的一个工具，带 MakeHuman 资源包的 MPFB 指定 `makehuman`，两个 Universal Animation Library 指定 `animations`：安装流程会在游戏需要之前下载该条目所需的内容（见[下文](#the-set-up-of-the-apps-tools)）。随附的目录只收录 GDScript 编写的 Godot 扩展，因此 Web 发布仍可正常工作，以及其运算符无需窗口即可运行的 Blender 扩展。每个条目在 [`tests/smoke/`](tests/smoke/) 中都有一个冒烟测试，由端到端测试套件运行；该套件还会用 `godot_check` 的脚本加载器，按整个项目检查的顺序及其逆序加载 Godot 条目的每个脚本，结果必须没有错误。Godot 冒烟测试的运行也不得打印任何错误，即以 `ERROR:` 或 `SCRIPT ERROR:` 开头的行，因为在浏览器中打印错误的游戏不会被发布；Godot 在关闭时报告的、关于场景仍占用的资源的内容不计在内，对于运行会打印而游戏不会遇到的其他错误行，冒烟测试在 `errors` 中各列出其中一段，例如 Beehave 的冒烟测试列出其调试器在游戏退出时打印的那一行。套件还会对每个已安装的 Godot 条目运行 Web 导出的功能扫描：条目自身的文件只能引出其冒烟测试列出的说明（`webNotes`），此时其指南要说明该扩展在 Web 构建中的表现。若两个互不冲突的条目声明了同名的全局类，套件也会失败，因为这会使二者在同一个项目中都无法加载。
 
-要生成已绑定骨骼的角色，可在会话中用 `{"name":"Ari"}` 调用 `game_create_human`。外部智能体还需用 `project` 指定项目文件夹的绝对路径。[Unreal](../unreal/README.zh.md) 优先在本机查找符合要求、已有面部绑定和高分辨率纹理的 MetaHuman 预设。如果 Creator 不可用或没有合适的预设，同一次调用会自动改用 MakeHuman。Godot 始终使用 MakeHuman。两种方式都无需 Epic 账号。启用**高精度 MetaHuman** 后，Unreal 还可以通过 Epic 处理自带预设。此时 MetaHuman 的默认质量从 `hero` 变为 `cinematic`。显式指定的质量仍然有效。
+要生成已绑定骨骼的角色，可在会话中用 `{"name":"Ari"}` 调用 `game_create_human`。外部智能体还需用 `project` 指定项目文件夹的绝对路径。[Unreal](../unreal/README.zh.md) 优先在本机查找符合要求、已有面部绑定和高分辨率纹理的 MetaHuman 预设。如果 Creator 不可用或没有合适的预设，同一次调用会自动改用 MakeHuman。Godot 始终使用 MakeHuman。两种方式都无需 Epic 账号。启用**高精度 MetaHuman** 后，Unreal 还可以通过 Epic 处理自带预设。此时 MetaHuman 的默认质量从 `hero` 变为 `cinematic`。显式指定的质量仍然有效。名称决定默认种子。用另一个名称复用预设和返回的种子即可重现同一张脸。
 
-使用 [MakeHuman](../blender/README.zh.md) 时，工具会在允许时安装 `mpfb`，在本机的 Blender 中为角色绑定骨骼并导入 `Models/People/Ari.glb`。在 Godot 中生成带有面部控件的角色时，同一次调用会安装目录中已启用但尚未安装的 `wasd-face` 和 `wasd-materials`，然后导入一次项目。项目中已有的扩展会保留。即使导入失败，文件仍然保留。请把模型旁 `Ari.glb.credits.txt` 的内容加入游戏的制作人员名单。无法创建该文件时，结果会给出完整署名。名称决定默认种子。用另一个名称复用预设和返回的种子即可重现同一张脸。
+使用 [MakeHuman](../blender/README.zh.md) 时，工具会在允许时安装 `mpfb`，在本机的 Blender 中为角色绑定骨骼并导入 `models/people/Ari.glb`。结果使用文件夹在磁盘上的实际名称，例如已有的 `Models`，因为导出的游戏只能按完全一致的名称找到文件。请把模型旁 `Ari.glb.credits.txt` 的内容加入游戏的制作人员名单。无法创建该文件时，结果会给出完整署名。
+
+在 Godot 中生成带有面部控件的角色时，同一次调用会安装目录中已启用但尚未安装的 `wasd-face` 和 `wasd-materials`，然后导入一次项目。它还会更新有记录的旧版本，包括它从不主动添加的 `wasd-character`：旧版 `wasd-materials` 会把新角色的眼睛画得过暗，旧版 `wasd-character` 无法让发丝摆动。`crowd` 角色没有发丝，只更新 `wasd-materials`。结果中的 `addons` 列出它添加或更新了什么，以及每个被替换的文件夹的备份位置。没有记录的副本和已关闭的扩展会保持原样，`note` 会说明该怎么做。即使辅助扩展无法安装，角色仍会导入。
+
+即使导入失败，文件仍然保留；再次执行同一调用会直接导入它，既不会重新生成，也不会再查找 MetaHuman。如果同一调用仍在运行（例如客户端放弃等待后再次发出），新的调用会得到第一次调用的结果；在此期间，名称相同但选项不同的调用会被拒绝。在某次调用报告导入完成之前，`.wasdengine/human-Ari.json` 会保存生成该文件时的选项、模型的各项数据以及为它变更的扩展，因此下一次同样的调用还会说明被中止的调用做了什么；选项不同的调用需要使用新名称。如果无法写入该记录，`note` 会提示在再次调用之前删除 GLB。在 Unreal 项目中，调用会先询问项目能否接收该角色，因此会在生成任何内容之前拒绝旧版本 Unreal Engine 的项目。用户同意转换项目后，传入 `convert: true`。如果项目的编辑器仍在完成被中止的调用，本次调用会说明原因，而不会改为生成另一种角色。如果只是因为编辑器中有未保存的更改，Unreal 才没有生成 MetaHuman，调用会生成 MakeHuman 角色，并在 `note` 中提示先保存项目，再传入 `creator: "metahuman"`；已生成的 MakeHuman 角色会留在项目中。如果两种方式都无法生成角色，调用会同时给出两个原因；如果名称已被占用，则只说明这一点。
 
 ### 工具
 
@@ -85,7 +99,7 @@ WASDEngine 覆盖层 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasden
 | `remove` | 从项目中移除 `id`，把它的文件夹保留在备份中，并列出仍在使用它的项目文件，以及保留了项目所设值的该扩展设置 |
 | `list` | 列出项目中的目录扩展，并为智能体可以使用的每个扩展注明显示其指南的调用，Godot 扩展还注明显示其声明的调用 |
 
-`project` 指定包含 `project.godot` 或一个 `.uproject` 文件的文件夹，相对于工作目录；省略时会像 Godot 工具那样使用最近的项目。用户关闭的扩展不会出现在 `search` 中，其计数只包括智能体可以使用的扩展；`guide`、`api` 和 `install` 会拒绝它，消息会告诉智能体不用它完成工作，或请用户在“扩展”对话框中开启它；项目中有它时，`list` 仍会列出它并标明已关闭；`remove` 仍可将其移出。所有扩展都关闭时，`search` 会说明这一点。拒绝，以及本包能识别的失败（例如下载失败或压缩包与其固定值不符），会抛出 `GameAddonError`，或其针对目录、压缩包、路径和记录的子类，并带有 [`src/errors.ts`](src/errors.ts) 说明的代码，例如 `GAME_ADDON_CONFLICT`；缺少或不匹配的参数会抛出 `ToolArgsError`（`INVALID_ARGS`），同时给出 `id` 和 `ids`、超过 12 个 id，以及在 `search`、`remove` 或 `list` 中使用 `ids` 也是如此；带 `ids` 的调用中所有扩展都失败时，抛出 `GAME_ADDON_BATCH_FAILED`，其消息给出每个扩展的原因，只指定了一个扩展时则抛出该扩展自己的错误，而在安装任何扩展之前就用完时间的调用抛出 `GAME_ADDON_TIMED_OUT`；因此工具结果会记录各自的类和代码。计算机文件操作的失败（例如磁盘已满 `ENOSPC` 或文件夹没有权限 `EACCES`）则以 Node 自己的错误及其 `code` 抛出，工具结果只显示其消息，不带类和代码。一次 Godot 安装依次执行以下步骤：
+`project` 指定包含 `project.godot` 或一个 `.uproject` 文件的文件夹，相对于工作目录；省略时会像 Godot 工具那样使用最近的项目：同一层有多个项目时取名称排在最前的一个，Godot 项目优先于 Unreal 项目。自身包含两个项目文件的文件夹会被拒绝；`\\host\share` 这样的网络路径也会被拒绝，因为在 Windows 上打开它会登录到那台电脑。用户关闭的扩展不会出现在 `search` 中，其计数只包括智能体可以使用的扩展；`guide`、`api` 和 `install` 会拒绝它，消息会告诉智能体不用它完成工作，或请用户在“扩展”对话框中开启它；项目中有它时，`list` 仍会列出它并标明已关闭；`remove` 仍可将其移出。所有扩展都关闭时，`search` 会说明这一点。拒绝，以及本包能识别的失败（例如下载失败或压缩包与其固定值不符），会抛出 `GameAddonError`，或其针对目录、压缩包、路径和记录的子类，并带有 [`src/errors.ts`](src/errors.ts) 说明的代码，例如 `GAME_ADDON_CONFLICT`；缺少或不匹配的参数会抛出 `ToolArgsError`（`INVALID_ARGS`），同时给出 `id` 和 `ids`、超过 12 个 id，以及在 `search`、`remove` 或 `list` 中使用 `ids` 也是如此；带 `ids` 的调用中所有扩展都失败时，抛出 `GAME_ADDON_BATCH_FAILED`，其消息给出每个扩展的原因，只指定了一个扩展时则抛出该扩展自己的错误，而在安装任何扩展之前就用完时间的调用抛出 `GAME_ADDON_TIMED_OUT`；因此工具结果会记录各自的类和代码。计算机文件操作的失败（例如磁盘已满 `ENOSPC` 或文件夹没有权限 `EACCES`）则以 Node 自己的错误及其 `code` 抛出，工具结果只显示其消息，不带类和代码。一次 Godot 安装依次执行以下步骤：
 
 1. 若缓存中没有固定的压缩包则下载，并检查其大小和 SHA-256。同时需要同一压缩包的安装共用一次下载，中断的下载会从已收到的字节继续。服务器上的文件不是固定的压缩包时（如果服务器声明了大小，在下载文件的任何内容之前就能得知），安装以 `GAME_ADDON_ARCHIVE_CORRUPT` 失败，并说明更新 WASD Engine 后即可获取正确的文件；此后对该压缩包的安装都会以同一原因失败，不再发出请求，直到下次启动；属于[安装流程](#the-set-up-of-the-apps-tools)的扩展则也可以由用户在其中点击**重试**。收到的是网页而不是压缩包（例如网络的登录页面）时，按失败的请求处理，已收到的字节会保留。没有压缩包的扩展不下载任何内容。
 2. 把扩展的文件夹解压到 `.wasdengine/` 下的暂存文件夹中，不含条目排除的路径；若许可证文件在压缩包中位于该文件夹之外，则一并加入，并加入条目叠加文件夹中的文件；项目压缩包还会去掉 `project.godot`、导入缓存和导出预设，并把 `res://` 路径改写到扩展的文件夹；没有压缩包的扩展只由其叠加文件组成。
@@ -205,7 +219,7 @@ Every add-on, under its category, with what it is for:
 ```markdown
 Characters: humans, rigs, animation clips, movement, faces, crowds (characters)
 - universal-animation-library: 45 humanoid clips: move, jump, fight, die; retargeting
-- mpfb (Blender): one-call rigged humans for Godot and Unreal Engine
+- mpfb (Blender): game_create_human for Godot or Unreal
 Game systems: AI, state, dialogue, inventories (gameplay)
 - beehave: behavior trees for NPC and enemy AI
 ```
@@ -222,11 +236,11 @@ Game systems: AI, state, dialogue, inventories (gameplay)
 
 #### 模型看到的内容
 
-会话的智能体会看到 `game_addons`，带有 `action`（`search`、`guide`、`api`、`install`、`remove` 或 `list`）以及可选的 `query`、`category`、`host`、`stage`、`id`、`ids`、`reference`、`replace` 和 `project`；对 `guide`，`id` 也可以是 `guides` 中某份指南的名称，`reference` 可以是指南结果中列为未显示的文件；对 `api`，`reference` 指定列表中列为省略或缩短的脚本；`ids` 为 `guide`、`api` 和 `install` 接受最多 12 个扩展。`query` 的说明指出，提到 Godot 或 Blender 时只搜索该应用的扩展。描述会列出目录收录的扩展类别，说明不带查询词的搜索给出索引、带 id、类别或查询词的搜索给出细节，说明每个动作的作用（其中 `api` 列出扩展脚本声明的类、信号、函数和属性及其类型），说明 guide、api 和 install 可在一次调用中接受多个 id，并告诉模型：当游戏需要某个扩展的功能、而只用 Godot 或 Blender 会耗时更长时，无需先征求用户同意即可自行安装，然后告诉用户它添加了什么及其许可证。连接的智能体看到的是同一个工具，其中 `project` 为绝对路径，描述末尾还有一句 `Before you plan a game, read the catalog's index with action search and no query.`，因为它的系统提示词中没有目录部分。配套工具 `game_create_human` 接收新资产名称，可指定 `preset`、`seed`、`quality`、`gender`、`age`、`eyes`、`hair_color` 和 `outfit`。将 `creator` 保留为 `auto` 即可使用引擎的默认方式。选择 `makehuman` 可直接使用 MakeHuman，其 `cinematic` 质量等同于 `hero`。在 Unreal 中，选择 `metahuman` 可要求使用准备就绪的 MetaHuman 预设，也可以用 `metahuman_preset` 按名称指定预设。这两种选择都会禁用自动回退。
+会话的智能体会看到 `game_addons`，带有 `action`（`search`、`guide`、`api`、`install`、`remove` 或 `list`）以及可选的 `query`、`category`、`host`、`stage`、`id`、`ids`、`reference`、`replace` 和 `project`；对 `guide`，`id` 也可以是 `guides` 中某份指南的名称，`reference` 可以是指南结果中列为未显示的文件；对 `api`，`reference` 指定列表中列为省略或缩短的脚本；`ids` 为 `guide`、`api` 和 `install` 接受最多 12 个扩展。`query` 的说明指出，提到 Godot 或 Blender 时只搜索该应用的扩展。描述会列出目录收录的扩展类别，说明不带查询词的搜索给出索引、带 id、类别或查询词的搜索给出细节，说明每个动作的作用（其中 `api` 列出扩展脚本声明的类、信号、函数和属性及其类型），说明 guide、api 和 install 可在一次调用中接受多个 id，并告诉模型：当游戏需要某个扩展的功能、而只用 Godot 或 Blender 会耗时更长时，无需先征求用户同意即可自行安装，然后告诉用户它添加了什么及其许可证。连接的智能体看到的是同一个工具，其中 `project` 为绝对路径，描述末尾还有一句 `Before you plan a game, read the catalog's index with action search and no query.`，因为它的系统提示词中没有目录部分。配套工具 `game_create_human` 接收新资产名称，可指定 `preset`、`seed`、`quality`、`gender`、`age`、`eyes`、`hair_color`、`outfit` 和 `convert`。它的描述要求模型告诉用户添加或更新了哪些扩展。将 `creator` 保留为 `auto` 即可使用引擎的默认方式。选择 `makehuman` 可直接使用 MakeHuman。在 MakeHuman 中，`hero`（默认）和 `game` 都有 67 个面部控件，`game` 的贴图和头发更轻量；`crowd` 只绑定身体骨骼；`cinematic` 是皮肤贴图为 8K 的 `hero`。在 Unreal 中，选择 `metahuman` 可要求使用 MetaHuman，也可以用 `metahuman_preset` 按名称指定预设。这两种选择都会禁用自动回退。
 
 #### Token 影响
 
-该声明约为 3,400 个字符的 JSON，连接的智能体看到的约为 3,600 个字符，因为其 `project` 为绝对路径，描述末尾还有关于索引的那句话；其中约 500 个字符来自 `api` 和 `ids`。提供者的一行为 MCP 服务器的说明增加约 150 个字符，它的指南约 2,750 个字符（包括随附 `game-look` 与 `game-ui` 指南的两行），出现在 `plugin` 为 `game` 的 `search_game_tools` 结果中；指南不列出任何扩展，因为连接的智能体用 `action: search` 读索引，也不包含任何指南的正文，正文由 `action: guide` 返回。默认角色的调用只需名称。MetaHuman 的结果给出预设名称、角色路径和蓝图路径。MakeHuman 的结果列出路径、骨骼和面部控件数量、需要的署名及导入说明，省去生成脚本和编辑器日志。
+该声明约为 3,400 个字符的 JSON，连接的智能体看到的约为 3,600 个字符，因为其 `project` 为绝对路径，描述末尾还有关于索引的那句话；其中约 500 个字符来自 `api` 和 `ids`。提供者的一行为 MCP 服务器的说明增加约 150 个字符，它的指南约 2,750 个字符（包括随附 `game-look` 与 `game-ui` 指南的两行），出现在 `plugin` 为 `game` 的 `search_game_tools` 结果中；指南不列出任何扩展，因为连接的智能体用 `action: search` 读索引，也不包含任何指南的正文，正文由 `action: guide` 返回。默认角色的调用只需名称。MetaHuman 的结果给出预设名称、角色路径和蓝图路径。MakeHuman 的结果列出路径、骨骼和面部控件数量、需要的署名、变更的扩展及导入说明，省去生成脚本和编辑器日志。
 
 #### KV Cache 影响
 

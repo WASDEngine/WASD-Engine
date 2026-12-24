@@ -42,7 +42,8 @@ const en = {
   usageResetMonthDone: 'Your AI usage is back to {full}',
   usageResetCreditsDone: 'Your AI credits are back to {full}',
   usageResetKept: 'You already have {full} left, so your reset is still there',
-  usageResetGone: 'You have no usage resets left',
+  usageResetAlready: 'This reset was already used, on the website or in another window',
+  usageResetGone: 'This reset is no longer available',
   usageResetError: 'Your reset could not be used. Try again.',
 } as const
 
@@ -85,7 +86,8 @@ export const WASDENGINE_USAGE_RESET_MESSAGES: { readonly en: Messages; readonly 
     usageResetMonthDone: '剩余的 AI 用量已恢复到 {full}',
     usageResetCreditsDone: '剩余的 AI 额度已恢复到 {full}',
     usageResetKept: '你还剩 {full}，重置机会仍为你保留',
-    usageResetGone: '你没有可用的重置机会了',
+    usageResetAlready: '这次重置机会已在网站或其他窗口中使用过',
+    usageResetGone: '这次重置机会已失效',
     usageResetError: '无法使用重置，请重试',
   },
   ja: {
@@ -120,7 +122,8 @@ export const WASDENGINE_USAGE_RESET_MESSAGES: { readonly en: Messages; readonly 
     usageResetMonthDone: '残りの AI 使用量が {full} に戻りました',
     usageResetCreditsDone: '残りの AI クレジットが {full} に戻りました',
     usageResetKept: 'すでに {full} 残っているので、リセットは使わずに取ってあります',
-    usageResetGone: '使用量リセットは残っていません',
+    usageResetAlready: 'このリセットは、ウェブサイトまたは別のウィンドウですでに使われています',
+    usageResetGone: 'このリセットはもう使えません',
     usageResetError: 'リセットを使えませんでした。もう一度お試しください。',
   },
   es: {
@@ -155,7 +158,8 @@ export const WASDENGINE_USAGE_RESET_MESSAGES: { readonly en: Messages; readonly 
     usageResetMonthDone: 'Vuelves a tener el {full} de tu uso de IA',
     usageResetCreditsDone: 'Vuelves a tener el {full} de tus créditos de IA',
     usageResetKept: 'Ya te queda el {full}, así que conservas tu reinicio',
-    usageResetGone: 'No te quedan reinicios de uso',
+    usageResetAlready: 'Este reinicio ya se usó, en el sitio web o en otra ventana',
+    usageResetGone: 'Este reinicio ya no está disponible',
     usageResetError: 'No se pudo usar tu reinicio. Inténtalo de nuevo.',
   },
   fr: {
@@ -190,7 +194,8 @@ export const WASDENGINE_USAGE_RESET_MESSAGES: { readonly en: Messages; readonly 
     usageResetMonthDone: "Il vous reste de nouveau {full} de votre utilisation d'IA",
     usageResetCreditsDone: "Il vous reste de nouveau {full} de vos crédits d'IA",
     usageResetKept: 'Il vous reste déjà {full} : votre réinitialisation est conservée',
-    usageResetGone: "Vous n'avez plus de réinitialisation",
+    usageResetAlready: 'Cette réinitialisation a déjà été utilisée, sur le site web ou dans une autre fenêtre',
+    usageResetGone: "Cette réinitialisation n'est plus disponible",
     usageResetError: "Votre réinitialisation n'a pas pu être utilisée. Réessayez.",
   },
   de: {
@@ -225,7 +230,8 @@ export const WASDENGINE_USAGE_RESET_MESSAGES: { readonly en: Messages; readonly 
     usageResetMonthDone: 'Sie haben wieder {full} Ihrer KI-Nutzung',
     usageResetCreditsDone: 'Sie haben wieder {full} Ihres KI-Guthabens',
     usageResetKept: 'Sie haben bereits {full} übrig, Ihr Reset bleibt erhalten',
-    usageResetGone: 'Sie haben keine Nutzungs-Resets mehr',
+    usageResetAlready: 'Dieser Reset wurde bereits eingelöst, auf der Website oder in einem anderen Fenster',
+    usageResetGone: 'Dieser Reset ist nicht mehr verfügbar',
     usageResetError: 'Ihr Reset konnte nicht eingelöst werden. Versuchen Sie es erneut.',
   },
   ru: {
@@ -237,8 +243,9 @@ export const WASDENGINE_USAGE_RESET_MESSAGES: { readonly en: Messages; readonly 
     usageResetTitleMany: 'У вас сбросов лимита: {count}',
     usageResetExpires: 'Истекает {date}',
     usageResetNextExpires: 'Ближайший истекает {date}',
-    usageResetExpiresOne: 'Ваш сброс истекает {date}.',
-    usageResetExpiresMany: 'Ближайший сброс истекает {date}.',
+    // A day with its year ends in "г.", so it stands before the last word.
+    usageResetExpiresOne: 'Ваш сброс действует до {date} включительно.',
+    usageResetExpiresMany: 'Ближайший сброс действует до {date} включительно.',
     usageResetJoined: '{first} · {second}',
     usageResetMonth: 'Верните остаток ИИ на этот месяц к {full}.',
     usageResetCredits: 'Восполните кредиты ИИ до {full}.',
@@ -260,7 +267,8 @@ export const WASDENGINE_USAGE_RESET_MESSAGES: { readonly en: Messages; readonly 
     usageResetMonthDone: 'У вас снова {full} лимита ИИ',
     usageResetCreditsDone: 'У вас снова {full} кредитов ИИ',
     usageResetKept: 'У вас и так осталось {full}, поэтому сброс сохранён',
-    usageResetGone: 'Сбросов лимита не осталось',
+    usageResetAlready: 'Этот сброс уже применён на сайте или в другом окне',
+    usageResetGone: 'Этот сброс больше недоступен',
     usageResetError: 'Не удалось применить сброс. Попробуйте ещё раз.',
   },
   pt: {
@@ -295,7 +303,8 @@ export const WASDENGINE_USAGE_RESET_MESSAGES: { readonly en: Messages; readonly 
     usageResetMonthDone: 'Você voltou a ter {full} do seu uso de IA',
     usageResetCreditsDone: 'Você voltou a ter {full} dos seus créditos de IA',
     usageResetKept: 'Você já tem {full} restantes, então sua redefinição continua guardada',
-    usageResetGone: 'Você não tem mais redefinições de uso',
+    usageResetAlready: 'Esta redefinição já foi usada, no site ou em outra janela',
+    usageResetGone: 'Esta redefinição não está mais disponível',
     usageResetError: 'Não foi possível usar sua redefinição. Tente de novo.',
   },
 }

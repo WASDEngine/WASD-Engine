@@ -5,9 +5,9 @@
  */
 import type { Dirent } from 'node:fs'
 import { readdir, readFile, stat } from 'node:fs/promises'
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative, resolve, sep, win32 } from 'node:path'
 import { HarnessError } from '@deepseek-ai/dsh-error'
-import { GODOT_ERROR } from './errors.ts'
+import { argumentError, GODOT_ERROR } from './errors.ts'
 import { parseProjectWindow, sectionSettings, type ProjectWindow } from './launch.ts'
 
 /** How many directory levels below the working directory the search for the nearest `project.godot` descends. */
@@ -278,6 +278,27 @@ async function readTextFile(path: string): Promise<string | undefined> {
 }
 
 /**
+ * Two slashes of either kind start a path on another computer, such as `\\host\share`. The rule is that of `isNetworkPath`
+ * in `@deepseek-ai/dsh-game-mcp/kit`; to import it, `verify-package-dependencies` would need a reviewed exception.
+ */
+const NETWORK_PATH = /^[\\/]{2}/u
+
+/**
+ * Refuse a path on another computer, which opening on Windows signs in to with the user's name. One in a working directory
+ * on that computer is open already: a game that starts again names its project so.
+ * @param workingDirectory - absolute Session working directory.
+ * @param requested - the path, as the call names it.
+ * @param what - what the call names with it, for the message.
+ * @throws {GodotError} `GODOT_ARGUMENT` for such a path outside the working directory.
+ */
+export function refuseNetworkPath(workingDirectory: string, requested: string, what: 'folder' | 'path'): void {
+  if (!NETWORK_PATH.test(requested)) return
+  // Only Windows opens such paths, so its rules tell whether one lies in the other.
+  const own = NETWORK_PATH.test(workingDirectory) ? win32.relative(workingDirectory, requested) : '..'
+  if (win32.isAbsolute(own) || own.split('\\')[0] === '..') throw argumentError(`${requested} is a network path; pass a ${what} on this computer.`)
+}
+
+/**
  * Resolve the project a request names, or the nearest one below the working directory.
  * @param workingDirectory - absolute Session working directory.
  * @param requested - folder or `project.godot` path, absolute or relative to the working directory; undefined searches.
@@ -285,6 +306,7 @@ async function readTextFile(path: string): Promise<string | undefined> {
  * @returns the project with its settings.
  * @throws {GodotProjectError} when no `project.godot` is found, with a message that names the absolute folder and suits
  *   callers that name folders by absolute path as well as those that name them relative to the working directory.
+ * @throws {GodotError} `GODOT_ARGUMENT` for a path on another computer, before anything is opened.
  */
 export async function resolveGodotProject(
   workingDirectory: string,
@@ -292,6 +314,7 @@ export async function resolveGodotProject(
   signal: AbortSignal,
 ): Promise<GodotProject> {
   if (requested !== undefined) {
+    refuseNetworkPath(workingDirectory, requested, 'folder')
     const target = resolve(workingDirectory, requested)
     const dir = basename(target) === PROJECT_FILE ? dirname(target) : target
     if (!await isFile(join(dir, PROJECT_FILE))) {

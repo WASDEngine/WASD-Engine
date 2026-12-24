@@ -1,7 +1,10 @@
 """Stage non-destructive, skinned character exports. Keep the artist's working rig in the scene."""
 
-from contextlib import contextmanager, ExitStack
+from contextlib import contextmanager, ExitStack, suppress
+import json
 from pathlib import Path
+import re
+import struct
 from tempfile import TemporaryDirectory
 
 import bpy
@@ -25,6 +28,12 @@ def credits(spec):
         notices.append(f"{design.CARDS[hair]} by Elvaerwyn https://www.makehumancommunity.org/node/{source} "
                        "CC BY 2.5 SE https://creativecommons.org/licenses/by/2.5/se/ WASD adapted the fit, shading and rig.")
     return " ".join(notices)
+
+
+def _marked_credits(body, meshes):
+    """The notices of a person that WASD Engine 1.2.1 to 1.3.0 made, from the marks they left on the skin and hair."""
+    hair = next((style for obj in meshes if (style := obj.get("wasd_groom") or obj.get("wasd_cut")) and obj != body), None)
+    return credits(dict(scan=body in meshes and body.get("wasd_scan"), hair=hair))
 
 
 def destination(path):
@@ -80,8 +89,25 @@ def _link_clips(source, target):
 
 
 @contextmanager
+def _baked(body):
+    """Show a body in the shape of its target keys, which are not for a game."""
+    source = body.data
+    mesh = body.data = source.copy()
+    try:
+        coords = np.empty(3 * len(mesh.vertices), "f")
+        body.shape_key_add(name="Shape", from_mix=True).data.foreach_get("co", coords)
+        body.shape_key_clear()
+        mesh.vertices.foreach_set("co", coords)
+        mesh.update()
+        yield
+    finally:
+        body.data = source
+        bpy.data.meshes.remove(mesh)
+
+
+@contextmanager
 def _stage(obj, smooth, proxy):
-    """Evaluate masks and Catmull-Clark on each key in isolation, never on the posed rig."""
+    """Evaluate masks, Catmull-Clark and the caller's own modifiers in isolation, never on the posed rig."""
     source = obj.data
     copy = obj.copy()
     copy.data = source.copy()
@@ -90,8 +116,11 @@ def _stage(obj, smooth, proxy):
     bpy.context.collection.objects.link(copy)
     try:
         for modifier in list(copy.modifiers):
-            if modifier.type != "MASK":
+            if modifier.type == "ARMATURE":
                 copy.modifiers.remove(modifier)
+        # Cut away what the clothes hide before a Decimate thins out the rest.
+        for index, name in enumerate([m.name for m in copy.modifiers if m.type == "MASK"]):
+            copy.modifiers.move(copy.modifiers.find(name), index)
         if proxy:
             _proxy_cuffs(copy)
         if smooth:
@@ -131,6 +160,28 @@ def _stage(obj, smooth, proxy):
         bpy.data.meshes.remove(cage)
         if result:
             bpy.data.meshes.remove(result)
+
+
+def _prop(obj):
+    """A prop with what hangs on it, also below an empty. One that hide_viewport or the view layer leaves out takes the
+    rest with it."""
+    if obj.hide_viewport or obj.type not in ("MESH", "EMPTY") or obj.name not in bpy.context.view_layer.objects:
+        return []
+    # On a bone itself, the exporter ignores the modifier. Below that, it misplaces the mesh.
+    if obj.parent_type != "BONE" and any(m.type == "ARMATURE" and m.object for m in obj.modifiers):
+        raise ValueError(f"{obj.name} hangs on {obj.parent.name} but has an Armature modifier. Remove the modifier, or "
+                         "parent the mesh to the armature.")
+    hung = [part for child in obj.children for part in _prop(child)]
+    return [obj, *hung] if hung or obj.type == "MESH" else []
+
+
+def _own_modifiers(obj):
+    """The modifiers that a caller added to thin out or change this mesh. Shape keys do not survive any of them."""
+    own = [m for m in obj.modifiers if m.show_viewport and m.type not in ("ARMATURE", "MASK")]
+    if own and obj.data.shape_keys:
+        raise ValueError(f"The {own[0].name} modifier on {obj.name} would lose its shape keys. For a lighter person use "
+                         "quality='game' or 'crowd', or call shape_key_clear() on this mesh first.")
+    return own
 
 
 def _resize(meshes, limit, undo):
@@ -176,19 +227,86 @@ def _animation(owners, undo):
     return animate
 
 
-def write(body, proxy, path, texture_size, refine):
+def _map_names(model, stem):
+    """The names, without their endings, that Godot gives the files in which it stores a GLB's maps. None for other
+    bytes, such as those that stand for a file of Git LFS."""
+    try:
+        size, = struct.unpack("<I", model[12:16])
+        images = json.loads(model[20:20 + size]).get("images", [])
+    except (struct.error, ValueError):
+        return None
+    names = []
+    for index, image in enumerate(images):
+        # It cuts off what follows the last dot, as in Human.body_albedo, and tells the same names apart by the index.
+        name = re.split(r"[/\\]", image.get("name", ""))[-1]
+        name = re.sub(r'[:?*"|%<>]', "_", name.rpartition(".")[0] if "." in name else name) or str(index)
+        while name in names:
+            name += f"_{index}"
+        names.append(name)
+    return {f"{stem}_{name}" for name in names}
+
+
+def _godot_settings(target):
+    """Choose the import settings with which Godot stores the maps as Basis Universal, which becomes the compressed
+    format of each graphics processor.
+
+    With its default, 1, a headless import leaves them uncompressed in files beside the model, at about three times the
+    memory. Godot completes the settings as it imports the model. Of those that are there already, only that default
+    changes, since every other value is the project's own choice. So is a stored map that the project painted over,
+    which the game shows. Return the settings to write, or None, and what to tell about a change. Call this while the
+    model that Godot imported is still in its place.
+    """
+    settings = target.with_name(target.name + ".import")
+    if not settings.exists():
+        return b'[remap]\n\nimporter="scene"\n\n[params]\n\ngltf/embedded_image_handling=2\n', None
+    text, changed = re.subn(rb"(?m)^(gltf/embedded_image_handling=)1(?=\r?$)", rb"\g<1>2", settings.read_bytes())
+    if not changed:
+        return None, None
+    # Godot marks the files that it stores maps in. Another model's name can start with this one's.
+    beside = [file for file in target.parent.iterdir() if file.name.startswith(target.stem + "_")]
+    models = tuple(file.stem + "_" for file in beside
+                   if file.suffix.lower() in (".glb", ".gltf", ".vrm", ".fbx", ".blend", ".dae"))
+    maps = sorted(file.with_suffix("") for file in beside if file.suffix == ".import" and file.with_suffix("").exists()
+                  and not file.name.startswith(models)
+                  and re.search(rb'generator_parameters=\{\s*"md5"', file.read_bytes()))
+    # It stores each as the model holds it, byte for byte. The md5 in its mark is that of the decoded pixels. Those of
+    # an earlier model in other clothes stay. Once the model is deleted, nothing shows a painted map, and nothing tells
+    # it from the others.
+    model = target.read_bytes() if maps and target.exists() else b""
+    shown = _map_names(model, target.stem)
+    if shown and any(file.stem in shown and file.read_bytes() not in model for file in maps):
+        return None, None
+    note = f"{settings.name} now has Godot compress the maps (gltf/embedded_image_handling=2 in place of its default, 1)."
+    if maps:
+        used = "the game uses them" if shown else "the game uses them or somebody painted them over"
+        note += (f" Unless {used}, delete the files in which Godot stored the maps before, each with its "
+                 f".import file: {', '.join(file.name for file in maps)}.")
+    return text, note
+
+
+def write(body, family, path, texture_size, refine):
     target = destination(path)
-    quality = body.get("wasd_quality", "game")
-    limit = texture_size if texture_size is not None else design.MAPS[quality]
-    if type(limit) is not int or not 128 <= limit <= design.MAPS["hero"]:
-        raise ValueError(f"texture_size must be an integer from 128 to {design.MAPS['hero']}.")
+    proxy = family.get("Proxymeshes")
+    # A person that WASD Engine 1.3.0 saved, or that MPFB's own services made, carries no quality.
+    quality = body.get("wasd_quality") or ("crowd" if proxy else "game")
+    close = "wasd_quality" not in body and body.get("wasd_face") and not proxy
+    limit = texture_size if texture_size is not None else 2048 if close else design.MAPS[quality]
+    if type(limit) is not int or not 128 <= limit <= design.BAKE:
+        raise ValueError(f"texture_size must be an integer from 128 to {design.BAKE}.")
     if refine is None:
         refine = limit >= 2048
     if not isinstance(refine, bool):
         raise ValueError("refine takes True or False.")
     rig = body.parent
-    meshes = [o for o in rig.children if o.type == "MESH" and not (proxy and o == body)]
-    credit = body.get("wasd_credit", "")
+    # What a script has just linked is in the view layer after an update only.
+    bpy.context.view_layer.update()
+    props = [part for child in rig.children if child.parent_type == "BONE" for part in _prop(child)]
+    parts = [child for child in rig.children if child.parent_type != "BONE"] + props
+    meshes = [o for o in parts if o.type == "MESH" and not (proxy and o == body)]
+    # A person made of system assets alone has an empty credit.
+    credit = body.get("wasd_credit")
+    if credit is None:
+        credit = _marked_credits(body, meshes)
     engine = body.get("wasd_engine", "godot")
     target.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=target.parent, prefix=".wasd-human-") as folder:
@@ -199,16 +317,33 @@ def write(body, proxy, path, texture_size, refine):
             for obj in selected:
                 undo.callback(obj.select_set, True)
             undo.callback(bpy.ops.object.select_all, action="DESELECT")
+            # Only add_face makes shape keys that a game sets.
+            if body.data.shape_keys and not body.get("wasd_face"):
+                undo.enter_context(_baked(body))
+            keys = body.data.shape_keys
+            required = [k.name for k in keys.key_blocks[1:] if not k.mute] if keys and not proxy else []
             for obj in meshes:
-                smooth = refine and not proxy and (obj == body or obj.data.name.startswith("WASD_Tailored_")
-                                                    or ".hair_long01" in obj.name or ".hair_short02" in obj.name)
-                if smooth or any(m.type == "MASK" for m in obj.modifiers):
+                own = _own_modifiers(obj)
+                smooth = refine and not own and not proxy and (
+                    obj == body or obj.data.name.startswith("WASD_Tailored_")
+                    or ".hair_long01" in obj.name or ".hair_short02" in obj.name)
+                if smooth or own or any(m.type == "MASK" for m in obj.modifiers):
                     undo.enter_context(_stage(obj, smooth, obj == proxy))
-            _resize(meshes, limit, undo)
+            # A close-up needs a hero's whole skin map. Cloth and hair repeat, and show no more at that size.
+            rest = min(limit, 2048) if texture_size is None and quality != "cinematic" else limit
+            skin = proxy or body
+            _resize([skin], limit, undo)
+            _resize([obj for obj in meshes if obj != skin], rest, undo)
             owners = [rig] + [obj.data.shape_keys for obj in meshes if obj.data.shape_keys]
             animate = _animation(owners, undo)
             bpy.ops.object.select_all(action="DESELECT")
-            for obj in [rig, *meshes]:
+            for obj in [rig, *meshes, *props]:
+                if obj.hide_get():
+                    undo.callback(obj.hide_set, True)
+                    obj.hide_set(False)
+                if obj.hide_select:
+                    undo.callback(setattr, obj, "hide_select", True)
+                    obj.hide_select = False
                 obj.select_set(True)
             bpy.context.view_layer.objects.active = rig
             bpy.context.view_layer.update()
@@ -219,11 +354,25 @@ def write(body, proxy, path, texture_size, refine):
             )
             if "FINISHED" not in status:
                 raise RuntimeError("Blender could not export this character.")
-        keys = body.data.shape_keys
-        required = [k.name for k in keys.key_blocks[1:] if not k.mute] if keys and not proxy else []
-        triangles = interchange.prepare(staged, engine, target.stem, required)
+        solid = [part.name for part in (body, *map(family.get, ("Proxymeshes", "Eyes", "Teeth", "Tongue"))) if part]
+        triangles = interchange.prepare(staged, engine, target.stem, body.name, required, solid)
+        settings = note = None
+        # A settings file that another program holds, or that is read-only, stays as it is.
+        if engine == "godot" and quality != "crowd":
+            with suppress(OSError):
+                settings, note = _godot_settings(target)
         staged.replace(target)
+        if settings:
+            file = target.with_name(target.name + ".import")
+            try:
+                # Those that are there keep their length. Written in place, they outlast a full disk.
+                with file.open("r+b" if file.exists() else "wb") as stream:
+                    stream.write(settings)
+            except OSError:
+                note = None
     report = dict(bytes=target.stat().st_size, triangles=triangles, bones=len(rig.data.bones))
     if credit:
         report["credit"] = credit
+    if note:
+        report["note"] = note
     return report

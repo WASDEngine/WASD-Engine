@@ -281,7 +281,7 @@ export function applyGameProjects(ctx: Context, dependencies: GameProjectDepende
       update({ worktrees: 'unavailable' })
       return
     }
-    plugins.listBundles().then((result) => {
+    plugins.listBundles({ names: [WORKTREE_BUNDLE] }).then((result) => {
       const bundle = result.ok ? result.value.find(entry => entry.name === WORKTREE_BUNDLE) : undefined
       update({ worktrees: bundle === undefined ? 'unavailable' : bundle.enabled ? 'on' : 'offer' })
     }, (reason: unknown) => {
@@ -375,13 +375,14 @@ export function applyGameProjects(ctx: Context, dependencies: GameProjectDepende
       settleGameProject: settle,
       dismissSetupNotice: () => { update({ setupNotice: null }) },
     })
-    inner.slots.inject('shell.overlay', () => inner.slots.register({
+    // Registered in the plugin's own context: `inner` unloads after the plugin's `useWorkspaces`, which the dialog reads.
+    inner.effect(() => ctx.slots.inject('shell.overlay', () => ctx.slots.register({
       name: 'shell.overlay', id: 'workspace.game-project', locale: NS, inject: injected,
       children: {
         'workspace.game-project.actions': { kind: 'list', scope: 'root' },
         'workspace.game-project.engine': { kind: 'single', scope: 'root' },
       },
-    }, GameProjectDialog))
+    }, GameProjectDialog)), 'ui-workspace: game project dialog')
   })
   /**
    * Ask for the dialog.
