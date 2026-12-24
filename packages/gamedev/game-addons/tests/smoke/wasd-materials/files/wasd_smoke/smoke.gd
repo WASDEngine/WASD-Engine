@@ -6,8 +6,9 @@ extends Node3D
 ## paint() reaches meshes and CSG shapes and leaves a WASD Light halo and a WASD FX fire alone; a human whose materials
 ## all came in see-through is put right: skin, eyes of any color, teeth, lashes and brows that cast no shadow, and hair
 ## each get their shader, curls without a band of light, cloth with holes is cut out, and the inside of a proxy's mouth
-## stays dark; the surfaces of a one-mesh character are told apart by their materials' names; and matte skin has no
-## black specks.
+## stays dark; the surfaces of a one-mesh character are told apart by their materials' names; hair of every kind is as
+## light as on the other renderers, thinning hair shows the hair behind it, and thin curls are still there from afar;
+## skin, clothes, and hair are lit alike with bones and without; and matte skin has no black specks.
 
 const ID := "wasd-materials"
 
@@ -45,6 +46,188 @@ func _look_at_wall(file: String) -> Dictionary:
 	for value: float in values:
 		spread += absf(value - mean.get_luminance())
 	return {"color": mean, "spread": spread / values.size()}
+
+
+## How bright human() draws a surface of this name in the scene's own light, as a share of the hair's own color.
+func _share_of_color(material_name: String) -> float:
+	var dye := Color(0.33, 0.207, 0.143)
+	var dyed := Image.create(4, 4, false, Image.FORMAT_RGBA8)
+	dyed.fill(dye)
+	# Strands have their color in the mesh, where a glTF file's colors are linear. The other parts have it in a picture.
+	var sheet := SurfaceTool.new()
+	sheet.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for corner: Vector2 in [Vector2(0, 0), Vector2(1, 1), Vector2(0, 1), Vector2(0, 0), Vector2(1, 0), Vector2(1, 1)]:
+		sheet.set_color(dye.srgb_to_linear() if material_name.contains("fibers") else Color.WHITE)
+		sheet.set_uv(corner)
+		sheet.set_normal(Vector3.BACK)
+		sheet.set_tangent(Plane(1, 0, 0, 1))
+		sheet.add_vertex(Vector3(corner.x * 8 - 4, 4.5 - corner.y * 6, 0.2))
+	var head := MeshInstance3D.new()
+	head.mesh = sheet.commit()
+	var material := StandardMaterial3D.new()
+	material.resource_name = material_name
+	material.albedo_texture = ImageTexture.create_from_image(dyed)
+	material.metallic_specular = 0.0
+	head.mesh.surface_set_material(0, material)
+	add_child(head)
+	if material_name != "Plain":
+		WasdSurface.human(head)
+	if material_name.contains("roots"):
+		# The cap below the strands, which human() tells by the strands in the same mesh.
+		(head.get_active_material(0) as ShaderMaterial).set_shader_parameter(&"underlayer", true)
+	await _look_at_wall("hair.png")
+	var picture := get_viewport().get_texture().get_image()
+	var light := 0.0
+	var points := 0
+	for y: int in range(picture.get_height() * 3 / 10, picture.get_height() * 7 / 10, 3):
+		for x: int in range(picture.get_width() * 3 / 10, picture.get_width() * 7 / 10, 3):
+			light += picture.get_pixel(x, y).srgb_to_linear().r
+			points += 1
+	head.free()
+	return light / points / dye.srgb_to_linear().r
+
+
+## Two layers of hair a centimeter apart, the outer one first in the mesh, at 50 times their size: the color where the
+## outer one covers the inner one, and how light the inner one is where the outer one's shadow falls, as a share of
+## its light farther off.
+func _layered_hair() -> Array:
+	var two := Image.create(4, 4, false, Image.FORMAT_RGBA8)
+	two.fill_rect(Rect2i(0, 0, 2, 4), Color(0.7, 0.1, 0.1))
+	two.fill_rect(Rect2i(2, 0, 2, 4), Color(0.1, 0.7, 0.1))
+	var sheets := SurfaceTool.new()
+	sheets.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# The left edge, width, height above the head and place in the picture of each.
+	for sheet: Array in [[0.02, 0.04, 0.01, 0.125], [-0.08, 0.16, 0.0, 0.875]]:
+		for corner: Vector2 in [Vector2(0, 0), Vector2(1, 1), Vector2(0, 1), Vector2(0, 0), Vector2(1, 0), Vector2(1, 1)]:
+			sheets.set_color(Color.WHITE)
+			sheets.set_uv(Vector2(sheet[3], 0.5))
+			sheets.set_normal(Vector3.BACK)
+			sheets.set_tangent(Plane(1, 0, 0, 1))
+			sheets.add_vertex(Vector3(sheet[0] + corner.x * sheet[1], 0.06 - corner.y * 0.12, sheet[2]))
+	var head := MeshInstance3D.new()
+	head.mesh = sheets.commit()
+	var material := StandardMaterial3D.new()
+	material.resource_name = "Human.hair_bob01"
+	material.albedo_texture = ImageTexture.create_from_image(two)
+	head.mesh.surface_set_material(0, material)
+	head.position = Vector3(0, 1.5, 0.2)
+	head.scale = Vector3.ONE * 50
+	add_child(head)
+	WasdSurface.human(head)
+	await _look_at_wall("layers.png")
+	var picture := get_viewport().get_texture().get_image()
+	var colors: Array[Color] = []
+	for place: Vector3 in [Vector3(0.03, 0, 0.01), Vector3(0.017, 0, 0), Vector3(-0.03, 0, 0)]:
+		colors.append(picture.get_pixelv(Vector2i(camera.unproject_position(head.to_global(place)))).srgb_to_linear())
+	head.free()
+	return [colors[0], colors[1].g / colors[2].g]
+
+
+## A layer of hair of this name in front of a whole one that comes after it in the mesh. Of the front one, all is there
+## at its upper edge, and `least` at its lower one. How much of the picture shows the blue behind both.
+func _seen_through_hair(material_name: String, least: float) -> float:
+	var red := Image.create(4, 4, false, Image.FORMAT_RGBA8)
+	red.fill(Color(0.7, 0.1, 0.1))
+	var sheets := SurfaceTool.new()
+	sheets.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for sheet: Vector2 in [Vector2(0.01, least), Vector2(0.0, 1.0)]:
+		for corner: Vector2 in [Vector2(0, 0), Vector2(1, 1), Vector2(0, 1), Vector2(0, 0), Vector2(1, 0), Vector2(1, 1)]:
+			sheets.set_color(Color(1, 1, 1, lerpf(1.0, sheet.y, corner.y)))
+			sheets.set_uv(corner)
+			sheets.set_normal(Vector3.BACK)
+			sheets.set_tangent(Plane(1, 0, 0, 1))
+			sheets.add_vertex(Vector3(corner.x * 0.3 - 0.15, 0.06 - corner.y * 0.12, sheet.x))
+	var head := MeshInstance3D.new()
+	head.mesh = sheets.commit()
+	var material := StandardMaterial3D.new()
+	material.resource_name = material_name
+	material.albedo_texture = ImageTexture.create_from_image(red)
+	head.mesh.surface_set_material(0, material)
+	head.position = Vector3(0, 1.5, 0.2)
+	head.scale = Vector3.ONE * 50
+	add_child(head)
+	WasdSurface.human(head)
+	await _look_at_wall("thinning_hair.png")
+	var picture := get_viewport().get_texture().get_image()
+	var blue := 0
+	var points := 0
+	for y: int in range(0, picture.get_height(), 2):
+		for x: int in range(0, picture.get_width(), 2):
+			blue += int(picture.get_pixel(x, y).b > picture.get_pixel(x, y).r)
+			points += 1
+	head.free()
+	return float(blue) / points
+
+
+## Curls that cover not quite half of their picture, 32 points of it to one of the screen: how much of their place
+## shows hair.
+func _curls_from_afar() -> float:
+	var thin := Image.create(512, 512, false, Image.FORMAT_RGBA8)
+	thin.fill(Color(0.7, 0.1, 0.1, 0.0))
+	for x: int in range(0, 512, 16):
+		thin.fill_rect(Rect2i(x, 0, 7, 512), Color(0.7, 0.1, 0.1))
+	thin.generate_mipmaps()
+	var card := QuadMesh.new()
+	card.material = StandardMaterial3D.new()
+	card.material.resource_name = "Human.hair_afro01_curly"
+	card.material.albedo_texture = ImageTexture.create_from_image(thin)
+	var head := MeshInstance3D.new()
+	head.mesh = card
+	head.position = Vector3(0, 1.5, 0.2)
+	add_child(head)
+	var side := camera.unproject_position(head.to_global(Vector3(0.5, 0, 0))).x - camera.unproject_position(head.to_global(Vector3(-0.5, 0, 0))).x
+	card.size = Vector2.ONE * 16.0 / side
+	WasdSurface.human(head)
+	await _look_at_wall("far_curls.png")
+	var picture := get_viewport().get_texture().get_image()
+	var hair := 0
+	for y: int in picture.get_height():
+		for x: int in picture.get_width():
+			hair += int(picture.get_pixel(x, y).r > picture.get_pixel(x, y).b)
+	head.free()
+	return hair / 256.0
+
+
+## A ball with a relief that leans to one side, dressed by human() as a part of this name: its picture. A bone holds
+## all of its points, as the bones of a person do, or none does.
+func _ball(material_name: String, with_bone: bool) -> Image:
+	var arrays := SphereMesh.new().get_mesh_arrays()
+	if with_bone:
+		var weights := PackedFloat32Array()
+		for _point: Vector3 in arrays[Mesh.ARRAY_VERTEX]:
+			weights.append_array([1.0, 0.0, 0.0, 0.0])
+		var bones := PackedInt32Array()
+		bones.resize(weights.size())
+		arrays[Mesh.ARRAY_BONES] = bones
+		arrays[Mesh.ARRAY_WEIGHTS] = weights
+	var pictures: Array[ImageTexture] = []
+	for color: Color in [Color(0.8, 0.8, 0.8), Color(0.8, 0.5, 0.9)]:
+		var plain := Image.create(4, 4, false, Image.FORMAT_RGBA8)
+		plain.fill(color)
+		pictures.append(ImageTexture.create_from_image(plain))
+	var material := StandardMaterial3D.new()
+	material.resource_name = material_name
+	material.albedo_texture = pictures[0]
+	material.normal_enabled = true
+	material.normal_texture = pictures[1]
+	var skeleton := Skeleton3D.new()
+	skeleton.add_bone("hips")
+	skeleton.position = Vector3(0, 1.5, 2.6)
+	add_child(skeleton)
+	var part := MeshInstance3D.new()
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	mesh.surface_set_material(0, material)
+	part.mesh = mesh
+	skeleton.add_child(part)
+	if with_bone:
+		part.skin = skeleton.create_skin_from_rest_transforms()
+		part.skeleton = part.get_path_to(skeleton)
+	WasdSurface.human(skeleton)
+	await _look_at_wall("ball.png")
+	var picture := get_viewport().get_texture().get_image()
+	skeleton.free()
+	return picture
 
 
 func _run() -> void:
@@ -251,8 +434,8 @@ func _run() -> void:
 	human.position = Vector3(0, -50, 0)
 	add_child(human)
 	var parts := {}
-	var named := {"Human": "Human.body", "Human_high-poly": "Human.eyes_brown", "Human_long01": "Human.hair_long01"}
-	for name: String in ["Human", "Human_low-poly", "Human_high-poly", "Human_teeth_base", "Human_eyelashes01", "Human_eyebrow001", "Human_long01", "Human_skirt", "Human_shirt", "Human_boot"]:
+	var named := {"Human": "Human.body", "Human_high-poly": "Human.eyes_brown", "Human_high-poly_001": "Human.eyes_brown_shaded.001", "Human_long01": "Human.hair_long01"}
+	for name: String in ["Human", "Human_low-poly", "Human_high-poly", "Human_high-poly_001", "Human_teeth_base", "Human_eyelashes01", "Human_eyebrow001", "Human_long01", "Human_skirt", "Human_shirt", "Human_boot"]:
 		var piece := MeshInstance3D.new()
 		piece.name = name
 		var ball := SphereMesh.new()
@@ -293,7 +476,7 @@ func _run() -> void:
 	head.mesh = surfaces
 	human.add_child(head)
 	var report := WasdSurface.human(human)
-	var wanted := {"Human": "skin", "Human_low-poly": "eyes", "Human_high-poly": "eyes", "Human_teeth_base": "teeth", "Human_eyelashes01": "lashes",
+	var wanted := {"Human": "skin", "Human_low-poly": "eyes", "Human_high-poly": "eyes", "Human_high-poly_001": "eyes", "Human_teeth_base": "teeth", "Human_eyelashes01": "lashes",
 			"Human_eyebrow001": "lashes", "Human_long01": "hair", "Human_skirt": "cutout", "Human_shirt": "solid", "Human_boot": "solid", "Human_proxy741": "skin"}
 	if report != wanted:
 		return _fail("human() took the parts for %s" % [report])
@@ -315,10 +498,18 @@ func _run() -> void:
 		var shown := (parts[name] as MeshInstance3D).get_active_material(0) as ShaderMaterial
 		shaders[name] = shown.shader if shown != null else null
 	var shaded := {"Human": WasdSurface.SKIN_SHADER, "Human_low-poly": WasdSurface.EYE_SHADER, "Human_high-poly": WasdSurface.EYE_SHADER,
+			"Human_high-poly_001": WasdSurface.EYE_SHADER,
 			"Human_teeth_base": WasdSurface.MOUTH_SHADER, "Human_eyelashes01": WasdSurface.LASH_SHADER, "Human_eyebrow001": WasdSurface.LASH_SHADER,
 			"Human_long01": WasdSurface.HAIR_SHADER, "Human_skirt": null, "Human_shirt": WasdSurface.GARMENT_SHADER, "Human_boot": WasdSurface.GARMENT_SHADER}
 	if shaders != shaded:
 		return _fail("the human's parts have the shaders %s" % [shaders])
+	# Eyes whose picture holds the lids' shade say so in their material's name. Those of the people that WASD Engine 1.3.0
+	# and earlier made leave the shade and the pink of the inner corners to the shader.
+	var painted := (parts["Human_high-poly"] as MeshInstance3D).get_active_material(0) as ShaderMaterial
+	var shaded_eye := (parts["Human_high-poly_001"] as MeshInstance3D).get_active_material(0) as ShaderMaterial
+	if painted.get_shader_parameter(&"fitted_cornea") == true or shaded_eye.get_shader_parameter(&"fitted_cornea") != true:
+		return _fail("an eye of 1.3.0 is taken for one with its shade in its picture: %s, and one of today: %s" % [
+				painted.get_shader_parameter(&"fitted_cornea"), shaded_eye.get_shader_parameter(&"fitted_cornea")])
 	# Hair whose material says it curls, as the mpfb guide's humans name it, takes no band of light; other hair does.
 	var curly := MeshInstance3D.new()
 	curly.name = "Curly"
@@ -432,10 +623,64 @@ func _run() -> void:
 		drawn[kind] = (await _look_at_wall(kind + ".png"))["color"]
 		if (drawn[kind] as Color).r < (drawn[kind] as Color).b * 1.3 or (drawn[kind] as Color).r < 0.05:
 			return _fail("the %s shader draws %s" % [kind, drawn[kind]])
-	# Matte pale skin lit from the side has no black specks, where its highlight would raise 0 to the power 0.
-	wall.visible = false
+	# The Compatibility renderer reads ALBEDO as sRGB, and the others read it as linear. Each kind of hair keeps the
+	# share of its color that Forward+ shows, so brown hair is brown in a Web build too.
+	sun.visible = false
+	world.environment.ambient_light_color = Color.WHITE
+	var whole_color := await _share_of_color("Plain")
+	for hair: Array in [["WASD_hair_fibers_cascade", 0.97], ["WASD_hair_wisps", 0.68], ["Human.eyebrow012", 0.68], ["Human.eyelashes02", 0.68],
+			["Human.hair_cascade_roots_curly", 0.45], ["Human.hair_bob01", 0.93], ["Human.hair_daisy", 0.44], ["Human.hair_braided_bun", 0.33], ["WASD_hair_strands_long01", 0.48]]:
+		var share := await _share_of_color(hair[0]) / whole_color
+		if absf(share / float(hair[1]) - 1.0) > 0.15:
+			return _fail("%s shows %.2f of its color in place of %.2f" % [hair[0], share, hair[1]])
+	sun.visible = true
+	world.environment.ambient_light_color = Color(0.6, 0.6, 0.6)
+	# Phones and Macs draw no depth before the colors here. The outer layer of a head of hair still covers those under
+	# it, and layers that lie on one another throw no patches of shadow.
+	sun.shadow_enabled = true
+	var layers := await _layered_hair()
+	sun.shadow_enabled = false
+	if (layers[0] as Color).r < (layers[0] as Color).g * 3.0:
+		return _fail("an inner layer of hair covers the outer one: %s" % [layers[0]])
+	if layers[1] < 0.9:
+		return _fail("a layer of hair leaves the next one %.2f of its light" % layers[1])
+	# A relief's red leans right and its green up, as in every normal map Godot imports: the side that leans toward the
+	# sun is the brighter one, so that pores and wrinkles are dents.
 	var skin_picture := Image.create(4, 4, false, Image.FORMAT_RGB8)
 	skin_picture.fill(Color(0.9, 0.9, 0.9))
+	var leaning := {}
+	for lean: Array in [["up", Color(0.5, 0.8, 0.9)], ["down", Color(0.5, 0.2, 0.9)], ["right", Color(0.8, 0.5, 0.9)], ["left", Color(0.2, 0.5, 0.9)]]:
+		var slope := Image.create(4, 4, false, Image.FORMAT_RGB8)
+		slope.fill(lean[1])
+		wall.material_override = WasdSurface.skin(ImageTexture.create_from_image(skin_picture), {"relief": ImageTexture.create_from_image(slope)})
+		sun.rotation_degrees = Vector3(-55, 0, 0) if lean[0] in ["up", "down"] else Vector3(0, 55, 0)
+		leaning[lean[0]] = ((await _look_at_wall("skin_leans_%s.png" % [lean[0]]))["color"] as Color).get_luminance()
+	if leaning["up"] < leaning["down"] * 1.2 or leaning["right"] < leaning["left"] * 1.2:
+		return _fail("skin lit from above and from the right is as bright where its relief leans as %s" % [leaning])
+	wall.visible = false
+	# Between the strands of a layer that thins out, the hair behind it shows, and not what is behind the hair.
+	for thinning: Array in [["Human.hair_afro01_curly", 0.5], ["Human.hair_bob01", 0.8]]:
+		var gaps := await _seen_through_hair(thinning[0], thinning[1])
+		if gaps > 0.0:
+			return _fail("%.3f of the thinning %s shows what is behind the hair" % [gaps, thinning[0]])
+	var curls_far := await _curls_from_afar()
+	if curls_far < 0.25:
+		return _fail("from afar, %.2f of the place of thin curls shows hair" % curls_far)
+	# This renderer gives all points of a mesh with bones the same tangent. Skin, clothes, and hair are still lit there
+	# as they are without bones.
+	for worn: String in ["Human.body", "Human.suit", "WASD_hair_fibers_cascade", "Human.hair_bob01", "Human.hair_daisy", "WASD_hair_strands_long01"]:
+		var still := await _ball(worn, false)
+		var moved := await _ball(worn, true)
+		var off := 0.0
+		var light := 0.0
+		for y: int in range(0, still.get_height(), 2):
+			for x: int in range(0, still.get_width(), 2):
+				if still.get_pixel(x, y).r > still.get_pixel(x, y).b * 0.5:
+					light += still.get_pixel(x, y).get_luminance()
+					off += absf(moved.get_pixel(x, y).get_luminance() - still.get_pixel(x, y).get_luminance())
+		if light <= 0.0 or off / light > 0.002:
+			return _fail("with a bone, %s is lit otherwise than without: %.4f of its light" % [worn, off / maxf(light, 0.001)])
+	# Matte pale skin lit from the side has no black specks, where its highlight would raise 0 to the power 0.
 	var ball := MeshInstance3D.new()
 	ball.mesh = SphereMesh.new()
 	ball.position = Vector3(0, 1.5, 2.6)

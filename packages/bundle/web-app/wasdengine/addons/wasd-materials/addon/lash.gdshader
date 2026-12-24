@@ -16,10 +16,17 @@ uniform float sharp : hint_range(0.0, 3.0) = 1.0;
 // stand apart with skin between them; 0 leaves the picture as it is, for brows, whose hairs lie on a soft shade of
 // their own color and are thin and scratched without it.
 uniform float clean : hint_range(0.0, 1.0) = 1.0;
+// The sway of the fine hairs among a head's strands, as in fibers.gdshader. Lashes and brows have no UV2.
+uniform vec3 sway = vec3(0.0);
+
+void vertex() {
+	VERTEX += sway * UV2.x;
+}
 
 void fragment() {
 	vec4 shown = texture(picture, UV, -sharp);
-	ALBEDO = shown.rgb * tint * 0.68;
+	// The Compatibility renderer, which Web builds use, reads ALBEDO as sRGB, where 0.68 of the light is 0.84.
+	ALBEDO = shown.rgb * tint * (OUTPUT_IS_SRGB ? 0.84 : 0.68);
 	ALPHA = mix(shown.a, sqrt(smoothstep(0.01, 0.72, shown.a)), clean) * sqrt(COLOR.a);
 	ROUGHNESS = 0.7;
 	SPECULAR = 0.15;

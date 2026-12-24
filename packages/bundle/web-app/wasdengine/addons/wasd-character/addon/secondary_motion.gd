@@ -8,9 +8,13 @@ const JOINTS := {
 	"Hip": ["Spine", "UpperLeg", "LowerLeg"],
 }
 const LOCKS := ["WASD_Hair_Left", "WASD_Hair_Right", "WASD_Hair_Back"]
+## How far a full sway carries the ends of the hair in meters, by the same three directions in the skeleton's axes.
+const REACH := [Vector3(0.043, 0.004, 0.0), Vector3(-0.043, 0.004, 0.0), Vector3(0.0, 0.011, -0.04)]
 
 var _panels: Array[Dictionary] = []
 var _hair: Array[Dictionary] = []
+## Surfaces of strands, which have no blend shapes: their material moves them.
+var _strands: Array[Dictionary] = []
 var _head := -1
 var _hips := -1
 var _spring := Vector2.ZERO
@@ -24,7 +28,13 @@ func fit(skeleton: Skeleton3D) -> bool:
 	_hips = skeleton.find_bone("Hips")
 	for child in skeleton.get_children():
 		var part := child as MeshInstance3D
-		if part == null or not part.mesh is ArrayMesh or part.mesh.get_blend_shape_count() == 0:
+		if part == null or not part.mesh is ArrayMesh:
+			continue
+		for surface in part.mesh.get_surface_count():
+			var material: Material = part.mesh.surface_get_material(surface)
+			if _head >= 0 and material != null and material.resource_name.to_lower().begins_with("wasd_hair_") and part.mesh.get_blend_shape_count() == 0:
+				_strands.append({"node": part, "surface": surface})
+		if part.mesh.get_blend_shape_count() == 0:
 			continue
 		var ids: Array[int] = []
 		for key: String in LOCKS:
@@ -41,7 +51,7 @@ func fit(skeleton: Skeleton3D) -> bool:
 					chain.append(skeleton.find_bone(bone if bone == "Spine" else side + bone))
 				if not chain.has(-1) and (joint != "Hip" or _hips >= 0):
 					_panels.append({"node": part, "shape": shape, "chain": chain, "hip": joint == "Hip"})
-	return not (_hair.is_empty() and _panels.is_empty())
+	return not (_hair.is_empty() and _strands.is_empty() and _panels.is_empty())
 
 
 ## Let go of the garments and hair that the game has freed, as a jacket taken off. A typed variable takes no freed node.
@@ -57,6 +67,7 @@ func _process_modification_with_delta(delta: float) -> void:
 		return
 	_forget_freed(_panels)
 	_forget_freed(_hair)
+	_forget_freed(_strands)
 	for panel in _panels:
 		var mesh: MeshInstance3D = panel.node
 		var a := skeleton.get_bone_global_pose(panel.chain[0]).origin
@@ -69,7 +80,7 @@ func _process_modification_with_delta(delta: float) -> void:
 		var target := smoothstep(0.09, 1.03 if panel.hip else 1.65, angle)
 		var value := mesh.get_blend_shape_value(panel.shape)
 		mesh.set_blend_shape_value(panel.shape, lerpf(value, target, 1.0 - exp(-32.0 * delta)))
-	if _hair.is_empty():
+	if _hair.is_empty() and _strands.is_empty():
 		return
 	# Track a point just behind the skull. A teleport or a stalled frame must not throw the hair.
 	var head := skeleton.get_bone_global_pose(_head)
@@ -92,3 +103,31 @@ func _process_modification_with_delta(delta: float) -> void:
 	for locks in _hair:
 		for i in 3:
 			locks.node.set_blend_shape_value(locks.ids[i], amount[i])
+	var sway := Vector3.ZERO
+	for i in 3:
+		sway += REACH[i] * amount[i]
+	for locks in _strands:
+		var material := _material_of(locks)
+		if material != null:
+			material.set_shader_parameter(&"sway", sway)
+
+
+## The material that moves these strands, which WASD Materials gives them once the character has its face. A character
+## made with duplicate() has the materials of its original: the second of the two to move one gets a copy of it.
+func _material_of(locks: Dictionary) -> ShaderMaterial:
+	var part: MeshInstance3D = locks.node
+	var shown := part.get_active_material(locks.surface)
+	if shown == locks.get("shown"):
+		return locks.get("own")
+	var own := shown as ShaderMaterial
+	if own != null and (own.shader == null or not own.shader.get_shader_uniform_list().any(func(uniform: Dictionary) -> bool: return uniform.name == "sway")):
+		own = null
+	if own != null:
+		var mover: int = own.get_meta(&"_wasd_mover", 0)
+		if mover != get_instance_id() and is_instance_id_valid(mover) and part.material_override == null:
+			own = own.duplicate()
+			part.set_surface_override_material(locks.surface, own)
+		own.set_meta(&"_wasd_mover", get_instance_id())
+	locks.shown = own if own != null else shown
+	locks.own = own
+	return own

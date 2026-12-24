@@ -139,7 +139,8 @@ def finish(body, eyes, iris, size, seed, crowd):
     side = min(size // 2, 512)
     tint = np.array(IRISES[iris], "f")
     rgb, roughness = zip(*[_tile(side, tint, rng, sign) for sign in (1, -1)])
-    name = body.name + ".eyes_" + iris
+    # WASD Materials leaves the lids' shade to an eye with this ending. WASD Face knows a person by ".eyes_".
+    name = body.name + ".eyes_" + iris + "_shaded"
     tree, inputs = _material(eyes, name, np.concatenate(rgb, axis=1), .21)
     if not crowd:
         texture = _image(tree, name + "_roughness", np.concatenate(roughness, axis=1)[..., None], True)

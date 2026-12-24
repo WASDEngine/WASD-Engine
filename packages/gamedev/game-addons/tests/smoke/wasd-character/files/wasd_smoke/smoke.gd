@@ -557,8 +557,21 @@ func _garment(skeleton: Skeleton3D, shapes: Array[String]) -> MeshInstance3D:
 	return garment
 
 
-## Only a named knee fold follows a bent leg. A teleport must reset the moving locks. Boots and a wig that the game has
-## freed must leave the rest moving.
+## Strand hair, which has no blend shapes: its material, which WASD Materials puts on later, takes the sway.
+func _strands(skeleton: Skeleton3D) -> MeshInstance3D:
+	var strands := _garment(skeleton, [])
+	var imported := StandardMaterial3D.new()
+	imported.resource_name = "WASD_hair_fibers_cascade"
+	(strands.mesh as ArrayMesh).surface_set_material(0, imported)
+	return strands
+
+
+func _sway_of(strands: MeshInstance3D) -> Vector3:
+	return (strands.get_active_material(0) as ShaderMaterial).get_shader_parameter(&"sway")
+
+
+## Only a named knee fold follows a bent leg. A teleport must reset the moving locks and strands. Boots and wigs that the
+## game has freed must leave the rest moving. A copy made with duplicate() must move its own hair alone.
 func _secondary_motion() -> bool:
 	var model := _humanoid()
 	var skeleton := model.get_node("%GeneralSkeleton") as Skeleton3D
@@ -567,6 +580,8 @@ func _secondary_motion() -> bool:
 	var wig := _garment(skeleton, ["WASD_Hair_Left", "WASD_Hair_Right", "WASD_Hair_Back"])
 	var panel := _garment(skeleton, ["WASD_Knee_l", "Custom", "WASD_Hair_Left", "WASD_Hair_Right", "WASD_Hair_Back"])
 	panel.set_blend_shape_value(1, 0.25)
+	var strands := _strands(skeleton)
+	var cut_off := _strands(skeleton)
 	add_child(model)
 	var motion := preload("res://addons/wasd_character/secondary_motion.gd").new()
 	if not motion.fit(skeleton):
@@ -574,32 +589,63 @@ func _secondary_motion() -> bool:
 		model.free()
 		return false
 	skeleton.add_child(motion)
+	motion._process_modification_with_delta(1.0 / 60.0)
+	var swaying := ShaderMaterial.new()
+	swaying.shader = Shader.new()
+	swaying.shader.code = "shader_type spatial; uniform vec3 sway; void vertex() { VERTEX += sway * UV2.x; }"
+	strands.set_surface_override_material(0, swaying)
 	var knee := skeleton.find_bone("LeftLowerLeg")
 	skeleton.set_bone_pose_rotation(knee, Quaternion(Vector3.RIGHT, 1.6))
 	for frame in 15:
 		model.position.z += 0.05
 		motion._process_modification_with_delta(1.0 / 60.0)
 	var bent := panel.get_blend_shape_value(0) > 0.8 and panel.get_blend_shape_value(4) > 0.15
+	# Hair that runs forward trails behind, and lifts a little.
+	bent = bent and _sway_of(strands).is_equal_approx(Vector3(0.0, 0.011, -0.04) * panel.get_blend_shape_value(4))
 	model.position.z += 5.0
 	skeleton.reset_bone_poses()
 	for frame in 15:
 		motion._process_modification_with_delta(1.0 / 60.0)
-	var reset := panel.get_blend_shape_value(0) < 0.1 and panel.get_blend_shape_value(4) == 0.0
+	var reset := panel.get_blend_shape_value(0) < 0.1 and panel.get_blend_shape_value(4) == 0.0 and _sway_of(strands) == Vector3.ZERO
 	var preserved := panel.get_blend_shape_value(1) == 0.25
 	boots.free()
 	wig.free()
+	cut_off.free()
 	skeleton.set_bone_pose_rotation(knee, Quaternion(Vector3.RIGHT, 1.6))
 	for frame in 15:
 		model.position.z += 0.05
 		motion._process_modification_with_delta(1.0 / 60.0)
-	var undressed := panel.get_blend_shape_value(0) > 0.8 and panel.get_blend_shape_value(4) > 0.15
+	var undressed := panel.get_blend_shape_value(0) > 0.8 and panel.get_blend_shape_value(4) > 0.15 and _sway_of(strands).z < 0.0
+	# The copy has the same materials at first. It stands while the other one runs.
+	var copy := model.duplicate() as Node3D
+	add_child(copy)
+	var standing := copy.get_child(skeleton.get_index()) as Skeleton3D
+	var copied := standing.get_child(strands.get_index()) as MeshInstance3D
+	var own := preload("res://addons/wasd_character/secondary_motion.gd").new()
+	own.fit(standing)
+	standing.add_child(own)
+	for frame in 15:
+		model.position.z += 0.05
+		motion._process_modification_with_delta(1.0 / 60.0)
+		own._process_modification_with_delta(1.0 / 60.0)
+	var apart := _sway_of(strands).z < 0.0 and _sway_of(copied) == Vector3.ZERO and strands.get_active_material(0) == swaying
+	# A material without a sway that a game gives to several characters stays the one that the game can change.
+	var painted := ShaderMaterial.new()
+	painted.shader = Shader.new()
+	painted.shader.code = "shader_type spatial; void fragment() { ALBEDO = vec3(1.0); }"
+	for part: MeshInstance3D in [strands, copied]:
+		part.set_surface_override_material(0, painted)
+	motion._process_modification_with_delta(1.0 / 60.0)
+	own._process_modification_with_delta(1.0 / 60.0)
+	apart = apart and strands.get_active_material(0) == painted and copied.get_active_material(0) == painted
+	copy.free()
 	model.free()
-	return bent and reset and preserved and undressed
+	return bent and reset and preserved and undressed and apart
 
 
 func _run() -> void:
 	if not _secondary_motion():
-		return _fail("knee folds, hair damping, custom control preservation or the motion beside freed garments failed")
+		return _fail("knee folds, hair damping, custom control preservation, the motion beside freed garments or the hair of a copy failed")
 	if not _adult_stance():
 		return _fail("adult posture correction or skin detection failed")
 	if RenderingServer.get_current_rendering_method() != "gl_compatibility":

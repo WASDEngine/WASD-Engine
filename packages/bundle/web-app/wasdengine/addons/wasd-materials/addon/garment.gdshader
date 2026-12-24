@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: CC0-1.0
 // Keep the clothing's UV layout, normal map, wear and dye. Filter the weave as it recedes.
 shader_type spatial;
+#include "res://addons/wasd_materials/tangents.gdshaderinc"
 render_mode cull_disabled;
 
 uniform sampler2D picture : source_color, filter_linear_mipmap_anisotropic;
@@ -18,6 +19,7 @@ uniform bool leather = false;
 uniform bool tailored = false;
 
 void fragment() {
+	wasd_tangents(VERTEX, UV, NORMAL, TANGENT, BINORMAL);
 	vec3 dye = texture(picture, UV).rgb*tint;
 	vec2 bump = (texture(relief, UV).rg*2.0-1.0)*normal_scale;
 	vec4 nap = texture(grain, UV*64.0);

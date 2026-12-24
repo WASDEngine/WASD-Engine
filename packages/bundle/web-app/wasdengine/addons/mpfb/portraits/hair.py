@@ -4,6 +4,7 @@ from pathlib import Path
 
 import bpy
 import numpy as np
+from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 from mathutils.kdtree import KDTree
 
@@ -33,7 +34,7 @@ def _group(body, name):
 def _head_tree(body):
     # MPFB's helpers include a hair envelope, sockets and clothes. Only the skin can stop a ray.
     xyz = _coords(body)[:13380]
-    head = xyz[:, 2].max() - 0.23
+    head = xyz[:, 2].max() - 0.45
     faces = [p.vertices[:] for p in body.data.polygons if p.vertices[0] < len(xyz) and xyz[p.vertices[0], 2] > head]
     return BVHTree.FromPolygons(xyz, faces)
 
@@ -194,7 +195,13 @@ def _above_ears(ears, center, lon):
 
 def _scalp(tree, center, axes):
     """Project a batch of scalp directions onto this character's skin."""
-    return np.array([tree.ray_cast(center, axis)[0][:] for axis in axes.reshape(-1, 3)]).reshape(axes.shape)
+    points = []
+    for axis in axes.reshape(-1, 3):
+        point = tree.ray_cast(center, axis, .17)[0]
+        # The lowest rays can run down inside a thick neck and come out at the back, 20 cm or
+        # more away, or nowhere. Those hairs grow from the nape, the skin nearest to the ray.
+        points.append((tree.find_nearest(center + .11 * axis)[0] if point is None else point)[:])
+    return np.array(points).reshape(axes.shape)
 
 
 def _fit(body, paths, center, radius, ears, rng):
@@ -601,7 +608,15 @@ def _groom(body, cut, color, quality, rng, center, radius, engine):
     coords[-len(cap):] = _roots(hair, columns, len(cap), color, rng)
     mesh.polygons.foreach_set("material_index", indices)
     mesh.uv_layers.new().data.foreach_set("uv", coords.ravel())
-    return hair, xyz, np.pad(swing, (0, len(cover)))
+    swing = np.pad(swing, (0, len(cover)))
+    if engine == "godot":
+        # Half a million strand vertices would store every sway shape in full. WASD Materials moves
+        # them by this share instead. The glTF exporter flips V.
+        share = np.stack((swing, np.ones_like(swing)), axis=1)
+        mesh.uv_layers.new(name="WASD_Sway", do_init=False).data.foreach_set("uv", share[faces].astype("f").ravel())
+        mesh.uv_layers.active_index = 0
+        swing = np.zeros_like(swing)
+    return hair, xyz, swing
 
 
 def _cards(body, hair, cut, color, quality, center, radius):
@@ -624,7 +639,19 @@ def _cards(body, hair, cut, color, quality, center, radius):
             hit, normal, _, distance = tree.find_nearest(xyz[i])
             if distance < 0.009:
                 xyz[i] = hit - normal * 0.00025
+    if cut == "afro01" and quality != "hero":
+        # The plainer necks would cover the ends of its lowest cards here and there. A crowd's neck has the fewest
+        # points, so that its skin lies farthest from the body's.
+        off = {"game": .0025, "crowd": .007}[quality]
+        tree = _head_tree(body)
+        for i in np.flatnonzero(rel[:, 2] < -0.2):
+            hit, normal, _, _ = tree.find_nearest(xyz[i])
+            if (Vector(xyz[i]) - hit).dot(normal) < off:
+                xyz[i] = hit + normal * off
     hair.data.vertices.foreach_set("co", xyz.ravel())
+    if cut == "afro01":
+        # Its cards lean every way. Light them as one round mass, or those that face down show as dark dashes.
+        hair.data.normals_split_custom_set_from_vertices(_unit(rel))
     image = _tint(hair, color, {"crowd": 512, "game": 1024, "hero": 2048}[quality], cut=cut)
     name = body.name + ".hair_" + cut
     hair.name = name
@@ -633,7 +660,11 @@ def _cards(body, hair, cut, color, quality, center, radius):
     normal = hair.active_material.node_tree.nodes.get("normalmapTexture")
     relief = normal.image if normal and quality != "crowd" else None
     _material(hair, name, image, 0.34, normal=relief)
-    _colors(hair.data, 1, 0.14 + 0.86 * _smooth((np.linalg.norm(rel, axis=1) - 0.93) / 0.15))
+    whole = _smooth((np.linalg.norm(rel, axis=1) - 0.93) / 0.15)
+    if cut == "afro01":
+        # It thins out toward the scalp. A slender neck lies as deep, though the hair on it is as thick as above.
+        whole = np.maximum(whole, _smooth(rel[:, 1] / 0.25) * _smooth((0.2 - rel[:, 2]) / 0.3))
+    _colors(hair.data, 1, 0.14 + 0.86 * whole)
     return hair, xyz, _smooth((0.25 - rel[:, 2]) / 2.6)
 
 

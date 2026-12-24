@@ -1,13 +1,22 @@
 // SPDX-License-Identifier: CC0-1.0
 // The strip runs from the root to the tip along decreasing UV.y.
 shader_type spatial;
+#include "res://addons/wasd_materials/tangents.gdshaderinc"
 render_mode cull_disabled;
+
+// How far the hair sways from its rest, in meters. WasdCharacter3D sets it, and UV2.x is each point's share of it.
+uniform vec3 sway = vec3(0.0);
 
 varying vec3 axis;
 varying float exposure;
 varying float cuticle;
 
+void vertex() {
+	VERTEX += sway * UV2.x;
+}
+
 void fragment() {
+	wasd_tangents(VERTEX, UV, NORMAL, TANGENT, BINORMAL);
 	vec3 n = dot(NORMAL, VIEW) < 0.0 ? -NORMAL : NORMAL;
 	axis = dot(BINORMAL, BINORMAL) > 0.0001 ? -normalize(BINORMAL) : vec3(0., 1., 0.);
 	// Smooth the cylindrical profile towards its mean below pixel width.
@@ -18,6 +27,10 @@ void fragment() {
 	exposure = .32 + .68 * smoothstep(0., .39, 1. - UV.y);
 	cuticle = .066 + .029 * sqrt(dye.r);
 	ALBEDO = dye * (.60 + .40 * exposure) * mix(.91, 1. - .25 * x * x, resolved);
+	if (OUTPUT_IS_SRGB) {
+		// A mesh's colors are linear. The Compatibility renderer, which Web builds use, reads ALBEDO as sRGB.
+		ALBEDO = mix(1.055 * pow(ALBEDO, vec3(1. / 2.4)) - .055, 12.92 * ALBEDO, lessThan(ALBEDO, vec3(.0031308)));
+	}
 	NORMAL = normalize(n + TANGENT * x * .38 * resolved);
 	ROUGHNESS = .49;
 	SPECULAR = .25;

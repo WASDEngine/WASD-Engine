@@ -1,9 +1,9 @@
 ---
 name: wasd-character
-description: WASD Character 1.3.1 moves and animates humanoids with camera-relative controls, paced gaits, posture, stairs and foot placement. Load before making a player, companion or NPC.
+description: WASD Character 1.4.0 moves and animates humanoids with camera-relative controls, paced gaits, posture, stairs and foot placement. Load before making a player, companion or NPC.
 ---
 
-# WASD Character 1.3.1
+# WASD Character 1.4.0
 
 CC0. Install wasd-face and wasd-materials. MPFB adults get posture, hair and garment motion. Set `posture_enabled=false` for authored poses. For custom movement set `external_motion=true` before adding the character. Call `drive_motion(world_velocity, delta)` per frame. For terrain without colliders set `feet.height_at` to a callable that takes world x, z and returns world y, such as `land.world_height_at` of a WasdLandscape3D.
 
@@ -95,7 +95,7 @@ The camera also works alone, for a car or a ball: `var rig := WasdOrbitCamera3D.
 ## With other packs
 
 - `wasd-decals`: `hero.add_child(WasdBlobShadow3D.new())` and `hero.add_child(WasdFootprints3D.new())`, whose `stepped` signal times footstep sounds.
-- `wasd-materials`: an MPFB human's skin, eyes, and hair, by itself with `wasd-face`.
+- `wasd-materials`: an MPFB human's skin, eyes, and hair, by itself with `wasd-face`. A material set on two characters is copied for the second: change both.
 - `wasd-fx`: `hero.landed.connect(func(speed: float) -> void: WasdFx.play("impact", hero.global_position, {"scale": 0.5}))`.
 - `wasd-face`: a model with a face blinks by itself, and `hero.face` is its `WasdFace3D`: `hero.face.speak($Voice)`.
 

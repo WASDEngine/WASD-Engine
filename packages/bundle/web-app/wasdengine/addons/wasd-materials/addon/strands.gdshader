@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: CC0-1.0
 // Two-sided ribbons. Write coverage into depth so front locks can cross the cheek, collar and each other.
 shader_type spatial;
+#include "res://addons/wasd_materials/tangents.gdshaderinc"
 render_mode cull_disabled, alpha_to_coverage;
 
 uniform sampler2D picture : source_color, filter_linear_mipmap_anisotropic;
@@ -9,6 +10,7 @@ varying vec3 fiber;
 varying float variation;
 
 void fragment() {
+	wasd_tangents(VERTEX, UV, NORMAL, TANGENT, BINORMAL);
 	vec4 sample_color = texture(picture, UV);
 	// Feather roots as they emerge from the scalp, and taper the exposed ends.
 	float fade = parted ? 0.115 : 0.23;
@@ -18,7 +20,9 @@ void fragment() {
 	ALPHA_TEXTURE_COORDINATE = UV * vec2(textureSize(picture, 0));
 	fiber = dot(BINORMAL, BINORMAL) > 0.0001 ? normalize(BINORMAL) : vec3(0.0, 1.0, 0.0);
 	variation = COLOR.g;
-	ALBEDO = sample_color.rgb * (0.19 + 0.29 * variation);
+	float share = 0.19 + 0.29 * variation;
+	// The Compatibility renderer, which Web builds use, reads ALBEDO as sRGB, where a share of the light is its root.
+	ALBEDO = sample_color.rgb * (OUTPUT_IS_SRGB ? pow(share, 0.4545) : share);
 	ROUGHNESS = 0.63;
 	SPECULAR = 0.16;
 }

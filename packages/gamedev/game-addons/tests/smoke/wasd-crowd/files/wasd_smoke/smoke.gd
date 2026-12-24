@@ -193,6 +193,10 @@ func _run() -> void:
 	var tool_swung := tool_baked.positions.get_image().get_pixel(32, 5)
 	if Vector3(tool_rest.r, tool_rest.g, tool_rest.b).distance_to(Vector3(0.1, 2, 0)) > 0.01 or Vector3(tool_swung.r, tool_swung.g, tool_swung.b).distance_to(Vector3(1.0, 0.9, 0)) > 0.02:
 		return _fail("bake_crowd.gd baked the tip at %s at rest and at %s in mid-wave" % [tool_rest, tool_swung])
+	# The picture of the pole that it baked came along, though a loaded Basis Universal texture forgets its bytes.
+	var tool_picture := (tool_baked.mesh.surface_get_material(0) as ShaderMaterial).get_shader_parameter(&"albedo_texture") as Texture2D
+	if tool_picture == null or tool_picture.get_size() != Vector2(16, 16):
+		return _fail("bake_crowd.gd saved a picture of %s for the pole's" % [tool_picture.get_size() if tool_picture != null else null])
 	# The data is a file of its own.
 	if ResourceSaver.save(data, "res://wasd_smoke/pole.res", ResourceSaver.FLAG_COMPRESS) != OK:
 		return _fail("the data did not save")

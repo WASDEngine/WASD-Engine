@@ -9,6 +9,7 @@ import bpy
 from . import complexion, design, expressions, hair as styling, wardrobe, delivery
 
 PRESETS = tuple(design.PRESETS)
+EXPRESSIONS = expressions.EXPRESSIONS
 FACE_SHAPES = expressions.SHAPES
 EYE_COLORS = tuple(complexion.IRISES)
 HAIR_COLORS = tuple(design.COLORS)
@@ -57,6 +58,8 @@ def _make(spec, engine):
     people = _services.HumanService
     paths = spec["paths"]
     quality = spec["quality"]
+    # A cinematic actor is a hero with larger skin maps and clothes at their full size.
+    look = "hero" if quality == "cinematic" else quality
     body["wasd_quality"] = quality
     body["wasd_engine"] = engine
     body["wasd_credit"] = delivery.credits(spec)
@@ -82,9 +85,9 @@ def _make(spec, engine):
         visible.data.name = "WASD_Adult_" + visible.data.name
     if spec["hair"]:
         styling.style(body, parts.get("hair"), cut=spec["hair"], color=spec["color"], seed=spec["seed"],
-                      quality=quality, engine=engine)
+                      quality=look, engine=engine)
     for name, path in spec["clothes"]:
-        wardrobe.dress(attach("Clothes", path), name, quality)
+        wardrobe.dress(attach("Clothes", path), name, look)
     return body
 
 
@@ -113,8 +116,11 @@ def add_face(body, shapes=None, eye_bones=True):
 
 
 def export(body, path, texture_size=None, *, refine=None):
-    """Write this rig, its visible parts and its own animation clips without altering the working meshes."""
-    return delivery.write(body, _parts(body).get("Proxymeshes"), path, texture_size, refine)
+    """Write this rig, its parts, props on its bones, and its own animation clips without altering the working meshes.
+
+    Set hide_viewport on a part to leave it out.
+    """
+    return delivery.write(body, _parts(body), path, texture_size, refine)
 
 
 @contextmanager
@@ -139,24 +145,36 @@ def _progress():
                 print(line)
 
 
-def create(path, preset="lead", *, engine="godot", quality="hero", cc0=False, **overrides):
-    """Produce a complete GLB in one call and leave the worker ready for another character."""
+def create(path, preset="lead", *, engine="godot", quality="hero", cc0=False, capture=None, **overrides):
+    """Produce a complete GLB in one call and leave the worker ready for another character.
+
+    capture=False leaves out the 52 facial capture controls that a hero or game character has.
+    """
+    if capture is not None and type(capture) is not bool:
+        raise ValueError("capture must be True or False.")
     design.choice("engine", engine, ("godot", "unreal"))
     design.choice("preset", preset, PRESETS)
     delivery.destination(path)
     params = dict(design.PRESETS[preset])
+    ancestry = design.blend(overrides.get("ethnicity", params.get("ethnicity", "caucasian")))
+    # The strands of a crop are straight. For an African actor it counts as hair that nobody named.
+    if params.get("hair") == "crop" and max(ancestry, key=ancestry.get) == "african":
+        params["hair"] = None
     # Changing tier or license must never accidentally select a credited portrait style.
+    # The nearest system cut keeps the actor recognizable.
     if (cc0 or quality == "crowd" or overrides.get("detail") == "low" or
             overrides.get("anatomy") == "legacy" or design.number("age", overrides.get("age", 27), 12, 90) < 18):
-        params.pop("hair", None)
+        params["hair"] = design.SYSTEM.get(params.get("hair"))
     params.update(overrides)
     spec = design.recipe(_assets, EYE_COLORS, quality=quality, cc0=cc0, **params)
+    if capture and spec["quality"] == "crowd":
+        raise ValueError("Crowd proxies have no face controls. Use quality='game' or 'hero'.")
     with _progress(), _scene(temporary=True):
         body = _make(spec, engine)
-        shapes = [] if spec["quality"] == "crowd" else add_face(body)["shapes"]
+        chosen = EXPRESSIONS if capture is False else None
+        shapes = [] if spec["quality"] == "crowd" else add_face(body, chosen)["shapes"]
         report = export(body, path)
         result = dict(path=str(Path(path)), bones=report["bones"], expressions=len(shapes),
                       triangles=sum(report["triangles"].values()), bytes=report["bytes"])
-        if "credit" in report:
-            result["credit"] = report["credit"]
+        result.update({key: report[key] for key in ("credit", "note") if key in report})
         return result

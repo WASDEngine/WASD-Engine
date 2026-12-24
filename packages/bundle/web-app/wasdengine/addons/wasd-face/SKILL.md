@@ -30,7 +30,7 @@ MakeHuman supplies all four plus teeth and a tongue. For a custom Blender head, 
 
 ## Facial capture
 
-Call `apply_capture` once per frame with the exact names from `face.shapes()`. A MakeHuman hero or game character has 52 ARKit-style controls and 15 expression and speech controls.
+Call `apply_capture` once per frame with the exact names from `face.shapes()`. A MakeHuman hero or game character has 52 ARKit-style controls and 15 expression and speech controls, or only the 15 when it was made with `capture=False`.
 
 ```gdscript
 face.apply_capture({"eyeBlinkLeft": 0.85, "jawOpen": 0.3, "mouthSmileRight": 0.6})

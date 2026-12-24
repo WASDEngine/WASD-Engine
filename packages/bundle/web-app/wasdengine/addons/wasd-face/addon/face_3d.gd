@@ -293,15 +293,27 @@ func refresh() -> void:
 			if material != null and material.shader != null:
 				var takes := _uniforms_of(material.shader)
 				if takes.has("head_up"):
-					_eye_materials.append(material)
+					_eye_materials.append(_own(instance, surface, material))
 				if takes.has("folds"):
-					_skin_materials.append(material)
+					_skin_materials.append(_own(instance, surface, material))
+					_skin_materials[-1].set_shader_parameter(&"folds", _folds)
 	# A mesh that is new takes the values the face shows now; a shape that is gone is forgotten.
 	for shape: String in _shown.keys():
 		if _shapes.has(shape):
 			_write(shape, _shown[shape])
 		else:
 			_shown.erase(shape)
+
+
+## The material, for this face to drive. A character made with duplicate() has the materials of its original: the second
+## of the two faces to find one gets a copy of it.
+func _own(instance: MeshInstance3D, surface: int, material: ShaderMaterial) -> ShaderMaterial:
+	var driver: int = material.get_meta(&"_wasd_face", 0)
+	if driver != get_instance_id() and is_instance_id_valid(driver) and instance.material_override == null:
+		material = material.duplicate()
+		instance.set_surface_override_material(surface, material)
+	material.set_meta(&"_wasd_face", get_instance_id())
+	return material
 
 
 ## The names of a shader's uniforms. A material answers nothing for a uniform that was never set on it, so what a

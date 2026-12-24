@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: CC0-1.0
 // Two-sided hair sheets write depth before flyaways. The original UVs follow the artist's comb.
 shader_type spatial;
+#include "res://addons/wasd_materials/tangents.gdshaderinc"
 render_mode cull_disabled, alpha_to_coverage;
 uniform sampler2D picture : source_color, filter_linear_mipmap_anisotropic;
 uniform sampler2D grain : filter_linear_mipmap_anisotropic, repeat_enable;
@@ -9,12 +10,15 @@ uniform bool braided = false;
 varying vec3 fiber;
 varying float variation;
 void fragment() {
+	wasd_tangents(VERTEX, UV, NORMAL, TANGENT, BINORMAL);
 	vec4 texel = texture(picture, UV);
 	float lock = texture(grain, UV * vec2(3.5,0.4)).a;
 	float thread = texture(grain, UV * vec2(35.,1.)).b;
 	variation = mix(thread,lock,0.42);
 	fiber = length(BINORMAL) > 0.001 ? normalize(BINORMAL) : vec3(0.,1.,0.);
-	ALBEDO = texel.rgb * tint * (0.21 + 0.44*variation) * (braided ? 0.76 : 1.);
+	float share = (0.21 + 0.44*variation) * (braided ? 0.76 : 1.);
+	// The Compatibility renderer, which Web builds use, reads ALBEDO as sRGB, where a share of the light is its root.
+	ALBEDO = texel.rgb * tint * (OUTPUT_IS_SRGB ? pow(share,0.4545) : share);
 	ROUGHNESS = 0.62;
 	SPECULAR = 0.19;
 	ALPHA = texel.a * smoothstep(0.,0.42,COLOR.a + 0.21 - variation*0.20);

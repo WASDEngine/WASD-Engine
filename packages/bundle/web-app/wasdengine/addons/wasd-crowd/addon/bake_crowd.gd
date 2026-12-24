@@ -27,6 +27,9 @@ func _initialize() -> void:
 	if paths.size() != 2:
 		_done("CROWD_FAILED: give the model's scene and the file to save, such as res://characters/walker.glb res://crowd/walker.res.", 1)
 		return
+	# A model that keeps its textures as Basis Universal hands them to the renderer and forgets them, and the file
+	# saved below would hold none.
+	PortableCompressedTexture2D.set_keep_all_compressed_buffers(true)
 	var scene := load(paths[0]) as PackedScene
 	if scene == null:
 		_done("CROWD_FAILED %s: it is not a scene. Check the path; godot_check or godot_run imports a new model." % [paths[0]], 1)

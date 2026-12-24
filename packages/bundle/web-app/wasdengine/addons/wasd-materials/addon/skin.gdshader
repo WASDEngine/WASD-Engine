@@ -5,6 +5,7 @@
 // patches and through pores instead of in one sheet, the lines of its picture are pressed into it, and its edges
 // catch a soft sheen. It stands in for subsurface scattering, which Web builds do not draw.
 shader_type spatial;
+#include "res://addons/wasd_materials/tangents.gdshaderinc"
 
 uniform sampler2D picture : source_color, filter_linear_mipmap_anisotropic;
 uniform sampler2D relief : hint_normal, filter_linear_mipmap_anisotropic;
@@ -142,11 +143,10 @@ void fragment() {
 	ALBEDO = shown * hollow * warm * mix(0.90, fold_mask ? 0.70 : 0.59, fair) / max(warm.r, 0.001);
 	AO = open;
 	AO_LIGHT_AFFECT = 0.48;
-	// On the compatibility renderer some interpolated tangents collapse when
-	// a blend shape reaches full weight. Retain the geometric normal there.
+	wasd_tangents(VERTEX, UV, NORMAL, TANGENT, BINORMAL);
 	vec2 offset = bump.xy * 2.0 - 1.0;
 	float upright = sqrt(max(1.0 - dot(offset, offset), 0.0));
-	vec3 mapped = NORMAL * upright + TANGENT * offset.x - BINORMAL * offset.y;
+	vec3 mapped = NORMAL * upright + TANGENT * offset.x + BINORMAL * offset.y;
 	if (dot(mapped, NORMAL) > 0.01) {
 		NORMAL = normalize(mapped);
 	}
