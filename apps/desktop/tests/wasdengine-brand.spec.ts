@@ -324,18 +324,20 @@ describe('WASDEngine Desktop shell copy', () => {
     expect(BRAND.aboutName).toBe(`${BRAND.productName} (built on DeepSeek Harness)`)
   })
 
-  it.each(Object.keys(dictionaries))('credits ACE Music by name and address below the About version in %s', (id) => {
+  it.each(Object.keys(dictionaries))('credits ACE Music and Unreal Engine below the About version in %s', (id) => {
     const credits = WASDENGINE_ABOUT_CREDITS[id]
     expect(credits, id).toContain('ACE Music')
     expect(credits).toContain('acemusic.ai')
+    expect(credits).toContain('WASD Engine uses Unreal® Engine. Unreal® is a trademark or registered trademark of Epic Games, Inc. in the United States of America and elsewhere.')
+    expect(credits).toContain(`Unreal® Engine, Copyright 1998 - ${String(new Date().getUTCFullYear())}, Epic Games, Inc. All rights reserved.`)
     const messages = dictionaries[id as keyof typeof dictionaries]
     expect(messages.aboutVersion).toMatch(/^\S.*V\{version\}\n\n/u)
     expect(messages.aboutVersion.endsWith(`\n\n${credits!}`)).toBe(true)
     expect(messages.aboutVersion.split('acemusic.ai')).toHaveLength(2)
   })
 
-  it('credits ACE Music in the macOS About panel, as in the English About dialog', () => {
-    expect(BRAND.aboutCredits).toBe('Music may be composed with ACE Music (acemusic.ai).')
+  it('credits ACE Music and Unreal Engine in the macOS About panel, as in the English About dialog', () => {
+    expect(BRAND.aboutCredits.split('\n\n')[0]).toBe('Music may be composed with ACE Music (acemusic.ai).')
     expect(WASDENGINE_ABOUT_CREDITS.en).toBe(BRAND.aboutCredits)
     expect(en.aboutVersion).toBe(`Version V{version}\n\n${BRAND.aboutCredits}`)
   })

@@ -703,7 +703,7 @@ def release_notes(record: Record) -> str:
         f"Unreal Engine is licensed under the Unreal Engine End User License Agreement, {EPIC_LICENSE_URL}, of which LICENSE.md in the "
         "archives is a copy. Downloading or using these files means agreeing to it. Games packaged with this build contain Unreal "
         "Engine, and Epic's agreement, including its royalties, applies to them.\n\n"
-        "Unreal® is a trademark or registered trademark of Epic Games, Inc. in the United States of America and elsewhere. "
+        "WASD Engine uses Unreal® Engine. Unreal® is a trademark or registered trademark of Epic Games, Inc. in the United States of America and elsewhere. "
         f"Unreal® Engine, Copyright 1998 - {time.gmtime().tm_year}, Epic Games, Inc. All rights reserved.\n"
     )
 

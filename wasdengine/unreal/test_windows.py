@@ -284,6 +284,10 @@ class WindowsRuntimeTest(unittest.TestCase):
     def test_one_pin_for_two_platforms_and_no_recompression(self) -> None:
         other = self.make_mac()
         merged = self.merge(other)
+        notes = (merged.parent / "RELEASE-NOTES.md").read_text(encoding="utf-8")
+        self.assertIn("WASD Engine uses Unreal® Engine.", notes)
+        self.assertIn("independently of Epic Games", notes)
+        self.assertIn(runtime.EPIC_LICENSE_URL, notes)
         self.command("verify", "--manifest", str(merged))
         for target, source in ((runtime.MAC, other), (win.KEY, self.manifest)):
             self.assertEqual(runtime.read_json(str(merged))["artifacts"][target], runtime.read_json(str(source))["artifacts"][target])

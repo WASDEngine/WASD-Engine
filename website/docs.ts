@@ -131,12 +131,20 @@ const homeAndGuide = pairedPages([
     order: 2,
   },
   {
+    source: 'docs/user/guide/unreal-engine.md',
+    route: 'guide/unreal-engine.md',
+    label: { root: '使用 Unreal Engine', en: 'Use Unreal Engine' },
+    sidebar: { root: 'zh-guide', en: 'en-guide' },
+    section: { root: '入门', en: 'Guide' },
+    order: 3,
+  },
+  {
     source: 'docs/user/guide/multiplayer.md',
     route: 'guide/multiplayer.md',
     label: { root: '联机多人游戏', en: 'Online multiplayer' },
     sidebar: { root: 'zh-guide', en: 'en-guide' },
     section: { root: '入门', en: 'Guide' },
-    order: 3,
+    order: 4,
   },
   {
     source: 'docs/user/guide/network-proxy.md',
@@ -144,7 +152,7 @@ const homeAndGuide = pairedPages([
     label: { root: '网络代理', en: 'Network proxy' },
     sidebar: { root: 'zh-guide', en: 'en-guide' },
     section: { root: '入门', en: 'Guide' },
-    order: 4,
+    order: 5,
   },
   {
     source: 'docs/user/guide/public-deployments.md',
@@ -152,7 +160,7 @@ const homeAndGuide = pairedPages([
     label: { root: '公开部署', en: 'Public deployments' },
     sidebar: { root: 'zh-guide', en: 'en-guide' },
     section: { root: '入门', en: 'Guide' },
-    order: 5,
+    order: 6,
   },
   {
     source: 'docs/user/guide/desktop-uninstall-cleanup.md',
@@ -160,7 +168,7 @@ const homeAndGuide = pairedPages([
     label: { root: '卸载 WASD Engine', en: 'Uninstall WASD Engine' },
     sidebar: { root: 'zh-guide', en: 'en-guide' },
     section: { root: '入门', en: 'Guide' },
-    order: 6,
+    order: 7,
   },
   {
     source: 'docs/user/guide/python-sdk.md',

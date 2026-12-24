@@ -1048,7 +1048,8 @@ describe('desktop main startup', () => {
     await readyForUpdate()
     const submenu = applicationMenuItems()
     const options = harness.app.setAboutPanelOptions.mock.calls[0]![0]
-    const expected = JSON.parse(readFileSync(new URL('./expected/about-panel.json', import.meta.url), 'utf8')) as Record<string, unknown>
+    const fixture = readFileSync(new URL('./expected/about-panel.json', import.meta.url), 'utf8')
+    const expected = JSON.parse(fixture.replaceAll('<year>', String(new Date().getUTCFullYear()))) as Record<string, { options: { credits: string } }>
     const [about, separator] = submenu
     expect({ menu: [{ label: about!.label, role: about!.role }, separator], options: { ...options, iconPath: '<app icon>' } })
       .toEqual(expected[`${platform}:${locale}`])
@@ -1059,9 +1060,11 @@ describe('desktop main startup', () => {
     ;(about!.click as () => void)()
     await vi.advanceTimersByTimeAsync(0)
     const zh = locale === 'zh-CN'
+    const credits = expected[`${platform}:${locale}`]!.options.credits
+    const localized = credits.replace('Music may be composed with ACE Music (acemusic.ai).', '音乐可能由 ACE Music（acemusic.ai）创作。')
     expect(harness.dialog.showMessageBox).toHaveBeenLastCalledWith(expect.objectContaining({
       type: 'info', title: zh ? '关于 WASD Engine' : 'About WASD Engine', message: 'WASD Engine',
-      detail: zh ? '版本 V1.0.0\n\n音乐可能由 ACE Music（acemusic.ai）创作。' : 'Version V1.0.0\n\nMusic may be composed with ACE Music (acemusic.ai).',
+      detail: zh ? `版本 V1.0.0\n\n${localized}` : `Version V1.0.0\n\n${credits}`,
       buttons: [zh ? '确定' : 'OK'], cancelId: 0,
     }))
     // A dialog that cannot open is logged, not surfaced as an unhandled rejection.

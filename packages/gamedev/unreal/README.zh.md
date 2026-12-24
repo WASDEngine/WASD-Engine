@@ -44,8 +44,8 @@ fork 的 patch 文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasde
 | `engineVersion` | `5.9` | 使用的 Unreal Engine 版本，形如 `主版本.次版本` |
 | `engineRoot` | 空 | 填入包含 `Engine` 的绝对路径时，只使用指定的外部引擎。留空时优先使用 WASD Engine 管理的构建版本。若当前平台没有已安装或已发布的此类版本，插件会查找 Epic 启动器的安装记录和默认目录 |
 | `ownBuildVersion` | `5.9.0-wasd.2` | [WASD Engine 自己的构建版本](#own-build)的版本 |
-| `ownBuildManifestUrl` | 空 | 该构建版本清单的 URL，[`BUILD.md`](../../../wasdengine/unreal/BUILD.md#manifest-and-archives) 介绍了它：`https` URL，或这台电脑的 `http` URL；为空时不下载新版本，但仍可使用已安装的版本 |
-| `ownBuildManifestSha256` | 空 | 该清单的 SHA-256，小写十六进制；为空时不检查清单 |
+| `ownBuildManifestUrl` | [发布清单](https://github.com/WASDEngine/WASD-Engine/releases/download/unreal-5.9.0-wasd.2/manifest-0fedcf60765eab9e.json) | 该构建版本清单的 URL，[`BUILD.md`](../../../wasdengine/unreal/BUILD.md#manifest-and-archives) 介绍了它：`https` URL，或这台电脑的 `http` URL；为空时不下载新版本，但仍可使用已安装的版本 |
+| `ownBuildManifestSha256` | `3217dd5dd3eb70206f9f75fd33fd841d2a1dc11407b19af34968eccf35e4951b` | 该清单的 SHA-256，小写十六进制；为空时不检查清单 |
 | `engineArgs` | `[]` | 每个启动的游戏和编辑器附加的命令行选项。没有任何检查，因此不要写入会打开窗口的选项，即 [`unreal_run` 所拒绝的](#the-game)那些 |
 | `width`、`height` | `1280`、`720` | 启动时没有指定大小时，游戏画面的像素大小；启动时每边可指定 1 到 16384，总像素数最多为 7680x4320 的像素数 |
 | `maxFps` | `60` | 游戏每秒的最高帧数；项目自己更低的限制保持不变，游戏运行时才设置的限制也是如此 |
@@ -104,7 +104,7 @@ Windows 路径也要用单引号括起来，例如 `'C:\Program Files\Epic Games
 
 <a id="own-build"></a>
 
-[自有构建版本](../../../wasdengine/unreal/BUILD.md)包含 Unreal Engine 5.9.0，制作蓝图游戏时无需 Epic Games Launcher、Xcode 或 Visual Studio。用户在引导或“设置 › 通用”中阅读 Epic 的许可条款并按下**接受并安装**。只有按下这个按钮才会授权本次运行的应用下载引擎。`<dataRoot>/agreement.json` 中的记录允许应用重启后复用已安装的构建版本，也允许单独更新插件。许可条款更新、需要重新下载引擎或无法读取记录时，用户需要再次确认。
+[自有构建版本](../../../wasdengine/unreal/BUILD.md)包含 Unreal Engine 5.9.0，制作蓝图游戏时无需 Epic Games Launcher、Xcode 或 Visual Studio。用户在引导或“设置 › 通用”中阅读 Epic 的许可条款并按下**接受并安装**。只有按下这个按钮才会授权本次运行的应用下载引擎。提示会说明导出的游戏含有 Unreal Engine 技术，须遵守 Epic 许可条款及其分成要求。`<dataRoot>/agreement.json` 中的记录允许应用重启后复用已安装的构建版本，也允许单独更新插件。许可条款或导出提示更新、需要重新下载引擎或无法读取记录时，用户需要再次确认。
 
 配置发布版本后，同一后台安装任务将构建版本、已编译的插件和 Creator Core Data 下载到 `<dataRoot>/engine/`。`ownBuildManifestUrl` 指定的清单提供下载和解压后的大小。安装程序额外预留 2 GB，校验归档，并使用 `creatorDataSha256` 核对解压出的 Creator 文件，然后再将构建版本移到目标位置。仅更新插件时会复用现有引擎和 Core Data，包括其他 Host 同时安装的构建版本。从源码运行时，插件会先检查 Windows 上的 `runtime/win32-x64/` 或 Mac 上的 `runtime/darwin-arm64/`，再考虑下载。
 
@@ -330,7 +330,7 @@ Unreal games cannot yet be shared or released on WASD Engine, use its Godot add-
 
 - **Windows 尚未在真实的电脑上测试**：spec 用一个替代的引擎模拟两种系统；e2e 测试在 Mac 上运行，在那里覆盖了 Windows 所用的构建工具启动方式和流式传输的画面。C++ 部分还没有为 Windows 编译过。
 - **两种电脑**：在 Linux、Intel Mac、运行 macOS 13 的 Mac 和采用 ARM 处理器的 Windows 电脑上，引擎为 `unsupported`。
-- **自有构建版本尚未发布，只支持蓝图游戏**。在满足包括提交 Epic 的 Release Form 在内的[发布条件](../../../wasdengine/unreal/BUILD.md#release)之前，`ownBuildManifestUrl` 保持为空。如果本地没有自有构建版本且未配置下载地址，WASD Engine 会查找外部安装的引擎。C++ 项目和自有构建版本未包含的插件需要外部引擎。
+- **自有构建版本只支持蓝图游戏。** C++ 项目和自有构建版本未包含的插件需要外部引擎。发布构建版本前，请阅读[发布要求](../../../wasdengine/unreal/BUILD.md#release)。
 - **构建版本未在 M1 和 macOS 14 上测试**：这样的 Mac 用着色器模型 5 和 Metal 源代码运行游戏，而测试只在运行 macOS 27 的 Apple M5 Max 上玩过游戏；它打包的游戏需要 M2 和 macOS 15。
 - **对 Epic 许可条款的接受只保存在这台电脑上**：WASD Engine 不在其他地方保留它的记录。
 - **Windows 防火墙可能就 Unreal 询问**：Unreal 会启动 `zenserver`，即电脑上所有 Unreal 程序共用的缓存，Windows 可能会询问用户是否允许网络上的其他电脑访问它。对运行游戏和编辑器并监听 Unreal Trace 的 `UnrealEditor-Cmd.exe`，它也可能这样询问。无论如何回答，游戏和编辑器都能工作，因为它们在同一台电脑上访问该缓存。
@@ -375,14 +375,14 @@ pnpm exec vitest run --config vitest.e2e.config.ts packages/gamedev/unreal/tests
 py -3 -I -B wasdengine/unreal/build_windows.py --out C:\w --engine "C:\Program Files\Epic Games\UE_5.9" --install packages\gamedev\unreal\runtime
 ```
 
-自有构建版本的测试通过回环服务器提供对应平台的发布文件。先将本地构建版本移出 `runtime/`，以便测试下载流程。在 Windows 上，使用上条命令创建的发布目录。
+在 Windows 构建机和开发用的 Mac 上运行自有构建版本测试。测试通过回环服务器提供本地发布文件。保留已安装的引擎和编译器，确保源码目录中没有 `runtime/`，以便测试下载流程。在 Windows 上使用上条命令创建的发布目录。
 
 ```powershell
 $env:WASD_UNREAL_RELEASE_DIR = 'C:\w\release'
 pnpm exec vitest run --config vitest.e2e.config.ts packages/gamedev/unreal/tests/own-build.e2e.ts
 ```
 
-在 Mac 上，使用 `wasdengine/unreal/build.sh` 生成的发布文件。若要验证独立运行能力，还可以使用禁止访问 `/Applications/Xcode.app`、`/Library/Developer` 和 `/Users/Shared/Epic Games` 的 `sandbox-exec` 配置运行测试。
+在 Mac 上，使用 `wasdengine/unreal/build.sh` 生成的发布文件。默认测试验证下载、解压和 Creator Core Data，不接受许可条款，也不启动 Unreal。要测试游戏和人物，请设置 `WASD_UNREAL_TEST_GAME=1` 并按[交互测试说明](../../../wasdengine/unreal/BUILD.md#check-both-builds)操作。
 
 ```bash
 WASD_UNREAL_RELEASE_DIR="$HOME/unreal-build/release" pnpm exec vitest run --config vitest.e2e.config.ts packages/gamedev/unreal/tests/own-build.e2e.ts

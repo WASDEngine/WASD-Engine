@@ -65,11 +65,11 @@ describe('an engine\'s status', () => {
       { id: 'godot', state: 'failed', message: 'The download has 5 bytes instead of 8.', wrongFile: true },
     ],
     [
-      'WASD Engine installs its own build of Unreal Engine, a fork that it maintains independently of Epic Games. To install it, accept Epic\'s license, which also applies to your games.',
+      'WASD Engine maintains this Unreal Engine fork independently of Epic Games. Games you export contain Unreal Engine technology. By accepting, you agree to Epic’s license for this build and those games, including any royalties due.',
       { id: 'unreal', state: 'missing', needs: 'agreement', terms: TERMS },
     ],
     [
-      'WASD Engine installs its own build of Unreal Engine, a fork that it maintains independently of Epic Games: about 5 GB to download. To install it, accept Epic\'s license, which also applies to your games.',
+      'WASD Engine maintains this Unreal Engine fork independently of Epic Games. Games you export contain Unreal Engine technology. By accepting, you agree to Epic’s license for this build and those games, including any royalties due. You’ll download about 5 GB.',
       { id: 'unreal', state: 'missing', needs: 'agreement', terms: TERMS, downloadBytes: 4_100_000_000 },
     ],
     [
@@ -603,6 +603,12 @@ describe('the engine of a project whose game the user starts', () => {
 })
 
 describe('the copy', () => {
+  it('keeps the export disclosure when the download size arrives in each language', () => {
+    for (const dictionary of [en, zh, ja, es, fr, de, ru, pt]) {
+      expect(dictionary['status.needsAgreementSize']).toContain(dictionary['status.needsAgreement'])
+    }
+  })
+
   it('has every key in every language with the same placeholders', () => {
     const placeholders = (text: string): string[] => [...text.matchAll(/\{(\w+)\}/gu)].map(match => match[1] as string).sort()
     for (const dictionary of [zh, ja, es, fr, de, ru, pt]) {

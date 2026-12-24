@@ -102,7 +102,9 @@ const INSTALLING = {
 /** The file in the data folder that records the user's acceptance of Epic's license. */
 const AGREEMENT_FILE = 'agreement.json'
 
-const Agreement = z.object({ version: z.string() })
+/** Change this ID when the export obligations shown in game-engines change independently of Epic's license. */
+const EXPORT_NOTICE = 'unreal-exports-v1'
+const Agreement = z.object({ version: z.literal(EPIC_TERMS.version), exportNotice: z.literal(EXPORT_NOTICE), acceptedAt: z.iso.datetime() })
 
 /** The installation of Unreal Engine as this computer has it. */
 export class UnrealInstallation {
@@ -188,8 +190,8 @@ export class UnrealInstallation {
   }
 
   /**
-   * Record that the user accepted Epic's license, then install as {@link install} does. Only the user's press in the app
-   * calls this, which no agent can make: a download of the own build waits for it in each run of the Host.
+   * Record the user's acceptance of Epic's license for the build and exported games, then install as {@link install} does.
+   * Downloading the build requires the user to press the button in this run of the Host. No agent can do this.
    * @param version - the version of the license that the user read.
    * @param signal - ends this wait; the installation goes on.
    * @returns the status once the installation settled.
@@ -201,8 +203,9 @@ export class UnrealInstallation {
     if (version !== EPIC_TERMS.version) {
       throw new UnrealError(`WASD Engine asks to accept the version of Epic's license of ${EPIC_TERMS.version}, not ${version}. Read it again.`, UNREAL_ERROR.argument)
     }
+    const record = { version, exportNotice: EXPORT_NOTICE, acceptedAt: new Date().toISOString() }
+    await writeFileAtomic(join(this.options.dataRoot, AGREEMENT_FILE), `${JSON.stringify(record)}\n`, { mode: 0o644 })
     this.pressed = true
-    await writeFileAtomic(join(this.options.dataRoot, AGREEMENT_FILE), `${JSON.stringify({ version, acceptedAt: new Date().toISOString() })}\n`, { mode: 0o644 })
     return await this.install(signal, true)
   }
 
@@ -305,13 +308,12 @@ export class UnrealInstallation {
   }
 
   /**
-   * Whether the user accepted the current version of Epic's license, which lets a build that is there run. A record that
-   * is missing or cannot be read asks the user again, whose acceptance writes it anew. Each look reads the record until
-   * it finds the acceptance, which another Host that shares the data folder may write.
+   * A previous acceptance lets an installed build run only if the user saw the current license and export notice.
+   * Read again while the record is missing, incomplete or outdated. Another Host may record the user's acceptance.
    */
   private async accepted(): Promise<boolean> {
     this.agreed ||= this.pressed || await readFile(join(this.options.dataRoot, AGREEMENT_FILE), 'utf8').then(
-      text => Agreement.safeParse(parseJson(text)).data?.version === EPIC_TERMS.version,
+      text => Agreement.safeParse(parseJson(text)).success,
       (_unread: unknown) => false,
     )
     return this.agreed

@@ -36,11 +36,11 @@ Unreal checks for Xcode before it compiles a shader, and Xcode's license forbids
 
 ### Building on Windows x64
 
-Use a Windows x64 build machine with Python 3, Visual Studio's C++ game development tools and Windows SDK, and Unreal Engine 5.9.0 with **Templates and Feature Packs** and **MetaHuman Creator Core Data** installed. Run the following from an x64 Visual Studio developer prompt. Choose a short working path with room for a copy of the engine, the staged files and the compressed archives. The build operates on a private copy and leaves the Launcher installation untouched. If the prompt does not set `VCToolsRedistDir`, pass `--crt` with the path of the x64 `Microsoft.VC14*.CRT` directory.
+Use a Windows x64 build machine with Python 3, Visual Studio's C++ game development tools and Windows SDK, and Unreal Engine 5.9.0 with **Templates and Feature Packs** and **MetaHuman Creator Core Data** installed. Run the following from an x64 Visual Studio developer prompt. Choose a short working path with room for a copy of the engine, the staged files and the compressed archives. The build operates on a private copy and leaves the Launcher installation untouched. Pass Unreal's x64 app-local runtime directory with `--crt`. Check its Microsoft signatures and the minimum version in `WindowsRedistributableValidation.h` (14.50.35719.0 for this Unreal build). The developer prompt can select an older runtime even when the compiler works.
 
 ```bat
 py -3 -I -B wasdengine/unreal/runtime.py check-creator --target win32-x64 --engine "C:\Program Files\Epic Games\UE_5.9"
-py -3 -I -B wasdengine/unreal/build_windows.py --out C:\w --engine "C:\Program Files\Epic Games\UE_5.9"
+py -3 -I -B wasdengine/unreal/build_windows.py --out C:\w --engine "C:\Program Files\Epic Games\UE_5.9" --crt "C:\Program Files\Epic Games\UE_5.9\Engine\Binaries\ThirdParty\AppLocalDependencies\Win64\x64\Microsoft.VC.CRT"
 ```
 
 Use `--install packages/gamedev/unreal/runtime` to install into the source checkout's `win32-x64` folder as well. Core Data holds a path of 205 characters, so some files there have paths of more than 259. The installer and Unreal open them through Windows' `\\?\` prefix. Other programs, such as File Explorer, may not open or delete them unless Windows has long paths turned on. Add `--plugin-only` to refresh just the plugin of a matching local build. For a plugin release, `--parts-from` can reuse the earlier engine archives in the same output directory.
@@ -100,30 +100,22 @@ python3 -I -B wasdengine/unreal/runtime.py merge --manifest "mac/manifest-${sour
 python3 -I -B wasdengine/unreal/runtime.py verify --manifest "combined/manifest-${source}.json"
 ```
 
-Here `${source}` is the plugin source ID in both filenames. On each native test machine without an installed toolchain, point `WASD_UNREAL_RELEASE_DIR` at the combined directory and keep the checkout's `runtime/` absent. With authorization to use the build, run `pnpm exec vitest run --config vitest.e2e.config.ts packages/gamedev/unreal/tests/own-build.e2e.ts`. It serves the archives over loopback, installs into an isolated cache, creates, edits, plays and exports a Blueprint game without a window, and checks that C++ is refused. Check the default MakeHuman import without an Epic session, including jaw, gaze and blink controls after reopening the project. Test a prepared local MetaHuman preset separately and verify that an incomplete preset stops without prompting for credentials. Synthetic tests in CI cannot establish native Unreal compatibility.
+Use the plugin source ID from the filenames for `source`. Run checks on the development Mac and the Windows x64 build host. Leave the installed Unreal Engine and compilers in place. The checkout's `packages/gamedev/unreal/runtime/` must be absent so it cannot take precedence over the download.
+
+Point `WASD_UNREAL_RELEASE_DIR` at the release directory and run the following from the repository root.
+
+```sh
+pnpm exec vitest run --config vitest.e2e.config.ts packages/gamedev/unreal/tests/own-build.e2e.ts --reporter verbose
+```
+
+The default check confirms that an agent cannot authorize an installation. It serves the candidate over loopback, checks the native installer in a temporary folder, and verifies the plugin and Core Data. It leaves the user's preferences and installation alone. Check that the installer fetched only this computer's archives and that their total matches the manifest.
+
+For the game test, set `WASD_UNREAL_TEST_GAME=1` and repeat the command. The tester opens the one-time link printed by the suite, reads the license and export notice, and chooses **Accept and install**. An agent must never do this for the tester. This test downloads into a temporary profile, creates and edits a Blueprint game, plays it, exports it, and checks that a request for C++ fails. For the character checks, set `WASD_UNREAL_HUMAN_GLB` to a MakeHuman GLB exported for Unreal and `WASD_UNREAL_TEST_CREATOR=stock` to exercise an incomplete stock preset with Epic services off. Use `WASD_UNREAL_TEST_CREATOR=1` when a prepared local preset is available. Verify jaw, gaze and blink controls after reopening the project. Record which tests ran and whether the host supported graphics. An archive verification alone does not establish rendering or export compatibility.
 
 ## Release
 
-The default `ownBuildManifestUrl` is empty, so the plugin offers no download. Publishing this build distributes Unreal Engine, MetaHuman Creator, Core Data and the EOS SDK library. The Windows build also includes Microsoft runtime libraries and redistributables. Confirm distribution rights for these components with Epic or counsel before publishing.
-
-1. Submit Epic's Release Form at https://www.unrealengine.com/release before distributing the build (section 20), and settle with Epic or counsel the questions below.
-2. Build from a clean checkout of the commit that the release of WASD Engine names, on both target systems. Check both builds and combine them as above.
-3. Create the release `unreal-<version>` of WASDEngine/WASD-Engine with the archives and `manifest-<source>.json`, and `RELEASE-NOTES.md` as its notes, which say that the build is a fork maintained independently of Epic Games, link Epic's agreement, and carry Epic's trademark and copyright lines.
-4. Pin the manifest's URL and the SHA-256 that `runtime.py merge` prints as the defaults of `ownBuildManifestUrl` and `ownBuildManifestSha256` in `packages/gamedev/unreal/src/index.ts`, and `ownBuildVersion` when it changed.
-
-What Epic's agreement of December 10, 2026 asks of a distributed fork, and how WASD Engine meets it:
-
-| Section | Condition | In WASD Engine |
-|---|---|---|
-| 2 | Downloading or using the engine, also through an AI agent, is agreement to it | The engine's card in the introduction and Settings › General links the agreement and installs the build only after **Accept and install**, which `<dataRoot>/agreement.json` records with the agreement's version and time; no agent can accept it, and the build downloads only after that press in the same run of the app, never for the record alone, which an agent could write |
-| 3 | Source code passed on carries a copy of the agreement and a notice | `LICENSE.md` and `NOTICE.txt` in the build |
-| 4 | Object code passed on carries terms that disclaim warranties and liability for Epic | `LICENSE.md` |
-| 7 | An Engine Product says prominently in its interface, readme, release notes, download pages, and user documentation that it is a fork maintained independently of Epic Games, and a headless one in its start-up banner, version output, or API metadata | The engine's card, `unreal_run`'s result, which names the build when it names the version, `RELEASE-NOTES.md`, and this file; the download page and the user guide are still to do |
-| 7 | Games made with it come with a notice that binds their users to the agreement, including its royalties | Packaged games carry nothing yet: open question |
-| 9(a) | Epic's trademark and copyright lines | `RELEASE-NOTES.md`, `NOTICE.txt` |
-| 9(b) | The third parties' licenses of `Engine/Source/ThirdParty/Licenses` | Kept in the build; not reviewed one by one |
-| 20 | The Release Form before distributing an Engine Product | Not submitted |
-| 21, 22 | A royalty of 5% on gross revenue above the first US$1 million, quarters under US$10,000 exempt, and whether "solely a development tool" applies to WASD Engine (22(b)(iv)(a)) and which of its revenue counts (22(a)) | Open questions for Epic or counsel |
-| 25 | Records of the notices that users got | Acceptance is recorded only on the user's computer |
-
-Two more questions need an answer before a release: WASD Engine's plugin is GPL-3.0-only, which a build linked with Unreal Engine can carry only with an additional permission or another license from its owners (agreement section 6), and the terms of Apple's Metal shader converter library, `libmetalirconverter.dylib`, and of Autodesk's FBX SDK, which the build carries, are unreviewed.
+1. Confirm the publisher has [filed the Release Form with Epic](https://www.unrealengine.com/release) for this engine product before distribution or export. Keep the filing and rights review with the publisher. Check the [Unreal Engine agreement](https://www.unrealengine.com/eula/unrealengine) that ships with the licensed version, including sections 3, 4, 6, 7, 9 and 20. Confirm coverage of the compiled plugin and its linking permission, Creator and Core Data, EOS, third-party software, Metal shader converter, FBX and Windows redistributables. Review royalties and recordkeeping with the publisher for this distribution.
+2. Build both targets from the same clean revision of the runtime and plugin. Record the source revision, Epic build and plugin ID. [Check both builds](#check-both-builds) and retain the verified combined manifest. Use a new runtime version if the runtime contents change. A plugin-only update can reuse existing runtime archives.
+3. Keep the independent-fork disclosure in the app, primary README, user guide, download page, release notes and headless version output. Users must see the notice that exported games contain Unreal technology and agree to Epic's terms for those games, including royalties. The local `agreement.json` records the agreement version, export notice revision and acceptance time. Change the revision when the scope of that notice changes.
+4. In WASDEngine/WASD-Engine, create a draft for `unreal-<version>` at the runtime source revision. Use the combined `RELEASE-NOTES.md` as the description. Attach the combined manifest and every archive it lists. Check their names, sizes and SHA-256 values. Publish as a runtime prerelease with `--prerelease --latest=false` to keep the Desktop update feed on the app release.
+5. Verify the public manifest and assets without credentials. Pin the exact URL and SHA-256 of the combined manifest in `packages/gamedev/unreal/src/index.ts` together with its `ownBuildVersion`. Keep every archive used by an existing release available. The Desktop installers must continue to contain no part of Unreal Engine.
