@@ -224,6 +224,27 @@ class CreatorTests(unittest.TestCase):
 
 
 class MakeHumanTests(unittest.TestCase):
+    def test_only_the_new_ribbons_get_a_directional_material(self):
+        unreal = Mock()
+        with patch.dict(sys.modules, {"unreal": unreal}):
+            light = runpy.run_path(str(SCRIPT.with_name("wasd_makehuman.py")))["_light_fibers"]
+        mesh, assets = Mock(), Mock()
+        original = Mock()
+        slots = [Obj(material_slot_name=name, material_interface=original) for name in
+                 ("WASD_hair_wisps", "WASD_hair_fibers_crop", "WASD_hair_fibers_silk_crop")]
+        mesh.get_editor_property.return_value = slots
+        edit = unreal.MaterialEditingLibrary
+        edit.recompile_material.return_value = []
+        material = unreal.AssetToolsHelpers.get_asset_tools.return_value.create_asset.return_value
+        folder = "/Game/People/A"
+        self.assertIsNone(light(mesh, folder, assets))
+        self.assertEqual([slot.material_interface for slot in slots], [original, original, material])
+        mesh.set_editor_property.assert_called_once_with("materials", slots)
+        pins = unreal.MaterialProperty
+        self.assertEqual({c.args[2] for c in edit.connect_material_property.call_args_list},
+                         {pins.MP_BASE_COLOR, pins.MP_NORMAL, pins.MP_ROUGHNESS, pins.MP_SPECULAR, pins.MP_ANISOTROPY})
+        self.assertEqual([c.args[0] for c in assets.save_loaded_asset.call_args_list], [material, mesh])
+
     def test_import_requires_both_sets_of_morphs_except_for_crowds(self):
         unreal = Mock()
         with patch.dict(sys.modules, {"unreal": unreal}):
@@ -231,6 +252,7 @@ class MakeHumanTests(unittest.TestCase):
         unreal.get_editor_subsystem.return_value.does_directory_exist.return_value = False
         unreal.SkeletalMesh = Mock
         mesh = Mock()
+        mesh.get_editor_property.side_effect = {"skeleton": Mock(), "materials": []}.__getitem__
         unreal.AssetImportTask.return_value.get_objects.return_value = [mesh]
         component = unreal.new_object.return_value
         mesh.get_path_name.return_value = "/Game/People/A/A.A"

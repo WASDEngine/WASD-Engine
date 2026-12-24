@@ -160,7 +160,10 @@ describe.skipIf(engineRoot === '')('Unreal tools with a real Unreal Engine', { t
     await access(join(project, 'Content', result.mesh.slice('/Game/'.length) + '.uasset'))
     await call('unreal_stop', { project: 'crew', editor: true })
     const glb = await readFile(source)
-    const scene = JSON.parse(glb.toString('utf8', 20, 20 + glb.readUInt32LE(12))) as { meshes: { extras: { targetNames: string[] } }[] }
+    const scene = JSON.parse(glb.toString('utf8', 20, 20 + glb.readUInt32LE(12))) as {
+      meshes: { extras: { targetNames: string[] } }[]
+      materials: { name: string }[]
+    }
     const targets = scene.meshes[0]!.extras.targetNames.toSorted()
     expect(targets).toEqual(expect.arrayContaining(['blink_l', 'smile', 'mouth_open', 'jawOpen', 'eyeBlinkLeft', 'mouthSmileRight']))
     expect(returned(await call('unreal_python', { project: 'crew', save: false, code: `
@@ -173,6 +176,16 @@ for key, value in pose.items():
     comp.set_morph_target(key, value)
 weights = [round(comp.get_morph_target(key), 1) for key in pose]
 [comp.get_num_bones(), comp.get_num_materials() > 0, targets, weights]` }))).toEqual([55, true, targets, [0.2, 0.5, 1, 0.8]])
+    if (scene.materials.some(material => material.name.startsWith('WASD_hair_fibers_silk_'))) {
+      expect(returned(await call('unreal_python', { project: 'crew', save: false, code: `
+mesh = unreal.load_asset(${JSON.stringify(result.mesh)})
+hair = next(s.material_interface for s in mesh.get_editor_property("materials") if str(s.material_slot_name).startswith("WASD_hair_fibers_silk_"))
+pin = unreal.MaterialProperty
+edit = unreal.MaterialEditingLibrary
+maps = [edit.get_material_property_input_node(hair, key) for key in (pin.MP_BASE_COLOR, pin.MP_NORMAL)]
+stretch = edit.get_material_property_input_node(hair, pin.MP_ANISOTROPY)
+[hair.get_name(), all(node.get_editor_property("texture") for node in maps), round(stretch.get_editor_property("r"), 2)]` }))).toEqual(['M_WASD_Fibers', true, 0.68])
+    }
     expect(await run()).toMatchObject({ ok: false, fallback: false })
     expect(await readFile(file, 'utf8')).toBe(descriptor)
     await call('unreal_stop', { project: 'crew', editor: true })

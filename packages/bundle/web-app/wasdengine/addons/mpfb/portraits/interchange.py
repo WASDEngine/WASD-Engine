@@ -4,6 +4,34 @@ import json
 import struct
 
 
+def _fill_colors(document, binary, primitives):
+    """Use neutral vertex colors on unpainted sections of a partially painted mesh."""
+    if not any('COLOR_0' in p['attributes'] for p in primitives):
+        return binary
+    # Interchange uses red where a section lacks the color stream present
+    # on e.g. the teeth. Reuse one white RGBA buffer for every such section.
+    colors = {}
+    for primitive in primitives:
+        attrs = primitive['attributes']
+        if 'COLOR_0' in attrs:
+            continue
+        count = document['accessors'][attrs['POSITION']]['count']
+        if count not in colors:
+            colors[count] = len(document['accessors'])
+            document['accessors'].append(dict(
+                bufferView=len(document['bufferViews']), componentType=5121, normalized=True,
+                count=count, type='VEC4',
+            ))
+        attrs['COLOR_0'] = colors[count]
+    if not colors:
+        return binary
+    length = max(colors) * 4
+    document['bufferViews'].append(dict(buffer=0, byteOffset=len(binary), byteLength=length, target=34962))
+    binary += b'\xff' * length
+    document['buffers'][0]['byteLength'] = len(binary)
+    return binary
+
+
 def combine(document, binary, name):
     # The exporter emits each piece in the same rig space with the same skin. Interchange
     # would otherwise import a separate skeletal mesh and physics asset for every piece.
@@ -46,6 +74,7 @@ def combine(document, binary, name):
         binary += bytes(length)
         document['buffers'][0]['byteLength'] = len(binary)
         mesh.update(weights=[0.0] * len(names), extras={'targetNames': names})
+    binary = _fill_colors(document, binary, primitives)
     document['meshes'] = [mesh]
     for node in nodes:
         del node['mesh'], node['skin']

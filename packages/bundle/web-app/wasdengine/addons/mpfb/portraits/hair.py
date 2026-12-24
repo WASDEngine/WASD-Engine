@@ -5,6 +5,7 @@ from pathlib import Path
 import bpy
 import numpy as np
 from mathutils.bvhtree import BVHTree
+from mathutils.kdtree import KDTree
 
 from . import follicles
 
@@ -81,9 +82,9 @@ def _material(obj, name, image=None, cutoff=None, *, layer=False, normal=None):
     obj.data.materials.append(mat)
 
 
-def _texture(name, pixels):
+def _texture(name, pixels, *, data=False):
     h, w = pixels.shape[:2]
-    image = bpy.data.images.new(name, width=w, height=h, alpha=True)
+    image = bpy.data.images.new(name, width=w, height=h, alpha=True, is_data=data)
     image.pixels.foreach_set(pixels.astype("f", copy=False).ravel())
     image.update()
     image.pack()
@@ -295,18 +296,26 @@ def _roots(hair, columns, count, color, rng):
 
 def _pigment(hair, uv, t, dye, gain, name, engine):
     if engine == "unreal":
-        # Interchange's stock material reads the base texture. Each strand
-        # follows one column of the palette, with its darker roots at v=0.
-        along = np.linspace(0, 1, 64)[:, None]
-        shade = np.linspace(0, 3, 128) * (0.59 + 0.50 * _smooth(along / 0.4))
-        light = np.clip(shade[..., None] * dye, 0, 1)
-        palette = np.ones((64, 128, 4), "f")
-        palette[..., :3] = np.where(light < 0.0031308, light * 12.92, 1.055 * light ** (1 / 2.4) - 0.055)
-        uv[:len(gain), 0] = np.clip(gain / 3, 0.04, 0.96) + (uv[:len(gain), 0] - 0.5) * 0.024
-        uv[:len(gain), 1] = uv[:len(gain), 1] * 0.95 + 0.025
-        _material(hair, name, _texture(name, palette))
+        # Each row follows one pigment from root to tip. Every strip spans
+        # the full width of the normal map so its tangent runs across the hair.
+        along = np.linspace(0, 1, 32)
+        tone = np.linspace(.30, 1.95, 32)
+        shade = tone[:, None] * (.48 + .61 * _smooth(along / .43))
+        light = np.clip(shade.reshape(-1, 1, 1) * dye, 0, 1)
+        palette = np.ones((1024, 8, 4), "f")
+        palette[..., :3] = np.where(light < .0031308, light * 12.92, 1.055 * light ** (1 / 2.4) - .055)
+        band = np.rint((gain - .30) * (31 / 1.65)).clip(0, 31)
+        uv[:len(gain), 1] = (band + .085 + uv[:len(gain), 1] * .83) / 32
+        uv[:len(gain), 0] = .04 + .92 * uv[:len(gain), 0]
+
+        # Round the highlights with a shallow cylindrical cross section.
+        x = np.linspace(-.39, .39, 64)
+        normals = np.ones((8, 64, 4), "f")
+        normals[..., :3] = .5 + .5 * np.stack((x, np.zeros_like(x), np.sqrt(1 - x*x)), axis=1)
+        normal = _texture("WASD_Fiber_Normal", normals, data=True)
+        _material(hair, name, _texture(name, palette), normal=normal)
     else:
-        gain *= np.repeat(0.59 + 0.50 * _smooth(t / 0.4), 2)
+        gain *= np.repeat(.48 + .61 * _smooth(t / .43), 2)
         rgb = np.ones((len(uv), 3), "f")
         rgb[:len(gain)] = dye * gain[:, None]
         _colors(hair.data, rgb, 1)
@@ -324,14 +333,37 @@ def _curve(paths, samples):
 
 
 def _children(paths, count, tree, center, rng):
-    """Thicken locks with siblings that share a direction and separate towards the tips."""
-    guide = paths[rng.choice(len(paths), count)]
+    """Fill gaps between nearby locks following the same flow, without bridging a part."""
+    # Search around the body of each lock, then compare the curves along
+    # their length. Matching roots alone would tie crossing locks together.
+    knots = paths[:, np.linspace(0, paths.shape[1] - 1, 5).round().astype(int)]
+    middle = knots[:, 1:4].mean(axis=1)
+    lookup = KDTree(len(paths))
+    for index, point in enumerate(middle):
+        lookup.insert(point, index)
+    lookup.balance()
+    nearby = np.array([[i for _, i, _ in lookup.find_n(point, min(12, len(paths)))] for point in middle])
+    offset = knots[nearby] - knots[:, None]
+    separation = np.linalg.norm(offset, axis=3)
+    # Prefer a small gap at the crown. A close match at both ends keeps
+    # braids separate and prevents a short curl joining a much longer one.
+    score = np.abs(separation - .005).mean(axis=2) + .35 * separation.max(axis=2)
+    score[nearby == np.arange(len(paths))[:, None]] = np.inf
+    match = score.argmin(axis=1)
+    rows = np.arange(len(paths))
+    mate = np.where(separation[rows, match].max(axis=1) <= .021, nearby[rows, match], rows)
+
+    # Distribute a full pass over the guides before adding more siblings.
+    passes = (count + len(paths) - 1) // len(paths)
+    source = np.concatenate([rng.permutation(len(paths)) for _ in range(passes)])[:count]
+    guide = paths[source]
+    guide = guide + (paths[mate[source]] - guide) * rng.uniform(.24, .76, (count, 1, 1))
     roots = guide[:, 0] - center
-    directions = _unit(roots + rng.normal(0, .0016, roots.shape))
+    directions = _unit(roots + rng.normal(0, .0013, roots.shape))
     delta = _scalp(tree, center, directions) - guide[:, 0] - directions * .00024
     u = np.linspace(0., 1., paths.shape[1])[None, :, None]
-    bow = rng.normal(0, .002, roots.shape)
-    drift = rng.normal(0, .0026, roots.shape)
+    bow = rng.normal(0, .0016, roots.shape)
+    drift = rng.normal(0, .0021, roots.shape)
     return guide + delta[:, None] * (1 - u) + drift[:, None] * u + bow[:, None] * np.sin(np.pi * u)
 
 
@@ -405,13 +437,19 @@ def _ribbons(paths, width, rng, center):
     for step in range(1, count):
         flipped = np.sum(across[:, step - 1] * across[:, step], axis=-1) < 0
         across[flipped, step] *= -1
-    taper = (.04 + .96 * _smooth((1 - t) / .47)) * rng.uniform(.53, 1.23, (n, 1))
+    # Stagger the point where adjacent tips begin to narrow. Preserve
+    # coverage through the bend at the crown and keep the fine tips.
+    tip = rng.uniform(.24, .42, (n, 1))
+    taper = (.045 + .955 * _smooth((1 - t) / tip)) * rng.uniform(.68, 1.21, (n, 1))
     taper *= .22 + .78 * _smooth(arc / np.minimum(.031, .31 * arc[:, -1:] + 1e-8))
     offset = across * (width * taper)[..., None]
     ribbon = np.stack((paths - offset, paths + offset), axis=2).reshape(-1, 3)
     quads = np.arange(len(ribbon)).reshape(n, count, 2)[:, :-1, 0].reshape(-1, 1) + (0, 1, 3, 2)
     swing = _smooth(t) * np.clip(arc / 0.26, 0.12, 1) * _smooth(arc / 0.009)
-    gain = np.repeat(rng.lognormal(0., .26, n).clip(.48, 1.83), count * 2)
+    # Vary both neighboring locks and individual strands within each lock.
+    middle = paths[:, count // 2] - center
+    lock = .14 * np.sin(middle @ (212, 141, 185)) + .09 * np.cos(middle @ (126, -245, 83))
+    gain = np.repeat(rng.lognormal(lock, .23).clip(.39, 1.91), count * 2)
     return ribbon, quads, t.ravel(), gain, np.repeat(swing, 2)
 
 
@@ -475,10 +513,11 @@ def _locks(cut, paths, arc, edge, tree, center, rng, hero, width):
         fine.append((_curve(guides[sparse], 16), .00015))
         guides = _curve(guides[~sparse], 16 if hero else 12)
         groups.append((guides, .000222 if hero else .00033))
-        count = 4800 if hero else 2060
-        groups.append((_children(guides, count, tree, center, rng), .000155 if hero else .00021))
+        count = 8100 if hero else 2770
+        groups.append((_children(_curve(guides, 13 if hero else 10), count, tree, center, rng), .000175 if hero else .000235))
     elif cut == "plaits":
         groups.append((paths, width))
+        groups.append((_children(paths, 2160 if hero else 760, tree, center, rng), width * .60))
         groups.append((_part(tree, center, rng, 1600 if hero else 850), .000105))
     else:
         # Round changes of direction in the sparse guides before adding
@@ -497,8 +536,9 @@ def _locks(cut, paths, arc, edge, tree, center, rng, hero, width):
         fine.append((_curve(paths[sparse], samples), width * .56))
         paths = paths[~sparse]
         groups.append((_curve(paths, samples), width * .88))
-        count = 1900 if hero else 850
-        groups.append((_children(_curve(paths, samples - 4), count, tree, center, rng), width * .54))
+        count = (4750 if curls else 5600) if hero else 1280
+        steps = (21 if curls else 17) if hero else 12
+        groups.append((_children(_curve(paths, steps), count, tree, center, rng), width * .67))
 
     fine.append(_fringe(tree, center, edge, cut, rng, hero))
     batches = [_ribbons(p, w, rng, center) for p, w in groups]
@@ -551,7 +591,8 @@ def _groom(body, cut, color, quality, rng, center, radius, engine):
     body.users_collection[0].objects.link(hair)
     hair.parent = body.parent
     hair.modifiers.new("Armature", "ARMATURE").object = body.parent
-    _pigment(hair, uv, t[:solid // 2], dye, gain[:solid], "WASD_hair_fibers_" + cut, engine)
+    prefix = "WASD_hair_fibers_silk_" if engine == "unreal" else "WASD_hair_fibers_"
+    _pigment(hair, uv, t[:solid // 2], dye, gain[:solid], prefix + cut, engine)
     _wisps(hair, uv[solid:len(ribbon)], color, gain[solid:])
     indices = np.zeros(len(faces), "i")
     indices[solid_quads:len(quads)] = 1

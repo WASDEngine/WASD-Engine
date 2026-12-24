@@ -342,6 +342,12 @@ def exercise(folder):
     assert layers[1]["name"].startswith("WASD_hair_wisps") and "_roots" in layers[2]["name"]
     assert all(m["alphaMode"] == "MASK" and "baseColorTexture" in m["pbrMetallicRoughness"] for m in layers[1:])
     assert all(len(p["targets"]) == len(groom["extras"]["targetNames"]) for p in groom["primitives"])
+    # Each ribbon has two more vertices than triangles. Count separate
+    # locks independently of how many samples describe each bend.
+    locks = groom["primitives"][0]
+    points = data["accessors"][locks["attributes"]["POSITION"]]["count"]
+    triangles = data["accessors"][locks["indices"]]["count"] // 3
+    assert (points - triangles) // 2 > 9500
     assert any("WASD_Knee_l" in m.get("extras", {}).get("targetNames", []) for m in meshes)
     assert "animations" not in data and hero["triangles"] > 100000
 
@@ -359,10 +365,24 @@ def exercise(folder):
     assert mesh["weights"] == [0] * len(keys)
     assert any(m["name"].startswith("WASD_hair_wisps") and m["alphaMode"] == "MASK" for m in data["materials"])
     assert game["bytes"] < hero["bytes"] and game["triangles"] < hero["triangles"]
+    fibers = next(m for m in data["materials"] if m["name"].startswith("WASD_hair_fibers_silk_"))
+    albedo = fibers["pbrMetallicRoughness"]["baseColorTexture"]
+    assert fibers["doubleSided"] and fibers["normalTexture"]["index"] != albedo["index"]
     for part in mesh["primitives"]:
         assert len(part["targets"]) == len(keys)
         points = data["accessors"][part["attributes"]["POSITION"]]["count"]
+        assert data["accessors"][part["attributes"]["COLOR_0"]]["count"] == points
         assert all(data["accessors"][t["POSITION"]]["count"] == points for t in part["targets"])
+    # The painted teeth share a mesh with the body. Interchange reads
+    # red on unpainted sections unless they have explicit white colors.
+    color = data["accessors"][mesh["primitives"][0]["attributes"]["COLOR_0"]]
+    assert color["componentType"] == 5121 and color["normalized"] and color["type"] == "VEC4"
+    view = data["bufferViews"][color["bufferView"]]
+    with path.open("rb") as stream:
+        stream.seek(12)
+        size, = struct.unpack("<I", stream.read(4))
+        stream.seek(28 + size + view["byteOffset"])
+        assert stream.read(color["count"] * 4) == b"\xff" * (color["count"] * 4)
     assert bpy.context.object == original and bpy.context.selected_objects == [original]
     assert swatch.users == 0
     for k in stores:
