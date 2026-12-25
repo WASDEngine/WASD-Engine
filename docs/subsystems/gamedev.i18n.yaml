@@ -3,8 +3,8 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/subsystems/gamedev.md
 /game-tools:
-  en: 3500112032b1a4ff
-  zh: e1946fcf63e248d4
+  en: 38f5b025b4dce7d9
+  zh: 42038100f0aa5950
 /game-tools/composition:
   en: 1413f781cd6ee9a2
   zh: 860005a12f2e7d00
@@ -15,8 +15,8 @@
   en: 7e8d2eaf0ee1a57d
   zh: 3213e0a2bb09f95c
 /game-tools/game-engines:
-  en: 3398ff0399a76ae8
-  zh: 0d7c768809e1a72d
+  en: e4cc4d14fdf1ca25
+  zh: 16d1bef5e48064e7
 /game-tools/tool-set-up:
   en: eeb72b6902764dfb
   zh: 364689cd569aa394
@@ -72,14 +72,14 @@
   en: c87fb26855690ddb
   zh: 54bafd36b164f7c1
 /game-tools/project-history:
-  en: bfd7d25df8051750
-  zh: af26efff6bcf964d
+  en: 598834c2ed030166
+  zh: 77f25de08c08beb1
 /game-tools/mcp-server-for-other-agents:
   en: 7dd3a396bf0d6a94
   zh: d9d2408e26a94364
 /game-tools/agent-feedback-and-mcp-usage:
-  en: 69d7d2525fc46604
-  zh: c2fe9f77e9cf1dd1
+  en: 571a641939d52afe
+  zh: 44c84bc9fef83749
 /game-tools/agent-s-browser:
   en: f5bb3430cfa3433f
   zh: 84102920f1c0753b

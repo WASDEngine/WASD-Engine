@@ -44,8 +44,8 @@ The plugin needs the `godot` row, whose service runs its games and shows them in
 | `engineVersion` | `5.9` | The Unreal Engine release to use, `major.minor` |
 | `engineRoot` | empty | An absolute folder containing `Engine` selects only that external installation. Empty prefers WASD Engine's managed build. If none is installed or published for this platform, the plugin checks Epic's launcher records and default folder |
 | `ownBuildVersion` | `5.9.0-wasd.2` | The version of [WASD Engine's own build](#own-build) |
-| `ownBuildManifestUrl` | empty | URL of the build's manifest, which [`BUILD.md`](../../../wasdengine/unreal/BUILD.md#manifest-and-archives) describes: an `https` URL, or an `http` URL of this computer; empty disables new downloads but still allows an installed build |
-| `ownBuildManifestSha256` | empty | SHA-256 of that manifest, in lowercase hexadecimal; empty takes the manifest unchecked |
+| `ownBuildManifestUrl` | [Release manifest](https://github.com/WASDEngine/WASD-Engine/releases/download/unreal-5.9.0-wasd.2/manifest-0fedcf60765eab9e.json) | URL of the build's manifest, which [`BUILD.md`](../../../wasdengine/unreal/BUILD.md#manifest-and-archives) describes: an `https` URL, or an `http` URL of this computer; empty disables new downloads but still allows an installed build |
+| `ownBuildManifestSha256` | `3217dd5dd3eb70206f9f75fd33fd841d2a1dc11407b19af34968eccf35e4951b` | SHA-256 of that manifest, in lowercase hexadecimal; empty takes the manifest unchecked |
 | `engineArgs` | `[]` | More command-line options for every game and editor that starts. Nothing checks them, so leave out those that open a window, which [`unreal_run` refuses](#the-game) |
 | `width`, `height` | `1280`, `720` | Size of the game's picture in pixels when a start names none; a start may name 1 to 16384 for each, with at most the pixels of 7680x4320 |
 | `maxFps` | `60` | Most frames per second of a game; a project's own lower limit stays, also one that the game sets while it runs |
@@ -104,7 +104,7 @@ Before a MakeHuman model is built, the plugin refuses a project that cannot take
 
 <a id="own-build"></a>
 
-The [managed builds](../../../wasdengine/unreal/BUILD.md) contain Unreal Engine 5.9.0 and support Blueprint games without Epic Games Launcher, Xcode or Visual Studio. In the introduction or Settings › General the user reads Epic's license and presses **Accept and install**. Only that press authorizes a build download in the current run of the app. The record in `<dataRoot>/agreement.json` allows reuse of an installed build after a restart and plugin-only updates. A new license, a new build download or an unreadable record requires fresh consent.
+The [managed builds](../../../wasdengine/unreal/BUILD.md) contain Unreal Engine 5.9.0 and support Blueprint games without Epic Games Launcher, Xcode or Visual Studio. In the introduction or Settings › General the user reads Epic's license and presses **Accept and install**. Only that press authorizes a build download in the current run of the app. The notice explains that exported games include Unreal Engine technology and that Epic's license and royalty obligations cover them. The record in `<dataRoot>/agreement.json` allows reuse of an installed build after a restart and plugin-only updates. A new license, a revised export notice, a new build download or an unreadable record requires fresh consent.
 
 When a release is configured, the same background installation downloads the build, its compiled plugin and Creator Core Data into `<dataRoot>/engine/`. The manifest at `ownBuildManifestUrl` supplies download and unpacked sizes. The installer reserves an extra 2 GB, verifies the archives and checks the extracted Creator files against `creatorDataSha256` before moving the build into place. A plugin-only update reuses the existing engine and Core Data, including a build installed by another Host. A source checkout checks `runtime/win32-x64/` on Windows or `runtime/darwin-arm64/` on Mac before downloading.
 
@@ -330,7 +330,7 @@ These limits define what Unreal games can do in WASD Engine; they are current pa
 
 - **Windows is untested on a real PC** — the specs play both systems with a stand-in engine, and the e2e test ran on a Mac, where it covers the build tools' start and the streamed picture that Windows uses. The C++ half has not been compiled for Windows.
 - **Two kinds of computers** — on Linux, on Intel Macs, on Macs with macOS 13, and on Windows PCs with an ARM processor the engine is `unsupported`.
-- **Managed builds are unpublished and support Blueprint games only** — `ownBuildManifestUrl` stays empty pending the [release requirements](../../../wasdengine/unreal/BUILD.md#release), including Epic's Release Form. Without a local managed build or a configured download, WASD Engine looks for an external installation. C++ projects and plugins missing from the build require an external engine.
+- **Managed builds support Blueprint games only.** Use an external engine for C++ projects or plugins outside the managed build. See the [release checklist](../../../wasdengine/unreal/BUILD.md#release) before publishing a build.
 - **The build is untested on an M1 and on macOS 14** — such a Mac runs games with shader model 5 and Metal source code, which the tests played only on an Apple M5 Max with macOS 27; its packaged games need an M2 and macOS 15.
 - **The acceptance of Epic's license stays on the computer** — WASD Engine keeps no record of it elsewhere.
 - **The Windows firewall can ask about Unreal** — Unreal starts `zenserver`, the cache that all its programs on the computer share, and Windows may ask the user whether others on the network may reach it. It may ask the same about `UnrealEditor-Cmd.exe`, which runs the games and editors and listens for Unreal Trace. Games and editors work with either answer, because they reach the cache on the same computer.
@@ -375,14 +375,14 @@ To build a managed runtime on Windows, use an x64 Visual Studio developer prompt
 py -3 -I -B wasdengine/unreal/build_windows.py --out C:\w --engine "C:\Program Files\Epic Games\UE_5.9" --install packages\gamedev\unreal\runtime
 ```
 
-The managed suite serves the platform's release over loopback. Move any installed source build out of `runtime/` first so the test exercises the download. On Windows, use the release directory created by the command above.
+Run the managed suite on the Windows build host and development Mac. It serves the local release over loopback. Leave the installed engine and compilers in place but keep the checkout’s `runtime/` absent so the suite exercises the downloader. On Windows use the release directory created by the command above.
 
 ```powershell
 $env:WASD_UNREAL_RELEASE_DIR = 'C:\w\release'
 pnpm exec vitest run --config vitest.e2e.config.ts packages/gamedev/unreal/tests/own-build.e2e.ts
 ```
 
-On Mac, use the release from `wasdengine/unreal/build.sh`. To check that the build runs independently, also test with a `sandbox-exec` profile denying access to `/Applications/Xcode.app`, `/Library/Developer` and `/Users/Shared/Epic Games`.
+On Mac, use the release from `wasdengine/unreal/build.sh`. The default check verifies download, extraction and Creator Core Data without accepting a license or running Unreal. For game and character tests, set `WASD_UNREAL_TEST_GAME=1` and follow the [interactive test instructions](../../../wasdengine/unreal/BUILD.md#check-both-builds).
 
 ```bash
 WASD_UNREAL_RELEASE_DIR="$HOME/unreal-build/release" pnpm exec vitest run --config vitest.e2e.config.ts packages/gamedev/unreal/tests/own-build.e2e.ts

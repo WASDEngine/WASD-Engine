@@ -1,7 +1,8 @@
 /**
  * The WASD Engine site's routes for agents' reports: `POST /api/v1/feedback` takes one feedback and
- * `POST /api/v1/tool-usage` the tool calls counted since the last report, each for the account WASD Engine is signed
- * in to, with its token in `x-dsh-auth-token`. Requests never follow redirects.
+ * `POST /api/v1/tool-usage` the tool calls counted since the last report, or the game engines that agents can use on
+ * this computer, each for the account WASD Engine is signed in to, with its token in `x-dsh-auth-token`. Requests never
+ * follow redirects.
  * @module @deepseek-ai/dsh-agent-feedback/src/api
  */
 import { createHash } from 'node:crypto'
@@ -52,6 +53,37 @@ export class FeedbackNotSent extends Error {
  * the app is no longer signed in to.
  */
 export type UsageOutcome = 'sent' | 'kept' | 'dropped'
+
+/**
+ * What became of a usage report by the site's answer.
+ * @param status - the answer's HTTP status, or undefined without an answer in time.
+ * @returns the outcome.
+ */
+function outcomeOf(status: number | undefined): UsageOutcome {
+  // No network or no answer in time: the report waits for the next one.
+  if (status === undefined) return 'kept'
+  if (status >= 200 && status < 300) return 'sent'
+  // A sign-in the site no longer takes may be renewed, and a busy or failing site may recover; the site refuses any
+  // other report, such as one from an account that may not use WASD Engine, as it is.
+  return status === 401 || status === 429 || status >= 500 ? 'kept' : 'dropped'
+}
+
+/** The counts of a usage report as the site takes them; without `messages`, no count carries its failure messages. */
+function usageCalls(counts: readonly ToolUsageCount[], messages: boolean): object[] {
+  return counts.map(({ key, calls, errors, failures, messages: sent }) => ({
+    connected: key.agent.connected,
+    agent: key.agent.id,
+    agent_title: key.agent.title,
+    custom: key.custom,
+    server: key.server,
+    server_title: key.serverTitle,
+    tool: key.tool,
+    calls,
+    errors,
+    failures,
+    ...messages ? { failure_messages: sent.map(({ code, message, count }) => ({ code, message, count })) } : {},
+  }))
+}
 
 /** Longest error message read from the site. */
 const MAX_ERROR_CHARS = 500
@@ -142,46 +174,39 @@ export class ReportsApi {
     const access = await this.options.access()
     if (access === undefined) return 'kept'
     if (signInOf(access) !== signIn) return 'dropped'
-    let status = await this.postUsage(access, counts, true, signal)
+    let status = await this.postUsage(access, { calls: usageCalls(counts, true) }, signal)
     // A site from before failure messages refuses a report that they make too large: it goes once more without them,
     // so that its counts arrive.
-    if (status === 413) status = await this.postUsage(access, counts, false, signal)
-    // No network or no answer in time: the counts wait for the next report.
-    if (status === undefined) return 'kept'
-    if (status >= 200 && status < 300) return 'sent'
-    // A sign-in the site no longer takes may be renewed, and a busy or failing site may recover; the site refuses any
-    // other report, such as one from an account that may not use WASD Engine, as it is.
-    return status === 401 || status === 429 || status >= 500 ? 'kept' : 'dropped'
+    if (status === 413) status = await this.postUsage(access, { calls: usageCalls(counts, false) }, signal)
+    return outcomeOf(status)
+  }
+
+  /**
+   * Send the game engines that agents can use on this computer, which the site keeps for each operating system in place
+   * of the ones before. They go in a report of their own, because a site from before them refuses it.
+   * @param signIn - the {@link signInOf} fingerprint of the sign-in to send them for.
+   * @param engines - the engines' ids, such as `godot`; none when agents can use none.
+   * @param signal - cancellation.
+   * @returns what became of the report, as for {@link sendUsage}.
+   */
+  async sendEngines(signIn: string, engines: readonly string[], signal: AbortSignal): Promise<UsageOutcome> {
+    const access = await this.options.access()
+    if (access === undefined) return 'kept'
+    if (signInOf(access) !== signIn) return 'dropped'
+    return outcomeOf(await this.postUsage(access, { calls: [], engines: { platform: this.options.platform, installed: engines } }, signal))
   }
 
   /**
    * Post one usage report.
-   * @param access - the sign-in the counts belong to.
-   * @param counts - the report's counts.
-   * @param messages - whether each count carries its failure messages.
+   * @param access - the sign-in the report belongs to.
+   * @param report - its JSON fields.
    * @param signal - cancellation.
    * @returns the site's HTTP status, or undefined without an answer in time.
    */
-  private async postUsage(
-    access: SiteAccess, counts: readonly ToolUsageCount[], messages: boolean, signal: AbortSignal,
-  ): Promise<number | undefined> {
+  private async postUsage(access: SiteAccess, report: object, signal: AbortSignal): Promise<number | undefined> {
     let response: Response
     try {
-      response = await this.post(access, '/api/v1/tool-usage', {
-        calls: counts.map(({ key, calls, errors, failures, messages: sent }) => ({
-          connected: key.agent.connected,
-          agent: key.agent.id,
-          agent_title: key.agent.title,
-          custom: key.custom,
-          server: key.server,
-          server_title: key.serverTitle,
-          tool: key.tool,
-          calls,
-          errors,
-          failures,
-          ...messages ? { failure_messages: sent.map(({ code, message, count }) => ({ code, message, count })) } : {},
-        })),
-      }, signal)
+      response = await this.post(access, '/api/v1/tool-usage', report, signal)
     } catch {
       // No network, or no answer in time.
       return undefined

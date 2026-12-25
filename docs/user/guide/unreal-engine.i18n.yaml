@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for unreal-engine.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/user/guide/unreal-engine.md
+/unreal-engine-in-wasd-engine:
+  en: fa89cc9e85bafc2f
+  zh: 08a6d0ff6bcb52a9
+/unreal-engine-in-wasd-engine/choose-unreal-engine:
+  en: 5e45c9c5efe79467
+  zh: ebfc803d39db12b1
+/unreal-engine-in-wasd-engine/create-people:
+  en: 865dcfdf25c4076b
+  zh: 5d23840d982ba9b0
+/unreal-engine-in-wasd-engine/export-a-game:
+  en: 4c214fc492f2c68b
+  zh: 5d527d6b60d11ee5
