@@ -3,8 +3,8 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/subsystems/gamedev.md
 /game-tools:
-  en: 8de1000222508bd2
-  zh: 612989f99ff155be
+  en: 3500112032b1a4ff
+  zh: e1946fcf63e248d4
 /game-tools/composition:
   en: 1413f781cd6ee9a2
   zh: 860005a12f2e7d00
