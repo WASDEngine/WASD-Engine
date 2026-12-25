@@ -137,7 +137,7 @@ describe('the ElevenLabs tools over WASD Engine\'s MCP server', () => {
     const { client, api, work } = await connected()
     const folder = join(work, 'game', 'audio', 'sfx')
     const result = await client.callTool({
-      name: 'elevenlabs_sound_effect', arguments: { folder, style: 'close, dry', items: [{ path: 'door_open.wav', prompt: 'door opens' }, { path: 'door_close.wav', prompt: 'door closes' }] },
+      name: 'elevenlabs_sound_effect', arguments: { folder, style: 'close, dry', items: [{ path: 'door_open.wav', prompt: 'door opens', duration_seconds: 2 }, { path: 'door_close.wav', prompt: 'door closes', duration_seconds: 1 }] },
     })
     expect(result.isError).toBeFalsy()
     expect(text(result).replace(/ in \d+ s,/u, ' in N s,')).toBe([
@@ -156,14 +156,29 @@ describe('the ElevenLabs tools over WASD Engine\'s MCP server', () => {
     expect((await readFile(join(folder, 'door_open.wav'))).subarray(0, 4).toString()).toBe('RIFF')
   }, TIMEOUT)
 
+  it('asks for the length of every sound, and makes nothing of a call that leaves one out', async () => {
+    const { client, api, work } = await connected()
+    const tool = (await client.listTools()).tools.find(({ name }) => name === 'elevenlabs_sound_effect')
+    expect(tool?.inputSchema.properties?.items).toMatchObject({ items: { required: ['path', 'prompt', 'duration_seconds'] } })
+    const set = await client.callTool({
+      name: 'elevenlabs_sound_effect', arguments: { folder: work, items: [{ path: 'a.wav', prompt: 'a', duration_seconds: 1 }, { path: 'b.wav', prompt: 'b' }] },
+    })
+    expect(set.isError).toBe(true)
+    expect(text(set)).toContain('items[1].duration_seconds')
+    const single = await client.callTool({ name: 'elevenlabs_sound_effect', arguments: { prompt: 'boom', path: join(work, 'boom.wav') } })
+    expect(single.isError).toBe(true)
+    expect(text(single)).toContain('Pass duration_seconds, about how long the sound lasts, from 0.5 to 30 seconds.')
+    expect(api.requests).toEqual([])
+  }, TIMEOUT)
+
   it('refuses a relative path, and every call while WASD Engine is signed out', async () => {
     const { client, api, account } = await connected()
-    const relative = await client.callTool({ name: 'elevenlabs_sound_effect', arguments: { prompt: 'boom', path: 'boom.wav' } })
+    const relative = await client.callTool({ name: 'elevenlabs_sound_effect', arguments: { prompt: 'boom', path: 'boom.wav', duration_seconds: 1 } })
     expect(relative.isError).toBe(true)
     expect(text(relative)).toContain('path must be an absolute path.')
-    const folder = await client.callTool({ name: 'elevenlabs_sound_effect', arguments: { folder: 'sfx', items: [{ path: 'boom.wav', prompt: 'boom' }] } })
+    const folder = await client.callTool({ name: 'elevenlabs_sound_effect', arguments: { folder: 'sfx', items: [{ path: 'boom.wav', prompt: 'boom', duration_seconds: 1 }] } })
     expect(text(folder)).toContain('folder must be an absolute path.')
-    const item = await client.callTool({ name: 'elevenlabs_sound_effect', arguments: { items: [{ path: '/tmp/a.wav', prompt: 'a' }, { path: 'boom.wav', prompt: 'boom' }] } })
+    const item = await client.callTool({ name: 'elevenlabs_sound_effect', arguments: { items: [{ path: '/tmp/a.wav', prompt: 'a', duration_seconds: 1 }, { path: 'boom.wav', prompt: 'boom', duration_seconds: 1 }] } })
     expect(text(item)).toContain('items[1].path must be an absolute path, or pass folder.')
     account.signedIn = false
     const signedOut = await client.callTool({ name: 'elevenlabs_voices', arguments: {} })

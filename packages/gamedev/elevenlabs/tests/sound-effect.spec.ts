@@ -111,9 +111,9 @@ function ramp(seconds: number): Buffer {
 /** The highest peak the tool gives a sound, -1 dBFS, with the rounding of 16-bit samples. */
 const CEILING = 10 ** (-1 / 20) + 1 / 32_768
 
-/** Items of the given names, each prompted with its name. */
-function items(...names: string[]): Array<{ path: string; prompt: string }> {
-  return names.map(path => ({ path, prompt: path.replace(/\.\w+$/u, '') }))
+/** Items of the given names, each prompted with its name and 1 s long. */
+function items(...names: string[]): Array<{ path: string; prompt: string; duration_seconds: number }> {
+  return names.map(path => ({ path, prompt: path.replace(/\.\w+$/u, ''), duration_seconds: 1 }))
 }
 
 /** The first line of a set whose .wav files share 48 kHz stereo and -20 LUFS, each cut. */
@@ -136,12 +136,12 @@ const LIMIT = 'Usage limit reached: the AI usage that the WASD Engine Free plan 
 describe('a set of sound effects', () => {
   it('makes 47 sounds four at a time with the style before every prompt, finishes each .wav, and returns one table and one picture', async () => {
     const current = await composed({}, { images: true })
-    const hits = Array.from({ length: 44 }, (_, index) => ({ path: `hit_${String(index + 1).padStart(2, '0')}.wav`, prompt: `hit ${index + 1}` }))
+    const hits = Array.from({ length: 44 }, (_, index) => ({ path: `hit_${String(index + 1).padStart(2, '0')}.wav`, prompt: `hit ${index + 1}`, duration_seconds: 0.6 }))
     const set = [
       ...hits,
       { path: 'rain_loop.wav', prompt: 'rain', loop: true, duration_seconds: 2 },
-      { path: 'jingle.mp3', prompt: 'jingle' },
-      { path: 'quiet.wav', prompt: 'quiet', loudness: -24 },
+      { path: 'jingle.mp3', prompt: 'jingle', duration_seconds: 3 },
+      { path: 'quiet.wav', prompt: 'quiet', duration_seconds: 1, loudness: -24 },
     ]
     // Each hit's burst starts 0.05 to 0.2 s into its take, so each is cut by its own length.
     current.api.sound = (body) => {
@@ -159,7 +159,7 @@ describe('a set of sound effects', () => {
     expect(bodies).toEqual(set.map(item => ({
       prompt: `close, dry, ${item.prompt}`,
       loop: item.path === 'rain_loop.wav',
-      ...item.path === 'rain_loop.wav' ? { duration_seconds: 2 } : {},
+      duration_seconds: item.duration_seconds,
       prompt_influence: 0.5,
       format: item.path.endsWith('.mp3') ? 'mp3' : 'wav',
     })).sort((a, b) => a.prompt.localeCompare(b.prompt)))
@@ -277,7 +277,7 @@ describe('a set of sound effects', () => {
   it('cuts nothing with trim: false, and gives each item its own settings over the call\'s', async () => {
     const current = await composed()
     const result = await callTool(current, 'elevenlabs_sound_effect', {
-      items: [{ path: 'a.wav', prompt: 'a', duration_seconds: 1, prompt_influence: 1 }, { path: 'b.wav', prompt: 'b' }], duration_seconds: 0.6, trim: false,
+      items: [{ path: 'a.wav', prompt: 'a', duration_seconds: 1, prompt_influence: 1 }, { path: 'b.wav', prompt: 'b', duration_seconds: 0.6 }], prompt_influence: 0.4, trim: false,
     })
     expect(setText(result)).toBe([
       'Made 2 sound effects (SFX v3, .wav, 48 kHz stereo) in N s, 2 at a time. Each set to -20 LUFS with peaks under -1 dBFS.',
@@ -287,7 +287,7 @@ describe('a set of sound effects', () => {
     ].join('\n'))
     expect(soundRequests(current).map(request => request.body).sort((a, b) => String(a.prompt).localeCompare(String(b.prompt)))).toEqual([
       { prompt: 'a', loop: false, duration_seconds: 1, prompt_influence: 1, format: 'wav' },
-      { prompt: 'b', loop: false, duration_seconds: 0.6, format: 'wav' },
+      { prompt: 'b', loop: false, duration_seconds: 0.6, prompt_influence: 0.4, format: 'wav' },
     ])
   })
 
@@ -299,7 +299,11 @@ describe('a set of sound effects', () => {
       return ramp(1)
     }
     const result = await callTool(current, 'elevenlabs_sound_effect', {
-      items: [{ path: 'loud.wav', prompt: 'loud', loudness: -10 }, { path: 'silent.wav', prompt: 'silent' }, { path: 'hum_loop.wav', prompt: 'hum', loop: true }],
+      items: [
+        { path: 'loud.wav', prompt: 'loud', duration_seconds: 1, loudness: -10 },
+        { path: 'silent.wav', prompt: 'silent', duration_seconds: 1 },
+        { path: 'hum_loop.wav', prompt: 'hum', duration_seconds: 1, loop: true },
+      ],
     })
     expect(setText(result)).toBe([
       'Made 3 sound effects (SFX v3, .wav, 48 kHz stereo) in N s, 3 at a time. Silence cut at both ends of each sound that does not loop; '
@@ -356,7 +360,7 @@ describe('a set of sound effects', () => {
     expect(valueOf(result).sounds.map(row => row.status)).toEqual(['made', 'unsaved'])
     expect(prompts(current)).toEqual(['a', 'b'])
     expect(await readdir(current.work)).toEqual(['a.wav'])
-    const single = await callTool(current, 'elevenlabs_sound_effect', { prompt: 'b', path: 'b.wav' })
+    const single = await callTool(current, 'elevenlabs_sound_effect', { prompt: 'b', path: 'b.wav', duration_seconds: 1 })
     expect(single.isError).toBe(true)
     expect(text(single)).toContain('The sound was made, but b.wav could not be saved: its download broke off.')
     expect(prompts(current)).toEqual(['a', 'b', 'b'])
@@ -398,7 +402,7 @@ describe('a set of sound effects', () => {
       'To loop an .mp3 in Godot, set loop=true under [params] in its .import file once Godot has imported it.',
     ])
     expect(lines.slice(-3)).toEqual(lines.filter(line => line.includes('Godot')))
-    const single = await callTool(current, 'elevenlabs_sound_effect', { prompt: 'odd', path: 'odd_again.wav', loop: true })
+    const single = await callTool(current, 'elevenlabs_sound_effect', { prompt: 'odd', path: 'odd_again.wav', loop: true, duration_seconds: 1 })
     expect(text(single).split('\n')[1]).toBe('To loop it in Godot, set edit/loop_mode=2 (Forward; the import counts Detect From WAV as 0) '
       + 'under [params] in its .import file once Godot has imported it.')
   })
@@ -424,13 +428,13 @@ describe('the checks before a set\'s first request', () => {
     const current = await composed()
     const refused = await callTool(current, 'elevenlabs_sound_effect', {
       items: [
-        { path: 'a.wav', prompt: 'a' },
-        { path: 'b.wav', prompt: '  ' },
-        { path: 'c.ogg', prompt: 'c' },
+        { path: 'a.wav', prompt: 'a', duration_seconds: 1 },
+        { path: 'b.wav', prompt: '  ', duration_seconds: 1 },
+        { path: 'c.ogg', prompt: 'c', duration_seconds: 1 },
         { path: 'd.wav', prompt: 'd', duration_seconds: 40 },
-        { path: 'e.wav', prompt: 'e', loudness: -5 },
-        { path: 'A.WAV', prompt: 'a again' },
-        { path: '//server/share/f.wav', prompt: 'f' },
+        { path: 'e.wav', prompt: 'e', duration_seconds: 1, loudness: -5 },
+        { path: 'A.WAV', prompt: 'a again', duration_seconds: 1 },
+        { path: '//server/share/f.wav', prompt: 'f', duration_seconds: 1 },
       ],
       prompt_influence: 2,
     })
@@ -452,14 +456,15 @@ describe('the checks before a set\'s first request', () => {
   })
 
   it.each([
-    [{ items: items('a.wav'), prompt: 'a', path: 'a.wav' }, 'Pass items for a set, or prompt and path for a single sound.'],
-    [{}, 'Pass items for a set, or prompt and path for a single sound.'],
-    [{ prompt: 'a' }, 'Pass items for a set, or prompt and path for a single sound.'],
+    [{ items: items('a.wav'), prompt: 'a', path: 'a.wav' }, 'Pass items for a set, or prompt, path, and duration_seconds for a single sound.'],
+    [{}, 'Pass items for a set, or prompt, path, and duration_seconds for a single sound.'],
+    [{ prompt: 'a' }, 'Pass items for a set, or prompt, path, and duration_seconds for a single sound.'],
     [{ prompt: 'a', path: 'a.wav', folder: 'sfx' }, 'folder goes with items, not with prompt and path.'],
     [{ items: [] }, 'items must hold 1 to 3 sounds; it holds 0.\nNothing was made.'],
     [{ items: items('a.wav', 'b.wav', 'c.wav', 'd.wav') }, 'items must hold 1 to 3 sounds; it holds 4.\nNothing was made.'],
     [{ items: items('a.wav'), style: 'x'.repeat(1999) }, 'items[0].prompt must be at most 2000 characters with style; it has 2002.\nNothing was made.'],
-    [{ prompt: 'x'.repeat(2001), path: 'a.wav' }, 'prompt must be at most 2000 characters; it has 2001.'],
+    [{ prompt: 'a', path: 'a.wav' }, 'Pass duration_seconds, about how long the sound lasts, from 0.5 to 30 seconds.'],
+    [{ prompt: 'x'.repeat(2001), path: 'a.wav', duration_seconds: 1 }, 'prompt must be at most 2000 characters; it has 2001.'],
     [{ folder: '//server/share', items: items('a.wav') }, '//server/share is a network path; pass a path on this computer.\nNothing was made.'],
   ])('refuses %j before any request', async (args, message) => {
     const current = await composed({ maxItems: 3 })
@@ -467,6 +472,19 @@ describe('the checks before a set\'s first request', () => {
     expect(refused.isError).toBe(true)
     expect(refused.error?.info).toEqual(REFUSED)
     expect(text(refused)).toContain(message)
+    expect(current.api.requests).toEqual([])
+  })
+
+  it('refuses a set with an item that has no length, whatever length the call names, before any request', async () => {
+    const current = await composed()
+    const refused = await callTool(current, 'elevenlabs_sound_effect', {
+      items: [...items('a.wav'), { path: 'b.wav', prompt: 'b' }, { path: 'c.wav', prompt: 'c' }], duration_seconds: 1,
+    })
+    expect(refused.isError).toBe(true)
+    expect(refused.error?.info?.code).toBe('INVALID_ARGS')
+    expect(text(refused)).toContain('items[1].duration_seconds')
+    expect(text(refused)).toContain('items[2].duration_seconds')
+    expect(text(refused)).not.toContain('items[0]')
     expect(current.api.requests).toEqual([])
   })
 
@@ -497,7 +515,7 @@ describe('the checks before a set\'s first request', () => {
     current.api.hold = body => body.prompt === 'a' ? held : Promise.resolve()
     const set = callTool(current, 'elevenlabs_sound_effect', { items: items('a.wav', 'b.wav', 'c.wav') })
     await vi.waitFor(() => { expect(current.api.inFlight).toBe(1) })
-    const single = await callTool(current, 'elevenlabs_sound_effect', { prompt: 'c', path: 'C.wav' })
+    const single = await callTool(current, 'elevenlabs_sound_effect', { prompt: 'c', path: 'C.wav', duration_seconds: 1 })
     expect(text(single)).toContain('Another call is making C.wav now; wait for it, or choose another path.')
     expect(single.error?.info).toEqual(REFUSED)
     const other = await callTool(current, 'elevenlabs_sound_effect', { items: items('d.wav', 'B.wav') })
@@ -667,10 +685,10 @@ describe('what a set does when sounds are not made', () => {
 describe('a single sound effect', () => {
   it('reports its figures, and suggests a set when single sounds come one after another', async () => {
     const current = await composed()
-    const first = await callTool(current, 'elevenlabs_sound_effect', { prompt: 'coin pickup', path: 'coin.wav', style: '8-bit' })
+    const first = await callTool(current, 'elevenlabs_sound_effect', { prompt: 'coin pickup', path: 'coin.wav', style: '8-bit', duration_seconds: 1 })
     expect(text(first)).toBe('Saved a 0.14 s sound effect (SFX v3) to coin.wav (27 KB): -20.0 LUFS, peak -7.6 dBFS, hit at 0.00 s; gain +4.4 dB, 0.10 s cut at the start.')
     expect(soundRequests(current).map(request => request.body.prompt)).toEqual(['8-bit, coin pickup'])
-    const second = await callTool(current, 'elevenlabs_sound_effect', { prompt: 'jump', path: 'jump.wav' })
+    const second = await callTool(current, 'elevenlabs_sound_effect', { prompt: 'jump', path: 'jump.wav', duration_seconds: 1 })
     expect(text(second).split('\n')).toEqual([
       'Saved a 0.14 s sound effect (SFX v3) to jump.wav (27 KB): -20.0 LUFS, peak -7.6 dBFS, hit at 0.00 s; gain +4.4 dB, 0.10 s cut at the start.',
       'To make several sounds, pass them as items in one call: 4 are made at a time.',
@@ -692,28 +710,28 @@ describe('a single sound effect', () => {
     expect(setText(await set)).toContain('Made 2 sound effects (Stable Audio 3 Medium and SFX v3, .wav, 48 kHz stereo)')
     // A model that this version does not know yet goes by its id.
     current.api.model = 'sfx_v4'
-    expect(text(await callTool(current, 'elevenlabs_sound_effect', { prompt: 'jump', path: 'jump.wav' }))).toContain('(sfx_v4)')
+    expect(text(await callTool(current, 'elevenlabs_sound_effect', { prompt: 'jump', path: 'jump.wav', duration_seconds: 1 }))).toContain('(sfx_v4)')
   })
 
   it('names the hits of a sound, and says when it was saved as it came or is silent', async () => {
     const current = await composed()
     current.api.sound = body => body.prompt === 'silence' ? take({ bursts: [] }) : take({ bursts: [0.1, 0.3, 0.5], seconds: 0.8 })
-    const three = await callTool(current, 'elevenlabs_sound_effect', { prompt: 'three knocks', path: 'knocks.wav' })
+    const three = await callTool(current, 'elevenlabs_sound_effect', { prompt: 'three knocks', path: 'knocks.wav', duration_seconds: 1 })
     expect(text(three)).toBe('Saved a 0.54 s sound effect (SFX v3) to knocks.wav (102 KB): -20.0 LUFS, peak -10.6 dBFS, hits at 0.00, 0.20, and 0.40 s; gain +1.5 dB, 0.10 s cut at the start.')
-    const mp3 = await callTool(current, 'elevenlabs_sound_effect', { prompt: 'boom', path: 'boom.mp3' })
+    const mp3 = await callTool(current, 'elevenlabs_sound_effect', { prompt: 'boom', path: 'boom.mp3', duration_seconds: 1 })
     expect(text(mp3).split('\n')[0]).toBe('Saved a 2.00 s sound effect (SFX v3) to boom.mp3 (1 KB), not measured (.mp3).')
-    const silent = await callTool(current, 'elevenlabs_sound_effect', { prompt: 'silence', path: 'silence.wav' })
+    const silent = await callTool(current, 'elevenlabs_sound_effect', { prompt: 'silence', path: 'silence.wav', duration_seconds: 1 })
     expect(text(silent).split('\n')[0]).toBe('Saved a 0.60 s sound effect (SFX v3) to silence.wav (113 KB): silent; make it again.')
   })
 
   it('fails when the service stays busy, and passes on a refusal', async () => {
     const current = await composed({ busyRetries: 1 })
     current.api.fail = () => ({ status: 429, message: 'Busy.', retryAfter: 0 })
-    const busy = await callTool(current, 'elevenlabs_sound_effect', { prompt: 'boom', path: 'boom.wav' })
+    const busy = await callTool(current, 'elevenlabs_sound_effect', { prompt: 'boom', path: 'boom.wav', duration_seconds: 1 })
     expect(busy.isError).toBe(true)
     expect(text(busy)).toContain('ElevenLabs stayed busy, so no sound was made. Try again in a minute.')
     current.api.fail = () => ({ status: 422, message: 'The prompt was refused.' })
-    const refused = await callTool(current, 'elevenlabs_sound_effect', { prompt: 'boom', path: 'boom.wav' })
+    const refused = await callTool(current, 'elevenlabs_sound_effect', { prompt: 'boom', path: 'boom.wav', duration_seconds: 1 })
     expect(text(refused)).toContain('ElevenLabs could not make this audio: The prompt was refused.')
     expect(await readFile(join(current.work, 'boom.wav')).catch(() => undefined)).toBeUndefined()
   })

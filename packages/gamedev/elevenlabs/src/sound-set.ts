@@ -1,10 +1,11 @@
 /**
  * The sound effects of `elevenlabs_sound_effect` before and after their requests: what one call asks for, checked
  * whole and with every file held before anything is paid, and how a sound that arrives is finished. A call names a
- * set, `items` with an optional `folder` and `style`, or one sound, `prompt` and `path`. Each .wav is cut to its sound
- * unless it loops or the call passes `trim: false`, set to a loudness by gain alone with its peaks kept at or under
- * -1 dBFS, saved as 16-bit PCM at the take's rate and channels, a loop with a sampler chunk that marks the whole sound
- * as its loop, and measured for its hits and, when it loops, its seam; an .mp3 is saved as it came.
+ * set, `items` with an optional `folder` and `style`, or one sound, `prompt` and `path`, and gives every sound its
+ * length. Each .wav is cut to its sound unless it loops or the call passes `trim: false`, set to a loudness by gain
+ * alone with its peaks kept at or under -1 dBFS, saved as 16-bit PCM at the take's rate and channels, a loop with a
+ * sampler chunk that marks the whole sound as its loop, and measured for its hits and, when it loops, its seam; an .mp3
+ * is saved as it came.
  * @module @deepseek-ai/dsh-elevenlabs/src/sound-set
  */
 import { stat } from 'node:fs/promises'
@@ -26,7 +27,7 @@ export const PEAK_CEILING_DBFS = -1
 /** Loudness range, in LUFS, that a call and the plugin's configuration may ask for. */
 export const LOUDNESS_RANGE = [-40, -10] as const
 
-/** Shortest and longest sound ElevenLabs makes, in seconds. */
+/** Shortest and longest sound the WASD Engine API makes, in seconds. */
 const DURATION_RANGE = [0.5, 30] as const
 
 const INTEGER = { type: 'integer', required: true } as const
@@ -110,7 +111,6 @@ export type FinishValue = NonNullable<SoundRow['finish']>
 
 /** The settings that a call gives every sound and an item may give itself. */
 interface SoundSettings {
-  readonly duration_seconds?: number | undefined
   readonly loop?: boolean | undefined
   readonly prompt_influence?: number | undefined
   readonly loudness?: number | undefined
@@ -120,6 +120,7 @@ interface SoundSettings {
 export interface SoundItemArgs extends SoundSettings {
   readonly path: string
   readonly prompt: string
+  readonly duration_seconds: number
 }
 
 /** The arguments of `elevenlabs_sound_effect`, as the schema types them. */
@@ -129,6 +130,8 @@ export interface SoundEffectArgs extends SoundSettings {
   readonly style?: string | undefined
   readonly prompt?: string | undefined
   readonly path?: string | undefined
+  /** The length of a single sound; each item of a set has its own. */
+  readonly duration_seconds?: number | undefined
   readonly trim?: boolean | undefined
   readonly replace?: boolean | undefined
 }
@@ -145,7 +148,7 @@ export interface PlannedSound {
   /** The prompt sent: the call's style, then the sound's own words. */
   readonly prompt: string
   readonly loop: boolean
-  readonly durationSeconds?: number | undefined
+  readonly durationSeconds: number
   readonly promptInfluence?: number | undefined
   /** Loudness in LUFS that a .wav is set to. */
   readonly loudness: number
@@ -207,10 +210,10 @@ function rangeProblem(value: number | undefined, name: string, range: readonly [
 /**
  * The problems of a call's or an item's numeric settings.
  * @param about - how the refusal names the item, such as `items[3].`; empty for the call's own settings.
- * @param settings - the settings.
+ * @param settings - the settings, and the length when it names one.
  * @returns the problems, each a sentence.
  */
-function settingProblems(about: string, settings: SoundSettings): string[] {
+function settingProblems(about: string, settings: SoundSettings & { readonly duration_seconds?: number | undefined }): string[] {
   return [
     rangeProblem(settings.duration_seconds, `${about}duration_seconds`, DURATION_RANGE),
     rangeProblem(settings.prompt_influence, `${about}prompt_influence`, [0, 1]),
@@ -275,7 +278,7 @@ function plannedSound(item: SoundItemArgs, path: string, prompt: string, args: S
     format: soundFormatOf(item.path) ?? 'wav',
     prompt,
     loop: item.loop ?? args.loop ?? false,
-    durationSeconds: item.duration_seconds ?? args.duration_seconds,
+    durationSeconds: item.duration_seconds,
     promptInfluence: item.prompt_influence ?? args.prompt_influence,
     loudness: item.loudness ?? args.loudness ?? options.defaultLoudness,
   }
@@ -295,10 +298,13 @@ export async function planSounds(args: SoundEffectArgs, options: PlanOptions): P
   const style = args.style?.trim() ?? ''
   if (items === undefined || args.prompt !== undefined || args.path !== undefined) {
     if (items !== undefined || args.prompt === undefined || args.path === undefined) {
-      throw new SoundRefusal(['Pass items for a set, or prompt and path for a single sound.'], false)
+      throw new SoundRefusal(['Pass items for a set, or prompt, path, and duration_seconds for a single sound.'], false)
     }
     if (args.folder !== undefined) throw new SoundRefusal(['folder goes with items, not with prompt and path.'], false)
-    const item: SoundItemArgs = { ...args, path: args.path, prompt: args.prompt }
+    if (args.duration_seconds === undefined) {
+      throw new SoundRefusal([`Pass duration_seconds, about how long the sound lasts, from ${DURATION_RANGE[0]} to ${DURATION_RANGE[1]} seconds.`], false)
+    }
+    const item: SoundItemArgs = { ...args, path: args.path, prompt: args.prompt, duration_seconds: args.duration_seconds }
     const prompt = styledPrompt(style, item.prompt.trim())
     const [problem] = soundProblems('', item, prompt, style !== '')
     if (problem !== undefined) throw new SoundRefusal([problem], false)
@@ -438,7 +444,7 @@ export function soundBody(sound: PlannedSound): Readonly<Record<string, unknown>
   return {
     prompt: sound.prompt,
     loop: sound.loop,
-    ...sound.durationSeconds === undefined ? {} : { duration_seconds: sound.durationSeconds },
+    duration_seconds: sound.durationSeconds,
     ...sound.promptInfluence === undefined ? {} : { prompt_influence: sound.promptInfluence },
     format: sound.format,
   }

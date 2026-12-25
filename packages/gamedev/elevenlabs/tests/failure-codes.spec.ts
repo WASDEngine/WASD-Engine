@@ -30,7 +30,7 @@ const ARGUMENT = { name: 'ElevenLabsError', code: 'ELEVENLABS_ARGUMENT' }
 const SPEECH = { text: 'Hi.', voice_id: 'JBFqnCBsd6RMkjVDRZzb', path: 'line.mp3' }
 
 /** Two sound effects whose paths are relative to the working directory. */
-const PAIR = [{ path: 'a.wav', prompt: 'a' }, { path: 'b.wav', prompt: 'b' }]
+const PAIR = [{ path: 'a.wav', prompt: 'a', duration_seconds: 1 }, { path: 'b.wav', prompt: 'b', duration_seconds: 1 }]
 
 describe('a refusal before any request', () => {
   it('records ELEVENLABS_ARGUMENT for an argument, or a file the call names, that the tools refuse', async () => {
@@ -45,7 +45,7 @@ describe('a refusal before any request', () => {
       ['elevenlabs_speech', { ...SPEECH, path: 'taken.mp3' }],
       ['elevenlabs_speech', { ...SPEECH, path: '//server/share/line.mp3' }],
       ['elevenlabs_music', { prompt: ' ', path: 'song.mp3' }],
-      ['elevenlabs_sound_effect', { prompt: 'rain', path: '//server/share/rain.wav' }],
+      ['elevenlabs_sound_effect', { prompt: 'rain', path: '//server/share/rain.wav', duration_seconds: 1 }],
       ['elevenlabs_clone_voice', { name: ' ', samples: ['rhea.wav'] }],
       ['elevenlabs_clone_voice', { name: 'Rhea', samples: ['missing.wav'] }],
       ['elevenlabs_delete_voice', { voice_id: '../voice' }],
@@ -117,7 +117,7 @@ describe('a sound effect call that made nothing', () => {
   it('records ELEVENLABS_BUSY for a single sound that ElevenLabs stayed busy for', async () => {
     const current = await composed({ busyRetries: 1 })
     current.api.fail = () => ({ status: 429, message: 'Busy.', retryAfter: 0 })
-    const busy = await callTool(current, 'elevenlabs_sound_effect', { prompt: 'boom', path: 'boom.wav' })
+    const busy = await callTool(current, 'elevenlabs_sound_effect', { prompt: 'boom', path: 'boom.wav', duration_seconds: 1 })
     expect(busy.error?.info).toEqual({ name: 'ElevenLabsError', code: 'ELEVENLABS_BUSY' })
     expect(text(busy)).toContain('ElevenLabs stayed busy, so no sound was made. Try again in a minute.')
   })
@@ -129,7 +129,7 @@ describe('a sound effect call that made nothing', () => {
     expect(declined.error?.info).toEqual({ name: 'ElevenLabsError', code: 'ELEVENLABS_DECLINED' })
     expect(text(declined)).toContain('No sound effect was made: ElevenLabs could not make this audio: The prompt was refused.')
     current.api.fail = () => ({ status: 402, message: 'Usage limit reached.' })
-    const limited = await callTool(current, 'elevenlabs_sound_effect', { items: [...PAIR, { path: 'c.wav', prompt: 'c' }] })
+    const limited = await callTool(current, 'elevenlabs_sound_effect', { items: [...PAIR, { path: 'c.wav', prompt: 'c', duration_seconds: 1 }] })
     expect(limited.error?.info).toEqual({ name: 'ElevenLabsError', code: 'ELEVENLABS_USAGE_LIMIT' })
     current.api.fail = body => body.prompt === 'a' ? { status: 422, message: 'The prompt was refused.' } : { status: 500, message: 'Down.' }
     const mixed = await callTool(current, 'elevenlabs_sound_effect', { items: PAIR })

@@ -116,6 +116,7 @@ const ACE_MUSIC_MODEL = 'ace-music-v1-flash'
 const MUSIC_MODEL_NAME: ReadonlyMap<string, string> = new Map([
   ['music_v2_5', MODEL_NAME.music],
   [ACE_MUSIC_MODEL, 'ACE Music v1 Flash'],
+  ['stable-audio-3-medium', 'Stable Audio 3 Medium'],
 ])
 
 /** The credit that the description and each result of ACE Music's give, with ACE Music's address in full. */
@@ -228,7 +229,7 @@ const MUSIC_SCHEMA = {
   properties: {
     ...FILE_PROPERTIES,
     instrumental: BOOLEAN,
-    model: { type: 'string', required: true, description: 'Id of the model that composed the music, such as "music_v2_5" or "ace-music-v1-flash".' },
+    model: { type: 'string', required: true, description: 'Id of the model that composed the music, such as "ace-music-v1-flash", "stable-audio-3-medium", or "music_v2_5".' },
   },
 } as const
 
@@ -509,11 +510,11 @@ export function elevenLabsToolDefinitions(host: ElevenLabsToolHost, surface: Ele
     },
   }), soundEffectDefinition(host, surface, making), defineTool({
     name: 'elevenlabs_music',
-    description: `Compose music from a description and save it as an .mp3 file: genre, mood, instruments, tempo, and structure, such as "tense orchestral boss battle, driving strings and brass, 150 BPM". Set duration_seconds, and instrumental for background music without vocals. WASD Engine's own servers compose an instrumental piece of 10 seconds or more with ACE Music v1 Flash (credit: ${ACE_MUSIC_CREDIT}) when one is free, and ElevenLabs Music v2.5 composes the rest. Do not name artists or songs; describe the sound itself.`,
+    description: `Compose music from a description and save it as an .mp3 file: genre, mood, instruments, tempo, and structure, such as "tense orchestral boss battle, driving strings and brass, 150 BPM". Set duration_seconds, and instrumental for background music without vocals. For a song with vocals, say so and what it is about, or give the words to sing. ACE Music v1 Flash (credit: ${ACE_MUSIC_CREDIT}) or Stable Audio 3 Medium composes the piece on WASD Engine's own servers, or ElevenLabs Music v2.5 when they cannot. Do not name artists or songs; describe the sound itself.`,
     parameters: {
       prompt: { type: 'string', required: true, description: `What the music is, at most ${MAX_PROMPT_CHARACTERS} characters.` },
       path: { type: 'string', required: true, description: `${pathDescription} Ends in .mp3.` },
-      duration_seconds: { type: 'number', description: 'Length from 3 to 300 seconds. Default: ElevenLabs chooses.' },
+      duration_seconds: { type: 'number', description: 'Length from 3 to 300 seconds. Default: the length that prompt gives, or one that suits the piece.' },
       instrumental: { type: 'boolean', description: 'Leave out vocals. Default: false.' },
       replace: replaceParameter,
     },
