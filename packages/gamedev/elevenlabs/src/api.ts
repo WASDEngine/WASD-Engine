@@ -1,12 +1,12 @@
 /**
- * The WASD Engine API's audio routes, which make audio with ElevenLabs, or music with ACE Music on WASD Engine's own
- * servers, and price it against the signed-in account: `POST /v1/audio/voices`, `/v1/audio/speech`,
- * `/v1/audio/sound-effects`, and `/v1/audio/music`, and the account's voice clones: `POST /v1/audio/voices/clone` and
- * `DELETE /v1/audio/voices/<voice id>`. Each call sends the account's token in `x-dsh-auth-token` and never follows
- * redirects, and an audio answer names the model that made it in `x-audio-model`. A failed call throws
- * {@link AudioRequestError} with a message that says what the agent or the user can do and a code that says what failed,
- * and {@link classifyFailure} tells the set runner what such a failure means for one sound of a set and for the set.
- * {@link waitingFetch} sends the requests.
+ * The WASD Engine API's audio routes, which make speech with ElevenLabs, and music and sound effects with ACE Music and
+ * Stable Audio on WASD Engine's own servers or, when those cannot, with ElevenLabs, and price it against the signed-in
+ * account: `POST /v1/audio/voices`, `/v1/audio/speech`, `/v1/audio/sound-effects`, and `/v1/audio/music`, and the
+ * account's voice clones: `POST /v1/audio/voices/clone` and `DELETE /v1/audio/voices/<voice id>`. Each call sends the
+ * account's token in `x-dsh-auth-token` and never follows redirects, and an audio answer names the model that made it in
+ * `x-audio-model`. A failed call throws {@link AudioRequestError} with a message that says what the agent or the user
+ * can do and a code that says what failed, and {@link classifyFailure} tells the set runner what such a failure means
+ * for one sound of a set and for the set. {@link waitingFetch} sends the requests.
  * @module @deepseek-ai/dsh-elevenlabs/src/api
  */
 import type { Dispatcher } from 'undici'
