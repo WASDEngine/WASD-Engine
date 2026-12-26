@@ -48,9 +48,12 @@ describe('the configuration', () => {
     const config = Config({ dataRoot: '/data' })
     const source = await pluginSourceDigits(join(import.meta.dirname, '../plugin'))
     expect(config.engineRoot).toBe('')
-    expect(config.ownBuildManifestUrl).toBe(
-      `https://github.com/WASDEngine/WASD-Engine/releases/download/unreal-${config.ownBuildVersion}/manifest-${source}.json`,
-    )
+    const [folder = '', ...ids] = config.ownBuildManifestUrl.split(/-(?=[0-9a-f]{16}[-.])/u)
+    // The add-ons came after the build, whose release takes no more files.
+    expect(folder).toBe(`https://github.com/WASDEngine/WASD-Engine/releases/download/unreal-${config.ownBuildVersion}-add-ons.1/manifest`)
+    // The source of the plugin, then the add-ons: a Mac's for browser and Windows games, and a PC's for browser games.
+    const id: unknown = expect.stringMatching(/^[0-9a-f]{16}$/u)
+    expect(ids).toEqual([source, id, id, expect.stringMatching(/^[0-9a-f]{16}\.json$/u)])
     expect(config.ownBuildManifestSha256).toMatch(/^[0-9a-f]{64}$/u)
   })
 

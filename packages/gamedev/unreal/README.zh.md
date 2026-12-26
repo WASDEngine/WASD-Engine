@@ -44,8 +44,8 @@ fork 的 patch 文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasde
 | `engineVersion` | `5.9` | 使用的 Unreal Engine 版本，形如 `主版本.次版本` |
 | `engineRoot` | 空 | 填入包含 `Engine` 的绝对路径时，只使用指定的外部引擎。留空时优先使用 WASD Engine 管理的构建版本。若当前平台没有已安装或已发布的此类版本，插件会查找 Epic 启动器的安装记录和默认目录 |
 | `ownBuildVersion` | `5.9.0-wasd.2` | [WASD Engine 自己的构建版本](#own-build)的版本 |
-| `ownBuildManifestUrl` | [发布清单](https://github.com/WASDEngine/WASD-Engine/releases/download/unreal-5.9.0-wasd.2/manifest-0fedcf60765eab9e.json) | 该构建版本清单的 URL，[`BUILD.md`](../../../wasdengine/unreal/BUILD.md#manifest-and-archives) 介绍了它：`https` URL，或这台电脑的 `http` URL；为空时不下载新版本，但仍可使用已安装的版本 |
-| `ownBuildManifestSha256` | `3217dd5dd3eb70206f9f75fd33fd841d2a1dc11407b19af34968eccf35e4951b` | 该清单的 SHA-256，小写十六进制；为空时不检查清单 |
+| `ownBuildManifestUrl` | [发布清单](https://github.com/WASDEngine/WASD-Engine/releases/download/unreal-5.9.0-wasd.2-add-ons.1/manifest-0fedcf60765eab9e-3a5bfa2ce27fe2ba-077d4cc91edab863-2bbbf8e6f5f06f35.json) | 该构建版本清单的 URL，[`BUILD.md`](../../../wasdengine/unreal/BUILD.md#manifest-and-archives) 介绍了它：`https` URL，或这台电脑的 `http` URL；为空时不下载新版本，但仍可使用已安装的版本 |
+| `ownBuildManifestSha256` | `35a392d46922404a7a020c964365f381f43f83233bc0f2e22996a56c94ba0c36` | 该清单的 SHA-256，小写十六进制；为空时不检查清单 |
 | `engineArgs` | `[]` | 每个启动的游戏和编辑器附加的命令行选项。没有任何检查，因此不要写入会打开窗口的选项，即 [`unreal_run` 所拒绝的](#the-game)那些 |
 | `width`、`height` | `1280`、`720` | 启动时没有指定大小时，游戏画面的像素大小；启动时每边可指定 1 到 16384，总像素数最多为 7680x4320 的像素数 |
 | `maxFps` | `60` | 游戏每秒的最高帧数；项目自己更低的限制保持不变，游戏运行时才设置的限制也是如此 |
@@ -106,7 +106,7 @@ Windows 路径也要用单引号括起来，例如 `'C:\Program Files\Epic Games
 
 [自有构建版本](../../../wasdengine/unreal/BUILD.md)包含 Unreal Engine 5.9.0，制作蓝图游戏时无需 Epic Games Launcher、Xcode 或 Visual Studio。用户在引导或“设置 › 通用”中阅读 Epic 的许可条款并按下**接受并安装**。只有按下这个按钮才会授权本次运行的应用下载引擎。提示会说明导出的游戏含有 Unreal Engine 技术，须遵守 Epic 许可条款及其分成要求。`<dataRoot>/agreement.json` 中的记录允许应用重启后复用已安装的构建版本，也允许单独更新插件。许可条款或导出提示更新、需要重新下载引擎或无法读取记录时，用户需要再次确认。
 
-配置发布版本后，同一后台安装任务将构建版本、已编译的插件、Creator Core Data 和清单列出的[附加组件](#exports)下载到 `<dataRoot>/engine/`。`ownBuildManifestUrl` 指定的清单提供下载和解压后的大小。安装程序额外预留 2 GB，校验归档，并使用 `creatorDataSha256` 核对解压出的 Creator 文件，然后再将构建版本移到目标位置。仅更新插件时会复用现有引擎和 Core Data，包括其他 Host 同时安装的构建版本。从源码运行时，插件会先检查 Windows 上的 `runtime/win32-x64/` 或 Mac 上的 `runtime/darwin-arm64/`，再考虑下载。
+配置发布版本后，同一后台安装任务将构建版本、已编译的插件、Creator Core Data 和构建版本的[附加组件](#exports)下载到 `<dataRoot>/engine/`。`ownBuildManifestUrl` 指定的清单提供下载和解压后的大小。安装程序额外预留 2 GB，校验归档，并使用 `creatorDataSha256` 核对解压出的 Creator 文件，然后再将构建版本移到目标位置。仅更新插件时会复用现有引擎和 Core Data，包括其他 Host 同时安装的构建版本。从源码运行时，插件会先检查 Windows 上的 `runtime/win32-x64/` 或 Mac 上的 `runtime/darwin-arm64/`，再考虑下载。
 
 | 状态 | 含义 | [引擎的卡片](../game-engines/README.zh.md#what-a-state-shows) |
 |---|---|---|
@@ -188,10 +188,10 @@ Windows 会锁定正在运行的程序的库，因此构建项目的 C++ 代码�
 
 | 引擎 | 在 Mac 上 | 在 Windows 上 |
 |---|---|---|
-| WASD Engine 自己的构建版本 | macOS；Windows 与浏览器需要它的附加组件 | Windows；浏览器需要它的附加组件 |
+| WASD Engine 自己的构建版本 | macOS、Windows 与浏览器 | Windows 与浏览器 |
 | 来自 Epic Games 的 Unreal Engine | macOS；浏览器需要 Epic 的浏览器部分 | Windows；浏览器需要 Epic 的浏览器部分 |
 
-自有构建版本借助附加组件为其他系统导出，附加组件包含该系统的游戏程序、暂存其游戏的规则，以及编译其着色器的程序。构建版本的清单在 `targets` 下列出附加组件，插件把它们与构建版本一起安装。`ownBuildManifestUrl` 默认指向的清单没有列出附加组件，因此该构建版本只为自己的系统导出。如果已有的构建版本缺少清单列出的某个附加组件，插件会在 Host 的每次运行中为选择了 Unreal 的用户在后台尝试下载一次，其间构建版本仍可使用。导出会下载仍然缺少或来自另一个发布版本的附加组件，加入正在进行的下载，并说明出错的原因。[BUILD.md](../../../wasdengine/unreal/BUILD.md) 说明如何制作附加组件。这台电脑无法完成的导出在构建任何内容之前就失败，代码为 `GAME_EXPORT_UNAVAILABLE`，消息说明原因以及如何改变这种情况；发布会略过这样的平台。如果项目打开的某个插件只在附加组件的游戏程序中没有代码，也是如此。
+自有构建版本借助附加组件为其他系统导出，附加组件包含该系统的游戏程序、暂存其游戏的规则，以及编译其着色器的程序。构建版本的清单在 `targets` 下列出附加组件，插件把它们与构建版本一起安装。如果已有的构建版本缺少清单列出的某个附加组件，插件会在 Host 的每次运行中为选择了 Unreal 的用户在后台尝试下载一次，其间构建版本仍可使用。导出会下载仍然缺少或来自另一个发布版本的附加组件，加入正在进行的下载，并说明出错的原因。[BUILD.md](../../../wasdengine/unreal/BUILD.md) 说明如何制作附加组件。这台电脑无法完成的导出在构建任何内容之前就失败，代码为 `GAME_EXPORT_UNAVAILABLE`，消息说明原因以及如何改变这种情况；发布会略过这样的平台。如果项目打开的某个插件只在附加组件的游戏程序中没有代码，也是如此。
 
 来自 Epic Games 的引擎制作浏览器游戏需要两项下载。用户在 Epic Games Launcher 中添加 Epic 的浏览器部分：依次选择 **Develop**、**Tools**、**Launch** 旁边的“…”按钮、**Manage modules and plugins**、**Modules** 下的 `platform_Wasm`，再选择 **Modify**。用户还要按照 [Epic 的指南](https://dev.epicgames.com/documentation/unreal-engine/packaging-your-project-for-webassembly)安装 6.0.10 版的 Emscripten SDK，把环境变量 `WASM_EMSDK_ROOT` 设为它的文件夹（在 Mac 上写入 `~/.zprofile`），然后重新启动 WASD Engine。即使游戏没有需要编译的代码，Unreal 也会要求这个 SDK。自有构建版本的附加组件两者都不需要。
 
