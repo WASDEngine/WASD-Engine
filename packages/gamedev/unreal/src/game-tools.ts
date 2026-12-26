@@ -14,7 +14,6 @@ import { argumentError } from './errors.ts'
 import { gameFailure, playedGame, startGame, unrealGame, type GameRuns } from './game.ts'
 import type { ReadyUnreal } from './installation.ts'
 import { checkGameArgs, checkPictureSize } from './launch.ts'
-import { runEngineName } from './own-build.ts'
 import { attachShots, imageBlocks, takeShot, type AttachedImage, type PictureSurface } from './pictures.ts'
 import {
   checkSteps, describeWait, passTime, pictureSize, playSteps, STEP_RESULT_SCHEMA, STEP_SCHEMA, WAITED_SCHEMA, type StepResult, type Waited,
@@ -290,7 +289,6 @@ export function gameTools(host: UnrealHost, surface: PictureSurface): ToolDefini
         return await onGame(host, exec, async (agent, session) => {
           const project = await host.project(agent, args.project, exec.signal)
           const keep = args.shot === true ? await surface.pictures(exec) : undefined
-          const ready = await host.require(exec.signal)
           const run = await startGame(host.runs, agent, {
             project: project.dir,
             ...map === undefined ? {} : { scene: map },
@@ -309,12 +307,12 @@ export function gameTools(host: UnrealHost, surface: PictureSurface): ToolDefini
             throw await gameFailure(run, error)
           }
           const view = run.view()
+          const version = run.godotVersion as string
           return {
             project: project.name,
             ...view.scene === undefined ? {} : { map: view.scene },
             ...pictureSize(run),
-            // Epic's license asks a fork of Unreal Engine to say so where it tells its version.
-            engine: runEngineName(ready.engine, run.godotVersion as string),
+            engine: run.engineLaunch?.formatVersion?.(version) ?? version,
             muted: view.muted,
             ...waited === undefined ? {} : { waited },
             ...image === undefined ? {} : { image },

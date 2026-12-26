@@ -5,7 +5,7 @@
  * does a Godot game, and the run limits count it.
  * @module @deepseek-ai/dsh-godot/src/engines
  */
-import { resolve } from 'node:path'
+import { relative, resolve, sep } from 'node:path'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { GameEngineId } from '@deepseek-ai/dsh-game-engines'
 import { untilAborted } from './abort.ts'
@@ -25,6 +25,12 @@ export interface GameEngineLaunch {
   readonly kind: OtherEngineKind
   /** The engine's name in messages, such as `Unreal`. */
   readonly title: string
+  /**
+   * Name the build that started this game without resolving the engine again.
+   * @param reported - version reported by the running game.
+   * @returns the version to display, including any required attribution.
+   */
+  formatVersion?(reported: string): string
   /** The tool that starts its game, which messages tell the agent to call. */
   readonly runTool: string
   /** What game code calls to quit, which the message of a game that quit by itself names. */
@@ -213,6 +219,18 @@ interface Follower {
   engines(): void
 }
 
+/** The nearest project and the provider that owns it, absent for Godot. */
+interface FoundProject {
+  readonly project: GameProject
+  readonly provider?: GameEngineProvider
+}
+
+function depth(root: string, dir: string): number {
+  const path = relative(root, dir)
+  if (path === '') return 0
+  return path.split(sep).length
+}
+
 /** The registered engines beside Godot, and which engine a folder or a Session belongs to. */
 export class GameEngines {
   private readonly providers = new Map<OtherEngineKind, GameEngineProvider>()
@@ -257,7 +275,7 @@ export class GameEngines {
   }
 
   /**
-   * Find the other engine whose project a request names. Godot's project comes first in a folder that holds both.
+   * Find the other engine whose project a request names. The nearest project wins, with Godot first on a tie.
    * @param workingDirectory - absolute folder that the requested one is relative to.
    * @param requested - project folder the request names.
    * @param signal - cancellation.
@@ -284,7 +302,7 @@ export class GameEngines {
   }
 
   /**
-   * Find the project that a request names, whichever engine made it. Godot's comes first in a folder that holds both.
+   * Find the project that a request names, whichever engine made it. The nearest project wins, with Godot first on a tie.
    * @param workingDirectory - absolute folder that the requested one is relative to.
    * @param requested - project folder the request names; undefined finds the nearest one in the working directory.
    * @param signal - cancellation.
@@ -305,21 +323,25 @@ export class GameEngines {
   /** The project that a request names, with its engine's plugin unless it is Godot's; the error of Godot's search when there is none. */
   private async look(
     workingDirectory: string, requested: string | undefined, signal: AbortSignal,
-  ): Promise<{ readonly project: GameProject; readonly provider?: GameEngineProvider } | GodotProjectError> {
-    let missing: GodotProjectError
+  ): Promise<FoundProject | GodotProjectError> {
+    let found: FoundProject | GodotProjectError
     try {
       const { dir, name } = await resolveGodotProject(workingDirectory, requested, signal)
-      return { project: { engine: 'godot', dir, ...name === undefined ? {} : { name } } }
+      found = { project: { engine: 'godot', dir, ...name === undefined ? {} : { name } } }
+      if (requested !== undefined || dir === workingDirectory) return found
     } catch (error) {
       if (!(error instanceof GodotProjectError)) throw error
-      missing = error
+      found = error
     }
     const path = requested === undefined ? workingDirectory : resolve(workingDirectory, requested)
     for (const provider of this.providers.values()) {
       const project = await provider.project(path, signal)
-      if (project !== undefined) return { project: { engine: provider.kind, ...project }, provider }
+      if (project === undefined) continue
+      if (found instanceof GodotProjectError || depth(path, project.dir) < depth(path, found.project.dir)) {
+        found = { project: { engine: provider.kind, ...project }, provider }
+      }
     }
-    return missing
+    return found
   }
 
   /** Whose project a folder holds: Godot's, that of another engine, or, as undefined, no known engine's. */

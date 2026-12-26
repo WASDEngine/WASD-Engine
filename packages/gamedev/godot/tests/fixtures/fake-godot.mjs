@@ -345,9 +345,10 @@ async function runGame(section) {
         if (waited > 0) await sleep(waited * 1000)
         state.frame += 1
         const events = timedOut ? Math.floor(message.events.length / 2) : message.events.length
+        const waiting = timedOut && message.events[events]?.wait > 0
         // The `checkpoint` section is what the scene returns after a replay.
         const checkpoint = message.replay === undefined || section.checkpoint === undefined ? {} : { checkpoint: section.checkpoint }
-        return reply(message.id, { events, frames: 1 + Math.round(waited * 60), seconds: waited, frame: state.frame, timedOut, cancelled: false, ...checkpoint })
+        return reply(message.id, { events, waiting, frames: 1 + Math.round(waited * 60), seconds: waited, frame: state.frame, timedOut, cancelled: false, ...checkpoint })
       }
       case 'wait': {
         // `timedOut` answers as a wait that its real-time limit ended halfway.

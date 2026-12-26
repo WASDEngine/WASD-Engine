@@ -85,8 +85,9 @@ extends SceneTree
 ## a newer `step`. An early end answers with the usual fields for the part that ran, plus `timedOut: true` after
 ## the timeout or `cancelled: true` otherwise; a request that runs to its end answers both as false. A step that
 ## times out or is cancelled pauses the game, and one that `resume` or a newer step ends leaves it running. An
-## input sequence that ends early answers `events` as the number of its events that ran; one that ends early or
-## fails releases the keys, buttons, and actions it pressed and did not release. `cancel` answers `cancelled`:
+## input sequence answers `events` as the number of completed events. When `waiting` is true the next event has
+## started and only its wait remains. An early end or failure releases the keys, buttons, and actions the sequence
+## pressed and did not release. `cancel` answers `cancelled`:
 ## whether a `wait`, `step`, `input`, `eval`, `performance`, or `audio` request with that id was pending.
 ##
 ## A `key` event names its key as Godot does, such as "Space", "Shift+A", or "Kp 1", case ignored, also with the "KEY_"
@@ -1225,6 +1226,7 @@ func _replay_tick() -> void:
 func _sequence_result(action: Dictionary, now: float, timed_out: bool, cancelled: bool) -> Dictionary:
 	return {
 		"events": action["index"],
+		"waiting": action["wait_until"] > 0.0,
 		"frames": action["frames"],
 		"seconds": now - float(action["started"]) if action["frames"] > 0 else 0.0,
 		"frame": _frame,

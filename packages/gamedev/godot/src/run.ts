@@ -323,7 +323,8 @@ const RecordStopReply = z.object({
 
 const InputReply = z.object({
   checkpoint: z.string().max(1024).optional(),
-  events: z.number().int(),
+  events: z.number().int().nonnegative(),
+  waiting: z.boolean().optional(),
   frames: z.number().int(),
   seconds: z.number(),
   frame: z.number().int(),
@@ -1034,11 +1035,19 @@ export class GodotRun {
   async input(
     events: readonly SequenceEvent[], signal: AbortSignal, replay?: { readonly seed: number; readonly ticks: readonly number[] },
   ): Promise<InputReply> {
-    this.mouse = pointerAfter(events) ?? this.mouse
     const needs = sequenceNeeds(events)
     const timeoutMs = this.limitMs(needs.seconds, replay === undefined ? needs.frames : (replay.ticks.at(-1) ?? 0) + 2)
     const schedule = replay === undefined ? {} : { replay: { seed: replay.seed, ticks: replay.ticks } }
-    return InputReply.parse((await this.send('input', { events, timeoutMs, ...schedule }, { signal, bounded: false })).result)
+    return await this.sendInput(events, { timeoutMs, ...schedule }, signal)
+  }
+
+  private async sendInput(events: readonly SequenceEvent[], options: object, signal: AbortSignal): Promise<InputReply> {
+    const response = await this.send('input', { events, ...options }, { signal, bounded: false })
+    const { waiting, ...reply } = InputReply.parse(response.result)
+    // A mouse event with a wait has moved the pointer before its wait counts as complete.
+    const delivered = reply.events + Number(waiting === true)
+    this.mouse = pointerAfter(events, delivered) ?? this.mouse
+    return reply
   }
 
   /**
@@ -1051,7 +1060,6 @@ export class GodotRun {
    */
   sendUserInput(events: readonly GodotInputEvent[]): void {
     this.requireConnection()
-    this.mouse = pointerAfter(events) ?? this.mouse
     enqueueUserEvents(this.userQueue, events)
     if (this.userQueue.length > MAX_INPUT_EVENTS) this.userQueue.splice(0, this.userQueue.length - MAX_INPUT_EVENTS)
     if (!this.userInputInFlight) this.flushUserInput()
@@ -1783,7 +1791,7 @@ export class GodotRun {
     this.userInputInFlight = true
     // Without `timeoutMs`, a batch that waits behind an agent's sequence still delivers its releases once that
     // sequence ends, which its own limit bounds.
-    this.send('input', { events }, { signal: this.lifetime.signal, bounded: false }).then(
+    this.sendInput(events, {}, this.lifetime.signal).then(
       () => {},
       (error: unknown) => {
         if (error instanceof GodotRequestError) this.deps.warn(`${this.engine.title} rejected user input: ${error.message}`)

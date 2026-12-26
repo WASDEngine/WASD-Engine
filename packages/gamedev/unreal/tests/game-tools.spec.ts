@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import sharp from 'sharp'
 import { describe, expect, it, vi } from 'vitest'
 import { INSTALL_HELP } from '../src/developer-tools.ts'
+import { UnrealInstallation } from '../src/installation.ts'
 import { callTool, text } from './composition.ts'
 import { going, until, writeFiles } from './scratch.ts'
 import { studio, type Studio } from './studio.ts'
@@ -41,6 +42,24 @@ describe('unreal_project', () => {
 })
 
 describe('unreal_run', () => {
+  it('can be stopped from the tray while waiting for the engine', async () => {
+    const made = await withProject()
+    const { godot } = made.ctx
+    let stopping: Promise<void> | undefined
+    const requireEngine = vi.spyOn(UnrealInstallation.prototype, 'require').mockImplementationOnce(async (signal) => {
+      stopping = godot.stopAgentPlaytests()
+      signal.throwIfAborted()
+      throw new Error('The start escaped the tray stop.')
+    })
+    try {
+      expect(await failure(made, 'unreal_run')).toContain('stopped')
+      expect(godot.session(made.agent).run).toBeUndefined()
+    } finally {
+      requireEngine.mockRestore()
+      await stopping
+    }
+  })
+
   it('starts the game as asked, and shows it', async () => {
     const made = await withProject({ game: { scene: '/Game/Maps/Two', logs: [{ level: 'warning', message: 'careful' }, { level: 'stdout', message: 'hello' }] } })
     const result = await made.call('unreal_run', {

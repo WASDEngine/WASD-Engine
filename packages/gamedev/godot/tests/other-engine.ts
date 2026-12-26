@@ -110,7 +110,8 @@ export class FakeEngine implements GameEngineProvider {
     return found ? { dir, name: 'Fake world' } : undefined
   }
 
-  async open(_agent: unknown, request: GodotRunRequest): Promise<GameEngineGame> {
+  async open(_agent: unknown, request: GodotRunRequest, signal: AbortSignal): Promise<GameEngineGame> {
+    signal.throwIfAborted()
     if (this.failure !== undefined) throw this.failure
     this.opened.push(request)
     const dir = resolve(this.workingDirectory, request.project ?? '.')

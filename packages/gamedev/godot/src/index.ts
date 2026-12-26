@@ -860,8 +860,8 @@ export default class GodotController extends TypertRemoteService {
   }
 
   /**
-   * Find the game project that a request names, whichever engine made it, for other plugins on the Host. In a folder that
-   * holds projects of two engines, Godot's comes first.
+   * Find the game project that a request names, whichever engine made it, for other plugins on the Host. When two
+   * engines' projects lie equally near, Godot's comes first.
    * @param workingDirectory - absolute folder that the requested one is relative to.
    * @param requested - project folder the request names; undefined finds the nearest one in the working directory.
    * @param signal - cancellation.
@@ -1504,9 +1504,14 @@ export default class GodotController extends TypertRemoteService {
   ): Promise<GodotRun> {
     const args = parseGameArgs(request.args ?? [])
     const session = this.sessions.session(agent)
-    const { project, scene, size, launch, stream, startTimeoutMs, stopGraceMs } = await provider.open(agent, request, caller)
-    using work = await this.projects.begin(project.dir, caller, startedBy, project.name)
+    const folder = await this.ctx.workingDirectory.ensure(agent, caller)
+    if (request.project !== undefined) refuseNetworkPath(folder, request.project, 'folder')
+    const path = resolve(folder, request.project ?? '.')
+    // Opening a project can wait for an engine installation. Track the start throughout that wait.
+    const pending = await provider.project(path, caller)
+    using work = await this.projects.begin(pending?.dir ?? path, caller, startedBy, pending?.name)
     const { signal } = work
+    const { project, scene, size, launch, stream, startTimeoutMs, stopGraceMs } = await provider.open(agent, request, signal)
     signal.throwIfAborted()
     return await this.launch(session, {
       startedBy,

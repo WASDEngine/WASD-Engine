@@ -430,6 +430,30 @@ posix('messages and requests', () => {
     expect(requests.find(request => request.type === 'step')).toMatchObject({ frames: 8, timeoutMs: 800 + 5000 })
   })
 
+  it('remembers only the mouse events that ran before a timeout, refusal or cancellation', async () => {
+    const { run } = await running({ game: { replies: { input: 'timedOut' } } })
+    const first = { kind: 'mouse_motion', x: 20, y: 30 } as const
+    const last = { kind: 'mouse_motion', x: 40, y: 50 } as const
+    expect(await run.input([last], signal)).toMatchObject({ events: 0, timedOut: true })
+    expect(run.pointer).toBeUndefined()
+    expect(await run.input([first, last], signal)).toMatchObject({ events: 1, timedOut: true })
+    expect(run.pointer).toEqual({ x: 20, y: 30 })
+    await expect(run.input([{ kind: 'key', key: 'BadKey', pressed: true }, last], signal)).rejects.toThrow('unknown key')
+    await expect(run.input([last], AbortSignal.abort(new Error('left')))).rejects.toThrow('left')
+    expect(run.pointer).toEqual({ x: 20, y: 30 })
+    expect(await run.input([{ ...last, wait: 10 }], signal)).toMatchObject({ events: 0, timedOut: true })
+    expect(run.pointer).toEqual({ x: 40, y: 50 })
+  })
+
+  it('keeps the Game tab pointer at the last accepted position when the game refuses a batch', async () => {
+    const { run, warnings } = await running({ game: {} })
+    run.sendUserInput([{ kind: 'mouse_motion', x: 8, y: 9 }])
+    await until(() => run.pointer?.x === 8)
+    run.sendUserInput([{ kind: 'key', key: 'BadKey', pressed: true }, { kind: 'mouse_motion', x: 12, y: 13 }])
+    await until(() => warnings.some(warning => warning.includes('unknown key BadKey')))
+    expect(run.pointer).toEqual({ x: 8, y: 9 })
+  })
+
   it('serves concurrent requests and screenshots answered before their image', async () => {
     const { run, project } = await running({ game: { logs: [] } })
     expect(run.godotVersion).toBe('4.7.2-stable (fake)')

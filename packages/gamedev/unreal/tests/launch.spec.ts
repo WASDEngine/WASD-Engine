@@ -62,6 +62,7 @@ describe('the commands that start Unreal', () => {
     expect(unrealEnv(source, 'cook')).toEqual({ ...UNREAL_ENV, DEVELOPER_DIR: '/build/Libraries' })
     const ownStart = (engine: typeof libraries): GameStart => ({ ...START, ready: { ...START.ready, engine } })
     expect(gameLaunch(ownStart(libraries), compiled)).toMatchObject({ env: { DEVELOPER_DIR: '/build/Libraries' } })
+    expect(gameLaunch(ownStart(libraries), compiled).formatVersion?.('Unreal Engine')).toContain('a fork of Unreal Engine')
     expect(gameLaunch(ownStart(libraries), compiled).argv(1, 't')).not.toContain('-sm5')
     expect(gameLaunch(ownStart(source), compiled).argv(1, 't')).toContain('-sm5')
     expect(editorArgs(ownStart(source))).toContain('-sm5')

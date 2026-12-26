@@ -10,6 +10,7 @@ import { argumentError, UNREAL_ERROR, UnrealError } from './errors.ts'
 import { isNodeErrno, readUnrealText } from './files.ts'
 import type { ReadyUnreal } from './installation.ts'
 import { failureLines, parseErrors } from './log.ts'
+import { runEngineName } from './own-build.ts'
 import type { UnrealPlatform } from './platform.ts'
 import { changedFiles, gameFiles, type FilesOnDisk, type UnrealProject } from './project.ts'
 
@@ -410,6 +411,7 @@ export function gameLaunch(start: GameStart, prepare: (signal: AbortSignal) => P
   return {
     kind: 'unreal',
     title: 'Unreal',
+    formatVersion: reported => runEngineName(start.ready.engine, reported),
     runTool: 'unreal_run',
     quitCall: 'the Quit Game node or UKismetSystemLibrary::QuitGame',
     env: unrealEnv(start.ready.engine, 'run'),

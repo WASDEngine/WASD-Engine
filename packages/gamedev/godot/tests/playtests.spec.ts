@@ -7,6 +7,7 @@ import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import { ProjectWork } from '../src/playtests.ts'
 import { readLibraries } from '../src/project-libraries.ts'
 import { callTool, compose, text } from './composition.ts'
+import { FakeEngine, writeEngineProject } from './other-engine.ts'
 
 vi.mock('../src/project-libraries.ts', async importOriginal => ({
   ...await importOriginal<typeof import('../src/project-libraries.ts')>(),
@@ -95,6 +96,45 @@ it('refuses an unregistered project and stops a pending tool start before it can
     expect(counts).toEqual([0, 1, 0])
     unwatch()
   } finally {
+    await composition.cleanup()
+  }
+})
+
+it.each(['tray', 'release'])('stops another engine during setup from the %s', async (stop) => {
+  const composition = await compose()
+  const { ctx, dir, godot, owner } = composition
+  const resume = Promise.withResolvers<undefined>()
+  try {
+    const work = join(dir.root, 'work')
+    const project = await writeEngineProject(join(work, 'world'))
+    const engine = new FakeEngine(dir.fakeGodot, work)
+    const entered = Promise.withResolvers<AbortSignal>()
+    const open = engine.open.bind(engine)
+    engine.open = async (agent, request, cancel) => {
+      entered.resolve(cancel)
+      await resume.promise
+      return await open(agent, request, cancel)
+    }
+    godot.registerEngine(engine)
+    const id = brandString<WorkspaceId>('world')
+    const entry = { path: await realpath(project) }
+    ctx.provide('workspaceRegistry', { get: () => entry, list: () => [entry] } as never)
+    const counts: number[] = []
+    const unwatch = godot.watchAgentPlaytests(count => counts.push(count))
+    const start = godot.startGame(owner.agent, 'unreal', { project: 'world' }, signal)
+    const cancel = await entered.promise
+    const stopped = stop === 'tray' ? godot.stopAgentPlaytests() : godot.releaseProject(id, signal)
+    expect(cancel.aborted).toBe(true)
+    expect(counts).toEqual([0, 1])
+    resume.resolve(undefined)
+    await expect(start).rejects.toThrow('stopped')
+    const result = await stopped
+    if (stop === 'release') expect(result).toEqual({ stopped: 1, libraries: [] })
+    expect(counts).toEqual([0, 1, 0])
+    expect(godot.session(owner.agent).run).toBeUndefined()
+    unwatch()
+  } finally {
+    resume.resolve(undefined)
     await composition.cleanup()
   }
 })

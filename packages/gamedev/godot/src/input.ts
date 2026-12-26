@@ -309,14 +309,17 @@ export function placePointer(events: readonly ToolInputEvent[], window: WindowSi
 /**
  * Where a sequence of events leaves the mouse.
  * @param events - events in window pixels.
- * @returns the position of the last mouse event, or undefined without one.
+ * @param delivered - how many events the game received before the sequence ended.
+ * @returns the position of the last delivered mouse event, or undefined without one.
  */
-export function pointerAfter(events: readonly GodotInputEvent[]): PointerPosition | undefined {
-  let pointer: PointerPosition | undefined
-  for (const event of events) {
-    if ('kind' in event && (event.kind === 'mouse_button' || event.kind === 'mouse_motion')) pointer = { x: event.x, y: event.y }
+export function pointerAfter(events: readonly GodotInputEvent[], delivered = events.length): PointerPosition | undefined {
+  for (let i = Math.min(delivered, events.length) - 1; i >= 0; i--) {
+    const event = events[i]
+    if (event !== undefined && 'kind' in event && (event.kind === 'mouse_button' || event.kind === 'mouse_motion')) {
+      return { x: event.x, y: event.y }
+    }
   }
-  return pointer
+  return undefined
 }
 
 /**

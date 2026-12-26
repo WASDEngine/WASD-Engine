@@ -3054,7 +3054,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'async gameProject(workingDirectory: string, requested: string | undefined, signal: AbortSignal): Promise<GameProject>',
-        description: 'Find the game project that a request names, whichever engine made it, for other plugins on the Host. In a folder that holds projects of two engines, Godot\'s comes first.',
+        description: 'Find the game project that a request names, whichever engine made it, for other plugins on the Host. When two engines\' projects lie equally near, Godot\'s comes first.',
         parameters: [{ name: 'workingDirectory', description: 'absolute folder that the requested one is relative to.' }, { name: 'requested', description: 'project folder the request names; undefined finds the nearest one in the working directory.' }, { name: 'signal', description: 'cancellation.' }],
         returns: 'the project\'s engine, folder, and name.',
         throws: ['{GodotProjectError} when there is none.'],
@@ -10795,7 +10795,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'GameEngineLaunch',
-    declaration: 'export interface GameEngineLaunch {\n    readonly kind: OtherEngineKind;\n    readonly title: string;\n    readonly runTool: string;\n    readonly quitCall: string;\n    readonly env: Readonly<Record<string, string | undefined>>;\n    prepare(signal: AbortSignal): Promise<readonly EngineOutputLine[]>;\n    argv(port: number, token: string): readonly string[];\n    parseOutput(text: string, stream: \'stdout\' | \'stderr\'): readonly EngineOutputLine[];\n    failureOutput(text: string, lines: number): string;\n    changedFiles(signal: AbortSignal): Promise<readonly string[]>;\n}',
+    declaration: 'export interface GameEngineLaunch {\n    readonly kind: OtherEngineKind;\n    readonly title: string;\n    formatVersion?(reported: string): string;\n    readonly runTool: string;\n    readonly quitCall: string;\n    readonly env: Readonly<Record<string, string | undefined>>;\n    prepare(signal: AbortSignal): Promise<readonly EngineOutputLine[]>;\n    argv(port: number, token: string): readonly string[];\n    parseOutput(text: string, stream: \'stdout\' | \'stderr\'): readonly EngineOutputLine[];\n    failureOutput(text: string, lines: number): string;\n    changedFiles(signal: AbortSignal): Promise<readonly string[]>;\n}',
   },
   {
     name: 'GameEngineNeed',

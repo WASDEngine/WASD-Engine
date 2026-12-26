@@ -174,7 +174,7 @@ The harness logger keeps at most 4,000 unsent entries, drops the oldest beyond t
 | `stream` | `fps` (0 stops; at most 60), `quality` (JPEG quality, 0.1 to 1), `maxWidth` (64 to 4,096), `lossless` (PNG frames while preparing a PNG frame keeps up with `fps`) | `fps`, `quality`, `maxWidth`, `lossless` | `requestTimeoutMs` |
 | `pace` | `maxFps` (0 restores the game's own `Engine.max_fps`; otherwise the cap, or the game's own when that is lower); optional `present`, whether the game presents its frames to its window | `maxFps`, the resulting `Engine.max_fps`; `presenting` | `requestTimeoutMs` |
 | `screenshot` | `format` (`png` or `jpeg`), `maxWidth`, `quality` | `format`, `width`, `height`, `windowWidth`, `windowHeight`, `frame`, `paused`, and a kind 3 image with the request id | `requestTimeoutMs` |
-| `input` | `events`, as [input events](#input-events) describes; optional `timeoutMs` | `events`, `frames`, `seconds` (real time), `frame`, `timedOut`, `cancelled` | None; an agent's sequence carries `timeoutMs` of its waits, one frame per wait and one to start at 10 frames per second, plus `requestTimeoutMs`, and Game tab input carries none |
+| `input` | `events`, as [input events](#input-events) describes; optional `timeoutMs` | `events` (completed count), `waiting` (Godot has started the next event and is finishing its `wait`), `frames`, `seconds` (real time), `frame`, `timedOut`, `cancelled` | None; an agent's sequence carries `timeoutMs` of its waits, one frame per wait and one to start at 10 frames per second, plus `requestTimeoutMs`, and Game tab input carries none |
 | `pause`, `resume` | None | `paused`, `frame` | `requestTimeoutMs` |
 | `step` | `frames` (1 to 100,000); optional `timeoutMs` | `frames`, `seconds`, `frame`, `paused`, `timedOut`, `cancelled` | None; it carries `timeoutMs` of its frames at 10 frames per second plus `requestTimeoutMs` |
 | `wait` | `frames` or `seconds`; optional `timeoutMs` | `frames`, `seconds`, `frame`, `paused`, `timedOut`, `cancelled` | None; it carries `timeoutMs` of its seconds, or of its frames at 10 frames per second, plus `requestTimeoutMs` |
@@ -1033,8 +1033,8 @@ async stopAgentPlaytests(): Promise<void>
 @Remote async installRuntime(kind: GodotRuntimeKind, signal: AbortSignal): Promise<GodotRuntimeView>
 
 /**
- * Find the game project that a request names, whichever engine made it, for other plugins on the Host. In a folder that
- * holds projects of two engines, Godot's comes first.
+ * Find the game project that a request names, whichever engine made it, for other plugins on the Host. When two
+ * engines' projects lie equally near, Godot's comes first.
  * @param workingDirectory - absolute folder that the requested one is relative to.
  * @param requested - project folder the request names; undefined finds the nearest one in the working directory.
  * @param signal - cancellation.

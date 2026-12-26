@@ -174,7 +174,7 @@ harness 日志记录器至多保留 4,000 条未发送条目，超出时丢弃�
 | `stream` | `fps`（0 表示停止；至多 60）、`quality`（JPEG 质量，0.1 到 1）、`maxWidth`（64 到 4,096）、`lossless`（准备 PNG 帧跟得上 `fps` 时发送 PNG 帧） | `fps`、`quality`、`maxWidth`、`lossless` | `requestTimeoutMs` |
 | `pace` | `maxFps`（0 恢复游戏自身的 `Engine.max_fps`；否则为上限，游戏自身的上限更低时取后者）；可选的 `present`，即游戏是否向其窗口呈现帧 | `maxFps`，即生效后的 `Engine.max_fps`；`presenting` | `requestTimeoutMs` |
 | `screenshot` | `format`（`png` 或 `jpeg`）、`maxWidth`、`quality` | `format`、`width`、`height`、`windowWidth`、`windowHeight`、`frame`、`paused`，以及一张带请求 id 的 kind 3 图像 | `requestTimeoutMs` |
-| `input` | `events`，见[输入事件](#input-events)；可选的 `timeoutMs` | `events`、`frames`、`seconds`（实际时间）、`frame`、`timedOut`、`cancelled` | 无；agent 的序列携带 `timeoutMs`，即其等待时间、按每秒 10 帧计的每个等待一帧与开始的一帧，再加上 `requestTimeoutMs`；Game 标签页的输入不携带 |
+| `input` | `events`，见[输入事件](#input-events)；可选的 `timeoutMs` | `events`（已完成的事件数）、`waiting`（Godot 已开始下一个事件，正在等待其 `wait` 结束）、`frames`、`seconds`（实际时间）、`frame`、`timedOut`、`cancelled` | 无；agent 的序列携带 `timeoutMs`，即其等待时间、按每秒 10 帧计的每个等待一帧与开始的一帧，再加上 `requestTimeoutMs`；Game 标签页的输入不携带 |
 | `pause`、`resume` | 无 | `paused`、`frame` | `requestTimeoutMs` |
 | `step` | `frames`（1 到 100,000）；可选的 `timeoutMs` | `frames`、`seconds`、`frame`、`paused`、`timedOut`、`cancelled` | 无；它携带 `timeoutMs`，即按每秒 10 帧计的帧数加上 `requestTimeoutMs` |
 | `wait` | `frames` 或 `seconds`；可选的 `timeoutMs` | `frames`、`seconds`、`frame`、`paused`、`timedOut`、`cancelled` | 无；它携带 `timeoutMs`，即其秒数（或按每秒 10 帧计的帧数）加上 `requestTimeoutMs` |
@@ -1033,8 +1033,8 @@ async stopAgentPlaytests(): Promise<void>
 @Remote async installRuntime(kind: GodotRuntimeKind, signal: AbortSignal): Promise<GodotRuntimeView>
 
 /**
- * Find the game project that a request names, whichever engine made it, for other plugins on the Host. In a folder that
- * holds projects of two engines, Godot's comes first.
+ * Find the game project that a request names, whichever engine made it, for other plugins on the Host. When two
+ * engines' projects lie equally near, Godot's comes first.
  * @param workingDirectory - absolute folder that the requested one is relative to.
  * @param requested - project folder the request names; undefined finds the nearest one in the working directory.
  * @param signal - cancellation.

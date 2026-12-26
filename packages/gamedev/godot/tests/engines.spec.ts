@@ -104,7 +104,7 @@ describe('registration', () => {
 })
 
 describe('the engine of a project', () => {
-  it('is the other engine only where no Godot project is', async () => {
+  it('prefers Godot when the same folder holds both projects', async () => {
     const { engines, unreal } = setup()
     engines.register(unreal)
     const world = await writeEngineProject(join(dir.root, 'world'))
@@ -114,6 +114,19 @@ describe('the engine of a project', () => {
     expect(await engines.engineOf(both, undefined, signal)).toBeUndefined()
     expect(await engines.engineOf(dir.root, 'both', signal)).toBeUndefined()
     expect(await engines.engineOf(await folder('empty'), undefined, signal)).toBeUndefined()
+  })
+
+  it('uses a nearer engine project before a Godot sample unless the request names the sample', async () => {
+    const { engines, unreal } = setup()
+    engines.register(unreal)
+    const world = await writeEngineProject(join(dir.root, 'world'))
+    const sample = await writeProject(join(world, 'Samples', 'example'))
+    expect(await engines.engineOf(world, undefined, signal)).toBe(unreal)
+    expect(await engines.project(world, undefined, signal)).toMatchObject({ engine: 'unreal', dir: world })
+    expect(await engines.project(world, 'Samples/example', signal)).toMatchObject({ engine: 'godot', dir: sample })
+    // The two nearest projects can be in different folders at the same depth.
+    unreal.project = async () => ({ dir: join(world, 'Games', 'another') })
+    expect(await engines.project(world, undefined, signal)).toMatchObject({ engine: 'godot', dir: sample })
   })
 
   it('is not looked for while no other engine is registered', async () => {
