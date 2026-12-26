@@ -703,6 +703,19 @@ describe.skipIf(runner === undefined || library === undefined || !existsSync(run
     expect(text(result)).toContain('Replay diverged')
   }, 60_000)
 
+  it('replays input at the same physics ticks while each frame covers several of them', async () => {
+    const event = { kind: 'action', action: 'ui_right', pressed: true }
+    const step = { events: [event, { ...event, pressed: false }], replay: { seed: 7, ticks: [0, 5], checkpoint: '12' } }
+    const limit = answer(await callTool(c, 'godot_eval', { code: 'var limit := Engine.max_fps\nEngine.max_fps = 10\nreturn limit' })).replace('int: ', '')
+    try {
+      const result = await callTool(c, 'godot_play', { restart: false, steps: [step, step] })
+      expect(text(result)).not.toContain('Replay diverged')
+      expect(text(result).match(/Checkpoint "12"/gu)).toHaveLength(2)
+    } finally {
+      await callTool(c, 'godot_eval', { code: `Engine.max_fps = ${limit}\nreturn Engine.max_fps` })
+    }
+  }, 60_000)
+
   it('pauses, steps exactly the requested frames, and resumes', async () => {
     expect(text(await callTool(c, 'godot_control', { action: 'pause' }))).toMatch(/paused/u)
     const before = await counted()
