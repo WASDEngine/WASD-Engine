@@ -15,11 +15,12 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { ToolDefinition, ToolRunContext } from '@deepseek-ai/dsh-tools'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import type { CheckReport, CheckRequest } from './check.ts'
+import type { SequenceEvent } from './input.ts'
 import type { GodotProject } from './project.ts'
 import type { GodotRun, ListedEntries } from './run.ts'
 import type { GodotScriptReport, GodotScriptRunsReport } from './script.ts'
 import type { GodotSessions } from './runs.ts'
-import type { GodotInputEvent, GodotRunRequest } from './types.ts'
+import type { GodotRunRequest } from './types.ts'
 import { sessionPictures, sessionScreenshots, type ScreenshotTaker } from './screenshot-capture.ts'
 import { runTools } from './run-tools.ts'
 import { playtestTools } from './playtest-tools.ts'
@@ -103,7 +104,7 @@ export interface GodotVideoRequest {
    */
   readonly path?: string
   /** Input events the game receives from the recording's start, in window pixels. */
-  readonly events?: readonly GodotInputEvent[]
+  readonly events?: readonly SequenceEvent[]
   /**
    * GDScript statements, as `godot_eval` code takes them, that the game starts running when the recording starts, to
    * play the game while it records; the recording does not wait for them, and they keep running after it.

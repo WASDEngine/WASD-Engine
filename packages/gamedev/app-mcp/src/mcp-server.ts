@@ -20,7 +20,7 @@ import type { StdioServerHandle, StdioServerTransport } from '@modelcontextproto
 import { z } from 'zod'
 import { FAILURE_CODE_META_KEY } from './failure-code.ts'
 import { WorkerError } from './json-line-worker.ts'
-import { SESSION_SCOPE_CAPABILITY, sessionOf } from './session-scope.ts'
+import { SESSION_SCOPE_CAPABILITY, sessionFolderOf, sessionOf } from './session-scope.ts'
 import type { AfterLostState } from './supervisor.ts'
 import { WorkerReplyError } from './tools.ts'
 
@@ -145,11 +145,14 @@ export interface AppMcpServerOptions {
   readonly tools: readonly AppTool<z.ZodRawShape>[]
   /**
    * The tool that runs one call of a calling Session. When given, the server lists the Session scope capability, so the
-   * Host's MCP client names the calling Session in each tool call, and each call runs the tool that this function
-   * returns for that Session's id, or for `undefined` when the call names no Session, and the name of the called tool;
-   * `tools` then sets what the server lists, and runs a call for which this function returns none.
+   * Host's MCP client names the calling Session and its working directory in each tool call, and each call runs the tool
+   * that this function returns for that Session's id, the name of the called tool, and that folder, each of the first
+   * and the last `undefined` when the call names none; `tools` then sets what the server lists, and runs a call for
+   * which this function returns none.
    */
-  readonly scopedTool?: ((session: string | undefined, name: string) => AppTool<z.ZodRawShape> | undefined) | undefined
+  readonly scopedTool?: (
+    (session: string | undefined, name: string, folder: string | undefined) => AppTool<z.ZodRawShape> | undefined
+  ) | undefined
   /** Runs once at shutdown, before the process exits, to stop the worker; awaited at most 10 s. */
   readonly onClose?: (() => Promise<void>) | undefined
   /** Process resources to serve on; omission binds the current process. */
@@ -228,7 +231,8 @@ function createServer(Server: typeof McpServer, options: AppMcpServerOptions): M
       description: tool.description,
       inputSchema: z.object(tool.input),
     }, (args, context) => {
-      const scoped = scopedTool === undefined ? tool : scopedTool(sessionOf(context.mcpReq._meta), tool.name) ?? tool
+      const meta = context.mcpReq._meta
+      const scoped = scopedTool === undefined ? tool : scopedTool(sessionOf(meta), tool.name, sessionFolderOf(meta)) ?? tool
       return respond(scoped, args, context.mcpReq.signal)
     })
   }

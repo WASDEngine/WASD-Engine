@@ -15,3 +15,6 @@ export const FAILURE_CODE_META_KEY = 'io.github.wasdengine/failure'
 
 /** Code of a failure that the agent's own script or code raised, such as an exception in `execute_python`'s code. */
 export const SCRIPT_ERROR = 'SCRIPT_ERROR'
+
+/** Code of a call that a tool refused for its arguments, as the Host's tool registry names it. */
+export const INVALID_ARGS = 'INVALID_ARGS'

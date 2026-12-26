@@ -58,6 +58,9 @@
     },
     {
       "path": "../../util/output-retention"
+    },
+    {
+      "path": "../../session/working-directory"
     }
   ]
 }

@@ -3,9 +3,9 @@
  * local date, shared by the entries of one day and never rewriting what the file holds; the entries' videos move and
  * their images are copied into `devlog/videos/` and `devlog/images/` under the date and title, linked from the entry by
  * their paths in the folder, and a video whose old name cannot be removed counts as copied; Godot skips the folder and
- * git merges `DEVLOG.md` by union; what the devlog does not take
- * is refused before anything is written, and an entry whose writing fails puts its files back, but never over a file
- * that took a video's old path; parallel entries are written one at a time.
+ * git merges `DEVLOG.md` by union; an entry past the limits is added, with what went past them in its result; what the
+ * devlog does not take is refused before anything is written, and an entry whose writing fails puts its files back, but
+ * never over a file that took a video's old path; parallel entries are written one at a time.
  */
 import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -13,9 +13,10 @@ import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import {
-  appendedText, checkedDetails, checkedTitle, Devlog, DEVLOG_ERROR, DEVLOG_GITATTRIBUTES, DEVLOG_HEADER, entryText, lastDay, localDate,
-  titleSlug, type DevlogEntryRequest,
+  appendedText, checkedDetails, checkedTitle, Devlog, DEVLOG_ERROR, DEVLOG_GITATTRIBUTES, DEVLOG_HEADER, entryText, headingOf, lastDay,
+  localDate, titleSlug, type DevlogEntryRequest,
 } from '../src/devlog.ts'
+import { addedText } from '../src/tools.ts'
 
 /** What a spec does before each append to DEVLOG.md and before each removal of a path, such as failing it; nothing by default. */
 const before = vi.hoisted(() => ({
@@ -157,7 +158,7 @@ describe('Devlog.add', () => {
   })
 
   it('refuses media it cannot keep before writing anything', async () => {
-    const devlog = new Devlog({ ...LIMITS, maxMedia: 2 })
+    const devlog = new Devlog(LIMITS)
     const outside = join(root, 'elsewhere.mp4')
     await writeFile(outside, 'outside')
     await file('notes.txt')
@@ -173,7 +174,6 @@ describe('Devlog.add', () => {
       [['missing.mp4'], DEVLOG_ERROR.media, 'missing.mp4 does not exist; pass the path that the tool which saved the file returned.'],
       [['clips.mp4'], DEVLOG_ERROR.media, 'clips.mp4 is not a file.'],
       [['notes.txt'], DEVLOG_ERROR.media, 'notes.txt is neither a video (.mp4, .webm, .mov) nor an image (.png, .jpg, .jpeg, .webp, .gif).'],
-      [['recordings/clip.mp4', 'notes.txt', 'missing.mp4'], DEVLOG_ERROR.argument, 'Pass at most 2 media files: the videos and images that show the change best.'],
     ]
     for (const [media, code, message] of cases) {
       const result = await failure(devlog.add(project, entry('Double jump', media), signal))
@@ -185,6 +185,29 @@ describe('Devlog.add', () => {
     expect(mixed.code).toBe(DEVLOG_ERROR.media)
     expect(await exists('recordings/clip.mp4')).toBe(true)
     expect(await exists('devlog')).toBe(false)
+  })
+
+  it('adds an entry that goes past the limits: a long title whole in its details, the first files, and the details as they are', async () => {
+    vi.setSystemTime(new Date(2026, 10, 30, 12))
+    const devlog = new Devlog({ maxMedia: 2, maxDetailsChars: 60 })
+    for (const name of ['a.mp4', 'b.png', 'c.mp4']) await file(`recordings/${name}`)
+    const title = 'Double jump with coyote time, a jump buffer, landing dust, and a camera that follows the player through the air'
+    const added = await devlog.add(project, entry(title, ['recordings/a.mp4', 'recordings/b.png', 'recordings/c.mp4', 'missing.mp4']), signal)
+    const heading = 'Double jump with coyote time, a jump buffer, landing dust, and a camera that follows the player…'
+    expect(added).toMatchObject({
+      title: heading,
+      media: [{ from: 'recordings/a.mp4', action: 'moved' }, { from: 'recordings/b.png', action: 'copied' }],
+      leftOut: { files: ['recordings/c.mp4', 'missing.mp4'], most: 2 },
+      long: { characters: title.length + 2 + 'The player can jump again in mid-air.'.length, most: 60 },
+    })
+    expect(await devlogText()).toContain(`### ${heading}\n\n${title}\n\nThe player can jump again in mid-air.\n\nVideo: `)
+    expect(await exists('recordings/c.mp4')).toBe(true)
+    expect(addedText(added).split('\n').slice(3)).toEqual([
+      'An entry keeps at most 2 files; left where they are: recordings/c.mp4, missing.mp4.',
+      `The details have ${String(added.long?.characters)} characters; next time, keep them to 60.`,
+    ])
+    const short = await devlog.add(project, entry('Dash'), signal)
+    expect([short.leftOut, short.long, addedText(short).split('\n')]).toEqual([undefined, undefined, [expect.stringContaining('Added "Dash"')]])
   })
 
   it('refuses details that leave a code block open before writing anything, and adds entries after a code block that a person left open', async () => {
@@ -335,37 +358,48 @@ describe('the devlog\'s text', () => {
       + 'Image: [images/no break <2>.png](images/no%C2%A0break%20%3C2%3E.png)\n')
   })
 
-  it('takes one heading line as the title and refuses an empty or overlong one', () => {
+  it('takes one line as the title and refuses an empty one', () => {
     expect(checkedTitle('  ## Double\njump\t ')).toBe('Double jump')
     expect(() => checkedTitle(' # ')).toThrow('title must name the change in a few words, such as "Double jump and coyote time".')
-    expect(checkedTitle('x'.repeat(100))).toHaveLength(100)
-    expect(() => checkedTitle('x'.repeat(101))).toThrow('title must be at most 100 characters; name the change in a few words and put the rest in details.')
+    expect(checkedTitle('x'.repeat(101))).toHaveLength(101)
   })
 
-  it('refuses empty or overlong details and headings outside fenced code', () => {
-    expect(checkedDetails('\r\n Higher jumps.\r\n- 4.2 m\r\n', 100)).toBe('Higher jumps.\n- 4.2 m')
-    expect(() => checkedDetails(' \n ', 100)).toThrow('details must say what changed and why, in a few short lines.')
-    expect(() => checkedDetails('x'.repeat(101), 100)).toThrow('details must be at most 100 characters; keep the specifics worth telling and leave out the rest.')
+  it('heads an entry with its title, or with as many words of a longer one as fit in 100 characters', () => {
+    expect(headingOf('Double jump')).toBe('Double jump')
+    expect(headingOf('x'.repeat(100))).toBe('x'.repeat(100))
+    const words = headingOf(`${'jump '.repeat(19)}higher and further`)
+    expect(words).toBe(`${'jump '.repeat(18)}jump…`)
+    // A last word that just fits stays: 99 characters, then the ellipsis.
+    expect(headingOf(`${'x'.repeat(94)} jump again`)).toBe(`${'x'.repeat(94)} jump…`)
+    // Without spaces, or with none past the middle, the title is cut inside a word, but never inside a letter.
+    expect(headingOf('跳'.repeat(120))).toBe(`${'跳'.repeat(99)}…`)
+    expect(headingOf(`Jump ${'x'.repeat(200)}`)).toBe(`Jump ${'x'.repeat(94)}…`)
+    expect(headingOf(`${'x'.repeat(98)}🎮🎮🎮`)).toBe(`${'x'.repeat(98)}…`)
+  })
+
+  it('refuses empty details and headings outside fenced code', () => {
+    expect(checkedDetails('\r\n Higher jumps.\r\n- 4.2 m\r\n')).toBe('Higher jumps.\n- 4.2 m')
+    expect(() => checkedDetails(' \n ')).toThrow('details must say what changed and why, in a few short lines.')
     for (const heading of ['# Jump', 'Higher.\n## 2026-12-01', '   ### Notes']) {
-      expect(() => checkedDetails(heading, 100)).toThrow('details must not hold headings (lines starting with #, ##, or ###), which the devlog uses for its dates and titles; use short lines or bullets.')
+      expect(() => checkedDetails(heading)).toThrow('details must not hold headings (lines starting with #, ##, or ###), which the devlog uses for its dates and titles; use short lines or bullets.')
     }
     // GDScript comments in a code block, a fourth-level heading, and a hashtag are no heading of the devlog's.
     const code = 'The jump buffer:\n```gdscript\n# Remember the press for 0.1 s.\nvar buffer := 0.1\n```\n#### Tuning\n#jam'
-    expect(checkedDetails(code, 200)).toBe(code)
+    expect(checkedDetails(code)).toBe(code)
   })
 
   it('refuses details that leave a code block open, opening and closing code blocks as CommonMark does', () => {
     const unclosed = (fence: string): string => `details must close each code block they open: end it with a line of ${fence}, or the devlog's later entries would read as code.`
-    expect(() => checkedDetails('The jump:\n```gdscript\nvelocity.y = JUMP', 200)).toThrow(unclosed('```'))
+    expect(() => checkedDetails('The jump:\n```gdscript\nvelocity.y = JUMP')).toThrow(unclosed('```'))
     // A shorter fence, a fence of the other character, and a fence with text after it close nothing.
-    expect(() => checkedDetails('~~~~\nvar a := 1\n~~~\n```', 200)).toThrow(unclosed('~~~~'))
-    expect(() => checkedDetails('```\nvar a := 1\n```gdscript\nvar b := 2', 200)).toThrow(unclosed('```'))
+    expect(() => checkedDetails('~~~~\nvar a := 1\n~~~\n```')).toThrow(unclosed('~~~~'))
+    expect(() => checkedDetails('```\nvar a := 1\n```gdscript\nvar b := 2')).toThrow(unclosed('```'))
     // A longer fence closes the block, and so does a fence followed by spaces.
     const closed = '````\nvar a := 1\n`````\n~~~\n# A comment\n~~~  \nDone.'
-    expect(checkedDetails(closed, 200)).toBe(closed)
+    expect(checkedDetails(closed)).toBe(closed)
     // A line that starts with inline code opens no block, so a heading after it still counts.
-    expect(checkedDetails('```coyote_time``` is now 0.1 s.', 200)).toBe('```coyote_time``` is now 0.1 s.')
-    expect(() => checkedDetails('```coyote_time``` is now 0.1 s.\n# Tuning', 200)).toThrow('details must not hold headings')
+    expect(checkedDetails('```coyote_time``` is now 0.1 s.')).toBe('```coyote_time``` is now 0.1 s.')
+    expect(() => checkedDetails('```coyote_time``` is now 0.1 s.\n# Tuning')).toThrow('details must not hold headings')
     expect(lastDay('## 2026-11-29\n\n```coyote_time``` is now 0.1 s.\n\n## 2026-11-30\n')).toBe('2026-11-30')
   })
 
@@ -382,16 +416,16 @@ describe('the devlog\'s text', () => {
       ['<!DOCTYPE html', '>'],
       ['<![CDATA[\nx < y', ']]>'],
     ]
-    for (const [details, end] of open) expect(() => checkedDetails(details, 200), details).toThrow(unclosed(end))
+    for (const [details, end] of open) expect(() => checkedDetails(details), details).toThrow(unclosed(end))
     // Blocks that end, on their first line or a later one, by any of the four end tags, and HTML that ends at a blank line,
     // inside a paragraph, a list item, or code, take in nothing after the details.
     const closed = [
       '<!-- tuning -->\nHigher jumps.', '<!--\nThe old jump.\n-->\nDone.', '<pre>\nvar a := 1\n</STYLE>', '<!DOCTYPE html>', '<?xml?>',
       '<div>\nThe jump', 'Gravity <!-- was 9.8', '- <!-- the old jump', 'Code:\n\n    <!-- code', '```\n<!--\n```',
     ]
-    for (const details of closed) expect(checkedDetails(details, 200)).toBe(details)
+    for (const details of closed) expect(checkedDetails(details)).toBe(details)
     // A fence inside an HTML block opens no code block, so the fence after the block opens one, which stays open.
-    expect(() => checkedDetails('<!--\n```\n-->\n```', 200)).toThrow('details must close each code block they open: end it with a line of ```')
+    expect(() => checkedDetails('<!--\n```\n-->\n```')).toThrow('details must close each code block they open: end it with a line of ```')
   })
 
   it('refuses a line of = or - right under a paragraph, which makes it a level 1 or 2 heading, as CommonMark reads it', () => {
@@ -400,7 +434,7 @@ describe('the devlog\'s text', () => {
       'Higher jumps\n---', 'Summary\n=======', 'Higher jumps\n   -  ', 'Double jump.\nCoyote time 0.1 s.\n==', 'Higher.\n    Gravity 9.8.\n---',
       '- Double jump\n  ---', 'Fixed the jump.\n\n> Tested.\n\nWorks\n---',
     ]
-    for (const details of underlined) expect(() => checkedDetails(details, 200), details).toThrow(heading)
+    for (const details of underlined) expect(() => checkedDetails(details), details).toThrow(heading)
     // A rule after a blank line, a list, a quote, code, or a heading, a lazy line in a list item, too deep a line, and a
     // line in an HTML block underline nothing.
     const plain = [
@@ -408,7 +442,7 @@ describe('the devlog\'s text', () => {
       '```\nvar a := 1\n```\n---', 'Code:\n\n    var a := 1\n---', '#### Tuning\n---', 'Higher.\n    ---', 'Higher.\n***', 'Higher.\n- - -',
       '<!--\nThe old jump\n---\n-->',
     ]
-    for (const details of plain) expect(checkedDetails(details, 200)).toBe(details)
+    for (const details of plain) expect(checkedDetails(details)).toBe(details)
   })
 
   it('ends a code block that the devlog leaves open before the entry it appends', () => {

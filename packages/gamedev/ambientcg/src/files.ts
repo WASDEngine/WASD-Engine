@@ -100,12 +100,17 @@ export function chooseArchive(
   return archive
 }
 
+/** Maps as a refusal names them, such as `"opacity" or "metalness"`. */
+function quoted(maps: readonly string[]): string {
+  return maps.map(name => JSON.stringify(name)).join(' or ')
+}
+
 /**
- * Refuse maps the asset does not have, before its archive is downloaded.
+ * Refuse a call whose maps the asset all lacks, before its archive is downloaded.
  * @param asset - the asset.
  * @param maps - the maps a call names; undefined for the default.
  * @throws ToolArgsError when `maps` names no map, and AmbientCgError `AMBIENTCG_FILES_NOT_FOUND` naming the asset's
- * maps when the call names another.
+ * maps when it has none that the call names.
  */
 export function checkMaps(asset: AmbientCgAsset, maps: readonly string[] | undefined): void {
   if (maps === undefined) return
@@ -116,10 +121,8 @@ export function checkMaps(asset: AmbientCgAsset, maps: readonly string[] | undef
   const keys = new Set(offered.map(mapKey))
   // Every asset with a normal map has it in both conventions.
   if (keys.has('normalgl')) keys.add('normaldx')
-  const missing = maps.find(name => !keys.has(mapKey(name)))
-  if (missing !== undefined) {
-    throw new AmbientCgError(`${asset.title} has no ${JSON.stringify(missing)} map; its maps are: ${offered.join(', ')}.`, 'AMBIENTCG_FILES_NOT_FOUND')
-  }
+  if (maps.some(name => keys.has(mapKey(name)))) return
+  throw new AmbientCgError(`${asset.title} has no ${quoted(maps)} map; its maps are: ${offered.join(', ')}.`, 'AMBIENTCG_FILES_NOT_FOUND')
 }
 
 /**
@@ -147,21 +150,26 @@ export function archivePictures(
  * @param pictures - the map pictures of its archive.
  * @param maps - the maps a call names; undefined for the default: an HDRI's `HDR` panorama, and every map of a surface
  * but the DirectX normal map `NormalDX`.
- * @returns the pictures to write, in the archive's order.
- * @throws AmbientCgError `AMBIENTCG_FILES_NOT_FOUND` naming the archive's maps when it lacks one the call names, or
+ * @returns the pictures to write, in the archive's order, and why maps that the call names are not among them, when the
+ * archive lacks some.
+ * @throws AmbientCgError `AMBIENTCG_FILES_NOT_FOUND` naming the archive's maps when it lacks every one the call names, or
  * holds no map at all.
  */
 export function selectPictures(
   asset: AmbientCgAsset, pictures: readonly AmbientCgPicture[], maps: readonly string[] | undefined,
-): AmbientCgPicture[] {
-  const held = [...new Set(pictures.map(picture => picture.map))].join(', ')
+): { readonly pictures: readonly AmbientCgPicture[]; readonly notSaved?: string | undefined } {
+  const held = [...new Set(pictures.map(picture => picture.map))]
   if (pictures.length === 0) throw new AmbientCgError(`The archive of ${asset.title} holds no map pictures; nothing was saved.`, 'AMBIENTCG_FILES_NOT_FOUND')
   if (maps === undefined) {
     const left = asset.kind === 'hdri' ? pictures.filter(picture => mapKey(picture.map) === 'hdr') : pictures.filter(picture => mapKey(picture.map) !== 'normaldx')
-    return left.length === 0 ? [...pictures] : left
+    return { pictures: left.length === 0 ? pictures : left }
   }
   const wanted = new Set(maps.map(mapKey))
-  const missing = maps.find(name => !pictures.some(picture => mapKey(picture.map) === mapKey(name)))
-  if (missing !== undefined) throw new AmbientCgError(`The archive of ${asset.title} has no ${JSON.stringify(missing)} map; it holds: ${held}.`, 'AMBIENTCG_FILES_NOT_FOUND')
-  return pictures.filter(picture => wanted.has(mapKey(picture.map)))
+  const chosen = pictures.filter(picture => wanted.has(mapKey(picture.map)))
+  const holds = new Set(held.map(mapKey))
+  const missing = maps.filter(name => !holds.has(mapKey(name)))
+  if (missing.length === 0) return { pictures: chosen }
+  const notSaved = `The archive of ${asset.title} has no ${quoted(missing)} map; it holds: ${held.join(', ')}.`
+  if (chosen.length === 0) throw new AmbientCgError(notSaved, 'AMBIENTCG_FILES_NOT_FOUND')
+  return { pictures: chosen, notSaved }
 }

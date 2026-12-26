@@ -9,11 +9,13 @@
 
 import { join } from 'node:path'
 import type { z } from 'zod'
+import { INVALID_ARGS } from './failure-code.ts'
 import { JsonLineWorker, type JsonLineWorkerSpec, type WorkerReady } from './json-line-worker.ts'
 import { nodeMachine, processLimit, type MachineResources } from './machine.ts'
 import { materializePayload } from './materialize.ts'
 import { failureResult, serveAppMcp, type AppMcpProcess, type AppTool, type AppToolResult } from './mcp-server.ts'
 import { RESULT_RESERVE_MS, TOOL_CALL_RESERVE_MS, decodeServerOptions, type AppServerOptions } from './options.ts'
+import { absolutePaths, unresolvedPathsText } from './path-arguments.ts'
 import { SHARED_SCOPE, WorkerPool, type AppWorkerScope, type WorkerPoolFiles } from './pool.ts'
 import type { WorkerCallOptions } from './supervisor.ts'
 import type { AppToolDependencies } from './tools.ts'
@@ -59,6 +61,12 @@ export interface AppMcpServerDefinition<O extends AppServerOptions, W extends Ap
   /** `file:` URL of the shipped worker script; the application opens its copy under `<dataRoot>/payload/`. */
   readonly workerScript: URL
   /**
+   * Names of the tools' arguments that hold a file path or a list of them, at any depth. A tool gets absolute paths
+   * there: a relative one starts from the calling Session's working directory, and a call whose path starts from no
+   * known folder is refused. Absent, the tools get every path as the call gave it.
+   */
+  readonly pathArguments?: readonly string[]
+  /**
    * Validate the options that the Host passed.
    * @param value - the decoded options.
    * @returns the typed options.
@@ -88,7 +96,8 @@ export interface AppMcpServerDefinition<O extends AppServerOptions, W extends Ap
  * which runs at most `processLimit` of `maxWorkers`, `workerMemoryBytes`, and `workerCores` on this computer, starts
  * none while the computer has less than `minAvailableMemoryBytes` available, and stops a Session's worker after
  * `workerIdleTimeoutMs` without calls, for a waiting call of another Session after `workerReclaimIdleMs` without
- * calls, or when a tool of that Session asks with `stopWorker`; calls that name no Session share one worker. Each
+ * calls, or when a tool of that Session asks with `stopWorker`; calls that name no Session share one worker. A tool gets
+ * the paths of its `pathArguments` absolute, a relative one from the Session's working directory. Each
  * worker call of a tool call carries the tool's `afterLostState`, and a tool call whose worker call tells the Session
  * about a stop that lost the worker's state starts its result, or its error, with the notice. A
  * worker's request budget is `requestTimeoutMs` and its shutdown grace `graceMs`; the pool starts a worker through `workers` on
@@ -149,6 +158,7 @@ export async function runAppMcpServer<O extends AppServerOptions, W extends AppW
       ...session === undefined ? {} : { session },
     }, workers, options)
   }
+  const paths = new Set(definition.pathArguments)
   const listed = toolsOf(undefined, {})
   const declared = new Map(listed.map(tool => [tool.name, tool.afterLostState]))
   await serveAppMcp({
@@ -156,7 +166,7 @@ export async function runAppMcpServer<O extends AppServerOptions, W extends AppW
     version: definition.version,
     instructions: definition.instructions,
     tools: listed,
-    scopedTool: (session, name) => {
+    scopedTool: (session, name, folder) => {
       const afterLostState = declared.get(name)
       if (afterLostState === undefined) return undefined
       const notices: string[] = []
@@ -164,7 +174,7 @@ export async function runAppMcpServer<O extends AppServerOptions, W extends AppW
         afterLostState, onLostState: (notice) => { notices.push(notice) },
       })
       const tool = tools.find(candidate => candidate.name === name)
-      return tool === undefined ? undefined : withLostStateNotices(tool, notices)
+      return tool === undefined ? undefined : withLostStateNotices(withAbsolutePaths(tool, paths, folder), notices)
     },
     onClose: async () => {
       workers.close?.()
@@ -172,6 +182,25 @@ export async function runAppMcpServer<O extends AppServerOptions, W extends AppW
     },
     process: io,
   })
+}
+
+/**
+ * A tool that gets the file paths among its arguments absolute, and refuses a call with a path that starts from no
+ * known folder.
+ * @param tool - the tool of one tool call.
+ * @param names - names of the arguments that hold paths.
+ * @param folder - the calling Session's working directory, from which relative paths start, if known.
+ * @returns the tool.
+ */
+function withAbsolutePaths(tool: AppTool<z.ZodRawShape>, names: ReadonlySet<string>, folder: string | undefined): AppTool<z.ZodRawShape> {
+  return {
+    ...tool,
+    run: async (given, signal) => {
+      const { args, unresolved } = absolutePaths(given, names, folder)
+      if (unresolved.length > 0) return { text: unresolvedPathsText(unresolved), isError: true, failure: INVALID_ARGS }
+      return await tool.run(args, signal)
+    },
+  }
 }
 
 /**

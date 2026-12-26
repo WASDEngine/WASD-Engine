@@ -56,7 +56,7 @@ The Plugins page's Game tools tab lists the row as Nano Banana, and its switch t
 
 ### The tool
 
-`image_generate` takes either `items`, a set, or `prompt` and `path`, a single image. A path's extension picks the file type: `.png`, `.jpg` or `.jpeg`, or `.webp`. The call's settings apply to every image, and an item may set its own `images`, `aspect_ratio`, `size`, `transparent`, `width`, `height`, and `margin`.
+`image_generate` takes either `items`, a set, or `prompt` and `path`, a single image. A path's extension picks the file type: `.png`, `.jpg` or `.jpeg`, or `.webp`. The call's settings apply to every image, and an item may set its own `images`, `aspect_ratio`, `size`, `transparent`, `width`, `height`, `margin`, and `replace`.
 
 | Argument | Meaning |
 |---|---|
@@ -69,9 +69,9 @@ The Plugins page's Game tools tab lists the row as Nano Banana, and its switch t
 | `aspect_ratio` | `1:1`, `2:3`, `3:2`, `3:4`, `4:3`, `4:5`, `5:4`, `9:16`, `16:9`, `21:9`, `1:4`, `4:1`, `1:8`, or `8:1`; without it, the shape closest to `width` and `height`, else the first item's in a `match_first` set, else the first image's, else `1:1` |
 | `size` | `1K` (about 1 megapixel, the default), `2K` (about 4), or `4K` (about 16) |
 | `transparent` | Make the image on a transparent background, saved as `.png` or `.webp` |
-| `width` and `height` | Exact pixel size of the saved file, each from 16 to 4096; a size larger than the image's `size` makes is refused before the request |
+| `width` and `height` | Exact pixel size of the saved file, each from 16 to 4096; an image whose `size` is too small for them is made at the size they need, which the result names, and one that not even `4K` holds is refused before the request |
 | `margin` | Transparent pixels left around fitted art; default 4% of the smaller side for thin or sparse art up to 8% for art that fills its rectangle |
-| `sheet` | A new `.jpg` file for the picture of the set |
+| `sheet` | A new `.jpg` file for the picture of the set; `.jpg` takes the place of `.png` or `.webp` and is added to a name without an image extension |
 | `sheet_small` | Draw every image again under the cells in a square of this many pixels, from 16 to 128 |
 | `sheet_color` | Color behind the images in the picture, as `#rrggbb`; default a gray checkerboard |
 | `replace` | Overwrite files that exist; without it, a set whose files exist is refused with the list of them |
@@ -147,7 +147,7 @@ The Session's agent sees `image_generate` with `items`, `folder`, `style`, `prom
 
 #### Token effect
 
-The Session's declaration comes to about 5,500 characters of JSON: a 1,326-character description and about 4,100 characters of parameters. The provider's line adds about 120 characters to the MCP server's instructions, and its guide, about 1,100, comes in the result of `search_game_tools` with `plugin` `image`.
+The Session's declaration comes to about 5,600 characters of JSON: a 1,326-character description and about 4,200 characters of parameters. The provider's line adds about 120 characters to the MCP server's instructions, and its guide, about 1,100, comes in the result of `search_game_tools` with `plugin` `image`.
 
 #### KV Cache effect
 

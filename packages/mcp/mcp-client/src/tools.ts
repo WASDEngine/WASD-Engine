@@ -21,7 +21,7 @@ import { describeError, McpLocalError, mcpRequestError, McpToolError } from './d
 import type { McpToolRegistrar } from './status.ts'
 import type { McpToolLoader } from './tool-loading.ts'
 import { namedFailure, redactedFailureMeta } from './failure-code.ts'
-import { SESSION_SCOPE_CAPABILITY, SESSION_SCOPE_META_KEY } from './session-scope.ts'
+import { SESSION_SCOPE_CAPABILITY, sessionScope } from './session-scope.ts'
 
 /** Resolved options relevant to tool bridging. */
 export interface ToolBridgeOptions {
@@ -228,11 +228,10 @@ export async function syncTools(
       if (outputCheck !== undefined && 'compileError' in outputCheck) {
         throw invalidResult(`its output schema cannot be compiled: ${outputCheck.compileError}`)
       }
-      const session = scoped ? execution.agent?.id : undefined
       let result: Awaited<ReturnType<Client['callTool']>>
       try {
         result = await client.callTool(
-          { name: tool.name, arguments: args, ...session === undefined ? {} : { _meta: { [SESSION_SCOPE_META_KEY]: session } } },
+          { name: tool.name, arguments: args, ...scoped ? sessionScope(ctx, execution.agent) : {} },
           { signal: AbortSignal.any([execution.signal, opts.signal]),
             timeout: opts.toolCallTimeoutMs, toolDefinition: callDefinition },
         )

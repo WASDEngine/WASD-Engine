@@ -134,7 +134,7 @@ WASD Engine 为 Apple 芯片的 macOS 和 Windows x64 自行构建 Blender 运�
 <a id="tools"></a>
 ### 工具
 
-模型以 `mcp__wasd_blender__<name>` 调用每个工具，所有路径参数都是绝对路径。结果是文本，`render_preview`、`render` 以及带 `preview` 的 `execute_python` 调用另附一张图像，`build_models` 附上它构建的每个模型的图片及其总览图，`edit_video` 附上帧拼图；调用失败时返回错误结果，其文本说明原因。通过 WASD Engine 的 MCP 服务器 [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.zh.md) 连接的 agent 以 `blender_<name>` 调用同样的工具，这些工具还接受 `session` 与 `project`（[每个对话一个 Blender 会话](#one-blender-session)）。该服务器的指令用 [`src/instructions.ts`](src/instructions.ts) 中的 `BLENDER_GAME_MCP_DESCRIPTION` 向它们介绍本插件：它用简短的 Python 脚本构建 `.glb` 模型，带有代码构建的基本体无法企及的形状、倒角和烘焙纹理，因此玩家看到的每个模型（agent 下载的除外），包括关卡的各个部件，都应来自 Blender。
+模型以 `mcp__wasd_blender__<name>` 调用每个工具。路径参数为绝对路径，或从 Session 的工作目录开始；对于连接的 agent，则从其游戏项目文件夹开始（[相对路径](../app-mcp/README.zh.md#relative-paths)）。结果是文本，`render_preview`、`render` 以及带 `preview` 的 `execute_python` 调用另附一张图像，`build_models` 附上它构建的每个模型的图片及其总览图，`edit_video` 附上帧拼图；调用失败时返回错误结果，其文本说明原因。通过 WASD Engine 的 MCP 服务器 [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.zh.md) 连接的 agent 以 `blender_<name>` 调用同样的工具，这些工具还接受 `session` 与 `project`（[每个对话一个 Blender 会话](#one-blender-session)）。该服务器的指令用 [`src/instructions.ts`](src/instructions.ts) 中的 `BLENDER_GAME_MCP_DESCRIPTION` 向它们介绍本插件：它用简短的 Python 脚本构建 `.glb` 模型，带有代码构建的基本体无法企及的形状、倒角和烘焙纹理，因此玩家看到的每个模型（agent 下载的除外），包括关卡的各个部件，都应来自 Blender。
 
 | 工具 | 参数 | 结果 |
 |---|---|---|
@@ -155,7 +155,7 @@ WASD Engine 为 Apple 芯片的 macOS 和 Windows x64 自行构建 Blender 运�
 | `edit_video` | `output`、`scenes`、`music`、`sounds`、`narration_db`、`duck_db`、`burn_captions`、`width`、`height`、`fps`、`draft`、`timeout_seconds` | 渲染出的 `.mp4` 与 `.srt` 文件、场景和镜头的时间线、音乐、警告，以及最多四张帧拼图（[视频剪辑](#video-edits)） |
 | `checkpoint` | 无 | 新检查点的编号 |
 | `undo` | 无 | 场景恢复到的检查点；已在保留的最早检查点时，错误会写明该检查点 |
-| `close_session` | 无 | Blender 当时是否在运行；它退出调用所属 Session 的 Blender，调用未传入 `session` 时则退出连接的 agent 共享的那个，对使用它的每个 agent 都是如此，让其他 agent 可以启动一个，下一次调用会启动带默认场景的新 Blender |
+| `close_session` | 无 | Blender 当时是否在运行；它退出调用所属 Session 的 Blender，调用既未传入 `project` 也未传入 `session` 时则退出连接的 agent 共享的那个，对使用它的每个 agent 都是如此，让其他 agent 可以启动一个，下一次调用会启动带默认场景的新 Blender |
 
 `execute_python` 在同一个命名空间中运行代码；该命名空间在调用之间保留已定义的名称，直到 `new_scene` 或 `open_blend` 清除它们，并已导入 `bpy`、`bmesh`、`mathutils`、`math` 与 `json`。工具把打印输出截断为 20,000 个字符（保留开头和结尾），代码运行期间工作进程只保存输出的开头和结尾，少于 60,000 个字符，无论代码打印多少。JSON 超过 50,000 个字符的 `result` 会变成截断预览，其中超出 ±(2^53 − 1) 的整数以其十进制数字字符串返回，超出 Python 转换上限时返回 `<integer of about N digits>`，异常消息截断为 20,000 个字符。`timeout_seconds` 默认为 `requestTimeoutMs`，最大为 `toolCallTimeoutMs` 减去 30 s，两者均以秒计。带 `preview` 时，代码运行且未抛出异常后，工具按给出的 `views`、`objects` 与 `shading`，以每个视角 `executePreviewEdge` 像素（默认 512）渲染 `render_preview` 那样的预览，图像每边至多 `executePreviewMaxEdge` 像素（默认 768），多个视角会缩小到这个尺寸，并把它的文本和图像加入结果；预览失败时代码的结果照常保留，并说明原因，因此 agent 无需第二次调用就能看到改动。agent 会在许多调用中附带预览，而每张图像都留在它的上下文中，因此预览较小；schema 写明它的尺寸，并在需要细看时指向默认每个视角 768 像素的 `render_preview`。
 
@@ -166,7 +166,7 @@ WASD Engine 为 Apple 芯片的 macOS 和 Windows x64 自行构建 Blender 运�
 <a id="one-blender-session"></a>
 ### 每个对话一个 Blender 会话
 
-宿主只运行一个 Blender MCP 服务器，该服务器为每个调用它的 Session 运行一个 Blender 工作进程（[每个 Session 一个工作进程](../app-mcp/README.zh.md#one-worker-per-session)）。每个 Session 的工作进程拥有自己的打开场景、`execute_python` 命名空间和一组检查点；同一个 Session 的调用按到达顺序逐个执行，其他 Session 的调用同时执行。通过 WASD Engine 的 MCP 服务器连接的 agent 彼此共享一个工作进程（与 WASD Engine 各 Session 的工作进程分开），除非调用传入名称 `session`：此时调用在 `project` 指定的游戏项目中该 agent 同名 Session 的工作进程中运行，因此同时工作的 agent（例如同一个 Claude Code 会话的多个子 agent）各自保留自己的场景（[连接的 agent 的 Session](../app-mcp/README.zh.md#connected-agents-sessions)）。这些状态在调用之间保留，直到 `new_scene` 或 `open_blend` 替换场景、`close_session` 退出 Blender，或工作进程在 `workerIdleTimeoutMs` 内没有调用而停止，或在另一个 Session 的调用等待工作进程时已有 `workerReclaimIdleMs` 没有调用而停止。替换场景时也会清除 `execute_python` 的名称，因为保存旧场景某一部分的名称（例如 `scene.render` 或 `mesh.vertices`）会指向已释放的内存：读取它会得到垃圾数据，通过它写入会使 Blender 崩溃。
+宿主只运行一个 Blender MCP 服务器，该服务器为每个调用它的 Session 运行一个 Blender 工作进程（[每个 Session 一个工作进程](../app-mcp/README.zh.md#one-worker-per-session)）。每个 Session 的工作进程拥有自己的打开场景、`execute_python` 命名空间和一组检查点；同一个 Session 的调用按到达顺序逐个执行，其他 Session 的调用同时执行。通过 WASD Engine 的 MCP 服务器连接的 agent 彼此共享一个工作进程（与 WASD Engine 各 Session 的工作进程分开），除非调用传入 `project`，即游戏项目的文件夹：此时调用在该 agent 在该项目中的 Session 的工作进程中运行，同时传入名称 `session` 时则在其中同名 Session 的工作进程中运行，因此同时工作的 agent（例如同一个 Claude Code 会话的多个子 agent）各自保留自己的场景（[连接的 agent 的 Session](../app-mcp/README.zh.md#connected-agents-sessions)）。这些状态在调用之间保留，直到 `new_scene` 或 `open_blend` 替换场景、`close_session` 退出 Blender，或工作进程在 `workerIdleTimeoutMs` 内没有调用而停止，或在另一个 Session 的调用等待工作进程时已有 `workerReclaimIdleMs` 没有调用而停止。替换场景时也会清除 `execute_python` 的名称，因为保存旧场景某一部分的名称（例如 `scene.render` 或 `mesh.vertices`）会指向已释放的内存：读取它会得到垃圾数据，通过它写入会使 Blender 崩溃。
 
 Session 的工作进程在其首次工具调用时启动，带有 Blender 的默认场景。崩溃、请求时限到期或正在运行的调用被取消，都会使工作进程停止并丢失未保存的更改。工作进程在调用期间停止时，该调用失败并说明状态已丢失，下一次调用启动新的工作进程。工作进程在两次调用之间停止时（`workerIdleTimeoutMs` 内没有调用、为其他 Session 正在等待的调用、为释放内存、自行退出，或因正在运行的调用被取消），下一次调用若属于替换场景、读取或展示整个场景、或不使用场景的工具（`new_scene`、`open_blend`、`scene_info`、`render_preview`、`python_api`、`build_models`、`run_script`、`edit_video` 与 `close_session`），会在新的工作进程中执行，其结果以该通知开头；其他工具作用于场景中的内容，其下一次调用不执行，直接以该通知失败，并提示重新打开或重建所需内容，再下一次调用才启动新的工作进程。MCP 服务器本身终止时，Blender 会在大约一秒内结束，即使正处于某次调用之中也是如此，执行的代码所启动的进程也随之结束。请在关键节点保存 `.blend` 文件。`close_session` 在该 Session 先前的调用之后停止它的工作进程，因此等待空闲工作进程的 Session 会立即得到它的位置，而不必等到它已有 `workerReclaimIdleMs` 没有调用（[每个 Session 一个工作进程](../app-mcp/README.zh.md#one-worker-per-session)）；指南告诉 agent 用完 Blender 后先保存再调用它，该 Session 的下一次调用会启动新的工作进程，不报告任何通知。
 
@@ -205,7 +205,7 @@ agent 用 `render_preview` 查看场景。它从一台临时正交相机渲染�
 <a id="model-builds"></a>
 ### 模型构建
 
-`build_models` 在独立的 Blender 进程中构建一批游戏模型，每个模型来自一个简短的 Python 脚本：它不需要 Session 的工作进程，也从不读取或更改 Session 的场景。脚本以 `from wasd_model import *` 开头，只用本包的库 [`py/wasd_model/`](py/wasd_model/) 制作模型：`box`、`lathe`、`blob`、`blocks` 和 `planks` 等形状，`bevel`、`cut` 和 `dent` 等编辑，18 种 `material` 预设（它们烘焙程序化图案，或库在 `textures/` 中附带并按所要求颜色着色的 CC0 照片纹理），用于已下载纹理集的 `pbr`，发光材质，带枢轴点的部件，以及空物体。服务器指令列出大部分函数及其主要参数，[`tests/guide-library.spec.ts`](tests/guide-library.spec.ts) 检查这份列表只列出库的 `def` 行中存在的函数和参数。通过 WASD Engine 的 MCP 服务器连接的 agent 还会在服务器指令之后读到 `wasd_model` 参考：每个公开函数及其全部参数、默认值和文档字符串，由库生成到 [`src/model-reference.ts`](src/model-reference.ts)，并由 [`tests/model-reference.spec.ts`](tests/model-reference.spec.ts) 根据库检查；该 spec 还要求每个文档字符串写出参考开头段落未说明的每个参数。`execute_python` 的代码和 `run_script` 的脚本也能导入该库，库中的 `finish(glb, blend)` 可为 Session 中制作的模型收尾；只要 Session 的场景中仍保留着 Blender 原样创建的默认 Cube，它就不会被算进模型。新场景或打开的文件会让库以默认的 `options()` 重新开始，且没有色调，与每次构建一样；撤销则为进行中的模型保留它们。
+`build_models` 在独立的 Blender 进程中构建一批游戏模型，每个模型来自一个简短的 Python 脚本：它不需要 Session 的工作进程，也从不读取或更改 Session 的场景。脚本以 `from wasd_model import *` 开头，只用本包的库 [`py/wasd_model/`](py/wasd_model/) 制作模型：`box`、`lathe`、`blob`、`blocks` 和 `planks` 等形状，`bevel`、`cut` 和 `dent` 等编辑，23 种 `material` 预设（从 `stone`、`wood` 到 `plastic`、`rubber`；它们烘焙程序化图案，或库在 `textures/` 中附带并按所要求颜色着色的 CC0 照片纹理），用于已下载纹理集的 `pbr`，发光材质，带枢轴点的部件，以及空物体。服务器指令列出大部分函数及其主要参数，[`tests/guide-library.spec.ts`](tests/guide-library.spec.ts) 检查这份列表只列出库的 `def` 行中存在的函数和参数。通过 WASD Engine 的 MCP 服务器连接的 agent 还会在服务器指令之后读到 `wasd_model` 参考：每个公开函数及其全部参数、默认值和文档字符串，由库生成到 [`src/model-reference.ts`](src/model-reference.ts)，并由 [`tests/model-reference.spec.ts`](tests/model-reference.spec.ts) 根据库检查；该 spec 还要求每个文档字符串写出参考开头段落未说明的每个参数。`execute_python` 的代码和 `run_script` 的脚本也能导入该库，库中的 `finish(glb, blend)` 可为 Session 中制作的模型收尾；只要 Session 的场景中仍保留着 Blender 原样创建的默认 Cube，它就不会被算进模型。新场景或打开的文件会让库以默认的 `options()` 重新开始，且没有色调，与每次构建一样；撤销则为进行中的模型保留它们。
 
 每个模型是构建驱动脚本 [`py/wasd_build_model.py`](py/wasd_build_model.py) 的一次运行，一次调用的全部模型构成脚本运行的一次调用，因此所有 agent 的调用中的模型按到达顺序共享服务器的运行位置（[脚本运行](#script-runs)）。驱动脚本从空场景开始，以 `__main__` 身份运行脚本，脚本所在的文件夹既是工作目录，也排在 `sys.path` 的最前面，因此同一文件夹中的脚本可以导入共享的 `style.py`；`sys.argv` 被设为脚本、`--` 和该模型的 `args`；然后驱动脚本为模型收尾。`timeout_seconds` 限制每个模型，默认为 `modelTimeoutMs`，即 300 s，首次运行先加载 Blender 的时间另加在此之外（[脚本运行](#script-runs)）；一次调用的模型和总览图都在从调用开始算起的 `toolCallTimeoutMs` 减去 30 s 之内结束：届时仍在运行的模型被停止，尚未开始的模型不再开始，总览图的运行可以使用模型剩下的时间。被取消的调用会停止其运行，并在这些运行结束后返回。
 
@@ -263,7 +263,7 @@ agent 用 `render_preview` 查看场景。它从一台临时正交相机渲染�
 | `model-uploads/<uuid>/` | 为上传而移交的已构建模型：`script.py`、`model.blend`、`picture.jpg`，以及包含其名称、摘要、脚本路径、移交时间与其调用的 Session 的 `model.json`；先写入同级的 `.<uuid>` 文件夹再重命名到位 | 网站接收或拒绝后、其登录结束后、`modelUploadAttempts` 次发送失败后或超过 `modelUploadKeepMs` 后、超出 `modelUploadPendingBytes` 时、在未登录状态下移交时，以及插件启动时删除 |
 | `edits/<uuid>.json` | `edit_video` 调用交给其运行的剪辑，所有默认值都已填入 | 调用返回时删除 |
 
-其他文件写到 agent 给出的绝对路径；`save_blend`、`export_gltf`、`export_file` 与 `render` 会创建缺失的父文件夹。uv 把下载的包保存在它自己的缓存目录中。
+其他文件写到 agent 给出的路径；`save_blend`、`export_gltf`、`export_file` 与 `render` 会创建缺失的父文件夹。uv 把下载的包保存在它自己的缓存目录中。
 
 <a id="plugin-icon"></a>
 ### 插件图标
@@ -282,7 +282,7 @@ agent 用 `render_preview` 查看场景。它从一台临时正交相机渲染�
 
 宿主插件让每个工具调用（无论来自 Session 还是连接的 agent）等到 WASD Engine 自己的运行时安装结束，而服务器在每次启动工作进程时都会重新查找该运行时，因此能够找到它。首次调用时，服务器确定后端，按需准备 bpy 环境，把工作脚本复制到包外，并启动一个 Python 工作进程。服务器与工作进程使用共享的 JSON 行协议：请求写入工作进程的标准输入，回复写到文件描述符 3，日志写到标准输出和标准错误。每个工具校验参数，向同名的工作进程方法发送一个请求，校验回复，并把它转换为简洁的文本和图像。监管器逐个执行调用，并在工作进程停止后启动新的工作进程。
 
-同一个工作脚本既在 bpy 模块下运行（`dataRoot` 下的运行时与 uv 的环境为 `<python> -I -X utf8 -u <script>`，本包内的运行时另加 `-B`），也在 Blender 内运行（`blender --background --factory-startup -noaudio --python-exit-code 1 --python <script>`）。在 bpy 模块下，工作进程以 UTF-8 模式（`-X utf8`）运行，Blender 也为自己的 Python 设置这一模式；否则 Windows 上的 Python 以 ANSI 代码页写出输出，遇到代码页之外的文本便会失败，例如 Blender 的 glTF 导出器打印的、位于非 ASCII 名称用户配置文件之下的路径。服务器从 uv 和工作进程的环境中移除 `PYTHONPATH`、`PYTHONHOME`、`PYTHONSTARTUP`、`VIRTUAL_ENV` 与 `ELECTRON_RUN_AS_NODE`，使用户的 Python 配置不影响 Blender。它把 `BLENDER_USER_RESOURCES` 设为工作进程自身目录中的 `blender-user` 文件夹，使 Blender 的扩展缓存、已启用扩展的 wheel、扩展的用户数据以及扩展写入 Blender 用户文件夹的文件，与用户自己的 Blender 和其他工作进程分开，并在工作进程停止时一并删除。它把 `TMPDIR`、`TEMP` 与 `TMP` 设为该目录中的 `tmp` 文件夹，使 Blender 和 Python 的 `tempfile` 的临时文件（例如 `wasd_model` 库烘焙时的临时文件）也随该目录删除，工作进程被强制终止时也是如此。工作进程在回复 `shutdown` 后以 `os._exit(0)` 退出，因为某些导出器运行之后，Blender 可能在自己的退出处理程序中崩溃。标准输入在没有 `shutdown` 请求的情况下关闭，或回复管道失去读取方，都表示服务器已不存在。工作进程中的一个线程每秒检查一次回复管道，因此即使在请求期间工作进程也能察觉；随后它终止自己的进程组（服务器在 POSIX 上为它创建了独立的进程组），执行的代码所启动的进程也随之结束。
+同一个工作脚本既在 bpy 模块下运行（`dataRoot` 下的运行时与 uv 的环境为 `<python> -I -X utf8 -u <script>`，本包内的运行时另加 `-B`），也在 Blender 内运行（`blender --background --factory-startup -noaudio --python-exit-code 1 --python <script>`）。在 bpy 模块下，工作进程以 UTF-8 模式（`-X utf8`）运行，Blender 也为自己的 Python 设置这一模式；否则 Windows 上的 Python 以 ANSI 代码页写出输出，遇到代码页之外的文本便会失败，例如 Blender 的 glTF 导出器打印的、位于非 ASCII 名称用户配置文件之下的路径。服务器从 uv 和工作进程的环境中移除 `PYTHONPATH`、`PYTHONHOME`、`PYTHONSTARTUP`、`VIRTUAL_ENV` 与 `ELECTRON_RUN_AS_NODE`，使用户的 Python 配置不影响 Blender。它把 `BLENDER_USER_RESOURCES` 设为工作进程自身目录中的 `blender-user` 文件夹，使 Blender 的扩展缓存、已启用扩展的 wheel、扩展的用户数据以及扩展写入 Blender 用户文件夹的文件，与用户自己的 Blender 和其他工作进程分开，并在工作进程停止时一并删除。它把 `TMPDIR`、`TEMP` 与 `TMP` 设为该目录中的 `tmp` 文件夹，使 Blender 和 Python 的 `tempfile` 的临时文件（例如 `wasd_model` 库烘焙时的临时文件）也随该目录删除，工作进程被强制终止时也是如此。工作进程在回复 `shutdown` 之后，脚本运行在其脚本结束之后，都会立即结束自己的进程，不执行 Blender 自己的清理，因为某些导出器运行之后，以及在 Windows 上用显卡绘制之后，Blender 可能在清理时崩溃，尽管工作已经完成。在 Windows 上，进程为此终止自身，因为那里的退出（包括 `os._exit`）仍会执行已加载的库的清理，其中的崩溃会取代退出代码，使已完成的脚本被算作失败。标准输入在没有 `shutdown` 请求的情况下关闭，或回复管道失去读取方，都表示服务器已不存在。工作进程中的一个线程每秒检查一次回复管道，因此即使在请求期间工作进程也能察觉；随后它终止自己的进程组（服务器在 POSIX 上为它创建了独立的进程组），执行的代码所启动的进程也随之结束。
 
 `run_script` 像启动工作进程一样准备 Blender（准备过程与工作进程启动一起逐个进行），然后为每次运行以脚本模式启动一次工作脚本：服务器把 `WASD_BLENDER_SCRIPT` 设为脚本，把 `WASD_BLENDER_FILE` 设为 `.blend` 文件，在命令行末尾追加 `--` 和该运行的参数，并在该运行的文件描述符 3 上持有一个管道的读取端；运行像工作进程监视回复管道一样监视它，因此服务器不存在后，运行在大约一秒内结束。服务器从 uv 和工作进程的环境中移除这两个变量，因此继承来的值不会把工作进程变成一次运行。在 POSIX 上，每次运行都领导自己的进程组，运行退出、达到时间限制或被取消时，服务器停止该进程组，因此脚本启动的进程随之结束。运行被停止（达到时间限制、被取消或服务器关闭）且其进程已退出后，服务器最多再读取 `graceMs` 的输出，然后关闭它的管道，因为进程组之外的进程（例如有自己会话的进程）可能让管道保持打开；进程自行退出、但输出仍被这样的进程保持打开的运行，保留其退出状态，并在时间限制处结束。进程退出之后，服务器不再向它发送信号，因为那时它的进程 ID 可能已属于另一个进程。
 
@@ -361,7 +361,7 @@ python3 -B -m unittest discover --start-directory packages/gamedev/blender/tests
 ##### Blender 服务器指令
 
 ```markdown
-Blender runs headless: no window, viewport, or screenshot. Paths are absolute. Godot imports .glb files under project.godot. Keep scripts and .blend files in a folder with an empty .gdignore. For Unreal, import the .glb from outside Content with unreal_python.
+Blender runs headless: no window, viewport, or screenshot. Paths are absolute or start from the game project folder. Godot imports .glb files under project.godot. Keep scripts and .blend files in a folder with an empty .gdignore. For Unreal, import the .glb from outside Content with unreal_python.
 
 Make models with build_models:
 1. Write one Python script for each model, starting with `from wasd_model import *`. A script makes shapes, gives them materials, sets parts and empties, and ends. It does not unwrap, bake, export, save, or render.
@@ -375,7 +375,7 @@ Script rules: meters; -Y is the front (+Z in Godot), +Z is up, the ground is z=0
 wasd_model (shapes take mat=material):
 - box(name, size, at, rot, bevel=None) cylinder(name, r, h, at, rot, r2=None, sides=16) sphere(name, r or (rx, ry, rz), at, rot, sides=16) rock(name, size, at, rot, seed): a rough stone.
 - lathe(name, [(radius, z), ...], at, rot, sides=24, staves=0): spun about Z: up the outside and down the inside is a vessel, back to the start a ring or shell; staves makes boards.
-- tube(name, points, radius or radii, sides=8) extrude(name, [(x, z), ...], depth, at, rot): an outline given depth along Y, centered on at.
+- tube(name, points, radii, sides=8): one radius or one per point. extrude(name, [(x, z), ...], depth, at, rot): an outline given depth along Y, centered on at.
 - blob(name, [ball(at, r or (rx, ry, rz), hole=False), *limb(points, radii)], res=0.02): a smooth body of merging balls.
 - blocks(name, (w, d, h), at, rot, rows=4, cols=3, sides=2, tile=False, holes=[(x0, z0, x1, z1)], mortar=None): coursed stones on the -Y and +Y faces (a wall), or with sides=4 on all four (a base, a pillar); holes are openings from the left bottom corner.
 - planks(name, size, n=4, at, rot, along='x'): boards running along along; the thinnest other side is their thickness.
@@ -383,7 +383,7 @@ wasd_model (shapes take mat=material):
 - tufts(name, on, count, length, comb=(0, 1, -0.6), clump=4, where=None): fur, bristles, a mane, lying toward comb; join it to on. Each costs 9 triangles; tufts get at most half of tris.
 - bevel(ob, width) smooth(ob, levels) shade(ob, angle) cut(ob, cutter) (uses cutter up) dent(ob, amount, size): bumps size m across, amount m deep. warp(ob, fn): fn maps points to new points.
 - join(name, [obs]) copy(ob, name, move, mirror=None): mirror='x' reflects across x=0.
-- material(kind, color=None, color2=None, scale=1, wear=0.3, dirt=0.5, rough=None, axis='z', name=None): kind is plain, stone, brick, mortar, wood, bark, iron, steel, brass, gold, leather, cloth, bone, fur, skin, meat, gel, or clay. color is the middle tone, or with color2 the dark and light tones; scale above 1 makes the pattern finer; wear marks edges, dirt creases; axis is the grain.
+- material(kind, color=None, color2=None, scale=1, wear=0.3, dirt=0.5, rough=None, axis='z', name=None): kind is plain, stone, brick, mortar, wood, bark, iron, steel, brass, gold, leather, cloth, bone, fur, skin, meat, gel, clay, plaster, plastic, rubber, painted_metal, or rust. color is the middle tone, or with color2 the dark and light tones; scale above 1 makes the pattern finer; wear marks edges, dirt creases; axis is the grain.
 - pbr(folder, scale=1, tint=None, axis=None, name=None): a Poly Haven or ambientCG texture set.
 - glow(kind, color, strength=5, name=None): 'embers' or 'flat', glowing in the game. eye(name, at, r, look, color, strength, mat_name='GlowEyes'): a glowing eyeball.
 - flat(color, rough=0.5, metal=0, alpha=1, name='Flat'): its own material, untextured; alpha below 1 for glass and liquids.
@@ -391,7 +391,7 @@ wasd_model (shapes take mat=material):
 - part(ob, pivot, parent=None) empty(name, at, parent=None)
 - options(density=512, tris=None, tile=None): pixels per meter; a triangle budget, shared by visible area (about 6,000 for a creature); a kit piece's repeat, 4 along x or (4, 4) on a grid.
 
-The other tools work on a Blender session, for rigs, animation, and changes to a downloaded model or a .blend: new_scene and open_blend replace the scene, import_file adds to it, scene_info and object_info inspect it, execute_python changes it (wasd_model's finish(glb, blend) finishes an unrigged model), render_preview shows it, render uses a scene camera, python_api checks API names, undo returns to a checkpoint, and save_blend, export_gltf, and export_file write files (unsaved work is lost when Blender restarts). run_script runs other batch jobs in new Blender processes; edit_video cuts clips into a video. Sessions are few: when done, save, then call close_session. build_models takes no session or project.
+The other tools work on a Blender session, for rigs, animation, and changes to a downloaded model or a .blend: new_scene and open_blend replace the scene, import_file adds to it, scene_info and object_info inspect it, execute_python changes it (wasd_model's finish(glb, blend) finishes an unrigged model), render_preview shows it, render uses a scene camera, python_api checks API names, undo returns to a checkpoint, and save_blend, export_gltf, and export_file write files (unsaved work is lost when Blender restarts). run_script runs other batch jobs in new Blender processes; edit_video cuts clips into a video. Sessions are few: when done, save, then call close_session. build_models uses none.
 ```
 
 #### Token 影响
@@ -436,7 +436,7 @@ The other tools work on a Blender session, for rigs, animation, and changes to a
 
 以下限制描述 Blender 工具当前的不足。
 
-- **连接的 agent 除非指明会话，否则共享一个 Blender** — 通过 WASD Engine 的 MCP 服务器连接、调用时未传入 `session` 的 agent 共用一个打开的场景、Python 命名空间和一组检查点，因此其中一个可能修改或替换另一个的场景，或用 `close_session` 退出它，一次耗时的渲染也会推迟其他 agent 的调用。
+- **连接的 agent 除非指明项目，否则共享一个 Blender** — 通过 WASD Engine 的 MCP 服务器连接、调用时既未传入 `project` 也未传入 `session` 的 agent 共用一个打开的场景、Python 命名空间和一组检查点，因此其中一个可能修改或替换另一个的场景，或用 `close_session` 退出它，一次耗时的渲染也会推迟其他 agent 的调用。
 - **空闲的 Session 会丢失场景** — Session 的工作进程在 `workerIdleTimeoutMs` 内没有调用时停止，在另一个 Session 等待工作进程时已有 `workerReclaimIdleMs` 没有调用而停止，或在另一个 Session 启动时发现电脑内存不足而停止，未保存的场景随之丢失；该 Session 下一次调用作用于场景的工具时不执行而失败，并说明这一点。
 - **没有窗口** — 工具不提供视口、界面，也不提供窗口或区域截图，需要窗口的操作符会失败；`render_preview` 是查看场景的唯一方式，`render` 需要相机。
 - **脚本运行只持续一次工具调用** — `run_script` 调用会等待其运行结束，所有运行都在 `toolCallTimeoutMs` 减去 30 s（默认 870 s）之内结束；更长的任务需要更大的预算或多次调用。

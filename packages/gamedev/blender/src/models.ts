@@ -34,7 +34,7 @@ import { markSheetsFolder, writeWhole } from '@deepseek-ai/dsh-game-mcp/kit'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { MIN_MODEL_TIMEOUT_MS } from './environment.ts'
 import type { ModelHandOvers } from './model-uploads.ts'
-import { absoluteFile } from './paths.ts'
+import { fileArgument } from './paths.ts'
 import type { BlenderScripts, ScriptCallReport, ScriptRunReport } from './scripts.ts'
 import type { BlenderServerOptions } from './types.ts'
 
@@ -91,16 +91,16 @@ function buildModelsInput(maxTimeoutSeconds: number, defaultTimeoutSeconds: numb
   const minTimeoutSeconds = MIN_MODEL_TIMEOUT_MS / 1000
   return {
     models: z.array(z.object({
-      script: absoluteFile('The model\'s Python script.', '.py'),
-      glb: absoluteFile('The .glb file to write; its name without .glb is the model\'s name.', '.glb'),
-      blend: absoluteFile('The .blend file to save; default: the script\'s path ending in .blend. The measurements go beside it as .json.', '.blend')
+      script: fileArgument('The model\'s Python script.', '.py'),
+      glb: fileArgument('The .glb file to write; its name without .glb is the model\'s name.', '.glb'),
+      blend: fileArgument('The .blend file to save; default: the script\'s path ending in .blend. The measurements go beside it as .json.', '.blend')
         .optional(),
       args: z.array(z.string().max(ARG_MAX)).max(MAX_MODEL_ARGS).optional().describe('Arguments the script reads from sys.argv after "--".'),
       replace: z.boolean().optional().describe('Replace the model\'s .glb and .blend even when this tool did not write them or they changed since, '
         + 'such as a .blend rigged in a session (default false).'),
     })).min(1).max(MAX_MODELS).describe('The models, one script each.'),
-    sheet: absoluteFile('A .png file for one picture of all the models, each in its own cell; a file there is replaced.', '.png').optional(),
-    sheet_with: z.array(absoluteFile('A .glb file.', '.glb')).max(MAX_SHEET_WITH).optional()
+    sheet: fileArgument('A .png file for one picture of all the models, each in its own cell; a file there is replaced.', '.png').optional(),
+    sheet_with: z.array(fileArgument('A .glb file.', '.glb')).max(MAX_SHEET_WITH).optional()
       .describe('.glb files from earlier calls to show on the sheet too.'),
     pictures: z.boolean().optional().describe('Return each model\'s picture (default true); false returns only the sheet.'),
     timeout_seconds: z.int().min(minTimeoutSeconds).max(Math.max(minTimeoutSeconds, maxTimeoutSeconds)).optional()
@@ -1071,7 +1071,7 @@ export function buildModelsTool(
       + 'positions, textures, and notes on what looks wrong, followed by the pictures. A script that fails reports its error and line, '
       + 'and the other models are still built. To change a model, edit its script and call this tool again with only that model. Set '
       + 'sheet to also get one picture of all the models, each in its own cell with its name and size, which is the picture to pass to '
-      + 'graphics_review. This tool does not use or change the Blender session\'s scene.',
+      + 'graphics_review. Paths may start from the game project folder. This tool does not use or change the Blender session\'s scene.',
     input: buildModelsInput(maxTimeoutSeconds, defaultTimeoutSeconds),
     async run(args, signal) {
       const started = Date.now()

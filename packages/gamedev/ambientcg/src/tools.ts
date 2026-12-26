@@ -178,6 +178,7 @@ const DOWNLOAD_SCHEMA = {
     resolution: STRING,
     directory: STRING,
     maps: STRINGS,
+    notSaved: { type: 'string', description: 'Why maps that the call named are not among the files.' },
     files: WRITTEN_FILES_SCHEMA,
     totalBytes: INTEGER,
     downloadedBytes: {
@@ -378,6 +379,7 @@ function renderDownload(value: DownloadValue): string {
   return [
     `Saved ${value.name} (ambientCG ${KIND_NAME[value.type]} ${value.id}, ${value.format} at ${value.resolution}) in ${value.directory}: ${value.files.length} ${value.files.length === 1 ? 'file' : 'files'}, ${kilobytes(value.totalBytes)} (${savedCounts(value.files).join(', ')}).`,
     `Files: ${value.files.map(file => file.path).join(', ')}.`,
+    ...value.notSaved === undefined ? [] : [`Not saved: ${value.notSaved}`],
     `Source: ${value.page}; license ${value.license}, no attribution required. Record the source with the asset.`,
     ...note === '' ? [] : [note],
   ].join('\n')
@@ -521,6 +523,7 @@ export function ambientCgToolDefinitions(host: AmbientCgToolHost, surface: Ambie
         resolution: archive.resolution,
         directory,
         maps: saved.maps,
+        ...saved.notSaved === undefined ? {} : { notSaved: saved.notSaved },
         files: saved.files.map(file => ({ ...file })),
         totalBytes: saved.files.reduce((total, file) => total + file.bytes, 0),
         downloadedBytes: saved.fetchedBytes,

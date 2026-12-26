@@ -25,6 +25,7 @@ const call: GameMcpCall = {
   signal: new AbortController().signal,
   session: () => Promise.reject(new Error('the review needs no Session')),
   reveal: () => {},
+  projects: [],
 }
 
 describe('graphicsReviewMcpProvider', () => {

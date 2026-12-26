@@ -46,6 +46,11 @@ export interface AppMcpPlugin<C> {
   readonly makers?: AppToolMakers
   /** What each call of the server's tools waits for before it goes to the server; absent, calls go at once. */
   readonly ready?: AppToolsReady
+  /**
+   * Names of the tools' arguments that hold a file path or a list of them, at any depth, which a connected agent may give
+   * relative to its game project folder; the server's own `pathArguments` do the same for a Session's calls. Absent, none.
+   */
+  readonly pathArguments?: readonly string[]
 }
 
 /**
@@ -100,6 +105,6 @@ export function registerAppMcpPlugin<C extends AppMcpPluginConfig & { readonly [
     startupTimeoutMs: config.startupTimeoutMs,
   })
   if (plugin.ready !== undefined) holdSessionCalls(ctx, plugin.serverName, plugin.ready)
-  if (plugin.makers !== undefined) reportSessionCalls(ctx, plugin.serverName, plugin.makers)
+  if (plugin.makers !== undefined) reportSessionCalls(ctx, plugin.serverName, plugin.makers, plugin.pathArguments)
   if (plugin.gameMcp !== undefined) offerAppTools(ctx, plugin.serverName, plugin.gameMcp, plugin)
 }

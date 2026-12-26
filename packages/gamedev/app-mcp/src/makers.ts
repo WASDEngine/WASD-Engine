@@ -4,8 +4,8 @@
  * runs on a model the Host knows; an agent connected through WASD Engine's MCP server names its own in `model`, which
  * `offerAppTools` adds to those tools' parameters and takes out of the arguments. The server never learns the maker,
  * and a Session's model never sees that anything asks for it. Each call is reported as it starts, with the Session
- * whose worker runs it, which the server's tools receive too, and with its end, so that the plugin can tell which call
- * made what a tool hands over.
+ * whose worker runs it and the absolute paths of its files, which the server's tools receive too, and with its end, so
+ * that the plugin can tell which call made what a tool hands over.
  *
  * @module
  */
@@ -13,6 +13,8 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-llm'
 import type { TOOL_ABORTED_BEFORE_DISPATCH, ToolDispatchExecution } from '@deepseek-ai/dsh-tools'
+import type {} from '@deepseek-ai/dsh-working-directory'
+import { absolutePaths } from './path-arguments.ts'
 
 /** The error code of a call that ended before its tool ran; the plugin loads none of the tools package's values. */
 const ABORTED_BEFORE_DISPATCH: typeof TOOL_ABORTED_BEFORE_DISPATCH = 'ABORTED_BEFORE_DISPATCH'
@@ -32,7 +34,7 @@ export interface AppToolMaker {
 export interface AppToolCall {
   /** The tool's name as the server lists it, such as `build_models`. */
   readonly tool: string
-  /** The arguments the server receives, which it has not checked yet. */
+  /** The arguments the tool receives, with the paths absolute that start from a known folder; the server has not checked them yet. */
   readonly args: unknown
   /** Who the call comes from; it never rejects. */
   readonly maker: Promise<AppToolMaker>
@@ -77,20 +79,36 @@ async function sessionModel(ctx: Context, exec: ToolDispatchExecution): Promise<
 }
 
 /**
+ * A Session's arguments with absolute paths, as the server completes them from the folder that the MCP client names.
+ * @param ctx - the plugin's context, with the optional working-directory service.
+ * @param exec - the Session's call.
+ * @param names - names of the arguments that hold paths.
+ * @returns the arguments.
+ */
+function completedArguments(ctx: Context, exec: ToolDispatchExecution, names: ReadonlySet<string>): unknown {
+  const { agent, arguments: args } = exec
+  if (agent === undefined || typeof args !== 'object' || args === null) return args
+  return absolutePaths(args, names, ctx.get('workingDirectory')?.get(agent.session)).args
+}
+
+/**
  * Report the Sessions' calls of the tools whose makers a plugin asks for, for the plugin's lifetime. A call counts as
  * one that ran unless its result says that it was cancelled before its tool ran.
  * @param ctx - plugin context.
  * @param serverName - the server's MCP manager name.
  * @param makers - the tools, and what receives their calls.
+ * @param pathArguments - names of the arguments that hold paths, at any depth.
  */
-export function reportSessionCalls(ctx: Context, serverName: string, makers: AppToolMakers): void {
+export function reportSessionCalls(ctx: Context, serverName: string, makers: AppToolMakers, pathArguments: readonly string[] = []): void {
   const prefix = `mcp__${serverName}__`
+  const names = new Set(pathArguments)
   ctx.on('tools/execute', async (exec, next) => {
     const tool = exec.name.startsWith(prefix) ? exec.name.slice(prefix.length) : undefined
     if (tool === undefined || !makers.tools.includes(tool)) return await next()
     const maker = sessionModel(ctx, exec).then(model => ({ model, agent: SESSION_AGENT }))
     const ended = Promise.withResolvers<boolean>()
-    makers.called({ tool, args: exec.arguments, maker, ...exec.agent === undefined ? {} : { session: exec.agent.id }, ran: ended.promise })
+    const session = exec.agent === undefined ? {} : { session: exec.agent.id }
+    makers.called({ tool, args: completedArguments(ctx, exec, names), maker, ...session, ran: ended.promise })
     try {
       const result = await next()
       ended.resolve(result.error?.info?.code !== ABORTED_BEFORE_DISPATCH)

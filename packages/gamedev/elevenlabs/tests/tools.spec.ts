@@ -185,7 +185,8 @@ describe('elevenlabs_sound_effect and elevenlabs_music', () => {
     const probe = await probeAudio(async (offset, length) => file.subarray(offset, offset + length), file.length)
     expect(probe?.loop).toEqual({ start: 0, end: 95_999 })
     const short = await callTool(current, 'elevenlabs_sound_effect', { prompt: 'blip', path: 'blip.wav', duration_seconds: 0.2 })
-    expect(text(short)).toContain('duration_seconds must be from 0.5 to 30.')
+    expect(text(short).split('\n')[1]).toBe('duration_seconds goes from 0.5 to 30: 1 sound used 0.5.')
+    expect(current.api.requests.at(-1)?.body).toEqual({ prompt: 'blip', loop: false, duration_seconds: 0.5, format: 'wav' })
   })
 
   it('refuses a network path before any request, so no other computer is reached with the user\'s credentials', async () => {

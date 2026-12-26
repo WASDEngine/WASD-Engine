@@ -1,10 +1,10 @@
 # The fork's checks on every push to main and every pull request: the build, the vitest runs that steps 3 to 7 of
 # the merge checklist name (wasdengine/FORK.md), the recorded-session snapshot replays, the runtime script tests, the
 # documentation checks of step 10, and, in jobs of their own, the hygiene gates and lint of step 8, the fork's Web e2e
-# of step 9, the game tools' end-to-end suites, the packaging tests of the Unreal build for Windows, and the shells that
-# run the Agent's commands on Windows.
+# of step 9, the game tools' end-to-end suites, and what only Windows can check: the packaging of the Unreal build, the
+# exit codes of Blender scripts, and the shells that run the Agent's commands.
 # Upstream's CI targets DeepSeek's runners and secrets, so the fork deletes it; this workflow runs the part the fork
-# relies on, on macOS, where the fork is developed, apart from the last two jobs, which run on Windows.
+# relies on, on macOS, where the fork is developed, apart from the last three jobs, which run on Windows.
 #
 # Actions are pinned to full commit SHAs (the release is noted beside each).
 name: WASD checks
@@ -372,6 +372,23 @@ jobs:
       # Synthetic receipts and inert binaries exercise native file operations and the system's tar.exe.
       - name: Stage, pack, extract and update a Windows runtime
         run: python -B -m unittest discover --start-directory wasdengine/unreal --pattern 'test_windows.py'
+
+  blender-windows:
+    name: Windows Blender script exits
+    runs-on: windows-2025
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: packages/gamedev/blender
+
+      # The worker file against stand-ins for Blender's modules, ending its process as only Windows' Python can.
+      - name: End a script run and a worker with their exit codes
+        run: python -B -m unittest discover --start-directory packages/gamedev/blender/tests --pattern 'test_wasd_blender_worker.py'
 
   # The Agent's commands on Windows: cmd.exe and the runner's own PowerShells in place of a PowerShell that does not
   # work, without a sandbox and in both confined modes of the Windows sandbox, and an Agent terminal whose first shell
