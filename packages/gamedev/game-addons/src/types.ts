@@ -7,6 +7,8 @@ import type {} from '@deepseek-ai/dsh-typert-protocol'
 
 declare module '@deepseek-ai/dsh-typert-protocol' {
   interface RemoteErrorDetailsMap {
+    /** Missing or invalid owner review. */
+    'game-addons/invalid-review': Record<string, never>
     /** The id names no catalog add-on. */
     'game-addons/unknown-addon': { readonly id: string }
     /** The switches cannot be saved: the Host runs no Settings service, or the plugin has no profile entry. */
@@ -395,4 +397,31 @@ export interface GameAddonRemoveResult {
    * as `[section] key`; absent when there are none.
    */
   readonly kept?: readonly string[]
+}
+
+/** The change to one Godot add-on that the project owner can review in Add-ons. */
+export type GameAddonAction = 'install' | 'remove'
+
+/** One difference between the project's copy and the proposed result, or a local edit that the result already has. */
+export interface GameAddonChange {
+  /** Relative to the add-on folder. */
+  readonly path: string
+  /** Whether this file differs from the last installation. Absent when no file list was recorded. */
+  readonly local?: boolean
+  /** Change from the project to the proposed result. */
+  readonly change: 'add' | 'delete' | 'edit' | 'same'
+  /** A unified diff for small text files, omitted for binary files, long diffs and unchanged files. */
+  readonly patch?: string
+}
+
+/** Owner-only comparison of one project folder with a staged installation or its removal. */
+export interface GameAddonReview {
+  /** Fingerprint of this project, action, installed copy and proposed version, checked again before the move. */
+  readonly fingerprint: string
+  /** True when the installation recorded the files it wrote. */
+  readonly verified: boolean
+  /** Changed paths, local edits first. */
+  readonly changes: readonly GameAddonChange[]
+  /** How many more paths changed beyond the display limit. */
+  readonly omitted: number
 }

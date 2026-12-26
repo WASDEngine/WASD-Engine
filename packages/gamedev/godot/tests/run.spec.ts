@@ -887,6 +887,8 @@ posix('user input', () => {
       { kind: 'mouse_motion', x: 5, y: 5, dx: 3, dy: 1 },
     ])
     run.sendUserInput([{ wait: 0.2 }])
+    // The game logs a request before it answers it, so the wait may still be queued behind the last batch.
+    await until(async () => (await fakeRequests(project)).filter(request => request.type === 'input').length === 3)
     const flood: GodotInputEvent[] = Array.from({ length: MAX_INPUT_EVENTS + 20 }, (_, index) => ({ kind: 'key', keycode: index + 1, pressed: true }))
     run.sendUserInput(flood)
     await until(async () => (await fakeRequests(project)).filter(request => request.type === 'input').length === 4)

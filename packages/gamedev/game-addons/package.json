@@ -64,6 +64,7 @@
     "@deepseek-ai/dsh-game-mcp": "workspace:*",
     "@deepseek-ai/dsh-typert-protocol": "workspace:*",
     "@deepseek-ai/schemastery": "workspace:~",
+    "diff": "^9.0.0",
     "yaml": "^2.4.2",
     "yauzl": "^3.4.0",
     "zod": "4.6.6"

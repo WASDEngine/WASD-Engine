@@ -694,8 +694,9 @@ posix('driving the game', () => {
     expect(result.content.at(-1)).toMatchObject({ type: 'image' })
     expect(text(result)).toContain('Screenshot at frame')
     await callTool(c, 'godot_input', { events: [click], coordinate_space: 'window' })
-    // A motion by dx and dy alone, as a game that captures the mouse reads it, takes place at the window's center.
+    // Mouse events without a position take place where the calls before left the mouse.
     await callTool(c, 'godot_input', { events: [{ kind: 'mouse_motion', dx: 8, dy: -4 }] })
+    await callTool(c, 'godot_input', { events: [{ kind: 'mouse_button', button: 'left', pressed: false }] })
     // A restart keeps the latest screenshot for a window of the same size.
     await callTool(c, 'godot_run')
     await callTool(c, 'godot_input', { events: [click] })
@@ -705,7 +706,8 @@ posix('driving the game', () => {
       [{ kind: 'key', key: 'Space', pressed: true, hold: 0.1 }],
       [{ ...click, x: 200, y: 100 }, { kind: 'mouse_motion', x: 20, y: 20 }],
       [click],
-      [{ kind: 'mouse_motion', dx: 16, dy: -8, x: 320, y: 180 }],
+      [{ kind: 'mouse_motion', dx: 16, dy: -8, x: 116, y: 42 }],
+      [{ kind: 'mouse_button', button: 'left', pressed: false, x: 116, y: 42 }],
       [{ ...click, x: 200, y: 100 }],
     ])
     expect(text(await callTool(c, 'godot_input', { events: [{ kind: 'key', pressed: true }] }))).toContain('a key event needs key or keycode')
@@ -728,7 +730,20 @@ posix('driving the game', () => {
     expect(text(await callTool(c, 'godot_input', { events: [{ kind: 'mouse_motion', dx: 12, dy: -5 }] }))).toMatch(/^Sent 1 events/u)
     expect((await fakeRequests(c.project)).filter(request => request.type === 'input').slice(-2).map(request => request.events)).toEqual([
       [click],
-      [{ kind: 'mouse_motion', dx: 12, dy: -5, x: 160, y: 100 }],
+      [{ kind: 'mouse_motion', dx: 12, dy: -5, x: 112, y: 45 }],
+    ])
+  })
+
+  it('keeps the mouse at the window\'s center in a game that captures it, and presses what a call only names', async () => {
+    const c = await started({ game: { game: { mouseMode: 2 } } })
+    const look = { kind: 'mouse_motion', dx: 8, dy: -4 }
+    await callTool(c, 'godot_input', { events: [{ kind: 'mouse_motion', x: 10, y: 10 }] })
+    await callTool(c, 'godot_input', { events: [look, { button: 'left' }, { key: 'R', wait: 0.01 }, look] })
+    expect((await fakeRequests(c.project)).filter(request => request.type === 'input').at(-1)?.events).toEqual([
+      { ...look, x: 320, y: 180 },
+      { kind: 'mouse_button', button: 'left', pressed: true, hold: 0.1, x: 320, y: 180 },
+      { kind: 'key', key: 'R', pressed: true, hold: 0.1, wait: 0.01 },
+      { ...look, x: 320, y: 180 },
     ])
   })
 

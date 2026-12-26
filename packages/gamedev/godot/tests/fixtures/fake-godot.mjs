@@ -138,7 +138,7 @@ async function runGame(section) {
   const state = { frame: 1, paused: false, width: section.width ?? 640, height: section.height ?? 360, sequence: 0, stream: undefined, frozen: false, presenting: true }
   const status = () => ({
     type: 'status', frame: state.frame, fps: 60, paused: state.paused, scene: section.scene ?? 'res://main.tscn',
-    mouseMode: 0, width: state.width, height: state.height, droppedLogs: 0,
+    mouseMode: section.mouseMode ?? 0, width: state.width, height: state.height, droppedLogs: 0,
   })
   const hello = {
     type: 'hello', protocol: section.protocol ?? 3, token: section.token ?? token, pid: process.pid, godot: '4.7.2-stable (fake)',
@@ -345,7 +345,9 @@ async function runGame(section) {
         if (waited > 0) await sleep(waited * 1000)
         state.frame += 1
         const events = timedOut ? Math.floor(message.events.length / 2) : message.events.length
-        return reply(message.id, { events, frames: 1 + Math.round(waited * 60), seconds: waited, frame: state.frame, timedOut, cancelled: false })
+        // The `checkpoint` section is what the scene returns after a replay.
+        const checkpoint = message.replay === undefined || section.checkpoint === undefined ? {} : { checkpoint: section.checkpoint }
+        return reply(message.id, { events, frames: 1 + Math.round(waited * 60), seconds: waited, frame: state.frame, timedOut, cancelled: false, ...checkpoint })
       }
       case 'wait': {
         // `timedOut` answers as a wait that its real-time limit ended halfway.

@@ -56,7 +56,7 @@ WASDEngine 覆盖层 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasden
 
 ### 工具
 
-`image_generate` 接受 `items`（一组图像），或 `prompt` 和 `path`（单张图像）。路径的扩展名决定文件类型：`.png`、`.jpg` 或 `.jpeg`、`.webp`。调用的设置适用于每张图像，单个条目可以设置自己的 `images`、`aspect_ratio`、`size`、`transparent`、`width`、`height` 和 `margin`。
+`image_generate` 接受 `items`（一组图像），或 `prompt` 和 `path`（单张图像）。路径的扩展名决定文件类型：`.png`、`.jpg` 或 `.jpeg`、`.webp`。调用的设置适用于每张图像，单个条目可以设置自己的 `images`、`aspect_ratio`、`size`、`transparent`、`width`、`height`、`margin` 和 `replace`。
 
 | 参数 | 含义 |
 |---|---|
@@ -69,9 +69,9 @@ WASDEngine 覆盖层 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasden
 | `aspect_ratio` | `1:1`、`2:3`、`3:2`、`3:4`、`4:3`、`4:5`、`5:4`、`9:16`、`16:9`、`21:9`、`1:4`、`4:1`、`1:8` 或 `8:1`；未指定时取最接近 `width` 和 `height` 的形状，否则在 `match_first` 组中取第一个条目的形状，否则取第一张图像的形状，否则为 `1:1` |
 | `size` | `1K`（约 100 万像素，默认）、`2K`（约 400 万像素）或 `4K`（约 1600 万像素） |
 | `transparent` | 在透明背景上制作图像，保存为 `.png` 或 `.webp` |
-| `width` 和 `height` | 保存文件的精确像素尺寸，各为 16 到 4096；超过该图像 `size` 所能生成的尺寸会在请求前被拒绝 |
+| `width` 和 `height` | 保存文件的精确像素尺寸，各为 16 到 4096；图像的 `size` 不够大时，会改用所需的尺寸生成，并在结果中给出，连 `4K` 也容纳不下的会在请求前被拒绝 |
 | `margin` | 适配后的美术四周留出的透明像素；默认为较短边的 4%（细长或稀疏的美术）到 8%（填满其矩形的美术） |
-| `sheet` | 整组图像总览图的新 `.jpg` 文件 |
+| `sheet` | 整组图像总览图的新 `.jpg` 文件；名称以 `.png` 或 `.webp` 结尾时改为 `.jpg`，没有图像扩展名时加上 `.jpg` |
 | `sheet_small` | 在格子下方把每张图像再画进一个这么多像素的正方形中，取值 16 到 128 |
 | `sheet_color` | 总览图中图像背后的颜色，格式为 `#rrggbb`；默认为灰色棋盘格 |
 | `replace` | 覆盖已存在的文件；未指定时，若一组中有文件已存在，调用会被拒绝并列出这些文件 |
@@ -147,7 +147,7 @@ WASD Engine API 按 Google 为 Nano Banana 3 定的 API 价格，根据 Google �
 
 #### Token 影响
 
-会话的声明约为 5,500 个字符的 JSON：1,326 个字符的说明和约 4,100 个字符的参数。提供方的一行为 MCP 服务器的说明增加约 120 个字符，它的指南约 1,100 个字符，出现在 `plugin` 为 `image` 的 `search_game_tools` 结果中。
+会话的声明约为 5,600 个字符的 JSON：1,326 个字符的说明和约 4,200 个字符的参数。提供方的一行为 MCP 服务器的说明增加约 120 个字符，它的指南约 1,100 个字符，出现在 `plugin` 为 `image` 的 `search_game_tools` 结果中。
 
 #### KV Cache 影响
 

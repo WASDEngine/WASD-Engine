@@ -11,13 +11,13 @@ import type { AttachmentStore, ImageAttachmentRef } from '@deepseek-ai/dsh-attac
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
 import { holdCaptureFile, newScreenshotFile, type CaptureFile } from './captures.ts'
 import { argumentError } from './errors.ts'
+import type { SequenceEvent } from './input.ts'
 import { resolveResFile } from './project.ts'
 import type { GodotRun, ScreenshotRegion } from './run.ts'
 import type { GodotSession } from './runs.ts'
 import type { ScreenshotOutcome } from './tool-text.ts'
 import type { GodotToolHost, GodotToolSurface } from './tools.ts'
 import type { CapturedScreenshot, ImageValue, ScreenshotValue } from './tool-parts.ts'
-import type { GodotInputEvent } from './types.ts'
 
 /** Default `max_width` of `godot_screenshot`, and the largest width of the screenshot `godot_input` and `godot_wait` take. */
 export const SCREENSHOT_WIDTH = 1280
@@ -329,7 +329,7 @@ export async function savingTo<T>(file: CaptureFile | undefined, capture: () => 
  * @throws the input sequence's failure, other than the cancellation that ends it with the capture.
  */
 export async function captureWithInput(
-  run: GodotRun, seconds: number, events: readonly GodotInputEvent[] | undefined, signal: AbortSignal,
+  run: GodotRun, seconds: number, events: readonly SequenceEvent[] | undefined, signal: AbortSignal,
 ): ReturnType<GodotRun['audio']> {
   const capture = run.audio(seconds, signal)
   if (events === undefined || events.length === 0) return await capture

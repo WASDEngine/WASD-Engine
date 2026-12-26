@@ -15,7 +15,7 @@
 #   --godot-ref <ref>           Godot tag or branch to clone (default 4.8-stable)
 #   --source <dir>              build this Godot checkout instead of cloning; patches
 #                               missing from it are applied, and it is never re-cloned or reset
-#   --version <version>         runtime version (default 4.8-wasd.2)
+#   --version <version>         runtime version (default 4.8-wasd.3)
 #   --install <dataRoot>        install the archive into <dataRoot>/runtime/<version>/
 #   --jobs <n>                  parallel SCons jobs (default: Godot's choice from the CPU count)
 #   --scons-cache <dir>         SCons cache directory (Godot's cache_path option)
@@ -43,7 +43,7 @@ godot_commit=6b1d9928daae3867beddb1110a99468b4b09cf34
 godot_ref=$godot_tag
 godot_ref_given=false
 source_dir=
-version=4.8-wasd.2
+version=4.8-wasd.3
 install_root=
 jobs=
 scons_cache=

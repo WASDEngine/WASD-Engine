@@ -59,11 +59,13 @@ WASDEngine 覆盖层 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasden
 | 纹理 | `jpg`、`png` 或 `exr` 贴图；带贴图的 `gltf`、`blend` 或 `mtlx` 材质 | `jpg` 贴图：除名称以 `nor_dx` 结尾的 DirectX 法线贴图外的全部贴图；`maps` 可指定其他贴图 |
 | 模型 | 带缓冲区和纹理的 `gltf`、`fbx`、`blend` 或 `usd` | `gltf` |
 
+`maps` 接受 Poly Haven 的名称（`Diffuse`、`nor_gl`、`Rough`、`AO`、`arm`），不区分大小写，也接受常见的其他名称（`color`、`albedo`、`normal`、`roughness`、`metalness`、`height`）；`normal` 指 OpenGL 法线贴图，Godot 与 Blender 读取的就是它。下载会取得所指定的贴图中该纹理在这种格式和分辨率下具有的那些，并在结果中写明其余的；一张都没有时则失败。
+
 没有 `resolution` 时，下载使用 `1k`；该格式没有 `1k` 时使用最小的分辨率。超过 `maxDownloadBytes` 的下载在写入任何内容之前失败，并说明其大小。
 
 一次下载要么写入全部文件，要么一个也不写入。每个文件先流式写入目标旁边的临时文件，其大小和 MD5 摘要必须与 Poly Haven 文件列表一致，只有在所有文件都完好到达后，这些文件才替换各自的目标。失败或取消的下载一个文件也不写入，它创建的文件夹在本插件没有其他正在运行的下载使用后、仍为空时会被删除，因此无论本插件的多次失败下载以何种顺序结束，都不会留下文件夹；跨进程时成立的保证见 [kit](../game-mcp/README.zh.md#helpers-for-game-tool-plugins)。已在原位且摘要相同的文件不会再次下载。内容不同的文件，例如用户编辑过的纹理，会在写入任何内容之前中止下载，除非 `replace` 为 true。文件列表中会离开下载文件夹的路径同样会中止下载。
 
-工具预期的每个失败都是一个 `PolyHavenError`，其代码说明下一步怎么做，因此工具结果会记录类名和代码：`POLYHAVEN_ASSET_NOT_FOUND`，也用于 Poly Haven 列出却没有文件的素材；`POLYHAVEN_FILES_NOT_FOUND`，表示素材缺少所指定的格式、分辨率或贴图；`POLYHAVEN_TOO_LARGE`；`POLYHAVEN_ALREADY_EXISTS`；`POLYHAVEN_DOWNLOAD_CORRUPT`；`POLYHAVEN_DISK_FAILED`，表示磁盘无法创建、读取、写入或移动某个文件夹或文件，消息中写明文件和错误代码；以及 `POLYHAVEN_REQUEST_FAILED`，其 `cause` 保留请求的 HTTP 状态码。[`src/errors.ts`](src/errors.ts) 给出每个代码的含义。违反参数 schema 无法表达的规则的参数，例如格式错误的 id、超出范围的 `limit`，或者与没有贴图的格式一起给出的 `maps`，以 `ToolArgsError`（`INVALID_ARGS`）失败；工作目录服务报告它自己的失败；被取消的调用以其取消结束。
+工具预期的每个失败都是一个 `PolyHavenError`，其代码说明下一步怎么做，因此工具结果会记录类名和代码：`POLYHAVEN_ASSET_NOT_FOUND`，也用于 Poly Haven 列出却没有文件的素材；`POLYHAVEN_FILES_NOT_FOUND`，表示素材缺少所指定的格式或分辨率，或缺少调用指定的全部贴图；`POLYHAVEN_TOO_LARGE`；`POLYHAVEN_ALREADY_EXISTS`；`POLYHAVEN_DOWNLOAD_CORRUPT`；`POLYHAVEN_DISK_FAILED`，表示磁盘无法创建、读取、写入或移动某个文件夹或文件，消息中写明文件和错误代码；以及 `POLYHAVEN_REQUEST_FAILED`，其 `cause` 保留请求的 HTTP 状态码。[`src/errors.ts`](src/errors.ts) 给出每个代码的含义。违反参数 schema 无法表达的规则的参数，例如格式错误的 id、超出范围的 `limit`，或者与没有贴图的格式一起给出的 `maps`，以 `ToolArgsError`（`INVALID_ARGS`）失败；工作目录服务报告它自己的失败；被取消的调用以其取消结束。
 
 通过 WASD Engine 的 MCP 服务器连接的 agent 在提供方 `polyhaven` 下使用这些工具，不需要会话：`polyhaven_search` 与 `polyhaven_asset` 标记为只读，预览图以 JPEG 字节的形式跟在结果文本之后，`polyhaven_download` 要求 `directory` 为绝对路径。服务器指令中提供方的那一行要求 agent 在制作素材之前先到这里查找；它的指南要求在制作或生成天空、贴图或模型之前先到这里查找，并下载符合游戏美术风格的素材。
 
@@ -133,7 +135,7 @@ Poly Haven 的素材采用 CC0 许可，游戏可以使用它们，包括商业�
 
 #### 模型可见内容
 
-搜索结果写明查询、匹配数量，并为每个素材列出一行：id、名称、种类、分类、最大分辨率、真实尺寸、多边形数和 Poly Haven 的描述，并说明每个素材都采用 CC0 许可；没有查询的结果还会列出分类及其素材数量。素材结果列出各格式及每种分辨率的大小以及纹理的贴图，当会话的模型接受图像时，后面附上作为附件的预览图。下载结果写明文件夹、文件及其总大小、其中多少个是新下载、替换或已在原位的、打开素材的文件、来源页面、作者与许可，以及 Godot 和 Blender 如何打开该格式。失败结果写明素材提供的内容，例如其格式或分辨率、Poly Haven 拒绝的原因，或者对于磁盘上的失败写明文件和错误代码，例如 `The download failed on the disk while it wrote textures/rock_diff_1k.jpg: ENOSPC: no space left on device, write; nothing was saved.`，后面接着说明要检查什么；参数 schema 无法拒绝的参数，其说明前面带有 `invalid arguments: `，例如 `invalid arguments: limit must be an integer from 1 to 50.`。
+搜索结果写明查询、匹配数量，并为每个素材列出一行：id、名称、种类、分类、最大分辨率、真实尺寸、多边形数和 Poly Haven 的描述，并说明每个素材都采用 CC0 许可；没有查询的结果还会列出分类及其素材数量。素材结果列出各格式及每种分辨率的大小以及纹理的贴图，当会话的模型接受图像时，后面附上作为附件的预览图。下载结果写明文件夹、文件及其总大小、其中多少个是新下载、替换或已在原位的、调用指定而该纹理没有的贴图、打开素材的文件、来源页面、作者与许可，以及 Godot 和 Blender 如何打开该格式。失败结果写明素材提供的内容，例如其格式或分辨率、Poly Haven 拒绝的原因，或者对于磁盘上的失败写明文件和错误代码，例如 `The download failed on the disk while it wrote textures/rock_diff_1k.jpg: ENOSPC: no space left on device, write; nothing was saved.`，后面接着说明要检查什么；参数 schema 无法拒绝的参数，其说明前面带有 `invalid arguments: `，例如 `invalid arguments: limit must be an integer from 1 to 50.`。
 
 #### Token 影响
 

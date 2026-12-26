@@ -22,6 +22,7 @@ import { AudioReply } from './audio.ts'
 import type { GameEngineLaunch } from './engines.ts'
 import { GODOT_ERROR } from './errors.ts'
 import { importFailure, type GodotImportOutcome, type ProjectImports } from './imports.ts'
+import { pointerAfter, type PointerPosition, type SequenceEvent } from './input.ts'
 import { fixedFps } from './launch.ts'
 import { LogRing, type LogSequence } from './logs.ts'
 import { describeEditorStall, describeExit, formatSeconds, lastLines, parseEngineOutput, type EngineOutputLine } from './output.ts'
@@ -55,6 +56,9 @@ export const LIMIT_FPS = 10
 
 /** The rendering method of Godot's Web builds, which a Web run (`GodotRunSpec.web`) passes as `--rendering-method`. */
 export const WEB_RENDERING_METHOD = 'gl_compatibility'
+
+/** The `Input.MouseMode` of a game that captures the mouse. */
+const MOUSE_MODE_CAPTURED = 2
 
 /**
  * Most milliseconds between two checks of the game's silence while requests wait for it, so that the lateness of a check
@@ -318,6 +322,7 @@ const RecordStopReply = z.object({
 })
 
 const InputReply = z.object({
+  checkpoint: z.string().max(1024).optional(),
   events: z.number().int(),
   frames: z.number().int(),
   seconds: z.number(),
@@ -500,12 +505,12 @@ interface RequestOptions {
  * @param events - validated events.
  * @returns the wait seconds and the frames.
  */
-function sequenceNeeds(events: readonly GodotInputEvent[]): { readonly seconds: number; readonly frames: number } {
+function sequenceNeeds(events: readonly SequenceEvent[]): { readonly seconds: number; readonly frames: number } {
   let seconds = 0
   let frames = 1
-  for (const event of events) {
-    if (!('wait' in event) || event.wait === 0) continue
-    seconds += event.wait
+  for (const { wait = 0 } of events) {
+    if (wait === 0) continue
+    seconds += wait
     frames += 1
   }
   return { seconds, frames }
@@ -582,7 +587,9 @@ export class GodotRun {
   private readonly ended = Promise.withResolvers<void>()
   private nextRequestId = 0
   private window: { readonly width: number; readonly height: number } | undefined
-  private progress: { readonly fps: number; readonly frame: number; readonly mouseMode: number } | undefined
+  private progress: Pick<GodotRunView, 'fps' | 'frame' | 'mouseMode' | 'preview'> | undefined
+  /** Where the latest mouse event of a call or the Game tab left the mouse. */
+  private mouse: PointerPosition | undefined
   private currentScene: string | undefined
   private renderer: string | undefined
   private godot: string | undefined
@@ -786,6 +793,15 @@ export class GodotRun {
       warningCount: this.logs.issues.warnings,
       startedAt: this.startedAt,
     }
+  }
+
+  /**
+   * Where the mouse is in the game window.
+   * @returns the position in window pixels, or undefined before any mouse event and while the game captures the mouse,
+   *   which then stays at the window's center.
+   */
+  get pointer(): PointerPosition | undefined {
+    return this.progress?.mouseMode === MOUSE_MODE_CAPTURED ? undefined : this.mouse
   }
 
   /**
@@ -1010,14 +1026,19 @@ export class GodotRun {
    * Run one input sequence of the agent; its waits and holds take real time. The sequence ends early, with
    * `timedOut`, once the time it needs at {@link LIMIT_FPS} plus `requestTimeoutMs` of real time have passed since
    * the game received it, also while it waited behind other input, so it cannot hold up later input for longer.
-   * @param events - validated events in window pixels.
+   * @param events - validated events in window pixels; one that also gives `wait` counts as one event, which ends after its wait.
    * @param signal - cancellation; the game also drops the sequence and releases what it pressed.
+   * @param replay - schedule each event by physics tick after a synchronous project reset.
    * @returns completion facts.
    */
-  async input(events: readonly GodotInputEvent[], signal: AbortSignal): Promise<InputReply> {
+  async input(
+    events: readonly SequenceEvent[], signal: AbortSignal, replay?: { readonly seed: number; readonly ticks: readonly number[] },
+  ): Promise<InputReply> {
+    this.mouse = pointerAfter(events) ?? this.mouse
     const needs = sequenceNeeds(events)
-    const timeoutMs = this.limitMs(needs.seconds, needs.frames)
-    return InputReply.parse((await this.send('input', { events, timeoutMs }, { signal, bounded: false })).result)
+    const timeoutMs = this.limitMs(needs.seconds, replay === undefined ? needs.frames : (replay.ticks.at(-1) ?? 0) + 2)
+    const schedule = replay === undefined ? {} : { replay: { seed: replay.seed, ticks: replay.ticks } }
+    return InputReply.parse((await this.send('input', { events, timeoutMs, ...schedule }, { signal, bounded: false })).result)
   }
 
   /**
@@ -1030,6 +1051,7 @@ export class GodotRun {
    */
   sendUserInput(events: readonly GodotInputEvent[]): void {
     this.requireConnection()
+    this.mouse = pointerAfter(events) ?? this.mouse
     enqueueUserEvents(this.userQueue, events)
     if (this.userQueue.length > MAX_INPUT_EVENTS) this.userQueue.splice(0, this.userQueue.length - MAX_INPUT_EVENTS)
     if (!this.userInputInFlight) this.flushUserInput()
@@ -1387,7 +1409,10 @@ export class GodotRun {
 
   private receiveStatus(status: HarnessStatus): void {
     this.window = { width: status.width, height: status.height }
-    this.progress = { fps: status.fps, frame: status.frame, mouseMode: status.mouseMode }
+    this.progress = {
+      fps: status.fps, frame: status.frame, mouseMode: status.mouseMode,
+      ...status.preview === undefined ? {} : { preview: status.preview },
+    }
     this.currentScene = status.scene === '' ? undefined : status.scene
     this.phase = status.paused ? 'paused' : 'running'
     this.bump()

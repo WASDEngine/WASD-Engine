@@ -1,8 +1,12 @@
 /**
  * An app MCP server's tools reach agents connected through WASD Engine's MCP server: the MCP client's registered
- * tools, renamed under the plugin's prefix, with the server's text and images, the server's readiness, and the
- * `session` and `project` parameters that run a call in a named Session's worker.
+ * tools, renamed under the plugin's prefix, with the server's text and images, the server's readiness, the `session`
+ * and `project` parameters that run a call in the worker of a project's or a named Session, and relative paths, which
+ * start from the agent's project folder.
  */
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { GameMcpCall, GameMcpProvider, GameMcpTool } from '@deepseek-ai/dsh-game-mcp'
@@ -30,10 +34,18 @@ function mcpTool(name: string, sent: unknown[] = []): ToolDefinition {
 }
 
 let ctx: Context | undefined
+/** A folder of its own for the specs that need project folders on disk, made on demand. */
+let work: string | undefined
+
+async function workFolder(): Promise<string> {
+  return work ??= await mkdtemp(join(tmpdir(), 'game-mcp-'))
+}
 
 afterEach(async () => {
   await ctx?.fiber.dispose()
   ctx = undefined
+  if (work !== undefined) await rm(work, { recursive: true, force: true })
+  work = undefined
 })
 
 describe('offerAppTools', () => {
@@ -70,8 +82,9 @@ describe('offerAppTools', () => {
     expect(Object.keys(provider).sort()).toEqual(['description', 'id', 'instructions', 'status', 'title', 'tools'])
     expect(sessionNote({ id: 'fake', title: 'Fake' })).toBe('Agents connected through WASD Engine\'s MCP server, such as you, share one Fake session among '
       + 'themselves, apart from the sessions of WASD Engine\'s own conversations, so another connected agent can change its state between your calls. '
-      + 'Agents that work at the same time, such as the subagents of one session, each get a Fake session of their own by passing session, a name such '
-      + 'as their task, to every fake_* call, and project, the absolute path of the game project folder, to the first.')
+      + 'Pass project, the absolute path of the game project folder, to every fake_* call to use a Fake session kept for that project instead; relative '
+      + 'paths start there. Agents that work at the same time, such as the subagents of one session, each get a Fake session of their own by also '
+      + 'passing session, a name such as their task, to every call.')
     expect(provider.tools().map(tool => tool.name)).toEqual(['fake_scene_info'])
     root.effect(() => root.tools.register(mcpTool('mcp__wasd_fake__render')))
     expect(provider.tools().map(tool => tool.name)).toEqual(['fake_scene_info', 'fake_render'])
@@ -107,11 +120,16 @@ describe('session and project', () => {
     return (provided[0] as GameMcpProvider).tools()[0] as GameMcpTool
   }
 
-  /** A connected agent's call whose Sessions are fake Agents named by directory and Session name. */
-  function agentCall(client = 'claude-code') {
+  /**
+   * A connected agent's call whose Sessions are fake Agents named by directory and Session name.
+   * @param client - the agent.
+   * @param projects - the project folders that its earlier calls named.
+   */
+  function agentCall(client = 'claude-code', projects: readonly string[] = []) {
     // The offer reads nothing of the Agent; its id names the directory and the Session name it was resolved for.
     const session = vi.fn((directory: string, name?: string) => Promise.resolve({ id: `${directory}#${name ?? ''}` } as never))
-    const call: GameMcpCall = { client: { id: client, title: client }, signal: new AbortController().signal, session, reveal: vi.fn() }
+    const { signal } = new AbortController()
+    const call: GameMcpCall = { client: { id: client, title: client }, signal, session, reveal: vi.fn(), projects }
     return { call, session }
   }
 
@@ -126,9 +144,13 @@ describe('session and project', () => {
         code: { type: 'string' },
         session: {
           type: 'string',
-          description: 'Name of a Fake session of your own, for agents that work at the same time. Default: the Fake session that connected agents share.',
+          description: 'Name of a Fake session of your own, for agents that work at the same time. Default: the session of project, or without '
+            + 'project the one that connected agents share.',
         },
-        project: { type: 'string', description: 'With session: absolute path of its game project folder. Default: your previous one.' },
+        project: {
+          type: 'string',
+          description: 'Absolute path of the game project folder, where relative paths start. Pass it in every call to use the Fake session of that project.',
+        },
       },
     })
   })
@@ -208,11 +230,60 @@ describe('session and project', () => {
     expect(await calls[0]!.ran).toBe(false)
   })
 
-  it('refuses a project without session, a relative project, and values that are not strings', async () => {
+  it('runs a call with project alone in the agent\'s unnamed Session of that project', async () => {
     const tool = await offeredTool()
     const { call, session } = agentCall()
-    await expect(tool.prepare!({ code: 'a', project: '/games/zombies' }, call)).rejects.toThrow('project needs session: pass session, a name for a '
-      + 'Fake session of your own, or leave project out to use the Fake session that connected agents share.')
+    expect(await tool.prepare!({ code: 'a', project: '/games/zombies' }, call)).toEqual({ args: { code: 'a' }, agent: { id: '/games/zombies#' } })
+    expect(session.mock.calls).toEqual([['/games/zombies', undefined]])
+    // A call that names neither keeps the shared worker, and a new name takes the project named last.
+    expect(await tool.prepare!({ code: 'b' }, call)).toEqual({ args: { code: 'b' } })
+    expect(await tool.prepare!({ code: 'c', session: 'rigger' }, call)).toMatchObject({ agent: { id: '/games/zombies#rigger' } })
+  })
+
+  it('gives a name\'s first call the project that the agent named for another game tool, when it is the only one', async () => {
+    const tool = await offeredTool()
+    const { call } = agentCall('claude-code', ['/games/zombies'])
+    expect(await tool.prepare!({ code: 'a', session: 'rigger' }, call)).toMatchObject({ agent: { id: '/games/zombies#rigger' } })
+    await expect(tool.prepare!({ code: 'a', session: 'rigger' }, agentCall('codex', ['/games/zombies', '/games/other']).call))
+      .rejects.toThrow('Pass project, the absolute path of the game project folder, with your first call that names a session.')
+  })
+
+  it('starts relative paths from the call\'s project, or from the only project folder that the agent\'s calls named', async () => {
+    const tool = await offeredTool({ pathArguments: ['script', 'glb'] })
+    const zombies = resolve('/games/zombies')
+    const args = { code: 'tools/a.py', models: [{ script: 'tools/crate.py', glb: resolve('/out/crate.glb') }] }
+    const inZombies = { code: 'tools/a.py', models: [{ script: join(zombies, 'tools', 'crate.py'), glb: resolve('/out/crate.glb') }] }
+    expect(await tool.prepare!({ ...args, project: zombies }, agentCall().call)).toEqual({ args: inZombies, agent: { id: `${zombies}#` } })
+    // Without project, the call keeps the shared worker; only its paths start from the folder.
+    expect(await tool.prepare!(args, agentCall('codex', [zombies]).call)).toEqual({ args: inZombies })
+    expect(await tool.prepare!({ ...args, project: resolve('/games/other') }, agentCall('codex', [zombies]).call))
+      .toMatchObject({ args: { models: [{ script: resolve('/games/other/tools/crate.py') }] } })
+  })
+
+  it('starts relative paths from the one of several project folders that holds a file they name, and refuses them otherwise', async () => {
+    const tool = await offeredTool({ pathArguments: ['script', 'glb'] })
+    const games = await workFolder()
+    const [zombies, other] = [join(games, 'zombies'), join(games, 'other')]
+    await mkdir(join(zombies, 'tools'), { recursive: true })
+    await mkdir(other, { recursive: true })
+    await writeFile(join(zombies, 'tools', 'crate.py'), '')
+    const { call, session } = agentCall('claude-code', [other, zombies])
+    const refusal = 'WASD Engine cannot tell which folder models[0].script and models[0].glb start from. Pass absolute paths, '
+      + 'or pass project, the absolute path of the game project folder.'
+    const args = { models: [{ script: 'tools/crate.py', glb: 'crate.glb' }] }
+    expect(await tool.prepare!(args, call)).toEqual({ args: { models: [{ script: join(zombies, 'tools', 'crate.py'), glb: join(zombies, 'crate.glb') }] } })
+    await expect(tool.prepare!({ models: [{ script: 'tools/gone.py', glb: 'gone.glb' }] }, call))
+      .rejects.toMatchObject({ message: refusal, code: 'INVALID_ARGS' })
+    await mkdir(join(other, 'tools'))
+    await writeFile(join(other, 'tools', 'crate.py'), '')
+    await expect(tool.prepare!(args, call)).rejects.toThrow(refusal)
+    await expect(tool.prepare!(args, agentCall().call)).rejects.toThrow(refusal)
+    expect(session).not.toHaveBeenCalled()
+  })
+
+  it('refuses a relative project and values that are not strings', async () => {
+    const tool = await offeredTool()
+    const { call, session } = agentCall()
     await expect(tool.prepare!({ code: 'a', session: 'rigger', project: 'games/zombies' }, call))
       .rejects.toThrow('project must be an absolute path, got "games/zombies".')
     await expect(tool.prepare!({ code: 'a', session: 7 }, call)).rejects.toThrow('session must be a string.')

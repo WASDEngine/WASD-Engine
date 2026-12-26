@@ -58,8 +58,9 @@
  */
 import { Buffer } from 'node:buffer'
 import { createHash } from 'node:crypto'
-import { chmod, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
-import { homedir } from 'node:os'
+import { constants } from 'node:fs'
+import { chmod, copyFile, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
+import { homedir, tmpdir } from 'node:os'
 import { dirname, extname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
@@ -74,11 +75,11 @@ import { iosBinaryName, removeTeam, UNSET_TEAM_ID } from './ios.ts'
 import { parseProjectWindow } from './launch.ts'
 import { consoleLines, describeEditorStall, describeExit, formatSeconds, lastLines } from './output.ts'
 import { FAILURE_OUTPUT_LINES } from './run.ts'
-import { parseProjectSettings } from './project.ts'
+import { godotString, parseProjectSettings } from './project.ts'
 import { launcherArgv, type ResolvedGodotRuntime } from './runtime.ts'
 import { WEB_CLIPBOARD_HEAD_INCLUDE } from './web-clipboard.ts'
 import type {
-  GodotDesktopExport, GodotDesktopPlatform, GodotMobileExport, GodotMobilePlatform, GodotServerExport, GodotWebExport,
+  GodotDesktopExport, GodotDesktopPlatform, GodotMobileExport, GodotMobilePlatform, GodotRunView, GodotServerExport, GodotWebExport,
 } from './types.ts'
 
 /** Name of the export preset the Web export writes for the duration of one export. */
@@ -264,6 +265,10 @@ export type WebExportOptions = ExportOptions
 
 /** Parameters of one desktop export process. */
 export interface DesktopExportOptions extends ExportOptions {
+  /** Instrument a throwaway project copy for a local performance test. */
+  readonly benchmark?: boolean
+  /** Active preview to compare against in a local benchmark only. */
+  readonly reference?: GodotRunView | undefined
   /** The platform to build for; `template` is its release template: the Windows `.exe` or the macOS `.zip`. */
   readonly platform: GodotDesktopPlatform
 }
@@ -301,15 +306,6 @@ export class GodotExportError extends HarnessError {
   constructor(message: string, options?: ErrorOptions) {
     super(message, GODOT_ERROR.exportFailed, options)
   }
-}
-
-/**
- * Quote a string as a Godot `ConfigFile` value.
- * @param value - raw string.
- * @returns the quoted value.
- */
-function quote(value: string): string {
-  return `"${value.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`
 }
 
 /** The two sections of one preset: `[preset.N]` and its `[preset.N.options]` lines, without their headers. */
@@ -488,8 +484,8 @@ function withPreset(
   blocks.push([
     `[preset.${index}]`,
     '',
-    `name=${quote(name)}`,
-    `platform=${quote(platform)}`,
+    `name=${godotString(name)}`,
+    `platform=${godotString(platform)}`,
     ...fields,
     '',
     `[preset.${index}.options]`,
@@ -526,7 +522,7 @@ function presetBlocks(original: string | undefined, name: string): { prefix: str
     }
   }
   const all = [...presets.entries()].sort(([left], [right]) => left - right).map(([, sections]) => sections)
-  const kept = all.filter(sections => !sections.preset.some(line => line.trim() === `name=${quote(name)}`))
+  const kept = all.filter(sections => !sections.preset.some(line => line.trim() === `name=${godotString(name)}`))
   const blocks = kept.map((sections, index) => [
     `[preset.${index}]`,
     ...sections.preset,
@@ -558,14 +554,14 @@ export function withoutPreset(text: string, name: string): string {
 export function withWebPreset(original: string | undefined, template: string): string {
   return withPreset(original, WEB_EXPORT_PRESET, 'Web', PRESET_FIELDS, [
     'custom_template/debug=""',
-    `custom_template/release=${quote(template)}`,
+    `custom_template/release=${godotString(template)}`,
     'variant/extensions_support=false',
     'variant/thread_support=false',
     'vram_texture_compression/for_desktop=true',
     'vram_texture_compression/for_mobile=false',
     'html/export_icon=true',
     'html/custom_html_shell=""',
-    `html/head_include=${quote(WEB_CLIPBOARD_HEAD_INCLUDE)}`,
+    `html/head_include=${godotString(WEB_CLIPBOARD_HEAD_INCLUDE)}`,
     'html/canvas_resize_policy=2',
     'html/focus_canvas_on_start=true',
     'html/experimental_virtual_keyboard=false',
@@ -615,7 +611,7 @@ export function withDesktopPreset(
   microphone = false,
 ): string {
   // The debug template is the release one too: Godot reports a missing debug template while it checks a preset.
-  const templates = [`custom_template/debug=${quote(template)}`, `custom_template/release=${quote(template)}`]
+  const templates = [`custom_template/debug=${godotString(template)}`, `custom_template/release=${godotString(template)}`]
   switch (platform) {
     case 'windows':
       return withPreset(original, DESKTOP_EXPORT_PRESETS.windows, 'Windows Desktop', DESKTOP_PRESET_FIELDS, [
@@ -634,11 +630,11 @@ export function withDesktopPreset(
         'binary_format/architecture="universal"',
         ...templates,
         'debug/export_console_wrapper=0',
-        `application/bundle_identifier=${quote(identifier ?? nameIdentifier('macos', name))}`,
+        `application/bundle_identifier=${godotString(identifier ?? nameIdentifier('macos', name))}`,
         'application/app_category="Games"',
         'codesign/codesign=1',
         'notarization/notarization=0',
-        ...microphone ? [`privacy/microphone_usage_description=${quote(MICROPHONE_USAGE)}`, 'codesign/entitlements/audio_input=true'] : [],
+        ...microphone ? [`privacy/microphone_usage_description=${godotString(MICROPHONE_USAGE)}`, 'codesign/entitlements/audio_input=true'] : [],
       ])
     default:
       return assertNever(platform)
@@ -672,7 +668,7 @@ export type MobilePresetSettings = {
  */
 export function withMobilePreset(original: string | undefined, template: string, settings: MobilePresetSettings): string {
   // The debug template is the release one too: Godot reports a missing debug template while it checks a preset.
-  const templates = [`custom_template/debug=${quote(template)}`, `custom_template/release=${quote(template)}`]
+  const templates = [`custom_template/debug=${godotString(template)}`, `custom_template/release=${godotString(template)}`]
   switch (settings.platform) {
     case 'android':
       return withPreset(original, MOBILE_EXPORT_PRESETS.android, 'Android', PRESET_FIELDS, [
@@ -685,7 +681,7 @@ export function withMobilePreset(original: string | undefined, template: string,
         'architectures/x86_64=false',
         `version/code=${String(settings.versionCode)}`,
         'version/name=""',
-        `package/unique_name=${quote(settings.packageName)}`,
+        `package/unique_name=${godotString(settings.packageName)}`,
         'package/name=""',
         'package/signed=true',
         'permissions/internet=true',
@@ -694,8 +690,8 @@ export function withMobilePreset(original: string | undefined, template: string,
       return withPreset(original, MOBILE_EXPORT_PRESETS.ios, 'iOS', PRESET_FIELDS, [
         ...templates,
         'architectures/arm64=true',
-        `application/app_store_team_id=${quote(settings.teamId)}`,
-        `application/bundle_identifier=${quote(settings.bundleIdentifier)}`,
+        `application/app_store_team_id=${godotString(settings.teamId)}`,
+        `application/bundle_identifier=${godotString(settings.bundleIdentifier)}`,
         'application/short_version=""',
         'application/version=""',
         'application/export_project_only=true',
@@ -730,8 +726,8 @@ function assertNever(value: never): never {
 export function withServerPreset(original: string | undefined, template: string): string {
   // The debug template is the release one too: Godot reports a missing debug template while it checks a preset.
   return withPreset(original, SERVER_EXPORT_PRESET, 'Linux', SERVER_PRESET_FIELDS, [
-    `custom_template/debug=${quote(template)}`,
-    `custom_template/release=${quote(template)}`,
+    `custom_template/debug=${godotString(template)}`,
+    `custom_template/release=${godotString(template)}`,
     'debug/export_console_wrapper=0',
     'binary_format/embed_pck=true',
     'texture_format/s3tc_bptc=true',
@@ -1621,6 +1617,90 @@ async function runPackagedExport(options: ExportOptions, plan: PackagedExportPla
  * reports that the export failed or could not sign the macOS app.
  */
 export async function exportDesktop(options: DesktopExportOptions): Promise<GodotDesktopExport> {
+  if (options.benchmark !== true) return await buildDesktop(options)
+  requireOwnOutputDir(options.projectDir, options.outputDir)
+  await checkBenchmarkFolder(options.projectDir, options.outputDir)
+  await replayExportRestore(options.restoreDir, options.projectDir)
+  const scratch = await mkdtemp(join(tmpdir(), 'wasd-benchmark-'))
+  try {
+    const toScratch = relative(await realpath(options.projectDir), await realpath(scratch))
+    if (toScratch !== '..' && !toScratch.startsWith(`..${sep}`) && !isAbsolute(toScratch)) {
+      throw new GodotExportError('Choose a temporary folder outside the project for benchmark builds.')
+    }
+    const projectDir = join(scratch, 'game')
+    await copySources(options.projectDir, projectDir, options.signal)
+    const project = join(projectDir, PROJECT_FILE)
+    const source = await readFile(project, 'utf8')
+    if (/^\s*"?WasdBenchmark"?\s*=/mu.test(source)) throw new GodotExportError('The game already uses the WasdBenchmark autoload name.')
+    const script = 'wasd_benchmark.gd'
+    const template = await readFile(new URL('../runtime/wasd_benchmark.gd', import.meta.url), 'utf8')
+    const reference = benchmarkReference(options.reference)
+    await writeFile(join(projectDir, script), template.replace('const PREVIEW := {}', () => `const PREVIEW := ${JSON.stringify(reference)}`),
+      { flag: 'wx' })
+    const instrumented = withSectionLine(source, 'autoload', `WasdBenchmark="*res://${script}"`, true)
+    await writeFile(project, instrumented)
+    const build = await buildDesktop({ ...options, projectDir, restoreDir: join(scratch, 'restore') })
+    return { ...build, projectDir: options.projectDir }
+  } finally {
+    await rm(scratch, { recursive: true, force: true })
+  }
+}
+
+/**
+ * Pick only settings that the standalone build can compare. Never embed project paths, launch arguments or session ids.
+ * @param view - the only running preview, if available.
+ * @returns render settings keyed as in the standalone benchmark report.
+ */
+export function benchmarkReference(view: GodotRunView | undefined): Record<string, string | number> {
+  if (view?.preview === undefined) return {}
+  const { adapter, viewportWidth, viewportHeight, vsyncMode, scale3D, frameCap } = view.preview
+  return {
+    viewportWidth, viewportHeight, scale3D, vsyncMode, frameCap, adapter,
+    ...view.width === undefined ? {} : { width: view.width },
+    ...view.height === undefined ? {} : { height: view.height },
+    ...view.renderer === undefined ? {} : { renderer: view.renderer },
+    ...view.scene?.startsWith('res://') === true ? { scene: view.scene } : {},
+  }
+}
+
+/**
+ * Check even the ignored state directory. A link at desktop/benchmark must never redirect the output cleanup.
+ * @param project - source root.
+ * @param output - dedicated folder underneath the project.
+ */
+async function checkBenchmarkFolder(project: string, output: string): Promise<void> {
+  const path = relative(project, output)
+  if (path === '..' || path.startsWith(`..${sep}`) || isAbsolute(path)) {
+    throw new GodotExportError('The benchmark output must be in the project folder.')
+  }
+  let parent = project
+  for (const part of path.split(sep)) {
+    parent = join(parent, part)
+    try {
+      if (!(await lstat(parent)).isDirectory()) throw new GodotExportError(`The benchmark needs a directory without links at ${parent}.`)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return
+      throw error
+    }
+  }
+}
+
+/** Keep the instrumented main loop, imports and settings out of the original project and all ordinary builds. */
+async function copySources(source: string, destination: string, signal: AbortSignal): Promise<void> {
+  signal.throwIfAborted()
+  await mkdir(destination)
+  for (const entry of await readdir(source, { withFileTypes: true })) {
+    signal.throwIfAborted()
+    if (entry.name === '.godot' || entry.name === '.wasdengine' || entry.name === '.git') continue
+    const from = join(source, entry.name)
+    const to = join(destination, entry.name)
+    if (entry.isDirectory()) await copySources(from, to, signal)
+    else if (entry.isFile()) await copyFile(from, to, constants.COPYFILE_FICLONE | constants.COPYFILE_EXCL)
+    else throw new GodotExportError(`A standalone benchmark needs a project of regular files. Replace the link or special file at ${from} first.`)
+  }
+}
+
+async function buildDesktop(options: DesktopExportOptions): Promise<GodotDesktopExport> {
   const microphone = usesMicrophone(await readFile(join(options.projectDir, PROJECT_FILE), 'utf8'))
   const { entry, bytes, warnings } = await runPackagedExport(options, {
     preset: DESKTOP_EXPORT_PRESETS[options.platform],

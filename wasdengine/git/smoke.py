@@ -3,8 +3,9 @@
 
 build.sh runs it on the staged runtime before packaging, and the release workflow
 (.github/workflows/wasd-git.yml) on the installed archive. Without --executable and --git it reads both from the
-runtime's runtime.json. The test reads no Git configuration of the computer, uses no network, runs Git with a PATH
-of the system's own folders, as a computer without developer tools has, and checks that Git:
+runtime's runtime.json. The test reads no Git configuration of the computer, uses no network, makes its repositories
+without Git's templates, as WASD Engine does, runs Git with a PATH of the system's own folders, as a computer without
+developer tools has, and checks that Git:
 
 - reports the runtime's Git release and an exec path inside the runtime, which shows that it finds its own programs;
 - makes a repository and a commit in a folder whose name, like many user names, has characters outside ASCII, with a
@@ -31,6 +32,9 @@ from typing import Dict, List, Optional
 WORK_NAME = "仓库-ü"
 FILE_NAME = "场景-ü.txt"
 MESSAGE = "第一个版本"
+# Below the deep folder of a packaged build, Git for Windows cannot read its templates: their paths take more than the
+# 259 characters that Windows allows.
+WITHOUT_TEMPLATES = "--template="
 COMMAND_TIMEOUT_SECONDS = 60
 
 
@@ -157,7 +161,7 @@ def smoke(runtime: str, work: str, executable: str, git: str) -> None:
         raise SmokeError(f"git --exec-path printed {exec_path}, which is outside the runtime {runtime}")
 
     repository = os.path.join(folder, "game")
-    run_git(program, ["init", "--quiet", "--initial-branch=main", repository], environment)
+    run_git(program, ["init", "--quiet", WITHOUT_TEMPLATES, "--initial-branch=main", repository], environment)
     with open(os.path.join(repository, FILE_NAME), "w", encoding="utf-8", newline="\n") as stream:
         stream.write("extends Node\n")
     run_git(program, ["-C", repository, "add", "--all"], environment)
@@ -170,7 +174,7 @@ def smoke(runtime: str, work: str, executable: str, git: str) -> None:
         raise SmokeError(f"the commit message reads {subject!r}, not {MESSAGE!r}")
 
     clone = os.path.join(folder, "clone.git")
-    run_git(program, ["clone", "--quiet", "--bare", "--no-local", repository, clone], environment)
+    run_git(program, ["clone", "--quiet", "--bare", "--no-local", WITHOUT_TEMPLATES, repository, clone], environment)
     head = output(run_git(program, ["-C", repository, "rev-parse", "HEAD"], environment))
     cloned = output(run_git(program, ["-C", clone, "rev-parse", "HEAD"], environment))
     if cloned != head:

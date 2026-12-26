@@ -168,10 +168,14 @@ export class ClientDirectory {
 
   /**
    * List the agents that the setup panel shows.
+   * @param other - agents of the active private connection, omitted when saving the local agents.
    * @returns the agents that called with the server's token, most recent first.
    */
-  list(): GameMcpClientView[] {
-    return [...this.seen.values()].reverse()
+  list(other?: ClientDirectory): GameMcpClientView[] {
+    const local = [...this.seen.values()].reverse()
+    if (other === undefined) return local
+    const combined = [...local, ...other.list()].sort((a, b) => b.lastSeen - a.lastSeen)
+    return combined.filter((agent, i) => combined.findIndex(entry => entry.id === agent.id) === i).slice(0, MAX_CLIENTS)
   }
 
   /**

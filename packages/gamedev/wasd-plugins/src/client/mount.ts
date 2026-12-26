@@ -137,14 +137,16 @@ export function shareArguments(request: ShareRequest, project?: string): string 
  * arguments as one JSON object, which starts with the game project's folder in a prompt for an agent outside WASD Engine.
  * @param platforms - the platforms, in the order the dialog lists them.
  * @param project - absolute game project folder, as {@link shareArguments} takes it.
+ * @param benchmark - measure frame times in separate local desktop builds.
  * @returns the lines.
  */
-export function exportCalls(platforms: readonly WasdExportPlatform[], project?: string): string {
+export function exportCalls(platforms: readonly WasdExportPlatform[], project?: string, benchmark = false): string {
   const desktop = platforms.filter((platform): platform is WasdDesktopPlatform => platform === 'windows' || platform === 'macos')
   const mobile = platforms.filter((platform): platform is WasdMobilePlatform => platform === 'android' || platform === 'ios')
   const folder = project === undefined ? {} : { project }
+  const local = benchmark ? { benchmark: true } : {}
   return [
-    ...desktop.length === 0 ? [] : [`- \`wasd_export_desktop\` ${JSON.stringify({ ...folder, platforms: desktop })}`],
+    ...desktop.length === 0 ? [] : [`- \`wasd_export_desktop\` ${JSON.stringify({ ...folder, platforms: desktop, ...local })}`],
     ...platforms.includes('web') ? [`- \`wasd_export_web\` ${JSON.stringify({ ...folder, zip: true })}`] : [],
     ...mobile.length === 0 ? [] : [`- \`wasd_export_mobile\` ${JSON.stringify({ ...folder, platforms: mobile })}`],
   ].join('\n')
@@ -162,7 +164,7 @@ type Translate = (key: WasdPluginsUiKey, values?: Record<string, string>) => str
  * @returns the prompt.
  */
 function actionPrompt(t: Translate, action: ExportShareAction, project?: string): string {
-  if (action.kind === 'export') return t('export.prompt', { calls: exportCalls(action.platforms, project) })
+  if (action.kind === 'export') return t('export.prompt', { calls: exportCalls(action.platforms, project, action.benchmark) })
   const { request } = action
   const [prompt, withNotes] = SHARE_PROMPTS[request.target]
   const values = { arguments: shareArguments(request, project) }
@@ -224,8 +226,8 @@ function registerUi(ctx: Context, start: PlayAtStart): void {
       startShare(sessionId: SessionId, request: ShareRequest) {
         return send(sessionId, actionPrompt(t, { kind: 'share', request }))
       },
-      startExport(sessionId: SessionId, platforms: readonly WasdExportPlatform[]) {
-        return send(sessionId, actionPrompt(t, { kind: 'export', platforms }))
+      startExport(sessionId: SessionId, platforms: readonly WasdExportPlatform[], benchmark = false) {
+        return send(sessionId, actionPrompt(t, { kind: 'export', platforms, benchmark }))
       },
     })
     yield ctx.slots.inject('conversation.session.header.actions', () => ctx.slots.register({

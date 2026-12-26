@@ -102,6 +102,7 @@ function tool(shipped: GameAddonCatalog, wording: GameAddonToolWording, project?
     resultChars: RESULT_CHARS,
     batchChars: BATCH_CHARS,
     project: () => project === undefined ? Promise.reject(new Error('No project.')) : Promise.resolve(project),
+    installProject: () => Promise.reject(new Error('No project.')),
   }, wording)
   const exec = { signal: new AbortController().signal } as ToolRunContext
   return async (args) => {

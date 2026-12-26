@@ -98,7 +98,6 @@ const git = await resolveGit(['shipped', 'system'])
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- **尚未随附运行时** — 桌面打包只在运行时的首个版本发布并固定后才放入运行时（`wasdengine/git/BUILD.md` 的“Release”一节）；在此之前，项目历史使用 `PATH` 上的 Git，没有开发者工具或其他 Git 的 Mac 不会保存版本。
 - **没有 Linux 运行时** — 在 Linux 上，查找只会找到 `PATH` 上的 Git，Linux 发行版自带 Git。
 - **此处不检查系统 Git 的版本** — `findSystemGit` 报告 `PATH` 上第一个能运行的 Git，不论其版本；需要最低版本的调用方（例如项目历史）自行询问。
 - **MinGit 自身的配置** — Windows 运行时是未经修改的 MinGit：它的系统配置会包含安装在 `C:\Program Files` 下的 Git 的配置，并且它带有 Git Credential Manager，后者可能打开登录窗口。不得读取电脑上 Git 配置或弹出提示的调用方需设置 `GIT_CONFIG_NOSYSTEM`、`GIT_CONFIG_GLOBAL` 和 `GIT_TERMINAL_PROMPT=0`，项目历史就是这样做的；智能体的 Shell 不会在其 `PATH` 上获得随附的 Git。

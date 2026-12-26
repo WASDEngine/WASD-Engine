@@ -10,7 +10,9 @@ import { createServer, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { LIBGODOT_MANIFEST_URL, LIBGODOT_RUNTIME, libGodotReleaseProblems, stageLibGodotRuntime } from '../scripts/wasdengine-libgodot.ts'
+import {
+  LIBGODOT_MANIFEST_URL, LIBGODOT_RUNTIME, libGodotReleaseProblems, libGodotSourceProblems, stageLibGodotRuntime,
+} from '../scripts/wasdengine-libgodot.ts'
 
 const posix = process.platform === 'win32' ? describe.skip : describe
 const TARGET = { platform: 'linux', arch: 'x64' }
@@ -193,6 +195,41 @@ posix('the check of the LibGodot release', () => {
       expect.stringContaining(`${LIBGODOT_MANIFEST_URL} has SHA-256 ${sha256('{}')}, not the pinned ${LIBGODOT_RUNTIME.manifestSha256}`),
     ])
   })
+})
+
+it('requires the pinned runtime tag and checks every runtime input at HEAD, ignoring docs and uncommitted files', async () => {
+  const git = (...args: string[]): void => {
+    execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false',
+      '-c', 'tag.gpgsign=false', ...args], { cwd: root, stdio: 'pipe' })
+  }
+  const commit = (): void => {
+    git('add', '.')
+    git('commit', '--quiet', '-m', 'Fixture')
+  }
+  git('init', '--quiet')
+  const folder = join(root, 'wasdengine/libgodot')
+  await mkdir(join(folder, 'patches'), { recursive: true })
+  await writeFile(join(folder, 'build.sh'), 'original build')
+  await writeFile(join(folder, 'godot_runner.c'), 'runner')
+  commit()
+  const tag = `libgodot-${LIBGODOT_RUNTIME.version}`
+  expect(await libGodotSourceProblems(root)).toEqual([expect.stringContaining(`Cannot compare the LibGodot sources at ${tag}`)])
+  git('tag', tag)
+  await writeFile(join(folder, 'BUILD.md'), 'documentation')
+  commit()
+  await writeFile(join(folder, 'build.sh'), 'updated build')
+  await writeFile(join(folder, 'patches/0007.patch'), 'cursor handling')
+  await rm(join(folder, 'godot_runner.c'))
+  await writeFile(join(folder, 'runtime.py'), 'packaging')
+  expect(await libGodotSourceProblems(root)).toEqual([])
+  commit()
+  const problems = await libGodotSourceProblems(root)
+  expect(problems).toHaveLength(1)
+  expect(problems[0]).toContain(tag)
+  for (const path of ['build.sh', 'godot_runner.c', 'patches/0007.patch', 'runtime.py']) {
+    expect(problems[0]).toContain(`wasdengine/libgodot/${path}`)
+  }
+  expect(problems[0]).not.toContain('BUILD.md')
 })
 
 it('the Godot plugin downloads the release that the end-to-end suites and the release check read', async () => {

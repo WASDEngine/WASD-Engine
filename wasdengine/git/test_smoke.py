@@ -69,14 +69,15 @@ class WholeRunTest(unittest.TestCase):
         os.makedirs(os.path.join(self.runtime, "bin"))
         os.makedirs(os.path.join(self.runtime, "libexec", "git-core"))
 
-    def stand_in(self, release: str, exec_path: str) -> None:
+    def stand_in(self, release: str, exec_path: str, templates: str = "") -> None:
         """Write bin/git, which answers --version and --exec-path as a runtime's Git would and runs this computer's Git
-        for everything else."""
+        for everything else, with its templates in the folder that templates names, if any."""
         lines: List[str] = [
             f"#!{sys.executable}",
             "import os, sys",
             f"if sys.argv[1:] == ['--version']: print({f'git version {release}'!r}); sys.exit(0)",
             f"if sys.argv[1:] == ['--exec-path']: print({exec_path!r}); sys.exit(0)",
+            f"if {templates!r}: os.environ['GIT_TEMPLATE_DIR'] = {templates!r}",
             f"os.execv({SYSTEM_GIT!r}, [{SYSTEM_GIT!r}, *sys.argv[1:]])",
         ]
         path = os.path.join(self.runtime, "bin", "git")
@@ -89,6 +90,15 @@ class WholeRunTest(unittest.TestCase):
         status, error = run_smoke("--runtime", self.runtime, "--work", os.path.join(self.root, "work"), "--executable", "bin/git", "--git", self.git)
         self.assertEqual(status, 0, error)
         self.assertIn("passed", error)
+
+    def test_a_git_that_cannot_read_its_templates_passes(self) -> None:
+        templates = os.path.join(self.root, "templates")
+        os.makedirs(templates)
+        with open(os.path.join(templates, "config"), "w", encoding="utf-8") as stream:
+            stream.write("[not a configuration\n")
+        self.stand_in(self.git, os.path.join(self.runtime, "libexec", "git-core"), templates)
+        status, error = run_smoke("--runtime", self.runtime, "--work", os.path.join(self.root, "work"), "--executable", "bin/git", "--git", self.git)
+        self.assertEqual(status, 0, error)
 
     def test_another_release_or_an_exec_path_outside_the_runtime_fails(self) -> None:
         self.stand_in("2.0.0", os.path.join(self.runtime, "libexec", "git-core"))

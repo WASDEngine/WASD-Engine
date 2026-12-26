@@ -6,8 +6,7 @@
  * @module @deepseek-ai/dsh-godot/src/record
  */
 import { delay } from './abort.ts'
-import { GodotInputError } from './input.ts'
-import type { GodotInputEvent } from './types.ts'
+import { GodotInputError, type SequenceEvent } from './input.ts'
 
 /** Longest recording, in seconds. */
 export const MAX_RECORD_SECONDS = 30
@@ -127,7 +126,7 @@ export interface RecordableRun {
    * @param signal - cancellation; the game drops the sequence and releases what it held.
    * @returns once the sequence ended.
    */
-  input(events: readonly GodotInputEvent[], signal: AbortSignal): Promise<unknown>
+  input(events: readonly SequenceEvent[], signal: AbortSignal): Promise<unknown>
   /**
    * Count a view of the run, which keeps a windowless game at its own frame rate.
    * @returns the release.
@@ -165,7 +164,7 @@ export interface CapturePlan {
   /** Milliseconds into the recording at which the still is captured. */
   readonly stillAtMs: number
   /** Input played from the start, in window pixels. */
-  readonly events?: readonly GodotInputEvent[]
+  readonly events?: readonly SequenceEvent[]
 }
 
 /**

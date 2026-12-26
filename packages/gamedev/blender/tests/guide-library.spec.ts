@@ -71,7 +71,7 @@ function callDrift(guide: string, library: Library): string[] {
  */
 function kindDrift(guide: string, library: Library): string[] {
   const problems: string[] = []
-  const kinds = /kind is ([a-z, ]+), or ([a-z]+)\./u.exec(guide)
+  const kinds = /kind is ([a-z_, ]+), or ([a-z_]+)\./u.exec(guide)
   const listed = kinds === null ? [] : [...kinds[1]!.split(', '), kinds[2]!]
   if (listed.join() !== library.kinds.join()) problems.push(`The guide lists the material kinds ${listed.join(', ')}, not ${library.kinds.join(', ')}.`)
   const glows = /glow\([^)]*\): ((?:'[a-z]+'(?:, | or )?)+)/u.exec(guide)
@@ -114,7 +114,7 @@ describe('the Blender guide and the wasd_model library', () => {
       .toEqual(['copy\'s parameter 2 is name, not move.', 'copy\'s parameter 3 is move, not name.'])
     expect(callDrift('part(ob, pivot', library)).toEqual(['1 bracket stays open.'])
     expect(callDrift('part(ob))', library)).toEqual(['A bracket closes at index 8 that no bracket opened.'])
-    expect(kindDrift(changed('gel, or clay.', 'gel, slime, or clay.'), library)[0]).toMatch(/^The guide lists the material kinds .*gel, slime, clay, not /u)
+    expect(kindDrift(changed('painted_metal, or rust.', 'painted_metal, slime, or rust.'), library)[0]).toMatch(/^The guide lists the material kinds .*painted_metal, slime, rust, not /u)
     expect(kindDrift(changed('\'embers\' or \'flat\'', '\'embers\' or \'neon\''), library)).toEqual(['The guide lists the glow kinds embers, neon, not embers, flat.'])
   })
 })

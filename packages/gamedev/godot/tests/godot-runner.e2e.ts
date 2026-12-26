@@ -16,12 +16,15 @@
  * `godot_play` call tests, with code, clicks on buttons by their text, a sheet of shots, and its warning by step, and
  * that later calls keep running or restart after a file changed, whose time limit stops the code of a step, unlike the
  * time limit of `godot_eval`, and which restart a game that code that never awaits still holds in one frame; a dialog
- * that the game window shows, whose OK button a
- * click finds by its text and by its node path, unlike a button in a SubViewport, opened and hidden by code that calls a
- * native method without a return value on a node that `get_node` returns; a game whose frames block its main loop for
- * seconds, which the harness reports busy, so calls wait for such a frame up to the busy limit and the run warns of it; and
- * a project whose GDScript loads a C# script, which starts, checks, and runs a script with the note that C# does not run
- * here before the errors that Godot logs for it, and which is refused once a scene uses the C# script.
+ * that the game window shows, whose OK button a click finds by its text and by its node path, unlike a button in a
+ * SubViewport, opened and hidden by code that calls a native method without a return value on a node that `get_node`
+ * returns; taps of keys, a joypad button, and a mouse button that events give without `pressed` or a position, two taps
+ * in a row and an event's own `wait` among them, a step with several actions, which run in their order, and a replay
+ * after a key that is still held; the settings that Godot reads from the `project.godot` that starts a new game for
+ * another plugin; a game whose frames block its main loop for seconds, which the harness reports busy, so calls wait for
+ * such a frame up to the busy limit and the run warns of it; and a project whose GDScript loads a C# script, which
+ * starts, checks, and runs a script with the note that C# does not run here before the errors that Godot logs for it, and
+ * which is refused once a scene uses the C# script.
  *
  * Set WASD_LIBGODOT_DIR to a folder holding `godot_runner` and the LibGodot library under the name that
  * `wasdengine/libgodot/build.sh` installs: `libgodot.<macos|linuxbsd|windows>.editor.<arm64|x86_64>.<dylib|so|dll>`.
@@ -76,10 +79,16 @@ const PROJECT = {
     '\telif event is InputEventKey and event.keycode == KEY_W:', '\t\tprint("W ", "down" if event.pressed else "up")', '',
   ].join('\n'),
   'uses_state.gd': 'extends Node\nfunc total() -> int:\n\treturn GameState.score + 1\n',
+  'replay.gd': [
+    'extends Node2D', 'var score := 0', 'func _wasd_replay_start(initial):', '\tscore = initial',
+    'func _physics_process(_delta):', '\tif Input.is_action_pressed("ui_right"):', '\t\tscore += 1',
+    'func _wasd_replay_checkpoint():', '\treturn str(score)', '',
+  ].join('\n'),
   'main.tscn': [
     '[gd_scene format=3]', '', '[ext_resource type="Script" path="res://player.gd" id="1"]',
+    '[ext_resource type="Script" path="res://replay.gd" id="4"]',
     '[ext_resource type="Script" path="res://counter.gd" id="2"]', '[ext_resource type="Script" path="res://keys.gd" id="3"]', '',
-    '[node name="Main" type="Node2D"]', '',
+    '[node name="Main" type="Node2D"]', 'script = ExtResource("4")', '',
     '[node name="Bg" type="ColorRect" parent="."]', 'offset_right = 640.0', 'offset_bottom = 360.0', 'color = Color(0.2, 0.4, 0.8, 1)', '',
     '[node name="Label" type="Label" parent="."]', 'offset_left = 100.0', 'offset_top = 100.0', 'text = "Hello from libgodot"', '',
     '[node name="Player" type="ColorRect" parent="."]', 'offset_left = 300.0', 'offset_top = 200.0', 'offset_right = 340.0', 'offset_bottom = 240.0',
@@ -274,6 +283,19 @@ const MENU_PROJECT = {
   ].join('\n'),
 }
 
+// A game that prints the presses and releases that reach it, and when a replay starts.
+const INPUT_PROJECT = {
+  'project.godot': 'config_version=5\n\n[application]\n\nconfig/name="InputTest"\nrun/main_scene="res://main.tscn"\nconfig/features=PackedStringArray("4.8")\n',
+  'main.gd': [
+    'extends Node2D', 'func _input(event):', '\tif event is InputEventKey:', '\t\t_say(OS.get_keycode_string(event.keycode), event)',
+    '\telif event is InputEventJoypadButton:', '\t\t_say("joypad %d" % event.button_index, event)',
+    '\telif event is InputEventMouseButton:', '\t\t_say("mouse %d at %d, %d" % [event.button_index, event.position.x, event.position.y], event)',
+    'func _say(what, event):', '\tprint(what, " down" if event.is_pressed() else " up")',
+    'func _wasd_replay_start(_seed):', '\tprint("replay starts")', 'func _wasd_replay_checkpoint():', '\treturn "done"', '',
+  ].join('\n'),
+  'main.tscn': '[gd_scene format=3]\n\n[ext_resource type="Script" path="res://main.gd" id="1"]\n\n[node name="Main" type="Node2D"]\nscript = ExtResource("1")\n',
+}
+
 // A menu whose Start button stays behind a dialog that Godot embeds in the game window; the dialog prints when its OK
 // button confirms it.
 const DIALOG_PROJECT = {
@@ -288,6 +310,19 @@ const DIALOG_PROJECT = {
     '[node name="Inside" type="Button" parent="Frame/View"]', 'offset_right = 80.0', 'offset_bottom = 40.0', 'text = "Inside"', '',
     '[node name="Dialog" type="AcceptDialog" parent="."]', 'title = "Game over"', 'dialog_text = "You won."', '',
   ].join('\n'),
+}
+
+/** The settings that a project of `createProject` has, by the names under which Godot reads them, as `var_to_str` writes their values. */
+const NEW_GAME = {
+  'application/config/name': '',
+  'application/config/features': 'PackedStringArray("Forward Plus")',
+  'display/window/size/viewport_width': '1280',
+  'display/window/size/viewport_height': '720',
+  'display/window/stretch/mode': '"canvas_items"',
+  'display/window/stretch/aspect': '"expand"',
+  'physics/3d/physics_engine': '"Jolt Physics"',
+  'rendering/renderer/rendering_method': '"forward_plus"',
+  'rendering/limits/opengl/max_renderable_lights': '128',
 }
 
 async function snapshot(c: Composition): Promise<Extract<GodotFollowItem, { type: 'snapshot' }>> {
@@ -566,6 +601,7 @@ describe.skipIf(runner === undefined || library === undefined || !existsSync(run
           { path: 'res://game_state.gd', nodes: 1, processing: 0, physicsProcessing: 0 },
           { path: 'res://keys.gd', nodes: 1, processing: 0, physicsProcessing: 0 },
           { path: 'res://player.gd', nodes: 1, processing: 1, physicsProcessing: 0 },
+          { path: 'res://replay.gd', nodes: 1, processing: 0, physicsProcessing: 1 },
         ],
       },
     })
@@ -701,6 +737,16 @@ describe.skipIf(runner === undefined || library === undefined || !existsSync(run
       + 'ui_left, ui_right, ui_up, and ui_down')
   }, 60_000)
 
+  it('replays the same physics ticks twice and catches a divergent checkpoint', async () => {
+    const event = { kind: 'action', action: 'ui_right', pressed: true }
+    const events = [event, { ...event, pressed: false }]
+    const replay = { seed: 7, ticks: [0, 5], checkpoint: '12' }
+    const step = { events, replay }
+    const result = await callTool(c, 'godot_play', { restart: false, steps: [step, step, { events, replay: { ...replay, checkpoint: '13' } }] })
+    expect(text(result).match(/Checkpoint "12"/gu)).toHaveLength(2)
+    expect(text(result)).toContain('Replay diverged')
+  }, 60_000)
+
   it('pauses, steps exactly the requested frames, and resumes', async () => {
     expect(text(await callTool(c, 'godot_control', { action: 'pause' }))).toMatch(/paused/u)
     const before = await counted()
@@ -798,7 +844,7 @@ describe.skipIf(runner === undefined || library === undefined || !existsSync(run
     const checked = await callTool(c, 'godot_check')
     expect(checked.isError, text(checked)).toBe(false)
     expect(text(checked)).toContain('[script_error] res://broken.gd:3: Parse Error: Expected ":" after "if" condition, found "Newline" instead.')
-    expect(checked.value).toMatchObject({ checked: 6, total: 6, files: [{ path: 'res://broken.gd' }] })
+    expect(checked.value).toMatchObject({ checked: 7, total: 7, files: [{ path: 'res://broken.gd' }] })
     expect(existsSync(join(c.project, AUTOLOAD_MARKER))).toBe(false)
     expect(text(await callTool(c, 'godot_stop'))).toBe('Stopped the game.')
   }, 120_000)
@@ -966,6 +1012,56 @@ describe.skipIf(runner === undefined || library === undefined || !existsSync(run
       '1. code: int: 1.',
     ])
     expect(text(await callTool(c, 'godot_stop'))).toBe('Stopped the game.')
+  }, 240_000)
+
+  it('taps a key, a joypad button, and a mouse button that events name without pressed, and runs several actions of a step in their order', async () => {
+    const input = await addProject('input', INPUT_PROJECT)
+    const played = await callTool(c, 'godot_play', {
+      project: input,
+      steps: [
+        // The second press comes while the first tap still holds the key, and Enter only after the second tap's own wait.
+        { events: [{ key: 'Space' }, { key: 'Space', wait: 0.3 }, { kind: 'key', key: 'Enter' }], wait: 0.3 },
+        { events: [{ kind: 'joy_button', button: 1 }, { kind: 'key', key: 'W', hold: 0.2 }], wait: 0.4 },
+        { code: 'print("first the code")', events: [{ kind: 'mouse_button', button: 1 }], wait: 0.3, shot: 'after both' },
+      ],
+    })
+    const lines = text(played).split('\n')
+    const printed = (...what: string[]): string[] => what.map(line => `   Printed: ${line}`)
+    expect(lines[0]).toMatch(/, window 1152x648\.$/u)
+    expect(lines.slice(1, lines.indexOf(''))).toEqual([
+      expect.stringMatching(/^1\. events: sent 3 events\. Waited 0\.\d\d s\.$/u),
+      ...printed('Space down', 'Space up', 'Space down', 'Space up', 'Enter down', 'Enter up'),
+      expect.stringMatching(/^2\. events: sent 2 events\. Waited 0\.\d\d s\.$/u),
+      ...printed('joypad 1 down', 'W down', 'joypad 1 up', 'W up'),
+      '3. code: returned nothing.',
+      ...printed('first the code'),
+      expect.stringMatching(/^ {3}Then events: sent 1 event\. Waited 0\.\d\d s\. Shot 1 "after both"\.$/u),
+      ...printed('mouse 1 at 576, 324 down', 'mouse 1 at 576, 324 up'),
+    ])
+    const press = { kind: 'key', key: 'A', pressed: true }
+    const replayed = await callTool(c, 'godot_play', {
+      restart: false,
+      steps: [{ events: [{ kind: 'key', key: 'Space', hold: 30 }] }, { events: [press, { ...press, pressed: false }], replay: { seed: 1, ticks: [0, 3] } }],
+    })
+    // The game sees the held key go up before the replay resets it, not 30 seconds later.
+    expect(text(replayed).split('\n').slice(1, 8)).toEqual([
+      '1. events: sent 1 event.', ...printed('Space down'),
+      '2. events: replayed 2 events. Checkpoint "done".', ...printed('Space up', 'replay starts', 'A down', 'A up'),
+    ])
+    expect(text(await callTool(c, 'godot_stop'))).toBe('Stopped the game.')
+  }, 240_000)
+
+  it('reads the settings of a new game from the project.godot that starts one for another plugin', async () => {
+    const folder = await addProject('Space "Frogs"', {
+      'probe.gd': ['extends SceneTree', 'func _init():', ...Object.keys(NEW_GAME).map(name => `\tprint("${name}=", var_to_str(ProjectSettings.get_setting("${name}")))`), '\tquit()', ''].join('\n'),
+    })
+    const dir = join(c.dir.root, 'work', folder)
+    expect((await c.godot.createProject(dir))?.settings).toBe('Forward+ rendering, Jolt Physics, and a 1280 x 720 window')
+    const read = await callTool(c, 'godot_script', { project: folder, script: 'res://probe.gd' })
+    expect(read.isError, text(read)).toBe(false)
+    const { output } = read.value as { output: string }
+    for (const [name, value] of Object.entries({ ...NEW_GAME, 'application/config/name': JSON.stringify(folder) })) expect(output.split('\n')).toContain(`${name}=${value}`)
+    expect(await c.godot.createProject(dir)).toBeUndefined()
   }, 240_000)
 
   it('clicks the OK button of a dialog that the game window shows, and runs code that calls a native method without a return value', async () => {

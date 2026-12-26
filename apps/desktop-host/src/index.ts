@@ -15,6 +15,7 @@ import * as sharedTexture from './shared-texture.ts'
 
 import { installDesktopUpdateTaskControl } from './update-tasks.ts'
 import { installDesktopQuitInspection } from './quit-inspection.ts'
+import { installDesktopPlaytests } from './wasdengine-playtests.ts'
 import { installDesktopIdleInspection } from './wasdengine-idle-inspection.ts'
 import { DESKTOP_SHUTDOWN_TIMEOUT_MS } from './wasdengine-shutdown.ts'
 import { installPlatformSessionPublisher } from './platform-session.ts'
@@ -81,6 +82,7 @@ async function main(): Promise<void> {
   const control: {
     updateTasks?: ReturnType<typeof installDesktopUpdateTaskControl>
     quitInspection?: ReturnType<typeof installDesktopQuitInspection>
+    stopPlaytests?: () => void
     idleInspection?: ReturnType<typeof installDesktopIdleInspection>
   } = {}
   const stop = (): Promise<void> => stopping ??= (async () => {
@@ -139,6 +141,10 @@ async function main(): Promise<void> {
       })().catch((error: unknown) => { console.error(error) })
       return
     }
+    if (message.type === 'wasd-stop-playtests') {
+      if (stopping === undefined) control.stopPlaytests?.()
+      return
+    }
     if (message.type === 'idle-inspection') {
       if (!('requestId' in message) || !Number.isSafeInteger(message.requestId)) return
       const requestId = message.requestId
@@ -182,6 +188,7 @@ async function main(): Promise<void> {
   control.updateTasks = installDesktopUpdateTaskControl(ctx)
   control.quitInspection = installDesktopQuitInspection(ctx)
   control.idleInspection = installDesktopIdleInspection(ctx)
+  control.stopPlaytests = installDesktopPlaytests(ctx, send)
   if (receiverPath !== undefined) ctx.provide('desktopFrameReceiver', { path: receiverPath })
   await ctx.plugin(sharedTexture)
   installPlatformSessionPublisher(ctx, (session) => {

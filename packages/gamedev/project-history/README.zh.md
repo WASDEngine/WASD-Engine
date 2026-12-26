@@ -45,7 +45,7 @@ WASD Engine 的游戏工具在桌面应用和 `dsh web` 中挂载本插件；之
 | 字段 | 默认值 | 含义 |
 |---|---|---|
 | `dataRoot` | 必填 | 存放版本库、本机 id、临时 pack 文件以及列出 Workspace 文件夹中文件的临时版本库的绝对目录 |
-| `excludes` | Godot 的 `.godot/`、`.import/` 与 `android/`，除 `project.json`、`game.json`、`addons.json`、`addon-settings.json`、`credits.json` 和 `music.json` 以外的 `.wasdengine/`，系统文件，`node_modules/`，Python 缓存，`.venv/`，以及 `*.tmp` | 除项目自身和用户的[忽略规则](#versions)外，不纳入版本的内容的 Git 排除模式 |
+| `excludes` | Godot 的 `.godot/`、`.import/` 与 `android/`，除 `project.json`、`game.json`、`addons.json`、`addon-settings.json`、`addon-files.json`、`credits.json` 和 `music.json` 以外的 `.wasdengine/`，系统文件，`node_modules/`，Python 缓存，`.venv/`，以及 `*.tmp` | 除项目自身和用户的[忽略规则](#versions)外，不纳入版本的内容的 Git 排除模式 |
 | `secretExcludes` | 除 `.env.example` 以外的 `.env` 与 `.env.*`，`*.keystore`、`*.jks`、`*.p12`、`*.pfx`、`*.p8`、`*.pem`、`*.key`、`id_rsa`、`id_ecdsa` 和 `id_ed25519` | 排在 `excludes` 之后的 Git 排除模式，匹配通常存放机密的文件，备份会把这些文件发送到账户；即使较早的版本包含这样的文件，[之后的版本](#versions)也不再包含它 |
 | `maxFileBytes` | `104,857,600`（100 MiB） | 尚未进入任何版本的文件可占的字节数；更大的文件在变小之前不纳入版本 |
 | `maxProjectFiles` | `50,000` | 保存首个版本时项目可含的文件数；更大的项目不保存版本 |

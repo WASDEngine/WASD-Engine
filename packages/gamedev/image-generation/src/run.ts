@@ -192,7 +192,7 @@ interface FinishedImage {
 export async function reserveCall(spec: CallSpec): Promise<CallReservations> {
   const taken: Reservation[] = []
   try {
-    for (const item of spec.items) taken.push(await reservePath(item.path, item.listed, spec.replace))
+    for (const item of spec.items) taken.push(await reservePath(item.path, item.listed, item.replace))
     const { sheet } = spec
     if (sheet === undefined) return { items: taken, sheet: undefined }
     const picture = sheet.path === undefined

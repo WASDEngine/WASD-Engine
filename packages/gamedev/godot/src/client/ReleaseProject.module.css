@@ -1,0 +1,27 @@
+.message,
+.libraries {
+  margin: 8px 0 0;
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.libraries {
+  max-height: 36vh;
+  overflow-y: auto;
+  padding: 0;
+  list-style: none;
+}
+
+.libraries li {
+  padding-block: 6px;
+}
+
+.libraries strong {
+  font-weight: 500;
+}
+
+.libraries code {
+  display: block;
+  color: var(--dsw-alias-label-secondary);
+}

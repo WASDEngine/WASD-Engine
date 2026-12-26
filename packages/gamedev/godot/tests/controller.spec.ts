@@ -410,13 +410,20 @@ posix('recordings for other plugins', () => {
     const click = { kind: 'mouse_button', button: 'left', pressed: true, x: 10, y: 10 }
     await expect(c.godot.record(c.owner.agent, { ...request, events: [click] }, signal)).rejects.toThrow('this game has no screenshot yet')
     await expectRemote(c.godot.control(OWNER, { action: 'pause' }, signal), 'godot/not-running')
+    // Mouse events without a position need no screenshot, so a recording that starts the game takes them.
+    const look = await c.godot.record(c.owner.agent, { ...request, events: [{ kind: 'mouse_motion', dx: 5 }, { button: 'left', wait: 0.01 }], stopStarted: true }, signal)
+    expect(look.started).toBe(true)
     const windowClick = await c.godot.record(c.owner.agent, { ...request, events: [click], coordinateSpace: 'window' }, signal)
     expect(windowClick.started).toBe(true)
     await callTool(c, 'godot_screenshot')
     const screenshotClick = await c.godot.record(c.owner.agent, { ...request, events: [click] }, signal)
     expect(screenshotClick.started).toBe(false)
     const inputs = (await fakeRequests(c.project)).filter(entry => entry.type === 'input')
-    expect(inputs.map(entry => entry.events)).toEqual([[click], [{ ...click, x: 20, y: 20 }]])
+    expect(inputs.map(entry => entry.events)).toEqual([
+      [{ kind: 'mouse_motion', dx: 5, x: 320, y: 180 }, { kind: 'mouse_button', button: 'left', pressed: true, hold: 0.1, wait: 0.01, x: 320, y: 180 }],
+      [click],
+      [{ ...click, x: 20, y: 20 }],
+    ])
   })
 })
 

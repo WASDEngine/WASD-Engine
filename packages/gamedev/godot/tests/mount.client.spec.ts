@@ -30,6 +30,7 @@ import { GameGuideCard } from '../src/client/GameGuideCard.tsx'
 import { GameTab, GameTabTitle, type GameTabInjected } from '../src/client/GameTab.tsx'
 import { en, NS, zh } from '../src/client/locales.ts'
 import { inject, mountGame, TAB_ID, TAB_KIND } from '../src/client/mount.ts'
+import type { ReleaseInjected } from '../src/client/ReleaseProject.tsx'
 import { PlaytestAction, type PlaytestInjected } from '../src/client/PlaytestAction.tsx'
 import { feed, READY, run, snapshot, type FedHandle } from './client-fixtures.client.ts'
 
@@ -94,6 +95,7 @@ async function base() {
       return stream
     }),
     run: vi.fn(async (_sessionId: SessionId, _request: GodotRunRequest): Promise<RemoteResult<GodotRunView>> => ({ ok: true, value: run('r1') })),
+    releaseProject: vi.fn(async (_workspaceId: WorkspaceId) => ({ ok: true, value: { stopped: 0, libraries: [] } })),
     stop: vi.fn(async (_sessionId: SessionId): Promise<RemoteResult<void>> => OK),
     control: vi.fn(async (_sessionId: SessionId, _request: GodotControlRequest): Promise<RemoteResult<GodotRunView>> => ({ ok: true, value: run('r1') })),
     input: vi.fn(async (_sessionId: SessionId, _runId: string, _events: GodotInputEvent[]): Promise<RemoteResult<void>> => OK),
@@ -154,6 +156,7 @@ async function base() {
       'sidebar.right.tab.guide.entry': { kind: 'keyed', scope: 'session' },
       'tool.call.toolview': { kind: 'keyed', scope: 'session' },
       'game-mcp.projects.play': { kind: 'single', scope: 'root' },
+      'shell.overlay': { kind: 'list', scope: 'root' },
     },
   } as never, () => null)
   return { ctx, unmount, streams, logical, godot, kinds, mounted, sidebarRight, closeHandlers, scopes, shortcuts, handlers }
@@ -618,6 +621,26 @@ describe('Playtest in the projects view', () => {
     expect(f.ctx.slots.entries('game-mcp.projects.play').map(entry => [entry.component, entry.locale]))
       .toEqual([[PlaytestAction, NS]])
     await f.fiber.dispose()
+  })
+
+  it('opens a release confirmation for this project, calls the Host on confirmation and clears the selection', async () => {
+    const f = await fixture()
+    const factory = f.ctx.slots.entries('shell.overlay').find(entry => entry.options.id === 'godot.release')?.inject
+    assert(typeof factory === 'function')
+    const face: unknown = factory(undefined as never)
+    assert(typeof face === 'object' && face !== null && 'release' in face && typeof face.release === 'function')
+    const overlay = face as ReleaseInjected
+    const target = overlay.hooks.target
+    expect(target.getSnapshot()).toBeUndefined()
+    playtestFace(f).askRelease(PROJECT, 'Asteroids')
+    expect(target.getSnapshot()).toEqual({ workspaceId: PROJECT, title: 'Asteroids' })
+    expect(f.godot.releaseProject).not.toHaveBeenCalled()
+    await overlay.release(PROJECT)
+    expect(f.godot.releaseProject).toHaveBeenCalledExactlyOnceWith(PROJECT)
+    overlay.dismiss()
+    expect(target.getSnapshot()).toBeUndefined()
+    await f.fiber.dispose()
+    expect(f.ctx.slots.entries('shell.overlay')).toEqual([])
   })
 
   it('shows the project\'s Session with its Game tab and starts its game once its state arrives', async () => {

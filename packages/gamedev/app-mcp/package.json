@@ -38,11 +38,13 @@
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "workspace:~",
+    "@deepseek-ai/dsh-error": "workspace:*",
     "@deepseek-ai/dsh-mcp-manager": "workspace:*"
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "workspace:~",
     "@deepseek-ai/dsh-agent-loop-testkit": "workspace:*",
+    "@deepseek-ai/dsh-error": "workspace:*",
     "@deepseek-ai/dsh-mcp-manager": "workspace:*",
     "@modelcontextprotocol/client": "2.3.1",
     "@deepseek-ai/dsh-llm": "workspace:*",
@@ -51,6 +53,7 @@
     "@deepseek-ai/dsh-tool-registry-native": "workspace:*",
     "@deepseek-ai/dsh-tool-testkit": "workspace:*",
     "@deepseek-ai/dsh-tools": "workspace:*",
-    "@deepseek-ai/dsh-game-mcp": "workspace:*"
+    "@deepseek-ai/dsh-game-mcp": "workspace:*",
+    "@deepseek-ai/dsh-working-directory": "workspace:*"
   }
 }

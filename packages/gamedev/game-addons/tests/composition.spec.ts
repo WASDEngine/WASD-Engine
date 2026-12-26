@@ -16,6 +16,7 @@ import { chmod, cp, mkdir, readdir, readFile, realpath, rm, symlink, writeFile }
 import { join, sep } from 'node:path'
 import { Context, type Events } from '@deepseek-ai/cordis'
 import AgentRegistry, { type Agent, type Model } from '@deepseek-ai/dsh-agent'
+import { createGodotProject, newGodotProject } from '@deepseek-ai/dsh-godot/src/new-project.ts'
 import { createInboxStub, createUnpublishedSession, MemorySessionDataService, provideWorkingDirectoryFixture, registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
@@ -33,6 +34,7 @@ import TypertRegistry from '@deepseek-ai/dsh-typert-registry'
 import type { ApprovalRequest } from '@deepseek-ai/dsh-user-approval'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { loadCatalog } from '../src/catalog.ts'
+import { fileHashes } from '../src/files.ts'
 import GameAddons, { STORE_INDEX, TOOL_NAME } from '../src/index.ts'
 import { GameAddonManager, STORE_MARKER, STORE_SETUP_DIR } from '../src/manager.ts'
 import { PROMPT_SECTION, sessionPrompt } from '../src/prompt.ts'
@@ -85,7 +87,10 @@ async function compose(
   await ctx.plugin(SkillRegistry)
   await ctx.plugin(ToolSkill)
   const imports: string[] = []
-  ctx.provide('godot', { importProject: (projectDir: string) => { imports.push(projectDir); return Promise.resolve({ issues: [] }) } } as never)
+  ctx.provide('godot', {
+    importProject: (projectDir: string) => { imports.push(projectDir); return Promise.resolve({ issues: [] }) },
+    createProject: (projectDir: string) => createGodotProject(projectDir, '4.8'),
+  } as never)
   const asked: ApprovalRequest[] = []
   ctx.provide('approval', { config: { policy: 'ask' }, overrideOf: () => undefined, request: (request: ApprovalRequest) => { asked.push(request); return Promise.resolve('rejected') } } as never)
   const providers: string[] = []
@@ -208,6 +213,34 @@ describe('game add-ons plugin', () => {
     expect(asked).toEqual([])
   })
 
+  it('keeps manual copies in place for MCP and applies just the removal or update the owner reviewed', async () => {
+    const { ctx: context, project, mcpTools } = await compose()
+    const id = 'test-camera'
+    const file = join(project, 'addons', 'test_camera', 'mine.gd')
+    await mkdir(join(file, '..'), { recursive: true })
+    await writeFile(file, 'my own script')
+    const review = await context.gameAddons.review(project, id, 'install', signal)
+    expect(review.verified).toBe(false)
+    const mine = review.changes.find(item => item.path === 'mine.gd')
+    expect(mine?.change).toBe('delete')
+    expect(mine?.patch).toContain('-my own script')
+    for (const action of ['install', 'remove']) {
+      const tool = mcpTools.get(TOOL_NAME)!
+      const args = { action, id, project, replace: true, reviewed: { id, fingerprint: review.fingerprint } }
+      await expect(tool.definition.execute(args, { signal } as ToolRunContext)).rejects.toMatchObject({ code: 'GAME_ADDON_LOCALLY_MODIFIED' })
+    }
+    const owner = context.gameAddons
+    await expect(owner.applyReview(project, id, 'remove', review.fingerprint, signal)).rejects.toMatchObject({ code: 'GAME_ADDON_REVIEW_STALE' })
+    await expect(owner.applyReview(project, id, 'install', '', signal)).rejects.toMatchObject({ code: 'game-addons/invalid-review' })
+    expect(await readFile(file, 'utf8')).toBe('my own script')
+    expect((await owner.applyReview(project, id, 'install', review.fingerprint, signal)).join(' ')).toContain('.wasdengine/backups/test-camera/')
+    await writeFile(file, 'another change')
+    const removal = await owner.review(project, id, 'remove', signal)
+    expect(removal.verified).toBe(true)
+    const [backup] = await owner.applyReview(project, id, 'remove', removal.fingerprint, signal)
+    expect(await readFile(join(project, backup!, 'addons/test_camera/mine.gd'), 'utf8')).toBe('another change')
+  })
+
   it('installs Blender add-ons for an Unreal game through the Session and MCP, without a Godot import', async () => {
     const { ctx: context, project, agent, imports, downloads, mcpTools } = await compose()
     await rm(join(project, 'project.godot'))
@@ -241,7 +274,7 @@ describe('game add-ons plugin', () => {
 
     const tool = mcpTools.get(TOOL_NAME)!
     const client = { id: 'agent', title: 'Agent' }
-    const { args } = await tool.prepare!({ action: 'install', id: 'test-trees', project: game }, { signal, client, session: vi.fn(), reveal: vi.fn() })
+    const { args } = await tool.prepare!({ action: 'install', id: 'test-trees', project: game }, { signal, client, session: vi.fn(), reveal: vi.fn(), projects: [] })
     const connected = await tool.definition.execute(args, { signal } as ToolRunContext)
     expect(connected).toMatchObject({ action: 'install', projectDir: game, install: { imported: false } })
     expect(await guideNames(context, project, agent)).toEqual(['test-trees'])
@@ -251,12 +284,94 @@ describe('game add-ons plugin', () => {
     expect(await readdir(game)).not.toContain('project.godot')
   })
 
+  it('starts a Godot project for a game without one, in the working directory or the folder that a call names, and keeps the add-on\'s settings in it', async () => {
+    const { ctx: context, project, agent, imports, mcpTools } = await compose()
+    await rm(join(project, 'project.godot'))
+    await mkdir(join(project, 'scripts'))
+    const file = join(project, 'project.godot')
+    const { text: fresh, settings } = newGodotProject('game', '4.8')
+    const installed = await call(context, agent, TOOL_NAME, { action: 'install', id: 'test-camera' })
+    expect(installed.isError).toBe(false)
+    expect(text(installed)).toContain(`Wrote project.godot in ${project}, which had none, with ${settings}. Edit that file`)
+    const written = await readFile(file, 'utf8')
+    expect(written.startsWith(fresh.trimEnd())).toBe(true)
+    expect(written).toContain('TestCameraManager="*res://addons/test_camera/manager.gd"')
+    expect(imports).toEqual([project, project])
+    expect(await guideNames(context, project, agent)).toEqual(['test-camera'])
+    expect(text(await call(context, agent, TOOL_NAME, { action: 'install', id: 'test-rig' }))).not.toContain('Wrote project.godot')
+
+    // A folder of the game that holds none is no new game; a connected agent names a new one by its absolute path.
+    const inside = await call(context, agent, TOOL_NAME, { action: 'install', id: 'test-camera', project: 'scripts' })
+    expect(inside.isError && inside.error.info).toMatchObject({ name: 'NoGameProjectError', code: 'GAME_ADDON_PROJECT_NOT_FOUND' })
+    expect(text(inside)).toContain('lies in the game project')
+    const other = join(project, '..', 'second game')
+    await mkdir(other)
+    const tool = mcpTools.get(TOOL_NAME)!
+    for (const named of [other, join(other, 'project.godot')]) {
+      await rm(join(other, 'project.godot'), { force: true })
+      const { args } = await tool.prepare!({ action: 'install', id: 'test-rig', project: named }, { signal, client: { id: 'agent', title: 'Agent' }, session: vi.fn(), reveal: vi.fn(), projects: [] })
+      expect(await tool.definition.execute(args, { signal } as ToolRunContext)).toMatchObject({ action: 'install', projectDir: other, install: { started: settings } })
+      expect(await readFile(join(other, 'project.godot'), 'utf8')).toBe(newGodotProject('second game', '4.8').text)
+    }
+  })
+
+  it('takes the project that it started away again when it installed nothing, unless something changed it', async () => {
+    const { ctx: context, project, agent, mcpTools } = await compose()
+    const file = join(project, 'project.godot')
+    await rm(file)
+    const unknown = await call(context, agent, TOOL_NAME, { action: 'install', id: 'nope' })
+    expect(unknown.isError && unknown.error.info).toMatchObject({ code: 'GAME_ADDON_NOT_FOUND' })
+    expect(await readdir(project)).not.toContain('project.godot')
+    // The download fails, and the agent edits the file while it runs.
+    vi.mocked(globalThis.fetch).mockImplementation(async () => {
+      await writeFile(file, `${await readFile(file, 'utf8')}\n[wasd]\n`)
+      return new Response('gone', { status: 404 })
+    })
+    await expect(mcpTools.get(TOOL_NAME)!.definition.execute({ action: 'install', id: 'test-camera', project }, { signal } as ToolRunContext)).rejects.toMatchObject({ code: 'GAME_ADDON_DOWNLOAD_FAILED' })
+    expect(await readFile(file, 'utf8')).toMatch(/\n\[wasd\]\n$/u)
+  })
+
+  it('goes on in the project that another call started meanwhile, and leaves it there', async () => {
+    const { ctx: context, project, agent } = await compose()
+    const file = join(project, 'project.godot')
+    await rm(file)
+    vi.spyOn(context.get('godot') as { createProject: (dir: string) => Promise<unknown> }, 'createProject').mockImplementation(async (projectDir) => {
+      await createGodotProject(projectDir, '4.8')
+      return undefined
+    })
+    const failed = await call(context, agent, TOOL_NAME, { action: 'install', id: 'nope' })
+    expect(failed.isError && failed.error.info).toMatchObject({ code: 'GAME_ADDON_NOT_FOUND' })
+    expect(await readFile(file, 'utf8')).toBe(newGodotProject('game', '4.8').text)
+    const installed = await call(context, agent, TOOL_NAME, { action: 'install', id: 'test-camera' })
+    expect(installed.isError).toBe(false)
+    expect(text(installed)).not.toContain('Wrote project.godot')
+  })
+
+  it.each([
+    { engines: ['unreal'], id: 'test-camera', starts: false },
+    { engines: ['unreal'], id: 'test-trees', starts: false },
+    { engines: ['godot', 'unreal'], id: 'test-trees', starts: false },
+    { engines: ['godot', 'unreal'], id: 'test-camera', starts: true },
+    { engines: ['godot'], id: 'test-trees', starts: true },
+  ])('starts a Godot project for $id with the tools of $engines: $starts', async ({ engines, id, starts }) => {
+    const { ctx: context, project, agent, downloads } = await compose()
+    context.provide('gameEngines', { offers: (engine: string) => engines.includes(engine) } as never)
+    await rm(join(project, 'project.godot'))
+    const result = await call(context, agent, TOOL_NAME, { action: 'install', id })
+    expect([result.isError, (await readdir(project)).includes('project.godot')]).toEqual([!starts, starts])
+    if (starts) return
+    expect(result.isError && result.error.info).toMatchObject({ code: 'GAME_ADDON_PROJECT_NOT_FOUND' })
+    expect(text(result)).toContain('No project.godot or .uproject file')
+    expect(downloads.requests).toEqual([])
+  })
+
   it('requires a single nearest game before installing a Blender add-on', async () => {
     const { ctx: context, project, agent, downloads } = await compose()
+    context.provide('gameEngines', { offers: () => true } as never)
     await rm(join(project, 'project.godot'))
     const install = { action: 'install', id: 'test-trees' }
     const absent = await call(context, agent, TOOL_NAME, install)
-    expect(absent.isError && absent.error.info).toMatchObject({ name: 'GameAddonError', code: 'GAME_ADDON_PROJECT_NOT_FOUND' })
+    expect(absent.isError && absent.error.info).toMatchObject({ name: 'NoGameProjectError', code: 'GAME_ADDON_PROJECT_NOT_FOUND' })
     expect(text(absent)).toContain('No project.godot or .uproject file')
     await writeFile(join(project, 'A.uproject'), '{}')
     await writeFile(join(project, 'B.uproject'), '{}')
@@ -904,31 +1019,48 @@ describe('game_create_human', () => {
   })
 
   /** Record a helper in a project as an installation of WASD Engine at a version. */
-  async function recordHelpers(project: string, versions: Readonly<Record<string, string>>): Promise<void> {
+  async function recordHelpers(project: string, versions: Readonly<Record<string, string>>, pristine = false): Promise<void> {
     const addons = Object.entries(versions).map(([id, version]) => ({
       id, title: id, host: 'godot', version, license: 'CC0-1.0', paths: [`addons/${id.replace('-', '_')}`], installedAt: '2026-12-20T10:00:00.000Z',
     }))
     await mkdir(join(project, '.wasdengine'), { recursive: true })
     await writeFile(join(project, '.wasdengine/addons.json'), JSON.stringify({ format: 1, addons }))
+    if (pristine) {
+      const entries = await Promise.all(addons.map(async ({ id, version, installedAt, paths }) => {
+        const files = await fileHashes(join(project, paths[0]!), true, signal)
+        return [id, { version, installedAt, files: Object.fromEntries(files) }] as const
+      }))
+      await writeFile(join(project, '.wasdengine/addon-files.json'), JSON.stringify({ format: 1, addons: Object.fromEntries(entries) }))
+    }
   }
 
-  /** Leave in a project the copy of WASD Materials that WASD Engine 1.3.0 installed, with a change of the project's own. */
+  /** Leave an older copy of WASD Materials with a known shader. */
   async function leaveOlderMaterials(project: string, recorded = true): Promise<string> {
     const shader = join(project, 'addons/wasd_materials/eye.gdshader')
     await mkdir(join(shader, '..'), { recursive: true })
     await writeFile(shader, 'my own eyes')
-    if (recorded) await recordHelpers(project, { 'wasd-materials': '1.6.0' })
+    if (recorded) await recordHelpers(project, { 'wasd-materials': '1.6.0' }, true)
     return shader
   }
 
-  it.each(['hero', 'crowd'])('brings the helper of an earlier version up to date for a %s person, and says where the project\'s changes are', async (quality) => {
+  it.each(['modified', 'unverified'])('leaves a %s helper in place during implicit installation and tells the agent who must review it', async (kind) => {
+    const { project, run } = await cast(false, true, { 'wasd-materials': true })
+    const shader = await leaveOlderMaterials(project)
+    if (kind === 'unverified') await rm(join(project, '.wasdengine/addon-files.json'))
+    await writeFile(shader, 'a change the user made')
+    const made = JSON.parse(text(await run({ quality: 'crowd' }))) as { note: string }
+    expect(made).not.toHaveProperty('addons')
+    expect(made.note).toContain('Ask the user to review it in Add-ons')
+    expect(await readFile(shader, 'utf8')).toBe('a change the user made')
+  })
+
+  it.each(['hero', 'crowd'])('brings the helper of an earlier version up to date for a %s person, and says where the old version is', async (quality) => {
     const { project, run, imports } = await cast(false, true, { 'wasd-face': true, 'wasd-materials': true })
     const shader = await leaveOlderMaterials(project)
     const made = JSON.parse(text(await run({ quality }))) as { addons: string[] }
     const updated = made.addons.at(-1)
     expect(updated).toMatch(/^Updated WASD Materials from 1\.6\.0 to [\d.]+ \(CC0-1\.0\)\. The addons\/wasd_materials folder it replaced /u)
-    expect(updated).toMatch(/ Copy any changes made in it from there\.$/u)
-    const backup = / is kept in (\S+)\. /u.exec(updated!)![1]!
+    const backup = / is kept in (\S+)\.$/u.exec(updated!)![1]!
     expect(await readFile(join(project, backup, 'eye.gdshader'), 'utf8')).toBe('my own eyes')
     expect(await readFile(shader, 'utf8')).toBe(await readFile(join(CATALOG_DIR, 'wasd-materials/addon/eye.gdshader'), 'utf8'))
     // A crowd rig has no face to move.
@@ -942,18 +1074,18 @@ describe('game_create_human', () => {
     const script = join(project, 'addons/wasd_character/secondary_motion.gd')
     await mkdir(join(script, '..'), { recursive: true })
     await writeFile(script, 'my own motion')
-    await recordHelpers(project, { 'wasd-character': '1.3.1' })
+    await recordHelpers(project, { 'wasd-character': '1.3.1' }, true)
     // A crowd person's hair has nothing that sways.
     expect(JSON.parse(text(await run({ name: 'Afar', quality: 'crowd' })))).not.toHaveProperty('addons')
     expect(await readFile(script, 'utf8')).toBe('my own motion')
     const { addons } = JSON.parse(text(await run())) as { addons: string[] }
     expect(addons).toHaveLength(1)
-    expect(addons[0]).toMatch(/^Updated WASD Character from 1\.3\.1 to [\d.]+ \(CC0-1\.0\)\. .* Copy any changes made in it from there\.$/u)
+    expect(addons[0]).toMatch(/^Updated WASD Character from 1\.3\.1 to [\d.]+ \(CC0-1\.0\)\. .* is kept in .*\.$/u)
     expect(await readFile(script, 'utf8')).toBe(await readFile(join(CATALOG_DIR, 'wasd-character/addon/secondary_motion.gd'), 'utf8'))
   })
 
   it.each([
-    ['of the project\'s own', false, 'If it is older, the person\'s hair does not sway: install wasd-character with game_addons and replace: true'],
+    ['of the project\'s own', false, 'If it is older, the person\'s hair does not sway: ask the user to review wasd-character in Add-ons'],
     ['that cannot be replaced', true, 'Without current helper add-ons the person\'s hair does not sway. '],
   ])('says that the hair stays stiff with a WASD Character %s', async (_what, recorded, said) => {
     const { project, run } = await cast(false, true, { 'wasd-character': true })
@@ -970,7 +1102,7 @@ describe('game_create_human', () => {
   })
 
   it.each([
-    ['without a record', false, true, 'addons/wasd_materials has no WASD Engine record and differs from WASD Materials ', 'replace: true'],
+    ['without a record', false, true, 'addons/wasd_materials has no WASD Engine record and differs from WASD Materials ', 'review wasd-materials in Add-ons'],
     ['that the user turned off', true, false, 'WASD Materials is turned off in Add-ons, so the project\'s copy was not updated', 'Ask the user to turn it on'],
   ])('leaves an older helper %s alone and says what to do about it', async (_what, recorded, allowed, left, advice) => {
     const { project, run, imports } = await cast(false, true, { 'wasd-materials': allowed })
@@ -1067,7 +1199,7 @@ describe('game_create_human', () => {
     expect((await run({}, controller.signal)).isError).toBe(true)
     const told = JSON.parse(text(await run())) as { addons: string[]; note: string }
     expect(told.addons).toHaveLength(1)
-    expect(told.addons[0]).toMatch(/^Updated WASD Materials from 1\.6\.0 to .* Copy any changes made in it from there\.$/u)
+    expect(told.addons[0]).toMatch(/^Updated WASD Materials from 1\.6\.0 to .* is kept in .*\.$/u)
     expect(told.note).toBe('GLB saved. Import pending. Too little free memory to start Godot. The same call imports it without building it again.')
     const last = JSON.parse(text(await run())) as object
     expect(last).not.toHaveProperty('addons')

@@ -107,9 +107,9 @@ const REPORT: EditVideoReport = {
 describe('arguments', () => {
   const { schema, parse } = harness()
 
-  it('takes an edit with an absolute .mp4 output and at least one scene of shots', () => {
+  it('takes an edit with an .mp4 output and at least one scene of shots', () => {
     expect(schema.safeParse({ output: '/v/devlog.MP4', scenes: [{ shots: [{ color: '#10141c' }] }] }).success).toBe(true)
-    expect(schema.safeParse({ output: 'devlog.mp4', scenes: [{ shots: [{ color: '#10141c' }] }] }).success).toBe(false)
+    expect(schema.safeParse({ output: 'devlog.mp4', scenes: [{ shots: [{ color: '#10141c' }] }] }).success).toBe(true)
     expect(schema.safeParse({ output: '/v/devlog.mov', scenes: [{ shots: [{ color: '#10141c' }] }] }).success).toBe(false)
     expect(schema.safeParse({ output: '/v/devlog.mp4', scenes: [] }).success).toBe(false)
     expect(schema.safeParse({ output: '/v/devlog.mp4', scenes: [{ shots: [] }] }).success).toBe(false)

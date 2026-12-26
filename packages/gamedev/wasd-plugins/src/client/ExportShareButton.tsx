@@ -65,7 +65,7 @@ export interface ShareRequest {
 /** What the dialog's choice asks for: a share on WASD Engine, or an export for platforms. */
 export type ExportShareAction =
   | { readonly kind: 'share'; readonly request: ShareRequest }
-  | { readonly kind: 'export'; readonly platforms: readonly WasdExportPlatform[] }
+  | { readonly kind: 'export'; readonly platforms: readonly WasdExportPlatform[]; readonly benchmark?: boolean }
 
 /**
  * Where a button registration sits: `header` among the Session header actions, or `newSession` in the New Session
@@ -94,9 +94,10 @@ export interface ExportShareInjected {
    * Ask the Session's agent to export the game for platforms.
    * @param sessionId - the Session.
    * @param platforms - the platforms, in {@link EXPORT_PLATFORMS} order.
+   * @param benchmark - measure performance in the local desktop build.
    * @returns undefined once the prompt is queued, else why it was not.
    */
-  readonly startExport: (sessionId: SessionId, platforms: readonly WasdExportPlatform[]) => Promise<string | undefined>
+  readonly startExport: (sessionId: SessionId, platforms: readonly WasdExportPlatform[], benchmark?: boolean) => Promise<string | undefined>
 }
 
 /** Props of {@link ExportShareButton}; the New Session options pass the same Session props as the header actions. */
@@ -239,8 +240,11 @@ export function ExportShareButton({
   const mayPrompt = useAccess('session/prompt')
   const blank = useSession(state => state.blank)
   if (projectDir === undefined || !mayPrompt || (placement === 'newSession' && !blank)) return null
-  const send = (action: ExportShareAction): Promise<string | undefined> =>
-    action.kind === 'share' ? startShare(sessionId, action.request) : startExport(sessionId, action.platforms)
+  const send = (action: ExportShareAction): Promise<string | undefined> => {
+    if (action.kind === 'share') return startShare(sessionId, action.request)
+    if (action.benchmark === true) return startExport(sessionId, action.platforms, true)
+    return startExport(sessionId, action.platforms)
+  }
   return <ExportShareDialog projectDir={projectDir} mode={{ placement, send }} readProject={readProject} t={t} />
 }
 
@@ -276,6 +280,7 @@ function ExportShareDialog({ projectDir, mode, readProject, t }: {
   const [choice, setChoice] = useState<Choice>('explore')
   const [notes, setNotes] = useState('')
   const [newGame, setNewGame] = useState(false)
+  const [benchmark, setBenchmark] = useState(false)
   const [web, setWeb] = useState(true)
   const [platforms, setPlatforms] = useState<readonly WasdExportPlatform[]>(DEFAULT_EXPORT_PLATFORMS)
   const [sending, setSending] = useState(false)
@@ -310,6 +315,7 @@ function ExportShareDialog({ projectDir, mode, readProject, t }: {
     setPrompt(undefined)
     setNewGame(false)
     setWeb(true)
+    setBenchmark(false)
     setChoice('explore')
     setLoaded({ state: 'loading' })
     const current = ++reading.current
@@ -331,12 +337,14 @@ function ExportShareDialog({ projectDir, mode, readProject, t }: {
   // Every platform, until the project's view says which ones this computer can build its game for.
   const buildable = view?.engine === undefined ? EXPORT_PLATFORMS : view.platforms
   const sharing = choice !== 'export'
+  const canBenchmark = view?.engine === 'godot' && DESKTOP_PLATFORMS.some(p => platforms.includes(p) && buildable.includes(p))
   const confirm = useCallback(async (): Promise<void> => {
     const target: ReleaseTarget = game === undefined ? 'linked' : newGame ? 'new' : sharedWith === undefined ? 'linked' : 'same'
     const visibility = choice === 'private' ? 'private' : 'public'
+    const local = benchmark && canBenchmark ? { benchmark: true } : {}
     const action: ExportShareAction = sharing
       ? { kind: 'share', request: { visibility, notes: notes.trim(), target, web: web && buildable.includes('web') } }
-      : { kind: 'export', platforms: platforms.filter(platform => buildable.includes(platform)) }
+      : { kind: 'export', platforms: platforms.filter(platform => buildable.includes(platform)), ...local }
     if (mode.placement === 'project') {
       setCopied(undefined)
       setPrompt(mode.prompt(action))
@@ -352,7 +360,7 @@ function ExportShareDialog({ projectDir, mode, readProject, t }: {
     }
     setNotes('')
     setOpen(false)
-  }, [buildable, choice, game, mode, newGame, notes, platforms, sharedWith, sharing, t, web])
+  }, [benchmark, buildable, canBenchmark, choice, game, mode, newGame, notes, platforms, sharedWith, sharing, t, web])
   const onConfirm = useCallback((): void => { void confirm() }, [confirm])
   const copy = useCallback((): void => {
     if (prompt === undefined || mode.placement !== 'project') return
@@ -545,6 +553,12 @@ function ExportShareDialog({ projectDir, mode, readProject, t }: {
                   })}
                 </div>
                 <span className={css.fieldNote}>{t(unreal ? 'export.unrealWhere' : 'export.where')}</span>
+                {canBenchmark && (
+                  <div className={css.field}>
+                    <Checkbox checked={benchmark} onChange={setBenchmark} label={t('export.benchmark')} disabled={sending} />
+                    <span className={css.hint}>{t('export.benchmarkHint')}</span>
+                  </div>
+                )}
               </fieldset>
             )}
             {failure !== undefined && <p className={css.warning} role="alert">{failure}</p>}

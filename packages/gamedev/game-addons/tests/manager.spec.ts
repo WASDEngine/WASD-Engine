@@ -11,14 +11,15 @@ import { dirname, join, posix, win32 } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { loadCatalog } from '../src/catalog.ts'
 import { GameAddonError } from '../src/errors.ts'
+import * as addonFiles from '../src/files.ts'
 import { addonView, BACKUPS_DIR, copyVersionNote, GameAddonManager, STORE_INDEX, STORE_MARKER, STORE_SETUP_DIR, type ImportReport } from '../src/manager.ts'
 import { NOTICES_FILE } from '../src/notices.ts'
 import { GameAddonPathError, isProjectPath, within } from '../src/paths.ts'
 import { ProjectFile } from '../src/project-file.ts'
 import { GameAddonRecordError, readRecord } from '../src/record.ts'
 import {
-  catalogEntries, editableCatalogEntries, entriesWithoutConflicts, entriesWithTreeAssets, fakeDownloads, pin, PROJECT_GODOT, scratch,
-  TREE_ASSETS_ARCHIVE, TREES_ARCHIVE, URLS, writeCatalog, writeProject, zip, type FakeDownloads, type Scratch,
+  catalogEntries, editableCatalogEntries, entriesWithoutConflicts, entriesWithTreeAssets, fakeDownloads, pin, PROJECT_GODOT,
+  reviewedCamera, scratch, TREE_ASSETS_ARCHIVE, TREES_ARCHIVE, URLS, writeCatalog, writeProject, zip, type FakeDownloads, type Scratch,
 } from './fixtures.ts'
 
 let dir: Scratch | undefined
@@ -185,7 +186,7 @@ describe('GameAddonManager.install for Godot', () => {
       format: 1,
       addons: { 'test-camera': [{ section: 'test_camera', key: 'general/smoothing', value: 'true' }] },
     })
-    expect(await readdir(join(project, '.wasdengine'))).toEqual(['addon-settings.json', 'addons.json'])
+    expect(await readdir(join(project, '.wasdengine'))).toEqual(['addon-files.json', 'addon-settings.json', 'addons.json'])
   })
 
   it('adds the files of its catalog overlay folders to the add-on folder', async () => {
@@ -247,7 +248,7 @@ describe('GameAddonManager.install for Godot', () => {
     expect(await tree(join(project, 'addons', 'test_camera'))).toContain('plugin.cfg')
   })
 
-  it('refuses a copy found in addons/ without replace, and replaces it with replace', async () => {
+  it('keeps an unrecorded copy even with replace until the owner reviews it', async () => {
     const { manager, project } = await setup()
     await mkdir(join(project, 'addons', 'test_camera'), { recursive: true })
     await writeFile(join(project, 'addons', 'test_camera', 'plugin.cfg'), '[plugin]\nversion="0.9"\n')
@@ -255,21 +256,21 @@ describe('GameAddonManager.install for Godot', () => {
     expect((await manager.presence(project)).get('test-camera')).toEqual({ state: 'found', version: '0.9' })
     await expect(manager.install(project, 'test-camera', {}, signal)).rejects.toThrow(/addons\/test_camera \(version 0\.9\) is already in the project without a WASD Engine record/u)
     await expect(manager.install(project, 'test-camera', {}, signal)).rejects.toMatchObject({ name: 'GameAddonError', code: 'GAME_ADDON_ALREADY_EXISTS' })
-    const replaced = await manager.install(project, 'test-camera', { replace: true }, signal)
+    await expect(manager.install(project, 'test-camera', { replace: true }, signal)).rejects.toMatchObject({ code: 'GAME_ADDON_LOCALLY_MODIFIED' })
+    const replaced = await manager.install(project, 'test-camera', await reviewedCamera(manager, project), signal)
     expect(await tree(join(project, 'addons', 'test_camera'))).not.toContain('old.gd')
     expect((await manager.presence(project)).get('test-camera')).toEqual({ state: 'installed', version: '1.2.0' })
     // The replaced copy is kept in a backup of the add-on, and no trash or staging folder stays behind.
     expect(replaced.notes).toContain(`The addons/test_camera folder it replaced is kept in ${BACKUPS_DIR}/test-camera/${STAMP}/addons/test_camera.`)
     expect(await tree(join(project, BACKUPS_DIR, 'test-camera'))).toEqual([`${STAMP}/addons/test_camera/old.gd`, `${STAMP}/addons/test_camera/plugin.cfg`])
-    expect((await readdir(join(project, '.wasdengine'))).sort()).toEqual(['addon-settings.json', 'addons.json', 'backups'])
+    expect((await readdir(join(project, '.wasdengine'))).sort()).toEqual(['addon-files.json', 'addon-settings.json', 'addons.json', 'backups'])
   })
 
   it('refuses to replace a recorded version newer than the catalog\'s without replace, and replaces it with replace', async () => {
     const { manager, project, downloads } = await setup()
     await manager.install(project, 'test-camera', {}, signal)
     // A newer WASD Engine gave the project Test Camera 1.10.0, which is newer than 1.2.0 though it sorts before it as text.
-    const recordPath = join(project, '.wasdengine', 'addons.json')
-    await writeFile(recordPath, (await readFile(recordPath, 'utf8')).replace('"version": "1.2.0"', '"version": "1.10.0"'))
+    await recordVersion(project, '1.10.0')
     expect((await manager.presence(project)).get('test-camera')).toEqual({ state: 'installed', version: '1.10.0' })
     await expect(manager.install(project, 'test-camera', {}, signal)).rejects.toMatchObject({
       name: 'GameAddonError',
@@ -304,7 +305,7 @@ describe('GameAddonManager.install for Godot', () => {
     await writeFile(join(project, 'addons', 'test_camera', 'mine.gd'), 'extends Node\n')
     // A folder where the notices file belongs makes the notice step fail after the add-on took its place.
     await mkdir(join(project, NOTICES_FILE))
-    await expect(manager.install(project, 'test-camera', { replace: true }, signal)).rejects.toThrow()
+    await expect(manager.install(project, 'test-camera', await reviewedCamera(manager, project), signal)).rejects.toThrow()
     expect(await tree(join(project, 'addons', 'test_camera'))).toEqual(['mine.gd'])
     expect(await readFile(join(project, 'project.godot'), 'utf8')).toBe(PROJECT_GODOT)
     expect(await readRecord(project)).toEqual([])
@@ -330,23 +331,23 @@ describe('copyVersionNote', () => {
     const camera = manager.catalog.get('test-camera')!
     const kept = `keeps the old folder, with any changes made in it, in ${BACKUPS_DIR}/test-camera/.`
     expect(copyVersionNote(camera, { state: 'installed', version: '1.1.0' })).toBe(
-      `This project has Test Camera 1.1.0; this guide is for 1.2.0. game_addons action api, id test-camera, lists what the project's copy declares; action install, id test-camera, replaces 1.1.0 with 1.2.0 and ${kept}`,
+      `This project has Test Camera 1.1.0; this guide is for 1.2.0. game_addons action api, id test-camera, lists what the project's copy declares. A changed or unverified folder needs the user’s review in Add-ons. For a clean copy, action install, id test-camera, replaces 1.1.0 with 1.2.0 and ${kept}`,
     )
     expect(copyVersionNote(camera, { state: 'found', version: '1.1.0' })).toBe(
-      `This project has a copy of Test Camera 1.1.0 without a WASD Engine record; this guide is for 1.2.0. game_addons action api, id test-camera, lists what the copy declares; action install, id test-camera, replace true, puts 1.2.0 in its place and ${kept}`,
+      `This project has a copy of Test Camera 1.1.0 without a WASD Engine record; this guide is for 1.2.0. game_addons action api, id test-camera, lists what the copy declares; ask the user to review it in Add-ons before installing 1.2.0, which ${kept}`,
     )
     expect(copyVersionNote(camera, { state: 'found' })).toMatch(/^This project has a copy of Test Camera of unknown version without a WASD Engine record; this guide is for 1\.2\.0\. /u)
     // A newer copy than the catalog's needs replace, which the note asks for. Versions compare by their numbers, a
     // pre-release comes before its release, and build metadata orders nothing.
     expect(copyVersionNote(camera, { state: 'installed', version: '1.10.0' })).toBe(
-      `This project has Test Camera 1.10.0; this guide is for the older 1.2.0. game_addons action api, id test-camera, lists what the project's copy declares; action install, id test-camera, replace true, replaces 1.10.0 with 1.2.0 and ${kept}`,
+      `This project has Test Camera 1.10.0; this guide is for the older 1.2.0. game_addons action api, id test-camera, lists what the project's copy declares. A changed or unverified folder needs the user’s review in Add-ons. For a clean copy, action install, id test-camera, replace true, replaces 1.10.0 with 1.2.0 and ${kept}`,
     )
     expect(copyVersionNote(camera, { state: 'found', version: 'v1.3' })).toBe(
-      `This project has a copy of Test Camera v1.3 without a WASD Engine record; this guide is for the older 1.2.0. game_addons action api, id test-camera, lists what the copy declares; action install, id test-camera, replace true, puts 1.2.0 in its place and ${kept}`,
+      `This project has a copy of Test Camera v1.3 without a WASD Engine record; this guide is for the older 1.2.0. game_addons action api, id test-camera, lists what the copy declares; ask the user to review it in Add-ons before installing 1.2.0, which ${kept}`,
     )
     for (const version of ['1.2.0-rc.2', '1.2', '1.2.0+wasd.1', '1.1.9.9', 'unknown']) {
       expect(copyVersionNote(camera, { state: 'installed', version })).toBe(
-        `This project has Test Camera ${version}; this guide is for 1.2.0. game_addons action api, id test-camera, lists what the project's copy declares; action install, id test-camera, replaces ${version} with 1.2.0 and ${kept}`,
+        `This project has Test Camera ${version}; this guide is for 1.2.0. game_addons action api, id test-camera, lists what the project's copy declares. A changed or unverified folder needs the user’s review in Add-ons. For a clean copy, action install, id test-camera, replaces ${version} with 1.2.0 and ${kept}`,
       )
     }
     expect(copyVersionNote(camera, { state: 'installed', version: '1.2.0.1' })).toMatch(/; this guide is for the older 1\.2\.0\. .* replace true, replaces 1\.2\.0\.1 with 1\.2\.0 /u)
@@ -423,7 +424,7 @@ describe('GameAddonManager beside other writers', () => {
     expect(await readFile(join(project, 'project.godot'), 'utf8')).toBe(`${PROJECT_GODOT}${CAMERA_ENTRIES}`)
     expect(await readRecord(project)).toHaveLength(1)
     // Neither replaced the other's folder, so no backup, trash, or staging folder is left.
-    expect(await readdir(join(project, '.wasdengine'))).toEqual(['addon-settings.json', 'addons.json'])
+    expect(await readdir(join(project, '.wasdengine'))).toEqual(['addon-files.json', 'addon-settings.json', 'addons.json'])
   })
 
   it('installs only one of two conflicting add-ons that are installed at once', async () => {
@@ -525,7 +526,7 @@ describe('GameAddonManager.installAll', () => {
     await mkdir(join(project, 'addons', 'test_camera'), { recursive: true })
     await writeFile(join(project, 'addons', 'test_camera', 'old.gd'), 'extends Node\n')
     const failed = `The project was not imported; godot_run imports it. The import failed: ${memory.message}`
-    const result = await manager.installAll(project, ['other-camera', 'test-camera'], { replace: true }, signal)
+    const result = await manager.installAll(project, ['other-camera', 'test-camera'], await reviewedCamera(manager, project), signal)
     expect(result.outcomes.map(outcome => outcome.state === 'installed' ? [outcome.id, ...outcome.notes] : [outcome.id, outcome.error.message])).toEqual([
       ['other-camera', 'Its license requires this credit in the game: Other Camera by Other'],
       ['test-camera', `The addons/test_camera folder it replaced is kept in ${BACKUPS_DIR}/test-camera/${STAMP}/addons/test_camera.`],
@@ -578,11 +579,13 @@ describe('GameAddonManager.remove', () => {
     await expect(manager.remove(project, 'test-camera', signal)).rejects.toMatchObject({ code: 'GAME_ADDON_NOT_INSTALLED', message: 'Test Camera is not in this project.' })
   })
 
-  it('removes a catalog add-on found in addons/ without a record', async () => {
+  it('removes an unrecorded copy only after the owner reviews the removal', async () => {
     const { manager, project } = await setup()
     await mkdir(join(project, 'addons', 'other_camera'), { recursive: true })
     await writeFile(join(project, 'addons', 'other_camera', 'plugin.cfg'), '[plugin]\n')
-    expect(await manager.remove(project, 'other-camera', signal)).toMatchObject({ removed: ['addons/other_camera'], references: [] })
+    await expect(manager.remove(project, 'other-camera', signal)).rejects.toMatchObject({ code: 'GAME_ADDON_LOCALLY_MODIFIED' })
+    const { fingerprint } = await manager.review(project, 'other-camera', 'remove', signal)
+    expect(await manager.remove(project, 'other-camera', signal, fingerprint)).toMatchObject({ removed: ['addons/other_camera'], references: [] })
     expect((await manager.presence(project)).get('other-camera')).toEqual({ state: 'absent' })
   })
 
@@ -658,8 +661,7 @@ describe('GameAddonManager.remove', () => {
     await writeFile(join(project, 'project.godot'), start)
     expect((await manager.install(project, 'test-camera', {}, signal)).notes).toEqual([replacedNote('[input] jump')])
     // An update of the add-on, here from the version that the record names, holds the add-on's value there again.
-    const recorded = join(project, '.wasdengine', 'addons.json')
-    await writeFile(recorded, (await readFile(recorded, 'utf8')).replace('"version": "1.2.0"', '"version": "1.1.0"'))
+    await recordVersion(project, '1.1.0')
     expect((await manager.install(project, 'test-camera', {}, signal)).notes).toEqual([
       `The addons/test_camera folder it replaced is kept in ${BACKUPS_DIR}/test-camera/${STAMP}/addons/test_camera.`,
       replacedNote('[input] jump'),
@@ -710,7 +712,7 @@ describe('GameAddonManager.remove', () => {
     // A copy changed by hand, which an installation with replace takes out.
     await mkdir(join(project, 'addons', 'test_camera'), { recursive: true })
     await writeFile(join(project, 'addons', 'test_camera', 'mine.gd'), 'extends Node\n')
-    const replaced = await manager.install(project, 'test-camera', { replace: true }, signal)
+    const replaced = await manager.install(project, 'test-camera', await reviewedCamera(manager, project), signal)
     expect(replaced.notes).toContain(`The addons/test_camera folder it replaced is kept in ${BACKUPS_DIR}/test-camera/${STAMP}/addons/test_camera.`)
     expect((await manager.remove(project, 'test-camera', signal)).backup).toBe(`${BACKUPS_DIR}/test-camera/${STAMP}-2`)
     await manager.install(project, 'test-camera', {}, signal)
@@ -770,9 +772,11 @@ function settingsFile(project: string): string {
 }
 
 /** Give a project's record of an add-on another version, as if a WASD Engine with an earlier catalog installed it. */
-async function recordVersion(project: string, version: string): Promise<void> {
-  const path = join(project, '.wasdengine', 'addons.json')
-  await writeFile(path, (await readFile(path, 'utf8')).replace('"version": "1.2.0"', `"version": "${version}"`))
+async function recordVersion(project: string, version: string, previous = '1.2.0'): Promise<void> {
+  for (const name of ['addons.json', 'addon-files.json']) {
+    const path = join(project, '.wasdengine', name)
+    await writeFile(path, (await readFile(path, 'utf8')).replace(`"version": "${previous}"`, `"version": "${version}"`))
+  }
 }
 
 /**
@@ -825,6 +829,136 @@ const SCATTER_FILES = { 'protonscatter/addon/plugin.cfg': '[plugin]\n\nname="Pro
 
 /** The setting that ProtonScatter 4.2.0-dev+7198cc0 wrote, and the camera add-on of some specs shares. */
 const BLENDER_IMPORT = { section: 'filesystem', key: 'import/blender/enabled', value: 'false' }
+
+describe('Godot add-on file review', () => {
+  const id = 'wasd-water'
+  const include = 'wasd-water/addon/water.gdshaderinc'
+  const path = 'addons/wasd_water/water.gdshaderinc'
+
+  function water(version: string): Record<string, unknown> {
+    const entry = entriesWithoutConflicts()['test-camera']!
+    delete entry.archive
+    return { [id]: { ...entry, id, version, title: 'WASD Water', godot: { addonDir: 'wasd_water', overlay: ['wasd-water/addon'] } } }
+  }
+
+  it('leaves a tuned shader in place and only applies the exact change the owner approved', async () => {
+    const { manager, project } = await setup(undefined, water('1.0.2'), { [include]: 'float wave = 1.0;\n' })
+    await manager.install(project, id, {}, signal)
+    const shader = join(project, path)
+    await writeFile(shader, 'float wave = 9.0;\n')
+    expect((await manager.install(project, id, { replace: true }, signal)).unchanged).toBe(true)
+    const next = await laterManager(water('1.1.0'), { [include]: 'float wave = 2.0;\n' })
+    const record = await readRecord(project)
+    const originalFiles = await readFile(join(project, '.wasdengine/addon-files.json'), 'utf8')
+    const refused = next.install(project, id, { replace: true }, signal)
+    await expect(refused).rejects.toMatchObject({ code: 'GAME_ADDON_LOCALLY_MODIFIED' })
+    await expect(refused).rejects.toThrow('water.gdshaderinc')
+    await expect(next.remove(project, id, signal)).rejects.toMatchObject({ code: 'GAME_ADDON_LOCALLY_MODIFIED' })
+    const review = await next.review(project, id, 'install', signal)
+    expect(review.verified).toBe(true)
+    expect(review.changes).toMatchObject([{ path: 'water.gdshaderinc', local: true, change: 'edit' }])
+    expect(review.changes[0]?.patch).toContain('-float wave = 9.0;\n+float wave = 2.0;')
+    const decision = { reviewed: { id, fingerprint: review.fingerprint } }
+    const other = await laterManager(water('1.1.0'), { [include]: 'an unreviewed catalog change' }, 'other')
+    await expect(other.install(project, id, decision, signal)).rejects.toMatchObject({ code: 'GAME_ADDON_REVIEW_STALE' })
+    expect(await readFile(shader, 'utf8')).toBe('float wave = 9.0;\n')
+    await writeFile(shader, 'another edit')
+    await expect(next.install(project, id, decision, signal)).rejects.toMatchObject({ code: 'GAME_ADDON_REVIEW_STALE' })
+    expect(await readRecord(project)).toEqual(record)
+    expect(await readFile(join(project, '.wasdengine/addon-files.json'), 'utf8')).toBe(originalFiles)
+    await expect(lstat(join(project, BACKUPS_DIR))).rejects.toMatchObject({ code: 'ENOENT' })
+    const latest = await next.review(project, id, 'install', signal)
+    await next.install(project, id, { reviewed: { id, fingerprint: latest.fingerprint } }, signal)
+    expect(await readFile(shader, 'utf8')).toBe('float wave = 2.0;\n')
+    expect(await readFile(join(project, BACKUPS_DIR, id, STAMP, path), 'utf8')).toBe('another edit')
+    await next.remove(project, id, signal)
+    await expect(lstat(join(project, '.wasdengine/addon-files.json'))).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
+  it.each(['install', 'remove'] as const)('restores a concurrent edit after the %s comparison and before the move', async (action) => {
+    const { manager, project } = await setup(undefined, water('1.0.2'), { [include]: 'original' })
+    await manager.install(project, id, {}, signal)
+    const next = await laterManager(water('1.1.0'), { [include]: 'incoming' })
+    const shader = join(project, path)
+    const record = await readRecord(project)
+    const before = await readFile(join(project, 'project.godot'), 'utf8')
+    // Exercise both a verified automatic update and an explicitly reviewed removal of an unverified installation.
+    if (action === 'remove') await rm(join(project, '.wasdengine/addon-files.json'))
+    const review = action === 'remove' ? await next.review(project, id, action, signal) : undefined
+    const compare = addonFiles.compareFiles
+    const spy = vi.spyOn(addonFiles, 'compareFiles').mockImplementationOnce(async (...args) => {
+      const files = await compare(...args)
+      await writeFile(shader, 'saved by the editor')
+      return files
+    })
+    try {
+      const operation = action === 'install' ? next.install(project, id, {}, signal) : next.remove(project, id, signal, review?.fingerprint)
+      await expect(operation).rejects.toMatchObject({ code: 'GAME_ADDON_REVIEW_STALE' })
+    } finally {
+      spy.mockRestore()
+    }
+    expect(await readFile(shader, 'utf8')).toBe('saved by the editor')
+    expect(await readRecord(project)).toEqual(record)
+    expect(await readFile(join(project, 'project.godot'), 'utf8')).toBe(before)
+  })
+
+  it('rejects a missing or stale file list even when the only remaining file matches the incoming version', async () => {
+    const { manager, project } = await setup(undefined, water('1.0.2'), { [include]: 'same bytes' })
+    await manager.install(project, id, {}, signal)
+    const next = await laterManager(water('1.1.0'), { [include]: 'same bytes' })
+    const baseline = join(project, '.wasdengine/addon-files.json')
+    await writeFile(baseline, (await readFile(baseline, 'utf8')).replace('1.0.2', '0.0.1'))
+    await expect(next.install(project, id, {}, signal)).rejects.toMatchObject({ code: 'GAME_ADDON_LOCALLY_MODIFIED' })
+    await writeFile(baseline, '{}')
+    await expect(next.remove(project, id, signal)).rejects.toMatchObject({ code: 'GAME_ADDON_RECORD_CORRUPT' })
+    await rm(baseline)
+    await expect(next.remove(project, id, signal)).rejects.toMatchObject({ code: 'GAME_ADDON_LOCALLY_MODIFIED' })
+    const review = await next.review(project, id, 'install', signal)
+    expect(review).toMatchObject({ verified: false, changes: [] })
+    await next.install(project, id, { reviewed: { id, fingerprint: review.fingerprint } }, signal)
+    expect((await next.review(project, id, 'remove', signal)).verified).toBe(true)
+  })
+
+  it('protects added and deleted files, including shipped import settings but skipping generated sidecars', async () => {
+    const { manager, project } = await setup(undefined, overlayEntries(), OVERLAY_FILES)
+    const camera = 'test-camera'
+    const folder = join(project, 'addons/test_camera')
+    await manager.install(project, camera, {}, signal)
+    await writeFile(join(folder, 'plugin.gd.uid'), 'uid://test')
+    await writeFile(join(folder, 'manager.gd.import'), '[remap]\n')
+    await writeFile(join(folder, 'rig.gd.import'), 'edited settings')
+    await writeFile(join(folder, 'custom.bin'), Buffer.from([0x00, 0xff]))
+    await rm(join(folder, 'nodes/rig.gd'))
+    const review = await manager.review(project, camera, 'remove', signal)
+    expect(review.changes.filter(item => item.local).map(item => item.path)).toEqual(['custom.bin', 'nodes/rig.gd', 'rig.gd.import'])
+    expect(review.changes[0]).not.toHaveProperty('patch')
+    await expect(manager.remove(project, camera, signal)).rejects.toMatchObject({ code: 'GAME_ADDON_LOCALLY_MODIFIED' })
+    await rm(join(folder, 'custom.bin'))
+    await writeFile(join(folder, 'rig.gd.import'), '[remap]\n')
+    await expect(manager.remove(project, camera, signal)).rejects.toThrow('nodes/rig.gd')
+  })
+
+  it('updates clean copies with generated sidecars and preserves the old files in the backup', async () => {
+    const { manager, project } = await setup(undefined, water('1.0.2'), { [include]: 'previous' })
+    await manager.install(project, id, {}, signal)
+    await writeFile(join(project, path + '.uid'), 'uid://test')
+    const next = await laterManager(water('1.1.0'), { [include]: 'new' })
+    await next.install(project, id, {}, signal)
+    expect(await readFile(join(project, path), 'utf8')).toBe('new')
+    expect(await readFile(join(project, BACKUPS_DIR, id, STAMP, path + '.uid'), 'utf8')).toBe('uid://test')
+  })
+
+  linking('does not follow project links when comparing or displaying changed files', async () => {
+    const { manager, project } = await setup(undefined, water('1.0.2'), { [include]: 'previous' })
+    await manager.install(project, id, {}, signal)
+    const linked = await outsideFolder(dir!.root, 'private')
+    await symlink(linked, join(project, 'addons/wasd_water/link'))
+    await expect(manager.remove(project, id, signal)).rejects.toMatchObject({ code: 'GAME_ADDON_LOCALLY_MODIFIED' })
+    const review = await manager.review(project, id, 'remove', signal)
+    expect(review.changes[0]).toEqual({ path: 'link', local: true, change: 'delete' })
+    expect(JSON.stringify(review)).not.toContain('keep.txt')
+  })
+})
 
 describe('GameAddonManager settings across versions', () => {
   it('takes out at an update a setting that the installed version wrote and the catalog\'s version no longer sets', async () => {
@@ -989,8 +1123,7 @@ describe('GameAddonManager settings across versions', () => {
     const later = await laterManager(entries)
     await recordVersion(project, '1.1.0')
     await later.install(project, 'test-camera', {}, signal)
-    const record = join(project, '.wasdengine', 'addons.json')
-    await writeFile(record, (await readFile(record, 'utf8')).replace('"version": "0.1"', '"version": "0.0.9"'))
+    await recordVersion(project, '0.0.9', '0.1')
     await later.install(project, 'other-camera', {}, signal)
     await later.remove(project, 'test-camera', signal)
     expect(new ProjectFile(await readFile(join(project, 'project.godot'), 'utf8')).get('importer_defaults', 'scene')).toBe('{\n"nodes/root_type": "Node3D"\n}')
@@ -1040,7 +1173,7 @@ describe('GameAddonManager settings across versions', () => {
     await writeFile(join(project, 'addons', 'test_camera', 'plugin.cfg'), '[plugin]\nversion="0.9"\n')
     const start = `${PROJECT_GODOT}\n[test_camera]\n\ngeneral/smoothing=true\ngeneral/speed=5.0\n`
     await writeFile(join(project, 'project.godot'), start)
-    expect((await manager.install(project, 'test-camera', { replace: true }, signal)).notes).toContain(replacedNote('[test_camera] general/speed'))
+    expect((await manager.install(project, 'test-camera', await reviewedCamera(manager, project), signal)).notes).toContain(replacedNote('[test_camera] general/speed'))
     await manager.remove(project, 'test-camera', signal)
     expect(await readFile(join(project, 'project.godot'), 'utf8')).toBe(`${PROJECT_GODOT}\n[test_camera]\n\ngeneral/speed=5.0\n`)
   })
@@ -1141,7 +1274,9 @@ describe('GameAddonManager changes stay inside the project', () => {
     await writeFile(join(linked, 'plugin.cfg'), '[plugin]\n')
     await mkdir(join(project, 'addons'))
     await symlink(linked, join(project, 'addons', 'test_camera'))
-    expect(await manager.remove(project, 'test-camera', signal)).toMatchObject({ removed: ['addons/test_camera'], backup: `${BACKUPS_DIR}/test-camera/${STAMP}` })
+    const review = await manager.review(project, 'test-camera', 'remove', signal)
+    expect(review.changes).toEqual([{ path: '.', change: 'delete' }])
+    expect(await manager.remove(project, 'test-camera', signal, review.fingerprint)).toMatchObject({ removed: ['addons/test_camera'], backup: `${BACKUPS_DIR}/test-camera/${STAMP}` })
     expect(await readlink(join(project, BACKUPS_DIR, 'test-camera', STAMP, 'addons', 'test_camera'))).toBe(linked)
     expect(await tree(linked)).toEqual(['keep.txt', 'plugin.cfg'])
   })

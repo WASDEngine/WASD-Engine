@@ -392,9 +392,10 @@ posix('what other plugins do with another engine\'s project', () => {
     const click = { kind: 'mouse_button', button: 'left', pressed: true, x: 10, y: 10 }
     await expect(c.godot.record(agent, { ...request, events: [click] }, signal))
       .rejects.toThrow('this game has no screenshot yet; pass coordinate_space "window".')
-    expect(await c.godot.record(agent, { ...request, events: [click], coordinateSpace: 'window' }, signal)).toMatchObject({ started: false })
+    expect(await c.godot.record(agent, { ...request, events: [{ ...click, wait: 0.01 }], coordinateSpace: 'window' }, signal)).toMatchObject({ started: false })
     expect(run.view().phase).toBe('running')
-    expect((await fakeRequests(c.world)).filter(sent => sent.type === 'input').map(sent => sent.events)).toEqual([[click]])
+    // Another engine's harness takes an event with a wait for a wait alone, so the wait comes as an event of its own.
+    expect((await fakeRequests(c.world)).filter(sent => sent.type === 'input').map(sent => sent.events)).toEqual([[click, { wait: 0.01 }]])
   })
 })
 

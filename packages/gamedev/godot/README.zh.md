@@ -222,7 +222,7 @@ harness 不会被复制到项目中：每次运行都通过 Godot 的 `--script`
 |---|---|---|
 | `godot_run` | `project`、`scene`、`width`、`height`、`muted`、`web`、`args`、`engine_args`、`wait`、`screenshot` | 启动或重启游戏（`web: true` 时使用其 Web 构建的兼容性渲染器，并使用给出的[启动选项](#game-runs)）并等待其运行，然后报告阶段、项目、场景、窗口大小及其放大倍数、渲染器、Godot 版本、无窗口、静音与 Web 标志、启动选项，以及从导入到调用返回期间记录的最多 20 条错误和警告，项目含有 C# 时，排在最前的是[关于 C# 的说明](#csharp)；游戏启动失败，或开始运行后一秒内结束，则调用失败。`wait` 随后像 `godot_wait` 那样让这么多秒未暂停的游戏时间过去，游戏已暂停时则说明这一点；`screenshot: true` 另附一张截图，因此一次调用就能启动并查看游戏；无法接收图像的调用方会在游戏启动前被拒绝 |
 | `godot_stop` | 无 | 游戏结束后返回 `Stopped the game.`，或返回 `No game was running.` |
-| `godot_play` | `project`、`steps`（1 到 32 步）、`restart`、`timeout_seconds`（默认 120，5 到 600） | 在一次调用中测试游戏：启动游戏，或在 Godot 导入所读取的文件自游戏启动以来有改动时重启它，然后按顺序运行各步骤，每一步执行 `code`、`events` 或 `click` 之一，接着 `wait`，再拍下 `shot`（`region` 限定其范围，`save` 另行保存）；返回每一步的值和打印的行、标出记录它们的步骤的新错误和警告，以及一张包含所有截图的图像；见[游戏测试](#play-tests) |
+| `godot_play` | `project`、`steps`（1 到 32 步）、`restart`、`timeout_seconds`（默认 120，5 到 600） | 在一次调用中测试游戏：启动游戏，或在 Godot 导入所读取的文件自游戏启动以来有改动时重启它，然后按顺序运行各步骤，每一步执行 `code`、`events`、`click` 或 `measure`，接着 `wait`，再拍下 `shot`（`region` 限定其范围，`save` 另行保存）；给出其中几种动作的步骤按给出的顺序执行它们和它的 `wait`；返回每一步的值和打印的行、标出记录它们的步骤的新错误和警告，以及一张包含所有截图的图像；见[游戏测试](#play-tests) |
 | `godot_screenshot` | `max_width`（默认 1280，64 到 4096）、`region`、`coordinate_space`、`path`、`replace`、`save` | 一张游戏窗口的 PNG 图像，缩小到 `max_width` 像素宽，或其中 `region` 矩形按窗口自身像素的图像，并附上图像大小、窗口大小、区域、帧号以及游戏是否暂停；给出 `path`（`.png` 文件）或 `save`（项目 `.wasdengine/screenshots` 文件夹中的新文件）时，还会把图像保存到那里，供接受图像文件的工具使用，例如 `graphics_review`；见[视图、代码与录制](#views-and-recordings) |
 | `godot_input` | `events`（最多 256 个）、`screenshot`、`coordinate_space` | 依次执行事件，其中的等待和按住按实际时间计算，然后报告事件数、帧数、秒数和当前帧；`screenshot: true` 会附加一张截图。序列在其等待时间、按每秒 10 帧计的每个等待一帧与开始的一帧，再加上 `requestTimeoutMs` 的实际时间过去后提前结束，并报告已执行的事件 |
 | `godot_wait` | `seconds` 或 `frames`、`screenshot` | 让游戏经过这么多未暂停的游戏时间或这么多帧（1 到 100000）；游戏暂停时拒绝 `seconds`；等待在其秒数（或按每秒 10 帧计的帧数）加上 `requestTimeoutMs` 的实际时间过去后提前结束，并报告已经过的游戏时间和帧数，例如游戏自行暂停时 |
@@ -243,7 +243,7 @@ harness 不会被复制到项目中：每次运行都通过 Godot 的 `--script`
 
 使用 `screenshot: true` 时，`godot_input` 和 `godot_wait` 会在向游戏发送任何内容之前检查模型路由能否查看图像，不能时直接失败，不对游戏执行任何操作。事件或等待之后的截图失败不会让调用失败，因为游戏已经执行了操作：结果文本写明 `The screenshot after the events failed: <reason>` 或 `The screenshot after the wait failed: <reason>`。
 
-`godot_input` 接受以下事件：`key`，带 `W`、`Space`、`Left`、`Enter` 或 `Escape` 等 Godot 键名（不区分大小写，也可带 Godot 常量的 `KEY_` 前缀，例如 `KEY_PAGEUP`，单词之间可用空格、下划线或连字符分隔，也可不分隔，例如 `Page_Up`），或其他系统对按键的叫法，例如 `ArrowLeft`、`Esc`、`Return`、`Control`、`Cmd` 或 `Option`，或带 `keycode`；`text`，逐字符输入；`mouse_button`，在 `x` 与 `y` 处使用 `left`、`right`、`middle` 或滚轮按钮；`mouse_motion`；`action`，用于 `ui_accept` 等输入映射动作，可带 `strength`；`joy_button` 与 `joy_axis`，用于某个手柄 `device`；以及 `{ "wait": seconds }`，它让序列暂停这么多实际时间。按下的键或按钮会保持按下，直到对应的释放事件，或直到其 `hold` 时间（同样按实际时间计算）结束。未知的键会让序列失败并给出键名示例，未知的动作会让序列失败并列出项目自己的最多 40 个输入动作以及内置的 `ui_` 动作。游戏按到达顺序一次执行一个输入序列，包括“游戏”标签页的输入。agent 序列的时限从游戏收到它时开始计算，因此排在其他输入之后的序列可能在执行第一个事件之前就结束；“游戏”标签页的输入没有时限，因此排在 agent 序列之后的一批输入仍会送达其中的按键和按钮释放。不带 `x` 和 `y`、带 `dx` 或 `dy` 的 `mouse_motion`，即捕获鼠标的游戏读取的相对移动，发生在窗口中心。鼠标坐标是 Session 最新截图的像素，插件会把它换算为窗口像素，保持窗口尺寸的重启之后也是如此；以其他窗口尺寸重启之后，带位置的事件会失败，直到下一张截图，其消息写明两个窗口尺寸；只带 `dx` 和 `dy` 的 `mouse_motion` 则按窗口像素移动，Session 还没有任何截图时所有坐标也都是窗口像素；`coordinate_space: "window"` 则直接接受窗口像素。
+`godot_input` 接受以下事件：`key`，带 `W`、`Space`、`Left`、`Enter` 或 `Escape` 等 Godot 键名（不区分大小写，也可带 Godot 常量的 `KEY_` 前缀，例如 `KEY_PAGEUP`，单词之间可用空格、下划线或连字符分隔，也可不分隔，例如 `Page_Up`），或其他系统对按键的叫法，例如 `ArrowLeft`、`Esc`、`Return`、`Control`、`Cmd` 或 `Option`，或带 `keycode`；`text`，逐字符输入；`mouse_button`，使用 `left`、`right`、`middle` 或滚轮按钮；`mouse_motion`；两者都发生在 `x` 与 `y` 处；`action`，用于 `ui_accept` 等输入映射动作，可带 `strength`；`joy_button` 与 `joy_axis`，用于某个手柄 `device`；以及 `{ "wait": seconds }`，它让序列暂停这么多实际时间；其他任何事件也可以带上它，在该事件之后暂停。按下的键或按钮会保持按下，直到对应的释放事件，或直到其 `hold` 时间（同样按实际时间计算）结束；某个键或按钮仍由 `hold` 按住时再次按下它，会先释放它，因此算作第二次点按。事件省略的内容会被补全：不带 `pressed` 时，按键、按钮或动作会被按下，并在其 `hold`（默认 0.1 秒）之后释放；不带 `kind` 时，事件的种类由它的字段（例如 `key` 或 `text`）决定。Godot 的 `button_index` 及其鼠标按钮编号同样可用，`type` 即 `kind`。带有任何事件都没有的字段时，调用在发送任何事件之前失败。未知的键会让序列失败并给出键名示例，未知的动作会让序列失败并列出项目自己的最多 40 个输入动作以及内置的 `ui_` 动作。游戏按到达顺序一次执行一个输入序列，包括“游戏”标签页的输入。agent 序列的时限从游戏收到它时开始计算，因此排在其他输入之后的序列可能在执行第一个事件之前就结束；“游戏”标签页的输入没有时限，因此排在 agent 序列之后的一批输入仍会送达其中的按键和按钮释放。不带 `x` 和 `y` 的鼠标事件发生在鼠标所在的位置，即工具或“游戏”标签页最近一次鼠标事件留下它的位置；在任何鼠标事件之前，以及在捕获鼠标、只读取相对移动 `dx` 和 `dy` 的游戏中，它发生在窗口中心。鼠标坐标是 Session 最新截图的像素，插件会把它换算为窗口像素，保持窗口尺寸的重启之后也是如此；以其他窗口尺寸重启之后，带位置的事件会失败，直到下一张截图，其消息写明两个窗口尺寸；只带 `dx` 和 `dy` 的 `mouse_motion` 则按窗口像素移动，Session 还没有任何截图时所有坐标也都是窗口像素；`coordinate_space: "window"` 则直接接受窗口像素。
 
 每个结果末尾都附有该运行自本 Session 上一次 Godot 工具调用以来记录的警告、错误、脚本错误和着色器错误。如果在此期间有一次启动（由工具或从“游戏”标签页发起）替换了本 Session 的游戏，报告会先在单独的标题下列出被替换的游戏记录、且尚无结果列出的这些条目，不含停止后引擎在退出过程中打印的内容。相同的条目（级别、文件、行和消息都相同，无论由导入步骤还是由游戏记录）只计一次并附上次数，显示游戏记录的那一条，只有全部由导入步骤记录时才带导入步骤的标记；两份列表合计最多 10 组，当前游戏的优先，其余给出数量。如果某次运行的日志已满，在有结果列出之前丢弃了错误或警告，报告会分别给出丢弃的数量，并对当前游戏说明 `godot_logs` 可显示日志中仍保留的条目。位于 `addons/` 之外的项目脚本中的条目会引用它所指的那一行，除非该文件在条目记录之后有改动，或者对于游戏记录的条目，在游戏启动之后有改动，因为游戏运行的是它启动时的脚本；位于引擎或扩展代码中的条目会写明其回溯中的第一个项目脚本，即调用它的位置。游戏运行期间，没有新条目且没有丢弃条目的结果以 `No new errors or warnings.` 结尾，但 `godot_run`、`godot_stop`、`godot_logs`、`godot_check` 和 `godot_script` 的结果，以及启动时遇到无法加载的脚本的 `godot_play` 的结果除外。失败消息列有条目时也附带同样的报告。`godot_run` 和 `godot_play` 自行报告导入和启动期间的问题，同样分组，日志丢弃的那些由结尾的报告计数，此时 `godot_run` 不会说没有记录任何错误或警告；`godot_eval`、`godot_record` 或 `godot_play` 的步骤运行的代码因错误而停止时，它停在的那些错误不列入报告，因为失败消息已列出它们，而以其他方式失败（例如达到时限）的代码的错误，以及仍在游戏中运行的其他代码的错误，仍列入报告；`godot_stop` 不列入游戏关闭连接后引擎在退出过程中打印的内容，例如退出时仍未释放的对象，这些内容仍可通过 `godot_logs` 读取；`godot_logs` 会把截至其下一个游标的所有条目标记为已报告，包括被其 `levels` 过滤掉的条目，但不包括它读取之前日志已丢弃的错误和警告，这些由它结尾的报告计数。
 
@@ -274,13 +274,28 @@ harness 不会被复制到项目中：每次运行都通过 Godot 的 `--script`
 
 `godot_play` 从游戏开始。Session 没有运行游戏或调用指定了另一个项目时，它按 `agentRunsMuted` 的静音设置启动项目的主场景。游戏没有运行或仍卡在之前某次调用的时限到达时所处的那一帧中（见下文）、`restart` 为 true，或者（除非 `restart` 为 false）Godot 导入所读取的某个文件在游戏进程启动之后有改动时，它以上一次运行的场景、窗口尺寸、`web`、`args`、`engine_args` 和声音设置重启游戏；改动的文件由查找自上次导入以来改动的文件的同一项目遍历找出，Markdown 文件不计在内，结果的第一行最多写出其中五个。正在启动的游戏会被等待。启动或重启之后，调用像 `godot_run` 一样等待启动日志，游戏已结束时失败，并列出启动期间的错误和警告（包括导入步骤的）；游戏自身记录了某个脚本的解析或编译错误时，不运行任何步骤，而只由导入步骤记录的此类错误（例如游戏不会加载的编辑器插件脚本的错误）不会阻止步骤运行。
 
-每一步最多执行三种动作之一，然后等待，再拍下它的截图：
+每一步执行四种动作中的任意几种，然后等待，再拍下它的截图。给出几种动作的步骤按给出的顺序逐一执行它们，在给出 `wait` 的位置等待，并在最后一个动作之后拍下截图；结果随后为每个动作各给出一行，其中一个失败时，该步骤的其余部分不再运行：
 
 - `code` 像 `godot_eval` 运行 `code` 一样运行，以各步骤剩余的时间为时限，其值即该步骤的值。如果代码在等待（await）时时限已到或调用被取消，游戏会让代码就停在那里，使它不会继续运行到之后的调用中；它建立的信号连接和它调用的游戏函数会继续运行，与代码返回之后一样。从不 await 的代码会让游戏停在一帧中直到它返回，因此游戏无法让它停止。
 - `events` 像 `godot_input` 一样播放，鼠标坐标为窗口像素。
 - `click` 在游戏窗口中（根视口中，或 Godot 嵌入其中的对话框或弹出窗口中）按文本查找可见的 Control（先精确匹配，再不区分大小写；按钮优先于其他控件，同等条件下取树顺序中的最后一个），或按以 `/` 开头的节点路径查找，并在其中心发送一次鼠标移动、一次左键按下和一次释放。目标没有指向绘制在游戏窗口本身中的可见 Control 时，该步骤失败，其结果行随后引用最多 20 个可见按钮的文本；禁用的按钮同样使该步骤失败。
+- `measure` 采样 0.25 到 20 秒的真实时间，期间不进行脚本剖析。请在上一步预热。结果中的 `sample` 包含实际秒数、帧数、FPS、以毫秒计的 p95 与 p99 帧时间、平均绘制调用次数、结束时的节点数、可用时的平均 GPU 时间以及 `timedOut`。本步在测量结束后才截图。
 
-动作之后（如果有动作），步骤先让一帧过去，使游戏处理收到的输入，然后等待 `wait` 秒的游戏时间，游戏暂停时则等待实际时间，因为暂停时游戏时间不会流逝；没有等待时，在截图之前再让一帧过去。只拍一张截图的调用，其截图像 `godot_screenshot` 那样拍摄，此后 `godot_input` 的鼠标坐标以它为准。拍多张截图的调用，其截图合成一张 JPEG 拼图，由按步骤顺序排列、没有间隙的编号图块组成，质量为 90，列数取能让图块最大、同时使拼图每边不超过 1,568 像素、总计不超过 1,150,000 像素且图块不大于窗口的值；只在拼图中显示的截图，最多按这些限制下单张截图的宽度拍摄。`region` 把截图限定为窗口中的一个矩形，单位为窗口像素。`save` 指定项目 `.wasdengine/screenshots` 文件夹中的文件 `<save>.png`，调用会先删除它，使在截图之前就停止的调用不会在该名称下留下旧文件；之后该文件保存按窗口自身像素拍摄的截图：模型收到的图像较小时会重新拍摄，宽度小于 768 像素的区域会像 `godot_screenshot` 那样按整数倍放大。同一调用中各次 `save` 的名称不能只有大小写不同，因为该文件夹所在的文件系统可能不区分大小写。
+要从两个角度比较同一 3D 场景，可在带 `shot` 或 `save` 的步骤中加入 `camera`。`position` 和 `target` 是世界坐标中两个不同的点。截图时玩家的相机保持原位。相机截图不能指定 `region`。这个 `godot_play` 调用先预热 5 秒游戏时间，再测量 10 秒真实时间，最后从正面和侧面各拍一张。
+
+```json
+{"steps":[
+  {"wait":5},
+  {"measure":10,"shot":"front","camera":{"position":[0,2,6],"target":[0,1,0]}},
+  {"shot":"side","camera":{"position":[6,2,0],"target":[0,1,0]}}
+]}
+```
+
+要重复检查游戏状态，可在 `events` 旁加上 `replay`。指定整数种子 `seed`，在 `ticks` 中为每个事件指定一个 0 到 3600 之间的物理帧序号，按非递减顺序排列。例如，用 `"replay":{"seed":7,"ticks":[0,5]}` 安排按下和松开 `ui_right` 的时机。按下和松开分别发送事件，各自给出 `pressed`，事件中不能带 `wait` 或 `hold`。回放开始时，先前事件按住的按键都已松开，鼠标位于窗口中央，直到有事件移动它。
+
+回放期间必须保持同一个场景处于运行状态，且场景要实现两个同步方法。在第 0 个物理帧，`_wasd_replay_start(seed)` 负责重置状态并给游戏的随机数生成器设置种子。在最后一个事件之后的下一个物理帧，`_wasd_replay_checkpoint()` 返回最多 512 个字符的字符串，例如分数和位置。下次运行时把它传给 `replay.checkpoint`，状态不一致时该步骤就会失败。游戏自行决定重置哪些状态、校验哪些内容。性能请另行测量。
+
+每个动作之后，步骤先让一帧过去，使游戏处理收到的输入，然后等待 `wait` 秒的游戏时间，游戏暂停时则等待实际时间，因为暂停时游戏时间不会流逝；没有等待时，在截图之前再让一帧过去。只拍一张截图的调用，其截图像 `godot_screenshot` 那样拍摄，此后 `godot_input` 的鼠标坐标以它为准。拍多张截图的调用，其截图合成一张 JPEG 拼图，由按步骤顺序排列、没有间隙的编号图块组成，质量为 90，列数取能让图块最大、同时使拼图每边不超过 1,568 像素、总计不超过 1,150,000 像素且图块不大于窗口的值；只在拼图中显示的截图，最多按这些限制下单张截图的宽度拍摄。`region` 把截图限定为窗口中的一个矩形，单位为窗口像素。`save` 指定项目 `.wasdengine/screenshots` 文件夹中的文件 `<save>.png`，调用会先删除它，使在截图之前就停止的调用不会在该名称下留下旧文件；之后该文件保存按窗口自身像素拍摄的截图：模型收到的图像较小时会重新拍摄，宽度小于 768 像素的区域会像 `godot_screenshot` 那样按整数倍放大。同一调用中各次 `save` 的名称不能只有大小写不同，因为该文件夹所在的文件系统可能不区分大小写。
 
 在动作、等待或截图时失败的步骤会停止调用，游戏在此期间结束时，结果会写明这一点以及游戏的阶段和消息。各步骤共享 `timeout_seconds` 的实际时间：时间用尽时正在运行的步骤失败，之后不再开始任何步骤。时限到达时游戏若正卡在某一帧中（例如被从不 await 的代码占住），该步骤的结果行会写出这一帧（游戏在其中不回应任何请求），而下一次 `godot_play` 在游戏仍卡在这一帧时会重启游戏，无论 `restart` 如何设置。游戏在一帧持续一秒后才报告卡住，因此若时限在此之前、在游戏尚未回应某步骤的代码时到达，下一次 `godot_play` 会在游戏届时卡在时限到达前开始的帧中时重启游戏。结果为每个运行过的步骤给出一行，附上游戏在该步骤中打印的最多 10 行（整个调用最多 30 行），并以新的错误和警告结尾，每条都标出记录它的步骤。收不到图像的调用方会得到文本，此时调用只拍摄 `save` 要保存的截图。
 
@@ -311,14 +326,19 @@ harness 不会被复制到项目中：每次运行都通过 Godot 的 `--script`
 <a id="connected-agents"></a>
 ### 供已连接 agent 使用的工具
 
-通过 WASD Engine 的 MCP 服务器 [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.zh.md) 连接的本机 agent 从插件位于 [`src/mcp.ts`](src/mcp.ts) 的 provider 获得同样的十六个工具，它们由同一个 `godotToolDefinitions` 构建，区别有四点：
+通过 WASD Engine 的 MCP 服务器 [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.zh.md) 在本机或通过专用代理连接的 agent 从插件位于 [`src/mcp.ts`](src/mcp.ts) 的 provider 获得同样的十六个工具，它们由同一个 `godotToolDefinitions` 构建，区别有五点。
 
 - 每个工具都接受 `project`：包含 `project.godot` 的文件夹、其上方至多三层的文件夹，或 `project.godot` 文件本身的绝对路径，且须在本机上（网络路径会以 `<path> is a network path; pass a folder on this computer.` 失败）；省略时，调用沿用该 agent 上一次的项目，而在 agent 第一次调用之前会以 `Pass project: the absolute path of the folder that holds project.godot.` 失败。调用为该 agent 在这个游戏项目中自己的 Session 执行，MCP 服务器在首次使用时创建该 Session，因此运行、其日志与“游戏”标签页都属于这个 Session。
 - 每个工具都接受 `session`：一个为该 agent 在这个项目中选择另一个 Session 的名称，这样通过同一连接同时工作的 agent（例如同一会话的多个子 agent）就能各自运行自己的游戏；[MCP 服务器](../game-mcp/README.zh.md#games-in-the-wasd-engine-window)为每个名称创建一个 Session 并为其加上标题。省略 `project` 时，带名称的调用使用该 agent 上一次使用这个名称的调用所用的项目，否则使用它上一次调用的项目。指令会告诉同时工作的 agent 各自使用自己的名称。
 - `godot_run` 的描述说明游戏在 WASD Engine 窗口中播放；Session 自身的 `godot_check` 接受相对于工作目录的路径，这里改为接受绝对路径；`godot_logs` 读取 agent 上次读取之后的条目。
 - 截图、视图和录制拼图以 PNG 或 JPEG 字节形式直接放在结果中返回，而不是为模型路由保存附件，也不检查模型；截图或截图区域请求的宽度，以及视图请求的尺寸，使图像最长边至多 1,568 像素、面积至多 1,150,000 像素，即 agent 无需缩放即可接收的尺寸。
+- `godot_performance` 返回便于阅读的报告。当序列化结果不超过 100,000 个字符时，MCP 的 `structuredContent` 还提供同一次采样的结构化数据。超过上限时只返回文本。调用中的路径指运行 WASD Engine 的电脑上的路径。
 
 `godot_run` 和 `godot_play` 还会请 WASD Engine 窗口显示该 Session，随后其“游戏”标签页会为这次运行打开；它们还接受 `model`，即 agent 自身 AI 模型的完整名称，例如 Claude Opus 5.5，而不是它所在的应用，这个参数不会传给运行本身：MCP 服务器随调用报告它，[WASD Engine 插件](../wasd-plugins/README.zh.md)据此把该模型记入游戏的制作信息；指南请 agent 把它传给 `godot_run`。MCP 服务器的指令会列出该 provider 的描述：在指令给出 Godot 版本时，描述也给出该版本；它说明 agent 在 WASD Engine 的窗口中运行、查看、游玩并测量游戏，用户也在那里游玩。它的 `engine` 是 MCP 服务器告诉制作新游戏的 agent 的内容：服务器的指令请 agent 先写好 `project.godot`，再安装合适的扩展；`create_game_project` 的结果还给出这个 `project.godot` 起始的设置，即写明该版本的 `config/features`、Forward+ 渲染器（Web 优先的游戏则用兼容性渲染器）、其 Web 构建所需的 128 个灯光上限、Jolt Physics、画面随窗口缩放的 1280×720 像素窗口，以及 agent 的计划中的输入动作，并请没有给出 AI 模型的 agent 把 `model` 传给 `godot_run` 或 `godot_play`；设置提示词则写明 Godot 与这两个工具。provider 向 `search_game_tools` 报告运行时的就绪状态：`ready`；托管运行时安装期间为 `starting`；否则为带有运行时消息的 `unavailable`。其指南的编号列表请 agent 少发消息、每条消息写多个文件，用 `godot_play` 测试、每次调用测试一整个功能，在客户端按书写顺序运行一条消息中的调用时，把修改和测试它们的 `godot_play` 放在同一条消息中发送，在再次测试之前修复结果显示的所有问题，并把结尾的 `No new errors or warnings.` 视为日志干净；其关于同时工作的 agent 的段落请负责部分代码的 agent 在自己的场景中、以自己的会话名称测试它。其指南的最后一段也包含在[系统提示词](#model-experience)的 `godot` 部分中，它请 agent 用桌面 Forward+ 开始新的 3D 游戏，并保留现有项目的渲染器；在每个新的 3D 游戏中设置 `limits/opengl/max_renderable_lights=128`，使灯光不超过 128 个的画面在其 Web 构建中不会变黑；选择新项目首次运行时自动提供的光照的风格，或将其关闭；先测试桌面玩家的相机，只有在用户要求 Web 目标时，才用 `godot_run` 的 `web: true` 检查兼容性渲染器并验证 Web 导出；发布、导出或分享游戏时不改动游戏，并告诉用户检查发现了什么。它的指令以 `The godot_* tools run Godot 4.8 without .NET, so GDScript but no C#: write code for it, and in a new project.godot, start config/features with "4.8" and set 3d/physics_engine="Jolt Physics" under [physics].` 结尾，写明与系统提示词部分相同的 Godot 版本；该部分不写明版本时，指令省略这句话。provider 为 `godot_logs`、`godot_scene_tree` 与 `godot_performance` 加上 MCP 的只读提示（客户端可以不经询问就运行带有该提示的工具），不为 `godot_screenshot` 或 `godot_view` 加，因为它们会用 `path` 和 `save` 创建并替换图像文件，不为 `godot_check` 加，因为它的导入会写入项目，也不为 `godot_record` 加，因为它会保存视频。
+
+可用 `search_game_tools` 搜索 `benchmark`、`profiler`、`FPS` 或 `p95` 来查找 `godot_performance`。让游戏在同一 Session 中运行，预热场景后以 `{"seconds":10,"scripts":false}` 调用 `godot_performance`。在相同负载下测量三次。先看 `structuredContent` 中的 `timedOut`、`frames`、`pausedFrames` 和 `droppedFrames`，再比较 `fps`、`frameMs.median`、`frameMs.p95` 和 `frameMs.p99`。p95 为 22 毫秒表示记录的帧中有 95% 用时不超过 22 毫秒。`context` 给出渲染设置，`streamedFrames` 给出“游戏”标签页接收的帧数。
+
+可结合 `phasesMs`、`drawn.drawCalls.mean`、`objects.nodes.end` 和可用时的 `gpuMs` 缩小排查范围。再次运行时设置 `scripts: true`，就能在随后同样长的时间内采集 `scriptProfile`。只有需要测量引擎方法时才加上 `engine_calls: true`。剖析器会在第二段采样期间增加开销。
 
 <a id="game-tab"></a>
 ### “游戏”标签页
@@ -332,6 +352,8 @@ harness 不会被复制到项目中：每次运行都通过 Godot 的 `--script`
 
 状态区显示安装进度、运行的阶段、帧率、场景文件（悬停提示显示其 `res://` 路径）以及渲染器。宿主拒绝的操作会显示一条可关闭的消息，每个控件在其自身的请求进行期间保持禁用。另一个正在运行的 Web 或桌面端应用写入该 Session 时，**运行** 显示“此会话已在另一个正在运行的 Web 或桌面端应用中打开，请退出该应用后重试”。
 
+使用 LibGodot 时，**预览** 显示窗口尺寸，收到帧数据后还会显示最近的 p95 帧时间。悬停或用键盘聚焦即可查看视口尺寸、3D 缩放、GPU、VSync 和帧率上限。全屏构建可能需要绘制更多像素。可以用[桌面版性能测试](#desktop-export)检查它的帧时间。
+
 游戏画面按比例适配标签页并在两侧留出边条，只在跟随流正在送达、标签页可见且游戏处于运行或暂停状态时显示游戏；此期间标签页持有该运行的 `view` 流，使无窗口游戏保持自身帧率并呈现其帧（[游戏运行](#game-runs)）。在 macOS 桌面应用中，画面显示游戏自身的画面：应用把无窗口游戏的图层放在页面之后，页面让游戏所在的矩形保持透明，因此游戏以完整分辨率和显示器的刷新率显示，不捕获、编码或解码任何帧。在 Web 应用、Windows 与 Linux 桌面应用中，以及桌面应用不显示其图层的运行，画面改为绘制最新推流的帧。点击游戏即可让画面获得焦点，这次点击也会送达游戏。获得焦点时，画面把已映射的按键发送给游戏，并阻止页面接收这些按键；未映射的按键、输入法组字，以及按住 Meta 键（Command 或 Windows 键）时的按键仍由页面和应用处理。用 AltGr 输入的字符（Windows 将其报告为 Ctrl+Alt）会带着其文本送达游戏；其他 Ctrl 组合键不带文本。在 Windows Desktop 上，画面获得焦点时 Ctrl+W 等应用快捷键不会执行，因此游戏会收到这些按键；在 macOS Desktop 上，带 Command 的组合键仍由应用处理。Esc 会送达游戏，因此游戏自己的暂停或设置菜单会像在游戏窗口中一样随 Esc 打开。Shift+Esc 从不送达游戏：它把键盘和鼠标交还给页面，画面获得焦点后的几秒内会显示“按 Shift+Esc 释放鼠标和键盘”。画面获得焦点时，图像上的鼠标按键、移动和滚轮步进以游戏窗口像素送达游戏，从图像上开始的拖动在移出图像后继续有效；没有焦点时，指针经过游戏不会让游戏移动。游戏捕获鼠标时，在图像上的下一次按下会把指针锁定在画面上；画面和窗口都有焦点时，捕获本身也会锁定指针，前提是浏览器此时允许锁定：刚点击过或按过 Esc 以外的按键之后，或者上一次锁定由页面结束之后。锁定后的移动以相对位移送达游戏；指针锁定之前，它经过游戏不会让游戏移动。游戏释放鼠标、画面或窗口失去焦点时，锁定结束。指针锁定期间，浏览器自己保留 Esc（无论带哪些修饰键），改为结束锁定；画面随后在 100 毫秒后把 Esc 发送给游戏并保持焦点，除非窗口在此期间失去焦点；按住 Shift 时，它会像按下 Shift+Esc 一样释放自己。失去焦点时，会释放画面按住的所有按键和按钮并结束锁定。画面获得焦点时，页面的复制、剪切和粘贴命令（例如 macOS 桌面应用“编辑”菜单中由 Command+C、Command+X 和 Command+V 执行的命令）会以 C、X 或 V 送达游戏，游戏运行在 Mac 上时带 Command，否则带 Ctrl，与显示画面的是哪台电脑无关，因此游戏中获得焦点的文本框通过运行游戏的电脑的剪贴板复制、剪切或粘贴；在 Ctrl+C、Ctrl+X 和 Ctrl+V 作为按键送达游戏的地方，随后的命令不再发送任何内容。
 
 输入按批发送，每批最多 256 个事件，每次重绘一批，连续的鼠标移动会合并；下一批要等宿主接受上一批后才发送。宿主每次向游戏转发一批，排队超过 256 个时丢弃最早的事件。发给已结束运行的输入会被丢弃。一批输入因其他原因失败时，标签页记录一次失败，直到某一批再次成功，并在下一批中、或在画面失去焦点时，再次发送失败那一批中的按键和鼠标按钮释放，使游戏不会一直按住某个键或按钮。
@@ -344,16 +366,21 @@ harness 不会被复制到项目中：每次运行都通过 Godot 的 `--script`
 
 用户搭配其他智能体制作游戏时，代替对话的[项目视图](../ui-game-mcp/README.zh.md#the-projects-view)在每个项目方块的中央以带播放图标和文字的白色 **开始游戏** 胶囊按钮显示 **试玩**。“试玩”打开在该项目中新建对话时会使用的 Session（项目的空白 Session 或新建的 Session），显示其“游戏”标签页，并在游戏状态到达后像 **运行** 一样在那里启动项目的主场景，与 agent 自己的运行分开。如果该 Session 中已有游戏在运行或正在启动，项目的引擎尚未就绪（例如 Godot 仍在安装），或者用户在此期间切换到了另一个 Session，“试玩”会把游戏交给标签页；5 秒内标签页或状态仍未出现时，它停止等待。“试玩”进行期间按钮的图标转动，并在其下方显示游戏未能启动的原因，直到下一次试玩。
 
+要在移动或删除项目文件前停止游戏，请点击项目方块右上角的停止按钮，或在项目的右键菜单中选择**释放项目**。确认后，当前 Host 会跨会话停止此项目的所有游戏（包括用户和智能体启动的游戏），取消 Godot 导入、检查、脚本、实例组和导出，并等待进程退出。释放期间该项目不能启动新任务。单独注册的子项目不受影响。释放项目会保留项目文件、备份和注册信息。要只停止智能体启动的游戏，可使用[桌面应用的托盘菜单](../../../apps/desktop/README.zh.md)。
+
+Windows 会在停止后检查本用户有权查看的进程，检查已加载的模块，并用 Windows 重启管理器查询最多 64 个候选 DLL 的其他打开句柄。界面最多列出 20 个结果和相对路径、进程名以及 PID。请自行关闭占用文件的程序。WASD Engine 不会强制结束外部进程。检查失败时会提示，空列表也不能排除其他类型的文件占用。
+
 <a id="remote-and-frames"></a>
 ### Remote 方法与帧路由
 
-“游戏”标签页通过 `godot` Remote 命名空间调用宿主。除 `installRuntime` 外，每个方法的第一个参数都是 Session id，且都不需要活动 Agent：`follow`、`stop`、`control` 和 `input` 作用于该 Session 的运行，`run` 则会像提示词那样，先通过 `sessionController` 服务恢复没有活动 Agent 的 Session。
+“游戏”标签页通过 `godot` Remote 命名空间调用宿主。除 `installRuntime` 和 `releaseProject` 外，每个方法的第一个参数都是 Session id，且都不需要活动 Agent：`follow`、`stop`、`control` 和 `input` 作用于该 Session 的运行，`run` 则会像提示词那样，先通过 `sessionController` 服务恢复没有活动 Agent 的 Session。
 
 | 方法 | 返回 | 用途 |
 |---|---|---|
 | `follow(session)` | `GodotFollowItem` 流 | 先是一个 `snapshot`，包含运行、运行时状态、最新 200 条日志和日志游标，随后是 `run`、`logs` 和 `runtime` 项；读取方落后时各项会合并。没有活动 Agent 的 Session 没有运行（`null`），其 Agent 结束后也是如此，之后的 Agent 启动的运行会出现在同一个流中；流在调用被取消或插件卸载时结束 |
 | `run(session, request)` | `GodotRunView` | 先恢复没有活动 Agent 的 Session，再用 `project`、`scene`、`width`、`height`、`muted`（默认 `false`）、`web`、`args` 和 `engineArgs` 启动或重启游戏；游戏启动后即返回，进度由跟随流报告；取消调用只会停止对已开始的恢复的等待 |
 | `stop(session)` | 无 | 游戏结束后返回，Session 没有运行时以 `godot/not-running` 拒绝；取消调用只会停止等待 |
+| `releaseProject(workspaceId)` | `ProjectRelease` | 按已注册项目的 ID 停止游戏和 Godot 任务，返回停止数量和 Windows DLL 检查结果。取消调用只停止等待 |
 | `control(session, request)` | `GodotRunView` | `pause`、`resume`，或带 1 到 100000 个 `frames` 的 `step` |
 | `input(session, runId, events)` | 无 | 为指定运行排队最多 256 个事件，不等待游戏处理 |
 | `view(session, runId)` | `GodotViewItem` 流 | 流保持打开期间把指定运行计为一个显示，使无窗口游戏保持自身帧率并呈现其帧；显示计入后产出 `{ type: 'shown' }`，运行结束时结束，并以 `godot/not-running` 或 `godot/stale-run` 拒绝 |
@@ -382,6 +409,8 @@ harness 只在至少有一个帧响应打开时推流，帧率为 `streamFps`，
 
 Godot 的网页运行时不绘制启动画面；只有页面的加载界面会在项目的 `application/boot_splash/bg_color` 背景上、进度条上方显示启动图片 `index.png`，除非项目的 `application/boot_splash/image` 指定了图片，否则 Godot 在那里写入自己的标志。对于没有自己图片的项目，导出会把 Godot 的标志换成 WASD Engine 的标志：一张 1600 x 1200 的图片，标志居中于透明画布上，页面像缩放 Godot 的图片一样缩放它；启动画面颜色的相对亮度低于 0.189 时（例如 Godot 默认的深灰色）使用浅色文字标，更亮的颜色使用深色文字标。有自己图片、或关闭了 `application/boot_splash/show_image` 的项目保留 Godot 的图片。`apps/desktop/scripts/wasdengine-render-icons.ts` 从 WASD Engine 标志把这两张图片渲染到 `runtime/` 中。
 
+深色和浅色背景下的两张默认图片都在标志下方用小字提示“You can change or hide this logo in WASD Engine.”（可在 WASD Engine 中更换或隐藏此标志）。可将 `application/boot_splash/image` 设为自己的图片，也可关闭 `application/boot_splash/show_image` 来隐藏它。这行字只在默认图片中，不会叠加到自定义图片上。
+
 Web 模板是 WASD Engine 构建的 Godot 单线程 Web 发布模板，修复了 Forward+ 游戏在 Web 上遇到的 Compatibility 渲染器限制：未过滤的 `SOFT_VERY_LOW` 阴影、`emit_particle()`，以及主线程等待着色器编译和帧缓冲检查（[构建说明](../../../wasdengine/web-template/BUILD.md)）。它的导出模板归档只包含该模板。为[选择了 Godot](#choice-of-engines) 的用户安装好 Godot 后，该模板在后台下载；其他情况下，第一次导出会下载它。下载用 HTTP 范围请求读取归档的 ZIP 目录，只取 `webTemplateEntry`（约 10 MB），检查其大小、CRC-32 和 `webTemplateSha256`，并以 `templates/<sha256>.zip` 发布（约 32 MB，因为模板以不压缩方式存储，其摘要只取决于其中的文件）；同时进行的导出共享同一次下载，该下载在与[运行时下载](#managed-runtime)相同的条件下再进行一次。如果模板的 SHA-256 不符，在宿主下一次启动之前，每次导出都会以此原因失败，而不再下载。不响应范围请求的服务器会使导出失败，并提示设置 `webTemplatePath`。
 
 导出页面的 head 会运行 [`src/web-clipboard.ts`](src/web-clipboard.ts) 中的剪贴板脚本，因为 Godot 4.8 的网页运行时会取消它收到的每次按键的默认操作，浏览器的粘贴也随之取消。游戏的画布或文本输入元素获得焦点时，脚本不让 Godot 收到 Ctrl+V、Shift+Insert 以及 Apple 设备上的 Command+V，使浏览器执行粘贴，并在 Godot 自己的 `paste` 监听器取得剪贴板中的文本后把该组合键交给 Godot，使获得焦点的文本框粘贴这段文本；从浏览器菜单执行的粘贴也以同样方式送达游戏。在页面失去焦点之前，Clipboard API 的 `readText` 以页面最近一次粘贴或写入的文本作答，因此浏览器不会询问玩家；浏览器拒绝的 `writeText`（例如在页面不允许 `clipboard-write` 的框架中）改用复制命令复制。Windows 与 macOS 构建自行读写系统剪贴板。
@@ -395,6 +424,12 @@ Web 模板是 WASD Engine 构建的 Godot 单线程 Web 发布模板，修复了
 ### 桌面版导出
 
 `ctx.godot.exportDesktop({ projectDir, platform, outputDir }, signal)` 为其他 Host 插件把项目导出为 `windows` 或 `macos` 版本，例如 WASD Engine 插件，其 `wasd_export_desktop` 与 `wasd_release_game` 工具会调用它。与网页版一样，[其他引擎](#other-engines)的插件导出该引擎的项目。对于 Godot 项目，一个无窗口的 Godot 进程以预设 `WASD Engine Windows` 或 `WASD Engine macOS` 运行 `--export-release`，并在 `outputDir` 中写入一个 ZIP 文件，以去掉文件系统不接受字符的 `application/config/name` 命名，否则为 `Game.zip`：Windows 版是一个嵌入了游戏数据包并带有项目图标的 64 位 x86 `.exe`；macOS 版是游戏的通用应用包，适用于 Intel 与 Apple 芯片，经过临时签名、未经公证，其 bundle identifier 为项目为 macOS 保留的标识符（见下文的应用标识符）。打开了麦克风输入（`audio/driver/enable_input`）的项目（有语音聊天的游戏都会如此），其应用包还会带上麦克风用途说明（`MICROPHONE_USAGE`，macOS 询问玩家时会显示它）和音频输入授权。只有桌面导出会保留 `addons/wasd_native/`，即 WASD Engine 的多人游戏设置放入玩家主持的游戏和有语音聊天的游戏中的原生扩展，其库只适用于 macOS 和 Windows：Web、服务器和移动端预设都会排除它（`DESKTOP_ONLY_FILTER`）。预设文件、输出文件夹、`maxHeadlessProcesses` 位置、内存检查、错误行、Godot 报告的失败，以及超过 `exportTimeoutMs` 的导出的失败信息，都与 Web 导出相同。临时签名失败的 macOS 构建（Godot 以 `Built-in CodeSign failed with error` 报告，随后仍称导出完成）同样失败，因为 Apple 芯片的 Mac 不运行未签名的代码，`outputDir` 被清空。
+
+要在本机测试 Godot 桌面版性能，可在 `wasd_export_desktop` 中传入 `benchmark: true`。导出器只在临时副本中将 [`wasd_benchmark.gd`](runtime/wasd_benchmark.gd) 设为自动加载脚本。源项目、普通导出和发布的构建保持原来的启动方式。导出时，如果这个项目只有一个正在运行的预览且已上报设置，性能测试版就会带上它的渲染设置和可用的场景路径。
+
+用户自行解压并启动本地构建，进入目标场景后按 **F8** 重新开始自动测试。预热 5 秒后，测试会连续采样 3 轮，每轮 10 秒。画面上会显示 FPS、p95、p99 以及 `user://wasd-benchmarks/run-<timestamp>-<pid>.json` 的完整本地路径。每轮记录帧时间、绘制调用次数、节点数、显存用量和这一轮开始与结束时的设置。
+
+查看 `passes[].previewDifferences`，了解与导出时预览不一致的设置。`settingsChanged` 表示这一轮开始与结束时的设置不同。`preview` 为空表示没有可用的预览参考。比较前要对齐场景、相机、游戏操作、窗口与视口尺寸、3D 缩放、GPU、渲染器、VSync 和帧率上限。保持游戏窗口获得焦点，设置变化时重新测试。测试功能不会替用户启动导出的游戏，也不会上传报告。
 
 桌面版构建只打包项目已导入的 VRAM 压缩纹理格式，而编辑器在 macOS 和 x86 主机上只导入 S3TC/BPTC，除非 `project.godot` 要求更多格式；Windows 构建需要 S3TC/BPTC，通用 Mac 构建同时需要 S3TC/BPTC 与 ETC2/ASTC。因此导出在运行期间把 `project.godot` 中的 `rendering/textures/vram_compression/import_s3tc_bptc`（macOS 还有 `import_etc2_astc`）设为 `true`，让其导入步骤补上缺少的格式，之后恢复这些设置；即使 `project.godot` 在导出期间被修改，也只把这些设置恢复为原来的值。其恢复记录也包含这些设置，因此应用在桌面版导出期间退出时，下次启动或导出会恢复它们；文件仍是导出写入的内容时，恢复整个文件。补上的格式的导入文件留在项目的 `.godot` 文件夹中，可以省去下一次导出的工作。
 
@@ -439,6 +474,11 @@ iOS 导出写出一个以游戏名中的 ASCII 字母和数字命名的 Xcode �
 ### 供其他插件使用的导入
 
 `ctx.godot.importProject(projectDir, signal)` 为其他 Host 插件执行一次导入步骤，例如在安装扩展后导入项目的[游戏扩展](../game-addons/README.zh.md)：在 `maxHeadlessProcesses` 中的一个空位可用、且该项目的其他导入步骤、检查和导出结束之后，在 `importTimeoutMs` 内用解析出的运行时执行一次无界面的 `--import`，这也会加载项目已启用的编辑器插件。可用内存少于 `minAvailableMemoryBytes` 时它拒绝开始。它返回最多 20 个错误和警告，导入步骤未正常结束时附加一条警告；在它所[等待](#choice-of-engines)的安装（如果有）结束后仍没有运行时，则返回 undefined。“游戏”标签页和 `godot_*` 工具不会调用它。
+
+<a id="new-project-for-other-plugins"></a>
+### 供其他插件使用的新项目
+
+`ctx.godot.createProject(dir)` 为其他 Host 插件在已有的文件夹中新建一个 Godot 项目，例如[游戏扩展](../game-addons/README.zh.md)，因为 agent 可能在写出项目之前就安装扩展。它写入以该文件夹命名、带有新游戏设置的 `project.godot`：工具所运行的 Godot 版本、可容纳 128 个光源的 Forward+ 渲染、Jolt Physics，以及画面随窗口扩展的 1280x720 窗口。它不指定主场景。结果包含该文件的文本以及用几个词写出的设置；文件夹已有 `project.godot` 时保持不变，结果为 undefined。“游戏”标签页和 `godot_*` 工具不会调用它。
 
 <a id="other-engines"></a>
 ### 其他引擎的游戏
@@ -560,6 +600,7 @@ Client 侧先挂载生成的 `godot` Remote，再挂载 UI；撤下时先撤 UI�
 | [`src/instances.ts`](src/instances.ts) | 带有各自环境的无窗口实例组 |
 | [`src/script.ts`](src/script.ts) | `godot_script` 运行与供其他插件使用的导入报告 |
 | [`src/record.ts`](src/record.ts) | 供其他插件使用的录制：请求、其取值范围与截取时钟 |
+| [`src/new-project.ts`](src/new-project.ts) | 其他插件新建的游戏的第一个 `project.godot` |
 | [`src/project.ts`](src/project.ts) | 项目搜索、`project.godot` 设置和 `res://` 路径 |
 | [`src/music-record.ts`](src/music-record.ts) | 项目的音乐记录是否把乐曲归于 ACE Music |
 | [`src/captures.ts`](src/captures.ts) | 捕获所保存的文件：文件名、截图文件夹及其标记文件，以及让两次保存不落到同一路径的占位 |
@@ -612,7 +653,7 @@ pnpm run test:e2e packages/gamedev/godot/tests/godot-runner.e2e.ts
 
 #### Token 影响
 
-默认配置下，16 个声明合计约 26,500 个字符的 JSON（含名称），进入每个提供这些工具的请求；其中 `godot_play` 最大，约 4,600 个字符，因为它的步骤接受 `godot_input` 的输入事件，`godot_audio` 与 `godot_view` 其次，分别约 3,100 与 3,000 个字符。
+默认配置下，16 个声明合计约 28,900 个字符的 JSON（含名称），进入每个提供这些工具的请求；其中 `godot_play` 最大，约 6,300 个字符，因为它的步骤接受 `godot_input` 的输入事件，`godot_audio` 与 `godot_view` 其次，分别约 3,400 与 3,000 个字符。
 
 #### KV Cache 影响
 

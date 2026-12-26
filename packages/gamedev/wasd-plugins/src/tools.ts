@@ -14,6 +14,7 @@ import { readFile } from 'node:fs/promises'
 import { isAbsolute } from 'node:path'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { AttachmentId } from '@deepseek-ai/dsh-attachment'
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import type { GameEngineId } from '@deepseek-ai/dsh-game-engines/types'
 import type { GameProject, GodotWebCheck, GodotWebExport } from '@deepseek-ai/dsh-godot'
 import type { GameMcpClient, GameMcpContent, GameMcpProvider, GameMcpTool, JsonObject } from '@deepseek-ai/dsh-game-mcp'
@@ -137,10 +138,13 @@ export interface WasdToolHost {
    * @param projectDir - absolute project folder.
    * @param platforms - the platforms, in the order they build.
    * @param signal - cancellation.
+   * @param benchmark - instrument a separate local copy of the game for timing.
    * @returns the builds.
    * @throws {Error} with the reasons when this computer can build the game for none of the platforms.
    */
-  exportDesktop(projectDir: string, platforms: readonly WasdDesktopPlatform[], signal: AbortSignal): Promise<WasdDesktopExport>
+  exportDesktop(
+    projectDir: string, platforms: readonly WasdDesktopPlatform[], signal: AbortSignal, benchmark?: boolean,
+  ): Promise<WasdDesktopExport>
   /**
    * Export a project for mobile platforms into its `.wasdengine/mobile/<platform>` folders, one platform after the
    * other; a platform that fails is reported, and the others still build.
@@ -646,6 +650,7 @@ export function wasdToolDefinitions(host: WasdToolHost, lengths: PreviewLengths,
     description: 'Export the game for desktop computers, one ZIP file per platform in the project\'s .wasdengine/desktop folder, which the user can share or upload anywhere. A Godot game builds for both platforms on every computer: windows holds one .exe with the whole game for 64-bit Windows, and macos holds the game\'s Mac app for Intel and Apple silicon Macs, signed ad hoc. Both open full screen when project.godot\'s display/window/stretch/mode is canvas_items or viewport, unless it sets display/window/size/mode or makes the window borderless, transparent, or always on top; with the stretch mode disabled, Godot\'s default, they open the project\'s window. Set window/stretch/mode="canvas_items" under [display] for a game that should fill the screen, or window/size/mode=0 for one that should open in a window. The first export for each platform downloads its Godot template, about 37 MB for Windows and 118 MB for macOS. An Unreal Engine game takes minutes per platform, and far longer the first time. windows holds its .exe with the files beside it, and macos its Mac app for Apple silicon Macs, which only a Mac builds. A platform that this computer cannot build the game for is left out, and the result says why. To offer the builds as downloads on the game\'s WASD Engine page, call wasd_release_game instead, which builds both.',
     parameters: {
       project: PROJECT,
+      benchmark: { type: 'boolean', description: 'For Godot only. Build a separate local benchmark in .wasdengine/desktop/benchmark. The user starts it manually. After a 5 s warm-up it measures three 10 s passes and saves frame times to local JSON. Never use this build for distribution.' },
       platforms: { ...PLATFORMS_SCHEMA, description: 'The platforms to build for. Default: both, ["windows", "macos"].' },
     },
     output: {
@@ -659,11 +664,12 @@ export function wasdToolDefinitions(host: WasdToolHost, lengths: PreviewLengths,
           warnings: WARNINGS,
         },
       },
-      render: (_args, value) => [{
+      render: (args, value) => [{
         type: 'text',
         text: withWarnings([
           `Exported ${value.projectDir} for desktop computers:`,
           ...value.builds.map(build => `- ${PLATFORM_NAMES[build.platform as WasdDesktopPlatform]}: ${build.file} (${megabytes(build.bytes)}), ${BUILD_CONTENTS[value.engine as GameEngineId][build.platform as WasdDesktopPlatform]}.`),
+          ...args.benchmark === true ? ['Local benchmark only. Open the game and press F8 at the scene you want to measure. The game shows the local JSON path after 35 seconds. Compare at the same resolution, GPU, scene, camera and frame limits.'] : [],
           firstOpen(value.builds.map(build => build.platform as WasdDesktopPlatform)),
         ].join('\n'), value.warnings),
       }],
@@ -672,7 +678,11 @@ export function wasdToolDefinitions(host: WasdToolHost, lengths: PreviewLengths,
       const platforms = platformsOf(args.platforms)
       if (platforms.length === 0) throw new Error('platforms must name at least one of "windows" and "macos".')
       const { engine, dir } = await host.project(args.project, exec)
-      const { projectDir, builds, warnings } = await host.exportDesktop(dir, platforms, exec.signal)
+      const benchmark = args.benchmark === true
+      if (benchmark && engine !== 'godot') {
+        throw new HarnessError('Desktop benchmark builds are available for Godot projects only.', 'GAME_EXPORT_UNAVAILABLE')
+      }
+      const { projectDir, builds, warnings } = await host.exportDesktop(dir, platforms, exec.signal, benchmark)
       return { engine, projectDir, builds: builds.map(build => ({ ...build })), warnings: [...warnings] }
     },
   }), defineTool({
