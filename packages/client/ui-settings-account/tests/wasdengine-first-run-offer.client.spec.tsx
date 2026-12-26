@@ -4,8 +4,9 @@
  * changes): the account settings plugin registers a banner in `shell.overlay` and, when the Godot plugin reports a
  * running game while the service offers the signed-in account Pro, shows it: the game runs, what Pro gives it, the
  * offer's terms, and the offer's label, which opens the offer's page in the browser. The banner shows once on the
- * device; a report while signed out, while the balance loads, after a failed read, or without an offer leaves it for a
- * later run. Every language has the words. In the shipped Web client the banner appears when the game first runs.
+ * device; a report while signed out, while the balance loads, after a failed read, without an offer, while the service
+ * wants the offer to keep quiet, or while the sidebar asks about the account's last checkout leaves it for a later run.
+ * Every language has the words. In the shipped Web client the banner appears when the game first runs.
  */
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -14,10 +15,11 @@ import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import { createClientTest, webApp } from '@deepseek-ai/dsh-client-test-runtime/src/assembly/index.ts'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots/client'
-import type { AccountDetails, AccountProOffer, AccountView } from '@deepseek-ai/dsh-deepseek-account/types'
+import type { AccountCheckoutVisitId, AccountDetails, AccountProOffer, AccountView } from '@deepseek-ai/dsh-deepseek-account/types'
 import type { AccountSnapshot } from '../src/client/AccountSection.tsx'
 import { de, en, es, fr, ja, pt, ru, zh } from '../src/client/locales.ts'
 import { WASDENGINE_FIRST_RUN_OFFER_MESSAGES } from '../src/client/locales/wasdengine-first-run-offer.ts'
+import type { CheckoutCard } from '../src/client/wasdengine-checkout-question.tsx'
 import { brandAccountDictionaries } from '../src/client/wasdengine-copy.ts'
 import {
   FIRST_RUN_OFFER_HOLD_MS, FIRST_RUN_OFFER_ID, FIRST_RUN_OFFER_STORAGE_KEY, WasdengineFirstRunOffer, wasdengineFirstRunOffer,
@@ -73,7 +75,7 @@ interface Registration {
 /**
  * Run the registration against a Client context that records the banner and the run listener.
  * @param initial - the account stream's snapshot.
- * @returns the recorded registration, the account stream, the run report, and the disposal.
+ * @returns the recorded registration, the account stream, the question's card, the run report, and the disposal.
  */
 function follow(initial: AccountSnapshot) {
   const registrations: Registration[] = []
@@ -97,9 +99,10 @@ function follow(initial: AccountSnapshot) {
     },
   }
   const account = createSnapshotStore<AccountSnapshot>(initial)
-  const withdraw = wasdengineFirstRunOffer(ctx as never, account)
+  const checkoutCard = createSnapshotStore<CheckoutCard | null>(null)
+  const withdraw = wasdengineFirstRunOffer(ctx as never, account, checkoutCard)
   return {
-    registrations, account,
+    registrations, account, checkoutCard,
     ran: () => { listener?.() },
     listening: () => listener !== undefined,
     banner: () => registrations[0]!.options.inject!().hooks.banner.getSnapshot(),
@@ -136,6 +139,22 @@ describe('WASD Engine first-run Pro offer', () => {
     again.ran()
     expect(again.banner()).toBeNull()
     again.withdraw()
+  })
+
+  it('leaves the offer for a later run while it should keep quiet, and while the sidebar asks about the last checkout', () => {
+    const f = follow(snapshot(ready({ ...offer, quiet: true })))
+    f.ran()
+    f.account.set(snapshot(ready(offer)))
+    f.checkoutCard.set({
+      account: undefined, question: { visit: 'visit-1' as AccountCheckoutVisitId, plan: 'pro' }, step: 'ask', request: 'none',
+    })
+    f.ran()
+    expect(f.banner()).toBeNull()
+    expect(localStorage.getItem(FIRST_RUN_OFFER_STORAGE_KEY)).toBeNull()
+    f.checkoutCard.set(null)
+    f.ran()
+    expect(f.banner()).toEqual({ offer })
+    f.withdraw()
   })
 
   it('leaves the offer for a later run while signed out, while the balance loads, after a failed read, and without an offer', () => {

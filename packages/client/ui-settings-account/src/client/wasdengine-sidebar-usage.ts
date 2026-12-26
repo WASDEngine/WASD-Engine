@@ -1,6 +1,7 @@
 /**
- * WASD Engine's AI usage row, Pro offer, auto recharge card, game servers row, and promotion card at the sidebar foot,
- * and the balance reads that keep the account's usage, offer, servers, and usage resets current (fork-owned;
+ * WASD Engine's AI usage row, Pro offer, auto recharge card, low usage card, game servers row, promotion card, and
+ * question what stopped the account at a checkout at the sidebar foot, and the balance reads that keep the account's
+ * usage, offer, question, servers, and usage resets current (fork-owned;
  * `wasdengine/FORK.md` lists the fork changes). The account settings plugin reads the balance at sign-in and on each
  * Settings entry; while it has access to the account state, it also reads it shortly after an agent stops running, since
  * agents spend the usage and put games on servers, and when the window regains focus, at most once a minute, for usage
@@ -14,7 +15,9 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 // Type-only: the forwarded Host events of `ctx.remote.$on`, `api-session/status` among them.
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type { AccountSnapshot } from './AccountSection.tsx'
+import { WasdengineCheckoutQuestion, type WasdengineCheckoutQuestionInjected } from './wasdengine-checkout-question.tsx'
 import { WasdengineGameServersRow, type WasdengineGameServersRowInjected } from './wasdengine-game-servers-row.tsx'
+import { WasdengineLowCreditsCard, type WasdengineLowCreditsCardInjected } from './wasdengine-low-credits-card.tsx'
 import { WasdengineProOffer, type WasdengineProOfferInjected } from './wasdengine-pro-offer.tsx'
 import { WasdenginePromotionCard, type WasdenginePromotionCardInjected } from './wasdengine-promotion-card.tsx'
 import { WasdengineRechargeCard, type WasdengineRechargeCardInjected } from './wasdengine-recharge-card.tsx'
@@ -35,15 +38,21 @@ export const PRO_OFFER_ORDER = 10
 /** Id of the auto recharge card in `sidebar.footer.action`. */
 export const RECHARGE_CARD_ID = 'wasdengine-recharge-card'
 
-/** Order of the auto recharge card: after the game servers row, and above the Pro offer. */
+/** Order of the auto recharge card: after the low usage card, and above the Pro offer. */
 export const RECHARGE_CARD_ORDER = 5
+
+/** Id of the low usage card in `sidebar.footer.action`. */
+export const LOW_CREDITS_CARD_ID = 'wasdengine-low-credits'
+
+/** Order of the low usage card: after the game servers row, among the entries about the AI usage. */
+export const LOW_CREDITS_CARD_ORDER = 4
 
 /** Id of the game servers row in `sidebar.footer.action`. */
 export const GAME_SERVERS_ROW_ID = 'wasdengine-game-servers'
 
 /**
- * Order of the game servers row: after the promotion card, and above the auto recharge card, so the AI usage row and the
- * card and offer about that usage stay together.
+ * Order of the game servers row: after the promotion card, and above the low usage and auto recharge cards, so the AI
+ * usage row and the cards and offer about that usage stay together.
  */
 export const GAME_SERVERS_ROW_ORDER = 3
 
@@ -55,6 +64,12 @@ export const PROMOTION_CARD_ID = 'wasdengine-promotion'
  * part the rows under it, whose pictures and words line up.
  */
 export const PROMOTION_CARD_ORDER = 2
+
+/** Id of the question what stopped the account at a checkout in `sidebar.footer.action`. */
+export const CHECKOUT_QUESTION_ID = 'wasdengine-checkout-question'
+
+/** Order of the question: at the promotion card's place, which waits while the question's card shows. */
+export const CHECKOUT_QUESTION_ORDER = 1
 
 /**
  * How long after the last agent stops running the balance is read: the account service books a model call's usage in
@@ -68,7 +83,8 @@ export const FOCUS_READ_INTERVAL_MS = 60_000
 /**
  * Register the AI usage row last among the sidebar foot's rows.
  * @param ctx - the account settings plugin's Client context.
- * @param face - the plugin's account stream and the closed promotions, which the row reads, and the usage reset's dialog.
+ * @param face - the plugin's account stream, the question's card, and the closed cards, which the row reads, and the usage
+ * reset's dialog.
  * @returns the disposer that withdraws the row.
  */
 export function wasdengineSidebarUsage(ctx: Context, face: WasdengineUsageRowInjected): () => void {
@@ -79,9 +95,23 @@ export function wasdengineSidebarUsage(ctx: Context, face: WasdengineUsageRowInj
 }
 
 /**
- * Register the promotion card above the foot's other WASD Engine entries.
+ * Register the question what stopped the account at a checkout above the foot's other WASD Engine entries.
  * @param ctx - the account settings plugin's Client context.
- * @param face - the plugin's account stream and the closed promotions, which the card reads, and what its buttons do.
+ * @param face - the question's card, and what the user does with it.
+ * @returns the disposer that withdraws the card.
+ */
+export function wasdengineSidebarCheckoutQuestion(ctx: Context, face: WasdengineCheckoutQuestionInjected): () => void {
+  return ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({
+    name: 'sidebar.footer.action', id: CHECKOUT_QUESTION_ID, order: CHECKOUT_QUESTION_ORDER, locale: 'settings.account',
+    inject: () => face,
+  }, WasdengineCheckoutQuestion))
+}
+
+/**
+ * Register the promotion card at the question's place, above the rows and the cards about the AI usage.
+ * @param ctx - the account settings plugin's Client context.
+ * @param face - the plugin's account stream, the question's card, and the closed cards, which the card reads, and what its
+ * buttons do.
  * @returns the disposer that withdraws the card.
  */
 export function wasdengineSidebarPromotionCard(ctx: Context, face: WasdenginePromotionCardInjected): () => void {
@@ -94,20 +124,35 @@ export function wasdengineSidebarPromotionCard(ctx: Context, face: WasdenginePro
 /**
  * Register the Pro offer right above the AI usage row.
  * @param ctx - the account settings plugin's Client context.
- * @param account - the plugin's account stream, whose balance carries the offer.
+ * @param face - the plugin's account stream, whose balance carries the offer, the question's card, and the closed cards.
  * @returns the disposer that withdraws the offer.
  */
-export function wasdengineSidebarProOffer(ctx: Context, account: HostObservable<AccountSnapshot>): () => void {
+export function wasdengineSidebarProOffer(ctx: Context, face: WasdengineProOfferInjected): () => void {
   return ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({
     name: 'sidebar.footer.action', id: PRO_OFFER_ID, order: PRO_OFFER_ORDER, locale: 'settings.account',
-    inject: (): WasdengineProOfferInjected => ({ hooks: { account } }),
+    inject: () => face,
   }, WasdengineProOffer))
+}
+
+/**
+ * Register the card that offers Pro once a Free account's AI usage runs low above the auto recharge card.
+ * @param ctx - the account settings plugin's Client context.
+ * @param face - the plugin's account stream, the question's card, and the closed cards, which the card reads, and what its
+ * cross does.
+ * @returns the disposer that withdraws the card.
+ */
+export function wasdengineSidebarLowCreditsCard(ctx: Context, face: WasdengineLowCreditsCardInjected): () => void {
+  return ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({
+    name: 'sidebar.footer.action', id: LOW_CREDITS_CARD_ID, order: LOW_CREDITS_CARD_ORDER, locale: 'settings.account',
+    inject: () => face,
+  }, WasdengineLowCreditsCard))
 }
 
 /**
  * Register the auto recharge card above the Pro offer.
  * @param ctx - the account settings plugin's Client context.
- * @param face - the plugin's account stream, which the card reads, and the account operations its switch uses.
+ * @param face - the plugin's account stream and the question's card, which the card reads, and the account operations its
+ * switch uses.
  * @returns the disposer that withdraws the card.
  */
 export function wasdengineSidebarRechargeCard(ctx: Context, face: WasdengineRechargeCardInjected): () => void {

@@ -1,0 +1,127 @@
+/* WASD Engine's question at the sidebar foot what stopped an account on the page where a card is entered (fork-owned;
+   wasdengine/FORK.md lists the fork changes). The card, its header, and the button that opens a page are the promotion
+   card's (wasdengine-promotion-card.module.css); here are the answers, one under the other over the card's width, and
+   the field for the user's own words. The answers have the height of the small buttons, and take a second line where a
+   language needs one. */
+
+/* The card takes the keyboard focus only when the button that had it is gone; Tab goes on to its buttons. */
+.card:focus {
+  outline: none;
+}
+
+.answers {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.answer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 28px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: color-mix(in srgb, var(--dsw-alias-label-primary) 6%, transparent);
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 12px;
+  line-height: 16px;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+/* While an answer is on its way, no other can be pressed; they keep the keyboard focus. */
+.answer[aria-disabled='true'] {
+  cursor: default;
+}
+
+.answer[aria-disabled='true']:not([aria-busy='true']) {
+  opacity: 0.4;
+}
+
+.answer > .spinner {
+  flex: none;
+}
+
+@media (hover: hover) {
+  .answer:not([aria-disabled='true']):hover {
+    background: color-mix(in srgb, var(--dsw-alias-label-primary) 11%, transparent);
+  }
+}
+
+/* The border and its color with the keyboard focus are the shared text field's (Input.module.css). */
+.field {
+  display: block;
+  width: 100%;
+  min-height: 64px;
+  max-height: 160px;
+  margin: 0;
+  padding: 7px 9px;
+  box-sizing: border-box;
+  border: 0.5px solid var(--dsw-alias-border-l4);
+  border-radius: var(--dsw-radius-sm);
+  outline: none;
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 12px;
+  line-height: 16px;
+  field-sizing: content;
+  resize: none;
+}
+
+.field:focus {
+  border-color: var(--dsw-alias-state-business-primary);
+}
+
+.field::placeholder {
+  color: var(--dsw-alias-label-tertiary);
+}
+
+/* A smaller size makes a phone zoom in on the field. */
+@media (pointer: coarse) {
+  .field {
+    font-size: 16px;
+    line-height: 20px;
+  }
+}
+
+.actions {
+  display: flex;
+  gap: 8px;
+}
+
+.action {
+  flex: 1 1 0;
+  min-width: 0;
+  height: auto;
+  min-height: 28px;
+  padding-block: 5px;
+}
+
+.failed {
+  margin: 0;
+  color: var(--dsw-alias-state-warn-label);
+  font-size: 12px;
+  line-height: 16px;
+  overflow-wrap: anywhere;
+}
+
+.answer:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
+.spinner {
+  animation: spin 1s linear infinite;
+}
+
+@keyframes spin { to { transform: rotate(360deg); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner { animation: none; }
+}

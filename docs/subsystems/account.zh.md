@@ -77,6 +77,18 @@ Account login, credentials, and client-safe Remote operations.
 @Remote async resetUsage(reset: AccountUsageResetId, client: AccountClientMetadata): Promise<AccountUsageResetOutcome | null>
 
 /**
+ * WASD Engine: answer the question that a ready balance's allowance carries as its `checkoutQuestion`, what stopped the
+ * account on the page where a card is entered. The same answer may be sent again, as after a lost reply;
+ * `wasdengine-allowance.ts` validates the reply.
+ * @param visit - the visit that the question is about.
+ * @param answer - the user's answer, or that the user closed the question.
+ * @param words - the user's own words, which `other` needs; empty for every other answer.
+ * @param client - identity of the requesting UI for this call.
+ * @returns what to show the user next, or null if signed out or the grant changed during the request.
+ */
+@Remote async answerCheckoutQuestion(visit: AccountCheckoutVisitId, answer: AccountCheckoutAnswer, words: string, client: AccountClientMetadata): Promise<AccountCheckoutFollowUp | null>
+
+/**
  * Query unconsumed account notifications in server order without reading profile data.
  * @param client - identity of the requesting UI for this call; its language selects the server-authored message.
  * @returns notifications with their next query delay, or null if signed out or the grant changed during the query.
@@ -292,6 +304,6 @@ Local grant removal has completed. After the listeners return, the `revoked` sig
 Source: [`packages/account/deepseek-account/src/index.ts`](../../packages/account/deepseek-account/src/index.ts)
 <!-- END GENERATED cordis-surface -->
 
-账号服务定义提供 getState、getProfile、getBalance、getNotifications、getNotificationContent、reportNotificationEvent、WASD Engine 的 setAutoRecharge 和 resetUsage、startSignIn、cancelSignIn、signOut、watch 及仅限 Host 的 resolveRequestCredential、registerRunningTaskReport 和 getPlatformSession。平台提供者使用 AuthorizationFlow 和私有 GrantRecord 实现这些操作。AccountView 区分本地存在与服务器验证；尝试 ID 将取消绑定到单次本地流程。AccountUpdate 的 state 携带完整 AccountView，type 为 snapshot 时表示首次或进度更新，为 credentials-changed 时表示凭据写入或删除。待发送的凭据变化优先于进度更新。参见[账号包](../../packages/account/deepseek-account/README.zh.md)。
+账号服务定义提供 getState、getProfile、getBalance、getNotifications、getNotificationContent、reportNotificationEvent、WASD Engine 的 setAutoRecharge、resetUsage 和 answerCheckoutQuestion、startSignIn、cancelSignIn、signOut、watch 及仅限 Host 的 resolveRequestCredential、registerRunningTaskReport 和 getPlatformSession。平台提供者使用 AuthorizationFlow 和私有 GrantRecord 实现这些操作。AccountView 区分本地存在与服务器验证；尝试 ID 将取消绑定到单次本地流程。AccountUpdate 的 state 携带完整 AccountView，type 为 snapshot 时表示首次或进度更新，为 credentials-changed 时表示凭据写入或删除。待发送的凭据变化优先于进度更新。参见[账号包](../../packages/account/deepseek-account/README.zh.md)。
 
 `AccountClientMetadata` 携带调用方 `DSH_CLIENT_VERSION` 提供的 `version`、当前界面 `locale`，以及操作发起时采样的 `timezoneOffsetSeconds`。偏移为本地时间减 UTC 的秒数：UTC+8 对应 `28800`。其中不含凭证。登录申请在兑换及取消期间保留发起时的元数据；退出操作为撤销重试保留其元数据。

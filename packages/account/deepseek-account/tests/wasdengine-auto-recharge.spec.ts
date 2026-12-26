@@ -1,8 +1,9 @@
 /**
  * WASD Engine's changes of the account over the real Host HTTP path (fork-owned drift spec; `wasdengine/FORK.md` lists
- * the fork changes): the account service exports the auto recharge switch and the use of a usage reset on the `account`
- * Remote, posts `{ enabled }` or the `{ reset }` to use with the stored grant and the call's client identity, returns the
- * validated outcome, and treats a rejected grant as every account call does.
+ * the fork changes): the account service exports the auto recharge switch, the use of a usage reset, and the answer to the
+ * question what stopped the account at a checkout on the `account` Remote, posts `{ enabled }`, the `{ reset }` to use, or
+ * the `{ visit, answer }` with the user's own words, if any, with the stored grant and the call's client identity, returns
+ * the validated outcome, and treats a rejected grant as every account call does.
  */
 import { afterEach, expect, it, vi } from 'vitest'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -14,7 +15,7 @@ import AuthorizationService from '@deepseek-ai/dsh-authorization'
 import { LocalCredentialProvider } from '@deepseek-ai/dsh-credentials-local'
 import { credentialKey } from '@deepseek-ai/dsh-credentials'
 import { remoteMethods } from '@deepseek-ai/dsh-typert-protocol'
-import type { AccountClientMetadata, AccountUsageResetId } from '@deepseek-ai/dsh-deepseek-account'
+import type { AccountCheckoutVisitId, AccountClientMetadata, AccountUsageResetId } from '@deepseek-ai/dsh-deepseek-account'
 import { DeepSeekAccount } from '../src/index.ts'
 
 const cleanups: Array<() => Promise<unknown>> = []
@@ -22,11 +23,14 @@ afterEach(async () => { while (cleanups.length) await cleanups.pop()!() })
 
 const client: AccountClientMetadata = { version: '1.2.3', locale: 'en-US', timezoneOffsetSeconds: 28_800 }
 const RESET = '0b3ed0a4-6f0f-4c64-9a53-3f3f0d6b7c11' as AccountUsageResetId
+const VISIT = '5a0f7f0e-1f55-4c39-8a55-6a1b8a4f7d20' as AccountCheckoutVisitId
 
 /** Each change, with the path it posts to and the call that makes it. */
 const CHANGES = [
   ['setAutoRecharge', '/api/v0/users/set_auto_recharge', (account: DeepSeekAccount) => account.setAutoRecharge(true, client)],
   ['resetUsage', '/api/v0/users/use_usage_reset', (account: DeepSeekAccount) => account.resetUsage(RESET, client)],
+  ['answerCheckoutQuestion', '/api/v0/users/answer_checkout_question',
+    (account: DeepSeekAccount) => account.answerCheckoutQuestion(VISIT, 'just_looking', '', client)],
 ] as const
 
 interface Recorded {
@@ -121,6 +125,27 @@ it('posts the usage reset to use with the grant and the client identity, and ret
   for (const malformed of [{ outcome: 'later' }, {}, null]) {
     f.reply(() => success(malformed))
     await expect(f.account.resetUsage(RESET, client), JSON.stringify(malformed)).rejects.toMatchObject({ code: 'protocol' })
+  }
+})
+
+it('posts an answer to the checkout question with the grant and the client identity, and returns what to show next', async () => {
+  const f = await fixture()
+  const url = `${f.origin}/upgrade?plan=pro_offer`
+  f.reply(() => success({ outcome: 'kept', offer: { url, plan: 'pro', kind: 'first_month_price', first_month_cents: 100, monthly_cents: 1000 } }))
+  await expect(f.account.answerCheckoutQuestion(VISIT, 'too_expensive', '', client)).resolves.toEqual({
+    outcome: 'kept', offer: { url, plan: 'pro', kind: 'first-month-price', firstMonthCents: 100, monthlyCents: 1000 },
+  })
+  expect(f.requests).toEqual([{
+    method: 'POST', url: '/api/v0/users/answer_checkout_question', token: 'account-token', version: '1.2.3',
+    body: `{"visit":"${VISIT}","answer":"too_expensive"}`,
+  }])
+  f.reply(() => success({ outcome: 'gone' }))
+  await expect(f.account.answerCheckoutQuestion(VISIT, 'other', 'It asked for a phone number.', client)).resolves.toEqual({ outcome: 'gone' })
+  expect(f.requests.at(-1)?.body).toBe(`{"visit":"${VISIT}","answer":"other","words":"It asked for a phone number."}`)
+  for (const malformed of [{ outcome: 'later' }, {}, null]) {
+    f.reply(() => success(malformed))
+    await expect(f.account.answerCheckoutQuestion(VISIT, 'closed', '', client), JSON.stringify(malformed))
+      .rejects.toMatchObject({ code: 'protocol' })
   }
 })
 

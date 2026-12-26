@@ -63,8 +63,9 @@
   }
 }
 
-/* The longest labels, in French, German, and Russian, wrap to a second line in the narrowest sidebar. */
+/* The longest labels, such as the Spanish, Portuguese, and Russian ones, wrap, and leave no word alone. */
 .label {
   min-width: 0;
   overflow-wrap: anywhere;
+  text-wrap: balance;
 }

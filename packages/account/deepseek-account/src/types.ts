@@ -109,6 +109,11 @@ export interface AccountAllowance {
    * offer; absent otherwise.
    */
   readonly proOffer?: AccountProOffer
+  /**
+   * The question what stopped the account on the page where a card is entered for a plan, once it left that page without
+   * starting the plan, for apps whose summary request names the question; absent otherwise, and once it was answered.
+   */
+  readonly checkoutQuestion?: AccountCheckoutQuestion
   /** The next bigger plan, which the out-of-usage tile offers; absent on the top plan and while the account cannot subscribe. */
   readonly nextPlan?: AccountNextPlan
   /** The usage resets the account holds; absent while it holds none. */
@@ -181,7 +186,47 @@ export interface AccountProOfferLink {
   readonly url: string
   /** Pro's monthly price once the offer ends, in US cents. */
   readonly monthlyCents: number
+  /**
+   * True while the offer should show only where the account looks for it, since the account said that it was just looking
+   * and has more than a little of its free AI usage left; absent otherwise.
+   */
+  readonly quiet?: true
 }
+/**
+ * WASD Engine: the question what stopped an account that opened the page where a card is entered for a plan, and left it
+ * without starting the plan. The service asks it once.
+ */
+export interface AccountCheckoutQuestion {
+  /** The visit to that page which the question is about, which an answer names. */
+  readonly visit: AccountCheckoutVisitId
+  /** The plan that the page was for. */
+  readonly plan: 'pro' | 'max' | 'ultra'
+}
+/** WASD Engine: opaque identity of one visit to the page where a card is entered, which the account service gives it. */
+export type AccountCheckoutVisitId = Branded<'AccountCheckoutVisitId'>
+/**
+ * WASD Engine: an answer to an {@link AccountCheckoutQuestion}, as the service names it. `other` comes with the user's own
+ * words, and `closed` says that the user closed the question without an answer.
+ */
+export type AccountCheckoutAnswer = 'just_looking' | 'too_expensive' | 'ongoing_charges' | 'card_problem' | 'other' | 'closed'
+/** WASD Engine: what the app shows an account after its answer to an {@link AccountCheckoutQuestion}. */
+export interface AccountCheckoutFollowUp {
+  /** `kept`, or `gone` when there is nothing to ask the account any more, as once it started a plan. */
+  readonly outcome: 'kept' | 'gone'
+  /** The page to go on to, with the terms it has now; absent when the answer leads to none. */
+  readonly offer?: AccountCheckoutOffer
+  /** Why the last card was declined, as far as the account may know; absent while nothing is known. */
+  readonly decline?: AccountCardDecline
+  /** The names of the other ways to pay that the page may show, such as Apple Pay; absent when there are none. */
+  readonly ways?: readonly string[]
+}
+/** WASD Engine: the page where a card is entered for a plan, with the plan's terms there: an offer's, or its price. */
+export type AccountCheckoutOffer = AccountProOffer & { readonly plan: 'pro' | 'max' | 'ultra' }
+/**
+ * WASD Engine: why a card was declined: too little money on it, details that the bank does not know, a confirmation that
+ * did not finish, or `declined` for every other reason, which the service does not tell apart.
+ */
+export type AccountCardDecline = 'funds' | 'details' | 'confirmation' | 'declined'
 /**
  * WASD Engine: auto recharge, which charges the account's saved card for more credits each time its AI usage and
  * credits run out. The service reports what each recharge charges, never how much usage it adds.

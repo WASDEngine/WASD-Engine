@@ -8,28 +8,34 @@
  * account page, which shows the same usage with the plan; the Desktop app's window-open handler opens it in the default
  * browser, and the Web UI in a new tab. While the account holds usage resets, a line under the link says how many, and
  * until which day the next one works, if it expires, and has the button that asks whether to use one; the line leaves the
- * account's only reset to the promotion card while that shows. In the collapsed rail the row is the visual alone, with
- * the words in its tooltip, and the usage resets are their button's icon.
+ * account's only reset to the promotion card while that shows, which it does not beside the question what stopped the
+ * account at a checkout. In the collapsed rail the row is the visual alone, with the words in its tooltip, and the usage
+ * resets are their button's icon.
  */
 import { useId } from 'react'
 import { IconRefreshOutlineMedium, IconSparkleMedium, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 // Type-only: the sidebar's slot declarations, `sidebar.footer.action` among them.
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
-import type { AccountAllowance, AccountPromotionId, AccountUsageResets } from '@deepseek-ai/dsh-deepseek-account/types'
+import type { AccountAllowance, AccountUsageResets } from '@deepseek-ai/dsh-deepseek-account/types'
 import type { AccountSnapshot } from './AccountSection.tsx'
 import {
   allowancePercent, countedResets, refreshLabel, resetsExpiry, signedInAllowance, usageResetNote,
 } from './wasdengine-allowance.tsx'
-import { shownPromotion } from './wasdengine-promotion-card.tsx'
+import type { CheckoutCard } from './wasdengine-checkout-question.tsx'
+import { shownPromotion, type ClosedCardId } from './wasdengine-promotion-card.tsx'
 import css from './wasdengine-usage-row.module.css'
 
 /**
- * The account stream the row reads, from the account settings plugin's own snapshot, the promotions whose card the user
- * closed, and the usage reset's dialog.
+ * The account stream the row reads, from the account settings plugin's own snapshot, the question's card and the closed
+ * cards, which say whether the promotion card shows, and the usage reset's dialog.
  */
 export interface WasdengineUsageRowInjected {
-  hooks: { account: HostObservable<AccountSnapshot>; closedPromotions: HostObservable<readonly AccountPromotionId[]> }
+  hooks: {
+    account: HostObservable<AccountSnapshot>
+    checkoutCard: HostObservable<CheckoutCard | null>
+    closedPromotions: HostObservable<readonly ClosedCardId[]>
+  }
   /** Open the dialog that asks whether to use one of the account's usage resets. */
   askUsageReset: () => void
 }
@@ -143,13 +149,16 @@ function UsageResets({ allowance, resets, wide, askUsageReset, t }: {
  * @param props - composed slot props.
  * @returns the link to the account page and the usage resets, or null.
  */
-export function WasdengineUsageRow({ wide, useAccount, useClosedPromotions, askUsageReset, t }: WasdengineUsageRowProps) {
+export function WasdengineUsageRow({
+  wide, useAccount, useCheckoutCard, useClosedPromotions, askUsageReset, t,
+}: WasdengineUsageRowProps) {
   const allowance = useAccount(signedInAllowance)
   const usageUrl = useAccount(snapshot => snapshot.view?.links.usageUrl)
+  const asked = useCheckoutCard(card => card !== null)
   const closed = useClosedPromotions(ids => ids)
   if (allowance === undefined || usageUrl === undefined) return null
   const resets = allowance.usageResets
-  const onCard = resets?.held === 1 && shownPromotion(resets, closed) !== undefined
+  const onCard = !asked && resets?.held === 1 && shownPromotion(resets, closed) !== undefined
   const unlimited = allowance.unlimited === true
   const percent = allowancePercent(allowance, t)
   const refresh = unlimited ? t('allowanceNoLimit') : refreshLabel(allowance, t)

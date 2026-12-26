@@ -31,7 +31,7 @@ it('binds only client-safe operations to the existing account namespace', async 
   expect(account.typertRemote.serviceKey).toBe('deepseekAccount')
   expect(account.typertRemote.namespace).toBe('account')
   expect(remoteMethods(account).map(method => method.exportName ?? method.method).sort()).toEqual([
-    'cancelSignIn', 'getBalance', 'getNotificationContent', 'getNotifications', 'getProfile', 'getState',
+    'answerCheckoutQuestion', 'cancelSignIn', 'getBalance', 'getNotificationContent', 'getNotifications', 'getProfile', 'getState',
     'hasRunningAccountTasks', 'reportNotificationEvent', 'resetUsage', 'setAutoRecharge', 'signOut', 'startSignIn', 'watch',
     'watchExpiry',
   ])

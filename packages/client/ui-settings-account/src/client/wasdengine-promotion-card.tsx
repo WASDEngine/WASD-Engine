@@ -4,9 +4,10 @@
  * rows shows the reason: a color drawing, the headline, until which day the reset works, if it expires, the sentences
  * under them, and the button that asks whether to use a reset. The words are the account service's own, as plain text
  * and the same in every language. The newest reason shows first; closing its card shows the next one, and a closed card
- * stays closed for the account on this computer, in every window, while the AI usage row goes on offering the reset. In
- * a short window the card leaves out the sentences, and the button's tooltip says them. In the collapsed rail the card
- * is its drawing alone, as that button, with the headline, the last day, and the sentences in its tooltip.
+ * stays closed for the account on this computer, in every window, while the AI usage row goes on offering the reset. The
+ * card waits while the one shows that asks what stopped the account at a checkout, and the AI usage row has the reset
+ * meanwhile. In a short window the card leaves out the sentences, and the button's tooltip says them. In the collapsed
+ * rail the card is its drawing alone, as that button, with the headline, the last day, and the sentences in its tooltip.
  */
 import { useId } from 'react'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
@@ -18,6 +19,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-responsive/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import type { AccountPromotion, AccountPromotionIcon, AccountPromotionId, AccountUsageResets } from '@deepseek-ai/dsh-deepseek-account/types'
 import type { AccountSnapshot } from './AccountSection.tsx'
+import type { CheckoutCard } from './wasdengine-checkout-question.tsx'
 import christmas from './assets/wasdengine-promotion-christmas.svg'
 import gift from './assets/wasdengine-promotion-gift.svg'
 import heart from './assets/wasdengine-promotion-heart.svg'
@@ -31,11 +33,15 @@ export const CLOSED_PROMOTIONS_STORAGE_KEY = 'wasd.promotions.closed'
 /** How many closed cards are remembered; an account holds resets of only a few promotions at a time. */
 export const CLOSED_PROMOTIONS_LIMIT = 50
 
-/** The account stream and the closed promotions that the card reads, and what its two buttons do. */
+/** A card that an account can close for good: a promotion's, or the one that offers Pro once the free AI usage runs low. */
+export type ClosedCardId = AccountPromotionId | 'low-credits'
+
+/** The account stream, the card before it, and the closed cards that the card reads, and what its two buttons do. */
 export interface WasdenginePromotionCardInjected {
   readonly hooks: {
     readonly account: HostObservable<AccountSnapshot>
-    readonly closedPromotions: HostObservable<readonly AccountPromotionId[]>
+    readonly checkoutCard: HostObservable<CheckoutCard | null>
+    readonly closedPromotions: HostObservable<readonly ClosedCardId[]>
   }
   /** Open the dialog that asks whether to use one of the account's usage resets. */
   readonly askUsageReset: () => void
@@ -50,18 +56,21 @@ export interface WasdenginePromotionCardInjected {
 export type WasdenginePromotionCardProps =
   PropsRuntime<'sidebar.footer.action'> & PropsLocale<'settings.account'> & InjectFace<WasdenginePromotionCardInjected>
 
-/** A closed card: the account that closed it, empty when its profile was not read, and the promotion. */
+/** A closed card: the account that closed it, empty when its profile was not read, and the promotion or the other card. */
 type ClosedCard = readonly [account: string, promotion: string]
 
 /** The cards that the accounts of this computer closed. */
 export interface ClosedPromotions {
-  /** The promotions whose card the account closed, last closed at the end; those of every account while its profile is not read. */
-  readonly ids: HostObservable<readonly AccountPromotionId[]>
   /**
-   * Keep the card of a promotion closed for the account.
-   * @param id - the promotion's id.
+   * The promotions whose card the account closed, and the other cards it closed, last closed at the end; those of every
+   * account while its profile is not read.
    */
-  readonly close: (id: AccountPromotionId) => void
+  readonly ids: HostObservable<readonly ClosedCardId[]>
+  /**
+   * Keep the card of a promotion, or another card, closed for the account.
+   * @param id - the promotion's id, or the card's.
+   */
+  readonly close: (id: ClosedCardId) => void
   /**
    * Follow the account, and the cards that other windows close.
    * @returns the disposer.
@@ -86,12 +95,12 @@ function storedCards(): readonly ClosedCard[] | undefined {
  * @returns the closed cards.
  */
 export function createClosedPromotions(account: HostObservable<AccountSnapshot>): ClosedPromotions {
-  const ids = createSnapshotStore<readonly AccountPromotionId[]>([])
+  const ids = createSnapshotStore<readonly ClosedCardId[]>([])
   let cards = storedCards() ?? []
   const publish = (): void => {
     const reader = accountId(account.getSnapshot())
     const closed = cards.filter(([owner]) => owner === '' || reader === undefined || owner === reader)
-      .map(([, promotion]) => promotion as AccountPromotionId)
+      .map(([, promotion]) => promotion as ClosedCardId)
     if (closed.join() !== ids.getSnapshot().join()) ids.set(closed)
   }
   publish()
@@ -127,11 +136,11 @@ export function createClosedPromotions(account: HostObservable<AccountSnapshot>)
 /**
  * The promotion whose card shows: the newest that the account's resets were sent for, without those the user closed.
  * @param resets - the usage resets the account holds, if any.
- * @param closed - the ids of the closed promotions.
+ * @param closed - the ids of the closed cards.
  * @returns the promotion, or undefined.
  */
 export function shownPromotion(
-  resets: AccountUsageResets | undefined, closed: readonly AccountPromotionId[],
+  resets: AccountUsageResets | undefined, closed: readonly ClosedCardId[],
 ): AccountPromotion | undefined {
   return resets?.promotions?.find(promotion => !closed.includes(promotion.id))
 }
@@ -139,11 +148,11 @@ export function shownPromotion(
 /** The drawings, by icon. */
 const DRAWINGS: Readonly<Record<AccountPromotionIcon, string>> = { christmas, gift, heart, party }
 
-/** The windows whose height the card leaves to the chats above the foot, without its sentences. */
-const SHORT_WINDOW = '(max-height: 800px)'
+/** The windows whose height the cards leave to the chats above the foot, without their sentences. */
+export const SHORT_WINDOW = '(max-height: 800px)'
 
-/** The widest the tooltips get, in pixels, since the sentences can be 200 characters long. */
-const TOOLTIP_WIDTH = 280
+/** The widest the cards' tooltips get, in pixels, since the sentences can be 200 characters long. */
+export const TOOLTIP_WIDTH = 280
 
 /** @param text - words of a reason. @returns them for a tooltip's plain text, in their own direction, as `dir` writes them in the card. */
 const isolated = (text: string): string => `\u2068${text}\u2069`
@@ -155,16 +164,17 @@ const isolated = (text: string): string => `\u2068${text}\u2069`
  * @returns the card, the rail's button, or null.
  */
 export function WasdenginePromotionCard({
-  wide, useMediaQuery, useAccount, useClosedPromotions, askUsageReset, closePromotion: close, t,
+  wide, useMediaQuery, useAccount, useCheckoutCard, useClosedPromotions, askUsageReset, closePromotion: close, t,
 }: WasdenginePromotionCardProps) {
   const titleId = useId()
   const noteId = useId()
   const short = useMediaQuery(SHORT_WINDOW)
   const allowance = useAccount(signedInAllowance)
+  const asked = useCheckoutCard(card => card !== null)
   const closed = useClosedPromotions(ids => ids)
   const resets = allowance?.usageResets
   const promotion = shownPromotion(resets, closed)
-  if (allowance === undefined || resets === undefined || promotion === undefined) return null
+  if (asked || allowance === undefined || resets === undefined || promotion === undefined) return null
   const { id, icon, title, message, expiresOn } = promotion
   const { usable } = resets
   const expires = expiresOn === undefined ? undefined : t('usageResetExpires', { date: expiryDay(expiresOn) })

@@ -8,8 +8,8 @@
  * time the app regains focus. After the switch turned auto recharge on, the card stays until the account has usage
  * again and says that the next message buys the credits, so the user sees that it worked and can still turn it off. A
  * balance read that fails meanwhile hides the card only until the next one that works. It shows to no account whose auto
- * recharge was on already or charged as often as it may this month, and not in the collapsed rail, which has no room for
- * the price.
+ * recharge was on already or charged as often as it may this month, not in the collapsed rail, which has no room for the
+ * price, and not beside the question what stopped the account at a checkout.
  */
 import { useCallback, useEffect, useId, useState } from 'react'
 import { Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -19,12 +19,16 @@ import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import type { AccountAutoRecharge, AccountAutoRechargeChange } from '@deepseek-ai/dsh-deepseek-account/types'
 import type { AccountSnapshot } from './AccountSection.tsx'
 import { dollars, useAutoRechargeChange } from './wasdengine-allowance.tsx'
+import type { CheckoutCard } from './wasdengine-checkout-question.tsx'
 import { accountKnown, rechargeStateOf, usedUpAllowance } from './wasdengine-usage-tile.tsx'
 import css from './wasdengine-recharge-card.module.css'
 
-/** The account stream the card reads, and the account operations its switch uses. */
+/** The account stream and the question's card that the card reads, and the account operations its switch uses. */
 export interface WasdengineRechargeCardInjected {
-  readonly hooks: { readonly account: HostObservable<AccountSnapshot> }
+  readonly hooks: {
+    readonly account: HostObservable<AccountSnapshot>
+    readonly checkoutCard: HostObservable<CheckoutCard | null>
+  }
   /** Read the account again. */
   readonly refreshAccount: () => Promise<void>
   /**
@@ -54,8 +58,11 @@ function usedUpRecharge(snapshot: AccountSnapshot): AccountAutoRecharge | undefi
  * @param props - composed slot props.
  * @returns the card, or null.
  */
-export function WasdengineRechargeCard({ wide, useAccount, refreshAccount, setAutoRecharge, t }: WasdengineRechargeCardProps) {
+export function WasdengineRechargeCard({
+  wide, useAccount, useCheckoutCard, refreshAccount, setAutoRecharge, t,
+}: WasdengineRechargeCardProps) {
   const recharge = useAccount(usedUpRecharge)
+  const asked = useCheckoutCard(card => card !== null && card.step !== 'next')
   const known = useAccount(accountKnown)
   const state = rechargeStateOf(recharge)
   const titleId = useId()
@@ -70,7 +77,7 @@ export function WasdengineRechargeCard({ wide, useAccount, refreshAccount, setAu
     change(next)
   }, [change])
   const shown = state === 'offer' || (state === 'on' && pressed)
-  if (!wide || !shown || recharge?.price === undefined) return null
+  if (!wide || asked || !shown || recharge?.price === undefined) return null
   const title = t('rechargeCardTitle')
   const price = dollars(recharge.price.cents)
   // The card keeps to one note: the last request's, or else why an earlier charge turned auto recharge off.

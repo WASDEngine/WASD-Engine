@@ -16,10 +16,13 @@ import { ok } from '@deepseek-ai/dsh-remote-mock'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import { createClientTest, webApp } from '@deepseek-ai/dsh-client-test-runtime/src/assembly/index.ts'
 import type { GlobalStandardProps, HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
-import type { AccountAllowance, AccountAutoRecharge, AccountDetails, AccountView } from '@deepseek-ai/dsh-deepseek-account/types'
+import type {
+  AccountAllowance, AccountAutoRecharge, AccountCheckoutVisitId, AccountDetails, AccountView,
+} from '@deepseek-ai/dsh-deepseek-account/types'
 import type { AccountSnapshot } from '../src/client/AccountSection.tsx'
 import { de, en, es, fr, ja, pt, ru, zh } from '../src/client/locales.ts'
 import { WASDENGINE_RECHARGE_CARD_MESSAGES } from '../src/client/locales/wasdengine-recharge-card.ts'
+import type { CheckoutCard } from '../src/client/wasdengine-checkout-question.tsx'
 import { brandAccountDictionaries } from '../src/client/wasdengine-copy.ts'
 import { WasdengineRechargeCard, type WasdengineRechargeCardInjected } from '../src/client/wasdengine-recharge-card.tsx'
 import { PRO_OFFER_ORDER, RECHARGE_CARD_ID, RECHARGE_CARD_ORDER, wasdengineSidebarRechargeCard } from '../src/client/wasdengine-sidebar-usage.ts'
@@ -33,6 +36,10 @@ const ON_TEXT = "It's on. Your next message buys more credits for $10."
 const price = { cents: 1000, samePricePlan: 'pro' } as const
 const off: AccountAutoRecharge = { enabled: false, price }
 const on: AccountAutoRecharge = { enabled: true, price }
+/** The card that asks what stopped the account at a checkout. */
+const asking: CheckoutCard = {
+  account: undefined, question: { visit: 'visit-1' as AccountCheckoutVisitId, plan: 'pro' }, step: 'ask', request: 'none',
+}
 const stored: AccountView = {
   status: 'credential-stored', attempt: null,
   links: { usageUrl: 'https://wasdengine.example/usage', topUpUrl: 'https://wasdengine.example/top_up' },
@@ -61,14 +68,20 @@ type SetAutoRecharge = WasdengineRechargeCardInjected['setAutoRecharge']
 /** Mount the card as the sidebar foot renders it, with stand-ins for the account operations. */
 function mount(
   snapshot: AccountSnapshot,
-  { wide = true, language = 'en', change }: { wide?: boolean; language?: keyof typeof branded; change?: SetAutoRecharge } = {},
+  { wide = true, language = 'en', change, checkoutCard = null }: {
+    wide?: boolean
+    language?: keyof typeof branded
+    change?: SetAutoRecharge
+    checkoutCard?: CheckoutCard | null
+  } = {},
 ) {
   document.documentElement.lang = language === 'zh' ? 'zh-CN' : language
   const refreshAccount = vi.fn(() => Promise.resolve())
   const setAutoRecharge = vi.fn<SetAutoRecharge>(change ?? (enabled => Promise.resolve({ enabled })))
   const card = (current: AccountSnapshot) => (
     <WasdengineRechargeCard {...({} as GlobalStandardProps)} wide={wide} useAccount={selector => selector(current)}
-      refreshAccount={refreshAccount} setAutoRecharge={setAutoRecharge} t={makeTranslate(branded[language])} />
+      useCheckoutCard={selector => selector(checkoutCard)} refreshAccount={refreshAccount} setAutoRecharge={setAutoRecharge}
+      t={makeTranslate(branded[language])} />
   )
   const rendered = render(card(snapshot))
   /** Render the card again with the account as a later read reports it. */
@@ -109,6 +122,16 @@ describe('WASD Engine auto recharge card at the sidebar foot', () => {
       expect(mount({ view: stored, details, avatar: undefined, failed: false }).container.childElementCount).toBe(0)
       cleanup()
     }
+  })
+
+  it('waits while the sidebar asks about the last checkout, and shows beside what the answer led to', () => {
+    expect(mount(account(usedUp(off)), { checkoutCard: asking }).container.childElementCount).toBe(0)
+    cleanup()
+    const { question } = asking
+    mount(account(usedUp(off)), {
+      checkoutCard: { account: undefined, question, step: 'next', answer: 'just_looking', followUp: { outcome: 'kept' } },
+    })
+    expect(screen.getByRole('group', { name: 'Auto recharge' })).toBeTruthy()
   })
 
   it('turns auto recharge on with a card on file, says what comes next until the usage is back, and can turn it off again', async () => {
@@ -261,7 +284,8 @@ describe('WASD Engine auto recharge card at the sidebar foot', () => {
       subscribe: () => () => {},
     }
     const face: WasdengineRechargeCardInjected = {
-      hooks: { account: stream }, refreshAccount: () => Promise.resolve(), setAutoRecharge: () => Promise.resolve(null),
+      hooks: { account: stream, checkoutCard: { getSnapshot: () => null, subscribe: () => () => {} } },
+      refreshAccount: () => Promise.resolve(), setAutoRecharge: () => Promise.resolve(null),
     }
     const withdraw = wasdengineSidebarRechargeCard(ctx as never, face)
     const [registration] = registrations

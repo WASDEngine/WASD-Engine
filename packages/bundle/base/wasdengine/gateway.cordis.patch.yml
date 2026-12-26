@@ -31,12 +31,14 @@
 # host, would receive the sign-in token and sign the user out on its 401). The
 # account token is released for model and file requests only to
 # inferenceOrigin. At startup the provider deletes a stored sign-in whose issuer
-# is not platformOrigin. The account requests ask for the Pro offer
-# (x-wasd-offers: pro-offer), which the sidebar shows under the AI usage row
-# (ui-settings-account's wasdengine-pro-offer.tsx), the out-of-usage tile shows
-# on a turn the used-up usage stopped, and WASD Engine's MCP server quotes to
-# connected agents (game-mcp's free-plan.ts); the service makes it only to an
-# app that asks, so apps that cannot show it never receive it. The app also names
+# is not platformOrigin. The account requests name what the app can show
+# (x-wasd-offers): the Pro offer (pro-offer), which the sidebar shows above the
+# AI usage row (ui-settings-account's wasdengine-pro-offer.tsx), the out-of-usage
+# tile shows on a turn the used-up usage stopped, and WASD Engine's MCP server
+# quotes to connected agents (game-mcp's free-plan.ts); and the question what
+# stopped the account at a checkout (checkout-question), which the sidebar asks
+# once (wasdengine-checkout-question.tsx). The service sends each only to an app
+# that names it, so apps that cannot show one never receive it. The app also names
 # the computer it runs on (reportComputer), because the service gives its free AI
 # credits and the Pro offer once per computer, so that its sign-in page can say
 # when another account got them.
@@ -53,7 +55,7 @@
     # Restated from dsh-base's cordis.patch.yml.
     desktopPlatform: !!js "ctx.get('profileContext')?.name === 'desktop' && ['darwin', 'win32', 'linux'].includes(process.platform) ? process.platform : null"
     accountRequestHeaders:
-      x-wasd-offers: pro-offer
+      x-wasd-offers: pro-offer, checkout-question
     reportComputer: true
 
 # Account route: x-dsh-auth-token to <API origin>/v1/messages; the model list
