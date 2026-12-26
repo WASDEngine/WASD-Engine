@@ -8,7 +8,9 @@
  * project's last release and whether the choice changes who can find the game, and takes optional release notes; it
  * lists the Windows and macOS builds that every share includes, which players install with the WASD Engine app, as
  * fixed rows, and offers the Web build, which the game's page then also plays in browsers, as the one checkbox, checked
- * each time the dialog opens, since the Web build is recommended. It offers to release as a new game once the project
+ * each time the dialog opens, since the Web build is recommended. A platform that this computer cannot build the
+ * project's game for, such as a phone for a game made with Unreal Engine, stays in both lists, marked as unavailable,
+ * and the dialog never asks for it. It offers to release as a new game once the project
  * has a game, and says when the folder releases the same game as another folder, as a copy does. In a Session, each
  * choice asks the Session's agent to do the work, so the recording, the builds, and the upload run as a turn the user
  * watches in the chat; the button shows only for a Session of a game project whose Peer may prompt it. In the projects
@@ -26,24 +28,21 @@ import type {} from '@deepseek-ai/dsh-client-ui-game-mcp/client'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import type { WasdDesktopPlatform, WasdMobilePlatform, WasdProjectView, WasdVisibility } from '../types.ts'
+import type { WasdDesktopPlatform, WasdExportPlatform, WasdProjectView, WasdVisibility } from '../types.ts'
 import type { NS, WasdPluginsUiKey } from './locales.ts'
 import css from './ExportShareButton.module.css'
 
 /** Longest release notes the dialog takes; the release tool keeps at most 1000 characters. */
 export const NOTES_LIMIT = 1000
 
-/** The desktop platforms every share builds and offers as downloads, in the order they build. */
+/** The desktop platforms every share builds and offers as downloads where it can, in the order they build. */
 export const DESKTOP_PLATFORMS: readonly WasdDesktopPlatform[] = ['windows', 'macos']
 
-/** A platform the Export choice builds files for: a desktop platform, `web`, or a mobile platform. */
-export type ExportPlatform = WasdDesktopPlatform | 'web' | WasdMobilePlatform
-
-/** The platforms the Export choice offers, in the order it lists and builds them. */
-export const EXPORT_PLATFORMS: readonly ExportPlatform[] = ['windows', 'macos', 'web', 'android', 'ios']
+/** The platforms the Export choice lists, in the order it lists and builds them. */
+export const EXPORT_PLATFORMS: readonly WasdExportPlatform[] = ['windows', 'macos', 'web', 'android', 'ios']
 
 /** The platforms the Export choice starts with checked: the desktop builds, which need nothing else on this computer. */
-export const DEFAULT_EXPORT_PLATFORMS: readonly ExportPlatform[] = ['windows', 'macos']
+export const DEFAULT_EXPORT_PLATFORMS: readonly WasdExportPlatform[] = ['windows', 'macos']
 
 /**
  * Which game a share from the dialog goes to: `linked`, the project's game, or a new game for a project without one;
@@ -66,7 +65,7 @@ export interface ShareRequest {
 /** What the dialog's choice asks for: a share on WASD Engine, or an export for platforms. */
 export type ExportShareAction =
   | { readonly kind: 'share'; readonly request: ShareRequest }
-  | { readonly kind: 'export'; readonly platforms: readonly ExportPlatform[] }
+  | { readonly kind: 'export'; readonly platforms: readonly WasdExportPlatform[] }
 
 /**
  * Where a button registration sits: `header` among the Session header actions, or `newSession` in the New Session
@@ -97,7 +96,7 @@ export interface ExportShareInjected {
    * @param platforms - the platforms, in {@link EXPORT_PLATFORMS} order.
    * @returns undefined once the prompt is queued, else why it was not.
    */
-  readonly startExport: (sessionId: SessionId, platforms: readonly ExportPlatform[]) => Promise<string | undefined>
+  readonly startExport: (sessionId: SessionId, platforms: readonly WasdExportPlatform[]) => Promise<string | undefined>
 }
 
 /** Props of {@link ExportShareButton}; the New Session options pass the same Session props as the header actions. */
@@ -162,11 +161,16 @@ const CHOICES: readonly ChoiceCopy[] = [
   { choice: 'export', icon: IconDownloadOutlineRegular, label: 'share.export', hint: 'share.exportHint', confirm: 'share.confirmExport' },
 ]
 
-const PLATFORM_LABELS: Readonly<Record<ExportPlatform, WasdPluginsUiKey>> = {
+const PLATFORM_LABELS: Readonly<Record<WasdExportPlatform, WasdPluginsUiKey>> = {
   windows: 'desktop.windows', macos: 'desktop.macos', web: 'export.web', android: 'export.android', ios: 'export.ios',
 }
-const PLATFORM_HINTS: Readonly<Record<ExportPlatform, WasdPluginsUiKey>> = {
+/** What the Export choice builds for each platform. */
+const PLATFORM_HINTS: Readonly<Record<WasdExportPlatform, WasdPluginsUiKey>> = {
   windows: 'export.windowsHint', macos: 'export.macosHint', web: 'export.webHint', android: 'export.androidHint', ios: 'export.iosHint',
+}
+/** What it builds of a game made with Unreal Engine, for the platforms that it exports one for. */
+const UNREAL_PLATFORM_HINTS: Readonly<Partial<Record<WasdExportPlatform, WasdPluginsUiKey>>> = {
+  windows: 'export.unrealWindowsHint', macos: 'export.unrealMacosHint', web: 'export.unrealWebHint',
 }
 
 /**
@@ -177,7 +181,7 @@ const PLATFORM_HINTS: Readonly<Record<ExportPlatform, WasdPluginsUiKey>> = {
  * @param on - whether it is in the set afterwards.
  * @returns the platforms in the list's order.
  */
-function toggled<P extends ExportPlatform>(order: readonly P[], platforms: readonly P[], platform: P, on: boolean): P[] {
+function toggled<P extends WasdExportPlatform>(order: readonly P[], platforms: readonly P[], platform: P, on: boolean): P[] {
   return order.filter(item => item === platform ? on : platforms.includes(item))
 }
 
@@ -194,11 +198,11 @@ function toggled<P extends ExportPlatform>(order: readonly P[], platforms: reado
  * @returns the row.
  */
 function PlatformOption({ platform, name, hint, checked, onChange, disabled, id }: {
-  readonly platform: ExportPlatform
+  readonly platform: WasdExportPlatform
   readonly name: string
   readonly hint?: string
   readonly checked: boolean
-  readonly onChange: (next: boolean, platform: ExportPlatform) => void
+  readonly onChange: (next: boolean, platform: WasdExportPlatform) => void
   readonly disabled: boolean
   readonly id: string
 }) {
@@ -273,7 +277,7 @@ function ExportShareDialog({ projectDir, mode, readProject, t }: {
   const [notes, setNotes] = useState('')
   const [newGame, setNewGame] = useState(false)
   const [web, setWeb] = useState(true)
-  const [platforms, setPlatforms] = useState<readonly ExportPlatform[]>(DEFAULT_EXPORT_PLATFORMS)
+  const [platforms, setPlatforms] = useState<readonly WasdExportPlatform[]>(DEFAULT_EXPORT_PLATFORMS)
   const [sending, setSending] = useState(false)
   const [failure, setFailure] = useState<string>()
   const [prompt, setPrompt] = useState<string>()
@@ -282,6 +286,8 @@ function ExportShareDialog({ projectDir, mode, readProject, t }: {
   const options = useRef<HTMLDivElement>(null)
   // Set by Back, so that the choices take the focus from the prompt view's buttons, which leave with it.
   const returning = useRef(false)
+  // Which opening of the dialog reads the project, since the answer to an earlier one can come after the latest one's.
+  const reading = useRef(0)
   const id = useId()
   useEffect(() => {
     if (copied === undefined) return
@@ -306,7 +312,9 @@ function ExportShareDialog({ projectDir, mode, readProject, t }: {
     setWeb(true)
     setChoice('explore')
     setLoaded({ state: 'loading' })
+    const current = ++reading.current
     void readProject(projectDir).then((result) => {
+      if (reading.current !== current) return
       setLoaded('view' in result ? { state: 'ready', view: result.view } : { state: 'failed', message: result.error })
       // A private game's next share is private too unless the user picks Explore.
       if ('view' in result && result.view.game?.visibility === 'private') setChoice(current => current === 'explore' ? 'private' : current)
@@ -318,13 +326,17 @@ function ExportShareDialog({ projectDir, mode, readProject, t }: {
   const view = loaded.state === 'ready' ? loaded.view : undefined
   const game = view?.game
   const sharedWith = view?.sharedWith
-  const notGodot = view !== undefined && !view.godot
+  const noGame = view !== undefined && view.engine === undefined
+  const unreal = view?.engine === 'unreal'
+  // Every platform, until the project's view says which ones this computer can build its game for.
+  const buildable = view?.engine === undefined ? EXPORT_PLATFORMS : view.platforms
   const sharing = choice !== 'export'
   const confirm = useCallback(async (): Promise<void> => {
     const target: ReleaseTarget = game === undefined ? 'linked' : newGame ? 'new' : sharedWith === undefined ? 'linked' : 'same'
+    const visibility = choice === 'private' ? 'private' : 'public'
     const action: ExportShareAction = sharing
-      ? { kind: 'share', request: { visibility: choice === 'private' ? 'private' : 'public', notes: notes.trim(), target, web } }
-      : { kind: 'export', platforms }
+      ? { kind: 'share', request: { visibility, notes: notes.trim(), target, web: web && buildable.includes('web') } }
+      : { kind: 'export', platforms: platforms.filter(platform => buildable.includes(platform)) }
     if (mode.placement === 'project') {
       setCopied(undefined)
       setPrompt(mode.prompt(action))
@@ -340,7 +352,7 @@ function ExportShareDialog({ projectDir, mode, readProject, t }: {
     }
     setNotes('')
     setOpen(false)
-  }, [choice, game, mode, newGame, notes, platforms, sharedWith, sharing, t, web])
+  }, [buildable, choice, game, mode, newGame, notes, platforms, sharedWith, sharing, t, web])
   const onConfirm = useCallback((): void => { void confirm() }, [confirm])
   const copy = useCallback((): void => {
     if (prompt === undefined || mode.placement !== 'project') return
@@ -356,7 +368,7 @@ function ExportShareDialog({ projectDir, mode, readProject, t }: {
     returning.current = true
     setPrompt(undefined)
   }, [])
-  const togglePlatform = useCallback((on: boolean, platform: ExportPlatform): void => {
+  const togglePlatform = useCallback((on: boolean, platform: WasdExportPlatform): void => {
     setPlatforms(current => toggled(EXPORT_PLATFORMS, current, platform, on))
   }, [])
   // Releasing to the project's game changes who can find it when the choice differs from the game's visibility.
@@ -365,7 +377,8 @@ function ExportShareDialog({ projectDir, mode, readProject, t }: {
     : choice === 'private' && game.visibility === 'public' ? t('share.toPrivate', { title: game.title })
       : choice === 'explore' && game.visibility === 'private' ? t('share.toPublic', { title: game.title }) : undefined
   const confirmLabel = mode.placement === 'project' ? 'agent.createPrompt' : CHOICES.find(item => item.choice === choice)?.confirm ?? 'share.confirmExplore'
-  const blocked = sending || notGodot || loaded.state === 'loading' || (choice === 'export' && platforms.length === 0)
+  const blocked = sending || noGame || loaded.state === 'loading'
+    || (choice === 'export' && !platforms.some(platform => buildable.includes(platform)))
 
   return (
     <>
@@ -403,134 +416,140 @@ function ExportShareDialog({ projectDir, mode, readProject, t }: {
             </div>
           )}
       >
-        {prompt !== undefined
-          ? (
-            <div className={css.body}>
-              <div className={css.field}>
-                <label className={css.label} htmlFor={`${id}-prompt`}>{t('agent.prompt')}</label>
-                <textarea
-                  id={`${id}-prompt`}
-                  ref={promptArea}
-                  className={`${css.notes} ${css.prompt}`}
-                  readOnly
-                  rows={10}
-                  value={prompt}
-                  onFocus={(event) => { event.currentTarget.select() }}
-                />
-              </div>
+        {prompt !== undefined && (
+          <div className={css.body}>
+            <div className={css.field}>
+              <label className={css.label} htmlFor={`${id}-prompt`}>{t('agent.prompt')}</label>
+              <textarea
+                id={`${id}-prompt`}
+                ref={promptArea}
+                className={`${css.notes} ${css.prompt}`}
+                readOnly
+                rows={10}
+                value={prompt}
+                onFocus={(event) => { event.currentTarget.select() }}
+              />
             </div>
-          )
-          : (
-            <div ref={options} className={css.body}>
-              <div className={css.choices} role="radiogroup" aria-label={t('share.choice')}>
-                {CHOICES.map(({ choice: value, icon: Icon, label, hint }) => (
-                  <label key={value} className={css.choice} data-selected={choice === value ? '' : undefined}>
-                    <input
-                      type="radio"
-                      name={`${id}-choice`}
-                      className={css.radio}
-                      value={value}
-                      checked={choice === value}
-                      disabled={sending}
-                      aria-describedby={`${id}-${value}-hint`}
-                      onChange={() => { setChoice(value) }}
-                      {...value === 'explore' ? { 'data-modal-autofocus': true } : {}}
-                    />
-                    <Icon size={18} className={css.choiceIcon} />
-                    <span className={css.choiceText}>
-                      <span className={css.choiceLabel}>{t(label)}</span>
-                      <span id={`${id}-${value}-hint`} className={css.hint}>{t(hint)}</span>
-                    </span>
-                  </label>
-                ))}
-              </div>
-              {loaded.state === 'loading' && <p className={css.status}><IconLoadingOutlineRegular size={14} className={css.spinner} /></p>}
-              {loaded.state === 'failed' && <p className={css.warning}>{t('share.loadFailed', { message: loaded.message })}</p>}
-              {notGodot && <p className={css.warning}>{t('share.notGodot')}</p>}
-              {sharing && game !== undefined && (
-                <p className={css.status}>
-                  {t('share.latest', { version: game.version })}
-                  {' · '}
-                  {t(game.visibility === 'private' ? 'share.isPrivate' : 'share.onExplore')}
-                  {' · '}
-                  <a href={game.url} target="_blank" rel="noreferrer noopener">{t('share.open')}</a>
-                </p>
-              )}
-              {sharing && change !== undefined && <p className={css.notice}>{change}</p>}
-              {sharing && game !== undefined && sharedWith !== undefined && <p className={css.warning}>{t('share.copy', { folder: sharedWith })}</p>}
-              {sharing && (
-                <>
-                  <div className={css.field}>
-                    <label className={css.label} htmlFor={`${id}-notes`}>{t('share.notes')}</label>
-                    <textarea
-                      id={`${id}-notes`}
-                      aria-describedby={`${id}-notes-hint`}
-                      className={css.notes}
-                      value={notes}
-                      maxLength={NOTES_LIMIT}
-                      rows={3}
-                      placeholder={t('share.notesPlaceholder')}
-                      onChange={(event) => { setNotes(event.currentTarget.value) }}
-                      disabled={sending || notGodot}
-                    />
-                    <span id={`${id}-notes-hint`} className={css.hint}>{t('share.notesHint')}</span>
-                  </div>
-                  <fieldset className={css.field}>
-                    <legend className={css.label}>{t('share.platforms')}</legend>
-                    <div className={css.platformList}>
-                      {DESKTOP_PLATFORMS.map(platform => (
-                        <div key={platform} className={css.platform} data-included="">
-                          <IconCheckOutlineRegular size={16} className={css.included} />
+          </div>
+        )}
+        {prompt === undefined && (
+          <div ref={options} className={css.body}>
+            <div className={css.choices} role="radiogroup" aria-label={t('share.choice')}>
+              {CHOICES.map(({ choice: value, icon: Icon, label, hint }) => (
+                <label key={value} className={css.choice} data-selected={choice === value ? '' : undefined}>
+                  <input
+                    type="radio"
+                    name={`${id}-choice`}
+                    className={css.radio}
+                    value={value}
+                    checked={choice === value}
+                    disabled={sending}
+                    aria-describedby={`${id}-${value}-hint`}
+                    onChange={() => { setChoice(value) }}
+                    {...value === 'explore' ? { 'data-modal-autofocus': true } : {}}
+                  />
+                  <Icon size={18} className={css.choiceIcon} />
+                  <span className={css.choiceText}>
+                    <span className={css.choiceLabel}>{t(label)}</span>
+                    <span id={`${id}-${value}-hint`} className={css.hint}>{t(hint)}</span>
+                  </span>
+                </label>
+              ))}
+            </div>
+            {loaded.state === 'loading' && <p className={css.status}><IconLoadingOutlineRegular size={14} className={css.spinner} /></p>}
+            {loaded.state === 'failed' && <p className={css.warning}>{t('share.loadFailed', { message: loaded.message })}</p>}
+            {noGame && <p className={css.warning}>{t('share.noGame')}</p>}
+            {sharing && game !== undefined && (
+              <p className={css.status}>
+                {t('share.latest', { version: game.version })}
+                {' · '}
+                {t(game.visibility === 'private' ? 'share.isPrivate' : 'share.onExplore')}
+                {' · '}
+                <a href={game.url} target="_blank" rel="noreferrer noopener">{t('share.open')}</a>
+              </p>
+            )}
+            {sharing && change !== undefined && <p className={css.notice}>{change}</p>}
+            {sharing && game !== undefined && sharedWith !== undefined && <p className={css.warning}>{t('share.copy', { folder: sharedWith })}</p>}
+            {sharing && (
+              <>
+                <div className={css.field}>
+                  <label className={css.label} htmlFor={`${id}-notes`}>{t('share.notes')}</label>
+                  <textarea
+                    id={`${id}-notes`}
+                    aria-describedby={`${id}-notes-hint`}
+                    className={css.notes}
+                    value={notes}
+                    maxLength={NOTES_LIMIT}
+                    rows={3}
+                    placeholder={t('share.notesPlaceholder')}
+                    onChange={(event) => { setNotes(event.currentTarget.value) }}
+                    disabled={sending || noGame}
+                  />
+                  <span id={`${id}-notes-hint`} className={css.hint}>{t('share.notesHint')}</span>
+                </div>
+                <fieldset className={css.field}>
+                  <legend className={css.label}>{t('share.platforms')}</legend>
+                  <div className={css.platformList}>
+                    {DESKTOP_PLATFORMS.map((platform) => {
+                      const included = buildable.includes(platform)
+                      return (
+                        <div key={platform} className={css.platform} data-included={included}>
+                          {included ? <IconCheckOutlineRegular size={16} className={css.included} /> : <span />}
                           <PlatformLogo platform={platform} size={16} className={css.platformLogo} />
                           <span className={css.platformText}>
                             <span className={css.platformName}>{t(PLATFORM_LABELS[platform])}</span>
-                            <span className={css.hint}>{t('share.included')}</span>
+                            <span className={css.hint}>{t(included ? 'share.included' : 'export.unavailable')}</span>
                           </span>
                         </div>
-                      ))}
-                      <PlatformOption
-                        platform="web"
-                        id={`${id}-web`}
-                        name={t('share.web')}
-                        hint={t('share.webHint')}
-                        checked={web}
-                        onChange={setWeb}
-                        disabled={sending || notGodot}
-                      />
-                    </div>
-                    <span className={css.fieldNote}>{t('share.platformsHint')}</span>
-                  </fieldset>
-                  {game !== undefined && (
-                    <div className={css.field}>
-                      <Checkbox checked={newGame} onChange={setNewGame} label={t('share.newGame')} disabled={sending || notGodot} />
-                      <span className={css.hint}>{t('share.newGameHint', { title: game.title })}</span>
-                    </div>
-                  )}
-                </>
-              )}
-              {!sharing && (
-                <fieldset className={css.field}>
-                  <legend className={css.label}>{t('export.platforms')}</legend>
-                  <div className={css.platformList}>
-                    {EXPORT_PLATFORMS.map(platform => (
+                      )
+                    })}
+                    <PlatformOption
+                      platform="web"
+                      id={`${id}-web`}
+                      name={t('share.web')}
+                      hint={t(buildable.includes('web') ? 'share.webHint' : 'export.unavailable')}
+                      checked={web && buildable.includes('web')}
+                      onChange={setWeb}
+                      disabled={sending || noGame || !buildable.includes('web')}
+                    />
+                  </div>
+                  <span className={css.fieldNote}>{t('share.platformsHint')}</span>
+                </fieldset>
+                {game !== undefined && (
+                  <div className={css.field}>
+                    <Checkbox checked={newGame} onChange={setNewGame} label={t('share.newGame')} disabled={sending || noGame} />
+                    <span className={css.hint}>{t('share.newGameHint', { title: game.title })}</span>
+                  </div>
+                )}
+              </>
+            )}
+            {!sharing && (
+              <fieldset className={css.field}>
+                <legend className={css.label}>{t('export.platforms')}</legend>
+                <div className={css.platformList}>
+                  {EXPORT_PLATFORMS.map((platform) => {
+                    const offered = buildable.includes(platform)
+                    const builds = (unreal ? UNREAL_PLATFORM_HINTS[platform] : undefined) ?? PLATFORM_HINTS[platform]
+                    return (
                       <PlatformOption
                         key={platform}
                         platform={platform}
                         id={`${id}-export-${platform}`}
                         name={t(PLATFORM_LABELS[platform])}
-                        hint={t(PLATFORM_HINTS[platform])}
-                        checked={platforms.includes(platform)}
+                        hint={t(offered ? builds : 'export.unavailable')}
+                        checked={offered && platforms.includes(platform)}
                         onChange={togglePlatform}
-                        disabled={sending || notGodot}
+                        disabled={sending || noGame || !offered}
                       />
-                    ))}
-                  </div>
-                  <span className={css.fieldNote}>{t('export.where')}</span>
-                </fieldset>
-              )}
-              {failure !== undefined && <p className={css.warning} role="alert">{failure}</p>}
-            </div>
-          )}
+                    )
+                  })}
+                </div>
+                <span className={css.fieldNote}>{t(unreal ? 'export.unrealWhere' : 'export.where')}</span>
+              </fieldset>
+            )}
+            {failure !== undefined && <p className={css.warning} role="alert">{failure}</p>}
+          </div>
+        )}
       </Modal>
     </>
   )

@@ -1,13 +1,16 @@
+import { createHash } from 'node:crypto'
 import { access, mkdir, readdir, readFile, symlink, unlink, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, relative } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
-import { checkStart, compileProject, defaultPackageFolder, packageGame, prepareProject, type PackageHost } from '../src/build.ts'
+import { checkStart, compileProject, defaultPackageFolder, packageGame, prepareProject, stageGame, type PackageHost, type StageOptions } from '../src/build.ts'
 import type { OwnBuild } from '../src/engine.ts'
-import { exists, moveFolder } from '../src/files.ts'
+import { exists, folderFiles, moveFolder } from '../src/files.ts'
 import { readProject, type UnrealProject } from '../src/project.ts'
+import { GAME_TARGETS, type OwnTarget } from '../src/targets.ts'
 import { WorkFolders } from '../src/work-folders.ts'
 import { fakeCommands, installFakeUnreal, type FakeSystem, type FakeUnreal, type FakeUnrealConfig } from './fake-unreal.ts'
 import { going, scratch, until, utf16, writeFiles, type Files } from './scratch.ts'
+import { readProgram, windowsProgram } from './windows-programs.ts'
 
 vi.mock(import('../src/files.ts'), async (original) => {
   const files = await original()
@@ -413,6 +416,114 @@ describe('packageGame', () => {
       code: 'UNREAL_BUILD', message: 'Packaging Game made no game:\nnothing to do',
     })
     await access(join(folder, 'out'))
+  })
+})
+
+describe('stageGame', () => {
+  /** What a Mac packages Windows games with. */
+  const WINDOWS_ON_MAC: OwnTarget = {
+    id: '0011223344556677', gamePlugins: new Set(['EnhancedInput']), shaderPlugins: ['NFORDenoise', 'Niagara'],
+    plugin: 'targets/windows/WasdWindowsTarget.uplugin', files: [BOOTSTRAP],
+  }
+  const PACKED = 'Engine/Binaries/Wasm/UnrealGame-Wasm-Shipping.wasm.br'
+  /** What a Mac packages browser games with. The stand-in for Unreal's packaging stages the configuration as the program. */
+  const BROWSERS_ON_MAC: OwnTarget = {
+    id: 'ffeeddccbbaa9988', gamePlugins: new Set(), shaderPlugins: ['Niagara'], files: [PACKED],
+    web: {
+      sdk: 'EmscriptenStandIn', notices: 'targets/web/NOTICES.txt',
+      program: { packed: PACKED, sha1: createHash('sha1').update('Shipping').digest('hex') },
+    },
+  }
+  const plugins = new Set(['EnhancedInput', 'Paper2D'])
+  const MAC: OwnBuild = { ...OWN, plugins, runtimePlugins: plugins, gamePlugins: new Set(['Paper2D']) }
+
+  /** The files of a staged game and what starts it, by their paths in the game's folder. */
+  interface Staged {
+    readonly program: string
+    readonly files: Readonly<Record<string, Buffer>>
+  }
+
+  /** Stage a game with WASD Engine's own build on a Mac. */
+  async function stage(made: Building, options: Pick<StageOptions, 'target'> & Partial<StageOptions>): Promise<Staged> {
+    const folder = join(made.folder, 'exports')
+    const engine = { ...made.engine, own: MAC }
+    const staged = await stageGame(made.host, engine, made.project, { configuration: 'shipping', folder, ...options }, going, async (game) => {
+      const files: Record<string, Buffer> = {}
+      for (const file of await folderFiles(game.path)) files[file] = await readFile(join(game.path, file))
+      return { program: relative(game.path, game.program), files }
+    })
+    expect(await readdir(folder)).toEqual([])
+    return staged
+  }
+
+  it.skipIf(process.platform === 'win32')('makes a Windows game on a Mac with the add-on, whose launcher starts the game', async () => {
+    const made = await setUp({}, { 'Game.uproject': '{"Plugins":[{"Name":"EnhancedInput","Enabled":true}]}' })
+    await writeFiles(made.engine.root, { ...WINDOWS_FILES, [BOOTSTRAP]: windowsProgram(), [`${BINARIES}/UnrealGame-Win64-Shipping.exe`]: windowsProgram({ icon: 3 }) })
+    const { program, files } = await stage(made, { target: GAME_TARGETS.windows, support: WINDOWS_ON_MAC })
+    expect(program).toBe('Game.exe')
+    expect(Object.keys(files).sort()).toEqual([
+      `${BINARIES}/UnrealGame-Win64-Shipping.exe`, `${REDIST}/vc_redist.arm64.exe`, `${REDIST}/vc_redist.x64.exe`,
+      'Game.exe', 'Game/Content/Paks/game.pak', 'Manifest_UFSFiles_Win64.txt',
+    ])
+    expect(readProgram(files['Game.exe']!)).toEqual({
+      texts: { 201: 'Engine\\Binaries\\Win64\\UnrealGame-Win64-Shipping.exe\0', 202: '..\\..\\..\\Game\\Game.uproject\0', 205: '\0' }, icons: { 101: ['03'.repeat(16)] },
+    })
+    const [cook] = await made.records()
+    expect(cook?.args).toEqual(expect.arrayContaining([
+      'BuildCookRun', '-platform=Win64', '-clientconfig=Shipping', '-cook', '-stage', '-pak', '-prereqs', '-NoCompile', '-NoCompileEditor', '-specifiedarchitecture=x64',
+      `-AdditionalCookerOptions=-EnablePlugins=NFORDenoise,Niagara -NoTraceServer -PLUGIN="${join(made.engine.root, 'targets', 'windows', 'WasdWindowsTarget.uplugin')}" `
+      + '-ini:Editor:[CustomTargetPlatforms]:ModuleName=WasdWindows',
+    ]))
+    // The editor is the Mac's own, which Unreal's tools find by themselves.
+    expect(cook?.args?.filter(arg => arg === '-build' || arg === '-package' || arg.startsWith('-unrealexe='))).toEqual([])
+    expect(cook?.args?.find(arg => arg.startsWith('-project='))).toMatch(/\/exports\/\.package-[^/]+\/Templates\/Game\/Game\.uproject$/u)
+    expect(await made.programs()).toEqual(['AutomationTool.dll'])
+  })
+
+  it('makes a game for browsers with the add-on, whose page is at the top', async () => {
+    const made = await setUp({})
+    await writeFiles(made.engine.root, { [PACKED]: 'packed well', 'targets/web/NOTICES.txt': '\n\nmore notices' })
+    const { program, files } = await stage(made, { target: GAME_TARGETS.web, support: BROWSERS_ON_MAC })
+    expect(program).toBe('index.html')
+    const url = 'Game/Binaries/Wasm/UnrealGame-Wasm-Shipping.wasm'
+    expect(Object.keys(files).sort()).toEqual([url, `${url}.br`, 'NOTICES.txt', 'index.html', 'wasm-cache.json'])
+    // Unreal compresses quickly, and the add-on brings the game program compressed well.
+    expect(files[`${url}.br`]!.toString()).toBe('packed well')
+    expect(JSON.parse(files['wasm-cache.json']!.toString())).toMatchObject([{ url, br: 11 }])
+    expect(files['NOTICES.txt']!.toString()).toBe('notice\n\nmore notices')
+    const [cook] = await made.records()
+    expect(cook?.args).toEqual(expect.arrayContaining([
+      '-platform=Wasm', '-package', '-NoCompile', '-NoCompileEditor', '-AdditionalCookerOptions=-EnablePlugins=Niagara -NoTraceServer',
+      '-ini:Engine:[/Script/WasmTargetPlatform.WasmTargetSettings]:BrotliQualityRelease=9',
+    ]))
+    expect(cook?.args).not.toContain('-specifiedarchitecture=x64')
+    // Unreal's packaging asks for Emscripten's SDK, for which the add-on's folder answers.
+    expect(cook?.env).toMatchObject({ WASM_EMSDK_ROOT: join(made.engine.root, 'EmscriptenStandIn') })
+  })
+
+  it('compiles the game program of a browser game with an installed engine', async () => {
+    const { host, engine, project, folder, records } = await setUp({}, {}, 'windows')
+    const options = { target: GAME_TARGETS.web, configuration: 'shipping', folder: join(folder, 'exports') } as const
+    expect(await stageGame(host, engine, project, options, going, ({ program }) => readFile(program, 'utf8'))).toBe('<title>Game</title>')
+    const [cook] = await records()
+    expect(cook?.args).toEqual(expect.arrayContaining(['-platform=Wasm', '-build', '-package', `-project=${project.file}`]))
+    expect(cook?.args?.filter(arg => arg.startsWith('-ini:'))).toEqual([])
+  })
+
+  it('refuses a plugin that the other system\'s game program lacks, and tells failures by the system', async () => {
+    const plugin = await setUp({}, { 'Game.uproject': '{"Plugins":[{"Name":"Paper2D","Enabled":true}]}' })
+    await expect(stage(plugin, { target: GAME_TARGETS.windows, support: WINDOWS_ON_MAC })).rejects.toMatchObject({
+      code: 'GAME_EXPORT_UNAVAILABLE', message: expect.stringContaining('turns on the plugin Paper2D, whose code is not in the games') as string,
+    })
+    expect(await plugin.programs()).toEqual([])
+    const failing = await setUp({ package: { exitCode: 25, stdout: 'Cook: ERROR: no such map\n' } })
+    await expect(stage(failing, { target: GAME_TARGETS.windows, support: WINDOWS_ON_MAC })).rejects.toMatchObject({
+      code: 'UNREAL_BUILD', message: 'Packaging Game for Windows failed:\nCook: ERROR: no such map',
+    })
+    const empty = await setUp({ package: { makes: false, stdout: 'nothing to do\n' } })
+    await expect(stage(empty, { target: GAME_TARGETS.web, support: WINDOWS_ON_MAC })).rejects.toMatchObject({
+      code: 'UNREAL_BUILD', message: 'Packaging Game for browsers made no game:\nnothing to do',
+    })
   })
 })
 

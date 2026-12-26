@@ -533,6 +533,24 @@ export interface GodotDesktopExport {
  */
 export type GodotMobilePlatform = 'android' | 'ios'
 
+/** A platform that the games of every engine may be exported for; only Godot's are for phones and tablets too. */
+export type GameExportPlatform = 'web' | GodotDesktopPlatform
+
+/** Files of a game's build that go into one new ZIP file, and where. */
+export interface GameZipRequest {
+  /** Absolute folder that holds the files. */
+  readonly folder: string
+  /**
+   * The files' `/`-separated paths below the folder, in the order that the ZIP file holds them. A file that may run keeps
+   * that permission, and a link stays a link.
+   */
+  readonly files: readonly string[]
+  /** What comes before each path in the ZIP file, such as `Race.app/`; nothing without it. */
+  readonly prefix?: string
+  /** Absolute path of the ZIP file, where nothing is. */
+  readonly destination: string
+}
+
 /** What a mobile export builds, and where. */
 export interface GodotMobileExportRequest {
   /** Absolute folder holding `project.godot`. */

@@ -7,13 +7,13 @@
  * Creative Commons Attribution 3.0; the Android robot is reproduced or modified from work created and shared by Google
  * and used according to terms described in the Creative Commons 3.0 Attribution License.
  */
-import type { ExportPlatform } from './ExportShareButton.tsx'
+import type { WasdExportPlatform } from '../types.ts'
 
 /** The Apple logo, which marks both Apple platforms. */
 const APPLE = 'M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701'
 
 /** Each platform's mark as one path in a 24-unit frame. */
-export const PLATFORM_LOGO_PATHS: Readonly<Record<ExportPlatform, string>> = {
+export const PLATFORM_LOGO_PATHS: Readonly<Record<WasdExportPlatform, string>> = {
   windows: 'M0 0h11.4v11.4H0zm12.6 0H24v11.4H12.6zM0 12.6h11.4V24H0zm12.6 0H24V24H12.6z',
   macos: APPLE,
   web: 'M1.5 0h21l-1.91 21.563L11.977 24l-8.564-2.438L1.5 0zm7.031 9.75l-.232-2.718 10.059.003.23-2.622L5.412 4.41l.698 8.01h9.126l-.326 3.426-2.91.804-2.955-.81-.188-2.11H6.248l.33 4.171L12 19.351l5.379-1.443.744-8.157H8.531z',
@@ -29,7 +29,7 @@ export const PLATFORM_LOGO_PATHS: Readonly<Record<ExportPlatform, string>> = {
  * @returns the mark's svg.
  */
 export function PlatformLogo({ platform, size, className }: {
-  readonly platform: ExportPlatform
+  readonly platform: WasdExportPlatform
   readonly size: number
   readonly className?: string | undefined
 }) {

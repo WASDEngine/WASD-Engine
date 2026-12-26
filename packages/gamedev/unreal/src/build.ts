@@ -1,22 +1,27 @@
 /**
  * Building with Unreal's own tools: a project's C++ code for the editor, before its game or editor starts, and the
  * packaged game that players get. WASD Engine's own build of Unreal Engine packages without compilers: Unreal's
- * packaging takes the game program that the build holds. Windows gets a launcher from AutomationTool. On a Mac
- * WASD Engine puts the app together from the build's `GameApp` folder and signs it with `codesign`.
+ * packaging takes the game program that the build, or its add-on for another system, holds. A Windows game gets a
+ * launcher from AutomationTool, which WASD Engine completes on a Mac (`launcher.ts`), and a browser game a page, which it
+ * completes too (`page.ts`). WASD Engine puts a Mac game's app together from the build's `GameApp` folder and signs it
+ * with `codesign`.
  * @module @deepseek-ai/dsh-unreal/src/build
  */
 import { chmod, copyFile, cp, mkdir, readFile, realpath, rename, symlink, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, sep } from 'node:path'
 import { buildToolFailure, runBuildTool, type BuildToolRun } from './build-tools.ts'
 import { buildFailure, runCommand, type CommandHost, type CommandResult } from './command.ts'
-import { engineRelease, type OwnBuild, type UnrealEngine } from './engine.ts'
+import { engineRelease, type UnrealEngine } from './engine.ts'
 import { argumentError, UNREAL_ERROR, UnrealError } from './errors.ts'
 import { exists, isNodeErrno, listFolder, moveFolder, readUnrealText, removeUnneeded } from './files.ts'
+import { completeLauncher } from './launcher.ts'
 import { checkCommandLineAliases, checkProjectPath, misreadCharacter, unrealEnv } from './launch.ts'
 import { checkOwnBuildProject, projectHasCode } from './own-project.ts'
+import { completePage, QUICK_COMPRESSION_OPTION, WEB_PAGE } from './page.ts'
 import type { UnrealPlatform } from './platform.ts'
 import { refuseNewerProject } from './project-release.ts'
 import type { UnrealProject } from './project.ts'
+import { nativeTarget, type GameTarget, type OwnTarget, type OwnWebTarget } from './targets.ts'
 import { PREVIOUS, type WorkFolders } from './work-folders.ts'
 
 /** What a build needs. */
@@ -79,7 +84,7 @@ async function checkProject(engine: UnrealEngine, project: UnrealProject): Promi
  */
 export async function checkStart(engine: UnrealEngine, project: UnrealProject): Promise<void> {
   await checkProject(engine, project)
-  if (engine.own !== undefined) await checkOwnBuildProject(engine, engine.own, project, 'edit')
+  if (engine.own !== undefined) await checkOwnBuildProject(engine, engine.own, project, { for: 'edit' })
 }
 
 /**
@@ -110,16 +115,19 @@ export interface PackageHost extends BuildHost {
   readonly workFolders: WorkFolders
 }
 
+/** The configuration of a packaged game: `shipping` is what players get; `development` keeps the console and the log. */
+export type PackageConfiguration = 'shipping' | 'development'
+
 /** How a game is packaged. */
 export interface PackageOptions {
-  /** `shipping` is what players get; `development` keeps the console and the log. */
-  readonly configuration: 'shipping' | 'development'
+  /** The configuration. */
+  readonly configuration: PackageConfiguration
   /** The absolute folder that receives the game. */
   readonly folder: string
 }
 
 /**
- * Package a project's game: as an app on a Mac, and as a folder with a program on Windows.
+ * Package a project's game for the computer's own system: as an app on a Mac, and as a folder with a program on Windows.
  * @param host - the tools, the deadline, and the work folders.
  * @param engine - the engine.
  * @param project - the project.
@@ -127,52 +135,104 @@ export interface PackageOptions {
  * @param signal - cancellation; it ends the build.
  * @returns the absolute app or program that starts the game.
  * @throws {UnrealError} `UNREAL_ARGUMENT` for a folder whose path Unreal misreads and for one where the game would replace
- *   the project or anything else than a packaged game, `UNREAL_BUILD` with the errors of the failed step, and
- *   `UNREAL_PROJECT` for what WASD Engine's own build cannot package and for what {@link prepareProject} refuses of any
- *   engine's projects.
+ *   the project or anything else than a packaged game, and what {@link stageGame} throws.
  */
 export async function packageGame(
   host: PackageHost, engine: UnrealEngine, project: UnrealProject, options: PackageOptions, signal: AbortSignal,
 ): Promise<string> {
-  const { platform, own } = engine
+  const { platform } = engine
   const alone = platform.gameProgram === '.app'
   const game = join(options.folder, alone ? `${project.name}.app` : project.name)
+  // Before the folder, whose path may hold the same character that Unreal misreads in the project's.
   await checkProject(engine, project)
-  checkPackageFolder(engine, project, options.folder)
+  const character = misreadPackageFolder(engine, project, options.folder)
+  if (character !== undefined) throw argumentError(`Unreal Engine cannot package a game into ${options.folder}: it misreads ${character} in the path. Pass another folder.`)
   await checkPlace(game, project, platform)
-  if (own !== undefined) await checkOwnBuildProject(engine, own, project, 'package')
-  await mkdir(options.folder, { recursive: true })
+  const { configuration, folder } = options
   // The tool writes the game beside its place, so a failed build leaves an earlier game as it was.
-  return await host.workFolders.use('package', options.folder, signal, async (work, signal) => {
-    const staged = join(work, 'out')
-    const projectFile = own === undefined ? project.file : await linkProject(work, project, platform)
-    const shipping = options.configuration === 'shipping'
-    const result = await build(host, engine, `Packaging ${project.name}`, {
-      tool: 'AutomationTool',
-      args: [
-        'BuildCookRun', `-project=${projectFile}`, `-platform=${platform.name}`,
-        `-clientconfig=${shipping ? 'Shipping' : 'Development'}`, ...own === undefined ? ['-build'] : [], '-cook', '-stage', '-pak',
-        // A Windows game brings the installer of the Microsoft libraries that it needs, and starts it where they are missing.
-        '-prereqs', '-nodebuginfo',
-        // The tool's -archive option finds no app of a project without C++ code and reports success; the staged game is complete.
-        `-stagingdirectory=${staged}`, '-unattended', '-utf8output', '-nop4', '-WaitForUATMutex',
-        ...own === undefined ? [] : managedCookOptions(own, platform),
-      ],
-      cwd: project.dir,
-      logs: join(work, 'logs'),
-      ...own === undefined ? {} : { env: unrealEnv(engine, 'cook') },
-      signal,
-    })
-    let program: string | undefined
-    if (own === undefined) program = await findProgram(staged, platform.gameProgram)
-    else if (platform.name === 'Win64') program = await windowsLauncher(staged, project.name, shipping)
-    else program = await assembleApp(host, engine, project, { staged: join(staged, platform.name), work, shipping }, signal)
-    if (program === undefined) throw new UnrealError(`Packaging ${project.name} made no game:\n${buildToolFailure(engine, result)}`, UNREAL_ERROR.build)
+  return await stageGame(host, engine, project, { target: nativeTarget(platform), configuration, folder }, signal, async (made, work) => {
     // A build takes minutes to hours, in which something else may have come to the game's place.
     await checkPlace(game, project, platform)
     // The tool names an app after its configuration, such as Race-Mac-Shipping.app, and a folder after the system.
-    await replaceGame(alone ? program : dirname(program), game, join(work, PREVIOUS))
-    return alone ? game : join(game, basename(program))
+    await replaceGame(made.path, game, join(work, PREVIOUS))
+    return alone ? game : join(game, basename(made.program))
+  })
+}
+
+/** What {@link stageGame} makes. */
+export interface StageOptions {
+  /** The system that the game runs on. */
+  readonly target: GameTarget
+  /** What WASD Engine's own build packages with for another system than the computer's; absent for its own. */
+  readonly support?: OwnTarget
+  /** The configuration. */
+  readonly configuration: PackageConfiguration
+  /** The absolute folder in which the hidden folder comes that Unreal writes the game into. */
+  readonly folder: string
+}
+
+/** A game as Unreal's packaging left it. */
+export interface StagedGame {
+  /** The absolute app of a Mac game, or the absolute folder that holds the whole game. */
+  readonly path: string
+  /** What starts it: the app, the program at the folder's top, or a browser game's page. */
+  readonly program: string
+}
+
+/**
+ * Package a project's game in a folder of its own, and hand it over before that folder goes.
+ * @param host - the tools, the deadline, and the work folders.
+ * @param engine - the engine.
+ * @param project - the project.
+ * @param options - the system, the configuration, and where the folder comes.
+ * @param signal - cancellation; it ends the build.
+ * @param use - takes the game out of the folder `work`, which is deleted afterwards.
+ * @returns what `use` returned.
+ * @throws {UnrealError} `UNREAL_BUILD` with the errors of the failed step, `UNREAL_PROJECT` for what WASD Engine's own
+ *   build cannot package and for what {@link prepareProject} refuses of any engine's projects, and
+ *   `GAME_EXPORT_UNAVAILABLE` for what it cannot package for another system alone.
+ */
+export async function stageGame<T>(
+  host: PackageHost, engine: UnrealEngine, project: UnrealProject, options: StageOptions, signal: AbortSignal,
+  use: (made: StagedGame, work: string, signal: AbortSignal) => Promise<T>,
+): Promise<T> {
+  const { own } = engine
+  const { target, support } = options
+  await checkProject(engine, project)
+  if (own !== undefined) {
+    await checkOwnBuildProject(engine, own, project, { for: 'package', target, gamePlugins: (support ?? own).gamePlugins })
+  }
+  await mkdir(options.folder, { recursive: true })
+  return await host.workFolders.use('package', options.folder, signal, async (work, signal) => {
+    const staged = join(work, 'out')
+    const projectFile = own === undefined ? project.file : await linkProject(work, project, engine.platform)
+    const shipping = options.configuration === 'shipping'
+    const what = target.platform === nativeTarget(engine.platform).platform ? `Packaging ${project.name}` : `Packaging ${project.name} for ${target.title}`
+    const result = await build(host, engine, what, {
+      tool: 'AutomationTool',
+      args: [
+        'BuildCookRun', `-project=${projectFile}`, `-platform=${target.name}`,
+        `-clientconfig=${shipping ? 'Shipping' : 'Development'}`, ...own === undefined ? ['-build'] : [], '-cook', '-stage', '-pak',
+        // A Windows game brings the installer of the Microsoft libraries that it needs, and starts it where they are missing.
+        '-prereqs', '-nodebuginfo',
+        // Unreal's last step for a browser game lists its files for the page, compresses the largest, and takes the debug files out.
+        ...target.platform === 'web' ? ['-package'] : [],
+        // The tool's -archive option finds no app of a project without C++ code and reports success; the staged game is complete.
+        `-stagingdirectory=${staged}`, '-unattended', '-utf8output', '-nop4', '-WaitForUATMutex',
+        ...own === undefined ? [] : managedCookOptions(engine, target, support ?? own),
+      ],
+      cwd: project.dir,
+      logs: join(work, 'logs'),
+      ...own === undefined ? {} : { env: managedCookEnv(engine, support?.web) },
+      signal,
+    })
+    let made: StagedGame | undefined
+    if (target.platform === 'web') made = await stagedPage(engine, project, join(staged, target.staged), support?.web)
+    else if (own === undefined) made = await stagedProgram(staged, engine.platform)
+    else if (target.platform === 'windows') made = await stagedLauncher(engine, project, join(staged, target.staged), shipping)
+    else made = await assembleApp(host, engine, project, { staged: join(staged, target.staged), work, shipping }, signal)
+    if (made === undefined) throw new UnrealError(`${what} made no game:\n${buildToolFailure(engine, result)}`, UNREAL_ERROR.build)
+    return await use(made, work, signal)
   })
 }
 
@@ -189,32 +249,71 @@ async function linkProject(work: string, project: UnrealProject, platform: Unrea
   return join(link, basename(project.file))
 }
 
+/** Has Unreal take the system that the editor plugin of the Windows add-on (`wasdengine/unreal/targets/windows`) cooks for. */
+const TARGET_PLUGIN_OPTION = '-ini:Editor:[CustomTargetPlatforms]:ModuleName=WasdWindows'
+
+/** The environment of the packaging with WASD Engine's own build, in which Unreal finds what stands in for the SDK of browsers. */
+function managedCookEnv(engine: UnrealEngine, web: OwnWebTarget | undefined): ReturnType<typeof unrealEnv> {
+  const env = unrealEnv(engine, 'cook')
+  return web === undefined ? env : { ...env, WASM_EMSDK_ROOT: join(engine.root, ...web.sdk.split('/')) }
+}
+
 /**
- * The cook's options for WASD Engine's own build: the plugins whose shaders the game program needs, which a game whose
- * project leaves them off would otherwise lack at its start, and no trace server, which would outlive the cook.
+ * The packaging's options for WASD Engine's own build: the plugins whose shaders the game program needs, which a game
+ * whose project leaves them off would otherwise lack at its start, no trace server, which would outlive the cook, the
+ * plugin of the add-on for another system, and quick compression where the add-on brings the game program compressed.
  */
-function managedCookOptions(own: OwnBuild, platform: UnrealPlatform): string[] {
-  const plugins = own.shaderPlugins.length === 0 ? '' : `-EnablePlugins=${own.shaderPlugins.join(',')} `
-  const options = `-AdditionalCookerOptions=${plugins}-NoTraceServer`
-  if (platform.name === 'Mac') return [options]
-  return ['-NoCompile', '-NoCompileEditor', '-specifiedarchitecture=x64', `-unrealexe=${platform.editor}`, options]
+function managedCookOptions(
+  { platform, root }: UnrealEngine, target: GameTarget, support: Pick<OwnTarget, 'shaderPlugins' | 'plugin' | 'web'>,
+): string[] {
+  const cook = [
+    ...support.shaderPlugins.length === 0 ? [] : [`-EnablePlugins=${support.shaderPlugins.join(',')}`],
+    '-NoTraceServer',
+    ...support.plugin === undefined ? [] : [`-PLUGIN="${join(root, ...support.plugin.split('/'))}"`, TARGET_PLUGIN_OPTION],
+  ]
+  return [
+    ...target.name === 'Mac' ? [] : ['-NoCompile', '-NoCompileEditor'],
+    ...target.name === 'Win64' ? ['-specifiedarchitecture=x64'] : [],
+    ...platform.name === 'Win64' ? [`-unrealexe=${platform.editor}`] : [],
+    ...support.web === undefined ? [] : [QUICK_COMPRESSION_OPTION],
+    `-AdditionalCookerOptions=${cook.join(' ')}`,
+  ]
+}
+
+/** A browser game: the folder that a web server serves, with its page at the top. */
+async function stagedPage(
+  { root }: UnrealEngine, { name }: UnrealProject, folder: string, web: OwnWebTarget | undefined,
+): Promise<StagedGame | undefined> {
+  const page = join(folder, WEB_PAGE)
+  if (!await exists(page, 'file')) return undefined
+  if (web !== undefined) await completePage({ folder, name }, root, web)
+  return { path: folder, program: page }
+}
+
+/** The game that an installed engine packaged for its computer. */
+async function stagedProgram(staged: string, platform: UnrealPlatform): Promise<StagedGame | undefined> {
+  const program = await findProgram(staged, platform.gameProgram)
+  if (program === undefined) return undefined
+  return { path: platform.gameProgram === '.app' ? program : dirname(program), program }
 }
 
 /**
  * Win64 stages a launcher at the top of Windows/ and the precompiled game under Engine/. Searching recursively
- * could return a prerequisites installer or the inner executable without the project arguments the launcher adds.
+ * could return a prerequisites installer or the inner executable without the project arguments the launcher adds. Only on
+ * Windows does Unreal write into the launcher which program it starts.
  */
-async function windowsLauncher(staged: string, name: string, shipping: boolean): Promise<string> {
-  const folder = join(staged, 'Windows')
-  const launcher = `${name}.exe`
-  const game = shipping ? 'UnrealGame-Win64-Shipping.exe' : 'UnrealGame.exe'
+async function stagedLauncher(engine: UnrealEngine, project: UnrealProject, folder: string, shipping: boolean): Promise<StagedGame> {
+  const { name } = project
+  const program = join(folder, `${name}.exe`)
+  const game = `Engine/Binaries/Win64/${shipping ? 'UnrealGame-Win64-Shipping.exe' : 'UnrealGame.exe'}`
   const redist = 'Engine/Extras/Redist/en-us'
-  for (const file of [launcher, `Engine/Binaries/Win64/${game}`, `${redist}/vc_redist.x64.exe`, `${redist}/vc_redist.arm64.exe`]) {
+  for (const file of [`${name}.exe`, game, `${redist}/vc_redist.x64.exe`, `${redist}/vc_redist.arm64.exe`]) {
     if (!await exists(join(folder, file), 'file')) {
       throw new UnrealError(`Packaging ${name} left out ${file} from the Windows game.`, UNREAL_ERROR.build)
     }
   }
-  return join(folder, launcher)
+  if (engine.platform.name !== 'Win64') await completeLauncher(program, { folder, game, project })
+  return { path: folder, program }
 }
 
 /** Write text where it goes into a property list. */
@@ -256,7 +355,7 @@ async function bundleIdentifier(project: UnrealProject): Promise<string> {
 async function assembleApp(
   host: BuildHost, engine: UnrealEngine, project: UnrealProject,
   made: { readonly staged: string; readonly work: string; readonly shipping: boolean }, signal: AbortSignal,
-): Promise<string> {
+): Promise<StagedGame> {
   const app = join(made.work, `${project.name}.app`)
   const contents = join(app, 'Contents')
   await cp(join(engine.root, 'GameApp'), contents, { recursive: true })
@@ -278,17 +377,21 @@ async function assembleApp(
     argv: ['/usr/bin/codesign', '--force', '--sign', '-', '--entitlements', entitlements, app], cwd: made.work, timeoutMs: SIGN_TIMEOUT_MS, signal,
   })
   if (signed.exitCode !== 0 || signed.timedOut) throw new UnrealError(`Signing the app of ${project.name} failed:\n${buildFailure(signed)}`, UNREAL_ERROR.build)
-  return app
+  return { path: app, program: app }
 }
 
 /**
- * Refuse a folder for the game whose path Unreal misreads. WASD Engine's own build cooks the project by its link in it. Of
- * an installed engine only the program that packs the game's files takes the path, and an en dash alone ends that one.
+ * Find a character that Unreal misreads in the path of a folder in which a game comes together. WASD Engine's own build
+ * cooks the project by its link in it. Of an installed engine only the program that packs the game's files takes the path,
+ * and an en dash alone ends that one.
+ * @param engine - the engine.
+ * @param project - the project.
+ * @param folder - the absolute folder.
+ * @returns the character in words; undefined for none.
  */
-function checkPackageFolder({ own, platform }: UnrealEngine, project: UnrealProject, folder: string): void {
-  if (own === undefined && !folder.includes('\u2013')) return
-  const character = misreadCharacter(join(folder, project.name), platform.name)
-  if (character !== undefined) throw argumentError(`Unreal Engine cannot package a game into ${folder}: it misreads ${character} in the path. Pass another folder.`)
+export function misreadPackageFolder(engine: UnrealEngine, project: UnrealProject, folder: string): string | undefined {
+  if (engine.own === undefined && !folder.includes('\u2013')) return undefined
+  return misreadCharacter(join(folder, project.name), engine.platform.name)
 }
 
 /**

@@ -9,15 +9,20 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { unzipSync } from 'fflate'
 import { afterEach, describe, expect, it } from 'vitest'
-import type { GodotDesktopExport, GodotDesktopPlatform, GodotWebCheck, GodotWebExport } from '@deepseek-ai/dsh-godot'
+import { HarnessError } from '@deepseek-ai/dsh-error'
+import type { GameProject, GodotDesktopExport, GodotDesktopPlatform, GodotWebCheck, GodotWebExport } from '@deepseek-ai/dsh-godot'
+// The Godot plugin's service writes the ZIP files.
+import { writeZip } from '../../godot/src/zip.ts'
 import { ReleaseFolders } from '../src/folders.ts'
 import { PREVIEW_DIR } from '../src/preview.ts'
-import { accountKey, copyQuestion, DamagedLinkFile, LINK_FILE, linkedGame, projectName, projectView, rememberGame } from '../src/game-link.ts'
+import { accountKey, copyQuestion, DamagedLinkFile, LINK_FILE, linkedGame, projectRelease, rememberGame } from '../src/game-link.ts'
 import {
   newLinkNote, NO_DESCRIPTION_NOTE, releaseGame, ReleaseError, siteDescription, STATE_DIR, visibilityQuestion, WebCheckRefusal,
   type ReleaseDependencies,
 } from '../src/release.ts'
 import type { SiteAccess } from '../src/site-client.ts'
+import { UNWATCHED_WEB_BUILD } from '../src/web-check-text.ts'
+import { findGodotProject } from './game-projects.ts'
 
 const ORIGIN = 'https://site.test'
 const ACCESS: SiteAccess = { origin: ORIGIN, token: 'wasd_token', account: 'account-1' }
@@ -64,6 +69,7 @@ function siteWith(options: SiteOptions, ...tokens: string[]) {
     notes: string | null
     visibility: string | null
     platform: string | null
+    engine: string | null
     files?: string[]
   }[] = []
   let next = 1
@@ -92,7 +98,8 @@ function siteWith(options: SiteOptions, ...tokens: string[]) {
     const headers = new Headers(init?.headers)
     const token = headers.get('x-dsh-auth-token') ?? ''
     calls.push({
-      method, path: url.pathname, token, notes: url.searchParams.get('notes'), visibility: url.searchParams.get('visibility'), platform: url.searchParams.get('platform'),
+      method, path: url.pathname, token, notes: url.searchParams.get('notes'), visibility: url.searchParams.get('visibility'),
+      platform: url.searchParams.get('platform'), engine: url.searchParams.get('engine'),
     })
     expect(init?.redirect).toBe('error')
     if (!accounts.includes(token)) return json(401, { error: { message: 'Missing, invalid, or expired WASD Engine token.' } })
@@ -237,15 +244,23 @@ const BROKEN_CHECK: GodotWebCheck = {
   problems: ['the build printed 1 error'],
 }
 
+interface TestDependencies extends ReleaseDependencies {
+  /** The folder of each export, in order. */
+  readonly exports: string[]
+  /** The desktop platform whose export fails, if any. */
+  failDesktop?: GodotDesktopPlatform
+}
+
 function dependencies(
   fetchSite: typeof fetch, access: SiteAccess | null = ACCESS, releasedFrom = releaseFolders(), tempDir = tmpdir(),
-): ReleaseDependencies & { exports: string[]; folders: ReleaseFolders; failDesktop?: GodotDesktopPlatform } {
+): TestDependencies {
   const exports: string[] = []
-  return {
+  const deps: TestDependencies = {
     exports,
+    project: (projectDir, projectSignal) => findGodotProject(projectDir, '.', projectSignal),
     async exportDesktop(projectDir, platform, outputDir): Promise<GodotDesktopExport> {
       exports.push(outputDir)
-      if (this.failDesktop === platform) throw new Error(`The Godot ${platform} export ended (exit code 1) without writing Defenders of the Wall.zip.`)
+      if (deps.failDesktop === platform) throw new Error(`The Godot ${platform} export ended (exit code 1) without writing Defenders of the Wall.zip.`)
       await mkdir(outputDir, { recursive: true })
       await writeFile(join(outputDir, 'Defenders of the Wall.zip'), `${platform} build`)
       return { projectDir, platform, outputDir, entry: 'Defenders of the Wall.zip', bytes: `${platform} build`.length, warnings: [] }
@@ -260,10 +275,12 @@ function dependencies(
         files: ['index.html', 'index.js', 'index.pck', 'index.wasm'].map(path => ({ path, bytes: 3 })),
       }
     },
+    writeZip,
     fetch: fetchSite,
     folders: releasedFrom,
     tempDir,
   }
+  return deps
 }
 
 interface Link {
@@ -301,8 +318,8 @@ describe('releaseGame', () => {
     const linked = await link(dir)
     expect(linked.games[ORIGIN]).toEqual({ id: 'game-1', slug: 'defenders-of-the-wall-1', title: 'Defenders of the Wall', url: gameUrl(1), version: 2 })
     expect(linked.accounts?.[ORIGIN]).toEqual([{ account: 'account-1', id: 'game-1', slug: 'defenders-of-the-wall-1', title: 'Defenders of the Wall', url: gameUrl(1), version: 2, visibility: 'public' }])
-    expect(await projectView(dir, ORIGIN, deps.folders, 'account-1')).toEqual({ godot: true, game: game(1, 2) })
-    expect(await projectView(dir, 'https://other.test', deps.folders, 'account-1')).toEqual({ godot: true })
+    expect(await projectRelease(dir, ORIGIN, deps.folders, 'account-1')).toEqual({ game: game(1, 2) })
+    expect(await projectRelease(dir, 'https://other.test', deps.folders, 'account-1')).toEqual({})
     expect(await readdir(scratch)).toEqual([])
   })
 
@@ -344,13 +361,13 @@ describe('releaseGame', () => {
     expect(server.games.get('game-1')?.visibility).toBe('private')
     const uploads = () => server.calls.filter(call => call.path.endsWith('/releases'))
     expect(uploads().map(call => call.visibility)).toEqual(['private'])
-    expect(await projectView(dir, ORIGIN, deps.folders, 'account-1')).toEqual({ godot: true, game: game(1, 1, 'private') })
+    expect(await projectRelease(dir, ORIGIN, deps.folders, 'account-1')).toEqual({ game: game(1, 1, 'private') })
 
     expect(await releaseGame({ projectDir: dir }, deps, signal)).toMatchObject({ version: 2, visibility: 'private' })
     expect(uploads().at(-1)?.visibility).toBeNull()
     expect(await releaseGame({ projectDir: dir, visibility: 'public' }, deps, signal)).toMatchObject({ version: 3, visibility: 'public' })
     expect(server.games.get('game-1')?.visibility).toBe('public')
-    expect(await projectView(dir, ORIGIN, deps.folders, 'account-1')).toEqual({ godot: true, game: game(1, 3, 'public') })
+    expect(await projectRelease(dir, ORIGIN, deps.folders, 'account-1')).toEqual({ game: game(1, 3, 'public') })
     expect((await link(dir)).accounts?.[ORIGIN]).toEqual([expect.objectContaining({ id: 'game-1', version: 3, visibility: 'public' })])
   })
 
@@ -478,6 +495,22 @@ describe('releaseGame', () => {
     expect(desktop).toMatchObject({ version: 2, web: false })
     expect(desktop).not.toHaveProperty('webCheck')
     expect(desktop).not.toHaveProperty('webCheckError')
+  })
+
+  it('names a new game after its project, and after the folder of a project without a name', async () => {
+    const server = site()
+    const parent = await scratch()
+    const deps = dependencies(server.fetch)
+    const named = await project('Neon \\"Drift\\"', join(parent, 'first'))
+    expect(await releaseGame({ projectDir: named, visibility: 'public' }, deps, signal)).toMatchObject({ engine: 'godot', title: 'Neon "Drift"' })
+    const blank = await project('  ', join(parent, 'second'))
+    expect(await releaseGame({ projectDir: blank, visibility: 'public' }, deps, signal)).toMatchObject({ title: 'second' })
+    const unnamed = join(parent, 'third')
+    await mkdir(unnamed)
+    await writeFile(join(unnamed, 'project.godot'), 'config_version=5\n')
+    expect(await releaseGame({ projectDir: unnamed, visibility: 'public' }, deps, signal)).toMatchObject({ title: 'third' })
+    // A site from before other engines knows no engine parameter, and takes a release that names none for one of Godot's.
+    expect(server.calls.map(call => call.engine)).toEqual(server.calls.map(() => null))
   })
 
   it('releases with the reason when the Web check could not run', async () => {
@@ -659,8 +692,8 @@ describe('releaseGame', () => {
     expect(server.games.size).toBe(2)
     expect(server.calls.filter(call => call.method === 'GET' && call.token === 'token-a').map(call => call.path)).toEqual(['/api/v1/games/game-1'])
     expect(server.calls.filter(call => call.method === 'GET' && call.token === 'token-b').map(call => call.path)).toEqual(['/api/v1/games/game-2'])
-    expect(await projectView(dir, ORIGIN, asA.folders, 'account-a')).toEqual({ godot: true, game: game(1, 2) })
-    expect(await projectView(dir, ORIGIN, asA.folders, 'account-b')).toEqual({ godot: true, game: game(2, 2) })
+    expect(await projectRelease(dir, ORIGIN, asA.folders, 'account-a')).toEqual({ game: game(1, 2) })
+    expect(await projectRelease(dir, ORIGIN, asA.folders, 'account-b')).toEqual({ game: game(2, 2) })
     // Versions before per-account links read the site's latest release.
     expect((await link(dir)).games[ORIGIN]?.id).toBe('game-2')
   })
@@ -685,7 +718,7 @@ describe('releaseGame', () => {
     await writeFile(join(dir, STATE_DIR, LINK_FILE), JSON.stringify({
       format: 1, games: { [ORIGIN]: { id: 'game-1', slug: 'defenders-of-the-wall-1', title: 'Defenders of the Wall', url: gameUrl(1), version: 1 } },
     }))
-    expect(await projectView(dir, ORIGIN, deps.folders, 'account-1')).toEqual({ godot: true, game: game(1, 1) })
+    expect(await projectRelease(dir, ORIGIN, deps.folders, 'account-1')).toEqual({ game: game(1, 1) })
     expect(await releaseGame({ projectDir: dir }, deps, signal)).toMatchObject({ version: 2, gameUrl: gameUrl(1) })
     expect(server.games.size).toBe(1)
     expect((await link(dir)).accounts?.[ORIGIN]).toEqual([expect.objectContaining({ account: 'account-1', id: 'game-1', version: 2 })])
@@ -707,7 +740,7 @@ describe('releaseGame', () => {
     await expect(releaseGame({ projectDir: dir }, deps, signal)).rejects.toThrow(refusal)
     await expect(releaseGame({ projectDir: dir, newGame: true }, deps, signal)).rejects.toThrow(refusal)
     await expect(releaseGame({ projectDir: dir, visibility: 'public' }, deps, signal)).rejects.toThrow(refusal)
-    await expect(projectView(dir, ORIGIN, deps.folders, 'account-1')).rejects.toThrow(DamagedLinkFile)
+    await expect(projectRelease(dir, ORIGIN, deps.folders, 'account-1')).rejects.toThrow(DamagedLinkFile)
     await expect(linkedGame(dir, ORIGIN, 'account-1')).rejects.toThrow(DamagedLinkFile)
     await writeFile(file, '{"format":2,"games":{}}')
     await expect(releaseGame({ projectDir: dir }, deps, signal)).rejects.toThrow('can\'t be read: its JSON is not a link file this version of WASD Engine reads.')
@@ -736,19 +769,19 @@ describe('releaseGame', () => {
 
     await expect(releaseGame({ projectDir: copy }, deps, signal)).rejects.toThrow(new ReleaseError(copyQuestion(original, { title: 'Defenders of the Wall', url: gameUrl(1) })))
     expect(deps.exports).toEqual([join(dir, STATE_DIR, 'desktop', 'windows'), join(dir, STATE_DIR, 'desktop', 'macos')])
-    expect(await projectView(copy, ORIGIN, deps.folders, 'account-1')).toEqual({ godot: true, game: game(1, 1), sharedWith: original })
-    expect(await projectView(dir, ORIGIN, deps.folders, 'account-1')).toEqual({ godot: true, game: game(1, 1) })
+    expect(await projectRelease(copy, ORIGIN, deps.folders, 'account-1')).toEqual({ game: game(1, 1), sharedWith: original })
+    expect(await projectRelease(dir, ORIGIN, deps.folders, 'account-1')).toEqual({ game: game(1, 1) })
 
     expect(await releaseGame({ projectDir: copy, newGame: false }, deps, signal)).toMatchObject({ version: 2, gameUrl: gameUrl(1) })
     // Having released the game, the copy is one of its folders and asks no more.
     expect(await releaseGame({ projectDir: copy }, deps, signal)).toMatchObject({ version: 3, gameUrl: gameUrl(1) })
-    expect(await projectView(copy, ORIGIN, deps.folders, 'account-1')).toEqual({ godot: true, game: game(1, 3) })
+    expect(await projectRelease(copy, ORIGIN, deps.folders, 'account-1')).toEqual({ game: game(1, 3) })
 
     const second = join(parent, 'second copy')
     await cp(dir, second, { recursive: true })
     expect(await releaseGame({ projectDir: second, newGame: true }, deps, signal)).toMatchObject({ version: 1, gameUrl: gameUrl(2) })
     expect(await releaseGame({ projectDir: second }, deps, signal)).toMatchObject({ version: 2, gameUrl: gameUrl(2) })
-    expect(await projectView(second, ORIGIN, deps.folders, 'account-1')).toEqual({ godot: true, game: game(2, 2) })
+    expect(await projectRelease(second, ORIGIN, deps.folders, 'account-1')).toEqual({ game: game(2, 2) })
     expect(await releaseGame({ projectDir: dir }, deps, signal)).toMatchObject({ version: 4, gameUrl: gameUrl(1) })
     expect(server.games.size).toBe(2)
   })
@@ -796,7 +829,7 @@ describe('releaseGame', () => {
     await expect(releaseGame({ projectDir: dir, visibility: 'public' }, deps, signal)).rejects.toThrow('WASD Engine could not store the release: A release may be at most 512 MB zipped.')
     expect(await linkedGame(dir, ORIGIN, 'account-1')).toEqual({ ...game, account: 'account-1', version: 0, visibility: 'public' })
     // A game without a released version is not one the Export / Share button names.
-    expect(await projectView(dir, ORIGIN, deps.folders, 'account-1')).toEqual({ godot: true })
+    expect(await projectRelease(dir, ORIGIN, deps.folders, 'account-1')).toEqual({})
 
     upload = 'cut off'
     await expect(releaseGame({ projectDir: dir }, deps, cut.signal)).rejects.toThrow()
@@ -946,6 +979,88 @@ describe('releaseGame', () => {
   })
 })
 
+describe('releaseGame of an Unreal Engine game', () => {
+  const unavailable = (platform: string) => new HarnessError(`This computer lacks what packages games for ${platform}.`, 'GAME_EXPORT_UNAVAILABLE')
+
+  /** What {@link dependencies} gives, for a project of Unreal Engine's whose builds for the `lacks` platforms this computer cannot make. */
+  function unreal(fetchSite: typeof fetch, lacks: readonly (GodotDesktopPlatform | 'web')[] = []) {
+    const base = dependencies(fetchSite)
+    const deps: ReleaseDependencies = {
+      ...base,
+      project: projectDir => Promise.resolve({ engine: 'unreal', dir: projectDir, name: 'Walker' }),
+      exportDesktop: async (projectDir, platform, outputDir, exportSignal) => {
+        if (lacks.includes(platform)) throw unavailable(platform === 'windows' ? 'Windows' : 'macOS')
+        return await base.exportDesktop(projectDir, platform, outputDir, exportSignal)
+      },
+      exportWeb: async (projectDir, outputDir, exportSignal) => {
+        if (lacks.includes('web')) throw unavailable('browsers')
+        return await base.exportWeb(projectDir, outputDir, exportSignal)
+      },
+      checkWeb: () => Promise.reject(new Error('the check must not run')),
+    }
+    return { deps, exports: base.exports }
+  }
+
+  it('releases all three builds under the project\'s name, tells the site the engine, and says that nobody has opened the Web build yet', async () => {
+    const dir = await scratch()
+    const server = site()
+    const released = await releaseGame({ projectDir: dir, web: true, visibility: 'public' }, unreal(server.fetch).deps, signal)
+    expect(released).toMatchObject({ engine: 'unreal', title: 'Walker', version: 1, web: true, webCheckError: UNWATCHED_WEB_BUILD })
+    expect(released.downloads.map(download => download.platform)).toEqual(['windows', 'macos'])
+    expect(server.calls.filter(call => call.path.endsWith('/releases')).map(call => [call.engine, call.platform])).toEqual([['unreal', null]])
+    // Asked not to check, the release has nothing to say of a check.
+    expect(await releaseGame({ projectDir: dir, web: true, check: false }, unreal(server.fetch).deps, signal)).not.toHaveProperty('webCheckError')
+  })
+
+  it('leaves out a desktop build that this computer cannot make, releases the other one as the version, and says why', async () => {
+    const server = site()
+    const released = await releaseGame({ projectDir: await scratch(), visibility: 'public' }, unreal(server.fetch, ['windows', 'web']).deps, signal)
+    expect(released).toMatchObject({ version: 1, web: false, downloads: [{ platform: 'macos' }] })
+    expect(released.warnings[0]).toBe('There is no Windows build. This computer lacks what packages games for Windows.')
+    expect(server.calls.filter(call => call.path.includes('/releases')).map(call => [call.method, call.engine, call.platform])).toEqual([['POST', 'unreal', 'macos']])
+  })
+
+  it('releases nothing when this computer can make no desktop build, with the reason of each', async () => {
+    const server = site()
+    const refused = releaseGame({ projectDir: await scratch(), visibility: 'public' }, unreal(server.fetch, ['windows', 'macos']).deps, signal)
+    await expect(refused).rejects.toMatchObject({
+      code: 'GAME_EXPORT_UNAVAILABLE',
+      message: 'There is no Windows build. This computer lacks what packages games for Windows.\nThere is no macOS build. This computer lacks what packages games for macOS.',
+    })
+    expect(server.calls).toEqual([])
+  })
+
+  it('releases nothing when it is to include a Web build that this computer cannot make, and says how to go on without', async () => {
+    const server = site()
+    const { deps, exports } = unreal(server.fetch, ['web'])
+    const dir = await scratch()
+    const refused = releaseGame({ projectDir: dir, web: true, visibility: 'public' }, deps, signal)
+    await expect(refused).rejects.toBeInstanceOf(ReleaseError)
+    await expect(refused).rejects.toThrow('Nothing was released, since this computer cannot build the game for browsers. This computer lacks what packages games for browsers. Tell the user, and if they agree, release the game with web set to false, as downloads for computers alone.')
+    // It stops before the desktop builds, which take minutes.
+    expect(exports).toEqual([])
+    expect(server.calls).toEqual([])
+    expect(await releaseGame({ projectDir: dir, web: false, visibility: 'public' }, deps, signal)).toMatchObject({ version: 1, web: false })
+  })
+
+  it('releases nothing when a build fails that this computer can make, as when a download of its parts breaks off', async () => {
+    const server = site()
+    const { deps } = unreal(server.fetch)
+    const failing = (failed: 'web' | GodotDesktopPlatform): ReleaseDependencies => ({
+      ...deps,
+      exportDesktop: (projectDir, platform, ...rest) => platform === failed
+        ? Promise.reject(new Error(`The download for ${platform} broke off.`))
+        : deps.exportDesktop(projectDir, platform, ...rest),
+      ...failed === 'web' ? { exportWeb: () => Promise.reject(new Error('The download for web broke off.')) } : {},
+    })
+    for (const failed of ['web', 'windows', 'macos'] as const) {
+      await expect(releaseGame({ projectDir: await scratch(), web: true, visibility: 'public' }, failing(failed), signal))
+        .rejects.toThrow(new Error(`The download for ${failed} broke off.`))
+    }
+    expect(server.calls).toEqual([])
+  })
+})
+
 describe('releaseGame credits', () => {
   it('uploads what the game was made with after the build, and lists it by name', async () => {
     const dir = await project()
@@ -955,8 +1070,16 @@ describe('releaseGame credits', () => {
       tools: ['godot' as const, 'blender' as const],
       addons: [{ id: 'mpfb', title: 'MPFB (MakeHuman)', host: 'blender' as const }],
     }
-    const deps = { ...dependencies(fake.fetch), credits: () => Promise.resolve(credits) }
+    const credited: GameProject[] = []
+    const deps: ReleaseDependencies = {
+      ...dependencies(fake.fetch),
+      credits: (made) => {
+        credited.push(made)
+        return Promise.resolve(credits)
+      },
+    }
     const released = await releaseGame({ projectDir: dir, visibility: 'public' }, deps, new AbortController().signal)
+    expect(credited).toEqual([{ engine: 'godot', dir, name: 'Defenders of the Wall' }])
     expect(released.credits).toEqual(['WASD Engine\'s built-in AI', 'Claude Opus 5.5', 'Godot', 'Blender with MPFB (MakeHuman)'])
     expect([...fake.games.values()][0]?.credits).toEqual(credits)
     const paths = fake.calls.map(call => `${call.method} ${call.path}`)
@@ -993,17 +1116,9 @@ describe('accountKey', () => {
   })
 })
 
-describe('projectName', () => {
-  it('reads application/config/name only from the application section', () => {
-    expect(projectName('[application]\nconfig/name="Neon \\"Drift\\""\n')).toBe('Neon "Drift"')
-    expect(projectName('[other]\nconfig/name="Wrong"\n[application]\nrun/main_scene="x"\n')).toBeUndefined()
-  })
-})
-
-describe('projectView', () => {
-  it('reports a folder without project.godot', async () => {
-    const dir = await scratch()
-    expect(await projectView(dir, ORIGIN, releaseFolders())).toEqual({ godot: false })
+describe('projectRelease', () => {
+  it('reports nothing for a folder that released no game', async () => {
+    expect(await projectRelease(await scratch(), ORIGIN, releaseFolders())).toEqual({})
   })
 
   it('shows the latest release\'s game when the account is unknown', async () => {
@@ -1012,8 +1127,8 @@ describe('projectView', () => {
     const asA = dependencies(server.fetch, { origin: ORIGIN, token: 'token-a', account: 'account-a' })
     await releaseGame({ projectDir: dir, visibility: 'public' }, asA, signal)
     await releaseGame({ projectDir: dir, visibility: 'public' }, dependencies(server.fetch, { origin: ORIGIN, token: 'token-b', account: 'account-b' }, asA.folders), signal)
-    expect(await projectView(dir, ORIGIN, asA.folders)).toEqual({ godot: true, game: game(2, 1) })
-    expect(await projectView(dir, ORIGIN, asA.folders, 'account-c')).toEqual({ godot: true })
+    expect(await projectRelease(dir, ORIGIN, asA.folders)).toEqual({ game: game(2, 1) })
+    expect(await projectRelease(dir, ORIGIN, asA.folders, 'account-c')).toEqual({})
   })
 
   it('shows the game\'s page on the site that the link file records it for, never an address elsewhere', async () => {
@@ -1022,8 +1137,8 @@ describe('projectView', () => {
     await rememberGame(dir, ORIGIN, {
       id: 'game-1', slug: 'defenders of the wall', title: 'Defenders of the Wall', url: 'https://site.test.example/games/x', version: 1, account: 'account-1',
     })
-    expect(await projectView(dir, ORIGIN, releaseFolders(), 'account-1')).toEqual({
-      godot: true, game: { title: 'Defenders of the Wall', url: `${ORIGIN}/games/defenders%20of%20the%20wall`, version: 1, visibility: 'public' },
+    expect(await projectRelease(dir, ORIGIN, releaseFolders(), 'account-1')).toEqual({
+      game: { title: 'Defenders of the Wall', url: `${ORIGIN}/games/defenders%20of%20the%20wall`, version: 1, visibility: 'public' },
     })
   })
 })

@@ -128,6 +128,32 @@ describe('the engine of a project', () => {
   })
 })
 
+describe('a project whichever engine made it', () => {
+  it('comes with its engine, folder, and name, and is Godot\'s in a folder that holds both', async () => {
+    const { engines, unreal } = setup()
+    engines.register(unreal)
+    const world = await writeEngineProject(join(dir.root, 'world'))
+    const both = await writeEngineProject(await writeProject(join(dir.root, 'both')))
+    expect(await engines.project(dir.root, 'world', signal)).toEqual({ engine: 'unreal', dir: world, name: 'Fake world' })
+    expect(await engines.project(world, undefined, signal)).toEqual({ engine: 'unreal', dir: world, name: 'Fake world' })
+    expect(await engines.project(both, undefined, signal)).toMatchObject({ engine: 'godot', dir: both })
+  })
+
+  it('names what each engine\'s project holds when there is none, but only of engines the user builds with', async () => {
+    const { engines, unreal } = setup()
+    const empty = await folder('empty')
+    await expect(engines.project(empty, '.', signal)).rejects.toThrow(`No project.godot in ${empty}; pass the folder`)
+    engines.register(unreal)
+    await expect(engines.project(empty, '.', signal)).rejects.toMatchObject({
+      name: 'GodotProjectError',
+      directory: empty,
+      message: `No game project in ${empty}: it holds neither project.godot nor a .engineproject file. Pass the folder of the game's project, or create the project first.`,
+    })
+    unreal.wanted = false
+    await expect(engines.project(empty, '.', signal)).rejects.toThrow(`No project.godot in ${empty}; pass the folder`)
+  })
+})
+
 describe('the readiness a Session\'s stream reports', () => {
   it('is that of the engine whose game the Session runs or ran, whatever its folder holds', async () => {
     const { engines, unreal } = setup()

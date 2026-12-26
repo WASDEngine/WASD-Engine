@@ -13,7 +13,7 @@
  */
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { LayoutController } from '@deepseek-ai/dsh-client-ui-layout/client'
-import { createClientTest, webApp } from '@deepseek-ai/dsh-client-test-runtime/src/assembly/index.ts'
+import { createClientTest, webApp, type ClientTestFixtures } from '@deepseek-ai/dsh-client-test-runtime/src/assembly/index.ts'
 import { afterEach, expect, vi } from 'vitest'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { ActionCardId } from '@deepseek-ai/dsh-action-cards/types'
@@ -52,6 +52,12 @@ function isLaunchFace(face: unknown): face is LaunchTabInjected {
 // Whether a model seat callout's injected face is the first build tip's.
 function isTipFace(face: unknown): face is FirstBuildTipInjected {
   return typeof face === 'object' && face !== null && 'watchFolder' in face
+}
+
+/** Have the window know a Session as one of a workspace with this folder, and the folder it works in as no other. */
+function worksIn(c: Awaited<ReturnType<ClientTestFixtures['start']>>, sessionId: SessionId, path: string): void {
+  const known = c.ctx.workspaces.list.getSnapshot()
+  vi.spyOn(c.ctx.workspaces.list, 'getSnapshot').mockReturnValue({ ...known, items: [{ sessionIds: [sessionId], path } as never] })
 }
 
 afterEach(() => {
@@ -205,13 +211,21 @@ it('registers the share card\'s body, whose Share on Explore asks the Session\'s
     cardId: brandString<ActionCardId>('answer-1'), turn: 1, action: SHARE_CARD_ACTION, title: 'Share Neon Drift', brief: 'Get a link anyone can play.', details: {},
   }
   // Bound as the card frame binds a body's locale.
-  render(<>{registered.render({
+  const show = () => render(<>{registered.render({
     proposal, decision: undefined, sessionId, summary: proposal.title, fallback: null, Folded: () => null, act: actCard,
   }, c.ctx.locale.bind(registered.locale))}</>)
+  show()
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: en['share.explore'] })) })
   // The prompt the Export / Share dialog sends for a share on Explore of the project's game, without notes, with the Web build.
   expect(send).toHaveBeenCalledWith(en['share.prompt'].replace('{arguments}', JSON.stringify({ visibility: 'public', web: true })))
   expect(actCard).toHaveBeenCalledWith('share', { visibility: 'public' })
+  cleanup()
+  // It leaves the Web build out of the share of a game that the Host's computer cannot build for browsers.
+  worksIn(c, sessionId, '/games/towers')
+  mock.unary('wasdPlugins/project', { ok: true, value: { engine: 'unreal', platforms: ['windows', 'macos'] } })
+  show()
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: en['share.private'] })) })
+  expect(send).toHaveBeenLastCalledWith(en['share.prompt'].replace('{arguments}', JSON.stringify({ visibility: 'private', web: false })))
   await c.unload(SELF)
   expect(body()).toBeUndefined()
 }, 60_000)
@@ -265,6 +279,22 @@ it('registers the Launch page tab with its guide card, opens it for a Session\'s
   expect(asked()).toEqual([`${en['share.prompt'].replace('{arguments}', '{"web":true}')}\n\n${en['share.promptKeepVisibility']}`])
   await expect(face.publish(brandString<SessionId>('session-2'), 'private', 'new')).resolves.toBeUndefined()
   expect(asked()).toEqual([en['share.promptNewGame'].replace('{arguments}', '{"visibility":"private","web":true,"new_game":true}')])
+  // A release has the Web build unless the Host knows that its computer cannot build the project's game for browsers.
+  const views: readonly (readonly [unknown, boolean])[] = [
+    [{ ok: true, value: { engine: 'unreal', platforms: ['windows', 'macos'] } }, false],
+    [{ ok: true, value: { engine: 'unreal', platforms: ['windows', 'macos', 'web'] } }, true],
+    [{ ok: true, value: { platforms: [] } }, true],
+    [{ ok: false, error: { code: 'connection-lost', message: 'The Host is not reachable.' } }, true],
+  ]
+  for (const [index, [view, web]] of views.entries()) {
+    const works = brandString<SessionId>(`works-${index}`)
+    worksIn(c, works, '/games/towers')
+    const project = vi.fn((..._args: readonly unknown[]) => view)
+    mock.unary('wasdPlugins/project', project)
+    await expect(face.publish(works, 'public', 'linked')).resolves.toBeUndefined()
+    expect(asked()).toEqual([en['share.prompt'].replace('{arguments}', JSON.stringify({ visibility: 'public', web }))])
+    expect(project).toHaveBeenCalledExactlyOnceWith({ projectDir: '/games/towers' })
+  }
   // The Host hears which game the page showed, and changes no other.
   const change = vi.fn((..._args: readonly unknown[]) => ({ ok: true, value: { ok: false, reason: 'other-game' } }))
   mock.unary('wasdPlugins/setVisibility', change)

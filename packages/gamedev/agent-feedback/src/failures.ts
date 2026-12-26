@@ -68,6 +68,8 @@ export const FAILURE_CODES = [
   'UNREAL_BUILD',
   'UNREAL_EDITOR',
   'UNREAL_NOT_RUNNING',
+  // The exports of either engine: a platform that the computer cannot build the game for.
+  'GAME_EXPORT_UNAVAILABLE',
   // Image generation, by what the WASD Engine site answered.
   'IMAGE_REFUSED',
   'IMAGE_ACCOUNT',
@@ -153,6 +155,7 @@ export const FAILURE_CODES = [
   'AUDIO_UNREADABLE',
   'AUDIO_TOO_LARGE',
   // Online multiplayer.
+  'WASD_MULTIPLAYER_ENGINE',
   'WASD_MULTIPLAYER_OUTSIDE_PROJECT',
   'WASD_MULTIPLAYER_LINK_REFUSED',
   'WASD_MULTIPLAYER_EDITOR_PLUGINS_UNREADABLE',

@@ -109,7 +109,10 @@ describe.skipIf(releaseRoot === '')('WASD Engine\'s own build of Unreal Engine',
     expect([...phases]).toEqual(['downloading', 'extracting'])
     expect(await installer.find(source)).toMatchObject({ state: 'installed', engine: { version: '5.9.0', own: { release: config.ownBuildVersion } } })
     expect(release.requests.length).toBeGreaterThan(1)
-    expect(release.requests.every(name => name.includes(`-${own.key}.`) || name.includes(`-${own.key}-plugin-${source}.`))).toBe(true)
+    const parts = [`-${own.key}.`, `-${own.key}-plugin-${source}.`, `-${own.key}-windows-games-`, `-${own.key}-web-games-`]
+    expect(release.requests.filter(name => !parts.some(part => name.includes(part)))).toEqual([])
+    // The add-ons that the manifest lists came with the build.
+    expect(await installer.missingTargets(signal)).toEqual([])
     await expect(access(join(config.dataRoot, 'agreement.json'))).rejects.toMatchObject({ code: 'ENOENT' })
     await expect(access(join(root, 'unreal', 'agreement.json'))).rejects.toMatchObject({ code: 'ENOENT' })
   }, 2 * START_MS)

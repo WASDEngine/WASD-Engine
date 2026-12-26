@@ -59,27 +59,31 @@ function setUp() {
   const binding = vi.fn<LaunchRequestServices['sessions']['binding']>(id => id === SESSION ? { session: { beginSubmission, prompt } } as never : undefined)
   const requests = createLaunchRequests({ sessions: { binding, list }, readState })
   const isOpen = () => requests.open.getSnapshot().has(SESSION)
+  /** Ask with a prompt that is ready; its message is on the way once {@link answered} returns. */
+  const send = (id: SessionId) => requests.ask(id, () => Promise.resolve(TEXT))
   /** Ask, and have the Host take the message. */
   const ask = async () => {
-    const asked = requests.ask(SESSION, TEXT)
+    const asked = send(SESSION)
+    await answered()
     prompts.at(-1)!.accept()
     prompts.at(-1)!.answer({ ok: true, value: { accepted: true } })
     expect(await asked).toBeUndefined()
   }
-  return { ...requests, ask, send: requests.ask, isOpen, shows, gone, host, readState, prompt, prompts }
+  return { ...requests, ask, send, request: requests.ask, isOpen, shows, gone, host, readState, prompt, prompts }
 }
 
-/** Let the reads that are under way answer. */
+/** Let the prompts and the reads that are under way answer. */
 const answered = () => new Promise<void>((resolve) => { setTimeout(resolve, 0) })
 
 describe('createLaunchRequests', () => {
   it('sends no second request from the press until the agent is done with the first', async () => {
     const { send, isOpen, shows, host, prompt, prompts } = setUp()
-    const first = send(SESSION, TEXT)
+    const first = send(SESSION)
     expect(isOpen()).toBe(true)
-    expect(await send(SESSION, TEXT)).toBeUndefined()
+    expect(await send(SESSION)).toBeUndefined()
     // The agent takes the message before the window hears that the Host has it.
     host(true)
+    await answered()
     prompts[0]?.accept()
     prompts[0]?.answer({ ok: true, value: { accepted: true } })
     expect(await first).toBeUndefined()
@@ -91,8 +95,27 @@ describe('createLaunchRequests', () => {
     host(false)
     shows(false, [])
     await vi.waitFor(() => { expect(isOpen()).toBe(false) })
-    void send(SESSION, TEXT)
+    void send(SESSION)
+    await answered()
     expect(prompt).toHaveBeenCalledTimes(2)
+  })
+
+  it('is open while its prompt comes together, and sends nothing for a Session that went meanwhile', async () => {
+    const { request, isOpen, gone, prompt } = setUp()
+    const text = Promise.withResolvers<string>()
+    const asked = request(SESSION, () => text.promise)
+    expect(isOpen()).toBe(true)
+    gone()
+    expect(isOpen()).toBe(false)
+    text.resolve(TEXT)
+    expect(await asked).toBe('The Session is not open.')
+    expect(prompt).not.toHaveBeenCalled()
+  })
+
+  it('ends a request whose prompt did not come together', async () => {
+    const { request, isOpen } = setUp()
+    await expect(request(SESSION, () => Promise.reject(new Error('No prompt.')))).rejects.toThrow('No prompt.')
+    expect(isOpen()).toBe(false)
   })
 
   it('ends a request that the agent is done with before the window heard of it', async () => {
@@ -123,7 +146,8 @@ describe('createLaunchRequests', () => {
 
   it('ends a request with the release that the Session\'s agent made for it, not with one that an earlier turn made', async () => {
     const { ask, isOpen, shows, host, released, readState, prompts, send } = setUp()
-    const sent = send(SESSION, TEXT)
+    const sent = send(SESSION)
+    await answered()
     released(SESSION)
     expect(readState).not.toHaveBeenCalled()
     prompts[0]?.accept()
@@ -148,18 +172,20 @@ describe('createLaunchRequests', () => {
 
   it('ends a request that was not sent, and says why', async () => {
     const { send, isOpen, prompts, prompt, open } = setUp()
-    const asked = send(SESSION, TEXT)
+    const asked = send(SESSION)
+    await answered()
     prompts[0]?.answer({ ok: false, error: { message: 'The Host is not reachable.' } as never })
     expect(await asked).toBe('The Host is not reachable.')
     expect(isOpen()).toBe(false)
-    expect(await send(brandString<SessionId>('session-2'), TEXT)).toBe('The Session is not open.')
+    expect(await send(brandString<SessionId>('session-2'))).toBe('The Session is not open.')
     expect(open.getSnapshot().size).toBe(0)
     expect(prompt).toHaveBeenCalledOnce()
   })
 
   it('keeps a request whose message the Host has although the answer was lost', async () => {
     const { send, isOpen, shows, host, prompts } = setUp()
-    const asked = send(SESSION, TEXT)
+    const asked = send(SESSION)
+    await answered()
     shows(false, ['request-1'])
     prompts[0]?.accept()
     prompts[0]?.answer({ ok: false, error: { message: 'The connection broke off.' } as never })

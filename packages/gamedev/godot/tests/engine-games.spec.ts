@@ -7,8 +7,10 @@ import { join } from 'node:path'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
+import { unzipSync } from 'fflate'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { GameEngineLaunch } from '../src/engines.ts'
+import { EXPORT_UNAVAILABLE } from '../src/errors.ts'
 import type { GodotRun, GodotRunSpec } from '../src/run.ts'
 import type { GodotFollowItem } from '../src/types.ts'
 import { fakeAgent } from './agents.ts'
@@ -327,6 +329,72 @@ posix('the Game tab and another engine', () => {
     c.engine.failure = new EngineError('Unreal Engine 5.9 is not installed.', 'ENGINE_MISSING')
     await expect(c.godot.startGame(c.owner.agent, 'unreal', { project: 'world' }, signal)).rejects.toBe(c.engine.failure)
     expect(c.godot.session(c.owner.agent).run).toBeUndefined()
+  })
+})
+
+posix('what other plugins do with another engine\'s project', () => {
+  it('finds it, exports it with its engine\'s plugin, and says for which platforms the computer cannot', async () => {
+    const c = await composed()
+    const work = join(c.dir.root, 'work')
+    expect(await c.godot.gameProject(work, 'world', signal)).toEqual({ engine: 'unreal', dir: c.world, name: 'Fake world' })
+    expect(await c.godot.gameProject(work, undefined, signal)).toMatchObject({ engine: 'godot', dir: c.project })
+    const outputDir = join(c.world, 'out')
+    expect(await c.godot.exportWeb({ projectDir: c.world, outputDir }, signal)).toMatchObject({ projectDir: c.world, outputDir, fileName: 'Fake world' })
+    expect(await c.godot.exportDesktop({ projectDir: c.world, platform: 'windows', outputDir }, signal))
+      .toMatchObject({ projectDir: c.world, outputDir, entry: 'Fake world windows.zip' })
+    c.engine.exporter.reasons.set('macos', 'only a Mac makes Mac builds.')
+    expect(await c.godot.exportUnavailable(c.world, 'macos', signal)).toBe(`${c.world}: only a Mac makes Mac builds.`)
+    expect(await c.godot.exportUnavailable(c.world, 'windows', signal)).toBeUndefined()
+    expect(await c.godot.exportUnavailable(c.project, 'macos', signal)).toBeUndefined()
+    await expect(c.godot.exportMobile({ projectDir: c.world, platform: 'android', outputDir }, signal)).rejects.toMatchObject({
+      code: EXPORT_UNAVAILABLE, message: 'WASD Engine builds only Godot games for phones and tablets. It exports this game for Windows, macOS, and browsers.',
+    })
+  })
+
+  it('hands its engine the project\'s own folder, and no output folder that holds the project', async () => {
+    const c = await composed()
+    // A caller may name the project by another path, such as the one of its file.
+    const named = join(c.world, 'Fake.engineproject')
+    const outputDir = join(c.dir.root, 'out')
+    expect(await c.godot.gameProject(c.world, 'Fake.engineproject', signal)).toMatchObject({ engine: 'unreal', dir: c.world })
+    expect(await c.godot.exportWeb({ projectDir: named, outputDir }, signal)).toMatchObject({ projectDir: c.world })
+    expect(await c.godot.exportDesktop({ projectDir: named, platform: 'macos', outputDir }, signal)).toMatchObject({ projectDir: c.world })
+    c.engine.exporter.reasons.set('macos', 'only a Mac makes Mac builds.')
+    expect(await c.godot.exportUnavailable(named, 'macos', signal)).toBe(`${c.world}: only a Mac makes Mac builds.`)
+    for (const folder of [c.world, c.dir.root]) {
+      const refusal = { name: 'GodotExportError', message: expect.stringContaining('pass a folder of its own') as string }
+      await expect(c.godot.exportWeb({ projectDir: c.world, outputDir: folder }, signal)).rejects.toMatchObject(refusal)
+      await expect(c.godot.exportDesktop({ projectDir: named, platform: 'macos', outputDir: folder }, signal)).rejects.toMatchObject(refusal)
+    }
+  })
+
+  it('packs its files into a ZIP file', async () => {
+    const c = await composed()
+    const destination = join(c.dir.root, 'world.zip')
+    const bytes = await c.godot.writeZip({ folder: c.world, files: ['Fake.engineproject'], prefix: 'World/', destination }, signal)
+    const archive = await readFile(destination)
+    expect(archive).toHaveLength(bytes)
+    expect(Object.keys(unzipSync(new Uint8Array(archive)))).toEqual(['World/Fake.engineproject'])
+  })
+
+  it('records its game, which it starts as the engine\'s own tool does, and takes mouse input in window pixels', async () => {
+    const c = await composed()
+    const { agent } = c.owner
+    const request = { project: 'world', seconds: 0.5, frameMs: 100, maxWidth: 320, stillWidth: 640, stillAt: 0.2, startSeconds: 0, stopStarted: true }
+    // A Godot game of the Session is another game.
+    await callTool(c, 'godot_run')
+    const recording = await c.godot.record(agent, request, signal)
+    expect(recording).toMatchObject({ started: true, still: { width: 640, height: 360 } })
+    expect(recording.frames.length).toBeGreaterThanOrEqual(3)
+    expect(c.engine.opened).toEqual([{ project: c.world, muted: true }])
+    expect(c.godot.session(agent).run?.view()).toMatchObject({ runtime: 'unreal', phase: 'exited' })
+    const run = await c.godot.startGame(agent, 'unreal', { project: 'world' }, signal)
+    const click = { kind: 'mouse_button', button: 'left', pressed: true, x: 10, y: 10 }
+    await expect(c.godot.record(agent, { ...request, events: [click] }, signal))
+      .rejects.toThrow('this game has no screenshot yet; pass coordinate_space "window".')
+    expect(await c.godot.record(agent, { ...request, events: [click], coordinateSpace: 'window' }, signal)).toMatchObject({ started: false })
+    expect(run.view().phase).toBe('running')
+    expect((await fakeRequests(c.world)).filter(sent => sent.type === 'input').map(sent => sent.events)).toEqual([[click]])
   })
 })
 

@@ -6,10 +6,9 @@
  */
 import { mkdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { GodotMobilePlatform, GodotWebExport } from '@deepseek-ai/dsh-godot'
-import { STATE_DIR } from './release.ts'
+import type { GameZipRequest, GodotMobilePlatform, GodotWebExport } from '@deepseek-ai/dsh-godot'
+import { STATE_DIR } from './state.ts'
 import type { WasdWebZip } from './types.ts'
-import { writeZip } from './zip.ts'
 
 /** The mobile builds' folder inside {@link STATE_DIR}, which holds one folder per platform. */
 export const MOBILE_BUILD_DIR = 'mobile'
@@ -24,19 +23,29 @@ export const MOBILE_PLATFORMS: readonly GodotMobilePlatform[] = ['android', 'ios
 export const MOBILE_PLATFORM_NAMES: Readonly<Record<GodotMobilePlatform, string>> = { android: 'Android', ios: 'iOS' }
 
 /**
+ * Pack files of a build into one new ZIP file, as the Godot plugin's `writeZip` does.
+ * @param request - the files, and the ZIP file's path.
+ * @param signal - cancellation.
+ * @returns the ZIP file's size in bytes.
+ */
+export type WriteZip = (request: GameZipRequest, signal: AbortSignal) => Promise<number>
+
+/**
  * Pack a Web build into one ZIP file named after the game, with `index.html` at its root, as game sites take an HTML5
  * game: `.wasdengine/web-zip/<game>.zip`, which replaces the folder's earlier archive.
  * @param exported - the Web export.
+ * @param writeZip - writes the archive.
  * @param signal - cancellation; a cancelled archive is deleted.
  * @returns the archive.
  */
-export async function zipWebBuild(exported: GodotWebExport, signal: AbortSignal): Promise<WasdWebZip> {
+export async function zipWebBuild(exported: GodotWebExport, writeZip: WriteZip, signal: AbortSignal): Promise<WasdWebZip> {
   const folder = join(exported.projectDir, STATE_DIR, WEB_ZIP_DIR)
   await rm(folder, { recursive: true, force: true })
   await mkdir(folder, { recursive: true })
   const file = join(folder, `${exported.fileName}.zip`)
   try {
-    return { file, bytes: await writeZip(exported.outputDir, exported.files.map(entry => entry.path), file, signal) }
+    const bytes = await writeZip({ folder: exported.outputDir, files: exported.files.map(entry => entry.path), destination: file }, signal)
+    return { file, bytes }
   } catch (error) {
     await rm(file, { force: true })
     throw error

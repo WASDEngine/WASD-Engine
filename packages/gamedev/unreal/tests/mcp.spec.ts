@@ -222,8 +222,8 @@ describe('how ready the tools are', () => {
 
   it('says of a new project what the guide says that Unreal games cannot do, which leaves people and Blender\'s add-ons', async () => {
     const { provider: given } = await provider()
-    const limits = 'Unreal games cannot yet be shared or released on WASD Engine, use its Godot add-ons or multiplayer servers, or be recorded'
-    expect(given.engine?.newProject).toMatch(new RegExp(` ${limits}\\.$`, 'u'))
+    const limits = 'Unreal games cannot use WASD Engine\'s Godot add-ons or multiplayer servers, or be exported for phones.'
+    expect(given.engine?.newProject.endsWith(` and write no project.godot. ${limits}`)).toBe(true)
     expect(given.instructions).toContain(limits)
   })
 

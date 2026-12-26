@@ -117,7 +117,8 @@
     "@deepseek-ai/dsh-scope": "workspace:*",
     "@deepseek-ai/dsh-godot-protocol": "workspace:*",
     "@deepseek-ai/dsh-game-engines": "workspace:*",
-    "@deepseek-ai/dsh-session-query": "workspace:*"
+    "@deepseek-ai/dsh-session-query": "workspace:*",
+    "fflate": "^0.8.2"
   },
   "files": [
     "icon.svg",

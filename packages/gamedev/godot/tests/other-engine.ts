@@ -3,10 +3,13 @@
  * the fake game of `fixtures/fake-godot.mjs`, started with the engine's own command line.
  */
 import { access, mkdir, writeFile } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
-import type { GameEngineGame, GameEngineLaunch, GameEngineProvider } from '../src/engines.ts'
+import { basename, dirname, join, resolve } from 'node:path'
+import type { GameEngineExporter, GameEngineGame, GameEngineLaunch, GameEngineProvider, GameProject } from '../src/engines.ts'
 import type { EngineOutputLine } from '../src/output.ts'
-import type { GodotRunRequest, GodotRuntimeView } from '../src/types.ts'
+import type {
+  GameExportPlatform, GodotDesktopExport, GodotDesktopExportRequest, GodotRunRequest, GodotRuntimeView, GodotWebExport,
+  GodotWebExportRequest,
+} from '../src/types.ts'
 import { configureFake, type FakeGodotConfig } from './helpers.ts'
 
 const PROJECT_FILE = 'Fake.engineproject'
@@ -52,9 +55,30 @@ export function engineLaunch(runner: string, project: string, overrides: Partial
   }
 }
 
+/** The other engine's exporter, which names an export after its request and writes nothing. */
+class FakeExporter implements GameEngineExporter {
+  /** Why the computer cannot export for a platform, for those that a spec sets. */
+  readonly reasons = new Map<GameExportPlatform, string>()
+
+  async unavailable(projectDir: string, platform: GameExportPlatform): Promise<string | undefined> {
+    const reason = this.reasons.get(platform)
+    return reason === undefined ? undefined : `${projectDir}: ${reason}`
+  }
+
+  async exportWeb({ projectDir, outputDir }: GodotWebExportRequest): Promise<GodotWebExport> {
+    return { projectDir, outputDir, entry: 'index.html', files: [{ path: 'index.html', bytes: 5 }], totalBytes: 5, fileName: 'Fake world', warnings: [] }
+  }
+
+  async exportDesktop({ projectDir, platform, outputDir }: GodotDesktopExportRequest): Promise<GodotDesktopExport> {
+    return { projectDir, platform, outputDir, entry: `Fake world ${platform}.zip`, bytes: 9, warnings: [] }
+  }
+}
+
 /** The plugin of the other engine, whose readiness and answers a spec sets. */
 export class FakeEngine implements GameEngineProvider {
   readonly kind = 'unreal'
+  readonly projectFile = 'a .engineproject file'
+  readonly exporter = new FakeExporter()
   /** Whether the user builds games with the engine. */
   wanted = true
   /** The view that `view`, `latest`, and `install` answer. */
@@ -80,8 +104,10 @@ export class FakeEngine implements GameEngineProvider {
     return this.wanted
   }
 
-  async holdsProject(directory: string): Promise<boolean> {
-    return await access(join(directory, PROJECT_FILE)).then(() => true, () => false)
+  async project(path: string): Promise<Omit<GameProject, 'engine'> | undefined> {
+    const dir = basename(path) === PROJECT_FILE ? dirname(path) : path
+    const found = await access(join(dir, PROJECT_FILE)).then(() => true, () => false)
+    return found ? { dir, name: 'Fake world' } : undefined
   }
 
   async open(_agent: unknown, request: GodotRunRequest): Promise<GameEngineGame> {

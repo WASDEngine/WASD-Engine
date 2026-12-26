@@ -1,0 +1,48 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "1.0",
+	"FriendlyName": "WASD Engine Windows target",
+	"Description": "Lets the editor on a Mac cook games for Windows with shaders for DirectX 12. WASD Engine loads it with -PLUGIN= while it packages such a game, so no project and no packaged game contains it.",
+	"Category": "Other",
+	"CreatedBy": "WASDEngine",
+	"CanContainContent": false,
+	"Modules": [
+		{
+			"Name": "WasdWindowsTargetPlatformSettings",
+			"Type": "UncookedOnly",
+			"LoadingPhase": "None",
+			"PlatformAllowList": ["Mac"]
+		},
+		{
+			"Name": "WasdWindowsTargetPlatformControls",
+			"Type": "UncookedOnly",
+			"LoadingPhase": "None",
+			"PlatformAllowList": ["Mac"]
+		},
+		{
+			"Name": "WasdWindowsTargetPlatform",
+			"Type": "UncookedOnly",
+			"LoadingPhase": "None",
+			"PlatformAllowList": ["Mac"]
+		},
+		{
+			"Name": "WasdShaderFormatD3D",
+			"Type": "UncookedOnly",
+			"LoadingPhase": "None",
+			"PlatformAllowList": ["Mac"]
+		},
+		{
+			"Name": "WasdShaderWorkers",
+			"Type": "UncookedOnly",
+			"LoadingPhase": "PostConfigInit",
+			"PlatformAllowList": ["Mac"]
+		},
+		{
+			"Name": "WasdWindowsShaders",
+			"Type": "UncookedOnly",
+			"LoadingPhase": "PostConfigInit",
+			"PlatformAllowList": ["Mac"]
+		}
+	]
+}

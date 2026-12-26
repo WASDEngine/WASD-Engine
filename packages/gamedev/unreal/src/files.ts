@@ -2,8 +2,9 @@
  * Small file system helpers of this plugin.
  * @module @deepseek-ai/dsh-unreal/src/files
  */
-import { readdir, readFile, rm, stat } from 'node:fs/promises'
-import type { Dirent } from 'node:fs'
+import { constants, type Dirent } from 'node:fs'
+import { cp, mkdir, readdir, readFile, rm, stat } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { nodeRuntimeUnpackHost, renameHeldFolder } from '@deepseek-ai/dsh-app-mcp'
 
@@ -36,6 +37,25 @@ export async function listFolder(folder: string): Promise<Dirent[]> {
     if (isNodeErrno(error, 'ENOENT', 'ENOTDIR', 'EACCES', 'EPERM')) return []
     throw error
   }
+}
+
+/**
+ * List everything below a folder, for an archive of it: each file, and each link as a link, at any depth.
+ * @param root - absolute folder.
+ * @returns their `/`-separated paths below it, in an order that is the same on every computer.
+ * @throws when a folder in it cannot be read.
+ */
+export async function folderFiles(root: string): Promise<string[]> {
+  const files: string[] = []
+  // Node's own recursive listing goes on into linked folders.
+  const walk = async (folder: string, before: string): Promise<void> => {
+    for (const entry of await readdir(folder, { withFileTypes: true })) {
+      if (entry.isDirectory()) await walk(join(folder, entry.name), `${before}${entry.name}/`)
+      else files.push(`${before}${entry.name}`)
+    }
+  }
+  await walk(root, '')
+  return files.sort()
 }
 
 /**
@@ -81,6 +101,32 @@ export async function removeUnneeded(path: string): Promise<void> {
       // Windows refuses to delete a file that a program has open; what stays takes space and breaks nothing.
       void error
     }
+  }
+}
+
+/**
+ * Move a folder to a place that may hold an earlier one, which stays until the new one lies whole beside it. A place on
+ * another disk gets a copy.
+ * @param from - absolute folder, which nothing needs where it is.
+ * @param place - its new absolute path.
+ * @param signal - cancellation, which leaves the earlier folder in its place.
+ */
+export async function replaceFolder(from: string, place: string, signal: AbortSignal): Promise<void> {
+  const beside = `${place}.new`
+  await mkdir(dirname(place), { recursive: true })
+  await rm(beside, { recursive: true, force: true })
+  try {
+    try {
+      await moveFolder(from, beside)
+    } catch (error) {
+      if (!isNodeErrno(error, 'EXDEV')) throw error
+      await cp(from, beside, { recursive: true, verbatimSymlinks: true, mode: constants.COPYFILE_FICLONE })
+    }
+    signal.throwIfAborted()
+    await rm(place, { recursive: true, force: true })
+    await moveFolder(beside, place)
+  } finally {
+    await removeUnneeded(beside)
   }
 }
 

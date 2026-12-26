@@ -111,7 +111,7 @@ def build(args: argparse.Namespace) -> None:
         release = out / "release"
         runtime.command_package(argparse.Namespace(
             stage=str(stage), plugin=str(plugin), source=digits, out=str(release), repository=args.repository,
-            part_bytes=1 << 30, parts_from=args.parts_from,
+            release=args.release, part_bytes=1 << 30, parts_from=args.parts_from,
         ))
     if args.install is not None:
         runtime.command_install(argparse.Namespace(manifest=str(release / runtime.manifest_name(digits)), target=TARGET,
@@ -125,6 +125,7 @@ def parser() -> argparse.ArgumentParser:
     cli.add_argument("--engine", type=Path, default=Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Epic Games/UE_5.9")
     cli.add_argument("--version", default="5.9.0-wasd.2")
     cli.add_argument("--repository", default="WASDEngine/WASD-Engine")
+    cli.add_argument("--release", help="the tag of the release that gets the archives packed now, unreal-<version> unless passed; a published release takes no more files")
     cli.add_argument("--crt", default="", help="x64 Microsoft.VC14*.CRT folder, defaults to the VS developer prompt's VCToolsRedistDir")
     cli.add_argument("--parts-from", help="manifest of reusable engine archives in <out>/release")
     cli.add_argument("--install", type=Path, help="also install into <root>/win32-x64")

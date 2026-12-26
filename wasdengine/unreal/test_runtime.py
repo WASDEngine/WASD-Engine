@@ -76,12 +76,12 @@ def write_in_turn(jobs: List[Tuple[str, str, int, List[Tuple[str, int, int]]]]) 
     return [runtime.write_part(*job) for job in jobs]
 
 
-def package(stage: str, plugin: str, out: str, source: str = SOURCE, parts_from: Any = None) -> Dict[str, Any]:
+def package(stage: str, plugin: str, out: str, source: str = SOURCE, parts_from: Any = None, release: Any = None) -> Dict[str, Any]:
     """Run the package command and read the manifest that it writes."""
     with contextlib.redirect_stderr(io.StringIO()), mock.patch.object(runtime, "write_parts", write_in_turn):
         runtime.command_package(runtime.build_parser().parse_args([
             "package", "--stage", stage, "--plugin", plugin, "--source", source, "--out", out, "--repository", REPOSITORY, "--part-bytes", "40",
-            *([] if parts_from is None else ["--parts-from", parts_from]),
+            *([] if parts_from is None else ["--parts-from", parts_from]), *([] if release is None else ["--release", release]),
         ]))
     with open(os.path.join(out, f"manifest-{source}.json"), encoding="utf-8") as stream:
         manifest: Dict[str, Any] = json.load(stream)
@@ -278,7 +278,8 @@ class ArchivesTest(unittest.TestCase):
             runtime.command_install(args)
         # The target held the new build while a sibling's deletion ran, which could stop halfway without leaving any part
         # of the earlier build under the target's name.
-        self.assertEqual([(os.path.dirname(path), earlier) for path, earlier in deleted], [(root, False)])
+        # Windows installs through an extended path.
+        self.assertEqual([(os.path.dirname(path).replace("\\\\?\\", ""), earlier) for path, earlier in deleted], [(root, False)])
         self.assertEqual(os.listdir(root), ["darwin-arm64"])
         self.assertTrue(os.path.isfile(os.path.join(target, "runtime.json")))
 
@@ -298,6 +299,24 @@ class ArchivesTest(unittest.TestCase):
         write(os.path.join(self.stage, "runtime.json"), json.dumps({**RUNTIME, "build": "61469032"}).encode())
         with self.assertRaisesRegex(runtime.RuntimeToolError, "lists no archives of runtime"):
             package(self.stage, self.plugin, self.out, OTHER_SOURCE, os.path.join(self.out, f"manifest-{SOURCE}.json"))
+
+    def test_a_plugin_update_of_a_published_build_goes_into_a_release_of_its_own(self) -> None:
+        first = package(self.stage, self.plugin, self.out)["artifacts"]["darwin-arm64"]
+        earlier, tag = os.path.join(self.out, f"manifest-{SOURCE}.json"), f"unreal-{VERSION}-plugin.2"
+        second = package(self.stage, self.plugin, self.out, OTHER_SOURCE, earlier, tag)["artifacts"]["darwin-arm64"]
+        self.assertEqual(second["parts"], first["parts"])
+        releases = f"https://github.com/{REPOSITORY}/releases"
+        self.assertEqual(second["plugin"]["url"], f"{releases}/download/{tag}/unreal-{VERSION}-darwin-arm64-plugin-{OTHER_SOURCE}.tar.xz")
+        with open(os.path.join(self.out, "RELEASE-NOTES.md"), encoding="utf-8") as stream:
+            notes = stream.read()
+        self.assertIn(f"The build is in the release [unreal-{VERSION}]({releases}/tag/unreal-{VERSION}), and this release adds to it. "
+                      "It holds WASD Engine's plugin, compiled for the build.", notes)
+        self.assertNotIn("It holds the parts of Epic's Unreal Engine", notes)
+        self.assertIn("a fork of Unreal Engine that WASD Engine maintains independently of Epic Games", notes)
+        self.assertIn(runtime.EPIC_LICENSE_URL, notes)
+        for wrong in ("a/b", "../b", "a b", ".b"):
+            with self.subTest(wrong=wrong), self.assertRaisesRegex(runtime.RuntimeToolError, "invalid --release"):
+                package(self.stage, self.plugin, self.out, OTHER_SOURCE, earlier, wrong)
 
     def test_refuses_to_reuse_parts_from_a_different_or_absent_creator_inventory(self) -> None:
         manifest = package(self.stage, self.plugin, self.out)

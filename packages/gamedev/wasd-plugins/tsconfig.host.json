@@ -41,6 +41,9 @@
       "path": "../../util/values"
     },
     {
+      "path": "../game-engines/tsconfig.host.json"
+    },
+    {
       "path": "../game-mcp"
     },
     {

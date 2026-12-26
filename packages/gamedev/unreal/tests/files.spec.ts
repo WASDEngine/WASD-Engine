@@ -1,9 +1,14 @@
 import { execFileSync } from 'node:child_process'
-import { chmod, mkdir, readdir, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, readdir, readFile, readlink, rename, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { describe, expect, it, onTestFinished } from 'vitest'
-import { exists, isNodeErrno, listFolder, moveFolder, parseJson, readUnrealText, removeUnneeded, unrealTextBytes, type UnrealText } from '../src/files.ts'
-import { scratch, writeFiles } from './scratch.ts'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
+import {
+  exists, folderFiles, isNodeErrno, listFolder, moveFolder, parseJson, readUnrealText, removeUnneeded, replaceFolder, unrealTextBytes,
+  type UnrealText,
+} from '../src/files.ts'
+import { going, scratch, writeFiles } from './scratch.ts'
+
+vi.mock('node:fs/promises', { spy: true })
 
 /** A path that no file system accepts, whose failure is none of the expected ones. */
 const TOO_LONG = `/${'x'.repeat(5000)}`
@@ -25,6 +30,14 @@ describe('file helpers', () => {
     await writeFiles(folder, { '._Race.uproject': 'Mac OS X', '._Content': 'Mac OS X', '.gitignore': '', 'Race.uproject': '{}', 'Content/._Level.umap': 'Mac OS X' })
     expect((await listFolder(folder)).map(entry => entry.name)).toEqual(['.gitignore', 'Content', 'Race.uproject'])
     expect(await listFolder(join(folder, 'Content'))).toEqual([])
+  })
+
+  it('lists everything below a folder for an archive, a linked folder as the link alone', async () => {
+    const folder = await scratch()
+    await writeFiles(folder, { 'game/b/2.pak': '', 'game/b/._2.pak': '', 'game/b.txt': '', 'game/A.txt': '', 'other/x.txt': '' })
+    await symlink(join(folder, 'other'), join(folder, 'game', 'linked'), 'junction')
+    expect(await folderFiles(join(folder, 'game'))).toEqual(['A.txt', 'b.txt', 'b/._2.pak', 'b/2.pak', 'linked'])
+    await expect(folderFiles(join(folder, 'absent'))).rejects.toMatchObject({ code: 'ENOENT' })
   })
 
   it('tells files from folders', async () => {
@@ -51,6 +64,39 @@ describe('file helpers', () => {
     expect(await readdir(folder)).toEqual(['to'])
     expect(await readdir(join(folder, 'to', 'a'))).toEqual(['b.txt'])
     await expect(moveFolder(join(folder, 'from'), join(folder, 'other'))).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
+  it('puts a folder in the place of an earlier one, or where there is none yet', async () => {
+    const folder = await scratch()
+    const place = join(folder, 'exports', 'web')
+    await writeFiles(folder, { 'first/index.html': 'first', 'second/index.html': 'second', 'exports/web.new/left.txt': 'by a crash' })
+    await replaceFolder(join(folder, 'first'), place, going)
+    expect(await readFile(join(place, 'index.html'), 'utf8')).toBe('first')
+    await writeFiles(place, { 'older.html': '' })
+    await replaceFolder(join(folder, 'second'), place, going)
+    expect(await readdir(place)).toEqual(['index.html'])
+    expect(await readFile(join(place, 'index.html'), 'utf8')).toBe('second')
+    expect((await readdir(folder)).concat(await readdir(join(folder, 'exports')))).toEqual(['exports', 'web'])
+  })
+
+  it.skipIf(process.platform === 'win32')('copies a folder to a place on another disk, with its links as they are', async () => {
+    const folder = await scratch()
+    await writeFiles(folder, { 'game/data/1.pak': 'data' })
+    await symlink('data', join(folder, 'game', 'current'))
+    vi.mocked(rename).mockRejectedValueOnce(Object.assign(new Error('EXDEV: cross-device link not permitted'), { code: 'EXDEV' }))
+    await replaceFolder(join(folder, 'game'), join(folder, 'place'), going)
+    expect((await readdir(join(folder, 'place'))).sort()).toEqual(['current', 'data'])
+    expect(await readlink(join(folder, 'place', 'current'))).toBe('data')
+    expect(await readFile(join(folder, 'place', 'data', '1.pak'), 'utf8')).toBe('data')
+  })
+
+  it('leaves an earlier folder as it is, and nothing beside it, when the new one cannot take its place', async () => {
+    const folder = await scratch()
+    await writeFiles(folder, { 'new/index.html': 'new', 'place/index.html': 'earlier' })
+    await expect(replaceFolder(join(folder, 'absent'), join(folder, 'place'), going)).rejects.toMatchObject({ code: 'ENOENT' })
+    await expect(replaceFolder(join(folder, 'new'), join(folder, 'place'), AbortSignal.abort(new Error('never mind')))).rejects.toThrow('never mind')
+    expect(await readdir(folder)).toEqual(['place'])
+    expect(await readFile(join(folder, 'place', 'index.html'), 'utf8')).toBe('earlier')
   })
 
   it('deletes what nothing needs, and leaves what it may not delete', async () => {

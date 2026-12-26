@@ -157,7 +157,7 @@ export function unrealMcpProvider(host: UnrealHost, status: () => Promise<Unreal
       when: 'the user asks for Unreal Engine or the game needs its realistic 3D graphics',
       setup: 'call unreal_project',
       newProject: 'fill it with unreal_project, whose templates bring a level, a character, and input that work at once, and write no project.godot. '
-        + `${GODOT_ONLY}.`,
+        + GODOT_ONLY,
       runTool: 'unreal_run',
       playTool: 'unreal_play',
     },

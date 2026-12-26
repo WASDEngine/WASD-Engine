@@ -74,6 +74,14 @@ DOTNET_PARTS = ("dotnet", "LICENSE.txt", "ThirdPartyNotices.txt", "host", "share
 SCRIPT_RECORDS = "Engine/Intermediate/ScriptModules"
 SCRIPTS = ("AutomationScripts", "AutomationUtils", "Turnkey")
 AUTOMATION = "Engine/Binaries/DotNET/AutomationTool"
+# The scripts that package games for a system: the names of their records, and their folders. The Windows assembly uses
+# Microsoft, SteamDeck, and BuildGraph, whereas the Mac assembly needs Apple.
+PACKAGING: Dict[str, Tuple[Tuple[str, ...], Tuple[str, ...]]] = {
+    "Win64": (("Microsoft", "Win", "SteamDeck", "BuildGraph"), ("Platforms/Windows", "Platforms/Microsoft", "Platforms/SteamDeck", "BuildGraph")),
+    "Mac": (("Mac", "Apple"), ("Platforms/Mac", "Platforms/Apple")),
+}
+# What no script needs on each computer: descriptions for programmers, and the libraries of other computers.
+SCRIPTS_UNUSED = {"Win64": ("*.xml", "*/runtimes/[!w]*"), "Mac": ("*.xml", "*/runtimes/[!o]*", "*/runtimes/osx-x64/*")}
 WIN_UNUSED = tuple(pattern for pattern in UNUSED_FILES if pattern != "*.exe") + (
     "*.pdb", "*.exp", "*.lib", "*.obj", "*.dylib", "*/runtimes/win-arm*/*", "*/runtimes/win-x86/*",
     "*/Binaries/Mac/*", "*/Binaries/Linux/*", "*/Binaries/Win32/*", "*/Binaries/WinArm64/*",
@@ -313,6 +321,20 @@ def dotnet_folder(root: str, platform: str = "Mac") -> str:
     return f"{DOTNET}/{versions[0]}/{arch}"
 
 
+def packaging_scripts(root: str, system: str, computer: str) -> Set[str]:
+    """List the scripts with which Unreal's automation tool packages games for one system.
+
+    @param root: the engine's root.
+    @param system: what the games run on, Mac or Win64.
+    @param computer: what packages them, whose libraries the scripts take.
+    @returns: the files' paths relative to the root, with the records by which the tool finds the scripts.
+    """
+    names, folders = PACKAGING[system]
+    files = {path for folder in folders for path in files_below(root, f"{AUTOMATION}/AutomationScripts/{folder}")
+             if not matches(path, SCRIPTS_UNUSED[computer])}
+    return files.union(*(files_below(root, f"{SCRIPT_RECORDS}/{name}.Automation.json") for name in names))
+
+
 def select_files(root: str, plugins: Dict[str, Plugin], chosen: List[Plugin], platform: str = "Mac") -> List[str]:
     """Choose the runtime's files, other than the game program's.
 
@@ -325,12 +347,7 @@ def select_files(root: str, plugins: Dict[str, Plugin], chosen: List[Plugin], pl
     for folder, unused in FOLDERS:
         files.update(path for path in files_below(root, folder) if not matches(path, unused))
     windows = platform == "Win64"
-    # UAT locates each platform extension via its script record. The Windows assembly uses Microsoft, SteamDeck
-    # and BuildGraph, whereas the Mac assembly needs Apple. Each script's runtime libraries must match the host.
     if windows:
-        extensions = ("Microsoft", "Win", "SteamDeck", "BuildGraph")
-        scripts = ("Platforms/Windows", "Platforms/Microsoft", "Platforms/SteamDeck", "BuildGraph")
-        excluded = ("*.xml", "*/runtimes/[!w]*")
         for name in WIN_REQUIRED:
             if not os.path.isfile(os.path.join(root, name)):
                 raise RuntimeToolError(f"Windows runtime requires {name}")
@@ -338,20 +355,18 @@ def select_files(root: str, plugins: Dict[str, Plugin], chosen: List[Plugin], pl
         game_input = f"{WIN_REDIST}/GameInputRedist.msi"
         if os.path.isfile(os.path.join(root, game_input)):
             files.add(game_input)
-    else:
-        extensions = ("Mac", "Apple")
-        scripts = ("Platforms/Mac", "Platforms/Apple")
-        excluded = ("*.xml", "*/runtimes/[!o]*", "*/runtimes/osx-x64/*")
-    files.update(path for path in files_below(root, AUTOMATION) if not matches(path, (*excluded, f"{AUTOMATION}/AutomationScripts/*")))
-    for script in ("Scripts", "Turnkey", *scripts):
-        files.update(path for path in files_below(root, f"{AUTOMATION}/AutomationScripts/{script}") if not matches(path, excluded))
+    unused_scripts = SCRIPTS_UNUSED[platform]
+    files.update(path for path in files_below(root, AUTOMATION) if not matches(path, (*unused_scripts, f"{AUTOMATION}/AutomationScripts/*")))
+    for script in ("Scripts", "Turnkey"):
+        files.update(path for path in files_below(root, f"{AUTOMATION}/AutomationScripts/{script}") if not matches(path, unused_scripts))
+    files.update(packaging_scripts(root, platform, platform))
     dotnet = dotnet_folder(root, platform)
     for part in DOTNET_PARTS:
         if windows and part == "dotnet":
             part = "dotnet.exe"
         files.update(files_below(root, f"{dotnet}/{part}"))
     records = files_below(root, SCRIPT_RECORDS)
-    files.update(path for path in records if not path.endswith(".Automation.json") or os.path.basename(path).split(".")[0] in (*SCRIPTS, *extensions))
+    files.update(path for path in records if not path.endswith(".Automation.json") or os.path.basename(path).split(".")[0] in SCRIPTS)
     for top in ("Engine/Source", *(plugin.folder for plugin in chosen)):
         files.update(path for path in files_below(root, top) if matches(path, RULES))
     for plugin in chosen:

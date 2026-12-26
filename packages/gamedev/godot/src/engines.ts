@@ -1,8 +1,8 @@
 /**
  * Other engines whose games run in the Game tab beside Godot's, such as Unreal Engine. An engine's plugin registers on
- * `ctx.godot` how it finds its projects, starts its game, and how ready it is. Its game runs as a `GodotRun` whose
- * process speaks the harness protocol (`protocol.ts`), so the Game tab shows, plays, pauses, and stops it as it does a
- * Godot game, and the run limits count it.
+ * `ctx.godot` how it finds its projects, starts its game, exports it, and how ready it is. Its game runs as a `GodotRun`
+ * whose process speaks the harness protocol (`protocol.ts`), so the Game tab shows, plays, pauses, and stops it as it
+ * does a Godot game, and the run limits count it.
  * @module @deepseek-ai/dsh-godot/src/engines
  */
 import { resolve } from 'node:path'
@@ -11,7 +11,10 @@ import type { GameEngineId } from '@deepseek-ai/dsh-game-engines'
 import { untilAborted } from './abort.ts'
 import type { EngineOutputLine } from './output.ts'
 import { GodotProjectError, resolveGodotProject, type GodotProject } from './project.ts'
-import type { GodotRunRequest, GodotRuntimeKind, GodotRuntimeView } from './types.ts'
+import type {
+  GameExportPlatform, GodotDesktopExport, GodotDesktopExportRequest, GodotRunRequest, GodotRuntimeKind, GodotRuntimeView,
+  GodotWebExport, GodotWebExportRequest,
+} from './types.ts'
 
 /** The runtime kinds of the engines beside Godot. */
 export type OtherEngineKind = Exclude<GodotRuntimeKind, 'libgodot'>
@@ -103,19 +106,70 @@ export interface EngineReadiness {
   watch(listener: () => void): () => void
 }
 
+/** A game project, whichever engine made it. */
+export interface GameProject {
+  /** The engine. */
+  readonly engine: GameEngineId
+  /** The absolute project folder. */
+  readonly dir: string
+  /** The project's name, when it has one. */
+  readonly name?: string
+}
+
+/**
+ * How another engine exports its games. The project folder of each request is the one that {@link GameEngineProvider.project}
+ * found, and its output folder one that an export may empty, which holds neither the project nor the user's other files.
+ */
+export interface GameEngineExporter {
+  /**
+   * Tell why this computer cannot export a project for a platform, without a wait for an engine that is not ready.
+   * @param projectDir - absolute project folder.
+   * @param platform - the platform.
+   * @param signal - cancellation.
+   * @returns whole sentences that say why and what would change it, or undefined when it can export the project, or when
+   *   only the export can tell.
+   */
+  unavailable(projectDir: string, platform: GameExportPlatform, signal: AbortSignal): Promise<string | undefined>
+  /**
+   * Export a project for browsers.
+   * @param request - project folder and output folder.
+   * @param signal - cancellation; it ends the export.
+   * @returns the exported files.
+   * @throws {HarnessError} with the code {@link EXPORT_UNAVAILABLE}, before anything is built, when this computer cannot
+   *   export the project for browsers.
+   * @throws {Error} whose message says what failed.
+   */
+  exportWeb(request: GodotWebExportRequest, signal: AbortSignal): Promise<GodotWebExport>
+  /**
+   * Export a project for one desktop platform, as one ZIP file named after the game.
+   * @param request - project folder, platform, and output folder.
+   * @param signal - cancellation; it ends the export.
+   * @returns the ZIP file.
+   * @throws {HarnessError} with the code {@link EXPORT_UNAVAILABLE}, before anything is built, when this computer cannot
+   *   export the project for the platform.
+   * @throws {Error} whose message says what failed.
+   */
+  exportDesktop(request: GodotDesktopExportRequest, signal: AbortSignal): Promise<GodotDesktopExport>
+}
+
 /** An engine whose games run in the Game tab, as its plugin registers it. */
 export interface GameEngineProvider extends EngineReadiness {
   /** The engine; its views name it as their `kind` in every state. */
   readonly kind: OtherEngineKind
+  /** What marks a folder as its project, for messages, such as `a .uproject file`. */
+  readonly projectFile: string
+  /** How it exports its games. */
+  readonly exporter: GameEngineExporter
   /** @returns whether the user builds games with it, so that a folder without a project counts as this engine's. */
   offered(): boolean
   /**
    * Look for this engine's project.
-   * @param directory - absolute folder.
+   * @param path - absolute folder, or the project's own file.
    * @param signal - cancellation.
-   * @returns whether the folder holds one.
+   * @returns the folder and the name of the project there, or of the nearest one below a folder, or undefined when there
+   *   is none.
    */
-  holdsProject(directory: string, signal: AbortSignal): Promise<boolean>
+  project(path: string, signal: AbortSignal): Promise<Omit<GameProject, 'engine'> | undefined>
   /**
    * Resolve the game that a request starts.
    * @param agent - the Session's live Agent.
@@ -210,24 +264,68 @@ export class GameEngines {
    * @returns the engine, or undefined when the project is Godot's or there is none.
    */
   async engineOf(workingDirectory: string, requested: string | undefined, signal: AbortSignal): Promise<GameEngineProvider | undefined> {
-    if (this.providers.size === 0) return undefined
-    const owner = await this.projectOwner(workingDirectory, requested, signal)
-    return owner === 'godot' ? undefined : owner
+    return (await this.otherProject(workingDirectory, requested, signal))?.provider
   }
 
-  /** Whose project a request names: Godot's, that of another engine, or, as undefined, no known engine's. */
-  private async projectOwner(
+  /**
+   * Find the project of another engine that a request names, as {@link engineOf} finds its engine.
+   * @param workingDirectory - absolute folder that the requested one is relative to.
+   * @param requested - project folder the request names.
+   * @param signal - cancellation.
+   * @returns the project's folder and its engine, or undefined when the project is Godot's or there is none.
+   */
+  async otherProject(
     workingDirectory: string, requested: string | undefined, signal: AbortSignal,
-  ): Promise<'godot' | GameEngineProvider | undefined> {
+  ): Promise<{ readonly dir: string; readonly provider: GameEngineProvider } | undefined> {
+    if (this.providers.size === 0) return undefined
+    const found = await this.look(workingDirectory, requested, signal)
+    if (found instanceof GodotProjectError || found.provider === undefined) return undefined
+    return { dir: found.project.dir, provider: found.provider }
+  }
+
+  /**
+   * Find the project that a request names, whichever engine made it. Godot's comes first in a folder that holds both.
+   * @param workingDirectory - absolute folder that the requested one is relative to.
+   * @param requested - project folder the request names; undefined finds the nearest one in the working directory.
+   * @param signal - cancellation.
+   * @returns the project.
+   * @throws {GodotProjectError} when there is none, with a message that names what each engine's project holds.
+   */
+  async project(workingDirectory: string, requested: string | undefined, signal: AbortSignal): Promise<GameProject> {
+    const found = await this.look(workingDirectory, requested, signal)
+    if (!(found instanceof GodotProjectError)) return found.project
+    const others = [...this.providers.values()].filter(provider => provider.offered()).map(provider => provider.projectFile)
+    if (others.length === 0) throw found
+    throw new GodotProjectError(
+      `No game project in ${found.directory}: it holds neither project.godot nor ${others.join(' nor ')}. Pass the folder of the game's project, or create the project first.`,
+      found.directory,
+    )
+  }
+
+  /** The project that a request names, with its engine's plugin unless it is Godot's; the error of Godot's search when there is none. */
+  private async look(
+    workingDirectory: string, requested: string | undefined, signal: AbortSignal,
+  ): Promise<{ readonly project: GameProject; readonly provider?: GameEngineProvider } | GodotProjectError> {
+    let missing: GodotProjectError
     try {
-      await resolveGodotProject(workingDirectory, requested, signal)
-      return 'godot'
+      const { dir, name } = await resolveGodotProject(workingDirectory, requested, signal)
+      return { project: { engine: 'godot', dir, ...name === undefined ? {} : { name } } }
     } catch (error) {
       if (!(error instanceof GodotProjectError)) throw error
+      missing = error
     }
-    const directory = requested === undefined ? workingDirectory : resolve(workingDirectory, requested)
-    for (const provider of this.providers.values()) if (await provider.holdsProject(directory, signal)) return provider
-    return undefined
+    const path = requested === undefined ? workingDirectory : resolve(workingDirectory, requested)
+    for (const provider of this.providers.values()) {
+      const project = await provider.project(path, signal)
+      if (project !== undefined) return { project: { engine: provider.kind, ...project }, provider }
+    }
+    return missing
+  }
+
+  /** Whose project a folder holds: Godot's, that of another engine, or, as undefined, no known engine's. */
+  private async projectOwner(folder: string, signal: AbortSignal): Promise<'godot' | GameEngineProvider | undefined> {
+    const found = await this.look(folder, undefined, signal)
+    return found instanceof GodotProjectError ? undefined : found.provider ?? 'godot'
   }
 
   /** Whether every engine that the user builds games with beside Godot is ready. */
@@ -268,7 +366,7 @@ export class GameEngines {
     }
     const look = async (signal: AbortSignal): Promise<void> => {
       const folder = this.providers.size === 0 ? undefined : await session.folder(signal)
-      const owner = folder === undefined ? undefined : await this.projectOwner(folder, undefined, signal)
+      const owner = folder === undefined ? undefined : await this.projectOwner(folder, signal)
       found = owner === 'godot' ? undefined : owner ?? await this.expected(folder)
       // The stream reads the latest view of the engine that it is told of.
       await current().view(signal)

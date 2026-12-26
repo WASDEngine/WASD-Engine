@@ -6,6 +6,9 @@
  */
 import type { GodotWebCheck } from '@deepseek-ai/dsh-godot'
 
+/** Why no Web check runs on the Web build of a game of another engine than Godot, as results write it after "it could not run". */
+export const UNWATCHED_WEB_BUILD = 'it watches only Godot games so far, so nobody has opened this build in a browser yet. Ask the user to play it in one and to say what they see.'
+
 /** A Web check report whose message levels are plain strings, as tool results carry it. */
 export type WebCheckView = Omit<GodotWebCheck, 'messages'> & {
   readonly messages: readonly { readonly level: string; readonly text: string; readonly count: number }[]
