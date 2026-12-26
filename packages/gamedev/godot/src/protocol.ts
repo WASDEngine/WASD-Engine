@@ -87,6 +87,10 @@ const Hello = z.object({
 })
 
 const Status = z.object({
+  preview: z.object({
+    adapter: z.string(), viewportWidth: z.number().int().nonnegative(), viewportHeight: z.number().int().nonnegative(),
+    scale3D: z.number().positive(), vsyncMode: z.number().int(), frameCap: z.number().int(), p95Ms: z.number().nonnegative().optional(),
+  }).optional(),
   type: z.literal('status'),
   frame: z.number().int(),
   fps: z.number(),

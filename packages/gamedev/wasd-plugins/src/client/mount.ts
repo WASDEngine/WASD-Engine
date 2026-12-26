@@ -28,6 +28,8 @@ import { IconShareOutlineRegular, writeClipboard } from '@deepseek-ai/dsh-client
 import type {} from '@deepseek-ai/dsh-api-remote-access/client'
 import type { RemoteResult } from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-api-session-controller/client'
+import { selectSessionDirectory } from '@deepseek-ai/dsh-api-session-controller/client/directories'
+import type {} from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-action-cards/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
@@ -47,8 +49,8 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
 import type {
-  WasdBrowserRequests, WasdDesktopPlatform, WasdLaunchPageChanges, WasdLibraryOutcome, WasdLibraryView, WasdLinkRequests,
-  WasdMobilePlatform,
+  WasdBrowserRequests, WasdDesktopPlatform, WasdExportPlatform, WasdLaunchPageChanges, WasdLibraryOutcome, WasdLibraryView,
+  WasdLinkRequests, WasdMobilePlatform,
 } from '../types.ts'
 import { followBrowserRequests } from './browser.ts'
 import { createDismissedProjects, dismissProject, FIRST_BUILD_EFFORT, watchHoldsNothing } from './first-build.ts'
@@ -57,13 +59,13 @@ import { desktopBridges, followGameLinks, followLibrary } from './library.ts'
 import { followLaunchPageChanges } from './launch-page.ts'
 import { createLaunchRequests } from './launch-requests.ts'
 import { LaunchPageTab, LaunchPageTabTitle } from './LaunchPageTab.tsx'
-import { LAUNCH_TAB_KIND, type LaunchTabInjected } from './launch-view.ts'
+import { LAUNCH_TAB_KIND, launchFolder, type LaunchTabInjected } from './launch-view.ts'
 import { followLinkRequests } from './links.ts'
 import { de, en, es, fr, ja, NS, pt, ru, zh, type WasdPluginsUiKey } from './locales.ts'
 import { newGameGuidanceDefinition } from './new-game-guidance.ts'
 import {
-  ExportShareButton, ProjectExportShareButton, type ExportPlatform, type ExportShareAction, type ExportShareInjected,
-  type ExportSharePlacement, type ProjectExportShareInjected, type ReleaseTarget, type ShareRequest,
+  ExportShareButton, ProjectExportShareButton, type ExportShareAction, type ExportShareInjected, type ExportSharePlacement,
+  type ProjectExportShareInjected, type ReleaseTarget, type ShareRequest,
 } from './ExportShareButton.tsx'
 import { MultiplayerButton, type MultiplayerButtonInjected, type MultiplayerRequest } from './MultiplayerButton.tsx'
 import { createPlayNavigator, gamePage, PLAY_PANEL, type GameLink, type PlayRequest } from './play.ts'
@@ -74,7 +76,7 @@ import { SHARE_CARD_ACTION, ShareCardBody } from './ShareCard.tsx'
 import { registerVideoPreview } from './video.ts'
 
 /** Services required before the Remote contribution mounts. */
-export const inject = ['remote', 'slots', 'locale', 'remoteAccess', 'sessions']
+export const inject = ['remote', 'slots', 'locale', 'remoteAccess', 'sessions', 'workspaces']
 
 /**
  * Order of the Export / Share button: right after the agent preset label (-10) in the header actions, and before the
@@ -114,7 +116,7 @@ const SHARE_PROMPTS = {
  * The `wasd_release_game` arguments a share asks for, as the prompt quotes them: the game project's folder in a prompt
  * for an agent outside WASD Engine, the visibility unless the release keeps the game's, whether the share adds the Web
  * build, named every time since the agent asks the user for a choice that a request leaves out, and the game choice of a
- * project that has a game. The release builds Windows and macOS every time.
+ * project that has a game. The release builds Windows and macOS every time where this computer can.
  * @param request - the share.
  * @param project - absolute game project folder, which another agent passes to WASD Engine's tools; absent for the
  * agent of the project's Session, whose tools know it.
@@ -135,14 +137,16 @@ export function shareArguments(request: ShareRequest, project?: string): string 
  * arguments as one JSON object, which starts with the game project's folder in a prompt for an agent outside WASD Engine.
  * @param platforms - the platforms, in the order the dialog lists them.
  * @param project - absolute game project folder, as {@link shareArguments} takes it.
+ * @param benchmark - measure frame times in separate local desktop builds.
  * @returns the lines.
  */
-export function exportCalls(platforms: readonly ExportPlatform[], project?: string): string {
+export function exportCalls(platforms: readonly WasdExportPlatform[], project?: string, benchmark = false): string {
   const desktop = platforms.filter((platform): platform is WasdDesktopPlatform => platform === 'windows' || platform === 'macos')
   const mobile = platforms.filter((platform): platform is WasdMobilePlatform => platform === 'android' || platform === 'ios')
   const folder = project === undefined ? {} : { project }
+  const local = benchmark ? { benchmark: true } : {}
   return [
-    ...desktop.length === 0 ? [] : [`- \`wasd_export_desktop\` ${JSON.stringify({ ...folder, platforms: desktop })}`],
+    ...desktop.length === 0 ? [] : [`- \`wasd_export_desktop\` ${JSON.stringify({ ...folder, platforms: desktop, ...local })}`],
     ...platforms.includes('web') ? [`- \`wasd_export_web\` ${JSON.stringify({ ...folder, zip: true })}`] : [],
     ...mobile.length === 0 ? [] : [`- \`wasd_export_mobile\` ${JSON.stringify({ ...folder, platforms: mobile })}`],
   ].join('\n')
@@ -160,7 +164,7 @@ type Translate = (key: WasdPluginsUiKey, values?: Record<string, string>) => str
  * @returns the prompt.
  */
 function actionPrompt(t: Translate, action: ExportShareAction, project?: string): string {
-  if (action.kind === 'export') return t('export.prompt', { calls: exportCalls(action.platforms, project) })
+  if (action.kind === 'export') return t('export.prompt', { calls: exportCalls(action.platforms, project, action.benchmark) })
   const { request } = action
   const [prompt, withNotes] = SHARE_PROMPTS[request.target]
   const values = { arguments: shareArguments(request, project) }
@@ -200,6 +204,17 @@ function registerUi(ctx: Context, start: PlayAtStart): void {
       return (error as Error).message
     }
   }
+  /**
+   * Whether a release of the game that a Session works on asks for the Web build, as every release does, unless the Host
+   * says that this computer cannot build that game for browsers: the release would then stop to ask the user.
+   */
+  const releasesWeb = async (sessionId: SessionId): Promise<boolean> => {
+    const workspace = ctx.workspaces.list.getSnapshot().items.find(item => item.sessionIds.includes(sessionId))
+    const folder = launchFolder(selectSessionDirectory(ctx.sessions.list.getSnapshot(), sessionId), workspace?.path)
+    if (folder === undefined) return true
+    const result = await remote.project(folder)
+    return !result.ok || result.value.engine === undefined || result.value.platforms.includes('web')
+  }
   ctx.remoteAccess.whenAccess('wasdPlugins/project', function* () {
     const readProject: ExportShareInjected['readProject'] = async (projectDir) => {
       const result = await remote.project(projectDir)
@@ -211,8 +226,8 @@ function registerUi(ctx: Context, start: PlayAtStart): void {
       startShare(sessionId: SessionId, request: ShareRequest) {
         return send(sessionId, actionPrompt(t, { kind: 'share', request }))
       },
-      startExport(sessionId: SessionId, platforms: readonly ExportPlatform[]) {
-        return send(sessionId, actionPrompt(t, { kind: 'export', platforms }))
+      startExport(sessionId: SessionId, platforms: readonly WasdExportPlatform[], benchmark = false) {
+        return send(sessionId, actionPrompt(t, { kind: 'export', platforms, benchmark }))
       },
     })
     yield ctx.slots.inject('conversation.session.header.actions', () => ctx.slots.register({
@@ -252,8 +267,8 @@ function registerUi(ctx: Context, start: PlayAtStart): void {
       locale: NS,
       Body: props => createElement(ShareCardBody, {
         ...props,
-        share: (sessionId, visibility) => send(sessionId, actionPrompt(t, {
-          kind: 'share', request: { visibility, notes: '', target: 'linked', web: true },
+        share: async (sessionId, visibility) => await send(sessionId, actionPrompt(t, {
+          kind: 'share', request: { visibility, notes: '', target: 'linked', web: await releasesWeb(sessionId) },
         })),
       }),
     }))
@@ -292,8 +307,9 @@ function registerUi(ctx: Context, start: PlayAtStart): void {
           // The site may have made a change whose answer this window never got.
           return result.ok ? result.value : { ok: false, reason: 'unknown', message: result.error.message }
         },
-        publish: (sessionId, visibility, target) => requests.ask(sessionId, actionPrompt(t, {
-          kind: 'share', request: { ...visibility === undefined ? {} : { visibility }, notes: '', target, web: true },
+        publish: (sessionId, visibility, target) => requests.ask(sessionId, async () => actionPrompt(t, {
+          kind: 'share',
+          request: { ...visibility === undefined ? {} : { visibility }, notes: '', target, web: await releasesWeb(sessionId) },
         })),
         openPage(sessionId, url) {
           // The Desktop app's Browser tab shows the page beside the Session; elsewhere it opens in a new tab.

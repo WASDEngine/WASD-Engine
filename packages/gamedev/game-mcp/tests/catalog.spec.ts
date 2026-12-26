@@ -495,6 +495,18 @@ describe('GameToolCatalog.run', () => {
     expect(text).toMatch(/\[output truncated: \d+ more characters\]$/u)
   })
 
+  it('adds structured results only to opted-in successes whose complete JSON fits the limit', async () => {
+    const catalog = new GameToolCatalog(() => [], () => {})
+    const run = (text: string, structuredContent: boolean, definition = echoDefinition()) => catalog.run({
+      provider: provider('alpha', []), tool: { name: 'alpha_echo', definition, structuredContent },
+    }, { text }, call())
+    const exact = 'x'.repeat(100_000 - JSON.stringify({ echoed: '' }).length)
+    expect((await run(exact, true)).structuredContent).toEqual({ echoed: exact })
+    expect((await run(exact + 'x', true)).structuredContent).toBeUndefined()
+    expect((await run('abc', false)).structuredContent).toBeUndefined()
+    expect((await run('', true, failing)).structuredContent).toBeUndefined()
+  })
+
   it('cuts a long text and a long parameter description before an emoji that the cut would split', async () => {
     const tool: GameMcpTool = {
       name: 'alpha_echo',

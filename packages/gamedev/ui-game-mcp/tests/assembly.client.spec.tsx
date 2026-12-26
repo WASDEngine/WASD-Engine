@@ -110,7 +110,7 @@ it('shows the projects view in place of the conversation while the user builds g
       .map(entry => ({ id: entry.options.id, order: entry.options.order ?? 0 }))
       .sort((a, b) => a.order - b.order)
   await vi.waitFor(() => {
-    expect(actions()).toEqual([{ id: 'wasd-export-share', order: 10 }, { id: 'devlog-create', order: 20 }])
+    expect(actions()).toEqual([{ id: 'wasd-export-share', order: 10 }, { id: 'game-addons', order: 15 }, { id: 'devlog-create', order: 20 }])
     expect(occupant('game-mcp.projects.cover')).toEqual(['ProjectCover'])
     expect(occupant('game-mcp.projects.play')).toEqual(['PlaytestAction'])
   })

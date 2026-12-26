@@ -238,6 +238,8 @@ describe('WASDEngine Desktop packaging identity', () => {
       const shipped = await sharp(committed).raw().toBuffer()
       let drift = 0
       let lit = 0
+      const caption = shipped.subarray((height / 2 + 25) * width * 4)
+      expect(caption.some((byte, index) => index % 4 === 3 && byte > 100), file).toBe(true)
       for (let index = 0; index < fresh.length; index += 1) drift += Math.abs(fresh[index]! - shipped[index]!)
       for (let index = 0; index < shipped.length; index += 4) {
         lit += (shipped[index]! + shipped[index + 1]! + shipped[index + 2]!) * shipped[index + 3]!

@@ -144,9 +144,9 @@ class LaunchApi {
 
 /** What {@link readLaunchPage} and {@link changeVisibility} read. */
 export interface LaunchPageRequest {
-  /** Absolute folder holding `project.godot`. */
+  /** Absolute project folder. */
   readonly projectDir: string
-  /** `application/config/name` of `project.godot`, when set. */
+  /** The project's name, when it has one. */
   readonly projectTitle?: string
   /** Origin of the site the app is signed in to, or would sign in to. */
   readonly origin: string

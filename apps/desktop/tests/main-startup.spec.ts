@@ -393,6 +393,7 @@ vi.mock('../src/policy-test-auth.ts', () => ({ DesktopPolicyTestAuth: class {
 } }))
 
 vi.mock('electron', () => ({
+  globalShortcut: { register: vi.fn(() => true), unregister: vi.fn() },
   app: harness.app,
   BrowserWindow: harness.FakeWindow,
   WebContentsView: harness.FakeView,

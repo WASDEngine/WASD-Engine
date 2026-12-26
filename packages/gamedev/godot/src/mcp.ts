@@ -47,6 +47,7 @@ export const MCP_INSTRUCTIONS = `Test the user's Godot project with the godot_* 
 4. Send a step's edits and the godot_play that tests them in one message when your client runs a message's calls in the order you wrote them, as Claude Code does; otherwise send the edits first. For the game's graphics review, save a shot with save and pass that file to graphics_review in the same message.
 5. Fix everything a result shows before you test again. "No new errors or warnings." at its end means the log is clean: do not call godot_logs to check.
 6. godot_eval, godot_input, godot_wait, and godot_screenshot do one action each. godot_view draws any camera or a model alone, godot_record saves a video while its code plays the game, and godot_check checks scripts the game has not loaded.
+7. Warm up the scene, then call godot_performance with seconds 10 and scripts false to benchmark preview FPS and p95 frame time. Repeat with scripts true for a separate profiling pass. Compare the same resolution and scene in an exported benchmark. Stop each session with godot_stop when done.
 Agents that work at the same time through one connection, such as the helper agents of one session, share a game unless each passes its own session name to every Godot call: one agent's restart would end the game another is testing. An agent given a part of the code tests it in a scene of its own, started with godot_run and its own session name, so that another agent's unfinished file or restart does not stop its test; the agent that owns the whole game runs the main scene.
 ${RENDERING_GUIDANCE}`
 
@@ -216,6 +217,7 @@ function mcpTool(definition: ToolDefinition, images: CapturedImages, projects: M
     },
     // Clients may run read-only tools without asking. godot_screenshot and godot_view create and replace files with path
     // and save, and godot_check may import the project first, which writes import data into it.
+    structuredContent: definition.name === 'godot_performance',
     readOnly: ['godot_logs', 'godot_scene_tree', 'godot_performance'].includes(definition.name),
     async prepare(args, call) {
       const { project, session, ...own } = args

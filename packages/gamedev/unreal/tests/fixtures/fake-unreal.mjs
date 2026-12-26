@@ -15,6 +15,7 @@
 //   `fake.log` tells that it connected. One that `ignoresTerm` goes on after SIGTERM until the folder holds `fake.end`. The
 //   `code` that says so `writes` files into its project and `logs` first, and goes on (`goesOn`) until the folder holds
 //   `fake.finished`.
+import { createHash } from 'node:crypto'
 import { once } from 'node:events'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import net from 'node:net'
@@ -30,7 +31,7 @@ const print = text => new Promise(resolve => process.stdout.write(text, resolve)
 const option = name => args.find(arg => arg.startsWith(`-${name}=`))?.slice(name.length + 2)
 const log = async (text) => { if (text !== undefined && args.includes('-stdout')) await print(text) }
 
-const ENV = /^(?:DOTNET_(?:ROOT|ROLL_FORWARD|gcServer)|UBT_EXTRA_ARGS|UE_AGENT_MODE(?:_PARENT)?|VSLANG|DEVELOPER_DIR|uebp_\w+)$/u
+const ENV = /^(?:DOTNET_(?:ROOT|ROLL_FORWARD|gcServer)|UBT_EXTRA_ARGS|UE_AGENT_MODE(?:_PARENT)?|VSLANG|WASM_EMSDK_ROOT|DEVELOPER_DIR|uebp_\w+)$/u
 record({ program, args, ...dotnet ? { env: Object.fromEntries(Object.entries(process.env).filter(([name]) => ENV.test(name))) } : {} })
 
 /** Print, wait, and end as a section of the config says; `make` writes the files of a program that succeeded. */
@@ -223,13 +224,25 @@ switch (program) {
         const staged = option('stagingdirectory')
         write(join(staged, 'notes.txt'), '')
         write(join(staged, 'Empty', 'notes.txt'), '')
+        if (option('platform') === 'Wasm') {
+          const name = basename(option('project'), '.uproject')
+          const program = option('clientconfig')
+          const url = `${name}/Binaries/Wasm/UnrealGame-Wasm-Shipping.wasm`
+          write(join(staged, 'Wasm', url), program)
+          write(join(staged, 'Wasm', `${url}.br`), 'quickly packed')
+          write(join(staged, 'Wasm', 'NOTICES.txt'), 'notice')
+          write(join(staged, 'Wasm', 'wasm-cache.json'), JSON.stringify([
+            { url, size: program.length, sha1: createHash('sha1').update(program).digest('hex'), br: 14 },
+          ]))
+          return write(join(staged, 'Wasm', 'index.html'), `<title>${name}</title>`)
+        }
         if (option('platform') === 'Mac') {
           write(join(staged, 'Mac', 'Game', 'Content', 'Paks', 'game.pak'), option('clientconfig'))
           write(join(staged, 'Mac', 'Manifest_UFSFiles_Mac.txt'), '')
           return write(join(staged, 'Mac', `Game-Mac-${option('clientconfig')}.app`, 'Contents', 'game'), option('clientconfig'))
         }
         if (!args.includes('-build')) {
-          // A managed Windows cook uses an existing receipt and bootstrap program, without compiling a target.
+          // A managed cook for Windows, on Windows or a Mac, uses an existing receipt and bootstrap program, without compiling a target.
           const root = process.env.uebp_LOCAL_ROOT
           const project = option('project')
           const name = basename(project, '.uproject')
@@ -246,6 +259,7 @@ switch (program) {
           stage(`${binaries}/BootstrapPackagedGame-Win64-Shipping.exe`, `${name}.exe`)
           stage(`${redist}/vc_redist.x64.exe`)
           stage(`${redist}/vc_redist.arm64.exe`)
+          write(join(staged, 'Windows', 'Manifest_UFSFiles_Win64.txt'), '')
           return write(join(staged, 'Windows', name, 'Content', 'Paks', 'game.pak'), option('clientconfig'))
         }
         write(join(staged, 'Windows', 'Engine', 'Extras', 'Redist', 'en-us', 'vc_redist.x64.exe'), '')

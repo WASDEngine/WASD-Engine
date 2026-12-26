@@ -22,6 +22,9 @@ describe('finding a project', () => {
     // On a disk such as an exFAT one, a Mac keeps a file beside the project's that sorts before it.
     await writeFiles(folder, { 'games/Near.uproject': '{}', 'games/._Near.uproject': 'Mac OS X' })
     expect(await findProjectFile(folder, going)).toBe(join(folder, 'games/Near.uproject'))
+    // The path of a project's file is that project, whatever else its folder holds.
+    expect(await findProjectFile(join(folder, 'z/y/x/Third.uproject'), going)).toBe(join(folder, 'z/y/x/Third.uproject'))
+    expect(await findProjectFile(join(folder, 'z/y/x/Absent.uproject'), going)).toBeUndefined()
   })
 
   it('stops when the call is cancelled', async () => {

@@ -843,7 +843,7 @@ export function gameAddonToolDefinition(host: GameAddonToolHost, wording: GameAd
       id: { type: 'string', description: 'For guide, api, install, and remove: the add-on id from search; for guide also the name of a guide that a search without words lists.' },
       ids: { type: 'array', items: { type: 'string' }, description: `For guide, api, and install: up to ${String(MOST_IDS)} add-on ids in place of id, which one call reads or installs together.` },
       reference: { type: 'string', description: 'For guide: a file that the guide links, such as references/asset-packs.md, when its result says the file did not fit there; the result is that file. For api: a script of the add-on, such as ui_icons.gd, when its list says the script did not fit or was shortened; the result is that script\'s list.' },
-      replace: { type: 'boolean', description: 'For install, applying to every add-on that the call names: replace a copy of it that is already in addons/ without a WASD Engine record, or a newer version of it than the catalog\'s. Default: false.' },
+      replace: { type: 'boolean', description: 'For install, applying to every add-on that the call names: allow a downgrade of a clean installation. Default: false. Local edits and unverified copies always require the user to review the files in Add-ons, also before removal.' },
       project: { type: 'string', description: wording.project },
     },
     output: {

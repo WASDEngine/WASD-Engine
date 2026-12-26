@@ -32,7 +32,7 @@ import { isAbsolute, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
-import { localhostAllowedHostnames, localhostAllowedOrigins, hostHeaderValidationResponse, originValidationResponse, type McpHttpHandler } from '@modelcontextprotocol/server'
+import { localhostAllowedHostnames, localhostAllowedOrigins, originValidationResponse, type McpHttpHandler } from '@modelcontextprotocol/server'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import type {} from '@deepseek-ai/dsh-deepseek-account'
@@ -44,9 +44,10 @@ import { engineProviders, GameToolCatalog, OVERVIEW_LIMIT, PROVIDER_ID_PATTERN }
 import { ClientDirectory } from './clients.ts'
 import { FreePlan } from './free-plan.ts'
 import { stateChanges } from './plugin-kit.ts'
-import { listenLoopback, LOOPBACK_HOST, type HttpListener } from './http.ts'
+import { listenLoopback, LOOPBACK_HOST, type HttpHandler, type HttpListener } from './http.ts'
 import { AGENTS_FILE, readKnownAgents, writeKnownAgents } from './known-agents.ts'
 import { askPortHolder, PROOF_PATH } from './port-holder.ts'
+import { PrivateAccess, requestHostname, type PrivateGrant } from './private-access.ts'
 import { readProjectState } from './project-state.ts'
 import { createGameProject } from './projects.ts'
 import { setupPrompt } from './prompt.ts'
@@ -55,7 +56,7 @@ import { authInfoFor, createGameMcpHandler } from './server.ts'
 import { ExternalSessions } from './sessions.ts'
 import { systemTemporaryFolders } from './temporary-folders.ts'
 import { authorizes, carriesToken, isChallenge, loadToken, renewToken, tokenProof } from './token.ts'
-import type { GameMcpClientView, GameMcpServerState, GameMcpView, GameProjectView } from './types.ts'
+import type { GameMcpAccessId, GameMcpClientView, GameMcpPrivateSetup, GameMcpServerState, GameMcpView, GameProjectView } from './types.ts'
 
 export type * from './types.ts'
 export type * from './provider.ts'
@@ -197,6 +198,7 @@ export default class GameMcpServer extends TypertRemoteService {
   private state: GameMcpServerState = 'starting'
   private url: string | undefined
   private token: string | undefined
+  private privateAccess: PrivateAccess | undefined
   private message: string | undefined
   /** The wait for the composition, which the first request that reaches the MCP handler starts. */
   private composition: Promise<void> | undefined
@@ -241,15 +243,11 @@ export default class GameMcpServer extends TypertRemoteService {
     }, (error) => { ctx.logger.debug(`game-mcp: ${error.message}`) })
     ctx.on('game-mcp/activity', async next => [this.calls.report(), ...await next()])
     ctx.effect(() => {
-      let listener: HttpListener | undefined
-      let closed = false
-      void this.start().then((started) => {
-        if (closed) void started?.close()
-        else listener = started
-      })
+      const starting = this.start()
       return async () => {
-        closed = true
         this.lifetime.abort()
+        const listener = await starting
+        await this.privateAccess?.close()
         await listener?.close()
         await this.handler.close()
         // A write of the agents file that a request started ends before the data folder is released.
@@ -345,6 +343,31 @@ export default class GameMcpServer extends TypertRemoteService {
     return { state, ...engine === undefined ? {} : { engine } }
   }
 
+  /**
+   * Authorize one private HTTPS proxy. The listener stays on loopback.
+   * @param hostname - exact DNS name forwarded by the proxy.
+   * @returns a one-time credential, or why no grant was created.
+   */
+  @Remote
+  async enablePrivateAccess(hostname: string): Promise<GameMcpPrivateSetup> {
+    if (this.privateAccess === undefined || this.lifetime.signal.aborted) return { ok: false, error: 'unavailable' }
+    const setup = await this.privateAccess.enable(hostname)
+    if (setup.ok) this.changed()
+    return setup
+  }
+
+  /**
+   * Revoke the credential that Settings showed, leaving the local setup prompt unchanged.
+   * @param id - the grant to revoke.
+   * @returns whether the grant was removed.
+   */
+  @Remote
+  async revokePrivateAccess(id: GameMcpAccessId): Promise<boolean> {
+    if (this.privateAccess === undefined || this.lifetime.signal.aborted || !await this.privateAccess.revoke(id)) return false
+    this.changed()
+    return true
+  }
+
   private view(): GameMcpView {
     return {
       state: this.state,
@@ -353,7 +376,8 @@ export default class GameMcpServer extends TypertRemoteService {
         ? {}
         : { prompt: setupPrompt(this.url, this.token, engineProviders(this.providers)) },
       ...this.message === undefined ? {} : { message: this.message },
-      clients: this.clients.list(),
+      ...this.privateAccess?.current === undefined ? {} : { privateAccess: this.privateAccess.current.access },
+      clients: this.clients.list(this.privateAccess?.current?.clients),
       outdated: this.clients.outdated(),
     }
   }
@@ -380,8 +404,6 @@ export default class GameMcpServer extends TypertRemoteService {
     const logger = this.ctx.logger
     const port = this.config.port
     const tokenFile = join(this.config.dataRoot, 'token')
-    const admit = (request: Request): Response | undefined => this.admit(request)
-    const handle = (request: Request, body: Uint8Array<ArrayBuffer> | undefined): Promise<Response> => this.handle(request, body)
     const report = (error: unknown): void => { logger.warn(`game-mcp: request failed: ${String(error)}`) }
     // Whether the latest holder of the port did not prove the token, after which the token changed.
     let otherHolder = false
@@ -391,7 +413,13 @@ export default class GameMcpServer extends TypertRemoteService {
         const token = await loadToken(tokenFile)
         await this.adoptToken(token, this.state === 'standby')
         try {
-          const listener = await listenLoopback(port, admit, handle, report)
+          const listener = await listenLoopback(port, request => this.admit(request), report)
+          try {
+            this.privateAccess = await PrivateAccess.open(this.config.dataRoot, listener.port, token)
+          } catch (_readFailed) {
+            // A private credential that could not be read never blocks loopback setup or admits a private request.
+            logger.warn('game-mcp: private access is unavailable because its settings could not be read.')
+          }
           this.enter('listening', `http://${LOOPBACK_HOST}:${listener.port}${MCP_PATH}`)
           logger.info(`game-mcp: listening on ${this.url ?? ''}`)
           return listener
@@ -478,16 +506,33 @@ export default class GameMcpServer extends TypertRemoteService {
    * The answer to a request that the server settles from its path and headers, before its body is read: a refusal, or
    * the proof of the token at {@link PROOF_PATH}.
    */
-  private admit(request: Request): Response | undefined {
+  private admit(request: Request): Response | HttpHandler {
     const url = new URL(request.url)
     if (url.pathname !== MCP_PATH && url.pathname !== PROOF_PATH) return plainResponse(404, 'Not found')
-    // DNS rebinding and cross-site requests from browser pages fail here, before the token is checked.
-    const rejected = hostHeaderValidationResponse(request, localhostAllowedHostnames())
-      ?? originValidationResponse(request, localhostAllowedOrigins())
+    const hostname = requestHostname(request.headers.get('host'))
+    if (hostname === undefined) return plainResponse(403, 'Invalid Host')
+    // Only a non-browser MCP request can use the private name. Forwarded headers never grant access.
+    const authorization = request.headers.get('authorization')
+    if (!localhostAllowedHostnames().includes(hostname)) {
+      const grant = this.privateAccess?.current
+      if (url.pathname !== MCP_PATH || grant?.access.hostname !== hostname) return plainResponse(403, 'Invalid Host')
+      if (request.headers.has('origin')) return plainResponse(403, 'Invalid Origin')
+      const token = grant.authenticate(authorization)
+      if (token === undefined) {
+        return plainResponse(401, 'Private MCP access requires its own token.', { 'www-authenticate': 'Bearer realm="WASD Engine"' })
+      }
+      return (incoming, body) => this.handle(incoming, body, token, grant)
+    }
+    // A proxy that rewrites Host to loopback must not reach local authentication or the port-holder proof.
+    for (const name of request.headers.keys()) {
+      if (name === 'forwarded' || name.startsWith('x-forwarded-') || name === 'x-real-ip' || name === 'via') {
+        return plainResponse(403, 'Proxied requests must use the private hostname')
+      }
+    }
+    const rejected = originValidationResponse(request, localhostAllowedOrigins())
     if (rejected !== undefined) return rejected
     const token = this.token
     if (url.pathname === PROOF_PATH) return proofResponse(request.method, url, token)
-    const authorization = request.headers.get('authorization')
     if (token === undefined || !authorizes(authorization, token)) {
       if (carriesToken(authorization)) {
         const outdated = idsOf(this.clients.outdated())
@@ -496,22 +541,31 @@ export default class GameMcpServer extends TypertRemoteService {
       }
       return plainResponse(401, 'WASD Engine\'s MCP server needs the token from its setup prompt.', { 'www-authenticate': 'Bearer realm="WASD Engine"' })
     }
-    return undefined
+    return (incoming, body) => this.handle(incoming, body, token)
   }
 
   /** Answer a request that {@link admit} let through. */
-  private async handle(request: Request, body: Uint8Array | undefined): Promise<Response> {
-    const token = this.token as string
+  private async handle(request: Request, body: Uint8Array | undefined, token: string, grant?: PrivateGrant): Promise<Response> {
     const parsed = parseBody(body)
-    const listed = idsOf(this.clients.list())
+    const userAgent = request.headers.get('user-agent') ?? ''
+    const remote = this.privateAccess?.current?.clients
+    const listed = idsOf(this.clients.list(remote))
     const outdated = idsOf(this.clients.outdated())
-    const client = this.clients.identify(parsed, request.headers.get('user-agent') ?? '', Date.now())
-    const agentsChanged = idsOf(this.clients.list()) !== listed
-    if (agentsChanged || idsOf(this.clients.outdated()) !== outdated) this.changed()
-    if (agentsChanged) this.saveAgents()
+    const local = idsOf(this.clients.list())
+    const agent = (grant?.clients ?? this.clients).identify(parsed, userAgent, Date.now())
+    // Local agents and successive credentials with the same client name must have distinct Sessions and retries.
+    const client = grant === undefined ? agent : { id: `private:${grant.access.id}:${agent.id}`, title: agent.title }
+    if (idsOf(this.clients.list(remote)) !== listed || idsOf(this.clients.outdated()) !== outdated) this.changed()
+    if (idsOf(this.clients.list()) !== local) this.saveAgents()
     // The instructions of `initialize` and `server/discover` stay with the agent for its connection.
     await this.composed()
-    return this.handler.fetch(request, { authInfo: authInfoFor(token, client), ...parsed === undefined ? {} : { parsedBody: parsed } })
+    if (grant?.lifetime.signal.aborted === true) return plainResponse(403, 'Private access revoked')
+    const incoming = grant === undefined ? request : new Request(request, {
+      signal: AbortSignal.any([request.signal, grant.lifetime.signal]),
+    })
+    return this.handler.fetch(incoming, {
+      authInfo: authInfoFor(token, client, grant !== undefined), ...parsed === undefined ? {} : { parsedBody: parsed },
+    })
   }
 
   /**

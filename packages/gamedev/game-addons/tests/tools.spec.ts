@@ -376,17 +376,26 @@ describe('game_addons', () => {
     await call(state, { action: 'install', id: 'test-camera' })
     // As WASD Engine recorded the add-on that an earlier catalog installed, which the developer then changed.
     await lockRecord(state.project, async (record) => {
+      const baseline = record.files.get('test-camera')!
+      await record.writeFiles(new Map([['test-camera', { ...baseline, version: '1.1.0' }]]))
       await record.write(record.entries.map(entry => ({ ...entry, version: '1.1.0' })))
     }, new AbortController().signal)
     await writeFile(join(state.project, 'addons', 'test_camera', 'own.gd'), 'extends Node\n')
     const declared = 'Its classes, signals, functions, and properties with their types: game_addons action api, id test-camera.'
     expect(text(await call(state, { action: 'guide', id: 'test-camera' }))).toBe([
-      `This project has Test Camera 1.1.0; this guide is for 1.2.0. game_addons action api, id test-camera, lists what the project's copy declares; action install, id test-camera, replaces 1.1.0 with 1.2.0 and keeps the old folder, with any changes made in it, in ${BACKUPS_DIR}/test-camera/.`,
+      `This project has Test Camera 1.1.0; this guide is for 1.2.0. game_addons action api, id test-camera, lists what the project's copy declares. A changed or unverified folder needs the user’s review in Add-ons. For a clean copy, action install, id test-camera, replaces 1.1.0 with 1.2.0 and keeps the old folder, with any changes made in it, in ${BACKUPS_DIR}/test-camera/.`,
       '# test-camera\n\nUse it like this.',
       declared,
     ].join('\n\n'))
-    // The update does what the guide said.
-    expect(text(await call(state, { action: 'install', id: 'test-camera' }))).toContain(`The addons/test_camera folder it replaced is kept in ${BACKUPS_DIR}/test-camera/2026-11-11T12-00-00.000Z/addons/test_camera.`)
+    for (const action of ['install', 'remove']) {
+      const result = await call(state, { action, id: 'test-camera', replace: true })
+      expect(text(result)).toContain('has local edits (1): "own.gd"')
+      expect(text(result)).toContain('Ask the user to review it in Add-ons')
+    }
+    const signal = new AbortController().signal
+    const id = 'test-camera'
+    const { fingerprint } = await state.manager.review(state.project, id, 'install', signal)
+    await state.manager.install(state.project, id, { reviewed: { id, fingerprint } }, signal)
     expect(await readFile(join(state.project, BACKUPS_DIR, 'test-camera', '2026-11-11T12-00-00.000Z', 'addons', 'test_camera', 'own.gd'), 'utf8')).toBe('extends Node\n')
     expect(text(await call(state, { action: 'guide', id: 'test-camera' }))).toBe(`# test-camera\n\nUse it like this.\n\n${declared}`)
   })

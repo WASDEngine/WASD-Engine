@@ -31,9 +31,10 @@ function deferred() {
   }
 }
 
-function view(playtest: PlaytestActionProps['playtest']) {
+function view(playtest: PlaytestActionProps['playtest'], askRelease = vi.fn(), canRelease = true) {
   const props = {
-    ...({} as GlobalStandardProps), workspaceId: PROJECT, projectDir: '/Users/me/Games/Asteroids', title: 'Asteroids', playtest, t,
+    ...({} as GlobalStandardProps), workspaceId: PROJECT, projectDir: '/Users/me/Games/Asteroids', title: 'Asteroids', playtest, askRelease, t,
+    useWorkspaceAccess: () => canRelease,
   } as PlaytestActionProps
   render(<PlaytestAction {...props} />)
   return screen.getByRole('button', { name: 'Play Asteroids' })
@@ -66,4 +67,18 @@ it('says why the game did not start, until the next Playtest', async () => {
   await run.reject(new Error('the Host refused the Session'))
   expect(screen.getByRole('alert').textContent).toBe('The action failed: the Host refused the Session')
   expect(button.getAttribute('aria-busy')).toBe('false')
+})
+
+it('asks to release this project independently of the Play action', () => {
+  const play = vi.fn()
+  const askRelease = vi.fn()
+  view(play, askRelease)
+  fireEvent.click(screen.getByRole('button', { name: 'Release Asteroids' }))
+  expect(askRelease).toHaveBeenCalledExactlyOnceWith(PROJECT, 'Asteroids')
+  expect(play).not.toHaveBeenCalled()
+})
+
+it('hides Release when the current peer lacks access to the project', () => {
+  view(vi.fn(), vi.fn(), false)
+  expect(screen.queryByRole('button', { name: 'Release Asteroids' })).toBeNull()
 })

@@ -62,6 +62,7 @@ vi.mock('../src/crash-report.ts', async importOriginal => ({
 }))
 vi.mock('electron', () => ({
   clipboard: { writeText: state.copy },
+  globalShortcut: { register: vi.fn(() => true), unregister: vi.fn() },
   app: {
     isPackaged: false,
     name: 'Harness',

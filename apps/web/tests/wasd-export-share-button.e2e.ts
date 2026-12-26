@@ -3,7 +3,8 @@
  * header shows no actions, offers Export / Share in the New Session row; its dialog sends the share prompt to the
  * Session's agent; and the started Session offers Export / Share in its header instead, where a private link with a
  * Web build and an export send their own prompts. A project whose game another folder on this computer
- * releases, as a copy's does, names that folder, and Release as a new game asks the agent for a new game. An answer
+ * releases, as a copy's does, names that folder, and Release as a new game asks the agent for a new game. A project of
+ * Unreal Engine lists phones as not available and asks for the builds that Unreal makes. An answer
  * that ends with a share card's block shows the card below it instead of the block, the card's Share on Explore sends
  * the same share prompt, and a reloaded window shows the recorded choice instead of the card's buttons. In a narrow
  * window the New Session row and the header show every button whole, and the header keeps room for the title.
@@ -11,7 +12,7 @@
 import { createHash } from 'node:crypto'
 import { mkdir, realpath, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { chromium, type Browser, type Page } from 'playwright'
+import { chromium, type Browser, type Locator, type Page } from 'playwright'
 import { afterAll, beforeAll, describe, expect, it, onTestFailed } from 'vitest'
 import { LlmAdapter } from '@deepseek-ai/dsh-llm'
 import type { GenerateOptions, StreamChunk } from '@deepseek-ai/dsh-llm'
@@ -23,6 +24,7 @@ const PROVIDER = 'wasd-export-share-web-test'
 const MODEL = 'scripted'
 const SESSION = SessionId('wasd-release-blank')
 const COPY_SESSION = SessionId('wasd-release-copy')
+const UNREAL_SESSION = SessionId('wasd-release-unreal')
 const CARD_SESSION = SessionId('wasd-share-card')
 const CARD = { action: 'share_game', title: 'Share Neon', brief: 'Get a link anyone can play: list the game on Explore, or keep it private.', details: {} }
 // An answer as the `share` section asks for one: a sentence that invites the user to share the game, then the card's block.
@@ -102,10 +104,12 @@ describe('web e2e: Export / Share button of a game project Session', () => {
   const adapter = new AnsweringAdapter()
 
   /** A game project whose only Session is blank, as opening a project or New Session leaves it. */
-  async function gameProject(folder: string, session: SessionId): Promise<string> {
+  async function gameProject(
+    folder: string, session: SessionId, file = 'project.godot', text = 'config_version=5\n\n[application]\n\nconfig/name="Neon"\n',
+  ): Promise<string> {
     const project = join(scaffold.workspaceCwd, folder)
     await mkdir(project, { recursive: true })
-    await writeFile(join(project, 'project.godot'), 'config_version=5\n\n[application]\n\nconfig/name="Neon"\n')
+    await writeFile(join(project, file), text)
     const workspace = await scaffold.ctx.workspaceRegistry.create(project)
     const handle = await scaffold.ctx.agents.create({
       sessionId: session, meta: { cwd: project }, agentOptions: scaffold.ctx.agentDefaultModel.currentSelection(),
@@ -229,6 +233,8 @@ describe('web e2e: Export / Share button of a game project Session', () => {
     // Every share includes Windows and macOS; the Web build starts checked, as recommended, and the user takes it out.
     expect(await dialog.getByRole('checkbox', { name: /Windows|macOS/u }).count()).toBe(0)
     expect(await dialog.getByText('Always included').count()).toBe(2)
+    const benchmark = page.getByRole('checkbox', { name: 'Benchmark desktop builds' })
+    expect(await benchmark.count()).toBe(0)
     const web = dialog.getByRole('checkbox', { name: 'Web', exact: true })
     expect(await web.isChecked()).toBe(true)
     await web.uncheck()
@@ -243,6 +249,9 @@ describe('web e2e: Export / Share button of a game project Session', () => {
     expect(await dialog.getByRole('checkbox', { name: 'Windows' }).isChecked()).toBe(true)
     expect(await dialog.getByRole('checkbox', { name: 'macOS' }).isChecked()).toBe(true)
     expect(await dialog.getByRole('checkbox', { name: 'iOS', exact: true }).isChecked()).toBe(false)
+    expect(await benchmark.isChecked()).toBe(false)
+    await benchmark.check()
+    await benchmark.uncheck()
     await dialog.getByRole('checkbox', { name: 'Android', exact: true }).check()
     await dialog.getByRole('checkbox', { name: 'Web', exact: true }).check()
     settled = scaffold.whenTurnSettled()
@@ -294,6 +303,36 @@ describe('web e2e: Export / Share button of a game project Session', () => {
     expect(prompted(adapter, NEW_GAME_PROMPT)).toBe(true)
     expect(errors.pageErrors).toEqual([])
     await second.close()
+  }, 120_000)
+
+  it('offers a game made with Unreal Engine the platforms that Unreal builds for, and phones as not available', async () => {
+    await gameProject('walker', UNREAL_SESSION, 'Walker.uproject', '{"FileVersion":3,"EngineAssociation":"5.9"}\n')
+    const unreal = await newEnglishPage(browser)
+    onTestFailed(() => saveFailureShot(unreal, 'web-e2e-wasd-export-share-unreal'))
+    const errors = watchConsole(unreal)
+    await unreal.addInitScript((id) => {
+      localStorage.setItem('dsh.sessions.current', JSON.stringify({ sessionId: id }))
+    }, UNREAL_SESSION)
+    await unreal.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
+    await unreal.locator('button[data-placement="newSession"]', { hasText: 'Export / Share' }).click({ timeout: 30_000 })
+    const dialog = unreal.getByRole('dialog', { name: 'Export / Share' })
+    await dialog.getByRole('radio', { name: /Export for desktop, mobile, and Web/u }).check()
+    const platform = (name: string): Locator => dialog.getByRole('checkbox', { name, exact: true })
+    for (const phone of ['Android', 'iOS']) {
+      await expect.poll(() => platform(phone).isDisabled(), { message: phone, timeout: 10_000 }).toBe(true)
+      expect(await platform(phone).evaluate(box => document.getElementById(box.getAttribute('aria-describedby') ?? '')?.textContent))
+        .toBe('Not available for this game on this computer')
+    }
+    expect(await platform('Windows').isChecked()).toBe(true)
+    expect(await platform('macOS').isChecked()).toBe(true)
+    await platform('Web').check()
+    await dialog.getByText('a Mac app for Apple silicon', { exact: false }).waitFor()
+    const settled = scaffold.whenTurnSettled()
+    await dialog.getByRole('button', { name: 'Export', exact: true }).click()
+    expect(await settled).toBe(UNREAL_SESSION)
+    expect(prompted(adapter, EXPORT_PROMPT.split('\n').slice(0, -1).join('\n'))).toBe(true)
+    expect(errors.pageErrors).toEqual([])
+    await unreal.close()
   }, 120_000)
 
   it('shows the share card that an answer offers below the answer, asks the agent to share on Explore, and keeps the choice after a reload', async () => {

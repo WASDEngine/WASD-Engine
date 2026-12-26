@@ -177,7 +177,7 @@ exports[`pins the declaration that a Session's agent reads > session declaration
         "type": "string",
       },
       "replace": {
-        "description": "For install, applying to every add-on that the call names: replace a copy of it that is already in addons/ without a WASD Engine record, or a newer version of it than the catalog's. Default: false.",
+        "description": "For install, applying to every add-on that the call names: allow a downgrade of a clean installation. Default: false. Local edits and unverified copies always require the user to review the files in Add-ons, also before removal.",
         "type": "boolean",
       },
       "stage": {
@@ -266,7 +266,7 @@ exports[`pins the declaration that connected agents read > connected declaration
         "type": "string",
       },
       "replace": {
-        "description": "For install, applying to every add-on that the call names: replace a copy of it that is already in addons/ without a WASD Engine record, or a newer version of it than the catalog's. Default: false.",
+        "description": "For install, applying to every add-on that the call names: allow a downgrade of a clean installation. Default: false. Local edits and unverified copies always require the user to review the files in Add-ons, also before removal.",
         "type": "boolean",
       },
       "stage": {

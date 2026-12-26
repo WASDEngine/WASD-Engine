@@ -14,6 +14,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry, { type Agent, type Model } from '@deepseek-ai/dsh-agent'
 import { createInboxStub, createUnpublishedSession, MemorySessionDataService, provideWorkingDirectoryFixture, registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
@@ -25,12 +26,14 @@ import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import ToolRuntime, { defineTool, type ToolRunContext } from '@deepseek-ai/dsh-tools'
 import TypertRegistry from '@deepseek-ai/dsh-typert-registry'
 import type { ApprovalOutcome, ApprovalRequestEvent } from '@deepseek-ai/dsh-user-approval/types'
+import { writeZip } from '../../godot/src/zip.ts'
 import WasdPlugins, { type Config } from '../src/index.ts'
 import { UNCLAIMED_MESSAGE } from '../src/browser.ts'
 import { accountKey, rememberGame } from '../src/game-link.ts'
 import { MULTIPLAYER_PROMPT, MULTIPLAYER_TOOLS } from '../src/multiplayer-tools.ts'
 import { visibilityQuestion } from '../src/release.ts'
 import { ProjectQueue } from '../src/state.ts'
+import { findGodotProject } from './game-projects.ts'
 import { GAME, multiplayerProject, multiplayerSite, ORIGIN, removeProjects, TOKEN } from './multiplayer-site.ts'
 import { writeNativeExtensions } from './native-extensions-fixture.ts'
 
@@ -77,6 +80,19 @@ async function compose(config: Partial<Config>) {
 
 const SITE = 'https://site.test'
 
+/** Every platform a Godot game exports for, as the view of a Godot project lists them. */
+const GODOT_PLATFORMS = ['windows', 'macos', 'web', 'android', 'ios']
+
+/**
+ * Provide the Godot plugin with the parts that WASD Engine Plugins calls: the look-up of game projects, which finds
+ * Godot's, exports that nothing stands in the way of, the ZIP files, and the parts a test gives.
+ * @param ctx - the composition.
+ * @param parts - the test's stand-ins, such as `exportWeb`.
+ */
+function provideGodot(ctx: Context, parts: object): void {
+  ctx.provide('godot', { gameProject: findGodotProject, exportUnavailable: () => Promise.resolve(undefined), writeZip, ...parts } as never)
+}
+
 /** The Godot plugin's desktop export, which writes a stand-in for the platform's ZIP file. */
 async function exportDesktop({ projectDir, platform, outputDir }: {
   readonly projectDir: string
@@ -96,6 +112,8 @@ function gamesSite(token: string) {
     versions: number
     visibility: string
     downloads: string[]
+    /** The engine that the latest version's upload named. */
+    engine?: string | null
     credits?: unknown
   }>()
   const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
@@ -139,6 +157,7 @@ function gamesSite(token: string) {
     }
     game.versions++
     game.visibility = url.searchParams.get('visibility') ?? game.visibility
+    game.engine = url.searchParams.get('engine')
     const release = { version: game.versions, url: `${SITE}/games/${game.slug}?v=${game.versions}` }
     // A version without a Web build is the desktop build its upload names.
     const platform = url.searchParams.get('platform')
@@ -157,7 +176,7 @@ describe('WASD Engine Plugins composition', () => {
     expect(toolNames()).toEqual(BROWSER_TOOLS)
     const prompt = await ctx.systemPrompt.assemble()
     expect(prompt.sections.map(section => section.name)).toContain('browser')
-    ctx.provide('godot', { exportWeb: () => Promise.reject(new Error('not used')) } as never)
+    provideGodot(ctx, { exportWeb: () => Promise.reject(new Error('not used')) })
     await expect.poll(toolNames).toEqual([...BROWSER_TOOLS, ...RELEASE_TOOLS, ...MULTIPLAYER_TOOLS].sort())
   })
 
@@ -175,7 +194,7 @@ describe('WASD Engine Plugins composition', () => {
       getState: () => Promise.resolve({ links: { usageUrl: `${SITE}/account/usage` } }),
       getPlatformSession: () => Promise.resolve({ origin: SITE, token: 'token-1', userId: 'user-1' }),
     } as never)
-    ctx.provide('godot', {
+    provideGodot(ctx, {
       async exportWeb({ projectDir, outputDir }: { readonly projectDir: string; readonly outputDir: string }) {
         await mkdir(outputDir, { recursive: true })
         await writeFile(join(outputDir, 'index.html'), 'game')
@@ -197,7 +216,7 @@ describe('WASD Engine Plugins composition', () => {
           drawCalls: { median: 40, max: 50 }, programs: 12, messages: [], moreMessages: 0, findings: [], problems: [],
         })
       },
-    } as never)
+    })
     await expect.poll(toolNames).toEqual([...RELEASE_TOOLS, ...MULTIPLAYER_TOOLS].sort())
     const text = (result: Awaited<ReturnType<typeof call>>) => result.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('')
     await mkdir(join(root, 'space'))
@@ -223,7 +242,10 @@ describe('WASD Engine Plugins composition', () => {
     expect(refused.isError).toBe(true)
     expect(text(refused)).toContain(`This project folder and ${original} release the same game, "Space Game" (${SITE}/games/space-game-1), as happens when one is a copy of the other.`)
     expect(await ctx.wasdPlugins.project(join(root, 'space copy'), new AbortController().signal))
-      .toEqual({ godot: true, game: { title: 'Space Game', url: `${SITE}/games/space-game-1`, version: 1, visibility: 'public' }, sharedWith: original })
+      .toEqual({
+        engine: 'godot', platforms: GODOT_PLATFORMS,
+        game: { title: 'Space Game', url: `${SITE}/games/space-game-1`, version: 1, visibility: 'public' }, sharedWith: original,
+      })
     const confirmed = await call('wasd_release_game', { project: 'space copy', new_game: false, web: true, check: false })
     expect(text(confirmed)).toContain('Released Space Game version 2, with its Web build')
     expect(text(confirmed)).not.toContain('Web check')
@@ -241,7 +263,10 @@ describe('WASD Engine Plugins composition', () => {
     expect(text(privately)).toContain('A download being scanned becomes installable from the share page once the scan passes')
     expect(site.games.get('game-1')).toMatchObject({ visibility: 'private', downloads: ['windows 1', 'macos 1', 'windows 2', 'macos 2', 'windows 3', 'macos 3'] })
     expect(await ctx.wasdPlugins.project(join(root, 'space'), new AbortController().signal))
-      .toEqual({ godot: true, game: { title: 'Space Game', url: `${SITE}/games/space-game-1`, version: 3, visibility: 'private' } })
+      .toEqual({
+        engine: 'godot', platforms: GODOT_PLATFORMS,
+        game: { title: 'Space Game', url: `${SITE}/games/space-game-1`, version: 3, visibility: 'private' },
+      })
     const exported = await call('wasd_export_desktop', { project: 'space', platforms: ['macos'] })
     expect(text(exported)).toContain(`- macOS: ${join(root, 'space', '.wasdengine', 'desktop', 'macos', 'Space Game.zip')}`)
 
@@ -274,7 +299,7 @@ describe('WASD Engine Plugins composition', () => {
       readImageRequest: () => Promise.resolve({ width: 64, height: 36 }),
     } as never)
     ctx.provide('llm', { resolveModelInfo: () => Promise.resolve({ inputModalities: ['text', 'image'] }), imageRequestTarget: () => ({}) } as never)
-    ctx.provide('godot', {
+    provideGodot(ctx, {
       async exportWeb({ projectDir, outputDir }: { readonly projectDir: string; readonly outputDir: string }) {
         await mkdir(outputDir, { recursive: true })
         await writeFile(join(outputDir, 'index.html'), 'game')
@@ -289,7 +314,7 @@ describe('WASD Engine Plugins composition', () => {
           screenshot: { path: screenshot, width: 64, height: 36 },
         }
       },
-    } as never)
+    })
     await expect.poll(toolNames).toEqual([...RELEASE_TOOLS, ...MULTIPLAYER_TOOLS].sort())
     await mkdir(join(root, 'broken'))
     await writeFile(join(root, 'broken', 'project.godot'), '[application]\nconfig/name="Broken Game"\n')
@@ -322,7 +347,7 @@ describe('WASD Engine Plugins composition', () => {
       readonly outputDir: string
       readonly appleTeamId?: string
     }
-    ctx.provide('godot', {
+    provideGodot(ctx, {
       async exportWeb({ projectDir, outputDir }: { readonly projectDir: string; readonly outputDir: string }) {
         await mkdir(outputDir, { recursive: true })
         await writeFile(join(outputDir, 'index.html'), '<html>game</html>')
@@ -340,7 +365,7 @@ describe('WASD Engine Plugins composition', () => {
         const exported = { projectDir: request.projectDir, platform: 'ios', outputDir: request.outputDir, entry: 'SpaceGame.xcodeproj', bytes: 7 }
         return { ...exported, identifier: 'com.wasdengine.game.space-game', warnings: [] }
       },
-    } as never)
+    })
     await expect.poll(toolNames).toEqual([...RELEASE_TOOLS, ...MULTIPLAYER_TOOLS].sort())
     const text = (result: Awaited<ReturnType<typeof call>>) => result.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('')
     await mkdir(join(root, 'space'))
@@ -386,7 +411,7 @@ describe('WASD Engine Plugins composition', () => {
     // Each export takes a while, so operations that overlap on the project would export at the same time.
     let exporting = 0
     let overlapped = false
-    ctx.provide('godot', {
+    provideGodot(ctx, {
       async exportWeb({ projectDir, outputDir }: { readonly projectDir: string; readonly outputDir: string }) {
         overlapped ||= ++exporting > 1
         await new Promise(resolve => setTimeout(resolve, 50))
@@ -402,7 +427,7 @@ describe('WASD Engine Plugins composition', () => {
         exporting--
         return built
       },
-    } as never)
+    })
     await expect.poll(toolNames).toEqual([...RELEASE_TOOLS, ...MULTIPLAYER_TOOLS].sort())
     await expect.poll(() => providers.length).toBe(1)
     await mkdir(join(root, 'space'))
@@ -434,6 +459,94 @@ describe('WASD Engine Plugins composition', () => {
     expect(site.games.get('game-1')?.versions).toBe(2)
   })
 
+  it('releases an Unreal Engine game with the builds this computer can make, and says why one is missing', async () => {
+    const { ctx, root, toolNames, call } = await compose({})
+    const site = gamesSite('token-1')
+    vi.stubGlobal('fetch', site.fetch)
+    cleanups.push(async () => { vi.unstubAllGlobals() })
+    ctx.provide('deepseekAccount', {
+      getState: () => Promise.resolve({ links: { usageUrl: `${SITE}/account/usage` } }),
+      getPlatformSession: () => Promise.resolve({ origin: SITE, token: 'token-1', userId: 'user-1' }),
+    } as never)
+    const game = join(root, 'walker')
+    await mkdir(game)
+    await writeFile(join(game, 'Walker.uproject'), '{"FileVersion":3}')
+    const missing = 'This computer lacks what packages games for Windows.'
+    provideGodot(ctx, {
+      gameProject: () => Promise.resolve({ engine: 'unreal', dir: game, name: 'Walker' }),
+      exportWeb: () => Promise.reject(new HarnessError('This computer lacks what packages games for browsers.', 'GAME_EXPORT_UNAVAILABLE')),
+      exportDesktop: (request: Parameters<typeof exportDesktop>[0]) => request.platform === 'windows'
+        ? Promise.reject(new HarnessError(missing, 'GAME_EXPORT_UNAVAILABLE'))
+        : exportDesktop(request),
+    })
+    await expect.poll(toolNames).toEqual([...RELEASE_TOOLS, ...MULTIPLAYER_TOOLS].sort())
+    const text = (result: Awaited<ReturnType<typeof call>>) => result.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('')
+
+    const refused = await call('wasd_release_game', { project: 'walker', web: true, visibility: 'public' })
+    expect(refused.isError).toBe(true)
+    expect(text(refused)).toContain('Nothing was released, since this computer cannot build the game for browsers. This computer lacks what packages games for browsers.')
+    expect(site.games.size).toBe(0)
+    const released = await call('wasd_release_game', { project: 'walker', visibility: 'public' })
+    expect(text(released)).toContain('Released Walker version 1.\n')
+    expect(text(released)).toContain(`- There is no Windows build. ${missing}`)
+    expect(text(released)).toContain('Made with, as the game\'s page credits it: vision, Unreal Engine.')
+    expect(site.games.get('game-1')).toMatchObject({ engine: 'unreal', downloads: ['macos 1'], credits: { tools: ['unreal'] } })
+
+    const exported = await call('wasd_export_desktop', { project: 'walker' })
+    expect(text(exported)).toContain('a ZIP file with the game\'s Mac app, for Apple silicon Macs.')
+    expect(text(exported)).toContain(`- There is no Windows build. ${missing}`)
+    const none = await call('wasd_export_desktop', { project: 'walker', platforms: ['windows'] })
+    expect(none.isError).toBe(true)
+    expect(text(none)).toContain(`There is no Windows build. ${missing}`)
+
+    const { signal } = new AbortController()
+    expect(await ctx.wasdPlugins.launchPage(game, signal)).toMatchObject({ state: 'published', game: { title: 'Walker', version: 1 } })
+    // Multiplayer is only in Godot games, for the button in the window as for the agent.
+    expect(await ctx.wasdPlugins.multiplayer(game, signal)).toMatchObject({ godot: false, game: { title: 'Walker' }, servers: [] })
+    const multiplayer = await call('wasd_lobby_stats', { project: 'walker' })
+    expect(multiplayer.isError).toBe(true)
+    expect(text(multiplayer)).toContain(`WASD Engine's multiplayer works only in Godot games, and the game in ${game} is made with Unreal Engine.`)
+  })
+
+  it('names the platforms that this computer can build a project\'s game for, counting one whose answer fails or comes too late', async () => {
+    const { ctx, root } = await compose({ exportPlatformsTimeoutMs: 50 })
+    ctx.provide('deepseekAccount', {
+      getState: () => Promise.resolve({ links: { usageUrl: `${SITE}/account/usage` } }),
+      getPlatformSession: () => Promise.resolve(null),
+    } as never)
+    const { signal } = new AbortController()
+    // Without the Godot plugin, only a Godot project is one, and every platform counts.
+    await writeFile(join(root, 'project.godot'), '[application]\nconfig/name="Space Game"\n')
+    expect(await ctx.wasdPlugins.project(root, signal)).toEqual({ engine: 'godot', platforms: GODOT_PLATFORMS })
+    const empty = join(root, 'empty')
+    await mkdir(empty)
+    expect(await ctx.wasdPlugins.project(empty, signal)).toEqual({ platforms: [] })
+
+    const asked: string[] = []
+    let answer = (platform: string, _waiting: AbortSignal): Promise<string | undefined> => Promise.resolve(platform === 'windows' ? 'Lacks Windows.' : undefined)
+    provideGodot(ctx, {
+      gameProject: () => Promise.resolve({ engine: 'unreal', dir: empty, name: 'Walker' }),
+      exportUnavailable: (projectDir: string, platform: string, waiting: AbortSignal) => {
+        asked.push(`${platform} ${projectDir}`)
+        return answer(platform, waiting)
+      },
+    })
+    expect(await ctx.wasdPlugins.project(empty, signal)).toEqual({ engine: 'unreal', platforms: ['macos', 'web'] })
+    expect(asked).toEqual([`windows ${empty}`, `macos ${empty}`, `web ${empty}`])
+    answer = platform => platform === 'macos' ? Promise.resolve('Lacks macOS.') : Promise.reject(new Error('The network is down.'))
+    expect(await ctx.wasdPlugins.project(empty, signal)).toEqual({ engine: 'unreal', platforms: ['windows', 'web'] })
+    // An answer that waits, as for a download over a slow connection, holds the window up for no longer than configured.
+    const late = (waiting: AbortSignal) => new Promise<never>((_resolve, reject) => {
+      waiting.addEventListener('abort', () => { reject(waiting.reason as Error) }, { once: true })
+    })
+    answer = (_platform, waiting) => late(waiting)
+    expect(await ctx.wasdPlugins.project(empty, signal)).toEqual({ engine: 'unreal', platforms: ['windows', 'macos', 'web'] })
+    const cancelled = new AbortController()
+    const reading = ctx.wasdPlugins.project(empty, cancelled.signal)
+    cancelled.abort(new Error('The window closed.'))
+    await expect(reading).rejects.toThrow('The window closed.')
+  })
+
   it('changes who can find a project\'s game unless a release is under way, also one that began while the change waited, and has windows read again after each try', async () => {
     const { ctx, root, toolNames, call } = await compose({})
     const site = gamesSite('token-1')
@@ -444,14 +557,14 @@ describe('WASD Engine Plugins composition', () => {
       getPlatformSession: () => Promise.resolve({ origin: SITE, token: 'token-1', userId: 'user-1' }),
     } as never)
     let finishExport: (() => void) | undefined
-    ctx.provide('godot', {
+    provideGodot(ctx, {
       exportWeb: ({ projectDir, outputDir }: { readonly projectDir: string; readonly outputDir: string }) => new Promise((resolve) => {
         finishExport = () => {
           resolve({ projectDir, outputDir, entry: 'index.html', files: [{ path: 'index.html', bytes: 4 }], totalBytes: 4, fileName: 'Space Game', warnings: [] })
         }
       }),
       exportDesktop,
-    } as never)
+    })
     await expect.poll(toolNames).toEqual([...RELEASE_TOOLS, ...MULTIPLAYER_TOOLS].sort())
     const game = join(root, 'space')
     await mkdir(game)
@@ -518,14 +631,14 @@ describe('WASD Engine Plugins composition', () => {
       getPlatformSession: () => Promise.resolve(session),
     } as never)
     let finishExport: (() => void) | undefined
-    ctx.provide('godot', {
+    provideGodot(ctx, {
       exportWeb: ({ projectDir, outputDir }: { readonly projectDir: string; readonly outputDir: string }) => new Promise((resolve) => {
         finishExport = () => {
           resolve({ projectDir, outputDir, entry: 'index.html', files: [{ path: 'index.html', bytes: 4 }], totalBytes: 4, fileName: 'Space Game', warnings: [] })
         }
       }),
       exportDesktop,
-    } as never)
+    })
     await expect.poll(toolNames).toEqual([...RELEASE_TOOLS, ...MULTIPLAYER_TOOLS].sort())
     const game = join(root, 'space')
     await mkdir(game)
@@ -594,7 +707,7 @@ describe('WASD Engine Plugins composition', () => {
       getState: () => Promise.resolve({ links: { usageUrl: `${SITE}/account/usage` } }),
       getPlatformSession: () => Promise.resolve({ origin: SITE, token: 'token-1', userId: 'user-1' }),
     } as never)
-    ctx.provide('godot', {
+    provideGodot(ctx, {
       async exportWeb({ projectDir, outputDir }: { readonly projectDir: string; readonly outputDir: string }) {
         await mkdir(outputDir, { recursive: true })
         await writeFile(join(outputDir, 'index.html'), 'game')
@@ -602,7 +715,7 @@ describe('WASD Engine Plugins composition', () => {
       },
       exportDesktop,
       checkWeb: () => Promise.reject(new Error('The Web check runs in the WASD Engine Desktop app.')),
-    } as never)
+    })
     await expect.poll(toolNames).toEqual([...RELEASE_TOOLS, ...MULTIPLAYER_TOOLS].sort())
     const game = join(root, 'space')
     await mkdir(join(game, '.wasdengine'), { recursive: true })
@@ -690,14 +803,14 @@ describe('WASD Engine Plugins composition', () => {
     } as never)
     const providers: GameMcpProvider[] = []
     ctx.provide('gameMcp', { provide: (provider: GameMcpProvider) => { providers.push(provider); return () => {} } } as never)
-    ctx.provide('godot', {
+    provideGodot(ctx, {
       async exportWeb({ projectDir, outputDir }: { readonly projectDir: string; readonly outputDir: string }) {
         await mkdir(outputDir, { recursive: true })
         await writeFile(join(outputDir, 'index.html'), 'game')
         return { projectDir, outputDir, entry: 'index.html', files: [{ path: 'index.html', bytes: 4 }], totalBytes: 4, fileName: 'Space Game', warnings: [] }
       },
       exportDesktop,
-    } as never)
+    })
     await expect.poll(toolNames).toEqual([...RELEASE_TOOLS, ...MULTIPLAYER_TOOLS].sort())
     await expect.poll(() => providers.length).toBe(1)
     const game = join(root, 'space')
@@ -800,7 +913,7 @@ describe('WASD Engine Plugins composition', () => {
 
   it('refuses a network path that a Session\'s agent names before it opens the folder', async () => {
     const { ctx, toolNames, call } = await compose({})
-    ctx.provide('godot', { exportWeb: () => Promise.reject(new Error('not used')) } as never)
+    provideGodot(ctx, { exportWeb: () => Promise.reject(new Error('not used')) })
     await expect.poll(toolNames).toContain('wasd_export_web')
     for (const project of ['//host/share/game', '\\\\host\\share\\game']) {
       const refused = await call('wasd_export_web', { project, check: false })
@@ -856,13 +969,13 @@ describe('WASD Engine Plugins composition', () => {
     const { ctx, toolNames, call } = await compose({ voiceExtensionsPath: extensions })
     // Whether each export found webrtc-native, which the lobbies of a desktop build connect through.
     const found: boolean[] = []
-    ctx.provide('godot', {
+    provideGodot(ctx, {
       exportWeb: () => Promise.reject(new Error('not used')),
       async exportDesktop(request: { readonly projectDir: string; readonly platform: string; readonly outputDir: string }) {
         found.push(await readFile(join(request.projectDir, 'addons', 'wasd_native', 'webrtc.gdextension'), 'utf8').then(() => true, () => false))
         return await exportDesktop(request)
       },
-    } as never)
+    })
     await expect.poll(toolNames).toEqual([...RELEASE_TOOLS, ...MULTIPLAYER_TOOLS].sort())
     const dir = await multiplayerProject({ config: '[wasd]\nmode="player_hosted"\n' })
     const text = (result: Awaited<ReturnType<typeof call>>) => result.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('')
@@ -896,7 +1009,7 @@ describe('WASD Engine Plugins composition', () => {
       getState: () => Promise.resolve({ links: { usageUrl: `${ORIGIN}/account/usage` } }),
       getPlatformSession: () => Promise.resolve({ origin: ORIGIN, token: TOKEN, userId: 'user-1' }),
     } as never)
-    ctx.provide('godot', { exportWeb: () => Promise.reject(new Error('not used')) } as never)
+    provideGodot(ctx, { exportWeb: () => Promise.reject(new Error('not used')) })
     await expect.poll(toolNames).toEqual([...RELEASE_TOOLS, ...MULTIPLAYER_TOOLS].sort())
     const prompt = await ctx.systemPrompt.assemble()
     expect(prompt.sections.find(section => section.name === 'multiplayer')?.text).toBe(MULTIPLAYER_PROMPT)

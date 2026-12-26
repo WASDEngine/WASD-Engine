@@ -163,10 +163,11 @@ else
   [ "$found" = "$git_version" ] || die "$source_archive holds Git $found, not $git_version"
 
   # Git without gettext, Perl, Python, Tcl/Tk, and expat, which leave out translations, the Perl and Python commands,
-  # the graphical tools, and the WebDAV push helper. RUNTIME_PREFIX makes Git find its programs and templates from
-  # the folder it runs in, wherever the app installs it. SKIP_DASHED_BUILT_INS keeps only the dashed programs that
-  # Git's transports start, which NO_INSTALL_HARDLINKS links instead of hard-linking; runtime.py prepare copies them.
-  # curl-config and the libraries are macOS's own: libcurl, zlib, and libiconv.
+  # the graphical tools, and the WebDAV push helper, and without Rust, which the Xcode Command Line Tools do not hold
+  # and which only repositories that keep SHA-1 and SHA-256 names side by side need. RUNTIME_PREFIX makes Git find its
+  # programs and templates from the folder it runs in, wherever the app installs it. SKIP_DASHED_BUILT_INS keeps only
+  # the dashed programs that Git's transports start, which NO_INSTALL_HARDLINKS links instead of hard-linking;
+  # runtime.py prepare copies them. curl-config and the libraries are macOS's own: libcurl, zlib, and libiconv.
   make_flags=(
     prefix=/
     RUNTIME_PREFIX=YesPlease
@@ -175,6 +176,7 @@ else
     NO_PYTHON=YesPlease
     NO_TCLTK=YesPlease
     NO_EXPAT=YesPlease
+    NO_RUST=YesPlease
     NO_DARWIN_PORTS=YesPlease
     NO_FINK=YesPlease
     NO_INSTALL_HARDLINKS=YesPlease
@@ -212,7 +214,8 @@ Git is free software under the GNU General Public License, version 2; COPYING ho
 The programs are built from Git's release source, $source_url
 (SHA-256 $source_sha256), unchanged, by wasdengine/git/build.sh of https://github.com/$repository,
 which links them to the libraries of macOS only and leaves out the programs that MinGit, Git for Windows' Git for
-other programs, also leaves out. That source is the corresponding source.
+other programs, also leaves out. That source is the corresponding source, which the release of this runtime,
+https://github.com/$repository/releases/tag/git-$version, holds too.
 EOF
 fi
 

@@ -1,5 +1,5 @@
 ---
-description: "把 WASD Engine 的游戏工具提供给同一台电脑上的其他 agent（智能体），例如 Claude Code 或 Codex：回环 Streamable HTTP 端点及其令牌、由游戏工具插件与 WASD Engine 插件填充的 provider 注册表、搜索与按名调用工具、创建不含 Session 的游戏项目的工具、已连接 agent 的游戏所在的 Session、gameMcp Remote、game-mcp/reveal、game-mcp/tool-result 与 game-mcp/project-created 事件、game-mcp/activity waterfall（瀑布式事件）、桌面引导与设置显示的设置提示词，以及 WASD Engine 未登录时对工具调用的拒绝。"
+description: "把 WASD Engine 的游戏工具提供给本机或通过专用代理连接的其他 agent（智能体），例如 Claude Code 或 Codex：回环 Streamable HTTP 端点及其令牌、由游戏工具插件与 WASD Engine 插件填充的 provider 注册表、搜索与按名调用工具、创建不含 Session 的游戏项目的工具、已连接 agent 的游戏所在的 Session、gameMcp Remote、game-mcp/reveal、game-mcp/tool-result 与 game-mcp/project-created 事件、game-mcp/activity waterfall（瀑布式事件）、桌面引导与设置显示的设置提示词，以及 WASD Engine 未登录时对工具调用的拒绝。"
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-让这台电脑上的 Claude Code、Codex 和其他 agent 通过 MCP 使用 WASD Engine 的游戏工具。Host 插件监听 `http://127.0.0.1:9273/mcp`，要求提供其数据文件夹中的令牌且 WASD Engine 已登录，并提供游戏工具插件贡献的 `godot_*`、`unreal_*`、`blender_*`、`asset_*`、`audio_*` 等工具，外加 `search_game_tools`、`call_game_tool`，以及创建游戏项目的 `create_game_project`，它创建的项目在 WASD Engine 中列出时不含 Session。已连接 agent 的游戏在属于它自己的 Session 里运行，因此会在 WASD Engine 窗口的「游戏」标签页中播放。[`@deepseek-ai/dsh-client-ui-game-mcp`](../ui-game-mcp/README.zh.md) 在登录后显示设置提示词。
+让 Claude Code、Codex 和其他 agent 通过 MCP 使用 WASD Engine 的游戏工具。Host 插件监听 `http://127.0.0.1:9273/mcp`，要求提供本地令牌或专用令牌且 WASD Engine 已登录，并提供游戏工具插件贡献的 `godot_*`、`unreal_*`、`blender_*`、`asset_*`、`audio_*` 等工具，外加 `search_game_tools`、`call_game_tool`，以及创建游戏项目的 `create_game_project`，它创建的项目在 WASD Engine 中列出时不含 Session。已连接 agent 的游戏在属于它自己的 Session 里运行，因此会在 WASD Engine 窗口的「游戏」标签页中播放。[`@deepseek-ai/dsh-client-ui-game-mcp`](../ui-game-mcp/README.zh.md) 在登录后显示设置提示词。
 
 ## 目录
 
@@ -77,7 +77,19 @@ tool_timeout_sec = 1800
 
 除非服务器条目设置了 `tool_timeout_sec`，Codex 会在 60 秒后停止一次工具调用；而上传大型构建的发布或较长的渲染需要数分钟，因此 Codex 条目允许 30 分钟。
 
-令牌是 32 个随机字节的 base64url 形式，首次启动时以 0600 权限写入 `<dataRoot>/token`，因此设置过一次的 agent 在重启后仍可使用。删除该文件后，下次启动会生成新令牌，此后每个 agent 都需要新的提示词。服务器发现其端口被无法证明自己持有令牌的程序占用时，也会生成新令牌，因为之前设置的 agent 会把令牌发给监听该端口的任何程序；共享数据文件夹的另一个 WASD Engine（例如与 Desktop 应用同时运行的 `dsh web`）能够证明这一点，因此令牌保持不变（[理解实现](#understand-the-implementation)）。
+本地令牌是 32 个随机字节的 base64url 形式，首次启动时以 0600 权限写入 `<dataRoot>/token`，因此设置过一次的 agent 在重启后仍可使用。删除该文件后，下次启动会生成新令牌，此后每个 agent 都需要新的提示词。服务器发现其端口被无法证明自己持有令牌的程序占用时，也会生成新令牌，因为之前设置的 agent 会把令牌发给监听该端口的任何程序；共享数据文件夹的另一个 WASD Engine（例如与 Desktop 应用同时运行的 `dsh web`）能够证明这一点，因此令牌保持不变（[理解实现](#understand-the-implementation)）。
+
+<a id="connect-through-a-private-network"></a>
+### 通过专用网络连接
+
+只向可信的 agent 授予此权限。它可以用 WASD Engine 的权限运行代码、修改文件并消耗登录账户的额度。本地提示词仅供本机使用。
+
+1. 在运行 WASD Engine 的电脑上使用仅允许可信设备访问的专用 HTTPS 反向代理。只将 `/mcp` 转发到 **设置 → 其他智能体** 中的回环地址，保留原始 `Host` 和 `Authorization` 请求头，并支持流式响应。请勿将代理公开到互联网。WASD Engine 不配置网络，也不开放外部端口。
+2. 展开 **通过专用网络连接**。输入代理的完整 DNS 名称，例如 `studio.example.test`，选择 **创建专用令牌**。离开设置前，请复制令牌并安全保存。主机名不含协议、端口、路径、通配符或 IP 地址。
+3. 在另一台电脑上，将 MCP 客户端的 Streamable HTTP 地址设为 `https://studio.example.test/mcp`，替换为实际代理名，必要时加上端口。发送 `Authorization: Bearer <private-token>`。项目和文件路径均使用运行 WASD Engine 的电脑上的绝对路径。如果 agent 需要编辑源文件，请单独配置文件访问。
+4. **撤销访问权限** 会移除专用令牌并通知运行中的调用停止。要轮换令牌，请先撤销再创建。已完成的文件修改会保留，agent 也可能已启动游戏或其他进程。
+
+专用网络访问默认关闭。只有正在监听的 Host 才能启用，每次只能启用一个名称。`<dataRoot>/private-<port>.json` 以 0600 权限保存主机名、授权 ID 和两个令牌的摘要。重启时只有端口和本地令牌都未改变才会恢复授权。只有创建令牌的设置窗口能收到一次专用令牌。专用网络连接有独立的客户端身份和 Session，窗口会列出这些 agent，直到撤销授权或重启。
 
 ### 已连接 agent 获得的内容
 
@@ -182,14 +194,15 @@ agent 会在一次性文件夹中测试和试验，例如 Claude Code 位于 `/t
 <details>
 <summary>实现细节——点击展开</summary>
 
-监听器只绑定 `127.0.0.1`。每个请求都必须指向端点路径或 `/token-proof`，通过 MCP SDK 的 localhost Host 与 Origin 检查（以阻止 DNS 重绑定和来自浏览器页面的跨站请求），并在端点处携带令牌，令牌以常数时间比较校验；其他请求仅凭请求头就得到 404、403 或 401，请求体的任何部分都不会被读取。被放行请求的 POST 请求体在 4 MiB 以内读取。配置的端口被占用时，服务器不会改为监听另一个端口，因为设置提示词中的端口只到下次启动前有效。它用一个对 `/token-proof` 的 GET 请求和一个随机挑战，向占用者索取以令牌为密钥对该挑战计算的 HMAC-SHA256；正在监听的服务器发送该值时不附带令牌，该值也不透露令牌的任何信息；每次尝试都会重新读取令牌文件，因为共享数据文件夹的另一个 WASD Engine 可能已更改它。在 `portHolderTimeoutMs` 内用该证明作答的占用者，是以相同令牌为同一批 agent 提供服务的另一个 WASD Engine：服务器处于待命状态，其视图处于 `standby` 状态，端点和提示词不变。不这样作答的占用者是其他程序：第一次遇到时，服务器会生成新令牌，使从 agent 那里拿到旧令牌的程序在服务器开始监听后无法使用，并在视图中请用户退出该程序，再重新设置 agent。无论哪种情况，服务器都会每隔 `portRetryMs` 再次尝试该端口，端口一空出就开始监听，无需重启。被放行的请求会立即计入见过的 agent，然后如[服务器指令](#server-instructions)所述等待组合，等待通过用 `ctx.get('loader')` 读到的 Loader 服务的 `await()` 进行。MCP SDK 的 `createMcpHandler` 为每个请求创建一个低层 MCP 服务器，以无状态方式提供 2026-07-28 协议修订版以及 2025 年的各修订版；其工具列表与指令取自当时的目录。服务器不声明 `tools.listChanged`，因此 agent 在两次调用之间不保持任何打开的请求：对于声明了列表变化的服务器，Claude Code 会保持一个打开的 `subscriptions/listen` 流；WASD Engine 退出后，它会在约 13 分钟内反复重试该服务器，然后在该会话余下的时间里不再使用它。没有这个流，agent 的会话就能在 WASD Engine 退出后继续存在，WASD Engine 再次打开后它的第一次调用会到达新的运行。agent 保留它连接时收到的工具列表：`call_game_tool` 可以调用其列表中没有的工具，而调用服务器已不再提供的工具时，服务器会回答没有这样的工具。
+监听器只绑定 `127.0.0.1`。本地请求必须使用回环 Host、通过 MCP SDK 的 localhost Origin 检查，且访问 `/mcp` 时须携带本地令牌。只有本地 Host 可以访问 `/token-proof`。专用网络请求须使用已启用的完整 Host（可带端口），不带 Origin，且只能携带专用令牌访问 `/mcp`。使用回环 Host 且携带 `Forwarded`、`X-Forwarded-*`、`X-Real-IP` 或 `Via` 请求头时，服务器会拒绝请求，包括证明请求。转发请求头不授予任何权限。服务器以常数时间比较令牌，并在读取请求体前拒绝不符合条件的请求。被放行请求的 POST 请求体在 4 MiB 以内读取。配置的端口被占用时，服务器不会改为监听另一个端口，因为设置提示词中的端口只到下次启动前有效。它用一个对 `/token-proof` 的 GET 请求和一个随机挑战，向占用者索取以令牌为密钥对该挑战计算的 HMAC-SHA256；正在监听的服务器发送该值时不附带令牌，该值也不透露令牌的任何信息；每次尝试都会重新读取令牌文件，因为共享数据文件夹的另一个 WASD Engine 可能已更改它。在 `portHolderTimeoutMs` 内用该证明作答的占用者，是以相同令牌为同一批 agent 提供服务的另一个 WASD Engine：服务器处于待命状态，其视图处于 `standby` 状态，端点和提示词不变。不这样作答的占用者是其他程序：第一次遇到时，服务器会生成新令牌，使从 agent 那里拿到旧令牌的程序在服务器开始监听后无法使用，并在视图中请用户退出该程序，再重新设置 agent。无论哪种情况，服务器都会每隔 `portRetryMs` 再次尝试该端口，端口一空出就开始监听，无需重启。被放行的请求会立即计入见过的 agent，然后如[服务器指令](#server-instructions)所述等待组合，等待通过用 `ctx.get('loader')` 读到的 Loader 服务的 `await()` 进行。MCP SDK 的 `createMcpHandler` 为每个请求创建一个低层 MCP 服务器，以无状态方式提供 2026-07-28 协议修订版以及 2025 年的各修订版；其工具列表与指令取自当时的目录。服务器不声明 `tools.listChanged`，因此 agent 在两次调用之间不保持任何打开的请求：对于声明了列表变化的服务器，Claude Code 会保持一个打开的 `subscriptions/listen` 流；WASD Engine 退出后，它会在约 13 分钟内反复重试该服务器，然后在该会话余下的时间里不再使用它。没有这个流，agent 的会话就能在 WASD Engine 退出后继续存在，WASD Engine 再次打开后它的第一次调用会到达新的运行。agent 保留它连接时收到的工具列表：`call_game_tool` 可以调用其列表中没有的工具，而调用服务器已不再提供的工具时，服务器会回答没有这样的工具。
 
-无状态服务不保留连接，因此服务器自行识别每个请求的 agent：依据 2026-07-28 请求信封中的客户端信息、同一 User-Agent 较早发出的 `initialize` 请求中的客户端信息、User-Agent 的产品名，否则视为通用 agent。agent 的名称不会成为 Session 列表中的标题。设置面板显示用该令牌调用过的 agent，最多八个；每当它们的顺序变化，服务器就把它们连同代表令牌的 SHA-256 摘要写入 `<dataRoot>/agents.json`（权限 0600），因此在令牌更换前，下次启动和处于待命状态的服务器都会列出它们。被拒绝但携带令牌格式之值的请求（令牌更换前设置的 agent 会发出这种请求）仅凭其 User-Agent 识别 agent；在同一 User-Agent 的请求携带该令牌之前，设置面板会请用户重新设置该 agent。
+无状态服务不保留连接，因此服务器自行识别每个请求的 agent：依据 2026-07-28 请求信封中的客户端信息、同一 User-Agent 较早发出的 `initialize` 请求中的客户端信息、User-Agent 的产品名，否则视为通用 agent。agent 的名称不会成为 Session 列表中的标题。设置面板显示用本地令牌调用过的 agent，最多八个；每当它们的顺序变化，服务器就把它们连同代表令牌的 SHA-256 摘要写入 `<dataRoot>/agents.json`（权限 0600），因此在令牌更换前，下次启动和处于待命状态的服务器都会列出它们。被拒绝但携带令牌格式之值的请求（令牌更换前设置的 agent 会发出这种请求）仅凭其 User-Agent 识别 agent；在同一 User-Agent 的请求携带该令牌之前，设置面板会请用户重新设置该 agent。
 
 | 文件 | 作用 |
 |---|---|
 | [`src/index.ts`](src/index.ts) | `GameMcpServer`：Config、provider 注册表、监听器生命周期、请求检查、对组合的等待、`gameMcp.watch` 流、`gameMcp.projectState`、`gameMcp.activity` 与 `gameMcp.callsRunning` |
 | [`src/http.ts`](src/http.ts) | 回环监听器，以及 Node 请求与 Web 标准请求、响应之间的转换 |
+| [`src/private-access.ts`](src/private-access.ts) | DNS 名称、专用令牌、验证信息和撤销授权 |
 | [`src/server.ts`](src/server.ts) | MCP 处理器、`tools/list` 与 `tools/call` 处理函数，以及确认页面的 URL 征询 |
 | [`src/catalog.ts`](src/catalog.ts) | 工具收集、列出、返回工具名称或插件指南的搜索、作为指令的概述，以及执行单次调用 |
 | [`src/projects.ts`](src/projects.ts) | `create_game_project`：其参数、默认位置、通过 `gameProjectController` 的创建，以及如何用每个引擎开始制作游戏 |
@@ -259,7 +272,7 @@ agent 会在一次性文件夹中测试和试验，例如 Claude Code 位于 `/t
 
 #### 模型可见内容
 
-provider 工具的结果是其渲染出的文本，Godot 与 Unreal 游戏的画面、Poly Haven 预览图、素材工具绘制的图片、调用请求时音频审阅的波形与频谱图、参考工具的联系表和保存的参考，以及 Blender 服务器发送的图像则作为图像附上。失败会变成带有错误消息的错误结果，例如 `Pass project: the absolute path of the folder that holds project.godot.`。`search_game_tools` 以文本返回结果：不带查询也不带插件时，返回服务器指令以及每个插件的就绪状态和工具名称；只指定插件而不带查询时，返回该插件的那一行、它的指南以及它每个工具的第一句说明；带查询时，返回插件行以及匹配的工具及其参数。`create_game_project` 返回一句给出新游戏项目及其文件夹的话、一句说明该文件夹是否包含 Git 仓库的话、请 agent 围绕服务器指令所列的插件规划游戏的要求、请 agent 在其中制作游戏的要求及如何用每个引擎开始（对于 Godot 是在安装扩展之前先写好 `project.godot`，对于 Unreal Engine 是使用 `unreal_project`）、如何把该文件夹传给游戏工具的说明（其中 Blender 的工具只在同时给出 `session` 时才接受 `project`），以及在调用未指明 `model` 时，请 agent 把自身 AI 模型的名称传给 `godot_run` 或 `godot_play` 的要求；设置了 `newGameGuidance` 时，其后空一行附上该文本，WASD Engine 的行把它设为其推荐的游戏制作提示中的指令；被拒绝的名称会得到与 Host 给出的原因相应的文本，例如 `"con.txt" is not a folder name that every computer accepts: Windows reserves CON, PRN, AUX, NUL, COM0 to COM9, COM¹, COM², COM³, LPT0 to LPT9, LPT¹, LPT², and LPT³ for devices, with or without an extension. Pass another name.`，位于临时文件夹中的 `location` 会得到 `<location> is in a temporary folder, whose files the system may delete, so WASD Engine creates no game project there.` 以及应改做什么的说明。WASD Engine 未登录时，每次调用都返回错误结果 `WASD Engine is signed out, and its game tools need a signed-in user. Ask the user to open WASD Engine and sign in, then call the tool again.`账号使用 Free、用量已用完且自动充值关闭或已达上限期间，每次调用都返回一段以原因开头的文本，例如 `The user's WASD Engine Free plan has used up its free AI credits, which do not refresh, so WASD Engine refuses every call of its game tools until they upgrade to Pro.`，请 agent 用一两句话告诉用户 Pro 会为游戏带来什么，并给出将账号升级的页面；如果用户的客户端展示了页面，文本取决于用户如何回应。付费套餐的用量用完后，一次消耗该用量的工具调用失败时返回一段以原因开头的文本，请 agent 告诉用户更多用量会为游戏带来什么，并给出套餐页面；对于自动充值已达上限的最高套餐，文本请 agent 先做其他工作，直到用量刷新。账号持有用量重置期间，这两段文本都先提到它，再提到需要付费的方式，例如 `They have 1 usage reset, which fills their AI credits back up to 100% and costs nothing.`，重置会到期时给出到期日期，说明只有用户能使用它以及在哪里使用，并给出套餐页面。
+如果工具设置了 `structuredContent: true` 且成功返回的 JSON 对象序列化后不超过 100,000 个 UTF-16 代码单元，MCP 的 `structuredContent` 也会包含该对象。更大的对象仅保留渲染后的结果。provider 工具的结果是其渲染出的文本，Godot 与 Unreal 游戏的画面、Poly Haven 预览图、素材工具绘制的图片、调用请求时音频审阅的波形与频谱图、参考工具的联系表和保存的参考，以及 Blender 服务器发送的图像则作为图像附上。失败会变成带有错误消息的错误结果，例如 `Pass project: the absolute path of the folder that holds project.godot.`。`search_game_tools` 以文本返回结果：不带查询也不带插件时，返回服务器指令以及每个插件的就绪状态和工具名称；只指定插件而不带查询时，返回该插件的那一行、它的指南以及它每个工具的第一句说明；带查询时，返回插件行以及匹配的工具及其参数。`create_game_project` 返回一句给出新游戏项目及其文件夹的话、一句说明该文件夹是否包含 Git 仓库的话、请 agent 围绕服务器指令所列的插件规划游戏的要求、请 agent 在其中制作游戏的要求及如何用每个引擎开始（对于 Godot 是在安装扩展之前先写好 `project.godot`，对于 Unreal Engine 是使用 `unreal_project`）、如何把该文件夹传给游戏工具的说明（其中 Blender 的工具只在同时给出 `session` 时才接受 `project`），以及在调用未指明 `model` 时，请 agent 把自身 AI 模型的名称传给 `godot_run` 或 `godot_play` 的要求；设置了 `newGameGuidance` 时，其后空一行附上该文本，WASD Engine 的行把它设为其推荐的游戏制作提示中的指令；被拒绝的名称会得到与 Host 给出的原因相应的文本，例如 `"con.txt" is not a folder name that every computer accepts: Windows reserves CON, PRN, AUX, NUL, COM0 to COM9, COM¹, COM², COM³, LPT0 to LPT9, LPT¹, LPT², and LPT³ for devices, with or without an extension. Pass another name.`，位于临时文件夹中的 `location` 会得到 `<location> is in a temporary folder, whose files the system may delete, so WASD Engine creates no game project there.` 以及应改做什么的说明。WASD Engine 未登录时，每次调用都返回错误结果 `WASD Engine is signed out, and its game tools need a signed-in user. Ask the user to open WASD Engine and sign in, then call the tool again.`账号使用 Free、用量已用完且自动充值关闭或已达上限期间，每次调用都返回一段以原因开头的文本，例如 `The user's WASD Engine Free plan has used up its free AI credits, which do not refresh, so WASD Engine refuses every call of its game tools until they upgrade to Pro.`，请 agent 用一两句话告诉用户 Pro 会为游戏带来什么，并给出将账号升级的页面；如果用户的客户端展示了页面，文本取决于用户如何回应。付费套餐的用量用完后，一次消耗该用量的工具调用失败时返回一段以原因开头的文本，请 agent 告诉用户更多用量会为游戏带来什么，并给出套餐页面；对于自动充值已达上限的最高套餐，文本请 agent 先做其他工作，直到用量刷新。账号持有用量重置期间，这两段文本都先提到它，再提到需要付费的方式，例如 `They have 1 usage reset, which fills their AI credits back up to 100% and costs nothing.`，重置会到期时给出到期日期，说明只有用户能使用它以及在哪里使用，并给出套餐页面。
 
 #### Token 影响
 
@@ -275,7 +288,7 @@ provider 工具的结果是其渲染出的文本，Godot 与 Unreal 游戏的画
 
 这些限制界定了服务器提供什么以及提供给谁；它们是本包当前的约束。
 
-- **仅限本机 agent**——端点绑定回环地址，因此其他电脑上的 agent 无法访问，没有回环网络访问权限的沙箱中的 agent 也无法访问。
+- **专用网络**——其他电脑上的 agent 需通过监听电脑上的[专用 HTTPS 代理](#connect-through-a-private-network)连接。服务器无法强制执行代理的 TLS 或网络访问规则。带 Origin 的浏览器请求不能使用此专用端点。
 - **完全信任**——持有令牌者可以用用户的权限在 Blender 中运行 Python、在游戏中求值表达式并运行游戏，WASD Engine 不会请求批准；agent 按其自身规则请求批准。提示词中包含令牌，因此用户只应把它粘贴到这台电脑上的 agent 中。
 - **单一端口**——第二个 Host（例如与 Desktop 应用同时运行的 `dsh web`）会发现端口已被占用。若它使用第一个 Host 的数据文件夹，其服务器会待命到第一个 Host 退出，因此由第一个 Host 为两个 Host 的 agent 提供服务，并在自己的窗口中运行它们的游戏；若使用其他数据文件夹，其 `dataRoot` 中的令牌会更换。服务器不回答令牌证明的 WASD Engine 视为其他程序，因此它们共享的令牌会更换，用该令牌设置的 agent 在那个 WASD Engine 重启后需要新的提示词。
 - **按调用列出 agent**——agent 用当前令牌调用过之后（本次运行或更早的运行中），设置面板就会列出它，因此用户已从中移除该服务器的 agent 在令牌更换前仍会被列出；发送旧令牌的 agent 仅凭其 User-Agent 识别，且只计 Host 启动以来的请求。

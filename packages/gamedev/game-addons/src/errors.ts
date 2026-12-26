@@ -11,7 +11,9 @@
  *   in the project; keep it, or remove or rename it first. Also when `project.godot`'s `[editor_plugins] enabled` holds
  *   no list of strings in a form Godot reads; write it as `PackedStringArray(...)` first.
  * - `GAME_ADDON_ALREADY_EXISTS`: a copy of the add-on is in `addons/` without a WASD Engine record, or the project
- *   has a newer version of it than the catalog's; install with `replace`, or keep the copy.
+ *   has a newer version of it than the catalog's. Manual copies need owner review and downgrades need `replace`.
+ * - `GAME_ADDON_LOCALLY_MODIFIED`: changed or unverified files require the owner's review in Add-ons.
+ * - `GAME_ADDON_REVIEW_STALE`: the reviewed copy or the proposed change no longer matches. Review the files again.
  * - `GAME_ADDON_NOT_INSTALLED`: the project does not have the add-on that a removal names.
  * - `GAME_ADDON_PROJECT_NOT_FOUND`: there is no project, its folder holds several, or a Godot add-on needs `project.godot`.
  * - `GAME_ADDON_OUTSIDE_PROJECT`: a folder of the project leads outside it, so nothing changes there.
@@ -41,6 +43,8 @@ export const GAME_ADDON_ERROR_CODES = [
   'GAME_ADDON_PERMISSION_DENIED',
   'GAME_ADDON_CONFLICT',
   'GAME_ADDON_ALREADY_EXISTS',
+  'GAME_ADDON_LOCALLY_MODIFIED',
+  'GAME_ADDON_REVIEW_STALE',
   'GAME_ADDON_NOT_INSTALLED',
   'GAME_ADDON_PROJECT_NOT_FOUND',
   'GAME_ADDON_OUTSIDE_PROJECT',

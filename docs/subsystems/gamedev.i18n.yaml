@@ -6,8 +6,8 @@
   en: 38f5b025b4dce7d9
   zh: 42038100f0aa5950
 /game-tools/composition:
-  en: 1413f781cd6ee9a2
-  zh: 860005a12f2e7d00
+  en: 868df6c3803bc71d
+  zh: efb3c355e705b2fc
 /game-tools/application-mcp-servers:
   en: 5e19a8d2880dff6d
   zh: ba75a01d67160cdc
@@ -21,8 +21,8 @@
   en: eeb72b6902764dfb
   zh: 364689cd569aa394
 /game-tools/godot-runs:
-  en: 06333e1b4a2bc93f
-  zh: aa67c04ea757d93d
+  en: 2b93df8d031f5491
+  zh: 0198b87a20c720d1
 /game-tools/godot-runs/runtime-resolution:
   en: 684f65b649e91a22
   zh: 9fb068820458d0b6
@@ -54,8 +54,8 @@
   en: 7682e35184c63031
   zh: 96953dfb1129fe77
 /game-tools/game-add-ons:
-  en: fa04c388b933aee3
-  zh: a6a05c706a5254b8
+  en: 9437928cabf7118e
+  zh: 16217fa9ebc2c9e1
 /game-tools/assets-tab:
   en: c0e7a1d6e3f157d7
   zh: 697806b841a84d0f
@@ -75,8 +75,8 @@
   en: 598834c2ed030166
   zh: 77f25de08c08beb1
 /game-tools/mcp-server-for-other-agents:
-  en: 7dd3a396bf0d6a94
-  zh: d9d2408e26a94364
+  en: 80ade01fc136365b
+  zh: 3a420021434f0f67
 /game-tools/agent-feedback-and-mcp-usage:
   en: 571a641939d52afe
   zh: 44c84bc9fef83749
@@ -87,5 +87,5 @@
   en: 8a47f72dac0b10d6
   zh: 31108460c9e79a6d
 /game-tools/remote-types:
-  en: eb12a6e5c2536efa
-  zh: 848df6f933cf9f81
+  en: edac47cfd8c5af13
+  zh: a9b2a114fd71eef2

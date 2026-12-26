@@ -9,11 +9,11 @@
  * computer.
  *
  * The Desktop app downloads LibGodot and Blender instead of shipping them, so their scripts place the runtimes in a
- * source checkout, for the end-to-end suites, and `runtimeReleaseProblems` checks that a release installs. A runtime
- * that the app ships, as Git will, goes into the prepared dsh tree with `stageRuntimeArchive`; `shippedRuntimeVersion`
- * reads which version of it the tree holds, and `replacementManifest` names the manifest that the environment gives
- * staging in place of the default one, which `checkWasdengineRuntimes` in `wasdengine-runtime-pins.ts` compares with
- * the version and the manifest SHA-256 that the kind pins.
+ * source checkout, for the end-to-end suites. A runtime that the app ships, as it does Git, goes into the prepared dsh
+ * tree with `stageRuntimeArchive`; `shippedRuntimeVersion` reads which version of it the tree holds, and
+ * `replacementManifest` names the manifest that the environment gives staging in place of the default one, which
+ * `checkWasdengineRuntimes` in `wasdengine-runtime-pins.ts` compares with the version and the manifest SHA-256 that the
+ * kind pins. `runtimeReleaseProblems` checks that the pinned release of either installs.
  *
  * Environment, for a kind whose prefix is `WASD_X`: `WASD_X_DIR` names a local folder holding `manifest.json` and its
  * archives; `WASD_X_MANIFEST_URL` replaces the default manifest, which then must have the SHA-256 that
@@ -108,7 +108,7 @@ export interface RuntimeKind<A extends RuntimeArchive, M extends RuntimeManifest
   describe(manifest: M): string
 }
 
-/** The platforms that the Desktop app is released for, whose users download its runtimes. */
+/** The platforms that the Desktop app is released for, each of which needs a build of every runtime. */
 const RELEASE_TARGETS: readonly RuntimeTarget[] = [{ platform: 'darwin', arch: 'arm64' }, { platform: 'win32', arch: 'x64' }]
 
 /**
@@ -486,10 +486,10 @@ export async function placeRuntimeArchive<A extends RuntimeArchive, M extends Ru
 }
 
 /**
- * List what keeps the release of a runtime that the app downloads from installing on the platforms that the Desktop app
- * is released for: a release that is missing or still a draft, a manifest with another SHA-256 than the pin, a platform
- * without a build, and an archive or a file in it that differs from what the manifest lists. Every archive downloads
- * into a temporary folder, which is deleted afterwards.
+ * List what keeps the release of a runtime that the app downloads or ships from installing on the platforms that the
+ * Desktop app is released for: a release that is missing or still a draft, a manifest with another SHA-256 than the pin,
+ * a platform without a build, and an archive or a file in it that differs from what the manifest lists. Every archive
+ * downloads into a temporary folder, which is deleted afterwards.
  * @param kind - the runtime's manifest format, checks, package, and environment variables.
  * @param env - Environment that selects another runtime source than the pinned release.
  * @returns Problems, empty when the runtime downloads and unpacks as pinned for every one of those platforms.

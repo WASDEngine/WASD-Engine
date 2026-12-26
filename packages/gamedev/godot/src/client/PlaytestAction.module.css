@@ -33,6 +33,30 @@
   }
 }
 
+.release {
+  position: absolute;
+  inset-block-start: 8px;
+  inset-inline-end: 8px;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  corner-shape: round;
+  background: rgb(18 18 25 / 78%);
+  color: #fff;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .release:hover {
+    background: #121219;
+  }
+}
+
+.release:focus-visible,
 .play:focus-visible {
   outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
   outline-offset: 3px;

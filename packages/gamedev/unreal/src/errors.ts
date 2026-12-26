@@ -4,6 +4,7 @@
  * @module @deepseek-ai/dsh-unreal/src/errors
  */
 import { HarnessError } from '@deepseek-ai/dsh-error'
+import type { EXPORT_UNAVAILABLE } from '@deepseek-ai/dsh-godot'
 
 /** The codes of {@link UnrealError}. */
 export const UNREAL_ERROR = {
@@ -15,6 +16,11 @@ export const UNREAL_ERROR = {
   project: 'UNREAL_PROJECT',
   /** The project's code did not compile, or the game was not packaged. */
   build: 'UNREAL_BUILD',
+  /**
+   * This computer cannot export a game for the platform. Every engine's exports use this code, so that a release can
+   * leave the platform out.
+   */
+  export: 'GAME_EXPORT_UNAVAILABLE' satisfies typeof EXPORT_UNAVAILABLE,
   /** The windowless editor did not start, ended, or refused a request. */
   editor: 'UNREAL_EDITOR',
   /** No Unreal game of the Session runs, or it ended while it started. */

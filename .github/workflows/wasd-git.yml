@@ -1,9 +1,9 @@
 # Build the WASD Engine Git runtime (wasdengine/git/BUILD.md) for macOS arm64
 # and Windows x64, smoke-test each build, and, when run on the default branch,
-# publish the archives and their merged manifest.json as the GitHub release
-# git-<version>, whose manifest.json Desktop packaging reads. A run on another
-# branch builds and uploads workflow artifacts only. Runs on manual dispatch
-# only.
+# publish the archives, the Git source that the macOS programs are built from,
+# and the merged manifest.json as the GitHub release git-<version>, whose
+# manifest.json Desktop packaging reads. A run on another branch builds and
+# uploads workflow artifacts only. Runs on manual dispatch only.
 #
 # Actions are pinned to full commit SHAs (the release is noted beside each).
 name: Git runtime
@@ -92,12 +92,15 @@ jobs:
           ${{ matrix.python }} -I wasdengine/git/smoke.py
           --runtime "$RUNNER_TEMP/$SMOKE_NAME/runtime/${{ matrix.artifact }}" --work "$RUNNER_TEMP/$SMOKE_NAME/work"
 
-      - name: Upload the archive
+      # Git's license, GPL-2.0, asks for the source beside the programs, so the release also holds the tarball that
+      # build.sh checked and built.
+      - name: Upload the archive and its source
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: git-${{ matrix.artifact }}
           path: |
             ${{ runner.temp }}/git-out/git-*.tar.gz
+            ${{ runner.temp }}/git-out/git-*.tar.xz
             ${{ runner.temp }}/git-out/manifest.json
           if-no-files-found: error
           compression-level: 0
@@ -179,7 +182,7 @@ jobs:
         run: |
           release_dir="$RUNNER_TEMP/release"
           mkdir -p "$release_dir"
-          cp "$RUNNER_TEMP"/artifacts/git-*/git-*.tar.gz "$release_dir/"
+          cp "$RUNNER_TEMP"/artifacts/git-*/git-*.tar.gz "$RUNNER_TEMP"/artifacts/git-*/git-*.tar.xz "$release_dir/"
           python3 -I wasdengine/git/runtime.py merge --output "$release_dir/manifest.json" "$RUNNER_TEMP"/artifacts/git-*/manifest.json
           python3 -I wasdengine/git/runtime.py verify --manifest "$release_dir/manifest.json" --dir "$release_dir" \
             --version "$VERSION" --base-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/git-$VERSION/"
@@ -204,7 +207,7 @@ jobs:
           tag="git-$VERSION"
           git=$(jq -j .git "$release_dir/manifest.json")
           title="Git runtime $VERSION"
-          notes="WASD Engine Git runtimes $VERSION for macOS arm64 and Windows x64, which the Desktop apps ship for project history: Git $git built from its release source with macOS's own libraries, and MinGit of Git for Windows $git unchanged. Git is licensed under GPL-2.0; each archive's SOURCE.txt names the corresponding source, and wasdengine/git/BUILD.md describes the build. Built by $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID."
+          notes="WASD Engine Git runtimes $VERSION for macOS arm64 and Windows x64, which the Desktop apps ship for project history: Git $git built from its release source with macOS's own libraries, and MinGit of Git for Windows $git unchanged. Git is licensed under GPL-2.0; git-$git.tar.xz is the source that the macOS programs are built from, each archive's SOURCE.txt names the corresponding source, and wasdengine/git/BUILD.md describes the build. Built by $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID."
           if draft=$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null); then
             if [ "$draft" != true ]; then
               echo "::error::The release $tag is already published and must not change; dispatch a new runtime version."
@@ -214,6 +217,6 @@ jobs:
           else
             gh release create "$tag" --draft --target "$GITHUB_SHA" --title "$title" --notes "$notes"
           fi
-          gh release upload "$tag" "$release_dir"/git-*.tar.gz --clobber
+          gh release upload "$tag" "$release_dir"/git-*.tar.gz "$release_dir"/git-*.tar.xz --clobber
           gh release upload "$tag" "$release_dir/manifest.json" --clobber
           gh release edit "$tag" --draft=false --prerelease --title "$title" --notes "$notes"

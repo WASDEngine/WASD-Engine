@@ -47,8 +47,12 @@ export async function renewToken(file: string): Promise<string> {
   return token
 }
 
-/** The value of a `Bearer` header, or undefined for another header or none. */
-function bearerValue(header: string | null): string | undefined {
+/**
+ * Read the access token from an Authorization header.
+ * @param header - header value, or null when absent.
+ * @returns the value after Bearer, or undefined for another scheme or none.
+ */
+export function bearerValue(header: string | null): string | undefined {
   return /^Bearer\s+(\S+)\s*$/iu.exec(header ?? '')?.[1]
 }
 

@@ -7,8 +7,10 @@ import { materializePayload } from '@deepseek-ai/dsh-app-mcp'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { OwnBuild, UnrealEngine } from '../src/engine.ts'
 import { isUnused } from '@deepseek-ai/dsh-game-mcp/kit'
+import type { GameExportPlatform } from '@deepseek-ai/dsh-godot'
 import { statusMessage, UnrealInstallation, type InstallationOptions, type OwnBuildSource, type UnrealStatus } from '../src/installation.ts'
 import { EPIC_TERMS, WrongBuildError, type OwnBuildFound } from '../src/own-build.ts'
+import type { OwnTarget } from '../src/targets.ts'
 import { fakeCommands, fakePlatform, installFakeUnreal, type FakeSystem, type FakeUnreal, type FakeUnrealConfig } from './fake-unreal.ts'
 import { going, scratch, until, writeFiles } from './scratch.ts'
 import { studio } from './studio.ts'
@@ -412,8 +414,27 @@ function ownBuild(engine: UnrealEngine, found: OwnBuildFound = { state: 'downloa
   answer: Promise<undefined> | undefined
   reads: number
   readonly installs: string[]
+  /** The systems whose add-ons the installed build lacks, and how often a look for them began. */
+  missing: () => Promise<GameExportPlatform[]>
+  looks: number
+  /** The add-on downloads that began, and what ends each. */
+  readonly targets: { readonly platform: string; readonly signal: AbortSignal; readonly done: PromiseWithResolvers<OwnTarget> }[]
 } {
   const own = {
+    targets: [] as ReturnType<typeof ownBuild>['targets'],
+    targetUnavailable: (platform: string) => Promise.resolve(platform === 'windows' ? undefined : `No add-on for ${platform}.`),
+    missing: () => Promise.resolve([] as GameExportPlatform[]),
+    looks: 0,
+    missingTargets: () => {
+      own.looks += 1
+      return own.missing()
+    },
+    installTarget: (platform: string, signal: AbortSignal) => {
+      const done = Promise.withResolvers<OwnTarget>()
+      signal.addEventListener('abort', () => { done.reject(signal.reason as Error) }, { once: true })
+      own.targets.push({ platform, signal, done })
+      return done.promise
+    },
     found,
     failure: undefined as Error | undefined,
     unread: undefined as Error | undefined,
@@ -690,6 +711,77 @@ describe('UnrealInstallation with WASD Engine\'s own build', () => {
     expect(await installation.require(going)).toEqual({ state: 'ready', engine, plugin })
     expect(own.installs).toEqual([])
     expect(await programs()).toEqual([])
+  })
+
+  it('downloads an add-on once for all who ask for it, also when one of them stops waiting, and again after a failure', async () => {
+    const own = ownBuild({ platform: fakePlatform('mac', '/'), root: '/build', version: '5.9.0', build: '61469031' })
+    const { installation } = await computer({}, { ownBuild: own })
+    const target: OwnTarget = { id: '0011223344556677', gamePlugins: new Set(), shaderPlugins: [], files: [] }
+    const impatient = new AbortController()
+    const stopped = installation.requireTarget('windows', impatient.signal)
+    const waits = installation.requireTarget('windows', going)
+    impatient.abort(new Error('The user pressed Stop.'))
+    await expect(stopped).rejects.toThrow('The user pressed Stop.')
+    expect(own.targets).toHaveLength(1)
+    own.targets[0]!.done.resolve(target)
+    expect(await waits).toBe(target)
+    const failed = installation.requireTarget('windows', going)
+    own.targets[1]!.done.reject(new Error('The network is gone.'))
+    await expect(failed).rejects.toThrow('The network is gone.')
+    const again = installation.requireTarget('windows', going)
+    own.targets[2]!.done.resolve(target)
+    expect(await again).toBe(target)
+    expect(await installation.targetUnavailable('windows', going)).toBeUndefined()
+    expect(await installation.targetUnavailable('web', going)).toBe('No add-on for web.')
+  })
+
+  it('downloads the add-ons that an installed build lacks, once in a run and only for a user who builds games with Unreal', async () => {
+    const folder = await scratch()
+    const engine = { platform: fakePlatform('mac', folder), root: '/build', version: '5.9.0', build: '61469031', own: OWN }
+    const own = ownBuild(engine, { state: 'installed', engine, plugin: '/build/WasdEngine-abc123/WasdEngine.uplugin' })
+    own.missing = () => Promise.resolve(['windows', 'web'])
+    let wanted = false
+    const { installation, data } = await computer({ xcode: '' }, { ownBuild: own, wanted: () => wanted })
+    wanted = true
+    // Nothing downloads before the user accepted Epic's license.
+    expect(await installation.view()).toMatchObject({ state: 'missing', needs: 'agreement' })
+    await writeFiles(data, { 'agreement.json': JSON.stringify(CURRENT_AGREEMENT) })
+    wanted = false
+    expect(await installation.view()).toMatchObject({ state: 'ready' })
+    expect(own.looks).toBe(0)
+    wanted = true
+    // The build is ready meanwhile, and an export that needs one of them joins its download.
+    expect(await installation.view()).toMatchObject({ state: 'ready' })
+    await until(() => own.targets.length === 2)
+    expect(own.targets.map(({ platform }) => platform)).toEqual(['windows', 'web'])
+    const target: OwnTarget = { id: '0011223344556677', gamePlugins: new Set(), shaderPlugins: [], files: [] }
+    const exporting = installation.requireTarget('web', going)
+    own.targets[0]!.done.reject(new Error('The network is gone.'))
+    own.targets[1]!.done.resolve(target)
+    expect(await exporting).toBe(target)
+    expect(await installation.install(going)).toMatchObject({ state: 'ready' })
+    expect([own.looks, own.targets.length]).toEqual([1, 2])
+  })
+
+  it('stays ready when it cannot look for add-ons', async () => {
+    const folder = await scratch()
+    const engine = { platform: fakePlatform('mac', folder), root: '/build', version: '5.9.0', build: '61469031', own: OWN }
+    const own = ownBuild(engine, { state: 'installed', engine, plugin: '/build/WasdEngine-abc123/WasdEngine.uplugin' })
+    own.missing = () => Promise.reject(new Error('The disk is gone.'))
+    const { installation, data } = await computer({ xcode: '' }, { ownBuild: own, wanted: () => true })
+    await writeFiles(data, { 'agreement.json': JSON.stringify(CURRENT_AGREEMENT) })
+    expect(await installation.install(going)).toMatchObject({ state: 'ready' })
+    await installation.dispose()
+    expect(installation.latest()).toMatchObject({ state: 'ready' })
+  })
+
+  it('ends the download of an add-on with the plugin', async () => {
+    const own = ownBuild({ platform: fakePlatform('mac', '/'), root: '/build', version: '5.9.0', build: '61469031' })
+    const { installation } = await computer({}, { ownBuild: own })
+    const refused = expect(installation.requireTarget('windows', going)).rejects.toThrow('The Unreal plugin stopped.')
+    await installation.dispose()
+    await refused
+    expect(own.targets[0]!.signal.aborted).toBe(true)
   })
 
   it('uses only an explicitly configured engine folder even with a managed download available', async () => {

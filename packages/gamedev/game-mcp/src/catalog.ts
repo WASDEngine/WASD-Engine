@@ -56,8 +56,11 @@ export const OVERVIEW_LIMIT = 4096
  * cannot do the job or would make the game worse. It stays within the first 512 characters, which OpenAI asks servers
  * to keep self-contained for Codex.
  */
-const PURPOSE = 'WASD Engine is the game development app open on this computer, and this server gives you its game tools, '
-  + 'which run here with the user\'s permissions. They raise the quality of the user\'s game beyond what code alone can make: '
+const LOCAL = 'WASD Engine is the game development app open on this computer, and this server gives you its game tools, '
+  + 'which run here with the user\'s permissions.'
+const PRIVATE = 'WASD Engine and its game tools run on another computer with the user\'s permissions. '
+  + 'Use absolute paths on that computer for projects and files.'
+const PURPOSE = ' They raise the quality of the user\'s game beyond what code alone can make: '
   + 'real 3D models, art, sound, tested add-ons, and a game you run and look at. Use them by default: skip one that fits the work '
   + 'only when it cannot do what the game needs or would make it worse, never to save time, and tell the user why.'
 
@@ -139,6 +142,7 @@ export interface McpToolListing {
 /** An MCP tool result. */
 export interface McpCallResult {
   readonly content: GameMcpContent[]
+  readonly structuredContent?: JsonObject
   readonly isError?: boolean
   /** The page where the user confirms what the call asked for, which the server may send as an elicitation. */
   readonly confirmation?: GameMcpConfirmation
@@ -360,22 +364,24 @@ export class GameToolCatalog {
   /**
    * Write the overview for the given providers, so that one search result describes one set of them.
    * @param providers - the providers, in their order.
+   * @param remote - whether the agent connects through a private proxy.
    * @returns the overview.
    */
-  private overviewOf(providers: readonly GameMcpProvider[]): string {
+  private overviewOf(providers: readonly GameMcpProvider[], remote = false): string {
     const plugins = providers.length === 0
       ? 'No plugin offers tools right now.'
       : `What each plugin adds, by the id that starts its tools' names:\n${providers.map(provider => `- ${provider.id}: ${provider.description}`).join('\n')}`
-    return [PURPOSE, WORKING, stepsWith(engineProviders(providers)), plugins, END].join('\n\n')
+    return [(remote ? PRIVATE : LOCAL) + PURPOSE, WORKING, stepsWith(engineProviders(providers)), plugins, END].join('\n\n')
   }
 
   /**
    * Write the server instructions: the overview alone. They hold no provider's guide, which an agent reads with
    * `search_game_tools` and `plugin`.
+   * @param remote - whether the agent connects through a private proxy.
    * @returns the instructions.
    */
-  instructions(): string {
-    return this.overview()
+  instructions(remote = false): string {
+    return this.overviewOf(this.providers(), remote)
   }
 
   /**
@@ -384,11 +390,12 @@ export class GameToolCatalog {
    * @param plugin - provider id that limits the search; with an empty query, the result holds the provider's guide and
    *   what each of its tools does.
    * @param signal - cancellation of the readiness reports.
+   * @param remote - whether the agent connects through a private proxy.
    * @returns as text: without words or plugin, the overview, then every plugin's readiness and tool names; for one
    *   plugin without words, its readiness and description, its guide, and the first sentence of each of its tools; for
    *   words, the plugins' readiness and descriptions and the matching tools with their parameters.
    */
-  async search(query: string, plugin: string | undefined, signal: AbortSignal): Promise<string> {
+  async search(query: string, plugin: string | undefined, signal: AbortSignal, remote = false): Promise<string> {
     const all = this.providers()
     const providers = all.filter(provider => plugin === undefined || provider.id === plugin)
     if (providers.length === 0) return plugin === undefined ? 'WASD Engine offers no game tools right now.' : `No plugin is named ${JSON.stringify(plugin)}.`
@@ -412,7 +419,7 @@ export class GameToolCatalog {
         return `- ${provider.id} (${state}): ${names.length === 0 ? 'none right now' : names.join(', ')}`
       })
       return boundText([
-        this.overviewOf(all),
+        this.overviewOf(all, remote),
         `Tools, by plugin, with whether the plugin is ready:\n${named.join('\n')}`,
         'Set plugin to read a plugin\'s guide and what each of its tools does, or search with a query to see tools\' parameters.',
       ].join('\n\n'))
@@ -494,7 +501,13 @@ export class GameToolCatalog {
         ? textContent(tool.definition.output.render(prepared.args, value))
         : [...await tool.content(value, prepared.args, exec)]
       const confirmation = tool.confirmation?.(value)
-      result = { content: boundContent(content), ...confirmation === undefined ? {} : { confirmation } }
+      // Never truncate a structured result into invalid JSON. Oversized results keep the bounded text.
+      const structured = tool.structuredContent === true && isRecord(value) && JSON.stringify(value).length <= MAX_TEXT_CHARS
+      result = {
+        content: boundContent(content),
+        ...structured ? { structuredContent: value } : {},
+        ...confirmation === undefined ? {} : { confirmation },
+      }
     } catch (error) {
       failure = error
       failed = true

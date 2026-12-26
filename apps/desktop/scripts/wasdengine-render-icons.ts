@@ -333,10 +333,21 @@ export async function renderWasdengineExportSplash(file: WasdengineExportSplashF
   const [viewWidth, viewHeight] = [Number(view[1]), Number(view[2])]
   const { width, height, logoWidth } = WASDENGINE_EXPORT_SPLASH_LAYOUT
   const logoHeight = Math.round(logoWidth * viewHeight / viewWidth)
-  const drawn = Buffer.from(source.replaceAll('var(--wasdengine-wordmark)', colors[WASDENGINE_EXPORT_SPLASH[file]]))
+  const color = colors[WASDENGINE_EXPORT_SPLASH[file]]
+  const drawn = Buffer.from(source.replaceAll('var(--wasdengine-wordmark)', color))
   const mark = await sharp(drawn, { density: 72 * logoWidth / viewWidth }).resize(logoWidth, logoHeight).png().toBuffer()
+  // Rasterize with the bundled font so this line travels with the fallback logo, including on the Web.
+  const fontfile = fileURLToPath(new URL('../../../packages/bundle/web-app/wasdengine/addons/wasd-ui/addon/fonts/Manrope.ttf', import.meta.url))
+  const caption = await sharp({ text: {
+    text: `<span foreground="${color}" alpha="86%">You can change or hide this logo in WASD Engine.</span>`,
+    font: 'Manrope Medium 23', fontfile, rgba: true,
+  } }).png().toBuffer({ resolveWithObject: true })
+  const top = Math.round((height - logoHeight - 28 - caption.info.height) / 2)
   return sharp({ create: { width, height, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } })
-    .composite([{ input: mark, left: Math.round((width - logoWidth) / 2), top: Math.round((height - logoHeight) / 2) }])
+    .composite([
+      { input: mark, left: Math.round((width - logoWidth) / 2), top },
+      { input: caption.data, left: Math.round((width - caption.info.width) / 2), top: top + logoHeight + 28 },
+    ])
     .png({ compressionLevel: 9 }).toBuffer()
 }
 

@@ -91,6 +91,14 @@ describe('the Godot tools over WASD Engine\'s MCP server', () => {
       + 'and set 3d/physics_engine="Jolt Physics" under [physics].\n\n')
   }, TIMEOUT)
 
+  it('finds the performance tool by frame metrics and profiler terms', async () => {
+    const { client } = await connected()
+    for (const query of ['profiler', 'profiling', 'fps', 'p95', 'p99', 'benchmark']) {
+      const result = await client.callTool({ name: 'search_game_tools', arguments: { plugin: 'godot', query } })
+      expect(text(result), query).toContain('godot_performance (Godot)')
+    }
+  }, TIMEOUT)
+
   it('names no Godot release in the instructions or the guide for configured runtime paths', async () => {
     const { client } = await connected()
     expect(client.getInstructions()).toContain(
@@ -239,6 +247,7 @@ describe('the Godot tools over WASD Engine\'s MCP server', () => {
     expect(mouse.isError).toBeFalsy()
     const measured = await client.callTool({ name: 'godot_performance', arguments: { seconds: 0.25 } })
     expect(measured.isError).toBeFalsy()
+    expect(measured.structuredContent).toMatchObject({ seconds: 0.25, frames: 0, frameMs: { p95: 0 } })
     expect(text(measured)).toMatch(/^Measured 0\.25 s of real time: 0 frames at 0\.0 FPS; the forward_plus renderer on fake draws/u)
     expect(text(await client.callTool({ name: 'godot_stop', arguments: { project } }))).toBe('Stopped the game.')
     expect(text(await client.callTool({ name: 'godot_screenshot', arguments: {} }))).toContain('call godot_run to start it again')

@@ -1,11 +1,13 @@
 /**
  * WASD Engine Plugins: WASD Engine's own features, which stay on in every profile (the plugin manager refuses to
- * switch this row off). It exports Godot games for the Web, Windows, macOS, Android, and iOS, records their previews,
- * and releases them to the WASD Engine site the app is signed in to, as numbered versions with share links, an animated
- * preview, and desktop downloads, public on the site's Explore page or private, through the `wasd_export_web`,
- * `wasd_export_desktop`, `wasd_export_mobile`, `wasd_record_preview`, and `wasd_release_game` tools of every Session and
- * of WASD Engine's MCP server, and puts games online through the multiplayer tools: player-hosted for free, or on
- * dedicated servers the site sells by monthly size, which the user always confirms on the site. The `wasdPlugins`
+ * switch this row off). It exports Godot games for the Web, Windows, macOS, Android, and iOS, and Unreal Engine games for
+ * those of the Web, Windows, and macOS that this computer can build them for, records their previews, and releases them
+ * to the WASD Engine site the app is signed in to, as numbered versions with share links, an animated preview, and
+ * desktop downloads, public on the site's Explore page or private, through the `wasd_export_web`, `wasd_export_desktop`,
+ * `wasd_export_mobile`, `wasd_record_preview`, and `wasd_release_game` tools of every Session and of WASD Engine's MCP
+ * server, and puts Godot games online through the multiplayer tools: player-hosted for free, or on dedicated servers the
+ * site sells by monthly size, which the user always confirms on the site. The Godot plugin finds the project of either
+ * engine and exports and records its game with the engine that made it (`ctx.godot`). The `wasdPlugins`
  * Remote tells the window what each project released and set up for multiplayer and where the site's Explore page is,
  * for the Export / Share and Multiplayer buttons of game project Sessions and Explore Games in the sidebar, shows each
  * project's launch page, its game's page on the site, in the right Sidebar's Launch page tab, where the user also
@@ -35,7 +37,7 @@ import { fileURLToPath } from 'node:url'
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { resolveGodotProject, type GodotProject } from '@deepseek-ai/dsh-godot'
+import { resolveGodotProject, type GameExportPlatform, type GameProject } from '@deepseek-ai/dsh-godot'
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import type {} from '@deepseek-ai/dsh-action-cards'
 import type {} from '@deepseek-ai/dsh-api-gateway'
@@ -55,11 +57,11 @@ import {
   connectedAgent, connectedMusicCredit, CreditsLedger, isGameWork, modelName, MUSIC_TOOL, namesProject, providerToolCredit,
   sessionCallCredit, WASD_PROVIDER, type ModelCredit, type ToolCredit,
 } from './credits.ts'
-import { MOBILE_BUILD_DIR, zipWebBuild } from './exports.ts'
+import { MOBILE_BUILD_DIR, zipWebBuild, type WriteZip } from './exports.ts'
 import { ReleaseFolders } from './folders.ts'
 import { LinkRequests } from './links.ts'
 import { MultiplayerApi } from './multiplayer-api.ts'
-import { readMultiplayerConfig } from './multiplayer-project.ts'
+import { MultiplayerSetupError, readMultiplayerConfig } from './multiplayer-project.ts'
 import {
   MCP_SURFACE, MULTIPLAYER_MCP_INSTRUCTIONS, MULTIPLAYER_PROMPT, multiplayerMcpTools, multiplayerToolDefinitions, SESSION_PROJECT,
   type ApprovalAnswer, type MultiplayerSurface, type MultiplayerToolHost,
@@ -69,8 +71,10 @@ import { GameLibrary, LIBRARY_ACTIVITY } from './library.ts'
 import { startDetached, systemRunning, systemUnpack } from './library-process.ts'
 import { addLackedExtensions, lackedExtensionsNote, nativeExtensionsFolder, type NativeExtensionsFinder } from './native-extensions.ts'
 import { encodePreview, savePreview } from './preview.ts'
-import { accountKey, linkedGame, projectView } from './game-link.ts'
-import { DESKTOP_BUILD_DIR, releaseGame, STATE_DIR, WEB_BUILD_DIR, WEB_CHECK_SCREENSHOT } from './release.ts'
+import { accountKey, linkedGame, projectRelease } from './game-link.ts'
+import {
+  exportDesktopBuilds, releaseGame, STATE_DIR, WEB_BUILD_DIR, WEB_CHECK_SCREENSHOT, type ReleaseDependencies,
+} from './release.ts'
 import { shareCardKind, sharePrompt } from './share-card.ts'
 import type { SiteAccess } from './site-client.ts'
 import { signInLink } from './site-sign-in.ts'
@@ -78,7 +82,8 @@ import { ProjectQueue } from './state.ts'
 import { networkPathError, wasdMcpProvider, wasdToolDefinitions, type PreviewRequest, type WasdToolHost } from './tools.ts'
 import { serveVideo, VIDEO_ROUTE } from './video.ts'
 import type {
-  WasdBrowserOutcome, WasdBrowserRequests, WasdLaunchPageChanges, WasdLaunchPageView, WasdLibraryOutcome, WasdLibraryView, WasdLinkRequests,
+  WasdBrowserOutcome, WasdBrowserRequests, WasdExportPlatform, WasdLaunchPageChanges, WasdLaunchPageView, WasdLibraryOutcome,
+  WasdLibraryView, WasdLinkRequests,
   WasdMobileBuild, WasdMobileFailure, WasdMultiplayerView, WasdProjectView, WasdSiteLinks, WasdVisibility, WasdVisibilityChange,
 } from './types.ts'
 
@@ -203,6 +208,11 @@ export interface Config {
    */
   launchPageTimeoutMs: number
   /**
+   * Longest wait, as the Export / Share dialog opens, for which platforms this computer can build an Unreal Engine game
+   * for, in milliseconds. A platform without an answer by then is offered, and its export says what is missing.
+   */
+  exportPlatformsTimeoutMs: number
+  /**
    * The archive of the native extensions that the multiplayer setup puts into player-hosted games and games with voice
    * chat (`wasdengine/voice-extensions/`), as the `wasd-native-<version>` release's `manifest.json` names it, with its
    * SHA-256; empty for none.
@@ -213,6 +223,12 @@ export interface Config {
   /** A folder holding `addons/wasd_native/` as `package.py` writes it, which wins over the archive, as for a local build. */
   voiceExtensionsPath: string
 }
+
+/** The platforms the Export / Share dialog lists, in its order. */
+const EXPORT_PLATFORMS: readonly WasdExportPlatform[] = ['windows', 'macos', 'web', 'android', 'ios']
+
+/** Those of {@link EXPORT_PLATFORMS} that an engine other than Godot exports for, on a computer that has what it needs. */
+const ENGINE_EXPORT_PLATFORMS: readonly GameExportPlatform[] = ['windows', 'macos', 'web']
 
 /** The answer of the library's requests where the plugin keeps no library. */
 const LIBRARY_ELSEWHERE: WasdLibraryOutcome = { ok: false, message: 'Games install in the WASD Engine Desktop app.' }
@@ -300,6 +316,7 @@ export default class WasdPlugins extends TypertRemoteService {
     serversPath: z.string().pattern(/^\/[A-Za-z0-9/_-]*$/u).default('/account/servers'),
     linkClaimTimeoutMs: z.natural().min(1).default(5000),
     launchPageTimeoutMs: z.natural().min(1).default(30_000),
+    exportPlatformsTimeoutMs: z.natural().min(1).default(3000),
     voiceExtensionsArchiveUrl: z.string().default('https://github.com/WASDEngine/WASD-Engine/releases/download/wasd-native-1.0.0/wasd-native-1.0.0.zip'),
     voiceExtensionsSha256: z.string().pattern(/^(?:[0-9a-f]{64})?$/u).default('744bfba0e5cb4088d613383b18a1c06d8e34d0b5e47d38fea9e212bda4019fa0'),
     voiceExtensionsPath: z.string().default(''),
@@ -450,14 +467,17 @@ export default class WasdPlugins extends TypertRemoteService {
         systemUnpack(process.platform),
         signal,
       )
+      const exportDesktop: ReleaseDependencies['exportDesktop'] = (projectDir, platform, outputDir, signal) => {
+        return scope.godot.exportDesktop({ projectDir, platform, outputDir }, signal)
+      }
+      const writeZip: WriteZip = (request, signal) => scope.godot.writeZip(request, signal)
       // The operations that write a project's state folder, or read the builds there, take the project's turn, so the
       // Session's agent and connected agents, which share these operations, never overlap on one project.
       const host: WasdToolHost = {
         project: async (requested, exec) => {
           const refused = networkPathError(requested, 'folder')
           if (refused !== undefined) throw refused
-          const base = await this.base(requested, exec)
-          return (await resolveGodotProject(base, requested, exec.signal)).dir
+          return await this.gameProject(await this.base(requested, exec), requested, exec.signal)
         },
         file: async (requested, exec) => {
           const refused = networkPathError(requested, 'file')
@@ -467,7 +487,7 @@ export default class WasdPlugins extends TypertRemoteService {
         exportWeb: (projectDir, zip, signal) => this.projects.run(projectDir, signal, async () => {
           const outputDir = resolve(projectDir, STATE_DIR, WEB_BUILD_DIR)
           const exported = await scope.godot.exportWeb({ projectDir, outputDir }, signal)
-          return zip ? { ...exported, zip: await zipWebBuild(exported, signal) } : exported
+          return zip ? { ...exported, zip: await zipWebBuild(exported, writeZip, signal) } : exported
         }),
         // The build's folder is the project's `.wasdengine/web`, where exportWeb writes it.
         checkWeb: (outputDir, signal) => this.projects.run(resolve(outputDir, '..', '..'), signal, () => {
@@ -486,17 +506,17 @@ export default class WasdPlugins extends TypertRemoteService {
           }
           return await images.save(data, 'image/jpeg', basename(path), exec.signal)
         },
-        exportDesktop: (projectDir, platforms, signal) => this.projects.run(projectDir, signal, async () => {
-          const builds = []
+        exportDesktop: (projectDir, platforms, signal, benchmark = false) => this.projects.run(projectDir, signal, async () => {
           const lacked = await addLackedExtensions(projectDir, await readMultiplayerConfig(projectDir), nativeExtensions, signal)
-          const warnings = lacked === undefined ? [] : [lackedExtensionsNote(lacked)]
-          for (const platform of platforms) {
-            const outputDir = resolve(projectDir, STATE_DIR, DESKTOP_BUILD_DIR, platform)
-            const exported = await scope.godot.exportDesktop({ projectDir, platform, outputDir }, signal)
-            builds.push({ platform, file: join(exported.outputDir, exported.entry), bytes: exported.bytes })
-            warnings.push(...exported.warnings)
+          const timed: ReleaseDependencies['exportDesktop'] = (dir, platform, outputDir, caller) =>
+            scope.godot.exportDesktop({ projectDir: dir, platform, outputDir, benchmark: true }, caller)
+          const { builds, notes } = await exportDesktopBuilds(projectDir, platforms, benchmark ? timed : exportDesktop, signal, benchmark)
+          const extensions = lacked === undefined ? [] : [lackedExtensionsNote(lacked)]
+          return {
+            projectDir,
+            builds: builds.map(({ platform, outputDir, entry, bytes }) => ({ platform, file: join(outputDir, entry), bytes })),
+            warnings: [...new Set([...notes, ...extensions, ...builds.flatMap(build => build.warnings)])],
           }
-          return { projectDir, builds, warnings: [...new Set(warnings)] }
         }),
         exportMobile: (projectDir, platforms, appleTeamId, signal) => this.projects.run(projectDir, signal, async () => {
           const builds: WasdMobileBuild[] = []
@@ -556,23 +576,23 @@ export default class WasdPlugins extends TypertRemoteService {
             const agent = exec.agent
             return releaseGame(request, {
               access: () => this.access(),
+              project: (projectDir, projectSignal) => this.gameProject(projectDir, '.', projectSignal),
               exportWeb: (projectDir, outputDir, exportSignal) => scope.godot.exportWeb({ projectDir, outputDir }, exportSignal),
               checkWeb: (outputDir, checkSignal) => {
                 return scope.godot.checkWeb({ outputDir, screenshot: resolve(outputDir, '..', WEB_CHECK_SCREENSHOT) }, checkSignal)
               },
-              exportDesktop: (projectDir, platform, outputDir, exportSignal) => {
-                return scope.godot.exportDesktop({ projectDir, platform, outputDir }, exportSignal)
-              },
+              exportDesktop,
               exportServer: (projectDir, outputDir, exportSignal) => scope.godot.exportServer({ projectDir, outputDir }, exportSignal),
+              writeZip,
               fetch: (input, init) => fetch(input, init),
               folders: this.folders,
               tempDir: tmpdir(),
               addonSource: ADDON_SOURCE,
               nativeExtensions,
-              credits: async (projectDir) => {
+              credits: async ({ dir, engine }) => {
                 // A connected agent's release credited the agent already, and its Session runs the window's model.
                 const credited = audience === 'session' && agent !== undefined ? await this.sessionModel(agent, exec.signal) : undefined
-                return await this.credits.release(projectDir, credited)
+                return await this.credits.release(dir, engine, credited)
               },
               // A release runs the game for a missing preview only in a Session, which the game plays in.
               ...agent === undefined ? {} : {
@@ -597,7 +617,13 @@ export default class WasdPlugins extends TypertRemoteService {
         await claimed.catch(() => {})
       }
       const multiplayerHost: MultiplayerToolHost = {
-        project: (requested, exec) => host.project(requested, exec),
+        project: async (requested, exec) => {
+          const { engine, dir } = await host.project(requested, exec)
+          if (engine !== 'godot') {
+            throw new MultiplayerSetupError(`WASD Engine's multiplayer works only in Godot games, and the game in ${dir} is made with Unreal Engine.`, 'WASD_MULTIPLAYER_ENGINE')
+          }
+          return dir
+        },
         access: () => this.access(),
         siteOrigin: () => this.siteOrigin(),
         fetch: (input, init) => fetch(input, init),
@@ -630,19 +656,21 @@ export default class WasdPlugins extends TypertRemoteService {
   }
 
   /**
-   * What a project folder released, for the Export / Share button.
+   * What a project folder holds and released, for the Export / Share button.
    * @param projectDir - absolute folder of a game project.
    * @param signal - cancellation.
-   * @returns whether it is a Godot project, the signed-in account's game on the site the app is signed in to, and
-   * another folder on this computer that releases the same game.
+   * @returns the engine of its game, the platforms this computer can build the game for, the signed-in account's game on
+   * the site the app is signed in to, and another folder on this computer that releases the same game.
    */
   @Remote
   async project(projectDir: string, signal: AbortSignal): Promise<WasdProjectView> {
     if (!isAbsolute(projectDir)) throw new Error('projectDir must be an absolute path.')
-    const origin = await this.siteOrigin()
-    const access = await this.access()
-    signal.throwIfAborted()
-    return await projectView(projectDir, origin, this.folders, access?.origin === origin ? access.account : undefined)
+    const project = await this.projectIn(projectDir, '.', signal)
+    const [released, platforms] = await Promise.all([
+      this.released(project?.dir ?? projectDir, signal),
+      project === undefined ? [] : this.exportPlatforms(project, signal),
+    ])
+    return { ...project === undefined ? {} : { engine: project.engine }, platforms, ...released }
   }
 
   /**
@@ -658,13 +686,14 @@ export default class WasdPlugins extends TypertRemoteService {
     const origin = await this.siteOrigin()
     const signedIn = await this.access()
     const access = signedIn?.origin === origin ? signedIn : undefined
-    const project = await projectView(projectDir, origin, this.folders, access?.account)
-    const config = project.godot ? await readMultiplayerConfig(projectDir) : undefined
+    const { game: released } = await projectRelease(projectDir, origin, this.folders, access?.account)
+    const godot = (await this.projectIn(projectDir, '.', signal))?.engine === 'godot'
+    const config = godot ? await readMultiplayerConfig(projectDir) : undefined
     const serversUrl = new URL(this.config.serversPath, origin).href
     const view = {
-      godot: project.godot,
+      godot,
       ...config === undefined ? {} : { mode: config.mode },
-      ...project.game === undefined ? {} : { game: project.game },
+      ...released === undefined ? {} : { game: released },
       serversUrl,
     }
     const game = config?.mode === 'dedicated' && access !== undefined ? await linkedGame(projectDir, origin, access.account) : undefined
@@ -694,7 +723,7 @@ export default class WasdPlugins extends TypertRemoteService {
    * @param folder - absolute folder of a Session; the project is the one the game tools find there, in the folder or
    * the levels below it.
    * @param signal - cancellation.
-   * @returns the view; `no-project` for a folder without a Godot project, or on a network share.
+   * @returns the view; `no-project` for a folder without a game project, or on a network share.
    */
   @Remote
   async launchPage(folder: string, signal: AbortSignal): Promise<WasdLaunchPageView> {
@@ -939,22 +968,22 @@ export default class WasdPlugins extends TypertRemoteService {
   }
 
   /**
-   * The Godot project a credited call worked on. The call may have succeeded without reading the project it named, so a
+   * The game project a credited call worked on. The call may have succeeded without reading the project it named, so a
    * path on another computer is opened only when it lies in `base`, which the Session has open.
    * @param requested - the project the call named, absolute or relative to `base`.
    * @param base - the calling Session's working directory; absent for a connected agent's call without a Session.
    * @param signal - cancellation.
-   * @returns the absolute folder holding `project.godot`, or undefined when the call named none and `base` is absent, it
-   * named one on another computer outside `base`, or the project cannot be found.
+   * @returns the absolute project folder, or undefined when the call named none and `base` is absent, it named one on
+   * another computer outside `base`, or the project cannot be found.
    */
   private async projectOf(requested: string | undefined, base: string | undefined, signal: AbortSignal): Promise<string | undefined> {
     const local = requested !== undefined && isAbsolute(requested) && networkPathError(requested, 'folder') === undefined
     const from = local ? requested : base
     if (from === undefined) return undefined
     try {
-      return (await resolveGodotProject(from, requested, signal)).dir
+      return (await this.gameProject(from, requested, signal)).dir
     } catch {
-      // A call outside a Godot project, such as one before the project exists, credits no project.
+      // A call outside a game project, such as one before the project exists, credits no project.
       return undefined
     }
   }
@@ -1009,22 +1038,68 @@ export default class WasdPlugins extends TypertRemoteService {
   }
 
   /**
-   * The game project whose launch page a Session's folder shows.
-   * @param folder - absolute folder of a Session.
+   * The game project that a request names, whichever engine made it; only one of Godot's while no Godot plugin runs.
+   * @param workingDirectory - absolute folder that the requested one is relative to.
+   * @param requested - project folder the request names; undefined finds the nearest one in the working directory.
    * @param signal - cancellation.
-   * @returns the project; undefined for a folder without a Godot project, or on a network share, which the game tools
-   * refuse.
+   * @returns the project.
+   * @throws an error named `GodotProjectError` when there is none.
    */
-  private async launchProject(folder: string, signal: AbortSignal): Promise<GodotProject | undefined> {
-    if (!isAbsolute(folder)) throw new Error('folder must be an absolute path.')
-    if (networkPathError(folder, 'folder') !== undefined) return undefined
+  private async gameProject(workingDirectory: string, requested: string | undefined, signal: AbortSignal): Promise<GameProject> {
+    const godot = this.ctx.get('godot')
+    if (godot !== undefined) return await godot.gameProject(workingDirectory, requested, signal)
+    const { dir, name } = await resolveGodotProject(workingDirectory, requested, signal)
+    return { engine: 'godot', dir, ...name === undefined ? {} : { name } }
+  }
+
+  /** The project that {@link gameProject} finds in a folder, or undefined for a folder without a game project. */
+  private async projectIn(folder: string, requested: string | undefined, signal: AbortSignal): Promise<GameProject | undefined> {
     try {
-      return await resolveGodotProject(folder, undefined, signal)
+      return await this.gameProject(folder, requested, signal)
     } catch (error) {
-      // A folder without a Godot project has no launch page.
       if (error instanceof Error && error.name === 'GodotProjectError') return undefined
       throw error
     }
+  }
+
+  /** What a project folder released to the site the app is signed in to, or would sign in to. */
+  private async released(projectDir: string, signal: AbortSignal): Promise<Pick<WasdProjectView, 'game' | 'sharedWith'>> {
+    const origin = await this.siteOrigin()
+    const access = await this.access()
+    signal.throwIfAborted()
+    return await projectRelease(projectDir, origin, this.folders, access?.origin === origin ? access.account : undefined)
+  }
+
+  /**
+   * The platforms this computer can build a project's game for. A platform counts when nothing says otherwise in time:
+   * its export then says what is missing.
+   */
+  private async exportPlatforms(project: GameProject, signal: AbortSignal): Promise<readonly WasdExportPlatform[]> {
+    const godot = this.ctx.get('godot')
+    if (project.engine === 'godot' || godot === undefined) return EXPORT_PLATFORMS
+    const waiting = AbortSignal.any([signal, AbortSignal.timeout(this.config.exportPlatformsTimeoutMs)])
+    const offered = await Promise.all(ENGINE_EXPORT_PLATFORMS.map(async (platform) => {
+      try {
+        return await godot.exportUnavailable(project.dir, platform, waiting) === undefined
+      } catch (error) {
+        signal.throwIfAborted()
+        this.ctx.logger.debug(`wasd-plugins: whether ${project.dir} exports for ${platform} is not known: ${error instanceof Error ? error.message : String(error)}`)
+        return true
+      }
+    }))
+    return ENGINE_EXPORT_PLATFORMS.filter((_platform, index) => offered[index])
+  }
+
+  /**
+   * The game project whose launch page a Session's folder shows.
+   * @param folder - absolute folder of a Session.
+   * @param signal - cancellation.
+   * @returns the project; undefined for a folder without a game project, or on a network share, which the game tools
+   * refuse.
+   */
+  private async launchProject(folder: string, signal: AbortSignal): Promise<GameProject | undefined> {
+    if (!isAbsolute(folder)) throw new Error('folder must be an absolute path.')
+    return networkPathError(folder, 'folder') === undefined ? await this.projectIn(folder, undefined, signal) : undefined
   }
 
   /**
@@ -1032,7 +1107,7 @@ export default class WasdPlugins extends TypertRemoteService {
    * @param project - the game project.
    * @returns the project, the site, and whether a release of the project is under way.
    */
-  private async launchRequest(project: GodotProject): Promise<LaunchPageRequest> {
+  private async launchRequest(project: GameProject): Promise<LaunchPageRequest> {
     const origin = await this.siteOrigin()
     const signedIn = await this.access()
     return {

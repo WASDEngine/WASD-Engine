@@ -207,9 +207,12 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'godot/follow': 'owner-only', // owner follows a game run and its logs (WASD Engine)
   'godot/input': 'owner-only', // owner plays a game (WASD Engine)
   'godot/installRuntime': 'owner-only', // owner installs the Godot runtime (WASD Engine)
+  'godot/releaseProject': 'owner-only', // stops the project's playtests and checks file locks
   'godot/run': 'owner-only', // owner starts a game (WASD Engine)
   'godot/stop': 'owner-only', // owner stops a game (WASD Engine)
   'godot/view': 'owner-only', // owner keeps a game it shows at its own frame rate (WASD Engine)
+  'gameMcp/enablePrivateAccess': 'owner-only', // issues a private agent credential
+  'gameMcp/revokePrivateAccess': 'owner-only', // revokes the private agent credential
   'gameMcp/projectState': 'owner-only', // owner's game project folders, which absolute paths name (WASD Engine)
   'gameMcp/watch': 'owner-only', // owner sets up other agents, whose setup prompt carries a token (WASD Engine)
   'wasdPlugins/browserRequests': 'owner-only', // owner's window follows the agent's Browser commands (WASD Engine)
@@ -230,6 +233,8 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'wasdPlugins/setVisibility': 'owner-only', // owner moves a game between Explore and a private link on the owner's account (WASD Engine)
   'wasdPlugins/settleBrowserRequest': 'owner-only', // owner's window returns a page to the agent's Browser tool (WASD Engine)
   'wasdPlugins/siteSignInLink': 'owner-only', // owner's Play page signs the site in as the owner's account (WASD Engine)
+  'gameAddons/applyReview': 'owner-only', // approves replacing local files
+  'gameAddons/review': 'owner-only', // reads local changes to an add-on
   'gameAddons/catalog': 'owner-only', // owner reads the add-on catalog that the pages on each part of a game name (WASD Engine)
   'gameAddons/project': 'owner-only', // owner reads a game project's add-ons (WASD Engine)
   'gameEngines/follow': 'owner-only', // owner follows the engines installed on the owner's computer (WASD Engine)

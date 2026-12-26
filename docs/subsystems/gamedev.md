@@ -17,7 +17,7 @@ The WASDEngine patch file [`game-tools.cordis.patch.yml`](../../packages/bundle/
 | `godot` | [`@deepseek-ai/dsh-godot`](../../packages/gamedev/godot/README.md) | Native `godot_*` tools and a `godot` system-prompt section, while the user [builds games with Godot](#game-engines) | One game process per Session: `godot_runner` hosting LibGodot |
 | `image-generation` | [`@deepseek-ai/dsh-image-generation`](../../packages/gamedev/image-generation/README.md) | Native `image_generate` | None: the Host requests the WASDEngine API with the account token, up to `maxConcurrent` images at once, and cuts out, sizes, converts, and writes the image files and draws the picture of a set with sharp |
 | `polyhaven` | [`@deepseek-ai/dsh-polyhaven`](../../packages/gamedev/polyhaven/README.md) | Native `polyhaven_search`, `polyhaven_asset`, and `polyhaven_download` | None: the Host requests the Poly Haven API and writes the downloaded files |
-| `unreal` | [`@deepseek-ai/dsh-unreal`](../../packages/gamedev/unreal/README.md) | Native `unreal_*` tools and an `unreal` system-prompt section, while the user [builds games with Unreal Engine](#game-engines) | One game process per Session, which the `godot` row runs, and one windowless editor per project that an agent works in, both of the Unreal Engine that the user installed |
+| `unreal` | [`@deepseek-ai/dsh-unreal`](../../packages/gamedev/unreal/README.md) | Native `unreal_*` tools and an `unreal` system-prompt section, while the user [builds games with Unreal Engine](#game-engines) | One game process per Session, which the `godot` row runs, and one windowless editor per project that an agent works in, both of WASD Engine's build of Unreal Engine or of the user's own installation |
 
 Activation installs, downloads, and starts no application, except for a [chosen game engine](#game-engines) that is missing; in the Desktop app the missing tools then download once a window opens ([tool set-up](#tool-set-up)). The Blender row starts only its MCP server process, which starts Blender at the first tool call, and the Godot row starts a game only when a tool or the Game tab asks for one, and the ambientCG, Poly Haven, ElevenLabs, and image generation rows make their first request at their first tool call, and the game add-ons row downloads an add-on when one is installed; a call that needs a missing application waits while WASD Engine downloads it or otherwise fails with installation steps, and an ElevenLabs or image generation call while signed out asks for a sign-in. The MCP server is built on the library [`@deepseek-ai/dsh-app-mcp`](../../packages/gamedev/app-mcp/README.md). Its `materializePayload` copies each script or folder that a package hands to an application, such as Blender's `wasd_model` library with its texture sets, to `<dataRoot>/payload/<digest>/<name>`, where `<digest>` is the first 16 hexadecimal digits of a SHA-256 of the content: the file's bytes, or each file of the folder by its path and bytes. The copy is needed because a packaged Desktop app keeps package files inside `app.asar`, which only Electron's `fs` can read; the Godot package uses the function for its two GDScript files. The MCP server's name carries a `wasd_` prefix so that it stays apart from a `blender` server that a user configures. The fork's bundled `godot-web` skill says how a Godot game looks and runs in browsers, where WASD Engine releases play it, and its `godot-project` skill directs the agent to the `godot_*`, `mcp__wasd_blender__*`, `polyhaven_*`, `ambientcg_*`, `elevenlabs_*`, `game_addons`, and `godot_script` tools when they are present.
 
@@ -87,6 +87,8 @@ The Desktop app ships none of the large tools. [`@deepseek-ai/dsh-game-tool-setu
 The downloads start once a window follows `toolSetup/follow`, the Remote stream that carries what each tool is doing, so a Host without a window downloads nothing. In the Web profile, whose row leaves `background` off, each tool installs when a call needs it. A tool call that needs a tool installs it or joins its installation, whatever the order, and waits for it. The window shows how far the set-up is under the pages of the Desktop introduction, at the foot of the left Sidebar, and in the Chat under the steps of a call that waits. Its **Try again** calls `toolSetup/retry`.
 
 ## Godot runs
+
+The tray stops agent playtests. Releasing a project in its menu also stops manual runs and pending Godot jobs for the same registered folder. The `ProjectRelease` result reports how many operations stopped and, on Windows, the remaining DLL owners that Windows could identify. It leaves files, Sessions and other projects in place.
 
 `ctx.godot`, the `GodotController` service that `@deepseek-ai/dsh-godot` exports by default, owns every game run of the Host. It keeps one current run per live Agent, so each Session has its own game, and refuses to start a run while the run limit of runs have not ended, counting a closed Session's run until its game process ended, unless it may first stop the game that an agent started and that has gone unused, shown in no Game tab and serving no request, for `idleRunStopMs`, or while the computer has less than `minAvailableMemoryBytes` of memory available ([process limits](#process-limits)). An agent's start first waits for a run to end or become stoppable, up to `runSlotWaitMs`, and for memory, up to `memoryWaitMs`; a start from the Game tab fails at once. A run of a project that is set up for C# and has a C# script fails before it starts, since the runtime runs no C#. Starts and stops of one Session run one at a time, and a start stops the Session's current run before it launches the next. Disposing an Agent stops its run, after which the Session has no run until a later Agent starts one; disposing the plugin stops every run, ends every follow stream, and cancels a running runtime install. The `godot_*` tools and the Game tab's `godot` Remote act on the same runs.
 
@@ -330,7 +332,7 @@ A single `game_create_human` call takes the project type from its descriptor. Un
 |---|---|
 | Switches | The Add-ons dialog's switch beside each add-on writes the row's volatile `allowed` through the Settings service, without a restart; every add-on is on until the user turns it off, and one that is off leaves the section, searches, and guides, and neither the Session's agent nor a connected one can install it, read its guide, or enable it in Blender. A game that has it keeps it |
 | Discovery | The `game-addons` section lists every catalog add-on that the user has not turned off under its category, with a cue of a few words; `game_addons` `search` without words returns the same index, and with an id, a category, or words it ranks the catalog for the game's need and shows when each match helps, when to skip it, its size, and its conflicts; `guide` returns a guide before installation; `api` lists what an add-on's GDScript declares, from the project's copy or the catalog's own, and `guide`, `api`, and `install` take up to 12 add-ons with `ids`, the joined guides and lists within the row's `batchChars` (40,000). The Add-ons dialog shows the user the same categories below a search field |
-| Decision | The agent installs or removes an add-on when it decides that the game needs it, without asking the user under any approval policy; the section tells it when an add-on is worth installing, to install every add-on that the work needs in one call, to read their guides and declarations in one message before it writes the code that uses them, and to tell the user what it added, with the license |
+| Decision | The agent can install new add-ons and replace or remove clean versions. If a Godot folder changed or has no verified file list, the owner reviews the proposed `GameAddonAction` in Add-ons. The `GameAddonReview` shows file differences. Approval covers only the version and content shown. The installer backs up replaced files and keeps hashes of the staged contents in `.wasdengine/addon-files.json` |
 | Godot installation | The archive downloads once into `<dataRoot>/archives/<sha256>.zip`, for an entry with `toolSetup` already during the [tool set-up](#tool-set-up), and must match its pin; one folder of it unpacks through `.wasdengine/staging/` into `res://addons/<folder>/`, together with the files of the entry's overlay folders in the catalog, such as the import settings and `retarget.gd` of the Universal Animation Library packs; `project.godot` gets the editor plugin, autoloads, and settings that the plugin's `_enable_plugin()` would add; `THIRD_PARTY_NOTICES.md` gets the license; `.wasdengine/addons.json` records the add-on; and `ctx.godot.importProject` imports the project; a call with several add-ons imports the project once, after the last; an import that fails or is stopped leaves the add-ons installed, and the result says that `godot_run` imports the project; an installation that cannot be undone completely ends the call, so the add-ons after it do not start and the project is not imported |
 | Blender installation | The extension, which for an entry with `toolSetup` installs during the [tool set-up](#tool-set-up), unpacks once into `<blenderStore>/<module>/` and its asset pack, if any, into `<dataRoot>/blender-assets/<id>/`, the store's `catalog.json` lists every catalog Blender add-on with the store copy of its setup script (`<blenderStore>/.wasd-setup/<id>/`, written at every start) and its asset folder, and the project's record lists it; a worker's `wasd_addons.enable("<id>")` enables it and runs its setup script, and does both again after factory settings load |
 | Guides | The skill provider `game-addons` lists, for a Session's working directory, the guide of each catalog add-on that its Godot project has installed or holds in `addons/` and that the user has not turned off, at rank 550, and a watcher on `addons/` and `.wasdengine/` and each change of `allowed` refresh the list |
@@ -445,7 +447,9 @@ The `project-history` row mounts [`@deepseek-ai/dsh-project-history`](../../pack
 <a id="mcp-server-for-other-agents"></a>
 ## MCP server for other agents
 
-The `game-mcp` row mounts [`@deepseek-ai/dsh-game-mcp`](../../packages/gamedev/game-mcp/README.md), through which other agents on the computer, such as Claude Code or Codex, use the game tools. Its Host plugin listens on `127.0.0.1` at `/mcp`, port 9273 by default, and serves the Streamable HTTP transport of the 2026-07-28 MCP revision and, statelessly, of the 2025 revisions. Every request must pass the MCP SDK's localhost Host and Origin checks, and a request to `/mcp` must carry `Authorization: Bearer <token>`, the token in `<dataRoot>/token`.
+The `game-mcp` row mounts [`@deepseek-ai/dsh-game-mcp`](../../packages/gamedev/game-mcp/README.md), through which other agents on the computer, such as Claude Code or Codex, use the game tools. Its Host plugin listens on `127.0.0.1` at `/mcp`, port 9273 by default, and serves the Streamable HTTP transport of the 2026-07-28 MCP revision and, statelessly, of the 2025 revisions. Local clients must use a loopback Host, pass the Origin check and send the local bearer token to `/mcp`.
+
+An owner can enable one exact private HTTPS proxy hostname. The server still binds only to loopback. The proxy must preserve Host and forward only `/mcp`. Requests with an Origin fail on this route. `GameMcpPrivateSetup` returns the separate token once to Settings. Revoking its `GameMcpAccessId` cancels active calls. Keep the credential out of prompts. This grants the same local machine permissions as a trusted connected agent. The proof route stays local.
 
 | Tools | Provider | How calls run |
 |---|---|---|
@@ -543,6 +547,7 @@ The `godot` Remote methods, listed in the generated Cordis API section, take the
 | `scene` | `res://` path of the running scene, when known |
 | `width`, `height` | Game window size, once the game reports it |
 | `fps`, `frame`, `mouseMode` | Values of the latest `status` message; `mouseMode` is Godot's `Input.MouseMode`: 0 visible, 1 hidden, 2 captured, 3 confined, 4 confined hidden |
+| `preview` | Viewport size, 3D scale, GPU, VSync, frame cap and recent p95 frame time for a running Godot preview |
 | `renderer` | Rendering driver and method, such as `metal / forward_plus` |
 | `muted`, `windowless`, `runtime` | Whether audio is muted, whether the run renders without a window, and the runtime kind, `libgodot` or that of another engine, `unreal` |
 | `layer` | `GodotRunLayer` of a windowless macOS run, once the game reports it, when the LibGodot build publishes it: the CAContext `context` through which a process of the same login session displays the game's layer with a CALayerHost, and `scale`, the game window pixels per layer point |
@@ -648,6 +653,27 @@ allowedEntries(): readonly GameAddon[]
  * @throws Error when the folder is not an absolute path.
  */
 @Remote async project(directory: string, signal: AbortSignal): Promise<GameAddonsProjectView>
+
+/**
+ * Preview the current folder against a proposed replacement or removal for the project owner.
+ * @param directory - absolute project directory shown by the Add-ons dialog.
+ * @param id - catalog id.
+ * @param action - the operation to review.
+ * @param signal - cancellation.
+ * @returns changed files and an identifier valid only for this comparison.
+ */
+@Remote async review(directory: string, id: string, action: GameAddonAction, signal: AbortSignal): Promise<GameAddonReview>
+
+/**
+ * Apply the owner's decision after checking the proposed and current copies again under the project lock.
+ * @param directory - absolute project directory shown by the Add-ons dialog.
+ * @param id - catalog id.
+ * @param action - operation the owner selected.
+ * @param fingerprint - the comparison the owner reviewed.
+ * @param signal - cancellation before committing the change.
+ * @returns the backup location and any import issues.
+ */
+@Remote async applyReview(directory: string, id: string, action: GameAddonAction, fingerprint: string, signal: AbortSignal): Promise<string[]>
 
 /**
  * The catalog with whether agents may use each add-on, without a project, for the add-ons' pages on each part of a
@@ -849,6 +875,20 @@ callsRunning(): boolean
  * @throws `gateway/bad-request` when `projectDir` is not an absolute path.
  */
 @Remote async projectState(projectDir: string, signal: AbortSignal): Promise<GameProjectView>
+
+/**
+ * Authorize one private HTTPS proxy. The listener stays on loopback.
+ * @param hostname - exact DNS name forwarded by the proxy.
+ * @returns a one-time credential, or why no grant was created.
+ */
+@Remote async enablePrivateAccess(hostname: string): Promise<GameMcpPrivateSetup>
+
+/**
+ * Revoke the credential that Settings showed, leaving the local setup prompt unchanged.
+ * @param id - the grant to revoke.
+ * @returns whether the grant was removed.
+ */
+@Remote async revokePrivateAccess(id: GameMcpAccessId): Promise<boolean>
 ```
 
 Source: [`packages/gamedev/game-mcp/src/index.ts`](../../packages/gamedev/game-mcp/src/index.ts)
@@ -924,6 +964,27 @@ async stopGame(agent: Agent): Promise<void>
 @Remote async stop(sessionId: SessionId, signal: AbortSignal): Promise<void>
 
 /**
+ * Follow active agent playtests for the Desktop tray.
+ * @param listener - receives the count and the project name when only one project is active.
+ * @returns the unsubscriber.
+ */
+watchAgentPlaytests(listener: (count: number, project?: string) => void): () => void
+
+/**
+ * Stop every agent playtest in this Host, leaving user runs and builds alone.
+ * @returns once the games have exited.
+ */
+async stopAgentPlaytests(): Promise<void>
+
+/**
+ * Stop the project's games and Godot jobs across Sessions, including those of connected agents.
+ * @param workspaceId - the registered game project.
+ * @param signal - cancellation of the wait. Shutdown continues after cancellation.
+ * @returns how many operations stopped, and any DLLs still loaded on Windows.
+ */
+@Remote({ resources: { workspace: workspaceId => workspaceId } }) async releaseProject(workspaceId: WorkspaceId, signal: AbortSignal): Promise<ProjectRelease>
+
+/**
  * Pause, resume, or step the Session's game.
  * @param sessionId - Session whose run changes.
  * @param request - action and step frames.
@@ -961,19 +1022,58 @@ async stopGame(agent: Agent): Promise<void>
 @Remote async installRuntime(kind: GodotRuntimeKind, signal: AbortSignal): Promise<GodotRuntimeView>
 
 /**
- * Export a project for the Web with WASD Engine's Godot runtime: a single-threaded build without GDExtensions that any
- * static web server can serve and any page can frame. The first export downloads the Web template, about 10 MB, unless
- * the install for the choice of game engines did. The export, which imports the project, waits until the project's
- * import steps and checks in this Host have ended. For other plugins on the Host; the Game tab does not call it.
+ * Find the game project that a request names, whichever engine made it, for other plugins on the Host. In a folder that
+ * holds projects of two engines, Godot's comes first.
+ * @param workingDirectory - absolute folder that the requested one is relative to.
+ * @param requested - project folder the request names; undefined finds the nearest one in the working directory.
+ * @param signal - cancellation.
+ * @returns the project's engine, folder, and name.
+ * @throws {GodotProjectError} when there is none.
+ */
+async gameProject(workingDirectory: string, requested: string | undefined, signal: AbortSignal): Promise<GameProject>
+
+/**
+ * Tell why this computer cannot export a project for a platform, for other plugins on the Host. A Godot project exports
+ * for every platform from every computer. It does not wait for an engine that is not ready yet, whose exports say
+ * themselves what they lack.
+ * @param projectDir - absolute folder that holds the project.
+ * @param platform - the platform.
+ * @param signal - cancellation.
+ * @returns whole sentences that say why and what would change it, or undefined when it can export the project, or when
+ *   only the export can tell.
+ */
+async exportUnavailable(projectDir: string, platform: GameExportPlatform, signal: AbortSignal): Promise<string | undefined>
+
+/**
+ * Pack files of a game's build into one new ZIP file, for the plugins on the Host that export and share games. The file
+ * may pass 4 GiB.
+ * @param request - the files, and the ZIP file's path.
+ * @param signal - cancellation.
+ * @returns the ZIP file's size in bytes.
+ * @throws when the ZIP file exists already, when a file cannot be read, and for a cancelled or otherwise unfinished ZIP
+ *   file, which stays incomplete for the caller to delete.
+ */
+async writeZip(request: GameZipRequest, signal: AbortSignal): Promise<number>
+
+/**
+ * Export a project for the Web. The plugin of another engine exports that engine's projects
+ * ({@link GameEngineExporter.exportWeb}). A Godot project becomes a single-threaded build without GDExtensions that any
+ * static web server can serve and any page can frame, made with WASD Engine's Godot runtime. The first export downloads
+ * the Web template, about 10 MB, unless the install for the choice of game engines did. The export, which imports the
+ * project, waits until the project's import steps and checks in this Host have ended. For other plugins on the Host;
+ * the Game tab does not call it.
  * @param request - absolute project folder and output folder.
- * @param signal - cancellation; it stops the export process.
+ * @param caller - cancellation; it stops the export process.
  * @returns the exported files.
- * @throws {GodotProjectError} without `project.godot` in the project folder.
+ * @throws {GodotProjectError} without a game project in the project folder.
+ * @throws {HarnessError} with the code {@link EXPORT_UNAVAILABLE} when this computer cannot export the project of another
+ *   engine for browsers.
  * @throws {GodotTemplateError} when the Web template cannot be downloaded.
- * @throws {GodotExportError} when the export writes no playable build or does not finish within `exportTimeoutMs`.
+ * @throws {GodotExportError} when the export writes no playable build or does not finish within `exportTimeoutMs`, and
+ *   for an output folder that an export must not empty, such as one that holds the project.
  * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available for `memoryWaitMs` as the export starts.
  */
-async exportWeb(request: GodotWebExportRequest, signal: AbortSignal): Promise<GodotWebExport>
+async exportWeb(request: GodotWebExportRequest, caller: AbortSignal): Promise<GodotWebExport>
 
 /**
  * Check a Web export the way players meet it: serve its folder on a loopback port, open its page in the browser that
@@ -992,27 +1092,32 @@ async exportWeb(request: GodotWebExportRequest, signal: AbortSignal): Promise<Go
 async checkWeb(request: GodotWebCheckRequest, signal: AbortSignal): Promise<GodotWebCheck>
 
 /**
- * Export a project for one desktop platform with WASD Engine's Godot runtime: one ZIP file named after the game,
- * holding the 64-bit x86 Windows executable with the game's pack embedded, or the universal macOS application bundle
- * signed ad hoc. The build opens full screen when the project's stretch mode, `display/window/stretch/mode`, is
- * `canvas_items` or `viewport`, unless the project sets `display/window/size/mode` or makes the window borderless,
- * transparent, or always on top; otherwise it opens the project's window. The first export for a platform downloads its
- * template, about 37 MB for Windows and 118 MB for macOS. While the export runs, the project imports the VRAM
- * compression formats the platform needs. The export, which imports the project, waits until the project's import steps
- * and checks in this Host have ended. For other plugins on the Host; the Game tab does not call it.
+ * Export a project for one desktop platform as one ZIP file named after the game. The plugin of another engine exports
+ * that engine's projects ({@link GameEngineExporter.exportDesktop}). Of a Godot project, which WASD Engine's Godot
+ * runtime exports, the ZIP file holds the 64-bit x86 Windows executable with the game's pack embedded, or the universal
+ * macOS application bundle signed ad hoc. The build opens full screen when the project's stretch mode,
+ * `display/window/stretch/mode`, is `canvas_items` or `viewport`, unless the project sets `display/window/size/mode` or
+ * makes the window borderless, transparent, or always on top; otherwise it opens the project's window. The first export
+ * for a platform downloads its template, about 37 MB for Windows and 118 MB for macOS. While the export runs, the
+ * project imports the VRAM compression formats the platform needs. The export, which imports the project, waits until
+ * the project's import steps and checks in this Host have ended. For other plugins on the Host; the Game tab does not
+ * call it.
  * @param request - absolute project folder, platform, and output folder.
- * @param signal - cancellation; it stops the export process.
+ * @param caller - cancellation; it stops the export process.
  * @returns the exported ZIP file.
- * @throws {GodotProjectError} without `project.godot` in the project folder.
+ * @throws {GodotProjectError} without a game project in the project folder.
+ * @throws {HarnessError} with the code {@link EXPORT_UNAVAILABLE} when this computer cannot export the project of another
+ *   engine for the platform.
  * @throws {GodotTemplateError} when the platform's template cannot be downloaded.
- * @throws {GodotExportError} when the export writes no ZIP file or does not finish within `exportTimeoutMs`.
+ * @throws {GodotExportError} when the export writes no ZIP file or does not finish within `exportTimeoutMs`, and for an
+ *   output folder that an export must not empty, such as one that holds the project.
  * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available for `memoryWaitMs` as the export starts.
  */
-async exportDesktop(request: GodotDesktopExportRequest, signal: AbortSignal): Promise<GodotDesktopExport>
+async exportDesktop(request: GodotDesktopExportRequest, caller: AbortSignal): Promise<GodotDesktopExport>
 
 /**
- * Export a project for one mobile platform with WASD Engine's Godot runtime: for Android, one APK file named after the
- * game for 64-bit ARM phones and tablets, signed with this computer's Android key, which the first Android export
+ * Export a Godot project for one mobile platform with WASD Engine's Godot runtime: for Android, one APK file named after
+ * the game for 64-bit ARM phones and tablets, signed with this computer's Android key, which the first Android export
  * generates; for iOS, an Xcode project that builds the app on a Mac, signed for the request's Team ID, else the one
  * team of the Mac's Apple Development certificates, else none, so that Xcode asks. An Android export first finds a
  * JDK and the Android SDK (`androidJavaPath`, `androidSdkPath`). The first export for a platform downloads its
@@ -1020,16 +1125,17 @@ async exportDesktop(request: GodotDesktopExportRequest, signal: AbortSignal): Pr
  * textures mobile builds need. The export, which imports the project, waits until the project's import steps and
  * checks in this Host have ended. For other plugins on the Host; the Game tab does not call it.
  * @param request - absolute project folder, platform, output folder, and for iOS the Team ID.
- * @param signal - cancellation; it stops the export process.
+ * @param caller - cancellation; it stops the export process.
  * @returns the build.
  * @throws {Error} when the request's Team ID is not 10 capital letters and digits, before the export starts.
+ * @throws {GodotError} with the code {@link EXPORT_UNAVAILABLE} for a project of another engine.
  * @throws {GodotProjectError} without `project.godot` in the project folder.
  * @throws {GodotAndroidToolchainError} when an Android export finds no JDK or Android SDK, or cannot make or read its key.
  * @throws {GodotTemplateError} when the platform's template cannot be downloaded.
  * @throws {GodotExportError} when the export writes no build or does not finish within `exportTimeoutMs`.
  * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available for `memoryWaitMs` as the export starts.
  */
-async exportMobile(request: GodotMobileExportRequest, signal: AbortSignal): Promise<GodotMobileExport>
+async exportMobile(request: GodotMobileExportRequest, caller: AbortSignal): Promise<GodotMobileExport>
 
 /**
  * Export a project as a Linux x86_64 dedicated server with WASD Engine's Godot runtime: one executable,
@@ -1038,14 +1144,14 @@ async exportMobile(request: GodotMobileExportRequest, signal: AbortSignal): Prom
  * the project's import steps and checks in this Host have ended. For other plugins on the Host; the Game tab does not
  * call it.
  * @param request - absolute project folder and output folder.
- * @param signal - cancellation; it stops the export process.
+ * @param caller - cancellation; it stops the export process.
  * @returns the executable.
  * @throws {GodotProjectError} without `project.godot` in the project folder.
  * @throws {GodotTemplateError} when the Linux template cannot be downloaded.
  * @throws {GodotExportError} when the export writes no executable or does not finish within `exportTimeoutMs`.
  * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available for `memoryWaitMs` as the export starts.
  */
-async exportServer(request: GodotServerExportRequest, signal: AbortSignal): Promise<GodotServerExport>
+async exportServer(request: GodotServerExportRequest, caller: AbortSignal): Promise<GodotServerExport>
 
 /**
  * Run a group of headless instances of a project at once, each running the main scene with environment entries of
@@ -1053,20 +1159,20 @@ async exportServer(request: GodotServerExportRequest, signal: AbortSignal): Prom
  * when its import data may be outdated, and holds one of the `maxHeadlessProcesses` slots and the project's import
  * turn while it runs. For other plugins on the Host; the Game tab and the `godot_*` tools do not call it.
  * @param request - absolute project folder, the instances, and the group's deadline.
- * @param signal - cancellation; it stops every instance.
+ * @param caller - cancellation; it stops every instance.
  * @returns how each instance ended, with the end of its output.
  * @throws {GodotProjectError} without `project.godot` in the project folder.
  * @throws {GodotInstancesError} when the group asks for no instance or more than this computer runs at once.
  * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available for `memoryWaitMs` as the group starts.
  */
-async runInstances(request: GodotInstancesRequest, signal: AbortSignal): Promise<GodotInstancesReport>
+async runInstances(request: GodotInstancesRequest, caller: AbortSignal): Promise<GodotInstancesReport>
 
 /**
  * Record the Session's game for other Host plugins, such as the previews of WASD Engine Plugins: frames at a steady
  * interval for `seconds` of real time while `events` play, and one larger still. When the Session runs no game, or
- * a game of another project, the recording first starts the project's game as `godot_run` does, muted as
- * `agentRunsMuted` says, and lets it run `startSeconds`; the Game tab shows that run like any other. The Game tab's
- * frame stream stays as it is, because every frame is a screenshot request.
+ * a game of another project, the recording first starts the project's game as `godot_run`, or the run tool of the
+ * engine that made the project, does, muted as `agentRunsMuted` says, and lets it run `startSeconds`; the Game tab shows
+ * that run like any other. The Game tab's frame stream stays as it is, because every frame is a screenshot request.
  * @param agent - the Session's live Agent.
  * @param request - project, duration, sizes, still, input, and whether to stop a game the recording started.
  * @param signal - cancellation; it cancels the input too, and stops a game the recording started when
@@ -1085,17 +1191,17 @@ async record(agent: Agent, request: GodotRecordRequest, signal: AbortSignal): Pr
  * waits for an install of the runtime that the user chose, for a process slot, and for the project's other import
  * steps and checks in this Host.
  * @param projectDir - absolute folder that holds `project.godot`.
- * @param signal - cancellation; it stops the import process.
+ * @param caller - cancellation; it stops the import process.
  * @returns the errors and warnings it logged, with a warning when it did not end normally, or undefined when no Godot
  *   runtime is there and none could be installed.
  * @throws {GodotProjectError} without `project.godot` in the folder.
  * @throws {GodotScriptError} when the import cannot start.
  * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available for `memoryWaitMs` as the import starts.
  */
-async importProject(projectDir: string, signal: AbortSignal): Promise<GodotImportReport | undefined>
+async importProject(projectDir: string, caller: AbortSignal): Promise<GodotImportReport | undefined>
 ```
 
-Types: [Agent](core.md) · [SessionId](core.md)
+Types: [Agent](core.md) · [SessionId](core.md) · [WorkspaceId](workspace.md)
 
 Source: [`packages/gamedev/godot/src/index.ts`](../../packages/gamedev/godot/src/index.ts)
 
@@ -1321,11 +1427,11 @@ Owner of the export, release, and Browser tools and of the `wasdPlugins` Remote.
 
 ```ts cordis-catalog
 /**
- * What a project folder released, for the Export / Share button.
+ * What a project folder holds and released, for the Export / Share button.
  * @param projectDir - absolute folder of a game project.
  * @param signal - cancellation.
- * @returns whether it is a Godot project, the signed-in account's game on the site the app is signed in to, and
- * another folder on this computer that releases the same game.
+ * @returns the engine of its game, the platforms this computer can build the game for, the signed-in account's game on
+ * the site the app is signed in to, and another folder on this computer that releases the same game.
  */
 @Remote async project(projectDir: string, signal: AbortSignal): Promise<WasdProjectView>
 
@@ -1344,7 +1450,7 @@ Owner of the export, release, and Browser tools and of the `wasdPlugins` Remote.
  * @param folder - absolute folder of a Session; the project is the one the game tools find there, in the folder or
  * the levels below it.
  * @param signal - cancellation.
- * @returns the view; `no-project` for a folder without a Godot project, or on a network share.
+ * @returns the view; `no-project` for a folder without a game project, or on a network share.
  */
 @Remote async launchPage(folder: string, signal: AbortSignal): Promise<WasdLaunchPageView>
 

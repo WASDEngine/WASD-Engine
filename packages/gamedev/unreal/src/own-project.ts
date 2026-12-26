@@ -12,6 +12,7 @@ import { engineRelease, type OwnBuild, type UnrealEngine } from './engine.ts'
 import { UNREAL_ERROR, UnrealError } from './errors.ts'
 import { listFolder, readUnrealText } from './files.ts'
 import type { UnrealProject } from './project.ts'
+import type { GameTarget } from './targets.ts'
 
 /** A plugin that a project names, with the computers and programs that load it. */
 const PluginReference = z.looseObject({
@@ -20,6 +21,7 @@ const PluginReference = z.looseObject({
   Optional: z.boolean().default(false),
   PlatformAllowList: z.array(z.string()).default([]),
   PlatformDenyList: z.array(z.string()).default([]),
+  SupportedTargetPlatforms: z.array(z.string()).default([]),
   HasExplicitPlatforms: z.boolean().default(false),
   TargetAllowList: z.array(z.string()).default([]),
   TargetDenyList: z.array(z.string()).default([]),
@@ -82,15 +84,38 @@ export async function projectHasCode(project: UnrealProject): Promise<boolean> {
   return [...(await projectPlugins(join(project.dir, 'Plugins'))).values()].includes(true)
 }
 
+/** Whether a plugin that a project names is one for a kind of program, on the systems that load it. */
+function isFor(entry: PluginReference, program: 'Editor' | 'Game'): boolean {
+  const { TargetAllowList: programs } = entry
+  return (programs.length === 0 || programs.includes(program)) && !entry.TargetDenyList.includes(program)
+}
+
 /**
  * Whether a kind of program on a system loads a plugin that a project names: its lists of systems and of kinds of
  * programs leave that one in.
  */
 function loads(entry: PluginReference, system: string, program: 'Editor' | 'Game'): boolean {
-  const { PlatformAllowList: systems, TargetAllowList: programs } = entry
-  if ((systems.length > 0 || entry.HasExplicitPlatforms) && !systems.includes(system)) return false
-  return !entry.PlatformDenyList.includes(system) && (programs.length === 0 || programs.includes(program))
-    && !entry.TargetDenyList.includes(program)
+  const allows = (systems: readonly string[]): boolean => systems.includes(system) || (systems.length === 0 && !entry.HasExplicitPlatforms)
+  // An editor also loads a plugin that supports only other systems, since it cooks games for them.
+  return isFor(entry, program) && (program === 'Editor' || allows(entry.SupportedTargetPlatforms))
+    && allows(entry.PlatformAllowList) && !entry.PlatformDenyList.includes(system)
+}
+
+/** Whether a plugin of the build has code that a game program lacks. */
+function lacksCode(own: OwnBuild, gamePlugins: ReadonlySet<string>, name: string): boolean {
+  return own.runtimePlugins.has(name) && !gamePlugins.has(name)
+}
+
+/**
+ * Whether a new project keeps a plugin that Epic's template names. It leaves out one that games load on some system
+ * although the build's game program lacks its code, since no game of the project could be packaged for that system.
+ * @param own - what the build holds.
+ * @param entry - the plugin's entry in the template's project file.
+ * @returns whether it does.
+ */
+export function keepsTemplatePlugin(own: OwnBuild, entry: object): boolean {
+  const plugin = PluginReference.parse(entry)
+  return !isFor(plugin, 'Game') || !lacksCode(own, own.gamePlugins, plugin.Name)
 }
 
 /**
@@ -106,14 +131,23 @@ export function externalEngineSteps(engine: UnrealEngine): string {
 }
 
 /**
+ * What a project is checked for: `edit` for the editor and the Game tab, and `package` for a packaged game, whose program
+ * holds less, with the plugins whose code the game program of the target's system holds.
+ */
+export type OwnBuildUse =
+  | { readonly for: 'edit' }
+  | { readonly for: 'package'; readonly target: GameTarget; readonly gamePlugins: ReadonlySet<string> }
+
+/**
  * Refuse a project that needs more than WASD Engine's own build of Unreal Engine has, before Unreal starts for it.
  * @param engine - the build.
  * @param own - what it holds.
  * @param project - the project.
- * @param use - `edit` for the editor and the Game tab, `package` for a packaged game, whose program holds less.
- * @throws {UnrealError} `UNREAL_PROJECT` that names what the project needs and what the user can do.
+ * @param use - what the project is checked for.
+ * @throws {UnrealError} `UNREAL_PROJECT` that names what the project needs and what the user can do, and
+ *   `GAME_EXPORT_UNAVAILABLE` for a plugin that only the game program of another system than the computer's lacks.
  */
-export async function checkOwnBuildProject(engine: UnrealEngine, own: OwnBuild, project: UnrealProject, use: 'edit' | 'package'): Promise<void> {
+export async function checkOwnBuildProject(engine: UnrealEngine, own: OwnBuild, project: UnrealProject, use: OwnBuildUse): Promise<void> {
   const descriptor = await readDescriptor(project.file)
   const plugins = await projectPlugins(join(project.dir, 'Plugins'))
   const file = basename(project.file)
@@ -121,19 +155,22 @@ export async function checkOwnBuildProject(engine: UnrealEngine, own: OwnBuild, 
     throw new UnrealError(`${project.name} has C++ code, which WASD Engine's own build of Unreal Engine cannot compile, since it comes without compilers. `
       + `Make the game with Blueprints alone, or ${externalEngineSteps(engine)}`, UNREAL_ERROR.project)
   }
-  if (descriptor.Modules !== undefined && use === 'package') {
+  if (descriptor.Modules !== undefined && use.for === 'package') {
     throw new UnrealError(`${file} holds an empty "Modules" list, which makes Unreal's packaging look for C++ code. Remove that list from it.`, UNREAL_ERROR.project)
   }
-  const system = engine.platform.name
   for (const entry of descriptor.Plugins) {
     if (!entry.Enabled || entry.Optional || plugins.has(entry.Name)) continue
-    if (loads(entry, system, 'Editor') && !own.plugins.has(entry.Name)) {
+    if (loads(entry, engine.platform.name, 'Editor') && !own.plugins.has(entry.Name)) {
       throw new UnrealError(`${file} turns on the plugin ${entry.Name}, which WASD Engine's own build of Unreal Engine does not have. `
         + `Turn it off in the project's plugin list, or ${externalEngineSteps(engine)}`, UNREAL_ERROR.project)
     }
-    if (use === 'package' && loads(entry, system, 'Game') && own.runtimePlugins.has(entry.Name) && !own.gamePlugins.has(entry.Name)) {
-      throw new UnrealError(`${file} turns on the plugin ${entry.Name}, whose code is not in the games that WASD Engine's own build of Unreal Engine `
-        + `packages. Turn it off to package the game, or ${externalEngineSteps(engine)}`, UNREAL_ERROR.project)
+    if (use.for === 'package' && loads(entry, use.target.name, 'Game') && lacksCode(own, use.gamePlugins, entry.Name)) {
+      const { name, title } = use.target
+      const missing = `${file} turns on the plugin ${entry.Name}, whose code is not in the games that WASD Engine's own build of Unreal Engine packages`
+      // An engine from Epic Games would package for the computer's own system alone.
+      throw name === engine.platform.name
+        ? new UnrealError(`${missing}. Turn it off to package the game, or ${externalEngineSteps(engine)}`, UNREAL_ERROR.project)
+        : new UnrealError(`${missing} for ${title}. Turn it off to package the game for ${title}.`, UNREAL_ERROR.export)
     }
   }
 }

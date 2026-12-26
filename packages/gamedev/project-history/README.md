@@ -45,7 +45,7 @@ The service needs `typert`. It reads the optional `agents`, `workingDirectory`, 
 | Field | Default | Meaning |
 |---|---|---|
 | `dataRoot` | required | Absolute folder of the version stores, this computer's id, temporary pack files, and the scratch store that lists the files of Workspace folders |
-| `excludes` | Godot's `.godot/`, `.import/`, and `android/`, `.wasdengine/` but its `project.json`, `game.json`, `addons.json`, `addon-settings.json`, `credits.json`, and `music.json`, system files, `node_modules/`, Python caches, `.venv/`, and `*.tmp` | Git exclude patterns of what stays out of versions, besides the project's own and the user's [ignore rules](#versions) |
+| `excludes` | Godot's `.godot/`, `.import/`, and `android/`, `.wasdengine/` but its `project.json`, `game.json`, `addons.json`, `addon-settings.json`, `addon-files.json`, `credits.json`, and `music.json`, system files, `node_modules/`, Python caches, `.venv/`, and `*.tmp` | Git exclude patterns of what stays out of versions, besides the project's own and the user's [ignore rules](#versions) |
 | `secretExcludes` | `.env` and `.env.*` but `.env.example`, `*.keystore`, `*.jks`, `*.p12`, `*.pfx`, `*.p8`, `*.pem`, `*.key`, `id_rsa`, `id_ecdsa`, and `id_ed25519` | Git exclude patterns, after `excludes`, of the files that usually hold secrets, which backups would send to the account; also such a file that an earlier version holds stays out of [later ones](#versions) |
 | `maxFileBytes` | `104,857,600` (100 MiB) | Bytes a file not yet in a version may hold; a larger file stays out until it shrinks |
 | `maxProjectFiles` | `50,000` | Files a project may hold when its first version is saved; a larger project keeps no versions |

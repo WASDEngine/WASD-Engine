@@ -3,6 +3,7 @@
  * the event that asks the window to show a Session.
  */
 import type {} from '@deepseek-ai/cordis'
+import type { Branded } from '@deepseek-ai/dsh-brand'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 
 /**
@@ -39,6 +40,20 @@ export interface GameMcpClientView {
   readonly lastSeen: number
 }
 
+/** Identifies one private credential so a stale window cannot revoke its replacement. */
+export type GameMcpAccessId = Branded<'GameMcpAccessId'>
+
+/** The private connection in Settings. Only the window that creates it receives its token. */
+export interface GameMcpPrivateAccess {
+  readonly id: GameMcpAccessId
+  readonly hostname: string
+}
+
+/** The one-time result of enabling a private connection. */
+export type GameMcpPrivateSetup =
+  | { readonly ok: true; readonly access: GameMcpPrivateAccess; readonly token: string }
+  | { readonly ok: false; readonly error: 'invalid' | 'unavailable' }
+
 /** The server as the setup view and the window follow it. */
 export interface GameMcpView {
   /** Whether the server accepts connections. */
@@ -47,6 +62,8 @@ export interface GameMcpView {
   readonly url?: string
   /** Prompt that sets another agent up to use the server, with its access token, while listening or on standby. */
   readonly prompt?: string
+  /** One private proxy hostname while this Host listens and the owner has enabled it. */
+  readonly privateAccess?: GameMcpPrivateAccess
   /** Why the server failed. */
   readonly message?: string
   /**

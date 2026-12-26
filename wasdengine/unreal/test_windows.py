@@ -49,6 +49,7 @@ def make_engine(folder: Path) -> None:
         put(root / directory if directory.endswith(".json") else root / directory / "test.bin")
     for binary in selection.WIN_REQUIRED:
         put(root / binary, pe())
+    put(root / selection.WIN_REDIST / "GameInputRedist.msi")
     for name in win.CRT:
         put(folder / "crt" / name, pe())
     put(folder / "crt/msvcp140_extra.dll", pe())
@@ -61,7 +62,7 @@ def make_engine(folder: Path) -> None:
         put(dotnet / name, pe())
     for name in ("Platforms/Windows", "Platforms/Microsoft", "Platforms/SteamDeck", "BuildGraph", "Turnkey", "Scripts", "Platforms/Mac"):
         put(root / selection.AUTOMATION / "AutomationScripts" / name / "automation.dll")
-    for name in ("Win", "Microsoft", "Mac"):
+    for name in ("Win", "Microsoft", "SteamDeck", "BuildGraph", "Mac"):
         put(root / selection.SCRIPT_RECORDS / f"{name}.Automation.json", {})
     for name in mac.CORE_DATA:
         put(root / mac.DATA_FOLDER / name, b"asset")
@@ -156,7 +157,8 @@ class WindowsRuntimeTest(unittest.TestCase):
             self.assertIn(plugin, record["runtimePlugins"])
             self.assertIn(plugin, record["gamePlugins"])
         for file in ("NOTICE.txt", "LICENSE.md", *win.CREATOR_LIBRARIES, *selection.WIN_REQUIRED,
-                     f"{win.BINARIES}/msvcp140.dll", f"{win.BINARIES}/Support.dll", f"{selection.SCRIPT_RECORDS}/Win.Automation.json",
+                     f"{win.BINARIES}/msvcp140.dll", f"{win.BINARIES}/Support.dll", f"{selection.WIN_REDIST}/GameInputRedist.msi",
+                     f"{selection.SCRIPT_RECORDS}/Win.Automation.json",
                      f"{selection.AUTOMATION}/AutomationScripts/Platforms/Windows/automation.dll",
                      f"{selection.DOTNET}/10.0.100/win-x64/host/fxr.dll", f"{selection.DOTNET}/10.0.100/win-x64/vcruntime140.dll"):
             self.assertTrue((self.stage / file).is_file(), file)
@@ -293,6 +295,27 @@ class WindowsRuntimeTest(unittest.TestCase):
             self.assertEqual(runtime.read_json(str(merged))["artifacts"][target], runtime.read_json(str(source))["artifacts"][target])
             self.command("install", "--manifest", str(merged), "--target", target, "--root", str(self.install))
             self.assertTrue((self.install / target / "runtime.json").is_file())
+
+    def test_combines_plugins_in_another_release_of_the_same_repository_than_the_builds(self) -> None:
+        other = self.make_mac()
+        tag = f"unreal-{mac.VERSION}-plugin.2"
+
+        def move(path: Path, downloads: str) -> None:
+            manifest = runtime.read_json(str(path))
+            plugin, = (artifact["plugin"] for artifact in manifest["artifacts"].values())
+            plugin["url"] = f"{downloads}/{tag}/{plugin['url'].rsplit('/', 1)[1]}"
+            put(path, manifest)
+
+        downloads = mac.BASE_URL.rsplit("/", 2)[0]
+        for path in (self.manifest, other):
+            move(path, downloads)
+        merged = self.merge(other)
+        self.command("verify", "--manifest", str(merged))
+        self.assertIn("this release adds to it. It holds WASD Engine's plugin", (merged.parent / "RELEASE-NOTES.md").read_text(encoding="utf-8"))
+        shutil.rmtree(merged.parent)
+        move(other, "https://github.com/another/repository/releases/download")
+        with self.assertRaisesRegex(runtime.RuntimeToolError, "a different release location"):
+            self.merge(other)
 
     def test_no_combined_manifest_for_mismatched_or_incomplete_archives(self) -> None:
         other = self.make_mac()

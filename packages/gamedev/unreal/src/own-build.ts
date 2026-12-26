@@ -1,19 +1,22 @@
 /**
  * WASD Engine's own build of Unreal Engine: the parts of Epic's engine that Blueprint games need to be made, played,
- * and packaged, a game program compiled once for them, the answers to Unreal's questions about Xcode on macOS, and WASD Engine's
- * plugin compiled for the build, so that the user installs neither Unreal Engine nor a compiler. WASD Engine downloads
- * it into its data folder once the user picked Unreal Engine and accepted Epic's license; a source checkout may hold
- * a build made with `--install`. `wasdengine/unreal/BUILD.md` describes its folder and manifest.
+ * and packaged, a game program compiled once for them, the answers to Unreal's questions about Xcode on macOS, and
+ * WASD Engine's plugin compiled for the build, so that the user installs neither Unreal Engine nor a compiler. WASD
+ * Engine downloads it into its data folder once the user picked Unreal Engine and accepted Epic's license; a source
+ * checkout may hold a build made with `--install`. Add-ons, which let the build package games for other systems than
+ * its own, download together with it, and by themselves for a build that is there without them.
+ * `wasdengine/unreal/BUILD.md` describes the build's folder and manifest.
  * @module @deepseek-ai/dsh-unreal/src/own-build
  */
 import { createHash, randomUUID } from 'node:crypto'
 import { link, mkdir, readdir, readFile, stat, statfs } from 'node:fs/promises'
-import { join, relative, sep } from 'node:path'
+import { dirname, join, relative, sep } from 'node:path'
 import { withFileLock } from '@deepseek-ai/dsh-atomic-write'
 import {
   downloadFile, downloadManifest, isDownloadUrl, isOlderVersion, isUnused, MOVE_LOCK_WAIT_MS, removeOldDownloads, renameHeld,
   WRONG_FILE_ADVICE, type CheckedRequest, type DownloadHost,
 } from '@deepseek-ai/dsh-game-mcp/kit'
+import type { GameExportPlatform } from '@deepseek-ai/dsh-godot'
 import { z } from 'zod'
 import { buildFailure, runCommand, type CommandHost } from './command.ts'
 import { creatorDataFolder, creatorStatus } from './creator.ts'
@@ -21,6 +24,7 @@ import type { UnrealEngine } from './engine.ts'
 import { UNREAL_ERROR, UnrealError } from './errors.ts'
 import { exists, isNodeErrno, listFolder, parseJson, removeUnneeded } from './files.ts'
 import type { OwnBuildPlatform, UnrealPlatform } from './platform.ts'
+import { GAME_TARGETS, readOwnTarget, targetFile, type OwnTarget } from './targets.ts'
 
 /** The license that the user accepts before WASD Engine downloads its own build: Epic's agreement of December 10, 2026. */
 export const EPIC_TERMS = { version: '2026-12-10', url: 'https://www.unrealengine.com/en-US/eula/unreal' } as const
@@ -98,6 +102,13 @@ const Manifest = z.object({
     creatorDataSha256: z.string().regex(/^[0-9a-f]{64}$/u),
     parts: z.array(Download).min(1),
     plugin: Download.extend({ source: z.string().regex(/^[0-9a-f]{16}$/u) }),
+    /** The add-ons for packaging games for other systems, by the name of the system. */
+    targets: z.record(z.string(), z.object({
+      id: z.string().regex(/^[0-9a-f]{16}$/u),
+      files: z.number().int().positive(),
+      bytes: z.number().int().positive(),
+      parts: z.array(Download).min(1),
+    })).default({}),
   })),
 })
 
@@ -177,6 +188,17 @@ export type OwnBuildFound =
   /** No build is published. */
   | { readonly state: 'unavailable' }
 
+/** What a look at the add-on for packaging games for another system found. */
+type TargetFound =
+  /** It is there. */
+  | { readonly state: 'installed'; readonly target: OwnTarget }
+  /** It, or its newer version, can be downloaded into the build's folder. */
+  | { readonly state: 'downloadable'; readonly folder: string; readonly build: string; readonly entry: Artifact['targets'][string] }
+  /** It is not there, and why no download brings it. */
+  | { readonly state: 'unavailable'; readonly reason: string }
+  /** It is not there, and why nothing tells whether a download brings it, such as without a connection. */
+  | { readonly state: 'unknown'; readonly reason: string }
+
 /** How far an installation is. */
 export interface OwnBuildProgress {
   /** What it does. */
@@ -255,8 +277,8 @@ function gigabytes(bytes: number): number {
 }
 
 /** The file that holds a finished download, named by its content, so a later attempt finds it. */
-function downloaded(root: string, file: DownloadEntry): string {
-  return join(root, `.part-${file.sha256}`)
+function downloaded(root: string, sha256: string): string {
+  return join(root, `.part-${sha256}`)
 }
 
 /**
@@ -319,6 +341,21 @@ async function checkCreatorData(engine: UnrealEngine, expected: string, signal: 
   if (hash.digest('hex') !== expected) throw new WrongBuildError('The unpacked MetaHuman Creator Core Data differs from its manifest.')
 }
 
+/** The add-ons that the manifest lists for a build, with their systems. */
+function listedTargets(artifact: Artifact): [GameExportPlatform, Artifact['targets'][string]][] {
+  return Object.values(GAME_TARGETS).flatMap(({ platform }) => {
+    const target = artifact.targets[platform]
+    return target === undefined ? [] : [[platform, target]]
+  })
+}
+
+/** Read an unpacked add-on, which must be the one with the manifest's id, for the same build of the engine. */
+async function checkTarget(staging: string, platform: GameExportPlatform, build: string, id: string): Promise<OwnTarget> {
+  const target = await readOwnTarget(staging, platform, build)
+  if (target?.id !== id) throw new WrongBuildError(`The unpacked add-on for ${GAME_TARGETS[platform].title} does not match its manifest.`)
+  return target
+}
+
 // Both configurations of a Blueprint game and the precompiled plugin must run without a Windows toolchain.
 async function checkBinaries(folder: string, names: readonly string[]): Promise<void> {
   for (const name of names) {
@@ -367,7 +404,8 @@ export class OwnBuildInstaller {
     const { artifact } = this
     const only = hasBuild ? { pluginOnly: true } as const : {}
     if (artifact === undefined) return { state: 'downloadable', ...only }
-    return { state: 'downloadable', ...only, bytes: (hasBuild ? 0 : artifact.parts.reduce((sum, part) => sum + part.bytes, 0)) + artifact.plugin.bytes }
+    const parts = hasBuild ? [] : [...artifact.parts, ...listedTargets(artifact).flatMap(([, target]) => target.parts)]
+    return { state: 'downloadable', ...only, bytes: parts.reduce((sum, part) => sum + part.bytes, artifact.plugin.bytes) }
   }
 
   /**
@@ -381,7 +419,8 @@ export class OwnBuildInstaller {
   }
 
   /**
-   * Download and install what is missing of the build and of the plugin compiled from a source. Downloads that finished
+   * Download and install what is missing of the build and of the plugin compiled from a source. The build comes with its
+   * add-ons; one that is there gets those that it lacks from {@link installTarget}. Downloads that finished
    * stay for the next attempt after a failure; a successful installation deletes them, older builds, and the plugins of
    * other versions of WASD Engine that no Host used for a day. It unpacks names of its own for the downloads, which the
    * installation of another Host that ends meanwhile cannot delete.
@@ -414,38 +453,19 @@ export class OwnBuildInstaller {
       if (engine.build !== artifact.build) throw new WrongBuildError('The unpacked Unreal Engine does not match the build in its manifest.')
     }
     if (hasBuild) checkBuild(await this.read(folder))
-    const parts = hasBuild ? [] : artifact.parts
-    const files = [...parts, artifact.plugin]
-    // The installation's own names of its downloads, and the folder that it unpacks them into.
-    const held = join(root, `.download-${ownName()}`)
-    const heldFile = (file: DownloadEntry): string => join(held, file.sha256)
-    const staging = join(root, `.staging-${ownName()}`)
-    // What an installation that was cut off left, such as when the app ended while it unpacked, takes no space from this one.
-    await removeCutOff(root)
-    await mkdir(held)
-    try {
-      const missing: DownloadEntry[] = []
-      for (const file of files) {
-        if (!await hold(downloaded(root, file), heldFile(file), file.bytes)) missing.push(file)
-      }
-      const total = missing.reduce((sum, file) => sum + file.bytes, 0)
-      await this.checkSpace(total + (hasBuild ? 0 : artifact.bytes), signal)
-      let done = 0
-      progress({ phase: 'downloading', receivedBytes: 0, totalBytes: total })
-      for (const file of missing) {
-        await this.fetch(file, heldFile(file), (bytes) => { progress({ phase: 'downloading', receivedBytes: done + bytes, totalBytes: total }) }, signal)
-        done += file.bytes
-      }
-      progress({ phase: 'extracting' })
+    const targets = hasBuild ? [] : listedTargets(artifact)
+    const parts = hasBuild ? [] : [...artifact.parts, ...targets.flatMap(([, target]) => target.parts)]
+    const unpackedBytes = hasBuild ? 0 : targets.reduce((sum, [, target]) => sum + target.bytes, artifact.bytes)
+    await this.unpackDownloads([...parts, artifact.plugin], unpackedBytes, progress, signal, async (archive, staging) => {
       await mkdir(join(staging, pluginFolder), { recursive: true })
-      await unpack(heldFile(artifact.plugin), join(staging, pluginFolder), signal)
+      await unpack(archive(artifact.plugin), join(staging, pluginFolder), signal)
       const windows = this.options.own.key === 'win32-x64'
       const modules = ['WasdEngine', 'WasdEngineStart', 'WasdMetaHumanSignIn']
       await checkBinaries(join(staging, pluginFolder), [
         PLUGIN_FILE, ...modules.map(name => windows ? `Binaries/Win64/UnrealEditor-${name}.dll` : `Binaries/Mac/libUnrealEditor-${name}.dylib`),
       ])
       if (!hasBuild) {
-        await unpackAll(unpack, parts.map(part => heldFile(part)), staging, signal)
+        await unpackAll(unpack, parts.map(archive), staging, signal)
         const unpacked = await this.read(staging)
         checkBuild(unpacked)
         if (windows) {
@@ -454,6 +474,7 @@ export class OwnBuildInstaller {
           ])
         }
         await checkCreatorData(unpacked, artifact.creatorDataSha256, signal)
+        for (const [platform, { id }] of targets) await checkTarget(staging, platform, artifact.build, id)
       }
       signal.throwIfAborted()
       await withFileLock(folder, async () => {
@@ -467,10 +488,7 @@ export class OwnBuildInstaller {
           await renameHeld(download, join(staging, pluginFolder), join(folder, pluginFolder), signal)
         }
       }, { signal, waitMs: MOVE_LOCK_WAIT_MS })
-    } finally {
-      await removeUnneeded(staging)
-      await removeUnneeded(held)
-    }
+    })
     // Another copy of the app may run the plugin of its version, which each run marks as used.
     for (const { name } of await listFolder(folder)) {
       const other = join(folder, name)
@@ -480,6 +498,145 @@ export class OwnBuildInstaller {
     // of the app, and an older one until no copy of the app used it for a day, since each run marks its build as used.
     await removeOldDownloads(download, root, async name => name.startsWith('.part-')
       || (!name.startsWith('.') && isOlderVersion(name, version) && await isUnused(join(root, name))))
+  }
+
+  /**
+   * Tell why the installed build cannot package games for another system, even after a download.
+   * @param platform - the system.
+   * @param signal - cancellation.
+   * @returns the reason, or undefined when the build can, perhaps after {@link installTarget} downloads its add-on, and
+   *   when only that can tell, such as without a connection.
+   */
+  async targetUnavailable(platform: GameExportPlatform, signal: AbortSignal): Promise<string | undefined> {
+    const found = await this.findTarget(platform, signal)
+    return found.state === 'unavailable' ? found.reason : undefined
+  }
+
+  /**
+   * Name the systems whose add-ons the installed build lacks and a download brings, such as for a build that an earlier
+   * version of WASD Engine installed. It reads the manifest only when the build lacks one.
+   * @param signal - cancellation.
+   * @returns the systems; none for the build of a source checkout, and without a connection.
+   */
+  async missingTargets(signal: AbortSignal): Promise<GameExportPlatform[]> {
+    const { platform: computer, root, version } = this.options
+    const missing: GameExportPlatform[] = []
+    for (const { platform, name } of Object.values(GAME_TARGETS)) {
+      // Only a Mac packages games for Macs.
+      if (platform === 'macos' || name === computer.name || await exists(join(root, version, targetFile(platform)), 'file')) continue
+      if ((await this.findTarget(platform, signal)).state === 'downloadable') missing.push(platform)
+    }
+    return missing
+  }
+
+  /**
+   * Download and install the add-on with which the installed build packages games for another system, unless this version's
+   * add-on is there. Its files join those of the build one by one, and the file that describes it comes last, so an
+   * installation that was cut off starts again.
+   * @param platform - the system.
+   * @param signal - cancellation.
+   * @returns the add-on.
+   * @throws {UnrealError} `UNREAL_UNAVAILABLE` without the build, when there is no add-on for the system, when the disk
+   *   lacks space, and when a download, the manifest's among them, or an archive fails.
+   */
+  async installTarget(platform: GameExportPlatform, signal: AbortSignal): Promise<OwnTarget> {
+    const { root, download, unpack } = this.options
+    const found = await this.findTarget(platform, signal)
+    if (found.state === 'unavailable' || found.state === 'unknown') throw unavailable(found.reason)
+    if (found.state === 'installed') return found.target
+    const { folder, build, entry } = found
+    const target = await this.unpackDownloads(entry.parts, entry.bytes, () => {}, signal, async (archive, staging) => {
+      await mkdir(staging)
+      await unpackAll(unpack, entry.parts.map(archive), staging, signal)
+      const staged = await checkTarget(staging, platform, build, entry.id)
+      signal.throwIfAborted()
+      return await withFileLock(folder, async () => {
+        const current = await readOwnTarget(folder, platform, build)
+        // Another Host may have installed it meanwhile.
+        if (current?.id === entry.id) return current
+        await removeUnneeded(join(folder, targetFile(platform)))
+        for (const file of current?.files ?? []) await removeUnneeded(join(folder, ...file.split('/')))
+        for (const file of [...staged.files, targetFile(platform)]) {
+          const place = join(folder, ...file.split('/'))
+          await mkdir(dirname(place), { recursive: true })
+          await renameHeld(download, join(staging, ...file.split('/')), place, signal)
+        }
+        return staged
+      }, { signal, waitMs: MOVE_LOCK_WAIT_MS })
+    })
+    for (const { sha256 } of entry.parts) await removeUnneeded(downloaded(root, sha256))
+    return target
+  }
+
+  /** Look for the add-on for a system: in the build's folder, and then in the manifest. */
+  private async findTarget(platform: GameExportPlatform, signal: AbortSignal): Promise<TargetFound> {
+    const { local, root, version } = this.options
+    const { title } = GAME_TARGETS[platform]
+    const checkout = local !== undefined && await exists(join(local, RUNTIME_FILE), 'file')
+    const folder = checkout ? local : join(root, version)
+    if (!await exists(join(folder, RUNTIME_FILE), 'file')) return { state: 'unavailable', reason: 'Unreal Engine is not installed.' }
+    const { build } = await this.read(folder)
+    const target = await readOwnTarget(folder, platform, build)
+    if (checkout) {
+      return target === undefined
+        ? { state: 'unavailable', reason: `The Unreal Engine build in ${folder} has no add-on that packages games for ${title}; wasdengine/unreal/BUILD.md says how to make one.` }
+        : { state: 'installed', target }
+    }
+    let entry: Artifact['targets'][string] | undefined
+    try {
+      entry = (await this.load(signal)).targets[platform]
+    } catch (error) {
+      signal.throwIfAborted()
+      // Without a connection, an add-on that another version of WASD Engine installed for the same build will do.
+      if (target !== undefined) return { state: 'installed', target }
+      return { state: 'unknown', reason: `WASD Engine could not look for what packages games for ${title}: ${(error as Error).message}` }
+    }
+    if (target !== undefined && (entry === undefined || entry.id === target.id)) return { state: 'installed', target }
+    if (entry === undefined) return { state: 'unavailable', reason: `WASD Engine's own build of Unreal Engine cannot package games for ${title} on this computer yet.` }
+    return { state: 'downloadable', folder, build, entry }
+  }
+
+  /**
+   * Download files, and hand them over with the path of a folder that is not there yet, which `use` makes to unpack them
+   * into. Afterwards that folder goes, and the finished downloads stay for the next attempt under names that Hosts share.
+   * @param files - the downloads.
+   * @param unpackedBytes - bytes of what they unpack to.
+   * @param progress - told how it goes.
+   * @param signal - cancellation.
+   * @param use - unpacks the archives, whose paths it asks for, and moves what they held to its place.
+   * @returns what `use` returned.
+   */
+  private async unpackDownloads<T>(
+    files: readonly DownloadEntry[], unpackedBytes: number, progress: (progress: OwnBuildProgress) => void, signal: AbortSignal,
+    use: (archive: (file: DownloadEntry) => string, staging: string) => Promise<T>,
+  ): Promise<T> {
+    const { root } = this.options
+    // The installation's own names of its downloads, and the folder that it unpacks them into.
+    const held = join(root, `.download-${ownName()}`)
+    const heldFile = (file: DownloadEntry): string => join(held, file.sha256)
+    const staging = join(root, `.staging-${ownName()}`)
+    // What an installation that was cut off left, such as when the app ended while it unpacked, takes no space from this one.
+    await removeCutOff(root)
+    await mkdir(held)
+    try {
+      const missing: DownloadEntry[] = []
+      for (const file of files) {
+        if (!await hold(downloaded(root, file.sha256), heldFile(file), file.bytes)) missing.push(file)
+      }
+      const total = missing.reduce((sum, file) => sum + file.bytes, 0)
+      await this.checkSpace(total + unpackedBytes, signal)
+      let done = 0
+      progress({ phase: 'downloading', receivedBytes: 0, totalBytes: total })
+      for (const file of missing) {
+        await this.fetch(file, heldFile(file), (bytes) => { progress({ phase: 'downloading', receivedBytes: done + bytes, totalBytes: total }) }, signal)
+        done += file.bytes
+      }
+      progress({ phase: 'extracting' })
+      return await use(heldFile, staging)
+    } finally {
+      await removeUnneeded(staging)
+      await removeUnneeded(held)
+    }
   }
 
   /** Read the manifest once, and the artifact of this computer from it. */
@@ -517,7 +674,7 @@ export class OwnBuildInstaller {
     try {
       await downloadFile(download, request, partial, signal, received)
       await link(partial, held)
-      await renameHeld(download, partial, downloaded(root, file), signal)
+      await renameHeld(download, partial, downloaded(root, file.sha256), signal)
     } finally {
       await removeUnneeded(partial)
     }

@@ -9,6 +9,7 @@
 import { createRef } from 'react'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { brandString } from '@deepseek-ai/dsh-brand'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { bindSnapshotSelector, makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import type { ConfigFormSnapshot } from '@deepseek-ai/dsh-client-ui-settings/client'
@@ -20,7 +21,7 @@ import {
 } from '../src/client/AgentSetup.tsx'
 import { en } from '../src/client/locales.ts'
 import type { ServerSnapshot } from '../src/client/source.ts'
-import type { GameMcpView } from '@deepseek-ai/dsh-game-mcp/types'
+import type { GameMcpAccessId, GameMcpView } from '@deepseek-ai/dsh-game-mcp/types'
 
 afterEach(() => {
   cleanup()
@@ -55,12 +56,14 @@ function section(
   const onboardingStore = createSnapshotStore<ConfigFormSnapshot<OnboardingSettings>>(onboarding)
   const copy = vi.fn(copyText)
   const setWorkflow = vi.fn<AgentSetupSectionInjected['setWorkflow']>(async () => true)
+  const enablePrivateAccess = vi.fn<AgentSetupSectionInjected['enablePrivateAccess']>()
+  const revokePrivateAccess = vi.fn<AgentSetupSectionInjected['revokePrivateAccess']>()
   const props: AgentSetupSectionProps = {
     ...({} as GlobalStandardProps), close: () => {}, useServer: bindSnapshotSelector(store),
-    useOnboarding: bindSnapshotSelector(onboardingStore), copyText: copy, setWorkflow, t,
+    useOnboarding: bindSnapshotSelector(onboardingStore), copyText: copy, setWorkflow, enablePrivateAccess, revokePrivateAccess, t,
   }
   render(<AgentSetupSection {...props} />)
-  return { store, onboardingStore, copy, setWorkflow }
+  return { store, onboardingStore, copy, setWorkflow, enablePrivateAccess, revokePrivateAccess }
 }
 
 function step(busy = false, action = true) {
@@ -152,6 +155,59 @@ describe('AgentSetupSection', () => {
     expect(screen.getByRole('status').textContent).toBe('The MCP server is not running. Port 9273 is taken.')
     act(() => { store.set({ view: listening(), disconnected: true }) })
     expect(screen.getByRole('status').textContent).toBe(en['status.disconnected'])
+  })
+})
+
+describe('Private network setup', () => {
+  const access = { id: brandString<GameMcpAccessId>('first'), hostname: 'studio.example.test' }
+  const button = (name: string) => screen.getByRole<HTMLButtonElement>('button', { name })
+
+  it('issues a credential only on request, keeps it out of the local prompt and revokes the displayed grant', async () => {
+    const { store, copy, enablePrivateAccess, revokePrivateAccess } = section({ view: listening(), disconnected: false })
+    fireEvent.click(screen.getByText(en['private.setup']))
+    expect(screen.getByText(en['private.warning'])).toBeTruthy()
+    expect(screen.getByText(/Forward only \/mcp/u).textContent).toContain('http://127.0.0.1:9273/mcp')
+    expect(button(en['private.enable']).disabled).toBe(true)
+    const field = screen.getByRole('textbox', { name: en['private.hostname'] })
+    fireEvent.change(field, { target: { value: access.hostname } })
+    expect(enablePrivateAccess).not.toHaveBeenCalled()
+    enablePrivateAccess.mockResolvedValueOnce({ ok: true, access, token: 'one-time-placeholder' })
+    await act(async () => { fireEvent.click(button(en['private.enable'])) })
+    expect(enablePrivateAccess).toHaveBeenCalledWith(access.hostname)
+    act(() => { store.set({ view: listening({ privateAccess: access }), disconnected: false }) })
+    expect(screen.getByText(/Use Streamable HTTP/u).textContent).toContain('https://studio.example.test/mcp')
+    expect(document.body.innerHTML).not.toContain('one-time-placeholder')
+    expect(copy).not.toHaveBeenCalled()
+    await act(async () => { fireEvent.click(button(en['private.copy'])) })
+    expect(copy).toHaveBeenCalledWith('one-time-placeholder')
+    await act(async () => { fireEvent.click(button(en.copy)) })
+    expect(copy).toHaveBeenLastCalledWith(listening().prompt)
+    const changed = { ...access, id: brandString<GameMcpAccessId>('second') }
+    act(() => { store.set({ view: listening({ privateAccess: changed }), disconnected: false }) })
+    expect(screen.queryByText(en['private.copy'])).toBeNull()
+    expect(screen.getByText(en['private.replace'])).toBeTruthy()
+    revokePrivateAccess.mockResolvedValueOnce(false)
+    await act(async () => { fireEvent.click(button(en['private.revoke'])) })
+    expect(revokePrivateAccess).toHaveBeenCalledWith(changed.id)
+    expect(screen.getByRole('alert').textContent).toBe(en['private.failed'])
+    revokePrivateAccess.mockResolvedValueOnce(true)
+    await act(async () => { fireEvent.click(button(en['private.revoke'])) })
+    act(() => { store.set({ view: listening(), disconnected: false }) })
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.queryByText(en['private.revoke'])).toBeNull()
+  })
+
+  it('explains an invalid hostname and offers no edit when disconnected or on standby', async () => {
+    const { store, enablePrivateAccess } = section({ view: listening(), disconnected: false })
+    fireEvent.click(screen.getByText(en['private.setup']))
+    fireEvent.change(screen.getByRole('textbox', { name: en['private.hostname'] }), { target: { value: '*.test' } })
+    enablePrivateAccess.mockResolvedValueOnce({ ok: false, error: 'invalid' })
+    await act(async () => { fireEvent.click(button(en['private.enable'])) })
+    expect(screen.getByRole('alert').textContent).toBe(en['private.invalid'])
+    act(() => { store.set({ view: listening(), disconnected: true }) })
+    expect(screen.queryByText(en['private.setup'])).toBeNull()
+    act(() => { store.set({ view: listening({ state: 'standby' }), disconnected: false }) })
+    expect(screen.queryByText(en['private.setup'])).toBeNull()
   })
 })
 

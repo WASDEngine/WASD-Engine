@@ -1,5 +1,5 @@
 /**
- * The link from a Godot project to its game on WASD Engine sites: `.wasdengine/game.json` keeps each account's game per
+ * The link from a game project to its game on WASD Engine sites: `.wasdengine/game.json` keeps each account's game per
  * site from the moment the site creates the game, before the upload, so later releases add versions to the same game,
  * also after a release whose upload failed or was cut off, and another account signed in to the same site gets a game
  * of its own. A copy of a project folder carries that link, so a release from a folder that shares its game with
@@ -9,7 +9,7 @@
  * @module @deepseek-ai/dsh-wasd-plugins/src/game-link
  */
 import { createHash } from 'node:crypto'
-import { mkdir, readFile, rename, stat } from 'node:fs/promises'
+import { mkdir, readFile, rename } from 'node:fs/promises'
 import { join } from 'node:path'
 import { z } from 'zod'
 import { folderOf, type ReleaseFolders } from './folders.ts'
@@ -215,45 +215,21 @@ export async function rememberGame(projectDir: string, origin: string, record: A
 }
 
 /**
- * Read `application/config/name` from `project.godot` text.
- * @param text - complete file content.
- * @returns the project name, or undefined when it is not a plain quoted string.
- */
-export function projectName(text: string): string | undefined {
-  let section = ''
-  for (const line of text.split(/\r?\n/u)) {
-    const header = /^\[([^\]]+)\]\s*$/u.exec(line)
-    if (header !== null) {
-      section = header[1] as string
-      continue
-    }
-    const value = section === 'application' ? /^config\/name="((?:[^"\\]|\\.)*)"\s*$/u.exec(line)?.[1] : undefined
-    if (value !== undefined) return value.replace(/\\(.)/gu, '$1').trim() || undefined
-  }
-  return undefined
-}
-
-/**
- * What the Export / Share button shows for a project folder.
+ * What a project folder released, as the Export / Share button and the Multiplayer button show it.
  * @param projectDir - absolute folder.
  * @param origin - site origin the app is signed in to, or would sign in to.
  * @param folders - which folders on this computer released each game.
  * @param account - {@link accountKey} of the signed-in account; undefined shows the game of the latest release.
- * @returns whether it is a Godot project, the account's game on that site, and the folder this one shares it with.
+ * @returns the account's game on that site, and the folder this one shares it with.
  * @throws {DamagedLinkFile} when the link file holds no link file.
  */
-export async function projectView(projectDir: string, origin: string, folders: ReleaseFolders, account?: string): Promise<WasdProjectView> {
-  let godot = false
-  try {
-    godot = (await stat(join(projectDir, 'project.godot'))).isFile()
-  } catch (_noProjectFile) {
-    // A folder without project.godot is not a Godot project.
-  }
+export async function projectRelease(
+  projectDir: string, origin: string, folders: ReleaseFolders, account?: string,
+): Promise<Pick<WasdProjectView, 'game' | 'sharedWith'>> {
   const game = accountGame(siteGames(await readLinks(projectDir), origin), account)
-  if (game === undefined || game.version === 0) return { godot }
+  if (game === undefined || game.version === 0) return {}
   const other = await folders.sharedWith(origin, game.id, await folderOf(projectDir), dir => linksTo(dir, origin, game.id))
   return {
-    godot,
     game: { title: game.title, url: gamePageUrl(game, origin), version: game.version, visibility: game.visibility ?? 'public' },
     ...other === undefined ? {} : { sharedWith: other },
   }

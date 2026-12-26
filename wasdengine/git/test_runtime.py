@@ -196,9 +196,9 @@ class MinGitTest(TemporaryFolderTest):
         return [
             ("cmd/", b""),
             ("cmd/git.exe", b"MZ wrapper"),
-            ("mingw64/bin/git.exe", b"MZ git"),
-            ("mingw64/bin/libcurl-4.dll", b"MZ curl"),
-            ("mingw64/share/git-core/templates/hooks/pre-commit.sample", b"#!/bin/sh"),
+            ("ucrt64/bin/git.exe", b"MZ git"),
+            ("ucrt64/bin/libcurl-4.dll", b"MZ curl"),
+            ("ucrt64/share/git-core/templates/hooks/pre-commit.sample", b"#!/bin/sh"),
             ("usr/bin/dash.exe", b"MZ dash"),
             ("LICENSE.txt", b"GPL-2.0\r\n"),
         ]
@@ -208,18 +208,18 @@ class MinGitTest(TemporaryFolderTest):
         status, _, error = run_tool("unpack-mingit", "--zip", self.zip(self.mingit()), "--stage", stage)
         self.assertEqual(status, 0, error)
         self.assertIn("unpacked 6 files", error)
-        with open(os.path.join(stage, "mingw64", "bin", "git.exe"), "rb") as stream:
+        with open(os.path.join(stage, "ucrt64", "bin", "git.exe"), "rb") as stream:
             self.assertEqual(stream.read(), b"MZ git")
         status, _, error = run_tool("check-windows", "--stage", stage)
         self.assertEqual(status, 0, error)
-        self.assertIn(f"its longest path takes {len('mingw64/share/git-core/templates/hooks/pre-commit.sample')} characters", error)
+        self.assertIn(f"its longest path takes {len('ucrt64/share/git-core/templates/hooks/pre-commit.sample')} characters", error)
 
     def test_unpack_mingit_refuses_unsafe_linked_and_repeated_entries_and_an_existing_stage(self) -> None:
         cases = [
             (self.mingit() + [("../outside.txt", b"x")], (), "'../outside.txt' is not a uniquely named path inside the runtime"),
             (self.mingit() + [("/etc/passwd", b"x")], (), "'/etc/passwd' is not a uniquely named path inside the runtime"),
             (self.mingit() + [("C:/Windows/evil.dll", b"x")], (), "'C:/Windows/evil.dll' is not a uniquely named path"),
-            (self.mingit() + [("mingw64/bin/.hidden", b"x")], (), "'mingw64/bin/.hidden' is not a uniquely named path"),
+            (self.mingit() + [("ucrt64/bin/.hidden", b"x")], (), "'ucrt64/bin/.hidden' is not a uniquely named path"),
             (self.mingit() + [("cmd/git.exe", b"again")], (), "'cmd/git.exe' is not a uniquely named path"),
             (self.mingit() + [("usr/bin/sh.exe", b"dash.exe")], ("usr/bin/sh.exe",), "'usr/bin/sh.exe' is a link; a runtime holds no links"),
         ]
@@ -241,7 +241,13 @@ class MinGitTest(TemporaryFolderTest):
         self.assertEqual(status, 1)
         self.assertIn("lacks LICENSE.txt; it does not hold MinGit", error)
         write(stage, "LICENSE.txt")
-        deep = "mingw64/share/" + "d" * (runtime.WINDOWS_PATH_MAX - len("mingw64/share/") + 1)
+        # Before Git for Windows 2.56.0, MinGit kept Git in mingw64/.
+        os.rename(os.path.join(stage, "ucrt64"), os.path.join(stage, "mingw64"))
+        status, _, error = run_tool("check-windows", "--stage", stage)
+        self.assertEqual(status, 1)
+        self.assertIn("lacks ucrt64/bin/git.exe; it does not hold MinGit", error)
+        os.rename(os.path.join(stage, "mingw64"), os.path.join(stage, "ucrt64"))
+        deep = "ucrt64/share/" + "d" * (runtime.WINDOWS_PATH_MAX - len("ucrt64/share/") + 1)
         write(stage, deep)
         status, _, error = run_tool("check-windows", "--stage", stage)
         self.assertEqual(status, 1)

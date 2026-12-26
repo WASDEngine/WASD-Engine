@@ -2,6 +2,7 @@
  * Types WASD Engine Plugins shares between its Host service and its browser half.
  * @module @deepseek-ai/dsh-wasd-plugins/types
  */
+import type { GameEngineId } from '@deepseek-ai/dsh-game-engines/types'
 import type { GodotWebCheck } from '@deepseek-ai/dsh-godot/types'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 
@@ -22,8 +23,14 @@ export interface WasdShareChoice {
   readonly visibility: WasdVisibility
 }
 
-/** A desktop platform a game builds for: `windows`, 64-bit x86 Windows, or `macos`, Intel and Apple silicon Macs. */
+/**
+ * A desktop platform a game builds for: `windows`, 64-bit x86 Windows, or `macos`, Apple silicon Macs, on which an Unreal
+ * Engine game runs, and Intel Macs too for a Godot game.
+ */
 export type WasdDesktopPlatform = 'windows' | 'macos'
+
+/** A platform the Export / Share dialog lists: a desktop platform, `web`, which is browsers, or a mobile platform. */
+export type WasdExportPlatform = WasdDesktopPlatform | 'web' | WasdMobilePlatform
 
 /** The game a project released to on the WASD Engine site it is signed in to. */
 export interface WasdReleasedGame {
@@ -39,8 +46,13 @@ export interface WasdReleasedGame {
 
 /** A project folder as the Export / Share button sees it. */
 export interface WasdProjectView {
-  /** Whether the folder holds `project.godot`: Release supports Godot projects only. */
-  readonly godot: boolean
+  /** The engine of the game project in the folder; absent for a folder without one. */
+  readonly engine?: GameEngineId
+  /**
+   * The platforms this computer can build the project's game for, as far as it can tell before a build, in the order the
+   * dialog lists them; none for a folder without a game project.
+   */
+  readonly platforms: readonly WasdExportPlatform[]
   /**
    * The game the signed-in account released the project to on the site the app is signed in to; absent before the
    * account's first release there.
@@ -134,8 +146,8 @@ export interface WasdPublishedPage {
 /**
  * A game project's launch page on the WASD Engine site the app is signed in to, as the right Sidebar's Launch page tab
  * shows it:
- * - `no-project`: the folder holds no Godot project, so it has nothing to publish.
- * - `unpublished`: the project has no live version on the site, with the title `project.godot` gives it; `removed` names
+ * - `no-project`: the folder holds no game project, so it has nothing to publish.
+ * - `unpublished`: the project has no live version on the site, with the title that the project gives it; `removed` names
  *   the game the project released before, which the site no longer has, so the next release starts a new game.
  * - `published`: the game and where its view came from.
  * - `taken-down`: WASD Engine took the game down, so its page no longer opens and it cannot be changed.
@@ -193,6 +205,8 @@ export interface WasdSiteLinks {
 
 /** A finished release. */
 export interface WasdRelease {
+  /** The engine of the released project. */
+  readonly engine: GameEngineId
   /** Game title. */
   readonly title: string
   /** The released version, from 1. */
@@ -266,11 +280,11 @@ export interface WasdDesktopBuild {
 
 /** A finished desktop export. */
 export interface WasdDesktopExport {
-  /** Absolute folder holding `project.godot`. */
+  /** Absolute folder of the game's project. */
   readonly projectDir: string
-  /** The builds, in platform order. */
+  /** The builds, in platform order; a platform that this computer cannot build the game for is missing. */
   readonly builds: readonly WasdDesktopBuild[]
-  /** The exports' warnings. */
+  /** The exports' warnings, and why the platforms left out have no build. */
   readonly warnings: readonly string[]
 }
 

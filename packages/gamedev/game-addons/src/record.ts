@@ -10,7 +10,8 @@
  * update or removal takes out what the installation wrote and a removal gives the project's value back; it is a file of
  * its own because the record's format admits no new fields, which the readers of earlier versions would refuse. WASD
  * Engine 0.2.4 and earlier wrote into it only the settings of an installation that replaced a value of the project's,
- * without the values they wrote; {@link UNRECORDED_SETTINGS} gives those.
+ * without the values they wrote; {@link UNRECORDED_SETTINGS} gives those. The separate `.wasdengine/addon-files.json`
+ * lists the hashes installed by each Godot add-on. A missing list leaves the original files unverified.
  * @module @deepseek-ai/dsh-game-addons/src/record
  */
 import { readFile, rm } from 'node:fs/promises'
@@ -19,7 +20,7 @@ import { withFileLock, writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { z } from 'zod'
 import { ADDON_ID_PATTERN } from './catalog.ts'
 import { GameAddonError } from './errors.ts'
-import { isProjectPath, projectFolder } from './paths.ts'
+import { isProjectPath, projectFolder, readProjectText } from './paths.ts'
 import type { GodotProjectSetting, InstalledGameAddon } from './types.ts'
 
 /** Folder of WASD Engine's per-project state, relative to the project folder. */
@@ -33,6 +34,9 @@ export const RECORD_FORMAT = 1
 
 /** File name, inside {@link STATE_DIR}, of the project settings that installations wrote, with the project's own values. */
 export const SETTINGS_FILE = 'addon-settings.json'
+
+/** File hashes travel with the project's add-on record. Older readers reject new fields in that record. */
+export const FILES_FILE = 'addon-files.json'
 
 /** One project setting that an add-on's installation wrote, and the value it held before. */
 export interface InstalledSetting {
@@ -82,6 +86,19 @@ const RecordFile = z.strictObject({
   format: z.literal(RECORD_FORMAT),
   addons: z.array(Installed),
 })
+
+const Baseline = z.object({
+  version: z.string().min(1),
+  installedAt: z.string().min(1),
+  files: z.record(ProjectPath, z.string().regex(/^[0-9a-f]{64}$/u)),
+})
+const FilesFile = z.object({
+  format: z.literal(1),
+  addons: z.record(z.string().regex(ADDON_ID_PATTERN), Baseline),
+})
+
+/** What a completed Godot installation wrote, keyed by its version and time in addons.json. */
+export type FileBaseline = z.infer<typeof Baseline>
 
 // Fields a later version adds are passed over, so that this file never makes an earlier reader refuse the project.
 const SettingsFile = z.object({
@@ -168,10 +185,30 @@ async function readSettings(projectDir: string): Promise<Map<string, readonly In
   return new Map(Object.entries(parsed.data.addons))
 }
 
+/** Never follow a link from the project to a file outside it while reading the file list. */
+async function readFiles(projectDir: string): Promise<Map<string, FileBaseline>> {
+  const path = `${STATE_DIR}/${FILES_FILE}`
+  const text = await readProjectText(projectDir, path)
+  if (text === undefined) return new Map()
+  try {
+    const parsed = FilesFile.parse(JSON.parse(text))
+    return new Map(Object.entries(parsed.addons))
+  } catch (error) {
+    throw new GameAddonRecordError(`${path} is not a valid list of installed files. Restore that file or remove it to review existing copies manually.`, 'GAME_ADDON_RECORD_CORRUPT', { cause: error })
+  }
+}
+
 /** A project's record while its writer lock is held. */
 export interface HeldRecord {
   /** The installed add-ons as the record held them when the lock was taken. */
   readonly entries: readonly InstalledGameAddon[]
+  /** Installed file hashes by add-on id, empty for a project from an earlier release. */
+  readonly files: ReadonlyMap<string, FileBaseline>
+  /**
+   * Replace the list of installed files atomically. Remove an empty list.
+   * @param next - each installed Godot add-on with its files.
+   */
+  writeFiles(next: ReadonlyMap<string, FileBaseline>): Promise<void>
   /** The project settings that each add-on's installation wrote, by add-on id, with the values they held before. */
   readonly settings: ReadonlyMap<string, readonly InstalledSetting[]>
   /**
@@ -199,21 +236,24 @@ export interface HeldRecord {
 export async function lockRecord<T>(projectDir: string, change: (record: HeldRecord) => Promise<T>, signal: AbortSignal): Promise<T> {
   const folder = await projectFolder(projectDir, STATE_DIR)
   const path = join(folder, RECORD_FILE)
+  const writeMap = async (name: string, next: ReadonlyMap<string, unknown>): Promise<void> => {
+    const target = join(folder, name)
+    if (next.size === 0) {
+      await rm(target, { force: true })
+      return
+    }
+    const addons = Object.fromEntries([...next].sort(([a], [b]) => a.localeCompare(b, 'en')))
+    await writeFileAtomic(target, `${JSON.stringify({ format: 1, addons }, null, 2)}\n`, { mode: 0o644 })
+  }
   return await withFileLock(path, async () => await change({
+    files: await readFiles(projectDir),
+    writeFiles: next => writeMap(FILES_FILE, next),
     entries: await readRecord(projectDir),
     settings: await readSettings(projectDir),
     write: async (next) => {
       const sorted = [...next].sort((a, b) => a.id.localeCompare(b.id, 'en'))
       await writeFileAtomic(path, `${JSON.stringify({ format: RECORD_FORMAT, addons: sorted }, null, 2)}\n`, { mode: 0o644 })
     },
-    writeSettings: async (next) => {
-      const settingsPath = join(folder, SETTINGS_FILE)
-      if (next.size === 0) {
-        await rm(settingsPath, { force: true })
-        return
-      }
-      const addons = Object.fromEntries([...next].sort(([a], [b]) => a.localeCompare(b, 'en')))
-      await writeFileAtomic(settingsPath, `${JSON.stringify({ format: 1, addons }, null, 2)}\n`, { mode: 0o644 })
-    },
+    writeSettings: next => writeMap(SETTINGS_FILE, next),
   }), { signal, waitMs: LOCK_WAIT_MS })
 }

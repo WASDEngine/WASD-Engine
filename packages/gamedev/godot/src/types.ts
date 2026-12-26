@@ -114,6 +114,16 @@ export interface GodotRunView {
   readonly height?: number
   /** Frames per second the game reports. */
   readonly fps?: number
+  /** Live preview statistics, when the running harness supplies them. */
+  readonly preview?: {
+    readonly adapter: string
+    readonly viewportWidth: number
+    readonly viewportHeight: number
+    readonly scale3D: number
+    readonly vsyncMode: number
+    readonly frameCap: number
+    readonly p95Ms?: number | undefined
+  }
   /** Game frame counter. */
   readonly frame?: number
   /** Godot mouse mode (`Input.MouseMode`): 0 visible, 1 hidden, 2 captured, 3 confined, 4 confined hidden. */
@@ -500,6 +510,8 @@ export type GodotDesktopPlatform = 'windows' | 'macos'
 
 /** What a desktop export builds, and where. */
 export interface GodotDesktopExportRequest {
+  /** Build a local, instrumented benchmark from a temporary copy. Omit for a distributable game. */
+  readonly benchmark?: boolean
   /** Absolute folder holding `project.godot`. */
   readonly projectDir: string
   /** The platform to build for. */
@@ -532,6 +544,24 @@ export interface GodotDesktopExport {
  * `ios`, iPhone and iPad through an Xcode project.
  */
 export type GodotMobilePlatform = 'android' | 'ios'
+
+/** A platform that the games of every engine may be exported for; only Godot's are for phones and tablets too. */
+export type GameExportPlatform = 'web' | GodotDesktopPlatform
+
+/** Files of a game's build that go into one new ZIP file, and where. */
+export interface GameZipRequest {
+  /** Absolute folder that holds the files. */
+  readonly folder: string
+  /**
+   * The files' `/`-separated paths below the folder, in the order that the ZIP file holds them. A file that may run keeps
+   * that permission, and a link stays a link.
+   */
+  readonly files: readonly string[]
+  /** What comes before each path in the ZIP file, such as `Race.app/`; nothing without it. */
+  readonly prefix?: string
+  /** Absolute path of the ZIP file, where nothing is. */
+  readonly destination: string
+}
 
 /** What a mobile export builds, and where. */
 export interface GodotMobileExportRequest {
@@ -659,3 +689,21 @@ export interface GodotInstancesReport {
 export type {
   GodotVideoEncodeEvent, GodotVideoEncodeRequest, GodotVideoEncodeResult,
 } from '@deepseek-ai/dsh-godot-protocol/types'
+
+/** A process with a DLL loaded from the released project, as reported by Windows. */
+export interface ProjectLibrary {
+  /** Path relative to the game project. */
+  readonly file: string
+  /** Program name without its path. */
+  readonly process: string
+  /** Windows process identifier at the time of the check. */
+  readonly pid: number
+}
+
+/** The outcome of stopping a project's games and Godot jobs. */
+export interface ProjectRelease {
+  /** How many starts, games, and jobs were asked to stop. */
+  readonly stopped: number
+  /** Up to 20 remaining Windows DLL owners, empty outside Windows, or null if Windows could not be checked. */
+  readonly libraries: readonly ProjectLibrary[] | null
+}

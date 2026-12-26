@@ -243,6 +243,26 @@ describe('a Windows PC', () => {
   }, 20_000)
 })
 
+describe('the exports of a project', () => {
+  it('go through the Godot plugin, which finds the project of whichever engine made it', async () => {
+    const made = await studio({}, { system: 'windows', engines: 'both' })
+    await writeFiles(made.work, { 'Racing/Race.uproject': '{}' })
+    const project = await made.ctx.godot.gameProject(made.work, undefined, going)
+    expect(project).toEqual({ engine: 'unreal', dir: join(made.work, 'Racing'), name: 'Race' })
+    expect(await made.ctx.godot.gameProject(made.work, 'Racing/Race.uproject', going)).toEqual(project)
+    // The engine tells before WASD Engine's plugin is compiled for it.
+    expect(await made.ctx.godot.exportUnavailable(project.dir, 'web', going)).toContain('lacks its part for browsers')
+    const outputDir = join(project.dir, '.wasdengine', 'desktop', 'windows')
+    expect(await made.ctx.godot.exportDesktop({ projectDir: project.dir, platform: 'windows', outputDir }, going)).toMatchObject({ entry: 'Race.zip', warnings: [] })
+    expect(await readdir(outputDir)).toEqual(['Race.zip'])
+    expect(await made.ctx.godot.exportUnavailable(project.dir, 'windows', going)).toBeUndefined()
+    expect(await made.ctx.godot.exportUnavailable(project.dir, 'macos', going)).toBe('Unreal Engine packages games for macOS only on a Mac.')
+    // The game came together in the plugin's own data folder.
+    expect(await readdir(join(made.folder, 'unreal', 'exports'))).toEqual([])
+    await expect(made.ctx.godot.exportWeb({ projectDir: project.dir, outputDir: join(project.dir, '.wasdengine', 'web') }, going)).rejects.toThrow('lacks its part for browsers')
+  })
+})
+
 describe('Epic\'s license', () => {
   it.each(['mac', 'windows'] as const)('cannot accept the managed license with an explicit %s engine path', async (system) => {
     const made = await studio({}, { system })

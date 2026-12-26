@@ -5111,9 +5111,6 @@
   "packages/gamedev/wasd-plugins/src/video.ts": {
     "1dbb493b688e3039e7193b3366fec38852838bdd9a2629fe98e003af5279ae4b": 1
   },
-  "packages/gamedev/wasd-plugins/src/zip.ts": {
-    "8472b2d730bfbf1dcdffcf44b356b330f56e4faefe9b163617c6fab729f825f0": 1
-  },
   "packages/goal/command-goal/src/index.ts": {
     "b44342cf0b1675276bd92385cd14eb0469f74c206d67d9400e8087247651dd92": 1,
     "b6d0d48cd5be05bc094f7f313da19a072934a8c1077c96389925f380768ef26a": 1

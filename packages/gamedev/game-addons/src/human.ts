@@ -137,7 +137,7 @@ async function updateHelpers(
       if (!allowed) {
         notes.push(`${addon.title} is turned off in Add-ons, so the project's copy was not updated and ${flaws([id])}. Ask the user to turn it on, then install ${id} with game_addons.`)
       } else if (copy.state === 'found') {
-        notes.push(`addons/${addon.godot.addonDir} has no WASD Engine record and differs from ${addon.title} ${addon.version}, so it was left as it is. If it is older, ${flaws([id])}: install ${id} with game_addons and replace: true, which keeps the old folder in a backup.`)
+        notes.push(`addons/${addon.godot.addonDir} has no WASD Engine record and differs from ${addon.title} ${addon.version}, so it was left as it is. If it is older, ${flaws([id])}: ask the user to review ${id} in Add-ons before replacing it.`)
       } else {
         wanted.set(id, copy.version)
       }
@@ -157,8 +157,7 @@ async function updateHelpers(
     } else if (!outcome.unchanged) {
       const { title, version, license } = outcome.addon
       const change = before === undefined ? `Added ${title} ${version} (${license}).` : `Updated ${title} from ${before} to ${version} (${license}).`
-      // The replaced folder may hold changes of the project's own, which nothing tells from the add-on's files.
-      addons.push([change, ...outcome.notes, ...before === undefined ? [] : ['Copy any changes made in it from there.']].join(' '))
+      addons.push([change, ...outcome.notes].join(' '))
     }
   }
   return { batch, addons, notes }

@@ -124,7 +124,7 @@ describe('WASDEngine notarized macOS releases', () => {
 
 describe('the runtimes of a signed build', () => {
   const MAC = { platform: 'darwin', arch: 'arm64' }
-  /** A runtime that a build ships, as Git will once its first release is pinned. */
+  /** A runtime that a build ships, as it does Git. */
   const SHIPPED: PinnedRuntime = {
     label: 'Sample', environmentPrefix: 'WASD_SAMPLE', packageName: '@deepseek-ai/dsh-sample', folder: 'runtime', version: '2.1-wasd.1',
     manifestSha256: '1'.repeat(64),

@@ -1056,6 +1056,9 @@ importers:
       '@deepseek-ai/dsh-game-mcp':
         specifier: workspace:*
         version: link:../../packages/gamedev/game-mcp
+      '@deepseek-ai/dsh-godot':
+        specifier: workspace:*
+        version: link:../../packages/gamedev/godot
       '@deepseek-ai/dsh-sandbox-policy':
         specifier: workspace:*
         version: link:../../packages/sandbox/sandbox-policy
@@ -17854,6 +17857,9 @@ importers:
       '@deepseek-ai/schemastery':
         specifier: link:../../../vendor/schemastery
         version: link:../../../vendor/schemastery
+      diff:
+        specifier: ^9.0.0
+        version: 9.0.0
       yaml:
         specifier: ^2.4.2
         version: 2.9.0
@@ -18461,6 +18467,9 @@ importers:
       '@deepseek-ai/dsh-api-gateway':
         specifier: workspace:*
         version: link:../../api/gateway
+      '@deepseek-ai/dsh-api-remote-access':
+        specifier: workspace:*
+        version: link:../../api/remote-access
       '@deepseek-ai/dsh-api-remotes':
         specifier: workspace:*
         version: link:../../api/remotes
@@ -18488,6 +18497,9 @@ importers:
       '@deepseek-ai/dsh-client-test-runtime':
         specifier: workspace:*
         version: link:../../test-support/client-runtime
+      '@deepseek-ai/dsh-client-ui-context-menu':
+        specifier: workspace:*
+        version: link:../../client/ui-context-menu
       '@deepseek-ai/dsh-client-ui-game-mcp':
         specifier: workspace:*
         version: link:../ui-game-mcp
@@ -18563,12 +18575,18 @@ importers:
       '@deepseek-ai/dsh-working-directory':
         specifier: workspace:*
         version: link:../../session/working-directory
+      '@deepseek-ai/dsh-workspace':
+        specifier: workspace:*
+        version: link:../../workspace/workspace
       '@modelcontextprotocol/client':
         specifier: 2.3.1
         version: 2.3.1
       '@testing-library/react':
         specifier: ^16.3.3
         version: 16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@19.3.0(@types/react@19.3.2))(@types/react@19.3.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      fflate:
+        specifier: ^0.8.2
+        version: 0.8.3
       react:
         specifier: ^19.3.1
         version: 19.3.1
@@ -19469,6 +19487,9 @@ importers:
       '@deepseek-ai/schemastery':
         specifier: link:../../../vendor/schemastery
         version: link:../../../vendor/schemastery
+      resedit:
+        specifier: 1.7.2
+        version: 1.7.2
       sharp:
         specifier: 0.35.5
         version: 0.35.5(@types/node@22.20.1)
@@ -19560,6 +19581,9 @@ importers:
       '@modelcontextprotocol/client':
         specifier: 2.3.1
         version: 2.3.1
+      fflate:
+        specifier: ^0.8.2
+        version: 0.8.3
 
   packages/gamedev/wasd-plugins:
     dependencies:
@@ -19693,6 +19717,9 @@ importers:
       '@deepseek-ai/dsh-fs':
         specifier: workspace:*
         version: link:../../fs/fs
+      '@deepseek-ai/dsh-game-engines':
+        specifier: workspace:*
+        version: link:../game-engines
       '@deepseek-ai/dsh-godot':
         specifier: workspace:*
         version: link:../godot

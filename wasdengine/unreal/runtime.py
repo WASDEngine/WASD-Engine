@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Stage, package, install, and verify WASD Engine's Unreal runtime.
 
-build.sh and build_windows.py run these commands. BUILD.md describes the runtime's layout, runtime.json, and its manifests, and
-selection.py which files of Unreal Engine the runtime takes. The script needs only the standard library of Python 3.8
-or newer. Staging for the Mac also runs install_name_tool, strip, and codesign. Every failure prints one "runtime.py: error:" line on
-stderr and exits with status 1. What it shares with the other tools' runtime scripts is in ../runtime_archive.py.
+build.sh and build_windows.py run these commands. BUILD.md describes the runtime's layout, runtime.json, its add-ons, and
+its manifests, selection.py which files of Unreal Engine the runtime takes, and windows_addon.py and web_addon.py which
+ones the add-ons take with which a Mac packages games for Windows and for browsers. The script needs only the standard
+library of Python 3.8 or newer. Staging for the Mac also runs install_name_tool, strip, and codesign, and staging the
+add-on for browsers Node.js. Every failure prints one "runtime.py: error:" line on stderr and exits with status 1. What
+it shares with the other tools' runtime scripts is in ../runtime_archive.py.
 """
 
 from __future__ import annotations
@@ -28,13 +30,15 @@ import tarfile
 import tempfile
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Collection, Dict, List, NamedTuple, Optional, Tuple
 
 # The functions every tool's runtime script shares (../runtime_archive.py) and the runtime's contents (selection.py);
 # python -I leaves this script's folder off sys.path.
 sys.path[:0] = [os.path.dirname(os.path.dirname(os.path.abspath(__file__))), os.path.dirname(os.path.abspath(__file__))]
 
 import selection  # noqa: E402
+import web_addon  # noqa: E402
+import windows_addon  # noqa: E402
 import windows_runtime as windows  # noqa: E402
 from runtime_archive import (  # noqa: E402
     ARTIFACT_FIELDS,
@@ -60,11 +64,26 @@ from runtime_archive import (  # noqa: E402
 
 MAC = "darwin-arm64"
 TARGETS = (MAC, windows.KEY)
+# Unreal's name of each build's computer, what release notes call it, and the ending of its archives, which its tar reads.
+COMPUTERS = {MAC: "Mac", windows.KEY: "Win64"}
+COMPUTER_TITLES = {MAC: "Macs", windows.KEY: "Windows PCs"}
+EXTENSIONS = {MAC: "tar.xz", windows.KEY: "tar.gz"}
 RUNTIME_FIELDS = ("format", "version", "unreal", "build", "platform", "arch", "plugins", "runtimePlugins", "gamePlugins", "shaderPlugins")
 PLUGIN_LISTS = ("plugins", "runtimePlugins", "gamePlugins", "shaderPlugins")
 MANIFEST_FIELDS = ("format", "version", "unreal", "artifacts")
 KEY_FIELDS = ("build", "files", "bytes", "parts", "plugin")
 PLUGIN_FIELDS = ("source", *ARTIFACT_FIELDS)
+# What a manifest says about one add-on, and what the add-on's own description in the build's folder says
+# (packages/gamedev/unreal/src/targets.ts reads it): the fields of every add-on, and that of each system.
+ADDON_FIELDS = ("id", "files", "bytes", "parts")
+DESCRIPTION_FIELDS = ("format", "id", "build", "gamePlugins", "shaderPlugins", "files")
+SYSTEM_FIELDS = {windows_addon.SYSTEM: "plugin", web_addon.SYSTEM: "web"}
+SHA1_PATTERN = re.compile(r"^[0-9a-f]{40}\Z")
+# What the release notes say that an add-on holds.
+ADDON_NOTES = {
+    windows_addon.SYSTEM: ("Windows", "the game program for Windows, and a plugin of WASD Engine that contains parts of Epic's code for Windows"),
+    web_addon.SYSTEM: ("browsers", "the game program for browsers, and the files of Epic's component for browsers that packaging reads"),
+}
 # The default assembly pipeline loads Creator's runtime modules, the SDK and facial rig in packaged games.
 CREATOR_PLUGINS = {"MetaHumanCharacter", "MetaHumanSDK", "RigLogic"}
 CREATOR = "Engine/Plugins/MetaHuman/MetaHumanCharacter"
@@ -80,7 +99,8 @@ CREATOR_CONTENT = (
 )
 UNREAL_PATTERN = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+\Z")
 BUILD_PATTERN = re.compile(r"^[0-9]+\Z")
-# The first 16 hexadecimal digits of the SHA-256 of the plugin's source, as packages/gamedev/unreal computes it.
+# The first 16 hexadecimal digits of the SHA-256 of the plugin's source, as packages/gamedev/unreal computes it, and of an
+# add-on's files.
 SOURCE_PATTERN = re.compile(r"^[0-9a-f]{16}\Z")
 # The game program's own name, and the name that Unreal's packaging looks for.
 GAME = "WasdGame"
@@ -94,6 +114,8 @@ APP_NAMES = {"CFBundleExecutable": "@NAME@", "CFBundleName": "@NAME@", "CFBundle
 PLUGIN_FOLDER = "WasdEngine-"
 # Epic's agreement, which release notes and download pages link to.
 EPIC_LICENSE_URL = "https://www.unrealengine.com/en-US/eula/unreal"
+# The tag of a release on GitHub.
+TAG_PATTERN = re.compile(r"^[0-9A-Za-z][0-9A-Za-z._-]*\Z")
 # What answers Unreal's questions about Xcode (xcode-stand-in/), once for each version that it may report: Unreal turns
 # shaders into Metal libraries for an Xcode from 16.0 on, and leaves them as Metal source code below 9.4, which is how
 # it runs on a Mac with an M1 or with macOS 14.
@@ -191,16 +213,17 @@ def copy_file(source: str, target: str) -> None:
     os.chmod(target, 0o755 if os.stat(source).st_mode & stat.S_IXUSR else 0o644)
 
 
-def trim_receipt(receipt: Dict[str, Any], stage: str) -> Dict[str, Any]:
+def trim_receipt(receipt: Dict[str, Any], stage: str, build: Optional[OwnBuild] = None) -> Dict[str, Any]:
     """Keep of a receipt the entries whose files the runtime holds; Unreal's packaging stops at a missing file.
 
     @param receipt: the parsed .target file.
-    @param stage: the runtime's folder.
+    @param stage: the folder of the runtime, or of an add-on.
+    @param build: the build that the add-on joins.
     @returns: the shorter receipt.
     """
     def held(entry: Dict[str, Any]) -> bool:
         path = selection.receipt_path(entry["Path"])
-        return path is not None and os.path.isfile(os.path.join(stage, path))
+        return path is not None and (os.path.isfile(os.path.join(stage, path)) or (build is not None and build.holds(path)))
 
     return {**receipt, **{field: [entry for entry in receipt[field] if held(entry)] for field in ("BuildProducts", "RuntimeDependencies")}}
 
@@ -212,6 +235,19 @@ def write_unreal_json(path: str, value: Any) -> None:
     @param value: JSON-compatible value.
     """
     write_text_atomic(path, json.dumps(value, indent="\t") + "\n")
+
+
+def engine_receipt(path: str, platform: str) -> Dict[str, Any]:
+    """Turn the receipt of the game program into the one of Unreal's own game program, which has no project.
+
+    @param path: the .target file of the compiled game program.
+    @param platform: Unreal's name of the folder of its binaries, such as Mac.
+    @returns: the receipt, in which the program lies in the engine's folder under the name that Unreal's packaging looks for.
+    """
+    receipt = selection.read_unreal_json(path)
+    del receipt["Project"]
+    text = json.dumps(receipt).replace(f"$(ProjectDir)/Binaries/{platform}/{GAME}", f"$(EngineDir)/Binaries/{platform}/{EPIC_GAME}")
+    return {**json.loads(text.replace("$(ProjectDir)/", "$(EngineDir)/")), "TargetName": EPIC_GAME}
 
 
 def install_game_program(game: str, stage: str, configuration: str) -> None:
@@ -235,11 +271,7 @@ def install_game_program(game: str, stage: str, configuration: str) -> None:
     run_tool("strip", "-S", "-x", program)
     run_tool("codesign", "--force", "--sign", "-", program)
 
-    receipt = selection.read_unreal_json(os.path.join(binaries, f"{GAME}{suffix}.target"))
-    del receipt["Project"]
-    text = json.dumps(receipt).replace(f"$(ProjectDir)/Binaries/Mac/{GAME}", f"$(EngineDir)/Binaries/Mac/{EPIC_GAME}").replace("$(ProjectDir)/", "$(EngineDir)/")
-    receipt = json.loads(text)
-    receipt["TargetName"] = EPIC_GAME
+    receipt = engine_receipt(os.path.join(binaries, f"{GAME}{suffix}.target"), "Mac")
     receipt["Launch"] = f"$(EngineDir)/Binaries/Mac/{EPIC_GAME}{suffix}"
     receipt = trim_receipt(receipt, stage)
     for product in receipt["BuildProducts"]:
@@ -351,19 +383,31 @@ def plugin_files(folder: str) -> List[str]:
     return [path for path in found if path.startswith("Source/") or ("/" not in path and path.endswith(".uplugin"))]
 
 
+def content_digits(folder: str, paths: List[str], start: str = "") -> str:
+    """Compute the 16 digits that name the content of files.
+
+    @param folder: the folder of the files.
+    @param paths: their paths relative to it, '/'-separated.
+    @param start: text that the digits cover besides.
+    @returns: the first 16 hexadecimal digits of the SHA-256 over the text and each file's path, size, and bytes.
+    """
+    digest = hashlib.sha256(start.encode("utf-8"))
+    for path in paths:
+        file = os.path.join(folder, *path.split("/"))
+        digest.update(f"{path}\0{os.path.getsize(file)}\0".encode("utf-8"))
+        with open(file, "rb") as stream:
+            for chunk in iter(lambda: stream.read(COPY_CHUNK_BYTES), b""):
+                digest.update(chunk)
+    return digest.hexdigest()[:16]
+
+
 def plugin_source(folder: str) -> str:
     """Compute the 16 digits that name the plugin's source, as WASD Engine does when it copies the plugin out of its app.
 
     @param folder: the plugin's source.
-    @returns: the first 16 hexadecimal digits of the SHA-256 over each file's path, size, and bytes.
+    @returns: the digits.
     """
-    digest = hashlib.sha256()
-    for path in plugin_files(folder):
-        with open(os.path.join(folder, *path.split("/")), "rb") as stream:
-            data = stream.read()
-        digest.update(f"{path}\0{len(data)}\0".encode("utf-8"))
-        digest.update(data)
-    return digest.hexdigest()[:16]
+    return content_digits(folder, plugin_files(folder))
 
 
 def command_source(args: argparse.Namespace) -> None:
@@ -497,6 +541,204 @@ def command_stage(args: argparse.Namespace) -> None:
     write_text_atomic(os.path.join(stage, RUNTIME_FILE), json_text(parse_runtime(record, RUNTIME_FILE)))
 
 
+class OwnBuild(NamedTuple):
+    """The build that an add-on is made for.
+
+    @param folder: its folder.
+    @param record: its runtime.json.
+    @param addons: the paths of the files that add-ons brought to the folder, by the add-on's system.
+    """
+
+    folder: str
+    record: Record
+    addons: Dict[str, List[str]]
+
+    def holds(self, path: str) -> bool:
+        """Tell whether the build itself holds a file, which an add-on then leaves out.
+
+        @param path: '/'-separated path in the build.
+        @returns: whether it does.
+        """
+        return not any(path in brought for brought in self.addons.values()) and os.path.lexists(os.path.join(self.folder, path))
+
+
+def start_addon(engine: str, folder: str, stage: str) -> OwnBuild:
+    """Check what every add-on is made from.
+
+    @param engine: the installed engine.
+    @param folder: the folder of the build that the add-on joins.
+    @param stage: the folder to make.
+    @returns: the build.
+    @raises RuntimeToolError: when the stage exists, or the build was made from another engine.
+    """
+    if os.path.exists(stage):
+        raise RuntimeToolError(f"{stage} exists; staging makes the folder")
+    record = parse_runtime(read_json(os.path.join(folder, RUNTIME_FILE)), folder)
+    if engine_version(engine) != (record["unreal"], record["build"]):
+        raise RuntimeToolError(f"{engine} is not Unreal Engine {record['unreal']} (build {record['build']}), from which {folder} was made")
+    return OwnBuild(folder, record, {system: description["files"] for system, description in read_descriptions(folder).items()})
+
+
+def finish_addon(stage: str, system: str, build: OwnBuild, description: Record) -> None:
+    """Describe a staged add-on in targets/<system>.json, with an id of its files and of what the description says.
+
+    @param stage: the folder of the add-on's files.
+    @param system: what the games run on.
+    @param build: the build that the add-on joins.
+    @param description: the description without format, build, files, and id.
+    @raises RuntimeToolError: when the build's add-on for another system brings a file of this one, which would go with
+        the first of the two that a newer one replaces.
+    """
+    files = [path for path, _, _ in stage_entries(stage)]
+    for other, brought in build.addons.items():
+        shared = sorted(set(brought).intersection(files)) if other != system else []
+        if shared:
+            raise RuntimeToolError(f"the add-on for {other} brings {', '.join(shared)} too")
+    record = {"format": FORMAT, "build": build.record["build"], **description, "files": files}
+    record["id"] = content_digits(stage, files, json_text(record))
+    name = description_file(system)
+    write_text_atomic(os.path.join(stage, name), json_text(parse_description(record, system, name)))
+    log(f"collected {len(files)} files of the add-on {record['id']}, with which {build.folder} packages games for {system}")
+
+
+def command_stage_windows_addon(args: argparse.Namespace) -> None:
+    """Collect the add-on with which the Mac build packages games for Windows, and describe it in targets/windows.json.
+
+    @param args: parsed arguments with engine, mac, windows, source, plugin, and stage.
+    """
+    mac = start_addon(args.engine, args.mac, args.stage)
+    on_windows = parse_runtime(read_json(os.path.join(args.windows, RUNTIME_FILE)), args.windows)
+    if [mac.record[field] for field in ("version", "unreal", "build")] != [on_windows[field] for field in ("version", "unreal", "build")]:
+        raise RuntimeToolError(f"{args.mac} and {args.windows} hold different versions of the build")
+    windows_addon.check_shaders(args.mac, args.windows, args.plugin)
+    settings = {f"{selection.ENGINE}/{path}": os.path.join(args.source, path) for path in selection.files_below(args.source, "Config")}
+    held = sorted(filter(mac.holds, settings))
+    if held:
+        raise RuntimeToolError(f"{args.mac} holds {', '.join(held)} already; an add-on only adds files")
+    needed = windows_addon.engine_files(args.engine, args.windows, sorted(set(on_windows["gamePlugins"]).difference(mac.record["plugins"])))
+    files = {**{path: origin for path, origin in needed.items() if not mac.holds(path)}, **settings}
+    # The add-on brings the compiled plugin, whose source is in this repository.
+    files.update((f"{windows_addon.PLUGIN_FOLDER}/{path}", os.path.join(args.plugin, path)) for path, _, _ in stage_entries(args.plugin)
+                 if path.split("/")[0] not in ("Source", "Intermediate"))
+    for path, origin in files.items():
+        copy_file(origin, os.path.join(args.stage, path))
+    finish_addon(args.stage, windows_addon.SYSTEM, mac, {
+        "gamePlugins": on_windows["gamePlugins"],
+        # Packaging turns these on in the Mac build's editor. It lacks the others, whose shaders the add-on's plugin declares.
+        "shaderPlugins": sorted(set(on_windows["shaderPlugins"]).intersection(mac.record["plugins"])),
+        "plugin": windows_addon.PLUGIN,
+    })
+
+
+def command_stage_web_addon(args: argparse.Namespace) -> None:
+    """Collect the add-on with which a build packages games for browsers, and describe it in targets/web.json.
+
+    The game program is the same for every build. Its compressed copy stays beside the compiled project's other files,
+    since making it takes minutes.
+
+    @param args: parsed arguments with engine, build, game, sdk, node, and stage.
+    """
+    stage, name = args.stage, GAME + web_addon.SUFFIX
+    build = start_addon(args.engine, args.build, stage)
+    computer = COMPUTERS[f"{build.record['platform']}-{build.record['arch']}"]
+    web_addon.check_sdk(args.engine, args.sdk)
+    compiled = os.path.join(args.game, "Binaries", "Wasm", name)
+    web_addon.check_shaders(args.build, f"{compiled}.wasm")
+    notices = web_addon.notices(args.engine, args.sdk, web_addon.linked_libraries(args.game, name))
+    for path, origin in web_addon.engine_files(args.engine, build.record["plugins"], computer).items():
+        if not build.holds(path):
+            copy_file(origin, os.path.join(stage, path))
+    program = os.path.join(stage, web_addon.BINARIES, EPIC_GAME + web_addon.SUFFIX)
+    for ending in (".js", ".wasm"):
+        copy_file(compiled + ending, program + ending)
+    receipt = trim_receipt(engine_receipt(f"{compiled}.target", "Wasm"), stage, build)
+    write_unreal_json(f"{program}.target", receipt)
+    compiler = web_addon.COMPILERS[computer]
+    stand_in = os.path.join(os.path.dirname(os.path.abspath(__file__)), "emscripten-stand-in", compiler)
+    copy_file(stand_in, os.path.join(stage, web_addon.SDK, web_addon.SDK_ROOT, compiler))
+    copy_file(os.path.join(args.sdk, web_addon.SDK_VERSION), os.path.join(stage, web_addon.SDK, web_addon.SDK_VERSION))
+    os.makedirs(os.path.join(stage, os.path.dirname(web_addon.NOTICES)))
+    write_text_atomic(os.path.join(stage, web_addon.NOTICES), notices)
+    compressed = os.path.join(args.game, "Intermediate", f"{name}.wasm.br")
+    if not os.path.exists(compressed) or os.path.getmtime(compressed) < os.path.getmtime(f"{compiled}.wasm"):
+        log("compressing the game program for browsers, which takes some minutes")
+        web_addon.compress(args.node, f"{compiled}.wasm", compressed)
+    packed = f"{program}.wasm.br"
+    copy_file(compressed, packed)
+    with open(f"{program}.wasm", "rb") as stream:
+        sha1 = hashlib.sha1(stream.read()).hexdigest()
+    plugins = selection.find_plugins(args.engine)
+    # The component has a plugin of its own, which is not among the engine's and declares no shaders.
+    with_shaders = shader_plugins(args.engine, [plugins[plugin] for plugin in receipt["BuildPlugins"] if plugin in plugins])
+    finish_addon(stage, web_addon.SYSTEM, build, {
+        "gamePlugins": sorted(receipt["BuildPlugins"]), "shaderPlugins": sorted(set(with_shaders).intersection(build.record["plugins"])),
+        "web": {"sdk": web_addon.SDK, "notices": web_addon.NOTICES, "program": {"sha1": sha1, "packed": os.path.relpath(packed, stage).replace(os.sep, "/")}},
+    })
+
+
+def description_file(system: str) -> str:
+    """Name the file that describes the add-on for a system.
+
+    @param system: what the games run on, such as windows.
+    @returns: its path below the build's folder.
+    """
+    return f"targets/{system}.json"
+
+
+def description_path(folder: str, system: str) -> str:
+    """Return the path of the file that describes an add-on in a build.
+
+    @param folder: the build, on Windows maybe an extended path, which takes no forward slashes.
+    @param system: system that the add-on packages games for.
+    @returns the path.
+    """
+    return os.path.join(folder, *description_file(system).split("/"))
+
+
+def read_descriptions(folder: str) -> Dict[str, Record]:
+    """Read the descriptions of the add-ons in the folder of a build, or of a staged one.
+
+    @param folder: the folder.
+    @returns: each description, by the add-on's system.
+    """
+    paths = {system: description_path(folder, system) for system in SYSTEM_FIELDS}
+    return {system: parse_description(read_json(path), system, path) for system, path in paths.items() if os.path.exists(path)}
+
+
+def parse_description(value: Any, system: str, where: str) -> Record:
+    """Validate the description of an add-on.
+
+    gamePlugins names the plugins that the system's game program holds, and shaderPlugins those of them that packaging
+    must turn on. plugin names the editor plugin that cooks for Windows. web names what stands in for Emscripten's SDK,
+    the notices that every game carries, and the compressed copy of the game program with the SHA-1 of the program.
+
+    @param value: parsed targets/<system>.json.
+    @param system: what the games run on.
+    @param where: file description for error messages.
+    @returns: the validated description.
+    @raises RuntimeToolError: when a field is missing, unknown, or invalid.
+    """
+    record = require_fields(value, (*DESCRIPTION_FIELDS, SYSTEM_FIELDS[system]), where)
+    check_format(record, where)
+    require_string(record, "id", where, SOURCE_PATTERN)
+    require_string(record, "build", where, BUILD_PATTERN)
+    for field in ("gamePlugins", "shaderPlugins", "files"):
+        if not isinstance(record[field], list) or not all(isinstance(name, str) and name for name in record[field]):
+            raise RuntimeToolError(f"{where}: {field} must be a list of names")
+    if system == web_addon.SYSTEM:
+        place = f"{where}: web"
+        web = require_fields(record["web"], ("sdk", "notices", "program"), place)
+        program = require_fields(web["program"], ("sha1", "packed"), f"{place}.program")
+        require_string(program, "sha1", f"{place}.program", SHA1_PATTERN)
+        named = [f"{require_string(web, 'sdk', place)}/{web_addon.SDK_VERSION}", require_string(web, "notices", place),
+                 require_string(program, "packed", f"{place}.program")]
+    else:
+        named = [require_string(record, "plugin", where)]
+    if not set(named).issubset(record["files"]) or not all(is_runtime_path(path) for path in record["files"]):
+        raise RuntimeToolError(f"{where}: files must name the add-on's files, with {', '.join(named)}")
+    return record
+
+
 def parse_runtime(value: Any, where: str) -> Record:
     """Validate the contents of runtime.json.
 
@@ -558,6 +800,21 @@ def require_count(record: Record, field: str, where: str) -> int:
     return value
 
 
+def parse_parts(record: Record, where: str) -> None:
+    """Validate the archives of a build or an add-on in a manifest, with what they unpack to.
+
+    @param record: JSON object with files, bytes, and parts.
+    @param where: description of the object for error messages.
+    @raises RuntimeToolError: when one is invalid.
+    """
+    require_count(record, "files", where)
+    require_count(record, "bytes", where)
+    if not isinstance(record["parts"], list) or not record["parts"]:
+        raise RuntimeToolError(f"{where}.parts must list an archive")
+    for index, part in enumerate(record["parts"]):
+        parse_file(part, f"{where}.parts[{index}]")
+
+
 def parse_manifest(value: Any, where: str) -> Record:
     """Validate the contents of a manifest.
 
@@ -582,16 +839,28 @@ def parse_manifest(value: Any, where: str) -> Record:
         if isinstance(value_of_key, dict) and "creatorDataSha256" in value_of_key:
             require_string(value_of_key, "creatorDataSha256", place, SHA256_PATTERN)
             fields = (*fields, "creatorDataSha256")
+        if isinstance(value_of_key, dict) and "targets" in value_of_key:
+            fields = (*fields, "targets")
         artifact = require_fields(value_of_key, fields, place)
         require_string(artifact, "build", place, BUILD_PATTERN)
-        require_count(artifact, "files", place)
-        require_count(artifact, "bytes", place)
-        if not isinstance(artifact["parts"], list) or not artifact["parts"]:
-            raise RuntimeToolError(f"{place}.parts must list an archive")
-        for index, part in enumerate(artifact["parts"]):
-            parse_file(part, f"{place}.parts[{index}]")
+        parse_parts(artifact, place)
         require_string(parse_file(artifact["plugin"], f"{place}.plugin", PLUGIN_FIELDS), "source", f"{place}.plugin", SOURCE_PATTERN)
+        for system, value_of_system in artifact.get("targets", {}).items():
+            place_of_system = f"{place}.targets.{system}"
+            if system not in SYSTEM_FIELDS:
+                raise RuntimeToolError(f"{place_of_system}: no add-on is for that system")
+            parse_parts(require_fields(value_of_system, ADDON_FIELDS, place_of_system), place_of_system)
+            require_string(value_of_system, "id", place_of_system, SOURCE_PATTERN)
     return manifest
+
+
+def listed_files(artifact: Record) -> List[Record]:
+    """List the downloads of one platform.
+
+    @param artifact: the platform's part of a validated manifest.
+    @returns: the build's archives, the plugin's, and then those of each add-on.
+    """
+    return [*artifact["parts"], artifact["plugin"], *(part for addon_of in artifact.get("targets", {}).values() for part in addon_of["parts"])]
 
 
 def is_runtime_path(path: str) -> bool:
@@ -686,22 +955,60 @@ def manifest_name(source: str) -> str:
     return f"manifest-{source}.json"
 
 
-def release_notes(record: Record) -> str:
-    """Write the notes of the runtime's release, with the disclosure that Epic's agreement asks of a fork's release notes.
+def release_url(downloads: str, tag: str) -> str:
+    """Name the address of a release's files.
 
-    @param record: validated runtime.json.
-    @returns: Markdown text.
+    @param downloads: the address of the downloads of all releases of a GitHub repository.
+    @param tag: the release's tag.
+    @returns: the address, to which a slash and a file's name are added.
+    @raises RuntimeToolError: on a tag that cannot be part of an address as it is.
     """
-    unreal, version = record["unreal"], record["version"]
+    if TAG_PATTERN.match(tag) is None:
+        raise RuntimeToolError(f"invalid --release {tag!r}: use the tag of a release")
+    return f"{downloads}/{tag}"
+
+
+def release_notes(manifest: Record, release: str) -> str:
+    """Write the notes of a release, with the disclosure that Epic's agreement asks of a fork's release notes.
+
+    @param manifest: validated manifest, which may also list files of an earlier release.
+    @param release: the address of the release's files, as release_url returns it.
+    @returns: Markdown text, which describes only what this release holds.
+    """
+    def held(entry: Record) -> bool:
+        return bool(entry["url"].rsplit("/", 1)[0] == release)
+
+    unreal, version, artifacts = manifest["unreal"], manifest["version"], manifest["artifacts"]
+    first = next(iter(artifacts.values()))
+    fork = f"WASD Engine's own build of Unreal Engine {unreal} is a fork of Unreal Engine that WASD Engine maintains independently of Epic Games."
+    downloads = "WASD Engine downloads these files itself once the user picked Unreal Engine and accepted Epic's license."
+    if held(first["parts"][0]):
+        archives = "the archives"
+        builds = ", ".join(f"{key} {artifact['build']}" for key, artifact in artifacts.items())
+        about = (
+            f"# Unreal Engine {unreal} for WASD Engine ({version})\n\n"
+            f"{fork} It holds the parts of Epic's Unreal Engine {unreal} (build {builds}) that WASD Engine uses to make, run, and "
+            "package games made with Blueprints, MetaHuman Creator and its Core Data, a game program compiled from Epic's source, "
+            f"and WASD Engine's plugin compiled for it. {downloads}\n\n"
+        )
+    else:
+        archives = "the build's archives"
+        address, _, tag, _ = first["parts"][0]["url"].rsplit("/", 3)
+        plugin = " It holds WASD Engine's plugin, compiled for the build." if held(first["plugin"]) else ""
+        about = (
+            f"# More for WASD Engine's build of Unreal Engine {unreal} ({version})\n\n"
+            f"{fork} The build is in the release [{tag}]({address}/tag/{tag}), and this release adds to it.{plugin} {downloads}\n\n"
+        )
+    addon_notes = "".join(
+        f"An add-on for {COMPUTER_TITLES[key]} holds what packaging games for {title} takes there: {content}. WASD Engine downloads it "
+        "together with the build.\n\n"
+        for key in TARGETS for system, (title, content) in ADDON_NOTES.items()
+        for target in [artifacts.get(key, {}).get("targets", {}).get(system)] if target is not None and held(target["parts"][0])
+    )
     return (
-        f"# Unreal Engine {unreal} for WASD Engine ({version})\n\n"
-        f"WASD Engine's own build of Unreal Engine {unreal} is a fork of Unreal Engine that WASD Engine maintains independently of Epic "
-        f"Games. It holds the parts of Epic's Unreal Engine {unreal} (build {record['build']}) that WASD Engine uses to make, run, and "
-        "package games made with Blueprints, MetaHuman Creator and its Core Data, a game program compiled from Epic's source, "
-        "and WASD Engine's plugin compiled for it. "
-        "WASD Engine downloads these files itself once the user picked Unreal Engine and accepted Epic's license.\n\n"
-        f"Unreal Engine is licensed under the Unreal Engine End User License Agreement, {EPIC_LICENSE_URL}, of which LICENSE.md in the "
-        "archives is a copy. Downloading or using these files means agreeing to it. Games packaged with this build contain Unreal "
+        f"{about}{addon_notes}"
+        f"Unreal Engine is licensed under the Unreal Engine End User License Agreement, {EPIC_LICENSE_URL}, of which LICENSE.md in "
+        f"{archives} is a copy. Downloading or using these files means agreeing to it. Games packaged with this build contain Unreal "
         "Engine, and Epic's agreement, including its royalties, applies to them.\n\n"
         "WASD Engine uses Unreal® Engine. Unreal® is a trademark or registered trademark of Epic Games, Inc. in the United States of America and elsewhere. "
         f"Unreal® Engine, Copyright 1998 - {time.gmtime().tm_year}, Epic Games, Inc. All rights reserved.\n"
@@ -714,7 +1021,7 @@ def command_package(args: argparse.Namespace) -> None:
     With parts_from, the runtime's archives are those that an earlier manifest of the same runtime lists, in the same
     folder, and only the plugin is packed. The folder also receives RELEASE-NOTES.md for the release's description.
 
-    @param args: parsed arguments with stage, plugin, source, out, repository, part_bytes, and parts_from.
+    @param args: parsed arguments with stage, plugin, source, out, repository, release, part_bytes, and parts_from.
     """
     if REPOSITORY_PATTERN.match(args.repository) is None:
         raise RuntimeToolError(f"invalid --repository {args.repository!r}: use owner/name")
@@ -731,8 +1038,8 @@ def command_package(args: argparse.Namespace) -> None:
             binary = os.path.join(args.plugin, "Binaries", "Mac", f"libUnrealEditor-{module}.dylib")
             if not os.path.isfile(binary) or not os.path.getsize(binary):
                 raise RuntimeToolError(f"missing editor module {binary}")
-    extension = "tar.gz" if key == windows.KEY else "tar.xz"
-    base = f"https://github.com/{args.repository}/releases/download/unreal-{record['version']}/"
+    extension = EXTENSIONS[key]
+    release = release_url(f"https://github.com/{args.repository}/releases/download", args.release or f"unreal-{record['version']}")
     mtime = archive_mtime()
     plugin_name = f"unreal-{record['version']}-{key}-plugin-{args.source}.{extension}"
     plugin_job = (os.path.join(args.out, plugin_name), args.plugin, mtime, stage_entries(args.plugin))
@@ -745,7 +1052,7 @@ def command_package(args: argparse.Namespace) -> None:
         *written, plugin = write_parts([*((os.path.join(args.out, name), args.stage, mtime, part) for name, part in zip(names, parts)), plugin_job])
         runtime = {
             "build": record["build"], "files": len(entries), "bytes": sum(size for _, _, size in entries),
-            "parts": [{"url": base + name, **part} for name, part in zip(names, written)],
+            "parts": [{"url": f"{release}/{name}", **part} for name, part in zip(names, written)],
         }
     else:
         earlier = parse_manifest(read_json(args.parts_from), args.parts_from)
@@ -756,10 +1063,10 @@ def command_package(args: argparse.Namespace) -> None:
             raise RuntimeToolError(f"{args.parts_from} lacks matching MetaHuman Creator Core Data. Pack again without --parts-from.")
         check_files(earlier, key, args.out)
         plugin, = write_parts([plugin_job])
-        runtime = {field: artifact[field] for field in KEY_FIELDS if field != "plugin"}
+        runtime = {field: artifact[field] for field in (*KEY_FIELDS, "targets") if field != "plugin" and field in artifact}
     manifest = {
         "format": FORMAT, "version": record["version"], "unreal": record["unreal"],
-        "artifacts": {key: {**runtime, "creatorDataSha256": creator, "plugin": {"source": args.source, "url": base + plugin_name, **plugin}}},
+        "artifacts": {key: {**runtime, "creatorDataSha256": creator, "plugin": {"source": args.source, "url": f"{release}/{plugin_name}", **plugin}}},
     }
     path = os.path.join(args.out, manifest_name(args.source))
     if os.path.exists(path):
@@ -767,9 +1074,50 @@ def command_package(args: argparse.Namespace) -> None:
         if (other["version"], other["unreal"]) == (manifest["version"], manifest["unreal"]):
             manifest["artifacts"] = {**other["artifacts"], **manifest["artifacts"]}
     write_text_atomic(path, json_text(parse_manifest(manifest, path)))
-    write_text_atomic(os.path.join(args.out, "RELEASE-NOTES.md"), release_notes(record))
+    write_text_atomic(os.path.join(args.out, "RELEASE-NOTES.md"), release_notes(manifest, release))
     total = sum(part["bytes"] for part in runtime["parts"]) + plugin["bytes"]
     log(f"{path}: {total / 1e9:.2f} GB to download, {runtime['bytes'] / 1e9:.2f} GB unpacked; its SHA-256 is {sha256_file(path)}")
+
+
+def command_package_addon(args: argparse.Namespace) -> None:
+    """Pack a staged add-on beside the archives of a release, and list it in a new manifest there, whose path it prints.
+
+    The release's own manifest stays as it is, since versions of WASD Engine that are out pin it by its SHA-256. The new
+    one is named after the ids of all add-ons that it lists. RELEASE-NOTES.md then describes the release that gets the
+    add-on.
+
+    @param args: parsed arguments with stage, manifest, target, release, and part_bytes.
+    """
+    manifest = parse_manifest(read_json(args.manifest), args.manifest)
+    artifact = manifest["artifacts"].get(args.target)
+    descriptions = read_descriptions(args.stage)
+    if len(descriptions) != 1:
+        raise RuntimeToolError(f"{args.stage} must hold one staged add-on, found {len(descriptions)}")
+    (system, description), = descriptions.items()
+    if artifact is None or artifact["build"] != description["build"]:
+        raise RuntimeToolError(f"{args.manifest} lists no build for {args.target} that {args.stage} was made for")
+    folder = os.path.dirname(os.path.abspath(args.manifest))
+    entries = stage_entries(args.stage)
+    parts = split_parts(entries, args.part_bytes)
+    names = [f"unreal-{manifest['version']}-{args.target}-{system}-games-{description['id']}.{index + 1}.{EXTENSIONS[args.target]}" for index in range(len(parts))]
+    mtime = archive_mtime()
+    log(f"packing {len(entries)} files into {len(parts)} archives")
+    written = write_parts([(os.path.join(folder, name), args.stage, mtime, part) for name, part in zip(names, parts)])
+    downloads, tag, _ = artifact["plugin"]["url"].rsplit("/", 2)
+    release = release_url(downloads, args.release or tag)
+    record = {
+        "id": description["id"], "files": len(entries), "bytes": sum(size for _, _, size in entries),
+        "parts": [{"url": f"{release}/{name}", **part} for name, part in zip(names, written)],
+    }
+    artifact["targets"] = {**artifact.get("targets", {}), system: record}
+    listed = [manifest["artifacts"].get(key, {}).get("targets", {}) for key in TARGETS]
+    ids = "-".join(targets[name]["id"] for targets in listed for name in sorted(targets))
+    path = os.path.join(folder, f"manifest-{artifact['plugin']['source']}-{ids}.json")
+    write_text_atomic(path, json_text(parse_manifest(manifest, path)))
+    write_text_atomic(os.path.join(folder, "RELEASE-NOTES.md"), release_notes(manifest, release))
+    total = sum(part["bytes"] for part in record["parts"])
+    log(f"{path}: the add-on takes {total / 1e6:.0f} MB to download, {record['bytes'] / 1e6:.0f} MB unpacked; the manifest's SHA-256 is {sha256_file(path)}")
+    print(path)
 
 
 def unpack_part(path: str, directory: str) -> int:
@@ -802,14 +1150,13 @@ def check_files(manifest: Record, key: str, folder: str) -> List[str]:
     @param manifest: validated manifest.
     @param key: the platform, such as darwin-arm64.
     @param folder: the folder of the archives.
-    @returns: the paths of the runtime's archives, then of the plugin's.
+    @returns: the paths of the archives, in the order of listed_files.
     @raises RuntimeToolError: when one is missing or differs.
     """
     if key not in manifest["artifacts"]:
         raise RuntimeToolError(f"the manifest lists no runtime for {key}")
-    artifact = manifest["artifacts"][key]
     paths = []
-    for entry in [*artifact["parts"], artifact["plugin"]]:
+    for entry in listed_files(manifest["artifacts"][key]):
         name = entry["url"].rsplit("/", 1)[1]
         if not is_runtime_path(name):
             raise RuntimeToolError(f"invalid archive name {name!r}")
@@ -856,24 +1203,25 @@ def command_install(args: argparse.Namespace) -> None:
     """Install the archives that a manifest lists as <root>/<platform>-<arch>/, checked, through one rename.
 
     The compiled plugin goes to WasdEngine-<source>/ inside it, beside Engine/, where WASD Engine looks for the plugin
-    of its own source. Prints the installed folder on stdout.
+    of its own source, and the files of the add-ons join those of the build. Prints the installed folder on stdout.
 
     @param args: parsed arguments with manifest, target, and root.
     """
     manifest = parse_manifest(read_json(args.manifest), args.manifest)
-    *parts, plugin = check_files(manifest, args.target, os.path.dirname(os.path.abspath(args.manifest)))
+    archives = iter(check_files(manifest, args.target, os.path.dirname(os.path.abspath(args.manifest))))
+    artifact = manifest["artifacts"][args.target]
+    parts, plugin = [next(archives) for _ in artifact["parts"]], next(archives)
     # Below a source checkout, files of the build have longer paths than Windows opens without its prefix.
     root = windows.long_path(args.root)
     os.makedirs(root, exist_ok=True)
     staging = tempfile.mkdtemp(prefix=f".{args.target}.install-", dir=root)
     try:
         count = sum(unpack_part(path, staging) for path in parts)
-        if count != manifest["artifacts"][args.target]["files"]:
-            raise RuntimeToolError(f"the archives hold {count} files, not the {manifest['artifacts'][args.target]['files']} that the manifest lists")
+        if count != artifact["files"]:
+            raise RuntimeToolError(f"the archives hold {count} files, not the {artifact['files']} that the manifest lists")
         record = parse_runtime(read_json(os.path.join(staging, RUNTIME_FILE)), RUNTIME_FILE)
         if record["version"] != manifest["version"]:
             raise RuntimeToolError(f"the archives hold runtime {record['version']}, not {manifest['version']}")
-        artifact = manifest["artifacts"][args.target]
         if f"{record['platform']}-{record['arch']}" != args.target or record["build"] != artifact["build"] or record["unreal"] != manifest["unreal"]:
             raise RuntimeToolError("the unpacked Unreal build differs from the target in the manifest")
         if creator_inventory(staging, args.target) != artifact.get("creatorDataSha256"):
@@ -883,6 +1231,11 @@ def command_install(args: argparse.Namespace) -> None:
         if args.target == windows.KEY:
             windows.check_stage(staging)
             windows.check_plugin(plugin_root)
+        for system, addon_of in artifact.get("targets", {}).items():
+            count = sum(unpack_part(next(archives), staging) for _ in addon_of["parts"])
+            description = parse_description(read_json(description_path(staging, system)), system, description_file(system))
+            if count != addon_of["files"] or (description["id"], description["build"]) != (addon_of["id"], artifact["build"]):
+                raise RuntimeToolError(f"the unpacked add-on for {system} differs from the manifest")
         os.chmod(staging, 0o755)
         replace_directory(staging, os.path.join(root, args.target))
     except BaseException:
@@ -899,8 +1252,9 @@ def command_verify(args: argparse.Namespace) -> None:
     manifest = parse_manifest(read_json(args.manifest), args.manifest)
     folder = os.path.dirname(os.path.abspath(args.manifest))
     listed = {os.path.basename(path) for key in manifest["artifacts"] for path in check_files(manifest, key, folder)}
-    # The plugins of other sources, which their own manifests list, may lie beside the archives.
-    unlisted = sorted(name for name in os.listdir(folder) if name.startswith("unreal-") and name.endswith((".tar.xz", ".tar.gz")) and "-plugin-" not in name and name not in listed)
+    # The plugins of other sources and the add-ons, which their own manifests list, may lie beside the archives.
+    unlisted = sorted(name for name in os.listdir(folder) if name.startswith("unreal-") and name.endswith((".tar.xz", ".tar.gz"))
+                      and "-plugin-" not in name and "-games-" not in name and name not in listed)
     if unlisted:
         raise RuntimeToolError(f"{folder} holds archives that the manifest does not list: {', '.join(unlisted)}")
     log(f"{args.manifest}: {len(listed)} archives match")
@@ -913,7 +1267,7 @@ def command_merge(args: argparse.Namespace) -> None:
         raise RuntimeToolError(f"{out} exists. Use a new directory for the combined release.")
     artifacts: Dict[str, Record] = {}
     files: Dict[str, Path] = {}
-    version = unreal = source = repository = None
+    version = unreal = source = downloads = release = None
     for path in args.manifest:
         manifest = parse_manifest(read_json(path), path)
         for key, artifact in manifest["artifacts"].items():
@@ -923,16 +1277,16 @@ def command_merge(args: argparse.Namespace) -> None:
                 raise RuntimeToolError(f"{path} lacks the Creator inventory for {key}")
             if not artifacts:
                 version, unreal, source = manifest["version"], manifest["unreal"], artifact["plugin"]["source"]
-                repository = artifact["plugin"]["url"].rsplit("/", 1)[0]
+                downloads, release, _ = artifact["plugin"]["url"].rsplit("/", 2)
             if (manifest["version"], manifest["unreal"], artifact["plugin"]["source"]) != (version, unreal, source):
                 raise RuntimeToolError("merge requires the same version, Unreal release and plugin source for every platform")
             artifacts[key] = artifact
-            for part in (*artifact["parts"], artifact["plugin"]):
-                base, name = part["url"].rsplit("/", 1)
-                if base != repository or name in files or not name.startswith(f"unreal-{version}-{key}") or not is_runtime_path(name):
+            for part in listed_files(artifact):
+                address, _, name = part["url"].rsplit("/", 2)
+                if address != downloads or name in files or not name.startswith(f"unreal-{version}-{key}") or not is_runtime_path(name):
                     raise RuntimeToolError(f"{path} has an invalid or duplicate archive name or a different release location")
                 files[name] = Path(path).parent / name
-    if set(artifacts) != set(TARGETS) or source is None:
+    if set(artifacts) != set(TARGETS) or source is None or downloads is None or release is None:
         raise RuntimeToolError("merge requires both darwin-arm64 and win32-x64")
     combined = {"format": FORMAT, "version": version, "unreal": unreal, "artifacts": {key: artifacts[key] for key in TARGETS}}
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -943,9 +1297,7 @@ def command_merge(args: argparse.Namespace) -> None:
         for filename, original in files.items():
             shutil.copyfile(original, staging / filename)
         write_text_atomic(str(staging / name), json_text(combined))
-        builds = ", ".join(f"{key} {artifacts[key]['build']}" for key in TARGETS)
-        notes = release_notes({**combined, "build": builds})
-        write_text_atomic(str(staging / "RELEASE-NOTES.md"), notes)
+        write_text_atomic(str(staging / "RELEASE-NOTES.md"), release_notes(combined, release_url(downloads, release)))
         command_verify(argparse.Namespace(manifest=str(staging / name)))
         staging.rename(out)
     log(f"{out / name}: SHA-256 {sha256_file(str(out / name))}")
@@ -985,9 +1337,36 @@ def build_parser() -> argparse.ArgumentParser:
     package.add_argument("--source", required=True, help="the 16 digits that name the plugin's source")
     package.add_argument("--out", required=True, help="the folder of the archives and the manifest")
     package.add_argument("--repository", required=True, help="the GitHub repository, as owner/name, whose release holds the archives")
+    package.add_argument("--release", help="the tag of the release that gets what is packed now, unreal-<version> unless passed; a published release takes no more files")
     package.add_argument("--part-bytes", type=int, default=1 << 30, help="unpacked bytes per archive")
     package.add_argument("--parts-from", help="an earlier manifest in --out whose archives of the same runtime to list instead of packing the runtime again")
     package.set_defaults(run=command_package)
+
+    stage_windows = commands.add_parser("stage-windows-addon", help="collect what the Mac build needs to package games for Windows")
+    stage_windows.add_argument("--mac", required=True, help="the installed Mac build")
+    stage_windows.add_argument("--windows", required=True, help="the installed Windows build of the same version")
+    stage_windows.add_argument("--source", required=True, help="targets/windows")
+    stage_windows.add_argument("--plugin", required=True, help="the folder of its compiled plugin")
+    stage_windows.set_defaults(run=command_stage_windows_addon)
+
+    stage_web = commands.add_parser("stage-web-addon", help="collect what a build needs to package games for browsers")
+    stage_web.add_argument("--build", required=True, help="the installed build for macOS or Windows")
+    stage_web.add_argument("--game", required=True, help="the compiled project of the game program for browsers")
+    stage_web.add_argument("--sdk", required=True, help="Emscripten's SDK, with which it was compiled")
+    stage_web.add_argument("--node", default="node", help="the program of Node.js, which compresses the game program")
+    stage_web.set_defaults(run=command_stage_web_addon)
+
+    for stage_addon in (stage_windows, stage_web):
+        stage_addon.add_argument("--engine", required=True, help="the installed engine on this Mac, the folder that holds Engine")
+        stage_addon.add_argument("--stage", required=True, help="the folder to make")
+
+    package_addon = commands.add_parser("package-addon", help="pack a staged add-on beside the archives of a release")
+    package_addon.add_argument("--stage", required=True, help="the staged add-on")
+    package_addon.add_argument("--manifest", required=True, help="the release's manifest, beside its archives")
+    package_addon.add_argument("--target", choices=TARGETS, default=MAC, help="the build that the add-on joins")
+    package_addon.add_argument("--release", help="the tag of the release that gets the add-on, that of the plugin unless passed; a published release takes no more files")
+    package_addon.add_argument("--part-bytes", type=int, default=1 << 28, help="unpacked bytes per archive")
+    package_addon.set_defaults(run=command_package_addon)
 
     install = commands.add_parser("install", help="install packed archives for a source checkout")
     install.add_argument("--manifest", required=True, help="manifest-<source>.json beside the archives")

@@ -9,11 +9,14 @@ WASD Engine maintains this fork of Unreal Engine independently of Epic Games. Ea
 | [build.sh](build.sh) | Compiles the game program and the plugin with an installed Unreal Engine and Xcode, stages the build, packs it, and optionally installs it. |
 | [build_windows.py](build_windows.py), [windows_runtime.py](windows_runtime.py) | Build on Windows, check x64 executables and libraries, and prepare the game targets for packaging. |
 | [selection.py](selection.py) | Which files and plugins of the installed engine the build takes. |
-| [runtime.py](runtime.py) | Stages, packages, installs, and verifies the build, and computes the digits that name the plugin's source. |
+| [runtime.py](runtime.py) | Stages, packages, installs, and verifies the build and its add-ons, and computes the digits that name the plugin's source. |
+| [windows_addon.py](windows_addon.py), [targets/windows/](targets/windows) | What a Mac needs besides its build to package games for Windows: which files of Unreal Engine, two settings files, and the source of an editor plugin. |
+| [web_addon.py](web_addon.py), [emscripten-stand-in/](emscripten-stand-in) | What each build needs to package games for browsers: which files of Epic's component, the notices that every browser game carries, and the programs that answer for Emscripten's SDK. |
+| [shaders.py](shaders.py) | Compares the shader files that an add-on's game program names with those that the computer's build declares. |
 | [game/](game) | The project of the game program, `WasdGame`, whose plugin list decides what packaged games hold. |
 | [xcode-stand-in/](xcode-stand-in) | The `xcrun`, `xcodebuild`, and `Info.plist` of the stand-ins for Xcode. |
 | [LICENSE-UNREAL.md](LICENSE-UNREAL.md), [NOTICE.txt](NOTICE.txt) | Epic's agreement of December 10, 2026, and the notice of the fork, which the build carries as `LICENSE.md` and `NOTICE.txt`. |
-| [test_build.py](test_build.py), [test_runtime.py](test_runtime.py), [test_windows.py](test_windows.py) | Test the builders, inventories, archives, installation and updates with synthetic files. |
+| [test_build.py](test_build.py), [test_runtime.py](test_runtime.py), [test_windows.py](test_windows.py), [test_windows_addon.py](test_windows_addon.py), [test_web_addon.py](test_web_addon.py) | Test the builders, inventories, archives, installation, updates and the add-ons with synthetic files. |
 | [test_human.py](test_human.py) | Tests the plugin's Python scripts that import and assemble people, with stand-ins for Unreal's Python API. |
 
 ## The build
@@ -47,6 +50,48 @@ Use `--install packages/gamedev/unreal/runtime` to install into the source check
 
 The builder runs AutomationTool and UnrealBuildTool with the engine's .NET host. It prepares Development and Shipping game targets, rebases their receipts to the packaged engine and checks the x64 binaries, both Creator libraries and the compiled plugin. It places the Microsoft runtime DLLs beside the editor and .NET host. The managed cook uses the prebuilt game through a directory junction and checks the staged launcher, game executable and redistributables before replacing an export.
 
+### The add-on for Windows games on a Mac
+
+The Mac build packages games for macOS. An add-on, which the plugin installs with the build, lets it package Windows games too. After [merging the release directories](#check-both-builds), make the add-on on a Mac from the archives of both systems.
+
+```sh
+wasdengine/unreal/build.sh --out ~/unreal-build --windows-addon "combined/manifest-${source}.json"
+```
+
+The script compiles the editor plugin of `targets/windows`, unpacks both builds into `<out>/builds`, and collects what the Mac build lacks:
+
+- The Shipping game program of the Windows build with the files that its receipt names, the launcher, and the installers of Microsoft's runtime libraries and of GameInput, which packaging adds for a project whose settings ask for it. The builds hold the rest of those files with the same content except for line endings.
+- The shaders of plugins that only the Windows build has.
+- Unreal's packaging scripts for Windows, from the installed engine, with their libraries for a Mac.
+- `Engine/Config/Mac/MacEngine.ini`, by which Unreal's build tools find the game program for Windows, and `Engine/Config/Windows/WindowsEngine.ini`, which selects DirectX 12 and Shader Model 6. The Mac build has neither file.
+- The compiled editor plugin in `targets/windows/`. Packaging names it to Unreal with `-PLUGIN=`, so no other run of Unreal loads it.
+
+The plugin compiles Epic's Windows target platform and DirectX 12 shader compiler, which Epic builds for Windows only, for the Mac. It uses the DirectX compiler library that Unreal ships for Macs and compiles shaders on every processor core. `WasdWindowsShaders` declares the shaders that only Windows declares, for video, EXR images and the NFOR denoiser, since a game without one of them ends at its start. The script compares the shader files that the Windows game program names with those that the Mac build and the plugin name, and stops when a new version of Unreal brings another.
+
+The source in this repository includes Epic's files from the installed engine by name and holds none of Epic's code. The compiled plugin contains Epic's code, so distribute it only in this download, which follows the acceptance of Epic's license.
+
+Windows games made on a Mac run only on graphics cards with DirectX 12 and Shader Model 6.6. Epic's shader compiler for DirectX 11 needs Windows, so these games have no fallback for older cards.
+
+### The add-ons for browser games
+
+Epic calls its support of browsers a preview in Unreal Engine 5.9. Epic Games Launcher installs it as a component of the engine, whose game program Emscripten's SDK compiles. An add-on for each of the two builds brings the compiled program, so users need neither. The program is the same in both, and a Mac makes both.
+
+To make it, add the component in the Launcher: **Develop**, then **Tools**, then the "…" button beside **Launch**, then **Manage modules and plugins**, then `platform_Wasm` under **Modules**, then **Modify**. Install the version of [Emscripten's SDK](https://github.com/emscripten-core/emsdk) that `Engine/Platforms/Wasm/Build/EmscriptenVersion.txt` then names. The script needs Node.js too. Pass the manifest that lists the builds, which may list the add-on for Windows games already. The script makes an add-on for each build that the manifest lists.
+
+```sh
+wasdengine/unreal/build.sh --out ~/unreal-build --emsdk ~/emsdk --web-addon "combined/manifest-${source}.json"
+```
+
+The script compiles the Shipping game program of `game/` for browsers, unpacks each build into `<out>/builds`, and collects for it:
+
+- The game program, its script, and its receipt, which names only files that the build and the add-on hold.
+- The program's copy in Brotli's best compression. Unreal compresses the program of every browser game anew, which takes minutes. The plugin has Unreal compress with quality 9 and puts this copy into the game.
+- What packaging reads of Epic's component: its settings, content, shaders, page, packaging script, that script's libraries for the build's system, and the descriptors that let the build's plugins run in browsers. The Windows build holds Epic's editor libraries for browsers already.
+- `EmscriptenStandIn/`. Unreal's packaging looks for the SDK also when a game has no code to compile. The folder answers with the SDK's version file and a compiler that only fails, `em++` on a Mac and `em++.bat` on Windows, and the plugin points `WASM_EMSDK_ROOT` at it.
+- `targets/web/NOTICES.txt`, the notices of the software of others in the game program, which the plugin adds to every browser game. The script reads what the linker took and stops at a library that `web_addon.py` does not name.
+
+The script also stops when the program names a shader file that the build does not declare. Like the build, the add-ons contain parts of Epic's engine, so distribute them only in this download.
+
 ## Shared files
 
 Core Data travels in the engine archives. It accounts for about 6.18 GB unpacked in Epic's Mac build 61469031. The installer uses the manifest for the actual download and disk requirements. Core Data alone does not guarantee a ready character. Unreal prefers a preset that already has a facial rig and high-resolution textures. The optional **Enable with Epic** action in Settings runs the compiled editor module `WasdMetaHumanSignIn` in a separate empty project. Verify that the plugin archive contains this module and test Epic’s account portal on each target platform before distribution. Only opted-in users can request rigging and source textures for stock presets. Automatic creation can fall back to MakeHuman locally. The engine license step still applies.
@@ -64,6 +109,21 @@ Core Data travels in the engine archives. It accounts for about 6.18 GB unpacked
 | `gamePlugins` | Those that the game program holds; packaging refuses a project that turns on another one of `runtimePlugins` |
 | `shaderPlugins` | Those of `gamePlugins` whose shaders the game program needs at its start, which packaging turns on while it cooks |
 
+### targets/windows.json and targets/web.json
+
+Each file describes an add-on in the build's folder. The plugin installs a build with every add-on that its manifest lists at once. When a build is there already, it moves an add-on's files into place one after the other and this file last, so a build without it has no complete add-on. No two add-ons may bring the same file, because replacing one would delete it.
+
+| Field | Meaning |
+|---|---|
+| `format` | `1` |
+| `id` | The first 16 hexadecimal digits of the SHA-256 over the other fields and the files. The plugin replaces an add-on when the manifest that it pins lists another ID. |
+| `build` | Epic's build of the engine, the same as in `runtime.json` |
+| `gamePlugins` | The plugins that the add-on's game program holds; packaging refuses a project that turns on another one of `runtimePlugins` |
+| `shaderPlugins` | Those of them that the build has and whose shaders the game program needs at its start |
+| `plugin` | Windows only: the `.uplugin` file of the editor plugin |
+| `web` | Browsers only: `sdk`, the folder that answers for Emscripten's SDK; `notices`, the file of notices; and `program`, the game program's SHA-1 with its compressed copy, `packed` |
+| `files` | The add-on's other files, which a replacement deletes first |
+
 ## Manifest and archives
 
 `build.sh` writes into `<out>/release/` the archives `unreal-<version>-darwin-arm64.<n>.tar.xz`, the plugin's archive `unreal-<version>-darwin-arm64-plugin-<source>.tar.xz`, `manifest-<source>.json`, and `RELEASE-NOTES.md`. `<source>` is the first 16 hexadecimal digits of the SHA-256 over the plugin files that the package ships, the `.uplugin` file and `Source`, without the names that packaging leaves out, such as `.DS_Store`; the plugin computes the same digits from its copy of the files, so a `.DS_Store` file that Finder left in a checkout changes neither.
@@ -74,7 +134,11 @@ Each platform entry in `artifacts` names Epic's build, the unpacked file count a
 
 `creatorDataSha256` identifies the inventory under `Optional/`. For each file in path order, SHA-256 receives the UTF-8 bytes of its relative path with forward slashes, a NUL, the decimal byte count and a newline. Staging compares this inventory with the installed engine. Archive hashes protect file contents. For a plugin update, `build.sh --parts-from <earlier manifest>` reuses engine archives only for the same version, platform, Epic build and Core Data inventory. If Core Data changes, use a new build version and pack all archives.
 
-The plugin downloads the manifest from `ownBuildManifestUrl`, checks it against `ownBuildManifestSha256`, and rejects a plugin compiled from different source. It downloads missing archives under `<dataRoot>/engine/` as `.part-<sha256>`, keeps completed downloads after a failure, and checks each archive. It unpacks into a hidden folder, verifies `runtime.json` and the Core Data inventory, and moves the build into place under a file lock. Installation needs room for the missing archives, the unpacked build and 2 GB more. Once the build is in place the installer deletes the archives.
+The plugin downloads the manifest from `ownBuildManifestUrl`, checks it against `ownBuildManifestSha256`, and rejects a plugin compiled from different source. It downloads missing archives under `<dataRoot>/engine/` as `.part-<sha256>`, keeps completed downloads after a failure, and checks each archive. It unpacks into a hidden folder, verifies `runtime.json` and the Core Data inventory, and moves the build into place under a file lock. Installation needs room for the missing archives, the unpacked build with its add-ons, and 2 GB more. Once the build is in place the installer deletes the archives.
+
+`--windows-addon` and `--web-addon` pack an add-on as `unreal-<version>-darwin-arm64-windows-games-<id>.<n>.tar.xz`, `unreal-<version>-darwin-arm64-web-games-<id>.<n>.tar.xz`, or `unreal-<version>-win32-x64-web-games-<id>.<n>.tar.gz` beside the archives of the manifest they are given. They leave that manifest as it is, because released versions of WASD Engine pin it, and write one named after the IDs of all its add-ons, such as `manifest-<source>-<id>.json`. There, `targets.windows` or `targets.web` of the platform entry lists the add-on's ID, unpacked file count and byte count, and archives. `--parts-from` keeps the add-ons for a plugin update.
+
+The archives that a run packs get addresses in the release `unreal-<version>`. GitHub adds no files to a published release of WASDEngine/WASD-Engine, whose releases are immutable, so a new plugin or add-on for a build that is published goes into a release of its own. Pass its tag with `--release`, such as `unreal-<version>-add-ons.1`. The archives that the new manifest takes over from an earlier one keep their addresses, and `RELEASE-NOTES.md` describes only the release that gets the new ones.
 
 ## Local installation on macOS
 
@@ -87,6 +151,12 @@ wasdengine/unreal/build.sh --out ~/unreal-build --install "$PWD/packages/gamedev
 
 # After a change of the plugin's source: compile the plugin alone into the installed build.
 wasdengine/unreal/build.sh --out ~/unreal-build --install "$PWD/packages/gamedev/unreal/runtime" --plugin-only
+
+# Make the add-on for Windows games, and install the Mac build together with it.
+wasdengine/unreal/build.sh --out ~/unreal-build --install "$PWD/packages/gamedev/unreal/runtime" --windows-addon "combined/manifest-${source}.json"
+
+# Then the add-ons for browser games, from the manifest that the command above printed last, and install the Mac's.
+wasdengine/unreal/build.sh --out ~/unreal-build --install "$PWD/packages/gamedev/unreal/runtime" --emsdk ~/emsdk --web-addon "combined/manifest-${source}-${id}.json"
 ```
 
 `build.sh --help` lists every option. The plugin package's `runtime/` folder is ignored by Git, and Desktop packaging stops when it is in the app. A source checkout with an empty `engineRoot` uses a build there before checking for a download or an external installation. The user still accepts Epic's license first.
@@ -115,7 +185,7 @@ For the game test, set `WASD_UNREAL_TEST_GAME=1` and repeat the command. The tes
 ## Release
 
 1. Confirm the publisher has [filed the Release Form with Epic](https://www.unrealengine.com/release) for this engine product before distribution or export. Keep the filing and rights review with the publisher. Check the [Unreal Engine agreement](https://www.unrealengine.com/eula/unrealengine) that ships with the licensed version, including sections 3, 4, 6, 7, 9 and 20. Confirm coverage of the compiled plugin and its linking permission, Creator and Core Data, EOS, third-party software, Metal shader converter, FBX and Windows redistributables. Review royalties and recordkeeping with the publisher for this distribution.
-2. Build both targets from the same clean revision of the runtime and plugin. Record the source revision, Epic build and plugin ID. [Check both builds](#check-both-builds) and retain the verified combined manifest. Use a new runtime version if the runtime contents change. A plugin-only update can reuse existing runtime archives.
+2. Build both targets from the same clean revision of the runtime and plugin. Record the source revision, Epic build and plugin ID. [Check both builds](#check-both-builds) and retain the verified combined manifest. Use a new runtime version if the runtime contents change. A plugin-only update can reuse existing runtime archives, with [a release of its own](#manifest-and-archives). Then make [the add-on for Windows games](#the-add-on-for-windows-games-on-a-mac), export a game with it on a Mac, and play that game on a Windows PC with DirectX 12 graphics. Make [the add-ons for browser games](#the-add-ons-for-browser-games) from the manifest that lists the first, export a game with each on its system, and play those games in Chrome, Edge, and Safari from a server that sends the headers of Epic's guide. The last manifest takes the place of the combined one in the steps below. For a runtime that is already released, make the add-ons with `--release <tag>` and publish them as the release of that tag, at the source revision of the add-ons.
 3. Keep the independent-fork disclosure in the app, primary README, user guide, download page, release notes and headless version output. Users must see the notice that exported games contain Unreal technology and agree to Epic's terms for those games, including royalties. The local `agreement.json` records the agreement version, export notice revision and acceptance time. Change the revision when the scope of that notice changes.
-4. In WASDEngine/WASD-Engine, create a draft for `unreal-<version>` at the runtime source revision. Use the combined `RELEASE-NOTES.md` as the description. Attach the combined manifest and every archive it lists. Check their names, sizes and SHA-256 values. Publish as a runtime prerelease with `--prerelease --latest=false` to keep the Desktop update feed on the app release.
+4. In WASDEngine/WASD-Engine, create a draft for `unreal-<version>` at the runtime source revision. Use the combined `RELEASE-NOTES.md` as the description. Attach the combined manifest and every archive that it lists in this release. Check their names, sizes and SHA-256 values before publishing, since a published release keeps its files as they are. Publish as a runtime prerelease with `--prerelease --latest=false` to keep the Desktop update feed on the app release.
 5. Verify the public manifest and assets without credentials. Pin the exact URL and SHA-256 of the combined manifest in `packages/gamedev/unreal/src/index.ts` together with its `ownBuildVersion`. Keep every archive used by an existing release available. The Desktop installers must continue to contain no part of Unreal Engine.

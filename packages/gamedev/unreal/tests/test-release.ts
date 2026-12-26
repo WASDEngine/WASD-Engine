@@ -53,9 +53,40 @@ export function plugin(source: string): string {
   })
 }
 
+/** What the release's add-on for Windows on a Mac installs, by the 16 digits that name it. */
+export interface TestTarget {
+  readonly id: string
+  /** The files besides the one that describes the add-on. */
+  readonly files: Readonly<Record<string, string>>
+  /** What that file says other than what fits. */
+  readonly described?: object
+  /** The unpacked bytes that the manifest lists. */
+  readonly bytes?: number
+}
+
+/** The add-on of the release, in two archives of which the first holds the file that describes it. */
+export const TARGET: TestTarget = {
+  id: 'aaaabbbbccccdddd',
+  files: { 'Engine/Binaries/Win64/UnrealGame-Win64-Shipping.exe': 'game', 'targets/windows/WasdWindowsTarget.uplugin': '{}' },
+}
+
+/**
+ * Name the archives of an add-on, by their URLs.
+ * @param target - the add-on.
+ * @returns the archives.
+ */
+export function targetArchives({ id, files, described = {} }: TestTarget): Map<string, string> {
+  const description = { format: 1, id, build: RUNTIME.build, gamePlugins: ['EnhancedInput'], shaderPlugins: ['NFORDenoise'], files: Object.keys(files), ...described }
+  return new Map([
+    [`https://example.test/unreal/windows-${id}-1.tar.xz`, archive({ 'targets/windows.json': JSON.stringify(description) })],
+    [`https://example.test/unreal/windows-${id}-2.tar.xz`, archive(files)],
+  ])
+}
+
 /**
  * Build a release with synthetic archives.
- * @param options - override the default plugin source, runtime descriptor, Creator files or top-level manifest fields.
+ * @param options - override the default plugin source, runtime descriptor, Creator files or top-level manifest fields, and
+ *   give the Mac an add-on that packages for Windows.
  * @returns the files that a manifest lists, by URL, and the manifest.
  */
 export function published(options: {
@@ -64,6 +95,7 @@ export function published(options: {
   readonly runtime?: object
   readonly creatorFiles?: Readonly<Record<string, string>>
   readonly manifest?: object
+  readonly target?: TestTarget
 } = {}): Map<string, string> {
   const { source = SOURCE, runtime = RUNTIME, creatorFiles = CREATOR_FILES } = options
   const parts = archives(runtime, creatorFiles)
@@ -88,6 +120,9 @@ export function published(options: {
   const winParts = windows.map((text, index) => listed(`https://example.test/unreal/win-${index + 1}.tar.gz`, text))
   for (const [index, part] of winParts.entries()) files.set(part.url, windows[index]!)
   if (options.windows) files.set(windowsPlugin, dlls)
+  const target = options.target === undefined ? new Map<string, string>() : targetArchives(options.target)
+  const targetParts = [...target].map(([url, text]) => listed(url, text))
+  for (const [url, text] of target) files.set(url, text)
   const manifest = {
     format: 1, version: VERSION, unreal: '5.9.0',
     artifacts: {
@@ -101,6 +136,9 @@ export function published(options: {
         build: '61469031', files: 4 + Object.keys(creatorFiles).length, bytes: 4000, creatorDataSha256: CREATOR_DIGEST,
         parts: [...files].filter(([url]) => url.includes('/part-')).map(([url, text]) => listed(url, text)),
         plugin: { source, ...listed(`https://example.test/unreal/plugin-${source}.tar.xz`, plugin(source)) },
+        ...options.target === undefined
+          ? {}
+          : { targets: { windows: { id: options.target.id, files: 3, bytes: options.target.bytes ?? 4000, parts: targetParts } } },
       },
     },
     ...options.manifest,
