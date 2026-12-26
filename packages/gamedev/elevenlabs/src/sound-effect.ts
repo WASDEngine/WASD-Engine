@@ -126,20 +126,20 @@ export function soundEffectDefinition(host: ElevenLabsToolHost, surface: ElevenL
     name: 'elevenlabs_sound_effect',
     description: 'Make sound effects with Stable Audio 3 Medium or ElevenLabs SFX v3 and save them as .wav files, best for effects, or .mp3. Make every sound of a set in one call: put each sound in items and the words they share in style. '
       + `The tool makes ${host.maxConcurrent} at a time, cuts the silence at both ends of each .wav, sets every .wav to one loudness, and returns one table of length, loudness, peak, and hits with one picture of the waveforms, so never send one call per sound and do not call audio_review for each file. `
-      + 'For a single sound, pass prompt and path. Describe each sound in a full phrase, since a bare name such as "campfire crackling" comes out thin: what makes it and of what material, what happens, and its character, such as '
+      + 'For a single sound, pass prompt, path, and duration_seconds. Describe each sound in a full phrase, since a bare name such as "campfire crackling" comes out thin: what makes it and of what material, what happens, and its character, such as '
       + '"heavy steel sword striking a metal shield with a ringing clang", "retro arcade coin pickup, two quick high notes", or "campfire burning steadily, gentle crackles and pops over a low warm rumble"; say in style how close it is and in what space. '
-      + 'Set duration_seconds for every sound, about as long as it lasts, and loop for ambience and hums that repeat without a seam. Make a sound again only when the table or picture shows the wrong sound: the same call with those items, better prompts, and replace: true.',
+      + 'Set duration_seconds to about as long as each sound lasts, since a short sound with a long length comes out several times over, and loop for ambience and hums that repeat without a seam. Make a sound again only when the table or picture shows the wrong sound: the same call with those items, better prompts, and replace: true.',
     parameters: {
       items: {
         type: 'array',
-        description: `The sounds of a set, at most ${host.maxItems}: each with path and prompt, what this one sound is. An item may also set duration_seconds, loop, prompt_influence, and loudness for itself.`,
+        description: `The sounds of a set, at most ${host.maxItems}: each with its path, its prompt (what this one sound is), and its duration_seconds (how long it lasts). An item may also set loop, prompt_influence, and loudness for itself.`,
         items: {
           type: 'object',
           additionalProperties: false,
           properties: {
             path: { type: 'string', required: true, description: surface.soundItemPathDescription },
             prompt: { type: 'string', required: true, description: 'What this sound is, in a full phrase: source, material, what happens, and character.' },
-            duration_seconds: { type: 'number' },
+            duration_seconds: { type: 'number', required: true, description: 'Length from 0.5 to 30 seconds, about as long as this sound lasts.' },
             loop: { type: 'boolean' },
             prompt_influence: { type: 'number' },
             loudness: { type: 'number' },
@@ -150,7 +150,7 @@ export function soundEffectDefinition(host: ElevenLabsToolHost, surface: ElevenL
       style: { type: 'string', description: 'Text put before every prompt, such as \'close, dry, no reverb, one isolated sound\'. Write it once here, not in each item.' },
       prompt: { type: 'string', description: `For a single sound: what the sound is. With style, at most ${MAX_SOUND_PROMPT_CHARACTERS} characters.` },
       path: { type: 'string', description: surface.soundPathDescription },
-      duration_seconds: { type: 'number', description: 'Length from 0.5 to 30 seconds; set it for every sound. Default: ElevenLabs makes the sound and chooses.' },
+      duration_seconds: { type: 'number', description: 'For a single sound: its length from 0.5 to 30 seconds, about as long as it lasts.' },
       loop: { type: 'boolean', description: 'Make a sound that loops without a seam; its ends are not cut. Default: false.' },
       prompt_influence: { type: 'number', description: 'From 0 (freer) to 1 (closer to the prompt), for sounds ElevenLabs makes. Default: 0.3.' },
       loudness: {

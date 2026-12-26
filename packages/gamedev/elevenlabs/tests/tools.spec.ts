@@ -191,7 +191,7 @@ describe('elevenlabs_sound_effect and elevenlabs_music', () => {
   it('refuses a network path before any request, so no other computer is reached with the user\'s credentials', async () => {
     const current = await composed()
     for (const path of ['\\\\server\\share\\rain.wav', '//server/share/rain.wav']) {
-      const result = await callTool(current, 'elevenlabs_sound_effect', { prompt: 'rain', path })
+      const result = await callTool(current, 'elevenlabs_sound_effect', { prompt: 'rain', path, duration_seconds: 1 })
       expect(result.isError).toBe(true)
       expect(text(result)).toContain(`${path} is a network path; pass a path on this computer.`)
     }
@@ -201,8 +201,8 @@ describe('elevenlabs_sound_effect and elevenlabs_music', () => {
   it('refuses a second call for a file that a call is making, before it pays for audio', async () => {
     const current = await composed()
     const [first, second] = await Promise.all([
-      callTool(current, 'elevenlabs_sound_effect', { prompt: 'rain', path: 'audio/rain.wav' }),
-      callTool(current, 'elevenlabs_sound_effect', { prompt: 'rain', path: 'Audio/RAIN.wav' }),
+      callTool(current, 'elevenlabs_sound_effect', { prompt: 'rain', path: 'audio/rain.wav', duration_seconds: 1 }),
+      callTool(current, 'elevenlabs_sound_effect', { prompt: 'rain', path: 'Audio/RAIN.wav', duration_seconds: 1 }),
     ])
     expect(first.isError).toBe(false)
     expect(second.isError).toBe(true)
@@ -233,6 +233,10 @@ describe('elevenlabs_sound_effect and elevenlabs_music', () => {
       'Credit: ACE Music, https://acemusic.ai',
     ].join('\n'))
     expect(ace.meta).toEqual({ model: 'ace-music-v1-flash' })
+    current.api.model = 'stable-audio-3-medium'
+    const stable = await callTool(current, 'elevenlabs_music', { prompt: 'a short fanfare', path: 'audio/music/fanfare.mp3', duration_seconds: 5, instrumental: true })
+    expect(text(stable)).toBe('Saved 30.0 s of music (Stable Audio 3 Medium, instrumental) to audio/music/fanfare.mp3 (1 KB). To repeat it in Godot, set loop=true under [params] in its .import file once Godot has imported it.')
+    expect(stable.meta).toEqual({ model: 'stable-audio-3-medium' })
     current.api.model = 'music_v2_5'
     const eleven = await callTool(current, 'elevenlabs_music', { prompt: 'a sea shanty sung by a choir', path: 'audio/music/shanty.mp3' })
     expect(text(eleven)).toBe('Saved 30.0 s of music (Music v2.5) to audio/music/shanty.mp3 (1 KB). To repeat it in Godot, set loop=true under [params] in its .import file once Godot has imported it.')
@@ -242,7 +246,7 @@ describe('elevenlabs_sound_effect and elevenlabs_music', () => {
     const later = await callTool(current, 'elevenlabs_music', { prompt: 'calm lofi with soft piano', path: 'audio/music/later.mp3' })
     expect(text(later)).toMatch(/^Saved 30\.0 s of music \(music_v3\) to audio\/music\/later\.mp3 /u)
     expect(text(later)).not.toContain('acemusic.ai')
-    expect(current.api.requests.map(request => request.credits)).toEqual(['ace-music', 'ace-music', 'ace-music'])
+    expect(current.api.requests.map(request => request.credits)).toEqual(['ace-music', 'ace-music', 'ace-music', 'ace-music'])
   })
 })
 
