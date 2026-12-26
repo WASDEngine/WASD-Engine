@@ -3230,6 +3230,11 @@
       "source": "packages/shell/shell/src/types.ts"
     },
     {
+      "doc": "docs/subsystems/shell.md",
+      "symbol": "ShellReplacement",
+      "source": "packages/shell/shell/src/types.ts"
+    },
+    {
       "doc": "docs/subsystems/sandbox.md",
       "symbol": "SandboxRunner",
       "source": "packages/sandbox/sandbox/src/index.ts"

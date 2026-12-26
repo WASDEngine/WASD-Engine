@@ -86,6 +86,8 @@ function isAbsoluteExecutable(executable: string): boolean {
 export async function probeShell(
   runtime: ShellProbeRuntime, program: ShellProgram, options: ShellProbeOptions,
 ): Promise<ShellProbeResult | undefined> {
+  // cmd.exe has no version of its own, only the one of Windows, and `--version` would start an interactive shell.
+  if (program.dialect === 'cmd') return { shellImpl: 'other' }
   const timeoutSignal = AbortSignal.timeout(options.timeoutMs)
   const signal = options.signal === undefined ? timeoutSignal : AbortSignal.any([timeoutSignal, options.signal])
   let executable: string

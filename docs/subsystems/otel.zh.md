@@ -10,7 +10,7 @@ UI 反馈通过现有 Remote API 到达 Session 反馈服务。记录反馈后�
 
 ## 执行环境快照
 
-`snapshotExecutionEnvironment(session?)` 返回可选存活 Session 当前已就绪的事实，并不等待地启动缺失的后台探测。`settleExecutionEnvironment(session?, signal?)` 启动相同探测，并等待当前在途工作，最多等待 `probeTimeoutMs`；信号只释放等待。shell 事实来自对 `ctx.shell.program` 命名可执行文件的一次有界版本调用；沙箱模式来自按 Session 解析的策略，runner 事实来自沙箱提供方已经选中或无需探测即可确定的后端。服务缺失、探测未完成、runner 不可用及 `danger-full-access` 都会省略对应成员。
+`snapshotExecutionEnvironment(session?)` 返回可选存活 Session 当前已就绪的事实，并不等待地启动缺失的后台探测。`settleExecutionEnvironment(session?, signal?)` 启动相同探测，并等待当前在途工作，最多等待 `probeTimeoutMs`；信号只释放等待。shell 事实来自对 `ctx.shell.program` 命名可执行文件的一次有界版本调用，但 `cmd.exe` 没有自己的版本，直接报告为 `other`；沙箱模式来自按 Session 解析的策略，runner 事实来自沙箱提供方已经选中或无需探测即可确定的后端。服务缺失、探测未完成、runner 不可用及 `danger-full-access` 都会省略对应成员。
 
 ```ts type-equiv
 /** Shell implementation identity recognized from the executable and its version output. */

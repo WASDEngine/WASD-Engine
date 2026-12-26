@@ -40,7 +40,9 @@ Mount the plugin in a group that isolates `terminals`, beside the registry and t
 
 ### Agent terminals
 
-`terminal_open` resolves the Session's sandbox policy the way the bash tool does and opens a terminal for the calling Agent: confined modes run the shell inside the sandbox, `danger-full-access` runs it directly, and commands in the terminal cannot request more access. The shell keeps that policy; once the Session resolves a different one, for example after the person changes the sandbox mode, `terminal_send` fails and tells the model to open a new terminal, while reads, signals and closing continue. The terminal is titled with the `name` argument or its session id and starts in the requested directory or the Session's working directory. It returns after the shell has printed, stayed silent for `startupSilenceMs` and owns the foreground, with the rendered screen as its startup output; the person's startup files run first.
+`terminal_open` resolves the Session's sandbox policy the way the bash tool does and opens a terminal for the calling Agent: confined modes run the shell inside the sandbox, `danger-full-access` runs it directly, and commands in the terminal cannot request more access. The shell keeps that policy; once the Session resolves a different one, for example after the person changes the sandbox mode, `terminal_send` fails and tells the model to open a new terminal, while reads, signals and closing continue. The terminal is titled with the `name` argument or its session id and starts in the requested directory or the Session's working directory. It returns after the shell has printed text, stayed silent for `startupSilenceMs` and owns the foreground, with the rendered screen as its startup output; the person's startup files run first. While the screen shows no text, it returns only after `startupTimeoutMs`, because on Windows such a shell may not have started yet.
+
+When a preferred shell exits before its first prompt, as a damaged PowerShell does, its terminal closes and the next preferred shell opens, and after the last one the default shell. When that one exits too, `terminal_open` fails with the last lines that it printed. Once the executor of the Agent's commands moved to `cmd.exe` because [PowerShell does not work](../../shell/pwsh-local/README.md#a-powershell-that-does-not-work), terminals open in `cmd.exe` as well.
 
 `terminal_send` writes the text and Enter, then returns `stdin_read` once output has been silent for `promptSilenceMs` and the shell, or a program waiting for terminal input, owns the foreground. A quiet command returns `inferred_idle` after `idleSilenceMs`, a busy one `timeout` after `timeoutMs`, and an exited or closed terminal `session_exit`. Cancelling a send interrupts the command its input started. Results render the screen from the line where the send began, joining wrapped rows; `terminal_read` pages the rendered screen including scrollback.
 
@@ -56,7 +58,7 @@ Once the person types or pastes into an Agent terminal, `terminal_send` and `ter
 |---|---|---|
 | `backendType` | `shell` | Terminal registry type served by sidebar terminals |
 | `cols`, `rows` | `160`, `40` | Initial size; an open sidebar view resizes the terminal to its panel |
-| `preferredShells` | `[]` | Executable names tried among the discovered shells before the default shell |
+| `preferredShells` | `[]` | Executable names tried among the discovered shells before the default shell; one that exits during startup is skipped |
 | `environment` | `PAGER`, `GIT_PAGER` = `cat` | Variables added to Agent terminal environments; a configured value replaces the default, so keep `PAGER` and `GIT_PAGER` in it, or programs such as `git log` stop in a pager |
 | `startupSilenceMs`, `startupTimeoutMs` | `300`, `15000` | Startup silence and bound |
 | `promptSilenceMs` | `300` | Silence before a send checks the foreground |
@@ -84,6 +86,7 @@ Loading fails when `promptSilenceMs` exceeds `idleSilenceMs`, `idleSilenceMs` ex
 | [`src/backend.ts`](src/backend.ts) | Subagent refusal, terminal opening and startup |
 | [`src/session.ts`](src/session.ts) | Sends, readiness, output reading, signals and release |
 | [`src/tools.ts`](src/tools.ts) | User-terminal tools |
+| [`src/wasdengine-shell-fallback.ts`](src/wasdengine-shell-fallback.ts) | The shells left for a terminal, and the error of one that exited |
 
 ### Readiness
 
@@ -148,7 +151,7 @@ Prefix-stable while tool visibility and definitions are unchanged.
 
 #### What the model sees
 
-`user_terminal_list` returns one line per terminal: id, title, start directory and `command running: yes | no | unknown`. `user_terminal_read` returns rendered screen text followed by `[lines: <begin>-<end> of <total>]` and, when cut, `[output truncated]`. Terminal tool results carry the rendered screen of Agent terminals. Screen text of the person's terminals enters the Session log and model requests.
+`user_terminal_list` returns one line per terminal: id, title, start directory and `command running: yes | no | unknown`. `user_terminal_read` returns rendered screen text followed by `[lines: <begin>-<end> of <total>]` and, when cut, `[output truncated]`. Terminal tool results carry the rendered screen of Agent terminals. A `terminal_open` for which every shell exited fails with `The terminal shell exited during startup: <last lines>`. Screen text of the person's terminals enters the Session log and model requests.
 
 #### Token effect
 

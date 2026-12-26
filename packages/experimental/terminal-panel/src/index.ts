@@ -7,12 +7,14 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-api-terminal-controller'
 import type {} from '@deepseek-ai/dsh-sandbox-policy'
+import type {} from '@deepseek-ai/dsh-shell'
 import type {} from '@deepseek-ai/dsh-system-prompt'
 import type {} from '@deepseek-ai/dsh-terminal'
 import type {} from '@deepseek-ai/dsh-tools'
 import { PanelTerminalBackend } from './backend.ts'
 import { type Config, validateConfig } from './config.ts'
 import { registerUserTerminalTools } from './tools.ts'
+import { terminalShells } from './wasdengine-shell-fallback.ts'
 
 export { Config } from './config.ts'
 
@@ -32,7 +34,9 @@ export const GUIDANCE = 'Terminals you open with terminal_open appear in the use
 export function apply(ctx: Context, config: Config): void {
   validateConfig(config)
   ctx.terminals.registerBackend(new PanelTerminalBackend({
-    open: (agent, request, signal) => ctx.terminalController.openForAgent(agent, request, signal),
+    open: (agent, request, signal) => ctx.terminalController.openForAgent(agent, {
+      ...request, preferredShells: terminalShells(request.preferredShells, ctx.get('shell')?.program),
+    }, signal),
     policy: session => ctx.sandboxPolicy.resolve({ session }),
   }, config))
   ctx.systemPrompt.section({ name: 'tool:pty-panel', order: ctx.systemPrompt.getSectionOrder('TOOL_PTY_PANEL'), text: GUIDANCE })
