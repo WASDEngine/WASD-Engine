@@ -5,13 +5,13 @@
  * account's credits, which do not refresh, also when the service sends one for apps released before Free changed, and
  * the `referral` link, and drops a malformed one, or a malformed member, without failing the wallet read. Neither
  * carries a dollar amount of usage; the next bigger plan carries its price and media figures, and the auto recharge
- * switch what each recharge charges the card. The referral link, the Pro offer's link, and the auto recharge switch's
- * reply may name only the service's own pages.
+ * switch what each recharge charges the card. The referral link, the Pro offer's link, the auto recharge switch's reply,
+ * and what an answer to the checkout question leads to may name only the service's own pages.
  */
 import { afterEach, expect, it, vi } from 'vitest'
 import { readAccountDetail } from '../src/details.ts'
 import { PlatformAuthError, requestAccount } from '../src/protocol.ts'
-import { autoRechargeChange, usageResetOutcome } from '../src/wasdengine-allowance.ts'
+import { autoRechargeChange, checkoutFollowUp, usageResetOutcome } from '../src/wasdengine-allowance.ts'
 
 vi.mock('../src/protocol.ts', async importOriginal => ({
   ...await importOriginal<typeof import('../src/protocol.ts')>(),
@@ -256,6 +256,51 @@ it.each([
       proOffer: { url: 'https://platform.example/upgrade?plan=pro_offer', monthlyCents: 1000, ...projected },
     },
   })
+})
+
+it('says while the Pro offer should keep quiet, and only then', async () => {
+  const quiet = async (value: unknown): Promise<unknown> => {
+    const allowance = { ...freeAllowance, pro_offer: { ...offerLink, kind: 'full_price', quiet: value } }
+    const balance = await readBalance({ normal_wallets: [], bonus_wallets: [], allowance })
+    return balance.status === 'ready' ? balance.allowance?.proOffer : undefined
+  }
+  const offer = { url: 'https://platform.example/upgrade?plan=pro_offer', monthlyCents: 1000, kind: 'full-price' }
+  await expect(quiet(true)).resolves.toEqual({ ...offer, quiet: true })
+  for (const value of [false, undefined, 'yes']) await expect(quiet(value), String(value)).resolves.toEqual(offer)
+})
+
+it('projects the checkout question, and drops a malformed one and keeps the allowance', async () => {
+  const question = async (value: unknown): Promise<unknown> => {
+    const allowance = { ...freeAllowance, checkout_question: value }
+    const balance = await readBalance({ normal_wallets: [], bonus_wallets: [], allowance })
+    return balance.status === 'ready' ? balance.allowance : undefined
+  }
+  const allowance = { remainingPercent: 80, remainingShare: 0.8, plan: 'free' }
+  await expect(question({ visit: 'visit-1', plan: 'max' })).resolves.toEqual({ ...allowance, checkoutQuestion: { visit: 'visit-1', plan: 'max' } })
+  for (const malformed of [{ visit: '', plan: 'pro' }, { visit: 'visit-1', plan: 'free' }, { plan: 'pro' }, 'visit-1', null]) {
+    await expect(question(malformed), JSON.stringify(malformed)).resolves.toEqual(allowance)
+  }
+})
+
+it('takes what an answer to the checkout question leads to, only on the service\'s own plans page', () => {
+  const origin = 'https://platform.example'
+  const url = `${origin}/upgrade?plan=pro_offer&auto_recharge=off`
+  const offer = { url, plan: 'pro', kind: 'first_month_percent_off', percent_off: 50, monthly_cents: 1000 }
+  const projected = { url, plan: 'pro', kind: 'first-month-percent-off', percentOff: 50, monthlyCents: 1000 }
+  expect(checkoutFollowUp({ outcome: 'kept' }, origin)).toEqual({ outcome: 'kept' })
+  expect(checkoutFollowUp({ outcome: 'gone' }, origin)).toEqual({ outcome: 'gone' })
+  expect(checkoutFollowUp({ outcome: 'kept', offer, decline: 'funds', ways: ['Apple Pay', 'Link'] }, origin))
+    .toEqual({ outcome: 'kept', offer: projected, decline: 'funds', ways: ['Apple Pay', 'Link'] })
+  // A reason that this version does not know is a declined card all the same; malformed other members are left out.
+  expect(checkoutFollowUp({ outcome: 'kept', offer, decline: 'stolen_card', ways: [] }, origin))
+    .toEqual({ outcome: 'kept', offer: projected, decline: 'declined' })
+  expect(checkoutFollowUp({ outcome: 'kept', offer: { ...offer, percent_off: 0 }, ways: 'Link' }, origin)).toEqual({ outcome: 'kept' })
+  for (const elsewhere of ['https://checkout.stripe.com/c/pay/cs_test_1', `${origin}/account`, 'not a url']) {
+    expect(checkoutFollowUp({ outcome: 'kept', offer: { ...offer, url: elsewhere } }, origin), elsewhere).toEqual({ outcome: 'kept' })
+  }
+  for (const malformed of [{ outcome: 'later' }, {}, null]) {
+    expect(() => checkoutFollowUp(malformed, origin), JSON.stringify(malformed)).toThrow(PlatformAuthError)
+  }
 })
 
 it.each([

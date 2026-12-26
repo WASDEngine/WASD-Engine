@@ -77,6 +77,18 @@ Account login, credentials, and client-safe Remote operations.
 @Remote async resetUsage(reset: AccountUsageResetId, client: AccountClientMetadata): Promise<AccountUsageResetOutcome | null>
 
 /**
+ * WASD Engine: answer the question that a ready balance's allowance carries as its `checkoutQuestion`, what stopped the
+ * account on the page where a card is entered. The same answer may be sent again, as after a lost reply;
+ * `wasdengine-allowance.ts` validates the reply.
+ * @param visit - the visit that the question is about.
+ * @param answer - the user's answer, or that the user closed the question.
+ * @param words - the user's own words, which `other` needs; empty for every other answer.
+ * @param client - identity of the requesting UI for this call.
+ * @returns what to show the user next, or null if signed out or the grant changed during the request.
+ */
+@Remote async answerCheckoutQuestion(visit: AccountCheckoutVisitId, answer: AccountCheckoutAnswer, words: string, client: AccountClientMetadata): Promise<AccountCheckoutFollowUp | null>
+
+/**
  * Query unconsumed account notifications in server order without reading profile data.
  * @param client - identity of the requesting UI for this call; its language selects the server-authored message.
  * @returns notifications with their next query delay, or null if signed out or the grant changed during the query.
@@ -292,6 +304,6 @@ Local grant removal has completed. After the listeners return, the `revoked` sig
 Source: [`packages/account/deepseek-account/src/index.ts`](../../packages/account/deepseek-account/src/index.ts)
 <!-- END GENERATED cordis-surface -->
 
-The account Service Definition exposes getState, getProfile, getBalance, getNotifications, getNotificationContent, reportNotificationEvent, WASD Engine's setAutoRecharge and resetUsage, startSignIn, cancelSignIn, signOut, watch, and Host-only resolveRequestCredential, registerRunningTaskReport, and getPlatformSession. The platform provider implements it with an AuthorizationFlow and a private GrantRecord. AccountView distinguishes stored presence from server validation; attempt IDs bind cancellation to one local flow. AccountUpdate carries a complete AccountView in state and a type of snapshot for initial or progress updates, or credentials-changed for credential writes and removal. Pending credential changes take priority over progress updates. See [the account package](../../packages/account/deepseek-account/README.md).
+The account Service Definition exposes getState, getProfile, getBalance, getNotifications, getNotificationContent, reportNotificationEvent, WASD Engine's setAutoRecharge, resetUsage, and answerCheckoutQuestion, startSignIn, cancelSignIn, signOut, watch, and Host-only resolveRequestCredential, registerRunningTaskReport, and getPlatformSession. The platform provider implements it with an AuthorizationFlow and a private GrantRecord. AccountView distinguishes stored presence from server validation; attempt IDs bind cancellation to one local flow. AccountUpdate carries a complete AccountView in state and a type of snapshot for initial or progress updates, or credentials-changed for credential writes and removal. Pending credential changes take priority over progress updates. See [the account package](../../packages/account/deepseek-account/README.md).
 
 `AccountClientMetadata` carries `version` from the caller’s `DSH_CLIENT_VERSION`, its active UI `locale`, and `timezoneOffsetSeconds` sampled when the operation begins. The offset is local time minus UTC in seconds: UTC+8 is `28800`. It contains no credentials. Login attempts retain their initiating metadata through exchange and cancellation; sign-out retains its metadata for revocation retries.

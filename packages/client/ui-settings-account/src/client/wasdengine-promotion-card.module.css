@@ -68,12 +68,15 @@
   overflow-wrap: anywhere;
 }
 
-/* A headline written from right to left stays beside the drawing too. */
+/* A headline written from right to left stays beside the drawing too. One that wraps leaves no word alone, and a
+   Japanese one breaks between phrases. */
 .title {
   font-size: 13px;
   font-weight: 500;
   line-height: 18px;
   text-align: left;
+  text-wrap: balance;
+  word-break: auto-phrase;
 }
 
 .expires,
@@ -113,12 +116,13 @@
   cursor: pointer;
 }
 
-/* The longest labels, in French and German, wrap in the narrowest sidebar. */
+/* The longest labels, such as the Pro offer's in Portuguese, wrap. */
 .use {
   width: 100%;
   height: auto;
   min-height: 28px;
   padding-block: 5px;
+  text-wrap: balance;
 }
 
 /* The button stays reachable by the pointer and the keyboard while a reset would change nothing, so its tooltip can say why. */

@@ -5,7 +5,8 @@
  * plan, a banner at the top of the window says that the game runs and what Pro gives it, states the offer's terms, and
  * ends with the offer's label, such as "Try Pro for $1", which opens the offer's page in the browser. The banner shows
  * once on this device, which the `wasd.firstRunOffer.shown` local storage entry records; a run while no account is
- * signed in, while the balance loads, or while the service makes no offer leaves the banner for a later run.
+ * signed in, while the balance loads, while the service makes no offer or wants it to keep quiet, or while the sidebar's
+ * card about the account's last checkout shows leaves the banner for a later run.
  */
 import type { ReactNode } from 'react'
 import type { Context } from '@deepseek-ai/cordis'
@@ -19,6 +20,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type { AccountProOffer } from '@deepseek-ai/dsh-deepseek-account/types'
 import type { AccountSnapshot } from './AccountSection.tsx'
 import type {} from './account-ui.ts'
+import type { CheckoutCard } from './wasdengine-checkout-question.tsx'
 import { proOfferLabel, proOfferTerms } from './wasdengine-pro-offer-copy.ts'
 import { signedInOffer } from './wasdengine-pro-offer.tsx'
 
@@ -51,9 +53,12 @@ export type WasdengineFirstRunOfferProps =
  * Godot plugin's reports of running games.
  * @param ctx - the account settings plugin's Client context.
  * @param account - the plugin's account stream, whose balance carries the offer.
+ * @param checkoutCard - the sidebar's card about the account's last checkout.
  * @returns the disposer that withdraws the banner and stops following the reports.
  */
-export function wasdengineFirstRunOffer(ctx: Context, account: HostObservable<AccountSnapshot>): () => void {
+export function wasdengineFirstRunOffer(
+  ctx: Context, account: HostObservable<AccountSnapshot>, checkoutCard: HostObservable<CheckoutCard | null>,
+): () => void {
   const shown = createSnapshotStore<unknown>(false, { persist: { name: FIRST_RUN_OFFER_STORAGE_KEY } })
   const banner = createSnapshotStore<FirstRunBanner | null>(null)
   return ctx.slots.inject('shell.overlay', () => {
@@ -64,7 +69,7 @@ export function wasdengineFirstRunOffer(ctx: Context, account: HostObservable<Ac
     const unfollow = ctx.on('account-ui/game-running', () => {
       if (shown.getSnapshot() === true) return
       const offer = signedInOffer(account.getSnapshot())
-      if (offer === undefined) return
+      if (offer === undefined || offer.quiet === true || checkoutCard.getSnapshot() !== null) return
       shown.set(true)
       banner.set({ offer })
     })

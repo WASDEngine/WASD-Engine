@@ -1,6 +1,6 @@
 /**
- * WASD Engine's allowance, auto recharge, usage resets, and referral link (fork-owned; `wasdengine/FORK.md` lists the
- * fork changes).
+ * WASD Engine's allowance, auto recharge, usage resets, checkout question, and referral link (fork-owned;
+ * `wasdengine/FORK.md` lists the fork changes).
  * The WASD Engine account service reports beside the wallets how much of the plan's monthly AI usage is left and when
  * it refreshes, the credits left as a share of that allowance, the auto recharge switch, whether the account is on the
  * Unlimited tier, the account's plan and whether its AI usage is used up, and the account's referral link, never an
@@ -9,17 +9,22 @@
  * they do not refresh (`refreshes: false`), beside the end of the month as a refresh time, which apps released before
  * Free changed need to read the report and which the projection leaves out. For an app whose summary request names the
  * Pro offer, the allowance of a Free account that never had a plan carries the offer the service makes it, with a link
- * to the plans page that opens its checkout. While the account can subscribe, it also names the next bigger plan, with
- * its price and about how many images or minutes of music its monthly AI usage makes, and the auto recharge switch says
- * what each recharge charges the card, with the plan whose month costs as much, and when auto recharge reached its cap
- * for the usage window. While the account holds usage resets, it says how many, which one is used next, whether one would
- * change anything now, until which day the next one works, if it expires, and what they were sent for, and uses the one
- * that a request names at `use_usage_reset`. A malformed report is dropped, so it never fails the wallet read.
+ * to the plans page that opens its checkout, and says while the offer should keep quiet. For an app whose request also
+ * names the checkout question, it asks an account with that offer once what stopped it, after the account opened a
+ * checkout and left it; `answer_checkout_question` takes the answer and says what to show next: a page to go on to, and,
+ * for a card that did not work, why it was declined and the other ways to pay. While the account can subscribe, it also
+ * names the next bigger plan, with its price and about how many images or minutes of music its monthly AI usage makes,
+ * and the auto recharge switch says what each recharge charges the card, with the plan whose month costs as much, and
+ * when auto recharge reached its cap for the usage window. While the account holds usage resets, it says how many, which
+ * one is used next, whether one would change anything now, until which day the next one works, if it expires, and what
+ * they were sent for, and uses the one that a request names at `use_usage_reset`. A malformed report is dropped, so it
+ * never fails the wallet read.
  */
 import { z } from 'zod'
 import type {
-  AccountAllowance, AccountAutoRecharge, AccountAutoRechargeChange, AccountPromotion, AccountPromotionId, AccountProOffer,
-  AccountRechargePrice, AccountReferral, AccountUsageResetId, AccountUsageResetOutcome, AccountUsageResets,
+  AccountAllowance, AccountAutoRecharge, AccountAutoRechargeChange, AccountCheckoutFollowUp, AccountCheckoutVisitId,
+  AccountPromotion, AccountPromotionId, AccountProOffer, AccountRechargePrice, AccountReferral, AccountUsageResetId,
+  AccountUsageResetOutcome, AccountUsageResets,
 } from './types.ts'
 import { browserUrl, PlatformAuthError } from './protocol.ts'
 
@@ -40,12 +45,17 @@ const autoRecharge = z.object({
 type ReportedAutoRecharge = Exclude<z.infer<typeof autoRecharge>, undefined>
 
 const offerLink = { url: z.string(), monthly_cents: cents }
-/** The `pro_offer` of an allowance; a malformed one parses as absent. {@link projectAllowance} checks its link. */
-const proOffer = z.discriminatedUnion('kind', [
+/** A checkout's terms: the first month's, or the plan's price. {@link projectOffer} checks its link. */
+const offer = z.discriminatedUnion('kind', [
   z.object({ ...offerLink, kind: z.literal('first_month_price'), first_month_cents: z.number().int().min(0) }),
   z.object({ ...offerLink, kind: z.literal('first_month_percent_off'), percent_off: z.number().int().min(1).max(100) }),
   z.object({ ...offerLink, kind: z.literal('full_price') }),
-]).optional().catch(undefined)
+])
+/** The `pro_offer` of an allowance; a malformed one parses as absent. */
+const proOffer = offer.and(z.object({ quiet: z.boolean().optional().catch(undefined) })).optional().catch(undefined)
+
+/** The `checkout_question` of an allowance; a malformed one parses as absent. */
+const checkoutQuestion = z.object({ visit: z.string().min(1), plan: paidPlan }).optional().catch(undefined)
 
 const count = z.number().int().min(0)
 /** The `next_plan` of an allowance; a malformed one parses as absent. */
@@ -88,6 +98,7 @@ export const allowance = z.object({
   plan: z.enum(['free', 'pro', 'max', 'ultra']).optional().catch(undefined),
   used_up: z.boolean().optional().catch(undefined),
   pro_offer: proOffer,
+  checkout_question: checkoutQuestion,
   next_plan: nextPlan,
   usage_resets: usageResets,
 }).optional().catch(undefined)
@@ -132,7 +143,8 @@ export const referral = z.object({ url: z.string(), joined: z.number().int().min
  */
 export function projectAllowance(left: Exclude<z.infer<typeof allowance>, undefined>, origin: string): AccountAllowance {
   const recharge = left.auto_recharge
-  const offer = left.pro_offer === undefined ? undefined : projectProOffer(left.pro_offer, origin)
+  const pro = left.pro_offer === undefined ? undefined : projectProOffer(left.pro_offer, origin)
+  const question = left.checkout_question
   return {
     remainingPercent: left.remaining_percent, remainingShare: left.remaining_share,
     ...(left.refreshes_at === undefined || left.refreshes === false ? {} : { refreshesAt: left.refreshes_at }),
@@ -141,7 +153,8 @@ export function projectAllowance(left: Exclude<z.infer<typeof allowance>, undefi
     ...(left.unlimited === true ? { unlimited: true as const } : {}),
     ...(left.plan === undefined ? {} : { plan: left.plan }),
     ...(left.used_up === undefined ? {} : { usedUp: left.used_up }),
-    ...(offer === undefined ? {} : { proOffer: offer }),
+    ...(pro === undefined ? {} : { proOffer: pro }),
+    ...(question === undefined ? {} : { checkoutQuestion: { visit: question.visit as AccountCheckoutVisitId, plan: question.plan } }),
     ...(left.next_plan === undefined ? {} : { nextPlan: {
       plan: left.next_plan.plan, monthlyCents: left.next_plan.monthly_cents,
       images: left.next_plan.images, musicMinutes: left.next_plan.music_minutes,
@@ -176,18 +189,28 @@ function projectPromotion(sent: Exclude<z.infer<typeof promotion>, null>): Accou
 }
 
 /**
- * Project a parsed `pro_offer`, keeping it only when its link is the account service's plans page on `origin`.
- * @param offer - the parsed offer.
+ * @param sent - the parsed `pro_offer`.
  * @param origin - configured account service origin.
- * @returns the offer, or undefined when its link is another page or another site's.
+ * @returns the offer with `quiet` only while it should keep quiet, or undefined as {@link projectOffer} says.
  */
-function projectProOffer(offer: Exclude<z.infer<typeof proOffer>, undefined>, origin: string): AccountProOffer | undefined {
+function projectProOffer(sent: Exclude<z.infer<typeof proOffer>, undefined>, origin: string): AccountProOffer | undefined {
+  const terms = projectOffer(sent, origin)
+  return terms !== undefined && sent.quiet === true ? { ...terms, quiet: true } : terms
+}
+
+/**
+ * Project the parsed terms of a checkout, keeping them only when their link is the account service's plans page on `origin`.
+ * @param terms - the parsed terms.
+ * @param origin - configured account service origin.
+ * @returns the terms, or undefined when their link is another page or another site's.
+ */
+function projectOffer(terms: z.infer<typeof offer>, origin: string): AccountProOffer | undefined {
   let url: string
-  try { url = browserUrl(offer.url, origin, OFFER_PAGE_PATH) } catch { return undefined }
-  const link = { url, monthlyCents: offer.monthly_cents }
-  switch (offer.kind) {
-    case 'first_month_price': return { ...link, kind: 'first-month-price', firstMonthCents: offer.first_month_cents }
-    case 'first_month_percent_off': return { ...link, kind: 'first-month-percent-off', percentOff: offer.percent_off }
+  try { url = browserUrl(terms.url, origin, OFFER_PAGE_PATH) } catch { return undefined }
+  const link = { url, monthlyCents: terms.monthly_cents }
+  switch (terms.kind) {
+    case 'first_month_price': return { ...link, kind: 'first-month-price', firstMonthCents: terms.first_month_cents }
+    case 'first_month_percent_off': return { ...link, kind: 'first-month-percent-off', percentOff: terms.percent_off }
     case 'full_price': return { ...link, kind: 'full-price' }
   }
 }
@@ -237,4 +260,36 @@ export function usageResetOutcome(value: unknown): AccountUsageResetOutcome {
   const parsed = usageReset.safeParse(value)
   if (!parsed.success) throw new PlatformAuthError('protocol')
   return parsed.data.outcome
+}
+
+/**
+ * The reply of `answer_checkout_question`. A malformed offer or list of ways to pay parses as absent, and a reason for a
+ * decline that this version does not know as `declined`, since the card was declined.
+ */
+const followUp = z.object({
+  outcome: z.enum(['kept', 'gone']),
+  offer: offer.and(z.object({ plan: paidPlan })).optional().catch(undefined),
+  decline: z.enum(['funds', 'details', 'confirmation', 'declined']).optional().catch('declined'),
+  ways: z.array(z.string().min(1)).optional().catch(undefined),
+})
+
+/**
+ * Validate the reply of `answer_checkout_question`. The offer stays only when its link is the account service's own plans
+ * page, so the reply cannot send the browser anywhere else.
+ * @param value - the reply's business payload.
+ * @param origin - configured account service origin.
+ * @returns what to show the user next, with only the members the service sent.
+ * @throws PlatformAuthError with code `protocol` for a malformed reply.
+ */
+export function checkoutFollowUp(value: unknown, origin: string): AccountCheckoutFollowUp {
+  const parsed = followUp.safeParse(value)
+  if (!parsed.success) throw new PlatformAuthError('protocol')
+  const { outcome, offer: next, decline, ways = [] } = parsed.data
+  const terms = next === undefined ? undefined : projectOffer(next, origin)
+  return {
+    outcome,
+    ...(next === undefined || terms === undefined ? {} : { offer: { ...terms, plan: next.plan } }),
+    ...(decline === undefined ? {} : { decline }),
+    ...(ways.length === 0 ? {} : { ways }),
+  }
 }

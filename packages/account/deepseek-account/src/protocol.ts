@@ -1,6 +1,8 @@
 /** Validated platform HTTP messages and restricted browser destinations. */
 import { z } from 'zod'
-import type { AccountNotificationEvent, AccountNotificationId, AccountUsageResetId, SignInErrorCode } from './types.ts'
+import type {
+  AccountCheckoutAnswer, AccountCheckoutVisitId, AccountNotificationEvent, AccountNotificationId, AccountUsageResetId, SignInErrorCode,
+} from './types.ts'
 
 /** Request header carrying the account token on every request the token authenticates. */
 export const ACCOUNT_TOKEN_HEADER = 'x-dsh-auth-token'
@@ -195,6 +197,25 @@ export function requestUsageReset(origin: string, token: string, reset: AccountU
   return platformRequest(`${origin}/api/v0/users/use_usage_reset`, {
     method: 'POST', headers: { ...accountHeaders(headers, token), 'content-type': 'application/json' },
     body: JSON.stringify({ reset }),
+  }, signal)
+}
+
+/**
+ * WASD Engine: tell the WASD Engine account service what stopped the account on the page where a card is entered.
+ * @param origin - configured origin matching the grant issuer.
+ * @param token - stored account grant.
+ * @param visit - the visit to that page which the question was about.
+ * @param answer - the user's answer.
+ * @param words - the user's own words, sent only when there are any.
+ * @param signal - credential lifetime and request timeout.
+ * @param headers - deployment and client identity headers for this origin.
+ * @returns successful business payload, which `wasdengine-allowance.ts` validates.
+ */
+export function requestCheckoutAnswer(origin: string, token: string, visit: AccountCheckoutVisitId, answer: AccountCheckoutAnswer,
+  words: string, signal: AbortSignal, headers: Record<string, string>): Promise<unknown> {
+  return platformRequest(`${origin}/api/v0/users/answer_checkout_question`, {
+    method: 'POST', headers: { ...accountHeaders(headers, token), 'content-type': 'application/json' },
+    body: JSON.stringify({ visit, answer, ...(words === '' ? {} : { words }) }),
   }, signal)
 }
 

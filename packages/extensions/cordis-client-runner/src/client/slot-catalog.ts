@@ -7526,8 +7526,10 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     declaredBy: 'an entry in \'sidebar\' (client-ui-sidebar), so it exists while that entry is mounted',
     occupants: [
       'client-ui-settings-account WasdengineUsageRow',
+      'client-ui-settings-account WasdengineCheckoutQuestion',
       'client-ui-settings-account WasdenginePromotionCard',
       'client-ui-settings-account WasdengineProOffer',
+      'client-ui-settings-account WasdengineLowCreditsCard',
       'client-ui-settings-account WasdengineRechargeCard',
       'client-ui-settings-account WasdengineGameServersRow',
       'client-ui-cordis CordisPanel id \'cordis-panel\'',

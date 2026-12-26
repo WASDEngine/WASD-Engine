@@ -1235,6 +1235,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'what became of the request, or null if signed out or the grant changed during it.',
       },
       {
+        signature: '@Remote async answerCheckoutQuestion(visit: AccountCheckoutVisitId, answer: AccountCheckoutAnswer, words: string, client: AccountClientMetadata): Promise<AccountCheckoutFollowUp | null>',
+        description: 'WASD Engine: answer the question that a ready balance\'s allowance carries as its `checkoutQuestion`, what stopped the account on the page where a card is entered. The same answer may be sent again, as after a lost reply; `wasdengine-allowance.ts` validates the reply.',
+        parameters: [{ name: 'visit', description: 'the visit that the question is about.' }, { name: 'answer', description: 'the user\'s answer, or that the user closed the question.' }, { name: 'words', description: 'the user\'s own words, which `other` needs; empty for every other answer.' }, { name: 'client', description: 'identity of the requesting UI for this call.' }],
+        returns: 'what to show the user next, or null if signed out or the grant changed during the request.',
+      },
+      {
         signature: '@Remote async getNotifications(client: AccountClientMetadata): Promise<AccountNotificationBatch | null>',
         description: 'Query unconsumed account notifications in server order without reading profile data.',
         parameters: [{ name: 'client', description: 'identity of the requesting UI for this call; its language selects the server-authored message.' }],
@@ -8306,7 +8312,7 @@ export const EVENT_API: readonly EventApiEntry[] = [
 export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'AccountAllowance',
-    declaration: 'export interface AccountAllowance {\n    readonly remainingPercent: number;\n    readonly remainingShare: number;\n    readonly refreshesAt?: string;\n    readonly creditsPercent?: number;\n    readonly autoRecharge?: AccountAutoRecharge;\n    readonly unlimited?: true;\n    readonly plan?: \'free\' | \'pro\' | \'max\' | \'ultra\';\n    readonly usedUp?: boolean;\n    readonly proOffer?: AccountProOffer;\n    readonly nextPlan?: AccountNextPlan;\n    readonly usageResets?: AccountUsageResets;\n}',
+    declaration: 'export interface AccountAllowance {\n    readonly remainingPercent: number;\n    readonly remainingShare: number;\n    readonly refreshesAt?: string;\n    readonly creditsPercent?: number;\n    readonly autoRecharge?: AccountAutoRecharge;\n    readonly unlimited?: true;\n    readonly plan?: \'free\' | \'pro\' | \'max\' | \'ultra\';\n    readonly usedUp?: boolean;\n    readonly proOffer?: AccountProOffer;\n    readonly checkoutQuestion?: AccountCheckoutQuestion;\n    readonly nextPlan?: AccountNextPlan;\n    readonly usageResets?: AccountUsageResets;\n}',
   },
   {
     name: 'AccountAutoRecharge',
@@ -8315,6 +8321,30 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'AccountAutoRechargeChange',
     declaration: 'export interface AccountAutoRechargeChange {\n    readonly enabled: boolean;\n    readonly cardUrl?: string;\n}',
+  },
+  {
+    name: 'AccountCardDecline',
+    declaration: 'export type AccountCardDecline = \'funds\' | \'details\' | \'confirmation\' | \'declined\';',
+  },
+  {
+    name: 'AccountCheckoutAnswer',
+    declaration: 'export type AccountCheckoutAnswer = \'just_looking\' | \'too_expensive\' | \'ongoing_charges\' | \'card_problem\' | \'other\' | \'closed\';',
+  },
+  {
+    name: 'AccountCheckoutFollowUp',
+    declaration: 'export interface AccountCheckoutFollowUp {\n    readonly outcome: \'kept\' | \'gone\';\n    readonly offer?: AccountCheckoutOffer;\n    readonly decline?: AccountCardDecline;\n    readonly ways?: readonly string[];\n}',
+  },
+  {
+    name: 'AccountCheckoutOffer',
+    declaration: 'export type AccountCheckoutOffer = AccountProOffer & {\n    readonly plan: \'pro\' | \'max\' | \'ultra\';\n};',
+  },
+  {
+    name: 'AccountCheckoutQuestion',
+    declaration: 'export interface AccountCheckoutQuestion {\n    readonly visit: AccountCheckoutVisitId;\n    readonly plan: \'pro\' | \'max\' | \'ultra\';\n}',
+  },
+  {
+    name: 'AccountCheckoutVisitId',
+    declaration: 'export type AccountCheckoutVisitId = Branded<\'AccountCheckoutVisitId\'>;',
   },
   {
     name: 'AccountClientMetadata',
@@ -8390,7 +8420,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'AccountProOfferLink',
-    declaration: 'export interface AccountProOfferLink {\n    readonly url: string;\n    readonly monthlyCents: number;\n}',
+    declaration: 'export interface AccountProOfferLink {\n    readonly url: string;\n    readonly monthlyCents: number;\n    readonly quiet?: true;\n}',
   },
   {
     name: 'AccountRechargePrice',

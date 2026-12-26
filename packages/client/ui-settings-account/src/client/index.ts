@@ -12,7 +12,8 @@ import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-api-remote-access/client'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type {
-  AccountAutoRechargeChange, AccountUpdate, AccountDetails, AccountUsageResetId, AccountUsageResetOutcome,
+  AccountAutoRechargeChange, AccountCheckoutAnswer, AccountCheckoutFollowUp, AccountCheckoutVisitId, AccountUpdate, AccountDetails,
+  AccountUsageResetId, AccountUsageResetOutcome,
 } from '@deepseek-ai/dsh-deepseek-account/types'
 import type { OnboardingChange } from './onboarding-contract.ts'
 import type { PlatformBridge } from './PlatformOverlay.tsx'
@@ -40,9 +41,12 @@ import {
   type WasdengineQuotaHandoffInjected, type WasdengineUsageTileInjected,
 } from './wasdengine-usage-tile.tsx'
 import {
-  wasdengineSidebarGameServers, wasdengineSidebarPromotionCard, wasdengineSidebarProOffer, wasdengineSidebarRechargeCard,
-  wasdengineSidebarUsage, wasdengineUsageReads,
+  wasdengineSidebarCheckoutQuestion, wasdengineSidebarGameServers, wasdengineSidebarLowCreditsCard, wasdengineSidebarPromotionCard,
+  wasdengineSidebarProOffer, wasdengineSidebarRechargeCard, wasdengineSidebarUsage, wasdengineUsageReads,
 } from './wasdengine-sidebar-usage.ts'
+import { signedInAllowance } from './wasdengine-allowance.tsx'
+import { createCheckoutQuestion } from './wasdengine-checkout-question.tsx'
+import { LOW_CREDITS_CARD, lowCreditsOffer } from './wasdengine-low-credits-card.tsx'
 import { createClosedPromotions } from './wasdengine-promotion-card.tsx'
 import { wasdengineFirstRunOffer } from './wasdengine-first-run-offer.tsx'
 import { createUsageReset, wasdengineUsageReset, withAllUsageLeft } from './wasdengine-usage-reset.tsx'
@@ -255,6 +259,16 @@ export function apply(ctx: Context): void {
     void refreshAfterReturn(refreshing, refresh)
     return outcome
   }
+  // WASD Engine: answer the question what stopped the account at a checkout, and read the balance again, which then no
+  // longer asks it and has the offer that the answer led to.
+  const answerCheckoutQuestion = async (
+    visit: AccountCheckoutVisitId, answer: AccountCheckoutAnswer, words: string,
+  ): Promise<AccountCheckoutFollowUp | null> => {
+    const result = await ctx.remote.account.answerCheckoutQuestion(visit, answer, words, client(ctx.locale.getSnapshot().active))
+    if (!result.ok) throw result.error
+    void refreshAfterReturn(refreshing, refresh)
+    return result.value
+  }
   const operations: AccountSectionInjected = {
     avatarFailed: (value) => { avatar.failed(value) },
     apiKeyEntry: config.apiKeyEntry,
@@ -443,23 +457,43 @@ export function apply(ctx: Context): void {
   ctx.remoteAccess.whenAccess('account/watch', () => ctx.slots.inject('settings.launcher', () => ctx.slots.register({
     name: 'settings.launcher', locale: 'settings.account', inject: () => operations,
   }, AccountMenu)))
-  // WASD Engine: the promotion card, the game servers row, the auto recharge card, the Pro offer, and the AI usage row
-  // above the account launcher, and the balance reads that keep them current. The AI usage row leaves the account's only
-  // usage reset to the promotion card until the user closes that.
+  // WASD Engine: the question what stopped the account at a checkout, the promotion card, the game servers row, the low
+  // usage card, the auto recharge card, the Pro offer, and the AI usage row above the account launcher, and the balance
+  // reads that keep them current. One card shows at a time: the question's first, and the AI usage row leaves the account's
+  // only usage reset to the promotion card while that shows.
   const closedPromotions = createClosedPromotions(operations.hooks.account)
   ctx.effect(closedPromotions.follow, 'account: closed promotion cards')
-  const resetFace = { hooks: { account: operations.hooks.account, closedPromotions: closedPromotions.ids }, askUsageReset: usageReset.ask }
-  ctx.remoteAccess.whenAccess('account/watch', () =>
-    wasdengineSidebarPromotionCard(ctx, { ...resetFace, closePromotion: closedPromotions.close }))
+  const checkoutQuestion = createCheckoutQuestion(operations.hooks.account, answerCheckoutQuestion, () => {
+    // An account that answers while its free AI usage is low has been offered Pro just now.
+    if (lowCreditsOffer(signedInAllowance(snapshot), []) !== undefined) closedPromotions.close(LOW_CREDITS_CARD)
+  })
+  ctx.remoteAccess.whenAccess('account/watch', () => checkoutQuestion.follow())
+  const cardHooks = {
+    account: operations.hooks.account, checkoutCard: checkoutQuestion.card, closedPromotions: closedPromotions.ids,
+  }
+  ctx.remoteAccess.whenAccess('account/watch', () => wasdengineSidebarCheckoutQuestion(ctx, {
+    hooks: { checkoutCard: checkoutQuestion.card },
+    answerCheckout: (answer, words) => { void checkoutQuestion.answer(answer, words) },
+    backToAnswers: checkoutQuestion.back,
+    closeCheckout: checkoutQuestion.close,
+    openSidebar: () => { ctx.get('layout')?.toggleSidebar() },
+  }))
+  ctx.remoteAccess.whenAccess('account/watch', () => wasdengineSidebarPromotionCard(ctx, {
+    hooks: cardHooks, askUsageReset: usageReset.ask, closePromotion: closedPromotions.close,
+  }))
   ctx.remoteAccess.whenAccess('account/watch', () => wasdengineSidebarGameServers(ctx, operations.hooks.account))
-  ctx.remoteAccess.whenAccess('account/watch', () => wasdengineSidebarUsage(ctx, resetFace))
-  ctx.remoteAccess.whenAccess('account/watch', () => wasdengineSidebarProOffer(ctx, operations.hooks.account))
+  ctx.remoteAccess.whenAccess('account/watch', () => wasdengineSidebarLowCreditsCard(ctx, {
+    hooks: cardHooks, closePromotion: closedPromotions.close,
+  }))
+  ctx.remoteAccess.whenAccess('account/watch', () => wasdengineSidebarUsage(ctx, { hooks: cardHooks, askUsageReset: usageReset.ask }))
+  ctx.remoteAccess.whenAccess('account/watch', () => wasdengineSidebarProOffer(ctx, { hooks: cardHooks }))
   ctx.remoteAccess.whenAccess('account/watch', () => wasdengineSidebarRechargeCard(ctx, {
-    hooks: { account: operations.hooks.account }, refreshAccount, setAutoRecharge,
+    hooks: { account: operations.hooks.account, checkoutCard: checkoutQuestion.card }, refreshAccount, setAutoRecharge,
   }))
   ctx.remoteAccess.whenAccess('account/watch', () => wasdengineUsageReads(ctx, refresh))
   // WASD Engine: the Pro offer of a Free account the first time its game runs.
-  ctx.remoteAccess.whenAccess('account/watch', () => wasdengineFirstRunOffer(ctx, operations.hooks.account))
+  ctx.remoteAccess.whenAccess('account/watch', () =>
+    wasdengineFirstRunOffer(ctx, operations.hooks.account, checkoutQuestion.card))
   ctx.remoteAccess.whenAccess('account/watch', () => {
     const withdraw = ctx.reflect.provide('accountSignIn', { open: () => { void operations.start().catch((_shownInDialog: unknown) => {
       // start() already published loginFailed, which the sign-in dialog renders for this attempt.

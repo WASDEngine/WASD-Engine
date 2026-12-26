@@ -20,12 +20,13 @@ import { createClientTest, webApp } from '@deepseek-ai/dsh-client-test-runtime/s
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { GlobalStandardProps, HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {
-  AccountAllowance, AccountDetails, AccountPromotion, AccountPromotionIcon, AccountPromotionId, AccountUsageResetId, AccountUsageResets,
-  AccountUserId, AccountView,
+  AccountAllowance, AccountCheckoutVisitId, AccountDetails, AccountPromotion, AccountPromotionIcon, AccountPromotionId,
+  AccountUsageResetId, AccountUsageResets, AccountUserId, AccountView,
 } from '@deepseek-ai/dsh-deepseek-account/types'
 import type { AccountSnapshot } from '../src/client/AccountSection.tsx'
 import { de, en, es, fr, ja, pt, ru, zh } from '../src/client/locales.ts'
 import { WASDENGINE_USAGE_RESET_MESSAGES } from '../src/client/locales/wasdengine-usage-reset.ts'
+import type { CheckoutCard } from '../src/client/wasdengine-checkout-question.tsx'
 import { brandAccountDictionaries } from '../src/client/wasdengine-copy.ts'
 import {
   CLOSED_PROMOTIONS_LIMIT, CLOSED_PROMOTIONS_STORAGE_KEY, createClosedPromotions, WasdenginePromotionCard,
@@ -64,6 +65,10 @@ const christmas: AccountPromotion = {
   expiresOn: '2027-01-31',
 }
 const thanks: AccountPromotion = { id: promotionId('9'), icon: 'heart', title: 'Thanks for playing' }
+/** The card that asks what stopped the account at a checkout. */
+const asking: CheckoutCard = {
+  account: undefined, question: { visit: 'visit-1' as AccountCheckoutVisitId, plan: 'pro' }, step: 'ask', request: 'none',
+}
 const MONTH = 'Set this month\'s AI usage back to 100%.'
 const FULL = 'You have 100% of this month\'s AI usage left, so there\'s nothing to reset yet.'
 
@@ -91,18 +96,21 @@ function account(allowance?: AccountAllowance, view: AccountView = stored): Acco
 }
 
 /** Mount the card as the sidebar foot renders it, in a window of the height, with stand-ins for what its buttons do. */
-function mount(snapshot: AccountSnapshot, { wide = true, language = 'en', closed = [], height = 900 }: {
+function mount(snapshot: AccountSnapshot, { wide = true, language = 'en', closed = [], height = 900, card = null }: {
   wide?: boolean
   language?: keyof typeof branded
   closed?: readonly AccountPromotionId[]
   height?: number
+  /** The card about the account's last checkout. */
+  card?: CheckoutCard | null
 } = {}) {
   document.documentElement.lang = language === 'zh' ? 'zh-CN' : language
   const askUsageReset = vi.fn()
   const close = vi.fn()
   const { container } = render(<WasdenginePromotionCard {...({} as GlobalStandardProps)} wide={wide}
     useMediaQuery={query => height <= Number(/^\(max-height: (\d+)px\)$/u.exec(query)?.[1])}
-    useAccount={selector => selector(snapshot)} useClosedPromotions={selector => selector(closed)}
+    useAccount={selector => selector(snapshot)} useCheckoutCard={selector => selector(card)}
+    useClosedPromotions={selector => selector(closed)}
     askUsageReset={askUsageReset} closePromotion={close} t={makeTranslate(branded[language])} />)
   return { container, askUsageReset, close }
 }
@@ -180,6 +188,10 @@ describe('WASD Engine promotion card at the sidebar foot', () => {
     mount(account(pro(resets([thanks]))), { height })
     fireEvent.focus(screen.getByRole('button', { name: 'Use reset' }))
     expect((await screen.findByRole('tooltip')).textContent).toBe(MONTH)
+  })
+
+  it.each([true, false])('waits while the card about the last checkout shows: wide %s', (wide) => {
+    expect(mount(account(pro(resets([christmas]))), { wide, card: asking }).container.childElementCount).toBe(0)
   })
 
   it('leaves out the sentences and the last day of a reason that has none, and shows markup in the words as text', () => {
@@ -349,7 +361,8 @@ describe('WASD Engine promotion card at the sidebar foot', () => {
     const stream: HostObservable<AccountSnapshot> = { getSnapshot: () => account(), subscribe: () => () => {} }
     const { ids, close } = createClosedPromotions(stream)
     const face: WasdenginePromotionCardInjected = {
-      hooks: { account: stream, closedPromotions: ids }, askUsageReset: () => {}, closePromotion: close,
+      hooks: { account: stream, checkoutCard: { getSnapshot: () => null, subscribe: () => () => {} }, closedPromotions: ids },
+      askUsageReset: () => {}, closePromotion: close,
     }
     const withdraw = wasdengineSidebarPromotionCard(ctx as never, face)
     const [registration] = registrations
