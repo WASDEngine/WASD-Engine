@@ -40,7 +40,9 @@ kind: "package-reference"
 
 ### Agent 终端
 
-`terminal_open` 按 bash 工具的方式解析 Session 的沙箱策略，并为调用它的 Agent 打开终端：受限模式在沙箱内运行 shell，`danger-full-access` 直接运行，终端里的命令不能申请更多权限。shell 会一直保留这一策略；Session 解析出的策略一旦不同（例如人切换了沙箱模式），`terminal_send` 就会失败并提示模型另开终端，读取、发送信号和关闭照常可用。终端以 `name` 参数或会话 id 为标题，从请求的目录或 Session 工作目录启动。shell 输出过内容、静默 `startupSilenceMs` 并占据前台后，工具才返回，并把渲染后的屏幕作为启动输出；人的启动文件会先运行。
+`terminal_open` 按 bash 工具的方式解析 Session 的沙箱策略，并为调用它的 Agent 打开终端：受限模式在沙箱内运行 shell，`danger-full-access` 直接运行，终端里的命令不能申请更多权限。shell 会一直保留这一策略；Session 解析出的策略一旦不同（例如人切换了沙箱模式），`terminal_send` 就会失败并提示模型另开终端，读取、发送信号和关闭照常可用。终端以 `name` 参数或会话 id 为标题，从请求的目录或 Session 工作目录启动。shell 输出过文本、静默 `startupSilenceMs` 并占据前台后，工具才返回，并把渲染后的屏幕作为启动输出；人的启动文件会先运行。屏幕没有任何文本时，要到 `startupTimeoutMs` 后才返回，因为在 Windows 上这样的 shell 可能尚未启动。
+
+首选 shell 若像损坏的 PowerShell 那样在出现首个提示符之前退出，其终端会关闭，并打开下一个首选 shell；最后一个也退出后则打开默认 shell。默认 shell 也退出时，`terminal_open` 会失败，并附上它最后打印的若干行。一旦 Agent 命令的执行器因 [PowerShell 无法工作](../../shell/pwsh-local/README.zh.md#a-powershell-that-does-not-work)而改用 `cmd.exe`，终端也会以 `cmd.exe` 打开。
 
 `terminal_send` 写入文本和回车，在输出静默 `promptSilenceMs`、且 shell 或正在等待终端输入的程序占据前台时返回 `stdin_read`。安静的命令在 `idleSilenceMs` 后返回 `inferred_idle`，忙碌的命令在 `timeoutMs` 后返回 `timeout`，终端退出或关闭时返回 `session_exit`。取消发送会中断由这次输入启动的命令。结果从发送开始的那一行渲染屏幕，并拼接软换行；`terminal_read` 按页读取包括滚动缓冲区在内的渲染屏幕。
 
@@ -56,7 +58,7 @@ kind: "package-reference"
 |---|---|---|
 | `backendType` | `shell` | 由侧栏终端提供的终端注册表类型 |
 | `cols`、`rows` | `160`、`40` | 初始尺寸；打开的侧栏视图会把终端调整为面板大小 |
-| `preferredShells` | `[]` | 在默认 shell 之前、从已探测 shell 中优先尝试的可执行文件名 |
+| `preferredShells` | `[]` | 在默认 shell 之前、从已探测 shell 中优先尝试的可执行文件名；启动期间退出的 shell 会被跳过 |
 | `environment` | `PAGER`、`GIT_PAGER` = `cat` | 添加到 Agent 终端环境的变量；配置的值会替换默认值，因此请在其中保留 `PAGER` 和 `GIT_PAGER`，否则 `git log` 等程序会停在分页器中 |
 | `startupSilenceMs`、`startupTimeoutMs` | `300`、`15000` | 启动静默时长与启动时限 |
 | `promptSilenceMs` | `300` | 发送后检查前台之前的静默时长 |
@@ -84,6 +86,7 @@ kind: "package-reference"
 | [`src/backend.ts`](src/backend.ts) | 拒绝子 agent、打开终端与启动 |
 | [`src/session.ts`](src/session.ts) | 发送、就绪判定、输出读取、信号与释放 |
 | [`src/tools.ts`](src/tools.ts) | 用户终端工具 |
+| [`src/wasdengine-shell-fallback.ts`](src/wasdengine-shell-fallback.ts) | 终端还可使用的 shell，以及已退出 shell 的错误 |
 
 ### 就绪判定
 
@@ -148,7 +151,7 @@ Terminals you open with terminal_open appear in the user's side panel. The user 
 
 #### 模型看到什么
 
-`user_terminal_list` 每个终端返回一行：id、标题、起始目录和 `command running: yes | no | unknown`。`user_terminal_read` 返回渲染后的屏幕文本，后接 `[lines: <begin>-<end> of <total>]`，被截断时再加 `[output truncated]`。终端工具的结果包含 Agent 终端的渲染屏幕。人自己终端的屏幕文本会进入 Session 日志和模型请求。
+`user_terminal_list` 每个终端返回一行：id、标题、起始目录和 `command running: yes | no | unknown`。`user_terminal_read` 返回渲染后的屏幕文本，后接 `[lines: <begin>-<end> of <total>]`，被截断时再加 `[output truncated]`。终端工具的结果包含 Agent 终端的渲染屏幕。所有 shell 都已退出的 `terminal_open` 会以 `The terminal shell exited during startup: <last lines>` 失败。人自己终端的屏幕文本会进入 Session 日志和模型请求。
 
 #### Token 影响
 

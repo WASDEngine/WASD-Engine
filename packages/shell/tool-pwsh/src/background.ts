@@ -10,6 +10,7 @@ import type { SandboxMode } from '@deepseek-ai/dsh-sandbox'
 import { escalationHintMarker, sandboxDenialMarker } from '@deepseek-ai/dsh-sandbox'
 import type { ShellProcess, ShellSandboxInfo } from '@deepseek-ai/dsh-shell'
 import type { JobChunk, JobHooks, JobOutcome, JobOutputSource } from '@deepseek-ai/dsh-jobs'
+import { replacementNotice } from './wasdengine-shell-change.ts'
 
 /** Job hooks plus the original error of a job that failed before its process produced an outcome. */
 export interface ProcessJobHooks extends JobHooks {
@@ -47,8 +48,8 @@ function sandboxNotes(sandbox: ShellSandboxInfo | undefined, escalationModes: re
  * `killed` stays `killed` (detail: the signal when one is known), everything
  * else is `completed` with the exit code as detail. A nonzero command exit is
  * reported, not failed, exactly like the foreground rendering. Sandbox facts
- * join the detail, since a job's terminal reason is the one line every
- * reader — the model's status line, the roster row — shows.
+ * and a replaced shell join the detail, since a job's terminal reason is the
+ * one line every reader — the model's status line, the roster row — shows.
  * @param proc - the settled process handle.
  * @param escalationModes - escalation targets advertised by this composition.
  * @returns the outcome for the `ctx.jobs` registration.
@@ -62,7 +63,9 @@ export function processOutcome(proc: ShellProcess, escalationModes: readonly San
   const base: JobOutcome = proc.status === 'killed'
     ? { status: 'killed', detail: proc.signal !== null ? `signal: ${proc.signal}` : 'killed before exit' }
     : { status: 'completed', detail: `exit code: ${proc.exitCode ?? 0}`, exitCode: proc.exitCode ?? 0 }
-  const notes = sandboxNotes(proc.sandbox, escalationModes)
+  const notes = proc.replacement === undefined
+    ? sandboxNotes(proc.sandbox, escalationModes)
+    : [`[${replacementNotice(proc.replacement)}]`]
   return notes.length === 0 ? base : { ...base, detail: `${base.detail}; ${notes.join(' ')}` }
 }
 

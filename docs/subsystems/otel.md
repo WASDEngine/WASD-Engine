@@ -10,7 +10,7 @@ The [product adapter](../../packages/host/product-telemetry-otel/README.md) and 
 
 ## Execution environment snapshots
 
-`snapshotExecutionEnvironment(session?)` returns the facts currently settled for an optional live Session and starts missing background probes without waiting. `settleExecutionEnvironment(session?, signal?)` starts the same probes and waits for the currently pending work up to `probeTimeoutMs`; the signal only releases that wait. Shell facts come from one bounded version invocation of the executable named by `ctx.shell.program`; sandbox mode comes from the Session-resolved policy, and runner facts come from a backend the sandbox provider already selected or can determine without probing. Missing services, unresolved probes, unavailable runners, and `danger-full-access` omit the affected members.
+`snapshotExecutionEnvironment(session?)` returns the facts currently settled for an optional live Session and starts missing background probes without waiting. `settleExecutionEnvironment(session?, signal?)` starts the same probes and waits for the currently pending work up to `probeTimeoutMs`; the signal only releases that wait. Shell facts come from one bounded version invocation of the executable named by `ctx.shell.program`, apart from `cmd.exe`, which has no version of its own and is reported as `other`; sandbox mode comes from the Session-resolved policy, and runner facts come from a backend the sandbox provider already selected or can determine without probing. Missing services, unresolved probes, unavailable runners, and `danger-full-access` omit the affected members.
 
 ```ts type-equiv
 /** Shell implementation identity recognized from the executable and its version output. */

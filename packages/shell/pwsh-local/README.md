@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-pwsh-local` is the PowerShell executor: every command runs as a fresh, non-interactive `pwsh -Command` process with no profile files, so no shell state survives between calls. It mirrors `dsh-bash-local`'s semantics call-for-call and adds PowerShell-shaped concerns: executable resolution, UTF-8 output pinning, and the model-friendly terminal environment. Commands run with the harness process's own authority — this executor confines nothing; compose `dsh-pwsh-sandbox` when commands need the sandbox capability. The model-facing `pwsh` tool talks to it once it is mounted.
+`dsh-pwsh-local` is the PowerShell executor: every command runs as a fresh, non-interactive `pwsh -Command` process with no profile files, so no shell state survives between calls. It mirrors `dsh-bash-local`'s semantics call-for-call and adds PowerShell-shaped concerns: executable resolution, UTF-8 output pinning, and the model-friendly terminal environment. Commands run with the harness process's own authority — this executor confines nothing; compose `dsh-pwsh-sandbox` when commands need the sandbox capability. On a Windows computer whose PowerShell does not work, it runs commands in another installed PowerShell or in `cmd.exe`. The model-facing `pwsh` tool talks to it once it is mounted.
 
 ## Table of Contents
 
@@ -51,7 +51,7 @@ Load the executor with the budgets you want; every field has a default, so the s
 | `maxOutputBytes` | `64,000` | Per-stream in-memory output cap; overflow spills to a temp file |
 | `maxSpillBytes` | `67,108,864` | Per-stream full-output spill cap |
 | `graceMs` | `3,000` | Grace period for kill escalation and post-exit pipe draining |
-| `pwshPath` | resolved | Explicit pwsh executable; else well-known locations, then PATH |
+| `pwshPath` | resolved | Explicit pwsh executable, which no other shell replaces; else well-known locations, then PATH |
 
 The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-pwsh-local) is the exhaustive source for every accepted field and its JSDoc.
 
@@ -68,6 +68,15 @@ if (result.timedOut) console.log('timed out after', result.timeoutMs)
 ### Background processes
 
 Resolve with `onExpiry: 'none'` and await `execute` to run a command in the background; no deadline is armed. Cancellation or preparation failure rejects before a handle is published. `readOutput()` merges the stream deltas into one consuming read, marking stderr under a `[stderr]` section; `kill()` terminates the provider-managed range; `done` settles when the direct command closes and never rejects. Job ids, ownership, polling, and notices belong to the generic `ctx.jobs` runtime, which the tool layer registers the handle with.
+
+<a id="a-powershell-that-does-not-work"></a>
+### A PowerShell that does not work
+
+On some Windows computers the resolved PowerShell cannot run anything, for example a Windows PowerShell 5.1 whose own assemblies no longer load. After a command that failed or wrote to stderr, the executor therefore checks the shell with a command that needs nothing but the shell itself, in the same directory and environment and under the same sandbox policy. A shell that fails this check is replaced by the first other one that passes it: another installed PowerShell, or else the `cmd.exe` of the Windows folder. The command that revealed the failure does not run again; its result and its process handle carry the change as `replacement`. From then on `program` names the new shell, with the dialect `cmd` for `cmd.exe`, and a PowerShell that the user installs later takes over at the next command.
+
+A shell that ran one command without errors is not checked again in the same sandbox mode. Nothing is replaced while no other shell passes the check, beside an explicit `pwshPath`, or outside Windows.
+
+`cmd.exe` runs the command line exactly as it was written, and its output is read as UTF-8. It accepts one line of at most 8,191 characters and a working directory on a drive, so the executor rejects several lines, a longer line, and a network folder with `SHELL_UNSUPPORTED_COMMAND` before it starts anything.
 
 <a id="adjusting-budgets-at-runtime"></a>
 ### Adjusting budgets at runtime
@@ -93,12 +102,15 @@ The executor is the PowerShell Service Provider for the `ctx.shell` seam built o
 | File | Role |
 |---|---|
 | [`src/index.ts`](src/index.ts) | Plugin entry: `PwshLocalExecutor`, `Config`, settings wiring, argv seam |
-| [`src/resolve.ts`](src/resolve.ts) | Pure `resolvePwshPath`/`candidatePwshPaths` executable resolution |
+| [`src/resolve.ts`](src/resolve.ts) | Pure `resolvePwshPath`/`candidatePwshPaths` executable resolution, and the list of installed PowerShells |
+| [`src/wasdengine-shell-fallback.ts`](src/wasdengine-shell-fallback.ts) | Check and replacement of a shell that does not work, and the `cmd.exe` command line |
 | `tests/` | Exercised behavior: budgets, classification, resolution, background handles |
 
 ### Main flow
 
 A call runs through three steps: `resolve()` fills `workdir`/`timeoutMs`/`stdoutMaxBytes` from config (capping the per-call `timeoutMs` override); the executor builds the program argv — `pwsh -NoLogo -NoProfile -NonInteractive -Command <encoding preamble + command>` — fuses the config-clamped timeout with the caller's abort signal into one deadline, and spawns through `ctx.subprocess` with explicit byte caps and the `graceMs`; the settled outcome is classified and projected into a `ShellRunResult`. Windows reports forced termination as exit 1 without a signal, so signal-stamped facts are POSIX-only there; the timeout/abort classification is platform-independent.
+
+`execute` leaves the choice of the shell to `ShellFallback`, which runs commands and checks alike through `executeIn`; a confining subclass overrides that method, so the checks are confined too. For `cmd.exe` the command line travels in the environment variable `WASD_CMD_COMMAND`, because `cmd.exe` does not understand how an argument carries quotes.
 
 The foreground deadline starts before argv preparation and retains the same signal and remaining budget through execution. Preparation timeout returns empty output, `timedOut: true`, and null `exitCode` and `signal`; caller cancellation before process publication still rejects. Late preparation success or failure cannot trigger a spawn.
 
@@ -146,6 +158,7 @@ These limits define when this executor is a poor fit. They are current package c
 - **No persistent shell or PTY** — every call starts a fresh `pwsh -Command`.
 - **The command string is PowerShell text** — the `-Command` domain has no shell-quoting layer, but a model-facing command is parsed by PowerShell itself, so PowerShell syntax errors are command failures, not launch failures.
 - **A background provider-failure note is the whole stderr stream** — `SubprocessHandle.done` can reject before or after target execution begins, and the subprocess service buffers no output for a target that never reported, so the executor serves the stage-neutral `subprocess failed before reporting an outcome: …` as the observed stderr stream (offset readers re-read it at their own offsets) and folds it into exactly one `readOutput()` delta; a consuming reader that discards that delta recovers it only through `observed.stderr`.
+- **A shell is replaced only when it fails the check** — a PowerShell that passes it stays in use even when it cannot load a module that a command needs. While no shell passes, every failed command takes the time of the checks as well.
 - **Windows termination reports no signal** — a force-killed process settles as exit 1 with `signal: null`, so signal-based status classification does not apply on Windows; `kill()`-initiated stops still stamp `killed` directly.
 - **The encoding preamble precedes the command** — PowerShell requires `param(...)`, `#requires`, and `using` statements at the very top of a script, so a command whose first statement is one of those cannot run under the UTF-8 output preamble; wrap a `param(...)` script in `& { … }`, and run `using`/`#requires` scripts from a file instead.
 - **Non-ASCII stdin under Windows PowerShell 5.1 may be mis-decoded** — the preamble pins output encoding only; `[Console]::InputEncoding` stays at the host default because setting it under redirected stdin throws; pwsh 7 defaults to UTF-8 and is unaffected.

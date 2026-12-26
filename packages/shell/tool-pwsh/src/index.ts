@@ -21,12 +21,13 @@ import type { SandboxExecutionPolicy, SandboxMode } from '@deepseek-ai/dsh-sandb
 import { ESCALATION_TARGETS, approveEscalation, sandboxPermissionsDescription, validateEscalationArgs } from '@deepseek-ai/dsh-sandbox'
 import { subprocessSpawnFailure } from '@deepseek-ai/dsh-subprocess'
 import type { SandboxPolicyService } from '@deepseek-ai/dsh-sandbox-policy'
-import type { ShellExecRequest, ShellExecSpec, ShellExecution, ShellRunResult } from '@deepseek-ai/dsh-shell'
+import type { ShellDialect, ShellExecRequest, ShellExecSpec, ShellExecution, ShellReplacement, ShellRunResult } from '@deepseek-ai/dsh-shell'
 import { parseExitStatus } from '@deepseek-ai/dsh-shell'
 import { processJob, processOutcome, processSources, ringDelta } from './background.ts'
 import type { ProcessJobHooks } from './background.ts'
 import { renderPwshJobRead, renderPwshPromoted, renderPwshResult } from './render.ts'
 import type { RenderablePwshResult } from './render.ts'
+import { SHELL_REPLACED, assertDescribedShell, cmdToolTexts, registerForShell, replacementNotice } from './wasdengine-shell-change.ts'
 
 declare module '@deepseek-ai/dsh-jobs' {
   interface JobKindMap {
@@ -89,6 +90,8 @@ interface PwshForegroundResult {
   stdout: { text: string; truncated: boolean; spillPath?: string }
   stderr: { text: string; truncated: boolean; spillPath?: string }
   sandbox?: { mode: string; denied: boolean; enforcement?: string; runnerFailed?: boolean }
+  /** What the model has to know after the command's shell did not work and was replaced. */
+  shellChange?: string
 }
 
 /* jscpd:ignore-start -- minimal mirror of dsh-tool-bash's validation and execute plumbing (Agent Note). */
@@ -200,6 +203,7 @@ function canonicalPwshResult(result: ShellRunResult, cwd: string): PwshForegroun
         ...result.sandbox.runnerFailed !== undefined ? { runnerFailed: result.sandbox.runnerFailed } : {},
       },
     } : {},
+    ...result.replacement !== undefined ? { shellChange: replacementNotice(result.replacement) } : {},
   }
 }
 
@@ -215,10 +219,14 @@ function toolAborted(): HarnessError {
  * call's cancellation reason stays as thrown so the registry records it as
  * aborted; a platform spawn error is classified as a subprocess spawn failure
  * with the original as `cause`; any other value, including a coded error,
- * keeps its own identity.
+ * keeps its own identity. A shell that could not be started and was replaced
+ * fails with the change of shell first.
  */
-function launchFailure(error: unknown, signal: AbortSignal): unknown {
-  return signal.aborted && error === signal.reason ? error : subprocessSpawnFailure(error, 'pwsh')
+function launchFailure(error: unknown, signal: AbortSignal, replacement?: ShellReplacement): unknown {
+  if (signal.aborted && error === signal.reason) return error
+  const failure = subprocessSpawnFailure(error, 'pwsh')
+  if (replacement === undefined) return failure
+  return new HarnessError(`${replacementNotice(replacement)} The failure was: ${String(failure)}`, SHELL_REPLACED, { cause: failure })
 }
 
 /** A registered command: its id, the process once the starter spawned it, and the reason an outside kill gave. */
@@ -297,11 +305,18 @@ export function apply(ctx: Context, config: Config = {}): void {
   /**
    * One registration of the `pwsh` tool. With a registry, every call
    * registers its process as a job at its start; without one the tool is
-   * foreground-only and the executor's deadline kills the command.
+   * foreground-only and the executor's deadline kills the command. The texts
+   * describe one command language, and commands run only in that one.
    */
-  const pwshTool = (jobs: JobRegistry | undefined): ToolDefinition => {
+  const pwshTool = (jobs: JobRegistry | undefined, dialect: ShellDialect): ToolDefinition => {
     const background = jobs !== undefined
     const promote = background && promoteOnTimeout
+    const cmdTexts = dialect === 'cmd' ? cmdToolTexts(escalationModes.length > 0) : undefined
+    /** Resolve a command that runs before anything else can change the shell. */
+    const resolveCommand = (request: ShellExecRequest): ShellExecSpec => {
+      assertDescribedShell(ctx.shell.program, dialect)
+      return ctx.shell.resolve(request)
+    }
     /* jscpd:ignore-start -- the job start and wait mirror dsh-tool-bash's by design (pwsh-tool-and-executor Agent Note). */
     /** Register the command as a job; the process spawns inside the starter, after admission. */
     const startJob = (registry: JobRegistry, args: PwshToolArgs, exec: ToolExecution, spec: ShellExecSpec): StartedJob => {
@@ -407,24 +422,24 @@ export function apply(ctx: Context, config: Config = {}): void {
         const failure = attached.failure()
         throw failure === undefined ? new Error(view.detail) : launchFailure(failure.error, exec.signal)
       }
-      const result = await process.result().catch((error: unknown) => { throw launchFailure(error, exec.signal) })
+      const result = await process.result().catch((error: unknown) => { throw launchFailure(error, exec.signal, process.replacement) })
       const stopped = attached.stopped()
       return { ...canonicalPwshResult(result, spec.workdir), ...stopped !== undefined ? { stopped } : {} }
     }
     /* jscpd:ignore-end */
     return defineTool({
       name: 'pwsh',
-      description: pwshDescription(escalationModes.length > 0),
+      description: cmdTexts?.tool ?? pwshDescription(escalationModes.length > 0),
       /* jscpd:ignore-start -- deliberate mirror of dsh-tool-bash's parameter surface (pwsh-tool-and-executor Agent Note). */
       parameters: {
         description: {
           type: 'string',
           required: true,
-          description: 'Clear, concise description of what this command does in active voice, '
+          description: cmdTexts?.summary ?? 'Clear, concise description of what this command does in active voice, '
             + '5-10 words (shown in the UI). Examples: "ls" → "List files in current directory"; '
             + '"git status" → "Show working tree status"; "Get-Process" → "List running processes".',
         },
-        command: { type: 'string', required: true, description: 'The PowerShell command to execute.' },
+        command: { type: 'string', required: true, description: cmdTexts?.command ?? 'The PowerShell command to execute.' },
         timeoutMs: {
           type: 'number',
           description: promote
@@ -514,6 +529,7 @@ export function apply(ctx: Context, config: Config = {}): void {
                     runnerFailed: { type: 'boolean' },
                   },
                 },
+                shellChange: { type: 'string' },
               },
             },
           ],
@@ -532,6 +548,8 @@ export function apply(ctx: Context, config: Config = {}): void {
       /* jscpd:ignore-start -- the execute path mirrors dsh-tool-bash's by design (see the pwsh-tool-and-executor Agent Note). */
       async execute(args: PwshToolArgs, exec) {
         validatePwshArgs(args, { escalation: escalationModes.length > 0, background: backgroundEnabled })
+        // Before the approval below, which would be for a command that cannot run.
+        assertDescribedShell(ctx.shell.program, dialect)
         // Description is display metadata; workdir defaults to the caller's session.
         const standingPolicy = resolveSandboxPolicy(exec)
         const approvedMode = args.sandbox_permissions !== undefined && args.justification !== undefined
@@ -555,7 +573,7 @@ export function apply(ctx: Context, config: Config = {}): void {
           }
           // The caller owns cancellation until ctx.jobs commits detached ownership.
           if (exec.signal.aborted) throw toolAborted()
-          const spec = ctx.shell.resolve({ ...request, onExpiry: 'none' })
+          const spec = resolveCommand({ ...request, onExpiry: 'none' })
           return { kind: 'background' as const, jobId: startJob(jobs, args, exec, spec).id, cwd: spec.workdir }
         }
         // A foreground call is a job the tool waits on, so the command is
@@ -564,7 +582,7 @@ export function apply(ctx: Context, config: Config = {}): void {
         // job limit, no controller) runs the command under the deadline kill
         // instead, exactly as a composition without a registry does.
         if (jobs !== undefined && promote) {
-          const spec = ctx.shell.resolve({ ...request, onExpiry: 'none' })
+          const spec = resolveCommand({ ...request, onExpiry: 'none' })
           let attached: StartedJob | undefined
           try {
             attached = startJob(jobs, args, exec, spec)
@@ -573,12 +591,14 @@ export function apply(ctx: Context, config: Config = {}): void {
           }
           if (attached !== undefined) return waitOnJob(jobs, attached, exec, spec)
         }
-        const spec = ctx.shell.resolve({ ...request, signal: exec.signal })
+        const spec = resolveCommand({ ...request, signal: exec.signal })
+        let execution: ShellExecution | undefined
         let result: ShellRunResult
         try {
-          result = await (await ctx.shell.execute(spec)).result()
+          execution = await ctx.shell.execute(spec)
+          result = await execution.result()
         } catch (error) {
-          throw launchFailure(error, exec.signal)
+          throw launchFailure(error, exec.signal, execution?.replacement)
         }
         if (result.aborted) throw toolAborted()
         return canonicalPwshResult(result, spec.workdir)
@@ -629,18 +649,19 @@ export function apply(ctx: Context, config: Config = {}): void {
   // variant replaces it for as long as `ctx.jobs` is present, and the
   // foreground-only one returns when the registry unloads while this plugin
   // stays. Both registrations belong to this plugin's own fiber.
+  const register = (jobs: JobRegistry | undefined): (() => void) => registerForShell(ctx, dialect => pwshTool(jobs, dialect))
   if (!backgroundEnabled) {
-    ctx.tools.register(pwshTool(undefined))
+    register(undefined)
     return
   }
-  let foregroundOnly = ctx.get('jobs') === undefined ? ctx.tools.register(pwshTool(undefined)) : undefined
+  let foregroundOnly = ctx.get('jobs') === undefined ? register(undefined) : undefined
   ctx.inject(['jobs'], (jobCtx) => {
     foregroundOnly?.()
     foregroundOnly = undefined
-    const unregister = ctx.tools.register(pwshTool(jobCtx.jobs))
+    const unregister = register(jobCtx.jobs)
     jobCtx.effect(() => () => {
       unregister()
-      if (ctx.fiber.state === FiberState.ACTIVE) foregroundOnly = ctx.tools.register(pwshTool(undefined))
+      if (ctx.fiber.state === FiberState.ACTIVE) foregroundOnly = register(undefined)
     })
   })
 }

@@ -6486,7 +6486,10 @@ export interface Config {
   cols: number
   /** Initial terminal height; an attached sidebar view resizes it to its panel. */
   rows: number
-  /** Executable names tried among the discovered shells before the execution environment's default shell. */
+  /**
+   * Executable names tried among the discovered shells before the execution environment's default shell. When one exits
+   * during startup, the next one is tried.
+   */
   preferredShells: string[]
   /** Variables added to Agent terminal environments, such as pagers that would otherwise wait for input. */
   environment: Record<string, string>

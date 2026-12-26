@@ -19,7 +19,7 @@ import type {
 } from '@deepseek-ai/dsh-sandbox'
 import type {} from '@deepseek-ai/dsh-sandbox-policy'
 import { PwshLocalExecutor } from '@deepseek-ai/dsh-pwsh-local'
-import type { Config as LocalConfig } from '@deepseek-ai/dsh-pwsh-local'
+import type { Config as LocalConfig, ShellInvocation } from '@deepseek-ai/dsh-pwsh-local'
 import { classifyDenial, classifyRunnerFailure, isRunnerSpawnFailure, matchesSignature } from './helpers.ts'
 
 /**
@@ -86,12 +86,12 @@ export class SandboxPwshExecutor extends PwshLocalExecutor {
     return { ...super.resolve(request), sandboxPolicy: request.sandboxPolicy ?? this.ctx.sandboxPolicy.resolve() }
   }
 
-  override async execute(spec: ShellExecSpec): Promise<ShellExecution> {
+  protected override async executeIn(spec: ShellInvocation): Promise<ShellExecution> {
     const policy = spec.sandboxPolicy as SandboxExecutionPolicy
     const { mode } = policy
     if (mode === 'danger-full-access') {
       return SandboxPwshExecutor.decorateResult(
-        await super.execute(spec),
+        await super.executeIn(spec),
         result => ({ ...result, sandbox: { mode, denied: false } }),
       )
     }
@@ -176,15 +176,15 @@ export class SandboxPwshExecutor extends PwshLocalExecutor {
   }
 
   /**
-   * Wrap one pwsh invocation via the `ctx.sandbox` provider. Provider errors
+   * Wrap one shell invocation via the `ctx.sandbox` provider. Provider errors
    * propagate unchanged; the returned argv is handed directly to the local
    * executor's subprocess path.
-   * @param spec - resolved execution spec whose pwsh argv is confined.
+   * @param spec - resolved execution spec whose shell argv is confined.
    * @param policy - resolved confined execution policy.
    * @param signal - cancellation of confinement preparation.
    * @returns the provider's exact argv and settlement-classification facts.
    */
-  private confine(spec: ShellExecSpec, policy: SandboxPolicy, signal?: AbortSignal): Promise<ConfinedArgv> {
+  private confine(spec: ShellInvocation, policy: SandboxPolicy, signal?: AbortSignal): Promise<ConfinedArgv> {
     return this.ctx.sandbox.confine(this.argv(spec), policy, signal)
   }
 }
