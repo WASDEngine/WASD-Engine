@@ -1,7 +1,8 @@
 /**
  * The windowless Unreal editors that run the editor tools: one per project, started on first use and kept for the next
  * call, since a start takes a while. An editor keeps what it read in memory and saves over what is on disk, so a call
- * that finds the project changed behind its back starts it again. An editor that nobody used for a while ends.
+ * that finds the project changed behind its back starts it again. So does one that finds another engine in the place of the
+ * editor's own, unless the editor holds unsaved changes. An editor that nobody used for a while ends.
  * @module @deepseek-ai/dsh-unreal/src/editor
  */
 import { randomBytes } from 'node:crypto'
@@ -12,7 +13,9 @@ import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { z } from 'zod'
 import { untilAborted, type CommandHost } from './command.ts'
 import { EditorConnection, type EditorHello, type EditorLogEntry, type EditorMessage } from './connection.ts'
+import type { UnrealEngine } from './engine.ts'
 import { EditorRefusal, UNREAL_ERROR, UnrealError, UnsavedChangesError } from './errors.ts'
+import type { ReadyUnreal } from './installation.ts'
 import { failureLines } from './log.ts'
 import { changedFiles, editorFiles, isBelow, readProject, type FilesOnDisk, type UnrealProject } from './project.ts'
 
@@ -28,8 +31,8 @@ export interface EditorLimits {
   readonly maxEditors: number
 }
 
-/** How an editor starts. */
-export interface EditorCommand {
+/** How an editor starts: the engine that runs it, whose compiled plugin no other build of an engine has, and the command. */
+export interface EditorCommand extends ReadyUnreal {
   /**
    * The command.
    * @param port - loopback port that WASD Engine's plugin connects to.
@@ -52,6 +55,11 @@ export interface EditorsOptions extends EditorLimits {
    * @returns how the editor starts.
    */
   readonly prepare: (project: UnrealProject, signal: AbortSignal) => Promise<EditorCommand>
+  /**
+   * The engine that would run an editor now, without a new look at the installation.
+   * @returns the engine and its plugin, or undefined while none is ready.
+   */
+  readonly ready: () => ReadyUnreal | undefined
 }
 
 /** Most lines that the failure of an editor quotes from its log. */
@@ -147,16 +155,34 @@ export class UnrealEditor {
 
   /**
    * @param project - the project it edits.
+   * @param command - the engine that runs it, the command for a port and a token, and its environment.
    * @param commands - runs the process.
    * @param limits - the deadlines.
    * @param extraArgs - additional startup switches required by the first call, empty for an ordinary editor.
    */
   constructor(
-    readonly project: UnrealProject, private readonly commands: CommandHost, private readonly limits: EditorLimits,
-    readonly extraArgs: readonly string[] = [],
+    readonly project: UnrealProject, private readonly command: EditorCommand, private readonly commands: CommandHost,
+    private readonly limits: EditorLimits, readonly extraArgs: readonly string[] = [],
   ) {
     // The caller of `start` hears of a failed start; later calls find it in `failure`.
     this.started.promise.catch(() => {})
+  }
+
+  /**
+   * The engine that runs the editor, also once another one took that one's place.
+   * @returns the engine.
+   */
+  get engine(): UnrealEngine {
+    return this.command.engine
+  }
+
+  /**
+   * Whether an engine is the one that runs the editor.
+   * @param ready - the engine and WASD Engine's plugin, which is compiled for one build of an engine into a folder of its own.
+   * @returns whether it is.
+   */
+  runsWith(ready: ReadyUnreal): boolean {
+    return ready.plugin === this.command.plugin
   }
 
   /**
@@ -177,14 +203,13 @@ export class UnrealEditor {
 
   /**
    * Start the process.
-   * @param command - the command for a port and a token, and its environment.
    * @returns once the editor takes calls.
    * @throws {UnrealError} `UNREAL_EDITOR` when it could not start, ended, opened another project, or did not get ready
    *   in time.
    */
-  async start(command: EditorCommand): Promise<void> {
+  async start(): Promise<void> {
     try {
-      await this.launch(command)
+      await this.launch()
     } catch (error) {
       // No process ends to say so and to have the connection closed.
       this.end(couldNotStart(error))
@@ -201,7 +226,8 @@ export class UnrealEditor {
   }
 
   /** Listen for the plugin and run the process, unless the editor was stopped before there was one to end. */
-  private async launch(command: EditorCommand): Promise<void> {
+  private async launch(): Promise<void> {
+    const { command } = this
     const token = randomBytes(24).toString('hex')
     this.connection = await EditorConnection.listen(token, {
       opened: (hello) => { this.opened = this.checkProject(hello) },
@@ -643,10 +669,14 @@ export class UnrealEditors {
     const project = await readProject(file)
     const running = await this.upToDate(desk, project, signal)
     if (running !== undefined) {
-      if (extraArgs.every(arg => running.extraArgs.includes(arg))) return running
-      // Restarting solely for a new switch must not discard another tool's unsaved work.
+      const switched = extraArgs.every(arg => running.extraArgs.includes(arg))
+      const ready = this.options.ready()
+      if (switched && (ready === undefined || running.runsWith(ready))) return running
+      // Restarting solely for a new switch or another engine must not discard another tool's unsaved work.
       if (await running.unsaved(signal)) {
-        throw new UnsavedChangesError('The Unreal editor has to start again for this, which would lose its unsaved changes. Save the project with unreal_python first.')
+        // The editor still has its engine, with which calls go on until one of them finds the changes saved.
+        if (switched) return running
+        throw new UnsavedChangesError()
       }
       await running.stop()
     }
@@ -663,13 +693,13 @@ export class UnrealEditors {
     desk.code = (await editorFiles(project, signal)).code
     const command = await this.options.prepare(project, signal)
     signal.throwIfAborted()
-    const editor = new UnrealEditor(project, this.options.commands, this.options, extraArgs)
+    const editor = new UnrealEditor(project, command, this.options.commands, this.options, extraArgs)
     desk.editor = editor
     // Cancelling the call that starts the editor leaves no half-started one behind.
     const cancel = (): void => { void editor.stop() }
     signal.addEventListener('abort', cancel, { once: true })
     try {
-      await editor.start(command)
+      await editor.start()
     } catch (error) {
       signal.throwIfAborted()
       throw error

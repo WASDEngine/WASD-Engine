@@ -48,8 +48,11 @@ export class EditorRefusal extends UnrealError {
 
 /** A call for which a project's editor would have to start again, while it holds changes that nobody saved. */
 export class UnsavedChangesError extends UnrealError {
-  /** @param message - why the editor has to start again, and to save the project first. */
-  constructor(message: string) {
+  /**
+   * @param message - why the editor has to start again, and to save the project first; by default for a call that this
+   *   editor cannot take as it runs.
+   */
+  constructor(message: string = 'The Unreal editor has to start again for this, which would lose its unsaved changes. Save the project with unreal_python first.') {
     super(message, UNREAL_ERROR.editor)
   }
 }

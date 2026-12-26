@@ -3,8 +3,10 @@
  * filesystem, working directory, attachment, subprocess, and Typert rows and the shipped `game-engines`, `godot`, and
  * `unreal` rows through the vendored Loader, with stand-ins for Unreal Engine and Apple's developer tools. For a user
  * who chose Unreal, a scripted model that sees images has the Unreal section and tools in its request, makes a project
- * and plays its game, and receives the report and the picture. Without a choice, as in a new profile, the model has
- * neither. A synthetic release exercises the licensed background installation with and without an Epic installation.
+ * and plays its game, and receives the report and the picture, also with an engine from Epic Games while the user has not
+ * accepted the license of WASD Engine's own build. Without a choice, as in a new profile, the model has neither. A synthetic
+ * release exercises the licensed background installation with and without an Epic installation, and again after its download
+ * failed.
  */
 import { copyFile, mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -35,10 +37,11 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { MockAdapter, textResponse, toolCallResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
 import * as Engine from '../src/engine.ts'
 import * as Unreal from '../src/index.ts'
+import { EXPORT_NOTICE } from '../src/installation.ts'
 import * as Build from '../src/own-build.ts'
 import { onRelease } from './composition.ts'
 import { CREATOR_FILES, OPTIONAL, WINDOWS_CREATOR_FILES } from './creator-files.ts'
-import { COMPUTERS, fakeToolsRuntime, installFakeUnreal, onComputer, type FakeUnreal } from './fake-unreal.ts'
+import { COMPUTERS, fakeToolsRuntime, installFakeUnreal, onComputer, windowsFolders, type FakeUnreal } from './fake-unreal.ts'
 import { going, scratch, until, writeFiles } from './scratch.ts'
 import { MANIFEST, network, published, sha256, unpack, VERSION } from './test-release.ts'
 
@@ -66,6 +69,39 @@ interface Booted extends FakeUnreal {
   readonly work: string
 }
 
+/** A release of WASD Engine's own build that the next composition can download, and what Epic's launcher installed. */
+interface TestRelease {
+  /** The files that its server has, by URL. */
+  readonly files: ReadonlyMap<string, string>
+  /** Serves them, and names what was asked of it. */
+  readonly download: ReturnType<typeof network>
+  /** The name of the plugin's source. */
+  readonly source: string
+  /** The managed download's configuration. */
+  readonly config: Pick<Unreal.Config, 'ownBuildManifestUrl' | 'ownBuildManifestSha256'>
+}
+
+/**
+ * Publish a synthetic release for the rest of the test.
+ * @param epic - the engine that Epic's launcher installed, if any.
+ * @returns the release.
+ */
+async function publishTestRelease(epic: Engine.UnrealEngine | undefined): Promise<TestRelease> {
+  const source = await Build.pluginSourceDigits(fileURLToPath(new URL('../plugin/', import.meta.url)))
+  const files = published({ source, windows: true })
+  const download = network(files)
+  const launcher = vi.spyOn(Engine, 'findEngine').mockResolvedValue(epic === undefined ? undefined : { engine: epic })
+  const Installer = Build.OwnBuildInstaller
+  const managed = vi.spyOn(Build, 'OwnBuildInstaller').mockImplementation(function (options: Build.OwnBuildOptions) {
+    return new Installer({ ...options, local: undefined, download, unpack, freeBytes: () => Promise.resolve(1e12) })
+  })
+  onTestFinished(() => {
+    managed.mockRestore()
+    launcher.mockRestore()
+  })
+  return { files, download, source, config: { ownBuildManifestUrl: MANIFEST, ownBuildManifestSha256: sha256(files.get(MANIFEST)!) } }
+}
+
 async function installationFiles(root: string): Promise<Map<string, Buffer>> {
   const files = new Map<string, Buffer>()
   for (const entry of await readdir(root, { recursive: true, withFileTypes: true })) {
@@ -88,10 +124,10 @@ async function boot(choice: object, release?: {
   readonly config: Pick<Unreal.Config, 'ownBuildManifestUrl' | 'ownBuildManifestSha256'>
 }, patch?: (engineRoot: string) => string): Promise<Booted> {
   const system = release?.computer.engine.platform.name === 'Win64' ? COMPUTERS.windows : COMPUTERS.mac
-  onComputer(system)
-  onRelease(system.release)
   const unreal = release?.computer ?? await installFakeUnreal(await scratch())
   const { folder } = unreal
+  onComputer({ ...system, env: windowsFolders(folder) })
+  onRelease(system.release)
   await sharp({ create: { width: 64, height: 36, channels: 3, background: '#ff0000' } }).jpeg().toFile(join(folder, 'picture.jpg'))
   const work = join(folder, 'game')
   await mkdir(work)
@@ -184,8 +220,12 @@ const engines = (request: GenerateOptions | undefined): readonly string[] =>
   ['godot', 'unreal'].filter(engine => request?.tools?.some(({ name }) => name === `${engine}_run`))
 
 describe('Unreal in a Loader-booted composition', () => {
-  it('makes and plays a game for a user who chose it', async () => {
-    const booted = await boot({ engines: 'unreal' })
+  it.each([
+    'an explicit engine folder', 'the engine from Epic Games while the own build waits for the user\'s consent',
+  ])('makes and plays a game for a user who chose it, with %s', async (which) => {
+    const computer = which === 'an explicit engine folder' ? undefined : await installFakeUnreal(await scratch())
+    const release = computer === undefined ? undefined : await publishTestRelease(computer.engine)
+    const booted = await boot({ engines: 'unreal' }, computer === undefined || release === undefined ? undefined : { computer, config: release.config })
     const requests = await turn(booted, [
       toolCallResponse('unreal-1', 'unreal_project', { name: 'Race', template: 'third_person' }),
       toolCallResponse('unreal-2', 'unreal_play', { steps: [{ label: 'drive', events: [{ key: 'W', hold: 1 }], shot: true }] }),
@@ -202,6 +242,7 @@ describe('Unreal in a Loader-booted composition', () => {
     // The plugin is compiled into the row's own data folder, and the game ends with the composition.
     const { args = [] } = (await booted.records()).findLast(({ program }) => program === 'UnrealEditor-Cmd')!
     expect(args.find(arg => arg.startsWith('-PLUGIN='))).toContain(join(booted.folder, 'home', 'unreal', 'plugin'))
+    if (release !== undefined) expect(release.download.asked).toEqual([MANIFEST])
   })
 
   it.each(['README.md', 'README.zh.md'])('uses the external engine that the profile patch in %s selects, and loads', async (readme) => {
@@ -212,8 +253,9 @@ describe('Unreal in a Loader-booted composition', () => {
     expect(ctx.tools.get('unreal_run')).toBeDefined()
     const view = await ctx.gameEngines.installEngine('unreal', going)
     expect(view).toMatchObject({ state: 'ready', version: '5.9.0' })
-    // Only the managed build has a license that the user accepts in the app.
+    // Only the managed build has a license that the user accepts in the app, which offers none beside an explicit engine.
     expect(view.terms).toBeUndefined()
+    expect(view.ownBuild).toBeUndefined()
   })
 
   it.each((['mac', 'windows'] as const).flatMap(system => [
@@ -226,35 +268,36 @@ describe('Unreal in a Loader-booted composition', () => {
       await writeFiles(engine.root, Object.fromEntries(files))
     }
     const before = await installationFiles(engine.root)
-    const source = await Build.pluginSourceDigits(fileURLToPath(new URL('../plugin/', import.meta.url)))
-    const files = published({ source, windows: true })
-    const download = network(files)
-    const launcher = vi.spyOn(Engine, 'findEngine').mockResolvedValue(existing === 'no Epic installation' ? undefined : { engine })
-    const Installer = Build.OwnBuildInstaller
-    const managed = vi.spyOn(Build, 'OwnBuildInstaller').mockImplementation(function (options: Build.OwnBuildOptions) {
-      return new Installer({ ...options, local: undefined, download, unpack, freeBytes: () => Promise.resolve(1e12) })
-    })
-    onTestFinished(() => {
-      managed.mockRestore()
-      launcher.mockRestore()
-    })
-    const { ctx, work } = await boot({ engines: 'unreal' }, {
-      computer, config: { ownBuildManifestUrl: MANIFEST, ownBuildManifestSha256: sha256(files.get(MANIFEST)!) },
-    })
+    const { files, download, source, config } = await publishTestRelease(existing === 'no Epic installation' ? undefined : engine)
+    const { ctx, work } = await boot({ engines: 'unreal' }, { computer, config })
     // Choosing Unreal starts the background size check without fetching any archives.
     await until(() => download.asked.includes(MANIFEST))
     const waiting = await ctx.gameEngines.installEngine('unreal', going)
-    expect(waiting, waiting.message).toMatchObject({
-      state: 'missing', needs: 'agreement', terms: Build.EPIC_TERMS, metaHumanCoreData: 'included',
-    })
+    if (existing === 'no Epic installation') {
+      expect(waiting, waiting.message).toMatchObject({
+        state: 'missing', needs: 'agreement', terms: Build.EPIC_TERMS, metaHumanCoreData: 'included',
+      })
+      expect(await computer.programs()).toEqual([])
+    } else {
+      // WASD Engine compiled its plugin for Epic's engine, which runs games, and offers its own build beside it.
+      const metaHumanCoreData = existing === 'Epic with Core Data' ? 'included' : 'missing'
+      expect(waiting, waiting.message).toMatchObject({
+        state: 'ready', version: '5.9.0', metaHumanCoreData, ownBuild: { state: 'missing', terms: Build.EPIC_TERMS },
+      })
+      expect(waiting.terms).toBeUndefined()
+      expect(await computer.programs()).toContain('AutomationTool.dll')
+    }
     expect(download.asked).toEqual([MANIFEST])
-    const ready = await ctx.gameEngines.acceptTerms('unreal', Build.EPIC_TERMS.version, going)
-    expect(ready, ready.message).toMatchObject({ state: 'ready', version: '5.9.0', terms: Build.EPIC_TERMS, metaHumanCoreData: 'included' })
+    const compiled = (await computer.programs()).length
+    const ready = await ctx.gameEngines.acceptTerms('unreal', Build.EPIC_TERMS.version, EXPORT_NOTICE, going)
+    expect(ready, ready.message).toEqual({
+      id: 'unreal', state: 'ready', version: '5.9.0', terms: Build.EPIC_TERMS, metaHumanCoreData: 'included',
+    })
     expect(await ctx.gameEngines.installEngine('unreal', going)).toEqual(ready)
     const suffix = system === 'windows' ? '.tar.gz' : '.tar.xz'
     expect(download.asked.toSorted()).toEqual([...files.keys()].filter(url => url === MANIFEST || url.endsWith(suffix)).sort())
-    expect(launcher).not.toHaveBeenCalled()
-    expect(await computer.programs()).toEqual([])
+    // The own build needs no compiler.
+    expect((await computer.programs()).slice(compiled)).not.toContain('AutomationTool.dll')
     if (system === 'windows' && existing === 'no Epic installation') {
       // Replace the inert fixture executable with a stub speaking the editor protocol from the managed directory.
       const managedRoot = join(computer.folder, 'home', 'unreal', 'engine', VERSION)
@@ -275,6 +318,34 @@ describe('Unreal in a Loader-booted composition', () => {
       ]))
     }
     expect(await installationFiles(engine.root)).toEqual(before)
+  })
+
+  it('says that the own build, which makes games for Windows on a Mac, is on its way, and downloads it again once the user asks', async () => {
+    const computer = await installFakeUnreal(await scratch())
+    const { download, config } = await publishTestRelease(computer.engine)
+    const { ctx, work } = await boot({ engines: 'unreal' }, { computer, config })
+    await writeFiles(work, { 'Race.uproject': '{}' })
+    // The engine from Epic Games is ready once the plugin for it compiled.
+    expect(await ctx.gameEngines.installEngine('unreal', going)).toMatchObject({ state: 'ready', ownBuild: { state: 'missing' } })
+    const forWindows = async (): Promise<string> => await ctx.godot.exportUnavailable(work, 'windows', going) ?? 'can'
+    expect(await forWindows()).toContain('The user installs it in Settings › General')
+    const server = { ...download }
+    const seen = Promise.withResolvers<undefined>()
+    const served = vi.spyOn(download, 'fetch').mockImplementation(async (url, init) => {
+      if (url === MANIFEST) return await server.fetch(url, init)
+      await seen.promise
+      throw new Error('The network is gone.')
+    })
+    const accepted = ctx.gameEngines.acceptTerms('unreal', Build.EPIC_TERMS.version, EXPORT_NOTICE, going)
+    await until(async () => (await forWindows()).includes('It is still being installed'))
+    seen.resolve(undefined)
+    const failed = { state: 'ready', ownBuild: { state: 'failed', message: expect.stringContaining('The network is gone.') as string } }
+    expect(await accepted).toMatchObject(failed)
+    served.mockRestore()
+    expect(await ctx.gameEngines.installEngine('unreal', going)).toMatchObject(failed)
+    expect(await ctx.gameEngines.installOwnBuild('unreal', going)).toEqual({
+      id: 'unreal', state: 'ready', version: '5.9.0', terms: Build.EPIC_TERMS, metaHumanCoreData: 'included',
+    })
   })
 
   it('offers no Unreal before the user chose', async () => {

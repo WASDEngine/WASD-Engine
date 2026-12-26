@@ -9,7 +9,9 @@ import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { nodeDownloadHost } from '@deepseek-ai/dsh-game-mcp/kit'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import * as Engine from '../src/engine.ts'
 import { Config } from '../src/index.ts'
+import { EXPORT_NOTICE } from '../src/installation.ts'
 import { EPIC_TERMS, OwnBuildInstaller, pluginSourceDigits, systemFreeBytes, systemTar } from '../src/own-build.ts'
 import { unrealPlatform } from '../src/platform.ts'
 import { callTool, compose, text, type Composition } from './composition.ts'
@@ -55,6 +57,8 @@ describe.skipIf(releaseRoot === '')('WASD Engine\'s own build of Unreal Engine',
       await mkdir(zen, { recursive: true })
       vi.stubEnv(process.platform === 'win32' ? 'UE-ZenSubprocessDataPath' : 'UE_ZenSubprocessDataPath', zen)
     }
+    // An engine from Epic Games on this computer would run games until the tester accepts the license.
+    vi.spyOn(Engine, 'findEngine').mockResolvedValue(undefined)
     composition = await compose({
       root,
       config: { engineRoot: '', dataRoot: join(root, 'unreal'), ownBuildManifestUrl: release.manifestUrl, ownBuildManifestSha256: release.sha256 },
@@ -65,6 +69,7 @@ describe.skipIf(releaseRoot === '')('WASD Engine\'s own build of Unreal Engine',
     try {
       await composition?.cleanup()
     } finally {
+      vi.restoreAllMocks()
       vi.unstubAllEnvs()
       await release?.close()
       if (root) await rm(root, { recursive: true, force: true, maxRetries: 3 })
@@ -137,7 +142,7 @@ describe.skipIf(releaseRoot === '')('WASD Engine\'s own build of Unreal Engine',
         }
       })()
       try {
-        const ready = await gameEngines.acceptTerms('unreal', EPIC_TERMS.version, watch.signal)
+        const ready = await gameEngines.acceptTerms('unreal', EPIC_TERMS.version, EXPORT_NOTICE, watch.signal)
         expect(ready, ready.message).toMatchObject({ id: 'unreal', state: 'ready', version: '5.9.0', terms: EPIC_TERMS, metaHumanCoreData: 'included' })
       } finally {
         watch.abort()

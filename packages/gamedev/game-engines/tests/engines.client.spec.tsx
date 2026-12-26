@@ -15,7 +15,7 @@ import { EnginesRow, type EnginesRowProps } from '../src/client/EnginesRow.tsx'
 import { EnginesStep, type EnginesStepProps } from '../src/client/EnginesStep.tsx'
 import { de, en, es, fr, ja, pt, ru, zh } from '../src/client/locales.ts'
 import type { EnginesSnapshot } from '../src/client/model.ts'
-import type { GameEngineId, GameEngineInstallProgress, GameEngineView } from '../src/types.ts'
+import type { GameEngineId, GameEngineInstallProgress, GameEngineOwnBuild, GameEngineView } from '../src/types.ts'
 
 afterEach(() => { cleanup() })
 
@@ -24,6 +24,8 @@ const GODOT: GameEngineView = { id: 'godot', state: 'missing' }
 const TERMS = { version: '2026-12-10', url: 'https://www.unrealengine.com/en-US/eula/unreal' }
 const AGREEMENT: GameEngineView = { id: 'unreal', state: 'missing', needs: 'agreement', terms: TERMS }
 const UNREAL: GameEngineView = { id: 'unreal', state: 'missing', version: '5.9', needs: 'engine' }
+/** An engine from Epic Games that is ready, beside which the Host offers WASD Engine's own build. */
+const EPIC = (ownBuild: GameEngineOwnBuild): GameEngineView => ({ id: 'unreal', state: 'ready', version: '5.9.0', metaHumanCoreData: 'missing', ownBuild })
 
 /** A snapshot of the Host's choice over two engines. */
 function chosen(
@@ -145,6 +147,62 @@ describe('an engine\'s status', () => {
     expect(screen.getByRole('link', { name: 'Read Epic\'s license' }).getAttribute('href')).toBe(TERMS.url)
     expect(screen.queryByRole('button')).toBeNull()
   })
+
+  describe('beside an engine from Epic Games', () => {
+    function show(ownBuild: GameEngineOwnBuild, props: { readonly chosen?: boolean; readonly refusal?: string } = {}) {
+      const operations = { install: vi.fn(), accept: vi.fn() }
+      const { chosen = true, refusal } = props
+      const view = render(<EngineStatus engine={EPIC(ownBuild)} chosen={chosen} refusal={refusal} t={t} {...operations} />)
+      return { ...view, ...operations, offer: () => screen.queryByRole('group', { name: 'WASD Engine\'s own build' }) }
+    }
+
+    it('offers WASD Engine\'s own build with what it changes, its size, and its license, to the user who chose the engine', () => {
+      const { offer, accept, install } = show({ state: 'missing', terms: TERMS, downloadBytes: 4_100_000_000 })
+      expect(screen.getAllByRole('status').map(status => status.textContent)).toEqual(['Version 5.9.0 installed', en['status.needsAgreementSize'].replace('{size}', '5')])
+      const own = within(offer()!)
+      expect(own.getByText('Includes MetaHuman Creator. Once installed, it runs all your games instead of the engine from Epic Games. '
+        + 'It cannot open C++ projects: for those, you have to set WASD Engine back to Epic\'s engine.')).toBeTruthy()
+      // The offer says that the build includes MetaHuman Creator, so the engine's line does not add that the engine lacks it.
+      expect(screen.queryByText(en['status.coreDataMissing'])).toBeNull()
+      expect(screen.getAllByRole('link').map(link => [link.textContent, link.getAttribute('href')])).toEqual([['Read Epic\'s license', TERMS.url]])
+      expect(accept).not.toHaveBeenCalled()
+      fireEvent.click(own.getByRole('button', { name: 'Accept and install' }))
+      expect(accept).toHaveBeenCalledExactlyOnceWith('unreal', '2026-12-10')
+      expect(install).not.toHaveBeenCalled()
+      cleanup()
+      show({ state: 'missing', terms: TERMS }, { chosen: false })
+      expect(screen.queryByRole('group')).toBeNull()
+      expect(screen.queryByRole('link')).toBeNull()
+      expect(screen.getByRole('status').textContent).toBe('Version 5.9.0 installed')
+      expect(screen.getByText(en['status.coreDataMissing'])).toBeTruthy()
+      cleanup()
+      const engine: GameEngineView = { ...EPIC({ state: 'missing', terms: TERMS }), metaHumanCoreData: 'included' }
+      render(<EngineStatus engine={engine} chosen refusal={undefined} install={vi.fn()} accept={vi.fn()} t={t} />)
+      expect(screen.getByText(en['status.coreDataInstalled'])).toBeTruthy()
+    })
+
+    it.each([true, false])('shows how the own build\'s download goes while the engine stays ready, chosen: %s', (isChosen) => {
+      const { container, offer } = show({ state: 'installing', terms: TERMS, progress: { phase: 'downloading', receivedBytes: 50, totalBytes: 200 } }, { chosen: isChosen })
+      expect(screen.getAllByRole('status').map(status => status.textContent)).toEqual(['Version 5.9.0 installed', 'Downloading… 25%'])
+      expect(container.querySelector<HTMLElement>('[aria-hidden="true"] > span')?.style.width).toBe('25%')
+      expect(within(offer()!).queryByText(en['ownBuild.description'])).toBeNull()
+      expect(screen.getByText(en['status.coreDataMissing'])).toBeTruthy()
+      expect(screen.queryByRole('button')).toBeNull()
+    })
+
+    it('says why the own build could not be installed or its license accepted, with the engine still ready', () => {
+      const failed = show({ state: 'failed', terms: TERMS, message: 'No space left.' })
+      expect(within(failed.offer()!).getByRole('alert').textContent).toBe('Could not be installed: No space left.')
+      expect(screen.getByRole('status').textContent).toBe('Version 5.9.0 installed')
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+      expect(failed.install).toHaveBeenCalledExactlyOnceWith('unreal', true)
+      cleanup()
+      const refused = show({ state: 'missing', terms: TERMS }, { refusal: 'Reload the page.' })
+      expect(within(refused.offer()!).getByRole('alert').textContent).toBe('Could not be installed: Reload the page.')
+      expect(screen.getAllByRole('alert')).toHaveLength(1)
+      expect(screen.getByRole('button', { name: 'Accept and install' })).toBeTruthy()
+    })
+  })
 })
 
 describe('the introduction\'s step', () => {
@@ -261,6 +319,16 @@ describe('the introduction\'s step', () => {
     expect(install).not.toHaveBeenCalled()
   })
 
+  it('offers WASD Engine\'s own build on the card of an engine from Epic Games, and goes on without it', () => {
+    const { card, accept, next } = step(chosen(['unreal'], {}, [GODOT, EPIC({ state: 'missing', terms: TERMS, downloadBytes: 9_150_000_000 })]))
+    expect(within(card('unreal')).getAllByRole('status')[1]?.textContent).toContain('about 10 GB')
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
+    expect(next).toHaveBeenCalledOnce()
+    expect(accept).not.toHaveBeenCalled()
+    fireEvent.click(within(card('unreal')).getByRole('button', { name: 'Accept and install' }))
+    expect(accept).toHaveBeenCalledExactlyOnceWith('unreal', TERMS.version)
+  })
+
   it('leaves Epic sign-in to Settings and lets the player continue with Unreal alone', () => {
     const ready: GameEngineView = { id: 'unreal', state: 'ready', metaHumanCoreData: 'included', metaHumanCloud: 'off' }
     step(chosen(['godot'], {}, [GODOT, ready]))
@@ -356,6 +424,18 @@ describe('the row in Settings › General', () => {
     expect(accept).toHaveBeenCalledExactlyOnceWith('unreal', TERMS.version)
     expect(toggle).not.toHaveBeenCalled()
     expect(install).not.toHaveBeenCalled()
+  })
+
+  it('offers WASD Engine\'s own build under an engine from Epic Games that the user builds games with', () => {
+    const engines = [GODOT, EPIC({ state: 'missing', terms: TERMS })]
+    const { accept, install, toggle } = row(chosen(['unreal'], {}, engines))
+    fireEvent.click(within(screen.getByRole('group', { name: en['ownBuild.title'] })).getByRole('button', { name: 'Accept and install' }))
+    expect(accept).toHaveBeenCalledExactlyOnceWith('unreal', TERMS.version)
+    expect(toggle).not.toHaveBeenCalled()
+    expect(install).not.toHaveBeenCalled()
+    cleanup()
+    row(chosen(['godot'], {}, engines))
+    expect(screen.queryByRole('group', { name: en['ownBuild.title'] })).toBeNull()
   })
 
   it('keeps high-fidelity MetaHumans optional, cancellable and independent of the engine switches', async () => {
@@ -486,6 +566,18 @@ describe('the engine of a project that the user creates', () => {
     expect(accept).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: 'Accept and install' }))
     expect(accept).toHaveBeenCalledExactlyOnceWith('unreal', '2026-12-10')
+  })
+
+  it('offers no other build of a picked engine that runs, and offers it once the engine does not', () => {
+    const ownBuild: GameEngineOwnBuild = { state: 'missing', terms: TERMS }
+    create(chosen(['unreal'], {}, [GODOT, EPIC(ownBuild)]))
+    expect(engineCards()[1]).toEqual(['Unreal Engine', 'Version 5.9.0 installed', true, false])
+    expect(screen.queryByRole('button')).toBeNull()
+    cleanup()
+    const { accept } = create(chosen(['unreal'], {}, [GODOT, { id: 'unreal', state: 'failed', message: 'It did not compile.', ownBuild }]))
+    expect(screen.getByRole('alert').textContent).toBe('Could not be installed: It did not compile.')
+    fireEvent.click(screen.getByRole('button', { name: 'Accept and install' }))
+    expect(accept).toHaveBeenCalledExactlyOnceWith('unreal', TERMS.version)
   })
 
   it('says why the picked engine could not be installed, and tries it again', () => {

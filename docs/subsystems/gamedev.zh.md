@@ -2,7 +2,7 @@
 
 [English](gamedev.md) | 中文
 
-fork 自有的 [`packages/gamedev/`](../../packages/gamedev/README.zh.md) 包组让 agent（智能体）用 Blender 制作游戏素材，并用[用户选择的游戏引擎](#game-engines)运行、测试和游玩 Session 的游戏。应用会下载 Godot。选择 Unreal 时，搭载 Apple 芯片的 Mac 和 Windows x64 电脑会优先使用托管构建版本（若可用）。用户接受 Epic 的许可条款后，应用会一并下载引擎、MetaHuman Creator 和核心数据。有关外部安装的说明，请参阅 [Unreal 引擎选择](../../packages/gamedev/unreal/README.zh.md#what-the-user-installs)。Blender 在 MCP 服务器之后无窗口运行；该服务器把工具提供给每个 Session，并为每个调用这些工具的 Session 运行一个长期运行的 Blender 工作进程。Godot 通过 LibGodot（从不通过已安装的 Godot 编辑器）把每个 Session 的游戏作为独立进程运行，为 agent 提供原生 `godot_*` 工具，并把游戏画面推送到右侧 Sidebar 的 Game 标签页，用户在其中观看和游玩；Unreal Engine 的游戏在同一个标签页中运行，并有原生 `unreal_*` 工具；旁边的「素材」标签页显示项目的图片与模型及其动画和详细信息，原生 `asset_*` 工具让 agent 查找这些素材，并看到该标签页为它们绘制的画面；「音频」标签页播放项目的音效、对白和音乐，原生 `audio_*` 工具让 agent 列出并测量这些声音。原生 `polyhaven_*` 工具在 Poly Haven 资源库中查找 CC0 的 HDRI、纹理和 3D 模型，并把它们下载到游戏项目中；原生 `ambientcg_*` 工具对 ambientCG 的 CC0 PBR 材质、贴花、图集和 HDRI 做同样的事。原生 `elevenlabs_*` 工具为角色查找或克隆声音，并把语音、一次调用制作的全部游戏音效和音乐保存到游戏项目中；音频由 WASDEngine API 制作，费用计入已登录账号的套餐：语音由 ElevenLabs 制作；音效和音乐由 WASD Engine 自己的服务器上的模型制作，其中大部分音乐由 [ACE Music](https://acemusic.ai) v1 Flash 作曲；这些服务器无法制作的由 ElevenLabs 制作。原生 `image_generate` 工具用 Google 的 Nano Banana 3 制作游戏美术、界面元素、概念图和贴图，一次调用即可制作一整套，并可按要求使用透明背景、输出精确尺寸，再保存到游戏项目中，并给出一张带编号的整套总览图；图像由 WASDEngine API 制作，费用同样计入该套餐。原生 `reference_*` 工具在网上为 agent 即将制作的美术查找参考图像、动画和视频封面，并把选中的保存到游戏项目中，一个系统提示词段落让 agent 在制作美术之前收集它们。原生 `devlog_add` 工具维护游戏的开发日志：为每项重要改动在项目的 `devlog/DEVLOG.md` 中记一条带日期的条目，并附上画面上可见改动的视频，一个系统提示词段落要求 agent 在每项这样的改动之后添加一条；“制作开发日志”按钮把选中的条目和片段做成开发日志视频，由新会话用 Blender 的 `edit_video` 完成解说、配乐和剪辑。`game_addons` 工具把精选的第三方 Godot 与 Blender 扩展安装到游戏项目中，只有该项目的 Session 才能以技能形式看到它们的使用指南。项目历史在 agent 回合前后保存每个游戏项目的版本，可在「历史」标签页中恢复版本和撤销回合；用户开启备份后，它通过已登录账号同步游戏，使游戏可以在另一台电脑上继续。一个专门的 MCP 服务器把同样的工具提供给这台电脑上的其他 agent（例如 Claude Code 或 Codex），它们的游戏在同一个 Game 标签页中播放。`feedback_send` 工具让 Session 的 agent 和连接的 agent 向 WASD Engine 团队发送关于 WASD Engine 的反馈，用量报告统计 agent 调用每个游戏工具的频率，把用户添加的 MCP 服务器的工具作为一个总数统计，并列出 agent 可以使用的游戏引擎，用户可以在「设置 › 通用」中关闭它；两者都以已登录账号的身份发送到 WASDEngine 网站。本页说明这些包如何相互连接，以及它们的进程之间交换的格式；配置、工具目录、模型可见文本与限制由各包的 README 说明。
+fork 自有的 [`packages/gamedev/`](../../packages/gamedev/README.zh.md) 包组让 agent（智能体）用 Blender 制作游戏素材，并用[用户选择的游戏引擎](#game-engines)运行、测试和游玩 Session 的游戏。应用会下载 Godot。在搭载 Apple 芯片的 Mac 和 Windows x64 电脑上，用户接受 Epic 的许可条款后，应用还会下载 WASD Engine 的 Unreal Engine 自有构建版本，其中包含 MetaHuman Creator 和核心数据。在该版本安装完成之前，Unreal 游戏用用户从 Epic Games 安装的引擎运行（参见[运行哪个 Unreal Engine](../../packages/gamedev/unreal/README.zh.md#what-the-user-installs)）。Blender 在 MCP 服务器之后无窗口运行；该服务器把工具提供给每个 Session，并为每个调用这些工具的 Session 运行一个长期运行的 Blender 工作进程。Godot 通过 LibGodot（从不通过已安装的 Godot 编辑器）把每个 Session 的游戏作为独立进程运行，为 agent 提供原生 `godot_*` 工具，并把游戏画面推送到右侧 Sidebar 的 Game 标签页，用户在其中观看和游玩；Unreal Engine 的游戏在同一个标签页中运行，并有原生 `unreal_*` 工具；旁边的「素材」标签页显示项目的图片与模型及其动画和详细信息，原生 `asset_*` 工具让 agent 查找这些素材，并看到该标签页为它们绘制的画面；「音频」标签页播放项目的音效、对白和音乐，原生 `audio_*` 工具让 agent 列出并测量这些声音。原生 `polyhaven_*` 工具在 Poly Haven 资源库中查找 CC0 的 HDRI、纹理和 3D 模型，并把它们下载到游戏项目中；原生 `ambientcg_*` 工具对 ambientCG 的 CC0 PBR 材质、贴花、图集和 HDRI 做同样的事。原生 `elevenlabs_*` 工具为角色查找或克隆声音，并把语音、一次调用制作的全部游戏音效和音乐保存到游戏项目中；音频由 WASDEngine API 制作，费用计入已登录账号的套餐：语音由 ElevenLabs 制作；音效和音乐由 WASD Engine 自己的服务器上的模型制作，其中大部分音乐由 [ACE Music](https://acemusic.ai) v1 Flash 作曲；这些服务器无法制作的由 ElevenLabs 制作。原生 `image_generate` 工具用 Google 的 Nano Banana 3 制作游戏美术、界面元素、概念图和贴图，一次调用即可制作一整套，并可按要求使用透明背景、输出精确尺寸，再保存到游戏项目中，并给出一张带编号的整套总览图；图像由 WASDEngine API 制作，费用同样计入该套餐。原生 `reference_*` 工具在网上为 agent 即将制作的美术查找参考图像、动画和视频封面，并把选中的保存到游戏项目中，一个系统提示词段落让 agent 在制作美术之前收集它们。原生 `devlog_add` 工具维护游戏的开发日志：为每项重要改动在项目的 `devlog/DEVLOG.md` 中记一条带日期的条目，并附上画面上可见改动的视频，一个系统提示词段落要求 agent 在每项这样的改动之后添加一条；“制作开发日志”按钮把选中的条目和片段做成开发日志视频，由新会话用 Blender 的 `edit_video` 完成解说、配乐和剪辑。`game_addons` 工具把精选的第三方 Godot 与 Blender 扩展安装到游戏项目中，只有该项目的 Session 才能以技能形式看到它们的使用指南。项目历史在 agent 回合前后保存每个游戏项目的版本，可在「历史」标签页中恢复版本和撤销回合；用户开启备份后，它通过已登录账号同步游戏，使游戏可以在另一台电脑上继续。一个专门的 MCP 服务器把同样的工具提供给这台电脑上的其他 agent（例如 Claude Code 或 Codex），它们的游戏在同一个 Game 标签页中播放。`feedback_send` 工具让 Session 的 agent 和连接的 agent 向 WASD Engine 团队发送关于 WASD Engine 的反馈，用量报告统计 agent 调用每个游戏工具的频率，把用户添加的 MCP 服务器的工具作为一个总数统计，并列出 agent 可以使用的游戏引擎，用户可以在「设置 › 通用」中关闭它；两者都以已登录账号的身份发送到 WASDEngine 网站。本页说明这些包如何相互连接，以及它们的进程之间交换的格式；配置、工具目录、模型可见文本与限制由各包的 README 说明。
 
 ## 组成
 
@@ -68,7 +68,7 @@ fd 3   failure  {"id": <integer>, "ok": false, "error": {"type": "<exception cla
 <a id="game-engines"></a>
 ## 游戏引擎
 
-应用不附带任何游戏引擎。`ctx.gameEngines` 是 [`@deepseek-ai/dsh-game-engines`](../../packages/gamedev/game-engines/README.zh.md) 默认导出的服务，它保存用户用 Godot、Unreal Engine 还是两者制作游戏，用户在桌面引导或「设置 › 通用」中做出选择。用户还为每款新游戏选一个引擎：缺失时会安装它，它也会加入上述选择；项目保存选中的引擎，使 agent 和 Game 标签页在游戏有文件之前就知道它的引擎（[新游戏的引擎](../../packages/gamedev/game-engines/README.zh.md#the-engine-of-a-new-game)）。每个引擎的插件通过 `ctx.gameEngines.provide` 注册自己的引擎如何安装；该服务让缺失的所选引擎得到安装，并向用户显示每个引擎的进展。视图中指明了许可条款的引擎（例如 WASD Engine 自己的 Unreal Engine 构建版本），只有在用户通过仅限所有者的 `gameEngines/acceptTerms` Remote 接受它之后才会安装，provider 的 `accept` 记录这次接受。`ctx.gameEngines.offers` 对某个引擎返回 true 时，其插件向 agent 提供它的工具；插件在启动时以及每次 `game-engines/changed` 事件时查询：所选引擎返回 true，Godot 在用户做出选择之前也返回 true。在没有该服务的 Host 中，agent 获得 Godot 工具。`ctx.gameEngines.usable` 告诉[用量报告](#agent-feedback) agent 可以使用哪些引擎，`madeWith` 告诉[备份](#project-history)其项目使用哪个引擎。
+应用不附带任何游戏引擎。`ctx.gameEngines` 是 [`@deepseek-ai/dsh-game-engines`](../../packages/gamedev/game-engines/README.zh.md) 默认导出的服务，它保存用户用 Godot、Unreal Engine 还是两者制作游戏，用户在桌面引导或「设置 › 通用」中做出选择。用户还为每款新游戏选一个引擎：缺失时会安装它，它也会加入上述选择；项目保存选中的引擎，使 agent 和 Game 标签页在游戏有文件之前就知道它的引擎（[新游戏的引擎](../../packages/gamedev/game-engines/README.zh.md#the-engine-of-a-new-game)）。每个引擎的插件通过 `ctx.gameEngines.provide` 注册自己的引擎如何安装；该服务让缺失的所选引擎得到安装，并向用户显示每个引擎的进展。视图中指明了许可条款的引擎（例如 WASD Engine 自己的 Unreal Engine 构建版本），只有在用户通过仅限所有者的 `gameEngines/acceptTerms` Remote 接受它之后才会安装，provider 的 `accept` 记录这次接受。用户自己从 Epic Games 安装的引擎可以运行时，它的视图在 `ownBuild` 中一并提供 WASD Engine 的构建版本。`ctx.gameEngines.offers` 对某个引擎返回 true 时，其插件向 agent 提供它的工具；插件在启动时以及每次 `game-engines/changed` 事件时查询：所选引擎返回 true，Godot 在用户做出选择之前也返回 true。在没有该服务的 Host 中，agent 获得 Godot 工具。`ctx.gameEngines.usable` 告诉[用量报告](#agent-feedback) agent 可以使用哪些引擎，`madeWith` 告诉[备份](#project-history)其项目使用哪个引擎。
 
 每个引擎的游戏都是 `ctx.godot` 的运行。其他引擎的插件通过 `ctx.godot.registerEngine` 注册，此后[运行生命周期](#run-lifecycle)、[harness 协议](#harness-protocol)、[进程上限](#process-limits)、[帧流](#frame-stream)和 [Game 标签页](#game-tab)都适用于它的游戏。只有启动和帧流的设置不同：插件的 `open` 给出项目、地图与画面大小，并在需要自己的设置时给出帧流的每秒帧数与宽度，其 `prepare` 代替 Godot 的导入步骤让游戏做好准备，其 `argv` 是命令行，把端口与令牌交给游戏中的 harness。[Godot README](../../packages/gamedev/godot/README.zh.md#other-engines) 说明这些成员，以及 Session 的文件夹如何决定其引擎。
 
@@ -802,15 +802,26 @@ async madeWith(folder: string, signal: AbortSignal): Promise<GameEngineId | unde
 @Remote async installEngine(id: GameEngineId, signal: AbortSignal): Promise<GameEngineView>
 
 /**
+ * Install WASD Engine's own build of an engine, which the window shows beside the one from its maker, as the user asks, such
+ * as again after its download failed.
+ * @param id - the engine.
+ * @param signal - ends this wait; the installation continues.
+ * @returns the engine once the installation settled.
+ * @throws {RemoteError} `gateway/bad-request` for an engine of which WASD Engine makes no build.
+ */
+@Remote async installOwnBuild(id: GameEngineId, signal: AbortSignal): Promise<GameEngineView>
+
+/**
  * Record that the user accepted the license of an engine that WASD Engine installs itself, and install the engine.
  * @param id - the engine.
  * @param version - the version of the license that the user read, from the engine's view.
+ * @param notice - the notice that the window showed with the license; a window of an earlier version names none.
  * @param signal - ends this wait; the installation continues.
  * @returns the engine once the installation settled.
  * @throws {RemoteError} `gateway/bad-request` for an engine that no plugin provides, one without a license to
- *   accept, and another version than the engine's current license.
+ *   accept, and another version or notice than the engine's current ones.
  */
-@Remote async acceptTerms(id: GameEngineId, version: string, signal: AbortSignal): Promise<GameEngineView>
+@Remote async acceptTerms(id: GameEngineId, version: string, notice: string | undefined, signal: AbortSignal): Promise<GameEngineView>
 ```
 
 Source: [`packages/gamedev/game-engines/src/index.ts`](../../packages/gamedev/game-engines/src/index.ts)

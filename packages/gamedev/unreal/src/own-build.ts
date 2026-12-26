@@ -185,7 +185,7 @@ export type OwnBuildFound =
   | { readonly state: 'downloadable'; readonly bytes?: number; readonly pluginOnly?: true }
   /** A source checkout's build lacks the plugin compiled from this source. */
   | { readonly state: 'failed'; readonly message: string }
-  /** No build is published. */
+  /** No build is published, or none for this computer, which only the manifest tells once it was read. */
   | { readonly state: 'unavailable' }
 
 /** What a look at the add-on for packaging games for another system found. */
@@ -370,8 +370,8 @@ async function checkBinaries(folder: string, names: readonly string[]): Promise<
 export class OwnBuildInstaller {
   /** The manifest once read; a failed read leaves it for the next one. */
   private manifest: Promise<z.infer<typeof Manifest>> | undefined
-  /** The artifact of this computer, once the manifest was read. */
-  private artifact: Artifact | undefined
+  /** The artifact of this computer once the manifest was read, and null when the manifest lists none. */
+  private artifact: Artifact | null | undefined
 
   /** @param options - where the build comes from, and what it must be. */
   constructor(private readonly options: OwnBuildOptions) {}
@@ -400,8 +400,8 @@ export class OwnBuildInstaller {
       const engine = await this.read(folder)
       if (await exists(plugin(folder), 'file')) return { state: 'installed', engine, plugin: plugin(folder) }
     }
-    if (manifestUrl === '') return { state: 'unavailable' }
     const { artifact } = this
+    if (manifestUrl === '' || artifact === null) return { state: 'unavailable' }
     const only = hasBuild ? { pluginOnly: true } as const : {}
     if (artifact === undefined) return { state: 'downloadable', ...only }
     const parts = hasBuild ? [] : [...artifact.parts, ...listedTargets(artifact).flatMap(([, target]) => target.parts)]
@@ -654,8 +654,8 @@ export class OwnBuildInstaller {
       const manifest = await this.manifest
       const artifact = manifest.artifacts[own.key]
       if (manifest.version !== version) throw unavailable(`The manifest of Unreal Engine at ${manifestUrl} lists version ${manifest.version}, not ${version}.`)
+      this.artifact = artifact ?? null
       if (artifact === undefined) throw unavailable(`WASD Engine's build of Unreal Engine ${version} is not made for this computer yet.`)
-      this.artifact = artifact
       return artifact
     } catch (error) {
       // The next attempt reads the manifest again, such as once the network is back.

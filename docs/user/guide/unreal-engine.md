@@ -6,11 +6,13 @@ English | [中文](unreal-engine.zh.md)
 
 ## Choose Unreal Engine
 
-Select **Unreal Engine** during setup or in **Settings → General → Game engines**. On an Apple silicon Mac running macOS 14 or later, or on a Windows x64 PC, WASD Engine uses its own build by default, even if you already have Unreal Engine installed. It leaves your other installation alone.
+Select **Unreal Engine** during setup or in **Settings → General → Game engines**. You need an Apple silicon Mac running macOS 14 or later, or a Windows x64 PC. WASD Engine has a build of its own for both, and it also works with an Unreal Engine that you installed from Epic.
 
-Read [Epic's license](https://www.unrealengine.com/en-US/eula/unreal). If you agree, choose **Accept and install** on the Unreal Engine card. WASD Engine downloads Unreal Engine and MetaHuman Creator Core Data in the background. You can make Blueprint games without an Epic account, the Epic Games Launcher or a compiler.
+To install WASD Engine's build, read [Epic's license](https://www.unrealengine.com/en-US/eula/unreal). If you agree, choose **Accept and install** on the Unreal Engine card. WASD Engine downloads Unreal Engine and MetaHuman Creator Core Data in the background. You can make Blueprint games with it without an Epic account, the Epic Games Launcher or a compiler.
 
-Projects with your own C++ code need a [separately configured installation](../../../packages/gamedev/unreal/README.md) of Unreal Engine from Epic, with Xcode on macOS or Visual Studio with C++ tools on Windows.
+If you already have Unreal Engine 5.9 from Epic, with Xcode on macOS or Visual Studio with C++ tools on Windows, WASD Engine finds it, and you can start right away. The card offers WASD Engine's build as well. After you install it, all your games run with it, and your other installation stays as it is.
+
+Projects with your own C++ code need the engine from Epic. If WASD Engine's build is installed too, [tell WASD Engine to use Epic's engine](../../../packages/gamedev/unreal/README.md#what-the-user-installs). It then uses that engine for all your Unreal projects.
 
 ## Create people
 

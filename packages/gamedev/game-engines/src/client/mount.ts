@@ -19,7 +19,7 @@ import type { GameEnginesView } from '../types.ts'
 import { NewGameEngine, StartEngine, type StartEngineInjected } from './EngineCards.tsx'
 import { EnginesRow, type EnginesRowInjected } from './EnginesRow.tsx'
 import { EnginesStep, type EnginesInjected } from './EnginesStep.tsx'
-import { de, en, es, fr, ja, NS, pt, ru, zh } from './locales.ts'
+import { de, en, es, fr, ja, NS, pt, ru, SHOWN_EXPORT_NOTICE, zh } from './locales.ts'
 import { createEnginesModel, suggestedEngine } from './model.ts'
 
 /** Services required before the Remote contribution mounts. */
@@ -70,7 +70,8 @@ function registerUi(ctx: Context): void {
       choose: async engines => await attempt('saving the choice', () => remote.choose([...engines])) === undefined,
       pickForProject: async (projectDir, engine) =>
         await attempt('saving the engine of a project', () => remote.pickForProject(projectDir, engine)) === undefined,
-      accept: async (engine, version) => await attempt('accepting the license of an engine', () => remote.acceptTerms(engine, version)),
+      accept: async (engine, version) =>
+        await attempt('accepting the license of an engine', () => remote.acceptTerms(engine, version, SHOWN_EXPORT_NOTICE)),
     })
     yield () => { model.close() }
     // Read the engines once ahead, so that a dialog for a new game opens with its choice instead of growing by it later.
@@ -79,7 +80,9 @@ function registerUi(ctx: Context): void {
       hooks: { engines: model.observable },
       toggle: model.toggle,
       // The follow stream reports how the installation goes, its failure included.
-      install: (engine) => { void attempt('installing an engine', () => remote.installEngine(engine)) },
+      install: (engine, ownBuild) => {
+        void attempt('installing an engine', () => ownBuild === true ? remote.installOwnBuild(engine) : remote.installEngine(engine))
+      },
       accept: model.accept,
       pickForProject: model.pickForProject,
     })

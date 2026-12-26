@@ -1,6 +1,6 @@
 # Unreal Engine build
 
-The Unreal plugin (`@deepseek-ai/dsh-unreal`) prefers WASD Engine's own build on Apple silicon Macs and Windows x64 PCs, including machines with Unreal Engine already installed. After the user chooses Unreal and accepts Epic's license in WASD Engine, the plugin installs that computer's archives in `<dataRoot>/engine/<version>/`. The Desktop app ships none of them. A developer can set `engineRoot` to select an external engine. The plugin also looks for an external installation when there is no local managed build or published manifest.
+On Apple silicon Macs and Windows x64 PCs, the Unreal plugin (`@deepseek-ai/dsh-unreal`) uses WASD Engine's own build once it is installed, and until then an Unreal Engine that the user has from Epic Games, with its compiler. After the user chooses Unreal and accepts Epic's license in WASD Engine, the plugin installs that computer's archives in `<dataRoot>/engine/<version>/`. The Desktop app ships none of them. A developer can set `engineRoot` to select one engine alone, such as Epic's for C++ projects.
 
 WASD Engine maintains this fork of Unreal Engine independently of Epic Games. Each build includes the Unreal Engine 5.9.0 components for creating, running and packaging Blueprint games, MetaHuman Creator with Core Data, a precompiled game program and WASD Engine's compiled plugin. Users need no compiler. Projects with C++ code of their own require an external engine and toolchain.
 
@@ -39,7 +39,7 @@ Unreal checks for Xcode before it compiles a shader, and Xcode's license forbids
 
 ### Building on Windows x64
 
-Use a Windows x64 build machine with Python 3, Visual Studio's C++ game development tools and Windows SDK, and Unreal Engine 5.9.0 with **Templates and Feature Packs** and **MetaHuman Creator Core Data** installed. Run the following from an x64 Visual Studio developer prompt. Choose a short working path with room for a copy of the engine, the staged files and the compressed archives. The build operates on a private copy and leaves the Launcher installation untouched. Pass Unreal's x64 app-local runtime directory with `--crt`. Check its Microsoft signatures and the minimum version in `WindowsRedistributableValidation.h` (14.50.35719.0 for this Unreal build). The developer prompt can select an older runtime even when the compiler works.
+Use a Windows x64 build machine with Python 3, Visual Studio's C++ game development tools, Windows SDK and .NET Framework 4.8 SDK, and Unreal Engine 5.9.0 with **Templates and Feature Packs** and **MetaHuman Creator Core Data** installed. Run the following from an x64 Visual Studio developer prompt. Choose a short working path with room for a copy of the engine, the staged files and the compressed archives. The build operates on a private copy and leaves the Launcher installation untouched. Pass Unreal's x64 app-local runtime directory with `--crt`. Check its Microsoft signatures and the minimum version in `WindowsRedistributableValidation.h` (14.50.35719.0 for this Unreal build). The developer prompt can select an older runtime even when the compiler works.
 
 ```bat
 py -3 -I -B wasdengine/unreal/runtime.py check-creator --target win32-x64 --engine "C:\Program Files\Epic Games\UE_5.9"
@@ -159,7 +159,7 @@ wasdengine/unreal/build.sh --out ~/unreal-build --install "$PWD/packages/gamedev
 wasdengine/unreal/build.sh --out ~/unreal-build --install "$PWD/packages/gamedev/unreal/runtime" --emsdk ~/emsdk --web-addon "combined/manifest-${source}-${id}.json"
 ```
 
-`build.sh --help` lists every option. The plugin package's `runtime/` folder is ignored by Git, and Desktop packaging stops when it is in the app. A source checkout with an empty `engineRoot` uses a build there before checking for a download or an external installation. The user still accepts Epic's license first.
+`build.sh --help` lists every option. The plugin package's `runtime/` folder is ignored by Git, and Desktop packaging stops when it is in the app. A source checkout with an empty `engineRoot` uses a build there instead of a download, once the user accepted Epic's license, and until then an engine from Epic Games, if there is one.
 
 ## Check both builds
 
@@ -170,7 +170,7 @@ python3 -I -B wasdengine/unreal/runtime.py merge --manifest "mac/manifest-${sour
 python3 -I -B wasdengine/unreal/runtime.py verify --manifest "combined/manifest-${source}.json"
 ```
 
-Use the plugin source ID from the filenames for `source`. Run checks on the development Mac and the Windows x64 build host. Leave the installed Unreal Engine and compilers in place. The checkout's `packages/gamedev/unreal/runtime/` must be absent so it cannot take precedence over the download.
+Use the plugin source ID from the filenames for `source`. Run checks on the development Mac and the Windows x64 build host. Leave the installed Unreal Engine and compilers in place, which the suite hides from the plugin so that games run with the own build. The checkout's `packages/gamedev/unreal/runtime/` must be absent so it cannot take precedence over the download.
 
 Point `WASD_UNREAL_RELEASE_DIR` at the release directory and run the following from the repository root.
 

@@ -1,9 +1,11 @@
 /**
  * One engine's installation, as the introduction's cards and the Settings row show it: a line of text and what the user
  * can do. An engine that WASD Engine installs under a license, {@link GameEngineView.terms}, links the license and offers
- * to accept it, says why the Host refused that, and says while it is installed that it is WASD Engine's own build.
- * Unreal can also report whether its optional MetaHuman data is included.
+ * to accept it, says why the Host refused that, and says while it is installed that it is WASD Engine's own build. Under
+ * an engine that the user installed from its maker, WASD Engine's own build of it has a line of the same kind,
+ * {@link GameEngineView.ownBuild}. Unreal can also report whether its optional MetaHuman data is included.
  */
+import { useCallback, useId } from 'react'
 import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import type { GameEngineId, GameEngineInstallProgress, GameEngineNeed, GameEngineView } from '../types.ts'
@@ -84,29 +86,65 @@ function coreDataText(engine: GameEngineView, t: Translate): string | undefined 
   return t('status.coreDataMissing')
 }
 
+/**
+ * Leave out of an engine's view that it lacks MetaHuman Creator, for a card or a row that offers WASD Engine's own build: the
+ * offer says that the build includes it.
+ */
+function withoutMissingCreator({ metaHumanCoreData, ...engine }: GameEngineView): GameEngineView {
+  return metaHumanCoreData === 'included' ? { ...engine, metaHumanCoreData } : engine
+}
+
 /** Props of {@link EngineStatus}. */
 export interface EngineStatusProps {
   /** The engine. */
   readonly engine: GameEngineView
-  /** Whether the user builds games with it; the actions show only then. */
+  /** Whether the user builds games with it; the actions and the offer of WASD Engine's own build show only then. */
   readonly chosen: boolean
   /** Why the Host refused the user's acceptance of its license; undefined when it did not. */
   readonly refusal: string | undefined
-  /** Try its installation again. @param engine - the engine. */
-  readonly install: (engine: GameEngineId) => void
+  /**
+   * Try its installation again.
+   * @param engine - the engine.
+   * @param ownBuild - whether it is that of WASD Engine's own build, which shows beside the engine from its maker.
+   */
+  readonly install: (engine: GameEngineId, ownBuild?: boolean) => void
   /** Accept the engine's license and install it. @param engine - the engine. @param version - the license's version. */
   readonly accept: (engine: GameEngineId, version: string) => void
   readonly t: Translate
 }
 
 /**
- * Show how far an engine is installed and, while the user wants it, the next step that only the user can take. A long
- * failure shows its first lines, and all of it as hover text, but a wrong file shows whole that an update brings the right
- * one.
+ * Show how far an engine is installed and, while the user wants it, the next step that only the user can take. Under an
+ * engine that the user installed from its maker, offer WASD Engine's own build with what it changes for them, and show how
+ * its installation goes.
  * @param props - the engine, whether it is chosen, a refused acceptance, the retry, and localized copy.
- * @returns the status line.
+ * @returns the status line, and the own build's under it.
  */
 export function EngineStatus({ engine, chosen, refusal, install, accept, t }: EngineStatusProps) {
+  const title = useId()
+  const { id, ownBuild } = engine
+  const installOwnBuild = useCallback((): void => { install(id, true) }, [id, install])
+  if (ownBuild === undefined || (ownBuild.state === 'missing' && !chosen)) {
+    return <StatusLine engine={engine} chosen={chosen} refusal={refusal} install={install} accept={accept} t={t} />
+  }
+  const offers = ownBuild.state === 'missing'
+  const installed = offers ? withoutMissingCreator(engine) : engine
+  const offered: GameEngineView = { id, ...ownBuild, ...offers ? { needs: 'agreement' } : {} }
+  return <>
+    <StatusLine engine={installed} chosen={chosen} refusal={undefined} install={install} accept={accept} t={t} />
+    <div className={css.ownBuild} role="group" aria-labelledby={title}>
+      <div id={title} className={css.ownBuildTitle}>{t('ownBuild.title')}</div>
+      {offers && <div>{t('ownBuild.description')}</div>}
+      <StatusLine engine={offered} chosen={chosen} refusal={refusal} install={installOwnBuild} accept={accept} t={t} />
+    </div>
+  </>
+}
+
+/**
+ * One installation. A long failure shows its first lines, and all of it as hover text, but a wrong file shows whole that an
+ * update brings the right one.
+ */
+function StatusLine({ engine, chosen, refusal, install, accept, t }: EngineStatusProps) {
   const failed = engine.state === 'failed'
   const needs = engine.state === 'missing' ? engine.needs : undefined
   const needed = needs === undefined || needs === 'agreement' ? undefined : NEEDS[needs]

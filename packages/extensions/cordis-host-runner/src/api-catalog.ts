@@ -2795,11 +2795,18 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         throws: ['{RemoteError} `gateway/bad-request` for an engine that no plugin provides.'],
       },
       {
-        signature: '@Remote async acceptTerms(id: GameEngineId, version: string, signal: AbortSignal): Promise<GameEngineView>',
-        description: 'Record that the user accepted the license of an engine that WASD Engine installs itself, and install the engine.',
-        parameters: [{ name: 'id', description: 'the engine.' }, { name: 'version', description: 'the version of the license that the user read, from the engine\'s view.' }, { name: 'signal', description: 'ends this wait; the installation continues.' }],
+        signature: '@Remote async installOwnBuild(id: GameEngineId, signal: AbortSignal): Promise<GameEngineView>',
+        description: 'Install WASD Engine\'s own build of an engine, which the window shows beside the one from its maker, as the user asks, such as again after its download failed.',
+        parameters: [{ name: 'id', description: 'the engine.' }, { name: 'signal', description: 'ends this wait; the installation continues.' }],
         returns: 'the engine once the installation settled.',
-        throws: ['{RemoteError} `gateway/bad-request` for an engine that no plugin provides, one without a license to accept, and another version than the engine\'s current license.'],
+        throws: ['{RemoteError} `gateway/bad-request` for an engine of which WASD Engine makes no build.'],
+      },
+      {
+        signature: '@Remote async acceptTerms(id: GameEngineId, version: string, notice: string | undefined, signal: AbortSignal): Promise<GameEngineView>',
+        description: 'Record that the user accepted the license of an engine that WASD Engine installs itself, and install the engine.',
+        parameters: [{ name: 'id', description: 'the engine.' }, { name: 'version', description: 'the version of the license that the user read, from the engine\'s view.' }, { name: 'notice', description: 'the notice that the window showed with the license; a window of an earlier version names none.' }, { name: 'signal', description: 'ends this wait; the installation continues.' }],
+        returns: 'the engine once the installation settled.',
+        throws: ['{RemoteError} `gateway/bad-request` for an engine that no plugin provides, one without a license to accept, and another version or notice than the engine\'s current ones.'],
       },
     ],
   },
@@ -10758,6 +10765,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type GameEngineNeed = \'engine\' | \'xcode\' | \'visualStudio\' | \'agreement\';',
   },
   {
+    name: 'GameEngineOwnBuild',
+    declaration: 'export type GameEngineOwnBuild = {\n    readonly state: \'missing\';\n    readonly terms: GameEngineTerms;\n    readonly downloadBytes?: number;\n} | {\n    readonly state: \'installing\';\n    readonly terms: GameEngineTerms;\n    readonly progress: GameEngineInstallProgress;\n} | {\n    readonly state: \'failed\';\n    readonly terms: GameEngineTerms;\n    readonly message: string;\n    readonly wrongFile?: true;\n};',
+  },
+  {
     name: 'GameEngineState',
     declaration: 'export type GameEngineState = \'unsupported\' | \'missing\' | \'installing\' | \'ready\' | \'failed\';',
   },
@@ -10771,7 +10782,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'GameEngineView',
-    declaration: 'export interface GameEngineView {\n    readonly id: GameEngineId;\n    readonly state: GameEngineState;\n    readonly version?: string;\n    readonly progress?: GameEngineInstallProgress;\n    readonly needs?: GameEngineNeed;\n    readonly message?: string;\n    readonly wrongFile?: true;\n    readonly terms?: GameEngineTerms;\n    readonly downloadBytes?: number;\n    readonly metaHumanCoreData?: \'included\' | \'missing\';\n    readonly metaHumanCloud?: \'off\' | \'connecting\' | \'on\' | \'failed\';\n}',
+    declaration: 'export interface GameEngineView {\n    readonly id: GameEngineId;\n    readonly state: GameEngineState;\n    readonly version?: string;\n    readonly progress?: GameEngineInstallProgress;\n    readonly needs?: GameEngineNeed;\n    readonly message?: string;\n    readonly wrongFile?: true;\n    readonly terms?: GameEngineTerms;\n    readonly ownBuild?: GameEngineOwnBuild;\n    readonly downloadBytes?: number;\n    readonly metaHumanCoreData?: \'included\' | \'missing\';\n    readonly metaHumanCloud?: \'off\' | \'connecting\' | \'on\' | \'failed\';\n}',
   },
   {
     name: 'GameExportPlatform',

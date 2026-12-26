@@ -286,6 +286,9 @@ export async function unrealHuman(
     const folder = assetFolder(spec.name, creator)
     const assets = join(project.dir, folder)
     return await host.editors.use(project.file, waiting.signal, async (editor, leave) => {
+      // The engine that is installed has Creator. An editor that still runs an earlier one, which may lack it, does so for its
+      // unsaved changes.
+      if (creator && await creatorStatus(editor.engine) !== 'included') throw new UnsavedChangesError()
       const taken = await exists(assets, 'folder')
       const unsaved = await editor.unsaved(signal)
       // Read permission only when the editor queue reaches this call. A tool argument cannot grant it.

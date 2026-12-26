@@ -6,6 +6,7 @@ import type { GameEngineId, GameEnginesView } from '@deepseek-ai/dsh-game-engine
 import type { GodotFollowItem, GodotRuntimeView } from '@deepseek-ai/dsh-godot'
 import { describe, expect, it, vi } from 'vitest'
 import { apply, Config } from '../src/index.ts'
+import { EXPORT_NOTICE } from '../src/installation.ts'
 import { EPIC_TERMS, pluginSourceDigits } from '../src/own-build.ts'
 import { unrealPrompt } from '../src/prompt.ts'
 import { text } from './composition.ts'
@@ -266,7 +267,8 @@ describe('the exports of a project', () => {
 describe('Epic\'s license', () => {
   it.each(['mac', 'windows'] as const)('cannot accept the managed license with an explicit %s engine path', async (system) => {
     const made = await studio({}, { system })
-    await expect(made.ctx.gameEngines.acceptTerms('unreal', EPIC_TERMS.version, going)).rejects.toThrow('WASD Engine has no build of Unreal Engine of its own for this computer.')
+    await expect(made.ctx.gameEngines.acceptTerms('unreal', EPIC_TERMS.version, EXPORT_NOTICE, going)).rejects.toThrow(
+      'WASD Engine has no build of Unreal Engine of its own for this computer.')
   })
 })
 

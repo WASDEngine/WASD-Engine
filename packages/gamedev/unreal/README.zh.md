@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-Unreal 插件让 agent（智能体）制作、编辑、运行、测试、打包和导出 Unreal Engine 5.9 游戏，前提是用户的[引擎选择](../game-engines/README.zh.md)包含 Unreal。Unreal Engine 在无窗口模式下运行。在搭载 Apple 芯片的 Mac 和 Windows x64 电脑上，插件优先使用可用的 WASD Engine 自有构建版本。这个 Unreal Engine 分支独立于 Epic Games 维护，在用户接受 Epic 的许可条款后下载。游戏在“游戏”标签页中运行，无窗口编辑器修改关卡、蓝图和资产。桌面应用不附带 Unreal Engine 的任何部分。通过 WASD Engine 的 MCP 服务器连接的 agent 获得相同的工具。
+Unreal 插件让 agent（智能体）制作、编辑、运行、测试、打包和导出 Unreal Engine 5.9 游戏，前提是用户的[引擎选择](../game-engines/README.zh.md)包含 Unreal。Unreal Engine 在无窗口模式下运行，使用用户从 Epic Games 安装的引擎；安装了 WASD Engine 的自有构建版本后，则使用后者。该版本是独立于 Epic Games 维护的 Unreal Engine 分支，在用户接受 Epic 的许可条款后下载。游戏在“游戏”标签页中运行，无窗口编辑器修改关卡、蓝图和资产。桌面应用不附带 Unreal Engine 的任何部分。通过 WASD Engine 的 MCP 服务器连接的 agent 获得相同的工具。
 
 ## 目录
 
@@ -42,7 +42,7 @@ fork 的 patch 文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasde
 |---|---|---|
 | `dataRoot` | 必填 | 存放 WASD Engine 已编译的插件、它下载的 Unreal Engine 构建版本、用户对 Epic 许可条款的接受记录、正在制作的[导出](#exports)，以及[未完成的游戏和项目](#packaging)的记录的绝对文件夹 |
 | `engineVersion` | `5.9` | 使用的 Unreal Engine 版本，形如 `主版本.次版本` |
-| `engineRoot` | 空 | 填入包含 `Engine` 的绝对路径时，只使用指定的外部引擎。留空时优先使用 WASD Engine 管理的构建版本。若当前平台没有已安装或已发布的此类版本，插件会查找 Epic 启动器的安装记录和默认目录 |
+| `engineRoot` | 空 | 填入包含 `Engine` 的绝对路径时，只使用该引擎，也不向用户提供其他引擎。留空时，WASD Engine 的自有构建版本安装完成且用户接受其许可条款后使用它；在此之前，使用 Epic 启动器的安装记录或默认目录中的引擎。参见[运行哪个 Unreal Engine](#what-the-user-installs) |
 | `ownBuildVersion` | `5.9.0-wasd.2` | [WASD Engine 自己的构建版本](#own-build)的版本 |
 | `ownBuildManifestUrl` | [发布清单](https://github.com/WASDEngine/WASD-Engine/releases/download/unreal-5.9.0-wasd.2/manifest-0fedcf60765eab9e.json) | 该构建版本清单的 URL，[`BUILD.md`](../../../wasdengine/unreal/BUILD.md#manifest-and-archives) 介绍了它：`https` URL，或这台电脑的 `http` URL；为空时不下载新版本，但仍可使用已安装的版本 |
 | `ownBuildManifestSha256` | `3217dd5dd3eb70206f9f75fd33fd841d2a1dc11407b19af34968eccf35e4951b` | 该清单的 SHA-256，小写十六进制；为空时不检查清单 |
@@ -69,9 +69,16 @@ fork 的 patch 文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasde
 <a id="what-the-user-installs"></a>
 ### 运行哪个 Unreal Engine
 
-Unreal 在搭载 Apple 芯片且运行 macOS 14 或更高版本的 Mac 和 Windows x64 电脑上运行。只要有已安装或可下载的[自有构建版本](#own-build)，WASD Engine 就会优先使用它，即使已安装 Epic 的引擎和开发工具也是如此。等待用户接受许可条款和重试下载时，插件仍选用自有构建版本，不会改动 Epic 安装的文件。
+Unreal 在搭载 Apple 芯片且运行 macOS 14 或更高版本的 Mac 和 Windows x64 电脑上运行，使用 WASD Engine 的[自有构建版本](#own-build)，或用户从 Epic Games 安装的 Unreal Engine。`engineRoot` 为空时，插件自行选择其中之一：
 
-对于 C++ 项目，在 `$DSH_HOME/profiles/<profile>/cordis.patch.yml`（桌面应用中为 `~/.wasdengine/profiles/desktop/cordis.patch.yml`）中将 `engineRoot` 设为外部 Unreal 的安装目录，然后重新启动 WASD Engine。patch 会替换该行的整个 `config`，所以必须保留 `dataRoot`，缺少它时插件不会加载：
+| WASD Engine 的自有构建版本 | 运行的引擎 |
+|---|---|
+| 已安装，且用户已接受其许可条款 | 自有构建版本。WASD Engine 更新后，启动时会等待插件新版本的小型下载。插件不再查找其他引擎 |
+| 未安装、正在下载、安装失败，或用户尚未接受许可条款 | 来自 Epic Games 的引擎，前提是它和编译器都已就绪。否则显示自有构建版本的状态，例如请用户接受许可条款；Epic Games Launcher 正在安装或更新引擎时，这项请求显示在该引擎的状态下方 |
+
+来自 Epic Games 的引擎可以使用时，它的卡片和设置行会在下方提供自有构建版本，并显示下载的进展；工具和游戏都不等待这次下载。自有构建版本就位后，下一次启动就使用它：正在运行的编辑器会在下一次调用时用它重新启动，除非编辑器中有未保存的更改；正在运行的游戏继续使用原来的引擎，直到再次启动。插件不会改动来自 Epic Games 的引擎的文件。
+
+WASD Engine 的自有构建版本不能运行含有 C++ 代码的项目。安装它之后要运行这样的项目，请在 `$DSH_HOME/profiles/<profile>/cordis.patch.yml`（桌面应用中为 `~/.wasdengine/profiles/desktop/cordis.patch.yml`）中将 `engineRoot` 设为来自 Epic Games 的引擎的文件夹，然后重新启动 WASD Engine。patch 会替换该行的整个 `config`，所以必须保留 `dataRoot`，缺少它时插件不会加载：
 
 ```yaml
 - id: unreal
@@ -80,15 +87,15 @@ Unreal 在搭载 Apple 芯片且运行 macOS 14 或更高版本的 Mac 和 Windo
     engineRoot: '/Users/Shared/Epic Games/UE_5.9'
 ```
 
-Windows 路径也要用单引号括起来，例如 `'C:\Program Files\Epic Games\UE_5.9'`：在双引号中，YAML 会把反斜杠当作转义符。该配置下的蓝图项目也会使用这个外部引擎。只有在没有可用的自有构建版本时，插件才会自动查找外部引擎。使用外部引擎需要同时安装引擎和编译器。
+Windows 路径也要用单引号括起来，例如 `'C:\Program Files\Epic Games\UE_5.9'`：在双引号中，YAML 会把反斜杠当作转义符。该配置下的所有 Unreal 项目都会使用这个引擎，WASD Engine 也不再提供自有构建版本。来自 Epic Games 的引擎需要编译器，两者都由用户安装：
 
 - **Unreal Engine 5.9**：按 Epic Games 的许可条款，用 [Epic Games Launcher](https://www.unrealengine.com/download) 安装。安装选项“Templates and Feature Packs”包含新项目所用的模板。
 - **Xcode**：在 Mac 上从 App Store 安装，并打开一次以接受它的许可条款。Unreal 用它编译代码和着色器；只有 Apple 的命令行工具是不够的。插件使用用户在 Xcode 的设置中或用 `xcode-select` 选定的 Xcode，或用户自己的 `DEVELOPER_DIR` 指向的 Xcode。系统没有指向任何 Xcode 时（例如选定的是命令行工具），插件使用 `/Applications/Xcode.app`；名称不同或位于其他位置的 Xcode，在用户选定后即可使用。Unreal Engine 5.9 接受 Xcode 15.2 至 27.9。
 - **[Visual Studio](https://visualstudio.microsoft.com/downloads/) 2026，或 17.14 及更高版本的 2022**：在 Windows 上安装，并带有工作负载“Desktop development with C++”“Game development with C++”和“.NET desktop development”。Visual Studio 2026 还需要单个组件“MSVC Build Tools v14.50 for x64/x86”：它的工作负载附带的是最新的编译器，而 Unreal Engine 5.9 面向 14.50，并拒绝 14.51。免费的 Community 版就够用。插件查找带有 C++ 编译器的 Visual Studio；缺少其他部分的构建会失败，并写明需要添加什么。
 
-使用外部引擎时，插件每隔 `checkIntervalMs` 查找这两样东西，随后为该引擎的构建把自己的插件编译到 `<dataRoot>/plugin/<build>-<hash>/`，在 Apple M5 Max 上约 20 秒；如果 Xcode 缺少 Apple 的 Metal 编译器，会先下载它。Unreal Engine 或插件的 C++ 代码更新后会重新编译；只更新插件的 Python 脚本则不会。每次编译会先删除该文件夹旁边一天内没有任何 Host 使用过的内容，例如为早先的引擎编译的插件；每次运行都会把所用的插件标记为已使用，因此另一个 Host 正在运行的插件会保留，它仍在其中编译的文件夹也会保留。除了 Unreal 自己的工具写入的文件之外，引擎的文件夹没有任何改变，项目中也没有任何内容引用 WASD Engine。
+在用户用 Unreal 制作游戏、而自有构建版本尚未就位期间，如果来自 Epic Games 的引擎或其编译器还不存在，插件每隔 `checkIntervalMs` 查找它们，自有构建版本正在下载或下载失败后也是如此。两者都就绪后，它为该引擎的构建把自己的插件编译到 `<dataRoot>/plugin/<build>-<hash>/`，在 Apple M5 Max 上约 20 秒；如果 Xcode 缺少 Apple 的 Metal 编译器，会先下载它。Unreal Engine 或插件的 C++ 代码更新后会重新编译；只更新插件的 Python 脚本则不会。每次编译会先删除该文件夹旁边一天内没有任何 Host 使用过的内容，例如为早先的引擎编译的插件；每次运行都会把所用的插件标记为已使用，因此另一个 Host 正在运行的插件会保留，它仍在其中编译的文件夹也会保留。除了 Unreal 自己的工具写入的文件之外，引擎的文件夹没有任何改变，项目中也没有任何内容引用 WASD Engine。
 
-用于创建角色的 Epic 服务默认关闭。`game_create_human` 会优先在 Creator 自带的预设和项目在 Presets Directories 中配置的目录中查找本机已有面部绑定和纹理的 MetaHuman，跳过尚未保存的修改。两种自有构建版本都包含 Creator 和 Core Data，引擎卡片会显示这些文件是否齐全。自带预设即使能预览，也可能缺少面部绑定或全分辨率源纹理：Core Data 自带的 29 个预设都没有这些纹理，因此不启用 Epic 时，只有用户自己准备好的预设可用。没有可用预设且项目可安全重试时，自动创建流程会改用 MakeHuman 在本机生成角色。如果编辑器中有未保存的更改，而加载 Creator 或清除之前组装遗留的资产需要重启编辑器，从而丢失这些更改，也会改用 MakeHuman，因为导入 MakeHuman 角色无需重启。此时结果的 `note` 会提示先保存项目，再传入 `creator: "metahuman"`。如果项目自身已启用 Creator，其编辑器已经加载 Creator，会直接继续使用。如果编辑器仍在完成被中止的调用，或者已有 `maxEditors` 个其他编辑器在工作而无法启动，工具会停止并说明原因。
+用于创建角色的 Epic 服务默认关闭。`game_create_human` 会优先在 Creator 自带的预设和项目在 Presets Directories 中配置的目录中查找本机已有面部绑定和纹理的 MetaHuman，跳过尚未保存的修改。两种自有构建版本都包含 Creator 和 Core Data，引擎卡片会显示这些文件是否齐全。自带预设即使能预览，也可能缺少面部绑定或全分辨率源纹理：Core Data 自带的 29 个预设都没有这些纹理，因此不启用 Epic 时，只有用户自己准备好的预设可用。没有可用预设且项目可安全重试时，自动创建流程会改用 MakeHuman 在本机生成角色。如果编辑器中有未保存的更改，而加载 Creator、从缺少 Creator 的引擎换到已安装的引擎，或清除之前组装遗留的资产需要重启编辑器，从而丢失这些更改，也会改用 MakeHuman，因为导入 MakeHuman 角色无需重启。此时结果的 `note` 会提示先保存项目，再传入 `creator: "metahuman"`。如果项目自身已启用 Creator，其编辑器已经加载 Creator，会直接继续使用。如果编辑器仍在完成被中止的调用，或者已有 `maxEditors` 个其他编辑器在工作而无法启动，工具会停止并说明原因。
 
 打开**设置 › 通用 › 游戏引擎 › 高精度 MetaHuman**，选择**通过 Epic 启用**。独立的无界面 Unreal 进程会打开空项目，请求 Epic 复用已有登录状态或打开账号登录页面。Epic 的 SDK 管理登录，WASD Engine 只在 profile 中保存偏好。取消登录或登录失败时，此选项保持关闭。若登录已过期，可关闭后重新启用此选项。
 
@@ -104,15 +111,17 @@ Windows 路径也要用单引号括起来，例如 `'C:\Program Files\Epic Games
 
 <a id="own-build"></a>
 
-[自有构建版本](../../../wasdengine/unreal/BUILD.md)包含 Unreal Engine 5.9.0，制作蓝图游戏时无需 Epic Games Launcher、Xcode 或 Visual Studio。用户在引导或“设置 › 通用”中阅读 Epic 的许可条款并按下**接受并安装**。只有按下这个按钮才会授权本次运行的应用下载引擎。提示会说明导出的游戏含有 Unreal Engine 技术，须遵守 Epic 许可条款及其分成要求。`<dataRoot>/agreement.json` 中的记录允许应用重启后复用已安装的构建版本，也允许单独更新插件。许可条款或导出提示更新、需要重新下载引擎或无法读取记录时，用户需要再次确认。
+[自有构建版本](../../../wasdengine/unreal/BUILD.md)包含 Unreal Engine 5.9.0，制作蓝图游戏时无需 Epic Games Launcher、Xcode 或 Visual Studio。用户在引导或“设置 › 通用”中阅读 Epic 的许可条款并按下**接受并安装**。只有按下这个按钮才会授权本次运行的应用下载引擎。提示会说明导出的游戏含有 Unreal Engine 技术，须遵守 Epic 许可条款及其分成要求。按下按钮时会指明窗口所显示的许可条款版本和提示；只要其中之一不是当前的，例如来自 WASD Engine 更新期间一直打开的页面，插件就会拒绝。`<dataRoot>/agreement.json` 中的记录允许应用重启后复用已安装的构建版本，也允许单独更新插件。许可条款或导出提示更新、需要重新下载引擎或无法读取记录时，用户需要再次确认。
 
-配置发布版本后，同一后台安装任务将构建版本、已编译的插件、Creator Core Data 和清单列出的[附加组件](#exports)下载到 `<dataRoot>/engine/`。`ownBuildManifestUrl` 指定的清单提供下载和解压后的大小。安装程序额外预留 2 GB，校验归档，并使用 `creatorDataSha256` 核对解压出的 Creator 文件，然后再将构建版本移到目标位置。仅更新插件时会复用现有引擎和 Core Data，包括其他 Host 同时安装的构建版本。从源码运行时，插件会先检查 Windows 上的 `runtime/win32-x64/` 或 Mac 上的 `runtime/darwin-arm64/`，再考虑下载。
+配置发布版本后，同一后台安装任务将构建版本、已编译的插件、Creator Core Data 和清单列出的[附加组件](#exports)下载到 `<dataRoot>/engine/`。`ownBuildManifestUrl` 指定的清单提供下载和解压后的大小。插件无法读取清单时，卡片提供自有构建版本而不写明大小；清单中没有适用于这台电脑的构建版本时，卡片不再提供它。安装程序额外预留 2 GB，校验归档，并使用 `creatorDataSha256` 核对解压出的 Creator 文件，然后再将构建版本移到目标位置。仅更新插件时会复用现有引擎和 Core Data，包括其他 Host 同时安装的构建版本。从源码运行时，插件会先检查 Windows 上的 `runtime/win32-x64/` 或 Mac 上的 `runtime/darwin-arm64/`，再考虑下载。
+
+下列状态是运行游戏的引擎的状态。来自 Epic Games 的引擎和编译器都已就绪时，以该引擎的状态为准，卡片在其下方显示自有构建版本是 `missing`、`installing` 还是 `failed`。Epic Games Launcher 正在安装或更新引擎、而自有构建版本为 `missing` 时也是如此。其他情况下以自有构建版本的状态为准；插件未能为来自 Epic Games 的引擎编译、而自有构建版本正在下载时也是如此。
 
 | 状态 | 含义 | [引擎的卡片](../game-engines/README.zh.md#what-a-state-shows) |
 |---|---|---|
 | `unsupported` | 既不是搭载 Apple 芯片且运行 macOS 14 或更高版本的 Mac，也不是采用 Intel 或 AMD 处理器的 Windows 电脑 | `unsupported` |
-| `missing`，需要 `engine`、`xcode` 或 `visualStudio` | 用户还没有安装它，或还没有选定不在 `/Applications/Xcode.app` 的 Xcode | `missing`，并写明需要什么 |
-| `installing`，阶段 `external` | Epic Games Launcher 正在安装引擎 | `installing` |
+| `missing`，需要 `engine`、`xcode` 或 `visualStudio` | 没有自有构建版本可以提供（例如设置了 `engineRoot`），而用户还没有安装它，或还没有选定不在 `/Applications/Xcode.app` 的 Xcode | `missing`，并写明需要什么 |
+| `installing`，阶段 `external` | Epic Games Launcher 正在安装或更新引擎，而没有自有构建版本可以提供，或用户还没有接受它的许可条款 | `installing` |
 | `uncompiled` | 两者都已就绪，但插件还没有为这个构建编译 | `missing` |
 | `installing`，阶段 `preparing` | 正在编译插件 | `installing` |
 | `missing`，需要 `agreement` | WASD Engine 自己的构建版本等待用户接受 Epic 的许可条款；读到清单后带有下载的大小 | `missing`，并带有许可条款的链接和**接受并安装** |
@@ -121,7 +130,7 @@ Windows 路径也要用单引号括起来，例如 `'C:\Program Files\Epic Games
 | `ready` | 游戏和编辑器可以启动 | `ready`，并带有引擎的版本；使用 WASD Engine 自己的构建版本时，还带有许可条款的链接和它是一个分支的说明 |
 | `failed` | 编译失败，消息引用编译器的错误；WASD Engine 的构建版本没有下载或解压成功；或者有什么使插件无法查找，例如磁盘已满。如果构建版本的服务器上的文件不是锁定的文件，消息会说明更新 WASD Engine 后即可获得正确的文件，并且只有**重试**和**接受并安装**会再次下载它，agent 的调用不会 | `failed`，并带有**重试** |
 
-工具调用发现插件还没有编译时会先编译它；缺少引擎或编译器时调用失败，并说明用户必须安装什么。用户接受 Epic 的许可条款之前，调用失败，并说明只有用户能在“设置 › 通用”中接受它；构建版本下载期间，调用说明几分钟后再试。
+工具调用发现插件还没有编译时会先编译它；缺少引擎或编译器时调用失败，并说明用户必须安装什么。在需要 `agreement` 的状态下，调用失败，并说明只有用户能在“设置 › 通用”中接受 Epic 的许可条款，或者改为安装来自 Epic Games 的 Unreal Engine 和编译器。自有构建版本正在下载、而没有其他引擎可以运行时，调用说明几分钟后再试。下载失败后，只有在没有其他引擎可以运行时，调用才会再次下载，出现错误的文件之后则从不再次下载；来自 Epic Games 的引擎可以使用时，只有自有构建版本的**重试**和**接受并安装**会再次下载。如果已有构建版本，只是新版 WASD Engine 的插件下载失败，消息还会提到 `engineRoot`，因为在这次下载成功之前没有其他引擎运行。
 
 <a id="the-tools"></a>
 ### 工具
@@ -207,7 +216,7 @@ provider `unreal` 通过 [WASD Engine 的 MCP 服务器](../game-mcp/README.zh.m
 
 | 代码 | 何时出现 |
 |---|---|
-| `UNREAL_ARGUMENT` | 参数无法使用，例如在 WASD Engine 自己的构建版本上使用 C++，或 Epic 许可条款的版本不是当前版本 |
+| `UNREAL_ARGUMENT` | 参数无法使用，例如在 WASD Engine 自己的构建版本上使用 C++，或 Epic 许可条款的版本或关于导出游戏的提示不是当前的 |
 | `UNREAL_UNAVAILABLE` | 缺少 Unreal Engine、Xcode 或 Visual Studio、没有选定不在 `/Applications/Xcode.app` 的 Xcode、用户没有为 WASD Engine 自己的构建版本接受 Epic 的许可条款、引擎正在安装、下载或不完整、WASD Engine 的插件没有编译成功或位于 Unreal 会误读的路径、这台电脑不能运行 Unreal，或插件已停止 |
 | `UNREAL_PROJECT` | 文件夹中没有项目、该文件夹不能放入新项目、Unreal 会误读其路径、项目属于更新版本的 Unreal Engine、用户还没有同意转换就要更改旧版本的项目，或 WASD Engine 自己的构建版本不能运行或打包该项目 |
 | `UNREAL_BUILD` | 项目的 C++ 代码没有编译成功（附带编译器的错误）、游戏没有打包成功，或它的应用没有签名成功 |
@@ -244,7 +253,7 @@ provider `unreal` 通过 [WASD Engine 的 MCP 服务器](../game-mcp/README.zh.m
 |---|---|
 | [`src/index.ts`](src/index.ts) | 配置、引擎在“游戏”标签页与引擎选择中的注册，以及用户选择 Unreal 期间的工具 |
 | [`src/platform.ts`](src/platform.ts)、[`src/developer-tools.ts`](src/developer-tools.ts) | Unreal 在 Mac 与 Windows 电脑之间的所有差别，以及查找 Xcode 或 Visual Studio |
-| [`src/installation.ts`](src/installation.ts) | Unreal 的可用程度、对引擎与编译器的等待、编译好的插件，以及对 Epic 许可条款的接受 |
+| [`src/installation.ts`](src/installation.ts) | 哪个引擎运行游戏及其可用程度、旁边的自有构建版本的进展、对引擎与编译器的等待、编译好的插件，以及对 Epic 许可条款的接受 |
 | [`src/creator.ts`](src/creator.ts) | 在安装和创建角色时检查 Creator 插件及本地 Core Data |
 | [`src/own-build.ts`](src/own-build.ts)、[`src/own-project.ts`](src/own-project.ts) | 查找、下载和安装 WASD Engine 自己的构建版本，以及它能运行和打包的项目 |
 | [`src/views.ts`](src/views.ts) | 引擎卡片和“游戏”标签页所显示的安装状态 |
@@ -346,7 +355,7 @@ To share the game, use wasd_release_game, which gives it a link, or wasd_export_
 
 这些限制说明 Unreal 游戏在 WASD Engine 中能做什么；它们是当前包约束。
 
-- **Windows 尚未在真实的电脑上测试**：spec 用一个替代的引擎模拟两种系统；e2e 测试在 Mac 上运行，在那里覆盖了 Windows 所用的构建工具启动方式和流式传输的画面。C++ 部分还没有为 Windows 编译过。
+- **还没有在带有显卡的 Windows 电脑上试过任何游戏**：自有构建版本的插件已为 Windows 编译，该版本在一台没有显卡、因而不能运行游戏的 Windows 电脑上安装并导出过游戏。spec 用一个替代的引擎模拟两种系统；e2e 测试在 Mac 上运行，在那里覆盖了 Windows 所用的构建工具启动方式和流式传输的画面。
 - **两种电脑**：在 Linux、Intel Mac、运行 macOS 13 的 Mac 和采用 ARM 处理器的 Windows 电脑上，引擎为 `unsupported`。
 - **自有构建版本只支持蓝图游戏。** C++ 项目和自有构建版本未包含的插件需要外部引擎。发布构建版本前，请阅读[发布要求](../../../wasdengine/unreal/BUILD.md#release)。
 - **构建版本未在 M1 和 macOS 14 上测试**：这样的 Mac 用着色器模型 5 和 Metal 源代码运行游戏，而测试只在运行 macOS 27 的 Apple M5 Max 上玩过游戏；它打包的游戏需要 M2 和 macOS 15。
@@ -396,7 +405,7 @@ pnpm exec vitest run --config vitest.e2e.config.ts packages/gamedev/unreal/tests
 py -3 -I -B wasdengine/unreal/build_windows.py --out C:\w --engine "C:\Program Files\Epic Games\UE_5.9" --install packages\gamedev\unreal\runtime
 ```
 
-在 Windows 构建机和开发用的 Mac 上运行自有构建版本测试。测试通过回环服务器提供本地发布文件。保留已安装的引擎和编译器，确保源码目录中没有 `runtime/`，以便测试下载流程。在 Windows 上使用上条命令创建的发布目录。
+在 Windows 构建机和开发用的 Mac 上运行自有构建版本测试。测试通过回环服务器提供本地发布文件。保留已安装的引擎和编译器（测试会对插件隐藏它们，使游戏用自有构建版本运行），确保源码目录中没有 `runtime/`，以便测试下载流程。在 Windows 上使用上条命令创建的发布目录。
 
 ```powershell
 $env:WASD_UNREAL_RELEASE_DIR = 'C:\w\release'

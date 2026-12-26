@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-The Unreal plugin lets the agent make, edit, run, test, package, and export Unreal Engine 5.9 games while the user's [choice of engines](../game-engines/README.md) includes Unreal. Unreal runs without a window. On Apple silicon Macs and Windows x64, the plugin prefers WASD Engine's own build when available. This fork of Unreal Engine is maintained independently of Epic Games and downloads after the user accepts Epic's license. The game plays in the Game tab, and a windowless editor changes levels, Blueprints, and assets. The Desktop app ships no part of Unreal Engine. Agents connected to WASD Engine's MCP server get these tools.
+The Unreal plugin lets the agent make, edit, run, test, package, and export Unreal Engine 5.9 games while the user's [choice of engines](../game-engines/README.md) includes Unreal. Unreal runs without a window, in the user's engine from Epic Games or, once installed, in WASD Engine's own build. This fork of Unreal Engine is maintained independently of Epic Games and downloads after the user accepts Epic's license. The game plays in the Game tab, and a windowless editor changes levels, Blueprints, and assets. The Desktop app ships no part of Unreal Engine. Agents connected to WASD Engine's MCP server get these tools.
 
 ## Table of Contents
 
@@ -42,7 +42,7 @@ The plugin needs the `godot` row, whose service runs its games and shows them in
 |---|---|---|
 | `dataRoot` | required | Absolute folder for WASD Engine's compiled plugin, its downloaded build of Unreal Engine, the user's acceptance of Epic's license, the [exports](#exports) in the making, and records of [unfinished games and projects](#packaging) |
 | `engineVersion` | `5.9` | The Unreal Engine release to use, `major.minor` |
-| `engineRoot` | empty | An absolute folder containing `Engine` selects only that external installation. Empty prefers WASD Engine's managed build. If none is installed or published for this platform, the plugin checks Epic's launcher records and default folder |
+| `engineRoot` | empty | An absolute folder containing `Engine` selects that engine alone, and the user is offered no other. Empty selects WASD Engine's own build once it is installed and the user accepted its license, and until then the engine in Epic's launcher records or default folder. See [Which Unreal Engine runs](#what-the-user-installs) |
 | `ownBuildVersion` | `5.9.0-wasd.2` | The version of [WASD Engine's own build](#own-build) |
 | `ownBuildManifestUrl` | [Release manifest](https://github.com/WASDEngine/WASD-Engine/releases/download/unreal-5.9.0-wasd.2/manifest-0fedcf60765eab9e.json) | URL of the build's manifest, which [`BUILD.md`](../../../wasdengine/unreal/BUILD.md#manifest-and-archives) describes: an `https` URL, or an `http` URL of this computer; empty disables new downloads but still allows an installed build |
 | `ownBuildManifestSha256` | `3217dd5dd3eb70206f9f75fd33fd841d2a1dc11407b19af34968eccf35e4951b` | SHA-256 of that manifest, in lowercase hexadecimal; empty takes the manifest unchecked |
@@ -69,9 +69,16 @@ The limits of game runs, such as how many run at once and the memory that a star
 <a id="what-the-user-installs"></a>
 ### Which Unreal Engine runs
 
-Unreal runs on Apple silicon Macs with macOS 14 or later and on Windows x64. WASD Engine prefers its [managed build](#own-build) whenever installed or available for download, even if Epic's engine and development tools are present. It leaves Epic's files untouched and keeps the managed build selected while waiting for consent or retrying a download.
+Unreal runs on Apple silicon Macs with macOS 14 or later and on Windows x64, with WASD Engine's [own build](#own-build) or with an Unreal Engine that the user installed from Epic Games. While `engineRoot` is empty, the plugin selects one of them by itself:
 
-For a C++ project, set `engineRoot` to the external Unreal folder in `$DSH_HOME/profiles/<profile>/cordis.patch.yml` (in the Desktop app, `~/.wasdengine/profiles/desktop/cordis.patch.yml`) and restart WASD Engine. The patch replaces the row's whole `config`, so it has to keep `dataRoot`, without which the plugin does not load:
+| WASD Engine's own build | The engine that runs |
+|---|---|
+| Installed, and the user accepted its license | The own build. After an update of WASD Engine, a start waits for the small download of the plugin's new version. The plugin looks for no other engine |
+| Not installed, downloading, failed to install, or not accepted yet | The engine from Epic Games, once it and its compiler are there. Until then, the own build's state shows, such as the request to accept the license, which stands under the engine's state while the Epic Games Launcher installs or updates the engine |
+
+The card and the Settings row of a working engine from Epic Games offer the own build under it and show how its download goes, for which no tool and no game waits. Once the build is in place, the next start uses it: a running editor starts again with it at its next call, unless the editor holds unsaved changes, and a running game keeps its engine until it starts again. The plugin leaves the files of the engine from Epic Games as they are.
+
+WASD Engine's own build runs no project with C++ code. To run one after installing that build, set `engineRoot` to the folder of the engine from Epic Games in `$DSH_HOME/profiles/<profile>/cordis.patch.yml` (in the Desktop app, `~/.wasdengine/profiles/desktop/cordis.patch.yml`) and restart WASD Engine. The patch replaces the row's whole `config`, so it has to keep `dataRoot`, without which the plugin does not load:
 
 ```yaml
 - id: unreal
@@ -80,15 +87,15 @@ For a C++ project, set `engineRoot` to the external Unreal folder in `$DSH_HOME/
     engineRoot: '/Users/Shared/Epic Games/UE_5.9'
 ```
 
-Write a Windows path in single quotes too, such as `'C:\Program Files\Epic Games\UE_5.9'`: in double quotes, YAML takes its backslashes for escapes. This also selects the external engine for Blueprint projects in that profile. The plugin looks for an external installation automatically only when no managed build is available. External installations need both the engine and a compiler.
+Write a Windows path in single quotes too, such as `'C:\Program Files\Epic Games\UE_5.9'`: in double quotes, YAML takes its backslashes for escapes. Every Unreal project of that profile then uses that engine, and WASD Engine no longer offers its own build. An engine from Epic Games needs a compiler, and the user installs both:
 
 - **Unreal Engine 5.9** with the [Epic Games Launcher](https://www.unrealengine.com/download), under Epic Games' license. The installation's option "Templates and Feature Packs" holds the templates that new projects start from.
 - **Xcode** on a Mac, from the App Store, opened once so that its license is accepted. Unreal compiles code and shaders with it; Apple's command line tools alone are not enough. The plugin uses the Xcode that the user selected, in Xcode's settings or with `xcode-select`, or that their own `DEVELOPER_DIR` names. Where the system names none, as while the command line tools are selected, it uses `/Applications/Xcode.app`; an Xcode with another name or in another place works once the user selects it. Unreal Engine 5.9 accepts Xcode 15.2 to 27.9.
 - **[Visual Studio](https://visualstudio.microsoft.com/downloads/) 2026, or 2022 from version 17.14**, on Windows, with the workloads "Desktop development with C++", "Game development with C++", and ".NET desktop development". Visual Studio 2026 also needs "MSVC Build Tools v14.50 for x64/x86" from its individual components: its workloads bring along the newest compiler, while Unreal Engine 5.9 is made for 14.50 and refuses 14.51. The free Community edition is enough. The plugin looks for a Visual Studio with a C++ compiler; a build that misses another part fails and says what to add.
 
-For an external installation, the plugin looks for both every `checkIntervalMs` and then compiles its own plugin for the engine's build into `<dataRoot>/plugin/<build>-<hash>/`, about 20 seconds on an Apple M5 Max, after downloading Apple's Metal compiler when Xcode lacks it. An update of Unreal Engine or of the plugin's C++ code compiles it again; an update of its Python scripts does not. Each compilation first deletes what no Host used for a day beside that folder, such as plugins for earlier engines; each run marks the plugin that it uses, so a plugin that another Host runs stays, as does a folder that it still compiles in. Nothing changes in the engine's folder besides the files that Unreal's own tools write there, and nothing in a project refers to WASD Engine.
+While the user builds games with Unreal and the own build is not in place, the plugin looks every `checkIntervalMs` for an engine from Epic Games and its compiler that are not there yet, also while the own build downloads or after that failed. Once both are there, it compiles its own plugin for the engine's build into `<dataRoot>/plugin/<build>-<hash>/`, about 20 seconds on an Apple M5 Max, after downloading Apple's Metal compiler when Xcode lacks it. An update of Unreal Engine or of the plugin's C++ code compiles it again; an update of its Python scripts does not. Each compilation first deletes what no Host used for a day beside that folder, such as plugins for earlier engines; each run marks the plugin that it uses, so a plugin that another Host runs stays, as does a folder that it still compiles in. Nothing changes in the engine's folder besides the files that Unreal's own tools write there, and nothing in a project refers to WASD Engine.
 
-Epic services for character creation are off by default. `game_create_human` first looks for a locally rigged and textured MetaHuman in Creator's installed presets and the project's Presets Directories. It skips unsaved edits. Both managed builds include Creator and Core Data, and the engine card reports whether those files are present. A stock preview can still lack a facial rig or full-resolution sources: the 29 presets that come with Core Data lack these textures, so without Epic only a preset that the user prepared is ready. Automatic creation falls back to MakeHuman locally when no preset is ready and the project is safe to retry. It also falls back when the editor would have to restart, to load Creator or to delete what an earlier assembly left, but holds unsaved changes, which that would lose. A MakeHuman import needs no restart, and the result's `note` says to save the project and then ask for `creator: "metahuman"`. In a project that enables Creator itself, the running editor has it loaded already and goes on. The tool stops and says why while the editor still finishes the work of a stopped call, or cannot start because `maxEditors` others are at work.
+Epic services for character creation are off by default. `game_create_human` first looks for a locally rigged and textured MetaHuman in Creator's installed presets and the project's Presets Directories. It skips unsaved edits. Both managed builds include Creator and Core Data, and the engine card reports whether those files are present. A stock preview can still lack a facial rig or full-resolution sources: the 29 presets that come with Core Data lack these textures, so without Epic only a preset that the user prepared is ready. Automatic creation falls back to MakeHuman locally when no preset is ready and the project is safe to retry. It also falls back when the editor would have to restart, to load Creator, to move to the installed engine from one that lacks Creator, or to delete what an earlier assembly left, but holds unsaved changes, which that would lose. A MakeHuman import needs no restart, and the result's `note` says to save the project and then ask for `creator: "metahuman"`. In a project that enables Creator itself, the running editor has it loaded already and goes on. The tool stops and says why while the editor still finishes the work of a stopped call, or cannot start because `maxEditors` others are at work.
 
 Under **Settings › General › Game engines › High-fidelity MetaHumans**, choose **Enable with Epic**. A separate headless Unreal process opens an empty project and asks Epic to reuse its session or open its account portal. Epic's SDK manages sign-in. WASD Engine saves only the preference in the profile. Cancelling or failing sign-in keeps the option off. To reconnect an expired session, turn the option off and enable it again.
 
@@ -104,15 +111,17 @@ Before a MakeHuman model is built, the plugin refuses a project that cannot take
 
 <a id="own-build"></a>
 
-The [managed builds](../../../wasdengine/unreal/BUILD.md) contain Unreal Engine 5.9.0 and support Blueprint games without Epic Games Launcher, Xcode or Visual Studio. In the introduction or Settings › General the user reads Epic's license and presses **Accept and install**. Only that press authorizes a build download in the current run of the app. The notice explains that exported games include Unreal Engine technology and that Epic's license and royalty obligations cover them. The record in `<dataRoot>/agreement.json` allows reuse of an installed build after a restart and plugin-only updates. A new license, a revised export notice, a new build download or an unreadable record requires fresh consent.
+The [managed builds](../../../wasdengine/unreal/BUILD.md) contain Unreal Engine 5.9.0 and support Blueprint games without Epic Games Launcher, Xcode or Visual Studio. In the introduction or Settings › General the user reads Epic's license and presses **Accept and install**. Only that press authorizes a build download in the current run of the app. The notice explains that exported games include Unreal Engine technology and that Epic's license and royalty obligations cover them. The press names the version of the license and the notice that the window showed, and the plugin refuses it when either is not the current one, as from a page that stayed open while WASD Engine updated. The record in `<dataRoot>/agreement.json` allows reuse of an installed build after a restart and plugin-only updates. A new license, a revised export notice, a new build download or an unreadable record requires fresh consent.
 
-When a release is configured, the same background installation downloads the build, its compiled plugin, Creator Core Data and the [add-ons](#exports) that the manifest lists into `<dataRoot>/engine/`. The manifest at `ownBuildManifestUrl` supplies download and unpacked sizes. The installer reserves an extra 2 GB, verifies the archives and checks the extracted Creator files against `creatorDataSha256` before moving the build into place. A plugin-only update reuses the existing engine and Core Data, including a build installed by another Host. A source checkout checks `runtime/win32-x64/` on Windows or `runtime/darwin-arm64/` on Mac before downloading.
+When a release is configured, the same background installation downloads the build, its compiled plugin, Creator Core Data and the [add-ons](#exports) that the manifest lists into `<dataRoot>/engine/`. The manifest at `ownBuildManifestUrl` supplies download and unpacked sizes. While the plugin cannot read it, the card offers the build without a size, and once the manifest lists no build for this computer, the card offers none. The installer reserves an extra 2 GB, verifies the archives and checks the extracted Creator files against `creatorDataSha256` before moving the build into place. A plugin-only update reuses the existing engine and Core Data, including a build installed by another Host. A source checkout checks `runtime/win32-x64/` on Windows or `runtime/darwin-arm64/` on Mac before downloading.
+
+The states below are those of the engine that runs games. While an engine from Epic Games and its compiler are there, that engine's state counts, and the card shows under it whether the own build is `missing`, `installing`, or `failed`. The same goes for an engine that the Epic Games Launcher installs or updates, as long as the own build is `missing`. Otherwise the own build's state counts, as it also does while the build downloads and the plugin did not compile for the engine from Epic Games.
 
 | State | Meaning | [The card of the engine](../game-engines/README.md#what-a-state-shows) |
 |---|---|---|
 | `unsupported` | Neither a Mac with Apple silicon and macOS 14 or later nor a Windows PC with an Intel or AMD processor | `unsupported` |
-| `missing`, needs `engine`, `xcode`, or `visualStudio` | The user has yet to install it, or to select an Xcode that is not at `/Applications/Xcode.app` | `missing` with what it needs |
-| `installing`, phase `external` | The Epic Games Launcher is installing the engine | `installing` |
+| `missing`, needs `engine`, `xcode`, or `visualStudio` | There is no own build to offer, as with `engineRoot`, and the user has yet to install it, or to select an Xcode that is not at `/Applications/Xcode.app` | `missing` with what it needs |
+| `installing`, phase `external` | The Epic Games Launcher installs or updates the engine, and there is no own build to offer, or the user has yet to accept its license | `installing` |
 | `uncompiled` | Both are there; the plugin is not compiled for this build yet | `missing` |
 | `installing`, phase `preparing` | The plugin compiles | `installing` |
 | `missing`, needs `agreement` | WASD Engine's own build waits for the user to accept Epic's license, with the download's size once the manifest is read | `missing` with the license's link and **Accept and install** |
@@ -121,7 +130,7 @@ When a release is configured, the same background installation downloads the bui
 | `ready` | Games and the editor can start | `ready` with the engine's version, and with WASD Engine's own build the license's link and the words that it is a fork |
 | `failed` | Compiling failed, and the message quotes the compiler's errors, WASD Engine's build did not download or unpack, or something kept the plugin from looking, such as a full disk. When the build's server has another file than the pinned one, the message says that an update of WASD Engine brings the right one, and only **Try again** and **Accept and install** download it again, no agent's call | `failed` with **Try again** |
 
-A tool call that finds the plugin uncompiled compiles it first; with a missing engine or missing compilers it fails and says what the user must install. Before the user accepted Epic's license it fails and says that only the user can accept it, in Settings › General, and while the build downloads it says to try again in a few minutes.
+A tool call that finds the plugin uncompiled compiles it first; with a missing engine or missing compilers it fails and says what the user must install. In the state that needs `agreement` it fails and says that only the user can accept Epic's license, in Settings › General, or install Unreal Engine from Epic Games with a compiler instead. While the own build downloads and no other engine can run, it says to try again in a few minutes. After a failed download, a call starts another one only where no other engine can run, and never after a wrong file; beside a working engine from Epic Games only the own build's **Try again** and **Accept and install** start one. When only the plugin of a newer WASD Engine failed to download for a build that is there, the message also names `engineRoot`, since no other engine runs until that download succeeds.
 
 <a id="the-tools"></a>
 ### The tools
@@ -207,7 +216,7 @@ Expected failures are `UnrealError`s, whose message says what to do:
 
 | Code | When |
 |---|---|
-| `UNREAL_ARGUMENT` | An argument cannot be used, such as C++ with WASD Engine's own build, or another version of Epic's license than the current one |
+| `UNREAL_ARGUMENT` | An argument cannot be used, such as C++ with WASD Engine's own build, or another version of Epic's license or of the notice about exported games than the current one |
 | `UNREAL_UNAVAILABLE` | Unreal Engine, Xcode, or Visual Studio is missing, an Xcode that is not at `/Applications/Xcode.app` is not selected, the user has not accepted Epic's license for WASD Engine's own build, the engine is installing, downloading, or incomplete, WASD Engine's plugin did not compile or is at a path that Unreal misreads, the computer cannot run Unreal, or the plugin stopped |
 | `UNREAL_PROJECT` | No project in the folder, a folder that cannot take a new one, a path that Unreal misreads, a project of a newer Unreal Engine, a change to one of an older Unreal Engine before the user agreed to convert it, or a project that WASD Engine's own build cannot run or package |
 | `UNREAL_BUILD` | The project's C++ code did not compile, with the compiler's errors, the game was not packaged, or its app was not signed |
@@ -244,7 +253,7 @@ On both platforms, every game and editor starts with `-AgentMode`, which keeps U
 |---|---|
 | [`src/index.ts`](src/index.ts) | Configuration, the engine's registrations with the Game tab and the choice of engines, and the tools while the user chose Unreal |
 | [`src/platform.ts`](src/platform.ts), [`src/developer-tools.ts`](src/developer-tools.ts) | Everything in which Unreal differs between a Mac and a Windows PC, and finding Xcode or Visual Studio |
-| [`src/installation.ts`](src/installation.ts) | How far Unreal is usable, the watch for an engine and the compilers, the compiled plugin, and the acceptance of Epic's license |
+| [`src/installation.ts`](src/installation.ts) | Which engine runs games and how far it is, how far the own build is beside it, the watch for an engine and the compilers, the compiled plugin, and the acceptance of Epic's license |
 | [`src/creator.ts`](src/creator.ts) | Checking the Creator plugin and local Core Data for setup and character generation |
 | [`src/own-build.ts`](src/own-build.ts), [`src/own-project.ts`](src/own-project.ts) | Finding, downloading, and installing WASD Engine's own build, and the projects that it runs and packages |
 | [`src/views.ts`](src/views.ts) | The installation as the engine's card and the Game tab show it |
@@ -346,7 +355,7 @@ Append-only in the conversation.
 
 These limits define what Unreal games can do in WASD Engine; they are current package constraints.
 
-- **Windows is untested on a real PC** — the specs play both systems with a stand-in engine, and the e2e test ran on a Mac, where it covers the build tools' start and the streamed picture that Windows uses. The C++ half has not been compiled for Windows.
+- **No game was tried on a Windows PC with a graphics card** — the own build, whose plugin is compiled for Windows, was installed and exported games on a Windows computer without one, which cannot run them. The specs play both systems with a stand-in engine, and the e2e test ran on a Mac, where it covers the build tools' start and the streamed picture that Windows uses.
 - **Two kinds of computers** — on Linux, on Intel Macs, on Macs with macOS 13, and on Windows PCs with an ARM processor the engine is `unsupported`.
 - **Managed builds support Blueprint games only.** Use an external engine for C++ projects or plugins outside the managed build. See the [release checklist](../../../wasdengine/unreal/BUILD.md#release) before publishing a build.
 - **The build is untested on an M1 and on macOS 14** — such a Mac runs games with shader model 5 and Metal source code, which the tests played only on an Apple M5 Max with macOS 27; its packaged games need an M2 and macOS 15.
@@ -396,7 +405,7 @@ To build a managed runtime on Windows, use an x64 Visual Studio developer prompt
 py -3 -I -B wasdengine/unreal/build_windows.py --out C:\w --engine "C:\Program Files\Epic Games\UE_5.9" --install packages\gamedev\unreal\runtime
 ```
 
-Run the managed suite on the Windows build host and development Mac. It serves the local release over loopback. Leave the installed engine and compilers in place but keep the checkout’s `runtime/` absent so the suite exercises the downloader. On Windows use the release directory created by the command above.
+Run the managed suite on the Windows build host and development Mac. It serves the local release over loopback. Leave the installed engine and compilers in place, which the suite hides from the plugin so that games run with the own build, but keep the checkout’s `runtime/` absent so the suite exercises the downloader. On Windows use the release directory created by the command above.
 
 ```powershell
 $env:WASD_UNREAL_RELEASE_DIR = 'C:\w\release'
