@@ -2,7 +2,7 @@
 
 exports[`pins godot_play's description and the descriptions of its parameters and steps word for word > godot_play declaration 1`] = `
 {
-  "description": "Test the game in one call: restart it when a project file changed since it started, run steps in order, and return each step's value and printed lines, the new errors and warnings, and one image that shows every shot as a numbered tile. A step does one of code, events, or click, then waits, then takes its shot; a step that fails stops the rest, and when a script fails to load at the restart no step runs. One shot comes at the window's size; more shots share the image, so tiles of a 1280x720 window are 1010 px wide with 2 shots, 825 with 3, 715 with 4, 584 with 6, 476 with 9, and 357 with 16. The restart keeps the launch options of the last godot_run; without one, the call starts the main scene as godot_run does.",
+  "description": "Test the game in one call: restart it when a project file changed since it started, run steps in order, and return each step's value and printed lines, the new errors and warnings, and one image that shows every shot as a numbered tile. A step does one of code, events, click, or measure, then waits, then takes its shot; a step that fails stops the rest, and when a script fails to load at the restart no step runs. One shot comes at the window's size; more shots share the image, so tiles of a 1280x720 window are 1010 px wide with 2 shots, 825 with 3, 715 with 4, 584 with 6, 476 with 9, and 357 with 16. The restart keeps the launch options of the last godot_run; without one, the call starts the main scene as godot_run does.",
   "name": "godot_play",
   "parameters": {
     "properties": {
@@ -19,6 +19,29 @@ exports[`pins godot_play's description and the descriptions of its parameters an
         "items": {
           "additionalProperties": false,
           "properties": {
+            "camera": {
+              "additionalProperties": false,
+              "description": "Draw this shot from a 3D camera at position looking at target, both [x, y, z] in world coordinates, without moving the player camera. Requires shot or save.",
+              "properties": {
+                "position": {
+                  "items": {
+                    "type": "number",
+                  },
+                  "type": "array",
+                },
+                "target": {
+                  "items": {
+                    "type": "number",
+                  },
+                  "type": "array",
+                },
+              },
+              "required": [
+                "position",
+                "target",
+              ],
+              "type": "object",
+            },
             "click": {
               "description": "Click a visible button or other control with the mouse: its text, or its node path starting with /.",
               "type": "string",
@@ -145,6 +168,10 @@ exports[`pins godot_play's description and the descriptions of its parameters an
               },
               "type": "array",
             },
+            "measure": {
+              "description": "Measure 0.25 to 20 real seconds after a warm-up step. Collect frame times before any shot. For detailed script profiling use godot_performance.",
+              "type": "number",
+            },
             "region": {
               "additionalProperties": false,
               "description": "Show only this rectangle of the window in the shot, in window pixels.",
@@ -167,6 +194,30 @@ exports[`pins godot_play's description and the descriptions of its parameters an
                 "y",
                 "width",
                 "height",
+              ],
+              "type": "object",
+            },
+            "replay": {
+              "additionalProperties": false,
+              "description": "Run events at the given physics ticks, starting at 0, one tick number per event. No waits or holds. The scene implements _wasd_replay_start(seed) to reset its state and _wasd_replay_checkpoint() to return a short string after the last tick. Both must be synchronous. Replay checks state, not speed.",
+              "properties": {
+                "checkpoint": {
+                  "description": "Fail the step if the project returns a different checkpoint string.",
+                  "type": "string",
+                },
+                "seed": {
+                  "type": "integer",
+                },
+                "ticks": {
+                  "items": {
+                    "type": "integer",
+                  },
+                  "type": "array",
+                },
+              },
+              "required": [
+                "seed",
+                "ticks",
               ],
               "type": "object",
             },

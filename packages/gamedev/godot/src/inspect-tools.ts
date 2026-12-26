@@ -170,10 +170,10 @@ export function inspectTools(host: GodotToolHost, surface: GodotToolSurface): To
     }),
     defineTool({
       name: 'godot_performance',
-      description: 'Measure the running game\'s performance over seconds of real time: frame rate and frame time percentiles, '
+      description: 'Benchmark the running preview over seconds of real time with the performance profiler: FPS and frame time percentiles (p95 and p99), '
         + 'milliseconds per frame in physics, scripts, and drawing, GPU time, draw calls, memory, object and orphan node counts, '
         + 'physics bodies, pipeline compilations, the most common node classes and scripts, and custom Performance monitors. '
-        + 'Then, for as many seconds again, it profiles the game\'s scripts: milliseconds per frame of each script and its costliest '
+        + 'Use scripts: false for frame timing alone. Otherwise script profiling takes as many seconds again and reports each script and its costliest '
         + 'functions, and with engine_calls the engine methods they call.',
       parameters: {
         seconds: {

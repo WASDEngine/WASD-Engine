@@ -103,6 +103,8 @@ export interface GameMcpTool {
   readonly inputSchema?: JsonObject
   /** Whether a call only reads state, which agents may use to skip approval prompts. */
   readonly readOnly?: boolean
+  /** Also return the successful JSON object as MCP structuredContent when its JSON fits the result limit. */
+  readonly structuredContent?: boolean
   /**
    * Map one call's arguments to the definition's and choose the Agent it runs as. Absent, the definition receives
    * the arguments unchanged and runs without an Agent.

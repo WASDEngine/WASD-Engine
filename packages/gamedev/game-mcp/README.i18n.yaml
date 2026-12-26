@@ -3,14 +3,14 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/gamedev/game-mcp/README.md
 /:
-  en: f893acb91a1dd9c5
-  zh: 1ae6116b424c0568
+  en: da18d8a148740991
+  zh: e8d8b9a511c9fdf9
 /deepseek-ai-dsh-game-mcp:
   en: 4a67c43c872058b4
   zh: 38f22a58909bf07b
 /deepseek-ai-dsh-game-mcp/summary:
-  en: 574bba751601a593
-  zh: 98e40b3026019739
+  en: 6323410cbe4d9105
+  zh: 1d53d855b823257c
 /deepseek-ai-dsh-game-mcp/table-of-contents:
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
@@ -21,8 +21,11 @@
   en: 15d24a4efca8c80c
   zh: 9817ff3b4a721a22
 /deepseek-ai-dsh-game-mcp/use-this-package/set-up-another-agent:
-  en: 0c8967b1043e2a0b
-  zh: 24e4bef053991ab4
+  en: 713d6c6301025385
+  zh: 6ad75c2725627998
+/deepseek-ai-dsh-game-mcp/use-this-package/connect-through-a-private-network:
+  en: 1affa63f6ce33e5b
+  zh: 7fc1a23e6c27d29f
 /deepseek-ai-dsh-game-mcp/use-this-package/what-connected-agents-get:
   en: f0e7ecc41daf4046
   zh: 20438bab7618c23e
@@ -63,8 +66,8 @@
   en: 6578468390ce55ce
   zh: 54a86bfca528d960
 /deepseek-ai-dsh-game-mcp/understand-the-implementation:
-  en: 98a2b91ffa607d42
-  zh: 939127a404a38f4d
+  en: 107878e8bc0ecf71
+  zh: 86d8dd8706d2bc14
 /deepseek-ai-dsh-game-mcp/further-exploration:
   en: 8c600015d893df2e
   zh: 33a5fab34b032983
@@ -99,8 +102,8 @@
   en: 5399a2acb9dc48cb
   zh: 82b13390782ef9d1
 /deepseek-ai-dsh-game-mcp/model-experience/connected-agents-tool-results/what-the-model-sees:
-  en: d4e34b82b75bea19
-  zh: aebc39ecaf9fd9b6
+  en: 7ee622688ec4325b
+  zh: d41e271e887fc028
 /deepseek-ai-dsh-game-mcp/model-experience/connected-agents-tool-results/token-effect:
   en: 07ed163f108296bd
   zh: a563881a8830f06f
@@ -108,8 +111,8 @@
   en: 7d053967b4d79221
   zh: 8cace89f19a37967
 /deepseek-ai-dsh-game-mcp/known-limitations-and-deferred-work:
-  en: bc58e0e639419da1
-  zh: d9ce075b116b7611
+  en: ad8c2f6fa01b0320
+  zh: 4b86e860a3546506
 /deepseek-ai-dsh-game-mcp/known-limitations-and-deferred-work/dev-note:
   en: c57ff6f5e17476a1
   zh: d4ddbc379313cc16

@@ -708,18 +708,21 @@ export interface DesktopBuilds {
  * @param platforms - the platforms, in the order they build.
  * @param exportDesktop - exports the project for one platform.
  * @param signal - cancellation.
+ * @param benchmark - place instrumented local exports outside the regular release directories.
  * @returns the builds and the notes.
  * @throws {HarnessError} with the code {@link UNAVAILABLE} when this computer can build the game for none of the platforms.
  * @throws the failure of an export that this computer can do.
  */
 export async function exportDesktopBuilds(
   projectDir: string, platforms: readonly GodotDesktopPlatform[], exportDesktop: ReleaseDependencies['exportDesktop'], signal: AbortSignal,
+  benchmark = false,
 ): Promise<DesktopBuilds> {
   const builds: GodotDesktopExport[] = []
   const notes: string[] = []
   for (const platform of platforms) {
     try {
-      builds.push(await exportDesktop(projectDir, platform, join(projectDir, STATE_DIR, DESKTOP_BUILD_DIR, platform), signal))
+      const outputDir = join(projectDir, STATE_DIR, DESKTOP_BUILD_DIR, ...benchmark ? ['benchmark'] : [], platform)
+      builds.push(await exportDesktop(projectDir, platform, outputDir, signal))
     } catch (error) {
       if (!isExportUnavailable(error)) throw error
       notes.push(`There is no ${PLATFORM_NAMES[platform]} build. ${error.message}`)

@@ -4,7 +4,8 @@
  * release that its `runtimeVersion`, `runtimeManifestUrl`, and `runtimeManifestSha256` defaults pin, and
  * {@link LIBGODOT_RUNTIME} names the same one. `stageLibGodotRuntime` puts it into a source checkout's
  * `packages/gamedev/godot/libgodot/<platform>-<arch>/` folder for the end-to-end suites (`wasdengine-e2e-runtimes.ts`),
- * and `libGodotReleaseProblems` checks before a Desktop release that it installs.
+ * and `libGodotReleaseProblems` checks before a Desktop release that it installs. `libGodotSourceProblems` checks
+ * that the runtime tag and the Desktop release use the same patches, runner and build scripts.
  *
  * The runtime comes from a release manifest that `.github/workflows/wasd-libgodot.yml` publishes, by default the one
  * the Godot plugin's `runtimeManifestUrl` names, or from a `wasdengine/libgodot/build.sh --out` folder. The archive
@@ -17,8 +18,10 @@
  * `.github/workflows/wasd-desktop-windows.yml` imports this module with plain Node before it installs dependencies, so
  * the module and those it imports use only Node's built-in modules.
  */
+import { execFile } from 'node:child_process'
 import { readFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
+import { promisify } from 'node:util'
 import {
   fileSha256, isRecord, parseRuntimeArchive, placeRuntimeArchive, runtimeReleaseProblems, type PinnedRuntime, type PlacedRuntime,
   type RuntimeArchive, type RuntimeKind, type RuntimeTarget,
@@ -119,4 +122,26 @@ export async function stageLibGodotRuntime(
  */
 export async function libGodotReleaseProblems(env: NodeJS.ProcessEnv = {}): Promise<string[]> {
   return await runtimeReleaseProblems(LIBGODOT, env)
+}
+
+/**
+ * Compare the runtime inputs in the pinned tag with the Desktop commit. This reads local Git objects only.
+ * The Windows packaging workflow fetches the single tag before calling it in its shallow checkout.
+ * @param root - Repository root, defaulting to this checkout.
+ * @returns A problem if the inputs differ or the comparison cannot be made.
+ */
+export async function libGodotSourceProblems(root = resolve(import.meta.dirname, '../../..')): Promise<string[]> {
+  const tag = `libgodot-${LIBGODOT_RUNTIME.version}`
+  const paths = ['patches', 'build.sh', 'godot_runner.c', 'runtime.py'].map(path => `wasdengine/libgodot/${path}`)
+  let changed: string
+  try {
+    const result = await promisify(execFile)('git', ['diff', '--name-only', '--no-renames', `refs/tags/${tag}`, 'HEAD', '--', ...paths], {
+      cwd: root, encoding: 'utf8', windowsHide: true,
+    })
+    changed = result.stdout.trim()
+  } catch {
+    return [`Cannot compare the LibGodot sources at ${tag} and HEAD. Check that both commits are available locally.`]
+  }
+  if (changed === '') return []
+  return [`The LibGodot sources differ from ${tag} in ${changed.split(/\r?\n/u).join(', ')}. Publish and pin a matching runtime before releasing Desktop.`]
 }

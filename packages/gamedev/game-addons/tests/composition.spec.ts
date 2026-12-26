@@ -33,6 +33,7 @@ import TypertRegistry from '@deepseek-ai/dsh-typert-registry'
 import type { ApprovalRequest } from '@deepseek-ai/dsh-user-approval'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { loadCatalog } from '../src/catalog.ts'
+import { fileHashes } from '../src/files.ts'
 import GameAddons, { STORE_INDEX, TOOL_NAME } from '../src/index.ts'
 import { GameAddonManager, STORE_MARKER, STORE_SETUP_DIR } from '../src/manager.ts'
 import { PROMPT_SECTION, sessionPrompt } from '../src/prompt.ts'
@@ -206,6 +207,34 @@ describe('game add-ons plugin', () => {
     expect((await call(context, agent, TOOL_NAME, { action: 'remove', id: 'test-camera' })).isError).toBe(false)
     expect(await guideNames(context, project, agent)).toEqual([])
     expect(asked).toEqual([])
+  })
+
+  it('keeps manual copies in place for MCP and applies just the removal or update the owner reviewed', async () => {
+    const { ctx: context, project, mcpTools } = await compose()
+    const id = 'test-camera'
+    const file = join(project, 'addons', 'test_camera', 'mine.gd')
+    await mkdir(join(file, '..'), { recursive: true })
+    await writeFile(file, 'my own script')
+    const review = await context.gameAddons.review(project, id, 'install', signal)
+    expect(review.verified).toBe(false)
+    const mine = review.changes.find(item => item.path === 'mine.gd')
+    expect(mine?.change).toBe('delete')
+    expect(mine?.patch).toContain('-my own script')
+    for (const action of ['install', 'remove']) {
+      const tool = mcpTools.get(TOOL_NAME)!
+      const args = { action, id, project, replace: true, reviewed: { id, fingerprint: review.fingerprint } }
+      await expect(tool.definition.execute(args, { signal } as ToolRunContext)).rejects.toMatchObject({ code: 'GAME_ADDON_LOCALLY_MODIFIED' })
+    }
+    const owner = context.gameAddons
+    await expect(owner.applyReview(project, id, 'remove', review.fingerprint, signal)).rejects.toMatchObject({ code: 'GAME_ADDON_REVIEW_STALE' })
+    await expect(owner.applyReview(project, id, 'install', '', signal)).rejects.toMatchObject({ code: 'game-addons/invalid-review' })
+    expect(await readFile(file, 'utf8')).toBe('my own script')
+    expect((await owner.applyReview(project, id, 'install', review.fingerprint, signal)).join(' ')).toContain('.wasdengine/backups/test-camera/')
+    await writeFile(file, 'another change')
+    const removal = await owner.review(project, id, 'remove', signal)
+    expect(removal.verified).toBe(true)
+    const [backup] = await owner.applyReview(project, id, 'remove', removal.fingerprint, signal)
+    expect(await readFile(join(project, backup!, 'addons/test_camera/mine.gd'), 'utf8')).toBe('another change')
   })
 
   it('installs Blender add-ons for an Unreal game through the Session and MCP, without a Godot import', async () => {
@@ -904,31 +933,48 @@ describe('game_create_human', () => {
   })
 
   /** Record a helper in a project as an installation of WASD Engine at a version. */
-  async function recordHelpers(project: string, versions: Readonly<Record<string, string>>): Promise<void> {
+  async function recordHelpers(project: string, versions: Readonly<Record<string, string>>, pristine = false): Promise<void> {
     const addons = Object.entries(versions).map(([id, version]) => ({
       id, title: id, host: 'godot', version, license: 'CC0-1.0', paths: [`addons/${id.replace('-', '_')}`], installedAt: '2026-12-20T10:00:00.000Z',
     }))
     await mkdir(join(project, '.wasdengine'), { recursive: true })
     await writeFile(join(project, '.wasdengine/addons.json'), JSON.stringify({ format: 1, addons }))
+    if (pristine) {
+      const entries = await Promise.all(addons.map(async ({ id, version, installedAt, paths }) => {
+        const files = await fileHashes(join(project, paths[0]!), true, signal)
+        return [id, { version, installedAt, files: Object.fromEntries(files) }] as const
+      }))
+      await writeFile(join(project, '.wasdengine/addon-files.json'), JSON.stringify({ format: 1, addons: Object.fromEntries(entries) }))
+    }
   }
 
-  /** Leave in a project the copy of WASD Materials that WASD Engine 1.3.0 installed, with a change of the project's own. */
+  /** Leave an older copy of WASD Materials with a known shader. */
   async function leaveOlderMaterials(project: string, recorded = true): Promise<string> {
     const shader = join(project, 'addons/wasd_materials/eye.gdshader')
     await mkdir(join(shader, '..'), { recursive: true })
     await writeFile(shader, 'my own eyes')
-    if (recorded) await recordHelpers(project, { 'wasd-materials': '1.6.0' })
+    if (recorded) await recordHelpers(project, { 'wasd-materials': '1.6.0' }, true)
     return shader
   }
 
-  it.each(['hero', 'crowd'])('brings the helper of an earlier version up to date for a %s person, and says where the project\'s changes are', async (quality) => {
+  it.each(['modified', 'unverified'])('leaves a %s helper in place during implicit installation and tells the agent who must review it', async (kind) => {
+    const { project, run } = await cast(false, true, { 'wasd-materials': true })
+    const shader = await leaveOlderMaterials(project)
+    if (kind === 'unverified') await rm(join(project, '.wasdengine/addon-files.json'))
+    await writeFile(shader, 'a change the user made')
+    const made = JSON.parse(text(await run({ quality: 'crowd' }))) as { note: string }
+    expect(made).not.toHaveProperty('addons')
+    expect(made.note).toContain('Ask the user to review it in Add-ons')
+    expect(await readFile(shader, 'utf8')).toBe('a change the user made')
+  })
+
+  it.each(['hero', 'crowd'])('brings the helper of an earlier version up to date for a %s person, and says where the old version is', async (quality) => {
     const { project, run, imports } = await cast(false, true, { 'wasd-face': true, 'wasd-materials': true })
     const shader = await leaveOlderMaterials(project)
     const made = JSON.parse(text(await run({ quality }))) as { addons: string[] }
     const updated = made.addons.at(-1)
     expect(updated).toMatch(/^Updated WASD Materials from 1\.6\.0 to [\d.]+ \(CC0-1\.0\)\. The addons\/wasd_materials folder it replaced /u)
-    expect(updated).toMatch(/ Copy any changes made in it from there\.$/u)
-    const backup = / is kept in (\S+)\. /u.exec(updated!)![1]!
+    const backup = / is kept in (\S+)\.$/u.exec(updated!)![1]!
     expect(await readFile(join(project, backup, 'eye.gdshader'), 'utf8')).toBe('my own eyes')
     expect(await readFile(shader, 'utf8')).toBe(await readFile(join(CATALOG_DIR, 'wasd-materials/addon/eye.gdshader'), 'utf8'))
     // A crowd rig has no face to move.
@@ -942,18 +988,18 @@ describe('game_create_human', () => {
     const script = join(project, 'addons/wasd_character/secondary_motion.gd')
     await mkdir(join(script, '..'), { recursive: true })
     await writeFile(script, 'my own motion')
-    await recordHelpers(project, { 'wasd-character': '1.3.1' })
+    await recordHelpers(project, { 'wasd-character': '1.3.1' }, true)
     // A crowd person's hair has nothing that sways.
     expect(JSON.parse(text(await run({ name: 'Afar', quality: 'crowd' })))).not.toHaveProperty('addons')
     expect(await readFile(script, 'utf8')).toBe('my own motion')
     const { addons } = JSON.parse(text(await run())) as { addons: string[] }
     expect(addons).toHaveLength(1)
-    expect(addons[0]).toMatch(/^Updated WASD Character from 1\.3\.1 to [\d.]+ \(CC0-1\.0\)\. .* Copy any changes made in it from there\.$/u)
+    expect(addons[0]).toMatch(/^Updated WASD Character from 1\.3\.1 to [\d.]+ \(CC0-1\.0\)\. .* is kept in .*\.$/u)
     expect(await readFile(script, 'utf8')).toBe(await readFile(join(CATALOG_DIR, 'wasd-character/addon/secondary_motion.gd'), 'utf8'))
   })
 
   it.each([
-    ['of the project\'s own', false, 'If it is older, the person\'s hair does not sway: install wasd-character with game_addons and replace: true'],
+    ['of the project\'s own', false, 'If it is older, the person\'s hair does not sway: ask the user to review wasd-character in Add-ons'],
     ['that cannot be replaced', true, 'Without current helper add-ons the person\'s hair does not sway. '],
   ])('says that the hair stays stiff with a WASD Character %s', async (_what, recorded, said) => {
     const { project, run } = await cast(false, true, { 'wasd-character': true })
@@ -970,7 +1016,7 @@ describe('game_create_human', () => {
   })
 
   it.each([
-    ['without a record', false, true, 'addons/wasd_materials has no WASD Engine record and differs from WASD Materials ', 'replace: true'],
+    ['without a record', false, true, 'addons/wasd_materials has no WASD Engine record and differs from WASD Materials ', 'review wasd-materials in Add-ons'],
     ['that the user turned off', true, false, 'WASD Materials is turned off in Add-ons, so the project\'s copy was not updated', 'Ask the user to turn it on'],
   ])('leaves an older helper %s alone and says what to do about it', async (_what, recorded, allowed, left, advice) => {
     const { project, run, imports } = await cast(false, true, { 'wasd-materials': allowed })
@@ -1067,7 +1113,7 @@ describe('game_create_human', () => {
     expect((await run({}, controller.signal)).isError).toBe(true)
     const told = JSON.parse(text(await run())) as { addons: string[]; note: string }
     expect(told.addons).toHaveLength(1)
-    expect(told.addons[0]).toMatch(/^Updated WASD Materials from 1\.6\.0 to .* Copy any changes made in it from there\.$/u)
+    expect(told.addons[0]).toMatch(/^Updated WASD Materials from 1\.6\.0 to .* is kept in .*\.$/u)
     expect(told.note).toBe('GLB saved. Import pending. Too little free memory to start Godot. The same call imports it without building it again.')
     const last = JSON.parse(text(await run())) as object
     expect(last).not.toHaveProperty('addons')

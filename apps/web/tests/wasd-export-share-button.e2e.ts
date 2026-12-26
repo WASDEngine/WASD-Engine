@@ -233,6 +233,8 @@ describe('web e2e: Export / Share button of a game project Session', () => {
     // Every share includes Windows and macOS; the Web build starts checked, as recommended, and the user takes it out.
     expect(await dialog.getByRole('checkbox', { name: /Windows|macOS/u }).count()).toBe(0)
     expect(await dialog.getByText('Always included').count()).toBe(2)
+    const benchmark = page.getByRole('checkbox', { name: 'Benchmark desktop builds' })
+    expect(await benchmark.count()).toBe(0)
     const web = dialog.getByRole('checkbox', { name: 'Web', exact: true })
     expect(await web.isChecked()).toBe(true)
     await web.uncheck()
@@ -247,6 +249,9 @@ describe('web e2e: Export / Share button of a game project Session', () => {
     expect(await dialog.getByRole('checkbox', { name: 'Windows' }).isChecked()).toBe(true)
     expect(await dialog.getByRole('checkbox', { name: 'macOS' }).isChecked()).toBe(true)
     expect(await dialog.getByRole('checkbox', { name: 'iOS', exact: true }).isChecked()).toBe(false)
+    expect(await benchmark.isChecked()).toBe(false)
+    await benchmark.check()
+    await benchmark.uncheck()
     await dialog.getByRole('checkbox', { name: 'Android', exact: true }).check()
     await dialog.getByRole('checkbox', { name: 'Web', exact: true }).check()
     settled = scaffold.whenTurnSettled()

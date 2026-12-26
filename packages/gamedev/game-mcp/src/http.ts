@@ -26,9 +26,9 @@ export type HttpHandler = (request: Request, body: Uint8Array<ArrayBuffer> | und
  * Decide whether to read and handle a request, from its line and headers alone.
  * @param request - the request, without its body.
  * @returns the answer to a request that its line and headers settle, such as a refused one, whose body is then never
- *   read, or undefined to admit it.
+ *   read, or the handler bound to the admitted request's credential.
  */
-export type HttpAdmission = (request: Request) => Response | undefined
+export type HttpAdmission = (request: Request) => Response | HttpHandler
 
 /** A listening loopback server. */
 export interface HttpListener {
@@ -42,16 +42,15 @@ export interface HttpListener {
  * Listen on a loopback port.
  * @param port - port to bind; 0 binds a free one.
  * @param admit - refuses a request before its body is read.
- * @param handler - answers each admitted request.
  * @param report - receives failures of a request after its response began, and server errors after binding.
  * @returns the listener once it is bound.
  * @throws the bind failure, such as `EADDRINUSE`.
  */
 export async function listenLoopback(
-  port: number, admit: HttpAdmission, handler: HttpHandler, report: (error: unknown) => void,
+  port: number, admit: HttpAdmission, report: (error: unknown) => void,
 ): Promise<HttpListener> {
   const server = createServer((request, response) => {
-    void serve(request, response, admit, handler).catch((error: unknown) => {
+    void serve(request, response, admit).catch((error: unknown) => {
       report(error)
       if (!response.headersSent) response.writeHead(500, { 'content-type': 'text/plain; charset=utf-8' })
       response.end()
@@ -95,9 +94,11 @@ async function readBody(request: IncomingMessage, limit: number): Promise<Uint8A
   return size > limit ? undefined : new Uint8Array(Buffer.concat(chunks))
 }
 
-async function serve(incoming: IncomingMessage, outgoing: ServerResponse, admit: HttpAdmission, handler: HttpHandler): Promise<void> {
+async function serve(incoming: IncomingMessage, outgoing: ServerResponse, admit: HttpAdmission): Promise<void> {
   const target = incoming.url ?? '/'
-  if (!target.startsWith('/')) {
+  // Node's combined headers can silently discard a second Host or Authorization header.
+  if (!target.startsWith('/') || target.startsWith('//') || target.startsWith('/\\')
+    || ['host', 'origin', 'authorization'].some(name => (incoming.headersDistinct[name]?.length ?? 0) > 1)) {
     outgoing.writeHead(400, { 'content-type': 'text/plain; charset=utf-8' }).end('Bad request')
     return
   }
@@ -110,8 +111,10 @@ async function serve(incoming: IncomingMessage, outgoing: ServerResponse, admit:
   }
   const url = new URL(target, `http://${LOOPBACK_HOST}`)
   const method = incoming.method ?? 'GET'
-  let response = admit(new Request(url, { method, headers }))
-  if (response !== undefined) {
+  const admission = admit(new Request(url, { method, headers }))
+  let response: Response
+  if (admission instanceof Response) {
+    response = admission
     // The settled request's body stays unread; Node discards it, and the connection closes after the answer.
     outgoing.shouldKeepAlive = false
   } else {
@@ -124,7 +127,7 @@ async function serve(incoming: IncomingMessage, outgoing: ServerResponse, admit:
       }
     }
     const request = new Request(url, { method, headers, signal: caller.signal, ...body === undefined ? {} : { body } })
-    response = await handler(request, body)
+    response = await admission(request, body)
   }
   outgoing.writeHead(response.status, Object.fromEntries(response.headers))
   if (response.body === null) {

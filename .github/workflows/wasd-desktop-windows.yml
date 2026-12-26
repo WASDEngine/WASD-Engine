@@ -98,19 +98,30 @@ jobs:
       # runtime, whose Windows build no other check downloads, and the Web export template, which
       # wasdengine-github-release.ts publish requires too. The check runs first, because packaging takes an hour. A test
       # runs it as well and reports its problems as warnings, so that they show before a tag needs the releases.
+      # Fetch just the pinned LibGodot tag for comparison with the runtime sources in this shallow checkout.
       - name: Require the releases that the app downloads
         timeout-minutes: 30
         run: |
           node --input-type=module --eval @'
           const { blenderReleaseProblems } = await import('./apps/desktop/scripts/wasdengine-blender.ts')
-          const { libGodotReleaseProblems } = await import('./apps/desktop/scripts/wasdengine-libgodot.ts')
+          const { LIBGODOT_RUNTIME, libGodotReleaseProblems, libGodotSourceProblems } = await import('./apps/desktop/scripts/wasdengine-libgodot.ts')
           const { pinnedWebTemplateProblems } = await import('./apps/desktop/scripts/wasdengine-web-template-release.ts')
+          const { execFileSync } = await import('node:child_process')
           const { appendFileSync } = await import('node:fs')
           const test = process.env.RELEASE_TAG === ''
+          const ref = `refs/tags/libgodot-${LIBGODOT_RUNTIME.version}`
+          const sourceProblems = []
+          try {
+            execFileSync('git', ['fetch', '--depth=1', '--no-tags', 'origin', `${ref}:${ref}`], { stdio: 'pipe' })
+            sourceProblems.push(...await libGodotSourceProblems())
+          } catch {
+            sourceProblems.push(`Could not fetch ${ref} to verify the pinned LibGodot sources.`)
+          }
           const blender = await blenderReleaseProblems()
           // A branch whose Blender pin is ahead of its release, as while the runtime is bumped, has none to download.
           if (blender.length > 0) appendFileSync(process.env.GITHUB_ENV, 'BLENDER_RELEASE_MISSING=1\n')
           const problems = [
+            ...sourceProblems,
             ...blender.map(problem => `The app could not install Blender: ${problem}`),
             ...(await libGodotReleaseProblems()).map(problem => `The app could not install Godot: ${problem}`),
             ...(await pinnedWebTemplateProblems()).map(problem => test ? problem : `${problem}. Re-run this workflow once the tag's Web template downloads as pinned.`),

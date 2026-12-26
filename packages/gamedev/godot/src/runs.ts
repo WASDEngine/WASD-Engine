@@ -18,7 +18,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session'
 import { GODOT_ERROR, GodotError } from './errors.ts'
 import { addIssues, countIssues, type ReportMark, type UnreportedIssues } from './logs.ts'
 import type { GodotRun } from './run.ts'
-import type { GodotRuntimeKind } from './types.ts'
+import type { GodotRuntimeKind, GodotRunView } from './types.ts'
 
 /** What a follow stream is woken for. */
 export type SessionChange = 'run' | 'logs' | 'end'
@@ -355,6 +355,22 @@ export class GodotSessions {
     this.byAgent.set(agent, session)
     this.releases.set(session, agent.ctx.effect(() => () => this.close(session), 'godot.session'))
     return session
+  }
+
+  /**
+   * Find the reference for a local benchmark without guessing between concurrent playtests.
+   * @param projectDir - canonical project path.
+   * @returns the only active preview of this project, when unambiguous.
+   */
+  benchmarkPreview(projectDir: string): GodotRunView | undefined {
+    let candidate: GodotRunView | undefined
+    for (const session of this.releases.keys()) {
+      const view = session.game?.view()
+      if (view?.projectDir !== projectDir || view.phase !== 'running') continue
+      if (candidate !== undefined) return undefined
+      candidate = view
+    }
+    return candidate
   }
 
   /**

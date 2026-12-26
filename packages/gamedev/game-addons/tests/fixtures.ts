@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { DownloadHost } from '@deepseek-ai/dsh-game-mcp/kit'
 import { zipSync } from 'fflate'
+import type { GameAddonManager, InstallOptions } from '../src/manager.ts'
 import type { GameAddon } from '../src/types.ts'
 
 /** A scratch folder removed by {@link Scratch.cleanup}. */
@@ -276,4 +277,16 @@ export function fakeDownloads(archives: Readonly<Record<string, Uint8Array>> = {
       return Promise.resolve()
     },
   }
+}
+
+/**
+ * The decision to replace just the project's copy of the camera as shown by the review.
+ * @param manager - add-on manager for this catalog.
+ * @param project - absolute project directory.
+ * @returns the owner's installation options.
+ */
+export async function reviewedCamera(manager: GameAddonManager, project: string): Promise<InstallOptions> {
+  const id = 'test-camera'
+  const { fingerprint } = await manager.review(project, id, 'install', new AbortController().signal)
+  return { replace: true, reviewed: { id, fingerprint } }
 }

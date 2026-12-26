@@ -152,6 +152,7 @@ const DEFAULT_EXCLUDES = [
   '!/.wasdengine/game.json',
   '!/.wasdengine/addons.json',
   '!/.wasdengine/addon-settings.json',
+  '!/.wasdengine/addon-files.json',
   '!/.wasdengine/credits.json',
   '!/.wasdengine/music.json',
   '.DS_Store',

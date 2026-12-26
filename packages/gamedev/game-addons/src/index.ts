@@ -45,7 +45,7 @@ import { PROMPT_SECTION, sessionPrompt } from './prompt.ts'
 import { addonSetup, setupAddons } from './setup.ts'
 import { gameAddonSkillProvider } from './skills.ts'
 import { gameAddonToolDefinition, SESSION_WORDING, TOOL_NAME, type GameAddonToolHost } from './tools.ts'
-import type { GameAddon, GameAddonHost, GameAddonsCatalogView, GameAddonsProjectView, GameAddonToolSetup } from './types.ts'
+import type { GameAddon, GameAddonAction, GameAddonReview, GameAddonHost, GameAddonsCatalogView, GameAddonsProjectView, GameAddonToolSetup } from './types.ts'
 
 export type * from './types.ts'
 export { GameAddonCatalogError, loadCatalog, parseGuide, searchCatalog } from './catalog.ts'
@@ -326,6 +326,54 @@ export default class GameAddons extends TypertRemoteService {
       addons: await this.manager.views(projectDir),
       icons: this.manager.catalog.icons,
     }
+  }
+
+  /** A review targets exactly the folder shown by the project view, never a newly discovered child. */
+  private async reviewProject(directory: string, id: string, action: string, signal: AbortSignal): Promise<string> {
+    if (!isAbsolute(directory) || (action !== 'install' && action !== 'remove') || this.manager.entry(id).host !== 'godot') {
+      throw new RemoteError('game-addons/invalid-review', 'Choose a Godot add-on and a project to review.', {})
+    }
+    return await addonProject(directory, directory, signal)
+  }
+
+  /**
+   * Preview the current folder against a proposed replacement or removal for the project owner.
+   * @param directory - absolute project directory shown by the Add-ons dialog.
+   * @param id - catalog id.
+   * @param action - the operation to review.
+   * @param signal - cancellation.
+   * @returns changed files and an identifier valid only for this comparison.
+   */
+  @Remote
+  async review(directory: string, id: string, action: GameAddonAction, signal: AbortSignal): Promise<GameAddonReview> {
+    const folder = await this.reviewProject(directory, id, action, signal)
+    return await this.manager.review(folder, id, action, signal)
+  }
+
+  /**
+   * Apply the owner's decision after checking the proposed and current copies again under the project lock.
+   * @param directory - absolute project directory shown by the Add-ons dialog.
+   * @param id - catalog id.
+   * @param action - operation the owner selected.
+   * @param fingerprint - the comparison the owner reviewed.
+   * @param signal - cancellation before committing the change.
+   * @returns the backup location and any import issues.
+   */
+  @Remote
+  async applyReview(directory: string, id: string, action: GameAddonAction, fingerprint: string, signal: AbortSignal): Promise<string[]> {
+    const folder = await this.reviewProject(directory, id, action, signal)
+    if (!/^[a-f0-9]{64}$/u.test(fingerprint)) {
+      throw new RemoteError('game-addons/invalid-review', 'Review the files again before applying this change.', {})
+    }
+    if (action === 'remove') {
+      const result = await this.manager.remove(folder, id, signal, fingerprint)
+      const notes = result.backup === undefined ? [] : [result.backup]
+      if (result.references.length > 0) notes.push(`Still referenced by ${result.references.join(', ')}.`)
+      if (result.kept !== undefined) notes.push(`Kept your project settings for ${result.kept.join(', ')}.`)
+      return notes
+    }
+    const result = await this.manager.install(folder, id, { replace: true, reviewed: { id, fingerprint } }, signal)
+    return [...result.notes, ...result.importIssues]
   }
 
   /**

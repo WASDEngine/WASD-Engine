@@ -74,10 +74,16 @@ const PROJECT = {
     '\telif event is InputEventKey and event.keycode == KEY_W:', '\t\tprint("W ", "down" if event.pressed else "up")', '',
   ].join('\n'),
   'uses_state.gd': 'extends Node\nfunc total() -> int:\n\treturn GameState.score + 1\n',
+  'replay.gd': [
+    'extends Node2D', 'var score := 0', 'func _wasd_replay_start(initial):', '\tscore = initial',
+    'func _physics_process(_delta):', '\tif Input.is_action_pressed("ui_right"):', '\t\tscore += 1',
+    'func _wasd_replay_checkpoint():', '\treturn str(score)', '',
+  ].join('\n'),
   'main.tscn': [
     '[gd_scene format=3]', '', '[ext_resource type="Script" path="res://player.gd" id="1"]',
+    '[ext_resource type="Script" path="res://replay.gd" id="4"]',
     '[ext_resource type="Script" path="res://counter.gd" id="2"]', '[ext_resource type="Script" path="res://keys.gd" id="3"]', '',
-    '[node name="Main" type="Node2D"]', '',
+    '[node name="Main" type="Node2D"]', 'script = ExtResource("4")', '',
     '[node name="Bg" type="ColorRect" parent="."]', 'offset_right = 640.0', 'offset_bottom = 360.0', 'color = Color(0.2, 0.4, 0.8, 1)', '',
     '[node name="Label" type="Label" parent="."]', 'offset_left = 100.0', 'offset_top = 100.0', 'text = "Hello from libgodot"', '',
     '[node name="Player" type="ColorRect" parent="."]', 'offset_left = 300.0', 'offset_top = 200.0', 'offset_right = 340.0', 'offset_bottom = 240.0',
@@ -551,6 +557,7 @@ describe.skipIf(runner === undefined || library === undefined || !existsSync(run
           { path: 'res://game_state.gd', nodes: 1, processing: 0, physicsProcessing: 0 },
           { path: 'res://keys.gd', nodes: 1, processing: 0, physicsProcessing: 0 },
           { path: 'res://player.gd', nodes: 1, processing: 1, physicsProcessing: 0 },
+          { path: 'res://replay.gd', nodes: 1, processing: 0, physicsProcessing: 1 },
         ],
       },
     })
@@ -686,6 +693,16 @@ describe.skipIf(runner === undefined || library === undefined || !existsSync(run
       + 'ui_left, ui_right, ui_up, and ui_down')
   }, 60_000)
 
+  it('replays the same physics ticks twice and catches a divergent checkpoint', async () => {
+    const event = { kind: 'action', action: 'ui_right', pressed: true }
+    const events = [event, { ...event, pressed: false }]
+    const replay = { seed: 7, ticks: [0, 5], checkpoint: '12' }
+    const step = { events, replay }
+    const result = await callTool(c, 'godot_play', { restart: false, steps: [step, step, { events, replay: { ...replay, checkpoint: '13' } }] })
+    expect(text(result).match(/Checkpoint "12"/gu)).toHaveLength(2)
+    expect(text(result)).toContain('Replay diverged')
+  }, 60_000)
+
   it('pauses, steps exactly the requested frames, and resumes', async () => {
     expect(text(await callTool(c, 'godot_control', { action: 'pause' }))).toMatch(/paused/u)
     const before = await counted()
@@ -783,7 +800,7 @@ describe.skipIf(runner === undefined || library === undefined || !existsSync(run
     const checked = await callTool(c, 'godot_check')
     expect(checked.isError, text(checked)).toBe(false)
     expect(text(checked)).toContain('[script_error] res://broken.gd:3: Parse Error: Expected ":" after "if" condition, found "Newline" instead.')
-    expect(checked.value).toMatchObject({ checked: 6, total: 6, files: [{ path: 'res://broken.gd' }] })
+    expect(checked.value).toMatchObject({ checked: 7, total: 7, files: [{ path: 'res://broken.gd' }] })
     expect(existsSync(join(c.project, AUTOLOAD_MARKER))).toBe(false)
     expect(text(await callTool(c, 'godot_stop'))).toBe('Stopped the game.')
   }, 120_000)

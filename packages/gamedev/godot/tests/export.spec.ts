@@ -1,6 +1,6 @@
 /** Exports write a temporary preset, restore the project's presets, and report the build or why there is none. */
 import { readFileSync } from 'node:fs'
-import { access, appendFile, mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
+import { access, appendFile, mkdir, readFile, readdir, symlink, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join, parse } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -629,7 +629,7 @@ posix('exportDesktop', () => {
     platform: GodotDesktopPlatform,
     config: FakeGodotConfig,
     before?: (project: string) => Promise<void>,
-    options: { readonly scaled?: boolean; readonly timeoutMs?: number } = {},
+    options: { readonly scaled?: boolean; readonly timeoutMs?: number; readonly benchmark?: boolean } = {},
   ) {
     const dir = await scratch('export-desktop')
     folders.push(dir)
@@ -642,7 +642,7 @@ posix('exportDesktop', () => {
     const restoreDir = join(dir.root, 'data', 'export-restore')
     const run = () => exportDesktop({
       subprocess: host.subprocess, runtime: { kind: 'libgodot', runner: dir.fakeGodot, library: dir.fakeLibrary }, projectDir: project, outputDir,
-      platform, template: `/templates/${platform}`, hostPid: process.pid, timeoutMs: options.timeoutMs ?? 5000, graceMs: 500, outputBytes: 64 * 1024, signal,
+      platform, benchmark: options.benchmark === true, template: `/templates/${platform}`, hostPid: process.pid, timeoutMs: options.timeoutMs ?? 5000, graceMs: 500, outputBytes: 64 * 1024, signal,
       restoreDir,
     })
     return { project, outputDir, restoreDir, run }
@@ -836,6 +836,34 @@ posix('exportDesktop', () => {
     const exportEntry = (await fakeLog(project)).find(entry => entry.preset !== undefined) as ExportEntry
     expect(exportEntry.project).toBe(settings)
     expect(exportEntry.splashBytes).toBe('studio'.length)
+  })
+
+  it('builds an instrumented standalone game from an isolated copy and leaves the original untouched', async () => {
+    const { project, run } = await prepareDesktop('windows', { export: { files: { 'Fake game.zip': 'zip' } } }, undefined, { benchmark: true })
+    const before = await readFile(join(project, 'project.godot'), 'utf8')
+    expect(await run()).toMatchObject({ projectDir: project, entry: 'Fake game.zip' })
+    expect(await readFile(join(project, 'project.godot'), 'utf8')).toBe(before)
+    expect(await exists(join(project, 'wasd_benchmark.gd'))).toBe(false)
+    expect(await exists(join(project, 'export_presets.cfg'))).toBe(false)
+  })
+
+  it('keeps linked folders out of the benchmark output cleanup', async () => {
+    const { project, run } = await prepareDesktop('windows', {}, undefined, { benchmark: true })
+    const original = join(project, 'assets')
+    await mkdir(join(original, 'windows'), { recursive: true })
+    const file = join(original, 'windows', 'keep.txt')
+    await writeFile(file, 'keep')
+    await mkdir(join(project, '.wasdengine'))
+    await symlink(original, join(project, '.wasdengine', 'desktop'))
+    await expect(run()).rejects.toThrow('without links')
+    expect(await readFile(file, 'utf8')).toBe('keep')
+  })
+
+  it('refuses to replace a game autoload with the benchmark', async () => {
+    const { run } = await prepareDesktop('windows', {}, async (dir) => {
+      await appendFile(join(dir, 'project.godot'), '\n[autoload]\nWasdBenchmark="*res://mine.gd"\n')
+    }, { benchmark: true })
+    await expect(run()).rejects.toThrow('already uses the WasdBenchmark')
   })
 
   it('names WASD Engine\'s boot splash for a light splash color and none for a project that turns the image off', async () => {

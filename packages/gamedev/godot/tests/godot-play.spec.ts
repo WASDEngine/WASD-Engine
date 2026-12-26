@@ -66,6 +66,39 @@ async function stepRequests(c: Composition): Promise<Array<Record<string, unknow
 const PRINTED = [{ level: 'stdout', message: 'score 3', time_ms: 1 }]
 
 posix('godot_play', () => {
+  it('samples real frame times before rendering two independent camera angles', async () => {
+    const c = await started()
+    const camera = { position: [1, 2, 5], target: [0, 0, 0] }
+    const other = { ...camera, position: [2, 4, -1] }
+    const result = await callTool(c, 'godot_play', {
+      steps: [{ measure: 0.25, shot: 'front', camera }, { shot: 'back', camera: other }],
+    })
+    expect(value(result)).toMatchObject({ steps: [{ action: 'measure', sample: { fps: 0 } }, { action: 'none' }] })
+    const requests = (await fakeRequests(c.project)).filter(call => ['performance', 'view'].includes(String(call.type)))
+    expect(requests).toMatchObject([{ type: 'performance', seconds: 0.25 }, { type: 'view', camera }, { type: 'view', camera: other }])
+  })
+
+  it('rejects ambiguous physics tick schedules before starting the game', async () => {
+    const c = await setup()
+    const event = { kind: 'action', action: 'ui_right', pressed: true }
+    for (const step of [
+      { replay: { seed: 7, ticks: [0] } },
+      { replay: { seed: 7, ticks: [1, 0] }, events: [event, event] },
+      { replay: { seed: 7, ticks: [0] }, events: [event, event] },
+      { replay: { seed: 7, ticks: [0] }, events: [{ wait: 1 }] },
+      { replay: { seed: 7, ticks: [0] }, events: [{ ...event, hold: 0.2 }] },
+    ]) expect((await callTool(c, 'godot_play', { steps: [step] })).isError).toBe(true)
+    expect(await games(c)).toHaveLength(0)
+  })
+
+  it('checks measurements and camera vectors before starting a playtest', async () => {
+    const c = await setup()
+    for (const step of [{ measure: 0 }, { measure: 1, code: 'return 2' }, { shot: 'bad', camera: { position: [1, 2], target: [0, 0, 0] } }]) {
+      expect((await callTool(c, 'godot_play', { steps: [step] })).isError).toBe(true)
+    }
+    expect(await games(c)).toHaveLength(0)
+  })
+
   it('starts the game when none runs, and runs code, events, a click, and one shot that is the screenshot itself', async () => {
     const c = await setup({
       game: {

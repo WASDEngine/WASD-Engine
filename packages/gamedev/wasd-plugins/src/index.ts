@@ -506,9 +506,11 @@ export default class WasdPlugins extends TypertRemoteService {
           }
           return await images.save(data, 'image/jpeg', basename(path), exec.signal)
         },
-        exportDesktop: (projectDir, platforms, signal) => this.projects.run(projectDir, signal, async () => {
+        exportDesktop: (projectDir, platforms, signal, benchmark = false) => this.projects.run(projectDir, signal, async () => {
           const lacked = await addLackedExtensions(projectDir, await readMultiplayerConfig(projectDir), nativeExtensions, signal)
-          const { builds, notes } = await exportDesktopBuilds(projectDir, platforms, exportDesktop, signal)
+          const timed: ReleaseDependencies['exportDesktop'] = (dir, platform, outputDir, caller) =>
+            scope.godot.exportDesktop({ projectDir: dir, platform, outputDir, benchmark: true }, caller)
+          const { builds, notes } = await exportDesktopBuilds(projectDir, platforms, benchmark ? timed : exportDesktop, signal, benchmark)
           const extensions = lacked === undefined ? [] : [lackedExtensionsNote(lacked)]
           return {
             projectDir,

@@ -58,8 +58,9 @@
  */
 import { Buffer } from 'node:buffer'
 import { createHash } from 'node:crypto'
-import { chmod, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
-import { homedir } from 'node:os'
+import { constants } from 'node:fs'
+import { chmod, copyFile, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
+import { homedir, tmpdir } from 'node:os'
 import { dirname, extname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
@@ -78,7 +79,7 @@ import { parseProjectSettings } from './project.ts'
 import { launcherArgv, type ResolvedGodotRuntime } from './runtime.ts'
 import { WEB_CLIPBOARD_HEAD_INCLUDE } from './web-clipboard.ts'
 import type {
-  GodotDesktopExport, GodotDesktopPlatform, GodotMobileExport, GodotMobilePlatform, GodotServerExport, GodotWebExport,
+  GodotDesktopExport, GodotDesktopPlatform, GodotMobileExport, GodotMobilePlatform, GodotRunView, GodotServerExport, GodotWebExport,
 } from './types.ts'
 
 /** Name of the export preset the Web export writes for the duration of one export. */
@@ -262,6 +263,10 @@ export type WebExportOptions = ExportOptions
 
 /** Parameters of one desktop export process. */
 export interface DesktopExportOptions extends ExportOptions {
+  /** Instrument a throwaway project copy for a local performance test. */
+  readonly benchmark?: boolean
+  /** Active preview to compare against in a local benchmark only. */
+  readonly reference?: GodotRunView | undefined
   /** The platform to build for; `template` is its release template: the Windows `.exe` or the macOS `.zip`. */
   readonly platform: GodotDesktopPlatform
 }
@@ -1611,6 +1616,90 @@ async function runPackagedExport(options: ExportOptions, plan: PackagedExportPla
  * reports that the export failed or could not sign the macOS app.
  */
 export async function exportDesktop(options: DesktopExportOptions): Promise<GodotDesktopExport> {
+  if (options.benchmark !== true) return await buildDesktop(options)
+  requireOwnOutputDir(options.projectDir, options.outputDir)
+  await checkBenchmarkFolder(options.projectDir, options.outputDir)
+  await replayExportRestore(options.restoreDir, options.projectDir)
+  const scratch = await mkdtemp(join(tmpdir(), 'wasd-benchmark-'))
+  try {
+    const toScratch = relative(await realpath(options.projectDir), await realpath(scratch))
+    if (toScratch !== '..' && !toScratch.startsWith(`..${sep}`) && !isAbsolute(toScratch)) {
+      throw new GodotExportError('Choose a temporary folder outside the project for benchmark builds.')
+    }
+    const projectDir = join(scratch, 'game')
+    await copySources(options.projectDir, projectDir, options.signal)
+    const project = join(projectDir, PROJECT_FILE)
+    const source = await readFile(project, 'utf8')
+    if (/^\s*"?WasdBenchmark"?\s*=/mu.test(source)) throw new GodotExportError('The game already uses the WasdBenchmark autoload name.')
+    const script = 'wasd_benchmark.gd'
+    const template = await readFile(new URL('../runtime/wasd_benchmark.gd', import.meta.url), 'utf8')
+    const reference = benchmarkReference(options.reference)
+    await writeFile(join(projectDir, script), template.replace('const PREVIEW := {}', () => `const PREVIEW := ${JSON.stringify(reference)}`),
+      { flag: 'wx' })
+    const instrumented = withSectionLine(source, 'autoload', `WasdBenchmark="*res://${script}"`, true)
+    await writeFile(project, instrumented)
+    const build = await buildDesktop({ ...options, projectDir, restoreDir: join(scratch, 'restore') })
+    return { ...build, projectDir: options.projectDir }
+  } finally {
+    await rm(scratch, { recursive: true, force: true })
+  }
+}
+
+/**
+ * Pick only settings that the standalone build can compare. Never embed project paths, launch arguments or session ids.
+ * @param view - the only running preview, if available.
+ * @returns render settings keyed as in the standalone benchmark report.
+ */
+export function benchmarkReference(view: GodotRunView | undefined): Record<string, string | number> {
+  if (view?.preview === undefined) return {}
+  const { adapter, viewportWidth, viewportHeight, vsyncMode, scale3D, frameCap } = view.preview
+  return {
+    viewportWidth, viewportHeight, scale3D, vsyncMode, frameCap, adapter,
+    ...view.width === undefined ? {} : { width: view.width },
+    ...view.height === undefined ? {} : { height: view.height },
+    ...view.renderer === undefined ? {} : { renderer: view.renderer },
+    ...view.scene?.startsWith('res://') === true ? { scene: view.scene } : {},
+  }
+}
+
+/**
+ * Check even the ignored state directory. A link at desktop/benchmark must never redirect the output cleanup.
+ * @param project - source root.
+ * @param output - dedicated folder underneath the project.
+ */
+async function checkBenchmarkFolder(project: string, output: string): Promise<void> {
+  const path = relative(project, output)
+  if (path === '..' || path.startsWith(`..${sep}`) || isAbsolute(path)) {
+    throw new GodotExportError('The benchmark output must be in the project folder.')
+  }
+  let parent = project
+  for (const part of path.split(sep)) {
+    parent = join(parent, part)
+    try {
+      if (!(await lstat(parent)).isDirectory()) throw new GodotExportError(`The benchmark needs a directory without links at ${parent}.`)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return
+      throw error
+    }
+  }
+}
+
+/** Keep the instrumented main loop, imports and settings out of the original project and all ordinary builds. */
+async function copySources(source: string, destination: string, signal: AbortSignal): Promise<void> {
+  signal.throwIfAborted()
+  await mkdir(destination)
+  for (const entry of await readdir(source, { withFileTypes: true })) {
+    signal.throwIfAborted()
+    if (entry.name === '.godot' || entry.name === '.wasdengine' || entry.name === '.git') continue
+    const from = join(source, entry.name)
+    const to = join(destination, entry.name)
+    if (entry.isDirectory()) await copySources(from, to, signal)
+    else if (entry.isFile()) await copyFile(from, to, constants.COPYFILE_FICLONE | constants.COPYFILE_EXCL)
+    else throw new GodotExportError(`A standalone benchmark needs a project of regular files. Replace the link or special file at ${from} first.`)
+  }
+}
+
+async function buildDesktop(options: DesktopExportOptions): Promise<GodotDesktopExport> {
   const microphone = usesMicrophone(await readFile(join(options.projectDir, PROJECT_FILE), 'utf8'))
   const { entry, bytes, warnings } = await runPackagedExport(options, {
     preset: DESKTOP_EXPORT_PRESETS[options.platform],

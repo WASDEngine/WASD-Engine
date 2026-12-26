@@ -47,8 +47,8 @@ Use static types (`var health: int = 3`, `func hurt(amount: int) -> void:`), kee
 2. `godot_run` imports the assets and starts the game. Every Godot result ends with the errors and warnings logged since the previous one; `godot_logs` returns the full log.
 3. Look before you claim it works: one `godot_play` call restarts the game when a file changed, plays steps (code, Input Map actions or keys, clicks on buttons by their text, waits, shots), and returns what each did and one image of all shots.
 4. Read state instead of guessing: `godot_eval` evaluates an expression such as `scene.get_node("Player").position`, and `godot_scene_tree` lists the running nodes. `godot_control` pauses, steps frames, and resumes.
-5. Measure speed instead of guessing: when the game slows, or a change adds many nodes, effects, or bodies, compare `godot_performance` before and after.
-6. Stop the game with `godot_stop` when done; the user sees every run live in the Game tab and can play it.
+5. Warm up the same scene. Compare FPS and p95 before and after with `godot_performance` (`scripts: false`) or a `godot_play` step `{"measure":10}`.
+6. Call `godot_stop` when done. The user can watch and play every run in the Game tab.
 
 ## Verify every change without the Godot tools
 

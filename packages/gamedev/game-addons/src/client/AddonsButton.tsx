@@ -3,15 +3,16 @@
  * Blender add-ons under the catalog's categories with what each does, when it helps, its license, and whether the
  * Session's game project has it, each with a switch that says whether agents may use it. A search field narrows the list
  * to the add-ons that hold every word typed. Every add-on is on until the user turns it off; one that is off stays out of
- * every agent's reach, the Session's and those connected through MCP, in every project. It shows only for a Session in a
- * Workspace.
+ * every agent's reach, the Session's and those connected through MCP, in every project. In a Workspace and on a
+ * connected agent's project card, the owner can inspect file changes and approve one replacement or removal.
  */
 import { useCallback, useState, type ChangeEvent } from 'react'
 import { IconAppsAddOutlineRegular, IconLoadingOutlineRegular, IconSearchOutlineRegular, Input, isMobileDevice, Modal, Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
+import type {} from '@deepseek-ai/dsh-client-ui-game-mcp/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
-import type { GameAddonsProjectView, GameAddonView } from '../types.ts'
+import type { GameAddonAction, GameAddonReview, GameAddonsProjectView, GameAddonView } from '../types.ts'
 import { CATEGORY_HEADINGS, CATEGORY_ORDER } from './categories.ts'
 import type { NS } from './locales.ts'
 import css from './AddonsButton.module.css'
@@ -27,6 +28,10 @@ export interface AddonsButtonInjected {
    * @returns the view, or why it could not be read.
    */
   readonly readProject: (directory: string) => Promise<Outcome<GameAddonsProjectView>>
+  /** Preview the files of a proposed update or removal in one project. */
+  readonly review: (directory: string, id: string, action: GameAddonAction) => Promise<Outcome<GameAddonReview>>
+  /** Confirm the owner's reviewed change, returning the backup location and any warnings. */
+  readonly applyReview: (directory: string, id: string, action: GameAddonAction, fingerprint: string) => Promise<Outcome<string[]>>
   /**
    * Turn one add-on on or off for agents.
    * @param id - catalog id.
@@ -98,17 +103,44 @@ function AddonSwitch({ addon, label, disabled, onChange }: {
  * @param props - composed slot props.
  * @returns the button, or null when the Session belongs to no Workspace.
  */
-export function AddonsButton({ sessionId, useWorkspaces, t, readProject, setAllowed }: AddonsButtonProps) {
+export function AddonsButton({ sessionId, useWorkspaces, t, readProject, setAllowed, review, applyReview }: AddonsButtonProps) {
   const directory = useWorkspaces(state => state.items.find(workspace => workspace.sessionIds.includes(sessionId))?.path)
+  if (directory === undefined) return null
+  return <AddonsDialog key={directory} directory={directory} t={t}
+    readProject={readProject} setAllowed={setAllowed} review={review} applyReview={applyReview} />
+}
+
+type ProjectAddonsProps = PropsRuntime<'game-mcp.projects.actions'> & PropsLocale<typeof NS> & InjectFace<AddonsButtonInjected>
+
+/**
+ * Show the same owner decisions when a connected agent builds the game without a Session.
+ * @param props - project card and its injected operations.
+ * @returns the project's Add-ons button.
+ */
+export function ProjectAddonsButton({ projectDir, title, t, readProject, setAllowed, review, applyReview }: ProjectAddonsProps) {
+  return <AddonsDialog key={projectDir} directory={projectDir} title={title} t={t}
+    readProject={readProject} setAllowed={setAllowed} review={review} applyReview={applyReview} />
+}
+
+interface Decision {
+  readonly addon: GameAddonView
+  readonly project: string
+  readonly action: GameAddonAction
+  readonly files: GameAddonReview
+}
+
+function AddonsDialog({ directory, title, t, readProject, setAllowed, review, applyReview }: AddonsButtonInjected & {
+  readonly directory: string
+  readonly title?: string
+  readonly t: AddonsButtonProps['t']
+}) {
+  const [decision, setDecision] = useState<Decision>()
   const [open, setOpen] = useState(false)
   const [loaded, setLoaded] = useState<Loaded>({ state: 'loading' })
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<Notice>()
   const [query, setQuery] = useState('')
-  // The handlers are memoized above the early return, which their hooks must precede, so the read checks the folder again.
   const refresh = useCallback(async (): Promise<void> => {
-    /* v8 ignore next -- narrowing guard: the button and the dialog that call this render only with a folder. */
-    if (directory === undefined) return
     const result = await readProject(directory)
     setLoaded('value' in result ? { state: 'ready', view: result.value } : { state: 'failed', message: result.error })
   }, [directory, readProject])
@@ -127,9 +159,29 @@ export function AddonsButton({ sessionId, useWorkspaces, t, readProject, setAllo
     setBusy(false)
   }, [refresh, setAllowed, t])
   const changeQuery = useCallback((event: ChangeEvent<HTMLInputElement>): void => { setQuery(event.currentTarget.value) }, [])
-  if (directory === undefined) return null
+  const preview = async (addon: GameAddonView, action: GameAddonAction): Promise<void> => {
+    if (loaded.state !== 'ready' || loaded.view.projectDir === undefined) return
+    const project = loaded.view.projectDir
+    setNotice(undefined)
+    setBusy(true)
+    const result = await review(project, addon.id, action)
+    if ('error' in result) setNotice({ tone: 'warning', text: t('addons.failed', { title: addon.title, message: result.error }) })
+    else setDecision({ addon, action, project, files: result.value })
+    setBusy(false)
+  }
+
+  const confirm = async ({ addon, action, project, files }: Decision): Promise<void> => {
+    setBusy(true)
+    const result = await applyReview(project, addon.id, action, files.fingerprint)
+    setDecision(undefined)
+    if ('error' in result) setNotice({ tone: 'warning', text: t('addons.failed', { title: addon.title, message: result.error }) })
+    else setNotice({ tone: 'info', text: t('addons.applied', { title: addon.title, details: result.value.join('\n') }) })
+    await refresh()
+    setBusy(false)
+  }
 
   const show = (): void => {
+    setDecision(undefined)
     setOpen(true)
     setNotice(undefined)
     setQuery('')
@@ -172,6 +224,11 @@ export function AddonsButton({ sessionId, useWorkspaces, t, readProject, setAllo
           <p className={css.summary}>{addon.summary}</p>
           <p className={css.useWhen}>{t('addons.useWhen', { text: addon.useWhen })}</p>
           {addon.credit !== undefined && <p className={css.useWhen}>{t('addons.credit', { credit: addon.credit })}</p>}
+          {addon.host === 'godot' && inGame(addon) && <div className={css.actions}>
+            {addon.allowed && (addon.presence?.state === 'found' || (addon.presence?.state === 'installed' && addon.presence.version !== addon.version)) &&
+              <button type="button" className={css.control} disabled={busy} onClick={() => { void preview(addon, 'install') }}>{t('addons.reviewUpdate')}</button>}
+            <button type="button" className={css.control} disabled={busy} onClick={() => { void preview(addon, 'remove') }}>{t('addons.reviewRemoval')}</button>
+          </div>}
         </div>
         <div className={css.itemAction}>
           <AddonSwitch addon={addon} label={t('addons.allow', { title: addon.title })} disabled={busy} onChange={change} />
@@ -182,20 +239,43 @@ export function AddonsButton({ sessionId, useWorkspaces, t, readProject, setAllo
 
   return (
     <>
-      <button type="button" className={css.trigger} onClick={show} title={t('addons.tooltip')} aria-label={t('addons.button')}>
+      <button type="button" className={css.trigger} data-placement={title === undefined ? 'header' : 'project'} onClick={show} title={t('addons.tooltip')} aria-label={title === undefined ? t('addons.button') : t('addons.projectLabel', { title })}>
         <IconAppsAddOutlineRegular size={14} className={css.icon} />
         <span className={css.triggerLabel}>{t('addons.button')}</span>
       </button>
       <Modal
         open={open}
         onClose={close}
-        title={t('addons.title')}
+        title={decision?.addon.title ?? t('addons.title')}
         closeLabel={t('addons.close')}
-        description={t('addons.description')}
+        description={decision?.project ?? t('addons.description')}
         className={css.dialog ?? ''}
         contentClassName={css.content ?? ''}
       >
-        <div className={css.body}>
+        {decision !== undefined && <div className={css.body}>
+          {!decision.files.verified && <p className={css.warning}>{t('addons.unverified')}</p>}
+          <p className={css.summary}>{t('addons.backup')}</p>
+          {decision.files.changes.map(file => (
+            <details key={file.path} className={css.file}>
+              <summary className={css.path}>
+                {file.local && <span className={css.badge}>{t('addons.local')}</span>}
+                <span className={css.meta}>{t(`addons.${file.change}`)}</span> <bdi>{file.path}</bdi>
+              </summary>
+              {file.patch === undefined
+                ? <p className={css.useWhen}>{t('addons.noPreview')}</p>
+                : <pre className={css.patch} dir="ltr">{file.patch}</pre>}
+            </details>
+          ))}
+          {decision.files.omitted > 0 && <p className={css.warning}>{t('addons.moreFiles', { count: decision.files.omitted })}</p>}
+          <div className={css.actions}>
+            <button type="button" className={css.control} disabled={busy} onClick={() => { setDecision(undefined) }}>{t('addons.keep')}</button>
+            <button type="button" className={css.control} disabled={busy} onClick={() => { void confirm(decision) }}>
+              {decision.action === 'remove' ? t('addons.remove') : t('addons.take', { version: decision.addon.version })}
+            </button>
+            {busy && <IconLoadingOutlineRegular size={14} className={css.spinner} />}
+          </div>
+        </div>}
+        {decision === undefined && <div className={css.body}>
           <div className={css.searchBar}>
             <Input
               className={css.search ?? ''}
@@ -208,6 +288,7 @@ export function AddonsButton({ sessionId, useWorkspaces, t, readProject, setAllo
               onChange={changeQuery}
               {...searchFocus}
             />
+            {busy && <IconLoadingOutlineRegular size={14} className={css.spinner} />}
           </div>
           {loaded.state === 'loading' && <p className={css.status}><IconLoadingOutlineRegular size={14} className={css.spinner} /></p>}
           {loaded.state === 'failed' && <p className={css.warning}>{t('addons.loadFailed', { message: loaded.message })}</p>}
@@ -219,7 +300,7 @@ export function AddonsButton({ sessionId, useWorkspaces, t, readProject, setAllo
             </section>
           ))}
           {notice !== undefined && <p className={`${css.notice ?? ''} ${(notice.tone === 'warning' ? css.warning : css.status) ?? ''}`} role="status">{notice.text}</p>}
-        </div>
+        </div>}
       </Modal>
     </>
   )

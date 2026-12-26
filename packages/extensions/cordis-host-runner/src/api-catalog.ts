@@ -2686,6 +2686,18 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         throws: ['Error when the folder is not an absolute path.'],
       },
       {
+        signature: '@Remote async review(directory: string, id: string, action: GameAddonAction, signal: AbortSignal): Promise<GameAddonReview>',
+        description: 'Preview the current folder against a proposed replacement or removal for the project owner.',
+        parameters: [{ name: 'directory', description: 'absolute project directory shown by the Add-ons dialog.' }, { name: 'id', description: 'catalog id.' }, { name: 'action', description: 'the operation to review.' }, { name: 'signal', description: 'cancellation.' }],
+        returns: 'changed files and an identifier valid only for this comparison.',
+      },
+      {
+        signature: '@Remote async applyReview(directory: string, id: string, action: GameAddonAction, fingerprint: string, signal: AbortSignal): Promise<string[]>',
+        description: 'Apply the owner\'s decision after checking the proposed and current copies again under the project lock.',
+        parameters: [{ name: 'directory', description: 'absolute project directory shown by the Add-ons dialog.' }, { name: 'id', description: 'catalog id.' }, { name: 'action', description: 'operation the owner selected.' }, { name: 'fingerprint', description: 'the comparison the owner reviewed.' }, { name: 'signal', description: 'cancellation before committing the change.' }],
+        returns: 'the backup location and any import issues.',
+      },
+      {
         signature: '@Remote async catalog(): Promise<GameAddonsCatalogView>',
         description: 'The catalog with whether agents may use each add-on, without a project, for the add-ons\' pages on each part of a game, which name the add-ons that do each part\'s work.',
         parameters: [],
@@ -2834,6 +2846,18 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the state, `empty` while the folder holds only hidden entries or Windows\' `Thumbs.db` and `desktop.ini`, `started` once it holds anything else, and `unreadable` for a folder that is gone, is not a folder, or may not be read; with the engine that the `game-mcp/project-engine` listeners name.',
         throws: ['`gateway/bad-request` when `projectDir` is not an absolute path.'],
       },
+      {
+        signature: '@Remote async enablePrivateAccess(hostname: string): Promise<GameMcpPrivateSetup>',
+        description: 'Authorize one private HTTPS proxy. The listener stays on loopback.',
+        parameters: [{ name: 'hostname', description: 'exact DNS name forwarded by the proxy.' }],
+        returns: 'a one-time credential, or why no grant was created.',
+      },
+      {
+        signature: '@Remote async revokePrivateAccess(id: GameMcpAccessId): Promise<boolean>',
+        description: 'Revoke the credential that Settings showed, leaving the local setup prompt unchanged.',
+        parameters: [{ name: 'id', description: 'the grant to revoke.' }],
+        returns: 'whether the grant was removed.',
+      },
     ],
   },
   {
@@ -2975,6 +2999,24 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'after the game ended; `godot/not-running` when the Session has no run.',
       },
       {
+        signature: 'watchAgentPlaytests(listener: (count: number, project?: string) => void): () => void',
+        description: 'Follow active agent playtests for the Desktop tray.',
+        parameters: [{ name: 'listener', description: 'receives the count and the project name when only one project is active.' }],
+        returns: 'the unsubscriber.',
+      },
+      {
+        signature: 'async stopAgentPlaytests(): Promise<void>',
+        description: 'Stop every agent playtest in this Host, leaving user runs and builds alone.',
+        parameters: [],
+        returns: 'once the games have exited.',
+      },
+      {
+        signature: '@Remote({ resources: { workspace: workspaceId => workspaceId } }) async releaseProject(workspaceId: WorkspaceId, signal: AbortSignal): Promise<ProjectRelease>',
+        description: 'Stop the project\'s games and Godot jobs across Sessions, including those of connected agents.',
+        parameters: [{ name: 'workspaceId', description: 'the registered game project.' }, { name: 'signal', description: 'cancellation of the wait. Shutdown continues after cancellation.' }],
+        returns: 'how many operations stopped, and any DLLs still loaded on Windows.',
+      },
+      {
         signature: '@Remote async control(sessionId: SessionId, request: GodotControlRequest, signal: AbortSignal): Promise<GodotRunView>',
         description: 'Pause, resume, or step the Session\'s game.',
         parameters: [{ name: 'sessionId', description: 'Session whose run changes.' }, { name: 'request', description: 'action and step frames.' }, { name: 'signal', description: 'cancellation.' }],
@@ -3018,9 +3060,9 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         throws: ['when the ZIP file exists already, when a file cannot be read, and for a cancelled or otherwise unfinished ZIP file, which stays incomplete for the caller to delete.'],
       },
       {
-        signature: 'async exportWeb(request: GodotWebExportRequest, signal: AbortSignal): Promise<GodotWebExport>',
+        signature: 'async exportWeb(request: GodotWebExportRequest, caller: AbortSignal): Promise<GodotWebExport>',
         description: 'Export a project for the Web. The plugin of another engine exports that engine\'s projects (GameEngineExporter.exportWeb). A Godot project becomes a single-threaded build without GDExtensions that any static web server can serve and any page can frame, made with WASD Engine\'s Godot runtime. The first export downloads the Web template, about 10 MB, unless the install for the choice of game engines did. The export, which imports the project, waits until the project\'s import steps and checks in this Host have ended. For other plugins on the Host; the Game tab does not call it.',
-        parameters: [{ name: 'request', description: 'absolute project folder and output folder.' }, { name: 'signal', description: 'cancellation; it stops the export process.' }],
+        parameters: [{ name: 'request', description: 'absolute project folder and output folder.' }, { name: 'caller', description: 'cancellation; it stops the export process.' }],
         returns: 'the exported files.',
         throws: ['{GodotProjectError} without a game project in the project folder.', '{HarnessError} with the code {@link EXPORT_UNAVAILABLE} when this computer cannot export the project of another engine for browsers.', '{GodotTemplateError} when the Web template cannot be downloaded.', '{GodotExportError} when the export writes no playable build or does not finish within `exportTimeoutMs`, and for an output folder that an export must not empty, such as one that holds the project.', '{LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available for `memoryWaitMs` as the export starts.'],
       },
@@ -3032,30 +3074,30 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         throws: ['{GodotWebCheckError} when `webCheckCommand` is empty, or the browser ends without a result.', '{LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available for `memoryWaitMs` as the check starts.', '{Error} when the request names a screenshot path that is not absolute.'],
       },
       {
-        signature: 'async exportDesktop(request: GodotDesktopExportRequest, signal: AbortSignal): Promise<GodotDesktopExport>',
+        signature: 'async exportDesktop(request: GodotDesktopExportRequest, caller: AbortSignal): Promise<GodotDesktopExport>',
         description: 'Export a project for one desktop platform as one ZIP file named after the game. The plugin of another engine exports that engine\'s projects (GameEngineExporter.exportDesktop). Of a Godot project, which WASD Engine\'s Godot runtime exports, the ZIP file holds the 64-bit x86 Windows executable with the game\'s pack embedded, or the universal macOS application bundle signed ad hoc. The build opens full screen when the project\'s stretch mode, `display/window/stretch/mode`, is `canvas_items` or `viewport`, unless the project sets `display/window/size/mode` or makes the window borderless, transparent, or always on top; otherwise it opens the project\'s window. The first export for a platform downloads its template, about 37 MB for Windows and 118 MB for macOS. While the export runs, the project imports the VRAM compression formats the platform needs. The export, which imports the project, waits until the project\'s import steps and checks in this Host have ended. For other plugins on the Host; the Game tab does not call it.',
-        parameters: [{ name: 'request', description: 'absolute project folder, platform, and output folder.' }, { name: 'signal', description: 'cancellation; it stops the export process.' }],
+        parameters: [{ name: 'request', description: 'absolute project folder, platform, and output folder.' }, { name: 'caller', description: 'cancellation; it stops the export process.' }],
         returns: 'the exported ZIP file.',
         throws: ['{GodotProjectError} without a game project in the project folder.', '{HarnessError} with the code {@link EXPORT_UNAVAILABLE} when this computer cannot export the project of another engine for the platform.', '{GodotTemplateError} when the platform\'s template cannot be downloaded.', '{GodotExportError} when the export writes no ZIP file or does not finish within `exportTimeoutMs`, and for an output folder that an export must not empty, such as one that holds the project.', '{LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available for `memoryWaitMs` as the export starts.'],
       },
       {
-        signature: 'async exportMobile(request: GodotMobileExportRequest, signal: AbortSignal): Promise<GodotMobileExport>',
+        signature: 'async exportMobile(request: GodotMobileExportRequest, caller: AbortSignal): Promise<GodotMobileExport>',
         description: 'Export a Godot project for one mobile platform with WASD Engine\'s Godot runtime: for Android, one APK file named after the game for 64-bit ARM phones and tablets, signed with this computer\'s Android key, which the first Android export generates; for iOS, an Xcode project that builds the app on a Mac, signed for the request\'s Team ID, else the one team of the Mac\'s Apple Development certificates, else none, so that Xcode asks. An Android export first finds a JDK and the Android SDK (`androidJavaPath`, `androidSdkPath`). The first export for a platform downloads its template, about 102 MB for Android and 193 MB for iOS. While the export runs, the project imports the ETC2/ASTC textures mobile builds need. The export, which imports the project, waits until the project\'s import steps and checks in this Host have ended. For other plugins on the Host; the Game tab does not call it.',
-        parameters: [{ name: 'request', description: 'absolute project folder, platform, output folder, and for iOS the Team ID.' }, { name: 'signal', description: 'cancellation; it stops the export process.' }],
+        parameters: [{ name: 'request', description: 'absolute project folder, platform, output folder, and for iOS the Team ID.' }, { name: 'caller', description: 'cancellation; it stops the export process.' }],
         returns: 'the build.',
         throws: ['{Error} when the request\'s Team ID is not 10 capital letters and digits, before the export starts.', '{GodotError} with the code {@link EXPORT_UNAVAILABLE} for a project of another engine.', '{GodotProjectError} without `project.godot` in the project folder.', '{GodotAndroidToolchainError} when an Android export finds no JDK or Android SDK, or cannot make or read its key.', '{GodotTemplateError} when the platform\'s template cannot be downloaded.', '{GodotExportError} when the export writes no build or does not finish within `exportTimeoutMs`.', '{LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available for `memoryWaitMs` as the export starts.'],
       },
       {
-        signature: 'async exportServer(request: GodotServerExportRequest, signal: AbortSignal): Promise<GodotServerExport>',
+        signature: 'async exportServer(request: GodotServerExportRequest, caller: AbortSignal): Promise<GodotServerExport>',
         description: 'Export a project as a Linux x86_64 dedicated server with WASD Engine\'s Godot runtime: one executable, `server.x86_64`, with the pack embedded and the visuals of every resource stripped, which a game server host starts with `--headless`. The first export downloads the Linux release template. Like a Web export, the export waits until the project\'s import steps and checks in this Host have ended. For other plugins on the Host; the Game tab does not call it.',
-        parameters: [{ name: 'request', description: 'absolute project folder and output folder.' }, { name: 'signal', description: 'cancellation; it stops the export process.' }],
+        parameters: [{ name: 'request', description: 'absolute project folder and output folder.' }, { name: 'caller', description: 'cancellation; it stops the export process.' }],
         returns: 'the executable.',
         throws: ['{GodotProjectError} without `project.godot` in the project folder.', '{GodotTemplateError} when the Linux template cannot be downloaded.', '{GodotExportError} when the export writes no executable or does not finish within `exportTimeoutMs`.', '{LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available for `memoryWaitMs` as the export starts.'],
       },
       {
-        signature: 'async runInstances(request: GodotInstancesRequest, signal: AbortSignal): Promise<GodotInstancesReport>',
+        signature: 'async runInstances(request: GodotInstancesRequest, caller: AbortSignal): Promise<GodotInstancesReport>',
         description: 'Run a group of headless instances of a project at once, each running the main scene with environment entries of its own, such as a multiplayer game\'s server and its clients in a local test. The group first imports the project when its import data may be outdated, and holds one of the `maxHeadlessProcesses` slots and the project\'s import turn while it runs. For other plugins on the Host; the Game tab and the `godot_*` tools do not call it.',
-        parameters: [{ name: 'request', description: 'absolute project folder, the instances, and the group\'s deadline.' }, { name: 'signal', description: 'cancellation; it stops every instance.' }],
+        parameters: [{ name: 'request', description: 'absolute project folder, the instances, and the group\'s deadline.' }, { name: 'caller', description: 'cancellation; it stops every instance.' }],
         returns: 'how each instance ended, with the end of its output.',
         throws: ['{GodotProjectError} without `project.godot` in the project folder.', '{GodotInstancesError} when the group asks for no instance or more than this computer runs at once.', '{LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available for `memoryWaitMs` as the group starts.'],
       },
@@ -3067,9 +3109,9 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         throws: ['{GodotInputError} for a number outside its range, invalid events, or screenshot coordinates without a screenshot of the running game.', '{GodotProjectError} when the recording must start a game and finds no project.', '{GodotRequestError} when the game refuses a screenshot or an input event, or does not answer in time.'],
       },
       {
-        signature: 'async importProject(projectDir: string, signal: AbortSignal): Promise<GodotImportReport | undefined>',
+        signature: 'async importProject(projectDir: string, caller: AbortSignal): Promise<GodotImportReport | undefined>',
         description: 'Import a project with the editor\'s headless import step, which also loads its enabled editor plugins, for other Host plugins such as the game add-ons installer; the Game tab and the `godot_*` tools do not call it. The step waits for an install of the runtime that the user chose, for a process slot, and for the project\'s other import steps and checks in this Host.',
-        parameters: [{ name: 'projectDir', description: 'absolute folder that holds `project.godot`.' }, { name: 'signal', description: 'cancellation; it stops the import process.' }],
+        parameters: [{ name: 'projectDir', description: 'absolute folder that holds `project.godot`.' }, { name: 'caller', description: 'cancellation; it stops the import process.' }],
         returns: 'the errors and warnings it logged, with a warning when it did not end normally, or undefined when no Godot runtime is there and none could be installed.',
         throws: ['{GodotProjectError} without `project.godot` in the folder.', '{GodotScriptError} when the import cannot start.', '{LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available for `memoryWaitMs` as the import starts.'],
       },
@@ -10632,6 +10674,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface GameAddon {\n    readonly id: string;\n    readonly title: string;\n    readonly host: GameAddonHost;\n    readonly version: string;\n    readonly category: GameAddonCategory;\n    readonly cue: string;\n    readonly summary: string;\n    readonly useWhen: string;\n    readonly avoidWhen?: string;\n    readonly tags: readonly string[];\n    readonly stages: readonly GameAddonStage[];\n    readonly license: string;\n    readonly copyright: string;\n    readonly credit?: string;\n    readonly homepage: string;\n    readonly archive?: GameAddonArchive;\n    readonly assets?: GameAddonAssets;\n    readonly toolSetup?: GameAddonToolSetup;\n    readonly icon?: GameAddonIcon;\n    readonly godot?: GodotAddonSpec;\n    readonly blender?: BlenderAddonSpec;\n    readonly conflicts?: readonly string[];\n    readonly verified: GameAddonVerification;\n}',
   },
   {
+    name: 'GameAddonAction',
+    declaration: 'export type GameAddonAction = \'install\' | \'remove\';',
+  },
+  {
     name: 'GameAddonArchive',
     declaration: 'export interface GameAddonArchive {\n    readonly url: string;\n    readonly sha256: string;\n    readonly bytes: number;\n    readonly root: string;\n    readonly license?: string;\n    readonly exclude?: readonly string[];\n    readonly projectRoot?: true;\n}',
   },
@@ -10648,6 +10694,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type GameAddonCategory = \'environment\' | \'rendering\' | \'characters\' | \'physics\' | \'gameplay\' | \'camera\' | \'interface\' | \'two-d\' | \'kits\' | \'assets\' | \'testing\';',
   },
   {
+    name: 'GameAddonChange',
+    declaration: 'export interface GameAddonChange {\n    readonly path: string;\n    readonly local?: boolean;\n    readonly change: \'add\' | \'delete\' | \'edit\' | \'same\';\n    readonly patch?: string;\n}',
+  },
+  {
     name: 'GameAddonHost',
     declaration: 'export type GameAddonHost = \'godot\' | \'blender\';',
   },
@@ -10658,6 +10708,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'GameAddonPresence',
     declaration: 'export type GameAddonPresence = {\n    readonly state: \'installed\';\n    readonly version: string;\n} | {\n    readonly state: \'found\';\n    readonly version?: string;\n} | {\n    readonly state: \'absent\';\n};',
+  },
+  {
+    name: 'GameAddonReview',
+    declaration: 'export interface GameAddonReview {\n    readonly fingerprint: string;\n    readonly verified: boolean;\n    readonly changes: readonly GameAddonChange[];\n    readonly omitted: number;\n}',
   },
   {
     name: 'GameAddonsCatalogView',
@@ -10724,6 +10778,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type GameExportPlatform = \'web\' | GodotDesktopPlatform;',
   },
   {
+    name: 'GameMcpAccessId',
+    declaration: 'export type GameMcpAccessId = Branded<\'GameMcpAccessId\'>;',
+  },
+  {
     name: 'GameMcpCall',
     declaration: 'export interface GameMcpCall {\n    readonly client: GameMcpClient;\n    readonly signal: AbortSignal;\n    session(directory: string, name?: string): Promise<Agent>;\n    reveal(sessionId: SessionId): void;\n}',
   },
@@ -10756,6 +10814,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface GameMcpPreparedCall {\n    readonly args: JsonObject;\n    readonly agent?: Agent;\n    readonly model?: string;\n}',
   },
   {
+    name: 'GameMcpPrivateAccess',
+    declaration: 'export interface GameMcpPrivateAccess {\n    readonly id: GameMcpAccessId;\n    readonly hostname: string;\n}',
+  },
+  {
+    name: 'GameMcpPrivateSetup',
+    declaration: 'export type GameMcpPrivateSetup = {\n    readonly ok: true;\n    readonly access: GameMcpPrivateAccess;\n    readonly token: string;\n} | {\n    readonly ok: false;\n    readonly error: \'invalid\' | \'unavailable\';\n};',
+  },
+  {
     name: 'GameMcpProjectCreated',
     declaration: 'export interface GameMcpProjectCreated {\n    readonly client: GameMcpClient;\n    readonly path: string;\n    readonly model?: string;\n}',
   },
@@ -10773,7 +10839,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'GameMcpTool',
-    declaration: 'export interface GameMcpTool {\n    readonly name: string;\n    readonly definition: ToolDefinition;\n    readonly description?: string;\n    readonly inputSchema?: JsonObject;\n    readonly readOnly?: boolean;\n    readonly prepare?: (args: JsonObject, call: GameMcpCall) => Promise<GameMcpPreparedCall>;\n    readonly content?: (value: JsonValue, args: JsonObject, exec: ToolRunContext) => GameMcpContentResult;\n    readonly failureContent?: (error: unknown, args: JsonObject) => GameMcpContentResult;\n    readonly confirmation?: (value: JsonValue) => GameMcpConfirmation | undefined;\n}',
+    declaration: 'export interface GameMcpTool {\n    readonly name: string;\n    readonly definition: ToolDefinition;\n    readonly description?: string;\n    readonly inputSchema?: JsonObject;\n    readonly readOnly?: boolean;\n    readonly structuredContent?: boolean;\n    readonly prepare?: (args: JsonObject, call: GameMcpCall) => Promise<GameMcpPreparedCall>;\n    readonly content?: (value: JsonValue, args: JsonObject, exec: ToolRunContext) => GameMcpContentResult;\n    readonly failureContent?: (error: unknown, args: JsonObject) => GameMcpContentResult;\n    readonly confirmation?: (value: JsonValue) => GameMcpConfirmation | undefined;\n}',
   },
   {
     name: 'GameMcpToolOwner',
@@ -10785,7 +10851,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'GameMcpView',
-    declaration: 'export interface GameMcpView {\n    readonly state: GameMcpServerState;\n    readonly url?: string;\n    readonly prompt?: string;\n    readonly message?: string;\n    readonly clients: readonly GameMcpClientView[];\n    readonly outdated: readonly GameMcpClientView[];\n}',
+    declaration: 'export interface GameMcpView {\n    readonly state: GameMcpServerState;\n    readonly url?: string;\n    readonly prompt?: string;\n    readonly privateAccess?: GameMcpPrivateAccess;\n    readonly message?: string;\n    readonly clients: readonly GameMcpClientView[];\n    readonly outdated: readonly GameMcpClientView[];\n}',
   },
   {
     name: 'GameProject',
@@ -10897,7 +10963,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'GodotDesktopExportRequest',
-    declaration: 'export interface GodotDesktopExportRequest {\n    readonly projectDir: string;\n    readonly platform: GodotDesktopPlatform;\n    readonly outputDir: string;\n}',
+    declaration: 'export interface GodotDesktopExportRequest {\n    readonly benchmark?: boolean;\n    readonly projectDir: string;\n    readonly platform: GodotDesktopPlatform;\n    readonly outputDir: string;\n}',
   },
   {
     name: 'GodotDesktopPlatform',
@@ -11037,7 +11103,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'GodotRunView',
-    declaration: 'export interface GodotRunView {\n    readonly runId: string;\n    readonly phase: GodotRunPhase;\n    readonly startedBy: GodotRunStarter;\n    readonly projectDir: string;\n    readonly projectName?: string;\n    readonly aceMusic?: boolean;\n    readonly launch: GodotRunLaunch;\n    readonly scene?: string;\n    readonly width?: number;\n    readonly height?: number;\n    readonly fps?: number;\n    readonly frame?: number;\n    readonly mouseMode?: number;\n    readonly renderer?: string;\n    readonly muted: boolean;\n    readonly windowless: boolean;\n    readonly layer?: GodotRunLayer;\n    readonly runtime: GodotRuntimeKind;\n    readonly exitCode?: number | null;\n    readonly signal?: string | null;\n    readonly message?: string;\n    readonly errorCount: number;\n    readonly warningCount: number;\n    readonly startedAt: number;\n}',
+    declaration: 'export interface GodotRunView {\n    readonly runId: string;\n    readonly phase: GodotRunPhase;\n    readonly startedBy: GodotRunStarter;\n    readonly projectDir: string;\n    readonly projectName?: string;\n    readonly aceMusic?: boolean;\n    readonly launch: GodotRunLaunch;\n    readonly scene?: string;\n    readonly width?: number;\n    readonly height?: number;\n    readonly fps?: number;\n    readonly preview?: {\n        readonly adapter: string;\n        readonly viewportWidth: number;\n        readonly viewportHeight: number;\n        readonly scale3D: number;\n        readonly vsyncMode: number;\n        readonly frameCap: number;\n        readonly p95Ms?: number | undefined;\n    };\n    readonly frame?: number;\n    readonly mouseMode?: number;\n    readonly renderer?: string;\n    readonly muted: boolean;\n    readonly windowless: boolean;\n    readonly layer?: GodotRunLayer;\n    readonly runtime: GodotRuntimeKind;\n    readonly exitCode?: number | null;\n    readonly signal?: string | null;\n    readonly message?: string;\n    readonly errorCount: number;\n    readonly warningCount: number;\n    readonly startedAt: number;\n}',
   },
   {
     name: 'GodotServerExport',
@@ -12902,6 +12968,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ProjectionStateMeta',
     declaration: 'export interface ProjectionStateMeta {\n    seq: SessionSeqCursor;\n    stateVersion: number;\n    registered: boolean;\n    error: boolean;\n}',
+  },
+  {
+    name: 'ProjectLibrary',
+    declaration: 'export interface ProjectLibrary {\n    readonly file: string;\n    readonly process: string;\n    readonly pid: number;\n}',
+  },
+  {
+    name: 'ProjectRelease',
+    declaration: 'export interface ProjectRelease {\n    readonly stopped: number;\n    readonly libraries: readonly ProjectLibrary[] | null;\n}',
   },
   {
     name: 'ProjectStatusView',
