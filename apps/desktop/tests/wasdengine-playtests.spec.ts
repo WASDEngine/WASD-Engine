@@ -135,6 +135,33 @@ it('publishes counts over Desktop IPC and stops following a disposed game servic
   }
 })
 
+it('sends nothing until an agent playtest starts, so a parent without the tray keeps its Host', async () => {
+  const ctx = new Context()
+  const send = vi.fn(async (_message: object) => {})
+  installDesktopPlaytests(ctx, send)
+  let report: ((count: number) => void) | undefined
+  const fiber = ctx.plugin((inner: Context) => {
+    inner.provide('godot', {
+      watchAgentPlaytests: (read: (count: number) => void) => {
+        report = read
+        read(0)
+        return () => {}
+      },
+    } as never)
+  })
+  try {
+    await fiber
+    await vi.waitFor(() => { expect(report).toBeDefined() })
+    expect(send).not.toHaveBeenCalled()
+    report?.(1)
+    report?.(0)
+    await fiber.dispose()
+    expect(send.mock.calls).toEqual([[{ type: 'wasd-playtests', count: 1 }], [{ type: 'wasd-playtests', count: 0 }]])
+  } finally {
+    await ctx.fiber.dispose()
+  }
+})
+
 it('shows the single project name as plain text, drops it for multiple projects and refuses full paths', () => {
   const { read, message, report } = setup()
   message({ type: 'wasd-playtests', count: 1, project: 'Cats & Dogs' })

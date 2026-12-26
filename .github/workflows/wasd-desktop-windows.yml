@@ -3,16 +3,19 @@
 # nightly.yml feed files that installed Windows apps read through releases/latest/download. The release is created as a
 # draft when it does not exist yet; wasdengine-github-release.ts publish makes it the latest release once the macOS
 # files are in.
-# No installer holds Blender or a game engine: the app downloads the Blender runtime after its first start, and the
-# LibGodot runtime and the Web export template after the user picks Godot, each from the release that its plugin pins. A
-# release therefore needs all three to download as pinned (wasd-blender.yml, wasd-libgodot.yml, wasd-web-template.yml),
-# and the job stops at its start until they do. After packaging, the job checks that the packaged app holds none of
-# them, that the Blender plugin installs its runtime on Windows and Blender runs in it, that the app quits to install an
-# update, and that the installer replaces an app that does not. Runs on every pushed v* tag and on manual dispatch.
+# The installer holds the Git runtime, from the release that wasdengine-git.ts pins, but neither Blender nor a game
+# engine: the app downloads the Blender runtime after its first start, and the LibGodot runtime and the Web export
+# template after the user picks Godot, each from the release that its plugin pins. A release therefore needs all four to
+# download as pinned (wasd-git.yml, wasd-blender.yml, wasd-libgodot.yml, wasd-web-template.yml), and the job stops at
+# its start until they do. Packaging ends with a run of the packaged app's Git (wasdengine-git-smoke.ts). After it, the
+# job checks that the packaged app holds none of the other three, that the Blender plugin installs its runtime on
+# Windows and Blender runs in it, that the app quits to install an update, and that the installer replaces an app that
+# does not. Runs on every pushed v* tag and on manual dispatch.
 #
 # A manual dispatch without a tag packages the dispatched branch as a test and uploads the installer as a workflow
-# artifact instead of to a release, also when a later check fails. A test reports each of the three that does not
-# download as pinned with a warning and goes on, without the check of the Blender download when Blender's is one.
+# artifact instead of to a release, also when a later check fails. A test reports each of the four that does not
+# download as pinned with a warning and goes on, without Git in the app when Git's is one, and without the check of the
+# Blender download when Blender's is.
 #
 # The packaging job holds no token that may write: it stages the release files (wasdengine-github-release.ts stage) and
 # keeps them as an artifact, and the publish job, which installs no package and runs only Node, git, and gh, uploads
@@ -94,15 +97,16 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
-      # A release also needs what its apps download, as the tag's plugins pin it: the Blender runtime, the LibGodot
-      # runtime, whose Windows build no other check downloads, and the Web export template, which
+      # A release also needs what its apps ship or download, as the tag pins it: the Git runtime, the Blender runtime,
+      # the LibGodot runtime, whose Windows build no other check downloads, and the Web export template, which
       # wasdengine-github-release.ts publish requires too. The check runs first, because packaging takes an hour. A test
       # runs it as well and reports its problems as warnings, so that they show before a tag needs the releases.
       # Fetch just the pinned LibGodot tag for comparison with the runtime sources in this shallow checkout.
-      - name: Require the releases that the app downloads
+      - name: Require the releases that the app ships or downloads
         timeout-minutes: 30
         run: |
           node --input-type=module --eval @'
+          const { gitReleaseProblems } = await import('./apps/desktop/scripts/wasdengine-git.ts')
           const { blenderReleaseProblems } = await import('./apps/desktop/scripts/wasdengine-blender.ts')
           const { LIBGODOT_RUNTIME, libGodotReleaseProblems, libGodotSourceProblems } = await import('./apps/desktop/scripts/wasdengine-libgodot.ts')
           const { pinnedWebTemplateProblems } = await import('./apps/desktop/scripts/wasdengine-web-template-release.ts')
@@ -117,11 +121,14 @@ jobs:
           } catch {
             sourceProblems.push(`Could not fetch ${ref} to verify the pinned LibGodot sources.`)
           }
+          const git = await gitReleaseProblems()
           const blender = await blenderReleaseProblems()
-          // A branch whose Blender pin is ahead of its release, as while the runtime is bumped, has none to download.
+          // A branch whose pin is ahead of its release, as while a runtime is bumped, has none to ship or install.
+          if (git.length > 0) appendFileSync(process.env.GITHUB_ENV, 'WASD_GIT_BUNDLE=0\n')
           if (blender.length > 0) appendFileSync(process.env.GITHUB_ENV, 'BLENDER_RELEASE_MISSING=1\n')
           const problems = [
             ...sourceProblems,
+            ...git.map(problem => `The app could not ship Git: ${problem}`),
             ...blender.map(problem => `The app could not install Blender: ${problem}`),
             ...(await libGodotReleaseProblems()).map(problem => `The app could not install Godot: ${problem}`),
             ...(await pinnedWebTemplateProblems()).map(problem => test ? problem : `${problem}. Re-run this workflow once the tag's Web template downloads as pinned.`),

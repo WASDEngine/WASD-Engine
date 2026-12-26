@@ -1,4 +1,8 @@
-/** Publish agent playtests to the private Desktop parent. The renderer and game processes never control the tray. */
+/**
+ * Publish agent playtests to the private Desktop parent. The renderer and game processes never control the tray. The
+ * parent counts none for a Host that has published nothing, so a Host without playtests sends no message: a parent
+ * without the tray, such as the smoke test of packaging, ends a Host whose message it does not know.
+ */
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-godot'
 
@@ -9,7 +13,10 @@ import type {} from '@deepseek-ai/dsh-godot'
  * @returns a command that stops the agent playtests active when it arrives.
  */
 export function installDesktopPlaytests(ctx: Context, send: (message: object) => Promise<void>): () => void {
+  let published = 0
   const publish = (count: number, project?: string): void => {
+    if (count === 0 && published === 0) return
+    published = count
     const message = { type: 'wasd-playtests', count, ...project === undefined ? {} : { project } }
     void send(message).catch((error: unknown) => { console.warn('Playtest tray unavailable', error) })
   }
