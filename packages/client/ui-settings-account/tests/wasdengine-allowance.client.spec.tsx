@@ -113,6 +113,16 @@ describe('WASD Engine AI usage row', () => {
     expect(screen.getByText('免费额度不会刷新').textContent).toBeTruthy()
   })
 
+  it('says why a Free account never had credits: another account got those of this computer', () => {
+    const container = mount(ready({ remainingPercent: 0, remainingShare: 0, plan: 'free', usedUp: true, freeCreditRefused: true }))
+    expect(screen.getByText('Another account got this computer\'s free credits').textContent).toBeTruthy()
+    expect(container.textContent).not.toContain('refresh')
+    cleanup()
+    // Usage that refreshes says when, whatever became of the free credits.
+    mount(ready({ ...allowance(0, 0), freeCreditRefused: true }))
+    expect(screen.getByText('Refreshes December 1').textContent).toBeTruthy()
+  })
+
   it('shows the credits left under the refresh day, as a share of a month\'s usage', () => {
     const container = mount(ready({ ...allowance(0, 0), creditsPercent: 250 }))
     expect(screen.getByText('Credits: 250% of a month\'s AI usage').textContent).toBeTruthy()

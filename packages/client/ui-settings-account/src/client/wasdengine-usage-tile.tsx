@@ -3,7 +3,8 @@
  * refused because the signed-in account's AI usage is used up (`ACCOUNT_QUOTA`) ends in the transcript with this tile,
  * where the agent's reply would be, in place of Chat's failure row, and its Failed status gives way to
  * {@link WasdengineUsageStatus}. While the account service reports the usage used up, the tile says why, a Free
- * account's free AI credits, which do not refresh, or the usage until the day it refreshes, and how to get more, each
+ * account's free AI credits, which do not refresh, or that another account got those of this computer, which gives them
+ * once, with how to use what is left of them, or the usage until the day it refreshes, and how to get more, each
  * way in a part of its own: a heading, a sentence on what it gives and costs, and its button. A usage reset that the
  * account holds comes first, because it costs nothing: its part is the tile's title with what a reset does and until
  * which day the next one works, if it expires, its button, the tile's main one, opens the usage reset dialog, and a
@@ -230,14 +231,15 @@ function rechargeTextOf(state: RechargeState, price: AccountRechargePrice | unde
 
 /**
  * The tile's title: until when the usage is used up, or, without a refresh, that a Free account's free AI credits, or
- * another plan's usage, are used up.
- * @param refreshesAt - the reported refresh time; absent on Free, whose credits do not refresh.
+ * another plan's usage, are used up, or that another account got the free AI credits of this computer.
+ * @param allowance - what the account service reported.
  * @param offer - what the tile offers.
  * @param t - the account copy.
  * @returns the title.
  */
-function titleOf(refreshesAt: string | undefined, offer: TileOffer, t: Translate): string {
+function titleOf({ refreshesAt, freeCreditRefused }: AccountAllowance, offer: TileOffer, t: Translate): string {
   if (refreshesAt !== undefined) return t('usageTileUntilTitle', { date: refreshDay(refreshesAt) })
+  if (freeCreditRefused === true) return t('usageTileTakenTitle')
   return offer === 'pro' ? t('usageTileCreditsTitle') : t('usageTileTitle')
 }
 
@@ -389,7 +391,10 @@ export function WasdengineUsageTile({
   }
   const rechargeState = rechargeStateOf(allowance.autoRecharge)
   const opens = offerUrl !== undefined || openPlatformPage !== undefined || (plansUrl !== undefined && plansUrl !== '')
-  const title: TileTitle = { id: titleId, text: titleOf(allowance.refreshesAt, offer, t) }
+  const title: TileTitle = { id: titleId, text: titleOf(allowance, offer, t) }
+  // Under the title, to an account whose free AI credits another account got: how often a computer gives them, and
+  // where what is left of them is.
+  const taken = allowance.freeCreditRefused === true ? [t('usageTileTakenText')] : []
   // A reset that the account holds is the tile's main action; one that would change nothing is not offered.
   const resets = allowance.usageResets?.usable === true ? allowance.usageResets : undefined
   const next = allowance.nextPlan
@@ -418,8 +423,13 @@ export function WasdengineUsageTile({
     <section className={css.card} aria-labelledby={titleId} data-wasdengine-usage-tile={offer}>
       <IconSparkleRegular size={16} className={css.glyph} />
       <div className={css.parts}>
-        {resets === undefined ? <TileTitleLine {...title} /> : (
-          <TilePart title={title} texts={resetTextsOf(resets, allowance.refreshesAt, t)} main
+        {resets === undefined ? (
+          <div className={css.text}>
+            <TileTitleLine {...title} />
+            {taken.map(line => <p key={line} className={css.body}>{line}</p>)}
+          </div>
+        ) : (
+          <TilePart title={title} texts={[...taken, ...resetTextsOf(resets, allowance.refreshesAt, t)]} main
             button={{ label: t('usageResetUse'), press: askUsageReset }} />
         )}
         <div className={css.offers}>

@@ -1613,6 +1613,12 @@ export interface Config {
    * Cookie pairs merge by name. Logout retains requestHeaders.
    */
   accountRequestHeaders?: Record<string, string>
+  /**
+   * WASD Engine: name this computer to the platform when a sign-in starts and ends and with each balance read, for a
+   * service that gives something once per computer (`wasdengine-computer.ts`). Off, only the end of a sign-in sends the
+   * installation's random id, as it always does.
+   */
+  reportComputer?: boolean
   /** Deadline for each platform HTTP request. */
   requestTimeoutMs?: number
   /** Deadline for recharge-wallet queries; timeout returns a failed balance outcome. */
