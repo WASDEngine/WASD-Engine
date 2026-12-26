@@ -1,4 +1,4 @@
-/** Apply the WASDEngine product identity, the unpacked Git runtime and Unreal Engine plugin source, the game layer module, and the Web check bundle to the ordinary Desktop release configuration. */
+/** Apply the WASDEngine product identity, the unpacked Git runtime, Unreal Engine plugin source, and plugin assets, the game layer module, and the Web check bundle to the ordinary Desktop release configuration. */
 
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -55,6 +55,21 @@ export const UNREAL_PLUGIN_ASAR_UNPACK = '**/node_modules/@deepseek-ai/dsh-unrea
  */
 export function applyWasdengineUnrealPlugin(config) {
   return { ...config, asarUnpack: [...config.asarUnpack, UNREAL_PLUGIN_ASAR_UNPACK] }
+}
+
+/** `asarUnpack` pattern of the pictures, sounds, and fonts that packages publish as `./assets/*` for the app's pages. */
+export const PLUGIN_ASSETS_ASAR_UNPACK = '**/node_modules/@deepseek-ai/*/lib/assets/**/*'
+
+/**
+ * Keep the assets of plugin packages on disk, outside `app.asar`: the Host streams them to the app's pages, and Electron
+ * streams a file inside the archive from a temporary copy, which it makes once and uses until the app quits, although
+ * macOS deletes temporary files after three days.
+ * @template {{ readonly asarUnpack: readonly string[] }} T
+ * @param {T} config - Configuration from `createElectronBuilderConfig` or another `applyWasdengine*` function.
+ * @returns {T} A new configuration whose `asarUnpack` also lists the packages' asset folders.
+ */
+export function applyWasdenginePluginAssets(config) {
+  return { ...config, asarUnpack: [...config.asarUnpack, PLUGIN_ASSETS_ASAR_UNPACK] }
 }
 
 /**
