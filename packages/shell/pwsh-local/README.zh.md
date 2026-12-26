@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`dsh-pwsh-local` 是 PowerShell 执行器：每条命令都以全新的非交互 `pwsh -Command` 进程运行，不加载 profile 文件，因此调用之间不会残留任何 shell 状态。它逐调用镜像 `dsh-bash-local` 的语义，并额外负责 PowerShell 层事项：可执行文件解析、UTF-8 输出固定与面向模型的终端环境。命令以 harness 进程自身的权限运行——本执行器不做任何隔离；需要沙箱能力时请组合 `dsh-pwsh-sandbox`。挂载后，面向模型的 `pwsh` 工具会与它对接。
+`dsh-pwsh-local` 是 PowerShell 执行器：每条命令都以全新的非交互 `pwsh -Command` 进程运行，不加载 profile 文件，因此调用之间不会残留任何 shell 状态。它逐调用镜像 `dsh-bash-local` 的语义，并额外负责 PowerShell 层事项：可执行文件解析、UTF-8 输出固定与面向模型的终端环境。命令以 harness 进程自身的权限运行——本执行器不做任何隔离；需要沙箱能力时请组合 `dsh-pwsh-sandbox`。在 PowerShell 无法工作的 Windows 计算机上，它改用另一个已安装的 PowerShell 或 `cmd.exe` 运行命令。挂载后，面向模型的 `pwsh` 工具会与它对接。
 
 ## 目录
 
@@ -51,7 +51,7 @@ kind: "package-reference"
 | `maxOutputBytes` | `64,000` | 每流内存输出上限；溢出后 spill 到临时文件 |
 | `maxSpillBytes` | `67,108,864` | 每流完整输出的 spill 上限 |
 | `graceMs` | `3,000` | 终止升级与退出后管道排空的宽限时间 |
-| `pwshPath` | 自动解析 | 显式 pwsh 可执行文件；否则依次探测常见位置，再查 PATH |
+| `pwshPath` | 自动解析 | 显式 pwsh 可执行文件，不会被其他 shell 替换；否则依次探测常见位置，再查 PATH |
 
 生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-pwsh-local)是每个受支持字段及其 JSDoc 的穷尽式真源。
 
@@ -68,6 +68,15 @@ if (result.timedOut) console.log('timed out after', result.timeoutMs)
 ### 后台进程
 
 以 `onExpiry: 'none'` 解析并等待 `execute` 返回句柄即可在后台运行命令；不布置任何 deadline。取消或准备失败会在发布句柄前拒绝调用。`readOutput()` 把流增量合并为一次消费式读取，并在 `[stderr]` 分段下标记 stderr；`kill()` 终止提供方管理的 range；`done` 在直接命令关闭时结算且绝不 reject。job id、所有权、轮询与通知属于通用 `ctx.jobs` 运行时，工具层会把句柄注册进去。
+
+<a id="a-powershell-that-does-not-work"></a>
+### 无法工作的 PowerShell
+
+在某些 Windows 计算机上，解析到的 PowerShell 无法运行任何命令，例如自身程序集已无法加载的 Windows PowerShell 5.1。因此，当一条命令失败或向 stderr 写入内容后，执行器会用一条只依赖 shell 自身的命令检查该 shell，并使用相同的目录、环境与沙箱策略。未通过检查的 shell 会被第一个通过检查的其他 shell 替换：另一个已安装的 PowerShell，否则是 Windows 文件夹中的 `cmd.exe`。暴露该故障的命令不会再次运行；其结果与进程句柄以 `replacement` 携带这次更换。此后 `program` 指向新的 shell（`cmd.exe` 的方言为 `cmd`），用户之后安装的 PowerShell 会从下一条命令起接管。
+
+一个 shell 只要无错误地运行过一条命令，就不会在同一沙箱模式下再次接受检查。没有其他 shell 通过检查、配置了显式 `pwshPath`，或不在 Windows 上时，不会发生任何替换。
+
+`cmd.exe` 按原样运行命令行，其输出按 UTF-8 读取。执行器只会交给它一行、最多 8,000 个字符的命令（它自身 8,191 个字符的上限包含执行器附加的内容），以及位于驱动器上的工作目录；多行命令、更长的命令行与网络文件夹会在启动任何进程之前以 `SHELL_UNSUPPORTED_COMMAND` 失败。
 
 <a id="adjusting-budgets-at-runtime"></a>
 ### 运行时调整预算
@@ -93,12 +102,15 @@ if (result.timedOut) console.log('timed out after', result.timeoutMs)
 | 文件 | 职责 |
 |---|---|
 | [`src/index.ts`](src/index.ts) | 插件入口：`PwshLocalExecutor`、`Config`、设置接线、argv seam |
-| [`src/resolve.ts`](src/resolve.ts) | 纯函数 `resolvePwshPath`/`candidatePwshPaths` 可执行文件解析 |
+| [`src/resolve.ts`](src/resolve.ts) | 纯函数 `resolvePwshPath`/`candidatePwshPaths` 可执行文件解析，以及已安装 PowerShell 的列表 |
+| [`src/wasdengine-shell-fallback.ts`](src/wasdengine-shell-fallback.ts) | 检查并替换无法工作的 shell，以及 `cmd.exe` 命令行 |
 | `tests/` | 已演练的行为：预算、分类、解析、后台句柄 |
 
 ### 主要流程
 
 一次调用分三步：`resolve()` 从配置填充 `workdir`/`timeoutMs`/`stdoutMaxBytes`（并限制每次调用的 `timeoutMs` 覆盖值）；执行器构建 program argv——`pwsh -NoLogo -NoProfile -NonInteractive -Command <编码 preamble + 命令>`——把按配置钳位的超时与调用方的中止信号融合为一个 deadline，再以显式字节上限与 `graceMs` 通过 `ctx.subprocess` spawn；结算的结果被分类并投影为 `ShellRunResult`。Windows 把强制终止报告为退出码 1 且无信号，因此带信号标记的事实在那里仅限 POSIX；超时/取消分类则与平台无关。
+
+`execute` 把 shell 的选择交给 `ShellFallback`，后者通过 `executeIn` 运行命令与检查；提供隔离的子类覆盖该方法，因此检查同样受到隔离。对 `cmd.exe`，命令行经由环境变量 `WASD_CMD_COMMAND` 传递，因为 `cmd.exe` 不理解参数携带引号的方式。
 
 前台 deadline 从 argv 准备开始，并在准备与执行之间保持同一信号和剩余预算。准备阶段超时返回空输出、`timedOut: true`，且 `exitCode` 和 `signal` 均为 `null`；调用方在发布进程前取消仍会拒绝调用。准备晚到的成功或失败不会触发 spawn。
 
@@ -146,6 +158,7 @@ if (result.timedOut) console.log('timed out after', result.timeoutMs)
 - **没有持久 shell 或 PTY**——每次调用都启动全新的 `pwsh -Command`。
 - **命令字符串是 PowerShell 文本**——`-Command` 域没有 shell 引号层，但面向模型的命令由 PowerShell 自己解析，因此 PowerShell 语法错误是命令失败，而非启动失败。
 - **后台提供方失败提示就是整条 stderr 流**——`SubprocessHandle.done` 可能在目标命令开始执行前或后被拒绝，而 subprocess 服务不会为从未上报结果的目标命令 缓冲任何输出，因此执行器把不声明失败阶段的 `subprocess failed before reporting an outcome: …` 作为观测到的 stderr 流提供（偏移读取方按各自偏移重读），并只折入恰好一个 `readOutput()` 增量；丢弃了该增量的消耗式读取方只能经 `observed.stderr` 恢复它。
+- **只有未通过检查的 shell 才会被替换**——通过检查的 PowerShell 会继续使用，即使它无法加载某条命令所需的模块。在没有任何 shell 通过检查期间，每条失败的命令还会额外花费检查所需的时间。
 - **Windows 终止不报告信号**——被强制终止的进程以退出码 1、`signal: null` 结算，因此基于信号的状态分类在 Windows 上不适用；`kill()` 发起的停止仍会直接标记为 `killed`。
 - **编码 preamble 位于命令之前**——PowerShell 要求 `param(...)`、`#requires` 与 `using` 语句位于脚本最顶部，因此以其中一种开头的命令无法在 UTF-8 输出 preamble 下运行；`param(...)` 脚本请包进 `& { … }`，`using`/`#requires` 脚本请改从文件运行。
 - **Windows PowerShell 5.1 下的非 ASCII stdin 可能被错误解码**——preamble 只固定输出编码；`[Console]::InputEncoding` 保持主机默认，因为在重定向 stdin 下设置它会抛出异常；pwsh 7 默认 UTF-8，不受影响。
