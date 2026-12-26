@@ -90,6 +90,15 @@ function parseGodotString(value: string): string | undefined {
 }
 
 /**
+ * Quote a string as a value of Godot's `ConfigFile` text, such as `project.godot`.
+ * @param value - raw string.
+ * @returns the quoted value.
+ */
+export function godotString(value: string): string {
+  return `"${value.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`
+}
+
+/**
  * List the `[application]` settings of `project.godot` text.
  * @param text - complete file content.
  * @yields each setting's key, such as `config/name`, and its raw value text after `=`.

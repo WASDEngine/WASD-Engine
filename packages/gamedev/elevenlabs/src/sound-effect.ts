@@ -17,7 +17,8 @@ import { defineTool, type ToolDefinition, type ToolRunContext } from '@deepseek-
 import { AudioRequestError, classifyFailure, generateWithin } from './api.ts'
 import { checkedFiles, ELEVENLABS_ERROR, ElevenLabsError } from './errors.ts'
 import {
-  finishSound, holdFiles, LOUDNESS_RANGE, MAX_SOUND_PROMPT_CHARACTERS, PEAK_CEILING_DBFS, planSounds, soundBody, SOUND_EFFECT_SCHEMA,
+  adjustedSettings, finishSound, holdFiles, LOUDNESS_RANGE, MAX_SOUND_PROMPT_CHARACTERS, PEAK_CEILING_DBFS, planSounds, soundBody,
+  SOUND_EFFECT_SCHEMA,
   type FinishedSound, type PlannedSound, type SoundEffectValue, type SoundRow,
 } from './sound-set.ts'
 import { describeSet, describeSingle, nothingMade } from './sound-text.ts'
@@ -132,17 +133,18 @@ export function soundEffectDefinition(host: ElevenLabsToolHost, surface: ElevenL
     parameters: {
       items: {
         type: 'array',
-        description: `The sounds of a set, at most ${host.maxItems}: each with its path, its prompt (what this one sound is), and its duration_seconds (how long it lasts). An item may also set loop, prompt_influence, and loudness for itself.`,
+        description: `The sounds of a set, at most ${host.maxItems}: each with its path, its prompt (what this one sound is), and its duration_seconds (how long it lasts). An item may also set loop, prompt_influence, loudness, and replace for itself.`,
         items: {
           type: 'object',
           additionalProperties: false,
           properties: {
             path: { type: 'string', required: true, description: surface.soundItemPathDescription },
             prompt: { type: 'string', required: true, description: 'What this sound is, in a full phrase: source, material, what happens, and character.' },
-            duration_seconds: { type: 'number', required: true, description: 'Length from 0.5 to 30 seconds, about as long as this sound lasts.' },
+            duration_seconds: { type: 'number', description: 'Always give it: about as long as this sound lasts, from 0.5 to 30 seconds.' },
             loop: { type: 'boolean' },
             prompt_influence: { type: 'number' },
             loudness: { type: 'number' },
+            replace: { type: 'boolean' },
           },
         },
       },
@@ -150,7 +152,7 @@ export function soundEffectDefinition(host: ElevenLabsToolHost, surface: ElevenL
       style: { type: 'string', description: 'Text put before every prompt, such as \'close, dry, no reverb, one isolated sound\'. Write it once here, not in each item.' },
       prompt: { type: 'string', description: `For a single sound: what the sound is. With style, at most ${MAX_SOUND_PROMPT_CHARACTERS} characters.` },
       path: { type: 'string', description: surface.soundPathDescription },
-      duration_seconds: { type: 'number', description: 'For a single sound: its length from 0.5 to 30 seconds, about as long as it lasts.' },
+      duration_seconds: { type: 'number', description: 'For a single sound, always: about as long as it lasts, from 0.5 to 30 seconds.' },
       loop: { type: 'boolean', description: 'Make a sound that loops without a seam; its ends are not cut. Default: false.' },
       prompt_influence: { type: 'number', description: 'From 0 (freer) to 1 (closer to the prompt), for sounds ElevenLabs makes. Default: 0.3.' },
       loudness: {
@@ -172,7 +174,7 @@ export function soundEffectDefinition(host: ElevenLabsToolHost, surface: ElevenL
         defaultLoudness: host.defaultLoudness,
         resolve: requested => checkedFiles(exec.signal, () => host.file(requested, exec)),
       })
-      const held = await holdFiles(plan, making, args.replace === true)
+      const held = await holdFiles(plan, making)
       try {
         // Asked before anything is paid, so that a failure here costs nothing.
         const sees = plan.form === 'set' && await surface.seesImages(exec)
@@ -194,6 +196,8 @@ export function soundEffectDefinition(host: ElevenLabsToolHost, surface: ElevenL
           signal: exec.signal,
         })
         exec.signal.throwIfAborted()
+        const adjusted = adjustedSettings(plan.sounds)
+        const changes = adjusted.length === 0 ? {} : { adjusted }
         const made = run.outcomes.map(outcome => outcome.status === 'made' ? outcome.value : undefined)
         const sounds = run.outcomes.map((outcome, index): SoundRow => {
           const sound = plan.sounds[index]
@@ -212,7 +216,7 @@ export function soundEffectDefinition(host: ElevenLabsToolHost, surface: ElevenL
           const nudge = lastSingle !== undefined && now - lastSingle < NUDGE_MS
           lastSingle = now
           // The nudge names how many sounds a set makes at once.
-          return { sounds, atOnce: host.maxConcurrent, ...nudge ? { nudge } : {}, images: [] }
+          return { sounds, ...changes, atOnce: host.maxConcurrent, ...nudge ? { nudge } : {}, images: [] }
         }
         const stop = run.outcomes.findIndex(outcome => outcome.status === 'stopped')
         const limit = errors.get(stop)
@@ -225,6 +229,7 @@ export function soundEffectDefinition(host: ElevenLabsToolHost, surface: ElevenL
             waits: { count: run.waits.count, seconds: run.waits.seconds },
             ...usageLimit === undefined ? {} : { usageLimit },
           },
+          ...changes,
           atOnce: Math.min(host.maxConcurrent, plan.sounds.length),
           images: [],
         }

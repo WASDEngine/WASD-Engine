@@ -58,11 +58,11 @@ WASDEngine 覆盖层 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasden
 | 材质、贴花、图集 | `jpg`（默认）或 `png` | 压缩包中除 DirectX 法线贴图 `NormalDX` 外的全部贴图：`Color`、`NormalGL`、`Roughness`，以及素材具有的 `Metalness`、`AmbientOcclusion`、`Displacement`、`Opacity` 等；`maps` 可指定要取的贴图 |
 | HDRI | `exr` | 全景图 `HDR`；`maps` 可以指定 `TONEMAPPED`，即它的 JPEG |
 
-`maps` 接受 API 的名称（`color`、`normal`、`roughness`、`ambient-occlusion`）、文件中的名称（`NormalGL`、`NormalDX`）或常见的其他名称（`albedo`、`ao`、`metallic`、`height`、`alpha`）；`normal` 指 OpenGL 法线贴图，Godot 与 Blender 读取的就是它。素材没有列出的贴图会在下载任何内容之前被拒绝。没有 `resolution` 时，下载使用 `1k`；该格式没有 `1k` 时使用最小的分辨率。超过 `maxDownloadBytes` 的压缩包在取得之前失败，并说明其大小。
+`maps` 接受 API 的名称（`color`、`normal`、`roughness`、`ambient-occlusion`）、文件中的名称（`NormalGL`、`NormalDX`）或常见的其他名称（`albedo`、`ao`、`metallic`、`height`、`alpha`）；`normal` 指 OpenGL 法线贴图，Godot 与 Blender 读取的就是它。下载会取得所指定的贴图中素材具有的那些，并在结果中写明其余的；如果素材缺少调用指定的全部贴图，调用会在下载任何内容之前被拒绝。没有 `resolution` 时，下载使用 `1k`；该格式没有 `1k` 时使用最小的分辨率。超过 `maxDownloadBytes` 的压缩包在取得之前失败，并说明其大小。
 
 ambientCG 把每种分辨率作为一个 ZIP 压缩包提供，其中还有供其他程序使用的材质文件和一张预览图。一次下载把压缩包取到临时文件夹，按素材列表校验其大小，按 ambientCG 文件主机给出的值校验其 SHA-1 摘要，读取压缩包的目录，只解出贴图图片，每张图片都按目录中的 CRC-32 校验；之后删除临时文件夹。一次下载要么写入全部图片，要么一张也不写入。失败或取消的下载一张也不写入，它创建的文件夹在本插件没有其他正在运行的下载使用后、仍为空时会被删除，因此无论本插件的多次失败下载以何种顺序结束，都不会留下文件夹；跨进程时成立的保证见 [kit](../game-mcp/README.zh.md#helpers-for-game-tool-plugins)。已在原位且内容相同的图片不会再次写入；内容不同的图片，例如用户编辑过的纹理，会在写入任何内容之前中止下载，除非 `replace` 为 true。插件记住它读过的每个压缩包的目录，因此图片全部在原位的重复下载不会取得任何内容。
 
-工具预期的每个失败都是一个 `AmbientCgError`，其代码说明下一步怎么做，因此工具结果会记录类名和代码：`AMBIENTCG_ASSET_NOT_FOUND`；`AMBIENTCG_FILES_NOT_FOUND`，表示素材缺少所指定的格式、分辨率或贴图；`AMBIENTCG_TOO_LARGE`；`AMBIENTCG_ALREADY_EXISTS`；`AMBIENTCG_DOWNLOAD_CORRUPT`，也用于数据无法解压的图片；`AMBIENTCG_STALE_LISTING`，表示压缩包已与素材列表不符；`AMBIENTCG_DISK_FAILED`，表示磁盘无法创建、读取、写入或移动某个文件夹、压缩包的临时副本或某张图片，消息中写明文件和错误代码；以及 `AMBIENTCG_REQUEST_FAILED`，其 `cause` 保留请求的 HTTP 状态码。[`src/errors.ts`](src/errors.ts) 给出每个代码的含义。违反参数 schema 无法表达的规则的参数，例如格式错误的 id 或超出范围的 `limit`，以 `ToolArgsError`（`INVALID_ARGS`）失败；工作目录服务报告它自己的失败；被取消的调用以其取消结束。
+工具预期的每个失败都是一个 `AmbientCgError`，其代码说明下一步怎么做，因此工具结果会记录类名和代码：`AMBIENTCG_ASSET_NOT_FOUND`；`AMBIENTCG_FILES_NOT_FOUND`，表示素材缺少所指定的格式或分辨率，或缺少调用指定的全部贴图；`AMBIENTCG_TOO_LARGE`；`AMBIENTCG_ALREADY_EXISTS`；`AMBIENTCG_DOWNLOAD_CORRUPT`，也用于数据无法解压的图片；`AMBIENTCG_STALE_LISTING`，表示压缩包已与素材列表不符；`AMBIENTCG_DISK_FAILED`，表示磁盘无法创建、读取、写入或移动某个文件夹、压缩包的临时副本或某张图片，消息中写明文件和错误代码；以及 `AMBIENTCG_REQUEST_FAILED`，其 `cause` 保留请求的 HTTP 状态码。[`src/errors.ts`](src/errors.ts) 给出每个代码的含义。违反参数 schema 无法表达的规则的参数，例如格式错误的 id 或超出范围的 `limit`，以 `ToolArgsError`（`INVALID_ARGS`）失败；工作目录服务报告它自己的失败；被取消的调用以其取消结束。
 
 通过 WASD Engine 的 MCP 服务器连接的 agent 在提供方 `ambientcg` 下使用这些工具，不需要会话：`ambientcg_search` 与 `ambientcg_asset` 标记为只读，预览图以 ambientCG 发送的字节跟在结果文本之后，是 JPEG，或者对于没有 JPEG 缩略图的素材是 PNG，`ambientcg_download` 要求 `directory` 为绝对路径。
 
@@ -138,7 +138,7 @@ ambientCG 的素材采用 CC0 许可，游戏可以使用它们，包括商业�
 
 #### 模型可见内容
 
-搜索结果写明查询、匹配数量，并为每个素材列出一行：id、名称、种类、真实尺寸、制作方式、最大分辨率、贴图和标签，并说明每个素材都采用 CC0 许可；当没有素材包含全部关键词、列表为包含部分关键词的素材排序时，结果会说明这一点，没有查询的结果还会列出分类及其素材数量。素材结果列出各图片格式及每种分辨率压缩包的大小，当会话的模型接受图像时，后面附上作为附件的预览图。下载结果写明文件夹、图片及其总大小、其中多少张是新下载、替换或已在原位的、来源页面与许可、每张保存的贴图包含什么，以及一次重复覆盖的尺寸；其 `downloadedBytes` 是这次调用取得的压缩包的大小，只有当插件仍记得该压缩包且每张图片都在原位时才为 0。失败结果写明素材提供的内容，例如其分辨率或贴图、ambientCG 拒绝的原因，或者对于磁盘上的失败写明文件和错误代码，例如 `The download failed on the disk while it wrote Bricks097_1K-JPG_Color.jpg: ENOSPC: no space left on device, write; nothing was saved.`，后面接着说明要检查什么；参数 schema 无法拒绝的参数，其说明前面带有 `invalid arguments: `，例如 `invalid arguments: limit must be an integer from 1 to 50.`。
+搜索结果写明查询、匹配数量，并为每个素材列出一行：id、名称、种类、真实尺寸、制作方式、最大分辨率、贴图和标签，并说明每个素材都采用 CC0 许可；当没有素材包含全部关键词、列表为包含部分关键词的素材排序时，结果会说明这一点，没有查询的结果还会列出分类及其素材数量。素材结果列出各图片格式及每种分辨率压缩包的大小，当会话的模型接受图像时，后面附上作为附件的预览图。下载结果写明文件夹、图片及其总大小、其中多少张是新下载、替换或已在原位的、调用指定而压缩包没有的贴图、来源页面与许可、每张保存的贴图包含什么，以及一次重复覆盖的尺寸；其 `downloadedBytes` 是这次调用取得的压缩包的大小，只有当插件仍记得该压缩包且每张图片都在原位时才为 0。失败结果写明素材提供的内容，例如其分辨率或贴图、ambientCG 拒绝的原因，或者对于磁盘上的失败写明文件和错误代码，例如 `The download failed on the disk while it wrote Bricks097_1K-JPG_Color.jpg: ENOSPC: no space left on device, write; nothing was saved.`，后面接着说明要检查什么；参数 schema 无法拒绝的参数，其说明前面带有 `invalid arguments: `，例如 `invalid arguments: limit must be an integer from 1 to 50.`。
 
 #### Token 影响
 

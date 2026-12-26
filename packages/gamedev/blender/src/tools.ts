@@ -18,7 +18,7 @@ import {
 } from './scripts.ts'
 import type { ModelHandOvers } from './model-uploads.ts'
 import { buildModelsTool, type BuildModelsOptions, type SourceCopies } from './models.ts'
-import { absoluteFile, absolutePath } from './paths.ts'
+import { fileArgument, pathArgument } from './paths.ts'
 import type { BlenderServerOptions } from './types.ts'
 import { editVideoTool } from './video.ts'
 
@@ -413,7 +413,7 @@ export function blenderTools(
       title: 'Open .blend file',
       description: 'Open a .blend file, replacing the open scene and discarding unsaved changes, checkpoints, and the names that execute_python '
         + 'defined. Scripts stored in the file do not run.',
-      input: { path: absolutePath('Absolute path of the .blend file.') },
+      input: { path: pathArgument('Absolute path of the .blend file.') },
       async run(args, signal) {
         const reply = parseReply(OpenReply, 'open_blend', await call('open_blend', { path: args.path }, { signal }))
         const scenes = reply.scenes.length > 1 ? ` (scenes: ${reply.scenes.join(', ')})` : ''
@@ -429,7 +429,7 @@ export function blenderTools(
       title: 'Save .blend file',
       description: 'Save the scene as a .blend file. With path, save under that name (creating missing folders) and keep using it; '
         + 'without path, save the current file.',
-      input: { path: absolutePath('Absolute path ending in .blend; omit to save the current file.').optional() },
+      input: { path: pathArgument('Absolute path ending in .blend; omit to save the current file.').optional() },
       async run(args, signal) {
         const reply = parseReply(SaveReply, 'save_blend', await call('save_blend', args.path === undefined ? {} : { path: args.path }, { signal }))
         return withSetupNotes(dependencies, { text: `Saved ${reply.path} (${formatBytes(reply.bytes)}).` })
@@ -441,7 +441,7 @@ export function blenderTools(
       title: 'Import file',
       description: 'Import a file into the open scene by its extension: .glb or .gltf, .fbx, .obj, .stl, .ply, .usd, .usda, .usdc, '
         + '.usdz, .abc, .svg, or .blend (appends every object). Returns the names of the new objects.',
-      input: { path: absolutePath('Absolute path of the file to import.') },
+      input: { path: pathArgument('Absolute path of the file to import.') },
       async run(args, signal) {
         const reply = parseReply(ImportReply, 'import_file', await call('import_file', { path: args.path }, { signal }))
         const text = reply.count === 0
@@ -458,7 +458,7 @@ export function blenderTools(
         + 'scene, or only the selection objects and their children, hidden ones included. Output is +Y up and never Draco-compressed; '
         + 'missing folders are created, and a file already at path is deleted first, so a failed export leaves none.',
       input: {
-        path: absolutePath('Absolute output path ending in .glb or .gltf.'),
+        path: pathArgument('Absolute output path ending in .glb or .gltf.'),
         selection: objectNames('Objects to export with their children; omit to export the whole scene.').optional(),
         apply_modifiers: z.boolean().optional().describe('Apply modifiers to exported meshes. Default: true when an exported '
           + 'object has a modifier other than Armature. Applying drops the shape keys of every mesh that has a modifier, '
@@ -491,7 +491,7 @@ export function blenderTools(
         + '(.obj), STL (.stl), or USD (.usd, .usda, .usdc, .usdz). Missing folders are created, and a file already at path is deleted '
         + 'first, so a failed export leaves none. Use export_gltf for game-engine assets.',
       input: {
-        path: absolutePath('Absolute output path with the extension of the format.'),
+        path: pathArgument('Absolute output path with the extension of the format.'),
         format: z.enum(['fbx', 'obj', 'stl', 'usd']).describe('Output format.'),
         selection: objectNames('Objects to export with their children; omit to export the whole scene.').optional(),
       },
@@ -525,7 +525,7 @@ export function blenderTools(
         + 'height, engine, and samples apply to this render only; omitted ones use the scene settings. Fails when the scene has '
         + 'no camera; use render_preview to look at a scene without one.',
       input: {
-        path: absolutePath('Absolute output path ending in .png; default: a new file under the Blender data folder.').optional(),
+        path: pathArgument('Absolute output path ending in .png; default: a new file under the Blender data folder.').optional(),
         width: z.int().min(16).max(RENDER_MAX_EDGE).optional().describe('Output width in pixels.'),
         height: z.int().min(16).max(RENDER_MAX_EDGE).optional().describe('Output height in pixels.'),
         engine: z.enum(['EEVEE', 'CYCLES', 'WORKBENCH']).optional().describe('Render engine.'),
@@ -587,13 +587,13 @@ export function blenderTools(
         + 'arguments, as many at a time as this computer allows. The result gives each run\'s exit code, last output line, files, '
         + 'and folder, which keeps its output.log; for a single run, also the end of its output.',
       input: {
-        script: absoluteFile('Absolute path of the .py file.', '.py'),
+        script: fileArgument('Absolute path of the .py file.', '.py'),
         args: z.array(z.string().max(ARG_MAX)).max(MAX_SCRIPT_ARGS).optional().describe('Arguments of a single run.'),
         runs: z.array(z.object({
           args: z.array(z.string().max(ARG_MAX)).max(MAX_SCRIPT_ARGS).optional().describe('Arguments of this run.'),
           name: z.string().min(1).max(MAX_RUN_NAME_CHARS).optional().describe('Name of this run, which its folder carries.'),
         })).min(1).max(MAX_SCRIPT_RUNS).optional().describe('Runs at once, instead of args: one item per run.'),
-        blend: absoluteFile('Absolute path of a .blend file that each run opens before the script; default: Blender\'s default scene.', '.blend')
+        blend: fileArgument('Absolute path of a .blend file that each run opens before the script; default: Blender\'s default scene.', '.blend')
           .optional(),
         timeout_seconds: z.int().min(1).max(maxTimeoutSeconds).optional().describe('Seconds each run may take before it is stopped '
           + `(default ${String(defaultTimeoutSeconds)}); all runs of a call end within ${String(maxTimeoutSeconds)} seconds.`),

@@ -211,6 +211,11 @@ describe('ambientcg_download', () => {
     expect(await files(join(current.work, 'leaves'))).toEqual(['LeafSet030_1K-JPG_Color.jpg', 'LeafSet030_1K-JPG_Opacity.jpg'])
     expect(text(leaves)).toContain('\nColor is the base color and Opacity the transparency, which belongs in the material\'s alpha.')
     expect(text(leaves)).not.toContain('One repeat covers')
+    expect(text(leaves)).not.toContain('Not saved:')
+    const some = await callTool(current, 'ambientcg_download', { id: 'Wood099', maps: ['albedo', 'metalness', 'AO'], directory: 'wood' })
+    expect(some).toMatchObject({ isError: false, value: { maps: ['Color'] } })
+    expect(await files(join(current.work, 'wood'))).toEqual(['Wood099_1K-JPG_Color.jpg'])
+    expect(text(some)).toMatch(/\nNot saved: The archive of Wood 099 has no "metalness" or "AO" map; it holds: Color, .+\.\n/u)
   })
 
   it('refuses what the asset lacks before it downloads, and a download over the size limit', async () => {

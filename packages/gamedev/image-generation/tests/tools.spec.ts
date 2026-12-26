@@ -176,17 +176,21 @@ describe('image_generate with prompt and path', () => {
     expect(raw?.path.startsWith(join(current.data, 'raw'))).toBe(true)
   })
 
-  it('crops an image around its center and scales it to an exact size, which needs the size that holds it', async () => {
+  it('crops an image around its center and scales it to an exact size, made at the size that holds it', async () => {
     const current = await composed()
     current.api.image = await fakeImage(await solidImage(2752, 1536))
-    const refused = await callTool(current, 'image_generate', { prompt: 'A title background', path: 'art/title_bg.jpg', width: 2560, height: 1440 })
-    expect(text(refused)).toBe('Error: width 2560 × height 1440 needs size 2K. Nothing was made.')
-    const result = await callTool(current, 'image_generate', { prompt: 'A title background', path: 'art/title_bg.jpg', width: 2560, height: 1440, size: '2K' })
-    expect(result.isError).toBe(false)
-    expect(text(result)).toMatch(new RegExp('^Saved a 2560×1440 image \\(Nano Banana 3, 2K, 16:9, cropped and scaled from 2752×1536\\) to art/title_bg\\.jpg \\(\\d+ KB\\)\\.$', 'u'))
-    const meta = await sharp(await readFile(join(current.work, 'art', 'title_bg.jpg'))).metadata()
-    expect([meta.format, meta.width, meta.height]).toEqual(['jpeg', 2560, 1440])
-    expect(current.api.requests.map(request => request.body.aspect_ratio)).toEqual(['16:9'])
+    // Whether the call leaves the size out or names one that is too small or larger than needed.
+    for (const [index, size] of [undefined, '1K', '4K'].entries()) {
+      const path = `art/title_${String(index)}.jpg`
+      const result = await callTool(current, 'image_generate', {
+        prompt: 'A title background', path, width: 2560, height: 1440, ...size === undefined ? {} : { size },
+      })
+      expect(result.isError).toBe(false)
+      expect(text(result)).toContain(`Saved a 2560×1440 image (Nano Banana 3, ${size === '4K' ? '4K' : '2K'}, 16:9, cropped and scaled from 2752×1536) to ${path} (`)
+      const meta = await sharp(await readFile(join(current.work, path))).metadata()
+      expect([meta.format, meta.width, meta.height]).toEqual(['jpeg', 2560, 1440])
+    }
+    expect(current.api.requests.map(request => [request.body.aspect_ratio, request.body.size])).toEqual([['16:9', '2K'], ['16:9', '2K'], ['16:9', '4K']])
   })
 
   it('checks every argument and file before the paid request', async () => {

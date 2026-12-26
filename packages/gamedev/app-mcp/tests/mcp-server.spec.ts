@@ -5,7 +5,7 @@
  */
 import { EventEmitter } from 'node:events'
 import { writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { PassThrough } from 'node:stream'
 import { Client } from '@modelcontextprotocol/client'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
@@ -13,7 +13,7 @@ import { z } from 'zod'
 import { FAILURE_CODE_META_KEY, SCRIPT_ERROR } from '../src/failure-code.ts'
 import { WorkerError } from '../src/json-line-worker.ts'
 import { serveAppMcp, type AppMcpServerOptions, type AppTool } from '../src/mcp-server.ts'
-import { SESSION_SCOPE_CAPABILITY, SESSION_SCOPE_META_KEY } from '../src/session-scope.ts'
+import { SESSION_FOLDER_META_KEY, SESSION_SCOPE_CAPABILITY, SESSION_SCOPE_META_KEY } from '../src/session-scope.ts'
 import { WorkerReplyError } from '../src/tools.ts'
 import { PipeClientTransport, temporaryDirectory, textOf as firstText } from './harness.ts'
 
@@ -169,6 +169,16 @@ describe('Session scopes', () => {
     for (const value of [42, '', 'x'.repeat(201)]) expect(await call({ [SESSION_SCOPE_META_KEY]: value })).toBe('none')
     expect(await call({ [SESSION_SCOPE_META_KEY]: 'y'.repeat(200) })).toBe('y'.repeat(200))
     expect(firstText(await client.callTool({ name: 'listed', arguments: {}, _meta: { [SESSION_SCOPE_META_KEY]: 'session-3' } }))).toBe('listed')
+  })
+
+  it('builds the tool with the Session\'s working directory from _meta, and with none for a value that is no absolute path', async () => {
+    const { client } = await serve([echo], {
+      scopedTool: (_session, _name, folder) => ({ ...echo, run: async () => ({ text: folder ?? 'none' }) }),
+    })
+    const folderOf = async (value: unknown): Promise<string> =>
+      firstText(await client.callTool({ name: 'echo', arguments: { text: 'x' }, _meta: { [SESSION_FOLDER_META_KEY]: value } }))
+    expect(await folderOf(resolve('/games/zombies'))).toBe(resolve('/games/zombies'))
+    for (const value of [42, '', 'games/zombies']) expect(await folderOf(value)).toBe('none')
   })
 })
 

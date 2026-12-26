@@ -45,11 +45,15 @@ import { serveFrames } from './frames.ts'
 import { ProjectImports, type GodotImportOutcome } from './imports.ts'
 import { APPLE_TEAM_ID, detectAppleTeam } from './ios.ts'
 import { runInstanceGroup } from './instances.ts'
-import { GodotInputError, hasPointerEvents, parseInputEvents, parseWindowSize, screenshotToWindow } from './input.ts'
+import {
+  GodotInputError, hasPointerEvents, hasPointerPositions, parseInputEvents, parseToolInputEvents, parseWindowSize, placePointer,
+  screenshotToWindow, separateWaits,
+} from './input.ts'
 import { defaultWindowSize, fixedFps, MAX_FIXED_FPS, parseEngineArgs, parseGameArgs } from './launch.ts'
 import { LogSequence } from './logs.ts'
 import { godotMcpProvider } from './mcp.ts'
 import { creditsAceMusic } from './music-record.ts'
+import { createGodotProject, type NewGodotProject } from './new-project.ts'
 import { ProjectWork, type ProjectOperation } from './playtests.ts'
 import { refuseCSharp, refuseNetworkPath, resolveGodotProject, resolveScene } from './project.ts'
 import { GodotRun, MAX_INPUT_EVENTS, type GodotRunSpec } from './run.ts'
@@ -87,6 +91,7 @@ export { GodotAndroidToolchainError } from './android.ts'
 export { GodotExportError, WEB_EXPORT_ENTRY, WEB_EXPORT_PRESET } from './export.ts'
 export { GodotProjectError, resolveGodotProject } from './project.ts'
 export type { GodotProject } from './project.ts'
+export type { NewGodotProject } from './new-project.ts'
 export { GodotTemplateError } from './export-template.ts'
 export { GodotWebCheckError } from './web-check.ts'
 export { GodotScriptError } from './script.ts'
@@ -868,6 +873,17 @@ export default class GodotController extends TypertRemoteService {
   }
 
   /**
+   * Start a Godot project in a folder that has none, for other plugins on the Host, such as the installation of an
+   * add-on before the agent wrote the project: write a `project.godot` with the settings of a new game and no main scene.
+   * @param dir - absolute existing folder, whose name names the game.
+   * @returns the new project; undefined when the folder has a `project.godot`, which stays as it is.
+   * @throws when the file cannot be written.
+   */
+  async createProject(dir: string): Promise<NewGodotProject | undefined> {
+    return await createGodotProject(dir, godotRelease(this.config))
+  }
+
+  /**
    * Tell why this computer cannot export a project for a platform, for other plugins on the Host. A Godot project exports
    * for every platform from every computer. It does not wait for an engine that is not ready yet, whose exports say
    * themselves what they lack.
@@ -1218,22 +1234,23 @@ export default class GodotController extends TypertRemoteService {
    */
   async record(agent: Agent, request: GodotRecordRequest, signal: AbortSignal): Promise<GodotRecording> {
     checkRecordRequest(request)
-    const events = request.events === undefined ? undefined : parseInputEvents(request.events, MAX_INPUT_EVENTS)
+    const events = request.events === undefined ? undefined : parseToolInputEvents(request.events, MAX_INPUT_EVENTS)
     const session = this.sessions.session(agent)
     const workingDirectory = await this.ctx.workingDirectory.ensure(agent, signal)
     const project = await this.engines.project(workingDirectory, request.project, signal)
     const engine = project.engine === 'godot' ? undefined : this.registeredEngine(project.engine)
     let { run } = session
     const start = run === undefined || run.terminal || run.runtimeKind !== (engine?.kind ?? 'libgodot') || run.view().projectDir !== project.dir
-    let delivered = events
+    let scaled = events
     if (events !== undefined && request.coordinateSpace !== 'window' && hasPointerEvents(events)) {
-      // A game the recording starts has no screenshot yet, so its coordinates fail before it starts.
-      const frame = session.screenshot
-      if (start || frame === undefined || frame.runId !== run?.id) {
+      const frame = start || session.screenshot?.runId !== run?.id ? undefined : session.screenshot
+      if (frame !== undefined) {
+        scaled = screenshotToWindow(events, frame)
+      } else if (hasPointerPositions(events)) {
+        // A game the recording starts has no screenshot yet, so its coordinates fail before it starts.
         const instead = engine === undefined ? 'take one with godot_screenshot first, or pass coordinate_space "window"' : 'pass coordinate_space "window"'
         throw new GodotInputError(`Mouse coordinates are screenshot pixels, but this game has no screenshot yet; ${instead}.`)
       }
-      delivered = screenshotToWindow(events, frame)
     }
     let started = false
     try {
@@ -1254,6 +1271,10 @@ export default class GodotController extends TypertRemoteService {
         throw new Error(`The game did not keep running (${view.phase}).${view.message === undefined ? '' : `\n${view.message}`}`)
       }
       if (!recorded.connected) throw new Error('The game is starting or stopping; start it with godot_run and record again.')
+      const { width = 0, height = 0 } = recorded.view()
+      let placed = scaled === undefined ? undefined : placePointer(scaled, { width, height }, recorded.pointer)
+      // Another engine's harness takes an event that also gives wait for a wait alone.
+      if (placed !== undefined && engine !== undefined) placed = separateWaits(placed)
       const captured = await captureRecording(recorded, {
         durationMs: request.seconds * 1000,
         frameMs: request.frameMs,
@@ -1261,7 +1282,7 @@ export default class GodotController extends TypertRemoteService {
         ...request.frameQuality === undefined ? {} : { frameQuality: request.frameQuality },
         stillWidth: request.stillWidth,
         stillAtMs: request.stillAt * 1000,
-        ...delivered === undefined ? {} : { events: delivered },
+        ...placed === undefined ? {} : { events: placed },
       }, signal)
       return { ...captured, started }
     } finally {

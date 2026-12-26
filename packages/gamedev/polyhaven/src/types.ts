@@ -78,6 +78,8 @@ export interface PolyHavenDownloadPlan {
   readonly entry?: string
   /** Texture maps the download holds, for map formats. */
   readonly maps: readonly string[]
+  /** Why the download leaves out maps that the call named, which the asset lacks; absent when it holds every one. */
+  readonly notSaved?: string | undefined
   /** Every file, the entry file first. */
   readonly files: readonly PolyHavenPlannedFile[]
 }

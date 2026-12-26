@@ -127,8 +127,9 @@ describe('the Godot tools over WASD Engine\'s MCP server', () => {
     { named: 'the Godot release', release: '4.8', features: 'config/features starting with "4.8", ' },
     { named: 'no release that it does not know', release: undefined, features: '' },
   ])('asks for a project.godot that names $named, before any add-on', ({ release, features }) => {
-    // Add-ons install only into a folder that has a project.godot, and the Compatibility renderer of the Web builds can draw
-    // whole views black past its default of 32 omni and 32 spot lights in a frame.
+    // An add-on that is installed before writes a project.godot of its own, which the agent then has to edit, and the
+    // Compatibility renderer of the Web builds can draw whole views black past its default of 32 omni and 32 spot lights in a
+    // frame.
     expect(godotMcpProvider({} as never, () => Promise.resolve({ kind: 'libgodot', state: 'ready' }), release).engine).toEqual({
       setup: 'write project.godot, install the add-ons that fit (game_addons action search)',
       newProject: `write its project.godot before you install add-ons into it: ${features}`

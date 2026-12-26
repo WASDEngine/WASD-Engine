@@ -59,9 +59,10 @@ Blender 包依赖本库构建其 MCP 服务器；它的[插件](../blender/src/i
 - 服务器收到 `dataRoot`、`requestTimeoutMs`、`toolCallTimeoutMs`、`graceMs`、`maxLogBytes`、`maxWorkers`、`workerMemoryBytes`、`workerCores`、`minAvailableMemoryBytes`、`workerIdleTimeoutMs`、`workerReclaimIdleMs`，以及 `plugin.options` 所列的 Config 字段，每个都使用其 Config 名称。
 - 当 `plugin.module`（插件的 `import.meta.url`）以 `.ts` 结尾时，服务器入口是它旁边的 `worker.ts`，否则是它旁边的 `worker.js`。
 - 注册通过 `registerAppMcpServer` 完成，使用 `plugin.serverName` 以及 Config 中的 `toolCallTimeoutMs` 与 `startupTimeoutMs`。
-- 提供 `plugin.gameMcp`（由 `id`、`title`、`description` 与 `instructions` 组成的 `AppGameMcpIdentity`）时，只要 WASD Engine 的 MCP 服务器 [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.zh.md) 与工具注册表存在，服务器的工具也会提供给通过它连接的 agent（智能体）：MCP 客户端以 `mcp__<serverName>__<name>` 注册的每个工具以 `<id>_<name>` 提供，运行同一个已注册的定义，并返回服务器的文本与图像；其他内容块变为 `[<type> content omitted]`。每个提供的工具除服务器的参数外还接受两个自己的参数 `session` 与 `project`，它们决定由哪个工作进程运行该调用（[连接的 agent 的 Session](#connected-agents-sessions)）。provider 的指令是该标识的 `instructions`（即服务器的指令，或者像 Blender 那样在服务器的指令之后加上只给连接的 agent 读的文字），后面附有一条说明：连接的 agent 彼此共享一个应用程序会话；同时工作的 agent 在每次调用时传入 `session`、并在第一次调用时传入 `project`，即可各自获得自己的会话。`plugin.makers` 中列出的工具还接受第三个参数 `model`，即该 agent 所用 AI 模型的名称：服务器从不会收到它，该调用的 `game-mcp/tool-result` 事件会转达它，provider 的指令末尾也会要求传入它。服务器已连接时 provider 报告 `ready`，连接之前与重连期间报告 `starting`，失败之后或关闭期间报告带有最后一次错误的 `unavailable`。
+- 提供 `plugin.gameMcp`（由 `id`、`title`、`description` 与 `instructions` 组成的 `AppGameMcpIdentity`）时，只要 WASD Engine 的 MCP 服务器 [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.zh.md) 与工具注册表存在，服务器的工具也会提供给通过它连接的 agent（智能体）：MCP 客户端以 `mcp__<serverName>__<name>` 注册的每个工具以 `<id>_<name>` 提供，运行同一个已注册的定义，并返回服务器的文本与图像；其他内容块变为 `[<type> content omitted]`。每个提供的工具除服务器的参数外还接受两个自己的参数 `session` 与 `project`，它们决定由哪个工作进程运行该调用，以及其[相对路径](#relative-paths)从哪个文件夹开始（[连接的 agent 的 Session](#connected-agents-sessions)）。provider 的指令是该标识的 `instructions`（即服务器的指令，或者像 Blender 那样在服务器的指令之后加上只给连接的 agent 读的文字），后面附有一条说明：连接的 agent 彼此共享一个应用程序会话；传入 `project` 的调用使用为该游戏项目保留的会话；同时工作的 agent 再传入 `session`，即可各自获得自己的会话。`plugin.makers` 中列出的工具还接受第三个参数 `model`，即该 agent 所用 AI 模型的名称：服务器从不会收到它，该调用的 `game-mcp/tool-result` 事件会转达它，provider 的指令末尾也会要求传入它。服务器已连接时 provider 报告 `ready`，连接之前与重连期间报告 `starting`，失败之后或关闭期间报告带有最后一次错误的 `unavailable`。
 - 提供 `plugin.ready` 时，服务器工具的每次调用（无论来自 Session 还是连接的 agent）都会先在宿主中等待该函数返回的 promise 完成，例如应用程序仍在下载期间。这段等待不计入 `toolCallTimeoutMs`，后者从向服务器发出请求时开始计算；取消调用会结束等待；promise 被拒绝时，调用以其消息失败，服务器不会收到该调用。
-- 提供 `plugin.makers`（由 `tools`，即部分工具在服务器中的名称，与 `called` 组成的 `AppToolMakers`）时，对这些工具的每次调用都会在开始时、服务器收到它之前报告，附上其参数、一个给出制作者的 promise（AI 模型的显示名称与 agent 的显示名称）、`session`（运行该调用的工作进程所属 Session 的 id，服务器的工具也会收到它，见[运行服务器进程](#run-the-server-process)；调用未指明 Session 时没有此项），以及 `ran`：一个在调用结束后才落定的 promise，调用在其工具运行之前就结束（例如 Session 的调用先被取消）时为 false，否则为 true。Session 的调用给出其 agent 所用的模型与 `WASD Engine`；连接的 agent 的调用在其准备好的调用运行时才报告，因此在此之前就失败的调用不会报告；agent 在调用运行前就取消它时，其 `ran` 为 false，该调用也不会到达服务器；它给出在 `model` 中写明的名称（未写明时为空）与其应用程序的名称，例如 `Claude Code`。Session 的模型读到的任何内容都不会提及此事，调用也不会等待制作者。列出的工具自身不得有 `model` 参数。
+- `plugin.pathArguments` 列出包含路径的参数，连接的 agent 可以相对于其游戏项目文件夹给出这些路径（[相对路径](#relative-paths)）。
+- 提供 `plugin.makers`（由 `tools`，即部分工具在服务器中的名称，与 `called` 组成的 `AppToolMakers`）时，对这些工具的每次调用都会在开始时、服务器收到它之前报告，附上其参数（其中的[相对路径](#relative-paths)已变为绝对路径）、一个给出制作者的 promise（AI 模型的显示名称与 agent 的显示名称）、`session`（运行该调用的工作进程所属 Session 的 id，服务器的工具也会收到它，见[运行服务器进程](#run-the-server-process)；调用未指明 Session 时没有此项），以及 `ran`：一个在调用结束后才落定的 promise，调用在其工具运行之前就结束（例如 Session 的调用先被取消）时为 false，否则为 true。Session 的调用给出其 agent 所用的模型与 `WASD Engine`；连接的 agent 的调用在其准备好的调用运行时才报告，因此在此之前就失败的调用不会报告；agent 在调用运行前就取消它时，其 `ran` 为 false，该调用也不会到达服务器；它给出在 `model` 中写明的名称（未写明时为空）与其应用程序的名称，例如 `Claude Code`。Session 的模型读到的任何内容都不会提及此事，调用也不会等待制作者。列出的工具自身不得有 `model` 参数。
 
 编译器会对照插件的 Config 检查这些字段名，并且只有字符串字段能放入 `plugin.paths`。
 
@@ -99,7 +100,7 @@ Blender 包依赖本库构建其 MCP 服务器；它的[插件](../blender/src/i
 <a id="run-the-server-process"></a>
 ### 运行服务器进程
 
-`runAppMcpServer(definition, process.argv)` 是服务器入口的全部主体。`definition` 给出服务器的 `name`、`version` 与 `instructions`、随包 `workerScript` 的 `file:` URL，以及三个函数：
+`runAppMcpServer(definition, process.argv)` 是服务器入口的全部主体。`definition` 给出服务器的 `name`、`version` 与 `instructions`、随包 `workerScript` 的 `file:` URL、可选的 `pathArguments`（[相对路径](#relative-paths)），以及三个函数：
 
 - `parseOptions(value)` 校验解码后的选项。服务器用 `AppServerOptionFields`（每个服务器都会收到的 `AppServerOptions` 字段）与自身的字段构建其严格 schema，并调用 `parseAppServerOptions(app, schema, value)`。该函数抛出以 `<app> MCP server options are invalid:` 开头、指明每个缺失、无效或未知字段的错误。
 - `workers(options, dependencies)` 创建应用程序的 `AppWorkers`。其 `start(signal, scope)` 准备应用程序，并通过 `dependencies.start`（即 `JsonLineWorker.start`）为一个 Session 启动一个工作进程；`scope.directory` 是该工作进程自己的文件夹，用于应用程序配置文件等文件，且各次启动从不重叠，因此所有工作进程共用的安装步骤一次只运行一个。`dependencies.workerScript()` 返回工作进程脚本在 `dataRoot` 下的 `materializePayload` 副本的真实路径。其 `takeNotes()` 交出自上次调用以来收集的安装说明，例如已启动工作进程的版本。其可选的 `close()` 停止启动器在工作进程之外运行的进程，例如 Blender 的脚本运行。
@@ -112,7 +113,7 @@ Blender 包依赖本库构建其 MCP 服务器；它的[插件](../blender/src/i
 
 `runAppMcpServer` 通过 `serveAppMcp({ name, version, instructions, tools, scopedTool, onClose })` 提供工具，服务器入口也可以直接调用该函数。它首先把全局 `console` 指向 stderr，使 stdout 只承载 MCP 帧，并在关闭时恢复 console。服务器立即响应工具发现，不启动任何其他内容；只有客户端调用某个工具时，该工具才会运行。工具名称重复时，`serveAppMcp` 在开始提供服务之前即拒绝。
 
-提供 `scopedTool` 时，服务器列出实验性能力 `io.github.wasdengine/session-scope`，宿主的 MCP 客户端（[`@deepseek-ai/dsh-mcp-client`](../../mcp/mcp-client/README.zh.md)）随后会把发起调用的 agent 的 Session id 以 `io.github.wasdengine/session` 键加入每次工具调用的 `_meta`；不经 agent 发起的调用不带该键。每次调用运行 `scopedTool(sessionId, name)` 为被调用工具的名称返回的工具；调用未指明 Session，或其值不是不超过 200 个字符的非空字符串时，Session 一项传 `undefined`；此时 `tools` 决定服务器列出的内容，并运行 `scopedTool` 未返回工具的调用。`SESSION_SCOPE_CAPABILITY`、`SESSION_SCOPE_META_KEY` 与 `sessionOf(meta)` 导出这些名称与读取方式。
+提供 `scopedTool` 时，服务器列出实验性能力 `io.github.wasdengine/session-scope`，宿主的 MCP 客户端（[`@deepseek-ai/dsh-mcp-client`](../../mcp/mcp-client/README.zh.md)）随后会把发起调用的 agent 的 Session id 以 `io.github.wasdengine/session` 键加入每次工具调用的 `_meta`，宿主知道该 Session 的工作目录时，还以 `io.github.wasdengine/folder` 键加入它；不经 agent 发起的调用不带这两个键。每次调用运行 `scopedTool(sessionId, name)` 为被调用工具的名称返回的工具；调用未指明 Session，或其值不是不超过 200 个字符的非空字符串时，Session 一项传 `undefined`；此时 `tools` 决定服务器列出的内容，并运行 `scopedTool` 未返回工具的调用。`SESSION_SCOPE_CAPABILITY`、`SESSION_SCOPE_META_KEY`、`SESSION_FOLDER_META_KEY`、`sessionOf(meta)` 与 `sessionFolderOf(meta)` 导出这些名称与读取方式。
 
 每个 `AppTool` 都有 `name`、可选的 `title`、`description`、Zod raw shape 形式的 `input`（SDK 据此校验参数），以及 `afterLostState`：调用方 Session 的工作进程停止并丢失了先前调用留下的状态（例如打开的文件、场景或定义的变量）之后，该工具的调用如何处理。`fail` 用于含义依赖该状态的工具，其调用随即不执行而失败；`run` 用于不需要该状态的工具，例如替换状态、读取全部状态或不使用状态的工具，其调用随即在新的工作进程中执行（[每个 Session 一个工作进程](#one-worker-per-session)）。它的 `run(args, signal)` 返回 `AppToolResult`。服务器关闭时，以及客户端取消调用时，该中止信号都会触发；MCP 客户端在其 `toolCallTimeoutMs` 到期时也会取消调用。
 
@@ -127,6 +128,16 @@ Blender 包依赖本库构建其 MCP 服务器；它的[插件](../blender/src/i
 抛出的错误会变成只含一个文本块的错误结果：错误消息，以及对 `WorkerError` 而言，工作进程 traceback 的最后 4,000 个字符、`Recent worker output:` 之后其日志尾部的最后 2,000 个字符，以及 `Error code: <code>`。其 `_meta` 在同一键下给出 `WorkerError` 的代码，对 `WorkerReplyError` 则给出 `WORKER_PROTOCOL`；其他抛出的错误不给出代码。
 
 以下情况中最先发生的一种会让服务器关闭：stdin 结束或关闭；MCP 传输自行关闭，即 stdout 写入失败（例如客户端离开后出现 EPIPE）或收到的消息超出其读取缓冲区时；或者收到 SIGTERM 或 SIGINT。服务器关闭 MCP 连接（这会中止正在运行的工具调用），然后最多等待 `onClose` 10 s，且只执行一次。它在 stderr 上报告失败或未完成的 `onClose`，并以退出码 0 退出。信号监听器一直保留到进程退出，因此重复的 SIGTERM（MCP 客户端升级关闭时会发送）不能在 `onClose` 完成之前结束进程。对 stderr 的写入尽力而为：写入失败会被忽略。消费方在 `onClose` 中停止其工作进程，例如调用 `supervisor.close()`。
+
+<a id="relative-paths"></a>
+### 相对路径
+
+agent 像在自己的 shell 中那样，从其项目文件夹开始写文件路径。服务器的定义与插件的定义都有字段 `pathArguments`，它列出工具中包含一个文件路径或一组文件路径的参数，不论位于哪一层，例如 Blender 的 `models` 中每一项的 `script`；工具得到的这些路径都是绝对路径：相对路径从调用的文件夹开始，该文件夹包含 `project.godot` 时 `res://` 路径也从它开始，`~` 是用户的主文件夹。
+
+- 对于 Session 的调用，该文件夹是 Session 的工作目录，由宿主的 MCP 客户端发送；路径由服务器补全，因为 Session 的日志已经按模型写出的样子保存了参数。
+- 对于连接的 agent 的调用，该文件夹是其游戏项目文件夹（[连接的 agent 的 Session](#connected-agents-sessions)）；宿主在服务器收到调用之前补全路径。
+
+如果某个路径无法确定从哪个文件夹开始（例如 `user://save.dat`），调用会在其工具运行之前失败，文本指出最多三个这样的参数并要求给出绝对路径；服务器的拒绝带有代码 `INVALID_ARGS`。
 
 <a id="build-the-tools"></a>
 ### 构建工具
@@ -202,7 +213,7 @@ fd 3   failure   {"id": 1, "ok": false, "error": {"type": "<exception class>", "
 <a id="connected-agents-sessions"></a>
 ### 连接的 agent 的 Session
 
-通过 WASD Engine 的 MCP 服务器连接的 agent 发起的调用在没有 Session 的情况下运行 MCP 客户端的工具定义，因此它不指明 Session，并在 `shared` 工作进程中运行，除非它传入一个名称 `session`。此时，提供方通过 game-mcp 的 `call.session(project, session)` 在 `project` 指定的游戏项目中解析该 agent 同名的 Session（首次使用时创建该 Session），并以该 Session 的身份运行定义，于是调用在该 Session 自己的工作进程中运行。通过同一连接同时工作的 agent（例如同一个 Claude Code 会话的多个子 agent）传入不同的名称，从而各自保留自己的应用程序状态，正如每个名称在 Godot 工具中也各自运行自己的游戏。`project` 是绝对文件夹路径；除非已注册的游戏项目包含它，game-mcp 会把它注册为游戏项目。某个名称的第一次调用未传入 `project` 时，使用该 agent 上一次使用该名称的调用的项目，否则使用其上一次使用任意名称的调用的项目；provider 在加载期间记住这些项目，找不到时调用失败并返回 `Pass project, the absolute path of the game project folder, with your first call that names a session.`。只传入 `project` 而未传入 `session` 的调用会失败，并提示传入 `session` 或省略 `project`，因为仅凭项目不会选择工作进程。提供方在运行定义之前移除这两个参数，因此服务器自己的工具不得接受同名参数。
+通过 WASD Engine 的 MCP 服务器连接的 agent 发起的调用在没有 Session 的情况下运行 MCP 客户端的工具定义，因此它不指明 Session，并在 `shared` 工作进程中运行，除非它传入 `project`、一个名称 `session`，或同时传入两者。此时，提供方通过 game-mcp 的 `call.session(project, session)` 在 `project` 指定的游戏项目中解析该 agent 的 Session：同名的 Session，或在没有 `session` 时解析未命名的 Session，该 agent 在那里的游戏也由它运行；首次使用时创建该 Session，并以它的身份运行定义，于是调用在该 Session 自己的工作进程中运行。通过同一连接同时工作的 agent（例如同一个 Claude Code 会话的多个子 agent）传入不同的名称，从而各自保留自己的应用程序状态，正如每个名称在 Godot 工具中也各自运行自己的游戏。`project` 是绝对文件夹路径；除非已注册的游戏项目包含它，game-mcp 会把它注册为游戏项目。只传入 `session` 的调用使用该 agent 上一次使用该名称的调用的项目，否则使用其对这些工具的调用最近使用的项目，再否则使用其对任何游戏工具的调用所指定的唯一项目；provider 在加载期间记住这些项目，找不到时调用失败并返回 `Pass project, the absolute path of the game project folder, with your first call that names a session.`。调用的相对路径从该项目文件夹开始。两个参数都没有传入时，相对路径从该 agent 自宿主启动以来对任何游戏工具的调用所指定的唯一项目文件夹开始；有多个项目文件夹时，从其中唯一包含这些路径中某个文件或文件夹的那个开始。同一应用程序的多个 agent 共用一个身份，因此无法确定文件夹时，调用会失败，并要求给出绝对路径或 `project`。提供方在运行定义之前移除这两个参数，因此服务器自己的工具不得接受同名参数。
 
 <a id="restart-after-a-stop"></a>
 ### 停止后重启
@@ -250,7 +261,8 @@ fd 3   failure   {"id": 1, "ok": false, "error": {"type": "<exception class>", "
 | [`src/game-mcp.ts`](src/game-mcp.ts) | 供通过 WASD Engine 的 MCP 服务器连接的 agent 使用的工具：名称、`session` 与 `project` 参数、结果、就绪状态，以及指令中的说明 |
 | [`src/pool.ts`](src/pool.ts) | 每个 Session 作用域一个 supervisor、工作进程文件夹、串行启动、空闲停止、应请求停止、等待空出位置、等待的调用占用无调用工作进程的位置、启动前的内存检查与状态丢失通知 |
 | [`src/machine.ts`](src/machine.ts) | 电脑的内存与处理器、它们允许的进程上限、内存检查及其消息 |
-| [`src/session-scope.ts`](src/session-scope.ts) | Session 作用域能力与 `_meta` 键，以及从调用中读取发起调用的 Session |
+| [`src/session-scope.ts`](src/session-scope.ts) | Session 作用域能力与 `_meta` 键，以及从调用中读取发起调用的 Session 及其工作目录 |
+| [`src/path-arguments.ts`](src/path-arguments.ts) | 包含文件路径的参数：把相对路径变为绝对路径，以及拒绝无法确定从哪个文件夹开始的路径 |
 | [`src/mcp-server.ts`](src/mcp-server.ts) | console 重定向、工具注册、结果映射与上限、失败文本以及关闭 |
 | [`src/tools.ts`](src/tools.ts) | 工具辅助函数与 `execute_python` 工具 |
 | [`src/setup-host.ts`](src/setup-host.ts) | setup host 以及可执行文件与版本的辅助函数 |
@@ -342,8 +354,8 @@ traceback 部分最多增加 4,000 个字符，工作进程输出部分最多增
 
 以下约束适用于基于本库构建的每个服务器。
 
-- **连接的 agent 除非指明 Session，否则共享一个工作进程**：通过 WASD Engine 的 MCP 服务器连接的 agent 发起的调用除非传入 `session`，否则不指明 Session，因此所有未传入它的连接的 agent 使用 `shared` 工作进程及其应用程序状态，其调用在正在运行的调用之后排队。provider 的指南说明了这一点，`search_game_tools` 返回该指南。
-- **具名 Session 的图像会被保存**：连接的 agent 传入 `session` 的调用以该 Session 的身份运行，因此当该 Session 的模型接受图像时，MCP 客户端也会像处理该 Session 自己的调用一样，把结果中的图像保存到附件存储中，尽管没有任何对话记录引用它们。
+- **连接的 agent 除非指明项目，否则共享一个工作进程**：通过 WASD Engine 的 MCP 服务器连接的 agent 发起的调用除非传入 `project` 或 `session`，否则不指明 Session，因此所有两者都未传入的连接的 agent 使用 `shared` 工作进程及其应用程序状态，其调用在正在运行的调用之后排队；共用一个身份且只传入同一个 `project` 的 agent 也是如此。provider 的指南说明了这一点，`search_game_tools` 返回该指南。
+- **连接的 agent 的 Session 会保存图像**：连接的 agent 传入 `project` 或 `session` 的调用以该 Session 的身份运行，因此当该 Session 的模型接受图像时，MCP 客户端也会像处理该 Session 自己的调用一样，把结果中的图像保存到附件存储中，尽管没有任何对话记录引用它们。
 - **每个 Session 的工作进程都是一个进程**：最多同时运行工作进程上限个应用程序进程，各自占用内存；多个 Session 中的渲染等 CPU 密集型工作会彼此拖慢。在 Apple M3 Pro 上，以 1280×720 渲染一次 Blender 默认场景的内存峰值为 1.5 GiB（Cycles）到 1.7 GiB（EEVEE），因此本库默认的 `workerMemoryBytes` 为每个工作进程预留电脑的 8 GiB。WASD Engine 的游戏工具则按各应用程序工作进程通常的占用设定预算，因此较大的场景、图像或渲染可能让工作进程超出预算，而内存检查只在下一次启动时才发现（[进程上限](../../../docs/subsystems/gamedev.zh.md#process-limits)）。
 - **每个应用程序各有上限**：每个应用程序的服务器各自确定工作进程上限，因此 Blender 的工作进程与 Godot 的游戏合计可以超过其中任何一个上限。它们共享的是读取整台电脑数值的内存检查。
 - **内存检查只针对启动**：工作进程启动后若继续增长（例如加载大场景或渲染），不会被停止；检查会拒绝下一次启动。该数值来自操作系统：在 macOS 上为空闲页加上非活跃、推测与可清除页，不含系统通过压缩或交换才能释放的内存。

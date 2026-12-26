@@ -41,7 +41,7 @@ exports[`pins image_generate's description and parameters for a Session and for 
         "type": "array",
       },
       "items": {
-        "description": "The images of a set, at most 48, made in about 6 seconds an image: each with path and prompt, what this one image shows. An item may also set images, aspect_ratio, size, transparent, width, height, and margin for itself.",
+        "description": "The images of a set, at most 48, made in about 6 seconds an image: each with path and prompt, what this one image shows. An item may also set images, aspect_ratio, size, transparent, width, height, margin, and replace for itself.",
         "items": {
           "additionalProperties": false,
           "properties": {
@@ -83,6 +83,9 @@ exports[`pins image_generate's description and parameters for a Session and for 
             "prompt": {
               "description": "What this image shows.",
               "type": "string",
+            },
+            "replace": {
+              "type": "boolean",
             },
             "size": {
               "enum": [
@@ -140,7 +143,7 @@ exports[`pins image_generate's description and parameters for a Session and for 
         "type": "integer",
       },
       "size": {
-        "description": "1K (about 1 megapixel), 2K (about 4), or 4K (about 16). Default: 1K.",
+        "description": "1K (about 1 megapixel), 2K (about 4), or 4K (about 16). Default: 1K. An image whose width and height need more is made at the size they need.",
         "enum": [
           "1K",
           "2K",
@@ -209,7 +212,7 @@ exports[`pins image_generate's description and parameters for a Session and for 
         "type": "array",
       },
       "items": {
-        "description": "The images of a set, at most 48, made in about 6 seconds an image: each with path and prompt, what this one image shows. An item may also set images, aspect_ratio, size, transparent, width, height, and margin for itself.",
+        "description": "The images of a set, at most 48, made in about 6 seconds an image: each with path and prompt, what this one image shows. An item may also set images, aspect_ratio, size, transparent, width, height, margin, and replace for itself.",
         "items": {
           "additionalProperties": false,
           "properties": {
@@ -251,6 +254,9 @@ exports[`pins image_generate's description and parameters for a Session and for 
             "prompt": {
               "description": "What this image shows.",
               "type": "string",
+            },
+            "replace": {
+              "type": "boolean",
             },
             "size": {
               "enum": [
@@ -308,7 +314,7 @@ exports[`pins image_generate's description and parameters for a Session and for 
         "type": "integer",
       },
       "size": {
-        "description": "1K (about 1 megapixel), 2K (about 4), or 4K (about 16). Default: 1K.",
+        "description": "1K (about 1 megapixel), 2K (about 4), or 4K (about 16). Default: 1K. An image whose width and height need more is made at the size they need.",
         "enum": [
           "1K",
           "2K",

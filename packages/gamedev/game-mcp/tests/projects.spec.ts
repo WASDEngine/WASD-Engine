@@ -83,13 +83,12 @@ describe('create_game_project', () => {
     const path = join(root, 'Documents', 'WASD Engine', 'Space Frogs')
     expect(result.isError).toBeUndefined()
     // The server instructions list every plugin, and a plugin's guide is read only before its tools are called, so the
-    // result sends the agent to no search; and the Blender tools refuse project without session.
+    // result sends the agent to no search.
     expect(text(result)).toBe(`Created the game project "Space Frogs" in ${path}, which WASD Engine lists among the user's game projects. `
       + 'The folder holds a Git repository with one empty commit and no game files yet. '
       + 'Before you write code, plan the game around the plugins that the server instructions list. '
       + 'Make the game in this folder, and write its main.project before you install add-ons into it: version=4. '
-      + 'Where a game tool takes project, pass this folder\'s absolute path; the blender_* tools take project '
-      + `only together with session.${MODEL_HINT}`)
+      + `Where a game tool takes project, pass this folder's absolute path.${MODEL_HINT}`)
     expect(existsSync(path)).toBe(true)
     expect(registered).toEqual([path])
     expect(created).toEqual([{ client, path }])
@@ -127,7 +126,7 @@ describe('create_game_project', () => {
     mountProjects()
     const named = await createGameProject(ctx, { name: 'Named', location: root, model: '  Claude Fable 5.2 ' }, call, [], '', [MAIN_ENGINE])
     expect(named.isError).toBeUndefined()
-    expect(text(named)).toMatch(/only together with session\.$/u)
+    expect(text(named)).toMatch(/Where a game tool takes project, pass this folder's absolute path\.$/u)
     const unnamed: JsonObject[] = [{ name: 'Null', model: null }, { name: 'Empty', model: '' }, { name: 'Blank', model: '   ' }]
     for (const args of unnamed) {
       const result = await createGameProject(ctx, { ...args, location: root }, call, [], '', [MAIN_ENGINE])
@@ -154,7 +153,7 @@ describe('create_game_project', () => {
     expect(await started('None', [])).toBe('Make the game in this folder.')
     // Only the main engine's tools take the name of the model.
     const unnamed = await createGameProject(ctx, { name: 'Unnamed', location: root }, call, [], '', [OTHER_ENGINE])
-    expect(text(unnamed)).toMatch(/only together with session\.$/u)
+    expect(text(unnamed)).toMatch(/Where a game tool takes project, pass this folder's absolute path\.$/u)
   })
 
   it('ends a created project\'s result with the deployment\'s guidance for the new game, and a refusal\'s without it', async () => {
@@ -163,7 +162,7 @@ describe('create_game_project', () => {
     const named = await createGameProject(ctx, { name: 'Named', location: root, model: 'Claude Fable 5.2' }, call, [], guidance, [MAIN_ENGINE])
     expect(named.isError).toBeUndefined()
     expect(named.content).toHaveLength(1)
-    expect(text(named).endsWith(`only together with session.\n\n${guidance}`)).toBe(true)
+    expect(text(named).endsWith(`pass this folder's absolute path.\n\n${guidance}`)).toBe(true)
     // The guidance follows the request to name the model, which ends the text it adds to.
     const unnamed = await createGameProject(ctx, { name: 'Unnamed', location: root }, call, [], guidance, [MAIN_ENGINE])
     expect(text(unnamed).endsWith(`${MODEL_HINT}\n\n${guidance}`)).toBe(true)

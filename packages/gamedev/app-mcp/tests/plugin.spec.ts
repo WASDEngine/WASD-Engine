@@ -2,12 +2,14 @@
  * The shared plugin Config fields and registerAppMcpPlugin against a real
  * Cordis context with a recording MCP manager: path checks, the server
  * options taken from the Config, the entry beside the plugin module,
- * removal on disposal, and the offer of the tools to connected agents.
+ * removal on disposal, and the offer of the tools to connected agents, whose
+ * relative paths start from their project folder.
  */
+import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
-import type { GameMcpProvider } from '@deepseek-ai/dsh-game-mcp'
+import type { GameMcpCall, GameMcpProvider } from '@deepseek-ai/dsh-game-mcp'
 import type { McpServerRegistration } from '@deepseek-ai/dsh-mcp-manager'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { AppMcpConfig } from '../src/index.ts'
@@ -133,19 +135,25 @@ describe('registerAppMcpPlugin', () => {
   it('offers the tools to connected agents under the plugin\'s game MCP identity, and offers none without one', async () => {
     const { ctx } = mountManager()
     const provided: GameMcpProvider[] = []
-    ctx.provide('tools', { getAll: () => [] })
+    ctx.provide('tools', { getAll: () => [{ name: 'mcp__wasd_paint__open', parameters: { type: 'object', properties: { path: { type: 'string' } } } }] } as never)
     ctx.provide('gameMcp', { provide: (provider: GameMcpProvider) => { provided.push(provider); return () => {} } })
     const config = PaintConfig({ dataRoot: '/data/paint' })
     const gameMcp = { id: 'paint', title: 'Paint', description: 'Paint tools.', instructions: 'Use brush.' }
     await ctx.plugin({
       name: 'paint',
       inject: ['mcpManager'],
-      apply(child: Context) { registerAppMcpPlugin(child, config, { ...PLUGIN, module: 'file:///opt/paint/lib/index.js', gameMcp }) },
+      apply(child: Context) { registerAppMcpPlugin(child, config, { ...PLUGIN, module: 'file:///opt/paint/lib/index.js', gameMcp, pathArguments: ['path'] }) },
     }).await()
     await expect.poll(() => provided.length).toBe(1)
     expect(provided[0]).toMatchObject({ id: 'paint', title: 'Paint', description: 'Paint tools.' })
     // The worker limit stays the server's own: the provider tells connected agents nothing about it.
     expect(provided[0]).not.toHaveProperty('workers')
+    const [open] = provided[0]!.tools()
+    const call: GameMcpCall = {
+      client: { id: 'claude-code', title: 'Claude Code' }, signal: new AbortController().signal, session: vi.fn(), reveal: vi.fn(),
+      projects: [resolve('/games/zombies')],
+    }
+    expect(await open!.prepare!({ path: 'art/tree.png' }, call)).toEqual({ args: { path: join(resolve('/games/zombies'), 'art', 'tree.png') } })
     await ctx.plugin({
       name: 'sketch',
       inject: ['mcpManager'],

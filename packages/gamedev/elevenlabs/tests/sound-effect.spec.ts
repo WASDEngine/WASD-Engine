@@ -291,6 +291,39 @@ describe('a set of sound effects', () => {
     ])
   })
 
+  it('uses the nearest value in range for each setting outside it, says so, and leaves a missing length to the WASD Engine API', async () => {
+    const current = await composed()
+    const result = await callTool(current, 'elevenlabs_sound_effect', {
+      items: [
+        { path: 'click.wav', prompt: 'click', duration_seconds: 0.1 },
+        { path: 'tap.wav', prompt: 'tap', duration_seconds: 0.2, prompt_influence: 0.7 },
+        { path: 'storm.wav', prompt: 'storm', duration_seconds: 60, loudness: -5 },
+        { path: 'boom.wav', prompt: 'boom', loudness: -50 },
+      ],
+      prompt_influence: 2,
+    })
+    expect(result.isError).toBe(false)
+    expect(setText(result).split('\n').slice(6)).toEqual([
+      'duration_seconds goes from 0.5 to 30: 2 sounds used 0.5 and 1 used 30.',
+      'loudness goes from -40 to -10: 1 sound used -10 and 1 used -40.',
+      'prompt_influence goes from 0 to 1: 3 sounds used 1.',
+    ])
+    expect(valueOf(result).adjusted).toEqual([
+      { setting: 'duration_seconds', used: 0.5, sounds: 2 },
+      { setting: 'prompt_influence', used: 1, sounds: 3 },
+      { setting: 'duration_seconds', used: 30, sounds: 1 },
+      { setting: 'loudness', used: -10, sounds: 1 },
+      { setting: 'loudness', used: -40, sounds: 1 },
+    ])
+    expect(valueOf(result).sounds.map(row => row.finish?.target)).toEqual([-20, -20, -10, -40])
+    expect(Object.fromEntries(soundRequests(current).map(({ body }) => [body.prompt, body]))).toEqual({
+      click: { prompt: 'click', loop: false, duration_seconds: 0.5, prompt_influence: 1, format: 'wav' },
+      tap: { prompt: 'tap', loop: false, duration_seconds: 0.5, prompt_influence: 0.7, format: 'wav' },
+      storm: { prompt: 'storm', loop: false, duration_seconds: 30, prompt_influence: 1, format: 'wav' },
+      boom: { prompt: 'boom', loop: false, prompt_influence: 1, format: 'wav' },
+    })
+  })
+
   it('reports a sound its peaks hold under its loudness, a silent take, and a loop that clicks at its seam', async () => {
     const current = await composed()
     current.api.sound = (body) => {
@@ -431,22 +464,16 @@ describe('the checks before a set\'s first request', () => {
         { path: 'a.wav', prompt: 'a', duration_seconds: 1 },
         { path: 'b.wav', prompt: '  ', duration_seconds: 1 },
         { path: 'c.ogg', prompt: 'c', duration_seconds: 1 },
-        { path: 'd.wav', prompt: 'd', duration_seconds: 40 },
-        { path: 'e.wav', prompt: 'e', duration_seconds: 1, loudness: -5 },
         { path: 'A.WAV', prompt: 'a again', duration_seconds: 1 },
         { path: '//server/share/f.wav', prompt: 'f', duration_seconds: 1 },
       ],
-      prompt_influence: 2,
     })
     expect(refused.isError).toBe(true)
     expect(refused.error?.info).toEqual(REFUSED)
     expect(text(refused)).toContain([
-      'prompt_influence must be from 0 to 1.',
       'items[1] has no prompt.',
       'items[2].path must end in .wav or .mp3; it names the file type.',
-      'items[3].duration_seconds must be from 0.5 to 30.',
-      'items[4].loudness must be from -40 to -10.',
-      'items[0] and items[5] name the same file.',
+      'items[0] and items[3] name the same file.',
       '//server/share/f.wav is a network path; pass a path on this computer.',
       'Nothing was made.',
     ].join('\n'))
@@ -463,7 +490,6 @@ describe('the checks before a set\'s first request', () => {
     [{ items: [] }, 'items must hold 1 to 3 sounds; it holds 0.\nNothing was made.'],
     [{ items: items('a.wav', 'b.wav', 'c.wav', 'd.wav') }, 'items must hold 1 to 3 sounds; it holds 4.\nNothing was made.'],
     [{ items: items('a.wav'), style: 'x'.repeat(1999) }, 'items[0].prompt must be at most 2000 characters with style; it has 2002.\nNothing was made.'],
-    [{ prompt: 'a', path: 'a.wav' }, 'Pass duration_seconds, about how long the sound lasts, from 0.5 to 30 seconds.'],
     [{ prompt: 'x'.repeat(2001), path: 'a.wav', duration_seconds: 1 }, 'prompt must be at most 2000 characters; it has 2001.'],
     [{ folder: '//server/share', items: items('a.wav') }, '//server/share is a network path; pass a path on this computer.\nNothing was made.'],
   ])('refuses %j before any request', async (args, message) => {
@@ -472,19 +498,6 @@ describe('the checks before a set\'s first request', () => {
     expect(refused.isError).toBe(true)
     expect(refused.error?.info).toEqual(REFUSED)
     expect(text(refused)).toContain(message)
-    expect(current.api.requests).toEqual([])
-  })
-
-  it('refuses a set with an item that has no length, whatever length the call names, before any request', async () => {
-    const current = await composed()
-    const refused = await callTool(current, 'elevenlabs_sound_effect', {
-      items: [...items('a.wav'), { path: 'b.wav', prompt: 'b' }, { path: 'c.wav', prompt: 'c' }], duration_seconds: 1,
-    })
-    expect(refused.isError).toBe(true)
-    expect(refused.error?.info?.code).toBe('INVALID_ARGS')
-    expect(text(refused)).toContain('items[1].duration_seconds')
-    expect(text(refused)).toContain('items[2].duration_seconds')
-    expect(text(refused)).not.toContain('items[0]')
     expect(current.api.requests).toEqual([])
   })
 
@@ -506,6 +519,20 @@ describe('the checks before a set\'s first request', () => {
     const replaced = await callTool(current, 'elevenlabs_sound_effect', { folder: 'sfx', items: items('a.wav', 'b.wav', 'c.wav'), replace: true })
     expect(valueOf(replaced).sounds.map(row => row.replaced)).toEqual([true, true, false])
     expect((await readFile(join(current.work, 'sfx/a.wav'))).subarray(0, 4).toString()).toBe('RIFF')
+  })
+
+  it('overwrites the files of the items that say so, and keeps those of the items that say not to', async () => {
+    const current = await composed()
+    for (const name of ['a.wav', 'b.wav']) await writeFile(join(current.work, name), 'mine')
+    const [a, b, c] = items('a.wav', 'b.wav', 'c.wav')
+    const refused = await callTool(current, 'elevenlabs_sound_effect', { items: [{ ...a, replace: true }, b, c] })
+    expect(text(refused)).toContain('1 file exists: b.wav. Pass replace: true or another path.\nNothing was made.')
+    const kept = await callTool(current, 'elevenlabs_sound_effect', { items: [a, { ...b, replace: false }], replace: true })
+    expect(text(kept)).toContain('1 file exists: b.wav. Pass replace: true or another path.\nNothing was made.')
+    expect(await readFile(join(current.work, 'a.wav'), 'utf8')).toBe('mine')
+    const made = await callTool(current, 'elevenlabs_sound_effect', { items: [{ ...a, replace: true }, c] })
+    expect(valueOf(made).sounds.map(row => row.replaced)).toEqual([true, false])
+    expect((await readFile(join(current.work, 'a.wav'))).subarray(0, 4).toString()).toBe('RIFF')
   })
 
   it('holds every file of a set from its start, so another call cannot make one that the set has not reached', async () => {

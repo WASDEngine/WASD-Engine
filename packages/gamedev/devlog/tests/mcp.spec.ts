@@ -27,6 +27,7 @@ const call: GameMcpCall = {
   signal: new AbortController().signal,
   session: () => Promise.reject(new Error('the devlog needs no Session')),
   reveal: () => {},
+  projects: [],
 }
 
 describe('devlogMcpProvider', () => {
