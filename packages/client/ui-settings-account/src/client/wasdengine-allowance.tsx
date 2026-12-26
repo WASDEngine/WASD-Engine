@@ -3,8 +3,9 @@
  * reports how much of the plan's monthly AI usage is left instead of a dollar balance, and Settings › Account shows it
  * the way the website's account page does: the balance row's amount is the whole percent left, and under the row a bar
  * shows the exact share left, with the day the usage refreshes and the credits left, as a share of a month's usage. On
- * Free, which includes no monthly AI usage, the service reports the credits left as a share of the free credits every
- * account gets once, without a refresh day, and the row says they do not refresh. While the account holds usage resets,
+ * Free, which includes no monthly AI usage, the service reports the credits left as a share of the free credits, which
+ * each computer gives once, without a refresh day, and the row says they do not refresh, or, to an account that has none
+ * because of it, that another account got this computer's. While the account holds usage resets,
  * a row under the bar says how many, what one does, and until which day the next one works, if it expires, and its button
  * asks whether to use one. While the account can use auto recharge, a row has the plans page's auto recharge switch, with
  * the price of each recharge, and while it has a referral link, a row shares it. That price is the only dollar amount
@@ -108,18 +109,20 @@ export function refreshDay(refreshesAt: string): string {
 
 /**
  * When the usage refreshes, as {@link refreshDay}, or, for a Free account's credits, which the service reports without
- * a refresh time, that they do not refresh. The sidebar's AI usage row shows the same line.
- * @param refreshesAt - the reported refresh time, absent when the usage does not refresh.
+ * a refresh time, that they do not refresh, or why the account has none: another account got the free credits of this
+ * computer. The sidebar's AI usage row shows the same line.
+ * @param allowance - what the account service reported.
  * @param t - the account copy.
  * @returns the refresh line.
  */
-export function refreshLabel(refreshesAt: string | undefined, t: Translate): string {
-  return refreshesAt === undefined ? t('allowanceNoRefresh') : t('allowanceRefreshes', { date: refreshDay(refreshesAt) })
+export function refreshLabel({ refreshesAt, freeCreditRefused }: AccountAllowance, t: Translate): string {
+  if (refreshesAt !== undefined) return t('allowanceRefreshes', { date: refreshDay(refreshesAt) })
+  return freeCreditRefused === true ? t('allowanceCreditsTaken') : t('allowanceNoRefresh')
 }
 
 /**
- * The bar of the share left, amber once nothing is, the day the usage refreshes or that a Free account's credits do
- * not, and the credits left, while any are; on the Unlimited tier, only that the account has no monthly limit.
+ * The bar of the share left, amber once nothing is, the line of {@link refreshLabel}, and the credits left, while any
+ * are; on the Unlimited tier, only that the account has no monthly limit.
  * @param props - what the account service reported, and the account copy.
  * @returns the part of the AI usage row under its amount.
  */
@@ -133,7 +136,7 @@ export function WasdengineAllowanceMeter({ allowance, t }: { allowance: AccountA
         <div className={css.fill} style={{ width: `${allowance.remainingShare * 100}%` }} />
       </div>
       <div className={css.details}>
-        <span>{refreshLabel(allowance.refreshesAt, t)}</span>
+        <span>{refreshLabel(allowance, t)}</span>
         {allowance.creditsPercent !== undefined && <span>{creditsLabel(allowance.creditsPercent, t)}</span>}
       </div>
     </div>

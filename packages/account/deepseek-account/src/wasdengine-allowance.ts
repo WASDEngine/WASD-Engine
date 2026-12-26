@@ -5,9 +5,11 @@
  * it refreshes, the credits left as a share of that allowance, the auto recharge switch, whether the account is on the
  * Unlimited tier, the account's plan and whether its AI usage is used up, and the account's referral link, never an
  * amount of usage or credits in dollars; and it switches auto recharge at `set_auto_recharge`. On Free, which includes
- * no monthly AI usage, it reports the credits left as a share of the free credits every account gets once, and that
- * they do not refresh (`refreshes: false`), beside the end of the month as a refresh time, which apps released before
- * Free changed need to read the report and which the projection leaves out. For an app whose summary request names the
+ * no monthly AI usage, it reports the credits left as a share of the free credits, which each computer gives once, to
+ * the first account that signs in on it, and that they do not refresh (`refreshes: false`), beside the end of the month
+ * as a refresh time, which apps released before Free changed need to read the report and which the projection leaves
+ * out; and it says when the account has no AI usage because another account got the free credits of its computer
+ * (`free_credit_refused`), which `wasdengine-computer.ts` names. For an app whose summary request names the
  * Pro offer, the allowance of a Free account that never had a plan carries the offer the service makes it, with a link
  * to the plans page that opens its checkout. While the account can subscribe, it also names the next bigger plan, with
  * its price and about how many images or minutes of music its monthly AI usage makes, and the auto recharge switch says
@@ -87,6 +89,7 @@ export const allowance = z.object({
   unlimited: z.boolean().optional().catch(undefined),
   plan: z.enum(['free', 'pro', 'max', 'ultra']).optional().catch(undefined),
   used_up: z.boolean().optional().catch(undefined),
+  free_credit_refused: z.boolean().optional().catch(undefined),
   pro_offer: proOffer,
   next_plan: nextPlan,
   usage_resets: usageResets,
@@ -141,6 +144,7 @@ export function projectAllowance(left: Exclude<z.infer<typeof allowance>, undefi
     ...(left.unlimited === true ? { unlimited: true as const } : {}),
     ...(left.plan === undefined ? {} : { plan: left.plan }),
     ...(left.used_up === undefined ? {} : { usedUp: left.used_up }),
+    ...(left.free_credit_refused === true ? { freeCreditRefused: true as const } : {}),
     ...(offer === undefined ? {} : { proOffer: offer }),
     ...(left.next_plan === undefined ? {} : { nextPlan: {
       plan: left.next_plan.plan, monthlyCents: left.next_plan.monthly_cents,

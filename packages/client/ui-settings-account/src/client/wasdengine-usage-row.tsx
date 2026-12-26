@@ -2,8 +2,9 @@
  * WASD Engine's AI usage row at the sidebar foot (fork-owned; `wasdengine/FORK.md` lists the fork changes): while the
  * account service reports the allowance, the last footer row, right above the account row, shows how much of the
  * plan's monthly AI usage is left, in Settings › Account's words: a gauge of the exact share left, the whole percent
- * left, and the day the usage refreshes, or that a Free account's credits do not, or on the Unlimited tier an infinity
- * sign, Unlimited, and that the account has no monthly limit. It names no dollar amount. The row links the website's
+ * left, and the day the usage refreshes, or that a Free account's credits do not or that another account got the free
+ * credits of this computer, or on the Unlimited tier an infinity sign, Unlimited, and that the account has no monthly
+ * limit. It names no dollar amount. The row links the website's
  * account page, which shows the same usage with the plan; the Desktop app's window-open handler opens it in the default
  * browser, and the Web UI in a new tab. While the account holds usage resets, a line under the link says how many, and
  * until which day the next one works, if it expires, and has the button that asks whether to use one; the line leaves the
@@ -151,7 +152,7 @@ export function WasdengineUsageRow({ wide, useAccount, useClosedPromotions, askU
   const onCard = resets?.held === 1 && shownPromotion(resets, closed) !== undefined
   const unlimited = allowance.unlimited === true
   const percent = allowancePercent(allowance, t)
-  const refresh = unlimited ? t('allowanceNoLimit') : refreshLabel(allowance.refreshesAt, t)
+  const refresh = unlimited ? t('allowanceNoLimit') : refreshLabel(allowance, t)
   const summary = t('usageRowSummary', { percent, refresh })
   return (
     <div className={css.row} data-collapsed={!wide}>
