@@ -207,7 +207,7 @@ export type GodotInputEvent =
   | ({ readonly kind: 'mouse_button'; readonly button: GodotMouseButton; readonly pressed: boolean; readonly x: number; readonly y: number; readonly double?: boolean; readonly factor?: number; readonly hold?: number } & GodotInputModifiers)
   | ({ readonly kind: 'mouse_motion'; readonly x: number; readonly y: number; readonly dx?: number; readonly dy?: number } & GodotInputModifiers)
   | { readonly kind: 'action'; readonly action: string; readonly pressed: boolean; readonly strength?: number; readonly hold?: number }
-  | { readonly kind: 'joy_button'; readonly device?: number; readonly button: number; readonly pressed: boolean }
+  | { readonly kind: 'joy_button'; readonly device?: number; readonly button: number; readonly pressed: boolean; readonly hold?: number }
   | { readonly kind: 'joy_axis'; readonly device?: number; readonly axis: number; readonly value: number }
   | { readonly kind: 'focus'; readonly focused: boolean }
   | { readonly wait: number }
@@ -680,7 +680,10 @@ export interface GodotInstancesReport {
   readonly projectDir: string
   /** One report per instance, in request order. */
   readonly instances: readonly GodotInstanceReport[]
-  /** Errors the import before the group logged, when it ran; at most 20. */
+  /**
+   * The note that the project's C# code does not run here, if it has any, then the errors that the import before the group
+   * logged, when it ran; at most 20.
+   */
   readonly importIssues: readonly string[]
 }
 

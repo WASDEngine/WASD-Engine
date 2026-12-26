@@ -4,11 +4,12 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { AgentTerminalRequest } from '@deepseek-ai/dsh-api-terminal-controller'
 import type { SandboxExecutionPolicy } from '@deepseek-ai/dsh-sandbox'
 import type { Session } from '@deepseek-ai/dsh-session'
-import { TerminalBackendCleanupError } from '@deepseek-ai/dsh-terminal'
+import { TerminalBackendCleanupError, TerminalError } from '@deepseek-ai/dsh-terminal'
 import type { TerminalBackend, TerminalBackendSpawnSpec } from '@deepseek-ai/dsh-terminal'
 import type { Config } from './config.ts'
 import { changedWithin, closeOrRelease, inspect, now, PanelTerminalSession, waitsForInput } from './session.ts'
 import type { PanelTerminal } from './session.ts'
+import { shellExited, withoutShell } from './wasdengine-shell-fallback.ts'
 
 /** Refusal for subagents, whose terminals would not appear where the user is looking. */
 export const SUBAGENT_REFUSAL = 'Subagents cannot open terminals because the user cannot see them; use bash for shell commands instead.'
@@ -34,16 +35,22 @@ export type StartupOptions = Pick<Config, 'startupSilenceMs' | 'startupTimeoutMs
 export async function startup(terminal: PanelTerminal, options: StartupOptions, signal: AbortSignal): Promise<string> {
   const startedAt = now()
   const deadline = startedAt + options.startupTimeoutMs
+  const screen = (): string => terminal.read({ offset: 0, count: Number.MAX_SAFE_INTEGER, maxBytes: options.maxReadBytes }).text
   let revision = terminal.revision
   // A screen printed before startup began counts as output; the revision alone also advances on attachment state.
-  const printed = terminal.read({ offset: 0, count: Number.MAX_SAFE_INTEGER, maxBytes: options.maxReadBytes }).text !== ''
-  let lastChange = printed ? startedAt : undefined
+  let lastChange = screen() === '' ? undefined : startedAt
   let lastProbe = -Infinity
+  // The Windows console host sends escape sequences before the shell prints anything, so an empty screen is a prompt
+  // without text only when it stays empty until the deadline.
+  let emptyPrompt = false
   for (;;) {
     signal.throwIfAborted()
-    if (terminal.info.state !== 'running') throw new Error('The terminal shell exited during startup')
+    if (terminal.info.state !== 'running') throw await shellExited(terminal, options.maxReadBytes)
     const time = now()
-    if (time >= deadline) throw new Error(`The terminal shell did not reach its prompt within ${options.startupTimeoutMs} ms`)
+    if (time >= deadline) {
+      if (emptyPrompt) break
+      throw new Error(`The terminal shell did not reach its prompt within ${options.startupTimeoutMs} ms`)
+    }
     if (lastChange !== undefined && time - lastChange >= options.startupSilenceMs && time - lastProbe >= options.probeIntervalMs) {
       lastProbe = time
       const foreground = await inspect(terminal)
@@ -53,7 +60,9 @@ export async function startup(terminal: PanelTerminal, options: StartupOptions, 
         continue
       }
       // An unobservable foreground leaves silence as the only evidence that startup files finished.
-      if (foreground === undefined || waitsForInput(terminal, foreground)) break
+      const atPrompt = foreground === undefined || waitsForInput(terminal, foreground)
+      emptyPrompt = atPrompt && screen() === ''
+      if (atPrompt && !emptyPrompt) break
       continue
     }
     const wake = lastChange === undefined
@@ -65,7 +74,7 @@ export async function startup(terminal: PanelTerminal, options: StartupOptions, 
     }
   }
   await terminal.drain()
-  return terminal.read({ offset: 0, count: Number.MAX_SAFE_INTEGER, maxBytes: options.maxReadBytes }).text
+  return screen()
 }
 
 /** Opens each registry session as a sidebar terminal under the Session's sandbox policy. */
@@ -84,6 +93,13 @@ export class PanelTerminalBackend implements TerminalBackend {
     const signal = spec.signal ?? new AbortController().signal
     signal.throwIfAborted()
     if (spec.owner.session.header.origin === 'subagent') throw new Error(SUBAGENT_REFUSAL)
+    return this.open(spec, signal, this.config.preferredShells)
+  }
+
+  /** Open a terminal with the first of the shells that starts, or with the environment's default shell. */
+  private async open(
+    spec: TerminalBackendSpawnSpec, signal: AbortSignal, preferredShells: readonly string[],
+  ): Promise<PanelTerminalSession> {
     const { config, services } = this
     const policy = services.policy(spec.owner.session)
     const terminal = await services.open(spec.owner, {
@@ -92,7 +108,7 @@ export class PanelTerminalBackend implements TerminalBackend {
       cols: config.cols,
       rows: config.rows,
       policy,
-      preferredShells: config.preferredShells,
+      preferredShells,
       env: config.environment,
     }, signal)
     try {
@@ -105,7 +121,10 @@ export class PanelTerminalBackend implements TerminalBackend {
       } catch (cleanupError: unknown) {
         throw new TerminalBackendCleanupError(error, cleanupError)
       }
-      throw error
+      const exited = error instanceof TerminalError && error.code === 'STARTUP_EXITED'
+      const otherShells = exited ? withoutShell(preferredShells, terminal.info.shell) : undefined
+      if (otherShells === undefined) throw error
+      return this.open(spec, signal, otherShells)
     }
   }
 }

@@ -156,7 +156,7 @@ async function release({ until: held, refused = false, changed = false, stalls }
   const artifact = {
     url: 'runtime.tar.gz', bytes: archive.length, sha256: createHash('sha256').update(archive).digest('hex'), runner: 'fake-godot', library: 'fake-libgodot',
   }
-  const manifest = { format: 1, version: '4.8-wasd.2', godot: '4.8-stable', artifacts: { [COMPUTER]: artifact } }
+  const manifest = { format: 1, version: '4.8-wasd.3', godot: '4.8-stable', artifacts: { [COMPUTER]: artifact } }
   const requests: string[] = []
   const abandoned: string[] = []
   const server = createServer((request, response) => {

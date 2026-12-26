@@ -17,7 +17,7 @@ import { exists, isNodeErrno, listFolder, moveFolder, readUnrealText, removeUnne
 import { completeLauncher } from './launcher.ts'
 import { checkCommandLineAliases, checkProjectPath, misreadCharacter, unrealEnv } from './launch.ts'
 import { checkOwnBuildProject, projectHasCode } from './own-project.ts'
-import { completePage, QUICK_COMPRESSION_OPTION, WEB_PAGE } from './page.ts'
+import { completePage, QUICK_COMPRESSION_OPTION, readStoredFilesInSlices, WEB_PAGE } from './page.ts'
 import type { UnrealPlatform } from './platform.ts'
 import { refuseNewerProject } from './project-release.ts'
 import type { UnrealProject } from './project.ts'
@@ -286,6 +286,7 @@ async function stagedPage(
 ): Promise<StagedGame | undefined> {
   const page = join(folder, WEB_PAGE)
   if (!await exists(page, 'file')) return undefined
+  await readStoredFilesInSlices(folder)
   if (web !== undefined) await completePage({ folder, name }, root, web)
   return { path: folder, program: page }
 }

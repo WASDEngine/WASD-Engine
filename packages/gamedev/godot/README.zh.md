@@ -77,9 +77,9 @@ profile patch 按 id 覆盖该行。把下面的条目加入 `$DSH_HOME/profiles
 | 字段 | 默认值 | 含义 |
 |---|---|---|
 | `dataRoot` | 必填 | 存放托管运行时和 harness 脚本副本的绝对目录 |
-| `runtimeVersion` | `4.8-wasd.2` | 托管运行时的版本：即它在 `runtime/` 下的文件夹名，也是其 manifest（元数据清单）必须描述的版本；系统提示词会写明它开头的 Godot 版本，例如 `4.8` |
-| `runtimeManifestUrl` | `https://github.com/WASDEngine/WASD-Engine/releases/download/libgodot-4.8-wasd.2/manifest.json` | 安装时下载的发布 manifest |
-| `runtimeManifestSha256` | `d4517493703db6a7a36382a384118ab8ee5a140bb057982f2bb09b63c86f00d8` | 发布 manifest 必须具有的 SHA-256，它锁定了 manifest 列出的每个归档；为空时接受任何 manifest，供未锁定的 manifest 使用 |
+| `runtimeVersion` | `4.8-wasd.3` | 托管运行时的版本：即它在 `runtime/` 下的文件夹名，也是其 manifest（元数据清单）必须描述的版本；系统提示词会写明它开头的 Godot 版本，例如 `4.8` |
+| `runtimeManifestUrl` | `https://github.com/WASDEngine/WASD-Engine/releases/download/libgodot-4.8-wasd.3/manifest.json` | 安装时下载的发布 manifest |
+| `runtimeManifestSha256` | `ee7597332220344902fb2f752e8e05c8a307cec2c24efba48727dae782c4744d` | 发布 manifest 必须具有的 SHA-256，它锁定了 manifest 列出的每个归档；为空时接受任何 manifest，供未锁定的 manifest 使用 |
 | `runtimePlatforms` | `['darwin-arm64', 'linux-x64', 'win32-x64']` | 该发布版本有对应构建的电脑的 `<platform>-<arch>` 名称；在其他电脑上不会下载任何内容，Godot 不可用。请与 manifest 一起更改 |
 | `libgodotPath` | `''` | LibGodot 库的绝对路径；须与 `runnerPath` 一起设置 |
 | `runnerPath` | `''` | `godot_runner` 可执行文件的绝对路径；须与 `libgodotPath` 一起设置 |
@@ -196,7 +196,7 @@ profile patch 按 id 覆盖该行。把下面的条目加入 `$DSH_HOME/profiles
 
 运行依次经过以下阶段：
 
-1. `preparing`：从运行创建起，到其导入步骤或启动开始为止，后者紧接着发生。插件先解析项目、场景和运行时，再停止 Session 之前的游戏并创建运行，因此其中任何一项有问题时，调用失败，之前的游戏继续运行；运行上限或内存的拒绝发生在之前的游戏停止之后。C# 项目也在这里失败：其 `project.godot` 在 `application/config/features` 中列出 `C#` 或含有 `[dotnet]` 段，且游戏使用了 C# 脚本，即 `project.godot`（例如自动加载）或 Godot 文件扫描在 `addons/` 之外遇到的文本场景或资源（`.tscn`、`.tres`）指向了某个 `.cs` 文件，经由它们指向的插件场景和资源指向的也算。没有任何文件指向的 `.cs` 文件（例如插件为自己的示例附带的脚本）不会导致拒绝，二进制场景和资源（`.scn`、`.res`）不会被读取。消息会写明该 C# 脚本和使用它的文件，并提示用 GDScript 重写 C# 脚本、移除 C# 设置，因为运行时不运行 C#（见[已知限制](#known-limitations-and-deferred-work)）。
+1. `preparing`：从运行创建起，到其导入步骤或启动开始为止，后者紧接着发生。插件先解析项目、场景和运行时，再停止 Session 之前的游戏并创建运行，因此其中任何一项有问题时，调用失败，之前的游戏继续运行；运行上限或内存的拒绝发生在之前的游戏停止之后。C# 项目也在这里失败（见[项目中的 C#](#csharp)）。
 2. `importing`：设置了 `importBeforeRun` 时，Godot 的无界面 `--import` 更新项目的导入数据；该步骤先等待宿主对该项目的其他导入步骤、检查、Web 导出和 `godot_script` 运行结束。其错误和警告进入运行的日志；导入异常退出时会添加一条警告，运行继续，超过 `importTimeoutMs` 则运行失败，并给出 Godot 的最后一行进度和 Godot 已有多久没有输出任何内容，与 [Web 导出](#web-export)的报告相同。
 3. `starting`：从启动到游戏连接宿主。插件在 `127.0.0.1` 的随机回环端口上监听，向游戏传入随机令牌；在 `startTimeoutMs` 内没有游戏出示该令牌时，运行失败。
 4. `running` 或 `paused`：游戏保持连接期间。
@@ -220,9 +220,9 @@ harness 不会被复制到项目中：每次运行都通过 Godot 的 `--script`
 
 | 工具 | 参数 | 结果 |
 |---|---|---|
-| `godot_run` | `project`、`scene`、`width`、`height`、`muted`、`web`、`args`、`engine_args`、`wait`、`screenshot` | 启动或重启游戏（`web: true` 时使用其 Web 构建的兼容性渲染器，并使用给出的[启动选项](#game-runs)）并等待其运行，然后报告阶段、项目、场景、窗口大小及其放大倍数、渲染器、Godot 版本、无窗口、静音与 Web 标志、启动选项，以及从导入到调用返回期间记录的最多 20 条错误和警告；游戏启动失败，或开始运行后一秒内结束，则调用失败。`wait` 随后像 `godot_wait` 那样让这么多秒未暂停的游戏时间过去，游戏已暂停时则说明这一点；`screenshot: true` 另附一张截图，因此一次调用就能启动并查看游戏；无法接收图像的调用方会在游戏启动前被拒绝 |
+| `godot_run` | `project`、`scene`、`width`、`height`、`muted`、`web`、`args`、`engine_args`、`wait`、`screenshot` | 启动或重启游戏（`web: true` 时使用其 Web 构建的兼容性渲染器，并使用给出的[启动选项](#game-runs)）并等待其运行，然后报告阶段、项目、场景、窗口大小及其放大倍数、渲染器、Godot 版本、无窗口、静音与 Web 标志、启动选项，以及从导入到调用返回期间记录的最多 20 条错误和警告，项目含有 C# 时，排在最前的是[关于 C# 的说明](#csharp)；游戏启动失败，或开始运行后一秒内结束，则调用失败。`wait` 随后像 `godot_wait` 那样让这么多秒未暂停的游戏时间过去，游戏已暂停时则说明这一点；`screenshot: true` 另附一张截图，因此一次调用就能启动并查看游戏；无法接收图像的调用方会在游戏启动前被拒绝 |
 | `godot_stop` | 无 | 游戏结束后返回 `Stopped the game.`，或返回 `No game was running.` |
-| `godot_play` | `project`、`steps`（1 到 32 步）、`restart`、`timeout_seconds`（默认 120，5 到 600） | 在一次调用中测试游戏：启动游戏，或在 Godot 导入所读取的文件自游戏启动以来有改动时重启它，然后按顺序运行各步骤，每一步可执行 `code`、`events`、`click` 或 `measure` 之一，接着 `wait`，再拍下 `shot`（`region` 限定其范围，`save` 另行保存）；返回每一步的值和打印的行、标出记录它们的步骤的新错误和警告，以及一张包含所有截图的图像；见[游戏测试](#play-tests) |
+| `godot_play` | `project`、`steps`（1 到 32 步）、`restart`、`timeout_seconds`（默认 120，5 到 600） | 在一次调用中测试游戏：启动游戏，或在 Godot 导入所读取的文件自游戏启动以来有改动时重启它，然后按顺序运行各步骤，每一步执行 `code`、`events`、`click` 或 `measure`，接着 `wait`，再拍下 `shot`（`region` 限定其范围，`save` 另行保存）；给出其中几种动作的步骤按给出的顺序执行它们和它的 `wait`；返回每一步的值和打印的行、标出记录它们的步骤的新错误和警告，以及一张包含所有截图的图像；见[游戏测试](#play-tests) |
 | `godot_screenshot` | `max_width`（默认 1280，64 到 4096）、`region`、`coordinate_space`、`path`、`replace`、`save` | 一张游戏窗口的 PNG 图像，缩小到 `max_width` 像素宽，或其中 `region` 矩形按窗口自身像素的图像，并附上图像大小、窗口大小、区域、帧号以及游戏是否暂停；给出 `path`（`.png` 文件）或 `save`（项目 `.wasdengine/screenshots` 文件夹中的新文件）时，还会把图像保存到那里，供接受图像文件的工具使用，例如 `graphics_review`；见[视图、代码与录制](#views-and-recordings) |
 | `godot_input` | `events`（最多 256 个）、`screenshot`、`coordinate_space` | 依次执行事件，其中的等待和按住按实际时间计算，然后报告事件数、帧数、秒数和当前帧；`screenshot: true` 会附加一张截图。序列在其等待时间、按每秒 10 帧计的每个等待一帧与开始的一帧，再加上 `requestTimeoutMs` 的实际时间过去后提前结束，并报告已执行的事件 |
 | `godot_wait` | `seconds` 或 `frames`、`screenshot` | 让游戏经过这么多未暂停的游戏时间或这么多帧（1 到 100000）；游戏暂停时拒绝 `seconds`；等待在其秒数（或按每秒 10 帧计的帧数）加上 `requestTimeoutMs` 的实际时间过去后提前结束，并报告已经过的游戏时间和帧数，例如游戏自行暂停时 |
@@ -243,7 +243,7 @@ harness 不会被复制到项目中：每次运行都通过 Godot 的 `--script`
 
 使用 `screenshot: true` 时，`godot_input` 和 `godot_wait` 会在向游戏发送任何内容之前检查模型路由能否查看图像，不能时直接失败，不对游戏执行任何操作。事件或等待之后的截图失败不会让调用失败，因为游戏已经执行了操作：结果文本写明 `The screenshot after the events failed: <reason>` 或 `The screenshot after the wait failed: <reason>`。
 
-`godot_input` 接受以下事件：`key`，带 `W`、`Space`、`Left`、`Enter` 或 `Escape` 等 Godot 键名（不区分大小写，也可带 Godot 常量的 `KEY_` 前缀，例如 `KEY_PAGEUP`，单词之间可用空格、下划线或连字符分隔，也可不分隔，例如 `Page_Up`），或其他系统对按键的叫法，例如 `ArrowLeft`、`Esc`、`Return`、`Control`、`Cmd` 或 `Option`，或带 `keycode`；`text`，逐字符输入；`mouse_button`，在 `x` 与 `y` 处使用 `left`、`right`、`middle` 或滚轮按钮；`mouse_motion`；`action`，用于 `ui_accept` 等输入映射动作，可带 `strength`；`joy_button` 与 `joy_axis`，用于某个手柄 `device`；以及 `{ "wait": seconds }`，它让序列暂停这么多实际时间。按下的键或按钮会保持按下，直到对应的释放事件，或直到其 `hold` 时间（同样按实际时间计算）结束。未知的键会让序列失败并给出键名示例，未知的动作会让序列失败并列出项目自己的最多 40 个输入动作以及内置的 `ui_` 动作。游戏按到达顺序一次执行一个输入序列，包括“游戏”标签页的输入。agent 序列的时限从游戏收到它时开始计算，因此排在其他输入之后的序列可能在执行第一个事件之前就结束；“游戏”标签页的输入没有时限，因此排在 agent 序列之后的一批输入仍会送达其中的按键和按钮释放。不带 `x` 和 `y`、带 `dx` 或 `dy` 的 `mouse_motion`，即捕获鼠标的游戏读取的相对移动，发生在窗口中心。鼠标坐标是 Session 最新截图的像素，插件会把它换算为窗口像素，保持窗口尺寸的重启之后也是如此；以其他窗口尺寸重启之后，带位置的事件会失败，直到下一张截图，其消息写明两个窗口尺寸；只带 `dx` 和 `dy` 的 `mouse_motion` 则按窗口像素移动，Session 还没有任何截图时所有坐标也都是窗口像素；`coordinate_space: "window"` 则直接接受窗口像素。
+`godot_input` 接受以下事件：`key`，带 `W`、`Space`、`Left`、`Enter` 或 `Escape` 等 Godot 键名（不区分大小写，也可带 Godot 常量的 `KEY_` 前缀，例如 `KEY_PAGEUP`，单词之间可用空格、下划线或连字符分隔，也可不分隔，例如 `Page_Up`），或其他系统对按键的叫法，例如 `ArrowLeft`、`Esc`、`Return`、`Control`、`Cmd` 或 `Option`，或带 `keycode`；`text`，逐字符输入；`mouse_button`，使用 `left`、`right`、`middle` 或滚轮按钮；`mouse_motion`；两者都发生在 `x` 与 `y` 处；`action`，用于 `ui_accept` 等输入映射动作，可带 `strength`；`joy_button` 与 `joy_axis`，用于某个手柄 `device`；以及 `{ "wait": seconds }`，它让序列暂停这么多实际时间；其他任何事件也可以带上它，在该事件之后暂停。按下的键或按钮会保持按下，直到对应的释放事件，或直到其 `hold` 时间（同样按实际时间计算）结束；某个键或按钮仍由 `hold` 按住时再次按下它，会先释放它，因此算作第二次点按。事件省略的内容会被补全：不带 `pressed` 时，按键、按钮或动作会被按下，并在其 `hold`（默认 0.1 秒）之后释放；不带 `kind` 时，事件的种类由它的字段（例如 `key` 或 `text`）决定。Godot 的 `button_index` 及其鼠标按钮编号同样可用，`type` 即 `kind`。带有任何事件都没有的字段时，调用在发送任何事件之前失败。未知的键会让序列失败并给出键名示例，未知的动作会让序列失败并列出项目自己的最多 40 个输入动作以及内置的 `ui_` 动作。游戏按到达顺序一次执行一个输入序列，包括“游戏”标签页的输入。agent 序列的时限从游戏收到它时开始计算，因此排在其他输入之后的序列可能在执行第一个事件之前就结束；“游戏”标签页的输入没有时限，因此排在 agent 序列之后的一批输入仍会送达其中的按键和按钮释放。不带 `x` 和 `y` 的鼠标事件发生在鼠标所在的位置，即工具或“游戏”标签页最近一次鼠标事件留下它的位置；在任何鼠标事件之前，以及在捕获鼠标、只读取相对移动 `dx` 和 `dy` 的游戏中，它发生在窗口中心。鼠标坐标是 Session 最新截图的像素，插件会把它换算为窗口像素，保持窗口尺寸的重启之后也是如此；以其他窗口尺寸重启之后，带位置的事件会失败，直到下一张截图，其消息写明两个窗口尺寸；只带 `dx` 和 `dy` 的 `mouse_motion` 则按窗口像素移动，Session 还没有任何截图时所有坐标也都是窗口像素；`coordinate_space: "window"` 则直接接受窗口像素。
 
 每个结果末尾都附有该运行自本 Session 上一次 Godot 工具调用以来记录的警告、错误、脚本错误和着色器错误。如果在此期间有一次启动（由工具或从“游戏”标签页发起）替换了本 Session 的游戏，报告会先在单独的标题下列出被替换的游戏记录、且尚无结果列出的这些条目，不含停止后引擎在退出过程中打印的内容。相同的条目（级别、文件、行和消息都相同，无论由导入步骤还是由游戏记录）只计一次并附上次数，显示游戏记录的那一条，只有全部由导入步骤记录时才带导入步骤的标记；两份列表合计最多 10 组，当前游戏的优先，其余给出数量。如果某次运行的日志已满，在有结果列出之前丢弃了错误或警告，报告会分别给出丢弃的数量，并对当前游戏说明 `godot_logs` 可显示日志中仍保留的条目。位于 `addons/` 之外的项目脚本中的条目会引用它所指的那一行，除非该文件在条目记录之后有改动，或者对于游戏记录的条目，在游戏启动之后有改动，因为游戏运行的是它启动时的脚本；位于引擎或扩展代码中的条目会写明其回溯中的第一个项目脚本，即调用它的位置。游戏运行期间，没有新条目且没有丢弃条目的结果以 `No new errors or warnings.` 结尾，但 `godot_run`、`godot_stop`、`godot_logs`、`godot_check` 和 `godot_script` 的结果，以及启动时遇到无法加载的脚本的 `godot_play` 的结果除外。失败消息列有条目时也附带同样的报告。`godot_run` 和 `godot_play` 自行报告导入和启动期间的问题，同样分组，日志丢弃的那些由结尾的报告计数，此时 `godot_run` 不会说没有记录任何错误或警告；`godot_eval`、`godot_record` 或 `godot_play` 的步骤运行的代码因错误而停止时，它停在的那些错误不列入报告，因为失败消息已列出它们，而以其他方式失败（例如达到时限）的代码的错误，以及仍在游戏中运行的其他代码的错误，仍列入报告；`godot_stop` 不列入游戏关闭连接后引擎在退出过程中打印的内容，例如退出时仍未释放的对象，这些内容仍可通过 `godot_logs` 读取；`godot_logs` 会把截至其下一个游标的所有条目标记为已报告，包括被其 `levels` 过滤掉的条目，但不包括它读取之前日志已丢弃的错误和警告，这些由它结尾的报告计数。
 
@@ -274,7 +274,7 @@ harness 不会被复制到项目中：每次运行都通过 Godot 的 `--script`
 
 `godot_play` 从游戏开始。Session 没有运行游戏或调用指定了另一个项目时，它按 `agentRunsMuted` 的静音设置启动项目的主场景。游戏没有运行或仍卡在之前某次调用的时限到达时所处的那一帧中（见下文）、`restart` 为 true，或者（除非 `restart` 为 false）Godot 导入所读取的某个文件在游戏进程启动之后有改动时，它以上一次运行的场景、窗口尺寸、`web`、`args`、`engine_args` 和声音设置重启游戏；改动的文件由查找自上次导入以来改动的文件的同一项目遍历找出，Markdown 文件不计在内，结果的第一行最多写出其中五个。正在启动的游戏会被等待。启动或重启之后，调用像 `godot_run` 一样等待启动日志，游戏已结束时失败，并列出启动期间的错误和警告（包括导入步骤的）；游戏自身记录了某个脚本的解析或编译错误时，不运行任何步骤，而只由导入步骤记录的此类错误（例如游戏不会加载的编辑器插件脚本的错误）不会阻止步骤运行。
 
-每一步最多执行以下四种动作之一，随后可以等待和截图。
+每一步执行四种动作中的任意几种，然后等待，再拍下它的截图。给出几种动作的步骤按给出的顺序逐一执行它们，在给出 `wait` 的位置等待，并在最后一个动作之后拍下截图；结果随后为每个动作各给出一行，其中一个失败时，该步骤的其余部分不再运行：
 
 - `code` 像 `godot_eval` 运行 `code` 一样运行，以各步骤剩余的时间为时限，其值即该步骤的值。如果代码在等待（await）时时限已到或调用被取消，游戏会让代码就停在那里，使它不会继续运行到之后的调用中；它建立的信号连接和它调用的游戏函数会继续运行，与代码返回之后一样。从不 await 的代码会让游戏停在一帧中直到它返回，因此游戏无法让它停止。
 - `events` 像 `godot_input` 一样播放，鼠标坐标为窗口像素。
@@ -291,11 +291,11 @@ harness 不会被复制到项目中：每次运行都通过 Godot 的 `--script`
 ]}
 ```
 
-要重复检查游戏状态，可在 `events` 旁加上 `replay`。指定整数种子 `seed`，在 `ticks` 中为每个事件指定一个 0 到 3600 之间的物理帧序号，按非递减顺序排列。例如，用 `"replay":{"seed":7,"ticks":[0,5]}` 安排按下和松开 `ui_right` 的时机。按下和松开分别发送事件，事件中不能带 `wait` 或 `hold`。
+要重复检查游戏状态，可在 `events` 旁加上 `replay`。指定整数种子 `seed`，在 `ticks` 中为每个事件指定一个 0 到 3600 之间的物理帧序号，按非递减顺序排列。例如，用 `"replay":{"seed":7,"ticks":[0,5]}` 安排按下和松开 `ui_right` 的时机。按下和松开分别发送事件，各自给出 `pressed`，事件中不能带 `wait` 或 `hold`。回放开始时，先前事件按住的按键都已松开，鼠标位于窗口中央，直到有事件移动它。
 
 回放期间必须保持同一个场景处于运行状态，且场景要实现两个同步方法。在第 0 个物理帧，`_wasd_replay_start(seed)` 负责重置状态并给游戏的随机数生成器设置种子。在最后一个事件之后的下一个物理帧，`_wasd_replay_checkpoint()` 返回最多 512 个字符的字符串，例如分数和位置。下次运行时把它传给 `replay.checkpoint`，状态不一致时该步骤就会失败。游戏自行决定重置哪些状态、校验哪些内容。性能请另行测量。
 
-动作之后（如果有动作），步骤先让一帧过去，使游戏处理收到的输入，然后等待 `wait` 秒的游戏时间，游戏暂停时则等待实际时间，因为暂停时游戏时间不会流逝；没有等待时，在截图之前再让一帧过去。只拍一张截图的调用，其截图像 `godot_screenshot` 那样拍摄，此后 `godot_input` 的鼠标坐标以它为准。拍多张截图的调用，其截图合成一张 JPEG 拼图，由按步骤顺序排列、没有间隙的编号图块组成，质量为 90，列数取能让图块最大、同时使拼图每边不超过 1,568 像素、总计不超过 1,150,000 像素且图块不大于窗口的值；只在拼图中显示的截图，最多按这些限制下单张截图的宽度拍摄。`region` 把截图限定为窗口中的一个矩形，单位为窗口像素。`save` 指定项目 `.wasdengine/screenshots` 文件夹中的文件 `<save>.png`，调用会先删除它，使在截图之前就停止的调用不会在该名称下留下旧文件；之后该文件保存按窗口自身像素拍摄的截图：模型收到的图像较小时会重新拍摄，宽度小于 768 像素的区域会像 `godot_screenshot` 那样按整数倍放大。同一调用中各次 `save` 的名称不能只有大小写不同，因为该文件夹所在的文件系统可能不区分大小写。
+每个动作之后，步骤先让一帧过去，使游戏处理收到的输入，然后等待 `wait` 秒的游戏时间，游戏暂停时则等待实际时间，因为暂停时游戏时间不会流逝；没有等待时，在截图之前再让一帧过去。只拍一张截图的调用，其截图像 `godot_screenshot` 那样拍摄，此后 `godot_input` 的鼠标坐标以它为准。拍多张截图的调用，其截图合成一张 JPEG 拼图，由按步骤顺序排列、没有间隙的编号图块组成，质量为 90，列数取能让图块最大、同时使拼图每边不超过 1,568 像素、总计不超过 1,150,000 像素且图块不大于窗口的值；只在拼图中显示的截图，最多按这些限制下单张截图的宽度拍摄。`region` 把截图限定为窗口中的一个矩形，单位为窗口像素。`save` 指定项目 `.wasdengine/screenshots` 文件夹中的文件 `<save>.png`，调用会先删除它，使在截图之前就停止的调用不会在该名称下留下旧文件；之后该文件保存按窗口自身像素拍摄的截图：模型收到的图像较小时会重新拍摄，宽度小于 768 像素的区域会像 `godot_screenshot` 那样按整数倍放大。同一调用中各次 `save` 的名称不能只有大小写不同，因为该文件夹所在的文件系统可能不区分大小写。
 
 在动作、等待或截图时失败的步骤会停止调用，游戏在此期间结束时，结果会写明这一点以及游戏的阶段和消息。各步骤共享 `timeout_seconds` 的实际时间：时间用尽时正在运行的步骤失败，之后不再开始任何步骤。时限到达时游戏若正卡在某一帧中（例如被从不 await 的代码占住），该步骤的结果行会写出这一帧（游戏在其中不回应任何请求），而下一次 `godot_play` 在游戏仍卡在这一帧时会重启游戏，无论 `restart` 如何设置。游戏在一帧持续一秒后才报告卡住，因此若时限在此之前、在游戏尚未回应某步骤的代码时到达，下一次 `godot_play` 会在游戏届时卡在时限到达前开始的帧中时重启游戏。结果为每个运行过的步骤给出一行，附上游戏在该步骤中打印的最多 10 行（整个调用最多 30 行），并以新的错误和警告结尾，每条都标出记录它的步骤。收不到图像的调用方会得到文本，此时调用只拍摄 `save` 要保存的截图。
 
@@ -334,7 +334,7 @@ harness 不会被复制到项目中：每次运行都通过 Godot 的 `--script`
 - 截图、视图和录制拼图以 PNG 或 JPEG 字节形式直接放在结果中返回，而不是为模型路由保存附件，也不检查模型；截图或截图区域请求的宽度，以及视图请求的尺寸，使图像最长边至多 1,568 像素、面积至多 1,150,000 像素，即 agent 无需缩放即可接收的尺寸。
 - `godot_performance` 返回便于阅读的报告。当序列化结果不超过 100,000 个字符时，MCP 的 `structuredContent` 还提供同一次采样的结构化数据。超过上限时只返回文本。调用中的路径指运行 WASD Engine 的电脑上的路径。
 
-`godot_run` 和 `godot_play` 还会请 WASD Engine 窗口显示该 Session，随后其“游戏”标签页会为这次运行打开；它们还接受 `model`，即 agent 自身 AI 模型的完整名称，例如 Claude Opus 5.5，而不是它所在的应用，这个参数不会传给运行本身：MCP 服务器随调用报告它，[WASD Engine 插件](../wasd-plugins/README.zh.md)据此把该模型记入游戏的制作信息；指南请 agent 把它传给 `godot_run`。MCP 服务器的指令会列出该 provider 的描述：在指令给出 Godot 版本时，描述也给出该版本；它说明 agent 在 WASD Engine 的窗口中运行、查看、游玩并测量游戏，用户也在那里游玩。它的 `engine` 是 MCP 服务器告诉制作新游戏的 agent 的内容：服务器的指令请 agent 先写好 `project.godot`，再安装合适的扩展；`create_game_project` 的结果还给出这个 `project.godot` 起始的设置，即写明该版本的 `config/features`、Forward+ 渲染器（Web 优先的游戏则用兼容性渲染器）、其 Web 构建所需的 128 个灯光上限、Jolt Physics、画面随窗口缩放的 1280×720 像素窗口，以及 agent 的计划中的输入动作，并请没有给出 AI 模型的 agent 把 `model` 传给 `godot_run` 或 `godot_play`；设置提示词则写明 Godot 与这两个工具。provider 向 `search_game_tools` 报告运行时的就绪状态：`ready`；托管运行时安装期间为 `starting`；否则为带有运行时消息的 `unavailable`。其指南的编号列表请 agent 少发消息、每条消息写多个文件，用 `godot_play` 测试、每次调用测试一整个功能，在客户端按书写顺序运行一条消息中的调用时，把修改和测试它们的 `godot_play` 放在同一条消息中发送，在再次测试之前修复结果显示的所有问题，并把结尾的 `No new errors or warnings.` 视为日志干净；其关于同时工作的 agent 的段落请负责部分代码的 agent 在自己的场景中、以自己的会话名称测试它。其指南的最后一段也包含在[系统提示词](#model-experience)的 `godot` 部分中，它请 agent 用桌面 Forward+ 开始新的 3D 游戏，并保留现有项目的渲染器；在每个新的 3D 游戏中设置 `limits/opengl/max_renderable_lights=128`，使灯光不超过 128 个的画面在其 Web 构建中不会变黑；选择新项目首次运行时自动提供的光照的风格，或将其关闭；先测试桌面玩家的相机，只有在用户要求 Web 目标时，才用 `godot_run` 的 `web: true` 检查兼容性渲染器并验证 Web 导出；发布、导出或分享游戏时不改动游戏，并告诉用户检查发现了什么。它的指令以 `The godot_* tools run Godot 4.8: write code for it, and in a new project.godot, start config/features with "4.8" and set 3d/physics_engine="Jolt Physics" under [physics].` 结尾，写明与系统提示词部分相同的 Godot 版本；该部分不写明版本时，指令省略这句话。provider 为 `godot_logs`、`godot_scene_tree` 与 `godot_performance` 加上 MCP 的只读提示（客户端可以不经询问就运行带有该提示的工具），不为 `godot_screenshot` 或 `godot_view` 加，因为它们会用 `path` 和 `save` 创建并替换图像文件，不为 `godot_check` 加，因为它的导入会写入项目，也不为 `godot_record` 加，因为它会保存视频。
+`godot_run` 和 `godot_play` 还会请 WASD Engine 窗口显示该 Session，随后其“游戏”标签页会为这次运行打开；它们还接受 `model`，即 agent 自身 AI 模型的完整名称，例如 Claude Opus 5.5，而不是它所在的应用，这个参数不会传给运行本身：MCP 服务器随调用报告它，[WASD Engine 插件](../wasd-plugins/README.zh.md)据此把该模型记入游戏的制作信息；指南请 agent 把它传给 `godot_run`。MCP 服务器的指令会列出该 provider 的描述：在指令给出 Godot 版本时，描述也给出该版本；它说明 agent 在 WASD Engine 的窗口中运行、查看、游玩并测量游戏，用户也在那里游玩。它的 `engine` 是 MCP 服务器告诉制作新游戏的 agent 的内容：服务器的指令请 agent 先写好 `project.godot`，再安装合适的扩展；`create_game_project` 的结果还给出这个 `project.godot` 起始的设置，即写明该版本的 `config/features`、Forward+ 渲染器（Web 优先的游戏则用兼容性渲染器）、其 Web 构建所需的 128 个灯光上限、Jolt Physics、画面随窗口缩放的 1280×720 像素窗口，以及 agent 的计划中的输入动作，并请没有给出 AI 模型的 agent 把 `model` 传给 `godot_run` 或 `godot_play`；设置提示词则写明 Godot 与这两个工具。provider 向 `search_game_tools` 报告运行时的就绪状态：`ready`；托管运行时安装期间为 `starting`；否则为带有运行时消息的 `unavailable`。其指南的编号列表请 agent 少发消息、每条消息写多个文件，用 `godot_play` 测试、每次调用测试一整个功能，在客户端按书写顺序运行一条消息中的调用时，把修改和测试它们的 `godot_play` 放在同一条消息中发送，在再次测试之前修复结果显示的所有问题，并把结尾的 `No new errors or warnings.` 视为日志干净；其关于同时工作的 agent 的段落请负责部分代码的 agent 在自己的场景中、以自己的会话名称测试它。其指南的最后一段也包含在[系统提示词](#model-experience)的 `godot` 部分中，它请 agent 用桌面 Forward+ 开始新的 3D 游戏，并保留现有项目的渲染器；在每个新的 3D 游戏中设置 `limits/opengl/max_renderable_lights=128`，使灯光不超过 128 个的画面在其 Web 构建中不会变黑；选择新项目首次运行时自动提供的光照的风格，或将其关闭；先测试桌面玩家的相机，只有在用户要求 Web 目标时，才用 `godot_run` 的 `web: true` 检查兼容性渲染器并验证 Web 导出；发布、导出或分享游戏时不改动游戏，并告诉用户检查发现了什么。它的指令以 `The godot_* tools run Godot 4.8 without .NET, so GDScript but no C#: write code for it, and in a new project.godot, start config/features with "4.8" and set 3d/physics_engine="Jolt Physics" under [physics].` 结尾，写明与系统提示词部分相同的 Godot 版本；该部分不写明版本时，指令省略这句话。provider 为 `godot_logs`、`godot_scene_tree` 与 `godot_performance` 加上 MCP 的只读提示（客户端可以不经询问就运行带有该提示的工具），不为 `godot_screenshot` 或 `godot_view` 加，因为它们会用 `path` 和 `save` 创建并替换图像文件，不为 `godot_check` 加，因为它的导入会写入项目，也不为 `godot_record` 加，因为它会保存视频。
 
 可用 `search_game_tools` 搜索 `benchmark`、`profiler`、`FPS` 或 `p95` 来查找 `godot_performance`。让游戏在同一 Session 中运行，预热场景后以 `{"seconds":10,"scripts":false}` 调用 `godot_performance`。在相同负载下测量三次。先看 `structuredContent` 中的 `timedOut`、`frames`、`pausedFrames` 和 `droppedFrames`，再比较 `fps`、`frameMs.median`、`frameMs.p95` 和 `frameMs.p99`。p95 为 22 毫秒表示记录的帧中有 95% 用时不超过 22 毫秒。`context` 给出渲染设置，`streamedFrames` 给出“游戏”标签页接收的帧数。
 
@@ -405,7 +405,7 @@ harness 只在至少有一个帧响应打开时推流，帧率为 `streamFps`，
 <a id="web-export"></a>
 ### Web 导出
 
-`ctx.godot.exportWeb({ projectDir, outputDir }, signal)` 为其他 Host 插件把项目导出为网页版，例如 [WASD Engine 插件](../wasd-plugins/README.zh.md)，其 `wasd_export_web` 与 `wasd_release_game` 工具会调用它；“游戏”标签页和 `godot_*` 工具不会调用。[其他引擎](#other-engines)的插件导出该引擎的项目；Godot 项目的导出方式如下。解析出的运行时启动一个无窗口的 Godot 进程，以预设 `WASD Engine Web` 运行 `--export-release`：使用不支持 GDExtension 的单线程 Web 发布模板，因此构建不需要跨源隔离，可以在任何嵌入它的页面中运行。Godot 只从项目的 `export_presets.cfg` 读取预设，所以导出会把该预设加到项目自身预设之后（项目预设保持原有顺序），并在之后恢复该文件的原始字节；若项目原本没有该文件，则删除它。在修改该文件之前，导出会在 `dataRoot` 的 `export-restore` 中写入一条恢复记录，恢复文件后删除它；如果应用在导出期间退出，插件下次启动时，或该项目的下一次导出在修改任何内容之前，会恢复该文件：文件仍是导出写入的内容时恢复其原有字节，否则只去掉导出的预设，保留此后所做的修改。导出会先清空 `outputDir`，导出到同一文件夹的两次导出依次进行。导出占用与 `godot_check` 共享的 `maxHeadlessProcesses` 个位置之一；电脑的可用内存少于 `minAvailableMemoryBytes` 时，导出不启动 Godot 并失败。结果列出各文件（`index.html`、`index.js`、`index.wasm`、`index.pck`、音频 worklet、启动图片 `index.png` 与图标）及其大小，给出桌面版与 Android 构建文件名所用的游戏名（`fileName`），供以网页版构建命名的文件使用，并附最多十条说明：桌面渲染器不是兼容性渲染器的项目（`rendering/renderer/rendering_method` 未设置时为 Forward+）在网页上使用兼容性渲染器，那里的着色器以 sRGB 值读取 `source_color` 纹理、场景深度的范围不同，SSR、SSIL、SDFGI、体积雾、景深、Decal 节点、TAA 和 FSR 等效果缺失，SSAO 只绘制细窄的接触阴影；项目中哪些脚本、着色器、场景和资源用到了 Web 构建缺少的功能（每条说明最多列出五个，其余只计数）：RenderingDevice（计算着色器、RenderingDevice 纹理和合成器效果都经由它运行）；FogVolume 着色器、FogVolume 节点或体积雾；屏幕空间反射、SSIL、SDFGI、景深、次表面散射或法线粗糙度纹理；Decal 节点或灯光投影纹理；以及粒子拖尾或子发射器，每条说明都给出在那里的替代做法；数据包超过 100 MiB 时玩家要等待其完整下载；以及 Godot 的导出警告，说明多到会占满列表时，它们保留十个位置中的五个。查找这些功能时，最多读取 5,000 个 `.gd`、`.cs`、`.gdshader`、`.gdshaderinc`、`.glsl`、`.tscn` 和 `.tres` 文件，每个最大 2 MiB，并跳过名称以点开头的文件夹（如 `.godot`）和 `node_modules`。没有写出页面、引擎或数据包的导出会失败，并附上 Godot 的错误行。输出以 Godot 的 `Project export for preset "WASD Engine Web" failed.` 结尾的导出，即使已写出这些文件也会失败（运行器无论成败都以 0 退出），并附上 Godot 的错误与警告，`outputDir` 被清空。超过 `exportTimeoutMs` 的导出会被停止并失败，即使 Godot 已写出所有文件也是如此，因为文件可能不完整；其失败信息还会指出这项设置，并给出 Godot 的最后一行进度，即编辑器所处的步骤，例如首次扫描项目文件时的 `first_scan_filesystem | Scanning file structure...`，以及 Godot 在截止前多久最后一次输出内容（精确到秒）；没有输出任何进度行的 Godot 尚未开始扫描项目文件。
+`ctx.godot.exportWeb({ projectDir, outputDir }, signal)` 为其他 Host 插件把项目导出为网页版，例如 [WASD Engine 插件](../wasd-plugins/README.zh.md)，其 `wasd_export_web` 与 `wasd_release_game` 工具会调用它；“游戏”标签页和 `godot_*` 工具不会调用。[其他引擎](#other-engines)的插件导出该引擎的项目；Godot 项目的导出方式如下。解析出的运行时启动一个无窗口的 Godot 进程，以预设 `WASD Engine Web` 运行 `--export-release`：使用不支持 GDExtension 的单线程 Web 发布模板，因此构建不需要跨源隔离，可以在任何嵌入它的页面中运行。Godot 只从项目的 `export_presets.cfg` 读取预设，所以导出会把该预设加到项目自身预设之后（项目预设保持原有顺序），并在之后恢复该文件的原始字节；若项目原本没有该文件，则删除它。在修改该文件之前，导出会在 `dataRoot` 的 `export-restore` 中写入一条恢复记录，恢复文件后删除它；如果应用在导出期间退出，插件下次启动时，或该项目的下一次导出在修改任何内容之前，会恢复该文件：文件仍是导出写入的内容时恢复其原有字节，否则只去掉导出的预设，保留此后所做的修改。导出会先清空 `outputDir`，导出到同一文件夹的两次导出依次进行。导出占用与 `godot_check` 共享的 `maxHeadlessProcesses` 个位置之一；电脑的可用内存少于 `minAvailableMemoryBytes` 时，导出不启动 Godot 并失败。结果列出各文件（`index.html`、`index.js`、`index.wasm`、`index.pck`、音频 worklet、启动图片 `index.png` 与图标）及其大小，给出桌面版与 Android 构建文件名所用的游戏名（`fileName`），供以网页版构建命名的文件使用，并附最多十条说明，其中关于[项目中的 C#](#csharp)的说明排在最前：桌面渲染器不是兼容性渲染器的项目（`rendering/renderer/rendering_method` 未设置时为 Forward+）在网页上使用兼容性渲染器，那里的着色器以 sRGB 值读取 `source_color` 纹理、场景深度的范围不同，SSR、SSIL、SDFGI、体积雾、景深、Decal 节点、TAA 和 FSR 等效果缺失，SSAO 只绘制细窄的接触阴影；项目中哪些脚本、着色器、场景和资源用到了 Web 构建缺少的功能（每条说明最多列出五个，其余只计数）：RenderingDevice（计算着色器、RenderingDevice 纹理和合成器效果都经由它运行）；FogVolume 着色器、FogVolume 节点或体积雾；屏幕空间反射、SSIL、SDFGI、景深、次表面散射或法线粗糙度纹理；Decal 节点或灯光投影纹理；以及粒子拖尾或子发射器，每条说明都给出在那里的替代做法；数据包超过 100 MiB 时玩家要等待其完整下载；以及 Godot 的导出警告，说明多到会占满列表时，它们保留十个位置中的五个。查找这些功能时，最多读取 5,000 个 `.gd`、`.cs`、`.gdshader`、`.gdshaderinc`、`.glsl`、`.tscn` 和 `.tres` 文件，每个最大 2 MiB，并跳过名称以点开头的文件夹（如 `.godot`）和 `node_modules`。没有写出页面、引擎或数据包的导出会失败，并附上 Godot 的错误行。输出以 Godot 的 `Project export for preset "WASD Engine Web" failed.` 结尾的导出，即使已写出这些文件也会失败（运行器无论成败都以 0 退出），并附上 Godot 的错误与警告，`outputDir` 被清空。超过 `exportTimeoutMs` 的导出会被停止并失败，即使 Godot 已写出所有文件也是如此，因为文件可能不完整；其失败信息还会指出这项设置，并给出 Godot 的最后一行进度，即编辑器所处的步骤，例如首次扫描项目文件时的 `first_scan_filesystem | Scanning file structure...`，以及 Godot 在截止前多久最后一次输出内容（精确到秒）；没有输出任何进度行的 Godot 尚未开始扫描项目文件。
 
 Godot 的网页运行时不绘制启动画面；只有页面的加载界面会在项目的 `application/boot_splash/bg_color` 背景上、进度条上方显示启动图片 `index.png`，除非项目的 `application/boot_splash/image` 指定了图片，否则 Godot 在那里写入自己的标志。对于没有自己图片的项目，导出会把 Godot 的标志换成 WASD Engine 的标志：一张 1600 x 1200 的图片，标志居中于透明画布上，页面像缩放 Godot 的图片一样缩放它；启动画面颜色的相对亮度低于 0.189 时（例如 Godot 默认的深灰色）使用浅色文字标，更亮的颜色使用深色文字标。有自己图片、或关闭了 `application/boot_splash/show_image` 的项目保留 Godot 的图片。`apps/desktop/scripts/wasdengine-render-icons.ts` 从 WASD Engine 标志把这两张图片渲染到 `runtime/` 中。
 
@@ -475,6 +475,11 @@ iOS 导出写出一个以游戏名中的 ASCII 字母和数字命名的 Xcode �
 
 `ctx.godot.importProject(projectDir, signal)` 为其他 Host 插件执行一次导入步骤，例如在安装扩展后导入项目的[游戏扩展](../game-addons/README.zh.md)：在 `maxHeadlessProcesses` 中的一个空位可用、且该项目的其他导入步骤、检查和导出结束之后，在 `importTimeoutMs` 内用解析出的运行时执行一次无界面的 `--import`，这也会加载项目已启用的编辑器插件。可用内存少于 `minAvailableMemoryBytes` 时它拒绝开始。它返回最多 20 个错误和警告，导入步骤未正常结束时附加一条警告；在它所[等待](#choice-of-engines)的安装（如果有）结束后仍没有运行时，则返回 undefined。“游戏”标签页和 `godot_*` 工具不会调用它。
 
+<a id="new-project-for-other-plugins"></a>
+### 供其他插件使用的新项目
+
+`ctx.godot.createProject(dir)` 为其他 Host 插件在已有的文件夹中新建一个 Godot 项目，例如[游戏扩展](../game-addons/README.zh.md)，因为 agent 可能在写出项目之前就安装扩展。它写入以该文件夹命名、带有新游戏设置的 `project.godot`：工具所运行的 Godot 版本、可容纳 128 个光源的 Forward+ 渲染、Jolt Physics，以及画面随窗口扩展的 1280x720 窗口。它不指定主场景。结果包含该文件的文本以及用几个词写出的设置；文件夹已有 `project.godot` 时保持不变，结果为 undefined。“游戏”标签页和 `godot_*` 工具不会调用它。
+
 <a id="other-engines"></a>
 ### 其他引擎的游戏
 
@@ -513,6 +518,16 @@ Session 的文件夹决定 **运行** 启动哪个引擎，以及“游戏”标
 ### 项目中的 Blender 文件
 
 Godot 的 Blender 场景导入器通过运行编辑器设置所指定的 Blender 可执行文件来转换 `.blend` 文件。在没有该可执行文件的无界面编辑器中，它的导入支持查询会失败，编辑器随即跳过项目中所有待处理的导入，而不只是 `.blend` 文件的导入。因此，在每个导入步骤（运行、检查、`godot_script` 与 `ctx.godot.importProject` 的导入步骤）之前，以及 Web 导出之前，只要编辑器的文件扫描会遇到 `.blend` 文件（即不在隐藏文件夹或含有 `.gdignore` 文件的文件夹中），插件就会在 `project.godot` 中关闭该导入器（`filesystem/import/blender/enabled=false`）。桌面编辑器在找不到 Blender 时也会提供同样的开关。这一更改会附带一条给智能体的说明：运行日志中来自导入步骤的一条警告、检查的导入警告、导入报告的第一条警告，以及 Web 导出的第一条警告。Godot 从不运行 Blender；模型以 [Blender 工具](../blender/README.zh.md)导出的 `.glb` 文件进入项目。
+
+<a id="csharp"></a>
+### 项目中的 C#
+
+WASD Engine 的 Godot 构建时不含 .NET，因此无论是运行还是导出的构建，都无法加载 C# 脚本，也无法加载使用 C# 脚本的场景或资源。插件只在设置为 C# 的项目中查找 C#：项目文件夹中有 `.csproj` 文件，或其 `project.godot` 含有 `[dotnet]` 段，或在 `application/config/features` 中列出 `C#`（Godot 的 .NET 编辑器保存的每个项目都会如此）。查找的结果决定是拒绝还是给出说明。
+
+- **拒绝**：项目的设置、场景或资源使用了 C# 脚本，即 `project.godot`（例如自动加载）或 Godot 文件扫描在 `addons/` 之外遇到的文本场景或资源（`.tscn`、`.tres`）指向了某个 `.cs` 文件，经由它们指向的插件场景和资源指向的也算。此时运行、每一种导出以及 `ctx.godot.runInstances` 都以 `GODOT_PROJECT` 失败，且发生在停止 Session 的游戏或下载任何内容之前。消息会写明该 C# 脚本和使用它的文件，并说明继续使用 C# 的游戏需要 Godot 的 .NET 编辑器，以及要在这里运行该游戏需要重写和移除什么。
+- **说明**：项目有自己的 C# 脚本，即文件扫描在 `addons/` 之外遇到的脚本，但只有其 GDScript 代码可能使用它，例如 `load("res://Player.cs").new()`。游戏会启动，因为其他场景照常运行；需要该脚本的部分会失败，而错误指向的是 GDScript 代码：缺少加载器、标识符未声明或空实例。说明会讲明这一点，并写出其中一个脚本。它排在这些错误之前：作为运行日志的第一条记录（一条警告），`godot_run` 和 `godot_play` 的结果会最先列出它；作为 `godot_check` 和 `godot_script` 的第一行；作为导出的第一条警告；以及作为 `ctx.godot.runInstances` 的第一条导入问题。`godot_check` 和 `godot_script` 不启动游戏，因此不会拒绝任何项目：在运行会被拒绝的项目中，它们在说明的位置给出拒绝的消息。
+
+插件（add-on）附带的 C# 脚本既不会导致拒绝，也不会带来说明，因为许多插件在 GDScript 之外还附带一些 C# 脚本。二进制场景和资源（`.scn`、`.res`）不会被读取，因此只从它们使用 C# 脚本的项目得到的是说明。
 
 <a id="data-directory"></a>
 ### 数据目录中的文件
@@ -585,6 +600,7 @@ Client 侧先挂载生成的 `godot` Remote，再挂载 UI；撤下时先撤 UI�
 | [`src/instances.ts`](src/instances.ts) | 带有各自环境的无窗口实例组 |
 | [`src/script.ts`](src/script.ts) | `godot_script` 运行与供其他插件使用的导入报告 |
 | [`src/record.ts`](src/record.ts) | 供其他插件使用的录制：请求、其取值范围与截取时钟 |
+| [`src/new-project.ts`](src/new-project.ts) | 其他插件新建的游戏的第一个 `project.godot` |
 | [`src/project.ts`](src/project.ts) | 项目搜索、`project.godot` 设置和 `res://` 路径 |
 | [`src/music-record.ts`](src/music-record.ts) | 项目的音乐记录是否把乐曲归于 ACE Music |
 | [`src/captures.ts`](src/captures.ts) | 捕获所保存的文件：文件名、截图文件夹及其标记文件，以及让两次保存不落到同一路径的占位 |
@@ -605,7 +621,7 @@ Client 侧先挂载生成的 `godot` Remote，再挂载 UI；撤下时先撤 UI�
 在仓库根目录运行端到端测试套件，并把 `WASD_LIBGODOT_DIR` 设为包含 `godot_runner` 与 LibGodot 库的文件夹，库使用 `wasdengine/libgodot/build.sh` 安装时的文件名 `libgodot.<macos|linuxbsd|windows>.editor.<arm64|x86_64>.<dylib|so|dll>`，例如已安装的 macOS 或 Linux 运行时。它检查一个从未导入过、脚本相互使用对方 `class_name` 类的项目，导入一个测试项目并运行（在 macOS 上无窗口运行），调用截图、输入、等待、日志、求值、场景树、性能、控制、检查和停止工具，检查超出单条消息大小的 `godot_eval` 值与打印行会被截短返回、游戏继续运行，在“游戏”标签页的视图打开与关闭时跟踪游戏的呈现，检查以 `--fixed-fps` 启动、无人显示的游戏保持隐藏时的帧率，读取帧路由，运行第二个项目（其拉伸模式会给游戏加上黑边），剖析一个脚本在工作线程上调用引擎方法的游戏，并用 `godot_audio` 采集第三个项目的音调，旁边另有一个音量为 -inf dB 的播放器与总线；在 WASD Engine 自己的运行时上，还会检查 GPU 时间与脚本剖析。未设置该变量时，测试套件会被跳过。
 
 ```sh
-WASD_LIBGODOT_DIR="$HOME/.wasdengine/godot/runtime/4.8-wasd.2" \
+WASD_LIBGODOT_DIR="$HOME/.wasdengine/godot/runtime/4.8-wasd.3" \
 pnpm run test:e2e packages/gamedev/godot/tests/godot-runner.e2e.ts
 ```
 
@@ -637,7 +653,7 @@ pnpm run test:e2e packages/gamedev/godot/tests/godot-runner.e2e.ts
 
 #### Token 影响
 
-默认配置下，16 个声明合计约 27,800 个字符的 JSON（含名称），进入每个提供这些工具的请求；其中 `godot_play` 最大，约 5,800 个字符，因为它的步骤接受 `godot_input` 的输入事件，`godot_audio` 与 `godot_view` 其次，分别约 3,100 与 3,000 个字符。
+默认配置下，16 个声明合计约 28,900 个字符的 JSON（含名称），进入每个提供这些工具的请求；其中 `godot_play` 最大，约 6,300 个字符，因为它的步骤接受 `godot_input` 的输入事件，`godot_audio` 与 `godot_view` 其次，分别约 3,400 与 3,000 个字符。
 
 #### KV Cache 影响
 
@@ -715,7 +731,7 @@ The Godot runtime <version> has no build for this computer (<platform>-<arch>), 
 以下限制描述 Godot 运行、“游戏”标签页和运行时当前的不足。
 
 - **游戏以宿主用户的全部权限运行** — 游戏、导入步骤和 `godot_check` 作为宿主的普通子进程运行。Session 权限模式（例如 `read-only` 或 `workspace-write`）的[沙箱](../../sandbox/sandbox-policy/README.zh.md)不约束它们，它们也从不像 `bash` 命令那样请求[批准](../../interaction/user-approval/README.zh.md)。`godot_run` 启动的游戏代码、`godot_check` 加载的脚本，以及 `godot_eval` 运行的表达式和代码（它们可以运行包括 `OS.execute` 在内的任意 GDScript），都能读写宿主用户可访问的所有文件并启动其他程序。`project` 接受绝对路径或工作目录之外的路径，因此 `godot_run` 和 `godot_check` 会运行宿主用户可读取的任何项目。
-- **托管运行时需要已发布的版本和网络** — WASD Engine 的任何部分都不附带 Godot，因此第一个游戏要等待从 `runtimeManifestUrl` 指定的 GitHub 发布版本下载 manifest 和归档，默认是 `WASDEngine/WASD-Engine` 的 `libgodot-4.8-wasd.2`。[LibGodot 运行时工作流](../../../wasdengine/libgodot/BUILD.md#release)必须先发布该版本；在此之前，安装会以 manifest 的 HTTP 状态失败，无法访问 GitHub 的宿主需要设置 `runnerPath` 与 `libgodotPath`。
+- **托管运行时需要已发布的版本和网络** — WASD Engine 的任何部分都不附带 Godot，因此第一个游戏要等待从 `runtimeManifestUrl` 指定的 GitHub 发布版本下载 manifest 和归档，默认是 `WASDEngine/WASD-Engine` 的 `libgodot-4.8-wasd.3`。[LibGodot 运行时工作流](../../../wasdengine/libgodot/BUILD.md#release)必须先发布该版本；在此之前，安装会以 manifest 的 HTTP 状态失败，无法访问 GitHub 的宿主需要设置 `runnerPath` 与 `libgodotPath`。
 - **只有三个平台** — 发布工作流构建 macOS arm64、Linux x64 和 Windows x64。在其他平台上（例如 Intel Mac），不会安装任何内容，“游戏”标签页说明 Godot 不支持这台电脑，游戏只能通过 `runnerPath` 与 `libgodotPath` 指定的本地 LibGodot 构建运行。
 - **macOS 以外会打开窗口** — LibGodot 补丁只在 macOS 上实现无窗口渲染。在 Linux 与 Windows 上，每次运行（包括每次 agent 运行）都会在宿主的桌面上打开游戏窗口；关闭窗口会结束游戏，agent 的下一次调用会报告这一点。在 Windows 上，runner 会关闭崩溃时的错误对话框，否则这些对话框会让崩溃的游戏一直开着，直到有人关闭它们。
 - **“游戏”标签页不支持手柄** — 标签页只转发键盘和鼠标输入，因此连接在浏览器所在计算机上的手柄无法控制游戏；agent 可以用 `godot_input` 发送手柄按钮和摇杆事件。
@@ -742,7 +758,7 @@ The Godot runtime <version> has no build for this computer (<platform>-<arch>), 
 - **Web 构建中的粘贴按钮读到的是较早的文本** — 在 Web 构建中，`DisplayServer.clipboard_get()` 返回页面最近一次粘贴或写入的文本，或浏览器最近一次给出的文本，并向浏览器的 Clipboard API 请求更新的文本；更新的文本只会在之后的调用中送达游戏，此前浏览器会询问玩家或拒绝请求，在框架中即是如此。Ctrl+V 和浏览器的粘贴命令会直接送达文本框，没有这一延迟。
 - **剪贴板脚本依循 Godot 4.8 的网页运行时** — 它依赖模板在画布和文本输入元素上的按键监听器以及窗口上的 `paste` 监听器；其他 Godot 版本的模板，或改动这些监听器的模板补丁，都需要重新检查该脚本。
 - **按住 Shift 时按 Esc 会释放游戏画面** — 画面把按住 Shift 时按下的 Esc 视为 Shift+Esc，因此用 Shift 奔跑的游戏在玩家奔跑时收不到 Esc；指针锁定期间，Esc 在按键 100 毫秒后才送达游戏。
-- **不支持 C# 脚本** — WASD Engine 的 LibGodot 构建时不含 .NET，因此 C# 脚本无法加载；运行会拒绝设置为 C# 且游戏使用了 C# 脚本的项目，插件也从不改用 .NET 版 Godot 编辑器。含有 C# 脚本但没有 C# 设置的项目仍会启动，其场景缺少无法加载的脚本；只从二进制场景或资源（`.scn`、`.res`）或 GDScript 代码（例如 `load("res://Player.cs")`）使用 C# 脚本的项目也是如此，因为拒绝检查不读取它们。
+- **不支持 C# 脚本** — WASD Engine 的 LibGodot 构建时不含 .NET，因此无论是运行还是导出的构建，都无法加载 C# 脚本，插件也从不改用 .NET 版 Godot 编辑器。它会拒绝场景、资源或设置使用了 C# 脚本的项目，并对含有其他 C# 脚本的项目说明 C# 在这里不会运行（见[项目中的 C#](#csharp)）；含有 C# 脚本但没有 C# 设置的项目既不会被拒绝，也得不到说明，只有 Godot 自己的错误会提到无法加载的脚本。
 - **仅支持 Web、Windows、macOS、Android、iOS 与 Linux 服务器导出** — [`exportWeb`](#web-export)、[`exportDesktop`](#desktop-export)、[`exportMobile`](#mobile-export) 与 [`exportServer`](#server-export) 通过 WASD Engine 插件的工具导出网页版、64 位 x86 Windows 版、Mac 版、64 位 ARM Android 设备版、iPhone 与 iPad 版和 Linux x86_64 专用服务器；[其他引擎](#other-engines)的项目只支持前两种，且只限其插件在这台电脑上能构建的平台；`godot_*` 工具不导出任何内容，Linux 桌面版与 ARM 版 Windows 导出需要同一版本的 Godot 编辑器及其导出模板，由 Agent 在 shell 中运行，桌面版构建也没有发布者签名。
 - **Android 构建是 APK 文件** — 导出不经 Gradle 构建直接打包模板，因此不会生成 Google Play 对新应用要求的 Android App Bundle，也不包含 32 位或 x86 代码；它需要电脑上有 JDK 与 Android SDK，插件会查找它们，但从不安装。
 - **iOS 构建是 Xcode 项目** — 导出可在任何电脑上写出项目，但应用只能在 Mac 上的 Xcode 中构建；Godot 4.8 的 iOS 模拟器库只适用于 Intel Mac，因此 Apple 芯片 Mac 只能在 iPhone 或 iPad 上运行应用，不能在模拟器中运行。

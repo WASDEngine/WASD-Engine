@@ -87,13 +87,43 @@ posix('godot_play', () => {
       { replay: { seed: 7, ticks: [0] }, events: [event, event] },
       { replay: { seed: 7, ticks: [0] }, events: [{ wait: 1 }] },
       { replay: { seed: 7, ticks: [0] }, events: [{ ...event, hold: 0.2 }] },
+      { replay: { seed: 7, ticks: [0] }, code: 'return 1', click: 'Play' },
     ]) expect((await callTool(c, 'godot_play', { steps: [step] })).isError).toBe(true)
+    // Without pressed, an event is a tap, which holds its button for a moment of real time.
+    const tap = await callTool(c, 'godot_play', { steps: [{ replay: { seed: 7, ticks: [0] }, events: [{ kind: 'action', action: 'ui_right' }] }] })
+    expect(text(tap)).toBe('Error: invalid arguments: step 1: use separate press and release ticks instead of waits or holds in a replay, and give pressed with each.')
     expect(await games(c)).toHaveLength(0)
+  })
+
+  it('runs a replay and a measurement beside the other actions of a step, and sends a replay the same mouse position every time', async () => {
+    const c = await started({ game: { game: { checkpoint: 'score 4' } } })
+    await callTool(c, 'godot_input', { coordinate_space: 'window', events: [{ kind: 'mouse_motion', x: 10, y: 20 }] })
+    const press = { kind: 'mouse_button', button: 'left', pressed: true }
+    const events = [press, { ...press, pressed: false }]
+    const result = await callTool(c, 'godot_play', {
+      steps: [{ replay: { seed: 7, ticks: [0, 5], checkpoint: 'score 4' }, code: 'return 1', events, measure: 0.25, shot: 'end' }],
+    })
+    expect(text(result).split('\n').slice(1, 4)).toEqual([
+      '1. code: returned nothing.',
+      '   Then events: replayed 2 events. Checkpoint "score 4".',
+      '   Then measure: no frame finished during the sample. Shot 1 "end".',
+    ])
+    expect(value(result)).toMatchObject({
+      stepCount: 1,
+      steps: [{ step: 1, action: 'code' }, { step: 1, action: 'events', checkpoint: 'score 4' }, { step: 1, action: 'measure', shot: { number: 1 } }],
+    })
+    const sent = (await fakeRequests(c.project)).filter(request => ['eval', 'input', 'performance', 'screenshot'].includes(String(request.type)))
+    expect(sent.slice(-4)).toMatchObject([
+      { type: 'eval' },
+      { type: 'input', replay: { seed: 7, ticks: [0, 5] }, events: [{ ...press, x: 320, y: 180 }, { ...press, pressed: false, x: 320, y: 180 }] },
+      { type: 'performance', seconds: 0.25 },
+      { type: 'screenshot' },
+    ])
   })
 
   it('checks measurements and camera vectors before starting a playtest', async () => {
     const c = await setup()
-    for (const step of [{ measure: 0 }, { measure: 1, code: 'return 2' }, { shot: 'bad', camera: { position: [1, 2], target: [0, 0, 0] } }]) {
+    for (const step of [{ measure: 0 }, { measure: 21, code: 'return 2' }, { shot: 'bad', camera: { position: [1, 2], target: [0, 0, 0] } }]) {
       expect((await callTool(c, 'godot_play', { steps: [step] })).isError).toBe(true)
     }
     expect(await games(c)).toHaveLength(0)
@@ -149,6 +179,57 @@ posix('godot_play', () => {
     // The one shot is the screenshot that godot_input coordinates refer to.
     await callTool(c, 'godot_input', { events: [{ kind: 'mouse_button', button: 'left', pressed: true, x: 160, y: 90 }] })
     expect((await fakeRequests(c.project)).filter(request => request.type === 'input').at(-1)).toMatchObject({ events: [{ x: 320, y: 180 }] })
+  })
+
+  it('runs several actions of one step in the order given, with its wait where the step gives it and its shot last', async () => {
+    const c = await started({
+      game: {
+        game: { locate: { Play: { found: true, path: '/root/Main/Play', class: 'Button', text: 'Play', x: 320, y: 200, disabled: false, buttons: ['Play'] } } },
+      },
+    })
+    const before = (await stepRequests(c)).length
+    const result = await callTool(c, 'godot_play', {
+      steps: [
+        { shot: 'playing', click: 'Play', wait: 0.05, code: 'return 1', events: [{ kind: 'key', key: 'Space' }] },
+        { wait: 0.02, code: 'return 2', click: 'Play', label: 'again' },
+        // An empty action is none.
+        { code: 'return 3', click: '', events: [] },
+        { events: [], wait: 0.01 },
+      ],
+    })
+    expect(text(result).split('\n').slice(1, 9)).toEqual([
+      '1. click "Play": Button /root/Main/Play at (320, 200). Waited 0.05 s.',
+      '   Then code: returned nothing.',
+      '   Then events: sent 1 event. Shot 1 "playing".',
+      '2. Waited 0.02 s.',
+      '   Then code: returned nothing.',
+      '   Then click "Play": Button /root/Main/Play at (320, 200).',
+      '3. code: returned nothing.',
+      '4. Waited 0.01 s.',
+    ])
+    expect(value(result)).toMatchObject({
+      stepCount: 4,
+      steps: [
+        { step: 1, action: 'click' }, { step: 1, action: 'code' }, { step: 1, action: 'events', shot: { number: 1 } },
+        { step: 2, action: 'none' }, { step: 2, action: 'code' }, { step: 2, action: 'click' }, { step: 3, action: 'code' }, { step: 4, action: 'none' },
+      ],
+    })
+    expect((await stepRequests(c)).slice(before).filter(request => request.type !== 'wait' || request.seconds !== undefined).map(request => request.type)).toEqual([
+      'locate', 'input', 'wait', 'eval', 'input', 'screenshot', 'wait', 'eval', 'locate', 'input', 'eval', 'wait',
+    ])
+  })
+
+  it('says that the rest of a step did not run when one of its actions fails', async () => {
+    const c = await started({ game: { game: { locate: { Play: { found: false, reason: 'no_match', buttons: [] } } } } })
+    const failed = await callTool(c, 'godot_play', { steps: [{ code: 'return 1' }, { click: 'Play', code: 'return 2' }, { wait: 0 }] })
+    expect(text(failed).split('\n').slice(1, 4)).toEqual([
+      '1. code: returned nothing.',
+      '2. click "Play": No visible control has this text. No buttons are visible.',
+      'The steps stopped at step 2, before the rest of that step; step 3 did not run.',
+    ])
+    expect(value(failed)).toMatchObject({ stop: { step: 2, partly: true, why: 'failed' } })
+    const last = await callTool(c, 'godot_play', { steps: [{ click: 'Play', code: 'return 2' }] })
+    expect(text(last)).toContain('\nThe steps stopped at step 1, before the rest of that step.\n')
   })
 
   it('shows several shots as one sheet of numbered tiles, saves the shots that name a file, and leaves no older file of a stopped play', async () => {
@@ -537,9 +618,13 @@ posix('godot_play', () => {
   it.each([
     [{ steps: [] }, 'steps must hold 1 to 32 steps.'],
     [{ steps: Array.from({ length: 33 }, () => ({ wait: 0 })) }, 'steps must hold 1 to 32 steps.'],
-    [{ steps: [{ code: 'x', click: 'y' }] }, 'step 1 gives more than one of code, events, and click; a step does one of them.'],
+    [{ steps: [{ wait: 0, key: 'W' }] }, 'step 1: a step has no field "key"; it takes replay, measure, camera, code, events, click, wait, shot, region, save.'],
+    [{ steps: [{ wait: 0 }, { code: 'x', click: 'y', delay: 1 }] }, 'step 2: a step has no field "delay"; it takes replay, measure, camera, code, events, click, wait, shot, region, save.'],
     [{ steps: [{ code: ' ' }] }, 'step 1: code must not be empty.'],
+    [{ steps: [{ code: '', click: '', events: [] }] }, 'step 1: code must not be empty.'],
+    [{ steps: [{ events: [] }] }, 'step 1: events must contain at least one event.'],
     [{ steps: [{ click: '' }] }, 'step 1: click must name a control\'s text or node path.'],
+    [{ steps: [{ code: 'x', events: [{ kind: 'mouse_motion' }] }] }, 'step 1: events[0] is invalid: a mouse_motion event needs x and y, or dx or dy'],
     [{ steps: [{ events: [{ kind: 'mouse_motion' }] }] }, 'step 1: events[0] is invalid: a mouse_motion event needs x and y, or dx or dy'],
     [{ steps: [{ wait: -1 }] }, 'step 1: wait must be 0 or more seconds.'],
     [{ steps: [{ shot: ' ' }] }, 'step 1: shot must be a label, not empty.'],
@@ -589,6 +674,20 @@ posix('godot_play', () => {
     const result = await call
     expect(result.isError).toBe(true)
     expect(existsSync(older)).toBe(false)
+  })
+
+  it('lists first, at each start, that the C# scripts of the project do not run here', async () => {
+    const c = await setup({ config: { importBeforeRun: true }, game: { import: { stderr: 'WARNING: slow\n' }, game: {} } })
+    await writeFile(join(c.project, 'Fake.csproj'), '<Project Sdk="Godot.NET.Sdk/4.8.0" />\n')
+    await writeFile(join(c.project, 'PhysicsCore.cs'), 'public partial class PhysicsCore : Node {}\n')
+    for (const args of [{}, { restart: true }]) {
+      const result = await callTool(c, 'godot_play', { steps: [{ code: 'return 1' }], ...args })
+      expect(text(result).split('\n').slice(1, 4)).toEqual([
+        'Errors and warnings logged while importing and starting:',
+        expect.stringMatching(/^\[warning, process\] This project has C# code, such as res:\/\/PhysicsCore\.cs\. .* agrees\.$/u),
+        '[warning, import] slow',
+      ])
+    }
   })
 
   it('lists an error that the import step and the game both logged once, as the game logged it', async () => {

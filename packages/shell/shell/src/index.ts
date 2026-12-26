@@ -25,6 +25,7 @@ export type {
   DshEnvironmentKey,
   ShellDialect,
   ShellProgram,
+  ShellReplacement,
 } from './types.ts'
 export { parseExitStatus } from './render.ts'
 export type { ParsedExitStatus } from './render.ts'
@@ -78,8 +79,9 @@ export abstract class ShellExecutor extends Service {
   }
 
   /**
-   * Identity of the shell program every command runs through.
+   * Identity of the shell program the next command runs through.
    * Executors construct their command argv from this value; reporting consumers may probe it.
+   * It changes when the executor replaces a shell that does not work (`ShellReplacement`).
    * @returns the shell dialect and executable, or `undefined` when unknown.
    */
   get program(): ShellProgram | undefined {

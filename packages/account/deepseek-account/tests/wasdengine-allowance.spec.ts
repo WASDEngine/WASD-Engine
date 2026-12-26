@@ -42,6 +42,16 @@ it('projects a Free account\'s credits, which the service reports without a refr
   })
 })
 
+it('says when a Free account has no credits because another account got those of its computer', async () => {
+  const allowance = { remaining_percent: 0, remaining_share: 0, plan: 'free', used_up: true }
+  const read = (reported: object) => readBalance({ normal_wallets: [], bonus_wallets: [], allowance: { ...allowance, ...reported } })
+  const plain = { remainingPercent: 0, remainingShare: 0, plan: 'free', usedUp: true }
+  await expect(read({ free_credit_refused: true })).resolves.toMatchObject({ allowance: { ...plain, freeCreditRefused: true } })
+  for (const free_credit_refused of [undefined, false, 'yes']) {
+    await expect(read({ free_credit_refused })).resolves.toEqual({ status: 'ready', value: [], bonusWallets: [], allowance: plain })
+  }
+})
+
 it('leaves out the refresh time that the service sends for earlier apps when the usage does not refresh', async () => {
   const allowance = { remaining_percent: 80, remaining_share: 0.8, refreshes_at: '2027-01-01T00:00:00+00:00', refreshes: false, plan: 'free' }
   await expect(readBalance({ normal_wallets: [], bonus_wallets: [], allowance })).resolves.toEqual({

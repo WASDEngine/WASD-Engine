@@ -199,7 +199,7 @@ Choose **With another agent** in the Desktop app's introduction, sign in, and pa
 | Free · $0/month | Pro · $10/month | Max · $40/month | Ultra · $75/month |
 |---|---|---|---|
 | Open source | Built-in game dev AI | 5x Pro AI usage | 10x Pro AI usage |
-| Free AI credits for experimentation | Generous monthly usage limits | Higher monthly usage limits | Highest monthly usage limits |
+| Free AI credits for experimentation, once per computer | Generous monthly usage limits | Higher monthly usage limits | Highest monthly usage limits |
 | 2D & 3D assets, music, SFX, and more | AI music, art, and voice generation included | Medium game server included | Large game server included |
 | Bring your own AI | Small game server included | For ambitious creators | For the most ambitious creators |
 | | Bring your own AI | Bring your own AI | Bring your own AI |

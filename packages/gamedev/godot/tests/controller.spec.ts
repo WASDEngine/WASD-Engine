@@ -76,9 +76,9 @@ describe('configuration', () => {
 
   it('applies the documented defaults', () => {
     expect(GodotController.Config({ dataRoot: '/data' })).toEqual({
-      dataRoot: '/data', runtimeVersion: '4.8-wasd.2',
-      runtimeManifestUrl: 'https://github.com/WASDEngine/WASD-Engine/releases/download/libgodot-4.8-wasd.2/manifest.json',
-      runtimeManifestSha256: 'd4517493703db6a7a36382a384118ab8ee5a140bb057982f2bb09b63c86f00d8',
+      dataRoot: '/data', runtimeVersion: '4.8-wasd.3',
+      runtimeManifestUrl: 'https://github.com/WASDEngine/WASD-Engine/releases/download/libgodot-4.8-wasd.3/manifest.json',
+      runtimeManifestSha256: 'ee7597332220344902fb2f752e8e05c8a307cec2c24efba48727dae782c4744d',
       runtimePlatforms: ['darwin-arm64', 'linux-x64', 'win32-x64'],
       libgodotPath: '', runnerPath: '', streamFps: 30, streamQuality: 0.9, streamLossless: true, streamMaxWidth: 1280,
       importBeforeRun: true, importTimeoutMs: 180_000, startTimeoutMs: 60_000, requestTimeoutMs: 15_000, busyTimeoutMs: 120_000,
@@ -410,13 +410,20 @@ posix('recordings for other plugins', () => {
     const click = { kind: 'mouse_button', button: 'left', pressed: true, x: 10, y: 10 }
     await expect(c.godot.record(c.owner.agent, { ...request, events: [click] }, signal)).rejects.toThrow('this game has no screenshot yet')
     await expectRemote(c.godot.control(OWNER, { action: 'pause' }, signal), 'godot/not-running')
+    // Mouse events without a position need no screenshot, so a recording that starts the game takes them.
+    const look = await c.godot.record(c.owner.agent, { ...request, events: [{ kind: 'mouse_motion', dx: 5 }, { button: 'left', wait: 0.01 }], stopStarted: true }, signal)
+    expect(look.started).toBe(true)
     const windowClick = await c.godot.record(c.owner.agent, { ...request, events: [click], coordinateSpace: 'window' }, signal)
     expect(windowClick.started).toBe(true)
     await callTool(c, 'godot_screenshot')
     const screenshotClick = await c.godot.record(c.owner.agent, { ...request, events: [click] }, signal)
     expect(screenshotClick.started).toBe(false)
     const inputs = (await fakeRequests(c.project)).filter(entry => entry.type === 'input')
-    expect(inputs.map(entry => entry.events)).toEqual([[click], [{ ...click, x: 20, y: 20 }]])
+    expect(inputs.map(entry => entry.events)).toEqual([
+      [{ kind: 'mouse_motion', dx: 5, x: 320, y: 180 }, { kind: 'mouse_button', button: 'left', pressed: true, hold: 0.1, wait: 0.01, x: 320, y: 180 }],
+      [click],
+      [{ ...click, x: 20, y: 20 }],
+    ])
   })
 })
 

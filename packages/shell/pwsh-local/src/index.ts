@@ -16,6 +16,8 @@ import type { SubprocessCollect, SubprocessHandle, SubprocessOutputReader, Subpr
 import { clampTimeout, deadline, MAX_TIMER_DELAY_MS, timeoutOf } from '@deepseek-ai/dsh-timeout'
 /* jscpd:ignore-end */
 import { resolvePwshPath } from './resolve.ts'
+import { ShellFallback, cmdArgv, windowsShells } from './wasdengine-shell-fallback.ts'
+import type { ShellInvocation } from './wasdengine-shell-fallback.ts'
 
 /* jscpd:ignore-start -- deliberate call-for-call mirror of dsh-bash-local (Agent Note: pwsh-tool-and-executor). */
 /**
@@ -72,6 +74,7 @@ export interface Config {
 // Resolution lives in its own dependency-free module so the repository's
 // coverage-gate probe shares the exact definition the suites use.
 export { candidatePwshPaths, resolvePwshPath } from './resolve.ts'
+export type { ShellInvocation } from './wasdengine-shell-fallback.ts'
 
 /** Project a settled collect-mode reader into the final CollectedOutput shape. */
 function finalOutput(reader: SubprocessOutputReader): CollectedOutput {
@@ -131,7 +134,18 @@ export class PwshLocalExecutor extends ShellExecutor {
   /** The pwsh executable resolved from the current config. */
   private resolvedPwshPath: string
 
-  /** The pwsh executable every command runs through; a changed declared path is probed again on the next read. */
+  /** Replaces a PowerShell that turns out not to work on this computer. */
+  private readonly fallback = new ShellFallback({
+    preferred: () => ({ dialect: 'pwsh', executable: this.pwshPath }),
+    alternatives: () => this.alternativeShells(),
+    run: spec => this.executeIn(spec),
+    failedToStart: execution => this.unstarted.has(execution),
+  })
+
+  /** Processes that failed before they reported an outcome. */
+  private readonly unstarted = new WeakSet<ShellProcess>()
+
+  /** The PowerShell that commands run through while it works; a changed declared path is probed again on the next read. */
   get pwshPath(): string {
     const declared = this.config.pwshPath.get()
     if (declared !== this.declaredPwshPath) {
@@ -147,9 +161,18 @@ export class PwshLocalExecutor extends ShellExecutor {
     this.resolvedPwshPath = resolvePwshPath(this.declaredPwshPath)
   }
 
-  /** Commands run through the configured or resolved PowerShell executable. */
+  /** Commands run through the configured or resolved PowerShell executable, or through the shell that replaced it. */
   override get program(): ShellProgram {
-    return { dialect: 'pwsh', executable: this.pwshPath }
+    return this.fallback.current
+  }
+
+  /**
+   * The shells that may replace a PowerShell which does not work.
+   * @returns the installed shells in order of preference; none away from Windows or beside a configured `pwshPath`,
+   *   which is used even when it fails.
+   */
+  protected alternativeShells(): readonly ShellProgram[] {
+    return process.platform === 'win32' && !this.config.pwshPath.get() ? windowsShells() : []
   }
 
   /**
@@ -182,13 +205,15 @@ export class PwshLocalExecutor extends ShellExecutor {
   }
 
   /**
-   * The pwsh invocation argv for one resolved spec — the argv-level seam a
+   * The shell invocation argv for one resolved spec — the argv-level seam a
    * confining subclass wraps through `ctx.sandbox.confine` (the pwsh twin of
    * `dsh-bash-local`'s `executeArgv` hook; see
    * `@deepseek-ai/dsh-pwsh-sandbox`).
    */
-  protected argv(spec: ShellExecSpec): string[] {
-    return [this.program.executable, '-NoLogo', '-NoProfile', '-NonInteractive', '-Command', `${ENCODING_PREAMBLE}${spec.command}`]
+  protected argv(spec: ShellInvocation): string[] {
+    const { dialect, executable } = spec.shell
+    if (dialect === 'cmd') return cmdArgv(executable)
+    return [executable, '-NoLogo', '-NoProfile', '-NonInteractive', '-Command', `${ENCODING_PREAMBLE}${spec.command}`]
   }
 
   /** Map one resolved spec plus its argv onto a fully-specified subprocess spawn. */
@@ -226,6 +251,17 @@ export class PwshLocalExecutor extends ShellExecutor {
   }
 
   async execute(spec: ShellExecSpec): Promise<ShellExecution> {
+    return this.fallback.execute(spec)
+  }
+
+  /**
+   * Execute one command in the shell chosen for it; a confining subclass
+   * overrides this instead of {@link execute}, so its checks of a shell that
+   * may not work are confined like the command.
+   * @param spec - resolved execution settings and the shell.
+   * @returns the live execution handle.
+   */
+  protected async executeIn(spec: ShellInvocation): Promise<ShellExecution> {
     return this.executeArgv(spec, this.argv(spec))
   }
 
@@ -431,15 +467,18 @@ export class PwshLocalExecutor extends ShellExecutor {
 
   /**
    * Settlement hook for subclasses that attach execution facts to a process.
-   * The base implementation is intentionally empty. Mirrored from
+   * The base implementation only records a process that could not be started,
+   * so an override calls it. Mirrored from
    * `dsh-bash-local` (whose sandboxing subclass consumes the same hook); the
    * pwsh-confining consumer is `@deepseek-ai/dsh-pwsh-sandbox`.
-   * @param _proc - the settled process handle.
+   * @param proc - the settled process handle.
    * @param _stderr - the process's retained stderr tail used by subclasses for settlement classification.
-   * @param _providerRejected - whether the subprocess promise rejected without a direct outcome.
+   * @param providerRejected - whether the subprocess promise rejected without a direct outcome.
    * @param _providerError - the provider rejection reason, which may itself be undefined.
    */
-  protected onProcessDone(_proc: ShellProcess, _stderr: string, _providerRejected: boolean, _providerError?: unknown): void {}
+  protected onProcessDone(proc: ShellProcess, _stderr: string, providerRejected: boolean, _providerError?: unknown): void {
+    if (providerRejected) this.unstarted.add(proc)
+  }
 }
 /* jscpd:ignore-end */
 

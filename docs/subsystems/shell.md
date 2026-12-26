@@ -137,6 +137,8 @@ interface ShellRunResult {
   stderr: CollectedOutput
   /** Sandbox execution facts, absent for an unsandboxed executor. */
   sandbox?: ShellSandboxInfo
+  /** Present when the command's shell does not work and was replaced. */
+  replacement?: ShellReplacement
 }
 ```
 
@@ -188,11 +190,15 @@ interface ShellProcess {
   signal: NodeJS.Signals | null
   /**
    * Resolves when the underlying process settles (never rejects — provider
-   * rejection settles as `killed` with a stage-neutral error on stderr).
+   * rejection settles as `killed` with a stage-neutral error on stderr). An
+   * executor that can replace its shell first checks the shell after a failure
+   * that may be the shell's own.
    */
   readonly done: Promise<void>
   /** Sandbox facts, stamped once a confined process settles. */
   sandbox?: ShellSandboxInfo
+  /** Set before {@link done} resolves when the command's shell does not work and was replaced. */
+  replacement?: ShellReplacement
   /**
    * Read output produced since the previous read (consuming — consecutive
    * reads never re-deliver). Reads that lost data flag `lossy` and point at
@@ -236,11 +242,11 @@ interface ShellProcessRead {
 
 ## Shell program identity
 
-`ShellExecutor.program` describes the executable every command spawns and the calling-contract dialect the executor honors. Executors build argv from this value, and reporting consumers probe the same executable. An executor that cannot describe its program leaves it `undefined`.
+`ShellExecutor.program` describes the executable the next command spawns and the calling-contract dialect the executor honors. Executors build argv from this value, and reporting consumers probe the same executable. An executor that cannot describe its program leaves it `undefined`.
 
 ```ts type-equiv
 /** Calling-contract dialect an executor implements. */
-type ShellDialect = 'bash' | 'pwsh'
+type ShellDialect = 'bash' | 'pwsh' | 'cmd'
 ```
 
 ```ts type-equiv
@@ -250,6 +256,22 @@ interface ShellProgram {
   readonly dialect: ShellDialect
   /** Executable name or configured path every command spawns. */
   readonly executable: string
+}
+```
+
+An executor may replace a shell that does not work on the computer, as [dsh-pwsh-local](../../packages/shell/pwsh-local/README.md#a-powershell-that-does-not-work) does on Windows. The command whose failure revealed it reports the change as `replacement` on its process handle and result, and does not run again; `program` names the new shell from then on. A consumer that writes commands for a dialect reads `program` before each of them.
+
+```ts type-equiv
+/**
+ * A change of shell, reported by the command whose failure revealed it:
+ * {@link failed} did not pass a simple check that another shell passed under
+ * the same policy, so the command did not run, or only in part.
+ */
+interface ShellReplacement {
+  /** The shell that was given the command. */
+  readonly failed: ShellProgram
+  /** The shell that runs later commands; its dialect can differ. */
+  readonly active: ShellProgram
 }
 ```
 

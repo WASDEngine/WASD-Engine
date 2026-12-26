@@ -30,8 +30,11 @@
   en: e2ac7a741c287b92
   zh: a9e95c0a84671f45
 /deepseek-ai-dsh-tool-pwsh/use-this-package/windows-specific-sandbox-behavior:
-  en: 76f3f791f53d1005
-  zh: e5b262db24e6eb83
+  en: 8dadd2b574cf1038
+  zh: 4b80b60b53ec05b5
+/deepseek-ai-dsh-tool-pwsh/use-this-package/when-powershell-does-not-work:
+  en: 5bf229e5f6361017
+  zh: f29e766ec1add035
 /deepseek-ai-dsh-tool-pwsh/use-this-package/what-can-go-wrong:
   en: 4a1fae5d79a4d13d
   zh: 0b5206086a58ee9c
@@ -42,8 +45,8 @@
   en: 86a8ad5203f7e239
   zh: 056c0d6d6ca5f36a
 /deepseek-ai-dsh-tool-pwsh/understand-the-implementation/source-map:
-  en: aa2adb29a0f27fcd
-  zh: 612829167064acd1
+  en: c1c6bc2f3a6f381e
+  zh: 2c6b0125ce3386ee
 /deepseek-ai-dsh-tool-pwsh/understand-the-implementation/rendering-and-exit-markers:
   en: facd01af9a403fec
   zh: 7a943dac19a01c39
@@ -72,20 +75,20 @@
   en: 3039bc5e7a796b21
   zh: 6b7a9eaf69c9ea53
 /deepseek-ai-dsh-tool-pwsh/model-experience/tool-schemas/what-the-model-sees:
-  en: 319b3a4512305a26
-  zh: fed6a1c70bf79a0e
+  en: d5cb1471447c8887
+  zh: 9db7eff44d74a9b9
 /deepseek-ai-dsh-tool-pwsh/model-experience/tool-schemas/token-effect:
   en: 97cce067584eadff
   zh: 54b1f5cd5899e7f3
 /deepseek-ai-dsh-tool-pwsh/model-experience/tool-schemas/kv-cache-effect:
-  en: a6768b4fdc27de21
-  zh: 6d1d9b8357441af8
+  en: ad4097661d16e1ff
+  zh: 1a0a86e2cb2cbb42
 /deepseek-ai-dsh-tool-pwsh/model-experience/foreground-result:
   en: d83f1f25a3719c54
   zh: 445ca808e28dc936
 /deepseek-ai-dsh-tool-pwsh/model-experience/foreground-result/what-the-model-sees:
-  en: f3691c5a09006efe
-  zh: 4e9fb6880fb3b0df
+  en: 5ad2c89ca034ce24
+  zh: dacc844d75957c3f
 /deepseek-ai-dsh-tool-pwsh/model-experience/foreground-result/token-effect:
   en: b2018adbda15b8a7
   zh: efa06f083800a36b
@@ -96,8 +99,8 @@
   en: 3f23f9211197b0b9
   zh: 8cff3c78249b66ff
 /deepseek-ai-dsh-tool-pwsh/model-experience/background-result/what-the-model-sees:
-  en: a471e423bb4fd271
-  zh: 8949b37acf642e0c
+  en: 34bf4f7a16356ee0
+  zh: 621a2ac5df898607
 /deepseek-ai-dsh-tool-pwsh/model-experience/background-result/token-effect:
   en: 1480a7a9ec4e3a96
   zh: c7ec0cee960c8c99
@@ -108,8 +111,8 @@
   en: 2d4f2c8605eccab3
   zh: 67f1f0218f73c6bf
 /deepseek-ai-dsh-tool-pwsh/model-experience/tool-errors/what-the-model-sees:
-  en: 3a56d44d862927cf
-  zh: 16fb2eb8daaa7d0c
+  en: f109cda92d85e863
+  zh: 797ac0f878c133a8
 /deepseek-ai-dsh-tool-pwsh/model-experience/tool-errors/token-effect:
   en: 243bad012dd99c7f
   zh: 5ee74905020bd49a
@@ -117,8 +120,8 @@
   en: f5d5f97a153f7c70
   zh: 31911b4f3506d6c8
 /deepseek-ai-dsh-tool-pwsh/known-limitations-and-deferred-work:
-  en: 04c2102bcc5ebc6d
-  zh: d13640d3fddb8e9c
+  en: 18f8528b824de421
+  zh: 8a7490b3e3f5e77b
 /deepseek-ai-dsh-tool-pwsh/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: 3bb0c20c93f16f98

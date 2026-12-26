@@ -44,8 +44,8 @@ fork 的 patch 文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasde
 | `engineVersion` | `5.9` | 使用的 Unreal Engine 版本，形如 `主版本.次版本` |
 | `engineRoot` | 空 | 填入包含 `Engine` 的绝对路径时，只使用该引擎，也不向用户提供其他引擎。留空时，WASD Engine 的自有构建版本安装完成且用户接受其许可条款后使用它；在此之前，使用 Epic 启动器的安装记录或默认目录中的引擎。参见[运行哪个 Unreal Engine](#what-the-user-installs) |
 | `ownBuildVersion` | `5.9.0-wasd.2` | [WASD Engine 自己的构建版本](#own-build)的版本 |
-| `ownBuildManifestUrl` | [发布清单](https://github.com/WASDEngine/WASD-Engine/releases/download/unreal-5.9.0-wasd.2/manifest-0fedcf60765eab9e.json) | 该构建版本清单的 URL，[`BUILD.md`](../../../wasdengine/unreal/BUILD.md#manifest-and-archives) 介绍了它：`https` URL，或这台电脑的 `http` URL；为空时不下载新版本，但仍可使用已安装的版本 |
-| `ownBuildManifestSha256` | `3217dd5dd3eb70206f9f75fd33fd841d2a1dc11407b19af34968eccf35e4951b` | 该清单的 SHA-256，小写十六进制；为空时不检查清单 |
+| `ownBuildManifestUrl` | [发布清单](https://github.com/WASDEngine/WASD-Engine/releases/download/unreal-5.9.0-wasd.2-add-ons.1/manifest-0fedcf60765eab9e-3a5bfa2ce27fe2ba-077d4cc91edab863-2bbbf8e6f5f06f35.json) | 该构建版本清单的 URL，[`BUILD.md`](../../../wasdengine/unreal/BUILD.md#manifest-and-archives) 介绍了它：`https` URL，或这台电脑的 `http` URL；为空时不下载新版本，但仍可使用已安装的版本 |
+| `ownBuildManifestSha256` | `35a392d46922404a7a020c964365f381f43f83233bc0f2e22996a56c94ba0c36` | 该清单的 SHA-256，小写十六进制；为空时不检查清单 |
 | `engineArgs` | `[]` | 每个启动的游戏和编辑器附加的命令行选项。没有任何检查，因此不要写入会打开窗口的选项，即 [`unreal_run` 所拒绝的](#the-game)那些 |
 | `width`、`height` | `1280`、`720` | 启动时没有指定大小时，游戏画面的像素大小；启动时每边可指定 1 到 16384，总像素数最多为 7680x4320 的像素数 |
 | `maxFps` | `60` | 游戏每秒的最高帧数；项目自己更低的限制保持不变，游戏运行时才设置的限制也是如此 |
@@ -113,7 +113,7 @@ Windows 路径也要用单引号括起来，例如 `'C:\Program Files\Epic Games
 
 [自有构建版本](../../../wasdengine/unreal/BUILD.md)包含 Unreal Engine 5.9.0，制作蓝图游戏时无需 Epic Games Launcher、Xcode 或 Visual Studio。用户在引导或“设置 › 通用”中阅读 Epic 的许可条款并按下**接受并安装**。只有按下这个按钮才会授权本次运行的应用下载引擎。提示会说明导出的游戏含有 Unreal Engine 技术，须遵守 Epic 许可条款及其分成要求。按下按钮时会指明窗口所显示的许可条款版本和提示；只要其中之一不是当前的，例如来自 WASD Engine 更新期间一直打开的页面，插件就会拒绝。`<dataRoot>/agreement.json` 中的记录允许应用重启后复用已安装的构建版本，也允许单独更新插件。许可条款或导出提示更新、需要重新下载引擎或无法读取记录时，用户需要再次确认。
 
-配置发布版本后，同一后台安装任务将构建版本、已编译的插件、Creator Core Data 和清单列出的[附加组件](#exports)下载到 `<dataRoot>/engine/`。`ownBuildManifestUrl` 指定的清单提供下载和解压后的大小。插件无法读取清单时，卡片提供自有构建版本而不写明大小；清单中没有适用于这台电脑的构建版本时，卡片不再提供它。安装程序额外预留 2 GB，校验归档，并使用 `creatorDataSha256` 核对解压出的 Creator 文件，然后再将构建版本移到目标位置。仅更新插件时会复用现有引擎和 Core Data，包括其他 Host 同时安装的构建版本。从源码运行时，插件会先检查 Windows 上的 `runtime/win32-x64/` 或 Mac 上的 `runtime/darwin-arm64/`，再考虑下载。
+配置发布版本后，同一后台安装任务将构建版本、已编译的插件、Creator Core Data 和构建版本的[附加组件](#exports)下载到 `<dataRoot>/engine/`。`ownBuildManifestUrl` 指定的清单提供下载和解压后的大小。插件无法读取清单时，卡片提供自有构建版本而不写明大小；清单中没有适用于这台电脑的构建版本时，卡片不再提供它。安装程序额外预留 2 GB，校验归档，并使用 `creatorDataSha256` 核对解压出的 Creator 文件，然后再将构建版本移到目标位置。仅更新插件时会复用现有引擎和 Core Data，包括其他 Host 同时安装的构建版本。从源码运行时，插件会先检查 Windows 上的 `runtime/win32-x64/` 或 Mac 上的 `runtime/darwin-arm64/`，再考虑下载。
 
 下列状态是运行游戏的引擎的状态。来自 Epic Games 的引擎和编译器都已就绪时，以该引擎的状态为准，卡片在其下方显示自有构建版本是 `missing`、`installing` 还是 `failed`。Epic Games Launcher 正在安装或更新引擎、而自有构建版本为 `missing` 时也是如此。其他情况下以自有构建版本的状态为准；插件未能为来自 Epic Games 的引擎编译、而自有构建版本正在下载时也是如此。
 
@@ -197,14 +197,14 @@ Windows 会锁定正在运行的程序的库，因此构建项目的 C++ 代码�
 
 | 引擎 | 在 Mac 上 | 在 Windows 上 |
 |---|---|---|
-| WASD Engine 自己的构建版本 | macOS；Windows 与浏览器需要它的附加组件 | Windows；浏览器需要它的附加组件 |
+| WASD Engine 自己的构建版本 | macOS、Windows 与浏览器 | Windows 与浏览器 |
 | 来自 Epic Games 的 Unreal Engine | macOS；浏览器需要 Epic 的浏览器部分 | Windows；浏览器需要 Epic 的浏览器部分 |
 
-自有构建版本借助附加组件为其他系统导出，附加组件包含该系统的游戏程序、暂存其游戏的规则，以及编译其着色器的程序。构建版本的清单在 `targets` 下列出附加组件，插件把它们与构建版本一起安装。`ownBuildManifestUrl` 默认指向的清单没有列出附加组件，因此该构建版本只为自己的系统导出。如果已有的构建版本缺少清单列出的某个附加组件，插件会在 Host 的每次运行中为选择了 Unreal 的用户在后台尝试下载一次，其间构建版本仍可使用。导出会下载仍然缺少或来自另一个发布版本的附加组件，加入正在进行的下载，并说明出错的原因。[BUILD.md](../../../wasdengine/unreal/BUILD.md) 说明如何制作附加组件。这台电脑无法完成的导出在构建任何内容之前就失败，代码为 `GAME_EXPORT_UNAVAILABLE`，消息说明原因以及如何改变这种情况；发布会略过这样的平台。如果项目打开的某个插件只在附加组件的游戏程序中没有代码，也是如此。
+自有构建版本借助附加组件为其他系统导出，附加组件包含该系统的游戏程序、暂存其游戏的规则，以及编译其着色器的程序。构建版本的清单在 `targets` 下列出附加组件，插件把它们与构建版本一起安装。如果已有的构建版本缺少清单列出的某个附加组件，插件会在 Host 的每次运行中为选择了 Unreal 的用户在后台尝试下载一次，其间构建版本仍可使用。导出会下载仍然缺少或来自另一个发布版本的附加组件，加入正在进行的下载，并说明出错的原因。[BUILD.md](../../../wasdengine/unreal/BUILD.md) 说明如何制作附加组件。这台电脑无法完成的导出在构建任何内容之前就失败，代码为 `GAME_EXPORT_UNAVAILABLE`，消息说明原因以及如何改变这种情况；发布会略过这样的平台。如果项目打开的某个插件只在附加组件的游戏程序中没有代码，也是如此。
 
 来自 Epic Games 的引擎制作浏览器游戏需要两项下载。用户在 Epic Games Launcher 中添加 Epic 的浏览器部分：依次选择 **Develop**、**Tools**、**Launch** 旁边的“…”按钮、**Manage modules and plugins**、**Modules** 下的 `platform_Wasm`，再选择 **Modify**。用户还要按照 [Epic 的指南](https://dev.epicgames.com/documentation/unreal-engine/packaging-your-project-for-webassembly)安装 6.0.10 版的 Emscripten SDK，把环境变量 `WASM_EMSDK_ROOT` 设为它的文件夹（在 Mac 上写入 `~/.zprofile`），然后重新启动 WASD Engine。即使游戏没有需要编译的代码，Unreal 也会要求这个 SDK。自有构建版本的附加组件两者都不需要。
 
-在 Mac 上制作的 Windows 游戏需要支持 DirectX 12 与着色器模型 6.6 的显卡，因为 Mac 不编译 DirectX 11 的着色器。只有在 Windows 上，Unreal 才会把要启动的程序和图标写入顶层的启动程序；在其他系统上由本插件写入。浏览器游戏需要 WebGPU，以及用 Epic 指南所列标头隔离其页面的服务器（WASD Engine 的网站就是如此），并且没有 Nanite 几何体、虚拟阴影贴图或硬件光线追踪。
+在 Mac 上制作的 Windows 游戏需要支持 DirectX 12 与着色器模型 6.6 的显卡，因为 Mac 不编译 DirectX 11 的着色器。只有在 Windows 上，Unreal 才会把要启动的程序和图标写入顶层的启动程序；在其他系统上由本插件写入。浏览器游戏需要 WebGPU，以及用 Epic 指南所列标头隔离其页面的服务器（WASD Engine 的网站就是如此），并且没有 Nanite 几何体、虚拟阴影贴图或硬件光线追踪。它的页面把游戏保存在玩家的浏览器中，供下次访问使用，而 Safari 一次最多读取已保存文件的约 100 MB，小于游戏程序的大小。因此本插件会在页面的 `sw.js` 中加入几行代码，让 Safari 分段读取大文件。
 
 ### 连接的 agent
 
@@ -261,7 +261,7 @@ provider `unreal` 通过 [WASD Engine 的 MCP 服务器](../game-mcp/README.zh.m
 | [`src/launch.ts`](src/launch.ts) | 游戏与编辑器的命令行 |
 | [`src/project.ts`](src/project.ts)、[`src/project-release.ts`](src/project-release.ts)、[`src/templates.ts`](src/templates.ts) | 查找与读取项目、改变的文件、项目所属的 Unreal Engine 版本，以及用模板创建新项目 |
 | [`src/build.ts`](src/build.ts)、[`src/build-tools.ts`](src/build-tools.ts)、[`src/command.ts`](src/command.ts) | 编译项目的 C++ 代码、打包，以及运行 Unreal 的构建工具 |
-| [`src/export.ts`](src/export.ts)、[`src/targets.ts`](src/targets.ts)、[`src/launcher.ts`](src/launcher.ts)、[`src/page.ts`](src/page.ts) | 供玩家使用的导出、借助自有构建版本的附加组件可以打包的系统、由 Mac 打包的 Windows 游戏的启动程序，以及浏览器游戏从其附加组件得到的内容 |
+| [`src/export.ts`](src/export.ts)、[`src/targets.ts`](src/targets.ts)、[`src/launcher.ts`](src/launcher.ts)、[`src/page.ts`](src/page.ts) | 供玩家使用的导出、借助自有构建版本的附加组件可以打包的系统、由 Mac 打包的 Windows 游戏的启动程序，以及浏览器游戏的页面得到的内容 |
 | [`src/work-folders.ts`](src/work-folders.ts) | 组装游戏和新项目的隐藏文件夹，以及崩溃在其中留下的内容 |
 | [`src/editor.ts`](src/editor.ts)、[`src/connection.ts`](src/connection.ts)、[`src/toolsets.ts`](src/toolsets.ts) | 无窗口编辑器、它们的回环连接，以及对编辑器工具的搜索 |
 | [`src/game-tools.ts`](src/game-tools.ts)、[`src/play.ts`](src/play.ts)、[`src/input.ts`](src/input.ts)、[`src/game.ts`](src/game.ts) | 创建、运行和测试游戏的工具 |
@@ -364,7 +364,7 @@ To share the game, use wasd_release_game, which gives it a link, or wasd_export_
 - **一个版本**：本插件使用 Unreal Engine 5.9。其他版本需要 `engineVersion` 和能与之编译的 C++ 部分；toolset registry 和 `-AgentMode` 是 5.9 新增的。
 - **转换项目后不能还原**：`convert: true` 只更改项目文件中的版本。资产会在调用更改并保存它们时逐个跟进：Unreal Engine 5.9 仍按原样打开其余资产，而旧版本的引擎无法打开任何已保存的资产。只有转换之前的项目副本，或其历史记录中更早的版本，仍能在旧版本中使用。对于没有指明版本的项目，WASD Engine 无法得知调用是否会转换它的资产，因此不会询问。
 - **没有手机版本、扩展或多人游戏服务器**：Unreal 游戏不能导出为手机版本，不能使用 WASD Engine 的 Godot 扩展或多人游戏服务器，也不能用 `godot_record` 为开发日志录制。发布之前，没有任何程序在浏览器中观察它们的浏览器构建，而 WASD Engine 插件会这样检查 Godot 的构建。
-- **浏览器游戏只在 Mac 上的 Chrome 中运行过**：用模板 `third_person`、`first_person` 和 `vehicle` 创建的游戏在那里运行过，其中第一个还在另一个页面里运行过，使用过 Unreal 面向浏览器的两种渲染器，也运行过在 Windows 电脑上导出的版本。Edge、Safari、Firefox 和手机未经测试。Epic 称其在 Unreal Engine 5.9 中对浏览器的支持为预览版。
+- **浏览器游戏只在 Mac 上运行过，使用的是 Chrome 和 Safari 的引擎**：用模板 `third_person`、`first_person` 和 `vehicle` 创建的游戏在 Chrome 中运行过，其中第一个还在另一个页面里运行过，使用过 Unreal 面向浏览器的两种渲染器，也运行过在 Windows 电脑上导出的版本。第一个还在 Safari 27.3 的引擎中反复启动过。Edge、Firefox 和手机未经测试。Epic 称其在 Unreal Engine 5.9 中对浏览器的支持为预览版。
 - **来自 Epic Games 的引擎制作的浏览器游戏缺少声明**：Unreal 只加入其中一项。引擎中的 `Engine/Platforms/Wasm/Docs/THIRD-PARTY.md` 列出了游戏必须附带其声明的软件；用自有构建版本的附加组件制作的游戏附带全部声明。
 - **不能测量性能或声音**：`unreal_play` 可以运行 `stat` 控制台命令，但没有工具像 `godot_performance` 和 `godot_audio` 那样分析游戏或捕获它的声音。
 - **Mac 上的崩溃不指明项目的函数**：在崩溃的调用栈中，Mac 版 Unreal 为项目自身 C++ 代码的每个函数只打印一个空行，因此 agent 只能看到原因和引擎的函数。未通过的检查（`ensure`）的调用栈则两者都有。

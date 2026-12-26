@@ -1,11 +1,12 @@
 /**
  * The sound effects of `elevenlabs_sound_effect` before and after their requests: what one call asks for, checked
  * whole and with every file held before anything is paid, and how a sound that arrives is finished. A call names a
- * set, `items` with an optional `folder` and `style`, or one sound, `prompt` and `path`, and gives every sound its
- * length. Each .wav is cut to its sound unless it loops or the call passes `trim: false`, set to a loudness by gain
- * alone with its peaks kept at or under -1 dBFS, saved as 16-bit PCM at the take's rate and channels, a loop with a
- * sampler chunk that marks the whole sound as its loop, and measured for its hits and, when it loops, its seam; an .mp3
- * is saved as it came.
+ * set, `items` with an optional `folder` and `style`, or one sound, `prompt` and `path`. A length, loudness, or prompt
+ * influence outside its range uses the nearest value in it, so that one number does not refuse a whole set, and the
+ * WASD Engine API picks the length of a sound that comes without one. Each .wav is cut to its sound unless it loops or
+ * the call passes `trim: false`, set to a loudness by gain alone with its peaks kept at or under -1 dBFS, saved as
+ * 16-bit PCM at the take's rate and channels, a loop with a sampler chunk that marks the whole sound as its loop, and
+ * measured for its hits and, when it loops, its seam; an .mp3 is saved as it came.
  * @module @deepseek-ai/dsh-elevenlabs/src/sound-set
  */
 import { stat } from 'node:fs/promises'
@@ -27,8 +28,11 @@ export const PEAK_CEILING_DBFS = -1
 /** Loudness range, in LUFS, that a call and the plugin's configuration may ask for. */
 export const LOUDNESS_RANGE = [-40, -10] as const
 
-/** Shortest and longest sound the WASD Engine API makes, in seconds. */
-const DURATION_RANGE = [0.5, 30] as const
+/** The numeric settings of a sound, and the least and most that each may be: the WASD Engine API's own limits, but for the loudness. */
+export const SETTING_RANGES = { duration_seconds: [0.5, 30], loudness: LOUDNESS_RANGE, prompt_influence: [0, 1] } as const
+
+/** A numeric setting of a sound. */
+type SoundSetting = keyof typeof SETTING_RANGES
 
 const INTEGER = { type: 'integer', required: true } as const
 const NUMBER = { type: 'number', required: true } as const
@@ -94,6 +98,15 @@ export const SOUND_EFFECT_SCHEMA = {
         usageLimit: { type: 'string', description: 'What WASD Engine said when the usage limit stopped the set.' },
       },
     },
+    adjusted: {
+      type: 'array',
+      description: 'The settings that the call gave outside their range, each with the nearest value in it, which was used, and the number of its sounds.',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        properties: { setting: { type: 'string', enum: ['duration_seconds', 'loudness', 'prompt_influence'], required: true }, used: NUMBER, sounds: INTEGER },
+      },
+    },
     atOnce: { ...INTEGER, description: 'Sounds made at once.' },
     nudge: { type: 'boolean', description: 'A single sound that came within a minute of another.' },
     images: { type: 'array', required: true, items: ATTACHED_IMAGE_SCHEMA },
@@ -114,13 +127,14 @@ interface SoundSettings {
   readonly loop?: boolean | undefined
   readonly prompt_influence?: number | undefined
   readonly loudness?: number | undefined
+  readonly replace?: boolean | undefined
 }
 
 /** One item of a call's `items`, as the schema types it. */
 export interface SoundItemArgs extends SoundSettings {
   readonly path: string
   readonly prompt: string
-  readonly duration_seconds: number
+  readonly duration_seconds?: number | undefined
 }
 
 /** The arguments of `elevenlabs_sound_effect`, as the schema types them. */
@@ -133,7 +147,6 @@ export interface SoundEffectArgs extends SoundSettings {
   /** The length of a single sound; each item of a set has its own. */
   readonly duration_seconds?: number | undefined
   readonly trim?: boolean | undefined
-  readonly replace?: boolean | undefined
 }
 
 /** One sound of a call, checked, with its file resolved. */
@@ -148,10 +161,15 @@ export interface PlannedSound {
   /** The prompt sent: the call's style, then the sound's own words. */
   readonly prompt: string
   readonly loop: boolean
-  readonly durationSeconds: number
+  /** The length asked for; absent when the WASD Engine API picks one. */
+  readonly durationSeconds?: number | undefined
   readonly promptInfluence?: number | undefined
   /** Loudness in LUFS that a .wav is set to. */
   readonly loudness: number
+  /** Whether an existing file is overwritten. */
+  readonly replace: boolean
+  /** The settings above that the call gave outside their range, each with the value used instead. */
+  readonly adjusted: ReadonlyArray<{ readonly setting: SoundSetting; readonly used: number }>
 }
 
 /** What one call makes: a set of items, or a single sound. */
@@ -196,32 +214,6 @@ export class SoundRefusal extends ToolArgsError {
 }
 
 /**
- * Check an optional number from the call.
- * @param value - the number, or undefined.
- * @param name - its parameter, as the refusal names it.
- * @param range - the least and most it may be.
- * @returns what is wrong with it, or undefined.
- */
-function rangeProblem(value: number | undefined, name: string, range: readonly [number, number]): string | undefined {
-  if (value === undefined) return undefined
-  return Number.isFinite(value) && value >= range[0] && value <= range[1] ? undefined : `${name} must be from ${range[0]} to ${range[1]}.`
-}
-
-/**
- * The problems of a call's or an item's numeric settings.
- * @param about - how the refusal names the item, such as `items[3].`; empty for the call's own settings.
- * @param settings - the settings, and the length when it names one.
- * @returns the problems, each a sentence.
- */
-function settingProblems(about: string, settings: SoundSettings & { readonly duration_seconds?: number | undefined }): string[] {
-  return [
-    rangeProblem(settings.duration_seconds, `${about}duration_seconds`, DURATION_RANGE),
-    rangeProblem(settings.prompt_influence, `${about}prompt_influence`, [0, 1]),
-    rangeProblem(settings.loudness, `${about}loudness`, LOUDNESS_RANGE),
-  ].filter(problem => problem !== undefined)
-}
-
-/**
  * Put a call's style before a sound's own words.
  * @param style - the style, trimmed; empty for none.
  * @param words - the sound's words, trimmed.
@@ -243,9 +235,9 @@ function soundFormatOf(path: string): ElevenLabsAudioFormat | undefined {
 }
 
 /**
- * The problems of one sound's own words, file type, and settings.
+ * The problems of one sound's own words and file type.
  * @param about - how the refusal names the item, such as `items[3].`; empty for a single sound.
- * @param item - the sound's words and settings.
+ * @param item - the sound's words and path.
  * @param prompt - the prompt as it would be sent.
  * @param styled - whether a style comes before the words.
  * @returns the problems, each a sentence.
@@ -257,11 +249,11 @@ function soundProblems(about: string, item: SoundItemArgs, prompt: string, style
     problems.push(`${about}prompt must be at most ${MAX_SOUND_PROMPT_CHARACTERS} characters${styled ? ' with style' : ''}; it has ${prompt.length}.`)
   }
   if (soundFormatOf(item.path) === undefined) problems.push(`${about}path must end in .wav or .mp3; it names the file type.`)
-  return [...problems, ...settingProblems(about, item)]
+  return problems
 }
 
 /**
- * One sound as checked, with the call's settings as its defaults.
+ * One sound as checked, with the call's settings as its defaults and each number within its range.
  * @param item - the sound's own words and settings.
  * @param path - absolute path of the file.
  * @param prompt - the prompt as sent.
@@ -270,6 +262,14 @@ function soundProblems(about: string, item: SoundItemArgs, prompt: string, style
  * @returns the planned sound.
  */
 function plannedSound(item: SoundItemArgs, path: string, prompt: string, args: SoundEffectArgs, options: PlanOptions): PlannedSound {
+  const adjusted: Array<PlannedSound['adjusted'][number]> = []
+  const within = (setting: SoundSetting, value: number | undefined): number | undefined => {
+    if (value === undefined) return undefined
+    const [least, most] = SETTING_RANGES[setting]
+    const used = Math.min(Math.max(value, least), most)
+    if (used !== value) adjusted.push({ setting, used })
+    return used
+  }
   return {
     file: item.path,
     path,
@@ -278,15 +278,32 @@ function plannedSound(item: SoundItemArgs, path: string, prompt: string, args: S
     format: soundFormatOf(item.path) ?? 'wav',
     prompt,
     loop: item.loop ?? args.loop ?? false,
-    durationSeconds: item.duration_seconds,
-    promptInfluence: item.prompt_influence ?? args.prompt_influence,
-    loudness: item.loudness ?? args.loudness ?? options.defaultLoudness,
+    durationSeconds: within('duration_seconds', item.duration_seconds),
+    promptInfluence: within('prompt_influence', item.prompt_influence ?? args.prompt_influence),
+    loudness: within('loudness', item.loudness ?? args.loudness) ?? options.defaultLoudness,
+    replace: item.replace ?? args.replace ?? false,
+    adjusted,
   }
 }
 
 /**
- * Check what one call asks for before anything is paid: its form, every sound's prompt, file type, and settings, its
- * paths, and that no two items name one file. A single sound is refused at its first problem, as the other tools
+ * The settings that a call gave outside their range, for its result.
+ * @param sounds - the call's sounds.
+ * @returns each setting and value used instead, once, with the number of sounds that used it.
+ */
+export function adjustedSettings(sounds: readonly PlannedSound[]): NonNullable<SoundEffectValue['adjusted']> {
+  const found: Array<{ setting: SoundSetting; used: number; sounds: number }> = []
+  for (const { setting, used } of sounds.flatMap(sound => sound.adjusted)) {
+    const same = found.find(entry => entry.setting === setting && entry.used === used)
+    if (same === undefined) found.push({ setting, used, sounds: 1 })
+    else same.sounds += 1
+  }
+  return found
+}
+
+/**
+ * Check what one call asks for before anything is paid: its form, every sound's prompt and file type, its paths, and
+ * that no two items name one file. A single sound is refused at its first problem, as the other tools
  * refuse; a set is refused with every problem found.
  * @param args - the call's arguments.
  * @param options - the call's limits and path resolver.
@@ -301,10 +318,7 @@ export async function planSounds(args: SoundEffectArgs, options: PlanOptions): P
       throw new SoundRefusal(['Pass items for a set, or prompt, path, and duration_seconds for a single sound.'], false)
     }
     if (args.folder !== undefined) throw new SoundRefusal(['folder goes with items, not with prompt and path.'], false)
-    if (args.duration_seconds === undefined) {
-      throw new SoundRefusal([`Pass duration_seconds, about how long the sound lasts, from ${DURATION_RANGE[0]} to ${DURATION_RANGE[1]} seconds.`], false)
-    }
-    const item: SoundItemArgs = { ...args, path: args.path, prompt: args.prompt, duration_seconds: args.duration_seconds }
+    const item: SoundItemArgs = { ...args, path: args.path, prompt: args.prompt }
     const prompt = styledPrompt(style, item.prompt.trim())
     const [problem] = soundProblems('', item, prompt, style !== '')
     if (problem !== undefined) throw new SoundRefusal([problem], false)
@@ -313,7 +327,7 @@ export async function planSounds(args: SoundEffectArgs, options: PlanOptions): P
   if (items.length < 1 || items.length > options.maxItems) {
     throw new SoundRefusal([`items must hold 1 to ${options.maxItems} sounds; it holds ${items.length}.`], true)
   }
-  const problems = settingProblems('', args)
+  const problems: string[] = []
   let folder: string | undefined
   if (args.folder !== undefined) {
     try {
@@ -389,12 +403,11 @@ export interface HeldFiles {
  * that the call may write it: not a folder, not an existing file without `replace`, and not under a file.
  * @param plan - the call's sounds.
  * @param making - the files that calls are making now, by their keys; the call's keys join it until the release.
- * @param replace - whether existing files are overwritten.
  * @returns the held files.
  * @throws {SoundRefusal} naming every file the call may not write, with nothing held; a single sound's names the first,
  * worded as the other tools word it.
  */
-export async function holdFiles(plan: SoundPlan, making: Set<string>, replace: boolean): Promise<HeldFiles> {
+export async function holdFiles(plan: SoundPlan, making: Set<string>): Promise<HeldFiles> {
   const set = plan.form === 'set'
   const busy = plan.sounds.filter(sound => making.has(sound.key))
   if (busy.length > 0) throw new SoundRefusal(busy.map(sound => `Another call is making ${sound.file} now; wait for it, or choose another path.`), set)
@@ -415,12 +428,12 @@ export async function holdFiles(plan: SoundPlan, making: Set<string>, replace: b
       } else {
         try {
           // A set lists every existing file at once, so here it only asks whether the file exists.
-          exists = await replaceableFile(sound.path, sound.file, set || replace)
+          exists = await replaceableFile(sound.path, sound.file, set || sound.replace)
         } catch (error) {
           problems.add(error instanceof Error ? error.message : String(error))
         }
       }
-      if (exists && !replace) existing.push(sound.file)
+      if (exists && !sound.replace) existing.push(sound.file)
       replaced.push(exists)
     }
     if (existing.length > 0) {
@@ -444,7 +457,7 @@ export function soundBody(sound: PlannedSound): Readonly<Record<string, unknown>
   return {
     prompt: sound.prompt,
     loop: sound.loop,
-    duration_seconds: sound.durationSeconds,
+    ...sound.durationSeconds === undefined ? {} : { duration_seconds: sound.durationSeconds },
     ...sound.promptInfluence === undefined ? {} : { prompt_influence: sound.promptInfluence },
     format: sound.format,
   }

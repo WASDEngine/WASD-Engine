@@ -99,7 +99,7 @@ WASDEngine 覆盖层 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasden
 | `remove` | 从项目中移除 `id`，把它的文件夹保留在备份中，并列出仍在使用它的项目文件，以及保留了项目所设值的该扩展设置 |
 | `list` | 列出项目中的目录扩展，并为智能体可以使用的每个扩展注明显示其指南的调用，Godot 扩展还注明显示其声明的调用 |
 
-`project` 指定包含 `project.godot` 或一个 `.uproject` 文件的文件夹，相对于工作目录；省略时会像 Godot 工具那样使用最近的项目：同一层有多个项目时取名称排在最前的一个，Godot 项目优先于 Unreal 项目。自身包含两个项目文件的文件夹会被拒绝；`\\host\share` 这样的网络路径也会被拒绝，因为在 Windows 上打开它会登录到那台电脑。用户关闭的扩展不会出现在 `search` 中，其计数只包括智能体可以使用的扩展；`guide`、`api` 和 `install` 会拒绝它，消息会告诉智能体不用它完成工作，或请用户在“扩展”对话框中开启它；项目中有它时，`list` 仍会列出它并标明已关闭；`remove` 仍可将其移出。所有扩展都关闭时，`search` 会说明这一点。拒绝，以及本包能识别的失败（例如下载失败或压缩包与其固定值不符），会抛出 `GameAddonError`，或其针对目录、压缩包、路径和记录的子类，并带有 [`src/errors.ts`](src/errors.ts) 说明的代码，例如 `GAME_ADDON_CONFLICT`；缺少或不匹配的参数会抛出 `ToolArgsError`（`INVALID_ARGS`），同时给出 `id` 和 `ids`、超过 12 个 id，以及在 `search`、`remove` 或 `list` 中使用 `ids` 也是如此；带 `ids` 的调用中所有扩展都失败时，抛出 `GAME_ADDON_BATCH_FAILED`，其消息给出每个扩展的原因，只指定了一个扩展时则抛出该扩展自己的错误，而在安装任何扩展之前就用完时间的调用抛出 `GAME_ADDON_TIMED_OUT`；因此工具结果会记录各自的类和代码。计算机文件操作的失败（例如磁盘已满 `ENOSPC` 或文件夹没有权限 `EACCES`）则以 Node 自己的错误及其 `code` 抛出，工具结果只显示其消息，不带类和代码。一次 Godot 安装依次执行以下步骤：
+`project` 指定包含 `project.godot` 或一个 `.uproject` 文件的文件夹，相对于工作目录；省略时会像 Godot 工具那样使用最近的项目：同一层有多个项目时取名称排在最前的一个，Godot 项目优先于 Unreal 项目。自身包含两个项目文件的文件夹会被拒绝；`\\host\share` 这样的网络路径也会被拒绝，因为在 Windows 上打开它会登录到那台电脑。找不到项目的 `install` 会新建一个 Godot 游戏：它在 `project` 指定的文件夹或工作目录中写入以该文件夹命名、带有新游戏设置的 `project.godot`，并在结果中给出这些设置。只有智能体可以使用 Godot 工具时才会这样做；如果也可以使用 Unreal Engine 的工具，则其中还必须有一个扩展用于 Godot。磁盘根目录、主文件夹及包含它的文件夹、主文件夹中已有文件的文件夹（例如“文稿”），以及位于另一个游戏项目之内或之上的文件夹都会被拒绝，消息会说明应传入什么。如果这次调用没有安装任何扩展，且该文件此后没有被改动，它会被删除。用户关闭的扩展不会出现在 `search` 中，其计数只包括智能体可以使用的扩展；`guide`、`api` 和 `install` 会拒绝它，消息会告诉智能体不用它完成工作，或请用户在“扩展”对话框中开启它；项目中有它时，`list` 仍会列出它并标明已关闭；`remove` 仍可将其移出。所有扩展都关闭时，`search` 会说明这一点。拒绝，以及本包能识别的失败（例如下载失败或压缩包与其固定值不符），会抛出 `GameAddonError`，或其针对目录、压缩包、路径和记录的子类，并带有 [`src/errors.ts`](src/errors.ts) 说明的代码，例如 `GAME_ADDON_CONFLICT`；缺少或不匹配的参数会抛出 `ToolArgsError`（`INVALID_ARGS`），同时给出 `id` 和 `ids`、超过 12 个 id，以及在 `search`、`remove` 或 `list` 中使用 `ids` 也是如此；带 `ids` 的调用中所有扩展都失败时，抛出 `GAME_ADDON_BATCH_FAILED`，其消息给出每个扩展的原因，只指定了一个扩展时则抛出该扩展自己的错误，而在安装任何扩展之前就用完时间的调用抛出 `GAME_ADDON_TIMED_OUT`；因此工具结果会记录各自的类和代码。计算机文件操作的失败（例如磁盘已满 `ENOSPC` 或文件夹没有权限 `EACCES`）则以 Node 自己的错误及其 `code` 抛出，工具结果只显示其消息，不带类和代码。一次 Godot 安装依次执行以下步骤：
 
 1. 若缓存中没有固定的压缩包则下载，并检查其大小和 SHA-256。同时需要同一压缩包的安装共用一次下载，中断的下载会从已收到的字节继续。服务器上的文件不是固定的压缩包时（如果服务器声明了大小，在下载文件的任何内容之前就能得知），安装以 `GAME_ADDON_ARCHIVE_CORRUPT` 失败，并说明更新 WASD Engine 后即可获取正确的文件；此后对该压缩包的安装都会以同一原因失败，不再发出请求，直到下次启动；属于[安装流程](#the-set-up-of-the-apps-tools)的扩展则也可以由用户在其中点击**重试**。收到的是网页而不是压缩包（例如网络的登录页面）时，按失败的请求处理，已收到的字节会保留。没有压缩包的扩展不下载任何内容。
 2. 把扩展的文件夹解压到 `.wasdengine/` 下的暂存文件夹中，不含条目排除的路径；若许可证文件在压缩包中位于该文件夹之外，则一并加入，并加入条目叠加文件夹中的文件；项目压缩包还会去掉 `project.godot`、导入缓存和导出预设，并把 `res://` 路径改写到扩展的文件夹；没有压缩包的扩展只由其叠加文件组成。
@@ -171,6 +171,7 @@ WASDEngine 覆盖层 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasden
 | [`src/archive.ts`](src/archive.ts) | 压缩包缓存，其调用方共用同一压缩包的一次下载，以及用 yauzl 逐个文件解压压缩包中的一个文件夹，不含条目排除的路径 |
 | [`src/download.ts`](src/download.ts) | 固定压缩包的下载，从已收到的部分（包括已结束的进程留下的部分）继续 |
 | [`src/setup.ts`](src/setup.ts) | 由应用的工具安装流程安装的扩展：MakeHuman 与动画库 |
+| [`src/project.ts`](src/project.ts) | 一次调用所用的游戏项目，以及安装时可以在哪里新建项目 |
 | [`src/project-root.ts`](src/project-root.ts) | 安装时从不取自项目压缩包的内容，以及把其 `res://` 路径改写到扩展文件夹 |
 | [`src/project-file.ts`](src/project-file.ts) | 保持其他行不变的 `project.godot` 编辑，以及保留他人此后更改的撤销 |
 | [`src/record.ts`](src/record.ts) | `.wasdengine/addons.json` 及其文件锁（每次安装和移除在更改项目期间都持有该锁）、`.wasdengine/addon-settings.json`（安装写入的设置及项目自己的值），以及该文件未保存的、WASD Engine 0.2.4 及更早版本的安装所写入的设置 |
@@ -245,7 +246,7 @@ Game systems: AI, state, dialogue, inventories (gameplay)
 
 #### Token 影响
 
-该声明约为 3,400 个字符的 JSON，连接的智能体看到的约为 3,600 个字符，因为其 `project` 为绝对路径，描述末尾还有关于索引的那句话；其中约 500 个字符来自 `api` 和 `ids`。提供者的一行为 MCP 服务器的说明增加约 150 个字符，它的指南约 2,750 个字符（包括随附 `game-look` 与 `game-ui` 指南的两行），出现在 `plugin` 为 `game` 的 `search_game_tools` 结果中；指南不列出任何扩展，因为连接的智能体用 `action: search` 读索引，也不包含任何指南的正文，正文由 `action: guide` 返回。默认角色的调用只需名称。MetaHuman 的结果给出预设名称、角色路径和蓝图路径。MakeHuman 的结果列出路径、骨骼和面部控件数量、需要的署名、变更的扩展及导入说明，省去生成脚本和编辑器日志。
+该声明约为 3,600 个字符的 JSON，连接的智能体看到的约为 3,700 个字符，因为其 `project` 为绝对路径，描述末尾还有关于索引的那句话；其中约 500 个字符来自 `api` 和 `ids`。提供者的一行为 MCP 服务器的说明增加约 150 个字符，它的指南约 2,750 个字符（包括随附 `game-look` 与 `game-ui` 指南的两行），出现在 `plugin` 为 `game` 的 `search_game_tools` 结果中；指南不列出任何扩展，因为连接的智能体用 `action: search` 读索引，也不包含任何指南的正文，正文由 `action: guide` 返回。默认角色的调用只需名称。MetaHuman 的结果给出预设名称、角色路径和蓝图路径。MakeHuman 的结果列出路径、骨骼和面部控件数量、需要的署名、变更的扩展及导入说明，省去生成脚本和编辑器日志。
 
 #### KV Cache 影响
 

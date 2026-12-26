@@ -1613,6 +1613,12 @@ export interface Config {
    * Cookie pairs merge by name. Logout retains requestHeaders.
    */
   accountRequestHeaders?: Record<string, string>
+  /**
+   * WASD Engine: name this computer to the platform when a sign-in starts and ends and with each balance read, for a
+   * service that gives something once per computer (`wasdengine-computer.ts`). Off, only the end of a sign-in sends the
+   * installation's random id, as it always does.
+   */
+  reportComputer?: boolean
   /** Deadline for each platform HTTP request. */
   requestTimeoutMs?: number
   /** Deadline for recharge-wallet queries; timeout returns a failed balance outcome. */
@@ -1691,9 +1697,9 @@ export interface Config {
 ```ts config-catalog
 /** Configuration of the `devlog` row; every field has a default. */
 export interface Config {
-  /** Most videos and images one entry keeps. */
+  /** Most videos and images one entry keeps: the first that a call names. */
   maxMedia: number
-  /** Longest details text of one entry, in characters, which keeps entries short. */
+  /** Longest details of one entry, in characters, that do not make the tool's result ask for shorter ones next time. */
   maxDetailsChars: number
 }
 ```
@@ -6484,7 +6490,10 @@ export interface Config {
   cols: number
   /** Initial terminal height; an attached sidebar view resizes it to its panel. */
   rows: number
-  /** Executable names tried among the discovered shells before the execution environment's default shell. */
+  /**
+   * Executable names tried among the discovered shells before the execution environment's default shell. When one exits
+   * during startup, the next one is tried.
+   */
   preferredShells: string[]
   /** Variables added to Agent terminal environments, such as pagers that would otherwise wait for input. */
   environment: Record<string, string>

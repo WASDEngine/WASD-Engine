@@ -86,7 +86,7 @@ function parameterSchema(texts: ParameterTexts, limits: ParameterLimits) {
       type: 'array',
       description: `The images of a set, at most ${String(limits.maxItems)}, made in about ${String(limits.secondsPerImage)} seconds an image: `
         + 'each with path and prompt, what this one image shows. An item may also set images, aspect_ratio, size, transparent, '
-        + 'width, height, and margin for itself.',
+        + 'width, height, margin, and replace for itself.',
       items: {
         type: 'object',
         additionalProperties: false,
@@ -100,6 +100,7 @@ function parameterSchema(texts: ParameterTexts, limits: ParameterLimits) {
           width: { type: 'integer' },
           height: { type: 'integer' },
           margin: { type: 'integer' },
+          replace: { type: 'boolean' },
         },
       },
     },
@@ -129,7 +130,11 @@ function parameterSchema(texts: ParameterTexts, limits: ParameterLimits) {
       description: 'Shape, width to height. Default: the shape closest to width and height when you pass them, else the shape of the first '
         + 'image, or 1:1 without images.',
     },
-    size: { type: 'string', enum: IMAGE_SIZES, description: '1K (about 1 megapixel), 2K (about 4), or 4K (about 16). Default: 1K.' },
+    size: {
+      type: 'string',
+      enum: IMAGE_SIZES,
+      description: '1K (about 1 megapixel), 2K (about 4), or 4K (about 16). Default: 1K. An image whose width and height need more is made at the size they need.',
+    },
     transparent: {
       type: 'boolean',
       description: 'Make the image with a transparent background, saved as .png or .webp; with width and height, the tool trims it to the '
@@ -207,6 +212,8 @@ export interface ItemSpec {
   readonly size: ImageSize
   /** Whether the image is made on a transparent background. */
   readonly transparent: boolean
+  /** Whether an existing file is overwritten. */
+  readonly replace: boolean
   /** The exact size of the saved file, when the call set one. */
   readonly frame: ItemFrame | undefined
 }
@@ -215,7 +222,7 @@ export interface ItemSpec {
 export interface SheetSpec {
   /** Absolute path the call named, or undefined for a new numbered file in `folder`. */
   readonly path: string | undefined
-  /** As the call named `path`, for the result. */
+  /** `path` as the call named it, ending in .jpg or .jpeg, for a refusal. */
   readonly named: string | undefined
   /** The folder of a new numbered file. */
   readonly folder: string
@@ -239,7 +246,6 @@ export interface CallSpec {
   readonly items: readonly ItemSpec[]
   /** Whether the first item is made alone and sent with the others as the style to match. */
   readonly matchFirst: boolean
-  readonly replace: boolean
   /** Every image file the call sends, fitted to what the API takes, by absolute path. */
   readonly sent: ReadonlyMap<string, SentImage>
   /** The images a single image is made from, as the call named them, a folder's files each by its own path. */
@@ -327,6 +333,7 @@ interface ItemSettings {
   readonly width?: number | undefined
   readonly height?: number | undefined
   readonly margin?: number | undefined
+  readonly replace?: boolean | undefined
 }
 
 /** One requested image before its defaults: a set's item, or a single image's prompt and path. */
@@ -403,6 +410,18 @@ async function gameProject(folder: string): Promise<string | undefined> {
   }
 }
 
+/**
+ * The path of a set's picture, which is a JPEG file.
+ * @param named - the path as the call named it.
+ * @returns the path, its other image extension made .jpg, or .jpg added when it ends in none.
+ */
+function sheetFile(named: string): string {
+  const extension = extname(named)
+  if (['.jpg', '.jpeg'].includes(extension.toLowerCase())) return named
+  const other = FORMATS[extension.toLowerCase()] !== undefined
+  return `${other ? named.slice(0, -extension.length) : named}.jpg`
+}
+
 /** The name of a set's picture: the folder's name with only letters, digits, `.`, `_`, and `-`. */
 function sheetName(folder: string): string {
   const name = basename(folder).replace(/[^\w.-]+/gu, '-').replace(/^[.-]+/u, '').slice(0, 40)
@@ -451,7 +470,7 @@ function itemSettings(args: ImageArgs, requested: RequestedItem, index: number, 
       + `tool's own sentences; it has ${String(characters)}.`)
   }
   const frame = width === undefined || height === undefined ? undefined : { width, height, margin }
-  return { format, prompt: sent, transparent, frame, about, named }
+  return { format, prompt: sent, transparent, frame, about, named, replace: own.replace ?? args.replace ?? false }
 }
 
 /** An image or folder a call names among its images, expanded to the files it stands for. */
@@ -577,7 +596,7 @@ export async function resolveCall(args: ImageArgs, host: ResolveHost, exec: Tool
   }
   const color = args.sheet_color === undefined ? undefined : parseColor(args.sheet_color)
   if (args.sheet_color !== undefined && color === undefined) refuse('sheet_color must be a color as #rrggbb, such as #20242c.')
-  if (args.sheet !== undefined && !['.jpg', '.jpeg'].includes(extname(args.sheet).toLowerCase())) refuse('sheet must end in .jpg or .jpeg.')
+  const sheetNamed = args.sheet === undefined ? undefined : sheetFile(args.sheet)
 
   // Paths: the folder, then each item's file, absolute.
   const folder = args.folder === undefined ? undefined : await host.file(args.folder, exec)
@@ -592,25 +611,25 @@ export async function resolveCall(args: ImageArgs, host: ResolveHost, exec: Tool
     if (earlier !== undefined) refuse(`items[${String(earlier)}] and items[${String(index)}] name the same file.`)
     seen.set(key, index)
   }
-  const sheetPath = form === 'set' && args.sheet !== undefined ? await host.file(args.sheet, exec) : undefined
+  const sheetPath = form === 'set' && sheetNamed !== undefined ? await host.file(sheetNamed, exec) : undefined
   if (sheetPath !== undefined) {
     const same = seen.get(fileKey(sheetPath))
     if (same !== undefined) refuse(`sheet names the same file as items[${String(same)}].`)
-    if (await statOf(sheetPath) !== undefined) refuse(`sheet exists: ${args.sheet ?? sheetPath}. Pass another name.`)
+    if (await statOf(sheetPath) !== undefined) refuse(`sheet exists: ${sheetNamed ?? sheetPath}. Pass another name.`)
   }
 
   // Files that the call may not replace.
-  const replace = args.replace ?? false
   const existing: string[] = []
   for (const [index, path] of paths.entries()) {
     const name = requested[index]?.path ?? path
+    const replace = settings[index]?.replace ?? false
     if (form === 'single') {
       await replaceableFile(path, name, replace, 'image_generate')
       continue
     }
-    if (await replaceableFile(path, name, true)) existing.push(name)
+    if (await replaceableFile(path, name, true) && !replace) existing.push(name)
   }
-  if (!replace && existing.length > 0) {
+  if (existing.length > 0) {
     refuse(`${String(existing.length)} ${existing.length === 1 ? 'file exists' : 'files exist'}: ${existing.join(', ')}. `
       + `Pass replace: true or ${existing.length === 1 ? 'another path' : 'other paths'}.`)
   }
@@ -659,12 +678,14 @@ export async function resolveCall(args: ImageArgs, host: ResolveHost, exec: Tool
       ?? (setting.frame !== undefined ? closestAspectRatio(setting.frame.width, setting.frame.height) : undefined)
       ?? (matchFirst && index > 0 ? items[0]?.aspectRatio : undefined)
       ?? (first === undefined ? '1:1' : closestAspectRatio(first.width, first.height))
-    const size = itemOwn.size ?? args.size ?? '1K'
+    let size = itemOwn.size ?? args.size ?? '1K'
     if (setting.frame !== undefined) {
       const fits = sizeFor(setting.frame.width, setting.frame.height, aspectRatio)
-      const area = `width ${String(setting.frame.width)} × height ${String(setting.frame.height)}`
-      if (fits === undefined) refuse(`${setting.about}${area} is larger than a ${aspectRatio} image is made even at 4K.`)
-      if (IMAGE_SIZES.indexOf(fits) > IMAGE_SIZES.indexOf(size)) refuse(`${setting.about}${area} needs size ${fits}.`)
+      if (fits === undefined) {
+        const area = `width ${String(setting.frame.width)} × height ${String(setting.frame.height)}`
+        refuse(`${setting.about}${area} is larger than a ${aspectRatio} image is made even at 4K.`)
+      }
+      if (IMAGE_SIZES.indexOf(fits) > IMAGE_SIZES.indexOf(size)) size = fits
     }
     const listed = form === 'single'
       ? item.path
@@ -673,7 +694,7 @@ export async function resolveCall(args: ImageArgs, host: ResolveHost, exec: Tool
         ?? path
     items.push({
       index, number: index + 1, listed, path, format: setting.format, prompt: setting.prompt, images, aspectRatio, size,
-      transparent: setting.transparent, frame: setting.frame,
+      transparent: setting.transparent, replace: setting.replace, frame: setting.frame,
     })
   }
 
@@ -683,7 +704,7 @@ export async function resolveCall(args: ImageArgs, host: ResolveHost, exec: Tool
     const project = await gameProject(anchor)
     sheet = {
       path: sheetPath,
-      named: args.sheet,
+      named: sheetNamed,
       folder: project === undefined ? host.sheets : join(project, '.wasdengine', 'sheets'),
       inProject: project !== undefined && sheetPath === undefined,
       name: sheetName(anchor),
@@ -692,7 +713,7 @@ export async function resolveCall(args: ImageArgs, host: ResolveHost, exec: Tool
     }
   }
   return {
-    form, items, matchFirst, replace, sent,
+    form, items, matchFirst, sent,
     sentNames: form === 'single' ? shared.names : [],
     folder: form === 'single' ? undefined : args.folder ?? listFolder,
     sheet,

@@ -60,9 +60,11 @@ describe('mapKey and checkMaps', () => {
       .toEqual(['normaldx', 'ambientocclusion', 'ambientocclusion', 'color', 'metalness', 'displacement', 'opacity'])
   })
 
-  it('refuses a map the asset does not list before anything is downloaded', () => {
+  it('refuses maps the asset all lacks before anything is downloaded', () => {
     expect(() => { checkMaps(BRICKS, ['color', 'normal', 'NormalDX', 'AO']) }).not.toThrow()
-    expect(() => { checkMaps(BRICKS, ['color', 'opacity']) }).toThrow('Bricks 097 has no "opacity" map; its maps are: color, displacement, normal, roughness, ambient-occlusion.')
+    expect(() => { checkMaps(BRICKS, ['color', 'opacity']) }).not.toThrow()
+    expect(() => { checkMaps(BRICKS, ['metalness', 'opacity']) })
+      .toThrow('Bricks 097 has no "metalness" or "opacity" map; its maps are: color, displacement, normal, roughness, ambient-occlusion.')
     expect(() => { checkMaps(BRICKS, []) }).toThrow(expect.objectContaining({ name: 'ToolArgsError', code: 'INVALID_ARGS', message: 'invalid arguments: maps names no map; leave it out for every map.' }))
     expect(() => { checkMaps(BRICKS, ['opacity']) }).toThrow(expect.objectContaining({ name: 'AmbientCgError', code: 'AMBIENTCG_FILES_NOT_FOUND' }))
     expect(() => { checkMaps(SKY, ['hdr', 'tonemapped']) }).not.toThrow()
@@ -86,18 +88,23 @@ describe('archivePictures and selectPictures', () => {
 
   it('takes every map but the DirectX normal map by default, an HDRI\'s panorama, and the maps a call names', () => {
     const pictures = archivePictures(BRICKS, BRICK_FILES)
-    expect(selectPictures(BRICKS, pictures, undefined).map(picture => picture.map)).toEqual(['AmbientOcclusion', 'Color', 'Displacement', 'NormalGL', 'Roughness'])
-    expect(selectPictures(BRICKS, pictures, ['color', 'normal', 'AO']).map(picture => picture.map)).toEqual(['AmbientOcclusion', 'Color', 'NormalGL'])
-    expect(selectPictures(BRICKS, pictures, ['NormalDX']).map(picture => picture.name)).toEqual(['Bricks097_1K-JPG_NormalDX.jpg'])
+    const chosen = (maps?: readonly string[]): string[] => selectPictures(BRICKS, pictures, maps).pictures.map(picture => picture.map)
+    expect(chosen()).toEqual(['AmbientOcclusion', 'Color', 'Displacement', 'NormalGL', 'Roughness'])
+    expect(chosen(['color', 'normal', 'AO'])).toEqual(['AmbientOcclusion', 'Color', 'NormalGL'])
+    expect(chosen(['NormalDX'])).toEqual(['NormalDX'])
     const sky = archivePictures(SKY, [file('EveningSkyHDRI049B_2K.usdc'), file('EveningSkyHDRI049B_2K_HDR.exr'), file('EveningSkyHDRI049B_2K_TONEMAPPED.jpg'), file('EveningSkyHDRI049B.png')])
-    expect(selectPictures(SKY, sky, undefined).map(picture => picture.name)).toEqual(['EveningSkyHDRI049B_2K_HDR.exr'])
-    expect(selectPictures(SKY, sky, ['tonemapped']).map(picture => picture.name)).toEqual(['EveningSkyHDRI049B_2K_TONEMAPPED.jpg'])
+    expect(selectPictures(SKY, sky, undefined).pictures.map(picture => picture.name)).toEqual(['EveningSkyHDRI049B_2K_HDR.exr'])
+    expect(selectPictures(SKY, sky, ['tonemapped']).pictures.map(picture => picture.name)).toEqual(['EveningSkyHDRI049B_2K_TONEMAPPED.jpg'])
   })
 
-  it('names the archive\'s maps when it lacks one the call names, and an archive without maps', () => {
+  it('leaves out the named maps the archive lacks and says why, and refuses when it lacks them all or holds no map', () => {
     const pictures = archivePictures(BRICKS, BRICK_FILES)
-    expect(() => selectPictures(BRICKS, pictures, ['color', 'metalness'])).toThrow(
-      'The archive of Bricks 097 has no "metalness" map; it holds: AmbientOcclusion, Color, Displacement, NormalDX, NormalGL, Roughness.')
+    const holds = 'it holds: AmbientOcclusion, Color, Displacement, NormalDX, NormalGL, Roughness.'
+    const some = selectPictures(BRICKS, pictures, ['color', 'metalness', 'opacity'])
+    expect(some.pictures.map(picture => picture.map)).toEqual(['Color'])
+    expect(some.notSaved).toBe(`The archive of Bricks 097 has no "metalness" or "opacity" map; ${holds}`)
+    expect(selectPictures(BRICKS, pictures, ['color']).notSaved).toBeUndefined()
+    expect(() => selectPictures(BRICKS, pictures, ['metalness'])).toThrow(`The archive of Bricks 097 has no "metalness" map; ${holds}`)
     expect(() => selectPictures(BRICKS, [], undefined)).toThrow('The archive of Bricks 097 holds no map pictures; nothing was saved.')
     for (const failing of [() => selectPictures(BRICKS, pictures, ['metalness']), () => selectPictures(BRICKS, [], undefined)]) {
       expect(failing).toThrow(expect.objectContaining({ name: 'AmbientCgError', code: 'AMBIENTCG_FILES_NOT_FOUND' }))

@@ -56,6 +56,15 @@ function candidateExists(candidate: string): boolean {
 }
 
 /**
+ * List every installed PowerShell, for an executor that has to do without the first one.
+ * @param env - the environment to probe; defaults to the process environment.
+ * @returns the candidates that exist, in resolution order and each once.
+ */
+export function installedPwshPaths(env: NodeJS.ProcessEnv = process.env): string[] {
+  return [...new Set(candidatePwshPaths(env))].filter(candidateExists)
+}
+
+/**
  * Resolve the pwsh executable this executor spawns.
  * @param configured - an explicit `pwshPath` config value, trusted as-is.
  * @param env - the environment to probe on Windows; defaults to the process environment.

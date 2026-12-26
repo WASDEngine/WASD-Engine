@@ -21,6 +21,7 @@ import { revokeAccount, type LogoutRetryPolicy } from './logout.ts'
 import { ACCOUNT_TOKEN_HEADER, AccountUnauthorizedError, PlatformAuthError, platformHeaders, platformOrigin, browserUrl, requestPlatform, initialization, exchange, loginOrigin, requestAutoRecharge, requestUsageReset } from './protocol.ts'
 import { carriesForeignGrantToDeepSeek, harnessOriginFor, inferenceOriginFor } from './wasdengine-harness-origin.ts'
 import { autoRechargeChange, usageResetOutcome } from './wasdengine-allowance.ts'
+import { ReportedComputer, systemSources } from './wasdengine-computer.ts'
 
 export type * from './types.ts'
 
@@ -69,6 +70,12 @@ export interface Config {
    * Cookie pairs merge by name. Logout retains requestHeaders.
    */
   accountRequestHeaders?: Record<string, string>
+  /**
+   * WASD Engine: name this computer to the platform when a sign-in starts and ends and with each balance read, for a
+   * service that gives something once per computer (`wasdengine-computer.ts`). Off, only the end of a sign-in sends the
+   * installation's random id, as it always does.
+   */
+  reportComputer?: boolean
   /** Deadline for each platform HTTP request. */
   requestTimeoutMs?: number
   /** Deadline for recharge-wallet queries; timeout returns a failed balance outcome. */
@@ -91,6 +98,7 @@ const Config = Schema.object({
   rewriteBrowserOrigin: Schema.boolean().default(false),
   requestHeaders: Schema.dict(Schema.string().role('secret')).default({}),
   accountRequestHeaders: Schema.dict(Schema.string().role('secret')).default({}),
+  reportComputer: Schema.boolean().default(false),
   requestTimeoutMs: Schema.number().min(1).max(120_000).default(30_000),
   balanceTimeoutMs: Schema.number().min(1).max(120_000).default(30_000),
   logoutMaxRetries: Schema.number().min(0).max(5).step(1).default(5),
@@ -126,6 +134,8 @@ export class DeepSeekAccount extends TypertRemoteService {
   private readonly platform: 'darwin' | 'win32' | 'linux' | null
   private readonly requestHeaders: Record<string, string>
   private readonly accountRequestHeaders: Record<string, string>
+  /** WASD Engine: names this computer to the platform; undefined while `reportComputer` is off. */
+  private readonly computer: ReportedComputer | undefined
   private readonly requestTimeout: number
   private readonly balanceTimeout: number
   private readonly attemptTimeout: number
@@ -169,6 +179,8 @@ export class DeepSeekAccount extends TypertRemoteService {
     if (accountHeaders.cookie !== undefined) {
       this.accountRequestHeaders.cookie = mergePlatformCookies(this.requestHeaders.cookie ?? '', accountHeaders.cookie)
     }
+    this.computer = resolved.reportComputer
+      ? new ReportedComputer(ctx.credentials, DEVICE, systemSources(this.logoutLifetime.signal)) : undefined
     this.requestTimeout = resolved.requestTimeoutMs
     this.balanceTimeout = resolved.balanceTimeoutMs
     this.attemptTimeout = resolved.attemptTimeoutMs
@@ -261,7 +273,9 @@ export class DeepSeekAccount extends TypertRemoteService {
    */
   @Remote
   getBalance(client: AccountClientMetadata): Promise<AccountDetails['balance'] | null> {
-    return this.getDetail('balance', this.detailHeaders(client))
+    const headers = this.detailHeaders(client)
+    return this.computer === undefined ? this.getDetail('balance', headers)
+      : this.computer.headers().then(named => this.getDetail('balance', { ...headers, ...named }))
   }
 
   /**
@@ -879,7 +893,7 @@ export class DeepSeekAccount extends TypertRemoteService {
       const redirectUri = `${attempt.origin}/oauth/callback`
       const init = initialization.safeParse(await this.request('auth_init', {
         code_challenge: challenge, code_challenge_method: 'S256', state, redirect_uri: redirectUri, locale: attempt.locale,
-        login_source: attempt.loginSource,
+        login_source: attempt.loginSource, ...await this.computer?.ids(),
       }, signal, attempt.clientHeaders), { reportInput: true })
       if (!init.success) this.rejectPayload('auth_init', init.error)
       const authorizeUrl = browserUrl(init.data.authorize_url, this.origin, '/dsh/authorize', this.rewriteBrowserOrigin)
@@ -900,6 +914,7 @@ export class DeepSeekAccount extends TypertRemoteService {
       if (deviceRecord?.kind !== 'grant') throw new PlatformAuthError('storage')
       const identity = device.parse(deviceRecord.payload)
       const result = exchange.safeParse(await this.request('auth_exchange', {
+        ...await this.computer?.ids(),
         code: receivedCode, code_verifier: verifier, redirect_uri: redirectUri,
         device_id: identity.id, device_model: `${platform()}-${arch()}`, os_version: deviceOsVersion(),
       }, signal, attempt.clientHeaders), { reportInput: true })

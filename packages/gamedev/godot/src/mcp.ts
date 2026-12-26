@@ -265,8 +265,8 @@ const MODEL_HINT = 'The game\'s page credits the AI model that makes the game: p
   + 'such as Claude Opus 5.5, to godot_run or godot_play when you first run the game.'
 
 /**
- * How an agent starts a Godot game in the folder of a new project: with a `project.godot`, without which no add-on
- * installs into the folder.
+ * How an agent starts a Godot game in the folder of a new project: with a `project.godot`. An add-on installed before
+ * writes one with these settings and the 3D renderer (`new-project.ts`), which the agent then has to edit.
  * @param release - the Godot release that the tools run; undefined leaves out the setting that names it.
  * @returns the instruction, which continues a sentence.
  */
@@ -313,7 +313,7 @@ export function godotMcpProvider(
     },
     instructions: release === undefined
       ? MCP_INSTRUCTIONS
-      : `${MCP_INSTRUCTIONS}\nThe godot_* tools run Godot ${release}: write code for it, and in a new project.godot, start config/features `
+      : `${MCP_INSTRUCTIONS}\nThe godot_* tools run Godot ${release} without .NET, so GDScript but no C#: write code for it, and in a new project.godot, start config/features `
         + `with "${release}" and set 3d/physics_engine="Jolt Physics" under [physics].`,
     tools: () => tools,
     status: async signal => statusOf(await runtime(signal)),

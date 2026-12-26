@@ -29,6 +29,7 @@ import { BLENDER_GAME_MCP_DESCRIPTION, BLENDER_INSTRUCTIONS, BLENDER_SERVER_NAME
 import { provideMakeHuman } from './make-human.ts'
 import { WASD_MODEL_REFERENCE } from './model-reference.ts'
 import { MODEL_UPLOADS_FOLDER, ModelMakers, ModelUploader, signInAccess } from './model-uploads.ts'
+import { PATH_ARGUMENTS } from './paths.ts'
 import { bpyRuntime, keepRuntimeUsed, waitForBlender } from './runtime.ts'
 import type { BlenderBackend } from './types.ts'
 
@@ -312,6 +313,7 @@ export function apply(ctx: Context, config: Config): void {
       instructions: `${BLENDER_INSTRUCTIONS}\n\n${WASD_MODEL_REFERENCE}`,
     },
     ready,
+    pathArguments: PATH_ARGUMENTS,
     ...config.modelUploads ? { makers: { tools: ['build_models'], called: (call) => { makers.called(call) } } } : {},
   })
   setUpRuntime(ctx, config, runtime)

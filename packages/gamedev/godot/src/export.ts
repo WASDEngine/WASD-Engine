@@ -75,7 +75,7 @@ import { iosBinaryName, removeTeam, UNSET_TEAM_ID } from './ios.ts'
 import { parseProjectWindow } from './launch.ts'
 import { consoleLines, describeEditorStall, describeExit, formatSeconds, lastLines } from './output.ts'
 import { FAILURE_OUTPUT_LINES } from './run.ts'
-import { parseProjectSettings } from './project.ts'
+import { godotString, parseProjectSettings } from './project.ts'
 import { launcherArgv, type ResolvedGodotRuntime } from './runtime.ts'
 import { WEB_CLIPBOARD_HEAD_INCLUDE } from './web-clipboard.ts'
 import type {
@@ -241,6 +241,8 @@ export interface ExportOptions {
   readonly projectDir: string
   /** Absolute folder the export empties and fills. */
   readonly outputDir: string
+  /** What the build lacks of the project (`refuseCSharp`): the first warning of the export's result. */
+  readonly note?: string | undefined
   /**
    * Absolute path of the export template: the single-threaded Web release template ZIP, the desktop one, or the Linux
    * x86_64 release executable of a dedicated server export.
@@ -304,15 +306,6 @@ export class GodotExportError extends HarnessError {
   constructor(message: string, options?: ErrorOptions) {
     super(message, GODOT_ERROR.exportFailed, options)
   }
-}
-
-/**
- * Quote a string as a Godot `ConfigFile` value.
- * @param value - raw string.
- * @returns the quoted value.
- */
-function quote(value: string): string {
-  return `"${value.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`
 }
 
 /** The two sections of one preset: `[preset.N]` and its `[preset.N.options]` lines, without their headers. */
@@ -491,8 +484,8 @@ function withPreset(
   blocks.push([
     `[preset.${index}]`,
     '',
-    `name=${quote(name)}`,
-    `platform=${quote(platform)}`,
+    `name=${godotString(name)}`,
+    `platform=${godotString(platform)}`,
     ...fields,
     '',
     `[preset.${index}.options]`,
@@ -529,7 +522,7 @@ function presetBlocks(original: string | undefined, name: string): { prefix: str
     }
   }
   const all = [...presets.entries()].sort(([left], [right]) => left - right).map(([, sections]) => sections)
-  const kept = all.filter(sections => !sections.preset.some(line => line.trim() === `name=${quote(name)}`))
+  const kept = all.filter(sections => !sections.preset.some(line => line.trim() === `name=${godotString(name)}`))
   const blocks = kept.map((sections, index) => [
     `[preset.${index}]`,
     ...sections.preset,
@@ -561,14 +554,14 @@ export function withoutPreset(text: string, name: string): string {
 export function withWebPreset(original: string | undefined, template: string): string {
   return withPreset(original, WEB_EXPORT_PRESET, 'Web', PRESET_FIELDS, [
     'custom_template/debug=""',
-    `custom_template/release=${quote(template)}`,
+    `custom_template/release=${godotString(template)}`,
     'variant/extensions_support=false',
     'variant/thread_support=false',
     'vram_texture_compression/for_desktop=true',
     'vram_texture_compression/for_mobile=false',
     'html/export_icon=true',
     'html/custom_html_shell=""',
-    `html/head_include=${quote(WEB_CLIPBOARD_HEAD_INCLUDE)}`,
+    `html/head_include=${godotString(WEB_CLIPBOARD_HEAD_INCLUDE)}`,
     'html/canvas_resize_policy=2',
     'html/focus_canvas_on_start=true',
     'html/experimental_virtual_keyboard=false',
@@ -618,7 +611,7 @@ export function withDesktopPreset(
   microphone = false,
 ): string {
   // The debug template is the release one too: Godot reports a missing debug template while it checks a preset.
-  const templates = [`custom_template/debug=${quote(template)}`, `custom_template/release=${quote(template)}`]
+  const templates = [`custom_template/debug=${godotString(template)}`, `custom_template/release=${godotString(template)}`]
   switch (platform) {
     case 'windows':
       return withPreset(original, DESKTOP_EXPORT_PRESETS.windows, 'Windows Desktop', DESKTOP_PRESET_FIELDS, [
@@ -637,11 +630,11 @@ export function withDesktopPreset(
         'binary_format/architecture="universal"',
         ...templates,
         'debug/export_console_wrapper=0',
-        `application/bundle_identifier=${quote(identifier ?? nameIdentifier('macos', name))}`,
+        `application/bundle_identifier=${godotString(identifier ?? nameIdentifier('macos', name))}`,
         'application/app_category="Games"',
         'codesign/codesign=1',
         'notarization/notarization=0',
-        ...microphone ? [`privacy/microphone_usage_description=${quote(MICROPHONE_USAGE)}`, 'codesign/entitlements/audio_input=true'] : [],
+        ...microphone ? [`privacy/microphone_usage_description=${godotString(MICROPHONE_USAGE)}`, 'codesign/entitlements/audio_input=true'] : [],
       ])
     default:
       return assertNever(platform)
@@ -675,7 +668,7 @@ export type MobilePresetSettings = {
  */
 export function withMobilePreset(original: string | undefined, template: string, settings: MobilePresetSettings): string {
   // The debug template is the release one too: Godot reports a missing debug template while it checks a preset.
-  const templates = [`custom_template/debug=${quote(template)}`, `custom_template/release=${quote(template)}`]
+  const templates = [`custom_template/debug=${godotString(template)}`, `custom_template/release=${godotString(template)}`]
   switch (settings.platform) {
     case 'android':
       return withPreset(original, MOBILE_EXPORT_PRESETS.android, 'Android', PRESET_FIELDS, [
@@ -688,7 +681,7 @@ export function withMobilePreset(original: string | undefined, template: string,
         'architectures/x86_64=false',
         `version/code=${String(settings.versionCode)}`,
         'version/name=""',
-        `package/unique_name=${quote(settings.packageName)}`,
+        `package/unique_name=${godotString(settings.packageName)}`,
         'package/name=""',
         'package/signed=true',
         'permissions/internet=true',
@@ -697,8 +690,8 @@ export function withMobilePreset(original: string | undefined, template: string,
       return withPreset(original, MOBILE_EXPORT_PRESETS.ios, 'iOS', PRESET_FIELDS, [
         ...templates,
         'architectures/arm64=true',
-        `application/app_store_team_id=${quote(settings.teamId)}`,
-        `application/bundle_identifier=${quote(settings.bundleIdentifier)}`,
+        `application/app_store_team_id=${godotString(settings.teamId)}`,
+        `application/bundle_identifier=${godotString(settings.bundleIdentifier)}`,
         'application/short_version=""',
         'application/version=""',
         'application/export_project_only=true',
@@ -733,8 +726,8 @@ function assertNever(value: never): never {
 export function withServerPreset(original: string | undefined, template: string): string {
   // The debug template is the release one too: Godot reports a missing debug template while it checks a preset.
   return withPreset(original, SERVER_EXPORT_PRESET, 'Linux', SERVER_PRESET_FIELDS, [
-    `custom_template/debug=${quote(template)}`,
-    `custom_template/release=${quote(template)}`,
+    `custom_template/debug=${godotString(template)}`,
+    `custom_template/release=${godotString(template)}`,
     'debug/export_console_wrapper=0',
     'binary_format/embed_pck=true',
     'texture_format/s3tc_bptc=true',
@@ -1245,6 +1238,14 @@ async function emptyFolder(folder: string): Promise<void> {
   await mkdir(folder, { recursive: true })
 }
 
+/**
+ * WASD Engine's notes that lead the warnings of every export: what the build lacks of the project, then the note about
+ * the Blender importer.
+ */
+function leadingNotes(options: ExportOptions, blenderNote: string | undefined): string[] {
+  return [options.note, blenderNote].filter(note => note !== undefined)
+}
+
 /** The files an export wrote, the note about the Blender importer, and Godot's export warnings. */
 interface ExportOutcome {
   readonly files: { path: string; bytes: number }[]
@@ -1347,7 +1348,7 @@ export async function exportWeb(options: WebExportOptions): Promise<GodotWebExpo
     totalBytes: outcome.files.reduce((sum, file) => sum + file.bytes, 0),
     fileName: desktopFileName(parseProjectSettings(project).name),
     warnings: exportWarnings([
-      ...blenderNote === undefined ? [] : [blenderNote], ...webNotes(project), ...features, ...packNotes(outcome.files),
+      ...leadingNotes(options, blenderNote), ...webNotes(project), ...features, ...packNotes(outcome.files),
     ], warnings),
   }
 }
@@ -1379,7 +1380,7 @@ export async function exportServer(options: ExportOptions): Promise<GodotServerE
     binary: SERVER_EXPORT_BINARY,
     bytes: (outcome.files.find(file => file.path === SERVER_EXPORT_BINARY) as { bytes: number }).bytes,
     files: outcome.files,
-    warnings: exportWarnings(outcome.blenderNote === undefined ? [] : [outcome.blenderNote], outcome.warnings),
+    warnings: exportWarnings(leadingNotes(options, outcome.blenderNote), outcome.warnings),
   }
 }
 
@@ -1601,7 +1602,7 @@ async function runPackagedExport(options: ExportOptions, plan: PackagedExportPla
       identifier,
       entry: target.entry,
       bytes: entry.isFile() ? entry.size : await folderBytes(options.outputDir),
-      warnings: exportWarnings(blenderNote === undefined ? [] : [blenderNote], warnings),
+      warnings: exportWarnings(leadingNotes(options, blenderNote), warnings),
     }
   }, { signal: options.signal, waitMs: options.timeoutMs })
 }

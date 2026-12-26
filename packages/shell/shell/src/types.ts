@@ -13,7 +13,7 @@ import type { CollectedOutput, DshEnvironment, SubprocessOutputReader } from '@d
 export { DSH_ENV_PREFIX } from '@deepseek-ai/dsh-subprocess'
 
 /** Calling-contract dialect an executor implements. */
-export type ShellDialect = 'bash' | 'pwsh'
+export type ShellDialect = 'bash' | 'pwsh' | 'cmd'
 
 /** Identity of the shell program a {@link ShellExecutor} runs commands through. */
 export interface ShellProgram {
@@ -21,6 +21,18 @@ export interface ShellProgram {
   readonly dialect: ShellDialect
   /** Executable name or configured path every command spawns. */
   readonly executable: string
+}
+
+/**
+ * A change of shell, reported by the command whose failure revealed it:
+ * {@link failed} did not pass a simple check that another shell passed under
+ * the same policy, so the command did not run, or only in part.
+ */
+export interface ShellReplacement {
+  /** The shell that was given the command. */
+  readonly failed: ShellProgram
+  /** The shell that runs later commands; its dialect can differ. */
+  readonly active: ShellProgram
 }
 export type { CollectedOutput, DshEnvironment, DshEnvironmentKey, SubprocessOutputRead, SubprocessOutputReader } from '@deepseek-ai/dsh-subprocess'
 
@@ -173,6 +185,8 @@ export interface ShellRunResult {
   stderr: CollectedOutput
   /** Sandbox execution facts, absent for an unsandboxed executor. */
   sandbox?: ShellSandboxInfo
+  /** Present when the command's shell does not work and was replaced. */
+  replacement?: ShellReplacement
 }
 
 /** Lifecycle of a background process. */
@@ -205,11 +219,15 @@ export interface ShellProcess {
   signal: NodeJS.Signals | null
   /**
    * Resolves when the underlying process settles (never rejects — provider
-   * rejection settles as `killed` with a stage-neutral error on stderr).
+   * rejection settles as `killed` with a stage-neutral error on stderr). An
+   * executor that can replace its shell first checks the shell after a failure
+   * that may be the shell's own.
    */
   readonly done: Promise<void>
   /** Sandbox facts, stamped once a confined process settles. */
   sandbox?: ShellSandboxInfo
+  /** Set before {@link done} resolves when the command's shell does not work and was replaced. */
+  replacement?: ShellReplacement
   /**
    * Read output produced since the previous read (consuming — consecutive
    * reads never re-deliver). Reads that lost data flag `lossy` and point at

@@ -33,6 +33,8 @@ export interface RenderablePwshResult {
   stdout: CollectedOutput
   stderr: CollectedOutput
   sandbox?: ShellSandboxInfo
+  /** What the model has to know after the command's shell did not work and was replaced. */
+  shellChange?: string
 }
 
 /**
@@ -74,6 +76,7 @@ export function renderPwshResult(
   // A kill from outside the call (the human stopping its job) is not a
   // command failure: the reason tells the model not to retry.
   if (result.stopped !== undefined) markers.push(`[stopped: ${result.stopped}]`)
+  if (result.shellChange !== undefined) markers.push(`[${result.shellChange}]`)
   if (result.signal !== null) {
     markers.push(`[killed by signal: ${result.signal}]`)
   } else if (result.exitCode !== 0) {

@@ -132,6 +132,8 @@ export interface CheckReport {
   readonly total: number
   /** The import warning of {@link ProjectCheck}. */
   readonly importWarning?: string
+  /** What this Godot cannot run of the project (`csharpNote`), which errors of the scripts may come from. */
+  readonly note?: string
 }
 
 /** The `res://` scripts a check request selects. */

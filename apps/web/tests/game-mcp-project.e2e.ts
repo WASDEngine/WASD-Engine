@@ -122,8 +122,7 @@ it('creates a game project for a connected agent, which the window lists as a ga
     + '3d/physics_engine="Jolt Physics" under [physics], '
     + 'window/size/viewport_width=1280, window/size/viewport_height=720, window/stretch/mode="canvas_items" ("viewport" for pixel art), '
     + 'and window/stretch/aspect="expand" under [display], and the input actions the plan names, so that helpers need not edit it. '
-    + 'Where a game tool takes project, pass this folder\'s absolute path; the blender_* tools take project '
-    + `only together with session.\n\n${guidance}`)
+    + `Where a game tool takes project, pass this folder's absolute path.\n\n${guidance}`)
   expect(guidance).toMatch(/^These additional instructions are the recommended prompt for building games with WASD Engine\./u)
   expect(execFileSync('git', ['-C', path, 'log', '--format=%s'], { encoding: 'utf8' }).trim()).toBe(`Create ${NAME}`)
   const workspace = ctx.workspaceRegistry.list().find(entry => entry.path === path)
