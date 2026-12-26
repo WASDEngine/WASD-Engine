@@ -32,8 +32,7 @@
  * @module @deepseek-ai/dsh-game-addons/src/manager
  */
 import { createHash, randomUUID } from 'node:crypto'
-import { constants } from 'node:fs'
-import { copyFile, lstat, mkdir, readdir, readFile, realpath, rename, rm, rmdir, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, readdir, readFile, realpath, rename, rm, rmdir, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, relative, sep } from 'node:path'
 import { withFileLock, writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { ArchiveCache, readArchiveFile, unpackFolder, type ArchiveDownloads } from './archive.ts'
@@ -307,6 +306,18 @@ async function catalogFiles(folder: string): Promise<string[]> {
 }
 
 /**
+ * Copy one catalog file to a new file. The Desktop app keeps the catalog inside `app.asar`, where Electron answers
+ * `copyFile`, `cp`, and `open` from a temporary copy, which it makes once and uses until the app quits, although macOS
+ * deletes temporary files after three days. `readFile` reads the archive itself.
+ * @param source - absolute path of the catalog file.
+ * @param target - absolute path of the copy, in a folder that exists.
+ * @throws the file system's own error, with the code `EEXIST` when `target` exists.
+ */
+async function copyCatalogFile(source: string, target: string): Promise<void> {
+  await writeFile(target, await readFile(source), { flag: 'wx' })
+}
+
+/**
  * Files of a catalog folder as the source of a store folder: its SHA-256 covers every file's path and bytes, so the
  * store copy is replaced whenever a file changes.
  * @param folder - absolute catalog folder.
@@ -326,7 +337,7 @@ async function catalogFilesSource(folder: string, files: readonly string[]): Pro
       for (const file of files) {
         const target = join(staging, ...file.split('/'))
         await mkdir(dirname(target), { recursive: true })
-        await copyFile(join(folder, ...file.split('/')), target, constants.COPYFILE_EXCL)
+        await copyCatalogFile(join(folder, ...file.split('/')), target)
       }
       return [...files]
     },
@@ -1969,7 +1980,7 @@ export class GameAddonManager {
       const destination = join(target, ...file.split('/'))
       await mkdir(dirname(destination), { recursive: true })
       try {
-        await copyFile(join(source, ...file.split('/')), destination, constants.COPYFILE_EXCL)
+        await copyCatalogFile(join(source, ...file.split('/')), destination)
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
         throw new GameAddonError(`The catalog file ${overlay}/${file} would replace a file of the ${addon.title} archive.`, 'GAME_ADDON_CATALOG_INVALID')
