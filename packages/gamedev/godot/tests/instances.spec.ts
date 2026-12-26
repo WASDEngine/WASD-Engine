@@ -1,5 +1,5 @@
 /** The plugin runs groups of headless instances of a project, each with its own environment, and exports dedicated servers. */
-import { stat } from 'node:fs/promises'
+import { stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -52,6 +52,14 @@ posix('runInstances', () => {
       ['server', 'server', '4100', null],
       ['player1', 'client', null, 'wjt1.payload.signature'],
     ])
+  })
+
+  it('lists the note about the C# code of a project before the errors of the import', async () => {
+    const c = await setup({ game: { import: { stderr: 'ERROR: bad import\n' }, instance: { server: {} } }, config: { importBeforeRun: true } })
+    await writeFile(join(c.project, 'Fake.csproj'), '<Project Sdk="Godot.NET.Sdk/4.8.0" />\n')
+    await writeFile(join(c.project, 'PhysicsCore.cs'), 'public partial class PhysicsCore : Node {}\n')
+    const report = await c.godot.runInstances({ projectDir: c.project, timeoutMs: 20_000, instances: [instance('server', 0)] }, signal)
+    expect(report.importIssues).toEqual([expect.stringContaining('This project has C# code, such as res://PhysicsCore.cs.'), 'bad import'])
   })
 
   it('stops the instances that outlive the group\'s deadline', async () => {

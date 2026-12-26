@@ -460,6 +460,12 @@ posix('exportWeb', () => {
     expect(warnings.slice(5)).toEqual(godot.slice(0, 5))
   })
 
+  it('says first what the build lacks of the project, before the note about the Blender importer', async () => {
+    const { run } = await prepare({ export: { files: BUILD } }, async (dir) => { await writeFile(join(dir, 'ship.blend'), 'blend') })
+    const { warnings } = await run({ note: 'This project has C# code.' })
+    expect(warnings.slice(0, 3)).toEqual(['This project has C# code.', expect.stringContaining('because of res://ship.blend'), WEB_RENDERER_NOTE])
+  })
+
   it('turns off the Blender importer of a project that holds a .blend file and says so first', async () => {
     const { project, run } = await prepare({ export: { files: BUILD } }, async (dir) => { await writeFile(join(dir, 'ship.blend'), 'blend') })
     const exported = await run()

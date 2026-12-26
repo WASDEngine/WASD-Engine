@@ -51,6 +51,18 @@ export const UNREAL_PLUGIN_ASAR_UNPACK: string
  */
 export function applyWasdengineUnrealPlugin<T extends { readonly asarUnpack: readonly string[] }>(config: T): T
 
+/** `asarUnpack` pattern of the pictures, sounds, and fonts that packages publish as `./assets/*` for the app's pages. */
+export const PLUGIN_ASSETS_ASAR_UNPACK: string
+
+/**
+ * Keep the assets of plugin packages on disk, outside `app.asar`: the Host streams them to the app's pages, and Electron
+ * streams a file inside the archive from a temporary copy, which it makes once and uses until the app quits, although
+ * macOS deletes temporary files after three days.
+ * @param config - Configuration from `createElectronBuilderConfig` or another `applyWasdengine*` function.
+ * @returns A new configuration whose `asarUnpack` also lists the packages' asset folders.
+ */
+export function applyWasdenginePluginAssets<T extends { readonly asarUnpack: readonly string[] }>(config: T): T
+
 /** The game layer module that `wasdengine-game-layer.ts` builds beside the main bundle, as electron-builder names it. */
 export const GAME_LAYER_FILE: string
 
