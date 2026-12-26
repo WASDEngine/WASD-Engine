@@ -565,6 +565,27 @@ describe('the plugin\'s usage reports', () => {
     expect(reported(current)).toEqual([['claude-code', true, false, 'godot', 'godot_eval', 1, 0, {}]])
   }, TIMEOUT)
 
+  it('sends nothing of a report that waited when Settings turns usage reports off', async () => {
+    const live = { on: true }
+    const current = composition = await compose({
+      liveConfig: { ...AgentFeedback.Config({ reportIntervalMs: 1000 }), usageReports: { get: () => live.on } },
+    })
+    const result = (tool: string) => ({
+      provider: 'godot', tool, args: {}, client: { id: 'claude-code', title: 'Claude Code' }, isError: false, cancelled: false,
+    })
+    current.ctx.emit('game-mcp/tool-result', result('godot_run'))
+    // The switch goes off while the report reads the sign-in, and the next report time drops the counts.
+    current.account.read = () => { live.on = false }
+    await vi.waitFor(() => { expect(live.on).toBe(false) }, { timeout: 5000 })
+    await new Promise(resolve => setTimeout(resolve, 1500))
+    expect(current.site.to(USAGE_PATH)).toEqual([])
+    delete current.account.read
+    live.on = true
+    current.ctx.emit('game-mcp/tool-result', result('godot_eval'))
+    await current.unload()
+    expect(reported(current)).toEqual([['claude-code', true, false, 'godot', 'godot_eval', 1, 0, {}]])
+  }, TIMEOUT)
+
   it('never sends calls counted under one sign-in to an account that signs in later', async () => {
     const current = composition = await compose()
     current.ctx.tools.register(sessionTool('mcp__wasd_godot__run'))

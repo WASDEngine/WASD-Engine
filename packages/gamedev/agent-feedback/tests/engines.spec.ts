@@ -20,8 +20,8 @@ afterEach(async () => {
   composition = undefined
 })
 
-/** A report for `now.signIn` on a computer with `now.engines`, whose sends answer with the outcomes a spec queues. */
-function recordingReport(outcomes: UsageOutcome[] = []) {
+/** A report for `now.signIn` on a computer with `now.engines`, whose sends answer or fail with what a spec queues. */
+function recordingReport(outcomes: Array<UsageOutcome | Error> = []) {
   const now: { signIn: string | undefined; engines: readonly string[] | undefined } = { signIn: 'sign-in-a', engines: ['godot'] }
   const sent: Array<readonly [string, readonly string[]]> = []
   const usable = vi.fn((_signal: AbortSignal) => Promise.resolve(now.engines))
@@ -30,7 +30,8 @@ function recordingReport(outcomes: UsageOutcome[] = []) {
     usable,
     send: (signIn, engines) => {
       sent.push([signIn, engines])
-      return Promise.resolve(outcomes.shift() ?? 'sent')
+      const outcome = outcomes.shift() ?? 'sent'
+      return outcome instanceof Error ? Promise.reject(outcome) : Promise.resolve(outcome)
     },
   })
   return { report, now, sent, usable, flush: () => report.flush(new AbortController().signal) }
@@ -57,6 +58,18 @@ describe('EngineReport', () => {
     const { sent, flush } = recordingReport(['kept', 'kept', 'dropped'])
     for (let time = 0; time < 5; time++) await flush()
     expect(sent).toHaveLength(3)
+  })
+
+  it('never rejects, and tells the engines the next time, when the look or the report fails', async () => {
+    const { sent, usable, flush } = recordingReport([new Error('the report failed')])
+    usable.mockRejectedValueOnce(new Error('the look failed'))
+    await expect(flush()).resolves.toBeUndefined()
+    expect(sent).toEqual([])
+    await expect(flush()).resolves.toBeUndefined()
+    expect(sent).toHaveLength(1)
+    await flush()
+    await flush()
+    expect(sent).toHaveLength(2)
   })
 
   it('tells nothing while signed out, or while no service tells the engines', async () => {
@@ -120,6 +133,27 @@ describe('the plugin\'s report of the game engines', () => {
       [TOKEN, { calls: [], engines: { platform: process.platform, installed: ['godot'] } }],
       [TOKEN, { calls: [], engines: { platform: process.platform, installed: ['godot', 'unreal'] } }],
     ])
+  }, TIMEOUT)
+
+  it('stays unsent when Settings turns usage reports off during the look, and goes once they are on again', async () => {
+    const live = { on: true }
+    const { ctx, site } = composition = await compose({
+      liveConfig: { ...AgentFeedback.Config({ reportIntervalMs: 1000 }), usageReports: { get: () => live.on } },
+    })
+    await ctx.plugin(TypertRegistry)
+    await ctx.plugin(GameEngines, {})
+    const godot = provide(ctx, 'godot', 'ready')
+    let looks = 0
+    Object.defineProperty(godot, 'state', { get: () => {
+      looks += 1
+      if (looks === 1) live.on = false
+      return 'ready'
+    } })
+    await vi.waitFor(() => { expect(looks).toBe(1) }, { timeout: 5000 })
+    await oneReportTime()
+    expect(site.requests).toEqual([])
+    live.on = true
+    await vi.waitFor(() => { expect(site.to(USAGE_PATH)).toHaveLength(1) }, { timeout: 5000 })
   }, TIMEOUT)
 
   it('goes apart from the counts, which a site from before it takes while it refuses the engines, once', async () => {

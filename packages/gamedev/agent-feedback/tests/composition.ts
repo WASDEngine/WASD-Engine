@@ -39,6 +39,8 @@ export interface FakeAccount {
   token: string
   /** Set once the sign-in's fiber stops; like the real provider, it then holds no session. */
   closed: boolean
+  /** Called each time the plugin reads the sign-in. */
+  read?: () => void
 }
 
 /** What a spec composes. */
@@ -115,6 +117,7 @@ export async function compose(options: ComposeOptions = {}): Promise<Composition
     }
 
     getPlatformSession() {
+      account.read?.()
       return Promise.resolve(account.signedIn && !account.closed ? { origin: site.origin, token: account.token, userId: null } : null)
     }
   }

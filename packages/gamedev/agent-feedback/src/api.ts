@@ -100,6 +100,15 @@ async function siteMessage(response: Response): Promise<string | undefined> {
   }
 }
 
+/** End an answer whose body nobody reads. */
+async function discardBody(response: Response): Promise<void> {
+  try {
+    await response.body?.cancel()
+  } catch (_connectionLost) {
+    // The connection broke, or the request was cancelled, after the site's status arrived, and only the status counts.
+  }
+}
+
 /** The client of the site's report routes. */
 export class ReportsApi {
   constructor(private readonly options: ReportsApiOptions) {}
@@ -144,7 +153,7 @@ export class ReportsApi {
       throw new FeedbackNotSent('The feedback could not be sent: the WASD Engine site did not answer. Try again later.', { cause: error })
     }
     if (response.ok) {
-      await response.body?.cancel()
+      await discardBody(response)
       return sent
     }
     const message = await siteMessage(response)
@@ -211,7 +220,7 @@ export class ReportsApi {
       // No network, or no answer in time.
       return undefined
     }
-    await response.body?.cancel()
+    await discardBody(response)
     return response.status
   }
 

@@ -15,7 +15,10 @@ export interface EngineReportOptions {
    * @returns the ids of the ones agents can use now, or undefined while no service tells them.
    */
   usable(signal: AbortSignal): Promise<readonly string[] | undefined>
-  /** Send them for a sign-in; it never rejects. */
+  /**
+   * Send them for a sign-in.
+   * @returns what became of the report.
+   */
   send(signIn: string, engines: readonly string[], signal: AbortSignal): Promise<UsageOutcome>
 }
 
@@ -31,23 +34,20 @@ export class EngineReport {
   /**
    * Send the engines, unless the site took or refused the same ones for this sign-in. A call while one runs joins it.
    * @param signal - cancellation; the next call then tells them.
-   * @returns once the report was sent or needs none; it never rejects.
+   * @returns once the report was sent, failed, or needs none; it never rejects.
    */
   flush(signal: AbortSignal): Promise<void> {
-    this.running ??= this.tell(signal).finally(() => { this.running = undefined })
+    this.running ??= this.tell(signal)
+      // The signal ended the look, or the look or the report failed: `told` is unchanged, so the next call tells them.
+      .catch((_failed: unknown) => {})
+      .finally(() => { this.running = undefined })
     return this.running
   }
 
   private async tell(signal: AbortSignal): Promise<void> {
     const signIn = await this.options.signIn()
     if (signIn === undefined) return
-    let usable: readonly string[] | undefined
-    try {
-      usable = await this.options.usable(signal)
-    } catch {
-      // The signal ended the look as the plugin stopped.
-      return
-    }
+    const usable = await this.options.usable(signal)
     if (usable === undefined) return
     const engines = usable.join(' ')
     if (this.told?.signIn === signIn && this.told.engines === engines) return
