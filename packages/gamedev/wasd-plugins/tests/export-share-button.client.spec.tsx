@@ -160,13 +160,27 @@ describe('ExportShareButton', () => {
     expect(unlisted.startShare).toHaveBeenLastCalledWith(SESSION, { visibility: 'public', notes: '', target: 'linked', web: true })
   })
 
+  it('offers benchmark builds only for desktop exports', async () => {
+    const { startExport } = button({ path: '/games/neon' })
+    const dialog = await openDialog()
+    const benchmark = () => within(dialog).queryByRole('checkbox', { name: en['export.benchmark'] })
+    expect(benchmark()).toBeNull()
+    fireEvent.click(within(dialog).getByRole('radio', { name: new RegExp(en['share.export'], 'u') }))
+    fireEvent.click(benchmark()!)
+    await confirm(dialog, en['share.confirmExport'])
+    expect(startExport).toHaveBeenCalledWith(SESSION, ['windows', 'macos'], true)
+    expect(exportCalls(['windows', 'web'], undefined, true)).toContain('"platforms":["windows"],"benchmark":true}')
+    expect(exportCalls(['web'], undefined, true)).not.toContain('benchmark')
+  })
+
   it('exports for the checked platforms, the two desktop ones at first, and needs at least one', async () => {
     const { startExport, startShare } = button({ path: '/games/neon' })
     const dialog = await openDialog()
     fireEvent.click(within(dialog).getByRole('radio', { name: new RegExp(en['share.export'], 'u') }))
     expect(within(dialog).queryByRole('textbox')).toBeNull()
     expect(within(dialog).getByText(en['export.where'])).toBeTruthy()
-    const boxes = within(dialog).getAllByRole<HTMLInputElement>('checkbox')
+    const boxes = within(dialog).getAllByRole<HTMLInputElement>('checkbox').slice(0, 5)
+    expect(within(dialog).getByRole<HTMLInputElement>('checkbox', { name: en['export.benchmark'] }).checked).toBe(false)
     expect(boxes.map(name)).toEqual([en['desktop.windows'], en['desktop.macos'], en['export.web'], en['export.android'], en['export.ios']])
     expect(boxes.map(box => box.checked)).toEqual([true, true, false, false, false])
     // Each row shows its platform's mark, and its checkbox is described by what the platform builds.

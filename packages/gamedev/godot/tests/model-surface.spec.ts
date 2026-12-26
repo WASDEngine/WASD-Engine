@@ -47,11 +47,11 @@ function about(count: number): string {
 it('pins godot_play\'s description and the descriptions of its parameters and steps word for word', async () => {
   const play = await godotPlay()
   expect(play.description).toBe('Test the game in one call: restart it when a project file changed since it started, run steps in order, and return each step\'s '
-    + 'value and printed lines, the new errors and warnings, and one image that shows every shot as a numbered tile. A step does one of code, '
-    + 'events, or click, then waits, then takes its shot; a step that fails stops the rest, and when a script fails to load at the restart no '
-    + 'step runs. One shot comes at the window\'s size; more shots share the image, so tiles of a 1280x720 window are 1010 px wide with 2 shots, '
-    + '825 with 3, 715 with 4, 584 with 6, 476 with 9, and 357 with 16. The restart keeps the launch options of the last godot_run; without '
-    + 'one, the call starts the main scene as godot_run does.')
+    + 'value and printed lines, the new errors and warnings, and one image that shows every shot as a numbered tile. A step does code, events, '
+    + 'click, or measure, then waits, then takes its shot; several of them in one step run in the order given, its wait included. A step that '
+    + 'fails stops the rest, and when a script fails to load at the restart no step runs. One shot comes at the window\'s size; more shots share '
+    + 'the image, so tiles of a 1280x720 window are 1010 px wide with 2 shots, 825 with 3, 715 with 4, 584 with 6, 476 with 9, and 357 with 16. '
+    + 'The restart keeps the launch options of the last godot_run; without one, the call starts the main scene as godot_run does.')
   const { properties, required } = PARAMETERS.parse(play.parameters)
   expect(required).toEqual(['steps'])
   expect(Object.fromEntries(Object.entries(properties).map(([name, schema]) => [name, schema.description]))).toEqual({
@@ -63,6 +63,11 @@ it('pins godot_play\'s description and the descriptions of its parameters and st
   })
   const step = properties.steps?.items?.properties ?? {}
   expect(Object.fromEntries(Object.entries(step).map(([name, schema]) => [name, schema.description]))).toEqual({
+    replay: 'Run events at the given physics ticks, starting at 0, one tick number per event. No waits or holds: give each '
+      + 'press and each release, with pressed, its own tick. The scene implements _wasd_replay_start(seed) to reset its state and _wasd_replay_checkpoint() to return a short '
+      + 'string after the last tick. Both must be synchronous. Replay checks state, not speed.',
+    measure: 'Measure 0.25 to 20 real seconds after a warm-up step. Collect frame times before any shot. For detailed script profiling use godot_performance.',
+    camera: 'Draw this shot from a 3D camera at position looking at target, both [x, y, z] in world coordinates, without moving the player camera. Requires shot or save.',
     code: 'GDScript statements as godot_eval code takes them: scene, root, and tree are defined, await works, and return gives the step\'s value.',
     events: 'Input events as godot_input takes them; mouse x and y are window pixels.',
     click: 'Click a visible button or other control with the mouse: its text, or its node path starting with /.',

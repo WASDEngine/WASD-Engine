@@ -50,6 +50,9 @@ export const PerformanceReply = z.object({
     maxFps: Count,
     physicsTicksPerSecond: Count,
     vsyncMode: Count,
+    viewportWidth: Count.optional(),
+    viewportHeight: Count.optional(),
+    scale3D: z.number().positive().optional(),
     lowProcessorMode: z.boolean(),
     renderingMethod: z.string(),
     renderingDriver: z.string(),
@@ -221,6 +224,9 @@ export const PERFORMANCE_PROPERTIES = {
       maxFps: INTEGER,
       physicsTicksPerSecond: INTEGER,
       vsyncMode: INTEGER,
+      viewportWidth: { type: 'integer' },
+      viewportHeight: { type: 'integer' },
+      scale3D: { type: 'number' },
       lowProcessorMode: BOOLEAN,
       renderingMethod: STRING,
       renderingDriver: STRING,
@@ -391,6 +397,7 @@ function navigationValues(values: Readonly<Record<string, number>>): NamedValue[
  */
 export function summarizePerformance(reply: PerformanceReply, windowless: boolean): PerformanceSummary {
   const { series, monitorsStart: start, monitorsEnd: end, nodes } = reply
+  const { viewportWidth, viewportHeight, scale3D, ...context } = reply.context
   const frameMs = spreadOf(series.frame)
   const frameTotal = sum(series.frame)
   const other = series.frame.map((frame, index) => Math.max(0, frame
@@ -461,7 +468,12 @@ export function summarizePerformance(reply: PerformanceReply, windowless: boolea
       scripts: nodes.scripts.map(([path, count, processing, physicsProcessing]) => ({ path, nodes: count, processing, physicsProcessing })),
     },
     custom: Object.entries(reply.custom).map(([name, value]) => ({ name, value })),
-    context: { ...reply.context },
+    context: {
+      ...context,
+      ...viewportWidth === undefined ? {} : { viewportWidth },
+      ...viewportHeight === undefined ? {} : { viewportHeight },
+      ...scale3D === undefined ? {} : { scale3D },
+    },
     ...scriptProfile === undefined ? {} : { scriptProfile },
     scriptProfiler: reply.scriptProfiler,
   }
@@ -519,6 +531,9 @@ function describeRun(summary: PerformanceSummary): string[] {
     `Measured ${summary.seconds.toFixed(2)} s of real time: ${count(summary.frames)} frames at ${summary.fps.toFixed(1)} FPS`
       + `${summary.timedOut ? ', ended by its real-time limit' : ''}; the ${context.renderingMethod} renderer on ${context.renderingDriver}${adapter}`
       + ` draws a ${context.width}x${context.height} window.`,
+    ...context.viewportWidth === undefined || context.viewportHeight === undefined || context.scale3D === undefined ? [] : [
+      `Preview viewport: ${context.viewportWidth}x${context.viewportHeight}, 3D scale ${context.scale3D}. Compare an exported build with the same scene, resolution, renderer and frame limits before judging fullscreen performance.`,
+    ],
     `Frame rate limits: ${limits.join(', ')}.`,
     ...windowlessLimit(summary),
     ...summary.frames === 0 ? ['No frame finished during the sample, so the game may be stalled; godot_logs shows its errors.'] : [],

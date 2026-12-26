@@ -13,19 +13,21 @@ import { untilAborted } from './abort.ts'
 import { namedScreenshotFiles, SHOT_NAME, type CaptureFile } from './captures.ts'
 import { restated } from './errors.ts'
 import { changedProjectFiles } from './imports.ts'
-import { GodotInputError, parseToolInputEvents, type ToolInputEvent } from './input.ts'
+import { GodotInputError, parseToolInputEvents, placePointer, type ToolInputEvent } from './input.ts'
 import { isListedEntry, isReportedEntry, printedLines, type EntryReport } from './log-report.ts'
+import { summarizePerformance } from './performance.ts'
 import { drawPlaySheet, playSheetGrid } from './play-sheet.ts'
 import type { GodotProject } from './project.ts'
-import { GodotCodeError, MAX_INPUT_EVENTS, type BusyFrame, type GodotRun, type ListedEntries } from './run.ts'
+import { GodotCodeError, MAX_INPUT_EVENTS, type BusyFrame, type GodotRun, type ListedEntries, type ViewParams } from './run.ts'
 import type { GodotSession } from './runs.ts'
 import { captureScreenshot, type ScreenshotTaker } from './screenshot-capture.ts'
 import {
   awaitStartupLogs, BOOLEAN, DIGEST_SCHEMA, endedFailure, EVENT_SCHEMA, IMAGE_OBJECT, INTEGER, invoke, NUMBER, PRINTED_SCHEMA,
-  REPORTED_ENTRY_SCHEMA, SCREENSHOT_SCHEMA, startupIssues, STARTUP_LOG_WINDOW_MS, STRING, windowEvents, windowRegion, type ScreenshotValue,
+  PERFORMANCE_SECONDS, VIEW_SIZE, REPORTED_ENTRY_SCHEMA, SCREENSHOT_SCHEMA, startupIssues, STARTUP_LOG_WINDOW_MS, STRING,
+  windowEvents, windowRegion, type ScreenshotValue,
 } from './tool-parts.ts'
 import {
-  clip, describeScreenshot, formatDigest, formatStartupIssues, imageBlocks, MESSAGE_CHARS, screenshotBlocks, textResultWithin,
+  clip, describeScreenshot, formatDigest, formatStartupIssues, imageBlocks, MESSAGE_CHARS, point, screenshotBlocks, textResultWithin,
 } from './tool-text.ts'
 import type { GodotToolHost, GodotToolSurface } from './tools.ts'
 import type { GodotLogEntry, GodotRunLaunch, GodotRunRequest } from './types.ts'
@@ -85,6 +87,30 @@ const STEP_SCHEMA = {
   type: 'object',
   additionalProperties: false,
   properties: {
+    replay: {
+      type: 'object', additionalProperties: false,
+      properties: {
+        seed: INTEGER,
+        ticks: { type: 'array', items: { type: 'integer' }, required: true },
+        checkpoint: { type: 'string', description: 'Fail the step if the project returns a different checkpoint string.' },
+      },
+      description: 'Run events at the given physics ticks, starting at 0, one tick number per event. No waits or holds: give each '
+        + 'press and each release, with pressed, its own tick. '
+        + 'The scene implements _wasd_replay_start(seed) to reset its state and _wasd_replay_checkpoint() to return a short '
+        + 'string after the last tick. Both must be synchronous. Replay checks state, not speed.',
+    },
+    measure: {
+      type: 'number',
+      description: 'Measure 0.25 to 20 real seconds after a warm-up step. Collect frame times before any shot. For detailed script profiling use godot_performance.',
+    },
+    camera: {
+      type: 'object', additionalProperties: false,
+      properties: {
+        position: { type: 'array', items: { type: 'number' }, required: true },
+        target: { type: 'array', items: { type: 'number' }, required: true },
+      },
+      description: 'Draw this shot from a 3D camera at position looking at target, both [x, y, z] in world coordinates, without moving the player camera. Requires shot or save.',
+    },
     code: {
       type: 'string',
       description: 'GDScript statements as godot_eval code takes them: scene, root, and tree are defined, await works, and return gives the step\'s value.',
@@ -108,6 +134,12 @@ const STEP_SCHEMA = {
 
 type StepArgs = InferValue<typeof STEP_SCHEMA>
 
+/** The fields of a step that act on the game. */
+const ACTION_FIELDS = ['code', 'events', 'click', 'measure'] as const
+
+/** The fields of a step; `label`, with which some calls say what a step is for, changes nothing. */
+const STEP_FIELDS: readonly string[] = [...Object.keys(STEP_SCHEMA.properties), 'label']
+
 /** The control that a click aimed at, in a step's result value. */
 const CONTROL_SCHEMA = {
   type: 'object',
@@ -120,12 +152,21 @@ const STEP_RESULT_SCHEMA = {
   type: 'object',
   additionalProperties: false,
   properties: {
-    action: { type: 'string', enum: ['code', 'events', 'click', 'none'], required: true },
+    step: { ...INTEGER, description: 'The step\'s number in the call; a step with several actions has a result for each.' },
+    action: { type: 'string', enum: ['code', 'events', 'click', 'measure', 'none'], required: true },
     target: { type: 'string', description: 'The text or node path that a click named.' },
     value: { type: 'json', description: 'The value that the code returned.' },
     valueType: { type: 'string' },
     events: { type: 'integer', description: 'The input events that the game received.' },
+    checkpoint: { type: 'string', description: 'Project state after the final replay tick.' },
     control: CONTROL_SCHEMA,
+    sample: {
+      type: 'object', additionalProperties: false,
+      properties: {
+        seconds: NUMBER, frames: INTEGER, fps: NUMBER, p95Ms: NUMBER, p99Ms: NUMBER,
+        drawCalls: NUMBER, nodes: INTEGER, gpuMs: { type: 'number' }, timedOut: BOOLEAN,
+      },
+    },
     waited: {
       type: 'object',
       additionalProperties: false,
@@ -183,6 +224,7 @@ const PLAY_OUTPUT_SCHEMA = {
       additionalProperties: false,
       properties: {
         step: INTEGER,
+        partly: { type: 'boolean', description: 'Whether some of the step\'s own actions did not run.' },
         why: { type: 'string', enum: ['failed', 'ended', 'time'], required: true },
         phase: { type: 'string' },
         message: { type: 'string' },
@@ -227,8 +269,9 @@ interface Rect {
 
 /** What a checked step does before its wait. */
 type PlayAction =
+  | { readonly kind: 'measure'; readonly seconds: number }
   | { readonly kind: 'code'; readonly code: string }
-  | { readonly kind: 'events'; readonly events: readonly ToolInputEvent[] }
+  | { readonly kind: 'events'; readonly events: readonly ToolInputEvent[]; readonly replay: StepArgs['replay'] }
   | { readonly kind: 'click'; readonly target: string }
 
 /** The shot of a checked step. */
@@ -237,11 +280,14 @@ interface PlannedShot {
   readonly number: number
   readonly label: string
   readonly save?: string
+  readonly camera?: NonNullable<ViewParams['camera']>
   readonly region?: Rect
 }
 
-/** A step as the call gives it, checked. */
+/** A step as the call gives it, checked, or the part of a step that holds one of its several actions. */
 interface PlayStep {
+  /** The step's number in the call, from 1. */
+  readonly number: number
   readonly action?: PlayAction
   /** Seconds to wait after the action; 0 for none. */
   readonly wait: number
@@ -249,9 +295,51 @@ interface PlayStep {
 }
 
 /**
+ * Whether an action of a step holds nothing, as in a call that fills in every field.
+ * @param step - the step, which gives the action.
+ * @param field - the action's field.
+ * @returns true for blank code, an empty list of events, a click on a blank name, and a measurement of 0 seconds.
+ */
+function isEmptyAction(step: StepArgs, field: typeof ACTION_FIELDS[number]): boolean {
+  const value = step[field]
+  if (typeof value === 'number') return value === 0
+  return typeof value === 'string' ? value.trim() === '' : value?.length === 0
+}
+
+/**
+ * The parts of a step, which run one after another. A step with one action, or none, is one part: the action, then the
+ * wait, then the shot. A step with several has a part for each, in the order in which it gives them, with its wait
+ * where it gives it, its replay beside the events, and its shot after the last. An empty action counts as none, unless
+ * the step gives nothing else.
+ * @param step - the step as the call gives it.
+ * @returns the parts, at least one.
+ */
+function stepParts(step: StepArgs): StepArgs[] {
+  const actions = ACTION_FIELDS.filter(field => step[field] !== undefined)
+  const filled = actions.filter(field => !isEmptyAction(step, field))
+  const nothing = filled.length === 0 && step.wait === undefined && step.shot === undefined && step.save === undefined
+  const empty = new Set<string>(nothing ? [] : actions.filter(field => !filled.includes(field)))
+  const fields = Object.entries(step).filter(([field]) => !empty.has(field))
+  if (filled.length < 2) return [Object.fromEntries(fields)]
+  const parts: Array<typeof fields> = [[]]
+  const shot: typeof fields = []
+  const replay = fields.find(([field]) => field === 'replay')
+  for (const entry of fields) {
+    if (entry === replay) continue
+    const isAction = ACTION_FIELDS.some(field => field === entry[0])
+    if (isAction && parts.at(-1)?.length !== 0) parts.push([])
+    const into = isAction || entry[0] === 'wait' ? parts.at(-1) : shot
+    into?.push(entry)
+  }
+  // Without events, the replay stays with the shot, for the check to name.
+  if (replay !== undefined) (parts.find(part => part.some(([field]) => field === 'events')) ?? shot).push(replay)
+  return parts.map((part, index) => Object.fromEntries(index === parts.length - 1 ? [...part, ...shot] : part) as StepArgs)
+}
+
+/**
  * Check the steps of a call before the game is touched.
  * @param steps - the call's steps.
- * @returns the checked steps.
+ * @returns the checked steps, a step with several actions as its parts.
  * @throws {ToolArgsError} that names the step and what is wrong with it.
  */
 function checkSteps(steps: readonly StepArgs[]): PlayStep[] {
@@ -259,17 +347,38 @@ function checkSteps(steps: readonly StepArgs[]): PlayStep[] {
   // The saves by their names in lower case, since the screenshots folder may be on a file system that ignores case.
   const saves = new Map<string, string>()
   let shots = 0
-  return steps.map((step, index): PlayStep => {
-    const name = `step ${index + 1}`
-    const given = [step.code, step.events, step.click].filter(action => action !== undefined).length
-    if (given > 1) throw new ToolArgsError([`${name} gives more than one of code, events, and click; a step does one of them.`])
+  const numbered = steps.flatMap((step, index) => stepParts(step).map(part => ({ step: part, number: index + 1 })))
+  return numbered.map(({ step, number }): PlayStep => {
+    const name = `step ${number}`
+    const foreign = Object.keys(step).find(field => !STEP_FIELDS.includes(field))
+    if (foreign !== undefined) {
+      throw new ToolArgsError([`${name}: a step has no field ${JSON.stringify(foreign)}; it takes ${Object.keys(STEP_SCHEMA.properties).join(', ')}.`])
+    }
+    if (step.replay !== undefined && step.events === undefined) throw new ToolArgsError([`${name}: replay needs events.`])
     let action: PlayAction | undefined
-    if (step.code !== undefined) {
+    if (step.measure !== undefined) {
+      if (!(step.measure >= PERFORMANCE_SECONDS.min && step.measure <= PERFORMANCE_SECONDS.max)) {
+        throw new ToolArgsError([`${name}: measure must be from ${PERFORMANCE_SECONDS.min} to ${PERFORMANCE_SECONDS.max} seconds.`])
+      }
+      action = { kind: 'measure', seconds: step.measure }
+    } else if (step.code !== undefined) {
       if (step.code.trim() === '') throw new ToolArgsError([`${name}: code must not be empty.`])
       action = { kind: 'code', code: step.code }
     } else if (step.events !== undefined) {
       try {
-        action = { kind: 'events', events: parseToolInputEvents(step.events, MAX_INPUT_EVENTS) }
+        const events = parseToolInputEvents(step.events, MAX_INPUT_EVENTS)
+        const { replay } = step
+        if (replay !== undefined) {
+          const { seed, ticks } = replay
+          if (!Number.isSafeInteger(seed) || ticks.length !== events.length || ticks.length === 0
+            || ticks.some((tick, i) => !Number.isInteger(tick) || tick < (ticks[i - 1] ?? 0) || tick > 3600)) {
+            throw new ToolArgsError([`${name}: replay needs an integer seed and one tick per event in ascending order from 0 to 3600.`])
+          }
+          if (events.some(event => 'wait' in event || 'hold' in event)) {
+            throw new ToolArgsError([`${name}: use separate press and release ticks instead of waits or holds in a replay, and give pressed with each.`])
+          }
+        }
+        action = { kind: 'events', events, replay }
       } catch (error) {
         if (error instanceof GodotInputError) throw new ToolArgsError([`${name}: ${error.message}`])
         throw error
@@ -291,6 +400,16 @@ function checkSteps(steps: readonly StepArgs[]): PlayStep[] {
       saves.set(step.save.toLowerCase(), step.save)
     }
     const label = step.shot ?? step.save
+    let camera: ViewParams['camera']
+    if (step.camera !== undefined) {
+      if (label === undefined || step.region !== undefined) throw new ToolArgsError([`${name}: camera needs shot or save and cannot crop a region.`])
+      try {
+        camera = { position: point(step.camera.position, 'camera.position'), target: point(step.camera.target, 'camera.target') }
+      } catch (error) {
+        throw new ToolArgsError([`${name}: ${(error as Error).message}`])
+      }
+      if (camera.position.every((axis, i) => axis === camera?.target[i])) throw new ToolArgsError([`${name}: camera must look at a different point.`])
+    }
     if (step.region !== undefined) {
       if (label === undefined) throw new ToolArgsError([`${name}: region needs shot or save in the same step.`])
       const { x, y, width, height } = step.region
@@ -298,16 +417,17 @@ function checkSteps(steps: readonly StepArgs[]): PlayStep[] {
         throw new ToolArgsError([`${name}: region needs x and y of 0 or more and a width and height of at least 1.`])
       }
     }
-    if (label === undefined) return { ...action === undefined ? {} : { action }, wait }
+    if (label === undefined) return { number, ...action === undefined ? {} : { action }, wait }
     shots += 1
     if (shots > MAX_SHOTS) throw new ToolArgsError([`A call takes at most ${MAX_SHOTS} shots; ${name} would take shot ${shots}.`])
     const shot: PlannedShot = {
       number: shots,
+      ...camera === undefined ? {} : { camera },
       label,
       ...step.save === undefined ? {} : { save: step.save },
       ...step.region === undefined ? {} : { region: step.region },
     }
-    return { ...action === undefined ? {} : { action }, wait, shot }
+    return { number, ...action === undefined ? {} : { action }, wait, shot }
   })
 }
 
@@ -493,7 +613,7 @@ class Playthrough {
   }
 
   /**
-   * Run one step: its action, a frame for the game to take it, its wait, and its shot.
+   * Run one step, or one part of a step with several actions: its action, a frame for the game to take it, its wait, and its shot.
    * @param step - the checked step.
    * @returns the step's result value without its printed lines.
    * @throws the call's cancellation; any other failure is part of the value.
@@ -518,6 +638,7 @@ class Playthrough {
 
   private result(step: PlayStep, done: Partial<StepValue>): StepValue {
     return {
+      step: step.number,
       action: step.action?.kind ?? 'none',
       ...step.action?.kind === 'click' ? { target: step.action.target } : {},
       ...done,
@@ -568,6 +689,22 @@ class Playthrough {
     const { run, session } = this.setup
     if (action === undefined) return {}
     switch (action.kind) {
+      case 'measure': {
+        try {
+          const reply = await run.performance(action.seconds, 0, false, this.signal)
+          const summary = summarizePerformance(reply, run.view().windowless)
+          return {
+            sample: {
+              seconds: summary.seconds, frames: summary.frames, fps: summary.fps, timedOut: summary.timedOut,
+              p95Ms: summary.frameMs.p95, p99Ms: summary.frameMs.p99,
+              drawCalls: summary.drawn.drawCalls.mean, nodes: summary.objects.nodes.end,
+              ...summary.gpuMs === undefined ? {} : { gpuMs: summary.gpuMs.mean },
+            },
+          }
+        } catch (error) {
+          throw this.failure('action', error)
+        }
+      }
       case 'code': {
         const remaining = Math.max(1, this.setup.deadline - Date.now())
         try {
@@ -593,16 +730,30 @@ class Playthrough {
         }
       }
       case 'events': {
-        const delivered = windowEvents(session, run, action.events, 'window')
+        const view = run.view()
+        // A replay sends the same input every time, so its mouse starts at the window's center, not where it is now.
+        const delivered = action.replay === undefined
+          ? windowEvents(session, run, action.events, 'window')
+          : placePointer(action.events, { width: view.width ?? 0, height: view.height ?? 0 })
         let reply
         try {
-          reply = await run.input(delivered, this.signal)
+          reply = await run.input(delivered, this.signal, action.replay)
         } catch (error) {
           throw this.failure('action', error)
         }
         if (reply.timedOut) {
           throw new StepFailure('action', `the input reached its real-time limit after ${reply.events} of its ${delivered.length} events; `
             + 'the keys and buttons it held were released', { partial: { events: reply.events } })
+        }
+        if (action.replay !== undefined) {
+          const { checkpoint } = reply
+          if (checkpoint === undefined) throw new StepFailure('action', 'the runner did not return a replay checkpoint')
+          const expected = action.replay.checkpoint
+          if (expected !== undefined && checkpoint !== expected) {
+            throw new StepFailure('action', `replay diverged, expected ${JSON.stringify(expected)}, got ${JSON.stringify(checkpoint)}`,
+              { partial: { events: reply.events, checkpoint } })
+          }
+          return { events: reply.events, checkpoint }
         }
         return { events: reply.events }
       }
@@ -669,6 +820,18 @@ class Playthrough {
       if (view.width === undefined || view.height === undefined) throw new Error('the game has not reported its window size yet')
       const full = view.width
       const shown = Math.min(full, playSheetGrid(1, view.width, view.height).cellWidth)
+      if (shot.camera !== undefined) {
+        if (taker === undefined && file === undefined) return
+        const scale = Math.min(1, (file === undefined ? shown : VIEW_SIZE.max) / full, VIEW_SIZE.max / view.height)
+        const drawn = await run.drawView({
+          width: Math.max(16, Math.round(full * scale)), height: Math.max(16, Math.round(view.height * scale)), camera: shot.camera,
+        }, this.signal)
+        await file?.write(drawn.image)
+        if (taker !== undefined) this.shots.push(drawn.image)
+        this.window ??= { width: full, height: view.height }
+        this.frame = drawn.meta.frame
+        return
+      }
       const region = shot.region === undefined ? undefined : windowRegion(shot.region, 'window', session, run, full)
       if (taker === undefined) {
         if (file === undefined) return
@@ -773,6 +936,14 @@ function describeAction(step: StepValue): string | undefined {
   switch (step.action) {
     case 'none':
       return undefined
+    case 'measure': {
+      const sample = step.sample
+      if (sample === undefined) return `measure: ${sentence(failure)}`
+      if (sample.frames === 0) return 'measure: no frame finished during the sample.'
+      const gpu = sample.gpuMs === undefined ? '' : `, GPU mean ${sample.gpuMs} ms`
+      return `measure: ${sample.fps} FPS over ${sample.seconds} s, p95 ${sample.p95Ms} ms, p99 ${sample.p99Ms} ms${gpu}, `
+        + `${sample.drawCalls} draw calls/frame, ${sample.nodes} nodes.${sample.timedOut ? ' Sample timed out.' : ''}`
+    }
     case 'code':
       // The game's own message names the code and ends with its errors by line, which take no period.
       if (failed !== undefined) return failure.startsWith('the code ') ? `code ${failure.slice('the code '.length)}` : `code: ${sentence(failure)}`
@@ -780,6 +951,7 @@ function describeAction(step: StepValue): string | undefined {
       return `code: ${step.valueType ?? 'Nil'}: ${clip(JSON.stringify(step.value ?? null), MESSAGE_CHARS)}.`
     case 'events':
       if (failed !== undefined) return `events: ${sentence(failure)}`
+      if (step.checkpoint !== undefined) return `events: replayed ${step.events ?? 0} events. Checkpoint ${JSON.stringify(step.checkpoint)}.`
       return `events: sent ${step.events ?? 0} ${step.events === 1 ? 'event' : 'events'}.`
     case 'click': {
       const head = `click ${JSON.stringify(step.target ?? '')}`
@@ -798,12 +970,12 @@ function describeAction(step: StepValue): string | undefined {
 }
 
 /**
- * The line of a step, with the lines the game printed during it below it.
- * @param number - the step's number, from 1.
+ * The line of a step, or of a part of a step with several actions, with the lines the game printed during it below it.
  * @param step - the step's result value.
+ * @param before - the result value before it, if any, which another part of the same step has.
  * @returns the lines.
  */
-function describePlayStep(number: number, step: StepValue): string {
+function describePlayStep(step: StepValue, before: StepValue | undefined): string {
   const parts: string[] = []
   const action = describeAction(step)
   if (action !== undefined) parts.push(action)
@@ -819,7 +991,7 @@ function describePlayStep(number: number, step: StepValue): string {
     if (step.failure?.at === 'shot') parts.push(`${label} failed: ${sentence(failure)}`)
     else parts.push(step.shot.path === undefined ? `${label}.` : `${label}, saved to ${step.shot.path}.`)
   }
-  const lines = [`${number}. ${parts.join(' ')}`.trimEnd()]
+  const lines = [`${before?.step === step.step ? '   Then' : `${step.step}.`} ${parts.join(' ')}`.trimEnd()]
   for (const line of step.printed ?? []) lines.push(`   Printed: ${line}`)
   if (step.morePrinted !== undefined) lines.push(`   … and ${step.morePrinted} more printed lines; read them with godot_logs.`)
   return lines.join('\n')
@@ -845,7 +1017,7 @@ function describeStop(value: PlayValue): string {
   if (value.loadFailed === true) return `A script failed to load, so ${count === 1 ? 'the step' : `the ${count} steps`} did not run.`
   const stop = value.stop
   if (stop === undefined) return ''
-  const rest = stop.step < count ? `; ${notRun(stop.step + 1, count)}` : ''
+  const rest = `${stop.partly === true ? ', before the rest of that step' : ''}${stop.step < count ? `; ${notRun(stop.step + 1, count)}` : ''}`
   switch (stop.why) {
     case 'failed':
       return rest === '' ? '' : `The steps stopped at step ${stop.step}${rest}.`
@@ -854,6 +1026,7 @@ function describeStop(value: PlayValue): string {
       return `The game ended during step ${stop.step}${phase}${rest}.${stop.message === undefined ? '' : `\n${stop.message}`}`
     }
     case 'time':
+      if (stop.partly === true) return `The time limit of ${value.timeoutSeconds} s for the steps passed during step ${stop.step}${rest}.`
       return `The time limit of ${value.timeoutSeconds} s for the steps passed before step ${stop.step}; ${notRun(stop.step, count)}.`
     /* v8 ignore next -- the stops are closed; this retains compile-time exhaustiveness. */
     default: return assertNever(stop.why, 'godot_play stop')
@@ -907,17 +1080,18 @@ export function playtestTools(host: GodotToolHost, surface: GodotToolSurface): T
     defineTool({
       name: 'godot_play',
       description: 'Test the game in one call: restart it when a project file changed since it started, run steps in order, and return each step\'s '
-        + 'value and printed lines, the new errors and warnings, and one image that shows every shot as a numbered tile. A step does one of code, '
-        + 'events, or click, then waits, then takes its shot; a step that fails stops the rest, and when a script fails to load at the restart no '
-        + 'step runs. One shot comes at the window\'s size; more shots share the image, so tiles of a 1280x720 window are 1010 px wide with 2 shots, '
-        + '825 with 3, 715 with 4, 584 with 6, 476 with 9, and 357 with 16. The restart keeps the launch options of the last godot_run; without '
-        + 'one, the call starts the main scene as godot_run does.',
+        + 'value and printed lines, the new errors and warnings, and one image that shows every shot as a numbered tile. A step does code, events, '
+        + 'click, or measure, then waits, then takes its shot; several of them in one step run in the order given, its wait included. A step that '
+        + 'fails stops the rest, and when a script fails to load at the restart no step runs. One shot comes at the window\'s size; more shots share '
+        + 'the image, so tiles of a 1280x720 window are 1010 px wide with 2 shots, 825 with 3, 715 with 4, 584 with 6, 476 with 9, and 357 with 16. '
+        + 'The restart keeps the launch options of the last godot_run; without one, the call starts the main scene as godot_run does.',
       parameters: {
         project: {
           type: 'string',
           description: 'Folder containing project.godot, relative to the working directory. Default: the running game\'s project, or the nearest project.godot.',
         },
-        steps: { type: 'array', required: true, items: STEP_SCHEMA, description: 'Steps in order.' },
+        // Open, because checkSteps names a field that no step has, and takes a label.
+        steps: { type: 'array', required: true, items: { ...STEP_SCHEMA, additionalProperties: true }, description: 'Steps in order.' },
         restart: {
           type: 'boolean',
           description: 'true restarts the game first; false keeps it running, unless it is still stuck in the frame in which an earlier call\'s time '
@@ -931,7 +1105,7 @@ export function playtestTools(host: GodotToolHost, surface: GodotToolSurface): T
           const head = [
             describePlayStart(value),
             ...value.issues === undefined || value.issues.length === 0 ? [] : [formatStartupIssues(value.issues, value.moreIssues ?? 0)],
-            ...value.steps.map((step, index) => describePlayStep(index + 1, step)),
+            ...value.steps.map((step, index) => describePlayStep(step, value.steps[index - 1])),
             describeStop(value),
           ].filter(line => line !== '').join('\n')
           const image = describePlayImage(value)
@@ -948,6 +1122,7 @@ export function playtestTools(host: GodotToolHost, surface: GodotToolSurface): T
       },
       async execute(args, exec) {
         const steps = checkSteps(args.steps)
+        const stepCount = args.steps.length
         const seconds = args.timeout_seconds ?? PLAY_SECONDS.default
         if (!(seconds >= PLAY_SECONDS.min && seconds <= PLAY_SECONDS.max)) {
           throw new ToolArgsError([`timeout_seconds must be from ${PLAY_SECONDS.min} to ${PLAY_SECONDS.max}.`])
@@ -974,11 +1149,11 @@ export function playtestTools(host: GodotToolHost, surface: GodotToolSurface): T
           if (begun.start !== 'kept') {
             await awaitStartupLogs(run, exec.signal)
             const failure = await endedFailure(run, session)
-            if (failure !== undefined) throw restated(failure, `${describePlayStart(startValue(begun, run, steps.length, seconds))}\n${failure.message}`, exec.signal)
+            if (failure !== undefined) throw restated(failure, `${describePlayStart(startValue(begun, run, stepCount, seconds))}\n${failure.message}`, exec.signal)
             issues = await startupIssues(run, session)
           }
           const base: PlayValue = {
-            ...startValue(begun, run, steps.length, seconds),
+            ...startValue(begun, run, stepCount, seconds),
             ...issues === undefined ? {} : { issues: issues.entries, ...issues.more > 0 ? { moreIssues: issues.more } : {} },
           }
           // A script that only the import step failed to load, such as an editor plugin's, leaves the game itself running.
@@ -999,9 +1174,9 @@ export function playtestTools(host: GodotToolHost, surface: GodotToolSurface): T
           let printedLeft = CALL_PRINTED_LINES
           try {
             for (const [index, step] of steps.entries()) {
-              const number = index + 1
+              const { number } = step
               if (limit.signal.aborted) {
-                stop = { step: number, why: 'time' }
+                stop = { step: number, why: 'time', ...steps[index - 1]?.number === number ? { partly: true } : {} }
                 break
               }
               const range: StepRange = { step: number, from: run.logs.lastSeq, to: Number.POSITIVE_INFINITY }
@@ -1018,16 +1193,18 @@ export function playtestTools(host: GodotToolHost, surface: GodotToolSurface): T
               })
               if (result.failure === undefined) continue
               listed = play.listed
+              const partly = steps[index + 1]?.number === number ? { partly: true } : {}
               if (await gameEnded(run)) {
                 const view = run.view()
                 stop = {
                   step: number,
+                  ...partly,
                   why: 'ended',
                   ...run.terminal ? { phase: view.phase } : {},
                   ...view.message === undefined ? {} : { message: view.message },
                 }
               } else {
-                stop = { step: number, why: 'failed' }
+                stop = { step: number, ...partly, why: 'failed' }
               }
               break
             }

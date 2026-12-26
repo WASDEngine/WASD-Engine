@@ -98,6 +98,33 @@ export interface GameAddonToolHost {
    * @throws when there is no project, its folder holds several, or the path is on another computer.
    */
   project(requested: string | undefined, exec: ToolRunContext): Promise<string>
+  /**
+   * The game project that add-ons go into: the one that {@link project} finds or, for a game that has none yet, a Godot
+   * project that this call starts in the folder where that one looked.
+   * @param requested - the `project` argument, or undefined for the nearest project.
+   * @param ids - the ids of the add-ons.
+   * @param exec - the call's execution.
+   * @returns the project.
+   * @throws as {@link project} does, also when the folder is none where a game starts, when agents get no Godot tools, and
+   *   when the add-ons do not tell which engine the game is made with.
+   */
+  installProject(requested: string | undefined, ids: readonly string[], exec: ToolRunContext): Promise<InstallProject>
+}
+
+/** The game project that an installation puts add-ons into. */
+export interface InstallProject {
+  /** Absolute game project folder. */
+  readonly dir: string
+  /** The Godot project that the call started; undefined for a project that was there. */
+  readonly started?: {
+    /** The settings of its `project.godot` in a few words, such as `Godot 4.8 and Jolt Physics`. */
+    readonly settings: string
+    /**
+     * Take the project away again, for a call that installed nothing: delete its `project.godot`, unless something
+     * changed that file since.
+     */
+    readonly withdraw: () => Promise<void>
+  }
 }
 
 /** How one surface's descriptions name projects, and how its results point to add-on guides. */
@@ -129,7 +156,7 @@ export interface GameAddonToolWording {
 
 /** Wording of the Session's own tool, whose agent reads an installed add-on's guide as the skill of its id. */
 export const SESSION_WORDING: GameAddonToolWording = {
-  project: 'Folder containing project.godot or one .uproject file (Blender add-ons only for Unreal), relative to the working directory. Defaults to the nearest project.',
+  project: 'Folder containing project.godot or one .uproject file (Blender add-ons only for Unreal), relative to the working directory. Defaults to the nearest project. For a game without one, install writes a project.godot in this folder or the working directory.',
   installed: (ids, scripted) => {
     const [id] = ids
     if (ids.length === 1 && id !== undefined) {
@@ -288,6 +315,7 @@ const OUTPUT_SCHEMA = {
           description: 'The add-ons that were not installed, with why.',
           items: { type: 'object', additionalProperties: false, properties: { id: STRING, reason: STRING } },
         },
+        started: { type: 'string', description: 'The settings of the project.godot that the call wrote for a game that had none.' },
         imported: { ...BOOLEAN, description: 'Whether the project was imported once after the installations.' },
         importIssues: STRINGS,
         notes: { ...STRINGS, description: 'Facts about the call as a whole, such as a skipped import.' },
@@ -467,7 +495,9 @@ function reasonText(reason: string): string {
 function installText(install: InstallValue, projectDir: string | undefined, wording: GameAddonToolWording): string {
   const where = projectDir === undefined ? '' : ` in ${projectDir}`
   const paths = (addon: InstallValue['addons'][number]): string => addon.paths.length === 0 ? '' : `: ${addon.paths.join(', ')}`
-  const lines: string[] = []
+  const lines = install.started === undefined
+    ? []
+    : [`Wrote project.godot${where}, which had none, with ${install.started}. Edit that file for other settings, the main scene, and input actions: a new one would lose what the add-ons set in it.`]
   const [only] = install.addons
   if (only !== undefined && install.addons.length === 1 && install.failed.length === 0) {
     lines.push(only.unchanged
@@ -843,7 +873,7 @@ export function gameAddonToolDefinition(host: GameAddonToolHost, wording: GameAd
       id: { type: 'string', description: 'For guide, api, install, and remove: the add-on id from search; for guide also the name of a guide that a search without words lists.' },
       ids: { type: 'array', items: { type: 'string' }, description: `For guide, api, and install: up to ${String(MOST_IDS)} add-on ids in place of id, which one call reads or installs together.` },
       reference: { type: 'string', description: 'For guide: a file that the guide links, such as references/asset-packs.md, when its result says the file did not fit there; the result is that file. For api: a script of the add-on, such as ui_icons.gd, when its list says the script did not fit or was shortened; the result is that script\'s list.' },
-      replace: { type: 'boolean', description: 'For install, applying to every add-on that the call names: replace a copy of it that is already in addons/ without a WASD Engine record, or a newer version of it than the catalog\'s. Default: false.' },
+      replace: { type: 'boolean', description: 'For install, applying to every add-on that the call names: allow a downgrade of a clean installation. Default: false. Local edits and unverified copies always require the user to review the files in Add-ons, also before removal.' },
       project: { type: 'string', description: wording.project },
     },
     output: {
@@ -934,11 +964,21 @@ export function gameAddonToolDefinition(host: GameAddonToolHost, wording: GameAd
         }
         case 'install': {
           const ids = requireIds(args, 'install')
-          const projectDir = await host.project(args.project, exec)
+          const project = await host.installProject(args.project, ids, exec)
           using limit = installTimeLimit(started)
           const signal = AbortSignal.any([exec.signal, limit.signal])
-          const result = await manager.installAll(projectDir, ids, { replace: args.replace === true }, signal)
-          return { action: 'install', projectDir, install: installValue(result, wording) }
+          let result: GameAddonBatchInstallResult
+          try {
+            result = await manager.installAll(project.dir, ids, { replace: args.replace === true }, signal)
+          } catch (error) {
+            await project.started?.withdraw().catch((left: unknown) => {
+              // The project.godot stays for the next installation; the add-ons' own failure says what to do.
+              void left
+            })
+            throw error
+          }
+          const install = installValue(result, wording)
+          return { action: 'install', projectDir: project.dir, install: project.started === undefined ? install : { ...install, started: project.started.settings } }
         }
         case 'remove': {
           const id = requireId(args.id, 'remove')

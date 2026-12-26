@@ -5,10 +5,11 @@
  * as the Other agents section ({@link AgentSetupSection}), with the choice of how the user builds games, which the
  * introduction asks first.
  */
-import { useCallback, useEffect, useId, useRef, useState, type RefObject } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, type ChangeEvent, type RefObject } from 'react'
 import {
-  Button, IconCheckOutlineRegular, IconLinkOutlineMedium, IconLoadingOutlineRegular, IconWarningTriangleOutlineRegular,
+  Button, IconCheckOutlineRegular, IconLinkOutlineMedium, IconLoadingOutlineRegular, IconWarningTriangleOutlineRegular, Input,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { GameMcpAccessId, GameMcpPrivateAccess, GameMcpPrivateSetup } from '@deepseek-ai/dsh-game-mcp/types'
 import type { ConfigFormSnapshot } from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { OnboardingSettings, OnboardingWorkflow } from '@deepseek-ai/dsh-client-ui-settings-account/client'
 import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -58,6 +59,10 @@ export interface AgentSetupSectionInjected extends AgentSetupInjected {
    * @returns whether the Host accepted it; a transport failure rejects.
    */
   readonly setWorkflow: (workflow: OnboardingWorkflow) => Promise<boolean>
+  /** Issue a separate credential for this DNS name. Only the initiating window receives it. */
+  readonly enablePrivateAccess: (hostname: string) => Promise<GameMcpPrivateSetup>
+  /** Revoke only the credential shown at the time of the press. */
+  readonly revokePrivateAccess: (id: GameMcpAccessId) => Promise<boolean>
 }
 
 /** Props of {@link AgentSetupStep}. */
@@ -253,13 +258,86 @@ function WorkflowChoice({ workflow, disabled, setWorkflow, t }: {
   </fieldset>
 }
 
+/** The private token stays in this panel until the owner leaves Settings. It never enters the prompt or the DOM. */
+function PrivateConnection({ url, access, enablePrivateAccess, revokePrivateAccess, copyText, t }: {
+  readonly url: string
+  readonly access: GameMcpPrivateAccess | undefined
+  readonly t: Translate
+} & Pick<AgentSetupSectionInjected, 'enablePrivateAccess' | 'revokePrivateAccess' | 'copyText'>) {
+  const [hostname, setHostname] = useState('')
+  const [issued, setIssued] = useState<Extract<GameMcpPrivateSetup, { ok: true }> | null>(null)
+  const [state, setState] = useState<'idle' | 'busy' | 'copied' | 'invalid' | 'failed' | 'copyFailed'>('idle')
+  const busy = state === 'busy'
+  const canCopy = issued !== null && issued.access.id === access?.id
+  const changeName = useCallback((event: ChangeEvent<HTMLInputElement>): void => {
+    setHostname(event.currentTarget.value)
+    setState('idle')
+  }, [])
+  const enable = useCallback((): void => {
+    setState('busy')
+    void enablePrivateAccess(hostname.trim()).then((result) => {
+      if (result.ok) {
+        setIssued(result)
+        setState('idle')
+      } else setState(result.error === 'invalid' ? 'invalid' : 'failed')
+    }, () => { setState('failed') })
+  }, [enablePrivateAccess, hostname])
+  const revoke = useCallback((): void => {
+    if (access === undefined) return
+    setState('busy')
+    void revokePrivateAccess(access.id).then((revoked) => {
+      if (revoked) setIssued(null)
+      setState(revoked ? 'idle' : 'failed')
+    }, () => { setState('failed') })
+  }, [access, revokePrivateAccess])
+  const copy = useCallback((): void => {
+    if (!canCopy) return
+    setState('busy')
+    void copyText(issued.token).then((ok) => { setState(ok ? 'copied' : 'copyFailed') }, () => { setState('copyFailed') })
+  }, [canCopy, copyText, issued])
+  return <details className={css.network}>
+    <summary className={css.networkTitle}>
+      {access === undefined ? t('private.setup') : t('private.active', { hostname: access.hostname })}
+    </summary>
+    <div className={css.networkContent} aria-busy={busy}>
+      <p className={css.intro}>{t('private.proxy', { url })}</p>
+      <p className={css.warning}>{t('private.warning')}</p>
+      {access === undefined && <>
+        <label className={css.networkLabel}>
+          {t('private.hostname')}
+          <Input autoComplete="off" spellCheck={false} value={hostname} disabled={busy} aria-invalid={state === 'invalid'}
+            onChange={changeName} />
+        </label>
+        <Button variant="outline" size="sm" disabled={busy || hostname.trim() === ''} onClick={enable}>
+          {t('private.enable')}
+        </Button>
+      </>}
+      {access !== undefined && <>
+        <p className={css.intro}>{t('private.connect', { url: `https://${access.hostname}/mcp` })}</p>
+        <p className={css.intro}>{t(canCopy ? 'private.save' : 'private.replace')}</p>
+        <div className={css.networkActions}>
+          {canCopy && <Button variant="outline" size="sm" disabled={busy} onClick={copy}>
+            {t(state === 'copied' ? 'copied' : 'private.copy')}
+          </Button>}
+          <Button variant="outline" size="sm" disabled={busy} onClick={revoke}>{t('private.revoke')}</Button>
+        </div>
+      </>}
+      {state === 'failed' && <p className={css.workflowFailed} role="alert">{t('private.failed')}</p>}
+      {state === 'copyFailed' && <p className={css.workflowFailed} role="alert">{t('private.copyFailed')}</p>}
+      {state === 'invalid' && <p className={css.workflowFailed} role="alert">{t('private.invalid')}</p>}
+    </div>
+  </details>
+}
+
 /**
  * The Other agents section of Settings: the same setup, for agents to connect later, and the choice of how the user
  * builds games while the Host serves the introduction's progress.
  * @param props - the followed server, the introduction's progress and its save, and copy.
  * @returns the section.
  */
-export function AgentSetupSection({ useServer, useOnboarding, copyText, setWorkflow, t }: AgentSetupSectionProps) {
+export function AgentSetupSection({
+  useServer, useOnboarding, copyText, setWorkflow, enablePrivateAccess, revokePrivateAccess, t,
+}: AgentSetupSectionProps) {
   const snapshot = useServer(value => value)
   const onboarding = useOnboarding(value => value)
   return <section className={css.section} aria-labelledby="game-mcp-agent-setup-title">
@@ -267,6 +345,10 @@ export function AgentSetupSection({ useServer, useOnboarding, copyText, setWorkf
     <p className={css.intro}>{t('description')}</p>
     <AgentLogos label={t('logos.label')} />
     <PromptBox snapshot={snapshot} copyText={copyText} t={t} />
+    {!snapshot.disconnected && snapshot.view?.state === 'listening' && snapshot.view.url !== undefined && (
+      <PrivateConnection url={snapshot.view.url} access={snapshot.view.privateAccess} copyText={copyText} t={t}
+        enablePrivateAccess={enablePrivateAccess} revokePrivateAccess={revokePrivateAccess} />
+    )}
     {onboarding.status !== 'unavailable' && <WorkflowChoice workflow={onboarding.value?.workflow ?? null}
       disabled={onboarding.status !== 'ready' || !onboarding.writable} setWorkflow={setWorkflow} t={t} />}
   </section>

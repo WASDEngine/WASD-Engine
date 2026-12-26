@@ -47,6 +47,7 @@ function call(overrides: Partial<GameMcpCall> = {}): GameMcpCall {
     signal: new AbortController().signal,
     session: () => Promise.reject(new Error('no Session in this spec')),
     reveal: () => {},
+    projects: [],
     ...overrides,
   }
 }
@@ -84,8 +85,7 @@ describe('GameToolCatalog.tools', () => {
     })
     expect(callTool).toMatchObject({ name: CALL_TOOL, inputSchema: { required: ['name'] } })
     expect(create).toMatchObject({ name: CREATE_PROJECT_TOOL, title: 'Create game project', inputSchema: { required: ['name'] } })
-    // The Blender tools take project only with session, so the description sends the path to no tool's project; the
-    // call's result says how the game tools take it.
+    // The call's result, not the description, says that the game tools take the path as project.
     expect(create?.description).toBe('Create a new game project in WASD Engine: a new folder for the game, which WASD Engine lists among the user\'s '
       + 'game projects. Returns the folder\'s absolute path, where you make the game.')
     expect(Object.keys(create?.inputSchema.properties ?? {})).toEqual(['name', 'location', 'model'])
@@ -493,6 +493,18 @@ describe('GameToolCatalog.run', () => {
     const text = (result.content[0] as { text: string }).text
     expect(text.length).toBeLessThan(110_000)
     expect(text).toMatch(/\[output truncated: \d+ more characters\]$/u)
+  })
+
+  it('adds structured results only to opted-in successes whose complete JSON fits the limit', async () => {
+    const catalog = new GameToolCatalog(() => [], () => {})
+    const run = (text: string, structuredContent: boolean, definition = echoDefinition()) => catalog.run({
+      provider: provider('alpha', []), tool: { name: 'alpha_echo', definition, structuredContent },
+    }, { text }, call())
+    const exact = 'x'.repeat(100_000 - JSON.stringify({ echoed: '' }).length)
+    expect((await run(exact, true)).structuredContent).toEqual({ echoed: exact })
+    expect((await run(exact + 'x', true)).structuredContent).toBeUndefined()
+    expect((await run('abc', false)).structuredContent).toBeUndefined()
+    expect((await run('', true, failing)).structuredContent).toBeUndefined()
   })
 
   it('cuts a long text and a long parameter description before an emoji that the cut would split', async () => {

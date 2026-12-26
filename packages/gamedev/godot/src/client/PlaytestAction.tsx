@@ -4,9 +4,10 @@
  * Session and starts it unless one runs (`playtest.ts`).
  */
 import { useState } from 'react'
-import { IconLoadingOutlineRegular, IconPlayOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { IconLoadingOutlineRegular, IconPlayOutlineRegular, IconStopFillRegular, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { WorkspaceId } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type {} from '@deepseek-ai/dsh-client-ui-game-mcp/client'
+import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { GameFailure } from './actions.ts'
 import { failureText } from './GameTab.tsx'
@@ -15,6 +16,8 @@ import css from './PlaytestAction.module.css'
 
 /** Registration-side dependencies of {@link PlaytestAction}. */
 export interface PlaytestInjected {
+  /** Show the confirmation before stopping all games and Godot jobs in this project. */
+  readonly askRelease: (workspaceId: WorkspaceId, title: string) => void
   /**
    * Show the project's game in the Game tab of its Session and start it unless one runs.
    * @param workspaceId - the project.
@@ -32,7 +35,8 @@ export type PlaytestActionProps = PropsRuntime<'game-mcp.projects.play'> & Props
  * @param props - the project, the Playtest operation, and copy.
  * @returns the button, before the failure of its last Playtest.
  */
-export function PlaytestAction({ workspaceId, title, playtest, t }: PlaytestActionProps) {
+export function PlaytestAction({ workspaceId, title, playtest, askRelease, useWorkspaceAccess, t }: PlaytestActionProps) {
+  const canRelease = useWorkspaceAccess(workspaceId, 'godot/releaseProject')
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<GameFailure>()
   const start = (): void => {
@@ -49,6 +53,12 @@ export function PlaytestAction({ workspaceId, title, playtest, t }: PlaytestActi
       {busy ? <IconLoadingOutlineRegular size={18} className={css.spinner} /> : <IconPlayOutlineRegular size={18} />}
       {t('playtest.action')}
     </button>
+    {canRelease && <Tooltip label={t('release.action')}>
+      <button type="button" className={css.release} aria-label={t('release.title', { title })}
+        onClick={() => { askRelease(workspaceId, title) }}>
+        <IconStopFillRegular size={16} />
+      </button>
+    </Tooltip>}
     {failure !== undefined && <span className={css.failure} role="alert">{failureText(failure, t)}</span>}
   </>
 }

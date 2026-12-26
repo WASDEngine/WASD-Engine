@@ -91,7 +91,7 @@ SYSTEM_LIBRARY_PREFIXES = ("/usr/lib/", "/System/Library/")
 
 # Files the Windows runtime must hold: the program that Git for Windows makes for other programs to start, which puts
 # MinGit's shell, which local transports run, on Git's PATH; Git itself; and the license file of Git for Windows.
-WINDOWS_REQUIRED = ("cmd/git.exe", "mingw64/bin/git.exe", "LICENSE.txt")
+WINDOWS_REQUIRED = ("cmd/git.exe", "ucrt64/bin/git.exe", "LICENSE.txt")
 # Longest path inside the Windows runtime. The Desktop app's runtime folder,
 # C:\Users\<name>\AppData\Local\Programs\WASD Engine\resources\app.asar.unpacked\dsh\node_modules\@deepseek-ai\dsh-git-runtime\runtime\win32-x64\,
 # takes 137 characters before the user name, so 80 more fit the 259 characters that Windows allows a path for user

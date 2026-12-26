@@ -112,6 +112,12 @@ export interface GameMcpServing {
    */
   call(client: GameMcpClient, signal: AbortSignal): GameMcpCall
   /**
+   * Remember that an agent works in a game project, for the `projects` of its later calls.
+   * @param client - calling agent.
+   * @param project - the folder that its call named.
+   */
+  usedProject(client: GameMcpClient, project: string): void
+  /**
    * Run one call of the create tool, which creates a game project without a Session.
    * @param args - the agent's arguments.
    * @param call - the calling agent and the call's cancellation.
@@ -139,10 +145,11 @@ export interface GameMcpServing {
  * The authentication information that carries a request's caller to its handlers.
  * @param token - the verified access token.
  * @param client - the agent that sent the request.
+ * @param remote - whether a private proxy credential admitted the request.
  * @returns the information.
  */
-export function authInfoFor(token: string, client: GameMcpClient): AuthInfo {
-  return { token, clientId: client.id, scopes: [], extra: { title: client.title } }
+export function authInfoFor(token: string, client: GameMcpClient, remote = false): AuthInfo {
+  return { token, clientId: client.id, scopes: [], extra: { title: client.title, remote } }
 }
 
 function clientOf(info: AuthInfo | undefined): GameMcpClient {
@@ -232,14 +239,17 @@ function progressWhileRunning(context: ServerContext, intervalMs: number, report
  * @param name - tool name.
  * @param args - arguments as the agent sent them.
  * @param call - the bound call.
+ * @param remote - whether a private proxy credential admitted the request.
  * @returns the MCP result.
  */
-async function callTool(serving: GameMcpServing, name: string, args: JsonObject, call: GameMcpCall): Promise<McpCallResult> {
+async function callTool(
+  serving: GameMcpServing, name: string, args: JsonObject, call: GameMcpCall, remote: boolean,
+): Promise<McpCallResult> {
   const catalog = serving.catalog
   if (name === SEARCH_TOOL) {
     const query = typeof args.query === 'string' ? args.query : ''
     const plugin = typeof args.plugin === 'string' ? args.plugin : undefined
-    return { content: [{ type: 'text', text: await catalog.search(query, plugin, call.signal) }] }
+    return { content: [{ type: 'text', text: await catalog.search(query, plugin, call.signal, remote) }] }
   }
   if (name === CREATE_PROJECT_TOOL) return serving.createProject(args, call)
   let target = name
@@ -249,11 +259,15 @@ async function callTool(serving: GameMcpServing, name: string, args: JsonObject,
     if (args.arguments !== undefined && !isObject(args.arguments)) return errorResult(`${CALL_TOOL}: arguments must be an object.`)
     target = args.name
     targetArgs = args.arguments ?? {}
-    if (target === SEARCH_TOOL || target === CALL_TOOL || target === CREATE_PROJECT_TOOL) return callTool(serving, target, targetArgs, call)
+    if (target === SEARCH_TOOL || target === CALL_TOOL || target === CREATE_PROJECT_TOOL) {
+      return callTool(serving, target, targetArgs, call, remote)
+    }
   }
   const entry = catalog.tools().find(candidate => candidate.tool.name === target)
   if (entry === undefined) return errorResult(`WASD Engine has no game tool named ${JSON.stringify(target)}; ${SEARCH_TOOL} lists the tools.`)
   const result = await catalog.run(entry, targetArgs, call)
+  // Every game tool that takes a game project's folder calls it project.
+  if (result.isError !== true && typeof targetArgs.project === 'string') serving.usedProject(call.client, targetArgs.project)
   if (entry.provider.spendsUsage !== true) return result
   serving.spentUsage()
   if (result.isError !== true) return result
@@ -285,18 +299,23 @@ export function createGameMcpHandler(serving: GameMcpServing, report: (error: Er
       return REFUSED
     }
   }
-  return createMcpHandler(() => {
+  return createMcpHandler(({ authInfo, requestInfo }) => {
     const catalog = serving.catalog
+    const remote = authInfo?.extra?.remote === true
     // oxlint-disable-next-line typescript/no-deprecated -- unlike McpServer, the low-level Server lists JSON Schemas unchanged.
     const server = new Server({ name: SERVER_NAME, title: 'WASD Engine', version: SERVER_VERSION }, {
       capabilities: { tools: {} },
-      instructions: catalog.instructions(),
+      instructions: catalog.instructions(remote),
       requestState: { verify },
     })
     // Every listed schema is an object schema: the catalog's own, `defineTool`'s, or one an MCP server listed.
     server.setRequestHandler('tools/list', () => ({ tools: catalog.listing().map(tool => ({ ...tool, inputSchema: tool.inputSchema as Tool['inputSchema'] })) }))
     function answer(result: McpCallResult): CallToolResult {
-      return server.projectCallToolResult({ ...result.isError === true ? { isError: true } : {}, content: [...result.content] }, undefined)
+      return server.projectCallToolResult({
+        ...result.isError === true ? { isError: true } : {},
+        content: [...result.content],
+        ...result.structuredContent === undefined ? {} : { structuredContent: result.structuredContent },
+      }, undefined)
     }
     server.setRequestHandler('tools/call', async (request, context): Promise<CallToolResult | InputRequiredResult> => {
       using _running = serving.running()
@@ -322,9 +341,13 @@ export function createGameMcpHandler(serving: GameMcpServing, report: (error: Er
       if (usage !== undefined) return offered(usage)
       // The SDK parsed the arguments from the request's JSON body.
       const args = (request.params.arguments ?? {}) as JsonObject
-      const call = serving.call(clientOf(context.http?.authInfo), context.mcpReq.signal)
+      const signal = remote && requestInfo !== undefined
+        ? AbortSignal.any([context.mcpReq.signal, requestInfo.signal])
+        : context.mcpReq.signal
+      if (signal.aborted) return answer(errorResult('The request was cancelled.'))
+      const call = serving.call(clientOf(context.http?.authInfo), signal)
       using _progress = progressWhileRunning(context, serving.progressIntervalMs, report)
-      const result = await callTool(serving, request.params.name, args, call)
+      const result = await callTool(serving, request.params.name, args, call, remote)
       if (result.usageOffer !== undefined) return offered(result.usageOffer)
       if (result.confirmation !== undefined && result.isError !== true && declaresUrlElicitation(context)) {
         return inputRequired({

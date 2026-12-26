@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Let Claude Code, Codex, or another agent on this computer use WASD Engine's game tools. The Desktop introduction asks how the user builds games; With another agent leads to the prompt to paste into the agent. Settings keeps the setup as Other agents, and a switch at the main column's top right changes the choice. With that choice, the main column lists the game projects instead of the conversation, with Playtest, Start developing, and agent prompts. When a connected agent starts its game, the window opens its Session. The Host half, [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.md), serves the tools and writes the prompt.
+Let Claude Code, Codex, or another agent use WASD Engine's game tools. The Desktop introduction asks how the user builds games; With another agent leads to the prompt to paste into the agent. Settings keeps the setup as Other agents, and a switch at the main column's top right changes the choice. With that choice, the main column lists the game projects instead of the conversation, with Playtest, Start developing, and agent prompts. When a connected agent starts its game, the window opens its Session. The Host half, [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.md), serves the tools and writes the prompt.
 
 ## Table of Contents
 
@@ -42,6 +42,8 @@ The row takes no configuration, and its Host half does nothing: the row exists s
 
 The step and the section show the same setup: the logos of ChatGPT, Claude, Gemini, Grok, MiniMax, DeepSeek, Kimi, and GLM on white tiles, in the website's order, the setup prompt, a Copy prompt button, and the server's state: starting, waiting for an agent, the name of the agent that connected, an agent that tried to connect with an old token and needs the prompt again, another WASD Engine that serves the agents while this one stands by, the reason the server does not run, or a lost connection to the Host. When the host refuses the clipboard, as an embedded browser does, the button selects the prompt so the user can copy it with the keyboard. The step takes the introduction's heading and classes. Continue finishes the introduction whether or not an agent connected: WASD Engine's introduction shows it at the right of the row under the page, opposite its Back, which returns to the choice before it, and the step shows a Continue of its own only when the introduction passes `next`.
 
+Only in Settings, **Connect over a private network** lets the owner [authorize a private proxy](../game-mcp/README.md#connect-through-a-private-network) through `gameMcp.enablePrivateAccess` or revoke the displayed connection through `gameMcp.revokePrivateAccess`. The server view carries the name and ID of the active grant. Only the panel that created it can copy the separate token, until the owner leaves the panel. The local prompt and the Desktop introduction keep the loopback address.
+
 Below the setup, the section shows the choice as two options, WASD Engine on its own and With another agent. The choice is the `workflow` field of the introduction's progress in the `ui-settings-account` settings namespace, so it belongs to the installation; a failed save says so and keeps the saved choice.
 
 The same choice shows at the top right of the main column as a switch labeled **How you build games**, with **Built-in agent** and **Your agent**: in the conversation header, with or without a Session, while the user builds games in WASD Engine's Sessions, and in the projects view's top strip while they build them with another agent. A choice shows at once while it saves, and the main column follows the saved choice; a refused or failed save shows the saved choice again and says so under the switch for 5 seconds. While the choice loads or the Host takes no writes, the switch shows the saved choice and takes none. Where the row is at most 520px wide, or at most 920px wide with a game project's buttons in it, the switch shows only its icons and names each choice in its tooltip. The arrow keys move the choice, and a choice made from the keyboard hands the focus to the switch of the view that replaces this one.
@@ -58,8 +60,9 @@ Each project's tile holds three slots, which the view declares in root scope onl
 | Slot | Order | Entry | Package | What it does |
 |---|---|---|---|---|
 | `game-mcp.projects.cover` | | The devlog's latest clip | [devlog](../devlog/README.md) | Plays the newest video, muted on a loop, or shows the newest image, such as a GIF, of the project's devlog |
-| `game-mcp.projects.play` | | Playtest | [godot](../godot/README.md) | Shows the project's Session with its Game tab and starts the game |
+| `game-mcp.projects.play` | | Playtest and Release project | [godot](../godot/README.md) | Shows the project's Session with its Game tab and starts the game, or releases its Godot processes after confirmation |
 | `game-mcp.projects.actions` | 10 | Export / Share | [wasd-plugins](../wasd-plugins/README.md) | Writes the prompt that asks the agent to release and share the game, or to export it |
+| `game-mcp.projects.actions` | 15 | Add-ons | [game-addons](../game-addons/README.md) | Reviews changes to installed add-ons before replacing files |
 | `game-mcp.projects.actions` | 20 | Create devlog | [devlog](../devlog/README.md) | Makes the devlog video's folder and writes the prompt that asks the agent to make the video |
 | `game-mcp.projects.areas` | | Better at every part of your game | [game-addons](../game-addons/README.md#the-pages-on-each-part-of-a-game) | Shows co-op and multiplayer, export and sharing, and every part of a game as slides in a row that scrolls sideways, with what WASD Engine does there, prompts that ask the agent for it, and the add-ons, tools, or ways that do it |
 

@@ -8,6 +8,7 @@ The Godot plugin (`@deepseek-ai/dsh-godot`) runs and tests games through LibGodo
 | [patches/](patches) | Changes to Godot's source, applied in file-name order. |
 | [build.sh](build.sh) | Builds, packages, and optionally installs the runtime of the current platform. |
 | [runtime.py](runtime.py) | Packages, installs, merges, and verifies runtime archives for `build.sh` and the release workflow. |
+| [pin.py](pin.py) | Pins a published runtime in the Godot plugin and the Desktop release checks. |
 | [test_runtime.py](test_runtime.py) | Tests of `runtime.py`. |
 | [test_runner.py](test_runner.py) | Tests of the runner, which run it with [stub_libgodot.c](stub_libgodot.c), a stand-in for LibGodot. |
 | [test_patches.py](test_patches.py) | Tests of the patch series: its order, each hunk's line counts, what patch 0004 guarantees the harness, the XML escaping of patches 0005 and 0006, and the cursor handling of patch 0007. |
@@ -46,7 +47,7 @@ The embedded display server draws into a Core Animation layer that it shares thr
 
 [0006-plist-escape-xml-keys-and-strings.patch](patches/0006-plist-escape-xml-keys-and-strings.patch) makes Godot's `PList` class escape the keys and strings that it writes as XML and unescape the ones that it reads, where upstream copies their text as it is. Godot's code signer reads `CFBundleExecutable` through that class, so with patch 0005 alone it looked for an executable named `Salt &amp; Pepper`, did not find it, and left the macOS build unsigned, also for a name with an apostrophe, which patch 0005 writes as `&apos;`. The signer also writes the resource list of the signature, `_CodeSignature/CodeResources`, with that class, and upstream wrote its file names as they are, so a build whose `.pck`, named after the game, has an `&` in its name got a resource list that does not parse. The patch is part of runtime `4.7.2-wasd.6` and later; runtime `4.7.2-wasd.5` has patch 0005 without it, and WASD Engine never pinned it.
 
-[0007-windows-cursor-only-in-foreground.patch](patches/0007-windows-cursor-only-in-foreground.patch) keeps a game on Windows from taking the user's cursor while another application is in front. On Windows, LibGodot runs a game in a window of its own, and when a script captures or confines the mouse, upstream Godot confines the cursor to that window and moves it to the window's center whether or not the game is in front, confines it again whenever the window moves, and keeps the confinement after the user turns to another application, so a game that an agent ran behind the user's own game trapped the user's cursor in the game window until the user switched applications; Godot 4.8 still behaves this way. With the patch, the game confines, moves, and captures the cursor, and `Input.warp_mouse()` moves it, only while the game is the application in front, as `WM_ACTIVATEAPP` reports; in the captured mode it reads mouse, pen, and WinTab moves, after each of which it moves the cursor back to the window's center, only then too, where upstream read them until its window lost the focus, a timer after the user turned away, and the raw mouse moves that Godot reads ahead of `WM_ACTIVATEAPP` only while Windows reports the game's process in front; the game frees its confinement when the user turns to another application and when it ends; and it frees only a confinement that it set itself, where upstream also ended the confinement of the application in front when a game let the mouse go. On Linux, which the patch does not cover, Godot's X11 display server likewise grabs the pointer for a game that is not in front. Runtime `4.8-wasd.2`, which the Godot plugin pins, lacks the patch.
+[0007-windows-cursor-only-in-foreground.patch](patches/0007-windows-cursor-only-in-foreground.patch) keeps a game on Windows from taking the user's cursor while another application is in front. On Windows, LibGodot runs a game in a window of its own, and when a script captures or confines the mouse, upstream Godot confines the cursor to that window and moves it to the window's center whether or not the game is in front, confines it again whenever the window moves, and keeps the confinement after the user turns to another application, so a game that an agent ran behind the user's own game trapped the user's cursor in the game window until the user switched applications; Godot 4.8 still behaves this way. With the patch, the game confines, moves, and captures the cursor, and `Input.warp_mouse()` moves it, only while the game is the application in front, as `WM_ACTIVATEAPP` reports; in the captured mode it reads mouse, pen, and WinTab moves, after each of which it moves the cursor back to the window's center, only then too, where upstream read them until its window lost the focus, a timer after the user turned away, and the raw mouse moves that Godot reads ahead of `WM_ACTIVATEAPP` only while Windows reports the game's process in front; the game frees its confinement when the user turns to another application and when it ends; and it frees only a confinement that it set itself, where upstream also ended the confinement of the application in front when a game let the mouse go. On Linux, which the patch does not cover, Godot's X11 display server likewise grabs the pointer for a game that is not in front. The published runtime `4.8-wasd.2` lacks the patch. The build defaults prepare `4.8-wasd.3` with this fix. Users get the fix only after this runtime is published and a Desktop release pins it.
 
 The patches apply to Godot 4.8-stable; another Godot version needs rebased patches and a new runtime version.
 
@@ -85,7 +86,7 @@ On macOS, `build.sh` signs both binaries ad hoc (`codesign --sign -`); they are 
 ```json
 {
   "format": 1,
-  "version": "4.8-wasd.2",
+  "version": "4.8-wasd.3",
   "godot": "4.8-stable",
   "platform": "darwin",
   "arch": "arm64",
@@ -107,11 +108,11 @@ In `runtime.json`, `format` is the file format the Godot plugin reads (1), `vers
 ```json
 {
   "format": 1,
-  "version": "4.8-wasd.2",
+  "version": "4.8-wasd.3",
   "godot": "4.8-stable",
   "artifacts": {
     "darwin-arm64": {
-      "url": "https://github.com/WASDEngine/WASD-Engine/releases/download/libgodot-4.8-wasd.2/libgodot-4.8-wasd.2-darwin-arm64.tar.gz",
+      "url": "https://github.com/WASDEngine/WASD-Engine/releases/download/libgodot-4.8-wasd.3/libgodot-4.8-wasd.3-darwin-arm64.tar.gz",
       "bytes": 60567955,
       "sha256": "<SHA-256 digest of the archive>",
       "runner": "godot_runner",
@@ -134,14 +135,14 @@ python3 -B -m unittest discover --start-directory wasdengine/libgodot --pattern 
 To try an installed runtime on macOS, import a Godot 4.8 project once, then run it without a window; stop it with Ctrl+C:
 
 ```sh
-runtime=~/.wasdengine/godot/runtime/4.8-wasd.2
+runtime=~/.wasdengine/godot/runtime/4.8-wasd.3
 "$runtime/godot_runner" --libgodot "$runtime/libgodot.macos.editor.arm64.dylib" -- --headless --path ~/games/my-game --import
 "$runtime/godot_runner" --libgodot "$runtime/libgodot.macos.editor.arm64.dylib" -- --path ~/games/my-game --embedded --resolution 640x360
 ```
 
 ## Release
 
-The LibGodot runtime workflow, [wasd-libgodot.yml](../../.github/workflows/wasd-libgodot.yml), runs only when dispatched, from the Actions tab or with `gh workflow run wasd-libgodot.yml -f version=4.8-wasd.2 -f godot_ref=4.8-stable`. Its `check` job runs `bash -n` and ShellCheck on `build.sh` and the tests in this directory.
+The LibGodot runtime workflow, [wasd-libgodot.yml](../../.github/workflows/wasd-libgodot.yml), runs only when dispatched, from the Actions tab or with `gh workflow run wasd-libgodot.yml -f version=4.8-wasd.3 -f godot_ref=4.8-stable`. Its `check` job runs `bash -n` and ShellCheck on `build.sh` and the tests in this directory.
 
 Three `build` jobs run `build.sh` on macOS 26 (arm64), Ubuntu 24.04 (x64), and Windows Server 2022 (x64). Each restores and saves an SCons cache keyed by platform and Godot ref, installs the runtime into a directory whose name holds characters outside the Windows runner's ANSI code page, runs a headless SceneTree script from there through it as a smoke test, and uploads the archive with its one-entry `manifest.json` as a workflow artifact that is kept for seven days.
 
@@ -149,7 +150,29 @@ When the workflow runs on the default branch, the `release` job merges the manif
 
 After the user picks Godot, the plugin downloads `manifest.json` from the release of its configured runtime version, refuses one whose SHA-256 is not the `runtimeManifestSha256` it pins, and installs the archive that the manifest lists for the computer ([LibGodot in the Desktop app](../FORK.md#libgodot-in-the-desktop-app)). Every user runs the binaries of that archive as they are: on macOS they keep the ad hoc signatures of `build.sh` instead of WASD Engine's Developer ID.
 
-A published runtime version never changes, so publish a new one, such as `4.8-wasd.3`, whenever the patches, the runner, or the build options change. Then pin it in two places, which `apps/desktop/tests/wasdengine-libgodot.spec.ts` compares:
+A published runtime version never changes. When the patches, runner, build or packaging scripts change, prepare a new version in `build.sh` and the workflow. The build defaults prepare `4.8-wasd.3` for the Windows cursor fix. Preparing the build leaves the previous runtime pin unchanged.
+
+After publication, use a checkout with the release commit, GitHub CLI and the repository's Node dependencies. Run these commands from the repository root. The pinning script checks that the runtime inputs are committed and match the published tag. It verifies the three archives and hashes the published manifest before changing the pins.
+
+```sh
+python3 wasdengine/libgodot/pin.py 4.8-wasd.3
+pnpm exec vitest run apps/desktop/tests/wasdengine-libgodot.spec.ts
+```
+
+Review both pins together. The test compares these two locations.
 
 1. The plugin's `runtimeVersion`, `runtimeManifestUrl`, and `runtimeManifestSha256` defaults in `packages/gamedev/godot/src/index.ts`, which decide what users download, and its `runtimePlatforms`, the platforms that the manifest lists: on any other computer Godot shows as not available.
 2. The `version` and `manifestSha256` of `LIBGODOT_RUNTIME` in `apps/desktop/scripts/wasdengine-libgodot.ts`, which decide what the end-to-end suites run on and what [wasd-desktop-windows.yml](../../.github/workflows/wasd-desktop-windows.yml) checks before it packages a Desktop release: it stops at a tag whose pinned runtime does not download and unpack for macOS arm64 and Windows x64.
+
+The Windows packaging workflow fetches only the pinned `libgodot-<version>` tag into its shallow checkout. Before packaging, it also compares that tag with the Desktop commit for changes under `wasdengine/libgodot/patches/` and to `build.sh`, `godot_runner.c` and `runtime.py`. A difference or a failed comparison stops a release and produces a warning on a test build. Documentation and tests can change independently.
+
+To run the same source comparison offline, use a checkout with the pinned tag and Node.js 24. This checks the committed files at `HEAD` and leaves the working tree alone.
+
+```sh
+node --input-type=module <<'JS'
+import { libGodotSourceProblems } from './apps/desktop/scripts/wasdengine-libgodot.ts'
+const problems = await libGodotSourceProblems()
+for (const problem of problems) console.error(problem)
+if (problems.length) process.exitCode = 1
+JS
+```

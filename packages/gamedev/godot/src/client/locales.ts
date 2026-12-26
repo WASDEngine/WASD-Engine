@@ -6,6 +6,10 @@ export const NS = 'godot'
 
 /** English copy; its keys define {@link GodotUiKey}. */
 export const en = {
+  'status.preview': 'Preview {size}',
+  'status.p95': 'p95 {ms} ms',
+  'status.metrics': 'Window {window} · Viewport {viewport} · 3D scale {scale} · {gpu} · VSync {vsync} · Frame cap {cap}',
+  'status.compare': 'Fullscreen performance can differ. Compare the same scene and resolution in a benchmark build.',
   'tab.title': 'Game',
   'guide.title': 'Game',
   'guide.description': 'Play and test your game',
@@ -82,6 +86,15 @@ export const en = {
   'card.preview': 'Screenshot preview',
   'card.close': 'Close',
   'card.inspect': 'Inspect',
+  'release.action': 'Release project',
+  'release.title': 'Release {title}',
+  'release.description': 'Stop playtests in every session and cancel Godot imports, checks, scripts and exports for this project. Your files and backups stay in place.',
+  'release.cancel': 'Cancel',
+  'release.working': 'Stopping…',
+  'release.done': 'Tasks stopped ({count}). You can start the project again.',
+  'release.unknown': 'Windows could not check for loaded DLLs.',
+  'release.held': 'These programs still use project files. Close them before moving or deleting the folder.',
+  'release.process': '{name} (PID {pid})',
   'playtest.action': 'Play',
   'playtest.label': 'Play {title}',
 } satisfies Record<string, string>
@@ -98,6 +111,10 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 
 /** Simplified Chinese copy. */
 export const zh = {
+  'status.preview': '预览 {size}',
+  'status.p95': 'p95 {ms} ms',
+  'status.metrics': '窗口 {window} · 视口 {viewport} · 3D 缩放 {scale} · {gpu} · VSync {vsync} · 帧率上限 {cap}',
+  'status.compare': '全屏性能可能不同。请用基准测试版本比较相同场景和分辨率。',
   'tab.title': '游戏',
   'guide.title': '游戏',
   'guide.description': '运行并测试你的游戏',
@@ -174,12 +191,25 @@ export const zh = {
   'card.preview': '截图预览',
   'card.close': '关闭',
   'card.inspect': '查看详情',
+  'release.action': '释放项目',
+  'release.title': '释放“{title}”',
+  'release.description': '停止所有会话中此项目的游戏测试并取消 Godot 导入、检查、脚本和导出。文件和备份将保留。',
+  'release.cancel': '取消',
+  'release.working': '正在停止…',
+  'release.done': '已停止 {count} 个任务。项目可以重新启动。',
+  'release.unknown': 'Windows 无法检查已加载的 DLL。',
+  'release.held': '以下程序仍在使用项目文件。请先关闭它们再移动或删除文件夹。',
+  'release.process': '{name} (PID {pid})',
   'playtest.action': '开始游戏',
   'playtest.label': '开始游戏：{title}',
 } satisfies Record<GodotUiKey, string>
 
 /** Japanese copy. */
 export const ja = {
+  'status.preview': 'プレビュー {size}',
+  'status.p95': 'p95 {ms} ms',
+  'status.metrics': 'ウィンドウ {window} · ビューポート {viewport} · 3D スケール {scale} · {gpu} · VSync {vsync} · FPS 上限 {cap}',
+  'status.compare': '全画面の性能は異なることがあります。ベンチマークビルドで同じシーンと解像度を比較してください。',
   'tab.title': 'ゲーム',
   'guide.title': 'ゲーム',
   'guide.description': 'ゲームをプレイしてテスト',
@@ -256,12 +286,25 @@ export const ja = {
   'card.preview': 'スクリーンショットのプレビュー',
   'card.close': '閉じる',
   'card.inspect': '詳細を表示',
+  'release.action': 'プロジェクトを解放',
+  'release.title': '「{title}」を解放',
+  'release.description': '全セッションのこのゲームのテストと Godot のインポート、チェック、スクリプト、エクスポートを停止します。ファイルとバックアップは残ります。',
+  'release.cancel': 'キャンセル',
+  'release.working': '停止中…',
+  'release.done': '{count} 件のタスクを停止しました。プロジェクトを再起動できます。',
+  'release.unknown': 'Windows で読み込み中の DLL を確認できませんでした。',
+  'release.held': '以下のプログラムがファイルを使用しています。フォルダーの移動や削除の前に閉じてください。',
+  'release.process': '{name} (PID {pid})',
   'playtest.action': 'プレイ',
   'playtest.label': '{title} をプレイ',
 } satisfies Record<GodotUiKey, string>
 
 /** Spanish copy. */
 export const es = {
+  'status.preview': 'Vista previa {size}',
+  'status.p95': 'p95 {ms} ms',
+  'status.metrics': 'Ventana {window} · Área de renderizado {viewport} · Escala 3D {scale} · {gpu} · VSync {vsync} · Límite de FPS {cap}',
+  'status.compare': 'El rendimiento puede cambiar en pantalla completa. Compara la misma escena y resolución en una versión de prueba.',
   'tab.title': 'Juego',
   'guide.title': 'Juego',
   'guide.description': 'Juegue y pruebe su juego',
@@ -338,12 +381,25 @@ export const es = {
   'card.preview': 'Vista previa de la captura',
   'card.close': 'Cerrar',
   'card.inspect': 'Inspeccionar',
+  'release.action': 'Liberar proyecto',
+  'release.title': 'Liberar {title}',
+  'release.description': 'Detén las pruebas de todas las sesiones y cancela las importaciones, comprobaciones, scripts y exportaciones de Godot de este proyecto. Los archivos y las copias se conservan.',
+  'release.cancel': 'Cancelar',
+  'release.working': 'Deteniendo…',
+  'release.done': 'Tareas detenidas: {count}. Puedes volver a iniciar el proyecto.',
+  'release.unknown': 'Windows no pudo comprobar las DLL cargadas.',
+  'release.held': 'Estos programas siguen usando archivos del proyecto. Ciérralos antes de mover o eliminar la carpeta.',
+  'release.process': '{name} (PID {pid})',
   'playtest.action': 'Jugar',
   'playtest.label': 'Jugar a {title}',
 } satisfies Record<GodotUiKey, string>
 
 /** French copy. */
 export const fr = {
+  'status.preview': 'Aperçu {size}',
+  'status.p95': 'p95 {ms} ms',
+  'status.metrics': 'Fenêtre {window} · Zone de rendu {viewport} · Échelle 3D {scale} · {gpu} · VSync {vsync} · Limite de FPS {cap}',
+  'status.compare': 'Les performances peuvent varier en plein écran. Comparez la même scène à la même résolution dans une version de test.',
   'tab.title': 'Jeu',
   'guide.title': 'Jeu',
   'guide.description': 'Jouer au jeu et le tester',
@@ -420,12 +476,25 @@ export const fr = {
   'card.preview': 'Aperçu de la capture',
   'card.close': 'Fermer',
   'card.inspect': 'Inspecter',
+  'release.action': 'Libérer le projet',
+  'release.title': 'Libérer {title}',
+  'release.description': 'Arrêtez les tests de toutes les sessions et les imports, vérifications, scripts et exports Godot de ce projet. Les fichiers et sauvegardes sont conservés.',
+  'release.cancel': 'Annuler',
+  'release.working': 'Arrêt…',
+  'release.done': 'Tâches arrêtées : {count}. Vous pouvez relancer le projet.',
+  'release.unknown': 'Windows n’a pas pu vérifier les DLL chargées.',
+  'release.held': 'Ces programmes utilisent encore les fichiers du projet. Fermez-les avant de déplacer ou supprimer le dossier.',
+  'release.process': '{name} (PID {pid})',
   'playtest.action': 'Jouer',
   'playtest.label': 'Jouer à {title}',
 } satisfies Record<GodotUiKey, string>
 
 /** German copy. */
 export const de = {
+  'status.preview': 'Vorschau {size}',
+  'status.p95': 'p95 {ms} ms',
+  'status.metrics': 'Fenster {window} · Ansichtsbereich {viewport} · 3D-Skalierung {scale} · {gpu} · VSync {vsync} · FPS-Limit {cap}',
+  'status.compare': 'Die Leistung kann im Vollbild abweichen. Vergleiche dieselbe Szene und Auflösung in einem Benchmark-Build.',
   'tab.title': 'Spiel',
   'guide.title': 'Spiel',
   'guide.description': 'Das Spiel spielen und testen',
@@ -502,12 +571,25 @@ export const de = {
   'card.preview': 'Screenshot-Vorschau',
   'card.close': 'Schließen',
   'card.inspect': 'Untersuchen',
+  'release.action': 'Projekt freigeben',
+  'release.title': '{title} freigeben',
+  'release.description': 'Tests in allen Sitzungen sowie Godot-Importe, Prüfungen, Skripte und Exporte dieses Projekts beenden. Dateien und Sicherungen bleiben erhalten.',
+  'release.cancel': 'Abbrechen',
+  'release.working': 'Wird beendet…',
+  'release.done': 'Beendete Aufgaben: {count}. Das Projekt kann erneut gestartet werden.',
+  'release.unknown': 'Windows konnte geladene DLLs nicht prüfen.',
+  'release.held': 'Diese Programme verwenden noch Projektdateien. Schließe sie vor dem Verschieben oder Löschen des Ordners.',
+  'release.process': '{name} (PID {pid})',
   'playtest.action': 'Spielen',
   'playtest.label': '{title} spielen',
 } satisfies Record<GodotUiKey, string>
 
 /** Russian copy. */
 export const ru = {
+  'status.preview': 'Просмотр {size}',
+  'status.p95': 'p95 {ms} ms',
+  'status.metrics': 'Окно {window} · Область отрисовки {viewport} · Масштаб 3D {scale} · {gpu} · VSync {vsync} · Предел FPS {cap}',
+  'status.compare': 'В полноэкранном режиме производительность может отличаться. Сравните ту же сцену с тем же разрешением в тестовой сборке.',
   'tab.title': 'Игра',
   'guide.title': 'Игра',
   'guide.description': 'Запуск и тестирование игры',
@@ -584,12 +666,25 @@ export const ru = {
   'card.preview': 'Просмотр снимка',
   'card.close': 'Закрыть',
   'card.inspect': 'Подробнее',
+  'release.action': 'Освободить проект',
+  'release.title': 'Освободить {title}',
+  'release.description': 'Остановить тесты во всех сеансах и отменить импорт, проверки, скрипты и экспорт Godot для этого проекта. Файлы и резервные копии сохранятся.',
+  'release.cancel': 'Отмена',
+  'release.working': 'Остановка…',
+  'release.done': 'Остановлено задач: {count}. Проект можно запустить снова.',
+  'release.unknown': 'Windows не удалось проверить загруженные DLL.',
+  'release.held': 'Эти программы всё ещё используют файлы проекта. Закройте их перед перемещением или удалением папки.',
+  'release.process': '{name} (PID {pid})',
   'playtest.action': 'Играть',
   'playtest.label': 'Играть в {title}',
 } satisfies Record<GodotUiKey, string>
 
 /** Brazilian Portuguese copy. */
 export const pt = {
+  'status.preview': 'Prévia {size}',
+  'status.p95': 'p95 {ms} ms',
+  'status.metrics': 'Janela {window} · Área de renderização {viewport} · Escala 3D {scale} · {gpu} · VSync {vsync} · Limite de FPS {cap}',
+  'status.compare': 'O desempenho pode mudar em tela cheia. Compare a mesma cena e resolução em uma versão de teste.',
   'tab.title': 'Jogo',
   'guide.title': 'Jogo',
   'guide.description': 'Jogue e teste seu jogo',
@@ -666,6 +761,15 @@ export const pt = {
   'card.preview': 'Pré-visualização da captura',
   'card.close': 'Fechar',
   'card.inspect': 'Inspecionar',
+  'release.action': 'Liberar projeto',
+  'release.title': 'Liberar {title}',
+  'release.description': 'Pare os testes em todas as sessões e cancele as importações, verificações, scripts e exportações do Godot deste projeto. Os arquivos e backups serão mantidos.',
+  'release.cancel': 'Cancelar',
+  'release.working': 'Parando…',
+  'release.done': 'Tarefas interrompidas: {count}. Você pode iniciar o projeto novamente.',
+  'release.unknown': 'O Windows não pôde verificar as DLLs carregadas.',
+  'release.held': 'Estes programas ainda usam arquivos do projeto. Feche-os antes de mover ou excluir a pasta.',
+  'release.process': '{name} (PID {pid})',
   'playtest.action': 'Jogar',
   'playtest.label': 'Jogar {title}',
 } satisfies Record<GodotUiKey, string>

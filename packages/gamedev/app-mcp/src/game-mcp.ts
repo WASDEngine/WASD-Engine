@@ -1,26 +1,32 @@
 /**
  * The tools of an app MCP server for agents connected through WASD Engine's MCP server: the tools that the MCP
  * client registered for the server, under the plugin's prefix, with the server's own results, images included, and
- * two parameters of their own. A call without `session` names no Session, so connected agents share one application
- * worker among themselves, apart from the worker of each WASD Engine Session. A call with `session`, a name, runs in
- * the connected agent's Session of that name in the game project that `project` names, created on first use, and so
- * in that Session's own worker; agents that work at the same time pass different names. The provider's guide, which
- * `search_game_tools` returns, says so. The tools whose makers the plugin asks for (`makers.ts`) take a third, `model`,
+ * two parameters of their own. A call without either names no Session, so connected agents share one application
+ * worker among themselves, apart from the worker of each WASD Engine Session. A call with `project`, a game project's
+ * folder, runs in the connected agent's Session of that project, created on first use, and so in that Session's own
+ * worker; with `session` too, a name, in the agent's Session of that name there, and agents that work at the same time
+ * pass different names. The provider's guide, which `search_game_tools` returns, says so. A relative path in a call
+ * starts from that folder, or, in a call without it, from the project folder that the agent's calls of any game tool
+ * named, as long as it is certain which. The tools whose makers the plugin asks for (`makers.ts`) take a third, `model`,
  * the name of the AI model the agent is, which the server never receives; each of their calls is reported to the plugin
  * as its execution starts.
  *
  * @module
  */
 
+import { existsSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import type { GameMcpCall, GameMcpContent, GameMcpPreparedCall, GameMcpProviderStatus, GameMcpTool } from '@deepseek-ai/dsh-game-mcp'
 import type {} from '@deepseek-ai/dsh-game-mcp'
 import type { McpManagedServerStatus } from '@deepseek-ai/dsh-mcp-manager'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-tools'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
+import { INVALID_ARGS } from './failure-code.ts'
 import type { AppToolMaker, AppToolMakers } from './makers.ts'
+import { absolutePaths, unresolvedPathsText } from './path-arguments.ts'
 import type { AppToolsReady } from './ready.ts'
 import type { JsonObject } from './types.ts'
 
@@ -96,8 +102,10 @@ export function sessionNote(identity: Pick<AppGameMcpIdentity, 'id' | 'title'>):
   const { id, title } = identity
   return `Agents connected through WASD Engine's MCP server, such as you, share one ${title} session among themselves, `
     + 'apart from the sessions of WASD Engine\'s own conversations, so another connected agent can change its state between your calls. '
-    + `Agents that work at the same time, such as the subagents of one session, each get a ${title} session of their own by passing `
-    + `session, a name such as their task, to every ${id}_* call, and project, the absolute path of the game project folder, to the first.`
+    + `Pass project, the absolute path of the game project folder, to every ${id}_* call to use a ${title} session kept for that project `
+    + 'instead; relative paths start there. '
+    + `Agents that work at the same time, such as the subagents of one session, each get a ${title} session of their own by also passing `
+    + 'session, a name such as their task, to every call.'
 }
 
 /**
@@ -123,10 +131,14 @@ function sessionParameters(identity: Pick<AppGameMcpIdentity, 'title'>): JsonObj
   return {
     session: {
       type: 'string',
-      description: `Name of a ${title} session of your own, for agents that work at the same time. Default: the ${title} session that connected `
-        + 'agents share.',
+      description: `Name of a ${title} session of your own, for agents that work at the same time. Default: the session of project, or without `
+        + 'project the one that connected agents share.',
     },
-    project: { type: 'string', description: 'With session: absolute path of its game project folder. Default: your previous one.' },
+    project: {
+      type: 'string',
+      description: `Absolute path of the game project folder, where relative paths start. Pass it in every call to use the ${title} session of `
+        + 'that project.',
+    },
   }
 }
 
@@ -161,36 +173,63 @@ function offeredSchema(definition: ToolDefinition, identity: Pick<AppGameMcpIden
   return { ...schema, properties: { ...properties, ...sessionParameters(identity), ...namesModel ? { model: MODEL_PARAMETER } : {} } }
 }
 
+/** What the calls of one app's offered tools share. */
+interface CallScope {
+  /** Names of the arguments that hold a file path or a list of them, at any depth. */
+  readonly paths: ReadonlySet<string>
+  /** Each agent's most recent project under its id, and for each Session name under {@link projectKey}. */
+  readonly projects: Map<string, string>
+}
+
 /**
- * Choose the Session that one call runs in, and remove `session` and `project` from its arguments.
- * @param args - the agent's arguments.
- * @param call - the calling agent and the Session operations.
- * @param title - the application's display name.
- * @param projects - each agent's most recent project under its id, and for each Session name under {@link projectKey}.
- * @returns the server's arguments, and the Agent of the named Session for a call with `session`.
- * @throws Error that tells the agent what to pass, for a `session` or `project` that is not a string, a `project`
- *   without `session`, a first `session` call without `project`, or a relative `project`; the errors of `call.session`.
+ * The folder that the relative paths of a call without a project start from: the only project folder that the agent's
+ * calls named or, among several, the only one that holds a file or folder of these paths. Another folder may be the one
+ * that the agent means, so none is guessed.
+ * @param args - the server's arguments.
+ * @param names - names of the arguments that hold paths.
+ * @param folders - the project folders that the agent's calls named.
+ * @returns the folder, or undefined when it is not certain.
  */
-async function prepareCall(
-  args: JsonObject, call: GameMcpCall, title: string, projects: Map<string, string>,
-): Promise<GameMcpPreparedCall> {
+function certainFolder(args: JsonObject, names: ReadonlySet<string>, folders: readonly string[]): string | undefined {
+  if (folders.length < 2) return folders[0]
+  const [folder, ...others] = folders.filter(candidate => absolutePaths(args, names, candidate).completed.some(path => existsSync(path)))
+  return others.length === 0 ? folder : undefined
+}
+
+/**
+ * Choose the Session that one call runs in, make its paths absolute, and remove `session` and `project` from its
+ * arguments.
+ * @param args - the agent's arguments.
+ * @param call - the calling agent, its game projects, and the Session operations.
+ * @param scope - the path arguments, and the projects of earlier calls, to which a call that names one adds it.
+ * @returns the server's arguments, and the Agent of the Session for a call with `project` or `session`.
+ * @throws Error that tells the agent what to pass, for a `session` or `project` that is not a string, a relative
+ *   `project`, a `session` whose project is unknown, or a relative path that starts from no certain folder; the errors
+ *   of `call.session`.
+ */
+async function prepareCall(args: JsonObject, call: GameMcpCall, { paths, projects }: CallScope): Promise<GameMcpPreparedCall> {
   const { session, project, ...rest } = args
   if (session !== undefined && typeof session !== 'string') throw new Error('session must be a string.')
   if (project !== undefined && typeof project !== 'string') throw new Error('project must be a string.')
-  if (session === undefined) {
-    if (project === undefined) return { args: rest }
-    throw new Error(`project needs session: pass session, a name for a ${title} session of your own, or leave project out to use the `
-      + `${title} session that connected agents share.`)
+  let agent: GameMcpPreparedCall['agent']
+  let folder = project
+  if (session !== undefined || project !== undefined) {
+    const key = session === undefined ? undefined : projectKey(call.client.id, session)
+    // A name's first call without project uses the agent's most recent project under any name.
+    if (key !== undefined) folder ??= projects.get(key)
+    folder ??= projects.get(call.client.id) ?? certainFolder(rest, paths, call.projects)
+    if (folder === undefined) throw new Error('Pass project, the absolute path of the game project folder, with your first call that names a session.')
+    if (!isAbsolute(folder)) throw new Error(`project must be an absolute path, got ${JSON.stringify(folder)}.`)
+    agent = await call.session(folder, session)
+    if (key !== undefined) projects.set(key, folder)
+    projects.set(call.client.id, folder)
   }
-  const key = projectKey(call.client.id, session)
-  // A name's first call without project uses the agent's most recent project under any name.
-  const folder = project ?? projects.get(key) ?? projects.get(call.client.id)
-  if (folder === undefined) throw new Error('Pass project, the absolute path of the game project folder, with your first call that names a session.')
-  if (!isAbsolute(folder)) throw new Error(`project must be an absolute path, got ${JSON.stringify(folder)}.`)
-  const agent = await call.session(folder, session)
-  projects.set(key, folder)
-  projects.set(call.client.id, folder)
-  return { args: rest, agent }
+  const absolute = absolutePaths(rest, paths, folder ?? certainFolder(rest, paths, call.projects))
+  if (absolute.unresolved.length > 0) {
+    const instead = project === undefined ? ', or pass project, the absolute path of the game project folder' : ''
+    throw new HarnessError(unresolvedPathsText(absolute.unresolved, instead), INVALID_ARGS)
+  }
+  return { args: absolute.args, ...agent === undefined ? {} : { agent } }
 }
 
 /**
@@ -244,20 +283,22 @@ function reportingDefinition(
 /**
  * Offer an app MCP server's tools to connected agents while WASD Engine's MCP server exists. Each tool takes the
  * server's parameters, which must not include `session` or `project`, and those two, which choose the Session whose
- * worker runs the call (see the module documentation). Each call waits for `ready` first. A tool whose makers the
- * plugin asks for also takes `model`, and each of its calls is reported to `makers` as its execution starts.
+ * worker runs the call and the folder where relative paths start (see the module documentation). Each call waits for
+ * `ready` first. A tool whose makers the plugin asks for also takes `model`, and each of its calls is reported to
+ * `makers` as its execution starts.
  * @param ctx - plugin context that injects `mcpManager`.
  * @param serverName - the server's MCP manager name.
  * @param identity - provider id, display name, description, and instructions.
- * @param calls - what each call waits for, and the tools whose makers the plugin asks for; absent, neither.
+ * @param calls - what each call waits for, the tools whose makers the plugin asks for, and the names of the arguments
+ *   that hold paths, at any depth, which a call may give relative; absent, none of them.
  */
 export function offerAppTools(
   ctx: Context, serverName: string, identity: AppGameMcpIdentity,
-  calls: { readonly makers?: AppToolMakers; readonly ready?: AppToolsReady } = {},
+  calls: { readonly makers?: AppToolMakers; readonly ready?: AppToolsReady; readonly pathArguments?: readonly string[] } = {},
 ): void {
   const { makers, ready } = calls
   const prefix = `mcp__${serverName}__`
-  const projects = new Map<string, string>()
+  const scope: CallScope = { paths: new Set(calls.pathArguments), projects: new Map() }
   // The maker of each call that prepare prepared and whose execution has not started, under its arguments.
   const prepared = new WeakMap<object, AppToolMaker>()
   ctx.inject(['gameMcp', 'tools'], (inner) => {
@@ -272,9 +313,9 @@ export function offerAppTools(
           inputSchema: offeredSchema(definition, identity, asking !== undefined),
           prepare: async (args, call) => {
             await ready?.(call.signal)
-            if (asking === undefined) return await prepareCall(args, call, identity.title, projects)
+            if (asking === undefined) return await prepareCall(args, call, scope)
             const { rest, model } = takeModel(args)
-            const made = await prepareCall(rest, call, identity.title, projects)
+            const made = await prepareCall(rest, call, scope)
             prepared.set(made.args, { model, agent: call.client.title })
             return model === '' ? made : { ...made, model }
           },

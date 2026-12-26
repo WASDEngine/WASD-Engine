@@ -61,7 +61,7 @@ describe('gameAddonSkillProvider', () => {
     await writeFile(join(project, 'addons', 'other_camera', 'plugin.cfg'), '[plugin]\nversion="0.0.9"\n')
     const listed = await provider.list({ cwd: join(project, 'scenes') })
     expect(candidatesOf(listed).map(skill => [skill.name, skill.description, skill.rank, skill.source])).toEqual([
-      ['other-camera', 'This project has a copy of Other Camera 0.0.9 without a WASD Engine record; this guide is for 0.1. game_addons action api, id other-camera, lists what the copy declares; action install, id other-camera, replace true, puts 0.1 in its place and keeps the old folder, with any changes made in it, in .wasdengine/backups/other-camera/. other-camera is installed in this project. Load before using it.', ADDON_SKILL_RANK, 'game-addon'],
+      ['other-camera', 'This project has a copy of Other Camera 0.0.9 without a WASD Engine record; this guide is for 0.1. game_addons action api, id other-camera, lists what the copy declares; ask the user to review it in Add-ons before installing 0.1, which keeps the old folder, with any changes made in it, in .wasdengine/backups/other-camera/. other-camera is installed in this project. Load before using it.', ADDON_SKILL_RANK, 'game-addon'],
       ['test-camera', 'test-camera is installed in this project. Load before using it.', ADDON_SKILL_RANK, 'game-addon'],
     ])
     const camera = candidatesOf(listed).find(skill => skill.name === 'test-camera')!
@@ -76,6 +76,8 @@ describe('gameAddonSkillProvider', () => {
     await manager.install(project, 'test-camera', {}, signal)
     // As WASD Engine recorded the add-ons that an earlier catalog installed.
     await lockRecord(project, async (record) => {
+      const baseline = record.files.get('test-camera')!
+      await record.writeFiles(new Map([['test-camera', { ...baseline, version: '1.1.0' }]]))
       await record.write([
         ...record.entries.map(entry => ({ ...entry, version: '1.1.0' })),
         { id: 'test-trees', title: 'Test Trees', host: 'blender', version: '1.0.0', license: 'MIT', paths: [], installedAt: 'now' },
@@ -84,8 +86,8 @@ describe('gameAddonSkillProvider', () => {
     await mkdir(join(project, 'addons', 'other_camera'), { recursive: true })
     const listed = candidatesOf(await provider.list({ cwd: project }))
     expect(listed.map(skill => [skill.name, skill.description])).toEqual([
-      ['other-camera', 'This project has a copy of Other Camera of unknown version without a WASD Engine record; this guide is for 0.1. game_addons action api, id other-camera, lists what the copy declares; action install, id other-camera, replace true, puts 0.1 in its place and keeps the old folder, with any changes made in it, in .wasdengine/backups/other-camera/. other-camera is installed in this project. Load before using it.'],
-      ['test-camera', 'This project has Test Camera 1.1.0; this guide is for 1.2.0. game_addons action api, id test-camera, lists what the project\'s copy declares; action install, id test-camera, replaces 1.1.0 with 1.2.0 and keeps the old folder, with any changes made in it, in .wasdengine/backups/test-camera/. test-camera is installed in this project. Load before using it.'],
+      ['other-camera', 'This project has a copy of Other Camera of unknown version without a WASD Engine record; this guide is for 0.1. game_addons action api, id other-camera, lists what the copy declares; ask the user to review it in Add-ons before installing 0.1, which keeps the old folder, with any changes made in it, in .wasdengine/backups/other-camera/. other-camera is installed in this project. Load before using it.'],
+      ['test-camera', 'This project has Test Camera 1.1.0; this guide is for 1.2.0. game_addons action api, id test-camera, lists what the project\'s copy declares. A changed or unverified folder needs the user’s review in Add-ons. For a clean copy, action install, id test-camera, replaces 1.1.0 with 1.2.0 and keeps the old folder, with any changes made in it, in .wasdengine/backups/test-camera/. test-camera is installed in this project. Load before using it.'],
       // A Blender add-on keeps no copy in the project.
       ['test-trees', 'test-trees is installed in this project. Load before using it.'],
     ])

@@ -114,6 +114,16 @@ export interface GodotRunView {
   readonly height?: number
   /** Frames per second the game reports. */
   readonly fps?: number
+  /** Live preview statistics, when the running harness supplies them. */
+  readonly preview?: {
+    readonly adapter: string
+    readonly viewportWidth: number
+    readonly viewportHeight: number
+    readonly scale3D: number
+    readonly vsyncMode: number
+    readonly frameCap: number
+    readonly p95Ms?: number | undefined
+  }
   /** Game frame counter. */
   readonly frame?: number
   /** Godot mouse mode (`Input.MouseMode`): 0 visible, 1 hidden, 2 captured, 3 confined, 4 confined hidden. */
@@ -197,7 +207,7 @@ export type GodotInputEvent =
   | ({ readonly kind: 'mouse_button'; readonly button: GodotMouseButton; readonly pressed: boolean; readonly x: number; readonly y: number; readonly double?: boolean; readonly factor?: number; readonly hold?: number } & GodotInputModifiers)
   | ({ readonly kind: 'mouse_motion'; readonly x: number; readonly y: number; readonly dx?: number; readonly dy?: number } & GodotInputModifiers)
   | { readonly kind: 'action'; readonly action: string; readonly pressed: boolean; readonly strength?: number; readonly hold?: number }
-  | { readonly kind: 'joy_button'; readonly device?: number; readonly button: number; readonly pressed: boolean }
+  | { readonly kind: 'joy_button'; readonly device?: number; readonly button: number; readonly pressed: boolean; readonly hold?: number }
   | { readonly kind: 'joy_axis'; readonly device?: number; readonly axis: number; readonly value: number }
   | { readonly kind: 'focus'; readonly focused: boolean }
   | { readonly wait: number }
@@ -500,6 +510,8 @@ export type GodotDesktopPlatform = 'windows' | 'macos'
 
 /** What a desktop export builds, and where. */
 export interface GodotDesktopExportRequest {
+  /** Build a local, instrumented benchmark from a temporary copy. Omit for a distributable game. */
+  readonly benchmark?: boolean
   /** Absolute folder holding `project.godot`. */
   readonly projectDir: string
   /** The platform to build for. */
@@ -677,3 +689,21 @@ export interface GodotInstancesReport {
 export type {
   GodotVideoEncodeEvent, GodotVideoEncodeRequest, GodotVideoEncodeResult,
 } from '@deepseek-ai/dsh-godot-protocol/types'
+
+/** A process with a DLL loaded from the released project, as reported by Windows. */
+export interface ProjectLibrary {
+  /** Path relative to the game project. */
+  readonly file: string
+  /** Program name without its path. */
+  readonly process: string
+  /** Windows process identifier at the time of the check. */
+  readonly pid: number
+}
+
+/** The outcome of stopping a project's games and Godot jobs. */
+export interface ProjectRelease {
+  /** How many starts, games, and jobs were asked to stop. */
+  readonly stopped: number
+  /** Up to 20 remaining Windows DLL owners, empty outside Windows, or null if Windows could not be checked. */
+  readonly libraries: readonly ProjectLibrary[] | null
+}

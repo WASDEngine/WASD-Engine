@@ -4,8 +4,8 @@ picture are written, or a .glb path that names a folder, each leaving only error
 goes, which stays beside error.json; a number that is not finite, refused with the argument it was given for; a
 rebuild that keeps a .glb changed since the last build unless the spec sets replace, and a .json at the measurements'
 path that holds something else, which it never replaces; a script that opens a file beside it by a relative path;
-mirrored shapes that face outward; named materials; the same .glb from the same script; and the batch sheet. It runs only where the
-runtime is, in ``runtime/<platform>-<arch>/`` beside this folder or at the path in ``WASD_BLENDER_PYTHON``, and is
+mirrored shapes that face outward; named materials; every kind of material, the names that stand for one, and paint
+that wears down to metal; the same .glb from the same script; and the batch sheet. It runs only where the runtime is, in ``runtime/<platform>-<arch>/`` beside this folder or at the path in ``WASD_BLENDER_PYTHON``, and is
 skipped elsewhere:
 ``python3 -B -m unittest discover --start-directory packages/gamedev/blender/tests --pattern 'test_*.py'``."""
 
@@ -87,6 +87,25 @@ def signed_volume(triangles):
         total += (a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) +
                   a[2] * (b[0] * c[1] - b[1] * c[0])) / 6
     return total
+
+
+def metal_share(glb, folder):
+    """The share of the texels in the .glb's roughness and metalness texture that are metal, read in the runtime."""
+    with open(glb, 'rb') as file:
+        data = file.read()
+    length = struct.unpack('<I', data[12:16])[0]
+    gltf = json.loads(data[20:20 + length])
+    image = next(image for image in gltf['images'] if image['name'].endswith('_roughness_metallic'))
+    view = gltf['bufferViews'][image['bufferView']]
+    start = 20 + length + 8 + view.get('byteOffset', 0)
+    path = os.path.join(folder, 'metal.jpg')
+    with open(path, 'wb') as file:
+        file.write(data[start:start + view['byteLength']])
+    script = ('import sys, bpy, numpy as np; image = bpy.data.images.load(sys.argv[1]); '
+              "image.colorspace_settings.name = 'Non-Color'; pixels = np.empty(len(image.pixels), np.float32); "
+              "image.pixels.foreach_get(pixels); print('metal', float((pixels.reshape(-1, 4)[:, 2] > 0.5).mean()))")
+    done = subprocess.run([PYTHON, '-I', '-B', '-c', script, path], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120)
+    return float(done.stdout.decode('utf-8', 'replace').rsplit('metal ', 1)[1])
 
 
 def png_size(path):
@@ -234,6 +253,31 @@ class BuildModelTest(unittest.TestCase):
                 for i in range(3):
                     self.assertTrue(low[i] - 0.03 < p[i] < high[i] + 0.03, (p, low, high))
                 self.assertGreater(p[1], middle - 0.01)
+
+    def test_every_kind_of_material_and_the_other_names(self):
+        surfaces = os.path.join(MODELS, 'surfaces.py')
+        code, out, log = self.run_driver(self.model_spec('surfaces', surfaces), 'surfaces')
+        self.assertEqual(code, 0, log[-3000:])
+        with open(os.path.join(out, 'report.json')) as file:
+            kinds = [color['kind'] for color in json.load(file)['colors']]
+        self.assertEqual(len(set(kinds)), len(kinds))
+        self.assertLessEqual({'stone', 'steel', 'cloth', 'plaster', 'plastic', 'rubber', 'painted_metal', 'rust'}, set(kinds))
+        for name, kind in (('metal', 'steel'), ('fabric', 'cloth')):
+            code, out, log = self.run_driver(dict(self.model_spec(name, surfaces), args=[name, '0.3']), name)
+            self.assertEqual(code, 0, log[-3000:])
+            with open(os.path.join(out, 'report.json')) as file:
+                self.assertEqual([color['kind'] for color in json.load(file)['colors']], [kind])
+
+    def test_paint_wears_down_to_metal(self):
+        surfaces = os.path.join(MODELS, 'surfaces.py')
+        shares = {}
+        for wear in ('0', '0.3', '1'):
+            spec = dict(self.model_spec(f'crate{wear}', surfaces), args=['painted_metal', wear])
+            code, _, log = self.run_driver(spec, f'crate{wear}')
+            self.assertEqual(code, 0, log[-3000:])
+            shares[wear] = metal_share(spec['glb'], self.folder)
+        self.assertEqual(shares['0'], 0)
+        self.assertTrue(0 < shares['0.3'] < shares['1'] < 0.5, shares)
 
     def test_tufts_take_at_most_half_the_budget(self):
         code, out, log = self.run_driver(self.model_spec('coat', os.path.join(MODELS, 'coat.py')), 'coat')

@@ -6,6 +6,9 @@
  * may read, and, in the macOS Desktop app, the holes of the application root through which the shell's game layers show.
  */
 import type { Context } from '@deepseek-ai/cordis'
+import type {} from '@deepseek-ai/dsh-api-remote-access/client'
+import type {} from '@deepseek-ai/dsh-client-ui-context-menu/client'
+import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { ClientRemote } from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-api-session-controller/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
@@ -32,6 +35,7 @@ import { de, en, es, fr, ja, NS, pt, ru, zh } from './locales.ts'
 import { playtest, type PlaytestServices } from './playtest.ts'
 import { PlaytestAction, type PlaytestInjected } from './PlaytestAction.tsx'
 import { canEncodeRecordings, encodeRecording } from './recorder.ts'
+import { ReleaseProject, type ReleaseInjected, type ReleaseTarget } from './ReleaseProject.tsx'
 import { ACTIVE_PHASES, createGameSource, type GameSource } from './source.ts'
 
 /** Services required before the Remote contribution mounts. */
@@ -235,9 +239,30 @@ function registerUi(ctx: Context): void {
     now: () => Date.now(),
     pause: ms => new Promise((resolve) => { setTimeout(resolve, ms) }),
   }
+  const target = createSnapshotStore<ReleaseTarget | undefined>(undefined)
+  const askRelease: PlaytestInjected['askRelease'] = (workspaceId, title) => {
+    target.set({ workspaceId, title })
+  }
+  ctx.inject(['contextMenus', 'remoteAccess'], (inner) => {
+    // The Godot namespace is owner-only. The Host also checks the chosen workspace on the release call.
+    inner.remoteAccess.whenAccess('godot/releaseProject', () => inner.contextMenus.register({
+      id: 'godot.release', target: 'workspace', order: 200,
+      resolve: ({ workspaceId, displayTitle }) => [
+        { id: 'release', label: t('release.action'), run: () => { askRelease(workspaceId, displayTitle) } },
+      ],
+    }))
+  })
+  ctx.slots.inject('shell.overlay', () => ctx.slots.register({
+    name: 'shell.overlay', id: 'godot.release', locale: NS,
+    inject: (): ReleaseInjected => ({
+      hooks: { target },
+      release: workspaceId => remote.releaseProject(workspaceId),
+      dismiss: () => { target.set(undefined) },
+    }),
+  }, ReleaseProject))
   ctx.slots.inject('game-mcp.projects.play', () => ctx.slots.register({
     name: 'game-mcp.projects.play', locale: NS,
-    inject: (): PlaytestInjected => ({ playtest: workspaceId => playtest(playtestServices, workspaceId) }),
+    inject: (): PlaytestInjected => ({ askRelease, playtest: workspaceId => playtest(playtestServices, workspaceId) }),
   }, PlaytestAction))
 
   // The on-screen Session follows its game, so a run the Agent starts opens the Game tab once per run id, and a run that

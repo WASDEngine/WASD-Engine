@@ -7,14 +7,14 @@
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { InferValue, ToolRunContext } from '@deepseek-ai/dsh-tools'
 import { argumentError, GODOT_ERROR, GodotError, restated } from './errors.ts'
-import { hasPointerEvents, hasPointerPositions, placeRelativeMotion, screenshotToWindow, type ToolInputEvent } from './input.ts'
+import { hasPointerEvents, hasPointerPositions, placePointer, screenshotToWindow, type SequenceEvent, type ToolInputEvent } from './input.ts'
 import { isReportedEntry, reportEntries, type EntryReport } from './log-report.ts'
 import { addIssues, type IssueCounts } from './logs.ts'
 import { GodotRunStateError, type GodotRun, type ScreenshotRegion } from './run.ts'
 import type { GodotSession, ScreenshotFrame } from './runs.ts'
 import { formatDigest, formatLogEntry, type Digest, type ReportedLogEntry } from './tool-text.ts'
 import type { GodotToolHost, GodotToolWording } from './tools.ts'
-import type { GodotInputEvent, GodotLogEntry } from './types.ts'
+import type { GodotLogEntry } from './types.ts'
 
 /** Most groups of equal errors and warnings listed in a result's closing report. */
 export const DIGEST_ENTRIES = 10
@@ -275,7 +275,7 @@ function screenshotFrame(session: GodotSession, run: GodotRun, subject: string, 
 /**
  * Input events as the game window takes them: pointer events in screenshot pixels, unless `coordinateSpace` is
  * `window`, map to the window through the Session's latest screenshot (see {@link screenshotFrame}), and a mouse
- * motion without a position takes place at the window's center.
+ * event without a position takes place where the mouse is then ({@link placePointer}).
  * @param session - the Session, with its latest screenshot.
  * @param run - the running game.
  * @param events - the events, if any.
@@ -286,7 +286,7 @@ function screenshotFrame(session: GodotSession, run: GodotRun, subject: string, 
  */
 export function windowEvents(
   session: GodotSession, run: GodotRun, events: readonly ToolInputEvent[], coordinateSpace: unknown,
-): GodotInputEvent[]
+): SequenceEvent[]
 
 /**
  * Input events in the game window's pixels, or none when the call sends none.
@@ -298,18 +298,18 @@ export function windowEvents(
  */
 export function windowEvents(
   session: GodotSession, run: GodotRun, events: readonly ToolInputEvent[] | undefined, coordinateSpace: unknown,
-): GodotInputEvent[] | undefined
+): SequenceEvent[] | undefined
 
 export function windowEvents(
   session: GodotSession, run: GodotRun, events: readonly ToolInputEvent[] | undefined, coordinateSpace: unknown,
-): GodotInputEvent[] | undefined {
+): SequenceEvent[] | undefined {
   if (events === undefined) return undefined
   const frame = coordinateSpace === 'window' || !hasPointerEvents(events)
     ? undefined
     : screenshotFrame(session, run, 'Mouse coordinates are', hasPointerPositions(events))
   const view = run.view()
   const placed = frame === undefined ? events : screenshotToWindow(events, frame)
-  return placeRelativeMotion(placed, { width: view.width ?? 0, height: view.height ?? 0 })
+  return placePointer(placed, { width: view.width ?? 0, height: view.height ?? 0 }, run.pointer)
 }
 
 /**
@@ -401,22 +401,28 @@ export async function invoke<T extends object>(
   return { ...value, ...await takeDigest(session, options) }
 }
 
-/** The schema of one input event of `godot_input` and the tools that send input. */
+/**
+ * The schema of one input event of `godot_input` and the tools that send input. It is open, because
+ * `parseToolInputEvents` reads Godot's own names of some fields and names any other that no event has.
+ */
 export const EVENT_SCHEMA = {
   type: 'object',
-  additionalProperties: false,
+  additionalProperties: true,
   properties: {
-    kind: { type: 'string', enum: ['key', 'text', 'mouse_button', 'mouse_motion', 'action', 'joy_button', 'joy_axis'], description: 'Event kind; omit it for a wait.' },
-    wait: { type: 'number', description: 'Seconds to wait before the next event; use alone.' },
+    kind: { type: 'string', enum: ['key', 'text', 'mouse_button', 'mouse_motion', 'action', 'joy_button', 'joy_axis', 'wait'], description: 'Event kind.' },
+    wait: { type: 'number', description: 'Seconds to wait before the next event: a wait on its own, or after an event of another kind.' },
     key: { type: 'string', description: 'key: Godot key name such as W, Space, Left, Enter, Escape, Shift.' },
     keycode: { type: 'integer', description: 'key: Godot keycode, instead of key.' },
-    pressed: { type: 'boolean', description: 'key, mouse_button, action, joy_button: true presses, false releases.' },
-    hold: { type: 'number', description: 'key, mouse_button, action: seconds until an automatic release.' },
+    pressed: { type: 'boolean', description: 'key, mouse_button, action, joy_button: true presses, false releases. Default: press, then release after hold.' },
+    hold: { type: 'number', description: 'key, mouse_button, action, joy_button: seconds until an automatic release. Default: 0.1 without pressed.' },
     echo: { type: 'boolean' },
     unicode: { type: 'integer' },
     text: { type: 'string', description: 'text: characters to type.' },
-    button: { type: 'string', enum: ['left', 'right', 'middle', 'wheel_up', 'wheel_down', 'wheel_left', 'wheel_right'] },
-    x: { type: 'number', description: 'mouse_button, mouse_motion: horizontal position.' },
+    button: {
+      oneOf: [{ type: 'string', enum: ['left', 'right', 'middle', 'wheel_up', 'wheel_down', 'wheel_left', 'wheel_right'] }, { type: 'integer' }],
+      description: 'mouse_button: its name; joy_button: its number, such as 0 for the bottom face button.',
+    },
+    x: { type: 'number', description: 'mouse_button, mouse_motion: horizontal position. Default: where the mouse is, at first the window\'s center.' },
     y: { type: 'number', description: 'mouse_button, mouse_motion: vertical position.' },
     dx: { type: 'number', description: 'mouse_motion: relative motion; enough alone for a captured mouse.' },
     dy: { type: 'number' },

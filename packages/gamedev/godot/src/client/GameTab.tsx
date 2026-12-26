@@ -268,6 +268,25 @@ function ToolButton({ label, disabled, onClick, children }: {
   )
 }
 
+/** The frame sample and the settings that make it comparable to a standalone measurement. */
+function PreviewStats({ run, t }: { readonly run: GodotRunView; readonly t: Translate }): ReactNode {
+  if (run.width === undefined || run.height === undefined || run.width < 1 || run.height < 1) return null
+  const size = `${run.width}×${run.height}`
+  const stats = run.preview
+  const elapsed = stats?.p95Ms === undefined ? '' : t('status.p95', { ms: stats.p95Ms.toFixed(1) })
+  const metrics = stats === undefined ? '' : t('status.metrics', {
+    window: size, viewport: `${stats.viewportWidth}×${stats.viewportHeight}`, scale: stats.scale3D.toFixed(2),
+    gpu: stats.adapter, vsync: (['✕', '✓', 'Adaptive', 'Mailbox'][stats.vsyncMode] ?? '—'), cap: stats.frameCap || '∞',
+  })
+  const preview = t('status.preview', { size })
+  const label = [preview, elapsed, metrics, t('status.compare')].filter(Boolean).join(' · ')
+  return (
+    <Tooltip label={label} side="bottom" delayMs={250}>
+      <span className={css.statusItem} tabIndex={0} aria-label={label}>{preview} {elapsed}</span>
+    </Tooltip>
+  )
+}
+
 function Status({ run, runtime, t }: {
   readonly run: GodotRunView | null
   readonly runtime: GodotRuntimeView
@@ -280,6 +299,7 @@ function Status({ run, runtime, t }: {
       {run !== null && LIVE_PHASES.has(run.phase) && run.fps !== undefined && (
         <span className={css.statusItem}>{t('status.fps', { fps: Math.round(run.fps) })}</span>
       )}
+      {run !== null && runtime.kind === 'libgodot' && LIVE_PHASES.has(run.phase) && <PreviewStats run={run} t={t} />}
       {run?.scene !== undefined && (
         <Tooltip label={run.scene} side="bottom" delayMs={500}>
           <span className={css.statusItem}>{run.scene.slice(run.scene.lastIndexOf('/') + 1)}</span>

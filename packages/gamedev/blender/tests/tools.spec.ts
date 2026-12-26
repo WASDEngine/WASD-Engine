@@ -112,9 +112,10 @@ describe('tool set', () => {
 describe('argument bounds', () => {
   const { schema } = harness({})
 
-  it('requires absolute paths and bounded names', () => {
-    expect(schema('open_blend').safeParse({ path: 'scene.blend' }).success).toBe(false)
-    expect(schema('open_blend').safeParse({ path: '/work/scene.blend' }).success).toBe(true)
+  it('requires paths, not the contents of files, and bounded names', () => {
+    // The server makes a relative path absolute before the tool gets it.
+    for (const path of ['scene.blend', '/work/scene.blend']) expect(schema('open_blend').safeParse({ path }).success).toBe(true)
+    for (const path of ['', 'one\ntwo', 'x'.repeat(4097)]) expect(schema('open_blend').safeParse({ path }).success).toBe(false)
     expect(schema('save_blend').safeParse({}).success).toBe(true)
     expect(schema('object_info').safeParse({ name: '' }).success).toBe(false)
     expect(schema('object_info').safeParse({ name: 'x'.repeat(256) }).success).toBe(false)
@@ -516,11 +517,11 @@ function runReport(fields: Partial<ScriptRunReport> & Pick<ScriptRunReport, 'fol
 describe('run_script', () => {
   const RESULTS = '/data/blender/script-runs/20261114T030000000Z-abcdef'
 
-  it('takes an absolute .py file, a .blend file, and either the arguments of one run or up to 64 runs', () => {
+  it('takes a .py file, a .blend file, and either the arguments of one run or up to 64 runs', () => {
     const { schema } = harness({})
     expect(schema('run_script').safeParse({ script: '/work/tools/bake.py' }).success).toBe(true)
     expect(schema('run_script').safeParse({ script: '/work/tools/BAKE.PY', blend: '/work/hero.Blend', args: ['--fps', '30'] }).success).toBe(true)
-    expect(schema('run_script').safeParse({ script: 'tools/bake.py' }).success).toBe(false)
+    expect(schema('run_script').safeParse({ script: 'tools/bake.py' }).success).toBe(true)
     expect(schema('run_script').safeParse({ script: '/work/tools/bake.txt' }).success).toBe(false)
     expect(schema('run_script').safeParse({ script: '/work/bake.py', blend: '/work/hero.fbx' }).success).toBe(false)
     const runs = (count: number) => Array.from({ length: count }, (_, index) => ({ args: [String(index)] }))

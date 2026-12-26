@@ -10,7 +10,7 @@ import { loadCatalog } from '../src/catalog.ts'
 import { BACKUPS_DIR, GameAddonManager } from '../src/manager.ts'
 import { NOTICES_FILE } from '../src/notices.ts'
 import { GameAddonRecordError, readRecord } from '../src/record.ts'
-import { entriesWithoutConflicts, fakeDownloads, PROJECT_GODOT, scratch, writeCatalog, writeProject, type Scratch } from './fixtures.ts'
+import { entriesWithoutConflicts, fakeDownloads, PROJECT_GODOT, reviewedCamera, scratch, writeCatalog, writeProject, type Scratch } from './fixtures.ts'
 
 const flags = vi.hoisted(() => ({
   /** Renames that fail, as Windows fails one whose files another program holds. */
@@ -111,8 +111,9 @@ describe('GameAddonManager.install after the files moved', () => {
   it('undoes an installation whose record cannot be written, putting the replaced folder back', async () => {
     const { manager, project } = await setup()
     await handCopy(project)
+    const options = await reviewedCamera(manager, project)
     flags.failRename = (_from, to) => writesRecord(to) ? 'EIO' : undefined
-    const failure = manager.install(project, 'test-camera', { replace: true }, signal)
+    const failure = manager.install(project, 'test-camera', options, signal)
     await expect(failure).rejects.toThrow(/^EIO: operation failed/u)
     expect(await tree(join(project, 'addons', 'test_camera'))).toEqual(['mine.gd'])
     expect(await readFile(join(project, 'project.godot'), 'utf8')).toBe(PROJECT_GODOT)
@@ -125,8 +126,9 @@ describe('GameAddonManager.install after the files moved', () => {
   it('puts project.godot and the notices back, and names where the replaced folder stays when it cannot move back', async () => {
     const { manager, project } = await setup()
     await handCopy(project)
+    const options = await reviewedCamera(manager, project)
     flags.failRename = (from, to) => writesRecord(to) ? 'EIO' : from.includes(`${sep}.wasdengine${sep}trash${sep}`) ? 'EPERM' : undefined
-    const failure = await manager.install(project, 'test-camera', { replace: true }, signal).then(() => undefined, (error: unknown) => error as Error)
+    const failure = await manager.install(project, 'test-camera', options, signal).then(() => undefined, (error: unknown) => error as Error)
     expect(failure?.message).toMatch(/^EIO: operation failed/u)
     expect(failure?.message).toMatch(/ The installation could not be undone completely: the addons\/test_camera folder it replaced is in /u)
     expect(failure).toMatchObject({ name: 'GameAddonError', code: 'GAME_ADDON_UNDO_INCOMPLETE', cause: { code: 'EIO' } })
@@ -143,6 +145,7 @@ describe('GameAddonManager.install after the files moved', () => {
   it('ends a call of several add-ons at one that could not be undone completely, without the import of the project', async () => {
     const { manager, project, imports } = await setup(undefined, entriesWithoutConflicts())
     await handCopy(project)
+    const options = await reviewedCamera(manager, project)
     // Once the camera's installation moved the hand-made copy to the trash, the record cannot be written, nor can the
     // copy move back.
     let replacing = false
@@ -151,7 +154,7 @@ describe('GameAddonManager.install after the files moved', () => {
       if (!replacing) return undefined
       return writesRecord(to) ? 'EIO' : from.includes(`${sep}.wasdengine${sep}trash${sep}`) ? 'EPERM' : undefined
     }
-    const result = await manager.installAll(project, ['other-camera', 'test-camera', 'test-trees'], { replace: true }, signal)
+    const result = await manager.installAll(project, ['other-camera', 'test-camera', 'test-trees'], options, signal)
     const stays = /^test-camera: EIO: .* undone completely: the addons\/test_camera folder it replaced is in \.wasdengine\/trash\//u
     expect(result.outcomes.map(outcome => outcome.state === 'failed' ? `${outcome.id}: ${outcome.error.message}` : outcome.id)).toEqual([
       'other-camera',
@@ -167,6 +170,7 @@ describe('GameAddonManager.install after the files moved', () => {
   it('names what an installation that could not be undone completely left in the project when the call stopped meanwhile', async () => {
     const { manager, project } = await setup(undefined, entriesWithoutConflicts())
     await handCopy(project)
+    const options = await reviewedCamera(manager, project)
     const stop = new AbortController()
     flags.failRename = (from, to) => {
       if (writesRecord(to)) {
@@ -176,7 +180,7 @@ describe('GameAddonManager.install after the files moved', () => {
       }
       return from.includes(`${sep}.wasdengine${sep}trash${sep}`) ? 'EPERM' : undefined
     }
-    const failure = await manager.installAll(project, ['test-camera', 'test-trees'], { replace: true }, stop.signal)
+    const failure = await manager.installAll(project, ['test-camera', 'test-trees'], options, stop.signal)
       .then(() => undefined, (error: unknown) => error as Error)
     expect(failure).toMatchObject({ name: 'GameAddonError', code: 'GAME_ADDON_BATCH_FAILED' })
     expect(failure?.message).toMatch(new RegExp('^None of the 2 add-ons was installed:\n- test-camera: EIO: .* undone completely: the '

@@ -650,6 +650,10 @@ exports[`pins the tool declarations a Session's agent reads > session tool decla
     "name": "wasd_export_desktop",
     "parameters": {
       "properties": {
+        "benchmark": {
+          "description": "For Godot only. Build a separate local benchmark in .wasdengine/desktop/benchmark. The user starts it manually. After a 5 s warm-up it measures three 10 s passes and saves frame times to local JSON. Never use this build for distribution.",
+          "type": "boolean",
+        },
         "platforms": {
           "description": "The platforms to build for. Default: both, ["windows", "macos"].",
           "items": {
@@ -822,6 +826,10 @@ exports[`pins the tool declarations and instructions connected agents read > con
     "name": "wasd_export_desktop",
     "parameters": {
       "properties": {
+        "benchmark": {
+          "description": "For Godot only. Build a separate local benchmark in .wasdengine/desktop/benchmark. The user starts it manually. After a 5 s warm-up it measures three 10 s passes and saves frame times to local JSON. Never use this build for distribution.",
+          "type": "boolean",
+        },
         "platforms": {
           "description": "The platforms to build for. Default: both, ["windows", "macos"].",
           "items": {

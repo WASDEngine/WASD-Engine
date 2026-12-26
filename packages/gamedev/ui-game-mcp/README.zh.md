@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-让这台电脑上的 Claude Code、Codex 或其他 agent 使用 WASD Engine 的游戏工具。桌面引导会询问用户如何制作游戏；选择「搭配其他智能体」会进入要粘贴到 agent 中的提示词。设置中的「其他智能体」会保留这些设置内容，主栏右上角的切换器也能更改这一选择。做出这一选择后，主栏以游戏项目列表代替对话，并提供「试玩」、「开始开发」和发给 agent 的提示词。已连接的 agent 启动游戏时，窗口会打开它的会话。Host 部分 [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.zh.md) 提供这些工具并生成提示词。
+让 Claude Code、Codex 或其他 agent 使用 WASD Engine 的游戏工具。桌面引导会询问用户如何制作游戏；选择「搭配其他智能体」会进入要粘贴到 agent 中的提示词。设置中的「其他智能体」会保留这些设置内容，主栏右上角的切换器也能更改这一选择。做出这一选择后，主栏以游戏项目列表代替对话，并提供「试玩」、「开始开发」和发给 agent 的提示词。已连接的 agent 启动游戏时，窗口会打开它的会话。Host 部分 [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.zh.md) 提供这些工具并生成提示词。
 
 ## 目录
 
@@ -42,6 +42,8 @@ fork 补丁文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasdengin
 
 该步骤与该分区显示相同的设置内容：按网站顺序排列在白色方块上的 ChatGPT、Claude、Gemini、Grok、MiniMax、DeepSeek、Kimi 与 GLM 标志，设置提示词，「复制提示词」按钮，以及服务器状态：正在启动、等待 agent、已连接 agent 的名称、曾用旧令牌尝试连接而需要再次粘贴提示词的 agent、在本实例待命期间为 agent 提供服务的另一个 WASD Engine、服务器无法运行的原因，或与 Host 的连接已断开。当宿主拒绝写入剪贴板时（嵌入式浏览器就是如此），按钮会选中提示词，方便用户用键盘复制。该步骤使用引导的标题与样式类。「继续」无论是否已有 agent 连接都会完成引导：WASD Engine 的引导把它显示在页面下方一行的右侧、引导的「上一步」对面，「上一步」返回之前的选择页；只有引导传入 `next` 时，该步骤才显示自己的「继续」。
 
+仅在设置中，所有者可以展开 **通过专用网络连接**，通过 `gameMcp.enablePrivateAccess` [授权专用代理](../game-mcp/README.zh.md#connect-through-a-private-network)，或通过 `gameMcp.revokePrivateAccess` 撤销所显示的连接。服务器视图包含当前授权的名称和 ID。只有创建令牌的面板可以复制专用令牌，离开面板后就无法再复制。本地提示词和桌面引导仍使用回环地址。
+
 该分区在设置内容下方以两个选项显示这一选择：单独使用 WASD Engine 与搭配其他智能体。这一选择是 `ui-settings-account` 设置命名空间中引导进度的 `workflow` 字段，因此属于这次安装；保存失败时会提示，并保留已保存的选择。
 
 同一选择也以标为 **你如何制作游戏** 的切换器显示在主栏右上角，包含 **内置智能体** 与 **你的智能体**：用户在 WASD Engine 的会话中制作游戏时，它位于对话标题栏中（无论有没有会话）；用户搭配其他智能体制作游戏时，它位于项目视图的顶部栏中。选择会在保存期间立即显示，主栏随已保存的选择切换；保存被拒绝或失败时，切换器重新显示已保存的选择，并在下方提示 5 秒。选择加载期间或 Host 不接受写入时，切换器显示已保存的选择且不接受更改。所在行宽度不超过 520px 时，或同一行中有游戏项目的按钮且宽度不超过 920px 时，切换器只显示图标，并在工具提示中给出每个选择的名称。方向键可以更改选择；通过键盘做出的选择会把焦点交给替换当前视图的那个视图中的切换器。
@@ -58,8 +60,9 @@ fork 补丁文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasdengin
 | Slot | 顺序 | 条目 | 包 | 作用 |
 |---|---|---|---|---|
 | `game-mcp.projects.cover` | | 开发日志的最新片段 | [devlog](../devlog/README.zh.md) | 静音循环播放项目开发日志中最新的视频，或显示最新的图片（例如 GIF） |
-| `game-mcp.projects.play` | | 试玩 | [godot](../godot/README.zh.md) | 显示项目的会话及其「游戏」标签页，并启动游戏 |
+| `game-mcp.projects.play` | | 试玩和释放项目 | [godot](../godot/README.zh.md) | 显示项目的会话及其「游戏」标签页，并启动游戏，或在确认后释放项目的 Godot 进程 |
 | `game-mcp.projects.actions` | 10 | 导出 / 分享 | [wasd-plugins](../wasd-plugins/README.zh.md) | 生成请 agent 发布并分享游戏或导出游戏的提示词 |
+| `game-mcp.projects.actions` | 15 | 扩展 | [game-addons](../game-addons/README.zh.md) | 在替换文件前检查已安装扩展的更改 |
 | `game-mcp.projects.actions` | 20 | 制作开发日志 | [devlog](../devlog/README.zh.md) | 建好开发日志视频的文件夹，并生成请 agent 制作视频的提示词 |
 | `game-mcp.projects.areas` | | 游戏的每个部分都更出色 | [game-addons](../game-addons/README.zh.md#the-pages-on-each-part-of-a-game) | 把合作与多人联机、导出与分享以及游戏的每个部分显示为一行可横向滚动的幻灯片，介绍 WASD Engine 在其中做的事、向 agent 提出这些要求的提示词，以及完成这些工作的扩展、工具或方式 |
 

@@ -185,6 +185,47 @@
   .spinner { animation: none; }
 }
 
+.network {
+  padding: 12px 14px;
+  border: 1px solid var(--dsw-alias-settings-card-stroke);
+  border-radius: 12px;
+  background: var(--dsw-alias-settings-card-fill);
+  font-size: 13px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+.networkTitle {
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.networkContent {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding-top: 10px;
+  user-select: text;
+}
+
+.warning {
+  margin: 0;
+  color: var(--dsw-alias-label-primary);
+}
+
+.networkLabel {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+}
+
+.networkActions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 /* How the user builds games, under the setup: two radio buttons, each with a title and a description. */
 .workflow {
   display: flex;

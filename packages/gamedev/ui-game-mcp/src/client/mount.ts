@@ -165,6 +165,14 @@ function registerUi(ctx: Context): void {
       hooks: { server: source.observable, onboarding },
       copyText: writeClipboard,
       setWorkflow,
+      enablePrivateAccess: async (hostname) => {
+        const result = await ctx.remote.gameMcp.enablePrivateAccess(hostname)
+        return result.ok ? result.value : { ok: false, error: 'unavailable' }
+      },
+      revokePrivateAccess: async (id) => {
+        const result = await ctx.remote.gameMcp.revokePrivateAccess(id)
+        return result.ok && result.value
+      },
     })
     // The introduction shows the step and the logos before a signed-out user signs in; Settings, which only a signed-in
     // user reaches, keeps the section.

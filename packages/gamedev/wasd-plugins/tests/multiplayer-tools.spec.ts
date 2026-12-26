@@ -745,7 +745,7 @@ describe('multiplayer tools of connected agents', () => {
     expect(byName.get('wasd_multiplayer_guide')?.inputSchema?.required).toEqual([])
     expect(byName.get('wasd_server_create')?.inputSchema?.required).toEqual(['project', 'size'])
     expect(tools.filter(entry => entry.readOnly === true).map(entry => entry.name)).toEqual(['wasd_multiplayer_guide', 'wasd_lobby_stats', 'wasd_server_plans', 'wasd_server_status', 'wasd_server_logs'])
-    const context = { client: { id: 'claude-code', title: 'Claude Code' }, signal: new AbortController().signal, session: vi.fn(), reveal: vi.fn() }
+    const context = { client: { id: 'claude-code', title: 'Claude Code' }, signal: new AbortController().signal, session: vi.fn(), reveal: vi.fn(), projects: [] }
     await expect(byName.get('wasd_server_create')?.prepare?.({ project: 'game', size: 'small' }, context)).rejects.toThrow('project must be an absolute path.')
     await expect(byName.get('wasd_server_create')?.prepare?.({ size: 'small' }, context)).rejects.toThrow('project must be an absolute path.')
     for (const tool of tools) {

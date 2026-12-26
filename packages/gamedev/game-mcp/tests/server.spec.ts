@@ -43,7 +43,7 @@ const alpha: GameMcpProvider = {
   description: 'Echoes text.',
   instructions: 'Call alpha_echo to check the connection.',
   tools: () => [
-    { name: 'alpha_echo', definition: echo, readOnly: true },
+    { name: 'alpha_echo', definition: echo, readOnly: true, structuredContent: true },
     {
       name: 'alpha_show',
       definition: echo,
@@ -194,7 +194,9 @@ describe('GameMcpServer', () => {
     expect(tools.map(tool => tool.name)).toEqual(['search_game_tools', 'call_game_tool', 'create_game_project', 'alpha_echo', 'alpha_show'])
     expect(tools[3]).toMatchObject({ annotations: { readOnlyHint: true }, inputSchema: { type: 'object', required: ['text'] } })
 
-    expect(text(await client.callTool({ name: 'alpha_echo', arguments: { text: 'hi' } }))).toBe('echo: hi')
+    const echoed = await client.callTool({ name: 'alpha_echo', arguments: { text: 'hi' } })
+    expect(text(echoed)).toBe('echo: hi')
+    expect(echoed.structuredContent).toEqual({ echoed: 'hi' })
     expect(text(await client.callTool({ name: 'call_game_tool', arguments: { name: 'alpha_echo', arguments: { text: 'by name' } } }))).toBe('echo: by name')
     expect(text(await client.callTool({ name: 'search_game_tools', arguments: { query: 'echo' } }))).toContain('alpha_echo (Alpha): Echo the text back.')
     // A search without a query or a plugin returns the instructions again, then the tools' names.
@@ -482,6 +484,48 @@ describe('GameMcpServer', () => {
     ])
   }, TIMEOUT)
 
+  it('tells a tool the project folders that the agent\'s earlier calls named or created', async () => {
+    ctx.provide('workspaceRegistry', {
+      create: async (path: string) => ({ id: 'w1', path, title: basename(path), sessionIds: [], createdAt: '', updatedAt: '' }),
+    } as never)
+    ctx.provide('sessionController', { create: vi.fn(), resolveAgent: vi.fn() } as never)
+    const documents = join(await realpath(root), 'Documents')
+    new GameProjectController(ctx, { documentsDirectory: documents, documentsLookupTimeoutMs: 10_000, required: false }, () => Promise.resolve(''))
+    const { server, view } = await start({ temporaryFolders: [] })
+    const known: (readonly string[])[] = []
+    ctx.effect(() => server.provide({
+      ...alpha,
+      tools: () => [{
+        name: 'alpha_play',
+        definition: echo,
+        inputSchema: { type: 'object', properties: { project: { type: 'string' } } },
+        prepare: async ({ project }, call) => {
+          known.push(call.projects)
+          if (project === join(root, 'gone')) throw new Error('The folder does not exist.')
+          return { args: { text: 'x' } }
+        },
+      }],
+    }))
+    const token = (await readFile(join(root, 'data', 'token'), 'utf8')).trim()
+    const claude = await connect(view.url as string, token)
+    const play = async (client: Client, project?: string): Promise<void> => {
+      await client.callTool({ name: 'alpha_play', arguments: project === undefined ? {} : { project } })
+    }
+    await play(claude)
+    await play(claude, join(root, 'gone'))
+    await play(claude, join(root, 'frogs'))
+    await claude.callTool({ name: 'create_game_project', arguments: { name: 'Moon Miner', location: documents } })
+    await claude.callTool({ name: 'call_game_tool', arguments: { name: 'alpha_play', arguments: { project: join(root, 'zombies') } } })
+    await play(claude)
+    // Both clients send Node's User-Agent, by which the server knows the agent that connected last.
+    await play(await connect(view.url as string, token, 'codex'))
+    // A call that fails names no project the agent works in, and each agent has its own.
+    expect(known).toEqual([
+      [], [], [], [join(documents, 'Moon Miner'), join(root, 'frogs')],
+      [join(root, 'zombies'), join(documents, 'Moon Miner'), join(root, 'frogs')], [],
+    ])
+  }, TIMEOUT)
+
   it('names the game engines in the setup prompt while their plugins offer tools', async () => {
     const { server, view, views } = await start()
     expect(view.prompt).not.toContain('to run, test, and play my game')
@@ -534,6 +578,58 @@ describe('GameMcpServer', () => {
     // A refused request is answered from its headers, before any of its body arrives.
     expect(await headersOnly(url, {}, 5 * 1024 * 1024)).toBe(401)
     expect(await headersOnly(url, { authorization: `Bearer ${token}`, origin: 'https://attacker.example' }, 1024)).toBe(403)
+  }, TIMEOUT)
+
+  it('admits a private proxy by its exact hostname and separate credential only for MCP', async () => {
+    const { server, view, views } = await start()
+    ctx.effect(() => server.provide(alpha))
+    const url = view.url as string
+    const host = 'studio.example.test'
+    const local = (await readFile(join(root, 'data', 'token'), 'utf8')).trim()
+    expect(await headersOnly(url, { host, authorization: `Bearer ${local}` }, 10)).toBe(403)
+    const setup = await server.enablePrivateAccess(host)
+    if (!setup.ok) throw new Error('Expected the private connection to be enabled')
+    const authorization = `Bearer ${setup.token}`
+    await vi.waitFor(() => { expect(views.at(-1)?.privateAccess).toEqual(setup.access) })
+    expect(JSON.stringify(views).includes(setup.token)).toBe(false)
+    expect(await headersOnly(url, { host }, 10)).toBe(401)
+    expect(await headersOnly(url, { host, authorization: `Bearer ${local}` }, 10)).toBe(401)
+    expect(await headersOnly(url, { authorization }, 10)).toBe(401)
+    expect(views.at(-1)?.outdated).toEqual([])
+    expect(await headersOnly(url, { host, authorization, origin: `https://${host}` }, 10)).toBe(403)
+    expect(await headersOnly(url, { host, authorization, origin: 'https://foreign.example' }, 10)).toBe(403)
+    for (const name of ['other.test', `sub.${host}`, `${host}.evil`, `user@${host}`, `${host}:99999`]) {
+      expect(await headersOnly(url, { host: name, authorization, 'x-forwarded-host': host }, 10)).toBe(403)
+    }
+    const proof = url.replace('/mcp', `/token-proof?challenge=${'c'.repeat(43)}`)
+    expect((await get(proof, { host, authorization })).status).toBe(403)
+    for (const header of ['forwarded', 'x-forwarded-host', 'x-forwarded-for', 'x-real-ip', 'via']) {
+      expect((await get(proof, { [header]: host })).status).toBe(403)
+      expect(await headersOnly(url, { [header]: host, authorization: `Bearer ${local}` }, 10)).toBe(403)
+    }
+    // Forwarded Host differs from the physical loopback address. Use a genuine Streamable HTTP request.
+    const reply = await new Promise<string>((resolve, reject) => {
+      const sent = httpRequest(url, {
+        method: 'POST',
+        headers: {
+          host: 'STUDIO.example.test:443', authorization, 'x-forwarded-host': host, accept: 'application/json, text/event-stream',
+          'content-type': 'application/json', 'mcp-protocol-version': '2025-11-25',
+        },
+      }, (response) => {
+        const chunks: Buffer[] = []
+        response.on('data', (chunk: Buffer) => { chunks.push(chunk) })
+        response.on('end', () => { resolve(Buffer.concat(chunks).toString('utf8')) })
+        response.on('error', reject)
+      })
+      sent.on('error', reject)
+      sent.end(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'search_game_tools', arguments: {} } }))
+    })
+    expect(reply).toContain('Use absolute paths on that computer for projects and files.')
+    expect(reply).toContain('alpha_echo')
+    expect(await server.revokePrivateAccess(setup.access.id)).toBe(true)
+    expect(await headersOnly(url, { host, authorization }, 10)).toBe(403)
+    const client = await connect(url, local)
+    expect(text(await client.callTool({ name: 'alpha_echo', arguments: { text: 'still local' } }))).toBe('echo: still local')
   }, TIMEOUT)
 
   it('reports the agents it saw and asks the window to show the Sessions their calls name', async () => {
@@ -600,6 +696,9 @@ describe('GameMcpServer', () => {
     const token = (await readFile(join(root, 'data', 'token'), 'utf8')).trim()
     const { server, view, views } = await start({ port, portRetryMs: 20 })
     expect(view).toMatchObject({ state: 'standby', url, clients: [], outdated: [] })
+    expect((await server.enablePrivateAccess('studio.example.test')).ok).toBe(false)
+    const setup = await serving.server.enablePrivateAccess('studio.example.test')
+    if (!setup.ok) throw new Error('Expected a grant on the serving Host')
     expect(view.prompt).toBe(serving.view.prompt)
     expect(view.message).toBeUndefined()
     // An agent calls the serving WASD Engine, and the server on standby names it from the agents that one saves.
@@ -610,6 +709,8 @@ describe('GameMcpServer', () => {
     await serving.fiber.dispose()
     await vi.waitFor(() => { expect(views.at(-1)?.state).toBe('listening') }, { timeout: TIMEOUT })
     expect(views.at(-1)).toMatchObject({ url, prompt: view.prompt, clients: [{ id: 'codex-mcp-client' }] })
+    expect(views.at(-1)?.privateAccess).toEqual(setup.access)
+    expect(await server.revokePrivateAccess(setup.access.id)).toBe(true)
     // The agent keeps its setup: the same endpoint and token reach the server that took over.
     ctx.effect(() => server.provide(alpha))
     expect(text(await client.callTool({ name: 'call_game_tool', arguments: { name: 'alpha_echo', arguments: { text: 'hi' } } }))).toBe('echo: hi')

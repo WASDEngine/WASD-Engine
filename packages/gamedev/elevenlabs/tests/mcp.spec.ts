@@ -156,19 +156,19 @@ describe('the ElevenLabs tools over WASD Engine\'s MCP server', () => {
     expect((await readFile(join(folder, 'door_open.wav'))).subarray(0, 4).toString()).toBe('RIFF')
   }, TIMEOUT)
 
-  it('asks for the length of every sound, and makes nothing of a call that leaves one out', async () => {
+  it('asks for the length of every sound, and makes a sound whose call leaves it out', async () => {
     const { client, api, work } = await connected()
     const tool = (await client.listTools()).tools.find(({ name }) => name === 'elevenlabs_sound_effect')
-    expect(tool?.inputSchema.properties?.items).toMatchObject({ items: { required: ['path', 'prompt', 'duration_seconds'] } })
+    expect(tool?.inputSchema.properties?.items).toMatchObject({
+      items: { required: ['path', 'prompt'], properties: { duration_seconds: { description: expect.stringMatching(/^Always give it: /u) as string } } },
+    })
     const set = await client.callTool({
       name: 'elevenlabs_sound_effect', arguments: { folder: work, items: [{ path: 'a.wav', prompt: 'a', duration_seconds: 1 }, { path: 'b.wav', prompt: 'b' }] },
     })
-    expect(set.isError).toBe(true)
-    expect(text(set)).toContain('items[1].duration_seconds')
+    expect(set.isError).not.toBe(true)
     const single = await client.callTool({ name: 'elevenlabs_sound_effect', arguments: { prompt: 'boom', path: join(work, 'boom.wav') } })
-    expect(single.isError).toBe(true)
-    expect(text(single)).toContain('Pass duration_seconds, about how long the sound lasts, from 0.5 to 30 seconds.')
-    expect(api.requests).toEqual([])
+    expect(single.isError).not.toBe(true)
+    expect(api.requests.map(({ body }) => [body.prompt, body.duration_seconds]).sort()).toEqual([['a', 1], ['b', undefined], ['boom', undefined]])
   }, TIMEOUT)
 
   it('refuses a relative path, and every call while WASD Engine is signed out', async () => {

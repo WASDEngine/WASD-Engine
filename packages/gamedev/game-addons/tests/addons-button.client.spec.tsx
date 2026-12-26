@@ -58,6 +58,8 @@ function view(off: ReadonlySet<string> = new Set(), project = true): GameAddonsP
 function button(options: {
   readonly path?: string
   readonly read?: AddonsButtonInjected['readProject']
+  readonly review?: AddonsButtonInjected['review']
+  readonly applyReview?: AddonsButtonInjected['applyReview']
   readonly setAllowed?: AddonsButtonInjected['setAllowed']
 } = {}) {
   const workspaces = createSnapshotStore<WorkspaceSnapshot>({
@@ -79,6 +81,8 @@ function button(options: {
     useWorkspaces: bindSnapshotSelector(workspaces),
     t,
     readProject,
+    review: options.review ?? vi.fn(),
+    applyReview: options.applyReview ?? vi.fn(),
     setAllowed,
   }
   render(<AddonsButton {...props} />)
@@ -199,6 +203,31 @@ describe('AddonsButton', () => {
     expect(within(dialog).queryByText(en['addons.inGame'])).toBeNull()
     expect(toggle(dialog, 'Cam').getAttribute('aria-checked')).toBe('true')
     expect(toggle(dialog, 'Rig').getAttribute('aria-checked')).toBe('false')
+  })
+
+  it('keeps the project untouched on Keep mine and uses the exact comparison on confirmation', async () => {
+    const review = vi.fn<AddonsButtonInjected['review']>().mockResolvedValue({
+      value: { verified: false, fingerprint: 'the reviewed files', changes: [{ path: 'water.gdshaderinc', change: 'edit', patch: '-mine\n+new' }], omitted: 0 },
+    })
+    const applyReview = vi.fn<AddonsButtonInjected['applyReview']>().mockResolvedValue({ value: ['.wasdengine/backups/talk/old-copy'] })
+    button({ path: '/games', review, applyReview })
+    const dialog = await open()
+    const click = async (name: string) => { await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name })) }) }
+    await click('Review update')
+    expect(review).toHaveBeenCalledWith('/games/neon', 'talk', 'install')
+    expect(within(dialog).getByText(en['addons.unverified'])).toBeTruthy()
+    expect(within(dialog).getByText('water.gdshaderinc')).toBeTruthy()
+    expect(dialog.querySelector('pre')?.textContent).toBe('-mine\n+new')
+    await click('Keep mine')
+    expect(applyReview).not.toHaveBeenCalled()
+    await click('Review update')
+    await click('Back up and install 1.0')
+    expect(applyReview).toHaveBeenCalledWith('/games/neon', 'talk', 'install', 'the reviewed files')
+    expect(within(dialog).getByRole('status').textContent).toContain('.wasdengine/backups/talk/old-copy')
+    await click('Review removal')
+    expect(review).toHaveBeenLastCalledWith('/games/neon', 'talk', 'remove')
+    await click('Back up and remove')
+    expect(applyReview).toHaveBeenLastCalledWith('/games/neon', 'talk', 'remove', 'the reviewed files')
   })
 
   it('turns an add-on off and on again, showing the switch the Host accepted and what changed for agents', async () => {

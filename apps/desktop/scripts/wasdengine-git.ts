@@ -1,36 +1,38 @@
 /**
  * Ship the WASD Engine Git runtime with the Desktop app (fork-owned; `wasdengine/FORK.md` lists the fork changes).
- * `stageGitRuntime` puts the runtime of the packaged platform into `@deepseek-ai/dsh-git-runtime`'s
- * `runtime/<platform>-<arch>/` folder, where project history finds Git through that package, and `applyWasdengineGit`
- * in `wasdengine-builder-config.mjs` keeps that folder outside `app.asar`. On macOS, the `sign:dsh-native` step then
- * signs Git's programs with the other Mach-O files of the tree.
+ * `stageGitRuntime`, the `runtime:git` step of `prepare-dsh.ts`, puts the runtime of the packaged platform into
+ * `@deepseek-ai/dsh-git-runtime`'s `runtime/<platform>-<arch>/` folder, where project history finds Git through that
+ * package, and `applyWasdengineGit` in `wasdengine-builder-config.mjs` keeps that folder outside `app.asar`. On macOS,
+ * the `sign:dsh-native` step then signs Git's programs with the other Mach-O files of the tree, and on both systems
+ * `smokePackagedGit` in `wasdengine-git-smoke.ts` runs the finished application's Git. `WASDENGINE_PINNED_RUNTIMES`
+ * lists {@link GIT_RUNTIME}, so a signed build stops without this release of Git, and `gitReleaseProblems` checks
+ * before a Desktop release that it downloads.
  *
  * The runtime comes from the release manifest that `.github/workflows/wasd-git.yml` publishes, or from a
  * `wasdengine/git/build.sh --out` folder. The archive must match the manifest's size and SHA-256, and its
  * `runtime.json` must name the manifest's runtime and Git versions and the packaged platform and architecture, name an
  * executable that the archive holds, and list every unpacked file, and only those, with its SHA-256.
  *
- * `prepare-dsh.ts` runs this staging, and `WASDENGINE_PINNED_RUNTIMES` lists {@link GIT_RUNTIME}, once the first release
- * is published and {@link GIT_RUNTIME} names the SHA-256 of its manifest (`wasdengine/git/BUILD.md`, Release).
- *
  * Environment: `WASD_GIT_DIR` names a local folder holding `manifest.json` and its archives; `WASD_GIT_MANIFEST_URL`
  * replaces the default manifest; `WASD_GIT_BUNDLE=0` packages without Git.
+ *
+ * `.github/workflows/wasd-desktop-windows.yml` imports this module with plain Node before it installs dependencies, so
+ * the module and those it imports use only Node's built-in modules.
  */
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
-  isRecord, parseRuntimeArchive, stageRuntimeArchive, verifyListedFiles, type PinnedRuntime, type PlacedRuntime, type RuntimeArchive,
-  type RuntimeKind, type RuntimeTarget,
+  isRecord, parseRuntimeArchive, runtimeReleaseProblems, stageRuntimeArchive, verifyListedFiles, type PinnedRuntime, type PlacedRuntime,
+  type RuntimeArchive, type RuntimeKind, type RuntimeTarget,
 } from './wasdengine-runtime-archive.ts'
 
 /**
- * The Git runtime that the Desktop app ships, at the version that `wasdengine/git/build.sh` builds by default. Its
- * `manifestSha256` stays empty until `.github/workflows/wasd-git.yml` publishes that version's release, whose
- * `manifest.json` digest it then takes.
+ * The Git runtime that the Desktop app ships, at the version that `wasdengine/git/build.sh` builds by default, with the
+ * SHA-256 of the `manifest.json` that `.github/workflows/wasd-git.yml` published for it.
  */
 export const GIT_RUNTIME: PinnedRuntime = {
   label: 'Git', environmentPrefix: 'WASD_GIT', packageName: '@deepseek-ai/dsh-git-runtime', folder: 'runtime', version: '2.56.1-wasd.1',
-  manifestSha256: '',
+  manifestSha256: '68004a0e18422d41d6a9398152e925ef8628fbf9722d2a911d57607b2e2fc8de',
 }
 
 /** Manifest of the Git runtime release that `wasdengine/git/build.sh` builds by default. */
@@ -99,4 +101,14 @@ export async function stageGitRuntime(
   dshRoot: string, target: RuntimeTarget, env: NodeJS.ProcessEnv = process.env,
 ): Promise<PlacedRuntime | undefined> {
   return await stageRuntimeArchive(GIT, dshRoot, target, env)
+}
+
+/**
+ * List what keeps the pinned Git release from shipping with the app on the platforms that the Desktop app is released
+ * for.
+ * @param env - Environment that selects another runtime source than the pinned release, as for {@link stageGitRuntime}.
+ * @returns Problems, empty when the runtime downloads and unpacks as pinned for every one of those platforms.
+ */
+export async function gitReleaseProblems(env: NodeJS.ProcessEnv = {}): Promise<string[]> {
+  return await runtimeReleaseProblems(GIT, env)
 }

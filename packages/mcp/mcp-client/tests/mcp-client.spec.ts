@@ -21,6 +21,7 @@ import { McpStatusCell } from '@deepseek-ai/dsh-mcp-client/src/status.ts'
 import { AjvJsonSchemaValidator } from '@modelcontextprotocol/client/validators/ajv'
 import { createTransport } from '@deepseek-ai/dsh-mcp-client/src/transport.ts'
 import { Config, SESSION_SCOPE_CAPABILITY, SESSION_SCOPE_META_KEY } from '@deepseek-ai/dsh-mcp-client'
+import { SESSION_FOLDER_META_KEY } from '@deepseek-ai/dsh-mcp-client/src/session-scope.ts'
 
 const testToolSignal = new AbortController().signal
 
@@ -402,7 +403,7 @@ describe('tool execution', () => {
     )
   })
 
-  it('names the calling Session in _meta only to a server that asks for it', async () => {
+  it('names the calling Session, and its working directory where the Host tracks it, in _meta only to a server that asks for them', async () => {
     const scoped = createMockClient([{ name: 'echo', inputSchema: { type: 'object' } }])
     scoped.getServerCapabilities = (): object => ({ tools: {}, experimental: { [SESSION_SCOPE_CAPABILITY]: {} } })
     const plain = createMockClient([{ name: 'echo', inputSchema: { type: 'object' } }])
@@ -414,11 +415,18 @@ describe('tool execution', () => {
     await executeToolFixture(ctx, { signal: testToolSignal, callId: brandString<ToolCallId>('c2'), name: 'mcp__scoped__echo', arguments: {} })
     await executeToolFixture(ctx, { signal: testToolSignal, callId: brandString<ToolCallId>('c3'), name: 'mcp__plain__echo', arguments: {}, agent })
 
+    const folderOf = vi.fn((_session: unknown) => '/games/zombies')
+    ctx.provide('workingDirectory', { get: folderOf } as never)
+    await executeToolFixture(ctx, { signal: testToolSignal, callId: brandString<ToolCallId>('c4'), name: 'mcp__scoped__echo', arguments: {}, agent })
+    await executeToolFixture(ctx, { signal: testToolSignal, callId: brandString<ToolCallId>('c5'), name: 'mcp__plain__echo', arguments: {}, agent })
+
     expect(scoped.callTool.mock.calls.map(call => call[0])).toEqual([
       { name: 'echo', arguments: {}, _meta: { [SESSION_SCOPE_META_KEY]: 'session-7' } },
       { name: 'echo', arguments: {} },
+      { name: 'echo', arguments: {}, _meta: { [SESSION_SCOPE_META_KEY]: 'session-7', [SESSION_FOLDER_META_KEY]: '/games/zombies' } },
     ])
-    expect(plain.callTool.mock.calls.map(call => call[0])).toEqual([{ name: 'echo', arguments: {} }])
+    expect(folderOf.mock.calls).toEqual([[(agent as { readonly session: unknown }).session]])
+    expect(plain.callTool.mock.calls.map(call => call[0])).toEqual([{ name: 'echo', arguments: {} }, { name: 'echo', arguments: {} }])
   })
 
   it('sends the raw name for normalized public names', async () => {

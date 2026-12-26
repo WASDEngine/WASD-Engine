@@ -4732,6 +4732,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     declaredBy: 'an entry in \'main\' (client-ui-game-mcp), so it exists while that entry is mounted',
     occupants: [
       'devlog ProjectCreateDevlogButton id \'devlog-create\'',
+      'game-addons ProjectAddonsButton id \'game-addons\'',
       'wasd-plugins ProjectExportShareButton id \'wasd-export-share\'',
     ],
     replaceRisk: 'none',
@@ -7248,6 +7249,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
       'client-ui-sidechat SidechatToast id \'sidechat.notice\'',
       'experimental-inspector InspectorLauncher',
       'session-auto-resume RecoveryCard id \'session-auto-resume.card\'',
+      'godot ReleaseProject id \'godot.release\'',
       'project-history ContinueDialog id \'project-history.continue\'',
       'project-history CopyDialog id \'project-history.copy\'',
       'client-ui-game-tools GameToolsNoticeToast id \'game-tools.toast\'',

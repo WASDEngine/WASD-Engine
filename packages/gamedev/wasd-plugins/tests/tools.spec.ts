@@ -77,8 +77,8 @@ function host(
       calls.push(['view', path])
       return Promise.resolve({ width: 1280, height: 720, image: SHOT })
     },
-    exportDesktop: (projectDir, platforms) => {
-      calls.push(['desktop', projectDir, platforms])
+    exportDesktop: (projectDir, platforms, _signal, benchmark) => {
+      calls.push(['desktop', projectDir, platforms, ...benchmark === true ? ['benchmark'] : []])
       return Promise.resolve({
         projectDir,
         builds: platforms.map(platform => ({ platform, file: `${projectDir}/.wasdengine/desktop/${platform}/Neon Drift.zip`, bytes: (platform === 'windows' ? 39 : 61) * 1024 * 1024 })),
@@ -294,6 +294,10 @@ describe('wasdToolDefinitions', () => {
     expect(text).toContain('- macOS: /work/game/.wasdengine/desktop/macos/Neon Drift.zip (61.0 MB), a ZIP file with the game\'s Mac app, for Intel and Apple silicon Macs.')
     expect(text).toContain('Neither build is signed by a publisher, so a downloaded copy asks before it first runs: on Windows, SmartScreen\'s "Windows protected your PC" needs More info, then Run anyway; on a Mac, Gatekeeper blocks the first open until the user chooses Open Anyway in System Settings > Privacy & Security.')
     expect(text).toContain('- Code signing: Using ad-hoc signature.')
+    expect(text).not.toContain('benchmark')
+    const timed = await exporter.execute({ benchmark: true }, exec) as JsonValue
+    expect(stub.calls.at(-1)).toEqual(['desktop', '/work/game', ['windows', 'macos'], 'benchmark'])
+    expect(textOf(exporter.output.render({ benchmark: true }, timed))).toContain('F8')
     await expect(exporter.execute({ platforms: [] }, exec)).rejects.toThrow('platforms must name at least one')
   })
 
@@ -314,6 +318,7 @@ describe('wasdToolDefinitions', () => {
       'Notes:',
       `- ${missing}`,
     ].join('\n'))
+    await expect(exporter.execute({ benchmark: true }, exec)).rejects.toThrow('Godot projects only')
     const both = JSON.parse(JSON.stringify({
       engine: 'unreal', projectDir: '/work/walker', builds: [{ platform: 'windows', file: '/w/Walker.zip', bytes: 1024 * 1024 }], warnings: [],
     })) as JsonValue

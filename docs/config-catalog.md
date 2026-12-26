@@ -1691,9 +1691,9 @@ export interface Config {
 ```ts config-catalog
 /** Configuration of the `devlog` row; every field has a default. */
 export interface Config {
-  /** Most videos and images one entry keeps. */
+  /** Most videos and images one entry keeps: the first that a call names. */
   maxMedia: number
-  /** Longest details text of one entry, in characters, which keeps entries short. */
+  /** Longest details of one entry, in characters, that do not make the tool's result ask for shorter ones next time. */
   maxDetailsChars: number
 }
 ```

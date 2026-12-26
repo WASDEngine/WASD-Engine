@@ -57,6 +57,8 @@ interface Setup {
   readonly off: Set<string>
   /** The project folder of each import of the project, in order. */
   readonly imports: string[]
+  /** How often a call took away the project that it had started. */
+  readonly withdrawals: () => number
 }
 
 /**
@@ -74,6 +76,8 @@ interface SetupOptions {
   readonly onDownload?: (url: string, signal: AbortSignal) => Response | undefined
   /** Runs as each import of the project starts, with its signal, as an import that lasts until the call runs out of time. */
   readonly onImport?: (signal: AbortSignal) => Promise<void>
+  /** Runs as a call takes away the project that it had started, as a file that cannot be deleted fails it. */
+  readonly onWithdraw?: () => Promise<void>
 }
 
 async function setup(wording: GameAddonToolWording = SESSION_WORDING, options: SetupOptions = {}): Promise<Setup> {
@@ -126,14 +130,23 @@ async function setup(wording: GameAddonToolWording = SESSION_WORDING, options: S
       return Promise.resolve('rejected')
     },
   } as never)
+  const resolved = (requested: string | undefined): Promise<string> => requested === undefined || requested === 'game'
+    ? Promise.resolve(project)
+    : Promise.reject(new Error(`No project.godot in ${requested}.`))
+  let withdrawals = 0
   ctx.tools.register(gameAddonToolDefinition({
     manager,
     guides,
     resultChars: RESULT_CHARS,
     batchChars: options.batchChars ?? BATCH_CHARS,
-    project: async (requested) => {
-      if (requested === undefined || requested === 'game') return project
-      throw new Error(`No project.godot in ${requested}.`)
+    project: resolved,
+    installProject: async (requested) => {
+      if (requested !== 'new') return { dir: await resolved(requested) }
+      const withdraw = async (): Promise<void> => {
+        withdrawals += 1
+        await options.onWithdraw?.()
+      }
+      return { dir: project, started: { settings: 'Godot 4.8 and Jolt Physics', withdraw } }
     },
   }, wording))
   const scope = ctx.plugin(() => {})
@@ -146,7 +159,7 @@ async function setup(wording: GameAddonToolWording = SESSION_WORDING, options: S
     whenIdle: () => Promise.resolve(),
   }
   await registerTestAgent(ctx, agent)
-  return { manager, project, agent, downloads: downloads.requests, asked, off, imports }
+  return { manager, project, agent, downloads: downloads.requests, asked, off, imports, withdrawals: () => withdrawals }
 }
 
 let calls = 0
@@ -344,6 +357,7 @@ describe('game_addons', () => {
         resultChars: limit,
         batchChars: BATCH_CHARS,
         project: () => project === undefined ? Promise.reject(new Error('No project.')) : Promise.resolve(project),
+        installProject: () => Promise.reject(new Error('No project.')),
       }, SESSION_WORDING)
       const value = await definition.execute({ action: 'search', category: 'camera' }, { signal: new AbortController().signal } as ToolRunContext) as JsonValue
       return definition.output.render({}, value).map(block => block.type === 'text' ? block.text : '').join('')
@@ -376,17 +390,26 @@ describe('game_addons', () => {
     await call(state, { action: 'install', id: 'test-camera' })
     // As WASD Engine recorded the add-on that an earlier catalog installed, which the developer then changed.
     await lockRecord(state.project, async (record) => {
+      const baseline = record.files.get('test-camera')!
+      await record.writeFiles(new Map([['test-camera', { ...baseline, version: '1.1.0' }]]))
       await record.write(record.entries.map(entry => ({ ...entry, version: '1.1.0' })))
     }, new AbortController().signal)
     await writeFile(join(state.project, 'addons', 'test_camera', 'own.gd'), 'extends Node\n')
     const declared = 'Its classes, signals, functions, and properties with their types: game_addons action api, id test-camera.'
     expect(text(await call(state, { action: 'guide', id: 'test-camera' }))).toBe([
-      `This project has Test Camera 1.1.0; this guide is for 1.2.0. game_addons action api, id test-camera, lists what the project's copy declares; action install, id test-camera, replaces 1.1.0 with 1.2.0 and keeps the old folder, with any changes made in it, in ${BACKUPS_DIR}/test-camera/.`,
+      `This project has Test Camera 1.1.0; this guide is for 1.2.0. game_addons action api, id test-camera, lists what the project's copy declares. A changed or unverified folder needs the user’s review in Add-ons. For a clean copy, action install, id test-camera, replaces 1.1.0 with 1.2.0 and keeps the old folder, with any changes made in it, in ${BACKUPS_DIR}/test-camera/.`,
       '# test-camera\n\nUse it like this.',
       declared,
     ].join('\n\n'))
-    // The update does what the guide said.
-    expect(text(await call(state, { action: 'install', id: 'test-camera' }))).toContain(`The addons/test_camera folder it replaced is kept in ${BACKUPS_DIR}/test-camera/2026-11-11T12-00-00.000Z/addons/test_camera.`)
+    for (const action of ['install', 'remove']) {
+      const result = await call(state, { action, id: 'test-camera', replace: true })
+      expect(text(result)).toContain('has local edits (1): "own.gd"')
+      expect(text(result)).toContain('Ask the user to review it in Add-ons')
+    }
+    const signal = new AbortController().signal
+    const id = 'test-camera'
+    const { fingerprint } = await state.manager.review(state.project, id, 'install', signal)
+    await state.manager.install(state.project, id, { reviewed: { id, fingerprint } }, signal)
     expect(await readFile(join(state.project, BACKUPS_DIR, 'test-camera', '2026-11-11T12-00-00.000Z', 'addons', 'test_camera', 'own.gd'), 'utf8')).toBe('extends Node\n')
     expect(text(await call(state, { action: 'guide', id: 'test-camera' }))).toBe(`# test-camera\n\nUse it like this.\n\n${declared}`)
   })
@@ -725,6 +748,7 @@ describe('game_addons', () => {
         resultChars: limit,
         batchChars: limit,
         project: () => project === undefined ? Promise.reject(new Error('No project.')) : Promise.resolve(project),
+        installProject: () => Promise.reject(new Error('No project.')),
       }, SESSION_WORDING)
       const value = await definition.execute({ action: 'api', ...args }, { signal: new AbortController().signal } as ToolRunContext) as JsonValue
       return definition.output.render({}, value).map(block => block.type === 'text' ? block.text : '').join('')
@@ -813,6 +837,7 @@ describe('game_addons', () => {
     // Without a project, an add-on that comes as a download has no scripts to read.
     const outside = gameAddonToolDefinition({
       manager: state.manager, guides: new Map(), resultChars: RESULT_CHARS, batchChars: BATCH_CHARS, project: () => Promise.reject(new Error('No project.')),
+      installProject: () => Promise.reject(new Error('No project.')),
     }, MCP_WORDING)
     const value = await outside.execute({ action: 'api', id: 'test-camera' }, { signal: new AbortController().signal } as ToolRunContext) as JsonValue
     expect(outside.output.render({}, value).map(block => block.type === 'text' ? block.text : '').join(''))
@@ -878,6 +903,27 @@ describe('game_addons', () => {
     for (const id of ['other-camera', 'test-rig', 'test-trees']) state.off.add(id)
     expect(text(await call(state, { action: 'search' }))).toBe('The user turned off every catalog add-on in WASD Engine\'s Add-ons dialog, so agents cannot use any. Do the work without add-ons, or ask the user to turn the ones it needs on there.')
     expect(state.asked).toEqual([])
+  })
+
+  it('says that an installation started the project of a game without one, which the agent then edits', async () => {
+    const state = await setup(SESSION_WORDING, { importIssues: [] })
+    const wrote = `Wrote project.godot in ${state.project}, which had none, with Godot 4.8 and Jolt Physics. `
+      + 'Edit that file for other settings, the main scene, and input actions: a new one would lose what the add-ons set in it.'
+    const one = await call(state, { action: 'install', id: 'test-camera', project: 'new' })
+    expect(text(one).split('\n').slice(0, 2)).toEqual([wrote, `Installed Test Camera 1.2.0 (MIT) in ${state.project}: addons/test_camera.`])
+    expect(text(await call(state, { action: 'install', ids: ['test-rig', 'nope'], project: 'new' })).split('\n').slice(0, 2))
+      .toEqual([wrote, `Installed 1 add-on in ${state.project}.`])
+    expect(text(await call(state, { action: 'install', id: 'test-camera' }))).not.toContain('Wrote project.godot')
+    expect(state.withdrawals()).toBe(0)
+  })
+
+  it('takes the project away again when it installed nothing, and reports the add-on\'s failure also when that fails', async () => {
+    const state = await setup(SESSION_WORDING, { onWithdraw: () => Promise.reject(new Error('project.godot is busy')) })
+    expect(failure(await call(state, { action: 'install', id: 'nope', project: 'new' }))).toEqual({ name: 'GameAddonError', code: 'GAME_ADDON_NOT_FOUND' })
+    expect(failure(await call(state, { action: 'install', ids: ['nope', 'none'], project: 'new' }))).toEqual({ name: 'GameAddonError', code: 'GAME_ADDON_BATCH_FAILED' })
+    expect(state.withdrawals()).toBe(2)
+    expect((await call(state, { action: 'install', id: 'nope' })).isError).toBe(true)
+    expect(state.withdrawals()).toBe(2)
   })
 
   it('reports an unknown id and a missing project as tool errors', async () => {

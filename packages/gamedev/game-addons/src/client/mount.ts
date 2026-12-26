@@ -15,7 +15,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type {} from '@deepseek-ai/dsh-game-addons/remote'
 import type { TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
-import { AddonsButton, type AddonsButtonInjected, type Outcome } from './AddonsButton.tsx'
+import { AddonsButton, ProjectAddonsButton, type AddonsButtonInjected, type Outcome } from './AddonsButton.tsx'
 import { createAreaCatalog } from './area-catalog.ts'
 import { AreaShowcase, type AreaShowcaseInjected } from './AreaShowcase.tsx'
 import { HomeShowcase } from './HomeShowcase.tsx'
@@ -44,6 +44,8 @@ function registerUi(ctx: Context): void {
   ctx.remoteAccess.whenAccess('gameAddons/project', function* () {
     const injected = (): AddonsButtonInjected => ({
       readProject: async directory => outcome(await remote.project(directory)),
+      review: async (directory, id, action) => outcome(await remote.review(directory, id, action)),
+      applyReview: async (directory, id, action, fingerprint) => outcome(await remote.applyReview(directory, id, action, fingerprint)),
       setAllowed: async (id, allowed) => outcome(await remote.setAllowed(id, allowed)),
     })
     yield ctx.slots.inject('conversation.session.header.actions', () => ctx.slots.register({
@@ -53,6 +55,13 @@ function registerUi(ctx: Context): void {
       locale: NS,
       inject: injected,
     }, AddonsButton))
+    yield ctx.slots.inject('game-mcp.projects.actions', () => ctx.slots.register({
+      name: 'game-mcp.projects.actions',
+      id: 'game-addons',
+      order: 15,
+      locale: NS,
+      inject: injected,
+    }, ProjectAddonsButton))
   })
   ctx.remoteAccess.whenAccess('gameAddons/catalog', function* () {
     // One catalog serves both places: the first page that shows reads it, and every later page keeps what it read.

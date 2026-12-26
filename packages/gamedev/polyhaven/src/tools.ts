@@ -144,6 +144,7 @@ const DOWNLOAD_SCHEMA = {
     directory: STRING,
     entry: { type: 'string', description: 'The file that opens the asset, relative to directory.' },
     maps: STRINGS,
+    notSaved: { type: 'string', description: 'Why maps that the call named are not among the files.' },
     files: WRITTEN_FILES_SCHEMA,
     totalBytes: INTEGER,
     downloadedBytes: INTEGER,
@@ -372,6 +373,7 @@ function renderDownload(value: DownloadValue): string {
     `Saved ${value.name} (Poly Haven ${KIND_NAME[value.type]} ${value.id}, ${value.format} at ${value.resolution}) in ${value.directory}: ${value.files.length} ${value.files.length === 1 ? 'file' : 'files'}, ${megabytes(value.totalBytes)} (${counts.join(', ')}).`,
     ...value.entry === undefined ? [] : [`Open ${value.entry}.`],
     `Files: ${listed.join(', ')}.`,
+    ...value.notSaved === undefined ? [] : [`Not saved: ${value.notSaved}`],
     `Source: ${value.page}${value.authors.length === 0 ? '' : `, by ${value.authors.join(', ')}`}; license ${value.license}, no attribution required. Record the source with the asset.`,
     ...note === undefined ? [] : [note],
   ].join('\n')
@@ -521,6 +523,7 @@ export function polyHavenToolDefinitions(host: PolyHavenToolHost, surface: PolyH
         directory,
         ...plan.entry === undefined ? {} : { entry: plan.entry },
         maps: [...plan.maps],
+        ...plan.notSaved === undefined ? {} : { notSaved: plan.notSaved },
         files: files.map(file => ({ ...file })),
         totalBytes,
         downloadedBytes: files.filter(file => file.status !== 'unchanged').reduce((total, file) => total + file.bytes, 0),

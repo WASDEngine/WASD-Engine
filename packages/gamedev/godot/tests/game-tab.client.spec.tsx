@@ -252,6 +252,16 @@ describe('GameTab toolbar', () => {
     await settle()
   })
 
+  it('distinguishes window size, viewport, and preview timing from a standalone benchmark', () => {
+    tab(live(state({ run: run('r1', { width: 1280, height: 720,
+      preview: { adapter: 'Example GPU', viewportWidth: 640, viewportHeight: 360, scale3D: 0.75, frameCap: 60, vsyncMode: 1, p95Ms: 18.3 },
+    }) })))
+    const stats = screen.getByText('Preview 1280×720 p95 18.3 ms')
+    expect(stats.getAttribute('aria-label')).toContain('Viewport 640×360')
+    expect(stats.getAttribute('aria-label')).toContain('Example GPU')
+    expect(stats.getAttribute('aria-label')).toContain('Fullscreen performance can differ')
+  })
+
   it('restarts, stops, and pauses a running game and shows its status', async () => {
     const h = tab(live(state({ run: run('r1', { fps: 59.6, scene: 'res://levels/main.tscn', renderer: 'metal / forward_plus' }) })))
     const status = screen.getByRole('toolbar')

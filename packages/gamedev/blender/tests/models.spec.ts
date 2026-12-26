@@ -178,18 +178,18 @@ describe('arguments', () => {
     expect(schema.safeParse({ models: [{ ...one, replace: 'yes' }] }).success).toBe(false)
   })
 
-  it('takes absolute paths that end in the right extension, in any letter case', () => {
+  it('takes paths that end in the right extension, in any letter case, and never the contents of a file', () => {
     const { schema } = harness()
     const valid = (fields: Record<string, unknown>, top: Record<string, unknown> = {}): boolean =>
       schema.safeParse({ models: [{ script: '/g/rat.py', glb: '/g/rat.glb', ...fields }], ...top }).success
     expect(valid({ script: '/g/Rat.PY', glb: '/g/Rat.GLB', blend: '/g/Rat.Blend' }, { sheet: '/g/Sheet.PNG' })).toBe(true)
-    expect(valid({ script: 'rat.py' })).toBe(false)
+    // The server makes a relative path absolute before the tool gets it.
+    expect(valid({ script: 'rat.py', glb: 'models/rat.glb' }, { sheet: 'sheet.png' })).toBe(true)
     expect(valid({ script: '/g/rat.txt' })).toBe(false)
+    expect(valid({ script: 'from wasd_model import *\nbox(name)  # rat.py' })).toBe(false)
     expect(valid({ glb: '/g/rat.gltf' })).toBe(false)
-    expect(valid({ glb: 'models/rat.glb' })).toBe(false)
     expect(valid({ blend: '/g/rat.blend1' })).toBe(false)
     expect(valid({}, { sheet: '/g/sheet.jpg' })).toBe(false)
-    expect(valid({}, { sheet: 'sheet.png' })).toBe(false)
     expect(valid({}, { sheet: '/g/sheet.png', sheet_with: ['/g/old.blend'] })).toBe(false)
   })
 

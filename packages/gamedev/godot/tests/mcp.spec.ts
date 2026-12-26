@@ -91,6 +91,14 @@ describe('the Godot tools over WASD Engine\'s MCP server', () => {
       + 'and set 3d/physics_engine="Jolt Physics" under [physics].\n\n')
   }, TIMEOUT)
 
+  it('finds the performance tool by frame metrics and profiler terms', async () => {
+    const { client } = await connected()
+    for (const query of ['profiler', 'profiling', 'fps', 'p95', 'p99', 'benchmark']) {
+      const result = await client.callTool({ name: 'search_game_tools', arguments: { plugin: 'godot', query } })
+      expect(text(result), query).toContain('godot_performance (Godot)')
+    }
+  }, TIMEOUT)
+
   it('names no Godot release in the instructions or the guide for configured runtime paths', async () => {
     const { client } = await connected()
     expect(client.getInstructions()).toContain(
@@ -119,8 +127,9 @@ describe('the Godot tools over WASD Engine\'s MCP server', () => {
     { named: 'the Godot release', release: '4.8', features: 'config/features starting with "4.8", ' },
     { named: 'no release that it does not know', release: undefined, features: '' },
   ])('asks for a project.godot that names $named, before any add-on', ({ release, features }) => {
-    // Add-ons install only into a folder that has a project.godot, and the Compatibility renderer of the Web builds can draw
-    // whole views black past its default of 32 omni and 32 spot lights in a frame.
+    // An add-on that is installed before writes a project.godot of its own, which the agent then has to edit, and the
+    // Compatibility renderer of the Web builds can draw whole views black past its default of 32 omni and 32 spot lights in a
+    // frame.
     expect(godotMcpProvider({} as never, () => Promise.resolve({ kind: 'libgodot', state: 'ready' }), release).engine).toEqual({
       setup: 'write project.godot, install the add-ons that fit (game_addons action search)',
       newProject: `write its project.godot before you install add-ons into it: ${features}`
@@ -239,6 +248,7 @@ describe('the Godot tools over WASD Engine\'s MCP server', () => {
     expect(mouse.isError).toBeFalsy()
     const measured = await client.callTool({ name: 'godot_performance', arguments: { seconds: 0.25 } })
     expect(measured.isError).toBeFalsy()
+    expect(measured.structuredContent).toMatchObject({ seconds: 0.25, frames: 0, frameMs: { p95: 0 } })
     expect(text(measured)).toMatch(/^Measured 0\.25 s of real time: 0 frames at 0\.0 FPS; the forward_plus renderer on fake draws/u)
     expect(text(await client.callTool({ name: 'godot_stop', arguments: { project } }))).toBe('Stopped the game.')
     expect(text(await client.callTool({ name: 'godot_screenshot', arguments: {} }))).toContain('call godot_run to start it again')

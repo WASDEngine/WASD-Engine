@@ -75,7 +75,8 @@ extends SceneTree
 ## `wait` and `step` frames count frames that the game ran after the request arrived; `wait` seconds count game
 ## time while the tree is not paused, which Engine.time_scale scales. Input sequences run one at a time in
 ## arrival order; their `wait` events and `hold` releases count real time, so a paused game or a time scale of 0
-## does not hold them up.
+## does not hold them up. An event may also give `wait`, which then follows the event. A press of a key, button, or
+## action that a `hold` still keeps down releases it first, as a second tap does.
 ##
 ## A `wait`, `step`, or `input` request ends early once its optional `timeoutMs` of real time has passed since it
 ## arrived, not counting the time of a frame beyond BUSY_REPORT_MS, through which the Host waits as `busy` reports it,
@@ -624,6 +625,8 @@ var _waits: Array[Dictionary] = []
 # Scheduled hold releases: {sequence, identity, press, at}.
 var _holds: Array[Dictionary] = []
 var _last_status_ms := 0
+var _last_preview_us := 0
+var _preview_frames := PackedInt64Array()
 var _eval_serial := 0
 # Views being drawn: {id, viewport, frames left, layers to restore, format, quality, facts}.
 var _views: Array[Dictionary] = []
@@ -667,6 +670,7 @@ func _init() -> void:
 
 
 func _initialize() -> void:
+	physics_frame.connect(_replay_tick)
 	root.close_requested.connect(func() -> void: _close_requested_frame = _frame)
 	var scene := _scene_override
 	if scene.is_empty():
@@ -712,6 +716,10 @@ func _process(delta: float) -> bool:
 	var start := _hold_frame_cap(physics_end)
 	if not _sample.is_empty():
 		_sample_frame(start, physics_end)
+	# Measure wall time even with fixed game time. Bound the work between status messages.
+	if _last_preview_us > 0 and _preview_frames.size() < 4096:
+		_preview_frames.append(start - _last_preview_us)
+	_last_preview_us = start
 	_frame += 1
 	if _poll_connection():
 		var now := Time.get_ticks_usec() / USEC_PER_SECOND
@@ -882,7 +890,7 @@ func _handle(message: Dictionary, now: float) -> void:
 				_sequences += 1
 				_actions.append({
 					"id": id, "sequence": _sequences, "events": events, "index": 0, "frames": 0, "started": 0.0,
-					"wait_until": 0.0, "deadline": deadline, "pressed": {},
+					"wait_until": 0.0, "deadline": deadline, "pressed": {}, "replay": message.get("replay"),
 				})
 		"pause":
 			paused = true
@@ -1129,6 +1137,10 @@ func _advance_actions(now: float) -> void:
 	if _actions.is_empty():
 		return
 	var action: Dictionary = _actions[0]
+	if action["replay"] != null:
+		if paused:
+			_fail_sequence(action, "resume the game before replaying input")
+		return
 	if action["frames"] == 0:
 		action["started"] = now
 	action["frames"] += 1
@@ -1143,20 +1155,69 @@ func _advance_actions(now: float) -> void:
 		if not event is Dictionary:
 			_fail_sequence(action, "input event %d is not an object" % action["index"])
 			return
-		if event.has("wait"):
-			var seconds := float(event["wait"])
-			if seconds > 0.0:
-				action["wait_until"] = now + seconds
+		if event.has("kind") or not event.has("wait"):
+			var error := _inject(event, action, now)
+			if not error.is_empty():
+				_fail_sequence(action, "input event %d: %s" % [action["index"], error])
 				return
-			action["index"] += 1
-			continue
-		var error := _inject(event, action, now)
-		if not error.is_empty():
-			_fail_sequence(action, "input event %d: %s" % [action["index"], error])
+		var seconds := float(event.get("wait", 0.0))
+		if seconds > 0.0:
+			action["wait_until"] = now + seconds
 			return
 		action["index"] += 1
 	_actions.pop_front()
 	_reply(action["id"], _sequence_result(action, now, false, false))
+
+
+## SceneTree emits this before each physics tick, including when one render covers several ticks.
+## Read the checkpoint on the following tick, after all nodes processed the final input.
+func _replay_tick() -> void:
+	if _actions.is_empty() or _actions[0]["replay"] == null:
+		return
+	var action: Dictionary = _actions[0]
+	var replay: Dictionary = action["replay"]
+	var now := Time.get_ticks_usec() / USEC_PER_SECOND
+	if now >= float(action["deadline"]):
+		_actions.pop_front()
+		_end_sequence(action, now, true, false)
+		return
+	if paused or current_scene == null:
+		_fail_sequence(action, "replay requires an active, unpaused scene")
+		return
+	var tick := int(action["frames"])
+	if tick == 0:
+		if not current_scene.has_method(&"_wasd_replay_start") or not current_scene.has_method(&"_wasd_replay_checkpoint"):
+			_fail_sequence(action, "the scene needs _wasd_replay_start(seed) and _wasd_replay_checkpoint()")
+			return
+		# A hold of an earlier sequence would otherwise release its key in real time, in the middle of the replay.
+		_release_holds(INF)
+		Input.flush_buffered_events()
+		action["scene"] = current_scene.get_instance_id()
+		action["started"] = now
+		current_scene.call(&"_wasd_replay_start", int(replay["seed"]))
+	if current_scene == null or current_scene.get_instance_id() != action["scene"]:
+		_fail_sequence(action, "the active scene changed during replay")
+		return
+	var events: Array = action["events"]
+	if action["index"] == events.size():
+		var checkpoint: Variant = current_scene.call(&"_wasd_replay_checkpoint")
+		if not checkpoint is String or checkpoint.length() > 512:
+			_fail_sequence(action, "_wasd_replay_checkpoint() must return a string of at most 512 characters")
+			return
+		_actions.pop_front()
+		_release_presses(action)
+		var result := _sequence_result(action, now, false, false)
+		result["checkpoint"] = checkpoint
+		_reply(action["id"], result)
+		return
+	var ticks: Array = replay["ticks"]
+	while action["index"] < events.size() and int(ticks[action["index"]]) == tick:
+		var error := _inject(events[action["index"]], action, now)
+		if not error.is_empty():
+			_fail_sequence(action, error)
+			return
+		action["index"] += 1
+	action["frames"] += 1
 
 
 func _sequence_result(action: Dictionary, now: float, timed_out: bool, cancelled: bool) -> Dictionary:
@@ -1211,15 +1272,18 @@ func _release_holds(now: float) -> void:
 ## Delivers a key, mouse button, action, or joypad button event, and records for the input sequence `action`
 ## which presses it holds down and when a `hold` releases them.
 func _deliver(action: Dictionary, input_event: InputEvent, source: Dictionary, now: float) -> void:
-	Input.parse_input_event(input_event)
 	var identity := _press_identity(input_event)
 	var pressed: Dictionary = action["pressed"]
-	# The newest press or release decides when the key or button is released, so no earlier hold releases it later.
+	# The newest press or release decides when the key or button is released, so no earlier hold releases it later. A new
+	# press ends the earlier hold, or the game would see one long press where two taps follow each other.
 	var holds: Array[Dictionary] = []
 	for hold in _holds:
 		if hold["identity"] != identity:
 			holds.append(hold)
+		elif input_event.is_pressed() and not input_event.is_echo():
+			Input.parse_input_event(_release_of(hold["press"]))
 	_holds = holds
+	Input.parse_input_event(input_event)
 	if not input_event.is_pressed():
 		pressed.erase(identity)
 		return
@@ -2792,8 +2856,26 @@ func _top(counts: Dictionary) -> Array:
 	return entries.slice(0, PERFORMANCE_TOP)
 
 
+func _preview_stats() -> Dictionary:
+	var viewport_size := root.get_texture().get_size()
+	var stats := {
+		"viewportWidth": int(viewport_size.x),
+		"viewportHeight": int(viewport_size.y),
+		"scale3D": root.scaling_3d_scale,
+		"adapter": RenderingServer.get_video_adapter_name(),
+		"vsyncMode": DisplayServer.window_get_vsync_mode(),
+		"frameCap": Engine.max_fps,
+	}
+	if not _preview_frames.is_empty():
+		_preview_frames.sort()
+		stats["p95Ms"] = _preview_frames[ceili(_preview_frames.size() * 0.95) - 1] / 1000.0
+		_preview_frames.clear()
+	return stats
+
+
 func _performance_context() -> Dictionary:
 	var size := _window_size()
+	var viewport_size := root.get_texture().get_size()
 	return {
 		"paused": paused,
 		"timeScale": Engine.time_scale,
@@ -2803,7 +2885,10 @@ func _performance_context() -> Dictionary:
 		"refreshRate": DisplayServer.screen_get_refresh_rate(),
 		"wasdRuntime": _runtime != null,
 		"physicsTicksPerSecond": Engine.physics_ticks_per_second,
-		"vsyncMode": int(ProjectSettings.get_setting("display/window/vsync/vsync_mode", 1)),
+		"vsyncMode": DisplayServer.window_get_vsync_mode(),
+		"viewportWidth": int(viewport_size.x),
+		"viewportHeight": int(viewport_size.y),
+		"scale3D": root.scaling_3d_scale,
 		"lowProcessorMode": OS.low_processor_usage_mode,
 		"renderingMethod": RenderingServer.get_current_rendering_method(),
 		"renderingDriver": RenderingServer.get_current_rendering_driver_name(),
@@ -2895,6 +2980,7 @@ func _send_status_if_changed() -> void:
 	_last_scene = scene_name
 	_send_json({
 		"type": "status",
+		"preview": _preview_stats(),
 		"frame": _frame,
 		"fps": Engine.get_frames_per_second(),
 		"paused": paused,

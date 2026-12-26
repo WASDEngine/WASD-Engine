@@ -2,7 +2,9 @@
  * Installation and removal of catalog add-ons, and what a project has. A Godot add-on downloads and unpacks from its
  * checked archive into a staging folder inside the project and gains the files of its catalog overlay folders, or, when
  * WASD Engine wrote it, consists of those files alone; then,
- * holding the record's lock, the installer checks the project again, moves the folder into `res://addons/<folder>/`,
+ * holding the record's lock, the installer checks the project again. It compares existing files against the hashes
+ * saved in `.wasdengine/addon-files.json` to require owner review of changed or unverified copies before replacement
+ * or removal. It moves the folder into `res://addons/<folder>/`, records hashes of its final contents,
  * enables it in `project.godot` the way the editor's plugin switch does, a setting of `[importer_defaults]` by adding
  * its entries to the project's own Dictionary and any other setting whole, writes its license into the project's
  * notices, records it in `.wasdengine/addons.json`, and keeps the settings it wrote, with the project's own values that
@@ -39,6 +41,7 @@ import { ArchiveCache, readArchiveFile, unpackFolder, type ArchiveDownloads } fr
 import { searchCatalog, type CatalogQuery, type GameAddonCatalog } from './catalog.ts'
 import type { ArchivePin } from './download.ts'
 import { batchFailure, GameAddonError } from './errors.ts'
+import { compareFiles, fileHashes, previewFiles, requireReview, verifyMovedFiles, writeBaseline, type FileComparison, type ProposedCopy } from './files.ts'
 import { standardLicenseText } from './licenses.ts'
 import { NOTICES_FILE, noticeSection, readNotice, removeNotice, writeNotice } from './notices.ts'
 import { projectEntry, projectFolder, readProjectText } from './paths.ts'
@@ -47,6 +50,8 @@ import { dictionaryEntries, dictionaryLiteral, ProjectFile, revertEdit, type Dic
 import { lockRecord, readRecord, RECORD_FILE, SETTINGS_FILE, STATE_DIR, UNRECORDED_SETTINGS, type HeldRecord, type InstalledSetting } from './record.ts'
 import type {
   GameAddon,
+  GameAddonAction,
+  GameAddonReview,
   GameAddonBatchInstallResult,
   GameAddonBatchOutcome,
   GameAddonInstallResult,
@@ -116,9 +121,7 @@ interface StagingFolder {
 }
 
 /** A Godot add-on unpacked into its installation's staging folder, ready to take its place. */
-interface StagedAddon extends StagingFolder {
-  /** The unpacked add-on folder inside {@link StagingFolder.dir}. */
-  readonly folder: string
+interface StagedAddon extends StagingFolder, ProposedCopy {
   /** The license text for the add-on's notice. */
   readonly licenseText: string | undefined
 }
@@ -216,10 +219,12 @@ export interface StoreRefreshFailure {
 /** Options of one installation. */
 export interface InstallOptions {
   /**
-   * Replace an add-on folder that is in the project without a record, such as one copied in by hand, and a newer
-   * version of the add-on than the catalog's.
+   * Allow a downgrade or a replacement of a manual copy. Changed or unverified copies, including manual copies,
+   * also require the owner's review below.
    */
   readonly replace?: boolean
+  /** Only the owner can review one copy in Add-ons. No tool accepts this decision. */
+  readonly reviewed?: { readonly id: string; readonly fingerprint: string }
 }
 
 function isMissing(error: unknown): boolean {
@@ -970,8 +975,8 @@ export function addonView(addon: GameAddon, allowed: boolean, presence?: GameAdd
  * What an add-on's guide says first when the project's copy of a Godot add-on is another version than the catalog's,
  * whose guide it is, or a copy without a record whose version nothing names: the two versions, saying when the guide's
  * is the older one, the call that lists what the copy declares, and the call that puts the catalog's version in its
- * place, which keeps the old folder, with any changes made in it, in the add-on's backups and needs `replace` for a
- * copy without a record or a newer one. A Blender add-on has no copy in the project.
+ * place. A downgrade needs `replace`. Changed and unverified folders need the owner's review in Add-ons.
+ * A Blender add-on has no copy in the project.
  * @param addon - the catalog entry.
  * @param presence - the add-on's presence in the project; undefined outside a project.
  * @returns the note, or an empty string when there is nothing to note.
@@ -982,10 +987,10 @@ export function copyVersionNote(addon: GameAddon, presence: GameAddonPresence | 
   const newer = newerThanCatalog(presence.version, addon)
   const guide = `this guide is for ${newer ? 'the older ' : ''}${addon.version}`
   if (presence.state === 'installed') {
-    return `This project has ${addon.title} ${presence.version}; ${guide}. game_addons action api, id ${addon.id}, lists what the project's copy declares; action install, id ${addon.id}, ${newer ? 'replace true, ' : ''}replaces ${presence.version} with ${addon.version} and ${kept}.`
+    return `This project has ${addon.title} ${presence.version}; ${guide}. game_addons action api, id ${addon.id}, lists what the project's copy declares. A changed or unverified folder needs the user’s review in Add-ons. For a clean copy, action install, id ${addon.id}, ${newer ? 'replace true, ' : ''}replaces ${presence.version} with ${addon.version} and ${kept}.`
   }
   const copy = presence.version === undefined ? `a copy of ${addon.title} of unknown version` : `a copy of ${addon.title} ${presence.version}`
-  return `This project has ${copy} without a WASD Engine record; ${guide}. game_addons action api, id ${addon.id}, lists what the copy declares; action install, id ${addon.id}, replace true, puts ${addon.version} in its place and ${kept}.`
+  return `This project has ${copy} without a WASD Engine record; ${guide}. game_addons action api, id ${addon.id}, lists what the copy declares; ask the user to review it in Add-ons before installing ${addon.version}, which ${kept}.`
 }
 
 /** Installs, removes, and reports catalog add-ons in game projects. */
@@ -1094,18 +1099,46 @@ export class GameAddonManager {
   }
 
   /**
+   * Compare one Godot add-on with a staged installation or its removal for the owner. No files move.
+   * @param projectDir - absolute game project folder.
+   * @param id - catalog id.
+   * @param action - operation to preview.
+   * @param signal - cancellation before the preview completes.
+   * @returns the differences and a fingerprint of precisely this change.
+   */
+  async review(projectDir: string, id: string, action: GameAddonAction, signal: AbortSignal): Promise<GameAddonReview> {
+    const addon = action === 'install' ? this.usableEntry(id) : this.entry(id)
+    if (addon.godot === undefined) throw new GameAddonError('Only Godot add-ons have project files to review.', 'GAME_ADDON_NOT_INSTALLED')
+    const staged = action === 'install' ? await this.stage(projectDir, addon, signal) : undefined
+    try {
+      return await lockRecord(projectDir, async (record) => {
+        if (action === 'remove') await this.removalPlan(projectDir, addon, record.entries)
+        else if (await this.checkGodotInstall(projectDir, addon, { replace: true }, record.entries) !== undefined) {
+          throw new GameAddonError(`${addon.title} ${addon.version} is already installed.`, 'GAME_ADDON_ALREADY_EXISTS')
+        }
+        const folder = await projectEntry(projectDir, addonFolder(addon))
+        if (folder === undefined) throw new GameAddonError(`${addon.title} has no files here to review.`, 'GAME_ADDON_NOT_INSTALLED')
+        const comparison = await compareFiles(projectDir, addon, record, folder, staged, signal)
+        return await previewFiles(folder, staged, comparison, signal)
+      }, signal)
+    } finally {
+      if (staged !== undefined) await this.unstage(staged)
+    }
+  }
+
+  /**
    * Install one catalog add-on into a project. Installations and removals of one project take turns while they change
    * its files.
    * @param projectDir - absolute game project folder.
    * @param id - catalog id.
-   * @param options - whether to replace a folder copied in by hand or a newer version than the catalog's.
+   * @param options - downgrade permission and the owner's review of a changed or unverified folder, when needed.
    * @param signal - cancellation; until the add-on takes its place it leaves the project as it was, afterwards it stops
    *   only the import of the project.
    * @returns the recorded add-on, the import's problems, and notes, such as one on an import that was skipped,
    *   stopped, or failed, which leaves the add-on in place.
    * @throws {GameAddonError} for an unknown id, an add-on that the user turned off, a conflicting add-on, an occupied
-   *   folder or autoload name, a newer version in the project without `replace`, or a failed step; a failed step is
-   *   undone, and the message names what could not be put back.
+   *   folder or autoload name, a downgrade without `replace`, changed or unverified files without a matching review,
+   *   or a failed step. A failed step is undone, and the message names what could not be put back.
    */
   async install(projectDir: string, id: string, options: InstallOptions, signal: AbortSignal): Promise<GameAddonInstallResult> {
     const addon = this.usableEntry(id)
@@ -1125,7 +1158,7 @@ export class GameAddonManager {
    * is not imported over what its installation left.
    * @param projectDir - absolute game project folder.
    * @param ids - catalog ids in the order to install them; an id named twice installs once.
-   * @param options - whether to replace folders copied in by hand and newer versions than the catalog's.
+   * @param options - downgrade permission and an optional owner decision, valid only for that one reviewed copy.
    * @param signal - cancellation of the whole call: an add-on that has not started once it fires is not installed, and
    *   the import of the project does not start, or stops.
    * @returns each add-on's outcome in the order named, whether the project was imported, the import's problems, and the
@@ -1198,20 +1231,22 @@ export class GameAddonManager {
    * @param projectDir - absolute game project folder.
    * @param id - catalog id.
    * @param signal - cancellation before the removal changes the project.
+   * @param reviewed - the fingerprint of the removal the owner chose in Add-ons, absent for agents.
    * @returns the paths taken out, their backup folder, the project files that still name the add-on, and the settings
    *   that keep values the project gave them since the installation.
-   * @throws {GameAddonError} when the project does not have the add-on, or when its record lists a path outside the
-   *   add-on's folder; nothing changes then. A failed step is undone, and the message names what could not be put back.
+   * @throws {GameAddonError} for an absent add-on, an invalid recorded path, changed or unverified files without
+   *   a matching review, or a failed step. A failed step is undone, and the message names what could not be put back.
    * @throws {GameAddonPathError} when a folder on the way to the add-on leads outside the project; nothing changes then.
    */
-  async remove(projectDir: string, id: string, signal: AbortSignal): Promise<GameAddonRemoveResult> {
+  async remove(projectDir: string, id: string, signal: AbortSignal, reviewed?: string): Promise<GameAddonRemoveResult> {
     const addon = this.entry(id)
     // A project without the add-on is refused before the scan.
     await this.removalPlan(projectDir, addon, await readRecord(projectDir))
     // The scan reads only files outside the add-on's folder, which the removal leaves as they are, so it runs before
     // the removal, where a Stop changes nothing.
     const references = addon.godot === undefined ? [] : await this.references(projectDir, addon, signal)
-    const removal = await lockRecord(projectDir, async record => await this.commitRemoval(projectDir, addon, record), signal)
+    const removal = await lockRecord(projectDir, async record =>
+      await this.commitRemoval(projectDir, addon, record, signal, reviewed), signal)
     this.options.changed(projectDir)
     return {
       id,
@@ -1303,7 +1338,8 @@ export class GameAddonManager {
       }
       for (;;) {
         const current = staged
-        commit = await lockRecord(projectDir, async record => await this.commitGodot(projectDir, addon, options, record, current), signal)
+        commit = await lockRecord(projectDir, async record =>
+          await this.commitGodot(projectDir, addon, options, record, current, signal), signal)
         if (commit !== undefined) break
         // Another change took the add-on out after the first check found it in place.
         staged = await this.stage(projectDir, addon, signal)
@@ -1366,7 +1402,7 @@ export class GameAddonManager {
     const own = presence.get(addon.id) ?? { state: 'absent' }
     if (own.state === 'found' && options.replace !== true) {
       const version = own.version === undefined ? '' : ` (version ${own.version})`
-      throw new GameAddonError(`${folderPath}${version} is already in the project without a WASD Engine record. Install with replace: true to replace it with ${addon.title} ${addon.version}, or keep it: its guide is listed either way.`, 'GAME_ADDON_ALREADY_EXISTS')
+      throw new GameAddonError(`${folderPath}${version} is already in the project without a WASD Engine record. Ask the user to review it in Add-ons before replacing it with ${addon.title} ${addon.version}.`, 'GAME_ADDON_ALREADY_EXISTS')
     }
     if (own.state === 'installed' && options.replace !== true && newerThanCatalog(own.version, addon)) {
       throw new GameAddonError(`The project has ${addon.title} ${own.version}, which is newer than the catalog's ${addon.version}. Install with replace: true to replace it with the older ${addon.version}, or keep it: its guide, written for ${addon.version}, is listed either way.`, 'GAME_ADDON_ALREADY_EXISTS')
@@ -1416,7 +1452,7 @@ export class GameAddonManager {
       }
       for (const overlay of godot.overlay ?? []) await this.addOverlay(addon, overlay, folder, signal)
       signal.throwIfAborted()
-      return { ...staging, folder, licenseText }
+      return { ...staging, folder, licenseText, hashes: await fileHashes(folder, true, signal) }
     } catch (error) {
       await this.unstage(staging)
       throw error
@@ -1466,9 +1502,12 @@ export class GameAddonManager {
     options: InstallOptions,
     record: HeldRecord,
     staged: StagedAddon | undefined,
+    signal: AbortSignal,
   ): Promise<CommittedInstall | undefined> {
     const current = await this.checkGodotInstall(projectDir, addon, options, record.entries)
+    const reviewed = options.reviewed?.id === addon.id ? options.reviewed.fingerprint : undefined
     if (current !== undefined) {
+      requireReview(addon, undefined, reviewed)
       // A reinstallation at the same version only puts back what the project lost.
       let repair: Repair = { restored: [], kept: [] }
       await editProject(projectDir, (project) => { repair = this.repairInProject(project, addon) })
@@ -1492,12 +1531,16 @@ export class GameAddonManager {
       const addons = await projectFolder(projectDir, 'addons')
       if (!addonsExisted) rollback.add(async () => { await removeEmpty(addons) }, 'an empty addons folder')
       const previous = await projectEntry(projectDir, folderPath)
+      const comparison = previous === undefined ? undefined : await compareFiles(projectDir, addon, record, previous, staged, signal)
+      requireReview(addon, comparison, reviewed)
+      signal.throwIfAborted()
       if (previous !== undefined) {
         const trashRoot = await projectFolder(projectDir, `${STATE_DIR}/trash`)
         rollback.add(async () => { await removeEmpty(trashRoot) }, `an empty ${STATE_DIR}/trash folder`)
         const trash = join(trashRoot, randomUUID())
         await rename(previous, trash)
         rollback.add(async () => { await rename(trash, previous) }, `the ${folderPath} folder it replaced is in ${projectRelative(root, trash)}`)
+        await verifyMovedFiles(trash, comparison?.current, signal)
         replaced = { path: folderPath, location: trash }
       }
       const target = join(addons, godot.addonDir)
@@ -1527,6 +1570,10 @@ export class GameAddonManager {
         if (notice === undefined) await removeNotice(projectDir, addon.id)
         else await writeNotice(projectDir, notice, addon.id)
       }, `${NOTICES_FILE} holds the notice of ${addon.title} ${addon.version}`)
+      await writeBaseline(record, addon.id, {
+        version: installed.version, installedAt: installed.installedAt, files: Object.fromEntries(staged.hashes),
+      })
+      rollback.add(async () => { await record.writeFiles(record.files) }, `the installed files of ${addon.title}`)
       await record.write([...record.entries.filter(item => item.id !== addon.id), installed])
     } catch (error) {
       throw await rollback.undo(error, 'installation')
@@ -1662,14 +1709,29 @@ export class GameAddonManager {
    * the steps before it.
    * @returns the paths taken out, their backup folder, and the settings that keep values the project gave them.
    */
-  private async commitRemoval(projectDir: string, addon: GameAddon, record: HeldRecord): Promise<CommittedRemoval> {
+  private async commitRemoval(
+    projectDir: string, addon: GameAddon, record: HeldRecord, signal: AbortSignal, reviewed: string | undefined,
+  ): Promise<CommittedRemoval> {
     const taken = await this.removalPlan(projectDir, addon, record.entries)
+    let comparison: FileComparison | undefined
+    if (addon.godot !== undefined) {
+      const folder = await projectEntry(projectDir, addonFolder(addon))
+      comparison = folder === undefined ? undefined : await compareFiles(projectDir, addon, record, folder, undefined, signal)
+      requireReview(addon, comparison, reviewed)
+      signal.throwIfAborted()
+    }
     const rollback = new Rollback()
     // The settings that keep values the project gave them since the installation.
     let kept: string[] = []
     try {
       const backup = taken.length === 0 ? undefined : await this.keepBackup(projectDir, addon.id, taken, rollback)
       if (addon.godot !== undefined) {
+        if (backup !== undefined) {
+          const start = addonFolder(addon).length + 1
+          for (const { path } of taken) {
+            await verifyMovedFiles(join(projectDir, backup, path), comparison?.current, signal, path.slice(start))
+          }
+        }
         const shared = new Set(settingIds(this.otherSettings(await this.presenceOf(projectDir, record.entries), record, addon.id)))
         const stored = record.settings.get(addon.id)
         const written = writtenSettings(addon, record.entries.find(item => item.id === addon.id), stored)
@@ -1683,6 +1745,10 @@ export class GameAddonManager {
           others.delete(addon.id)
           await record.writeSettings(others)
           rollback.add(async () => { await record.writeSettings(record.settings) }, `${STATE_DIR}/${SETTINGS_FILE} no longer holds the settings ${addon.title} wrote`)
+        }
+        if (record.files.has(addon.id)) {
+          await writeBaseline(record, addon.id, undefined)
+          rollback.add(async () => { await record.writeFiles(record.files) }, `the installed files of ${addon.title}`)
         }
         const notice = await removeNotice(projectDir, addon.id)
         if (notice !== undefined) rollback.add(async () => { await writeNotice(projectDir, notice, addon.id) }, `${NOTICES_FILE} no longer holds the notice of ${addon.title}`)

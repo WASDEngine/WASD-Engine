@@ -34,7 +34,7 @@ Blender, and any application that a later package runs behind MCP tools, uses th
 
 1. The Host plugin calls `registerAppMcpPlugin`, which checks its path settings and registers a stdio server entry with `ctx.mcpManager` ([MCP](mcp.md)) for the plugin's lifetime. The entry runs the package's server entry with the Host's own executable, which `ELECTRON_RUN_AS_NODE=1` runs as Node in the Desktop app, through tsx when a source launch registers the TypeScript entry, and passes the plugin configuration as one base64url JSON argument.
 2. The server entry calls `runAppMcpServer`. The server process answers MCP tool discovery without starting the application, so the tools are listed whether or not the application is installed. The MCP client exposes them as `mcp__<server>__<tool>` and adds the server's instructions to the system prompt.
-3. The server lists an experimental capability that makes the Host's MCP client name the calling Session in each tool call; a subagent calls as its own Session, and calls that name none, such as those of the agents connected through the [MCP server for other agents](#mcp-server-for-other-agents), share one worker, and a connected agent's call that gives a `session` name runs as the agent's Session of that name. A Session's first tool call prepares the application, copies the worker script out of the package, and starts a worker for that Session in a folder of its own under `<dataRoot>/workers/`; Blender may first install the `bpy` module with uv and keeps its user resources in the worker's folder. A `WorkerPool` gives each Session a `WorkerSupervisor`, which runs that Session's calls one at a time against its worker and application state, while the workers of different Sessions run at the same time. Workers start one at a time. A worker without calls for `workerIdleTimeoutMs` stops. The server runs at most as many workers as the [process limits](#process-limits) allow this computer: when that many Sessions hold one, the calls of another Session wait in arrival order until a worker stops or exits, or until one has had no call for `workerReclaimIdleMs`, when the least recently used such worker stops and the waiting call takes its place, and they stop no worker that runs a call or ran one within that time; a call's wait may last as long as its budget leaves of `toolCallTimeoutMs` less 30 s, after which it fails with `WORKER_TIMEOUT` without running, and a call that waited runs with its whole budget. Each start first needs `minAvailableMemoryBytes` of memory available on the computer; while less is available, it stops idle workers of other Sessions, least recently used first, and fails with `LOW_MEMORY` when none is left. The stopped worker's Session learns on its next call that the state was lost: each tool declares whether its call needs the state that earlier calls left, and the call of a tool that does fails without running, while the call of one that does not, such as Blender's `new_scene`, runs in a fresh worker and its result begins with the notice. Facts about a start, such as the application version or a first-use installation, precede the text of the Session's next tool result.
+3. The server lists an experimental capability that makes the Host's MCP client name the calling Session and its working directory, where relative paths start, in each tool call; a subagent calls as its own Session, and calls that name none, such as those of the agents connected through the [MCP server for other agents](#mcp-server-for-other-agents), share one worker, and a connected agent's call that gives `project` runs as the agent's Session of that game project, or with a `session` name too as its Session of that name there. A Session's first tool call prepares the application, copies the worker script out of the package, and starts a worker for that Session in a folder of its own under `<dataRoot>/workers/`; Blender may first install the `bpy` module with uv and keeps its user resources in the worker's folder. A `WorkerPool` gives each Session a `WorkerSupervisor`, which runs that Session's calls one at a time against its worker and application state, while the workers of different Sessions run at the same time. Workers start one at a time. A worker without calls for `workerIdleTimeoutMs` stops. The server runs at most as many workers as the [process limits](#process-limits) allow this computer: when that many Sessions hold one, the calls of another Session wait in arrival order until a worker stops or exits, or until one has had no call for `workerReclaimIdleMs`, when the least recently used such worker stops and the waiting call takes its place, and they stop no worker that runs a call or ran one within that time; a call's wait may last as long as its budget leaves of `toolCallTimeoutMs` less 30 s, after which it fails with `WORKER_TIMEOUT` without running, and a call that waited runs with its whole budget. Each start first needs `minAvailableMemoryBytes` of memory available on the computer; while less is available, it stops idle workers of other Sessions, least recently used first, and fails with `LOW_MEMORY` when none is left. The stopped worker's Session learns on its next call that the state was lost: each tool declares whether its call needs the state that earlier calls left, and the call of a tool that does fails without running, while the call of one that does not, such as Blender's `new_scene`, runs in a fresh worker and its result begins with the notice. Facts about a start, such as the application version or a first-use installation, precede the text of the Session's next tool result.
 4. Each tool sends one request to the worker method of the same name and turns the reply into text and images. Blender's `run_script` instead runs a Python file in Blender processes of its own, once or many times at once within a limit of its own, and keeps each call's output and files in a folder under `<dataRoot>/script-runs/` ([script runs](../../packages/gamedev/blender/README.md#script-runs)); `edit_video` runs the package's video renderer the same way, which cuts clips, narration, and music into an `.mp4` file in Blender's Video Sequence Editor ([video edits](../../packages/gamedev/blender/README.md#video-edits)), and `build_models` runs its driver the same way, once for each model and once for the batch's sheet ([model builds](../../packages/gamedev/blender/README.md#model-builds)). An exception that the worker reports leaves the worker and its state in place. A timeout, a protocol violation, or an exit during a call stops the worker, and that call fails saying that the worker's state was lost; when the worker exits between calls, or a running call is cancelled, the Session's next call learns of it as after the stops of step 3. The Session's next call that runs starts a new worker.
 5. When its stdin closes, when its MCP transport closes itself after a failed stdout write or an incoming message that overflows its read buffer, or when SIGTERM or SIGINT arrives, the server stops its workers and exits; a repeated signal does not cut that shutdown short.
 
@@ -87,6 +87,8 @@ The Desktop app ships none of the large tools. [`@deepseek-ai/dsh-game-tool-setu
 The downloads start once a window follows `toolSetup/follow`, the Remote stream that carries what each tool is doing, so a Host without a window downloads nothing. In the Web profile, whose row leaves `background` off, each tool installs when a call needs it. A tool call that needs a tool installs it or joins its installation, whatever the order, and waits for it. The window shows how far the set-up is under the pages of the Desktop introduction, at the foot of the left Sidebar, and in the Chat under the steps of a call that waits. Its **Try again** calls `toolSetup/retry`.
 
 ## Godot runs
+
+The tray stops agent playtests. Releasing a project in its menu also stops manual runs and pending Godot jobs for the same registered folder. The `ProjectRelease` result reports how many operations stopped and, on Windows, the remaining DLL owners that Windows could identify. It leaves files, Sessions and other projects in place.
 
 `ctx.godot`, the `GodotController` service that `@deepseek-ai/dsh-godot` exports by default, owns every game run of the Host. It keeps one current run per live Agent, so each Session has its own game, and refuses to start a run while the run limit of runs have not ended, counting a closed Session's run until its game process ended, unless it may first stop the game that an agent started and that has gone unused, shown in no Game tab and serving no request, for `idleRunStopMs`, or while the computer has less than `minAvailableMemoryBytes` of memory available ([process limits](#process-limits)). An agent's start first waits for a run to end or become stoppable, up to `runSlotWaitMs`, and for memory, up to `memoryWaitMs`; a start from the Game tab fails at once. A run of a project that is set up for C# and has a C# script fails before it starts, since the runtime runs no C#. Starts and stops of one Session run one at a time, and a start stops the Session's current run before it launches the next. Disposing an Agent stops its run, after which the Session has no run until a later Agent starts one; disposing the plugin stops every run, ends every follow stream, and cancels a running runtime install. The `godot_*` tools and the Game tab's `godot` Remote act on the same runs.
 
@@ -208,16 +210,16 @@ The harness logger keeps at most 4,000 unsent entries, drops the oldest beyond t
 | `mouse_button` | `button` (`left`, `right`, `middle`, `wheel_up`, `wheel_down`, `wheel_left`, or `wheel_right`), `pressed`, `x`, `y`; optional `double`, `factor`, and `hold` | An `InputEventMouseButton` at the position, with the updated button mask |
 | `mouse_motion` | `x`, `y`; optional `dx` and `dy` | An `InputEventMouseMotion` whose relative motion is (`dx`, `dy`) |
 | `action` | `action` (an input map action), `pressed`; optional `strength` (0 to 1) and `hold` | An `InputEventAction` |
-| `joy_button` | `button`, `pressed`; optional `device` | An `InputEventJoypadButton` |
+| `joy_button` | `button`, `pressed`; optional `device` and `hold` | An `InputEventJoypadButton` |
 | `joy_axis` | `axis`, `value` (−1 to 1); optional `device` | An `InputEventJoypadMotion` |
 | `focus` | `focused` | The application focus-in or focus-out notification |
 | `{"wait": <seconds>}` | None | Holds the rest of the sequence for that many seconds of real time |
 
-Key and mouse events also take `shift`, `ctrl`, `alt`, and `meta`.
+Key and mouse events also take `shift`, `ctrl`, `alt`, and `meta`. An event of any kind may also give `wait`, which then follows the event.
 
-- `ctx.godot` validates events where they enter, at `godot_input`, `godot_play`, `godot_record`, `godot_audio`, and `godot.input`: a call carries 1 to 256 events, unknown fields are refused, a `key` event needs `key` or `keycode`, and numbers must be finite. The `godot_input` schema offers every kind except `focus`. A tool's `mouse_motion` needs `x` and `y` together, or `dx` or `dy`, and one with only `dx` or `dy` takes place at the window's center.
+- `ctx.godot` validates events where they enter, at `godot_input`, `godot_play`, `godot_record`, `godot_audio`, and `godot.input`: a call carries 1 to 256 events, unknown fields are refused, a `key` event needs `key` or `keycode`, and numbers must be finite. The `godot_input` schema offers every kind except `focus`. `ctx.godot` completes a tool's events before it validates them: a key, button, or action without `pressed` is pressed and released after `hold`, 0.1 seconds by default, an event without `kind` gets the one that its fields name, and a mouse event without `x` and `y` takes place where the mouse is, at first the window's center; a `mouse_motion` needs a position, `dx`, or `dy`. `godot.input` takes only complete events.
 - `godot_input`, `godot_record`, and `godot_audio` read pointer coordinates as pixels of the Session's latest screenshot, of the current run or of an earlier run whose window had the same size, as after a restart, and scale them by `windowWidth / width` and `windowHeight / height`; without any screenshot in the Session, and with `coordinate_space: "window"`, they pass them unchanged; a latest screenshot of a window of another size refuses events with a position, naming both sizes, and leaves a `mouse_motion` with only `dx` and `dy` in window pixels. `godot_play` takes window pixels.
-- The harness runs one sequence at a time, in arrival order. It applies the events in order up to each `wait`, and it answers once the last event is applied; an event that it cannot apply, such as an unknown key name or input action, fails the request after the earlier events took effect. `hold` schedules the matching release that many seconds of real time after the press without holding the sequence. A sequence that ends early or fails releases the keys, mouse buttons, input actions, and joypad buttons that it pressed and did not release, including those that a `hold` would release later; an early end answers `events` with the number of events that ran.
+- The harness runs one sequence at a time, in arrival order. It applies the events in order up to each `wait`, and it answers once the last event is applied; an event that it cannot apply, such as an unknown key name or input action, fails the request after the earlier events took effect. `hold` schedules the matching release that many seconds of real time after the press without holding the sequence; a second press before then releases the first one, so it is a second tap. A sequence that ends early or fails releases the keys, mouse buttons, input actions, and joypad buttons that it pressed and did not release, including those that a `hold` would release later; an early end answers `events` with the number of events that ran.
 - The Game tab's input reaches the run through `godot.input`, which returns without waiting for the game. `ctx.godot` keeps one `input` request in flight per run and queues later events behind it: consecutive `mouse_motion` events merge into one with the latest position and summed deltas, and beyond 256 queued events the oldest are dropped. Sequences from the agent and from the Game tab share the harness's order. Game tab requests carry no `timeoutMs`, so a batch that waits behind an agent's sequence still runs, releases included, once that sequence ends, at the latest at its limit.
 
 ### Logs
@@ -330,8 +332,8 @@ A single `game_create_human` call takes the project type from its descriptor. Un
 |---|---|
 | Switches | The Add-ons dialog's switch beside each add-on writes the row's volatile `allowed` through the Settings service, without a restart; every add-on is on until the user turns it off, and one that is off leaves the section, searches, and guides, and neither the Session's agent nor a connected one can install it, read its guide, or enable it in Blender. A game that has it keeps it |
 | Discovery | The `game-addons` section lists every catalog add-on that the user has not turned off under its category, with a cue of a few words; `game_addons` `search` without words returns the same index, and with an id, a category, or words it ranks the catalog for the game's need and shows when each match helps, when to skip it, its size, and its conflicts; `guide` returns a guide before installation; `api` lists what an add-on's GDScript declares, from the project's copy or the catalog's own, and `guide`, `api`, and `install` take up to 12 add-ons with `ids`, the joined guides and lists within the row's `batchChars` (40,000). The Add-ons dialog shows the user the same categories below a search field |
-| Decision | The agent installs or removes an add-on when it decides that the game needs it, without asking the user under any approval policy; the section tells it when an add-on is worth installing, to install every add-on that the work needs in one call, to read their guides and declarations in one message before it writes the code that uses them, and to tell the user what it added, with the license |
-| Godot installation | The archive downloads once into `<dataRoot>/archives/<sha256>.zip`, for an entry with `toolSetup` already during the [tool set-up](#tool-set-up), and must match its pin; one folder of it unpacks through `.wasdengine/staging/` into `res://addons/<folder>/`, together with the files of the entry's overlay folders in the catalog, such as the import settings and `retarget.gd` of the Universal Animation Library packs; `project.godot` gets the editor plugin, autoloads, and settings that the plugin's `_enable_plugin()` would add; `THIRD_PARTY_NOTICES.md` gets the license; `.wasdengine/addons.json` records the add-on; and `ctx.godot.importProject` imports the project; a call with several add-ons imports the project once, after the last; an import that fails or is stopped leaves the add-ons installed, and the result says that `godot_run` imports the project; an installation that cannot be undone completely ends the call, so the add-ons after it do not start and the project is not imported |
+| Decision | The agent can install new add-ons and replace or remove clean versions. If a Godot folder changed or has no verified file list, the owner reviews the proposed `GameAddonAction` in Add-ons. The `GameAddonReview` shows file differences. Approval covers only the version and content shown. The installer backs up replaced files and keeps hashes of the staged contents in `.wasdengine/addon-files.json` |
+| Godot installation | The archive downloads once into `<dataRoot>/archives/<sha256>.zip`, for an entry with `toolSetup` already during the [tool set-up](#tool-set-up), and must match its pin; one folder of it unpacks through `.wasdengine/staging/` into `res://addons/<folder>/`, together with the files of the entry's overlay folders in the catalog, such as the import settings and `retarget.gd` of the Universal Animation Library packs; `project.godot` gets the editor plugin, autoloads, and settings that the plugin's `_enable_plugin()` would add; `THIRD_PARTY_NOTICES.md` gets the license; `.wasdengine/addons.json` records the add-on; and `ctx.godot.importProject` imports the project; a folder without a project first gets the `project.godot` that `ctx.godot.createProject` writes, which goes again when the call installs nothing; a call with several add-ons imports the project once, after the last; an import that fails or is stopped leaves the add-ons installed, and the result says that `godot_run` imports the project; an installation that cannot be undone completely ends the call, so the add-ons after it do not start and the project is not imported |
 | Blender installation | The extension, which for an entry with `toolSetup` installs during the [tool set-up](#tool-set-up), unpacks once into `<blenderStore>/<module>/` and its asset pack, if any, into `<dataRoot>/blender-assets/<id>/`, the store's `catalog.json` lists every catalog Blender add-on with the store copy of its setup script (`<blenderStore>/.wasd-setup/<id>/`, written at every start) and its asset folder, and the project's record lists it; a worker's `wasd_addons.enable("<id>")` enables it and runs its setup script, and does both again after factory settings load |
 | Guides | The skill provider `game-addons` lists, for a Session's working directory, the guide of each catalog add-on that its Godot project has installed or holds in `addons/` and that the user has not turned off, at rank 550, and a watcher on `addons/` and `.wasdengine/` and each change of `allowed` refresh the list |
 | Removal | The recorded paths, the add-on's `project.godot` entries, and its notice go; settings that another installed add-on also sets stay; the result names the files that still use the add-on |
@@ -445,7 +447,9 @@ The `project-history` row mounts [`@deepseek-ai/dsh-project-history`](../../pack
 <a id="mcp-server-for-other-agents"></a>
 ## MCP server for other agents
 
-The `game-mcp` row mounts [`@deepseek-ai/dsh-game-mcp`](../../packages/gamedev/game-mcp/README.md), through which other agents on the computer, such as Claude Code or Codex, use the game tools. Its Host plugin listens on `127.0.0.1` at `/mcp`, port 9273 by default, and serves the Streamable HTTP transport of the 2026-07-28 MCP revision and, statelessly, of the 2025 revisions. Every request must pass the MCP SDK's localhost Host and Origin checks, and a request to `/mcp` must carry `Authorization: Bearer <token>`, the token in `<dataRoot>/token`.
+The `game-mcp` row mounts [`@deepseek-ai/dsh-game-mcp`](../../packages/gamedev/game-mcp/README.md), through which other agents on the computer, such as Claude Code or Codex, use the game tools. Its Host plugin listens on `127.0.0.1` at `/mcp`, port 9273 by default, and serves the Streamable HTTP transport of the 2026-07-28 MCP revision and, statelessly, of the 2025 revisions. Local clients must use a loopback Host, pass the Origin check and send the local bearer token to `/mcp`.
+
+An owner can enable one exact private HTTPS proxy hostname. The server still binds only to loopback. The proxy must preserve Host and forward only `/mcp`. Requests with an Origin fail on this route. `GameMcpPrivateSetup` returns the separate token once to Settings. Revoking its `GameMcpAccessId` cancels active calls. Keep the credential out of prompts. This grants the same local machine permissions as a trusted connected agent. The proof route stays local.
 
 | Tools | Provider | How calls run |
 |---|---|---|
@@ -464,11 +468,11 @@ The `game-mcp` row mounts [`@deepseek-ai/dsh-game-mcp`](../../packages/gamedev/g
 | `game_addons`, `game_create_human` | `game`, through `gameAddonMcpProvider` in [`src/mcp.ts`](../../packages/gamedev/game-addons/src/mcp.ts) | The Session's own tool definition, which needs no Session; projects are absolute folders, and an agent reads a guide with the `guide` action and an add-on's declarations with the `api` action |
 | `wasd_export_web`, `wasd_export_desktop`, `wasd_export_mobile`, `wasd_record_preview`, `wasd_release_game`, `wasd_multiplayer_*`, `wasd_lobby_stats`, `wasd_server_*` | `wasd`, through `wasdMcpProvider` in [`src/tools.ts`](../../packages/gamedev/wasd-plugins/src/tools.ts) and `multiplayerMcpTools` in [`src/multiplayer-tools.ts`](../../packages/gamedev/wasd-plugins/src/multiplayer-tools.ts) | The Session's own tool definitions; `project`, `preview_image`, and `preview_gif` are absolute paths. The exports and the multiplayer tools need no Session; the recording, and a release that records a missing preview, run the game in the connected agent's Session of the project, a recording returns its still as image bytes, and a release publishes to the site WASD Engine is signed in to. The release also takes `model`, the name of the agent's own AI model, as `create_game_project` and `godot_run` do: the game's page credits it with the tools and add-ons that made the game, and until an agent names one, its application's name stands for it. The tools connected agents used, and the models they named, reach the credits through `game-mcp/tool-result` and `game-mcp/project-created`. A server purchase or change returns the site's confirmation page, which a client with URL elicitation shows its user |
 | `feedback_send` | `feedback`, through `feedbackMcpProvider` in [`src/mcp.ts`](../../packages/gamedev/agent-feedback/src/mcp.ts) | The Session's own tool definition with `model`, which needs no Session; the provider adds the calling agent's client, and the feedback goes to the site WASD Engine is signed in to |
-| `blender_*` | `blender`, through `offerAppTools` in [`@deepseek-ai/dsh-app-mcp`](../../packages/gamedev/app-mcp/README.md) | The MCP client's registered `mcp__wasd_blender__*` definitions, whose results pass on with their images, run as the agent's Session of the call's `session` name, or without a Session |
+| `blender_*` | `blender`, through `offerAppTools` in [`@deepseek-ai/dsh-app-mcp`](../../packages/gamedev/app-mcp/README.md) | The MCP client's registered `mcp__wasd_blender__*` definitions, whose results pass on with their images, run as the agent's Session of the call's `project` and `session`, or without a Session when the call gives neither |
 
 A plugin contributes tools with `ctx.gameMcp.provide()` for its own lifetime, and the server lists a tool only under its provider's prefix. The provider of a game engine, which is there while the user builds games with that engine, also gives `engine`: the words with which the server's instructions, the result of `create_game_project`, and the setup prompt tell an agent how to start a game with it. An engine with `when`, such as Unreal Engine, is for the games that its `when` names, and Godot, which has none, for every other. A tool definition runs with an execution of the server's own, so harness tool policies, such as approval prompts, do not apply; the connected agent's harness applies its own.
 
-**Sessions.** `create_game_project` registers a new game project with no Session; the window lists it under Game Projects. Each Godot or Unreal call names its project by absolute path, or reuses the agent's previous one. The server registers the folder as a game project unless a registered one contains it, and resolves the agent's Session in that project, creating it on first use; a folder in one of the server's `temporaryFolders`, by default the system's temporary folders, which hold throwaway work such as Claude Code's scratchpad, gets no registration, and the Session works in the folder outside every game project, while `create_game_project` refuses a location there ([temporary folders](../../packages/gamedev/game-mcp/README.md#temporary-folders)). There is one Session per agent and game project, and one more for each `session` name that the agent's calls give, so agents that share one connection, such as the subagents of one session, run games of their own; all are remembered in `<dataRoot>/sessions.json`. The Session runs the game, so its run, logs, and Game tab are those of an ordinary Session, and the user can watch, pause, and play it there. The Blender tools take `session` and `project` too: a call that gives a name runs in the same Session, and so in that Session's own worker, while calls without `session` share one worker ([connected agents' Sessions](../../packages/gamedev/app-mcp/README.md#connected-agents-sessions)).
+**Sessions.** `create_game_project` registers a new game project with no Session; the window lists it under Game Projects. Each Godot or Unreal call names its project by absolute path, or reuses the agent's previous one. The server registers the folder as a game project unless a registered one contains it, and resolves the agent's Session in that project, creating it on first use; a folder in one of the server's `temporaryFolders`, by default the system's temporary folders, which hold throwaway work such as Claude Code's scratchpad, gets no registration, and the Session works in the folder outside every game project, while `create_game_project` refuses a location there ([temporary folders](../../packages/gamedev/game-mcp/README.md#temporary-folders)). There is one Session per agent and game project, and one more for each `session` name that the agent's calls give, so agents that share one connection, such as the subagents of one session, run games of their own; all are remembered in `<dataRoot>/sessions.json`. The Session runs the game, so its run, logs, and Game tab are those of an ordinary Session, and the user can watch, pause, and play it there. The Blender tools take `project` and `session` too: a call that gives either runs in the same Session, and so in that Session's own worker, and its relative paths start from the project's folder, while calls that give neither share one worker ([connected agents' Sessions](../../packages/gamedev/app-mcp/README.md#connected-agents-sessions)).
 
 **The window.** `godot_run`, `godot_play`, `unreal_run`, and `unreal_play` emit the Host event `game-mcp/reveal` with the Session id. The Remote events allowlist forwards it to every window that may read the Session, and the `ui-game-mcp` row's browser plugin, [`@deepseek-ai/dsh-client-ui-game-mcp`](../../packages/gamedev/ui-game-mcp/README.md), opens the Session there; the Game tab then opens for the run, as for any run an agent starts.
 
@@ -543,6 +547,7 @@ The `godot` Remote methods, listed in the generated Cordis API section, take the
 | `scene` | `res://` path of the running scene, when known |
 | `width`, `height` | Game window size, once the game reports it |
 | `fps`, `frame`, `mouseMode` | Values of the latest `status` message; `mouseMode` is Godot's `Input.MouseMode`: 0 visible, 1 hidden, 2 captured, 3 confined, 4 confined hidden |
+| `preview` | Viewport size, 3D scale, GPU, VSync, frame cap and recent p95 frame time for a running Godot preview |
 | `renderer` | Rendering driver and method, such as `metal / forward_plus` |
 | `muted`, `windowless`, `runtime` | Whether audio is muted, whether the run renders without a window, and the runtime kind, `libgodot` or that of another engine, `unreal` |
 | `layer` | `GodotRunLayer` of a windowless macOS run, once the game reports it, when the LibGodot build publishes it: the CAContext `context` through which a process of the same login session displays the game's layer with a CALayerHost, and `scale`, the game window pixels per layer point |
@@ -648,6 +653,27 @@ allowedEntries(): readonly GameAddon[]
  * @throws Error when the folder is not an absolute path.
  */
 @Remote async project(directory: string, signal: AbortSignal): Promise<GameAddonsProjectView>
+
+/**
+ * Preview the current folder against a proposed replacement or removal for the project owner.
+ * @param directory - absolute project directory shown by the Add-ons dialog.
+ * @param id - catalog id.
+ * @param action - the operation to review.
+ * @param signal - cancellation.
+ * @returns changed files and an identifier valid only for this comparison.
+ */
+@Remote async review(directory: string, id: string, action: GameAddonAction, signal: AbortSignal): Promise<GameAddonReview>
+
+/**
+ * Apply the owner's decision after checking the proposed and current copies again under the project lock.
+ * @param directory - absolute project directory shown by the Add-ons dialog.
+ * @param id - catalog id.
+ * @param action - operation the owner selected.
+ * @param fingerprint - the comparison the owner reviewed.
+ * @param signal - cancellation before committing the change.
+ * @returns the backup location and any import issues.
+ */
+@Remote async applyReview(directory: string, id: string, action: GameAddonAction, fingerprint: string, signal: AbortSignal): Promise<string[]>
 
 /**
  * The catalog with whether agents may use each add-on, without a project, for the add-ons' pages on each part of a
@@ -849,6 +875,20 @@ callsRunning(): boolean
  * @throws `gateway/bad-request` when `projectDir` is not an absolute path.
  */
 @Remote async projectState(projectDir: string, signal: AbortSignal): Promise<GameProjectView>
+
+/**
+ * Authorize one private HTTPS proxy. The listener stays on loopback.
+ * @param hostname - exact DNS name forwarded by the proxy.
+ * @returns a one-time credential, or why no grant was created.
+ */
+@Remote async enablePrivateAccess(hostname: string): Promise<GameMcpPrivateSetup>
+
+/**
+ * Revoke the credential that Settings showed, leaving the local setup prompt unchanged.
+ * @param id - the grant to revoke.
+ * @returns whether the grant was removed.
+ */
+@Remote async revokePrivateAccess(id: GameMcpAccessId): Promise<boolean>
 ```
 
 Source: [`packages/gamedev/game-mcp/src/index.ts`](../../packages/gamedev/game-mcp/src/index.ts)
@@ -924,6 +964,27 @@ async stopGame(agent: Agent): Promise<void>
 @Remote async stop(sessionId: SessionId, signal: AbortSignal): Promise<void>
 
 /**
+ * Follow active agent playtests for the Desktop tray.
+ * @param listener - receives the count and the project name when only one project is active.
+ * @returns the unsubscriber.
+ */
+watchAgentPlaytests(listener: (count: number, project?: string) => void): () => void
+
+/**
+ * Stop every agent playtest in this Host, leaving user runs and builds alone.
+ * @returns once the games have exited.
+ */
+async stopAgentPlaytests(): Promise<void>
+
+/**
+ * Stop the project's games and Godot jobs across Sessions, including those of connected agents.
+ * @param workspaceId - the registered game project.
+ * @param signal - cancellation of the wait. Shutdown continues after cancellation.
+ * @returns how many operations stopped, and any DLLs still loaded on Windows.
+ */
+@Remote({ resources: { workspace: workspaceId => workspaceId } }) async releaseProject(workspaceId: WorkspaceId, signal: AbortSignal): Promise<ProjectRelease>
+
+/**
  * Pause, resume, or step the Session's game.
  * @param sessionId - Session whose run changes.
  * @param request - action and step frames.
@@ -972,6 +1033,15 @@ async stopGame(agent: Agent): Promise<void>
 async gameProject(workingDirectory: string, requested: string | undefined, signal: AbortSignal): Promise<GameProject>
 
 /**
+ * Start a Godot project in a folder that has none, for other plugins on the Host, such as the installation of an
+ * add-on before the agent wrote the project: write a `project.godot` with the settings of a new game and no main scene.
+ * @param dir - absolute existing folder, whose name names the game.
+ * @returns the new project; undefined when the folder has a `project.godot`, which stays as it is.
+ * @throws when the file cannot be written.
+ */
+async createProject(dir: string): Promise<NewGodotProject | undefined>
+
+/**
  * Tell why this computer cannot export a project for a platform, for other plugins on the Host. A Godot project exports
  * for every platform from every computer. It does not wait for an engine that is not ready yet, whose exports say
  * themselves what they lack.
@@ -1002,7 +1072,7 @@ async writeZip(request: GameZipRequest, signal: AbortSignal): Promise<number>
  * project, waits until the project's import steps and checks in this Host have ended. For other plugins on the Host;
  * the Game tab does not call it.
  * @param request - absolute project folder and output folder.
- * @param signal - cancellation; it stops the export process.
+ * @param caller - cancellation; it stops the export process.
  * @returns the exported files.
  * @throws {GodotProjectError} without a game project in the project folder.
  * @throws {HarnessError} with the code {@link EXPORT_UNAVAILABLE} when this computer cannot export the project of another
@@ -1012,7 +1082,7 @@ async writeZip(request: GameZipRequest, signal: AbortSignal): Promise<number>
  *   for an output folder that an export must not empty, such as one that holds the project.
  * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available for `memoryWaitMs` as the export starts.
  */
-async exportWeb(request: GodotWebExportRequest, signal: AbortSignal): Promise<GodotWebExport>
+async exportWeb(request: GodotWebExportRequest, caller: AbortSignal): Promise<GodotWebExport>
 
 /**
  * Check a Web export the way players meet it: serve its folder on a loopback port, open its page in the browser that
@@ -1042,7 +1112,7 @@ async checkWeb(request: GodotWebCheckRequest, signal: AbortSignal): Promise<Godo
  * the project's import steps and checks in this Host have ended. For other plugins on the Host; the Game tab does not
  * call it.
  * @param request - absolute project folder, platform, and output folder.
- * @param signal - cancellation; it stops the export process.
+ * @param caller - cancellation; it stops the export process.
  * @returns the exported ZIP file.
  * @throws {GodotProjectError} without a game project in the project folder.
  * @throws {HarnessError} with the code {@link EXPORT_UNAVAILABLE} when this computer cannot export the project of another
@@ -1052,7 +1122,7 @@ async checkWeb(request: GodotWebCheckRequest, signal: AbortSignal): Promise<Godo
  *   output folder that an export must not empty, such as one that holds the project.
  * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available for `memoryWaitMs` as the export starts.
  */
-async exportDesktop(request: GodotDesktopExportRequest, signal: AbortSignal): Promise<GodotDesktopExport>
+async exportDesktop(request: GodotDesktopExportRequest, caller: AbortSignal): Promise<GodotDesktopExport>
 
 /**
  * Export a Godot project for one mobile platform with WASD Engine's Godot runtime: for Android, one APK file named after
@@ -1064,7 +1134,7 @@ async exportDesktop(request: GodotDesktopExportRequest, signal: AbortSignal): Pr
  * textures mobile builds need. The export, which imports the project, waits until the project's import steps and
  * checks in this Host have ended. For other plugins on the Host; the Game tab does not call it.
  * @param request - absolute project folder, platform, output folder, and for iOS the Team ID.
- * @param signal - cancellation; it stops the export process.
+ * @param caller - cancellation; it stops the export process.
  * @returns the build.
  * @throws {Error} when the request's Team ID is not 10 capital letters and digits, before the export starts.
  * @throws {GodotError} with the code {@link EXPORT_UNAVAILABLE} for a project of another engine.
@@ -1074,7 +1144,7 @@ async exportDesktop(request: GodotDesktopExportRequest, signal: AbortSignal): Pr
  * @throws {GodotExportError} when the export writes no build or does not finish within `exportTimeoutMs`.
  * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available for `memoryWaitMs` as the export starts.
  */
-async exportMobile(request: GodotMobileExportRequest, signal: AbortSignal): Promise<GodotMobileExport>
+async exportMobile(request: GodotMobileExportRequest, caller: AbortSignal): Promise<GodotMobileExport>
 
 /**
  * Export a project as a Linux x86_64 dedicated server with WASD Engine's Godot runtime: one executable,
@@ -1083,14 +1153,14 @@ async exportMobile(request: GodotMobileExportRequest, signal: AbortSignal): Prom
  * the project's import steps and checks in this Host have ended. For other plugins on the Host; the Game tab does not
  * call it.
  * @param request - absolute project folder and output folder.
- * @param signal - cancellation; it stops the export process.
+ * @param caller - cancellation; it stops the export process.
  * @returns the executable.
  * @throws {GodotProjectError} without `project.godot` in the project folder.
  * @throws {GodotTemplateError} when the Linux template cannot be downloaded.
  * @throws {GodotExportError} when the export writes no executable or does not finish within `exportTimeoutMs`.
  * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available for `memoryWaitMs` as the export starts.
  */
-async exportServer(request: GodotServerExportRequest, signal: AbortSignal): Promise<GodotServerExport>
+async exportServer(request: GodotServerExportRequest, caller: AbortSignal): Promise<GodotServerExport>
 
 /**
  * Run a group of headless instances of a project at once, each running the main scene with environment entries of
@@ -1098,13 +1168,13 @@ async exportServer(request: GodotServerExportRequest, signal: AbortSignal): Prom
  * when its import data may be outdated, and holds one of the `maxHeadlessProcesses` slots and the project's import
  * turn while it runs. For other plugins on the Host; the Game tab and the `godot_*` tools do not call it.
  * @param request - absolute project folder, the instances, and the group's deadline.
- * @param signal - cancellation; it stops every instance.
+ * @param caller - cancellation; it stops every instance.
  * @returns how each instance ended, with the end of its output.
  * @throws {GodotProjectError} without `project.godot` in the project folder.
  * @throws {GodotInstancesError} when the group asks for no instance or more than this computer runs at once.
  * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available for `memoryWaitMs` as the group starts.
  */
-async runInstances(request: GodotInstancesRequest, signal: AbortSignal): Promise<GodotInstancesReport>
+async runInstances(request: GodotInstancesRequest, caller: AbortSignal): Promise<GodotInstancesReport>
 
 /**
  * Record the Session's game for other Host plugins, such as the previews of WASD Engine Plugins: frames at a steady
@@ -1130,17 +1200,17 @@ async record(agent: Agent, request: GodotRecordRequest, signal: AbortSignal): Pr
  * waits for an install of the runtime that the user chose, for a process slot, and for the project's other import
  * steps and checks in this Host.
  * @param projectDir - absolute folder that holds `project.godot`.
- * @param signal - cancellation; it stops the import process.
+ * @param caller - cancellation; it stops the import process.
  * @returns the errors and warnings it logged, with a warning when it did not end normally, or undefined when no Godot
  *   runtime is there and none could be installed.
  * @throws {GodotProjectError} without `project.godot` in the folder.
  * @throws {GodotScriptError} when the import cannot start.
  * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available for `memoryWaitMs` as the import starts.
  */
-async importProject(projectDir: string, signal: AbortSignal): Promise<GodotImportReport | undefined>
+async importProject(projectDir: string, caller: AbortSignal): Promise<GodotImportReport | undefined>
 ```
 
-Types: [Agent](core.md) · [SessionId](core.md)
+Types: [Agent](core.md) · [SessionId](core.md) · [WorkspaceId](workspace.md)
 
 Source: [`packages/gamedev/godot/src/index.ts`](../../packages/gamedev/godot/src/index.ts)
 

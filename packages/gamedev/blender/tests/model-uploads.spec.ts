@@ -689,7 +689,7 @@ describe('the Host plugin', () => {
     // The plugin reads the sign-in once it has deleted the earlier models; those built from then on belong to it.
     await vi.waitFor(() => { expect(getPlatformSession).toHaveBeenCalled() })
     expect(await entries()).toEqual([])
-    const call = { client: { id: 'claude-code', title: 'Claude Code' }, signal } as GameMcpCall
+    const call = { client: { id: 'claude-code', title: 'Claude Code' }, signal, projects: [] as readonly string[] } as GameMcpCall
     const args = { models: [{ script: crate.script, glb: join(root, 'crate.glb') }] }
     // The server receives the call without the model that the agent named.
     const [tool] = provided[0]!.tools()
