@@ -1217,6 +1217,8 @@ func _replay_tick() -> void:
 			_fail_sequence(action, error)
 			return
 		action["index"] += 1
+	# Godot keeps injected events until the next frame begins, which is several ticks later while the game draws slowly.
+	Input.flush_buffered_events()
 	action["frames"] += 1
 
 
