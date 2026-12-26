@@ -129,6 +129,8 @@ export interface GodotScriptReport extends RunFiles {
   readonly projectDir: string
   /** `res://` path of the script that ran. */
   readonly script: string
+  /** What this Godot cannot run of the project (`csharpNote`), which errors of the run may come from. */
+  readonly note?: string
   /**
    * Exit code of the runner, or null when a signal or the time limit ended it. LibGodot does not expose the engine's
    * exit code, so the runner exits 0 once the script quits, whatever code it passed to `quit()`, and with another code
@@ -188,6 +190,8 @@ export interface GodotScriptRunsReport {
   readonly projectDir: string
   /** `res://` path of the script that ran. */
   readonly script: string
+  /** What this Godot cannot run of the project (`csharpNote`), which errors of the runs may come from. */
+  readonly note?: string
   /** Absolute folder of the call: `summary.json` and one folder per run. */
   readonly resultsDir: string
   /** The frame rate the runs had fixed, if any. */

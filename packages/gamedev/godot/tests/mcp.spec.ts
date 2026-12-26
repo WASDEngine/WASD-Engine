@@ -87,7 +87,7 @@ describe('the Godot tools over WASD Engine\'s MCP server', () => {
     expect(client.getInstructions()).not.toContain(MCP_INSTRUCTIONS)
     expect(text(await client.callTool({ name: 'search_game_tools', arguments: { plugin: 'godot' } }))).toContain(
       `Godot guide (where it names one of the tools below without the godot_ prefix, add the prefix):\n\n${MCP_INSTRUCTIONS}\n`
-      + 'The godot_* tools run Godot 4.8: write code for it, and in a new project.godot, start config/features with "4.8" '
+      + 'The godot_* tools run Godot 4.8 without .NET, so GDScript but no C#: write code for it, and in a new project.godot, start config/features with "4.8" '
       + 'and set 3d/physics_engine="Jolt Physics" under [physics].\n\n')
   }, TIMEOUT)
 

@@ -9,7 +9,7 @@ import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { SCREENSHOTS_GITIGNORE } from '../src/captures.ts'
-import { GodotCSharpError } from '../src/project.ts'
+import { csharpNote, GodotCSharpError } from '../src/project.ts'
 import { GodotRun } from '../src/run.ts'
 import { DIGEST_ENTRIES, STARTUP_ENTRIES } from '../src/tool-parts.ts'
 import { formatDigest, formatLogEntry, TEXT_BUDGET, toolLogEntry } from '../src/tool-text.ts'
@@ -43,6 +43,22 @@ async function started(options: CompositionOptions = {}): Promise<Composition> {
 function value(result: Awaited<ReturnType<typeof callTool>>): Record<string, JsonValue> {
   if (result.isError) throw new Error(`unexpected tool failure: ${text(result)}`)
   return result.value as Record<string, JsonValue>
+}
+
+/** Give the project a C# core that its GDScript code loads, which none of its scenes, resources, or settings use. */
+async function addCSharpCore(c: Composition): Promise<string> {
+  await writeFile(join(c.project, 'Fake.csproj'), '<Project Sdk="Godot.NET.Sdk/4.8.0" />\n')
+  await writeFile(join(c.project, 'PhysicsCore.cs'), 'public partial class PhysicsCore : Node {}\n')
+  await writeFile(join(c.project, 'game.gd'), 'extends Node\nvar core = load("res://PhysicsCore.cs").new()\n')
+  return await csharpNote({ dir: c.project }, new AbortController().signal) ?? ''
+}
+
+/** Make a scene of the project use a C# script, and return the error that then refuses the project. */
+async function useCSharpInScene(c: Composition): Promise<GodotCSharpError> {
+  await writeFile(join(c.project, 'project.godot'), `${await readFile(join(c.project, 'project.godot'), 'utf8')}\n[dotnet]\n\nproject/assembly_name="Fake"\n`)
+  await writeFile(join(c.project, 'Player.cs'), 'public partial class Player : Node {}\n')
+  await writeFile(join(c.project, 'player.tscn'), '[gd_scene format=3]\n\n[ext_resource type="Script" path="res://Player.cs" id="1_p"]\n\n[node name="Player" type="Node2D"]\nscript = ExtResource("1_p")\n')
+  return new GodotCSharpError('res://Player.cs', 'res://player.tscn')
 }
 
 posix('godot_run and godot_stop', () => {
@@ -1036,12 +1052,32 @@ posix('result text', () => {
 
   it('refuses a C# project and keeps the Session\'s game running', async () => {
     const c = await started()
-    await writeFile(join(c.project, 'project.godot'), `${await readFile(join(c.project, 'project.godot'), 'utf8')}\n[dotnet]\n\nproject/assembly_name="Fake"\n`)
-    await writeFile(join(c.project, 'Player.cs'), 'public partial class Player : Node {}\n')
-    await writeFile(join(c.project, 'player.tscn'), '[gd_scene format=3]\n\n[ext_resource type="Script" path="res://Player.cs" id="1_p"]\n\n[node name="Player" type="Node2D"]\nscript = ExtResource("1_p")\n')
-    expect(text(await callTool(c, 'godot_run'))).toBe(`Error: ${new GodotCSharpError('res://Player.cs', 'res://player.tscn').message}`)
+    const refused = await useCSharpInScene(c)
+    expect(text(await callTool(c, 'godot_run'))).toBe(`Error: ${refused.message}`)
     expect(text(await callTool(c, 'godot_eval', { expression: 'x' }))).toMatch(/^String: "x"/u)
   })
+
+  it('starts a project whose GDScript loads C#, and says that C# does not run here before the errors that follow from it', async () => {
+    const logs = [
+      { level: 'error', message: 'No loader found for resource: res://PhysicsCore.cs (expected type: unknown)', time_ms: 1 },
+      { level: 'script_error', message: 'Attempt to call function \'new\' in base \'null instance\' on a null instance.', file: 'res://game.gd', line: 2, function: '_init', time_ms: 1 },
+    ]
+    const c = await setup({ game: { import: { stderr: 'WARNING: texture import is slow\n' }, game: { logs } }, config: { importBeforeRun: true } })
+    const note = await addCSharpCore(c)
+    const issues = [
+      `[warning, process] ${note}`,
+      '[warning, import] texture import is slow',
+      '[error] No loader found for resource: res://PhysicsCore.cs (expected type: unknown)',
+      '[script_error] res://game.gd:2 (_init): Attempt to call function \'new\' in base \'null instance\' on a null instance.',
+      '    2: var core = load("res://PhysicsCore.cs").new()',
+    ].join('\n')
+    expect(note).toContain('such as res://PhysicsCore.cs. WASD Engine\'s Godot has no .NET')
+    expect(text(await callTool(c, 'godot_run'))).toMatch(/^The game is running: /u)
+    expect(text(await callTool(c, 'godot_run')).split('\n\n').slice(1)).toEqual([`Errors and warnings logged while importing and starting:\n${issues}`])
+    // A game that ends during its start fails the call with the same list.
+    await configureFake(c.project, { import: { stderr: 'WARNING: texture import is slow\n' }, game: { logs, selfExitAfterMs: 100 } })
+    expect(text(await callTool(c, 'godot_run'))).toContain(`\nErrors and warnings:\n${issues}`)
+  }, PROCESSES_TIMEOUT)
 })
 
 posix('godot_check', () => {
@@ -1107,6 +1143,19 @@ posix('godot_check', () => {
       '2 more scripts fail only because they load these: res://hive.gd, res://levels/one.gd.',
     ].join('\n'))
   })
+
+  it('says first that C# does not run here, for a project with C# scripts, or why a run refuses one whose scenes use them', async () => {
+    const c = await setup()
+    await scripts(c)
+    const note = await addCSharpCore(c)
+    expect(text(await callTool(c, 'godot_check', { paths: ['res://player.gd'] }))).toBe(`${note}\nChecked 1 scripts in ${c.project}: no errors.`)
+    const refusal = (await useCSharpInScene(c)).message
+    const result = await callTool(c, 'godot_check')
+    expect(text(result)).toBe(`${refusal}\nChecked 3 scripts in ${c.project}: no errors.`)
+    expect(value(result)).toMatchObject({ note: refusal, checked: 3, files: [] })
+    for (const script of ['player.gd', join('levels', 'one.gd'), 'game.gd']) await rm(join(c.project, script))
+    expect(text(await callTool(c, 'godot_check'))).toBe(`${refusal}\nChecked 0 scripts in ${c.project}: no errors.`)
+  }, PROCESSES_TIMEOUT)
 
   it('checks named files and folders of a named or running project', async () => {
     const c = await setup()
@@ -1199,6 +1248,31 @@ posix('godot_check', () => {
     const starts = log.flatMap((entry, index) => (entry.argv as string[] | undefined)?.includes('--export-release') === true ? [index] : [])
     // The second export starts after the first one ended.
     expect(log.slice(starts[0], starts[1]).some(entry => entry.exported === true)).toBe(true)
+  }, PROCESSES_TIMEOUT)
+
+  it('refuses to export a C# project before it downloads anything, and says first what the builds of one with other C# code lack', async () => {
+    const template = fileURLToPath(import.meta.url)
+    const files = { ...Object.fromEntries(['index.html', 'index.js', 'index.wasm', 'index.pck'].map(name => [name, name])), 'Fake game.zip': 'zip' }
+    const c = await setup({ game: { export: { files } }, config: { webTemplatePath: template, windowsTemplatePath: template } })
+    const signal = new AbortController().signal
+    const output = (name: string) => ({ projectDir: c.project, outputDir: join(c.dir.root, name) })
+    const note = await addCSharpCore(c)
+    expect((await c.godot.exportWeb(output('web'), signal)).warnings[0]).toBe(note)
+    expect((await c.godot.exportDesktop({ ...output('windows'), platform: 'windows' }, signal)).warnings).toEqual([note])
+    const started = (await fakeLog(c.project)).length
+    const refused = await useCSharpInScene(c)
+    await Promise.all([
+      c.godot.exportWeb(output('web'), signal),
+      c.godot.exportDesktop({ ...output('macos'), platform: 'macos' }, signal),
+      c.godot.exportMobile({ ...output('android'), platform: 'android' }, signal),
+      c.godot.exportMobile({ ...output('ios'), platform: 'ios' }, signal),
+      c.godot.exportServer(output('server'), signal),
+      c.godot.runInstances({ projectDir: c.project, timeoutMs: 1000, instances: [{ name: 'server', delayMs: 0, env: {} }] }, signal),
+    ].map(refusal => expect(refusal).rejects.toThrow(refused)))
+    expect((await fakeLog(c.project)).length).toBe(started)
+    expect(existsSync(join(c.dir.root, 'data', 'templates'))).toBe(false)
+    // The earlier build stays.
+    expect((await readdir(join(c.dir.root, 'web'))).length).toBeGreaterThan(0)
   }, PROCESSES_TIMEOUT)
 
   it('exports for Android with the configured JDK and SDK and the key it generates, and for iOS for the team it is given', async () => {

@@ -93,6 +93,7 @@ export function scriptTools(host: GodotToolHost, surface: GodotToolSurface): Too
             projectDir: STRING,
             checked: INTEGER,
             total: INTEGER,
+            note: { type: 'string' },
             importWarning: { type: 'string' },
             files: {
               type: 'array',
@@ -128,7 +129,8 @@ export function scriptTools(host: GodotToolHost, surface: GodotToolSurface): Too
           const lines = value.files.length === 0
             ? [`Checked ${scope} scripts in ${value.projectDir}: no errors.`]
             : describeCheckProblems(scope, value.projectDir, value.files)
-          return textResult([...value.importWarning === undefined ? [] : [value.importWarning], ...lines].join('\n'), formatDigest(value))
+          const notes = [value.note, value.importWarning].filter(note => note !== undefined)
+          return textResult([...notes, ...lines].join('\n'), formatDigest(value))
         },
       },
       async execute(args, exec) {
@@ -151,6 +153,7 @@ export function scriptTools(host: GodotToolHost, surface: GodotToolSurface): Too
             projectDir: report.projectDir,
             checked: report.scripts.length,
             total: report.total,
+            ...report.note === undefined ? {} : { note: report.note },
             ...report.importWarning === undefined ? {} : { importWarning: report.importWarning },
             files,
           }
@@ -194,6 +197,7 @@ export function scriptTools(host: GodotToolHost, surface: GodotToolSurface): Too
           properties: {
             projectDir: STRING,
             script: STRING,
+            note: { type: 'string' },
             exitCode: { type: 'integer', description: 'Exit code of the Godot runner: 0 once the script quit, another value when the runner itself failed; absent when a signal or the time limit ended it.' },
             timedOut: { type: 'boolean' },
             durationMs: INTEGER,
@@ -243,7 +247,8 @@ export function scriptTools(host: GodotToolHost, surface: GodotToolSurface): Too
           },
         },
         render: (_args, value) => {
-          if (value.runs !== undefined) return textResult(formatScriptRuns(value.script, value), formatDigest(value))
+          const note = value.note ?? ''
+          if (value.runs !== undefined) return textResult(note, formatScriptRuns(value.script, value), formatDigest(value))
           const seconds = (value.durationMs / 1000).toFixed(1)
           const ended = value.timedOut === true
             ? `did not finish within its time limit and was stopped after ${seconds} s.`
@@ -259,7 +264,7 @@ export function scriptTools(host: GodotToolHost, surface: GodotToolSurface): Too
           const output = value.output ?? ''
           const omitted = value.omittedLines ?? 0
           lines.push(output === '' ? 'It printed nothing.' : `${omitted > 0 ? `Output (last lines; ${omitted} earlier lines left out):` : 'Output:'}\n${output}`)
-          return textResult(lines.join('\n'), formatDigest(value))
+          return textResult(note, lines.join('\n'), formatDigest(value))
         },
       },
       timeoutMs: (MAX_SCRIPT_CALL_SECONDS + 600) * 1000,
@@ -278,6 +283,7 @@ export function scriptTools(host: GodotToolHost, surface: GodotToolSurface): Too
             return {
               projectDir: report.projectDir,
               script: report.script,
+              ...report.note === undefined ? {} : { note: report.note },
               durationMs: report.durationMs,
               resultsDir: report.resultsDir,
               ...report.fixedFps === undefined ? {} : { fixedFps: report.fixedFps },
@@ -289,6 +295,7 @@ export function scriptTools(host: GodotToolHost, surface: GodotToolSurface): Too
           return {
             projectDir: report.projectDir,
             script: report.script,
+            ...report.note === undefined ? {} : { note: report.note },
             ...report.exitCode === null ? {} : { exitCode: report.exitCode },
             timedOut: report.timedOut,
             durationMs: report.durationMs,

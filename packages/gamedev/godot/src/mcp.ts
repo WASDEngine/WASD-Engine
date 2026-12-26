@@ -313,7 +313,7 @@ export function godotMcpProvider(
     },
     instructions: release === undefined
       ? MCP_INSTRUCTIONS
-      : `${MCP_INSTRUCTIONS}\nThe godot_* tools run Godot ${release}: write code for it, and in a new project.godot, start config/features `
+      : `${MCP_INSTRUCTIONS}\nThe godot_* tools run Godot ${release} without .NET, so GDScript but no C#: write code for it, and in a new project.godot, start config/features `
         + `with "${release}" and set 3d/physics_engine="Jolt Physics" under [physics].`,
     tools: () => tools,
     status: async signal => statusOf(await runtime(signal)),

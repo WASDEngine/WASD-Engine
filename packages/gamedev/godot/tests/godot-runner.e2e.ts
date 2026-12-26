@@ -21,8 +21,10 @@
  * returns; taps of keys, a joypad button, and a mouse button that events give without `pressed` or a position, two taps
  * in a row and an event's own `wait` among them, a step with several actions, which run in their order, and a replay
  * after a key that is still held; the settings that Godot reads from the `project.godot` that starts a new game for
- * another plugin; and a game whose frames block its main loop for seconds, which the harness reports busy, so calls
- * wait for such a frame up to the busy limit and the run warns of it.
+ * another plugin; a game whose frames block its main loop for seconds, which the harness reports busy, so calls wait for
+ * such a frame up to the busy limit and the run warns of it; and a project whose GDScript loads a C# script, which
+ * starts, checks, and runs a script with the note that C# does not run here before the errors that Godot logs for it, and
+ * which is refused once a scene uses the C# script.
  *
  * Set WASD_LIBGODOT_DIR to a folder holding `godot_runner` and the LibGodot library under the name that
  * `wasdengine/libgodot/build.sh` installs: `libgodot.<macos|linuxbsd|windows>.editor.<arm64|x86_64>.<dylib|so|dll>`.
@@ -110,6 +112,19 @@ const STRETCH_PROJECT = {
     '\t\tprint("click hit=", TARGET.has_point(event.position))', '',
   ].join('\n'),
   'main.tscn': '[gd_scene format=3]\n\n[ext_resource type="Script" path="res://main.gd" id="1"]\n\n[node name="Main" type="Node2D"]\nscript = ExtResource("1")\n',
+}
+
+// A project of Godot's .NET editor whose GDScript loads its C# core, while no scene uses a C# script.
+const CSHARP_PROJECT = {
+  'project.godot': [
+    'config_version=5', '', '[application]', '', 'config/name="CSharpTest"', 'run/main_scene="res://main.tscn"',
+    'config/features=PackedStringArray("4.7", "C#", "Forward Plus")', '', '[dotnet]', '', 'project/assembly_name="CSharpTest"', '',
+  ].join('\n'),
+  'CSharpTest.csproj': '<Project Sdk="Godot.NET.Sdk/4.7.2">\n  <PropertyGroup>\n    <TargetFramework>net8.0</TargetFramework>\n  </PropertyGroup>\n</Project>\n',
+  'core/PhysicsCore.cs': 'using Godot;\npublic partial class PhysicsCore : RefCounted\n{\n    public float Step(float delta) => delta * 9.8f;\n}\n',
+  'world.gd': 'extends Node3D\nvar core\nfunc _ready():\n\tcore = load("res://core/PhysicsCore.cs").new()\n',
+  'probe.gd': 'extends SceneTree\nfunc _init():\n\tquit()\n',
+  'main.tscn': '[gd_scene format=3]\n\n[ext_resource type="Script" path="res://world.gd" id="1"]\n\n[node name="World" type="Node3D"]\nscript = ExtResource("1")\n',
 }
 
 // A game on the Compatibility renderer, which the macOS embedded display server runs on OpenGL.
@@ -855,6 +870,31 @@ describe.skipIf(runner === undefined || library === undefined || !existsSync(run
     const report = await c.godot.importProject(c.project, new AbortController().signal)
     expect(report?.issues).toEqual(expect.any(Array))
     expect(await readFile(join(c.project, '.godot', 'global_script_class_cache.cfg'), 'utf8')).toContain('ImportProbe')
+  }, 240_000)
+
+  it('says that C# does not run here before the errors of GDScript that loads a C# script, and refuses a scene that uses one', async () => {
+    const dir = join(c.dir.root, 'work', 'hybrid')
+    await mkdir(join(dir, 'core'), { recursive: true })
+    await Promise.all(Object.entries(CSHARP_PROJECT).map(([name, content]) => writeFile(join(dir, name), content)))
+    const note = 'This project has C# code, such as res://core/PhysicsCore.cs. WASD Engine\'s Godot has no .NET, so that code runs neither here nor in exported builds.'
+    const started = await callTool(c, 'godot_run', { project: 'hybrid' })
+    expect(started.isError, text(started)).toBe(false)
+    const { issues } = started.value as { issues: { level: string; message: string; file?: string }[] }
+    expect(issues[0]).toMatchObject({ level: 'warning', message: expect.stringContaining(note) as string })
+    // The errors that Godot logs for the C# script, which name the script that loads it.
+    expect(issues.slice(1).map(issue => issue.message)).toEqual(expect.arrayContaining([
+      expect.stringContaining('No loader found for resource: res://core/PhysicsCore.cs'), expect.stringContaining('null instance'),
+    ]))
+    expect(issues.some(issue => issue.file === 'res://world.gd')).toBe(true)
+    // The rest of the game runs: the scene is there to look at.
+    expect(text(await callTool(c, 'godot_eval', { expression: 'get_tree().current_scene.name' }))).toContain('World')
+    await callTool(c, 'godot_stop')
+    expect(text(await callTool(c, 'godot_check', { project: 'hybrid' })).startsWith(note)).toBe(true)
+    expect(text(await callTool(c, 'godot_script', { project: 'hybrid', script: 'res://probe.gd' })).startsWith(note)).toBe(true)
+    await writeFile(join(dir, 'main.tscn'), CSHARP_PROJECT['main.tscn'].replace('res://world.gd', 'res://core/PhysicsCore.cs'))
+    const refused = await callTool(c, 'godot_run', { project: 'hybrid' })
+    expect(refused.isError).toBe(true)
+    expect(text(refused)).toContain('This is a C# project: res://main.tscn uses the C# script res://core/PhysicsCore.cs.')
   }, 240_000)
 
   it('imports the other files of a project that holds a .blend file, after turning off the Blender importer', async () => {
