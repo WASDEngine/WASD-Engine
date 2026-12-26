@@ -345,9 +345,9 @@ export default class GodotController extends TypertRemoteService {
   static inject = ['tools', 'systemPrompt', 'workingDirectory', 'subprocess', 'agents', 'typert']
   static Config: z<Partial<Config> & Pick<Config, 'dataRoot'>, Config> = z.object({
     dataRoot: z.string().required(),
-    runtimeVersion: z.string().pattern(/^[0-9A-Za-z][0-9A-Za-z.+-]*$/u).default('4.8-wasd.2'),
-    runtimeManifestUrl: z.string().default('https://github.com/WASDEngine/WASD-Engine/releases/download/libgodot-4.8-wasd.2/manifest.json'),
-    runtimeManifestSha256: z.string().pattern(/^(?:[0-9a-f]{64})?$/u).default('d4517493703db6a7a36382a384118ab8ee5a140bb057982f2bb09b63c86f00d8'),
+    runtimeVersion: z.string().pattern(/^[0-9A-Za-z][0-9A-Za-z.+-]*$/u).default('4.8-wasd.3'),
+    runtimeManifestUrl: z.string().default('https://github.com/WASDEngine/WASD-Engine/releases/download/libgodot-4.8-wasd.3/manifest.json'),
+    runtimeManifestSha256: z.string().pattern(/^(?:[0-9a-f]{64})?$/u).default('ee7597332220344902fb2f752e8e05c8a307cec2c24efba48727dae782c4744d'),
     runtimePlatforms: z.array(z.string().pattern(/^[a-z0-9]+-[a-z0-9]+$/u)).default(['darwin-arm64', 'linux-x64', 'win32-x64']),
     libgodotPath: z.string().default(''),
     runnerPath: z.string().default(''),
