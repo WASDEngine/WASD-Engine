@@ -98,7 +98,6 @@ Finding a program adds no model input, so provider cache reuse is unaffected.
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- **No runtime ships yet** — Desktop packaging stages the runtime only once its first release is published and pinned (`wasdengine/git/BUILD.md`, Release); until then, project history uses a Git on `PATH`, and a Mac without developer tools or another Git keeps no versions.
 - **No Linux runtime** — on Linux the lookup finds only a Git on `PATH`, which Linux distributions ship.
 - **A system Git's release is not checked here** — `findSystemGit` reports the first Git on `PATH` that runs, whatever its release; callers that need a minimum release, such as project history, ask it themselves.
 - **MinGit's own configuration** — the Windows runtime is MinGit unchanged: its system configuration includes that of a Git installed under `C:\Program Files`, and it holds Git Credential Manager, which can open a sign-in window. A caller that must not read the computer's Git configuration or prompt sets `GIT_CONFIG_NOSYSTEM`, `GIT_CONFIG_GLOBAL`, and `GIT_TERMINAL_PROMPT=0`, as project history does; agent shells do not get the shipped Git on their `PATH`.

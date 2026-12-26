@@ -1,15 +1,15 @@
 /**
- * Check that a signed build of the Desktop app carries the runtimes that it ships from their pinned releases. The app
- * downloads its tools instead (`wasdengine-downloaded-tools.ts`), so it ships none until Git's first release
- * (`wasdengine-git.ts`).
+ * Check that a signed build of the Desktop app carries the runtimes that it ships from their pinned releases. Git is
+ * the one that it ships (`wasdengine-git.ts`); the app downloads its other tools (`wasdengine-downloaded-tools.ts`).
  */
 
+import { GIT_RUNTIME } from './wasdengine-git.ts'
 import {
   replacementManifest, shippedRuntimeVersion, type PinnedRuntime, type ReplacementManifest, type RuntimeTarget,
 } from './wasdengine-runtime-archive.ts'
 
 /** The runtimes that every signed build ships, in the order of their staging steps in `prepare-dsh.ts`. */
-export const WASDENGINE_PINNED_RUNTIMES: readonly PinnedRuntime[] = []
+export const WASDENGINE_PINNED_RUNTIMES: readonly PinnedRuntime[] = [GIT_RUNTIME]
 
 /** A pinned runtime that a prepared tree lacks, holds in another version, or holds from another manifest than its pin. */
 export interface WasdengineRuntimeMismatch {
