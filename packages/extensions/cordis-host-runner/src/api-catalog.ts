@@ -2998,11 +2998,31 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the runtime view after the install settled; `godot/runtime-unavailable` when no plugin runs games of `kind`.',
       },
       {
+        signature: 'async gameProject(workingDirectory: string, requested: string | undefined, signal: AbortSignal): Promise<GameProject>',
+        description: 'Find the game project that a request names, whichever engine made it, for other plugins on the Host. In a folder that holds projects of two engines, Godot\'s comes first.',
+        parameters: [{ name: 'workingDirectory', description: 'absolute folder that the requested one is relative to.' }, { name: 'requested', description: 'project folder the request names; undefined finds the nearest one in the working directory.' }, { name: 'signal', description: 'cancellation.' }],
+        returns: 'the project\'s engine, folder, and name.',
+        throws: ['{GodotProjectError} when there is none.'],
+      },
+      {
+        signature: 'async exportUnavailable(projectDir: string, platform: GameExportPlatform, signal: AbortSignal): Promise<string | undefined>',
+        description: 'Tell why this computer cannot export a project for a platform, for other plugins on the Host. A Godot project exports for every platform from every computer. It does not wait for an engine that is not ready yet, whose exports say themselves what they lack.',
+        parameters: [{ name: 'projectDir', description: 'absolute folder that holds the project.' }, { name: 'platform', description: 'the platform.' }, { name: 'signal', description: 'cancellation.' }],
+        returns: 'whole sentences that say why and what would change it, or undefined when it can export the project, or when only the export can tell.',
+      },
+      {
+        signature: 'async writeZip(request: GameZipRequest, signal: AbortSignal): Promise<number>',
+        description: 'Pack files of a game\'s build into one new ZIP file, for the plugins on the Host that export and share games. The file may pass 4 GiB.',
+        parameters: [{ name: 'request', description: 'the files, and the ZIP file\'s path.' }, { name: 'signal', description: 'cancellation.' }],
+        returns: 'the ZIP file\'s size in bytes.',
+        throws: ['when the ZIP file exists already, when a file cannot be read, and for a cancelled or otherwise unfinished ZIP file, which stays incomplete for the caller to delete.'],
+      },
+      {
         signature: 'async exportWeb(request: GodotWebExportRequest, signal: AbortSignal): Promise<GodotWebExport>',
-        description: 'Export a project for the Web with WASD Engine\'s Godot runtime: a single-threaded build without GDExtensions that any static web server can serve and any page can frame. The first export downloads the Web template, about 10 MB, unless the install for the choice of game engines did. The export, which imports the project, waits until the project\'s import steps and checks in this Host have ended. For other plugins on the Host; the Game tab does not call it.',
+        description: 'Export a project for the Web. The plugin of another engine exports that engine\'s projects (GameEngineExporter.exportWeb). A Godot project becomes a single-threaded build without GDExtensions that any static web server can serve and any page can frame, made with WASD Engine\'s Godot runtime. The first export downloads the Web template, about 10 MB, unless the install for the choice of game engines did. The export, which imports the project, waits until the project\'s import steps and checks in this Host have ended. For other plugins on the Host; the Game tab does not call it.',
         parameters: [{ name: 'request', description: 'absolute project folder and output folder.' }, { name: 'signal', description: 'cancellation; it stops the export process.' }],
         returns: 'the exported files.',
-        throws: ['{GodotProjectError} without `project.godot` in the project folder.', '{GodotTemplateError} when the Web template cannot be downloaded.', '{GodotExportError} when the export writes no playable build or does not finish within `exportTimeoutMs`.', '{LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available for `memoryWaitMs` as the export starts.'],
+        throws: ['{GodotProjectError} without a game project in the project folder.', '{HarnessError} with the code {@link EXPORT_UNAVAILABLE} when this computer cannot export the project of another engine for browsers.', '{GodotTemplateError} when the Web template cannot be downloaded.', '{GodotExportError} when the export writes no playable build or does not finish within `exportTimeoutMs`, and for an output folder that an export must not empty, such as one that holds the project.', '{LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available for `memoryWaitMs` as the export starts.'],
       },
       {
         signature: 'async checkWeb(request: GodotWebCheckRequest, signal: AbortSignal): Promise<GodotWebCheck>',
@@ -3013,17 +3033,17 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'async exportDesktop(request: GodotDesktopExportRequest, signal: AbortSignal): Promise<GodotDesktopExport>',
-        description: 'Export a project for one desktop platform with WASD Engine\'s Godot runtime: one ZIP file named after the game, holding the 64-bit x86 Windows executable with the game\'s pack embedded, or the universal macOS application bundle signed ad hoc. The build opens full screen when the project\'s stretch mode, `display/window/stretch/mode`, is `canvas_items` or `viewport`, unless the project sets `display/window/size/mode` or makes the window borderless, transparent, or always on top; otherwise it opens the project\'s window. The first export for a platform downloads its template, about 37 MB for Windows and 118 MB for macOS. While the export runs, the project imports the VRAM compression formats the platform needs. The export, which imports the project, waits until the project\'s import steps and checks in this Host have ended. For other plugins on the Host; the Game tab does not call it.',
+        description: 'Export a project for one desktop platform as one ZIP file named after the game. The plugin of another engine exports that engine\'s projects (GameEngineExporter.exportDesktop). Of a Godot project, which WASD Engine\'s Godot runtime exports, the ZIP file holds the 64-bit x86 Windows executable with the game\'s pack embedded, or the universal macOS application bundle signed ad hoc. The build opens full screen when the project\'s stretch mode, `display/window/stretch/mode`, is `canvas_items` or `viewport`, unless the project sets `display/window/size/mode` or makes the window borderless, transparent, or always on top; otherwise it opens the project\'s window. The first export for a platform downloads its template, about 37 MB for Windows and 118 MB for macOS. While the export runs, the project imports the VRAM compression formats the platform needs. The export, which imports the project, waits until the project\'s import steps and checks in this Host have ended. For other plugins on the Host; the Game tab does not call it.',
         parameters: [{ name: 'request', description: 'absolute project folder, platform, and output folder.' }, { name: 'signal', description: 'cancellation; it stops the export process.' }],
         returns: 'the exported ZIP file.',
-        throws: ['{GodotProjectError} without `project.godot` in the project folder.', '{GodotTemplateError} when the platform\'s template cannot be downloaded.', '{GodotExportError} when the export writes no ZIP file or does not finish within `exportTimeoutMs`.', '{LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available for `memoryWaitMs` as the export starts.'],
+        throws: ['{GodotProjectError} without a game project in the project folder.', '{HarnessError} with the code {@link EXPORT_UNAVAILABLE} when this computer cannot export the project of another engine for the platform.', '{GodotTemplateError} when the platform\'s template cannot be downloaded.', '{GodotExportError} when the export writes no ZIP file or does not finish within `exportTimeoutMs`, and for an output folder that an export must not empty, such as one that holds the project.', '{LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available for `memoryWaitMs` as the export starts.'],
       },
       {
         signature: 'async exportMobile(request: GodotMobileExportRequest, signal: AbortSignal): Promise<GodotMobileExport>',
-        description: 'Export a project for one mobile platform with WASD Engine\'s Godot runtime: for Android, one APK file named after the game for 64-bit ARM phones and tablets, signed with this computer\'s Android key, which the first Android export generates; for iOS, an Xcode project that builds the app on a Mac, signed for the request\'s Team ID, else the one team of the Mac\'s Apple Development certificates, else none, so that Xcode asks. An Android export first finds a JDK and the Android SDK (`androidJavaPath`, `androidSdkPath`). The first export for a platform downloads its template, about 102 MB for Android and 193 MB for iOS. While the export runs, the project imports the ETC2/ASTC textures mobile builds need. The export, which imports the project, waits until the project\'s import steps and checks in this Host have ended. For other plugins on the Host; the Game tab does not call it.',
+        description: 'Export a Godot project for one mobile platform with WASD Engine\'s Godot runtime: for Android, one APK file named after the game for 64-bit ARM phones and tablets, signed with this computer\'s Android key, which the first Android export generates; for iOS, an Xcode project that builds the app on a Mac, signed for the request\'s Team ID, else the one team of the Mac\'s Apple Development certificates, else none, so that Xcode asks. An Android export first finds a JDK and the Android SDK (`androidJavaPath`, `androidSdkPath`). The first export for a platform downloads its template, about 102 MB for Android and 193 MB for iOS. While the export runs, the project imports the ETC2/ASTC textures mobile builds need. The export, which imports the project, waits until the project\'s import steps and checks in this Host have ended. For other plugins on the Host; the Game tab does not call it.',
         parameters: [{ name: 'request', description: 'absolute project folder, platform, output folder, and for iOS the Team ID.' }, { name: 'signal', description: 'cancellation; it stops the export process.' }],
         returns: 'the build.',
-        throws: ['{Error} when the request\'s Team ID is not 10 capital letters and digits, before the export starts.', '{GodotProjectError} without `project.godot` in the project folder.', '{GodotAndroidToolchainError} when an Android export finds no JDK or Android SDK, or cannot make or read its key.', '{GodotTemplateError} when the platform\'s template cannot be downloaded.', '{GodotExportError} when the export writes no build or does not finish within `exportTimeoutMs`.', '{LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available for `memoryWaitMs` as the export starts.'],
+        throws: ['{Error} when the request\'s Team ID is not 10 capital letters and digits, before the export starts.', '{GodotError} with the code {@link EXPORT_UNAVAILABLE} for a project of another engine.', '{GodotProjectError} without `project.godot` in the project folder.', '{GodotAndroidToolchainError} when an Android export finds no JDK or Android SDK, or cannot make or read its key.', '{GodotTemplateError} when the platform\'s template cannot be downloaded.', '{GodotExportError} when the export writes no build or does not finish within `exportTimeoutMs`.', '{LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available for `memoryWaitMs` as the export starts.'],
       },
       {
         signature: 'async exportServer(request: GodotServerExportRequest, signal: AbortSignal): Promise<GodotServerExport>',
@@ -3041,7 +3061,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'async record(agent: Agent, request: GodotRecordRequest, signal: AbortSignal): Promise<GodotRecording>',
-        description: 'Record the Session\'s game for other Host plugins, such as the previews of WASD Engine Plugins: frames at a steady interval for `seconds` of real time while `events` play, and one larger still. When the Session runs no game, or a game of another project, the recording first starts the project\'s game as `godot_run` does, muted as `agentRunsMuted` says, and lets it run `startSeconds`; the Game tab shows that run like any other. The Game tab\'s frame stream stays as it is, because every frame is a screenshot request.',
+        description: 'Record the Session\'s game for other Host plugins, such as the previews of WASD Engine Plugins: frames at a steady interval for `seconds` of real time while `events` play, and one larger still. When the Session runs no game, or a game of another project, the recording first starts the project\'s game as `godot_run`, or the run tool of the engine that made the project, does, muted as `agentRunsMuted` says, and lets it run `startSeconds`; the Game tab shows that run like any other. The Game tab\'s frame stream stays as it is, because every frame is a screenshot request.',
         parameters: [{ name: 'agent', description: 'the Session\'s live Agent.' }, { name: 'request', description: 'project, duration, sizes, still, input, and whether to stop a game the recording started.' }, { name: 'signal', description: 'cancellation; it cancels the input too, and stops a game the recording started when `stopStarted` is set.' }],
         returns: 'the frames, the still, and whether the recording started the game.',
         throws: ['{GodotInputError} for a number outside its range, invalid events, or screenshot coordinates without a screenshot of the running game.', '{GodotProjectError} when the recording must start a game and finds no project.', '{GodotRequestError} when the game refuses a screenshot or an input event, or does not answer in time.'],
@@ -6655,9 +6675,9 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     methods: [
       {
         signature: '@Remote async project(projectDir: string, signal: AbortSignal): Promise<WasdProjectView>',
-        description: 'What a project folder released, for the Export / Share button.',
+        description: 'What a project folder holds and released, for the Export / Share button.',
         parameters: [{ name: 'projectDir', description: 'absolute folder of a game project.' }, { name: 'signal', description: 'cancellation.' }],
-        returns: 'whether it is a Godot project, the signed-in account\'s game on the site the app is signed in to, and another folder on this computer that releases the same game.',
+        returns: 'the engine of its game, the platforms this computer can build the game for, the signed-in account\'s game on the site the app is signed in to, and another folder on this computer that releases the same game.',
       },
       {
         signature: '@Remote async multiplayer(projectDir: string, signal: AbortSignal): Promise<WasdMultiplayerView>',
@@ -6669,7 +6689,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         signature: '@Remote async launchPage(folder: string, signal: AbortSignal): Promise<WasdLaunchPageView>',
         description: 'The launch page of the game project in a Session\'s folder, for the right Sidebar\'s Launch page tab: the game\'s page on the WASD Engine site the app is signed in to, or how the project stands before its first release.',
         parameters: [{ name: 'folder', description: 'absolute folder of a Session; the project is the one the game tools find there, in the folder or the levels below it.' }, { name: 'signal', description: 'cancellation.' }],
-        returns: 'the view; `no-project` for a folder without a Godot project, or on a network share.',
+        returns: 'the view; `no-project` for a folder without a game project, or on a network share.',
       },
       {
         signature: '@Remote async setVisibility(folder: string, gameId: string, visibility: WasdVisibility, signal: AbortSignal): Promise<WasdVisibilityChange>',
@@ -10700,6 +10720,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface GameEngineView {\n    readonly id: GameEngineId;\n    readonly state: GameEngineState;\n    readonly version?: string;\n    readonly progress?: GameEngineInstallProgress;\n    readonly needs?: GameEngineNeed;\n    readonly message?: string;\n    readonly wrongFile?: true;\n    readonly terms?: GameEngineTerms;\n    readonly downloadBytes?: number;\n    readonly metaHumanCoreData?: \'included\' | \'missing\';\n    readonly metaHumanCloud?: \'off\' | \'connecting\' | \'on\' | \'failed\';\n}',
   },
   {
+    name: 'GameExportPlatform',
+    declaration: 'export type GameExportPlatform = \'web\' | GodotDesktopPlatform;',
+  },
+  {
     name: 'GameMcpCall',
     declaration: 'export interface GameMcpCall {\n    readonly client: GameMcpClient;\n    readonly signal: AbortSignal;\n    session(directory: string, name?: string): Promise<Agent>;\n    reveal(sessionId: SessionId): void;\n}',
   },
@@ -10764,6 +10788,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface GameMcpView {\n    readonly state: GameMcpServerState;\n    readonly url?: string;\n    readonly prompt?: string;\n    readonly message?: string;\n    readonly clients: readonly GameMcpClientView[];\n    readonly outdated: readonly GameMcpClientView[];\n}',
   },
   {
+    name: 'GameProject',
+    declaration: 'export interface GameProject {\n    readonly engine: GameEngineId;\n    readonly dir: string;\n    readonly name?: string;\n}',
+  },
+  {
     name: 'GameProjectCreateRequest',
     declaration: 'export interface GameProjectCreateRequest {\n    readonly name: string;\n    readonly directory: string;\n    readonly engine?: string;\n}',
   },
@@ -10782,6 +10810,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'GameProjectView',
     declaration: 'export interface GameProjectView {\n    readonly state: GameProjectState;\n    readonly engine?: string;\n}',
+  },
+  {
+    name: 'GameZipRequest',
+    declaration: 'export interface GameZipRequest {\n    readonly folder: string;\n    readonly files: readonly string[];\n    readonly prefix?: string;\n    readonly destination: string;\n}',
   },
   {
     name: 'GenerateOptions',
@@ -15708,6 +15740,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type WasdDownloadStatus = \'pending\' | \'clean\' | \'flagged\' | \'failed\';',
   },
   {
+    name: 'WasdExportPlatform',
+    declaration: 'export type WasdExportPlatform = WasdDesktopPlatform | \'web\' | WasdMobilePlatform;',
+  },
+  {
     name: 'WasdLaunchDownload',
     declaration: 'export interface WasdLaunchDownload {\n    readonly platform: WasdDesktopPlatform;\n    readonly status: WasdDownloadStatus;\n    readonly bytes?: number;\n}',
   },
@@ -15760,6 +15796,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface WasdLinkRequests {\n    readonly links: readonly {\n        readonly id: string;\n        readonly url: string;\n    }[];\n}',
   },
   {
+    name: 'WasdMobilePlatform',
+    declaration: 'export type WasdMobilePlatform = \'android\' | \'ios\';',
+  },
+  {
     name: 'WasdMultiplayerMode',
     declaration: 'export type WasdMultiplayerMode = \'player_hosted\' | \'dedicated\';',
   },
@@ -15769,7 +15809,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'WasdProjectView',
-    declaration: 'export interface WasdProjectView {\n    readonly godot: boolean;\n    readonly game?: WasdReleasedGame;\n    readonly sharedWith?: string;\n}',
+    declaration: 'export interface WasdProjectView {\n    readonly engine?: GameEngineId;\n    readonly platforms: readonly WasdExportPlatform[];\n    readonly game?: WasdReleasedGame;\n    readonly sharedWith?: string;\n}',
   },
   {
     name: 'WasdPublishedPage',

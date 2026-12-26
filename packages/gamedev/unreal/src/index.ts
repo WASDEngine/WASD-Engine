@@ -5,7 +5,7 @@
  * @module @deepseek-ai/dsh-unreal
  */
 import { cpus, homedir, release } from 'node:os'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { FiberState, type Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
@@ -23,6 +23,7 @@ import { checkStart, defaultPackageFolder, packageGame, prepareProject } from '.
 import { connectMetaHuman } from './creator-sign-in.ts'
 import { editorTools } from './editor-tools.ts'
 import { UnrealEditors } from './editor.ts'
+import { gameExporter } from './export.ts'
 import { gameTools, type UnrealHost } from './game-tools.ts'
 import { checkHumanImport, unrealHuman } from './human.ts'
 import { UnrealInstallation, type UnrealStatus } from './installation.ts'
@@ -197,6 +198,7 @@ export function apply(ctx: Context, config: Config): void {
   // A build tool that ignores the request to end takes the grace once, and the rest is for deleting what it wrote.
   const workFolders = new WorkFolders(join(config.dataRoot, 'work'), 2 * stopGraceMs)
   ctx.effect(() => async () => { await workFolders.dispose() }, 'unreal: work folders')
+  const packages = { commands, timeoutMs: config.packageTimeoutMs, workFolders }
 
   const folder = async (agent: Agent, signal: AbortSignal): Promise<string> => await ctx.workingDirectory.ensure(agent, signal)
   const host: UnrealHost = {
@@ -218,7 +220,7 @@ export function apply(ctx: Context, config: Config): void {
     package: async (project, options, signal) => {
       const { engine } = await installation.require(signal)
       await editors.endOutdated(project, signal)
-      return await packageGame({ commands, timeoutMs: config.packageTimeoutMs, workFolders }, engine, project, {
+      return await packageGame(packages, engine, project, {
         configuration: options.configuration, folder: options.folder ?? defaultPackageFolder(project),
       }, signal)
     },
@@ -259,7 +261,25 @@ export function apply(ctx: Context, config: Config): void {
   const provider: GameEngineProvider = {
     kind: 'unreal',
     offered,
-    holdsProject: async (directory, signal) => await findProjectFile(directory, signal) !== undefined,
+    projectFile: 'a .uproject file',
+    exporter: gameExporter({
+      packages,
+      folder: join(config.dataRoot, 'exports'),
+      env: process.env,
+      require: signal => installation.require(signal),
+      engine: async () => {
+        const status = await installation.view()
+        return status.state === 'ready' || status.state === 'uncompiled' ? status.engine : undefined
+      },
+      targetUnavailable: (platform, signal) => installation.targetUnavailable(platform, signal),
+      requireTarget: (platform, signal) => installation.requireTarget(platform, signal),
+      endOutdated: (project, signal) => editors.endOutdated(project, signal),
+      writeZip: (request, signal) => ctx.godot.writeZip(request, signal),
+    }),
+    project: async (path, signal) => {
+      const file = await findProjectFile(path, signal)
+      return file === undefined ? undefined : { dir: dirname(file), name: basename(file, '.uproject') }
+    },
     open,
     view: async () => runtimeView(await installation.view(), version),
     latest: () => runtimeView(installation.latest(), version),

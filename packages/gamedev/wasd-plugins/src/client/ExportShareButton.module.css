@@ -204,6 +204,11 @@
   line-height: 20px;
 }
 
+/* The gap of a fieldset leaves its legend out. */
+legend.label {
+  margin-bottom: 8px;
+}
+
 .notes {
   box-sizing: border-box;
   width: 100%;
@@ -267,9 +272,14 @@
   opacity: 0.5;
 }
 
-/* A build every share includes: a check mark where the Web build's row has its checkbox, and no control. */
+/* A desktop build in the share choice, which every share includes where this computer can build it: a check mark where
+   the Web build's row has its checkbox, and no control. */
 .platform[data-included] {
   cursor: default;
+}
+
+.platform[data-included="false"] {
+  opacity: 0.5;
 }
 
 .included {

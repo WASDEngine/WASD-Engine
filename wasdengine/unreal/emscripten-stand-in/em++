@@ -1,0 +1,5 @@
+#!/bin/sh
+# Stands in for Emscripten's compiler. Unreal's packaging asks whether the SDK is there also for a game that has no code
+# to compile, and the runtime's games have none.
+echo "Emscripten's SDK is not installed: em++ $*" >&2
+exit 1

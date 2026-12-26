@@ -6,8 +6,9 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { OwnBuild, UnrealEngine } from '../src/engine.ts'
-import { checkOwnBuildProject, externalEngineSteps } from '../src/own-project.ts'
+import { checkOwnBuildProject, externalEngineSteps, type OwnBuildUse } from '../src/own-project.ts'
 import { readProject } from '../src/project.ts'
+import { GAME_TARGETS } from '../src/targets.ts'
 import { fakePlatform } from './fake-unreal.ts'
 import { scratch, utf16, writeFiles, type Files } from './scratch.ts'
 
@@ -24,8 +25,11 @@ const OWN: OwnBuild = {
 const STEPS = 'have the user switch WASD Engine to Unreal Engine 5.9 from Epic Games: they install it and Xcode, add these lines, with the folder of their engine, '
   + 'to the file cordis.patch.yml in .wasdengine/profiles/desktop in their home folder, and restart WASD Engine:\n- id: unreal\n'
 
+/** Packaging for the Mac of the stand-in engine. */
+const PACKAGE: OwnBuildUse = { for: 'package', target: GAME_TARGETS.macos, gamePlugins: OWN.gamePlugins }
+
 /** A project of `files`, beside a build of the stand-in engine. */
-async function check(files: Files, use: 'edit' | 'package' = 'edit'): Promise<void> {
+async function check(files: Files, use: OwnBuildUse = { for: 'edit' }): Promise<void> {
   const folder = await scratch()
   await writeFiles(join(folder, 'game'), files)
   const engine: UnrealEngine = { platform: fakePlatform('mac', folder), root: join(folder, 'build'), version: '5.9.0', build: '61469031', own: OWN }
@@ -38,7 +42,7 @@ describe('a project with WASD Engine\'s own build', () => {
   it('runs and packages a Blueprint game whose plugins the build has', async () => {
     const files = { 'Race.uproject': project({ Plugins: [{ Name: 'EnhancedInput', Enabled: true }, { Name: 'ModelingToolsEditorMode', Enabled: true, TargetAllowList: ['Editor'] }] }) }
     await check(files)
-    await check(files, 'package')
+    await check(files, PACKAGE)
   })
 
   it.each([
@@ -65,13 +69,16 @@ describe('a project with WASD Engine\'s own build', () => {
   it('packages no project with an empty list of modules, which Unreal\'s packaging takes for C++ code', async () => {
     const files = { 'Race.uproject': `\uFEFF${project({ Modules: [] }).replace('}', ',}')}` }
     await check(files)
-    await expect(check(files, 'package')).rejects.toThrow('Race.uproject holds an empty "Modules" list, which makes Unreal\'s packaging look for C++ code. Remove that list from it.')
+    await expect(check(files, PACKAGE)).rejects.toThrow('Race.uproject holds an empty "Modules" list, which makes Unreal\'s packaging look for C++ code. Remove that list from it.')
   })
 
   it('refuses a plugin that the build lacks, unless the project brings it or the editor does not load it', async () => {
     await expect(check({ 'Race.uproject': project({ Plugins: [{ Name: 'Water', Enabled: true }] }) }))
       .rejects.toThrow('Race.uproject turns on the plugin Water, which WASD Engine\'s own build of Unreal Engine does not have. '
         + `Turn it off in the project's plugin list, or ${STEPS}`)
+    // The editor loads a plugin that supports only another system, since it cooks games for that system.
+    await expect(check({ 'Race.uproject': project({ Plugins: [{ Name: 'Water', Enabled: true, SupportedTargetPlatforms: ['Win64'] }] }) }))
+      .rejects.toThrow('Race.uproject turns on the plugin Water, which')
     await check({
       'Race.uproject': project({
         Plugins: [
@@ -94,14 +101,48 @@ describe('a project with WASD Engine\'s own build', () => {
   it('packages no game with a plugin whose code the game program lacks', async () => {
     const files = { 'Race.uproject': project({ Plugins: [{ Name: 'Paper2D', Enabled: true }] }) }
     await check(files)
-    await expect(check(files, 'package')).rejects.toThrow('Race.uproject turns on the plugin Paper2D, whose code is not in the games that WASD Engine\'s own build of Unreal Engine packages. '
-      + `Turn it off to package the game, or ${STEPS}`)
+    await expect(check(files, PACKAGE)).rejects.toMatchObject({
+      code: 'UNREAL_PROJECT',
+      message: expect.stringContaining('Race.uproject turns on the plugin Paper2D, whose code is not in the games that WASD Engine\'s own build of Unreal Engine packages. '
+        + `Turn it off to package the game, or ${STEPS}`) as string,
+    })
+  })
+
+  it('packages a game for a system on which the game does not load such a plugin', async () => {
+    const wheel = { 'Race.uproject': project({ Plugins: [{ Name: 'Paper2D', Enabled: true, SupportedTargetPlatforms: ['Win64'], TargetDenyList: ['Server'] }] }) }
+    await check(wheel, PACKAGE)
+    await check(wheel, { for: 'package', target: GAME_TARGETS.web, gamePlugins: new Set() })
+    await expect(check(wheel, { for: 'package', target: GAME_TARGETS.windows, gamePlugins: OWN.gamePlugins })).rejects.toMatchObject({
+      code: 'GAME_EXPORT_UNAVAILABLE',
+      message: 'Race.uproject turns on the plugin Paper2D, whose code is not in the games that WASD Engine\'s own build of Unreal Engine packages for Windows. '
+        + 'Turn it off to package the game for Windows.',
+    })
+    // With explicit platforms, a list that is missing names no system.
+    await check({ 'Race.uproject': project({ Plugins: [{ Name: 'Paper2D', Enabled: true, HasExplicitPlatforms: true, PlatformAllowList: ['Mac'] }] }) }, PACKAGE)
+  })
+
+  it('checks a game for another system with that system\'s own game program and plugin lists', async () => {
+    const files = { 'Race.uproject': project({
+      Plugins: [
+        { Name: 'Paper2D', Enabled: true },
+        { Name: 'EnhancedInput', Enabled: true, PlatformAllowList: ['Mac'] },
+        // The editor on the Mac does not load it, but the game on Windows does.
+        { Name: 'DataRegistry', Enabled: true, PlatformAllowList: ['Win64'] },
+      ],
+    }) }
+    await check(files, { for: 'package', target: GAME_TARGETS.windows, gamePlugins: new Set(['Paper2D', 'DataRegistry']) })
+    // The game may still be packaged for the computer's own system, so a release leaves this one out.
+    await expect(check(files, { for: 'package', target: GAME_TARGETS.windows, gamePlugins: new Set(['Paper2D']) })).rejects.toMatchObject({
+      code: 'GAME_EXPORT_UNAVAILABLE',
+      message: 'Race.uproject turns on the plugin DataRegistry, whose code is not in the games that WASD Engine\'s own build of Unreal Engine packages for Windows. '
+        + 'Turn it off to package the game for Windows.',
+    })
   })
 
   it('reads the files that Unreal wrote as UTF-16, since they hold a character beyond ASCII', async () => {
     const race = utf16(project({ Description: 'Ein Rennen in Köln', Plugins: [{ Name: 'Paper2D', Enabled: true }] }))
     await check({ 'Race.uproject': race })
-    await expect(check({ 'Race.uproject': race }, 'package')).rejects.toThrow('Race.uproject turns on the plugin Paper2D, whose code is not in the games')
+    await expect(check({ 'Race.uproject': race }, PACKAGE)).rejects.toThrow('Race.uproject turns on the plugin Paper2D, whose code is not in the games')
     const tools = utf16(JSON.stringify({ Description: 'Türen', Modules: [{ Name: 'Tools', Type: 'Runtime' }] }))
     await expect(check({ 'Race.uproject': race, 'Plugins/Tools/Tools.uplugin': tools })).rejects.toThrow('Race has C++ code')
   })

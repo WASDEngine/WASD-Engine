@@ -78,13 +78,15 @@ function isGameFolder(name: string, inContent = false): boolean {
 }
 
 /**
- * Find the project in a folder: the nearest `.uproject` file, at most {@link SEARCH_DEPTH} folders down.
- * @param folder - absolute folder.
+ * Find the project at a path: the `.uproject` file that it names, or the nearest one in the folder there, at most
+ * {@link SEARCH_DEPTH} folders down.
+ * @param path - absolute file or folder.
  * @param signal - cancellation.
  * @returns the absolute project file, or undefined when there is none.
  */
-export async function findProjectFile(folder: string, signal: AbortSignal): Promise<string | undefined> {
-  let level = [folder]
+export async function findProjectFile(path: string, signal: AbortSignal): Promise<string | undefined> {
+  if (path.endsWith('.uproject') && await exists(path, 'file')) return path
+  let level = [path]
   for (let depth = 0; depth <= SEARCH_DEPTH; depth++) {
     const next: string[] = []
     for (const directory of level) {
@@ -188,7 +190,7 @@ export function localPath(path: string, name: string): string {
  */
 export async function resolveProject(workingDirectory: string, requested: string | undefined, signal: AbortSignal): Promise<UnrealProject> {
   const path = requested === undefined ? workingDirectory : resolve(workingDirectory, localPath(requested, 'project'))
-  const file = path.endsWith('.uproject') && await exists(path, 'file') ? path : await findProjectFile(path, signal)
+  const file = await findProjectFile(path, signal)
   if (file === undefined) {
     throw new UnrealError(`No .uproject file in ${path} or up to ${SEARCH_DEPTH} folders below it. Create the project with unreal_project, or pass its folder as project.`, UNREAL_ERROR.project)
   }

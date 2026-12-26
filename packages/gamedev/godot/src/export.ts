@@ -954,7 +954,7 @@ const TextureValue = z.string().nullable()
  * @param outputDir - the folder the export empties and fills.
  * @throws {GodotExportError} for such a folder.
  */
-function requireOwnOutputDir(projectDir: string, outputDir: string): void {
+export function requireOwnOutputDir(projectDir: string, outputDir: string): void {
   if (!isAbsolute(outputDir)) throw new GodotExportError(`The export's output folder must be an absolute path, not ${JSON.stringify(outputDir)}.`)
   const output = resolve(outputDir)
   const toProject = relative(output, resolve(projectDir))

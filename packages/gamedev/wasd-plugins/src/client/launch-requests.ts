@@ -31,10 +31,11 @@ export interface LaunchRequests {
   /**
    * Send a request to a Session's agent, unless one is open.
    * @param sessionId - the Session.
-   * @param text - the prompt.
+   * @param compose - puts the prompt together, with the request open already.
    * @returns undefined once the agent has a request, else why it does not.
+   * @throws what `compose` throws, with the request closed again.
    */
-  readonly ask: (sessionId: SessionId, text: string) => Promise<string | undefined>
+  readonly ask: (sessionId: SessionId, compose: () => Promise<string>) => Promise<string | undefined>
   /**
    * Take note that a Session's own agent finished a release, which ends the request it was made for.
    * @param sessionId - the Session.
@@ -46,9 +47,8 @@ export interface LaunchRequests {
 
 /** One open request. */
 interface LaunchRequest {
-  readonly id: SessionRequestId
-  /** Whether the Host has its message. */
-  accepted: boolean
+  /** The id of its message, once the Host has the message. */
+  message?: SessionRequestId
 }
 
 /**
@@ -80,7 +80,7 @@ export function createLaunchRequests(services: LaunchRequestServices): LaunchReq
   const endWhenDone = async (sessionId: SessionId, request: LaunchRequest, released: boolean): Promise<void> => {
     const state = await services.readState(sessionId)
     if (state === undefined || (state.running && !released)) return
-    if (state.queue?.some(item => item.rpcId === request.id) !== true) end(sessionId, request)
+    if (state.queue?.some(item => item.rpcId === request.message) !== true) end(sessionId, request)
   }
   const follow = (): void => {
     const { byId, projectionsBySession } = sessions.list.getSnapshot()
@@ -90,37 +90,47 @@ export function createLaunchRequests(services: LaunchRequestServices): LaunchReq
         end(sessionId, request)
         continue
       }
-      if (!request.accepted || summary.running) continue
+      if (request.message === undefined || summary.running) continue
       // The Host names no waiting messages for a Session whose agent it has not started, so the window looks first, once
       // it knows them.
       const inbox = projectionsBySession[sessionId]?.values.inbox as InboxState | undefined
-      if (inbox !== undefined && !waits(inbox, request.id)) void endWhenDone(sessionId, request, false)
+      if (inbox !== undefined && !waits(inbox, request.message)) void endWhenDone(sessionId, request, false)
     }
+  }
+  /** Send a request's message, and tell why the agent did not get it. */
+  const send = async (sessionId: SessionId, request: LaunchRequest, compose: () => Promise<string>): Promise<string | undefined> => {
+    const text = await compose()
+    const session = sessions.binding(sessionId)?.session
+    // The Session or the window can go while the prompt comes together.
+    if (session === undefined || requests.get(sessionId) !== request) return 'The Session is not open.'
+    const { requestId } = session.beginSubmission({ mode: 'queue', text, attachments: [], onAccept: () => { request.message = requestId } })
+    const result = await session.prompt([{ type: 'text', text }], 'queue', undefined, requestId)
+    // The Host can have the message although its receipt was lost.
+    return result.ok || request.message !== undefined ? undefined : result.error.message
   }
   const unfollow = sessions.list.subscribe(follow)
   return {
     open,
-    async ask(sessionId, text) {
+    async ask(sessionId, compose) {
       if (requests.has(sessionId)) return undefined
-      const session = sessions.binding(sessionId)?.session
-      if (session === undefined) return 'The Session is not open.'
-      const { requestId } = session.beginSubmission({ mode: 'queue', text, attachments: [], onAccept: () => { request.accepted = true } })
-      const request: LaunchRequest = { id: requestId, accepted: false }
+      const request: LaunchRequest = {}
       requests.set(sessionId, request)
       publish()
-      const result = await session.prompt([{ type: 'text', text }], 'queue', undefined, requestId)
-      // The Host can have the message although its receipt was lost.
-      if (!result.ok && !request.accepted) {
+      let refused: string | undefined
+      try {
+        refused = await send(sessionId, request, compose)
+      } catch (error) {
         end(sessionId, request)
-        return result.error.message
+        throw error
       }
-      follow()
-      return undefined
+      if (refused === undefined) follow()
+      else end(sessionId, request)
+      return refused
     },
     released(sessionId) {
       const request = requests.get(sessionId)
       // An earlier turn can release while the message waits.
-      if (request?.accepted === true) void endWhenDone(sessionId, request, true)
+      if (request?.message !== undefined) void endWhenDone(sessionId, request, true)
     },
     dispose() {
       unfollow()

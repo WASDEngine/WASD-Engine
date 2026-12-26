@@ -10,6 +10,7 @@ import { dirname, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { withFileLock, writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { isUnused, markUsed, MOVE_LOCK_WAIT_MS, nodeDownloadHost, removeOldDownloads } from '@deepseek-ai/dsh-game-mcp/kit'
+import type { GameExportPlatform } from '@deepseek-ai/dsh-godot'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { z } from 'zod'
 import { buildToolFailure, runBuildTool } from './build-tools.ts'
@@ -20,6 +21,7 @@ import { UNREAL_ERROR, UnrealError } from './errors.ts'
 import { exists, moveFolder, parseJson, removeUnneeded } from './files.ts'
 import { EPIC_TERMS, PLUGIN_FILE, pluginSourceDigits, WrongBuildError, type OwnBuildInstaller, type OwnBuildProgress } from './own-build.ts'
 import type { UnrealPlatform } from './platform.ts'
+import type { OwnTarget } from './targets.ts'
 
 /** An Unreal Engine that is ready to run games and the editor. */
 export interface ReadyUnreal {
@@ -86,7 +88,7 @@ export interface InstallationOptions {
 }
 
 /** What the installation uses of WASD Engine's own build. */
-export type OwnBuildSource = Pick<OwnBuildInstaller, 'find' | 'readManifest' | 'install'>
+export type OwnBuildSource = Pick<OwnBuildInstaller, 'find' | 'readManifest' | 'install' | 'targetUnavailable' | 'missingTargets' | 'installTarget'>
 
 /** Why Unreal cannot run while the plugin compiles. */
 const PREPARING = 'WASD Engine is still preparing its plugin for Unreal Engine; try again in a minute.'
@@ -138,6 +140,10 @@ export class UnrealInstallation {
   private unsized = Number.NEGATIVE_INFINITY
   /** The copy of the plugin's source that the digits that name it were computed for, and the digits. */
   private digits: readonly [source: string, digits: string] | undefined
+  /** The downloads that run of what the own build packages games for other systems with. */
+  private readonly targets = new Map<GameExportPlatform, Promise<OwnTarget>>()
+  /** The download of the add-ons that an installed own build lacks, which starts once in a run of the Host. */
+  private completing: Promise<void> | undefined
 
   /** @param options - the computer, the folders, and the limits. */
   constructor(private readonly options: InstallationOptions) {}
@@ -161,6 +167,7 @@ export class UnrealInstallation {
     this.watchForUser()
     const { ownBuild } = this.options
     if (found.state === 'missing' && found.needs === 'agreement' && found.bytes === undefined && ownBuild !== undefined) this.sizeDownload(ownBuild)
+    this.completeBuild()
     return this.status
   }
 
@@ -186,6 +193,7 @@ export class UnrealInstallation {
     }
     this.watchForUser()
     await untilAborted(this.building ?? Promise.resolve(), signal)
+    this.completeBuild()
     return this.status
   }
 
@@ -226,6 +234,38 @@ export class UnrealInstallation {
   }
 
   /**
+   * Tell why WASD Engine's own build, which is ready, cannot package games for another system than the computer's, even
+   * after a download.
+   * @param platform - the system.
+   * @param signal - ends this wait; what the build reads for the answer, such as its manifest, serves other calls too.
+   * @returns the reason, or undefined when the build can.
+   */
+  async targetUnavailable(platform: GameExportPlatform, signal: AbortSignal): Promise<string | undefined> {
+    const { ownBuild } = this.options
+    return ownBuild === undefined ? undefined : await untilAborted(ownBuild.targetUnavailable(platform, this.lifetime.signal), signal)
+  }
+
+  /**
+   * Get what WASD Engine's own build, which is ready, packages games for another system with. It downloads when the build
+   * lacks it, and calls for the same system share a download.
+   * @param platform - the system.
+   * @param signal - ends this wait; the download goes on.
+   * @returns the add-on.
+   * @throws {UnrealError} `UNREAL_UNAVAILABLE` when there is none for the system, or the download failed.
+   */
+  async requireTarget(platform: GameExportPlatform, signal: AbortSignal): Promise<OwnTarget> {
+    const { ownBuild } = this.options
+    /* v8 ignore next -- only the own build has add-ons, and then this is there */
+    if (ownBuild === undefined) throw new UnrealError('WASD Engine has no build of Unreal Engine of its own for this computer.', UNREAL_ERROR.unavailable)
+    let installing = this.targets.get(platform)
+    if (installing === undefined) {
+      installing = ownBuild.installTarget(platform, this.lifetime.signal).finally(() => { this.targets.delete(platform) })
+      this.targets.set(platform, installing)
+    }
+    return await untilAborted(installing, signal)
+  }
+
+  /**
    * Observe changes of the status.
    * @param listener - called after each change.
    * @returns the unsubscriber.
@@ -236,13 +276,13 @@ export class UnrealInstallation {
   }
 
   /**
-   * End the compilation or the download and the watch for the engine, and tell the watchers of no change that follows.
-   * @returns once the compilation or the download deleted what it left, which an app that quits at once would keep.
+   * End the compilation or the downloads and the watch for the engine, and tell the watchers of no change that follows.
+   * @returns once the compilation or the downloads deleted what they left, which an app that quits at once would keep.
    */
   async dispose(): Promise<void> {
     this.watchers.clear()
     this.lifetime.abort(new Error('The Unreal plugin stopped.'))
-    await this.building
+    await Promise.allSettled([this.building, this.completing, ...this.targets.values()])
   }
 
   private set(status: UnrealStatus): void {
@@ -332,6 +372,22 @@ export class UnrealInstallation {
       this.unsized = Date.now()
     }).catch((_watcherFailed: unknown) => {
       // Only a watcher that threw fails the view, which then told the size to the watchers before it.
+    })
+  }
+
+  /**
+   * Download the add-ons that WASD Engine's own build lacks, once it is ready, for a user who builds games with Unreal: an
+   * earlier version of WASD Engine installed the build without them. The user accepted Epic's license by then, and the
+   * build stays usable meanwhile.
+   */
+  private completeBuild(): void {
+    const { status, options: { ownBuild, wanted } } = this
+    if (this.completing !== undefined || ownBuild === undefined || status.state !== 'ready' || status.engine.own === undefined || !wanted()) return
+    const { signal } = this.lifetime
+    this.completing = ownBuild.missingTargets(signal).then(async (platforms) => {
+      await Promise.allSettled(platforms.map(platform => this.requireTarget(platform, signal)))
+    }).catch((_failed: unknown) => {
+      // An export that needs an add-on downloads it then, or says why it cannot. The next run of the Host tries again too.
     })
   }
 

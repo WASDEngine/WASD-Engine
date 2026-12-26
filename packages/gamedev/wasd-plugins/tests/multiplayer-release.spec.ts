@@ -8,9 +8,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { GodotDesktopExport, GodotServerExport, GodotWebExport } from '@deepseek-ai/dsh-godot'
+// The Godot plugin's service writes the ZIP files.
+import { writeZip } from '../../godot/src/zip.ts'
 import { ReleaseFolders } from '../src/folders.ts'
 import { parseMultiplayerConfig, pluginVersion } from '../src/multiplayer-project.ts'
 import { ReleaseError, releaseGame, type ReleaseDependencies } from '../src/release.ts'
+import { findGodotProject } from './game-projects.ts'
 import { ADDON_SOURCE, GAME, multiplayerProject, multiplayerSite, olderAddon, ORIGIN, PLUGIN_1_2_0, removeProjects, TOKEN } from './multiplayer-site.ts'
 import { nativeLibraries, writeNativeExtensions } from './native-extensions-fixture.ts'
 
@@ -68,6 +71,7 @@ async function dependencies(fetchSite: typeof fetch, options: { readonly server?
   scratch.push(own)
   const deps: ReleaseDependencies = {
     access: () => Promise.resolve({ origin: ORIGIN, token: TOKEN }),
+    project: (projectDir, projectSignal) => findGodotProject(projectDir, '.', projectSignal),
     async exportWeb(projectDir, outputDir): Promise<GodotWebExport> {
       configs.web = await readFile(join(projectDir, 'wasd_multiplayer.cfg'), 'utf8').catch(() => undefined)
       configs.plugin = await readFile(join(projectDir, 'addons', 'wasd_multiplayer', 'plugin.cfg'), 'utf8').catch(() => undefined)
@@ -97,6 +101,7 @@ async function dependencies(fetchSite: typeof fetch, options: { readonly server?
       await writeFile(join(outputDir, 'Arena.zip'), `${platform} build`)
       return { projectDir, platform, outputDir, entry: 'Arena.zip', bytes: `${platform} build`.length, warnings: [] }
     },
+    writeZip,
     fetch: fetchSite,
     folders: new ReleaseFolders(join(own, 'release-folders')),
     tempDir: own,

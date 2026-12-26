@@ -54,6 +54,7 @@ class Host {
       return ok({ accepted: true })
     })
     mock.unary('wasdPlugins/launchPage', () => ok(this.page))
+    mock.unary('wasdPlugins/project', ok({ engine: 'godot', platforms: ['windows', 'macos', 'web', 'android', 'ios'] }))
     mock.stream('session/control', (_args, stream) => {
       stream.push({ type: 'baseline', value: { projections: { [SESSION]: { asOfSeq: this.seq, values: this.values() } } } })
     })
@@ -197,6 +198,30 @@ it('asks for one release until the agent is done with the request', async ({ moc
   const releaseNew = within(controls()!).getByRole<HTMLButtonElement>('button', { name: en['launch.releaseNew'] })
   await act(async () => { await vi.waitFor(() => { expect(releaseNew.disabled).toBe(false) }) })
   expect(screen.queryByText(en['launch.askedUpdate'])).toBeNull()
+  await close(client)
+}, 60_000)
+
+it('closes its buttons at the first press, also while the Host still looks for what its computer can build', async ({ mock, start }) => {
+  new Host(mock)
+  const looked = Promise.withResolvers<undefined>()
+  mock.unary('wasdPlugins/project', async () => {
+    await looked.promise
+    return ok({ engine: 'unreal', platforms: ['windows', 'macos'] })
+  })
+  const client = await start()
+  await openTab(client)
+  const press = async (label: string) => { await act(async () => { fireEvent.click(await screen.findByRole('button', { name: label })) }) }
+  await press(en['share.confirmPrivate'])
+  expect(screen.getByText(en['launch.asked'])).toBeTruthy()
+  await press(en['share.confirmExplore'])
+  expect(mock.log.calls('session/prompt')).toHaveLength(0)
+  await act(async () => {
+    looked.resolve(undefined)
+    await vi.waitFor(() => { expect(mock.log.calls('session/prompt')).toHaveLength(1) })
+  })
+  expect(mock.log.calls('session/prompt')[0]?.args[0]).toMatchObject({
+    content: [{ text: expect.stringContaining('{"visibility":"private","web":false}') as string }],
+  })
   await close(client)
 }, 60_000)
 

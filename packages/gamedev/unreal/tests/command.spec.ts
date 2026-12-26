@@ -115,6 +115,19 @@ describe('buildFailure', () => {
     expect(buildFailure(result(['[1/4] Compile [x64] Racer.cpp', ...errors, 'Total execution time: 3.2 seconds'].join('\r\n')))).toBe(errors.join('\n'))
   })
 
+  it('quotes the exception that ended one of Unreal\'s build tools', () => {
+    const exception = [
+      'Unhandled exception: IOException: Operation not permitted',
+      'Wrapped by UnauthorizedAccessException: Access to the path \'/UE_5.9/Engine/Intermediate/Build/ActionHistory.bin\' is denied.',
+    ]
+    const after = [
+      'Result: Failed (OtherCompilationError)', 'Took 4.71s to run dotnet, ExitCode=6',
+      'UnrealBuildTool failed. See log for more details. (/Race builds/.package-1f3a9c/logs/UBA-RaceEditor-Mac-Development.txt)',
+      'AutomationTool executed for 0h 0m 5s', 'AutomationTool exiting with ExitCode=6 (6)',
+    ]
+    expect(buildFailure(result(['Compiling with Mac SDK 27.3', ...exception, '', ...after].join('\n')))).toBe(exception.join('\n'))
+  })
+
   it('quotes the end of an output that names no error', () => {
     expect(buildFailure(result('1\n2\n3\n4\n5\n6\n\n7\nterrors: none\n'))).toBe('3\n4\n5\n6\n7\nterrors: none')
   })

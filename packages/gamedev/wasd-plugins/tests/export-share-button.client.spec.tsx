@@ -5,7 +5,8 @@
  * Explore or with a private link names the last release and whether the choice changes who can find the game, takes
  * notes, lists the Windows and macOS builds every share includes and offers the Web build as the one platform to check,
  * offers a new game once the project has one, says when the folder is a copy, and asks the agent to share; exporting
- * takes the platforms, desktop, Web, and mobile, and asks the agent to build them. In the projects view the button
+ * takes the platforms, desktop, Web, and mobile, and asks the agent to build them. Both mark the platforms that this
+ * computer cannot build the game for, and leave them out of what they ask. In the projects view the button
  * names its project, and the dialog shows the prompt for the agent that builds the game instead, with the project
  * folder among the tools' arguments, to copy or, where the window refuses the clipboard, to select.
  */
@@ -28,8 +29,10 @@ afterEach(() => { cleanup() })
 
 const t = makeTranslate(en)
 const SESSION = brandString<SessionId>('session-1')
-const PUBLIC_GAME: WasdProjectView = { godot: true, game: { title: 'Neon Drift', url: 'https://site.test/games/neon', version: 3, visibility: 'public' } }
-const PRIVATE_GAME: WasdProjectView = { godot: true, game: { title: 'Neon Drift', url: 'https://site.test/games/neon-x7k2', version: 2, visibility: 'private' } }
+/** A Godot project, which every computer builds for every platform. */
+const GODOT: WasdProjectView = { engine: 'godot', platforms: ['windows', 'macos', 'web', 'android', 'ios'] }
+const PUBLIC_GAME: WasdProjectView = { ...GODOT, game: { title: 'Neon Drift', url: 'https://site.test/games/neon', version: 3, visibility: 'public' } }
+const PRIVATE_GAME: WasdProjectView = { ...GODOT, game: { title: 'Neon Drift', url: 'https://site.test/games/neon-x7k2', version: 2, visibility: 'private' } }
 
 function button(options: {
   readonly path?: string
@@ -37,6 +40,7 @@ function button(options: {
   readonly placement?: ExportSharePlacement
   readonly blank?: boolean
   readonly view?: WasdProjectView
+  readonly readProject?: ExportShareInjected['readProject']
   readonly startShare?: ExportShareInjected['startShare']
   readonly startExport?: ExportShareInjected['startExport']
 } = {}) {
@@ -52,7 +56,7 @@ function button(options: {
     phase: 'ready',
     error: null,
   })
-  const readProject = vi.fn<ExportShareInjected['readProject']>(() => Promise.resolve({ view: options.view ?? { godot: true } }))
+  const readProject = vi.fn<ExportShareInjected['readProject']>(options.readProject ?? (() => Promise.resolve({ view: options.view ?? GODOT })))
   const startShare = vi.fn<ExportShareInjected['startShare']>(options.startShare ?? (() => Promise.resolve(undefined)))
   const startExport = vi.fn<ExportShareInjected['startExport']>(options.startExport ?? (() => Promise.resolve(undefined)))
   const props: ExportShareButtonProps = {
@@ -199,6 +203,79 @@ describe('ExportShareButton', () => {
     expect(within(platforms).getByText(en['share.platformsHint'])).toBeTruthy()
   })
 
+  it('marks the platforms that this computer cannot build the game for, and asks for none of them', async () => {
+    // An Unreal Engine game on a Mac whose engine packages for its own system alone.
+    const { startShare, startExport } = button({ path: '/games/towers', view: { engine: 'unreal', platforms: ['macos'] } })
+    let dialog = await openDialog()
+    const rows = [...within(dialog).getByRole('group', { name: en['share.platforms'] }).querySelectorAll('[data-included]')]
+    expect(rows.map(row => [row.getAttribute('data-included'), row.textContent])).toEqual([
+      ['false', en['desktop.windows'] + en['export.unavailable']], ['true', en['desktop.macos'] + en['share.included']],
+    ])
+    const web = within(dialog).getByRole<HTMLInputElement>('checkbox', { name: en['share.web'] })
+    expect([web.checked, web.disabled, description(web)]).toEqual([false, true, en['export.unavailable']])
+    await confirm(dialog, en['share.confirmExplore'])
+    expect(startShare).toHaveBeenCalledExactlyOnceWith(SESSION, { visibility: 'public', notes: '', target: 'linked', web: false })
+
+    dialog = await openDialog()
+    fireEvent.click(within(dialog).getByRole('radio', { name: new RegExp(en['share.export'], 'u') }))
+    const boxes = within(dialog).getAllByRole<HTMLInputElement>('checkbox')
+    expect(boxes.map(box => [mark(box), box.checked, box.disabled, description(box)])).toEqual([
+      ['windows', false, true, en['export.unavailable']], ['macos', true, false, en['export.unrealMacosHint']],
+      ['web', false, true, en['export.unavailable']], ['android', false, true, en['export.unavailable']], ['ios', false, true, en['export.unavailable']],
+    ])
+    // The one platform left is the last to uncheck: Windows, checked by default, is no choice here.
+    const exports = within(dialog).getByRole<HTMLButtonElement>('button', { name: en['share.confirmExport'] })
+    const macos = within(dialog).getByRole('checkbox', { name: en['desktop.macos'] })
+    fireEvent.click(macos)
+    expect(exports.disabled).toBe(true)
+    fireEvent.click(macos)
+    await confirm(dialog, en['share.confirmExport'])
+    expect(startExport).toHaveBeenCalledExactlyOnceWith(SESSION, ['macos'])
+  })
+
+  it('says what a build of an Unreal Engine game holds and needs', async () => {
+    const { startShare } = button({ path: '/games/towers', view: { engine: 'unreal', platforms: ['windows', 'macos', 'web'] } })
+    let dialog = await openDialog()
+    fireEvent.click(within(dialog).getByRole('radio', { name: new RegExp(en['share.export'], 'u') }))
+    expect(within(dialog).getAllByRole<HTMLInputElement>('checkbox').map(description)).toEqual([
+      en['export.unrealWindowsHint'], en['export.unrealMacosHint'], en['export.unrealWebHint'], en['export.unavailable'], en['export.unavailable'],
+    ])
+    expect(within(dialog).getByText(en['export.unrealWhere'])).toBeTruthy()
+    expect(within(dialog).queryByText(en['export.where'])).toBeNull()
+    await confirm(dialog, en['share.cancel'])
+    // Where the computer can build it, a share adds the Web build, as for a Godot game.
+    dialog = await openDialog()
+    await confirm(dialog, en['share.confirmExplore'])
+    expect(startShare).toHaveBeenCalledExactlyOnceWith(SESSION, { visibility: 'public', notes: '', target: 'linked', web: true })
+  })
+
+  it('offers every platform while the project is read, and when it could not be read', async () => {
+    let answer: (read: Awaited<ReturnType<ExportShareInjected['readProject']>>) => void = () => {}
+    const { startExport } = button({ path: '/games/towers', readProject: () => new Promise((resolve) => { answer = resolve }) })
+    const dialog = await openDialog()
+    fireEvent.click(within(dialog).getByRole('radio', { name: new RegExp(en['share.export'], 'u') }))
+    const offered = () => within(dialog).getAllByRole<HTMLInputElement>('checkbox').every(box => !box.disabled)
+    const exports = within(dialog).getByRole<HTMLButtonElement>('button', { name: en['share.confirmExport'] })
+    expect([offered(), exports.disabled]).toEqual([true, true])
+    await act(async () => { answer({ error: 'The Host is not reachable.' }) })
+    expect(within(dialog).getByText(t('share.loadFailed', { message: 'The Host is not reachable.' }))).toBeTruthy()
+    expect([offered(), exports.disabled]).toEqual([true, false])
+    await confirm(dialog, en['share.confirmExport'])
+    expect(startExport).toHaveBeenCalledExactlyOnceWith(SESSION, ['windows', 'macos'])
+  })
+
+  it('shows what the project holds now, not what an earlier opening of the dialog hears late', async () => {
+    const answers: ((view: WasdProjectView) => void)[] = []
+    button({ path: '/games/towers', readProject: () => new Promise((resolve) => { answers.push((view) => { resolve({ view }) }) }) })
+    await confirm(await openDialog(), en['share.cancel'])
+    const dialog = await openDialog()
+    await act(async () => { answers[1]?.(PRIVATE_GAME) })
+    await act(async () => { answers[0]?.(PUBLIC_GAME) })
+    // The private game stays private, which a share would not say of the public one.
+    expect(within(dialog).getByRole<HTMLInputElement>('radio', { name: new RegExp(en['share.private'], 'u') }).checked).toBe(true)
+    expect(within(dialog).queryByText(t('share.toPrivate', { title: 'Neon Drift' }))).toBeNull()
+  })
+
   it('offers to release as a new game once the project has a game', async () => {
     const { startShare } = button({ path: '/games/neon' })
     let dialog = await openDialog()
@@ -240,7 +317,7 @@ describe('ExportShareButton', () => {
     expect(startShare).toHaveBeenLastCalledWith(SESSION, { visibility: 'public', notes: '', target: 'new', web: true })
   })
 
-  it('keeps the dialog open with the reason when the prompt is refused, and refuses a project without project.godot', async () => {
+  it('keeps the dialog open with the reason when the prompt is refused, and refuses a folder without a game project', async () => {
     button({ path: '/games/neon', startShare: () => Promise.resolve('The Session is not open.'), startExport: () => Promise.resolve('Busy.') })
     let dialog = await openDialog()
     await confirm(dialog, en['share.confirmExplore'])
@@ -249,9 +326,9 @@ describe('ExportShareButton', () => {
     await confirm(dialog, en['share.confirmExport'])
     expect(screen.getByRole('alert').textContent).toBe('Could not start the export. Busy.')
     cleanup()
-    button({ path: '/games/empty', view: { godot: false } })
+    button({ path: '/games/empty', view: { platforms: [] } })
     dialog = await openDialog()
-    expect(screen.getByText(en['share.notGodot'])).toBeTruthy()
+    expect(screen.getByText(en['share.noGame'])).toBeTruthy()
     expect(within(dialog).getByRole<HTMLButtonElement>('button', { name: en['share.confirmExplore'] }).disabled).toBe(true)
   })
 })
@@ -262,7 +339,7 @@ describe('ExportShareButton', () => {
  * @returns the injected operations.
  */
 function projectButton(options: { readonly view?: WasdProjectView; readonly copyText?: ProjectExportShareInjected['copyText'] } = {}) {
-  const readProject = vi.fn<ProjectExportShareInjected['readProject']>(() => Promise.resolve({ view: options.view ?? { godot: true } }))
+  const readProject = vi.fn<ProjectExportShareInjected['readProject']>(() => Promise.resolve({ view: options.view ?? GODOT }))
   const prompt = vi.fn<ProjectExportShareInjected['prompt']>((projectDir, action) => agentPrompt(t, projectDir, action))
   const copyText = vi.fn<ProjectExportShareInjected['copyText']>(options.copyText ?? (() => Promise.resolve(true)))
   const props: ProjectExportShareButtonProps = {

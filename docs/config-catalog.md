@@ -7567,6 +7567,11 @@ export interface Config {
    */
   launchPageTimeoutMs: number
   /**
+   * Longest wait, as the Export / Share dialog opens, for which platforms this computer can build an Unreal Engine game
+   * for, in milliseconds. A platform without an answer by then is offered, and its export says what is missing.
+   */
+  exportPlatformsTimeoutMs: number
+  /**
    * The archive of the native extensions that the multiplayer setup puts into player-hosted games and games with voice
    * chat (`wasdengine/voice-extensions/`), as the `wasd-native-<version>` release's `manifest.json` names it, with its
    * SHA-256; empty for none.

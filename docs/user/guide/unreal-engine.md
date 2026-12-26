@@ -18,6 +18,20 @@ Without an Epic account, WASD Engine can use a local MetaHuman preset that alrea
 
 For cloud rigging and texture sources up to 8K, choose **Enable with Epic** under **High-fidelity MetaHumans** in the game engine settings. This optional setting sends the stock character's face geometry to Epic for rigging.
 
-## Export a game
+## Share and export a game
 
-Games you export with Unreal Engine contain Unreal Engine technology. [Epic's license](https://www.unrealengine.com/en-US/eula/unreal), including its royalty terms, applies to those exports. Review it before you share or sell a game.
+Choose **Export / Share** above the conversation to release the game on WASD Engine, on Explore or with a private link, or to build it as files for Windows, macOS, and the Web. A release holds the builds that your computer can make, and its notes name the ones it left out.
+
+- **macOS** games need a Mac to build. They run on Macs with an Apple M2 or later and macOS 15 or later.
+- **Windows** games need a Windows PC to build.
+- **Web** games need an Unreal Engine from Epic with its part for browsers, and the Emscripten SDK that [Epic's guide](https://dev.epicgames.com/documentation/unreal-engine/packaging-your-project-for-webassembly) names. Players need a browser with WebGPU.
+
+The first build of a game can take a long time while Unreal compiles its shaders. Phones and WASD Engine's multiplayer servers work with Godot games only.
+
+Games you export with Unreal Engine contain Unreal Engine technology. [Epic's license](https://www.unrealengine.com/en-US/eula/unreal), including its royalty terms, applies to those exports. Review it before you share or sell a game. If your game has credits, the license asks for two notices in them, with your game's name and the current year:
+
+> [Product name] uses Unreal® Engine. Unreal® is a trademark or registered trademark of Epic Games, Inc. in the United States of America and elsewhere.
+>
+> Unreal® Engine, Copyright 1998 - xxxx, Epic Games, Inc. All rights reserved.
+
+The game's page on WASD Engine shows both.

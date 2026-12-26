@@ -10,6 +10,7 @@ import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { WebCheckRefusal } from '../src/release.ts'
 import { wasdMcpProvider, wasdToolDefinitions, type ConnectedCredits, type RecordedPreview, type WasdToolAudience, type WasdToolHost } from '../src/tools.ts'
 import type { WasdDesktopPlatform, WasdDownloadStatus, WasdMobilePlatform } from '../src/types.ts'
+import { UNWATCHED_WEB_BUILD } from '../src/web-check-text.ts'
 import type { GodotWebCheck } from '@deepseek-ai/dsh-godot'
 
 const LENGTHS = { seconds: 4, maxSeconds: 10 }
@@ -19,7 +20,7 @@ const EXPLORE = 'https://wasdengine.test/explore'
 
 /** A release with its Web build, whose desktop downloads the site did not store. */
 const RELEASED = {
-  title: 'Neon Drift', version: 3, url: 'https://site.test/games/neon?v=3', gameUrl: 'https://site.test/games/neon', web: true, playUrl: 'https://games.test/x/index.html',
+  engine: 'godot', title: 'Neon Drift', version: 3, url: 'https://site.test/games/neon?v=3', gameUrl: 'https://site.test/games/neon', web: true, playUrl: 'https://games.test/x/index.html',
   totalBytes: 50 * 1024 * 1024, warnings: ['Note one.'], visibility: 'public', downloads: [],
 } as const
 
@@ -57,7 +58,7 @@ function host(
   return {
     calls,
     audiences,
-    project: requested => Promise.resolve(requested === undefined ? '/work/game' : `/work/${requested}`),
+    project: requested => Promise.resolve({ engine: 'godot', dir: requested === undefined ? '/work/game' : `/work/${requested}` }),
     file: requested => Promise.resolve(requested.startsWith('/') ? requested : `/work/${requested}`),
     exportWeb: (projectDir, zip) => {
       calls.push(zip ? ['export', projectDir, 'zip'] : ['export', projectDir])
@@ -117,7 +118,7 @@ function host(
       audiences.push(audience)
       const web = request.web === true
       return Promise.resolve({
-        title: 'Neon Drift', version: 3, url: 'https://site.test/games/neon?v=3', gameUrl: 'https://site.test/games/neon', web,
+        engine: 'godot', title: 'Neon Drift', version: 3, url: 'https://site.test/games/neon?v=3', gameUrl: 'https://site.test/games/neon', web,
         ...web ? { playUrl: 'https://games.test/x/index.html' } : {},
         totalBytes: web ? 50 * 1024 * 1024 : 0, warnings: ['Note one.'],
         credits: ['WASD Engine\'s built-in AI', 'Godot', 'Blender with MPFB (MakeHuman)'],
@@ -291,9 +292,58 @@ describe('wasdToolDefinitions', () => {
     expect(text).toContain('Exported /work/game for desktop computers:')
     expect(text).toContain('- Windows: /work/game/.wasdengine/desktop/windows/Neon Drift.zip (39.0 MB), a ZIP file with one .exe that holds the whole game, for 64-bit Windows.')
     expect(text).toContain('- macOS: /work/game/.wasdengine/desktop/macos/Neon Drift.zip (61.0 MB), a ZIP file with the game\'s Mac app, for Intel and Apple silicon Macs.')
-    expect(text).toContain('Open Anyway in System Settings > Privacy & Security')
+    expect(text).toContain('Neither build is signed by a publisher, so a downloaded copy asks before it first runs: on Windows, SmartScreen\'s "Windows protected your PC" needs More info, then Run anyway; on a Mac, Gatekeeper blocks the first open until the user chooses Open Anyway in System Settings > Privacy & Security.')
     expect(text).toContain('- Code signing: Using ad-hoc signature.')
     await expect(exporter.execute({ platforms: [] }, exec)).rejects.toThrow('platforms must name at least one')
+  })
+
+  it('describes the desktop builds of an Unreal Engine game, says how those open that built, and why one is missing', async () => {
+    const missing = 'There is no Windows build. This computer lacks what packages games for Windows.'
+    const stub: WasdToolHost = {
+      ...host(),
+      project: () => Promise.resolve({ engine: 'unreal', dir: '/work/walker', name: 'Walker' }),
+      exportDesktop: projectDir => Promise.resolve({
+        projectDir, builds: [{ platform: 'macos', file: `${projectDir}/.wasdengine/desktop/macos/Walker.zip`, bytes: 384 * 1024 * 1024 }], warnings: [missing],
+      }),
+    }
+    const exporter = wasdToolDefinitions(stub, LENGTHS).find(definition => definition.name === 'wasd_export_desktop')!
+    expect(textOf(exporter.output.render({}, await exporter.execute({}, exec) as JsonValue))).toBe([
+      'Exported /work/walker for desktop computers:',
+      '- macOS: /work/walker/.wasdengine/desktop/macos/Walker.zip (384.0 MB), a ZIP file with the game\'s Mac app, for Apple silicon Macs.',
+      'The build is not signed by a publisher, so a downloaded copy asks before it first runs: on a Mac, Gatekeeper blocks the first open until the user chooses Open Anyway in System Settings > Privacy & Security.',
+      'Notes:',
+      `- ${missing}`,
+    ].join('\n'))
+    const both = JSON.parse(JSON.stringify({
+      engine: 'unreal', projectDir: '/work/walker', builds: [{ platform: 'windows', file: '/w/Walker.zip', bytes: 1024 * 1024 }], warnings: [],
+    })) as JsonValue
+    expect(textOf(exporter.output.render({}, both))).toContain('- Windows: /w/Walker.zip (1.0 MB), a ZIP file with the game\'s .exe and the files it needs beside it, for 64-bit Windows.\nThe build is not signed by a publisher, so a downloaded copy asks before it first runs: on Windows, SmartScreen')
+  })
+
+  it('exports an Unreal Engine game for the Web without the Web check, and names a few of its files and the headers its server sends', async () => {
+    const names = ['index.html', ...Array.from({ length: 13 }, (_, index) => `Walker-${String(index + 1)}.data`)]
+    const stub = {
+      ...host(),
+      project: () => Promise.resolve({ engine: 'unreal' as const, dir: '/work/walker', name: 'Walker' }),
+      exportWeb: (projectDir: string, zip: boolean) => Promise.resolve({
+        projectDir, outputDir: `${projectDir}/.wasdengine/web`, entry: 'index.html', files: names.map(path => ({ path, bytes: 1 })), totalBytes: 200 * 1024 * 1024,
+        fileName: 'Walker', warnings: ['Needs a browser with WebGPU.'],
+        ...zip ? { zip: { file: `${projectDir}/.wasdengine/web-zip/Walker.zip`, bytes: 90 * 1024 * 1024 } } : {},
+      }),
+    }
+    const exporter = wasdToolDefinitions(stub, LENGTHS).find(definition => definition.name === 'wasd_export_web')!
+    const value = await exporter.execute({ zip: true }, exec) as JsonValue
+    expect(value).toMatchObject({ engine: 'unreal', webCheckError: UNWATCHED_WEB_BUILD })
+    expect(stub.calls).toEqual([])
+    expect(textOf(exporter.output.render({}, value))).toBe([
+      'Exported /work/walker for the Web into /work/walker/.wasdengine/web: index.html, Walker-1.data, Walker-2.data, Walker-3.data, Walker-4.data, Walker-5.data, Walker-6.data, Walker-7.data, Walker-8.data, Walker-9.data, Walker-10.data, Walker-11.data, and 2 more files (200.0 MB). Open index.html over HTTPS or on localhost, from a web server that sends Cross-Origin-Opener-Policy: same-origin and Cross-Origin-Embedder-Policy: require-corp, as WASD Engine\'s site does for a released game: without them the page does not start the game.',
+      'Packed it into /work/walker/.wasdengine/web-zip/Walker.zip (90.0 MB), with index.html at its root: unpack it on a web server that sends those headers.',
+      `Web check: it could not run: ${UNWATCHED_WEB_BUILD}`,
+      'Notes:',
+      '- Needs a browser with WebGPU.',
+    ].join('\n'))
+    // Asked not to check, the export says nothing of a check.
+    expect(await exporter.execute({ check: false }, exec)).not.toHaveProperty('webCheckError')
   })
 
   it('exports the project for phones and tablets, both platforms unless the call names some, and says how each build installs', async () => {
@@ -338,7 +388,7 @@ describe('wasdToolDefinitions', () => {
     const dir = await mkdtemp(join(tmpdir(), 'dsh-wasd-tools-'))
     folders.push(dir)
     await writeFile(join(dir, 'wasd_multiplayer.cfg'), '[wasd]\nmode="player_hosted"\n')
-    const exporter = wasdToolDefinitions({ ...host(), project: () => Promise.resolve(dir) }, LENGTHS).find(definition => definition.name === 'wasd_export_web')!
+    const exporter = wasdToolDefinitions({ ...host(), project: () => Promise.resolve({ engine: 'godot', dir }) }, LENGTHS).find(definition => definition.name === 'wasd_export_web')!
     const zipped = await exporter.execute({ zip: true, check: false }, exec) as JsonValue
     expect(zipped).toMatchObject({ zip: { multiplayer: true } })
     expect(textOf(exporter.output.render({}, zipped))).toContain('or unpack it on any static web server.\nOnline play works only on WASD Engine\'s site and in its game library, so this game\'s WASD Multiplayer does not work in a copy from the ZIP file: there its sign-in, hosting, and joining tell players to play the game on WASD Engine\'s site.')
@@ -386,9 +436,10 @@ describe('wasdToolDefinitions', () => {
   it('tells the agent that a release builds for desktop first, asks the user where to share it and which builds, recommending Explore and the Web, checks a Web build before it uploads it, and changes nothing in the game', () => {
     const definitions = wasdToolDefinitions(host(), LENGTHS)
     const release = definitions.find(definition => definition.name === 'wasd_release_game')!
-    expect(release.description).toContain('Release the Godot game on WASD Engine: build it for Windows and macOS, upload both builds as the game\'s next version (1, 2, 3, ...) with its preview, and return its share link.')
+    expect(release.description).toContain('Release the game on WASD Engine: build it for Windows and macOS, upload both builds as the game\'s next version (1, 2, 3, ...) with its preview, and return its share link.')
     expect(release.description).toContain('Unless the user already chose, as a request that names the arguments does, first ask them where to share the game, Explore page link (recommended) or Private link, and which builds to release, Windows / Mac / Web (recommended) or Windows / Mac download only.')
-    expect(release.description).toContain('With web true, a Web check opens the Web build in a browser before anything is uploaded: when the game does not start, crashes, stops answering, or prints errors there, the call publishes nothing and fails with what the check saw and a screenshot of the page.')
+    expect(release.description).toContain('With web true, a Web check opens a Godot game\'s Web build in a browser before anything is uploaded: when the game does not start, crashes, stops answering, or prints errors there, the call publishes nothing and fails with what the check saw and a screenshot of the page.')
+    expect(release.description).toContain('a desktop platform that this computer cannot build it for, as macOS on a Windows PC, is left out, and the result says why, which you tell the user.')
     expect(release.description).toContain('release the game as it is: do not change it in the same turn.')
     expect(release.parameters).toMatchObject({
       properties: {
@@ -458,7 +509,7 @@ describe('wasdMcpProvider', () => {
       + 'Unless they already chose, first ask them two questions, each with the recommended option first: where to share the game, Explore page link (recommended), '
       + 'which lists it on Explore (https://wasdengine.test/explore), or Private link, which only people with the link can open; and which builds to release, '
       + 'Windows / Mac / Web (recommended), whose page also plays the game in a browser, or Windows / Mac download only. Pass their answers as visibility and web,')
-    expect(provider.instructions).toContain('wasd_export_mobile builds it for Android and iOS into its .wasdengine/mobile folder')
+    expect(provider.instructions).toContain('wasd_export_mobile builds a Godot game for Android and iOS into its .wasdengine/mobile folder')
     expect(release.inputSchema?.required).toEqual(['project'])
     const agent = { id: 'session' }
     const call = { client: { id: 'claude-code', title: 'Claude Code' }, signal: new AbortController().signal, session: vi.fn(() => Promise.resolve(agent)), reveal: vi.fn() }
@@ -521,11 +572,11 @@ describe('wasdMcpProvider', () => {
     const provider = wasdMcpProvider(wasdToolDefinitions(host(), LENGTHS, 'connected'), credits(), EXPLORE)
     expect(provider.instructions).toContain('wasd_release_game builds the project for Windows and macOS and publishes both builds as the game\'s next numbered version on WASD Engine with the recorded preview')
     expect(provider.instructions).toContain('web true also publishes a Web build, which the page then also plays in a browser; visibility public also lists the game on Explore, and private keeps it off.')
-    expect(provider.instructions).toContain('Release the game as it is: with web true, wasd_release_game first checks the Web build in a browser and publishes nothing when the game does not start, crashes, stops answering, or prints errors there; then tell the user what the check found, and change the game only when they ask.')
+    expect(provider.instructions).toContain('Release the game as it is: with web true, wasd_release_game first checks a Godot game\'s Web build in a browser and publishes nothing when the game does not start, crashes, stops answering, or prints errors there; then tell the user what the check found, and change the game only when they ask.')
     const exporter = provider.tools().find(tool => tool.name === 'wasd_export_web')!
     const release = provider.tools().find(tool => tool.name === 'wasd_release_game')!
     const exported = JSON.parse(JSON.stringify({
-      projectDir: dir, outputDir: join(dir, 'web'), entry: 'index.html', files: [{ path: 'index.html', bytes: 1 }], totalBytes: 1, warnings: [],
+      engine: 'godot', projectDir: dir, outputDir: join(dir, 'web'), entry: 'index.html', files: [{ path: 'index.html', bytes: 1 }], totalBytes: 1, warnings: [],
       webCheck: { ...RELEASED_CHECK, screenshot: { path: join(dir, 'web-check.jpg'), width: 64, height: 36 } },
     })) as JsonValue
     const content = await exporter.content!(exported, {}, exec)

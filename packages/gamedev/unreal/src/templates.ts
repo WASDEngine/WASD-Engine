@@ -11,7 +11,7 @@ import { engineRelease, type UnrealEngine } from './engine.ts'
 import { argumentError, UNREAL_ERROR, UnrealError } from './errors.ts'
 import { exists, listFolder, moveFolder, readUnrealText, removeUnneeded, unrealTextBytes, type UnrealText } from './files.ts'
 import { checkProjectPath } from './launch.ts'
-import { externalEngineSteps } from './own-project.ts'
+import { externalEngineSteps, keepsTemplatePlugin } from './own-project.ts'
 import { projectMaps } from './project.ts'
 import type { WorkFolders } from './work-folders.ts'
 
@@ -72,6 +72,9 @@ const PROJECT_ENTRIES = ['Config', 'Content', 'Source'] as const
  * the project's own: a plugin that came built has its libraries in `Binaries`.
  */
 const IGNORE_RULES = ['/Binaries/', '/DerivedDataCache/', '/Intermediate/', '/Saved/', '/Plugins/*/Intermediate/'] as const
+
+/** Epic's plugin that reads racing wheels and other controllers on Windows through Microsoft's GameInput. */
+const GAME_INPUT = 'GameInputWindows'
 
 /** Longest project name that Unreal accepts. */
 const NAME_CHARS = 20
@@ -321,16 +324,25 @@ async function writeProject(engine: UnrealEngine, project: NewProject, to: strin
     ...['CheckKeyboardFocusAndParentage', 'DisallowUserFocusedWidgetForPendingFocusRecipient', 'FallbackToDesiredOnAutoRestoreFailure']
       .map((key): Setting => ({ section: VARIABLES, key: `CommonUI.${key}`, value: '1', mode: 'set' })),
   ])
-  // Epic's templates are project files of this engine, so their modules have names. Unreal's packaging takes a project
-  // with a "Modules" list for one with C++ code, also when the list is empty, as in Epic's blank template.
+  // Epic's templates are project files of this engine, so their modules and plugins have names. Unreal's packaging takes
+  // a project with a "Modules" list for one with C++ code, also when the list is empty, as in Epic's blank template.
   const { Modules: templateModules, ...descriptor } = JSON.parse((await readUnrealText(join(from, `${template}.uproject`))).text) as {
     readonly Modules?: ReadonlyArray<{ readonly Name: string }>
+    readonly Plugins?: ReadonlyArray<{ readonly Name: string }>
   }
   const modules = templateModules?.map(module => ({ ...module, Name: renamed(module.Name, template, name) })) ?? []
+  const { own } = engine
+  const { Plugins: plugins = [] } = descriptor
+  const leftOut = own === undefined ? [] : plugins.filter(plugin => !keepsTemplatePlugin(own, plugin))
+  if (leftOut.some(plugin => plugin.Name === GAME_INPUT)) {
+    // The template has a packaged game bring the installer of GameInput, which only that plugin uses.
+    await changeConfig(to, 'DefaultEngine.ini', [{ section: 'GameInput', key: 'IncludeRedistFiles', value: 'False', mode: 'set' }])
+  }
   await writeFile(join(to, `${name}.uproject`), `${JSON.stringify({
     ...descriptor,
     EngineAssociation: engineRelease(engine),
     ...modules.length === 0 ? {} : { Modules: modules },
+    ...leftOut.length === 0 ? {} : { Plugins: plugins.filter(plugin => !leftOut.includes(plugin)) },
   }, undefined, '\t')}\n`)
 }
 

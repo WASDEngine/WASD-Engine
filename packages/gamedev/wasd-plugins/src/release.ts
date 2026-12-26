@@ -1,13 +1,15 @@
 /**
- * Releases: a Godot project's Windows and macOS builds, uploaded to the WASD Engine site the app is signed in to as the
+ * Releases: a game project's Windows and macOS builds, uploaded to the WASD Engine site the app is signed in to as the
  * downloads of the next numbered version (1, 2, 3, ...) of the project's game, whose share page offers them through the
  * WASD Engine app, lists earlier versions, and holds comments. The site offers each download once its malware scan
  * passes it, and its answer names where the build stands in that scan. Both builds go to
  * `.wasdengine/desktop/<platform>/` and are exported before anything reaches the site, so a failed build publishes
- * nothing. A release that asks for the Web build also exports it into `.wasdengine/web/`, which Godot does not import
- * because the folder is hidden, checks it in a browser, and uploads it as the version, which the share page then also
- * plays in browsers, with the desktop builds as its downloads; without it, the Windows build goes up as the version and
- * the macOS build as its second download. A game is public, on the site's Explore page, or private, reachable only
+ * nothing. A desktop build that this computer cannot make, as of an Unreal Engine game for the other system, is left out
+ * with a note, while the other one releases the game ({@link exportDesktopBuilds}). A release that asks for the Web build
+ * also exports it into `.wasdengine/web/`, which Godot does not import because the folder is hidden, checks a Godot
+ * game's in a browser, and uploads it as the version, which the share page then also plays in browsers, with the desktop
+ * builds as its downloads; without it, the first desktop build goes up as the version and the other one as its second
+ * download. A game is public, on the site's Explore page, or private, reachable only
  * through its link; a release may change that, and the site applies the change as the version goes live. A game that a
  * release creates gets the visibility the release names, or else that of the signed-in account's earlier game of the
  * project; without either, nothing is released, and the agent asks the user ({@link visibilityQuestion}). Calls go to
@@ -39,14 +41,19 @@
  * @module @deepseek-ai/dsh-wasd-plugins/src/release
  */
 import { randomUUID } from 'node:crypto'
-import { readFile, rm, stat } from 'node:fs/promises'
+import { rm, stat } from 'node:fs/promises'
 import { basename, extname, join } from 'node:path'
-import type { GodotDesktopExport, GodotDesktopPlatform, GodotServerExport, GodotWebCheck, GodotWebExport } from '@deepseek-ai/dsh-godot'
+import { HarnessError } from '@deepseek-ai/dsh-error'
+import type {
+  EXPORT_UNAVAILABLE, GameProject, GameZipRequest, GodotDesktopExport, GodotDesktopPlatform, GodotServerExport, GodotWebCheck,
+  GodotWebExport,
+} from '@deepseek-ai/dsh-godot'
 import { z } from 'zod'
 import { creditNames, type GameCredits } from './credits.ts'
+import type { WriteZip } from './exports.ts'
 import { folderOf, type ReleaseFolders } from './folders.ts'
 import {
-  accountCandidates, copyQuestion, DamagedLinkFile, LINK_FILE, linksTo, projectName, readLinks, rememberGame, siteGames, Visibility,
+  accountCandidates, copyQuestion, DamagedLinkFile, LINK_FILE, linksTo, readLinks, rememberGame, siteGames, Visibility,
   type AccountGame, type LinkFile,
 } from './game-link.ts'
 import { MultiplayerApi } from './multiplayer-api.ts'
@@ -59,8 +66,7 @@ import { fileDigest, savedPreview, type PreviewFiles } from './preview.ts'
 import { STATE_DIR } from './state.ts'
 import type { WasdDownload, WasdMultiplayerMode, WasdRelease, WasdServerBuild, WasdVisibility } from './types.ts'
 import { SiteClient, type SiteAccess } from './site-client.ts'
-import { formatWebCheck } from './web-check-text.ts'
-import { writeZip } from './zip.ts'
+import { formatWebCheck, UNWATCHED_WEB_BUILD } from './web-check-text.ts'
 
 export { STATE_DIR }
 
@@ -209,6 +215,20 @@ type ReleaseBody =
   | { readonly kind: 'web'; readonly archive: string }
   | { readonly kind: 'desktop'; readonly build: GodotDesktopExport }
 
+/** What an upload says of the version that its build creates. */
+interface ReleaseDetails extends Pick<GameProject, 'engine'> {
+  /** Release notes; empty for none. */
+  readonly notes: string
+  /** Who can find the game from this version on; undefined leaves the game's visibility as it is. */
+  readonly visibility: WasdVisibility | undefined
+  /** The project's multiplayer mode, if it has one. */
+  readonly multiplayer: WasdMultiplayerMode | undefined
+  /** The version of the WASD Multiplayer add-on that the builds carry, if any. */
+  readonly addon: string | undefined
+  /** How the game's voice chat works, if it has one. */
+  readonly voice: VoiceMode | undefined
+}
+
 /** The site's answer to a new version, with the download its desktop build became, for a version without a Web build. */
 type ReleaseAnswer = z.infer<typeof ReleaseJson> & { readonly download?: z.infer<typeof StoredDownload> }
 
@@ -241,10 +261,11 @@ class SiteApi {
   }
 
   async release(
-    id: string, body: ReleaseBody, notes: string, visibility: WasdVisibility | undefined, multiplayer: WasdMultiplayerMode | undefined,
-    addon: string | undefined, voice: VoiceMode | undefined,
+    id: string, body: ReleaseBody, { engine, notes, visibility, multiplayer, addon, voice }: ReleaseDetails,
   ): Promise<ReleaseAnswer | undefined> {
     const params = new URLSearchParams({
+      // A site that does not know the parameter takes every game for one of Godot's, so those name no engine.
+      ...engine === 'godot' ? {} : { engine },
       // A desktop build in place of a Web build names its platform, so the site stores it as the version's download.
       ...body.kind === 'desktop' ? { platform: body.build.platform } : {},
       ...notes === '' ? {} : { notes },
@@ -334,7 +355,7 @@ interface GameChanges {
 
 /** What a release reads and changes. */
 export interface ReleaseRequest {
-  /** Absolute folder holding `project.godot`. */
+  /** Absolute project folder. */
   readonly projectDir: string
   /** Release notes for the game page; at most {@link MAX_NOTES} characters. */
   readonly notes?: string
@@ -381,11 +402,20 @@ export interface ReleaseDependencies {
   /** @returns the signed-in site, or undefined while the app is signed out. */
   readonly access: () => Promise<SiteAccess | undefined>
   /**
+   * Read the project: its engine, and the name that a new game gets unless the request names one.
+   * @param projectDir - absolute project folder.
+   * @param signal - cancellation.
+   * @returns the project.
+   * @throws when the folder holds no game project.
+   */
+  readonly project: (projectDir: string, signal: AbortSignal) => Promise<GameProject>
+  /**
    * Export the project for the Web, for a release that asks for the Web build.
    * @param projectDir - absolute project folder.
    * @param outputDir - absolute folder the export fills.
    * @param signal - cancellation.
    * @returns the exported files.
+   * @throws {HarnessError} with the code {@link UNAVAILABLE} when this computer cannot build the game for browsers.
    */
   readonly exportWeb: (projectDir: string, outputDir: string, signal: AbortSignal) => Promise<GodotWebExport>
   /**
@@ -395,6 +425,7 @@ export interface ReleaseDependencies {
    * @param outputDir - absolute folder the export fills with the build's ZIP file.
    * @param signal - cancellation.
    * @returns the exported ZIP file.
+   * @throws {HarnessError} with the code {@link UNAVAILABLE} when this computer cannot build the game for the platform.
    */
   readonly exportDesktop: (
     projectDir: string, platform: GodotDesktopPlatform, outputDir: string, signal: AbortSignal,
@@ -415,6 +446,8 @@ export interface ReleaseDependencies {
    * @returns what the check saw.
    */
   readonly checkWeb?: (outputDir: string, signal: AbortSignal) => Promise<GodotWebCheck>
+  /** Packs the Web build and the server build for their upload. */
+  readonly writeZip: WriteZip
   /** HTTP client of the site calls. */
   readonly fetch: typeof fetch
   /** Which folders on this computer released each game. */
@@ -432,10 +465,10 @@ export interface ReleaseDependencies {
   /**
    * Collect what the game was made with, which the release uploads after the build; absent, the release credits
    * nothing.
-   * @param projectDir - absolute project folder.
+   * @param project - the project.
    * @returns the models, tools, and add-ons.
    */
-  readonly credits?: (projectDir: string) => Promise<GameCredits>
+  readonly credits?: (project: GameProject) => Promise<GameCredits>
   /**
    * Absolute folder of the WASD Multiplayer add-on that this WASD Engine ships, which a release puts in place of a
    * project's older, unchanged copy ({@link updateMultiplayerAddon}); absent, releases leave the copy as it is.
@@ -652,6 +685,75 @@ async function pointConfig(projectDir: string, config: MultiplayerConfig, gameId
   return { ...config, gameId, apiOrigin: origin, appOrigin: origin }
 }
 
+/** The code of an export's refusal to build a game for a platform that this computer cannot build it for. */
+const UNAVAILABLE = 'GAME_EXPORT_UNAVAILABLE' satisfies typeof EXPORT_UNAVAILABLE
+
+/** Whether an export built nothing because this computer cannot build the game for the platform, so another platform still may. */
+function isExportUnavailable(error: unknown): error is HarnessError {
+  return error instanceof HarnessError && error.code === UNAVAILABLE
+}
+
+/** The desktop builds of a project's game. */
+export interface DesktopBuilds {
+  /** The builds, at least one, in platform order. */
+  readonly builds: readonly GodotDesktopExport[]
+  /** Why each platform left out has no build. */
+  readonly notes: readonly string[]
+}
+
+/**
+ * Export a project for desktop platforms, one after the other, each into its `.wasdengine/desktop/<platform>` folder. A
+ * platform that this computer cannot build the game for, as it may be for an Unreal Engine game, is left out with a note.
+ * @param projectDir - absolute project folder.
+ * @param platforms - the platforms, in the order they build.
+ * @param exportDesktop - exports the project for one platform.
+ * @param signal - cancellation.
+ * @returns the builds and the notes.
+ * @throws {HarnessError} with the code {@link UNAVAILABLE} when this computer can build the game for none of the platforms.
+ * @throws the failure of an export that this computer can do.
+ */
+export async function exportDesktopBuilds(
+  projectDir: string, platforms: readonly GodotDesktopPlatform[], exportDesktop: ReleaseDependencies['exportDesktop'], signal: AbortSignal,
+): Promise<DesktopBuilds> {
+  const builds: GodotDesktopExport[] = []
+  const notes: string[] = []
+  for (const platform of platforms) {
+    try {
+      builds.push(await exportDesktop(projectDir, platform, join(projectDir, STATE_DIR, DESKTOP_BUILD_DIR, platform), signal))
+    } catch (error) {
+      if (!isExportUnavailable(error)) throw error
+      notes.push(`There is no ${PLATFORM_NAMES[platform]} build. ${error.message}`)
+    }
+  }
+  if (builds.length === 0) throw new HarnessError(notes.join('\n'), UNAVAILABLE)
+  return { builds, notes }
+}
+
+/**
+ * Export the Web build of a release that asks for one.
+ * @param request - the release.
+ * @param dependencies - the export.
+ * @param signal - cancellation.
+ * @returns the build, or undefined for a release without one.
+ * @throws {ReleaseError} when this computer cannot build the game for browsers, with what the user can do.
+ */
+async function exportWebBuild(
+  request: ReleaseRequest, dependencies: ReleaseDependencies, signal: AbortSignal,
+): Promise<GodotWebExport | undefined> {
+  if (request.web !== true) return undefined
+  try {
+    return await dependencies.exportWeb(request.projectDir, join(request.projectDir, STATE_DIR, WEB_BUILD_DIR), signal)
+  } catch (error) {
+    if (!isExportUnavailable(error)) throw error
+    throw new ReleaseError(`Nothing was released, since this computer cannot build the game for browsers. ${error.message} Tell the user, and if they agree, release the game with web set to false, as downloads for computers alone.`, { cause: error })
+  }
+}
+
+/** Every file of a build in a ZIP file at a path. */
+function zipOf(build: GodotWebExport | GodotServerExport, destination: string): GameZipRequest {
+  return { folder: build.outputDir, files: build.files.map(file => file.path), destination }
+}
+
 /** A dedicated server build zipped for upload, and the game its configuration named when it was exported. */
 interface ServerArchive {
   readonly path: string
@@ -676,7 +778,7 @@ async function exportServerArchive(
   const exported = await exportServer(request.projectDir, join(request.projectDir, STATE_DIR, SERVER_BUILD_DIR), signal)
   const path = join(dependencies.tempDir, `wasd-server-${randomUUID()}.zip`)
   try {
-    return { path, bytes: await writeZip(exported.outputDir, exported.files.map(file => file.path), path, signal), gameId }
+    return { path, bytes: await dependencies.writeZip(zipOf(exported, path), signal), gameId }
   } catch (error) {
     await rm(path, { force: true })
     throw error
@@ -687,10 +789,12 @@ async function exportServerArchive(
  * Export a project for Windows and macOS, and for the Web when the request asks for it, check the Web build in a
  * browser, unless the request turns the check off, and release the builds as the next version of the signed-in
  * account's game, or as the first version of a new game, with what the game was made with: the Web build, when there
- * is one, becomes the version and both desktop builds its downloads; otherwise the Windows build becomes the version,
- * as its first download, and the macOS build its second. The check runs while the desktop builds export and ends before
- * anything reaches the site; a check that could not run stops nothing. A dedicated game's server build exports with
- * the desktop builds, and its first release creates the game before the exports, so that every build names it.
+ * is one, becomes the version and the desktop builds its downloads; otherwise the first desktop build becomes the
+ * version, as its first download, and the other one its second. A desktop platform that this computer cannot build the
+ * game for is left out ({@link exportDesktopBuilds}). The check runs while the desktop builds export and ends before
+ * anything reaches the site; a check that could not run, as for a game of another engine than Godot, stops nothing. A
+ * dedicated game's server build exports with the desktop builds, and its first release creates the game before the
+ * exports, so that every build names it.
  * @param request - project, notes, title, preview files, whether to start a new game, visibility, whether to release
  *   the Web build, and whether to check it.
  * @param dependencies - sign-in, exports, the Web check, HTTP, release folders, temporary files, the preview recording,
@@ -701,13 +805,14 @@ async function exportServerArchive(
  * new game of a visibility it names (before the export), for a new game whose visibility neither the request nor the
  * account's earlier game of the project names ({@link visibilityQuestion}, before the export), for a folder that shares
  * its game with another one and has not said which game it releases ({@link copyQuestion}, before the export), for a
- * private release to a site without private games (before the upload), for a dedicated game whose server build cannot
- * be exported (before the upload), for a player-hosted game without the Web build whose project lacks the native
- * extensions and cannot get them (before the export), and when the site refuses or fails. Any failure but a
- * cancellation after the release updated the project's add-on is a ReleaseError whose message ends with the update's
- * note ({@link addonNote}), with the failure as its cause.
+ * private release to a site without private games (before the upload), for a Web build that this computer cannot make
+ * (before the upload), for a dedicated game whose server build cannot be exported (before the upload), for a
+ * player-hosted game without the Web build whose project lacks the native extensions and cannot get them (before the
+ * export), and when the site refuses or fails. Any failure but a cancellation after the release updated the project's
+ * add-on is a ReleaseError whose message ends with the update's note ({@link addonNote}), with the failure as its cause.
  * @throws {WebCheckRefusal} when the Web check of a release with the Web build found problems that stop a release,
  * before anything reaches the site.
+ * @throws {HarnessError} with the code {@link UNAVAILABLE} when this computer can build the game for no desktop platform.
  */
 export async function releaseGame(request: ReleaseRequest, dependencies: ReleaseDependencies, signal: AbortSignal): Promise<WasdRelease> {
   const notes = (request.notes ?? '').trim()
@@ -729,6 +834,7 @@ export async function releaseGame(request: ReleaseRequest, dependencies: Release
   }
   const access = await dependencies.access()
   if (access === undefined) throw new ReleaseError('WASD Engine is signed out, and releasing a game needs a signed-in account. Ask the user to sign in to WASD Engine, then release again.')
+  const project = await dependencies.project(request.projectDir, signal)
   const api = new SiteApi(access, dependencies.fetch, signal)
   const here = await folderOf(request.projectDir)
   const siteLinks = siteGames(await releaseLinks(request), access.origin)
@@ -769,8 +875,8 @@ export async function releaseGame(request: ReleaseRequest, dependencies: Release
     })
   }
   const create = async (): Promise<GameJson> => {
-    const name = title ?? projectName(await readFile(join(request.projectDir, 'project.godot'), 'utf8')) ?? basename(request.projectDir)
-    const created = await api.create(name.slice(0, MAX_TITLE), visibility, description)
+    const name = project.name?.trim() ?? ''
+    const created = await api.create((title ?? (name === '' ? basename(request.projectDir) : name)).slice(0, MAX_TITLE), visibility, description)
     // Linked before the upload: when the upload fails, or the call ends while the site still stores the build, the
     // next release adds its version to this game instead of creating another.
     await remember(created, created.latest_version)
@@ -798,20 +904,19 @@ export async function releaseGame(request: ReleaseRequest, dependencies: Release
     }
     // The add-on as the builds carry it.
     const addonVersion = multiplayer === undefined ? undefined : await siteAddonVersion(request.projectDir)
-    const exported = request.web === true
-      ? await dependencies.exportWeb(request.projectDir, join(request.projectDir, STATE_DIR, WEB_BUILD_DIR), signal)
-      : undefined
+    const exported = await exportWebBuild(request, dependencies, signal)
     // The Web check watches the build while the desktop builds export, and ends before anything reaches the site; a
     // release that fails before then stops it.
-    const checking = exported === undefined || request.check === false || dependencies.checkWeb === undefined
-      ? undefined
-      : webCheckOutcome(dependencies.checkWeb(exported.outputDir, AbortSignal.any([signal, stopCheck.signal])))
-    // Both desktop builds come before anything reaches the site, so a build that fails publishes nothing.
-    const builds: GodotDesktopExport[] = []
-    for (const platform of DESKTOP_PLATFORMS) {
-      const outputDir = join(request.projectDir, STATE_DIR, DESKTOP_BUILD_DIR, platform)
-      builds.push(await dependencies.exportDesktop(request.projectDir, platform, outputDir, signal))
+    let checking: Promise<WebCheckOutcome> | undefined
+    if (exported !== undefined && request.check !== false && dependencies.checkWeb !== undefined) {
+      checking = project.engine === 'godot'
+        ? webCheckOutcome(dependencies.checkWeb(exported.outputDir, AbortSignal.any([signal, stopCheck.signal])))
+        : Promise.resolve({ webCheckError: UNWATCHED_WEB_BUILD })
     }
+    // Both desktop builds come before anything reaches the site, so a build that fails publishes nothing.
+    const { builds, notes: missingBuilds } = await exportDesktopBuilds(
+      request.projectDir, DESKTOP_PLATFORMS, dependencies.exportDesktop, signal,
+    )
     // So does a dedicated game's server build: online play needs the latest version, which no player could join
     // without its server build.
     if (multiplayer?.mode === 'dedicated' && game !== undefined) {
@@ -822,7 +927,7 @@ export async function releaseGame(request: ReleaseRequest, dependencies: Release
         throw new ReleaseError(`Nothing was released: the game's dedicated server build failed, and no player could join a version without one: ${(error as Error).message}`, { cause: error })
       }
     }
-    if (exported !== undefined) await writeZip(exported.outputDir, exported.files.map(file => file.path), archive, signal)
+    if (exported !== undefined) await dependencies.writeZip(zipOf(exported, archive), signal)
     // A check that could not run stops nothing; one that found the game broken in browsers stops the release here.
     const checked = checking === undefined ? undefined : await checking
     if (exported !== undefined && checked !== undefined && 'webCheck' in checked && checked.webCheck.problems.length > 0) {
@@ -837,7 +942,9 @@ export async function releaseGame(request: ReleaseRequest, dependencies: Release
     }
     game ??= await create()
     // The platforms export the same project, so they often warn alike.
-    const warnings = [...exported?.warnings ?? [], ...new Set(builds.flatMap(build => build.warnings)), ...addonNotes, ...extensionNotes]
+    const warnings = [
+      ...missingBuilds, ...exported?.warnings ?? [], ...new Set(builds.flatMap(build => build.warnings)), ...addonNotes, ...extensionNotes,
+    ]
     const saved = await savedPreview(request.projectDir)
     // The saved animation plays the saved GIF's recording; with a GIF of the caller's, the site plays that GIF instead.
     let files: PreviewFiles = {
@@ -862,11 +969,14 @@ export async function releaseGame(request: ReleaseRequest, dependencies: Release
     const body: ReleaseBody = exported === undefined
       ? { kind: 'desktop', build: builds[0] as GodotDesktopExport }
       : { kind: 'web', archive }
-    let released = await api.release(game.id, body, notes, request.visibility, multiplayer?.mode, addonVersion, voice)
+    const details: ReleaseDetails = {
+      engine: project.engine, notes, visibility: request.visibility, multiplayer: multiplayer?.mode, addon: addonVersion, voice,
+    }
+    let released = await api.release(game.id, body, details)
     if (released === undefined) {
       // The game was removed between the lookup and the upload: release to a new one.
       game = await create()
-      released = await api.release(game.id, body, notes, request.visibility, multiplayer?.mode, addonVersion, voice)
+      released = await api.release(game.id, body, details)
       if (released === undefined) throw new ReleaseError('WASD Engine could not store the release: the new game disappeared. Try again.')
     }
     // Digests describe what this project uploaded to the game they name; a different game has none of its files.
@@ -904,9 +1014,10 @@ export async function releaseGame(request: ReleaseRequest, dependencies: Release
     }
     const credited = dependencies.credits === undefined
       ? undefined
-      : await uploadCredits(api, released.game.id, dependencies.credits(request.projectDir), warnings, signal)
+      : await uploadCredits(api, released.game.id, dependencies.credits(project), warnings, signal)
     const playUrl = released.release.play_url ?? undefined
     return {
+      engine: project.engine,
       title: released.game.title,
       version: released.release.version,
       url: released.release.url,

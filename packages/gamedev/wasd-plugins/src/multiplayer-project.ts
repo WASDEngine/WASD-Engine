@@ -791,6 +791,8 @@ export interface AddonCopy {
 /**
  * The codes of a setup's refusals ({@link MultiplayerSetupError}), each made before the setup changed the add-on's folder
  * or `project.godot`:
+ * - `WASD_MULTIPLAYER_ENGINE`: the project's game is made with another engine than Godot, whose games WASD Engine has no
+ *   multiplayer for; the other multiplayer tools and the server tools refuse it too.
  * - `WASD_MULTIPLAYER_OUTSIDE_PROJECT`: `addons/` or the add-on's folder is a link that leads outside the project or to
  *   no folder, or a folder of the backups is a link that leads outside the project; make it a folder of the project.
  * - `WASD_MULTIPLAYER_LINK_REFUSED`: the system refused to make the link that keeps one of the game's links in the
@@ -799,7 +801,11 @@ export interface AddonCopy {
  * - `WASD_MULTIPLAYER_EDITOR_PLUGINS_UNREADABLE`: `[editor_plugins] enabled` in `project.godot` is not a list of plugin
  *   paths that {@link withMultiplayerAddon} reads; make it a `PackedStringArray` of them.
  */
-export type MultiplayerSetupErrorCode = 'WASD_MULTIPLAYER_OUTSIDE_PROJECT' | 'WASD_MULTIPLAYER_LINK_REFUSED' | 'WASD_MULTIPLAYER_EDITOR_PLUGINS_UNREADABLE'
+export type MultiplayerSetupErrorCode =
+  | 'WASD_MULTIPLAYER_ENGINE'
+  | 'WASD_MULTIPLAYER_OUTSIDE_PROJECT'
+  | 'WASD_MULTIPLAYER_LINK_REFUSED'
+  | 'WASD_MULTIPLAYER_EDITOR_PLUGINS_UNREADABLE'
 
 /** A setup that refused to install the add-on, with a message for the model that says what to do. */
 export class MultiplayerSetupError extends HarnessError {

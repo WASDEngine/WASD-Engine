@@ -1,7 +1,7 @@
 import { glob, readdir, readFile } from 'node:fs/promises'
 import { basename, join, relative } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
-import type { UnrealEngine } from '../src/engine.ts'
+import type { OwnBuild, UnrealEngine } from '../src/engine.ts'
 import { exists, moveFolder, readUnrealText } from '../src/files.ts'
 import { externalEngineSteps } from '../src/own-project.ts'
 import { createProject, type NewProject } from '../src/templates.ts'
@@ -14,6 +14,16 @@ vi.mock(import('../src/files.ts'), async (original) => {
   const files = await original()
   return { ...files, moveFolder: vi.fn(files.moveFolder) }
 })
+
+/** WASD Engine's own build, which holds no plugins. */
+const OWN: OwnBuild = {
+  release: '5.9.1-wasd.1',
+  plugins: new Set(),
+  runtimePlugins: new Set(),
+  gamePlugins: new Set(),
+  shaderPlugins: [],
+  developerDirs: { Libraries: '', Source: '' },
+}
 
 interface Creating {
   readonly engine: UnrealEngine
@@ -47,7 +57,7 @@ async function filesOf(folder: string): Promise<string[]> {
 describe('createProject', () => {
   it('keeps managed build guidance in WASD Engine for C++ projects and missing templates', async () => {
     const { engine, folder, workFolders } = await setUp()
-    const own = { ...engine, own: { release: '5.9.1-wasd.1', plugins: new Set<string>(), runtimePlugins: new Set<string>(), gamePlugins: new Set<string>(), shaderPlugins: [], developerDirs: { Libraries: '', Source: '' } } }
+    const own = { ...engine, own: OWN }
     const project = { name: 'Race', template: 'vehicle', variant: undefined, folder } as const
     await expect(createProject(own, { ...project, cpp: false }, workFolders, going)).rejects.toMatchObject({
       code: 'UNREAL_UNAVAILABLE', message: "WASD Engine's managed Unreal build is missing the TP_VehicleAdvBP template. Try another project template.",
@@ -57,6 +67,25 @@ describe('createProject', () => {
       message: 'WASD Engine\'s own build of Unreal Engine comes without compilers, so its games are made with Blueprints alone: leave cpp out. '
         + `For C++, ${externalEngineSteps(own)}`,
     })
+  })
+
+  it('leaves out a plugin that WASD Engine\'s own build packages into no game, and the installer that the plugin needs', async () => {
+    const { engine, folder, workFolders, create } = await setUp()
+    const wheel = { Name: 'GameInputWindows', Enabled: true, SupportedTargetPlatforms: ['Win64'], TargetDenyList: ['Server'] }
+    const others = [{ Name: 'ModelingToolsEditorMode', Enabled: true, TargetAllowList: ['Editor'] }, { Name: 'ChaosVehiclesPlugin', Enabled: true }]
+    await writeFiles(join(engine.root, 'Templates', 'TP_VehicleAdvBP'), {
+      'TP_VehicleAdvBP.uproject': JSON.stringify({ FileVersion: 3, Plugins: [wheel, ...others] }),
+      'Config/TemplateDefs.ini': '',
+      'Config/DefaultEngine.ini': '; Include the GameInput redist files on windows targets\n\n[GameInput]\nIncludeRedistFiles=True',
+      'Config/DefaultGame.ini': '',
+    })
+    const own = { ...OWN, runtimePlugins: new Set(['GameInputWindows', 'ModelingToolsEditorMode', 'ChaosVehiclesPlugin']), gamePlugins: new Set(['ChaosVehiclesPlugin']) }
+    const made = await createProject({ ...engine, own }, { name: 'Race', template: 'vehicle', variant: undefined, cpp: false, folder }, workFolders, going)
+    expect(JSON.parse(await readFile(made, 'utf8'))).toMatchObject({ Plugins: others })
+    expect(await readFile(join(folder, 'Config/DefaultEngine.ini'), 'utf8')).toContain('\n[GameInput]\nIncludeRedistFiles=False\n')
+    const epics = join(folder, '..', 'epics')
+    expect(JSON.parse(await readFile(await create({ template: 'vehicle', folder: epics }), 'utf8'))).toMatchObject({ Plugins: [wheel, ...others] })
+    expect(await readFile(join(epics, 'Config/DefaultEngine.ini'), 'utf8')).toContain('\n[GameInput]\nIncludeRedistFiles=True\n')
   })
 
   it('makes a Blueprint project with the shared content and the settings of a new project', async () => {

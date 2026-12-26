@@ -24,6 +24,9 @@
       "path": "../../api/session-controller/tsconfig.client.json"
     },
     {
+      "path": "../../api/workspace-controller/tsconfig.client.json"
+    },
+    {
       "path": "../../api/workspace-files/tsconfig.client.json"
     },
     {
@@ -85,6 +88,9 @@
     },
     {
       "path": "../../client/ui-sidebar-right"
+    },
+    {
+      "path": "../game-engines/tsconfig.client.json"
     },
     {
       "path": "../godot/tsconfig.client.json"

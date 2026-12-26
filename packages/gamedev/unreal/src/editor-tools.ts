@@ -345,8 +345,9 @@ export function editorTools(host: UnrealHost, surface: PictureSurface): ToolDefi
     }),
     defineTool({
       name: 'unreal_package',
-      description: 'Package the Unreal game to run without Unreal Engine: an app on a Mac, a folder with an .exe on Windows. It takes minutes. To give a Mac app to '
-        + 'others, the user signs and notarizes it with an Apple developer account; a Windows game needs its whole folder.',
+      description: 'Package the Unreal game to run without Unreal Engine on this computer\'s own system: an app on a Mac, a folder with an .exe on Windows. It takes '
+        + 'minutes. To share or release the game, or to build it for another system or for browsers, use wasd_release_game, wasd_export_desktop, or wasd_export_web '
+        + 'instead, when you have them. To give a Mac app to others, the user signs and notarizes it with an Apple developer account; a Windows game needs its whole folder.',
       parameters: {
         project: PROJECT,
         configuration: { type: 'string', enum: ['shipping', 'development'], description: 'shipping is what players get; development keeps the console and the log. Default: shipping.' },

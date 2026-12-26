@@ -14,7 +14,7 @@ import {
 import { CREATOR_FILES, CREATOR_PLUGINS, OPTIONAL } from './creator-files.ts'
 import { fakeCommands, fakePlatform } from './fake-unreal.ts'
 import { going, scratch, writeFiles } from './scratch.ts'
-import { MANIFEST, network, PARTS, plugin, published, RUNTIME, sha256, SOURCE, unpack, VERSION } from './test-release.ts'
+import { MANIFEST, network, PARTS, plugin, published, RUNTIME, sha256, SOURCE, TARGET, targetArchives, unpack, VERSION, type TestTarget } from './test-release.ts'
 
 const OTHER = 'fedcba9876543210'
 const THIRD = '00112233aabbccdd'
@@ -379,6 +379,175 @@ describe('WASD Engine\'s own build of Unreal Engine', () => {
     expect(runEngineName({ ...engine, own }, 'Unreal Engine 5.9.0'))
       .toBe('Unreal Engine 5.9.0 in WASD Engine\'s own build, a fork of Unreal Engine maintained independently of Epic Games')
     expect(runEngineName(engine, 'Unreal Engine 5.9.0')).toBe('Unreal Engine 5.9.0')
+  })
+})
+
+describe('the add-on that packages games for another system', () => {
+  const GAME = 'Engine/Binaries/Win64/UnrealGame-Win64-Shipping.exe'
+  const NEWER: TestTarget = { id: '1111222233334444', files: { [GAME]: 'newer game', 'Engine/Config/Mac/MacEngine.ini': 'settings' } }
+  const [DESCRIPTION = '', CONTENT = ''] = targetArchives(TARGET).keys()
+
+  type Installed = Awaited<ReturnType<typeof installer>> & { readonly build: string }
+
+  /** The build of a release, installed, whose folder is `build`, beside an installer that a release of `target` serves. */
+  async function installed(target: TestTarget | undefined, options: Partial<OwnBuildOptions> = {}): Promise<Installed> {
+    const made = await installer(published(target === undefined ? {} : { target }), options)
+    await writeFiles(join(made.root, VERSION), { 'runtime.json': JSON.stringify(RUNTIME), [`WasdEngine-${SOURCE}/WasdEngine.uplugin`]: '{}', 'Engine/own.txt': 'own' })
+    return { ...made, build: join(made.root, VERSION) }
+  }
+
+  it('downloads the first time, and joins the files of the build', async () => {
+    const { own, root, build, asked } = await installed(TARGET)
+    expect(await own.targetUnavailable('windows', going)).toBeUndefined()
+    expect(asked).toEqual([MANIFEST])
+    const target = await own.installTarget('windows', going)
+    expect(target).toEqual({ id: TARGET.id, gamePlugins: new Set(['EnhancedInput']), shaderPlugins: ['NFORDenoise'], files: Object.keys(TARGET.files) })
+    for (const [path, text] of Object.entries({ ...TARGET.files, 'Engine/own.txt': 'own' })) expect(await readFile(join(build, path), 'utf8')).toBe(text)
+    expect(asked).toEqual([MANIFEST, DESCRIPTION, CONTENT])
+    expect(await readdir(root)).toEqual([VERSION])
+    expect(await own.installTarget('windows', going)).toEqual(target)
+    expect(asked).toHaveLength(3)
+    // The build stays the installed one, with its plugin.
+    expect(await own.find(SOURCE)).toMatchObject({ state: 'installed', engine: { root: build } })
+  })
+
+  it('comes with the build that downloads, whose size counts it', async () => {
+    const files = published({ target: TARGET })
+    const { own, root, asked } = await installer(files)
+    await own.readManifest(going)
+    const total = [...files].reduce((sum, [url, text]) => url === MANIFEST ? sum : sum + Buffer.byteLength(text), 0)
+    expect(await own.find(SOURCE)).toEqual({ state: 'downloadable', bytes: total })
+    await own.install(SOURCE, () => undefined, going)
+    expect([...asked].sort()).toEqual([...files.keys()].sort())
+    expect(await own.missingTargets(going)).toEqual([])
+    expect(await own.installTarget('windows', going)).toMatchObject({ id: TARGET.id })
+    expect(asked).toHaveLength(files.size)
+    for (const [path, text] of Object.entries(TARGET.files)) expect(await readFile(join(root, VERSION, path), 'utf8')).toBe(text)
+    expect(await readdir(root)).toEqual([VERSION])
+  })
+
+  it('keeps the build from its place when it is not the one that the manifest lists', async () => {
+    const { own, root } = await installer(published({ target: { ...TARGET, described: { id: NEWER.id } } }))
+    await expect(own.install(SOURCE, () => undefined, going)).rejects.toEqual(new WrongBuildError('The unpacked add-on for Windows does not match its manifest.'))
+    expect((await readdir(root)).filter(name => !name.startsWith('.part-'))).toEqual([])
+  })
+
+  it('counts for the space that the build needs', async () => {
+    const free = { freeBytes: () => Promise.resolve(2_000_100_000) }
+    const alone = await installer(published(), free)
+    await alone.own.install(SOURCE, () => undefined, going)
+    const { own } = await installer(published({ target: { ...TARGET, bytes: 4_000_000_000 } }), free)
+    await expect(own.install(SOURCE, () => undefined, going)).rejects.toThrow('needs 7 GB free')
+  })
+
+  it('is missing from a build that is there without one that the release lists', async () => {
+    const { own, asked } = await installed(TARGET)
+    expect(await own.missingTargets(going)).toEqual(['windows'])
+    await own.installTarget('windows', going)
+    expect(await own.missingTargets(going)).toEqual([])
+    expect(asked.filter(url => url === MANIFEST)).toHaveLength(1)
+    const offline = await installed(TARGET, { download: network(new Map()) })
+    expect(await offline.own.missingTargets(going)).toEqual([])
+    const windows = await installer(published({ windows: true, target: TARGET }), { platform: fakePlatform('windows', await scratch()) })
+    await windows.own.install(SOURCE, () => undefined, going)
+    // A PC packages games for Windows without one, and none for Macs.
+    expect(await windows.own.missingTargets(going)).toEqual([])
+  })
+
+  it('continues after a cut off download, and installs nothing before everything is there', async () => {
+    const files = published({ target: TARGET })
+    const { own, root, build, asked } = await installed(TARGET, { download: network(files) })
+    files.delete(CONTENT)
+    await expect(own.installTarget('windows', going)).rejects.toMatchObject({ code: 'UNREAL_UNAVAILABLE', message: expect.stringContaining('404') as string })
+    expect((await readdir(root)).sort()).toEqual([`.part-${sha256(files.get(DESCRIPTION)!)}`, VERSION])
+    expect(await readdir(build)).not.toContain('targets')
+    files.set(CONTENT, targetArchives(TARGET).get(CONTENT)!)
+    const next = network(files)
+    const later = new OwnBuildInstaller({
+      platform: fakePlatform('mac', build), own: fakePlatform('mac', build).ownBuild!, version: VERSION, manifestUrl: MANIFEST, manifestSha256: '',
+      root, local: undefined, download: next, unpack, freeBytes: () => Promise.resolve(1e12),
+    })
+    await later.installTarget('windows', going)
+    expect(next.asked).toEqual([MANIFEST, CONTENT])
+    expect(asked).toEqual([])
+    expect(await readdir(root)).toEqual([VERSION])
+  })
+
+  it('takes the place of the add-on of another release, and starts again after an installation that was cut off', async () => {
+    const { own, build } = await installed(NEWER)
+    const [described = '', content = ''] = targetArchives(TARGET).values()
+    await writeFiles(build, { ...JSON.parse(described) as Record<string, string>, ...JSON.parse(content) as Record<string, string> })
+    expect(await own.installTarget('windows', going)).toMatchObject({ id: NEWER.id })
+    expect(await readFile(join(build, GAME), 'utf8')).toBe('newer game')
+    expect(await readdir(join(build, 'targets', 'windows'))).toEqual([])
+    // The file that describes the add-on comes last, so a folder without it holds only some of the files.
+    const cutOff = await installed(NEWER)
+    await writeFiles(cutOff.build, { [GAME]: 'newer' })
+    await cutOff.own.installTarget('windows', going)
+    expect(await readFile(join(cutOff.build, GAME), 'utf8')).toBe('newer game')
+  })
+
+  it('stays usable without a connection, and cannot be installed without one, which says nothing of whether there is one', async () => {
+    const { own, build } = await installed(TARGET, { download: network(new Map()) })
+    expect(await own.targetUnavailable('windows', going)).toBeUndefined()
+    await expect(own.installTarget('windows', going)).rejects.toMatchObject({
+      code: 'UNREAL_UNAVAILABLE', message: expect.stringMatching(/^WASD Engine could not look for what packages games for Windows: ./u) as string,
+    })
+    await writeFiles(build, JSON.parse(targetArchives(TARGET).get(DESCRIPTION)!) as Record<string, string>)
+    expect(await own.targetUnavailable('windows', going)).toBeUndefined()
+    expect(await own.installTarget('windows', going)).toMatchObject({ id: TARGET.id })
+    const stop = new AbortController()
+    stop.abort(new Error('stopped'))
+    await expect(own.targetUnavailable('windows', stop.signal)).rejects.toThrow('stopped')
+  })
+
+  it('is one that the release lists, or that is there already', async () => {
+    const { own, build } = await installed(undefined)
+    const reason = 'WASD Engine\'s own build of Unreal Engine cannot package games for Windows on this computer yet.'
+    expect(await own.targetUnavailable('windows', going)).toBe(reason)
+    await expect(own.installTarget('windows', going)).rejects.toMatchObject({ code: 'UNREAL_UNAVAILABLE', message: reason })
+    expect(await own.targetUnavailable('web', going)).toContain('cannot package games for browsers on this computer yet.')
+    await writeFiles(build, JSON.parse(targetArchives(TARGET).get(DESCRIPTION)!) as Record<string, string>)
+    expect(await own.targetUnavailable('windows', going)).toBeUndefined()
+  })
+
+  it('needs the build, and comes from the build of a source checkout alone where there is one', async () => {
+    const { own } = await installer(published({ target: TARGET }))
+    expect(await own.targetUnavailable('windows', going)).toBe('Unreal Engine is not installed.')
+    const local = await scratch()
+    await writeFiles(local, { 'runtime.json': JSON.stringify(RUNTIME) })
+    const checkout = await installer(published({ target: TARGET }), { local })
+    const reason = `The Unreal Engine build in ${local} has no add-on that packages games for Windows; wasdengine/unreal/BUILD.md says how to make one.`
+    expect(await checkout.own.targetUnavailable('windows', going)).toBe(reason)
+    await writeFiles(local, JSON.parse(targetArchives(TARGET).get(DESCRIPTION)!) as Record<string, string>)
+    expect(await checkout.own.installTarget('windows', going)).toMatchObject({ id: TARGET.id })
+    expect(checkout.asked).toEqual([])
+  })
+
+  it.each<[string, TestTarget]>([
+    ['another add-on', { ...TARGET, described: { id: NEWER.id } }],
+    ['one of another engine build', { ...TARGET, described: { build: '1' } }],
+    ['one that names a file outside the build', { ...TARGET, described: { files: ['../../outside'] } }],
+  ])('refuses an archive that holds %s', async (_what, target) => {
+    const { own, root, build } = await installed(target)
+    await expect(own.installTarget('windows', going)).rejects.toEqual(new WrongBuildError('The unpacked add-on for Windows does not match its manifest.'))
+    expect((await readdir(root)).filter(name => !name.startsWith('.part-'))).toEqual([VERSION])
+    expect((await readdir(build)).sort()).toEqual(['Engine', `WasdEngine-${SOURCE}`, 'runtime.json'])
+  })
+
+  it('is installed by one Host at a time, and another one takes what the first one installed', async () => {
+    const first = await installed(TARGET)
+    const second = await installer(published({ target: TARGET }), { root: first.root })
+    const [one, other] = await Promise.all([first.own.installTarget('windows', going), second.own.installTarget('windows', going)])
+    expect(one).toEqual(other)
+    expect(await readFile(join(first.build, GAME), 'utf8')).toBe('game')
+    expect(await readdir(first.root)).toEqual([VERSION])
+  })
+
+  it('leaves room on the disk for the logs and shaders that Unreal writes', async () => {
+    const { own, build } = await installed(TARGET, { freeBytes: () => Promise.resolve(1.5e9) })
+    await expect(own.installTarget('windows', going)).rejects.toThrow(/needs 3 GB free on the disk of .*, which has 2 GB free\./u)
+    expect(await readdir(build)).not.toContain('targets')
   })
 })
 

@@ -35,14 +35,14 @@ const CODEX = connectedAgent({ id: 'codex', title: 'Codex' })
 
 describe('tool names', () => {
   it('credits the game tools by their Session and MCP names, and only those', () => {
-    expect(['godot_run', 'mcp__wasd_blender__execute_python', 'elevenlabs_speech', 'image_generate', 'polyhaven_download', 'ambientcg_search']
-      .map(sessionToolCredit)).toEqual(['godot', 'blender', 'elevenlabs', 'nano-banana', 'polyhaven', 'ambientcg'])
+    expect(['godot_run', 'unreal_edit', 'mcp__wasd_blender__execute_python', 'elevenlabs_speech', 'image_generate', 'polyhaven_download', 'ambientcg_search']
+      .map(sessionToolCredit)).toEqual(['godot', 'unreal', 'blender', 'elevenlabs', 'nano-banana', 'polyhaven', 'ambientcg'])
     expect(['read', 'mcp__blender__execute', 'browser_open', 'wasd_release_game', 'audio_review'].map(sessionToolCredit)).toEqual([undefined, undefined, undefined, undefined, undefined])
-    expect(['godot_check', 'wasd_release_game', 'mcp__wasd_blender__execute_python'].map(isGameWork)).toEqual([true, true, true])
+    expect(['godot_check', 'unreal_play', 'wasd_release_game', 'mcp__wasd_blender__execute_python'].map(isGameWork)).toEqual([true, true, true, true])
     expect(['read', 'edit', 'browser_open', 'asset_search'].map(isGameWork)).toEqual([false, false, false, false])
-    expect(['godot_run', 'wasd_export_web', 'blender_execute_python', 'polyhaven_download'].map(namesProject)).toEqual([true, true, false, false])
-    expect(['godot', 'blender', 'elevenlabs', 'image', 'polyhaven', 'ambientcg', 'wasd', 'asset', 'audio', 'nano-banana'].map(providerToolCredit))
-      .toEqual(['godot', 'blender', 'elevenlabs', 'nano-banana', 'polyhaven', 'ambientcg', undefined, undefined, undefined, 'nano-banana'])
+    expect(['godot_run', 'unreal_run', 'wasd_export_web', 'blender_execute_python', 'polyhaven_download'].map(namesProject)).toEqual([true, true, true, false, false])
+    expect(['godot', 'unreal', 'blender', 'elevenlabs', 'image', 'polyhaven', 'ambientcg', 'wasd', 'asset', 'audio', 'nano-banana'].map(providerToolCredit))
+      .toEqual(['godot', 'unreal', 'blender', 'elevenlabs', 'nano-banana', 'polyhaven', 'ambientcg', undefined, undefined, undefined, 'nano-banana'])
   })
 
   it('credits ACE Music instead of ElevenLabs for a Session\'s piece whose metadata names ACE Music v1 Flash', () => {
@@ -238,9 +238,9 @@ describe('CreditsLedger', () => {
     const dir = await project()
     const ledger = new CreditsLedger()
     await ledger.claim(CLAUDE_CODE, dir)
-    expect(await ledger.release(dir, undefined)).toMatchObject({ models: [{ name: 'Claude Code' }], tools: ['godot'] })
+    expect(await ledger.release(dir, 'godot', undefined)).toMatchObject({ models: [{ name: 'Claude Code' }], tools: ['godot'] })
     await ledger.claim(CLAUDE_CODE, dir, 'Claude Opus 5.5')
-    expect(await ledger.release(dir, undefined)).toMatchObject({ models: [{ name: 'Claude Opus 5.5' }], tools: ['godot'] })
+    expect(await ledger.release(dir, 'godot', undefined)).toMatchObject({ models: [{ name: 'Claude Opus 5.5' }], tools: ['godot'] })
   })
 
   it('keeps the model of the latest applications past the limit', async () => {
@@ -269,7 +269,7 @@ describe('CreditsLedger', () => {
         { id: 'unity-thing', title: 'Unity Thing', host: 'unity' },
       ],
     }))
-    expect(await ledger.release(dir, { name: 'Claude Opus 5.5' })).toEqual({
+    expect(await ledger.release(dir, 'godot', { name: 'Claude Opus 5.5' })).toEqual({
       models: [{ builtin: true }, { name: 'Claude Opus 5.5' }],
       tools: ['godot', 'blender'],
       addons: [
@@ -278,14 +278,27 @@ describe('CreditsLedger', () => {
         { id: 'unity-thing', title: 'Unity Thing' },
       ],
     })
-    expect(await ledger.release(dir, undefined)).toMatchObject({ models: [{ builtin: true }, { name: 'Claude Opus 5.5' }] })
+    expect(await ledger.release(dir, 'godot', undefined)).toMatchObject({ models: [{ builtin: true }, { name: 'Claude Opus 5.5' }] })
+  })
+
+  it('credits Unreal Engine, which builds its games\' releases, and ACE Music for a piece beside a .uproject file', async () => {
+    const dir = await project()
+    await writeFile(join(dir, 'Walker.uproject'), '{"FileVersion":3}')
+    await mkdir(join(dir, STATE_DIR), { recursive: true })
+    await writeFile(join(dir, STATE_DIR, MUSIC_FILE), JSON.stringify({ format: 1, pieces: [{ path: 'Audio/Theme.mp3', model: 'ace-music-v1-flash' }] }))
+    expect(await connectedMusicCredit(join(dir, 'Audio', 'Theme.mp3'))).toBe('ace-music')
+    const ledger = new CreditsLedger()
+    await ledger.add(dir, [{ builtin: true }], ['blender'])
+    const credits = await ledger.release(dir, 'unreal', undefined)
+    expect(credits).toEqual({ models: [{ builtin: true }], tools: ['unreal', 'blender', 'ace-music'], addons: [] })
+    expect(creditNames(credits)).toEqual(['WASD Engine\'s built-in AI', 'Unreal Engine', 'Blender', 'ACE Music'])
   })
 
   it('credits the tool an add-on extends, which the project\'s calls did not credit', async () => {
     const dir = await project()
     await mkdir(join(dir, STATE_DIR), { recursive: true })
     await writeFile(join(dir, STATE_DIR, 'addons.json'), JSON.stringify({ format: 1, addons: [{ id: 'rigify', title: 'Rigify', host: 'blender' }] }))
-    expect(await new CreditsLedger().release(dir, undefined)).toEqual({ models: [], tools: ['godot', 'blender'], addons: [{ id: 'rigify', title: 'Rigify', host: 'blender' }] })
+    expect(await new CreditsLedger().release(dir, 'godot', undefined)).toEqual({ models: [], tools: ['godot', 'blender'], addons: [{ id: 'rigify', title: 'Rigify', host: 'blender' }] })
     expect(await readCredits(dir)).toEqual({ models: [], tools: ['godot', 'blender'], agents: [] })
   })
 
@@ -295,12 +308,12 @@ describe('CreditsLedger', () => {
     await mkdir(join(dir, STATE_DIR), { recursive: true })
     const ledger = new CreditsLedger()
     await ledger.add(dir, [], ['elevenlabs'])
-    expect(await ledger.release(dir, undefined)).toMatchObject({ tools: ['godot', 'elevenlabs'] })
+    expect(await ledger.release(dir, 'godot', undefined)).toMatchObject({ tools: ['godot', 'elevenlabs'] })
     await writeFile(join(dir, STATE_DIR, MUSIC_FILE), JSON.stringify({
       format: 1, pieces: [{ path: 'Audio/Menu.mp3', model: 'ace-music-v1-flash' }, { path: 'audio/shanty.mp3', model: 'music_v2_5' }, { path: 5 }],
     }))
     expect(await aceMusicPieces(dir)).toEqual(new Set(['audio/menu.mp3']))
-    expect(await ledger.release(dir, undefined)).toMatchObject({ tools: ['godot', 'elevenlabs', 'ace-music'] })
+    expect(await ledger.release(dir, 'godot', undefined)).toMatchObject({ tools: ['godot', 'elevenlabs', 'ace-music'] })
     expect(await readCredits(dir)).toMatchObject({ tools: ['godot', 'elevenlabs', 'ace-music'] })
     expect(await connectedMusicCredit(join(dir, 'audio', 'menu.mp3'))).toBe('ace-music')
     expect(await connectedMusicCredit(join(dir, 'audio', 'shanty.mp3'))).toBe('elevenlabs')
@@ -310,7 +323,23 @@ describe('CreditsLedger', () => {
     const other = await project()
     await mkdir(join(other, STATE_DIR), { recursive: true })
     await writeFile(join(other, STATE_DIR, MUSIC_FILE), JSON.stringify({ format: 2, pieces: [{ path: 'a.mp3', model: 'ace-music-v1-flash' }] }))
-    expect(await new CreditsLedger().release(other, undefined)).toMatchObject({ tools: ['godot'] })
+    expect(await new CreditsLedger().release(other, 'godot', undefined)).toMatchObject({ tools: ['godot'] })
+  })
+
+  it('credits a connected agent\'s piece by the nearest music record above it, not by one of a project around that', async () => {
+    const outer = await project()
+    const inner = join(outer, 'games', 'boats')
+    const record = async (dir: string, content: string) => {
+      await mkdir(join(dir, STATE_DIR), { recursive: true })
+      await writeFile(join(dir, STATE_DIR, MUSIC_FILE), content)
+    }
+    const pieces = (...paths: readonly string[]) => JSON.stringify({ format: 1, pieces: paths.map(path => ({ path, model: 'ace-music-v1-flash' })) })
+    const shanty = join(inner, 'audio', 'shanty.mp3')
+    await record(outer, pieces('games/boats/audio/shanty.mp3'))
+    expect(await connectedMusicCredit(shanty)).toBe('ace-music')
+    await record(inner, pieces('audio/menu.mp3'))
+    expect(await connectedMusicCredit(shanty)).toBe('elevenlabs')
+    expect(await connectedMusicCredit(join(inner, 'audio', 'menu.mp3'))).toBe('ace-music')
   })
 
   it('reads a missing, broken, or newer file as crediting nothing it does not know', async () => {

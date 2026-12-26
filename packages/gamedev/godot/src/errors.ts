@@ -7,6 +7,13 @@
 import { HarnessError } from '@deepseek-ai/dsh-error'
 
 /**
+ * Code of an export that built nothing because this computer cannot build the project's game for the platform. The plugins
+ * of other engines throw it too, so that a release can leave the platform out. The message says why, and what would change
+ * it.
+ */
+export const EXPORT_UNAVAILABLE = 'GAME_EXPORT_UNAVAILABLE'
+
+/**
  * The codes of the Godot plugin's failures, besides the `RUNTIME_*` codes of a runtime that does not resolve or install.
  */
 export const GODOT_ERROR = {
@@ -42,6 +49,8 @@ export const GODOT_ERROR = {
   recordingFailed: 'GODOT_RECORDING_FAILED',
   /** An export that produced no playable build. */
   exportFailed: 'GODOT_EXPORT_FAILED',
+  /** An export for a platform that no plugin builds the project's game for. */
+  exportUnavailable: EXPORT_UNAVAILABLE,
   /** Export templates that cannot be downloaded or set up. */
   exportTemplate: 'GODOT_EXPORT_TEMPLATE',
   /** An Android toolchain that is missing or unusable. */

@@ -1,5 +1,5 @@
 ---
-description: "Unreal Engine for the agent, for deployments and maintainers configuring how the unreal_project, unreal_run, unreal_play, unreal_logs, unreal_stop, unreal_tools, unreal_edit, unreal_python, and unreal_package tools find the user's own Unreal Engine 5.9 or install WASD Engine's own build of it, compile WASD Engine's plugin for the user's engine, start games and windowless editors on a Mac or a Windows PC, and package a game, or changing that plugin or that build."
+description: "Unreal Engine for the agent, for deployments and maintainers configuring how the unreal_project, unreal_run, unreal_play, unreal_logs, unreal_stop, unreal_tools, unreal_edit, unreal_python, and unreal_package tools find the user's own Unreal Engine 5.9 or install WASD Engine's own build of it, compile WASD Engine's plugin for the user's engine, start games and windowless editors on a Mac or a Windows PC, package a game, and export one for Windows, macOS, and browsers, or changing that plugin or that build."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-The Unreal plugin lets the agent make, edit, run, test, and package Unreal Engine 5.9 games while the user's [choice of engines](../game-engines/README.md) includes Unreal. Unreal runs without a window. On Apple silicon Macs and Windows x64, the plugin prefers WASD Engine's own build whenever available. This fork of Unreal Engine is maintained independently of Epic Games and downloads after the user accepts Epic's license. The game plays in the Game tab, and a windowless editor changes levels, Blueprints, and assets. The Desktop app ships no part of Unreal Engine. Agents connected through WASD Engine's MCP server get the same tools.
+The Unreal plugin lets the agent make, edit, run, test, package, and export Unreal Engine 5.9 games while the user's [choice of engines](../game-engines/README.md) includes Unreal. Unreal runs without a window. On Apple silicon Macs and Windows x64, the plugin prefers WASD Engine's own build when available. This fork of Unreal Engine is maintained independently of Epic Games and downloads after the user accepts Epic's license. The game plays in the Game tab, and a windowless editor changes levels, Blueprints, and assets. The Desktop app ships no part of Unreal Engine. Agents connected to WASD Engine's MCP server get these tools.
 
 ## Table of Contents
 
@@ -40,7 +40,7 @@ The plugin needs the `godot` row, whose service runs its games and shows them in
 
 | Option | Default | Meaning |
 |---|---|---|
-| `dataRoot` | required | Absolute folder for WASD Engine's compiled plugin, its downloaded build of Unreal Engine, the user's acceptance of Epic's license, and records of [unfinished games and projects](#packaging) |
+| `dataRoot` | required | Absolute folder for WASD Engine's compiled plugin, its downloaded build of Unreal Engine, the user's acceptance of Epic's license, the [exports](#exports) in the making, and records of [unfinished games and projects](#packaging) |
 | `engineVersion` | `5.9` | The Unreal Engine release to use, `major.minor` |
 | `engineRoot` | empty | An absolute folder containing `Engine` selects only that external installation. Empty prefers WASD Engine's managed build. If none is installed or published for this platform, the plugin checks Epic's launcher records and default folder |
 | `ownBuildVersion` | `5.9.0-wasd.2` | The version of [WASD Engine's own build](#own-build) |
@@ -106,7 +106,7 @@ Before a MakeHuman model is built, the plugin refuses a project that cannot take
 
 The [managed builds](../../../wasdengine/unreal/BUILD.md) contain Unreal Engine 5.9.0 and support Blueprint games without Epic Games Launcher, Xcode or Visual Studio. In the introduction or Settings › General the user reads Epic's license and presses **Accept and install**. Only that press authorizes a build download in the current run of the app. The notice explains that exported games include Unreal Engine technology and that Epic's license and royalty obligations cover them. The record in `<dataRoot>/agreement.json` allows reuse of an installed build after a restart and plugin-only updates. A new license, a revised export notice, a new build download or an unreadable record requires fresh consent.
 
-When a release is configured, the same background installation downloads the build, its compiled plugin and Creator Core Data into `<dataRoot>/engine/`. The manifest at `ownBuildManifestUrl` supplies download and unpacked sizes. The installer reserves an extra 2 GB, verifies the archives and checks the extracted Creator files against `creatorDataSha256` before moving the build into place. A plugin-only update reuses the existing engine and Core Data, including a build installed by another Host. A source checkout checks `runtime/win32-x64/` on Windows or `runtime/darwin-arm64/` on Mac before downloading.
+When a release is configured, the same background installation downloads the build, its compiled plugin, Creator Core Data and the [add-ons](#exports) that the manifest lists into `<dataRoot>/engine/`. The manifest at `ownBuildManifestUrl` supplies download and unpacked sizes. The installer reserves an extra 2 GB, verifies the archives and checks the extracted Creator files against `creatorDataSha256` before moving the build into place. A plugin-only update reuses the existing engine and Core Data, including a build installed by another Host. A source checkout checks `runtime/win32-x64/` on Windows or `runtime/darwin-arm64/` on Mac before downloading.
 
 | State | Meaning | [The card of the engine](../game-engines/README.md#what-a-state-shows) |
 |---|---|---|
@@ -136,11 +136,11 @@ A tool call that finds the plugin uncompiled compiles it first; with a missing e
 | `unreal_tools` | Lists, searches, and describes the editor's own tools, 2,354 in 119 groups in Unreal Engine 5.9.0 |
 | `unreal_edit` | Runs up to 40 calls of those tools in order, stops at the first that fails, saves what changed, and shows at most 4 pictures that they returned |
 | `unreal_python` | Runs Python with the `unreal` module in the editor, saving what changed, or in the running game |
-| `unreal_package` | Packages the game as an app on a Mac or as a folder with an `.exe` on Windows, for players or with the console and the log |
+| `unreal_package` | Packages the game for the computer's own system, as an app on a Mac or as a folder with an `.exe` on Windows, for players or with the console and the log |
 
 A call names its project by the folder of the `.uproject` file, or of one above it, relative to the Session's working directory; without `project` the nearest one counts, up to three folders down. A path on another computer, such as `\\host\share`, fails as `project` and as `unreal_package`'s `folder`, since opening it on Windows would sign in there with the user's name.
 
-WASD Engine's own build compiles nothing. Before Unreal starts, the plugin refuses a project with C++ code, or one that turns on a plugin that the build lacks, and says what to change; `unreal_package` also refuses a plugin whose code the build's game program lacks.
+WASD Engine's own build compiles nothing. Before Unreal starts, the plugin refuses a project with C++ code, or one that turns on a plugin that the build lacks, and says what to change; `unreal_package` also refuses a plugin whose code the build's game program lacks. A new project from the `vehicle` template therefore leaves out Epic's plugin `GameInputWindows`, so its games on Windows do not read racing wheels through Microsoft's GameInput.
 
 Unreal misreads some characters of a project's path on its command line: an en dash (–) on every system; on a Mac also `$`, `"`, and, in a path with a space, `=`; and on Windows, in a path without an ordinary space, any other white space, such as the wide space of Japanese text. An en dash ends Unreal as it starts; with the others it reads another path, finds no project there, and its editor opens the project that the user opened last. So the tools neither create, open, nor package a project at such a path, nor package a game into one, and the failure names the character, so that the user can rename the folder. The dialog for a new game refuses such a path too when the user picks Unreal Engine there.
 
@@ -181,6 +181,22 @@ On Mac, the plugin assembles the app with `Info.plist` with the game's name and 
 
 The game carries no developer's signature. macOS refuses it on Macs that download it until the user signs it with an Apple developer account and has Apple notarize it, and Windows warns players who download it of an unknown publisher. The game holds Unreal Engine, so Epic Games' license decides what the user owes for a game they sell.
 
+<a id="exports"></a>
+### Exports
+
+[WASD Engine Plugins](../wasd-plugins/README.md#unreal-releases) shares and releases Unreal games through `ctx.godot.exportDesktop()` and `ctx.godot.exportWeb()`, which hand the project to this plugin. An export for Windows or macOS makes one file, `<Project>.zip`, which holds the app, or a Windows game with its `.exe` at the top, and an export for browsers makes a folder with `index.html` at its top. Both are builds for players, without the console and the log. A game comes together in `<dataRoot>/exports`, not beside the project, whose place a cloud may keep in step, and an earlier export stays until the new one is complete.
+
+| Engine | On a Mac | On Windows |
+|---|---|---|
+| WASD Engine's own build | macOS; Windows and browsers with its add-ons | Windows; browsers with its add-on |
+| Unreal Engine from Epic Games | macOS; browsers with Epic's part for them | Windows; browsers with Epic's part for them |
+
+The own build exports for another system than its own with an add-on, which holds that system's game program, what stages its games, and what compiles its shaders. The build's manifest lists the add-ons under `targets`, and the plugin installs them together with the build. The manifest that `ownBuildManifestUrl` names by default lists none, so that build exports for its own system only. When a build is there without an add-on that the manifest lists, the plugin tries once in each run of the Host to download it in the background, for a user who chose Unreal, and the build stays usable meanwhile. An export downloads an add-on that is still missing, or that another release made, joins a download that runs, and says what went wrong. [BUILD.md](../../../wasdengine/unreal/BUILD.md) says how to make them. An export that the computer cannot make fails before it builds anything, with the code `GAME_EXPORT_UNAVAILABLE` and a message that says why and what would change it, and a release leaves such a platform out. The same goes for a project with a plugin whose code only the add-on's game program lacks.
+
+An engine from Epic Games takes two downloads for browser games. The user adds Epic's part in the Epic Games Launcher: **Develop**, then **Tools**, then the "…" button beside **Launch**, then **Manage modules and plugins**, then `platform_Wasm` under **Modules**, then **Modify**. The user also installs version 6.0.10 of Emscripten's SDK as [Epic's guide](https://dev.epicgames.com/documentation/unreal-engine/packaging-your-project-for-webassembly) says, sets the environment variable `WASM_EMSDK_ROOT` to its folder, on a Mac in `~/.zprofile`, and restarts WASD Engine. Unreal asks for the SDK also when a game has no code to compile. The own build's add-on needs neither.
+
+A Windows game made on a Mac needs a graphics card with DirectX 12 and Shader Model 6.6, because a Mac compiles no shaders for DirectX 11. Unreal writes into the launcher at its top which program it starts, and the icon, only on Windows; elsewhere the plugin does. A browser game needs WebGPU and a server that isolates its page with the headers that Epic's guide lists, as WASD Engine's site does, and it has no Nanite geometry, virtual shadow maps, or hardware ray tracing.
+
 ### Connected agents
 
 The provider `unreal` offers the nine tools through [WASD Engine's MCP server](../game-mcp/README.md). Each takes `project`, an absolute path that later calls default to, and `session`, a name that gives agents sharing a connection games of their own; `unreal_package`'s `folder` may be relative to the project's folder. The provider reports `ready` also while the plugin is uncompiled or compiles, because a call waits for that. While the Epic Games Launcher installs the engine, or WASD Engine downloads its build, it is `starting`, and with a missing engine or missing compilers, or before the user accepted Epic's license, `unavailable`, with what the user must do.
@@ -197,6 +213,7 @@ Expected failures are `UnrealError`s, whose message says what to do:
 | `UNREAL_BUILD` | The project's C++ code did not compile, with the compiler's errors, the game was not packaged, or its app was not signed |
 | `UNREAL_EDITOR` | The windowless editor did not start, opened another project, ended, refused a request, or still finishes a human of a stopped call |
 | `UNREAL_NOT_RUNNING` | The Session runs no Unreal game, or the game ended while it started, with the end of its log |
+| `GAME_EXPORT_UNAVAILABLE` | The computer cannot [export](#exports) a game for the platform |
 
 ### What a process may reach
 
@@ -205,7 +222,7 @@ Every game and editor connects to the plugin over a loopback port with a random 
 <a id="epics-license"></a>
 ### Epic Games' license
 
-The user accepts Epic Games' license when they install Unreal Engine, and it applies to what they do with it through WASD Engine. WASD Engine's own build asks the user to accept it before the download, on the engine's card, which links the agreement of December 10, 2026; only the user can, and its section 2 counts downloading or using the engine through an AI agent as agreement. The build calls itself a fork of Unreal Engine maintained independently of Epic Games on that card and in `unreal_run`'s result, as section 7 asks, and carries the agreement and a notice. Publishing it has conditions that [`BUILD.md`](../../../wasdengine/unreal/BUILD.md#release) lists, and nothing publishes it yet. At each start, the engine's tools for agents print that what they send to a language model is Epic's "Licensed Technology", and that the user must ensure that the model's provider does not train on it. They cite section 6(e) of the Unreal Engine End User License Agreement, which the agreement of December 10, 2026 does not have. The Desktop app adds no part of the engine to its own distribution: only `plugin/`, the source code of this package's own plugin.
+The user accepts Epic Games' license when they install Unreal Engine, and it applies to what they do with it through WASD Engine. WASD Engine's own build asks the user to accept it before the download, on the engine's card, which links the agreement of December 10, 2026; only the user can, and its section 2 counts downloading or using the engine through an AI agent as agreement. The build calls itself a fork of Unreal Engine maintained independently of Epic Games on that card and in `unreal_run`'s result, as section 7 asks, and carries the agreement and a notice. Publishing it has conditions that [`BUILD.md`](../../../wasdengine/unreal/BUILD.md#release) lists. At each start, the engine's tools for agents print that what they send to a language model is Epic's "Licensed Technology", and that the user must ensure that the model's provider does not train on it. They cite section 6(e) of the Unreal Engine End User License Agreement, which the agreement of December 10, 2026 does not have. The Desktop app adds no part of the engine to its own distribution: only `plugin/`, the source code of this package's own plugin.
 
 -----
 
@@ -235,6 +252,7 @@ On both platforms, every game and editor starts with `-AgentMode`, which keeps U
 | [`src/launch.ts`](src/launch.ts) | The command lines of games and editors |
 | [`src/project.ts`](src/project.ts), [`src/project-release.ts`](src/project-release.ts), [`src/templates.ts`](src/templates.ts) | Finding and reading projects, changed files, the release of Unreal Engine that a project belongs to, and new projects from templates |
 | [`src/build.ts`](src/build.ts), [`src/build-tools.ts`](src/build-tools.ts), [`src/command.ts`](src/command.ts) | Compiling a project's C++ code, packaging, and running Unreal's build tools |
+| [`src/export.ts`](src/export.ts), [`src/targets.ts`](src/targets.ts), [`src/launcher.ts`](src/launcher.ts), [`src/page.ts`](src/page.ts) | The exports for players, the systems that a game can be packaged for with the own build's add-ons, the launcher of a Windows game that a Mac packages, and what a browser game gets from its add-on |
 | [`src/work-folders.ts`](src/work-folders.ts) | The hidden folders in which games and new projects come together, and what a crash left in them |
 | [`src/editor.ts`](src/editor.ts), [`src/connection.ts`](src/connection.ts), [`src/toolsets.ts`](src/toolsets.ts) | The windowless editors, their loopback connection, and the search of the editor's tools |
 | [`src/game-tools.ts`](src/game-tools.ts), [`src/play.ts`](src/play.ts), [`src/input.ts`](src/input.ts), [`src/game.ts`](src/game.ts) | The tools that make, run, and test a game |
@@ -270,7 +288,7 @@ These pages cover the services that the plugin builds on.
 
 #### What the model sees
 
-While the user's choice of engines includes Unreal, the `unreal` section, under `# Unreal Engine`, says what the tools are for, the order of the work, which tool brings in assets, that binary assets are never written by hand, Unreal's units, how long a first start takes, and what Unreal games cannot do in WASD Engine yet.
+While the user's choice of engines includes Unreal, the `unreal` section, under `# Unreal Engine`, says what the tools are for, the order of the work, which tool brings in assets, that binary assets are never written by hand, Unreal's units, how long a first start takes, which tools share the game, the notices that Epic's license wants in a game's credits, and what Unreal games cannot do in WASD Engine.
 
 ##### The `unreal` section
 
@@ -283,12 +301,12 @@ The unreal_* tools make, edit, run, and test Unreal Engine 5.9 games: a folder w
 4. Write the game's logic in Blueprints through unreal_edit. Use cpp true only with an external Unreal Engine and Xcode or Visual Studio. The managed build supports Blueprints only. In a C++ project put classes under Source. The next run or edit compiles them and reports the compiler's errors.
 5. Test with unreal_play: it restarts the game when files changed, then plays your steps with keys, mouse, and code, and shows the shots. Test a whole feature per call and fix every error it reports. unreal_run only starts the game.
 Unreal measures in centimeters, with Z up and X forward; rotations are roll, pitch, yaw in degrees. The first start of a project takes minutes while shaders compile; later ones take seconds.
-Unreal games cannot yet be shared or released on WASD Engine, use its Godot add-ons or multiplayer servers, or be recorded: unreal_package makes an app on a Mac and a folder with an .exe on Windows.
+To share the game, use wasd_release_game, which gives it a link, or wasd_export_desktop and wasd_export_web, which make the files that players get, when you have them. unreal_package builds the game for this computer's own system alone, for example to try it with the console and the log. When the game has credits, Epic's license wants both of these in them, with the game's name and the current year: "<name> uses Unreal® Engine. Unreal® is a trademark or registered trademark of Epic Games, Inc. in the United States of America and elsewhere." and "Unreal® Engine, Copyright 1998 - <year>, Epic Games, Inc. All rights reserved." Unreal games cannot use WASD Engine's Godot add-ons or multiplayer servers, or be exported for phones.
 ```
 
 #### Token effect
 
-The section comes to about 2,300 characters.
+The section comes to about 2,800 characters.
 
 #### KV Cache effect
 
@@ -302,7 +320,7 @@ The nine `unreal_*` tools above, each with the optional `project`. `unreal_play`
 
 #### Token effect
 
-The declarations come to about 12,300 characters of JSON, and 14,800 for connected agents; the provider's line and the mention of `unreal_project` in the first step add about 100 characters to the MCP server's instructions, and its guide, about 2,600, comes in the result of `search_game_tools` with `plugin` `unreal`.
+The declarations come to about 12,500 characters of JSON, and 15,000 for connected agents; the provider's line and the mention of `unreal_project` in the first step add about 100 characters to the MCP server's instructions, and its guide, about 3,200, comes in the result of `search_game_tools` with `plugin` `unreal`.
 
 #### KV Cache effect
 
@@ -336,10 +354,13 @@ These limits define what Unreal games can do in WASD Engine; they are current pa
 - **The Windows firewall can ask about Unreal** — Unreal starts `zenserver`, the cache that all its programs on the computer share, and Windows may ask the user whether others on the network may reach it. It may ask the same about `UnrealEditor-Cmd.exe`, which runs the games and editors and listens for Unreal Trace. Games and editors work with either answer, because they reach the cache on the same computer.
 - **One release** — the plugin uses Unreal Engine 5.9. Another release needs `engineVersion` and a C++ half that compiles with it; the toolset registry and `-AgentMode` are new in 5.9.
 - **Converting a project has no way back** — `convert: true` changes only the release in the project file. The assets follow one by one, as calls change and save them: Unreal Engine 5.9 opens the others as they are, and an older engine opens none that was saved. Only a copy of the project from before, or an earlier version in its history, still works there. Of a project that names no release, WASD Engine cannot tell whether a call converts its assets, and asks nobody.
-- **No way onto WASD Engine's services** — Unreal games cannot be released or shared on Explore, exported for Web or phones, use WASD Engine's Godot add-ons or multiplayer servers, or be recorded for a devlog or a preview.
+- **No phones, add-ons, or multiplayer servers** — Unreal games cannot be exported for phones, use WASD Engine's Godot add-ons or multiplayer servers, or be recorded with `godot_record` for a devlog. Nothing watches their browser builds in a browser before a release, as WASD Engine Plugins does with Godot's.
+- **Browser games have run only in Chrome on a Mac** — games from the templates `third_person`, `first_person`, and `vehicle` played there, the first also inside another page, with both of Unreal's renderers for browsers, and exported on a Windows PC. Edge, Safari, Firefox, and phones are untested. Epic calls its support of browsers a preview in Unreal Engine 5.9.
+- **An engine from Epic Games leaves notices out of browser games** — Unreal adds one of them. `Engine/Platforms/Wasm/Docs/THIRD-PARTY.md` in the engine lists the software whose notices a game must carry; a game made with the own build's add-on has them all.
 - **No performance or sound measurements** — `unreal_play` runs `stat` console commands, but nothing profiles a game or captures its sound as `godot_performance` and `godot_audio` do.
 - **A crash on a Mac does not name the project's function** — in a crash's call stack, Unreal for Mac prints an empty line for each function of the project's own C++ code, so the agent sees the reason and the engine's functions alone. The call stack of a failed check (`ensure`) names both.
-- **Packaged games run on the system that made them, and are unsigned** — a Mac makes apps for Macs and a Windows PC games for Windows; signing with a developer's certificate, and on a Mac notarization, are left to the user.
+- **Only a Mac makes games for Macs** — and only WASD Engine's own build makes games for Windows there, with an add-on, from projects without C++ code.
+- **Games are unsigned** — signing with a developer's certificate, and for Macs notarization, are left to the user.
 - **The first start of a project takes minutes** — the Game tab says that the game is starting and why that can take minutes, but shows no progress, and nothing compiles shaders ahead.
 - **Very large worlds open slowly in the editor** — the windowless editor loads every object of a World Partition level, because objects that it has not loaded are missing from what the tools and scripts see. A world too large for that needs `engineArgs` with `-ini:EditorSettings:[/Script/WorldPartitionEditor.WorldPartitionEditorSettings]:bEnableLoadingInEditor=True`, and then the agent loads regions itself.
 - **History and backups only in a game project's folder** — WASD Engine keeps both for an Unreal project that begins in the folder of one of its game projects, not for one opened from elsewhere.
