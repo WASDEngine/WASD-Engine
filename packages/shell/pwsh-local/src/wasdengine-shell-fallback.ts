@@ -39,8 +39,11 @@ const CHECK_OUTPUT = 'wasd-shell-works'
 /** Environment variable that hands cmd.exe its command line. */
 const CMD_COMMAND_ENV = 'WASD_CMD_COMMAND'
 
-/** Characters in the longest command line that cmd.exe runs. */
-const CMD_LINE_LIMIT = 8191
+/**
+ * Characters in the longest command that cmd.exe gets. Its own limit of 8191 counts the whole line, so this leaves room
+ * for what {@link cmdArgv} puts around the command: on Windows Server 2025 a line of exactly 8191 printed nothing.
+ */
+const CMD_COMMAND_LIMIT = 8000
 
 /**
  * List the shells that can run commands on a Windows computer.
@@ -54,11 +57,6 @@ export function windowsShells(env: NodeJS.ProcessEnv = process.env): ShellProgra
   ]
 }
 
-/** The arguments that make cmd.exe run the quoted command line after them, and nothing the user configured. */
-function cmdLinePrefix(executable: string): string[] {
-  return [executable, '/d', '/v:off', '/s', '/c']
-}
-
 /**
  * Build the arguments that make cmd.exe run the command line which {@link shellInvocation} put in the environment.
  *
@@ -67,6 +65,7 @@ function cmdLinePrefix(executable: string): string[] {
  * expansion, which comes after cmd.exe has looked for quotes and operators and therefore changes nothing in it, and an
  * inner one runs it as `cmd /s /c "<command line>"`. The outer one also switches the console to UTF-8, the encoding
  * the output is read in, with the chcp beside it: cmd.exe would look for a mere `chcp` in the working directory first.
+ * `/d` leaves out the commands that a user set up to run in every new cmd.exe.
  * @param executable - the cmd.exe to run.
  * @returns the argv.
  */
@@ -74,7 +73,7 @@ export function cmdArgv(executable: string): string[] {
   const chcp = win32.join(win32.dirname(executable), 'chcp.com')
   return [
     executable, '/d', '/v:on', '/c', chcp, '65001', '>nul', '2>nul', '&',
-    ...cmdLinePrefix(executable), `!${CMD_COMMAND_ENV}!`,
+    executable, '/d', '/v:off', '/s', '/c', `!${CMD_COMMAND_ENV}!`,
   ]
 }
 
@@ -83,8 +82,8 @@ export function cmdArgv(executable: string): string[] {
  * @param shell - the shell that is to run the command.
  * @param spec - the resolved command.
  * @returns the invocation, for cmd.exe with the command line in the environment.
- * @throws HarnessError with {@link SHELL_UNSUPPORTED_COMMAND} when cmd.exe would run only a part of the command, or run
- *   it in another directory.
+ * @throws HarnessError with {@link SHELL_UNSUPPORTED_COMMAND} when cmd.exe would run nothing or only a part of the
+ *   command, or run it in another directory.
  */
 export function shellInvocation(shell: ShellProgram, spec: ShellExecSpec): ShellInvocation {
   if (shell.dialect !== 'cmd') return { ...spec, shell }
@@ -95,11 +94,9 @@ export function shellInvocation(shell: ShellProgram, spec: ShellExecSpec): Shell
       SHELL_UNSUPPORTED_COMMAND,
     )
   }
-  const quoted = `"${command}"`
-  const { length } = [...cmdLinePrefix(shell.executable), quoted].join(' ')
-  if (length > CMD_LINE_LIMIT) {
+  if (command.length > CMD_COMMAND_LIMIT) {
     throw new HarnessError(
-      `cmd.exe runs command lines of at most ${CMD_LINE_LIMIT} characters, and this one has ${length}; save it as a script file and run that`,
+      `cmd.exe gets commands of at most ${CMD_COMMAND_LIMIT} characters, and this one has ${command.length}; save it as a script file and run that`,
       SHELL_UNSUPPORTED_COMMAND,
     )
   }
@@ -108,7 +105,7 @@ export function shellInvocation(shell: ShellProgram, spec: ShellExecSpec): Shell
       `cmd.exe cannot work in the network folder ${spec.workdir}; use a working directory on a drive`, SHELL_UNSUPPORTED_COMMAND,
     )
   }
-  return { ...spec, shell, env: { ...spec.env, [CMD_COMMAND_ENV]: quoted } }
+  return { ...spec, shell, env: { ...spec.env, [CMD_COMMAND_ENV]: `"${command}"` } }
 }
 
 /** A command that needs nothing but the shell and the commands that come with it. */

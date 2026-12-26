@@ -76,7 +76,7 @@ if (result.timedOut) console.log('timed out after', result.timeoutMs)
 
 一个 shell 只要无错误地运行过一条命令，就不会在同一沙箱模式下再次接受检查。没有其他 shell 通过检查、配置了显式 `pwshPath`，或不在 Windows 上时，不会发生任何替换。
 
-`cmd.exe` 按原样运行命令行，其输出按 UTF-8 读取。它只接受一行、最多 8,191 个字符的命令，以及位于驱动器上的工作目录，因此执行器会在启动任何进程之前以 `SHELL_UNSUPPORTED_COMMAND` 拒绝多行命令、更长的命令行与网络文件夹。
+`cmd.exe` 按原样运行命令行，其输出按 UTF-8 读取。执行器只会交给它一行、最多 8,000 个字符的命令（它自身 8,191 个字符的上限包含执行器附加的内容），以及位于驱动器上的工作目录；多行命令、更长的命令行与网络文件夹会在启动任何进程之前以 `SHELL_UNSUPPORTED_COMMAND` 失败。
 
 <a id="adjusting-budgets-at-runtime"></a>
 ### 运行时调整预算

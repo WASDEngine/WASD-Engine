@@ -97,11 +97,26 @@ describe.skipIf(process.platform !== 'win32').each([
       .toMatchObject({ exitCode, stdout: { text: stdout }, stderr: { text: stderr } })
   })
 
-  it('runs the longest command line that it accepts', async () => {
+  it.each([
+    { kind: 'a built-in command', command: 'echo ', stdout: (text: string) => `${text}\r\n` },
+    { kind: 'a program', command: `"${process.execPath}" -p "process.argv[1].length" `, stdout: (text: string) => `${text.length}\n` },
+  ])('runs the longest command line that it accepts, with $kind', async ({ command, stdout }) => {
     const { run } = await setupCmd()
-    const text = 'x'.repeat(8191 - `${CMD.executable} /d /v:off /s /c "echo "`.length)
-    expect((await run(`echo ${text}`)).stdout.text).toBe(`${text}\r\n`)
-    await expect(run(`echo ${text}x`)).rejects.toThrow('at most 8191 characters')
+    const text = 'x'.repeat(8000 - command.length)
+    expect(await run(command + text)).toMatchObject({ exitCode: 0, stdout: { text: stdout(text) }, stderr: { text: '' } })
+    await expect(run(`${command}${text}x`)).rejects.toThrow('at most 8000 characters')
+  })
+
+  it('gives a command its input', async () => {
+    const { run } = await setupCmd()
+    expect(await run('findstr two', { stdin: 'one\r\ntwo\r\n' })).toMatchObject({ exitCode: 0, stdout: { text: 'two\r\n' } })
+  })
+
+  it('stops a command that runs out of time together with the program it started', async () => {
+    const { run } = await setupCmd()
+    const result = await run(`"${process.execPath}" -e "console.log(process.pid); setInterval(() => {}, 1000)"`, { timeoutMs: 5_000 })
+    expect(result).toMatchObject({ timedOut: true, stdout: { text: expect.stringMatching(/^\d+\n$/u) as string } })
+    expect(() => process.kill(Number(result.stdout.text), 0)).toThrow('ESRCH')
   })
 
   it('writes only where the sandbox allows it', async () => {

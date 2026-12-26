@@ -79,11 +79,10 @@ describe('the command line of cmd.exe', () => {
     ))
   })
 
-  it('refuses more characters than cmd.exe reads', () => {
-    const rest = `${CMD.executable} /d /v:off /s /c ""`.length
-    expect(() => shellInvocation(CMD, { ...spec, command: 'x'.repeat(8191 - rest) })).not.toThrow()
-    expect(() => shellInvocation(CMD, { ...spec, command: 'x'.repeat(8192 - rest) })).toThrow(unsupported(
-      'cmd.exe runs command lines of at most 8191 characters, and this one has 8192; save it as a script file and run that',
+  it('refuses more characters than cmd.exe can get', () => {
+    expect(() => shellInvocation(CMD, { ...spec, command: `${'x'.repeat(8000)}\n` })).not.toThrow()
+    expect(() => shellInvocation(CMD, { ...spec, command: 'x'.repeat(8001) })).toThrow(unsupported(
+      'cmd.exe gets commands of at most 8000 characters, and this one has 8001; save it as a script file and run that',
     ))
   })
 

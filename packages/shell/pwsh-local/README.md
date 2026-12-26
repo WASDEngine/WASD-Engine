@@ -76,7 +76,7 @@ On some Windows computers the resolved PowerShell cannot run anything, for examp
 
 A shell that ran one command without errors is not checked again in the same sandbox mode. Nothing is replaced while no other shell passes the check, beside an explicit `pwshPath`, or outside Windows.
 
-`cmd.exe` runs the command line exactly as it was written, and its output is read as UTF-8. It accepts one line of at most 8,191 characters and a working directory on a drive, so the executor rejects several lines, a longer line, and a network folder with `SHELL_UNSUPPORTED_COMMAND` before it starts anything.
+`cmd.exe` runs the command line exactly as it was written, and its output is read as UTF-8. The executor gives it only one line of at most 8,000 characters, since its own limit of 8,191 includes what the executor adds, and only a working directory on a drive. Several lines, a longer line, and a network folder fail with `SHELL_UNSUPPORTED_COMMAND` before anything starts.
 
 <a id="adjusting-budgets-at-runtime"></a>
 ### Adjusting budgets at runtime
