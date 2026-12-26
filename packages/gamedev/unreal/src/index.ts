@@ -270,10 +270,7 @@ export function apply(ctx: Context, config: Config): void {
       folder: join(config.dataRoot, 'exports'),
       env: process.env,
       require: signal => installation.require(signal),
-      engine: async () => {
-        const status = await installation.view()
-        return status.state === 'ready' || status.state === 'uncompiled' ? status.engine : undefined
-      },
+      engine: () => installation.engine(),
       targetUnavailable: (platform, signal) => installation.targetUnavailable(platform, signal),
       requireTarget: (platform, signal) => installation.requireTarget(platform, signal),
       endOutdated: (project, signal) => editors.endOutdated(project, signal),

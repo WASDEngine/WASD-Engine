@@ -258,11 +258,13 @@ describe('UnrealInstallation', () => {
   })
 
   it('goes on compiling when a caller stops waiting, and looks again meanwhile', async () => {
-    const { installation } = await computer({ plugin: { delayMs: 300 } })
+    const { installation, engine } = await computer({ plugin: { delayMs: 300 } })
     const controller = new AbortController()
     const waiting = installation.install(controller.signal)
     await until(() => installation.latest().state === 'installing')
     expect(await installation.view()).toEqual({ state: 'installing', phase: 'preparing' })
+    // What an export can make depends on the engine alone.
+    expect(await installation.engine()).toMatchObject({ root: engine.root })
     controller.abort(new Error('enough'))
     await expect(waiting).rejects.toThrow('enough')
     await until(() => installation.latest().state === 'ready')

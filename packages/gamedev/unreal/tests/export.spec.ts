@@ -194,11 +194,13 @@ describe('an export for browsers', () => {
       projectDir: project, outputDir, entry: 'index.html', fileName: 'Race', totalBytes: made.files.reduce((total, { bytes }) => total + bytes, 0),
       files: [
         { path: 'NOTICES.txt', bytes: 6 }, { path: program, bytes: 8 }, { path: `${program}.br`, bytes: 14 }, { path: 'index.html', bytes: 19 },
-        { path: 'wasm-cache.json', bytes: expect.any(Number) as number },
+        { path: 'sw.js', bytes: expect.any(Number) as number }, { path: 'wasm-cache.json', bytes: expect.any(Number) as number },
       ],
       warnings: [expect.stringContaining('needs a browser with WebGPU') as string],
     })
-    expect((await readdir(outputDir)).sort()).toEqual(['NOTICES.txt', 'Race', 'index.html', 'wasm-cache.json'])
+    expect((await readdir(outputDir)).sort()).toEqual(['NOTICES.txt', 'Race', 'index.html', 'sw.js', 'wasm-cache.json'])
+    // Whichever engine made it, the game starts again in Safari.
+    expect(await readFile(join(outputDir, 'sw.js'), 'utf8')).toMatch(/^worker\n\/\/ Added by WASD Engine: Safari /u)
     expect(asked).toEqual(wanted)
   })
 

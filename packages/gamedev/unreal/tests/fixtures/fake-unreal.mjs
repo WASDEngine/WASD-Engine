@@ -231,6 +231,7 @@ switch (program) {
           write(join(staged, 'Wasm', url), program)
           write(join(staged, 'Wasm', `${url}.br`), 'quickly packed')
           write(join(staged, 'Wasm', 'NOTICES.txt'), 'notice')
+          write(join(staged, 'Wasm', 'sw.js'), 'worker')
           write(join(staged, 'Wasm', 'wasm-cache.json'), JSON.stringify([
             { url, size: program.length, sha1: createHash('sha1').update(program).digest('hex'), br: 14 },
           ]))

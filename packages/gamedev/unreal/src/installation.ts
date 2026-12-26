@@ -172,6 +172,15 @@ export class UnrealInstallation {
   }
 
   /**
+   * Look for the engine that games are made with, whether or not the plugin for it is compiled yet.
+   * @returns the engine, also while its plugin compiles, or undefined when none is usable.
+   */
+  async engine(): Promise<UnrealEngine | undefined> {
+    const found = await this.look(true)
+    return found.state === 'ready' || found.state === 'uncompiled' ? found.engine : undefined
+  }
+
+  /**
    * Compile the plugin or download the own build, or join the running work. An engine or compilers that the user must
    * install first stay `missing`. After a wrong file, only the user's wish starts another download.
    * @param signal - ends this wait; the compilation goes on.
