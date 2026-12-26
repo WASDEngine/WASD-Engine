@@ -1,5 +1,5 @@
 /**
- * Locating a Session's Godot project, reading the `project.godot` settings the Host shows, finding a C# project that
+ * Locating a Session's Godot project, reading the `project.godot` settings the Host shows, finding a project's C#, which
  * the runtime cannot run, and mapping between file paths and `res://` paths.
  * @module @deepseek-ai/dsh-godot/src/project
  */
@@ -47,9 +47,9 @@ export class GodotProjectError extends HarnessError {
 }
 
 /**
- * A project written in C#, which WASD Engine's Godot runtime cannot run: it is built without .NET, so it runs GDScript
- * but loads no C# script. `script` is the `res://` path of a C# script that the project uses, and `usedBy` that of the
- * file that uses it. Its code is `GODOT_PROJECT`.
+ * A project written in C#, which WASD Engine's Godot runtime can neither run nor export: it is built without .NET, so it
+ * loads GDScript but no C# script, nor a scene that uses one. `script` is the `res://` path of a C# script that the
+ * project uses, and `usedBy` that of the file that uses it. Its code is `GODOT_PROJECT`.
  */
 export class GodotCSharpError extends HarnessError {
   override name = 'GodotCSharpError'
@@ -59,10 +59,10 @@ export class GodotCSharpError extends HarnessError {
    * @param usedBy - `res://` path of the scene, resource, or `project.godot` that uses it.
    */
   constructor(readonly script: string, readonly usedBy: string) {
-    super(`This is a C# project: its project.godot sets it up for C#, and ${usedBy} uses the C# script ${script}. WASD Engine runs Godot `
-      + 'without .NET, so it runs GDScript but no C# script, and the game did not start. Rewrite the C# scripts in GDScript and attach '
-      + 'the .gd scripts in their place, then remove "C#" from application/config/features, the [dotnet] section, and the .csproj and .sln files.',
-    GODOT_ERROR.project)
+    super(`This is a C# project: ${usedBy} uses the C# script ${script}. WASD Engine's Godot has no .NET, so it loads GDScript but no C# `
+      + 'script, and it can neither run nor export this game. A game that stays in C# needs the Godot .NET editor. To run it here, if the user '
+      + 'agrees, rewrite the C# scripts in GDScript and attach the .gd scripts in their place, then remove "C#" from '
+      + 'application/config/features, the [dotnet] section, and the .csproj and .sln files.', GODOT_ERROR.project)
   }
 }
 
@@ -194,32 +194,63 @@ export async function readGodotProject(dir: string): Promise<GodotProject> {
 }
 
 /**
- * Whether `project.godot` text sets the project up for C#: it has a `[dotnet]` section, or `application/config/features`
- * lists `C#`. Godot's .NET editor lists `C#` in every project it saves, so a project without C# scripts may still have
- * it.
- * @param text - complete file content.
- * @returns whether either is present.
+ * Whether a project is set up for C#: its folder holds a `.csproj` file, or its `project.godot` has a `[dotnet]` section
+ * or lists `C#` in `application/config/features`. Godot's .NET editor lists `C#` in every project it saves, so a project
+ * without C# scripts may still have it.
+ * @param projectDir - absolute project folder.
+ * @returns whether any of them is there.
  */
-function setUpForCSharp(text: string): boolean {
+async function setUpForCSharp(projectDir: string): Promise<boolean> {
+  const text = await readFile(join(projectDir, PROJECT_FILE), 'utf8')
   if (text.split(/\r?\n/u).some(line => line.trim() === '[dotnet]')) return true
   for (const [key, value] of applicationSettings(text)) {
     if (key === 'config/features' && value.includes('"C#"')) return true
   }
-  return false
+  return (await readDirectory(projectDir)).some(entry => entry.isFile() && entry.name.toLowerCase().endsWith('.csproj'))
 }
 
 /**
- * Refuse a project written in C#: one that `project.godot` sets up for C# and that uses a C# script, as
- * {@link findCSharpUse} finds it. A C# file that nothing of the project uses, such as one that an add-on ships, does not
- * count.
- * @param project - the project to run.
+ * Refuse a project written in C#: one that is set up for C# and whose settings, scenes, or resources use a C# script, as
+ * {@link findCSharpUse} finds it. One that only has a C# script of its own, which its GDScript code may use, starts, and
+ * gets a note instead. An add-on's C# scripts do not count: many add-ons ship some beside their GDScript.
+ * @param project - the project to run or export.
  * @param signal - cancellation.
+ * @returns the note about the first C# script that the editor's file scan reaches outside `res://addons/`, for the
+ *   results that list the project's errors, or undefined without one. It leaves room for a path of 100 characters in the
+ *   500 that results show of a log entry.
  * @throws {GodotCSharpError} naming a C# script that the project uses and the file that uses it.
  */
-export async function refuseCSharp(project: GodotProject, signal: AbortSignal): Promise<void> {
-  if (!setUpForCSharp(await readFile(join(project.dir, PROJECT_FILE), 'utf8'))) return
+export async function refuseCSharp(project: GodotProject, signal: AbortSignal): Promise<string | undefined> {
+  if (!await setUpForCSharp(project.dir)) return undefined
   const use = await findCSharpUse(project.dir, signal)
   if (use !== undefined) throw new GodotCSharpError(use.script, use.usedBy)
+  for await (const file of scannedFiles(project.dir, ['.cs'], signal, addonsFolder(project.dir))) {
+    return `This project has C# code, such as ${toResPath(project.dir, file)}. WASD Engine's Godot has no .NET, so that code runs neither here `
+      + 'nor in exported builds. What needs it fails, often with errors that name GDScript code: a missing loader, an undeclared identifier, or '
+      + 'a null instance. Scenes that do not need it run as usual. C# needs the Godot .NET editor; to run that code here, rewrite it in GDScript, '
+      + 'if the user agrees.'
+  }
+  return undefined
+}
+
+/**
+ * Describe the C# of a project for a tool that starts no game, and so refuses none.
+ * @param project - the project.
+ * @param signal - cancellation.
+ * @returns what {@link refuseCSharp} says of the project: its note, the message of its refusal, or undefined.
+ */
+export async function csharpNote(project: GodotProject, signal: AbortSignal): Promise<string | undefined> {
+  try {
+    return await refuseCSharp(project, signal)
+  } catch (error) {
+    if (error instanceof GodotCSharpError) return error.message
+    throw error
+  }
+}
+
+/** The folder of a project's add-ons, for a scan of the project's own files to skip. */
+function addonsFolder(projectDir: string): ReadonlySet<string> {
+  return new Set([join(projectDir, 'addons')])
 }
 
 /** Suffixes of the text scenes and resources whose `res://` paths {@link findCSharpUse} reads. */
@@ -243,7 +274,7 @@ async function findCSharpUse(
   signal: AbortSignal,
 ): Promise<{ readonly script: string; readonly usedBy: string } | undefined> {
   const queue = [join(projectDir, PROJECT_FILE)]
-  for await (const file of scannedFiles(projectDir, TEXT_RESOURCES, signal, new Set([join(projectDir, 'addons')]))) queue.push(file)
+  for await (const file of scannedFiles(projectDir, TEXT_RESOURCES, signal, addonsFolder(projectDir))) queue.push(file)
   const seen = new Set(queue)
   for (const file of queue) {
     signal.throwIfAborted()

@@ -93,6 +93,8 @@ export interface GodotRunSpec {
   readonly project: GodotProject
   /** Whether the project's music record credits a piece to ACE Music (`creditsAceMusic`). */
   readonly aceMusic?: boolean
+  /** What this Godot cannot run of the project (`refuseCSharp`): the first entry of the run's log, as a warning. */
+  readonly note?: string
   /** `res://` or `uid://` scene to run instead of the main scene. */
   readonly scene?: string
   /** Window size in pixels. */
@@ -1155,6 +1157,7 @@ export class GodotRun {
   }
 
   private async start(): Promise<void> {
+    if (this.spec.note !== undefined) this.logHost('warning', this.spec.note)
     try {
       if (this.spec.importBeforeRun) {
         this.setPhase('importing')

@@ -36,14 +36,14 @@
   en: 2ca6f8f27d195ebc
   zh: 6ce07ac92b33d704
 /deepseek-ai-dsh-godot/use-this-package/game-runs:
-  en: daed8c89e2b90d17
-  zh: 5312016513007a51
+  en: 8afdc66fbe52856e
+  zh: 01191bb453e8e346
 /deepseek-ai-dsh-godot/use-this-package/the-harness:
   en: 929a79187d65ac62
   zh: 02be1477078e22ba
 /deepseek-ai-dsh-godot/use-this-package/tools:
-  en: 7a259e72e76405c3
-  zh: 831250398def5372
+  en: 94ee6e261dc61c39
+  zh: 889f179ea4338d45
 /deepseek-ai-dsh-godot/use-this-package/play-tests:
   en: 7b3d251ff94325b0
   zh: 97fbed7ebf74f28e
@@ -51,8 +51,8 @@
   en: 43ccd485e4418819
   zh: 623cb91d61995c4f
 /deepseek-ai-dsh-godot/use-this-package/tools-for-connected-agents:
-  en: 3e2617d8745e7265
-  zh: fc28ac42a36bd0d3
+  en: 2727fd8633223887
+  zh: f765595244d5dff6
 /deepseek-ai-dsh-godot/use-this-package/game-tab:
   en: b9840b1519f2b1c9
   zh: 0c366bdfbbb5f8a1
@@ -60,8 +60,8 @@
   en: 19ac80aa40aa8beb
   zh: 2bfa2fc5a67031ea
 /deepseek-ai-dsh-godot/use-this-package/web-export:
-  en: b3c44690d1f0a91a
-  zh: 245a9971ddc1d8e6
+  en: 5789cff9d245599b
+  zh: 72bd06a6d5a3c790
 /deepseek-ai-dsh-godot/use-this-package/web-check:
   en: 5f31e9291addd3a6
   zh: 9d25f1a5aeca7aea
@@ -87,8 +87,11 @@
   en: d7addc3691dd8d49
   zh: c7460d4078e6b450
 /deepseek-ai-dsh-godot/use-this-package/blender-files-in-a-project:
-  en: f911ab6c26b9eb2c
-  zh: bebd823198dfbd45
+  en: 573cd4c62dda2da7
+  zh: 049ce419cbbc880b
+/deepseek-ai-dsh-godot/use-this-package/c-in-a-project:
+  en: e31faf3ef0392447
+  zh: d23321ad38230328
 /deepseek-ai-dsh-godot/use-this-package/files-under-the-data-directory:
   en: faee004add30bc2c
   zh: 4f8d141e5d1fc982
@@ -156,8 +159,8 @@
   en: 00af0e13a5a63f94
   zh: d47c97c3223c19f5
 /deepseek-ai-dsh-godot/known-limitations-and-deferred-work:
-  en: 8d8199c4550bd96e
-  zh: 5a3cb43f2cf8a969
+  en: ff65f079420058a8
+  zh: 1c1e323e3bec59fd
 /deepseek-ai-dsh-godot/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: 8ec3e73528ddb1a6

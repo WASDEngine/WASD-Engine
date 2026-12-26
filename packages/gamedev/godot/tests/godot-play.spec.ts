@@ -558,6 +558,20 @@ posix('godot_play', () => {
     expect(existsSync(older)).toBe(false)
   })
 
+  it('lists first, at each start, that the C# scripts of the project do not run here', async () => {
+    const c = await setup({ config: { importBeforeRun: true }, game: { import: { stderr: 'WARNING: slow\n' }, game: {} } })
+    await writeFile(join(c.project, 'Fake.csproj'), '<Project Sdk="Godot.NET.Sdk/4.8.0" />\n')
+    await writeFile(join(c.project, 'PhysicsCore.cs'), 'public partial class PhysicsCore : Node {}\n')
+    for (const args of [{}, { restart: true }]) {
+      const result = await callTool(c, 'godot_play', { steps: [{ code: 'return 1' }], ...args })
+      expect(text(result).split('\n').slice(1, 4)).toEqual([
+        'Errors and warnings logged while importing and starting:',
+        expect.stringMatching(/^\[warning, process\] This project has C# code, such as res:\/\/PhysicsCore\.cs\. .* agrees\.$/u),
+        '[warning, import] slow',
+      ])
+    }
+  })
+
   it('lists an error that the import step and the game both logged once, as the game logged it', async () => {
     const c = await started({ config: { importBeforeRun: true } })
     await configureFake(c.project, {

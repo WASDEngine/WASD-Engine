@@ -160,6 +160,16 @@ posix('starting', () => {
     expect((await fakeLog(project))[0]).toEqual({ argv: expected })
   })
 
+  it('opens the log with the note about what this Godot cannot run of the project, before the import step\'s lines', async () => {
+    const { run } = await start({ import: { stderr: 'ERROR: bad import\n' }, game: {} }, { importBeforeRun: true, note: 'This project has C# code.' })
+    await run.started()
+    expect(run.logs.last(10)).toMatchObject([
+      { source: 'process', level: 'warning', message: 'This project has C# code.' },
+      { source: 'import', level: 'error', message: 'bad import' },
+    ])
+    expect(run.view()).toMatchObject({ phase: 'running', errorCount: 1, warningCount: 1 })
+  })
+
   it('turns off the Blender importer before the import step of a project that holds a .blend file, and logs why', async () => {
     const { run, project } = await start({ import: {}, game: {} }, (dir) => {
       writeFileSync(join(dir, 'ship.blend'), 'blend')

@@ -88,7 +88,7 @@ Desktop 应用不附带任何大型工具。`game-tool-setup` 行，即 [`@deeps
 
 ## Godot 运行
 
-`ctx.godot` 是 `@deepseek-ai/dsh-godot` 默认导出的 `GodotController` 服务，拥有 Host 的所有游戏运行。它为每个存活的 Agent 保留一个当前运行，因此每个 Session 都有自己的游戏；已有运行上限个运行尚未结束时（已关闭 Session 的运行在其游戏进程结束前一直计入），除非它可以先停止由 agent 启动、且已闲置 `idleRunStopMs`（没有 Game 标签页显示、也没有请求在用）的游戏，或电脑的可用内存少于 `minAvailableMemoryBytes` 时，它会拒绝启动新的运行（[进程上限](#process-limits)）。agent 的启动会先等待某个运行结束或变得可停止，最多 `runSlotWaitMs`，并等待内存，最多 `memoryWaitMs`；从 Game 标签页发起的启动立即失败。设置为 C# 且含有 C# 脚本的项目，其运行在启动之前就会失败，因为运行时不运行 C#。同一 Session 的启动与停止逐个执行，启动会先停止该 Session 的当前运行，再启动下一个。dispose 某个 Agent 会停止其运行，此后该 Session 没有运行，直到之后的 Agent 启动一个；dispose 插件会停止所有运行，结束所有 follow 流，并取消正在进行的运行时安装。`godot_*` 工具与 Game 标签页的 `godot` Remote 作用于同一组运行。
+`ctx.godot` 是 `@deepseek-ai/dsh-godot` 默认导出的 `GodotController` 服务，拥有 Host 的所有游戏运行。它为每个存活的 Agent 保留一个当前运行，因此每个 Session 都有自己的游戏；已有运行上限个运行尚未结束时（已关闭 Session 的运行在其游戏进程结束前一直计入），除非它可以先停止由 agent 启动、且已闲置 `idleRunStopMs`（没有 Game 标签页显示、也没有请求在用）的游戏，或电脑的可用内存少于 `minAvailableMemoryBytes` 时，它会拒绝启动新的运行（[进程上限](#process-limits)）。agent 的启动会先等待某个运行结束或变得可停止，最多 `runSlotWaitMs`，并等待内存，最多 `memoryWaitMs`；从 Game 标签页发起的启动立即失败。场景、资源或设置使用了 C# 脚本的项目，其运行在启动之前就会失败，因为运行时不运行 C#；含有其他 C# 脚本的项目会启动，其日志以一条说明这一点的警告开头（见[项目中的 C#](../../packages/gamedev/godot/README.zh.md#csharp)）。同一 Session 的启动与停止逐个执行，启动会先停止该 Session 的当前运行，再启动下一个。dispose 某个 Agent 会停止其运行，此后该 Session 没有运行，直到之后的 Agent 启动一个；dispose 插件会停止所有运行，结束所有 follow 流，并取消正在进行的运行时安装。`godot_*` 工具与 Game 标签页的 `godot` Remote 作用于同一组运行。
 
 ### 运行时解析
 
@@ -582,7 +582,7 @@ fork 的 [`telemetry.cordis.patch.yml`](../../packages/bundle/web-app/wasdengine
 | `godot/stale-run` | `runId` | `input` 指向的运行不是该 Session 的当前运行 |
 | `godot/too-many-runs` | `limit` | 其他 Session 的游戏（包括仍在停止的已关闭 Session 的游戏）已占满运行上限，且其中没有由 agent 启动并已闲置 `idleRunStopMs` 的游戏；agent 的启动要等 `runSlotWaitMs` 之后才这样失败 |
 | `godot/low-memory` | `availableBytes`、`requiredBytes` | 运行启动时电脑的可用内存少于 `minAvailableMemoryBytes`；agent 的启动要等 `memoryWaitMs` 之后才这样失败 |
-| `godot/request-failed` | `message` | 游戏拒绝了请求，或没有及时回答，或项目设置为 C# 且含有 C# 脚本，或其他引擎的插件无法完成请求 |
+| `godot/request-failed` | `message` | 游戏拒绝了请求，或没有及时回答，或项目的场景、资源或设置使用了 C# 脚本，或其他引擎的插件无法完成请求 |
 
 无效的输入事件、窗口尺寸与单步帧数会以 `gateway/bad-request` 失败。
 
@@ -1005,6 +1005,7 @@ async writeZip(request: GameZipRequest, signal: AbortSignal): Promise<number>
  * @param signal - cancellation; it stops the export process.
  * @returns the exported files.
  * @throws {GodotProjectError} without a game project in the project folder.
+ * @throws {GodotCSharpError} for a project written in C#, which the runtime cannot export, before anything is downloaded.
  * @throws {HarnessError} with the code {@link EXPORT_UNAVAILABLE} when this computer cannot export the project of another
  *   engine for browsers.
  * @throws {GodotTemplateError} when the Web template cannot be downloaded.
@@ -1045,6 +1046,7 @@ async checkWeb(request: GodotWebCheckRequest, signal: AbortSignal): Promise<Godo
  * @param signal - cancellation; it stops the export process.
  * @returns the exported ZIP file.
  * @throws {GodotProjectError} without a game project in the project folder.
+ * @throws {GodotCSharpError} for a project written in C#, which the runtime cannot export, before anything is downloaded.
  * @throws {HarnessError} with the code {@link EXPORT_UNAVAILABLE} when this computer cannot export the project of another
  *   engine for the platform.
  * @throws {GodotTemplateError} when the platform's template cannot be downloaded.
@@ -1069,6 +1071,7 @@ async exportDesktop(request: GodotDesktopExportRequest, signal: AbortSignal): Pr
  * @throws {Error} when the request's Team ID is not 10 capital letters and digits, before the export starts.
  * @throws {GodotError} with the code {@link EXPORT_UNAVAILABLE} for a project of another engine.
  * @throws {GodotProjectError} without `project.godot` in the project folder.
+ * @throws {GodotCSharpError} for a project written in C#, which the runtime cannot export, before anything is downloaded.
  * @throws {GodotAndroidToolchainError} when an Android export finds no JDK or Android SDK, or cannot make or read its key.
  * @throws {GodotTemplateError} when the platform's template cannot be downloaded.
  * @throws {GodotExportError} when the export writes no build or does not finish within `exportTimeoutMs`.
@@ -1086,6 +1089,7 @@ async exportMobile(request: GodotMobileExportRequest, signal: AbortSignal): Prom
  * @param signal - cancellation; it stops the export process.
  * @returns the executable.
  * @throws {GodotProjectError} without `project.godot` in the project folder.
+ * @throws {GodotCSharpError} for a project written in C#, which the runtime cannot export, before anything is downloaded.
  * @throws {GodotTemplateError} when the Linux template cannot be downloaded.
  * @throws {GodotExportError} when the export writes no executable or does not finish within `exportTimeoutMs`.
  * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available for `memoryWaitMs` as the export starts.
@@ -1101,6 +1105,7 @@ async exportServer(request: GodotServerExportRequest, signal: AbortSignal): Prom
  * @param signal - cancellation; it stops every instance.
  * @returns how each instance ended, with the end of its output.
  * @throws {GodotProjectError} without `project.godot` in the project folder.
+ * @throws {GodotCSharpError} for a project written in C#, which the runtime cannot run, before anything is downloaded.
  * @throws {GodotInstancesError} when the group asks for no instance or more than this computer runs at once.
  * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available for `memoryWaitMs` as the group starts.
  */

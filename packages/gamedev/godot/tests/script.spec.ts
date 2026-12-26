@@ -5,6 +5,7 @@
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { csharpNote } from '../src/project.ts'
 import { callTool, compose, text, type Composition } from './composition.ts'
 import { configureFake, fakeLog, until } from './helpers.ts'
 
@@ -69,6 +70,21 @@ describe('godot_script', () => {
     const result = await callTool(c, 'godot_script', { script: 'res://tests/run.gd' })
     expect(result.value).toMatchObject({ issues: [{ level: 'error', message: 'Failed loading resource: res://a.png' }], totalIssues: 1, output: 'done' })
     expect((await fakeLog(c.project)).filter(line => line.argv !== undefined).map(line => (line.argv as string[]).includes('--import') ? 'import' : 'script')).toEqual(['import', 'script'])
+  })
+
+  it('says first that C# does not run here, for a project with C# scripts, for one run and for several', async () => {
+    const c = await composed()
+    await writeFile(join(c.project, 'Fake.csproj'), '<Project Sdk="Godot.NET.Sdk/4.8.0" />\n')
+    await writeFile(join(c.project, 'PhysicsCore.cs'), 'public partial class PhysicsCore : Node {}\n')
+    await configureFake(c.project, { script: { stderr: 'ERROR: No loader found for resource: res://PhysicsCore.cs (expected type: unknown)\n' } })
+    const note = await csharpNote({ dir: c.project }, new AbortController().signal) ?? ''
+    expect(note).toContain('such as res://PhysicsCore.cs')
+    const once = await callTool(c, 'godot_script', { script: 'res://tests/run.gd' })
+    expect(once.value).toMatchObject({ note, totalIssues: 1 })
+    expect(text(once).startsWith(`${note}\n\nres://tests/run.gd finished after `)).toBe(true)
+    const several = await callTool(c, 'godot_script', { script: 'res://tests/run.gd', runs: [{}, {}] })
+    expect(several.value).toMatchObject({ note, runs: [{ totalIssues: 1 }, { totalIssues: 1 }] })
+    expect(text(several).startsWith(`${note}\n\n`)).toBe(true)
   })
 
   it('stops a script at its time limit', async () => {

@@ -240,6 +240,8 @@ export interface ExportOptions {
   readonly projectDir: string
   /** Absolute folder the export empties and fills. */
   readonly outputDir: string
+  /** What the build lacks of the project (`refuseCSharp`): the first warning of the export's result. */
+  readonly note?: string | undefined
   /**
    * Absolute path of the export template: the single-threaded Web release template ZIP, the desktop one, or the Linux
    * x86_64 release executable of a dedicated server export.
@@ -1240,6 +1242,14 @@ async function emptyFolder(folder: string): Promise<void> {
   await mkdir(folder, { recursive: true })
 }
 
+/**
+ * WASD Engine's notes that lead the warnings of every export: what the build lacks of the project, then the note about
+ * the Blender importer.
+ */
+function leadingNotes(options: ExportOptions, blenderNote: string | undefined): string[] {
+  return [options.note, blenderNote].filter(note => note !== undefined)
+}
+
 /** The files an export wrote, the note about the Blender importer, and Godot's export warnings. */
 interface ExportOutcome {
   readonly files: { path: string; bytes: number }[]
@@ -1342,7 +1352,7 @@ export async function exportWeb(options: WebExportOptions): Promise<GodotWebExpo
     totalBytes: outcome.files.reduce((sum, file) => sum + file.bytes, 0),
     fileName: desktopFileName(parseProjectSettings(project).name),
     warnings: exportWarnings([
-      ...blenderNote === undefined ? [] : [blenderNote], ...webNotes(project), ...features, ...packNotes(outcome.files),
+      ...leadingNotes(options, blenderNote), ...webNotes(project), ...features, ...packNotes(outcome.files),
     ], warnings),
   }
 }
@@ -1374,7 +1384,7 @@ export async function exportServer(options: ExportOptions): Promise<GodotServerE
     binary: SERVER_EXPORT_BINARY,
     bytes: (outcome.files.find(file => file.path === SERVER_EXPORT_BINARY) as { bytes: number }).bytes,
     files: outcome.files,
-    warnings: exportWarnings(outcome.blenderNote === undefined ? [] : [outcome.blenderNote], outcome.warnings),
+    warnings: exportWarnings(leadingNotes(options, outcome.blenderNote), outcome.warnings),
   }
 }
 
@@ -1596,7 +1606,7 @@ async function runPackagedExport(options: ExportOptions, plan: PackagedExportPla
       identifier,
       entry: target.entry,
       bytes: entry.isFile() ? entry.size : await folderBytes(options.outputDir),
-      warnings: exportWarnings(blenderNote === undefined ? [] : [blenderNote], warnings),
+      warnings: exportWarnings(leadingNotes(options, blenderNote), warnings),
     }
   }, { signal: options.signal, waitMs: options.timeoutMs })
 }

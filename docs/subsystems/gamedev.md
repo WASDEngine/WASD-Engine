@@ -88,7 +88,7 @@ The downloads start once a window follows `toolSetup/follow`, the Remote stream 
 
 ## Godot runs
 
-`ctx.godot`, the `GodotController` service that `@deepseek-ai/dsh-godot` exports by default, owns every game run of the Host. It keeps one current run per live Agent, so each Session has its own game, and refuses to start a run while the run limit of runs have not ended, counting a closed Session's run until its game process ended, unless it may first stop the game that an agent started and that has gone unused, shown in no Game tab and serving no request, for `idleRunStopMs`, or while the computer has less than `minAvailableMemoryBytes` of memory available ([process limits](#process-limits)). An agent's start first waits for a run to end or become stoppable, up to `runSlotWaitMs`, and for memory, up to `memoryWaitMs`; a start from the Game tab fails at once. A run of a project that is set up for C# and has a C# script fails before it starts, since the runtime runs no C#. Starts and stops of one Session run one at a time, and a start stops the Session's current run before it launches the next. Disposing an Agent stops its run, after which the Session has no run until a later Agent starts one; disposing the plugin stops every run, ends every follow stream, and cancels a running runtime install. The `godot_*` tools and the Game tab's `godot` Remote act on the same runs.
+`ctx.godot`, the `GodotController` service that `@deepseek-ai/dsh-godot` exports by default, owns every game run of the Host. It keeps one current run per live Agent, so each Session has its own game, and refuses to start a run while the run limit of runs have not ended, counting a closed Session's run until its game process ended, unless it may first stop the game that an agent started and that has gone unused, shown in no Game tab and serving no request, for `idleRunStopMs`, or while the computer has less than `minAvailableMemoryBytes` of memory available ([process limits](#process-limits)). An agent's start first waits for a run to end or become stoppable, up to `runSlotWaitMs`, and for memory, up to `memoryWaitMs`; a start from the Game tab fails at once. A run of a project whose scenes, resources, or settings use a C# script fails before it starts, since the runtime runs no C#; a project with other C# scripts starts, and its log opens with a warning that says so ([C# in a project](../../packages/gamedev/godot/README.md#csharp)). Starts and stops of one Session run one at a time, and a start stops the Session's current run before it launches the next. Disposing an Agent stops its run, after which the Session has no run until a later Agent starts one; disposing the plugin stops every run, ends every follow stream, and cancels a running runtime install. The `godot_*` tools and the Game tab's `godot` Remote act on the same runs.
 
 ### Runtime resolution
 
@@ -582,7 +582,7 @@ The package adds these Remote error codes:
 | `godot/stale-run` | `runId` | `input` names a run that is not the Session's current run |
 | `godot/too-many-runs` | `limit` | Other Sessions' games, including those of closed Sessions that are still stopping, already fill the run limit, and none of them is a game that an agent started and left unused for `idleRunStopMs`; an agent's start fails so only after `runSlotWaitMs` |
 | `godot/low-memory` | `availableBytes`, `requiredBytes` | The computer has less than `minAvailableMemoryBytes` of memory available as the run starts; an agent's start fails so only after `memoryWaitMs` |
-| `godot/request-failed` | `message` | The game refused a request or did not answer in time, the project is set up for C# and has a C# script, or the plugin of another engine could not do what was asked |
+| `godot/request-failed` | `message` | The game refused a request or did not answer in time, the project's scenes, resources, or settings use a C# script, or the plugin of another engine could not do what was asked |
 
 Invalid input events, window sizes, and step frame counts fail with `gateway/bad-request`.
 
@@ -1005,6 +1005,7 @@ async writeZip(request: GameZipRequest, signal: AbortSignal): Promise<number>
  * @param signal - cancellation; it stops the export process.
  * @returns the exported files.
  * @throws {GodotProjectError} without a game project in the project folder.
+ * @throws {GodotCSharpError} for a project written in C#, which the runtime cannot export, before anything is downloaded.
  * @throws {HarnessError} with the code {@link EXPORT_UNAVAILABLE} when this computer cannot export the project of another
  *   engine for browsers.
  * @throws {GodotTemplateError} when the Web template cannot be downloaded.
@@ -1045,6 +1046,7 @@ async checkWeb(request: GodotWebCheckRequest, signal: AbortSignal): Promise<Godo
  * @param signal - cancellation; it stops the export process.
  * @returns the exported ZIP file.
  * @throws {GodotProjectError} without a game project in the project folder.
+ * @throws {GodotCSharpError} for a project written in C#, which the runtime cannot export, before anything is downloaded.
  * @throws {HarnessError} with the code {@link EXPORT_UNAVAILABLE} when this computer cannot export the project of another
  *   engine for the platform.
  * @throws {GodotTemplateError} when the platform's template cannot be downloaded.
@@ -1069,6 +1071,7 @@ async exportDesktop(request: GodotDesktopExportRequest, signal: AbortSignal): Pr
  * @throws {Error} when the request's Team ID is not 10 capital letters and digits, before the export starts.
  * @throws {GodotError} with the code {@link EXPORT_UNAVAILABLE} for a project of another engine.
  * @throws {GodotProjectError} without `project.godot` in the project folder.
+ * @throws {GodotCSharpError} for a project written in C#, which the runtime cannot export, before anything is downloaded.
  * @throws {GodotAndroidToolchainError} when an Android export finds no JDK or Android SDK, or cannot make or read its key.
  * @throws {GodotTemplateError} when the platform's template cannot be downloaded.
  * @throws {GodotExportError} when the export writes no build or does not finish within `exportTimeoutMs`.
@@ -1086,6 +1089,7 @@ async exportMobile(request: GodotMobileExportRequest, signal: AbortSignal): Prom
  * @param signal - cancellation; it stops the export process.
  * @returns the executable.
  * @throws {GodotProjectError} without `project.godot` in the project folder.
+ * @throws {GodotCSharpError} for a project written in C#, which the runtime cannot export, before anything is downloaded.
  * @throws {GodotTemplateError} when the Linux template cannot be downloaded.
  * @throws {GodotExportError} when the export writes no executable or does not finish within `exportTimeoutMs`.
  * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available for `memoryWaitMs` as the export starts.
@@ -1101,6 +1105,7 @@ async exportServer(request: GodotServerExportRequest, signal: AbortSignal): Prom
  * @param signal - cancellation; it stops every instance.
  * @returns how each instance ended, with the end of its output.
  * @throws {GodotProjectError} without `project.godot` in the project folder.
+ * @throws {GodotCSharpError} for a project written in C#, which the runtime cannot run, before anything is downloaded.
  * @throws {GodotInstancesError} when the group asks for no instance or more than this computer runs at once.
  * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available for `memoryWaitMs` as the group starts.
  */

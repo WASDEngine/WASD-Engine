@@ -668,7 +668,10 @@ export interface GodotInstancesReport {
   readonly projectDir: string
   /** One report per instance, in request order. */
   readonly instances: readonly GodotInstanceReport[]
-  /** Errors the import before the group logged, when it ran; at most 20. */
+  /**
+   * The note that the project's C# code does not run here, if it has any, then the errors that the import before the group
+   * logged, when it ran; at most 20.
+   */
   readonly importIssues: readonly string[]
 }
 
