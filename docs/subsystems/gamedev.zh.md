@@ -34,7 +34,7 @@ Blender 以及今后的包在 MCP 工具之后运行的任何应用，都采用�
 
 1. Host 插件调用 `registerAppMcpPlugin`，它检查插件的路径设置，并在插件生命周期内向 `ctx.mcpManager`（[MCP](mcp.zh.md)）注册一个 stdio 服务器条目。该条目用 Host 自身的可执行文件运行包的服务器入口（在 Desktop 应用中，`ELECTRON_RUN_AS_NODE=1` 使该可执行文件以 Node 运行；源码启动注册 TypeScript 入口时则通过 tsx 运行），并把插件配置作为一个 base64url JSON 参数传入。
 2. 服务器入口调用 `runAppMcpServer`。服务器进程响应 MCP 工具发现时不会启动应用，因此无论应用是否已安装，工具都会列出。MCP 客户端以 `mcp__<server>__<tool>` 公开这些工具，并把服务器的说明加入系统提示词。
-3. 服务器列出一项实验性能力，使 Host 的 MCP 客户端在每次工具调用中注明发起调用的 Session；子 agent 以自己的 Session 发起调用，未注明 Session 的调用（例如通过[供其他 agent 使用的 MCP 服务器](#mcp-server-for-other-agents)连接的 agent 的调用）共用一个工作进程，已连接 agent 给出 `session` 名称的调用则以该 agent 同名的 Session 发起。Session 的第一次工具调用会准备应用、把工作进程脚本复制出包，并在 `<dataRoot>/workers/` 下该工作进程自己的文件夹中为该 Session 启动一个工作进程；Blender 可能先用 uv 安装 `bpy` 模块，并把用户资源放在工作进程的文件夹中。`WorkerPool` 为每个 Session 提供一个 `WorkerSupervisor`，它针对该 Session 的工作进程及其应用状态逐个执行该 Session 的调用，不同 Session 的工作进程同时运行。工作进程逐个启动。`workerIdleTimeoutMs` 内没有调用的工作进程会停止。服务器最多运行[进程上限](#process-limits)对本机允许的工作进程数：拥有工作进程的 Session 达到该数时，其他 Session 的调用按到达顺序等待某个工作进程停止或退出，或等到某个工作进程已有 `workerReclaimIdleMs` 没有调用，此时这类工作进程中最久未用的那个停止，由等待的调用占用其位置；正在运行调用、或在这段时间内运行过调用的工作进程不会为此停止；调用的等待至多持续 `toolCallTimeoutMs` 减去 30 s 后其预算剩下的时间，之后以 `WORKER_TIMEOUT` 失败，不会执行；等待过的调用以完整的预算执行。每次启动都先要求电脑有 `minAvailableMemoryBytes` 的可用内存；不足时，它按最久未使用优先停止其他 Session 的空闲工作进程，没有可停止的工作进程时以 `LOW_MEMORY` 失败。被停止工作进程的 Session 会在下一次调用时得知状态已丢失：每个工具都声明其调用是否需要先前调用留下的状态，需要该状态的工具调用不执行而失败，不需要的工具调用（例如 Blender 的 `new_scene`）在新的工作进程中执行，其结果以该通知开头。关于启动的信息（例如应用版本或首次使用时的安装）会出现在该 Session 下一个工具结果的文本之前。
+3. 服务器列出一项实验性能力，使 Host 的 MCP 客户端在每次工具调用中注明发起调用的 Session 及其工作目录，相对路径从该目录开始；子 agent 以自己的 Session 发起调用，未注明 Session 的调用（例如通过[供其他 agent 使用的 MCP 服务器](#mcp-server-for-other-agents)连接的 agent 的调用）共用一个工作进程，已连接 agent 给出 `project` 的调用则以该 agent 在该游戏项目中的 Session 发起，同时给出 `session` 名称时以其中同名的 Session 发起。Session 的第一次工具调用会准备应用、把工作进程脚本复制出包，并在 `<dataRoot>/workers/` 下该工作进程自己的文件夹中为该 Session 启动一个工作进程；Blender 可能先用 uv 安装 `bpy` 模块，并把用户资源放在工作进程的文件夹中。`WorkerPool` 为每个 Session 提供一个 `WorkerSupervisor`，它针对该 Session 的工作进程及其应用状态逐个执行该 Session 的调用，不同 Session 的工作进程同时运行。工作进程逐个启动。`workerIdleTimeoutMs` 内没有调用的工作进程会停止。服务器最多运行[进程上限](#process-limits)对本机允许的工作进程数：拥有工作进程的 Session 达到该数时，其他 Session 的调用按到达顺序等待某个工作进程停止或退出，或等到某个工作进程已有 `workerReclaimIdleMs` 没有调用，此时这类工作进程中最久未用的那个停止，由等待的调用占用其位置；正在运行调用、或在这段时间内运行过调用的工作进程不会为此停止；调用的等待至多持续 `toolCallTimeoutMs` 减去 30 s 后其预算剩下的时间，之后以 `WORKER_TIMEOUT` 失败，不会执行；等待过的调用以完整的预算执行。每次启动都先要求电脑有 `minAvailableMemoryBytes` 的可用内存；不足时，它按最久未使用优先停止其他 Session 的空闲工作进程，没有可停止的工作进程时以 `LOW_MEMORY` 失败。被停止工作进程的 Session 会在下一次调用时得知状态已丢失：每个工具都声明其调用是否需要先前调用留下的状态，需要该状态的工具调用不执行而失败，不需要的工具调用（例如 Blender 的 `new_scene`）在新的工作进程中执行，其结果以该通知开头。关于启动的信息（例如应用版本或首次使用时的安装）会出现在该 Session 下一个工具结果的文本之前。
 4. 每个工具向同名的工作进程方法发送一个请求，并把回复转换为文本和图像。Blender 的 `run_script` 则在独立的 Blender 进程中运行 Python 文件，可运行一次或在自己的上限内同时运行多次，并把每次调用的输出和文件保存在 `<dataRoot>/script-runs/` 下的一个文件夹中（[脚本运行](../../packages/gamedev/blender/README.zh.md#script-runs)）；`edit_video` 以同样的方式运行包内的视频渲染器，在 Blender 的视频序列编辑器中把片段、解说和音乐剪成 `.mp4` 文件（[视频剪辑](../../packages/gamedev/blender/README.zh.md#video-edits)）；`build_models` 也以同样的方式运行其驱动脚本，每个模型一次，整批的总览图再一次（[模型构建](../../packages/gamedev/blender/README.zh.md#model-builds)）。工作进程报告的异常不会影响工作进程及其状态。调用期间发生超时、协议违规或退出时，工作进程会被停止，该调用失败并说明工作进程的状态已丢失；工作进程在两次调用之间退出，或正在运行的调用被取消时，该 Session 的下一次调用会像第 3 步所述的停止之后一样得知此事。该 Session 之后第一次实际执行的调用会启动新的工作进程。
 5. stdin 关闭、MCP 传输因 stdout 写入失败或收到的消息超出读取缓冲区而自行关闭，或者收到 SIGTERM 或 SIGINT 时，服务器停止其所有工作进程并退出；重复的信号不会中断这一关闭过程。
 
@@ -210,16 +210,16 @@ harness 日志记录器至多保留 4,000 条未发送条目，超出时丢弃�
 | `mouse_button` | `button`（`left`、`right`、`middle`、`wheel_up`、`wheel_down`、`wheel_left` 或 `wheel_right`）、`pressed`、`x`、`y`；可选的 `double`、`factor` 与 `hold` | 该位置上的一个 `InputEventMouseButton`，带更新后的按键掩码 |
 | `mouse_motion` | `x`、`y`；可选的 `dx` 与 `dy` | 一个相对运动为 `dx` 与 `dy` 的 `InputEventMouseMotion` |
 | `action` | `action`（输入映射中的动作）、`pressed`；可选的 `strength`（0 到 1）与 `hold` | 一个 `InputEventAction` |
-| `joy_button` | `button`、`pressed`；可选的 `device` | 一个 `InputEventJoypadButton` |
+| `joy_button` | `button`、`pressed`；可选的 `device` 与 `hold` | 一个 `InputEventJoypadButton` |
 | `joy_axis` | `axis`、`value`（−1 到 1）；可选的 `device` | 一个 `InputEventJoypadMotion` |
 | `focus` | `focused` | 应用获得焦点或失去焦点的通知 |
 | `{"wait": <seconds>}` | 无 | 让序列的其余部分等待指定秒数的实际时间 |
 
-键盘与鼠标事件还接受 `shift`、`ctrl`、`alt` 与 `meta`。
+键盘与鼠标事件还接受 `shift`、`ctrl`、`alt` 与 `meta`。任何类型的事件还可以给出 `wait`，在该事件之后等待。
 
-- `ctx.godot` 在事件进入的位置校验事件，即 `godot_input`、`godot_play`、`godot_record`、`godot_audio` 与 `godot.input`：一次调用携带 1 到 256 个事件，未知字段会被拒绝，`key` 事件需要 `key` 或 `keycode`，数值必须有限。`godot_input` 的 schema 提供除 `focus` 以外的所有类型。工具的 `mouse_motion` 需要同时给出 `x` 与 `y`，或给出 `dx` 或 `dy`；只给出 `dx` 或 `dy` 的移动发生在窗口中心。
+- `ctx.godot` 在事件进入的位置校验事件，即 `godot_input`、`godot_play`、`godot_record`、`godot_audio` 与 `godot.input`：一次调用携带 1 到 256 个事件，未知字段会被拒绝，`key` 事件需要 `key` 或 `keycode`，数值必须有限。`godot_input` 的 schema 提供除 `focus` 以外的所有类型。`ctx.godot` 在校验之前补全工具的事件：不带 `pressed` 的按键、按钮或动作会被按下，并在 `hold`（默认 0.1 秒）之后释放；不带 `kind` 的事件，其类型由它的字段决定；不带 `x` 与 `y` 的鼠标事件发生在鼠标所在的位置，起初是窗口中心；`mouse_motion` 需要位置、`dx` 或 `dy`。`godot.input` 只接受完整的事件。
 - `godot_input`、`godot_record` 与 `godot_audio` 把指针坐标视为该 Session 最新截图中的像素（该截图可以来自当前运行，也可以来自窗口尺寸相同的较早运行，例如重启之前的运行），并按 `windowWidth / width` 与 `windowHeight / height` 缩放；Session 中没有任何截图时，以及指定 `coordinate_space: "window"` 时，原样传递；最新截图所属窗口的尺寸不同时，带位置的事件会被拒绝并给出两个尺寸，只有 `dx` 与 `dy` 的 `mouse_motion` 则按窗口像素处理。`godot_play` 使用窗口像素。
-- harness 按到达顺序一次运行一个序列。它按顺序应用事件，遇到每个 `wait` 时等待，并在最后一个事件应用后回答；无法应用的事件（例如未知的键名或输入动作）会使请求失败，此前的事件已经生效。`hold` 在按下后经过指定秒数的实际时间安排对应的释放，不会阻塞序列。提前结束或失败的序列会释放它按下且尚未释放的键、鼠标按钮、输入动作与手柄按钮，包括 `hold` 本应稍后释放的那些；提前结束时，`events` 回答已运行的事件数。
+- harness 按到达顺序一次运行一个序列。它按顺序应用事件，遇到每个 `wait` 时等待，并在最后一个事件应用后回答；无法应用的事件（例如未知的键名或输入动作）会使请求失败，此前的事件已经生效。`hold` 在按下后经过指定秒数的实际时间安排对应的释放，不会阻塞序列；在此之前再次按下会先释放前一次，因此算作第二次点按。提前结束或失败的序列会释放它按下且尚未释放的键、鼠标按钮、输入动作与手柄按钮，包括 `hold` 本应稍后释放的那些；提前结束时，`events` 回答已运行的事件数。
 - Game 标签页的输入通过 `godot.input` 到达运行，该方法不等待游戏即返回。`ctx.godot` 为每个运行同时只保留一个进行中的 `input` 请求，并把之后的事件排在其后：连续的 `mouse_motion` 事件合并为一个，取最新位置并累加位移；排队事件超过 256 个时丢弃最旧的事件。来自 agent 与来自 Game 标签页的序列共用 harness 的顺序。Game 标签页的请求不携带 `timeoutMs`，因此排在 agent 序列之后的一批输入（包括其中的释放）仍会在该序列结束后运行，该序列最迟在其时限到达时结束。
 
 ### 日志
@@ -333,7 +333,7 @@ record    u32 LE image length, u16 LE width, u16 LE height, u32 LE seq, PNG or J
 | 开关 | “扩展”对话框中每个扩展旁的开关会通过 Settings 服务写入该行的 volatile 字段 `allowed`，无需重启；所有扩展默认开启，直到用户将其关闭；关闭的扩展会离开该部分、搜索结果和指南，会话的 agent 和连接的 agent 都无法安装它、阅读其指南或在 Blender 中启用它。已有它的游戏会保留它 |
 | 发现 | `game-addons` 部分按类别列出目录中用户未关闭的每个扩展，各附几个词的提示语；不带查询词的 `game_addons` `search` 返回同一份索引，带 id、类别或查询词时则按游戏的需求对目录排序，并显示每个匹配项何时有帮助、何时不用、大小和冲突；`guide` 在安装前返回指南；`api` 列出扩展的 GDScript 所声明的内容（来自项目中的副本或目录自身的副本），`guide`、`api` 与 `install` 可用 `ids` 一次处理至多 12 个扩展，合并后的指南与列表不超过该行的 `batchChars`（40,000）。“扩展”对话框在搜索框下方向用户显示同样的类别 |
 | 判断 | 智能体可安装新扩展，替换或移除未经修改的版本。Godot 扩展文件夹有改动或缺少已验证的文件清单时，所有者需在扩展对话框中审查拟议的 `GameAddonAction`。`GameAddonReview` 显示文件差异。批准仅针对所示版本和内容。安装程序会备份替换的文件，并将暂存内容的哈希值保存在 `.wasdengine/addon-files.json` |
-| Godot 安装 | 压缩包只下载一次到 `<dataRoot>/archives/<sha256>.zip`（带有 `toolSetup` 的条目在[工具安装流程](#tool-set-up)中就已下载），并须与固定值一致；其中一个文件夹经 `.wasdengine/staging/` 解压到 `res://addons/<folder>/`，并一同加入条目在目录中的叠加文件夹里的文件，例如 Universal Animation Library 动画包的导入设置和 `retarget.gd`；`project.godot` 获得插件的 `_enable_plugin()` 本会添加的编辑器插件、自动加载与设置；`THIRD_PARTY_NOTICES.md` 获得许可证；`.wasdengine/addons.json` 记录该扩展；`ctx.godot.importProject` 导入项目；一次安装多个扩展的调用在最后一个之后只导入一次项目；导入失败或被停止时，扩展保持已安装，结果说明 `godot_run` 会导入项目；某个扩展的安装无法完全撤销时，调用就此结束，其后的扩展不再开始，项目也不导入 |
+| Godot 安装 | 压缩包只下载一次到 `<dataRoot>/archives/<sha256>.zip`（带有 `toolSetup` 的条目在[工具安装流程](#tool-set-up)中就已下载），并须与固定值一致；其中一个文件夹经 `.wasdengine/staging/` 解压到 `res://addons/<folder>/`，并一同加入条目在目录中的叠加文件夹里的文件，例如 Universal Animation Library 动画包的导入设置和 `retarget.gd`；`project.godot` 获得插件的 `_enable_plugin()` 本会添加的编辑器插件、自动加载与设置；`THIRD_PARTY_NOTICES.md` 获得许可证；`.wasdengine/addons.json` 记录该扩展；`ctx.godot.importProject` 导入项目；没有项目的文件夹会先获得 `ctx.godot.createProject` 写入的 `project.godot`，调用没有安装任何扩展时该文件会再被删除；一次安装多个扩展的调用在最后一个之后只导入一次项目；导入失败或被停止时，扩展保持已安装，结果说明 `godot_run` 会导入项目；某个扩展的安装无法完全撤销时，调用就此结束，其后的扩展不再开始，项目也不导入 |
 | Blender 安装 | 扩展（带有 `toolSetup` 的条目在[工具安装流程](#tool-set-up)中安装）只解压一次到 `<blenderStore>/<module>/`，其资源包（如有）解压到 `<dataRoot>/blender-assets/<id>/`，存储目录的 `catalog.json` 列出目录中的每个 Blender 扩展及其设置脚本在存储目录中的副本（`<blenderStore>/.wasd-setup/<id>/`，每次启动时写入）和资源文件夹，项目的记录列出该扩展；工作进程的 `wasd_addons.enable("<id>")` 启用它并运行其设置脚本，加载出厂设置之后会再做一遍 |
 | 指南 | 技能提供者 `game-addons` 为 Session 的工作目录列出其 Godot 项目已安装或在 `addons/` 中存在、且用户未关闭的每个目录扩展的指南，等级为 550；对 `addons/` 与 `.wasdengine/` 的监视以及 `allowed` 的每次变化都会刷新该列表 |
 | 移除 | 记录中的路径、该扩展的 `project.godot` 条目及其声明段落会被删除；另一个已安装扩展也设置的设置项会保留；结果会列出仍在使用该扩展的文件 |
@@ -468,11 +468,11 @@ record    u32 LE image length, u16 LE width, u16 LE height, u32 LE seq, PNG or J
 | `game_addons`, `game_create_human` | `game`，经由 [`src/mcp.ts`](../../packages/gamedev/game-addons/src/mcp.ts) 中的 `gameAddonMcpProvider` | Session 自身的工具定义，不需要 Session；项目以绝对路径的文件夹指定，智能体用 `guide` 动作阅读指南，用 `api` 动作阅读扩展的声明 |
 | `wasd_export_web`、`wasd_export_desktop`、`wasd_export_mobile`、`wasd_record_preview`、`wasd_release_game`、`wasd_multiplayer_*`、`wasd_lobby_stats`、`wasd_server_*` | `wasd`，经由 [`src/tools.ts`](../../packages/gamedev/wasd-plugins/src/tools.ts) 中的 `wasdMcpProvider` 与 [`src/multiplayer-tools.ts`](../../packages/gamedev/wasd-plugins/src/multiplayer-tools.ts) 中的 `multiplayerMcpTools` | Session 自身的工具定义；`project`、`preview_image` 与 `preview_gif` 是绝对路径。导出与多人联机工具不需要 Session；录制以及为缺少预览的游戏录制预览的发布，会在该连接智能体对应此项目的 Session 中运行游戏，录制把静态图作为图像字节返回，发布到 WASD Engine 已登录的网站。发布还接受 `model`，即该智能体自身 AI 模型的名称，`create_game_project` 与 `godot_run` 也接受它：游戏页面会把它与制作游戏的工具和插件一起列出，在智能体指明模型之前，由其所在应用的名称代替。连接的智能体用过的工具及其指明的模型，经由 `game-mcp/tool-result` 与 `game-mcp/project-created` 记入制作信息。服务器的购买或更改会返回网站的确认页面，支持 URL 征询的客户端会把它展示给用户 |
 | `feedback_send` | `feedback`，经由 [`src/mcp.ts`](../../packages/gamedev/agent-feedback/src/mcp.ts) 中的 `feedbackMcpProvider` | Session 自身带有 `model` 的工具定义，不需要 Session；提供方加入调用方 agent 的客户端，反馈发送到 WASD Engine 已登录的网站 |
-| `blender_*` | `blender`，经由 [`@deepseek-ai/dsh-app-mcp`](../../packages/gamedev/app-mcp/README.zh.md) 中的 `offerAppTools` | MCP 客户端注册的 `mcp__wasd_blender__*` 定义，其结果连同图像一起转交；调用以该 agent 与调用中 `session` 名称同名的 Session 运行，或不带 Session 运行 |
+| `blender_*` | `blender`，经由 [`@deepseek-ai/dsh-app-mcp`](../../packages/gamedev/app-mcp/README.zh.md) 中的 `offerAppTools` | MCP 客户端注册的 `mcp__wasd_blender__*` 定义，其结果连同图像一起转交；调用以调用中 `project` 与 `session` 指定的该 agent 的 Session 运行，两者都未给出时不带 Session 运行 |
 
 插件在自身生命周期内通过 `ctx.gameMcp.provide()` 贡献工具，服务器只在 provider 的前缀下列出工具。游戏引擎的 provider 在用户用该引擎制作游戏期间存在，它还提供 `engine`，即服务器的指令、`create_game_project` 的结果与设置提示词用来告诉 agent 如何用它开始游戏的文字。带有 `when` 的引擎（例如 Unreal Engine）用于其 `when` 写明的游戏，不带 `when` 的 Godot 用于其他所有游戏。工具定义以服务器自己的执行上下文运行，因此 harness 的工具策略（例如批准提示）不适用；由已连接 agent 的 harness 应用它自己的策略。
 
-**Session。** `create_game_project` 注册一个不含 Session 的新游戏项目，窗口把它列在「游戏项目」下。每次 Godot 或 Unreal 调用都以绝对路径指定项目，或沿用该 agent 上一次的项目。除非已有注册的游戏项目包含该文件夹，服务器会把该文件夹注册为游戏项目，并在该项目中解析该 agent 的 Session，首次使用时创建；位于服务器 `temporaryFolders` 中的文件夹（默认是系统的临时文件夹，其中存放 Claude Code 的 scratchpad 这类一次性工作）不会被注册，Session 在该文件夹中工作，不属于任何游戏项目，而 `create_game_project` 拒绝位于其中的位置（[临时文件夹](../../packages/gamedev/game-mcp/README.zh.md#temporary-folders)）。每个 agent 与游戏项目对应一个 Session，agent 的调用每给出一个 `session` 名称就再对应一个，因此共用同一连接的 agent（例如同一会话的多个子 agent）能运行各自的游戏；这些 Session 都记录在 `<dataRoot>/sessions.json` 中。游戏在这个 Session 中运行，因此它的运行、日志与 Game 标签页都与普通 Session 相同，用户可以在其中观看、暂停和游玩。Blender 工具也接受 `session` 与 `project`：给出名称的调用在同一个 Session 中运行，因而使用该 Session 自己的工作进程；未给出 `session` 的调用则共用一个工作进程（[连接的 agent 的 Session](../../packages/gamedev/app-mcp/README.zh.md#connected-agents-sessions)）。
+**Session。** `create_game_project` 注册一个不含 Session 的新游戏项目，窗口把它列在「游戏项目」下。每次 Godot 或 Unreal 调用都以绝对路径指定项目，或沿用该 agent 上一次的项目。除非已有注册的游戏项目包含该文件夹，服务器会把该文件夹注册为游戏项目，并在该项目中解析该 agent 的 Session，首次使用时创建；位于服务器 `temporaryFolders` 中的文件夹（默认是系统的临时文件夹，其中存放 Claude Code 的 scratchpad 这类一次性工作）不会被注册，Session 在该文件夹中工作，不属于任何游戏项目，而 `create_game_project` 拒绝位于其中的位置（[临时文件夹](../../packages/gamedev/game-mcp/README.zh.md#temporary-folders)）。每个 agent 与游戏项目对应一个 Session，agent 的调用每给出一个 `session` 名称就再对应一个，因此共用同一连接的 agent（例如同一会话的多个子 agent）能运行各自的游戏；这些 Session 都记录在 `<dataRoot>/sessions.json` 中。游戏在这个 Session 中运行，因此它的运行、日志与 Game 标签页都与普通 Session 相同，用户可以在其中观看、暂停和游玩。Blender 工具也接受 `project` 与 `session`：给出其中任何一个的调用在同一个 Session 中运行，因而使用该 Session 自己的工作进程，其相对路径从项目文件夹开始；两者都未给出的调用则共用一个工作进程（[连接的 agent 的 Session](../../packages/gamedev/app-mcp/README.zh.md#connected-agents-sessions)）。
 
 **窗口。** `godot_run`、`godot_play`、`unreal_run` 与 `unreal_play` 携带 Session id 发出 Host 事件 `game-mcp/reveal`。Remote 事件白名单把它转发给每个可以读取该 Session 的窗口，`ui-game-mcp` 行的浏览器插件 [`@deepseek-ai/dsh-client-ui-game-mcp`](../../packages/gamedev/ui-game-mcp/README.zh.md) 随即在其中打开该 Session；之后 Game 标签页会像对待任何由 agent 启动的运行一样为这次运行打开。
 
@@ -1031,6 +1031,15 @@ async stopAgentPlaytests(): Promise<void>
  * @throws {GodotProjectError} when there is none.
  */
 async gameProject(workingDirectory: string, requested: string | undefined, signal: AbortSignal): Promise<GameProject>
+
+/**
+ * Start a Godot project in a folder that has none, for other plugins on the Host, such as the installation of an
+ * add-on before the agent wrote the project: write a `project.godot` with the settings of a new game and no main scene.
+ * @param dir - absolute existing folder, whose name names the game.
+ * @returns the new project; undefined when the folder has a `project.godot`, which stays as it is.
+ * @throws when the file cannot be written.
+ */
+async createProject(dir: string): Promise<NewGodotProject | undefined>
 
 /**
  * Tell why this computer cannot export a project for a platform, for other plugins on the Host. A Godot project exports

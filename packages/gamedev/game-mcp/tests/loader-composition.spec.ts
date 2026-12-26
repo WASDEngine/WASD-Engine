@@ -129,5 +129,5 @@ it('ends the result of a game project that a connected agent creates with the ro
   expect(result.isError).toBeFalsy()
   expect(content).toHaveLength(1)
   expect(content[0]?.text).toMatch(/^Created the game project "Space Frogs" in /u)
-  expect(content[0]?.text?.endsWith(`only together with session.\n\n${guidance}`)).toBe(true)
+  expect(content[0]?.text?.endsWith(`pass this folder's absolute path.\n\n${guidance}`)).toBe(true)
 }, TIMEOUT)

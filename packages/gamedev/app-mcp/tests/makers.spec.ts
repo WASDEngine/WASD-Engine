@@ -1,8 +1,9 @@
 /**
  * The makers of Sessions' calls: the calls of the tools a plugin asks for are reported before they run, with the
- * display name of the model the Session's agent runs on, the Session, and whether the tool ran, through the real tool
- * pipeline.
+ * display name of the model the Session's agent runs on, the Session, absolute paths, and whether the tool ran, through
+ * the real tool pipeline.
  */
+import { join, resolve } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
@@ -13,6 +14,7 @@ import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import ToolRuntime, { type ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { expect, it, onTestFinished } from 'vitest'
 import { reportSessionCalls, type AppToolCall } from '../src/makers.ts'
+import type { JsonObject } from '../src/types.ts'
 
 function tool(name: string, ran: string[]): ToolDefinition {
   return {
@@ -36,12 +38,12 @@ async function mount(describeModel: (provider: string, model: string) => Promise
   const ran: string[] = []
   for (const name of ['mcp__wasd_fake__build', 'mcp__wasd_fake__look', 'mcp__other__build']) ctx.effect(() => ctx.tools.register(tool(name, ran)))
   const calls: (AppToolCall & { readonly ranBefore: number })[] = []
-  reportSessionCalls(ctx, 'wasd_fake', { tools: ['build'], called: (call) => { calls.push({ ...call, ranBefore: ran.length }) } })
-  const run = async (name: string, withAgent = false): Promise<void> => {
+  reportSessionCalls(ctx, 'wasd_fake', { tools: ['build'], called: (call) => { calls.push({ ...call, ranBefore: ran.length }) } }, ['script'])
+  const run = async (name: string, withAgent = false, args: JsonObject = { size: 1 }): Promise<void> => {
     // The pipeline and the plugin read only the id, the scope, and the model of the Agent.
     const agent = { id: 'owner', ctx, model: { current: () => ({ provider: 'test', model: 'test-model' }) } } as never
     const result = await executeToolFixture(ctx, {
-      callId: ToolCallId(name), name, arguments: { size: 1 }, signal: new AbortController().signal, ...withAgent ? { agent } : {},
+      callId: ToolCallId(name), name, arguments: args, signal: new AbortController().signal, ...withAgent ? { agent } : {},
     })
     expect(result.isError).toBe(false)
   }
@@ -83,4 +85,16 @@ it('reports the Session of each call, and once the call has ended whether its to
   expect(ran).toEqual(['mcp__wasd_fake__build', 'mcp__wasd_fake__build'])
   expect(calls).toHaveLength(3)
   expect(await calls[2]!.ran).toBe(false)
+})
+
+it('reports a call\'s relative paths from the Session\'s working directory, as the server completes them', async () => {
+  const { ctx, calls, run } = await mount(() => Promise.reject(new Error('no model')))
+  const args = { models: [{ script: 'tools/crate.py' }, { script: resolve('/shared/barrel.py') }], size: 1 }
+  await run('mcp__wasd_fake__build', true, args)
+  ctx.provide('workingDirectory', { get: () => resolve('/games/zombies') } as never)
+  await run('mcp__wasd_fake__build', true, args)
+  await run('mcp__wasd_fake__build', false, args)
+  const completed = { models: [{ script: join(resolve('/games/zombies'), 'tools', 'crate.py') }, { script: resolve('/shared/barrel.py') }], size: 1 }
+  // Without the service or an agent, no folder is known, and the server refuses the call.
+  expect(calls.map(call => call.args)).toEqual([args, completed, args])
 })

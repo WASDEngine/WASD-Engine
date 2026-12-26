@@ -27,7 +27,7 @@ const SESSION_BLENDER_TOOL = /\bmcp__wasd_blender__(?=[A-Za-z0-9])/gu
 
 /** Wording for connected agents, which name projects by absolute path and read guides with the guide action. */
 export const MCP_WORDING: GameAddonToolWording = {
-  project: 'Absolute path of the folder that holds project.godot or one .uproject file (Blender add-ons only for Unreal). Required for install, remove, and list; with search and guide it adds whether the project has each add-on, and api reads the scripts of the project\'s copy.',
+  project: 'Absolute path of the folder that holds project.godot or one .uproject file (Blender add-ons only for Unreal). Required for install, remove, and list; install writes a project.godot for a game whose folder has none. With search and guide it adds whether the project has each add-on, and api reads the scripts of the project\'s copy.',
   installed: (ids, scripted) => {
     const [id] = ids
     if (ids.length === 1 && id !== undefined) {

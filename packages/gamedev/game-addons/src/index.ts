@@ -18,6 +18,7 @@
  * tools (`toolSetup`), which downloads them before a game needs them.
  * @module @deepseek-ai/dsh-game-addons
  */
+import { rm } from 'node:fs/promises'
 import { isAbsolute, join, resolve } from 'node:path'
 import { Service, type Context, type Volatile } from '@deepseek-ai/cordis'
 // Type-only: the Loader's `loader/volatile-update` event and `fiber.entry`, and `ctx.settings`.
@@ -40,11 +41,12 @@ import { GameAddonError } from './errors.ts'
 import { GameAddonManager, type ImportReport } from './manager.ts'
 import { HUMAN_TOOL, humanTool } from './human.ts'
 import { gameAddonMcpProvider } from './mcp.ts'
-import { addonProject } from './project.ts'
+import { readProjectText } from './paths.ts'
+import { addonProject, checkNewProjectFolder, NoGameProjectError } from './project.ts'
 import { PROMPT_SECTION, sessionPrompt } from './prompt.ts'
 import { addonSetup, setupAddons } from './setup.ts'
 import { gameAddonSkillProvider } from './skills.ts'
-import { gameAddonToolDefinition, SESSION_WORDING, TOOL_NAME, type GameAddonToolHost } from './tools.ts'
+import { gameAddonToolDefinition, SESSION_WORDING, TOOL_NAME, type GameAddonToolHost, type InstallProject } from './tools.ts'
 import type { GameAddon, GameAddonAction, GameAddonReview, GameAddonHost, GameAddonsCatalogView, GameAddonsProjectView, GameAddonToolSetup } from './types.ts'
 
 export type * from './types.ts'
@@ -198,7 +200,7 @@ export default class GameAddons extends TypertRemoteService {
       guides,
       resultChars: this.config.resultChars,
       batchChars: this.config.batchChars,
-      project: async (requested, exec) => await addonProject(await this.base(requested, exec), requested, exec.signal),
+      ...this.projects(async (requested, exec) => await this.base(requested, exec)),
     }
     ctx.tools.register(gameAddonToolDefinition(host, SESSION_WORDING))
     ctx.tools.register(humanTool(ctx, host, false))
@@ -232,10 +234,10 @@ export default class GameAddons extends TypertRemoteService {
         guides,
         resultChars: this.config.resultChars,
         batchChars: this.config.batchChars,
-        project: async (requested, exec) => {
-          if (requested === undefined || !isAbsolute(requested)) throw new ToolArgsError(['pass project as the absolute folder that holds project.godot or a .uproject file.'])
-          return await addonProject(requested, requested, exec.signal)
-        },
+        ...this.projects((requested) => {
+          if (requested !== undefined && isAbsolute(requested)) return Promise.resolve(requested)
+          return Promise.reject(new ToolArgsError(['pass project as the absolute folder that holds project.godot or a .uproject file.']))
+        }),
       }
       inner.effect(() => inner.gameMcp.provide(gameAddonMcpProvider(mcpHost, inner)), 'game-addons: game MCP tools')
     })
@@ -432,6 +434,60 @@ export default class GameAddons extends TypertRemoteService {
     if (godot === undefined) return undefined
     const report = await godot.importProject(projectDir, signal)
     return report === undefined ? undefined : { issues: report.issues.map(issue => issue.file === undefined ? issue.message : `${issue.file}${issue.line === undefined ? '' : `:${issue.line}`}: ${issue.message}`) }
+  }
+
+  /**
+   * How one surface's calls find their game project, and start a Godot project for a game that has none yet.
+   * @param base - the folder that a call's relative paths start from.
+   * @returns the two operations of the tool's host.
+   */
+  private projects(
+    base: (requested: string | undefined, exec: ToolRunContext) => Promise<string>,
+  ): Pick<GameAddonToolHost, 'project' | 'installProject'> {
+    const project = async (requested: string | undefined, exec: ToolRunContext): Promise<string> =>
+      await addonProject(await base(requested, exec), requested, exec.signal)
+    return {
+      project,
+      installProject: async (requested, ids, exec) => {
+        try {
+          return { dir: await project(requested, exec) }
+        } catch (error) {
+          if (!(error instanceof NoGameProjectError) || !this.meansGodot(ids)) throw error
+          return await this.startProject(error, exec.signal)
+        }
+      },
+    }
+  }
+
+  /**
+   * Whether the add-ons of an installation tell that a game without a project is a Godot game: one of them is a Godot
+   * add-on, or agents do not get Unreal's tools.
+   */
+  private meansGodot(ids: readonly string[]): boolean {
+    const engines = this.ctx.get('gameEngines')
+    // The choice comes and goes with its plugin, without which agents get the Godot tools.
+    if (engines === undefined) return true
+    return engines.offers('godot') && (!engines.offers('unreal') || ids.some(id => this.manager.catalog.get(id)?.host === 'godot'))
+  }
+
+  /** Start a Godot project in the folder where a call found none, unless the Host has no Godot plugin. */
+  private async startProject(missing: NoGameProjectError, signal: AbortSignal): Promise<InstallProject> {
+    const godot = this.ctx.get('godot')
+    if (godot === undefined) throw missing
+    const dir = missing.folder
+    await checkNewProjectFolder(dir, signal)
+    const started = await godot.createProject(dir)
+    // Another call started the project meanwhile.
+    if (started === undefined) return { dir }
+    return {
+      dir,
+      started: {
+        settings: started.settings,
+        withdraw: async () => {
+          if (await readProjectText(dir, 'project.godot') === started.text) await rm(join(dir, 'project.godot'))
+        },
+      },
+    }
   }
 
   /** The folder a call's relative paths start from: none for an absolute path, else the Session's working directory. */

@@ -12,6 +12,7 @@ import { BlenderWorkers, nodeBlenderSetupHost, parseServerOptions } from './envi
 import { BLENDER_INSTRUCTIONS, BLENDER_SERVER_NAME } from './instructions.ts'
 import { ModelHandOvers } from './model-uploads.ts'
 import { materializeModelLibrary, SourceCopies } from './models.ts'
+import { PATH_ARGUMENTS } from './paths.ts'
 import { BlenderScripts } from './scripts.ts'
 import { blenderTools } from './tools.ts'
 
@@ -24,6 +25,7 @@ async function main(): Promise<void> {
       version: '1.0.0',
       instructions: BLENDER_INSTRUCTIONS,
       workerScript: new URL('../py/wasd_blender_worker.py', import.meta.url),
+      pathArguments: PATH_ARGUMENTS,
       parseOptions: parseServerOptions,
       workers: (options, dependencies) => {
         const workers = new BlenderWorkers(options, {

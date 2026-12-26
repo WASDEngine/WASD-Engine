@@ -92,11 +92,30 @@ describe('planDownload', () => {
   })
 
   it('skips default maps the resolution lacks, and fails for a named one', () => {
-    expect(planDownload('Rock', 'texture', TEXTURE, { resolution: '2k' }).maps).toEqual(['Diffuse'])
+    expect(planDownload('Rock', 'texture', TEXTURE, { resolution: '2k' })).toMatchObject({ maps: ['Diffuse'], notSaved: undefined })
     expect(() => planDownload('Rock', 'texture', TEXTURE, { resolution: '2k', maps: ['Rough'] })).toThrow(expect.objectContaining({
-      name: 'PolyHavenError', code: 'POLYHAVEN_FILES_NOT_FOUND', message: 'Rock has no jpg Rough map at 2k.',
+      name: 'PolyHavenError', code: 'POLYHAVEN_FILES_NOT_FOUND', message: 'Rock has no Rough map as jpg at 2k.',
     }))
     expect(planDownload('Rock', 'texture', TEXTURE, { maps: ['nor_dx'] }).files.map(planned => planned.path)).toEqual(['rock_nor_dx_1k.jpg'])
+  })
+
+  it('reads a map\'s common names in any case, each map once', () => {
+    const maps = (...names: string[]): readonly string[] => planDownload('Rock', 'texture', TEXTURE, { maps: names }).maps
+    expect(maps('color', 'Normal', 'roughness')).toEqual(['Diffuse', 'nor_gl', 'Rough'])
+    expect(maps('Base Color', 'NormalGL', 'ROUGH')).toEqual(['Diffuse', 'nor_gl', 'Rough'])
+    expect(maps('albedo', 'diffuse', 'Diffuse', 'NormalDX')).toEqual(['Diffuse', 'nor_dx'])
+  })
+
+  it('leaves out the named maps the texture lacks, and says why', () => {
+    expect(planDownload('Rock', 'texture', TEXTURE, { maps: ['diffuse', 'metalness', 'AO'] })).toMatchObject({
+      maps: ['Diffuse'],
+      files: [{ path: 'rock_diff_1k.jpg' }],
+      notSaved: 'Rock has no metalness and AO maps; its maps are Diffuse, nor_dx, nor_gl, and Rough.',
+    })
+    expect(planDownload('Rock', 'texture', TEXTURE, { resolution: '2k', maps: ['Diffuse', 'roughness', 'height'] })).toMatchObject({
+      maps: ['Diffuse'],
+      notSaved: 'Rock has no height map; its maps are Diffuse, nor_dx, nor_gl, and Rough. Rock has no Rough map as jpg at 2k.',
+    })
   })
 
   it('writes a model\'s gltf with its references at the paths it names, entry first', () => {

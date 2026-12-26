@@ -75,7 +75,8 @@ extends SceneTree
 ## `wait` and `step` frames count frames that the game ran after the request arrived; `wait` seconds count game
 ## time while the tree is not paused, which Engine.time_scale scales. Input sequences run one at a time in
 ## arrival order; their `wait` events and `hold` releases count real time, so a paused game or a time scale of 0
-## does not hold them up.
+## does not hold them up. An event may also give `wait`, which then follows the event. A press of a key, button, or
+## action that a `hold` still keeps down releases it first, as a second tap does.
 ##
 ## A `wait`, `step`, or `input` request ends early once its optional `timeoutMs` of real time has passed since it
 ## arrived, not counting the time of a frame beyond BUSY_REPORT_MS, through which the Host waits as `busy` reports it,
@@ -1154,16 +1155,14 @@ func _advance_actions(now: float) -> void:
 		if not event is Dictionary:
 			_fail_sequence(action, "input event %d is not an object" % action["index"])
 			return
-		if event.has("wait"):
-			var seconds := float(event["wait"])
-			if seconds > 0.0:
-				action["wait_until"] = now + seconds
+		if event.has("kind") or not event.has("wait"):
+			var error := _inject(event, action, now)
+			if not error.is_empty():
+				_fail_sequence(action, "input event %d: %s" % [action["index"], error])
 				return
-			action["index"] += 1
-			continue
-		var error := _inject(event, action, now)
-		if not error.is_empty():
-			_fail_sequence(action, "input event %d: %s" % [action["index"], error])
+		var seconds := float(event.get("wait", 0.0))
+		if seconds > 0.0:
+			action["wait_until"] = now + seconds
 			return
 		action["index"] += 1
 	_actions.pop_front()
@@ -1190,6 +1189,9 @@ func _replay_tick() -> void:
 		if not current_scene.has_method(&"_wasd_replay_start") or not current_scene.has_method(&"_wasd_replay_checkpoint"):
 			_fail_sequence(action, "the scene needs _wasd_replay_start(seed) and _wasd_replay_checkpoint()")
 			return
+		# A hold of an earlier sequence would otherwise release its key in real time, in the middle of the replay.
+		_release_holds(INF)
+		Input.flush_buffered_events()
 		action["scene"] = current_scene.get_instance_id()
 		action["started"] = now
 		current_scene.call(&"_wasd_replay_start", int(replay["seed"]))
@@ -1272,15 +1274,18 @@ func _release_holds(now: float) -> void:
 ## Delivers a key, mouse button, action, or joypad button event, and records for the input sequence `action`
 ## which presses it holds down and when a `hold` releases them.
 func _deliver(action: Dictionary, input_event: InputEvent, source: Dictionary, now: float) -> void:
-	Input.parse_input_event(input_event)
 	var identity := _press_identity(input_event)
 	var pressed: Dictionary = action["pressed"]
-	# The newest press or release decides when the key or button is released, so no earlier hold releases it later.
+	# The newest press or release decides when the key or button is released, so no earlier hold releases it later. A new
+	# press ends the earlier hold, or the game would see one long press where two taps follow each other.
 	var holds: Array[Dictionary] = []
 	for hold in _holds:
 		if hold["identity"] != identity:
 			holds.append(hold)
+		elif input_event.is_pressed() and not input_event.is_echo():
+			Input.parse_input_event(_release_of(hold["press"]))
 	_holds = holds
+	Input.parse_input_event(input_event)
 	if not input_event.is_pressed():
 		pressed.erase(identity)
 		return

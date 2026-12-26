@@ -25,11 +25,12 @@ import { z } from 'zod'
 import { delay } from './abort.ts'
 import { captureStem, holdNewPath, holdPath, markCaptureFolder, type CaptureProject, type PathHold } from './captures.ts'
 import { GODOT_ERROR } from './errors.ts'
+import type { SequenceEvent } from './input.ts'
 import { resolveResFile } from './project.ts'
 import type { HarnessRecordFrame } from './protocol.ts'
 import { GodotCodeError, type GodotRun, type RecordingSink, type RecordStopReply } from './run.ts'
 import type { GodotVideo, GodotVideoCode, GodotVideoRequest } from './tools.ts'
-import type { GodotInputEvent, GodotVideoEncodeRequest, GodotVideoEncodeResult } from './types.ts'
+import type { GodotVideoEncodeRequest, GodotVideoEncodeResult } from './types.ts'
 
 /** Longest recording, in seconds. */
 export const MAX_VIDEO_SECONDS = 120
@@ -570,7 +571,7 @@ async function playCode(run: GodotRun, source: string, stop: AbortSignal): Promi
 }
 
 /** Play a recording's events; the recording's end cancels the ones still running, and the game releases what they held. */
-async function playEvents(run: GodotRun, events: readonly GodotInputEvent[], signal: AbortSignal): Promise<void> {
+async function playEvents(run: GodotRun, events: readonly SequenceEvent[], signal: AbortSignal): Promise<void> {
   try {
     await run.input(events, signal)
   } catch (error) {

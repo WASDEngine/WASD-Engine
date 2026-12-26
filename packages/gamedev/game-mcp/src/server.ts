@@ -112,6 +112,12 @@ export interface GameMcpServing {
    */
   call(client: GameMcpClient, signal: AbortSignal): GameMcpCall
   /**
+   * Remember that an agent works in a game project, for the `projects` of its later calls.
+   * @param client - calling agent.
+   * @param project - the folder that its call named.
+   */
+  usedProject(client: GameMcpClient, project: string): void
+  /**
    * Run one call of the create tool, which creates a game project without a Session.
    * @param args - the agent's arguments.
    * @param call - the calling agent and the call's cancellation.
@@ -260,6 +266,8 @@ async function callTool(
   const entry = catalog.tools().find(candidate => candidate.tool.name === target)
   if (entry === undefined) return errorResult(`WASD Engine has no game tool named ${JSON.stringify(target)}; ${SEARCH_TOOL} lists the tools.`)
   const result = await catalog.run(entry, targetArgs, call)
+  // Every game tool that takes a game project's folder calls it project.
+  if (result.isError !== true && typeof targetArgs.project === 'string') serving.usedProject(call.client, targetArgs.project)
   if (entry.provider.spendsUsage !== true) return result
   serving.spentUsage()
   if (result.isError !== true) return result

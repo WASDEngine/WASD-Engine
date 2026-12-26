@@ -45,6 +45,11 @@ export interface GameMcpCall {
   /** Aborts when the agent cancels the call, its request closes, or the server stops. */
   readonly signal: AbortSignal
   /**
+   * Absolute folders of the game projects that the agent named in `project`, in calls that succeeded, or created since
+   * the Host started, the latest first. Agents of one application share them, so with several no folder is certain.
+   */
+  readonly projects: readonly string[]
+  /**
    * Resolve the Agent of the Session through which the calling agent works in the game project that holds
    * `directory`: the game project registration that contains it, or a new one for the directory itself, and that
    * project's Session for this agent, or for this agent and `name`, created on first use. Agents that share one

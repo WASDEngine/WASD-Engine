@@ -1,20 +1,22 @@
 /**
  * The game project of a call: the nearest one, of several at the same depth the one that the engine's own tools take and a
  * Godot project before an Unreal one, a refusal of a folder that holds two, and of a network path before anything is
- * opened.
+ * opened; and the folders in which an installation may start a Godot project.
  */
 import type { Dirent } from 'node:fs'
-import { mkdir, readdir, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { mkdir, readdir, realpath, writeFile } from 'node:fs/promises'
+import { homedir } from 'node:os'
+import { join, parse } from 'node:path'
 import { isNetworkPath } from '@deepseek-ai/dsh-game-mcp/kit'
 import { resolveGodotProject } from '@deepseek-ai/dsh-godot'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 // The plugin itself works without the Unreal one.
 import { findProjectFile } from '../../unreal/src/project.ts'
-import { addonProject } from '../src/project.ts'
+import { addonProject, checkNewProjectFolder } from '../src/project.ts'
 import { scratch, type Scratch } from './fixtures.ts'
 
 vi.mock('node:fs/promises', { spy: true })
+vi.mock('node:os', { spy: true })
 
 let dir: Scratch
 
@@ -22,6 +24,7 @@ beforeEach(async () => { dir = await scratch('project') })
 
 afterEach(async () => {
   vi.mocked(readdir).mockRestore()
+  vi.mocked(homedir).mockRestore()
   await dir.cleanup()
 })
 
@@ -117,5 +120,66 @@ describe('the game project of a call', () => {
     vi.mocked(readdir).mockClear()
     await expect(find(path)).rejects.toMatchObject({ code: 'INVALID_ARGS', message: expect.stringContaining(`${path} is a network path; pass a folder on this computer.`) as string })
     expect(readdir).not.toHaveBeenCalled()
+  })
+})
+
+describe('no game project', () => {
+  it.each([
+    [undefined, '', ' or the 3 folder levels below it. Pass the project folder.'],
+    ['game', 'game', '. Pass the project folder.'],
+    ['game/project.godot', 'game', '; pass the folder that holds project.godot, or create the Godot project there first.'],
+    ['game/Race.uproject', 'game/Race.uproject', '. Pass the project folder.'],
+  ])('names the folder where a call that passed %s looked', async (requested, folder, advice) => {
+    await mkdir(join(dir.root, 'game'))
+    const where = join(dir.root, folder)
+    await expect(find(requested)).rejects.toMatchObject({ name: 'NoGameProjectError', code: 'GAME_ADDON_PROJECT_NOT_FOUND', folder: where, message: expect.stringContaining(`${where}${advice}`) as string })
+  })
+})
+
+describe('the folder where an installation starts a Godot project', () => {
+  const check = (folder: string): Promise<void> => checkNewProjectFolder(join(dir.root, folder), signal)
+  const refusal = (message: string) => ({ code: 'GAME_ADDON_PROJECT_NOT_FOUND', message })
+
+  it('may be empty or hold a game\'s first files, and lie beside other games', async () => {
+    await projects('games/other/project.godot', 'games/new/scripts/player.gd', 'games/new/.git/HEAD', 'games/new/node_modules/kit/project.godot')
+    await mkdir(join(dir.root, 'games', 'empty'))
+    await expect(check('games/new')).resolves.toBeUndefined()
+    await expect(check('games/empty')).resolves.toBeUndefined()
+  })
+
+  it('must exist and be a folder', async () => {
+    await projects('notes.txt')
+    await expect(check('absent')).rejects.toMatchObject(refusal(`There is no folder ${join(dir.root, 'absent')}. Create it first, or pass the folder of the game.`))
+    await expect(check('notes.txt')).rejects.toMatchObject(refusal(`${join(dir.root, 'notes.txt')} is a file. Pass the folder of the game.`))
+  })
+
+  it('is neither a disk nor the home folder, nor a folder of it that holds files, such as Documents', async () => {
+    vi.mocked(homedir).mockReturnValue(join(dir.root, 'home'))
+    await projects('home/Documents/letter.txt', 'home/fresh/.git/HEAD', 'home/Documents/games/frogs/player.gd')
+    const disk = 'is a disk or holds the home folder, so no game project starts there. Pass the folder of one game.'
+    for (const folder of ['', 'home']) await expect(check(folder)).rejects.toMatchObject(refusal(`${join(dir.root, folder)} ${disk}`))
+    const root = parse(dir.root).root
+    await expect(checkNewProjectFolder(root, signal)).rejects.toMatchObject(refusal(`${root} ${disk}`))
+    await expect(check('home/Documents')).rejects.toMatchObject(refusal(`${join(dir.root, 'home/Documents')} holds other files and no project.godot, `
+      + 'so no game project starts there by itself. Pass the folder of one game, or write its project.godot first if this is one.'))
+    await expect(check('home/fresh')).resolves.toBeUndefined()
+    await expect(check('home/Documents/games/frogs')).resolves.toBeUndefined()
+  })
+
+  it.each(['project.godot', 'Race.uproject'])('lies in no game project of %s, but may be a worktree of one, which the engine does not look into', async (file) => {
+    await projects(`game/${file}`, 'game/scenes/main/level.tscn', 'game/.agents/worktrees/jump/player.gd')
+    const game = join(dir.root, 'game')
+    const inside = expect.stringMatching(/^\S+ lies in the game project \S+\/game\. Pass that folder\.$/u) as string
+    for (const folder of ['game/scenes', 'game/scenes/main']) await expect(check(folder)).rejects.toMatchObject(refusal(inside))
+    expect(await find('game')).toBe(game)
+    await expect(check('game/.agents/worktrees/jump')).resolves.toBeUndefined()
+  })
+
+  it.each(['project.godot', 'Race.uproject'])('holds no game project of %s below it', async (file) => {
+    await projects(`work/prototypes/race/${file}`)
+    const work = join(dir.root, 'work')
+    const race = await realpath(join(work, 'prototypes', 'race'))
+    await expect(check('work')).rejects.toMatchObject(
+      refusal(`No project.godot or .uproject file in ${work}, but the game project ${race} lies in it. Pass that folder.`))
   })
 })

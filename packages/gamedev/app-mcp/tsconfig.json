@@ -21,6 +21,9 @@
       "path": "../../mcp/mcp-manager"
     },
     {
+      "path": "../../util/error"
+    },
+    {
       "path": "../../util/timeout"
     },
     {
@@ -28,6 +31,9 @@
     },
     {
       "path": "../game-mcp"
+    },
+    {
+      "path": "../../session/working-directory"
     }
   ]
 }

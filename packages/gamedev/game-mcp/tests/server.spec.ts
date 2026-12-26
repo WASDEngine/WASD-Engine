@@ -484,6 +484,48 @@ describe('GameMcpServer', () => {
     ])
   }, TIMEOUT)
 
+  it('tells a tool the project folders that the agent\'s earlier calls named or created', async () => {
+    ctx.provide('workspaceRegistry', {
+      create: async (path: string) => ({ id: 'w1', path, title: basename(path), sessionIds: [], createdAt: '', updatedAt: '' }),
+    } as never)
+    ctx.provide('sessionController', { create: vi.fn(), resolveAgent: vi.fn() } as never)
+    const documents = join(await realpath(root), 'Documents')
+    new GameProjectController(ctx, { documentsDirectory: documents, documentsLookupTimeoutMs: 10_000, required: false }, () => Promise.resolve(''))
+    const { server, view } = await start({ temporaryFolders: [] })
+    const known: (readonly string[])[] = []
+    ctx.effect(() => server.provide({
+      ...alpha,
+      tools: () => [{
+        name: 'alpha_play',
+        definition: echo,
+        inputSchema: { type: 'object', properties: { project: { type: 'string' } } },
+        prepare: async ({ project }, call) => {
+          known.push(call.projects)
+          if (project === join(root, 'gone')) throw new Error('The folder does not exist.')
+          return { args: { text: 'x' } }
+        },
+      }],
+    }))
+    const token = (await readFile(join(root, 'data', 'token'), 'utf8')).trim()
+    const claude = await connect(view.url as string, token)
+    const play = async (client: Client, project?: string): Promise<void> => {
+      await client.callTool({ name: 'alpha_play', arguments: project === undefined ? {} : { project } })
+    }
+    await play(claude)
+    await play(claude, join(root, 'gone'))
+    await play(claude, join(root, 'frogs'))
+    await claude.callTool({ name: 'create_game_project', arguments: { name: 'Moon Miner', location: documents } })
+    await claude.callTool({ name: 'call_game_tool', arguments: { name: 'alpha_play', arguments: { project: join(root, 'zombies') } } })
+    await play(claude)
+    // Both clients send Node's User-Agent, by which the server knows the agent that connected last.
+    await play(await connect(view.url as string, token, 'codex'))
+    // A call that fails names no project the agent works in, and each agent has its own.
+    expect(known).toEqual([
+      [], [], [], [join(documents, 'Moon Miner'), join(root, 'frogs')],
+      [join(root, 'zombies'), join(documents, 'Moon Miner'), join(root, 'frogs')], [],
+    ])
+  }, TIMEOUT)
+
   it('names the game engines in the setup prompt while their plugins offer tools', async () => {
     const { server, view, views } = await start()
     expect(view.prompt).not.toContain('to run, test, and play my game')

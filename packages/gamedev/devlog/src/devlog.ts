@@ -40,7 +40,7 @@ export const VIDEO_EXTENSIONS: readonly string[] = ['.mp4', '.webm', '.mov']
 /** Extensions of the image files an entry keeps. */
 export const IMAGE_EXTENSIONS: readonly string[] = ['.png', '.jpg', '.jpeg', '.webp', '.gif']
 
-/** Longest title, in characters. */
+/** Longest heading of an entry, in characters; the details of an entry with a longer title start with the whole title. */
 export const MAX_TITLE_CHARS = 100
 
 /** Longest part of a file name taken from the title. */
@@ -70,15 +70,15 @@ const NO_HARD_LINKS: ReadonlySet<string> = new Set(['EPERM', 'ENOTSUP', 'EOPNOTS
 
 /** Limits of one entry. */
 export interface DevlogLimits {
-  /** Most videos and images one entry keeps. */
+  /** Most videos and images one entry keeps: the first that a call names. */
   readonly maxMedia: number
-  /** Longest details text, in characters. */
+  /** Longest details, in characters, that do not make the result ask for shorter ones next time. */
   readonly maxDetailsChars: number
 }
 
 /** One entry as a call asks for it. */
 export interface DevlogEntryRequest {
-  /** The change in a few words. */
+  /** The change in a few words; the heading takes as many of a longer title's words as fit, and the details the whole title. */
   readonly title: string
   /** What changed and why, as Markdown. */
   readonly details: string
@@ -108,10 +108,14 @@ export interface AddedEntry {
   readonly project: string
   /** The date the entry is under, as YYYY-MM-DD. */
   readonly date: string
-  /** The entry's title, as written. */
+  /** The entry's heading, as written. */
   readonly title: string
   /** The entry's videos and images, in the order the call named them. */
   readonly media: readonly FiledMedia[]
+  /** The files past the most that one entry keeps, as the call named them, which stay where they are, and that most; absent for none. */
+  readonly leftOut?: { readonly files: string[]; readonly most: number }
+  /** The characters of details longer than an entry should have, and the most it should; absent for shorter ones. */
+  readonly long?: { readonly characters: number; readonly most: number }
 }
 
 /** One media file before it is filed. */
@@ -177,18 +181,29 @@ export function titleSlug(title: string): string {
 }
 
 /**
- * A title as one heading line: without line breaks, control characters, or leading `#`.
+ * A title as one line: without line breaks, control characters, or leading `#`.
  * @param title - the title a call gives.
  * @returns the title.
- * @throws {HarnessError} `DEVLOG_ARGUMENT` for an empty or overlong title.
+ * @throws {HarnessError} `DEVLOG_ARGUMENT` for an empty title.
  */
 export function checkedTitle(title: string): string {
   const line = title.replace(/[\u0000-\u001f\u007f]/gu, ' ').replace(/\s+/gu, ' ').trim().replace(/^#+\s*/u, '')
   if (line === '') fail('title must name the change in a few words, such as "Double jump and coyote time".', DEVLOG_ERROR.argument)
-  if (line.length > MAX_TITLE_CHARS) {
-    fail(`title must be at most ${String(MAX_TITLE_CHARS)} characters; name the change in a few words and put the rest in details.`, DEVLOG_ERROR.argument)
-  }
   return line
+}
+
+/**
+ * The heading of an entry.
+ * @param title - the checked title.
+ * @returns the title, or for one longer than {@link MAX_TITLE_CHARS} the words of it that fit, then `…`.
+ */
+export function headingOf(title: string): string {
+  if (title.length <= MAX_TITLE_CHARS) return title
+  // Up to the last space, unless that leaves less than half, as in a script without spaces; the ellipsis takes a character.
+  const space = title.lastIndexOf(' ', MAX_TITLE_CHARS - 1)
+  const start = title.slice(0, space >= MAX_TITLE_CHARS / 2 ? space : MAX_TITLE_CHARS - 1)
+  // Never half of a letter outside the Basic Multilingual Plane.
+  return `${start.replace(/[\uD800-\uDBFF]$/u, '')}…`
 }
 
 /** A line that opens a fenced code block: a backtick fence whose info string holds no backtick, or a tilde fence. */
@@ -417,19 +432,15 @@ export function linesOutsideFences(text: string): string[] {
 /**
  * Details as the entry's body: line breaks made `\n`, the whole text trimmed.
  * @param details - the details a call gives.
- * @param maxChars - the longest details.
  * @returns the details.
- * @throws {HarnessError} `DEVLOG_ARGUMENT` for empty or overlong details; details with a heading of levels 1 to 3
+ * @throws {HarnessError} `DEVLOG_ARGUMENT` for empty details; details with a heading of levels 1 to 3
  * outside fenced code, or with a line of `=` or `-` right under a paragraph, which makes the paragraph a level 1 or 2
  * heading, either of which would break the devlog's own headings; and details that leave a fenced code block or an HTML
  * block of CommonMark's kinds 1 to 5, such as `<!--`, open, which would take in the entries after them.
  */
-export function checkedDetails(details: string, maxChars: number): string {
+export function checkedDetails(details: string): string {
   const text = details.replace(/\r\n?/gu, '\n').trim()
   if (text === '') fail('details must say what changed and why, in a few short lines.', DEVLOG_ERROR.argument)
-  if (text.length > maxChars) {
-    fail(`details must be at most ${String(maxChars)} characters; keep the specifics worth telling and leave out the rest.`, DEVLOG_ERROR.argument)
-  }
   const { outside, open } = fencedCode(text)
   if (outside.some(line => /^ {0,3}#{1,3}(?:[ \t]|$)/u.test(line))) {
     fail('details must not hold headings (lines starting with #, ##, or ###), which the devlog uses for its dates and titles; use short lines or bullets.', DEVLOG_ERROR.argument)
@@ -731,7 +742,9 @@ export class Devlog {
 
   /**
    * Add an entry to a project's devlog under the computer's local date, making the devlog folder with its `.gdignore`
-   * and `.gitattributes` when it is missing. Nothing is written once `signal` aborts; an entry whose writing fails puts
+   * and `.gitattributes` when it is missing. An entry past a limit is added all the same: its heading holds the first
+   * words of a long title and its details the whole one, it keeps the first files that the call names, and long details
+   * stay whole, for which the result asks for shorter ones. Nothing is written once `signal` aborts; an entry whose writing fails puts
    * back the files it moved and removes the copies it made.
    * @param project - absolute path of the project folder.
    * @param request - the entry.
@@ -741,15 +754,15 @@ export class Devlog {
    * error when a file cannot be written; the signal's reason once it aborts.
    */
   async add(project: string, request: DevlogEntryRequest, signal: AbortSignal): Promise<AddedEntry> {
-    const title = checkedTitle(request.title)
-    const details = checkedDetails(request.details, this.limits.maxDetailsChars)
+    const whole = checkedTitle(request.title)
+    const title = headingOf(whole)
+    const details = checkedDetails(title === whole ? request.details : `${whole}\n\n${request.details.trim()}`)
+    const { maxMedia, maxDetailsChars } = this.limits
     const named = [...new Set(request.media.map(path => path.trim()))].filter(path => path !== '')
-    if (named.length > this.limits.maxMedia) {
-      fail(`Pass at most ${String(this.limits.maxMedia)} media files: the videos and images that show the change best.`, DEVLOG_ERROR.argument)
-    }
+    const extra = named.slice(maxMedia)
     const real = await projectFolder(project)
     const sources: MediaSource[] = []
-    for (const path of named) {
+    for (const path of named.slice(0, maxMedia)) {
       const source = await mediaSource(real, path)
       if (!sources.some(other => other.real === source.real)) sources.push(source)
     }
@@ -769,7 +782,11 @@ export class Devlog {
         }))
         const links = filed.map(file => relative(folder, file.destination).split(sep).join('/'))
         await writeDevlog(path, existing, appendedText(existing, date, entryText(title, details, links)))
-        return { project: real, date, title, media }
+        return {
+          project: real, date, title, media,
+          ...extra.length === 0 ? {} : { leftOut: { files: extra, most: maxMedia } },
+          ...details.length <= maxDetailsChars ? {} : { long: { characters: details.length, most: maxDetailsChars } },
+        }
       } catch (error) {
         // The entry's own failure is what the caller learns; a file that cannot be put back stays in devlog/.
         await Promise.allSettled(filed.map(file => unfile(file)))

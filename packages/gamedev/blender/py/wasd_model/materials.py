@@ -17,8 +17,11 @@ from .common import OPT, TINTS, TONE
 from .plan import luminance, number, pbr_files, smoothstep, srgb_hex, unit
 
 KINDS = ('plain', 'stone', 'brick', 'mortar', 'wood', 'bark', 'iron', 'steel', 'brass', 'gold', 'leather', 'cloth',
-         'bone', 'fur', 'skin', 'meat', 'gel', 'clay')
+         'bone', 'fur', 'skin', 'meat', 'gel', 'clay', 'plaster', 'plastic', 'rubber', 'painted_metal', 'rust')
 """The kinds of ``material``."""
+
+OTHER_NAMES = {'metal': 'steel', 'fabric': 'cloth'}
+"""Names that ``material`` also takes for one of its kinds."""
 
 GLOW_KINDS = ('embers', 'flat')
 """The kinds of ``glow``."""
@@ -45,6 +48,12 @@ PRESETS = {
     'meat': dict(color=(0.09, 0.03, 0.012), color2=(0.32, 0.12, 0.04), rough=0.6, metal=0.0, vary=0.08),
     'gel': dict(color=(0.01, 0.04, 0.03), color2=(0.06, 0.16, 0.11), rough=0.3, metal=0.0, vary=0.04),
     'clay': dict(color=(0.24, 0.085, 0.035), color2=(0.48, 0.21, 0.10), rough=0.8, metal=0.0, vary=0.12),
+    'plaster': dict(color=(0.47, 0.44, 0.39), color2=(0.70, 0.67, 0.61), rough=0.92, metal=0.0, vary=0.05),
+    'plastic': dict(color=(0.29, 0.29, 0.30), color2=(0.37, 0.37, 0.38), rough=0.38, metal=0.0, vary=0.04),
+    'rubber': dict(color=(0.013, 0.013, 0.014), color2=(0.036, 0.036, 0.038), rough=0.86, metal=0.0, vary=0.05),
+    # Paint is no metal: the wear layer bares the steel under it.
+    'painted_metal': dict(color=(0.045, 0.095, 0.115), color2=(0.075, 0.145, 0.17), rough=0.42, metal=0.0, vary=0.04),
+    'rust': dict(color=(0.075, 0.027, 0.012), color2=(0.29, 0.115, 0.04), rough=0.92, metal=0.0, vary=0.1),
 }
 
 TEXTURES = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'textures')
@@ -205,9 +214,17 @@ class Nodes:
         self.put(sep.inputs[0], self.vec)
         return self.math('MULTIPLY', sep.outputs[index], scale)
 
-    def voronoi(self, scale, feature='F1', out='Distance', stretch=None, randomness=1.0):
+    def voronoi(self, scale, feature='F1', out='Distance', stretch=None, randomness=1.0, warp=0.0):
+        """``warp`` bends the cells' straight borders, by up to about that share of a cell."""
         node = self.n('ShaderNodeTexVoronoi', voronoi_dimensions='4D' if self.w is not None else '3D', feature=feature)
-        self.put(node.inputs['Vector'], self.scaled(scale, stretch))
+        vector = self.scaled(scale, stretch)
+        if warp > 0:
+            bend = self.n('ShaderNodeVectorMath', operation='MULTIPLY_ADD')
+            self.put(bend.inputs[0], self.noise(scale * 1.7, 4, 0.6, out='Color'))
+            self.put(bend.inputs[1], (2 * warp,) * 3)
+            self.put(bend.inputs[2], vector)
+            vector = bend.outputs[0]
+        self.put(node.inputs['Vector'], vector)
         if self.w is not None:
             self.put(node.inputs['W'], self.math('MULTIPLY', self.w, scale))
         node.inputs['Scale'].default_value = 1.0
@@ -410,14 +427,14 @@ class Nodes:
 
 def _layers(n, col, rough, metal, c1, c2, kind, scale, wear, dirt, metallic, rough0):
     """Dirt in creases and wear on edges, shared by every preset and pbr(): rust and bare metal on metals; on wood,
-    leather, cloth, and fur, darker handled edges with a few light chips; on stone, bone, and clay, paler chipped
-    edges."""
+    leather, cloth, and fur, darker handled edges with a few light chips; on painted metal, chips down to the steel with
+    a rim of rust; on rust, edges rubbed to bare iron; on stone, bone, clay, and the rest, paler chipped edges."""
     s = scale
     if dirt > 0:
         breakup = n.step(0.3, 0.65, n.noise(5 * s, 3, 0.6))
         cavity = n.math('MULTIPLY', n.step(0.12, 0.7, n.cavity(0.1 / s)), n.math('ADD', 0.35, n.math('MULTIPLY', breakup, 0.65)))
         cavity = n.math('MULTIPLY', cavity, min(1.0, dirt * 1.4), clamp=True)
-        if metallic:
+        if metallic or kind == 'painted_metal':
             rust = n.ramp(n.noise(9 * s, 4, 0.65), [(0.35, (0.10, 0.035, 0.012)), (0.7, (0.22, 0.085, 0.03))])
             col = n.mix(cavity, col, rust)
             metal = n.mixf(cavity, metal, 0.0)
@@ -437,6 +454,20 @@ def _layers(n, col, rough, metal, c1, c2, kind, scale, wear, dirt, metallic, rou
             col = n.mix(edges, col, bare)
             rough = n.mixf(edges, rough, max(0.2, rough0 - 0.2))
             metal = n.mixf(edges, metal, 1.0)
+        elif kind == 'painted_metal':
+            # Paint goes at the edges first and then in spots, each with a rim of rust around the bare steel.
+            level = 0.71 - 0.08 * amount
+            chipped = n.math('ADD', chip_noise, n.math('MULTIPLY', edge, 0.1 + 0.2 * amount))
+            rim = n.step(level - 0.03, level - 0.01, chipped)
+            bare = n.step(level, level + 0.012, chipped)
+            col = n.mix(bare, n.mix(rim, col, (0.14, 0.055, 0.02)), (0.42, 0.42, 0.43))
+            rough = n.mixf(bare, n.mixf(rim, rough, 0.9), 0.45)
+            metal = n.mixf(bare, metal, 1.0)
+        elif kind == 'rust':
+            rubbed = n.math('MULTIPLY', n.math('MULTIPLY', edge, n.step(0.42, 0.62, chip_noise)), amount, clamp=True)
+            col = n.mix(rubbed, col, (0.24, 0.225, 0.21))
+            rough = n.mixf(rubbed, rough, 0.5)
+            metal = n.mixf(rubbed, metal, 1.0)
         elif kind in ('wood', 'bark', 'leather', 'cloth', 'fur', 'meat'):
             # Hands and use darken and polish the edges of wood and leather; only the top of the chip noise
             # breaks through to a lighter fresh surface.
@@ -448,7 +479,7 @@ def _layers(n, col, rough, metal, c1, c2, kind, scale, wear, dirt, metallic, rou
         else:
             chips = n.step(0.58, 0.7, chip_noise)
             edges = n.math('MULTIPLY', n.math('MULTIPLY', edge, chips), amount, clamp=True)
-            col = n.mix(edges, col, _lerp(c2, (0.9, 0.86, 0.8), 0.2 if kind in ('stone', 'brick', 'bone', 'plain', 'clay') else 0.1))
+            col = n.mix(edges, col, _lerp(c2, (0.9, 0.86, 0.8), 0.2 if kind in ('stone', 'brick', 'bone', 'plain', 'clay', 'plaster') else 0.1))
     return col, rough, metal
 
 
@@ -605,9 +636,12 @@ def material(kind='plain', color=None, color2=None, scale=1.0, wear=0.3, dirt=0.
     finds it by name (unnamed materials share one material named after the model). 'brick' draws brickwork on any shape,
     courses about 7 cm high of bricks 10 to 25 cm long with their mortar; 'skin' is a hide of raised cells about 1 cm
     across, as on a snout or a lizard; 'clay' is dried clay, cracked in places into plates about 14 cm across (5 cm at
-    ``scale`` 3). A material that no face has is left out."""
+    ``scale`` 3); 'painted_metal' is paint that ``wear`` chips down to rust-rimmed steel, first at the edges, and whose
+    creases ``dirt`` rusts; 'metal' is steel and 'fabric' is cloth. A material that no face has is left out."""
+    kind = OTHER_NAMES.get(kind, kind)
     if kind not in PRESETS:
-        raise ValueError(f'material: unknown kind {kind!r}. Kinds: {", ".join(KINDS)}.')
+        raise ValueError(f'material: unknown kind {kind!r}. Kinds: {", ".join(KINDS)}. For another surface, take plain with '
+                         'its color and rough, or flat() with an alpha for glass.')
     if axis not in AXES:
         raise ValueError(f"material: axis is 'x', 'y', or 'z'; got {axis!r}")
     scale = number(scale, 'material: scale', 1e-3)
@@ -792,6 +826,52 @@ def material(kind='plain', color=None, color2=None, scale=1.0, wear=0.3, dirt=0.
             height = n.math('MULTIPLY', mid, 0.3)
             rgh = n.mixf(mid, r0 - 0.08, r0 + 0.08)
             bump_distance = 0.002 / s
+        elif kind == 'plaster':
+            # Troweled by hand: broad strokes, a sandy grain, faint stains, and thin cracks in places.
+            strokes = n.noise(4 * s, 4, 0.55, distortion=1.4)
+            sand = n.noise(75 * s, 2, 0.6)
+            col = n.mix(n.math('MULTIPLY', n.step(0.35, 0.65, strokes), 0.4), col, _mul(c2, 1.08))
+            col = n.mix(n.math('MULTIPLY', n.step(0.55, 0.8, n.noise(1.8 * s, 3, 0.55)), 0.35), col, _mul(c1, 0.8))
+            cracks = n.step(0.02, 0.0, n.voronoi(5 * s, 'DISTANCE_TO_EDGE', randomness=1.0, warp=0.5))
+            cracks = n.math('MULTIPLY', cracks, n.step(0.56, 0.64, n.noise(2.4 * s, 3, 0.55)))
+            col = n.mix(n.math('MULTIPLY', cracks, 0.6), col, _mul(c1, 0.45))
+            height = n.math('ADD', n.math('MULTIPLY', strokes, 0.9), n.math('MULTIPLY', sand, 0.25))
+            height = n.math('SUBTRACT', height, n.math('MULTIPLY', cracks, 0.5))
+            rgh = n.mixf(sand, r0 - 0.06, min(1.0, r0 + 0.06))
+            bump_distance = 0.005 / s
+        elif kind == 'plastic':
+            # Molded in one color, with a faint grain and patches of fine scuffs that dull its shine.
+            scuffs = n.math('MULTIPLY', n.step(0.55, 0.7, n.noise(70 * s, 3, 0.65)), n.step(0.45, 0.7, n.noise(3 * s, 3, 0.6)))
+            col = n.mix(n.math('MULTIPLY', scuffs, 0.25), col, _mul(c2, 1.2))
+            height = n.math('MULTIPLY', n.noise(130 * s, 2, 0.5), 0.5)
+            rgh = n.mixf(scuffs, n.mixf(mid, r0 - 0.04, r0 + 0.04), min(1.0, r0 + 0.2))
+            bump_distance = 0.0004 / s
+        elif kind == 'rubber':
+            # Matte, with a fine grain and a pale bloom of dust in patches.
+            bloom = n.step(0.48, 0.75, n.noise(4 * s, 4, 0.6))
+            col = n.mix(n.math('MULTIPLY', bloom, 0.35), col, _lerp(c2, (0.3, 0.29, 0.28), 0.15))
+            height = n.math('ADD', n.math('MULTIPLY', fine, 0.4), n.math('MULTIPLY', n.noise(150 * s, 2, 0.5), 0.4))
+            rgh = n.mixf(bloom, r0 - 0.08, min(1.0, r0 + 0.08))
+            bump_distance = 0.0008 / s
+        elif kind == 'painted_metal':
+            # Sprayed paint: one color with a faint orange peel, chalky and duller where the weather got at it.
+            chalk = n.step(0.45, 0.75, n.noise(2.6 * s, 4, 0.6))
+            col = n.mix(n.math('MULTIPLY', chalk, 0.3), col, _mul(c2, 1.25))
+            height = n.math('ADD', n.math('MULTIPLY', n.noise(110 * s, 2, 0.5), 0.5), n.math('MULTIPLY', big, 0.4))
+            rgh = n.mixf(chalk, r0 - 0.06, min(1.0, r0 + 0.18))
+            bump_distance = 0.0006 / s
+        elif kind == 'rust':
+            # Flaking oxide: dark scale, orange blooms, and pits.
+            flakes = n.noise(7 * s, 8, 0.74)
+            col = n.ramp(flakes, [(0.42, _mul(c1, 0.75)), (0.5, _lerp(c1, c2, 0.45)), (0.58, c2)])
+            blooms = n.step(0.54, 0.62, n.noise(24 * s, 6, 0.75))
+            col = n.mix(n.math('MULTIPLY', blooms, 0.55), col, _mul(c2, 1.4))
+            pits = n.step(0.2, 0.06, n.voronoi(46 * s))
+            col = n.mix(n.math('MULTIPLY', pits, 0.6), col, _mul(c1, 0.4))
+            height = n.math('ADD', n.math('MULTIPLY', n.step(0.44, 0.56, flakes), 0.8), n.math('MULTIPLY', fine, 0.4))
+            height = n.math('SUBTRACT', height, n.math('MULTIPLY', pits, 0.5))
+            rgh = n.mixf(blooms, r0 - 0.1, min(1.0, r0 + 0.06))
+            bump_distance = 0.006 / s
     vary = d['vary']
     col = n.value(col, n.math('ADD', 1.0 - vary, n.math('MULTIPLY', tone, 2 * vary)))
     if kind in ('wood', 'clay', 'brick'):

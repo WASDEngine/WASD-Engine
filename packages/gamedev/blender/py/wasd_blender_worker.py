@@ -9,9 +9,10 @@ then one ``{"id", "ok": true, "result"}`` or
 Standard output and standard error stay log streams. Requests run one at a
 time on the main thread. Replies never contain NaN, Infinity, or integers that
 a JavaScript number cannot hold exactly, and a reply line longer than the
-server accepts becomes an error reply. The worker exits with ``os._exit(0)``
-after the ``shutdown`` reply, because Blender can crash in its own exit
-handlers after some exporters ran.
+server accepts becomes an error reply. The worker exits with code 0 after the
+``shutdown`` reply without Blender's own cleanup (``_exit_now``), in which
+Blender can crash after some exporters ran and, on Windows, after it drew on
+the graphics card.
 
 Standard input closing without a ``shutdown`` request, or the reply pipe
 losing its reader, means the server is gone. A thread checks the reply pipe
@@ -19,7 +20,7 @@ every second, so the worker notices this also in the middle of a request,
 once the running code lets Python threads run. The worker then ends at once:
 when it leads its own process group, which the server gives it on POSIX, it
 kills the group with SIGKILL, so processes that executed code started end
-with it; otherwise it exits with ``os._exit``.
+with it; otherwise it exits as after ``shutdown``.
 
 Script mode: when the ``WASD_BLENDER_SCRIPT`` environment variable names a
 Python file, the worker serves no requests. It opens the .blend file that
@@ -55,6 +56,11 @@ import threading
 import time
 import traceback
 import types
+
+try:
+    import _winapi
+except ImportError:
+    _winapi = None  # Python has it only on Windows.
 
 # The bpy wheel registers Blender's built-in modules when bpy loads, so bpy comes first.
 import bpy  # isort: skip
@@ -2244,13 +2250,23 @@ METHODS = {
 }
 
 
+def _exit_now(code):
+    """End this process with ``code`` at once, without Blender's own cleanup, in which Blender can crash although the
+    work is done. On Windows ``os._exit`` still runs the static destructors of every loaded library, and after Blender
+    drew on the graphics card the one of its Vulkan instance crashes, which would replace ``code`` with the crash's.
+    A process that terminates itself runs none of them."""
+    if _winapi is not None:
+        _winapi.TerminateProcess(_winapi.GetCurrentProcess(), code)
+    os._exit(code)
+
+
 def _end_worker(code):
     """End the worker at once. When it leads its process group, as the server starts it on POSIX,
     kill the group with SIGKILL, so processes that executed code started end with it; otherwise
     exit with ``code``."""
     if hasattr(os, 'killpg') and os.getpgrp() == os.getpid():
         os.killpg(os.getpid(), signal.SIGKILL)
-    os._exit(code)
+    _exit_now(code)
 
 
 def _end_when_unread(fd):
@@ -2290,7 +2306,7 @@ def main():
     except OSError as error:
         sys.stderr.write(f'wasd_blender_worker: file descriptor {REPLY_FD} must be the reply pipe ({error})\n')
         sys.stderr.flush()
-        os._exit(2)
+        _exit_now(2)
     _watch_server()
     _line_buffered()
     # Blender may replace sys.stdin; requests always come from the inherited descriptor 0.
@@ -2312,7 +2328,7 @@ def main():
     replies.flush()
     sys.stdout.flush()
     sys.stderr.flush()
-    os._exit(0)
+    _exit_now(0)
 
 
 SCRIPT_VARIABLE = 'WASD_BLENDER_SCRIPT'
@@ -2334,14 +2350,14 @@ def _exit_code(code):
 
 
 def _end_run(code):
-    """Flush the run's output and exit with ``code`` at once, as the worker does, since Blender can crash in its own
-    exit handlers. The server stops the processes that the script left running."""
+    """Flush the run's output and exit with ``code`` at once, as the worker does, since a crash in Blender's own cleanup
+    would make a finished run count as failed. The server stops the processes that the script left running."""
     for stream in (sys.stdout, sys.stderr):
         try:
             stream.flush()
         except (OSError, ValueError):
             continue  # A closed or broken stream has nothing more to give.
-    os._exit(code)
+    _exit_now(code)
 
 
 def run_script(script):
