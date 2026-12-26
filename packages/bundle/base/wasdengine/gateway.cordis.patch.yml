@@ -38,7 +38,10 @@
 # quotes to connected agents (game-mcp's free-plan.ts); and the question what
 # stopped the account at a checkout (checkout-question), which the sidebar asks
 # once (wasdengine-checkout-question.tsx). The service sends each only to an app
-# that names it, so apps that cannot show one never receive it.
+# that names it, so apps that cannot show one never receive it. The app also names
+# the computer it runs on (reportComputer), because the service gives its free AI
+# credits and the Pro offer once per computer, so that its sign-in page can say
+# when another account got them.
 - id: deepseek-account
   config:
     platformOrigin: &wasdengine-platform-origin !!js >-
@@ -53,6 +56,7 @@
     desktopPlatform: !!js "ctx.get('profileContext')?.name === 'desktop' && ['darwin', 'win32', 'linux'].includes(process.platform) ? process.platform : null"
     accountRequestHeaders:
       x-wasd-offers: pro-offer, checkout-question
+    reportComputer: true
 
 # Account route: x-dsh-auth-token to <API origin>/v1/messages; the model list
 # follows GET <API origin>/models.

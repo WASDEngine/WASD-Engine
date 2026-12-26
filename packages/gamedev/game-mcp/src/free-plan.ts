@@ -1,6 +1,7 @@
 /**
  * WASD Engine accounts whose AI usage is used up, as agents connected through WASD Engine's MCP server meet them. While
- * the signed-in account is on Free with its AI usage used up, its free AI credits or its usage for the month, and auto
+ * the signed-in account is on Free with its AI usage used up, its free AI credits or its usage for the month, or never
+ * had any, because another account got the free AI credits of this computer, which gives them once, and auto
  * recharge off or at its cap for the month, the server refuses every tool call ({@link FreePlan.refusal}) with the page
  * that upgrades the account to Pro: the page of the account's Pro offer, whose terms the refusal states, when the
  * account service makes it one, as its A/B test does. With auto recharge on and below its cap, the account's next
@@ -87,6 +88,8 @@ interface Reading {
    * Free account's credits, which do not refresh.
    */
   readonly refreshesAt?: number
+  /** True while the account has no AI usage because another account got the free AI credits of this computer; absent otherwise. */
+  readonly creditsTaken?: true
   /** Why the last auto recharge charge failed, which turned auto recharge off; absent otherwise. */
   readonly rechargeFailure?: string
   /**
@@ -254,30 +257,40 @@ function spendingTools(providers: readonly NamedProvider[]): string {
 
 /**
  * Why every tool call of a Free account is refused, as the agent reads it: its free AI credits, which do not refresh,
- * or its usage for the month, until the day it refreshes, with what ends it, a usage reset the account holds among it,
+ * or its usage for the month, until the day it refreshes, or that another account got the free AI credits of this
+ * computer, with how the user gets at what is left of them; with what ends it, a usage reset the account holds among it,
  * why auto recharge turned off, and that it reached its cap, if it did.
  * @param reading - the reading that found the account on Free with its usage used up.
  * @returns the reason.
  */
 function refusedReason(reading: ExhaustedReading): string {
-  let used = 'free AI credits, which do not refresh'
+  let why = 'The user\'s WASD Engine Free plan has used up its free AI credits, which do not refresh'
   let until = reading.resets === undefined ? 'they upgrade to Pro' : 'they use a usage reset or upgrade to Pro'
+  let elsewhere = ''
   if (reading.refreshesAt !== undefined) {
-    used = 'AI usage for this month'
+    why = 'The user\'s WASD Engine Free plan has used up its AI usage for this month'
     until += `${reading.resets === undefined ? '' : ','} or the usage refreshes on ${dayOf(reading.refreshesAt)}`
+  } else if (reading.creditsTaken === true) {
+    why = 'The user\'s WASD Engine account has no AI usage, because another account got this computer\'s free AI credits, which WASD Engine '
+      + 'gives once per computer'
+    elsewhere = ' If that account is theirs too, they can use what is left of those credits by signing in to the WASD Engine app with it.'
   }
-  return `The user's WASD Engine Free plan has used up its ${used}, so WASD Engine refuses every call of its game tools until ${until}.`
-    + rechargeReason(reading)
+  return `${why}, so WASD Engine refuses every call of its game tools until ${until}.${elsewhere}${rechargeReason(reading)}`
 }
 
 /**
  * The request to tell the user what upgrading a Free account to Pro would give their game, naming the providers that
- * spend the account's usage.
+ * spend the account's usage, after why its calls are refused when they cannot know: another account got the free AI
+ * credits of this computer.
+ * @param reading - the reading that found the account on Free with its usage used up.
  * @param providers - the providers that spend the account's usage.
  * @returns the request.
  */
-function proPitch(providers: readonly NamedProvider[]): string {
-  return 'Tell the user, in a sentence or two, what upgrading to Pro would give the game you are making: WASD Engine\'s game tools again, '
+function proPitch(reading: ExhaustedReading, providers: readonly NamedProvider[]): string {
+  const [tell, tools] = reading.creditsTaken === true
+    ? ['Tell the user so first, and then,', 'game tools']
+    : ['Tell the user,', 'game tools again']
+  return `${tell} in a sentence or two, what upgrading to Pro would give the game you are making: WASD Engine's ${tools}, `
     + `and AI usage every month for ${spendingTools(providers)}, ${USAGE_GAIN}`
 }
 
@@ -299,7 +312,7 @@ interface RefusalPages {
  * @returns the request.
  */
 function refusedRequest(pages: RefusalPages, reading: ExhaustedReading, providers: readonly NamedProvider[]): string {
-  if (reading.resets === undefined) return `${proPitch(providers)} ${upgradeLink(pages.upgrade, reading.offer)} ${waitFor(reading)}`
+  if (reading.resets === undefined) return `${proPitch(reading, providers)} ${upgradeLink(pages.upgrade, reading.offer)} ${waitFor(reading)}`
   const links = reading.offer === undefined
     ? `where they can do either: ${pages.plans}.`
     : `where they can use a reset: ${pages.plans}. ${upgradeLink(pages.upgrade, reading.offer)}`
@@ -313,12 +326,26 @@ function refusedRequest(pages: RefusalPages, reading: ExhaustedReading, provider
  * @returns the request.
  */
 function waitFor(reading: ExhaustedReading): string {
-  return `Call a WASD Engine game tool again only once they say they have ${reading.resets === undefined ? 'upgraded' : 'used a reset or upgraded'}.`
+  const done = [...reading.resets === undefined ? [] : ['used a reset'], 'upgraded', ...reading.creditsTaken === true ? ['signed in with the other account'] : []]
+  return `Call a WASD Engine game tool again only once they say they have ${listed(done, 'or')}.`
+}
+
+/**
+ * Why the game tools of a refused Free account are off, as the user reads it beside the page.
+ * @param reading - the reading that found the account on Free with its usage used up.
+ * @returns the sentence.
+ */
+function toolsOff(reading: ExhaustedReading): string {
+  if (reading.refreshesAt !== undefined) return `Your AI usage is used up until ${dayOf(reading.refreshesAt)}, so WASD Engine's game tools are off until then.`
+  return reading.creditsTaken === true
+    ? 'Another account got this computer\'s free AI credits, which each computer gets once, so WASD Engine\'s game tools are off.'
+    : 'Your free AI credits are used up, so WASD Engine\'s game tools are off.'
 }
 
 /**
  * The refusal of every tool call of a Free account whose AI usage is used up: with a refresh time, its usage for the
- * month; without one, its free AI credits, which do not refresh. The user's client shows the message beside the page,
+ * month; without one, its free AI credits, which do not refresh, or that another account got those of this computer. The
+ * user's client shows the message beside the page,
  * and may show only its first line, so it starts with why and what the page does. While the account holds a usage
  * reset, the page is the plans page and the message names the reset first, with the day it expires, if it does;
  * otherwise the page upgrades the account to Pro, and the message states the terms of the account's Pro offer, if it
@@ -329,13 +356,11 @@ function waitFor(reading: ExhaustedReading): string {
  * @returns the refusal.
  */
 function usageOffer(pages: RefusalPages, reading: ExhaustedReading, providers: readonly NamedProvider[]): UsageOffer {
-  const used = reading.refreshesAt === undefined
-    ? 'Your free AI credits are used up, so WASD Engine\'s game tools are off.'
-    : `Your AI usage is used up until ${dayOf(reading.refreshesAt)}, so WASD Engine's game tools are off until then.`
+  const used = toolsOff(reading)
   const passOn = `${refusedReason(reading)} ${refusedRequest(pages, reading, providers)}`
   if (reading.resets === undefined) {
     const terms = reading.offer === undefined ? '' : ` Pro: ${offerTerms(reading.offer)}`
-    return { url: pages.upgrade, message: `${used} Upgrade to Pro to keep using them.${terms}`, passOn }
+    return { url: pages.upgrade, message: `${used} Upgrade to Pro to ${reading.creditsTaken === true ? 'use' : 'keep using'} them.${terms}`, passOn }
   }
   const [held, first, one] = reading.resets === 1
     ? ['1 usage reset', 'which', 'it']
@@ -647,6 +672,7 @@ export class FreePlan {
         // which a refused call would never make.
         exhausted: usedUp && allowance.plan === 'free' && (recharge?.enabled !== true || recharge.capped === true),
         ...Number.isFinite(refreshesAt) ? { refreshesAt } : {},
+        ...allowance?.freeCreditRefused === true ? { creditsTaken: true as const } : {},
         ...rechargeFailure === undefined ? {} : { rechargeFailure },
         ...recharge?.capped === true ? { rechargeCapped: true as const } : {},
         ...resets?.usable === true ? { resets: resets.held } : {},

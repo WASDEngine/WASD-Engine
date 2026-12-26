@@ -774,6 +774,7 @@ describe.each([...profiles.keys()].filter(name => name !== CUA_MCP))('%s profile
       expect(config.allowLoopbackHttp).toBe(true)
       // The account reads ask for the Pro offer and the checkout question that the sidebar shows.
       expect(config.accountRequestHeaders).toEqual({ 'x-wasd-offers': 'pro-offer, checkout-question' })
+      expect(config.reportComputer).toBe(true)
     }
     if (mounts('llm-deepseek-account')) {
       expect(expression(configOf(row(fork.rows, 'llm-deepseek-account')).baseURL, 'llm-deepseek-account.baseURL')).toBe(api)

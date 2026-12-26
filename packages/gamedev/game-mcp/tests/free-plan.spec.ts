@@ -6,7 +6,8 @@
  * would give their game, and gives the page. The account is read again at every refused call, so an upgrade lets the
  * next call run, and otherwise once a minute and after a call of a tool that spends the usage, which a read that
  * started before the call ended does not answer. A Free account whose free credits, which do not refresh, are used up
- * is told so. When the account service offers the Free account Pro, the page is the offer's, the page's message states
+ * is told so, and one that never had any, because another account got those of this computer, is told why and how to use
+ * what is left of them. When the account service offers the Free account Pro, the page is the offer's, the page's message states
  * the offer's terms, and the texts ask the agent to quote them with the link. A paid plan keeps every tool, and its
  * failed call of a tool that spends the usage becomes a text with the plans page, which offers no auto recharge once it
  * reached its cap, and on the top plan then only asks the agent to wait. While the account holds a usage reset, every
@@ -77,6 +78,8 @@ let usage: {
   plan?: 'free' | 'pro' | 'max'
   usedUp: boolean
   refreshesAt?: string
+  /** Whether another account got the free credits of this computer, so this one has none. */
+  creditsTaken?: boolean
   recharging?: boolean
   failure?: string
   capped?: boolean
@@ -127,6 +130,7 @@ async function composition(): Promise<Context> {
         allowance: {
           remainingPercent: 0, remainingShare: 0, ...(usage.refreshesAt === undefined ? {} : { refreshesAt: usage.refreshesAt }),
           ...(usage.plan === undefined ? {} : { plan: usage.plan }), usedUp: usage.usedUp, ...autoRecharge(),
+          ...(usage.creditsTaken === true ? { freeCreditRefused: true } : {}),
           ...usageResets(),
           ...(usage.offer === undefined ? {} : { proOffer: usage.offer }),
         },
@@ -303,6 +307,32 @@ describe('a Free account whose usage is used up', () => {
     expect(message).not.toMatch(/month|refresh/iu)
     const other = await connect({}, 'codex')
     expect(text(await other.callTool(ECHO))).toBe(PASS_ON(reason))
+  }, TIMEOUT)
+
+  it('is told that another account got this computer\'s free credits, and how to use what is left of them', async () => {
+    usage = { plan: 'free', usedUp: true, creditsTaken: true }
+    const { client, asked } = await asking('cancel')
+    const reason = (until: string): string => 'The user\'s WASD Engine account has no AI usage, because another account got this computer\'s free AI '
+      + `credits, which WASD Engine gives once per computer, so WASD Engine refuses every call of its game tools until they ${until}. If that account `
+      + 'is theirs too, they can use what is left of those credits by signing in to the WASD Engine app with it.'
+    const pitch = 'Tell the user so first, and then, in a sentence or two, what upgrading to Pro would give the game you are making: WASD Engine\'s '
+      + `game tools, and AI usage every month for ${GAIN}`
+    const wait = (done: string): string => `Call a WASD Engine game tool again only once they say they have ${done} signed in with the other account.`
+    const passOn = `${reason('upgrade to Pro')} ${pitch} ${LINK} ${wait('upgraded or')}`
+    expect(text(await client.callTool(ECHO))).toBe(passOn.replace(pitch, `The user did not upgrade on the page. ${pitch}`))
+    const why = 'Another account got this computer\'s free AI credits, which each computer gets once, so WASD Engine\'s game tools are off.'
+    expect((asked[0] as { readonly message: string }).message).toBe(`${why} Upgrade to Pro to use them.`)
+    const other = await connect({}, 'codex')
+    expect(text(await other.callTool(ECHO))).toBe(passOn)
+    // A usage reset that WASD Engine sent the account gives it credits, as people who share a computer get them.
+    usage = { ...usage, resets: 1 }
+    const told = text(await other.callTool(ECHO))
+    expect(told).toContain(`${reason('use a usage reset or upgrade to Pro')} They have 1 usage reset, which fills their AI credits back up to 100%`)
+    expect(told).toContain(wait('used a reset, upgraded, or'))
+    await client.callTool(ECHO)
+    expect((asked.at(-1) as { readonly message: string }).message).toBe(`${why} You have 1 usage reset. Use it to fill your AI credits back up to `
+      + '100%, or upgrade to Pro.')
+    expect(runs).toBe(0)
   }, TIMEOUT)
 
   it('runs every call while auto recharge is on, whose next request that spends usage charges a recharge', async () => {

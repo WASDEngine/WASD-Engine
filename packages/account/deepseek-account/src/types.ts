@@ -66,7 +66,8 @@ export interface AccountWallet {
 /**
  * WASD Engine: how much of the plan's monthly AI usage is left, which the WASD Engine account service reports with
  * the wallets in place of a dollar balance; other services report none. On Free, which includes no monthly AI usage,
- * the service reports the credits left as a share of the free credits every account gets once, which do not refresh.
+ * the service reports the credits left as a share of the free credits, which each computer gives once, to the first
+ * account that signs in on it, and which do not refresh.
  */
 export interface AccountAllowance {
   /** Whole percent left, from 0 to 100, rounded down so it never shows more than is left. */
@@ -99,6 +100,11 @@ export interface AccountAllowance {
    */
   readonly usedUp?: boolean
   /**
+   * True while a Free account is out of AI usage because another account got the free credits of its computer; absent
+   * otherwise, also once the account has used AI credits that it got in another way.
+   */
+  readonly freeCreditRefused?: true
+  /**
    * The service's offer of Pro to a Free account that never had a plan, for apps whose summary request names the
    * offer; absent otherwise.
    */
@@ -115,7 +121,7 @@ export interface AccountAllowance {
 }
 /**
  * WASD Engine: the usage resets the account holds, which the people who run the service send. Each one sets the plan's
- * monthly AI usage back to all of it, once, or a Free account's credits back to the free credits every account gets.
+ * monthly AI usage back to all of it, once, or a Free account's credits back to all of the free credits.
  * The service uses the one that expires first, and reports none that has expired.
  */
 export interface AccountUsageResets {

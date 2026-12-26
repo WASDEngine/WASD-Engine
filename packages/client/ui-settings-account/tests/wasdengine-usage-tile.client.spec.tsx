@@ -3,7 +3,8 @@
  * WASD Engine's out-of-usage tile (fork-owned drift spec; `wasdengine/FORK.md` lists the fork changes): a turn the
  * gateway refused because the account's AI usage is used up ends in the transcript with the tile, in place of Chat's
  * failure row and Failed status. While the account service reports the usage used up, the tile says why, a Free
- * account's free credits or the usage until the day it refreshes, and offers more, each way in a part of its own
+ * account's free credits, or that another account got those of this computer, or the usage until the day it
+ * refreshes, and offers more, each way in a part of its own
  * with its button. A usage reset that the account holds comes first, with until which day the next one works, if it
  * expires, and its button opens the usage reset dialog; then come the offers: the next plan, for a Free account
  * through the offer of the account's A/B test when there is one, with about how many images or minutes of music it
@@ -101,6 +102,18 @@ describe('WASD Engine out-of-usage tile', () => {
     expect(shown()).toEqual([copy.usageTileCreditsTitle, 'Pro plan', copy.usageTilePlanMore, '[* Upgrade]'])
     fireEvent.click(screen.getByRole('button', { name: copy.usageTileUpgrade }))
     expect(open).toHaveBeenCalledWith('top-up', expect.any(Function))
+  })
+
+  it('tells a Free account that another one got this computer\'s free credits, how often it gives them, and where the rest is', () => {
+    mountTile(account({ ...free, freeCreditRefused: true }), { desktop: true, offer: OFFER })
+    const title = 'Another account got this computer\'s free AI credits'
+    const rule = 'Each computer gets them once. To use what\'s left of them, sign in with that account.'
+    expect(screen.getByRole('region', { name: title }).getAttribute('data-wasdengine-usage-tile')).toBe('pro')
+    expect(shown()).toEqual([title, rule, 'Pro plan', OFFER.terms, `[* ${OFFER.label}]`])
+    cleanup()
+    // A usage reset that WASD Engine sent the account comes first, under the same words.
+    mountTile(account({ ...free, freeCreditRefused: true, usageResets: { held: 1, next: RESET, usable: true } }))
+    expect(shown().slice(0, 4)).toEqual([title, rule, 'You have 1 usage reset. Use it to fill your AI credits back up to 100%.', '[* Use reset]'])
   })
 
   it('shows the Pro offer of the account\'s A/B test and opens its page in the browser, reading the account on return', () => {
