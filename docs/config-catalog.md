@@ -7361,7 +7361,10 @@ export interface Config {
   dataRoot: string
   /** The Unreal Engine release to use, `major.minor`. */
   engineVersion: string
-  /** Absolute folder containing `Engine`. Empty prefers WASD Engine's managed build over Epic's installation. */
+  /**
+   * Absolute folder containing `Engine`, the only engine that WASD Engine then uses. Empty uses WASD Engine's own build once
+   * it is installed and the user accepted its license, and until then the engine that Epic's launcher installed.
+   */
   engineRoot: string
   /** The version of WASD Engine's own build of Unreal Engine, which names its folder. */
   ownBuildVersion: string

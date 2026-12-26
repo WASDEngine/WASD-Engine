@@ -8,7 +8,7 @@ import {
   chosenEngines, createEnginesModel, FOLLOW_RETRY_INITIAL_MS, FOLLOW_RETRY_MAX_MS, offeredEngines, refusalOf, suggestedEngine,
   type EnginesModelOptions, type EnginesSnapshot, type ViewDelivery,
 } from '../src/client/model.ts'
-import type { GameEngineId, GameEnginesView, GameEngineState } from '../src/types.ts'
+import type { GameEngineId, GameEngineOwnBuild, GameEnginesView, GameEngineState } from '../src/types.ts'
 
 beforeEach(() => { vi.useFakeTimers() })
 afterEach(() => { vi.useRealTimers() })
@@ -323,6 +323,25 @@ describe('accepting a license', () => {
     expect(refusalOf(snapshot(), 'unreal')).toBe('No space left.')
     model.accept('unreal', '2026-12-10')
     expect(snapshot().refused).toBeNull()
+    await settle()
+    expect(snapshot().refused).toBeNull()
+  })
+
+  it.each<GameEngineState>(['ready', 'missing', 'installing'])('says why the Host refused it for WASD Engine\'s own build beside an engine that is %s, until that build installs', async (state) => {
+    const { model, streams, accepts, listener, snapshot } = setup()
+    const terms = { version: '2026-12-10', url: 'https://example.test/license' }
+    const beside = (ownBuild: GameEngineOwnBuild): GameEnginesView => ({ chosen: ['unreal'], engines: [{ id: 'unreal', state, ownBuild }] })
+    model.observable.subscribe(listener)
+    streams[0]!.push(beside({ state: 'missing', terms }))
+    await settle()
+    accepts.mockResolvedValue('Read it again.')
+    model.accept('unreal', '2026-12-10')
+    await settle()
+    expect(refusalOf(snapshot(), 'unreal')).toBe('Read it again.')
+    streams[0]!.push(beside({ state: 'missing', terms, downloadBytes: 5e9 }))
+    await settle()
+    expect(refusalOf(snapshot(), 'unreal')).toBe('Read it again.')
+    streams[0]!.push(beside({ state: 'installing', terms, progress: { phase: 'downloading' } }))
     await settle()
     expect(snapshot().refused).toBeNull()
   })

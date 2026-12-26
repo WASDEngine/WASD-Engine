@@ -6,10 +6,11 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { CommandHost } from '../src/command.ts'
 import { MAX_PENDING } from '../src/connection.ts'
-import { UnrealEditor, UnrealEditors, type EditorsOptions } from '../src/editor.ts'
+import { UnrealEditor, UnrealEditors, type EditorCommand, type EditorsOptions } from '../src/editor.ts'
+import type { ReadyUnreal } from '../src/installation.ts'
 import { editorArgv, UNREAL_ENV, unrealEnv } from '../src/launch.ts'
 import { editorFiles, readProject, type UnrealProject } from '../src/project.ts'
-import { fakeCommands, installFakeUnreal, type FakeUnreal, type FakeUnrealConfig } from './fake-unreal.ts'
+import { fakeCommands, fakePlatform, installFakeUnreal, type FakeUnreal, type FakeUnrealConfig } from './fake-unreal.ts'
 import { going, scratch, until, writeFiles } from './scratch.ts'
 
 vi.mock('../src/project.ts', { spy: true })
@@ -22,18 +23,31 @@ interface Studio extends FakeUnreal {
   readonly prepared: string[]
 }
 
-interface StudioOptions extends Partial<EditorsOptions> {
+interface StudioOptions extends Partial<Omit<EditorsOptions, 'ready'>> {
   /** The grace between asking a process to end and ending it, in milliseconds. Default: the stand-ins'. */
   readonly graceMs?: number
   /** Runs while a project is prepared, as its code compiles. */
   readonly meanwhile?: (project: UnrealProject, signal: AbortSignal) => Promise<unknown>
+  /** The plugin of the engine that is ready, or undefined while none is. Default: `READY`'s. */
+  readonly plugin?: () => string | undefined
 }
 
-async function studio(config: FakeUnrealConfig, { meanwhile, graceMs, ...options }: StudioOptions = {}): Promise<Studio> {
+/** An engine for the commands that a spec writes itself. */
+const READY: ReadyUnreal = {
+  engine: { platform: fakePlatform('mac', '/'), root: '/UE_5.9', version: '5.9.0', build: '61469031' }, plugin: '/data/WasdEngine.uplugin',
+}
+
+async function studio(
+  config: FakeUnrealConfig, { meanwhile, graceMs, plugin = () => READY.plugin, ...options }: StudioOptions = {},
+): Promise<Studio> {
   const folder = await scratch()
   const unreal = await installFakeUnreal(folder, config)
   const prepared: string[] = []
   const commands = await fakeCommands(folder)
+  const ready = (): ReadyUnreal | undefined => {
+    const compiled = plugin()
+    return compiled === undefined ? undefined : { engine: unreal.engine, plugin: compiled }
+  }
   const editors = new UnrealEditors({
     commands: { ...commands, graceMs: graceMs ?? commands.graceMs },
     startTimeoutMs: 20_000,
@@ -43,9 +57,10 @@ async function studio(config: FakeUnrealConfig, { meanwhile, graceMs, ...options
     prepare: async (project, signal) => {
       prepared.push(project.name)
       await meanwhile?.(project, signal)
-      const start = { ready: { engine: unreal.engine, plugin: '/data/WasdEngine.uplugin' }, project, engineArgs: [], longestMs: 60_000 }
-      return { argv: (port, token) => editorArgv(start, port, token), env: unrealEnv(unreal.engine, 'run') }
+      const start = { ready: ready()!, project, engineArgs: [], longestMs: 60_000 }
+      return { ...start.ready, argv: (port, token) => editorArgv(start, port, token), env: unrealEnv(start.ready.engine, 'run') }
     },
+    ready,
     ...options,
   })
   onTestFinished(() => editors.dispose())
@@ -146,7 +161,7 @@ describe('a project\'s editor', () => {
   it('reports a start that takes too long, and one whose program is missing', async () => {
     const slow = await studio({ editor: { neverReady: true } }, { startTimeoutMs: 400 })
     await expect(slow.editors.use(await slow.project('Race'), going, run('1'))).rejects.toThrow('The Unreal editor of Race did not get ready within 0 seconds.')
-    const missing = await studio({}, { prepare: () => Promise.resolve({ argv: () => ['/nowhere/UnrealEditor-Cmd'], env: UNREAL_ENV }) })
+    const missing = await studio({}, { prepare: () => Promise.resolve({ ...READY, argv: () => ['/nowhere/UnrealEditor-Cmd'], env: UNREAL_ENV }) })
     await expect(missing.editors.use(await missing.project('Race'), going, run('1'))).rejects.toThrow('The Unreal editor could not start: ')
   })
 
@@ -212,7 +227,7 @@ describe('a project\'s editor', () => {
 
   it('quotes what it printed as errors when it logged nothing', async () => {
     const argv = (): string[] => ['/bin/sh', '-c', 'echo "dyld: Library not loaded" >&2; exit 134']
-    const { editors, project } = await studio({}, { prepare: () => Promise.resolve({ argv, env: UNREAL_ENV }) })
+    const { editors, project } = await studio({}, { prepare: () => Promise.resolve({ ...READY, argv, env: UNREAL_ENV }) })
     await expect(editors.use(await project('Race'), going, run('1'))).rejects.toThrow('ended with exit code 134. Its log ends with:\ndyld: Library not loaded')
   })
 
@@ -238,8 +253,11 @@ describe('a project\'s editor', () => {
 
   it('starts no process when it is stopped before there is one', async () => {
     const { folder, project, programs } = await studio({})
-    const editor = new UnrealEditor(await readProject(await project('Race')), await fakeCommands(folder), { startTimeoutMs: 1000, callTimeoutMs: 1000, idleMs: 1000, maxEditors: 1 })
-    const starting = editor.start({ argv: () => { throw new Error('asked for a command') }, env: {} })
+    const command: EditorCommand = { ...READY, argv: () => { throw new Error('asked for a command') }, env: {} }
+    const editor = new UnrealEditor(
+      await readProject(await project('Race')), command, await fakeCommands(folder), { startTimeoutMs: 1000, callTimeoutMs: 1000, idleMs: 1000, maxEditors: 1 },
+    )
+    const starting = editor.start()
     await editor.stop()
     await expect(starting).rejects.toThrow('The Unreal editor was stopped.')
     expect(await programs()).toEqual([])
@@ -248,13 +266,16 @@ describe('a project\'s editor', () => {
   it('ends one at once that has no connection yet over which to ask it', async () => {
     const { folder, project } = await studio({})
     const commands = { ...await fakeCommands(folder), graceMs: 10_000 }
-    const editor = new UnrealEditor(await readProject(await project('Race')), commands, { startTimeoutMs: 20_000, callTimeoutMs: 1000, idleMs: 1000, maxEditors: 1 })
     const asked = Promise.withResolvers<undefined>()
     const argv = (): string[] => {
       asked.resolve(undefined)
       return [process.execPath, '-e', 'setInterval(() => {}, 1000)']
     }
-    const starting = expect(editor.start({ argv, env: {} })).rejects.toThrow('The Unreal editor was stopped.')
+    const editor = new UnrealEditor(
+      await readProject(await project('Race')), { ...READY, argv, env: {} }, commands,
+      { startTimeoutMs: 20_000, callTimeoutMs: 1000, idleMs: 1000, maxEditors: 1 },
+    )
+    const starting = expect(editor.start()).rejects.toThrow('The Unreal editor was stopped.')
     await asked.promise
     expect(await soon(editor.stop(), 2000)).toBe('done')
     await starting
@@ -546,6 +567,27 @@ describe('the editors', () => {
     expect(prepared).toHaveLength(1)
   })
 
+  it('start again with the engine that takes the place of theirs, once their changes are saved', async () => {
+    let plugin: string | undefined = '/epic/WasdEngine.uplugin'
+    const { editors, project, prepared, records } = await studio({}, { plugin: () => plugin })
+    const file = await project('Race')
+    const first = await editors.use(file, going, keep)
+    const unsaved = vi.spyOn(first, 'unsaved').mockResolvedValue(true)
+    // While no engine is ready, such as after a look that failed, nothing takes the place of the editor's own.
+    plugin = undefined
+    expect(await editors.use(file, going, keep)).toBe(first)
+    expect(unsaved).not.toHaveBeenCalled()
+    plugin = '/own/WasdEngine.uplugin'
+    expect(await editors.use(file, going, keep)).toBe(first)
+    unsaved.mockResolvedValue(false)
+    const second = await editors.use(file, going, keep)
+    expect([first.over, second.over]).toEqual([true, false])
+    expect(await editors.use(file, going, keep)).toBe(second)
+    expect(prepared).toEqual(['Race', 'Race'])
+    const plugins = (await records()).flatMap(({ args = [] }) => args.filter(arg => arg.startsWith('-PLUGIN=')))
+    expect(plugins).toEqual(['-PLUGIN=/epic/WasdEngine.uplugin', '-PLUGIN=/own/WasdEngine.uplugin'])
+  })
+
   it('end one before a build only when its project changed, after the calls that wait for it', async () => {
     const { editors, project } = await studio({})
     const file = await project('Race')
@@ -818,7 +860,7 @@ describe('the editors', () => {
 
   it('never write compiled Python files into the engine', async () => {
     const { editors, project, folder } = await studio({}, {
-      prepare: () => Promise.resolve({ argv: () => ['/bin/sh', '-c', 'printf %s "$PYTHONDONTWRITEBYTECODE" > out.txt'], env: UNREAL_ENV }),
+      prepare: () => Promise.resolve({ ...READY, argv: () => ['/bin/sh', '-c', 'printf %s "$PYTHONDONTWRITEBYTECODE" > out.txt'], env: UNREAL_ENV }),
     })
     await expect(editors.use(await project('Race'), going, run('1'))).rejects.toThrow('ended with exit code 0')
     expect(await readFile(join(folder, 'Race', 'out.txt'), 'utf8')).toBe('1')

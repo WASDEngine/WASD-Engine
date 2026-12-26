@@ -1,12 +1,13 @@
 /**
  * WASDEngine fork guard: the upgrade reference of the `dsh-doc` skill names the upstream version that each WASD Engine
- * release contains. Upstream files the upgrade guides by its own versions, while an installation reports WASD Engine's.
+ * release contains, and the first directory of WASD Engine's own upgrade guides. Upstream files its guides by its own
+ * versions, while an installation reports WASD Engine's, by which the fork files its guides.
  * The releases are the `v*` tags of the checkout. A shallow clone, such as the one of the fork's checks, has none, so
  * only the merged version is compared there; `wasdengine/FORK.md` runs this spec after every upstream merge.
  */
 
 import { spawnSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
@@ -41,6 +42,13 @@ describe('the upstream versions in the upgrade reference', () => {
   it('end with the merged version, for every release after those of the row before', () => {
     const lastRelease = /\S+$/u.exec(rows.at(-2)?.[0] ?? '')?.[0]
     expect(rows.at(-1)).toEqual([`after ${lastRelease}`, merged])
+  })
+
+  it('stand beside the first directory of WASD Engine\'s own guides', () => {
+    // Upstream numbers its releases below 1.0.0, and WASD Engine wrote its first guide for the upgrade from a later one.
+    const own = readdirSync(join(repoRoot, 'docs/upgrade-guide')).filter(name => /^v[1-9]/u.test(name))
+      .sort((a, b) => a.localeCompare(b, 'en', { numeric: true }))
+    expect(reference).toContain(`the \`upgrade-guide/v<T>/\` directories from \`${own[0]}\` on`)
   })
 
   it.skipIf(!complete)('are those of the releases', () => {

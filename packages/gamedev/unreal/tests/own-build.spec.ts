@@ -268,6 +268,13 @@ describe('WASD Engine\'s own build of Unreal Engine', () => {
     expect(await readdir(root).catch(() => [])).toEqual([])
   })
 
+  it('has no build to download once the manifest lists none for this computer', async () => {
+    const { own } = await installer(published({ manifest: { artifacts: {} } }))
+    expect(await own.find(SOURCE)).toEqual({ state: 'downloadable' })
+    await expect(own.readManifest(going)).rejects.toThrow('is not made for this computer yet')
+    expect(await own.find(SOURCE)).toEqual({ state: 'unavailable' })
+  })
+
   it('downloads no build without the user\'s acceptance in this run', async () => {
     const { own, root, asked } = await installer(published())
     await expect(own.install(SOURCE, () => undefined, going, false)).rejects.toMatchObject({

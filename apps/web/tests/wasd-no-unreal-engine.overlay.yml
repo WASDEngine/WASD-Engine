@@ -1,0 +1,5 @@
+# No Unreal Engine, whichever this computer has: the systems that a game can be exported for depend on the engine.
+- id: unreal
+  config:
+    dataRoot: !!js dshHomePath('unreal')
+    engineRoot: /no-unreal-engine

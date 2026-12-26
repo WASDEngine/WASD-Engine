@@ -3,6 +3,7 @@
  * the locale dictionaries.
  */
 import type {} from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { UnrealExportNotice } from '../types.ts'
 
 /** Locale namespace of the choice of game engines. */
 export const NS = 'gameEngines'
@@ -13,7 +14,13 @@ export const NS = 'gameEngines'
  */
 const UNREAL_NOTICE = 'Unreal®, Unreal Engine®, and the Unreal Engine® logo are trademarks or registered trademarks of Epic Games, Inc. in the United States of America and elsewhere. Other brands or product names are the trademarks of their respective owners.'
 
-/** Shown for new and installed builds. If the obligations change, update EXPORT_NOTICE in unreal/src/installation.ts. */
+/**
+ * The notice about exported games that {@link UNREAL_AGREEMENT} shows, which the user's acceptance names. The Host accepts
+ * its current one alone, so a window that was open while WASD Engine updated cannot accept a notice that it does not show.
+ */
+export const SHOWN_EXPORT_NOTICE: UnrealExportNotice = 'unreal-exports-v1'
+
+/** Shown for new and installed builds. If the obligations change, rename {@link UnrealExportNotice}. */
 const UNREAL_AGREEMENT = {
   en: 'WASD Engine maintains this Unreal Engine fork independently of Epic Games. Games you export contain Unreal Engine technology. By accepting, you agree to Epic’s license for this build and those games, including any royalties due.',
   zh: 'WASD Engine 独立于 Epic Games 维护此 Unreal Engine 分支。你导出的游戏包含 Unreal Engine 技术。点击接受即表示你同意遵守适用于此版本和所导出游戏的 Epic 许可协议，包括其中的分成义务。',
@@ -67,6 +74,8 @@ export const en = {
   'status.needsAgreement': UNREAL_AGREEMENT.en,
   'status.needsAgreementSize': `${UNREAL_AGREEMENT.en} You’ll download about {size} GB.`,
   'status.unsupported': 'Not available on this computer yet',
+  'ownBuild.title': 'WASD Engine\'s own build',
+  'ownBuild.description': 'Includes MetaHuman Creator. Once installed, it runs all your games instead of the engine from Epic Games. It cannot open C++ projects: for those, you have to set WASD Engine back to Epic\'s engine.',
   'action.retry': 'Try again',
   'action.getEngine': 'Get it from Epic Games',
   'action.getXcode': 'Get Xcode',
@@ -136,6 +145,8 @@ export const zh = {
   'status.needsAgreement': UNREAL_AGREEMENT.zh,
   'status.needsAgreementSize': `${UNREAL_AGREEMENT.zh}需下载约 {size} GB。`,
   'status.unsupported': '暂不支持这台电脑',
+  'ownBuild.title': 'WASD Engine 自己的版本',
+  'ownBuild.description': '包含 MetaHuman Creator。安装后由它运行你的所有游戏，不再使用 Epic Games 的引擎。它无法打开 C++ 项目：要使用这类项目，你需要把 WASD Engine 设回 Epic 的引擎。',
   'action.retry': '重试',
   'action.getEngine': '从 Epic Games 获取',
   'action.getXcode': '获取 Xcode',
@@ -195,6 +206,8 @@ export const ja = {
   'status.needsAgreement': UNREAL_AGREEMENT.ja,
   'status.needsAgreementSize': `${UNREAL_AGREEMENT.ja}ダウンロードは約 {size} GB です。`,
   'status.unsupported': 'このパソコンではまだ使えません',
+  'ownBuild.title': 'WASD Engine 独自のビルド',
+  'ownBuild.description': 'MetaHuman Creator を含みます。インストール後は、Epic Games のエンジンの代わりに、すべてのゲームを実行します。C++ プロジェクトは開けません。使うには、WASD Engine の設定を Epic のエンジンに戻す必要があります。',
   'action.retry': 'もう一度試す',
   'action.getEngine': 'Epic Games から入手',
   'action.getXcode': 'Xcode を入手',
@@ -254,6 +267,8 @@ export const es = {
   'status.needsAgreement': UNREAL_AGREEMENT.es,
   'status.needsAgreementSize': `${UNREAL_AGREEMENT.es} La descarga es de unos {size} GB.`,
   'status.unsupported': 'Aún no está disponible en este ordenador',
+  'ownBuild.title': 'Versión propia de WASD Engine',
+  'ownBuild.description': 'Incluye MetaHuman Creator. Una vez instalada, ejecuta todos tus juegos en lugar del motor de Epic Games. No puede abrir proyectos con C++: para ellos, tienes que configurar WASD Engine de nuevo con el motor de Epic.',
   'action.retry': 'Reintentar',
   'action.getEngine': 'Obtenerlo en Epic Games',
   'action.getXcode': 'Obtener Xcode',
@@ -313,6 +328,8 @@ export const fr = {
   'status.needsAgreement': UNREAL_AGREEMENT.fr,
   'status.needsAgreementSize': `${UNREAL_AGREEMENT.fr} Le téléchargement fait environ {size} Go.`,
   'status.unsupported': 'Pas encore disponible sur cet ordinateur',
+  'ownBuild.title': 'Version propre à WASD Engine',
+  'ownBuild.description': 'Inclut MetaHuman Creator. Une fois installée, elle exécute tous vos jeux à la place du moteur d’Epic Games. Elle ne peut pas ouvrir les projets en C++ : pour ceux-ci, vous devez régler de nouveau WASD Engine sur le moteur d’Epic.',
   'action.retry': 'Réessayer',
   'action.getEngine': 'L’obtenir chez Epic Games',
   'action.getXcode': 'Obtenir Xcode',
@@ -372,6 +389,8 @@ export const de = {
   'status.needsAgreement': UNREAL_AGREEMENT.de,
   'status.needsAgreementSize': `${UNREAL_AGREEMENT.de} Der Download umfasst etwa {size} GB.`,
   'status.unsupported': 'Auf diesem Computer noch nicht verfügbar',
+  'ownBuild.title': 'Eigener Build von WASD Engine',
+  'ownBuild.description': 'Enthält MetaHuman Creator. Nach der Installation führt er alle Ihre Spiele anstelle der Engine von Epic Games aus. C++-Projekte kann er nicht öffnen: Für diese müssen Sie WASD Engine wieder auf die Engine von Epic umstellen.',
   'action.retry': 'Erneut versuchen',
   'action.getEngine': 'Bei Epic Games holen',
   'action.getXcode': 'Xcode holen',
@@ -431,6 +450,8 @@ export const ru = {
   'status.needsAgreement': UNREAL_AGREEMENT.ru,
   'status.needsAgreementSize': `${UNREAL_AGREEMENT.ru} Размер загрузки около {size} ГБ.`,
   'status.unsupported': 'Пока недоступен на этом компьютере',
+  'ownBuild.title': 'Собственная сборка WASD Engine',
+  'ownBuild.description': 'Включает MetaHuman Creator. После установки все ваши игры запускает она, а не движок от Epic Games. Проекты на C++ она открыть не может: для них нужно снова настроить WASD Engine на движок от Epic.',
   'action.retry': 'Повторить',
   'action.getEngine': 'Получить у Epic Games',
   'action.getXcode': 'Получить Xcode',
@@ -490,6 +511,8 @@ export const pt = {
   'status.needsAgreement': UNREAL_AGREEMENT.pt,
   'status.needsAgreementSize': `${UNREAL_AGREEMENT.pt} O download é de cerca de {size} GB.`,
   'status.unsupported': 'Ainda não disponível neste computador',
+  'ownBuild.title': 'Versão própria do WASD Engine',
+  'ownBuild.description': 'Inclui o MetaHuman Creator. Depois de instalada, ela executa todos os seus jogos no lugar do motor da Epic Games. Ela não consegue abrir projetos em C++: para eles, você precisa configurar o WASD Engine de novo com o motor da Epic.',
   'action.retry': 'Tentar de novo',
   'action.getEngine': 'Obter na Epic Games',
   'action.getXcode': 'Obter o Xcode',

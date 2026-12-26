@@ -264,6 +264,7 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'gameEngines/acceptTerms': 'owner-only', // owner accepts an engine's license for the owner's computer (WASD Engine)
   'gameEngines/setMetaHumanCloud': 'owner-only', // only the owner may start Epic sign-in and enable cloud requests
   'gameEngines/installEngine': 'owner-only', // owner installs an engine on the owner's computer (WASD Engine)
+  'gameEngines/installOwnBuild': 'owner-only', // owner installs WASD Engine's build of an engine on the owner's computer (WASD Engine)
   'toolSetup/retry': 'owner-only', // owner tries the failed downloads to the owner's computer again (WASD Engine)
   'cuaAccess/animationsAvailable': 'owner-only', // owner computer-use permissions
   'cuaAccess/applicationIcons': 'owner-only', // owner computer-use permissions

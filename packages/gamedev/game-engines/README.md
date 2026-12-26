@@ -54,9 +54,9 @@ Only the Desktop app shows the introduction. With another Host the user chooses 
 
 A chosen engine that is missing, or whose last installation failed, installs when its plugin registers it, which happens at each start of the Host, and whenever the choice changes. The user goes on meanwhile. An engine that the user picks [for a new game](#the-engine-of-a-new-game) joins the choice. Turning an engine off withdraws its tools; it neither stops a running installation nor removes the engine's files, so turning the engine on again needs no second download.
 
-The [set-up of the app's tools](../game-tool-setup/README.md) shows the installation of each engine whose tools agents get beside those of the other tools, in the introduction and at the foot of the left Sidebar, and tries a failed one again, except after a wrong file (`wrongFile` in the view), which only the user's **Try again** and the next start of the Host download once more. It leaves an engine out while the engine waits for something that only the user can do, and before a choice until an agent's call installs it.
+The [set-up of the app's tools](../game-tool-setup/README.md) shows the installation of each engine whose tools agents get beside those of the other tools, in the introduction and at the foot of the left Sidebar, and tries a failed one again, except after a wrong file (`wrongFile` in the view), which only the user's **Try again** and the next start of the Host download once more. It leaves an engine out while the engine waits for something that only the user can do, and before a choice until an agent's call installs it. The installation of WASD Engine's own build beside an engine that already runs shows only on that engine's [card and row](#what-a-state-shows).
 
-The [Godot plugin](../godot/README.md) downloads the Godot runtime. On Apple silicon Macs and Windows x64, the [Unreal plugin](../unreal/README.md) prefers WASD Engine's managed build with MetaHuman Creator, even when Epic's engine is present. The user accepts Epic's license in WASD Engine before the background download. An explicit engine folder or the absence of a managed build selects an external installation.
+The [Godot plugin](../godot/README.md) downloads the Godot runtime. On Apple silicon Macs and Windows x64, the [Unreal plugin](../unreal/README.md#what-the-user-installs) installs WASD Engine's own build, which includes MetaHuman Creator, in the background once the user accepted Epic's license in WASD Engine. Until that build is installed, Unreal games run with the engine that the user has from Epic Games, if any.
 
 <a id="the-introductions-step"></a>
 ### The introduction's step
@@ -80,7 +80,7 @@ Settings › General shows **Game engines** with the state of each engine and a 
 | `missing`, needs `engine` | Which version of Unreal Engine to install | Open Epic Games' [download page](https://www.unrealengine.com/download) |
 | `missing`, needs `xcode` | To install Xcode and open it once; how to select one that is not at `/Applications/Xcode.app` is in the error of the engine's tools | Open Xcode's page in the App Store |
 | `missing`, needs `visualStudio` | To install or update Visual Studio, and with which of its parts | Open Visual Studio's [download page](https://visualstudio.microsoft.com/downloads/) |
-| `missing`, needs `agreement` | That WASD Engine installs its own build of the engine, a fork maintained independently of Epic Games, how much it downloads once known, and that the license applies to the user's games too | Read the license that `terms` links, and **Accept and install**, which calls `gameEngines/acceptTerms` with the license's version; when the Host refuses it, the engine's status says why until the user accepts again |
+| `missing`, needs `agreement` | That WASD Engine installs its own build of the engine, a fork maintained independently of Epic Games, how much it downloads once known, and that the license applies to the user's games too | Read the license that `terms` links, and **Accept and install**, which calls `gameEngines/acceptTerms` with the license's version and the name of the notice about exported games that the window shows; when the Host refuses it, the engine's status says why until the user accepts again |
 | `installing` | What the installation is doing, with a percentage and a bar while a download of known size runs | — |
 | `ready` | The installed version, and for an engine with `terms` that it is WASD Engine's own build, a fork maintained independently of Epic Games | Read the license |
 | `failed` | Why the installation stopped; with `wrongFile`, that the file on the engine's server is not the expected one and an update brings the right one | Try again |
@@ -88,12 +88,22 @@ Settings › General shows **Game engines** with the state of each engine and a 
 
 The links and the buttons show only for a chosen engine, except the license's link.
 
+An engine that the user has from its maker stays usable while WASD Engine offers its own build of it, as the [Unreal plugin](../unreal/README.md#what-the-user-installs) does. The view's `ownBuild` then says how far that build is, and the card and the row show it under the engine's own state, as the table above shows a state:
+
+| `ownBuild` | The card and the row say | The user can |
+|---|---|---|
+| `missing`, only for a chosen engine | What the build adds, that it runs all of the user's games in place of the engine from Epic Games, that it opens no C++ project, for which the user has to set WASD Engine back to that engine, and what the row for `agreement` says | Read the license, and **Accept and install** |
+| `installing` | What the installation is doing, with its percentage and bar | Read the license |
+| `failed` | Why the installation stopped | Read the license, and try again, which calls `gameEngines/installOwnBuild` |
+
+While the build is offered, the engine's own state does not say that MetaHuman Creator is unavailable, since the offer says that the build includes it.
+
 When the Unreal plugin reports `metaHumanCoreData`, the engine card and Settings show whether MetaHuman Creator Core Data is included in the download or already installed. This status covers the files only. Once Unreal and Core Data are ready, **Settings › General › Game engines** offers **High-fidelity MetaHumans**. The introduction mentions this option without starting sign-in. See [Unreal](../unreal/README.md) for the data that Epic receives and the local fallback.
 
 <a id="the-engine-of-a-new-game"></a>
 ### The engine of a new game
 
-Two dialogs show the engines as cards under **Game engine**, of which the user picks one: the Create game project dialog, through its slot `workspace.game-project.engine`, and, for a user who builds games with another agent, [Start developing](../ui-game-mcp/README.md#start-developing), through `game-mcp.start.engine`. A card shows its engine's logo and says how far the engine is installed, in a few words: the installed version, that it is not installed, what a running installation is doing, or that it could not be installed. Under the cards stands what only the user can do for the picked engine, as [the states](#what-a-state-shows) list it, and then Epic's trademark notice, which its logo needs here as in [the introduction](#the-introductions-step). The cards show once the window has read the engines from the Host, and only where at least two engines run on this computer.
+Two dialogs show the engines as cards under **Game engine**, of which the user picks one: the Create game project dialog, through its slot `workspace.game-project.engine`, and, for a user who builds games with another agent, [Start developing](../ui-game-mcp/README.md#start-developing), through `game-mcp.start.engine`. A card shows its engine's logo and says how far the engine is installed, in a few words: the installed version, that it is not installed, what a running installation is doing, or that it could not be installed. Under the cards stands what only the user can do for the picked engine, as [the states](#what-a-state-shows) list it, but no offer of WASD Engine's own build while the picked engine itself needs nothing. Then follows Epic's trademark notice, which its logo needs here as in [the introduction](#the-introductions-step). The cards show once the window has read the engines from the Host, and only where at least two engines run on this computer.
 
 | Dialog | The card that shows as picked at first | What a pick does |
 |---|---|---|
@@ -122,8 +132,9 @@ The plugin of an engine calls `ctx.gameEngines.provide()` with these members and
 |---|---|
 | `id` | `godot` or `unreal` |
 | `view(signal)` | How far the engine is usable now, as a `GameEngineView`; a rejection shows the engine as `failed` with the error's message |
-| `install(signal, again)` | Installs what WASD Engine can install by itself, or joins the running installation, and resolves with the view once that settled; a failure is a `failed` view, not a rejection, and `signal` ends the wait, not the installation. After a view with `wrongFile`, it downloads again only when `again` tells that the user asks |
-| `accept(version, signal)` | Optional: records that the user accepted the license whose version the view's `terms` named, installs like `install`, and rejects another version |
+| `install(signal, again)` | Installs what WASD Engine can install by itself, or joins the running installation, and resolves with the view once that settled; a failure is a `failed` view, not a rejection, and `signal` ends the wait, not the installation. After a view with `wrongFile`, it downloads again only when `again` tells that the user asks. What `ownBuild` shows is not part of it, unless no other engine can run games |
+| `installOwnBuild(signal)` | Optional: installs WASD Engine's own build that `ownBuild` shows, as the user asks, such as again after its download failed, and resolves as `install` does |
+| `accept(version, notice, signal)` | Optional: records that the user accepted the license whose version the view's `terms` or `ownBuild` named, with the notice that the window showed, installs what the license is for, and rejects another version or notice |
 | `connectMetaHuman(signal)` | Optional for Unreal. Run a cancellable sign-in for Settings and return whether Epic confirmed the session. |
 | `watch(listener)` | Calls `listener` after each change of the view until the returned function is called |
 
@@ -147,7 +158,8 @@ Two methods answer the plugins that tell the signed-in account about its games:
 | `gameEngines/choose` | Saves one or both engines as the choice. It refuses an empty choice with `gateway/bad-request`, and fails with `game-engines/settings-unavailable` when the Host runs no Settings service or the plugin has no profile entry |
 | `gameEngines/pickForProject` | Saves the engine of a project's game, and adds it to the choice. It refuses a path that is not absolute with `gateway/bad-request`, and fails as `gameEngines/choose` does when it has to change the choice, after which the project keeps its earlier pick; LiveShare viewers cannot call it |
 | `gameEngines/installEngine` | Installs an engine, or joins its running installation, and returns its view once that settled. It refuses an engine that no plugin provides with `gateway/bad-request` |
-| `gameEngines/acceptTerms` | Records the user's acceptance of the license of an engine that WASD Engine installs itself, then installs it like `installEngine`. It refuses an engine without a license to accept, and another version than the current one, with `gateway/bad-request`; LiveShare viewers cannot call it |
+| `gameEngines/installOwnBuild` | Installs WASD Engine's own build beside the user's engine, or joins its running installation, and returns the engine's view once that settled. It refuses an engine of which WASD Engine makes no build with `gateway/bad-request` |
+| `gameEngines/acceptTerms` | Records the user's acceptance of the license of an engine that WASD Engine installs itself, or of its own build beside the user's engine, then installs that and returns the engine's view once the installation settled. It refuses an engine without a license to accept, and another version or notice than the current one, with `gateway/bad-request`; LiveShare viewers cannot call it |
 | `gameEngines/setMetaHumanCloud` | The owner can start Epic sign-in or cancel it and turn off future requests. The engine stream reports `off`, `connecting`, `failed` or `on`. The setting persists across restarts even if the Epic session later expires. |
 
 -----
@@ -162,7 +174,7 @@ The choice lives in `engines`, a volatile field of the row's configuration. `cho
 
 For a new project, the plugin listens to `workspace/game-project-created`, which the Workspace controller dispatches with the engine of the request, and saves it as `gameEngines/pickForProject` does; an engine that it does not know, or a pick that it cannot save, makes the listener fail: the Host keeps the project, and Create game project tells the user that the project lacks part of its setup, and why. It answers `game-mcp/project-engine`, through which the game MCP server tells the window a project's engine.
 
-The browser half mounts the `gameEngines` Remote and registers the step, the row, and the cards of both dialogs for as long as the Peer may call `gameEngines/follow`. All of them read one model, which reads the engines once as the window starts, so that the dialogs open with their cards, and then follows the Host only while one of them shows. A pick shows at once, and picks are saved in their order, those for a project included; the model shows the pick until the Host's view has it, and goes back to the Host's choice with a message when the Host refused it. It also holds why the Host refused the user's acceptance of a license, which the Host's view does not say, until the user accepts again or the engine installs. The browser half answers the Create game project dialog's `workspace/game-project-engine` event with the engine whose card shows as picked before the user picks one.
+The browser half mounts the `gameEngines` Remote and registers the step, the row, and the cards of both dialogs for as long as the Peer may call `gameEngines/follow`. All of them read one model, which reads the engines once as the window starts, so that the dialogs open with their cards, and then follows the Host only while one of them shows. A pick shows at once, and picks are saved in their order, those for a project included; the model shows the pick until the Host's view has it, and goes back to the Host's choice with a message when the Host refused it. It also holds why the Host refused the user's acceptance of a license, which the Host's view does not say, until the user accepts again or the engine, or WASD Engine's own build of it, installs. The browser half answers the Create game project dialog's `workspace/game-project-engine` event with the engine whose card shows as picked before the user picks one.
 
 | File | Role |
 |---|---|

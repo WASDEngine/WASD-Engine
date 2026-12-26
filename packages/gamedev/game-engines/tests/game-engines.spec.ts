@@ -436,22 +436,39 @@ describe('the gameEngines Remote', () => {
     })
   })
 
+  it('installs WASD Engine\'s own build of an engine on request, and refuses an engine of which it makes none', async () => {
+    const { service } = await start('unreal')
+    const unreal = provider('unreal', 'ready')
+    const installOwnBuild = vi.fn(async (_signal: AbortSignal): Promise<GameEngineView> => ({ id: 'unreal', state: 'ready', version: '5.9.0' }))
+    service.provide({ ...unreal, installOwnBuild })
+    service.provide(provider('godot', 'ready'))
+    const { signal } = new AbortController()
+    expect(await service.installOwnBuild('unreal', signal)).toEqual({ id: 'unreal', state: 'ready', version: '5.9.0' })
+    expect(installOwnBuild).toHaveBeenCalledExactlyOnceWith(signal)
+    expect(unreal.install).not.toHaveBeenCalled()
+    await expect(service.installOwnBuild('godot', signal)).rejects.toMatchObject({
+      code: 'gateway/bad-request', message: 'WASD Engine makes no build of the game engine godot.',
+    })
+  })
+
   it('records the acceptance of an engine\'s license with its provider, and refuses one without a license', async () => {
     const { service } = await start('unreal')
     const unreal = provider('unreal', 'missing')
-    const accept = vi.fn((version: string, _signal: AbortSignal) => version === '2026-12-10'
+    const accept = vi.fn((version: string, _notice: string | undefined, _signal: AbortSignal) => version === '2026-12-10'
       ? Promise.resolve({ id: 'unreal' as const, state: 'installing' as const })
       : Promise.reject(new Error('Read it again.')))
     service.provide({ ...unreal, accept })
     service.provide(provider('godot'))
     const { signal } = new AbortController()
-    expect(await service.acceptTerms('unreal', '2026-12-10', signal)).toEqual({ id: 'unreal', state: 'installing' })
-    expect(accept).toHaveBeenCalledExactlyOnceWith('2026-12-10', signal)
-    await expect(service.acceptTerms('unreal', '2026-01-01', signal)).rejects.toMatchObject({ code: 'gateway/bad-request', message: 'Read it again.' })
-    await expect(service.acceptTerms('godot', '2026-12-10', signal)).rejects.toMatchObject({
+    expect(await service.acceptTerms('unreal', '2026-12-10', 'unreal-exports-v1', signal)).toEqual({ id: 'unreal', state: 'installing' })
+    expect(accept).toHaveBeenCalledExactlyOnceWith('2026-12-10', 'unreal-exports-v1', signal)
+    // The window of an earlier version names no notice.
+    await expect(service.acceptTerms('unreal', '2026-01-01', undefined, signal)).rejects.toMatchObject({ code: 'gateway/bad-request', message: 'Read it again.' })
+    expect(accept).toHaveBeenLastCalledWith('2026-01-01', undefined, signal)
+    await expect(service.acceptTerms('godot', '2026-12-10', 'unreal-exports-v1', signal)).rejects.toMatchObject({
       code: 'gateway/bad-request', message: 'The game engine godot has no license to accept.',
     })
     const cancelled = AbortSignal.abort(new Error('cancelled'))
-    await expect(service.acceptTerms('unreal', '2026-01-01', cancelled)).rejects.toThrow('cancelled')
+    await expect(service.acceptTerms('unreal', '2026-01-01', 'unreal-exports-v1', cancelled)).rejects.toThrow('cancelled')
   })
 })

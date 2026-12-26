@@ -54,9 +54,9 @@ fork 的 patch 文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasde
 
 所选引擎缺失或上次安装失败时，会在其插件注册它时（即 Host 每次启动时）以及每次选择改变时安装，用户在此期间可以继续操作。关闭某个引擎会撤回它的工具，但既不会停止正在进行的安装，也不会删除引擎的文件，因此再次打开它不需要重新下载。用户[为新游戏](#the-engine-of-a-new-game)选中的引擎会加入选择。
 
-对于 agent 获得其工具的每个引擎，[应用的工具安装流程](../game-tool-setup/README.zh.md)会在引导和左侧边栏底部把它的安装与其他工具的安装一起显示，并重试失败的安装；出现错误的文件（视图带有 `wrongFile`）之后则不重试，只有用户点击**重试**和 Host 的下一次启动才会再次下载它。引擎在等待只有用户才能完成的事时，它不显示该引擎；在用户做出选择之前，则要等到 agent 的调用安装引擎时才显示。
+对于 agent 获得其工具的每个引擎，[应用的工具安装流程](../game-tool-setup/README.zh.md)会在引导和左侧边栏底部把它的安装与其他工具的安装一起显示，并重试失败的安装；出现错误的文件（视图带有 `wrongFile`）之后则不重试，只有用户点击**重试**和 Host 的下一次启动才会再次下载它。引擎在等待只有用户才能完成的事时，它不显示该引擎；在用户做出选择之前，则要等到 agent 的调用安装引擎时才显示。在已经可以运行的引擎旁安装 WASD Engine 的自有构建版本时，只有该引擎的[卡片和设置行](#what-a-state-shows)显示这次安装。
 
-[Godot 插件](../godot/README.zh.md) 下载 Godot 运行时。在搭载 Apple 芯片的 Mac 和 Windows x64 电脑上，即使已安装 Epic 的引擎，[Unreal 插件](../unreal/README.zh.md) 也会优先使用 WASD Engine 管理的、包含 MetaHuman Creator 的构建版本。用户在 WASD Engine 中接受 Epic 的许可条款后，后台下载才会开始。若显式指定了引擎目录或没有可用的自有构建版本，插件会使用外部引擎。
+[Godot 插件](../godot/README.zh.md) 下载 Godot 运行时。在搭载 Apple 芯片的 Mac 和 Windows x64 电脑上，用户在 WASD Engine 中接受 Epic 的许可条款后，[Unreal 插件](../unreal/README.zh.md#what-the-user-installs)会在后台安装 WASD Engine 的自有构建版本，其中包含 MetaHuman Creator。在该版本安装完成之前，Unreal 游戏用用户从 Epic Games 安装的引擎运行（如果有）。
 
 <a id="the-introductions-step"></a>
 ### 引导中的一步
@@ -80,7 +80,7 @@ Unreal Engine 卡片显示 Epic 的黑色 Unreal Engine 图标，即 Epic [Brand
 | `missing`，需要 `engine` | 应安装哪个版本的 Unreal Engine | 打开 Epic Games 的[下载页面](https://www.unrealengine.com/download) |
 | `missing`，需要 `xcode` | 安装 Xcode 并打开一次；如何选定不在 `/Applications/Xcode.app` 的 Xcode，写在引擎工具的错误信息中 | 打开 App Store 中的 Xcode 页面 |
 | `missing`，需要 `visualStudio` | 安装或更新 Visual Studio，以及需要它的哪些部分 | 打开 Visual Studio 的[下载页面](https://visualstudio.microsoft.com/downloads/) |
-| `missing`，需要 `agreement` | WASD Engine 会安装它自己的引擎构建版本，这是独立于 Epic Games 维护的分支；已知时写明下载多少；以及许可条款也适用于用户的游戏 | 阅读 `terms` 链接的许可条款，并点击**接受并安装**，它以许可条款的版本调用 `gameEngines/acceptTerms`；Host 拒绝时，引擎的状态会说明原因，直到用户再次接受 |
+| `missing`，需要 `agreement` | WASD Engine 会安装它自己的引擎构建版本，这是独立于 Epic Games 维护的分支；已知时写明下载多少；以及许可条款也适用于用户的游戏 | 阅读 `terms` 链接的许可条款，并点击**接受并安装**，它以许可条款的版本和窗口所显示的导出游戏提示的名称调用 `gameEngines/acceptTerms`；Host 拒绝时，引擎的状态会说明原因，直到用户再次接受 |
 | `installing` | 安装正在做什么；下载大小已知时还有百分比和进度条 | — |
 | `ready` | 已安装的版本；对带有 `terms` 的引擎，还写明它是 WASD Engine 自己的构建版本，一个独立于 Epic Games 维护的分支 | 阅读许可条款 |
 | `failed` | 安装停止的原因；带有 `wrongFile` 时，说明引擎服务器上的文件不是所需的文件，更新后即可获取正确的文件 | 重试 |
@@ -88,12 +88,22 @@ Unreal Engine 卡片显示 Epic 的黑色 Unreal Engine 图标，即 Epic [Brand
 
 除许可条款的链接外，链接和按钮只对所选引擎显示。
 
+WASD Engine 像 [Unreal 插件](../unreal/README.zh.md#what-the-user-installs)那样提供引擎的自有构建版本时，用户从引擎制作方安装的引擎仍可使用。此时视图的 `ownBuild` 说明该构建版本的进展，卡片和设置行在引擎自己的状态下方按上表的方式显示它：
+
+| `ownBuild` | 卡片与设置行显示 | 用户可以 |
+|---|---|---|
+| `missing`，只对所选引擎显示 | 该构建版本增加了什么，它会代替来自 Epic Games 的引擎运行用户的所有游戏，它无法打开 C++ 项目，用户要为此把 WASD Engine 设回那个引擎，以及 `agreement` 一行所说的内容 | 阅读许可条款，并点击**接受并安装** |
+| `installing` | 安装正在做什么，并带有百分比和进度条 | 阅读许可条款 |
+| `failed` | 安装停止的原因 | 阅读许可条款，并重试，后者会调用 `gameEngines/installOwnBuild` |
+
+提供该构建版本时，引擎自己的状态不再说明 MetaHuman Creator 不可用，因为提供的内容已写明该版本包含它。
+
 Unreal 插件报告 `metaHumanCoreData` 时，引擎卡片和设置会显示后台下载是否包含 MetaHuman Creator Core Data，或这些数据是否已经安装。此状态只反映文件是否齐全。待 Unreal 和核心数据就绪，**设置 › 通用 › 游戏引擎**会提供**高精度 MetaHuman** 选项。引导会提示此选项，无需登录。Epic 接收哪些数据以及如何回退到本机处理，详见 [Unreal](../unreal/README.zh.md)。
 
 <a id="the-engine-of-a-new-game"></a>
 ### 新游戏的引擎
 
-两个对话框在**游戏引擎**下以卡片显示各个引擎，由用户选一个：「创建游戏项目」对话框，通过其 slot `workspace.game-project.engine`；以及用户用其他智能体制作游戏时的[「开始开发」](../ui-game-mcp/README.zh.md#start-developing)对话框，通过 `game-mcp.start.engine`。卡片显示引擎的标志，并用几个词说明该引擎的安装情况：已安装的版本、未安装、正在进行的安装在做什么，或无法安装。卡片下方显示所选引擎还有哪些只有用户才能完成的事，如[各状态](#what-a-state-shows)所列；再往下是 Epic 的商标声明，它的标志在这里与在[引导](#the-introductions-step)中一样需要这份声明。窗口从 Host 读到引擎后才显示卡片，并且只在这台电脑能运行至少两个引擎时显示。
+两个对话框在**游戏引擎**下以卡片显示各个引擎，由用户选一个：「创建游戏项目」对话框，通过其 slot `workspace.game-project.engine`；以及用户用其他智能体制作游戏时的[「开始开发」](../ui-game-mcp/README.zh.md#start-developing)对话框，通过 `game-mcp.start.engine`。卡片显示引擎的标志，并用几个词说明该引擎的安装情况：已安装的版本、未安装、正在进行的安装在做什么，或无法安装。卡片下方显示所选引擎还有哪些只有用户才能完成的事，如[各状态](#what-a-state-shows)所列；所选引擎自己不需要用户做任何事时，这里不提供 WASD Engine 的自有构建版本。再往下是 Epic 的商标声明，它的标志在这里与在[引导](#the-introductions-step)中一样需要这份声明。窗口从 Host 读到引擎后才显示卡片，并且只在这台电脑能运行至少两个引擎时显示。
 
 | 对话框 | 最初显示为选中的卡片 | 选中引擎的作用 |
 |---|---|---|
@@ -122,8 +132,9 @@ Unreal 插件报告 `metaHumanCoreData` 时，引擎卡片和设置会显示后�
 |---|---|
 | `id` | `godot` 或 `unreal` |
 | `view(signal)` | 该引擎现在的可用程度，类型为 `GameEngineView`；reject 时该引擎显示为 `failed`，并附上错误消息 |
-| `install(signal, again)` | 安装 WASD Engine 自己能安装的内容，或加入正在进行的安装，并在其结束后返回视图；失败时返回 `failed` 视图而不是 reject，`signal` 只结束等待，不结束安装。视图带有 `wrongFile` 之后，只有 `again` 表明是用户要求时才再次下载 |
-| `accept(version, signal)` | 可选：记录用户接受了视图的 `terms` 所指版本的许可条款，像 `install` 那样安装，其他版本则 reject |
+| `install(signal, again)` | 安装 WASD Engine 自己能安装的内容，或加入正在进行的安装，并在其结束后返回视图；失败时返回 `failed` 视图而不是 reject，`signal` 只结束等待，不结束安装。视图带有 `wrongFile` 之后，只有 `again` 表明是用户要求时才再次下载。`ownBuild` 所显示的内容不在其中，除非没有其他引擎可以运行游戏 |
+| `installOwnBuild(signal)` | 可选：按用户的要求安装 `ownBuild` 所显示的 WASD Engine 自有构建版本，例如在下载失败后再次安装，并像 `install` 那样返回 |
+| `accept(version, notice, signal)` | 可选：记录用户接受了视图的 `terms` 或 `ownBuild` 所指版本的许可条款，以及窗口所显示的提示，安装该许可条款所针对的内容，其他版本或提示则 reject |
 | `connectMetaHuman(signal)` | Unreal 可选择实现。为设置启动可取消的登录流程，并返回 Epic 是否已确认登录。 |
 | `watch(listener)` | 视图每次改变后调用 `listener`，直到调用返回的函数 |
 
@@ -147,7 +158,8 @@ Unreal 插件报告 `metaHumanCoreData` 时，引擎卡片和设置会显示后�
 | `gameEngines/choose` | 把一个或两个引擎保存为选择。空的选择以 `gateway/bad-request` 拒绝；Host 没有 Settings 服务，或插件没有 profile 条目时，以 `game-engines/settings-unavailable` 失败 |
 | `gameEngines/pickForProject` | 保存项目的游戏所用的引擎，并把它加入选择。不是绝对路径时以 `gateway/bad-request` 拒绝；需要改变选择时，会像 `gameEngines/choose` 那样失败，此时项目保留它之前的选择；LiveShare 观看者不能调用它 |
 | `gameEngines/installEngine` | 安装一个引擎，或加入它正在进行的安装，并在其结束后返回它的视图。没有插件提供的引擎以 `gateway/bad-request` 拒绝 |
-| `gameEngines/acceptTerms` | 记录用户接受了一个由 WASD Engine 自己安装的引擎的许可条款，然后像 `installEngine` 那样安装它。没有许可条款可接受的引擎，以及不是当前版本的许可条款，以 `gateway/bad-request` 拒绝；LiveShare 观看者不能调用它 |
+| `gameEngines/installOwnBuild` | 安装用户的引擎旁边的 WASD Engine 自有构建版本，或加入它正在进行的安装，并在其结束后返回引擎的视图。WASD Engine 没有为其制作构建版本的引擎以 `gateway/bad-request` 拒绝 |
+| `gameEngines/acceptTerms` | 记录用户接受了一个由 WASD Engine 自己安装的引擎的许可条款，或用户的引擎旁边的自有构建版本的许可条款，然后安装它，并在安装结束后返回引擎的视图。没有许可条款可接受的引擎，以及不是当前版本的许可条款或提示，以 `gateway/bad-request` 拒绝；LiveShare 观看者不能调用它 |
 | `gameEngines/setMetaHumanCloud` | 所有者可以启动 Epic 登录流程，也可以取消登录并停用后续请求。引擎状态流会报告 `off`、`connecting`、`failed` 或 `on`。即便 Epic 登录状态随后过期，重启后仍会保留此设置。 |
 
 -----
@@ -162,7 +174,7 @@ Unreal 插件报告 `metaHumanCoreData` 时，引擎卡片和设置会显示后�
 
 对于新项目，插件监听 `workspace/game-project-created`，Workspace 控制器派发该事件时带有请求中的引擎，插件像 `gameEngines/pickForProject` 那样保存它；插件不认识的引擎或无法保存的选择会使监听器失败：Host 保留项目，「创建游戏项目」告诉用户该项目缺少部分设置及其原因。插件还回答 `game-mcp/project-engine`，游戏 MCP 服务器通过它把项目的引擎告诉窗口。
 
-浏览器部分挂载 `gameEngines` Remote，并在 Peer 可以调用 `gameEngines/follow` 期间注册引导步骤、设置行和两个对话框的卡片。它们都读取同一个 model。窗口启动时，它读取一次引擎，使对话框一打开就带有卡片；此后它只在其中之一显示时才跟随 Host。用户的选择立即显示，并按先后顺序保存，为项目做出的选择也包括在内；在 Host 的视图包含该选择之前，model 一直显示它；Host 拒绝时，model 恢复显示 Host 的选择，并给出一条消息。Host 拒绝用户接受许可条款时，它的视图不说明原因，因此 model 保存该原因，直到用户再次接受或引擎开始安装。浏览器部分还回答「创建游戏项目」对话框的 `workspace/game-project-engine` 事件，给出用户选中引擎之前其卡片显示为选中的引擎。
+浏览器部分挂载 `gameEngines` Remote，并在 Peer 可以调用 `gameEngines/follow` 期间注册引导步骤、设置行和两个对话框的卡片。它们都读取同一个 model。窗口启动时，它读取一次引擎，使对话框一打开就带有卡片；此后它只在其中之一显示时才跟随 Host。用户的选择立即显示，并按先后顺序保存，为项目做出的选择也包括在内；在 Host 的视图包含该选择之前，model 一直显示它；Host 拒绝时，model 恢复显示 Host 的选择，并给出一条消息。Host 拒绝用户接受许可条款时，它的视图不说明原因，因此 model 保存该原因，直到用户再次接受，或引擎或其自有构建版本开始安装。浏览器部分还回答「创建游戏项目」对话框的 `workspace/game-project-engine` 事件，给出用户选中引擎之前其卡片显示为选中的引擎。
 
 | 文件 | 作用 |
 |---|---|

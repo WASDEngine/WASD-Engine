@@ -68,6 +68,7 @@ async function setUp(options: {
     env: { WASM_EMSDK_ROOT: '/sdk' },
     require: () => Promise.resolve({ state: 'ready', engine, plugin: join(folder, 'plugin', 'WasdEngine.uplugin') }),
     engine: () => Promise.resolve(engine),
+    ownBuildInstalls: () => false,
     targetUnavailable: platform => Promise.resolve(platform === 'web' ? 'No browsers yet.' : undefined),
     requireTarget: (platform) => {
       asked.push(platform)
@@ -234,14 +235,18 @@ describe('why a computer cannot export a game', () => {
   it('is told of an installed engine by what Epic\'s launcher installed', async () => {
     const env: Record<string, string> = { EMSDK: '' }
     const made = await setUp({ host: { env } })
-    const windows = expect.stringContaining('packages games for Windows only on Windows. '
-      + 'WASD Engine\'s own build of Unreal Engine packages them here') as string
+    const other = 'The Unreal Engine installed from Epic Games packages games for Windows only on Windows. WASD Engine\'s own build of Unreal Engine packages them here, '
+      + 'for games made with Blueprints alone.'
+    const windows = `${other} The user installs it in Settings › General, under Game engines, which offers it while the engineRoot setting of the unreal plugin is empty.`
     expect(await reasons(made)).toEqual({ windows, web: `${NO_BROWSERS}\n${NO_SDK}` })
     await writeFiles(made.engine.root, { 'Engine/Binaries/Wasm/UnrealGame-Wasm-Shipping.target': '{}' })
     expect(await reasons(made)).toEqual({ windows, web: NO_SDK })
     // An SDK that Unreal cannot use is for Unreal to tell.
     env.EMSDK = '/sdk'
     expect(await reasons(made)).toEqual({ windows })
+    expect(await reasons(await setUp({ host: { env, ownBuildInstalls: () => true } }))).toMatchObject({
+      windows: `${other} It is still being installed; try again once Settings › General shows it, under Game engines.`,
+    })
   })
 
   it('is for the export itself to tell without an engine that is ready', async () => {

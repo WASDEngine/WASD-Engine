@@ -49,6 +49,25 @@ export interface GameEngineTerms {
   readonly url: string
 }
 
+/**
+ * The notice about exported Unreal games that the window shows with the license of {@link GameEngineView.terms}, in the
+ * texts of `UNREAL_AGREEMENT`. Its name changes with the obligations that they tell, and an acceptance gives the name of
+ * the notice that the user read.
+ */
+export type UnrealExportNotice = 'unreal-exports-v1'
+
+/**
+ * WASD Engine's own build of an engine, which the window offers beside the engine that the user installed from its maker. It
+ * takes that one's place once it is installed.
+ */
+export type GameEngineOwnBuild =
+  /** It downloads once the user accepted its license; `downloadBytes` is absent when unknown and for a build that is there. */
+  | { readonly state: 'missing'; readonly terms: GameEngineTerms; readonly downloadBytes?: number }
+  /** WASD Engine installs it. */
+  | { readonly state: 'installing'; readonly terms: GameEngineTerms; readonly progress: GameEngineInstallProgress }
+  /** The last installation stopped with `message`; `wrongFile` is that of {@link GameEngineView.wrongFile}. */
+  | { readonly state: 'failed'; readonly terms: GameEngineTerms; readonly message: string; readonly wrongFile?: true }
+
 /** One engine as the window shows it. */
 export interface GameEngineView {
   /** The engine. */
@@ -73,6 +92,8 @@ export interface GameEngineView {
    * installs from its maker. While the user has not accepted it, the engine is `missing` and needs `agreement`.
    */
   readonly terms?: GameEngineTerms
+  /** WASD Engine's own build, while the engine that the user installed from its maker is there and the build is not. */
+  readonly ownBuild?: GameEngineOwnBuild
   /** Bytes that the installation downloads, while `missing` before it starts; absent when unknown. */
   readonly downloadBytes?: number
   /**

@@ -1,13 +1,14 @@
 /** Human creation reaches the same project queue and real Python transport as ordinary Unreal editor calls. */
 import { existsSync, globSync } from 'node:fs'
-import { chmod, mkdir, readdir, readFile, rm } from 'node:fs/promises'
+import { chmod, cp, mkdir, readdir, readFile, rm } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { setTimeout } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import type { HumanSpec, UnrealHumanResult } from '@deepseek-ai/dsh-game-mcp'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { readUnrealText } from '../src/files.ts'
+import { UnrealInstallation } from '../src/installation.ts'
 import { text as textOf } from './composition.ts'
 import { CREATOR_FILES } from './creator-files.ts'
 import { going, until, utf16, writeFiles } from './scratch.ts'
@@ -190,6 +191,29 @@ describe('game_create_human in Unreal', () => {
     expect(await made.requests('quit')).toEqual([])
     expect(await editors(made)).toBe(1)
     expect(await readFile(file, 'utf8')).toBe('{}')
+  })
+
+  it('leaves an editor with unsaved work running whose engine lacks Creator, also once an engine that has it takes that one\'s place', async () => {
+    const made = await studio({ editor: { code: { ...UNSAVED, 'def import_human': { value: MESH } } } })
+    await writeFiles(made.work, { [PROJECT]: JSON.stringify({ Plugins: [CREATOR] }) })
+    await made.call('unreal_python', { code: '1', save: false })
+    const root = join(made.folder, 'own')
+    await cp(made.engine.root, root, { recursive: true })
+    await writeFiles(root, CREATOR_FILES)
+    const ready = { state: 'ready', engine: { ...made.engine, root }, plugin: join(root, 'WasdEngine', 'WasdEngine.uplugin') } as const
+    const looks = [
+      vi.spyOn(UnrealInstallation.prototype, 'latest').mockReturnValue(ready),
+      vi.spyOn(UnrealInstallation.prototype, 'require').mockResolvedValue(ready),
+    ]
+    onTestFinished(() => { for (const look of looks) look.mockRestore() })
+    expect(await create(made)).toEqual({
+      ok: false, reason: 'The Unreal editor has to start again for this, which would lose its unsaved changes. Save the project with unreal_python first.', unsaved: true,
+    })
+    expect(await create(made, join(made.work, 'Aria.glb'))).toEqual(MESH)
+    expect(await editors(made)).toBe(1)
+    await made.configure({ editor: { code: { get_dirty_map_packages: { value: false }, 'def create_human': { value: OUTPUT } } } })
+    expect(await create(made)).toEqual(OUTPUT)
+    expect(await editors(made)).toBe(2)
   })
 
   it('assembles in the editor that another tool started, also beside unsaved work, where the project enables Creator itself', async () => {
