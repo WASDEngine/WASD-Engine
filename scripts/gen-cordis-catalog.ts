@@ -1113,6 +1113,7 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
   GodotViewItem: 'gamedev.md',
   OtherEngineKind: 'gamedev.md',
   GameProject: 'gamedev.md',
+  NewGodotProject: 'gamedev.md',
   GameExportPlatform: 'gamedev.md',
   GameZipRequest: 'gamedev.md',
   GameMcpView: 'gamedev.md',

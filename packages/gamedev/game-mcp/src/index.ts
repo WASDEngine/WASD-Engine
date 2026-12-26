@@ -40,6 +40,7 @@ import { deadline, MAX_TIMER_DELAY_MS, timeoutOf } from '@deepseek-ai/dsh-timeou
 import type {} from '@deepseek-ai/dsh-tools'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { CallActivity } from './activity.ts'
+import { AgentProjects } from './agent-projects.ts'
 import { engineProviders, GameToolCatalog, OVERVIEW_LIMIT, PROVIDER_ID_PATTERN } from './catalog.ts'
 import { ClientDirectory } from './clients.ts'
 import { FreePlan } from './free-plan.ts'
@@ -189,6 +190,7 @@ export default class GameMcpServer extends TypertRemoteService {
   private readonly providers: GameMcpProvider[] = []
   private readonly clients = new ClientDirectory()
   private readonly calls = new CallActivity()
+  private readonly projects = new AgentProjects()
   private readonly freePlan: FreePlan
   private readonly catalog: GameToolCatalog
   private readonly sessions: ExternalSessions
@@ -235,6 +237,7 @@ export default class GameMcpServer extends TypertRemoteService {
       spentUsage: () => { this.freePlan.spent() },
       running: () => this.calls.begin(),
       call: (client, signal) => this.bindCall(client, signal),
+      usedProject: (client, project) => { this.projects.used(client.id, project) },
       createProject: (args, call) =>
         createGameProject(ctx, args, call, config.temporaryFolders, config.newGameGuidance, engineProviders(this.providers)),
       usageReply: failure => this.freePlan.reply(failure),
@@ -242,6 +245,7 @@ export default class GameMcpServer extends TypertRemoteService {
       progressIntervalMs: config.progressIntervalMs,
     }, (error) => { ctx.logger.debug(`game-mcp: ${error.message}`) })
     ctx.on('game-mcp/activity', async next => [this.calls.report(), ...await next()])
+    ctx.on('game-mcp/project-created', ({ client, path }) => { this.projects.used(client.id, path) })
     ctx.effect(() => {
       const starting = this.start()
       return async () => {
@@ -618,6 +622,7 @@ export default class GameMcpServer extends TypertRemoteService {
     return {
       client,
       signal: callSignal,
+      projects: this.projects.of(client.id),
       session: (directory, name) => this.sessions.agent(client, directory, callSignal, name),
       reveal: (sessionId: SessionId) => { this.ctx.emit('game-mcp/reveal', sessionId) },
     }

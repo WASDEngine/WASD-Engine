@@ -595,7 +595,9 @@ describe('image_generate with items', () => {
       [{ items: [{ path: 'a.png', prompt: 'x', images: more }], images: refs, folder: 'icons' }, 'items[0] sends 15 images with the shared ones; at most 14.'],
       [{ items: [{ path: 'a.png', prompt: 'x' }], images: ['refs'], folder: 'icons' }, 'refs holds 15 images; pass at most 14 of them by path.'],
       [{ items: [{ path: 'a.png', prompt: 'x' }], folder: 'icons', sheet: 'shots/taken.jpg' }, 'sheet exists: shots/taken.jpg. Pass another name.'],
-      [{ items: [{ path: 'a.png', prompt: 'x' }], folder: 'icons', sheet: 'shots/new.png' }, 'sheet must end in .jpg or .jpeg.'],
+      [{ items: [{ path: 'a.png', prompt: 'x' }], folder: 'icons', sheet: 'shots/taken.png' }, 'sheet exists: shots/taken.jpg. Pass another name.'],
+      [{ items: numbered(3).map((item, index) => ({ ...item, path: ['a.png', 'b.png', 'c.png'][index], replace: index === 1 })), folder: 'icons' },
+        '1 file exists: c.png. Pass replace: true or another path.'],
       [{ items: [{ path: 'a.png', prompt: 'x' }], folder: 'icons', sheet_small: 8 }, 'sheet_small must be an integer from 16 to 128.'],
       [{ items: [{ path: 'a.png', prompt: 'x' }], folder: 'icons', sheet_small: 129 }, 'sheet_small must be an integer from 16 to 128.'],
       [{ items: [{ path: 'a.png', prompt: 'x' }], folder: 'icons', width: 16, height: 1024, sheet_small: 128 },
@@ -614,6 +616,35 @@ describe('image_generate with items', () => {
     }
     expect(current.api.requests).toEqual([])
     expect(await files(current.work)).toEqual(before)
+  }, TIMEOUT)
+
+  it('replaces only the files whose items say so, and makes each image at the size its pixels need', async () => {
+    const current = await composed()
+    await mkdir(join(current.work, 'art'), { recursive: true })
+    for (const name of ['a.png', 'b.png']) await writeFile(join(current.work, 'art', name), 'old')
+    const items = [{ path: 'a.png', prompt: 'x', replace: true }, { path: 'c.png', prompt: 'y', width: 1920, height: 1920 }]
+    const result = await callTool(current, 'image_generate', { folder: 'art', items })
+    expect(result.isError, text(result)).toBe(false)
+    expect(result.value).toMatchObject({ set: { items: [{ file: 'a.png', replaced: true }, { file: 'c.png', replaced: false }], sizes: ['1K', '2K'] } })
+    expect(current.api.requests.map(request => request.body.size).sort()).toEqual(['1K', '2K'])
+    // An item's own setting goes before the call's.
+    const kept = await callTool(current, 'image_generate', {
+      folder: 'art', replace: true, items: [{ path: 'a.png', prompt: 'x' }, { path: 'b.png', prompt: 'y', replace: false }],
+    })
+    expect(text(kept)).toBe('Error: 1 file exists: b.png. Pass replace: true or another path. Nothing was made.')
+    expect(await readFile(join(current.work, 'art', 'b.png'), 'utf8')).toBe('old')
+  }, TIMEOUT)
+
+  it('saves the picture of a set as a .jpg file, whatever its name ends in', async () => {
+    const current = await composed()
+    for (const [index, [sheet, saved]] of ([['shots/one.png', 'one.jpg'], ['shots/two.WEBP', 'two.jpg'], ['shots/v1.2', 'v1.2.jpg'], ['shots/four.jpeg', 'four.jpeg']] as const).entries()) {
+      const result = await callTool(current, 'image_generate', { folder: `icons${String(index)}`, sheet, items: numbered(2) })
+      expect(result.isError, text(result)).toBe(false)
+      const path = join(current.work, 'shots', saved)
+      expect(text(result)).toContain(`Picture: ${path} (`)
+      expect((await sharp(await readFile(path)).metadata()).format).toBe('jpeg')
+    }
+    expect(await files(join(current.work, 'shots'))).toEqual(['four.jpeg', 'one.jpg', 'two.jpg', 'v1.2.jpg'])
   }, TIMEOUT)
 
   it('takes sets of 1 image up to maxItems, and sheet_small from 16 to 128', async () => {

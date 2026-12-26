@@ -4,11 +4,11 @@
  * Session behind the definition's tools, setup notes, the tools' budgets,
  * worker starter, options, and stop of their Session's worker, each tool's
  * declaration of what its calls do after a stop that lost the worker's state,
- * and the workers' and the starter's shutdown when the client goes away.
+ * the absolute paths its tools get, and the workers' and the starter's shutdown when the client goes away.
  */
 import { EventEmitter } from 'node:events'
 import { access, readFile, realpath, writeFile } from 'node:fs/promises'
-import { join, relative } from 'node:path'
+import { join, relative, resolve } from 'node:path'
 import { PassThrough } from 'node:stream'
 import { pathToFileURL } from 'node:url'
 import { Client } from '@modelcontextprotocol/client'
@@ -19,7 +19,7 @@ import { FAILURE_CODE_META_KEY } from '../src/failure-code.ts'
 import type { AppMcpProcess } from '../src/mcp-server.ts'
 import { AppServerOptionFields, encodeServerOptions, parseAppServerOptions, type AppServerOptions } from '../src/options.ts'
 import type { AppWorkerScope } from '../src/pool.ts'
-import { SESSION_SCOPE_CAPABILITY, SESSION_SCOPE_META_KEY } from '../src/session-scope.ts'
+import { SESSION_FOLDER_META_KEY, SESSION_SCOPE_CAPABILITY, SESSION_SCOPE_META_KEY } from '../src/session-scope.ts'
 import { defineAppTool, withSetupNotes } from '../src/tools.ts'
 import type { JsonObject } from '../src/types.ts'
 import { FAKE_WORKER, PipeClientTransport, isAlive, killQuietly, temporaryDirectory, textOf } from './harness.ts'
@@ -337,6 +337,43 @@ describe('runAppMcpServer', () => {
       + 'unsaved changes) was lost, so this call did not run. Open or rebuild what it needs, then call it again.\n\nError code: WORKER_EXITED')
     expect(refused._meta?.[FAILURE_CODE_META_KEY]).toBe('WORKER_EXITED')
     expect(textOf(await client.callTool(inSession('gamma', 'echo', { text: 'g' })))).toBe('Fake 1.2.3 started for the specs.\n\n{"text":"g"}')
+  }, TIMEOUT)
+
+  it('gives a tool absolute paths from the Session\'s working directory, and refuses one that starts from no known folder', async () => {
+    const dataRoot = await temporaryDirectory('dsh-app-mcp-paths-')
+    const opened: unknown[] = []
+    const io = fakeProcess()
+    await runAppMcpServer({
+      ...fakeApplication(pathToFileURL(join(dataRoot, 'shipped-worker.py'))),
+      pathArguments: ['file'],
+      tools: () => [defineAppTool({
+        name: 'open',
+        afterLostState: 'run',
+        description: 'Open files.',
+        input: { shots: z.array(z.object({ file: z.string() })), note: z.string().optional() },
+        run: async (args) => { opened.push(args); return { text: 'Opened.' } },
+      })],
+    }, argv({ dataRoot, ...BUDGETS, greeting: 'the specs' }), io)
+    const client = new Client({ name: 'spec', version: '1.0.0' }, { capabilities: {}, versionNegotiation: { mode: 'auto' } })
+    onTestFinished(async () => {
+      await client.close()
+      if (!io.stdin.writableEnded) io.stdin.end()
+      await io.exited
+    })
+    await client.connect(new PipeClientTransport(io.stdout, io.stdin))
+    const [game, absolute] = [resolve('/games/zombies'), resolve('/clips/end.mp4')]
+    const args = { shots: [{ file: 'media/start.mp4' }, { file: absolute }], note: 'media/start.mp4' }
+
+    const call = { name: 'open', arguments: args }
+    const inGame = { [SESSION_SCOPE_META_KEY]: 'alpha', [SESSION_FOLDER_META_KEY]: game }
+    expect(textOf(await client.callTool({ ...call, _meta: inGame }))).toBe('Opened.')
+    expect(opened).toEqual([{ shots: [{ file: join(game, 'media', 'start.mp4') }, { file: absolute }], note: 'media/start.mp4' }])
+
+    const refused = await client.callTool({ ...call, _meta: { [SESSION_SCOPE_META_KEY]: 'alpha' } })
+    expect(refused.isError).toBe(true)
+    expect(textOf(refused)).toBe('WASD Engine cannot tell which folder shots[0].file starts from. Pass its absolute path.')
+    expect(refused._meta?.[FAILURE_CODE_META_KEY]).toBe('INVALID_ARGS')
+    expect(opened).toHaveLength(1)
   }, TIMEOUT)
 
   it('refuses missing or invalid options before it serves', async () => {

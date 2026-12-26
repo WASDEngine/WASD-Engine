@@ -3047,6 +3047,13 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         throws: ['{GodotProjectError} when there is none.'],
       },
       {
+        signature: 'async createProject(dir: string): Promise<NewGodotProject | undefined>',
+        description: 'Start a Godot project in a folder that has none, for other plugins on the Host, such as the installation of an add-on before the agent wrote the project: write a `project.godot` with the settings of a new game and no main scene.',
+        parameters: [{ name: 'dir', description: 'absolute existing folder, whose name names the game.' }],
+        returns: 'the new project; undefined when the folder has a `project.godot`, which stays as it is.',
+        throws: ['when the file cannot be written.'],
+      },
+      {
         signature: 'async exportUnavailable(projectDir: string, platform: GameExportPlatform, signal: AbortSignal): Promise<string | undefined>',
         description: 'Tell why this computer cannot export a project for a platform, for other plugins on the Host. A Godot project exports for every platform from every computer. It does not wait for an engine that is not ready yet, whose exports say themselves what they lack.',
         parameters: [{ name: 'projectDir', description: 'absolute folder that holds the project.' }, { name: 'platform', description: 'the platform.' }, { name: 'signal', description: 'cancellation.' }],
@@ -10783,7 +10790,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'GameMcpCall',
-    declaration: 'export interface GameMcpCall {\n    readonly client: GameMcpClient;\n    readonly signal: AbortSignal;\n    session(directory: string, name?: string): Promise<Agent>;\n    reveal(sessionId: SessionId): void;\n}',
+    declaration: 'export interface GameMcpCall {\n    readonly client: GameMcpClient;\n    readonly signal: AbortSignal;\n    readonly projects: readonly string[];\n    session(directory: string, name?: string): Promise<Agent>;\n    reveal(sessionId: SessionId): void;\n}',
   },
   {
     name: 'GameMcpClient',
@@ -10987,7 +10994,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'GodotInputEvent',
-    declaration: 'export type GodotInputEvent = ({\n    readonly kind: \'key\';\n    readonly key?: string;\n    readonly keycode?: number;\n    readonly pressed: boolean;\n    readonly echo?: boolean;\n    readonly unicode?: number;\n    readonly hold?: number;\n} & GodotInputModifiers) | {\n    readonly kind: \'text\';\n    readonly text: string;\n} | ({\n    readonly kind: \'mouse_button\';\n    readonly button: GodotMouseButton;\n    readonly pressed: boolean;\n    readonly x: number;\n    readonly y: number;\n    readonly double?: boolean;\n    readonly factor?: number;\n    readonly hold?: number;\n} & GodotInputModifiers) | ({\n    readonly kind: \'mouse_motion\';\n    readonly x: number;\n    readonly y: number;\n    readonly dx?: number;\n    readonly dy?: number;\n} & GodotInputModifiers) | {\n    readonly kind: \'action\';\n    readonly action: string;\n    readonly pressed: boolean;\n    readonly strength?: number;\n    readonly hold?: number;\n} | {\n    readonly kind: \'joy_button\';\n    readonly device?: number;\n    readonly button: number;\n    readonly pressed: boolean;\n} | {\n    readonly kind: \'joy_axis\';\n    readonly device?: number;\n    readonly axis: number;\n    readonly value: number;\n} | {\n    readonly kind: \'focus\';\n    readonly focused: boolean;\n} | {\n    readonly wait: number;\n};',
+    declaration: 'export type GodotInputEvent = ({\n    readonly kind: \'key\';\n    readonly key?: string;\n    readonly keycode?: number;\n    readonly pressed: boolean;\n    readonly echo?: boolean;\n    readonly unicode?: number;\n    readonly hold?: number;\n} & GodotInputModifiers) | {\n    readonly kind: \'text\';\n    readonly text: string;\n} | ({\n    readonly kind: \'mouse_button\';\n    readonly button: GodotMouseButton;\n    readonly pressed: boolean;\n    readonly x: number;\n    readonly y: number;\n    readonly double?: boolean;\n    readonly factor?: number;\n    readonly hold?: number;\n} & GodotInputModifiers) | ({\n    readonly kind: \'mouse_motion\';\n    readonly x: number;\n    readonly y: number;\n    readonly dx?: number;\n    readonly dy?: number;\n} & GodotInputModifiers) | {\n    readonly kind: \'action\';\n    readonly action: string;\n    readonly pressed: boolean;\n    readonly strength?: number;\n    readonly hold?: number;\n} | {\n    readonly kind: \'joy_button\';\n    readonly device?: number;\n    readonly button: number;\n    readonly pressed: boolean;\n    readonly hold?: number;\n} | {\n    readonly kind: \'joy_axis\';\n    readonly device?: number;\n    readonly axis: number;\n    readonly value: number;\n} | {\n    readonly kind: \'focus\';\n    readonly focused: boolean;\n} | {\n    readonly wait: number;\n};',
   },
   {
     name: 'GodotInputModifiers',
@@ -11055,7 +11062,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'GodotRun',
-    declaration: 'export class GodotRun {\n    readonly id: string;\n    readonly logs: LogRing;\n    static launch(spec: GodotRunSpec, deps: GodotRunDependencies): GodotRun;\n    started(): Promise<void>;\n    whenEnded(): Promise<void>;\n    get terminal(): boolean;\n    get connected(): boolean;\n    get revision(): number;\n    get project(): GodotProject;\n    get runtimeKind(): GodotRuntimeKind;\n    get engineLaunch(): GameEngineLaunch | undefined;\n    get runTool(): string;\n    get godotVersion(): string | undefined;\n    get busyFrame(): BusyFrame | undefined;\n    get spawnedAt(): number | undefined;\n    subscribe(listener: (event: GodotRunEvent) => void): () => void;\n    view(): GodotRunView;\n    idleSince(): number | undefined;\n    stopWith(message: string): Promise<void>;\n    outputTail(count: number): string;\n    subscribeFrames(sink: FrameSink): () => void;\n    show(): () => void;\n    display(): () => void;\n    holdReading(): () => void;\n    async screenshot(maxWidth: number, signal: AbortSignal, jpegQuality?: number, region?: ScreenshotRegion): Promise<{\n        readonly meta: ScreenshotReply;\n        readonly image: Buffer;\n    }>;\n    async audio(seconds: number, signal: AbortSignal, stop?: AbortSignal): Promise<{\n        readonly meta: AudioReply;\n        readonly samples: Float32Array;\n    }>;\n    async drawView(params: ViewParams, signal: AbortSignal): Promise<{\n        readonly meta: ViewReply;\n        readonly image: Buffer;\n    }>;\n    async startRecording(recording: number, params: /* …truncated — full shape in source */',
+    declaration: 'export class GodotRun {\n    readonly id: string;\n    readonly logs: LogRing;\n    static launch(spec: GodotRunSpec, deps: GodotRunDependencies): GodotRun;\n    started(): Promise<void>;\n    whenEnded(): Promise<void>;\n    get terminal(): boolean;\n    get connected(): boolean;\n    get revision(): number;\n    get project(): GodotProject;\n    get runtimeKind(): GodotRuntimeKind;\n    get engineLaunch(): GameEngineLaunch | undefined;\n    get runTool(): string;\n    get godotVersion(): string | undefined;\n    get busyFrame(): BusyFrame | undefined;\n    get spawnedAt(): number | undefined;\n    subscribe(listener: (event: GodotRunEvent) => void): () => void;\n    view(): GodotRunView;\n    get pointer(): PointerPosition | undefined;\n    idleSince(): number | undefined;\n    stopWith(message: string): Promise<void>;\n    outputTail(count: number): string;\n    subscribeFrames(sink: FrameSink): () => void;\n    show(): () => void;\n    display(): () => void;\n    holdReading(): () => void;\n    async screenshot(maxWidth: number, signal: AbortSignal, jpegQuality?: number, region?: ScreenshotRegion): Promise<{\n        readonly meta: ScreenshotReply;\n        readonly image: Buffer;\n    }>;\n    async audio(seconds: number, signal: AbortSignal, stop?: AbortSignal): Promise<{\n        readonly meta: AudioReply;\n        readonly samples: Float32Array;\n    }>;\n    async drawView(params: ViewParams, signal: AbortSignal): Promise<{\n        readonly meta: ViewReply;\n        readonly image: Buffer;\n    }>;\n    /* …truncated — full shape in source */',
   },
   {
     name: 'GodotRunDependencies',
@@ -12478,6 +12485,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type NativePrepare = Pick<z.infer<typeof Prepare>, \'pointer\'>;',
   },
   {
+    name: 'NewGodotProject',
+    declaration: 'export interface NewGodotProject {\n    readonly text: string;\n    readonly settings: string;\n}',
+  },
+  {
     name: 'NormalRetryPolicyConfig',
     declaration: 'export interface NormalRetryPolicyConfig {\n    mode: \'normal\';\n    maxRetries?: number;\n    retryableCodes?: string[];\n    backoff?: BackoffConfig;\n}',
   },
@@ -12860,6 +12871,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'PluginVersionList',
     declaration: 'export type PluginVersionList = {\n    readonly status: \'listed\';\n    readonly installed: string;\n    readonly registry: Registry;\n    readonly attempts: readonly RegistryAttempt[];\n    readonly versions: readonly PluginVersion[];\n    readonly omitted: number;\n} | {\n    readonly status: \'refused\';\n    readonly problem: \'not-updatable\' | \'not-found\' | \'network\' | \'unknown\';\n    readonly reason: string;\n    readonly attempts: readonly RegistryAttempt[];\n};',
+  },
+  {
+    name: 'PointerPosition',
+    declaration: 'export interface PointerPosition {\n    readonly x: number;\n    readonly y: number;\n}',
   },
   {
     name: 'PostToolDecision',

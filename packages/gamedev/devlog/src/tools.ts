@@ -50,15 +50,21 @@ function mediaParameter(paths: string): { readonly type: 'array'; readonly items
 }
 
 const STRING = { type: 'string', required: true } as const
+const INTEGER = { type: 'integer', required: true } as const
 
 /**
  * The text the agent reads of an added entry.
  * @param value - the added entry.
- * @returns the text.
+ * @returns the text: where the entry went, a line for each file it keeps, then what of the call went past a limit.
  */
 export function addedText(value: AddedEntry): string {
-  const files = value.media.map(file => `\n- ${file.path}${file.action === 'kept' ? '' : `, ${file.action} from ${file.from}`}`)
-  return `Added "${value.title}" to ${DEVLOG_FOLDER}/${DEVLOG_FILE} in ${value.project} under ${value.date}.${files.join('')}`
+  const { long, leftOut } = value
+  return [
+    `Added "${value.title}" to ${DEVLOG_FOLDER}/${DEVLOG_FILE} in ${value.project} under ${value.date}.`,
+    ...value.media.map(file => `- ${file.path}${file.action === 'kept' ? '' : `, ${file.action} from ${file.from}`}`),
+    ...leftOut === undefined ? [] : [`An entry keeps at most ${String(leftOut.most)} files; left where they are: ${leftOut.files.join(', ')}.`],
+    ...long === undefined ? [] : [`The details have ${String(long.characters)} characters; next time, keep them to ${String(long.most)}.`],
+  ].join('\n')
 }
 
 /** What the definitions of both surfaces share: the name, the description, the canonical value, and its text. */
@@ -81,6 +87,18 @@ const SHARED = {
             additionalProperties: false,
             properties: { path: STRING, from: STRING, action: { type: 'string', enum: ['moved', 'copied', 'kept'], required: true } },
           },
+        },
+        leftOut: {
+          type: 'object',
+          additionalProperties: false,
+          description: 'The files past the most that one entry keeps, which stay where they are.',
+          properties: { files: { type: 'array', required: true, items: { type: 'string' } }, most: INTEGER },
+        },
+        long: {
+          type: 'object',
+          additionalProperties: false,
+          description: 'The length of details longer than an entry should have, and the most it should.',
+          properties: { characters: INTEGER, most: INTEGER },
         },
       },
     },

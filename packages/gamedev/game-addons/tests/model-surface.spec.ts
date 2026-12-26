@@ -28,6 +28,7 @@ const HOST: GameAddonToolHost = {
   resultChars: 8192,
   batchChars: 40_000,
   project: () => Promise.reject(new Error('No project.')),
+  installProject: () => Promise.reject(new Error('No project.')),
 }
 
 it('pins the declaration that a Session\'s agent reads', () => {

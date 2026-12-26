@@ -366,3 +366,20 @@ jobs:
       # Synthetic receipts and inert binaries exercise native file operations and the system's tar.exe.
       - name: Stage, pack, extract and update a Windows runtime
         run: python -B -m unittest discover --start-directory wasdengine/unreal --pattern 'test_windows.py'
+
+  blender-windows:
+    name: Windows Blender script exits
+    runs-on: windows-2025
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: packages/gamedev/blender
+
+      # The worker file against stand-ins for Blender's modules, ending its process as only Windows' Python can.
+      - name: End a script run and a worker with their exit codes
+        run: python -B -m unittest discover --start-directory packages/gamedev/blender/tests --pattern 'test_wasd_blender_worker.py'

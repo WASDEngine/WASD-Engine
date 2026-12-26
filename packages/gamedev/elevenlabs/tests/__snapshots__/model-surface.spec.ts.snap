@@ -127,7 +127,7 @@ exports[`pins the six declarations for a Session and for connected agents > conn
     "inputSchema": {
       "properties": {
         "duration_seconds": {
-          "description": "For a single sound: its length from 0.5 to 30 seconds, about as long as it lasts.",
+          "description": "For a single sound, always: about as long as it lasts, from 0.5 to 30 seconds.",
           "type": "number",
         },
         "folder": {
@@ -135,12 +135,12 @@ exports[`pins the six declarations for a Session and for connected agents > conn
           "type": "string",
         },
         "items": {
-          "description": "The sounds of a set, at most 64: each with its path, its prompt (what this one sound is), and its duration_seconds (how long it lasts). An item may also set loop, prompt_influence, and loudness for itself.",
+          "description": "The sounds of a set, at most 64: each with its path, its prompt (what this one sound is), and its duration_seconds (how long it lasts). An item may also set loop, prompt_influence, loudness, and replace for itself.",
           "items": {
             "additionalProperties": false,
             "properties": {
               "duration_seconds": {
-                "description": "Length from 0.5 to 30 seconds, about as long as this sound lasts.",
+                "description": "Always give it: about as long as this sound lasts, from 0.5 to 30 seconds.",
                 "type": "number",
               },
               "loop": {
@@ -160,11 +160,13 @@ exports[`pins the six declarations for a Session and for connected agents > conn
               "prompt_influence": {
                 "type": "number",
               },
+              "replace": {
+                "type": "boolean",
+              },
             },
             "required": [
               "path",
               "prompt",
-              "duration_seconds",
             ],
             "type": "object",
           },
@@ -425,7 +427,7 @@ exports[`pins the six declarations for a Session and for connected agents > sess
     "parameters": {
       "properties": {
         "duration_seconds": {
-          "description": "For a single sound: its length from 0.5 to 30 seconds, about as long as it lasts.",
+          "description": "For a single sound, always: about as long as it lasts, from 0.5 to 30 seconds.",
           "type": "number",
         },
         "folder": {
@@ -433,12 +435,12 @@ exports[`pins the six declarations for a Session and for connected agents > sess
           "type": "string",
         },
         "items": {
-          "description": "The sounds of a set, at most 64: each with its path, its prompt (what this one sound is), and its duration_seconds (how long it lasts). An item may also set loop, prompt_influence, and loudness for itself.",
+          "description": "The sounds of a set, at most 64: each with its path, its prompt (what this one sound is), and its duration_seconds (how long it lasts). An item may also set loop, prompt_influence, loudness, and replace for itself.",
           "items": {
             "additionalProperties": false,
             "properties": {
               "duration_seconds": {
-                "description": "Length from 0.5 to 30 seconds, about as long as this sound lasts.",
+                "description": "Always give it: about as long as this sound lasts, from 0.5 to 30 seconds.",
                 "type": "number",
               },
               "loop": {
@@ -458,11 +460,13 @@ exports[`pins the six declarations for a Session and for connected agents > sess
               "prompt_influence": {
                 "type": "number",
               },
+              "replace": {
+                "type": "boolean",
+              },
             },
             "required": [
               "path",
               "prompt",
-              "duration_seconds",
             ],
             "type": "object",
           },

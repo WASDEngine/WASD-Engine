@@ -32,6 +32,7 @@ const call: GameMcpCall = {
   signal: new AbortController().signal,
   session: () => Promise.reject(new Error('the review needs no Session')),
   reveal: () => {},
+  projects: [],
 }
 
 const LIMITS = { maxBytes: 1024 * 1024, maxEdge: 1568, maxPixels: 1_150_000, minPixels: 0 }

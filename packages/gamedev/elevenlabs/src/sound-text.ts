@@ -1,11 +1,11 @@
 /**
  * The text of an `elevenlabs_sound_effect` result. A set's text is one table, a row per saved sound in item order with
  * its length, loudness, peak, and hits and what the tool did to it, then what was not made and why; a single sound's
- * text is one sentence of the same figures.
+ * text is one sentence of the same figures. Both name the settings that a value in their range replaced.
  * @module @deepseek-ai/dsh-elevenlabs/src/sound-text
  */
 import { kilobytes } from '@deepseek-ai/dsh-game-mcp/kit'
-import { PEAK_CEILING_DBFS, type FinishValue, type SoundEffectValue, type SoundRow } from './sound-set.ts'
+import { PEAK_CEILING_DBFS, SETTING_RANGES, type FinishValue, type SoundEffectValue, type SoundRow } from './sound-set.ts'
 
 /** The name of each model that makes sound effects, as results name it, by the id the WASD Engine API names it by. */
 const MODEL_NAMES: ReadonlyMap<string, string> = new Map([
@@ -217,6 +217,22 @@ function loopLines(rows: readonly SoundRow[], one: boolean): string[] {
 }
 
 /**
+ * The lines on settings outside their range, for which the nearest value in it was used.
+ * @param value - the call's value.
+ * @returns a line for each such setting, such as `duration_seconds goes from 0.5 to 30: 12 sounds used 0.5 and 1 used 30.`
+ */
+function adjustedLines(value: SoundEffectValue): string[] {
+  return (['duration_seconds', 'loudness', 'prompt_influence'] as const).flatMap((setting) => {
+    const [least, most] = SETTING_RANGES[setting]
+    const uses = (value.adjusted ?? []).filter(entry => entry.setting === setting).map(({ used, sounds }, index) => {
+      const unit = sounds === 1 ? ' sound' : ' sounds'
+      return `${sounds}${index === 0 ? unit : ''} used ${used}`
+    })
+    return uses.length === 0 ? [] : [`${setting} goes from ${least} to ${most}: ${uses.join(' and ')}.`]
+  })
+}
+
+/**
  * The first line of a set's result: how many sounds were made, in what, how fast, and what finishing did.
  * @param value - the call's value.
  * @param made - the saved sounds.
@@ -285,8 +301,8 @@ export function unmadeLines(value: SoundEffectValue): string[] {
 }
 
 /**
- * The text of a set's result: the headline, one row per saved sound in item order, what was not saved, and how to
- * loop the loops.
+ * The text of a set's result: the headline, one row per saved sound in item order, what was not saved, the settings
+ * that a value in their range replaced, and how to loop the loops.
  * @param value - the call's value.
  * @returns the text; the picture follows it.
  */
@@ -300,7 +316,7 @@ export function describeSet(value: SoundEffectValue): string {
       if (row.status === 'made') lines.push(tableRow(index + 1, row))
     }
   }
-  lines.push(...unmadeLines(value), ...loopLines(value.sounds, false))
+  lines.push(...unmadeLines(value), ...adjustedLines(value), ...loopLines(value.sounds, false))
   return lines.join('\n')
 }
 
@@ -326,6 +342,7 @@ export function describeSingle(value: SoundEffectValue): string {
   }
   return [
     sentence,
+    ...adjustedLines(value),
     ...loopLines(value.sounds, true),
     ...value.nudge === true ? [`To make several sounds, pass them as items in one call: ${value.atOnce} are made at a time.`] : [],
   ].join('\n')

@@ -130,6 +130,7 @@ it('runs a connected agent\'s call that names a Session in that Session\'s scope
     signal: new AbortController().signal,
     session: async (_directory, name) => ({ id: `session-${name ?? 'unnamed'}` }) as never,
     reveal: () => {},
+    projects: [],
   }
   /** Prepare and run one call as WASD Engine's MCP server does, and return its content. */
   const run = async (args: JsonObject) => {

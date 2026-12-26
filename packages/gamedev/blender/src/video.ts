@@ -17,7 +17,7 @@ import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { z } from 'zod'
 import { defineAppTool, formatBytes, materializePayload, type AppTool, type AppToolDependencies, type AppToolResult } from '@deepseek-ai/dsh-app-mcp'
-import { absolutePath } from './paths.ts'
+import { pathArgument } from './paths.ts'
 import type { BlenderScripts, ScriptCallReport } from './scripts.ts'
 
 /**
@@ -42,7 +42,7 @@ export const IMAGE_EXTENSIONS: readonly string[] = ['.png', '.jpg', '.jpeg', '.w
 export const AUDIO_EXTENSIONS: readonly string[] = ['.mp3', '.wav', '.ogg', '.flac', '.m4a']
 
 const Shot = z.object({
-  file: absolutePath('Video or image file.').optional(),
+  file: pathArgument('Video or image file.').optional(),
   color: z.string().regex(/^#[0-9a-f]{6}$/iu, 'must be a color such as #10141c').optional().describe('Solid #rrggbb color instead of a file.'),
   from: z.number().min(0).optional().describe('Video: second of the file to start at. Default: 0.'),
   to: z.number().positive().optional().describe('Video: second of the file to end at. Default: its end.'),
@@ -59,13 +59,13 @@ const Scene = z.object({
   label: z.string().min(1).max(60).optional().describe('Heading at the top left for the first 3.5 s, such as a feature\'s name.'),
   title: z.string().min(1).max(80).optional().describe('Large centered title over the dimmed scene, as on an opening or end card.'),
   subtitle: z.string().min(1).max(160).optional().describe('Line under title.'),
-  narration: absolutePath('Voice-over audio file; it must end before the scene does.').optional(),
+  narration: pathArgument('Voice-over audio file; it must end before the scene does.').optional(),
   narration_delay: z.number().min(0).max(60).optional().describe('Seconds into the scene it starts. Default: 0.3.'),
   caption: z.string().min(1).max(2000).optional().describe('The narration\'s words as captions; without narration, across the scene.'),
 })
 
 const Music = z.object({
-  file: absolutePath('Audio file.'),
+  file: pathArgument('Audio file.'),
   start: z.number().min(0).optional().describe('Video second it starts at. Default: 0.'),
   end: z.number().positive().optional().describe('Video second it ends at. Default: the end.'),
   from: z.number().min(0).optional().describe('Second of the file to start from. Default: 0.'),
@@ -73,7 +73,7 @@ const Music = z.object({
 })
 
 const Sound = z.object({
-  file: absolutePath('Audio file.'),
+  file: pathArgument('Audio file.'),
   at: z.number().min(0).describe('Video second it plays at.'),
   volume_db: z.number().min(-30).max(12).optional().describe('Decibels from its even level. Default: 0.'),
 })
@@ -105,7 +105,7 @@ export type EditVideoArgs = z.infer<z.ZodObject<ReturnType<typeof editVideoInput
  */
 function editVideoInput(maxTimeoutSeconds: number, defaultTimeoutSeconds: number) {
   return {
-    output: absolutePath('.mp4 file to write; a file there is replaced.').refine(value => value.toLowerCase().endsWith('.mp4'), 'must end in .mp4'),
+    output: pathArgument('.mp4 file to write; a file there is replaced.').refine(value => value.toLowerCase().endsWith('.mp4'), 'must end in .mp4'),
     scenes: z.array(Scene).min(1).max(200).describe('Scenes in the order they play.'),
     music: z.array(Music).max(20).optional().describe('Music; it fades in and out and drops under narration.'),
     sounds: z.array(Sound).max(200).optional().describe('Sound effects.'),
@@ -486,7 +486,8 @@ export function editVideoTool(dependencies: AppToolDependencies, scripts: Pick<B
       + 'titles, captions, narration, music, and sound effects (.mp3, .wav, .ogg, .flac, .m4a), in a Blender process of its own: for '
       + 'devlogs, trailers, and store videos. Audio is brought to even levels, music drops under narration, and captions also go to an '
       + '.srt file beside the video. Returns the timeline and sheets of frames labeled with their times: the middle of each shot, or '
-      + 'with draft, three of each, to see what clips hold before cutting them and to check an edit.',
+      + 'with draft, three of each, to see what clips hold before cutting them and to check an edit. Paths may start from the game '
+      + 'project folder.',
     input: editVideoInput(maxTimeoutSeconds, defaultTimeoutSeconds),
     async run(args, signal) {
       const spec = editSpec(args)

@@ -67,6 +67,8 @@ export interface DownloadedPictures {
   readonly files: WrittenAssetFile[]
   /** The map of each picture, in the same order. */
   readonly maps: string[]
+  /** Why maps that the call names are not among the pictures; absent when each of them is. */
+  readonly notSaved?: string | undefined
   /**
    * Size in bytes of the archive this call fetched; 0 when it fetched none, as when every picture was in place and the
    * plugin still knew the archive's directory from an earlier download.
@@ -202,7 +204,7 @@ async function unpack(zipfile: ZipFile, entry: Entry, picture: AmbientCgPicture,
  * folders, and cancellation.
  * @returns the pictures and what happened to each.
  * @throws AmbientCgError: `AMBIENTCG_STALE_LISTING` when the archive differs from the asset's listing,
- * `AMBIENTCG_FILES_NOT_FOUND` when it lacks a map the call names, `AMBIENTCG_TOO_LARGE` when the pictures are too
+ * `AMBIENTCG_FILES_NOT_FOUND` when it lacks every map the call names, `AMBIENTCG_TOO_LARGE` when the pictures are too
  * large unpacked, `AMBIENTCG_ALREADY_EXISTS` when a picture conflicts, `AMBIENTCG_DOWNLOAD_CORRUPT` when the archive or
  * a picture arrives damaged, `AMBIENTCG_DISK_FAILED` when the disk fails, and `AMBIENTCG_REQUEST_FAILED` when the
  * request fails; the cancellation as it is. No picture is written then, except when moving the checked pictures into
@@ -235,7 +237,7 @@ export async function writeDownload(
   try {
     const remembered = options.known.get(key)
     const listing = remembered?.size === archive.size ? remembered : (await fetched()).listing
-    const pictures = selectPictures(asset, listing.pictures, options.maps)
+    const { pictures, notSaved } = selectPictures(asset, listing.pictures, options.maps)
     const unpacked = pictures.reduce((total, picture) => total + picture.bytes, 0)
     if (unpacked > options.maxUnpackedBytes) {
       throw new AmbientCgError(
@@ -254,7 +256,7 @@ export async function writeDownload(
         await unpack(zipfile, entry, picture, temporary, signal)
       },
     })), directory, { replace: options.replace, folders: options.folders, errors: AMBIENTCG_ERRORS, signal: options.signal })
-    return { files, maps: pictures.map(picture => picture.map), fetchedBytes: opened === undefined ? 0 : archive.size }
+    return { files, maps: pictures.map(picture => picture.map), notSaved, fetchedBytes: opened === undefined ? 0 : archive.size }
   } catch (error) {
     // The next call reads the archive's directory again instead of trusting one that no longer fits.
     if (isStaleListing(error)) options.known.delete(key)

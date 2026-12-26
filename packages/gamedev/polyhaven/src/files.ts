@@ -37,6 +37,23 @@ const PACKAGE_GROUPS: ReadonlySet<string> = new Set(['gltf', 'blend', 'mtlx', 'f
 /** DirectX normal maps, which neither Godot nor Blender reads; a download leaves them out unless the call names them. */
 const DIRECTX_NORMAL = /(?:^|_)nor_dx$/iu
 
+/** Other names of a map, as models write them, with the key of the map they mean. */
+const MAP_ALIASES: ReadonlyMap<string, string> = new Map([
+  ['normal', 'norgl'],
+  ['normalgl', 'norgl'],
+  ['normaldx', 'nordx'],
+  ['albedo', 'diffuse'],
+  ['basecolor', 'diffuse'],
+  ['color', 'diffuse'],
+  ['roughness', 'rough'],
+  ['ambientocclusion', 'ao'],
+  ['metalness', 'metal'],
+  ['metallic', 'metal'],
+  ['height', 'displacement'],
+  ['specular', 'spec'],
+  ['orm', 'arm'],
+])
+
 /** One resolution of a format: its size and how many files it writes. */
 export interface ResolutionOption {
   /** Resolution, such as `2k`. */
@@ -101,6 +118,17 @@ function bytesOf(entry: PolyHavenFileEntry): number {
  */
 function mapsOf(kind: PolyHavenAssetKind, tree: PolyHavenFileTree): string[] {
   return kind === 'texture' ? [...tree.keys()].filter(group => !PACKAGE_GROUPS.has(group)) : []
+}
+
+/**
+ * The key that tells maps apart: the name's letters and digits in lowercase, with the other names of a map folded into
+ * one. `normal` means the OpenGL normal map, `nor_gl`, which Godot and Blender read.
+ * @param name - a map as a call or Poly Haven writes it.
+ * @returns the key.
+ */
+function mapKey(name: string): string {
+  const plain = name.toLowerCase().replaceAll(/[^a-z0-9]/gu, '')
+  return MAP_ALIASES.get(plain) ?? plain
 }
 
 /**
@@ -181,10 +209,10 @@ export function downloadOptions(kind: PolyHavenAssetKind, tree: PolyHavenFileTre
  * @param name - asset name, for errors.
  * @param kind - asset kind.
  * @param tree - the asset's files.
- * @param request - format, resolution, and maps.
- * @returns the plan, the entry file first.
+ * @param request - format, resolution, and maps, which may go by their common names in any case, such as `roughness`.
+ * @returns the plan, the entry file first; it says which of the named maps it leaves out because the asset lacks them.
  * @throws PolyHavenError `POLYHAVEN_FILES_NOT_FOUND` naming what the asset offers when it lacks the format, the
- * resolution, or a map, and `POLYHAVEN_DOWNLOAD_CORRUPT` when a path is unsafe; ToolArgsError when `maps` names no map
+ * resolution, or every named map, and `POLYHAVEN_DOWNLOAD_CORRUPT` when a path is unsafe; ToolArgsError when `maps` names no map
  * or goes with a format that has no maps.
  */
 export function planDownload(
@@ -228,27 +256,30 @@ function planMaps(
   resolution: string,
   requested: readonly string[] | undefined,
 ): PolyHavenDownloadPlan {
-  if (requested !== undefined) {
-    if (requested.length === 0) throw new ToolArgsError(['maps must name at least one map.'])
-    const unknown = requested.filter(map => !options.maps.includes(map))
-    if (unknown.length > 0) {
-      const maps = unknown.length === 1 ? 'map' : 'maps'
-      throw new PolyHavenError(`${name} has no ${listing(unknown)} ${maps}; its maps are ${listing(options.maps)}.`, 'POLYHAVEN_FILES_NOT_FOUND')
-    }
-  }
+  if (requested?.length === 0) throw new ToolArgsError(['maps must name at least one map.'])
+  const byKey = new Map(options.maps.map(map => [mapKey(map), map]))
   const maps: string[] = []
   const files: PolyHavenPlannedFile[] = []
-  for (const map of requested ?? options.defaultMaps) {
-    const file = tree.get(map)?.get(resolution)?.get(format)
-    if (file === undefined) {
-      if (requested !== undefined) throw new PolyHavenError(`${name} has no ${format} ${map} map at ${resolution}.`, 'POLYHAVEN_FILES_NOT_FOUND')
-      continue
+  // The named maps that the asset lacks, and those it lacks only in this format and resolution.
+  const unknown: string[] = []
+  const elsewhere: string[] = []
+  for (const wanted of requested ?? options.defaultMaps) {
+    const map = options.maps.includes(wanted) ? wanted : byKey.get(mapKey(wanted))
+    const file = map === undefined ? undefined : tree.get(map)?.get(resolution)?.get(format)
+    if (map === undefined) unknown.push(wanted)
+    else if (file === undefined) elsewhere.push(map)
+    else if (!maps.includes(map)) {
+      maps.push(map)
+      files.push({ path: fileNameOf(file.url), file })
     }
-    maps.push(map)
-    files.push({ path: fileNameOf(file.url), file })
   }
-  if (files.length === 0) throw new PolyHavenError(`${name} has no ${format} maps at ${resolution}.`, 'POLYHAVEN_FILES_NOT_FOUND')
-  return { format, resolution, maps, files: unique(files) }
+  const lacks = (what: readonly string[]): string => `${name} has no ${listing(what)} ${what.length === 1 ? 'map' : 'maps'}`
+  const left: string[] = []
+  if (requested !== undefined && unknown.length > 0) left.push(`${lacks(unknown)}; its maps are ${listing(options.maps)}.`)
+  if (requested !== undefined && elsewhere.length > 0) left.push(`${lacks(elsewhere)} as ${format} at ${resolution}.`)
+  const notSaved = left.length === 0 ? undefined : left.join(' ')
+  if (files.length === 0) throw new PolyHavenError(notSaved ?? `${name} has no ${format} maps at ${resolution}.`, 'POLYHAVEN_FILES_NOT_FOUND')
+  return { format, resolution, maps, files: unique(files), notSaved }
 }
 
 /**
