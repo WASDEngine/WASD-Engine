@@ -8,10 +8,10 @@
  * server that name no project to the project the same agent used last. A connected agent runs a model that WASD Engine
  * cannot see, so the agent names it: its work on a project is credited to the model it named for the project last,
  * which the file keeps by the agent's application, and until it names one, to its application's name. A piece of
- * music that ACE Music composed through the ElevenLabs plugin's music tool credits ACE Music instead of ElevenLabs:
- * the Session's result names its model in its metadata, a connected agent's piece is found in the project's music
- * record, `.wasdengine/music.json`, which the ElevenLabs plugin writes with each piece, and every release credits ACE
- * Music while that record names a piece of its, so a call that ended in an error after it saved its piece still counts.
+ * music that ACE Music or Stable Audio composed through the ElevenLabs plugin's music tool credits that one instead of
+ * ElevenLabs: the Session's result names its model in its metadata, a connected agent's piece is found in the project's
+ * music record, `.wasdengine/music.json`, which the ElevenLabs plugin writes with each piece, and every release credits
+ * either while that record names a piece of its, so a call that ended in an error after it saved its piece still counts.
  * @module @deepseek-ai/dsh-wasd-plugins/src/credits
  */
 import { mkdir, readFile } from 'node:fs/promises'
@@ -45,7 +45,7 @@ export const MAX_ADDON_CREDITS = 24
 const MAX_ADDON_TITLE = 80
 
 /** Game tools a game can credit, in the order its page lists them. */
-export const TOOL_CREDITS = ['godot', 'unreal', 'blender', 'elevenlabs', 'ace-music', 'nano-banana', 'polyhaven', 'ambientcg'] as const
+export const TOOL_CREDITS = ['godot', 'unreal', 'blender', 'elevenlabs', 'ace-music', 'stable-audio', 'nano-banana', 'polyhaven', 'ambientcg'] as const
 
 /** A game tool a game can credit. */
 export type ToolCredit = typeof TOOL_CREDITS[number]
@@ -105,6 +105,7 @@ const TOOL_NAMES: Readonly<Record<ToolCredit, string>> = {
   blender: 'Blender',
   elevenlabs: 'ElevenLabs',
   'ace-music': 'ACE Music',
+  'stable-audio': 'Stable Audio',
   'nano-banana': 'Nano Banana',
   polyhaven: 'Poly Haven',
   ambientcg: 'ambientCG',
@@ -138,25 +139,36 @@ export function sessionToolCredit(name: string): ToolCredit | undefined {
   return SESSION_TOOL_PREFIXES.find(([prefix]) => name.startsWith(prefix))?.[1]
 }
 
-/** The ElevenLabs plugin's music tool, whose pieces ACE Music composes instead of ElevenLabs while it can. */
+/** The ElevenLabs plugin's music tool, for which ACE Music and Stable Audio compose instead of ElevenLabs while they can. */
 export const MUSIC_TOOL = 'elevenlabs_music'
 
-/** Id of ACE Music v1 Flash in a music result's metadata and in a project's music record. */
-const ACE_MUSIC_MODEL = 'ace-music-v1-flash'
+/** What a piece of music credits, by the id of its model in a music result's metadata and in a project's music record. */
+const MUSIC_MODEL_CREDITS: ReadonlyMap<unknown, ToolCredit> = new Map([
+  ['ace-music-v1-flash', 'ace-music'],
+  ['stable-audio-3-medium', 'stable-audio'],
+])
+
+/**
+ * What a piece of music credits.
+ * @param model - the id of the model that composed it.
+ * @returns the tool, which is ElevenLabs for each model of its own and one that this version does not know.
+ */
+function musicCredit(model: unknown): ToolCredit {
+  return MUSIC_MODEL_CREDITS.get(model) ?? 'elevenlabs'
+}
 
 /** File name of a project's music record inside its state folder, which the ElevenLabs plugin writes. */
 export const MUSIC_FILE = 'music.json'
 
 /**
- * The tool a Session's successful tool call credits: a piece of music whose result's metadata names ACE Music v1 Flash
- * credits ACE Music instead of ElevenLabs.
+ * The tool a Session's successful tool call credits. A piece of music credits what its result's metadata names.
  * @param name - the tool name as the Session calls it.
  * @param meta - the result's metadata.
  * @returns the tool, or undefined for a tool no game credits.
  */
 export function sessionCallCredit(name: string, meta: unknown): ToolCredit | undefined {
-  const ace = name === MUSIC_TOOL && typeof meta === 'object' && meta !== null && 'model' in meta && meta.model === ACE_MUSIC_MODEL
-  return ace ? 'ace-music' : sessionToolCredit(name)
+  if (name !== MUSIC_TOOL) return sessionToolCredit(name)
+  return musicCredit(typeof meta === 'object' && meta !== null && 'model' in meta ? meta.model : undefined)
 }
 
 /**
@@ -402,35 +414,41 @@ const MusicRecord = z.object({ format: z.literal(1), pieces: z.array(z.unknown()
 
 const MusicPiece = z.object({ path: z.string(), model: z.string() })
 
+/** What each piece of a music record credits, by the piece's path in the project, `/`-separated and in lowercase. */
+type RecordedMusic = ReadonlyMap<string, ToolCredit>
+
 /**
- * The paths of the pieces that a folder's music record credits to ACE Music, in lowercase, since two paths that differ
- * only in case name one file on macOS and Windows; undefined for a folder without a record of this format.
+ * What the pieces of a folder's music record credit; undefined for a folder without a record of this format. Two paths that
+ * differ only in case name one file on macOS and Windows. Of such entries the later one counts, unless either names ACE
+ * Music, whose license asks for the credit.
  */
-async function recordedAceMusic(folder: string): Promise<Set<string> | undefined> {
+async function recordedMusic(folder: string): Promise<RecordedMusic | undefined> {
   const record = MusicRecord.safeParse(await readJson(join(folder, STATE_DIR, MUSIC_FILE)))
   if (!record.success) return undefined
-  const pieces = new Set<string>()
+  const pieces = new Map<string, ToolCredit>()
   for (const entry of record.data.pieces) {
     const piece = MusicPiece.safeParse(entry)
-    if (piece.success && piece.data.model === ACE_MUSIC_MODEL) pieces.add(piece.data.path.toLowerCase())
+    if (!piece.success) continue
+    const path = piece.data.path.toLowerCase()
+    if (pieces.get(path) !== 'ace-music') pieces.set(path, musicCredit(piece.data.model))
   }
   return pieces
 }
 
 /**
- * The pieces that a project's music record credits to ACE Music. A record that is missing or not this format names none.
+ * What the pieces of a project's music record credit. A record that is missing or not this format names no piece.
  * @param projectDir - absolute project folder.
- * @returns their paths in the project, `/`-separated and in lowercase.
+ * @returns each piece's tool, by its path in the project, `/`-separated and in lowercase.
  * @throws the read's failure for a record that exists but cannot be read.
  */
-export async function aceMusicPieces(projectDir: string): Promise<Set<string>> {
-  return await recordedAceMusic(projectDir) ?? new Set()
+export async function projectMusic(projectDir: string): Promise<RecordedMusic> {
+  return await recordedMusic(projectDir) ?? new Map()
 }
 
 /**
- * The tool that a connected agent's successful `elevenlabs_music` call credits: ACE Music when the nearest music record
- * above the piece credits the piece to it, otherwise ElevenLabs. The ElevenLabs plugin writes that record, in the folder
- * of the piece's game project, before the call ends.
+ * The tool that a connected agent's successful `elevenlabs_music` call credits: what the nearest music record above the
+ * piece credits the piece to, else ElevenLabs. The ElevenLabs plugin writes that record, in the folder of the piece's game
+ * project, before the call ends.
  * @param path - the piece's absolute path, as the call's prepared arguments name it.
  * @returns the tool.
  */
@@ -438,8 +456,8 @@ export async function connectedMusicCredit(path: unknown): Promise<ToolCredit> {
   if (typeof path !== 'string' || path === '') return 'elevenlabs'
   for (let folder = dirname(path); ; folder = dirname(folder)) {
     // A record that cannot be read credits ElevenLabs, whose tool made the call; the release reads the record again.
-    const pieces = await recordedAceMusic(folder).catch((_unreadable: unknown) => new Set<string>())
-    if (pieces !== undefined) return pieces.has(relative(folder, path).split(sep).join('/').toLowerCase()) ? 'ace-music' : 'elevenlabs'
+    const pieces = await recordedMusic(folder).catch((_unreadable: unknown): RecordedMusic => new Map())
+    if (pieces !== undefined) return pieces.get(relative(folder, path).split(sep).join('/').toLowerCase()) ?? 'elevenlabs'
     if (dirname(folder) === folder) return 'elevenlabs'
   }
 }
@@ -610,17 +628,17 @@ export class CreditsLedger {
    * @param projectDir - absolute project folder.
    * @param engine - the project's engine, which builds the release.
    * @param model - the model that releases the game, if known.
-   * @returns the project's models; its tools, with the engine, each tool an add-on extends, and ACE Music while the
-   * project's music record credits it a piece; and its add-ons.
+   * @returns the project's models; its tools, with the engine, each tool an add-on extends, and ACE Music and Stable
+   * Audio while the project's music record credits them a piece; and its add-ons.
    */
   async release(projectDir: string, engine: GameEngineId, model: ModelCredit | undefined): Promise<GameCredits> {
     const models = model === undefined ? [] : [model]
     const addons = await readAddonCredits(projectDir)
-    // A piece of ACE Music's that no tool result credited, such as one of a call stopped once the piece was saved. A
-    // record that cannot be read adds nothing to what the calls credited.
-    const aceMusic = (await aceMusicPieces(projectDir).catch((_unreadable: unknown) => new Set<string>())).size > 0
+    // A piece that no tool result credited, such as one of a call stopped once the piece was saved. The entries of
+    // ElevenLabs' pieces and of models that this version does not know add nothing, nor does a record that cannot be read.
+    const music = await projectMusic(projectDir).catch((_unreadable: unknown): RecordedMusic => new Map())
     const tools: ToolCredit[] = [
-      engine, ...addons.flatMap(addon => addon.host === undefined ? [] : [addon.host]), ...aceMusic ? ['ace-music' as const] : [],
+      engine, ...addons.flatMap(addon => addon.host === undefined ? [] : [addon.host]), ...[...music.values()].filter(tool => tool !== 'elevenlabs'),
     ]
     await this.add(projectDir, models, tools)
     await this.changes.get(await this.folders.find(projectDir))
