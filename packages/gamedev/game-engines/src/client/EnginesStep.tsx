@@ -20,8 +20,12 @@ export interface EnginesInjected {
   readonly hooks: { readonly engines: HostObservable<EnginesSnapshot> }
   /** Turn an engine on or off. @param engine - the engine. */
   readonly toggle: (engine: GameEngineId) => void
-  /** Try an engine's installation again. @param engine - the engine. */
-  readonly install: (engine: GameEngineId) => void
+  /**
+   * Try an engine's installation again.
+   * @param engine - the engine.
+   * @param ownBuild - whether it is that of WASD Engine's own build, which shows beside the engine from its maker.
+   */
+  readonly install: (engine: GameEngineId, ownBuild?: boolean) => void
   /** Accept an engine's license and install it. @param engine - the engine. @param version - the license's version. */
   readonly accept: (engine: GameEngineId, version: string) => void
 }

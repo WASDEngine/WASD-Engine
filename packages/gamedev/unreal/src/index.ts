@@ -44,7 +44,10 @@ export interface Config {
   dataRoot: string
   /** The Unreal Engine release to use, `major.minor`. */
   engineVersion: string
-  /** Absolute folder containing `Engine`. Empty prefers WASD Engine's managed build over Epic's installation. */
+  /**
+   * Absolute folder containing `Engine`, the only engine that WASD Engine then uses. Empty uses WASD Engine's own build once
+   * it is installed and the user accepted its license, and until then the engine that Epic's launcher installed.
+   */
   engineRoot: string
   /** The version of WASD Engine's own build of Unreal Engine, which names its folder. */
   ownBuildVersion: string
@@ -192,9 +195,14 @@ export function apply(ctx: Context, config: Config): void {
     maxEditors: config.maxEditors,
     prepare: async (project, signal) => {
       const ready = await installation.require(signal)
+      const { engine, plugin } = ready
       checkPluginPath(ready)
-      await prepareProject(builds, ready.engine, project, signal)
-      return { argv: (port, token) => editorArgv({ ready, project, engineArgs, longestMs }, port, token), env: unrealEnv(ready.engine, 'run') }
+      await prepareProject(builds, engine, project, signal)
+      return { engine, plugin, argv: (port, token) => editorArgv({ ready, project, engineArgs, longestMs }, port, token), env: unrealEnv(engine, 'run') }
+    },
+    ready: () => {
+      const status = installation.latest()
+      return status.state === 'ready' ? status : undefined
     },
   })
   ctx.effect(() => async () => { await editors.dispose() }, 'unreal: editors')
@@ -271,6 +279,7 @@ export function apply(ctx: Context, config: Config): void {
       env: process.env,
       require: signal => installation.require(signal),
       engine: () => installation.engine(),
+      ownBuildInstalls: () => installation.latest().ownBuild?.state === 'installing',
       targetUnavailable: (platform, signal) => installation.targetUnavailable(platform, signal),
       requireTarget: (platform, signal) => installation.requireTarget(platform, signal),
       endOutdated: (project, signal) => editors.endOutdated(project, signal),
@@ -292,8 +301,9 @@ export function apply(ctx: Context, config: Config): void {
     id: 'unreal',
     view: async () => engineView(await installation.view(), version),
     install: async (signal, again) => engineView(await installation.install(signal, again), version),
+    installOwnBuild: async signal => engineView(await installation.installOwnBuild(signal), version),
     watch: listener => installation.watch(listener),
-    accept: async (terms, signal) => engineView(await installation.accept(terms, signal), version),
+    accept: async (terms, notice, signal) => engineView(await installation.accept(terms, notice, signal), version),
     connectMetaHuman: async (signal) => {
       const ready = await installation.view()
       if (ready.state !== 'ready' || !offered()) return false

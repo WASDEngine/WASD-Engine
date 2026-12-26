@@ -156,15 +156,18 @@ function reportUsage(ctx: Context, settings: ApiSettings, config: Config, scrub:
   let api: ReportsApi | undefined
   const reporting = (): boolean => config.usageReports.get()
   const signIn = (): Promise<string | undefined> => api === undefined ? Promise.resolve(undefined) : api.signIn()
+  // A report asks for the client as it is about to send, since Settings may have turned reports off while it waited for
+  // the report before it, the sign-in, or the look at the engines.
+  const sender = (): ReportsApi | undefined => reporting() ? api : undefined
   const report = new ToolUsageReport({
     signIn,
-    send: (signIn, counts, signal): Promise<UsageOutcome> => api === undefined ? Promise.resolve('kept') : api.sendUsage(signIn, counts, signal),
+    send: async (signIn, counts, signal): Promise<UsageOutcome> => await sender()?.sendUsage(signIn, counts, signal) ?? 'kept',
     overflow: () => { ctx.logger.warn(`agent-feedback: the usage report counts at most ${MAX_REPORT_ENTRIES} tools; calls of other tools wait for the next report`) },
   })
   const engines = new EngineReport({
     signIn,
     usable: async signal => await ctx.get('gameEngines')?.usable(signal),
-    send: (signIn, ids, signal): Promise<UsageOutcome> => api === undefined ? Promise.resolve('kept') : api.sendEngines(signIn, ids, signal),
+    send: async (signIn, ids, signal): Promise<UsageOutcome> => await sender()?.sendEngines(signIn, ids, signal) ?? 'kept',
   })
   // Turned off, the report sends nothing, including what it counted before.
   const flush = (signal: AbortSignal): Promise<void> => reporting() ? report.flush(signal) : report.clear()

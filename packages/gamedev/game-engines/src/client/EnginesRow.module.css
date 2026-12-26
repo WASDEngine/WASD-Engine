@@ -15,9 +15,10 @@
   line-height: 18px;
 }
 
+/* The switch stays beside the engine's name, also over a long status, whose offer of another build it does not turn on. */
 .engine {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 24px;
   margin-top: 12px;

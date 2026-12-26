@@ -7,8 +7,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
-  aceMusicPieces, connectedAgent, connectedMusicCredit, CREDITS_FILE, creditNames, CreditsLedger, isGameWork, MAX_ADDON_CREDITS,
-  MAX_AGENT_MODELS, MAX_MODEL_CREDITS, modelName, MUSIC_FILE, namesProject, providerToolCredit, readAddonCredits, readCredits,
+  connectedAgent, connectedMusicCredit, CREDITS_FILE, creditNames, CreditsLedger, isGameWork, MAX_ADDON_CREDITS,
+  MAX_AGENT_MODELS, MAX_MODEL_CREDITS, modelName, MUSIC_FILE, namesProject, projectMusic, providerToolCredit, readAddonCredits, readCredits,
   sessionCallCredit, sessionToolCredit,
 } from '../src/credits.ts'
 import { STATE_DIR } from '../src/state.ts'
@@ -45,14 +45,15 @@ describe('tool names', () => {
       .toEqual(['godot', 'unreal', 'blender', 'elevenlabs', 'nano-banana', 'polyhaven', 'ambientcg', undefined, undefined, undefined, 'nano-banana'])
   })
 
-  it('credits ACE Music instead of ElevenLabs for a Session\'s piece whose metadata names ACE Music v1 Flash', () => {
+  it('credits ACE Music or Stable Audio instead of ElevenLabs for a Session\'s piece whose metadata names a model of theirs', () => {
     expect(sessionCallCredit('elevenlabs_music', { model: 'ace-music-v1-flash' })).toBe('ace-music')
-    for (const meta of [{ model: 'music_v2_5' }, undefined, null, 'ace-music-v1-flash', { models: 'ace-music-v1-flash' }]) {
+    expect(sessionCallCredit('elevenlabs_music', { model: 'stable-audio-3-medium' })).toBe('stable-audio')
+    for (const meta of [{ model: 'music_v2_5' }, { model: 'music-of-a-later-version' }, { model: 3 }, undefined, null, 'ace-music-v1-flash', { models: 'ace-music-v1-flash' }]) {
       expect(sessionCallCredit('elevenlabs_music', meta), JSON.stringify(meta)).toBe('elevenlabs')
     }
     expect(sessionCallCredit('elevenlabs_speech', { model: 'ace-music-v1-flash' })).toBe('elevenlabs')
     expect(sessionCallCredit('read', { model: 'ace-music-v1-flash' })).toBeUndefined()
-    expect(creditNames({ models: [], tools: ['godot', 'elevenlabs', 'ace-music'], addons: [] })).toEqual(['Godot', 'ElevenLabs', 'ACE Music'])
+    expect(creditNames({ models: [], tools: ['godot', 'elevenlabs', 'ace-music', 'stable-audio'], addons: [] })).toEqual(['Godot', 'ElevenLabs', 'ACE Music', 'Stable Audio'])
   })
 
   it('cleans model names and names every credit', () => {
@@ -312,7 +313,7 @@ describe('CreditsLedger', () => {
     await writeFile(join(dir, STATE_DIR, MUSIC_FILE), JSON.stringify({
       format: 1, pieces: [{ path: 'Audio/Menu.mp3', model: 'ace-music-v1-flash' }, { path: 'audio/shanty.mp3', model: 'music_v2_5' }, { path: 5 }],
     }))
-    expect(await aceMusicPieces(dir)).toEqual(new Set(['audio/menu.mp3']))
+    expect(await projectMusic(dir)).toEqual(new Map([['audio/menu.mp3', 'ace-music'], ['audio/shanty.mp3', 'elevenlabs']]))
     expect(await ledger.release(dir, 'godot', undefined)).toMatchObject({ tools: ['godot', 'elevenlabs', 'ace-music'] })
     expect(await readCredits(dir)).toMatchObject({ tools: ['godot', 'elevenlabs', 'ace-music'] })
     expect(await connectedMusicCredit(join(dir, 'audio', 'menu.mp3'))).toBe('ace-music')
@@ -324,6 +325,24 @@ describe('CreditsLedger', () => {
     await mkdir(join(other, STATE_DIR), { recursive: true })
     await writeFile(join(other, STATE_DIR, MUSIC_FILE), JSON.stringify({ format: 2, pieces: [{ path: 'a.mp3', model: 'ace-music-v1-flash' }] }))
     expect(await new CreditsLedger().release(other, 'godot', undefined)).toMatchObject({ tools: ['godot'] })
+  })
+
+  it('credits Stable Audio, and not ElevenLabs, for the pieces that a project\'s music record names a model of its for', async () => {
+    const dir = await project()
+    await mkdir(join(dir, STATE_DIR), { recursive: true })
+    const record = async (...pieces: ReadonlyArray<{ readonly path: string; readonly model: string }>) => {
+      await writeFile(join(dir, STATE_DIR, MUSIC_FILE), JSON.stringify({ format: 1, pieces }))
+    }
+    await record({ path: 'audio/loop.mp3', model: 'stable-audio-3-medium' })
+    expect(await connectedMusicCredit(join(dir, 'audio', 'loop.mp3'))).toBe('stable-audio')
+    // A release credits it also for a piece whose call ended in an error, which no call credited.
+    expect(await new CreditsLedger().release(dir, 'godot', undefined)).toMatchObject({ tools: ['godot', 'stable-audio'] })
+    expect(await readCredits(dir)).toMatchObject({ tools: ['godot', 'stable-audio'] })
+    // Two spellings of a path are one file on macOS and Windows. The later piece counts, but ACE Music's credit stays.
+    await record({ path: 'audio/Loop.mp3', model: 'stable-audio-3-medium' }, { path: 'audio/loop.mp3', model: 'music_v2_5' })
+    expect(await connectedMusicCredit(join(dir, 'audio', 'loop.mp3'))).toBe('elevenlabs')
+    await record({ path: 'audio/Loop.mp3', model: 'ace-music-v1-flash' }, { path: 'audio/loop.mp3', model: 'stable-audio-3-medium' })
+    expect(await connectedMusicCredit(join(dir, 'audio', 'loop.mp3'))).toBe('ace-music')
   })
 
   it('credits a connected agent\'s piece by the nearest music record above it, not by one of a project around that', async () => {

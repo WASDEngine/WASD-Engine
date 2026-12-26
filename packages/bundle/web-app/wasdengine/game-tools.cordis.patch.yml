@@ -49,10 +49,10 @@
 # `game-engines` keeps which game engines the user builds games with, in its `engines` setting, which the Desktop
 # introduction and Settings write: no engine ships with the app, each chosen one installs then, and agents get the tools
 # of the chosen engines alone. Without a choice, as in the Web profile, they get Godot's. `godot` downloads its runtime
-# and its Web export template under `dataRoot`. On Apple silicon Macs and Windows x64, `unreal` prefers WASD Engine's
-# managed Unreal 5.9 build with MetaHuman, downloaded under `dataRoot` after the user accepts Epic's license.
-# An explicit `engineRoot` or the absence of a managed build selects an external engine
-# for which WASD Engine compiles its plugin. The `godot` row shows both engines' games in the Game tab.
+# and its Web export template under `dataRoot`. On Apple silicon Macs and Windows x64, `unreal` downloads WASD Engine's
+# own build of Unreal Engine 5.9 with MetaHuman Creator under `dataRoot` once the user accepted Epic's license. Until that
+# build is installed, and always with an explicit `engineRoot`, it uses an engine from Epic Games, for which it compiles
+# WASD Engine's plugin. The `godot` row shows both engines' games in the Game tab.
 # `game-tool-setup` installs what the app does not ship while the user goes through the introduction, plays, and builds:
 # Blender, the chosen game engines, and the add-ons that make and move people, MakeHuman and the animation libraries,
 # each of which its own row downloads. It shows how far they are in the introduction, at the foot of the left Sidebar,

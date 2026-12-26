@@ -58,6 +58,22 @@
   .action:hover { text-decoration: underline; }
 }
 
+/* WASD Engine's own build, under the engine that the user installed from its maker. */
+.ownBuild {
+  display: grid;
+  gap: 4px;
+  margin-top: 8px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+.ownBuildTitle {
+  color: var(--dsw-alias-label-primary);
+  font-weight: 500;
+}
+
 .bar {
   flex-basis: 100%;
   height: 4px;

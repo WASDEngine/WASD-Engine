@@ -3,11 +3,12 @@
  * in one, `elevenlabs_sound_effect` makes the sound effects of a set or one sound (`./sound-effect.ts`), and
  * `elevenlabs_music` composes music, each saved as files in the game project; `elevenlabs_clone_voice` clones a voice
  * from recordings for the account alone, and `elevenlabs_delete_voice` deletes such a clone. The audio comes from the
- * WASD Engine API, which makes it with ElevenLabs, or music with ACE Music on WASD Engine's own servers, and charges the
- * signed-in account's plan; a result of ACE Music's credits it, also when the call ends in an error after it saved the
- * piece, and the project's music record (`./music-record.ts`) keeps the model of each piece. One set of definitions
- * serves one {@link ElevenLabsToolSurface}: the Session's own agent, whose clones the user confirms in WASD Engine's
- * approval prompt, or agents connected through WASD Engine's MCP server, which confirm with their own user.
+ * WASD Engine API, which charges the signed-in account's plan: ElevenLabs speaks, ACE Music and Stable Audio make the
+ * music and the sound effects on WASD Engine's own servers, and ElevenLabs makes what those servers cannot. A result of
+ * ACE Music's credits it, also when the call ends in an error after it saved the piece, and the project's music record
+ * (`./music-record.ts`) keeps the model of each piece. One set of definitions serves one {@link ElevenLabsToolSurface}:
+ * the Session's own agent, whose clones the user confirms in WASD Engine's approval prompt, or agents connected through
+ * WASD Engine's MCP server, which confirm with their own user.
  * @module @deepseek-ai/dsh-elevenlabs/src/tools
  */
 import { readFile } from 'node:fs/promises'

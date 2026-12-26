@@ -84,7 +84,10 @@ it('saves Epic preparation only after sign-in and remembers the choice without o
   expect(engines.usesMetaHumanCloud()).toBe(false)
   login.resolve(true)
   await vi.waitFor(() => { expect(engines.usesMetaHumanCloud()).toBe(true) })
-  expect(await state()).toBe('on')
+  // Saving the choice is a change of its own, which the stream may tell before the sign-in is over.
+  let signedIn = await state()
+  while (signedIn === 'connecting') signedIn = await state()
+  expect(signedIn).toBe('on')
   stop.abort()
   expect(app.saved()).toContain('metaHumanCloud: true')
   const restarted = (await app.start()).gameEngines

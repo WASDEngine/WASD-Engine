@@ -43,7 +43,10 @@ async function bench(allows: (action: string) => boolean = () => true) {
     choose: vi.fn<(engines: GameEngineId[]) => Promise<Answer>>(async () => ({ ok: true, value: undefined })),
     pickForProject: vi.fn<(projectDir: string, engine: GameEngineId) => Promise<Answer>>(async () => ({ ok: true, value: undefined })),
     installEngine: vi.fn<(engine: GameEngineId) => Promise<Answer>>(async () => ({ ok: true, value: undefined })),
-    acceptTerms: vi.fn<(engine: GameEngineId, version: string) => Promise<Answer>>(async () => ({ ok: true, value: undefined })),
+    installOwnBuild: vi.fn<(engine: GameEngineId) => Promise<Answer>>(async () => ({ ok: true, value: undefined })),
+    acceptTerms: vi.fn<(engine: GameEngineId, version: string, notice: string | undefined) => Promise<Answer>>(
+      async () => ({ ok: true, value: undefined }),
+    ),
     setMetaHumanCloud: vi.fn<(enabled: boolean) => Promise<Answer>>(async () => ({ ok: true, value: undefined })),
   }
   const remote = new TestRemote(ctx)
@@ -229,12 +232,16 @@ describe('the step and the row', () => {
     expect(shown()).toBeUndefined()
   })
 
-  it('install an engine again, and log a call that was refused or lost', async () => {
+  it('install an engine or WASD Engine\'s own build of it again, and log a call that was refused or lost', async () => {
     const b = await bench()
     await b.mount()
     const { install } = injected(b.step()[0]!)
     install('godot')
     expect(b.gameEngines.installEngine).toHaveBeenCalledExactlyOnceWith('godot')
+    expect(b.gameEngines.installOwnBuild).not.toHaveBeenCalled()
+    install('unreal', true)
+    expect(b.gameEngines.installOwnBuild).toHaveBeenCalledExactlyOnceWith('unreal')
+    expect(b.gameEngines.installEngine).toHaveBeenCalledTimes(1)
     b.gameEngines.installEngine.mockResolvedValueOnce({ ok: false, error: { message: 'No plugin provides it.' } })
     install('unreal')
     await vi.waitFor(() => { expect(b.warnings()).toHaveLength(1) })
@@ -245,14 +252,14 @@ describe('the step and the row', () => {
     })
   })
 
-  it('accept an engine\'s license, and say why when the Host refused it or the call was lost', async () => {
+  it('accept an engine\'s license with the notice that they show, and say why when the Host refused it or the call was lost', async () => {
     const b = await bench()
     await b.mount()
     const { hooks: { engines }, accept } = injected(b.row()[0]!)
     engines.subscribe(() => {})
     await vi.waitFor(() => { expect(engines.getSnapshot().view).toEqual(VIEW) })
     accept('unreal', '2026-12-10')
-    expect(b.gameEngines.acceptTerms).toHaveBeenCalledExactlyOnceWith('unreal', '2026-12-10')
+    expect(b.gameEngines.acceptTerms).toHaveBeenCalledExactlyOnceWith('unreal', '2026-12-10', 'unreal-exports-v1')
     b.gameEngines.acceptTerms.mockResolvedValueOnce({ ok: false, error: { message: 'The data folder is read-only.' } })
     accept('unreal', '2026-12-10')
     await vi.waitFor(() => { expect(engines.getSnapshot().refused).toEqual({ engine: 'unreal', message: 'The data folder is read-only.' }) })

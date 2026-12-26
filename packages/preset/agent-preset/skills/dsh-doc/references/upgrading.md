@@ -8,10 +8,10 @@ When the user asks what an upgrade affects, report the applicable guides and the
 
 WASD Engine contains DSH and numbers its own releases, so first find out which of the two a version number belongs to:
 
-- WASD Engine: the running version that `references/locate-docs.md` finds, which `engines.dsh` is checked against, and a version that a WASD Engine user names.
-- DSH: the `upgrade-guide/v<T>/` directories, the `@deepseek-ai/dsh*` packages of the npm registry, which a lockfile records, and the requirements of a plugin made for DSH itself.
+- WASD Engine: the running version that `references/locate-docs.md` finds, which `engines.dsh` is checked against, a version that a WASD Engine user names, and the `upgrade-guide/v<T>/` directories from `v1.3.0` on, which hold the breaks that WASD Engine made itself.
+- DSH: the other `upgrade-guide/v<T>/` directories, the `@deepseek-ai/dsh*` packages of the npm registry, which a lockfile records, and the requirements of a plugin made for DSH itself.
 
-The steps below compare DSH versions. Replace a WASD Engine version with the DSH version that it contains:
+Take the steps below for both: with WASD Engine versions for the directories of its own, and with DSH versions for the others. For those, replace a WASD Engine version with the DSH version that it contains:
 
 | WASD Engine | DSH |
 | --- | --- |

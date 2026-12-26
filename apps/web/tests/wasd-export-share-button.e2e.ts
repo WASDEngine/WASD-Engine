@@ -12,6 +12,7 @@
 import { createHash } from 'node:crypto'
 import { mkdir, realpath, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { chromium, type Browser, type Locator, type Page } from 'playwright'
 import { afterAll, beforeAll, describe, expect, it, onTestFailed } from 'vitest'
 import { LlmAdapter } from '@deepseek-ai/dsh-llm'
@@ -124,7 +125,9 @@ describe('web e2e: Export / Share button of a game project Session', () => {
 
   beforeAll(async () => {
     // With the action card rows, which the share card needs.
-    scaffold = await launchWebScaffold({ actionCards: true })
+    scaffold = await launchWebScaffold({
+      actionCards: true, extraOverlayPath: fileURLToPath(new URL('./wasd-no-unreal-engine.overlay.yml', import.meta.url)),
+    })
     scaffold.ctx.effect(() => scaffold.ctx.llm.registerAdapter([PROVIDER], adapter), 'Export / Share answering adapter')
     await scaffold.ctx.agentDefaultModel.saveSelection({ provider: PROVIDER, model: MODEL })
     await gameProject('neon', SESSION)

@@ -37,6 +37,8 @@ export interface ExportHost {
   require(signal: AbortSignal): Promise<ReadyUnreal>
   /** @returns the engine as it is now, without a wait for one that is still to install; undefined for none. */
   engine(): Promise<UnrealEngine | undefined>
+  /** @returns whether WASD Engine's own build is on its way while another engine runs games. */
+  ownBuildInstalls(): boolean
   /**
    * Tell why WASD Engine's own build cannot package games for another system, even after a download.
    * @param platform - the system.
@@ -97,18 +99,20 @@ const EMSCRIPTEN_VARIABLES = ['WASM_EMSDK_ROOT', 'EMSDK', 'UE_SDKS_ROOT']
  * what is wrong with an SDK that a variable names.
  */
 async function installedTargetUnavailable(
-  { root, version }: UnrealEngine, platform: 'windows' | 'web', env: ExportHost['env'],
+  { root, version }: UnrealEngine, platform: 'windows' | 'web', host: ExportHost,
 ): Promise<string | undefined> {
   if (platform === 'windows') {
     return 'The Unreal Engine installed from Epic Games packages games for Windows only on Windows. WASD Engine\'s own build of Unreal Engine packages them here, '
-      + 'for games made with Blueprints alone; it is what WASD Engine uses unless its engineRoot setting names another engine.'
+      + `for games made with Blueprints alone. ${host.ownBuildInstalls()
+        ? 'It is still being installed; try again once Settings › General shows it, under Game engines.'
+        : 'The user installs it in Settings › General, under Game engines, which offers it while the engineRoot setting of the unreal plugin is empty.'}`
   }
   const missing: string[] = []
   if (!await exists(join(root, ...WEB_PROGRAM.split('/')), 'file')) {
     missing.push('The Unreal Engine installed from Epic Games lacks its part for browsers. The user can add it in the Epic Games Launcher: Develop, then Tools, then the '
       + `"…" button beside Launch of Unreal Engine ${version}, then Manage modules and plugins, then platform_Wasm under Modules, then Modify.`)
   }
-  if (!EMSCRIPTEN_VARIABLES.some(name => (env[name] ?? '') !== '')) {
+  if (!EMSCRIPTEN_VARIABLES.some(name => (host.env[name] ?? '') !== '')) {
     missing.push(`Packaging games for browsers with the Unreal Engine installed from Epic Games needs Emscripten's SDK ${EMSCRIPTEN}. The user installs that version, sets the `
       + `environment variable WASM_EMSDK_ROOT to its folder, on a Mac in ~/.zprofile, and restarts WASD Engine. Epic's guide: ${WEB_GUIDE}`)
   }
@@ -138,7 +142,7 @@ export function gameExporter(host: ExportHost): GameEngineExporter {
     if (nativeTarget(engine.platform).platform === platform) return undefined
     if (platform === 'macos') return 'Unreal Engine packages games for macOS only on a Mac.'
     if (engine.own !== undefined) return await host.targetUnavailable(platform, signal)
-    return await installedTargetUnavailable(engine, platform, host.env)
+    return await installedTargetUnavailable(engine, platform, host)
   }
 
   /** Package a project for players, and hand the game over before the folder that it lies in goes. */
