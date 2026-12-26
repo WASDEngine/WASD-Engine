@@ -195,7 +195,7 @@ Windows 会锁定正在运行的程序的库，因此构建项目的 C++ 代码�
 
 来自 Epic Games 的引擎制作浏览器游戏需要两项下载。用户在 Epic Games Launcher 中添加 Epic 的浏览器部分：依次选择 **Develop**、**Tools**、**Launch** 旁边的“…”按钮、**Manage modules and plugins**、**Modules** 下的 `platform_Wasm`，再选择 **Modify**。用户还要按照 [Epic 的指南](https://dev.epicgames.com/documentation/unreal-engine/packaging-your-project-for-webassembly)安装 6.0.10 版的 Emscripten SDK，把环境变量 `WASM_EMSDK_ROOT` 设为它的文件夹（在 Mac 上写入 `~/.zprofile`），然后重新启动 WASD Engine。即使游戏没有需要编译的代码，Unreal 也会要求这个 SDK。自有构建版本的附加组件两者都不需要。
 
-在 Mac 上制作的 Windows 游戏需要支持 DirectX 12 与着色器模型 6.6 的显卡，因为 Mac 不编译 DirectX 11 的着色器。只有在 Windows 上，Unreal 才会把要启动的程序和图标写入顶层的启动程序；在其他系统上由本插件写入。浏览器游戏需要 WebGPU，以及用 Epic 指南所列标头隔离其页面的服务器（WASD Engine 的网站就是如此），并且没有 Nanite 几何体、虚拟阴影贴图或硬件光线追踪。
+在 Mac 上制作的 Windows 游戏需要支持 DirectX 12 与着色器模型 6.6 的显卡，因为 Mac 不编译 DirectX 11 的着色器。只有在 Windows 上，Unreal 才会把要启动的程序和图标写入顶层的启动程序；在其他系统上由本插件写入。浏览器游戏需要 WebGPU，以及用 Epic 指南所列标头隔离其页面的服务器（WASD Engine 的网站就是如此），并且没有 Nanite 几何体、虚拟阴影贴图或硬件光线追踪。它的页面把游戏保存在玩家的浏览器中，供下次访问使用，而 Safari 一次最多读取已保存文件的约 100 MB，小于游戏程序的大小。因此本插件会在页面的 `sw.js` 中加入几行代码，让 Safari 分段读取大文件。
 
 ### 连接的 agent
 
@@ -252,7 +252,7 @@ provider `unreal` 通过 [WASD Engine 的 MCP 服务器](../game-mcp/README.zh.m
 | [`src/launch.ts`](src/launch.ts) | 游戏与编辑器的命令行 |
 | [`src/project.ts`](src/project.ts)、[`src/project-release.ts`](src/project-release.ts)、[`src/templates.ts`](src/templates.ts) | 查找与读取项目、改变的文件、项目所属的 Unreal Engine 版本，以及用模板创建新项目 |
 | [`src/build.ts`](src/build.ts)、[`src/build-tools.ts`](src/build-tools.ts)、[`src/command.ts`](src/command.ts) | 编译项目的 C++ 代码、打包，以及运行 Unreal 的构建工具 |
-| [`src/export.ts`](src/export.ts)、[`src/targets.ts`](src/targets.ts)、[`src/launcher.ts`](src/launcher.ts)、[`src/page.ts`](src/page.ts) | 供玩家使用的导出、借助自有构建版本的附加组件可以打包的系统、由 Mac 打包的 Windows 游戏的启动程序，以及浏览器游戏从其附加组件得到的内容 |
+| [`src/export.ts`](src/export.ts)、[`src/targets.ts`](src/targets.ts)、[`src/launcher.ts`](src/launcher.ts)、[`src/page.ts`](src/page.ts) | 供玩家使用的导出、借助自有构建版本的附加组件可以打包的系统、由 Mac 打包的 Windows 游戏的启动程序，以及浏览器游戏的页面得到的内容 |
 | [`src/work-folders.ts`](src/work-folders.ts) | 组装游戏和新项目的隐藏文件夹，以及崩溃在其中留下的内容 |
 | [`src/editor.ts`](src/editor.ts)、[`src/connection.ts`](src/connection.ts)、[`src/toolsets.ts`](src/toolsets.ts) | 无窗口编辑器、它们的回环连接，以及对编辑器工具的搜索 |
 | [`src/game-tools.ts`](src/game-tools.ts)、[`src/play.ts`](src/play.ts)、[`src/input.ts`](src/input.ts)、[`src/game.ts`](src/game.ts) | 创建、运行和测试游戏的工具 |
@@ -355,7 +355,7 @@ To share the game, use wasd_release_game, which gives it a link, or wasd_export_
 - **一个版本**：本插件使用 Unreal Engine 5.9。其他版本需要 `engineVersion` 和能与之编译的 C++ 部分；toolset registry 和 `-AgentMode` 是 5.9 新增的。
 - **转换项目后不能还原**：`convert: true` 只更改项目文件中的版本。资产会在调用更改并保存它们时逐个跟进：Unreal Engine 5.9 仍按原样打开其余资产，而旧版本的引擎无法打开任何已保存的资产。只有转换之前的项目副本，或其历史记录中更早的版本，仍能在旧版本中使用。对于没有指明版本的项目，WASD Engine 无法得知调用是否会转换它的资产，因此不会询问。
 - **没有手机版本、扩展或多人游戏服务器**：Unreal 游戏不能导出为手机版本，不能使用 WASD Engine 的 Godot 扩展或多人游戏服务器，也不能用 `godot_record` 为开发日志录制。发布之前，没有任何程序在浏览器中观察它们的浏览器构建，而 WASD Engine 插件会这样检查 Godot 的构建。
-- **浏览器游戏只在 Mac 上的 Chrome 中运行过**：用模板 `third_person`、`first_person` 和 `vehicle` 创建的游戏在那里运行过，其中第一个还在另一个页面里运行过，使用过 Unreal 面向浏览器的两种渲染器，也运行过在 Windows 电脑上导出的版本。Edge、Safari、Firefox 和手机未经测试。Epic 称其在 Unreal Engine 5.9 中对浏览器的支持为预览版。
+- **浏览器游戏只在 Mac 上运行过，使用的是 Chrome 和 Safari 的引擎**：用模板 `third_person`、`first_person` 和 `vehicle` 创建的游戏在 Chrome 中运行过，其中第一个还在另一个页面里运行过，使用过 Unreal 面向浏览器的两种渲染器，也运行过在 Windows 电脑上导出的版本。第一个还在 Safari 27.3 的引擎中反复启动过。Edge、Firefox 和手机未经测试。Epic 称其在 Unreal Engine 5.9 中对浏览器的支持为预览版。
 - **来自 Epic Games 的引擎制作的浏览器游戏缺少声明**：Unreal 只加入其中一项。引擎中的 `Engine/Platforms/Wasm/Docs/THIRD-PARTY.md` 列出了游戏必须附带其声明的软件；用自有构建版本的附加组件制作的游戏附带全部声明。
 - **不能测量性能或声音**：`unreal_play` 可以运行 `stat` 控制台命令，但没有工具像 `godot_performance` 和 `godot_audio` 那样分析游戏或捕获它的声音。
 - **Mac 上的崩溃不指明项目的函数**：在崩溃的调用栈中，Mac 版 Unreal 为项目自身 C++ 代码的每个函数只打印一个空行，因此 agent 只能看到原因和引擎的函数。未通过的检查（`ensure`）的调用栈则两者都有。

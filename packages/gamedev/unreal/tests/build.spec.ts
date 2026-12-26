@@ -486,7 +486,7 @@ describe('stageGame', () => {
     const { program, files } = await stage(made, { target: GAME_TARGETS.web, support: BROWSERS_ON_MAC })
     expect(program).toBe('index.html')
     const url = 'Game/Binaries/Wasm/UnrealGame-Wasm-Shipping.wasm'
-    expect(Object.keys(files).sort()).toEqual([url, `${url}.br`, 'NOTICES.txt', 'index.html', 'wasm-cache.json'])
+    expect(Object.keys(files).sort()).toEqual([url, `${url}.br`, 'NOTICES.txt', 'index.html', 'sw.js', 'wasm-cache.json'])
     // Unreal compresses quickly, and the add-on brings the game program compressed well.
     expect(files[`${url}.br`]!.toString()).toBe('packed well')
     expect(JSON.parse(files['wasm-cache.json']!.toString())).toMatchObject([{ url, br: 11 }])
