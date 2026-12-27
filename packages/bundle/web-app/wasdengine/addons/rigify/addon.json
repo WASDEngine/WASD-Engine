@@ -23,7 +23,7 @@
   ],
   "license": "GPL-2.0-or-later",
   "copyright": "Copyright 2010-2023 Blender Foundation",
-  "homepage": "https://docs.blender.org/manual/en/latest/addons/rigging/rigify/index.html",
+  "homepage": "https://docs.blender.org/manual/en/latest/addons/rigify/index.html",
   "blender": {
     "module": "rigify",
     "kind": "core"
