@@ -272,7 +272,8 @@ posix('the downloads of the plugin', () => {
     const c = await chosen(['godot'], config)
     const folder = join(c.dir.root, 'data', 'runtime')
     const installing = c.choice.godot?.install(signal)
-    await until(async () => (await readdir(folder).catch(() => [])).length === 1)
+    // The lock of the runtime's folder is there first, before the plugin asks for anything.
+    await until(async () => (await readdir(folder).catch(() => [])).some(name => name.startsWith('.download-')))
     await c.unload()
     expect(await readdir(folder)).toEqual([])
     expect(await installing).toMatchObject({ id: 'godot', state: 'failed' })
