@@ -4,15 +4,15 @@
  */
 
 /**
- * What runs a game: `libgodot`, the patched LibGodot runner, the only Godot that the plugin starts, or `unreal`, the
- * user's Unreal Engine, whose plugin registers its games with this one.
+ * What runs a game: `libgodot`, the patched LibGodot runner, the only Godot that the plugin starts, or `unreal`, WASD
+ * Engine's own build of Unreal Engine, whose plugin registers its games with this one.
  */
 export type GodotRuntimeKind = 'libgodot' | 'unreal'
 
 /** Install or download progress of the managed LibGodot runtime. */
 export interface GodotRuntimeInstallProgress {
   /** Current step. */
-  readonly phase: 'downloading' | 'verifying' | 'extracting' | 'preparing'
+  readonly phase: 'downloading' | 'verifying' | 'extracting'
   /** Bytes received so far while downloading. */
   readonly completedBytes: number
   /** Expected archive size in bytes, from the runtime manifest. */

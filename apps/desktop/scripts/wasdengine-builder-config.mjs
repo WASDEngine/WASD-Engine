@@ -47,8 +47,8 @@ export function applyWasdengineGit(config) {
 export const UNREAL_PLUGIN_ASAR_UNPACK = '**/node_modules/@deepseek-ai/dsh-unreal/plugin/**/*'
 
 /**
- * Keep the shipped source of the plugin for Unreal Engine on disk, outside `app.asar`: Unreal's build tool compiles the
- * plugin from its source files.
+ * Keep the shipped source of the plugin for Unreal Engine on disk, outside `app.asar`, where the Unreal plugin reads it:
+ * by its digest it finds the compiled plugin of WASD Engine's own build, and it hands the Python scripts to the editor.
  * @template {{ readonly asarUnpack: readonly string[] }} T
  * @param {T} config - Configuration from `createElectronBuilderConfig` or another `applyWasdengine*` function.
  * @returns {T} A new configuration whose `asarUnpack` also lists the plugin's folder.

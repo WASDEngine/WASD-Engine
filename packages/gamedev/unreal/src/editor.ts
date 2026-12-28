@@ -1,8 +1,7 @@
 /**
  * The windowless Unreal editors that run the editor tools: one per project, started on first use and kept for the next
  * call, since a start takes a while. An editor keeps what it read in memory and saves over what is on disk, so a call
- * that finds the project changed behind its back starts it again. So does one that finds another engine in the place of the
- * editor's own, unless the editor holds unsaved changes. An editor that nobody used for a while ends.
+ * that finds the project changed behind its back starts it again. An editor that nobody used for a while ends.
  * @module @deepseek-ai/dsh-unreal/src/editor
  */
 import { randomBytes } from 'node:crypto'
@@ -13,9 +12,7 @@ import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { z } from 'zod'
 import { untilAborted, type CommandHost } from './command.ts'
 import { EditorConnection, type EditorHello, type EditorLogEntry, type EditorMessage } from './connection.ts'
-import type { UnrealEngine } from './engine.ts'
 import { EditorRefusal, UNREAL_ERROR, UnrealError, UnsavedChangesError } from './errors.ts'
-import type { ReadyUnreal } from './installation.ts'
 import { failureLines } from './log.ts'
 import { changedFiles, editorFiles, isBelow, readProject, type FilesOnDisk, type UnrealProject } from './project.ts'
 
@@ -31,8 +28,8 @@ export interface EditorLimits {
   readonly maxEditors: number
 }
 
-/** How an editor starts: the engine that runs it, whose compiled plugin no other build of an engine has, and the command. */
-export interface EditorCommand extends ReadyUnreal {
+/** How an editor starts. */
+export interface EditorCommand {
   /**
    * The command.
    * @param port - loopback port that WASD Engine's plugin connects to.
@@ -49,17 +46,12 @@ export interface EditorsOptions extends EditorLimits {
   /** Runs the processes. */
   readonly commands: CommandHost
   /**
-   * Get a project ready for its editor: find the engine and compile the project's code.
+   * Get ready for a project's editor: find the engine, and check that it can open the project.
    * @param project - the project.
    * @param signal - cancellation.
    * @returns how the editor starts.
    */
   readonly prepare: (project: UnrealProject, signal: AbortSignal) => Promise<EditorCommand>
-  /**
-   * The engine that would run an editor now, without a new look at the installation.
-   * @returns the engine and its plugin, or undefined while none is ready.
-   */
-  readonly ready: () => ReadyUnreal | undefined
 }
 
 /** Most lines that the failure of an editor quotes from its log. */
@@ -155,7 +147,7 @@ export class UnrealEditor {
 
   /**
    * @param project - the project it edits.
-   * @param command - the engine that runs it, the command for a port and a token, and its environment.
+   * @param command - the command for a port and a token, and its environment.
    * @param commands - runs the process.
    * @param limits - the deadlines.
    * @param extraArgs - additional startup switches required by the first call, empty for an ordinary editor.
@@ -166,23 +158,6 @@ export class UnrealEditor {
   ) {
     // The caller of `start` hears of a failed start; later calls find it in `failure`.
     this.started.promise.catch(() => {})
-  }
-
-  /**
-   * The engine that runs the editor, also once another one took that one's place.
-   * @returns the engine.
-   */
-  get engine(): UnrealEngine {
-    return this.command.engine
-  }
-
-  /**
-   * Whether an engine is the one that runs the editor.
-   * @param ready - the engine and WASD Engine's plugin, which is compiled for one build of an engine into a folder of its own.
-   * @returns whether it is.
-   */
-  runsWith(ready: ReadyUnreal): boolean {
-    return ready.plugin === this.command.plugin
   }
 
   /**
@@ -421,10 +396,8 @@ interface Desk {
   calls: number
   /** Whether a call is about to start the editor, which counts as running. */
   starting: boolean
-  /** What the call whose turn it is does until it has its editor, such as compiling the project; a stop ends it. */
+  /** What the call whose turn it is does until it has its editor, such as waiting for the engine's download; a stop ends it. */
   start?: { readonly stop: AbortController; readonly ended: Promise<unknown> } | undefined
-  /** The project's C++ code just before what the editor runs was compiled. */
-  code: FilesOnDisk
   /** When the last call that used the editor ended or was cancelled, in milliseconds since the epoch. */
   usedAt: number
   /** The files that the editor writes itself, as that call left them; undefined when one changed since or cannot be read. */
@@ -448,8 +421,6 @@ export interface LeftWork {
  * would wait for it.
  */
 type Operation<T> = (editor: UnrealEditor, leave: (left: LeftWork) => void) => Promise<T>
-
-const NO_FILES: FilesOnDisk = { states: new Map(), writtenAt: 0 }
 
 /**
  * Preparation in the project's queue, optionally requesting additional command-line switches for the editor. `running` is
@@ -488,7 +459,7 @@ export class UnrealEditors {
   async use<T>(file: string, signal: AbortSignal, operation: Operation<T>, before?: BeforeEditor): Promise<T> {
     const path = await untilAborted(this.realPath(file), signal)
     const desk: Desk = this.desks.get(path)
-      ?? { queue: Promise.resolve(), calls: 0, starting: false, code: NO_FILES, usedAt: 0, left: new AbortController() }
+      ?? { queue: Promise.resolve(), calls: 0, starting: false, usedAt: 0, left: new AbortController() }
     this.desks.set(path, desk)
     clearTimeout(desk.idle)
     desk.calls++
@@ -497,7 +468,7 @@ export class UnrealEditors {
 
   /**
    * End a project's editor when the project changed behind its back, after the calls that run or wait. The next call
-   * starts it again anyway, and Windows lets no build replace the libraries of a running editor.
+   * starts it again anyway, and until then it would hold several GB of memory beside a game or its packaging.
    * @param project - the project.
    * @param signal - cancellation of the wait.
    * @returns once no outdated editor runs.
@@ -513,9 +484,9 @@ export class UnrealEditors {
   }
 
   /**
-   * End a project's editor, also one that a call is about to start, such as while the project compiles or before the call
-   * has converted it, whose call fails, and wait for one that is ending already, which has the project open until its
-   * process is gone.
+   * End a project's editor, also one that a call is about to start, such as while the engine downloads or before the call
+   * has converted the project, whose call fails, and wait for one that is ending already, which has the project open until
+   * its process is gone.
    * @param file - the absolute project file.
    * @returns whether one ran or was starting, once its process is gone.
    */
@@ -629,7 +600,7 @@ export class UnrealEditors {
     project: UnrealProject, usedAt: number, signal: AbortSignal, without?: string,
   ): Promise<FilesOnDisk | undefined> {
     try {
-      const { data } = await editorFiles(project, this.lifetime.signal, without)
+      const data = await editorFiles(project, this.lifetime.signal, without)
       return signal.aborted && data.writtenAt > usedAt ? undefined : data
     } catch (_unreadable) {
       // What an unread file holds counts as changed, so the next call starts the editor again.
@@ -651,16 +622,14 @@ export class UnrealEditors {
   private async upToDate(desk: Desk, project: UnrealProject, signal: AbortSignal): Promise<UnrealEditor | undefined> {
     const { editor } = desk
     if (editor?.over === false && await this.knows(desk, project, signal)) return editor
-    // Also one that is ending already must be gone before a build or the next start.
+    // Also one that is ending already must be gone before the next start, since it has the project open until then.
     await editor?.stop()
     return undefined
   }
 
   /** Whether nothing changed a project behind its editor's back. */
   private async knows(desk: Desk, project: UnrealProject, signal: AbortSignal): Promise<boolean> {
-    if (desk.data === undefined) return false
-    const now = await editorFiles(project, signal)
-    return changedFiles(desk.data, now.data).length === 0 && changedFiles(desk.code, now.code).length === 0
+    return desk.data !== undefined && changedFiles(desk.data, await editorFiles(project, signal)).length === 0
   }
 
   /** The project's running editor, or a new one. */
@@ -669,15 +638,9 @@ export class UnrealEditors {
     const project = await readProject(file)
     const running = await this.upToDate(desk, project, signal)
     if (running !== undefined) {
-      const switched = extraArgs.every(arg => running.extraArgs.includes(arg))
-      const ready = this.options.ready()
-      if (switched && (ready === undefined || running.runsWith(ready))) return running
-      // Restarting solely for a new switch or another engine must not discard another tool's unsaved work.
-      if (await running.unsaved(signal)) {
-        // The editor still has its engine, with which calls go on until one of them finds the changes saved.
-        if (switched) return running
-        throw new UnsavedChangesError()
-      }
+      if (extraArgs.every(arg => running.extraArgs.includes(arg))) return running
+      // Restarting solely for a new switch must not discard another tool's unsaved work.
+      if (await running.unsaved(signal)) throw new UnsavedChangesError()
       await running.stop()
     }
     await this.takePlace(desk, signal)
@@ -690,7 +653,6 @@ export class UnrealEditors {
 
   /** Get a project ready and start its editor. */
   private async start(desk: Desk, project: UnrealProject, signal: AbortSignal, extraArgs: readonly string[]): Promise<UnrealEditor> {
-    desk.code = (await editorFiles(project, signal)).code
     const command = await this.options.prepare(project, signal)
     signal.throwIfAborted()
     const editor = new UnrealEditor(project, command, this.options.commands, this.options, extraArgs)

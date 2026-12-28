@@ -1,8 +1,8 @@
 # Unreal Engine build
 
-On Apple silicon Macs and Windows x64 PCs, the Unreal plugin (`@deepseek-ai/dsh-unreal`) uses WASD Engine's own build once it is installed, and until then an Unreal Engine that the user has from Epic Games, with its compiler. After the user chooses Unreal and accepts Epic's license in WASD Engine, the plugin installs that computer's archives in `<dataRoot>/engine/<version>/`. The Desktop app ships none of them. A developer can set `engineRoot` to select one engine alone, such as Epic's for C++ projects.
+On Apple silicon Macs and Windows x64 PCs, the Unreal plugin (`@deepseek-ai/dsh-unreal`) runs WASD Engine's own build of Unreal Engine and no other. After the user chooses Unreal and accepts Epic's license in WASD Engine, the plugin installs that computer's archives in `<dataRoot>/engine/<version>/`. The Desktop app ships none of them.
 
-WASD Engine maintains this fork of Unreal Engine independently of Epic Games. Each build includes the Unreal Engine 5.9.0 components for creating, running and packaging Blueprint games, MetaHuman Creator with Core Data, a precompiled game program and WASD Engine's compiled plugin. Users need no compiler. Projects with C++ code of their own require an external engine and toolchain.
+WASD Engine maintains this fork of Unreal Engine independently of Epic Games. Each build includes the Unreal Engine 5.9.0 components for creating, running and packaging Blueprint games, MetaHuman Creator with Core Data, a precompiled game program and WASD Engine's compiled plugin. Users need no compiler, and the build runs no project with C++ code.
 
 | Path | Role |
 |---|---|
@@ -159,7 +159,7 @@ wasdengine/unreal/build.sh --out ~/unreal-build --install "$PWD/packages/gamedev
 wasdengine/unreal/build.sh --out ~/unreal-build --install "$PWD/packages/gamedev/unreal/runtime" --emsdk ~/emsdk --web-addon "combined/manifest-${source}-${id}.json"
 ```
 
-`build.sh --help` lists every option. The plugin package's `runtime/` folder is ignored by Git, and Desktop packaging stops when it is in the app. A source checkout with an empty `engineRoot` uses a build there instead of a download, once the user accepted Epic's license, and until then an engine from Epic Games, if there is one.
+`build.sh --help` lists every option. The plugin package's `runtime/` folder is ignored by Git, and Desktop packaging stops when it is in the app. A source checkout uses a build there instead of a download, once the user accepted Epic's license.
 
 ## Check both builds
 
@@ -170,7 +170,7 @@ python3 -I -B wasdengine/unreal/runtime.py merge --manifest "mac/manifest-${sour
 python3 -I -B wasdengine/unreal/runtime.py verify --manifest "combined/manifest-${source}.json"
 ```
 
-Use the plugin source ID from the filenames for `source`. Run checks on the development Mac and the Windows x64 build host. Leave the installed Unreal Engine and compilers in place, which the suite hides from the plugin so that games run with the own build. The checkout's `packages/gamedev/unreal/runtime/` must be absent so it cannot take precedence over the download.
+Use the plugin source ID from the filenames for `source`. Run checks on the development Mac and the Windows x64 build host. The checkout's `packages/gamedev/unreal/runtime/` must be absent so it cannot take precedence over the download.
 
 Point `WASD_UNREAL_RELEASE_DIR` at the release directory and run the following from the repository root.
 
@@ -180,7 +180,7 @@ pnpm exec vitest run --config vitest.e2e.config.ts packages/gamedev/unreal/tests
 
 The default check confirms that an agent cannot authorize an installation. It serves the candidate over loopback, checks the native installer in a temporary folder, and verifies the plugin and Core Data. It leaves the user's preferences and installation alone. Check that the installer fetched only this computer's archives and that their total matches the manifest.
 
-For the game test, set `WASD_UNREAL_TEST_GAME=1` and repeat the command. The tester opens the one-time link printed by the suite, reads the license and export notice, and chooses **Accept and install**. An agent must never do this for the tester. This test downloads into a temporary profile, creates and edits a Blueprint game, plays it, exports it, and checks that a request for C++ fails. For the character checks, set `WASD_UNREAL_HUMAN_GLB` to a MakeHuman GLB exported for Unreal and `WASD_UNREAL_TEST_CREATOR=stock` to exercise an incomplete stock preset with Epic services off. Use `WASD_UNREAL_TEST_CREATOR=1` when a prepared local preset is available. Verify jaw, gaze and blink controls after reopening the project. Record which tests ran and whether the host supported graphics. An archive verification alone does not establish rendering or export compatibility.
+For the game test, set `WASD_UNREAL_TEST_GAME=1` and repeat the command. The tester opens the one-time link printed by the suite, reads the license and export notice, and chooses **Accept and install**. An agent must never do this for the tester. This test downloads into a temporary profile, creates and edits a Blueprint game, plays it, exports it, and checks that a project with C++ code is refused. For the character checks, set `WASD_UNREAL_HUMAN_GLB` to a MakeHuman GLB exported for Unreal and `WASD_UNREAL_TEST_CREATOR=stock` to exercise an incomplete stock preset with Epic services off. Use `WASD_UNREAL_TEST_CREATOR=1` when a prepared local preset is available. Verify jaw, gaze and blink controls after reopening the project. Record which tests ran and whether the host supported graphics. An archive verification alone does not establish rendering or export compatibility.
 
 ## Release
 

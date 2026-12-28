@@ -19,15 +19,13 @@ export interface UnrealProject {
   readonly name: string
   /** The map its game opens, such as `/Game/Maps/Level1`; absent when the project names none that {@link checkMap} takes. */
   readonly map?: string
-  /** The build target of its editor, such as `MyGameEditor`; absent for a project without C++ code. */
-  readonly editorTarget?: string
 }
 
 /** Folders that Unreal writes beside a `Content` folder, which hold no part of a game and may hold very many files. */
 const GENERATED = new Set(['Binaries', 'DerivedDataCache', 'Intermediate', 'Saved'])
 
-/** The folders of a project, and of a plugin, that Unreal reads. */
-const READ_FOLDERS: readonly string[] = ['Config', 'Content', 'Plugins', 'Source']
+/** The folders of a project that Unreal reads. */
+const READ_FOLDERS: readonly string[] = ['Config', 'Content', 'Plugins']
 
 /** The files that hold Unreal's assets, levels among them. */
 const ASSET = /\.(?:uasset|umap)$/u
@@ -37,9 +35,6 @@ const FILE_READS = 16
 
 /** How many folders deep below the searched one a project may lie. */
 const SEARCH_DEPTH = 3
-
-/** Largest source file whose log categories are read. */
-const SOURCE_BYTES = 1024 * 1024
 
 /** The section of `DefaultEngine.ini` that names the project's maps. */
 const MAPS_SECTION = '[/script/enginesettings.gamemapssettings]'
@@ -55,21 +50,6 @@ const MAPS_SECTION = '[/script/enginesettings.gamemapssettings]'
  * options that nothing here passes.
  */
 const MAP_NAME = /^(?!.*commandlet$)(?:\/[^\s\p{Cc}/\\:*?"<>|',.&!~@#=$\u2013]+){2,}$/iu
-
-/** The section of `DefaultEngine.ini` that names the build target to use where a project has several of one type. */
-const BUILD_SECTION = '[/script/buildsettings.buildsettings]'
-
-/** A file that declares a build target, which is named as the file is. */
-const TARGET_FILE = /^([^.]+)\.Target\.cs$/iu
-
-/** A comment in C#. */
-const CSHARP_COMMENT = /\/\/.*|\/\*[\s\S]*?\*\//gu
-
-/** Where a build target sets its type. Settings that targets share may compare the type, which sets none. */
-const TARGET_TYPE = /\bType\s*=\s*(?:[\w:]+\.)*TargetType\.(\w+)/u
-
-/** A declaration of a log category in C++. */
-const LOG_CATEGORY = /\b(?:DECLARE_LOG_CATEGORY_(?:EXTERN|CLASS)|DEFINE_LOG_CATEGORY_STATIC)\(\s*(\w+)/gu
 
 /** Whether a folder may hold a part of a game; in `Content` a folder named as a generated one is the game's own. */
 function isGameFolder(name: string, inContent = false): boolean {
@@ -111,40 +91,16 @@ async function readOptional(path: string): Promise<string> {
   }
 }
 
-/** The value in a section of the project's settings: the first group of the last line there that matches. */
-function readSetting(settings: string, wanted: string, value: RegExp): string | undefined {
+/** The map that the project's settings name for its game: the last one that they set. */
+function readGameMap(settings: string): string | undefined {
   let section = ''
-  let found: string | undefined
+  let map: string | undefined
   for (const line of settings.split(/\r?\n/u).map(text => text.trim())) {
     if (line.startsWith('[')) section = line.toLowerCase()
-    else if (section === wanted) found = value.exec(line)?.[1] ?? found
+    // The value is the map's package, `/Game/Maps/Level1`, with or without the object in it, `.Level1`.
+    else if (section === MAPS_SECTION) map = /^GameDefaultMap\s*=\s*"?([^".]+)/u.exec(line)?.[1] ?? map
   }
-  return found
-}
-
-/**
- * Find the build target of a project's editor by the type that its file sets, as Unreal's build tools do: the name does
- * not tell it, since the game of a project named `TrackEditor` has the target `TrackEditor`.
- * @param project - the project's folder and name.
- * @param settings - the text of its `DefaultEngine.ini`.
- * @returns the target's name; undefined when the project has none.
- */
-async function findEditorTarget(project: Pick<UnrealProject, 'dir' | 'name'>, settings: string): Promise<string | undefined> {
-  const source = join(project.dir, 'Source')
-  const editors: string[] = []
-  const untyped: string[] = []
-  for (const entry of await listFolder(source)) {
-    const target = TARGET_FILE.exec(entry.name)?.[1]
-    if (target === undefined) continue
-    const type = TARGET_TYPE.exec((await readOptional(join(source, entry.name))).replace(CSHARP_COMMENT, ''))?.[1]
-    if (type === 'Editor') editors.push(target)
-    else if (type === undefined) untyped.push(target)
-  }
-  const chosen = readSetting(settings, BUILD_SECTION, /^DefaultEditorTarget\s*=\s*"?([^"]+)/u)
-  if (chosen !== undefined && [...editors, ...untyped].includes(chosen)) return chosen
-  // A target that extends another one may leave the type to it, and then only its name tells what it builds.
-  const targets = editors.length > 0 ? editors : untyped.filter(target => target.endsWith('Editor'))
-  return targets.find(target => target === `${project.name}Editor`) ?? targets[0]
+  return map
 }
 
 /**
@@ -154,18 +110,8 @@ async function findEditorTarget(project: Pick<UnrealProject, 'dir' | 'name'>, se
  */
 export async function readProject(file: string): Promise<UnrealProject> {
   const dir = dirname(file)
-  const name = basename(file, '.uproject')
-  const settings = await readOptional(join(dir, 'Config', 'DefaultEngine.ini'))
-  // The value is the map's package, `/Game/Maps/Level1`, with or without the object in it, `.Level1`.
-  const map = readSetting(settings, MAPS_SECTION, /^GameDefaultMap\s*=\s*"?([^".]+)/u)
-  const editorTarget = await findEditorTarget({ dir, name }, settings)
-  return {
-    dir,
-    file,
-    name,
-    ...map === undefined || !MAP_NAME.test(map) ? {} : { map },
-    ...editorTarget === undefined ? {} : { editorTarget },
-  }
+  const map = readGameMap(await readOptional(join(dir, 'Config', 'DefaultEngine.ini')))
+  return { dir, file, name: basename(file, '.uproject'), ...map === undefined || !MAP_NAME.test(map) ? {} : { map } }
 }
 
 /**
@@ -278,22 +224,6 @@ export async function projectMaps(folder: string, signal: AbortSignal): Promise<
   return maps.filter(map => MAP_NAME.test(map))
 }
 
-/**
- * The log categories that the project's own C++ code declares, whose messages belong to the game's log.
- * @param project - the project.
- * @param signal - cancellation.
- * @returns the categories, such as `LogMyGame`.
- */
-export async function projectLogCategories(project: UnrealProject, signal: AbortSignal): Promise<string[]> {
-  const categories = new Set<string>()
-  if (project.editorTarget === undefined) return []
-  await visitFiles(join(project.dir, 'Source'), 'other', signal, async (path) => {
-    if (!/\.(?:h|cpp)$/u.test(path) || (await stat(path)).size > SOURCE_BYTES) return
-    for (const match of (await readUnrealText(path)).text.matchAll(LOG_CATEGORY)) categories.add(match[1] as string)
-  })
-  return [...categories]
-}
-
 /** Files of a project as they are on disk. */
 export interface FilesOnDisk {
   /** The size and time of each one, by its path relative to the project's folder. */
@@ -337,14 +267,6 @@ export async function gameFiles(project: UnrealProject, signal: AbortSignal): Pr
   return await readStates(project, paths, signal)
 }
 
-/** The files of a project and of its plugins that its editor reads once, as it starts or when it first needs them. */
-export interface EditorFiles {
-  /** The C++ code, of which the editor runs what was compiled. */
-  readonly code: FilesOnDisk
-  /** What the editor writes itself: the project file, settings, the descriptions of plugins, assets, and levels. */
-  readonly data: FilesOnDisk
-}
-
 /**
  * Whether a file lies in a folder of its project.
  * @param folder - the folder relative to the project's, with `/` separators.
@@ -356,26 +278,25 @@ export function isBelow(folder: string, path: string): boolean {
 }
 
 /**
- * Look at the files that a project's editor reads.
+ * Look at the files of a project and of its plugins that its editor reads once, as it starts or when it first needs them,
+ * and writes itself: the project file, settings, the descriptions of plugins, assets, and levels.
  * @param project - the project.
  * @param signal - cancellation.
  * @param without - a folder whose files the look leaves out, relative to the project's with `/` separators.
  * @returns the files.
  */
-export async function editorFiles(project: UnrealProject, signal: AbortSignal, without?: string): Promise<EditorFiles> {
-  const code: string[] = []
-  const data = [project.file]
-  const sort = (path: string): Promise<void> => {
+export async function editorFiles(project: UnrealProject, signal: AbortSignal, without?: string): Promise<FilesOnDisk> {
+  const paths = [project.file]
+  const take = (path: string): Promise<void> => {
     const place = pathBelow(project.dir, path)
     if (without !== undefined && isBelow(without, place)) return Promise.resolve()
-    // In a plugin, the first of these folders below the plugin's own says what a file is.
+    // In a plugin, the first of these folders below the plugin's own says what a file is. The editor reads no C++ code.
     const folder = /^(?:Plugins\/.+?\/)?(Config|Content|Source)\//u.exec(place)?.[1]
-    if (folder === 'Source') code.push(path)
-    else if (folder === 'Config' || path.endsWith('.uplugin') || ASSET.test(path)) data.push(path)
+    if (folder !== 'Source' && (folder === 'Config' || path.endsWith('.uplugin') || ASSET.test(path))) paths.push(path)
     return Promise.resolve()
   }
-  for (const folder of READ_FOLDERS) await visitFiles(join(project.dir, folder), folder === 'Content' ? 'content' : 'other', signal, sort)
-  return { code: await readStates(project, code, signal), data: await readStates(project, data, signal) }
+  for (const folder of READ_FOLDERS) await visitFiles(join(project.dir, folder), folder === 'Content' ? 'content' : 'other', signal, take)
+  return await readStates(project, paths, signal)
 }
 
 /**

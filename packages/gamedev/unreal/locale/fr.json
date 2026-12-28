@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Unreal Engine",
-    "description": "Créez, modifiez, lancez et testez des jeux Unreal Engine 5.9 avec l’agent. Il utilise la version propre à WASD Engine si elle est disponible, sinon l’Unreal Engine que vous installez depuis Epic Games, sur un Mac avec Xcode ou un PC Windows avec Visual Studio."
+    "description": "Créez, modifiez, lancez et testez des jeux Unreal Engine 5.9 avec l’agent. Il utilise la version d’Unreal Engine propre à WASD Engine, téléchargée dès que vous acceptez la licence d’Epic, sur un Mac avec puce Apple ou un PC Windows."
   }
 }

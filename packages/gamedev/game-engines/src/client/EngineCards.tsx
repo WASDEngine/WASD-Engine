@@ -2,9 +2,9 @@
  * The choice of a new game's engine in the dialogs for a new game: Create a game project (`workspace.game-project.engine`
  * of `ui-workspace`) and Start developing (`game-mcp.start.engine` of `ui-game-mcp`). A card for each engine that this
  * computer runs shows its logo and says how far it is installed, and picking one that is missing installs it at once.
- * Under the cards stands what only the user can do for the picked engine, such as installing it from its maker or
- * accepting its license, then the trademark notice that the logo of Unreal Engine calls for. Nothing shows while there is
- * no choice, before the Host's first view and where fewer than two engines run.
+ * Under the cards stands what only the user can do for the picked engine, such as accepting its license, then the
+ * trademark notice that the logo of Unreal Engine calls for. Nothing shows while there is no choice, before the Host's
+ * first view and where fewer than two engines run.
  */
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { IconCheckOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'

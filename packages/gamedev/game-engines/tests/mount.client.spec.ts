@@ -22,7 +22,7 @@ import type { GameEngineId, GameEnginesView } from '../src/types.ts'
 usePinnedBrowserLanguages('en-US')
 
 const CONTRIBUTION: TypertRemoteContribution = { package: '@deepseek-ai/dsh-game-engines', descriptors: [] }
-const VIEW: GameEnginesView = { chosen: ['godot'], engines: [{ id: 'godot', state: 'ready', version: '4.8' }, { id: 'unreal', state: 'missing', needs: 'engine' }] }
+const VIEW: GameEnginesView = { chosen: ['godot'], engines: [{ id: 'godot', state: 'ready', version: '4.8' }, { id: 'unreal', state: 'missing', needs: 'agreement' }] }
 type Answer = { ok: true; value: undefined } | { ok: false; error: { message: string } }
 
 async function bench(allows: (action: string) => boolean = () => true) {
@@ -43,7 +43,6 @@ async function bench(allows: (action: string) => boolean = () => true) {
     choose: vi.fn<(engines: GameEngineId[]) => Promise<Answer>>(async () => ({ ok: true, value: undefined })),
     pickForProject: vi.fn<(projectDir: string, engine: GameEngineId) => Promise<Answer>>(async () => ({ ok: true, value: undefined })),
     installEngine: vi.fn<(engine: GameEngineId) => Promise<Answer>>(async () => ({ ok: true, value: undefined })),
-    installOwnBuild: vi.fn<(engine: GameEngineId) => Promise<Answer>>(async () => ({ ok: true, value: undefined })),
     acceptTerms: vi.fn<(engine: GameEngineId, version: string, notice: string | undefined) => Promise<Answer>>(
       async () => ({ ok: true, value: undefined }),
     ),
@@ -232,16 +231,12 @@ describe('the step and the row', () => {
     expect(shown()).toBeUndefined()
   })
 
-  it('install an engine or WASD Engine\'s own build of it again, and log a call that was refused or lost', async () => {
+  it('install an engine again, and log a call that was refused or lost', async () => {
     const b = await bench()
     await b.mount()
     const { install } = injected(b.step()[0]!)
     install('godot')
     expect(b.gameEngines.installEngine).toHaveBeenCalledExactlyOnceWith('godot')
-    expect(b.gameEngines.installOwnBuild).not.toHaveBeenCalled()
-    install('unreal', true)
-    expect(b.gameEngines.installOwnBuild).toHaveBeenCalledExactlyOnceWith('unreal')
-    expect(b.gameEngines.installEngine).toHaveBeenCalledTimes(1)
     b.gameEngines.installEngine.mockResolvedValueOnce({ ok: false, error: { message: 'No plugin provides it.' } })
     install('unreal')
     await vi.waitFor(() => { expect(b.warnings()).toHaveLength(1) })

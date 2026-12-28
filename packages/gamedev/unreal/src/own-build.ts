@@ -23,14 +23,14 @@ import { creatorDataFolder, creatorStatus } from './creator.ts'
 import type { UnrealEngine } from './engine.ts'
 import { UNREAL_ERROR, UnrealError } from './errors.ts'
 import { exists, isNodeErrno, listFolder, parseJson, removeUnneeded } from './files.ts'
-import type { OwnBuildPlatform, UnrealPlatform } from './platform.ts'
+import type { UnrealPlatform } from './platform.ts'
 import { GAME_TARGETS, readOwnTarget, targetFile, type OwnTarget } from './targets.ts'
 
 /** The license that the user accepts before WASD Engine downloads its own build: Epic's agreement of December 10, 2026. */
 export const EPIC_TERMS = { version: '2026-12-10', url: 'https://www.unrealengine.com/en-US/eula/unreal' } as const
 
 /** The file of WASD Engine's plugin in its compiled folder. */
-export const PLUGIN_FILE = 'WasdEngine.uplugin'
+const PLUGIN_FILE = 'WasdEngine.uplugin'
 
 /** A build names the folder of WASD Engine's plugin compiled from one source by this and the source's 16 digits. */
 const PLUGIN_FOLDER = 'WasdEngine-'
@@ -144,8 +144,6 @@ export class WrongBuildError extends UnrealError {
 export interface OwnBuildOptions {
   /** Unreal on this computer. */
   readonly platform: UnrealPlatform
-  /** How the build runs on this computer. */
-  readonly own: OwnBuildPlatform
   /** The build's version, such as `5.9.0-wasd.2`, which names its folder. */
   readonly version: string
   /** The manifest of the build's downloads; empty while none is published. */
@@ -210,14 +208,12 @@ export interface OwnBuildProgress {
 }
 
 /**
- * Say which engine runs a game: the name that an installed engine reports, and for WASD Engine's own build that it is
- * a fork of Unreal Engine, which Epic's license asks for where a tool tells the version.
+ * Say which engine runs a game: that it is a fork of Unreal Engine, which Epic's license asks for where a tool tells the
+ * version.
  * @param engine - the engine.
- * @param reported - the name and version that the game reported.
  * @returns the name with its version.
  */
-export function runEngineName(engine: UnrealEngine, reported: string): string {
-  if (engine.own === undefined) return reported
+export function runEngineName(engine: UnrealEngine): string {
   return `Unreal Engine ${engine.version} in WASD Engine's own build, a fork of Unreal Engine maintained independently of Epic Games`
 }
 
@@ -388,7 +384,7 @@ export class OwnBuildInstaller {
     if (local !== undefined && await exists(join(local, RUNTIME_FILE), 'file')) {
       const engine = await this.read(local)
       if (await exists(plugin(local), 'file')) return { state: 'installed', engine, plugin: plugin(local) }
-      const rebuild = this.options.own.key === 'win32-x64' ? 'py -3 -I -B wasdengine/unreal/build_windows.py' : 'wasdengine/unreal/build.sh'
+      const rebuild = this.options.platform.ownBuild.key === 'win32-x64' ? 'py -3 -I -B wasdengine/unreal/build_windows.py' : 'wasdengine/unreal/build.sh'
       return {
         state: 'failed',
         message: `The Unreal Engine build in ${local} holds no WASD Engine plugin compiled from this source. Run ${rebuild} --out <folder> --plugin-only --install packages/gamedev/unreal/runtime.`,
@@ -447,8 +443,8 @@ export class OwnBuildInstaller {
       throw unavailable('Unreal Engine is no longer installed. Before WASD Engine installs it again, the user accepts Epic\'s license for it in Settings › General, under Game engines.')
     }
     const checkBuild = (engine: UnrealEngine): void => {
-      if (engine.own?.release !== version) {
-        throw new WrongBuildError(`The downloaded build of Unreal Engine is version ${engine.own?.release}, not ${version}.`)
+      if (engine.own.release !== version) {
+        throw new WrongBuildError(`The downloaded build of Unreal Engine is version ${engine.own.release}, not ${version}.`)
       }
       if (engine.build !== artifact.build) throw new WrongBuildError('The unpacked Unreal Engine does not match the build in its manifest.')
     }
@@ -459,7 +455,7 @@ export class OwnBuildInstaller {
     await this.unpackDownloads([...parts, artifact.plugin], unpackedBytes, progress, signal, async (archive, staging) => {
       await mkdir(join(staging, pluginFolder), { recursive: true })
       await unpack(archive(artifact.plugin), join(staging, pluginFolder), signal)
-      const windows = this.options.own.key === 'win32-x64'
+      const windows = this.options.platform.ownBuild.key === 'win32-x64'
       const modules = ['WasdEngine', 'WasdEngineStart', 'WasdMetaHumanSignIn']
       await checkBinaries(join(staging, pluginFolder), [
         PLUGIN_FILE, ...modules.map(name => windows ? `Binaries/Win64/UnrealEditor-${name}.dll` : `Binaries/Mac/libUnrealEditor-${name}.dylib`),
@@ -641,7 +637,7 @@ export class OwnBuildInstaller {
 
   /** Read the manifest once, and the artifact of this computer from it. */
   private async load(signal: AbortSignal): Promise<Artifact> {
-    const { manifestUrl, manifestSha256, version, own, download } = this.options
+    const { manifestUrl, manifestSha256, version, platform, download } = this.options
     this.manifest ??= (async () => {
       const value = await downloadManifest(download, {
         what: 'the manifest of Unreal Engine', url: manifestUrl, sha256: manifestSha256, failed: unavailable, damaged: wrongFile,
@@ -652,7 +648,7 @@ export class OwnBuildInstaller {
     })()
     try {
       const manifest = await this.manifest
-      const artifact = manifest.artifacts[own.key]
+      const artifact = manifest.artifacts[platform.ownBuild.key]
       if (manifest.version !== version) throw unavailable(`The manifest of Unreal Engine at ${manifestUrl} lists version ${manifest.version}, not ${version}.`)
       this.artifact = artifact ?? null
       if (artifact === undefined) throw unavailable(`WASD Engine's build of Unreal Engine ${version} is not made for this computer yet.`)
@@ -692,8 +688,9 @@ export class OwnBuildInstaller {
   private async read(folder: string): Promise<UnrealEngine> {
     const path = join(folder, RUNTIME_FILE)
     const parsed = Runtime.safeParse(parseJson(await readFile(path, 'utf8')))
-    const { platform, own } = this.options
-    if (!parsed.success || `${parsed.data.platform}-${parsed.data.arch}` !== own.key) {
+    const { platform } = this.options
+    const { key } = platform.ownBuild
+    if (!parsed.success || `${parsed.data.platform}-${parsed.data.arch}` !== key) {
       throw unavailable(`${path} does not describe a build of Unreal Engine for this computer. Delete ${folder}, and WASD Engine installs the build again.`)
     }
     const { version, unreal, build, plugins, runtimePlugins, gamePlugins, shaderPlugins } = parsed.data
@@ -709,7 +706,7 @@ export class OwnBuildInstaller {
         runtimePlugins: new Set(runtimePlugins),
         gamePlugins: new Set(gamePlugins),
         shaderPlugins,
-        ...own.key === 'darwin-arm64' ? { developerDirs: { Libraries: standIn('Libraries'), Source: standIn('Source') } } : {},
+        ...key === 'darwin-arm64' ? { developerDirs: { Libraries: standIn('Libraries'), Source: standIn('Source') } } : {},
       },
     }
   }

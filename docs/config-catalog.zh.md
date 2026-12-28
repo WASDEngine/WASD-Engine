@@ -7359,16 +7359,21 @@ export interface Config {
 ```ts config-catalog
 /** Plugin configuration. */
 export interface Config {
-  /** Absolute folder for the compiled plugin. */
+  /** Absolute folder for the build of Unreal Engine, the record of the accepted license, and the plugin's work. */
   dataRoot: string
-  /** The Unreal Engine release to use, `major.minor`. */
-  engineVersion: string
   /**
-   * Absolute folder containing `Engine`, the only engine that WASD Engine then uses. Empty uses WASD Engine's own build once
-   * it is installed and the user accepted its license, and until then the engine that Epic's launcher installed.
+   * The release of an Unreal Engine installed from Epic Games, which WASD Engine never runs. A release other than that of
+   * {@link ownBuildVersion} has no effect, which the log says.
+   * @deprecated Removed.
    */
-  engineRoot: string
-  /** The version of WASD Engine's own build of Unreal Engine, which names its folder. */
+  engineVersion?: string
+  /**
+   * The folder of an Unreal Engine installed from Epic Games, which WASD Engine never runs. A folder has no effect, which the
+   * log says.
+   * @deprecated Removed.
+   */
+  engineRoot?: string
+  /** The version of WASD Engine's own build of Unreal Engine, which names its folder and starts with Unreal's release. */
   ownBuildVersion: string
   /** URL of the managed build's manifest. Empty disables new downloads and still allows an installed build. */
   ownBuildManifestUrl: string
@@ -7401,14 +7406,11 @@ export interface Config {
   editorIdleMs: number
   /** Most windowless editors at once; each takes several GB of memory. */
   maxEditors: number
-  /** Deadline of compiling WASD Engine's plugin or a project's C++ code, in milliseconds. */
+  /** Deadline of unpacking one archive of the build and of reading the free space for it, in milliseconds. */
   buildTimeoutMs: number
   /** Deadline of packaging a game, in milliseconds. */
   packageTimeoutMs: number
-  /**
-   * Milliseconds between two looks for an Unreal Engine, an Xcode, or a Visual Studio that the user installs, and from a
-   * failed read of the own build's manifest to the next read.
-   */
+  /** Milliseconds from a failed read of the build's manifest to the next read. */
   checkIntervalMs: number
   /** Bytes of output kept per stream of a process. */
   outputBytes: number

@@ -35,6 +35,7 @@ import { imageMcpProvider } from '@deepseek-ai/dsh-image-generation/src/mcp.ts'
 import { PROFILE_TEMPLATES } from '@deepseek-ai/dsh-official-bundles'
 import { polyHavenMcpProvider } from '@deepseek-ai/dsh-polyhaven/src/mcp.ts'
 import * as Unreal from '@deepseek-ai/dsh-unreal'
+import { releaseOf } from '@deepseek-ai/dsh-unreal/src/engine.ts'
 import { unrealMcpProvider } from '@deepseek-ai/dsh-unreal/src/mcp.ts'
 import { MCP_SURFACE, MULTIPLAYER_MCP_INSTRUCTIONS, multiplayerMcpTools, multiplayerToolDefinitions } from '@deepseek-ai/dsh-wasd-plugins/src/multiplayer-tools.ts'
 import WasdPlugins from '@deepseek-ai/dsh-wasd-plugins'
@@ -159,7 +160,7 @@ async function shippedProviders(): Promise<ReadonlyMap<string, GameMcpProvider>>
     ['@deepseek-ai/dsh-game-audio', audioMcpProvider(host)],
     ['@deepseek-ai/dsh-godot', godotMcpProvider(host, () => Promise.reject(new Error('no runtime in this spec')), godotRelease())],
     ['@deepseek-ai/dsh-unreal', unrealMcpProvider(host, () => Promise.reject(new Error('no Unreal Engine in this spec')),
-      Unreal.Config({ dataRoot: join(DATA, 'unreal') }).engineVersion)],
+      releaseOf(Unreal.Config({ dataRoot: join(DATA, 'unreal') }).ownBuildVersion))],
     ['@deepseek-ai/dsh-game-assets', assetMcpProvider(host)],
     // The Web and Desktop profiles offer the multiplayer tools, which choose the provider's longer description.
     ['@deepseek-ai/dsh-wasd-plugins', wasdMcpProvider([], { claim: () => Promise.resolve() },

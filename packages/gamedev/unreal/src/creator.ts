@@ -11,13 +11,13 @@ import { isNodeErrno } from './files.ts'
 /** The plugin that Unreal loads for a Creator request. */
 export const CREATOR = 'MetaHumanCharacter'
 
-/** The Creator editor module and its SDK dependency in the two managed runtimes. */
+/** The Creator editor module and its SDK dependency in WASD Engine's build for each system. */
 const LIBRARIES = {
   Mac: { editor: 'Mac/libUnrealEditor-MetaHumanCharacterEditor.dylib', eos: 'ThirdParty/EOSSDK/Mac/libEOSSDK-Mac-Shipping.dylib' },
   Win64: { editor: 'Win64/UnrealEditor-MetaHumanCharacterEditor.dll', eos: 'Win64/EOSSDK-Win64-Shipping.dll' },
 } as const
 
-/** The plugin's contents live in the engine that runs the project, including for an Epic Launcher installation. */
+/** The plugin's contents live in the engine that runs the project. */
 function pluginFolder(root: string): string {
   return join(root, 'Engine', 'Plugins', 'MetaHuman', CREATOR)
 }
@@ -25,7 +25,7 @@ function pluginFolder(root: string): string {
 /**
  * Locate Core Data in the same engine as Creator.
  * @param root - the engine folder.
- * @returns the root of the optional files installed by Epic or included in WASD Engine's build.
+ * @returns the root of the optional files, which WASD Engine's build includes.
  */
 export function creatorDataFolder(root: string): string {
   return join(pluginFolder(root), 'Content', 'Optional')
@@ -41,7 +41,7 @@ async function hasFile(path: string): Promise<boolean> {
   }
 }
 
-/** Stop at the first usable file in each group. Launcher updates can leave empty folders behind. */
+/** Stop at the first usable file in each group. */
 async function hasAsset(cwd: string, pattern: string): Promise<boolean> {
   for await (const name of glob(pattern, { cwd })) {
     if (await hasFile(join(cwd, name))) return true
@@ -51,20 +51,18 @@ async function hasAsset(cwd: string, pattern: string): Promise<boolean> {
 
 /**
  * Check the local editor and asset requirements without starting Unreal or contacting Epic.
- * @param engine - Unreal installation to inspect.
+ * @param engine - the engine to inspect.
  * @returns the missing component, or `included` if the files and plugins needed for a dressed character are present.
  */
 export async function creatorStatus(engine: UnrealEngine): Promise<'plugin' | 'data' | 'included'> {
   const { root, own } = engine
   const plugin = pluginFolder(root)
   if (!await hasFile(join(plugin, `${CREATOR}.uplugin`))) return 'plugin'
-  if (own !== undefined) {
-    for (const name of [CREATOR, 'MetaHumanSDK', 'RigLogic']) {
-      if (!own.plugins.has(name) || !own.runtimePlugins.has(name) || !own.gamePlugins.has(name)) return 'plugin'
-    }
-    const { editor, eos } = LIBRARIES[engine.platform.name]
-    if (!await hasFile(join(plugin, 'Binaries', editor)) || !await hasFile(join(root, 'Engine/Binaries', eos))) return 'plugin'
+  for (const name of [CREATOR, 'MetaHumanSDK', 'RigLogic']) {
+    if (!own.plugins.has(name) || !own.runtimePlugins.has(name) || !own.gamePlugins.has(name)) return 'plugin'
   }
+  const { editor, eos } = LIBRARIES[engine.platform.name]
+  if (!await hasFile(join(plugin, 'Binaries', editor)) || !await hasFile(join(root, 'Engine/Binaries', eos))) return 'plugin'
   const data = creatorDataFolder(root)
   if (!await hasFile(join(data, 'Clothing', 'WI_DefaultGarment.uasset'))) return 'data'
   const assets = await Promise.all([

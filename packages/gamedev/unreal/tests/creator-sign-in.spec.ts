@@ -11,7 +11,7 @@ it.each(['mac', 'windows'] as const)('isolates the %s Epic portal from projects 
   const folder = await scratch()
   const computer = await installFakeUnreal(folder, {}, system)
   const commands = await fakeCommands(folder)
-  const ready = { engine: computer.engine, plugin: join(folder, 'WasdEngine.uplugin') }
+  const ready = { engine: computer.engine, plugin: computer.plugin }
   const root = join(folder, 'data')
   const signIn = async (signal = going, timeout = 5000) => await connectMetaHuman(commands, ready, root, timeout, signal)
   expect(await signIn()).toBe(false)

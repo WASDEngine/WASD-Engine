@@ -332,7 +332,6 @@ function installText(runtime: GodotRuntimeView, t: Translate): string {
     }
     case 'verifying': return t('runtime.verifying', { engine })
     case 'extracting': return t('runtime.extracting', { engine })
-    case 'preparing': return t('runtime.preparing', { engine })
     /* v8 ignore next -- closed GodotRuntimeInstallProgress phase union exhaustiveness guard */
     default: return assertNever(progress.phase, 'GodotRuntimeInstallProgress.phase')
   }

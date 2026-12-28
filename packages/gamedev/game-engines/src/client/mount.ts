@@ -80,9 +80,7 @@ function registerUi(ctx: Context): void {
       hooks: { engines: model.observable },
       toggle: model.toggle,
       // The follow stream reports how the installation goes, its failure included.
-      install: (engine, ownBuild) => {
-        void attempt('installing an engine', () => ownBuild === true ? remote.installOwnBuild(engine) : remote.installEngine(engine))
-      },
+      install: (engine) => { void attempt('installing an engine', () => remote.installEngine(engine)) },
       accept: model.accept,
       pickForProject: model.pickForProject,
     })

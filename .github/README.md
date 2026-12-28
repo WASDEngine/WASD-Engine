@@ -83,7 +83,7 @@ You choose in the app's introduction, or later in **Settings → General → Gam
 | | Godot 4 | Unreal Engine 5.9 |
 |---|---|---|
 | **Needs** | Any computer that runs the Desktop app | A Mac with Apple silicon and macOS 14 or later, or a Windows x64 PC |
-| **Setup** | Downloads by itself | Downloads once you accept [Epic's license](https://www.unrealengine.com/en-US/eula/unreal), or uses the Unreal Engine 5.9 you installed from Epic Games |
+| **Setup** | Downloads by itself | Downloads once you accept [Epic's license](https://www.unrealengine.com/en-US/eula/unreal) |
 | **Builds games for** | Windows, macOS, the web, Android, iPhone, and iPad | Windows, macOS, and the web |
 | **WASD Engine multiplayer** | Player-hosted games and dedicated servers | Not available |
 

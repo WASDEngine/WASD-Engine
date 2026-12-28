@@ -1,4 +1,4 @@
-/** Character tests shared by an external installation and the managed build, with Epic services off. */
+/** Character tests shared by the suites of an installed build and of a release under test, with Epic services off. */
 import { access, copyFile, mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { expect, it } from 'vitest'

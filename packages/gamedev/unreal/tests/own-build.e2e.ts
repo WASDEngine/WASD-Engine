@@ -4,12 +4,11 @@
  * app installation and headless game, packaging and character tests. Only the shader cache can persist between runs.
  */
 import { access, mkdir, mkdtemp, readdir, readFile, realpath, rm } from 'node:fs/promises'
-import { cpus, homedir, release as kernel, tmpdir } from 'node:os'
+import { cpus, release as kernel, tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { nodeDownloadHost } from '@deepseek-ai/dsh-game-mcp/kit'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
-import * as Engine from '../src/engine.ts'
 import { Config } from '../src/index.ts'
 import { EXPORT_NOTICE } from '../src/installation.ts'
 import { EPIC_TERMS, OwnBuildInstaller, pluginSourceDigits, systemFreeBytes, systemTar } from '../src/own-build.ts'
@@ -17,6 +16,7 @@ import { unrealPlatform } from '../src/platform.ts'
 import { callTool, compose, text, type Composition } from './composition.ts'
 import { nativeHumans } from './native-humans.ts'
 import { serveRelease, type Release } from './native-release.ts'
+import { writeFiles } from './scratch.ts'
 
 const releaseRoot = process.env.WASD_UNREAL_RELEASE_DIR ?? ''
 const cacheRoot = process.env.WASD_UNREAL_CACHE_DIR ?? ''
@@ -57,11 +57,8 @@ describe.skipIf(releaseRoot === '')('WASD Engine\'s own build of Unreal Engine',
       await mkdir(zen, { recursive: true })
       vi.stubEnv(process.platform === 'win32' ? 'UE-ZenSubprocessDataPath' : 'UE_ZenSubprocessDataPath', zen)
     }
-    // An engine from Epic Games on this computer would run games until the tester accepts the license.
-    vi.spyOn(Engine, 'findEngine').mockResolvedValue(undefined)
     composition = await compose({
-      root,
-      config: { engineRoot: '', dataRoot: join(root, 'unreal'), ownBuildManifestUrl: release.manifestUrl, ownBuildManifestSha256: release.sha256 },
+      root, config: { dataRoot: join(root, 'unreal'), ownBuildManifestUrl: release.manifestUrl, ownBuildManifestSha256: release.sha256 },
     })
   })
 
@@ -69,7 +66,6 @@ describe.skipIf(releaseRoot === '')('WASD Engine\'s own build of Unreal Engine',
     try {
       await composition?.cleanup()
     } finally {
-      vi.restoreAllMocks()
       vi.unstubAllEnvs()
       await release?.close()
       if (root) await rm(root, { recursive: true, force: true, maxRetries: 3 })
@@ -81,25 +77,24 @@ describe.skipIf(releaseRoot === '')('WASD Engine\'s own build of Unreal Engine',
     expect(waiting).toMatchObject({ state: 'missing', needs: 'agreement', terms: EPIC_TERMS, metaHumanCoreData: 'included' })
     const refused = await callTool(composition, 'unreal_project', { name: 'Early', template: 'blank', project: 'early' })
     expect(refused.isError).toBe(true)
-    expect(text(refused)).toContain('the user accepts Epic\'s license for it in Settings › General')
+    expect(text(refused)).toContain('the user accepts Epic\'s license for WASD Engine\'s own build of it in Settings › General')
     expect(release.requests).toEqual([])
     await expect(access(join(root, 'unreal', 'agreement.json'))).rejects.toMatchObject({ code: 'ENOENT' })
   })
 
   // Exercise the archive reader in a disposable directory separate from the app's installations.
   it.skipIf(play)('downloads and extracts the native archives and verifies Core Data without starting Unreal', async ({ signal }) => {
-    const platform = unrealPlatform({
-      platform: process.platform, arch: process.arch, cpu: cpus()[0]?.model, release: kernel(), home: homedir(), env: process.env,
-    })
-    const own = platform?.ownBuild
-    if (!platform || !own) throw new Error('Use a supported Apple silicon Mac or Windows x64 computer')
+    const { platform: system, arch, env } = process
+    const platform = unrealPlatform({ platform: system, arch, cpu: cpus()[0]?.model, release: kernel(), env })
+    if (platform === undefined) throw new Error('Use a supported Apple silicon Mac or Windows x64 computer')
+    const { key, tar, osascript } = platform.ownBuild
     const config = Config({ dataRoot: join(root, 'archive-check') })
     const commands = { subprocess: composition.ctx.subprocess, graceMs: config.stopGraceMs, outputBytes: config.outputBytes }
     const installer = new OwnBuildInstaller({
-      platform, own, version: config.ownBuildVersion, root: join(config.dataRoot, 'engine'), local: undefined,
+      platform, version: config.ownBuildVersion, root: join(config.dataRoot, 'engine'), local: undefined,
       manifestUrl: release.manifestUrl, manifestSha256: release.sha256, download: nodeDownloadHost,
-      unpack: systemTar(commands, own.tar, config.buildTimeoutMs),
-      freeBytes: systemFreeBytes(commands, own.osascript, config.buildTimeoutMs),
+      unpack: systemTar(commands, tar, config.buildTimeoutMs),
+      freeBytes: systemFreeBytes(commands, osascript, config.buildTimeoutMs),
     })
     await installer.readManifest(signal)
     const found = await installer.find(source)
@@ -114,7 +109,7 @@ describe.skipIf(releaseRoot === '')('WASD Engine\'s own build of Unreal Engine',
     expect([...phases]).toEqual(['downloading', 'extracting'])
     expect(await installer.find(source)).toMatchObject({ state: 'installed', engine: { version: '5.9.0', own: { release: config.ownBuildVersion } } })
     expect(release.requests.length).toBeGreaterThan(1)
-    const parts = [`-${own.key}.`, `-${own.key}-plugin-${source}.`, `-${own.key}-windows-games-`, `-${own.key}-web-games-`]
+    const parts = [`-${key}.`, `-${key}-plugin-${source}.`, `-${key}-windows-games-`, `-${key}-web-games-`]
     expect(release.requests.filter(name => !parts.some(part => name.includes(part)))).toEqual([])
     // The add-ons that the manifest lists came with the build.
     expect(await installer.missingTargets(signal)).toEqual([])
@@ -193,10 +188,14 @@ describe.skipIf(releaseRoot === '')('WASD Engine\'s own build of Unreal Engine',
       if (!windows) expect(await readFile(join(packaged, 'Contents', 'Info.plist'), 'utf8')).toContain('<string>Walker</string>')
     }, 3 * START_MS)
 
-    it('refuses C++, which needs compilers', async () => {
-      const refused = await callTool(composition, 'unreal_project', { name: 'Coded', template: 'third_person', project: 'coded', cpp: true })
-      expect(refused.isError).toBe(true)
-      expect(text(refused)).toContain('comes without compilers, so its games are made with Blueprints alone')
+    it('refuses a project with C++ code, which needs compilers', async () => {
+      await call('unreal_project', { name: 'Coded', template: 'blank', project: 'coded' })
+      await writeFiles(join(composition.work, 'coded', 'Source'), { 'Coded.Target.cs': '' })
+      for (const tool of ['unreal_run', 'unreal_tools', 'unreal_package']) {
+        const refused = await callTool(composition, tool, { project: 'coded' })
+        expect(refused.isError, tool).toBe(true)
+        expect(text(refused)).toContain('Coded has C++ code, its own or a plugin\'s, which WASD Engine\'s build of Unreal Engine cannot compile')
+      }
     })
   })
 })

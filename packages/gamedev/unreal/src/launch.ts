@@ -25,25 +25,22 @@ export const UNREAL_ENV: Readonly<Record<string, string | undefined>> = {
 }
 
 /**
- * The environment of the Unreal processes of an engine. The user's engine also gets the `Developer` folder of the Xcode
- * that it uses, where the system names another. WASD Engine's Mac build names the answers to Unreal's questions about
- * Xcode instead: for the shaders that this computer runs, and for a cook always Metal libraries, which every Mac that
- * runs a packaged game takes.
+ * The environment of the Unreal processes of an engine. On a Mac it names the build's answers to Unreal's questions about
+ * Xcode, whether or not the computer has one: for the shaders that this computer runs, and for a cook always Metal
+ * libraries, which every Mac that runs a packaged game takes.
  * @param engine - the engine.
  * @param use - `run` for a game or an editor, `cook` for packaging.
  * @returns the changes to the Host's environment.
  */
 export function unrealEnv(engine: UnrealEngine, use: 'run' | 'cook'): Readonly<Record<string, string | undefined>> {
-  const { own, platform } = engine
-  if (platform.name === 'Win64') return UNREAL_ENV
-  const shaders = use === 'run' && platform.ownBuild?.shaders === 'Source' ? 'Source' : 'Libraries'
-  const DEVELOPER_DIR = own === undefined ? platform.developerTools.env.DEVELOPER_DIR : own.developerDirs?.[shaders]
-  return DEVELOPER_DIR === undefined ? UNREAL_ENV : { ...UNREAL_ENV, DEVELOPER_DIR }
+  const { own: { developerDirs }, platform } = engine
+  if (developerDirs === undefined) return UNREAL_ENV
+  return { ...UNREAL_ENV, DEVELOPER_DIR: developerDirs[use === 'run' && platform.ownBuild.shaders === 'Source' ? 'Source' : 'Libraries'] }
 }
 
-/** Unreal's option for shader model 5 where WASD Engine's own build hands Metal source code to the graphics processor. */
-function shaderArgs({ own, platform }: UnrealEngine): string[] {
-  return own !== undefined && platform.ownBuild?.shaders === 'Source' ? ['-sm5'] : []
+/** Unreal's option for shader model 5 where the build hands Metal source code to the graphics processor. */
+function shaderArgs({ platform }: UnrealEngine): string[] {
+  return platform.ownBuild.shaders === 'Source' ? ['-sm5'] : []
 }
 
 /**
@@ -295,8 +292,6 @@ export interface GameStart extends UnrealStart {
   readonly muted: boolean
   /** Most frames per second. */
   readonly maxFps: number
-  /** The project's own log categories, whose messages belong to the game's log. */
-  readonly logCategories: readonly string[]
   /** Arguments for the game itself. */
   readonly args: readonly string[]
   /** Deadline of the start, in milliseconds; the game stands still while it compiles its shaders. */
@@ -354,7 +349,7 @@ export function signInArgv(ready: ReadyUnreal, file: string): string[] {
  * @returns the argv.
  */
 export function gameArgv(start: GameStart, port: number, token: string): string[] {
-  const { map, size, muted, maxFps, logCategories, args } = start
+  const { map, size, muted, maxFps, args } = start
   return [
     program(start), start.project.file, ...map === undefined ? [] : [map], '-game', `-ResX=${size.width}`, `-ResY=${size.height}`,
     ...muted ? ['-nosound'] : [],
@@ -366,8 +361,7 @@ export function gameArgv(start: GameStart, port: number, token: string): string[
     '-UnattendedInput',
     // Unreal would end a game that stands still for five minutes; WASD Engine itself ends one that does not start.
     `-HangTimeout=${Math.ceil(start.startTimeoutMs / 1000)}`,
-    `-WasdMaxFps=${maxFps}`, ...logCategories.length === 0 ? [] : [`-WasdLogs=${logCategories.join(',')}`],
-    ...args,
+    `-WasdMaxFps=${maxFps}`, ...args,
   ]
 }
 
@@ -398,8 +392,8 @@ export function editorArgv(start: EditorStart, port: number, token: string): str
 /**
  * How the Game tab's runs start a project's game.
  * @param start - the engine, the project, and the run's options.
- * @param prepare - compiles the project's code, and returns the project's files as they were just before; its failure
- *   says why the game cannot start.
+ * @param prepare - checks the project, and returns its files as the game finds them when it starts; its failure says why
+ *   the game cannot start.
  * @returns the launch.
  * @throws {UnrealError} `UNREAL_ARGUMENT` for an argument that opens a window, and `UNREAL_UNAVAILABLE` where Unreal
  *   misreads the path of WASD Engine's plugin.
@@ -411,7 +405,7 @@ export function gameLaunch(start: GameStart, prepare: (signal: AbortSignal) => P
   return {
     kind: 'unreal',
     title: 'Unreal',
-    formatVersion: reported => runEngineName(start.ready.engine, reported),
+    formatVersion: () => runEngineName(start.ready.engine),
     runTool: 'unreal_run',
     quitCall: 'the Quit Game node or UKismetSystemLibrary::QuitGame',
     env: unrealEnv(start.ready.engine, 'run'),

@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import sharp from 'sharp'
 import { describe, expect, it, vi } from 'vitest'
-import { INSTALL_HELP } from '../src/developer-tools.ts'
+import { statusMessage } from '../src/installation.ts'
 import { callTool, text } from './composition.ts'
 import type { FakeUnrealConfig } from './fake-unreal.ts'
 import { writeFiles } from './scratch.ts'
@@ -234,10 +234,10 @@ describe('a project of another Unreal Engine', () => {
     expect(await file(made)).toBe(naming('5.3'))
   })
 
-  it('stays as it is while no engine can run, and when that one is newer', async () => {
-    const without = await studio({ xcode: '' })
+  it('stays as it is until the user accepted Epic\'s license, and when that one is newer', async () => {
+    const without = await studio({}, { accepted: false })
     await writeFiles(without.work, { 'Race.uproject': naming('5.3') })
-    expect(await failure(without, 'unreal_python', { code: '1', convert: true })).toBe(`Error: ${INSTALL_HELP.xcode}`)
+    expect(await failure(without, 'unreal_python', { code: '1', convert: true })).toBe(`Error: ${statusMessage({ state: 'missing', needs: 'agreement' })}`)
     expect(await file(without)).toBe(naming('5.3'))
     const made = await withEditor()
     await writeFiles(made.work, { 'Race.uproject': naming('6.0') })
@@ -259,9 +259,9 @@ describe('unreal_package', () => {
     const made = await withEditor()
     const beside = `${made.work} builds/Race.app`
     expect(text(await made.call('unreal_package'))).toBe(`Packaged the game: ${beside}`)
-    expect(await readFile(join(beside, 'Contents', 'game'), 'utf8')).toBe('Shipping')
+    expect(await readFile(join(beside, 'Contents', 'MacOS', 'Race'), 'utf8')).toBe('Shipping')
     expect(text(await made.call('unreal_package', { configuration: 'development', folder: 'out' }))).toBe(`Packaged the game: ${made.work}/out/Race.app`)
-    expect(await readFile(join(made.work, 'out', 'Race.app', 'Contents', 'game'), 'utf8')).toBe('Development')
+    expect(await readFile(join(made.work, 'out', 'Race.app', 'Contents', 'MacOS', 'Race'), 'utf8')).toBe('Development')
     await made.configure({ package: { exitCode: 25, stdout: 'ERROR: Cook failed.\n' } })
     expect(await failure(made, 'unreal_package', { folder: 'failed' })).toBe('Error: Packaging Race failed:\nERROR: Cook failed.')
   })

@@ -478,7 +478,7 @@ The section is static while the Godot plugin and the action card service are loa
 
 These limits define what a release covers; they are current package constraints.
 
-- **Less for Unreal Engine games** — phones and tablets, the Web check, and multiplayer with its servers are for Godot games alone, and the user's computer and its Unreal Engine decide which builds an Unreal Engine game gets ([Exports](../unreal/README.md#exports)). A game of any other engine needs its own builds and the site's API.
+- **Less for Unreal Engine games** — phones and tablets, the Web check, and multiplayer with its servers are for Godot games alone, and the user's computer decides which builds an Unreal Engine game gets ([Exports](../unreal/README.md#exports)). A game of any other engine needs its own builds and the site's API.
 - **Compatibility renderer** — a Godot game's Web build renders with WebGL 2, so Forward+ and Mobile effects are missing or look different, and the build has no threads and no GDExtensions. The Web check reports what it saw in the game's first seconds without input and a screenshot of them, not whether the whole game works in a browser; a release stops only for what it saw then.
 - **One template version** — the Godot plugin pins the Web template of Godot 4.8; another runtime version needs its template's archive URL and SHA-256 in that plugin's configuration.
 - **Private means unlisted** — a private game stays off Explore, but anyone who has its link can play it, comment, and download its builds; a game made private gets a new link, and anyone who saved the old one loses it. Deleting a game takes the site's API.

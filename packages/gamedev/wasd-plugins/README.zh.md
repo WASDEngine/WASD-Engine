@@ -478,7 +478,7 @@ Write the sentence, `title`, which names the game, and `brief`, one sentence on 
 
 这些限制界定了发布的范围；它们是本包当前的约束。
 
-- **Unreal Engine 游戏的功能较少** — 手机与平板版本、Web 检查以及多人联机及其服务器只适用于 Godot 游戏，Unreal Engine 游戏能得到哪些构建取决于用户的电脑及其 Unreal Engine（[导出](../unreal/README.zh.md#exports)）。其他任何引擎的游戏需要自己的构建并调用网站的 API。
+- **Unreal Engine 游戏的功能较少** — 手机与平板版本、Web 检查以及多人联机及其服务器只适用于 Godot 游戏，Unreal Engine 游戏能得到哪些构建取决于用户的电脑（[导出](../unreal/README.zh.md#exports)）。其他任何引擎的游戏需要自己的构建并调用网站的 API。
 - **兼容性渲染器** — Godot 游戏的网页版构建使用 WebGL 2 渲染，因此 Forward+ 与 Mobile 的效果会缺失或看起来不同，且构建不支持线程和 GDExtension。Web 检查报告的是它在游戏开头几秒、没有输入时看到的情况及其截图，而不是整个游戏能否在浏览器中正常运行；发布只会因为它当时看到的情况而停止。
 - **单一模板版本** — Godot 插件固定使用 Godot 4.8 的 Web 模板；其他运行时版本需要在该插件的配置中设置其模板归档的 URL 和 SHA-256。
 - **私密即不公开列出** — 私密游戏不会出现在探索页上，但任何拿到链接的人都能游玩、评论和下载其构建；设为私密的游戏会得到新链接，保存了旧链接的人将无法再用它打开。删除游戏需要调用网站的 API。

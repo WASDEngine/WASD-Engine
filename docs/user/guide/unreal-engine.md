@@ -2,17 +2,17 @@
 
 English | [中文](unreal-engine.zh.md)
 
-**WASD Engine's optional build is a fork of Unreal Engine that WASD Engine maintains independently of Epic Games.** The desktop installer contains no copy of Unreal Engine.
+**WASD Engine makes Unreal Engine games with its own build, a fork of Unreal Engine that WASD Engine maintains independently of Epic Games.** The build is optional, and the desktop installer contains no copy of it.
 
 ## Choose Unreal Engine
 
-Select **Unreal Engine** during setup or in **Settings → General → Game engines**. You need an Apple silicon Mac running macOS 14 or later, or a Windows x64 PC. WASD Engine has a build of its own for both, and it also works with an Unreal Engine that you installed from Epic.
+Select **Unreal Engine** during setup or in **Settings → General → Game engines**. You need an Apple silicon Mac running macOS 14 or later, or a Windows x64 PC.
 
-To install WASD Engine's build, read [Epic's license](https://www.unrealengine.com/en-US/eula/unreal). If you agree, choose **Accept and install** on the Unreal Engine card. WASD Engine downloads Unreal Engine, MetaHuman Creator Core Data, and what builds games for other systems in the background. You can make Blueprint games with it without an Epic account, the Epic Games Launcher or a compiler.
+To install WASD Engine's build, read [Epic's license](https://www.unrealengine.com/en-US/eula/unreal). If you agree, choose **Accept and install** on the Unreal Engine card, which says how large the download is. WASD Engine downloads Unreal Engine, MetaHuman Creator Core Data, and what builds games for other systems in the background. You need no Epic account, Epic Games Launcher, or compiler.
 
-If you already have Unreal Engine 5.9 from Epic, with Xcode on macOS or Visual Studio with C++ tools on Windows, WASD Engine finds it, and you can start right away. The card offers WASD Engine's build as well. After you install it, all your games run with it, and your other installation stays as it is.
+WASD Engine runs only its own build. An Unreal Engine that you installed from Epic stays as it is, and WASD Engine does not use it.
 
-Projects with your own C++ code need the engine from Epic. If WASD Engine's build is installed too, [tell WASD Engine to use Epic's engine](../../../packages/gamedev/unreal/README.md#what-the-user-installs). It then uses that engine for all your Unreal projects.
+The build runs games made with Blueprints. It has no compilers, so WASD Engine runs no project with C++ code, your own or a plugin's, and none that turns on a plugin that the build does not include. You can still open such a project in Unreal Editor outside WASD Engine.
 
 ## Create people
 
@@ -25,8 +25,8 @@ For cloud rigging and texture sources up to 8K, choose **Enable with Epic** unde
 Choose **Export / Share** above the conversation to release the game on WASD Engine, on Explore or with a private link, or to build it as files for Windows, macOS, and the Web. A release holds the builds that your computer can make, and its notes name the ones it left out.
 
 - **macOS** games need a Mac to build. They run on Macs with an Apple M2 or later and macOS 15 or later.
-- **Windows** games come from a Windows PC, or from a Mac with WASD Engine's build. Those that a Mac builds need a graphics card with DirectX 12.
-- **Web** games come from a Mac or a Windows PC, and players need a browser with WebGPU. An Unreal Engine from Epic needs its part for browsers and the Emscripten SDK that [Epic's guide](https://dev.epicgames.com/documentation/unreal-engine/packaging-your-project-for-webassembly) names.
+- **Windows** games come from a Windows PC or a Mac. Those that a Mac builds need a graphics card with DirectX 12.
+- **Web** games come from a Mac or a Windows PC, and players need a browser with WebGPU.
 
 The first build of a game can take a long time while Unreal compiles its shaders. Phones and WASD Engine's multiplayer servers work with Godot games only.
 

@@ -1,15 +1,16 @@
 /**
  * Unreal Engine as a second engine of WASD Engine, for users who choose it: the `unreal_*` tools, its games in the Game
- * tab, and installation from the engine picker. A managed build includes MetaHuman Creator and the compiled plugin.
- * Users accept Epic's license in the app before the download. External engines support projects with C++ code.
+ * tab, and installation from the engine picker. It runs WASD Engine's own build of Unreal Engine alone, which includes
+ * MetaHuman Creator and the compiled plugin and makes games with Blueprints. Users accept Epic's license in the app before
+ * the download.
  * @module @deepseek-ai/dsh-unreal
  */
-import { cpus, homedir, release } from 'node:os'
+import { cpus, release } from 'node:os'
 import { basename, dirname, join } from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
+import { fileURLToPath } from 'node:url'
 import { FiberState, type Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { materializePayload, unpackedFolder } from '@deepseek-ai/dsh-app-mcp'
+import { unpackedFolder } from '@deepseek-ai/dsh-app-mcp'
 import type {} from '@deepseek-ai/dsh-game-engines'
 import type {} from '@deepseek-ai/dsh-game-mcp'
 import { isDownloadUrl, nodeDownloadHost } from '@deepseek-ai/dsh-game-mcp/kit'
@@ -19,10 +20,11 @@ import type {} from '@deepseek-ai/dsh-system-prompt'
 import type {} from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-working-directory'
 import z from '@deepseek-ai/schemastery'
-import { checkStart, defaultPackageFolder, packageGame, prepareProject } from './build.ts'
+import { checkStart, defaultPackageFolder, packageGame } from './build.ts'
 import { connectMetaHuman } from './creator-sign-in.ts'
 import { editorTools } from './editor-tools.ts'
 import { UnrealEditors } from './editor.ts'
+import { releaseOf } from './engine.ts'
 import { gameExporter } from './export.ts'
 import { gameTools, type UnrealHost } from './game-tools.ts'
 import { checkHumanImport, unrealHuman } from './human.ts'
@@ -33,23 +35,28 @@ import { OwnBuildInstaller, systemFreeBytes, systemTar } from './own-build.ts'
 import { sessionPictures } from './pictures.ts'
 import { unrealPlatform } from './platform.ts'
 import { convertOlderProject } from './project-release.ts'
-import { checkMap, findProjectFile, gameFiles, projectLogCategories, resolveProject } from './project.ts'
+import { checkMap, findProjectFile, gameFiles, resolveProject } from './project.ts'
 import { unrealPrompt } from './prompt.ts'
 import { engineView, runtimeView } from './views.ts'
 import { WorkFolders } from './work-folders.ts'
 
 /** Plugin configuration. */
 export interface Config {
-  /** Absolute folder for the compiled plugin. */
+  /** Absolute folder for the build of Unreal Engine, the record of the accepted license, and the plugin's work. */
   dataRoot: string
-  /** The Unreal Engine release to use, `major.minor`. */
-  engineVersion: string
   /**
-   * Absolute folder containing `Engine`, the only engine that WASD Engine then uses. Empty uses WASD Engine's own build once
-   * it is installed and the user accepted its license, and until then the engine that Epic's launcher installed.
+   * The release of an Unreal Engine installed from Epic Games, which WASD Engine never runs. A release other than that of
+   * {@link ownBuildVersion} has no effect, which the log says.
+   * @deprecated Removed.
    */
-  engineRoot: string
-  /** The version of WASD Engine's own build of Unreal Engine, which names its folder. */
+  engineVersion?: string
+  /**
+   * The folder of an Unreal Engine installed from Epic Games, which WASD Engine never runs. A folder has no effect, which the
+   * log says.
+   * @deprecated Removed.
+   */
+  engineRoot?: string
+  /** The version of WASD Engine's own build of Unreal Engine, which names its folder and starts with Unreal's release. */
   ownBuildVersion: string
   /** URL of the managed build's manifest. Empty disables new downloads and still allows an installed build. */
   ownBuildManifestUrl: string
@@ -82,14 +89,11 @@ export interface Config {
   editorIdleMs: number
   /** Most windowless editors at once; each takes several GB of memory. */
   maxEditors: number
-  /** Deadline of compiling WASD Engine's plugin or a project's C++ code, in milliseconds. */
+  /** Deadline of unpacking one archive of the build and of reading the free space for it, in milliseconds. */
   buildTimeoutMs: number
   /** Deadline of packaging a game, in milliseconds. */
   packageTimeoutMs: number
-  /**
-   * Milliseconds between two looks for an Unreal Engine, an Xcode, or a Visual Studio that the user installs, and from a
-   * failed read of the own build's manifest to the next read.
-   */
+  /** Milliseconds from a failed read of the build's manifest to the next read. */
   checkIntervalMs: number
   /** Bytes of output kept per stream of a process. */
   outputBytes: number
@@ -100,15 +104,12 @@ const MINUTE = 60_000
 /** Longest delay that Node waits for; it ends a longer one after a millisecond. */
 const MAX_TIMER_DELAY_MS = 2_147_483_647
 
-/** The random names that a copy of the folder `plugin` has before it gets its own, in the errors of `materializePayload`. */
-const TEMPORARY_COPY = /\.plugin\.[0-9a-f]{16}\.(?:tmp|old)/gu
-
 /** Validated configuration. */
 export const Config: z<Partial<Config> & Pick<Config, 'dataRoot'>, Config> = z.object({
   dataRoot: z.string().required(),
-  engineVersion: z.string().default('5.9'),
-  engineRoot: z.string().default(''),
-  ownBuildVersion: z.string().pattern(/^[0-9A-Za-z][0-9A-Za-z.+-]*$/u).default('5.9.0-wasd.2'),
+  engineVersion: z.string(),
+  engineRoot: z.string(),
+  ownBuildVersion: z.string().pattern(/^\d+\.\d+\.\d+[0-9A-Za-z.+-]*$/u).default('5.9.0-wasd.2'),
   ownBuildManifestUrl: z.string().default(
     'https://github.com/WASDEngine/WASD-Engine/releases/download/unreal-5.9.0-wasd.2-add-ons.1/'
     + 'manifest-0fedcf60765eab9e-3a5bfa2ce27fe2ba-077d4cc91edab863-2bbbf8e6f5f06f35.json',
@@ -135,6 +136,14 @@ export const Config: z<Partial<Config> & Pick<Config, 'dataRoot'>, Config> = z.o
 export const name = 'unreal'
 export const inject = ['tools', 'systemPrompt', 'workingDirectory', 'subprocess', 'godot', 'gameEngines']
 
+/** The removed settings whose value has lost its effect, as the profile writes them. */
+function lostSettings({ engineRoot = '', engineVersion }: { engineRoot?: string; engineVersion?: string }, version: string): string[] {
+  return [
+    ...engineRoot === '' ? [] : [`engineRoot: ${JSON.stringify(engineRoot)}`],
+    ...engineVersion === undefined || engineVersion === version ? [] : [`engineVersion: ${JSON.stringify(engineVersion)}`],
+  ]
+}
+
 /**
  * Offer Unreal Engine to users who choose it.
  * @param ctx - plugin context.
@@ -145,47 +154,39 @@ export function apply(ctx: Context, config: Config): void {
   if (config.ownBuildManifestUrl !== '' && !isDownloadUrl(config.ownBuildManifestUrl)) {
     throw new Error(`Unreal plugin: ownBuildManifestUrl must be empty, an https URL, or an http URL of this computer, got ${JSON.stringify(config.ownBuildManifestUrl)}.`)
   }
-  const { engineVersion: version, engineArgs, startTimeoutMs, stopGraceMs } = config
+  const { engineArgs, startTimeoutMs, stopGraceMs } = config
+  const version = releaseOf(config.ownBuildVersion)
+  const lost = lostSettings(config, version)
+  if (lost.length > 0) {
+    ctx.logger.warn(`Unreal plugin: WASD Engine runs its own build of Unreal Engine alone, which the user installs in Settings › General, so these settings have no effect any more: ${lost.join(', ')}.`)
+  }
   const commands = { subprocess: ctx.subprocess, graceMs: stopGraceMs, outputBytes: config.outputBytes }
   const offered = (): boolean => ctx.gameEngines.offers('unreal')
-  // In the packaged app the source lies outside its archive; the build tool needs plain files in a folder it may write.
   const packageFolder = dirname(dirname(fileURLToPath(import.meta.url)))
-  const plugin = pathToFileURL(unpackedFolder(packageFolder, 'plugin'))
-  let source: Promise<string> | undefined
+  // In the packaged app the source lies outside its archive.
+  const plugin = unpackedFolder(packageFolder, 'plugin')
   const platform = unrealPlatform({
-    platform: process.platform, arch: process.arch, cpu: cpus()[0]?.model, release: release(), home: homedir(), env: process.env,
+    platform: process.platform, arch: process.arch, cpu: cpus()[0]?.model, release: release(), env: process.env,
   })
-  const own = config.engineRoot === '' ? platform?.ownBuild : undefined
   const installation = new UnrealInstallation({
-    platform,
-    search: { version, root: config.engineRoot },
     dataRoot: config.dataRoot,
-    source: () => source ??= materializePayload(plugin, config.dataRoot).catch((error: unknown) => {
-      // The next look copies again, such as once the disk has room. A random name in the message would count as a change
-      // at each look, after which everyone who shows the engine looks again.
-      source = undefined
-      throw new Error((error as Error).message.replace(TEMPORARY_COPY, 'plugin'), { cause: error })
-    }),
-    commands,
-    buildTimeoutMs: config.buildTimeoutMs,
+    pluginSource: plugin,
     checkIntervalMs: config.checkIntervalMs,
     wanted: offered,
-    ownBuild: platform === undefined || own === undefined ? undefined : new OwnBuildInstaller({
+    ownBuild: platform === undefined ? undefined : new OwnBuildInstaller({
       platform,
-      own,
       version: config.ownBuildVersion,
       manifestUrl: config.ownBuildManifestUrl,
       manifestSha256: config.ownBuildManifestSha256,
       root: join(config.dataRoot, 'engine'),
       // A source checkout's build, made with --install. The app holds none.
-      local: join(packageFolder, 'runtime', own.key),
+      local: join(packageFolder, 'runtime', platform.ownBuild.key),
       download: nodeDownloadHost,
-      unpack: systemTar(commands, own.tar, config.buildTimeoutMs),
-      freeBytes: systemFreeBytes(commands, own.osascript, config.buildTimeoutMs),
+      unpack: systemTar(commands, platform.ownBuild.tar, config.buildTimeoutMs),
+      freeBytes: systemFreeBytes(commands, platform.ownBuild.osascript, config.buildTimeoutMs),
     }),
   })
   ctx.effect(() => async () => { await installation.dispose() }, 'unreal: installation')
-  const builds = { commands, timeoutMs: config.buildTimeoutMs }
   const longestMs = Math.max(startTimeoutMs, config.callTimeoutMs, config.humanTimeoutMs)
   const editors = new UnrealEditors({
     commands,
@@ -195,14 +196,9 @@ export function apply(ctx: Context, config: Config): void {
     maxEditors: config.maxEditors,
     prepare: async (project, signal) => {
       const ready = await installation.require(signal)
-      const { engine, plugin } = ready
       checkPluginPath(ready)
-      await prepareProject(builds, engine, project, signal)
-      return { engine, plugin, argv: (port, token) => editorArgv({ ready, project, engineArgs, longestMs }, port, token), env: unrealEnv(engine, 'run') }
-    },
-    ready: () => {
-      const status = installation.latest()
-      return status.state === 'ready' ? status : undefined
+      await checkStart(ready.engine, project)
+      return { argv: (port, token) => editorArgv({ ready, project, engineArgs, longestMs }, port, token), env: unrealEnv(ready.engine, 'run') }
     },
   })
   ctx.effect(() => async () => { await editors.dispose() }, 'unreal: editors')
@@ -250,13 +246,12 @@ export function apply(ctx: Context, config: Config): void {
       size,
       muted: request.muted === true,
       maxFps: config.maxFps,
-      logCategories: await projectLogCategories(project, signal),
       args: request.args ?? [],
       startTimeoutMs,
     }, async (cancelled) => {
       await editors.endOutdated(project, cancelled)
       const files = await gameFiles(project, cancelled)
-      await prepareProject(builds, ready.engine, project, cancelled)
+      await checkStart(ready.engine, project)
       return files
     })
     return {
@@ -276,10 +271,8 @@ export function apply(ctx: Context, config: Config): void {
     exporter: gameExporter({
       packages,
       folder: join(config.dataRoot, 'exports'),
-      env: process.env,
       require: signal => installation.require(signal),
       engine: () => installation.engine(),
-      ownBuildInstalls: () => installation.latest().ownBuild?.state === 'installing',
       targetUnavailable: (platform, signal) => installation.targetUnavailable(platform, signal),
       requireTarget: (platform, signal) => installation.requireTarget(platform, signal),
       endOutdated: (project, signal) => editors.endOutdated(project, signal),
@@ -290,18 +283,17 @@ export function apply(ctx: Context, config: Config): void {
       return file === undefined ? undefined : { dir: dirname(file), name: basename(file, '.uproject') }
     },
     open,
-    view: async () => runtimeView(await installation.view(), version),
-    latest: () => runtimeView(installation.latest(), version),
+    view: async () => runtimeView(await installation.view()),
+    latest: () => runtimeView(installation.latest()),
     watch: listener => installation.watch(listener),
     // The user's press of the Game tab's Install button.
-    install: async signal => runtimeView(await installation.install(signal, true), version),
+    install: async signal => runtimeView(await installation.install(signal, true)),
   }
   ctx.effect(() => ctx.godot.registerEngine(provider), 'unreal: Game tab')
   ctx.effect(() => ctx.gameEngines.provide({
     id: 'unreal',
     view: async () => engineView(await installation.view(), version),
     install: async (signal, again) => engineView(await installation.install(signal, again), version),
-    installOwnBuild: async signal => engineView(await installation.installOwnBuild(signal), version),
     watch: listener => installation.watch(listener),
     accept: async (terms, notice, signal) => engineView(await installation.accept(terms, notice, signal), version),
     connectMetaHuman: async (signal) => {
@@ -318,7 +310,7 @@ export function apply(ctx: Context, config: Config): void {
     if (ctx.fiber.state === FiberState.UNLOADING || offered() === (withdraw !== undefined)) return
     withdraw?.()
     withdraw = offered()
-      ? offerTools(ctx, host, () => installation.view(), version, fileURLToPath(plugin), config.humanTimeoutMs)
+      ? offerTools(ctx, host, () => installation.view(), version, plugin, config.humanTimeoutMs)
       : undefined
   }
   ctx.on('game-engines/changed', offer)

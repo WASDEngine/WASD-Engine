@@ -194,7 +194,6 @@ describe('GameTab runtime', () => {
     [{ state: 'installing', progress: { phase: 'extracting', completedBytes: 100, totalBytes: 100 } }, 'Unpacking Godot…'],
     [{ state: 'installing' }, 'Installing Godot…'],
     [{ state: 'installing', kind: 'unreal' }, 'Installing Unreal Engine…'],
-    [{ state: 'installing', kind: 'unreal', progress: { phase: 'preparing', completedBytes: 0, totalBytes: 0 } }, 'Getting Unreal Engine ready…'],
   ] satisfies [GodotRuntimeView, string][])('reports install progress %j as %s', (runtime, text) => {
     tab(live(state({ runtime })))
     expect(screen.getAllByText(text)).toHaveLength(2)

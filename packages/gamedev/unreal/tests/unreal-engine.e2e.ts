@@ -1,15 +1,16 @@
 /**
- * The Unreal tools against a real Unreal Engine, as the agent calls them, on a Mac or a Windows PC: the plugin compiled
- * for that engine, a project from a template, its level changed in the windowless editor, its game played with keys and
+ * The Unreal tools against WASD Engine's own build of Unreal Engine as the app installed it, as the agent calls them, on a
+ * Mac or a Windows PC: a project from a template, its level changed in the windowless editor, its game played with keys and
  * code, a level that scripts change in every way that Unreal does not notice by itself, a game that no one looks at and
- * that changes its level, a C++ project compiled, streamed as to a window without the Mac's layer, crashed without a report
- * to Epic Games, and packaged, and on a Mac a game with Epic's CommonUI played with a gamepad, the mouse, and a click, which
- * leaves the computer's cursor where it is. That case moves the cursor 40 points and back, and fails when the mouse moves
- * meanwhile. No runner of CI has Unreal Engine, so the suite skips unless `WASD_UNREAL_DIR` names the folder that holds
- * `Engine`.
- * `WASD_UNREAL_CACHE_DIR` keeps the compiled plugin and Unreal's shaders for the next run, which without it go to a
- * temporary folder; the user's own shader cache stays as it is either way. To exercise the MakeHuman importer, set
- * `WASD_UNREAL_HUMAN_GLB` to a game or hero MakeHuman GLB exported for Unreal. No process opens a window.
+ * that changes its level, one streamed as to a window without the Mac's layer, crashed without a report to Epic Games, and
+ * packaged, and on a Mac a game with Epic's CommonUI played with a gamepad, the mouse, and a click, which leaves the
+ * computer's cursor where it is. That case moves the cursor 40 points and back, and fails when the mouse moves meanwhile.
+ * No runner of CI has the build, so the suite skips unless `WASD_UNREAL_DATA_DIR` names the `unreal` folder in WASD
+ * Engine's data folder, such as `~/.wasdengine/unreal`, or a copy of it. The tester accepted Epic's license there in the
+ * app, which the suite never does for them. A build in the source checkout's `runtime/` takes the place of that folder's.
+ * `WASD_UNREAL_CACHE_DIR` keeps Unreal's shaders for the next run, which without it go to a temporary folder; the user's
+ * own shader cache stays as it is either way. To exercise the MakeHuman importer, set `WASD_UNREAL_HUMAN_GLB` to a game or
+ * hero MakeHuman GLB exported for Unreal. No process opens a window.
  */
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -23,7 +24,7 @@ import { callTool, compose, text, type Composition } from './composition.ts'
 import { nativeHumans, returned, savedPackages } from './native-humans.ts'
 import { until } from './scratch.ts'
 
-const engineRoot = process.env.WASD_UNREAL_DIR ?? ''
+const dataRoot = process.env.WASD_UNREAL_DATA_DIR ?? ''
 const cacheRoot = process.env.WASD_UNREAL_CACHE_DIR ?? ''
 
 /** A first start compiles the shaders of everything that the template draws. */
@@ -39,28 +40,6 @@ const VIEW = '[round(v) for v in unreal.GameplayStatics.get_player_controller(wo
 
 /** The process that runs the code. */
 const PROCESS = 'import os\nos.getpid()'
-
-/**
- * C++ code with a console variable that shows it to be compiled in, commands that fail a check, crash the process, log a
- * line, and tick Unreal's core ticker, as Unreal does while it waits for a texture that a bake of a material needs, and an
- * option with which the game crashes before it connects.
- */
-const COMMANDS = `
-#include "Containers/Ticker.h"
-#include "HAL/IConsoleManager.h"
-#include "Misc/CommandLine.h"
-#include "Misc/CoreDelegates.h"
-#include "Misc/Parse.h"
-static TAutoConsoleVariable<int32> CVarCodedAnswer(TEXT("coded.Answer"), 42, TEXT("An answer."));
-static FAutoConsoleCommand CodedCheck(TEXT("coded.Check"), TEXT("Fail a check."), FConsoleCommandDelegate::CreateLambda([] { ensureMsgf(false, TEXT("The door has no key")); }));
-static FAutoConsoleCommand CodedFall(TEXT("coded.Fall"), TEXT("Crash the game."), FConsoleCommandDelegate::CreateLambda([] { UE_LOG(LogTemp, Fatal, TEXT("The bridge fell")); }));
-static FAutoConsoleCommand CodedRing(TEXT("coded.Ring"), TEXT("Log a line."), FConsoleCommandDelegate::CreateLambda([] { UE_LOG(LogTemp, Display, TEXT("The bell rang")); }));
-static FAutoConsoleCommand CodedWait(TEXT("coded.Wait"), TEXT("Wait."), FConsoleCommandDelegate::CreateLambda([] { FTSTicker::GetCoreTicker().Tick(0.f); UE_LOG(LogTemp, Display, TEXT("The wait is over")); }));
-static struct FCodedStart
-{
-	FCodedStart() { FCoreDelegates::OnPostEngineInit.AddLambda([] { UE_CLOG(FParse::Param(FCommandLine::Get(), TEXT("CodedFall")), LogTemp, Fatal, TEXT("The gate fell")); }); }
-} CodedStart;
-`
 
 /**
  * Names for the editor's Python: its actors and levels, functions that place, find, and lift an actor, and one that gives
@@ -107,9 +86,8 @@ async function showsSomething(image: Uint8Array): Promise<boolean> {
   return Math.max(...channels.map(channel => channel.stdev)) > 10
 }
 
-describe.skipIf(engineRoot === '')('Unreal tools with a real Unreal Engine', { timeout: START_MS, retry: 0 }, () => {
+describe.skipIf(dataRoot === '')('Unreal tools with WASD Engine\'s own build', { timeout: START_MS, retry: 0 }, () => {
   let root = ''
-  let cache = ''
   let composition: Composition
 
   /** Call a tool that must succeed, and return its text. */
@@ -121,12 +99,14 @@ describe.skipIf(engineRoot === '')('Unreal tools with a real Unreal Engine', { t
 
   beforeAll(async () => {
     root = await realpath(await mkdtemp(join(tmpdir(), 'dsh-unreal-e2e-')))
-    cache = cacheRoot === '' ? join(root, 'cache') : cacheRoot
-    await mkdir(join(cache, 'zen'), { recursive: true })
+    const zen = join(cacheRoot || root, 'zen')
+    await mkdir(zen, { recursive: true })
     // Every Unreal process finds the suite's cache server by this variable, whose hyphen is an underscore on a Mac.
-    vi.stubEnv(process.platform === 'win32' ? 'UE-ZenSubprocessDataPath' : 'UE_ZenSubprocessDataPath', join(cache, 'zen'))
-    composition = await compose({ root, config: { engineRoot, dataRoot: join(cache, 'unreal') }, godot: { hiddenDelayMs: 2000 } })
-  })
+    vi.stubEnv(process.platform === 'win32' ? 'UE-ZenSubprocessDataPath' : 'UE_ZenSubprocessDataPath', zen)
+    composition = await compose({ root, config: { dataRoot }, godot: { hiddenDelayMs: 2000 } })
+    const ready = await composition.ctx.gameEngines.installEngine('unreal', new AbortController().signal)
+    expect(ready, ready.message ?? 'Accept Epic\'s license in the app first').toMatchObject({ state: 'ready', version: '5.9.0' })
+  }, START_MS)
 
   afterAll(async () => {
     await composition.cleanup()
@@ -399,7 +379,7 @@ for actor in unreal.GameplayStatics.get_all_actors_of_class(world, unreal.Static
     // An editor that loads a world by its regions can unload one that holds a change. Unreal saves the change all the same,
     // unless it frees the actor within the call, as it does when it deletes an asset.
     const regions = await compose({ root, config: {
-      engineRoot, dataRoot: join(cache, 'unreal'),
+      dataRoot,
       engineArgs: ['-ini:EditorSettings:[/Script/WorldPartitionEditor.WorldPartitionEditorSettings]:bEnableLoadingInEditor=True'],
     } })
     const inRegions = async (code: string): Promise<string> => text(await callTool(regions, 'unreal_python', { project: 'yard', code }))
@@ -500,27 +480,20 @@ late = [limit for at, limit in frames if 4 < at - frames[0][0] < 5]
     expect(await call('unreal_stop', {})).toBe('Stopped the game.')
   })
 
-  it('compiles a C++ game, streams it, reports errors in its code, and packages it', async () => {
-    await call('unreal_project', { name: 'Coded', template: 'third_person', project: 'coded', cpp: true })
+  it('streams a game, names the reason of a crash, of which it writes no report, and packages the game', async () => {
+    await call('unreal_project', { name: 'Arcade', template: 'third_person', project: 'arcade' })
     // Should a crash below reach Unreal's crash reporter after all, the report goes nowhere instead of to Epic Games.
     for (const config of ['DefaultEngine.ini', 'DefaultEditor.ini']) {
-      await appendFile(join(composition.work, 'coded/Config', config), '\n[CrashReportClient]\nDataRouterUrl="http://127.0.0.1:9/"\n')
+      await appendFile(join(composition.work, 'arcade/Config', config), '\n[CrashReportClient]\nDataRouterUrl="http://127.0.0.1:9/"\n')
     }
-    const file = join(composition.work, 'coded/Source/Coded/CodedCharacter.cpp')
-    const code = await readFile(file, 'utf8') + COMMANDS
-    await writeFile(file, code)
     const { ctx, agent } = composition
     // Without the layer that a Mac's app shows, a window gets encoded frames, as every window on Windows does.
-    expect(await call('unreal_run', { project: 'coded', args: ['-WasdNoLayer'] })).toContain('Coded runs in Unreal Engine 5.9')
+    expect(await call('unreal_run', { project: 'arcade', args: ['-WasdNoLayer'] })).toContain('Arcade runs in Unreal Engine 5.9.0 in WASD Engine\'s own build')
     const run = ctx.godot.session(agent).run!
-    const answered = await call('unreal_play', {
-      project: 'coded', steps: [{ label: 'answer', console: 'coded.Answer' }, { label: 'ring', console: 'coded.Ring' }, { label: 'wait', console: 'coded.Wait' }],
-    })
-    expect(answered).toContain('"42"')
-    expect(answered).toContain('The wait is over')
     // A line of the game's own log category is printed once, from the game's log.
-    expect(answered.match(/The bell rang/gu)).toEqual(['The bell rang'])
-    // Compiling writes nothing into the project that counts as a change since the start.
+    const rang = await call('unreal_play', { project: 'arcade', steps: [{ label: 'ring', python: 'unreal.SystemLibrary.print_string(world, "The bell rang")' }] })
+    expect(rang.match(/The bell rang/gu)).toEqual(['The bell rang'])
+    // A run writes nothing into the project that counts as a change since its start.
     expect(ctx.godot.session(agent).run).toBe(run)
     const frames: { readonly width: number; readonly height: number; readonly image: Uint8Array }[] = []
     const leave = run.subscribeFrames({ frame: (frame) => { frames.push(frame) }, end: () => {} })
@@ -530,39 +503,35 @@ late = [limit for at, limit in frames if 4 < at - frames[0][0] < 5]
     expect(await showsSomething(frames.at(-1)!.image)).toBe(true)
 
     // Before Unreal starts its crash reporter, it writes a report into the user's folder on a Mac, and into the project's on Windows.
-    const usersFolder = returned(await call('unreal_python', { where: 'game', project: 'coded', code: 'unreal.Paths.convert_relative_path_to_full(unreal.Paths.game_agnostic_saved_dir())' })) as string
-    const reports = async (): Promise<string[]> => (await Promise.all([usersFolder, join(composition.work, 'coded/Saved')]
+    const usersFolder = returned(await call('unreal_python', { where: 'game', project: 'arcade', code: 'unreal.Paths.convert_relative_path_to_full(unreal.Paths.game_agnostic_saved_dir())' })) as string
+    const reports = async (): Promise<string[]> => (await Promise.all([usersFolder, join(composition.work, 'arcade/Saved')]
       .map(async saved => await readdir(join(saved, 'Crashes')).catch(() => [])))).flat()
     const known = await reports()
-    // A failed check is one error, though Unreal logs each of its lines, and a crash names its reason, which is only in the printed log.
-    const checked = await call('unreal_play', { project: 'coded', steps: [{ label: 'check', console: 'coded.Check', wait: 0.2 }] })
-    expect(checked.match(/^- (?:error|warning): .*$/gmu)).toEqual([expect.stringMatching(/^- error: Ensure condition failed: /u)])
-    expect(checked).toContain('\nThe door has no key\nStack: ')
+    // Two of Unreal's own console commands: one logs a warning and fails a check, the other crashes. A failed check is one
+    // error, though Unreal logs each of its lines, and a crash names its reason, which is only in the printed log.
+    const checked = await call('unreal_play', { project: 'arcade', steps: [{ label: 'check', console: 'debug ensure', wait: 0.2 }] })
+    expect(checked.match(/^- (?:error|warning): .*$/gmu)).toEqual([
+      expect.stringMatching(/^- error: Ensure condition failed: /u), '- warning: LogEngine: Printed warning to log.',
+    ])
+    expect(checked).toContain('\nStack: ')
     expect(checked).not.toContain('[Callstack]')
-    const crashed = await call('unreal_play', { project: 'coded', steps: [{ label: 'crash', console: 'coded.Fall', wait: 1 }] })
+    const crashed = await call('unreal_play', { project: 'arcade', steps: [{ label: 'crash', console: 'debug crash', wait: 1 }] })
     expect(crashed).toMatch(/^1\. crash: failed\n {3}The game crashed \(.+\)\.\n/u)
-    expect(crashed).toMatch(/^ {3}Last output:\n {3}The process crashed: Fatal error: .* The bridge fell\n {5}in /mu)
+    expect(crashed).toMatch(/^ {3}Last output:\n {3}The process crashed: Fatal error: .* Crashing the gamethread at .+\n {5}in /mu)
     // So does a crash before the game connects, which ends its start at once.
-    const unstarted = text(await callTool(composition, 'unreal_run', { project: 'coded', args: ['-CodedFall'] }))
+    const gone = '-ini:Engine:[/Script/Engine.Engine]:GameEngine=/Script/Engine.Gone'
+    const unstarted = text(await callTool(composition, 'unreal_run', { project: 'arcade', args: [gone] }))
     expect(unstarted).toMatch(/^Error: The game exited before it connected \(.+\)\.\n/u)
-    expect(unstarted).toMatch(/^Last output:\nThe process crashed: Fatal error: .* The gate fell\n {2}in /mu)
+    expect(unstarted).toMatch(/^Last output:\nThe process crashed: Fatal error: .* Failed to load Game Engine class '.+Gone'\.\n {2}in /mu)
 
     // So does a crash of the editor. Unreal wrote no report of these crashes, nor of the failed check.
-    const fallen = await callTool(composition, 'unreal_python', { project: 'coded', code: 'unreal.SystemLibrary.execute_console_command(world, "coded.Fall")' })
+    const fallen = await callTool(composition, 'unreal_python', { project: 'arcade', code: 'unreal.SystemLibrary.execute_console_command(world, "debug crash")' })
     expect(fallen.isError).toBe(true)
-    expect(text(fallen)).toContain('The bridge fell')
+    expect(text(fallen)).toContain('Crashing the gamethread at your request')
     expect(await reports()).toEqual(known)
 
-    // The code is compiled while its editor runs, which ends first, since Windows locks the libraries of a running program.
-    expect(await call('unreal_python', { project: 'coded', code: '1 + 1' })).toContain('Value: 2')
-    await writeFile(file, `${code}\nint32 Broken = "text";\n`)
-    const failed = await callTool(composition, 'unreal_run', { project: 'coded' })
-    expect(failed.isError).toBe(true)
-    expect(text(failed)).toMatch(/CodedCharacter\.cpp.*error/u)
-    await writeFile(file, code)
-
-    const packaged = /^Packaged the game: (.+)$/u.exec(await call('unreal_package', { project: 'coded', configuration: 'development' }))?.[1] ?? ''
-    expect(basename(packaged)).toBe(process.platform === 'win32' ? 'Coded.exe' : 'Coded.app')
+    const packaged = /^Packaged the game: (.+)$/u.exec(await call('unreal_package', { project: 'arcade', configuration: 'development' }))?.[1] ?? ''
+    expect(basename(packaged)).toBe(process.platform === 'win32' ? 'Arcade.exe' : 'Arcade.app')
     const folder = process.platform === 'win32' ? dirname(packaged) : packaged
     const files = (await readdir(folder, { recursive: true, withFileTypes: true })).filter(entry => entry.isFile()).map(({ name }) => name)
     expect(files.some(name => name.endsWith('.pak') || name.endsWith('.ucas'))).toBe(true)
@@ -570,7 +539,7 @@ late = [limit for at, limit in frames if 4 < at - frames[0][0] < 5]
     expect(files.filter(name => /wasd/iu.test(name))).toEqual([])
 
     // The next game takes the place of the earlier one, which is known as a packaged game.
-    expect(await call('unreal_package', { project: 'coded', configuration: 'development' })).toBe(`Packaged the game: ${packaged}`)
+    expect(await call('unreal_package', { project: 'arcade', configuration: 'development' })).toBe(`Packaged the game: ${packaged}`)
   }, 2 * START_MS)
 
   // On Windows, Unreal without a window runs on an application that has no pointer of the computer's.

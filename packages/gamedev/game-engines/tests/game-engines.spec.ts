@@ -436,21 +436,6 @@ describe('the gameEngines Remote', () => {
     })
   })
 
-  it('installs WASD Engine\'s own build of an engine on request, and refuses an engine of which it makes none', async () => {
-    const { service } = await start('unreal')
-    const unreal = provider('unreal', 'ready')
-    const installOwnBuild = vi.fn(async (_signal: AbortSignal): Promise<GameEngineView> => ({ id: 'unreal', state: 'ready', version: '5.9.0' }))
-    service.provide({ ...unreal, installOwnBuild })
-    service.provide(provider('godot', 'ready'))
-    const { signal } = new AbortController()
-    expect(await service.installOwnBuild('unreal', signal)).toEqual({ id: 'unreal', state: 'ready', version: '5.9.0' })
-    expect(installOwnBuild).toHaveBeenCalledExactlyOnceWith(signal)
-    expect(unreal.install).not.toHaveBeenCalled()
-    await expect(service.installOwnBuild('godot', signal)).rejects.toMatchObject({
-      code: 'gateway/bad-request', message: 'WASD Engine makes no build of the game engine godot.',
-    })
-  })
-
   it('records the acceptance of an engine\'s license with its provider, and refuses one without a license', async () => {
     const { service } = await start('unreal')
     const unreal = provider('unreal', 'missing')

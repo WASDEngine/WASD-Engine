@@ -1,4 +1,4 @@
-/** The Desktop app ships the source of WASD Engine's plugin for Unreal Engine as files on disk, which Unreal's build tool compiles. */
+/** The Desktop app ships the source of WASD Engine's plugin for Unreal Engine as files on disk, by which it finds the compiled plugin. */
 import { readFile } from 'node:fs/promises'
 import { expect, it, vi } from 'vitest'
 import { localUnsignedPackageEnvironment } from '../scripts/desktop-package-environment.mjs'
