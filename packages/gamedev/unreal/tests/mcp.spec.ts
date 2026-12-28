@@ -14,7 +14,7 @@ import type { UnrealStatus } from '../src/installation.ts'
 import { unrealMcpProvider } from '../src/mcp.ts'
 import { unrealInstructions } from '../src/prompt.ts'
 import { liveAgent } from './composition.ts'
-import { fakePlatform } from './fake-unreal.ts'
+import { fakeEngine } from './fake-build.ts'
 import { going, writeFiles } from './scratch.ts'
 import { studio, type Studio } from './studio.ts'
 
@@ -139,7 +139,10 @@ describe('the Unreal tools over WASD Engine\'s MCP server', () => {
     expect((await ask('unreal_project', { project: race, name: 'Race', template: 'third_person' })).text).toContain(`Created ${race}/Race.uproject.`)
     expect(revealed).toEqual([])
     const run = await ask('unreal_run', { shot: true })
-    expect(run).toEqual({ text: 'Race runs in Unreal Engine 5.9.0, map /Game/Map, at 1280x720, muted.', images: [expect.stringMatching(/^image\/jpeg, \d+ bytes$/u)], failed: false })
+    expect(run).toEqual({
+      text: 'Race runs in Unreal Engine 5.9.0 in WASD Engine\'s own build, a fork of Unreal Engine maintained independently of Epic Games, map /Game/Map, at 1280x720, muted.',
+      images: [expect.stringMatching(/^image\/jpeg, \d+ bytes$/u)], failed: false,
+    })
     const play = await ask('unreal_play', { steps: [{ shot: true }, { shot: true }] })
     expect(play.images).toHaveLength(1)
     const [session] = sessions().get(race)!
@@ -194,28 +197,27 @@ describe('how ready the tools are', () => {
   }
 
   it('is what the installation says', async () => {
-    const { provider: given } = await provider({ xcode: '' })
+    const { provider: ready } = await provider()
+    expect(await ready.status(going)).toEqual({ state: 'ready' })
+    const { provider: given } = await provider({}, { accepted: false })
     expect(await given.status(going)).toEqual({
       state: 'unavailable',
-      message: 'Unreal Engine needs Xcode, which the user installs from the App Store and opens once. An Xcode anywhere but at /Applications/Xcode.app works '
-        + 'once the user selects it, for which they enter their Mac password: in its Settings, in the Locations tab, in the Command Line Tools dropdown, or in '
-        + 'Terminal with "sudo xcode-select -s <path of that Xcode>".',
+      message: 'Before WASD Engine runs Unreal Engine, the user accepts Epic\'s license for WASD Engine\'s own build of it in Settings › General, under Game engines. '
+        + 'Only the user can accept it. WASD Engine runs no other Unreal Engine, also none that the user installed from Epic Games.',
     })
   })
 
-  const engine = { platform: fakePlatform('mac', '/'), root: '/UE_5.9', version: '5.9.0', build: '1' }
   it.each<[UnrealStatus, object]>([
-    [{ state: 'ready', engine, plugin: '/p' }, { state: 'ready' }],
-    // A call compiles the plugin or waits for it.
-    [{ state: 'uncompiled', engine }, { state: 'ready' }],
-    [{ state: 'installing', phase: 'preparing' }, { state: 'ready' }],
-    [{ state: 'installing', phase: 'external' }, { state: 'starting', message: 'The Epic Games Launcher is still installing Unreal Engine 5.9; try again once it has finished.' }],
-    [{ state: 'missing', needs: 'engine' }, { state: 'unavailable', message: expect.stringContaining('Unreal Engine 5.9 is not installed.') as string }],
+    [{ state: 'ready', engine: fakeEngine('mac', '/build'), plugin: '/p' }, { state: 'ready' }],
     [{ state: 'downloadable' }, { state: 'starting', message: 'WASD Engine is about to download Unreal Engine; try again in a few minutes.' }],
     [{ state: 'installing', phase: 'downloading', receivedBytes: 1, totalBytes: 2 }, { state: 'starting', message: 'WASD Engine is still downloading Unreal Engine; try again in a few minutes.' }],
+    [{ state: 'installing', phase: 'extracting' }, { state: 'starting', message: 'WASD Engine is still unpacking Unreal Engine; try again in a minute.' }],
     [{ state: 'missing', needs: 'agreement' }, { state: 'unavailable', message: expect.stringContaining('Only the user can accept it.') as string }],
     [{ state: 'failed', message: 'broken' }, { state: 'unavailable', message: 'broken' }],
-    [{ state: 'unsupported' }, { state: 'unavailable', message: 'WASD Engine runs Unreal Engine on Macs with Apple silicon and macOS 14 or later, and on Windows PCs with an Intel or AMD processor.' }],
+    [{ state: 'unsupported' }, {
+      state: 'unavailable',
+      message: 'WASD Engine has no build of Unreal Engine for this computer. Its builds run on Macs with Apple silicon and macOS 14 or later, and on Windows PCs with an Intel or AMD processor.',
+    }],
   ])('puts %o as %o', async (status, expected) => {
     expect(await unrealMcpProvider({} as never, () => Promise.resolve(status), '5.9').status(going)).toEqual(expected)
   })

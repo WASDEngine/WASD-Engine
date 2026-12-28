@@ -2,6 +2,8 @@
 import { createHash } from 'node:crypto'
 import { readFile, rename } from 'node:fs/promises'
 import type { DownloadHost } from '@deepseek-ai/dsh-game-mcp/kit'
+import { onTestFinished, vi } from 'vitest'
+import * as OwnBuild from '../src/own-build.ts'
 import { CREATOR_DIGEST, CREATOR_FILES, CREATOR_PLUGINS, WINDOWS_CREATOR_FILES } from './creator-files.ts'
 import { writeFiles } from './scratch.ts'
 
@@ -174,4 +176,19 @@ export function network(files: ReadonlyMap<string, string>): DownloadHost & { re
  */
 export async function unpack(path: string, folder: string): Promise<void> {
   await writeFiles(folder, JSON.parse(await readFile(path, 'utf8')) as Record<string, string>)
+}
+
+/** The installer itself, also while {@link installFrom} has another one in its place. */
+const Installer = OwnBuild.OwnBuildInstaller
+
+/**
+ * Let the plugins that the running test starts install WASD Engine's own build from a network of the test's own, and use no
+ * build that a source checkout holds.
+ * @param download - the network; one without files has no release.
+ */
+export function installFrom(download: DownloadHost): void {
+  const installer = vi.spyOn(OwnBuild, 'OwnBuildInstaller').mockImplementation(function (options: OwnBuild.OwnBuildOptions) {
+    return new Installer({ ...options, local: undefined, download, unpack, freeBytes: () => Promise.resolve(1e12) })
+  })
+  onTestFinished(() => { installer.mockRestore() })
 }

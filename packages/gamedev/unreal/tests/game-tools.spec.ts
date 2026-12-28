@@ -1,19 +1,26 @@
 /** The tools that make a project and run, test, and stop its game, against a stand-in engine. */
-import { readFile, rm, utimes } from 'node:fs/promises'
+import { rm, utimes } from 'node:fs/promises'
 import { join } from 'node:path'
 import sharp from 'sharp'
 import { describe, expect, it, vi } from 'vitest'
-import { INSTALL_HELP } from '../src/developer-tools.ts'
-import { UnrealInstallation } from '../src/installation.ts'
+import { statusMessage, UnrealInstallation } from '../src/installation.ts'
 import { callTool, text } from './composition.ts'
 import { going, until, writeFiles } from './scratch.ts'
 import { studio, type Studio } from './studio.ts'
+
+/** The name that tells users which engine a game runs in. */
+const ENGINE = 'Unreal Engine 5.9.0 in WASD Engine\'s own build, a fork of Unreal Engine maintained independently of Epic Games'
 
 /** Make a project in the working directory. */
 async function withProject(...options: Parameters<typeof studio>): Promise<Studio> {
   const made = await studio(...options)
   expect((await made.call('unreal_project', { name: 'Race', template: 'third_person' })).isError).toBe(false)
   return made
+}
+
+/** Wait until a game that says hello only later has connected. */
+async function connected(made: Studio): Promise<void> {
+  await until(async () => (await made.records()).some(({ game, connected }) => game !== undefined && connected === true))
 }
 
 /** What a call that must fail says. */
@@ -29,15 +36,13 @@ describe('unreal_project', () => {
     expect(text(await made.call('unreal_project', { name: 'Race', template: 'third_person', variant: 'Combat' }))).toBe(
       `Created ${made.work}/Race.uproject. Its game opens /Game/Variant_Combat/Lvl_Combat. Its other maps: /Game/ThirdPerson/Lvl_ThirdPerson. Run it with unreal_run.`)
     await writeFiles(join(made.engine.root, 'Templates'), { 'TP_BlankBP/Config/DefaultEngine.ini': '' })
-    expect(text(await made.call('unreal_project', { name: 'Coded', template: 'blank', project: 'more/coded' }))).toBe(
-      `Created ${made.work}/more/coded/Coded.uproject. Run it with unreal_run.`)
-    expect(text(await made.call('unreal_project', { name: 'Coded', template: 'third_person', cpp: true, project: 'cpp' }))).toContain('Created ')
-    expect(await readFile(join(made.work, 'cpp', 'Source', 'Coded.Target.cs'), 'utf8')).toBe('class CodedTarget')
+    expect(text(await made.call('unreal_project', { name: 'Blank', template: 'blank', project: 'more/blank' }))).toBe(
+      `Created ${made.work}/more/blank/Blank.uproject. Run it with unreal_run.`)
   })
 
-  it('says what the engine lacks', async () => {
-    const made = await studio({ xcode: '' })
-    expect(await failure(made, 'unreal_project', { name: 'Race', template: 'blank' })).toBe(`Error: ${INSTALL_HELP.xcode}`)
+  it('says that the user has to accept Epic\'s license first', async () => {
+    const made = await studio({}, { accepted: false })
+    expect(await failure(made, 'unreal_project', { name: 'Race', template: 'blank' })).toBe(`Error: ${statusMessage({ state: 'missing', needs: 'agreement' })}`)
   })
 })
 
@@ -65,7 +70,7 @@ describe('unreal_run', () => {
     const result = await made.call('unreal_run', {
       map: '/Game/Maps/Two', width: 640, height: 360, muted: false, args: ['-ExecCmds=stat fps'], wait: 2, shot: true,
     })
-    expect(text(result)).toBe('Race runs in Unreal Engine 5.9.0, map /Game/Maps/Two, at 640x360.\n\nThe game logged:\n- warning: careful')
+    expect(text(result)).toBe(`Race runs in ${ENGINE}, map /Game/Maps/Two, at 640x360.\n\nThe game logged:\n- warning: careful`)
     expect(result.content[1]).toMatchObject({ type: 'image', attachment: { attachmentId: 'image-1', mediaType: 'image/jpeg', name: 'unreal-game.jpg' } })
     expect(await made.requests('wait')).toMatchObject([{ frames: 1 }, { frames: 1 }, { seconds: 2 }])
     expect(await made.requests('screenshot')).toMatchObject([{ maxWidth: 640, format: 'jpeg' }])
@@ -82,7 +87,7 @@ describe('unreal_run', () => {
   it('takes the project\'s own map, the default size, and no picture unless asked', async () => {
     const made = await withProject({ game: { scene: '' } })
     const result = await made.call('unreal_run')
-    expect(text(result)).toBe('Race runs in Unreal Engine 5.9.0, at 1280x720, muted.')
+    expect(text(result)).toBe(`Race runs in ${ENGINE}, at 1280x720, muted.`)
     expect(result.content).toHaveLength(1)
     expect(await made.requests('screenshot')).toEqual([])
     const blind = await withProject({}, { vision: false })
@@ -149,7 +154,7 @@ describe('unreal_run', () => {
   it('lets the wait pass in real time while the game is paused, and says so', async () => {
     const made = await withProject({ game: { paused: true } })
     expect(text(await made.call('unreal_run', { wait: 2 }))).toBe(
-      'Race runs in Unreal Engine 5.9.0, map /Game/Map, at 1280x720, muted.\n\nWaited 2.00 s of real time; the game is paused.')
+      `Race runs in ${ENGINE}, map /Game/Map, at 1280x720, muted.\n\nWaited 2.00 s of real time; the game is paused.`)
     expect(await made.requests('input')).toMatchObject([{ events: [{ wait: 2 }] }])
   })
 
@@ -169,15 +174,6 @@ describe('unreal_run', () => {
     await vi.waitFor(async () => { expect(await made.requests('wait')).toHaveLength(4) })
     await made.ctx.godot.stop(made.agent.id, going)
     expect(await starting).toBe('Error: The game ended.')
-  })
-
-  it('compiles the project\'s C++ code first, and quotes the compiler', async () => {
-    const made = await studio({ build: { exitCode: 6, stdout: '/a/Racer.cpp:12:3: error: no member named Fly\n' } })
-    await made.call('unreal_project', { name: 'Race', template: 'third_person', cpp: true })
-    expect(await failure(made, 'unreal_run')).toBe('Error: Compiling the C++ code of Race failed:\n/a/Racer.cpp:12:3: error: no member named Fly')
-    await made.configure({})
-    expect(text(await made.call('unreal_run'))).toContain('Race runs in Unreal Engine 5.9.0')
-    expect((await made.programs()).slice(-2)).toEqual(['UnrealBuildTool.dll', 'UnrealEditor-Cmd'])
   })
 })
 
@@ -250,26 +246,26 @@ describe('unreal_play', () => {
   })
 
   it('waits for a game that is still starting, such as after a call that the client gave up', async () => {
-    const made = await studio({ build: { delayMs: 300 } })
-    await made.call('unreal_project', { name: 'Race', template: 'third_person', cpp: true })
-    const compiles = async (): Promise<number> => (await made.programs()).filter(program => program === 'UnrealBuildTool.dll').length
+    const made = await withProject({ game: { helloWaits: true } })
     const client = new AbortController()
     const given = callTool(made, 'unreal_run', {}, client.signal)
-    await until(async () => await compiles() === 1)
+    await connected(made)
     client.abort()
     expect((await given).isError).toBe(true)
-    expect(text(await made.call('unreal_play', { steps: [{}] }))).toBe('1. Step: done\n\nNo new errors or warnings.')
-    expect(await compiles()).toBe(1)
+    const played = made.call('unreal_play', { steps: [{}] })
+    await made.sayHello()
+    expect(text(await played)).toBe('1. Step: done\n\nNo new errors or warnings.')
+    expect((await made.programs()).filter(program => program === 'UnrealEditor-Cmd')).toHaveLength(1)
   })
 
-  it('starts the game again for code that changed while it compiled', async () => {
-    const made = await studio({ build: { delayMs: 300 } })
-    await made.call('unreal_project', { name: 'Race', template: 'third_person', cpp: true })
+  it('starts the game again for a file that changed while it started', async () => {
+    const made = await withProject({ game: { helloWaits: true } })
     const starting = made.call('unreal_run')
-    await until(async () => (await made.programs()).includes('UnrealBuildTool.dll'))
-    await writeFiles(made.work, { 'Source/Race/Race.cpp': '' })
+    await connected(made)
+    await writeFiles(made.work, { 'Config/Race.ini': '' })
+    await made.sayHello()
     expect((await starting).isError).toBe(false)
-    expect(text(await made.call('unreal_play', { steps: [{}] }))).toContain('Restarted the game: Source/Race/Race.cpp changed since it started.\n')
+    expect(text(await made.call('unreal_play', { steps: [{}] }))).toContain('Restarted the game: Config/Race.ini changed since it started.\n')
     expect(text(await made.call('unreal_play', { steps: [{}] }))).toBe('1. Step: done\n\nNo new errors or warnings.')
   })
 

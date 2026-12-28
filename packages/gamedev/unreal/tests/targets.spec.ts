@@ -2,7 +2,7 @@
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { GAME_TARGETS, nativeTarget, readOwnTarget, targetFile } from '../src/targets.ts'
-import { fakePlatform } from './fake-unreal.ts'
+import { fakePlatform } from './fake-build.ts'
 import { scratch, writeFiles } from './scratch.ts'
 
 const TARGET = {
@@ -55,6 +55,6 @@ describe('the add-on for another system', () => {
 })
 
 it('knows the target of the computer\'s own system', () => {
-  expect(nativeTarget(fakePlatform('mac', '/'))).toBe(GAME_TARGETS.macos)
-  expect(nativeTarget(fakePlatform('windows', '/'))).toBe(GAME_TARGETS.windows)
+  expect(nativeTarget(fakePlatform('mac'))).toBe(GAME_TARGETS.macos)
+  expect(nativeTarget(fakePlatform('windows'))).toBe(GAME_TARGETS.windows)
 })

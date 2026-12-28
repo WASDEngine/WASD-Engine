@@ -3,8 +3,8 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/gamedev/README.md
 /:
-  en: 5e2b5b621eba4cc5
-  zh: eb463a5f910ba134
+  en: 06a03b42a35b8088
+  zh: 542abff18b533351
 /game-development-tools:
   en: 9fb1ccab0f774fde
   zh: 8d89440760003efc
@@ -15,8 +15,8 @@
   en: 1eb35b015a6c423f
   zh: a8a3dceee2c9e943
 /game-development-tools/packages:
-  en: a698d7d210ed5344
-  zh: cb17c012120dfac2
+  en: fb2516b14299baf4
+  zh: e2c53dc38fbce64f
 /game-development-tools/related-documentation:
   en: eb19347549458733
   zh: f6d82a56011c4ef5

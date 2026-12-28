@@ -15,7 +15,7 @@
   line-height: 18px;
 }
 
-/* The switch stays beside the engine's name, also over a long status, whose offer of another build it does not turn on. */
+/* The switch stays beside the engine's name, also over a long status. */
 .engine {
   display: flex;
   align-items: flex-start;

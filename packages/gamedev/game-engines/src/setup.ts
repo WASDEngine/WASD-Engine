@@ -48,8 +48,6 @@ export function engineSetup(engine: SetupEngine): SetupInstallation {
       case 'unsupported': return NONE
       case 'missing': return needs === undefined ? { state } : NONE
       case 'installing':
-        // The engine's own installer shows its progress in its own window.
-        if (progress?.phase === 'external') return NONE
         if (progress !== undefined && progress.phase !== 'downloading') return { state, ...sized }
         arrived = {
           receivedBytes: progress?.receivedBytes ?? 0,

@@ -36,8 +36,6 @@ describe('an engine\'s installation', () => {
     ['that the user does not build games with', undefined],
     ['that this computer cannot run', { state: 'unsupported' }],
     ['whose license the user has not accepted', { state: 'missing', needs: 'agreement' }],
-    ['that the user installs', { state: 'missing', needs: 'engine' }],
-    ['that its own installer installs', { state: 'installing', progress: { phase: 'external' } }],
   ])('is left out for an engine %s', async (_what, view) => {
     expect(await setup().show(view)).toEqual({ state: 'unsupported' })
   })
@@ -50,7 +48,7 @@ describe('an engine\'s installation', () => {
       .toEqual({ state: 'downloading', receivedBytes: 5, totalBytes: 8 })
     expect(await show({ state: 'failed', message: 'The connection broke.' }))
       .toEqual({ state: 'failed', message: 'The connection broke.', receivedBytes: 5, totalBytes: 8 })
-    for (const phase of ['verifying', 'extracting', 'preparing'] as const) {
+    for (const phase of ['verifying', 'extracting'] as const) {
       expect(await show({ state: 'installing', progress: { phase } })).toEqual({ state: 'installing', totalBytes: 8 })
     }
     expect(await show({ state: 'ready' })).toEqual({ state: 'ready', totalBytes: 8 })

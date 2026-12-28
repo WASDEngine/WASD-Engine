@@ -1,8 +1,8 @@
 /**
- * The systems that a game is packaged for. Unreal Engine packages for the computer's own system. WASD Engine's own build
- * also packages for others with an add-on for each, which holds that system's game program, its packaging rules, and what
- * compiles its shaders; the add-on's files lie in the build's folder, and a file in `targets` lists them
- * (`wasdengine/unreal/BUILD.md`). An installed engine packages for browsers once the user added Epic's component for it.
+ * The systems that a game is packaged for. WASD Engine's own build of Unreal Engine packages for the computer's own system,
+ * and for others with an add-on for each, which holds that system's game program, its packaging rules, and what compiles
+ * its shaders; the add-on's files lie in the build's folder, and a file in `targets` lists them
+ * (`wasdengine/unreal/BUILD.md`).
  * @module @deepseek-ai/dsh-unreal/src/targets
  */
 import { readFile } from 'node:fs/promises'

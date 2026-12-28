@@ -1,4 +1,4 @@
-/** A small copy of what Epic's templates look like, for the specs that create projects. */
+/** A small copy of what Epic's Blueprint templates look like, for the specs that create projects. */
 import { writeFiles } from './scratch.ts'
 
 const DEFS = (more: string): string => `﻿[/Script/GameProjectGeneration.TemplateProjectDefs]\nFoldersToIgnore="Binaries"\nFoldersToIgnore=Media\nFilesToIgnore="%TEMPLATENAME%.uproject"\nFilesToIgnore=Config/TemplateDefs.ini\n${more}`
@@ -12,7 +12,7 @@ r.ReflectionMethod=2
 `
 
 /**
- * Write the templates of a fake engine.
+ * Write the templates of a stand-in for Unreal Engine.
  * @param root - the folder that holds `Engine`.
  */
 export async function writeTemplates(root: string): Promise<void> {
@@ -35,15 +35,6 @@ export async function writeTemplates(root: string): Promise<void> {
     'TP_ThirdPersonBP/Content/ThirdPerson/Lvl_ThirdPerson.umap': 'map of TP_ThirdPersonBP',
     'TP_ThirdPersonBP/Binaries/Mac/old.dylib': 'left out',
     'TP_ThirdPersonBP/Media/TP_ThirdPersonBP.png': 'left out',
-    'TP_ThirdPerson/TP_ThirdPerson.uproject': '{"FileVersion": 3, "Modules": [{"Name": "TP_ThirdPerson", "Type": "Runtime"}]}',
-    'TP_ThirdPerson/Config/TemplateDefs.ini': DEFS('SharedContentPacks=(MountName="Characters",DetailLevels=("High"))\nVariants=(Name="Combat")\n'),
-    'TP_ThirdPerson/Config/DefaultEngine.ini': ENGINE_INI,
-    'TP_ThirdPerson/Config/DefaultGame.ini': '[/Script/EngineSettings.GeneralProjectSettings]\nProjectID=old\n',
-    'TP_ThirdPerson/Source/TP_ThirdPerson.Target.cs': 'class TP_ThirdPersonTarget',
-    'TP_ThirdPerson/Source/TP_ThirdPersonEditor.Target.cs': 'class TP_ThirdPersonEditorTarget',
-    'TP_ThirdPerson/Source/TP_ThirdPerson/TP_ThirdPersonCharacter.h': '#include "TP_ThirdPersonCharacter.generated.h"\nclass TP_THIRDPERSON_API ATP_ThirdPersonCharacter; // tp_thirdperson',
-    'TP_ThirdPerson/Source/TP_ThirdPerson/TP_ThirdPerson.h': '#pragma once',
-    'TP_ThirdPerson/Source/TP_ThirdPerson/Other.h': '#include "Other.generated.h"',
     'TemplateResources/High/Characters/Content/Mannequins/Mesh.uasset': 'mesh',
     'TemplateResources/Standard/Characters/Content/wrong.uasset': 'the lower detail',
     'TemplateResources/Standard/LevelPrototyping/Content/Cube.uasset': 'cube',

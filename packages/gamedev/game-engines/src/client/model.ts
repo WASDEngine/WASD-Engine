@@ -138,12 +138,9 @@ export function suggestedEngine(snapshot: EnginesSnapshot): GameEngineId | undef
   return offered.find(id => chosen.includes(id)) ?? offered[0]
 }
 
-/**
- * Whether an engine's license can be accepted: while what the license is for is not installed and nothing installs it. That is
- * WASD Engine's own build where one shows beside the engine that the user installed from its maker, and else the engine.
- */
+/** Whether an engine is not installed and nothing installs it, which is when its license can be accepted. */
 function isMissing(view: GameEnginesView | null, engine: GameEngineId): boolean {
-  return view?.engines.some(({ id, state, ownBuild }) => id === engine && (ownBuild?.state ?? state) === 'missing') === true
+  return view?.engines.some(({ id, state }) => id === engine && state === 'missing') === true
 }
 
 function same(left: readonly GameEngineId[], right: readonly GameEngineId[]): boolean {

@@ -1,27 +1,27 @@
 /**
- * New Unreal projects from the templates in the user's Unreal Engine, as the editor's project browser makes them: the
- * template's files with the project's name in them, the content that templates share, and the settings of a new project.
+ * New Unreal projects from the templates in the engine, as the editor's project browser makes them: the template's files
+ * with the project's name in them, the content that templates share, and the settings of a new project.
  * @module @deepseek-ai/dsh-unreal/src/templates
  */
 import { randomBytes } from 'node:crypto'
 import { constants } from 'node:fs'
 import { copyFile, mkdir, writeFile } from 'node:fs/promises'
-import { dirname, extname, join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { engineRelease, type UnrealEngine } from './engine.ts'
 import { argumentError, UNREAL_ERROR, UnrealError } from './errors.ts'
 import { exists, listFolder, moveFolder, readUnrealText, removeUnneeded, unrealTextBytes, type UnrealText } from './files.ts'
 import { checkProjectPath } from './launch.ts'
-import { externalEngineSteps, keepsTemplatePlugin } from './own-project.ts'
+import { keepsTemplatePlugin } from './own-project.ts'
 import { projectMaps } from './project.ts'
 import type { WorkFolders } from './work-folders.ts'
 
-/** The templates that a new game starts from, by the name the tool takes, and Epic's name of each. */
+/** The templates that a new game starts from, by the name the tool takes, and Epic's name of each, made with Blueprints alone. */
 export const TEMPLATES = {
-  blank: 'TP_Blank',
-  first_person: 'TP_FirstPerson',
-  third_person: 'TP_ThirdPerson',
-  top_down: 'TP_TopDown',
-  vehicle: 'TP_VehicleAdv',
+  blank: 'TP_BlankBP',
+  first_person: 'TP_FirstPersonBP',
+  third_person: 'TP_ThirdPersonBP',
+  top_down: 'TP_TopDownBP',
+  vehicle: 'TP_VehicleAdvBP',
 } as const
 
 /** One of {@link TEMPLATES}. */
@@ -35,8 +35,6 @@ export interface NewProject {
   readonly template: TemplateName
   /** The template's genre-specific addition, such as `Combat`; undefined takes none. */
   readonly variant: string | undefined
-  /** Whether the project starts with C++ code instead of Blueprints alone. */
-  readonly cpp: boolean
   /** The absolute folder that will hold the project file. */
   readonly folder: string
 }
@@ -60,10 +58,7 @@ interface Setting {
   readonly mode: 'set' | 'default' | 'add'
 }
 
-/** Files whose name and text carry the template's name. */
-const NAMED_FILES = new Set(['.cpp', '.h', '.ini', '.cs'])
-
-/** What a new project adds to its folder; a folder that holds one of them holds a project already. */
+/** What a project has beside its file; a folder that holds one of them holds a project already. */
 const PROJECT_ENTRIES = ['Config', 'Content', 'Source'] as const
 
 /**
@@ -152,43 +147,22 @@ async function copy(from: string, to: string): Promise<void> {
   await copyFile(from, to, constants.COPYFILE_FICLONE)
 }
 
-/** Put the project's name in place of the template's, in the same case. */
-function renamed(text: string, template: string, name: string): string {
-  return text.replace(new RegExp(template, 'giu'), (found) => {
-    if (found === template.toUpperCase()) return name.toUpperCase()
-    return found === template.toLowerCase() ? name.toLowerCase() : name
-  })
-}
-
-/**
- * Copy the template's own files under the project's name.
- * @returns the C++ classes that got a new name, each with its old one, which the template's assets still refer to.
- */
+/** Copy the template's own files, with the project's name in place of the template's in the settings. */
 async function copyTemplate(
   from: string, template: string, name: string, to: string, ignored: readonly string[], signal: AbortSignal,
-): Promise<ReadonlyMap<string, string>> {
-  const classes = new Map<string, string>()
+): Promise<void> {
   for (const file of await filesBelow(from)) {
     signal.throwIfAborted()
     const lower = file.toLowerCase()
     if (ignored.some(skip => lower === skip || lower.startsWith(`${skip}/`))) continue
-    if (!NAMED_FILES.has(extname(file))) {
+    if (!file.endsWith('.ini')) {
       await copy(join(from, file), join(to, file))
       continue
     }
-    const target = renamed(file, template, name)
     const { text, mark } = await readUnrealText(join(from, file))
-    await mkdir(dirname(join(to, target)), { recursive: true })
-    await writeFile(join(to, target), unrealTextBytes({ text: renamed(text, template, name), mark }))
-    // A header that Unreal's header tool reads declares a class with the file's name.
-    const declares = file.endsWith('.h') && baseName(target) !== baseName(file) && text.toLowerCase().includes('.generated.h"')
-    if (declares) classes.set(baseName(file), baseName(target))
+    await mkdir(dirname(join(to, file)), { recursive: true })
+    await writeFile(join(to, file), unrealTextBytes({ text: text.replaceAll(template, name), mark }))
   }
-  return classes
-}
-
-function baseName(file: string): string {
-  return file.slice(file.lastIndexOf('/') + 1, file.lastIndexOf('.'))
 }
 
 /**
@@ -243,7 +217,7 @@ function projectId(): string {
   return randomBytes(16).toString('hex').toUpperCase()
 }
 
-/** Check a new project's name, which also names its C++ code. */
+/** Check a new project's name as Unreal's project browser does. */
 function checkName(name: string): void {
   if (!/^[A-Za-z][A-Za-z0-9_]*$/u.test(name) || name.length > NAME_CHARS || PLATFORM_NAMES.has(name.toLowerCase())) {
     throw argumentError(`name must start with a letter, hold letters, digits, and _ alone, be at most ${NAME_CHARS} characters long, and name no platform, unlike ${JSON.stringify(name)}.`)
@@ -267,7 +241,6 @@ async function checkFolder(folder: string): Promise<void> {
 /** The shared content of the project's variant, and refuse a variant that its template lacks. */
 function variantPacks(rules: TemplateRules, project: NewProject): readonly string[] {
   if (project.variant === undefined) return []
-  if (project.cpp) throw argumentError('The C++ templates hold every variant, so leave variant out with cpp.')
   const packs = rules.variants.get(project.variant)
   if (packs === undefined) {
     const names = [...rules.variants.keys()]
@@ -290,30 +263,24 @@ async function variantMap(folder: string, packs: readonly string[], signal: Abor
 
 /** Write the project into an empty folder. */
 async function writeProject(engine: UnrealEngine, project: NewProject, to: string, signal: AbortSignal): Promise<void> {
-  const template = `${TEMPLATES[project.template]}${project.cpp ? '' : 'BP'}`
+  const template = TEMPLATES[project.template]
   const from = join(engine.root, 'Templates', template)
   if (!await exists(from, 'folder')) {
-    if (engine.own !== undefined) {
-      throw new UnrealError(`WASD Engine's managed Unreal build is missing the ${template} template. Try another project template.`, UNREAL_ERROR.unavailable)
-    }
-    throw new UnrealError(`This Unreal Engine has no ${template} template. Add "Templates and Feature Packs" to the installation's options in the Epic Games Launcher.`, UNREAL_ERROR.unavailable)
+    throw new UnrealError(`WASD Engine's build of Unreal Engine lacks the ${template} template. Try another project template.`, UNREAL_ERROR.unavailable)
   }
   const { name } = project
   const rules = await readRules(from, template)
   const ofVariant = variantPacks(rules, project)
-  const classes = await copyTemplate(from, template, name, to, rules.ignored, signal)
+  await copyTemplate(from, template, name, to, rules.ignored, signal)
   for (const pack of [...rules.packs, ...ofVariant]) await copyPack(engine, pack, to, signal)
   await mkdir(join(to, 'Content'), { recursive: true })
   await changeConfig(to, 'DefaultEngine.ini', [
     ...NEW_PROJECT,
     ...project.template === 'blank' ? BLANK_PROJECT : [],
     ...await variantMap(to, ofVariant, signal),
-    // The template's maps and Blueprints name its C++ classes by the template's name.
+    // Unreal's project browser gives these to the project of every template.
     { section: ENGINE, key: '+ActiveGameNameRedirects', value: `(OldGameName="${template}",NewGameName="/Script/${name}")`, mode: 'add' },
     { section: ENGINE, key: '+ActiveGameNameRedirects', value: `(OldGameName="/Script/${template}",NewGameName="/Script/${name}")`, mode: 'add' },
-    ...[...classes].map(([from, to]): Setting => ({
-      section: ENGINE, key: '+ActiveClassRedirects', value: `(OldClassName="${from}",NewClassName="${to}")`, mode: 'add',
-    })),
   ])
   await changeConfig(to, 'DefaultGame.ini', [
     { section: '/Script/EngineSettings.GeneralProjectSettings', key: 'ProjectID', value: projectId(), mode: 'set' },
@@ -324,16 +291,14 @@ async function writeProject(engine: UnrealEngine, project: NewProject, to: strin
     ...['CheckKeyboardFocusAndParentage', 'DisallowUserFocusedWidgetForPendingFocusRecipient', 'FallbackToDesiredOnAutoRestoreFailure']
       .map((key): Setting => ({ section: VARIABLES, key: `CommonUI.${key}`, value: '1', mode: 'set' })),
   ])
-  // Epic's templates are project files of this engine, so their modules and plugins have names. Unreal's packaging takes
-  // a project with a "Modules" list for one with C++ code, also when the list is empty, as in Epic's blank template.
-  const { Modules: templateModules, ...descriptor } = JSON.parse((await readUnrealText(join(from, `${template}.uproject`))).text) as {
-    readonly Modules?: ReadonlyArray<{ readonly Name: string }>
+  // Epic's templates are project files of this engine, so their plugins have names. Unreal's packaging takes a project with
+  // a "Modules" list for one with C++ code, also when the list is empty, as in Epic's blank template.
+  const { Modules: _empty, ...descriptor } = JSON.parse((await readUnrealText(join(from, `${template}.uproject`))).text) as {
+    readonly Modules?: readonly unknown[]
     readonly Plugins?: ReadonlyArray<{ readonly Name: string }>
   }
-  const modules = templateModules?.map(module => ({ ...module, Name: renamed(module.Name, template, name) })) ?? []
-  const { own } = engine
   const { Plugins: plugins = [] } = descriptor
-  const leftOut = own === undefined ? [] : plugins.filter(plugin => !keepsTemplatePlugin(own, plugin))
+  const leftOut = plugins.filter(plugin => !keepsTemplatePlugin(engine.own, plugin))
   if (leftOut.some(plugin => plugin.Name === GAME_INPUT)) {
     // The template has a packaged game bring the installer of GameInput, which only that plugin uses.
     await changeConfig(to, 'DefaultEngine.ini', [{ section: 'GameInput', key: 'IncludeRedistFiles', value: 'False', mode: 'set' }])
@@ -341,7 +306,6 @@ async function writeProject(engine: UnrealEngine, project: NewProject, to: strin
   await writeFile(join(to, `${name}.uproject`), `${JSON.stringify({
     ...descriptor,
     EngineAssociation: engineRelease(engine),
-    ...modules.length === 0 ? {} : { Modules: modules },
     ...leftOut.length === 0 ? {} : { Plugins: plugins.filter(plugin => !leftOut.includes(plugin)) },
   }, undefined, '\t')}\n`)
 }
@@ -378,13 +342,13 @@ async function moveProject(from: string, folder: string): Promise<void> {
 
 /**
  * Create a project.
- * @param engine - the installed engine, whose templates it copies.
+ * @param engine - the engine, whose templates it copies.
  * @param project - what to create.
  * @param workFolders - the folders in which new projects come together.
  * @param signal - cancellation; nothing stays behind.
  * @returns the absolute project file.
- * @throws {UnrealError} `UNREAL_ARGUMENT` for a name or variant that cannot be used and for C++ with WASD Engine's own
- *   build, which has no compilers, and `UNREAL_PROJECT` when the folder holds a project or Unreal misreads its path.
+ * @throws {UnrealError} `UNREAL_ARGUMENT` for a name or variant that cannot be used, and `UNREAL_PROJECT` when the folder
+ *   holds a project or Unreal misreads its path.
  */
 export async function createProject(
   engine: UnrealEngine, project: NewProject, workFolders: WorkFolders, signal: AbortSignal,
@@ -393,10 +357,6 @@ export async function createProject(
   const file = join(folder, `${name}.uproject`)
   checkName(name)
   checkProjectPath(file, engine.platform.name)
-  if (project.cpp && engine.own !== undefined) {
-    throw argumentError('WASD Engine\'s own build of Unreal Engine comes without compilers, so its games are made with Blueprints alone: leave cpp out. '
-      + `For C++, ${externalEngineSteps(engine)}`)
-  }
   await checkFolder(folder)
   await mkdir(folder, { recursive: true })
   // The project comes together beside its place, so a failure leaves nothing there.

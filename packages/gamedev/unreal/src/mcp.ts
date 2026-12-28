@@ -36,7 +36,7 @@ const SESSION_PARAMETER = {
 
 /**
  * The tools that only read; the others change files or start processes that write them. unreal_tools is not one: with no
- * editor running it compiles the project, which runs the project's own build rules, and starts the editor.
+ * editor running it starts the project's, which writes files of its own.
  */
 const READING_TOOLS: ReadonlySet<string> = new Set(['unreal_logs'])
 
@@ -130,11 +130,10 @@ function mcpTool(definition: ToolDefinition, images: CallPictures, projects: Map
 }
 
 /** How ready the tools are for connected agents. */
-function providerStatus(status: UnrealStatus, version: string): GameMcpProviderStatus {
-  // A call compiles the plugin, or waits until it is compiled, when that is all that is missing.
-  if (status.state === 'ready' || status.state === 'uncompiled' || (status.state === 'installing' && status.phase === 'preparing')) return { state: 'ready' }
-  // The user's own engine and WASD Engine's build install without the agent; only the user accepts Epic's license.
-  return { state: status.state === 'installing' || status.state === 'downloadable' ? 'starting' : 'unavailable', message: statusMessage(status, version) }
+function providerStatus(status: UnrealStatus): GameMcpProviderStatus {
+  if (status.state === 'ready') return { state: 'ready' }
+  // WASD Engine's build downloads without the agent once the user accepted Epic's license, which no agent can.
+  return { state: status.state === 'installing' || status.state === 'downloadable' ? 'starting' : 'unavailable', message: statusMessage(status) }
 }
 
 /**
@@ -163,6 +162,6 @@ export function unrealMcpProvider(host: UnrealHost, status: () => Promise<Unreal
     },
     instructions: unrealInstructions(version),
     tools: () => tools,
-    status: async () => providerStatus(await status(), version),
+    status: async () => providerStatus(await status()),
   }
 }

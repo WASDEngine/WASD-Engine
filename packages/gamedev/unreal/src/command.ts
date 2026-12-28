@@ -1,6 +1,6 @@
 /**
- * One command of Unreal's, Apple's, or Microsoft's developer tools that runs to its end with its output collected, such
- * as a build, and what its output says about a failure.
+ * One command of Unreal's or the system's own tools that runs to its end with its output collected, such as the packaging
+ * of a game, and what its output says about a failure.
  * @module @deepseek-ai/dsh-unreal/src/command
  */
 import type { SubprocessOutcome, SubprocessOutputReader, SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
@@ -63,7 +63,7 @@ export async function runCommand(host: CommandHost, command: Command): Promise<C
     env: { ...command.env, ELECTRON_RUN_AS_NODE: undefined },
   })
   const outcome = await handle.done
-  // The programs that a build tool started, such as the editor that cooks a game, may outlive it for a moment and go on
+  // The programs that a tool started, such as the editor that cooks a game, may outlive it for a moment and go on
   // writing into a folder that the caller deletes next. A service that lost sight of them cannot tell when they ended.
   if (ending.aborted) await handle.waitForExit().catch(() => {})
   command.signal.throwIfAborted()
@@ -98,26 +98,18 @@ const FAILURE_LINES = 6
 const FAILURE_CHARS = 500
 
 /**
- * Unreal's tools and Microsoft's compiler and linker print `File.cpp(12): error C2065: …`, `File.cpp:12:3: error: …`,
- * `File.obj : error LNK2019: …`, and `ERROR: …`; Apple's linker `ld: …` and `duplicate symbol …`; a build tool of Unreal
- * that an exception ended `Unhandled exception: …`, then `Wrapped by …` for each exception around it.
+ * Unreal's tools print `ERROR: …`, `Material.usf(12): error: …`, and `Rules.cs(12): error CS1002: …`; one that an
+ * exception ended prints `Unhandled exception: …`, then `Wrapped by …` for each exception around it.
  */
-const ERROR_LINE = /(?:^|[\s:)])error(?: [A-Z]+\d+)?:|^ld: |^duplicate symbol |^Unhandled exception: |^Wrapped by /iu
-
-/** The line of Apple's linker for a function or variable that has no definition; the next line names the code that uses it. */
-const UNDEFINED_LINE = /^".+", referenced from:$/u
+const ERROR_LINE = /(?:^|[\s:)])error(?: [A-Z]+\d+)?:|^Unhandled exception: |^Wrapped by /iu
 
 /**
- * Say why a build stopped, from its output: the first errors that the compiler, the linker, or the build tool printed,
- * or its last lines when it named none.
+ * Say why a tool stopped, from its output: the first errors that it printed, or its last lines when it named none.
  * @param result - the command's result.
  * @returns the lines.
  */
 export function buildFailure(result: CommandResult): string {
   const lines = `${result.stdout}\n${result.stderr}`.split(/\r?\n/u).map(line => line.trim()).filter(line => line !== '')
-  const errors = [...new Set(lines.flatMap((line, index) => {
-    if (UNDEFINED_LINE.test(line)) return [['undefined symbol', line, ...lines.slice(index + 1, index + 2)].join(' ')]
-    return ERROR_LINE.test(line) ? [line] : []
-  }))]
+  const errors = [...new Set(lines.filter(line => ERROR_LINE.test(line)))]
   return (errors.length > 0 ? errors.slice(0, FAILURE_LINES) : lines.slice(-FAILURE_LINES)).map(line => clip(line, FAILURE_CHARS)).join('\n')
 }

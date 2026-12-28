@@ -12,9 +12,9 @@ export const UNREAL_ERROR = {
   argument: 'UNREAL_ARGUMENT',
   /** Unreal Engine is not installed, not ready yet, or cannot run on this computer, or the plugin stopped. */
   unavailable: 'UNREAL_UNAVAILABLE',
-  /** No usable Unreal project, or one that cannot be created. */
+  /** No usable Unreal project, one that the engine cannot open, or one that cannot be created. */
   project: 'UNREAL_PROJECT',
-  /** The project's code did not compile, or the game was not packaged. */
+  /** The game was not packaged. */
   build: 'UNREAL_BUILD',
   /**
    * This computer cannot export a game for the platform. Every engine's exports use this code, so that a release can

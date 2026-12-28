@@ -2,8 +2,8 @@
  * Keep the tools that WASD Engine downloads out of the Desktop app (fork-owned; `wasdengine/FORK.md` lists the fork
  * changes), so that its installer stays small. The Blender plugin downloads its runtime after the app's first start; the
  * Godot plugin downloads the LibGodot runtime and the Web export template after the user picks Godot; and the Unreal
- * plugin works with the Unreal Engine that the user installed, or downloads WASD Engine's own build of it once the user
- * accepted Epic's license. The plugin packages of a source checkout may hold such files in git-ignored folders, so
+ * plugin downloads WASD Engine's own build of Unreal Engine after the user picks Unreal Engine and accepts Epic's
+ * license. The plugin packages of a source checkout may hold such files in git-ignored folders, so
  * `prepare-dsh.ts` leaves the folders that {@link downloadedToolFolder} finds out of the tree it copies, and its
  * `runtime:downloaded-tools` step, which runs after every staging step, stops a build whose tree holds one, or holds
  * anywhere a file or folder that {@link downloadedToolPart} knows by its name as a part of one.

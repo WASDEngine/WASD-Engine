@@ -1,16 +1,15 @@
 /** Human creation reaches the same project queue and real Python transport as ordinary Unreal editor calls. */
 import { existsSync, globSync } from 'node:fs'
-import { chmod, cp, mkdir, readdir, readFile, rm } from 'node:fs/promises'
+import { chmod, mkdir, readdir, readFile, rm } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { setTimeout } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import type { HumanSpec, UnrealHumanResult } from '@deepseek-ai/dsh-game-mcp'
-import { describe, expect, it, onTestFinished, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { readUnrealText } from '../src/files.ts'
-import { UnrealInstallation } from '../src/installation.ts'
 import { text as textOf } from './composition.ts'
-import { CREATOR_FILES } from './creator-files.ts'
+import { CREATOR_FILES, OPTIONAL } from './creator-files.ts'
 import { going, until, utf16, writeFiles } from './scratch.ts'
 import { studio, type Studio } from './studio.ts'
 
@@ -68,7 +67,7 @@ describe('game_create_human in Unreal', () => {
     const made = await studio({ editor: { code: { 'def import_human': { value: MESH } } } })
     await writeFiles(made.work, { [PROJECT]: '{}' })
     expect(await create(made)).toMatchObject({ ok: false, reason: expect.stringContaining('MetaHuman Creator plugin') as string })
-    await writeFiles(made.engine.root, { 'Engine/Plugins/MetaHuman/MetaHumanCharacter/MetaHumanCharacter.uplugin': '{}' })
+    await writeFiles(made.engine.root, Object.fromEntries(Object.entries(CREATOR_FILES).filter(([path]) => !path.startsWith(OPTIONAL))))
     expect(await create(made)).toMatchObject({ ok: false, reason: 'This Unreal Engine installation lacks MetaHuman Creator Core Data. MakeHuman is available in automatic mode.' })
     expect(await made.programs()).not.toContain('UnrealEditor-Cmd')
     const path = join(made.work, 'An "artist"\'s models', 'Aria.glb')
@@ -139,7 +138,7 @@ describe('game_create_human in Unreal', () => {
 
   it('enables Creator after verified assembly and reuses the same headless editor', async () => {
     const made = await studio({ editor: { code: { 'def create_human': { value: OUTPUT } } } })
-    const existing = { Name: 'Existing', Enabled: true, TargetAllowList: ['Editor'] }
+    const existing = { Name: 'Paper2D', Enabled: true, TargetAllowList: ['Editor'] }
     const file = await creator(made, utf16(JSON.stringify({ Description: '過場', Plugins: [existing] })))
     expect(await create(made)).toEqual(OUTPUT)
     expect(await create(made)).toEqual(OUTPUT)
@@ -191,29 +190,6 @@ describe('game_create_human in Unreal', () => {
     expect(await made.requests('quit')).toEqual([])
     expect(await editors(made)).toBe(1)
     expect(await readFile(file, 'utf8')).toBe('{}')
-  })
-
-  it('leaves an editor with unsaved work running whose engine lacks Creator, also once an engine that has it takes that one\'s place', async () => {
-    const made = await studio({ editor: { code: { ...UNSAVED, 'def import_human': { value: MESH } } } })
-    await writeFiles(made.work, { [PROJECT]: JSON.stringify({ Plugins: [CREATOR] }) })
-    await made.call('unreal_python', { code: '1', save: false })
-    const root = join(made.folder, 'own')
-    await cp(made.engine.root, root, { recursive: true })
-    await writeFiles(root, CREATOR_FILES)
-    const ready = { state: 'ready', engine: { ...made.engine, root }, plugin: join(root, 'WasdEngine', 'WasdEngine.uplugin') } as const
-    const looks = [
-      vi.spyOn(UnrealInstallation.prototype, 'latest').mockReturnValue(ready),
-      vi.spyOn(UnrealInstallation.prototype, 'require').mockResolvedValue(ready),
-    ]
-    onTestFinished(() => { for (const look of looks) look.mockRestore() })
-    expect(await create(made)).toEqual({
-      ok: false, reason: 'The Unreal editor has to start again for this, which would lose its unsaved changes. Save the project with unreal_python first.', unsaved: true,
-    })
-    expect(await create(made, join(made.work, 'Aria.glb'))).toEqual(MESH)
-    expect(await editors(made)).toBe(1)
-    await made.configure({ editor: { code: { get_dirty_map_packages: { value: false }, 'def create_human': { value: OUTPUT } } } })
-    expect(await create(made)).toEqual(OUTPUT)
-    expect(await editors(made)).toBe(2)
   })
 
   it('assembles in the editor that another tool started, also beside unsaved work, where the project enables Creator itself', async () => {

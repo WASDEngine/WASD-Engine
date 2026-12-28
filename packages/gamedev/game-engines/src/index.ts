@@ -56,21 +56,13 @@ export interface GameEngineProvider {
    */
   view(signal: AbortSignal): Promise<GameEngineView>
   /**
-   * Install what WASD Engine installs by itself, or join the installation already running. An engine that its own
-   * installer must install first stays `missing`, and one with {@link GameEngineView.wrongFile} `failed` unless `again`.
-   * {@link GameEngineView.ownBuild} is not part of this, except where no other engine can run games.
+   * Install the engine, or join the installation already running. An engine whose license the user has not accepted stays
+   * `missing`, and one with {@link GameEngineView.wrongFile} `failed` unless `again`.
    * @param signal - ends this wait; the installation continues.
    * @param again - whether the user asks for this installation.
    * @returns the view once the installation settled; a failed one is `failed`, not a rejection.
    */
   install(signal: AbortSignal, again?: boolean): Promise<GameEngineView>
-  /**
-   * Install WASD Engine's own build that {@link GameEngineView.ownBuild} shows beside the engine from its maker, as the user
-   * asks, such as again after its download failed. Absent for an engine of which WASD Engine makes no build.
-   * @param signal - ends this wait; the installation continues.
-   * @returns the view once the installation settled.
-   */
-  installOwnBuild?(signal: AbortSignal): Promise<GameEngineView>
   /**
    * Observe changes of the view.
    * @param listener - called after each change.
@@ -78,8 +70,8 @@ export interface GameEngineProvider {
    */
   watch(listener: () => void): () => void
   /**
-   * Record that the user accepted the license of {@link GameEngineView.terms} or of {@link GameEngineView.ownBuild}, then
-   * install what it is for. Absent for an engine without such a license.
+   * Record that the user accepted the license of {@link GameEngineView.terms}, then install the engine. Absent for an
+   * engine without such a license.
    * @param version - the version of the license that the user read.
    * @param notice - the notice that the window showed with it, such as {@link UnrealExportNotice}; undefined from a window
    *   that names none.
@@ -404,22 +396,7 @@ export default class GameEngines extends TypertRemoteService {
   }
 
   /**
-   * Install WASD Engine's own build of an engine, which the window shows beside the one from its maker, as the user asks, such
-   * as again after its download failed.
-   * @param id - the engine.
-   * @param signal - ends this wait; the installation continues.
-   * @returns the engine once the installation settled.
-   * @throws {RemoteError} `gateway/bad-request` for an engine of which WASD Engine makes no build.
-   */
-  @Remote
-  async installOwnBuild(id: GameEngineId, signal: AbortSignal): Promise<GameEngineView> {
-    const provider = this.providers.get(id)
-    if (provider?.installOwnBuild === undefined) throw new RemoteError('gateway/bad-request', `WASD Engine makes no build of the game engine ${id}.`, {})
-    return await provider.installOwnBuild(signal)
-  }
-
-  /**
-   * Record that the user accepted the license of an engine that WASD Engine installs itself, and install the engine.
+   * Record that the user accepted the license of an engine, and install the engine.
    * @param id - the engine.
    * @param version - the version of the license that the user read, from the engine's view.
    * @param notice - the notice that the window showed with the license; a window of an earlier version names none.

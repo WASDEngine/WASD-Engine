@@ -92,7 +92,7 @@ mounted('comes back to the step, saves a pick, shows its installation, and leads
   const { saved, writes } = settings(mock, { step: 'engines' })
   const views: Record<string, GameEnginesView> = {
     none: { chosen: null, engines: [{ id: 'godot', state: 'missing' }, { id: 'unreal', state: 'ready', version: '5.9', metaHumanCoreData: 'missing' }] },
-    godot: { chosen: ['godot'], engines: [{ id: 'godot', state: 'installing', progress: { phase: 'downloading', receivedBytes: 10, totalBytes: 40 } }, { id: 'unreal', state: 'missing', version: '5.9', needs: 'engine' }] },
+    godot: { chosen: ['godot'], engines: [{ id: 'godot', state: 'installing', progress: { phase: 'downloading', receivedBytes: 10, totalBytes: 40 } }, { id: 'unreal', state: 'missing', version: '5.9', needs: 'agreement' }] },
   }
   mock.stream('gameEngines/follow', (_args, stream) => { stream.push(views['none']) })
   mock.unary('gameEngines/choose', ok(undefined))

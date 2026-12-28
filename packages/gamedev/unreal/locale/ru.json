@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Unreal Engine",
-    "description": "Создавайте, меняйте, запускайте и проверяйте игры на Unreal Engine 5.9 вместе с агентом. Используется собственная сборка WASD Engine, если она доступна, а если нет — Unreal Engine, установленный от Epic Games, на Mac с Xcode или ПК с Windows и Visual Studio."
+    "description": "Создавайте, меняйте, запускайте и проверяйте игры на Unreal Engine 5.9 вместе с агентом. Используется собственная сборка Unreal Engine от WASD Engine, которая загружается, когда вы принимаете лицензию Epic, на Mac с Apple Silicon или ПК с Windows."
   }
 }

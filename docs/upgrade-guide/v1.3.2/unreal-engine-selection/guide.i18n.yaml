@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v1.3.2/unreal-engine-selection/guide.md
+/:
+  en: 16347a6903620872
+  zh: f1222534c87303d0
+/wasd-engine-runs-only-its-own-build-of-unreal-engine:
+  en: 1c21817bd24eb732
+  zh: f34d87d80df3a452
+/wasd-engine-runs-only-its-own-build-of-unreal-engine/change:
+  en: d3c8c71dbc120f9a
+  zh: 23a3b57ebf206c0d
+/wasd-engine-runs-only-its-own-build-of-unreal-engine/migration:
+  en: ec49eab4f2058a83
+  zh: a72866e194d9ece9

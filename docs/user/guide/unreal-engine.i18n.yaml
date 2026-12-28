@@ -3,14 +3,14 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/user/guide/unreal-engine.md
 /unreal-engine-in-wasd-engine:
-  en: fa89cc9e85bafc2f
-  zh: 08a6d0ff6bcb52a9
+  en: 0013b09591df15bb
+  zh: 3ee8b7248d4dce7c
 /unreal-engine-in-wasd-engine/choose-unreal-engine:
-  en: 470ae8be231a7e1d
-  zh: 27aabbbca9b5dd02
+  en: 600c83d4e6683661
+  zh: fe49f60b444b3a36
 /unreal-engine-in-wasd-engine/create-people:
   en: 865dcfdf25c4076b
   zh: 5d23840d982ba9b0
 /unreal-engine-in-wasd-engine/share-and-export-a-game:
-  en: 81f65f8f8877e9cc
-  zh: aebd7a6d32f00655
+  en: 026c0fdb2e9700c1
+  zh: b6f9882ce821382a

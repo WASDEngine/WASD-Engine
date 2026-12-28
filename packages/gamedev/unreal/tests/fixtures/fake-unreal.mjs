@@ -1,20 +1,16 @@
 // Stand-in for the programs that the Unreal plugin runs; tests/fake-unreal.ts puts a shell script with this Node in the
 // place of each. The command line is `<program> <folder> <the program's own arguments>`, where the folder holds
 // `fake.json`, how the programs behave, and `fake.log`, what they were asked: one JSON line for each start and request.
-// - `xcode-select`, `xcrun`, and `xcodebuild` answer for an Xcode whose `xcode` is its folder ("" for none) and whose
-//   Metal compiler is there (`metal` is "there"), comes with a download ("downloads"), or never works ("missing").
-// - `vswhere.exe` lists the installations of Visual Studio in `visualStudio`, or prints it when it is a text.
-// - `codesign` signs a game's app as its `codesign` section says.
-// - `dotnet` runs Unreal's build tools, which go by the name of their library: `AutomationTool.dll` compiles the plugin
-//   (`plugin`) or packages a game (`package`), and `UnrealBuildTool.dll` compiles a project's code (`build`). Each prints
-//   its `stdout`, waits `delayMs`, writes what Unreal would unless `makes` is false, and exits with `exitCode`.
+// - `dotnet` runs Unreal's packaging tool, which goes by the name of its library, `AutomationTool.dll`, as the `package`
+//   section says, and `codesign` signs a game's app as the `codesign` section says: each prints its `stdout`, waits
+//   `delayMs`, writes what the real one would unless `makes` is false, and exits with `exitCode`.
 // - `UnrealEditor-Cmd` is a game with `-game` and the editor without: each prints its `stdout`, with `-stdout` as Unreal
 //   prints its log, then either exits with `exitBeforeHello` or connects, says hello, and answers requests as its section
 //   says. An editor opens the project file `opens` ("" for none) in place of the one that it was given, and its hello names
-//   that file unless it `namesOnly` the project. One whose `helloWaits` says hello once the folder holds `fake.hello`, and
-//   `fake.log` tells that it connected. One that `ignoresTerm` goes on after SIGTERM until the folder holds `fake.end`. The
-//   `code` that says so `writes` files into its project and `logs` first, and goes on (`goesOn`) until the folder holds
-//   `fake.finished`.
+//   that file unless it `namesOnly` the project. A game or an editor whose `helloWaits` says hello once the folder holds
+//   `fake.hello`, and `fake.log` tells that it connected. An editor that `ignoresTerm` goes on after SIGTERM until the
+//   folder holds `fake.end`. The `code` that says so `writes` files into its project and `logs` first, and goes on
+//   (`goesOn`) until the folder holds `fake.finished`.
 import { createHash } from 'node:crypto'
 import { once } from 'node:events'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -31,7 +27,7 @@ const print = text => new Promise(resolve => process.stdout.write(text, resolve)
 const option = name => args.find(arg => arg.startsWith(`-${name}=`))?.slice(name.length + 2)
 const log = async (text) => { if (text !== undefined && args.includes('-stdout')) await print(text) }
 
-const ENV = /^(?:DOTNET_(?:ROOT|ROLL_FORWARD|gcServer)|UBT_EXTRA_ARGS|UE_AGENT_MODE(?:_PARENT)?|VSLANG|WASM_EMSDK_ROOT|DEVELOPER_DIR|uebp_\w+)$/u
+const ENV = /^(?:DOTNET_(?:ROOT|ROLL_FORWARD|gcServer)|UBT_EXTRA_ARGS|UE_AGENT_MODE(?:_PARENT)?|WASM_EMSDK_ROOT|DEVELOPER_DIR|uebp_\w+)$/u
 record({ program, args, ...dotnet ? { env: Object.fromEntries(Object.entries(process.env).filter(([name]) => ENV.test(name))) } : {} })
 
 /** Print, wait, and end as a section of the config says; `make` writes the files of a program that succeeded. */
@@ -72,8 +68,15 @@ async function connect() {
   return { socket, send, listen, json: message => send(1, Buffer.from(JSON.stringify(message), 'utf8')) }
 }
 
-/** The log categories of the game's own, as the plugin knows them: Print String's, LogTemp, and the project's. */
-const OWN = ['LogBlueprintUserMessages', 'LogTemp', ...option('WasdLogs')?.split(',') ?? []]
+/** Wait to say hello, for a section whose `helloWaits`; `what` is a game or an editor, by its port. */
+async function waitForHello(section, what) {
+  if (section.helloWaits !== true) return
+  record({ ...what, connected: true })
+  while (!existsSync(join(folder, 'fake.hello'))) await sleep(10)
+}
+
+/** The log categories of the game's own, as the plugin knows them: Print String's and LogTemp. */
+const OWN = ['LogBlueprintUserMessages', 'LogTemp']
 
 /** What the section's `code` says of Python code or a console command, which it names by a part of its text. */
 function knownCode(section, message) {
@@ -106,10 +109,7 @@ async function runEditor(section = {}) {
   const { socket, json, listen } = await connect()
   if (section.ignoresQuit !== true) socket.on('close', () => process.exit(0))
   else setInterval(() => {}, 1000)
-  if (section.helloWaits === true) {
-    record({ editor: option('WasdPort'), connected: true })
-    while (!existsSync(join(folder, 'fake.hello'))) await sleep(10)
-  }
+  await waitForHello(section, { editor: option('WasdPort') })
   const file = section.opens ?? args[0]
   const named = section.namesOnly === true || file === '' ? {} : { projectFile: file }
   json({ type: 'hello', protocol: 3, token: option('WasdToken'), role: 'editor', project: basename(file, '.uproject'), ...named })
@@ -153,6 +153,7 @@ async function runGame(section = {}) {
   await log(section.stdout)
   if (section.exitBeforeHello !== undefined) process.exit(section.exitBeforeHello)
   const { socket, send, json, listen } = await connect()
+  await waitForHello(section, { game: option('WasdPort') })
   const size = { width: Number(option('ResX')), height: Number(option('ResY')) }
   const { paused = false, late = false } = section
   const status = () => json({ type: 'status', frame: 1, fps: 60, paused, scene: section.scene ?? '/Game/Map', mouseMode: 2, ...size, droppedLogs: 0 })
@@ -196,80 +197,50 @@ async function runGame(section = {}) {
   })
 }
 
+/** Write what Unreal's packaging leaves of a game in the staging folder. */
+function writeGame() {
+  const staged = option('stagingdirectory')
+  const name = basename(option('project'), '.uproject')
+  const configuration = option('clientconfig')
+  write(join(staged, 'notes.txt'), '')
+  write(join(staged, 'Empty', 'notes.txt'), '')
+  if (option('platform') === 'Wasm') {
+    const url = `${name}/Binaries/Wasm/UnrealGame-Wasm-Shipping.wasm`
+    write(join(staged, 'Wasm', url), configuration)
+    write(join(staged, 'Wasm', `${url}.br`), 'quickly packed')
+    write(join(staged, 'Wasm', 'NOTICES.txt'), 'notice')
+    write(join(staged, 'Wasm', 'sw.js'), 'worker')
+    write(join(staged, 'Wasm', 'wasm-cache.json'), JSON.stringify([
+      { url, size: configuration.length, sha1: createHash('sha1').update(configuration).digest('hex'), br: 14 },
+    ]))
+    return write(join(staged, 'Wasm', 'index.html'), `<title>${name}</title>`)
+  }
+  if (option('platform') === 'Mac') {
+    write(join(staged, 'Mac', name, 'Content', 'Paks', 'game.pak'), configuration)
+    write(join(staged, 'Mac', 'Manifest_UFSFiles_Mac.txt'), '')
+    return write(join(staged, 'Mac', `${name}-Mac-${configuration}.app`, 'Contents', 'game'), configuration)
+  }
+  // On Windows and on a Mac, a Windows game takes the program that its receipt names, a launcher, and two installers.
+  const root = process.env.uebp_LOCAL_ROOT
+  readFileSync(option('project'))
+  const executable = configuration === 'Shipping' ? 'UnrealGame-Win64-Shipping' : 'UnrealGame'
+  const binaries = 'Engine/Binaries/Win64'
+  const redist = 'Engine/Extras/Redist/en-us'
+  const stage = (source, destination = source) => {
+    const path = join(root, source)
+    if (existsSync(path)) write(join(staged, 'Windows', destination), readFileSync(path))
+  }
+  readFileSync(join(root, binaries, `${executable}.target`))
+  stage(`${binaries}/${executable}.exe`)
+  stage(`${binaries}/BootstrapPackagedGame-Win64-Shipping.exe`, `${name}.exe`)
+  stage(`${redist}/vc_redist.x64.exe`)
+  stage(`${redist}/vc_redist.arm64.exe`)
+  write(join(staged, 'Windows', 'Manifest_UFSFiles_Win64.txt'), '')
+  write(join(staged, 'Windows', name, 'Content', 'Paks', 'game.pak'), configuration)
+}
+
 switch (program) {
-  case 'xcode-select':
-    if (config.xcode !== '') await print(`${config.xcode}\n`)
-    process.exit(config.xcode === '' ? 2 : 0)
-    break
-  case 'xcodebuild':
-    await print(config.metal === 'downloads' ? 'Downloaded\n' : 'error: no network\n')
-    if (config.metal === 'downloads') writeFileSync(join(folder, 'metal'), '')
-    process.exit(config.metal === 'downloads' ? 0 : 70)
-    break
-  case 'xcrun':
-    process.exit((config.metal ?? 'there') === 'there' || existsSync(join(folder, 'metal')) ? 0 : 72)
-    break
-  case 'vswhere.exe':
-    await print(typeof config.visualStudio === 'string' ? config.visualStudio : JSON.stringify(config.visualStudio, null, 2))
-    process.exit(0)
-    break
-  case 'AutomationTool.dll':
-    if (args[0] === 'BuildPlugin') {
-      await work(config.plugin, () => {
-        write(join(option('Package'), 'WasdEngine.uplugin'), '{}')
-        write(join(option('Package'), 'Intermediate', 'object.o'), '')
-      })
-    } else {
-      await work(config.package, () => {
-        const staged = option('stagingdirectory')
-        write(join(staged, 'notes.txt'), '')
-        write(join(staged, 'Empty', 'notes.txt'), '')
-        if (option('platform') === 'Wasm') {
-          const name = basename(option('project'), '.uproject')
-          const program = option('clientconfig')
-          const url = `${name}/Binaries/Wasm/UnrealGame-Wasm-Shipping.wasm`
-          write(join(staged, 'Wasm', url), program)
-          write(join(staged, 'Wasm', `${url}.br`), 'quickly packed')
-          write(join(staged, 'Wasm', 'NOTICES.txt'), 'notice')
-          write(join(staged, 'Wasm', 'sw.js'), 'worker')
-          write(join(staged, 'Wasm', 'wasm-cache.json'), JSON.stringify([
-            { url, size: program.length, sha1: createHash('sha1').update(program).digest('hex'), br: 14 },
-          ]))
-          return write(join(staged, 'Wasm', 'index.html'), `<title>${name}</title>`)
-        }
-        if (option('platform') === 'Mac') {
-          write(join(staged, 'Mac', 'Game', 'Content', 'Paks', 'game.pak'), option('clientconfig'))
-          write(join(staged, 'Mac', 'Manifest_UFSFiles_Mac.txt'), '')
-          return write(join(staged, 'Mac', `Game-Mac-${option('clientconfig')}.app`, 'Contents', 'game'), option('clientconfig'))
-        }
-        if (!args.includes('-build')) {
-          // A managed cook for Windows, on Windows or a Mac, uses an existing receipt and bootstrap program, without compiling a target.
-          const root = process.env.uebp_LOCAL_ROOT
-          const project = option('project')
-          const name = basename(project, '.uproject')
-          readFileSync(project)
-          const executable = option('clientconfig') === 'Shipping' ? 'UnrealGame-Win64-Shipping' : 'UnrealGame'
-          const binaries = 'Engine/Binaries/Win64'
-          const redist = 'Engine/Extras/Redist/en-us'
-          const stage = (source, destination = source) => {
-            const path = join(root, source)
-            if (existsSync(path)) write(join(staged, 'Windows', destination), readFileSync(path))
-          }
-          readFileSync(join(root, binaries, `${executable}.target`))
-          stage(`${binaries}/${executable}.exe`)
-          stage(`${binaries}/BootstrapPackagedGame-Win64-Shipping.exe`, `${name}.exe`)
-          stage(`${redist}/vc_redist.x64.exe`)
-          stage(`${redist}/vc_redist.arm64.exe`)
-          write(join(staged, 'Windows', 'Manifest_UFSFiles_Win64.txt'), '')
-          return write(join(staged, 'Windows', name, 'Content', 'Paks', 'game.pak'), option('clientconfig'))
-        }
-        write(join(staged, 'Windows', 'Engine', 'Extras', 'Redist', 'en-us', 'vc_redist.x64.exe'), '')
-        write(join(staged, 'Windows', 'Game', 'Content', 'Paks', 'game.pak'), '')
-        write(join(staged, 'Windows', 'Game.exe'), option('clientconfig'))
-      })
-    }
-    break
-  case 'UnrealBuildTool.dll': await work(config.build, () => {}); break
+  case 'AutomationTool.dll': await work(config.package, writeGame); break
   case 'codesign': await work(config.codesign, () => {}); break
   case 'UnrealEditor-Cmd':
   case 'UnrealEditor-Cmd.exe':

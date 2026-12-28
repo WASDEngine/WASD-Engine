@@ -12,7 +12,8 @@ import {
   type OwnBuildOptions, type OwnBuildProgress,
 } from '../src/own-build.ts'
 import { CREATOR_FILES, CREATOR_PLUGINS, OPTIONAL } from './creator-files.ts'
-import { fakeCommands, fakePlatform } from './fake-unreal.ts'
+import { fakeEngine, fakePlatform } from './fake-build.ts'
+import { fakeCommands } from './fake-unreal.ts'
 import { going, scratch, writeFiles } from './scratch.ts'
 import { MANIFEST, network, PARTS, plugin, published, RUNTIME, sha256, SOURCE, TARGET, targetArchives, unpack, VERSION, type TestTarget } from './test-release.ts'
 
@@ -26,11 +27,10 @@ async function installer(files: ReadonlyMap<string, string>, options: Partial<Ow
   readonly asked: string[]
 }> {
   const folder = await scratch()
-  const platform = options.platform ?? fakePlatform('mac', folder)
   const download = network(files)
   const root = join(folder, 'engine')
   const own = new OwnBuildInstaller({
-    platform, own: platform.ownBuild!, version: VERSION, manifestUrl: MANIFEST, manifestSha256: '', root, local: undefined, download, unpack,
+    platform: fakePlatform('mac'), version: VERSION, manifestUrl: MANIFEST, manifestSha256: '', root, local: undefined, download, unpack,
     freeBytes: () => Promise.resolve(1e12), ...options,
   })
   return { own, root, folder, asked: download.asked }
@@ -54,7 +54,7 @@ describe('WASD Engine\'s own build of Unreal Engine', () => {
       release: VERSION, shaderPlugins: [],
       developerDirs: { Libraries: join(folder, 'XcodeStandIn', 'Libraries.app', 'Contents', 'Developer'), Source: join(folder, 'XcodeStandIn', 'Source.app', 'Contents', 'Developer') },
     })
-    expect([...found.engine.own!.runtimePlugins]).toEqual(['DataRegistry', 'EnhancedInput', ...CREATOR_PLUGINS])
+    expect([...found.engine.own.runtimePlugins]).toEqual(['DataRegistry', 'EnhancedInput', ...CREATOR_PLUGINS])
     expect(await own.find(OTHER)).toEqual({
       state: 'failed',
       message: `The Unreal Engine build in ${folder} holds no WASD Engine plugin compiled from this source. Run wasdengine/unreal/build.sh --out <folder> --plugin-only --install packages/gamedev/unreal/runtime.`,
@@ -66,7 +66,10 @@ describe('WASD Engine\'s own build of Unreal Engine', () => {
     const folder = await scratch()
     await writeFiles(folder, { 'runtime.json': JSON.stringify({ ...RUNTIME, platform: 'win32', arch: 'x64' }) })
     const { own } = await installer(published(), { local: folder })
-    await expect(own.find(SOURCE)).rejects.toThrow(`${join(folder, 'runtime.json')} does not describe a build of Unreal Engine for this computer.`)
+    await expect(own.find(SOURCE)).rejects.toMatchObject({
+      code: 'UNREAL_UNAVAILABLE',
+      message: `${join(folder, 'runtime.json')} does not describe a build of Unreal Engine for this computer. Delete ${folder}, and WASD Engine installs the build again.`,
+    })
   })
 
   it('downloads, checks, and unpacks the build and its plugin, then deletes the older build and the downloads', async () => {
@@ -115,9 +118,8 @@ describe('WASD Engine\'s own build of Unreal Engine', () => {
     'Binaries/Win64/UnrealEditor-WasdEngineStart.dll',
     'Binaries/Win64/UnrealEditor-WasdMetaHumanSignIn.dll',
   ])('keeps the previous Windows build if unpacking leaves an empty %s', async (file) => {
-    const platform = fakePlatform('windows', await scratch())
     const { own, root } = await installer(published({ windows: true }), {
-      platform,
+      platform: fakePlatform('windows'),
       unpack: async (path, folder) => {
         await unpack(path, folder)
         if (Object.hasOwn(JSON.parse(await readFile(path, 'utf8')) as object, file)) await writeFile(join(folder, file), '')
@@ -129,8 +131,7 @@ describe('WASD Engine\'s own build of Unreal Engine', () => {
   })
 
   it('checks the installed Windows build before replacing only the plugin', async () => {
-    const platform = fakePlatform('windows', await scratch())
-    const { own, root, asked } = await installer(published({ windows: true }), { platform })
+    const { own, root, asked } = await installer(published({ windows: true }), { platform: fakePlatform('windows') })
     const descriptor = `${VERSION}/runtime.json`
     const windows = { ...RUNTIME, platform: 'win32', arch: 'x64' }
     await writeFiles(root, { [descriptor]: JSON.stringify(RUNTIME) })
@@ -145,13 +146,13 @@ describe('WASD Engine\'s own build of Unreal Engine', () => {
 
   it('resumes the Windows builder’s split archives and extracts them under a non-ASCII profile', async () => {
     const folder = await scratch()
-    const platform = fakePlatform('windows', folder)
+    const platform = fakePlatform('windows')
     const script = 'from test_windows import make_release; import sys; print(make_release(sys.argv[1]))'
     const manifest = execFileSync(process.platform === 'win32' ? 'python' : 'python3', ['-B', '-c', script, folder], {
       cwd: fileURLToPath(new URL('../../../../wasdengine/unreal/', import.meta.url)), encoding: 'utf8', windowsHide: true,
     }).trim()
     const commands = await fakeCommands(folder)
-    const free = systemFreeBytes(commands, platform.ownBuild!.osascript, 60_000)
+    const free = systemFreeBytes(commands, platform.ownBuild.osascript, 60_000)
     expect(await free(folder, going)).toBeGreaterThan(0)
     const requests: string[] = []
     let interrupted = false
@@ -168,7 +169,7 @@ describe('WASD Engine\'s own build of Unreal Engine', () => {
       },
     }
     const root = join(folder, 'Zoë 王', 'engine')
-    const tar = process.platform === 'win32' ? platform.ownBuild!.tar : '/usr/bin/tar'
+    const tar = process.platform === 'win32' ? platform.ownBuild.tar : '/usr/bin/tar'
     const { own } = await installer(new Map(), {
       platform, root, download, manifestSha256: sha256(await readFile(manifest, 'utf8')), unpack: systemTar(commands, tar, 60_000),
     })
@@ -179,7 +180,7 @@ describe('WASD Engine\'s own build of Unreal Engine', () => {
     expect(requests.filter(url => url.endsWith('.2.tar.gz'))).toHaveLength(2)
     const found = await own.find(SOURCE)
     expect(found).toMatchObject({ state: 'installed', engine: { platform: { name: 'Win64' }, own: { release: VERSION } } })
-    if (found.state === 'installed') expect(found.engine.own?.developerDirs).toBeUndefined()
+    if (found.state === 'installed') expect(found.engine.own.developerDirs).toBeUndefined()
     expect(await readdir(root)).toEqual([VERSION])
   }, 30_000)
 
@@ -209,8 +210,8 @@ describe('WASD Engine\'s own build of Unreal Engine', () => {
     const files = published({ source: OTHER })
     const download = network(files)
     const second = new OwnBuildInstaller({
-      platform: fakePlatform('mac', first.folder), own: fakePlatform('mac', first.folder).ownBuild!, version: VERSION, manifestUrl: MANIFEST, manifestSha256: '',
-      root: first.root, local: undefined, download, unpack, freeBytes: () => Promise.resolve(1e12),
+      platform: fakePlatform('mac'), version: VERSION, manifestUrl: MANIFEST, manifestSha256: '', root: first.root, local: undefined, download, unpack,
+      freeBytes: () => Promise.resolve(1e12),
     })
     expect(await second.find(OTHER)).toEqual({ state: 'downloadable', pluginOnly: true })
     await second.readManifest(going)
@@ -379,13 +380,9 @@ describe('WASD Engine\'s own build of Unreal Engine', () => {
     }
   })
 
-  it('names the build as a fork of Unreal Engine, and an installed engine as it reports itself', async () => {
-    const folder = await scratch()
-    const engine = { platform: fakePlatform('mac', folder), root: folder, version: '5.9.0', build: '61469031' }
-    const own = { release: VERSION, plugins: new Set<string>(), runtimePlugins: new Set<string>(), gamePlugins: new Set<string>(), shaderPlugins: [], developerDirs: { Libraries: '', Source: '' } }
-    expect(runEngineName({ ...engine, own }, 'Unreal Engine 5.9.0'))
+  it('names itself as a fork of Unreal Engine, as Epic\'s license asks', () => {
+    expect(runEngineName(fakeEngine('mac', '/build')))
       .toBe('Unreal Engine 5.9.0 in WASD Engine\'s own build, a fork of Unreal Engine maintained independently of Epic Games')
-    expect(runEngineName(engine, 'Unreal Engine 5.9.0')).toBe('Unreal Engine 5.9.0')
   })
 })
 
@@ -455,7 +452,7 @@ describe('the add-on that packages games for another system', () => {
     expect(asked.filter(url => url === MANIFEST)).toHaveLength(1)
     const offline = await installed(TARGET, { download: network(new Map()) })
     expect(await offline.own.missingTargets(going)).toEqual([])
-    const windows = await installer(published({ windows: true, target: TARGET }), { platform: fakePlatform('windows', await scratch()) })
+    const windows = await installer(published({ windows: true, target: TARGET }), { platform: fakePlatform('windows') })
     await windows.own.install(SOURCE, () => undefined, going)
     // A PC packages games for Windows without one, and none for Macs.
     expect(await windows.own.missingTargets(going)).toEqual([])
@@ -471,8 +468,8 @@ describe('the add-on that packages games for another system', () => {
     files.set(CONTENT, targetArchives(TARGET).get(CONTENT)!)
     const next = network(files)
     const later = new OwnBuildInstaller({
-      platform: fakePlatform('mac', build), own: fakePlatform('mac', build).ownBuild!, version: VERSION, manifestUrl: MANIFEST, manifestSha256: '',
-      root, local: undefined, download: next, unpack, freeBytes: () => Promise.resolve(1e12),
+      platform: fakePlatform('mac'), version: VERSION, manifestUrl: MANIFEST, manifestSha256: '', root, local: undefined, download: next, unpack,
+      freeBytes: () => Promise.resolve(1e12),
     })
     await later.installTarget('windows', going)
     expect(next.asked).toEqual([MANIFEST, CONTENT])

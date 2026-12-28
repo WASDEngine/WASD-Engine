@@ -195,8 +195,8 @@ export function gameTools(host: UnrealHost, surface: PictureSurface): ToolDefini
   return [
     defineTool({
       name: 'unreal_project',
-      description: 'Create an Unreal Engine project from one of Epic\'s templates, with its playable level, characters, and input already set up. Start every new '
-        + 'Unreal game this way, then change it with unreal_edit and unreal_python.',
+      description: 'Create an Unreal Engine project, made with Blueprints and without C++ code, from one of Epic\'s templates, with its playable level, characters, '
+        + 'and input already set up. Start every new Unreal game this way, then change it with unreal_edit and unreal_python.',
       parameters: {
         name: { type: 'string', required: true, description: 'Project name: a letter, then letters, digits, or _, at most 20 characters.' },
         template: {
@@ -211,7 +211,6 @@ export function gameTools(host: UnrealHost, surface: PictureSurface): ToolDefini
           description: 'A genre for the template, whose level the game then opens: ArenaShooter or SurvivalHorror for first_person; Combat, Platforming, or '
             + 'SideScroller for third_person; Strategy or TwinStick for top_down; Timetrial or Offroad for vehicle. Default: none.',
         },
-        cpp: { type: 'boolean', description: 'Write the game in C++ instead of Blueprints alone; its templates hold every variant. Default: false.' },
         project: { type: 'string', description: 'Folder for the project, which holds no project yet, relative to the working directory. Default: the working directory.' },
       },
       output: {
@@ -234,8 +233,8 @@ export function gameTools(host: UnrealHost, surface: PictureSurface): ToolDefini
       async execute(args, exec) {
         const folder = resolve(await host.folder(agentOf(exec), exec.signal), localPath(args.project ?? '.', 'project'))
         const { engine } = await host.require(exec.signal)
-        const { name, template, variant, cpp = false } = args
-        const file = await createProject(engine, { name, template, variant, cpp, folder }, host.workFolders, exec.signal)
+        const { name, template, variant } = args
+        const file = await createProject(engine, { name, template, variant, folder }, host.workFolders, exec.signal)
         const { dir, map } = await readProject(file)
         const others = (await projectMaps(dir, exec.signal)).filter(other => other !== map)
         return { file, ...map === undefined ? {} : { map }, others }
@@ -243,7 +242,7 @@ export function gameTools(host: UnrealHost, surface: PictureSurface): ToolDefini
     }),
     defineTool({
       name: 'unreal_run',
-      description: 'Start the Unreal project\'s game, or restart it, in the Game tab, where the user watches and plays it. Compiles the project\'s C++ code first. '
+      description: 'Start the Unreal project\'s game, or restart it, in the Game tab, where the user watches and plays it. '
         + 'The first start of a project takes minutes while Unreal compiles shaders; later ones take seconds. Test with unreal_play afterwards.',
       parameters: {
         project: PROJECT,
