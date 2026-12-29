@@ -2,7 +2,7 @@
 import { z } from 'zod'
 import type {
   AccountCancelAnswer, AccountCancellationId, AccountCancelledPlan, AccountCheckoutAnswer, AccountCheckoutVisitId,
-  AccountNotificationEvent, AccountNotificationId, AccountUsageResetId, SignInErrorCode,
+  AccountNotificationEvent, AccountNotificationId, AccountRechargeTerms, AccountUsageResetId, SignInErrorCode,
 } from './types.ts'
 
 /** Request header carrying the account token on every request the token authenticates. */
@@ -172,15 +172,18 @@ export function requestNotificationEvent(origin: string, token: string, id: Acco
  * @param origin - configured origin matching the grant issuer.
  * @param token - stored account grant.
  * @param enabled - whether auto recharge should be on.
+ * @param terms - when it charges the card and how much, as the account chose them; undefined keeps the saved ones.
  * @param signal - credential lifetime and request timeout.
  * @param headers - deployment and client identity headers for this origin.
  * @returns successful business payload, which `wasdengine-allowance.ts` validates.
  */
-export function requestAutoRecharge(origin: string, token: string, enabled: boolean,
+export function requestAutoRecharge(origin: string, token: string, enabled: boolean, terms: AccountRechargeTerms | undefined,
   signal: AbortSignal, headers: Record<string, string>): Promise<unknown> {
   return platformRequest(`${origin}/api/v0/users/set_auto_recharge`, {
     method: 'POST', headers: { ...accountHeaders(headers, token), 'content-type': 'application/json' },
-    body: JSON.stringify({ enabled }),
+    body: JSON.stringify({
+      enabled, ...(terms === undefined ? {} : { below_cents: terms.belowCents, charge_cents: terms.chargeCents }),
+    }),
   }, signal)
 }
 

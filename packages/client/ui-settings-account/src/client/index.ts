@@ -12,7 +12,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-api-remote-access/client'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type {
-  AccountAutoRechargeChange, AccountCancelAnswer, AccountCancelFollowUp, AccountCancellationId, AccountCancelledPlan,
+  AccountAutoRechargeChange, AccountRechargeTerms, AccountCancelAnswer, AccountCancelFollowUp, AccountCancellationId, AccountCancelledPlan,
   AccountCheckoutAnswer, AccountCheckoutFollowUp, AccountCheckoutVisitId, AccountResubscribed, AccountUpdate, AccountDetails,
   AccountUsageResetId, AccountUsageResetOutcome,
 } from '@deepseek-ai/dsh-deepseek-account/types'
@@ -236,8 +236,11 @@ export function apply(ctx: Context): void {
     })
   // WASD Engine: the auto recharge switch of the AI usage row, of the out-of-usage tile, and of the sidebar's auto
   // recharge card; the balance read then reports the new state.
-  const setAutoRecharge = async (enabled: boolean): Promise<AccountAutoRechargeChange | null> => {
-    const result = await ctx.remote.account.setAutoRecharge(enabled, client(ctx.locale.getSnapshot().active))
+  const setAutoRecharge = async (enabled: boolean, terms?: AccountRechargeTerms): Promise<AccountAutoRechargeChange | null> => {
+    const identity = client(ctx.locale.getSnapshot().active)
+    const result = await (terms === undefined
+      ? ctx.remote.account.setAutoRecharge(enabled, identity)
+      : ctx.remote.account.setAutoRecharge(enabled, identity, terms))
     if (!result.ok) throw new Error('account auto recharge failed')
     if (result.value !== null) await refreshAfterReturn(refreshing, refresh)
     return result.value

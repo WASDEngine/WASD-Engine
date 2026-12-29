@@ -46,6 +46,10 @@ const paidPlan = z.enum(['pro', 'max', 'ultra'])
 const autoRecharge = z.object({
   enabled: z.boolean(), failure: z.string().nullable(), capped: z.boolean().optional().catch(undefined),
   charge_cents: cents.optional().catch(undefined), same_price_plan: paidPlan.optional().catch(undefined),
+  terms: z.object({
+    below_cents: z.number().int().min(0), below_min_cents: z.number().int().min(0), below_max_cents: cents,
+    charge_min_cents: cents, charge_max_cents: cents,
+  }).optional().catch(undefined),
 }).optional().catch(undefined)
 type ReportedAutoRecharge = Exclude<z.infer<typeof autoRecharge>, undefined>
 
@@ -124,18 +128,23 @@ export const allowance = z.object({
 }).optional().catch(undefined)
 
 /**
- * Project a parsed auto recharge switch: whether it is on, why its last charge failed, whether it reached its cap, and
- * what each recharge charges.
+ * Project a parsed auto recharge switch: whether it is on, why its last charge failed, whether it reached its cap, what
+ * each recharge charges, and when, with what the account may choose, which means nothing without that price.
  * @param recharge - the parsed `auto_recharge`.
  * @returns the switch with only the members the service sent.
  */
 function projectAutoRecharge(recharge: ReportedAutoRecharge): AccountAutoRecharge {
   const price = projectRechargePrice(recharge)
+  const { terms } = recharge
   return {
     enabled: recharge.enabled,
     ...(recharge.failure === null ? {} : { failure: recharge.failure }),
     ...(recharge.capped === true ? { capped: true as const } : {}),
     ...(price === undefined ? {} : { price }),
+    ...(price === undefined || terms === undefined ? {} : { choice: {
+      belowCents: terms.below_cents, belowMinCents: terms.below_min_cents, belowMaxCents: terms.below_max_cents,
+      chargeMinCents: terms.charge_min_cents, chargeMaxCents: terms.charge_max_cents,
+    } }),
   }
 }
 
