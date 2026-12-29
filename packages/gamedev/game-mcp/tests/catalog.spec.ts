@@ -390,6 +390,29 @@ describe('GameToolCatalog.run', () => {
     ])
   })
 
+  it('keeps the result of a finished call whose metadata cannot be made, and warns', async () => {
+    const finished: GameMcpToolResult[] = []
+    const warn = vi.fn<(message: string) => void>()
+    const catalog = new GameToolCatalog(() => [], warn, (result) => { finished.push(result) })
+    const paid = defineTool({
+      name: 'paid',
+      description: 'Makes something that costs the user, and fails to describe it.',
+      parameters: {},
+      output: {
+        schema: { type: 'object', additionalProperties: false, properties: {} },
+        render: () => [{ type: 'text', text: 'made' }],
+        presentationMeta: () => { throw new Error('no model named') },
+      },
+      execute: async () => ({}),
+    })
+    expect(await catalog.run({ provider: provider('alpha', []), tool: { name: 'alpha_paid', definition: paid } }, {}, call()))
+      .toEqual({ content: [{ type: 'text', text: 'made' }] })
+    expect(finished).toEqual([
+      { provider: 'alpha', tool: 'alpha_paid', args: {}, client: { id: 'claude-code', title: 'Claude Code' }, isError: false, cancelled: false },
+    ])
+    expect(warn.mock.calls).toEqual([['game-mcp: alpha_paid finished, but its result\'s metadata could not be made: no model named']])
+  })
+
   it('reports the code and message of a failure and whether the agent cancelled the call', async () => {
     const finished: GameMcpToolResult[] = []
     const catalog = new GameToolCatalog(() => [], () => {}, (result) => { finished.push(result) })

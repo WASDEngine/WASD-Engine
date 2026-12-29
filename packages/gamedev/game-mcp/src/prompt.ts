@@ -9,25 +9,27 @@ import type { GameEngineProvider } from './catalog.ts'
 export const SERVER_KEY = 'wasd-engine'
 
 /**
- * The time limit of one tool call, in seconds, that the prompt asks Codex to allow: Codex stops a call after 60
- * seconds unless the server's entry raises the limit, and a release that uploads a large build or a long render
- * takes minutes.
+ * The time limit of one tool call, in seconds, that the prompt asks an agent to allow. An agent stops a call at a limit
+ * of its own, Codex after 60 seconds, unless the server's entry raises it, and one release call exports the builds of a
+ * game and uploads them one after another, which takes more than an hour for large builds on a slow connection.
  */
-export const CODEX_TOOL_TIMEOUT_SECONDS = 1800
+export const TOOL_TIMEOUT_SECONDS = 7200
 
 /**
  * Write the setup prompt.
  * @param url - the MCP endpoint.
  * @param token - the access token.
  * @param engines - the providers of the game engines whose tools agents get, which the prompt names.
- * @returns the prompt, in English, with the commands for Claude Code and Codex.
+ * @returns the prompt, in English, with the setup for Claude Code and Codex, and what any other agent sets where it can.
  */
 export function setupPrompt(url: string, token: string, engines: readonly GameEngineProvider[]): string {
   const claude = JSON.stringify({ type: 'http', url, headers: { Authorization: `Bearer ${token}` } })
+  const titles = engines.map(({ title }) => title).join(' and ')
+  const games = engines.length === 0 ? 'games' : `games in ${titles}`
   return [
     'Set up the WASD Engine MCP server, so you can use the game tools of WASD Engine, the game development app open on this computer: '
-    + (engines.length === 0 ? '' : `${engines.map(({ title }) => title).join(' and ')} to run, test, and play my game, `)
-    + 'Blender for 3D models, Nano Banana for images, and ElevenLabs for voices, sound effects, and music.',
+    + (engines.length === 0 ? '' : `${titles} to run, test, and play my game, `)
+    + 'Blender for 3D models, and tools that make images, voices, sound effects, and music.',
     '',
     `Server name: ${SERVER_KEY}`,
     'Transport: Streamable HTTP',
@@ -40,8 +42,11 @@ export function setupPrompt(url: string, token: string, engines: readonly GameEn
     `  [mcp_servers.${SERVER_KEY}]`,
     `  url = "${url}"`,
     `  http_headers = { "Authorization" = "Bearer ${token}" }`,
-    `  tool_timeout_sec = ${String(CODEX_TOOL_TIMEOUT_SECONDS)}`,
-    '- Another agent: add a Streamable HTTP MCP server with this URL and header.',
+    `  tool_timeout_sec = ${String(TOOL_TIMEOUT_SECONDS)}`,
+    '- Another agent: add a Streamable HTTP MCP server with this URL and header. Where your settings have them, also set:',
+    `  - the time limit of one tool call, to ${String(TOOL_TIMEOUT_SECONDS)} seconds or more, because a long render or a large release can take that long`,
+    '  - the server as optional, so that you still start while WASD Engine is closed',
+    `  - what the server is for: "Make, run, and play ${games}, model in Blender, and make game art, voices, sound effects, and music"`,
     '',
     'Then load the server; if you load MCP servers only when you start, tell me to restart you. Call search_game_tools to see the tools '
     + 'and whether each one is ready. '

@@ -220,7 +220,7 @@ function textContent(blocks: readonly ContentBlock[]): GameMcpContent[] {
 export class GameToolCatalog {
   /**
    * @param providers - the registered providers, in registration order.
-   * @param warn - reports a provider tool that the catalog leaves out.
+   * @param warn - reports a provider tool that the catalog leaves out, and metadata that a finished call could not get.
    * @param finished - receives each call that {@link GameToolCatalog.run} finished, once its result is made.
    */
   constructor(
@@ -510,7 +510,7 @@ export class GameToolCatalog {
         ...structured ? { structuredContent: value } : {},
         ...confirmation === undefined ? {} : { confirmation },
       }
-      meta = tool.definition.output.presentationMeta?.(prepared.args, value)
+      meta = this.metadata(tool, prepared.args, value)
     } catch (error) {
       failure = error
       failed = true
@@ -524,6 +524,23 @@ export class GameToolCatalog {
     }
     if (!failed) return { result, prepared, ...meta === undefined ? {} : { meta } }
     return { result: finalized(tool, exec, result), prepared, ...codeOf(failure), errorMessage: failureText(failure) }
+  }
+
+  /**
+   * The presentation metadata that a tool gives the value of a call. The tool's work is done by then, and may have cost
+   * the user, so metadata that cannot be made is reported to `warn`, and the agent still gets its result.
+   * @param tool - the tool.
+   * @param args - the arguments its definition received.
+   * @param value - the value its definition returned.
+   * @returns the metadata, or `undefined` when the tool gives none or fails to make it.
+   */
+  private metadata(tool: GameMcpTool, args: JsonObject, value: JsonValue): JsonValue | undefined {
+    try {
+      return tool.definition.output.presentationMeta?.(args, value)
+    } catch (error) {
+      this.warn(`game-mcp: ${tool.name} finished, but its result's metadata could not be made: ${failureText(error)}`)
+      return undefined
+    }
   }
 }
 

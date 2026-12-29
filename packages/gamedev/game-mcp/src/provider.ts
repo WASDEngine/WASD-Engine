@@ -237,7 +237,7 @@ export interface GameMcpToolResult {
   readonly model?: string
   /**
    * The presentation metadata that the tool definition gives the call's value, which a Session's result carries as
-   * `meta`; absent for an error result and for a definition that gives none.
+   * `meta`; absent for an error result and for a definition that gives none or fails to make it.
    */
   readonly meta?: JsonValue
   /** Whether the agent received an error result. */

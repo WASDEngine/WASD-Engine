@@ -108,8 +108,26 @@ describe('setupPrompt', () => {
     expect(prompt).toContain(`Header: Authorization: Bearer ${token()}`)
     expect(prompt).toContain(`claude mcp add-json wasd-engine '{"type":"http","url":"http://127.0.0.1:9273/mcp","headers":{"Authorization":"Bearer ${token()}"}}' --scope user`)
     expect(prompt).toContain('[mcp_servers.wasd-engine]\n  url = "http://127.0.0.1:9273/mcp"')
-    expect(prompt).toContain(`http_headers = { "Authorization" = "Bearer ${token()}" }\n  tool_timeout_sec = 1800`)
+    expect(prompt).toContain(`http_headers = { "Authorization" = "Bearer ${token()}" }\n  tool_timeout_sec = 7200`)
     expect(prompt).toContain('search_game_tools')
+  })
+
+  it('asks any other agent for a long time limit, an optional server, and what the server is for, where its settings have them', () => {
+    const asked = (...engines: GameEngineProvider[]): string => setupPrompt('http://127.0.0.1:9273/mcp', token(), engines)
+    expect(asked(MAIN_ENGINE, OTHER_ENGINE)).toContain([
+      '- Another agent: add a Streamable HTTP MCP server with this URL and header. Where your settings have them, also set:',
+      '  - the time limit of one tool call, to 7200 seconds or more, because a long render or a large release can take that long',
+      '  - the server as optional, so that you still start while WASD Engine is closed',
+      '  - what the server is for: "Make, run, and play games in Main and Other, model in Blender, and make game art, voices, sound effects, and music"',
+      '',
+      'Then load the server;',
+    ].join('\n'))
+    expect(asked()).toContain('"Make, run, and play games, model in Blender, and make game art')
+  })
+
+  it('names no company\'s model for images or sound, since WASD Engine picks the model', () => {
+    expect(setupPrompt('http://127.0.0.1:9273/mcp', token(), [MAIN_ENGINE]))
+      .toContain('Blender for 3D models, and tools that make images, voices, sound effects, and music.\n')
   })
 
   it('names the game engines whose tools agents get, and the tools that run and play their games', () => {
