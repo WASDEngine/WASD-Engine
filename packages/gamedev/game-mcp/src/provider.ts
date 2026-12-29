@@ -235,6 +235,11 @@ export interface GameMcpToolResult {
   readonly agent?: Agent
   /** The name of the AI model the calling agent says it is, as the call gave it; absent when the call named none. */
   readonly model?: string
+  /**
+   * The presentation metadata that the tool definition gives the call's value, which a Session's result carries as
+   * `meta`; absent for an error result and for a definition that gives none.
+   */
+  readonly meta?: JsonValue
   /** Whether the agent received an error result. */
   readonly isError: boolean
   /**
@@ -386,8 +391,8 @@ declare module '@deepseek-ai/cordis' {
      * A connected agent's call of a provider tool finished, after its result was made; `search_game_tools`,
      * `create_game_project`, a refused call, and a call of an unknown tool do not emit it.
      * @mode emit
-     * @param result - the provider, tool, arguments, calling agent, Session, named model, whether the call failed or was
-     *   cancelled, and the failure's code and message.
+     * @param result - the provider, tool, arguments, calling agent, Session, named model, the value's metadata, whether
+     *   the call failed or was cancelled, and the failure's code and message.
      */
     'game-mcp/tool-result'(result: GameMcpToolResult): void
     /**

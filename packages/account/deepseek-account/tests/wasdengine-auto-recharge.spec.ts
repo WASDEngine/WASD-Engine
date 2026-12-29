@@ -120,6 +120,9 @@ it('posts the switch with the grant and the client identity, and returns the car
   f.reply(() => success({ enabled: false, card_url: null }))
   await expect(f.account.setAutoRecharge(false, client)).resolves.toEqual({ enabled: false })
   expect(f.requests.at(-1)?.body).toBe('{"enabled":false}')
+  // When it charges the card and how much go along once the account chose them.
+  await f.account.setAutoRecharge(true, client, { belowCents: 300, chargeCents: 2500 })
+  expect(f.requests.at(-1)?.body).toBe('{"enabled":true,"below_cents":300,"charge_cents":2500}')
 })
 
 it('posts the usage reset to use with the grant and the client identity, and returns what became of it', async () => {

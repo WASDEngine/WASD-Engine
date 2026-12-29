@@ -307,6 +307,28 @@ export interface AccountAutoRecharge {
   readonly capped?: true
   /** What each recharge charges the card; absent from services that do not report it. */
   readonly price?: AccountRechargePrice
+  /** When it charges, and what the account may choose; absent from services that let it choose nothing. */
+  readonly choice?: AccountRechargeChoice
+}
+/** WASD Engine: when auto recharge charges the card and how much, as the account chooses them, in US cents. */
+export interface AccountRechargeTerms {
+  /** The card is charged once less than this much AI usage is left; 0 charges it once none is. */
+  readonly belowCents: number
+  /** What each recharge charges, never less than `belowCents`. */
+  readonly chargeCents: number
+}
+/** WASD Engine: when auto recharge charges the card now, and the least and most the account may choose, in US cents. */
+export interface AccountRechargeChoice {
+  /** The card is charged once less than this much AI usage is left; 0 charges it once none is. */
+  readonly belowCents: number
+  /** The least `belowCents`; 0 only for a card saved before accounts could choose. */
+  readonly belowMinCents: number
+  /** The most `belowCents`. */
+  readonly belowMaxCents: number
+  /** The least that a recharge charges. */
+  readonly chargeMinCents: number
+  /** The most that a recharge charges. */
+  readonly chargeMaxCents: number
 }
 /** WASD Engine: what each auto recharge charges the account's saved card, or the next card it saves. */
 export interface AccountRechargePrice {
@@ -324,6 +346,11 @@ export interface AccountReferral {
   readonly url: string
   /** How many accounts that signed up through the link were let in. */
   readonly joined: number
+  /**
+   * How many people signed up through the link and are not let in yet, as many of them as the link's owner may see; absent
+   * when the service is an earlier one, which does not report them.
+   */
+  readonly onTheWay?: number
 }
 /**
  * WASD Engine: one of the account's dedicated game servers, which keep a multiplayer game's world online, or several

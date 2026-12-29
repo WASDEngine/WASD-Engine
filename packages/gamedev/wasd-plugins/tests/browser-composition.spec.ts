@@ -800,6 +800,36 @@ describe('WASD Engine Plugins composition', () => {
     await expect.poll(creditsOf(other)).toMatchObject({ tools: ['godot', 'ace-music', 'stable-audio'] })
   })
 
+  it('credits the models that made a call\'s images, by the result\'s metadata of a Session\'s call and of a connected agent\'s', async () => {
+    const { ctx, root, call } = await compose({})
+    const creditsOf = (folder: string) => () => readFile(join(folder, '.wasdengine', 'credits.json'), 'utf8').then((text): unknown => JSON.parse(text), () => undefined)
+    const godotProject = async (name: string): Promise<string> => {
+      await mkdir(join(root, name), { recursive: true })
+      await writeFile(join(root, name, 'project.godot'), '[application]\nconfig/name="Space Game"\n')
+      return join(root, name)
+    }
+    const game = await godotProject('space')
+    let models = ['muse-image-2.0']
+    ctx.tools.register(defineTool({
+      name: 'image_generate', description: 'images', parameters: {},
+      output: { schema: { type: 'object', additionalProperties: false, properties: {} }, render: () => [], presentationMeta: () => ({ models }) },
+      execute: () => Promise.resolve({}),
+    }))
+    await call('image_generate', {})
+    await expect.poll(creditsOf(game)).toMatchObject({ tools: ['muse-image'] })
+    models = ['ming-image-0.2-design', 'gemini-nano-banana-3']
+    await call('image_generate', {})
+    await expect.poll(creditsOf(game)).toMatchObject({ tools: ['nano-banana', 'muse-image', 'ming-image'] })
+    // A connected agent's images wait for the call that names their project.
+    const other = await godotProject('other')
+    const client = { id: 'claude-code', title: 'Claude Code' }
+    ctx.emit('game-mcp/tool-result', {
+      provider: 'image', tool: 'image_generate', args: {}, client, meta: { models: ['muse-image-2.0', 'gemini-nano-banana-3'] }, isError: false, cancelled: false,
+    })
+    ctx.emit('game-mcp/tool-result', { provider: 'godot', tool: 'godot_run', args: { project: other }, client, isError: false, cancelled: false })
+    await expect.poll(creditsOf(other)).toMatchObject({ tools: ['godot', 'nano-banana', 'muse-image'] })
+  })
+
   it('credits a connected agent\'s release with the model it names, which replaces its application\'s name, and with that model afterwards', async () => {
     const { ctx, root, toolNames } = await compose({})
     const site = gamesSite('token-1')

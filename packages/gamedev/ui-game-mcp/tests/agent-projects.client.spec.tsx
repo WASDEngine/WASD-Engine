@@ -6,7 +6,8 @@
  * in the tile's middle while a project's folder holds no game, and the Play pill and Keep developing once it holds one;
  * while no project exists, the New game tile that asks for the Create game project dialog, with the untitled box of the
  * prompt and what to ask the agent beside it; under either, the section that another plugin fills; and in the top strip,
- * the switch back to the built-in agent. A click on a tile's square outside its pills opens the project.
+ * the switch back to the built-in agent. A click on a tile's square outside its pills opens the project. While the
+ * account has a referral link, the refer friends banner shows over the heading, and the view opens at its top.
  */
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -15,7 +16,7 @@ import type { WorkspaceSnapshot, WorkspaceView } from '@deepseek-ai/dsh-api-work
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { bindSnapshotSelector, makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import type { ConfigFormSnapshot } from '@deepseek-ai/dsh-client-ui-settings/client'
-import type { OnboardingSettings } from '@deepseek-ai/dsh-client-ui-settings-account/client'
+import type { AccountReferral, OnboardingSettings } from '@deepseek-ai/dsh-client-ui-settings-account/client'
 import type { GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { GameMcpView, GameProjectState, GameProjectView } from '@deepseek-ai/dsh-game-mcp/types'
 import { AgentProjects, type AgentProjectsProps } from '../src/client/AgentProjects.tsx'
@@ -24,7 +25,11 @@ import type { AgentProjectOwner, StartEngineOwner } from '../src/client/projects
 import type { ServerSnapshot } from '../src/client/source.ts'
 import { project, sessionList } from './projects-fixture.client.ts'
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+  scrollIntoView.mockClear()
+})
 
 // jsdom lays nothing out, so it has no scrolling; the view scrolls its current tile into view.
 const scrollIntoView = vi.fn()
@@ -54,6 +59,7 @@ function view(
     status: 'ready', writable: true, base: {}, user: {}, revision: 1,
     value: { version: 1, step: 'done', usage: 'compact', developerTools: false, workflow: 'agent' },
   })
+  const referralStore = createSnapshotStore<AccountReferral | null>(null)
   const setWorkflow = vi.fn(async () => true)
   const owners: AgentProjectOwner[] = []
   const newGame = vi.fn()
@@ -71,6 +77,7 @@ function view(
     useWorkspaces: bindSnapshotSelector(workspaceStore),
     useSessions: bindSnapshotSelector(sessionStore),
     useOnboarding: bindSnapshotSelector(onboardingStore),
+    useReferral: bindSnapshotSelector(referralStore),
     copyText: async () => true,
     // A folder whose state a spec does not set is never read to the end, so its tile's middle stays empty.
     projectState: (projectDir: string) => {
@@ -85,7 +92,7 @@ function view(
     t,
   } as AgentProjectsProps
   render(<AgentProjects {...props} />)
-  return { serverStore, workspaceStore, sessionStore, owners, renderSlot, newGame, open, setWorkflow }
+  return { serverStore, workspaceStore, sessionStore, referralStore, owners, renderSlot, newGame, open, setWorkflow }
 }
 
 it('titles the main column and lists the projects most recently active first, each as a tile', async () => {
@@ -219,4 +226,41 @@ it('shows the switch back to the built-in agent in its top strip, which saves th
   expect(within(toggle).getByRole('radio', { name: en['workflow.switch.agent'] }).getAttribute('aria-checked')).toBe('true')
   fireEvent.click(within(toggle).getByRole('radio', { name: en['workflow.switch.builtIn'] }))
   expect(setWorkflow).toHaveBeenCalledExactlyOnceWith('standalone')
+})
+
+it('shows the refer friends banner over the heading while the account has a referral link', () => {
+  const { referralStore } = view([project('Racer', '2026-11-10T00:00:00.000Z')], sessionList([]))
+  const heading = screen.getByRole('heading', { level: 1, name: 'Your games' })
+  const banner = () => screen.queryByRole('region', { name: en['refer.title'] })
+  expect(banner()).toBeNull()
+  expect(heading.previousElementSibling).toBeNull()
+  act(() => { referralStore.set({ url: 'https://wasdengine.com/?ref=ab12cd34', joined: 2, onTheWay: 3 }) })
+  expect(within(banner()!).getByText('2 friends joined, 3 on the way')).toBeTruthy()
+  expect(heading.previousElementSibling?.contains(banner())).toBe(true)
+  expect(heading.previousElementSibling?.previousElementSibling).toBeNull()
+  // A sign-out takes the link, and with it the banner.
+  act(() => { referralStore.set(null) })
+  expect(banner()).toBeNull()
+})
+
+it.each([
+  ['stays at its top while the current project shows', 700, 0],
+  ['scrolls to the current project while it is out of sight', 900, 1],
+])('opens and %s, then scrolls to each project that opens', (_name, tileTop, scrolled) => {
+  // The view's body ends at 800px, and jsdom measures nothing.
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+    return (this.tagName === 'LI' ? { top: tileTop, bottom: tileTop + 400 } : { top: 48, bottom: 800 }) as DOMRect
+  })
+  const shown = (current: string) => sessionList([
+    ['session-r', Date.parse('2026-11-11T00:00:00.000Z'), current === 'Racer'],
+    ['session-a', Date.parse('2026-11-12T00:00:00.000Z'), current === 'Asteroids'],
+  ])
+  const { sessionStore } = view([
+    project('Racer', '2026-11-10T00:00:00.000Z', ['session-r']),
+    project('Asteroids', '2026-11-20T00:00:00.000Z', ['session-a']),
+  ], shown('Racer'))
+  expect(scrollIntoView).toHaveBeenCalledTimes(scrolled)
+  act(() => { sessionStore.set(shown('Asteroids')) })
+  expect(scrollIntoView).toHaveBeenCalledTimes(scrolled + 1)
+  expect((scrollIntoView.mock.contexts.at(-1) as Element).textContent).toContain('Asteroids')
 })

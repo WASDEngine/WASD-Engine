@@ -1,6 +1,6 @@
 /** Account state and presentation extension points shared with client plugins. */
 import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
-import type { AccountClientMetadata, AccountView } from '@deepseek-ai/dsh-deepseek-account/types'
+import type { AccountClientMetadata, AccountReferral, AccountView } from '@deepseek-ai/dsh-deepseek-account/types'
 
 /** Latest account-stream availability, without notification state. */
 export interface AccountUiState {
@@ -24,6 +24,11 @@ export interface AccountUi {
    * the account's models can run; undefined until the account's balance read settles.
    */
   readonly usedUp: HostObservable<boolean | undefined>
+  /**
+   * WASD Engine: the signed-in account's referral link, with how many friends it brought, as the last balance read
+   * reported it, also one before the app last started; null while signed out and for an account without a link.
+   */
+  readonly referral: HostObservable<AccountReferral | null>
 }
 
 /** Account presentation facts supplied to its notification extension. */

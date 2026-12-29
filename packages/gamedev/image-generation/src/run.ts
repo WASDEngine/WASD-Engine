@@ -166,6 +166,8 @@ interface MadeImage {
   readonly data: Buffer | undefined
   /** The size of the image as generated. */
   readonly generated: { readonly width: number; readonly height: number }
+  /** Id of the model that made it. */
+  readonly model: string
   /** Whether the image was saved as generated in place of the transparent background and size its item asked for. */
   readonly asGenerated: boolean
   readonly note: string | undefined
@@ -267,7 +269,7 @@ async function generate(
       throw error
     }
     if (timeoutOf(limit.signal, CALL_TIME) === undefined) throw error
-    throw new ImageRequestError(`The call ran out of time before Nano Banana answered. ${MAYBE_CHARGED}`, undefined, { kind: 'timeout' })
+    throw new ImageRequestError(`The call ran out of time before the image service answered. ${MAYBE_CHARGED}`, undefined, { kind: 'timeout' })
   } finally {
     limit[Symbol.dispose]()
   }
@@ -399,6 +401,7 @@ class CallRun {
       bytes: saved.data.byteLength,
       data: spec.form === 'single' ? saved.data : undefined,
       generated: { width: generated.width, height: generated.height },
+      model: generated.model,
       asGenerated: finished.asGenerated,
       note: finished.note,
       raw: item.frame !== undefined && !finished.asGenerated ? await this.#keep(item, generated.data, generated.format) : undefined,
@@ -487,6 +490,7 @@ class CallRun {
       images: [...spec.sentNames],
       aspectRatio: item.aspectRatio,
       size: item.size,
+      model: made.model,
       ...item.transparent ? { transparent: true } : {},
       ...item.frame === undefined ? {} : { frame: { width: item.frame.width, height: item.frame.height }, generated: made.generated },
       ...made.asGenerated ? { asGenerated: true } : {},
@@ -528,6 +532,7 @@ class CallRun {
           height: made.height,
           bytes: made.bytes,
           replaced: this.reservations.items[item.index]?.replaced ?? false,
+          model: made.model,
           ...item.frame === undefined ? {} : { generated: made.generated },
           ...made.asGenerated ? { asGenerated: true } : {},
           ...made.note === undefined ? {} : { note: made.note },

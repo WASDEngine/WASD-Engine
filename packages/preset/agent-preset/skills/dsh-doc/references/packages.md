@@ -349,7 +349,7 @@ Every package below exports a Cordis plugin that a bundle patch can name in a Lo
 | `@deepseek-ai/dsh-game-tool-setup` | yes | The download and installation of WASD Engine's own tools while the user goes through the introduction, plays, and builds, and how far each one is |
 | `@deepseek-ai/dsh-godot` | yes | Run, test, and play Godot games through LibGodot with a live Game tab |
 | `@deepseek-ai/dsh-graphics-review` | yes | Graphics review for the agent: a specialized reviewer critiques an image of the game's graphics, such as a screenshot, render, texture, or sprite, and says how to make it look better with WASD Engine's tools and add-ons, for every Session and for connected agents |
-| `@deepseek-ai/dsh-image-generation` | yes | Image generation for the agent: game art, UI pieces, and textures made by Google's Nano Banana 3, saved into the game project and charged to the WASD Engine plan |
+| `@deepseek-ai/dsh-image-generation` | yes | Image generation for the agent: game art, UI pieces, and textures made by Google's Nano Banana 3 or another model that WASD Engine chooses, saved into the game project and charged to the WASD Engine plan |
 | `@deepseek-ai/dsh-new-game-guidance` | yes | End the user's first prompt for a new game with the deployment's guidance, which the conversation leaves out |
 | `@deepseek-ai/dsh-polyhaven` | yes | Poly Haven for the agent: search CC0 HDRIs, textures, and 3D models and download them into the game project |
 | `@deepseek-ai/dsh-project-history` | yes | Version history and account backup of game projects: a version of the project at each agent turn and between turns, restore and undo, and backup and sync through the signed-in account, so a game continues on another computer |

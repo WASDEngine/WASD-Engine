@@ -277,7 +277,7 @@ describe('WASD Engine out-of-usage tile', () => {
 
   it('says what each recharge costs before its button turns auto recharge on, on every plan', () => {
     const price = { cents: 1000, samePricePlan: 'pro' } as const
-    const costs = '$10 for more credits each time you run out.'
+    const costs = '$10 for more credits each time you run low.'
     for (const allowance of [{ ...free, nextPlan: toPro }, { ...pro, nextPlan: toMax }]) {
       const { setAutoRecharge } = mountTile(account({ ...allowance, autoRecharge: { enabled: false, price } }))
       expect(shown().slice(-3), allowance.plan).toEqual(['Auto recharge', costs, '[Turn on]'])
@@ -290,7 +290,14 @@ describe('WASD Engine out-of-usage tile', () => {
     const { plan: _plan, ...top } = pro
     // A saved card is charged the amount it was saved with, which the service reports.
     mountTile(account({ ...top, autoRecharge: { enabled: false, price: { cents: 2500 } } }))
-    expect(shown()).toEqual([UNTIL, 'Auto recharge', '$25 for more credits each time you run out.', '[* Turn on]'])
+    expect(shown()).toEqual([UNTIL, 'Auto recharge', '$25 for more credits each time you run low.', '[* Turn on]'])
+  })
+
+  it('turns auto recharge on with the terms that the service reports, which it says', async () => {
+    const choice = { belowCents: 300, belowMinCents: 100, belowMaxCents: 10_000, chargeMinCents: 500, chargeMaxCents: 10_000 }
+    const { setAutoRecharge } = mountTile(account({ ...pro, autoRecharge: { enabled: false, price: { cents: 2500 }, choice } }))
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: copy.usageTileTurnOnRecharge })) })
+    expect(setAutoRecharge.mock.calls).toEqual([[true, { belowCents: 300, chargeCents: 2500 }]])
   })
 
   it('names no price of a recharge while the service reports none, or while no recharge can follow', () => {
@@ -350,7 +357,7 @@ describe('WASD Engine out-of-usage tile', () => {
     expect(shown()).toEqual([
       UNTIL, reset, '[* Use reset]',
       'Max plan', '$40 a month for about 800 images or 230 minutes of music. Cancel anytime.', '[Upgrade]',
-      'Auto recharge', '$10 for more credits each time you run out.', '[Turn on]',
+      'Auto recharge', '$10 for more credits each time you run low.', '[Turn on]',
     ])
     fireEvent.click(screen.getByRole('button', { name: copy.usageResetUse, description: reset }))
     expect(askUsageReset).toHaveBeenCalledOnce()

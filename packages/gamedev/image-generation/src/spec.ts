@@ -14,12 +14,12 @@ import { fitForSending, folderImages, MATCH_IMAGE_BYTES, MAX_READ_BYTES, MAX_SEN
 import { setGrid } from './picture.ts'
 import type { ImageAspectRatio, ImageFormat, ImageSize, Rgb, SentImage } from './types.ts'
 
-/** Nano Banana 3's image shapes, width to height. */
+/** The image shapes the tool offers, width to height. */
 export const IMAGE_ASPECT_RATIOS = [
   '1:1', '2:3', '3:2', '3:4', '4:3', '4:5', '5:4', '9:16', '16:9', '21:9', '1:4', '4:1', '1:8', '8:1',
 ] as const satisfies readonly ImageAspectRatio[]
 
-/** The resolutions of Nano Banana 3 that the tool offers. */
+/** The resolutions the tool offers. */
 export const IMAGE_SIZES = ['1K', '2K', '4K'] as const satisfies readonly ImageSize[]
 
 /** Longest prompt the API takes, with style and the tool's own sentences. */
@@ -27,9 +27,6 @@ export const MAX_PROMPT_CHARACTERS = 10_000
 
 /** Most images one request sends: Nano Banana 3 takes up to 10 of objects and 4 of characters. */
 export const MAX_IMAGES = 14
-
-/** The model that makes the images, as results name it. */
-export const MODEL_NAME = 'Nano Banana 3'
 
 /** Smallest and largest side of a saved file that a call sets with width and height. */
 const SIDE_RANGE = [16, 4096] as const

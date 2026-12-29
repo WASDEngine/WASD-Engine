@@ -1223,9 +1223,9 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'balance outcome, or null if signed out or the grant changed during the query.',
       },
       {
-        signature: '@Remote async setAutoRecharge(enabled: boolean, client: AccountClientMetadata): Promise<AccountAutoRechargeChange | null>',
+        signature: '@Remote async setAutoRecharge( enabled: boolean, client: AccountClientMetadata, terms?: AccountRechargeTerms, ): Promise<AccountAutoRechargeChange | null>',
         description: 'WASD Engine: turn the account\'s auto recharge on or off, which the WASD Engine account service offers while a ready balance\'s allowance carries `autoRecharge`; `wasdengine-allowance.ts` validates the reply.',
-        parameters: [{ name: 'enabled', description: 'whether auto recharge should be on.' }, { name: 'client', description: 'identity of the requesting UI for this call.' }],
+        parameters: [{ name: 'enabled', description: 'whether auto recharge should be on.' }, { name: 'client', description: 'identity of the requesting UI for this call.' }, { name: 'terms', description: 'when it charges the card and how much, as the account chose them; absent, it keeps the saved ones.' }],
         returns: 'the outcome, or null if signed out or the grant changed during the request.',
       },
       {
@@ -7758,7 +7758,7 @@ export const EVENT_API: readonly EventApiEntry[] = [
     signature: '\'game-mcp/tool-result\'(result: GameMcpToolResult): void',
     summary: 'A connected agent\'s call of a provider tool finished, after its result was made; `search_game_tools`, `create_game_project`, a refused call, and a call of an unknown tool do not emit it.',
     description: 'A connected agent\'s call of a provider tool finished, after its result was made; `search_game_tools`, `create_game_project`, a refused call, and a call of an unknown tool do not emit it.',
-    parameters: [{ name: 'result', description: 'the provider, tool, arguments, calling agent, Session, named model, whether the call failed or was cancelled, and the failure\'s code and message.' }],
+    parameters: [{ name: 'result', description: 'the provider, tool, arguments, calling agent, Session, named model, the value\'s metadata, whether the call failed or was cancelled, and the failure\'s code and message.' }],
   },
   {
     name: 'game-mcp/unreal-human',
@@ -8322,7 +8322,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'AccountAutoRecharge',
-    declaration: 'export interface AccountAutoRecharge {\n    readonly enabled: boolean;\n    readonly failure?: string;\n    readonly capped?: true;\n    readonly price?: AccountRechargePrice;\n}',
+    declaration: 'export interface AccountAutoRecharge {\n    readonly enabled: boolean;\n    readonly failure?: string;\n    readonly capped?: true;\n    readonly price?: AccountRechargePrice;\n    readonly choice?: AccountRechargeChoice;\n}',
   },
   {
     name: 'AccountAutoRechargeChange',
@@ -8449,12 +8449,20 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface AccountProOfferLink {\n    readonly url: string;\n    readonly monthlyCents: number;\n    readonly quiet?: true;\n}',
   },
   {
+    name: 'AccountRechargeChoice',
+    declaration: 'export interface AccountRechargeChoice {\n    readonly belowCents: number;\n    readonly belowMinCents: number;\n    readonly belowMaxCents: number;\n    readonly chargeMinCents: number;\n    readonly chargeMaxCents: number;\n}',
+  },
+  {
     name: 'AccountRechargePrice',
     declaration: 'export interface AccountRechargePrice {\n    readonly cents: number;\n    readonly samePricePlan?: \'pro\' | \'max\' | \'ultra\';\n}',
   },
   {
+    name: 'AccountRechargeTerms',
+    declaration: 'export interface AccountRechargeTerms {\n    readonly belowCents: number;\n    readonly chargeCents: number;\n}',
+  },
+  {
     name: 'AccountReferral',
-    declaration: 'export interface AccountReferral {\n    readonly url: string;\n    readonly joined: number;\n}',
+    declaration: 'export interface AccountReferral {\n    readonly url: string;\n    readonly joined: number;\n    readonly onTheWay?: number;\n}',
   },
   {
     name: 'AccountRequestCredential',
@@ -10914,7 +10922,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'GameMcpToolResult',
-    declaration: 'export interface GameMcpToolResult {\n    readonly provider: string;\n    readonly tool: string;\n    readonly args: JsonObject;\n    readonly client: GameMcpClient;\n    readonly agent?: Agent;\n    readonly model?: string;\n    readonly isError: boolean;\n    readonly cancelled: boolean;\n    readonly errorCode?: string;\n    readonly errorMessage?: string;\n}',
+    declaration: 'export interface GameMcpToolResult {\n    readonly provider: string;\n    readonly tool: string;\n    readonly args: JsonObject;\n    readonly client: GameMcpClient;\n    readonly agent?: Agent;\n    readonly model?: string;\n    readonly meta?: JsonValue;\n    readonly isError: boolean;\n    readonly cancelled: boolean;\n    readonly errorCode?: string;\n    readonly errorMessage?: string;\n}',
   },
   {
     name: 'GameMcpView',

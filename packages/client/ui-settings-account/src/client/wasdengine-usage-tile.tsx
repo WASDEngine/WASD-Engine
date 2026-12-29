@@ -28,14 +28,15 @@ import { Button, IconSparkleRegular } from '@deepseek-ai/dsh-client-ui-primitive
 import type { QuotaNoticeOwnerProps, TurnFailureOwnerProps } from '@deepseek-ai/dsh-client-ui-chat/client'
 import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {
-  AccountAllowance, AccountAutoRechargeChange, AccountNextPlan, AccountRechargePrice, AccountUsageResets,
+  AccountAllowance, AccountAutoRechargeChange, AccountNextPlan, AccountRechargePrice, AccountRechargeTerms, AccountUsageResets,
 } from '@deepseek-ai/dsh-deepseek-account/types'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import type { AccountSnapshot } from './AccountSection.tsx'
 import { AccountQuotaNotice, type AccountQuotaNoticeInjected } from './AccountQuotaNotice.tsx'
 import type { PlatformPages } from './platform-pages.ts'
 import {
-  countedResets, dollars, pageLanguage, percentFormat, PLAN_NAMES, refreshDay, resetsExpiry, usageEndsAt, useAutoRechargeChange,
+  countedResets, dollars, pageLanguage, percentFormat, PLAN_NAMES, refreshDay, reportedTerms, resetsExpiry, usageEndsAt,
+  useAutoRechargeChange,
 } from './wasdengine-allowance.tsx'
 import css from './wasdengine-usage-tile.module.css'
 
@@ -66,9 +67,10 @@ export interface WasdengineUsageTileInjected {
   /**
    * Turn auto recharge on or off, then read the balance again.
    * @param enabled - whether auto recharge should be on.
+   * @param terms - when it charges the card and how much; absent, it keeps the saved ones.
    * @returns the outcome, or null when the account is absent or changed.
    */
-  readonly setAutoRecharge: (enabled: boolean) => Promise<AccountAutoRechargeChange | null>
+  readonly setAutoRecharge: (enabled: boolean, terms?: AccountRechargeTerms) => Promise<AccountAutoRechargeChange | null>
   /** Open the dialog that asks whether to use one of the account's usage resets. */
   readonly askUsageReset: () => void
   /**
@@ -383,7 +385,8 @@ export function WasdengineUsageTile({
     setAwaitingReturn(true)
   }, [offerUrl, openPlatformPage, plansUrl])
   const changeRecharge = recharge.change
-  const turnOn = useCallback((): void => { changeRecharge(true) }, [changeRecharge])
+  const reported = allowance?.autoRecharge
+  const turnOn = useCallback((): void => { changeRecharge(true, reportedTerms(reported)) }, [changeRecharge, reported])
   if (allowance === undefined || offer === undefined) {
     return (
       <p className={css.stopped} data-wasdengine-usage-tile="stopped">
