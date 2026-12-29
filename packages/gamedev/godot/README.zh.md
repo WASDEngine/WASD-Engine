@@ -488,9 +488,11 @@ iOS 导出写出一个以游戏名中的 ASCII 字母和数字命名的 Xcode �
 | `offered()` | 用户是否用该引擎制作游戏；如果是，没有项目的文件夹也算作它的文件夹 |
 | `projectFile` | 哪种文件表明文件夹是它的项目，用作消息中的文字，例如 `a .uproject file` |
 | `project(directory, signal)` | 文件夹中或其下最近的该引擎项目的文件夹与名称，没有时为 undefined |
+| `refusesCode(directory, signal)` | 可选。该引擎的任何构建版本是否都因 C++ 代码而不能运行文件夹中的项目；是的话，“游戏”标签页会说明这一点，而不请用户安装引擎 |
 | `exporter` | 它如何导出自己的游戏：`exportWeb` 与 `exportDesktop`，请求与结果同[本插件的导出](#web-export)，以及 `unavailable(projectDir, platform, signal)`，说明这台电脑为何无法为某个平台导出项目 |
 | `open(agent, request, signal)` | 解析请求要启动的游戏：其项目、地图与画面大小、启动与停止的时限、它的 `launch`，以及可选的 `stream`，即代替 `streamFps` 与 `streamMaxWidth` 的帧流每秒帧数与最大宽度。从托盘停止 agent 的试玩会中断相应启动对引擎安装的等待 |
 | `view(signal)`、`latest()`、`watch(listener)` | 引擎的就绪程度，类型为 `GodotRuntimeView`：现在查询、最近一次已知的视图，以及每次改变后的通知 |
+| `follow(signal)` | 可选。在 `signal` 使其结束之前，留意并非由本 Host 的调用带来的变化，例如另一个 Host 完成的安装，并通过 `watch` 通知。对每个因其 Session 的文件夹而显示该引擎的“游戏”标签页，调用它一次 |
 | `install(signal)` | 安装缺少的内容，或加入正在进行的安装，并在其结束后返回视图 |
 
 游戏的 `launch` 告诉运行如何启动它：
@@ -511,7 +513,7 @@ iOS 导出写出一个以游戏名中的 ASCII 字母和数字命名的 Xcode �
 
 处理各引擎游戏的插件（例如 [WASD Engine 插件](../wasd-plugins/README.zh.md)）用 `ctx.godot.gameProject(workingDirectory, requested, signal)` 查找项目：请求指名的项目，或文件夹中最近的项目，并给出其 `engine`、文件夹与名称。两个引擎的项目距工作目录同样近时，Godot 的优先。没有项目时抛出 `GodotProjectError`，其消息写明用户所用的每个引擎的项目中有什么。`exportWeb`、`exportDesktop` 与 `record` 接受任何引擎的项目。这台电脑无法完成的导出在构建任何内容之前就以代码 `GAME_EXPORT_UNAVAILABLE`（`EXPORT_UNAVAILABLE`）失败，因此发布可以略过该平台。`ctx.godot.exportUnavailable(projectDir, platform, signal)` 可事先给出原因，没有时为 undefined：Godot 项目在任何电脑上都能导出为 `web`、`windows` 与 `macos`，而尚未就绪的引擎只在导出时说明它缺少什么。`ctx.godot.writeZip({ folder, files, prefix, destination }, signal)` 按桌面构建与网站上传的需要，把构建中的文件打包成一个新的 ZIP 文件，大小不限：程序在 macOS 解压后仍可运行，链接仍是链接，已经压缩的格式按原样存储。
 
-Session 的文件夹决定 **运行** 启动哪个引擎，以及“游戏”标签页显示哪个引擎的就绪程度：文件夹中有 Godot 项目时为 Godot，否则为其中项目所属的引擎。文件夹中没有项目，或文件夹已不存在（例如位于未连接的磁盘上）时，标签页显示用户[为新游戏选中](../game-engines/README.zh.md#the-engine-of-a-new-game)的引擎，没有时显示用户选择的某个引擎；Session 运行过游戏之后，标签页显示其最近一个游戏的引擎。在包含许多子文件夹的文件夹中查找项目可能需要数秒：用户选择的引擎全部就绪时，标签页立即显示其状态，找到项目后再改为显示项目所属的引擎；否则标签页会等待查找结束，以免写明项目并不需要的引擎。其他引擎缺少内容时，标签页写明该引擎，并请用户查看「设置 › 通用」；安装失败后，**重试** 会调用该引擎的 `install`。
+Session 的文件夹决定 **运行** 启动哪个引擎，以及“游戏”标签页显示哪个引擎的就绪程度：文件夹中有 Godot 项目时为 Godot，否则为其中项目所属的引擎。文件夹中没有项目，或文件夹已不存在（例如位于未连接的磁盘上）时，标签页显示用户[为新游戏选中](../game-engines/README.zh.md#the-engine-of-a-new-game)的引擎，没有时显示用户选择的某个引擎；Session 运行过游戏之后，标签页显示其最近一个游戏的引擎。在包含许多子文件夹的文件夹中查找项目可能需要数秒：用户选择的引擎全部就绪时，标签页立即显示其状态，找到项目后再改为显示项目所属的引擎；否则标签页会等待查找结束，以免写明项目并不需要的引擎。Unreal Engine 未安装时，标签页说明 WASD Engine 现在只运行自己的构建版本，不再运行来自 Epic Games 的引擎，并请用户前往「设置 › 通用」；但如果 Session 的项目含有 C++ 代码，该构建版本永远不能运行它，标签页就说明 WASD Engine 无法运行此项目。安装失败后，**重试** 会调用该引擎的 `install`。
 
 ### 项目中的 Blender 文件
 

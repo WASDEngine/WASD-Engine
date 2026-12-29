@@ -1,4 +1,5 @@
 /** The tools that change a project through its windowless editor, or package it, against a stand-in engine. */
+import { execFileSync } from 'node:child_process'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import sharp from 'sharp'
@@ -6,7 +7,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { statusMessage } from '../src/installation.ts'
 import { callTool, text } from './composition.ts'
 import type { FakeUnrealConfig } from './fake-unreal.ts'
-import { writeFiles } from './scratch.ts'
+import { scratch, utf16, writeFiles } from './scratch.ts'
 import { studio, type Studio } from './studio.ts'
 
 const tool = (name: string, description = 'Does it.'): object => ({ name, description, inputSchema: { type: 'object', properties: { path: { type: 'string' } } } })
@@ -16,12 +17,16 @@ const TOOLSETS = [
   { name: 'Looks.CaptureToolset', tools: ['One', 'Many', 'Plain', 'Done', 'List'].map(name => tool(`Looks.CaptureToolset.${name}`)) },
 ]
 
-/** What the script that saves the project's changes returns; a part of its text names it. */
-const SAVES = '_wasd_save()'
+/** The script that saves the project's changes, and the one that only looks at them, by a part of their text. */
+const SAVES = '_wasd_save(True)'
+const LOOKS = '_wasd_save(False)'
+
+/** What these scripts return. */
+const saves = (saved: string[], unsaved: string[] = [], lacking: object[] = []): object => ({ value: { saved, unsaved, lacking } })
 
 /** A project with an editor that has some tools; what the editor changed is saved unless `code` says otherwise. */
 async function withEditor(editor: FakeUnrealConfig['editor'] = {}, ...options: [Parameters<typeof studio>[1]?]): Promise<Studio> {
-  const code = { [SAVES]: { value: { saved: [], unsaved: [] } }, ...editor.code }
+  const code = { [SAVES]: saves([]), ...editor.code }
   const made = await studio({ editor: { toolsets: TOOLSETS, ...editor, code } }, ...options)
   await writeFiles(made.work, { 'Race.uproject': '{}' })
   return made
@@ -58,7 +63,7 @@ describe('unreal_edit', () => {
   it('runs calls in order, saves, and reports what the editor logged', async () => {
     const made = await withEditor({
       tools: { 'Levels.LevelToolset.LoadLevel': { value: { refPath: '/Game/A.A' } }, 'Looks.CaptureToolset.Plain': { value: 'plain words' }, 'Looks.CaptureToolset.Done': {} },
-      code: { [SAVES]: { value: { saved: ['/Game/A'], unsaved: ['/Temp/Untitled_1'] } } },
+      code: { [SAVES]: saves(['/Game/A'], ['/Temp/Untitled_1']) },
       logs: [{ level: 'warning', message: 'careful' }, { level: 'stdout', message: 'noise' }],
     })
     const result = await made.call('unreal_edit', { calls: [{ tool: 'LevelToolset.LoadLevel', args: { path: '/Game/A' } }, { tool: 'CaptureToolset.Plain' }, { tool: 'CaptureToolset.Done' }] })
@@ -76,7 +81,7 @@ describe('unreal_edit', () => {
   it('stops at the first call that fails, keeps what came before, and quotes its reason once', async () => {
     const made = await withEditor({
       tools: { 'Levels.LevelToolset.LoadLevel': { error: 'no such level' }, 'Looks.CaptureToolset.Done': {} },
-      code: { [SAVES]: { value: { saved: ['/Game/B'], unsaved: [] } } },
+      code: { [SAVES]: saves(['/Game/B']) },
       logs: [{ level: 'error', message: 'Tool failed: no such level' }, { level: 'error', message: 'another' }],
     })
     const calls = [{ tool: 'CaptureToolset.Done' }, { tool: 'LevelToolset.LoadLevel' }, { tool: 'CaptureToolset.Done' }]
@@ -174,7 +179,7 @@ describe('unreal_python', () => {
     // The editor answers with the first 400 lines and how many more there were.
     const lines = Array.from({ length: 10_000 }, (_, index) => `line ${index}`)
     const made = await withEditor({ code: {
-      [SAVES]: { value: { saved: ['/Game/A'], unsaved: [] } }, many: { value: [1, 2], output: lines }, bad: { error: 'Traceback:\nboom' }, quiet: {},
+      [SAVES]: saves(['/Game/A']), many: { value: [1, 2], output: lines }, bad: { error: 'Traceback:\nboom' }, quiet: {},
     } })
     expect(text(await made.call('unreal_python', { code: 'many' }))).toBe([...lines.slice(0, 60), '… 9940 more lines', 'Value: [1,2]', '', 'Saved /Game/A.'].join('\n'))
     expect(text(await made.call('unreal_python', { code: 'bad' }))).toBe('The code failed:\nTraceback:\nboom\n\nSaved /Game/A.')
@@ -190,6 +195,192 @@ describe('unreal_python', () => {
     expect(await failure(made, 'unreal_python', { code: 'where', where: 'game' })).toContain('unreal_run')
     await made.call('unreal_run')
     expect(text(await made.call('unreal_python', { code: 'where', where: 'game' }))).toBe('Value: "here"\n\nThe game logged:\n- error: Accessed None')
+  })
+})
+
+/** An editor for the script that saves its changes: what changed, what is there, and what the files of assets refer to. */
+interface ChangedEditor {
+  /** The changed packages, in the order in which the editor lists them. */
+  readonly changed: readonly string[]
+  /** The hard references in the files of assets; one that was never saved has no file. */
+  readonly uses?: Readonly<Record<string, readonly string[]>>
+  /** The content folders that hold assets. */
+  readonly folders?: readonly string[]
+  /** The C++ modules that are loaded. */
+  readonly modules?: readonly string[]
+  /** The folder of the engine, the project, and the plugin Extra, with their configuration. */
+  readonly root?: string
+}
+
+/** Stands in for Unreal's Python module, and runs a script as the editor does. */
+const FAKE_UNREAL = `
+import ast, json, os, sys, types
+given = json.loads(sys.argv[1])
+calls = []
+
+class Package:
+    def __init__(self, name):
+        self.name = name
+    def get_name(self):
+        return self.name
+
+packages = {name: Package(name) for name in given['changed']}
+
+def write(names):
+    for name in names:
+        # Asking where to save a level takes a window; the changed files of a level's actors are saved with the level.
+        root, _, path = name[1:].partition('/')
+        for saved in [other for other in packages if other == name or other.startswith(f'/{root}/__ExternalActors__/{path}/')]:
+            if root != 'Temp':
+                del packages[saved]
+
+class Files:
+    def get_dirty_map_packages():
+        return [package for name, package in packages.items() if 'Maps' in name and '__External' not in name]
+    def get_dirty_content_packages():
+        return [package for package in packages.values() if package not in Files.get_dirty_map_packages()]
+    def save_dirty_packages(maps, content):
+        calls.append('everything')
+        write([*packages])
+    def save_packages(chosen, only_dirty):
+        calls.append(sorted(package.name for package in chosen))
+        write([package.name for package in chosen])
+
+class Registry:
+    def get_dependencies(self, name, options):
+        return given['uses'].get(name)
+    def has_assets(self, path, recursive):
+        return recursive and path in given['folders']
+
+def options(*, include_soft_package_references):
+    assert not include_soft_package_references
+
+unreal = types.SimpleNamespace(
+    EditorLoadingAndSavingUtils=Files,
+    AssetRegistryHelpers=types.SimpleNamespace(get_asset_registry=Registry),
+    AssetRegistryDependencyOptions=options,
+    find_package=lambda name: Package(name) if name in given['modules'] else None,
+    Paths=types.SimpleNamespace(
+        engine_config_dir=lambda: 'Engine/Config/', project_config_dir=lambda: 'Race/Config/',
+        convert_relative_path_to_full=lambda path: os.path.join(given['root'], path)),
+    PluginBlueprintLibrary=types.SimpleNamespace(
+        get_enabled_plugin_names=lambda: ['Extra'], get_plugin_base_dir=lambda name: 'Plugins/' + name))
+tree, scope = ast.parse(sys.stdin.read()), {'unreal': unreal}
+value = ast.Expression(tree.body.pop().value)
+exec(compile(tree, 'script', 'exec'), scope)
+print(json.dumps({**eval(compile(value, 'script', 'eval'), scope), 'calls': calls}))
+`
+
+/** What the script that saves an editor's changes, or only looks at them, does, and what it returns. */
+async function savesOf(
+  { changed, uses = {}, folders = ['/Niagara'], modules = ['/Script/Niagara', '/Script/UMG'], root = '' }: ChangedEditor, call = SAVES,
+): Promise<object> {
+  const made = await withEditor()
+  await made.call('unreal_python', { code: '1' })
+  const script = (await made.requests('eval')).map(({ code }) => code as string).find(code => code.includes(SAVES))
+  const editor = JSON.stringify({ changed, uses, folders, modules, root: root || await scratch() })
+  return JSON.parse(execFileSync(process.platform === 'win32' ? 'python' : 'python3', ['-I', '-B', '-c', FAKE_UNREAL, editor], {
+    input: script?.replace(SAVES, call), encoding: 'utf8', windowsHide: true,
+  })) as object
+}
+
+describe('saving what the editor changed', () => {
+  it('saves everything but a level that has no path yet', async () => {
+    const changed = ['/Game/Maps/Yard', '/Game/Rock', '/Temp/Maps/Untitled_1']
+    expect(await savesOf({ changed, uses: { '/Game/Rock': ['/Engine/Rock', '/Game/Gone', '/Script/Niagara', '/Niagara/Spark'] } })).toEqual({
+      calls: ['everything'], saved: ['/Game/Maps/Yard', '/Game/Rock'], unsaved: ['/Temp/Maps/Untitled_1'], lacking: [],
+    })
+    expect(await savesOf({ changed: ['/Temp/Maps/Untitled_1'] })).toEqual({ calls: [], saved: [], unsaved: ['/Temp/Maps/Untitled_1'], lacking: [] })
+  })
+
+  it('leaves an asset unsaved that uses content or classes of a plugin that is not there, and saves the others', async () => {
+    const changed = ['/Game/Chair', '/Game/Maps/Yard', '/Game/New', '/Game/Rock', '/Game/Water', '/Temp/Maps/Untitled_1']
+    const uses = {
+      '/Game/Chair': ['/DatasmithContent/Materials/Glass', '/DatasmithContent/Materials/Wood', '/Niagara/Spark', '/Script/DatasmithContent'],
+      '/Game/Rock': ['/Game/Moss', '/Script/UMG'],
+      '/Game/Water': ['/ControlRigModules/Arm', '/Script/WaterCore'],
+    }
+    const unsaved = ['/Game/Chair', '/Game/Water', '/Temp/Maps/Untitled_1']
+    const lacking = [{ asset: '/Game/Chair', names: ['DatasmithContent'] }, { asset: '/Game/Water', names: ['ControlRigModules', 'WaterCore'] }]
+    const others = ['/Game/Maps/Yard', '/Game/New', '/Game/Rock']
+    expect(await savesOf({ changed, uses })).toEqual({ calls: [others], saved: others, unsaved, lacking })
+    expect(await savesOf({ changed: unsaved, uses })).toEqual({ calls: [], saved: [], unsaved, lacking })
+    expect(await savesOf({ changed, uses }, LOOKS)).toEqual({ calls: [], saved: [], unsaved: changed, lacking })
+  })
+
+  it('saves an asset whose module moved to one that is there, as the configuration of the engine, a plugin, or the project says', async () => {
+    const root = await scratch()
+    await writeFiles(root, {
+      'Engine/Config/BaseEngine.ini': '[CoreRedirects]\n+ClassRedirects=(OldName="/Script/OldFx.Spark",NewName="/Script/Niagara.Spark")\n'
+        + '+ClassRedirects=(OldName="/Script/WaterCore.Lake",NewName="/Script/WaterCore.Pond")\n+ClassRedirects=(OldName="/Script/Movie.Old", NewName="/Script/Film.New")\n',
+      'Plugins/Extra/Config/DefaultExtra.ini': '[CoreRedirects]\n+StructRedirects=(OldName="/Script/OldExtra.Row", NewName="/Script/UMG.Row")\n',
+      'Race/Config/DefaultEngine.ini': utf16('[CoreRedirects]\r\n+ClassRedirects=(OldName="/Script/Rennen.Zoë",NewName="/Script/UMG.Zoë")\r\n'),
+      'Off/Config/DefaultOff.ini': '[CoreRedirects]\n+ClassRedirects=(OldName="/Script/Gone.Thing",NewName="/Script/UMG.Thing")\n',
+    })
+    const modules = { Fx: 'OldFx', Row: 'OldExtra', Racer: 'Rennen', Lake: 'WaterCore', Movie: 'Movie', Thing: 'Gone' }
+    const assets = Object.entries(modules).map(([name, module]) => [`/Game/${name}`, [`/Script/${module}`]] as const)
+    expect(await savesOf({ root, changed: assets.map(([asset]) => asset), uses: Object.fromEntries(assets) })).toMatchObject({
+      saved: ['/Game/Fx', '/Game/Racer', '/Game/Row'],
+      lacking: [{ asset: '/Game/Lake', names: ['WaterCore'] }, { asset: '/Game/Movie', names: ['Movie'] }, { asset: '/Game/Thing', names: ['Gone'] }],
+    })
+  })
+
+  it('leaves the level of such an actor unsaved, which would save the actor\'s own file too', async () => {
+    const actor = '/Game/__ExternalActors__/Maps/Yard/0/AB/XYZ'
+    const lawn = '/Game/__ExternalActors__/Maps/Yard2/0/CD/XYZ'
+    const uses = { [actor]: ['/Script/WaterCore'], '/Game/Maps/Yard': ['/DatasmithContent/Materials/Glass'] }
+    const changed = [actor, lawn, '/Game/Maps/Yard', '/Game/Maps/Yard2']
+    expect(await savesOf({ changed, uses })).toEqual({
+      calls: [['/Game/Maps/Yard2', lawn]], saved: ['/Game/Maps/Yard2', lawn], unsaved: ['/Game/Maps/Yard', actor],
+      lacking: [{ asset: '/Game/Maps/Yard', names: ['DatasmithContent', 'WaterCore'] }, { asset: actor, names: ['WaterCore'] }],
+    })
+    // The actor's own file can be saved while its level, which another plugin holds back, cannot.
+    expect(await savesOf({ changed: [lawn, '/Game/Maps/Yard2'], uses: { '/Game/Maps/Yard2': ['/Script/WaterCore'] } })).toMatchObject({
+      calls: [[lawn]], saved: [lawn], unsaved: ['/Game/Maps/Yard2'],
+    })
+  })
+
+  it('says what stayed unsaved, what it uses, and what the user can do', async () => {
+    const lacking = [{ asset: '/Game/Chair', names: ['DatasmithContent'] }, { asset: '/Game/Maps/Yard', names: ['DatasmithContent', 'WaterCore'] }]
+    const code = { [SAVES]: saves(['/Game/Rock'], ['/Game/Chair', '/Game/Maps/Yard', '/Temp/Untitled_1'], lacking) }
+    const made = await withEditor({ tools: { 'Looks.CaptureToolset.Done': {} }, code })
+    const said = [
+      'Saved /Game/Rock.',
+      'Not saved: /Temp/Untitled_1. A level that was never saved needs a path first, such as with EditorToolset.LevelToolset.CreateLevel.',
+      'Not saved: /Game/Chair (uses DatasmithContent), /Game/Maps/Yard (uses DatasmithContent and WaterCore). The editor has no plugin or C++ module of these names, '
+      + 'and saving an asset would remove for good what it uses of them. Its changes last until the editor ends; unreal_stop with editor: true drops them. '
+      + 'Tell the user, who can bring back a plugin that holds only content by copying its folder into the project\'s Plugins folder. Once the user agreed to lose '
+      + 'what is missing, save an asset with unreal_python: unreal.EditorLoadingAndSavingUtils.save_packages([unreal.find_package("/Game/Chair")], True)',
+    ].join('\n')
+    expect(text(await made.call('unreal_edit', { calls: [{ tool: 'CaptureToolset.Done' }] }))).toBe(`1. Looks.CaptureToolset.Done: done\n\n${said}`)
+    expect(text(await made.call('unreal_python', { code: '1' }))).toBe(`The code ran.\n\n${said}`)
+  })
+
+  it('runs no tool of the editor that saves by itself while an asset must stay unsaved', async () => {
+    const groups = { AssetToolset: ['SaveAsset'], EditorAppToolset: ['CloseEditorForAsset'], LevelToolset: ['CommitLevelInstance', 'LoadLevel', 'SaveActor', 'SaveCurrentLevel'] }
+    const names = Object.entries(groups).flatMap(([group, tools]) => tools.map(name => `EditorToolset.${group}.${name}`))
+    const toolsets = Object.keys(groups).map(group => ({ name: `EditorToolset.${group}`, tools: names.filter(name => name.includes(`.${group}.`)).map(name => tool(name)) }))
+    const tools = Object.fromEntries(names.map(name => [name, {}]))
+    const held = { toolsets, tools, code: { [LOOKS]: saves([], ['/Game/Chair'], [{ asset: '/Game/Chair', names: ['DatasmithContent'] }]) } }
+    const made = await withEditor(held)
+    const run = async (name: string, args: object = {}): Promise<string> => text(await made.call('unreal_edit', { calls: [{ tool: name, args }], save: false }))
+    const saving: [string, object?][] = [
+      ['AssetToolset.SaveAsset', { assetPath: '/Game/Rock' }], ['LevelToolset.SaveActor'], ['LevelToolset.SaveCurrentLevel'], ['LevelToolset.CommitLevelInstance', { bDiscard: false }],
+      ['LevelToolset.LoadLevel', { levelPath: '/Game/Yard', unsavedChangesPolicy: 'Save' }], ['EditorAppToolset.CloseEditorForAsset', { assetPath: '/Game/Rock', unsavedChanges: 'Save' }],
+    ]
+    for (const [name, args] of saving) {
+      expect(await run(name, args)).toBe(
+        `1. EditorToolset.${name}: failed: The editor changed assets that would lose for good what they use of missing plugins if they were saved: /Game/Chair (uses `
+        + 'DatasmithContent). This tool saves by itself, so leave it out: the edit saves the other assets afterwards.')
+    }
+    expect(await made.requests('tool')).toEqual([])
+    // Without such an argument these save nothing.
+    const others: [string, object][] = [
+      ['LevelToolset.CommitLevelInstance', { bDiscard: true }], ['LevelToolset.LoadLevel', { levelPath: '/Game/Save' }], ['EditorAppToolset.CloseEditorForAsset', { unsavedChanges: 'Discard' }],
+    ]
+    for (const [name, args] of others) expect(await run(name, args)).toBe(`1. EditorToolset.${name}: done`)
+    await made.configure({ editor: { ...held, code: { [LOOKS]: saves([], ['/Game/Rock']) } } })
+    for (const [name, args] of saving) expect(await run(name, args)).toBe(`1. EditorToolset.${name}: done`)
   })
 })
 
@@ -251,6 +442,16 @@ describe('a project of another Unreal Engine', () => {
     await writeFiles(made.work, { 'Race.uproject': naming('5.3'), 'Config/CommandLineAliases.ini': '[CommandLineAliases]\nLook=-log\n' })
     expect(await failure(made, 'unreal_python', { code: '1', convert: true })).toContain('CommandLineAliases.ini')
     expect(await file(made)).toBe(naming('5.3'))
+  })
+
+  it('needs a plugin that the build lacks before anyone is asked to convert it', async () => {
+    const made = await withEditor()
+    const older = '{"EngineAssociation": "5.3", "Plugins": [{"Name": "Water", "Enabled": true}]}'
+    await writeFiles(made.work, { 'Race.uproject': older })
+    for (const convert of [false, true]) {
+      expect(await failure(made, 'unreal_python', { code: '1', convert })).toContain('Race uses the plugin Water, which WASD Engine\'s build of Unreal Engine does not have.')
+    }
+    expect(await file(made)).toBe(older)
   })
 })
 

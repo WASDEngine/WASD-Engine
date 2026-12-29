@@ -86,11 +86,14 @@ function EngineSwitch({ engine, on, last, refusal, toggle, install, accept, t }:
   readonly refusal: string | undefined
 } & Pick<EnginesRowProps, 'toggle' | 'install' | 'accept' | 't'>) {
   const kept = on && last
+  // Its games may have run in an Unreal Engine from Epic Games, which an update of WASD Engine stopped using.
+  const waits = on && engine.id === 'unreal' && engine.state === 'missing' && engine.needs === 'agreement'
   const title = t(`${engine.id}.title`)
   const flip = useCallback((): void => { toggle(engine.id) }, [engine.id, toggle])
   return <div className={css.engine} data-engine={engine.id}>
     <div className={css.name}>
       <span>{title}</span>
+      {waits && <p className={css.ownBuild}>{t('settings.ownBuild')}</p>}
       <EngineStatus engine={engine} chosen={on} refusal={refusal} install={install} accept={accept} t={t} />
     </div>
     <Switch checked={on} label={t('settings.use', { engine: title })} title={kept ? t('settings.last') : undefined}

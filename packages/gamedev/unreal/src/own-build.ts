@@ -183,7 +183,9 @@ export type OwnBuildFound =
   | { readonly state: 'downloadable'; readonly bytes?: number; readonly pluginOnly?: true }
   /** A source checkout's build lacks the plugin compiled from this source. */
   | { readonly state: 'failed'; readonly message: string }
-  /** No build is published, or none for this computer, which only the manifest tells once it was read. */
+  /** The settings turn downloads off, and the build or the plugin for it is missing. */
+  | { readonly state: 'off' }
+  /** No build is published for this computer, which only the manifest tells once it was read. */
   | { readonly state: 'unavailable' }
 
 /** What a look at the add-on for packaging games for another system found. */
@@ -397,7 +399,8 @@ export class OwnBuildInstaller {
       if (await exists(plugin(folder), 'file')) return { state: 'installed', engine, plugin: plugin(folder) }
     }
     const { artifact } = this
-    if (manifestUrl === '' || artifact === null) return { state: 'unavailable' }
+    if (manifestUrl === '') return { state: 'off' }
+    if (artifact === null) return { state: 'unavailable' }
     const only = hasBuild ? { pluginOnly: true } as const : {}
     if (artifact === undefined) return { state: 'downloadable', ...only }
     const parts = hasBuild ? [] : [...artifact.parts, ...listedTargets(artifact).flatMap(([, target]) => target.parts)]

@@ -19,6 +19,9 @@ const SOURCE_DIGITS = createHash('sha256').update('Source/WasdEngine/Private/A.c
 
 const AGREEMENT = { version: EPIC_TERMS.version, exportNotice: EXPORT_NOTICE, acceptedAt: '2026-12-17T00:00:00.000Z' }
 
+const DOWNLOADS_OFF = 'WASD Engine\'s settings turn off the download of its build of Unreal Engine: ownBuildManifestUrl is empty. The build, or the plugin of this '
+  + 'version of WASD Engine for it, is not installed.'
+
 const NO_BUILD = 'WASD Engine has no build of Unreal Engine for this computer. Its builds run on Macs with Apple silicon and macOS 14 or later, and on Windows PCs with an '
   + 'Intel or AMD processor.'
 
@@ -300,6 +303,75 @@ describe('a computer without a build', () => {
   })
 })
 
+describe('settings that turn downloads off', () => {
+  it('are named as the reason, not the computer, and an installed build still runs', async () => {
+    const own = installer({ state: 'off' })
+    const { installation, data } = await computer(own)
+    await acceptLicense(data)
+    expect(await installation.view()).toEqual({ state: 'unsupported', off: true })
+    await expect(installation.require(going)).rejects.toMatchObject({ code: 'UNREAL_UNAVAILABLE', message: DOWNLOADS_OFF })
+    own.found = INSTALLED
+    expect(await installation.require(going)).toEqual(READY)
+    expect(own.installs).toEqual([])
+  })
+})
+
+describe('a view that somebody follows', () => {
+  /** How often the installer was asked for the build. */
+  const counted = (own: FakeInstaller): (() => number) => {
+    let looks = 0
+    const { find } = own
+    own.find = (source) => {
+      looks += 1
+      return find(source)
+    }
+    return () => looks
+  }
+
+  it('shows the build that another copy of WASD Engine installs, for a user who builds games with Unreal, and then looks no more', async () => {
+    const own = installer()
+    const looks = counted(own)
+    let wanted = false
+    const { installation, data, states } = await computer(own, { wanted: () => wanted })
+    await acceptLicense(data)
+    expect(await installation.view()).toMatchObject({ state: 'missing', needs: 'agreement' })
+    await until(() => states.length > 0)
+    const before = looks()
+    own.found = INSTALLED
+    await delay(50)
+    const stop = new AbortController()
+    installation.follow(stop.signal)
+    await delay(50)
+    // Nobody followed at first, and then the user built no games with Unreal.
+    expect(looks()).toBe(before)
+    wanted = true
+    await until(() => installation.latest().state === 'ready')
+    expect(states.at(-1)).toEqual(READY)
+    const found = looks()
+    await delay(50)
+    expect(looks()).toBe(found)
+    stop.abort()
+  })
+
+  it.each([
+    ['nobody follows it any more', async (_installation: UnrealInstallation, stop: AbortController) => { stop.abort(); await delay(20) }],
+    ['the plugin stopped', async (installation: UnrealInstallation) => { await installation.dispose() }],
+  ])('is looked at no more once %s', async (_end, end) => {
+    const own = installer()
+    const looks = counted(own)
+    const { installation } = await computer(own, { wanted: () => true })
+    const stop = new AbortController()
+    installation.follow(stop.signal)
+    await until(() => looks() > 1)
+    // The follower reads nothing from the network by itself.
+    expect(own.reads).toBe(0)
+    await end(installation, stop)
+    const ended = looks()
+    await delay(50)
+    expect(looks()).toBe(ended)
+  })
+})
+
 describe('a download', () => {
   it('brings only the plugin of a newer WASD Engine for a build that is there, once the user accepted Epic\'s license in an earlier run', async () => {
     const own = installer({ state: 'downloadable', pluginOnly: true })
@@ -537,6 +609,7 @@ describe('the add-ons for games of other systems', () => {
 describe('statusMessage', () => {
   it('tells what to do in each state', () => {
     expect(statusMessage({ state: 'unsupported' })).toBe(NO_BUILD)
+    expect(statusMessage({ state: 'unsupported', off: true })).toBe(DOWNLOADS_OFF)
     expect(statusMessage({ state: 'missing', needs: 'agreement' })).toBe('Before WASD Engine runs Unreal Engine, the user accepts Epic\'s license for WASD Engine\'s own build '
       + 'of it in Settings › General, under Game engines. Only the user can accept it. WASD Engine runs no other Unreal Engine, also none that the user installed from '
       + 'Epic Games.')

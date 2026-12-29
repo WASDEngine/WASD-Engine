@@ -34,12 +34,12 @@ async function setUp(
 describe('checkStart', () => {
   it('takes a project made with Blueprints, and refuses one with C++ code, which the build cannot compile', async () => {
     const blueprint = await setUp({})
-    await checkStart(blueprint.engine, blueprint.project)
+    await checkStart(blueprint.engine, blueprint.project, going)
     const code = await setUp({}, { 'Source/GameEditor.Target.cs': '' })
     const refusal = {
-      code: 'UNREAL_PROJECT', message: expect.stringContaining('Game has C++ code, its own or a plugin\'s, which WASD Engine\'s build of Unreal Engine cannot compile') as string,
+      code: 'UNREAL_PROJECT', message: expect.stringMatching(/^Game has C\+\+ code of its own, in .*, which WASD Engine's build of Unreal Engine cannot compile, /u) as string,
     }
-    await expect(checkStart(code.engine, code.project)).rejects.toMatchObject(refusal)
+    await expect(checkStart(code.engine, code.project, going)).rejects.toMatchObject(refusal)
     const folder = defaultPackageFolder(code.project)
     await expect(packageGame(code.host, code.engine, code.project, { configuration: 'shipping', folder }, going)).rejects.toMatchObject(refusal)
     expect(await code.programs()).toEqual([])
@@ -55,13 +55,13 @@ describe('a path that Unreal misreads', () => {
     const project = await readProject(join(folder, path))
     const refusal = { code: 'UNREAL_PROJECT', message: expect.stringContaining(`cannot open ${project.file}: it misreads $ in a project's path.`) as string }
     const out = join(folder, 'out')
-    await expect(checkStart(engine, project)).rejects.toMatchObject(refusal)
+    await expect(checkStart(engine, project, going)).rejects.toMatchObject(refusal)
     await expect(packageGame(host, engine, project, { configuration: 'shipping', folder: out }, going)).rejects.toMatchObject(refusal)
     expect(await programs()).toEqual([])
     expect(await exists(out, 'folder')).toBe(false)
     const windows = await setUp({}, {}, 'windows')
     await writeFiles(windows.folder, { [path]: '{}' })
-    await checkStart(windows.engine, await readProject(join(windows.folder, path)))
+    await checkStart(windows.engine, await readProject(join(windows.folder, path)), going)
   })
 
   it.each([
@@ -85,7 +85,7 @@ describe('a project of another Unreal Engine', () => {
     const { host, engine, project, programs } = await setUp({}, made('5.10'))
     const refusal = { code: 'UNREAL_PROJECT', message: expect.stringContaining('Game was made with Unreal Engine 5.10, and WASD Engine runs Unreal Engine 5.9,') as string }
     const folder = defaultPackageFolder(project)
-    await expect(checkStart(engine, project)).rejects.toMatchObject(refusal)
+    await expect(checkStart(engine, project, going)).rejects.toMatchObject(refusal)
     await expect(packageGame(host, engine, project, { configuration: 'shipping', folder }, going)).rejects.toMatchObject(refusal)
     expect(await programs()).toEqual([])
     expect(await exists(folder, 'folder')).toBe(false)
@@ -94,7 +94,7 @@ describe('a project of another Unreal Engine', () => {
   it('opens and is packaged as it is when that one is older, since neither saves its assets', async () => {
     const { host, engine, project, programs } = await setUp({}, made('5.3'), 'windows')
     const before = await readFile(project.file, 'utf8')
-    await checkStart(engine, project)
+    await checkStart(engine, project, going)
     await packageGame(host, engine, project, { configuration: 'shipping', folder: defaultPackageFolder(project) }, going)
     expect(await programs()).toEqual(['AutomationTool.dll'])
     expect(await readFile(project.file, 'utf8')).toBe(before)
@@ -109,14 +109,14 @@ describe('the aliases of command-line options', () => {
   ])('refuse a project whose aliases, in %s, would take the place of the options that keep Unreal without a window', async (_how, aliases) => {
     const { host, engine, project, programs } = await setUp({}, { 'Config/CommandLineAliases.ini': aliases })
     const refusal = { code: 'UNREAL_PROJECT', message: expect.stringContaining('Game\'s Config/CommandLineAliases.ini names aliases') as string }
-    await expect(checkStart(engine, project)).rejects.toMatchObject(refusal)
+    await expect(checkStart(engine, project, going)).rejects.toMatchObject(refusal)
     await expect(packageGame(host, engine, project, { configuration: 'shipping', folder: join(project.dir, '..', 'out') }, going)).rejects.toMatchObject(refusal)
     expect(await programs()).toEqual([])
   })
 
   it('change nothing as comments, or in another section', async () => {
     const { engine, project } = await setUp({}, { 'Config/CommandLineAliases.ini': '[Other]\nAgentMode=-log\n[CommandLineAliases]\n; none\n' })
-    await checkStart(engine, project)
+    await checkStart(engine, project, going)
   })
 })
 
@@ -362,7 +362,7 @@ describe('stageGame', () => {
     // The Mac's own game program has the plugin's code.
     const plugin = await setUp({}, { 'Game.uproject': '{"Plugins":[{"Name":"MetaHumanCharacter","Enabled":true}]}' })
     await expect(stage(plugin, { target: GAME_TARGETS.windows, support: WINDOWS_ADD_ON })).rejects.toMatchObject({
-      code: 'GAME_EXPORT_UNAVAILABLE', message: expect.stringContaining('turns on the plugin MetaHumanCharacter, whose code is not in the games') as string,
+      code: 'GAME_EXPORT_UNAVAILABLE', message: expect.stringContaining('Game uses the plugin MetaHumanCharacter, whose code is not in the games') as string,
     })
     expect(await plugin.programs()).toEqual([])
     const failing = await setUp({ package: { exitCode: 25, stdout: 'Cook: ERROR: no such map\n' } })

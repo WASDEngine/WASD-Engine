@@ -87,6 +87,10 @@ export class FakeEngine implements GameEngineProvider {
   readonly opened: GodotRunRequest[] = []
   /** The listeners that watch the view. */
   readonly listeners = new Set<() => void>()
+  /** The folders whose projects have C++ code that no build of the engine runs. */
+  readonly coded = new Set<string>()
+  /** The signals of the lookouts that the engine was asked for. */
+  readonly lookouts: AbortSignal[] = []
   /** Fields of the launch that a spec replaces. */
   launch: Partial<GameEngineLaunch> = {}
   /** The stream settings of its games, if it has its own. */
@@ -108,6 +112,14 @@ export class FakeEngine implements GameEngineProvider {
     const dir = basename(path) === PROJECT_FILE ? dirname(path) : path
     const found = await access(join(dir, PROJECT_FILE)).then(() => true, () => false)
     return found ? { dir, name: 'Fake world' } : undefined
+  }
+
+  async refusesCode(dir: string): Promise<boolean> {
+    return this.coded.has(dir)
+  }
+
+  follow(signal: AbortSignal): void {
+    this.lookouts.push(signal)
   }
 
   async open(_agent: unknown, request: GodotRunRequest, signal: AbortSignal): Promise<GameEngineGame> {

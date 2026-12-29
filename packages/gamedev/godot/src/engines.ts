@@ -177,6 +177,20 @@ export interface GameEngineProvider extends EngineReadiness {
    */
   project(path: string, signal: AbortSignal): Promise<Omit<GameProject, 'engine'> | undefined>
   /**
+   * Tell whether none of the engine's builds runs a project because of its C++ code, so that the Game tab does not ask the
+   * user to install the engine for it. Absent for an engine that runs every project.
+   * @param dir - the project's folder, as {@link project} found it.
+   * @param signal - cancellation.
+   * @returns whether it does; false also while the project's files cannot be read, which the start of its game reports.
+   */
+  refusesCode?(dir: string, signal: AbortSignal): Promise<boolean>
+  /**
+   * Look out for what no call of this Host changes, such as an installation by another Host, and tell the watchers of the
+   * view. Called once for each stream that reports the engine for the folder of its Session.
+   * @param signal - ends the lookout, once the stream ended.
+   */
+  follow?(signal: AbortSignal): void
+  /**
    * Resolve the game that a request starts.
    * @param agent - the Session's live Agent.
    * @param request - project, map, picture size, and arguments.
@@ -344,10 +358,10 @@ export class GameEngines {
     return found
   }
 
-  /** Whose project a folder holds: Godot's, that of another engine, or, as undefined, no known engine's. */
-  private async projectOwner(folder: string, signal: AbortSignal): Promise<'godot' | GameEngineProvider | undefined> {
+  /** The project that a folder holds, with its engine's plugin unless it is Godot's, or undefined for none of a known engine. */
+  private async held(folder: string, signal: AbortSignal): Promise<FoundProject | undefined> {
     const found = await this.look(folder, undefined, signal)
-    return found instanceof GodotProjectError ? undefined : found.provider ?? 'godot'
+    return found instanceof GodotProjectError ? undefined : found
   }
 
   /** Whether every engine that the user builds games with beside Godot is ready. */
@@ -375,23 +389,29 @@ export class GameEngines {
    * project its folder holds, else, for a folder without a project, the engine's the user picked for it or builds games
    * with. Watching it looks at the folder, and again after the engines {@link changed}; a look may take seconds in a
    * folder with many folders below it. A `view` waits for the look only while an engine that the user builds games with
-   * is not ready, because the Game tab names such an engine; it looks the same for every engine that is ready.
+   * is not ready, because the Game tab names such an engine; it looks the same for every engine that is ready. While the
+   * engine is not ready, the views say when none of its builds runs the project of the folder.
    * @param session - the followed Session.
    * @returns the readiness.
    */
   follow(session: FollowedSession): EngineReadiness {
     let found = this.chosenInstead()
+    let refused = false
     let looked = Promise.resolve()
     const current = (): EngineReadiness => {
       const running = session.running()
       return (running === undefined ? found : this.find(running)) ?? this.godot
     }
+    // Once a game of the engine ran, or can run, its messages say what the engine does not run.
+    const shown = (view: GodotRuntimeView): GodotRuntimeView => (
+      refused && view.state !== 'ready' && session.running() === undefined ? { ...view, cppCode: true } : view)
     const look = async (signal: AbortSignal): Promise<void> => {
       const folder = this.providers.size === 0 ? undefined : await session.folder(signal)
-      const owner = folder === undefined ? undefined : await this.projectOwner(folder, signal)
-      found = owner === 'godot' ? undefined : owner ?? await this.expected(folder)
+      const held = folder === undefined ? undefined : await this.held(folder, signal)
+      found = held === undefined ? await this.expected(folder) : held.provider
       // The stream reads the latest view of the engine that it is told of.
-      await current().view(signal)
+      const { state } = await current().view(signal)
+      refused = state !== 'ready' && held?.provider?.refusesCode !== undefined && await held.provider.refusesCode(held.project.dir, signal)
       signal.throwIfAborted()
     }
     return {
@@ -401,24 +421,30 @@ export class GameEngines {
           if (view.state === 'ready' && this.othersReady()) return view
           await untilAborted(looked, signal)
         }
-        return await current().view(signal)
+        return shown(await current().view(signal))
       },
-      latest: () => current().latest(),
+      latest: () => shown(current().latest()),
       watch: (listener) => {
-        let told = current()
+        let told = { engine: current(), refused }
         const tell = (): void => {
           const engine = current()
-          if (engine === told) return
-          told = engine
+          if (engine === told.engine && refused === told.refused) return
+          told = { engine, refused }
           listener()
         }
         const unwatchSession = session.watch(tell)
         const unwatchGodot = this.godot.watch(listener)
         const stop = new AbortController()
+        const lookouts = new Set<GameEngineProvider>()
+        const lookOut = (): void => {
+          if (found === undefined || lookouts.has(found)) return
+          lookouts.add(found)
+          found.follow?.(stop.signal)
+        }
         const follower: Follower = {
           readiness: listener,
           engines: () => {
-            looked = looked.then(() => look(stop.signal)).then(tell).catch((error: unknown) => {
+            looked = looked.then(() => look(stop.signal)).then(tell).then(lookOut).catch((error: unknown) => {
               // The stream ended, or the folder cannot be read: the stream keeps the engine that it shows.
               void error
             })

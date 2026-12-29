@@ -42,7 +42,7 @@ fork 的 patch 文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasde
 |---|---|---|
 | `dataRoot` | 必填 | 存放 WASD Engine 的 Unreal Engine 构建版本及其已编译的插件、用户对 Epic 许可条款的接受记录、正在制作的[导出](#exports)，以及[未完成的游戏和项目](#packaging)的记录的绝对文件夹 |
 | `ownBuildVersion` | `5.9.0-wasd.2` | [WASD Engine 构建版本](#what-the-user-installs)的版本；它是其文件夹的名称，并以制作它所用的 Unreal Engine 的版本号开头 |
-| `ownBuildManifestUrl` | [发布清单](https://github.com/WASDEngine/WASD-Engine/releases/download/unreal-5.9.0-wasd.2-add-ons.1/manifest-0fedcf60765eab9e-3a5bfa2ce27fe2ba-077d4cc91edab863-2bbbf8e6f5f06f35.json) | 该构建版本清单的 URL，[`BUILD.md`](../../../wasdengine/unreal/BUILD.md#manifest-and-archives) 介绍了它：`https` URL，或这台电脑的 `http` URL；为空时不下载新版本，但仍可使用已安装的版本 |
+| `ownBuildManifestUrl` | [发布清单](https://github.com/WASDEngine/WASD-Engine/releases/download/unreal-5.9.0-wasd.2-add-ons.1/manifest-0fedcf60765eab9e-3a5bfa2ce27fe2ba-077d4cc91edab863-2bbbf8e6f5f06f35.json) | 该构建版本清单的 URL，[`BUILD.md`](../../../wasdengine/unreal/BUILD.md#manifest-and-archives) 介绍了它：`https` URL，或这台电脑的 `http` URL；为空时不下载任何内容，因此只有已经装好构建版本和本版本的插件时才能运行 Unreal |
 | `ownBuildManifestSha256` | `35a392d46922404a7a020c964365f381f43f83233bc0f2e22996a56c94ba0c36` | 该清单的 SHA-256，小写十六进制；为空时不检查清单 |
 | `engineArgs` | `[]` | 每个启动的游戏和编辑器附加的命令行选项。没有任何检查，因此不要写入会打开窗口的选项，即 [`unreal_run` 所拒绝的](#the-game)那些 |
 | `width`、`height` | `1280`、`720` | 启动时没有指定大小时，游戏画面的像素大小；启动时每边可指定 1 到 16384，总像素数最多为 7680x4320 的像素数 |
@@ -57,7 +57,7 @@ fork 的 patch 文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasde
 | `maxEditors` | `2` | 同时运行的无窗口编辑器的最大数量；每个占用数 GB 内存 |
 | `buildTimeoutMs` | `3600000` | 解压 WASD Engine 构建版本的一个归档的期限，以及读取其可用空间的期限 |
 | `packageTimeoutMs` | `7200000` | 打包游戏的期限 |
-| `checkIntervalMs` | `5000` | 构建版本的清单读取失败后到下一次读取的时间 |
+| `checkIntervalMs` | `5000` | 构建版本的清单读取失败后到下一次读取的时间，以及窗口显示引擎期间两次查找缺失的构建版本之间的时间 |
 | `outputBytes` | `8388608` | 进程的每个输出流保留的字节数 |
 
 以 `Ms` 结尾的每个选项最多为 `2147483647`，即 Node 能等待的最长时间。
@@ -75,16 +75,18 @@ WASD Engine 只运行自己的 [Unreal Engine 5.9.0 构建版本](../../../wasde
 
 安装在后台进行，将构建版本、已编译的插件、Creator Core Data 和构建版本的[附加组件](#exports)下载到 `<dataRoot>/engine/`。`ownBuildManifestUrl` 指定的清单提供下载和解压后的大小。插件无法读取清单时，卡片提供构建版本而不写明大小。安装程序额外预留 2 GB，校验归档，并使用 `creatorDataSha256` 核对解压出的 Creator 文件，然后再将构建版本移到目标位置。仅更新插件时会复用现有引擎和 Core Data，包括其他 Host 安装的构建版本。从源码运行时，插件会先检查 Windows 上的 `runtime/win32-x64/` 或 Mac 上的 `runtime/darwin-arm64/`，再考虑下载。
 
+插件启动时，会在后台删除 1.3.2 及更早版本为来自 Epic Games 的 Unreal Engine 保留的内容：`<dataRoot>/plugin/` 中由它们编译的插件，以及 `<dataRoot>/payload/` 中的源代码副本。最近一天内被这些版本使用过的内容会留到以后启动时再删除。
+
 | 状态 | 含义 | [引擎的卡片](../game-engines/README.zh.md#what-a-state-shows) |
 |---|---|---|
-| `unsupported` | WASD Engine 没有适用于这台电脑的构建版本：它既不是搭载 Apple 芯片且运行 macOS 14 或更高版本的 Mac，也不是采用 Intel 或 AMD 处理器的 Windows 电脑，或清单没有为它列出构建版本 | `unsupported` |
+| `unsupported` | WASD Engine 没有适用于这台电脑的构建版本：它既不是搭载 Apple 芯片且运行 macOS 14 或更高版本的 Mac，也不是采用 Intel 或 AMD 处理器的 Windows 电脑，或清单没有为它列出构建版本。`ownBuildManifestUrl` 为空，而构建版本或其插件缺失时，也是这一状态，此时工具调用会说明设置关闭了下载 | `unsupported` |
 | `missing`，需要 `agreement` | 构建版本等待用户接受 Epic 的许可条款；读到清单后带有下载的大小 | `missing`，并带有许可条款的链接和**接受并安装** |
 | `downloadable` | 用户在本次运行的应用中接受了许可条款，或者更早接受过、而构建版本只缺 WASD Engine 的插件；下载即将开始 | `missing` |
 | `installing`，阶段 `downloading` 或 `extracting` | 正在下载构建版本（带有已收到的字节数）或解压它 | `installing`，并带有进度 |
 | `ready` | 游戏和编辑器可以启动 | `ready`，并带有引擎的版本、许可条款的链接和它是一个分支的说明 |
 | `failed` | 构建版本没有下载或解压成功，或者有什么使插件无法查找，例如磁盘已满。如果构建版本的服务器上的文件不是锁定的文件，消息会说明更新 WASD Engine 后即可获得正确的文件，并且只有**重试**和**接受并安装**会再次下载它，agent 的调用不会 | `failed`，并带有**重试** |
 
-在需要 `agreement` 的状态下，工具调用失败，并说明只有用户能在“设置 › 通用”中接受 Epic 的许可条款。下载期间的调用会等待下载结束。下载失败后，调用会开始另一次下载，但出现错误的文件之后从不这样做。WASD Engine 更新并带来新版插件后，第一次调用会等待插件的小型下载；如果下载失败，消息会说明在它成功之前不能运行任何游戏。
+在需要 `agreement` 的状态下，工具调用失败，并说明只有用户能在“设置 › 通用”中接受 Epic 的许可条款。下载期间的调用会等待下载结束。对于[含有 C++ 代码的项目](#which-projects-run)，调用在此之前就会失败。下载失败后，调用会开始另一次下载，但出现错误的文件之后从不这样做。WASD Engine 更新并带来新版插件后，第一次调用会等待插件的小型下载；如果下载失败，消息会说明在它成功之前不能运行任何游戏。窗口显示引擎期间，插件每隔 `checkIntervalMs` 重新查找缺失的构建版本，因此其他 Host 安装的构建版本会自动出现。
 
 <a id="people"></a>
 ### MetaHuman 与 MakeHuman
@@ -101,7 +103,7 @@ WASD Engine 只运行自己的 [Unreal Engine 5.9.0 构建版本](../../../wasde
 
 预设保留其年龄和皮肤纹理。服装样式会调整支持改色的服装颜色。`hero` 使用 Optimized High，`game` 使用 Medium，`crowd` 使用 Low，`cinematic` 使用 Cinematic 管线。工具验证组装后的蓝图后才会为项目启用 Creator，并返回 `/Game/MetaHumans/<name>` 中的可编辑角色和蓝图。如果组装已完成但 Unreal 在过程中记录了错误，结果的 `note` 会给出该错误。如果组装可能留下不完整的资产，或组装结果不明，工具即使在自动模式下也会停止。请在重试前检查项目资产。
 
-生成 MakeHuman 模型之前，插件会拒绝无法接收它的项目：更新版本 Unreal Engine 的项目；旧版本的项目，直到调用像[保存资产的工具](#the-tools)那样传入 `convert: true`；以及已有同名角色的项目。
+生成 MakeHuman 模型之前，插件会拒绝无法接收它的项目：更新版本 Unreal Engine 的项目；旧版本的项目，直到调用像[保存资产的工具](#the-tools)那样传入 `convert: true`；[构建版本不能运行](#which-projects-run)的项目；以及已有同名角色的项目。
 
 <a id="the-tools"></a>
 ### 工具
@@ -120,7 +122,16 @@ WASD Engine 只运行自己的 [Unreal Engine 5.9.0 构建版本](../../../wasde
 
 调用用 `.uproject` 文件所在的文件夹或其上级文件夹指定项目，路径相对于 Session 的工作目录；不带 `project` 时使用最近的一个，最多向下查找三层文件夹。另一台计算机上的路径（例如 `\\host\share`）作为 `project` 或 `unreal_package` 的 `folder` 都会失败，因为在 Windows 上打开它会以用户的名义登录那台计算机。
 
-WASD Engine 的构建版本不编译任何东西。在 Unreal 启动之前，插件会拒绝自身或其插件带有 C++ 代码的项目，以及开启了该构建版本所没有的插件的项目，并说明原因；`unreal_package` 还会拒绝构建版本的游戏程序所不含代码的插件。因此，用 `vehicle` 模板创建的新项目不带 Epic 的插件 `GameInputWindows`，这些游戏在 Windows 上不会通过 Microsoft 的 GameInput 读取赛车方向盘。
+<a id="which-projects-run"></a>
+
+WASD Engine 的构建版本不编译任何东西，并且只包含 Epic 的一部分插件。在 Unreal 启动之前，插件会拒绝构建版本不能运行的项目，并说明需要更改什么：
+
+- **C++ 代码**，无论属于项目本身还是已启用的插件。任何构建版本都不能运行它，因此这样的调用在要求接受 Epic 的许可条款或等待下载之前就会失败。
+- **构建版本和项目都没有的插件。** 消息会列出每个这样的插件，以及启用它的是项目还是项目的某个插件。只含内容的插件（例如 Fab 上的一些插件）可以把它的文件夹复制到项目的 `Plugins` 文件夹中使用。如果关闭它，项目就会失去它的内容。
+
+只有已启用的插件才计入，判断方式与 Unreal 在这台电脑上为编辑器所做的相同：依据 `.uproject` 文件和项目中已启用插件的 `Plugins` 列表、项目自己的插件的 `EnabledByDefault`，以及条目或模块所带的系统列表和程序类型列表，也包括这些列表在 Unreal Engine 4 中的名称。项目自己的插件位于它的 `Plugins` 和 `Mods` 文件夹，以及 `.uproject` 文件的 `AdditionalPluginDirectories` 所列的文件夹之下，位于其他电脑上的文件夹除外。插件会沿着链接查找，插件名称不区分大小写。
+
+`unreal_package` 和导出还会拒绝 Unreal 打包时无法放进游戏的内容：项目自己的程序，或 `Source` 下的任何 `.cpp` 或 `.h` 文件；`.uproject` 文件中空的 `Modules` 列表；无效的 `.uplugin` 文件；`.uproject` 文件以相对路径指明的、位于项目之外的文件夹中的插件；构建版本的游戏程序不含其代码的插件；以及只由项目的另一个插件启用的插件。因此，用 `vehicle` 模板创建的新项目不带 Epic 的插件 `GameInputWindows`，这些游戏在 Windows 上不会通过 Microsoft 的 GameInput 读取赛车方向盘。
 
 Unreal 会误读命令行上项目路径中的某些字符：在所有系统上是短破折号（–）；在 Mac 上还有 `$`、`"`，以及含有空格的路径中的 `=`；在 Windows 上则是不含普通空格的路径中的其他任何空白字符，例如日文文本中的全角空格。短破折号会使 Unreal 在启动时结束；遇到其他字符时，它会读成另一个路径，在那里找不到项目，它的编辑器就会打开用户上次打开的项目。因此，工具不会创建、打开或打包位于这种路径的项目，也不会把游戏打包到这种路径中；失败消息会指明该字符，让用户可以重命名文件夹。用户在新游戏的对话框中选择 Unreal Engine 时，对话框也会拒绝这种路径。
 
@@ -143,6 +154,10 @@ Mac 的桌面应用直接显示游戏自己的画面，无需复制。在 Window
 ### 无窗口编辑器
 
 `unreal_tools`、`unreal_edit` 和 `unreal_python` 为每个项目使用一个无窗口编辑器，它在 13 到 20 秒内启动，并为下一次调用保留。同一项目的调用依次等待，也会等待编辑器完成它为已取消的调用所做的工作。角色的导入或组装可能持续到 `humanTimeoutMs`，因此取消它时会直接结束编辑器，并删除届时已保存的该角色的资产。如果编辑器中还有其他调用未保存的更改，它会保留并完成该角色，完成的角色会留在项目中；原本需要等待它的调用会立即失败并说明原因，以及可以用带 `editor: true` 的 `unreal_stop` 结束它。失败的导入会以同样的方式清理，失败原因会引用 Unreal 最后记录的错误。自行失败的组装会保留其资产，失败原因会提示检查它们，因为到之后的调用时，其他资产可能已经引用它们。其余遗留资产（例如编辑器中有未保存的更改时，被取消后又失败的组装所留下的，或导入过程中应用结束所留下的）会在下一次创建该角色之前删除；编辑器中有未保存的更改时，该次调用会要求先保存项目。角色文件夹中的 `.wasd-unfinished` 文件标记这些资产，没有该文件的文件夹都不会被删除。因此同一调用总能再次导入已完成的 GLB，或重新组装 MetaHuman。编辑器在 `editorIdleMs` 内没有调用时结束，也会由 `unreal_stop` 结束；已有 `maxEditors` 个编辑器运行（正在结束的编辑器在其进程消失前也计入）而另一个项目需要编辑器时，最久未用的一个会结束；如果它们都在工作，则调用失败。`unreal_stop` 要等编辑器的进程消失后才返回，编辑器已经在结束时也是如此，因此 Unreal Editor 或构建这时就可以使用该项目。编辑器把读过的资产保留在内存中，保存时会覆盖磁盘上的资产，因此如果项目在它不知情时发生改变，下一次调用会重新启动编辑器：项目文件、`Config/` 下的文件、资产或关卡自上次调用以来被更改、新增或删除，例如因为用户撤销了一个轮次，或在自己的 Unreal Editor 中保存。项目插件中的此类文件也算在内，而链接（例如放在别处的插件的链接）按其指向的内容计算。为此，每次调用在工作前后都会查看每个此类文件的大小和时间，在 Apple M5 Max 上查看 38,000 个资产每次约需三分之一秒。每次调用都会保存所有改变的资产和关卡，除非传入 `save: false`；结果写明保存了什么，以及什么不在磁盘上。
+
+<a id="what-stays-unsaved"></a>
+
+如果资产使用了编辑器所没有的插件或 C++ 模块，调用不会保存它，因为 Unreal 会把这样的使用读作空，保存就会把它从资产中永久去掉。资产使用了什么，以它在磁盘上的文件为准，取自 Unreal 的资产注册表；如果 Unreal 的配置写明某个 C++ 模块的类已移到另一个模块，该模块不算缺失。关卡的 actor 由 Unreal 保存在各自的文件中，如果其中有这样的资产，关卡也不会保存。结果写明每个这样的资产、它缺少什么，以及用户可以做什么。更改会留在编辑器中，直到编辑器结束。编辑器中有这样的更改时，编辑器自带的、会自行保存的工具（例如 `LevelToolset.SaveCurrentLevel`）会失败。
 
 启动或打包游戏时，如果项目在无窗口编辑器不知情时发生了改变，会先结束该编辑器，否则它会同时占用数 GB 内存。
 
@@ -183,8 +198,8 @@ provider `unreal` 通过 [WASD Engine 的 MCP 服务器](../game-mcp/README.zh.m
 | 代码 | 何时出现 |
 |---|---|
 | `UNREAL_ARGUMENT` | 参数无法使用，例如会打开窗口的选项，或 Epic 许可条款的版本或关于导出游戏的提示不是当前的 |
-| `UNREAL_UNAVAILABLE` | 用户没有接受 Epic 的许可条款、构建版本没有下载成功或不完整、WASD Engine 的插件位于 Unreal 会误读的路径、WASD Engine 没有适用于这台电脑的构建版本，或插件已停止 |
-| `UNREAL_PROJECT` | 文件夹中没有项目、该文件夹不能放入新项目、Unreal 会误读其路径、项目属于更新版本的 Unreal Engine、用户还没有同意转换就要更改旧版本的项目，或 WASD Engine 的构建版本不能运行或打包该项目，例如它含有 C++ 代码 |
+| `UNREAL_UNAVAILABLE` | 用户没有接受 Epic 的许可条款、构建版本没有下载成功或不完整、设置关闭了下载而构建版本或其插件缺失、WASD Engine 的插件位于 Unreal 会误读的路径、WASD Engine 没有适用于这台电脑的构建版本，或插件已停止 |
+| `UNREAL_PROJECT` | 文件夹中没有项目、该文件夹不能放入新项目、Unreal 会误读其路径、项目属于更新版本的 Unreal Engine、用户还没有同意转换就要更改旧版本的项目，或 [WASD Engine 的构建版本不能运行或打包该项目](#which-projects-run)，例如它含有 C++ 代码 |
 | `UNREAL_BUILD` | 游戏没有打包成功，或它的应用没有签名成功 |
 | `UNREAL_EDITOR` | 无窗口编辑器没有启动、打开了其他项目、已经结束、拒绝了请求，或仍在完成一个已停止的调用的角色 |
 | `UNREAL_NOT_RUNNING` | Session 没有正在运行的 Unreal 游戏，或游戏在启动时结束（附带其日志的末尾） |
@@ -192,7 +207,7 @@ provider `unreal` 通过 [WASD Engine 的 MCP 服务器](../game-mcp/README.zh.m
 
 ### 进程可以访问的内容
 
-每个游戏和编辑器都通过回环端口，用各自的随机 token 连接到本插件，并在该连接结束时退出。没有出示 token 的连接，会在游戏或编辑器出示 token 时结束，或在其启动失败时结束。在此之前没有时限会结束它：编辑器只有在能够接受调用时才出示 token，对大型项目来说是在连接数分钟之后。每个编辑器最多有 8 个连接这样等待，因此其他程序无法让连接越积越多；如果来过更多连接而启动失败，失败消息会说明这一点。编辑器自己的 MCP 服务器会不经密码回应电脑上的任何程序，因此保持关闭；编辑器发送给 Epic Games 的使用统计，以及它在网络上对其他 Unreal 程序的查找，也保持关闭。构建工具只在这台电脑上工作，不请求其他电脑帮忙。WASD Engine 的构建版本不含 Unreal 的游戏和编辑器用来向 Epic Games 报告崩溃、失败的检查（`ensure`）和卡死的程序，Unreal 的构建工具也不报告任何内容。在 Windows 上，构建版本含有 Unreal 的缓存服务器用来报告自身崩溃的程序；除非用户在自己的 Unreal Editor 的偏好设置 **Privacy > Bug Reports** 中关闭了报告，否则它会报告。Mac 的构建版本也不含这个程序。编辑器会自行联系 Epic Games 的在线服务，这是为了它的 Fab 插件，该插件的工具可以查找 Epic 商城中的资产并添加到项目中；游戏不会联系。每个游戏和编辑器都会在电脑的所有网络接口上监听 Unreal 自带的性能分析器 Unreal Trace 的命令，使用端口 1985，该端口被占用时则使用随机端口。没有选项可以关闭这一监听，带控制台和日志打包的游戏也会这样监听。Unreal 的输出及其工具的结果会发送给 Session 使用的模型；这方面参见 [Epic Games 的许可条款](#epics-license)。
+每个游戏和编辑器都通过回环端口，用各自的随机 token 连接到本插件，并在该连接结束时退出。没有出示 token 的连接，会在游戏或编辑器出示 token 时结束，或在其启动失败时结束。在此之前没有时限会结束它：编辑器只有在能够接受调用时才出示 token，对大型项目来说是在连接数分钟之后。每个编辑器最多有 8 个连接这样等待，因此其他程序无法让连接越积越多；如果来过更多连接而启动失败，失败消息会说明这一点。编辑器自己的 MCP 服务器会不经密码回应电脑上的任何程序，因此保持关闭；编辑器发送给 Epic Games 的使用统计，以及它在网络上对其他 Unreal 程序的查找，也保持关闭。构建工具只在这台电脑上工作，不请求其他电脑帮忙。WASD Engine 的构建版本不含 Unreal 的游戏和编辑器用来向 Epic Games 报告崩溃、失败的检查（`ensure`）和卡死的程序，Unreal 的构建工具也不报告任何内容。在 Windows 上，构建版本含有 Unreal 的缓存服务器用来报告自身崩溃的程序；除非用户在自己的 Unreal Editor 的偏好设置 **Privacy > Bug Reports** 中关闭了报告，否则它会报告。Mac 的构建版本也不含这个程序。每个游戏和编辑器都会在电脑的所有网络接口上监听 Unreal 自带的性能分析器 Unreal Trace 的命令，使用端口 1985，该端口被占用时则使用随机端口。没有选项可以关闭这一监听，带控制台和日志打包的游戏也会这样监听。Unreal 的输出及其工具的结果会发送给 Session 使用的模型；这方面参见 [Epic Games 的许可条款](#epics-license)。
 
 <a id="epics-license"></a>
 ### Epic Games 的许可条款
@@ -221,7 +236,9 @@ Epic Games 的许可条款适用于用户通过 WASD Engine 对 Unreal Engine �
 | [`src/platform.ts`](src/platform.ts) | Unreal 在 Mac 与 Windows 电脑之间的所有差别 |
 | [`src/installation.ts`](src/installation.ts) | 构建版本在这台电脑上的进展、它的下载，以及对 Epic 许可条款的接受 |
 | [`src/creator.ts`](src/creator.ts) | 在安装和创建角色时检查 Creator 插件及本地 Core Data |
-| [`src/own-build.ts`](src/own-build.ts)、[`src/own-project.ts`](src/own-project.ts) | 查找、下载和安装 WASD Engine 自己的构建版本，以及它能运行和打包的项目 |
+| [`src/own-build.ts`](src/own-build.ts) | 查找、下载和安装 WASD Engine 自己的构建版本 |
+| [`src/own-project.ts`](src/own-project.ts)、[`src/project-plugins.ts`](src/project-plugins.ts) | 构建版本能运行和打包的项目，以及项目有哪些插件、启用了哪些插件 |
+| [`src/removed-plugins.ts`](src/removed-plugins.ts) | 删除早期版本为来自 Epic Games 的 Unreal Engine 编译的插件 |
 | [`src/views.ts`](src/views.ts) | 引擎卡片和“游戏”标签页所显示的安装状态 |
 | [`src/engine.ts`](src/engine.ts) | 插件对已安装的构建版本所知的内容，以及构建版本的版本号所指的 Unreal Engine 版本 |
 | [`src/launch.ts`](src/launch.ts) | 游戏与编辑器的命令行 |
@@ -291,7 +308,7 @@ To share the game, use wasd_release_game, which gives it a link, or wasd_export_
 
 #### 模型可见内容
 
-上面的九个 `unreal_*` 工具，每个都带有可选的 `project`。`unreal_play` 描述步骤中的事件（用 Unreal 的名称按键、移动鼠标、使用手柄摇杆或输入文字）以及 Python 和控制台步骤。`unreal_python` 给出导入文件的代码（会把共用一个骨架的网格体合并为一个），两者都说明 Python 如何改变正在运行的游戏。`unreal_edit` 和 `unreal_python` 接受 `convert`，它只用于用户同意转换旧版本 Unreal Engine 的项目之后。连接的 agent 看到相同的工具，其中 `project` 是绝对路径，对 `unreal_project` 为必填，并多出 `session`。
+上面的九个 `unreal_*` 工具，每个都带有可选的 `project`。`unreal_play` 描述步骤中的事件（用 Unreal 的名称按键、移动鼠标、使用手柄摇杆或输入文字）以及 Python 和控制台步骤。`unreal_python` 给出导入文件的代码（会把共用一个骨架的网格体合并为一个），并把保存留给调用。两者都说明 Python 如何改变正在运行的游戏。`unreal_edit` 和 `unreal_python` 接受 `convert`，它只用于用户同意转换旧版本 Unreal Engine 的项目之后。连接的 agent 看到相同的工具，其中 `project` 是绝对路径，对 `unreal_project` 为必填，并多出 `session`。
 
 #### Token 影响
 
@@ -305,7 +322,7 @@ To share the game, use wasd_release_game, which gives it a link, or wasd_export_
 
 #### 模型可见内容
 
-结果用一行说明发生了什么，例如 `HillRun runs in Unreal Engine 5.9.0, map /Game/ThirdPerson/Lvl_ThirdPerson, at 1280x720, muted.`，随后是游戏或编辑器新的错误与警告，最多 12 条不同的，并写明每条记录了多少次。`unreal_play` 列出各步骤及其值和输出的行，`unreal_edit` 列出各次调用及其结果，两者都写明失败后有多少没有运行。某一步的等待因游戏暂停而用了实际时间，或到达时限而结束时，该步骤之下或 `unreal_run` 的结果中会有一行说明。改变项目的结果写明保存的资产和不在磁盘上的资产。游戏的图片是一张 JPEG，每边最多 1,568 像素，多次截图是其中的编号图块；编辑器工具返回的图片是 PNG 文件，一次 `unreal_edit` 最多 4 张，跨其各次调用编号。游戏或编辑器结束时，结果引用其日志中最后的错误，或最后几行。会更改旧版本 Unreal Engine 的项目的调用会失败，并写明要问用户什么。
+结果用一行说明发生了什么，例如 `HillRun runs in Unreal Engine 5.9.0 in WASD Engine's own build, a fork of Unreal Engine maintained independently of Epic Games, map /Game/ThirdPerson/Lvl_ThirdPerson, at 1280x720, muted.`，随后是游戏或编辑器新的错误与警告，最多 12 条不同的，并写明每条记录了多少次。`unreal_play` 列出各步骤及其值和输出的行，`unreal_edit` 列出各次调用及其结果，两者都写明失败后有多少没有运行。某一步的等待因游戏暂停而用了实际时间，或到达时限而结束时，该步骤之下或 `unreal_run` 的结果中会有一行说明。改变项目的结果写明保存的资产和不在磁盘上的资产，以及如何处理后者。游戏的图片是一张 JPEG，每边最多 1,568 像素，多次截图是其中的编号图块；编辑器工具返回的图片是 PNG 文件，一次 `unreal_edit` 最多 4 张，跨其各次调用编号。游戏或编辑器结束时，结果引用其日志中最后的错误，或最后几行。会更改旧版本 Unreal Engine 的项目的调用会失败，并写明要问用户什么。
 
 #### Token 影响
 
@@ -323,7 +340,10 @@ To share the game, use wasd_release_game, which gives it a link, or wasd_export_
 
 - **还没有在带有显卡的 Windows 电脑上试过任何游戏**：Windows 的构建版本在一台没有显卡、因而不能运行游戏的 Windows 电脑上安装并导出过游戏。spec 用一个替代的引擎模拟两种系统；e2e 测试在 Mac 上运行，在那里覆盖了 Windows 所用的构建工具启动方式和流式传输的画面。
 - **两种电脑**：在 Linux、Intel Mac、运行 macOS 13 的 Mac 和采用 ARM 处理器的 Windows 电脑上，引擎为 `unsupported`。
-- **只支持蓝图**：WASD Engine 的构建版本不运行含有 C++ 代码的项目；至于插件，它只运行自己包含的插件，以及项目自己的 `Plugins` 文件夹中没有 C++ 代码的插件。对于其余的项目和插件，没有选项可以选择其他 Unreal Engine。
+- **只支持蓝图**：WASD Engine 的构建版本不运行含有 C++ 代码的项目；至于插件，它只运行自己包含的插件，以及项目自己的、没有 C++ 代码的插件。对于其余的项目和插件，没有选项可以选择其他 Unreal Engine。
+- **缺少 Epic 的引擎在每个项目中都启用的三个插件**：`AnimatorKit`、`ControlRigModules` 和 `DatasmithContent`。项目不会列出它们，因此不会被拒绝：游戏中会缺少资产所用的这些插件的内容，工具也不会[保存这样的资产](#what-stays-unsaved)。`ControlRigModules` 只含内容，把它的文件夹复制到项目的 `Plugins` 文件夹即可恢复。
+- **并非每次保存都检查缺失的插件**：自行保存的脚本（例如使用 `unreal.EditorAssetLibrary.save_asset`），以及只保存自己所做资产的工具（例如 MetaSound 的 `CommitBuilderToAsset`），会写入编辑器中的内容。
+- **为其他版本制作的插件会不知不觉地被略去**：如果项目的某个插件的 `EngineVersion` 指明其他版本，Unreal 会略去它，并且只在日志中说明。
 - **构建版本未在 M1 和 macOS 14 上测试**：这样的 Mac 用着色器模型 5 和 Metal 源代码运行游戏，而测试只在运行 macOS 27 的 Apple M5 Max 上玩过游戏；它打包的游戏需要 M2 和 macOS 15。
 - **对 Epic 许可条款的接受只保存在这台电脑上**：WASD Engine 不在其他地方保留它的记录。
 - **Windows 防火墙可能就 Unreal 询问**：Unreal 会启动 `zenserver`，即电脑上所有 Unreal 程序共用的缓存，Windows 可能会询问用户是否允许网络上的其他电脑访问它。对运行游戏和编辑器并监听 Unreal Trace 的 `UnrealEditor-Cmd.exe`，它也可能这样询问。无论如何回答，游戏和编辑器都能工作，因为它们在同一台电脑上访问该缓存。

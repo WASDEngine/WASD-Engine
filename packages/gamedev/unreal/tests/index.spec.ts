@@ -1,5 +1,5 @@
 /** What the plugin offers to agents, to the Game tab, and to the choice of engines, as the user's choice changes. */
-import { readdir, readFile } from 'node:fs/promises'
+import { access, readdir, readFile, utimes } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import type { GameEngineId, GameEnginesView } from '@deepseek-ai/dsh-game-engines'
 import type { GodotFollowItem, GodotRuntimeView } from '@deepseek-ai/dsh-godot'
@@ -9,6 +9,7 @@ import { EXPORT_NOTICE, statusMessage } from '../src/installation.ts'
 import { EPIC_TERMS, pluginSourceDigits } from '../src/own-build.ts'
 import { unrealPrompt } from '../src/prompt.ts'
 import { text } from './composition.ts'
+import { acceptLicense } from './fake-build.ts'
 import { going, scratch, until, writeFiles } from './scratch.ts'
 import { studio, type Studio } from './studio.ts'
 
@@ -112,6 +113,21 @@ describe('the configuration', () => {
   })
 })
 
+describe('the data folder', () => {
+  it('loses the plugins that an earlier version compiled for an Unreal Engine from Epic Games as the plugin starts', async () => {
+    const made = await studio({}, { engines: 'godot' })
+    await made.unload()
+    const dataRoot = join(made.folder, 'unreal')
+    const old = join(dataRoot, 'plugin', '61469031-0fedcf60765eab9e')
+    await writeFiles(old, { 'WasdEngine.uplugin': '{}' })
+    const before = new Date(Date.now() - 25 * 60 * 60 * 1000)
+    await utimes(old, before, before)
+    await made.ctx.plugin(Unreal, Config({ dataRoot }))
+    await vi.waitFor(async () => { await expect(access(dirname(old))).rejects.toThrow('ENOENT') }, SOON)
+    await access(made.engine.root)
+  })
+})
+
 describe('the tools', () => {
   it('exist while the user builds games with Unreal, and go away with the plugin', async () => {
     const made = await studio({}, { engines: 'both' })
@@ -170,6 +186,14 @@ describe('the choice of engines', () => {
     await vi.waitFor(() => { expect(views().at(-1)).toEqual(READY) }, SOON)
   })
 
+  it('shows the build once the user accepted the license in another copy of WASD Engine, while the window stays open', async () => {
+    const made = await studio({}, { accepted: false, config: { checkIntervalMs: 1000 } })
+    const views = engineViews(made)
+    await vi.waitFor(() => { expect(views().at(-1)).toMatchObject({ state: 'missing', needs: 'agreement' }) }, SOON)
+    await acceptLicense(join(made.folder, 'unreal'))
+    await vi.waitFor(() => { expect(views().at(-1)).toEqual(READY) }, SOON)
+  })
+
   it('says why it cannot use a damaged build, and goes on once that is repaired', async () => {
     const made = await studio({}, { engines: 'godot' })
     const { root } = made.engine
@@ -224,6 +248,15 @@ describe('the Game tab', () => {
     await made.ctx.gameEngines.acceptTerms('unreal', EPIC_TERMS.version, EXPORT_NOTICE, going)
     await vi.waitFor(() => { expect(views().at(-1)).toMatchObject({ kind: 'unreal', state: 'ready', version: '5.9.0' }) }, SOON)
   })
+
+  it('shows the build once the user accepted the license in another copy of WASD Engine, while the tab stays open', async () => {
+    const made = await studio({}, { accepted: false, config: { checkIntervalMs: 1000 } })
+    await writeFiles(made.work, { 'Race.uproject': '{}' })
+    const views = tabViews(made)
+    await vi.waitFor(() => { expect(views().at(-1)).toMatchObject({ kind: 'unreal', state: 'missing' }) }, SOON)
+    await acceptLicense(join(made.folder, 'unreal'))
+    await vi.waitFor(() => { expect(views().at(-1)).toMatchObject({ kind: 'unreal', state: 'ready' }) }, SOON)
+  })
 })
 
 describe('a Windows PC', () => {
@@ -238,6 +271,43 @@ describe('a Windows PC', () => {
     expect(text(await made.call('unreal_package'))).toBe(`Packaged the game: ${join(`${made.work} builds`, 'Race', 'Race.exe')}`)
     expect(await made.programs()).toEqual(['UnrealEditor-Cmd.exe', 'UnrealEditor-Cmd.exe', 'AutomationTool.dll'])
   }, 20_000)
+})
+
+describe('a project with C++ code', () => {
+  const code = 'Race has C++ code of its own, in the "Modules" list of Race.uproject, which WASD Engine\'s build of Unreal Engine cannot compile'
+
+  it('is refused by every tool and export before anyone has to accept Epic\'s license', async () => {
+    const made = await studio({}, { accepted: false })
+    const calls: readonly [string, Record<string, unknown>?][] = [
+      ['unreal_run'], ['unreal_tools'], ['unreal_python', { code: '1' }], ['unreal_python', { code: '1', convert: true }], ['unreal_package'],
+    ]
+    const asks = `Error: ${statusMessage({ state: 'missing', needs: 'agreement' })}`
+    await writeFiles(made.work, { 'Race.uproject': '{}' })
+    for (const call of calls) expect(text(await made.call(...call)), call[0]).toBe(asks)
+    await writeFiles(made.work, { 'Race.uproject': '{"Modules":[{"Name":"Race","Type":"Runtime"}]}' })
+    for (const call of calls) expect(text(await made.call(...call)), call[0]).toContain(code)
+    const request = { projectDir: made.work, platform: 'macos', outputDir: join(made.work, '.wasdengine', 'desktop', 'macos') } as const
+    await expect(made.ctx.godot.exportDesktop(request, going)).rejects.toThrow(code)
+  })
+
+  it('hears in the Game tab that WASD Engine cannot run it, before that asks to install the engine', async () => {
+    const made = await studio({}, { accepted: false })
+    await writeFiles(made.work, { 'Race.uproject': '{"Plugins":[{"Name":"Doors","Enabled":true}]}', 'Plugins/Doors/Doors.uplugin': '{}' })
+    const missing = { kind: 'unreal', state: 'missing', message: statusMessage({ state: 'missing', needs: 'agreement' }) }
+    const asked = tabViews(made)
+    await vi.waitFor(() => { expect(asked()[0]).toEqual(missing) }, SOON)
+    await writeFiles(made.work, { 'Plugins/Doors/Doors.uplugin': '{"Modules":[{"Name":"Doors","Type":"Runtime"}]}' })
+    const refused = tabViews(made)
+    await vi.waitFor(() => { expect(refused()[0]).toEqual({ ...missing, cppCode: true }) }, SOON)
+  })
+
+  it('hears on a computer without a build that there is none', async () => {
+    const made = await studio({}, { computer: { platform: 'darwin', arch: 'x64', release: '25.1.0' } })
+    await writeFiles(made.work, { 'Race.uproject': '{"Modules":[{"Name":"Race","Type":"Runtime"}]}' })
+    expect(text(await made.call('unreal_run'))).toBe(`Error: ${statusMessage({ state: 'unsupported' })}`)
+    const views = tabViews(made)
+    await vi.waitFor(() => { expect(views()[0]).toEqual({ kind: 'unreal', state: 'unsupported', message: statusMessage({ state: 'unsupported' }) }) }, SOON)
+  })
 })
 
 describe('the exports of a project', () => {

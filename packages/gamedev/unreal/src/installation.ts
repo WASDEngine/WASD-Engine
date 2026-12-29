@@ -7,6 +7,7 @@
  */
 import { readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import type { UnrealExportNotice } from '@deepseek-ai/dsh-game-engines/types'
 import { markUsed } from '@deepseek-ai/dsh-game-mcp/kit'
@@ -41,8 +42,11 @@ interface FailedUnreal {
 
 /** What a look at the installation finds. */
 type Found =
-  /** WASD Engine has no build of Unreal Engine for this computer. */
-  | { readonly state: 'unsupported' }
+  /**
+   * WASD Engine has no build of Unreal Engine for this computer, or with `off` its settings turn off the download of what is
+   * missing of the build.
+   */
+  | { readonly state: 'unsupported'; readonly off?: true }
   /**
    * The user must accept Epic's license, {@link EPIC_TERMS}, before WASD Engine uses the build, and in this run of the
    * Host before WASD Engine downloads one; `bytes` is the download's size once WASD Engine read the manifest, and
@@ -69,7 +73,10 @@ export interface InstallationOptions {
   readonly dataRoot: string
   /** The absolute folder of the source of WASD Engine's plugin, whose content names the compiled plugin that belongs to it. */
   readonly pluginSource: string
-  /** Milliseconds from a failed read of the build's manifest to the next read. */
+  /**
+   * Milliseconds from a failed read of the build's manifest to the next read, and between two looks for a missing build while
+   * somebody follows the view.
+   */
   readonly checkIntervalMs: number
   /** Whether the user builds games with Unreal, so that WASD Engine completes a build that lacks add-ons. */
   readonly wanted: () => boolean
@@ -83,6 +90,10 @@ export type OwnBuildSource = Pick<OwnBuildInstaller, 'find' | 'readManifest' | '
 /** Why Unreal cannot run on a computer that no build is made for. */
 const NO_BUILD = 'WASD Engine has no build of Unreal Engine for this computer. Its builds run on Macs with Apple silicon and macOS 14 or later, and on '
   + 'Windows PCs with an Intel or AMD processor.'
+
+/** Why Unreal cannot run where the settings turn downloads off. */
+const DOWNLOADS_OFF = 'WASD Engine\'s settings turn off the download of its build of Unreal Engine: ownBuildManifestUrl is empty. The build, or the plugin of this '
+  + 'version of WASD Engine for it, is not installed.'
 
 /** Why Unreal cannot run during each phase of a download. */
 const INSTALLING = {
@@ -137,6 +148,8 @@ export class UnrealInstallation {
   private readonly targets = new Map<GameExportPlatform, Promise<OwnTarget>>()
   /** The download of the add-ons that an installed build lacks, which starts once in a run of the Host. */
   private completing: Promise<void> | undefined
+  /** What {@link follow} runs, until it ends; none of it rejects. */
+  private readonly following = new Set<Promise<void>>()
 
   /** @param options - the build, the folders, and the interval. */
   constructor(private readonly options: InstallationOptions) {}
@@ -277,13 +290,25 @@ export class UnrealInstallation {
   }
 
   /**
+   * Look again and again for a build that is missing while the user builds games with Unreal, since another copy of WASD
+   * Engine with the same data folder may install it. The watchers hear once it is there.
+   * @param signal - ends the looks, once nobody follows the view any more.
+   */
+  follow(signal: AbortSignal): void {
+    const following: Promise<void> = this.lookAgain(AbortSignal.any([signal, this.lifetime.signal])).catch((_ended: unknown) => {
+      // The signal ends the wait for the next look. A look fails only through a watcher that threw.
+    }).finally(() => { this.following.delete(following) })
+    this.following.add(following)
+  }
+
+  /**
    * End the downloads, and tell the watchers of no change that follows.
    * @returns once the downloads deleted what they left, which an app that quits at once would keep.
    */
   async dispose(): Promise<void> {
     this.watchers.clear()
     this.lifetime.abort(new Error('The Unreal plugin stopped.'))
-    await Promise.allSettled([this.download?.ended, this.completing, ...this.targets.values()])
+    await Promise.allSettled([this.download?.ended, this.completing, ...this.targets.values(), ...this.following])
   }
 
   /** Tell the watchers when the status is another one than they know. */
@@ -292,6 +317,16 @@ export class UnrealInstallation {
     if (status === this.told) return
     this.told = status
     for (const watcher of [...this.watchers]) watcher()
+  }
+
+  private async lookAgain(signal: AbortSignal): Promise<void> {
+    const { checkIntervalMs, wanted } = this.options
+    for (;;) {
+      await delay(checkIntervalMs, undefined, { signal })
+      if (this.found.state === 'ready' || !wanted()) continue
+      await this.look()
+      this.tell()
+    }
   }
 
   /**
@@ -332,6 +367,7 @@ export class UnrealInstallation {
         return { state: 'missing', needs: 'agreement', ...bytes === undefined ? {} : { bytes }, ...pluginOnly === true ? { installed: true } : {} }
       }
       case 'failed': return { state: 'failed', message: own.message }
+      case 'off': return { state: 'unsupported', off: true }
       case 'unavailable': return { state: 'unsupported' }
       /* v8 ignore next -- closed OwnBuildFound union exhaustiveness guard */
       default: return assertNever(own, 'OwnBuildFound')
@@ -452,7 +488,7 @@ function pieceOf(found: Found): Piece | undefined {
  */
 export function statusMessage(status: Exclude<UnrealStatus, { readonly state: 'ready' }>): string {
   switch (status.state) {
-    case 'unsupported': return NO_BUILD
+    case 'unsupported': return status.off === true ? DOWNLOADS_OFF : NO_BUILD
     case 'missing':
       return 'Before WASD Engine runs Unreal Engine, the user accepts Epic\'s license for WASD Engine\'s own build of it in Settings › General, under Game '
         + 'engines. Only the user can accept it. WASD Engine runs no other Unreal Engine, also none that the user installed from Epic Games.'

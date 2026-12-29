@@ -47,6 +47,11 @@ export interface GodotRuntimeView {
    * only an install that the user asks for and the next start of the app download it again.
    */
   readonly wrongFile?: true
+  /**
+   * Set while the engine is not ready and none of its builds runs the project of the followed Session's folder, because the
+   * project has C++ code: installing the engine would not help that project.
+   */
+  readonly cppCode?: true
 }
 
 /** Lifecycle phase of a run. */

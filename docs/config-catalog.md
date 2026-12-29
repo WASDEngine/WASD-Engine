@@ -7408,7 +7408,10 @@ export interface Config {
   buildTimeoutMs: number
   /** Deadline of packaging a game, in milliseconds. */
   packageTimeoutMs: number
-  /** Milliseconds from a failed read of the build's manifest to the next read. */
+  /**
+   * Milliseconds from a failed read of the build's manifest to the next read, and between two looks for a missing build while
+   * a window shows the engines.
+   */
   checkIntervalMs: number
   /** Bytes of output kept per stream of a process. */
   outputBytes: number
