@@ -2,7 +2,7 @@
  * The Play page's games get the microphone, audio alone, only for secure pages of a frame directly inside the guest's
  * page that the user allowed, in one dialog at a time, and with no dialog about another origin after a refusal until
  * the guest's page navigates; the guest's page and those frames capture the mouse and go full screen without a dialog,
- * and the permission check answers as a request would.
+ * the guest's page alone writes to the clipboard, and the permission check answers as a request would.
  */
 import { EventEmitter } from 'node:events'
 import type { Session, WebContents } from 'electron'
@@ -257,6 +257,23 @@ describe('the Play page microphone', () => {
     expect(await request('keyboardLock', { requestingUrl: SITE, isMainFrame: true })).toBe(false)
     expect(check('keyboardLock', { requestingUrl: SITE, isMainFrame: true })).toBe(false)
     expect(gamePermission(null, 'fullscreen', { requestingUrl: SITE, isMainFrame: true })).toBe(false)
+    expect(asked).toEqual([])
+  })
+
+  it('lets the guest\'s page, and no frame inside it, write to the clipboard on secure pages, for the site\'s Copy link', async () => {
+    const { ask, asked } = dialogs()
+    const { request, check } = playSession(ask, A)
+    const write = 'clipboard-sanitized-write'
+    expect(await request(write, { requestingUrl: SITE, isMainFrame: true })).toBe(true)
+    expect(await request(write, { requestingUrl: 'http://127.0.0.1:8000/games/1234', isMainFrame: true })).toBe(true)
+    expect(check(write, { requestingUrl: SITE, isMainFrame: true })).toBe(true)
+    expect(await request(write, { requestingUrl: A })).toBe(false)
+    expect(check(write, { requestingUrl: A })).toBe(false)
+    expect(await request(write, { requestingUrl: 'http://site.example/games/1234', isMainFrame: true })).toBe(false)
+    expect(check(write, { requestingUrl: SITE, isMainFrame: true }, null)).toBe(false)
+    // Reading the clipboard, and a write that no click or key press led to, ask for this one.
+    expect(await request('clipboard-read', { requestingUrl: SITE, isMainFrame: true })).toBe(false)
+    expect(check('clipboard-read', { requestingUrl: SITE, isMainFrame: true })).toBe(false)
     expect(asked).toEqual([])
   })
 
