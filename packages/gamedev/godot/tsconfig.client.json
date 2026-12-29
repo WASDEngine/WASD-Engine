@@ -12,12 +12,6 @@
   ],
   "references": [
     {
-      "path": "../../client/ui-context-menu"
-    },
-    {
-      "path": "../../api/remote-access/tsconfig.client.json"
-    },
-    {
       "path": "../godot-protocol"
     },
     {

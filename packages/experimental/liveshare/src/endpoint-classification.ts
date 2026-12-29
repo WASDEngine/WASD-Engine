@@ -208,7 +208,6 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'godot/follow': 'owner-only', // owner follows a game run and its logs (WASD Engine)
   'godot/input': 'owner-only', // owner plays a game (WASD Engine)
   'godot/installRuntime': 'owner-only', // owner installs the Godot runtime (WASD Engine)
-  'godot/releaseProject': 'owner-only', // stops the project's playtests and checks file locks
   'godot/run': 'owner-only', // owner starts a game (WASD Engine)
   'godot/stop': 'owner-only', // owner stops a game (WASD Engine)
   'godot/view': 'owner-only', // owner keeps a game it shows at its own frame rate (WASD Engine)

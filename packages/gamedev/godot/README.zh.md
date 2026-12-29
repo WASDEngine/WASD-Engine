@@ -366,21 +366,18 @@ harness 不会被复制到项目中：每次运行都通过 Godot 的 `--script`
 
 用户搭配其他智能体制作游戏时，代替对话的[项目视图](../ui-game-mcp/README.zh.md#the-projects-view)在每个项目方块的中央以带播放图标和文字的白色 **开始游戏** 胶囊按钮显示 **试玩**。“试玩”打开在该项目中新建对话时会使用的 Session（项目的空白 Session 或新建的 Session），显示其“游戏”标签页，并在游戏状态到达后像 **运行** 一样在那里启动项目的主场景，与 agent 自己的运行分开。如果该 Session 中已有游戏在运行或正在启动，项目的引擎尚未就绪（例如 Godot 仍在安装），或者用户在此期间切换到了另一个 Session，“试玩”会把游戏交给标签页；5 秒内标签页或状态仍未出现时，它停止等待。“试玩”进行期间按钮的图标转动，并在其下方显示游戏未能启动的原因，直到下一次试玩。
 
-要在移动或删除项目文件前停止游戏，请点击项目方块右上角的停止按钮，或在项目的右键菜单中选择**释放项目**。确认后，当前 Host 会跨会话停止此项目的所有游戏（包括用户和智能体启动的游戏），取消 Godot 导入、检查、脚本、实例组和导出，并等待进程退出。释放期间该项目不能启动新任务。单独注册的子项目不受影响。释放项目会保留项目文件、备份和注册信息。要只停止智能体启动的游戏，可使用[桌面应用的托盘菜单](../../../apps/desktop/README.zh.md)。
-
-Windows 会在停止后检查本用户有权查看的进程，检查已加载的模块，并用 Windows 重启管理器查询最多 64 个候选 DLL 的其他打开句柄。界面最多列出 20 个结果和相对路径、进程名以及 PID。请自行关闭占用文件的程序。WASD Engine 不会强制结束外部进程。检查失败时会提示，空列表也不能排除其他类型的文件占用。
+[桌面应用的托盘菜单](../../../apps/desktop/README.zh.md)可一次停止所有 Session 中智能体启动的游戏，用户自己启动的游戏和构建任务继续运行。
 
 <a id="remote-and-frames"></a>
 ### Remote 方法与帧路由
 
-“游戏”标签页通过 `godot` Remote 命名空间调用宿主。除 `installRuntime` 和 `releaseProject` 外，每个方法的第一个参数都是 Session id，且都不需要活动 Agent：`follow`、`stop`、`control` 和 `input` 作用于该 Session 的运行，`run` 则会像提示词那样，先通过 `sessionController` 服务恢复没有活动 Agent 的 Session。
+“游戏”标签页通过 `godot` Remote 命名空间调用宿主。除 `installRuntime` 外，每个方法的第一个参数都是 Session id，且都不需要活动 Agent：`follow`、`stop`、`control` 和 `input` 作用于该 Session 的运行，`run` 则会像提示词那样，先通过 `sessionController` 服务恢复没有活动 Agent 的 Session。
 
 | 方法 | 返回 | 用途 |
 |---|---|---|
 | `follow(session)` | `GodotFollowItem` 流 | 先是一个 `snapshot`，包含运行、运行时状态、最新 200 条日志和日志游标，随后是 `run`、`logs` 和 `runtime` 项；读取方落后时各项会合并。没有活动 Agent 的 Session 没有运行（`null`），其 Agent 结束后也是如此，之后的 Agent 启动的运行会出现在同一个流中；流在调用被取消或插件卸载时结束 |
 | `run(session, request)` | `GodotRunView` | 先恢复没有活动 Agent 的 Session，再用 `project`、`scene`、`width`、`height`、`muted`（默认 `false`）、`web`、`args` 和 `engineArgs` 启动或重启游戏；游戏启动后即返回，进度由跟随流报告；取消调用只会停止对已开始的恢复的等待 |
 | `stop(session)` | 无 | 游戏结束后返回，Session 没有运行时以 `godot/not-running` 拒绝；取消调用只会停止等待 |
-| `releaseProject(workspaceId)` | `ProjectRelease` | 按已注册项目的 ID 停止游戏和 Godot 任务，返回停止数量和 Windows DLL 检查结果。取消调用只停止等待 |
 | `control(session, request)` | `GodotRunView` | `pause`、`resume`，或带 1 到 100000 个 `frames` 的 `step` |
 | `input(session, runId, events)` | 无 | 为指定运行排队最多 256 个事件，不等待游戏处理 |
 | `view(session, runId)` | `GodotViewItem` 流 | 流保持打开期间把指定运行计为一个显示，使无窗口游戏保持自身帧率并呈现其帧；显示计入后产出 `{ type: 'shown' }`，运行结束时结束，并以 `godot/not-running` 或 `godot/stale-run` 拒绝 |
@@ -492,7 +489,7 @@ iOS 导出写出一个以游戏名中的 ASCII 字母和数字命名的 Xcode �
 | `projectFile` | 哪种文件表明文件夹是它的项目，用作消息中的文字，例如 `a .uproject file` |
 | `project(directory, signal)` | 文件夹中或其下最近的该引擎项目的文件夹与名称，没有时为 undefined |
 | `exporter` | 它如何导出自己的游戏：`exportWeb` 与 `exportDesktop`，请求与结果同[本插件的导出](#web-export)，以及 `unavailable(projectDir, platform, signal)`，说明这台电脑为何无法为某个平台导出项目 |
-| `open(agent, request, signal)` | 解析请求要启动的游戏：其项目、地图与画面大小、启动与停止的时限、它的 `launch`，以及可选的 `stream`，即代替 `streamFps` 与 `streamMaxWidth` 的帧流每秒帧数与最大宽度。释放项目或从托盘停止 agent 的试玩都会中断相应启动对引擎安装的等待 |
+| `open(agent, request, signal)` | 解析请求要启动的游戏：其项目、地图与画面大小、启动与停止的时限、它的 `launch`，以及可选的 `stream`，即代替 `streamFps` 与 `streamMaxWidth` 的帧流每秒帧数与最大宽度。从托盘停止 agent 的试玩会中断相应启动对引擎安装的等待 |
 | `view(signal)`、`latest()`、`watch(listener)` | 引擎的就绪程度，类型为 `GodotRuntimeView`：现在查询、最近一次已知的视图，以及每次改变后的通知 |
 | `install(signal)` | 安装缺少的内容，或加入正在进行的安装，并在其结束后返回视图 |
 

@@ -692,21 +692,3 @@ export interface GodotInstancesReport {
 export type {
   GodotVideoEncodeEvent, GodotVideoEncodeRequest, GodotVideoEncodeResult,
 } from '@deepseek-ai/dsh-godot-protocol/types'
-
-/** A process with a DLL loaded from the released project, as reported by Windows. */
-export interface ProjectLibrary {
-  /** Path relative to the game project. */
-  readonly file: string
-  /** Program name without its path. */
-  readonly process: string
-  /** Windows process identifier at the time of the check. */
-  readonly pid: number
-}
-
-/** The outcome of stopping a project's games and Godot jobs. */
-export interface ProjectRelease {
-  /** How many starts, games, and jobs were asked to stop. */
-  readonly stopped: number
-  /** Up to 20 remaining Windows DLL owners, empty outside Windows, or null if Windows could not be checked. */
-  readonly libraries: readonly ProjectLibrary[] | null
-}

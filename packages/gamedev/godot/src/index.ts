@@ -29,8 +29,6 @@ import type {} from '@deepseek-ai/dsh-subprocess'
 import type {} from '@deepseek-ai/dsh-system-prompt'
 import type {} from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-working-directory'
-import type {} from '@deepseek-ai/dsh-workspace'
-import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import { delay, untilAborted, untilSettledOrAborted } from './abort.ts'
 import { ANDROID_KEY_FOLDER, androidExportEnvironment, ensureAndroidKeystore, findAndroidToolchain } from './android.ts'
 import { checkProject, selectScripts, type CheckReport, type CheckRequest } from './check.ts'
@@ -54,7 +52,7 @@ import { LogSequence } from './logs.ts'
 import { godotMcpProvider } from './mcp.ts'
 import { creditsAceMusic } from './music-record.ts'
 import { createGodotProject, type NewGodotProject } from './new-project.ts'
-import { ProjectWork, type ProjectOperation } from './playtests.ts'
+import { AgentPlaytests, type GameStart } from './playtests.ts'
 import { csharpNote, refuseCSharp, refuseNetworkPath, resolveGodotProject, resolveScene } from './project.ts'
 import { GodotRun, MAX_INPUT_EVENTS, type GodotRunSpec } from './run.ts'
 import { GodotSessions, LowMemoryError, type GodotSession } from './runs.ts'
@@ -78,7 +76,6 @@ import type {
   GodotFollowItem, GodotInputEvent, GodotInstancesReport, GodotInstancesRequest, GodotMobileExport, GodotMobileExportRequest,
   GodotMobilePlatform, GodotRunRequest, GodotRunStarter, GodotRunView, GodotRuntimeKind, GodotRuntimeView, GodotServerExport,
   GodotServerExportRequest, GodotViewItem, GodotWebCheck, GodotWebCheckRequest, GodotWebExport, GodotWebExportRequest,
-  ProjectRelease,
 } from './types.ts'
 import type { ExportTemplateManager } from './export-template.ts'
 import {
@@ -423,7 +420,7 @@ export default class GodotController extends TypertRemoteService {
   private readonly machine: MachineResources = nodeMachine()
   private readonly imports = new ProjectImports()
   private readonly sessions: GodotSessions
-  private readonly projects = new ProjectWork()
+  private readonly playtests = new AgentPlaytests()
   /** Slots of the Godot processes that run without a game: script checks and exports. */
   private readonly headless: ProcessSlots
   /** Slots of the `godot_script` runs. */
@@ -750,7 +747,7 @@ export default class GodotController extends TypertRemoteService {
    * @returns the unsubscriber.
    */
   watchAgentPlaytests(listener: (count: number, project?: string) => void): () => void {
-    return this.projects.watch(listener)
+    return this.playtests.watch(listener)
   }
 
   /**
@@ -758,25 +755,7 @@ export default class GodotController extends TypertRemoteService {
    * @returns once the games have exited.
    */
   async stopAgentPlaytests(): Promise<void> {
-    await this.projects.stopAgents()
-  }
-
-  /**
-   * Stop the project's games and Godot jobs across Sessions, including those of connected agents.
-   * @param workspaceId - the registered game project.
-   * @param signal - cancellation of the wait. Shutdown continues after cancellation.
-   * @returns how many operations stopped, and any DLLs still loaded on Windows.
-   */
-  @Remote({ resources: { workspace: workspaceId => workspaceId } })
-  async releaseProject(workspaceId: WorkspaceId, signal: AbortSignal): Promise<ProjectRelease> {
-    signal.throwIfAborted()
-    const registry = this.ctx.get('workspaceRegistry')
-    const workspace = registry?.get(workspaceId)
-    if (registry === undefined || workspace === undefined) {
-      throw new RemoteError('workspace/not-found', 'This game project is no longer registered.', { workspaceId })
-    }
-    const directories = registry.list().map(item => item.path)
-    return await untilAborted(this.projects.release(workspace.path, directories, signal), signal)
+    await this.playtests.stop()
   }
 
   /**
@@ -954,7 +933,7 @@ export default class GodotController extends TypertRemoteService {
    * project, waits until the project's import steps and checks in this Host have ended. For other plugins on the Host;
    * the Game tab does not call it.
    * @param request - absolute project folder and output folder.
-   * @param caller - cancellation; it stops the export process.
+   * @param signal - cancellation; it stops the export process.
    * @returns the exported files.
    * @throws {GodotProjectError} without a game project in the project folder.
    * @throws {GodotCSharpError} for a project written in C#, which the runtime cannot export, before anything is downloaded.
@@ -965,15 +944,13 @@ export default class GodotController extends TypertRemoteService {
    *   for an output folder that an export must not empty, such as one that holds the project.
    * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available for `memoryWaitMs` as the export starts.
    */
-  async exportWeb(request: GodotWebExportRequest, caller: AbortSignal): Promise<GodotWebExport> {
-    const other = await this.engines.otherProject(request.projectDir, '.', caller)
+  async exportWeb(request: GodotWebExportRequest, signal: AbortSignal): Promise<GodotWebExport> {
+    const other = await this.engines.otherProject(request.projectDir, '.', signal)
     if (other !== undefined) {
       requireOwnOutputDir(other.dir, request.outputDir)
-      return await other.provider.exporter.exportWeb({ ...request, projectDir: other.dir }, caller)
+      return await other.provider.exporter.exportWeb({ ...request, projectDir: other.dir }, signal)
     }
-    const project = await resolveGodotProject(request.projectDir, '.', caller)
-    using work = await this.projects.begin(project.dir, caller)
-    const { signal } = work
+    const project = await resolveGodotProject(request.projectDir, '.', signal)
     const note = await refuseCSharp(project, signal)
     const runtime = await this.requireRuntime(signal)
     await this.prepareProject(project.dir, signal)
@@ -1035,7 +1012,7 @@ export default class GodotController extends TypertRemoteService {
    * the project's import steps and checks in this Host have ended. For other plugins on the Host; the Game tab does not
    * call it.
    * @param request - absolute project folder, platform, and output folder.
-   * @param caller - cancellation; it stops the export process.
+   * @param signal - cancellation; it stops the export process.
    * @returns the exported ZIP file.
    * @throws {GodotProjectError} without a game project in the project folder.
    * @throws {GodotCSharpError} for a project written in C#, which the runtime cannot export, before anything is downloaded.
@@ -1046,15 +1023,13 @@ export default class GodotController extends TypertRemoteService {
    *   output folder that an export must not empty, such as one that holds the project.
    * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available for `memoryWaitMs` as the export starts.
    */
-  async exportDesktop(request: GodotDesktopExportRequest, caller: AbortSignal): Promise<GodotDesktopExport> {
-    const other = await this.engines.otherProject(request.projectDir, '.', caller)
+  async exportDesktop(request: GodotDesktopExportRequest, signal: AbortSignal): Promise<GodotDesktopExport> {
+    const other = await this.engines.otherProject(request.projectDir, '.', signal)
     if (other !== undefined) {
       requireOwnOutputDir(other.dir, request.outputDir)
-      return await other.provider.exporter.exportDesktop({ ...request, projectDir: other.dir }, caller)
+      return await other.provider.exporter.exportDesktop({ ...request, projectDir: other.dir }, signal)
     }
-    const project = await resolveGodotProject(request.projectDir, '.', caller)
-    using work = await this.projects.begin(project.dir, caller)
-    const { signal } = work
+    const project = await resolveGodotProject(request.projectDir, '.', signal)
     const note = await refuseCSharp(project, signal)
     const runtime = await this.requireRuntime(signal)
     await this.prepareProject(project.dir, signal)
@@ -1079,7 +1054,7 @@ export default class GodotController extends TypertRemoteService {
    * textures mobile builds need. The export, which imports the project, waits until the project's import steps and
    * checks in this Host have ended. For other plugins on the Host; the Game tab does not call it.
    * @param request - absolute project folder, platform, output folder, and for iOS the Team ID.
-   * @param caller - cancellation; it stops the export process.
+   * @param signal - cancellation; it stops the export process.
    * @returns the build.
    * @throws {Error} when the request's Team ID is not 10 capital letters and digits, before the export starts.
    * @throws {GodotError} with the code {@link EXPORT_UNAVAILABLE} for a project of another engine.
@@ -1090,18 +1065,16 @@ export default class GodotController extends TypertRemoteService {
    * @throws {GodotExportError} when the export writes no build or does not finish within `exportTimeoutMs`.
    * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available for `memoryWaitMs` as the export starts.
    */
-  async exportMobile(request: GodotMobileExportRequest, caller: AbortSignal): Promise<GodotMobileExport> {
+  async exportMobile(request: GodotMobileExportRequest, signal: AbortSignal): Promise<GodotMobileExport> {
     if (request.appleTeamId !== undefined && !APPLE_TEAM_ID.test(request.appleTeamId)) {
       throw new Error(`An Apple Developer Team ID is 10 capital letters and digits, such as ABCDE12345, not ${JSON.stringify(request.appleTeamId)}.`)
     }
-    if (await this.engines.engineOf(request.projectDir, '.', caller) !== undefined) {
+    if (await this.engines.engineOf(request.projectDir, '.', signal) !== undefined) {
       throw new GodotError(
         'WASD Engine builds only Godot games for phones and tablets. It exports this game for Windows, macOS, and browsers.', GODOT_ERROR.exportUnavailable,
       )
     }
-    const project = await resolveGodotProject(request.projectDir, '.', caller)
-    using work = await this.projects.begin(project.dir, caller)
-    const { signal } = work
+    const project = await resolveGodotProject(request.projectDir, '.', signal)
     const note = await refuseCSharp(project, signal)
     // A computer that cannot build for Android learns it before the template downloads.
     const toolchain = request.platform === 'android'
@@ -1149,7 +1122,7 @@ export default class GodotController extends TypertRemoteService {
    * the project's import steps and checks in this Host have ended. For other plugins on the Host; the Game tab does not
    * call it.
    * @param request - absolute project folder and output folder.
-   * @param caller - cancellation; it stops the export process.
+   * @param signal - cancellation; it stops the export process.
    * @returns the executable.
    * @throws {GodotProjectError} without `project.godot` in the project folder.
    * @throws {GodotCSharpError} for a project written in C#, which the runtime cannot export, before anything is downloaded.
@@ -1157,10 +1130,8 @@ export default class GodotController extends TypertRemoteService {
    * @throws {GodotExportError} when the export writes no executable or does not finish within `exportTimeoutMs`.
    * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available for `memoryWaitMs` as the export starts.
    */
-  async exportServer(request: GodotServerExportRequest, caller: AbortSignal): Promise<GodotServerExport> {
-    const project = await resolveGodotProject(request.projectDir, '.', caller)
-    using work = await this.projects.begin(project.dir, caller)
-    const { signal } = work
+  async exportServer(request: GodotServerExportRequest, signal: AbortSignal): Promise<GodotServerExport> {
+    const project = await resolveGodotProject(request.projectDir, '.', signal)
     const note = await refuseCSharp(project, signal)
     const runtime = await this.requireRuntime(signal)
     const template = await this.serverTemplates.resolve(signal)
@@ -1178,14 +1149,14 @@ export default class GodotController extends TypertRemoteService {
    * when its import data may be outdated, and holds one of the `maxHeadlessProcesses` slots and the project's import
    * turn while it runs. For other plugins on the Host; the Game tab and the `godot_*` tools do not call it.
    * @param request - absolute project folder, the instances, and the group's deadline.
-   * @param caller - cancellation; it stops every instance.
+   * @param signal - cancellation; it stops every instance.
    * @returns how each instance ended, with the end of its output.
    * @throws {GodotProjectError} without `project.godot` in the project folder.
    * @throws {GodotCSharpError} for a project written in C#, which the runtime cannot run, before anything is downloaded.
    * @throws {GodotInstancesError} when the group asks for no instance or more than this computer runs at once.
    * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available for `memoryWaitMs` as the group starts.
    */
-  async runInstances(request: GodotInstancesRequest, caller: AbortSignal): Promise<GodotInstancesReport> {
+  async runInstances(request: GodotInstancesRequest, signal: AbortSignal): Promise<GodotInstancesReport> {
     const limit = processLimit({
       max: this.config.maxInstances, memoryBytes: this.config.instanceMemoryBytes, cores: this.config.instanceCores,
     }, this.machine)
@@ -1196,9 +1167,7 @@ export default class GodotController extends TypertRemoteService {
     if (!Number.isInteger(request.timeoutMs) || request.timeoutMs < 1 || request.timeoutMs > MAX_TIMER_MS) {
       throw new GodotInstancesError('timeoutMs must be a whole number of milliseconds from 1.')
     }
-    const project = await resolveGodotProject(request.projectDir, '.', caller)
-    using work = await this.projects.begin(project.dir, caller)
-    const { signal } = work
+    const project = await resolveGodotProject(request.projectDir, '.', signal)
     const note = await refuseCSharp(project, signal)
     const runtime = await this.requireRuntime(signal)
     return await this.headless.run(signal, async () => {
@@ -1310,17 +1279,15 @@ export default class GodotController extends TypertRemoteService {
    * waits for an install of the runtime that the user chose, for a process slot, and for the project's other import
    * steps and checks in this Host.
    * @param projectDir - absolute folder that holds `project.godot`.
-   * @param caller - cancellation; it stops the import process.
+   * @param signal - cancellation; it stops the import process.
    * @returns the errors and warnings it logged, with a warning when it did not end normally, or undefined when no Godot
    *   runtime is there and none could be installed.
    * @throws {GodotProjectError} without `project.godot` in the folder.
    * @throws {GodotScriptError} when the import cannot start.
    * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available for `memoryWaitMs` as the import starts.
    */
-  async importProject(projectDir: string, caller: AbortSignal): Promise<GodotImportReport | undefined> {
-    const project = await resolveGodotProject(projectDir, '.', caller)
-    using work = await this.projects.begin(project.dir, caller)
-    const { signal } = work
+  async importProject(projectDir: string, signal: AbortSignal): Promise<GodotImportReport | undefined> {
+    const project = await resolveGodotProject(projectDir, '.', signal)
     let runtime: ResolvedGodotRuntime
     try {
       runtime = await this.requireRuntime(signal)
@@ -1462,8 +1429,8 @@ export default class GodotController extends TypertRemoteService {
     const session = this.sessions.session(agent)
     const workingDirectory = await this.ctx.workingDirectory.ensure(agent, caller)
     const project = await resolveGodotProject(workingDirectory, request.project, caller)
-    using work = await this.projects.begin(project.dir, caller, startedBy, project.name)
-    const { signal } = work
+    using start = await this.playtests.begin(project.dir, caller, startedBy, project.name)
+    const { signal } = start
     const scene = request.scene === undefined ? undefined : await resolveScene(project, request.scene)
     // A small project window that scales its content grows when the run names no size.
     const window = size === undefined ? project.window : undefined
@@ -1491,7 +1458,7 @@ export default class GodotController extends TypertRemoteService {
       importBeforeRun: this.config.importBeforeRun,
       startTimeoutMs: this.config.startTimeoutMs,
       stopGraceMs: this.config.stopGraceMs,
-    }, work)
+    }, start)
   }
 
   /** Start or restart the Session's game with another engine, once its plugin resolved the project. */
@@ -1509,8 +1476,8 @@ export default class GodotController extends TypertRemoteService {
     const path = resolve(folder, request.project ?? '.')
     // Opening a project can wait for an engine installation. Track the start throughout that wait.
     const pending = await provider.project(path, caller)
-    using work = await this.projects.begin(pending?.dir ?? path, caller, startedBy, pending?.name)
-    const { signal } = work
+    using start = await this.playtests.begin(pending?.dir ?? path, caller, startedBy, pending?.name)
+    const { signal } = start
     const { project, scene, size, launch, stream, startTimeoutMs, stopGraceMs } = await provider.open(agent, request, signal)
     signal.throwIfAborted()
     return await this.launch(session, {
@@ -1529,7 +1496,7 @@ export default class GodotController extends TypertRemoteService {
       ...stream === undefined ? {} : { stream },
       startTimeoutMs,
       stopGraceMs,
-    }, work)
+    }, start)
   }
 
   /**
@@ -1537,21 +1504,21 @@ export default class GodotController extends TypertRemoteService {
    * @param session - the Session's state.
    * @param game - what starts; the configuration fills in the limits that every run has, and the stream's settings that
    *   the game names none of.
-   * @param work - the project operation that holds this start and then its run.
+   * @param start - this start, which the run takes over once it launched.
    * @returns the new run, launched.
    */
   private async launch(
     session: GodotSession,
     game: Omit<GodotRunSpec, 'aceMusic' | 'runId' | 'hostPid' | 'importTimeoutMs' | 'requestTimeoutMs' | 'busyTimeoutMs' | 'outputBytes' | 'maxLogEntries' | 'stream' | 'hidden'>
       & Pick<GameEngineGame, 'stream'>,
-    work: ProjectOperation,
+    start: GameStart,
   ): Promise<GodotRun> {
-    const { signal } = work
+    const { signal } = start
     const { config } = this
     const wait = game.startedBy === 'agent' ? { slotMs: config.runSlotWaitMs, memoryMs: config.memoryWaitMs, signal } : undefined
     const aceMusic = await creditsAceMusic(game.project.dir)
     signal.throwIfAborted()
-    return await this.sessions.replace(session, () => work.launch(() => GodotRun.launch({
+    return await this.sessions.replace(session, () => start.launch(() => GodotRun.launch({
       ...game,
       aceMusic,
       runId: randomUUID(),
@@ -1574,10 +1541,8 @@ export default class GodotController extends TypertRemoteService {
     })), wait)
   }
 
-  private async check(agent: Agent, request: CheckRequest, caller: AbortSignal): Promise<CheckReport> {
-    const { workingDirectory, project } = await this.requestedProject(agent, request.project, caller)
-    using work = await this.projects.begin(project.dir, caller)
-    const { signal } = work
+  private async check(agent: Agent, request: CheckRequest, signal: AbortSignal): Promise<CheckReport> {
+    const { workingDirectory, project } = await this.requestedProject(agent, request.project, signal)
     const selection = await selectScripts(project.dir, workingDirectory, request.paths, signal)
     const note = await csharpNote(project, signal)
     const noted = note === undefined ? {} : { note }
@@ -1663,10 +1628,8 @@ export default class GodotController extends TypertRemoteService {
    * once per entry of `runs`, as many at once as the `godot_script` slots allow, each beside the project's other script
    * runs but never during an import, check, or export of the project.
    */
-  private async script(agent: Agent, request: GodotScriptRequest, caller: AbortSignal): Promise<GodotScriptReport | GodotScriptRunsReport> {
-    const { workingDirectory, project } = await this.requestedProject(agent, request.project, caller)
-    using work = await this.projects.begin(project.dir, caller)
-    const { signal } = work
+  private async script(agent: Agent, request: GodotScriptRequest, signal: AbortSignal): Promise<GodotScriptReport | GodotScriptRunsReport> {
+    const { workingDirectory, project } = await this.requestedProject(agent, request.project, signal)
     const script = await resolveScript(project.dir, workingDirectory, request.script)
     const seconds = request.timeoutSeconds ?? DEFAULT_SCRIPT_SECONDS
     if (!Number.isInteger(seconds) || seconds < 1 || seconds > MAX_SCRIPT_SECONDS) {
