@@ -77,13 +77,37 @@ describe('image_generate with prompt and path', () => {
     const saved = await readFile(join(current.work, 'art', 'items', 'potion.png'))
     expect(saved).toEqual(current.api.image.data)
     expect(text(result)).toBe(`Saved a 1024×1024 image (Nano Banana 3, 1K, 1:1) to art/items/potion.png (${kilobytes(saved.byteLength)}).`)
-    expect(result.value).toMatchObject({ format: 'png', width: 1024, height: 1024, replaced: false, images: [], aspectRatio: '1:1', size: '1K' })
+    expect(result.value).toMatchObject({
+      format: 'png', width: 1024, height: 1024, replaced: false, images: [], aspectRatio: '1:1', size: '1K', model: 'gemini-nano-banana-3',
+    })
     expect(current.api.requests).toEqual([{
       method: 'POST', path: '/v1/images/generate', token: TOKEN,
       body: { prompt: 'A red health potion, flat magenta background', images: [], aspect_ratio: '1:1', size: '1K' },
     }])
     expect(current.account.resolved).toEqual([`${current.api.origin}/v1/images/generate`])
     expect(await files(current.work)).toEqual(['art/items/potion.png'])
+  })
+
+  it('names the model that the API says made the image, in its text, its value, and its metadata', async () => {
+    const current = await composed()
+    const cases: Array<[string | undefined, string, string]> = [
+      ['muse-image-2.0', 'muse-image-2.0', 'Muse Image 2'],
+      ['ming-image-0.2-design', 'ming-image-0.2-design', 'Ming-Image-0.2-Design'],
+      ['gemini-nano-banana-3', 'gemini-nano-banana-3', 'Nano Banana 3'],
+      // A model that this version does not know goes by its id.
+      ['image-model-9', 'image-model-9', 'image-model-9'],
+      // An API that names no model, or none that is an id, made the image with the one model it had before it named them.
+      [undefined, 'gemini-nano-banana-3', 'Nano Banana 3'],
+      ['a model (v2)', 'gemini-nano-banana-3', 'Nano Banana 3'],
+    ]
+    for (const [index, [header, model, name]] of cases.entries()) {
+      current.api.image = { ...await fakeImage(await solidImage(1024, 1024)), ...header === undefined ? {} : { model: header } }
+      const result = await callTool(current, 'image_generate', { prompt: 'a coin', path: `coin_${String(index)}.png` }, current.blind)
+      expect(result.isError, header).toBe(false)
+      expect(text(result), header).toContain(`Saved a 1024×1024 image (${name}, 1K, 1:1) to coin_${String(index)}.png (`)
+      expect(result.value, header).toMatchObject({ model })
+      expect(result.meta, header).toEqual({ models: [model] })
+    }
   })
 
   it('shows the image itself, at most previewEdge pixels on a side, to a model that sees images, and the text alone to one that does not', async () => {
@@ -191,6 +215,21 @@ describe('image_generate with prompt and path', () => {
       expect([meta.format, meta.width, meta.height]).toEqual(['jpeg', 2560, 1440])
     }
     expect(current.api.requests.map(request => [request.body.aspect_ratio, request.body.size])).toEqual([['16:9', '2K'], ['16:9', '2K'], ['16:9', '4K']])
+  })
+
+  it('keeps the label that names an image as made by AI when it crops, scales, or converts the image', async () => {
+    const current = await composed()
+    const label = '<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" '
+      + 'xmlns:iptcExt="http://iptc.org/std/Iptc4xmpExt/2008-02-29/" '
+      + 'iptcExt:DigitalSourceType="http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia"/></rdf:RDF></x:xmpmeta>'
+    current.api.image = await fakeImage(await sharp(await solidImage(1376, 768)).withXmp(label).png().toBuffer())
+    const targets = [{ path: 'as_made.png' }, { path: 'converted.jpg' }, { path: 'converted.webp' }, { path: 'cropped.png', width: 640, height: 360 }]
+    for (const target of targets) {
+      const result = await callTool(current, 'image_generate', { prompt: 'A title background', aspect_ratio: '16:9', ...target })
+      expect(result.isError, target.path).toBe(false)
+      const meta = await sharp(await readFile(join(current.work, target.path))).metadata()
+      expect(meta.xmp?.toString('utf8'), target.path).toContain('digitalsourcetype/trainedAlgorithmicMedia')
+    }
   })
 
   it('checks every argument and file before the paid request', async () => {
@@ -335,7 +374,7 @@ describe('image_generate with prompt and path', () => {
       // The API's message names the account page where the user pays; the agent passes it on.
       [402, LIMIT, `${LIMIT} Pass this on to the user, then try again once they have more AI usage.`, 1,
         request('IMAGE_USAGE_LIMIT')],
-      [422, 'Google\'s safety filters blocked this image (IMAGE_SAFETY). Change the prompt or the images.', 'Nano Banana could not make this image: Google\'s safety filters blocked this image (IMAGE_SAFETY). Change the prompt or the images.', 1,
+      [422, 'Google\'s safety filters blocked this image (IMAGE_SAFETY). Change the prompt or the images.', 'This image could not be made: Google\'s safety filters blocked this image (IMAGE_SAFETY). Change the prompt or the images.', 1,
         request('IMAGE_DECLINED')],
       // A busy API is waited out: five more tries, then the call gives up.
       [429, 'Too many image generations for this account at once. Retry shortly.', 'The image service stayed busy, so no image was made. Wait a minute, then try again.', 6,
@@ -476,6 +515,11 @@ describe('ImageApi', () => {
   it('takes only the API\'s 422 for an answer without an image, which costs nothing', async () => {
     const refusal = (status: number) => apiError(status, 'Nano Banana answered without an image (NO_IMAGE). Try again, or change the prompt.')
     expect(await generationError(imageApi(refusal(422)))).toMatchObject({ kind: 'no-image', status: 422, code: 'IMAGE_DECLINED' })
+    // Whichever model it was.
+    expect(await generationError(imageApi(apiError(422, 'Muse Image 2 answered without an image. Try again, or change the prompt.'))))
+      .toMatchObject({ kind: 'no-image', status: 422, code: 'IMAGE_DECLINED' })
+    expect(await generationError(imageApi(apiError(422, 'Meta\'s safety filters blocked the request. Change the prompt or the images.'))))
+      .toMatchObject({ kind: 'status', status: 422, code: 'IMAGE_DECLINED' })
     expect(await generationError(imageApi(refusal(400)))).toMatchObject({ kind: 'status', status: 400, code: 'IMAGE_REQUEST' })
     expect(await generationError(imageApi(async () => new Response('', { status: 200, headers: { 'content-type': 'image/png' } })))).toMatchObject({
       kind: 'unanswered', status: 200, code: 'IMAGE_REQUEST', message: 'WASD Engine answered without an image file. The image may have been made and charged.',
@@ -543,7 +587,7 @@ describe('ImageApi', () => {
     }), 30_000))
     await vi.advanceTimersByTimeAsync(30_000)
     expect(await unanswered).toMatchObject({
-      kind: 'timeout', status: undefined, code: 'IMAGE_REQUEST', message: 'Nano Banana did not answer within 30 s. The image may have been made and charged.',
+      kind: 'timeout', status: undefined, code: 'IMAGE_REQUEST', message: 'The image service did not answer within 30 s. The image may have been made and charged.',
     })
     const image = await solidImage(16, 16)
     const slow = imageApi(async () => new Response(new ReadableStream<Uint8Array>({
@@ -557,6 +601,6 @@ describe('ImageApi', () => {
     }), { headers: { 'content-type': 'image/png', 'x-image-width': '16', 'x-image-height': '16' } }), 30_000)
     const made = slow.generate(COIN, new AbortController().signal)
     await vi.advanceTimersByTimeAsync(60_000)
-    expect(await made).toEqual({ data: image, format: 'png', width: 16, height: 16 })
+    expect(await made).toEqual({ data: image, format: 'png', width: 16, height: 16, model: 'gemini-nano-banana-3' })
   })
 })

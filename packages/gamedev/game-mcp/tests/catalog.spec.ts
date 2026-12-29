@@ -362,6 +362,34 @@ describe('GameToolCatalog.run', () => {
     ])
   })
 
+  it('reports the metadata that a tool gives a call\'s value, as a Session\'s result carries it, and none for a failed call', async () => {
+    const finished: GameMcpToolResult[] = []
+    const catalog = new GameToolCatalog(() => [], () => {}, (result) => { finished.push(result) })
+    const described = defineTool({
+      name: 'described',
+      description: 'Echoes, and names the model that made its value.',
+      parameters: { text: { type: 'string', required: true, description: 'Text to echo.' } },
+      output: {
+        schema: { type: 'object', additionalProperties: false, properties: { model: { type: 'string', required: true } } },
+        render: () => [{ type: 'text', text: 'made' }],
+        presentationMeta: (args, value) => ({ text: args.text, models: [value.model] }),
+      },
+      execute: async (args) => {
+        if (args.text === 'fail') throw new Error('the tool failed on purpose')
+        return { model: 'model-1' }
+      },
+    })
+    const entry = { provider: provider('alpha', []), tool: { name: 'alpha_described', definition: described } }
+    // The agent's own result stays the tool's content alone.
+    expect(await catalog.run(entry, { text: 'hi' }, call())).toEqual({ content: [{ type: 'text', text: 'made' }] })
+    await catalog.run(entry, { text: 'fail' }, call())
+    const client = { id: 'claude-code', title: 'Claude Code' }
+    expect(finished).toEqual([
+      { provider: 'alpha', tool: 'alpha_described', args: { text: 'hi' }, client, meta: { text: 'hi', models: ['model-1'] }, isError: false, cancelled: false },
+      { provider: 'alpha', tool: 'alpha_described', args: { text: 'fail' }, client, isError: true, cancelled: false, errorMessage: 'the tool failed on purpose' },
+    ])
+  })
+
   it('reports the code and message of a failure and whether the agent cancelled the call', async () => {
     const finished: GameMcpToolResult[] = []
     const catalog = new GameToolCatalog(() => [], () => {}, (result) => { finished.push(result) })

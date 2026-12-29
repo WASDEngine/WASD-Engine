@@ -462,7 +462,7 @@ export class GameToolCatalog {
    * @returns the MCP result; a failure becomes an error result whose text says why.
    */
   async run(entry: CatalogTool, args: JsonObject, call: GameMcpCall): Promise<McpCallResult> {
-    const { result, prepared, errorCode, errorMessage, timedOut } = await this.execute(entry, args, call)
+    const { result, prepared, meta, errorCode, errorMessage, timedOut } = await this.execute(entry, args, call)
     const isError = result.isError === true
     this.finished({
       provider: entry.provider.id,
@@ -471,6 +471,7 @@ export class GameToolCatalog {
       client: call.client,
       ...prepared?.agent === undefined ? {} : { agent: prepared.agent },
       ...prepared?.model === undefined ? {} : { model: prepared.model },
+      ...isError || meta === undefined ? {} : { meta },
       isError,
       cancelled: isError && !timedOut && call.signal.aborted,
       ...isError && errorCode !== undefined ? { errorCode } : {},
@@ -493,6 +494,7 @@ export class GameToolCatalog {
     using limit = timeoutMs === undefined ? undefined : deadline(call.signal, timeoutMs, TIMEOUT_CODE)
     const exec = execution(tool, prepared.args, prepared.agent, limit?.signal ?? call.signal)
     let result: McpCallResult
+    let meta: JsonValue | undefined
     let failure: unknown
     let failed = false
     try {
@@ -508,6 +510,7 @@ export class GameToolCatalog {
         ...structured ? { structuredContent: value } : {},
         ...confirmation === undefined ? {} : { confirmation },
       }
+      meta = tool.definition.output.presentationMeta?.(prepared.args, value)
     } catch (error) {
       failure = error
       failed = true
@@ -519,7 +522,7 @@ export class GameToolCatalog {
       const timedOut: McpCallResult = { isError: true, content: [{ type: 'text', text: message }] }
       return { result: finalized(tool, exec, timedOut), prepared, errorCode: TIMEOUT_CODE, errorMessage: message, timedOut: true }
     }
-    if (!failed) return { result, prepared }
+    if (!failed) return { result, prepared, ...meta === undefined ? {} : { meta } }
     return { result: finalized(tool, exec, result), prepared, ...codeOf(failure), errorMessage: failureText(failure) }
   }
 }
@@ -548,12 +551,13 @@ function finalized(tool: GameMcpTool, exec: ToolRunContext, failed: McpCallResul
 }
 
 /**
- * One executed call: its result, the prepared call, the code and message of its failure, and whether its time limit
- * ended it.
+ * One executed call: its result, the prepared call, the presentation metadata of its value, the code and message of its
+ * failure, and whether its time limit ended it.
  */
 interface Execution {
   readonly result: McpCallResult
   readonly prepared?: GameMcpPreparedCall
+  readonly meta?: JsonValue
   readonly errorCode?: string
   readonly errorMessage?: string
   readonly timedOut?: boolean

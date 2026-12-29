@@ -12,11 +12,13 @@
  * ElevenLabs: the Session's result names its model in its metadata, a connected agent's piece is found in the project's
  * music record, `.wasdengine/music.json`, which the ElevenLabs plugin writes with each piece, and every release credits
  * either while that record names a piece of its, so a call that ended in an error after it saved its piece still counts.
+ * The image tool's calls credit the models that made their images, which the metadata of its results names.
  * @module @deepseek-ai/dsh-wasd-plugins/src/credits
  */
 import { mkdir, readFile } from 'node:fs/promises'
 import { dirname, join, relative, sep } from 'node:path'
 import type { GameEngineId } from '@deepseek-ai/dsh-game-engines/types'
+import type { GameMcpToolResult } from '@deepseek-ai/dsh-game-mcp'
 import { z } from 'zod'
 import { RealFolders, STATE_DIR, writeWhole } from './state.ts'
 
@@ -45,7 +47,9 @@ export const MAX_ADDON_CREDITS = 24
 const MAX_ADDON_TITLE = 80
 
 /** Game tools a game can credit, in the order its page lists them. */
-export const TOOL_CREDITS = ['godot', 'unreal', 'blender', 'elevenlabs', 'ace-music', 'stable-audio', 'nano-banana', 'polyhaven', 'ambientcg'] as const
+export const TOOL_CREDITS = [
+  'godot', 'unreal', 'blender', 'elevenlabs', 'ace-music', 'stable-audio', 'nano-banana', 'muse-image', 'ming-image', 'polyhaven', 'ambientcg',
+] as const
 
 /** A game tool a game can credit. */
 export type ToolCredit = typeof TOOL_CREDITS[number]
@@ -107,6 +111,8 @@ const TOOL_NAMES: Readonly<Record<ToolCredit, string>> = {
   'ace-music': 'ACE Music',
   'stable-audio': 'Stable Audio',
   'nano-banana': 'Nano Banana',
+  'muse-image': 'Muse Image',
+  'ming-image': 'Ming Image',
   polyhaven: 'Poly Haven',
   ambientcg: 'ambientCG',
 }
@@ -157,18 +163,42 @@ function musicCredit(model: unknown): ToolCredit {
   return MUSIC_MODEL_CREDITS.get(model) ?? 'elevenlabs'
 }
 
+/** The image plugin's tool, whose images the model that WASD Engine chose for each request makes. */
+const IMAGE_TOOL = 'image_generate'
+
+/** What an image credits, by the id of its model in an image result's metadata. */
+const IMAGE_MODEL_CREDITS: ReadonlyMap<unknown, ToolCredit> = new Map([
+  ['gemini-nano-banana-3', 'nano-banana'],
+  ['muse-image-2.0', 'muse-image'],
+  ['ming-image-0.2-design', 'ming-image'],
+])
+
+/**
+ * What the images of a call credit.
+ * @param meta - the metadata of the call's result.
+ * @returns the tool of each model that made an image; none for a model that this version does not know, and Nano Banana
+ * for a result that names no models.
+ */
+function imageCredits(meta: unknown): ToolCredit[] {
+  if (typeof meta !== 'object' || meta === null || !('models' in meta) || !Array.isArray(meta.models)) return ['nano-banana']
+  return [...new Set(meta.models.flatMap((model: unknown) => IMAGE_MODEL_CREDITS.get(model) ?? []))]
+}
+
 /** File name of a project's music record inside its state folder, which the ElevenLabs plugin writes. */
 export const MUSIC_FILE = 'music.json'
 
 /**
- * The tool a Session's successful tool call credits. A piece of music credits what its result's metadata names.
+ * The tools a Session's successful tool call credits. Music and images credit the models that their result's metadata
+ * names.
  * @param name - the tool name as the Session calls it.
  * @param meta - the result's metadata.
- * @returns the tool, or undefined for a tool no game credits.
+ * @returns the tools, none for a tool no game credits.
  */
-export function sessionCallCredit(name: string, meta: unknown): ToolCredit | undefined {
-  if (name !== MUSIC_TOOL) return sessionToolCredit(name)
-  return musicCredit(typeof meta === 'object' && meta !== null && 'model' in meta ? meta.model : undefined)
+export function sessionCallCredits(name: string, meta: unknown): ToolCredit[] {
+  if (name === IMAGE_TOOL) return imageCredits(meta)
+  if (name === MUSIC_TOOL) return [musicCredit(typeof meta === 'object' && meta !== null && 'model' in meta ? meta.model : undefined)]
+  const tool = sessionToolCredit(name)
+  return tool === undefined ? [] : [tool]
 }
 
 /**
@@ -206,6 +236,20 @@ const PROVIDER_CREDITS: ReadonlyMap<string, ToolCredit> = new Map([['image', 'na
  */
 export function providerToolCredit(provider: string): ToolCredit | undefined {
   return PROVIDER_CREDITS.get(provider) ?? toolCredit(provider)
+}
+
+/**
+ * The tools that a connected agent's successful tool call credits. An image credits the model that made it, which the
+ * result's metadata names, and a piece of music what the project's music record credits it to
+ * ({@link connectedMusicCredit}).
+ * @param result - the call, as WASD Engine's MCP server reports it.
+ * @returns the tools, none for a provider no game credits.
+ */
+export async function connectedCallCredits(result: Pick<GameMcpToolResult, 'provider' | 'tool' | 'args' | 'meta'>): Promise<ToolCredit[]> {
+  if (result.tool === IMAGE_TOOL) return imageCredits(result.meta)
+  if (result.tool === MUSIC_TOOL) return [await connectedMusicCredit(result.args.path)]
+  const tool = providerToolCredit(result.provider)
+  return tool === undefined ? [] : [tool]
 }
 
 /** File name extensions of model weights, which a credit leaves out. */
@@ -569,28 +613,26 @@ export class CreditsLedger {
   }
 
   /**
-   * Credit a connected agent's successful tool call: the tool, and the agent, by the model the call names, else by the
+   * Credit a connected agent's successful tool call: its tools, and the agent, by the model the call names, else by the
    * model its application named for the project last, else by its application's name. A call that names no project
-   * credits the project the agent used last; before the agent used one, the tool waits for the next call that names one,
+   * credits the project the agent used last; before the agent used one, the tools wait for the next call that names one,
    * or for {@link CreditsLedger.claim} or {@link CreditsLedger.created}.
    * @param agent - the connected agent.
    * @param projectDir - absolute project folder that the call worked on, when it named one.
-   * @param tool - the tool the call credits, if any.
+   * @param tools - the tools the call credits.
    * @param model - the name of the model the agent says it is, as the call gave it; undefined when it gave none.
    * @returns once the file holds the credits.
    */
-  async connected(agent: ConnectedAgent, projectDir: string | undefined, tool: ToolCredit | undefined, model?: string): Promise<void> {
+  async connected(agent: ConnectedAgent, projectDir: string | undefined, tools: readonly ToolCredit[], model?: string): Promise<void> {
     const target = projectDir ?? this.clientProjects.get(agent.id)
     if (target === undefined) {
-      if (tool === undefined) return
-      const waiting = this.unattributed.get(agent.id) ?? new Set<ToolCredit>()
-      waiting.add(tool)
-      this.unattributed.set(agent.id, waiting)
+      if (tools.length === 0) return
+      this.unattributed.set(agent.id, new Set([...this.unattributed.get(agent.id) ?? [], ...tools]))
       return
     }
     const waiting = this.claimWaiting(agent.id, target)
     const named = model === undefined ? undefined : modelName(model)
-    await this.apply(target, current => creditedTo(current, agent, named, tool === undefined ? waiting : [...waiting, tool]))
+    await this.apply(target, current => creditedTo(current, agent, named, [...waiting, ...tools]))
   }
 
   /**

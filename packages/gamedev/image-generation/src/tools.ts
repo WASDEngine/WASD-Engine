@@ -1,9 +1,9 @@
 /**
- * The model-facing image tool: `image_generate` makes a whole set of images in one call, or a single image, with
- * Google's Nano Banana 3, from prompts and up to 14 images to edit or to match each, and saves each as a PNG, JPEG,
- * or WebP file, with a transparent background and its exact pixel size when the call asks; a set's result shows one
- * numbered picture of all its images, and a single image's result the image itself. Every image comes from the WASD
- * Engine API, which makes it with Google's Gemini API and charges the signed-in account's plan, one request per image.
+ * The model-facing image tool: `image_generate` makes a whole set of images in one call, or a single image, from
+ * prompts and up to 14 images to edit or to match each, and saves each as a PNG, JPEG, or WebP file, with a
+ * transparent background and its exact pixel size when the call asks; a set's result shows one numbered picture of all
+ * its images, and a single image's result the image itself. Every image comes from the WASD Engine API, which chooses
+ * the model that makes it and charges the signed-in account's plan, one request per image.
  * One set of definitions serves one {@link ImageToolSurface}: the Session's own agent, or agents connected through WASD
  * Engine's MCP server.
  * @module @deepseek-ai/dsh-image-generation/src/tools
@@ -14,9 +14,10 @@ import type { ImageBlock } from '@deepseek-ai/dsh-llm'
 import { defineTool, type ToolDefinition, type ToolRunContext } from '@deepseek-ai/dsh-tools'
 import { textBlocks } from '@deepseek-ai/dsh-game-mcp/kit'
 import { codeOf, IMAGE_ERROR, ImageGenerationError } from './errors.ts'
-import { IMAGE_VALUE_SCHEMA, renderImageValue, type ImageValue } from './result.ts'
+import { IMAGE_VALUE_SCHEMA, imageResultMeta, renderImageValue, type ImageValue } from './result.ts'
 import { makeImages, reserveCall, type RunHost, type ShownImage } from './run.ts'
-import { imageParameters, MODEL_NAME, resolveCall, type ParameterTexts, type ResolveHost } from './spec.ts'
+import { imageParameters, resolveCall, type ParameterTexts, type ResolveHost } from './spec.ts'
+import type { ImageResultMeta } from './types.ts'
 
 /**
  * About how long one generation takes through the WASD Engine API, waiting included, so that a set made 4 at a time
@@ -67,7 +68,7 @@ export interface ImageToolHost extends RunHost {
 
 /** The tool's description, which names how many images it makes at a time. */
 function description(atOnce: number): string {
-  return `Make images with Google's ${MODEL_NAME} and save them as .png, .jpg, or .webp files: game art such as sprites, characters, items, `
+  return 'Make images and save them as .png, .jpg, or .webp files: game art such as sprites, characters, items, '
     + 'icons, portraits, backgrounds, and tiles; UI art such as buttons, panels, frames, and HUD pieces; mockups and concept art; and textures '
     + 'for 3D models. Make every image of a set in one call: put each image in items, the look they share in style, and references in images. '
     + `The tool makes ${String(atOnce)} at a time and returns one numbered picture of them all, so never send one call per image. For a single `
@@ -142,6 +143,7 @@ export function imageToolDefinitions(host: ImageToolHost, surface: ImageToolSurf
     output: {
       schema: IMAGE_VALUE_SCHEMA,
       render: (_args, value) => [...textBlocks(renderImageValue(value)), ...pictureBlocks(value.picture)],
+      presentationMeta: (_args, value): ImageResultMeta => imageResultMeta(value),
     },
     timeoutMs: host.batchTimeoutMs,
     isConcurrencySafe: () => true,

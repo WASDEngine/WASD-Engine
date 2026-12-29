@@ -1863,8 +1863,8 @@ A connected agent's call of a provider tool finished, after its result was made;
  * A connected agent's call of a provider tool finished, after its result was made; `search_game_tools`,
  * `create_game_project`, a refused call, and a call of an unknown tool do not emit it.
  * @mode emit
- * @param result - the provider, tool, arguments, calling agent, Session, named model, whether the call failed or was
- *   cancelled, and the failure's code and message.
+ * @param result - the provider, tool, arguments, calling agent, Session, named model, the value's metadata, whether
+ *   the call failed or was cancelled, and the failure's code and message.
  */
 'game-mcp/tool-result'(result: GameMcpToolResult): void
 ```
