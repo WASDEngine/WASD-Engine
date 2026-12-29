@@ -1,14 +1,16 @@
 /**
  * Releases export the project for Windows and macOS, and for the Web when asked, create or reuse the signed-in account's
  * game on the site, upload the builds and the preview, set whether the game is public or private, and remember the game
- * per account; a copied project folder asks before it adds to the game of its original.
+ * per account; a copied project folder asks before it adds to the game of its original. A build that the site stored
+ * although its answer was lost counts as uploaded, and nothing is released twice.
  */
 import { mkdtempSync } from 'node:fs'
 import { cp, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { setTimeout as pause } from 'node:timers/promises'
 import { unzipSync } from 'fflate'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import type { GameProject, GodotDesktopExport, GodotDesktopPlatform, GodotWebCheck, GodotWebExport } from '@deepseek-ai/dsh-godot'
 // The Godot plugin's service writes the ZIP files.
@@ -24,6 +26,8 @@ import type { SiteAccess } from '../src/site-client.ts'
 import { UNWATCHED_WEB_BUILD } from '../src/web-check-text.ts'
 import { findGodotProject } from './game-projects.ts'
 
+vi.mock('node:timers/promises', { spy: true })
+
 const ORIGIN = 'https://site.test'
 const ACCESS: SiteAccess = { origin: ORIGIN, token: 'wasd_token', account: 'account-1' }
 
@@ -38,8 +42,24 @@ interface SiteGame {
   cover?: string
   gif?: string
   webp?: string
-  downloads: { platform: string; version: number; bytes: number }[]
+  downloads: SiteDownload[]
+  /** The live versions as their uploads were answered, oldest first, with what else the site lists of them. */
+  releases: {
+    version: number
+    url: string
+    play_url: string | null
+    total_bytes: number
+    web: boolean
+    notes: string
+    engine: string
+  }[]
   credits?: unknown
+}
+
+interface SiteDownload {
+  platform: string
+  version: number
+  bytes: number
 }
 
 /** How a test's site differs from the current one. */
@@ -83,14 +103,16 @@ function siteWith(options: SiteOptions, ...tokens: string[]) {
   })
   const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
   const refusedDownload = () => json(413, { error: { message: 'A download may be at most 1024 MB.' } })
+  const downloadJson = (target: SiteGame, { platform, version, bytes }: SiteDownload) => ({
+    platform, version, url: `${ORIGIN}/games/${target.slug}/download/${platform}?v=${version}`,
+    file_url: `https://files.test/${platform}.zip`, filename: `${platform}.zip`, bytes,
+    uploaded_at: '2026-11-12T00:00:00Z', ...options.scanStatus === undefined ? {} : { status: options.scanStatus },
+  })
   /** Store a build as the download of `platform` for a version of `target`, and describe it as the site does. */
   const storeDownload = (target: SiteGame, platform: string, version: number, bytes: number) => {
     const others = target.downloads.filter(item => item.platform !== platform || item.version !== version)
     target.downloads = [...others, { platform, version, bytes }]
-    return {
-      platform, version, url: `${ORIGIN}/games/${target.slug}/download/${platform}?v=${version}`, file_url: `https://files.test/${platform}.zip`,
-      filename: `${platform}.zip`, bytes, uploaded_at: '2026-11-12T00:00:00Z', ...options.scanStatus === undefined ? {} : { status: options.scanStatus },
-    }
+    return downloadJson(target, { platform, version, bytes })
   }
   const fetchSite: typeof fetch = async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : input)
@@ -122,13 +144,20 @@ function siteWith(options: SiteOptions, ...tokens: string[]) {
       const { title, description, visibility } = JSON.parse(init?.body as string) as { title: string; description?: string; visibility?: 'public' | 'private' }
       const created: SiteGame = {
         id: `game-${next}`, slug: `${title.toLowerCase().replaceAll(' ', '-')}-${next}`, title, description: description ?? '', owner: token, versions: 0,
-        visibility: options.legacy === true ? 'public' : visibility ?? 'public', downloads: [],
+        visibility: options.legacy === true ? 'public' : visibility ?? 'public', downloads: [], releases: [],
       }
       next++
       games.set(created.id, created)
       return json(201, { game: gameJson(created) })
     }
-    if (method === 'GET' && game !== undefined && match?.[2] === undefined) return json(200, { game: gameJson(game) })
+    if (method === 'GET' && game !== undefined && match?.[2] === undefined) {
+      const releases = game.releases.toReversed().map(release => ({
+        ...release,
+        downloads: game.downloads.filter(item => item.version === release.version)
+          .map(item => downloadJson(game, item)),
+      }))
+      return json(200, { game: gameJson(game), releases })
+    }
     if (method === 'PATCH' && game !== undefined) {
       const changes = JSON.parse(init?.body as string) as { title?: string; description?: string }
       game.title = changes.title ?? game.title
@@ -156,14 +185,19 @@ function siteWith(options: SiteOptions, ...tokens: string[]) {
         if (visibility === 'private' && game.visibility === 'public') game.slug += '-k3v9q2x7m4p8'
         game.visibility = visibility
       }
-      const release = { version: game.versions, url: `${ORIGIN}/games/${game.slug}?v=${game.versions}` }
+      const release = {
+        version: game.versions, url: `${ORIGIN}/games/${game.slug}?v=${game.versions}`,
+        ...platform === null
+          ? { play_url: `${ORIGIN}/game-files/${game.id}/${game.versions}/index.html`, total_bytes: 12 }
+          : { play_url: null, total_bytes: 0 },
+      }
+      game.releases.push({
+        ...release, web: platform === null, notes: siteDescription(url.searchParams.get('notes') ?? ''),
+        engine: url.searchParams.get('engine') ?? 'godot',
+      })
       return json(201, platform === null
-        ? { game: gameJson(game), release: { ...release, play_url: `${ORIGIN}/game-files/${game.id}/${game.versions}/index.html`, total_bytes: 12 } }
-        : {
-          game: gameJson(game),
-          release: { ...release, play_url: null, total_bytes: 0 },
-          download: storeDownload(game, platform, game.versions, body.byteLength),
-        })
+        ? { game: gameJson(game), release }
+        : { game: gameJson(game), release, download: storeDownload(game, platform, game.versions, body.byteLength) })
     }
     if (method === 'PUT' && game !== undefined && match?.[2] === '/cover') {
       if (headers.get('content-type') !== 'image/png') return json(415, { error: { message: 'The cover must be a PNG, JPEG, or WebP image.' } })
@@ -1105,6 +1139,219 @@ describe('releaseGame credits', () => {
     const without = await releaseGame({ projectDir: dir }, dependencies(fake.fetch), new AbortController().signal)
     expect(without.credits).toBeUndefined()
     expect(fake.calls.filter(call => call.path.endsWith('/credits'))).toHaveLength(1)
+  })
+})
+
+/** What becomes of an upload whose answer never reaches the app, after the whole file was sent. */
+interface Loss {
+  /** How it ends for the app: the connection breaks, or a load balancer answers in the site's place. */
+  readonly end: 'break' | 'gateway'
+  /** Which of the app's looks for the file, counted from 1, is the first to find it stored; absent, none does. */
+  readonly storedBy?: number
+}
+
+/** How a version that another computer released differs from the release under test. */
+interface OtherRelease {
+  /** Whether the release under test has a Web build; the other one has none unless `version` says so. */
+  readonly web?: boolean
+  /** What the site lists differently of the other version, which has the same engine and notes. */
+  readonly version?: Partial<SiteGame['releases'][number]>
+  /** What the site lists differently of its desktop build, which has the same platform and size. */
+  readonly download?: Partial<SiteDownload>
+}
+
+/**
+ * A connection to a site that loses the answers of some file uploads.
+ * @param fetchSite - the site.
+ * @param losses - what becomes of each time an upload is sent, in order, by its method and path; the rest are answered.
+ * @returns the connection, and the method and path of each file upload the app sent on it, in order.
+ */
+function losing(
+  fetchSite: typeof fetch, losses: Readonly<Record<string, readonly Loss[]>>,
+): { readonly fetch: typeof fetch; readonly sent: string[] } {
+  const sent: string[] = []
+  let storing: { readonly store: () => Promise<Response>; looks: number } | undefined
+  const connection: typeof fetch = async (input, init) => {
+    if (init?.method === 'GET' && storing !== undefined && --storing.looks === 0) {
+      await storing.store()
+      storing = undefined
+    }
+    if (!(init?.body instanceof ReadableStream)) return await fetchSite(input, init)
+    const upload = `${init.method ?? ''} ${new URL(input instanceof Request ? input.url : input).pathname}`
+    const loss = losses[upload]?.[sent.filter(earlier => earlier === upload).length]
+    sent.push(upload)
+    if (loss === undefined) return await fetchSite(input, init)
+    const body = await new Response(init.body).arrayBuffer()
+    storing = loss.storedBy === undefined
+      ? undefined
+      : { store: () => fetchSite(input, { ...init, body }), looks: loss.storedBy }
+    if (loss.end === 'gateway') return new Response('<html><h1>502 Bad Gateway</h1></html>', { status: 502 })
+    const cause = Object.assign(new Error('other side closed'), { code: 'UND_ERR_SOCKET' })
+    throw new TypeError('fetch failed', { cause })
+  }
+  return { fetch: connection, sent }
+}
+
+describe('a release whose upload loses its answer', () => {
+  const RELEASE = 'POST /api/v1/games/game-1/releases'
+  const download = (platform: string, version = 1) =>
+    `PUT /api/v1/games/game-1/releases/${version}/downloads/${platform}`
+  const MAYBE_STORED = 'The whole file was sent before the connection broke, so WASD Engine may have stored it.'
+
+  beforeEach(() => { vi.mocked(pause).mockResolvedValue(undefined) })
+  afterEach(() => { vi.mocked(pause).mockReset() })
+
+  it('goes on with the other builds, the preview, and the credits once the site shows the version, and releases it once', async () => {
+    for (const web of [false, true]) {
+      for (const end of ['break', 'gateway'] as const) {
+        const dir = await project()
+        await mkdir(join(dir, STATE_DIR, PREVIEW_DIR), { recursive: true })
+        await writeFile(join(dir, STATE_DIR, PREVIEW_DIR, 'preview.gif'), 'GIF89a')
+        const server = site()
+        const connection = losing(server.fetch, { [RELEASE]: [{ end, storedBy: 3 }] })
+        const deps: ReleaseDependencies = {
+          ...dependencies(connection.fetch),
+          credits: () => Promise.resolve({ models: [{ builtin: true }], tools: ['godot'], addons: [] }),
+        }
+        // The site cleans notes, so it lists them differently from how the release gave them.
+        const notes = 'Hold the wall.\r\n\r\n\r\nAnd\tthe gate.'
+        const released = await releaseGame({ projectDir: dir, web, notes, visibility: 'public' }, deps, signal)
+        expect(released).toMatchObject({ version: 1, web, url: `${gameUrl(1)}?v=1`, totalBytes: web ? 12 : 0 })
+        expect(released.warnings.filter(warning => warning.includes('not stored'))).toEqual([])
+        expect(released.playUrl).toBe(web ? `${ORIGIN}/game-files/game-1/1/index.html` : undefined)
+        const page = `${gameUrl(1)}/download`
+        expect(released.downloads).toEqual([
+          { platform: 'windows', url: `${page}/windows?v=1`, bytes: 'windows build'.length, status: 'clean' },
+          { platform: 'macos', url: `${page}/macos?v=1`, bytes: 'macos build'.length, status: 'clean' },
+        ])
+        expect(released.credits).toEqual(['WASD Engine\'s built-in AI', 'Godot'])
+        expect(connection.sent).toEqual([
+          RELEASE, ...web ? [download('windows')] : [], download('macos'), 'PUT /api/v1/games/game-1/gif',
+        ])
+        expect(server.games.get('game-1'))
+          .toMatchObject({ versions: 1, gif: expect.any(String) as string, credits: { tools: ['godot'] } })
+        expect((await link(dir)).accounts?.[ORIGIN]).toEqual([expect.objectContaining({ id: 'game-1', version: 1 })])
+      }
+    }
+  })
+
+  it('names the new link of a game that the version made private', async () => {
+    const dir = await project()
+    const server = site()
+    const connection = losing(server.fetch, { [RELEASE]: [{ end: 'break' }, { end: 'break', storedBy: 1 }] })
+    const deps = dependencies(connection.fetch)
+    await expect(releaseGame({ projectDir: dir, visibility: 'public' }, deps, signal))
+      .rejects.toThrow('had still not stored it')
+    const released = await releaseGame({ projectDir: dir, visibility: 'private' }, deps, signal)
+    const moved = `${gameUrl(1)}-k3v9q2x7m4p8`
+    expect(released).toMatchObject({ version: 1, visibility: 'private', gameUrl: moved })
+    expect(released.warnings).toContain(newLinkNote(moved))
+  })
+
+  it('keeps a download that the site stored, and sends it once', async () => {
+    const dir = await project()
+    const connection = losing(site().fetch, { [download('macos')]: [{ end: 'break', storedBy: 2 }] })
+    const deps = dependencies(connection.fetch)
+    const released = await releaseGame({ projectDir: dir, visibility: 'public' }, deps, signal)
+    expect(released.downloads.map(build => [build.platform, build.bytes]))
+      .toEqual([['windows', 'windows build'.length], ['macos', 'macos build'.length]])
+    expect(released.warnings).toEqual([NO_DESCRIPTION_NOTE])
+    expect(connection.sent).toEqual([RELEASE, download('macos')])
+  })
+
+  it('says of a download that the site never stored that it is missing, and keeps the release', async () => {
+    const dir = await project()
+    const server = site()
+    // The version before has a macOS build of the same size.
+    await releaseGame({ projectDir: dir, visibility: 'public' }, dependencies(server.fetch), signal)
+    const connection = losing(server.fetch, { [download('macos', 2)]: [{ end: 'break' }] })
+    const released = await releaseGame({ projectDir: dir }, dependencies(connection.fetch), signal)
+    expect(released).toMatchObject({ version: 2, downloads: [{ platform: 'windows' }] })
+    expect(released.warnings)
+      .toContainEqual(expect.stringContaining('its macOS download was not stored: The connection to WASD Engine at'))
+    expect(connection.sent).toEqual([RELEASE, download('macos', 2)])
+  })
+
+  it('fails when the version never goes live, uploads nothing further, and does not send the build again', async () => {
+    const dir = await project()
+    const server = site()
+    // An earlier version with the same notes is none of this release's.
+    await releaseGame({ projectDir: dir, visibility: 'public' }, dependencies(server.fetch), signal)
+    const connection = losing(server.fetch, { [RELEASE]: [{ end: 'break' }] })
+    const failed = releaseGame({ projectDir: dir }, dependencies(connection.fetch), signal)
+    await expect(failed).rejects.toBeInstanceOf(ReleaseError)
+    await expect(failed).rejects.toThrow(`The connection to WASD Engine at ${ORIGIN} broke after the whole file was sent: fetch failed: other side closed (UND_ERR_SOCKET). WASD Engine had still not stored it minutes later, but may do so yet: look at the game's page before you release again.`)
+    expect(connection.sent).toEqual([RELEASE])
+    expect(server.games.get('game-1')?.versions).toBe(1)
+    expect((await link(dir)).accounts?.[ORIGIN]).toEqual([expect.objectContaining({ version: 1 })])
+  })
+
+  it('sends the build once more when a load balancer cut the upload off and the site did not store it', async () => {
+    const dir = await project()
+    const server = site()
+    const connection = losing(server.fetch, {
+      [RELEASE]: [{ end: 'gateway' }], [download('macos')]: [{ end: 'gateway' }],
+    })
+    const deps = dependencies(connection.fetch)
+    const released = await releaseGame({ projectDir: dir, visibility: 'public' }, deps, signal)
+    expect(released.version).toBe(1)
+    expect(released.downloads.map(build => build.platform)).toEqual(['windows', 'macos'])
+    expect(connection.sent).toEqual([RELEASE, RELEASE, download('macos'), download('macos')])
+    expect(server.games.get('game-1')?.versions).toBe(1)
+  })
+
+  /**
+   * Release a game's version 1, and have another computer release version 2 while the next release exports its builds.
+   * @param server - the site.
+   * @param dir - the project's folder.
+   * @param connection - the next release's connection to the site.
+   * @param other - how version 2 differs from that release.
+   * @returns the next release's dependencies.
+   */
+  async function overtaken(
+    server: ReturnType<typeof site>, dir: string, connection: typeof fetch, other: OtherRelease,
+  ): Promise<ReleaseDependencies> {
+    await releaseGame({ projectDir: dir, notes: 'Faster', visibility: 'public' }, dependencies(server.fetch), signal)
+    const deps = dependencies(connection)
+    return {
+      ...deps,
+      exportDesktop: async (...args) => {
+        const target = server.games.get('game-1')!
+        const [first] = target.releases
+        target.versions = 2
+        target.releases = [first!, { ...first!, version: 2, ...other.version }]
+        const build = { platform: 'windows', version: 2, bytes: 'windows build'.length, ...other.download }
+        target.downloads = [...target.downloads.filter(item => item.version === 1), build]
+        return await deps.exportDesktop(...args)
+      },
+    }
+  }
+
+  it.each<[string, OtherRelease]>([
+    ['with other notes', { version: { notes: 'Slower' } }],
+    ['made with another engine', { version: { engine: 'unreal' } }],
+    ['with a Web build', { version: { web: true } }],
+    ['without a Web build, for a release with one', { web: true }],
+    ['with a desktop build of the same size for another platform', { download: { platform: 'macos' } }],
+    ['with a desktop build of another size', { download: { bytes: 99 } }],
+  ])('takes no newer version for its own that another computer released %s, and does not send its build again', async (_what, other) => {
+    const dir = await project()
+    const server = site()
+    const connection = losing(server.fetch, { [RELEASE]: [{ end: 'gateway' }] })
+    const deps = await overtaken(server, dir, connection.fetch, other)
+    await expect(releaseGame({ projectDir: dir, notes: 'Faster', web: other.web ?? false }, deps, signal))
+      .rejects.toThrow(`a server on the way answered HTTP 502. ${MAYBE_STORED}`)
+    expect(connection.sent).toEqual([RELEASE])
+    expect(server.games.get('game-1')?.versions).toBe(2)
+  })
+
+  it('finds its own version beside a newer one that another computer released', async () => {
+    const dir = await project()
+    const server = site()
+    const connection = losing(server.fetch, { [RELEASE]: [{ end: 'break', storedBy: 3 }] })
+    const deps = await overtaken(server, dir, connection.fetch, { download: { bytes: 99 } })
+    expect(await releaseGame({ projectDir: dir, notes: 'Faster' }, deps, signal)).toMatchObject({ version: 3 })
+    expect(connection.sent).toEqual([RELEASE, download('macos', 3)])
   })
 })
 

@@ -13,10 +13,11 @@
  * through its link; a release may change that, and the site applies the change as the version goes live. A game that a
  * release creates gets the visibility the release names, or else that of the signed-in account's earlier game of the
  * project; without either, nothing is released, and the agent asks the user ({@link visibilityQuestion}). Calls go to
- * the site's games API (`/api/v1/games`) through `site-client.ts`. A project remembers each account's game per site in
- * its game link file (`game-link.ts`), so later releases add versions to the same game; when the site no longer has
- * that game, the release creates a new one, and a release from a folder that shares its game with another folder on
- * this computer asks first (`folders.ts`).
+ * the site's games API (`/api/v1/games`) through `site-client.ts`. A build whose upload lost its answer counts as
+ * uploaded once the site shows it among the game's live versions, and the release goes on with the rest. A project
+ * remembers each account's game per site in its game link file (`game-link.ts`), so later releases add versions to the
+ * same game; when the site no longer has that game, the release creates a new one, and a release from a folder that
+ * shares its game with another folder on this computer asks first (`folders.ts`).
  *
  * A release also uploads the game's preview, the still and the animated GIF that Explore and the share link show: the
  * files the release names, else the project's recorded preview (`.wasdengine/preview/`). The account's entry in the
@@ -119,11 +120,12 @@ function isNoncharacter(char: string): boolean {
 }
 
 /**
- * A description as the site stores it: NFC, line breaks as LF, tabs as spaces, no other control, format, surrogate, or
- * private-use character but those {@link KEPT_FORMAT} names, no noncharacter, no spaces at line ends, at most one blank
- * line in a row, trimmed. A release compares the site's copy with this, so it sends a description only when it changed.
- * @param text - the description as given.
- * @returns the description as the site keeps it.
+ * A description, or release notes, as the site stores them: NFC, line breaks as LF, tabs as spaces, no other control,
+ * format, surrogate, or private-use character but those {@link KEPT_FORMAT} names, no noncharacter, no spaces at line
+ * ends, at most one blank line in a row, trimmed. A release compares the site's copy with this, so it sends a
+ * description only when it changed, and tells its own version by the notes.
+ * @param text - the text as given.
+ * @returns the text as the site keeps it.
  */
 export function siteDescription(text: string): string {
   const kept = Array.from(text.normalize('NFC').replace(/\r\n?/gu, '\n'))
@@ -206,6 +208,13 @@ const ReleaseJson = z.object({
 /** The answer to a version that a desktop build creates, with that build as its first download. */
 const DesktopReleaseJson = ReleaseJson.extend({ download: StoredDownload })
 const DownloadJson = z.object({ game: GameJson, download: StoredDownload })
+/** A live version as the answer for its game lists it, with its own desktop builds. */
+const LiveReleaseJson = ReleaseJson.shape.release.extend({
+  web: z.boolean(), notes: z.string(), engine: z.string(), downloads: z.array(StoredDownload),
+})
+type LiveRelease = z.infer<typeof LiveReleaseJson>
+/** The answer for one game, with its live versions, newest first. */
+const VersionsJson = z.object({ game: GameJson, releases: z.array(LiveReleaseJson) })
 
 /**
  * What creates a version on the site: its Web build, zipped, or, for a version without one, its first desktop build,
@@ -232,6 +241,64 @@ interface ReleaseDetails extends Pick<GameProject, 'engine'> {
 /** The site's answer to a new version, with the download its desktop build became, for a version without a Web build. */
 type ReleaseAnswer = z.infer<typeof ReleaseJson> & { readonly download?: z.infer<typeof StoredDownload> }
 
+/**
+ * Read one of the account's games.
+ * @param site - the site.
+ * @param id - the game.
+ * @param schema - what the answer must be.
+ * @returns the answer, or undefined when the account has no such game.
+ */
+async function readGame<T>(site: SiteClient, id: string, schema: z.ZodType<T>): Promise<T | undefined> {
+  const response = await site.call('GET', `/api/v1/games/${encodeURIComponent(id)}`)
+  if (response.status === 404) {
+    await response.body?.cancel()
+    return undefined
+  }
+  return await site.json(response, schema, 'read the game')
+}
+
+/**
+ * A version's desktop build of a platform, when it has the size of the uploaded one.
+ * @param release - the version, as the site lists it.
+ * @param platform - the build's platform.
+ * @param bytes - size of the uploaded file.
+ * @returns the stored build, or undefined.
+ */
+function storedBuild(
+  release: LiveRelease | undefined, platform: GodotDesktopPlatform, bytes: number,
+): z.infer<typeof StoredDownload> | undefined {
+  return release?.downloads.find(download => download.platform === platform && download.bytes === bytes)
+}
+
+/**
+ * What the site would have answered the upload of a new version, read from the versions that went live since the
+ * release read the game: the newest one with the release's engine and notes and its build, a desktop build by platform
+ * and size.
+ * @param site - the site.
+ * @param game - the game, as the site answered before the upload.
+ * @param body - the build that creates the version.
+ * @param details - what the upload said of the version.
+ * @param bytes - size of the uploaded file.
+ * @returns the answer, or undefined while no newer version is live.
+ * @throws {ReleaseError} when the site does not answer, or has only newer versions that this release did not make.
+ */
+async function liveRelease(
+  site: SiteClient, game: GameJson, body: ReleaseBody, details: ReleaseDetails, bytes: number,
+): Promise<ReleaseAnswer | undefined> {
+  const now = await readGame(site, game.id, VersionsJson)
+  const newer = now?.releases.filter(release => release.version > game.latest_version) ?? []
+  if (now === undefined || newer.length === 0) return undefined
+  const notes = siteDescription(details.notes)
+  for (const release of newer.filter(candidate => candidate.engine === details.engine && candidate.notes === notes)) {
+    if (body.kind === 'web' && release.web) return { game: now.game, release }
+    const download = body.kind === 'desktop' && !release.web
+      ? storedBuild(release, body.build.platform, bytes)
+      : undefined
+    if (download !== undefined) return { game: now.game, release, download }
+  }
+  throw new ReleaseError('WASD Engine has a newer version of the game, but not the one that this release uploaded.')
+}
+
 /** The site's games API as one release calls it. */
 class SiteApi {
   private readonly site: SiteClient
@@ -241,12 +308,7 @@ class SiteApi {
   }
 
   async game(id: string): Promise<GameJson | undefined> {
-    const response = await this.site.call('GET', `/api/v1/games/${encodeURIComponent(id)}`)
-    if (response.status === 404) {
-      await response.body?.cancel()
-      return undefined
-    }
-    return (await this.site.json(response, z.object({ game: GameJson }), 'read the game')).game
+    return (await readGame(this.site, id, z.object({ game: GameJson })))?.game
   }
 
   async create(title: string, visibility: WasdVisibility, description: string | undefined): Promise<GameJson> {
@@ -260,9 +322,8 @@ class SiteApi {
     return (await this.site.json(response, z.object({ game: GameJson }), 'update the game')).game
   }
 
-  async release(
-    id: string, body: ReleaseBody, { engine, notes, visibility, multiplayer, addon, voice }: ReleaseDetails,
-  ): Promise<ReleaseAnswer | undefined> {
+  async release(game: GameJson, body: ReleaseBody, details: ReleaseDetails): Promise<ReleaseAnswer | undefined> {
+    const { engine, notes, visibility, multiplayer, addon, voice } = details
     const params = new URLSearchParams({
       // A site that does not know the parameter takes every game for one of Godot's, so those name no engine.
       ...engine === 'godot' ? {} : { engine },
@@ -279,7 +340,9 @@ class SiteApi {
     })
     const query = params.size === 0 ? '' : `?${params.toString()}`
     const file = body.kind === 'web' ? body.archive : join(body.build.outputDir, body.build.entry)
-    const response = await this.site.call('POST', `/api/v1/games/${encodeURIComponent(id)}/releases${query}`, { file, type: 'application/zip' })
+    const response = await this.site.call('POST', `/api/v1/games/${encodeURIComponent(game.id)}/releases${query}`, {
+      file, type: 'application/zip', stored: (site, bytes) => liveRelease(site, game, body, details, bytes),
+    })
     if (response.status === 404) {
       await response.body?.cancel()
       return undefined
@@ -312,7 +375,12 @@ class SiteApi {
 
   async download(id: string, version: number, platform: GodotDesktopPlatform, file: string): Promise<z.infer<typeof DownloadJson>> {
     const path = `/api/v1/games/${encodeURIComponent(id)}/releases/${version}/downloads/${platform}`
-    const response = await this.site.call('PUT', path, { file, type: 'application/zip' })
+    const stored = async (site: SiteClient, bytes: number): Promise<z.infer<typeof DownloadJson> | undefined> => {
+      const now = await readGame(site, id, VersionsJson)
+      const download = storedBuild(now?.releases.find(release => release.version === version), platform, bytes)
+      return now === undefined || download === undefined ? undefined : { game: now.game, download }
+    }
+    const response = await this.site.call('PUT', path, { file, type: 'application/zip', stored })
     return await this.site.json(response, DownloadJson, `store the ${PLATFORM_NAMES[platform]} download`)
   }
 }
@@ -975,11 +1043,11 @@ export async function releaseGame(request: ReleaseRequest, dependencies: Release
     const details: ReleaseDetails = {
       engine: project.engine, notes, visibility: request.visibility, multiplayer: multiplayer?.mode, addon: addonVersion, voice,
     }
-    let released = await api.release(game.id, body, details)
+    let released = await api.release(game, body, details)
     if (released === undefined) {
       // The game was removed between the lookup and the upload: release to a new one.
       game = await create()
-      released = await api.release(game.id, body, details)
+      released = await api.release(game, body, details)
       if (released === undefined) throw new ReleaseError('WASD Engine could not store the release: the new game disappeared. Try again.')
     }
     // Digests describe what this project uploaded to the game they name; a different game has none of its files.

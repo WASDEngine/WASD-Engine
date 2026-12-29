@@ -1,28 +1,38 @@
 /**
  * The site client's requests: a failure to reach the site names the reasons that `fetch` wraps, and a file body is read
- * from its open handle with its length declared, sent again when it breaks off before the whole file was read, and not
- * sent again once the whole file was read. File uploads go to a local server through Node's own `fetch`.
+ * from its open handle with its length declared, sent again when it breaks off before the whole file was read, and
+ * looked up on the site, not sent again, when its answer is lost after that. An upload that a load balancer answers in
+ * the site's place is sent once more unless the site has it. File uploads go to a local server through Node's own
+ * `fetch`.
  */
 import { randomBytes } from 'node:crypto'
-import { mkdtemp, rm, utimes, writeFile } from 'node:fs/promises'
-import { createServer, type Server } from 'node:http'
+import { mkdtemp, rm, truncate, utimes, writeFile } from 'node:fs/promises'
+import { createServer, type Server, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { setTimeout as pause } from 'node:timers/promises'
+import { Agent, getGlobalDispatcher, setGlobalDispatcher } from 'undici'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { z } from 'zod'
-import { SiteClient } from '../src/site-client.ts'
+import { SiteClient, type SiteFile } from '../src/site-client.ts'
+
+vi.mock('node:timers/promises', { spy: true })
 
 const FAILURES = { error: (message: string) => new Error(message), again: 'try again' }
 /** Larger than the socket buffers of a loopback connection, so that a server's pause holds the upload back. */
 const SIZE = 24 * 1024 * 1024 + 123
 
+/** The pauses, in milliseconds, before the looks for a file of less than 480 MiB. */
+const LOOKS = [0, 5_000, 10_000, 15_000, 30_000, 60_000, 60_000]
+
 /**
- * What the local server does with each request: answer once it has the whole body; change the file's time once the
- * first bytes arrive, then answer; close the connection after the first MiB; or close it, unanswered, once it has the
- * whole body.
+ * What the local server does with each request: answer once it has the whole body; answer two seconds after that;
+ * change the file's time once the first bytes arrive, then answer; close the connection after the first MiB; close it,
+ * unanswered, once it has the whole body; or answer like a load balancer whose server went away, after the first MiB
+ * or once it has the whole body, or like the site itself when its storage fails.
  */
-type Plan = 'answer' | 'touch' | 'cut' | 'drop'
+type Plan = 'answer' | 'late' | 'touch' | 'cut' | 'drop' | 'gateway-early' | 'gateway' | 'site-502'
 
 /** One request the local server got. */
 interface Seen {
@@ -35,6 +45,7 @@ let file: string
 let server: Server | undefined
 
 beforeEach(async () => {
+  vi.mocked(pause).mockClear()
   root = await mkdtemp(join(tmpdir(), 'wasd-site-client-'))
   file = join(root, 'build.zip')
   await writeFile(file, randomBytes(SIZE))
@@ -49,6 +60,14 @@ afterEach(async () => {
   }
   await rm(root, { recursive: true, force: true })
 })
+
+/**
+ * Answer as a load balancer does when the server behind it went away.
+ * @param response - the answer to write.
+ */
+function badGateway(response: ServerResponse): void {
+  response.writeHead(502, { 'content-type': 'text/html' }).end('<html><h1>502 Bad Gateway</h1></html>')
+}
 
 /**
  * Start the local server.
@@ -71,10 +90,21 @@ async function serve(plans: readonly Plan[]): Promise<{ readonly origin: string;
         void utimes(file, later, later).then(() => request.resume())
       }
       if (plan === 'cut' && record.received >= 1024 * 1024) request.socket.destroy()
+      if (plan === 'gateway-early' && record.received >= 1024 * 1024 && !response.headersSent) {
+        request.pause()
+        badGateway(response)
+      }
     })
     request.on('end', () => {
+      const answer = () => response.writeHead(201, { 'content-type': 'application/json' })
+        .end(JSON.stringify({ received: record.received }))
       if (plan === 'drop') request.socket.destroy()
-      else response.writeHead(201, { 'content-type': 'application/json' }).end(JSON.stringify({ received: record.received }))
+      else if (plan === 'gateway') badGateway(response)
+      else if (plan === 'site-502') {
+        const error = { type: 'error', error: { type: 'api_error', message: 'Storing the build failed. Try again.' } }
+        response.writeHead(502, { 'content-type': 'application/json' }).end(JSON.stringify(error))
+      } else if (plan === 'late') setTimeout(answer, 2_000)
+      else answer()
     })
   })
   server = listening
@@ -91,6 +121,38 @@ async function serve(plans: readonly Plan[]): Promise<{ readonly origin: string;
  */
 function client(origin: string, retryMs: readonly number[], signal = new AbortController().signal): SiteClient {
   return new SiteClient({ origin, token: 'token' }, fetch, signal, FAILURES, retryMs)
+}
+
+/**
+ * Upload the test's file as a release.
+ * @param site - the client.
+ * @param stored - reads what the site stored of the upload.
+ * @returns the response.
+ */
+function upload(site: SiteClient, stored?: SiteFile['stored']): Promise<Response> {
+  const body = { file, type: 'application/zip', ...stored === undefined ? {} : { stored } }
+  return site.call('POST', '/api/v1/games/g/releases', body)
+}
+
+/**
+ * What a call that fails says.
+ * @param call - the call.
+ * @returns the message of the error it rejects with.
+ */
+async function failureOf(call: Promise<unknown>): Promise<string> {
+  const outcome = await call.catch((thrown: unknown) => thrown)
+  return outcome instanceof Error ? outcome.message : 'it did not fail'
+}
+
+/** Skip the client's pauses for the rest of the test. */
+function skipPauses(): void {
+  vi.mocked(pause).mockResolvedValue(undefined)
+  onTestFinished(() => { vi.mocked(pause).mockReset() })
+}
+
+/** The pauses the client made so far in this test, in milliseconds. */
+function pauses(): (number | undefined)[] {
+  return vi.mocked(pause).mock.calls.map(([ms]) => ms)
 }
 
 describe('SiteClient', () => {
@@ -153,6 +215,44 @@ describe('SiteClient', () => {
     expect(seen).toHaveLength(1)
   })
 
+  it('does not say that a small file was sent when no connection opened', async () => {
+    const { origin, seen } = await serve(['answer'])
+    server?.close()
+    server = undefined
+    await writeFile(file, 'small')
+    const stored = vi.fn(() => Promise.resolve({ received: 5 }))
+    await expect(upload(client(origin, [0, 0]), stored)).rejects.toThrow(
+      /: fetch failed: connect ECONNREFUSED \S+\. The upload broke off before the whole file was sent, 3 times\.$/u,
+    )
+    expect(stored).not.toHaveBeenCalled()
+    expect(seen).toEqual([])
+  })
+
+  it('waits past the time limits of the process\'s dispatcher for the answer to a file upload, and sends it through that dispatcher', async () => {
+    const { origin, seen } = await serve(['late'])
+    const previous = getGlobalDispatcher()
+    const impatient = new Agent({ headersTimeout: 300, bodyTimeout: 300 })
+    const sent: (string | undefined)[] = []
+    setGlobalDispatcher(impatient.compose(dispatch => (options, handler) => {
+      sent.push(options.path)
+      return dispatch(options, handler)
+    }))
+    onTestFinished(async () => {
+      setGlobalDispatcher(previous)
+      await impatient.close()
+    })
+    const [other, response] = await Promise.all([
+      client(origin, []).call('POST', '/api/v1/games', { data: '{}', type: 'application/json' })
+        .catch((thrown: unknown) => thrown),
+      upload(client(origin, [])),
+    ])
+    // undici checks its limits about every half second, so a request with a limit of 300 ms ends within a second.
+    expect(other).toMatchObject({ message: expect.stringContaining('(UND_ERR_HEADERS_TIMEOUT)') as string })
+    expect(await response.json()).toEqual({ received: SIZE })
+    expect(sent.toSorted()).toEqual(['/api/v1/games', '/api/v1/games/g/releases'])
+    expect(seen).toHaveLength(2)
+  }, 20_000)
+
   it('stops sending an upload again once its signal aborts', async () => {
     const { origin, seen } = await serve(['cut'])
     const controller = new AbortController()
@@ -161,5 +261,178 @@ describe('SiteClient', () => {
     controller.abort()
     await expect(call).rejects.toMatchObject({ name: 'AbortError' })
     expect(seen).toHaveLength(1)
+  })
+})
+
+describe('an upload whose answer was lost', () => {
+  it('answers with what the site stored, once a look finds it, and sends the file once', async () => {
+    skipPauses()
+    const { origin, seen } = await serve(['drop'])
+    const found = { release: { version: 4 } }
+    const stored = vi.fn<NonNullable<SiteFile['stored']>>()
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error('The site is starting.'))
+      .mockResolvedValue(found)
+    const response = await upload(client(origin, [0, 0]), stored)
+    expect(response.ok).toBe(true)
+    expect(await response.json()).toEqual(found)
+    expect(stored.mock.calls.map(([, bytes]) => bytes)).toEqual([SIZE, SIZE, SIZE])
+    expect(pauses()).toEqual(LOOKS.slice(0, 3))
+    expect(seen).toHaveLength(1)
+  })
+
+  it('fails when the site has not stored it after minutes of looks, says so, and does not send it again', async () => {
+    skipPauses()
+    const { origin, seen } = await serve(['drop', 'answer'])
+    const stored = vi.fn(() => Promise.resolve(undefined))
+    const message = await failureOf(upload(client(origin, [0, 0]), stored))
+    expect(message)
+      .toContain(`The connection to WASD Engine at ${origin} broke after the whole file was sent: fetch failed: `)
+    expect(message).toContain('. WASD Engine had still not stored it minutes later, but may do so yet: look at the game\'s page before you try again.')
+    expect(pauses()).toEqual(LOOKS)
+    expect(stored).toHaveBeenCalledTimes(LOOKS.length)
+    expect(seen).toHaveLength(1)
+  })
+
+  it('looks for a large file a minute longer per 480 MiB, which the site takes longer to store', async () => {
+    skipPauses()
+    // A sparse file, whose bytes take no room on the disk.
+    await truncate(file, 2 * 480 * 1024 * 1024)
+    const losing: typeof fetch = async (_input, init) => {
+      for await (const _chunk of init?.body as ReadableStream<Uint8Array>) { /* Reads it all, as a site does. */ }
+      throw new TypeError('fetch failed', { cause: new Error('other side closed') })
+    }
+    const { signal } = new AbortController()
+    const site = new SiteClient({ origin: 'https://site.example', token: '' }, losing, signal, FAILURES)
+    await expect(upload(site, () => Promise.resolve(undefined))).rejects.toThrow('had still not stored it')
+    expect(pauses()).toEqual([...LOOKS, 60_000, 60_000])
+  })
+
+  it('says that the site may have stored it when the last look got no answer, which ends a look after half a minute', async () => {
+    skipPauses()
+    const { origin, seen } = await serve(['drop'])
+    const silent = createServer(() => { /* Never answers. */ })
+    await new Promise<void>(resolve => silent.listen(0, '127.0.0.1', resolve))
+    onTestFinished(async () => {
+      silent.closeAllConnections()
+      await new Promise(resolve => silent.close(resolve))
+    })
+    const quiet = `http://127.0.0.1:${String((silent.address() as AddressInfo).port)}`
+    const limits: number[] = []
+    const timeout = AbortSignal.timeout.bind(AbortSignal)
+    const limited = vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
+      limits.push(ms)
+      return timeout(20)
+    })
+    onTestFinished(() => { limited.mockRestore() })
+    let looks = 0
+    const site = new SiteClient({ origin, token: 'token' }, (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : input)
+      return fetch(url.pathname === '/look' ? new URL('/look', quiet) : url, init)
+    }, new AbortController().signal, FAILURES)
+    const message = await failureOf(upload(site, async (own) => {
+      looks++
+      if (looks < LOOKS.length) return undefined
+      await own.call('GET', '/look')
+      return { never: true }
+    }))
+    expect(message).toContain(`Cannot reach WASD Engine at ${origin}: fetch failed: `)
+    expect(message)
+      .toContain('. The whole file was sent before the connection broke, so WASD Engine may have stored it.')
+    expect(limits).toEqual(LOOKS.map(() => 30_000))
+    expect(looks).toBe(LOOKS.length)
+    expect(seen).toHaveLength(1)
+  })
+
+  it('stops looking once its signal aborts', async () => {
+    const { origin, seen } = await serve(['drop'])
+    const controller = new AbortController()
+    const stored = vi.fn(() => Promise.resolve(undefined))
+    const call = upload(client(origin, [0], controller.signal), stored)
+    await vi.waitFor(() => { expect(pauses()).toEqual(LOOKS.slice(0, 2)) })
+    controller.abort()
+    await expect(call).rejects.toMatchObject({ name: 'AbortError' })
+    expect(stored).toHaveBeenCalledTimes(1)
+    expect(seen).toHaveLength(1)
+  })
+})
+
+describe('an upload that a load balancer answers in the site\'s place', () => {
+  it('is sent once more when the site has not stored it', async () => {
+    skipPauses()
+    const { origin, seen } = await serve(['gateway', 'answer'])
+    const stored = vi.fn(() => Promise.resolve(undefined))
+    const response = await upload(client(origin, [7, 9]), stored)
+    expect(response.status).toBe(201)
+    expect(await response.json()).toEqual({ received: SIZE })
+    expect(pauses()).toEqual([...LOOKS, 7])
+    expect(seen.map(request => request.received)).toEqual([SIZE, SIZE])
+  })
+
+  it('is sent once more without a look when the answer came before the whole file was read', async () => {
+    skipPauses()
+    const { origin, seen } = await serve(['gateway-early', 'answer'])
+    const stored = vi.fn(() => Promise.resolve(undefined))
+    const response = await upload(client(origin, [7, 9]), stored)
+    expect(response.status).toBe(201)
+    expect(stored).not.toHaveBeenCalled()
+    expect(pauses()).toEqual([7])
+    expect(seen).toHaveLength(2)
+  })
+
+  it('is not sent again when a look finds it', async () => {
+    skipPauses()
+    const { origin, seen } = await serve(['gateway', 'answer'])
+    const response = await upload(client(origin, [0]), () => Promise.resolve({ release: { version: 4 } }))
+    expect(await response.json()).toEqual({ release: { version: 4 } })
+    expect(seen).toHaveLength(1)
+  })
+
+  it('is not sent again when the site cannot say whether it stored it', async () => {
+    skipPauses()
+    const { origin, seen } = await serve(['gateway', 'answer'])
+    expect(await failureOf(upload(client(origin, [0]), () => Promise.reject(new Error('The site is starting.')))))
+      .toBe(`Cannot reach WASD Engine at ${origin}: a server on the way answered HTTP 502. The whole file was sent before the connection broke, so WASD Engine may have stored it.`)
+    expect(seen).toHaveLength(1)
+  })
+
+  it('is sent no third time', async () => {
+    skipPauses()
+    const { origin, seen } = await serve(['gateway'])
+    const site = client(origin, [0, 0, 0])
+    // Without a lookup, as for a file that replaces the one before it.
+    const response = await upload(site)
+    expect(response.status).toBe(502)
+    expect((await site.failure(response, 'store the preview image')).message)
+      .toBe('WASD Engine could not store the preview image (HTTP 502). Try again later.')
+    expect(seen).toHaveLength(2)
+  })
+})
+
+describe('the errors of failed answers', () => {
+  it('hold the site\'s own reason for a failure of its own, which is no lost upload', async () => {
+    const { origin, seen } = await serve(['site-502', 'answer'])
+    const site = client(origin, [0])
+    const stored = vi.fn(() => Promise.resolve(undefined))
+    const response = await upload(site, stored)
+    expect((await site.failure(response, 'store the release')).message)
+      .toBe('WASD Engine could not store the release: Storing the build failed. Try again.')
+    expect(stored).not.toHaveBeenCalled()
+    expect(seen).toHaveLength(1)
+  })
+
+  it('hold no text of a server on the way that failed, but that of one that refused', async () => {
+    const site = client('https://site.example', [])
+    const failure = async (status: number, body: string) =>
+      (await site.failure(new Response(body, { status }), 'store the release')).message
+    const busy = 'The service is busy storing other uploads. Try again in a minute.'
+    expect(await failure(503, JSON.stringify({ type: 'error', error: { type: 'api_error', message: busy } })))
+      .toBe(`WASD Engine could not store the release: ${busy}`)
+    const general = (status: number) =>
+      `WASD Engine could not store the release (HTTP ${String(status)}). Try again later.`
+    expect(await failure(503, JSON.stringify({ error: { message: 'upstream connect error' } }))).toBe(general(503))
+    expect(await failure(504, '<html><h1>504 Gateway Time-out</h1></html>')).toBe(general(504))
+    expect(await failure(413, JSON.stringify({ error: { message: 'A download may be at most 1024 MB.' } })))
+      .toBe('WASD Engine could not store the release: A download may be at most 1024 MB.')
   })
 })
