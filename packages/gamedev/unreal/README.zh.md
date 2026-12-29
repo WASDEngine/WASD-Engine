@@ -176,6 +176,8 @@ Mac 和 Windows 电脑都可以导出 macOS、Windows 与浏览器游戏。
 
 provider `unreal` 通过 [WASD Engine 的 MCP 服务器](../game-mcp/README.zh.md)提供这九个工具。每个工具都接受 `project`，即一个绝对路径，后续调用默认使用它；以及 `session`，一个名称，让共用同一连接的 agent 各有自己的游戏；`unreal_package` 的 `folder` 可以相对于项目的文件夹。WASD Engine 下载它的构建版本期间，provider 是 `starting`。在用户接受 Epic 的许可条款之前、下载失败之后，以及在没有适用构建版本的电脑上，它是 `unavailable`，并写明用户可以做什么。
 
+agent 所在的应用可能在自己的时间上限处停止调用，这会结束该调用正在等待的构建或启动。Unreal Engine 会保留到那时为止编译好的每个着色器，因此下一次调用会从那里继续，provider 的指南也要求 agent 再次调用。
+
 ### 失败代码
 
 预期的失败是 `UnrealError`，其消息说明该做什么：
@@ -296,7 +298,7 @@ To share the game, use wasd_release_game, which gives it a link, or wasd_export_
 
 #### Token 影响
 
-这些声明约 12,400 个字符的 JSON，面向连接的 agent 时约 15,000 个；provider 的那一行和第一步中提到 `unreal_project` 的部分为 MCP 服务器的指令增加约 100 个字符，它的指南约 3,100 个字符，出现在 `plugin` 为 `unreal` 的 `search_game_tools` 结果中。
+这些声明约 12,400 个字符的 JSON，面向连接的 agent 时约 15,000 个；provider 的那一行和第一步中提到 `unreal_project` 的部分为 MCP 服务器的指令增加约 100 个字符，它的指南约 3,400 个字符，出现在 `plugin` 为 `unreal` 的 `search_game_tools` 结果中。
 
 #### KV Cache 影响
 

@@ -48,6 +48,13 @@ it('pins the tool declarations and instructions connected agents read', () => {
   expect(provider.instructions).toMatchSnapshot('connected instructions')
 })
 
+it('tells connected agents alone, whose application may stop a long call, to call the tools that build a game again', () => {
+  const told = (audience: WasdToolAudience): string[] => declarations(audience)
+    .filter(({ description }) => description.includes('stops this call at its time limit, call again')).map(({ name }) => name)
+  expect(told('connected')).toEqual(['wasd_export_web', 'wasd_export_desktop', 'wasd_release_game'])
+  expect(told('session')).toEqual([])
+})
+
 it('has agents record the game without Godot\'s tools for running it, which they have only while the user builds with Godot', () => {
   const { instructions } = wasdMcpProvider(wasdToolDefinitions(HOST, LENGTHS, 'connected'), { claim: () => Promise.resolve() }, EXPLORE)
   const recording = declarations('session').find(tool => tool.name === 'wasd_record_preview')?.description

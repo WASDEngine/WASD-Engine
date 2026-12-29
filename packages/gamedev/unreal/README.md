@@ -176,6 +176,8 @@ A Windows game made on a Mac needs a graphics card with DirectX 12 and Shader Mo
 
 The provider `unreal` offers the nine tools through [WASD Engine's MCP server](../game-mcp/README.md). Each takes `project`, an absolute path that later calls default to, and `session`, a name that gives agents sharing a connection games of their own; `unreal_package`'s `folder` may be relative to the project's folder. While WASD Engine downloads its build, the provider is `starting`. Before the user accepted Epic's license, after a failed download, and on a computer without a build, it is `unavailable`, with what the user can do.
 
+An agent's application may stop a call at a time limit of its own, which ends the build or the start that the call waits for. Unreal Engine keeps every shader it compiled by then, so the next call goes on from there, and the provider's guide asks the agent to call again.
+
 ### Failure codes
 
 Expected failures are `UnrealError`s, whose message says what to do:
@@ -296,7 +298,7 @@ The nine `unreal_*` tools above, each with the optional `project`. `unreal_play`
 
 #### Token effect
 
-The declarations come to about 12,400 characters of JSON, and 15,000 for connected agents; the provider's line and the mention of `unreal_project` in the first step add about 100 characters to the MCP server's instructions, and its guide, about 3,100, comes in the result of `search_game_tools` with `plugin` `unreal`.
+The declarations come to about 12,400 characters of JSON, and 15,000 for connected agents; the provider's line and the mention of `unreal_project` in the first step add about 100 characters to the MCP server's instructions, and its guide, about 3,400, comes in the result of `search_game_tools` with `plugin` `unreal`.
 
 #### KV Cache effect
 
