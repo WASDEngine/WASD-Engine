@@ -366,21 +366,18 @@ In the conversation, calls of `godot_screenshot`, `godot_play`, `godot_input`, a
 
 While the user builds games with another agent, the [projects view](../ui-game-mcp/README.md#the-projects-view) that replaces the conversation shows **Playtest** as the white **Play** pill, the Play icon and label, in the middle of each project's tile. Playtest opens the Session that a new conversation in the project would use, the project's blank Session or a new one, shows its Game tab, and once the game's state arrives starts the project's main scene there as **Play** does, apart from the agent's own runs. It leaves the game to the tab when a game runs or starts in that Session, when the project's engine is not ready, for example because Godot still installs, or when the user moves to another Session meanwhile, and it stops waiting after 5 seconds without the tab or the state. The pill's icon spins while its Playtest runs and shows below it why the game did not start until the next Playtest.
 
-Before moving or deleting project files, use the stop button at the top right of the project tile or choose **Release project** in the project's context menu. After you confirm, the current Host stops your games and agents' games in that project across all sessions, cancels Godot imports, checks, scripts, instance groups and exports, and waits for exit. You can retry any start refused during release as soon as it finishes. Separately registered subprojects stay active. The project stays registered and keeps its files and backups. To stop just the agents' games, use the [Desktop tray menu](../../../apps/desktop/README.md).
-
-On Windows the app then checks the processes you can inspect. It checks loaded modules and uses Windows Restart Manager to check up to 64 candidate DLLs for other open handles. It lists up to 20 matches with the relative file path, program name and PID. Close those programs yourself before moving the files. WASD Engine leaves other programs running. The dialog reports a failed check. An empty list cannot rule out other types of file locks.
+The [Desktop tray menu](../../../apps/desktop/README.md) stops agents' games in every Session at once and leaves the user's own games and builds running.
 
 <a id="remote-and-frames"></a>
 ### Remote methods and the frame route
 
-The Game tab calls the Host through the `godot` Remote namespace. Every method except `installRuntime` and `releaseProject` takes the Session id first, and none needs a live Agent: `follow`, `stop`, `control`, and `input` act on the Session's run, and `run` first resumes a Session without a live Agent through the `sessionController` service, as a prompt does.
+The Game tab calls the Host through the `godot` Remote namespace. Every method except `installRuntime` takes the Session id first, and none needs a live Agent: `follow`, `stop`, `control`, and `input` act on the Session's run, and `run` first resumes a Session without a live Agent through the `sessionController` service, as a prompt does.
 
 | Method | Returns | Purpose |
 |---|---|---|
 | `follow(session)` | stream of `GodotFollowItem` | A `snapshot` of the run, the runtime state, the newest 200 log entries, and the log cursor, then `run`, `logs`, and `runtime` items; items coalesce while the reader is behind. A Session without a live Agent has no run (`null`), also once its Agent ended, and the run that a later Agent starts arrives in the same stream, which ends when the call is cancelled or the plugin unloads |
 | `run(session, request)` | `GodotRunView` | Resumes a Session without a live Agent, then starts or restarts the game with `project`, `scene`, `width`, `height`, `muted` (default `false`), `web`, `args`, and `engineArgs`; returns once the game is launched, and the follow stream reports its progress; cancelling the call stops only the wait for a resume that began |
 | `stop(session)` | nothing | Returns after the game ended, and refuses with `godot/not-running` when the Session has no run; cancelling the call stops only the wait |
-| `releaseProject(workspaceId)` | `ProjectRelease` | Stops games and Godot jobs by registered project ID and returns the count and Windows DLL check results. Cancelling the call stops only the wait |
 | `control(session, request)` | `GodotRunView` | `pause`, `resume`, or `step` with `frames` from 1 to 100000 |
 | `input(session, runId, events)` | nothing | Queues at most 256 events for the named run without waiting for the game |
 | `view(session, runId)` | stream of `GodotViewItem` | Counts the named run as displayed while the stream stays open, so a windowless game keeps its own frame rate and presents its frames; yields `{ type: 'shown' }` once the display counts, ends when the run ends, and refuses with `godot/not-running` or `godot/stale-run` |
@@ -492,7 +489,7 @@ The plugin of another engine, such as [Unreal Engine's](../unreal/README.md), sh
 | `projectFile` | What marks a folder as its project, in the words of a message, such as `a .uproject file` |
 | `project(directory, signal)` | The folder and the name of the engine's project in a folder or nearest below it, or undefined when there is none |
 | `exporter` | How it exports its games: `exportWeb` and `exportDesktop`, with the requests and results of [this plugin's](#web-export), and `unavailable(projectDir, platform, signal)`, which says why this computer cannot export a project for a platform |
-| `open(agent, request, signal)` | Resolves the game that a request starts: its project, map, and picture size, the deadlines of its start and stop, its `launch`, and optionally `stream`, the frames per second and the largest width of its frame stream in place of `streamFps` and `streamMaxWidth`. Releasing the project or stopping agent playtests from the tray cancels the affected starts even while they wait for the engine to install |
+| `open(agent, request, signal)` | Resolves the game that a request starts: its project, map, and picture size, the deadlines of its start and stop, its `launch`, and optionally `stream`, the frames per second and the largest width of its frame stream in place of `streamFps` and `streamMaxWidth`. Stopping agent playtests from the tray cancels the affected starts even while they wait for the engine to install |
 | `view(signal)`, `latest()`, `watch(listener)` | How ready the engine is, as a `GodotRuntimeView`: looked up now, as last known, and reported after each change |
 | `install(signal)` | Installs what is missing, or joins the running install, and returns the view once that ended |
 

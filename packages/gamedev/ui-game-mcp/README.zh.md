@@ -60,7 +60,7 @@ fork 补丁文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasdengin
 | Slot | 顺序 | 条目 | 包 | 作用 |
 |---|---|---|---|---|
 | `game-mcp.projects.cover` | | 开发日志的最新片段 | [devlog](../devlog/README.zh.md) | 静音循环播放项目开发日志中最新的视频，或显示最新的图片（例如 GIF） |
-| `game-mcp.projects.play` | | 试玩和释放项目 | [godot](../godot/README.zh.md) | 显示项目的会话及其「游戏」标签页，并启动游戏，或在确认后释放项目的 Godot 进程 |
+| `game-mcp.projects.play` | | 试玩 | [godot](../godot/README.zh.md) | 显示项目的会话及其「游戏」标签页，并启动游戏 |
 | `game-mcp.projects.actions` | 10 | 导出 / 分享 | [wasd-plugins](../wasd-plugins/README.zh.md) | 生成请 agent 发布并分享游戏或导出游戏的提示词 |
 | `game-mcp.projects.actions` | 15 | 扩展 | [game-addons](../game-addons/README.zh.md) | 在替换文件前检查已安装扩展的更改 |
 | `game-mcp.projects.actions` | 20 | 制作开发日志 | [devlog](../devlog/README.zh.md) | 建好开发日志视频的文件夹，并生成请 agent 制作视频的提示词 |

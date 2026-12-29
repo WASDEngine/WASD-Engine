@@ -88,7 +88,7 @@ The downloads start once a window follows `toolSetup/follow`, the Remote stream 
 
 ## Godot runs
 
-The tray stops agent playtests. Releasing a project in its menu also stops manual runs and pending Godot jobs for the same registered folder. The `ProjectRelease` result reports how many operations stopped and, on Windows, the remaining DLL owners that Windows could identify. It leaves files, Sessions and other projects in place.
+The tray stops agent playtests and leaves the user's own runs and Godot jobs running.
 
 `ctx.godot`, the `GodotController` service that `@deepseek-ai/dsh-godot` exports by default, owns every game run of the Host. It keeps one current run per live Agent, so each Session has its own game, and refuses to start a run while the run limit of runs have not ended, counting a closed Session's run until its game process ended, unless it may first stop the game that an agent started and that has gone unused, shown in no Game tab and serving no request, for `idleRunStopMs`, or while the computer has less than `minAvailableMemoryBytes` of memory available ([process limits](#process-limits)). An agent's start first waits for a run to end or become stoppable, up to `runSlotWaitMs`, and for memory, up to `memoryWaitMs`; a start from the Game tab fails at once. A run of a project whose scenes, resources, or settings use a C# script fails before it starts, since the runtime runs no C#; a project with other C# scripts starts, and its log opens with a warning that says so ([C# in a project](../../packages/gamedev/godot/README.md#csharp)). Starts and stops of one Session run one at a time, and a start stops the Session's current run before it launches the next. Disposing an Agent stops its run, after which the Session has no run until a later Agent starts one; disposing the plugin stops every run, ends every follow stream, and cancels a running runtime install. The `godot_*` tools and the Game tab's `godot` Remote act on the same runs.
 
@@ -978,14 +978,6 @@ watchAgentPlaytests(listener: (count: number, project?: string) => void): () => 
 async stopAgentPlaytests(): Promise<void>
 
 /**
- * Stop the project's games and Godot jobs across Sessions, including those of connected agents.
- * @param workspaceId - the registered game project.
- * @param signal - cancellation of the wait. Shutdown continues after cancellation.
- * @returns how many operations stopped, and any DLLs still loaded on Windows.
- */
-@Remote({ resources: { workspace: workspaceId => workspaceId } }) async releaseProject(workspaceId: WorkspaceId, signal: AbortSignal): Promise<ProjectRelease>
-
-/**
  * Pause, resume, or step the Session's game.
  * @param sessionId - Session whose run changes.
  * @param request - action and step frames.
@@ -1073,7 +1065,7 @@ async writeZip(request: GameZipRequest, signal: AbortSignal): Promise<number>
  * project, waits until the project's import steps and checks in this Host have ended. For other plugins on the Host;
  * the Game tab does not call it.
  * @param request - absolute project folder and output folder.
- * @param caller - cancellation; it stops the export process.
+ * @param signal - cancellation; it stops the export process.
  * @returns the exported files.
  * @throws {GodotProjectError} without a game project in the project folder.
  * @throws {GodotCSharpError} for a project written in C#, which the runtime cannot export, before anything is downloaded.
@@ -1084,7 +1076,7 @@ async writeZip(request: GameZipRequest, signal: AbortSignal): Promise<number>
  *   for an output folder that an export must not empty, such as one that holds the project.
  * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available for `memoryWaitMs` as the export starts.
  */
-async exportWeb(request: GodotWebExportRequest, caller: AbortSignal): Promise<GodotWebExport>
+async exportWeb(request: GodotWebExportRequest, signal: AbortSignal): Promise<GodotWebExport>
 
 /**
  * Check a Web export the way players meet it: serve its folder on a loopback port, open its page in the browser that
@@ -1114,7 +1106,7 @@ async checkWeb(request: GodotWebCheckRequest, signal: AbortSignal): Promise<Godo
  * the project's import steps and checks in this Host have ended. For other plugins on the Host; the Game tab does not
  * call it.
  * @param request - absolute project folder, platform, and output folder.
- * @param caller - cancellation; it stops the export process.
+ * @param signal - cancellation; it stops the export process.
  * @returns the exported ZIP file.
  * @throws {GodotProjectError} without a game project in the project folder.
  * @throws {GodotCSharpError} for a project written in C#, which the runtime cannot export, before anything is downloaded.
@@ -1125,7 +1117,7 @@ async checkWeb(request: GodotWebCheckRequest, signal: AbortSignal): Promise<Godo
  *   output folder that an export must not empty, such as one that holds the project.
  * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available for `memoryWaitMs` as the export starts.
  */
-async exportDesktop(request: GodotDesktopExportRequest, caller: AbortSignal): Promise<GodotDesktopExport>
+async exportDesktop(request: GodotDesktopExportRequest, signal: AbortSignal): Promise<GodotDesktopExport>
 
 /**
  * Export a Godot project for one mobile platform with WASD Engine's Godot runtime: for Android, one APK file named after
@@ -1137,7 +1129,7 @@ async exportDesktop(request: GodotDesktopExportRequest, caller: AbortSignal): Pr
  * textures mobile builds need. The export, which imports the project, waits until the project's import steps and
  * checks in this Host have ended. For other plugins on the Host; the Game tab does not call it.
  * @param request - absolute project folder, platform, output folder, and for iOS the Team ID.
- * @param caller - cancellation; it stops the export process.
+ * @param signal - cancellation; it stops the export process.
  * @returns the build.
  * @throws {Error} when the request's Team ID is not 10 capital letters and digits, before the export starts.
  * @throws {GodotError} with the code {@link EXPORT_UNAVAILABLE} for a project of another engine.
@@ -1148,7 +1140,7 @@ async exportDesktop(request: GodotDesktopExportRequest, caller: AbortSignal): Pr
  * @throws {GodotExportError} when the export writes no build or does not finish within `exportTimeoutMs`.
  * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available for `memoryWaitMs` as the export starts.
  */
-async exportMobile(request: GodotMobileExportRequest, caller: AbortSignal): Promise<GodotMobileExport>
+async exportMobile(request: GodotMobileExportRequest, signal: AbortSignal): Promise<GodotMobileExport>
 
 /**
  * Export a project as a Linux x86_64 dedicated server with WASD Engine's Godot runtime: one executable,
@@ -1157,7 +1149,7 @@ async exportMobile(request: GodotMobileExportRequest, caller: AbortSignal): Prom
  * the project's import steps and checks in this Host have ended. For other plugins on the Host; the Game tab does not
  * call it.
  * @param request - absolute project folder and output folder.
- * @param caller - cancellation; it stops the export process.
+ * @param signal - cancellation; it stops the export process.
  * @returns the executable.
  * @throws {GodotProjectError} without `project.godot` in the project folder.
  * @throws {GodotCSharpError} for a project written in C#, which the runtime cannot export, before anything is downloaded.
@@ -1165,7 +1157,7 @@ async exportMobile(request: GodotMobileExportRequest, caller: AbortSignal): Prom
  * @throws {GodotExportError} when the export writes no executable or does not finish within `exportTimeoutMs`.
  * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available for `memoryWaitMs` as the export starts.
  */
-async exportServer(request: GodotServerExportRequest, caller: AbortSignal): Promise<GodotServerExport>
+async exportServer(request: GodotServerExportRequest, signal: AbortSignal): Promise<GodotServerExport>
 
 /**
  * Run a group of headless instances of a project at once, each running the main scene with environment entries of
@@ -1173,14 +1165,14 @@ async exportServer(request: GodotServerExportRequest, caller: AbortSignal): Prom
  * when its import data may be outdated, and holds one of the `maxHeadlessProcesses` slots and the project's import
  * turn while it runs. For other plugins on the Host; the Game tab and the `godot_*` tools do not call it.
  * @param request - absolute project folder, the instances, and the group's deadline.
- * @param caller - cancellation; it stops every instance.
+ * @param signal - cancellation; it stops every instance.
  * @returns how each instance ended, with the end of its output.
  * @throws {GodotProjectError} without `project.godot` in the project folder.
  * @throws {GodotCSharpError} for a project written in C#, which the runtime cannot run, before anything is downloaded.
  * @throws {GodotInstancesError} when the group asks for no instance or more than this computer runs at once.
  * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available for `memoryWaitMs` as the group starts.
  */
-async runInstances(request: GodotInstancesRequest, caller: AbortSignal): Promise<GodotInstancesReport>
+async runInstances(request: GodotInstancesRequest, signal: AbortSignal): Promise<GodotInstancesReport>
 
 /**
  * Record the Session's game for other Host plugins, such as the previews of WASD Engine Plugins: frames at a steady
@@ -1206,17 +1198,17 @@ async record(agent: Agent, request: GodotRecordRequest, signal: AbortSignal): Pr
  * waits for an install of the runtime that the user chose, for a process slot, and for the project's other import
  * steps and checks in this Host.
  * @param projectDir - absolute folder that holds `project.godot`.
- * @param caller - cancellation; it stops the import process.
+ * @param signal - cancellation; it stops the import process.
  * @returns the errors and warnings it logged, with a warning when it did not end normally, or undefined when no Godot
  *   runtime is there and none could be installed.
  * @throws {GodotProjectError} without `project.godot` in the folder.
  * @throws {GodotScriptError} when the import cannot start.
  * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available for `memoryWaitMs` as the import starts.
  */
-async importProject(projectDir: string, caller: AbortSignal): Promise<GodotImportReport | undefined>
+async importProject(projectDir: string, signal: AbortSignal): Promise<GodotImportReport | undefined>
 ```
 
-Types: [Agent](core.md) · [SessionId](core.md) · [WorkspaceId](workspace.md)
+Types: [Agent](core.md) · [SessionId](core.md)
 
 Source: [`packages/gamedev/godot/src/index.ts`](../../packages/gamedev/godot/src/index.ts)
 

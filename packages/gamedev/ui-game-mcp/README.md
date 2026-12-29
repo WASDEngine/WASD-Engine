@@ -60,7 +60,7 @@ Each project's tile holds three slots, which the view declares in root scope onl
 | Slot | Order | Entry | Package | What it does |
 |---|---|---|---|---|
 | `game-mcp.projects.cover` | | The devlog's latest clip | [devlog](../devlog/README.md) | Plays the newest video, muted on a loop, or shows the newest image, such as a GIF, of the project's devlog |
-| `game-mcp.projects.play` | | Playtest and Release project | [godot](../godot/README.md) | Shows the project's Session with its Game tab and starts the game, or releases its Godot processes after confirmation |
+| `game-mcp.projects.play` | | Playtest | [godot](../godot/README.md) | Shows the project's Session with its Game tab and starts the game |
 | `game-mcp.projects.actions` | 10 | Export / Share | [wasd-plugins](../wasd-plugins/README.md) | Writes the prompt that asks the agent to release and share the game, or to export it |
 | `game-mcp.projects.actions` | 15 | Add-ons | [game-addons](../game-addons/README.md) | Reviews changes to installed add-ons before replacing files |
 | `game-mcp.projects.actions` | 20 | Create devlog | [devlog](../devlog/README.md) | Makes the devlog video's folder and writes the prompt that asks the agent to make the video |

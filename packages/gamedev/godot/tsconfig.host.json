@@ -14,9 +14,6 @@
   ],
   "references": [
     {
-      "path": "../../workspace/workspace"
-    },
-    {
       "path": "../godot-protocol"
     },
     {

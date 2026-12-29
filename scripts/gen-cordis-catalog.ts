@@ -1106,7 +1106,6 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
   GodotRun: 'gamedev.md',
   GodotRunRequest: 'gamedev.md',
   GodotRunView: 'gamedev.md',
-  ProjectRelease: 'gamedev.md',
   GodotRuntimeKind: 'gamedev.md',
   GodotRuntimeView: 'gamedev.md',
   GodotSession: 'gamedev.md',
