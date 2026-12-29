@@ -1,12 +1,20 @@
 /**
  * The value of an `image_generate` call and its text for the agent. A single image keeps the fields it always had; a
- * set adds `set`, with every item's number, file, and outcome, and the picture of the set. The text names every file,
- * what the tool did to the images, what to check, what was not made and why, and where the picture is.
+ * set adds `set`, with every item's number, file, and outcome, and the picture of the set. The text names the models that
+ * made the images, every file, what the tool did to the images, what to check, what was not made and why, and where the
+ * picture is.
  * @module @deepseek-ai/dsh-image-generation/src/result
  */
 import type { InferValue } from '@deepseek-ai/dsh-tools'
 import { ATTACHED_IMAGE_SCHEMA, kilobytes } from '@deepseek-ai/dsh-game-mcp/kit'
-import { MODEL_NAME } from './spec.ts'
+import type { ImageResultMeta } from './types.ts'
+
+/** The name of each model that makes images, as results name it, by the id the WASD Engine API names it by. */
+const MODEL_NAMES: ReadonlyMap<string, string> = new Map([
+  ['gemini-nano-banana-3', 'Nano Banana 3'],
+  ['muse-image-2.0', 'Muse Image 2'],
+  ['ming-image-0.2-design', 'Ming-Image-0.2-Design'],
+])
 
 const STRING = { type: 'string', required: true } as const
 const INTEGER = { type: 'integer', required: true } as const
@@ -19,6 +27,9 @@ const PIXEL_SIZE = { type: 'object', additionalProperties: false, properties: { 
  * cancelled call has no value: it ends with its cancellation.
  */
 export const ITEM_STATUSES = ['made', 'unsaved', 'failed', 'unanswered', 'busy', 'time', 'stopped'] as const
+
+/** The model that made an image, as both forms of the value hold it. */
+const MODEL = { type: 'string', description: 'Id of the model that made the image, such as "gemini-nano-banana-3".' } as const
 
 /** What the tool did to an image, beside its file, as both forms of the value hold it. */
 const TREATMENT = {
@@ -44,6 +55,7 @@ const ITEM_SCHEMA = {
     height: { type: 'integer' },
     bytes: { type: 'integer' },
     replaced: { type: 'boolean' },
+    model: MODEL,
     ...TREATMENT,
     reason: { type: 'string', description: 'Why the image was not made or not saved.' },
   },
@@ -90,6 +102,7 @@ export const IMAGE_VALUE_SCHEMA = {
     images: { type: 'array', items: { type: 'string' }, description: 'The images sent, as the call named them.' },
     aspectRatio: { type: 'string' },
     size: { type: 'string' },
+    model: MODEL,
     ...TREATMENT,
     set: SET_SCHEMA,
     waits: {
@@ -117,6 +130,29 @@ export type SetItemValue = NonNullable<ImageValue['set']>['items'][number]
 
 /** What the tool did to an image. */
 type Treatment = Pick<SetItemValue, 'transparent' | 'frame'>
+
+/** The models that made a call's images: each id once, in the images' order. */
+function modelsOf(value: ImageValue): string[] {
+  const images = value.set === undefined ? [value] : value.set.items
+  return [...new Set(images.flatMap(image => image.model === undefined ? [] : [image.model]))]
+}
+
+/**
+ * The models that made a call's images, as its text names them.
+ * @returns their names, such as `Muse Image 2 and Nano Banana 3`; a model without a name here goes by its id.
+ */
+function modelsText(value: ImageValue): string {
+  return modelsOf(value).map(model => MODEL_NAMES.get(model) ?? model).join(' and ')
+}
+
+/**
+ * The metadata of an `image_generate` value, which the Session log keeps with the result.
+ * @param value - the value.
+ * @returns the models that made the call's images.
+ */
+export function imageResultMeta(value: ImageValue): ImageResultMeta {
+  return { models: modelsOf(value) }
+}
 
 /**
  * A length of time as results say it, such as `9 s` or `3 min 9 s`.
@@ -249,7 +285,7 @@ function renderSet(value: ImageValue, set: NonNullable<ImageValue['set']>): stri
   const madeText = made.length === count ? `${String(count)} ${count === 1 ? 'image' : 'images'}` : `${String(made.length)} of ${String(count)} images`
   const atOnce = set.atOnce > 1 ? `, ${String(set.atOnce)} at a time` : ''
   const lines = [
-    `Made ${madeText} (${MODEL_NAME}, ${set.sizes.join(' and ')}, ${set.aspectRatios.join(' and ')}) in ${duration(set.seconds)}${atOnce}.`
+    `Made ${madeText} (${modelsText(value)}, ${set.sizes.join(' and ')}, ${set.aspectRatios.join(' and ')}) in ${duration(set.seconds)}${atOnce}.`
       + `${waitsText(value.waits)}${alike ? treatmentSentence(first, changed.length < made.length) : ''}`,
   ]
   const tag = (item: SetItemValue): string => asGenerated(item) ? ' (as generated)' : alike ? '' : treatmentTag(item)
@@ -284,7 +320,7 @@ function renderSingle(value: ImageValue): string {
   const raw = value.note !== undefined && value.raw !== undefined ? ` The image as generated is kept ${String(value.raw.days)} days in ${value.raw.path}.` : ''
   const nudge = value.nudge === undefined ? '' : ` To make several images, pass them as items in one call: ${String(value.nudge)} are made at a time.`
   return `Saved a ${String(width)}×${String(height)} image${transparent ? ' with a transparent background' : ''} `
-    + `(${MODEL_NAME}, ${value.size ?? ''}, ${value.aspectRatio ?? ''}${changed}) to ${value.file ?? ''} `
+    + `(${modelsText(value)}, ${value.size ?? ''}, ${value.aspectRatio ?? ''}${changed}) to ${value.file ?? ''} `
     + `(${kilobytes(value.bytes ?? 0)}${value.replaced === true ? ', replaced' : ''}).${made}${check}${raw}${waitsText(value.waits)}${nudge}`
 }
 

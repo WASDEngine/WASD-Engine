@@ -1,9 +1,9 @@
 /**
- * Image generation for the agent: the `image_generate` tool makes game art, UI pieces, and textures with Google's Nano
- * Banana 3, a whole set in one call, on transparent backgrounds and at exact sizes when asked, and saves them into the
- * game project, for every Session and, through WASD Engine's MCP server, for other agents on the computer. The images
- * come from the WASD Engine API at `apiOrigin`, which makes them with Google's Gemini API and charges them to the
- * signed-in account's plan, one request per image, so the tool needs a signed-in account and no Google key. `dataRoot`
+ * Image generation for the agent: the `image_generate` tool makes game art, UI pieces, and textures, a whole set in one
+ * call, on transparent backgrounds and at exact sizes when asked, and saves them into the game project, for every
+ * Session and, through WASD Engine's MCP server, for other agents on the computer. The images come from the WASD Engine
+ * API at `apiOrigin`, which chooses the model that makes each, such as Google's Nano Banana 3, and charges them to the
+ * signed-in account's plan, one request per image, so the tool needs a signed-in account and no key. `dataRoot`
  * keeps the images as generated of the images the tool changed, and the pictures of sets outside game projects, for
  * `keepDays` days. Activation makes no request; it removes what the data folder kept longer than that.
  *

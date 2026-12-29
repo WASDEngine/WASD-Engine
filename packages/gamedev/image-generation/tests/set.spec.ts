@@ -198,7 +198,7 @@ describe('image_generate with items', () => {
     current.api.failures.set('/v1/images/generate', { status: 422, message: SAFETY })
     const result = await callTool(current, 'image_generate', { folder: 'icons', match_first: true, items: numbered(3) })
     expect(result.isError).toBe(true)
-    expect(text(result)).toBe(`Error: The first image, which the others were to match, was not made: Nano Banana could not make this image: ${SAFETY} Nothing else was made.`)
+    expect(text(result)).toBe(`Error: The first image, which the others were to match, was not made: This image could not be made: ${SAFETY} Nothing else was made.`)
     expect(result.error?.info).toEqual({ name: 'ImageGenerationError', code: 'IMAGE_DECLINED' })
     expect(current.api.requests).toHaveLength(1)
     expect(await readdir(current.work)).toEqual([])
@@ -327,6 +327,19 @@ describe('image_generate with items', () => {
     expect(result.value).toMatchObject({ set: { stop: { reason: LIMIT, usageLimit: true } } })
   }, TIMEOUT)
 
+  it('names every model that made an image of the set, once each', async () => {
+    const current = await composed()
+    // The API chooses the model of each image, so one set may come from two.
+    current.api.answer = request => ({ image: { ...current.api.image, model: itemPrompt(request) === 'item 3' ? 'gemini-nano-banana-3' : 'muse-image-2.0' } })
+    const result = await callTool(current, 'image_generate', { folder: 'icons', items: numbered(4) })
+    expect(result.isError, text(result)).toBe(false)
+    expect(text(result).split('\n')[0]).toMatch(/^Made 4 images \(Muse Image 2 and Nano Banana 3, 1K, 1:1\) in \d+ s, 4 at a time\.$/u)
+    expect(result.value).toMatchObject({ set: { items: [
+      { model: 'muse-image-2.0' }, { model: 'muse-image-2.0' }, { model: 'gemini-nano-banana-3' }, { model: 'muse-image-2.0' },
+    ] } })
+    expect(result.meta).toEqual({ models: ['muse-image-2.0', 'gemini-nano-banana-3'] })
+  }, TIMEOUT)
+
   it('lists an image the API refused with its reason and no charge, and leaves its cell empty', async () => {
     const current = await composed()
     current.api.answer = request => itemPrompt(request) === 'item 2' ? { failure: { status: 422, message: SAFETY } } : undefined
@@ -370,7 +383,7 @@ describe('image_generate with items', () => {
     expect(text(result).split('\n').slice(1, 6)).toEqual([
       'In icons: 1 i01.png, 4 i04.png',
       'Not made (may have been charged):',
-      '2 i02.png: Nano Banana did not answer within 2 s. The image may have been made and charged.',
+      '2 i02.png: The image service did not answer within 2 s. The image may have been made and charged.',
       'Made but not saved:',
       '3 i03.png: its download broke off',
     ])

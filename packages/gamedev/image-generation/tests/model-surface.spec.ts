@@ -60,7 +60,7 @@ function about(count: number): string {
 }
 
 it('pins the guide word for word', () => {
-  expect(MCP_INSTRUCTIONS).toBe('image_generate makes images for the user\'s game with Google\'s Nano Banana 3. Prefer it to drawing 2D art '
+  expect(MCP_INSTRUCTIONS).toBe('image_generate makes images for the user\'s game. Prefer it to drawing 2D art '
     + 'yourself in code. A set, such as all item icons, is one call: items, style, and in images the folder reference_save names or '
     + 'art the game already has. The tool returns one numbered picture of the set and names its file. For icons, sprites, and UI pieces, set '
     + 'transparent with width and height, and do not ask for a background yourself. For one look across a set, set match_first; if you are unsure '
@@ -73,7 +73,7 @@ it('pins the guide word for word', () => {
 
 it('pins image_generate\'s description and parameters for a Session and for connected agents', async () => {
   const { session, connected } = await declarations()
-  expect(session.description).toBe('Make images with Google\'s Nano Banana 3 and save them as .png, .jpg, or .webp files: game art such as sprites, characters, items, '
+  expect(session.description).toBe('Make images and save them as .png, .jpg, or .webp files: game art such as sprites, characters, items, '
     + 'icons, portraits, backgrounds, and tiles; UI art such as buttons, panels, frames, and HUD pieces; mockups and concept art; and textures '
     + 'for 3D models. Make every image of a set in one call: put each image in items, the look they share in style, and references in images. '
     + 'The tool makes 4 at a time and returns one numbered picture of them all, so never send one call per image. For a single '

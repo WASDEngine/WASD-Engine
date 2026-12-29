@@ -54,8 +54,8 @@ import type {} from '@deepseek-ai/dsh-user-approval'
 import type {} from '@deepseek-ai/dsh-working-directory'
 import { BROWSER_PROMPT, BrowserRequestQueue, browserToolDefinitions, modelImages, sessionBrowserScreenshots } from './browser.ts'
 import {
-  connectedAgent, connectedMusicCredit, CreditsLedger, isGameWork, modelName, MUSIC_TOOL, namesProject, providerToolCredit,
-  sessionCallCredit, WASD_PROVIDER, type ModelCredit, type ToolCredit,
+  connectedAgent, connectedCallCredits, CreditsLedger, isGameWork, modelName, namesProject, providerToolCredit, sessionCallCredits,
+  WASD_PROVIDER, type ModelCredit, type ToolCredit,
 } from './credits.ts'
 import { MOBILE_BUILD_DIR, zipWebBuild, type WriteZip } from './exports.ts'
 import { ReleaseFolders } from './folders.ts'
@@ -354,15 +354,13 @@ export default class WasdPlugins extends TypertRemoteService {
     ctx.on('tools/result', (exec, result) => {
       if (result.isError || exec.agent === undefined || exec.signal.aborted || !isGameWork(exec.name)) return
       const requested = namesProject(exec.name) ? projectArgument(exec.arguments) : undefined
-      this.track(this.creditSession(exec.agent, requested, sessionCallCredit(exec.name, result.meta)))
+      this.track(this.creditSession(exec.agent, requested, sessionCallCredits(exec.name, result.meta)))
     })
     ctx.on('game-mcp/tool-result', (result) => {
-      const tool = providerToolCredit(result.provider)
-      if (result.isError || (tool === undefined && result.provider !== WASD_PROVIDER)) return
+      if (result.isError || (providerToolCredit(result.provider) === undefined && result.provider !== WASD_PROVIDER)) return
       const requested = namesProject(result.tool) ? projectArgument(result.args) : undefined
-      // A connected agent's result names no model, so its piece's model comes from the project's music record.
-      const credited = tool === 'elevenlabs' && result.tool === MUSIC_TOOL ? connectedMusicCredit(result.args.path) : Promise.resolve(tool)
-      this.track(credited.then(credit => this.creditConnected(result.client, requested, result.agent, credit, result.model)))
+      this.track(connectedCallCredits(result)
+        .then(tools => this.creditConnected(result.client, requested, result.agent, tools, result.model)))
     })
     ctx.on('game-mcp/project-created', (created) => {
       this.track(this.credits.created(connectedAgent(created.client), created.path, created.model))
@@ -988,26 +986,26 @@ export default class WasdPlugins extends TypertRemoteService {
     }
   }
 
-  /** Credit a Session's game work to its project: the Session's model, and the tool. */
-  private async creditSession(agent: Agent, requested: string | undefined, tool: ToolCredit | undefined): Promise<void> {
+  /** Credit a Session's game work to its project: the Session's model, and the tools. */
+  private async creditSession(agent: Agent, requested: string | undefined, tools: readonly ToolCredit[]): Promise<void> {
     const signal = this.lifetime.signal
     const projectDir = await this.projectOf(requested, await this.ctx.workingDirectory.ensure(agent, signal), signal)
     if (projectDir === undefined) return
     const model = await this.sessionModel(agent, signal)
-    await this.credits.add(projectDir, model === undefined ? [] : [model], tool === undefined ? [] : [tool])
+    await this.credits.add(projectDir, model === undefined ? [] : [model], tools)
   }
 
   /**
-   * Credit a connected agent's game tool call: the tool, and the agent by the model it names, to the project the call
+   * Credit a connected agent's game tool call: its tools, and the agent by the model it names, to the project the call
    * named or the call's Session works in. The Session's model is the window's, not the connected agent's, so the call
    * never credits it.
    */
   private async creditConnected(
-    client: GameMcpClient, requested: string | undefined, agent: Agent | undefined, tool: ToolCredit | undefined, model: string | undefined,
+    client: GameMcpClient, requested: string | undefined, agent: Agent | undefined, tools: readonly ToolCredit[], model: string | undefined,
   ): Promise<void> {
     const signal = this.lifetime.signal
     const base = agent === undefined ? undefined : await this.ctx.workingDirectory.ensure(agent, signal)
-    await this.credits.connected(connectedAgent(client), await this.projectOf(requested, base, signal), tool, model)
+    await this.credits.connected(connectedAgent(client), await this.projectOf(requested, base, signal), tools, model)
   }
 
   /**
