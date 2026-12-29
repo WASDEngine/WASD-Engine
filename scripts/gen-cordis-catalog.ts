@@ -1276,6 +1276,7 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
   AccountCancelAnswer: 'account.md',
   AccountCancelFollowUp: 'account.md',
   AccountCancelledPlan: 'account.md',
+  AccountRechargeTerms: 'account.md',
   AccountResubscribed: 'account.md',
   AccountNotificationBatch: 'account.md',
   AccountNotificationId: 'account.md',

@@ -11,7 +11,7 @@ import Schema from '@deepseek-ai/schemastery'
 import { z } from 'zod'
 import { clientIdentityHeaders } from './client-identity.ts'
 import { mergePlatformCookies, platformClientHeaders, platformWireLocale } from './client-metadata.ts'
-import { type AccountAutoRechargeChange, type AccountCancelAnswer, type AccountCancelFollowUp, type AccountCancellationId, type AccountCancelledPlan, type AccountCheckoutAnswer, type AccountCheckoutFollowUp, type AccountCheckoutVisitId, type AccountNotification, type AccountNotificationBatch, type AccountNotificationEvent, type AccountNotificationId, type AccountClientMetadata, type ChatHistoryExportAccess, type AccountDetails, type AccountRequestCredential, type AccountResubscribed, type AccountUserId, type AccountView, type AccountUpdate, type PlatformSession, type SignInAttemptId, type SignInAttemptView, type AccountUsageResetId, type AccountUsageResetOutcome } from './types.ts'
+import { type AccountAutoRechargeChange, type AccountCancelAnswer, type AccountCancelFollowUp, type AccountCancellationId, type AccountCancelledPlan, type AccountCheckoutAnswer, type AccountCheckoutFollowUp, type AccountCheckoutVisitId, type AccountNotification, type AccountNotificationBatch, type AccountNotificationEvent, type AccountNotificationId, type AccountClientMetadata, type ChatHistoryExportAccess, type AccountDetails, type AccountRechargeTerms, type AccountRequestCredential, type AccountResubscribed, type AccountUserId, type AccountView, type AccountUpdate, type PlatformSession, type SignInAttemptId, type SignInAttemptView, type AccountUsageResetId, type AccountUsageResetOutcome } from './types.ts'
 import { credentialKey } from '@deepseek-ai/dsh-credentials'
 import type { AuthorizationSession } from '@deepseek-ai/dsh-authorization'
 import { profile, readAccountDetail } from './details.ts'
@@ -283,12 +283,15 @@ export class DeepSeekAccount extends TypertRemoteService {
    * ready balance's allowance carries `autoRecharge`; `wasdengine-allowance.ts` validates the reply.
    * @param enabled - whether auto recharge should be on.
    * @param client - identity of the requesting UI for this call.
+   * @param terms - when it charges the card and how much, as the account chose them; absent, it keeps the saved ones.
    * @returns the outcome, or null if signed out or the grant changed during the request.
    */
   @Remote
-  async setAutoRecharge(enabled: boolean, client: AccountClientMetadata): Promise<AccountAutoRechargeChange | null> {
+  async setAutoRecharge(
+    enabled: boolean, client: AccountClientMetadata, terms?: AccountRechargeTerms,
+  ): Promise<AccountAutoRechargeChange | null> {
     return this.changeAccount(client, async (token, signal, headers) => autoRechargeChange(
-      await requestAutoRecharge(this.origin, token, enabled, signal, headers), this.origin, this.rewriteBrowserOrigin))
+      await requestAutoRecharge(this.origin, token, enabled, terms, signal, headers), this.origin, this.rewriteBrowserOrigin))
   }
 
   /**

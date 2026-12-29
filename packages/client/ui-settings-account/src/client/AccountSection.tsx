@@ -2,7 +2,7 @@
 import { Big } from 'big.js'
 import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react'
 import { Button, IconRightUpOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import type { AccountAutoRechargeChange, AccountDetails, AccountView, SignInAttemptId, SignInAttemptView } from '@deepseek-ai/dsh-deepseek-account/types'
+import type { AccountAutoRechargeChange, AccountDetails, AccountRechargeTerms, AccountView, SignInAttemptId, SignInAttemptView } from '@deepseek-ai/dsh-deepseek-account/types'
 import type { PropsRuntime, PropsLocale, InjectFace, HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { PlatformPage, PlatformPages } from './platform-pages.ts'
 import { formatBalance } from './formatBalance.ts'
@@ -62,9 +62,10 @@ export interface AccountSectionInjected {
   /**
    * WASD Engine: turn auto recharge on or off, then re-read the balance; absent, the AI usage row offers no switch.
    * @param enabled - whether auto recharge should be on.
+   * @param terms - when it charges the card and how much; absent, it keeps the saved ones.
    * @returns the outcome, or null when the account is absent or changed.
    */
-  setAutoRecharge?: (enabled: boolean) => Promise<AccountAutoRechargeChange | null>
+  setAutoRecharge?: (enabled: boolean, terms?: AccountRechargeTerms) => Promise<AccountAutoRechargeChange | null>
   /**
    * WASD Engine: open the dialog that asks whether to use one of the account's usage resets; absent, the AI usage row
    * offers none.
