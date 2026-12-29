@@ -1,0 +1,290 @@
+/* The refer friends banner over the games (ReferFriends.tsx): a night with the user's camp, in the same colors in the
+   light and the dark theme, since its drawings are made for that night. It lays itself out by its own width, which the
+   sidebars and the window set: in a wide column the words, the steps, and the camp stand side by side; in a narrower one
+   the steps go under the link; in a narrow one the camp shrinks beside the steps; and the narrowest leaves it out. */
+.frame {
+  container: refer-friends / inline-size;
+  margin-top: 8px;
+}
+
+.banner {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: 'head' 'link' 'steps';
+  row-gap: 16px;
+  box-sizing: border-box;
+  padding: 20px;
+  overflow: hidden;
+  isolation: isolate;
+  border-radius: 14px;
+  background: radial-gradient(120% 120% at 62% 0%, #22185a 0%, #140e31 58%, #0d0a1d 100%);
+  color: #ffffff;
+  /* Japanese lines break between phrases. */
+  word-break: auto-phrase;
+}
+
+.head {
+  grid-area: head;
+  min-width: 0;
+}
+
+.title {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 30px;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+.lead {
+  margin: 4px 0 0;
+  font-size: 14px;
+  line-height: 21px;
+  text-wrap: balance;
+  color: rgb(255 255 255 / 74%);
+}
+
+.link {
+  grid-area: link;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 600px;
+  padding: 6px 6px 6px 14px;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 8%);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 16%);
+}
+
+/* The link selects whole on a click, so it can be copied by hand where the clipboard refuses the button. */
+.linkText {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--ds-font-family-code);
+  font-size: 13px;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  user-select: all;
+}
+
+.copy {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 7px;
+  background: #ffffff;
+  color: #1b1436;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.copy:focus-visible {
+  outline: 2px solid #c9bbff;
+  outline-offset: 2px;
+}
+
+@media (hover: hover) {
+  .copy:hover {
+    background: #e9e3ff;
+  }
+}
+
+/* Both labels share one place, as wide as the longer one, so the button keeps its width while it says Copied. */
+.copyLabels {
+  display: grid;
+  text-align: start;
+}
+
+.copyLabels > span {
+  grid-area: 1 / 1;
+}
+
+.copyLabels > [aria-hidden='true'] {
+  visibility: hidden;
+}
+
+.steps {
+  grid-area: steps;
+  display: grid;
+  gap: 10px;
+  align-content: center;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.step {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.stepIcon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  corner-shape: round;
+  background: rgb(201 187 255 / 14%);
+  color: #c9bbff;
+}
+
+.stepIcon svg {
+  width: 16px;
+  height: 16px;
+}
+
+.step p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 19px;
+  text-wrap: pretty;
+  color: rgb(255 255 255 / 72%);
+}
+
+.step strong {
+  font-weight: 600;
+  color: #ffffff;
+}
+
+.camp {
+  position: relative;
+  grid-area: camp;
+  display: none;
+  min-width: 0;
+}
+
+/* The glow of the camp, which reaches past it into the night. */
+.camp::before {
+  position: absolute;
+  z-index: -1;
+  inset: -12% -36% -6%;
+  background: radial-gradient(closest-side, rgb(98 64 210 / 50%), transparent);
+  content: '';
+}
+
+/* The camp, and on it a figure for each place: the foot of a figure, 76.32% down its picture, stands on the middle of
+   its place's ring. */
+.picture {
+  position: relative;
+  pointer-events: none;
+  user-select: none;
+}
+
+.ground {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.place {
+  position: absolute;
+  width: 10%;
+  height: auto;
+  transform: translate(-50%, -76.32%);
+}
+
+/* A friend on the way is there in outline already. */
+.place[data-stands='coming'] {
+  opacity: 0.5;
+}
+
+/* Friends who joined step up to the fire as the banner shows. */
+@media (prefers-reduced-motion: no-preference) {
+  .place[data-stands='joined'] {
+    animation: refer-arrive 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.3) both;
+  }
+}
+
+@keyframes refer-arrive {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -112%);
+  }
+}
+
+.caption {
+  margin: 0;
+  font-size: 12px;
+  line-height: 18px;
+  text-align: center;
+  text-wrap: balance;
+  color: rgb(255 255 255 / 72%);
+}
+
+/* The camp, small, beside the steps. */
+@container refer-friends (width >= 500px) {
+  .banner {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 220px);
+    grid-template-areas: 'head head' 'link link' 'steps camp';
+    column-gap: 20px;
+    padding: 22px 24px 18px;
+  }
+
+  .camp {
+    display: block;
+    align-self: center;
+  }
+}
+
+/* The words over the link and the steps, beside the camp; the rows over and under them take the height that the camp has
+   on top of theirs. */
+@container refer-friends (width >= 820px) {
+  .banner {
+    grid-template-rows: 1fr auto auto auto 1fr;
+    grid-template-columns: minmax(484px, 1.15fr) minmax(0, 1fr);
+    grid-template-areas: '. camp' 'head camp' 'link camp' 'steps camp' '. camp';
+    row-gap: 0;
+    column-gap: 36px;
+    padding: 18px 24px 16px 30px;
+  }
+
+  .camp {
+    justify-self: center;
+    width: min(100%, 380px);
+  }
+
+  .link {
+    margin-top: 16px;
+  }
+
+  .steps {
+    margin-top: 18px;
+  }
+}
+
+/* The steps between the words with the link and the camp, in a column wide enough for each step on a line. */
+@container refer-friends (width >= 1500px) {
+  .banner {
+    grid-template-rows: 1fr auto auto 1fr;
+    grid-template-columns: minmax(520px, 1.3fr) fit-content(480px) minmax(380px, 1fr);
+    grid-template-areas: '. steps camp' 'head steps camp' 'link steps camp' '. steps camp';
+    column-gap: 40px;
+    padding-left: 36px;
+  }
+
+  .title {
+    font-size: 28px;
+    line-height: 34px;
+  }
+
+  .steps {
+    gap: 16px;
+    margin-top: 0;
+  }
+}

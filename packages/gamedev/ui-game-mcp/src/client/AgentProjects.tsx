@@ -15,16 +15,19 @@
  * column is narrow; otherwise the sidebar's agent status row opens the prompt. Under the projects, or under the tile and
  * the prompt, `game-mcp.projects.areas` holds a section on what the agent can make with WASD Engine, such as the add-ons'
  * pages on each part of a game. The top strip's right end holds the switch back to the built-in agent
- * (`WorkflowToggle.tsx`), where the conversation header shows it otherwise.
+ * (`WorkflowToggle.tsx`), where the conversation header shows it otherwise. While the account has a referral link, the
+ * banner that shares it (`ReferFriends.tsx`) shows over the heading.
  */
 import { useCallback, useEffect, useId, useMemo, useRef } from 'react'
 import { IconPlusOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
-import type { InjectFace, PropsLocale, PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { AccountReferral } from '@deepseek-ai/dsh-client-ui-settings-account/client'
+import type { HostObservable, InjectFace, PropsLocale, PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { AgentProjectListInjected } from './AgentProjectList.tsx'
 import { AgentLogos, PromptBox, type AgentSetupInjected } from './AgentSetup.tsx'
 import type { NS } from './locales.ts'
 import { ProjectButtons, type ProjectButtonsInjected } from './ProjectButtons.tsx'
+import { ReferFriends } from './ReferFriends.tsx'
 import { WorkflowToggle, type WorkflowToggleInjected } from './WorkflowToggle.tsx'
 import {
   initial, PROJECT_ACTIONS_SLOT, PROJECT_AREAS_SLOT, PROJECT_COVER_SLOT, PROJECT_PLAY_SLOT, projectRows, START_ENGINE_SLOT,
@@ -36,10 +39,14 @@ import buttons from './ProjectButtons.module.css'
 
 /**
  * Registration-side dependencies of the projects view: the setup's, the tile buttons' read of a project's folder, the
- * switch's progress and save, the opening of a project that the sidebar's game list shares, and the New game tile's
- * request for the Create game project dialog.
+ * switch's progress and save, the opening of a project that the sidebar's game list shares, the account's referral link,
+ * and the New game tile's request for the Create game project dialog.
  */
 export type AgentProjectsInjected = AgentSetupInjected & ProjectButtonsInjected & WorkflowToggleInjected & AgentProjectListInjected & {
+  readonly hooks: {
+    /** The link that the refer friends banner shares, or null while the view shows no banner. */
+    readonly referral: HostObservable<AccountReferral | null>
+  }
   /** Open the Create game project dialog, as the Build button's first click does while no project exists. */
   readonly newGame: () => void
 }
@@ -52,33 +59,44 @@ export type AgentProjectsProps = PropsRuntime<'main'> & PropsLocale<typeof NS> &
 
 /**
  * Render the projects view.
- * @param props - the Session and game project lists, the followed server, the slots' renderer, and copy.
+ * @param props - the Session and game project lists, the followed server, the referral link, the slots' renderer, and copy.
  * @returns the view, which fills the main column.
  */
 export function AgentProjects({
-  useServer, useWorkspaces, useSessions, useOnboarding, copyText, projectState, open, newGame, setWorkflow, focusHandoff,
-  renderSlot, t,
+  useServer, useWorkspaces, useSessions, useOnboarding, useReferral, copyText, projectState, open, newGame, setWorkflow,
+  focusHandoff, renderSlot, t,
 }: AgentProjectsProps) {
   const snapshot = useServer(value => value)
   const workspaces = useWorkspaces(state => state.items)
   const sessions = useSessions(state => state)
+  const referral = useReferral(value => value)
   const rows = useMemo(() => projectRows(workspaces, sessions), [workspaces, sessions])
   const client = snapshot.view?.clients[0]
   const connected = client !== undefined
   const agent = (client === undefined ? null : agentName(client)) ?? t('develop.agent')
   const headingId = useId()
+  const body = useRef<HTMLDivElement>(null)
   const currentTile = useRef<HTMLLIElement>(null)
+  const opened = useRef(false)
   const current = rows.find(row => row.current)?.workspaceId
-  // A project opened from the sidebar's game list scrolls into view.
-  useEffect(() => { currentTile.current?.scrollIntoView({ block: 'nearest' }) }, [current])
+  // A project opened from the sidebar's game list scrolls into view. The first one, usually the project that the window
+  // showed last, scrolls the view only when it is out of sight, so that the view opens at its top.
+  useEffect(() => {
+    const tile = currentTile.current
+    if (tile === null || body.current === null) return
+    const inSight = tile.getBoundingClientRect().top < body.current.getBoundingClientRect().bottom
+    if (opened.current || !inSight) tile.scrollIntoView({ block: 'nearest' })
+    opened.current = true
+  }, [current])
   const engineChoice = useCallback((owner: StartEngineOwner) => renderSlot(START_ENGINE_SLOT, owner), [renderSlot])
   const emptyHint = connected ? 'projects.emptyConnected' : 'projects.emptyHint'
   return <div className={css.page}>
     <div className={css.toolbar} data-window-drag>
       <WorkflowToggle useOnboarding={useOnboarding} setWorkflow={setWorkflow} focusHandoff={focusHandoff} t={t} />
     </div>
-    <div className={css.body}>
+    <div ref={body} className={css.body}>
       <div className={css.column}>
+        {referral !== null && <ReferFriends referral={referral} t={t} />}
         <h1 id={headingId} className={css.title}>{t('projects.title')}</h1>
         {rows.length === 0
           ? <div className={css.start}>

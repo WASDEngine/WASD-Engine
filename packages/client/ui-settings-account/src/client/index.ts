@@ -52,6 +52,7 @@ import { createCheckoutQuestion } from './wasdengine-checkout-question.tsx'
 import { LOW_CREDITS_CARD, lowCreditsOffer } from './wasdengine-low-credits-card.tsx'
 import { createClosedPromotions } from './wasdengine-promotion-card.tsx'
 import { shownQuestion } from './wasdengine-question-card.tsx'
+import { createKeptReferral } from './wasdengine-referral.ts'
 import { createResubscribe, wasdengineResubscribed } from './wasdengine-resubscribe.tsx'
 import { wasdengineFirstRunOffer } from './wasdengine-first-run-offer.tsx'
 import { createUsageReset, wasdengineUsageReset, withAllUsageLeft } from './wasdengine-usage-reset.tsx'
@@ -74,6 +75,8 @@ export type { OnboardingWelcomeArtOwner } from './wasdengine-onboarding-welcome-
 // entry, `ui-settings-account`.
 export type { OnboardingSettings, OnboardingWorkflow } from '../onboarding-settings.ts'
 export type { AccountUi, AccountUiState, AccountNotificationsOwnerProps } from './account-ui.ts'
+// WASD Engine: what `accountUi.referral` holds.
+export type { AccountReferral } from '@deepseek-ai/dsh-deepseek-account/types'
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap { 'settings.account': AccountKey | WasdengineAccountKey }
@@ -112,13 +115,14 @@ export function apply(ctx: Context): void {
   ctx.effect(() => () => { avatar.dispose() }, 'account: profile picture lifetime')
   /** @param locale - requested language. @returns client metadata with the current timezone. */
   const client = (locale: string) => accountClientMetadata(locale, process.env.DSH_CLIENT_VERSION)
+  // WASD Engine: other plugins hold back what needs AI usage while the account has none left and buys no more, and share
+  // the account's referral link.
+  const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } }
+  const referral = createKeptReferral({ getSnapshot: () => snapshot, subscribe })
+  ctx.effect(referral.follow, 'account: referral link')
   ctx.provide('accountUi', {
     getSnapshot: () => snapshot, clientMetadata: client,
-    // WASD Engine: other plugins hold back what needs AI usage while the account has none left and buys no more.
-    usedUp: {
-      getSnapshot: () => usageUsedUp(snapshot),
-      subscribe: (listener) => { listeners.add(listener); return () => { listeners.delete(listener) } },
-    },
+    usedUp: { getSnapshot: () => usageUsedUp(snapshot), subscribe }, referral: referral.link,
   })
   let revision = 0
   let refreshing: Promise<void> | undefined

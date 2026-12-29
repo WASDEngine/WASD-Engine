@@ -8462,7 +8462,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'AccountReferral',
-    declaration: 'export interface AccountReferral {\n    readonly url: string;\n    readonly joined: number;\n}',
+    declaration: 'export interface AccountReferral {\n    readonly url: string;\n    readonly joined: number;\n    readonly onTheWay?: number;\n}',
   },
   {
     name: 'AccountRequestCredential',
