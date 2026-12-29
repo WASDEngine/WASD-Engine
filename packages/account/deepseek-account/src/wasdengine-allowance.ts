@@ -1,5 +1,5 @@
 /**
- * WASD Engine's allowance, auto recharge, usage resets, checkout question, and referral link (fork-owned;
+ * WASD Engine's allowance, auto recharge, usage resets, checkout question, cancelled plan, and referral link (fork-owned;
  * `wasdengine/FORK.md` lists the fork changes).
  * The WASD Engine account service reports beside the wallets how much of the plan's monthly AI usage is left and when
  * it refreshes, the credits left as a share of that allowance, the auto recharge switch, whether the account is on the
@@ -14,7 +14,10 @@
  * to the plans page that opens its checkout, and says while the offer should keep quiet. For an app whose request also
  * names the checkout question, it asks an account with that offer once what stopped it, after the account opened a
  * checkout and left it; `answer_checkout_question` takes the answer and says what to show next: a page to go on to, and,
- * for a card that did not work, why it was declined and the other ways to pay. While the account can subscribe, it also
+ * for a card that did not work, why it was declined and the other ways to pay. While the account has a plan that it
+ * cancelled, also after the plan ended, it reports what taking that plan up again does and costs, which `resubscribe`
+ * does; and for an app whose request names the cancel question, it asks once why the account cancelled, unless the
+ * website did, which `answer_cancel_question` takes the answer to. While the account can subscribe, it also
  * names the next bigger plan, with its price and about how many images or minutes of music its monthly AI usage makes,
  * and the auto recharge switch says what each recharge charges the card, with the plan whose month costs as much, and
  * when auto recharge reached its cap for the usage window. While the account holds usage resets, it says how many, which
@@ -24,9 +27,9 @@
  */
 import { z } from 'zod'
 import type {
-  AccountAllowance, AccountAutoRecharge, AccountAutoRechargeChange, AccountCheckoutFollowUp, AccountCheckoutVisitId,
-  AccountPromotion, AccountPromotionId, AccountProOffer, AccountRechargePrice, AccountReferral, AccountUsageResetId,
-  AccountUsageResetOutcome, AccountUsageResets,
+  AccountAllowance, AccountAutoRecharge, AccountAutoRechargeChange, AccountCancelFollowUp, AccountCancellationId,
+  AccountCancelledPlan, AccountCheckoutFollowUp, AccountCheckoutVisitId, AccountPromotion, AccountPromotionId, AccountProOffer,
+  AccountRechargePrice, AccountReferral, AccountResubscribed, AccountUsageResetId, AccountUsageResetOutcome, AccountUsageResets,
 } from './types.ts'
 import { browserUrl, PlatformAuthError } from './protocol.ts'
 
@@ -34,7 +37,7 @@ import { browserUrl, PlatformAuthError } from './protocol.ts'
 export const CARD_PAGE_PATH = '/billing/checkout'
 /** Path of a referral link: the account service's front page, which keeps the link's code for its sign-up form. */
 export const REFERRAL_PAGE_PATH = '/'
-/** Path of the Pro offer's link: the account service's plans page, which opens the offer's checkout. */
+/** Path of the Pro offer's link and of the page that starts a cancelled plan anew: the account service's plans page. */
 export const OFFER_PAGE_PATH = '/upgrade'
 
 const cents = z.number().int().positive()
@@ -58,6 +61,18 @@ const proOffer = offer.and(z.object({ quiet: z.boolean().optional().catch(undefi
 
 /** The `checkout_question` of an allowance; a malformed one parses as absent. */
 const checkoutQuestion = z.object({ visit: z.string().min(1), plan: paidPlan }).optional().catch(undefined)
+
+const timestamp = z.iso.datetime({ offset: true })
+/**
+ * The `resubscribe` of an allowance; a malformed one parses as absent, since its button may charge the account, but one
+ * without a readable `ends_at` stays, without the day.
+ */
+const cancelledPlan = z.object({
+  plan: paidPlan, ended: z.boolean(), monthly_cents: cents, ends_at: timestamp.optional().catch(undefined),
+}).optional().catch(undefined)
+
+/** The `cancel_question` of an allowance; a malformed one parses as absent. */
+const cancelQuestion = z.object({ cancellation: z.string().min(1), plan: paidPlan }).optional().catch(undefined)
 
 const count = z.number().int().min(0)
 /** The `next_plan` of an allowance; a malformed one parses as absent. */
@@ -92,7 +107,7 @@ const usageResets = z.object({
 export const allowance = z.object({
   remaining_percent: z.number().int().min(0).max(100),
   remaining_share: z.number().min(0).max(1),
-  refreshes_at: z.iso.datetime({ offset: true }).optional(),
+  refreshes_at: timestamp.optional(),
   refreshes: z.boolean().optional().catch(undefined),
   credits_allowance_percent: z.number().int().min(0).optional().catch(undefined),
   auto_recharge: autoRecharge,
@@ -102,6 +117,8 @@ export const allowance = z.object({
   free_credit_refused: z.boolean().optional().catch(undefined),
   pro_offer: proOffer,
   checkout_question: checkoutQuestion,
+  resubscribe: cancelledPlan,
+  cancel_question: cancelQuestion,
   next_plan: nextPlan,
   usage_resets: usageResets,
 }).optional().catch(undefined)
@@ -148,6 +165,7 @@ export function projectAllowance(left: Exclude<z.infer<typeof allowance>, undefi
   const recharge = left.auto_recharge
   const pro = left.pro_offer === undefined ? undefined : projectProOffer(left.pro_offer, origin)
   const question = left.checkout_question
+  const why = left.cancel_question
   return {
     remainingPercent: left.remaining_percent, remainingShare: left.remaining_share,
     ...(left.refreshes_at === undefined || left.refreshes === false ? {} : { refreshesAt: left.refreshes_at }),
@@ -159,11 +177,24 @@ export function projectAllowance(left: Exclude<z.infer<typeof allowance>, undefi
     ...(left.free_credit_refused === true ? { freeCreditRefused: true as const } : {}),
     ...(pro === undefined ? {} : { proOffer: pro }),
     ...(question === undefined ? {} : { checkoutQuestion: { visit: question.visit as AccountCheckoutVisitId, plan: question.plan } }),
+    ...(left.resubscribe === undefined ? {} : { cancelledPlan: projectCancelledPlan(left.resubscribe) }),
+    ...(why === undefined ? {} : { cancelQuestion: { cancellation: why.cancellation as AccountCancellationId, plan: why.plan } }),
     ...(left.next_plan === undefined ? {} : { nextPlan: {
       plan: left.next_plan.plan, monthlyCents: left.next_plan.monthly_cents,
       images: left.next_plan.images, musicMinutes: left.next_plan.music_minutes,
     } }),
     ...(left.usage_resets === undefined ? {} : { usageResets: projectUsageResets(left.usage_resets) }),
+  }
+}
+
+/**
+ * @param cancelled - the parsed `resubscribe`.
+ * @returns the plan that the account can take up again, with only the members the service sent.
+ */
+function projectCancelledPlan(cancelled: Exclude<z.infer<typeof cancelledPlan>, undefined>): AccountCancelledPlan {
+  return {
+    plan: cancelled.plan, ended: cancelled.ended, monthlyCents: cancelled.monthly_cents,
+    ...(cancelled.ends_at === undefined ? {} : { endsAt: cancelled.ends_at }),
   }
 }
 
@@ -295,5 +326,49 @@ export function checkoutFollowUp(value: unknown, origin: string): AccountCheckou
     ...(next === undefined || terms === undefined ? {} : { offer: { ...terms, plan: next.plan } }),
     ...(decline === undefined ? {} : { decline }),
     ...(ways.length === 0 ? {} : { ways }),
+  }
+}
+
+const cancelFollowUpReply = z.object({ outcome: z.enum(['kept', 'gone']) })
+
+/**
+ * Validate the reply of `answer_cancel_question`.
+ * @param value - the reply's business payload.
+ * @returns what became of the answer.
+ * @throws PlatformAuthError with code `protocol` for a malformed reply.
+ */
+export function cancelFollowUp(value: unknown): AccountCancelFollowUp {
+  const parsed = cancelFollowUpReply.safeParse(value)
+  if (!parsed.success) throw new PlatformAuthError('protocol')
+  return parsed.data
+}
+
+/** The reply of `resubscribe`. {@link resubscribed} checks the link of `page`. */
+const resubscribeReply = z.discriminatedUnion('outcome', [
+  z.object({
+    outcome: z.enum(['renews', 'started', 'already']), plan: paidPlan, renews_at: timestamp.optional().catch(undefined),
+  }),
+  z.object({ outcome: z.literal('changed') }),
+  z.object({ outcome: z.literal('page'), url: z.string() }),
+])
+
+/**
+ * Validate the reply of `resubscribe`. The page that starts the plan must be the account service's own plans page, so the
+ * reply cannot send the browser anywhere else.
+ * @param value - the reply's business payload.
+ * @param origin - configured account service origin.
+ * @returns what became of the plan, with only the members the service sent.
+ * @throws PlatformAuthError with code `protocol` for a malformed reply or a page elsewhere.
+ */
+export function resubscribed(value: unknown, origin: string): AccountResubscribed {
+  const parsed = resubscribeReply.safeParse(value)
+  if (!parsed.success) throw new PlatformAuthError('protocol')
+  const reply = parsed.data
+  switch (reply.outcome) {
+    case 'changed': return { outcome: 'changed' }
+    case 'page': return { outcome: 'page', url: browserUrl(reply.url, origin, OFFER_PAGE_PATH) }
+    default: return {
+      outcome: reply.outcome, plan: reply.plan, ...(reply.renews_at === undefined ? {} : { renewsAt: reply.renews_at }),
+    }
   }
 }

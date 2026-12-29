@@ -1,12 +1,33 @@
-/* WASD Engine's question at the sidebar foot what stopped an account on the page where a card is entered (fork-owned;
-   wasdengine/FORK.md lists the fork changes). The card, its header, and the button that opens a page are the promotion
-   card's (wasdengine-promotion-card.module.css); here are the answers, one under the other over the card's width, and
-   the field for the user's own words. The answers have the height of the small buttons, and take a second line where a
-   language needs one. */
+/* The card at the sidebar foot that asks an account one of WASD Engine's questions (fork-owned; wasdengine/FORK.md lists
+   the fork changes). The card, its header, and the button that opens a page are the promotion card's
+   (wasdengine-promotion-card.module.css); here are the answers, one under the other over the card's width, and the field
+   for the user's own words. The answers have the height of the small buttons, and take a second line where a language
+   needs one. */
 
 /* The card takes the keyboard focus only when the button that had it is gone; Tab goes on to its buttons. */
 .card:focus {
   outline: none;
+}
+
+/* In a short window the drawing is smaller, and the answers are lower and closer together. The card's own rule is in
+   another file, so this one names both classes to come before it. */
+.card.dense {
+  gap: 6px;
+  padding-block: 8px 10px;
+}
+
+.dense img {
+  width: 28px;
+  height: 28px;
+}
+
+.dense .answers {
+  gap: 2px;
+}
+
+.dense .answer {
+  min-height: 26px;
+  padding-block: 5px;
 }
 
 .answers {

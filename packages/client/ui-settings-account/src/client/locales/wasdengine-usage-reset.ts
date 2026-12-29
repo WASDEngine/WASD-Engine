@@ -4,7 +4,8 @@
  * until which day the one used next works, if it expires; what one does, or that all of the usage is left, so there is
  * nothing to reset; all three, in the out-of-usage tile that ends a refused turn; the dialog that asks whether to use
  * one, with how much is left now and what a reset does; and what became of it. A plan's messages speak of the month's AI
- * usage, which still refreshes on its day, and a Free account's of its credits, which do not refresh. `{count}` is a
+ * usage, which still refreshes on its day, or, once the plan was cancelled, ends with it, and a Free account's of its
+ * credits, which do not refresh. `{count}` is a
  * formatted number of 2 or more, `{percent}` the formatted percent left, `{full}` a formatted 100%, and `{date}` a
  * formatted day. `usageResetJoined` joins two short texts in a tooltip or a description.
  */
@@ -36,6 +37,7 @@ const en = {
   usageResetMonthLeft: "You have {percent} of this month's AI usage left. A reset sets it back to {full} right away, and it still refreshes on {date}.",
   usageResetMonthUnderOnePercent: "You have less than {percent} of this month's AI usage left. A reset sets it back to {full} right away, and it still refreshes on {date}.",
   usageResetMonthUsedUp: "This month's AI usage is used up. A reset sets it back to {full} right away, and it still refreshes on {date}.",
+  usageResetMonthEnds: "A reset sets this month's AI usage back to {full} right away. Your plan still ends on {date}.",
   usageResetCreditsLeft: 'You have {percent} of your AI credits left. A reset fills them back up to {full} right away.',
   usageResetCreditsUnderOnePercent: 'You have less than {percent} of your AI credits left. A reset fills them back up to {full} right away.',
   usageResetCreditsUsedUp: 'Your AI credits are used up. A reset fills them back up to {full} right away.',
@@ -80,6 +82,7 @@ export const WASDENGINE_USAGE_RESET_MESSAGES: { readonly en: Messages; readonly 
     usageResetMonthLeft: '本月的 AI 用量还剩 {percent}。使用重置后会立即恢复到 {full}，之后仍会在{date}刷新。',
     usageResetMonthUnderOnePercent: '本月的 AI 用量还剩不到 {percent}。使用重置后会立即恢复到 {full}，之后仍会在{date}刷新。',
     usageResetMonthUsedUp: '本月的 AI 用量已用完。使用重置后会立即恢复到 {full}，之后仍会在{date}刷新。',
+    usageResetMonthEnds: '使用重置后，本月的 AI 用量会立即恢复到 {full}。你的套餐仍会在{date}到期。',
     usageResetCreditsLeft: '你的 AI 额度还剩 {percent}。使用重置后会立即恢复到 {full}。',
     usageResetCreditsUnderOnePercent: '你的 AI 额度还剩不到 {percent}。使用重置后会立即恢复到 {full}。',
     usageResetCreditsUsedUp: '你的 AI 额度已用完。使用重置后会立即恢复到 {full}。',
@@ -116,6 +119,7 @@ export const WASDENGINE_USAGE_RESET_MESSAGES: { readonly en: Messages; readonly 
     usageResetMonthLeft: '今月の AI 使用量は残り {percent} です。リセットを使うとすぐに {full} に戻り、{date}にはいつもどおりリセットされます。',
     usageResetMonthUnderOnePercent: '今月の AI 使用量は残り {percent}未満です。リセットを使うとすぐに {full} に戻り、{date}にはいつもどおりリセットされます。',
     usageResetMonthUsedUp: '今月の AI 使用量を使い切りました。リセットを使うとすぐに {full} に戻り、{date}にはいつもどおりリセットされます。',
+    usageResetMonthEnds: 'リセットを使うと、今月の AI 使用量がすぐに {full} に戻ります。プランは予定どおり{date}に終了します。',
     usageResetCreditsLeft: 'AI クレジットは残り {percent} です。リセットを使うとすぐに {full} に戻ります。',
     usageResetCreditsUnderOnePercent: 'AI クレジットは残り {percent}未満です。リセットを使うとすぐに {full} に戻ります。',
     usageResetCreditsUsedUp: 'AI クレジットを使い切りました。リセットを使うとすぐに {full} に戻ります。',
@@ -152,6 +156,7 @@ export const WASDENGINE_USAGE_RESET_MESSAGES: { readonly en: Messages; readonly 
     usageResetMonthLeft: 'Te queda el {percent} del uso de IA de este mes. Un reinicio lo devuelve al {full} de inmediato, y se seguirá renovando el {date}.',
     usageResetMonthUnderOnePercent: 'Te queda menos del {percent} del uso de IA de este mes. Un reinicio lo devuelve al {full} de inmediato, y se seguirá renovando el {date}.',
     usageResetMonthUsedUp: 'El uso de IA de este mes se agotó. Un reinicio lo devuelve al {full} de inmediato, y se seguirá renovando el {date}.',
+    usageResetMonthEnds: 'Un reinicio devuelve de inmediato el uso de IA de este mes al {full}. Tu plan sigue terminando el {date}.',
     usageResetCreditsLeft: 'Te queda el {percent} de tus créditos de IA. Un reinicio los devuelve al {full} de inmediato.',
     usageResetCreditsUnderOnePercent: 'Te queda menos del {percent} de tus créditos de IA. Un reinicio los devuelve al {full} de inmediato.',
     usageResetCreditsUsedUp: 'Tus créditos de IA se agotaron. Un reinicio los devuelve al {full} de inmediato.',
@@ -188,6 +193,7 @@ export const WASDENGINE_USAGE_RESET_MESSAGES: { readonly en: Messages; readonly 
     usageResetMonthLeft: "Il vous reste {percent} de l'utilisation d'IA de ce mois-ci. Une réinitialisation la ramène immédiatement à {full}, et elle se renouvellera toujours le {date}.",
     usageResetMonthUnderOnePercent: "Il vous reste moins de {percent} de l'utilisation d'IA de ce mois-ci. Une réinitialisation la ramène immédiatement à {full}, et elle se renouvellera toujours le {date}.",
     usageResetMonthUsedUp: "L'utilisation d'IA de ce mois-ci est épuisée. Une réinitialisation la ramène immédiatement à {full}, et elle se renouvellera toujours le {date}.",
+    usageResetMonthEnds: "Une réinitialisation ramène immédiatement l'utilisation d'IA de ce mois-ci à {full}. Votre forfait se termine toujours le {date}.",
     usageResetCreditsLeft: "Il vous reste {percent} de vos crédits d'IA. Une réinitialisation les ramène immédiatement à {full}.",
     usageResetCreditsUnderOnePercent: "Il vous reste moins de {percent} de vos crédits d'IA. Une réinitialisation les ramène immédiatement à {full}.",
     usageResetCreditsUsedUp: "Vos crédits d'IA sont épuisés. Une réinitialisation les ramène immédiatement à {full}.",
@@ -224,6 +230,7 @@ export const WASDENGINE_USAGE_RESET_MESSAGES: { readonly en: Messages; readonly 
     usageResetMonthLeft: 'Sie haben noch {percent} Ihrer KI-Nutzung für diesen Monat. Ein Reset setzt sie sofort auf {full} zurück, und am {date} wird sie wie gewohnt erneuert.',
     usageResetMonthUnderOnePercent: 'Sie haben weniger als {percent} Ihrer KI-Nutzung für diesen Monat übrig. Ein Reset setzt sie sofort auf {full} zurück, und am {date} wird sie wie gewohnt erneuert.',
     usageResetMonthUsedUp: 'Ihre KI-Nutzung für diesen Monat ist aufgebraucht. Ein Reset setzt sie sofort auf {full} zurück, und am {date} wird sie wie gewohnt erneuert.',
+    usageResetMonthEnds: 'Ein Reset setzt Ihre KI-Nutzung für diesen Monat sofort auf {full} zurück. Ihr Tarif endet weiterhin am {date}.',
     usageResetCreditsLeft: 'Sie haben noch {percent} Ihres KI-Guthabens. Ein Reset füllt es sofort wieder auf {full} auf.',
     usageResetCreditsUnderOnePercent: 'Sie haben weniger als {percent} Ihres KI-Guthabens übrig. Ein Reset füllt es sofort wieder auf {full} auf.',
     usageResetCreditsUsedUp: 'Ihr KI-Guthaben ist aufgebraucht. Ein Reset füllt es sofort wieder auf {full} auf.',
@@ -261,6 +268,7 @@ export const WASDENGINE_USAGE_RESET_MESSAGES: { readonly en: Messages; readonly 
     usageResetMonthLeft: 'У вас осталось {percent} лимита ИИ на этот месяц. Сброс сразу вернёт его к {full}, а {date} он обновится как обычно.',
     usageResetMonthUnderOnePercent: 'У вас осталось меньше {percent} лимита ИИ на этот месяц. Сброс сразу вернёт его к {full}, а {date} он обновится как обычно.',
     usageResetMonthUsedUp: 'Лимит ИИ на этот месяц исчерпан. Сброс сразу вернёт его к {full}, а {date} он обновится как обычно.',
+    usageResetMonthEnds: 'Сброс сразу вернёт лимит ИИ на этот месяц к {full}. Ваш тариф по-прежнему закончится {date}.',
     usageResetCreditsLeft: 'У вас осталось {percent} кредитов ИИ. Сброс сразу восполнит их до {full}.',
     usageResetCreditsUnderOnePercent: 'У вас осталось меньше {percent} кредитов ИИ. Сброс сразу восполнит их до {full}.',
     usageResetCreditsUsedUp: 'Кредиты ИИ закончились. Сброс сразу восполнит их до {full}.',
@@ -297,6 +305,7 @@ export const WASDENGINE_USAGE_RESET_MESSAGES: { readonly en: Messages; readonly 
     usageResetMonthLeft: 'Você ainda tem {percent} do uso de IA deste mês. Uma redefinição o leva de volta a {full} na hora, e ele continua se renovando em {date}.',
     usageResetMonthUnderOnePercent: 'Você tem menos de {percent} do uso de IA deste mês. Uma redefinição o leva de volta a {full} na hora, e ele continua se renovando em {date}.',
     usageResetMonthUsedUp: 'O uso de IA deste mês está esgotado. Uma redefinição o leva de volta a {full} na hora, e ele continua se renovando em {date}.',
+    usageResetMonthEnds: 'Uma redefinição leva o uso de IA deste mês de volta a {full} na hora. Seu plano continua terminando em {date}.',
     usageResetCreditsLeft: 'Você ainda tem {percent} dos seus créditos de IA. Uma redefinição os leva de volta a {full} na hora.',
     usageResetCreditsUnderOnePercent: 'Você tem menos de {percent} dos seus créditos de IA. Uma redefinição os leva de volta a {full} na hora.',
     usageResetCreditsUsedUp: 'Seus créditos de IA acabaram. Uma redefinição os leva de volta a {full} na hora.',

@@ -9,7 +9,7 @@
  * again and says that the next message buys the credits, so the user sees that it worked and can still turn it off. A
  * balance read that fails meanwhile hides the card only until the next one that works. It shows to no account whose auto
  * recharge was on already or charged as often as it may this month, not in the collapsed rail, which has no room for the
- * price, and not beside the question what stopped the account at a checkout.
+ * price, and not beside a question that the account is asked.
  */
 import { useCallback, useEffect, useId, useState } from 'react'
 import { Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -19,7 +19,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import type { AccountAutoRecharge, AccountAutoRechargeChange } from '@deepseek-ai/dsh-deepseek-account/types'
 import type { AccountSnapshot } from './AccountSection.tsx'
 import { dollars, useAutoRechargeChange } from './wasdengine-allowance.tsx'
-import type { CheckoutCard } from './wasdengine-checkout-question.tsx'
+import type { QuestionStep } from './wasdengine-question-card.tsx'
 import { accountKnown, rechargeStateOf, usedUpAllowance } from './wasdengine-usage-tile.tsx'
 import css from './wasdengine-recharge-card.module.css'
 
@@ -27,7 +27,7 @@ import css from './wasdengine-recharge-card.module.css'
 export interface WasdengineRechargeCardInjected {
   readonly hooks: {
     readonly account: HostObservable<AccountSnapshot>
-    readonly checkoutCard: HostObservable<CheckoutCard | null>
+    readonly questionCard: HostObservable<QuestionStep | null>
   }
   /** Read the account again. */
   readonly refreshAccount: () => Promise<void>
@@ -59,10 +59,10 @@ function usedUpRecharge(snapshot: AccountSnapshot): AccountAutoRecharge | undefi
  * @returns the card, or null.
  */
 export function WasdengineRechargeCard({
-  wide, useAccount, useCheckoutCard, refreshAccount, setAutoRecharge, t,
+  wide, useAccount, useQuestionCard, refreshAccount, setAutoRecharge, t,
 }: WasdengineRechargeCardProps) {
   const recharge = useAccount(usedUpRecharge)
-  const asked = useCheckoutCard(card => card !== null && card.step !== 'next')
+  const asked = useQuestionCard(card => card !== null && card.step !== 'next')
   const known = useAccount(accountKnown)
   const state = rechargeStateOf(recharge)
   const titleId = useId()

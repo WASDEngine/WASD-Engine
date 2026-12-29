@@ -1241,6 +1241,18 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'what to show the user next, or null if signed out or the grant changed during the request.',
       },
       {
+        signature: '@Remote async answerCancelQuestion(cancellation: AccountCancellationId, answer: AccountCancelAnswer, words: string, client: AccountClientMetadata): Promise<AccountCancelFollowUp | null>',
+        description: 'WASD Engine: answer the question that a ready balance\'s allowance carries as its `cancelQuestion`, why the account cancelled its plan. The same answer may be sent again, as after a lost reply; `wasdengine-allowance.ts` validates the reply.',
+        parameters: [{ name: 'cancellation', description: 'the cancellation that the question is about.' }, { name: 'answer', description: 'the user\'s answer, or that the user closed the question.' }, { name: 'words', description: 'the user\'s own words, which go with any answer; empty without them.' }, { name: 'client', description: 'identity of the requesting UI for this call.' }],
+        returns: 'what became of the answer, or null if signed out or the grant changed during the request.',
+      },
+      {
+        signature: '@Remote async resubscribe(shown: AccountCancelledPlan, client: AccountClientMetadata): Promise<AccountResubscribed | null>',
+        description: 'WASD Engine: take up again the plan that a ready balance\'s allowance carries as its `cancelledPlan`. A plan that has ended starts anew, which charges the account\'s saved card a month at once, so call it only for the user\'s press of a control that said so. The service does what the control said or nothing, and a call made again, as after a lost reply, never charges twice; `wasdengine-allowance.ts` validates the reply.',
+        parameters: [{ name: 'shown', description: 'the cancelled plan, as the control that was pressed described it.' }, { name: 'client', description: 'identity of the requesting UI for this call.' }],
+        returns: 'what became of the plan, or null if signed out or the grant changed during the request.',
+      },
+      {
         signature: '@Remote async getNotifications(client: AccountClientMetadata): Promise<AccountNotificationBatch | null>',
         description: 'Query unconsumed account notifications in server order without reading profile data.',
         parameters: [{ name: 'client', description: 'identity of the requesting UI for this call; its language selects the server-authored message.' }],
@@ -8306,7 +8318,7 @@ export const EVENT_API: readonly EventApiEntry[] = [
 export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'AccountAllowance',
-    declaration: 'export interface AccountAllowance {\n    readonly remainingPercent: number;\n    readonly remainingShare: number;\n    readonly refreshesAt?: string;\n    readonly creditsPercent?: number;\n    readonly autoRecharge?: AccountAutoRecharge;\n    readonly unlimited?: true;\n    readonly plan?: \'free\' | \'pro\' | \'max\' | \'ultra\';\n    readonly usedUp?: boolean;\n    readonly freeCreditRefused?: true;\n    readonly proOffer?: AccountProOffer;\n    readonly checkoutQuestion?: AccountCheckoutQuestion;\n    readonly nextPlan?: AccountNextPlan;\n    readonly usageResets?: AccountUsageResets;\n}',
+    declaration: 'export interface AccountAllowance {\n    readonly remainingPercent: number;\n    readonly remainingShare: number;\n    readonly refreshesAt?: string;\n    readonly creditsPercent?: number;\n    readonly autoRecharge?: AccountAutoRecharge;\n    readonly unlimited?: true;\n    readonly plan?: \'free\' | \'pro\' | \'max\' | \'ultra\';\n    readonly usedUp?: boolean;\n    readonly freeCreditRefused?: true;\n    readonly proOffer?: AccountProOffer;\n    readonly checkoutQuestion?: AccountCheckoutQuestion;\n    readonly cancelledPlan?: AccountCancelledPlan;\n    readonly cancelQuestion?: AccountCancelQuestion;\n    readonly nextPlan?: AccountNextPlan;\n    readonly usageResets?: AccountUsageResets;\n}',
   },
   {
     name: 'AccountAutoRecharge',
@@ -8315,6 +8327,26 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'AccountAutoRechargeChange',
     declaration: 'export interface AccountAutoRechargeChange {\n    readonly enabled: boolean;\n    readonly cardUrl?: string;\n}',
+  },
+  {
+    name: 'AccountCancelAnswer',
+    declaration: 'export type AccountCancelAnswer = \'one_month\' | \'too_expensive\' | \'not_using\' | \'runs_out\' | \'quality\' | \'missing\' | \'other\' | \'closed\';',
+  },
+  {
+    name: 'AccountCancelFollowUp',
+    declaration: 'export interface AccountCancelFollowUp {\n    readonly outcome: \'kept\' | \'gone\';\n}',
+  },
+  {
+    name: 'AccountCancellationId',
+    declaration: 'export type AccountCancellationId = Branded<\'AccountCancellationId\'>;',
+  },
+  {
+    name: 'AccountCancelledPlan',
+    declaration: 'export interface AccountCancelledPlan {\n    readonly plan: \'pro\' | \'max\' | \'ultra\';\n    readonly ended: boolean;\n    readonly monthlyCents: number;\n    readonly endsAt?: string;\n}',
+  },
+  {
+    name: 'AccountCancelQuestion',
+    declaration: 'export interface AccountCancelQuestion {\n    readonly cancellation: AccountCancellationId;\n    readonly plan: \'pro\' | \'max\' | \'ultra\';\n}',
   },
   {
     name: 'AccountCardDecline',
@@ -8427,6 +8459,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'AccountRequestCredential',
     declaration: 'export interface AccountRequestCredential {\n    readonly headers: Readonly<Record<string, string>>;\n    readonly credentialHeaders?: Readonly<Record<string, string>> | undefined;\n    reject(): Promise<void>;\n    readonly revoked: AbortSignal;\n}',
+  },
+  {
+    name: 'AccountResubscribed',
+    declaration: 'export type AccountResubscribed = {\n    readonly outcome: \'renews\' | \'started\' | \'already\';\n    readonly plan: \'pro\' | \'max\' | \'ultra\';\n    readonly renewsAt?: string;\n} | {\n    readonly outcome: \'changed\';\n} | {\n    readonly outcome: \'page\';\n    readonly url: string;\n};',
   },
   {
     name: 'AccountUpdate',

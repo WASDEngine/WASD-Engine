@@ -2,16 +2,16 @@
  * WASD Engine's AI usage row (fork-owned; `wasdengine/FORK.md` lists the fork changes). The WASD Engine account service
  * reports how much of the plan's monthly AI usage is left instead of a dollar balance, and Settings › Account shows it
  * the way the website's account page does: the balance row's amount is the whole percent left, and under the row a bar
- * shows the exact share left, with the day the usage refreshes and the credits left, as a share of a month's usage. On
- * Free, which includes no monthly AI usage, the service reports the credits left as a share of the free credits, which
- * each computer gives once, without a refresh day, and the row says they do not refresh, or, to an account that has none
- * because of it, that another account got this computer's. While the account holds usage resets,
- * a row under the bar says how many, what one does, and until which day the next one works, if it expires, and its button
- * asks whether to use one. While the account can use auto recharge, a row has the plans page's auto recharge switch, with
- * the price of each recharge, and while it has a referral link, a row shares it. That price is the only dollar amount
- * shown: usage and credits never are. On the Unlimited tier the amount reads Unlimited, with no bar, and the row says the
- * account has no monthly limit. `AccountSection` renders the parts, and the sidebar's AI usage row and promotion card, the
- * usage reset's dialog, and the out-of-usage tile share their words.
+ * shows the exact share left, with the day the usage refreshes, or on which a cancelled plan ends, and the credits
+ * left, as a share of a month's usage. On Free, which includes no monthly AI usage, the service reports the credits
+ * left as a share of the free credits, which each computer gives once, without a refresh day, and the row says they do
+ * not refresh, or, to an account that has none because of it, that another account got this computer's. While the
+ * account holds usage resets, a row under the bar says how many, what one does, and until which day the next one works,
+ * if it expires, and its button asks whether to use one. While the account can use auto recharge, a row has the plans
+ * page's auto recharge switch, with the price of each recharge, and while it has a referral link, a row shares it. That
+ * price is the only dollar amount shown: usage and credits never are. On the Unlimited tier the amount reads Unlimited,
+ * with no bar, and the row says the account has no monthly limit. `AccountSection` renders the parts, and the sidebar's
+ * AI usage row and promotion card, the usage reset's dialog, and the out-of-usage tile share their words.
  */
 import { useCallback, useEffect, useId, useState } from 'react'
 import { Button, Switch, useClipboardCopy } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -108,14 +108,28 @@ export function refreshDay(refreshesAt: string): string {
 }
 
 /**
- * When the usage refreshes, as {@link refreshDay}, or, for a Free account's credits, which the service reports without
- * a refresh time, that they do not refresh, or why the account has none: another account got the free credits of this
- * computer. The sidebar's AI usage row shows the same line.
+ * When the usage ends instead of refreshing: with the plan, once the account cancelled that.
+ * @param allowance - what the account service reported.
+ * @returns the time, or undefined for usage that refreshes before the plan ends, and for usage of no running plan.
+ */
+export function usageEndsAt({ cancelledPlan, refreshesAt }: AccountAllowance): string | undefined {
+  if (refreshesAt === undefined || cancelledPlan === undefined || cancelledPlan.ended) return undefined
+  const { endsAt = refreshesAt } = cancelledPlan
+  return Date.parse(endsAt) <= Date.parse(refreshesAt) ? endsAt : undefined
+}
+
+/**
+ * When the usage refreshes, as {@link refreshDay}, or until when a cancelled plan's works, or, for a Free account's
+ * credits, which the service reports without a refresh time, that they do not refresh, or why the account has none:
+ * another account got the free credits of this computer. The sidebar's AI usage row shows the same line.
  * @param allowance - what the account service reported.
  * @param t - the account copy.
  * @returns the refresh line.
  */
-export function refreshLabel({ refreshesAt, freeCreditRefused }: AccountAllowance, t: Translate): string {
+export function refreshLabel(allowance: AccountAllowance, t: Translate): string {
+  const { refreshesAt, freeCreditRefused } = allowance
+  const endsAt = usageEndsAt(allowance)
+  if (endsAt !== undefined) return t('allowanceEnds', { date: refreshDay(endsAt) })
   if (refreshesAt !== undefined) return t('allowanceRefreshes', { date: refreshDay(refreshesAt) })
   return freeCreditRefused === true ? t('allowanceCreditsTaken') : t('allowanceNoRefresh')
 }

@@ -89,6 +89,29 @@ Account login, credentials, and client-safe Remote operations.
 @Remote async answerCheckoutQuestion(visit: AccountCheckoutVisitId, answer: AccountCheckoutAnswer, words: string, client: AccountClientMetadata): Promise<AccountCheckoutFollowUp | null>
 
 /**
+ * WASD Engine: answer the question that a ready balance's allowance carries as its `cancelQuestion`, why the account
+ * cancelled its plan. The same answer may be sent again, as after a lost reply; `wasdengine-allowance.ts` validates the
+ * reply.
+ * @param cancellation - the cancellation that the question is about.
+ * @param answer - the user's answer, or that the user closed the question.
+ * @param words - the user's own words, which go with any answer; empty without them.
+ * @param client - identity of the requesting UI for this call.
+ * @returns what became of the answer, or null if signed out or the grant changed during the request.
+ */
+@Remote async answerCancelQuestion(cancellation: AccountCancellationId, answer: AccountCancelAnswer, words: string, client: AccountClientMetadata): Promise<AccountCancelFollowUp | null>
+
+/**
+ * WASD Engine: take up again the plan that a ready balance's allowance carries as its `cancelledPlan`. A plan that has
+ * ended starts anew, which charges the account's saved card a month at once, so call it only for the user's press of a
+ * control that said so. The service does what the control said or nothing, and a call made again, as after a lost
+ * reply, never charges twice; `wasdengine-allowance.ts` validates the reply.
+ * @param shown - the cancelled plan, as the control that was pressed described it.
+ * @param client - identity of the requesting UI for this call.
+ * @returns what became of the plan, or null if signed out or the grant changed during the request.
+ */
+@Remote async resubscribe(shown: AccountCancelledPlan, client: AccountClientMetadata): Promise<AccountResubscribed | null>
+
+/**
  * Query unconsumed account notifications in server order without reading profile data.
  * @param client - identity of the requesting UI for this call; its language selects the server-authored message.
  * @returns notifications with their next query delay, or null if signed out or the grant changed during the query.
@@ -304,6 +327,6 @@ Local grant removal has completed. After the listeners return, the `revoked` sig
 Source: [`packages/account/deepseek-account/src/index.ts`](../../packages/account/deepseek-account/src/index.ts)
 <!-- END GENERATED cordis-surface -->
 
-The account Service Definition exposes getState, getProfile, getBalance, getNotifications, getNotificationContent, reportNotificationEvent, WASD Engine's setAutoRecharge, resetUsage, and answerCheckoutQuestion, startSignIn, cancelSignIn, signOut, watch, and Host-only resolveRequestCredential, registerRunningTaskReport, and getPlatformSession. The platform provider implements it with an AuthorizationFlow and a private GrantRecord. AccountView distinguishes stored presence from server validation; attempt IDs bind cancellation to one local flow. AccountUpdate carries a complete AccountView in state and a type of snapshot for initial or progress updates, or credentials-changed for credential writes and removal. Pending credential changes take priority over progress updates. See [the account package](../../packages/account/deepseek-account/README.md).
+The account Service Definition exposes getState, getProfile, getBalance, getNotifications, getNotificationContent, reportNotificationEvent, WASD Engine's setAutoRecharge, resetUsage, answerCheckoutQuestion, answerCancelQuestion, and resubscribe, startSignIn, cancelSignIn, signOut, watch, and Host-only resolveRequestCredential, registerRunningTaskReport, and getPlatformSession. The platform provider implements it with an AuthorizationFlow and a private GrantRecord. AccountView distinguishes stored presence from server validation; attempt IDs bind cancellation to one local flow. AccountUpdate carries a complete AccountView in state and a type of snapshot for initial or progress updates, or credentials-changed for credential writes and removal. Pending credential changes take priority over progress updates. See [the account package](../../packages/account/deepseek-account/README.md).
 
 `AccountClientMetadata` carries `version` from the caller’s `DSH_CLIENT_VERSION`, its active UI `locale`, and `timezoneOffsetSeconds` sampled when the operation begins. The offset is local time minus UTC in seconds: UTC+8 is `28800`. It contains no credentials. Login attempts retain their initiating metadata through exchange and cancellation; sign-out retains its metadata for revocation retries.

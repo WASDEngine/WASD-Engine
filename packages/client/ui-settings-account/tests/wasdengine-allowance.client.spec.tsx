@@ -2,8 +2,9 @@
 /**
  * WASD Engine's AI usage row (fork-owned drift spec; `wasdengine/FORK.md` lists the fork changes): when the account
  * service reports the allowance, Settings › Account shows the whole percent left in the balance row, a bar of the exact
- * share left, the day it refreshes, or that a Free account's credits do not, and the credits left as a share of a
- * month's usage, and no dollar amount; without it, the row keeps upstream's wallets. While the account holds usage
+ * share left, the day it refreshes, or until when a cancelled plan's works, or that a Free account's credits do not
+ * refresh, and the credits left as a share of a month's usage, and no dollar amount; without it, the row keeps upstream's
+ * wallets. While the account holds usage
  * resets, a row counts them, says what one does or why there is nothing to reset yet, and until which day the next one
  * works, if it expires, and asks to use one. While the account can use auto recharge, a row has its switch, which says
  * what each recharge costs before it is pressed, the only amount the page names, while the service reports it, and opens
@@ -16,7 +17,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ThemeSnapshot } from '@deepseek-ai/dsh-client-ui-theme/client'
 import type {
-  AccountAllowance, AccountAutoRechargeChange, AccountDetails, AccountRechargePrice, AccountReferral, AccountUsageResetId,
+  AccountAllowance, AccountAutoRechargeChange, AccountCancelledPlan, AccountDetails, AccountRechargePrice, AccountReferral,
+  AccountUsageResetId,
 } from '@deepseek-ai/dsh-deepseek-account/types'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import { AccountSection, type AccountSectionInjected, type AccountSnapshot } from '../src/client/AccountSection.tsx'
@@ -28,6 +30,9 @@ import { WASDENGINE_FIRST_RUN_OFFER_MESSAGES } from '../src/client/locales/wasde
 import { WASDENGINE_USAGE_RESET_MESSAGES } from '../src/client/locales/wasdengine-usage-reset.ts'
 import { WASDENGINE_GAME_SERVERS_MESSAGES } from '../src/client/locales/wasdengine-game-servers.ts'
 import { WASDENGINE_CHECKOUT_QUESTION_MESSAGES } from '../src/client/locales/wasdengine-checkout-question.ts'
+import { WASDENGINE_CANCEL_QUESTION_MESSAGES } from '../src/client/locales/wasdengine-cancel-question.ts'
+import { WASDENGINE_QUESTION_CARD_MESSAGES } from '../src/client/locales/wasdengine-question-card.ts'
+import { WASDENGINE_RESUBSCRIBE_MESSAGES } from '../src/client/locales/wasdengine-resubscribe.ts'
 import { WASDENGINE_LOW_CREDITS_MESSAGES } from '../src/client/locales/wasdengine-low-credits.ts'
 import { brandAccountDictionaries, withWasdengineMessages } from '../src/client/wasdengine-copy.ts'
 import css from '../src/client/wasdengine-allowance.module.css'
@@ -123,6 +128,27 @@ describe('WASD Engine AI usage row', () => {
     // Usage that refreshes says when, whatever became of the free credits.
     mount(ready({ ...allowance(0, 0), freeCreditRefused: true }))
     expect(screen.getByText('Refreshes December 1').textContent).toBeTruthy()
+  })
+
+  it('says until when the usage of a cancelled plan works, once it refreshes no more before the plan ends', () => {
+    const plan: AccountCancelledPlan = { plan: 'pro', ended: false, monthlyCents: 1000, endsAt: refreshesAt }
+    const usage = { ...allowance(38, 0.383), plan: 'pro' } as const
+    const { endsAt: _endsAt, ...undated } = plan
+    for (const [cancelledPlan, line] of [
+      [plan, 'Until December 1'],
+      [undated, 'Until December 1'],
+      [{ ...plan, endsAt: '2026-11-20T12:00:00Z' }, 'Until November 20'],
+      // The usage refreshes once more before the plan ends.
+      [{ ...plan, endsAt: '2027-01-01T00:00:00Z' }, 'Refreshes December 1'],
+      // The plan has ended, and another one renews.
+      [{ ...plan, ended: true }, 'Refreshes December 1'],
+    ] as const) {
+      mount(ready({ ...usage, cancelledPlan }))
+      expect(screen.getByText(line), line).toBeTruthy()
+      cleanup()
+    }
+    mount(ready({ ...usage, cancelledPlan: plan }), 'de')
+    expect(screen.getByText('Bis zum 1. Dezember')).toBeTruthy()
   })
 
   it('shows the credits left under the refresh day, as a share of a month\'s usage', () => {
@@ -464,6 +490,7 @@ describe('WASD Engine account messages', () => {
     expect(WASDENGINE_ACCOUNT_MESSAGES[id], id).toBeDefined()
     expect(messages.allowanceUnderOnePercent).toContain('{percent}')
     expect(messages.allowanceRefreshes).toContain('{date}')
+    expect(messages.allowanceEnds).toContain('{date}')
     expect(messages.allowanceNoRefresh).toBeTruthy()
     expect(messages.allowanceCredits).toContain('{percent}')
     expect(messages.allowanceCreditsUnderOnePercent).toContain('{percent}')
@@ -487,7 +514,8 @@ describe('WASD Engine account messages', () => {
       .toEqual({
         balance: 'Balance', ...WASDENGINE_ACCOUNT_MESSAGES.en, ...WASDENGINE_USAGE_TILE_MESSAGES.en,
         ...WASDENGINE_RECHARGE_CARD_MESSAGES.en, ...WASDENGINE_FIRST_RUN_OFFER_MESSAGES.en, ...WASDENGINE_USAGE_RESET_MESSAGES.en,
-        ...WASDENGINE_GAME_SERVERS_MESSAGES.en, ...WASDENGINE_CHECKOUT_QUESTION_MESSAGES.en, ...WASDENGINE_LOW_CREDITS_MESSAGES.en,
+        ...WASDENGINE_GAME_SERVERS_MESSAGES.en, ...WASDENGINE_CHECKOUT_QUESTION_MESSAGES.en, ...WASDENGINE_CANCEL_QUESTION_MESSAGES.en,
+        ...WASDENGINE_QUESTION_CARD_MESSAGES.en, ...WASDENGINE_RESUBSCRIBE_MESSAGES.en, ...WASDENGINE_LOW_CREDITS_MESSAGES.en,
       })
     expect(() => withWasdengineMessages({ en: { allowanceRefreshes: 'Renews {date}' } }))
       .toThrow('WASD Engine account messages: en already has a message allowanceRefreshes')

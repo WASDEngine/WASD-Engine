@@ -6,12 +6,13 @@
  * the `referral` link, and drops a malformed one, or a malformed member, without failing the wallet read. Neither
  * carries a dollar amount of usage; the next bigger plan carries its price and media figures, and the auto recharge
  * switch what each recharge charges the card. The referral link, the Pro offer's link, the auto recharge switch's reply,
- * and what an answer to the checkout question leads to may name only the service's own pages.
+ * what an answer to the checkout question leads to, and the page that starts a cancelled plan anew may name only the
+ * service's own pages.
  */
 import { afterEach, expect, it, vi } from 'vitest'
 import { readAccountDetail } from '../src/details.ts'
 import { PlatformAuthError, requestAccount } from '../src/protocol.ts'
-import { autoRechargeChange, checkoutFollowUp, usageResetOutcome } from '../src/wasdengine-allowance.ts'
+import { autoRechargeChange, cancelFollowUp, checkoutFollowUp, resubscribed, usageResetOutcome } from '../src/wasdengine-allowance.ts'
 
 vi.mock('../src/protocol.ts', async importOriginal => ({
   ...await importOriginal<typeof import('../src/protocol.ts')>(),
@@ -310,6 +311,67 @@ it('takes what an answer to the checkout question leads to, only on the service\
   }
   for (const malformed of [{ outcome: 'later' }, {}, null]) {
     expect(() => checkoutFollowUp(malformed, origin), JSON.stringify(malformed)).toThrow(PlatformAuthError)
+  }
+})
+
+it('projects a cancelled plan, and drops a malformed one and keeps the allowance', async () => {
+  const cancelled = async (value: unknown): Promise<unknown> => {
+    const allowance = { remaining_percent: 38, remaining_share: 0.383, plan: 'pro', resubscribe: value }
+    const balance = await readBalance({ normal_wallets: [], bonus_wallets: [], allowance })
+    return balance.status === 'ready' ? balance.allowance : undefined
+  }
+  const allowance = { remainingPercent: 38, remainingShare: 0.383, plan: 'pro' }
+  const running = { plan: 'pro', ended: false, monthly_cents: 1000, ends_at: '2027-01-14T18:00:00+00:00' }
+  const projected = { plan: 'pro', ended: false, monthlyCents: 1000, endsAt: '2027-01-14T18:00:00+00:00' }
+  await expect(cancelled(running)).resolves.toEqual({ ...allowance, cancelledPlan: projected })
+  await expect(cancelled({ plan: 'ultra', ended: true, monthly_cents: 20000 })).resolves
+    .toEqual({ ...allowance, cancelledPlan: { plan: 'ultra', ended: true, monthlyCents: 20000 } })
+  // A day that cannot be read is left out; whatever says what a press charges is not.
+  await expect(cancelled({ ...running, ends_at: 'soon' })).resolves
+    .toEqual({ ...allowance, cancelledPlan: { plan: 'pro', ended: false, monthlyCents: 1000 } })
+  for (const malformed of [{ ...running, plan: 'free' }, { ...running, ended: 'yes' }, { ...running, monthly_cents: 0 }, { plan: 'pro' }, 'pro', null]) {
+    await expect(cancelled(malformed), JSON.stringify(malformed)).resolves.toEqual(allowance)
+  }
+})
+
+it('projects the cancel question, and drops a malformed one and keeps the allowance', async () => {
+  const question = async (value: unknown): Promise<unknown> => {
+    const allowance = { ...freeAllowance, cancel_question: value }
+    const balance = await readBalance({ normal_wallets: [], bonus_wallets: [], allowance })
+    return balance.status === 'ready' ? balance.allowance : undefined
+  }
+  const allowance = { remainingPercent: 80, remainingShare: 0.8, plan: 'free' }
+  await expect(question({ cancellation: 'cancellation-1', plan: 'max' })).resolves
+    .toEqual({ ...allowance, cancelQuestion: { cancellation: 'cancellation-1', plan: 'max' } })
+  for (const malformed of [{ cancellation: '', plan: 'pro' }, { cancellation: 'cancellation-1', plan: 'free' }, { plan: 'pro' }, 'cancellation-1', null]) {
+    await expect(question(malformed), JSON.stringify(malformed)).resolves.toEqual(allowance)
+  }
+})
+
+it('takes what became of an answer to the cancel question, and refuses a malformed reply', () => {
+  expect(cancelFollowUp({ outcome: 'kept' })).toEqual({ outcome: 'kept' })
+  expect(cancelFollowUp({ outcome: 'gone' })).toEqual({ outcome: 'gone' })
+  for (const malformed of [{ outcome: 'later' }, {}, null]) {
+    expect(() => cancelFollowUp(malformed), JSON.stringify(malformed)).toThrow(PlatformAuthError)
+  }
+})
+
+it('takes what became of a cancelled plan, and a page only when it is the service\'s own plans page', () => {
+  const origin = 'https://platform.example'
+  const renews_at = '2027-01-14T18:00:00+00:00'
+  for (const outcome of ['renews', 'started', 'already']) {
+    expect(resubscribed({ outcome, plan: 'pro', renews_at }, origin), outcome).toEqual({ outcome, plan: 'pro', renewsAt: renews_at })
+    // Without a day that can be read, the plan is taken up again all the same.
+    expect(resubscribed({ outcome, plan: 'pro', renews_at: 'soon' }, origin), outcome).toEqual({ outcome, plan: 'pro' })
+  }
+  expect(resubscribed({ outcome: 'changed' }, origin)).toEqual({ outcome: 'changed' })
+  const url = `${origin}/upgrade?plan=pro`
+  expect(resubscribed({ outcome: 'page', url }, origin)).toEqual({ outcome: 'page', url })
+  for (const malformed of [
+    { outcome: 'page', url: 'https://checkout.stripe.com/c/pay/cs_test_1' }, { outcome: 'page', url: `${origin}/account` }, { outcome: 'page' },
+    { outcome: 'renews', plan: 'free' }, { outcome: 'started' }, { outcome: 'later', plan: 'pro' }, {}, null,
+  ]) {
+    expect(() => resubscribed(malformed, origin), JSON.stringify(malformed)).toThrow(PlatformAuthError)
   }
 })
 

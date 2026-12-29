@@ -93,6 +93,7 @@ export const VIEWER_ENDPOINT_CLASSES = {
   // No reader role names these, so the conservative class is owner-only. A share's method policy
   // decides whether one installed plugin's method reaches its viewers; this table only decides what
   // the core share roles grant.
+  'account/answerCancelQuestion': 'owner-only', // says for the owner account why it cancelled its plan (WASD Engine)
   'account/answerCheckoutQuestion': 'owner-only', // says for the owner account what stopped it at a checkout (WASD Engine)
   'account/cancelSignIn': 'owner-only', // owner account and sign-in; the served page never reads it
   'account/getBalance': 'owner-only', // owner account and sign-in; the served page never reads it
@@ -103,6 +104,7 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'account/reportNotificationEvent': 'owner-only', // owner account and sign-in; the served page never reads it
   'account/hasRunningAccountTasks': 'owner-only', // owner account and sign-in; the served page never reads it
   'account/resetUsage': 'owner-only', // uses up one of the owner account's usage resets (WASD Engine)
+  'account/resubscribe': 'owner-only', // takes the owner account's cancelled plan up again, which can charge the owner's card (WASD Engine)
   'account/setAutoRecharge': 'owner-only', // owner account's auto recharge, which charges the owner's card (WASD Engine)
   'account/signOut': 'owner-only', // owner account and sign-in; the served page never reads it
   'userQuestions/watchTimeout': 'owner-only', // only owners receive blocking questions
