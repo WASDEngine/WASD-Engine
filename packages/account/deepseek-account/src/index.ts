@@ -18,7 +18,7 @@ import { profile, readAccountDetail } from './details.ts'
 import { readExport, requestExport } from './chat-history.ts'
 import { readNotificationContent, readNotifications, sendNotificationEvent } from './notifications.ts'
 import { revokeAccount, type LogoutRetryPolicy } from './logout.ts'
-import { ACCOUNT_TOKEN_HEADER, AccountUnauthorizedError, PlatformAuthError, platformHeaders, platformOrigin, browserUrl, requestPlatform, initialization, exchange, loginOrigin, requestAutoRecharge, requestCancelAnswer, requestCheckoutAnswer, requestResubscribe, requestUsageReset } from './protocol.ts'
+import { ACCOUNT_TOKEN_HEADER, AccountUnauthorizedError, PlatformAuthError, platformHeaders, platformOrigin, browserUrl, requestPlatform, initialization, exchange, loginOrigin, requestAutoRecharge, requestCancelAnswer, requestCheckoutAnswer, requestRechargeTerms, requestResubscribe, requestUsageReset } from './protocol.ts'
 import { carriesForeignGrantToDeepSeek, harnessOriginFor, inferenceOriginFor } from './wasdengine-harness-origin.ts'
 import { autoRechargeChange, cancelFollowUp, checkoutFollowUp, resubscribed, usageResetOutcome } from './wasdengine-allowance.ts'
 import { ReportedComputer, systemSources } from './wasdengine-computer.ts'
@@ -292,6 +292,21 @@ export class DeepSeekAccount extends TypertRemoteService {
   ): Promise<AccountAutoRechargeChange | null> {
     return this.changeAccount(client, async (token, signal, headers) => autoRechargeChange(
       await requestAutoRecharge(this.origin, token, enabled, terms, signal, headers), this.origin, this.rewriteBrowserOrigin))
+  }
+
+  /**
+   * WASD Engine: save when the account's auto recharge charges the card and how much, while it is on. The service saves
+   * nothing while it is off, as after it was turned off on the website, and never turns it on;
+   * `wasdengine-allowance.ts` validates the reply.
+   * @param terms - when it charges the card and how much, as the account chose them.
+   * @param client - identity of the requesting UI for this call.
+   * @returns the outcome, whose `enabled` is false when auto recharge is off, so that nothing was saved; or null if
+   * signed out or the grant changed during the request.
+   */
+  @Remote
+  async saveRechargeTerms(terms: AccountRechargeTerms, client: AccountClientMetadata): Promise<AccountAutoRechargeChange | null> {
+    return this.changeAccount(client, async (token, signal, headers) => autoRechargeChange(
+      await requestRechargeTerms(this.origin, token, terms, signal, headers), this.origin, this.rewriteBrowserOrigin))
   }
 
   /**

@@ -61,11 +61,13 @@ const undated: AccountCancelledPlan = { plan: 'ultra', ended: false, monthlyCent
 function cancelled(plan: AccountCancelledPlan = running): AccountAllowance {
   return plan.ended
     ? { remainingPercent: 0, remainingShare: 0, plan: 'free', usedUp: true, cancelledPlan: plan }
-    : { remainingPercent: 60, remainingShare: 0.6, plan: plan.plan, refreshesAt: ENDS, cancelledPlan: plan }
+    : { remainingPercent: 60, remainingShare: 0.6, plan: plan.plan, refreshesAt: ENDS, planEndsAt: ENDS, cancelledPlan: plan }
 }
 
 /** The allowance of an account whose plan renews. */
 const renewing: AccountAllowance = { remainingPercent: 60, remainingShare: 0.6, plan: 'pro', refreshesAt: NEXT }
+/** The allowance of an account whose plan is still set to end and cannot be taken up again, as while a payment is due. */
+const ending: AccountAllowance = { ...renewing, planEndsAt: NEXT }
 /** The allowance of an account without a plan, such as one that another computer's app shows no more. */
 const free: AccountAllowance = { remainingPercent: 0, remainingShare: 0, plan: 'free', usedUp: true }
 
@@ -155,6 +157,8 @@ describe('WASD Engine resubscribe', () => {
   it.each([
     ['before', renewing, { id: 1, plan: 'pro', renewsAt: NEXT }],
     ['after', renewing, { id: 1, plan: 'pro', renewsAt: NEXT }],
+    ['before', ending, null],
+    ['after', ending, null],
     ['after', free, null],
   ] as const)('offers another press after a lost answer, unless a read %s its failure shows what came of it: %j', async (when, read, notice) => {
     const f = follow(account(cancelled()))
@@ -462,7 +466,7 @@ assembled('takes the plan up again through the account Remote right above the AI
   expect(resubscribe).toHaveBeenCalledExactlyOnceWith(running, expect.objectContaining({ version: '0.0.0-test' }))
 
   resubscribe.mockResolvedValueOnce(ok({ outcome: 'renews', plan: 'pro', renewsAt: ENDS }))
-  const { cancelledPlan: _cancelledPlan, ...renews } = cancelled()
+  const { cancelledPlan: _cancelledPlan, planEndsAt: _planEndsAt, ...renews } = cancelled()
   getBalance.mockResolvedValue(ok(ready(renews)))
   fireEvent.click(button)
   expect(await screen.findByText('Welcome back! Your Pro plan renews on January 15')).toBeTruthy()

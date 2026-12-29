@@ -3,7 +3,7 @@
  * `wasdengine/FORK.md` lists the fork changes), which upstream's `settings.account` dictionaries do not have: the
  * question with its answers, and what the field for the user's own words asks for after three of them. The words that every
  * question's card has are in `wasdengine-question-card.ts`. The website asks the same as a plan is cancelled there, and on
- * the page that Stripe's links back to (`cancellations.py` in the backend).
+ * the page that Stripe's links back to.
  */
 
 /** English messages; every language has the same keys. */

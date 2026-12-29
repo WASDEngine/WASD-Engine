@@ -2,7 +2,7 @@
 /**
  * WASD Engine's auto recharge card at the sidebar foot (fork-owned drift spec; `wasdengine/FORK.md` lists the fork
  * changes): while a signed-in account's AI usage is used up and its auto recharge is off, a card says so beside a
- * switch, off, whose description states what each recharge charges. The switch turns auto recharge on at once with a
+ * switch, off, whose description states what each recharge charges and when. The switch turns auto recharge on at once with a
  * card on file, and otherwise opens the page that saves one in the browser, links it, and reads the account when the
  * app regains focus. Once it turned auto recharge on, the card stays and says that the next message buys the credits,
  * until the account has usage again, also across a balance read that fails. A failed switch, until the account reads as
@@ -29,7 +29,7 @@ afterEach(() => { cleanup(); document.documentElement.lang = ''; vi.unstubAllEnv
 
 const branded = brandAccountDictionaries({ en, zh, ja, es, fr, de, ru, pt })
 const CARD_PAGE = 'https://wasdengine.example/billing/checkout?session_id=cs_1'
-const OFFER_TEXT = "You're out of AI usage. Turn this on to buy more credits for $10 each time you run low."
+const OFFER_TEXT = "You're out of AI usage. Turn this on to buy more credits for $10 each time you run out."
 const ON_TEXT = "It's on. Your next message buys more credits for $10."
 const price = { cents: 1000, samePricePlan: 'pro' } as const
 const off: AccountAutoRecharge = { enabled: false, price }
@@ -128,8 +128,10 @@ describe('WASD Engine auto recharge card at the sidebar foot', () => {
   })
 
   it('sends the terms that the service reports when it turns on, and none when it turns off', async () => {
-    const choice = { belowCents: 300, belowMinCents: 100, belowMaxCents: 10_000, chargeMinCents: 500, chargeMaxCents: 10_000 }
+    const choice = { belowCents: 300, belowMinCents: 100, belowMaxCents: 5000, chargeMinCents: 500, chargeMaxCents: 10_000 }
     const { setAutoRecharge, read } = mount(account(usedUp({ ...off, choice })))
+    expect(document.getElementById(toggle().getAttribute('aria-describedby')!)?.textContent)
+      .toBe("You're out of AI usage. Turn this on to buy more credits for $10 each time you have less than $3 of AI usage left.")
     await act(async () => { fireEvent.click(toggle()) })
     read(account(usedUp({ ...on, choice })))
     await act(async () => { fireEvent.click(toggle()) })

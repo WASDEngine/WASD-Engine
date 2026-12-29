@@ -110,7 +110,7 @@ export interface AccountQuestion<Question, Answer extends string, FollowUp> {
   readonly close: () => void
   /**
    * Follow the account: ask what the last balance read brought, and take the card down once the account signs out or
-   * changes, the service no longer asks, or what an answer led to is done.
+   * changes, the service no longer asks, unless the user writes their own words, or what an answer led to is done.
    * @returns the disposer, which also takes the card down.
    */
   readonly follow: () => () => void
@@ -139,8 +139,10 @@ export function createAccountQuestion<Question, Id, Answer extends string, Follo
       shown = null
     }
     const allowance = signedInAllowance(snapshot)
-    // While the balance loads, and after a failed read, the card stays as it is; so does one whose answer is on its way.
-    if (allowance === undefined || (shown !== null && shown.step !== 'next' && shown.request === 'running')) return
+    // While the balance loads, and after a failed read, the card stays as it is; so does one whose answer is on its way,
+    // and one that the user writes in, whose words the service still takes or answers that there is nothing to ask.
+    if (allowance === undefined || shown?.step === 'words'
+      || (shown !== null && shown.step !== 'next' && shown.request === 'running')) return
     if (shown?.step === 'next') {
       if (kind.done(allowance)) card.set(null)
       return
@@ -218,12 +220,23 @@ export function shownQuestion(...cards: readonly HostObservable<QuestionStep | n
   }
 }
 
-/** What a question's card says: its drawing, its headline, and the sentences under it. */
+/** A page that an answer leads to, which opens in the browser. */
+export interface QuestionPage {
+  /** What the button that opens it says. */
+  readonly label: string
+  /** The terms of what it sells, which the button's tooltip says unless the card's own sentences do. */
+  readonly terms: string
+  readonly url: string
+}
+
+/** What a question's card says: its drawing, its headline, the sentences under it, and the page to go on to. */
 export interface QuestionWords {
   readonly drawing: string
   readonly title: string
   /** Absent while the field for the user's own words says what to write instead. */
   readonly text?: string
+  /** Absent unless an answer leads to one. */
+  readonly page?: QuestionPage
 }
 
 /** The answers in the order they are asked in, with their words. */
@@ -294,6 +307,16 @@ function OwnWords({ prompt: { label, optional }, words, sending, edit, send, bac
   </>
 }
 
+/** @param props - the page, and whether the card says its terms already. @returns the button that opens it in the browser. */
+function PageButton({ page: { label, terms, url }, said }: { readonly page: QuestionPage; readonly said: boolean }) {
+  const open = useCallback((): void => { window.open(url, '_blank', 'noopener,noreferrer') }, [url])
+  return (
+    <Tooltip label={terms} delayMs={500} maxWidth={TOOLTIP_WIDTH} disabled={said}>
+      <Button variant="primary" size="sm" className={cardCss.use} onClick={open}>{label}</Button>
+    </Tooltip>
+  )
+}
+
 /**
  * Keep the keyboard on a card whose pressed button is gone with the step it belonged to, unless the user went on to
  * something else meanwhile.
@@ -341,8 +364,6 @@ export interface QuestionCardViewProps<Answer extends string> extends QuestionAc
   /** Whether the card only thanks the user, so it closes by itself. */
   readonly thanks: boolean
   readonly t: Translate
-  /** What goes on from an answer, under the card's words. */
-  readonly children?: ReactNode
 }
 
 /**
@@ -352,7 +373,7 @@ export interface QuestionCardViewProps<Answer extends string> extends QuestionAc
  * @returns the card, the rail's button, or null.
  */
 export function QuestionCardView<Answer extends string>({
-  wide, short, card, says: { drawing, title, text }, answers, prompt, thanks, answer, back, close, openSidebar, t, children,
+  wide, short, card, says: { drawing, title, text, page }, answers, prompt, thanks, answer, back, close, openSidebar, t,
 }: QuestionCardViewProps<Answer>): ReactNode {
   const titleId = useId()
   const textId = useId()
@@ -393,7 +414,7 @@ export function QuestionCardView<Answer extends string>({
       {card.step === 'ask' && <Answers answers={answers} sending={sending ? card.answer : undefined} answer={answer} t={t} />}
       {card.step === 'words' && <OwnWords prompt={prompt} words={words} sending={sending} edit={setWords} send={send} back={back} t={t} />}
       {failed && <p className={css.failed} role="alert">{t('questionFailed')}</p>}
-      {children}
+      {page !== undefined && <PageButton page={page} said={page.terms === text} />}
     </div>
   )
 }

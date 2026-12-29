@@ -80,6 +80,12 @@ export interface AccountAllowance {
    */
   readonly refreshesAt?: string
   /**
+   * When the account's plan ends, as an ISO 8601 timestamp, while it is set to end instead of renewing, whether the
+   * account can take it up again ({@link cancelledPlan}) or not, as after a payment that failed; absent while the plan
+   * renews, and once it has ended.
+   */
+  readonly planEndsAt?: string
+  /**
    * Credits left, from referrals and auto recharge, which the account spends once the allowance is used up, as the
    * whole percent of the plan's monthly allowance, rounded down: 0 while they come to less than 1% of it, above 100
    * while they come to more than a month's allowance. Absent while none are left.
@@ -292,8 +298,8 @@ export interface AccountCancelFollowUp {
   readonly outcome: 'kept' | 'gone'
 }
 /**
- * WASD Engine: auto recharge, which charges the account's saved card for more credits each time its AI usage and
- * credits run out. The service reports what each recharge charges, never how much usage it adds.
+ * WASD Engine: auto recharge, which charges the account's saved card for more credits each time less AI usage is left
+ * than the account chose, or none is. The service reports what each recharge charges, never how much usage it adds.
  */
 export interface AccountAutoRecharge {
   /** Whether auto recharge is on. */
@@ -314,21 +320,30 @@ export interface AccountAutoRecharge {
 export interface AccountRechargeTerms {
   /** The card is charged once less than this much AI usage is left; 0 charges it once none is. */
   readonly belowCents: number
-  /** What each recharge charges, never less than `belowCents`. */
+  /** What each recharge charges, at least twice `belowCents`, so that one recharge is always enough. */
   readonly chargeCents: number
 }
-/** WASD Engine: when auto recharge charges the card now, and the least and most the account may choose, in US cents. */
+/** WASD Engine: when auto recharge charges the card now, and what the account may choose, in US cents. */
 export interface AccountRechargeChoice {
   /** The card is charged once less than this much AI usage is left; 0 charges it once none is. */
   readonly belowCents: number
   /** The least `belowCents`; 0 only for a card saved before accounts could choose. */
   readonly belowMinCents: number
-  /** The most `belowCents`. */
+  /** The most `belowCents`; one of more than half the charge is refused whatever this is. */
   readonly belowMaxCents: number
   /** The least that a recharge charges. */
   readonly chargeMinCents: number
   /** The most that a recharge charges. */
   readonly chargeMaxCents: number
+  /**
+   * The least `belowCents` with which the account's next AI usage charges the card, since less than that is left now;
+   * absent while none does. The service reports it in place of the amount that is left.
+   */
+  readonly chargesFromCents?: number
+  /** How many times a month auto recharge charges the card at most; absent without a limit. */
+  readonly maxCharges?: number
+  /** What a month of each plan costs, which names the plan that costs as much as a recharge the account may choose. */
+  readonly planCents?: Readonly<Record<'pro' | 'max' | 'ultra', number>>
 }
 /** WASD Engine: what each auto recharge charges the account's saved card, or the next card it saves. */
 export interface AccountRechargePrice {
@@ -383,7 +398,7 @@ export interface AccountGameServers {
   /** The servers, the unused ones first; the service lists the first 20 entries. Never empty. */
   readonly servers: readonly AccountGameServer[]
 }
-/** WASD Engine: the outcome of switching auto recharge on or off. */
+/** WASD Engine: the outcome of switching auto recharge on or off, or of saving when it charges and how much. */
 export interface AccountAutoRechargeChange {
   /** Whether auto recharge is on now. */
   readonly enabled: boolean

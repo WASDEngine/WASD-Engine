@@ -9,16 +9,16 @@
  * and its button. A usage reset that the account holds comes first, because it costs nothing: its part is the tile's
  * title with what a reset does and until which day the next one works, if it expires, its button, the tile's main one,
  * opens the usage reset dialog, and a line separates it from what costs money. Then comes the plan above the account's,
- * Pro for a Free account, through the offer of Pro that the account's A/B test makes when the service sends one ({@link
+ * Pro for a Free account, through an offer of Pro when the service makes the account one ({@link
  * UsageTileOffer}): its price, and about how many images or minutes of music its monthly usage makes, never the usage
- * in dollars. Last comes auto recharge, which the top plan has alone: what each recharge costs, while the service
- * reports it, and a button that switches it as Settings' switch does, opening the card page in the browser while no
- * card is saved. Once auto recharge is on, its part says that the next message buys more credits, and, while the
- * account holds a reset, that auto recharge uses none; once it bought all it may this window, the part says so and
- * offers no recharge. A failed charge's reason shows there too. On Desktop the plans page opens in the app's account
- * page view, which reads the account again once it closes; an offer's page, and on the Web every page, opens in the
- * browser, and the app reads the account again each time it regains focus, until the usage is back, and after the card
- * page also until auto recharge reads as on or at its cap. The tile cannot be dismissed; once the account has usage
+ * in dollars. Last comes auto recharge, which the top plan has alone: what each recharge costs and when it charges the
+ * card, while the service reports it, and a button that switches it as Settings' switch does, opening the card page in
+ * the browser while no card is saved. Once auto recharge is on, its part says that the next message buys more credits,
+ * and, while the account holds a reset, that auto recharge uses none; once it bought all it may this window, the part
+ * says so and offers no recharge. A failed charge's reason shows there too. On Desktop the plans page opens in the app's
+ * account page view, which reads the account again once it closes; an offer's page, and on the Web every page, opens in
+ * the browser, and the app reads the account again each time it regains focus, until the usage is back, and after the
+ * card page also until auto recharge reads as on or at its cap. The tile cannot be dismissed; once the account has usage
  * again, it shrinks to one line that says why the turn stopped.
  * {@link WasdengineQuotaHandoff} takes down the refused turn's quota notice while the account reads as used up, so
  * upstream's quota Modal does not show.
@@ -28,7 +28,7 @@ import { Button, IconSparkleRegular } from '@deepseek-ai/dsh-client-ui-primitive
 import type { QuotaNoticeOwnerProps, TurnFailureOwnerProps } from '@deepseek-ai/dsh-client-ui-chat/client'
 import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {
-  AccountAllowance, AccountAutoRechargeChange, AccountNextPlan, AccountRechargePrice, AccountRechargeTerms, AccountUsageResets,
+  AccountAllowance, AccountAutoRecharge, AccountAutoRechargeChange, AccountNextPlan, AccountRechargeTerms, AccountUsageResets,
 } from '@deepseek-ai/dsh-deepseek-account/types'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import type { AccountSnapshot } from './AccountSection.tsx'
@@ -42,7 +42,7 @@ import css from './wasdengine-usage-tile.module.css'
 
 type Translate = PropsLocale<'settings.account'>['t']
 
-/** The offer of Pro that a Free account's A/B test makes, worded for the tile. */
+/** An offer of Pro that the service makes a Free account, worded for the tile. */
 export interface UsageTileOffer {
   /** The button's label, such as "Try Pro for $1". */
   readonly label: string
@@ -74,7 +74,7 @@ export interface WasdengineUsageTileInjected {
   /** Open the dialog that asks whether to use one of the account's usage resets. */
   readonly askUsageReset: () => void
   /**
-   * The offer of Pro that the account's A/B test makes, worded in the account copy; absent, or returning undefined,
+   * The offer of Pro that the service makes the account, worded in the account copy; absent, or returning undefined,
    * while the service sends none, and the button opens the plans page.
    */
   readonly offerOf?: (allowance: AccountAllowance, t: Translate) => UsageTileOffer | undefined
@@ -213,20 +213,24 @@ function planTextsOf(words: UsageTileOffer | undefined, next: AccountNextPlan | 
 }
 
 /**
- * What auto recharge does and costs, so the price is known before its button is pressed, or before the next message buys
- * credits.
+ * What auto recharge does and costs, so the price, and how little AI usage is left when the card is charged, are known
+ * before its button is pressed, or before the next message buys credits.
  * @param state - what the tile says of auto recharge.
- * @param price - what each recharge charges, as the service reports it.
+ * @param recharge - the account's auto recharge, as the service reports it.
  * @param t - the account copy.
  * @returns the sentence, without an amount while the service reports none.
  */
-function rechargeTextOf(state: RechargeState, price: AccountRechargePrice | undefined, t: Translate): string {
-  const amount = price === undefined ? undefined : { price: dollars(price.cents) }
+function rechargeTextOf(state: RechargeState, recharge: AccountAutoRecharge | undefined, t: Translate): string {
+  const price = recharge?.price === undefined ? undefined : dollars(recharge.price.cents)
   switch (state) {
-    case 'on': return amount === undefined ? t('usageTileRechargeOn') : t('rechargeCardOn', amount)
+    case 'on': return price === undefined ? t('usageTileRechargeOn') : t('rechargeCardOn', { price })
     case 'capped': return t('usageTileRechargeCapped')
     case 'offer':
-    case 'none': return amount === undefined ? t('usageTileRechargeBuys') : t('usageTileRechargeOffer', amount)
+    case 'none': {
+      if (price === undefined) return t('usageTileRechargeBuys')
+      const below = recharge?.choice?.belowCents ?? 0
+      return below === 0 ? t('usageTileRechargeOfferOut', { price }) : t('usageTileRechargeOffer', { price, below: dollars(below) })
+    }
     default: return assertNever(state, 'RechargeState')
   }
 }
@@ -414,7 +418,7 @@ export function WasdengineUsageTile({
   }
   // The top plan, whose only offer is auto recharge, gets the plans page while the tile cannot turn auto recharge on.
   const plansButton = !upgrades && opens && rechargeState !== 'on' ? { label: t('usageTilePlans'), press: open } : undefined
-  const rechargeTexts = [rechargeTextOf(rechargeState, allowance.autoRecharge?.price, t)]
+  const rechargeTexts = [rechargeTextOf(rechargeState, allowance.autoRecharge, t)]
   if (resets !== undefined && rechargeState === 'on') rechargeTexts.push(t('usageTileRechargeKeepsReset'))
   const failure = allowance.autoRecharge?.failure
   const rechargeNotes: PartNote[] = []

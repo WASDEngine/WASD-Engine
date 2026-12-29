@@ -1,15 +1,16 @@
 // @vitest-environment jsdom
 /**
- * WASD Engine's auto recharge switch in the shipped client composition (fork-owned drift spec; `wasdengine/FORK.md`
- * lists the fork changes): the account operation calls the account Remote with the client identity, then reads the
- * balance again, so Settings › Account shows the new state; a refused call throws, and an absent account reads
- * nothing.
+ * WASD Engine's auto recharge switch and the Save of its terms in the shipped client composition (fork-owned drift spec;
+ * `wasdengine/FORK.md` lists the fork changes): each account operation calls its method of the account Remote with the
+ * client identity, then reads the balance again before it settles, so Settings › Account shows the new state, also when
+ * the call failed, since the service may have made the change and only its answer been lost. A refused call throws, and an
+ * absent account answers null.
  */
 import { afterEach, beforeEach, expect, vi } from 'vitest'
 import { ok } from '@deepseek-ai/dsh-remote-mock'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import { createClientTest, type TestClient, webApp } from '@deepseek-ai/dsh-client-test-runtime/src/assembly/index.ts'
-import type { AccountDetails, AccountView } from '@deepseek-ai/dsh-deepseek-account/types'
+import type { AccountDetails, AccountRechargeTerms, AccountView } from '@deepseek-ai/dsh-deepseek-account/types'
 import type { AccountSectionInjected } from '../src/client/AccountSection.tsx'
 
 const it = createClientTest({ roster: webApp })
@@ -17,6 +18,12 @@ const stored: AccountView = {
   status: 'credential-stored', attempt: null,
   links: { usageUrl: 'https://wasdengine.example/usage', topUpUrl: 'https://wasdengine.example/top_up' },
 }
+const TERMS: AccountRechargeTerms = { belowCents: 300, chargeCents: 2500 }
+/** What each operation sends, before the client identity. */
+const CALLS = [
+  ['setAutoRecharge', (actions: AccountSectionInjected) => actions.setAutoRecharge!(true), [true]],
+  ['saveRechargeTerms', (actions: AccountSectionInjected) => actions.saveRechargeTerms!(TERMS), [TERMS]],
+] as const
 /** @param enabled - whether auto recharge is on. @returns a ready balance whose allowance carries the switch. */
 function balance(enabled: boolean): AccountDetails['balance'] {
   return {
@@ -31,22 +38,26 @@ function operations(c: TestClient): AccountSectionInjected {
 beforeEach(() => { vi.stubEnv('DSH_CLIENT_VERSION', '0.0.0-test') })
 afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks() })
 
-it('switches auto recharge through the account Remote, then reads the balance again', async ({ start }) => {
+it('changes auto recharge through the account Remote, and reads the balance again whatever became of it', async ({ start }) => {
   const c = await start()
   const actions = operations(c)
+  const shown = () => actions.hooks.account.getSnapshot().details?.balance
   c.mock.remote.account.getBalance.mockResolvedValue(ok(balance(false)))
   c.mock.streams.push('account/watch', { type: 'snapshot', state: stored })
-  await vi.waitFor(() => { expect(actions.hooks.account.getSnapshot().details?.balance).toEqual(balance(false)) })
-  c.mock.remote.account.getBalance.mockResolvedValue(ok(balance(true)))
-  c.mock.remote.account.setAutoRecharge.mockResolvedValueOnce(ok({ enabled: true }))
-  await expect(actions.setAutoRecharge!(true)).resolves.toEqual({ enabled: true })
-  expect(c.mock.remote.account.setAutoRecharge).toHaveBeenCalledExactlyOnceWith(true, expect.objectContaining({ version: '0.0.0-test' }))
-  expect(actions.hooks.account.getSnapshot().details?.balance).toEqual(balance(true))
-
-  c.mock.remote.account.setAutoRecharge.mockResolvedValueOnce({ ok: false, error: new RemoteError('gateway/internal', 'offline', {}) })
-  await expect(actions.setAutoRecharge!(false)).rejects.toThrow('account auto recharge failed')
-  c.mock.remote.account.getBalance.mockClear()
-  c.mock.remote.account.setAutoRecharge.mockResolvedValueOnce(ok(null))
-  await expect(actions.setAutoRecharge!(false)).resolves.toBeNull()
-  expect(c.mock.remote.account.getBalance).not.toHaveBeenCalled()
+  await vi.waitFor(() => { expect(shown()).toEqual(balance(false)) })
+  for (const [name, call, sent] of CALLS) {
+    const remote = c.mock.remote.account[name]
+    c.mock.remote.account.getBalance.mockResolvedValue(ok(balance(true)))
+    remote.mockResolvedValueOnce(ok({ enabled: true }))
+    await expect(call(actions), name).resolves.toEqual({ enabled: true })
+    expect(remote.mock.calls, name).toEqual([[...sent, expect.objectContaining({ version: '0.0.0-test' })]])
+    expect(shown(), name).toEqual(balance(true))
+    // Only the answer was lost: the balance tells what became of it by the time the call fails.
+    c.mock.remote.account.getBalance.mockResolvedValue(ok(balance(false)))
+    remote.mockResolvedValueOnce({ ok: false, error: new RemoteError('gateway/internal', 'offline', {}) })
+    await expect(call(actions), name).rejects.toThrow('account auto recharge failed')
+    expect(shown(), name).toEqual(balance(false))
+    remote.mockResolvedValueOnce(ok(null))
+    await expect(call(actions), name).resolves.toBeNull()
+  }
 }, 60_000)

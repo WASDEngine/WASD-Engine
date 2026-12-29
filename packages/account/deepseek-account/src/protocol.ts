@@ -188,6 +188,24 @@ export function requestAutoRecharge(origin: string, token: string, enabled: bool
 }
 
 /**
+ * WASD Engine: save when the account's auto recharge charges the card and how much at the WASD Engine account service.
+ * The request does not say whether auto recharge is on, so it never turns one on that was turned off elsewhere.
+ * @param origin - configured origin matching the grant issuer.
+ * @param token - stored account grant.
+ * @param terms - when it charges the card and how much, as the account chose them.
+ * @param signal - credential lifetime and request timeout.
+ * @param headers - deployment and client identity headers for this origin.
+ * @returns successful business payload, which `wasdengine-allowance.ts` validates.
+ */
+export function requestRechargeTerms(origin: string, token: string, terms: AccountRechargeTerms,
+  signal: AbortSignal, headers: Record<string, string>): Promise<unknown> {
+  return platformRequest(`${origin}/api/v0/users/set_auto_recharge`, {
+    method: 'POST', headers: { ...accountHeaders(headers, token), 'content-type': 'application/json' },
+    body: JSON.stringify({ below_cents: terms.belowCents, charge_cents: terms.chargeCents }),
+  }, signal)
+}
+
+/**
  * WASD Engine: use one of the account's usage resets at the WASD Engine account service.
  * @param origin - configured origin matching the grant issuer.
  * @param token - stored account grant.

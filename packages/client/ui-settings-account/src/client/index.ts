@@ -13,8 +13,8 @@ import type {} from '@deepseek-ai/dsh-api-remote-access/client'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type {
   AccountAutoRechargeChange, AccountRechargeTerms, AccountCancelAnswer, AccountCancelFollowUp, AccountCancellationId, AccountCancelledPlan,
-  AccountCheckoutAnswer, AccountCheckoutFollowUp, AccountCheckoutVisitId, AccountResubscribed, AccountUpdate, AccountDetails,
-  AccountUsageResetId, AccountUsageResetOutcome,
+  AccountCheckoutAnswer, AccountCheckoutFollowUp, AccountCheckoutVisitId, AccountClientMetadata, AccountResubscribed, AccountUpdate,
+  AccountDetails, AccountUsageResetId, AccountUsageResetOutcome,
 } from '@deepseek-ai/dsh-deepseek-account/types'
 import type { OnboardingChange } from './onboarding-contract.ts'
 import type { PlatformBridge } from './PlatformOverlay.tsx'
@@ -234,17 +234,29 @@ export function apply(ctx: Context): void {
       onClose(reason)
       if (reason === 'returned' && page === 'top-up') void refreshAfterReturn(refreshing, reRead)
     })
+  // WASD Engine: a change of the account's auto recharge. The balance is read before this settles, so whatever shows auto
+  // recharge is up to date once the change has ended; also after a failure, since the service may have made the change
+  // and only its answer been lost.
+  const changeAutoRecharge = async (
+    request: (identity: AccountClientMetadata) => ReturnType<typeof ctx.remote.account.setAutoRecharge>,
+  ): Promise<AccountAutoRechargeChange | null> => {
+    try {
+      const result = await request(client(ctx.locale.getSnapshot().active))
+      if (!result.ok) throw new Error('account auto recharge failed')
+      return result.value
+    } finally {
+      await refreshAfterReturn(refreshing, refresh)
+    }
+  }
   // WASD Engine: the auto recharge switch of the AI usage row, of the out-of-usage tile, and of the sidebar's auto
-  // recharge card; the balance read then reports the new state.
-  const setAutoRecharge = async (enabled: boolean, terms?: AccountRechargeTerms): Promise<AccountAutoRechargeChange | null> => {
-    const identity = client(ctx.locale.getSnapshot().active)
-    const result = await (terms === undefined
+  // recharge card.
+  const setAutoRecharge = (enabled: boolean, terms?: AccountRechargeTerms): Promise<AccountAutoRechargeChange | null> =>
+    changeAutoRecharge(identity => terms === undefined
       ? ctx.remote.account.setAutoRecharge(enabled, identity)
       : ctx.remote.account.setAutoRecharge(enabled, identity, terms))
-    if (!result.ok) throw new Error('account auto recharge failed')
-    if (result.value !== null) await refreshAfterReturn(refreshing, refresh)
-    return result.value
-  }
+  // WASD Engine: the Save under the sliders of the AI usage row's auto recharge, which never turns it on.
+  const saveRechargeTerms = (terms: AccountRechargeTerms): Promise<AccountAutoRechargeChange | null> =>
+    changeAutoRecharge(identity => ctx.remote.account.saveRechargeTerms(terms, identity))
   // WASD Engine: use one of the account's usage resets, and read the balance again. An answer that all of the usage is left
   // shows at once. Only a failure waits for that read, since the service may have used the reset and only its answer been
   // lost, which the balance tells.
@@ -365,6 +377,7 @@ export function apply(ctx: Context): void {
       }
     },
     setAutoRecharge,
+    saveRechargeTerms,
     askUsageReset: () => { usageReset.ask() },
     async cancel(id) { const result = await ctx.remote.account.cancelSignIn(id); if (!result.ok) throw new Error('account cancel failed') },
     async hasRunningAccountTasks() {

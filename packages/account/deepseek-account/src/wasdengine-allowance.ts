@@ -2,9 +2,10 @@
  * WASD Engine's allowance, auto recharge, usage resets, checkout question, cancelled plan, and referral link (fork-owned;
  * `wasdengine/FORK.md` lists the fork changes).
  * The WASD Engine account service reports beside the wallets how much of the plan's monthly AI usage is left and when
- * it refreshes, the credits left as a share of that allowance, the auto recharge switch, whether the account is on the
- * Unlimited tier, the account's plan and whether its AI usage is used up, and the account's referral link, never an
- * amount of usage or credits in dollars; and it switches auto recharge at `set_auto_recharge`. On Free, which includes
+ * it refreshes, or when the plan ends instead, the credits left as a share of that allowance, the auto recharge switch,
+ * whether the account is on the Unlimited tier, the account's plan and whether its AI usage is used up, and the account's
+ * referral link, never an amount of usage or credits in dollars; and at `set_auto_recharge` it switches auto recharge and
+ * saves when that charges the card and how much. On Free, which includes
  * no monthly AI usage, it reports the credits left as a share of the free credits, which each computer gives once, to
  * the first account that signs in on it, and that they do not refresh (`refreshes: false`), beside the end of the month
  * as a refresh time, which apps released before Free changed need to read the report and which the projection leaves
@@ -19,8 +20,9 @@
  * does; and for an app whose request names the cancel question, it asks once why the account cancelled, unless the
  * website did, which `answer_cancel_question` takes the answer to. While the account can subscribe, it also
  * names the next bigger plan, with its price and about how many images or minutes of music its monthly AI usage makes,
- * and the auto recharge switch says what each recharge charges the card, with the plan whose month costs as much, and
- * when auto recharge reached its cap for the usage window. While the account holds usage resets, it says how many, which
+ * and the auto recharge switch says what each recharge charges the card, with the plan whose month costs as much, when it
+ * does, what the account may choose instead, and when auto recharge reached its cap for the usage window. While the
+ * account holds usage resets, it says how many, which
  * one is used next, whether one would change anything now, until which day the next one works, if it expires, and what
  * they were sent for, and uses the one that a request names at `use_usage_reset`. A malformed report is dropped, so it
  * never fails the wallet read.
@@ -29,7 +31,8 @@ import { z } from 'zod'
 import type {
   AccountAllowance, AccountAutoRecharge, AccountAutoRechargeChange, AccountCancelFollowUp, AccountCancellationId,
   AccountCancelledPlan, AccountCheckoutFollowUp, AccountCheckoutVisitId, AccountPromotion, AccountPromotionId, AccountProOffer,
-  AccountRechargePrice, AccountReferral, AccountResubscribed, AccountUsageResetId, AccountUsageResetOutcome, AccountUsageResets,
+  AccountRechargeChoice, AccountRechargePrice, AccountReferral, AccountResubscribed, AccountUsageResetId,
+  AccountUsageResetOutcome, AccountUsageResets,
 } from './types.ts'
 import { browserUrl, PlatformAuthError } from './protocol.ts'
 
@@ -41,14 +44,19 @@ export const REFERRAL_PAGE_PATH = '/'
 export const OFFER_PAGE_PATH = '/upgrade'
 
 const cents = z.number().int().positive()
+const count = z.number().int().min(0)
 const paidPlan = z.enum(['pro', 'max', 'ultra'])
-/** The `auto_recharge` of an allowance; a malformed one parses as absent, and so does a malformed optional member. */
+/**
+ * The `auto_recharge` of an allowance; a malformed one parses as absent, and so does a malformed optional member of it
+ * or of its `terms`.
+ */
 const autoRecharge = z.object({
   enabled: z.boolean(), failure: z.string().nullable(), capped: z.boolean().optional().catch(undefined),
   charge_cents: cents.optional().catch(undefined), same_price_plan: paidPlan.optional().catch(undefined),
   terms: z.object({
-    below_cents: z.number().int().min(0), below_min_cents: z.number().int().min(0), below_max_cents: cents,
-    charge_min_cents: cents, charge_max_cents: cents,
+    below_cents: count, below_min_cents: count, below_max_cents: cents, charge_min_cents: cents, charge_max_cents: cents,
+    charges_from_cents: count.optional().catch(undefined), max_charges: count.positive().optional().catch(undefined),
+    plan_cents: z.object({ pro: cents, max: cents, ultra: cents }).optional().catch(undefined),
   }).optional().catch(undefined),
 }).optional().catch(undefined)
 type ReportedAutoRecharge = Exclude<z.infer<typeof autoRecharge>, undefined>
@@ -78,7 +86,6 @@ const cancelledPlan = z.object({
 /** The `cancel_question` of an allowance; a malformed one parses as absent. */
 const cancelQuestion = z.object({ cancellation: z.string().min(1), plan: paidPlan }).optional().catch(undefined)
 
-const count = z.number().int().min(0)
 /** The `next_plan` of an allowance; a malformed one parses as absent. */
 const nextPlan = z.object({
   plan: paidPlan, monthly_cents: cents, images: count, music_minutes: count,
@@ -113,7 +120,8 @@ export const allowance = z.object({
   remaining_share: z.number().min(0).max(1),
   refreshes_at: timestamp.optional(),
   refreshes: z.boolean().optional().catch(undefined),
-  credits_allowance_percent: z.number().int().min(0).optional().catch(undefined),
+  plan_ends_at: timestamp.optional().catch(undefined),
+  credits_allowance_percent: count.optional().catch(undefined),
   auto_recharge: autoRecharge,
   unlimited: z.boolean().optional().catch(undefined),
   plan: z.enum(['free', 'pro', 'max', 'ultra']).optional().catch(undefined),
@@ -141,10 +149,21 @@ function projectAutoRecharge(recharge: ReportedAutoRecharge): AccountAutoRecharg
     ...(recharge.failure === null ? {} : { failure: recharge.failure }),
     ...(recharge.capped === true ? { capped: true as const } : {}),
     ...(price === undefined ? {} : { price }),
-    ...(price === undefined || terms === undefined ? {} : { choice: {
-      belowCents: terms.below_cents, belowMinCents: terms.below_min_cents, belowMaxCents: terms.below_max_cents,
-      chargeMinCents: terms.charge_min_cents, chargeMaxCents: terms.charge_max_cents,
-    } }),
+    ...(price === undefined || terms === undefined ? {} : { choice: projectRechargeChoice(terms) }),
+  }
+}
+
+/**
+ * @param terms - the parsed `auto_recharge.terms`.
+ * @returns what the account may choose, with only the members the service sent.
+ */
+function projectRechargeChoice(terms: Exclude<ReportedAutoRecharge['terms'], undefined>): AccountRechargeChoice {
+  return {
+    belowCents: terms.below_cents, belowMinCents: terms.below_min_cents, belowMaxCents: terms.below_max_cents,
+    chargeMinCents: terms.charge_min_cents, chargeMaxCents: terms.charge_max_cents,
+    ...(terms.charges_from_cents === undefined ? {} : { chargesFromCents: terms.charges_from_cents }),
+    ...(terms.max_charges === undefined ? {} : { maxCharges: terms.max_charges }),
+    ...(terms.plan_cents === undefined ? {} : { planCents: terms.plan_cents }),
   }
 }
 
@@ -161,7 +180,7 @@ function projectRechargePrice(recharge: ReportedAutoRecharge): AccountRechargePr
 }
 
 /** The `referral` of a user summary; a malformed one parses as absent. {@link projectReferral} checks its link. */
-export const referral = z.object({ url: z.string(), joined: z.number().int().min(0) }).optional().catch(undefined)
+export const referral = z.object({ url: z.string(), joined: count }).optional().catch(undefined)
 
 /**
  * Project a parsed `allowance` for account UI consumers. The Pro offer stays only when its link is the account
@@ -178,6 +197,7 @@ export function projectAllowance(left: Exclude<z.infer<typeof allowance>, undefi
   return {
     remainingPercent: left.remaining_percent, remainingShare: left.remaining_share,
     ...(left.refreshes_at === undefined || left.refreshes === false ? {} : { refreshesAt: left.refreshes_at }),
+    ...(left.plan_ends_at === undefined ? {} : { planEndsAt: left.plan_ends_at }),
     ...(left.credits_allowance_percent === undefined ? {} : { creditsPercent: left.credits_allowance_percent }),
     ...(recharge === undefined ? {} : { autoRecharge: projectAutoRecharge(recharge) }),
     ...(left.unlimited === true ? { unlimited: true as const } : {}),
@@ -277,8 +297,8 @@ export function projectReferral(shared: Exclude<z.infer<typeof referral>, undefi
 const change = z.object({ enabled: z.boolean(), card_url: z.string().nullable() })
 
 /**
- * Validate the reply of `set_auto_recharge`. The card page must be the account service's own {@link CARD_PAGE_PATH},
- * so the reply cannot send the browser anywhere else.
+ * Validate the reply of `set_auto_recharge`, to a switch and to a save. The card page must be the account service's own
+ * {@link CARD_PAGE_PATH}, so the reply cannot send the browser anywhere else.
  * @param value - the reply's business payload.
  * @param origin - configured account service origin.
  * @param rewriteOrigin - map the card page to `origin`, as `rewriteBrowserOrigin` does for the sign-in pages.

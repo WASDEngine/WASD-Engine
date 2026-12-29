@@ -31,6 +31,7 @@
 
 .details,
 .note,
+.notice,
 .warning {
   font-size: 12px;
   line-height: 18px;
@@ -127,6 +128,11 @@
 .note a {
   color: inherit;
   text-decoration: underline;
+}
+
+/* That the next use of AI charges the card stands out from the line that says when it is charged. */
+.notice {
+  color: var(--dsw-alias-label-primary);
 }
 
 .warning {

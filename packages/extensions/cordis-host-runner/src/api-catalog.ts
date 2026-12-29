@@ -1229,6 +1229,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the outcome, or null if signed out or the grant changed during the request.',
       },
       {
+        signature: '@Remote async saveRechargeTerms(terms: AccountRechargeTerms, client: AccountClientMetadata): Promise<AccountAutoRechargeChange | null>',
+        description: 'WASD Engine: save when the account\'s auto recharge charges the card and how much, while it is on. The service saves nothing while it is off, as after it was turned off on the website, and never turns it on; `wasdengine-allowance.ts` validates the reply.',
+        parameters: [{ name: 'terms', description: 'when it charges the card and how much, as the account chose them.' }, { name: 'client', description: 'identity of the requesting UI for this call.' }],
+        returns: 'the outcome, whose `enabled` is false when auto recharge is off, so that nothing was saved; or null if signed out or the grant changed during the request.',
+      },
+      {
         signature: '@Remote async resetUsage(reset: AccountUsageResetId, client: AccountClientMetadata): Promise<AccountUsageResetOutcome | null>',
         description: 'WASD Engine: use a usage reset that a ready balance\'s allowance named as the `next` of its `usageResets`, which sets the account\'s AI usage back to all of it. Asking again for the same reset, as after a lost answer, never uses another one; `wasdengine-allowance.ts` validates the reply.',
         parameters: [{ name: 'reset', description: 'the reset to use.' }, { name: 'client', description: 'identity of the requesting UI for this call.' }],
@@ -8318,7 +8324,7 @@ export const EVENT_API: readonly EventApiEntry[] = [
 export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'AccountAllowance',
-    declaration: 'export interface AccountAllowance {\n    readonly remainingPercent: number;\n    readonly remainingShare: number;\n    readonly refreshesAt?: string;\n    readonly creditsPercent?: number;\n    readonly autoRecharge?: AccountAutoRecharge;\n    readonly unlimited?: true;\n    readonly plan?: \'free\' | \'pro\' | \'max\' | \'ultra\';\n    readonly usedUp?: boolean;\n    readonly freeCreditRefused?: true;\n    readonly proOffer?: AccountProOffer;\n    readonly checkoutQuestion?: AccountCheckoutQuestion;\n    readonly cancelledPlan?: AccountCancelledPlan;\n    readonly cancelQuestion?: AccountCancelQuestion;\n    readonly nextPlan?: AccountNextPlan;\n    readonly usageResets?: AccountUsageResets;\n}',
+    declaration: 'export interface AccountAllowance {\n    readonly remainingPercent: number;\n    readonly remainingShare: number;\n    readonly refreshesAt?: string;\n    readonly planEndsAt?: string;\n    readonly creditsPercent?: number;\n    readonly autoRecharge?: AccountAutoRecharge;\n    readonly unlimited?: true;\n    readonly plan?: \'free\' | \'pro\' | \'max\' | \'ultra\';\n    readonly usedUp?: boolean;\n    readonly freeCreditRefused?: true;\n    readonly proOffer?: AccountProOffer;\n    readonly checkoutQuestion?: AccountCheckoutQuestion;\n    readonly cancelledPlan?: AccountCancelledPlan;\n    readonly cancelQuestion?: AccountCancelQuestion;\n    readonly nextPlan?: AccountNextPlan;\n    readonly usageResets?: AccountUsageResets;\n}',
   },
   {
     name: 'AccountAutoRecharge',
@@ -8450,7 +8456,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'AccountRechargeChoice',
-    declaration: 'export interface AccountRechargeChoice {\n    readonly belowCents: number;\n    readonly belowMinCents: number;\n    readonly belowMaxCents: number;\n    readonly chargeMinCents: number;\n    readonly chargeMaxCents: number;\n}',
+    declaration: 'export interface AccountRechargeChoice {\n    readonly belowCents: number;\n    readonly belowMinCents: number;\n    readonly belowMaxCents: number;\n    readonly chargeMinCents: number;\n    readonly chargeMaxCents: number;\n    readonly chargesFromCents?: number;\n    readonly maxCharges?: number;\n    readonly planCents?: Readonly<Record<\'pro\' | \'max\' | \'ultra\', number>>;\n}',
   },
   {
     name: 'AccountRechargePrice',
@@ -11174,7 +11180,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'GodotRuntimeView',
-    declaration: 'export interface GodotRuntimeView {\n    readonly state: \'ready\' | \'missing\' | \'installing\' | \'failed\' | \'unsupported\';\n    readonly kind?: GodotRuntimeKind;\n    readonly version?: string;\n    readonly windowless?: boolean;\n    readonly commandModifier?: \'meta\' | \'ctrl\';\n    readonly progress?: GodotRuntimeInstallProgress;\n    readonly message?: string;\n    readonly wrongFile?: true;\n}',
+    declaration: 'export interface GodotRuntimeView {\n    readonly state: \'ready\' | \'missing\' | \'installing\' | \'failed\' | \'unsupported\';\n    readonly kind?: GodotRuntimeKind;\n    readonly version?: string;\n    readonly windowless?: boolean;\n    readonly commandModifier?: \'meta\' | \'ctrl\';\n    readonly progress?: GodotRuntimeInstallProgress;\n    readonly message?: string;\n    readonly wrongFile?: true;\n    readonly cppCode?: true;\n}',
   },
   {
     name: 'GodotRunView',

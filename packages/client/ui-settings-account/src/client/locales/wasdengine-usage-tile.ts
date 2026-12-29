@@ -10,8 +10,8 @@
  * Auto recharge is named, and said to be on at a price, in the words of its card at the sidebar foot
  * (`wasdengine-recharge-card.ts`). `usageTileTurnOnRecharge` is what assistive technology calls the button that shows
  * `usageTileTurnOn`. `{date}` is a formatted month and day; `{plan}` is a plan's name; `{images}` and `{minutes}` are
- * formatted whole numbers; `{price}` is what the plan costs each month, or what each recharge charges, a formatted US
- * dollar amount.
+ * formatted whole numbers; `{price}` is what the plan costs each month, or what each recharge charges, and `{below}` how
+ * little AI usage is left when one does, formatted US dollar amounts.
  */
 
 /** English messages; every language has the same keys. */
@@ -28,7 +28,8 @@ const en = {
   usageTilePlanMore: 'More AI usage every month.',
   usageTileUpgrade: 'Upgrade',
   usageTilePlans: 'See plans',
-  usageTileRechargeOffer: '{price} for more credits each time you run low.',
+  usageTileRechargeOffer: '{price} for more credits each time you have less than {below} of AI usage left.',
+  usageTileRechargeOfferOut: '{price} for more credits each time you run out.',
   usageTileRechargeBuys: 'More credits each time you run out.',
   usageTileRechargeOn: "It's on. Your next message buys more credits.",
   usageTileRechargeKeepsReset: "It won't use a reset for you.",
@@ -58,7 +59,8 @@ export const WASDENGINE_USAGE_TILE_MESSAGES: { readonly en: Messages; readonly [
     usageTilePlanMore: '每月可用更多 AI 用量。',
     usageTileUpgrade: '升级',
     usageTilePlans: '查看套餐',
-    usageTileRechargeOffer: '每次额度不足时，扣款 {price} 购买更多额度。',
+    usageTileRechargeOffer: '每当剩余 AI 用量不足 {below}，扣款 {price} 购买更多额度。',
+    usageTileRechargeOfferOut: '每次额度用完时，扣款 {price} 购买更多额度。',
     usageTileRechargeBuys: '每次额度用完时，自动购买更多额度。',
     usageTileRechargeOn: '已开启。发送下一条消息时，将购买更多额度。',
     usageTileRechargeKeepsReset: '它不会替你使用重置机会。',
@@ -80,7 +82,8 @@ export const WASDENGINE_USAGE_TILE_MESSAGES: { readonly en: Messages; readonly [
     usageTilePlanMore: '毎月の AI 使用量が増えます。',
     usageTileUpgrade: 'アップグレード',
     usageTilePlans: 'プランを見る',
-    usageTileRechargeOffer: 'クレジットが少なくなるたびに、{price} で追加購入します。',
+    usageTileRechargeOffer: 'AI 使用量の残りが {below} を下回るたびに、{price} でクレジットを追加購入します。',
+    usageTileRechargeOfferOut: 'クレジットを使い切るたびに、{price} で追加購入します。',
     usageTileRechargeBuys: 'クレジットを使い切るたびに、追加購入します。',
     usageTileRechargeOn: 'オンになりました。次のメッセージを送ると、クレジットを追加購入します。',
     usageTileRechargeKeepsReset: 'リセットが自動で使われることはありません。',
@@ -102,7 +105,8 @@ export const WASDENGINE_USAGE_TILE_MESSAGES: { readonly en: Messages; readonly [
     usageTilePlanMore: 'Más uso de IA cada mes.',
     usageTileUpgrade: 'Mejorar plan',
     usageTilePlans: 'Ver planes',
-    usageTileRechargeOffer: '{price} por más créditos cada vez que te queden pocos.',
+    usageTileRechargeOffer: '{price} por más créditos cada vez que te queden menos de {below} de uso de IA.',
+    usageTileRechargeOfferOut: '{price} por más créditos cada vez que se te acaben.',
     usageTileRechargeBuys: 'Más créditos cada vez que se te acaben.',
     usageTileRechargeOn: 'Está activada. Tu próximo mensaje compra más créditos.',
     usageTileRechargeKeepsReset: 'No usará un reinicio por ti.',
@@ -124,7 +128,8 @@ export const WASDENGINE_USAGE_TILE_MESSAGES: { readonly en: Messages; readonly [
     usageTilePlanMore: "Plus d'utilisation d'IA chaque mois.",
     usageTileUpgrade: 'Mettre à niveau',
     usageTilePlans: 'Voir les forfaits',
-    usageTileRechargeOffer: "{price} pour de nouveaux crédits chaque fois qu'il vous en reste peu.",
+    usageTileRechargeOffer: "{price} pour de nouveaux crédits chaque fois qu'il vous reste moins de {below} d'utilisation d'IA.",
+    usageTileRechargeOfferOut: "{price} pour de nouveaux crédits chaque fois que vous n'en avez plus.",
     usageTileRechargeBuys: "De nouveaux crédits chaque fois que vous n'en avez plus.",
     usageTileRechargeOn: 'Elle est activée. Votre prochain message achètera des crédits.',
     usageTileRechargeKeepsReset: "Elle n'utilisera pas de réinitialisation à votre place.",
@@ -146,7 +151,8 @@ export const WASDENGINE_USAGE_TILE_MESSAGES: { readonly en: Messages; readonly [
     usageTilePlanMore: 'Jeden Monat mehr KI-Nutzung.',
     usageTileUpgrade: 'Upgraden',
     usageTilePlans: 'Tarife ansehen',
-    usageTileRechargeOffer: 'Kauft jedes Mal für {price} neues Guthaben, wenn es zur Neige geht.',
+    usageTileRechargeOffer: 'Kauft jedes Mal für {price} neues Guthaben, wenn Sie weniger als {below} an KI-Nutzung übrig haben.',
+    usageTileRechargeOfferOut: 'Kauft jedes Mal für {price} neues Guthaben, wenn es aufgebraucht ist.',
     usageTileRechargeBuys: 'Kauft jedes Mal neues Guthaben, wenn es aufgebraucht ist.',
     usageTileRechargeOn: 'Die Aufladung ist aktiv. Ihre nächste Nachricht kauft neues Guthaben.',
     usageTileRechargeKeepsReset: 'Ein Reset wird dabei nicht eingelöst.',
@@ -168,7 +174,8 @@ export const WASDENGINE_USAGE_TILE_MESSAGES: { readonly en: Messages; readonly [
     usageTilePlanMore: 'Увеличенный лимит ИИ каждый месяц.',
     usageTileUpgrade: 'Улучшить тариф',
     usageTilePlans: 'Посмотреть тарифы',
-    usageTileRechargeOffer: 'Покупает кредиты за {price} каждый раз, когда их остается мало.',
+    usageTileRechargeOffer: 'Покупает кредиты за {price} каждый раз, когда у вас остается меньше {below} на использование ИИ.',
+    usageTileRechargeOfferOut: 'Покупает кредиты за {price} каждый раз, когда они заканчиваются.',
     usageTileRechargeBuys: 'Покупает кредиты каждый раз, когда они заканчиваются.',
     usageTileRechargeOn: 'Автопополнение включено. Со следующим сообщением вы купите кредиты.',
     usageTileRechargeKeepsReset: 'Сброс при этом не применяется.',
@@ -190,7 +197,8 @@ export const WASDENGINE_USAGE_TILE_MESSAGES: { readonly en: Messages; readonly [
     usageTilePlanMore: 'Mais uso de IA todo mês.',
     usageTileUpgrade: 'Fazer upgrade',
     usageTilePlans: 'Ver planos',
-    usageTileRechargeOffer: 'Mais créditos por {price} sempre que restarem poucos.',
+    usageTileRechargeOffer: 'Mais créditos por {price} sempre que restarem menos de {below} de uso de IA.',
+    usageTileRechargeOfferOut: 'Mais créditos por {price} sempre que eles acabarem.',
     usageTileRechargeBuys: 'Mais créditos sempre que eles acabarem.',
     usageTileRechargeOn: 'Está ativada. Sua próxima mensagem compra mais créditos.',
     usageTileRechargeKeepsReset: 'Ela não usará uma redefinição por você.',

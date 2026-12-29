@@ -1,10 +1,11 @@
 /**
  * WASD Engine's changes of the account over the real Host HTTP path (fork-owned drift spec; `wasdengine/FORK.md` lists
- * the fork changes): the account service exports the auto recharge switch, the use of a usage reset, the answers to the
- * questions what stopped the account at a checkout and why it cancelled its plan, and taking a cancelled plan up again on
- * the `account` Remote, posts `{ enabled }`, the `{ reset }` to use, the `{ visit, answer }` or `{ cancellation, answer }`
- * with the user's own words, if any, or what the user was told of the cancelled plan, with the stored grant and the
- * call's client identity, returns the validated outcome, and treats a rejected grant as every account call does.
+ * the fork changes): the account service exports the auto recharge switch, saving when that charges the card and how much,
+ * the use of a usage reset, the answers to the questions what stopped the account at a checkout and why it cancelled its
+ * plan, and taking a cancelled plan up again on the `account` Remote, posts `{ enabled }`, the terms alone, so that saving
+ * them never turns auto recharge on, the `{ reset }` to use, the `{ visit, answer }` or `{ cancellation, answer }` with the
+ * user's own words, if any, or what the user was told of the cancelled plan, with the stored grant and the call's client
+ * identity, returns the validated outcome, and treats a rejected grant as every account call does.
  */
 import { afterEach, expect, it, vi } from 'vitest'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -17,7 +18,8 @@ import { LocalCredentialProvider } from '@deepseek-ai/dsh-credentials-local'
 import { credentialKey } from '@deepseek-ai/dsh-credentials'
 import { remoteMethods } from '@deepseek-ai/dsh-typert-protocol'
 import type {
-  AccountCancellationId, AccountCancelledPlan, AccountCheckoutVisitId, AccountClientMetadata, AccountUsageResetId,
+  AccountCancellationId, AccountCancelledPlan, AccountCheckoutVisitId, AccountClientMetadata, AccountRechargeTerms,
+  AccountUsageResetId,
 } from '@deepseek-ai/dsh-deepseek-account'
 import { DeepSeekAccount } from '../src/index.ts'
 
@@ -28,11 +30,13 @@ const client: AccountClientMetadata = { version: '1.2.3', locale: 'en-US', timez
 const RESET = '0b3ed0a4-6f0f-4c64-9a53-3f3f0d6b7c11' as AccountUsageResetId
 const VISIT = '5a0f7f0e-1f55-4c39-8a55-6a1b8a4f7d20' as AccountCheckoutVisitId
 const CANCELLATION = '9c1d2b9a-4f3e-4f6a-8d0a-2f4bb7f0a611' as AccountCancellationId
+const TERMS: AccountRechargeTerms = { belowCents: 300, chargeCents: 2500 }
 const ENDED: AccountCancelledPlan = { plan: 'pro', ended: true, monthlyCents: 1000, endsAt: '2026-12-14T18:00:00+00:00' }
 
 /** Each change, with the path it posts to and the call that makes it. */
 const CHANGES = [
   ['setAutoRecharge', '/api/v0/users/set_auto_recharge', (account: DeepSeekAccount) => account.setAutoRecharge(true, client)],
+  ['saveRechargeTerms', '/api/v0/users/set_auto_recharge', (account: DeepSeekAccount) => account.saveRechargeTerms(TERMS, client)],
   ['resetUsage', '/api/v0/users/use_usage_reset', (account: DeepSeekAccount) => account.resetUsage(RESET, client)],
   ['answerCheckoutQuestion', '/api/v0/users/answer_checkout_question',
     (account: DeepSeekAccount) => account.answerCheckoutQuestion(VISIT, 'just_looking', '', client)],
@@ -121,8 +125,24 @@ it('posts the switch with the grant and the client identity, and returns the car
   await expect(f.account.setAutoRecharge(false, client)).resolves.toEqual({ enabled: false })
   expect(f.requests.at(-1)?.body).toBe('{"enabled":false}')
   // When it charges the card and how much go along once the account chose them.
-  await f.account.setAutoRecharge(true, client, { belowCents: 300, chargeCents: 2500 })
+  await f.account.setAutoRecharge(true, client, TERMS)
   expect(f.requests.at(-1)?.body).toBe('{"enabled":true,"below_cents":300,"charge_cents":2500}')
+})
+
+it('saves when auto recharge charges the card and how much, never saying that it should be on', async () => {
+  const f = await fixture()
+  f.reply(() => success({ enabled: true, card_url: null }))
+  await expect(f.account.saveRechargeTerms(TERMS, client)).resolves.toEqual({ enabled: true })
+  expect(f.requests).toEqual([{
+    method: 'POST', url: '/api/v0/users/set_auto_recharge', token: 'account-token', version: '1.2.3', body: '{"below_cents":300,"charge_cents":2500}',
+  }])
+  // Turned off elsewhere meanwhile, it stays off, and nothing was saved.
+  f.reply(() => success({ enabled: false, card_url: null }))
+  await expect(f.account.saveRechargeTerms(TERMS, client)).resolves.toEqual({ enabled: false })
+  for (const malformed of [{ enabled: 'yes', card_url: null }, {}, null]) {
+    f.reply(() => success(malformed))
+    await expect(f.account.saveRechargeTerms(TERMS, client), JSON.stringify(malformed)).rejects.toMatchObject({ code: 'protocol' })
+  }
 })
 
 it('posts the usage reset to use with the grant and the client identity, and returns what became of it', async () => {

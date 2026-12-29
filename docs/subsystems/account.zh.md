@@ -68,6 +68,17 @@ Account login, credentials, and client-safe Remote operations.
 @Remote async setAutoRecharge( enabled: boolean, client: AccountClientMetadata, terms?: AccountRechargeTerms, ): Promise<AccountAutoRechargeChange | null>
 
 /**
+ * WASD Engine: save when the account's auto recharge charges the card and how much, while it is on. The service saves
+ * nothing while it is off, as after it was turned off on the website, and never turns it on;
+ * `wasdengine-allowance.ts` validates the reply.
+ * @param terms - when it charges the card and how much, as the account chose them.
+ * @param client - identity of the requesting UI for this call.
+ * @returns the outcome, whose `enabled` is false when auto recharge is off, so that nothing was saved; or null if
+ * signed out or the grant changed during the request.
+ */
+@Remote async saveRechargeTerms(terms: AccountRechargeTerms, client: AccountClientMetadata): Promise<AccountAutoRechargeChange | null>
+
+/**
  * WASD Engine: use a usage reset that a ready balance's allowance named as the `next` of its `usageResets`, which sets
  * the account's AI usage back to all of it. Asking again for the same reset, as after a lost answer, never uses
  * another one; `wasdengine-allowance.ts` validates the reply.
@@ -328,6 +339,6 @@ Local grant removal has completed. After the listeners return, the `revoked` sig
 Source: [`packages/account/deepseek-account/src/index.ts`](../../packages/account/deepseek-account/src/index.ts)
 <!-- END GENERATED cordis-surface -->
 
-账号服务定义提供 getState、getProfile、getBalance、getNotifications、getNotificationContent、reportNotificationEvent、WASD Engine 的 setAutoRecharge、resetUsage、answerCheckoutQuestion、answerCancelQuestion 和 resubscribe、startSignIn、cancelSignIn、signOut、watch 及仅限 Host 的 resolveRequestCredential、registerRunningTaskReport 和 getPlatformSession。平台提供者使用 AuthorizationFlow 和私有 GrantRecord 实现这些操作。AccountView 区分本地存在与服务器验证；尝试 ID 将取消绑定到单次本地流程。AccountUpdate 的 state 携带完整 AccountView，type 为 snapshot 时表示首次或进度更新，为 credentials-changed 时表示凭据写入或删除。待发送的凭据变化优先于进度更新。参见[账号包](../../packages/account/deepseek-account/README.zh.md)。
+账号服务定义提供 getState、getProfile、getBalance、getNotifications、getNotificationContent、reportNotificationEvent、WASD Engine 的 setAutoRecharge、saveRechargeTerms、resetUsage、answerCheckoutQuestion、answerCancelQuestion 和 resubscribe、startSignIn、cancelSignIn、signOut、watch 及仅限 Host 的 resolveRequestCredential、registerRunningTaskReport 和 getPlatformSession。平台提供者使用 AuthorizationFlow 和私有 GrantRecord 实现这些操作。AccountView 区分本地存在与服务器验证；尝试 ID 将取消绑定到单次本地流程。AccountUpdate 的 state 携带完整 AccountView，type 为 snapshot 时表示首次或进度更新，为 credentials-changed 时表示凭据写入或删除。待发送的凭据变化优先于进度更新。参见[账号包](../../packages/account/deepseek-account/README.zh.md)。
 
 `AccountClientMetadata` 携带调用方 `DSH_CLIENT_VERSION` 提供的 `version`、当前界面 `locale`，以及操作发起时采样的 `timezoneOffsetSeconds`。偏移为本地时间减 UTC 的秒数：UTC+8 对应 `28800`。其中不含凭证。登录申请在兑换及取消期间保留发起时的元数据；退出操作为撤销重试保留其元数据。

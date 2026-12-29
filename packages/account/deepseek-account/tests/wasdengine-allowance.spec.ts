@@ -151,6 +151,36 @@ it('projects when a recharge charges and what the account may choose, only besid
   for (const wrong of [null, {}, { ...terms, below_cents: -1 }, { ...terms, charge_max_cents: '10000' }, { ...terms, charge_min_cents: 0 }]) {
     await expect(switchOf({ charge_cents: 2500, terms: wrong })).resolves.toEqual({ enabled: true, price: { cents: 2500 } })
   }
+  // What only some reports say: that the next use of AI charges the card, the plans' prices, and the most charges a month.
+  const plan_cents = { pro: 1000, max: 4000, ultra: 7500 }
+  await expect(switchOf({ charge_cents: 2500, terms: { ...terms, charges_from_cents: 300, max_charges: 10, plan_cents } }))
+    .resolves.toEqual({
+      enabled: true, price: { cents: 2500 }, choice: { ...choice, chargesFromCents: 300, maxCharges: 10, planCents: plan_cents },
+    })
+  await expect(switchOf({ charge_cents: 2500, terms: { ...terms, charges_from_cents: 0 } }))
+    .resolves.toEqual({ enabled: true, price: { cents: 2500 }, choice: { ...choice, chargesFromCents: 0 } })
+  for (const wrong of [
+    { charges_from_cents: null }, { charges_from_cents: -100 }, { max_charges: 0 }, { max_charges: '10' },
+    { plan_cents: { pro: 1000, max: 4000 } }, { plan_cents: { ...plan_cents, ultra: 0 } },
+  ]) {
+    await expect(switchOf({ charge_cents: 2500, terms: { ...terms, ...wrong } }), JSON.stringify(wrong))
+      .resolves.toEqual({ enabled: true, price: { cents: 2500 }, choice })
+  }
+})
+
+it('projects when the plan ends while it is set to end, whether or not it can be taken up again, and drops a malformed day', async () => {
+  const report = { remaining_percent: 40, remaining_share: 0.4, plan: 'pro', refreshes_at: '2026-12-01T00:00:00+00:00' }
+  const reported = async (more: object) => {
+    const balance = await readBalance({ normal_wallets: [], bonus_wallets: [], allowance: { ...report, ...more } })
+    return balance.status === 'ready' ? balance.allowance : undefined
+  }
+  const left = { remainingPercent: 40, remainingShare: 0.4, plan: 'pro', refreshesAt: '2026-12-01T00:00:00+00:00' }
+  await expect(reported({})).resolves.toEqual(left)
+  await expect(reported({ plan_ends_at: '2026-12-01T00:00:00+00:00' }))
+    .resolves.toEqual({ ...left, planEndsAt: '2026-12-01T00:00:00+00:00' })
+  for (const plan_ends_at of [null, 'soon', 1_764_547_200]) {
+    await expect(reported({ plan_ends_at }), String(plan_ends_at)).resolves.toEqual(left)
+  }
 })
 
 it('projects the next bigger plan, with its price and media figures, and drops a malformed one', async () => {

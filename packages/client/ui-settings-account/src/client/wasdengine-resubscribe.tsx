@@ -9,7 +9,8 @@
  * The spinner stays until the balance was read again, so the card never shows what the press has changed. A banner at the
  * top of the window then says when the plan renews next. When no saved card could be charged, the service's plans page
  * opens in the browser, and the card links it and reads the account again each time the app regains focus. After a press
- * that failed, or that page, a balance read that reports a plan that renews brings the banner too. In the collapsed rail
+ * that failed, or that page, a balance read that reports a plan that renews brings the banner too, but one that reports
+ * a plan that is still set to end, as while its payment is due, does not. In the collapsed rail
  * the card is a sparkle that opens the sidebar and never presses the button.
  */
 import { useCallback, useId, type MouseEvent, type ReactNode } from 'react'
@@ -125,9 +126,10 @@ export function createResubscribe(
     const { step } = current.request
     // While the balance loads, after a failed read, and while the card still offers the plan, it says what it said.
     if (allowance === undefined || allowance.cancelledPlan !== undefined || step === 'none' || step === 'running') return
-    const { plan, refreshesAt } = allowance
+    const { plan, planEndsAt, refreshesAt } = allowance
+    const renews = plan !== undefined && plan !== 'free' && planEndsAt === undefined
     // The page started the plan, or only the answer to the press was lost.
-    if ((step === 'page' || step === 'failed') && plan !== undefined && plan !== 'free') welcome(plan, refreshesAt)
+    if ((step === 'page' || step === 'failed') && renews) welcome(plan, refreshesAt)
     else show({ step: 'none' })
   }
   return {

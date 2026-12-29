@@ -1,15 +1,15 @@
 /**
  * WASD Engine's auto recharge card at the sidebar foot (fork-owned; `wasdengine/FORK.md` lists the fork changes): while
  * a signed-in account's AI usage is used up and its auto recharge is off, a small card above the Pro offer and the AI
- * usage row says so and offers a switch that turns auto recharge on. What each recharge charges shows under the switch,
- * so the price is known before it is pressed; an account whose service does not report the price sees no card. The
- * switch works as Settings' does: with a card on file auto recharge turns on at once, and without one the account
- * service's page that saves a card opens in the browser, and the card links that page and reads the account again each
- * time the app regains focus. After the switch turned auto recharge on, the card stays until the account has usage
- * again and says that the next message buys the credits, so the user sees that it worked and can still turn it off. A
- * balance read that fails meanwhile hides the card only until the next one that works. It shows to no account whose auto
- * recharge was on already or charged as often as it may this month, not in the collapsed rail, which has no room for the
- * price, and not beside a question that the account is asked.
+ * usage row says so and offers a switch that turns auto recharge on. What each recharge charges, and how little AI usage
+ * is left when it does, show under the switch, so both are known before it is pressed; an account whose service does not
+ * report the price sees no card. The switch works as Settings' does: with a card on file auto recharge turns on at once,
+ * and without one the account service's page that saves a card opens in the browser, and the card links that page and
+ * reads the account again each time the app regains focus. After the switch turned auto recharge on, the card stays until
+ * the account has usage again and says that the next message buys the credits, so the user sees that it worked and can
+ * still turn it off. A balance read that fails meanwhile hides the card only until the next one that works. It shows to
+ * no account whose auto recharge was on already or charged as often as it may this month, not in the collapsed rail,
+ * which has no room for the price, and not beside a question that the account is asked.
  */
 import { useCallback, useEffect, useId, useState } from 'react'
 import { Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -81,6 +81,9 @@ export function WasdengineRechargeCard({
   if (!wide || asked || !shown || recharge?.price === undefined) return null
   const title = t('rechargeCardTitle')
   const price = dollars(recharge.price.cents)
+  const below = recharge.choice?.belowCents ?? 0
+  const offer = below === 0 ? t('rechargeCardOfferOut', { price }) : t('rechargeCardOffer', { price, below: dollars(below) })
+  const text = state === 'on' ? t('rechargeCardOn', { price }) : offer
   // The card keeps to one note: the last request's, or else why an earlier charge turned auto recharge off.
   const failure = failed || cardUrl !== undefined ? undefined : recharge.failure
   return (
@@ -90,7 +93,7 @@ export function WasdengineRechargeCard({
         <Switch checked={requested ?? recharge.enabled} disabled={requested !== undefined} label={title} onChange={press}
           describedBy={textId} />
       </div>
-      <p id={textId} className={css.text}>{t(state === 'on' ? 'rechargeCardOn' : 'rechargeCardOffer', { price })}</p>
+      <p id={textId} className={css.text}>{text}</p>
       {failed && <p className={css.warning} role="alert">{t('autoRechargeError')}</p>}
       {!failed && cardUrl !== undefined && <p className={css.text} role="status">
         {t('autoRechargeCard')} <a href={cardUrl} target="_blank" rel="noreferrer">{t('autoRechargeCardOpen')}</a>

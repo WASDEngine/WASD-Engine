@@ -7,7 +7,7 @@
  * refreshes, and offers more, each way in a part of its own
  * with its button. A usage reset that the account holds comes first, with until which day the next one works, if it
  * expires, and its button opens the usage reset dialog; then come the offers: the next plan, for a Free account
- * through the offer of the account's A/B test when there is one, with about how many images or minutes of music it
+ * through the offer that the service makes the account when there is one, with about how many images or minutes of music it
  * makes each month and its price, and auto recharge, which the top plan has alone, with what each recharge costs,
  * while the service reports it, before its button turns auto recharge on as Settings' switch does; once auto
  * recharge is on, or bought all it may this window, its part says so and offers no recharge. On Desktop the plans
@@ -23,7 +23,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { GlobalStandardProps, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { QuotaNoticeOwnerProps, TurnFailureOwnerProps } from '@deepseek-ai/dsh-client-ui-chat/client'
 import type {
-  AccountAllowance, AccountCancelledPlan, AccountDetails, AccountUsageResetId,
+  AccountAllowance, AccountDetails, AccountUsageResetId,
 } from '@deepseek-ai/dsh-deepseek-account/types'
 import { ok } from '@deepseek-ai/dsh-remote-mock'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
@@ -118,7 +118,7 @@ describe('WASD Engine out-of-usage tile', () => {
     expect(shown().slice(0, 4)).toEqual([title, rule, 'You have 1 usage reset. Use it to fill your AI credits back up to 100%.', '[* Use reset]'])
   })
 
-  it('shows the Pro offer of the account\'s A/B test and opens its page in the browser, reading the account on return', () => {
+  it('shows the Pro offer that the service makes the account and opens its page in the browser, reading the account on return', () => {
     const opened = vi.spyOn(window, 'open').mockReturnValue(null)
     const { open, refreshAccount } = mountTile(account(free), { desktop: true, offer: OFFER })
     expect(shown()).toEqual([copy.usageTileCreditsTitle, 'Pro plan', OFFER.terms, `[* ${OFFER.label}]`])
@@ -147,12 +147,11 @@ describe('WASD Engine out-of-usage tile', () => {
     expect(open).toHaveBeenCalledWith('top-up', expect.any(Function))
   })
 
-  it('names no day on which the usage of a cancelled plan refreshes, because it does not', () => {
-    const cancelledPlan: AccountCancelledPlan = { plan: 'pro', ended: false, monthlyCents: 1000, endsAt: '2026-12-01T00:00:00Z' }
-    mountTile(account({ ...pro, cancelledPlan }), { desktop: true })
+  it('names no day on which the usage of a plan that is set to end refreshes, because it does not', () => {
+    mountTile(account({ ...pro, planEndsAt: '2026-12-01T00:00:00Z' }), { desktop: true })
     expect(shown()).toEqual(['Your AI usage is used up', copy.usageTileBiggerPlan, copy.usageTilePlanMore, '[* Upgrade]'])
     cleanup()
-    mountTile(account({ ...pro, cancelledPlan: { ...cancelledPlan, endsAt: '2027-01-01T00:00:00Z' } }), { desktop: true })
+    mountTile(account({ ...pro, planEndsAt: '2027-01-01T00:00:00Z' }), { desktop: true })
     expect(shown()[0]).toBe(UNTIL)
   })
 
@@ -277,7 +276,7 @@ describe('WASD Engine out-of-usage tile', () => {
 
   it('says what each recharge costs before its button turns auto recharge on, on every plan', () => {
     const price = { cents: 1000, samePricePlan: 'pro' } as const
-    const costs = '$10 for more credits each time you run low.'
+    const costs = '$10 for more credits each time you run out.'
     for (const allowance of [{ ...free, nextPlan: toPro }, { ...pro, nextPlan: toMax }]) {
       const { setAutoRecharge } = mountTile(account({ ...allowance, autoRecharge: { enabled: false, price } }))
       expect(shown().slice(-3), allowance.plan).toEqual(['Auto recharge', costs, '[Turn on]'])
@@ -290,12 +289,14 @@ describe('WASD Engine out-of-usage tile', () => {
     const { plan: _plan, ...top } = pro
     // A saved card is charged the amount it was saved with, which the service reports.
     mountTile(account({ ...top, autoRecharge: { enabled: false, price: { cents: 2500 } } }))
-    expect(shown()).toEqual([UNTIL, 'Auto recharge', '$25 for more credits each time you run low.', '[* Turn on]'])
+    expect(shown()).toEqual([UNTIL, 'Auto recharge', '$25 for more credits each time you run out.', '[* Turn on]'])
   })
 
   it('turns auto recharge on with the terms that the service reports, which it says', async () => {
-    const choice = { belowCents: 300, belowMinCents: 100, belowMaxCents: 10_000, chargeMinCents: 500, chargeMaxCents: 10_000 }
+    const choice = { belowCents: 300, belowMinCents: 100, belowMaxCents: 5000, chargeMinCents: 500, chargeMaxCents: 10_000 }
     const { setAutoRecharge } = mountTile(account({ ...pro, autoRecharge: { enabled: false, price: { cents: 2500 }, choice } }))
+    expect(shown().slice(-3))
+      .toEqual(['Auto recharge', '$25 for more credits each time you have less than $3 of AI usage left.', '[Turn on]'])
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: copy.usageTileTurnOnRecharge })) })
     expect(setAutoRecharge.mock.calls).toEqual([[true, { belowCents: 300, chargeCents: 2500 }]])
   })
@@ -357,7 +358,7 @@ describe('WASD Engine out-of-usage tile', () => {
     expect(shown()).toEqual([
       UNTIL, reset, '[* Use reset]',
       'Max plan', '$40 a month for about 800 images or 230 minutes of music. Cancel anytime.', '[Upgrade]',
-      'Auto recharge', '$10 for more credits each time you run low.', '[Turn on]',
+      'Auto recharge', '$10 for more credits each time you run out.', '[Turn on]',
     ])
     fireEvent.click(screen.getByRole('button', { name: copy.usageResetUse, description: reset }))
     expect(askUsageReset).toHaveBeenCalledOnce()
