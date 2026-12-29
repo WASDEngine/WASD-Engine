@@ -89,6 +89,29 @@ Account login, credentials, and client-safe Remote operations.
 @Remote async answerCheckoutQuestion(visit: AccountCheckoutVisitId, answer: AccountCheckoutAnswer, words: string, client: AccountClientMetadata): Promise<AccountCheckoutFollowUp | null>
 
 /**
+ * WASD Engine: answer the question that a ready balance's allowance carries as its `cancelQuestion`, why the account
+ * cancelled its plan. The same answer may be sent again, as after a lost reply; `wasdengine-allowance.ts` validates the
+ * reply.
+ * @param cancellation - the cancellation that the question is about.
+ * @param answer - the user's answer, or that the user closed the question.
+ * @param words - the user's own words, which go with any answer; empty without them.
+ * @param client - identity of the requesting UI for this call.
+ * @returns what became of the answer, or null if signed out or the grant changed during the request.
+ */
+@Remote async answerCancelQuestion(cancellation: AccountCancellationId, answer: AccountCancelAnswer, words: string, client: AccountClientMetadata): Promise<AccountCancelFollowUp | null>
+
+/**
+ * WASD Engine: take up again the plan that a ready balance's allowance carries as its `cancelledPlan`. A plan that has
+ * ended starts anew, which charges the account's saved card a month at once, so call it only for the user's press of a
+ * control that said so. The service does what the control said or nothing, and a call made again, as after a lost
+ * reply, never charges twice; `wasdengine-allowance.ts` validates the reply.
+ * @param shown - the cancelled plan, as the control that was pressed described it.
+ * @param client - identity of the requesting UI for this call.
+ * @returns what became of the plan, or null if signed out or the grant changed during the request.
+ */
+@Remote async resubscribe(shown: AccountCancelledPlan, client: AccountClientMetadata): Promise<AccountResubscribed | null>
+
+/**
  * Query unconsumed account notifications in server order without reading profile data.
  * @param client - identity of the requesting UI for this call; its language selects the server-authored message.
  * @returns notifications with their next query delay, or null if signed out or the grant changed during the query.
@@ -304,6 +327,6 @@ Local grant removal has completed. After the listeners return, the `revoked` sig
 Source: [`packages/account/deepseek-account/src/index.ts`](../../packages/account/deepseek-account/src/index.ts)
 <!-- END GENERATED cordis-surface -->
 
-账号服务定义提供 getState、getProfile、getBalance、getNotifications、getNotificationContent、reportNotificationEvent、WASD Engine 的 setAutoRecharge、resetUsage 和 answerCheckoutQuestion、startSignIn、cancelSignIn、signOut、watch 及仅限 Host 的 resolveRequestCredential、registerRunningTaskReport 和 getPlatformSession。平台提供者使用 AuthorizationFlow 和私有 GrantRecord 实现这些操作。AccountView 区分本地存在与服务器验证；尝试 ID 将取消绑定到单次本地流程。AccountUpdate 的 state 携带完整 AccountView，type 为 snapshot 时表示首次或进度更新，为 credentials-changed 时表示凭据写入或删除。待发送的凭据变化优先于进度更新。参见[账号包](../../packages/account/deepseek-account/README.zh.md)。
+账号服务定义提供 getState、getProfile、getBalance、getNotifications、getNotificationContent、reportNotificationEvent、WASD Engine 的 setAutoRecharge、resetUsage、answerCheckoutQuestion、answerCancelQuestion 和 resubscribe、startSignIn、cancelSignIn、signOut、watch 及仅限 Host 的 resolveRequestCredential、registerRunningTaskReport 和 getPlatformSession。平台提供者使用 AuthorizationFlow 和私有 GrantRecord 实现这些操作。AccountView 区分本地存在与服务器验证；尝试 ID 将取消绑定到单次本地流程。AccountUpdate 的 state 携带完整 AccountView，type 为 snapshot 时表示首次或进度更新，为 credentials-changed 时表示凭据写入或删除。待发送的凭据变化优先于进度更新。参见[账号包](../../packages/account/deepseek-account/README.zh.md)。
 
 `AccountClientMetadata` 携带调用方 `DSH_CLIENT_VERSION` 提供的 `version`、当前界面 `locale`，以及操作发起时采样的 `timezoneOffsetSeconds`。偏移为本地时间减 UTC 的秒数：UTC+8 对应 `28800`。其中不含凭证。登录申请在兑换及取消期间保留发起时的元数据；退出操作为撤销重试保留其元数据。

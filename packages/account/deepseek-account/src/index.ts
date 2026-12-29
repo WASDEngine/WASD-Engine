@@ -11,16 +11,16 @@ import Schema from '@deepseek-ai/schemastery'
 import { z } from 'zod'
 import { clientIdentityHeaders } from './client-identity.ts'
 import { mergePlatformCookies, platformClientHeaders, platformWireLocale } from './client-metadata.ts'
-import { type AccountAutoRechargeChange, type AccountCheckoutAnswer, type AccountCheckoutFollowUp, type AccountCheckoutVisitId, type AccountNotification, type AccountNotificationBatch, type AccountNotificationEvent, type AccountNotificationId, type AccountClientMetadata, type ChatHistoryExportAccess, type AccountDetails, type AccountRequestCredential, type AccountUserId, type AccountView, type AccountUpdate, type PlatformSession, type SignInAttemptId, type SignInAttemptView, type AccountUsageResetId, type AccountUsageResetOutcome } from './types.ts'
+import { type AccountAutoRechargeChange, type AccountCancelAnswer, type AccountCancelFollowUp, type AccountCancellationId, type AccountCancelledPlan, type AccountCheckoutAnswer, type AccountCheckoutFollowUp, type AccountCheckoutVisitId, type AccountNotification, type AccountNotificationBatch, type AccountNotificationEvent, type AccountNotificationId, type AccountClientMetadata, type ChatHistoryExportAccess, type AccountDetails, type AccountRequestCredential, type AccountResubscribed, type AccountUserId, type AccountView, type AccountUpdate, type PlatformSession, type SignInAttemptId, type SignInAttemptView, type AccountUsageResetId, type AccountUsageResetOutcome } from './types.ts'
 import { credentialKey } from '@deepseek-ai/dsh-credentials'
 import type { AuthorizationSession } from '@deepseek-ai/dsh-authorization'
 import { profile, readAccountDetail } from './details.ts'
 import { readExport, requestExport } from './chat-history.ts'
 import { readNotificationContent, readNotifications, sendNotificationEvent } from './notifications.ts'
 import { revokeAccount, type LogoutRetryPolicy } from './logout.ts'
-import { ACCOUNT_TOKEN_HEADER, AccountUnauthorizedError, PlatformAuthError, platformHeaders, platformOrigin, browserUrl, requestPlatform, initialization, exchange, loginOrigin, requestAutoRecharge, requestCheckoutAnswer, requestUsageReset } from './protocol.ts'
+import { ACCOUNT_TOKEN_HEADER, AccountUnauthorizedError, PlatformAuthError, platformHeaders, platformOrigin, browserUrl, requestPlatform, initialization, exchange, loginOrigin, requestAutoRecharge, requestCancelAnswer, requestCheckoutAnswer, requestResubscribe, requestUsageReset } from './protocol.ts'
 import { carriesForeignGrantToDeepSeek, harnessOriginFor, inferenceOriginFor } from './wasdengine-harness-origin.ts'
-import { autoRechargeChange, checkoutFollowUp, usageResetOutcome } from './wasdengine-allowance.ts'
+import { autoRechargeChange, cancelFollowUp, checkoutFollowUp, resubscribed, usageResetOutcome } from './wasdengine-allowance.ts'
 import { ReportedComputer, systemSources } from './wasdengine-computer.ts'
 
 export type * from './types.ts'
@@ -320,6 +320,38 @@ export class DeepSeekAccount extends TypertRemoteService {
     client: AccountClientMetadata): Promise<AccountCheckoutFollowUp | null> {
     return this.changeAccount(client, async (token, signal, headers) => checkoutFollowUp(
       await requestCheckoutAnswer(this.origin, token, visit, answer, words, signal, headers), this.origin))
+  }
+
+  /**
+   * WASD Engine: answer the question that a ready balance's allowance carries as its `cancelQuestion`, why the account
+   * cancelled its plan. The same answer may be sent again, as after a lost reply; `wasdengine-allowance.ts` validates the
+   * reply.
+   * @param cancellation - the cancellation that the question is about.
+   * @param answer - the user's answer, or that the user closed the question.
+   * @param words - the user's own words, which go with any answer; empty without them.
+   * @param client - identity of the requesting UI for this call.
+   * @returns what became of the answer, or null if signed out or the grant changed during the request.
+   */
+  @Remote
+  async answerCancelQuestion(cancellation: AccountCancellationId, answer: AccountCancelAnswer, words: string,
+    client: AccountClientMetadata): Promise<AccountCancelFollowUp | null> {
+    return this.changeAccount(client, async (token, signal, headers) => cancelFollowUp(
+      await requestCancelAnswer(this.origin, token, cancellation, answer, words, signal, headers)))
+  }
+
+  /**
+   * WASD Engine: take up again the plan that a ready balance's allowance carries as its `cancelledPlan`. A plan that has
+   * ended starts anew, which charges the account's saved card a month at once, so call it only for the user's press of a
+   * control that said so. The service does what the control said or nothing, and a call made again, as after a lost
+   * reply, never charges twice; `wasdengine-allowance.ts` validates the reply.
+   * @param shown - the cancelled plan, as the control that was pressed described it.
+   * @param client - identity of the requesting UI for this call.
+   * @returns what became of the plan, or null if signed out or the grant changed during the request.
+   */
+  @Remote
+  async resubscribe(shown: AccountCancelledPlan, client: AccountClientMetadata): Promise<AccountResubscribed | null> {
+    return this.changeAccount(client, async (token, signal, headers) => resubscribed(
+      await requestResubscribe(this.origin, token, shown, signal, headers), this.origin))
   }
 
   /** WASD Engine: make one change of the account at its service with the stored grant, and expire a grant it rejects. */

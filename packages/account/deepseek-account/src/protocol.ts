@@ -1,7 +1,8 @@
 /** Validated platform HTTP messages and restricted browser destinations. */
 import { z } from 'zod'
 import type {
-  AccountCheckoutAnswer, AccountCheckoutVisitId, AccountNotificationEvent, AccountNotificationId, AccountUsageResetId, SignInErrorCode,
+  AccountCancelAnswer, AccountCancellationId, AccountCancelledPlan, AccountCheckoutAnswer, AccountCheckoutVisitId,
+  AccountNotificationEvent, AccountNotificationId, AccountUsageResetId, SignInErrorCode,
 } from './types.ts'
 
 /** Request header carrying the account token on every request the token authenticates. */
@@ -216,6 +217,43 @@ export function requestCheckoutAnswer(origin: string, token: string, visit: Acco
   return platformRequest(`${origin}/api/v0/users/answer_checkout_question`, {
     method: 'POST', headers: { ...accountHeaders(headers, token), 'content-type': 'application/json' },
     body: JSON.stringify({ visit, answer, ...(words === '' ? {} : { words }) }),
+  }, signal)
+}
+
+/**
+ * WASD Engine: tell the WASD Engine account service why the account cancelled its plan.
+ * @param origin - configured origin matching the grant issuer.
+ * @param token - stored account grant.
+ * @param cancellation - the cancellation that the question was about.
+ * @param answer - the user's answer.
+ * @param words - the user's own words, sent only when there are any.
+ * @param signal - credential lifetime and request timeout.
+ * @param headers - deployment and client identity headers for this origin.
+ * @returns successful business payload, which `wasdengine-allowance.ts` validates.
+ */
+export function requestCancelAnswer(origin: string, token: string, cancellation: AccountCancellationId, answer: AccountCancelAnswer,
+  words: string, signal: AbortSignal, headers: Record<string, string>): Promise<unknown> {
+  return platformRequest(`${origin}/api/v0/users/answer_cancel_question`, {
+    method: 'POST', headers: { ...accountHeaders(headers, token), 'content-type': 'application/json' },
+    body: JSON.stringify({ cancellation, answer, ...(words === '' ? {} : { words }) }),
+  }, signal)
+}
+
+/**
+ * WASD Engine: take the account's cancelled plan up again at the WASD Engine account service, which may charge the
+ * account's saved card.
+ * @param origin - configured origin matching the grant issuer.
+ * @param token - stored account grant.
+ * @param shown - what the user was told of the plan; the service does nothing that differs from it.
+ * @param signal - credential lifetime and request timeout.
+ * @param headers - deployment and client identity headers for this origin.
+ * @returns successful business payload, which `wasdengine-allowance.ts` validates.
+ */
+export function requestResubscribe(origin: string, token: string, shown: AccountCancelledPlan,
+  signal: AbortSignal, headers: Record<string, string>): Promise<unknown> {
+  return platformRequest(`${origin}/api/v0/users/resubscribe`, {
+    method: 'POST', headers: { ...accountHeaders(headers, token), 'content-type': 'application/json' },
+    body: JSON.stringify({ plan: shown.plan, ended: shown.ended, monthly_cents: shown.monthlyCents }),
   }, signal)
 }
 

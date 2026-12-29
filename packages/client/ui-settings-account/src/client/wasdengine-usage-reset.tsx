@@ -28,7 +28,9 @@ import type {
   AccountAllowance, AccountUsageResetId, AccountUsageResetOutcome, AccountUserId,
 } from '@deepseek-ai/dsh-deepseek-account/types'
 import type { AccountSnapshot } from './AccountSection.tsx'
-import { accountId, countedResets, percentFormat, refreshDay, resetsExpiry, signedInAllowance } from './wasdengine-allowance.tsx'
+import {
+  accountId, countedResets, percentFormat, refreshDay, resetsExpiry, signedInAllowance, usageEndsAt,
+} from './wasdengine-allowance.tsx'
 import css from './wasdengine-usage-reset.module.css'
 
 type Translate = PropsLocale<'settings.account'>['t']
@@ -224,14 +226,18 @@ export function wasdengineUsageReset(ctx: Context, reset: UsageReset): () => voi
 }
 
 /**
- * How much AI usage is left, or of a Free account's credits, and what a reset does to it.
+ * How much AI usage is left, or of a Free account's credits, and what a reset does to it; of a cancelled plan's usage,
+ * which does not refresh any more, what a reset does, and that the plan still ends.
  * @param allowance - the allowance the question speaks of.
  * @param t - the account copy.
  * @returns the dialog's text.
  */
-function questionText({ remainingPercent, remainingShare, refreshesAt }: AccountAllowance, t: Translate): string {
+function questionText(allowance: AccountAllowance, t: Translate): string {
+  const { remainingPercent, remainingShare, refreshesAt } = allowance
   const credits = refreshesAt === undefined
   const percent = percentFormat()
+  const endsAt = usageEndsAt(allowance)
+  if (endsAt !== undefined) return t('usageResetMonthEnds', { full: percent.format(1), date: refreshDay(endsAt) })
   const values = {
     // The service rounds the percent down, so what reads 0 while anything is left is less than 1%.
     percent: percent.format(Math.max(remainingPercent, 1) / 100),

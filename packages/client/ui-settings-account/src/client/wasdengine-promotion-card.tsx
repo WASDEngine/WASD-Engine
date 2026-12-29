@@ -5,8 +5,8 @@
  * under them, and the button that asks whether to use a reset. The words are the account service's own, as plain text
  * and the same in every language. The newest reason shows first; closing its card shows the next one, and a closed card
  * stays closed for the account on this computer, in every window, while the AI usage row goes on offering the reset. The
- * card waits while the one shows that asks what stopped the account at a checkout, and the AI usage row has the reset
- * meanwhile. In a short window the card leaves out the sentences, and the button's tooltip says them. In the collapsed
+ * card waits while one shows that asks the account a question, and the AI usage row has the reset meanwhile. In a short
+ * window the card leaves out the sentences, and the button's tooltip says them. In the collapsed
  * rail the card is its drawing alone, as that button, with the headline, the last day, and the sentences in its tooltip.
  */
 import { useId } from 'react'
@@ -19,12 +19,12 @@ import type {} from '@deepseek-ai/dsh-client-ui-responsive/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import type { AccountPromotion, AccountPromotionIcon, AccountPromotionId, AccountUsageResets } from '@deepseek-ai/dsh-deepseek-account/types'
 import type { AccountSnapshot } from './AccountSection.tsx'
-import type { CheckoutCard } from './wasdengine-checkout-question.tsx'
 import christmas from './assets/wasdengine-promotion-christmas.svg'
 import gift from './assets/wasdengine-promotion-gift.svg'
 import heart from './assets/wasdengine-promotion-heart.svg'
 import party from './assets/wasdengine-promotion-party.svg'
 import { accountId, expiryDay, signedInAllowance, usageResetNote } from './wasdengine-allowance.tsx'
+import type { QuestionStep } from './wasdengine-question-card.tsx'
 import css from './wasdengine-promotion-card.module.css'
 
 /** The browser storage key of the closed cards. */
@@ -40,7 +40,7 @@ export type ClosedCardId = AccountPromotionId | 'low-credits'
 export interface WasdenginePromotionCardInjected {
   readonly hooks: {
     readonly account: HostObservable<AccountSnapshot>
-    readonly checkoutCard: HostObservable<CheckoutCard | null>
+    readonly questionCard: HostObservable<QuestionStep | null>
     readonly closedPromotions: HostObservable<readonly ClosedCardId[]>
   }
   /** Open the dialog that asks whether to use one of the account's usage resets. */
@@ -164,13 +164,13 @@ const isolated = (text: string): string => `\u2068${text}\u2069`
  * @returns the card, the rail's button, or null.
  */
 export function WasdenginePromotionCard({
-  wide, useMediaQuery, useAccount, useCheckoutCard, useClosedPromotions, askUsageReset, closePromotion: close, t,
+  wide, useMediaQuery, useAccount, useQuestionCard, useClosedPromotions, askUsageReset, closePromotion: close, t,
 }: WasdenginePromotionCardProps) {
   const titleId = useId()
   const noteId = useId()
   const short = useMediaQuery(SHORT_WINDOW)
   const allowance = useAccount(signedInAllowance)
-  const asked = useCheckoutCard(card => card !== null)
+  const asked = useQuestionCard(card => card !== null)
   const closed = useClosedPromotions(ids => ids)
   const resets = allowance?.usageResets
   const promotion = shownPromotion(resets, closed)

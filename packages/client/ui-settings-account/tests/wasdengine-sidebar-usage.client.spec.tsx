@@ -61,7 +61,7 @@ function follow() {
   const refresh = vi.fn(() => Promise.resolve())
   const closedPromotions: HostObservable<readonly AccountPromotionId[]> = { getSnapshot: () => [], subscribe: () => () => {} }
   const face: WasdengineUsageRowInjected = {
-    hooks: { account, checkoutCard: { getSnapshot: () => null, subscribe: () => () => {} }, closedPromotions }, askUsageReset: vi.fn(),
+    hooks: { account, questionCard: { getSnapshot: () => null, subscribe: () => () => {} }, closedPromotions }, askUsageReset: vi.fn(),
   }
   const withdraw = wasdengineSidebarUsage(ctx as never, face)
   const reads = [...wasdengineUsageReads(ctx as never, refresh)]

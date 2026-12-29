@@ -1,9 +1,10 @@
 /**
  * WASD Engine's changes of the account over the real Host HTTP path (fork-owned drift spec; `wasdengine/FORK.md` lists
- * the fork changes): the account service exports the auto recharge switch, the use of a usage reset, and the answer to the
- * question what stopped the account at a checkout on the `account` Remote, posts `{ enabled }`, the `{ reset }` to use, or
- * the `{ visit, answer }` with the user's own words, if any, with the stored grant and the call's client identity, returns
- * the validated outcome, and treats a rejected grant as every account call does.
+ * the fork changes): the account service exports the auto recharge switch, the use of a usage reset, the answers to the
+ * questions what stopped the account at a checkout and why it cancelled its plan, and taking a cancelled plan up again on
+ * the `account` Remote, posts `{ enabled }`, the `{ reset }` to use, the `{ visit, answer }` or `{ cancellation, answer }`
+ * with the user's own words, if any, or what the user was told of the cancelled plan, with the stored grant and the
+ * call's client identity, returns the validated outcome, and treats a rejected grant as every account call does.
  */
 import { afterEach, expect, it, vi } from 'vitest'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -15,7 +16,9 @@ import AuthorizationService from '@deepseek-ai/dsh-authorization'
 import { LocalCredentialProvider } from '@deepseek-ai/dsh-credentials-local'
 import { credentialKey } from '@deepseek-ai/dsh-credentials'
 import { remoteMethods } from '@deepseek-ai/dsh-typert-protocol'
-import type { AccountCheckoutVisitId, AccountClientMetadata, AccountUsageResetId } from '@deepseek-ai/dsh-deepseek-account'
+import type {
+  AccountCancellationId, AccountCancelledPlan, AccountCheckoutVisitId, AccountClientMetadata, AccountUsageResetId,
+} from '@deepseek-ai/dsh-deepseek-account'
 import { DeepSeekAccount } from '../src/index.ts'
 
 const cleanups: Array<() => Promise<unknown>> = []
@@ -24,6 +27,8 @@ afterEach(async () => { while (cleanups.length) await cleanups.pop()!() })
 const client: AccountClientMetadata = { version: '1.2.3', locale: 'en-US', timezoneOffsetSeconds: 28_800 }
 const RESET = '0b3ed0a4-6f0f-4c64-9a53-3f3f0d6b7c11' as AccountUsageResetId
 const VISIT = '5a0f7f0e-1f55-4c39-8a55-6a1b8a4f7d20' as AccountCheckoutVisitId
+const CANCELLATION = '9c1d2b9a-4f3e-4f6a-8d0a-2f4bb7f0a611' as AccountCancellationId
+const ENDED: AccountCancelledPlan = { plan: 'pro', ended: true, monthlyCents: 1000, endsAt: '2026-12-14T18:00:00+00:00' }
 
 /** Each change, with the path it posts to and the call that makes it. */
 const CHANGES = [
@@ -31,6 +36,9 @@ const CHANGES = [
   ['resetUsage', '/api/v0/users/use_usage_reset', (account: DeepSeekAccount) => account.resetUsage(RESET, client)],
   ['answerCheckoutQuestion', '/api/v0/users/answer_checkout_question',
     (account: DeepSeekAccount) => account.answerCheckoutQuestion(VISIT, 'just_looking', '', client)],
+  ['answerCancelQuestion', '/api/v0/users/answer_cancel_question',
+    (account: DeepSeekAccount) => account.answerCancelQuestion(CANCELLATION, 'one_month', '', client)],
+  ['resubscribe', '/api/v0/users/resubscribe', (account: DeepSeekAccount) => account.resubscribe(ENDED, client)],
 ] as const
 
 interface Recorded {
@@ -146,6 +154,44 @@ it('posts an answer to the checkout question with the grant and the client ident
     f.reply(() => success(malformed))
     await expect(f.account.answerCheckoutQuestion(VISIT, 'closed', '', client), JSON.stringify(malformed))
       .rejects.toMatchObject({ code: 'protocol' })
+  }
+})
+
+it('posts an answer to the cancel question with the grant and the client identity, and returns what became of it', async () => {
+  const f = await fixture()
+  f.reply(() => success({ outcome: 'kept' }))
+  await expect(f.account.answerCancelQuestion(CANCELLATION, 'one_month', '', client)).resolves.toEqual({ outcome: 'kept' })
+  expect(f.requests).toEqual([{
+    method: 'POST', url: '/api/v0/users/answer_cancel_question', token: 'account-token', version: '1.2.3',
+    body: `{"cancellation":"${CANCELLATION}","answer":"one_month"}`,
+  }])
+  f.reply(() => success({ outcome: 'gone' }))
+  await expect(f.account.answerCancelQuestion(CANCELLATION, 'missing', 'A map editor.', client)).resolves.toEqual({ outcome: 'gone' })
+  expect(f.requests.at(-1)?.body).toBe(`{"cancellation":"${CANCELLATION}","answer":"missing","words":"A map editor."}`)
+  for (const malformed of [{ outcome: 'later' }, {}, null]) {
+    f.reply(() => success(malformed))
+    await expect(f.account.answerCancelQuestion(CANCELLATION, 'closed', '', client), JSON.stringify(malformed))
+      .rejects.toMatchObject({ code: 'protocol' })
+  }
+})
+
+it('takes a cancelled plan up again with what the user was told of it, and returns what became of it', async () => {
+  const f = await fixture()
+  f.reply(() => success({ outcome: 'started', plan: 'pro', renews_at: '2027-01-28T18:00:00+00:00' }))
+  await expect(f.account.resubscribe(ENDED, client)).resolves
+    .toEqual({ outcome: 'started', plan: 'pro', renewsAt: '2027-01-28T18:00:00+00:00' })
+  // The service compares the plan, whether it ended, and its price; the day it ended is for the user alone.
+  expect(f.requests).toEqual([{
+    method: 'POST', url: '/api/v0/users/resubscribe', token: 'account-token', version: '1.2.3',
+    body: '{"plan":"pro","ended":true,"monthly_cents":1000}',
+  }])
+  f.reply(origin => success({ outcome: 'page', url: `${origin}/upgrade?plan=pro` }))
+  await expect(f.account.resubscribe(ENDED, client)).resolves.toEqual({ outcome: 'page', url: `${f.origin}/upgrade?plan=pro` })
+  f.reply(() => success({ outcome: 'changed' }))
+  await expect(f.account.resubscribe(ENDED, client)).resolves.toEqual({ outcome: 'changed' })
+  for (const malformed of [{ outcome: 'later' }, { outcome: 'page', url: 'https://elsewhere.example/upgrade' }, {}, null]) {
+    f.reply(() => success(malformed))
+    await expect(f.account.resubscribe(ENDED, client), JSON.stringify(malformed)).rejects.toMatchObject({ code: 'protocol' })
   }
 })
 
