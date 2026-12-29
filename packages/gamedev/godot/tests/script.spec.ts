@@ -137,9 +137,9 @@ async function scriptSpans(project: string): Promise<ScriptSpan[]> {
   }))
 }
 
-/** The most spans that cover one moment. */
+/** The most spans that cover one moment, which the start of one of them always is. */
 function mostAtOnce(spans: readonly ScriptSpan[]): number {
-  return Math.max(...spans.map(span => spans.filter(other => other.start < span.end && span.start < other.end).length))
+  return Math.max(...spans.map(({ start }) => spans.filter(span => span.start <= start && start < span.end).length))
 }
 
 describe('godot_script runs', () => {
