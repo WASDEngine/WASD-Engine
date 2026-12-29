@@ -6,7 +6,8 @@
  * introduction's workflow choice is With another agent, with Playtest, Export / Share, and Create devlog among each
  * project's actions and the project folders read through the game MCP Remote for the tiles' buttons, the New game
  * tile's request for the Create game project dialog, which then offers no Open existing folder, the games as buttons in
- * place of the sidebar's Workspace browser, a sidebar without New Session, and the Connect another agent row in the
+ * place of the sidebar's Workspace browser, a sidebar without New Session, the account's referral link for the refer
+ * friends banner, and the Connect another agent row in the
  * sidebar foot, right under the progress of the tools that install, where a game opened from its tile or the sidebar
  * list expands the right column of its Session; and the switch between the built-in agent and the user's own agent in
  * the conversation header's trailing seats, without a Session and with one, which share its save and focus hand-off
@@ -18,6 +19,7 @@ import { Config as OnboardingConfig } from '../../../client/ui-settings-account/
 import type { OnboardingWorkflow } from '@deepseek-ai/dsh-client-ui-settings-account/client'
 import { WORKTREE_BUNDLE, type GameProjectDialogInjected } from '@deepseek-ai/dsh-client-ui-workspace/src/client/wasdengine/game-project.tsx'
 import type { WorkspaceId } from '@deepseek-ai/dsh-api-workspace-controller/client'
+import { ok } from '@deepseek-ai/dsh-remote-mock'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { cleanup, screen } from '@testing-library/react'
 import { afterEach, expect, vi } from 'vitest'
@@ -33,6 +35,7 @@ const mounted = createClientTest({ roster: webApp }, { mount: true })
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
 })
 
 it('adds the Other agents section to Settings, after General', async ({ start }) => {
@@ -186,6 +189,25 @@ it('opens a game from its tile or from the sidebar list and expands the right co
   listFace.open(racerWorkspace)
   await vi.waitFor(() => { expect(expandIn).toHaveBeenCalledExactlyOnceWith(racer) })
   expect(openWorkspace).toHaveBeenCalledTimes(2)
+}, 60_000)
+
+it('gives the projects view the referral link of the signed-in account', async ({ mock, start }) => {
+  // The account's reads name the app's version.
+  vi.stubEnv('DSH_CLIENT_VERSION', '0.0.0-test')
+  mock.unary('settings/describe', onboardingServed('agent'))
+  const c = await start()
+  const projects = () => c.ctx.slots.entries('main').find(entry => entry.component === AgentProjects)?.inject
+  await vi.waitFor(() => { expect(projects()).toBeDefined() })
+  const inject = projects()
+  const { referral } = (inject as (() => AgentProjectsInjected) & NonNullable<typeof inject>)().hooks
+  expect(referral.getSnapshot()).toBeNull()
+  const link = { url: 'http://localhost:8081/?ref=ab12cd34', joined: 2, onTheWay: 3 }
+  mock.remote.account.getBalance.mockResolvedValue(ok({ status: 'ready', value: [], bonusWallets: [], referral: link }))
+  const links = { usageUrl: 'http://localhost:8081/usage', topUpUrl: 'http://localhost:8081/top_up' }
+  mock.streams.push('account/watch', { type: 'snapshot', state: { status: 'credential-stored', attempt: null, links } })
+  await vi.waitFor(() => { expect(referral.getSnapshot()).toEqual(link) })
+  await c.unload('@deepseek-ai/dsh-client-ui-settings-account')
+  expect(referral.getSnapshot()).toBeNull()
 }, 60_000)
 
 it('keeps the conversation for a user who builds games with WASD Engine on its own', async ({ mock, start }) => {

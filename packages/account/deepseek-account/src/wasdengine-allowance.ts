@@ -179,8 +179,13 @@ function projectRechargePrice(recharge: ReportedAutoRecharge): AccountRechargePr
   }
 }
 
-/** The `referral` of a user summary; a malformed one parses as absent. {@link projectReferral} checks its link. */
-export const referral = z.object({ url: z.string(), joined: count }).optional().catch(undefined)
+/**
+ * The `referral` of a user summary; a malformed one parses as absent, and so does a malformed count of friends on the way
+ * alone. {@link projectReferral} checks its link.
+ */
+export const referral = z.object({
+  url: z.string(), joined: count, on_the_way: count.optional().catch(undefined),
+}).optional().catch(undefined)
 
 /**
  * Project a parsed `allowance` for account UI consumers. The Pro offer stays only when its link is the account
@@ -291,7 +296,7 @@ export function projectReferral(shared: Exclude<z.infer<typeof referral>, undefi
   try { url = browserUrl(shared.url, origin, REFERRAL_PAGE_PATH) } catch { return undefined }
   const search = new URL(url).searchParams
   if ([...search.keys()].join() !== 'ref' || !/^[a-z0-9]{1,32}$/u.test(search.get('ref') ?? '')) return undefined
-  return { url, joined: shared.joined }
+  return { url, joined: shared.joined, ...(shared.on_the_way === undefined ? {} : { onTheWay: shared.on_the_way }) }
 }
 
 const change = z.object({ enabled: z.boolean(), card_url: z.string().nullable() })

@@ -42,8 +42,8 @@ fork 的 patch 文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasde
 |---|---|---|
 | `dataRoot` | 必填 | 存放 WASD Engine 的 Unreal Engine 构建版本及其已编译的插件、用户对 Epic 许可条款的接受记录、正在制作的[导出](#exports)，以及[未完成的游戏和项目](#packaging)的记录的绝对文件夹 |
 | `ownBuildVersion` | `5.9.0-wasd.2` | [WASD Engine 构建版本](#what-the-user-installs)的版本；它是其文件夹的名称，并以制作它所用的 Unreal Engine 的版本号开头 |
-| `ownBuildManifestUrl` | [发布清单](https://github.com/WASDEngine/WASD-Engine/releases/download/unreal-5.9.0-wasd.2-add-ons.1/manifest-0fedcf60765eab9e-3a5bfa2ce27fe2ba-077d4cc91edab863-2bbbf8e6f5f06f35.json) | 该构建版本清单的 URL，[`BUILD.md`](../../../wasdengine/unreal/BUILD.md#manifest-and-archives) 介绍了它：`https` URL，或这台电脑的 `http` URL；为空时不下载任何内容，因此只有已经装好构建版本和本版本的插件时才能运行 Unreal |
-| `ownBuildManifestSha256` | `35a392d46922404a7a020c964365f381f43f83233bc0f2e22996a56c94ba0c36` | 该清单的 SHA-256，小写十六进制；为空时不检查清单 |
+| `ownBuildManifestUrl` | [发布清单](https://github.com/WASDEngine/WASD-Engine/releases/download/unreal-5.9.0-wasd.2-add-ons.2/manifest-0fedcf60765eab9e-3a5bfa2ce27fe2ba-077d4cc91edab863-3bdb5b6e3582cbfe-2bbbf8e6f5f06f35.json) | 该构建版本清单的 URL，[`BUILD.md`](../../../wasdengine/unreal/BUILD.md#manifest-and-archives) 介绍了它：`https` URL，或这台电脑的 `http` URL；为空时不下载任何内容，因此只有已经装好构建版本和本版本的插件时才能运行 Unreal |
+| `ownBuildManifestSha256` | `4a85b6d3383beec315a267f35c0479b2eceedf62cb8d2bba45a0d7fd178615fa` | 该清单的 SHA-256，小写十六进制；为空时不检查清单 |
 | `engineArgs` | `[]` | 每个启动的游戏和编辑器附加的命令行选项。没有任何检查，因此不要写入会打开窗口的选项，即 [`unreal_run` 所拒绝的](#the-game)那些 |
 | `width`、`height` | `1280`、`720` | 启动时没有指定大小时，游戏画面的像素大小；启动时每边可指定 1 到 16384，总像素数最多为 7680x4320 的像素数 |
 | `maxFps` | `60` | 游戏每秒的最高帧数；项目自己更低的限制保持不变，游戏运行时才设置的限制也是如此 |
@@ -172,7 +172,7 @@ Mac 的桌面应用直接显示游戏自己的画面，无需复制。在 Window
 
 打包的游戏使用 WASD Engine 构建版本中预先编译好的游戏程序运行。在 Windows 上，插件会检查 `<Project>.exe` 启动程序、预编译的游戏可执行文件和 Microsoft 可再发行组件。请将这些文件和烘焙后的游戏数据保存在一起。WASD Engine 不会为 Windows 游戏签名。
 
-在 Mac 上，插件组装应用时会生成 `Info.plist` 文件，其中带有游戏的名称，以及项目的 `Config/DefaultEngine.ini` 中 `[/Script/MacTargetPlatform.XcodeProjectSettings]` 下的 `BundleIdentifier` 指定的标识符；程序是 `Contents/MacOS/<Project>`，暂存的文件位于 `Contents/UE` 下；应用带有不含身份的签名和 Epic 的沙盒授权。这样的游戏需要搭载 M2 或更新芯片、运行 macOS 15 的 Mac，因为 Epic 的模板面向着色器模型 6。
+插件自己组装 Mac 游戏的应用：`Info.plist` 文件带有游戏的名称，以及项目的 `Config/DefaultEngine.ini` 中 `[/Script/MacTargetPlatform.XcodeProjectSettings]` 下的 `BundleIdentifier` 指定的标识符；程序是 `Contents/MacOS/<Project>`，暂存的文件位于 `Contents/UE` 下；应用带有不含身份的签名和 Epic 的沙盒授权，签名在 Mac 上由 `codesign` 写入，在 Windows 上由插件自己写入。这样的游戏需要搭载 M2 或更新芯片、运行 macOS 15 的 Mac，因为 Epic 的模板面向着色器模型 6。如果项目要求使用 Metal 自身形式的着色器库，得到的仍是 Unreal 的着色器库，因为只有 Apple 的开发者工具能制作前者。
 
 游戏没有开发者签名。下载它的 Mac 会拒绝运行它，直到用户用 Apple 开发者账户签名并由 Apple 公证；Windows 会向下载它的玩家警告发布者未知。游戏包含 Unreal Engine，因此用户出售游戏时需要向 Epic Games 支付什么，由 Epic Games 的许可条款决定。
 
@@ -181,11 +181,11 @@ Mac 的桌面应用直接显示游戏自己的画面，无需复制。在 Window
 
 [WASD Engine 插件](../wasd-plugins/README.zh.md#unreal-releases)通过 `ctx.godot.exportDesktop()` 与 `ctx.godot.exportWeb()` 分享和发布 Unreal 游戏，这两个方法把项目交给本插件。Windows 或 macOS 导出生成一个文件 `<Project>.zip`，其中是应用，或顶层带有 `.exe` 的 Windows 游戏；浏览器导出生成一个顶层带有 `index.html` 的文件夹。两者都是供玩家使用的构建，不带控制台和日志。游戏在 `<dataRoot>/exports` 中组装，而不是在项目旁边，因为云服务可能会同步那里；在新的导出完成之前，之前的导出保持不变。
 
-Mac 可以导出 macOS、Windows 与浏览器游戏，Windows 电脑可以导出 Windows 与浏览器游戏。
+Mac 和 Windows 电脑都可以导出 macOS、Windows 与浏览器游戏。
 
 构建版本借助附加组件为其他系统导出，附加组件包含该系统的游戏程序、暂存其游戏的规则，以及编译其着色器的程序。构建版本的清单在 `targets` 下列出附加组件，插件把它们与构建版本一起安装。如果已有的构建版本缺少清单列出的某个附加组件，插件会在 Host 的每次运行中为选择了 Unreal 的用户在后台尝试下载一次，其间构建版本仍可使用。导出会下载仍然缺少或来自另一个发布版本的附加组件，加入正在进行的下载，并说明出错的原因。[BUILD.md](../../../wasdengine/unreal/BUILD.md) 说明如何制作附加组件。这台电脑无法完成的导出在构建任何内容之前就失败，代码为 `GAME_EXPORT_UNAVAILABLE`，消息说明原因以及如何改变这种情况；发布会略过这样的平台。如果项目打开的某个插件只在附加组件的游戏程序中没有代码，也是如此。
 
-在 Mac 上制作的 Windows 游戏需要支持 DirectX 12 与着色器模型 6.6 的显卡，因为 Mac 不编译 DirectX 11 的着色器。只有在 Windows 上，Unreal 才会把要启动的程序和图标写入顶层的启动程序；在其他系统上由本插件写入。浏览器游戏需要 WebGPU，以及用 [Epic 的指南](https://dev.epicgames.com/documentation/unreal-engine/packaging-your-project-for-webassembly)所列标头隔离其页面的服务器（WASD Engine 的网站就是如此），并且没有 Nanite 几何体、虚拟阴影贴图或硬件光线追踪。它的页面把游戏保存在玩家的浏览器中，供下次访问使用，而 Safari 一次最多读取已保存文件的约 100 MB，小于游戏程序的大小。因此本插件会在页面的 `sw.js` 中加入几行代码，让 Safari 分段读取大文件。
+在 Mac 上制作的 Windows 游戏需要支持 DirectX 12 与着色器模型 6.6 的显卡，因为 Mac 不编译 DirectX 11 的着色器。只有在 Windows 上，Unreal 才会把要启动的程序和图标写入顶层的启动程序；在其他系统上由本插件写入。在 Windows 电脑上制作的 Mac 游戏，其着色器来自比游戏程序中更旧的 Apple 着色器转换器，游戏程序不会接受原样的着色器。因此无论项目如何设置，插件都会让 Unreal 把每个着色器交给附加组件中的一个工具，由它[使两者匹配](../../../wasdengine/unreal/BUILD.md#the-add-on-for-mac-games-on-windows)。这种游戏的 ZIP 会把应用的程序标记为可执行，因为 Windows 上的文件自身没有这样的标记。浏览器游戏需要 WebGPU，以及用 [Epic 的指南](https://dev.epicgames.com/documentation/unreal-engine/packaging-your-project-for-webassembly)所列标头隔离其页面的服务器（WASD Engine 的网站就是如此），并且没有 Nanite 几何体、虚拟阴影贴图或硬件光线追踪。它的页面把游戏保存在玩家的浏览器中，供下次访问使用，而 Safari 一次最多读取已保存文件的约 100 MB，小于游戏程序的大小。因此本插件会在页面的 `sw.js` 中加入几行代码，让 Safari 分段读取大文件。
 
 ### 连接的 agent
 
@@ -245,6 +245,7 @@ Epic Games 的许可条款适用于用户通过 WASD Engine 对 Unreal Engine �
 | [`src/project.ts`](src/project.ts)、[`src/project-release.ts`](src/project-release.ts)、[`src/templates.ts`](src/templates.ts) | 查找与读取项目、改变的文件、项目所属的 Unreal Engine 版本，以及用模板创建新项目 |
 | [`src/build.ts`](src/build.ts)、[`src/build-tools.ts`](src/build-tools.ts)、[`src/command.ts`](src/command.ts) | 在项目的游戏或编辑器启动之前检查项目、打包，以及运行 Unreal 的构建工具 |
 | [`src/export.ts`](src/export.ts)、[`src/targets.ts`](src/targets.ts)、[`src/launcher.ts`](src/launcher.ts)、[`src/page.ts`](src/page.ts) | 供玩家使用的导出、借助构建版本的附加组件可以打包的系统、由 Mac 打包的 Windows 游戏的启动程序，以及浏览器游戏的页面得到的内容 |
+| [`src/app-signature.ts`](src/app-signature.ts)、[`src/plist.ts`](src/plist.ts) | 由 Windows 电脑打包的 Mac 游戏的应用签名，以及 Apple 的属性列表 |
 | [`src/work-folders.ts`](src/work-folders.ts) | 组装游戏和新项目的隐藏文件夹，以及崩溃在其中留下的内容 |
 | [`src/editor.ts`](src/editor.ts)、[`src/connection.ts`](src/connection.ts)、[`src/toolsets.ts`](src/toolsets.ts) | 无窗口编辑器、它们的回环连接，以及对编辑器工具的搜索 |
 | [`src/game-tools.ts`](src/game-tools.ts)、[`src/play.ts`](src/play.ts)、[`src/input.ts`](src/input.ts)、[`src/game.ts`](src/game.ts) | 创建、运行和测试游戏的工具 |
@@ -352,7 +353,7 @@ To share the game, use wasd_release_game, which gives it a link, or wasd_export_
 - **没有手机版本、扩展或多人游戏服务器**：Unreal 游戏不能导出为手机版本，不能使用 WASD Engine 的 Godot 扩展或多人游戏服务器，也不能用 `godot_record` 为开发日志录制。发布之前，没有任何程序在浏览器中观察它们的浏览器构建，而 WASD Engine 插件会这样检查 Godot 的构建。
 - **浏览器游戏只在 Mac 上运行过，使用的是 Chrome 和 Safari 的引擎**：用模板 `third_person`、`first_person` 和 `vehicle` 创建的游戏在 Chrome 中运行过，其中第一个还在另一个页面里运行过，使用过 Unreal 面向浏览器的两种渲染器，也运行过在 Windows 电脑上导出的版本。第一个还在 Safari 27.3 的引擎中反复启动过。Edge、Firefox 和手机未经测试。Epic 称其在 Unreal Engine 5.9 中对浏览器的支持为预览版。
 - **不能测量性能或声音**：`unreal_play` 可以运行 `stat` 控制台命令，但没有工具像 `godot_performance` 和 `godot_audio` 那样分析游戏或捕获它的声音。
-- **只有 Mac 能制作 Mac 游戏**：Windows 电脑只能制作 Windows 和浏览器游戏。
+- **Windows 电脑制作的 Mac 游戏只在一台 Mac 上运行过**：在一台运行 Windows Server 2022 的电脑上用模板 `third_person` 制作的游戏，在运行 macOS 27 的 Apple M5 Max 上启动，画面与由 Mac 的构建版本制作的同一游戏一致。那台电脑上的 Microsoft Defender 没有阻止附加组件中的任何程序运行；其他杀毒软件尚未测试。
 - **游戏没有签名**：用开发者证书签名，以及为 Mac 公证，由用户完成。
 - **项目第一次启动需要数分钟**：“游戏”标签页说明游戏正在启动以及为什么可能需要数分钟，但不显示进度，也没有任何内容提前编译着色器。
 - **编辑器打开非常大的世界很慢**：无窗口编辑器会加载 World Partition 关卡的所有对象，因为工具和脚本看不到它没有加载的对象。对于大到无法这样加载的世界，请在 `engineArgs` 中加入 `-ini:EditorSettings:[/Script/WorldPartitionEditor.WorldPartitionEditorSettings]:bEnableLoadingInEditor=True`，之后由 agent 自己加载各个区域。

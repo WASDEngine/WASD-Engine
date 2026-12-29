@@ -117,10 +117,10 @@ export const Config: z<Partial<Config> & Pick<Config, 'dataRoot'>, Config> = z.o
   engineRoot: z.string(),
   ownBuildVersion: z.string().pattern(/^\d+\.\d+\.\d+[0-9A-Za-z.+-]*$/u).default('5.9.0-wasd.2'),
   ownBuildManifestUrl: z.string().default(
-    'https://github.com/WASDEngine/WASD-Engine/releases/download/unreal-5.9.0-wasd.2-add-ons.1/'
-    + 'manifest-0fedcf60765eab9e-3a5bfa2ce27fe2ba-077d4cc91edab863-2bbbf8e6f5f06f35.json',
+    'https://github.com/WASDEngine/WASD-Engine/releases/download/unreal-5.9.0-wasd.2-add-ons.2/'
+    + 'manifest-0fedcf60765eab9e-3a5bfa2ce27fe2ba-077d4cc91edab863-3bdb5b6e3582cbfe-2bbbf8e6f5f06f35.json',
   ),
-  ownBuildManifestSha256: z.string().pattern(/^(?:[0-9a-f]{64})?$/u).default('35a392d46922404a7a020c964365f381f43f83233bc0f2e22996a56c94ba0c36'),
+  ownBuildManifestSha256: z.string().pattern(/^(?:[0-9a-f]{64})?$/u).default('4a85b6d3383beec315a267f35c0479b2eceedf62cb8d2bba45a0d7fd178615fa'),
   engineArgs: z.array(z.string()).default([]),
   width: z.natural().min(320).max(7680).default(1280),
   height: z.natural().min(180).max(4320).default(720),

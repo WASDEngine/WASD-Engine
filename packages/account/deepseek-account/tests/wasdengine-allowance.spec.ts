@@ -475,9 +475,15 @@ it('accepts a switch reply whose card page is the service\'s own, and refuses an
 
 it('projects the referral link on the service\'s own front page, and drops any other', async () => {
   const link = 'https://platform.example/?ref=k3x9q2mw'
-  await expect(readBalance({ normal_wallets: [], bonus_wallets: [], referral: { url: link, joined: 2 } })).resolves.toEqual({
-    status: 'ready', value: [], bonusWallets: [], referral: { url: link, joined: 2 },
-  })
+  await expect(readBalance({ normal_wallets: [], bonus_wallets: [], referral: { url: link, joined: 2, on_the_way: 3 } }))
+    .resolves.toEqual({ status: 'ready', value: [], bonusWallets: [], referral: { url: link, joined: 2, onTheWay: 3 } })
+  // A service before the count of friends on the way sends none, and a malformed count drops alone.
+  for (const sent of [{}, { on_the_way: null }, { on_the_way: -1 }, { on_the_way: 1.5 }, { on_the_way: 'three' }]) {
+    const read = await readBalance({ normal_wallets: [], bonus_wallets: [], referral: { url: link, joined: 2, ...sent } })
+    expect(read, JSON.stringify(sent)).toStrictEqual({
+      status: 'ready', value: [], bonusWallets: [], referral: { url: link, joined: 2 },
+    })
+  }
   const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
   for (const referral of [
     { url: 'https://elsewhere.example/?ref=k3x9q2mw', joined: 0 },

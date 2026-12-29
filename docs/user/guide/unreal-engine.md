@@ -37,9 +37,11 @@ For cloud rigging and texture sources up to 8K, choose **Enable with Epic** unde
 
 Choose **Export / Share** above the conversation to release the game on WASD Engine, on Explore or with a private link, or to build it as files for Windows, macOS, and the Web. A release holds the builds that your computer can make, and its notes name the ones it left out.
 
-- **macOS** games need a Mac to build. They run on Macs with an Apple M2 or later and macOS 15 or later.
-- **Windows** games come from a Windows PC or a Mac. Those that a Mac builds need a graphics card with DirectX 12.
-- **Web** games come from a Mac or a Windows PC, and players need a browser with WebGPU.
+A Mac and a Windows PC can each build all three:
+
+- **macOS** games run on Macs with an Apple M2 or later and macOS 15 or later.
+- **Windows** games that a Mac builds need a graphics card with DirectX 12.
+- **Web** games need a browser with WebGPU.
 
 The first build of a game can take a long time while Unreal compiles its shaders. Phones and WASD Engine's multiplayer servers work with Godot games only.
 

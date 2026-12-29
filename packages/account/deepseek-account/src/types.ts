@@ -361,6 +361,11 @@ export interface AccountReferral {
   readonly url: string
   /** How many accounts that signed up through the link were let in. */
   readonly joined: number
+  /**
+   * How many people signed up through the link and are not let in yet, as many of them as the link's owner may see; absent
+   * when the service is an earlier one, which does not report them.
+   */
+  readonly onTheWay?: number
 }
 /**
  * WASD Engine: one of the account's dedicated game servers, which keep a multiplayer game's world online, or several

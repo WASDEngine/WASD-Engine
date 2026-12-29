@@ -339,11 +339,11 @@ describe('releaseGame', () => {
     const server = site()
     const deps = dependencies(server.fetch, undefined, undefined, scratch)
     const first = await releaseGame({ projectDir: dir, notes: 'First playable', visibility: 'public' }, deps, signal)
-    expect(first).toMatchObject({ title: 'Defenders of the Wall', version: 1, gameUrl: gameUrl(1), url: `${gameUrl(1)}?v=1`, web: false })
-    expect(first.warnings).toEqual([NO_DESCRIPTION_NOTE])
-    expect(deps.exports).toEqual([join(dir, STATE_DIR, 'desktop', 'windows'), join(dir, STATE_DIR, 'desktop', 'macos')])
+    expect(first).toMatchObject({ title: 'Defenders of the Wall', version: 1, gameUrl: gameUrl(1), url: `${gameUrl(1)}?v=1`, web: true })
+    expect(first.warnings).toEqual(['Renders with the Compatibility renderer.', NO_DESCRIPTION_NOTE])
+    expect(deps.exports).toEqual([join(dir, STATE_DIR, 'web'), join(dir, STATE_DIR, 'desktop', 'windows'), join(dir, STATE_DIR, 'desktop', 'macos')])
     const upload = server.calls.find(call => call.path.endsWith('/releases'))
-    expect(upload).toMatchObject({ notes: 'First playable', platform: 'windows' })
+    expect(upload).toMatchObject({ notes: 'First playable', platform: null })
 
     const second = await releaseGame({ projectDir: dir }, deps, signal)
     expect(second.version).toBe(2)
@@ -383,7 +383,7 @@ describe('releaseGame', () => {
     await releaseGame({ projectDir: dir }, deps, signal)
     // A file written in place keeps its inode; a whole new file renamed over it has its own.
     expect((await stat(file)).ino).not.toBe(before)
-    expect((await readdir(join(dir, STATE_DIR))).sort()).toEqual(['desktop', 'game.json'])
+    expect((await readdir(join(dir, STATE_DIR))).sort()).toEqual(['desktop', 'game.json', 'web'])
     expect((await link(dir)).accounts?.[ORIGIN]).toEqual([expect.objectContaining({ id: 'game-1', version: 2 })])
   })
 
@@ -405,7 +405,7 @@ describe('releaseGame', () => {
     expect((await link(dir)).accounts?.[ORIGIN]).toEqual([expect.objectContaining({ id: 'game-1', version: 3, visibility: 'public' })])
   })
 
-  it('builds both desktop downloads before anything reaches the site, and releases the Windows build as the version with the macOS build added', async () => {
+  it('releases without a Web build when told to: both desktop builds before anything reaches the site, the Windows one as the version with the macOS one added', async () => {
     const dir = await project()
     const server = site()
     const base = dependencies(server.fetch)
@@ -414,7 +414,7 @@ describe('releaseGame', () => {
       ...base,
       exportDesktop: async (...args) => ({ ...await base.exportDesktop(...args), warnings: ['The project sets no icon, so the build shows Godot\'s.'] }),
     }
-    const released = await releaseGame({ projectDir: dir, visibility: 'public' }, deps, signal)
+    const released = await releaseGame({ projectDir: dir, web: false, visibility: 'public' }, deps, signal)
     expect(base.exports).toEqual([join(dir, STATE_DIR, 'desktop', 'windows'), join(dir, STATE_DIR, 'desktop', 'macos')])
     expect(released).toMatchObject({ version: 1, web: false, totalBytes: 0 })
     expect(released).not.toHaveProperty('playUrl')
@@ -443,11 +443,11 @@ describe('releaseGame', () => {
     expect(quiet.games.size).toBe(0)
   })
 
-  it('releases the Web build as the version when asked, with both desktop builds as its downloads', async () => {
+  it('builds for Windows, macOS, and the Web by default, and releases the Web build as the version with both desktop builds as its downloads', async () => {
     const dir = await project()
     const server = site()
     const deps = dependencies(server.fetch)
-    const released = await releaseGame({ projectDir: dir, web: true, visibility: 'public' }, deps, signal)
+    const released = await releaseGame({ projectDir: dir, visibility: 'public' }, deps, signal)
     expect(deps.exports).toEqual([join(dir, STATE_DIR, 'web'), join(dir, STATE_DIR, 'desktop', 'windows'), join(dir, STATE_DIR, 'desktop', 'macos')])
     expect(released).toMatchObject({ version: 1, web: true, playUrl: `${ORIGIN}/game-files/game-1/1/index.html`, totalBytes: 12 })
     expect(released.warnings).toEqual(['Renders with the Compatibility renderer.', NO_DESCRIPTION_NOTE])
@@ -525,7 +525,7 @@ describe('releaseGame', () => {
     expect(released).not.toHaveProperty('webCheck')
     expect(released).not.toHaveProperty('webCheckError')
     // A release without the Web build has no build to check.
-    const desktop = await releaseGame({ projectDir: dir }, unchecked, signal)
+    const desktop = await releaseGame({ projectDir: dir, web: false }, unchecked, signal)
     expect(desktop).toMatchObject({ version: 2, web: false })
     expect(desktop).not.toHaveProperty('webCheck')
     expect(desktop).not.toHaveProperty('webCheckError')
@@ -581,10 +581,10 @@ describe('releaseGame', () => {
 
     const refusing = siteWith({ refuseDownloads: ['windows'] })
     const other = await project()
-    await expect(releaseGame({ projectDir: other, visibility: 'public' }, dependencies(refusing.fetch), signal)).rejects.toThrow('WASD Engine could not store the release: A download may be at most 1024 MB.')
+    await expect(releaseGame({ projectDir: other, web: false, visibility: 'public' }, dependencies(refusing.fetch), signal)).rejects.toThrow('WASD Engine could not store the release: A download may be at most 1024 MB.')
     expect(refusing.games.get('game-1')?.versions).toBe(0)
     // With the Web build as the version, the Windows build is a download the version can do without.
-    const web = await releaseGame({ projectDir: other, web: true }, dependencies(refusing.fetch), signal)
+    const web = await releaseGame({ projectDir: other }, dependencies(refusing.fetch), signal)
     expect(web).toMatchObject({ version: 1, web: true })
     expect(web.downloads.map(download => download.platform)).toEqual(['macos'])
     expect(web.warnings).toContain('The version is released, but its Windows download was not stored: WASD Engine could not store the Windows download: A download may be at most 1024 MB.')
@@ -597,9 +597,9 @@ describe('releaseGame', () => {
     await expect(releaseGame({ projectDir: dir, visibility: 'private' }, deps, signal)).rejects.toThrow(/does not keep games private yet/u)
     expect(server.calls.some(call => call.path.endsWith('/releases'))).toBe(false)
     // Such a site, from before desktop-only versions too, takes only a version with the Web build.
-    await expect(releaseGame({ projectDir: dir }, deps, signal))
+    await expect(releaseGame({ projectDir: dir, web: false }, deps, signal))
       .rejects.toThrow(/could not store the release: The build is not a ZIP archive/u)
-    const released = await releaseGame({ projectDir: dir, web: true }, deps, signal)
+    const released = await releaseGame({ projectDir: dir }, deps, signal)
     expect(released).toMatchObject({ version: 1, visibility: 'public', downloads: [] })
     expect(released.warnings).toContain('The version is released, but its Windows download was not stored: WASD Engine could not store the Windows download: Not found')
     expect(released.warnings).toContain('The version is released, but its macOS download was not stored: WASD Engine could not store the macOS download: Not found')
@@ -802,7 +802,7 @@ describe('releaseGame', () => {
     const original = await realpath(dir)
 
     await expect(releaseGame({ projectDir: copy }, deps, signal)).rejects.toThrow(new ReleaseError(copyQuestion(original, { title: 'Defenders of the Wall', url: gameUrl(1) })))
-    expect(deps.exports).toEqual([join(dir, STATE_DIR, 'desktop', 'windows'), join(dir, STATE_DIR, 'desktop', 'macos')])
+    expect(deps.exports).toEqual([join(dir, STATE_DIR, 'web'), join(dir, STATE_DIR, 'desktop', 'windows'), join(dir, STATE_DIR, 'desktop', 'macos')])
     expect(await projectRelease(copy, ORIGIN, deps.folders, 'account-1')).toEqual({ game: game(1, 1), sharedWith: original })
     expect(await projectRelease(dir, ORIGIN, deps.folders, 'account-1')).toEqual({ game: game(1, 1) })
 
@@ -1038,19 +1038,23 @@ describe('releaseGame of an Unreal Engine game', () => {
   it('releases all three builds under the project\'s name, tells the site the engine, and says that nobody has opened the Web build yet', async () => {
     const dir = await scratch()
     const server = site()
-    const released = await releaseGame({ projectDir: dir, web: true, visibility: 'public' }, unreal(server.fetch).deps, signal)
+    const released = await releaseGame({ projectDir: dir, visibility: 'public' }, unreal(server.fetch).deps, signal)
     expect(released).toMatchObject({ engine: 'unreal', title: 'Walker', version: 1, web: true, webCheckError: UNWATCHED_WEB_BUILD })
     expect(released.downloads.map(download => download.platform)).toEqual(['windows', 'macos'])
     expect(server.calls.filter(call => call.path.endsWith('/releases')).map(call => [call.engine, call.platform])).toEqual([['unreal', null]])
     // Asked not to check, the release has nothing to say of a check.
-    expect(await releaseGame({ projectDir: dir, web: true, check: false }, unreal(server.fetch).deps, signal)).not.toHaveProperty('webCheckError')
+    expect(await releaseGame({ projectDir: dir, check: false }, unreal(server.fetch).deps, signal)).not.toHaveProperty('webCheckError')
   })
 
-  it('leaves out a desktop build that this computer cannot make, releases the other one as the version, and says why', async () => {
+  it('leaves out the builds that this computer cannot make, releases the desktop build left as the version, and says why', async () => {
     const server = site()
     const released = await releaseGame({ projectDir: await scratch(), visibility: 'public' }, unreal(server.fetch, ['windows', 'web']).deps, signal)
     expect(released).toMatchObject({ version: 1, web: false, downloads: [{ platform: 'macos' }] })
-    expect(released.warnings[0]).toBe('There is no Windows build. This computer lacks what packages games for Windows.')
+    expect(released.warnings.slice(0, 2)).toEqual([
+      'There is no Windows build. This computer lacks what packages games for Windows.',
+      'There is no Web build. This computer lacks what packages games for browsers.',
+    ])
+    expect(released).not.toHaveProperty('webCheckError')
     expect(server.calls.filter(call => call.path.includes('/releases')).map(call => [call.method, call.engine, call.platform])).toEqual([['POST', 'unreal', 'macos']])
   })
 
@@ -1064,7 +1068,7 @@ describe('releaseGame of an Unreal Engine game', () => {
     expect(server.calls).toEqual([])
   })
 
-  it('releases nothing when it is to include a Web build that this computer cannot make, and says how to go on without', async () => {
+  it('releases nothing when it is told to include a Web build that this computer cannot make, and says how to go on without', async () => {
     const server = site()
     const { deps, exports } = unreal(server.fetch, ['web'])
     const dir = await scratch()
@@ -1088,7 +1092,7 @@ describe('releaseGame of an Unreal Engine game', () => {
       ...failed === 'web' ? { exportWeb: () => Promise.reject(new Error('The download for web broke off.')) } : {},
     })
     for (const failed of ['web', 'windows', 'macos'] as const) {
-      await expect(releaseGame({ projectDir: await scratch(), web: true, visibility: 'public' }, failing(failed), signal))
+      await expect(releaseGame({ projectDir: await scratch(), visibility: 'public' }, failing(failed), signal))
         .rejects.toThrow(new Error(`The download for ${failed} broke off.`))
     }
     expect(server.calls).toEqual([])
@@ -1255,8 +1259,8 @@ describe('a release whose upload loses its answer', () => {
     const released = await releaseGame({ projectDir: dir, visibility: 'public' }, deps, signal)
     expect(released.downloads.map(build => [build.platform, build.bytes]))
       .toEqual([['windows', 'windows build'.length], ['macos', 'macos build'.length]])
-    expect(released.warnings).toEqual([NO_DESCRIPTION_NOTE])
-    expect(connection.sent).toEqual([RELEASE, download('macos')])
+    expect(released.warnings).toEqual(['Renders with the Compatibility renderer.', NO_DESCRIPTION_NOTE])
+    expect(connection.sent).toEqual([RELEASE, download('windows'), download('macos')])
   })
 
   it('says of a download that the site never stored that it is missing, and keeps the release', async () => {
@@ -1269,7 +1273,7 @@ describe('a release whose upload loses its answer', () => {
     expect(released).toMatchObject({ version: 2, downloads: [{ platform: 'windows' }] })
     expect(released.warnings)
       .toContainEqual(expect.stringContaining('its macOS download was not stored: The connection to WASD Engine at'))
-    expect(connection.sent).toEqual([RELEASE, download('macos', 2)])
+    expect(connection.sent).toEqual([RELEASE, download('windows', 2), download('macos', 2)])
   })
 
   it('fails when the version never goes live, uploads nothing further, and does not send the build again', async () => {
@@ -1296,12 +1300,13 @@ describe('a release whose upload loses its answer', () => {
     const released = await releaseGame({ projectDir: dir, visibility: 'public' }, deps, signal)
     expect(released.version).toBe(1)
     expect(released.downloads.map(build => build.platform)).toEqual(['windows', 'macos'])
-    expect(connection.sent).toEqual([RELEASE, RELEASE, download('macos'), download('macos')])
+    expect(connection.sent).toEqual([RELEASE, RELEASE, download('windows'), download('macos'), download('macos')])
     expect(server.games.get('game-1')?.versions).toBe(1)
   })
 
   /**
-   * Release a game's version 1, and have another computer release version 2 while the next release exports its builds.
+   * Release a game's version 1 without a Web build, and have another computer release version 2 while the next release
+   * exports its builds.
    * @param server - the site.
    * @param dir - the project's folder.
    * @param connection - the next release's connection to the site.
@@ -1311,7 +1316,7 @@ describe('a release whose upload loses its answer', () => {
   async function overtaken(
     server: ReturnType<typeof site>, dir: string, connection: typeof fetch, other: OtherRelease,
   ): Promise<ReleaseDependencies> {
-    await releaseGame({ projectDir: dir, notes: 'Faster', visibility: 'public' }, dependencies(server.fetch), signal)
+    await releaseGame({ projectDir: dir, notes: 'Faster', web: false, visibility: 'public' }, dependencies(server.fetch), signal)
     const deps = dependencies(connection)
     return {
       ...deps,
@@ -1350,7 +1355,7 @@ describe('a release whose upload loses its answer', () => {
     const server = site()
     const connection = losing(server.fetch, { [RELEASE]: [{ end: 'break', storedBy: 3 }] })
     const deps = await overtaken(server, dir, connection.fetch, { download: { bytes: 99 } })
-    expect(await releaseGame({ projectDir: dir, notes: 'Faster' }, deps, signal)).toMatchObject({ version: 3 })
+    expect(await releaseGame({ projectDir: dir, notes: 'Faster', web: false }, deps, signal)).toMatchObject({ version: 3 })
     expect(connection.sent).toEqual([RELEASE, download('macos', 3)])
   })
 })

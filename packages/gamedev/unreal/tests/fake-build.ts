@@ -11,6 +11,7 @@ import { EPIC_TERMS, pluginSourceDigits } from '../src/own-build.ts'
 import { unrealPlatform, type UnrealPlatform } from '../src/platform.ts'
 import type { OwnTarget } from '../src/targets.ts'
 import { writeTemplates } from './fake-templates.ts'
+import { entitlements, macProgram } from './mac-programs.ts'
 import { writeFiles, type Files } from './scratch.ts'
 import { RUNTIME } from './test-release.ts'
 import { windowsProgram } from './windows-programs.ts'
@@ -58,6 +59,13 @@ const MAC_FILES: Files = {
   'Engine/Binaries/Mac/UnrealGame-Mac-Shipping': 'Shipping',
 }
 
+/** What a Windows PC packages Mac games with, whose program has a place for a signature. */
+const MAC_ADD_ON_FILES: Files = {
+  'GameApp/Info.plist': '<string>@NAME@</string><string>@IDENTIFIER@</string>',
+  'GameApp/Resources/AppIcon.icns': 'icon',
+  'Engine/Binaries/Mac/UnrealGame-Mac-Shipping': macProgram(),
+}
+
 /** What Windows games are packaged with: programs that hold an icon and resources, as Epic's do, and their receipts. */
 const WINDOWS_FILES: Files = {
   [BOOTSTRAP]: windowsProgram(),
@@ -94,6 +102,15 @@ export const WEB_ADD_ON: OwnTarget = {
   },
 }
 
+/** The add-on with which a Windows PC packages Mac games. */
+export const MAC_ADD_ON: OwnTarget = {
+  id: '8899aabbccddeeff',
+  gamePlugins: new Set(['EnhancedInput', 'StateTree']),
+  shaderPlugins: ['Niagara'],
+  metal: 'MetalStandIn',
+  files: Object.keys(MAC_ADD_ON_FILES),
+}
+
 /** The file that describes an add-on. */
 function description(target: OwnTarget): string {
   return JSON.stringify({ format: 1, build: BUILD.build, ...target, gamePlugins: [...target.gamePlugins] })
@@ -102,7 +119,11 @@ function description(target: OwnTarget): string {
 /** What the build of each system holds for games: those of its own system, and those that its add-ons package. */
 const GAME_FILES: Readonly<Record<FakeSystem, Files>> = {
   mac: { ...MAC_FILES, ...WINDOWS_FILES, ...WEB_FILES, 'targets/windows.json': description(WINDOWS_ADD_ON), 'targets/web.json': description(WEB_ADD_ON) },
-  windows: { ...WINDOWS_FILES, ...WEB_FILES, 'targets/web.json': description(WEB_ADD_ON) },
+  windows: {
+    ...WINDOWS_FILES, ...WEB_FILES, ...MAC_ADD_ON_FILES, 'targets/web.json': description(WEB_ADD_ON), 'targets/macos.json': description(MAC_ADD_ON),
+    // The build itself has these on every system.
+    'Engine/Build/Mac/Resources/Sandbox.NoNet.entitlements': entitlements('com.apple.security.network.client'),
+  },
 }
 
 /**

@@ -64,10 +64,10 @@ describe('the configuration', () => {
     const source = await pluginSourceDigits(join(import.meta.dirname, '../plugin'))
     const [folder = '', ...ids] = config.ownBuildManifestUrl.split(/-(?=[0-9a-f]{16}[-.])/u)
     // The add-ons came after the build, whose release takes no more files.
-    expect(folder).toBe(`https://github.com/WASDEngine/WASD-Engine/releases/download/unreal-${config.ownBuildVersion}-add-ons.1/manifest`)
-    // The source of the plugin, then the add-ons: a Mac's for browser and Windows games, and a PC's for browser games.
+    expect(folder).toBe(`https://github.com/WASDEngine/WASD-Engine/releases/download/unreal-${config.ownBuildVersion}-add-ons.2/manifest`)
+    // The plugin's source, then the add-ons: a Mac's for browser and Windows games, a PC's for Mac and browser games.
     const id: unknown = expect.stringMatching(/^[0-9a-f]{16}$/u)
-    expect(ids).toEqual([source, id, id, expect.stringMatching(/^[0-9a-f]{16}\.json$/u)])
+    expect(ids).toEqual([source, id, id, id, expect.stringMatching(/^[0-9a-f]{16}\.json$/u)])
     expect(config.ownBuildManifestSha256).toMatch(/^[0-9a-f]{64}$/u)
   })
 
@@ -318,11 +318,12 @@ describe('the exports of a project', () => {
     expect(project).toEqual({ engine: 'unreal', dir: join(made.work, 'Racing'), name: 'Race' })
     expect(await made.ctx.godot.gameProject(made.work, 'Racing/Race.uproject', going)).toEqual(project)
     const exports = join(project.dir, '.wasdengine')
-    for (const platform of ['windows', 'web'] as const) expect(await made.ctx.godot.exportUnavailable(project.dir, platform, going)).toBeUndefined()
-    expect(await made.ctx.godot.exportUnavailable(project.dir, 'macos', going)).toBe('Unreal Engine packages games for macOS only on a Mac.')
-    const outputDir = join(exports, 'desktop', 'windows')
-    expect(await made.ctx.godot.exportDesktop({ projectDir: project.dir, platform: 'windows', outputDir }, going)).toMatchObject({ entry: 'Race.zip', warnings: [] })
-    expect(await readdir(outputDir)).toEqual(['Race.zip'])
+    for (const platform of ['windows', 'macos', 'web'] as const) expect(await made.ctx.godot.exportUnavailable(project.dir, platform, going)).toBeUndefined()
+    for (const platform of ['windows', 'macos'] as const) {
+      const outputDir = join(exports, 'desktop', platform)
+      expect(await made.ctx.godot.exportDesktop({ projectDir: project.dir, platform, outputDir }, going)).toMatchObject({ platform, entry: 'Race.zip' })
+      expect(await readdir(outputDir)).toEqual(['Race.zip'])
+    }
     const web = await made.ctx.godot.exportWeb({ projectDir: project.dir, outputDir: join(exports, 'web') }, going)
     expect(web).toMatchObject({ entry: 'index.html', fileName: 'Race' })
     expect(await readdir(join(exports, 'web'))).toContain('index.html')

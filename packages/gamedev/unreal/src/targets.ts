@@ -66,6 +66,12 @@ export interface OwnTarget {
    * absent where the build's editor needs none.
    */
   readonly plugin?: string
+  /**
+   * The folder that stands in for Apple's Metal Developer Tools, as a forward-slash path below the build's folder; only the
+   * add-on for Mac games on Windows has one. Unreal asks for these tools before it compiles shaders for Macs, also where
+   * Apple's shader converter, which the build holds, makes every one.
+   */
+  readonly metal?: string
   /** What only a browser game takes; absent for the other systems. */
   readonly web?: OwnWebTarget
   /** The add-on's files, as forward-slash paths below the build's folder. */
@@ -86,6 +92,7 @@ const Target = z.object({
   gamePlugins: z.array(z.string()),
   shaderPlugins: z.array(z.string()),
   plugin: InnerPath.optional(),
+  metal: InnerPath.optional(),
   web: z.object({
     sdk: InnerPath,
     notices: InnerPath,
@@ -114,9 +121,9 @@ export async function readOwnTarget(root: string, platform: GameExportPlatform, 
   const text = await readFile(join(root, targetFile(platform)), 'utf8').catch((_missing: unknown) => undefined)
   const parsed = Target.safeParse(text === undefined ? undefined : parseJson(text))
   if (!parsed.success || parsed.data.build !== build) return undefined
-  const { id, gamePlugins, shaderPlugins, plugin, web, files } = parsed.data
+  const { id, gamePlugins, shaderPlugins, plugin, metal, web, files } = parsed.data
   return {
     id, gamePlugins: new Set(gamePlugins), shaderPlugins, files,
-    ...plugin === undefined ? {} : { plugin }, ...web === undefined ? {} : { web },
+    ...plugin === undefined ? {} : { plugin }, ...metal === undefined ? {} : { metal }, ...web === undefined ? {} : { web },
   }
 }

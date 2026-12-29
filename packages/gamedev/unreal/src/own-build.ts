@@ -521,8 +521,7 @@ export class OwnBuildInstaller {
     const { platform: computer, root, version } = this.options
     const missing: GameExportPlatform[] = []
     for (const { platform, name } of Object.values(GAME_TARGETS)) {
-      // Only a Mac packages games for Macs.
-      if (platform === 'macos' || name === computer.name || await exists(join(root, version, targetFile(platform)), 'file')) continue
+      if (name === computer.name || await exists(join(root, version, targetFile(platform)), 'file')) continue
       if ((await this.findTarget(platform, signal)).state === 'downloadable') missing.push(platform)
     }
     return missing

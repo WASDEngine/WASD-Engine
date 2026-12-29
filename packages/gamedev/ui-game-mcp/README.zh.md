@@ -1,5 +1,5 @@
 ---
-description: "WASD Engine MCP 服务器的浏览器部分，面向需要修改「使用其他智能体设置」（桌面引导的设置步骤及其「搭配其他智能体」卡片上的标志，以及设置中的「其他智能体」分区）及其智能体标志、设置提示词、连接状态与制作游戏方式的选择（主栏右上角的切换器也能更改这一选择），修改用户搭配其他智能体制作游戏时代替对话的项目视图及填充每个项目方块的 slot，或修改窗口如何打开已连接 agent 启动游戏所在会话的维护者。"
+description: "WASD Engine MCP 服务器的浏览器部分，面向需要修改「使用其他智能体设置」（桌面引导的设置步骤及其「搭配其他智能体」卡片上的标志，以及设置中的「其他智能体」分区）及其智能体标志、设置提示词、连接状态与制作游戏方式的选择（主栏右上角的切换器也能更改这一选择），修改用户搭配其他智能体制作游戏时代替对话的项目视图、填充每个项目方块的 slot 及其上方的邀请好友横幅，或修改窗口如何打开已连接 agent 启动游戏所在会话的维护者。"
 kind: "package-reference"
 ---
 
@@ -55,6 +55,8 @@ fork 补丁文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasdengin
 
 选择「搭配其他智能体」期间，主栏以 **你的游戏** 代替对话：大标题下方以左对齐网格中的正方形方块列出 WASD Engine 知道的每个游戏项目，方块下方是标题和文件夹，再下方是按钮，按项目或其会话的最近一次更改由近到远排列，并标出窗口正在显示其会话的项目。侧栏在 **Game projects** 下把同样的游戏列为按钮，代替按文件夹展开的会话，并标出当前项目；点击会打开项目的会话，从而标出并滚动到它的方块；在窄栏中每个游戏显示为首字母。点击方块中胶囊按钮以外的位置也会打开项目。从这两处打开项目时，窗口一绘出该项目会话的右栏，右栏就会展开（最多等待 5 秒）：视图遮住了对话标题栏，而展开已收起右栏的按钮就在标题栏中，因此右栏会带着项目的「游戏」标签页和文件预览重新出现。还没有项目时，视图显示一张外观与项目卡片相同的 **新游戏** 卡片，点击后会像首次点击 **创作** 那样，通过 `workspace/game-project-request` 事件打开 [`ui-workspace`](../../client/ui-workspace/README.zh.md) 的“创建游戏项目”对话框；卡片右侧是与卡片方块等高的设置提示词（视图较窄时移到卡片下方），请用户让 agent 制作一个游戏；只要保持这一选择，侧栏底部还会显示 agent 的状态（位于其他各行之上，仅在工具安装进度之下）：有 agent 用服务器的当前令牌调用过 WASD Engine 后（包括 Host 上次启动之前的调用），以绿色对勾显示 **已连接到** 该 agent；在此之前显示 **重新连接你的智能体**；agent 用旧令牌调用后，以警告图标显示 **重新设置** 该 agent；服务器启动中或已停止时显示相应状态。服务器不保持连接，因此“已连接”指有过使用当前令牌的调用；“已连接”与“重新连接”的对话框都会说明：在 WASD Engine 关闭时开始的 agent 会话需要新建会话，或在 Claude Code 中通过 `/mcp` 重新连接。点击后在对话框中打开设置提示词；没有 agent 连接时，对话框说明 agent 会在下一个会话中自动重新连接（令牌在重启后保持不变），否则请再次粘贴提示词；对用旧令牌调用的 agent，对话框请用户把提示词再次粘贴给它。对话仍注册在视图之下，选择改回时重新显示；右栏保留其会话，因此试玩中游戏的「游戏」标签页保持打开。
 
+已登录账号有邀请链接时，标题上方显示邀请好友横幅，与网站的账号页面相同：链接及其 **复制链接** 按钮（复制后有一秒显示「已复制」），说明链接如何带来免费额度的三个步骤，以及用户夜晚的营地：已加入的好友站在营地五个位置中的一个，即将加入的好友以半透明显示，下方一行文字给出两者的人数。营地的篝火和星星动约十秒后静止，因为一直在动的图画会在视图打开期间持续占用处理器。横幅只显示人数，不显示好友是谁，也不显示额度的多少。它从 [`ui-settings-account`](../../client/ui-settings-account/README.zh.md) 的 `accountUi.referral` 读取链接，按主栏宽度布局，主栏窄于 500px 时不显示营地。视图打开时停在顶部，只有当前项目的方块不在可见范围内时，才会滚动到它。
+
 每个项目的方块承载三个 slot，视图只在显示期间于根作用域声明它们，所有者都是 `{ workspaceId, projectDir, title }`：单一 slot `game-mcp.projects.cover` 是填满正方形的画面，位于视图的占位图之上，占位图是一张带标题首字母的深色卡片，画面未覆盖方块时显示；单一 slot `game-mcp.projects.play` 是正方形中央的按钮，项目文件夹里有了游戏或无法读取时，方块才会显示它；列表 slot `game-mcp.projects.actions` 是标题下方的按钮，按 `order` 渲染。在项目下方（没有项目时在 **新游戏** 卡片和设置提示词下方），单一 slot `game-mcp.projects.areas` 承载一个与视图栏同宽的区域，所有者为 `{}`；视图以 CSS 长度 `--dsh-game-projects-inset` 给出栏的左右内边距，区域可以让内容穿过这段内边距，延伸到视图边缘。随产品提供的插件会填充它们：
 
 | Slot | 顺序 | 条目 | 包 | 作用 |
@@ -91,7 +93,7 @@ fork 补丁文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasdengin
 
 浏览器插件最先挂载生成的 `gameMcp` Remote 贡献，最后撤下它。在等待 `remote.gameMcp` 的作用域中，它注册自己的词典与 `game-mcp/reveal` 订阅；当 Peer 可以调用 `gameMcp/watch` 时，再通过 `ctx.slots.inject()` 把 `AgentSetupStep` 注册到 `settings.account.onboarding.agents`，把 `AgentLogoRow` 注册到 `settings.account.onboarding.agent-logos`，把 `AgentSetupSection` 注册到 `settings.section`，并以链接图标 `AgentSetupIcon` 作为其导航图标。引导只在桌面应用中声明这些 slot，因此 Web UI 只有该分区。视图流在第一个订阅者出现时打开，在最后一个订阅者离开时关闭，因此两者都未显示时不会发出任何 Remote 调用。
 
-插件通过 `configForms` 从 `ui-settings-account` 条目读取引导进度，该分区也把选择保存到那里。`workflow` 为 `agent` 期间，插件把 `AgentProjects` 以对话的键 `conversation`、优先级 -1 注册到 `main`，排在对话自身的注册之前，并带有子 slot `game-mcp.projects.actions`、`game-mcp.projects.cover`、`game-mcp.projects.play`、`game-mcp.start.engine` 与 `game-mcp.projects.areas`；把 `AgentProjectList` 以优先级 -1 注册到单一 slot `sidebar.workspaces`，排在仍保持注册的工作区浏览器之前，并通过 `uiWorkspace.openWorkspace` 打开项目；同时把 `AgentSetupLink` 以 order -10 注册到 `sidebar.footer.action`，排在侧栏底部其他行之前。选择改变时撤下这三项注册，视图的 slot 及其条目随之移除。视图通过标准 slot 属性 `useWorkspaces` 与 `useSessions` 读取工作区与会话列表，并用 `renderSlot` 渲染每个项目的 slot 和项目下方的区域。
+插件通过 `configForms` 从 `ui-settings-account` 条目读取引导进度，该分区也把选择保存到那里。`workflow` 为 `agent` 期间，插件把 `AgentProjects` 以对话的键 `conversation`、优先级 -1 注册到 `main`，排在对话自身的注册之前，并带有子 slot `game-mcp.projects.actions`、`game-mcp.projects.cover`、`game-mcp.projects.play`、`game-mcp.start.engine` 与 `game-mcp.projects.areas`；把 `AgentProjectList` 以优先级 -1 注册到单一 slot `sidebar.workspaces`，排在仍保持注册的工作区浏览器之前，并通过 `uiWorkspace.openWorkspace` 打开项目；同时把 `AgentSetupLink` 以 order -10 注册到 `sidebar.footer.action`，排在侧栏底部其他行之前。选择改变时撤下这三项注册，视图的 slot 及其条目随之移除。视图通过标准 slot 属性 `useWorkspaces` 与 `useSessions` 读取工作区与会话列表，并用 `renderSlot` 渲染每个项目的 slot 和项目下方的区域。邀请好友横幅的链接来自 `accountUi` 服务，该服务存在期间插件会跟随它；没有该服务时，视图不显示横幅。
 
 | 文件 | 作用 |
 |---|---|
@@ -101,6 +103,7 @@ fork 补丁文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasdengin
 | [`src/client/source.ts`](src/client/source.ts) | 视图流及其重新打开 |
 | [`src/client/AgentSetup.tsx`](src/client/AgentSetup.tsx)、[`src/client/AgentSetup.module.css`](src/client/AgentSetup.module.css) | 智能体标志、提示词框、该步骤、这一选择与该分区 |
 | [`src/client/AgentProjects.tsx`](src/client/AgentProjects.tsx)、[`src/client/AgentProjects.module.css`](src/client/AgentProjects.module.css) | 项目视图 |
+| [`src/client/ReferFriends.tsx`](src/client/ReferFriends.tsx)、[`src/client/ReferFriends.module.css`](src/client/ReferFriends.module.css) | 项目上方的邀请好友横幅 |
 | [`src/client/ProjectButtons.tsx`](src/client/ProjectButtons.tsx)、[`src/client/ProjectButtons.module.css`](src/client/ProjectButtons.module.css) | 项目方块中央的按钮，随其文件夹变化 |
 | [`src/client/StartDeveloping.tsx`](src/client/StartDeveloping.tsx)、[`src/client/StartDeveloping.module.css`](src/client/StartDeveloping.module.css) | 「开始开发」的对话框及其选择 |
 | [`src/client/KeepDeveloping.tsx`](src/client/KeepDeveloping.tsx)、[`src/client/KeepDeveloping.module.css`](src/client/KeepDeveloping.module.css) | 「继续开发」的对话框 |
@@ -110,7 +113,7 @@ fork 补丁文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasdengin
 | [`src/client/open-game.ts`](src/client/open-game.ts) | 从方块或游戏列表打开项目，并展开其会话的右栏 |
 | [`src/client/AgentSetupLink.tsx`](src/client/AgentSetupLink.tsx)、[`src/client/AgentSetupLink.module.css`](src/client/AgentSetupLink.module.css) | 侧栏底部的 agent 状态一行及其对话框 |
 | [`src/client/projects.ts`](src/client/projects.ts) | 视图的 slot、项目各 slot 的所有者与项目的排列顺序 |
-| [`src/client/assets/`](src/client/assets/) | 智能体标志，以及 `start/` 中「开始开发」各项选择的图片 |
+| [`src/client/assets/`](src/client/assets/) | 智能体标志、`refer/` 中邀请好友横幅的图画（网站的账号页面也使用它们），以及 `start/` 中「开始开发」各项选择的图片 |
 | [`src/client/locales.ts`](src/client/locales.ts) | 八种语言的 `gameMcp` 词典 |
 
 </details>

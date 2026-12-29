@@ -562,6 +562,11 @@ export interface GameZipRequest {
    * that permission, and a link stays a link.
    */
   readonly files: readonly string[]
+  /**
+   * Those of the files that may run whatever the disk says of them, such as the program of a Mac game's app that Windows
+   * packaged, whose disks keep no such permission; none without it.
+   */
+  readonly programs?: readonly string[]
   /** What comes before each path in the ZIP file, such as `Race.app/`; nothing without it. */
   readonly prefix?: string
   /** Absolute path of the ZIP file, where nothing is. */
