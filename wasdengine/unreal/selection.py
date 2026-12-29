@@ -21,6 +21,8 @@ from runtime_archive import RuntimeToolError
 ENGINE = "Engine"
 BINARIES = "Engine/Binaries/Mac"
 WIN_BINARIES = "Engine/Binaries/Win64"
+# The files of a packaged Mac game's app beside its program, taken from the app that Xcode makes around the game program.
+GAME_APP = "GameApp"
 # WinPlatform.Automation.cs stages both redistributables for -prereqs, even for an x64 game.
 WIN_REDIST = "Engine/Extras/Redist/en-us"
 WIN_REQUIRED = (

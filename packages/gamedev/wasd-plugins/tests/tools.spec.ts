@@ -438,13 +438,13 @@ describe('wasdToolDefinitions', () => {
     expect(own.output.render({}, seen).map(block => block.type)).toEqual(['text'])
   })
 
-  it('tells the agent that a release builds for desktop first, asks the user where to share it and which builds, recommending Explore and the Web, checks a Web build before it uploads it, and changes nothing in the game', () => {
+  it('tells the agent that a release builds for Windows, macOS, and the Web, asks the user where to share it and which builds, recommending Explore and the Web, checks a Web build before it uploads it, and changes nothing in the game', () => {
     const definitions = wasdToolDefinitions(host(), LENGTHS)
     const release = definitions.find(definition => definition.name === 'wasd_release_game')!
-    expect(release.description).toContain('Release the game on WASD Engine: build it for Windows and macOS, upload both builds as the game\'s next version (1, 2, 3, ...) with its preview, and return its share link.')
+    expect(release.description).toContain('Release the game on WASD Engine: build it for Windows, macOS, and the Web, upload the builds as the game\'s next version (1, 2, 3, ...) with its preview, and return its share link.')
     expect(release.description).toContain('Unless the user already chose, as a request that names the arguments does, first ask them where to share the game, Explore page link (recommended) or Private link, and which builds to release, Windows / Mac / Web (recommended) or Windows / Mac download only.')
-    expect(release.description).toContain('With web true, a Web check opens a Godot game\'s Web build in a browser before anything is uploaded: when the game does not start, crashes, stops answering, or prints errors there, the call publishes nothing and fails with what the check saw and a screenshot of the page.')
-    expect(release.description).toContain('a desktop platform that this computer cannot build it for, as macOS on a Windows PC, is left out, and the result says why, which you tell the user.')
+    expect(release.description).toContain('A Web check opens a Godot game\'s Web build in a browser before anything is uploaded: when the game does not start, crashes, stops answering, or prints errors there, the call publishes nothing and fails with what the check saw and a screenshot of the page.')
+    expect(release.description).toContain('a platform that this computer cannot build it for is left out, and the result says why, which you tell the user.')
     expect(release.description).toContain('release the game as it is: do not change it in the same turn.')
     expect(release.parameters).toMatchObject({
       properties: {
@@ -575,9 +575,9 @@ describe('wasdMcpProvider', () => {
     folders.push(dir)
     await writeFile(join(dir, 'web-check.jpg'), 'SHOT')
     const provider = wasdMcpProvider(wasdToolDefinitions(host(), LENGTHS, 'connected'), credits(), EXPLORE)
-    expect(provider.instructions).toContain('wasd_release_game builds the project for Windows and macOS and publishes both builds as the game\'s next numbered version on WASD Engine with the recorded preview')
-    expect(provider.instructions).toContain('web true also publishes a Web build, which the page then also plays in a browser; visibility public also lists the game on Explore, and private keeps it off.')
-    expect(provider.instructions).toContain('Release the game as it is: with web true, wasd_release_game first checks a Godot game\'s Web build in a browser and publishes nothing when the game does not start, crashes, stops answering, or prints errors there; then tell the user what the check found, and change the game only when they ask.')
+    expect(provider.instructions).toContain('wasd_release_game builds the project for Windows, macOS, and the Web and publishes the builds as the game\'s next numbered version on WASD Engine with the recorded preview')
+    expect(provider.instructions).toContain('web false leaves the Web build out; visibility public also lists the game on Explore, and private keeps it off.')
+    expect(provider.instructions).toContain('Release the game as it is: wasd_release_game first checks a Godot game\'s Web build in a browser and publishes nothing when the game does not start, crashes, stops answering, or prints errors there; then tell the user what the check found, and change the game only when they ask.')
     const exporter = provider.tools().find(tool => tool.name === 'wasd_export_web')!
     const release = provider.tools().find(tool => tool.name === 'wasd_release_game')!
     const exported = JSON.parse(JSON.stringify({

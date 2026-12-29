@@ -3,8 +3,8 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/gamedev/wasd-plugins/README.md
 /:
-  en: 91367d6074b81678
-  zh: 0210a8f33065dff3
+  en: b0708cd647e64069
+  zh: 0152adf06d5ea1b3
 /deepseek-ai-dsh-wasd-plugins:
   en: cb5ec703da430be8
   zh: d206a2431aaa3c7e
@@ -21,17 +21,17 @@
   en: 81bf30345d7df93d
   zh: 9d7e8c07854dacdd
 /deepseek-ai-dsh-wasd-plugins/use-this-package/the-tools:
-  en: 5191fe8983c95335
-  zh: 171f1ab6a6497cd8
+  en: 2b2f2170a96ffcee
+  zh: a34bf429ae2beb7d
 /deepseek-ai-dsh-wasd-plugins/use-this-package/multiplayer:
   en: c62d141d16d1257a
   zh: 34ebbb5dd247c8a6
 /deepseek-ai-dsh-wasd-plugins/use-this-package/the-export-share-and-multiplayer-buttons:
-  en: 45997d9400dc4670
-  zh: a2daba7d39500987
+  en: 6199223beae89661
+  zh: fa21507450b654f6
 /deepseek-ai-dsh-wasd-plugins/use-this-package/the-share-card:
-  en: a72d0a24984a96e2
-  zh: 6e561a6ce7089b09
+  en: 9b28cc5f8b923349
+  zh: be98bf0681284d63
 /deepseek-ai-dsh-wasd-plugins/use-this-package/the-launch-page-tab:
   en: 2c544afba1886dce
   zh: 2728260b2d57663d
@@ -66,11 +66,11 @@
   en: 4569c30d38d0009c
   zh: 3db1377eb0f3c532
 /deepseek-ai-dsh-wasd-plugins/model-experience/tool-declarations/what-the-model-sees:
-  en: 03e177521b970415
-  zh: 8f9804c608e6a168
+  en: 2fed044aef3c15f9
+  zh: 16889dde017923bc
 /deepseek-ai-dsh-wasd-plugins/model-experience/tool-declarations/token-effect:
-  en: 0b3720b50d0e575a
-  zh: dfdffcb7d109c6f0
+  en: cf66291987881f3e
+  zh: bad6ec5597ca4d70
 /deepseek-ai-dsh-wasd-plugins/model-experience/tool-declarations/kv-cache-effect:
   en: 206f2b3c2d289a21
   zh: f5084c9373791a6d

@@ -1,0 +1,4 @@
+; What metal.c takes of Windows, from which the linker makes the library that it links.
+LIBRARY bcrypt.dll
+EXPORTS
+BCryptHash

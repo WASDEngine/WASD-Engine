@@ -4,8 +4,9 @@
 # and selection.py choose out of that engine, and pack them into <out>/release/, which manifest-<source>.json lists.
 # The installed engine stays as it was: the compilers work in an APFS clone of it under <out>. --install also unpacks
 # the archives into <root>/darwin-arm64/, where a source checkout's Unreal plugin looks for the build before it
-# downloads one. --windows-addon makes what the Mac build needs besides to package games for Windows, and --web-addon what
-# the builds for macOS and Windows need to package games for browsers. BUILD.md describes the build, its add-ons and manifests, and what Epic's license asks before a release.
+# downloads one. --windows-addon makes what the Mac build needs besides to package games for Windows, --mac-addon what the
+# Windows build needs to package games for Macs, and --web-addon what both need to package games for browsers. BUILD.md
+# describes the build, its add-ons and manifests, and what Epic's license asks before a release.
 #
 # Usage: wasdengine/unreal/build.sh --out <dir> [options]
 #
@@ -24,10 +25,12 @@
 #   --windows-addon <manifest>  only make the add-on for packaging games for Windows, from the archives of both systems
 #                               beside this manifest, and pack it beside them with a new manifest; --install then
 #                               installs the Mac build with it
+#   --mac-addon <manifest>      the same for packaging games for Macs on Windows; --install then installs the Windows
+#                               build with it, which this Mac cannot run
 #   --web-addon <manifest>      the same for packaging games for browsers, for each system that the manifest lists, from
 #                               its archives and an engine to which the Epic Games Launcher added platform_Wasm
-#   --emsdk <dir>               the SDK of Emscripten for --web-addon, in the version that Epic's component names
-#                               (default $WASM_EMSDK_ROOT)
+#   --emsdk <dir>               the SDK of Emscripten for --web-addon, in the version that Epic's component names, and for
+#                               --mac-addon, which takes its linker in any version (default $WASM_EMSDK_ROOT)
 #   -h, --help                  print this help
 set -euo pipefail
 
@@ -44,6 +47,7 @@ parts_from=
 install_root=
 plugin_only=false
 windows_addon=
+mac_addon=
 web_addon=
 emsdk=${WASM_EMSDK_ROOT:-}
 while [ "$#" -gt 0 ]; do
@@ -56,6 +60,7 @@ while [ "$#" -gt 0 ]; do
     --parts-from) parts_from=$(option_value "$@") ;;
     --install) install_root=$(option_value "$@") ;;
     --windows-addon) windows_addon=$(option_value "$@") ;;
+    --mac-addon) mac_addon=$(option_value "$@") ;;
     --web-addon) web_addon=$(option_value "$@") ;;
     --emsdk) emsdk=$(option_value "$@") ;;
     --plugin-only)
@@ -83,13 +88,18 @@ fi
 alone=0
 if $plugin_only; then alone=$((alone + 1)); fi
 if [ -n "$windows_addon" ]; then alone=$((alone + 1)); fi
+if [ -n "$mac_addon" ]; then alone=$((alone + 1)); fi
 if [ -n "$web_addon" ]; then alone=$((alone + 1)); fi
-[ "$alone" -le 1 ] || die "--plugin-only, --windows-addon, and --web-addon each make one thing alone; pass one of them"
+[ "$alone" -le 1 ] || die "--plugin-only, --windows-addon, --mac-addon, and --web-addon each make one thing alone; pass one of them"
 browsers=Engine/Platforms/Wasm/Build/EmscriptenVersion.txt
 if [ -n "$web_addon" ]; then
   [ -f "$engine/$browsers" ] || die "$engine lacks Epic's component for browsers; add platform_Wasm in the Epic Games Launcher"
   [ -n "$emsdk" ] || die "--web-addon needs the SDK of Emscripten $(cat "$engine/$browsers"): pass --emsdk <dir>"
   emsdk=$(cd "$emsdk" && pwd -P)
+fi
+if [ -n "$mac_addon" ]; then
+  lld=$emsdk/upstream/bin/lld
+  [ -n "$emsdk" ] && [ -x "$lld" ] || die "--mac-addon needs the linker of Emscripten's SDK: pass --emsdk <dir>"
 fi
 
 python=(python3 -I -B "$script_dir/runtime.py")
@@ -97,6 +107,41 @@ if [ "$alone" -eq 0 ]; then
   "${python[@]}" check-creator --engine "$engine"
 fi
 out=$(absolute_dir "$out_dir")
+
+# Installs the build for $2 with the add-ons that manifest $1 lists, if asked.
+install_addons() {
+  if [ -n "$install_root" ]; then
+    "${python[@]}" install --manifest "$1" --target "$2" --root "$(absolute_dir "$install_root")"
+  fi
+  log "made $1"
+}
+
+if [ -n "$mac_addon" ]; then
+  rm -rf "$out/metal" "$out/mac-addon" "$out/builds"
+  log "compiling what stands in for Apple's Metal Developer Tools on Windows"
+  mkdir "$out/metal"
+  # Without a C library: its start, its memory functions, and its probe of the stack are missing.
+  clang --target=x86_64-pc-windows-msvc -Os -Wall -Werror -ffreestanding -fno-builtin -nostdlib -mno-stack-arg-probe \
+    -c "$script_dir/metal-stand-in/metal.c" -o "$out/metal/metal.obj"
+  for library in kernel32 bcrypt; do
+    "$lld" -flavor link /lib /nologo /machine:x64 "/def:$script_dir/metal-stand-in/$library.def" "/out:$out/metal/$library.lib"
+  done
+  # Unreal starts it once for each shader. As a program for Windows' desktop it gets no console, for which Windows would
+  # start another program each time. /Brepro leaves the time out of the program, so that the same source makes the same
+  # add-on.
+  "$lld" -flavor link /nologo /machine:x64 /subsystem:windows /entry:start /nodefaultlib /Brepro \
+    "$out/metal/metal.obj" "$out/metal/kernel32.lib" "$out/metal/bcrypt.lib" "/out:$out/metal/metal.exe"
+  for target in darwin-arm64 win32-x64; do
+    log "unpacking the build for $target"
+    "${python[@]}" install --manifest "$mac_addon" --target "$target" --root "$out/builds" >/dev/null
+  done
+  "${python[@]}" stage-mac-addon --engine "$engine" --windows "$out/builds/win32-x64" --mac "$out/builds/darwin-arm64" \
+    --source "$script_dir/targets/macos" --metal "$out/metal/metal.exe" --stage "$out/mac-addon"
+  manifest=$("${python[@]}" package-addon --stage "$out/mac-addon" --manifest "$mac_addon" --target win32-x64 ${release:+--release "$release"})
+  install_addons "$manifest" win32-x64
+  exit 0
+fi
+
 clone=$out/engine
 version_file=Engine/Build/Build.version
 if [ -d "$clone" ] && ! cmp -s "$engine/$version_file" "$clone/$version_file"; then
@@ -136,14 +181,6 @@ compile_game() {
     >"$out/$folder-$configuration.log" 2>&1 || die "compiling the game program failed; $out/$folder-$configuration.log holds the log"
 }
 
-# Installs the Mac build with the add-ons that manifest $1 lists, if asked.
-install_addons() {
-  if [ -n "$install_root" ]; then
-    "${python[@]}" install --manifest "$1" --target darwin-arm64 --root "$(absolute_dir "$install_root")"
-  fi
-  log "made $1"
-}
-
 if [ -n "$web_addon" ]; then
   rm -rf "$out/web-game" "$out/web-addon" "$out/builds"
   cp -R "$script_dir/game" "$out/web-game"
@@ -158,7 +195,7 @@ if [ -n "$web_addon" ]; then
     manifest=$("${python[@]}" package-addon --stage "$out/web-addon/$target" --manifest "$manifest" --target "$target" \
       ${release:+--release "$release"})
   done
-  install_addons "$manifest"
+  install_addons "$manifest" darwin-arm64
   exit 0
 fi
 
@@ -175,7 +212,7 @@ if [ -n "$windows_addon" ]; then
   "${python[@]}" stage-windows-addon --engine "$engine" --mac "$out/builds/darwin-arm64" --windows "$out/builds/win32-x64" \
     --source "$script_dir/targets/windows" --plugin "$out/addon-plugin" --stage "$out/addon"
   manifest=$("${python[@]}" package-addon --stage "$out/addon" --manifest "$windows_addon" ${release:+--release "$release"})
-  install_addons "$manifest"
+  install_addons "$manifest" darwin-arm64
   exit 0
 fi
 

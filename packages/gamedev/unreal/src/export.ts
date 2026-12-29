@@ -96,7 +96,6 @@ export function gameExporter(host: ExportHost): GameEngineExporter {
   /** Why an engine cannot package games for a system, or undefined when it can, perhaps after a download. */
   const missing = async (engine: UnrealEngine, platform: GameExportPlatform, signal: AbortSignal): Promise<string | undefined> => {
     if (nativeTarget(engine.platform).platform === platform) return undefined
-    if (platform === 'macos') return 'Unreal Engine packages games for macOS only on a Mac.'
     return await host.targetUnavailable(platform, signal)
   }
 
@@ -134,7 +133,9 @@ export function gameExporter(host: ExportHost): GameEngineExporter {
       return await stage(projectDir, platform, signal, async ({ made: { path }, project: { name }, engine, work, signal: going }) => {
         const all = await folderFiles(path)
         // The lists of files that Unreal writes beside a game for Windows are for its own tools.
-        const content = platform === 'macos' ? { files: all, prefix: `${name}.app/` } : { files: all.filter(file => !/^Manifest_[^/]*$/u.test(file)) }
+        const content = platform === 'macos'
+          ? { files: all, programs: [`Contents/MacOS/${name}`], prefix: `${name}.app/` }
+          : { files: all.filter(file => !/^Manifest_[^/]*$/u.test(file)) }
         const entry = `${name}.zip`
         const folder = join(work, 'export')
         await mkdir(folder)

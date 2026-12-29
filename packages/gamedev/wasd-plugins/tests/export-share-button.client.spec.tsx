@@ -168,38 +168,41 @@ describe('ExportShareButton', () => {
     fireEvent.click(within(dialog).getByRole('radio', { name: new RegExp(en['share.export'], 'u') }))
     fireEvent.click(benchmark()!)
     await confirm(dialog, en['share.confirmExport'])
-    expect(startExport).toHaveBeenCalledWith(SESSION, ['windows', 'macos'], true)
+    expect(startExport).toHaveBeenCalledWith(SESSION, ['windows', 'macos', 'web'], true)
     expect(exportCalls(['windows', 'web'], undefined, true)).toContain('"platforms":["windows"],"benchmark":true}')
     expect(exportCalls(['web'], undefined, true)).not.toContain('benchmark')
   })
 
-  it('exports for the checked platforms, the two desktop ones at first, and needs at least one', async () => {
+  it('exports for the checked platforms, Windows, macOS, and the Web each time it opens, and needs at least one', async () => {
     const { startExport, startShare } = button({ path: '/games/neon' })
-    const dialog = await openDialog()
+    let dialog = await openDialog()
     fireEvent.click(within(dialog).getByRole('radio', { name: new RegExp(en['share.export'], 'u') }))
     expect(within(dialog).queryByRole('textbox')).toBeNull()
     expect(within(dialog).getByText(en['export.where'])).toBeTruthy()
-    const boxes = within(dialog).getAllByRole<HTMLInputElement>('checkbox').slice(0, 5)
+    const platforms = () => within(dialog).getAllByRole<HTMLInputElement>('checkbox').slice(0, 5)
+    const boxes = platforms()
     expect(within(dialog).getByRole<HTMLInputElement>('checkbox', { name: en['export.benchmark'] }).checked).toBe(false)
     expect(boxes.map(name)).toEqual([en['desktop.windows'], en['desktop.macos'], en['export.web'], en['export.android'], en['export.ios']])
-    expect(boxes.map(box => box.checked)).toEqual([true, true, false, false, false])
+    expect(boxes.map(box => box.checked)).toEqual([true, true, true, false, false])
     // Each row shows its platform's mark, and its checkbox is described by what the platform builds.
     expect(boxes.map(mark)).toEqual(['windows', 'macos', 'web', 'android', 'ios'])
     expect(boxes.map(description)).toEqual([
       en['export.windowsHint'], en['export.macosHint'], en['export.webHint'], en['export.androidHint'], en['export.iosHint'],
     ])
-    const [windows, macos] = boxes as [HTMLInputElement, HTMLInputElement]
-    fireEvent.click(windows)
-    fireEvent.click(macos)
+    const [windows, macos, web] = boxes as [HTMLInputElement, HTMLInputElement, HTMLInputElement]
+    for (const box of [windows, macos, web]) fireEvent.click(box)
     expect(within(dialog).getByRole<HTMLButtonElement>('button', { name: en['share.confirmExport'] }).disabled).toBe(true)
     // The platforms build in the order the list shows them, whatever order they were checked in.
     fireEvent.click(within(dialog).getByRole('checkbox', { name: en['export.ios'] }))
-    fireEvent.click(within(dialog).getByRole('checkbox', { name: en['export.web'] }))
+    fireEvent.click(web)
     fireEvent.click(macos)
     fireEvent.click(within(dialog).getByRole('checkbox', { name: en['export.android'] }))
     await confirm(dialog, en['share.confirmExport'])
     expect(startExport).toHaveBeenCalledWith(SESSION, ['macos', 'web', 'android', 'ios'])
     expect(startShare).not.toHaveBeenCalled()
+    dialog = await openDialog()
+    fireEvent.click(within(dialog).getByRole('radio', { name: new RegExp(en['share.export'], 'u') }))
+    expect(platforms().map(box => box.checked)).toEqual([true, true, true, false, false])
   })
 
   it('lists the desktop builds every share includes, each with its mark, and offers the Web build as the one platform to check', async () => {
@@ -237,7 +240,7 @@ describe('ExportShareButton', () => {
       ['windows', false, true, en['export.unavailable']], ['macos', true, false, en['export.unrealMacosHint']],
       ['web', false, true, en['export.unavailable']], ['android', false, true, en['export.unavailable']], ['ios', false, true, en['export.unavailable']],
     ])
-    // The one platform left is the last to uncheck: Windows, checked by default, is no choice here.
+    // The one platform left is the last to uncheck: Windows and the Web, checked by default, are no choices here.
     const exports = within(dialog).getByRole<HTMLButtonElement>('button', { name: en['share.confirmExport'] })
     const macos = within(dialog).getByRole('checkbox', { name: en['desktop.macos'] })
     fireEvent.click(macos)
@@ -275,7 +278,7 @@ describe('ExportShareButton', () => {
     expect(within(dialog).getByText(t('share.loadFailed', { message: 'The Host is not reachable.' }))).toBeTruthy()
     expect([offered(), exports.disabled]).toEqual([true, false])
     await confirm(dialog, en['share.confirmExport'])
-    expect(startExport).toHaveBeenCalledExactlyOnceWith(SESSION, ['windows', 'macos'])
+    expect(startExport).toHaveBeenCalledExactlyOnceWith(SESSION, ['windows', 'macos', 'web'])
   })
 
   it('shows what the project holds now, not what an earlier opening of the dialog hears late', async () => {
@@ -401,9 +404,9 @@ describe('ProjectExportShareButton', () => {
     const exportChoice = () => within(dialog).getByRole<HTMLInputElement>('radio', { name: new RegExp(en['share.export'], 'u') })
     fireEvent.click(exportChoice())
     await confirm(dialog, en['agent.createPrompt'])
-    expect(prompt).toHaveBeenCalledExactlyOnceWith('/games/neon', { kind: 'export', platforms: ['windows', 'macos'] })
+    expect(prompt).toHaveBeenCalledExactlyOnceWith('/games/neon', { kind: 'export', platforms: ['windows', 'macos', 'web'] })
     const field = within(dialog).getByRole<HTMLTextAreaElement>('textbox', { name: en['agent.prompt'] })
-    expect(field.value).toContain('- `wasd_export_desktop` {"project":"/games/neon","platforms":["windows","macos"]}')
+    expect(field.value).toContain('- `wasd_export_desktop` {"project":"/games/neon","platforms":["windows","macos"]}\n- `wasd_export_web` {"project":"/games/neon","zip":true}')
     await confirm(dialog, en['agent.copy'])
     expect(within(dialog).getByRole('button', { name: en['agent.copyFailed'] })).toBeTruthy()
     expect([field.selectionStart, field.selectionEnd]).toEqual([0, field.value.length])

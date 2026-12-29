@@ -1,15 +1,15 @@
 ---
 name: godot-web
-description: Make a Godot game look right and run smoothly in browsers, where WASD Engine releases with a Web build play it with the Compatibility renderer (WebGL 2). Load for a requested browser target, Web export, or a problem reported in a browser or Web check.
+description: Make a Godot game look right and run smoothly in browsers, where the Web build of a WASD Engine release plays it with the Compatibility renderer (WebGL 2). Load for a requested browser target, Web export, or a problem reported in a browser or Web check.
 ---
 
 # Godot games on the Web
 
-WASD Engine releases are Windows and macOS builds that players install with the WASD Engine app; one with `web` true also plays in browsers, where Godot draws with the Compatibility renderer (WebGL 2) whatever renderer the project uses on desktop, and runs scripts and drawing on one thread. `game-look` has the order in which to build a 3D game's look with the add-ons that draw the same there.
+WASD Engine releases are Windows and macOS builds that players install with the WASD Engine app, and a Web build, unless `web` is false, that plays in browsers, where Godot draws with the Compatibility renderer (WebGL 2) whatever renderer the project uses on desktop, and runs scripts and drawing on one thread. `game-look` has the order in which to build a 3D game's look with the add-ons that draw the same there.
 
 ## Choose the renderer
 
-Use Forward+ for new desktop 3D games. For a Web-first project, put `renderer/rendering_method="gl_compatibility"` under `[rendering]` and `"GL Compatibility"` after the release in `config/features`. With either renderer, put `limits/opengl/max_renderable_lights=128` under `[rendering]` too. For optional Web builds keep the desktop renderer and test the fallback with `godot_run` and `web: true`.
+Use Forward+ for new desktop 3D games. For a Web-first project, put `renderer/rendering_method="gl_compatibility"` under `[rendering]` and `"GL Compatibility"` after the release in `config/features`. With either renderer, put `limits/opengl/max_renderable_lights=128` under `[rendering]` too. For the Web build of a desktop game keep the desktop renderer and test the fallback with `godot_run` and `web: true`.
 
 ## Write for the Compatibility renderer
 
@@ -51,6 +51,6 @@ Light, fog, and color values can look different in the two renderers: tune the b
 
 ## Check the Web build
 
-`wasd_export_web`, and `wasd_release_game` with `web` true, run a Web check: a browser opens the build, watches it start and run without input, and reports its start time, freezes, frame rate, draw calls, and the errors it printed, with findings that say what to fix and a screenshot. The export's result also names the project files that use what Web builds lack. While you build the game, fix what they report, look at the screenshot, and export again to check.
+`wasd_export_web`, and `wasd_release_game` unless `web` is false, run a Web check: a browser opens the build, watches it start and run without input, and reports its start time, freezes, frame rate, draw calls, and the errors it printed, with findings that say what to fix and a screenshot. The export's result also names the project files that use what Web builds lack. While you build the game, fix what they report, look at the screenshot, and export again to check.
 
-When the user asks to release, export, or share the game, do only that: release or export the game as it is and change none of its files in that turn. `wasd_release_game` with `web` true checks the Web build before it uploads anything and publishes nothing when the game does not start, crashes, stops answering, or prints errors in the browser. Then tell the user what the check found and change the game only when they ask; to publish the build as it is, which only the user decides, call it again with `check` set to false.
+When the user asks to release, export, or share the game, do only that: release or export the game as it is and change none of its files in that turn. `wasd_release_game` checks the Web build before it uploads anything and publishes nothing when the game does not start, crashes, stops answering, or prints errors in the browser. Then tell the user what the check found and change the game only when they ask; to publish the build as it is, which only the user decides, call it again with `check` set to false.
