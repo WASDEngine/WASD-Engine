@@ -15,7 +15,7 @@ import { classifyFailure, ImageApi, ImageRequestError } from '../src/api.ts'
 import * as ImageGeneration from '../src/index.ts'
 import { closestAspectRatio } from '../src/spec.ts'
 import { callTool, compose, text, TOKEN, type Composition } from './composition.ts'
-import { drawnImage, fakeImage, solidImage } from './fixtures.ts'
+import { drawnImage, fakeImage, pngChunks, solidImage, withPngChunk } from './fixtures.ts'
 
 let composition: Composition | undefined
 
@@ -64,6 +64,11 @@ const LIMIT = 'Usage limit reached: the AI usage that the WASD Engine Free plan 
 /** What a refused call's result carries in place of a value. */
 const REFUSED = { name: 'ImageGenerationError', code: 'IMAGE_REFUSED' }
 
+/** The XMP metadata in which a model names its image as made by AI, as Muse Image 2 does. */
+const AI_LABEL = '<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" '
+  + 'xmlns:iptcExt="http://iptc.org/std/Iptc4xmpExt/2008-02-29/" '
+  + 'iptcExt:DigitalSourceType="http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia"/></rdf:RDF></x:xmpmeta>'
+
 /** A red disc on a transparent background, as Nano Banana draws an icon asked to be transparent. */
 async function transparentDisc(size = 1024): Promise<Buffer> {
   return await drawnImage(size, size, `<circle cx="${String(size / 2)}" cy="${String(size / 2)}" r="${String(size * 0.3)}" fill="#c81e28"/>`)
@@ -81,7 +86,8 @@ describe('image_generate with prompt and path', () => {
       format: 'png', width: 1024, height: 1024, replaced: false, images: [], aspectRatio: '1:1', size: '1K', model: 'gemini-nano-banana-3',
     })
     expect(current.api.requests).toEqual([{
-      method: 'POST', path: '/v1/images/generate', token: TOKEN,
+      // The API gives the images of the models beside Nano Banana 3 only to a request that credits them.
+      method: 'POST', path: '/v1/images/generate', token: TOKEN, credits: 'muse-image, ming-image',
       body: { prompt: 'A red health potion, flat magenta background', images: [], aspect_ratio: '1:1', size: '1K' },
     }])
     expect(current.account.resolved).toEqual([`${current.api.origin}/v1/images/generate`])
@@ -217,18 +223,77 @@ describe('image_generate with prompt and path', () => {
     expect(current.api.requests.map(request => [request.body.aspect_ratio, request.body.size])).toEqual([['16:9', '2K'], ['16:9', '2K'], ['16:9', '4K']])
   })
 
-  it('keeps the label that names an image as made by AI when it crops, scales, or converts the image', async () => {
+  it('asks the API for the size and type of the file it saves, for the models that make them, unless the image is to be cropped or scaled', async () => {
     const current = await composed()
-    const label = '<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" '
-      + 'xmlns:iptcExt="http://iptc.org/std/Iptc4xmpExt/2008-02-29/" '
-      + 'iptcExt:DigitalSourceType="http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia"/></rdf:RDF></x:xmpmeta>'
-    current.api.image = await fakeImage(await sharp(await solidImage(1376, 768)).withXmp(label).png().toBuffer())
-    const targets = [{ path: 'as_made.png' }, { path: 'converted.jpg' }, { path: 'converted.webp' }, { path: 'cropped.png', width: 640, height: 360 }]
-    for (const target of targets) {
-      const result = await callTool(current, 'image_generate', { prompt: 'A title background', aspect_ratio: '16:9', ...target })
-      expect(result.isError, target.path).toBe(false)
-      const meta = await sharp(await readFile(join(current.work, target.path))).metadata()
-      expect(meta.xmp?.toString('utf8'), target.path).toContain('digitalsourcetype/trainedAlgorithmicMedia')
+    const cases: Array<[Record<string, unknown>, Record<string, unknown>]> = [
+      [{ path: 'a.png', width: 1280, height: 720 }, { aspect_ratio: '16:9', size: '1K', width: 1280, height: 720 }],
+      [{ path: 'b.jpg', width: 1000, height: 700 }, { aspect_ratio: '3:2', size: '1K', width: 1000, height: 700, format: 'jpeg' }],
+      // The file needs the larger size, which the call does not have to know.
+      [{ path: 'c.webp', width: 2560, height: 1440, size: '1K' }, { aspect_ratio: '16:9', size: '2K', width: 2560, height: 1440, format: 'webp' }],
+      // Without an exact size, the type alone.
+      [{ path: 'd.webp', aspect_ratio: '16:9' }, { aspect_ratio: '16:9', size: '1K', format: 'webp' }],
+      // Another shape or a larger size than the file needs is there to be cropped, or scaled down.
+      [{ path: 'e.png', width: 1280, height: 720, aspect_ratio: '1:1' }, { aspect_ratio: '1:1', size: '2K' }],
+      [{ path: 'f.jpg', width: 1280, height: 720, size: '2K' }, { aspect_ratio: '16:9', size: '2K', format: 'jpeg' }],
+      // The tool fits the art of a transparent image itself, and every one comes as a PNG.
+      [{ path: 'g.webp', width: 256, height: 256, transparent: true }, { aspect_ratio: '1:1', size: '1K', transparent: true }],
+    ]
+    for (const [args, asked] of cases) {
+      const result = await callTool(current, 'image_generate', { prompt: 'a scene', ...args })
+      expect(result.isError, text(result)).toBe(false)
+      const { prompt: _prompt, images: _images, ...body } = current.api.requests.at(-1)?.body ?? {}
+      expect(body, String(args.path)).toEqual(asked)
+    }
+  })
+
+  it('saves an image that came back at the size and type asked for as the API returned it, with every mark in the file', async () => {
+    const current = await composed()
+    // A PNG file holds its Content Credentials in this chunk, which a file that is written again loses.
+    const signed = withPngChunk(await solidImage(1280, 720), 'caBX', Buffer.from('content credentials'))
+    current.api.image = { ...await fakeImage(signed), model: 'muse-image-2.0' }
+    const result = await callTool(current, 'image_generate', { prompt: 'A title background', path: 'title.png', width: 1280, height: 720 })
+    expect(result.isError, text(result)).toBe(false)
+    expect(await readFile(join(current.work, 'title.png'))).toEqual(signed)
+    expect(text(result)).toBe(`Saved a 1280×720 image (Muse Image 2, 1K, 16:9) to title.png (${kilobytes(signed.byteLength)}).`)
+    expect(result.value).toMatchObject({ width: 1280, height: 720, frame: { width: 1280, height: 720 } })
+    // The tool changed nothing, so there is no other image as generated to name or to keep.
+    expect(result.value).not.toHaveProperty('generated')
+    expect(result.value).not.toHaveProperty('raw')
+    expect(await readdir(current.data)).toEqual([])
+    // At the size asked for but of another type, the image is converted and not cropped.
+    const converted = await callTool(current, 'image_generate', { prompt: 'A title background', path: 'title.jpg', width: 1280, height: 720 })
+    expect(text(converted)).toMatch(/^Saved a 1280×720 image \(Muse Image 2, 1K, 16:9\) to title\.jpg \(\d+ KB\)\./u)
+    expect((await sharp(await readFile(join(current.work, 'title.jpg'))).metadata()).format).toBe('jpeg')
+  })
+
+  it('keeps the label that names an image as made by AI when it crops, fits, or converts the image, in a PNG where Adobe\'s tools read it', async () => {
+    const current = await composed()
+    const plain = sharp(await solidImage(1376, 768)).withXmp(AI_LABEL)
+    const png = withPngChunk(await plain.clone().png().toBuffer(), 'caBX', Buffer.from('content credentials'))
+    const jpeg = await plain.clone().jpeg().toBuffer()
+    const art = await sharp(await transparentDisc()).withXmp(AI_LABEL).png().toBuffer()
+    const cases: Array<[Buffer, Record<string, unknown>]> = [
+      [png, { path: 'converted.jpg' }],
+      [png, { path: 'converted.webp' }],
+      [png, { path: 'cropped.png', width: 640, height: 360 }],
+      [jpeg, { path: 'converted.png' }],
+      [art, { path: 'fitted.png', transparent: true, width: 256, height: 256 }],
+      [art, { path: 'fitted.webp', transparent: true, width: 256, height: 256 }],
+    ]
+    for (const [made, args] of cases) {
+      current.api.image = await fakeImage(made)
+      const path = String(args.path)
+      const result = await callTool(current, 'image_generate', { prompt: 'A title background', ...args })
+      expect(result.isError, path).toBe(false)
+      const saved = await readFile(join(current.work, path))
+      expect((await sharp(saved).metadata()).xmp?.toString('utf8'), path).toBe(AI_LABEL)
+      if (!path.endsWith('.png')) continue
+      const chunks = pngChunks(saved)
+      // sharp also reads the label from a compressed chunk, in which Adobe's tools do not look, so the chunk itself counts.
+      expect(chunks.filter(chunk => chunk.type.endsWith('Xt')).map(chunk => [chunk.type, chunk.data.toString('utf8')]), path)
+        .toEqual([['iTXt', `XML:com.adobe.xmp\0\0\0\0\0${AI_LABEL}`]])
+      // Content Credentials hold for the file they were made for alone, so another file must not carry them.
+      expect(chunks.map(chunk => chunk.type), path).not.toContain('caBX')
     }
   })
 
@@ -464,7 +529,7 @@ function imageApi(answer: typeof fetch, generationTimeoutMs = 330_000): ImageApi
 }
 
 /** One generation's request. */
-const COIN = { prompt: 'a coin', images: [], aspectRatio: '1:1', size: '1K', transparent: false } as const
+const COIN = { prompt: 'a coin', images: [], aspectRatio: '1:1', size: '1K', transparent: false, exact: undefined, format: 'png' } as const
 
 /** What one generation of the client throws. */
 async function generationError(api: ImageApi): Promise<ImageRequestError> {

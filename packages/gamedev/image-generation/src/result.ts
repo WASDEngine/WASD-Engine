@@ -128,8 +128,17 @@ export type ImageValue = InferValue<typeof IMAGE_VALUE_SCHEMA>
 /** One image of a set's value. */
 export type SetItemValue = NonNullable<ImageValue['set']>['items'][number]
 
-/** What the tool did to an image. */
-type Treatment = Pick<SetItemValue, 'transparent' | 'frame'>
+/** What the tool did to an image. An image with a `frame` and no `generated` was made at that size. */
+type Treatment = Pick<SetItemValue, 'transparent' | 'frame' | 'generated'>
+
+/**
+ * Words joined with commas and a final "and".
+ * @param words - the words.
+ * @returns the text, such as `1K, 2K and 4K`; empty without words.
+ */
+export function joinAnd(words: readonly string[]): string {
+  return words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1) ?? ''}`
+}
 
 /** The models that made a call's images: each id once, in the images' order. */
 function modelsOf(value: ImageValue): string[] {
@@ -142,7 +151,7 @@ function modelsOf(value: ImageValue): string[] {
  * @returns their names, such as `Muse Image 2 and Nano Banana 3`; a model without a name here goes by its id.
  */
 function modelsText(value: ImageValue): string {
-  return modelsOf(value).map(model => MODEL_NAMES.get(model) ?? model).join(' and ')
+  return joinAnd(modelsOf(value).map(model => MODEL_NAMES.get(model) ?? model))
 }
 
 /**
@@ -185,6 +194,7 @@ function listed(items: readonly SetItemValue[]): string {
 /** Whether two images were treated alike. */
 function sameTreatment(left: Treatment, right: Treatment): boolean {
   return left.transparent === right.transparent && left.frame?.width === right.frame?.width && left.frame?.height === right.frame?.height
+    && (left.generated === undefined) === (right.generated === undefined)
 }
 
 /** Whether an image asked to be transparent was saved as generated, because it came back without art on a transparent background. */
@@ -193,26 +203,27 @@ function asGenerated(item: SetItemValue): boolean {
 }
 
 /**
- * What the tool did to every image of a set, as one sentence, or empty when it did nothing.
- * @param treatment - what it did to each image it changed.
+ * How every image of a set got the background and the exact size that the call asked for, as one sentence, or empty when
+ * it asked for neither.
+ * @param treatment - what the tool did to each image, except those that it saved as generated instead.
  * @param except - whether some images were saved as generated instead.
  */
 function treatmentSentence(treatment: Treatment, except: boolean): string {
-  const { transparent, frame } = treatment
+  const { transparent, frame, generated } = treatment
   const but = except ? ', except those marked as generated' : ''
   if (transparent === true && frame !== undefined) return ` Each has a transparent background, with its art fitted to ${pixels(frame)}${but}.`
   if (transparent === true) return ` Each has a transparent background${but}.`
-  if (frame !== undefined) return ` Each was cropped around its center and scaled to ${pixels(frame)}.`
-  return ''
+  if (frame === undefined) return ''
+  return generated === undefined ? ` Each was made at ${pixels(frame)}.` : ` Each was cropped around its center and scaled to ${pixels(frame)}.`
 }
 
-/** What the tool did to one image of a set whose images it treated differently, or empty when it did nothing. */
+/** The same for one image of a set whose images were treated differently, as the tag after its file, or empty. */
 function treatmentTag(treatment: Treatment): string {
-  const { transparent, frame } = treatment
+  const { transparent, frame, generated } = treatment
   if (transparent === true && frame !== undefined) return ` (transparent, fitted to ${pixels(frame)})`
   if (transparent === true) return ' (transparent)'
-  if (frame !== undefined) return ` (cropped to ${pixels(frame)})`
-  return ''
+  if (frame === undefined) return ''
+  return generated === undefined ? ` (${pixels(frame)})` : ` (cropped to ${pixels(frame)})`
 }
 
 /** Lines of images grouped by the same reason, in the order of their first image. */
@@ -285,7 +296,7 @@ function renderSet(value: ImageValue, set: NonNullable<ImageValue['set']>): stri
   const madeText = made.length === count ? `${String(count)} ${count === 1 ? 'image' : 'images'}` : `${String(made.length)} of ${String(count)} images`
   const atOnce = set.atOnce > 1 ? `, ${String(set.atOnce)} at a time` : ''
   const lines = [
-    `Made ${madeText} (${modelsText(value)}, ${set.sizes.join(' and ')}, ${set.aspectRatios.join(' and ')}) in ${duration(set.seconds)}${atOnce}.`
+    `Made ${madeText} (${modelsText(value)}, ${joinAnd(set.sizes)}, ${joinAnd(set.aspectRatios)}) in ${duration(set.seconds)}${atOnce}.`
       + `${waitsText(value.waits)}${alike ? treatmentSentence(first, changed.length < made.length) : ''}`,
   ]
   const tag = (item: SetItemValue): string => asGenerated(item) ? ' (as generated)' : alike ? '' : treatmentTag(item)

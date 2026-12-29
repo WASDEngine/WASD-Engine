@@ -166,7 +166,11 @@ function musicCredit(model: unknown): ToolCredit {
 /** The image plugin's tool, whose images the model that WASD Engine chose for each request makes. */
 const IMAGE_TOOL = 'image_generate'
 
-/** What an image credits, by the id of its model in an image result's metadata. */
+/**
+ * What an image credits, by the id of its model in an image result's metadata. The service makes images with a model
+ * beside Nano Banana 3 only for a request that lists the model's credit, as `IMAGE_CREDITS` in `api.ts` of
+ * `@deepseek-ai/dsh-image-generation` does, so a new model needs an entry in both.
+ */
 const IMAGE_MODEL_CREDITS: ReadonlyMap<unknown, ToolCredit> = new Map([
   ['gemini-nano-banana-3', 'nano-banana'],
   ['muse-image-2.0', 'muse-image'],

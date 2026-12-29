@@ -13,6 +13,12 @@ export type ImageSize = '1K' | '2K' | '4K'
 /** The file types the plugin sends and writes. */
 export type ImageFormat = 'png' | 'jpeg' | 'webp'
 
+/** The width and height of an image in pixels. */
+export interface PixelSize {
+  readonly width: number
+  readonly height: number
+}
+
 /** One image a generation sends: a PNG, JPEG, or WebP file the WASD Engine API takes. */
 export interface SentImage {
   readonly mimeType: `image/${ImageFormat}`

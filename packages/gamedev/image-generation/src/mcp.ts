@@ -122,7 +122,7 @@ export function imageMcpProvider(host: ImageToolHost): GameMcpProvider {
   let tools: readonly GameMcpTool[] | undefined
   return {
     id: 'image',
-    title: 'Nano Banana',
+    title: 'Image generation',
     description: 'Make game art, icons, UI pieces, and textures, many images in one call. Prefer it to drawing 2D art yourself.',
     instructions: MCP_INSTRUCTIONS,
     spendsUsage: true,

@@ -41,7 +41,7 @@ exports[`pins image_generate's description and parameters for a Session and for 
         "type": "array",
       },
       "items": {
-        "description": "The images of a set, at most 48, made in about 6 seconds an image: each with path and prompt, what this one image shows. An item may also set images, aspect_ratio, size, transparent, width, height, margin, and replace for itself.",
+        "description": "The images of a set, at most 48: each with path and prompt, what this one image shows. An item may also set images, aspect_ratio, size, transparent, width, height, margin, and replace for itself.",
         "items": {
           "additionalProperties": false,
           "properties": {
@@ -212,7 +212,7 @@ exports[`pins image_generate's description and parameters for a Session and for 
         "type": "array",
       },
       "items": {
-        "description": "The images of a set, at most 48, made in about 6 seconds an image: each with path and prompt, what this one image shows. An item may also set images, aspect_ratio, size, transparent, width, height, margin, and replace for itself.",
+        "description": "The images of a set, at most 48: each with path and prompt, what this one image shows. An item may also set images, aspect_ratio, size, transparent, width, height, margin, and replace for itself.",
         "items": {
           "additionalProperties": false,
           "properties": {

@@ -181,7 +181,7 @@ describe('image_generate with items', () => {
     expect(startedAfter.slice(1).every(count => count >= 1)).toBe(true)
     const [first, ...others] = current.api.requests
     expect(sentImages(first)).toHaveLength(1)
-    expect(itemPrompt(first ?? { method: '', path: '', token: undefined, body: {} })).toBe('item 1')
+    expect(itemPrompt(first ?? { method: '', path: '', token: undefined, credits: undefined, body: {} })).toBe('item 1')
     for (const request of others) {
       const images = sentImages(request)
       expect(images).toHaveLength(2)
@@ -329,15 +329,44 @@ describe('image_generate with items', () => {
 
   it('names every model that made an image of the set, once each', async () => {
     const current = await composed()
-    // The API chooses the model of each image, so one set may come from two.
-    current.api.answer = request => ({ image: { ...current.api.image, model: itemPrompt(request) === 'item 3' ? 'gemini-nano-banana-3' : 'muse-image-2.0' } })
-    const result = await callTool(current, 'image_generate', { folder: 'icons', items: numbered(4) })
+    // The API chooses the model of each image, so one set may come from several.
+    const models: Readonly<Record<string, string>> = { 'item 3': 'gemini-nano-banana-3', 'item 4': 'ming-image-0.2-design' }
+    current.api.answer = request => ({ image: { ...current.api.image, model: models[itemPrompt(request)] ?? 'muse-image-2.0' } })
+    const two = await callTool(current, 'image_generate', { folder: 'icons', items: numbered(3) })
+    expect(two.isError, text(two)).toBe(false)
+    expect(text(two).split('\n')[0]).toMatch(/^Made 3 images \(Muse Image 2 and Nano Banana 3, 1K, 1:1\) in \d+ s, 3 at a time\.$/u)
+    const items = numbered(4).map((item, index) => ({ ...item, size: ['1K', '1K', '2K', '4K'][index], aspect_ratio: ['1:1', '1:1', '3:2', '16:9'][index] }))
+    const result = await callTool(current, 'image_generate', { folder: 'art', items })
     expect(result.isError, text(result)).toBe(false)
-    expect(text(result).split('\n')[0]).toMatch(/^Made 4 images \(Muse Image 2 and Nano Banana 3, 1K, 1:1\) in \d+ s, 4 at a time\.$/u)
+    expect(text(result).split('\n')[0]).toMatch(new RegExp('^Made 4 images \\(Muse Image 2, Nano Banana 3 and Ming-Image-0\\.2-Design, 1K, 2K and 4K, '
+      + '1:1, 3:2 and 16:9\\) in \\d+ s, 4 at a time\\.$', 'u'))
     expect(result.value).toMatchObject({ set: { items: [
-      { model: 'muse-image-2.0' }, { model: 'muse-image-2.0' }, { model: 'gemini-nano-banana-3' }, { model: 'muse-image-2.0' },
+      { model: 'muse-image-2.0' }, { model: 'muse-image-2.0' }, { model: 'gemini-nano-banana-3' }, { model: 'ming-image-0.2-design' },
     ] } })
-    expect(result.meta).toEqual({ models: ['muse-image-2.0', 'gemini-nano-banana-3'] })
+    expect(result.meta).toEqual({ models: ['muse-image-2.0', 'gemini-nano-banana-3', 'ming-image-0.2-design'] })
+  }, TIMEOUT)
+
+  it('tells the images made at the exact size asked for from those it had to crop, and keeps only these as generated', async () => {
+    const current = await composed()
+    const exact = { ...await fakeImage(await solidImage(640, 512)), model: 'muse-image-2.0' }
+    const larger = await fakeImage(await solidImage(1152, 928))
+    const items = numbered(3).map(item => ({ ...item, width: 640, height: 512 }))
+    current.api.answer = () => ({ image: exact })
+    const alike = await callTool(current, 'image_generate', { folder: 'icons', items })
+    expect(text(alike).split('\n').slice(0, 2)).toEqual([
+      expect.stringMatching(/^Made 3 images \(Muse Image 2, 1K, 5:4\) in \d+ s, 3 at a time\. Each was made at 640×512\.$/u),
+      'In icons: 1 i01.png, 2 i02.png, 3 i03.png',
+    ])
+    expect(alike.value).not.toHaveProperty('raw')
+    current.api.answer = request => ({ image: itemPrompt(request) === 'item 2' ? larger : exact })
+    const mixed = await callTool(current, 'image_generate', { folder: 'art', items })
+    expect(text(mixed).split('\n')[1]).toBe('In art: 1 i01.png (640×512), 2 i02.png (cropped to 640×512), 3 i03.png (640×512)')
+    const { raw, set } = mixed.value as { raw?: { path: string }; set: { items: Array<{ generated?: unknown }> } }
+    expect(set.items.map(item => item.generated)).toEqual([undefined, { width: 1152, height: 928 }, undefined])
+    expect(await readdir(raw?.path ?? '')).toEqual(['02-i02.png'])
+    expect(await readFile(join(current.work, 'art', 'i01.png'))).toEqual(exact.data)
+    const cropped = await sharp(join(current.work, 'art', 'i02.png')).metadata()
+    expect([cropped.width, cropped.height]).toEqual([640, 512])
   }, TIMEOUT)
 
   it('lists an image the API refused with its reason and no charge, and leaves its cell empty', async () => {

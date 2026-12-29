@@ -3,12 +3,12 @@
  * in one, `elevenlabs_sound_effect` makes the sound effects of a set or one sound (`./sound-effect.ts`), and
  * `elevenlabs_music` composes music, each saved as files in the game project; `elevenlabs_clone_voice` clones a voice
  * from recordings for the account alone, and `elevenlabs_delete_voice` deletes such a clone. The audio comes from the
- * WASD Engine API, which charges the signed-in account's plan: ElevenLabs speaks, ACE Music and Stable Audio make the
- * music and the sound effects on WASD Engine's own servers, and ElevenLabs makes what those servers cannot. A result of
- * ACE Music's credits it, also when the call ends in an error after it saved the piece, and the project's music record
- * (`./music-record.ts`) keeps the model of each piece. One set of definitions serves one {@link ElevenLabsToolSurface}:
- * the Session's own agent, whose clones the user confirms in WASD Engine's approval prompt, or agents connected through
- * WASD Engine's MCP server, which confirm with their own user.
+ * WASD Engine API, which charges the signed-in account's plan: ElevenLabs speaks, and the API chooses the model of each
+ * sound effect and piece of music, Stable Audio or ACE Music on WASD Engine's own servers or one of ElevenLabs'. A
+ * result of ACE Music's credits it, also when the call ends in an error after it saved the piece, and the project's
+ * music record (`./music-record.ts`) keeps the model of each piece. One set of definitions serves one
+ * {@link ElevenLabsToolSurface}: the Session's own agent, whose clones the user confirms in WASD Engine's approval
+ * prompt, or agents connected through WASD Engine's MCP server, which confirm with their own user.
  * @module @deepseek-ai/dsh-elevenlabs/src/tools
  */
 import { readFile } from 'node:fs/promises'
@@ -511,7 +511,7 @@ export function elevenLabsToolDefinitions(host: ElevenLabsToolHost, surface: Ele
     },
   }), soundEffectDefinition(host, surface, making), defineTool({
     name: 'elevenlabs_music',
-    description: `Compose music from a description and save it as an .mp3 file: genre, mood, instruments, tempo, and structure, such as "tense orchestral boss battle, driving strings and brass, 150 BPM". Set duration_seconds, and instrumental for background music without vocals. For a song with vocals, say so and what it is about, or give the words to sing. ACE Music v1 Flash (credit: ${ACE_MUSIC_CREDIT}) or Stable Audio 3 Medium composes the piece on WASD Engine's own servers, or ElevenLabs Music v2.5 when they cannot. Do not name artists or songs; describe the sound itself.`,
+    description: `Compose music from a description and save it as an .mp3 file: genre, mood, instruments, tempo, and structure, such as "tense orchestral boss battle, driving strings and brass, 150 BPM". Set duration_seconds, and instrumental for background music without vocals. For a song with vocals, say so and what it is about, or give the words to sing. ACE Music v1 Flash (credit: ${ACE_MUSIC_CREDIT}), Stable Audio 3 Medium, or ElevenLabs Music v2.5 composes the piece, and the result names which. Do not name artists or songs; describe the sound itself.`,
     parameters: {
       prompt: { type: 'string', required: true, description: `What the music is, at most ${MAX_PROMPT_CHARACTERS} characters.` },
       path: { type: 'string', required: true, description: `${pathDescription} Ends in .mp3.` },

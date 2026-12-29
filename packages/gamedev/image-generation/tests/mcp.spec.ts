@@ -76,10 +76,11 @@ describe('the image tool over WASD Engine\'s MCP server', () => {
     expect(JSON.stringify(properties.folder)).toContain('Absolute path of the folder that the items\' paths are relative to.')
     expect(JSON.stringify(properties.sheet)).toContain('Absolute path of a new .jpg file for the picture of the set')
     expect(JSON.stringify(properties.items)).toContain('File to write, relative to folder, or absolute without it.')
-    expect(JSON.stringify(properties.items)).toContain('made in about 6 seconds an image')
+    expect(JSON.stringify(properties.items)).toContain('The images of a set, at most 48: each with path and prompt')
     const plugin = text(await client.callTool({ name: 'search_game_tools', arguments: { plugin: 'image' } }))
-    expect(plugin).toContain('- Nano Banana (image_*, ready, 1 tools)')
-    expect(plugin).toContain(`Nano Banana guide (where it names one of the tools below without the image_ prefix, add the prefix):\n\n${MCP_INSTRUCTIONS}\n\n`)
+    // The service chooses the model, so the provider goes by none.
+    expect(plugin).toContain('- Image generation (image_*, ready, 1 tools)')
+    expect(plugin).toContain(`Image generation guide (where it names one of the tools below without the image_ prefix, add the prefix):\n\n${MCP_INSTRUCTIONS}\n\n`)
   }, TIMEOUT)
 
   it('saves an image at the absolute path with the app\'s account, sending the images it names', async () => {

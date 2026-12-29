@@ -1,11 +1,12 @@
 /**
  * Making what one `image_generate` call asks for: every path taken before the first request, one request per image
  * through the set runner of `@deepseek-ai/dsh-game-mcp/kit` (as many at once as the plugin's limiter allows across all
- * of its calls, busy answers waited out, failures sorted by what they mean), each image fitted or cropped to its size
- * and saved as it arrives, the image as generated kept in the data folder when the tool changed it, an image paid for but
- * not saved kept there too, and the numbered picture of a set or the preview of a single image drawn at the end. A
- * cancelled call ends with its cancellation and keeps the files it saved; a call that made no image ends with an
- * {@link ImageGenerationError} that says why.
+ * of its calls, busy answers waited out, failures sorted by what they mean), each image saved as it arrives, untouched
+ * when it has the size and file type asked for and else fitted, cropped, or converted to them, the image as generated
+ * kept in the data folder when the tool fitted or cropped it, an image paid for but not saved kept there too, and the
+ * numbered picture of a set or the preview of a single image drawn at the end. A cancelled call ends with its
+ * cancellation and keeps the files it saved; a call that made no image ends with an {@link ImageGenerationError} that
+ * says why.
  * @module @deepseek-ai/dsh-image-generation/src/run
  */
 import { writeFile } from 'node:fs/promises'
@@ -25,9 +26,9 @@ import {
 } from './files.ts'
 import { drawPreview, drawSetPicture } from './picture.ts'
 import { releaseAll, reserveNumbered, reservePath, type Reservation } from './reserve.ts'
-import { unmadeLines, type ImageValue, type SetItemValue } from './result.ts'
-import type { CallSpec, ItemSpec } from './spec.ts'
-import type { GeneratedImage, ImageFormat, SentImage } from './types.ts'
+import { joinAnd, unmadeLines, type ImageValue, type SetItemValue } from './result.ts'
+import { exactSize, type CallSpec, type ItemSpec } from './spec.ts'
+import type { GeneratedImage, ImageFormat, PixelSize, SentImage } from './types.ts'
 
 /**
  * Time a call keeps at its end to save the files and draw the picture: no image starts later than the call's time limit
@@ -164,8 +165,11 @@ interface MadeImage {
   readonly bytes: number
   /** The saved file's bytes, kept only for a single image's preview. */
   readonly data: Buffer | undefined
-  /** The size of the image as generated. */
-  readonly generated: { readonly width: number; readonly height: number }
+  /**
+   * The size of the image as generated, when its item asked for an exact size and the tool fitted or cropped the image to
+   * that, or saved it as generated instead.
+   */
+  readonly generated: PixelSize | undefined
   /** Id of the model that made it. */
   readonly model: string
   /** Whether the image was saved as generated in place of the transparent background and size its item asked for. */
@@ -177,9 +181,12 @@ interface MadeImage {
   readonly thumb: RawPicture | undefined
 }
 
-/** A saved image, whether it was saved as generated in place of what its item asked for, and what to check in it. */
+/** A saved image, and what to check in it. */
 interface FinishedImage {
   readonly saved: SavedImage
+  /** Whether the tool brought the image to its item's exact size: fitted its art, or cropped and scaled it. */
+  readonly resized: boolean
+  /** Whether the image was saved as generated in place of what its item asked for. */
   readonly asGenerated: boolean
   readonly note: string | undefined
 }
@@ -207,11 +214,6 @@ export async function reserveCall(spec: CallSpec): Promise<CallReservations> {
   }
 }
 
-/** Words joined with commas and a final "and". */
-function joinAnd(words: readonly string[]): string {
-  return words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1) ?? ''}`
-}
-
 /** The note of art that runs into sides of the image, or undefined when it runs into none. */
 function cutOffNote(sides: readonly Side[]): string | undefined {
   if (sides.length === 0) return undefined
@@ -220,28 +222,32 @@ function cutOffNote(sides: readonly Side[]): string | undefined {
 
 /**
  * An image as its item asks to save it: on its transparent background with its art fitted to its size, cropped and
- * scaled to its size, or in its file type. An image asked to be transparent that came back without a transparent pixel,
- * or with nothing on it, is saved as generated, with a note that says so.
+ * scaled to its size, or, when it has no exact size or came back at it, in its file type, which leaves a file of that type
+ * untouched. An image asked to be transparent that came back without a transparent pixel, or with nothing on it, is
+ * saved as generated, with a note that says so.
  * @param item - the item.
  * @param image - the image as generated.
- * @returns the file, whether it was saved as generated in place of what the item asked for, and its note.
+ * @returns the file, how the tool made it, and its note.
  */
 async function finishImage(item: ItemSpec, image: GeneratedImage): Promise<FinishedImage> {
   const { frame } = item
   if (item.transparent) {
     const pixels = await rgbaPixels(image)
     const art = findArt(pixels)
-    if (!art.transparent) return { saved: await encodeForSaving(image, item.format), asGenerated: true, note: NOT_TRANSPARENT }
-    if (art.box === undefined) return { saved: await encodeForSaving(image, item.format), asGenerated: true, note: NO_ART }
+    if (!art.transparent || art.box === undefined) {
+      const note = art.transparent ? NO_ART : NOT_TRANSPARENT
+      return { saved: await encodeForSaving(image, item.format), resized: false, asGenerated: true, note }
+    }
     const note = cutOffNote(art.cutOff)
-    if (frame === undefined) return { saved: await encodeForSaving(image, item.format), asGenerated: false, note }
+    if (frame === undefined) return { saved: await encodeForSaving(image, item.format), resized: false, asGenerated: false, note }
     const margin = frame.margin ?? defaultMargin(frame.width, frame.height, art.fill)
-    return { saved: await fitArt(pixels, art.box, frame.width, frame.height, margin, item.format), asGenerated: false, note }
+    const saved = await fitArt(image, pixels, art.box, frame.width, frame.height, margin, item.format)
+    return { saved, resized: true, asGenerated: false, note }
   }
-  if (frame !== undefined) {
-    return { saved: await coverCrop(image, frame.width, frame.height, item.format), asGenerated: false, note: undefined }
+  if (frame === undefined || (frame.width === image.width && frame.height === image.height)) {
+    return { saved: await encodeForSaving(image, item.format), resized: false, asGenerated: false, note: undefined }
   }
-  return { saved: await encodeForSaving(image, item.format), asGenerated: false, note: undefined }
+  return { saved: await coverCrop(image, frame.width, frame.height, item.format), resized: true, asGenerated: false, note: undefined }
 }
 
 /**
@@ -260,6 +266,7 @@ async function generate(
   try {
     return await host.api.generate({
       prompt: item.prompt, images, aspectRatio: item.aspectRatio, size: item.size, transparent: item.transparent,
+      exact: exactSize(item), format: item.format,
     }, limit.signal)
   } catch (error) {
     // A cancelled call ends with its cancellation, also while an image was arriving.
@@ -394,17 +401,17 @@ class CallRun {
       const why = error instanceof Error ? error.message : String(error)
       throw new SaveFailure(kept === undefined ? why : `${why}; it is kept ${String(host.data.keepDays)} days at ${kept}`, { cause: error })
     }
-    const { saved } = finished
+    const { saved, resized, asGenerated, note } = finished
     return {
       width: saved.width,
       height: saved.height,
       bytes: saved.data.byteLength,
       data: spec.form === 'single' ? saved.data : undefined,
-      generated: { width: generated.width, height: generated.height },
+      generated: item.frame !== undefined && (resized || asGenerated) ? { width: generated.width, height: generated.height } : undefined,
       model: generated.model,
-      asGenerated: finished.asGenerated,
-      note: finished.note,
-      raw: item.frame !== undefined && !finished.asGenerated ? await this.#keep(item, generated.data, generated.format) : undefined,
+      asGenerated,
+      note,
+      raw: resized ? await this.#keep(item, generated.data, generated.format) : undefined,
       thumb: this.#grid === undefined ? undefined : await this.#thumbnail(saved.data, this.#grid),
     }
   }
@@ -492,7 +499,8 @@ class CallRun {
       size: item.size,
       model: made.model,
       ...item.transparent ? { transparent: true } : {},
-      ...item.frame === undefined ? {} : { frame: { width: item.frame.width, height: item.frame.height }, generated: made.generated },
+      ...item.frame === undefined ? {} : { frame: { width: item.frame.width, height: item.frame.height } },
+      ...made.generated === undefined ? {} : { generated: made.generated },
       ...made.asGenerated ? { asGenerated: true } : {},
       ...made.note === undefined ? {} : { note: made.note },
       ...called,
@@ -533,7 +541,7 @@ class CallRun {
           bytes: made.bytes,
           replaced: this.reservations.items[item.index]?.replaced ?? false,
           model: made.model,
-          ...item.frame === undefined ? {} : { generated: made.generated },
+          ...made.generated === undefined ? {} : { generated: made.generated },
           ...made.asGenerated ? { asGenerated: true } : {},
           ...made.note === undefined ? {} : { note: made.note },
         }
