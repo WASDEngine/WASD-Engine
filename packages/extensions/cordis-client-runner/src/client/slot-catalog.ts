@@ -7227,6 +7227,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
       'client-ui-settings-account WasdengineDesktopOnboardingEntry id \'desktop-onboarding\'',
       'client-ui-settings-account AccountPlatformHost id \'account.platform-page\'',
       'client-ui-settings-account WasdengineFirstRunOffer',
+      'client-ui-settings-account WasdengineResubscribed',
       'client-ui-settings-account WasdengineUsageReset',
       'client-ui-settings-general DesktopChannelToast id \'desktop-channel-toast\'',
       'client-ui-settings-general HostReleasePrompt id \'host-release-change\'',
@@ -7526,6 +7527,8 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     occupants: [
       'client-ui-settings-account WasdengineUsageRow',
       'client-ui-settings-account WasdengineCheckoutQuestion',
+      'client-ui-settings-account WasdengineCancelQuestion',
+      'client-ui-settings-account WasdengineResubscribeCard',
       'client-ui-settings-account WasdenginePromotionCard',
       'client-ui-settings-account WasdengineProOffer',
       'client-ui-settings-account WasdengineLowCreditsCard',

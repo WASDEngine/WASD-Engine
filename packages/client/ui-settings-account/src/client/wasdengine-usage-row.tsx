@@ -1,16 +1,15 @@
 /**
  * WASD Engine's AI usage row at the sidebar foot (fork-owned; `wasdengine/FORK.md` lists the fork changes): while the
- * account service reports the allowance, the last footer row, right above the account row, shows how much of the
- * plan's monthly AI usage is left, in Settings › Account's words: a gauge of the exact share left, the whole percent
- * left, and the day the usage refreshes, or that a Free account's credits do not or that another account got the free
- * credits of this computer, or on the Unlimited tier an infinity sign, Unlimited, and that the account has no monthly
- * limit. It names no dollar amount. The row links the website's
- * account page, which shows the same usage with the plan; the Desktop app's window-open handler opens it in the default
- * browser, and the Web UI in a new tab. While the account holds usage resets, a line under the link says how many, and
- * until which day the next one works, if it expires, and has the button that asks whether to use one; the line leaves the
- * account's only reset to the promotion card while that shows, which it does not beside the question what stopped the
- * account at a checkout. In the collapsed rail the row is the visual alone, with the words in its tooltip, and the usage
- * resets are their button's icon.
+ * account service reports the allowance, the last footer row, right above the account row, shows how much of the plan's
+ * monthly AI usage is left, in Settings › Account's words: a gauge of the exact share left, the whole percent left, and
+ * the day the usage refreshes, or a cancelled plan's last day, or that a Free account's credits do not or that another
+ * account got the free credits of this computer, or on the Unlimited tier an infinity sign, Unlimited, and that the
+ * account has no monthly limit. It names no dollar amount. The row links the website's account page, which shows the
+ * same usage with the plan; the Desktop app's window-open handler opens it in the default browser, and the Web UI in a
+ * new tab. While the account holds usage resets, a line under the link says how many, and until which day the next one
+ * works, if it expires, and has the button that asks whether to use one; the line leaves the account's only reset to
+ * the promotion card while that shows, which it does not beside a question that the account is asked. In the collapsed
+ * rail the row is the visual alone, with the words in its tooltip, and the usage resets are their button's icon.
  */
 import { useId } from 'react'
 import { IconRefreshOutlineMedium, IconSparkleMedium, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -22,8 +21,8 @@ import type { AccountSnapshot } from './AccountSection.tsx'
 import {
   allowancePercent, countedResets, refreshLabel, resetsExpiry, signedInAllowance, usageResetNote,
 } from './wasdengine-allowance.tsx'
-import type { CheckoutCard } from './wasdengine-checkout-question.tsx'
 import { shownPromotion, type ClosedCardId } from './wasdengine-promotion-card.tsx'
+import type { QuestionStep } from './wasdengine-question-card.tsx'
 import css from './wasdengine-usage-row.module.css'
 
 /**
@@ -33,7 +32,7 @@ import css from './wasdengine-usage-row.module.css'
 export interface WasdengineUsageRowInjected {
   hooks: {
     account: HostObservable<AccountSnapshot>
-    checkoutCard: HostObservable<CheckoutCard | null>
+    questionCard: HostObservable<QuestionStep | null>
     closedPromotions: HostObservable<readonly ClosedCardId[]>
   }
   /** Open the dialog that asks whether to use one of the account's usage resets. */
@@ -150,11 +149,11 @@ function UsageResets({ allowance, resets, wide, askUsageReset, t }: {
  * @returns the link to the account page and the usage resets, or null.
  */
 export function WasdengineUsageRow({
-  wide, useAccount, useCheckoutCard, useClosedPromotions, askUsageReset, t,
+  wide, useAccount, useQuestionCard, useClosedPromotions, askUsageReset, t,
 }: WasdengineUsageRowProps) {
   const allowance = useAccount(signedInAllowance)
   const usageUrl = useAccount(snapshot => snapshot.view?.links.usageUrl)
-  const asked = useCheckoutCard(card => card !== null)
+  const asked = useQuestionCard(card => card !== null)
   const closed = useClosedPromotions(ids => ids)
   if (allowance === undefined || usageUrl === undefined) return null
   const resets = allowance.usageResets

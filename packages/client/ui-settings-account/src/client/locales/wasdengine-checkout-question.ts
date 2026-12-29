@@ -1,9 +1,10 @@
 /**
  * WASD Engine's copy for the question at the sidebar foot what stopped an account on the page where a card is entered
  * (fork-owned; `wasdengine/FORK.md` lists the fork changes), which upstream's `settings.account` dictionaries do not
- * have: the question with its answers, the field for the user's own words, and what each answer leads to: thanks, Pro's
- * first month at another price, how to pay for one month only, or why the card was declined, as far as the account may
- * know, and the other ways to pay. The website asks the same in its own page (`checkout_question_card.py` in the
+ * have: the question with its answers, what the field for the user's own words asks for, and what each answer leads to:
+ * thanks, Pro's first month at another price, how to pay for one month only, or why the card was declined, as far as the
+ * account may know, and the other ways to pay. The words that every question's card has are in
+ * `wasdengine-question-card.ts`. The website asks the same in its own page (`checkout_question_card.py` in the
  * backend). `{plan}` is a plan's name, the same in every language, `{price}` a formatted US dollar amount, `{ways}` the
  * names of ways to pay as a choice, such as "Apple Pay, Google Pay, or Link", and `checkoutCardText` joins two sentences.
  */
@@ -18,9 +19,6 @@ const en = {
   checkoutCardProblem: "My card didn't work",
   checkoutOther: 'Something else',
   checkoutWords: 'Tell us in a few words',
-  checkoutBack: 'Back',
-  checkoutSend: 'Send',
-  checkoutFailed: "Your answer didn't reach us. Try again.",
   checkoutCheaperTitle: 'How about {price} to start?',
   checkoutOneMonthTitle: 'You can pay for just one month',
   checkoutOneMonthText: 'Cancel on your account page right after you pay, and {plan} stays until the month ends. Auto recharge is off this time.',
@@ -34,10 +32,8 @@ const en = {
   checkoutOtherWays: 'Another card often works, and so can {ways} where the page shows them.',
   checkoutTryAgain: 'Try again',
   checkoutUpgrade: 'Upgrade to {plan}',
-  checkoutThanks: 'Thanks for telling us',
   checkoutThanksLooking: "We'll leave you to it.",
   checkoutThanksPrice: 'It helps us get the price right.',
-  checkoutThanksWords: 'We read every answer.',
 } as const
 
 /** Keys of the checkout question's messages. */
@@ -56,9 +52,6 @@ export const WASDENGINE_CHECKOUT_QUESTION_MESSAGES: { readonly en: Messages; rea
     checkoutCardProblem: '我的卡付款失败',
     checkoutOther: '其他原因',
     checkoutWords: '简单说说原因',
-    checkoutBack: '返回',
-    checkoutSend: '发送',
-    checkoutFailed: '回答未能送达，请重试。',
     checkoutCheaperTitle: '先花 {price} 试试看？',
     checkoutOneMonthTitle: '你可以只付一个月',
     checkoutOneMonthText: '付款后马上在账号页面取消，{plan} 仍可用到这个月期满。这次自动充值是关闭的。',
@@ -72,10 +65,8 @@ export const WASDENGINE_CHECKOUT_QUESTION_MESSAGES: { readonly en: Messages; rea
     checkoutOtherWays: '换一张卡通常就可以；如果页面上有 {ways}，也可以使用。',
     checkoutTryAgain: '再试一次',
     checkoutUpgrade: '升级到 {plan}',
-    checkoutThanks: '谢谢你告诉我们',
     checkoutThanksLooking: '那就不打扰你了。',
     checkoutThanksPrice: '这有助于我们定出合适的价格。',
-    checkoutThanksWords: '每一条回答我们都会看。',
   },
   ja: {
     checkoutTitle: '見送った理由を教えてください',
@@ -86,9 +77,6 @@ export const WASDENGINE_CHECKOUT_QUESTION_MESSAGES: { readonly en: Messages; rea
     checkoutCardProblem: 'カードが使えなかった',
     checkoutOther: 'その他',
     checkoutWords: 'ひとこと教えてください',
-    checkoutBack: '戻る',
-    checkoutSend: '送信',
-    checkoutFailed: '回答を送信できませんでした。もう一度お試しください。',
     checkoutCheaperTitle: '{price} で始めてみませんか？',
     checkoutOneMonthTitle: '1 か月分だけの支払いもできます',
     checkoutOneMonthText: '支払い後すぐにアカウントページで解約すれば、{plan} はその月の終わりまで使えます。今回、自動チャージはオフです。',
@@ -102,10 +90,8 @@ export const WASDENGINE_CHECKOUT_QUESTION_MESSAGES: { readonly en: Messages; rea
     checkoutOtherWays: '別のカードなら支払えることがよくあります。ページに表示されていれば、{ways} も使えます。',
     checkoutTryAgain: 'もう一度試す',
     checkoutUpgrade: '{plan} にアップグレード',
-    checkoutThanks: '教えていただきありがとうございます',
     checkoutThanksLooking: 'どうぞごゆっくりお使いください。',
     checkoutThanksPrice: '価格を決めるうえで参考にします。',
-    checkoutThanksWords: 'いただいた回答はすべて読んでいます。',
   },
   es: {
     checkoutTitle: '¿Qué te detuvo?',
@@ -116,9 +102,6 @@ export const WASDENGINE_CHECKOUT_QUESTION_MESSAGES: { readonly en: Messages; rea
     checkoutCardProblem: 'Mi tarjeta no funcionó',
     checkoutOther: 'Otro motivo',
     checkoutWords: 'Cuéntanoslo en pocas palabras',
-    checkoutBack: 'Atrás',
-    checkoutSend: 'Enviar',
-    checkoutFailed: 'Tu respuesta no nos llegó. Inténtalo de nuevo.',
     checkoutCheaperTitle: '¿Qué tal {price} para empezar?',
     checkoutOneMonthTitle: 'Puedes pagar un solo mes',
     checkoutOneMonthText: 'Cancela en la página de tu cuenta justo después de pagar y {plan} seguirá activo hasta que termine el mes. Esta vez, la recarga automática está desactivada.',
@@ -132,10 +115,8 @@ export const WASDENGINE_CHECKOUT_QUESTION_MESSAGES: { readonly en: Messages; rea
     checkoutOtherWays: 'Otra tarjeta suele funcionar, y también {ways} si aparecen en la página.',
     checkoutTryAgain: 'Intentar de nuevo',
     checkoutUpgrade: 'Mejorar a {plan}',
-    checkoutThanks: 'Gracias por contárnoslo',
     checkoutThanksLooking: 'Te dejamos seguir con lo tuyo.',
     checkoutThanksPrice: 'Nos ayuda a acertar con el precio.',
-    checkoutThanksWords: 'Leemos todas las respuestas.',
   },
   fr: {
     checkoutTitle: "Qu'est-ce qui vous a fait hésiter ?",
@@ -146,9 +127,6 @@ export const WASDENGINE_CHECKOUT_QUESTION_MESSAGES: { readonly en: Messages; rea
     checkoutCardProblem: "Ma carte n'a pas fonctionné",
     checkoutOther: 'Autre chose',
     checkoutWords: 'Dites-nous en quelques mots',
-    checkoutBack: 'Retour',
-    checkoutSend: 'Envoyer',
-    checkoutFailed: 'Votre réponse ne nous est pas parvenue. Réessayez.',
     checkoutCheaperTitle: 'Et si vous commenciez pour {price} ?',
     checkoutOneMonthTitle: "Vous pouvez ne payer qu'un seul mois",
     checkoutOneMonthText: "Résiliez sur la page de votre compte juste après le paiement : {plan} reste actif jusqu'à la fin du mois. Cette fois, la recharge automatique est désactivée.",
@@ -162,10 +140,8 @@ export const WASDENGINE_CHECKOUT_QUESTION_MESSAGES: { readonly en: Messages; rea
     checkoutOtherWays: 'Une autre carte fonctionne souvent, tout comme {ways} si la page les propose.',
     checkoutTryAgain: 'Réessayer',
     checkoutUpgrade: 'Passer à {plan}',
-    checkoutThanks: "Merci de nous l'avoir dit",
     checkoutThanksLooking: 'Nous vous laissons continuer.',
     checkoutThanksPrice: 'Cela nous aide à fixer le bon prix.',
-    checkoutThanksWords: 'Nous lisons toutes les réponses.',
   },
   de: {
     checkoutTitle: 'Was hat Sie abgehalten?',
@@ -176,9 +152,6 @@ export const WASDENGINE_CHECKOUT_QUESTION_MESSAGES: { readonly en: Messages; rea
     checkoutCardProblem: 'Meine Karte hat nicht funktioniert',
     checkoutOther: 'Etwas anderes',
     checkoutWords: 'Sagen Sie es uns in ein paar Worten',
-    checkoutBack: 'Zurück',
-    checkoutSend: 'Senden',
-    checkoutFailed: 'Ihre Antwort kam nicht an. Versuchen Sie es erneut.',
     checkoutCheaperTitle: 'Wie wäre es mit {price} zum Einstieg?',
     checkoutOneMonthTitle: 'Sie können auch nur einen Monat bezahlen',
     checkoutOneMonthText: 'Kündigen Sie gleich nach der Zahlung auf Ihrer Kontoseite, dann bleibt {plan} bis zum Ende des Monats aktiv. Die automatische Aufladung ist diesmal aus.',
@@ -192,10 +165,8 @@ export const WASDENGINE_CHECKOUT_QUESTION_MESSAGES: { readonly en: Messages; rea
     checkoutOtherWays: 'Mit einer anderen Karte klappt es oft, ebenso mit {ways}, wenn die Seite das anbietet.',
     checkoutTryAgain: 'Erneut versuchen',
     checkoutUpgrade: 'Auf {plan} upgraden',
-    checkoutThanks: 'Danke für Ihre Antwort',
     checkoutThanksLooking: 'Dann möchten wir nicht weiter stören.',
     checkoutThanksPrice: 'Das hilft uns, den richtigen Preis zu finden.',
-    checkoutThanksWords: 'Wir lesen jede Antwort.',
   },
   ru: {
     checkoutTitle: 'Что вас остановило?',
@@ -206,9 +177,6 @@ export const WASDENGINE_CHECKOUT_QUESTION_MESSAGES: { readonly en: Messages; rea
     checkoutCardProblem: 'Карта не сработала',
     checkoutOther: 'Другая причина',
     checkoutWords: 'Расскажите в двух словах',
-    checkoutBack: 'Назад',
-    checkoutSend: 'Отправить',
-    checkoutFailed: 'Ваш ответ не дошел до нас. Попробуйте еще раз.',
     checkoutCheaperTitle: 'Как насчет {price} для начала?',
     checkoutOneMonthTitle: 'Можно оплатить только один месяц',
     checkoutOneMonthText: 'Отмените подписку на странице аккаунта сразу после оплаты, и {plan} будет работать до конца месяца. Автопополнение в этот раз выключено.',
@@ -222,10 +190,8 @@ export const WASDENGINE_CHECKOUT_QUESTION_MESSAGES: { readonly en: Messages; rea
     checkoutOtherWays: 'Часто помогает другая карта, а также {ways}, если они есть на странице.',
     checkoutTryAgain: 'Попробовать снова',
     checkoutUpgrade: 'Перейти на {plan}',
-    checkoutThanks: 'Спасибо за ответ',
     checkoutThanksLooking: 'Не будем вас отвлекать.',
     checkoutThanksPrice: 'Это поможет нам выбрать правильную цену.',
-    checkoutThanksWords: 'Мы читаем каждый ответ.',
   },
   pt: {
     checkoutTitle: 'O que fez você desistir?',
@@ -236,9 +202,6 @@ export const WASDENGINE_CHECKOUT_QUESTION_MESSAGES: { readonly en: Messages; rea
     checkoutCardProblem: 'Meu cartão não funcionou',
     checkoutOther: 'Outro motivo',
     checkoutWords: 'Conte em poucas palavras',
-    checkoutBack: 'Voltar',
-    checkoutSend: 'Enviar',
-    checkoutFailed: 'Sua resposta não chegou até nós. Tente novamente.',
     checkoutCheaperTitle: 'Que tal {price} para começar?',
     checkoutOneMonthTitle: 'Você pode pagar só um mês',
     checkoutOneMonthText: 'Cancele na página da sua conta logo depois de pagar, e o {plan} continua ativo até o fim do mês. Desta vez, a recarga automática está desativada.',
@@ -252,9 +215,7 @@ export const WASDENGINE_CHECKOUT_QUESTION_MESSAGES: { readonly en: Messages; rea
     checkoutOtherWays: 'Outro cartão costuma funcionar, assim como {ways}, se aparecerem na página.',
     checkoutTryAgain: 'Tentar novamente',
     checkoutUpgrade: 'Fazer upgrade para o {plan}',
-    checkoutThanks: 'Agradecemos a resposta',
     checkoutThanksLooking: 'Vamos deixar você à vontade.',
     checkoutThanksPrice: 'Isso nos ajuda a acertar o preço.',
-    checkoutThanksWords: 'Lemos todas as respostas.',
   },
 }

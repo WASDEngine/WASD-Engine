@@ -22,7 +22,9 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { GlobalStandardProps, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { QuotaNoticeOwnerProps, TurnFailureOwnerProps } from '@deepseek-ai/dsh-client-ui-chat/client'
-import type { AccountAllowance, AccountDetails, AccountUsageResetId } from '@deepseek-ai/dsh-deepseek-account/types'
+import type {
+  AccountAllowance, AccountCancelledPlan, AccountDetails, AccountUsageResetId,
+} from '@deepseek-ai/dsh-deepseek-account/types'
 import { ok } from '@deepseek-ai/dsh-remote-mock'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import { createClientTest, webApp } from '@deepseek-ai/dsh-client-test-runtime/src/assembly/index.ts'
@@ -143,6 +145,15 @@ describe('WASD Engine out-of-usage tile', () => {
     expect(shown()).toEqual([UNTIL, copy.usageTileBiggerPlan, copy.usageTilePlanMore, '[* Upgrade]'])
     fireEvent.click(screen.getByRole('button', { name: copy.usageTileUpgrade }))
     expect(open).toHaveBeenCalledWith('top-up', expect.any(Function))
+  })
+
+  it('names no day on which the usage of a cancelled plan refreshes, because it does not', () => {
+    const cancelledPlan: AccountCancelledPlan = { plan: 'pro', ended: false, monthlyCents: 1000, endsAt: '2026-12-01T00:00:00Z' }
+    mountTile(account({ ...pro, cancelledPlan }), { desktop: true })
+    expect(shown()).toEqual(['Your AI usage is used up', copy.usageTileBiggerPlan, copy.usageTilePlanMore, '[* Upgrade]'])
+    cleanup()
+    mountTile(account({ ...pro, cancelledPlan: { ...cancelledPlan, endsAt: '2027-01-01T00:00:00Z' } }), { desktop: true })
+    expect(shown()[0]).toBe(UNTIL)
   })
 
   it('offers the top plan auto recharge, turned on from the tile, and shows why the last recharge failed', () => {

@@ -1,25 +1,25 @@
 /**
  * WASD Engine's out-of-usage tile (fork-owned; `wasdengine/FORK.md` lists the fork changes). A turn that the gateway
  * refused because the signed-in account's AI usage is used up (`ACCOUNT_QUOTA`) ends in the transcript with this tile,
- * where the agent's reply would be, in place of Chat's failure row, and its Failed status gives way to
- * {@link WasdengineUsageStatus}. While the account service reports the usage used up, the tile says why, a Free
- * account's free AI credits, which do not refresh, or that another account got those of this computer, which gives them
- * once, with how to use what is left of them, or the usage until the day it refreshes, and how to get more, each
- * way in a part of its own: a heading, a sentence on what it gives and costs, and its button. A usage reset that the
- * account holds comes first, because it costs nothing: its part is the tile's title with what a reset does and until
- * which day the next one works, if it expires, its button, the tile's main one, opens the usage reset dialog, and a
- * line separates it from what costs money. Then comes the plan above the account's, Pro for a Free account, through the
- * offer of Pro that the account's A/B test makes when the service sends one ({@link UsageTileOffer}): its price, and
- * about how many images or minutes of music its monthly usage makes, never the usage in dollars. Last comes auto
- * recharge, which the top plan has alone: what each recharge costs, while the service reports it, and a button that
- * switches it as Settings' switch does, opening the card page in the browser while no card is saved. Once auto recharge
- * is on, its part says that the next message buys more credits, and, while the account holds a reset, that auto
- * recharge uses none; once it bought all it may this window, the part says so and offers no recharge. A failed charge's
- * reason shows there too. On Desktop the plans page opens in the app's account page view, which reads the account again
- * once it closes; an offer's page, and on the Web every page, opens in the browser, and the app reads the account again
- * each time it regains focus, until the usage is back, and after the card page also until auto recharge reads as on or
- * at its cap. The tile cannot be dismissed; once the account has usage again, it shrinks to one line that says why the
- * turn stopped.
+ * where the agent's reply would be, in place of Chat's failure row, and its Failed status gives way to {@link
+ * WasdengineUsageStatus}. While the account service reports the usage used up, the tile says why, a Free account's free
+ * AI credits, which do not refresh, or that another account got those of this computer, which gives them once, with how
+ * to use what is left of them, or the usage until the day it refreshes, or, once a plan was cancelled, the usage
+ * without a day, and how to get more, each way in a part of its own: a heading, a sentence on what it gives and costs,
+ * and its button. A usage reset that the account holds comes first, because it costs nothing: its part is the tile's
+ * title with what a reset does and until which day the next one works, if it expires, its button, the tile's main one,
+ * opens the usage reset dialog, and a line separates it from what costs money. Then comes the plan above the account's,
+ * Pro for a Free account, through the offer of Pro that the account's A/B test makes when the service sends one ({@link
+ * UsageTileOffer}): its price, and about how many images or minutes of music its monthly usage makes, never the usage
+ * in dollars. Last comes auto recharge, which the top plan has alone: what each recharge costs, while the service
+ * reports it, and a button that switches it as Settings' switch does, opening the card page in the browser while no
+ * card is saved. Once auto recharge is on, its part says that the next message buys more credits, and, while the
+ * account holds a reset, that auto recharge uses none; once it bought all it may this window, the part says so and
+ * offers no recharge. A failed charge's reason shows there too. On Desktop the plans page opens in the app's account
+ * page view, which reads the account again once it closes; an offer's page, and on the Web every page, opens in the
+ * browser, and the app reads the account again each time it regains focus, until the usage is back, and after the card
+ * page also until auto recharge reads as on or at its cap. The tile cannot be dismissed; once the account has usage
+ * again, it shrinks to one line that says why the turn stopped.
  * {@link WasdengineQuotaHandoff} takes down the refused turn's quota notice while the account reads as used up, so
  * upstream's quota Modal does not show.
  */
@@ -35,7 +35,7 @@ import type { AccountSnapshot } from './AccountSection.tsx'
 import { AccountQuotaNotice, type AccountQuotaNoticeInjected } from './AccountQuotaNotice.tsx'
 import type { PlatformPages } from './platform-pages.ts'
 import {
-  countedResets, dollars, pageLanguage, percentFormat, PLAN_NAMES, refreshDay, resetsExpiry, useAutoRechargeChange,
+  countedResets, dollars, pageLanguage, percentFormat, PLAN_NAMES, refreshDay, resetsExpiry, usageEndsAt, useAutoRechargeChange,
 } from './wasdengine-allowance.tsx'
 import css from './wasdengine-usage-tile.module.css'
 
@@ -230,14 +230,17 @@ function rechargeTextOf(state: RechargeState, price: AccountRechargePrice | unde
 }
 
 /**
- * The tile's title: until when the usage is used up, or, without a refresh, that a Free account's free AI credits, or
- * another plan's usage, are used up, or that another account got the free AI credits of this computer.
+ * The tile's title: until when the usage is used up, or, without a refresh, as after a plan was cancelled, that a Free
+ * account's free AI credits, or a plan's usage, are used up, or that another account got the free AI credits of this
+ * computer.
  * @param allowance - what the account service reported.
  * @param offer - what the tile offers.
  * @param t - the account copy.
  * @returns the title.
  */
-function titleOf({ refreshesAt, freeCreditRefused }: AccountAllowance, offer: TileOffer, t: Translate): string {
+function titleOf(allowance: AccountAllowance, offer: TileOffer, t: Translate): string {
+  const { refreshesAt, freeCreditRefused } = allowance
+  if (usageEndsAt(allowance) !== undefined) return t('usageTileTitle')
   if (refreshesAt !== undefined) return t('usageTileUntilTitle', { date: refreshDay(refreshesAt) })
   if (freeCreditRefused === true) return t('usageTileTakenTitle')
   return offer === 'pro' ? t('usageTileCreditsTitle') : t('usageTileTitle')

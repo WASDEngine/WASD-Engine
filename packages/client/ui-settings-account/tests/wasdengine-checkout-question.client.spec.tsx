@@ -25,12 +25,13 @@ import type { AccountSnapshot } from '../src/client/AccountSection.tsx'
 import { de, en, es, fr, ja, pt, ru, zh } from '../src/client/locales.ts'
 import { WASDENGINE_CHECKOUT_QUESTION_MESSAGES } from '../src/client/locales/wasdengine-checkout-question.ts'
 import {
-  CHECKOUT_ANSWERS, CHECKOUT_THANKS_MS, CHECKOUT_WORDS_LIMIT, createCheckoutQuestion, offersPage, WasdengineCheckoutQuestion,
-  type CheckoutAnswer, type CheckoutCard, type WasdengineCheckoutQuestionInjected,
+  CHECKOUT_ANSWERS, createCheckoutQuestion, offersPage, WasdengineCheckoutQuestion, type CheckoutAnswer, type CheckoutCard,
+  type WasdengineCheckoutQuestionInjected,
 } from '../src/client/wasdengine-checkout-question.tsx'
-import css from '../src/client/wasdengine-checkout-question.module.css'
 import { brandAccountDictionaries } from '../src/client/wasdengine-copy.ts'
 import { CLOSED_PROMOTIONS_STORAGE_KEY } from '../src/client/wasdengine-promotion-card.tsx'
+import { QUESTION_THANKS_MS, QUESTION_WORDS_LIMIT } from '../src/client/wasdengine-question-card.tsx'
+import css from '../src/client/wasdengine-question-card.module.css'
 import {
   CHECKOUT_QUESTION_ID, CHECKOUT_QUESTION_ORDER, PROMOTION_CARD_ORDER, wasdengineSidebarCheckoutQuestion,
 } from '../src/client/wasdengine-sidebar-usage.ts'
@@ -243,8 +244,8 @@ function mount(card: CheckoutCard | null, { wide = true, language = 'en', height
   return { container, ...face, show: (next: CheckoutCard | null, column = wide) => { rerender(element(next, column)) } }
 }
 
-const asking: CheckoutCard = { account: undefined, question, step: 'ask', request: 'none' }
-const words: CheckoutCard = { ...asking, step: 'words' }
+const asking = { account: undefined, question, step: 'ask', request: 'none' } as const satisfies CheckoutCard
+const words = { ...asking, step: 'words', answer: 'other' } as const satisfies CheckoutCard
 /** @param answer - the user's answer. @param followUp - what the service says beside that it was kept. @returns the card after it. */
 const led = (answer: CheckoutAnswer, followUp: Omit<AccountCheckoutFollowUp, 'outcome'> = {}): CheckoutCard =>
   ({ account: undefined, question, step: 'next', answer, followUp: { outcome: 'kept', ...followUp } })
@@ -270,14 +271,14 @@ describe('WASD Engine checkout question at the sidebar foot', () => {
   })
 
   it('shows which answer is on its way, and that one did not arrive', () => {
-    const { container, show } = mount({ ...asking, step: 'ask', answer: 'too_expensive', request: 'running' })
+    const { container, show } = mount({ ...asking, answer: 'too_expensive', request: 'running' })
     const pressed = screen.getByRole('button', { name: 'Too expensive' })
     expect(pressed.getAttribute('aria-busy')).toBe('true')
     expect(container.querySelectorAll('[data-icon*="loading"]')).toHaveLength(1)
     expect(pressed.querySelector('[data-icon*="loading"]')).not.toBeNull()
     expect([...container.querySelectorAll(`.${css.answer}`)].every(button => button.getAttribute('aria-disabled') === 'true')).toBe(true)
     expect(screen.queryByRole('alert')).toBeNull()
-    show({ ...asking, step: 'ask', answer: 'too_expensive', request: 'failed' })
+    show({ ...asking, answer: 'too_expensive', request: 'failed' })
     expect(screen.getByRole('alert').textContent).toBe('Your answer didn\'t reach us. Try again.')
     expect(container.querySelector('[data-icon*="loading"], [aria-disabled]')).toBeNull()
   })
@@ -287,7 +288,7 @@ describe('WASD Engine checkout question at the sidebar foot', () => {
     show(words)
     const field = () => screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Tell us in a few words' })
     expect(document.activeElement).toBe(field())
-    expect(field().maxLength).toBe(CHECKOUT_WORDS_LIMIT)
+    expect(field().maxLength).toBe(QUESTION_WORDS_LIMIT)
     const send = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Send' })
     expect(send().disabled).toBe(true)
     fireEvent.keyDown(field(), { key: 'Enter' })
@@ -304,10 +305,10 @@ describe('WASD Engine checkout question at the sidebar foot', () => {
     show(words, false)
     show(words, true)
     expect(field().value).toBe('It asked for a phone number')
-    show({ ...words, step: 'words', answer: 'other', request: 'running' })
+    show({ ...words, request: 'running' })
     expect([field().readOnly, send().disabled, screen.getByRole<HTMLButtonElement>('button', { name: 'Back' }).disabled])
       .toEqual([true, true, true])
-    show({ ...words, step: 'words', answer: 'other', request: 'failed' })
+    show({ ...words, request: 'failed' })
     expect(screen.getByRole('alert')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Back' }))
     expect(backToAnswers).toHaveBeenCalledOnce()
@@ -367,7 +368,7 @@ describe('WASD Engine checkout question at the sidebar foot', () => {
     // The time goes on in the rail, where the thanks have no room.
     show(led(answer), false)
     expect(screen.queryByRole('button')).toBeNull()
-    vi.advanceTimersByTime(CHECKOUT_THANKS_MS - 1)
+    vi.advanceTimersByTime(QUESTION_THANKS_MS - 1)
     expect(closeCheckout).not.toHaveBeenCalled()
     vi.advanceTimersByTime(1)
     expect(closeCheckout).toHaveBeenCalledOnce()
@@ -376,7 +377,7 @@ describe('WASD Engine checkout question at the sidebar foot', () => {
   it('leaves a page to go on to on screen, and its terms to the button\'s tooltip where the card does not say them', async () => {
     vi.useFakeTimers()
     const { closeCheckout } = mount(led('ongoing_charges', { offer: { ...half, plan: 'pro' } }))
-    vi.advanceTimersByTime(CHECKOUT_THANKS_MS * 100)
+    vi.advanceTimersByTime(QUESTION_THANKS_MS * 100)
     expect(closeCheckout).not.toHaveBeenCalled()
     vi.useRealTimers()
     fireEvent.focus(screen.getByRole('button', { name: 'Try Pro for 50% off' }))
@@ -388,8 +389,9 @@ describe('WASD Engine checkout question at the sidebar foot', () => {
     expect(screen.queryByRole('tooltip')).toBeNull()
   })
 
-  it.each([[800, true], [801, false]])('leaves its sentence to screen readers in a window %s pixels high: %s', (height, short) => {
+  it.each([[800, true], [801, false]])('is dense and leaves its sentence to screen readers in a window %s pixels high: %s', (height, short) => {
     mount(asking, { height })
+    expect(screen.getByRole('group').classList.contains(css.dense!)).toBe(short)
     expect(screen.getByText('You looked at Pro but didn\'t sign up.').className).toMatch(short ? /visuallyHidden/u : /text/u)
     cleanup()
     // What an answer led to is what the user waits for, so it stays.

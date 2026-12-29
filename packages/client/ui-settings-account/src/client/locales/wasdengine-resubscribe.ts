@@ -1,0 +1,138 @@
+/**
+ * WASD Engine's copy for the card at the sidebar foot that takes a cancelled plan up again (fork-owned;
+ * `wasdengine/FORK.md` lists the fork changes), which upstream's `settings.account` dictionaries do not have: when the
+ * plan ends, or that it has ended; what taking it up again charges, and when; the button; what became of a press that did
+ * not work; and the banner after one that did. `{plan}` is a plan's name, `{date}` a formatted month and day, and
+ * `{price}` a formatted US dollar amount.
+ */
+
+/** English messages; every language has the same keys. */
+const en = {
+  resubscribeEnds: 'Your {plan} plan ends {date}',
+  resubscribeCancelled: 'Your {plan} plan is cancelled',
+  resubscribeEnded: 'Your {plan} plan has ended',
+  resubscribeFreeUntil: 'Resubscribe now, and nothing is charged until then.',
+  resubscribeFreeToday: 'Resubscribe now, and nothing is charged today.',
+  resubscribeCharges: '{price} a month. Resubscribing charges your saved card right away.',
+  resubscribe: 'Resubscribe',
+  resubscribeFor: 'Resubscribe for {price}',
+  resubscribeFailed: "Resubscribing didn't work. Try again.",
+  resubscribeChanged: 'Your plan changed since you last looked, so nothing was charged.',
+  resubscribePage: "Your saved card couldn't be charged. Finish in your browser.",
+  resubscribedUntil: 'Welcome back! Your {plan} plan renews on {date}',
+  resubscribed: 'Welcome back! Your {plan} plan is active again',
+} as const
+
+/** Keys of the messages of the card that takes a cancelled plan up again. */
+export type WasdengineResubscribeKey = keyof typeof en
+type Messages = Readonly<Record<WasdengineResubscribeKey, string>>
+
+/** The messages of the card that takes a cancelled plan up again, by language; English covers a language without its own. */
+export const WASDENGINE_RESUBSCRIBE_MESSAGES: { readonly en: Messages; readonly [language: string]: Messages | undefined } = {
+  en,
+  zh: {
+    resubscribeEnds: '你的 {plan} 套餐将于{date}到期',
+    resubscribeCancelled: '你的 {plan} 套餐已取消',
+    resubscribeEnded: '你的 {plan} 套餐已到期',
+    resubscribeFreeUntil: '现在重新订阅，在那之前不会扣款。',
+    resubscribeFreeToday: '现在重新订阅，今天不会扣款。',
+    resubscribeCharges: '每月 {price}。重新订阅时，会立即从你保存的卡中扣款。',
+    resubscribe: '重新订阅',
+    resubscribeFor: '{price} 重新订阅',
+    resubscribeFailed: '重新订阅未成功，请重试。',
+    resubscribeChanged: '你的套餐在此期间已有变化，因此没有扣款。',
+    resubscribePage: '无法从你保存的卡中扣款。请在浏览器中完成订阅。',
+    resubscribedUntil: '欢迎回来！你的 {plan} 套餐将于{date}续订',
+    resubscribed: '欢迎回来！你的 {plan} 套餐已恢复',
+  },
+  ja: {
+    resubscribeEnds: '{plan} プランは{date}に終了します',
+    resubscribeCancelled: '{plan} プランは解約済みです',
+    resubscribeEnded: '{plan} プランは終了しました',
+    resubscribeFreeUntil: '今すぐ再開すれば、その日まで請求はありません。',
+    resubscribeFreeToday: '今すぐ再開しても、今日の請求はありません。',
+    resubscribeCharges: '月額 {price}。再開すると、保存済みのカードにすぐ請求されます。',
+    resubscribe: 'プランを再開',
+    resubscribeFor: '{price} で再開',
+    resubscribeFailed: '再開できませんでした。もう一度お試しください。',
+    resubscribeChanged: 'その間にプランの状態が変わったため、請求は行われていません。',
+    resubscribePage: '保存済みのカードに請求できませんでした。ブラウザーで手続きを完了してください。',
+    resubscribedUntil: 'おかえりなさい！{plan} プランは{date}に更新されます',
+    resubscribed: 'おかえりなさい！{plan} プランを再開しました',
+  },
+  es: {
+    resubscribeEnds: 'Tu plan {plan} termina el {date}',
+    resubscribeCancelled: 'Tu plan {plan} está cancelado',
+    resubscribeEnded: 'Tu plan {plan} ha terminado',
+    resubscribeFreeUntil: 'Si lo reactivas ahora, no se cobra nada hasta ese día.',
+    resubscribeFreeToday: 'Si lo reactivas ahora, hoy no se cobra nada.',
+    resubscribeCharges: '{price} al mes. Al reactivarlo, se cobra de inmediato en tu tarjeta guardada.',
+    resubscribe: 'Reactivar plan',
+    resubscribeFor: 'Reactivar por {price}',
+    resubscribeFailed: 'No se pudo reactivar el plan. Inténtalo de nuevo.',
+    resubscribeChanged: 'Tu plan cambió desde la última vez que lo viste, así que no se cobró nada.',
+    resubscribePage: 'No se pudo cobrar en tu tarjeta guardada. Termina en tu navegador.',
+    resubscribedUntil: '¡Qué bueno tenerte de vuelta! Tu plan {plan} se renueva el {date}',
+    resubscribed: '¡Qué bueno tenerte de vuelta! Tu plan {plan} está activo de nuevo',
+  },
+  fr: {
+    resubscribeEnds: 'Fin du forfait {plan} le {date}',
+    resubscribeCancelled: 'Votre forfait {plan} est résilié',
+    resubscribeEnded: 'Votre forfait {plan} est terminé',
+    resubscribeFreeUntil: "Réabonnez-vous maintenant, et rien n'est débité d'ici là.",
+    resubscribeFreeToday: "Réabonnez-vous maintenant, et rien n'est débité aujourd'hui.",
+    resubscribeCharges: '{price} par mois. Si vous vous réabonnez, votre carte enregistrée est débitée immédiatement.',
+    resubscribe: 'Se réabonner',
+    resubscribeFor: 'Se réabonner pour {price}',
+    resubscribeFailed: "Le réabonnement n'a pas fonctionné. Réessayez.",
+    resubscribeChanged: "Votre forfait a changé entre-temps, donc rien n'a été débité.",
+    resubscribePage: "Votre carte enregistrée n'a pas pu être débitée. Terminez dans votre navigateur.",
+    resubscribedUntil: 'Ravis de vous revoir ! Votre forfait {plan} se renouvelle le {date}',
+    resubscribed: 'Ravis de vous revoir ! Votre forfait {plan} est de nouveau actif',
+  },
+  de: {
+    resubscribeEnds: 'Ihr {plan}-Tarif endet am {date}',
+    resubscribeCancelled: 'Ihr {plan}-Tarif ist gekündigt',
+    resubscribeEnded: 'Ihr {plan}-Tarif ist beendet',
+    resubscribeFreeUntil: 'Abonnieren Sie jetzt erneut, und bis dahin wird nichts abgebucht.',
+    resubscribeFreeToday: 'Abonnieren Sie jetzt erneut, und heute wird nichts abgebucht.',
+    resubscribeCharges: '{price} pro Monat. Wenn Sie erneut abonnieren, wird Ihre gespeicherte Karte sofort belastet.',
+    resubscribe: 'Erneut abonnieren',
+    resubscribeFor: 'Für {price} erneut abonnieren',
+    resubscribeFailed: 'Das hat nicht geklappt. Versuchen Sie es noch einmal.',
+    resubscribeChanged: 'Ihr Tarif hat sich inzwischen geändert, daher wurde nichts abgebucht.',
+    resubscribePage: 'Ihre gespeicherte Karte konnte nicht belastet werden. Schließen Sie den Vorgang im Browser ab.',
+    resubscribedUntil: 'Willkommen zurück! Ihr {plan}-Tarif verlängert sich am {date}',
+    resubscribed: 'Willkommen zurück! Ihr {plan}-Tarif ist wieder aktiv',
+  },
+  ru: {
+    resubscribeEnds: 'Тариф {plan} закончится {date}',
+    resubscribeCancelled: 'Тариф {plan} отменен',
+    resubscribeEnded: 'Тариф {plan} закончился',
+    resubscribeFreeUntil: 'Возобновите его сейчас, и до этого дня ничего не спишется.',
+    resubscribeFreeToday: 'Возобновите его сейчас, и сегодня ничего не спишется.',
+    resubscribeCharges: '{price} в месяц. При возобновлении сумма сразу спишется с сохраненной карты.',
+    resubscribe: 'Возобновить тариф',
+    resubscribeFor: 'Возобновить за {price}',
+    resubscribeFailed: 'Не удалось возобновить тариф. Попробуйте еще раз.',
+    resubscribeChanged: 'За это время ваш тариф изменился, поэтому ничего не списано.',
+    resubscribePage: 'Не удалось списать деньги с сохраненной карты. Завершите оформление в браузере.',
+    resubscribedUntil: 'С возвращением! Ваш тариф {plan} продлится {date}',
+    resubscribed: 'С возвращением! Ваш тариф {plan} снова активен',
+  },
+  pt: {
+    resubscribeEnds: 'Plano {plan} termina em {date}',
+    resubscribeCancelled: 'Seu plano {plan} foi cancelado',
+    resubscribeEnded: 'Seu plano {plan} terminou',
+    resubscribeFreeUntil: 'Assine de novo agora, e nada será cobrado até lá.',
+    resubscribeFreeToday: 'Assine de novo agora, e nada será cobrado hoje.',
+    resubscribeCharges: '{price} por mês. Ao assinar de novo, seu cartão salvo é cobrado na hora.',
+    resubscribe: 'Assinar de novo',
+    resubscribeFor: 'Assinar de novo por {price}',
+    resubscribeFailed: 'Não foi possível assinar de novo. Tente novamente.',
+    resubscribeChanged: 'Seu plano mudou nesse meio-tempo, então nada foi cobrado.',
+    resubscribePage: 'Não foi possível cobrar no seu cartão salvo. Conclua no navegador.',
+    resubscribedUntil: 'Que bom ter você de volta! Seu plano {plan} será renovado em {date}',
+    resubscribed: 'Que bom ter você de volta! Seu plano {plan} está ativo de novo',
+  },
+}

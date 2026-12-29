@@ -114,6 +114,16 @@ export interface AccountAllowance {
    * starting the plan, for apps whose summary request names the question; absent otherwise, and once it was answered.
    */
   readonly checkoutQuestion?: AccountCheckoutQuestion
+  /**
+   * The plan that the account cancelled, which it can take up again; absent while its plan renews, and for an account
+   * that never cancelled one.
+   */
+  readonly cancelledPlan?: AccountCancelledPlan
+  /**
+   * The question why the account cancelled its plan, which the website did not ask, for apps whose summary request names
+   * the question; absent otherwise, and once it was answered.
+   */
+  readonly cancelQuestion?: AccountCancelQuestion
   /** The next bigger plan, which the out-of-usage tile offers; absent on the top plan and while the account cannot subscribe. */
   readonly nextPlan?: AccountNextPlan
   /** The usage resets the account holds; absent while it holds none. */
@@ -227,6 +237,60 @@ export type AccountCheckoutOffer = AccountProOffer & { readonly plan: 'pro' | 'm
  * did not finish, or `declined` for every other reason, which the service does not tell apart.
  */
 export type AccountCardDecline = 'funds' | 'details' | 'confirmation' | 'declined'
+/**
+ * WASD Engine: a plan that the account cancelled, as the service says what taking it up again does: while the plan still
+ * runs, it renews again, and nothing is charged before {@link endsAt}; once it ended, it starts anew, and the account's
+ * saved card is charged a month at once.
+ */
+export interface AccountCancelledPlan {
+  readonly plan: 'pro' | 'max' | 'ultra'
+  /** Whether the plan has ended, so that taking it up again charges the saved card at once. */
+  readonly ended: boolean
+  /** What the plan costs each month, in US cents. */
+  readonly monthlyCents: number
+  /** When the plan ends or ended, as an ISO 8601 timestamp; absent while the service does not know. */
+  readonly endsAt?: string
+}
+/**
+ * WASD Engine: what became of taking a cancelled plan up again: `renews`, the plan that still ran goes on; `started`, the
+ * plan that ended began anew, and its first month was charged; `already`, the account has a plan that renews, so nothing
+ * changed; `changed`, taking it up again would do something else than the request said, so nothing changed either; or
+ * `page`, no saved card could be charged, and the account can start the plan on a page of the service.
+ */
+export type AccountResubscribed =
+  | {
+    readonly outcome: 'renews' | 'started' | 'already'
+    /** The plan that the account has now. */
+    readonly plan: 'pro' | 'max' | 'ultra'
+    /** When it renews next, as an ISO 8601 timestamp; absent while the service does not know. */
+    readonly renewsAt?: string
+  }
+  | { readonly outcome: 'changed' }
+  | {
+    readonly outcome: 'page'
+    /** The service's plans page, on the configured account service origin, which starts the plan. */
+    readonly url: string
+  }
+/** WASD Engine: the question why an account cancelled its plan. The service asks it once for each cancellation. */
+export interface AccountCancelQuestion {
+  /** The cancellation that the question is about, which an answer names. */
+  readonly cancellation: AccountCancellationId
+  /** The plan that the account cancelled. */
+  readonly plan: 'pro' | 'max' | 'ultra'
+}
+/** WASD Engine: opaque identity of one cancellation of a plan, which the account service gives it. */
+export type AccountCancellationId = Branded<'AccountCancellationId'>
+/**
+ * WASD Engine: an answer to an {@link AccountCancelQuestion}, as the service names it, which can come with the user's own
+ * words; `closed` says that the user closed the question without an answer.
+ */
+export type AccountCancelAnswer =
+  'one_month' | 'too_expensive' | 'not_using' | 'runs_out' | 'quality' | 'missing' | 'other' | 'closed'
+/** WASD Engine: what became of an answer to an {@link AccountCancelQuestion}. */
+export interface AccountCancelFollowUp {
+  /** `kept`, or `gone` when the service has no such cancellation of the account. */
+  readonly outcome: 'kept' | 'gone'
+}
 /**
  * WASD Engine: auto recharge, which charges the account's saved card for more credits each time its AI usage and
  * credits run out. The service reports what each recharge charges, never how much usage it adds.

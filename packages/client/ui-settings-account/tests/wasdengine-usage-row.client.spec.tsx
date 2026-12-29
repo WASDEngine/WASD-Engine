@@ -15,15 +15,15 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {
-  AccountAllowance, AccountCheckoutVisitId, AccountDetails, AccountPromotion, AccountPromotionId, AccountUsageResetId,
+  AccountAllowance, AccountDetails, AccountPromotion, AccountPromotionId, AccountUsageResetId,
   AccountUsageResets, AccountView,
 } from '@deepseek-ai/dsh-deepseek-account/types'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import type { AccountSnapshot } from '../src/client/AccountSection.tsx'
 import { de, en, es, fr, ja, pt, ru, zh } from '../src/client/locales.ts'
 import { WASDENGINE_ACCOUNT_MESSAGES } from '../src/client/locales/wasdengine.ts'
-import type { CheckoutCard } from '../src/client/wasdengine-checkout-question.tsx'
 import { brandAccountDictionaries } from '../src/client/wasdengine-copy.ts'
+import type { QuestionStep } from '../src/client/wasdengine-question-card.tsx'
 import { accountPageUrl, WasdengineUsageRow } from '../src/client/wasdengine-usage-row.tsx'
 import css from '../src/client/wasdengine-usage-row.module.css'
 
@@ -48,7 +48,7 @@ function mount(
     /** The promotions whose card the user closed. */
     closed?: readonly AccountPromotionId[]
     /** The card about the account's last checkout. */
-    card?: CheckoutCard | null
+    card?: QuestionStep | null
     askUsageReset?: () => void
   } = {},
 ) {
@@ -58,7 +58,7 @@ function mount(
   }
   const globals = {} as GlobalStandardProps
   return render(<WasdengineUsageRow {...globals} wide={wide} useAccount={selector => selector(snapshot)}
-    useCheckoutCard={selector => selector(card)} useClosedPromotions={selector => selector(closed)} askUsageReset={askUsageReset}
+    useQuestionCard={selector => selector(card)} useClosedPromotions={selector => selector(closed)} askUsageReset={askUsageReset}
     t={makeTranslate(branded[language])} />).container
 }
 
@@ -201,11 +201,8 @@ describe('WASD Engine AI usage row at the sidebar foot', () => {
   it.each([true, false])('leaves the only reset to the promotion card while that shows, until the user closes it: wide %s', (wide) => {
     const id = '12' as AccountPromotionId
     const christmas: AccountPromotion = { id, icon: 'christmas', title: 'Merry Christmas!' }
-    const asking: CheckoutCard = {
-      account: undefined, question: { visit: 'visit-1' as AccountCheckoutVisitId, plan: 'pro' }, step: 'ask', request: 'none',
-    }
     const offers = (
-      usageResets: AccountUsageResets, closed: readonly AccountPromotionId[] = [], card: CheckoutCard | null = null,
+      usageResets: AccountUsageResets, closed: readonly AccountPromotionId[] = [], card: QuestionStep | null = null,
     ): boolean => {
       mount(ready({ ...allowance(38, 0.383), usageResets }), { wide, closed, card })
       const offered = screen.queryByRole('button', { name: 'Use reset' }) !== null
@@ -215,8 +212,8 @@ describe('WASD Engine AI usage row at the sidebar foot', () => {
     expect(offers({ held: 1, next: RESET, usable: true, promotions: [christmas] })).toBe(false)
     expect(offers({ held: 1, next: RESET, usable: true, promotions: [christmas] }, ['11' as AccountPromotionId])).toBe(false)
     expect(offers({ held: 1, next: RESET, usable: true, promotions: [christmas] }, [id])).toBe(true)
-    // The promotion card waits while the card about the last checkout shows.
-    expect(offers({ held: 1, next: RESET, usable: true, promotions: [christmas] }, [], asking)).toBe(true)
+    // The promotion card waits while a card shows that asks the account a question.
+    expect(offers({ held: 1, next: RESET, usable: true, promotions: [christmas] }, [], { step: 'ask' })).toBe(true)
     // The card tells of one reset; the row counts them all.
     expect(offers({ held: 2, next: RESET, usable: true, promotions: [christmas] })).toBe(true)
   })

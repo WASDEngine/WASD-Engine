@@ -9,7 +9,10 @@
  * `locales/wasdengine-recharge-card.ts`, the Pro offer of a Free account's first game run from
  * `locales/wasdengine-first-run-offer.ts`, the usage resets' from `locales/wasdengine-usage-reset.ts`, the game
  * servers' from `locales/wasdengine-game-servers.ts`, the question what stopped an account at the checkout from
- * `locales/wasdengine-checkout-question.ts`, and the low usage card's from `locales/wasdengine-low-credits.ts`.
+ * `locales/wasdengine-checkout-question.ts`, the question why it cancelled its plan from
+ * `locales/wasdengine-cancel-question.ts`, what both questions' cards say from `locales/wasdengine-question-card.ts`, the
+ * card that takes a cancelled plan up again from `locales/wasdengine-resubscribe.ts`, and the low usage card's from
+ * `locales/wasdengine-low-credits.ts`.
  */
 import { brandDictionaries } from '@deepseek-ai/dsh-client-locale/brand'
 import { WASDENGINE_ACCOUNT_COPY, WASDENGINE_ACCOUNT_MESSAGES, type WasdengineAccountKey as OwnAccountKey } from './locales/wasdengine.ts'
@@ -19,15 +22,20 @@ import { WASDENGINE_FIRST_RUN_OFFER_MESSAGES, type WasdengineFirstRunOfferKey } 
 import { WASDENGINE_USAGE_RESET_MESSAGES, type WasdengineUsageResetKey } from './locales/wasdengine-usage-reset.ts'
 import { WASDENGINE_GAME_SERVERS_MESSAGES, type WasdengineGameServersKey } from './locales/wasdengine-game-servers.ts'
 import { WASDENGINE_CHECKOUT_QUESTION_MESSAGES, type WasdengineCheckoutQuestionKey } from './locales/wasdengine-checkout-question.ts'
+import { WASDENGINE_CANCEL_QUESTION_MESSAGES, type WasdengineCancelQuestionKey } from './locales/wasdengine-cancel-question.ts'
+import { WASDENGINE_QUESTION_CARD_MESSAGES, type WasdengineQuestionCardKey } from './locales/wasdengine-question-card.ts'
+import { WASDENGINE_RESUBSCRIBE_MESSAGES, type WasdengineResubscribeKey } from './locales/wasdengine-resubscribe.ts'
 import { WASDENGINE_LOW_CREDITS_MESSAGES, type WasdengineLowCreditsKey } from './locales/wasdengine-low-credits.ts'
 
 /**
  * Keys of WASD Engine's own account messages, the out-of-usage tile's, the auto recharge card's, the first-run offer's,
- * the usage resets', the game servers', the checkout question's, and the low usage card's included.
+ * the usage resets', the game servers', the checkout question's, the cancel question's, what both questions' cards say, the
+ * resubscribe card's, and the low usage card's included.
  */
 export type WasdengineAccountKey =
   OwnAccountKey | WasdengineUsageTileKey | WasdengineRechargeCardKey | WasdengineFirstRunOfferKey | WasdengineUsageResetKey
-  | WasdengineGameServersKey | WasdengineCheckoutQuestionKey | WasdengineLowCreditsKey
+  | WasdengineGameServersKey | WasdengineCheckoutQuestionKey | WasdengineCancelQuestionKey | WasdengineQuestionCardKey
+  | WasdengineResubscribeKey | WasdengineLowCreditsKey
 
 /** The product and account name shown in place of the upstream names. */
 export const WASDENGINE_PRODUCT_NAME = 'WASD Engine'
@@ -64,6 +72,9 @@ export function withWasdengineMessages<T extends Record<string, Record<string, s
       ...WASDENGINE_USAGE_RESET_MESSAGES[language] ?? WASDENGINE_USAGE_RESET_MESSAGES.en,
       ...WASDENGINE_GAME_SERVERS_MESSAGES[language] ?? WASDENGINE_GAME_SERVERS_MESSAGES.en,
       ...WASDENGINE_CHECKOUT_QUESTION_MESSAGES[language] ?? WASDENGINE_CHECKOUT_QUESTION_MESSAGES.en,
+      ...WASDENGINE_CANCEL_QUESTION_MESSAGES[language] ?? WASDENGINE_CANCEL_QUESTION_MESSAGES.en,
+      ...WASDENGINE_QUESTION_CARD_MESSAGES[language] ?? WASDENGINE_QUESTION_CARD_MESSAGES.en,
+      ...WASDENGINE_RESUBSCRIBE_MESSAGES[language] ?? WASDENGINE_RESUBSCRIBE_MESSAGES.en,
       ...WASDENGINE_LOW_CREDITS_MESSAGES[language] ?? WASDENGINE_LOW_CREDITS_MESSAGES.en,
     }
     for (const key of Object.keys(own)) {

@@ -2,12 +2,12 @@
  * WASD Engine's `settings.account` copy (fork-owned; `wasdengine/FORK.md` lists the fork changes): the messages that
  * replace upstream's, and WASD Engine's own messages, which upstream's dictionaries do not have: the AI usage row of
  * Settings › Account, which shows how much of the plan's monthly AI usage is left as a percent and the day it
- * refreshes, or that a Free account's credits do not refresh, or that another account got the free credits of this
- * computer, which gives them once, or that the account is Unlimited, the credits left as a share of a month's usage, the
- * auto recharge switch with what each recharge costs, and the referral link, none with a dollar amount of usage or
- * credits; the AI usage row at the sidebar foot, whose name and rail tooltip sum up the percent left and the refresh
- * line, and whose tooltip in the wide sidebar names the account page it opens; the Pro
- * offer's button under that row, whose label names the offer and whose tooltip states its terms
+ * refreshes, or the last day of a cancelled plan's, or that a Free account's credits do not refresh, or that another
+ * account got the free credits of this computer, which gives them once, or that the account is Unlimited, the credits
+ * left as a share of a month's usage, the auto recharge switch with what each recharge costs, and the referral link,
+ * none with a dollar amount of usage or credits; the AI usage row at the sidebar foot, whose name and rail tooltip sum
+ * up the percent left and the refresh line, and whose tooltip in the wide sidebar names the account page it opens; the
+ * Pro offer's button under that row, whose label names the offer and whose tooltip states its terms
  * (`wasdengine-pro-offer-copy.ts`); and the Desktop introduction's workflow step, which asks whether the user builds
  * games with WASD Engine on its own or with another agent. `{percent}` is a formatted percent, or the "Less than" and
  * Unlimited messages, `{date}` a formatted month and day, `{refresh}` the refresh line, `{count}` a formatted number,
@@ -19,6 +19,7 @@
 const en = {
   allowanceUnderOnePercent: 'Less than {percent}',
   allowanceRefreshes: 'Refreshes {date}',
+  allowanceEnds: 'Until {date}',
   allowanceNoRefresh: "Free credits don't refresh",
   allowanceCreditsTaken: "Another account got this computer's free credits",
   allowanceUnlimited: 'Unlimited',
@@ -63,6 +64,7 @@ export const WASDENGINE_ACCOUNT_MESSAGES: { readonly en: Messages; readonly [lan
   zh: {
     allowanceUnderOnePercent: '不到 {percent}',
     allowanceRefreshes: '将于{date}刷新',
+    allowanceEnds: '可用至{date}',
     allowanceNoRefresh: '免费额度不会刷新',
     allowanceCreditsTaken: '这台电脑的免费额度已由另一个账号领取',
     allowanceUnlimited: '无限制',
@@ -99,6 +101,7 @@ export const WASDENGINE_ACCOUNT_MESSAGES: { readonly en: Messages; readonly [lan
   ja: {
     allowanceUnderOnePercent: '{percent}未満',
     allowanceRefreshes: '{date}にリセット',
+    allowanceEnds: '{date}まで',
     allowanceNoRefresh: '無料クレジットはリセットされません',
     allowanceCreditsTaken: 'このコンピューターの無料クレジットは別のアカウントが受け取り済みです',
     allowanceUnlimited: '無制限',
@@ -135,6 +138,7 @@ export const WASDENGINE_ACCOUNT_MESSAGES: { readonly en: Messages; readonly [lan
   es: {
     allowanceUnderOnePercent: 'Menos del {percent}',
     allowanceRefreshes: 'Se renueva el {date}',
+    allowanceEnds: 'Hasta el {date}',
     allowanceNoRefresh: 'Los créditos gratuitos no se renuevan',
     allowanceCreditsTaken: 'Otra cuenta recibió los créditos gratuitos de este equipo',
     allowanceUnlimited: 'Ilimitado',
@@ -171,6 +175,7 @@ export const WASDENGINE_ACCOUNT_MESSAGES: { readonly en: Messages; readonly [lan
   fr: {
     allowanceUnderOnePercent: 'Moins de {percent}',
     allowanceRefreshes: 'Se renouvelle le {date}',
+    allowanceEnds: "Jusqu'au {date}",
     allowanceNoRefresh: 'Les crédits gratuits ne se renouvellent pas',
     allowanceCreditsTaken: 'Un autre compte a reçu les crédits gratuits de cet ordinateur',
     allowanceUnlimited: 'Illimité',
@@ -207,6 +212,7 @@ export const WASDENGINE_ACCOUNT_MESSAGES: { readonly en: Messages; readonly [lan
   de: {
     allowanceUnderOnePercent: 'Weniger als {percent}',
     allowanceRefreshes: 'Wird am {date} erneuert',
+    allowanceEnds: 'Bis zum {date}',
     allowanceNoRefresh: 'Kostenloses Guthaben wird nicht erneuert',
     allowanceCreditsTaken: 'Ein anderes Konto bekam das Guthaben dieses Computers',
     allowanceUnlimited: 'Unbegrenzt',
@@ -243,6 +249,7 @@ export const WASDENGINE_ACCOUNT_MESSAGES: { readonly en: Messages; readonly [lan
   ru: {
     allowanceUnderOnePercent: 'Менее {percent}',
     allowanceRefreshes: 'Обновится {date}',
+    allowanceEnds: 'До {date}',
     allowanceNoRefresh: 'Бесплатные кредиты не обновляются',
     allowanceCreditsTaken: 'Другой аккаунт получил кредиты этого компьютера',
     allowanceUnlimited: 'Без ограничений',
@@ -279,6 +286,7 @@ export const WASDENGINE_ACCOUNT_MESSAGES: { readonly en: Messages; readonly [lan
   pt: {
     allowanceUnderOnePercent: 'Menos de {percent}',
     allowanceRefreshes: 'Renova em {date}',
+    allowanceEnds: 'Até {date}',
     allowanceNoRefresh: 'Os créditos gratuitos não se renovam',
     allowanceCreditsTaken: 'Outra conta recebeu os créditos gratuitos deste computador',
     allowanceUnlimited: 'Ilimitado',
