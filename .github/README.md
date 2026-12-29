@@ -251,7 +251,7 @@ Ask your agent to "add proximity voice chat." Players hear the players near them
 
 ![Little Shrine, a game made with WASD Engine, on a Windows PC, a Mac, a web browser, an iPhone, and an Android phone](readme/every-screen.webp)
 
-When your game first plays, and again after every change, your agent offers to share it, by private link or with everyone on Explore. **Export / Share** builds Windows and Mac apps on every release, full screen when your game scales to the window, and a web version whenever you want one.
+When your game first plays, and again after every change, your agent offers to share it, by private link or with everyone on Explore. **Export / Share** builds Windows and Mac apps, full screen when your game scales to the window, and a web version on every release, unless you leave the web version out.
 
 - **Its own page.** Players download your game from its page at wasdengine.com, install it in one click with WASD Engine, or play it in their browser. List it on [Explore](https://wasdengine.com/explore), where you can play what other people are building, or keep the link private.
 - **Steam and phones.** Upload the Windows and Mac builds to Steam through your Steamworks account, or export an Android APK, an Xcode project for iPhone and iPad, or a web build for itch.io.

@@ -53,7 +53,7 @@ kind: "package-group"
 | [`ui-game-mcp/`](ui-game-mcp/README.zh.md) | MCP 服务器的浏览器部分：登录后的「使用其他智能体设置」，作为桌面引导的最后一步与设置中的「其他智能体」分区，包含智能体标志、设置提示词与是否已有智能体连接，以及窗口打开已连接智能体启动游戏所在的会话 |
 | [`ui-game-tools/`](ui-game-tools/README.zh.md) | 「插件」页面上的「游戏工具」标签页：列出 ambientCG、Blender、ElevenLabs、游戏扩展、Nano Banana 与 Poly Haven 及其标志与 Loader 状态，并为每个工具提供开关，在 profile patch 中关闭或开启其所在行 |
 | [`unreal/`](unreal/README.zh.md) | 在搭载 Apple 芯片且运行 macOS 14 或更高版本的 Mac，以及采用 Intel 或 AMD 处理器的 Windows 电脑上，使用 WASD Engine 自己的 Unreal Engine 5.9 构建版本制作 Unreal 游戏。`unreal_*` 工具从 Epic 的模板创建项目，通过无窗口的编辑器及其自带工具修改项目，像玩家一样测试游戏，并把它打包；游戏在 Game 标签页中运行 |
-| [`wasd-plugins/`](wasd-plugins/README.zh.md) | WASD Engine 插件，即 WASD Engine 自带且始终开启的功能：每个会话和 MCP 服务器都提供的 Web、桌面版与移动端导出及发布工具，它们把 Godot 游戏的 Windows 与 macOS 构建（可另附网页版构建）作为带分享链接的编号版本发布到 WASD Engine 网站，可公开在探索页上或设为私密；桌面应用中智能体的 `browser_*` 工具，在右侧边栏的浏览器中搜索和浏览；会话标题栏与新会话页面上的“导出 / 分享”按钮；以及侧边栏中的“探索游戏” |
+| [`wasd-plugins/`](wasd-plugins/README.zh.md) | WASD Engine 插件，即 WASD Engine 自带且始终开启的功能：每个会话和 MCP 服务器都提供的 Web、桌面版与移动端导出及发布工具，它们把 Godot 与 Unreal Engine 游戏的 Windows、macOS 与网页版构建作为带分享链接的编号版本发布到 WASD Engine 网站，可公开在探索页上或设为私密；桌面应用中智能体的 `browser_*` 工具，在右侧边栏的浏览器中搜索和浏览；会话标题栏与新会话页面上的“导出 / 分享”按钮；以及侧边栏中的“探索游戏” |
 
 -----
 
