@@ -67,7 +67,12 @@ export interface PackageHost {
 async function runPackaging(host: PackageHost, engine: UnrealEngine, what: string, run: Omit<AutomationRun, 'timeoutMs'>): Promise<CommandResult> {
   const { timeoutMs } = host
   const result = await runAutomationTool(host.commands, engine, { ...run, timeoutMs })
-  if (result.timedOut) throw new UnrealError(`${what} took longer than ${Math.round(timeoutMs / 60_000)} minutes.`, UNREAL_ERROR.build)
+  if (result.timedOut) {
+    throw new UnrealError(
+      `${what} took longer than ${Math.round(timeoutMs / 60_000)} minutes. Unreal Engine keeps the shaders it compiled, so the next try goes on from there.`,
+      UNREAL_ERROR.build,
+    )
+  }
   if (result.exitCode !== 0) throw new UnrealError(`${what} failed:\n${buildFailure(result)}`, UNREAL_ERROR.build)
   return result
 }

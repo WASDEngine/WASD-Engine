@@ -254,7 +254,8 @@ describe('packageGame', () => {
   it('ends a packaging that takes too long', async () => {
     const { host, engine, project } = await setUp({ package: { delayMs: 60_000 } }, {}, 'mac', 300)
     await expect(packageGame(host, engine, project, { configuration: 'shipping', folder: defaultPackageFolder(project) }, going)).rejects.toMatchObject({
-      code: 'UNREAL_BUILD', message: 'Packaging Game took longer than 0 minutes.',
+      code: 'UNREAL_BUILD',
+      message: 'Packaging Game took longer than 0 minutes. Unreal Engine keeps the shaders it compiled, so the next try goes on from there.',
     })
   })
 
