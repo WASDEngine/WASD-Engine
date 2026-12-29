@@ -25,6 +25,7 @@ describe('the guide', () => {
     expect(unrealInstructions('5.9').split('\n')).toEqual([
       'Make, edit, run, and test Unreal Engine 5.9 games with the unreal_* tools. Everything runs on the user\'s computer without a window, and the game plays in the WASD Engine window, where the user watches and plays it. Pass project, the absolute path of the folder that holds the .uproject file, to your first call; later calls default to it. For a new game, get an empty folder from create_game_project, and write no project.godot into it.',
       ...GUIDE,
+      'A game\'s first build for a platform can take an hour on a slow computer. If the application you run in stops a build, or the first start of a project, at its time limit, call again: Unreal Engine keeps the shaders it compiled, so the work goes on from there. If it keeps stopping the call, ask the user to raise that limit.',
       'Agents that work at the same time through one connection share a game unless each passes its own session name; they always share the project\'s editor, whose calls wait for each other.',
     ])
   })
