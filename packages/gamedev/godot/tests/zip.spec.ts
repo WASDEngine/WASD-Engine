@@ -85,6 +85,21 @@ describe('writeZip', () => {
     expect(await readlink(join(out, 'Race.app/Contents/Programs'))).toBe('MacOS')
     expect((await run(join(out, 'Race.app/Contents/Programs/Race'))).stdout).toBe('started\n')
   })
+
+  it('lets run what the caller names, for a disk that does not tell', async () => {
+    const folder = await temporaryFolder()
+    for (const name of ['Race', 'notes.txt']) await writeFile(join(folder, name), name, { mode: 0o644 })
+    const destination = join(await temporaryFolder(), 'Race.zip')
+    await writeZip({ folder, files: ['Race', 'notes.txt'], programs: ['Race'], destination }, signal)
+    const bytes = await readFile(destination)
+    // The directory at the archive's end has the permissions in the upper half of each entry's attributes.
+    const modes = ['Race', 'notes.txt'].map((name) => {
+      const record = bytes.lastIndexOf(name) - 46
+      expect(bytes.readUInt32LE(record)).toBe(0x02014b50)
+      return bytes.readUInt32LE(record + 38) >>> 16
+    })
+    expect(modes).toEqual([0o100755, 0o100644])
+  })
 })
 
 /** The 64-bit numbers of a buffer from an offset on. */

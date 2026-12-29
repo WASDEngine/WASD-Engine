@@ -3,11 +3,13 @@
  * makes. WASD Engine's build of Unreal Engine packages without compilers: Unreal's packaging takes the game program that
  * the build, or its add-on for another system, holds. A Windows game gets a launcher from AutomationTool, which WASD Engine
  * completes on a Mac (`launcher.ts`), and a browser game a page, which it completes too (`page.ts`). WASD Engine puts a Mac
- * game's app together from the build's `GameApp` folder and signs it with `codesign`.
+ * game's app together from the `GameApp` folder of the build or its add-on, and signs it with a Mac's own `codesign`, or as
+ * that does on Windows (`app-signature.ts`).
  * @module @deepseek-ai/dsh-unreal/src/build
  */
-import { chmod, copyFile, cp, mkdir, readFile, realpath, rename, symlink, writeFile } from 'node:fs/promises'
+import { chmod, copyFile, cp, mkdir, readFile, realpath, symlink, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, sep } from 'node:path'
+import { signApp, type AppToSign } from './app-signature.ts'
 import { runAutomationTool, type AutomationRun } from './build-tools.ts'
 import { buildFailure, runCommand, type CommandHost, type CommandResult } from './command.ts'
 import { engineRelease, type UnrealEngine } from './engine.ts'
@@ -18,6 +20,7 @@ import { checkCommandLineAliases, checkProjectPath, misreadCharacter, unrealEnv 
 import { checkOwnBuildProject } from './own-project.ts'
 import { completePage, QUICK_COMPRESSION_OPTION, readStoredFilesInSlices, WEB_PAGE } from './page.ts'
 import type { UnrealPlatform } from './platform.ts'
+import { plistText } from './plist.ts'
 import { refuseNewerProject } from './project-release.ts'
 import type { UnrealProject } from './project.ts'
 import { nativeTarget, type GameTarget, type OwnTarget, type OwnWebTarget } from './targets.ts'
@@ -173,7 +176,7 @@ export async function stageGame<T>(
       ],
       cwd: project.dir,
       logs: join(work, 'logs'),
-      env: cookEnv(engine, support?.web),
+      env: cookEnv(engine, support),
       signal,
     })
     let made: StagedGame | undefined
@@ -201,27 +204,62 @@ async function linkProject(work: string, project: UnrealProject, platform: Unrea
 /** Has Unreal take the system that the editor plugin of the Windows add-on (`wasdengine/unreal/targets/windows`) cooks for. */
 const TARGET_PLUGIN_OPTION = '-ini:Editor:[CustomTargetPlatforms]:ModuleName=WasdWindows'
 
-/** The environment of the packaging, in which Unreal finds what stands in for the SDK of browsers. */
-function cookEnv(engine: UnrealEngine, web: OwnWebTarget | undefined): ReturnType<typeof unrealEnv> {
-  const env = unrealEnv(engine, 'cook')
-  return web === undefined ? env : { ...env, WASM_EMSDK_ROOT: join(engine.root, ...web.sdk.split('/')) }
+/**
+ * Keeps the shaders of a Mac game in Unreal's own library, also where the project wants one of Apple's form, which only
+ * Apple's developer tools make.
+ */
+const SHADER_LIBRARY_OPTION = '-ini:Game:[/Script/UnrealEd.ProjectPackagingSettings]:bSharedMaterialNativeLibraries=False'
+
+/**
+ * Has Unreal run metal-strip on each shader of a Mac game, also where the project leaves that out or keeps the shaders'
+ * symbols, without which Unreal leaves it out too. What stands in for that tool on Windows changes the shader so that the
+ * game starts (`wasdengine/unreal/metal-stand-in/metal.c`).
+ */
+const METAL_STRIP_OPTIONS = [
+  '-ini:Engine:[/Script/MacTargetPlatform.MacTargetSettings]:StripIndividualMetalLibs=True',
+  '-ForceDPCVars=r.Shaders.Symbols=0,r.Shaders.ExtraData=0',
+]
+
+/** Names Unreal on Windows the folder of Apple's Metal Developer Tools. */
+const METAL_TOOLS_OPTION = '-ini:Engine:[/Script/IOSRuntimeSettings.IOSRuntimeSettings]:WindowsMetalToolchainOverride'
+
+/**
+ * The environment of the packaging, in which Unreal finds what stands in for the developer tools of another system, which it
+ * asks for also where a game needs none of them.
+ */
+function cookEnv(engine: UnrealEngine, support: OwnTarget | undefined): ReturnType<typeof unrealEnv> {
+  const { web, metal } = support ?? {}
+  const folder = (path: string): string => join(engine.root, ...path.split('/'))
+  return {
+    ...unrealEnv(engine, 'cook'),
+    ...web === undefined ? {} : { WASM_EMSDK_ROOT: folder(web.sdk) },
+    ...metal === undefined ? {} : {
+      // The editor and each of its shader compilers add this variable to their options; the packaging passes them none.
+      'UE-CmdLineArgs': `${METAL_TOOLS_OPTION}="${folder(metal)}"`,
+      // Unreal takes iTunes for the Mac's SDK on Windows, and leaves the Mac out where it is missing or of another version.
+      UE_SKIP_UBT_SDK_SETUP: '1',
+    },
+  }
 }
 
 /**
  * The packaging's options for an engine without compilers: the plugins whose shaders the game program needs, which a game
  * whose project leaves them off would otherwise lack at its start, no trace server, which would outlive the cook, the
- * plugin of the add-on for another system, and quick compression where the add-on brings the game program compressed.
+ * plugin of the add-on for another system, what a Mac game's shaders need, and quick compression where the add-on brings the
+ * game program compressed.
  */
 function cookOptions(
-  { platform, root }: UnrealEngine, target: GameTarget, parts: Pick<OwnTarget, 'shaderPlugins' | 'plugin' | 'web'>,
+  { platform, root }: UnrealEngine, target: GameTarget, parts: Pick<OwnTarget, 'shaderPlugins' | 'plugin' | 'web' | 'metal'>,
 ): string[] {
   const cook = [
     ...parts.shaderPlugins.length === 0 ? [] : [`-EnablePlugins=${parts.shaderPlugins.join(',')}`],
     '-NoTraceServer',
     ...parts.plugin === undefined ? [] : [`-PLUGIN="${join(root, ...parts.plugin.split('/'))}"`, TARGET_PLUGIN_OPTION],
+    ...target.name === 'Mac' ? [SHADER_LIBRARY_OPTION] : [],
+    ...parts.metal === undefined ? [] : METAL_STRIP_OPTIONS,
   ]
   return [
-    ...target.name === 'Mac' ? [] : ['-NoCompile', '-NoCompileEditor'],
+    ...target.name === 'Mac' && platform.name === 'Mac' ? [] : ['-NoCompile', '-NoCompileEditor'],
     ...target.name === 'Win64' ? ['-specifiedarchitecture=x64'] : [],
     ...platform.name === 'Win64' ? [`-unrealexe=${platform.editor}`] : [],
     ...parts.web === undefined ? [] : [QUICK_COMPRESSION_OPTION],
@@ -259,11 +297,6 @@ async function stagedLauncher(engine: UnrealEngine, project: UnrealProject, fold
   return { path: folder, program }
 }
 
-/** Write text where it goes into a property list. */
-function plistText(text: string): string {
-  return text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
-}
-
 /**
  * The identifier of a project's app: the project's setting, as Unreal fills it in with the project's signing prefix and
  * name, or the one that Unreal gives a project without it. What Apple does not allow in one, such as `_`, becomes `-`.
@@ -291,9 +324,9 @@ async function bundleIdentifier(project: UnrealProject): Promise<string> {
 }
 
 /**
- * Put a game's app together from what Unreal's packaging staged, which Unreal leaves to Xcode: the build's `GameApp` files
- * with the project's name and identifier, the game program, the staged files, and an ad hoc signature with the
- * entitlements that Unreal gives each configuration.
+ * Put a game's app together from what Unreal's packaging staged, which Unreal leaves to Xcode, and leaves out on Windows:
+ * the `GameApp` files with the project's name and identifier, the game program, the staged files, and an ad hoc signature
+ * with the entitlements that Unreal gives each configuration.
  */
 async function assembleApp(
   host: PackageHost, engine: UnrealEngine, project: UnrealProject,
@@ -303,24 +336,31 @@ async function assembleApp(
   const contents = join(app, 'Contents')
   await cp(join(engine.root, 'GameApp'), contents, { recursive: true })
   const plist = join(contents, 'Info.plist')
-  const identifier = plistText(await bundleIdentifier(project))
+  const identifier = await bundleIdentifier(project)
   await writeFile(plist, (await readFile(plist, 'utf8')).replaceAll('@NAME@', plistText(project.name)).replaceAll('@IDENTIFIER@', identifier))
   const program = join(contents, 'MacOS', project.name)
   await mkdir(dirname(program))
-  await copyFile(join(engine.root, 'Engine', 'Binaries', engine.platform.name, made.shipping ? 'UnrealGame-Mac-Shipping' : 'UnrealGame'), program)
+  await copyFile(join(engine.root, 'Engine', 'Binaries', 'Mac', made.shipping ? 'UnrealGame-Mac-Shipping' : 'UnrealGame'), program)
   await chmod(program, 0o755)
   const files = join(contents, 'UE')
-  await rename(made.staged, files)
+  await moveFolder(made.staged, files)
   // Lists of the staged files, and what Unreal stages for an app that Xcode would make.
   for (const { name } of await listFolder(files)) {
     if (name.startsWith('Manifest_') || name.endsWith('.app') || name === 'Info.plist') await removeUnneeded(join(files, name))
   }
   const entitlements = join(engine.root, 'Engine', 'Build', 'Mac', 'Resources', made.shipping ? 'Sandbox.NoNet.entitlements' : 'Sandbox.Server.entitlements')
-  const signed = await runCommand(host.commands, {
-    argv: ['/usr/bin/codesign', '--force', '--sign', '-', '--entitlements', entitlements, app], cwd: made.work, timeoutMs: SIGN_TIMEOUT_MS, signal,
-  })
-  if (signed.exitCode !== 0 || signed.timedOut) throw new UnrealError(`Signing the app of ${project.name} failed:\n${buildFailure(signed)}`, UNREAL_ERROR.build)
+  const request = { app, program: project.name, identifier, entitlements }
+  if (engine.platform.name === 'Mac') await codesign(host, request, signal)
+  else await signApp(request, signal)
   return { path: app, program: app }
+}
+
+/** Sign a game's app with the Mac's own tool. */
+async function codesign(host: PackageHost, { app, program, entitlements }: AppToSign, signal: AbortSignal): Promise<void> {
+  const signed = await runCommand(host.commands, {
+    argv: ['/usr/bin/codesign', '--force', '--sign', '-', '--entitlements', entitlements, app], cwd: dirname(app), timeoutMs: SIGN_TIMEOUT_MS, signal,
+  })
+  if (signed.exitCode !== 0 || signed.timedOut) throw new UnrealError(`Signing the app of ${program} failed:\n${buildFailure(signed)}`, UNREAL_ERROR.build)
 }
 
 /**

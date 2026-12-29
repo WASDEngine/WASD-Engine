@@ -6,7 +6,7 @@ import { exists, folderFiles, moveFolder } from '../src/files.ts'
 import { readProject, type UnrealProject } from '../src/project.ts'
 import { GAME_TARGETS } from '../src/targets.ts'
 import { WorkFolders } from '../src/work-folders.ts'
-import { BOOTSTRAP, REDIST, WEB_ADD_ON, WINDOWS_ADD_ON, WINDOWS_BINARIES, type FakeSystem } from './fake-build.ts'
+import { BOOTSTRAP, MAC_ADD_ON, REDIST, WEB_ADD_ON, WINDOWS_ADD_ON, WINDOWS_BINARIES, type FakeSystem } from './fake-build.ts'
 import { fakeCommands, installFakeUnreal, type FakeUnreal, type FakeUnrealConfig } from './fake-unreal.ts'
 import { going, scratch, until, utf16, writeFiles, type Files } from './scratch.ts'
 import { readProgram } from './windows-programs.ts'
@@ -15,6 +15,9 @@ vi.mock(import('../src/files.ts'), async (original) => {
   const files = await original()
   return { ...files, moveFolder: vi.fn(files.moveFolder) }
 })
+
+// What every Mac game's cook gets: Apple's developer tools would make the other library.
+const UNREAL_SHADER_LIBRARY = '-ini:Game:[/Script/UnrealEd.ProjectPackagingSettings]:bSharedMaterialNativeLibraries=False'
 
 interface Building extends FakeUnreal {
   readonly host: PackageHost
@@ -170,7 +173,7 @@ describe('packageGame', () => {
     // The staged files without the lists of them and the app that Xcode would have made.
     expect(await readdir(join(game, 'Contents', 'UE'))).toEqual(['Game'])
     const [cook, sign] = await records()
-    expect(cook?.args).toContain('-AdditionalCookerOptions=-EnablePlugins=GeometryMask,Niagara -NoTraceServer')
+    expect(cook?.args).toContain(`-AdditionalCookerOptions=-EnablePlugins=GeometryMask,Niagara -NoTraceServer ${UNREAL_SHADER_LIBRARY}`)
     expect(cook?.env).toMatchObject({ DEVELOPER_DIR: engine.own.developerDirs?.Libraries })
     expect(sign?.args?.slice(0, 5)).toEqual(['--force', '--sign', '-', '--entitlements', join(engine.root, 'Engine', 'Build', 'Mac', 'Resources', 'Sandbox.NoNet.entitlements')])
     await configure({ codesign: { exitCode: 1, stdout: 'no identity\n' } })
@@ -185,7 +188,7 @@ describe('packageGame', () => {
     const identifier = async (app: string): Promise<string | undefined> => (await readFile(join(app, 'Contents', 'Info.plist'), 'utf8')).split('<string>').at(-1)?.replace('</string>', '')
     const folder = defaultPackageFolder(project)
     expect(await identifier(await packageGame(host, engine, project, { configuration: 'development', folder }, going))).toBe('com.YourCompany.GameGame')
-    expect((await records())[0]?.args).toContain('-AdditionalCookerOptions=-NoTraceServer')
+    expect((await records())[0]?.args).toContain(`-AdditionalCookerOptions=-NoTraceServer ${UNREAL_SHADER_LIBRARY}`)
     // The signing prefix and the stripped name fill in the setting, and what Apple does not allow becomes -.
     const ini = '[/Script/MacTargetPlatform.XcodeProjectSettings]\nCodeSigningPrefix=org.my_studio\nBundleIdentifier=$(UE_SIGNING_PREFIX).$(UE_PRODUCT_NAME_STRIPPED).$(UE_PRODUCT_NAME)\n'
     await writeFiles(project.dir, { 'Config/DefaultEngine.ini': utf16(ini) })
@@ -336,6 +339,33 @@ describe('stageGame', () => {
     expect(cook?.args?.filter(arg => arg === '-build' || arg === '-package' || arg.startsWith('-unrealexe='))).toEqual([])
     expect(cook?.args?.find(arg => arg.startsWith('-project='))).toMatch(/\/exports\/\.package-[^/]+\/Templates\/Game\/Game\.uproject$/u)
     expect(await made.programs()).toEqual(['AutomationTool.dll'])
+  })
+
+  it('makes a Mac game on a Windows PC with the add-on, and signs its app without a Mac\'s tool', async () => {
+    const made = await setUp({}, {}, 'windows')
+    const spawn = vi.spyOn(made.host.commands.subprocess, 'spawn')
+    const { program, files } = await stage(made, { target: GAME_TARGETS.macos, support: MAC_ADD_ON })
+    // The app itself is what the caller gets, as on a Mac.
+    expect(program).toBe('')
+    expect(Object.keys(files).sort()).toEqual([
+      'Contents/Info.plist', 'Contents/MacOS/Game', 'Contents/Resources/AppIcon.icns', 'Contents/UE/Game/Content/Paks/game.pak', 'Contents/_CodeSignature/CodeResources',
+    ])
+    expect(files['Contents/Info.plist']!.toString()).toBe('<string>Game</string><string>com.YourCompany.GameGame</string>')
+    expect(files['Contents/MacOS/Game']!.toString('latin1')).toContain('com.YourCompany.GameGame\0')
+    expect(files['Contents/_CodeSignature/CodeResources']!.toString()).toContain('<key>UE/Game/Content/Paks/game.pak</key>')
+    const [cook] = await made.records()
+    expect(cook?.args).toEqual(expect.arrayContaining([
+      '-platform=Mac', '-clientconfig=Shipping', '-NoCompile', '-NoCompileEditor', '-unrealexe=UnrealEditor-Cmd.exe',
+      // The add-on's metal-strip changes each shader, whatever the project says about that step.
+      `-AdditionalCookerOptions=-EnablePlugins=Niagara -NoTraceServer ${UNREAL_SHADER_LIBRARY}`
+        + ' -ini:Engine:[/Script/MacTargetPlatform.MacTargetSettings]:StripIndividualMetalLibs=True -ForceDPCVars=r.Shaders.Symbols=0,r.Shaders.ExtraData=0',
+    ]))
+    expect(await made.programs()).toEqual(['AutomationTool.dll'])
+    // Read where it is handed on, since the shell of a stand-in keeps no variable with a hyphen in its name.
+    expect(spawn.mock.calls[0]?.[0].env).toMatchObject({
+      'UE-CmdLineArgs': `-ini:Engine:[/Script/IOSRuntimeSettings.IOSRuntimeSettings]:WindowsMetalToolchainOverride="${join(made.engine.root, 'MetalStandIn')}"`,
+      UE_SKIP_UBT_SDK_SETUP: '1',
+    })
   })
 
   it.each(['mac', 'windows'] as const)('makes a game for browsers on %s with the add-on, whose page is at the top', async (system) => {

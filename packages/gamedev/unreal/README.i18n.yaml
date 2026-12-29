@@ -36,11 +36,11 @@
   en: 609aa18132a002f0
   zh: 6ae74275880b39d6
 /deepseek-ai-dsh-unreal/use-this-package/packaging:
-  en: 98cb8ce260d17c3b
-  zh: 234154df616c8152
+  en: 9bcd6f16a2da6ba8
+  zh: f6d14beb67c0e075
 /deepseek-ai-dsh-unreal/use-this-package/exports:
-  en: 47aca1b6cda25752
-  zh: c82ba37806bd4a03
+  en: c375faa97e287064
+  zh: fb63488914b8cb7d
 /deepseek-ai-dsh-unreal/use-this-package/connected-agents:
   en: 8f4b9fe01272e0cf
   zh: b9739fbc2e42d0e5
@@ -54,8 +54,8 @@
   en: d697070a0461da1e
   zh: ccde5da8fd9a78e2
 /deepseek-ai-dsh-unreal/understand-the-implementation:
-  en: d5692f2eb3fd9515
-  zh: a15c2b42deef7a9a
+  en: 3d1976fc0fee9046
+  zh: 7f393b4c827d1da3
 /deepseek-ai-dsh-unreal/further-exploration:
   en: 02cfe8dd8ff811f7
   zh: 8a260d136a3611a4
@@ -102,8 +102,8 @@
   en: 49b9a70497a9d6bc
   zh: 9c36aea51ad3bba1
 /deepseek-ai-dsh-unreal/known-limitations-and-deferred-work:
-  en: 141751803a811412
-  zh: 1bcf180ae2a33ece
+  en: a1756b303613b2e5
+  zh: 613e63f71cd626fb
 /deepseek-ai-dsh-unreal/known-limitations-and-deferred-work/dev-note:
   en: 4275aec0ad9ea879
   zh: 2b1bdc6b98aefebe

@@ -35,6 +35,12 @@ def pe() -> bytes:
     return bytes(header)
 
 
+def converter(version: str) -> bytes:
+    """Apple's Metal Shader Converter for Windows, which states its version."""
+    major, minor, patch = (int(number) for number in version.split("."))
+    return pe() + struct.pack("<2I4H", 0xFEEF04BD, 0x10000, minor, major, 0, patch)
+
+
 def put(path: Path, value: Any = b"fixture") -> None:
     """Write a byte or JSON fixture."""
     mac.write(str(path), value if isinstance(value, bytes) else json.dumps(value).encode())
@@ -76,12 +82,15 @@ def make_engine(folder: Path) -> None:
     put(root / "Engine/Plugins/MetaHuman/WinPlugin/Source/WinPlugin/Shader.cpp", b"IMPLEMENT_GLOBAL_SHADER(Example)")
     for name in win.CREATOR_LIBRARIES:
         put(root / name, pe())
+    put(root / win.BINARIES / "metalirconverter.dll", converter("3.0.6"))
     for name in selection.PROGRAMS:
         products = []
         if name == "UnrealEditor":
             products = [{"Path": item.replace("Engine/", "$(EngineDir)/", 1).replace("/", "\\"), "Type": "DynamicLibrary"}
                         for item in (*win.CREATOR_LIBRARIES, f"{win.BINARIES}/UnrealEditor.exe")]
             products.append({"Path": win.EDITOR, "Type": "Executable"})
+        elif name == "ShaderCompileWorker":
+            products = [{"Path": "$(EngineDir)/Binaries/Win64/metalirconverter.dll", "Type": "DynamicLibrary"}]
         put(root / win.BINARIES / f"{name}.target", {"BuildProducts": products, "RuntimeDependencies": []})
 
 
