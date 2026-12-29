@@ -5,9 +5,11 @@
  * projects view in place of the conversation, the games as buttons in place of the sidebar's folders of Sessions, and
  * the agent status row at the sidebar foot, where opening a game from the list or from its tile also expands the right
  * column of its Session; and the window opening each Session that a connected agent's call asks it to show, such as the
- * one whose game the agent started; the Session's Game tab then opens for the agent's run.
+ * one whose game the agent started; the Session's Game tab then opens for the agent's run. The projects view gets the
+ * account's referral link for its refer friends banner from the account settings plugin.
  */
 import type { Context } from '@deepseek-ai/cordis'
+import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {} from '@deepseek-ai/dsh-api-remote-access/client'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
@@ -17,7 +19,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
-import type { OnboardingSettings, OnboardingWorkflow } from '@deepseek-ai/dsh-client-ui-settings-account/client'
+import type { AccountReferral, OnboardingSettings, OnboardingWorkflow } from '@deepseek-ai/dsh-client-ui-settings-account/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type {} from '@deepseek-ai/dsh-game-mcp/remote'
@@ -116,6 +118,20 @@ function registerUi(ctx: Context): void {
       ctx.logger.warn('ui-game-mcp: opening the game project failed', error)
     })
   }
+  // The account settings plugin reads the account; without it the projects view has no referral link to share.
+  const referral = createSnapshotStore<AccountReferral | null>(null)
+  ctx.inject(['accountUi'], (scope) => {
+    scope.effect(() => {
+      const account = scope.accountUi.referral
+      const read = (): void => { referral.set(account.getSnapshot()) }
+      const unfollow = account.subscribe(read)
+      read()
+      return () => {
+        unfollow()
+        referral.set(null)
+      }
+    }, 'ui-game-mcp: referral link')
+  })
   // The sidebar lists the games as buttons in place of the Workspace browser's folders of Sessions, which stays
   // registered and shows again when the choice changes back.
   const listInjected = (): AgentProjectListInjected => ({ open })
@@ -153,7 +169,7 @@ function registerUi(ctx: Context): void {
       ...injected(),
       ...workflowInjected(),
       ...listInjected(),
-      hooks: { server: source.observable, onboarding },
+      hooks: { server: source.observable, onboarding, referral },
       projectState: async (projectDir) => {
         const result = await ctx.remote.gameMcp.projectState(projectDir)
         // A read that failed offers no Start developing, as for a folder that cannot be read.
