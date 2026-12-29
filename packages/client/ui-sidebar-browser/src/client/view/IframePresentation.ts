@@ -73,6 +73,9 @@ export class IframePresentation implements BrowserPresentation {
     element.src = current.target.url
     element.title = current.target.title
     element.referrerPolicy = 'no-referrer'
+    // WASD Engine: a site's Copy buttons write to the clipboard after a click, as in a browser tab of their own; `*`
+    // keeps that for the sites whose links the user follows in the frame.
+    element.setAttribute('allow', 'clipboard-write *')
     element.dataset.sidebarBrowserFrame = 'iframe'
     if (current.sandboxed) element.setAttribute('sandbox', WEB_BROWSER_SANDBOX)
     element.addEventListener('load', () => {

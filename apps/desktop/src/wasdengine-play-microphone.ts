@@ -1,19 +1,21 @@
 /**
- * WASD Engine: the permissions of the games on the Play page. Every Browser guest session refuses every permission; the
- * Play page's session instead asks the user in a dialog whether a game's origin may use the microphone, audio alone,
- * and keeps the answer for the application's run, so a Web game's voice chat works there as in a browser. Only a
- * request from an HTTPS page, or a plain-HTTP page on a loopback host, whose origin a frame directly inside the guest's
- * page shows, as the site's game frame does, gets a dialog; the guest's page itself and frames of other origins that a
- * game nests inside its own are refused without one. One dialog is open at a time, and after the user refuses one, the
- * guest gets no dialog about another origin until its page navigates, so no page can stack dialogs over the window.
- * The guest's page and the frames directly inside it, on the same secure pages, may also capture the mouse and go full
- * screen without a dialog, as in a browser, since Electron asks the session's handlers for both. The guest's page
- * itself, and no frame inside it, may also put text on the clipboard after a click or key press, as the site's Copy link
- * does. Every other permission, and the microphone of an origin the user refused, stays refused without a dialog, and
- * the session's permission check answers as a request would without one.
+ * WASD Engine: the permissions of the games on the Play page. A Browser guest's session grants its page clipboard
+ * writes alone (`wasdengine-clipboard-write.ts`); the Play page's session also asks the user in a dialog whether a
+ * game's origin may use the microphone, audio alone, and keeps the answer for the application's run, so a Web game's
+ * voice chat works there as in a browser. Only a request from an HTTPS page, or a plain-HTTP page on a loopback host,
+ * whose origin a frame directly inside the guest's page shows, as the site's game frame does, gets a dialog; the
+ * guest's page itself and frames of other origins that a game nests inside its own are refused without one. One dialog
+ * is open at a time, and after the user refuses one, the guest gets no dialog about another origin until its page
+ * navigates, so no page can stack dialogs over the window. The guest's page and the frames directly inside it, on the
+ * same secure pages, may also capture the mouse and go full screen without a dialog, as in a browser, since Electron
+ * asks the session's handlers for both. The guest's page itself, and no frame inside it, may also put text on the
+ * clipboard after a click or key press, as the site's Copy link does. Every other permission, and the microphone of an
+ * origin the user refused, stays refused without a dialog, and the session's permission check answers as a request
+ * would without one.
  */
 import { BrowserWindow, dialog, systemPreferences, type Session, type WebContents } from 'electron'
 import type { WasdPlayStorage } from '@deepseek-ai/dsh-wasd-plugins/types'
+import { clipboardWriteAllowed, secureOrigin } from './wasdengine-clipboard-write.ts'
 
 /** The storage identity of the Play page's guest, as the WASD plugins' Play page reserves it. */
 export const PLAY_STORAGE: WasdPlayStorage = 'wasd-engine-play'
@@ -46,32 +48,11 @@ const COPY: Readonly<Record<string, MicrophoneCopy>> = {
   pt: { message: 'Permitir que {host} use seu microfone?', detail: 'O jogo o solicita para o chat de voz. O WASD Engine perguntará de novo após reiniciar.', allow: 'Permitir', deny: 'Não permitir' },
 }
 
-/** Loopback hosts, whose plain-HTTP pages may ask too, as a local site in development serves its games. */
-const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]'])
-
 /**
  * Permissions that the guest's page and its game frames get without a dialog: capturing the mouse and filling the
  * screen. A frame inside a page of the app's own windows gets them too (`wasdengine-frame-permissions.ts`).
  */
 export const GAME_PERMISSIONS: ReadonlySet<string> = new Set(['pointerLock', 'fullscreen'])
-
-/**
- * The permission that the Clipboard API's `writeText` asks for shortly after the user's click or key press. A write
- * without one asks for `clipboard-read` instead, as reading the clipboard does, which stays refused.
- */
-const CLIPBOARD_WRITE = 'clipboard-sanitized-write'
-
-/**
- * The origin of a page that may ask for a permission: an HTTPS page, or a plain-HTTP page on a loopback host.
- * @param url - the page's address.
- * @returns the page's origin, or undefined for any other page.
- */
-function secureOrigin(url: string | undefined): string | undefined {
-  if (url === undefined || !URL.canParse(url)) return undefined
-  const page = new URL(url)
-  const secure = page.protocol === 'https:' || (page.protocol === 'http:' && LOOPBACK.has(page.hostname))
-  return secure ? page.origin : undefined
-}
 
 /**
  * The origin that a permission request asks the microphone for: a request for audio alone from an HTTPS page, or a
@@ -92,8 +73,9 @@ export function microphoneOrigin(
 /**
  * Whether the Play page grants a page a permission without a dialog, on an HTTPS page or a plain-HTTP page on a loopback
  * host: `pointerLock` or `fullscreen` for the guest's page itself or a frame directly inside it, as
- * {@link gameFrameAsked} counts frames, and `clipboard-sanitized-write` for the guest's page itself alone. A pointer
- * lock request always names the guest's page, whichever frame asked; the others name the frame that asked.
+ * {@link gameFrameAsked} counts frames, and clipboard writes for the guest's page itself alone, as
+ * {@link clipboardWriteAllowed} grants them. A pointer lock request always names the guest's page, whichever frame
+ * asked; the others name the frame that asked.
  * @param contents - the guest that asked, or null for a check that no guest made.
  * @param permission - Electron's permission name.
  * @param details - the asking page, and whether it is the guest's page.
@@ -104,9 +86,9 @@ export function gamePermission(
   details: { readonly requestingUrl?: string; readonly isMainFrame: boolean },
 ): boolean {
   if (contents === null) return false
+  if (clipboardWriteAllowed(permission, details)) return true
   const origin = secureOrigin(details.requestingUrl)
   if (origin === undefined) return false
-  if (permission === CLIPBOARD_WRITE) return details.isMainFrame
   return GAME_PERMISSIONS.has(permission) && (details.isMainFrame || gameFrameAsked(contents, origin, false))
 }
 
@@ -158,7 +140,7 @@ export class PlayMicrophone {
   ) {}
 
   /**
-   * Install the handlers on the Play page's session, in place of the Browser guests' refusals: they grant the
+   * Install the handlers on the Play page's session, in place of the Browser guests' own: they grant the
    * microphone as {@link PlayMicrophone.decide} decides and pointer lock, full screen, and clipboard writes as
    * {@link gamePermission} does, and the permission check grants what a request would get without a dialog.
    * @param browserSession - the Play page guest's session.
