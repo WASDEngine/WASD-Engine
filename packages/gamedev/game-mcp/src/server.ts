@@ -31,9 +31,9 @@
  * same way, as the page that upgrades the account to Pro, but without state, so the user's answer holds however late it
  * comes, and the retry tells the agent why its calls are refused and what to do next. Other clients get a text that
  * says why, asks the agent to tell the user what Pro would give their game, and gives the page, with the terms of the
- * account's Pro offer when the account service makes it one. A paid plan's failure becomes a text with the plans page,
+ * account's Pro offer when the account service makes it one. A paid plan's failure becomes a text with the account page,
  * for every client, and its other calls run. While the account holds a usage reset, these texts name it before what
- * costs money, and the page is the plans page, where the user uses it.
+ * costs money, and the page is one where the user uses it, for a Free account the plans page.
  * @module @deepseek-ai/dsh-game-mcp/src/server
  */
 import { randomBytes } from 'node:crypto'

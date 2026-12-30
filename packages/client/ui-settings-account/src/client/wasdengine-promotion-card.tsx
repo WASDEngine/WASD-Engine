@@ -33,8 +33,11 @@ export const CLOSED_PROMOTIONS_STORAGE_KEY = 'wasd.promotions.closed'
 /** How many closed cards are remembered; an account holds resets of only a few promotions at a time. */
 export const CLOSED_PROMOTIONS_LIMIT = 50
 
-/** A card that an account can close for good: a promotion's, or the one that offers Pro once the free AI usage runs low. */
-export type ClosedCardId = AccountPromotionId | 'low-credits'
+/**
+ * A card that an account can close for good: a promotion's, the one that offers Pro once the free AI usage runs low, or
+ * the one that sells more AI usage once a plan's runs low, closed until the usage refreshes, at the time in its id.
+ */
+export type ClosedCardId = AccountPromotionId | 'low-credits' | `low-usage:${string}`
 
 /** The account stream, the card before it, and the closed cards that the card reads, and what its two buttons do. */
 export interface WasdenginePromotionCardInjected {

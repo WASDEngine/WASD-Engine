@@ -2,7 +2,8 @@
 import { z } from 'zod'
 import type {
   AccountCancelAnswer, AccountCancellationId, AccountCancelledPlan, AccountCheckoutAnswer, AccountCheckoutVisitId,
-  AccountNotificationEvent, AccountNotificationId, AccountRechargeTerms, AccountUsageResetId, SignInErrorCode,
+  AccountCreditsPurchase, AccountNotificationEvent, AccountNotificationId, AccountRechargeTerms, AccountUsageResetId,
+  SignInErrorCode,
 } from './types.ts'
 
 /** Request header carrying the account token on every request the token authenticates. */
@@ -168,11 +169,20 @@ export function requestNotificationEvent(origin: string, token: string, id: Acco
 }
 
 /**
+ * @param terms - when auto recharge charges the card, how much, and the most in a month.
+ * @returns the terms as the WASD Engine account service reads them, which takes all three or none.
+ */
+function rechargeTermsBody(terms: AccountRechargeTerms): Readonly<Record<string, number>> {
+  return { below_cents: terms.belowCents, charge_cents: terms.chargeCents, limit_cents: terms.limitCents }
+}
+
+/**
  * WASD Engine: switch the account's auto recharge at the WASD Engine account service.
  * @param origin - configured origin matching the grant issuer.
  * @param token - stored account grant.
  * @param enabled - whether auto recharge should be on.
- * @param terms - when it charges the card and how much, as the account chose them; undefined keeps the saved ones.
+ * @param terms - when it charges the card, how much, and the most in a month, as the account chose them; undefined keeps
+ * the saved ones.
  * @param signal - credential lifetime and request timeout.
  * @param headers - deployment and client identity headers for this origin.
  * @returns successful business payload, which `wasdengine-allowance.ts` validates.
@@ -181,18 +191,17 @@ export function requestAutoRecharge(origin: string, token: string, enabled: bool
   signal: AbortSignal, headers: Record<string, string>): Promise<unknown> {
   return platformRequest(`${origin}/api/v0/users/set_auto_recharge`, {
     method: 'POST', headers: { ...accountHeaders(headers, token), 'content-type': 'application/json' },
-    body: JSON.stringify({
-      enabled, ...(terms === undefined ? {} : { below_cents: terms.belowCents, charge_cents: terms.chargeCents }),
-    }),
+    body: JSON.stringify({ enabled, ...(terms === undefined ? {} : rechargeTermsBody(terms)) }),
   }, signal)
 }
 
 /**
- * WASD Engine: save when the account's auto recharge charges the card and how much at the WASD Engine account service.
- * The request does not say whether auto recharge is on, so it never turns one on that was turned off elsewhere.
+ * WASD Engine: save when the account's auto recharge charges the card, how much, and the most in a month at the WASD
+ * Engine account service. The request does not say whether auto recharge is on, so it never turns one on that was turned
+ * off elsewhere.
  * @param origin - configured origin matching the grant issuer.
  * @param token - stored account grant.
- * @param terms - when it charges the card and how much, as the account chose them.
+ * @param terms - when it charges the card, how much, and the most in a month, as the account chose them.
  * @param signal - credential lifetime and request timeout.
  * @param headers - deployment and client identity headers for this origin.
  * @returns successful business payload, which `wasdengine-allowance.ts` validates.
@@ -201,7 +210,28 @@ export function requestRechargeTerms(origin: string, token: string, terms: Accou
   signal: AbortSignal, headers: Record<string, string>): Promise<unknown> {
   return platformRequest(`${origin}/api/v0/users/set_auto_recharge`, {
     method: 'POST', headers: { ...accountHeaders(headers, token), 'content-type': 'application/json' },
-    body: JSON.stringify({ below_cents: terms.belowCents, charge_cents: terms.chargeCents }),
+    body: JSON.stringify(rechargeTermsBody(terms)),
+  }, signal)
+}
+
+/**
+ * WASD Engine: buy more AI usage once at the WASD Engine account service, which charges the account's saved card.
+ * @param origin - configured origin matching the grant issuer.
+ * @param token - stored account grant.
+ * @param purchase - the press of the button, with the price and the terms that it said; the service charges that price or
+ * nothing, and once however often the same press is sent.
+ * @param signal - credential lifetime and request timeout.
+ * @param headers - deployment and client identity headers for this origin.
+ * @returns successful business payload, which `wasdengine-allowance.ts` validates.
+ */
+export function requestBuyCredits(origin: string, token: string, purchase: AccountCreditsPurchase,
+  signal: AbortSignal, headers: Record<string, string>): Promise<unknown> {
+  return platformRequest(`${origin}/api/v0/users/buy_credits`, {
+    method: 'POST', headers: { ...accountHeaders(headers, token), 'content-type': 'application/json' },
+    body: JSON.stringify({
+      press: purchase.press, cents: purchase.cents,
+      ...(purchase.eachTime === undefined ? {} : { each_time: rechargeTermsBody(purchase.eachTime) }),
+    }),
   }, signal)
 }
 

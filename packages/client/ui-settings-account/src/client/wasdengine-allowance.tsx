@@ -8,12 +8,13 @@
  * not refresh, or, to an account that has none because of it, that another account got this computer's. While the
  * account holds usage resets, a row under the bar says how many, what one does, and until which day the next one works,
  * if it expires, and its button asks whether to use one. While the account can use auto recharge, a row has the plans
- * page's auto recharge switch, with the price of each recharge and the sliders that choose it and how little AI usage is
- * left when the card is charged, and says when less than that is left already, so that the next use of AI charges the
- * card. While the account has a referral link, a row shares it. The amounts of the recharge are the only dollar amounts
- * shown: what is left of the usage and the credits never is. On the Unlimited tier the amount reads Unlimited,
- * with no bar, and the row says the account has no monthly limit. `AccountSection` renders the parts, and the sidebar's
- * AI usage row and promotion card, the usage reset's dialog, and the out-of-usage tile share their words.
+ * page's auto recharge switch, with the price of each recharge, about how much media it makes, and the sliders that
+ * choose the price, how little AI usage is left when the card is charged, and the most that is charged in a month. The
+ * row also says when less than that is left already, so that the next use of AI charges the card, and when that limit
+ * is reached, until when. While the account has a referral link, a row shares it. The amounts of the recharge are the
+ * only dollar amounts shown: what is left of the usage and the credits never is. On the Unlimited tier the amount reads
+ * Unlimited, with no bar, and the row says the account has no monthly limit. `AccountSection` renders the parts, and the
+ * sidebar's AI usage row and cards, the usage reset's dialog, and the out-of-usage tile share their words.
  */
 import { useCallback, useEffect, useId, useRef, useState, type ChangeEvent, type RefObject } from 'react'
 import { Button, Switch, useClipboardCopy } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -95,11 +96,20 @@ export function allowancePercent(allowance: AccountAllowance, t: Translate): str
  * @param t - the account copy.
  * @returns the credits line.
  */
-function creditsLabel(creditsPercent: number, t: Translate): string {
+export function creditsLabel(creditsPercent: number, t: Translate): string {
   const percent = percentFormat()
   return creditsPercent === 0
     ? t('allowanceCreditsUnderOnePercent', { percent: percent.format(0.01) })
     : t('allowanceCredits', { percent: percent.format(creditsPercent / 100) })
+}
+
+/**
+ * Whether the account has no AI usage left at all: none of its plan's, and no credits, which it spends next.
+ * @param allowance - what the account service reported.
+ * @returns whether the bar and the sidebar's gauge turn amber.
+ */
+export function nothingLeft({ remainingShare, creditsPercent }: AccountAllowance): boolean {
+  return remainingShare === 0 && creditsPercent === undefined
 }
 
 /**
@@ -137,8 +147,8 @@ export function refreshLabel(allowance: AccountAllowance, t: Translate): string 
 }
 
 /**
- * The bar of the share left, amber once nothing is, the line of {@link refreshLabel}, and the credits left, while any
- * are; on the Unlimited tier, only that the account has no monthly limit.
+ * The bar of the share left, amber once {@link nothingLeft}, the line of {@link refreshLabel}, and the credits left,
+ * while any are; on the Unlimited tier, only that the account has no monthly limit.
  * @param props - what the account service reported, and the account copy.
  * @returns the part of the AI usage row under its amount.
  */
@@ -148,7 +158,7 @@ export function WasdengineAllowanceMeter({ allowance, t }: { allowance: AccountA
   }
   return (
     <div className={css.allowance}>
-      <div className={css.meter} data-empty={allowance.remainingShare === 0 ? '' : undefined} aria-hidden="true">
+      <div className={css.meter} data-empty={nothingLeft(allowance) ? '' : undefined} aria-hidden="true">
         <div className={css.fill} style={{ width: `${allowance.remainingShare * 100}%` }} />
       </div>
       <div className={css.details}>
@@ -264,18 +274,20 @@ export function WasdengineUsageResets({ allowance, resets, t, askUsageReset }: W
 export interface WasdengineAutoRechargeProps {
   /** The account's auto recharge, as the last balance read reported it. */
   readonly recharge: AccountAutoRecharge
+  /** When the usage refreshes, and with it what auto recharge may charge in a month; absent while the service names no time. */
+  readonly refreshesAt: string | undefined
   /** The account copy. */
   readonly t: Translate
   /**
    * Turn auto recharge on or off, then re-read the balance.
    * @param enabled - whether auto recharge should be on.
-   * @param terms - when it charges the card and how much; absent, it keeps the saved ones.
+   * @param terms - when it charges the card, how much, and the most in a month; absent, it keeps the saved ones.
    * @returns the outcome, or null when the account is absent or changed.
    */
   readonly setAutoRecharge: (enabled: boolean, terms?: AccountRechargeTerms) => Promise<AccountAutoRechargeChange | null>
   /**
-   * Save when auto recharge charges the card and how much, while it is on, then re-read the balance.
-   * @param terms - when it charges the card and how much.
+   * Save when auto recharge charges the card, how much, and the most in a month, while it is on, then re-read the balance.
+   * @param terms - when it charges the card, how much, and the most in a month.
    * @returns the outcome, whose `enabled` is false when auto recharge was turned off elsewhere, so that nothing was
    * saved; or null when the account is absent or changed.
    */
@@ -285,12 +297,12 @@ export interface WasdengineAutoRechargeProps {
 }
 
 /** The requests that switch auto recharge, as {@link useAutoRechargeChange} follows them. */
-export interface AutoRechargeChange {
+interface AutoRechargeChange {
   /** The state the running request asks for; undefined while none runs. */
   readonly requested: boolean | undefined
   /** Whether the last request failed, while no balance read since reports the account as that request asked. */
   readonly failed: boolean
-  /** The card page the last request opened in the browser, while its caller still offers to turn auto recharge on. */
+  /** The card page the last request opened in the browser, while auto recharge still reads as off. */
   readonly cardUrl: string | undefined
   /** Ask the account service to turn auto recharge on or off, on the terms that its caller shows, if it shows any. */
   readonly change: (next: boolean, terms?: AccountRechargeTerms) => void
@@ -298,20 +310,17 @@ export interface AutoRechargeChange {
 
 /**
  * Switch auto recharge as the account service does: turning it on without a saved card opens the service's card page
- * in the browser and keeps a link to it while its caller still offers to turn auto recharge on, and the account is read
- * again each time the app regains focus meanwhile. The Settings switch offers it until a balance read reports auto
- * recharge on; the out-of-usage tile and the sidebar's auto recharge card, also until the account's usage is back or
- * auto recharge reached its cap. Once the caller stops offering it, the link is dropped, so it does not come back with a
- * later offer. A failed request counts as failed only until the account is reported as it asked, since the service may
- * have made the change and only its answer have been lost.
- * @param offering - whether the caller offers to turn auto recharge on, as the last balance read reported the account;
- * undefined while no read reports it, which ends neither the link nor a failure.
+ * in the browser and keeps a link to it until a balance read reports auto recharge on, and the account is read again each
+ * time the app regains focus meanwhile. Then the link is dropped, so it does not come back once auto recharge is turned
+ * off. A failed request counts as failed only until the account is reported as it asked, since the service may have made
+ * the change and only its answer have been lost.
+ * @param off - whether auto recharge is off, as the last balance read reported the account.
  * @param setAutoRecharge - the account operation that switches it and then reads the balance again.
  * @param refreshAccount - read the account again.
  * @returns the requests' state, and the operation that makes one.
  */
-export function useAutoRechargeChange(
-  offering: boolean | undefined,
+function useAutoRechargeChange(
+  off: boolean,
   setAutoRecharge: WasdengineAutoRechargeProps['setAutoRecharge'],
   refreshAccount: () => Promise<void>,
 ): AutoRechargeChange {
@@ -319,11 +328,11 @@ export function useAutoRechargeChange(
   // The state that the last request asked for and failed to answer for.
   const [unanswered, setUnanswered] = useState<boolean | undefined>(undefined)
   const [opened, setOpened] = useState<string | undefined>(undefined)
-  // Drops the page once the offer ends, also when its request answers after that.
-  useEffect(() => { if (offering === false && opened !== undefined) setOpened(undefined) }, [offering, opened])
-  const cardUrl = offering === false ? undefined : opened
+  // Drops the page once auto recharge is on, also when its request answers after that.
+  useEffect(() => { if (!off && opened !== undefined) setOpened(undefined) }, [off, opened])
+  const cardUrl = off ? opened : undefined
   // Drops the failure once the account is as the request asked, also when the request fails after that.
-  const reached = unanswered !== undefined && offering === !unanswered
+  const reached = unanswered !== undefined && off === !unanswered
   useEffect(() => { if (reached) setUnanswered(undefined) }, [reached])
   useEffect(() => {
     if (cardUrl === undefined) return undefined
@@ -353,7 +362,7 @@ const PAID_PLANS = ['pro', 'max', 'ultra'] as const satisfies readonly (keyof ty
  * @param sentences - whole sentences in the page language.
  * @returns them one after the other, with a space between two except in Chinese and Japanese, which write none.
  */
-function inARow(sentences: readonly string[]): string {
+export function inARow(sentences: readonly string[]): string {
   return sentences.join(/^(?:zh|ja)\b/u.test(pageLanguage() ?? '') ? '' : ' ')
 }
 
@@ -362,9 +371,9 @@ function inARow(sentences: readonly string[]): string {
  * @returns the terms it reports, which a switch that turns it on sends back, so that the card is charged on them;
  * undefined for a service that lets the account choose none.
  */
-export function reportedTerms(recharge: AccountAutoRecharge | undefined): AccountRechargeTerms | undefined {
-  if (recharge?.price === undefined || recharge.choice === undefined) return undefined
-  return { belowCents: recharge.choice.belowCents, chargeCents: recharge.price.cents }
+function reportedTerms({ price, choice }: AccountAutoRecharge): AccountRechargeTerms | undefined {
+  if (price === undefined || choice === undefined) return undefined
+  return { belowCents: choice.belowCents, chargeCents: price.cents, limitCents: choice.limitCents }
 }
 
 /**
@@ -380,36 +389,45 @@ function rechargePrice({ price, choice }: AccountAutoRecharge, cents: number): A
 
 /**
  * What auto recharge costs, worded as the plans page words it: what each recharge charges the card, beside the plan
- * whose month costs as much, if one's does, when, that the charges go on until the switch is off, and how many a month
- * brings at most.
- * @param price - the price, as the service reports it or the slider shows it.
- * @param belowCents - how little AI usage is left when the card is charged; 0 once none is.
- * @param maxCharges - how many times a month the card is charged at most; undefined without a limit.
+ * whose month costs as much, if one's does, about how much media it makes, and, while the service lets the account
+ * choose, when it charges the card, the most in a month, and that the charges go on until the switch is off.
+ * @param recharge - the account's auto recharge, as the last balance read reported it.
+ * @param terms - when the card is charged, how much, and the most in a month, as they are saved or as the sliders stand;
+ * undefined for a service that lets the account choose none.
  * @param t - the account copy.
- * @returns the line under the switch's label.
+ * @returns the line under the switch's label, or undefined while the service reports no price.
  */
-function rechargeCost(
-  price: AccountRechargePrice, belowCents: number, maxCharges: number | undefined, t: Translate,
-): string {
-  const cost = priceAndLevel(price, belowCents, t)
-  if (maxCharges === undefined) return cost
-  return inARow([cost, t('autoRechargeCap', { count: new Intl.NumberFormat(pageLanguage()).format(maxCharges) })])
+function rechargeCost(recharge: AccountAutoRecharge, terms: AccountRechargeTerms | undefined, t: Translate): string | undefined {
+  if (recharge.price === undefined) return undefined
+  const { cents, samePricePlan } = terms === undefined ? recharge.price : rechargePrice(recharge, terms.chargeCents)
+  const price = dollars(cents)
+  const sentences = [samePricePlan === undefined
+    ? t('autoRechargePrice', { price }) : t('autoRechargePriceOfPlan', { price, plan: PLAN_NAMES[samePricePlan] })]
+  const { imagesPerUsd, musicMinutesPerUsd } = recharge.choice ?? {}
+  if (imagesPerUsd !== undefined && musicMinutesPerUsd !== undefined) {
+    const count = new Intl.NumberFormat(pageLanguage())
+    const made = (perUsd: number): string => count.format(roundDown(perUsd * cents / 100))
+    sentences.push(t('autoRechargeMakes', { images: made(imagesPerUsd), minutes: made(musicMinutesPerUsd) }))
+  }
+  if (terms !== undefined) {
+    const limit = dollars(terms.limitCents)
+    sentences.push(terms.belowCents === 0
+      ? t('autoRechargeWhenOut', { limit }) : t('autoRechargeWhenBelow', { below: dollars(terms.belowCents), limit }))
+  }
+  return inARow(sentences)
 }
 
 /**
- * @param price - the price, as the service reports it or the slider shows it.
- * @param belowCents - how little AI usage is left when the card is charged; 0 once none is.
- * @param t - the account copy.
- * @returns what each recharge charges the card and when, without how many a month brings.
+ * A figure for a sentence that says "about", rounded down as the service rounds those that it reports, so that it never
+ * promises too much: as it is below 20, to a multiple of 5 below 100, and to two significant digits from there on.
+ * @param figure - what an amount makes.
+ * @returns the round number.
  */
-function priceAndLevel({ cents, samePricePlan }: AccountRechargePrice, belowCents: number, t: Translate): string {
-  const price = dollars(cents)
-  const plan = samePricePlan === undefined ? undefined : PLAN_NAMES[samePricePlan]
-  if (belowCents === 0) {
-    return plan === undefined ? t('autoRechargePrice', { price }) : t('autoRechargePriceOfPlan', { price, plan })
-  }
-  const below = dollars(belowCents)
-  return plan === undefined ? t('autoRechargePriceBelow', { price, below }) : t('autoRechargePriceOfPlanBelow', { price, below, plan })
+function roundDown(figure: number): number {
+  // The service rounds its rates, so what makes a whole number may come out a little below it.
+  const whole = Math.floor(figure + 1e-4)
+  const step = whole < 20 ? 1 : whole < 100 ? 5 : 10 ** (String(whole).length - 2)
+  return whole - whole % step
 }
 
 /** What says that the next use of AI charges the card, by what it takes until then. */
@@ -428,18 +446,26 @@ function untilTermsCount(enabled: boolean, unsaved: boolean): keyof typeof NEXT_
 }
 
 /**
- * What the switch says while less AI usage is left already than the terms allow, which the page shows as a percent
- * alone: that the next use of AI charges the card.
- * @param terms - when the card is charged and how much, as they are saved or as the sliders stand.
- * @param chargesFromCents - the least `belowCents` that brings a charge now, as the service reports it.
+ * What the switch says of the next charge, where the terms alone do not: while auto recharge is on, that the limit of the
+ * month leaves no room for one, until when, and whether a higher limit would; or else, while less AI usage is left already
+ * than the terms allow, which the page shows as a percent alone, that the next use of AI charges the card.
+ * @param terms - when the card is charged, how much, and the most in a month, as they are saved or as the sliders stand.
+ * @param choice - what the account may choose, and what auto recharge charged this month.
  * @param once - what has to happen before the terms count: nothing, the switch turned on, or the sliders saved.
+ * @param refreshesAt - when a new month of charges starts; absent while the service names no time.
  * @param t - the account copy.
- * @returns the line under the cost, or undefined while more is left.
+ * @returns the line under the cost, or undefined while there is nothing to say.
  */
 function nextCharge(
-  { belowCents, chargeCents }: AccountRechargeTerms, chargesFromCents: number | undefined, once: keyof typeof NEXT_CHARGE,
-  t: Translate,
+  { belowCents, chargeCents, limitCents }: AccountRechargeTerms, choice: AccountRechargeChoice, once: keyof typeof NEXT_CHARGE,
+  refreshesAt: string | undefined, t: Translate,
 ): string | undefined {
+  const { chargedCents, chargesFromCents, noMoreCharges } = choice
+  if (noMoreCharges === true || chargedCents + chargeCents > limitCents) {
+    if (once === 'switchedOn' || refreshesAt === undefined) return undefined
+    const values = { charged: dollars(chargedCents), date: refreshDay(refreshesAt) }
+    return higherLimitHelps(choice, chargeCents) ? t('autoRechargeReachedRaise', values) : t('autoRechargeReached', values)
+  }
   if (chargesFromCents === undefined || belowCents < chargesFromCents) return undefined
   const charge = t(NEXT_CHARGE[once], { price: dollars(chargeCents) })
   return belowCents === 0 ? charge : inARow([t('autoRechargeLow'), charge])
@@ -455,9 +481,34 @@ function highestBelow(chargeCents: number): number {
   return Math.floor(chargeCents / 200) * 100
 }
 
+/** @param cents - an amount. @param step - what the limits are multiples of. @returns the amount rounded up to a limit. */
+function limitFrom(cents: number, step: number): number {
+  return Math.ceil(cents / step) * step
+}
+
+/**
+ * The highest limit that an account may choose for what auto recharge charges in a month: as many recharges as the
+ * service allows.
+ * @param choice - what the account may choose.
+ * @param chargeCents - what each recharge charges.
+ * @returns the amount in US cents.
+ */
+function highestLimit({ limitStepCents, maxCharges }: AccountRechargeChoice, chargeCents: number): number {
+  return limitFrom(chargeCents * maxCharges, limitStepCents)
+}
+
+/**
+ * @param choice - what the account may choose, and what auto recharge charged this month.
+ * @param chargeCents - what each recharge charges.
+ * @returns whether a limit that the account may choose leaves room for another recharge this month.
+ */
+export function higherLimitHelps(choice: AccountRechargeChoice, chargeCents: number): boolean {
+  return choice.noMoreCharges !== true && choice.chargedCents + chargeCents <= highestLimit(choice, chargeCents)
+}
+
 /** Where the sliders were moved to and not saved yet. */
 interface MovedSliders {
-  /** What the user chose. A `belowCents` above {@link highestBelow} waits until the charge allows it again. */
+  /** What the user chose. A level or a limit that the charge does not allow waits until the charge allows it again. */
   readonly to: AccountRechargeTerms
   /** The saved terms that they were moved from; once the service reports others, saved here or elsewhere, the move is over. */
   readonly from: AccountRechargeTerms
@@ -486,31 +537,44 @@ interface RechargeSlidersState {
 }
 
 function sameTerms(one: AccountRechargeTerms, other: AccountRechargeTerms): boolean {
-  return one.belowCents === other.belowCents && one.chargeCents === other.chargeCents
+  return one.belowCents === other.belowCents && one.chargeCents === other.chargeCents && one.limitCents === other.limitCents
 }
 
-/** @param terms - what the user chose. @returns the terms as the service takes them. */
-function allowedTerms({ belowCents, chargeCents }: AccountRechargeTerms): AccountRechargeTerms {
-  return { belowCents: Math.min(belowCents, highestBelow(chargeCents)), chargeCents }
+/**
+ * @param terms - what the user chose.
+ * @param choice - what the account may choose.
+ * @returns the terms as the service takes them: the level at most half of the charge, and the limit from one recharge to
+ * as many as the service allows.
+ */
+function allowedTerms(
+  { belowCents, chargeCents, limitCents }: AccountRechargeTerms, choice: AccountRechargeChoice,
+): AccountRechargeTerms {
+  return {
+    belowCents: Math.min(belowCents, highestBelow(chargeCents)), chargeCents,
+    limitCents: Math.min(Math.max(limitCents, limitFrom(chargeCents, choice.limitStepCents)), highestLimit(choice, chargeCents)),
+  }
 }
 
 /**
  * Follow the sliders of auto recharge: they stand at what the service reports, or where the user moved them, until the
  * service reports other terms, since the user saved these or the account changed its terms elsewhere.
- * @param saved - the terms the service reports; undefined for one that lets the account choose none.
+ * @param recharge - the account's auto recharge, as the last balance read reported it, with the saved terms unless the
+ * service lets the account choose none.
  * @param saveRechargeTerms - the account operation that saves them and then reads the balance again.
  * @returns where the sliders stand, what became of saving that, and what the user does with them.
  */
 function useRechargeSliders(
-  saved: AccountRechargeTerms | undefined, saveRechargeTerms: WasdengineAutoRechargeProps['saveRechargeTerms'],
+  recharge: AccountAutoRecharge, saveRechargeTerms: WasdengineAutoRechargeProps['saveRechargeTerms'],
 ): RechargeSlidersState {
+  const { choice } = recharge
+  const saved = reportedTerms(recharge)
   const [last, setLast] = useState<MovedSliders | undefined>(undefined)
   const [saving, setSaving] = useState(false)
   const over = last !== undefined && saved !== undefined && !sameTerms(last.from, saved)
   // Drops the move once it is over, also when its Save answers after that, so it does not come back with its old terms.
   useEffect(() => { if (over) setLast(undefined) }, [over])
   const current = over || saved === undefined ? undefined : last
-  const terms = current === undefined ? saved : allowedTerms(current.to)
+  const terms = current === undefined || choice === undefined ? saved : allowedTerms(current.to, choice)
   const moved = saved !== undefined && terms !== undefined && !sameTerms(terms, saved)
   const move = useCallback((change: Partial<AccountRechargeTerms>): void => {
     if (saved !== undefined) setLast({ to: { ...(current?.to ?? saved), ...change }, from: saved })
@@ -538,6 +602,8 @@ interface RechargeSliderProps {
   readonly cents: number
   readonly min: number
   readonly max: number
+  /** How far one step of the slider goes, in US cents. */
+  readonly step: number
   readonly disabled: boolean
   readonly onMove: (cents: number) => void
 }
@@ -547,13 +613,13 @@ interface RechargeSliderProps {
  * @param props - the name, the amounts, and what a move does.
  * @returns the slider.
  */
-function RechargeSlider({ name, cents, min, max, disabled, onMove }: RechargeSliderProps) {
+function RechargeSlider({ name, cents, min, max, step, disabled, onMove }: RechargeSliderProps) {
   const change = useCallback((event: ChangeEvent<HTMLInputElement>): void => {
     onMove(Number(event.currentTarget.value))
   }, [onMove])
   return <label className={css.slider}>
     <span className={css.sliderEnds}><span>{name}</span><span className={css.sliderValue}>{dollars(cents)}</span></span>
-    <input type="range" min={min} max={max} step={100} value={cents} disabled={disabled} aria-label={name}
+    <input type="range" min={min} max={max} step={step} value={cents} disabled={disabled} aria-label={name}
       aria-valuetext={dollars(cents)} onChange={change} />
     <span className={css.sliderEnds} aria-hidden="true">
       <span className={css.note}>{dollars(min)}</span><span className={css.note}>{dollars(max)}</span>
@@ -562,10 +628,12 @@ function RechargeSlider({ name, cents, min, max, disabled, onMove }: RechargeSli
 }
 
 /**
- * The sliders that choose how little AI usage is left when the card is charged and what each recharge charges. The
- * first ends at half of the second, so that one recharge is always enough, and comes along when that end passes it.
- * @param props - what the account may choose, where the sliders stand, what a move does, and what names the two.
- * @returns the two sliders.
+ * The sliders that choose how little AI usage is left when the card is charged, what each recharge charges, and the most
+ * that auto recharge charges in a month. The first ends at half of the second, so that one recharge is always enough,
+ * and the third goes from one recharge to as many as the service allows; both come along when the second takes an end of
+ * theirs past them.
+ * @param props - what the account may choose, where the sliders stand, what a move does, and what names the group.
+ * @returns the three sliders.
  */
 function RechargeSliders({ choice, terms, disabled, label, groupRef, t, onMove }: {
   choice: AccountRechargeChoice
@@ -578,44 +646,47 @@ function RechargeSliders({ choice, terms, disabled, label, groupRef, t, onMove }
 }) {
   const moveBelow = useCallback((belowCents: number): void => { onMove({ belowCents }) }, [onMove])
   const moveAmount = useCallback((chargeCents: number): void => { onMove({ chargeCents }) }, [onMove])
+  const moveLimit = useCallback((limitCents: number): void => { onMove({ limitCents }) }, [onMove])
   return <div ref={groupRef} className={css.sliders} role="group" aria-label={label} tabIndex={-1}>
     <RechargeSlider name={t(terms.belowCents === 0 ? 'autoRechargeBelowOut' : 'autoRechargeBelow')} cents={terms.belowCents}
-      min={choice.belowMinCents} max={Math.min(choice.belowMaxCents, highestBelow(terms.chargeCents))} disabled={disabled}
-      onMove={moveBelow} />
+      min={choice.belowMinCents} max={Math.min(choice.belowMaxCents, highestBelow(terms.chargeCents))} step={100}
+      disabled={disabled} onMove={moveBelow} />
     <RechargeSlider name={t('autoRechargeAmount')} cents={terms.chargeCents} min={choice.chargeMinCents}
-      max={choice.chargeMaxCents} disabled={disabled}
-      onMove={moveAmount} />
+      max={choice.chargeMaxCents} step={100} disabled={disabled} onMove={moveAmount} />
+    <RechargeSlider name={t('autoRechargeLimit')} cents={terms.limitCents} min={limitFrom(terms.chargeCents, choice.limitStepCents)}
+      max={highestLimit(choice, terms.chargeCents)} step={choice.limitStepCents} disabled={disabled} onMove={moveLimit} />
   </div>
 }
 
 /**
- * The auto recharge switch, worded as the plans page words it, with what each recharge costs while the service reports
- * it, so the price is known before the switch is pressed, and that the next use of AI charges the card, while it would.
- * While the service lets the account choose, sliders under it set when the card is charged and how much: the switch
- * turns auto recharge on as they stand, and once it is on, Save saves where they were moved to, which never turns auto
- * recharge on again after it was turned off elsewhere. Turning it on without a saved card opens the account
- * service's card page in the browser and keeps a link to it, until a balance read reports auto recharge on; returning
- * to the app reads the balance again. A failed charge's reason, which turned auto recharge off, shows under the switch.
+ * The auto recharge switch, worded as the plans page words it, with what each recharge costs and makes while the service
+ * reports it, so the price is known before the switch is pressed, and that the next use of AI charges the card, while it
+ * would, or that the month's limit is reached. While the service lets the account choose, sliders under it set when the
+ * card is charged, how much, and the most in a month: the switch turns auto recharge on as they stand, and once it is on,
+ * Save saves where they were moved to, which never turns auto recharge on again after it was turned off elsewhere. What
+ * the account buys once, in the chat or at the sidebar foot, is not sold here. Turning auto recharge on without a saved
+ * card opens the account service's card page in the browser and keeps a link to it, until a balance read reports auto
+ * recharge on; returning to the app reads the balance again. A failed charge's reason, which turned auto recharge off,
+ * shows under the switch.
  * @param props - the reported state, the account copy, and the account operations.
  * @returns the divider and the rows of the switch.
  */
 export function WasdengineAutoRecharge(
-  { recharge, t, setAutoRecharge, saveRechargeTerms, refreshAccount }: WasdengineAutoRechargeProps,
+  { recharge, refreshesAt, t, setAutoRecharge, saveRechargeTerms, refreshAccount }: WasdengineAutoRechargeProps,
 ) {
   const { enabled, choice } = recharge
   const { requested, failed, cardUrl, change } = useAutoRechargeChange(!enabled, setAutoRecharge, refreshAccount)
-  const sliders = useRechargeSliders(reportedTerms(recharge), saveRechargeTerms)
+  const sliders = useRechargeSliders(recharge, saveRechargeTerms)
   const { terms, forgetSave } = sliders
   const costId = useId()
   const nextId = useId()
   const group = useRef<HTMLDivElement>(null)
   // The label of a service that lets the account choose nothing is the one for a card that is charged once none is left.
   const label = t((terms?.belowCents ?? 0) > 0 ? 'autoRecharge' : 'autoRechargeOut')
-  const price = terms === undefined ? recharge.price : rechargePrice(recharge, terms.chargeCents)
-  const cost = price === undefined ? undefined : rechargeCost(price, terms?.belowCents ?? 0, choice?.maxCharges, t)
+  const cost = rechargeCost(recharge, terms, t)
   const unsaved = enabled && sliders.moved
-  const next = terms === undefined ? undefined
-    : nextCharge(terms, choice?.chargesFromCents, untilTermsCount(enabled, unsaved), t)
+  const next = terms === undefined || choice === undefined ? undefined
+    : nextCharge(terms, choice, untilTermsCount(enabled, unsaved), refreshesAt, t)
   const describedBy = next === undefined ? costId : `${costId} ${nextId}`
   const busy = requested !== undefined || sliders.saving
   const toggle = useCallback((on: boolean): void => {

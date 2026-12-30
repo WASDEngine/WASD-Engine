@@ -95,6 +95,7 @@ export const VIEWER_ENDPOINT_CLASSES = {
   // the core share roles grant.
   'account/answerCancelQuestion': 'owner-only', // says for the owner account why it cancelled its plan (WASD Engine)
   'account/answerCheckoutQuestion': 'owner-only', // says for the owner account what stopped it at a checkout (WASD Engine)
+  'account/buyCredits': 'owner-only', // buys the owner account more AI usage, which charges the owner's card (WASD Engine)
   'account/cancelSignIn': 'owner-only', // owner account and sign-in; the served page never reads it
   'account/getBalance': 'owner-only', // owner account and sign-in; the served page never reads it
   'account/getProfile': 'owner-only', // owner account and sign-in; the served page never reads it
@@ -105,7 +106,7 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'account/hasRunningAccountTasks': 'owner-only', // owner account and sign-in; the served page never reads it
   'account/resetUsage': 'owner-only', // uses up one of the owner account's usage resets (WASD Engine)
   'account/resubscribe': 'owner-only', // takes the owner account's cancelled plan up again, which can charge the owner's card (WASD Engine)
-  'account/saveRechargeTerms': 'owner-only', // when the owner account's auto recharge charges the owner's card, and how much (WASD Engine)
+  'account/saveRechargeTerms': 'owner-only', // when the owner account's auto recharge charges the owner's card, how much, and the most in a month (WASD Engine)
   'account/setAutoRecharge': 'owner-only', // owner account's auto recharge, which charges the owner's card (WASD Engine)
   'account/signOut': 'owner-only', // owner account and sign-in; the served page never reads it
   'userQuestions/watchTimeout': 'owner-only', // only owners receive blocking questions

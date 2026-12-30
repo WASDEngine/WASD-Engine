@@ -35,7 +35,7 @@ import { accountId, dollars, PLAN_NAMES, refreshDay, signedInAllowance } from '.
 import { SHORT_WINDOW, TOOLTIP_WIDTH } from './wasdengine-promotion-card.tsx'
 import type { QuestionStep } from './wasdengine-question-card.tsx'
 import cardCss from './wasdengine-promotion-card.module.css'
-import rechargeCss from './wasdengine-recharge-card.module.css'
+import moreCss from './wasdengine-buy-more.module.css'
 import resetCss from './wasdengine-usage-reset.module.css'
 import css from './wasdengine-resubscribe.module.css'
 
@@ -218,10 +218,10 @@ function RequestNote({ request, t }: { readonly request: ResubscribeRequest; rea
   switch (request.step) {
     case 'none':
     case 'running': return null
-    case 'failed': return <p className={rechargeCss.warning} role="alert">{t('resubscribeFailed')}</p>
-    case 'changed': return <p className={rechargeCss.warning} role="alert">{t('resubscribeChanged')}</p>
+    case 'failed': return <p className={moreCss.warning} role="alert">{t('resubscribeFailed')}</p>
+    case 'changed': return <p className={moreCss.warning} role="alert">{t('resubscribeChanged')}</p>
     case 'page': return (
-      <p className={rechargeCss.text} role="status">
+      <p className={moreCss.text} role="status">
         {t('resubscribePage')} <a href={request.url} target="_blank" rel="noreferrer">{t('autoRechargeCardOpen')}</a>
       </p>
     )
@@ -262,12 +262,12 @@ export function WasdengineResubscribeCard({
   const compact = !cancelled.ended && (short || asked)
   const running = request.step === 'running'
   return (
-    <div className={rechargeCss.card} role="group" aria-labelledby={titleId} data-wasdengine-resubscribe={request.step}>
-      <span id={titleId} className={css.title}>{title}</span>
-      <p id={textId} className={compact ? cardCss.visuallyHidden : rechargeCss.text}>{text}</p>
+    <div className={moreCss.card} role="group" aria-labelledby={titleId} data-wasdengine-resubscribe={request.step}>
+      <span id={titleId} className={moreCss.title}>{title}</span>
+      <p id={textId} className={compact ? cardCss.visuallyHidden : moreCss.text}>{text}</p>
       <RequestNote request={request} t={t} />
       <Tooltip label={text} delayMs={500} maxWidth={TOOLTIP_WIDTH} disabled={!compact}>
-        <Button variant="primary" size="sm" className={css.use} aria-label={button} aria-describedby={textId}
+        <Button variant="primary" size="sm" className={moreCss.use} aria-label={button} aria-describedby={textId}
           aria-busy={running || undefined} aria-disabled={running || undefined} onClick={press}>
           <span className={resetCss.action}>
             <span className={resetCss.label}>{button}</span>

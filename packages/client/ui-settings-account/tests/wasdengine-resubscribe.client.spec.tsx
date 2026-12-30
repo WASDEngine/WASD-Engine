@@ -32,7 +32,7 @@ import {
   type WasdengineResubscribedInjected,
 } from '../src/client/wasdengine-resubscribe.tsx'
 import {
-  PRO_OFFER_ORDER, RECHARGE_CARD_ORDER, RESUBSCRIBE_CARD_ID, RESUBSCRIBE_CARD_ORDER, wasdengineSidebarResubscribe,
+  BUY_MORE_CARD_ORDER, PRO_OFFER_ORDER, RESUBSCRIBE_CARD_ID, RESUBSCRIBE_CARD_ORDER, wasdengineSidebarResubscribe,
 } from '../src/client/wasdengine-sidebar-usage.ts'
 
 afterEach(() => {
@@ -423,7 +423,7 @@ describe('WASD Engine resubscribe card at the sidebar foot', () => {
     expect(registration!.options).toMatchObject({
       name: 'sidebar.footer.action', id: RESUBSCRIBE_CARD_ID, order: RESUBSCRIBE_CARD_ORDER, locale: 'settings.account',
     })
-    expect([RESUBSCRIBE_CARD_ID, RESUBSCRIBE_CARD_ORDER > RECHARGE_CARD_ORDER, RESUBSCRIBE_CARD_ORDER < PRO_OFFER_ORDER])
+    expect([RESUBSCRIBE_CARD_ID, RESUBSCRIBE_CARD_ORDER > BUY_MORE_CARD_ORDER, RESUBSCRIBE_CARD_ORDER < PRO_OFFER_ORDER])
       .toEqual(['wasdengine-resubscribe', true, true])
     expect(registration!.component).toBe(WasdengineResubscribeCard)
     expect((registration!.options.inject as () => unknown)()).toBe(face)

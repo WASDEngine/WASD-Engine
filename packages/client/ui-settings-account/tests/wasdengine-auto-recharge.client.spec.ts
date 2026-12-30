@@ -18,7 +18,7 @@ const stored: AccountView = {
   status: 'credential-stored', attempt: null,
   links: { usageUrl: 'https://wasdengine.example/usage', topUpUrl: 'https://wasdengine.example/top_up' },
 }
-const TERMS: AccountRechargeTerms = { belowCents: 300, chargeCents: 2500 }
+const TERMS: AccountRechargeTerms = { belowCents: 300, chargeCents: 2500, limitCents: 5000 }
 /** What each operation sends, before the client identity. */
 const CALLS = [
   ['setAutoRecharge', (actions: AccountSectionInjected) => actions.setAutoRecharge!(true), [true]],

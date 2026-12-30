@@ -1,25 +1,28 @@
 /**
  * A WASD Engine account whose AI usage is used up, as agents connected through WASD Engine's MCP server meet it. While
- * the account is on Free with its usage used up and auto recharge off or at its cap for the month, every tool call is
+ * the account is on Free with its usage used up and auto recharge off or at its limit for the month, every tool call is
  * refused, before any tool runs, with the page that upgrades the account to Pro for a client that shows pages, or a
  * text for every other client; every text tells the agent why its calls are refused, asks it to tell the user what Pro
  * would give their game, and gives the page. The account is read again at every refused call, so an upgrade lets the
  * next call run, and otherwise once a minute and after a call of a tool that spends the usage, which a read that
  * started before the call ended does not answer. A Free account whose free credits, which do not refresh, are used up
  * is told so, and one that never had any, because another account got those of this computer, is told why and how to use
- * what is left of them. When the account service offers the Free account Pro, the page is the offer's, the page's message states
- * the offer's terms, and the texts ask the agent to quote them with the link. A paid plan keeps every tool, and its
- * failed call of a tool that spends the usage becomes a text with the plans page, which offers no auto recharge once it
- * reached its cap, and on the top plan then only asks the agent to wait. While the account holds a usage reset, every
- * text names it before what costs money, says that only the user can use it, and gives the plans page, where they do. A
- * failure that is not about usage, or that the account service no longer reports, stays as it is.
+ * what is left of them. When the account service offers the Free account Pro, the page is the offer's, the page's
+ * message states the offer's terms, and the texts ask the agent to quote them with the link. A paid plan keeps every
+ * tool, and its failed call of a tool that spends the usage becomes a text with the account page, which sells more AI
+ * usage once and the next bigger plan, each with its price, and raises the limit that auto recharge reached; it never
+ * asks for auto recharge, and only asks the agent to wait when the service sells the account nothing. While the account
+ * holds a usage reset, every text names it before what costs money, says that only the user can use it, and gives a page
+ * where they do. A failure that is not about usage, or that the account service no longer reports, stays as it is.
  */
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import type { DeepSeekAccount } from '@deepseek-ai/dsh-deepseek-account'
-import type { AccountAllowance, AccountProOffer, AccountUsageResetId } from '@deepseek-ai/dsh-deepseek-account/types'
+import type {
+  AccountAllowance, AccountAutoRecharge, AccountProOffer, AccountRechargeChoice, AccountUsageResetId,
+} from '@deepseek-ai/dsh-deepseek-account/types'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import TypertRegistry from '@deepseek-ai/dsh-typert-registry'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
@@ -31,6 +34,7 @@ const TIMEOUT = 30_000
 const SITE = 'https://site.test'
 const UPGRADE = `${SITE}/upgrade?plan=pro`
 const PLANS = `${SITE}/upgrade`
+const ACCOUNT = `${SITE}/account`
 /** The plans page, as a Pro offer's link opens the offer's checkout. */
 const OFFER_PAGE = `${SITE}/upgrade?plan=pro_offer`
 const USED_UP = 'Usage limit reached: the AI usage that the WASD Engine Free plan includes this month, and your credits, are used up. '
@@ -41,18 +45,26 @@ const MONTH = 'The user\'s WASD Engine Free plan has used up its AI usage for th
   + 'tools until they upgrade to Pro or the usage refreshes on December 1.'
 const CREDITS = 'The user\'s WASD Engine Free plan has used up its free AI credits, which do not refresh, so WASD Engine refuses every call '
   + 'of its game tools until they upgrade to Pro.'
-/** What the texts say of auto recharge once it reached its cap, before the day it can charge again, when they know it. */
-const CAPPED = 'Auto recharge has already charged their card as many times as it may this month'
+/** What the texts say of auto recharge once it reached the user's limit, before the day it charges again, when they know it. */
+const CAPPED = 'Auto recharge has reached their limit of $20 a month.'
+const AGAIN = 'It charges their card again from December 1.'
 const GAIN = 'WASD Engine\'s Voices (voices_*) tools, which give a game full-quality voices, sound effects, music, and art; without them, its '
   + 'audio and art come from procedural tools and sound and look simpler. Name the parts of this game that would gain from them.'
 const PRO_PITCH = 'Tell the user, in a sentence or two, what upgrading to Pro would give the game you are making: WASD Engine\'s game tools '
   + `again, and AI usage every month for ${GAIN}`
+/** Why a failed call of a tool that spends the usage of a paid plan cannot run, once it is used up. */
+const paidMonth = (plan: string): string => `The AI usage that the user's WASD Engine ${plan} includes this month, and their credits, are used up, `
+  + 'so WASD Engine\'s tools that spend AI usage cannot run until the usage refreshes on December 1.'
+const MAKES = '$10 is enough for about 160 images or 45 minutes of music'
+const IN_APP = 'the button at the bottom of the WASD Engine app\'s side panel buys that too'
+/** What the agent of a paid plan reads next: to make the case, and the account page with what the user can do there. */
+const PAID_PITCH = (does: string, prices: string, done: string): string => 'in a sentence or two, what more AI usage would add to the game you are '
+  + `making: it runs ${GAIN} Give them this link to their account page, where they can ${does}: ${ACCOUNT}. ${prices} Then go on with work that `
+  + `does not need this tool, and call it again once they say they have ${done}.`
 /** What the agent of a Pro plan reads in place of a failed call of a tool that spends the usage, once it is used up. */
-const PRO_USED_UP = 'The AI usage that the user\'s WASD Engine Pro plan includes this month, and their credits, are used up, so WASD Engine\'s '
-  + 'tools that spend AI usage cannot run until the usage refreshes on December 1. Tell the user, in a sentence or two, what more AI usage would '
-  + `add to the game you are making: it runs ${GAIN} Give them this link to the plans page, where they can upgrade the plan or turn on auto `
-  + `recharge: ${PLANS}. Then go on with work that does not need this tool, and call it again once they say they have upgraded or turned on `
-  + 'auto recharge.'
+const PRO_USED_UP = `${paidMonth('Pro plan')} Tell the user, ${PAID_PITCH(
+  'buy more AI usage once for $10 or upgrade to Max for $40 a month', `Name the prices, and say that ${MAKES}, and that ${IN_APP}.`, 'bought more or upgraded',
+)}`
 const LINK = `Give them this link, which upgrades the account to Pro: ${UPGRADE}.`
 const WAIT = 'Call a WASD Engine game tool again only once they say they have upgraded.'
 
@@ -75,7 +87,7 @@ let root: string
 let ctx: Context
 let started: { readonly server: GameMcpServer; readonly url: string; readonly token: string } | undefined
 let usage: {
-  plan?: 'free' | 'pro' | 'max'
+  plan?: 'free' | 'pro' | 'max' | 'ultra'
   usedUp: boolean
   refreshesAt?: string
   /** Whether another account got the free credits of this computer, so this one has none. */
@@ -83,6 +95,10 @@ let usage: {
   recharging?: boolean
   failure?: string
   capped?: boolean
+  /** What auto recharge charged this month and may charge, unless the service names no limit (null). */
+  charged?: Partial<AccountRechargeChoice> | null
+  /** What the more AI usage that a paid plan can buy once makes, unless the service sells it none (null). */
+  makes?: { readonly images: number; readonly musicMinutes: number } | null
   /** How many usage resets the account holds, each of which would give it more usage unless `resetsIdle`. */
   resets?: number
   resetsIdle?: boolean
@@ -131,7 +147,7 @@ async function composition(): Promise<Context> {
           remainingPercent: 0, remainingShare: 0, ...(usage.refreshesAt === undefined ? {} : { refreshesAt: usage.refreshesAt }),
           ...(usage.plan === undefined ? {} : { plan: usage.plan }), usedUp: usage.usedUp, ...autoRecharge(),
           ...(usage.creditsTaken === true ? { freeCreditRefused: true } : {}),
-          ...usageResets(),
+          ...usageResets(), ...sold(),
           ...(usage.offer === undefined ? {} : { proOffer: usage.offer }),
         },
       }
@@ -151,15 +167,36 @@ function usageResets(): Pick<AccountAllowance, 'usageResets'> {
   return { usageResets: { held: usage.resets, next: 'a-reset' as AccountUsageResetId, usable: usage.resetsIdle !== true, ...expires } }
 }
 
+/** What the account service sells the plan of {@link usage}: a paid one more AI usage once, and any but the top one the next. */
+function sold(): Pick<AccountAllowance, 'buyCredits' | 'nextPlan'> {
+  const { plan, makes = { images: 160, musicMinutes: 45 } } = usage
+  const more = { images: 640, musicMinutes: 180 }
+  return {
+    ...plan === undefined || plan === 'free' || makes === null ? {} : { buyCredits: { cents: 1000, ...makes } },
+    ...plan === 'pro' ? { nextPlan: { plan: 'max', monthlyCents: 4000, ...more } } : {},
+    ...plan === 'max' ? { nextPlan: { plan: 'ultra', monthlyCents: 7500, ...more } } : {},
+  }
+}
+
+/** What the account may choose of auto recharge, which charged as much this month as its limit lets it. */
+const CHOICE: AccountRechargeChoice = {
+  belowCents: 100, belowMinCents: 100, belowMaxCents: 5000, chargeMinCents: 500, chargeMaxCents: 10_000,
+  limitCents: 2000, limitStepCents: 500, maxCharges: 10, chargedCents: 2000,
+}
+
 /**
  * The auto recharge switch of {@link usage}, which names one when it says whether it is on, why its last charge failed,
- * or that it reached its cap.
+ * or that it reached its limit.
  */
 function autoRecharge(): Pick<AccountAllowance, 'autoRecharge'> {
   if (usage.recharging === undefined && usage.failure === undefined && usage.capped === undefined) return {}
-  const failure = usage.failure === undefined ? {} : { failure: usage.failure }
-  const capped = usage.capped === true ? { capped: true as const } : {}
-  return { autoRecharge: { enabled: usage.recharging ?? false, ...failure, ...capped } }
+  const recharge: AccountAutoRecharge = {
+    enabled: usage.recharging ?? false, price: { cents: 1000, samePricePlan: 'pro' },
+    ...usage.failure === undefined ? {} : { failure: usage.failure },
+    ...usage.capped === true ? { capped: true } : {},
+    ...usage.charged === null ? {} : { choice: { ...CHOICE, ...usage.charged } },
+  }
+  return { autoRecharge: recharge }
 }
 
 const make = defineTool({
@@ -341,18 +378,18 @@ describe('a Free account whose usage is used up', () => {
     expect(text(await client.callTool(ECHO))).toBe('echo: hi')
   }, TIMEOUT)
 
-  it('is refused while auto recharge is on but has charged the card as many times as it may this month, and told so', async () => {
+  it('is refused while auto recharge is on but has charged the card as much as it may this month, and told so', async () => {
     usage = { plan: 'free', usedUp: true, recharging: true, capped: true }
     const client = await connect()
     for (const call of [ECHO, DOOR]) {
       const refused = await client.callTool(call)
       expect(refused.isError).toBe(true)
-      expect(text(refused)).toBe(PASS_ON(`${CREDITS} ${CAPPED}.`))
+      expect(text(refused)).toBe(PASS_ON(`${CREDITS} ${CAPPED}`))
       expect(text(refused)).not.toMatch(/turn on auto recharge/iu)
     }
-    // With a refresh day, which ends the cap's window, the text names the day auto recharge can charge again.
+    // With a refresh day, which starts a new month, the text names the day auto recharge charges again.
     usage = { ...usage, refreshesAt: '2026-12-01T00:00:00Z' }
-    expect(text(await client.callTool(ECHO))).toBe(PASS_ON(`${MONTH} ${CAPPED}, so it can charge it again only from December 1.`))
+    expect(text(await client.callTool(ECHO))).toBe(PASS_ON(`${MONTH} ${CAPPED} ${AGAIN}`))
     expect(runs).toBe(0)
   }, TIMEOUT)
 
@@ -462,7 +499,7 @@ describe('a Free account the account service offers Pro', () => {
 })
 
 describe('a paid plan whose usage is used up', () => {
-  it('keeps every tool, and the agent of a tool that spends the usage is told why, asked to make the case, and given the plans page', async () => {
+  it('keeps every tool, and the agent of one that spends the usage is told why, and to offer more once and the next plan, with prices', async () => {
     usage = { ...usage, plan: 'pro' }
     const { client, asked } = await asking('decline')
     expect(text(await client.callTool(ECHO))).toBe('echo: hi')
@@ -474,43 +511,69 @@ describe('a paid plan whose usage is used up', () => {
     expect(text(await client.callTool(ECHO))).toBe('echo: hi')
   }, TIMEOUT)
 
-  it('offers the top plan only auto recharge, and says why auto recharge turned off', async () => {
-    usage = { usedUp: true, refreshesAt: '2026-12-01T00:00:00Z', failure: 'Your card was declined' }
+  it('offers the top plan only more AI usage once, says why auto recharge turned off, and never asks for it', async () => {
+    usage = { ...usage, plan: 'ultra', failure: 'Your card was declined' }
     const client = await connect()
-    expect(text(await client.callTool(DOOR))).toBe('The AI usage that the user\'s WASD Engine '
-      + 'plan includes this month, and their credits, are used up, so WASD Engine\'s tools that spend AI usage cannot run until the usage '
-      + 'refreshes on December 1. Auto recharge is off because its last charge failed: Your card was declined. Tell the user, in a sentence or '
-      + `two, what more AI usage would add to the game you are making: it runs ${GAIN} Give them this link to the plans page, where they can `
-      + `turn on auto recharge: ${PLANS}. Then go on with work that does not need this tool, and call it again once they say they have turned `
-      + 'on auto recharge.')
+    const result = text(await client.callTool(DOOR))
+    expect(result).toBe(`${paidMonth('Ultra plan')} Auto recharge is off because its last charge failed: Your card was declined. Tell the user, `
+      + PAID_PITCH('buy more AI usage once for $10', `Name the price, and say that ${MAKES}, and that ${IN_APP}.`, 'bought more'))
+    expect(result).not.toMatch(/turn(?:ed)? on auto recharge/iu)
+    // Off, auto recharge has reached nothing that would keep the user from more usage.
+    usage = { plan: 'max', usedUp: true, refreshesAt: '2026-12-01T00:00:00Z', capped: true }
+    expect(text(await client.callTool(DOOR))).toBe(`${paidMonth('Max plan')} Tell the user, ${PAID_PITCH(
+      'buy more AI usage once for $10 or upgrade to Ultra for $75 a month', `Name the prices, and say that ${MAKES}, and that ${IN_APP}.`,
+      'bought more or upgraded',
+    )}`)
   }, TIMEOUT)
 
-  it('offers only the upgrade once auto recharge has charged the card as many times as it may this month', async () => {
+  it('says that auto recharge reached the user\'s limit, which the page raises unless the card was charged as often as it ever is', async () => {
     usage = { ...usage, plan: 'pro', recharging: true, capped: true }
     const client = await connect()
-    const result = await client.callTool(DOOR)
-    expect(result.isError).toBe(true)
-    expect(text(result)).toBe('The AI usage that the user\'s WASD Engine Pro plan includes this month, and their credits, are used up, so WASD '
-      + `Engine's tools that spend AI usage cannot run until the usage refreshes on December 1. ${CAPPED}, so it can charge it again only from `
-      + `December 1. Tell the user, in a sentence or two, what more AI usage would add to the game you are making: it runs ${GAIN} Give them `
-      + `this link to the plans page, where they can upgrade the plan: ${PLANS}. Then go on with work that does not need this tool, and call it `
-      + 'again once they say they have upgraded.')
-    expect(text(result)).not.toMatch(/turn(?:ed)? on auto recharge/iu)
+    const prices = `Name the prices, and say that ${MAKES}, and that ${IN_APP}.`
+    expect(text(await client.callTool(DOOR))).toBe(`${paidMonth('Pro plan')} ${CAPPED} ${AGAIN} Tell the user, ${PAID_PITCH(
+      'raise the limit of auto recharge, buy more AI usage once for $10, or upgrade to Max for $40 a month', prices,
+      'raised the limit, bought more, or upgraded',
+    )}`)
+    const asOften = `${paidMonth('Pro plan')} Auto recharge has charged their card as many times as it may this month. ${AGAIN} Tell the user, ${PAID_PITCH(
+      'buy more AI usage once for $10 or upgrade to Max for $40 a month', prices, 'bought more or upgraded',
+    )}`
+    // The service says so, or names no limit, or one that has room.
+    for (const charged of [{ noMoreCharges: true as const }, null, { chargedCents: 1000 }]) {
+      usage = { ...usage, charged }
+      expect(text(await client.callTool(DOOR)), JSON.stringify(charged)).toBe(asOften)
+    }
   }, TIMEOUT)
 
-  it('asks the agent of the top plan whose auto recharge reached its cap to go on with other work until the usage refreshes', async () => {
-    usage = { usedUp: true, refreshesAt: '2026-12-01T00:00:00Z', recharging: true, capped: true }
+  it('says what the purchase makes without what it makes none of, and nothing of the app\'s button while auto recharge buys by itself', async () => {
+    usage = { ...usage, plan: 'ultra', makes: { images: 1200, musicMinutes: 1 } }
     const client = await connect()
-    expect(text(await client.callTool(DOOR))).toBe('The AI usage that the user\'s WASD Engine plan includes this month, and their credits, are '
-      + `used up, so WASD Engine's tools that spend AI usage cannot run until the usage refreshes on December 1. ${CAPPED}, so it can charge it `
-      + 'again only from December 1. Tell the user why, in a sentence or two. Then go on with work that does not need this tool, and call it '
-      + 'again only once the usage refreshes.')
+    const told = async (): Promise<string> => text(await client.callTool(DOOR))
+    expect(await told()).toContain(`Name the price, and say that $10 is enough for about 1,200 images or 1 minute of music, and that ${IN_APP}. Then`)
+    usage = { ...usage, makes: { images: 1, musicMinutes: 0 } }
+    expect(await told()).toContain(`Name the price, and say that $10 is enough for about 1 image, and that ${IN_APP}. Then`)
+    usage = { ...usage, makes: { images: 0, musicMinutes: 0 } }
+    expect(await told()).toContain(`${ACCOUNT}. Name the price. Then`)
+    const refreshesAt = '2026-12-01T00:00:00Z'
+    usage = { plan: 'ultra', usedUp: true, refreshesAt, recharging: true }
+    expect(await told()).toContain(`${ACCOUNT}. Name the price, and say that ${MAKES}. Then`)
+    // A service that sells nothing once still sells the next plan.
+    usage = { plan: 'pro', usedUp: true, refreshesAt, makes: null }
+    expect(await told()).toContain(`where they can upgrade to Max for $40 a month: ${ACCOUNT}. Name the price. Then`)
+  }, TIMEOUT)
+
+  it('asks the agent of an account that the service sells nothing to go on with other work until the usage refreshes', async () => {
+    usage = { usedUp: true, refreshesAt: '2026-12-01T00:00:00Z', recharging: true, capped: true, charged: null }
+    const client = await connect()
+    expect(text(await client.callTool(DOOR))).toBe(`${paidMonth('plan')} Auto recharge has charged their card as many times as it may this month. `
+      + `${AGAIN} Tell the user why, in a sentence or two. Then go on with work that does not need this tool, and call it again only once the `
+      + 'usage refreshes.')
   }, TIMEOUT)
 })
 
 describe('an account that holds a usage reset', () => {
-  /** Where the user uses one, as every text says it. */
+  /** Where the user of a Free account uses one, and the one of a paid plan. */
   const WHERE = 'at the bottom of the WASD Engine app\'s side panel or on the plans page.'
+  const WHERE_PAID = 'at the bottom of the WASD Engine app\'s side panel or on their account page.'
   const CREDITS_LEFT = 'The user\'s WASD Engine Free plan has used up its free AI credits, which do not refresh, so WASD Engine refuses every '
     + 'call of its game tools until they use a usage reset or upgrade to Pro.'
   const THEN_PRO = 'Tell them so first, in a sentence or two, and then that upgrading to Pro gives them AI usage every month.'
@@ -518,9 +581,6 @@ describe('an account that holds a usage reset', () => {
   /** What the agent of a used-up Free account that holds one reset is asked to do. */
   const TELL_OF_ONE = `They have 1 usage reset, which fills their AI credits back up to 100% and costs nothing. Only they can use it, ${WHERE} `
     + `${THEN_PRO} Give them this link to the plans page, where they can do either: ${PLANS}. ${WAIT_FOR_EITHER}`
-  /** What the agent of a paid plan reads about its month, before the resets. */
-  const month = (plan: string): string => `The AI usage that the user's WASD Engine ${plan} includes this month, and their credits, are used up, so `
-    + 'WASD Engine\'s tools that spend AI usage cannot run until the usage refreshes on December 1.'
 
   it('is told of it before the upgrade on Free, on the plans page, which has both, and its tools run once the user used it', async () => {
     usage = { plan: 'free', usedUp: true, resets: 1 }
@@ -573,24 +633,25 @@ describe('an account that holds a usage reset', () => {
   it('is told of it before what costs money on a paid plan, whose other tools still run', async () => {
     usage = { ...usage, plan: 'pro', resets: 1 }
     const { client, asked } = await asking('decline')
-    expect(text(await client.callTool(DOOR))).toBe(`${month('Pro plan')} They have 1 usage reset, which sets this month's AI usage back to 100% and `
-      + `costs nothing. Only they can use it, ${WHERE} Tell them so first, and then, in a sentence or two, what more AI usage would add to the game `
-      + `you are making: it runs ${GAIN} Give them this link to the plans page, where they can use a reset, upgrade the plan, or turn on auto `
-      + `recharge: ${PLANS}. Then go on with work that does not need this tool, and call it again once they say they have used a reset, upgraded, `
-      + 'or turned on auto recharge.')
+    // The app's side panel offers the purchase only once the resets are used.
+    expect(text(await client.callTool(DOOR))).toBe(`${paidMonth('Pro plan')} They have 1 usage reset, which sets this month's AI usage back to 100% `
+      + `and costs nothing. Only they can use it, ${WHERE_PAID} Tell them so first, and then, ${PAID_PITCH(
+        'use a reset, buy more AI usage once for $10, or upgrade to Max for $40 a month', `Name the prices, and say that ${MAKES}.`,
+        'used a reset, bought more, or upgraded',
+      )}`)
     expect(asked).toEqual([])
     expect(text(await client.callTool(ECHO))).toBe('echo: hi')
   }, TIMEOUT)
 
-  it('is all that the top plan gets once auto recharge reached its cap', async () => {
-    usage = { usedUp: true, refreshesAt: '2026-12-01T00:00:00Z', recharging: true, capped: true, resets: 3 }
+  it('is all that an account gets that the service sells nothing', async () => {
+    usage = { usedUp: true, refreshesAt: '2026-12-01T00:00:00Z', resets: 3 }
     const client = await connect()
     const result = text(await client.callTool(DOOR))
-    expect(result).toBe(`${month('plan')} ${CAPPED}, so it can charge it again only from December 1. They have 3 usage resets, each of which sets `
-      + `this month's AI usage back to 100% and costs nothing. Only they can use one, ${WHERE} Tell them so first, and then, in a sentence or two, `
-      + `what more AI usage would add to the game you are making: it runs ${GAIN} Give them this link to the plans page, where they can use a `
-      + `reset: ${PLANS}. Then go on with work that does not need this tool, and call it again once they say they have used a reset.`)
-    expect(result).not.toMatch(/upgrade the plan|upgraded|turn(?:ed)? on auto recharge/iu)
+    expect(result).toBe(`${paidMonth('plan')} They have 3 usage resets, each of which sets this month's AI usage back to 100% and costs nothing. `
+      + `Only they can use one, ${WHERE_PAID} Tell them so first, and then, in a sentence or two, what more AI usage would add to the game you are `
+      + `making: it runs ${GAIN} Give them this link to their account page, where they can use a reset: ${ACCOUNT}. Then go on with work that `
+      + 'does not need this tool, and call it again once they say they have used a reset.')
+    expect(result).not.toMatch(/upgrade|bought|price|auto recharge/iu)
   }, TIMEOUT)
 
   it('is told of the day it expires, with the year of a day that is far off', async () => {

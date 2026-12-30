@@ -234,8 +234,8 @@ export function AccountSection({ t, useAccount, useTheme, start, cancel, openPla
         {allowance?.usageResets !== undefined && askUsageReset !== undefined && <WasdengineUsageResets
           allowance={allowance} resets={allowance.usageResets} t={t} askUsageReset={askUsageReset} />}
         {allowance?.autoRecharge !== undefined && setAutoRecharge !== undefined && saveRechargeTerms !== undefined
-          && <WasdengineAutoRecharge recharge={allowance.autoRecharge} t={t} setAutoRecharge={setAutoRecharge}
-            saveRechargeTerms={saveRechargeTerms} refreshAccount={refreshAccount} />}
+          && <WasdengineAutoRecharge recharge={allowance.autoRecharge} refreshesAt={allowance.refreshesAt} t={t}
+            setAutoRecharge={setAutoRecharge} saveRechargeTerms={saveRechargeTerms} refreshAccount={refreshAccount} />}
         {signedIn && gameServers !== undefined && <WasdengineGameServers
           gameServers={gameServers} usageUrl={state.links.usageUrl} t={t} />}
         {referral !== undefined && <WasdengineReferral referral={referral} t={t} />}

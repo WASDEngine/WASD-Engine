@@ -62,21 +62,34 @@ Account login, credentials, and client-safe Remote operations.
  * ready balance's allowance carries `autoRecharge`; `wasdengine-allowance.ts` validates the reply.
  * @param enabled - whether auto recharge should be on.
  * @param client - identity of the requesting UI for this call.
- * @param terms - when it charges the card and how much, as the account chose them; absent, it keeps the saved ones.
+ * @param terms - when it charges the card, how much, and the most in a month, as the account chose them; absent, it
+ * keeps the saved ones.
  * @returns the outcome, or null if signed out or the grant changed during the request.
  */
 @Remote async setAutoRecharge( enabled: boolean, client: AccountClientMetadata, terms?: AccountRechargeTerms, ): Promise<AccountAutoRechargeChange | null>
 
 /**
- * WASD Engine: save when the account's auto recharge charges the card and how much, while it is on. The service saves
- * nothing while it is off, as after it was turned off on the website, and never turns it on;
+ * WASD Engine: save when the account's auto recharge charges the card, how much, and the most in a month, while it is
+ * on. The service saves nothing while it is off, as after it was turned off on the website, and never turns it on;
  * `wasdengine-allowance.ts` validates the reply.
- * @param terms - when it charges the card and how much, as the account chose them.
+ * @param terms - when it charges the card, how much, and the most in a month, as the account chose them.
  * @param client - identity of the requesting UI for this call.
  * @returns the outcome, whose `enabled` is false when auto recharge is off, so that nothing was saved; or null if
  * signed out or the grant changed during the request.
  */
 @Remote async saveRechargeTerms(terms: AccountRechargeTerms, client: AccountClientMetadata): Promise<AccountAutoRechargeChange | null>
+
+/**
+ * WASD Engine: buy the AI usage that a ready balance's allowance carries as its `buyCredits`, once. It charges the
+ * account's saved card at once, and turns auto recharge on where the purchase names its terms, so call it only for the
+ * user's press of a control that said both. The service charges the price that the control said or nothing, and a call
+ * made again for the same press, as after a lost reply, never charges twice; `wasdengine-allowance.ts` validates the
+ * reply.
+ * @param purchase - the press, with what the control that was pressed said.
+ * @param client - identity of the requesting UI for this call.
+ * @returns what became of the purchase, or null if signed out or the grant changed during the request.
+ */
+@Remote async buyCredits(purchase: AccountCreditsPurchase, client: AccountClientMetadata): Promise<AccountCreditsBought | null>
 
 /**
  * WASD Engine: use a usage reset that a ready balance's allowance named as the `next` of its `usageResets`, which sets
@@ -339,6 +352,6 @@ Local grant removal has completed. After the listeners return, the `revoked` sig
 Source: [`packages/account/deepseek-account/src/index.ts`](../../packages/account/deepseek-account/src/index.ts)
 <!-- END GENERATED cordis-surface -->
 
-The account Service Definition exposes getState, getProfile, getBalance, getNotifications, getNotificationContent, reportNotificationEvent, WASD Engine's setAutoRecharge, saveRechargeTerms, resetUsage, answerCheckoutQuestion, answerCancelQuestion, and resubscribe, startSignIn, cancelSignIn, signOut, watch, and Host-only resolveRequestCredential, registerRunningTaskReport, and getPlatformSession. The platform provider implements it with an AuthorizationFlow and a private GrantRecord. AccountView distinguishes stored presence from server validation; attempt IDs bind cancellation to one local flow. AccountUpdate carries a complete AccountView in state and a type of snapshot for initial or progress updates, or credentials-changed for credential writes and removal. Pending credential changes take priority over progress updates. See [the account package](../../packages/account/deepseek-account/README.md).
+The account Service Definition exposes getState, getProfile, getBalance, getNotifications, getNotificationContent, reportNotificationEvent, WASD Engine's setAutoRecharge, saveRechargeTerms, buyCredits, resetUsage, answerCheckoutQuestion, answerCancelQuestion, and resubscribe, startSignIn, cancelSignIn, signOut, watch, and Host-only resolveRequestCredential, registerRunningTaskReport, and getPlatformSession. The platform provider implements it with an AuthorizationFlow and a private GrantRecord. AccountView distinguishes stored presence from server validation; attempt IDs bind cancellation to one local flow. AccountUpdate carries a complete AccountView in state and a type of snapshot for initial or progress updates, or credentials-changed for credential writes and removal. Pending credential changes take priority over progress updates. See [the account package](../../packages/account/deepseek-account/README.md).
 
 `AccountClientMetadata` carries `version` from the caller’s `DSH_CLIENT_VERSION`, its active UI `locale`, and `timezoneOffsetSeconds` sampled when the operation begins. The offset is local time minus UTC in seconds: UTC+8 is `28800`. It contains no credentials. Login attempts retain their initiating metadata through exchange and cancellation; sign-out retains its metadata for revocation retries.

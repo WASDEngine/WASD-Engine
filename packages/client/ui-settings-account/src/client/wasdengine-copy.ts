@@ -5,8 +5,8 @@
  * introduces game development, and the balance, Top up and quota notice speak of the plan's
  * monthly AI usage and its upgrade, which `/top_up` offers. The messages that replace upstream's,
  * and WASD Engine's own messages, which upstream's dictionaries lack, come from `locales/wasdengine.ts`,
- * the out-of-usage tile's from `locales/wasdengine-usage-tile.ts`, the sidebar's auto recharge card's from
- * `locales/wasdengine-recharge-card.ts`, the Pro offer of a Free account's first game run from
+ * the out-of-usage tile's from `locales/wasdengine-usage-tile.ts`, those about buying more AI usage once from
+ * `locales/wasdengine-buy-more.ts`, the Pro offer of a Free account's first game run from
  * `locales/wasdengine-first-run-offer.ts`, the usage resets' from `locales/wasdengine-usage-reset.ts`, the game
  * servers' from `locales/wasdengine-game-servers.ts`, the question what stopped an account at the checkout from
  * `locales/wasdengine-checkout-question.ts`, the question why it cancelled its plan from
@@ -17,7 +17,7 @@
 import { brandDictionaries } from '@deepseek-ai/dsh-client-locale/brand'
 import { WASDENGINE_ACCOUNT_COPY, WASDENGINE_ACCOUNT_MESSAGES, type WasdengineAccountKey as OwnAccountKey } from './locales/wasdengine.ts'
 import { WASDENGINE_USAGE_TILE_MESSAGES, type WasdengineUsageTileKey } from './locales/wasdengine-usage-tile.ts'
-import { WASDENGINE_RECHARGE_CARD_MESSAGES, type WasdengineRechargeCardKey } from './locales/wasdengine-recharge-card.ts'
+import { WASDENGINE_BUY_MORE_MESSAGES, type WasdengineBuyMoreKey } from './locales/wasdengine-buy-more.ts'
 import { WASDENGINE_FIRST_RUN_OFFER_MESSAGES, type WasdengineFirstRunOfferKey } from './locales/wasdengine-first-run-offer.ts'
 import { WASDENGINE_USAGE_RESET_MESSAGES, type WasdengineUsageResetKey } from './locales/wasdengine-usage-reset.ts'
 import { WASDENGINE_GAME_SERVERS_MESSAGES, type WasdengineGameServersKey } from './locales/wasdengine-game-servers.ts'
@@ -28,12 +28,12 @@ import { WASDENGINE_RESUBSCRIBE_MESSAGES, type WasdengineResubscribeKey } from '
 import { WASDENGINE_LOW_CREDITS_MESSAGES, type WasdengineLowCreditsKey } from './locales/wasdengine-low-credits.ts'
 
 /**
- * Keys of WASD Engine's own account messages, the out-of-usage tile's, the auto recharge card's, the first-run offer's,
+ * Keys of WASD Engine's own account messages, the out-of-usage tile's, the purchase's, the first-run offer's,
  * the usage resets', the game servers', the checkout question's, the cancel question's, what both questions' cards say, the
  * resubscribe card's, and the low usage card's included.
  */
 export type WasdengineAccountKey =
-  OwnAccountKey | WasdengineUsageTileKey | WasdengineRechargeCardKey | WasdengineFirstRunOfferKey | WasdengineUsageResetKey
+  OwnAccountKey | WasdengineUsageTileKey | WasdengineBuyMoreKey | WasdengineFirstRunOfferKey | WasdengineUsageResetKey
   | WasdengineGameServersKey | WasdengineCheckoutQuestionKey | WasdengineCancelQuestionKey | WasdengineQuestionCardKey
   | WasdengineResubscribeKey | WasdengineLowCreditsKey
 
@@ -67,7 +67,7 @@ export function withWasdengineMessages<T extends Record<string, Record<string, s
     const own = {
       ...WASDENGINE_ACCOUNT_MESSAGES[language] ?? WASDENGINE_ACCOUNT_MESSAGES.en,
       ...WASDENGINE_USAGE_TILE_MESSAGES[language] ?? WASDENGINE_USAGE_TILE_MESSAGES.en,
-      ...WASDENGINE_RECHARGE_CARD_MESSAGES[language] ?? WASDENGINE_RECHARGE_CARD_MESSAGES.en,
+      ...WASDENGINE_BUY_MORE_MESSAGES[language] ?? WASDENGINE_BUY_MORE_MESSAGES.en,
       ...WASDENGINE_FIRST_RUN_OFFER_MESSAGES[language] ?? WASDENGINE_FIRST_RUN_OFFER_MESSAGES.en,
       ...WASDENGINE_USAGE_RESET_MESSAGES[language] ?? WASDENGINE_USAGE_RESET_MESSAGES.en,
       ...WASDENGINE_GAME_SERVERS_MESSAGES[language] ?? WASDENGINE_GAME_SERVERS_MESSAGES.en,
