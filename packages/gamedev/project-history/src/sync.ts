@@ -940,21 +940,22 @@ export class SyncEngine {
     // A copy that keeps the identity file of the project it copies leaves that file as it is.
     const claim = file !== undefined && file.id === project.id && file.account === undefined
     let local = await project.store.latest()
-    // A newest version that holds secrets and that the account lacks makes way for one without them, once no turn runs
-    // in the project.
-    const secret = local !== undefined && !record.held.has(local.id) && await project.store.holdsSecrets(local)
-    if (secret && project.busy) return { view: { state: 'uploading' }, keep }
-    if ((claim || local === undefined || secret || !this.checked.has(project.id)) && !project.busy) {
+    // A newest version that holds caches or secrets and that the account lacks makes way for one without them, once no
+    // turn runs in the project.
+    const dropped = local !== undefined && !record.held.has(local.id) && await project.store.holdsDropped(local)
+    if (dropped && project.busy) return { view: { state: 'uploading' }, keep }
+    const first = !this.checked.has(project.id)
+    if ((claim || local === undefined || dropped || first) && !project.busy) {
       // The account's fingerprint joins the identity file in a version of its own, before anything uploads; the run's
       // first pass also saves the files that changed since the newest version.
       local = (await project.run(async () => {
         if (claim) await writeProjectFile(project.directory, { id: project.id, account: access.account })
-        return await this.options.history.snapshot(project, { kind: 'timer', label: '' }, { force: secret })
+        return await this.options.history.snapshot(project, { kind: 'timer', label: '' }, { force: dropped })
       })).version
       this.checked.add(project.id)
     }
     try {
-      await this.upload(project, context, record, device.id, local)
+      await this.upload(project, context, record, device.id, local, first)
     } catch (error) {
       // Other computers learn of changes here also while they cannot upload, as when the account's storage is full; a
       // computer the account forgot reports once it registers again, and an app that closes in its next run.
@@ -1079,13 +1080,14 @@ export class SyncEngine {
    * Upload the versions this computer saved since `since` that the account lacks, oldest first, and the store's newest
    * version when the account lacks it, whichever computer saved it, since it may become the account's latest: first
    * the pack whose upload an earlier pass began, of which the site keeps the parts it received, then one pack of the
-   * versions since. A pack holds only the files that no version the account holds has. A version that holds secrets
-   * stays on this computer with the ones saved before it, and a begun pack of such versions is deleted. After the site
-   * refused a pack for the account's full storage, no pack is written until the account has room for that pack's bytes;
-   * after it refused one for its size, until the files to upload hold fewer bytes than that pack's did.
+   * versions since. A pack holds only the files that no version the account holds has. A version that holds caches or
+   * secrets stays on this computer with the ones saved before it, and a begun pack of such versions is deleted. After the
+   * site refused a pack for the account's full storage, no pack is written until the account has room for that pack's
+   * bytes, or until such a version waits, as after an update of the app that leaves more out, which only the `first` pass
+   * of a run looks for; after it refused one for its size, until the files to upload hold fewer bytes than that pack's did.
    */
   private async upload(
-    project: Project, context: AccountContext, record: SyncRecord, deviceId: string, local: StoredVersion | undefined,
+    project: Project, context: AccountContext, record: SyncRecord, deviceId: string, local: StoredVersion | undefined, first: boolean,
   ): Promise<void> {
     const { api } = context
     const versions = await project.store.list()
@@ -1102,7 +1104,7 @@ export class SyncEngine {
       const bytes = await stat(file).then(info => info.size, () => undefined)
       const packed = begun.versions.flatMap(id => byId.get(id) ?? [])
       const intact = bytes === begun.bytes && packed.length === begun.versions.length
-      const sendable = intact && (await this.holdingSecrets(project.store, packed)).length === 0
+      const sendable = intact && (await this.holdingDropped(project.store, packed)).length === 0
       if (sendable) await this.uploadingPack(project, () => this.sendPack(project, api, record, deviceId, begun, byId))
       else await this.dropUpload(project.id, record)
     }
@@ -1118,13 +1120,17 @@ export class SyncEngine {
       }
       return
     }
-    if (refused?.code === 'storage_full' && roomOf(context.state.settings) < refused.bytes) throw refusedAgain(refused)
-    const secret = await this.holdingSecrets(project.store, waiting)
-    if (secret.length > 0) {
-      record.since = Math.max(...secret.map(version => version.createdAt)) + 1
+    const full = refused?.code === 'storage_full' && roomOf(context.state.settings) < refused.bytes
+    if (full && !first) throw refusedAgain(refused)
+    const dropped = await this.holdingDropped(project.store, waiting)
+    if (full && dropped.length === 0) throw refusedAgain(refused)
+    if (dropped.length > 0) {
+      record.since = Math.max(...dropped.map(version => version.createdAt)) + 1
+      // The account may have room for a pack without them.
+      if (full) record.refused = undefined
       await this.save(project.id, record)
     }
-    const pending = waiting.filter(version => !secret.includes(version) && (version.createdAt >= record.since || version.id === local?.id))
+    const pending = waiting.filter(version => !dropped.includes(version) && (version.createdAt >= record.since || version.id === local?.id))
     if (pending.length === 0) return
     const exclude = versions.filter(version => record.held.has(version.id)).map(version => version.id)
     await rm(file, { force: true })
@@ -1144,12 +1150,12 @@ export class SyncEngine {
     })
   }
 
-  /** Those of some versions that hold secrets, which never upload. */
-  private async holdingSecrets(store: VersionStore, versions: readonly StoredVersion[]): Promise<StoredVersion[]> {
+  /** Those of some versions that hold caches or secrets, which never upload. */
+  private async holdingDropped(store: VersionStore, versions: readonly StoredVersion[]): Promise<StoredVersion[]> {
     const holding: StoredVersion[] = []
     for (const version of versions) {
       this.closing.throwIfAborted()
-      if (await store.holdsSecrets(version)) holding.push(version)
+      if (await store.holdsDropped(version)) holding.push(version)
     }
     return holding
   }

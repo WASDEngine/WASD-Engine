@@ -3,7 +3,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { access, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { findSystemGit } from '@deepseek-ai/dsh-git-runtime'
 import { ProjectsApi } from '../src/account-api.ts'
@@ -43,9 +43,9 @@ let signedIn: boolean
  * Set up one computer, or start the app again on a computer set up before, which keeps its data.
  * @param name - its name.
  * @param options - its account refresh time, how many of the account's newest versions a download brings into History,
- * a list that collects its sync warnings, which otherwise fail the test, the patterns of the files that hold
- * secrets, `.env` unless given: none for an earlier app, whose versions hold them, and its Git, the computer's own
- * unless given.
+ * a list that collects its sync warnings, which otherwise fail the test, the patterns of caches, a nested game's
+ * `.godot/` unless given, and of the files that hold secrets, `.env` unless given: none for an earlier app, whose
+ * versions hold them, and its Git, the computer's own unless given.
  * @returns the computer.
  */
 async function computer(
@@ -54,6 +54,7 @@ async function computer(
     readonly accountRefreshMs?: number
     readonly downloadVersions?: number
     readonly warnings?: string[]
+    readonly caches?: readonly string[]
     readonly secrets?: readonly string[]
     readonly git?: string
   } = {},
@@ -69,8 +70,8 @@ async function computer(
     dataRoot,
     git: () => Promise.resolve(options.git ?? git?.path),
     excludes: {
-      patterns: ['/.godot/', '/.wasdengine/*', '!/.wasdengine/project.json'], secrets: options.secrets ?? ['.env'],
-      maxFileBytes: 1024 * 1024, keptDir: '.wasdengine/kept',
+      patterns: ['/.godot/', '/.wasdengine/*', '!/.wasdengine/project.json'], caches: options.caches ?? ['*/**/.godot/'],
+      secrets: options.secrets ?? ['.env'], maxFileBytes: 1024 * 1024, keptDir: '.wasdengine/kept',
     },
     limits: { timeoutMs: 30_000, outputMaxBytes: 64 * 1024 * 1024, bigFileBytes: 16 * 1024 * 1024 },
     maxProjectFiles: 1000,
@@ -136,6 +137,17 @@ async function turn(machine: Computer, project: Project, label: string, change: 
   machine.history.prompted(project, session, label)
   await change()
   await machine.history.turnEnded(project, session, 1)
+}
+
+/** What versions leave out although those of an earlier app hold it: its name, one of its files, and that app's options. */
+const LEFT_OUT: readonly (readonly [string, string, { readonly secrets: string[] } | { readonly caches: string[] }])[] = [
+  ['secrets', '.env', { secrets: [] }], ['the caches of a game below it', 'demo/.godot/uid_cache.bin', { caches: [] }],
+]
+
+/** Write a file of a folder, also one in a folder below that is not there yet. */
+async function writeBelow(folder: string, file: string, content: string | Buffer): Promise<void> {
+  await mkdir(dirname(join(folder, file)), { recursive: true })
+  await writeFile(join(folder, file), content)
 }
 
 /** How many times a computer asked the site for the upload of one of a project's packs. */
@@ -506,9 +518,14 @@ describe.skipIf(git === undefined)('SyncEngine', { timeout: 120_000 }, () => {
     expect(packsAskedFor(project.id)).toBe(1)
     const [status] = site.projects.get(project.id)?.devices.values() ?? []
     expect(status?.waiting_bytes).toBeGreaterThan(0)
+    // The app's next run knows of the refusal.
+    const later = await computer('Laptop')
+    const reopened = await open(later, folder)
+    expect(await later.sync.sync(reopened)).toEqual({ state: 'error', error: 'storage-full' })
+    expect(packsAskedFor(project.id)).toBe(1)
     site.quotaBytes = 1024 * 1024 * 1024
-    expect(await laptop.sync.sync(project)).toEqual({ state: 'up-to-date' })
-    expect(site.projects.get(project.id)?.current).toBe((await project.store.latest())?.id)
+    expect(await later.sync.sync(reopened)).toEqual({ state: 'up-to-date' })
+    expect(site.projects.get(project.id)?.current).toBe((await reopened.store.latest())?.id)
   })
 
   it('packs again after a full account only once the room that unfinished uploads take is free too', async () => {
@@ -853,10 +870,10 @@ describe.skipIf(git === undefined)('SyncEngine', { timeout: 120_000 }, () => {
     expect((await reopened.store.latest())?.id).toBe(latest?.id)
   })
 
-  it('backs up a game whose versions of an earlier app hold secrets without them', async () => {
-    const before = await computer('Laptop', { secrets: [] })
+  it.each(LEFT_OUT)('backs up a game whose versions of an earlier app hold %s without them', async (_, file, earlier) => {
+    const before = await computer('Laptop', earlier)
     const folder = await gameFolder('Space Frogs')
-    await writeFile(join(folder, '.env'), 'KEY=1\n')
+    await writeBelow(folder, file, 'KEY=1\n')
     // The earlier app saved the game's versions and backed none up.
     signedIn = false
     const saved = await open(before, folder)
@@ -874,7 +891,7 @@ describe.skipIf(git === undefined)('SyncEngine', { timeout: 120_000 }, () => {
     expect(await after.sync.sync(project)).toEqual({ state: 'up-to-date' })
     expect(site.projects.get(project.id)?.current).toBe((await project.store.latest())?.id)
     expect([storageHolds('jump\n'), storageHolds('KEY=1\n')]).toEqual([true, false])
-    expect(await readFile(join(folder, '.env'), 'utf8')).toBe('KEY=1\n')
+    expect(await readFile(join(folder, file), 'utf8')).toBe('KEY=1\n')
   })
 
   it('keeps on this computer the versions of an earlier app that hold secrets and wait to upload', async () => {
@@ -897,6 +914,22 @@ describe.skipIf(git === undefined)('SyncEngine', { timeout: 120_000 }, () => {
     expect(backedUp).not.toContain('Make the frog jump')
     expect(site.projects.get(project.id)?.current).toBe((await project.store.latest())?.id)
     expect([storageHolds('jump\n'), storageHolds('KEY=1\n')]).toEqual([true, false])
+  })
+
+  it('backs up a game without the caches for which the account lacked the room when an earlier app uploaded them', async () => {
+    const before = await computer('Laptop', { caches: [] })
+    const folder = await gameFolder('Space Frogs')
+    await writeBelow(folder, 'demo/.godot/uid_cache.bin', randomBytes(64 * 1024))
+    const saved = await open(before, folder)
+    site.quotaBytes = 32 * 1024
+    expect(await before.sync.sync(saved)).toEqual({ state: 'error', error: 'storage-full' })
+
+    const after = await computer('Laptop')
+    const project = await open(after, folder)
+    // The newest version is without them, and the one that waits before it holds them.
+    await turn(after, project, 'Make the frog jump', () => writeFile(join(folder, 'player.gd'), 'jump\n'))
+    expect(await after.sync.sync(project)).toEqual({ state: 'up-to-date' })
+    expect(site.projects.get(project.id)?.current).toBe((await project.store.latest())?.id)
   })
 
   it('deletes a pack of an earlier app that holds secrets instead of sending the rest of it', async () => {
@@ -924,30 +957,30 @@ describe.skipIf(git === undefined)('SyncEngine', { timeout: 120_000 }, () => {
     expect([storageHolds('config_version=5\n'), storageHolds('KEY=1\n')]).toEqual([true, false])
   })
 
-  it('continues a game whose backup of an earlier app holds secrets, each computer keeping its own', async () => {
-    const before = await computer('Laptop', { secrets: [] })
+  it.each(LEFT_OUT)('continues a game whose backup of an earlier app holds %s, each computer keeping its own', async (_, file, earlier) => {
+    const before = await computer('Laptop', earlier)
     const folder = await gameFolder('Space Frogs')
-    await writeFile(join(folder, '.env'), 'KEY=1\n')
+    await writeBelow(folder, file, 'KEY=1\n')
     const saved = await open(before, folder)
     expect(await before.sync.sync(saved)).toEqual({ state: 'up-to-date' })
 
-    // A download gives back the secrets that the account holds, as it may hold the only copy.
+    // A download gives back what the account holds, as that may be the only copy of a secret.
     const desktop = await computer('Desktop')
     const copy = await desktop.sync.download(saved.id, join(root, 'Desktop games'))
-    expect(await readFile(join(copy, '.env'), 'utf8')).toBe('KEY=1\n')
+    expect(await readFile(join(copy, file), 'utf8')).toBe('KEY=1\n')
     const there = await open(desktop, copy)
-    await writeFile(join(copy, '.env'), 'KEY=2\n')
+    await writeFile(join(copy, file), 'KEY=2\n')
     expect(await desktop.sync.sync(there)).toMatchObject({ state: 'held-elsewhere' })
 
     const after = await computer('Laptop')
     const project = await open(after, folder)
     await turn(after, project, 'Make the frog jump', () => writeFile(join(folder, 'player.gd'), 'jump\n'))
     expect(await after.sync.sync(project)).toEqual({ state: 'up-to-date' })
-    // The version without secrets is no change of the desktop's own, and deletes neither computer's.
+    // The version without them is no change of the desktop's own, and deletes neither computer's.
     await desktop.sync.sync(there)
     expect(desktop.notes.map(note => note.changed)).toEqual([[{ path: 'player.gd', change: 'modified' }]])
     expect(await readFile(join(copy, 'player.gd'), 'utf8')).toBe('jump\n')
-    expect([await readFile(join(folder, '.env'), 'utf8'), await readFile(join(copy, '.env'), 'utf8')]).toEqual(['KEY=1\n', 'KEY=2\n'])
+    expect([await readFile(join(folder, file), 'utf8'), await readFile(join(copy, file), 'utf8')]).toEqual(['KEY=1\n', 'KEY=2\n'])
     expect(storageHolds('KEY=2\n')).toBe(false)
   })
 

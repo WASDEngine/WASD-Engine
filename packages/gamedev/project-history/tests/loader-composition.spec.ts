@@ -7,12 +7,12 @@
  * tells the Session's model, in its next request, which file changed. Every top-level Session in the project gets that
  * note once, and no other Session does. The undo answers once the agents have it, but waits neither longer than
  * `noteWaitMs` nor while the app closes for one whose folder takes long to look up, and a Session that closes meanwhile
- * gets the note when it resumes. A version holds the game's add-on records and credits in `.wasdengine/` and leaves out
- * the rest of that folder, and the files that hold secrets but the `.env.example` that lists their names. Its entry in
- * the `game-mcp/activity` waterfall, which the Desktop app's update restart reads, keeps the other game tools' entries.
- * A connected agent's game tool call in the game, which runs no turn, keeps the game in use, so the versions saved
- * between turns hold the agent's changes. With an account signed in and the `game-engines` plugin, a sync names the
- * engine of the game to the account.
+ * gets the note when it resumes. A version holds the add-on records and credits in `.wasdengine/` of the game, and of one
+ * in a folder below, and leaves out the rest of that folder, Godot's cache, and the files that hold secrets but the
+ * `.env.example` that lists their names. Its entry in the `game-mcp/activity` waterfall, which the Desktop app's update
+ * restart reads, keeps the other game tools' entries. A connected agent's game tool call in the game, which runs no
+ * turn, keeps the game in use, so the versions saved between turns hold the agent's changes. With an account signed in
+ * and the `game-engines` plugin, a sync names the engine of the game to the account.
  */
 import { execFile } from 'node:child_process'
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
@@ -260,12 +260,16 @@ describe.skipIf(git === undefined)('project history in a Loader-booted compositi
     await mkdir(work, { recursive: true })
     await writeFile(join(work, 'project.godot'), 'config_version=5\n')
     await writeFile(join(work, 'player.gd'), 'extends Node\n')
-    // The game's add-on records, credits, and record of its music's models are its files; the rest of WASD Engine's
-    // folder is not.
-    await mkdir(join(work, '.wasdengine'), { recursive: true })
-    for (const name of ['addons.json', 'addon-settings.json', 'addon-files.json', 'credits.json', 'music.json', 'export-cache.json']) {
-      await writeFile(join(work, '.wasdengine', name), '{}\n')
+    // A game's add-on records, credits, and record of its music's models are its files, also where it lies in a folder
+    // below with a Git repository of its own; the rest of WASD Engine's folder and Godot's cache are not.
+    const records = ['addon-files.json', 'addon-settings.json', 'addons.json', 'credits.json', 'music.json'].map(name => `.wasdengine/${name}`)
+    for (const game of [work, join(work, 'demo')]) {
+      for (const folder of ['.godot', '.wasdengine/web']) await mkdir(join(game, folder), { recursive: true })
+      for (const name of [...records, '.wasdengine/export-cache.json', '.wasdengine/web/index.pck', '.godot/uid_cache.bin']) {
+        await writeFile(join(game, name), '{}\n')
+      }
     }
+    await promisify(execFile)(git!.path, ['init', '--quiet', '--template=', join(work, 'demo')])
     for (const name of ['.env', '.env.example', 'release.keystore']) await writeFile(join(work, name), 'STORE_PASSWORD=\n')
     const ctx = await boot(work, join(root, 'data'))
     let seenByTool = ''
@@ -300,8 +304,7 @@ describe.skipIf(git === undefined)('project history in a Loader-booted compositi
     const [end, start] = page.versions
     expect(end).toMatchObject({ label: 'Make the frog jump.', turnStart: start?.id, here: true, filesChanged: 1, backedUp: false })
     expect((await ctx.projectHistory.changes(work, start!.id, signal)).map(change => change.path)).toEqual([
-      '.env.example', '.wasdengine/addon-files.json', '.wasdengine/addon-settings.json', '.wasdengine/addons.json', '.wasdengine/credits.json', '.wasdengine/music.json',
-      '.wasdengine/project.json', 'player.gd', 'project.godot',
+      '.env.example', ...records, '.wasdengine/project.json', ...records.map(name => `demo/${name}`), 'player.gd', 'project.godot',
     ])
     expect(await ctx.projectHistory.changes(work, end!.id, signal)).toEqual([{ path: 'player.gd', change: 'modified' }])
     expect(await ctx.projectHistory.status(work, signal)).toMatchObject({ directory: await realpath(work), name: 'Space Frogs', history: 'on' })

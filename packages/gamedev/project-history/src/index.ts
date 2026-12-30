@@ -138,24 +138,22 @@ export interface Config {
 }
 
 /**
- * What stays out of versions by default, besides the files that hold secrets and what Unreal Engine writes beside each
- * `.uproject` and `.uplugin` file, which the store leaves out: Godot's caches and exports, WASD Engine's build files,
- * and system files. Of WASD Engine's folder, versions keep the project's identity, its link to a released game, the
- * record and settings of its add-ons, its credits, and the record of which model made each music file, which credits the
- * music.
+ * What versions keep of WASD Engine's folder in a game: the project's identity, its link to a released game, the record
+ * and settings of its add-ons, its credits, and the record of which model made each music file, which credits the music.
+ */
+const KEPT_RECORDS = ['project.json', 'game.json', 'addons.json', 'addon-settings.json', 'addon-files.json', 'credits.json', 'music.json']
+
+/**
+ * What stays out of versions by default, besides the files that hold secrets, {@link NESTED_CACHES}, and what Unreal
+ * Engine writes beside each `.uproject` and `.uplugin` file, which the store leaves out: Godot's caches and exports, WASD
+ * Engine's build files, and system files.
  */
 const DEFAULT_EXCLUDES = [
   '/.godot/',
   '/.import/',
   '/android/',
   '/.wasdengine/*',
-  '!/.wasdengine/project.json',
-  '!/.wasdengine/game.json',
-  '!/.wasdengine/addons.json',
-  '!/.wasdengine/addon-settings.json',
-  '!/.wasdengine/addon-files.json',
-  '!/.wasdengine/credits.json',
-  '!/.wasdengine/music.json',
+  ...KEPT_RECORDS.map(name => `!/.wasdengine/${name}`),
   '.DS_Store',
   'Thumbs.db',
   'desktop.ini',
@@ -164,6 +162,19 @@ const DEFAULT_EXCLUDES = [
   '*.pyc',
   '.venv/',
   '*.tmp',
+]
+
+/**
+ * What stays out of versions of a game in a folder below the project folder, such as one that an agent made in `game/`:
+ * Godot's caches and WASD Engine's folder but {@link KEPT_RECORDS}. Earlier releases saved these files. The patterns match
+ * none in the project folder itself: one that a version holds there was saved by a later release, which keeps it.
+ */
+const NESTED_CACHES = [
+  '*/**/.godot/',
+  '*/**/.import/',
+  // Not only `*`, which Git also matches with the folder itself where it looks up the folder's path.
+  '*/**/.wasdengine/?*',
+  ...KEPT_RECORDS.map(name => `!*/**/.wasdengine/${name}`),
 ]
 
 /**
@@ -277,7 +288,10 @@ export default class ProjectHistoryService extends TypertRemoteService {
         warn(`project-history: no Git for version stores: ${messageOf(error)}`)
         return undefined
       }), config.gitRetryMs),
-      excludes: { patterns: config.excludes, secrets: config.secretExcludes, maxFileBytes: config.maxFileBytes, keptDir: KEPT_DIR },
+      excludes: {
+        patterns: config.excludes, caches: NESTED_CACHES, secrets: config.secretExcludes,
+        maxFileBytes: config.maxFileBytes, keptDir: KEPT_DIR,
+      },
       limits: { timeoutMs: config.gitTimeoutMs, outputMaxBytes: config.gitOutputMaxBytes, bigFileBytes: config.gitBigFileBytes },
       maxProjectFiles: config.maxProjectFiles,
       maxProjectBytes: config.maxProjectBytes,

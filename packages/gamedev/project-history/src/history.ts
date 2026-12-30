@@ -691,7 +691,8 @@ export class ProjectHistory {
 
   /**
    * Give a project a new id and another account's fingerprint, keeping its versions: the store moves to the new id,
-   * and its sync record, which belongs to the old id, is deleted.
+   * and its sync record, which belongs to the old id, is deleted. When the store cannot move or the identity file cannot
+   * be written, the project stays the one that it was.
    * @param project - the project; no turn may run in it.
    * @param account - the fingerprint of the account it now belongs to.
    * @returns the project under its new id.
@@ -699,17 +700,29 @@ export class ProjectHistory {
    */
   async rekey(project: Project, account: string): Promise<Project> {
     const id = newProjectId()
+    const from = this.storeDir(project.id)
+    const to = this.storeDir(id)
     await project.write(async () => {
       if (project.busy) throw new HistoryError('busy')
-      await writeProjectFile(project.directory, { id, account })
-      await rm(join(this.storeDir(project.id), 'sync.json'), { force: true })
       await mkdir(join(this.options.dataRoot, 'stores'), { recursive: true })
-      await renameHeldFolder(this.storeDir(project.id), this.storeDir(id), this.options.work.closing)
-      // A copy that kept the identity file of the project it copies holds its own now.
-      const binding = await this.bindingOf(id)
-      if (binding?.copyOf !== undefined) await this.writeFolder(id, binding.directory, undefined)
+      // Before the identity file: with an id that has no store, the project would lose its versions.
+      await renameHeldFolder(from, to, this.options.work.closing)
+      try {
+        await writeProjectFile(project.directory, { id, account })
+      } catch (error) {
+        // The app waits for this also as it closes.
+        await renameHeldFolder(to, from, new AbortController().signal)
+        throw error
+      }
+      try {
+        await rm(join(to, 'sync.json'), { force: true })
+        // A copy that kept the identity file of the project it copies holds its own now.
+        const binding = await this.bindingOf(id)
+        if (binding?.copyOf !== undefined) await this.writeFolder(id, binding.directory, undefined)
+      } finally {
+        this.projects.delete(project.directory)
+      }
     })
-    this.projects.delete(project.directory)
     const opened = await this.open(project.directory)
     if (!(opened instanceof Project)) throw new Error(`${project.directory} did not open as a game project: ${opened.state}`)
     // The version the account gets first holds the new identity file.

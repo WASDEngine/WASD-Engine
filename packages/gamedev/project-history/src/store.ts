@@ -7,8 +7,8 @@
  * the user's own Git commands never break a version; the files of a nested Git repository, such as an add-on cloned
  * with Git, are versioned as ordinary files. A restore never destroys a file that no version holds: a file of that kind
  * where the restore writes is moved to the kept folder first. Files that hold secrets ({@link StoreExcludes.secrets}),
- * files in the folders that Unreal Engine fills, and the builds of the plugins whose source is here
- * ({@link rebuiltPlugins}) stay out of every new version, also those that earlier versions hold.
+ * caches ({@link StoreExcludes.caches}), files in the folders that Unreal Engine fills, and the builds of the plugins
+ * whose source is here ({@link rebuiltPlugins}) stay out of every new version, also those that earlier versions hold.
  * Callers serialize all calls on one store.
  */
 import { createHash, randomUUID } from 'node:crypto'
@@ -79,9 +79,15 @@ export interface StoreExcludes {
    */
   readonly patterns: readonly string[]
   /**
-   * Git exclude patterns, after `patterns`, of the files that hold secrets. Git goes on saving a file that its index
-   * has, whatever the patterns say, so the store drops these files from its index: versions saved before a pattern was
-   * here may hold them, and later ones do not, unless a `!` pattern of the project or the user lets one in.
+   * Git exclude patterns, after `patterns`, of what programs keep for themselves beside a game's files, such as Godot's
+   * cache, where versions saved before a pattern was here may hold it.
+   */
+  readonly caches: readonly string[]
+  /**
+   * Git exclude patterns, after `caches`, of the files that hold secrets. Git goes on saving a file that its index has,
+   * whatever the patterns say, so the store drops the files that these patterns and `caches` match from its index:
+   * versions saved before a pattern was here may hold them, and later ones do not, unless a `!` pattern of the project
+   * or the user lets one in.
    */
   readonly secrets: readonly string[]
   /** Bytes a file not yet in a version may hold; a larger one stays out until it shrinks. */
@@ -343,7 +349,8 @@ export class VersionStore {
    * ignores it, in letter case or Unicode form, takes the version's name. Restoring every file leaves the files that
    * hold secrets, those in the folders that Unreal Engine fills, and the builds of the plugins whose source the version
    * holds ({@link rebuiltPlugins}) as the folder has them, and writes one that the version holds only where the folder
-   * lacks it. The caller saves a version first, so nothing that a version can hold is lost.
+   * lacks it, and a cache only where the folder lacks the game that it belongs to. The caller saves a version first, so
+   * nothing that a version can hold is lost.
    * @param version - the version to restore.
    * @param paths - the files to restore, with `/` separators; all when omitted.
    * @param signal - ends a restore of every file partway, for a folder that is deleted then, as a download's is.
@@ -438,12 +445,12 @@ export class VersionStore {
   }
 
   /**
-   * Whether a version holds a file that holds secrets, as one saved before its pattern was here may.
+   * Whether a version holds a cache or a file that holds secrets, as one saved before its pattern was here may.
    * @param version - the version.
    * @returns whether it holds one that {@link snapshot} leaves out now.
    */
-  async holdsSecrets(version: StoredVersion): Promise<boolean> {
-    return (await this.secretsIn(version.tree)).length > 0
+  async holdsDropped(version: StoredVersion): Promise<boolean> {
+    return (await this.droppedIn(version.tree)).length > 0
   }
 
   /**
@@ -795,12 +802,14 @@ export class VersionStore {
   }
 
   /**
-   * The files that hold secrets among those of a tree or, without one, of the store's index: the files that a secret
-   * pattern matches and that the ignore rules leave out as they are now.
+   * The caches and the files that hold secrets among the files of a tree or, without one, of the store's index: the files
+   * that one of their patterns matches and that the ignore rules leave out as they are now.
    */
-  private async secretsIn(tree?: string, signal?: AbortSignal): Promise<string[]> {
-    if (this.excludes.secrets.length === 0) return []
-    const named = await this.matched(this.excludes.secrets.map(pattern => `--exclude=${pattern}`), tree, signal)
+  private async droppedIn(
+    tree?: string, signal?: AbortSignal, patterns: readonly string[] = [...this.excludes.caches, ...this.excludes.secrets],
+  ): Promise<string[]> {
+    if (patterns.length === 0) return []
+    const named = await this.matched(patterns.map(pattern => `--exclude=${pattern}`), tree, signal)
     if (named.length === 0) return []
     const ignored = new Set(await this.matched(['--exclude-standard'], tree, signal))
     return named.filter(path => ignored.has(path))
@@ -808,14 +817,14 @@ export class VersionStore {
 
   /**
    * The files among those of a tree or, without one, of the store's index that later versions leave out although Git
-   * would go on saving them: the files that hold secrets, and what Unreal Engine writes ({@link excludeUnrealFolders}),
-   * which the ignore rules leave out as they are now. The builds of a plugin that a tree holds without all of its source
-   * are none of these files: that plugin needs them, whatever the project folder has now.
+   * would go on saving them: caches, the files that hold secrets, and what Unreal Engine writes
+   * ({@link excludeUnrealFolders}), which the ignore rules leave out as they are now. The builds of a plugin that a tree
+   * holds without all of its source are none of these files: that plugin needs them, whatever the project folder has now.
    */
   private async leftOutIn(tree?: string, signal?: AbortSignal): Promise<string[]> {
-    const secrets = await this.secretsIn(tree, signal)
+    const dropped = await this.droppedIn(tree, signal)
     const found = new Set((await this.foundExcludes()).filter(isFolderPath).map(path => this.fold(path)))
-    if (found.size === 0) return secrets
+    if (found.size === 0) return dropped
     const ignored = await this.matched(['--exclude-standard'], tree, signal)
     const rebuilt = tree === undefined ? undefined : await this.rebuiltIn(tree, ignored)
     const written = ignored.filter((path) => {
@@ -823,7 +832,7 @@ export class VersionStore {
       const builds = buildsFolderOf(path)
       return builds !== undefined && found.has(this.fold(`${builds}${BUILDS}`)) && rebuilt?.get(path) !== false
     })
-    return [...new Set([...secrets, ...written])]
+    return [...new Set([...dropped, ...written])]
   }
 
   /**
@@ -886,11 +895,20 @@ export class VersionStore {
     await this.git.run({ args: ['update-index', '--force-remove', '-z', '--stdin'], input: paths.join('\0') + '\0', ...signalOf(signal) })
   }
 
-  /** A tree without those of its files that versions leave out and that the project folder has. */
+  /**
+   * A tree without those of its files that versions leave out and that the project folder has. A cache also counts as
+   * present where the project folder has the folder around it: an old file of it would not fit what the game's editor
+   * writes there now.
+   */
   private async withoutPresentLeftOut(tree: string): Promise<string> {
+    const cached = new Set(await this.droppedIn(tree, undefined, this.excludes.caches))
+    const folders = [...new Set([...cached].flatMap(ancestors))]
+    const ignored = await this.ignoredPaths(folders.map(folder => `${folder}/`))
+    const caches = new Set(folders.filter((_, index) => ignored[index] === true))
     const present: string[] = []
     for (const path of await this.leftOutIn(tree)) {
-      if (await exists(join(this.git.workTree, ...path.split('/')))) present.push(path)
+      const place = cached.has(path) ? dirname(ancestors(path).find(folder => caches.has(folder)) ?? path) : path
+      if (await this.onDisk(place)) present.push(path)
     }
     return present.length === 0 ? tree : await this.treeWith(tree, present.map(path => ({ path, entry: undefined })))
   }
@@ -1186,6 +1204,7 @@ export class VersionStore {
     const text = [
       '# Written by WASD Engine: what stays out of the project\'s versions.',
       ...this.excludes.patterns,
+      ...this.excludes.caches,
       ...this.excludes.secrets,
       `/${escapePattern(this.excludes.keptDir)}/`,
       ...found.flatMap(foundPatterns),
