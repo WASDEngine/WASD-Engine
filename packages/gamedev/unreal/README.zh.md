@@ -157,7 +157,7 @@ Mac 的桌面应用直接显示游戏自己的画面，无需复制。在 Window
 
 <a id="what-stays-unsaved"></a>
 
-如果资产使用了编辑器所没有的插件或 C++ 模块，调用不会保存它，因为 Unreal 会把这样的使用读作空，保存就会把它从资产中永久去掉。资产使用了什么，以它在磁盘上的文件为准，取自 Unreal 的资产注册表；如果 Unreal 的配置写明某个 C++ 模块的类已移到另一个模块，该模块不算缺失。关卡的 actor 由 Unreal 保存在各自的文件中，如果其中有这样的资产，关卡也不会保存。结果写明每个这样的资产、它缺少什么，以及用户可以做什么。更改会留在编辑器中，直到编辑器结束。编辑器中有这样的更改时，编辑器自带的、会自行保存的工具（例如 `LevelToolset.SaveCurrentLevel`）会失败。
+如果资产使用了编辑器所没有的插件或 C++ 模块，调用不会保存它，因为 Unreal 会把这样的使用读作空，保存就会把它从资产中永久去掉。资产使用了什么，以它在磁盘上的文件为准，取自 Unreal 的资产注册表；如果 Unreal 的配置写明某个 C++ 模块的类已移到另一个模块，该模块不算缺失。关卡的 actor 由 Unreal 保存在各自的文件中，如果其中有这样的资产，关卡也不会保存。结果写明每个这样的资产、它缺少什么，以及用户可以做什么。更改会留在编辑器中，直到编辑器结束。编辑器中有这样的更改时，编辑器自带的、会自行保存的工具（例如 `LevelToolset.SaveCurrentLevel`）会失败。其中有些工具还会保存没有人更改过的资产：例如 `AssetToolset.Move` 会保存使用被移动资产的那些资产。`unreal_edit` 会先在资产注册表中查找这些资产，如果某个工具会让其中的资产丢失内容，就不运行该工具。失败信息写明这些资产、它们缺少什么，以及用户可以做什么。
 
 启动或打包游戏时，如果项目在无窗口编辑器不知情时发生了改变，会先结束该编辑器，否则它会同时占用数 GB 内存。
 
@@ -345,7 +345,7 @@ To share the game, use wasd_release_game, which gives it a link, or wasd_export_
 - **两种电脑**：在 Linux、Intel Mac、运行 macOS 13 的 Mac 和采用 ARM 处理器的 Windows 电脑上，引擎为 `unsupported`。
 - **只支持蓝图**：WASD Engine 的构建版本不运行含有 C++ 代码的项目；至于插件，它只运行自己包含的插件，以及项目自己的、没有 C++ 代码的插件。对于其余的项目和插件，没有选项可以选择其他 Unreal Engine。
 - **缺少 Epic 的引擎在每个项目中都启用的三个插件**：`AnimatorKit`、`ControlRigModules` 和 `DatasmithContent`。项目不会列出它们，因此不会被拒绝：游戏中会缺少资产所用的这些插件的内容，工具也不会[保存这样的资产](#what-stays-unsaved)。`ControlRigModules` 只含内容，把它的文件夹复制到项目的 `Plugins` 文件夹即可恢复。
-- **并非每次保存都检查缺失的插件**：自行保存的脚本（例如使用 `unreal.EditorAssetLibrary.save_asset`），以及只保存自己所做资产的工具（例如 MetaSound 的 `CommitBuilderToAsset`），会写入编辑器中的内容。
+- **并非每次保存都检查缺失的插件**：自行保存或移动资产的脚本（例如使用 `unreal.EditorAssetLibrary.save_asset` 或 `rename_asset`）会写入编辑器中的内容。`LevelToolset.CommitLevelInstance` 对打包关卡的蓝图也是如此，它会根据该关卡重新构建这个蓝图。
 - **为其他版本制作的插件会不知不觉地被略去**：如果项目的某个插件的 `EngineVersion` 指明其他版本，Unreal 会略去它，并且只在日志中说明。
 - **构建版本未在 M1 和 macOS 14 上测试**：这样的 Mac 用着色器模型 5 和 Metal 源代码运行游戏，而测试只在运行 macOS 27 的 Apple M5 Max 上玩过游戏；它打包的游戏需要 M2 和 macOS 15。
 - **对 Epic 许可条款的接受只保存在这台电脑上**：WASD Engine 不在其他地方保留它的记录。

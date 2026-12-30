@@ -22,6 +22,9 @@ import { ToolCatalog } from './toolsets.ts'
 /** Most tool calls of one edit. */
 const MAX_CALLS = 40
 
+/** Most assets that the refusal of a tool names, whose advice follows them. */
+const MAX_LACKING = 10
+
 /** Tools that a search lists. */
 const SEARCH_RESULTS = { fallback: 12, max: 60 } as const
 
@@ -60,13 +63,23 @@ unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task]); list(task
  * `write` it only tells what it would leave unsaved. Unreal reads what an asset uses of a plugin that is missing as nothing,
  * and would save it like that for good. So an asset stays unsaved whose file refers to the content of such a plugin, or to a
  * C++ module that is not there and whose classes Unreal's configuration finds nowhere else. A level stays unsaved with an
- * actor of this kind, since Unreal saves the changed files of a level's actors along with the level.
+ * actor of this kind, since Unreal saves the changed files of a level's actors along with the level. With `how`, a value of
+ * {@link Rewrites}, and the `places` that a call of the editor's tools names, it also tells which assets would lose
+ * something if that tool saved them, whether anybody changed them or not.
+ *
+ * Unreal notices the files that it wrote itself only a moment later. Until then a move would not reach the assets whose new
+ * files use the moved one, and they would lose it. So this has the asset registry read what it saved, and at its next call,
+ * which comes before a tool that moves something, also what the tool wrote that ran after it. `goals` are the places that
+ * such a tool moves something to.
  */
 const SAVE_SCRIPT = String.raw`
-def _wasd_save(write):
+def _wasd_save(write, how=None, places=(), goals=()):
     import functools, pathlib, re
     files = unreal.EditorLoadingAndSavingUtils
     registry = unreal.AssetRegistryHelpers.get_asset_registry()
+    # Until the editor has read the files that are new to it, it does not know what they use.
+    registry.wait_for_completion()
+    vars(unreal).pop('_wasd_read', lambda: None)()
     # A soft reference to something that is missing stays in the asset, as text.
     hard = unreal.AssetRegistryDependencyOptions(include_soft_package_references=False)
 
@@ -92,18 +105,85 @@ def _wasd_save(write):
             return not unreal.find_package(place) and place not in moved()
         return place not in ('/Config', '/Engine', '/Game', '/Memory', '/Temp') and not registry.has_assets(place, True)
 
+    @functools.cache
     def lacking(asset):
         uses = [re.match('/Script/[^/]+|/[^/]+', str(name)) for name in registry.get_dependencies(asset, hard) or []]
         return {use[0].split('/')[-1] for use in uses if use and missing(use[0])}
 
-    before = changed()
-    held = {asset: names for asset in before if (names := lacking(asset))}
-    for level in before:
+    def actors(level):
         root, _, path = level[1:].partition('/')
-        actors = tuple(f'/{root}/{folder}/{path}/' for folder in ('__ExternalActors__', '__ExternalObjects__'))
-        names = set().union(*(names for asset, names in held.items() if asset.startswith(actors)))
-        if names:
-            held[level] = names | held.get(level, set())
+        return tuple(f'/{root}/{folder}/{path}/' for folder in ('__ExternalActors__', '__ExternalObjects__'))
+
+    before = changed()
+    lost = {asset: names for asset in before if (names := lacking(asset))}
+
+    def losses(asset):
+        folders = actors(asset)
+        return lacking(asset).union(*(names for other, names in lost.items() if other.startswith(folders)))
+
+    held = {asset: names for asset in before if (names := losses(asset))}
+
+    def paths(place):
+        # Unreal takes /Game/Chair, /Game/Chair.Chair, Material'/Game/Chair.Chair', and /Game/Props/, and some tools /All/Game/Props.
+        spellings = f'{place} {unreal.ToolsetLibrary.resolve_asset_path(place)}'
+        return {re.sub(r'[\\/]+', '/', path) for path in re.findall(r'[\\/][^.:\x22\x27 ]+', spellings)} - {'/'}
+
+    def within(path):
+        path = path.rstrip('/')
+        return [*(registry.get_assets_by_package_name(path) or []), *(registry.get_assets_by_path(path, True) or [])]
+
+    def packages(assets):
+        return {str(asset.package_name) for asset in assets}
+
+    def users(asset):
+        return {str(name) for name in registry.get_referencers(asset, unreal.AssetRegistryDependencyOptions()) or []}
+
+    def read(names):
+        registry.scan_files_synchronous([name for name in names if not name.startswith(('/Memory/', '/Temp/'))], True)
+
+    def in_level(asset):
+        found = registry.get_assets_by_package_name(asset) or []
+        return '/__ExternalActors__/' in asset or any(str(one.asset_class_path.asset_name) == 'World' for one in found)
+
+    def with_actors(found):
+        return found.union(*(packages(within(folder)) for name in found if in_level(name) for folder in actors(name)))
+
+    def own_folders():
+        # Not the engine's, some of whose assets use plugins that this build leaves out.
+        plugins, full = unreal.PluginBlueprintLibrary, unreal.Paths.convert_relative_path_to_full
+        engine = full(unreal.Paths.engine_dir())
+        return {'/Game', *(f'/{name}' for name in plugins.get_enabled_plugin_names() if not full(plugins.get_plugin_base_dir(name)).startswith(engine))}
+
+    def rewritten():
+        if how == 'level':
+            level = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem).get_current_level()
+            return {level.get_outermost().get_name()} if level else set()
+        names, asked = set(), set()
+        for place in places:
+            # An actor can have a file of its own.
+            thing = unreal.find_object(None, place) if how == 'named' and ':' in place else None
+            if thing:
+                names.add(thing.get_outermost().get_name())
+            else:
+                asked |= paths(place)
+        if how in ('named', 'sounds') and not names:
+            own = own_folders()
+            asked = asked if any('/' + path.split('/')[1] in own for path in asked) else own
+        assets = [asset for path in asked for asset in within(path)]
+        if how == 'sounds':
+            assets = [asset for asset in assets if str(asset.asset_class_path.asset_name).startswith('MetaSound')]
+        found = packages(assets)
+        if how in ('redirected', 'deleted'):
+            names.update(*(users(asset.package_name) for asset in assets if asset.is_redirector()))
+            return names if how == 'redirected' else names - found
+        names |= with_actors(found)
+        for name in found if how == 'moved' else ():
+            # With another level or an actor of one among these, Unreal saves none of them and leaves a redirector instead.
+            others = users(name) - names
+            if not any(in_level(other) for other in others):
+                names |= others
+        return names
+
     # A level that was never saved has no place in the project yet, and asking for one needs a window.
     ready = [package for asset, package in before.items() if write and asset not in held and not asset.startswith('/Temp/')]
     if ready and held:
@@ -111,21 +191,45 @@ def _wasd_save(write):
     elif ready:
         files.save_dirty_packages(True, True)
     left = changed()
+    saved = before.keys() - left.keys()
+    read(saved)
+    own = rewritten() if how else set()
+    if not write:
+        written = {*before, *own}
+        unreal._wasd_read = lambda: read(written | with_actors(packages(one for place in (*places, *goals) for path in paths(place) for one in within(path))))
     return {
-        'saved': sorted(before.keys() - left.keys()),
+        'saved': sorted(saved),
         'unsaved': sorted(left),
         'lacking': [{'asset': asset, 'names': sorted(held[asset])} for asset in sorted(held)],
+        'rewritten': [{'asset': asset, 'names': sorted(names)} for asset in sorted(own) if (names := losses(asset))],
     }
 `
 
-const Saved = z.object({
-  saved: z.array(z.string()),
-  unsaved: z.array(z.string()),
-  lacking: z.array(z.object({ asset: z.string(), names: z.array(z.string()) })),
-})
+const Lacking = z.array(z.object({ asset: z.string(), names: z.array(z.string()) }))
+
+const Saved = z.object({ saved: z.array(z.string()), unsaved: z.array(z.string()), lacking: Lacking })
+
+/** What {@link SAVE_SCRIPT} tells of a tool that saves by itself. */
+const Losses = z.object({ lacking: Lacking, rewritten: Lacking })
 
 /** What became of the editor's changes. */
 type SavedChanges = z.infer<typeof Saved>
+
+/**
+ * How {@link SAVE_SCRIPT} finds the assets that a tool saves by itself, whether anybody changed them or not: `level` is the
+ * open level. `named` are the assets that the call names, with all that lies in a folder, or all of the project when it names
+ * none, and `sounds` the MetaSounds among them. `moved` are the named ones too, and what uses them, which then refers to
+ * their new place. `redirected` is what uses the redirectors among them, and `deleted` the same without what goes away itself.
+ */
+type Rewrites = 'level' | 'named' | 'sounds' | 'moved' | 'redirected' | 'deleted'
+
+/** What one of the editor's own tools saves by itself. */
+interface OwnSave {
+  /** Whether it saves what the editor changed. */
+  readonly changes: boolean
+  /** Which assets it saves besides. */
+  readonly rewrites?: Rewrites
+}
 
 const list = new Intl.ListFormat('en', { type: 'conjunction' })
 
@@ -153,46 +257,96 @@ const SAVED_SCHEMA = {
   },
 } as const
 
-/** Save the editor's changes, or without `write` only look at them, and tell what is on disk. */
-async function runSave(editor: UnrealEditor, write: boolean, signal: AbortSignal): Promise<SavedChanges> {
+/** Run {@link SAVE_SCRIPT} with the arguments of its function, as Python writes them. */
+async function runSave(editor: UnrealEditor, args: string, signal: AbortSignal): Promise<JsonValue> {
   // Saving changes no actor, so the editor need not look for actors that it changed.
-  const { value, error } = await editor.python(`${SAVE_SCRIPT}_wasd_save(${write ? 'True' : 'False'})`, signal, { levelChanges: false })
+  const { value, error } = await editor.python(`${SAVE_SCRIPT}_wasd_save(${args})`, signal, { levelChanges: false })
   if (error !== undefined) throw new UnrealError(`The editor could not save the changes:\n${error}`, UNREAL_ERROR.editor)
-  return Saved.parse(value)
+  return value
 }
 
 /** Save the editor's changes when the call asks for it, and say what is on disk. */
 async function save(editor: UnrealEditor, wanted: boolean, signal: AbortSignal): Promise<SavedChanges> {
-  return wanted ? await runSave(editor, true, signal) : NOTHING_SAVED
+  return wanted ? Saved.parse(await runSave(editor, 'True', signal)) : NOTHING_SAVED
+}
+
+/** The texts of a call's arguments that can be paths, at any depth. */
+function placesOf(value: JsonValue): string[] {
+  // Unreal ends when it takes a longer text for a name.
+  if (typeof value === 'string') return /[\\/]/u.test(value) && value.length < 1000 ? [value] : []
+  return typeof value === 'object' && value !== null ? Object.values(value).flatMap(placesOf) : []
+}
+
+/** Tell whether a switch among a call's arguments, at any depth, asks a tool to save. */
+function asksToSave(value: JsonValue): boolean {
+  if (typeof value !== 'object' || value === null) return false
+  return Object.entries(value).some(([name, item]) => {
+    if (typeof item === 'object') return asksToSave(item)
+    // Unreal takes more than true for a yes, and the switch bSaveGame of a variable is about the saved games of players.
+    return /^b?save(?!game)/iu.test(name) && /^(?:true|yes|on|[1-9]\d*)$/iu.test(String(item))
+  })
 }
 
 /**
- * Tell whether one of the editor's own tools saves assets by itself, also one that {@link SAVE_SCRIPT} leaves unsaved.
+ * Tell what one of the editor's own tools saves by itself, also of what {@link SAVE_SCRIPT} would leave unsaved.
  * @param tool - its full name.
- * @param input - the arguments of the call.
+ * @param input - the arguments of the call, whose names Unreal reads in any letter case.
+ * @returns undefined for a tool that saves nothing, or only assets that are new.
  */
-function savesByItself(tool: string, input: { readonly [name: string]: JsonValue }): boolean {
+function savesByItself(tool: string, input: { readonly [name: string]: JsonValue }): OwnSave | undefined {
   const values = Object.values(input)
   switch (tool.split('.').slice(-2).join('.')) {
-    case 'AssetToolset.SaveAsset':
-    case 'LevelToolset.SaveActor':
-    case 'LevelToolset.SaveCurrentLevel': return true
+    case 'AssetToolset.SaveAsset': return { changes: true }
+    case 'LevelToolset.SaveActor': return { changes: true, rewrites: 'named' }
+    case 'LevelToolset.SaveCurrentLevel': return { changes: true, rewrites: 'level' }
     // Its only switch drops the changes instead.
-    case 'LevelToolset.CommitLevelInstance': return !values.includes(true)
+    case 'LevelToolset.CommitLevelInstance': return values.includes(true) ? undefined : { changes: true }
     // These save what is unsaved when an argument says so.
     case 'LevelToolset.LoadLevel':
-    case 'EditorAppToolset.CloseEditorForAsset': return values.some(value => typeof value === 'string' && /^(?:\w+::)?save$/iu.test(value))
-    default: return false
+    case 'EditorAppToolset.CloseEditorForAsset':
+      return values.some(value => typeof value === 'string' && /^(?:\w+::)?save$/iu.test(value)) ? { changes: true } : undefined
+    // Nothing tells which MetaSound a builder belongs to.
+    case 'MetaSoundAuthoringToolset.CommitBuilderToAsset': return { changes: true, rewrites: 'sounds' }
+    case 'AssetToolset.Move': return { changes: false, rewrites: 'moved' }
+    case 'AssetToolset.FixUpRedirectors': return { changes: false, rewrites: 'redirected' }
+    case 'AssetToolset.Delete': return { changes: false, rewrites: 'deleted' }
+    // These save settings, a pose for the clipboard, and a state in the open sequence, but no asset.
+    case 'ConfigSettingsToolset.SaveSection':
+    case 'ControlRigSequencerEditorLibrary.SaveControlRigPoseToClipboard':
+    case 'LevelSequenceEditorSubsystem.SaveDefaultSpawnableState': return undefined
+    default:
+      // Others say in their name that they save, such as SaveDataAsAsset, or save when a switch asks for it, such as ImportFile.
+      if (/\.(?:[Rr]e)?(?:[Ss]ave|[Cc]ommit)(?![a-z])[^.]*$/u.test(tool)) return { changes: true, rewrites: 'named' }
+      return asksToSave(input) ? { changes: false, rewrites: 'named' } : undefined
   }
 }
 
-/** Refuse a tool that saves by itself while the editor holds changes that must stay unsaved. */
-async function refuseLoss(editor: UnrealEditor, signal: AbortSignal): Promise<void> {
-  const { lacking } = await runSave(editor, false, signal)
-  if (lacking.length === 0) return
+/** Refuse a tool that would save by itself what must stay as it is on disk. */
+async function refuseLoss(
+  editor: UnrealEditor, { changes, rewrites }: OwnSave, input: { readonly [name: string]: JsonValue }, signal: AbortSignal,
+): Promise<void> {
+  const entries = Object.entries(input)
+  // A move leaves alone what lies in the folder that it goes to.
+  const goals = rewrites === 'moved' ? entries.filter(([name]) => /^newPath$/iu.test(name)) : []
+  const places = entries.filter(entry => !goals.includes(entry))
+  const args = rewrites === undefined ? 'False' : `False, '${rewrites}', ${JSON.stringify(placesOf(places))}, ${JSON.stringify(placesOf(goals))}`
+  const { lacking, rewritten } = Losses.parse(await runSave(editor, args, signal))
+  if (changes && lacking.length > 0) {
+    throw new UnrealError(
+      `The editor changed assets that would lose for good what they use of missing plugins if they were saved: ${listLacking(lacking)}. This tool saves by itself, so leave `
+      + 'it out: the edit saves the other assets afterwards.',
+      UNREAL_ERROR.editor,
+    )
+  }
+  const [first] = rewritten
+  if (first === undefined) return
+  const more = rewritten.length - MAX_LACKING
   throw new UnrealError(
-    `The editor changed assets that would lose for good what they use of missing plugins if they were saved: ${listLacking(lacking)}. This tool saves by itself, so leave `
-    + 'it out: the edit saves the other assets afterwards.',
+    'This tool did not run. It saves assets by itself, even unchanged ones, and could save these, which would lose for good what they use of missing plugins: '
+    + `${listLacking(rewritten.slice(0, MAX_LACKING))}${more > 0 ? `, and ${more} more` : ''}. The editor has no plugin or C++ module of these names. Leave out a tool or `
+    + 'an argument that only saves: the edit saves what changed afterwards. Otherwise tell the user, who can bring back a plugin that holds only content by copying its '
+    + 'folder into the project\'s Plugins folder. Once the user agreed to lose what is missing, save each of these assets with unreal_python and then run this tool '
+    + `again: unreal.EditorLoadingAndSavingUtils.save_packages([unreal.load_package("${first.asset}")], False)`,
     UNREAL_ERROR.editor,
   )
 }
@@ -388,7 +542,8 @@ export function editorTools(host: UnrealHost, surface: PictureSurface): ToolDefi
           let failure: string | undefined
           for (const { tool, input } of named) {
             try {
-              if (savesByItself(tool, input)) await refuseLoss(editor, exec.signal)
+              const own = savesByItself(tool, input)
+              if (own !== undefined) await refuseLoss(editor, own, input, exec.signal)
               const result = await readResult(tool, await editor.callTool(tool, input, exec.signal), { keep, images })
               results.push({ tool, ...result === undefined ? {} : { result } })
             } catch (error) {
