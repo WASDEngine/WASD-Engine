@@ -10,7 +10,7 @@ import { AccountAvatar } from './AccountAvatar.tsx'
 import type { AccountAvatarSnapshot } from './account-avatar.ts'
 import { authorizeUrlWithTheme } from './authorize-url.ts'
 import {
-  allowancePercent, WasdengineAllowanceMeter, WasdengineAutoRecharge, WasdengineReferral, WasdengineUsageResets,
+  allowancePercent, WasdengineAllowanceMeter, WasdengineAutoRecharge, WasdengineRechargeFailure, WasdengineReferral, WasdengineUsageResets,
 } from './wasdengine-allowance.tsx'
 import { WasdengineGameServers } from './wasdengine-game-servers.tsx'
 import css from './AccountSection.module.css'
@@ -236,6 +236,7 @@ export function AccountSection({ t, useAccount, useTheme, start, cancel, openPla
         {allowance?.autoRecharge !== undefined && setAutoRecharge !== undefined && saveRechargeTerms !== undefined
           && <WasdengineAutoRecharge recharge={allowance.autoRecharge} refreshesAt={allowance.refreshesAt} t={t}
             setAutoRecharge={setAutoRecharge} saveRechargeTerms={saveRechargeTerms} refreshAccount={refreshAccount} />}
+        {allowance?.rechargeFailure !== undefined && <WasdengineRechargeFailure reason={allowance.rechargeFailure} t={t} />}
         {signedIn && gameServers !== undefined && <WasdengineGameServers
           gameServers={gameServers} usageUrl={state.links.usageUrl} t={t} />}
         {referral !== undefined && <WasdengineReferral referral={referral} t={t} />}

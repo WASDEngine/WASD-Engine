@@ -7,7 +7,7 @@
  * recharge buys more with the next message, that it reached its limit, or why it turned off. `{price}`, `{below}`, and
  * `{limit}` are formatted US dollar amounts: what is charged, how little AI usage is left when auto recharge charges
  * it, and the most that it charges in a month; `{images}` and `{minutes}` are formatted whole numbers; and `{reason}`
- * is the account service's English sentence on why a charge failed.
+ * is the account service's English sentence on why auto recharge turned off.
  */
 
 /** English messages; every language has the same keys. */
@@ -33,7 +33,7 @@ const en = {
   buyMoreNextMessage: 'Your next message buys more AI usage for {price}.',
   buyMoreLimitReached: 'Auto recharge has reached your limit of {limit} a month.',
   buyMoreRaiseLimit: 'You can raise it in Settings.',
-  buyMoreRechargeStopped: 'Auto recharge turned off because its last charge failed: {reason}',
+  buyMoreRechargeStopped: 'Auto recharge turned off: {reason}',
 } as const
 
 /** Keys of the messages about buying more AI usage once. */
@@ -65,7 +65,7 @@ export const WASDENGINE_BUY_MORE_MESSAGES: { readonly en: Messages; readonly [la
     buyMoreNextMessage: '发送下一条消息时，将扣款 {price} 购买更多 AI 用量。',
     buyMoreLimitReached: '自动充值已达到你设置的每月 {limit} 上限。',
     buyMoreRaiseLimit: '你可以在设置中提高上限。',
-    buyMoreRechargeStopped: '上次扣款失败，自动充值已关闭：{reason}',
+    buyMoreRechargeStopped: '自动充值已关闭：{reason}',
   },
   ja: {
     buyMoreTitle: '今月、もっと必要ですか？',
@@ -89,7 +89,7 @@ export const WASDENGINE_BUY_MORE_MESSAGES: { readonly en: Messages; readonly [la
     buyMoreNextMessage: '次のメッセージを送ると、{price} で AI 使用量を追加購入します。',
     buyMoreLimitReached: '自動チャージが、月 {limit} の上限に達しました。',
     buyMoreRaiseLimit: '上限は設定で引き上げられます。',
-    buyMoreRechargeStopped: '前回の請求に失敗したため、自動チャージはオフになりました: {reason}',
+    buyMoreRechargeStopped: '自動チャージはオフになりました: {reason}',
   },
   es: {
     buyMoreTitle: '¿Necesitas más este mes?',
@@ -113,7 +113,7 @@ export const WASDENGINE_BUY_MORE_MESSAGES: { readonly en: Messages; readonly [la
     buyMoreNextMessage: 'Tu próximo mensaje compra más uso de IA por {price}.',
     buyMoreLimitReached: 'La recarga automática alcanzó tu límite de {limit} al mes.',
     buyMoreRaiseLimit: 'Puedes aumentarlo en Configuración.',
-    buyMoreRechargeStopped: 'La recarga automática se desactivó porque falló su último cobro: {reason}',
+    buyMoreRechargeStopped: 'La recarga automática se desactivó: {reason}',
   },
   fr: {
     buyMoreTitle: 'Besoin de plus ce mois-ci ?',
@@ -137,7 +137,7 @@ export const WASDENGINE_BUY_MORE_MESSAGES: { readonly en: Messages; readonly [la
     buyMoreNextMessage: "Votre prochain message achètera plus d'utilisation d'IA pour {price}.",
     buyMoreLimitReached: 'La recharge automatique a atteint votre limite de {limit} par mois.',
     buyMoreRaiseLimit: 'Vous pouvez la relever dans Paramètres.',
-    buyMoreRechargeStopped: "La recharge automatique s'est désactivée, car son dernier prélèvement a échoué : {reason}",
+    buyMoreRechargeStopped: "La recharge automatique s'est désactivée : {reason}",
   },
   de: {
     buyMoreTitle: 'Brauchen Sie diesen Monat mehr?',
@@ -161,7 +161,7 @@ export const WASDENGINE_BUY_MORE_MESSAGES: { readonly en: Messages; readonly [la
     buyMoreNextMessage: 'Ihre nächste Nachricht kauft für {price} mehr KI-Nutzung.',
     buyMoreLimitReached: 'Die automatische Aufladung hat Ihr Limit von {limit} im Monat erreicht.',
     buyMoreRaiseLimit: 'Sie können es in den Einstellungen erhöhen.',
-    buyMoreRechargeStopped: 'Die automatische Aufladung wurde deaktiviert, weil die letzte Abbuchung fehlgeschlagen ist: {reason}',
+    buyMoreRechargeStopped: 'Die automatische Aufladung wurde deaktiviert: {reason}',
   },
   ru: {
     buyMoreTitle: 'Нужно больше в этом месяце?',
@@ -185,7 +185,7 @@ export const WASDENGINE_BUY_MORE_MESSAGES: { readonly en: Messages; readonly [la
     buyMoreNextMessage: 'Следующее сообщение пополнит лимит ИИ за {price}.',
     buyMoreLimitReached: 'Автопополнение достигло вашего предела: {limit} в месяц.',
     buyMoreRaiseLimit: 'Его можно повысить в настройках.',
-    buyMoreRechargeStopped: 'Автопополнение отключено, потому что последнее списание не прошло: {reason}',
+    buyMoreRechargeStopped: 'Автопополнение отключено: {reason}',
   },
   pt: {
     buyMoreTitle: 'Precisa de mais neste mês?',
@@ -209,6 +209,6 @@ export const WASDENGINE_BUY_MORE_MESSAGES: { readonly en: Messages; readonly [la
     buyMoreNextMessage: 'Sua próxima mensagem compra mais uso de IA por {price}.',
     buyMoreLimitReached: 'A recarga automática atingiu seu limite de {limit} por mês.',
     buyMoreRaiseLimit: 'Você pode aumentá-lo em Configurações.',
-    buyMoreRechargeStopped: 'A recarga automática foi desativada porque a última cobrança falhou: {reason}',
+    buyMoreRechargeStopped: 'A recarga automática foi desativada: {reason}',
   },
 }

@@ -93,8 +93,12 @@ interface OpenPurchase {
   readonly press: AccountPurchaseId
   /** The credits that the account had at its first press, as a percent of a month's AI usage; less than 0 for none. */
   readonly credits: number
-  /** Whether its last press asked to turn auto recharge on. */
-  readonly eachTime: boolean
+  /**
+   * Whether auto recharge was off as the button was pressed, as it is while the box goes with the purchase. Once it reads
+   * as on, the purchase turned it on, also when no press of this one ticked the box: the payment may be the one of an
+   * earlier press whose answer was lost, from another window, or from before the app was started again.
+   */
+  readonly rechargeOff: boolean
   /** Whether the banner has told that its AI usage is ready. */
   readonly told: boolean
 }
@@ -169,10 +173,10 @@ export function createBuyMore(
     // While the balance loads, after a failed read, and until the press is answered, everything stays as it is.
     if (allowance === undefined || step === 'running') return
     if (open !== undefined && creditsOf(allowance) > open.credits) {
-      const { eachTime, told } = open
+      const { rechargeOff, told } = open
       open = undefined
       // The page took the payment, it went through at last, or only the answer to the press was lost.
-      if (!told) tell(eachTime && allowance.autoRecharge?.enabled === true)
+      if (!told) tell(rechargeOff && allowance.autoRecharge?.enabled === true)
     } else if (step !== 'none' && !offersMore(allowance)) forget()
   }
   return {
@@ -184,7 +188,7 @@ export function createBuyMore(
       const asked: OpenPurchase = {
         press: open?.press ?? randomUUID() as AccountPurchaseId,
         credits: open?.credits ?? creditsOf(signedInAllowance(snapshot)),
-        eachTime, told: false,
+        rechargeOff: offer.eachTime !== undefined || open?.rechargeOff === true, told: false,
       }
       open = asked
       const running: BuyMoreRequest = { step: 'running' }
@@ -202,7 +206,7 @@ export function createBuyMore(
       } else if (done.outcome === 'bought') {
         // Until the balance reads with the usage, which a failed read delays, a press would find it bought already.
         open = { ...asked, told: true }
-        tell(eachTime && done.autoRecharge)
+        tell(asked.rechargeOff && done.autoRecharge)
       } else {
         if (done.outcome === 'changed') open = undefined
         show({ step: done.outcome })

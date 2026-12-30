@@ -98,10 +98,7 @@ interface Reading {
   readonly creditsTaken?: true
   /** Why the last auto recharge charge failed, which turned auto recharge off; absent otherwise. */
   readonly rechargeFailure?: string
-  /**
-   * Present once auto recharge, which is on, has charged the card as much this month as it may, so that it buys no
-   * credits until the month ends, which for a paid plan is when its usage refreshes.
-   */
+  /** Present once auto recharge, which is on, has charged the card as much this month as it may, so that it buys no credits. */
   readonly rechargeStop?: RechargeStop
   /** More AI usage that the account can buy once; absent when the account service sells it none. */
   readonly buyCredits?: AccountCreditsOffer
@@ -136,6 +133,8 @@ interface RechargeStop {
    * charged the card as many times as the account service ever does, whatever that limit.
    */
   readonly limit?: string
+  /** When it charges the card again, in milliseconds since the epoch; absent when the account service named no time. */
+  readonly again?: number
 }
 
 /** A reading of an account that the server refuses: on Free, with its AI usage used up. */
@@ -148,6 +147,15 @@ type ExhaustedReading = Reading & { readonly exhausted: true }
  */
 function dayOf(time: number): string {
   return new Date(time).toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' })
+}
+
+/**
+ * @param timestamp - an ISO 8601 timestamp, if the account service sent one.
+ * @returns the time in milliseconds since the epoch, or undefined without one that can be read.
+ */
+function timeOf(timestamp: string | undefined): number | undefined {
+  const time = timestamp === undefined ? Number.NaN : Date.parse(timestamp)
+  return Number.isFinite(time) ? time : undefined
 }
 
 const DAY_MS = 86_400_000
@@ -248,17 +256,18 @@ function resetsHeld(resets: number, reading: Reading, page: string): string {
 
 /**
  * What the texts say of auto recharge: why it turned off, if it did, or that it reached its limit, if it did, with the
- * day it charges the card again when the reading names the day the usage refreshes, which starts a new month.
+ * day it charges the card again, which is the day the usage refreshes unless the account service names another.
  * @param reading - the reading.
  * @returns the sentences, each after a space, or nothing.
  */
 function rechargeReason({ rechargeFailure, rechargeStop, refreshesAt }: Reading): string {
-  const failed = rechargeFailure === undefined ? '' : ` Auto recharge is off because its last charge failed: ${sentence(rechargeFailure)}`
+  const failed = rechargeFailure === undefined ? '' : ` Auto recharge is off: ${sentence(rechargeFailure)}`
   if (rechargeStop === undefined) return failed
   const reached = rechargeStop.limit === undefined
     ? 'has charged their card as many times as it may this month'
     : `has reached their limit of ${rechargeStop.limit} a month`
-  return `${failed} Auto recharge ${reached}.${refreshesAt === undefined ? '' : ` It charges their card again from ${dayOf(refreshesAt)}.`}`
+  const again = rechargeStop.again ?? refreshesAt
+  return `${failed} Auto recharge ${reached}.${again === undefined ? '' : ` It charges their card again from ${dayOf(again)}.`}`
 }
 
 /**
@@ -270,7 +279,8 @@ function rechargeStop(recharge: AccountAutoRecharge | undefined): RechargeStop |
   const { price, choice } = recharge
   const byLimit = price !== undefined && choice !== undefined && choice.noMoreCharges !== true
     && choice.chargedCents + price.cents > choice.limitCents
-  return byLimit ? { limit: dollars(choice.limitCents) } : {}
+  const again = timeOf(choice?.chargesAgainAt)
+  return { ...byLimit ? { limit: dollars(choice.limitCents) } : {}, ...again === undefined ? {} : { again } }
 }
 
 /**
@@ -726,11 +736,12 @@ export class FreePlan {
       // A balance the service could not read: the last reading stands.
       if (balance.status !== 'ready') return this.reading
       const allowance = balance.allowance
-      const refreshesAt = allowance?.refreshesAt === undefined ? Number.NaN : Date.parse(allowance.refreshesAt)
+      const refreshesAt = timeOf(allowance?.refreshesAt)
       const usedUp = allowance?.usedUp === true && allowance.unlimited !== true
       const recharge = allowance?.autoRecharge
       const recharges = recharge?.enabled === true && recharge.capped !== true
-      const rechargeFailure = recharge?.failure
+      // A Free account has no switch, so the service names why auto recharge turned off beside it.
+      const rechargeFailure = recharge?.failure ?? allowance?.rechargeFailure
       const stop = rechargeStop(recharge)
       const resets = allowance?.usageResets
       this.reading = {
@@ -739,7 +750,7 @@ export class FreePlan {
         // With auto recharge on and below its limit, the account's next request that spends usage charges a recharge,
         // which a refused call would never make.
         exhausted: usedUp && allowance.plan === 'free' && !recharges,
-        ...Number.isFinite(refreshesAt) ? { refreshesAt } : {},
+        ...refreshesAt === undefined ? {} : { refreshesAt },
         ...allowance?.freeCreditRefused === true ? { creditsTaken: true as const } : {},
         ...rechargeFailure === undefined ? {} : { rechargeFailure },
         ...stop === undefined ? {} : { rechargeStop: stop },

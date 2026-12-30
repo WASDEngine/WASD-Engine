@@ -94,6 +94,8 @@ let usage: {
   creditsTaken?: boolean
   recharging?: boolean
   failure?: string
+  /** Why auto recharge turned off, as the service tells an account that has no switch for it. */
+  switchless?: string
   capped?: boolean
   /** What auto recharge charged this month and may charge, unless the service names no limit (null). */
   charged?: Partial<AccountRechargeChoice> | null
@@ -146,6 +148,7 @@ async function composition(): Promise<Context> {
         allowance: {
           remainingPercent: 0, remainingShare: 0, ...(usage.refreshesAt === undefined ? {} : { refreshesAt: usage.refreshesAt }),
           ...(usage.plan === undefined ? {} : { plan: usage.plan }), usedUp: usage.usedUp, ...autoRecharge(),
+          ...(usage.switchless === undefined ? {} : { rechargeFailure: usage.switchless }),
           ...(usage.creditsTaken === true ? { freeCreditRefused: true } : {}),
           ...usageResets(), ...sold(),
           ...(usage.offer === undefined ? {} : { proOffer: usage.offer }),
@@ -185,8 +188,8 @@ const CHOICE: AccountRechargeChoice = {
 }
 
 /**
- * The auto recharge switch of {@link usage}, which names one when it says whether it is on, why its last charge failed,
- * or that it reached its limit.
+ * The auto recharge switch of {@link usage}, which names one when it says whether it is on, why it turned off, or that it
+ * reached its limit.
  */
 function autoRecharge(): Pick<AccountAllowance, 'autoRecharge'> {
   if (usage.recharging === undefined && usage.failure === undefined && usage.capped === undefined) return {}
@@ -335,9 +338,9 @@ describe('a Free account whose usage is used up', () => {
   }, TIMEOUT)
 
   it('is told its free credits are used up when the account service names no refresh time, and why auto recharge turned off', async () => {
-    usage = { plan: 'free', usedUp: true, failure: 'Your card was declined' }
+    usage = { plan: 'free', usedUp: true, switchless: 'Your card was declined' }
     const { client, asked } = await asking('cancel')
-    const reason = `${CREDITS} Auto recharge is off because its last charge failed: Your card was declined.`
+    const reason = `${CREDITS} Auto recharge is off: Your card was declined.`
     expect(text(await client.callTool(ECHO))).toBe(NOT_UPGRADED(reason))
     const message = (asked[0] as { readonly message: string }).message
     expect(message).toBe('Your free AI credits are used up, so WASD Engine\'s game tools are off. Upgrade to Pro to keep using them.')
@@ -387,8 +390,13 @@ describe('a Free account whose usage is used up', () => {
       expect(text(refused)).toBe(PASS_ON(`${CREDITS} ${CAPPED}`))
       expect(text(refused)).not.toMatch(/turn on auto recharge/iu)
     }
-    // With a refresh day, which starts a new month, the text names the day auto recharge charges again.
+    // The day that it charges again is the one that the service names, or else the one on which the usage refreshes.
+    usage = { ...usage, charged: { chargesAgainAt: '2026-12-12T09:30:00Z' } }
+    const later = AGAIN.replace('December 1.', 'December 12.')
+    expect(text(await client.callTool(ECHO))).toBe(PASS_ON(`${CREDITS} ${CAPPED} ${later}`))
     usage = { ...usage, refreshesAt: '2026-12-01T00:00:00Z' }
+    expect(text(await client.callTool(ECHO))).toBe(PASS_ON(`${MONTH} ${CAPPED} ${later}`))
+    usage = { ...usage, charged: {} }
     expect(text(await client.callTool(ECHO))).toBe(PASS_ON(`${MONTH} ${CAPPED} ${AGAIN}`))
     expect(runs).toBe(0)
   }, TIMEOUT)
@@ -515,7 +523,7 @@ describe('a paid plan whose usage is used up', () => {
     usage = { ...usage, plan: 'ultra', failure: 'Your card was declined' }
     const client = await connect()
     const result = text(await client.callTool(DOOR))
-    expect(result).toBe(`${paidMonth('Ultra plan')} Auto recharge is off because its last charge failed: Your card was declined. Tell the user, `
+    expect(result).toBe(`${paidMonth('Ultra plan')} Auto recharge is off: Your card was declined. Tell the user, `
       + PAID_PITCH('buy more AI usage once for $10', `Name the price, and say that ${MAKES}, and that ${IN_APP}.`, 'bought more'))
     expect(result).not.toMatch(/turn(?:ed)? on auto recharge/iu)
     // Off, auto recharge has reached nothing that would keep the user from more usage.

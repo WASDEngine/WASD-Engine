@@ -177,13 +177,29 @@ it('projects when a recharge charges and what the account may choose, only besid
     .resolves.toEqual({ enabled: true, price: { cents: 2500 }, choice: { ...choice, chargesFromCents: 0 } })
   await expect(switchOf({ charge_cents: 2500, terms: { ...terms, no_more_charges: true } }))
     .resolves.toEqual({ enabled: true, price: { cents: 2500 }, choice: { ...choice, noMoreCharges: true } })
+  const again = '2026-12-12T09:30:00+00:00'
+  await expect(switchOf({ charge_cents: 2500, terms: { ...terms, charges_again_at: again } }))
+    .resolves.toEqual({ enabled: true, price: { cents: 2500 }, choice: { ...choice, chargesAgainAt: again } })
   for (const wrong of [
     { charges_from_cents: null }, { charges_from_cents: -100 }, { no_more_charges: false }, { no_more_charges: 'true' },
+    { charges_again_at: null }, { charges_again_at: 'soon' }, { charges_again_at: 1_765_532_200 },
     { images_per_usd: -1 }, { images_per_usd: '16' }, { music_minutes_per_usd: null },
   ]) {
     await expect(switchOf({ charge_cents: 2500, terms: { ...terms, ...wrong } }), JSON.stringify(wrong))
       .resolves.toEqual({ enabled: true, price: { cents: 2500 }, choice })
   }
+})
+
+it('projects why auto recharge turned off for an account that has no switch, and drops a malformed reason', async () => {
+  const reported = async (recharge_failure: unknown) => {
+    const balance = await readBalance({
+      normal_wallets: [], bonus_wallets: [], allowance: { remaining_percent: 0, remaining_share: 0, plan: 'free', recharge_failure },
+    })
+    return balance.status === 'ready' ? balance.allowance : undefined
+  }
+  const left = { remainingPercent: 0, remainingShare: 0, plan: 'free' }
+  await expect(reported('Your card was declined.')).resolves.toEqual({ ...left, rechargeFailure: 'Your card was declined.' })
+  for (const wrong of [undefined, null, '', false]) await expect(reported(wrong), String(wrong)).resolves.toEqual(left)
 })
 
 it('projects when the plan ends while it is set to end, whether or not it can be taken up again, and drops a malformed day', async () => {

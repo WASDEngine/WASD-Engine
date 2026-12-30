@@ -23,11 +23,11 @@
  * website did, which `answer_cancel_question` takes the answer to. While the account can subscribe, it also
  * names the next bigger plan, with its price and about how many images or minutes of music its monthly AI usage makes,
  * and the auto recharge switch says what each recharge charges the card, with the plan whose month costs as much, when it
- * does, what the account may choose instead, and when auto recharge reached its limit for the usage window. While the
- * account holds usage resets, it says how many, which
- * one is used next, whether one would change anything now, until which day the next one works, if it expires, and what
- * they were sent for, and uses the one that a request names at `use_usage_reset`. A malformed report is dropped, so it
- * never fails the wallet read.
+ * does, what the account may choose instead, and, once auto recharge reached its limit, when it charges the card again.
+ * An account that has no such switch, as on Free, is told why auto recharge turned off by itself, if it did.
+ * While the account holds usage resets, it says how many, which one is used next, whether one would change anything now,
+ * until which day the next one works, if it expires, and what they were sent for, and uses the one that a request names
+ * at `use_usage_reset`. A malformed report is dropped, so it never fails the wallet read.
  */
 import { z } from 'zod'
 import type {
@@ -48,6 +48,7 @@ export const OFFER_PAGE_PATH = '/upgrade'
 const cents = z.number().int().positive()
 const count = z.number().int().min(0)
 const paidPlan = z.enum(['pro', 'max', 'ultra'])
+const timestamp = z.iso.datetime({ offset: true })
 /** How much of something a dollar's recharge makes; a malformed one parses as absent. */
 const perUsd = z.number().min(0).optional().catch(undefined)
 /**
@@ -60,7 +61,8 @@ const autoRecharge = z.object({
   terms: z.object({
     below_cents: count, below_min_cents: count, below_max_cents: cents, charge_min_cents: cents, charge_max_cents: cents,
     limit_cents: cents, limit_step_cents: cents, max_charges: count.positive(), charged_cents: count,
-    charges_from_cents: count.optional().catch(undefined), no_more_charges: z.boolean().optional().catch(undefined),
+    charges_from_cents: count.optional().catch(undefined), charges_again_at: timestamp.optional().catch(undefined),
+    no_more_charges: z.boolean().optional().catch(undefined),
     images_per_usd: perUsd, music_minutes_per_usd: perUsd,
   }).optional().catch(undefined),
 }).optional().catch(undefined)
@@ -90,7 +92,6 @@ const proOffer = offer.and(z.object({ quiet: z.boolean().optional().catch(undefi
 /** The `checkout_question` of an allowance; a malformed one parses as absent. */
 const checkoutQuestion = z.object({ visit: z.string().min(1), plan: paidPlan }).optional().catch(undefined)
 
-const timestamp = z.iso.datetime({ offset: true })
 /**
  * The `resubscribe` of an allowance; a malformed one parses as absent, since its button may charge the account, but one
  * without a readable `ends_at` stays, without the day.
@@ -139,6 +140,7 @@ export const allowance = z.object({
   plan_ends_at: timestamp.optional().catch(undefined),
   credits_allowance_percent: count.optional().catch(undefined),
   auto_recharge: autoRecharge,
+  recharge_failure: z.string().min(1).optional().catch(undefined),
   buy_credits: buyCredits,
   unlimited: z.boolean().optional().catch(undefined),
   plan: z.enum(['free', 'pro', 'max', 'ultra']).optional().catch(undefined),
@@ -153,7 +155,7 @@ export const allowance = z.object({
 }).optional().catch(undefined)
 
 /**
- * Project a parsed auto recharge switch: whether it is on, why its last charge failed, whether it reached its limit, what
+ * Project a parsed auto recharge switch: whether it is on, why it turned off by itself, whether it reached its limit, what
  * each recharge charges, and when, with what the account may choose, which means nothing without that price.
  * @param recharge - the parsed `auto_recharge`.
  * @returns the switch with only the members the service sent.
@@ -181,6 +183,7 @@ function projectRechargeChoice(terms: Exclude<ReportedAutoRecharge['terms'], und
     limitCents: terms.limit_cents, limitStepCents: terms.limit_step_cents, maxCharges: terms.max_charges,
     chargedCents: terms.charged_cents,
     ...(terms.charges_from_cents === undefined ? {} : { chargesFromCents: terms.charges_from_cents }),
+    ...(terms.charges_again_at === undefined ? {} : { chargesAgainAt: terms.charges_again_at }),
     ...(terms.no_more_charges === true ? { noMoreCharges: true as const } : {}),
     ...(terms.images_per_usd === undefined ? {} : { imagesPerUsd: terms.images_per_usd }),
     ...(terms.music_minutes_per_usd === undefined ? {} : { musicMinutesPerUsd: terms.music_minutes_per_usd }),
@@ -246,6 +249,7 @@ export function projectAllowance(left: Exclude<z.infer<typeof allowance>, undefi
     ...(left.plan_ends_at === undefined ? {} : { planEndsAt: left.plan_ends_at }),
     ...(left.credits_allowance_percent === undefined ? {} : { creditsPercent: left.credits_allowance_percent }),
     ...(recharge === undefined ? {} : { autoRecharge: projectAutoRecharge(recharge) }),
+    ...(left.recharge_failure === undefined ? {} : { rechargeFailure: left.recharge_failure }),
     ...(left.buy_credits === undefined ? {} : { buyCredits: projectCreditsOffer(left.buy_credits) }),
     ...(left.unlimited === true ? { unlimited: true as const } : {}),
     ...(left.plan === undefined ? {} : { plan: left.plan }),

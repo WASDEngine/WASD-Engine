@@ -178,7 +178,7 @@ describe('WASD Engine purchase of more AI usage', () => {
 
   it.each([
     ['before', false, off, { id: 1, autoRecharge: false }],
-    ['after', false, on, { id: 1, autoRecharge: false }],
+    ['after', false, on, { id: 1, autoRecharge: true }],
     ['before', true, on, { id: 1, autoRecharge: true }],
     ['after', true, on, { id: 1, autoRecharge: true }],
     ['after', true, off, { id: 1, autoRecharge: false }],
@@ -191,6 +191,34 @@ describe('WASD Engine purchase of more AI usage', () => {
       read()
     }
     expect([f.request(), f.notice()]).toEqual([{ step: 'none' }, notice])
+  })
+
+  it.each([
+    ['its own answer', on, { id: 1, autoRecharge: true }],
+    ['a later read', on, { id: 1, autoRecharge: true }],
+    ['a later read', off, { id: 1, autoRecharge: false }],
+  ] as const)('says that a press whose answer was lost turned auto recharge on, though the box is unticked since: %s', async (tells, autoRecharge, notice) => {
+    const f = follow(account(out))
+    await f.press('lost', { eachTime: true })
+    // The purchase is the same one, so the service answers for the press that went through, box and all.
+    const answer = tells === 'its own answer' ? bought(true) : 'lost'
+    await f.press(answer)
+    expect(f.send.mock.calls.map(([{ eachTime }]) => eachTime)).toEqual([TERMS, undefined])
+    expect(new Set(f.presses()).size).toBe(1)
+    f.account(account({ ...paid, autoRecharge }))
+    expect([f.request(), f.notice()]).toEqual([{ step: 'none' }, notice])
+    // It says so once: the next purchase, without the box, has nothing to do with it.
+    f.account(account({ ...out, buyCredits: single, creditsPercent: 0, autoRecharge }))
+    await f.press(bought(autoRecharge.enabled), { offer: single })
+    expect(f.notice()).toEqual({ id: 2, autoRecharge: false })
+  })
+
+  it('says that auto recharge is on when the payment was an earlier one\'s, whose box this press does not know', async () => {
+    // The app was started again since the box was ticked, or another window ticked it.
+    const f = follow(account(out))
+    await f.press(bought(true))
+    expect(f.send.mock.calls).toEqual([[{ press: A_PRESS, cents: 1000 }]])
+    expect(f.notice()).toEqual({ id: 1, autoRecharge: true })
   })
 
   it('says that nothing was charged when the offer had changed, and starts another purchase on the next press', async () => {
@@ -413,7 +441,7 @@ describe('the purchase as the tile and the card show it', () => {
 
   it('says what became of the last press, or else why an earlier charge turned auto recharge off', () => {
     const failed = { ...off, failure: 'Your card was declined.' }
-    const stopped = 'Auto recharge turned off because its last charge failed: Your card was declined.'
+    const stopped = 'Auto recharge turned off: Your card was declined.'
     for (const step of ['none', 'running'] as const) {
       mount({ recharge: failed, request: { step } })
       expect(screen.getByText(stopped).className).toBe('warning')

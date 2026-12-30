@@ -413,10 +413,23 @@ describe('WASD Engine auto recharge switch', () => {
     const setAutoRecharge = vi.fn(() => Promise.reject(new Error('account auto recharge failed')))
     mount(recharging(false, 'Your card was declined.'), 'en', { setAutoRecharge })
     expect(screen.getByText(/^Auto recharge turned off/u).textContent).toBe(
-      'Auto recharge turned off because its last charge failed: Your card was declined. Turn it on again to save another card.')
+      'Auto recharge turned off: Your card was declined. Turn it on again to save another card.')
     await act(async () => { fireEvent.click(screen.getByRole('switch', { name: label })) })
     expect(screen.getByRole('alert').textContent).toBe('Auto recharge could not be changed. Try again.')
     expect(screen.getByRole('switch', { name: label }).getAttribute('aria-checked')).toBe('false')
+  })
+
+  it('says why a failed charge turned auto recharge off where the account has no switch, as on Free, and asks for nothing', () => {
+    const credits: AccountAllowance = { remainingPercent: 0, remainingShare: 0, plan: 'free', usedUp: true }
+    const container = mount(ready({ ...credits, rechargeFailure: 'Your card was declined.' }), 'en', { setAutoRecharge: vi.fn() })
+    const line = screen.getByText(/^Auto recharge turned off/u)
+    expect([line.textContent, line.getAttribute('role')])
+      .toEqual(['Auto recharge turned off: Your card was declined.', 'status'])
+    expect(screen.queryByRole('switch')).toBeNull()
+    expect(container.textContent).not.toContain('Turn it on')
+    cleanup()
+    mount(ready(credits), 'en', { setAutoRecharge: vi.fn() })
+    expect(screen.queryByText(/Auto recharge/u)).toBeNull()
   })
 
   it('drops a switch that failed once a read reports auto recharge as it asked', async () => {
@@ -673,7 +686,7 @@ describe('WASD Engine auto recharge switch', () => {
       // Nor has it any for a dearer recharge that the limit goes along with.
       slide(amount(), 3000)
       expect(limit().value).toBe('3000')
-      expect(foot()).toEqual([`Not saved yet. ${from('$20')}, or sooner if you raise the limit.`])
+      expect(foot()).toEqual(['Not saved yet. It charged $20 this month. Once you save, it won\'t charge again yet.'])
       cleanup()
       // The highest limit has no room either, or the card was charged as often as it ever is.
       mount(chosen(true, 1000, { ...read, chargedCents: 9500 }), 'en', { setAutoRecharge: change() })
@@ -681,6 +694,18 @@ describe('WASD Engine auto recharge switch', () => {
       cleanup()
       mount(chosen(true, 1000, { belowCents: 400, chargedCents: 5000, limitCents: 10_000, noMoreCharges: true }), 'en', { setAutoRecharge: change() })
       expect(foot()).toEqual([`${from('$50')}.`])
+      cleanup()
+      // A plan that began within the month does not start the limit over, so the service names a day of its own.
+      const later = '2026-12-12T09:30:00Z'
+      mount(chosen(true, 1000, { ...read, chargedCents: 2000, chargesAgainAt: later }), 'en', { setAutoRecharge: change() })
+      expect(foot()).toEqual(['It charged $20 this month, so it charges again from December 12, or sooner if you raise the limit.'])
+      cleanup()
+      // So it does on Free, whose credits refresh on none.
+      const paid = chosen(true, 1000, { ...read, chargedCents: 2000, chargesAgainAt: later })
+      if (paid.status !== 'ready' || paid.allowance === undefined) throw new Error('no allowance')
+      const { refreshesAt: _refreshesAt, ...credits } = paid.allowance
+      mount({ ...paid, allowance: { ...credits, plan: 'free' } }, 'en', { setAutoRecharge: change() })
+      expect(foot()).toEqual(['It charged $20 this month, so it charges again from December 12, or sooner if you raise the limit.'])
       cleanup()
       // While it is off, nothing charges the card again, and turning it on would not, which is no surprise to warn of.
       mount(chosen(false, 1000, { ...read, chargedCents: 2000 }), 'en', { setAutoRecharge: change() })
@@ -843,8 +868,13 @@ describe('WASD Engine account messages', () => {
     for (const message of [messages.autoRechargeReached, messages.autoRechargeReachedRaise]) {
       expect(message).toMatch(/\{charged\}.*\{date\}/u)
     }
+    // The service names the day for the saved terms alone.
+    expect(messages.autoRechargeReachedOnceSaved.match(/\{\w+\}/gu)).toEqual(['{charged}'])
     expect(messages.allowanceUnlimited && messages.allowanceNoLimit).toBeTruthy()
     expect(messages.autoRechargeFailed).toContain('{reason}')
+    // Without a switch to turn on again, the message ends with the reason, which is a sentence of its own.
+    expect(messages.autoRechargeStopped).toMatch(/\{reason\}$/u)
+    expect(messages.autoRechargeFailed.startsWith(messages.autoRechargeStopped)).toBe(true)
     for (const key of ['autoRechargeCard', 'autoRechargeCardOpen', 'autoRechargeError', 'autoRechargeOff'] as const) {
       expect(messages[key]).toBeTruthy()
     }
