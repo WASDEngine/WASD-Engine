@@ -34,16 +34,17 @@ async function checkProject(engine: UnrealEngine, project: UnrealProject): Promi
 }
 
 /**
- * Refuse a project that neither an editor nor a game can start with, before Unreal waits for what is missing forever.
+ * Refuse a project that neither an editor nor a game can start with, before Unreal starts for it.
  * @param engine - the engine.
  * @param project - the project.
+ * @param signal - cancellation.
  * @throws {UnrealError} `UNREAL_PROJECT` for a path that Unreal misreads, for a project of a newer Unreal Engine, for what
  *   the engine lacks, such as compilers for the project's C++ code, and for aliases of command-line options, which could
  *   open a window.
  */
-export async function checkStart(engine: UnrealEngine, project: UnrealProject): Promise<void> {
+export async function checkStart(engine: UnrealEngine, project: UnrealProject, signal: AbortSignal): Promise<void> {
   await checkProject(engine, project)
-  await checkOwnBuildProject(engine, project, { for: 'edit' })
+  await checkOwnBuildProject(engine, project, { for: 'edit' }, signal)
 }
 
 /** The settings of a project that name its app on a Mac. */
@@ -160,7 +161,7 @@ export async function stageGame<T>(
   const { target, support } = options
   const parts = support ?? engine.own
   await checkProject(engine, project)
-  await checkOwnBuildProject(engine, project, { for: 'package', target, gamePlugins: parts.gamePlugins })
+  await checkOwnBuildProject(engine, project, { for: 'package', target, gamePlugins: parts.gamePlugins }, signal)
   await mkdir(options.folder, { recursive: true })
   return await host.workFolders.use('package', options.folder, signal, async (work, signal) => {
     const staged = join(work, 'out')

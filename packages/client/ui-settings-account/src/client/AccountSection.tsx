@@ -67,6 +67,13 @@ export interface AccountSectionInjected {
    */
   setAutoRecharge?: (enabled: boolean, terms?: AccountRechargeTerms) => Promise<AccountAutoRechargeChange | null>
   /**
+   * WASD Engine: save when auto recharge charges the card and how much, while it is on, then re-read the balance;
+   * absent, the AI usage row offers no switch either.
+   * @param terms - when it charges the card and how much.
+   * @returns the outcome, whose `enabled` is false when nothing was saved, or null when the account is absent or changed.
+   */
+  saveRechargeTerms?: (terms: AccountRechargeTerms) => Promise<AccountAutoRechargeChange | null>
+  /**
    * WASD Engine: open the dialog that asks whether to use one of the account's usage resets; absent, the AI usage row
    * offers none.
    */
@@ -120,7 +127,7 @@ function AttemptActions({ attempt, busy, colorScheme, t, run, cancel }: {
 }
 /** @param props - localized actions, account subscription, and the shared Platform page channel. @returns account settings UI. */
 export function AccountSection({ t, useAccount, useTheme, start, cancel, openPlatformPage, avatarFailed,
-  setAutoRecharge, askUsageReset, refreshAccount, usageLink }: AccountSectionProps) {
+  setAutoRecharge, saveRechargeTerms, askUsageReset, refreshAccount, usageLink }: AccountSectionProps) {
   const { view: state, details, avatar, failed: streamFailed } = useAccount(value => value)
   const colorScheme = useTheme(snapshot => snapshot.active.colorScheme)
   // The shared host owns the native view; this page holds only its own request,
@@ -226,8 +233,9 @@ export function AccountSection({ t, useAccount, useTheme, start, cancel, openPla
         {allowance !== undefined && <WasdengineAllowanceMeter allowance={allowance} t={t} />}
         {allowance?.usageResets !== undefined && askUsageReset !== undefined && <WasdengineUsageResets
           allowance={allowance} resets={allowance.usageResets} t={t} askUsageReset={askUsageReset} />}
-        {allowance?.autoRecharge !== undefined && setAutoRecharge !== undefined && <WasdengineAutoRecharge
-          recharge={allowance.autoRecharge} t={t} setAutoRecharge={setAutoRecharge} refreshAccount={refreshAccount} />}
+        {allowance?.autoRecharge !== undefined && setAutoRecharge !== undefined && saveRechargeTerms !== undefined
+          && <WasdengineAutoRecharge recharge={allowance.autoRecharge} refreshesAt={allowance.refreshesAt} t={t}
+            setAutoRecharge={setAutoRecharge} saveRechargeTerms={saveRechargeTerms} refreshAccount={refreshAccount} />}
         {signedIn && gameServers !== undefined && <WasdengineGameServers
           gameServers={gameServers} usageUrl={state.links.usageUrl} t={t} />}
         {referral !== undefined && <WasdengineReferral referral={referral} t={t} />}

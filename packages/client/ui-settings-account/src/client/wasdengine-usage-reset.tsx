@@ -31,6 +31,7 @@ import type { AccountSnapshot } from './AccountSection.tsx'
 import {
   accountId, countedResets, percentFormat, refreshDay, resetsExpiry, signedInAllowance, usageEndsAt,
 } from './wasdengine-allowance.tsx'
+import type { WasdengineUsageResetKey } from './locales/wasdengine-usage-reset.ts'
 import css from './wasdengine-usage-reset.module.css'
 
 type Translate = PropsLocale<'settings.account'>['t']
@@ -225,28 +226,44 @@ export function wasdengineUsageReset(ctx: Context, reset: UsageReset): () => voi
   })
 }
 
+/** The dialog's text by what becomes of the usage without a reset, and by how much of it is left. */
+const QUESTION_TEXTS = {
+  refreshes: { left: 'usageResetMonthLeft', underOnePercent: 'usageResetMonthUnderOnePercent', usedUp: 'usageResetMonthUsedUp' },
+  endsWithPlan: { left: 'usageResetEndingLeft', underOnePercent: 'usageResetEndingUnderOnePercent', usedUp: 'usageResetEndingUsedUp' },
+  credits: { left: 'usageResetCreditsLeft', underOnePercent: 'usageResetCreditsUnderOnePercent', usedUp: 'usageResetCreditsUsedUp' },
+} as const satisfies Readonly<Record<string, Readonly<Record<'left' | 'underOnePercent' | 'usedUp', WasdengineUsageResetKey>>>>
+
 /**
- * How much AI usage is left, or of a Free account's credits, and what a reset does to it; of a cancelled plan's usage,
- * which does not refresh any more, what a reset does, and that the plan still ends.
+ * @param endsAt - when the usage ends with its plan, if that is set to end.
+ * @param refreshesAt - when the usage refreshes, if it does.
+ * @returns what becomes of the usage without a reset.
+ */
+function withoutReset(endsAt: string | undefined, refreshesAt: string | undefined): keyof typeof QUESTION_TEXTS {
+  if (endsAt !== undefined) return 'endsWithPlan'
+  return refreshesAt === undefined ? 'credits' : 'refreshes'
+}
+
+/**
+ * How much AI usage is left, or of a Free account's credits, and what a reset does to it; of the usage of a plan that is
+ * set to end, which does not refresh any more, also that the plan still ends.
  * @param allowance - the allowance the question speaks of.
  * @param t - the account copy.
  * @returns the dialog's text.
  */
 function questionText(allowance: AccountAllowance, t: Translate): string {
   const { remainingPercent, remainingShare, refreshesAt } = allowance
-  const credits = refreshesAt === undefined
-  const percent = percentFormat()
   const endsAt = usageEndsAt(allowance)
-  if (endsAt !== undefined) return t('usageResetMonthEnds', { full: percent.format(1), date: refreshDay(endsAt) })
+  const day = endsAt ?? refreshesAt
+  const percent = percentFormat()
   const values = {
     // The service rounds the percent down, so what reads 0 while anything is left is less than 1%.
     percent: percent.format(Math.max(remainingPercent, 1) / 100),
     full: percent.format(1),
-    ...(credits ? {} : { date: refreshDay(refreshesAt) }),
+    ...(day === undefined ? {} : { date: refreshDay(day) }),
   }
-  if (remainingShare === 0) return t(credits ? 'usageResetCreditsUsedUp' : 'usageResetMonthUsedUp', values)
-  if (remainingPercent === 0) return t(credits ? 'usageResetCreditsUnderOnePercent' : 'usageResetMonthUnderOnePercent', values)
-  return t(credits ? 'usageResetCreditsLeft' : 'usageResetMonthLeft', values)
+  const texts = QUESTION_TEXTS[withoutReset(endsAt, refreshesAt)]
+  if (remainingShare === 0) return t(texts.usedUp, values)
+  return t(remainingPercent === 0 ? texts.underOnePercent : texts.left, values)
 }
 
 /**

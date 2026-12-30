@@ -12,7 +12,7 @@ import { kilobytes, namedFileSize, replaceableFile, statOf, type SheetGrid } fro
 import { IMAGE_ERROR, ImageGenerationError } from './errors.ts'
 import { fitForSending, folderImages, MATCH_IMAGE_BYTES, MAX_READ_BYTES, MAX_SENT_TOTAL_BYTES, UnreadableImage } from './files.ts'
 import { setGrid } from './picture.ts'
-import type { ImageAspectRatio, ImageFormat, ImageSize, Rgb, SentImage } from './types.ts'
+import type { ImageAspectRatio, ImageFormat, ImageSize, PixelSize, Rgb, SentImage } from './types.ts'
 
 /** The image shapes the tool offers, width to height. */
 export const IMAGE_ASPECT_RATIOS = [
@@ -67,23 +67,14 @@ export interface ParameterTexts {
   readonly sheet: string
 }
 
-/** The numbers that the parameters name. */
-export interface ParameterLimits {
-  /** Most items of a set. */
-  readonly maxItems: number
-  /** About how many seconds a set takes for each image. */
-  readonly secondsPerImage: number
-}
-
 /** The parameter schema of `image_generate`, as {@link imageParameters} builds it. */
-function parameterSchema(texts: ParameterTexts, limits: ParameterLimits) {
+function parameterSchema(texts: ParameterTexts, maxItems: number) {
   const ends = 'Ends in .png, .jpg, .jpeg, or .webp.'
   return {
     items: {
       type: 'array',
-      description: `The images of a set, at most ${String(limits.maxItems)}, made in about ${String(limits.secondsPerImage)} seconds an image: `
-        + 'each with path and prompt, what this one image shows. An item may also set images, aspect_ratio, size, transparent, '
-        + 'width, height, margin, and replace for itself.',
+      description: `The images of a set, at most ${String(maxItems)}: each with path and prompt, what this one image shows. `
+        + 'An item may also set images, aspect_ratio, size, transparent, width, height, margin, and replace for itself.',
       items: {
         type: 'object',
         additionalProperties: false,
@@ -172,11 +163,11 @@ export type ImageParameters = ReturnType<typeof parameterSchema>
 /**
  * The parameters of `image_generate`.
  * @param texts - how the parameters that name files read to these callers.
- * @param limits - the numbers the parameters name.
+ * @param maxItems - most items of a set.
  * @returns the parameter schema.
  */
-export function imageParameters(texts: ParameterTexts, limits: ParameterLimits): ImageParameters {
-  return parameterSchema(texts, limits)
+export function imageParameters(texts: ParameterTexts, maxItems: number): ImageParameters {
+  return parameterSchema(texts, maxItems)
 }
 
 /** The arguments of one `image_generate` call. */
@@ -307,6 +298,22 @@ function sizeFor(width: number, height: number, aspectRatio: ImageAspectRatio): 
     const down = SIZE_PIXELS[size] / across
     return width <= across * SIZE_TOLERANCE && height <= down * SIZE_TOLERANCE
   })
+}
+
+/**
+ * The exact size to ask the API for, so that a model that makes any size makes the file as the call wants it: that of
+ * the saved file where the tool would otherwise crop and scale a larger image to it.
+ * @param item - the item.
+ * @returns the width and height; undefined without an exact size, for a transparent image, whose art the tool trims and
+ * fits, and for an item made at another shape or a larger size than its saved file needs, which the tool crops or
+ * scales down as the call asks.
+ */
+export function exactSize(item: ItemSpec): PixelSize | undefined {
+  const { frame, aspectRatio } = item
+  if (frame === undefined || item.transparent) return undefined
+  const { width, height } = frame
+  if (aspectRatio !== closestAspectRatio(width, height) || item.size !== sizeFor(width, height, aspectRatio)) return undefined
+  return { width, height }
 }
 
 /**

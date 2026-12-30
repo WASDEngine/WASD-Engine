@@ -180,9 +180,9 @@ export function GameTab({
   const commandModifier = runtime.commandModifier ?? 'ctrl'
   const live = run !== null && LIVE_PHASES.has(run.phase)
   const playable = runtime.state === 'ready'
-  // WASD Engine installs Godot. The user installs Unreal Engine and its compiler themselves, as Settings shows; only WASD
-  // Engine's own part of it, once that failed, can be tried again here.
-  const installable = runtime.state === 'failed' || (runtime.state === 'missing' && runtimeKind === 'libgodot')
+  // The tab installs Godot. Unreal Engine installs once the user accepted Epic's license in Settings, so only an
+  // installation of it that failed can be tried again here, and only for a project that the engine would run.
+  const installable = runtime.cppCode !== true && (runtime.state === 'failed' || (runtime.state === 'missing' && runtimeKind === 'libgodot'))
   return (
     <div className={css.root} data-godot-game="">
       <div className={css.toolbar} role="toolbar" aria-label={t('toolbar.label')}>
@@ -315,8 +315,9 @@ function engineName(runtime: GodotRuntimeView, t: Translate): string {
   return t(runtime.kind === 'unreal' ? 'engine.unreal' : 'engine.godot')
 }
 
-/** Why no engine is there to run a game, while none installs and no install failed. */
+/** Why no engine is there to run a game, while none installs and no install failed, or that none runs this project. */
 function absentKey(runtime: GodotRuntimeView): GodotUiKey {
+  if (runtime.cppCode === true) return 'runtime.code'
   if (runtime.state === 'unsupported') return 'runtime.unsupported'
   return runtime.kind === 'unreal' ? 'runtime.setup' : 'runtime.missing'
 }
@@ -383,7 +384,7 @@ function StageMessage({ state, play, t }: {
     )
   }
   if (run !== null) return <div className={css.overlay}>{play}<Ended run={run} t={t} /></div>
-  if (runtime.state === 'missing' || runtime.state === 'unsupported') {
+  if (runtime.state === 'missing' || runtime.state === 'unsupported' || runtime.cppCode === true) {
     const copy = t(absentKey(runtime), { engine: engineName(runtime, t) })
     return <div className={css.overlay}><div className={css.message}><p>{copy}</p></div></div>
   }

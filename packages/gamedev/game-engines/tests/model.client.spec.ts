@@ -211,6 +211,32 @@ describe('picking engines', () => {
     saved[1]!.resolve(true)
   })
 
+  it('keeps the last pick on screen while the picks before it are still to save, whatever the views show meanwhile', async () => {
+    const saved = [Promise.withResolvers<boolean>(), Promise.withResolvers<boolean>()]
+    let next = 0
+    const { model, streams, listener, snapshot } = setup(() => saved[next++]!.promise)
+    model.observable.subscribe(listener)
+    streams[0]!.push(viewOf(['godot']))
+    await settle()
+    // The user turns Unreal Engine on and off again.
+    model.toggle('unreal')
+    model.toggle('unreal')
+    // A view from before both saves shows the engines of the second pick.
+    streams[0]!.push(viewOf(['godot']))
+    await settle()
+    saved[0]!.resolve(true)
+    streams[0]!.push(viewOf(['godot', 'unreal']))
+    await settle()
+    expect(chosenEngines(snapshot())).toEqual(['godot'])
+    // The Host tells of the second save before it answers it.
+    streams[0]!.push(viewOf(['godot']))
+    await settle()
+    expect(snapshot().picked).toEqual(['godot'])
+    saved[1]!.resolve(true)
+    await settle()
+    expect(snapshot()).toEqual({ view: viewOf(['godot']), picked: null, saveFailed: false, refused: null, unavailable: false })
+  })
+
   it('shows a choice of no engine without saving it', async () => {
     const { model, streams, saves, listener, snapshot } = setup()
     model.observable.subscribe(listener)

@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { app, session, type BrowserWindow, type Session, type WebContents } from 'electron'
 import type { DesktopBrowserLeaseId, DesktopBrowserOpenRequest, DesktopBrowserReservation } from '@deepseek-ai/dsh-client-ui-sidebar-browser/types'
 import { DESKTOP_IPC } from './ipc.ts'
+import { allowClipboardWrites } from './wasdengine-clipboard-write.ts'
 import type { DesktopGuestLink } from './wasdengine-links.ts'
 
 interface GuestLease {
@@ -162,8 +163,8 @@ export class DesktopBrowserGuests {
   }
 
   private configureSession(browserSession: Session): void {
-    browserSession.setPermissionRequestHandler((_contents, _permission, callback) => { callback(false) })
-    browserSession.setPermissionCheckHandler(() => false)
+    // WASD Engine: a site's Copy buttons work as in a browser; every other permission is refused.
+    allowClipboardWrites(browserSession)
     browserSession.setDevicePermissionHandler(() => false)
     browserSession.setDisplayMediaRequestHandler((_request, callback) => { callback({}) })
     browserSession.on('will-download', (event) => { event.preventDefault() })

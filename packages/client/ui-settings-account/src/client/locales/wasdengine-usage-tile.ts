@@ -4,14 +4,11 @@
  * account's AI usage is used up, a Free account's free AI credits or a plan's monthly usage until the day it refreshes,
  * or why a Free account never had any, since another account got the free AI credits of this computer, which gives them
  * once; the plan above the account's, with its price and about how many images or minutes of music its monthly usage
- * makes, or,
- * beside an offer's own terms, only how many; what auto recharge buys, at which price; that it is on, and uses none of the
- * account's usage resets, or bought all it may this month; and, once the account has usage again, why the turn stopped.
- * Auto recharge is named, and said to be on at a price, in the words of its card at the sidebar foot
- * (`wasdengine-recharge-card.ts`). `usageTileTurnOnRecharge` is what assistive technology calls the button that shows
- * `usageTileTurnOn`. `{date}` is a formatted month and day; `{plan}` is a plan's name; `{images}` and `{minutes}` are
- * formatted whole numbers; `{price}` is what the plan costs each month, or what each recharge charges, a formatted US
- * dollar amount.
+ * makes, or, beside an offer's own terms, only how many; that auto recharge, which is on, uses none of the account's
+ * usage resets; and, once the account has usage again, why the turn stopped. What else the tile says of auto recharge,
+ * and of buying more AI usage once, is in `wasdengine-buy-more.ts`. `{date}` is a formatted month and day; `{plan}` is a
+ * plan's name; `{images}` and `{minutes}` are formatted whole numbers; and `{price}` is what the plan costs each month, a
+ * formatted US dollar amount.
  */
 
 /** English messages; every language has the same keys. */
@@ -27,14 +24,7 @@ const en = {
   usageTileBiggerPlan: 'A bigger plan',
   usageTilePlanMore: 'More AI usage every month.',
   usageTileUpgrade: 'Upgrade',
-  usageTilePlans: 'See plans',
-  usageTileRechargeOffer: '{price} for more credits each time you run low.',
-  usageTileRechargeBuys: 'More credits each time you run out.',
-  usageTileRechargeOn: "It's on. Your next message buys more credits.",
   usageTileRechargeKeepsReset: "It won't use a reset for you.",
-  usageTileRechargeCapped: 'It has bought as many credits as it can this month.',
-  usageTileTurnOn: 'Turn on',
-  usageTileTurnOnRecharge: 'Turn on auto recharge',
   usageTileStopped: 'This turn stopped because your AI usage ran out.',
 } as const
 
@@ -57,14 +47,7 @@ export const WASDENGINE_USAGE_TILE_MESSAGES: { readonly en: Messages; readonly [
     usageTileBiggerPlan: '更高的套餐',
     usageTilePlanMore: '每月可用更多 AI 用量。',
     usageTileUpgrade: '升级',
-    usageTilePlans: '查看套餐',
-    usageTileRechargeOffer: '每次额度不足时，扣款 {price} 购买更多额度。',
-    usageTileRechargeBuys: '每次额度用完时，自动购买更多额度。',
-    usageTileRechargeOn: '已开启。发送下一条消息时，将购买更多额度。',
     usageTileRechargeKeepsReset: '它不会替你使用重置机会。',
-    usageTileRechargeCapped: '本月购买额度的次数已达上限。',
-    usageTileTurnOn: '开启',
-    usageTileTurnOnRecharge: '开启自动充值',
     usageTileStopped: 'AI 用量已用完，本轮已停止。',
   },
   ja: {
@@ -79,14 +62,7 @@ export const WASDENGINE_USAGE_TILE_MESSAGES: { readonly en: Messages; readonly [
     usageTileBiggerPlan: '上位のプラン',
     usageTilePlanMore: '毎月の AI 使用量が増えます。',
     usageTileUpgrade: 'アップグレード',
-    usageTilePlans: 'プランを見る',
-    usageTileRechargeOffer: 'クレジットが少なくなるたびに、{price} で追加購入します。',
-    usageTileRechargeBuys: 'クレジットを使い切るたびに、追加購入します。',
-    usageTileRechargeOn: 'オンになりました。次のメッセージを送ると、クレジットを追加購入します。',
     usageTileRechargeKeepsReset: 'リセットが自動で使われることはありません。',
-    usageTileRechargeCapped: '今月は、購入できる上限に達しました。',
-    usageTileTurnOn: 'オンにする',
-    usageTileTurnOnRecharge: '自動チャージをオンにする',
     usageTileStopped: 'AI 使用量を使い切ったため、このターンは停止しました。',
   },
   es: {
@@ -101,14 +77,7 @@ export const WASDENGINE_USAGE_TILE_MESSAGES: { readonly en: Messages; readonly [
     usageTileBiggerPlan: 'Un plan superior',
     usageTilePlanMore: 'Más uso de IA cada mes.',
     usageTileUpgrade: 'Mejorar plan',
-    usageTilePlans: 'Ver planes',
-    usageTileRechargeOffer: '{price} por más créditos cada vez que te queden pocos.',
-    usageTileRechargeBuys: 'Más créditos cada vez que se te acaben.',
-    usageTileRechargeOn: 'Está activada. Tu próximo mensaje compra más créditos.',
     usageTileRechargeKeepsReset: 'No usará un reinicio por ti.',
-    usageTileRechargeCapped: 'Ya compró todos los créditos que puede comprar este mes.',
-    usageTileTurnOn: 'Activar',
-    usageTileTurnOnRecharge: 'Activar la recarga automática',
     usageTileStopped: 'Este turno se detuvo porque se agotó tu uso de IA.',
   },
   fr: {
@@ -123,14 +92,7 @@ export const WASDENGINE_USAGE_TILE_MESSAGES: { readonly en: Messages; readonly [
     usageTileBiggerPlan: 'Un forfait supérieur',
     usageTilePlanMore: "Plus d'utilisation d'IA chaque mois.",
     usageTileUpgrade: 'Mettre à niveau',
-    usageTilePlans: 'Voir les forfaits',
-    usageTileRechargeOffer: "{price} pour de nouveaux crédits chaque fois qu'il vous en reste peu.",
-    usageTileRechargeBuys: "De nouveaux crédits chaque fois que vous n'en avez plus.",
-    usageTileRechargeOn: 'Elle est activée. Votre prochain message achètera des crédits.',
     usageTileRechargeKeepsReset: "Elle n'utilisera pas de réinitialisation à votre place.",
-    usageTileRechargeCapped: 'Elle a déjà acheté autant de crédits que possible ce mois-ci.',
-    usageTileTurnOn: 'Activer',
-    usageTileTurnOnRecharge: 'Activer la recharge automatique',
     usageTileStopped: "Ce tour s'est arrêté, car votre utilisation d'IA était épuisée.",
   },
   de: {
@@ -145,14 +107,7 @@ export const WASDENGINE_USAGE_TILE_MESSAGES: { readonly en: Messages; readonly [
     usageTileBiggerPlan: 'Ein größerer Tarif',
     usageTilePlanMore: 'Jeden Monat mehr KI-Nutzung.',
     usageTileUpgrade: 'Upgraden',
-    usageTilePlans: 'Tarife ansehen',
-    usageTileRechargeOffer: 'Kauft jedes Mal für {price} neues Guthaben, wenn es zur Neige geht.',
-    usageTileRechargeBuys: 'Kauft jedes Mal neues Guthaben, wenn es aufgebraucht ist.',
-    usageTileRechargeOn: 'Die Aufladung ist aktiv. Ihre nächste Nachricht kauft neues Guthaben.',
     usageTileRechargeKeepsReset: 'Ein Reset wird dabei nicht eingelöst.',
-    usageTileRechargeCapped: 'Sie hat diesen Monat bereits so oft Guthaben gekauft, wie sie darf.',
-    usageTileTurnOn: 'Aktivieren',
-    usageTileTurnOnRecharge: 'Automatische Aufladung aktivieren',
     usageTileStopped: 'Diese Runde wurde beendet, weil Ihre KI-Nutzung aufgebraucht war.',
   },
   ru: {
@@ -167,14 +122,7 @@ export const WASDENGINE_USAGE_TILE_MESSAGES: { readonly en: Messages; readonly [
     usageTileBiggerPlan: 'Более высокий тариф',
     usageTilePlanMore: 'Увеличенный лимит ИИ каждый месяц.',
     usageTileUpgrade: 'Улучшить тариф',
-    usageTilePlans: 'Посмотреть тарифы',
-    usageTileRechargeOffer: 'Покупает кредиты за {price} каждый раз, когда их остается мало.',
-    usageTileRechargeBuys: 'Покупает кредиты каждый раз, когда они заканчиваются.',
-    usageTileRechargeOn: 'Автопополнение включено. Со следующим сообщением вы купите кредиты.',
     usageTileRechargeKeepsReset: 'Сброс при этом не применяется.',
-    usageTileRechargeCapped: 'В этом месяце оно уже купило кредиты максимальное число раз.',
-    usageTileTurnOn: 'Включить',
-    usageTileTurnOnRecharge: 'Включить автопополнение',
     usageTileStopped: 'Этот ход остановлен, потому что лимит ИИ исчерпан.',
   },
   pt: {
@@ -189,14 +137,7 @@ export const WASDENGINE_USAGE_TILE_MESSAGES: { readonly en: Messages; readonly [
     usageTileBiggerPlan: 'Um plano maior',
     usageTilePlanMore: 'Mais uso de IA todo mês.',
     usageTileUpgrade: 'Fazer upgrade',
-    usageTilePlans: 'Ver planos',
-    usageTileRechargeOffer: 'Mais créditos por {price} sempre que restarem poucos.',
-    usageTileRechargeBuys: 'Mais créditos sempre que eles acabarem.',
-    usageTileRechargeOn: 'Está ativada. Sua próxima mensagem compra mais créditos.',
     usageTileRechargeKeepsReset: 'Ela não usará uma redefinição por você.',
-    usageTileRechargeCapped: 'Ela já comprou créditos o máximo de vezes permitido neste mês.',
-    usageTileTurnOn: 'Ativar',
-    usageTileTurnOnRecharge: 'Ativar a recarga automática',
     usageTileStopped: 'Este turno parou porque seu uso de IA se esgotou.',
   },
 }

@@ -8,8 +8,7 @@
  * something else to a field for the user's own words. A page that an answer leads to opens in the browser, and the card
  * that names it stays until the user closes it or the account has a plan.
  */
-import { useCallback, type ReactNode } from 'react'
-import { Button, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { ReactNode } from 'react'
 import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 // Type-only: the `useMediaQuery` standard prop merge.
 import type {} from '@deepseek-ai/dsh-client-ui-responsive/client'
@@ -29,10 +28,10 @@ import type { WasdengineCheckoutQuestionKey } from './locales/wasdengine-checkou
 import { dollars, pageLanguage, PLAN_NAMES } from './wasdengine-allowance.tsx'
 import type { WasdengineAccountKey } from './wasdengine-copy.ts'
 import { proOfferLabel, proOfferTerms } from './wasdengine-pro-offer-copy.ts'
-import { SHORT_WINDOW, TOOLTIP_WIDTH } from './wasdengine-promotion-card.tsx'
-import cardCss from './wasdengine-promotion-card.module.css'
+import { SHORT_WINDOW } from './wasdengine-promotion-card.tsx'
 import {
-  createAccountQuestion, QuestionCardView, type AccountQuestion, type QuestionAnswers, type QuestionCard, type QuestionWords,
+  createAccountQuestion, QuestionCardView, type AccountQuestion, type QuestionAnswers, type QuestionCard, type QuestionPage,
+  type QuestionWords,
 } from './wasdengine-question-card.tsx'
 
 type Translate = PropsLocale<'settings.account'>['t']
@@ -102,11 +101,6 @@ export interface WasdengineCheckoutQuestionInjected {
 export type WasdengineCheckoutQuestionProps =
   PropsRuntime<'sidebar.footer.action'> & PropsLocale<'settings.account'> & InjectFace<WasdengineCheckoutQuestionInjected>
 
-/** What a card says, with the button that opens a page, if any. */
-interface CardWords extends QuestionWords {
-  readonly button?: { readonly label: string; readonly offer: AccountCheckoutOffer }
-}
-
 /** Why the card was declined, in the words of the account copy. */
 const DECLINES = {
   funds: 'checkoutDeclinedFunds',
@@ -144,6 +138,11 @@ function cardAdvice({ decline, ways }: AccountCheckoutFollowUp, t: Translate): s
   return decline === undefined ? advice : t('checkoutCardText', { reason: t(DECLINES[decline]), advice })
 }
 
+/** @param offer - a plan's terms. @param label - what the button says. @param t - the account copy. @returns the page of the offer. */
+function offerPage(offer: AccountCheckoutOffer, label: string, t: Translate): QuestionPage {
+  return { label, terms: proOfferTerms(offer, t), url: offer.url }
+}
+
 /**
  * What the card says once an answer was kept: the page that the answer leads to, or thanks.
  * @param answer - the user's answer.
@@ -151,28 +150,28 @@ function cardAdvice({ decline, ways }: AccountCheckoutFollowUp, t: Translate): s
  * @param t - the account copy.
  * @returns the card's words.
  */
-function followUpWords(answer: CheckoutAnswer, followUp: AccountCheckoutFollowUp, t: Translate): CardWords {
+function followUpWords(answer: CheckoutAnswer, followUp: AccountCheckoutFollowUp, t: Translate): QuestionWords {
   const { offer } = followUp
   if (offer !== undefined) {
     const label = offer.plan === 'pro' ? proOfferLabel(offer, t) : t('checkoutUpgrade', { plan: PLAN_NAMES[offer.plan] })
     if (answer === 'too_expensive') return {
       drawing: gift, title: t('checkoutCheaperTitle', { price: dollars(firstMonthCents(offer)) }), text: proOfferTerms(offer, t),
-      button: { label, offer },
+      page: offerPage(offer, label, t),
     }
     if (answer === 'ongoing_charges') return {
       drawing: calendar, title: t('checkoutOneMonthTitle'), text: t('checkoutOneMonthText', { plan: PLAN_NAMES[offer.plan] }),
-      button: { label, offer },
+      page: offerPage(offer, label, t),
     }
     if (answer === 'card_problem') return {
       drawing: cardDrawing, title: t('checkoutCardTitle'), text: cardAdvice(followUp, t),
-      button: { label: t('checkoutTryAgain'), offer },
+      page: offerPage(offer, t('checkoutTryAgain'), t),
     }
   }
   return { drawing: heart, title: t('questionThanks'), text: t(THANKS[answer]) }
 }
 
 /** @param card - what the card shows, or null. @param t - the account copy. @returns the card's words, or undefined. */
-function cardWords(card: CheckoutCard | null, t: Translate): CardWords | undefined {
+function cardWords(card: CheckoutCard | null, t: Translate): QuestionWords | undefined {
   if (card === null) return undefined
   if (card.step === 'next') return followUpWords(card.answer, card.followUp, t)
   const title = t('checkoutTitle')
@@ -193,20 +192,10 @@ export function WasdengineCheckoutQuestion({
   const short = useMediaQuery(SHORT_WINDOW)
   const card = useCheckoutCard(current => current)
   const says = cardWords(card, t)
-  const url = says?.button?.offer.url
-  const openPage = useCallback((): void => { window.open(url, '_blank', 'noopener,noreferrer') }, [url])
   if (card === null || says === undefined) return null
-  const { button } = says
-  const terms = button === undefined ? '' : proOfferTerms(button.offer, t)
   return (
     <QuestionCardView key={card.question.visit} wide={wide} short={short} card={card} says={says} answers={CHECKOUT_ANSWERS}
-      prompt={{ label: t('checkoutWords'), optional: false }} thanks={card.step === 'next' && button === undefined}
-      answer={answerCheckout} back={backToAnswers} close={closeCheckout} openSidebar={openSidebar} t={t}>
-      {button !== undefined && (
-        <Tooltip label={terms} delayMs={500} maxWidth={TOOLTIP_WIDTH} disabled={terms === says.text}>
-          <Button variant="primary" size="sm" className={cardCss.use} onClick={openPage}>{button.label}</Button>
-        </Tooltip>
-      )}
-    </QuestionCardView>
+      prompt={{ label: t('checkoutWords'), optional: false }} thanks={card.step === 'next' && says.page === undefined}
+      answer={answerCheckout} back={backToAnswers} close={closeCheckout} openSidebar={openSidebar} t={t} />
   )
 }

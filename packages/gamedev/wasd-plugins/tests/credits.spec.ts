@@ -9,8 +9,8 @@ import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
   connectedAgent, connectedCallCredits, connectedMusicCredit, CREDITS_FILE, creditNames, CreditsLedger, isGameWork, MAX_ADDON_CREDITS,
-  MAX_AGENT_MODELS, MAX_MODEL_CREDITS, modelName, MUSIC_FILE, namesProject, projectMusic, providerToolCredit, readAddonCredits, readCredits,
-  sessionCallCredits, sessionToolCredit,
+  MAX_AGENT_MODELS, MAX_MODEL_CREDITS, MAX_MODEL_ID_CREDITS, modelName, MUSIC_FILE, namesProject, projectMusic, providerToolCredit,
+  readAddonCredits, readCredits, sessionCallCredits, sessionToolCredit,
 } from '../src/credits.ts'
 import { STATE_DIR } from '../src/state.ts'
 
@@ -49,9 +49,11 @@ describe('tool names', () => {
   it('credits ACE Music or Stable Audio instead of ElevenLabs for a Session\'s piece whose metadata names a model of theirs', () => {
     expect(sessionCallCredits('elevenlabs_music', { model: 'ace-music-v1-flash' })).toEqual(['ace-music'])
     expect(sessionCallCredits('elevenlabs_music', { model: 'stable-audio-3-medium' })).toEqual(['stable-audio'])
-    for (const meta of [{ model: 'music_v2_5' }, { model: 'music-of-a-later-version' }, { model: 3 }, undefined, null, 'ace-music-v1-flash', { models: 'ace-music-v1-flash' }]) {
+    for (const meta of [{ model: 'music_v2_5' }, { model: 3 }, { model: 'no model id' }, undefined, null, 'ace-music-v1-flash', { models: 'ace-music-v1-flash' }]) {
       expect(sessionCallCredits('elevenlabs_music', meta), JSON.stringify(meta)).toEqual(['elevenlabs'])
     }
+    // The service may compose with a model that is newer than this version, which goes by its id.
+    expect(sessionCallCredits('elevenlabs_music', { model: 'music-model-9' })).toEqual(['model:music-model-9'])
     expect(sessionCallCredits('elevenlabs_speech', { model: 'ace-music-v1-flash' })).toEqual(['elevenlabs'])
     expect(sessionCallCredits('read', { model: 'ace-music-v1-flash' })).toEqual([])
     expect(creditNames({ models: [], tools: ['godot', 'elevenlabs', 'ace-music', 'stable-audio'], addons: [] })).toEqual(['Godot', 'ElevenLabs', 'ACE Music', 'Stable Audio'])
@@ -62,9 +64,9 @@ describe('tool names', () => {
       [{ models: ['gemini-nano-banana-3'] }, ['nano-banana']],
       [{ models: ['muse-image-2.0', 'gemini-nano-banana-3'] }, ['muse-image', 'nano-banana']],
       [{ models: ['ming-image-0.2-design'] }, ['ming-image']],
-      // A model of a later version credits nothing here, rather than another model.
-      [{ models: ['image-model-9', 'muse-image-2.0'] }, ['muse-image']],
-      [{ models: ['image-model-9', 3] }, []],
+      // A model that is newer than this version goes by its id, and what is no model id credits nothing.
+      [{ models: ['image-model-9', 'muse-image-2.0', 'image-model-9'] }, ['model:image-model-9', 'muse-image']],
+      [{ models: [3, '', '../image', 'an image model', 'x'.repeat(65)] }, []],
       // A result of an image tool that names no models is Nano Banana's.
       ...[undefined, null, {}, { models: 'muse-image-2.0' }, { model: 'muse-image-2.0' }].map((meta): [unknown, string[]] => [meta, ['nano-banana']]),
     ]
@@ -75,7 +77,8 @@ describe('tool names', () => {
     }
     expect(await connectedCallCredits({ provider: 'godot', tool: 'godot_run', args: {} })).toEqual(['godot'])
     expect(await connectedCallCredits({ provider: 'wasd', tool: 'wasd_export_web', args: {} })).toEqual([])
-    expect(creditNames({ models: [], tools: ['nano-banana', 'muse-image', 'ming-image'], addons: [] })).toEqual(['Nano Banana', 'Muse Image', 'Ming Image'])
+    expect(creditNames({ models: [], tools: ['nano-banana', 'muse-image', 'ming-image', 'model:image-model-9'], addons: [] }))
+      .toEqual(['Nano Banana', 'Muse Image', 'Ming Image', 'image-model-9'])
   })
 
   it('cleans model names and names every credit', () => {
@@ -132,6 +135,25 @@ describe('CreditsLedger', () => {
     const credits = await readCredits(dir)
     expect(credits.models).toEqual(Array.from({ length: MAX_MODEL_CREDITS }, (_, index) => ({ name: `Model ${index + 2}` })))
     expect(credits.tools).toEqual(['godot', 'blender', 'elevenlabs', 'nano-banana', 'polyhaven', 'ambientcg'])
+  })
+
+  it('credits models that this version does not know by their ids, after the tools, until a version knows them', async () => {
+    const dir = await project()
+    const ledger = new CreditsLedger()
+    await ledger.add(dir, [], ['model:image-model-9', 'godot'])
+    await ledger.connected(CLAUDE_CODE, dir, ['model:music-model-9', 'nano-banana', 'model:image-model-9'])
+    expect(await file(dir)).toMatchObject({ tools: ['godot', 'nano-banana', 'model:image-model-9', 'model:music-model-9'] })
+    // A release uploads them, with the model of a piece whose call ended in an error, which only the music record names.
+    await writeFile(join(dir, STATE_DIR, MUSIC_FILE), JSON.stringify({ format: 1, pieces: [{ path: 'audio/menu.mp3', model: 'music-model-10' }] }))
+    const released = await ledger.release(dir, 'godot', undefined)
+    expect(released.tools).toEqual(['godot', 'nano-banana', 'model:image-model-9', 'model:music-model-9', 'model:music-model-10'])
+    expect(creditNames(released)).toEqual(['Claude Code', 'Godot', 'Nano Banana', 'image-model-9', 'music-model-9', 'music-model-10'])
+    // Past the limit the earliest drop out, and no tool does.
+    await ledger.add(dir, [], Array.from({ length: MAX_MODEL_ID_CREDITS }, (_, index) => `model:later-${index}` as const))
+    expect((await readCredits(dir)).tools).toEqual(['godot', 'nano-banana', ...Array.from({ length: MAX_MODEL_ID_CREDITS }, (_, index) => `model:later-${index}`)])
+    // An id that an older version of the app wrote credits the model's tool in a version that knows the model.
+    await writeFile(join(dir, STATE_DIR, CREDITS_FILE), JSON.stringify({ format: 1, models: [], tools: ['model:muse-image-2.0', 'model:', 'model:../x', 'model:image-model-9'] }))
+    expect((await readCredits(dir)).tools).toEqual(['muse-image', 'model:image-model-9'])
   })
 
   it('changes one file in turn for two paths of one folder, so neither path loses the other\'s credits', async () => {

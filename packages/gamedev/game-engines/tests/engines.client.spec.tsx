@@ -341,6 +341,24 @@ describe('the row in Settings › General', () => {
     expect(install).not.toHaveBeenCalled()
   })
 
+  it('says that WASD Engine runs no Unreal Engine from Epic Games, to a user who builds games with Unreal and has yet to accept the license', () => {
+    const ownBuild = 'WASD Engine now runs only its own build of Unreal Engine, no longer one from Epic Games. Accept Epic\'s license to install it.'
+    const { container } = row(chosen(['godot', 'unreal']))
+    const card = within(container.querySelector<HTMLElement>('[data-engine="unreal"]')!)
+    expect(card.getByText(ownBuild)).toBeTruthy()
+    expect(card.getByRole('button', { name: 'Accept and install' })).toBeTruthy()
+    for (const snapshot of [
+      chosen(['godot']),
+      chosen(['unreal'], {}, [GODOT, { id: 'unreal', state: 'missing' }]),
+      chosen(['unreal'], {}, [GODOT, { id: 'unreal', state: 'installing' }]),
+      chosen(['unreal'], {}, [GODOT, { id: 'unreal', state: 'ready', version: '5.9.0', terms: TERMS }]),
+    ]) {
+      cleanup()
+      row(snapshot)
+      expect(screen.queryByText(ownBuild)).toBeNull()
+    }
+  })
+
   it('keeps high-fidelity MetaHumans optional, cancellable and independent of the engine switches', async () => {
     const snapshot = (metaHumanCloud: NonNullable<GameEngineView['metaHumanCloud']>, enabled = true) =>
       chosen(enabled ? ['unreal'] : ['godot'], {}, [GODOT, { id: 'unreal', state: 'ready', metaHumanCoreData: 'included', metaHumanCloud }])

@@ -4,11 +4,13 @@
  * caller reads alike. Each caller names how its failures read ({@link SiteFailures}), so they keep its error class and
  * words. A failure to reach the site names the reasons that `fetch` wraps. A file body ({@link SiteFile}) is read from
  * one open handle as the request sends it, and an upload that breaks off before the whole file was read is sent again.
+ * One whose answer was lost after that is looked up on the site, which may have stored the file all the same.
  * @module @deepseek-ai/dsh-wasd-plugins/src/site-client
  */
 import type { FileHandle } from 'node:fs/promises'
 import { open } from 'node:fs/promises'
 import { setTimeout } from 'node:timers/promises'
+import type { Dispatcher } from 'undici'
 import { fetchFailureText } from '@deepseek-ai/dsh-game-mcp/kit'
 import { z } from 'zod'
 
@@ -52,6 +54,16 @@ export interface SiteFile {
   readonly file: string
   /** Its `content-type`. */
   readonly type: string
+  /**
+   * Reads what the site stored of this upload, for one whose answer was lost after the whole file was sent: the JSON
+   * that the upload's own answer would have held, or undefined while the site has not stored it. When it throws, that
+   * stays open, and the next look asks again. An upload without it is not looked up, and it must be one whose file
+   * replaces what an earlier upload of it stored, because it may be sent twice.
+   * @param site - the client's own calls, with the time limit of one look.
+   * @param bytes - the file's size.
+   * @returns the upload's answer, or undefined.
+   */
+  readonly stored?: (site: SiteClient, bytes: number) => Promise<object | undefined>
 }
 
 /**
@@ -60,10 +72,66 @@ export interface SiteFile {
  */
 export const UPLOAD_RETRY_MS: readonly number[] = [2_000, 8_000]
 
+/**
+ * Milliseconds a file upload waits for the site's answer once the file is sent, and then for each part of that answer:
+ * as long as the site holds a connection open without traffic. The site answers once it has stored the file, which for
+ * a large build can take longer than the 300 s that `fetch` waits by itself.
+ */
+const UPLOAD_ANSWER_MS = 650_000
+
+/** Milliseconds before each look for a file whose upload lost its answer, three minutes in all. */
+const LOOK_MS: readonly number[] = [0, 5_000, 10_000, 15_000, 30_000, 60_000, 60_000]
+
+/** Bytes of a file for which the looks go on for another minute, as the site stores a large build for minutes. */
+const BYTES_PER_LOOK = 480 * 1024 * 1024
+
+/** Milliseconds one look may take. */
+const LOOK_TIMEOUT_MS = 30_000
+
+/**
+ * When to look for a file whose upload lost its answer: at once, then at growing intervals for three minutes, past
+ * which a server that the site is replacing stores nothing more, and for another minute per 480 MiB of the file.
+ * @param bytes - the file's size.
+ * @returns the milliseconds before each look.
+ */
+function lookPausesMs(bytes: number): readonly number[] {
+  return [...LOOK_MS, ...Array.from({ length: Math.floor(bytes / BYTES_PER_LOOK) }, () => 60_000)]
+}
+
 /** Bytes read from an uploaded file at a time. */
 const UPLOAD_CHUNK_BYTES = 1024 * 1024
 
-const ErrorJson = z.object({ error: z.object({ message: z.string(), type: z.string().optional(), code: z.string().optional() }) })
+const ErrorJson = z.object({
+  // `error` in the site's own answers. A load balancer or a proxy that answers in the site's place has another body.
+  type: z.string().optional(),
+  error: z.object({ message: z.string(), type: z.string().optional(), code: z.string().optional() }),
+})
+
+/** An attempt of a file upload that ended without an answer of the site's. */
+interface LostUpload {
+  /** Whether the whole file was read, so that the site may have stored it. */
+  readonly whole: boolean
+  /** The file's size. */
+  readonly bytes: number
+}
+
+/**
+ * How one attempt of a file upload ended: with the site's answer, with a server's on the way that answered in its place
+ * ({@link fromGateway}), or with a connection that failed.
+ */
+type UploadEnd =
+  | { readonly kind: 'answered'; readonly response: Response }
+  | LostUpload & { readonly kind: 'gateway'; readonly response: Response }
+  | LostUpload & { readonly kind: 'broken'; readonly error: unknown }
+
+/**
+ * What the looks for a lost upload found: its answer, that the site had not stored it at the last look, or nothing, as
+ * the last look failed.
+ */
+type Lookup = { readonly kind: 'stored'; readonly response: Response } | { readonly kind: 'absent' | 'unknown' }
+
+/** The end of the error of an upload that the site may have stored. */
+const MAYBE_STORED = ' The whole file was sent before the connection broke, so WASD Engine may have stored it.'
 
 /** One caller's view of the site's API. */
 export class SiteClient {
@@ -85,9 +153,14 @@ export class SiteClient {
   /**
    * Send one request to the site's API. A file body is read from one open handle as the request sends it, so a program
    * that touches the file meanwhile, such as a backup or a virus scanner, does not break the upload, and its length is
-   * declared. An upload that breaks off before the whole file was read is sent again after each of the client's retry
-   * delays: the site stores nothing of a body it did not get whole. One that breaks off after the whole file was read may
-   * have been stored, so it fails at once, and says so. The answer to a file upload is read whole before the file closes.
+   * declared. The answer to a file upload is read whole before the file closes.
+   *
+   * An upload that breaks off before the whole file was read is sent again after each of the client's retry delays: the
+   * site stores nothing of a body it did not get whole. One that breaks off later may have been stored, or may still be
+   * stored, so it is never sent again. The client looks for it ({@link SiteFile.stored}) and answers with what the site
+   * stored, or fails, saying what it knows. An upload that a server on the way answers in the site's place with a 502
+   * or 504, as when a deploy of the site cuts it off, is sent once more, unless the client finds it on the site first,
+   * or cannot look.
    * @param method - HTTP method.
    * @param path - path on the site, with any query.
    * @param body - the request body, if any.
@@ -106,33 +179,72 @@ export class SiteClient {
   }
 
   private async upload(method: string, path: string, body: SiteFile): Promise<Response> {
-    for (let attempt = 1; ; attempt++) {
-      const handle = await open(body.file, 'r')
-      let failure: { readonly error: unknown; readonly whole: boolean }
-      try {
-        const { size } = await handle.stat()
-        const progress = { read: 0 }
-        try {
-          const response = await this.send(method, path, { data: fileStream(handle, size, progress), type: body.type }, size)
-          const { status, statusText, headers } = response
-          return new Response(await response.arrayBuffer(), { status, statusText, headers })
-        } catch (error) {
-          if (this.signal.aborted) throw error
-          failure = { error, whole: progress.read >= size }
+    let breaks = 0
+    let resent = false
+    for (;;) {
+      const end = await this.sendFile(method, path, body)
+      if (end.kind === 'answered') return end.response
+      const looked = end.whole && body.stored !== undefined ? await this.lookUp(body.stored, end.bytes) : undefined
+      if (looked?.kind === 'stored') return looked.response
+      if (end.kind === 'gateway') {
+        if (looked?.kind === 'unknown') {
+          throw this.failures.error(`Cannot reach WASD Engine at ${this.access.origin}: a server on the way answered HTTP ${String(end.response.status)}.${MAYBE_STORED}`)
         }
-      } finally {
-        await handle.close()
+        if (resent) return end.response
+        resent = true
+        await setTimeout(this.uploadRetryMs[0], undefined, { signal: this.signal })
+        continue
       }
-      if (failure.whole) {
-        throw this.unreachable(failure.error, ' The whole file was sent before the connection broke, so WASD Engine may have stored it.')
+      if (looked?.kind === 'absent') {
+        throw this.failures.error(`The connection to WASD Engine at ${this.access.origin} broke after the whole file was sent: ${fetchFailureText(end.error)}. WASD Engine had still not stored it minutes later, but may do so yet: look at the game's page before you ${this.failures.again}.`, undefined, { cause: end.error })
       }
-      const delay = this.uploadRetryMs[attempt - 1]
+      if (end.whole) throw this.unreachable(end.error, MAYBE_STORED)
+      const delay = this.uploadRetryMs[breaks]
+      breaks++
       if (delay === undefined) {
-        const times = attempt === 1 ? '' : `, ${String(attempt)} times`
-        throw this.unreachable(failure.error, ` The upload broke off before the whole file was sent${times}.`)
+        const times = breaks === 1 ? '' : `, ${String(breaks)} times`
+        throw this.unreachable(end.error, ` The upload broke off before the whole file was sent${times}.`)
       }
       await setTimeout(delay, undefined, { signal: this.signal })
     }
+  }
+
+  private async sendFile(method: string, path: string, body: SiteFile): Promise<UploadEnd> {
+    const handle = await open(body.file, 'r')
+    try {
+      const { size: bytes } = await handle.stat()
+      const progress = { read: 0 }
+      try {
+        const sent = { data: fileStream(handle, bytes, progress), type: body.type }
+        const answer = await this.send(method, path, sent, bytes)
+        const { status, statusText, headers } = answer
+        const response = new Response(await answer.arrayBuffer(), { status, statusText, headers })
+        if (await fromGateway(response)) return { kind: 'gateway', response, whole: progress.read >= bytes, bytes }
+        return { kind: 'answered', response }
+      } catch (error) {
+        if (this.signal.aborted) throw error
+        return { kind: 'broken', error, whole: progress.read >= bytes, bytes }
+      }
+    } finally {
+      await handle.close()
+    }
+  }
+
+  private async lookUp(stored: NonNullable<SiteFile['stored']>, bytes: number): Promise<Lookup> {
+    let kind: 'absent' | 'unknown' = 'unknown'
+    for (const pause of lookPausesMs(bytes)) {
+      await setTimeout(pause, undefined, { signal: this.signal })
+      const signal = AbortSignal.any([this.signal, AbortSignal.timeout(LOOK_TIMEOUT_MS)])
+      try {
+        const answer = await stored(new SiteClient(this.access, this.fetchUrl, signal, this.failures), bytes)
+        if (answer !== undefined) return { kind: 'stored', response: Response.json(answer) }
+        kind = 'absent'
+      } catch (_notAnswered) {
+        this.signal.throwIfAborted()
+        kind = 'unknown'
+      }
+    }
+    return { kind }
   }
 
   private async send(method: string, path: string, body: SiteBody | undefined, length?: number): Promise<Response> {
@@ -149,7 +261,8 @@ export class SiteClient {
       // Node's fetch sends a stream body only in half duplex.
       ...body?.data instanceof ReadableStream ? { duplex: 'half' } : {},
     }
-    return await this.fetchUrl(new URL(path, this.access.origin), init)
+    const url = new URL(path, this.access.origin)
+    return await this.fetchUrl(url, length === undefined ? init : await withUploadLimits(init))
   }
 
   private unreachable(error: unknown, note: string): Error {
@@ -159,30 +272,22 @@ export class SiteClient {
 
   /**
    * The caller's error for a response that failed: an expired sign-in, one of the site's codes that reads as a message
-   * of its own, the site's message, or its status when it sent none or failed itself.
+   * of its own, the site's message, or its status when it sent none or a server on the way failed in its place.
    * @param response - the failed response, whose body this reads.
    * @param doing - what the request did, such as `list the game's servers`.
    * @returns the error.
    */
   async failure(response: Response, doing: string): Promise<Error> {
-    let message: string | undefined
-    let code: string | undefined
-    let body: unknown
-    try {
-      body = await response.json()
-    } catch (_notJson) {
-      // SyntaxError: a body that is not JSON fails the schema below, and the status alone explains the failure.
-    }
-    const parsed = ErrorJson.safeParse(body)
-    if (parsed.success) {
-      message = parsed.data.error.message
-      code = parsed.data.error.code ?? parsed.data.error.type
-    }
+    const body = await errorBody(response)
+    const message = body?.error.message
+    const code = body?.error.code ?? body?.error.type
     const { error, again, codes } = this.failures
     if (response.status === 401) return error(`The WASD Engine sign-in has expired. Ask the user to sign in to WASD Engine again, then ${again}.`, code)
     const coded = code === undefined ? undefined : codes?.[code]
     if (coded !== undefined) return error(coded, code)
-    if (response.status >= 500 || message === undefined) return error(`WASD Engine could not ${doing} (HTTP ${response.status}). Try again later.`, code)
+    if (message === undefined || (response.status >= 500 && body?.type !== 'error')) {
+      return error(`WASD Engine could not ${doing} (HTTP ${response.status}). Try again later.`, code)
+    }
     return error(`WASD Engine could not ${doing}: ${message}`, code)
   }
 
@@ -212,9 +317,56 @@ export class SiteClient {
 }
 
 /**
+ * The error JSON of a failed response.
+ * @param response - the response, whose body this reads.
+ * @returns the error, or undefined for any other body.
+ */
+async function errorBody(response: Response): Promise<z.infer<typeof ErrorJson> | undefined> {
+  let body: unknown
+  try {
+    body = await response.json()
+  } catch (_notJson) {
+    // SyntaxError: a body that is not JSON fails the schema below, and the status alone explains the failure.
+  }
+  return ErrorJson.safeParse(body).data
+}
+
+/**
+ * Whether a server on the way, such as the site's load balancer or a proxy, answered a request in the site's place: a
+ * 502 or 504 without the site's own error JSON.
+ * @param response - the answer, whose body stays unread.
+ * @returns true for such an answer.
+ */
+async function fromGateway(response: Response): Promise<boolean> {
+  if (response.status !== 502 && response.status !== 504) return false
+  return (await errorBody(response.clone()))?.type !== 'error'
+}
+
+/* jscpd:ignore-start -- the sound and image plugins wait for the WASD Engine API the same way, and share no runtime
+ * package with this one that may load undici. */
+/**
+ * A request's options with the process's undici dispatcher, which routes by the proxy settings, and the time limits of
+ * an upload: {@link UPLOAD_ANSWER_MS} for the answer's headers and for each part of its body.
+ * @param init - the request's options.
+ * @returns the options to pass to `fetch`.
+ */
+async function withUploadLimits(init: RequestInit): Promise<RequestInit> {
+  const { Dispatcher1Wrapper, getGlobalDispatcher } = await import('undici')
+  const limits = { headersTimeout: UPLOAD_ANSWER_MS, bodyTimeout: UPLOAD_ANSWER_MS }
+  const waiting = getGlobalDispatcher()
+    .compose(dispatch => (options, handler) => dispatch({ ...options, ...limits }, handler))
+  // Dispatcher1Wrapper lets the fetch of an older Node, whose undici is older than this one, use the dispatcher.
+  const dispatcher = new Dispatcher1Wrapper(waiting)
+  // proxy-exempt: the process's dispatcher, which routes by the proxy settings, with the time limits of an upload.
+  const request: RequestInit & { readonly dispatcher: Dispatcher } = { ...init, dispatcher }
+  return request
+}
+/* jscpd:ignore-end */
+
+/**
  * A stream of a file's first `size` bytes, read from its open handle at each byte's position, that counts the bytes it
- * read in `progress`. A file that shrank since its size was read ends the stream short of the declared length, which
- * fails the request.
+ * read in `progress`. It reads nothing ahead of the request, so nothing counts while no connection is open. A file that
+ * shrank since its size was read ends the stream short of the declared length, which fails the request.
  * @param handle - the open file.
  * @param size - bytes to send.
  * @param progress - the bytes read so far.
@@ -234,5 +386,5 @@ function fileStream(handle: FileHandle, size: number, progress: { read: number }
       progress.read += bytesRead
       controller.enqueue(chunk.subarray(0, bytesRead))
     },
-  })
+  }, { highWaterMark: 0 })
 }

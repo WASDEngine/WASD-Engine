@@ -381,6 +381,27 @@ describe('the gameEngines Remote', () => {
     expect(await follow.next()).toEqual({ done: true, value: undefined })
   })
 
+  it.each([
+    ['is cancelled', async (cancel: AbortController, follow: AsyncIterator<GameEnginesView>) => { cancel.abort(); await follow.next() }],
+    ['closes', async (_cancel: AbortController, follow: AsyncIterator<GameEnginesView>) => { await follow.return?.() }],
+  ])('has every engine\'s plugin look out for changes from outside, once per window, until the window %s', async (_end, end) => {
+    const { service } = await start()
+    const looksOut = (id: GameEngineId) => ({ ...provider(id), follow: vi.fn<(signal: AbortSignal) => void>() })
+    const godot = looksOut('godot')
+    const unreal = looksOut('unreal')
+    service.provide(unreal)
+    const cancel = new AbortController()
+    const follow = service.follow(cancel.signal)[Symbol.asyncIterator]()
+    await follow.next()
+    expect(unreal.follow).toHaveBeenCalledOnce()
+    // A plugin that starts later looks out as well, and the others go on.
+    service.provide(godot)
+    await follow.next()
+    expect([godot, unreal].map(({ follow: { mock } }) => mock.calls.map(([signal]) => signal.aborted))).toEqual([[false], [false]])
+    await end(cancel, follow)
+    expect([godot, unreal].map(({ follow: { mock } }) => mock.calls.map(([signal]) => signal.aborted))).toEqual([[true], [true]])
+  })
+
   it('shows an engine whose plugin cannot tell its state as failed, beside the others, and ends when it is cancelled meanwhile', async () => {
     const { service } = await start()
     const godot = provider('godot')

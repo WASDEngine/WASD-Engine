@@ -227,21 +227,23 @@ async function clearAssets(editor: UnrealEditor, unsaved: boolean, folder: strin
 
 /**
  * Refuse a project that a rigged GLB cannot be imported into, before one is built for it. Nothing of the project changes.
- * @param host - the Unreal tools' check of the project's release.
+ * @param host - the Unreal tools' checks of the project.
  * @param version - the Unreal Engine release that runs, `major.minor`.
  * @param projectDir - absolute Unreal project folder.
  * @param name - the person's asset name.
  * @param built - whether the GLB is there already and waits for its import, which looks at the person's folder itself.
  * @param convert - whether the user agreed to convert a project of an older Unreal Engine.
  * @param signal - cancellation.
- * @throws {UnrealError} `UNREAL_PROJECT` for a project of a newer Unreal Engine and for one of an older one before the user
- *   agreed, and `UNREAL_ARGUMENT` for a name that the project's people have already.
+ * @throws {UnrealError} `UNREAL_PROJECT` for a project that no editor opens, such as one of a newer Unreal Engine, with C++
+ *   code, or with a plugin that is missing, and for one of an older Unreal Engine before the user agreed, and
+ *   `UNREAL_ARGUMENT` for a name that the project's people have already.
  */
 export async function checkHumanImport(
-  host: Pick<UnrealHost, 'allowChanges'>, version: string, projectDir: string, name: string, built: boolean, convert: boolean, signal: AbortSignal,
+  host: Pick<UnrealHost, 'allowChanges' | 'check'>, version: string, projectDir: string, name: string, built: boolean, convert: boolean, signal: AbortSignal,
 ): Promise<void> {
   const project = await resolveProject(projectDir, undefined, signal)
   await refuseNewerProject(project, version)
+  await host.check(project, signal)
   if (!convert) await host.allowChanges(project, false, signal)
   const folder = join(project.dir, assetFolder(name, false))
   // The import deletes what an earlier one left unfinished.

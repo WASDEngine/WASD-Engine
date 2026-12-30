@@ -123,6 +123,9 @@ describe('game_create_human in Unreal', () => {
     expect(await readFile(join(made.work, PROJECT), 'utf8')).toBe(older)
     await writeFiles(made.work, { [PROJECT]: '{"EngineAssociation":"5.10"}' })
     for (const convert of [false, true]) await expect(check(convert)).rejects.toThrow('was made with Unreal Engine 5.10')
+    // No editor would open the project with the finished person either.
+    await writeFiles(made.work, { [PROJECT]: '{"Plugins":[{"Name":"Water","Enabled":true}]}' })
+    for (const convert of [false, true]) await expect(check(convert)).rejects.toThrow('Demo uses the plugin Water, which WASD Engine\'s build of Unreal Engine does not have.')
     await writeFiles(made.work, { [PROJECT]: '{}' })
     await expect(check()).resolves.toBeUndefined()
     await writeFiles(made.work, { 'Content/People/Aria/Aria.uasset': '' })

@@ -39,6 +39,16 @@ async function otherRelease(project: UnrealProject, running: string): Promise<Ot
 }
 
 /**
+ * Whether a project belongs to an older Unreal Engine, so that only a user who agreed to convert it lets a call change it.
+ * @param project - the project.
+ * @param running - the release that runs, `major.minor`.
+ * @returns whether it does.
+ */
+export async function isOlderProject(project: UnrealProject, running: string): Promise<boolean> {
+  return (await otherRelease(project, running))?.newer === false
+}
+
+/**
  * Refuse a project of a newer Unreal Engine, whose assets the running one cannot open.
  * @param project - the project.
  * @param running - the release that runs, `major.minor`.

@@ -9,6 +9,7 @@ import sharp from 'sharp'
 import { afterEach, describe, expect, it } from 'vitest'
 import { defaultMargin, findArt, type Art } from '../src/art.ts'
 import { fitArt, rgbaPixels } from '../src/files.ts'
+import type { GeneratedImage } from '../src/types.ts'
 import { callTool, compose, text, type Composition } from './composition.ts'
 import { drawnImage, fakeImage, itemPrompt, solidImage } from './fixtures.ts'
 
@@ -72,17 +73,17 @@ describe('findArt', () => {
 
 describe('fitting art', () => {
   it('fits the art inside a size that is not square, with no margin when the call passes 0', async () => {
-    const data = await drawnImage(SIZE, SIZE, DISC)
-    const pixels = await rgbaPixels({ data, format: 'png', width: SIZE, height: SIZE, model: MODEL })
+    const image: GeneratedImage = { data: await drawnImage(SIZE, SIZE, DISC), format: 'png', width: SIZE, height: SIZE, model: MODEL }
+    const pixels = await rgbaPixels(image)
     const { box, fill } = findArt(pixels)
     if (box === undefined) throw new Error('the disc was not found')
-    const fitted = await fitArt(pixels, box, 300, 200, 0, 'png')
+    const fitted = await fitArt(image, pixels, box, 300, 200, 0, 'png')
     expect([fitted.width, fitted.height]).toEqual([300, 200])
     const raw = await sharp(fitted.data).raw().toBuffer({ resolveWithObject: true })
     const alphaAt = (x: number, y: number): number => raw.data[(y * 300 + x) * 4 + 3] ?? 0
     expect([alphaAt(150, 0), alphaAt(150, 199), alphaAt(150, 100)].every(alpha => alpha > 0)).toBe(true)
     expect(Array.from({ length: 200 }, (_, y) => alphaAt(49, y)).every(alpha => alpha === 0)).toBe(true)
-    const margin = await fitArt(pixels, box, 256, 256, defaultMargin(256, 256, fill), 'webp')
+    const margin = await fitArt(image, pixels, box, 256, 256, defaultMargin(256, 256, fill), 'webp')
     const meta = await sharp(margin.data).metadata()
     expect([meta.format, meta.width, meta.height, meta.hasAlpha]).toEqual(['webp', 256, 256, true])
   })

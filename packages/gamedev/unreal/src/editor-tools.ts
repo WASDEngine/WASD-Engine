@@ -55,21 +55,82 @@ for part in settings:
     task.options.add_pipeline(part)
 unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task]); list(task.imported_object_paths)`
 
-/** Saves what the editor changed, in a function of its own, so that no name of it stays in the agent's scripts. */
-const SAVE_SCRIPT = `
-def _wasd_save():
+/**
+ * Saves what the editor changed, in a function of its own, so that no name of it stays in the agent's scripts; without
+ * `write` it only tells what it would leave unsaved. Unreal reads what an asset uses of a plugin that is missing as nothing,
+ * and would save it like that for good. So an asset stays unsaved whose file refers to the content of such a plugin, or to a
+ * C++ module that is not there and whose classes Unreal's configuration finds nowhere else. A level stays unsaved with an
+ * actor of this kind, since Unreal saves the changed files of a level's actors along with the level.
+ */
+const SAVE_SCRIPT = String.raw`
+def _wasd_save(write):
+    import functools, pathlib, re
     files = unreal.EditorLoadingAndSavingUtils
+    registry = unreal.AssetRegistryHelpers.get_asset_registry()
+    # A soft reference to something that is missing stays in the asset, as text.
+    hard = unreal.AssetRegistryDependencyOptions(include_soft_package_references=False)
+
     def changed():
-        return sorted({package.get_name() for package in [*files.get_dirty_map_packages(), *files.get_dirty_content_packages()]})
+        return {package.get_name(): package for package in [*files.get_dirty_map_packages(), *files.get_dirty_content_packages()]}
+
+    @functools.cache
+    def moved():
+        plugins = unreal.PluginBlueprintLibrary
+        folders = [unreal.Paths.engine_config_dir(), unreal.Paths.project_config_dir()]
+        folders += [f'{plugins.get_plugin_base_dir(name)}/Config' for name in plugins.get_enabled_plugin_names()]
+        redirects = []
+        for folder in folders:
+            for path in pathlib.Path(unreal.Paths.convert_relative_path_to_full(folder)).glob('*.ini'):
+                data = path.read_bytes()
+                text = data.decode('utf-16' if data[:2] in (b'\xff\xfe', b'\xfe\xff') else 'utf-8', 'replace')
+                redirects += re.findall(r'OldName\s*=\s*"?(/Script/\w+)[^,\n]*,\s*NewName\s*=\s*"?(/Script/\w+)', text)
+        return {old for old, new in redirects if unreal.find_package(new)}
+
+    @functools.cache
+    def missing(place):
+        if place.startswith('/Script/'):
+            return not unreal.find_package(place) and place not in moved()
+        return place not in ('/Config', '/Engine', '/Game', '/Memory', '/Temp') and not registry.has_assets(place, True)
+
+    def lacking(asset):
+        uses = [re.match('/Script/[^/]+|/[^/]+', str(name)) for name in registry.get_dependencies(asset, hard) or []]
+        return {use[0].split('/')[-1] for use in uses if use and missing(use[0])}
+
     before = changed()
+    held = {asset: names for asset in before if (names := lacking(asset))}
+    for level in before:
+        root, _, path = level[1:].partition('/')
+        actors = tuple(f'/{root}/{folder}/{path}/' for folder in ('__ExternalActors__', '__ExternalObjects__'))
+        names = set().union(*(names for asset, names in held.items() if asset.startswith(actors)))
+        if names:
+            held[level] = names | held.get(level, set())
     # A level that was never saved has no place in the project yet, and asking for one needs a window.
-    if any(not name.startswith('/Temp/') for name in before):
+    ready = [package for asset, package in before.items() if write and asset not in held and not asset.startswith('/Temp/')]
+    if ready and held:
+        files.save_packages(ready, True)
+    elif ready:
         files.save_dirty_packages(True, True)
     left = changed()
-    return {'saved': [name for name in before if name not in left], 'unsaved': left}
-_wasd_save()`
+    return {
+        'saved': sorted(before.keys() - left.keys()),
+        'unsaved': sorted(left),
+        'lacking': [{'asset': asset, 'names': sorted(held[asset])} for asset in sorted(held)],
+    }
+`
 
-const Saved = z.object({ saved: z.array(z.string()), unsaved: z.array(z.string()) })
+const Saved = z.object({
+  saved: z.array(z.string()),
+  unsaved: z.array(z.string()),
+  lacking: z.array(z.object({ asset: z.string(), names: z.array(z.string()) })),
+})
+
+/** What became of the editor's changes. */
+type SavedChanges = z.infer<typeof Saved>
+
+const list = new Intl.ListFormat('en', { type: 'conjunction' })
+
+/** What became of the changes of a call that saves none. */
+const NOTHING_SAVED: SavedChanges = { saved: [], unsaved: [], lacking: [] }
 
 /** What the editor's tools return for a picture. */
 const ImageResult = z.object({ mimeType: z.string().startsWith('image/'), data: z.string().min(1) })
@@ -77,22 +138,83 @@ const ImageResult = z.object({ mimeType: z.string().startsWith('image/'), data: 
 const SAVED_SCHEMA = {
   saved: { type: 'array', required: true, items: { type: 'string' }, description: 'Assets that the call saved.' },
   unsaved: { type: 'array', required: true, items: { type: 'string' }, description: 'Changed assets that are not on disk, so the game does not have them.' },
+  lacking: {
+    type: 'array',
+    required: true,
+    items: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        asset: { type: 'string', required: true },
+        names: { type: 'array', required: true, items: { type: 'string' }, description: 'Plugins and C++ modules that the asset uses and the editor does not have.' },
+      },
+    },
+    description: 'The unsaved assets that would lose what they use of missing plugins for good if they were saved.',
+  },
 } as const
 
-/** Save the editor's changes when the call asks for it, and say what is on disk. */
-async function save(editor: UnrealEditor, wanted: boolean, signal: AbortSignal): Promise<{ saved: string[]; unsaved: string[] }> {
-  if (!wanted) return { saved: [], unsaved: [] }
+/** Save the editor's changes, or without `write` only look at them, and tell what is on disk. */
+async function runSave(editor: UnrealEditor, write: boolean, signal: AbortSignal): Promise<SavedChanges> {
   // Saving changes no actor, so the editor need not look for actors that it changed.
-  const { value, error } = await editor.python(SAVE_SCRIPT, signal, { levelChanges: false })
+  const { value, error } = await editor.python(`${SAVE_SCRIPT}_wasd_save(${write ? 'True' : 'False'})`, signal, { levelChanges: false })
   if (error !== undefined) throw new UnrealError(`The editor could not save the changes:\n${error}`, UNREAL_ERROR.editor)
   return Saved.parse(value)
 }
 
+/** Save the editor's changes when the call asks for it, and say what is on disk. */
+async function save(editor: UnrealEditor, wanted: boolean, signal: AbortSignal): Promise<SavedChanges> {
+  return wanted ? await runSave(editor, true, signal) : NOTHING_SAVED
+}
+
+/**
+ * Tell whether one of the editor's own tools saves assets by itself, also one that {@link SAVE_SCRIPT} leaves unsaved.
+ * @param tool - its full name.
+ * @param input - the arguments of the call.
+ */
+function savesByItself(tool: string, input: { readonly [name: string]: JsonValue }): boolean {
+  const values = Object.values(input)
+  switch (tool.split('.').slice(-2).join('.')) {
+    case 'AssetToolset.SaveAsset':
+    case 'LevelToolset.SaveActor':
+    case 'LevelToolset.SaveCurrentLevel': return true
+    // Its only switch drops the changes instead.
+    case 'LevelToolset.CommitLevelInstance': return !values.includes(true)
+    // These save what is unsaved when an argument says so.
+    case 'LevelToolset.LoadLevel':
+    case 'EditorAppToolset.CloseEditorForAsset': return values.some(value => typeof value === 'string' && /^(?:\w+::)?save$/iu.test(value))
+    default: return false
+  }
+}
+
+/** Refuse a tool that saves by itself while the editor holds changes that must stay unsaved. */
+async function refuseLoss(editor: UnrealEditor, signal: AbortSignal): Promise<void> {
+  const { lacking } = await runSave(editor, false, signal)
+  if (lacking.length === 0) return
+  throw new UnrealError(
+    `The editor changed assets that would lose for good what they use of missing plugins if they were saved: ${listLacking(lacking)}. This tool saves by itself, so leave `
+    + 'it out: the edit saves the other assets afterwards.',
+    UNREAL_ERROR.editor,
+  )
+}
+
+/** Name the assets that stay unsaved, with what they use of missing plugins. */
+function listLacking(lacking: SavedChanges['lacking']): string {
+  return lacking.map(({ asset, names }) => `${asset} (uses ${list.format(names)})`).join(', ')
+}
+
 /** Say what a call saved. */
-function describeSaved({ saved, unsaved }: { readonly saved: readonly string[]; readonly unsaved: readonly string[] }): string {
+function describeSaved({ saved, unsaved, lacking }: SavedChanges): string {
+  const pathless = unsaved.filter(name => lacking.every(({ asset }) => asset !== name))
+  const [held] = lacking
   return [
     ...saved.length === 0 ? [] : [`Saved ${saved.join(', ')}.`],
-    ...unsaved.length === 0 ? [] : [`Not saved: ${unsaved.join(', ')}. A level that was never saved needs a path first, such as with EditorToolset.LevelToolset.CreateLevel.`],
+    ...pathless.length === 0 ? [] : [`Not saved: ${pathless.join(', ')}. A level that was never saved needs a path first, such as with EditorToolset.LevelToolset.CreateLevel.`],
+    ...held === undefined ? [] : [
+      `Not saved: ${listLacking(lacking)}. The editor has no plugin or C++ module of these names, `
+      + 'and saving an asset would remove for good what it uses of them. Its changes last until the editor ends; unreal_stop with editor: true drops them. '
+      + 'Tell the user, who can bring back a plugin that holds only content by copying its folder into the project\'s Plugins folder. Once the user agreed to lose '
+      + `what is missing, save an asset with unreal_python: unreal.EditorLoadingAndSavingUtils.save_packages([unreal.find_package("${held.asset}")], True)`,
+    ],
   ].join('\n')
 }
 
@@ -266,6 +388,7 @@ export function editorTools(host: UnrealHost, surface: PictureSurface): ToolDefi
           let failure: string | undefined
           for (const { tool, input } of named) {
             try {
+              if (savesByItself(tool, input)) await refuseLoss(editor, exec.signal)
               const result = await readResult(tool, await editor.callTool(tool, input, exec.signal), { keep, images })
               results.push({ tool, ...result === undefined ? {} : { result } })
             } catch (error) {
@@ -289,8 +412,8 @@ export function editorTools(host: UnrealHost, surface: PictureSurface): ToolDefi
     defineTool({
       name: 'unreal_python',
       description: 'Run Python code with Unreal\'s unreal module, in the project\'s windowless editor, or in the running game. Use it for what unreal_edit\'s tools lack, for '
-        + 'loops over many assets or actors, and to read a state. In the editor it can create and change every asset; the changes are saved afterwards. The last '
-        + 'expression is the result; names stay defined for the next call.',
+        + 'loops over many assets or actors, and to read a state. In the editor it can create and change every asset; the changes are saved afterwards, so '
+        + 'leave saving out of the code. The last expression is the result; names stay defined for the next call.',
       parameters: {
         project: PROJECT,
         code: {
@@ -333,7 +456,7 @@ export function editorTools(host: UnrealHost, surface: PictureSurface): ToolDefi
         if (args.where === 'game') {
           const session = host.runs.session(agent)
           const reply = await runGamePython(runningGame(session), args.code, GAME_SCRIPT_MS, exec.signal)
-          return { ...describe(reply), saved: [], unsaved: [], ...takeIssues(session) }
+          return { ...describe(reply), ...NOTHING_SAVED, ...takeIssues(session) }
         }
         const project = await host.project(agent, args.project, exec.signal)
         return await host.editors.use(project.file, exec.signal, async (editor) => {

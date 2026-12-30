@@ -12,7 +12,9 @@
  * ElevenLabs: the Session's result names its model in its metadata, a connected agent's piece is found in the project's
  * music record, `.wasdengine/music.json`, which the ElevenLabs plugin writes with each piece, and every release credits
  * either while that record names a piece of its, so a call that ended in an error after it saved its piece still counts.
- * The image tool's calls credit the models that made their images, which the metadata of its results names.
+ * The image tool's calls credit the models that made their images, which the metadata of its results names. WASD
+ * Engine's service chooses these models, also for versions of the app older than a model, so a model that this version
+ * does not know is credited by its id, which the site turns into the model's name.
  * @module @deepseek-ai/dsh-wasd-plugins/src/credits
  */
 import { mkdir, readFile } from 'node:fs/promises'
@@ -40,6 +42,9 @@ export const MAX_MODEL_NAME = 60
 /** Most connected applications whose named model a project keeps; a new one past it replaces the earliest. */
 export const MAX_AGENT_MODELS = 8
 
+/** Most models unknown to this version that a project credits by their ids; a new one past it replaces the earliest. */
+export const MAX_MODEL_ID_CREDITS = 8
+
 /** Most add-ons a release credits. */
 export const MAX_ADDON_CREDITS = 24
 
@@ -53,6 +58,12 @@ export const TOOL_CREDITS = [
 
 /** A game tool a game can credit. */
 export type ToolCredit = typeof TOOL_CREDITS[number]
+
+/** A model of WASD Engine's service that this version does not know, by the id that the service names it by. */
+export type ModelIdCredit = `model:${string}`
+
+/** What a game's tools can credit: a game tool, or a model that this version does not know. */
+export type MadeWithCredit = ToolCredit | ModelIdCredit
 
 /** An AI model a game credits: WASD Engine's built-in AI, or another model by its name. */
 export type ModelCredit = { readonly builtin: true } | { readonly name: string }
@@ -69,8 +80,8 @@ export interface AddonCredit {
 export interface GameCredits {
   /** AI models, earliest first. */
   readonly models: readonly ModelCredit[]
-  /** Game tools, in {@link TOOL_CREDITS} order. */
-  readonly tools: readonly ToolCredit[]
+  /** Game tools, in {@link TOOL_CREDITS} order, then the models that this version does not know, earliest first. */
+  readonly tools: readonly MadeWithCredit[]
   /** Add-ons, in the order the project installed them; the tool each extends is among `tools`. */
   readonly addons: readonly AddonCredit[]
 }
@@ -97,7 +108,7 @@ export interface AgentModel {
 /** The models and tools a project's credits file holds, and the models its connected agents named. */
 export interface ProjectCredits {
   readonly models: readonly ModelCredit[]
-  readonly tools: readonly ToolCredit[]
+  readonly tools: readonly MadeWithCredit[]
   /** The model each connected application named for the project last, in the order the applications first named one. */
   readonly agents: readonly AgentModel[]
 }
@@ -148,40 +159,52 @@ export function sessionToolCredit(name: string): ToolCredit | undefined {
 /** The ElevenLabs plugin's music tool, for which ACE Music and Stable Audio compose instead of ElevenLabs while they can. */
 export const MUSIC_TOOL = 'elevenlabs_music'
 
-/** What a piece of music credits, by the id of its model in a music result's metadata and in a project's music record. */
-const MUSIC_MODEL_CREDITS: ReadonlyMap<unknown, ToolCredit> = new Map([
+/** The image plugin's tool, whose images the model that WASD Engine chose for each request makes. */
+const IMAGE_TOOL = 'image_generate'
+
+/** What the images and the music of each model credit, by the id that WASD Engine's service names the model by. */
+const MODEL_TOOLS: ReadonlyMap<string, ToolCredit> = new Map([
+  ['gemini-nano-banana-3', 'nano-banana'],
+  ['muse-image-2.0', 'muse-image'],
+  ['ming-image-0.2-design', 'ming-image'],
   ['ace-music-v1-flash', 'ace-music'],
   ['stable-audio-3-medium', 'stable-audio'],
+  ['music_v2_5', 'elevenlabs'],
 ])
+
+/** What the credit of a model that this version does not know begins with, before the model's id. */
+const MODEL_ID_PREFIX = 'model:'
+
+/** A model's id, as WASD Engine's service writes it: a letter or digit, then up to 63 letters, digits, `.`, `_`, or `-`. */
+const MODEL_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/u
+
+/**
+ * What the work of a model of WASD Engine's service credits.
+ * @param model - the model's id, from a result's metadata, a project's music record, or its credits file.
+ * @returns the model's tool, the model by its id when this version does not know it, or undefined for no model id.
+ */
+function modelCredit(model: unknown): MadeWithCredit | undefined {
+  if (typeof model !== 'string' || !MODEL_ID_PATTERN.test(model)) return undefined
+  return MODEL_TOOLS.get(model) ?? `${MODEL_ID_PREFIX}${model}`
+}
 
 /**
  * What a piece of music credits.
  * @param model - the id of the model that composed it.
- * @returns the tool, which is ElevenLabs for each model of its own and one that this version does not know.
+ * @returns the model's credit, which is ElevenLabs for a piece that names no model.
  */
-function musicCredit(model: unknown): ToolCredit {
-  return MUSIC_MODEL_CREDITS.get(model) ?? 'elevenlabs'
+function musicCredit(model: unknown): MadeWithCredit {
+  return modelCredit(model) ?? 'elevenlabs'
 }
-
-/** The image plugin's tool, whose images the model that WASD Engine chose for each request makes. */
-const IMAGE_TOOL = 'image_generate'
-
-/** What an image credits, by the id of its model in an image result's metadata. */
-const IMAGE_MODEL_CREDITS: ReadonlyMap<unknown, ToolCredit> = new Map([
-  ['gemini-nano-banana-3', 'nano-banana'],
-  ['muse-image-2.0', 'muse-image'],
-  ['ming-image-0.2-design', 'ming-image'],
-])
 
 /**
  * What the images of a call credit.
  * @param meta - the metadata of the call's result.
- * @returns the tool of each model that made an image; none for a model that this version does not know, and Nano Banana
- * for a result that names no models.
+ * @returns the credit of each model that made an image, and Nano Banana for a result that names no models.
  */
-function imageCredits(meta: unknown): ToolCredit[] {
+function imageCredits(meta: unknown): MadeWithCredit[] {
   if (typeof meta !== 'object' || meta === null || !('models' in meta) || !Array.isArray(meta.models)) return ['nano-banana']
-  return [...new Set(meta.models.flatMap((model: unknown) => IMAGE_MODEL_CREDITS.get(model) ?? []))]
+  return [...new Set(meta.models.flatMap((model: unknown) => modelCredit(model) ?? []))]
 }
 
 /** File name of a project's music record inside its state folder, which the ElevenLabs plugin writes. */
@@ -194,7 +217,7 @@ export const MUSIC_FILE = 'music.json'
  * @param meta - the result's metadata.
  * @returns the tools, none for a tool no game credits.
  */
-export function sessionCallCredits(name: string, meta: unknown): ToolCredit[] {
+export function sessionCallCredits(name: string, meta: unknown): MadeWithCredit[] {
   if (name === IMAGE_TOOL) return imageCredits(meta)
   if (name === MUSIC_TOOL) return [musicCredit(typeof meta === 'object' && meta !== null && 'model' in meta ? meta.model : undefined)]
   const tool = sessionToolCredit(name)
@@ -225,6 +248,21 @@ function toolCredit(id: string): ToolCredit | undefined {
   return (TOOL_CREDITS as readonly string[]).includes(id) ? id as ToolCredit : undefined
 }
 
+/**
+ * What an entry of a credits file's tools credits: a tool, or a model by its id. An entry that a version older than the
+ * model wrote credits the model's tool once this version knows it.
+ */
+function storedCredit(entry: unknown): MadeWithCredit | undefined {
+  if (typeof entry !== 'string') return undefined
+  return entry.startsWith(MODEL_ID_PREFIX) ? modelCredit(entry.slice(MODEL_ID_PREFIX.length)) : toolCredit(entry)
+}
+
+/** Credits in the order that a project keeps them, each once: see {@link GameCredits.tools}. */
+function ordered(credits: readonly MadeWithCredit[]): MadeWithCredit[] {
+  const byId = new Set(credits.filter(credit => toolCredit(credit) === undefined))
+  return [...TOOL_CREDITS.filter(tool => credits.includes(tool)), ...[...byId].slice(-MAX_MODEL_ID_CREDITS)]
+}
+
 /** Providers whose id is not the id of the tool they credit: the image tool's provider credits the model that makes its images. */
 const PROVIDER_CREDITS: ReadonlyMap<string, ToolCredit> = new Map([['image', 'nano-banana']])
 
@@ -245,7 +283,7 @@ export function providerToolCredit(provider: string): ToolCredit | undefined {
  * @param result - the call, as WASD Engine's MCP server reports it.
  * @returns the tools, none for a provider no game credits.
  */
-export async function connectedCallCredits(result: Pick<GameMcpToolResult, 'provider' | 'tool' | 'args' | 'meta'>): Promise<ToolCredit[]> {
+export async function connectedCallCredits(result: Pick<GameMcpToolResult, 'provider' | 'tool' | 'args' | 'meta'>): Promise<MadeWithCredit[]> {
   if (result.tool === IMAGE_TOOL) return imageCredits(result.meta)
   if (result.tool === MUSIC_TOOL) return [await connectedMusicCredit(result.args.path)]
   const tool = providerToolCredit(result.provider)
@@ -322,19 +360,24 @@ function cleanText(text: string, max: number): string | undefined {
   return cleaned === '' ? undefined : cleaned
 }
 
+/** The name of a credited tool, or the id of a model that this version does not know. */
+function creditName(credit: MadeWithCredit): string {
+  const tool = toolCredit(credit)
+  return tool === undefined ? credit.slice(MODEL_ID_PREFIX.length) : TOOL_NAMES[tool]
+}
+
 /**
  * The names a release's result lists for its credits, as the game's page lists them.
  * @param credits - the credits.
  * @returns the models, then each tool with the add-ons that extend it, such as `Blender with MPFB (MakeHuman)`, then
- * add-ons of no credited tool.
+ * add-ons of no credited tool. A model that this version does not know goes by its id, where the page has its name.
  */
 export function creditNames(credits: GameCredits): string[] {
-  const titles = (host: ToolCredit | undefined) => credits.addons.filter(addon => addon.host === host).map(addon => addon.title)
   return [
     ...credits.models.map(model => 'builtin' in model ? 'WASD Engine\'s built-in AI' : model.name),
     ...credits.tools.map((tool) => {
-      const addons = titles(tool)
-      return addons.length === 0 ? TOOL_NAMES[tool] : `${TOOL_NAMES[tool]} with ${addons.join(', ')}`
+      const addons = credits.addons.filter(addon => addon.host === tool).map(addon => addon.title)
+      return addons.length === 0 ? creditName(tool) : `${creditName(tool)} with ${addons.join(', ')}`
     }),
     ...credits.addons.filter(addon => addon.host === undefined || !credits.tools.includes(addon.host)).map(addon => addon.title),
   ]
@@ -426,7 +469,7 @@ export async function readCredits(projectDir: string): Promise<ProjectCredits> {
     const model = ModelEntry.safeParse(entry)
     if (model.success && !models.some(seen => modelKey(seen) === modelKey(model.data))) models.push(model.data)
   }
-  const tools = TOOL_CREDITS.filter(tool => parsed.data.tools.includes(tool))
+  const tools = ordered(parsed.data.tools.flatMap(entry => storedCredit(entry) ?? []))
   const agents: AgentModel[] = []
   for (const entry of parsed.data.agents ?? []) {
     const agent = AgentEntry.safeParse(entry)
@@ -459,7 +502,7 @@ const MusicRecord = z.object({ format: z.literal(1), pieces: z.array(z.unknown()
 const MusicPiece = z.object({ path: z.string(), model: z.string() })
 
 /** What each piece of a music record credits, by the piece's path in the project, `/`-separated and in lowercase. */
-type RecordedMusic = ReadonlyMap<string, ToolCredit>
+type RecordedMusic = ReadonlyMap<string, MadeWithCredit>
 
 /**
  * What the pieces of a folder's music record credit; undefined for a folder without a record of this format. Two paths that
@@ -469,7 +512,7 @@ type RecordedMusic = ReadonlyMap<string, ToolCredit>
 async function recordedMusic(folder: string): Promise<RecordedMusic | undefined> {
   const record = MusicRecord.safeParse(await readJson(join(folder, STATE_DIR, MUSIC_FILE)))
   if (!record.success) return undefined
-  const pieces = new Map<string, ToolCredit>()
+  const pieces = new Map<string, MadeWithCredit>()
   for (const entry of record.data.pieces) {
     const piece = MusicPiece.safeParse(entry)
     if (!piece.success) continue
@@ -482,7 +525,7 @@ async function recordedMusic(folder: string): Promise<RecordedMusic | undefined>
 /**
  * What the pieces of a project's music record credit. A record that is missing or not this format names no piece.
  * @param projectDir - absolute project folder.
- * @returns each piece's tool, by its path in the project, `/`-separated and in lowercase.
+ * @returns each piece's credit, by its path in the project, `/`-separated and in lowercase.
  * @throws the read's failure for a record that exists but cannot be read.
  */
 export async function projectMusic(projectDir: string): Promise<RecordedMusic> {
@@ -490,13 +533,13 @@ export async function projectMusic(projectDir: string): Promise<RecordedMusic> {
 }
 
 /**
- * The tool that a connected agent's successful `elevenlabs_music` call credits: what the nearest music record above the
- * piece credits the piece to, else ElevenLabs. The ElevenLabs plugin writes that record, in the folder of the piece's game
+ * What a connected agent's successful `elevenlabs_music` call credits: what the nearest music record above the piece
+ * credits the piece to, else ElevenLabs. The ElevenLabs plugin writes that record, in the folder of the piece's game
  * project, before the call ends.
  * @param path - the piece's absolute path, as the call's prepared arguments name it.
- * @returns the tool.
+ * @returns the credit.
  */
-export async function connectedMusicCredit(path: unknown): Promise<ToolCredit> {
+export async function connectedMusicCredit(path: unknown): Promise<MadeWithCredit> {
   if (typeof path !== 'string' || path === '') return 'elevenlabs'
   for (let folder = dirname(path); ; folder = dirname(folder)) {
     // A record that cannot be read credits ElevenLabs, whose tool made the call; the release reads the record again.
@@ -513,14 +556,14 @@ export async function connectedMusicCredit(path: unknown): Promise<ToolCredit> {
  * @param tools - tools to credit.
  * @returns the credits afterwards.
  */
-function merged(current: ProjectCredits, models: readonly ModelCredit[], tools: readonly ToolCredit[]): ProjectCredits {
+function merged(current: ProjectCredits, models: readonly ModelCredit[], tools: readonly MadeWithCredit[]): ProjectCredits {
   const allModels = [...current.models]
   for (const model of models) {
     if (!allModels.some(seen => modelKey(seen) === modelKey(model))) allModels.push(model)
   }
   return {
     models: allModels.slice(-MAX_MODEL_CREDITS),
-    tools: TOOL_CREDITS.filter(tool => current.tools.includes(tool) || tools.includes(tool)),
+    tools: ordered([...current.tools, ...tools]),
     agents: current.agents,
   }
 }
@@ -550,7 +593,7 @@ function replaced(models: readonly ModelCredit[], from: ModelCredit, to: ModelCr
  * @returns the credits afterwards.
  */
 function creditedTo(
-  current: ProjectCredits, agent: ConnectedAgent, named: string | undefined, tools: readonly ToolCredit[],
+  current: ProjectCredits, agent: ConnectedAgent, named: string | undefined, tools: readonly MadeWithCredit[],
 ): ProjectCredits {
   const before = current.agents.find(entry => entry.id === agent.id)
   if (named === undefined) {
@@ -599,7 +642,7 @@ export class CreditsLedger {
   /** The project each connected agent used last. */
   private readonly clientProjects = new Map<string, string>()
   /** Tools each connected agent used before it named a project. */
-  private readonly unattributed = new Map<string, Set<ToolCredit>>()
+  private readonly unattributed = new Map<string, Set<MadeWithCredit>>()
 
   /**
    * Credit models and tools to a project. A call that adds nothing this ledger has not seen in the file writes nothing.
@@ -608,7 +651,7 @@ export class CreditsLedger {
    * @param tools - tools whose calls succeeded for the project.
    * @returns once the file holds them.
    */
-  async add(projectDir: string, models: readonly ModelCredit[], tools: readonly ToolCredit[]): Promise<void> {
+  async add(projectDir: string, models: readonly ModelCredit[], tools: readonly MadeWithCredit[]): Promise<void> {
     await this.apply(projectDir, current => merged(current, models, tools))
   }
 
@@ -623,7 +666,7 @@ export class CreditsLedger {
    * @param model - the name of the model the agent says it is, as the call gave it; undefined when it gave none.
    * @returns once the file holds the credits.
    */
-  async connected(agent: ConnectedAgent, projectDir: string | undefined, tools: readonly ToolCredit[], model?: string): Promise<void> {
+  async connected(agent: ConnectedAgent, projectDir: string | undefined, tools: readonly MadeWithCredit[], model?: string): Promise<void> {
     const target = projectDir ?? this.clientProjects.get(agent.id)
     if (target === undefined) {
       if (tools.length === 0) return
@@ -670,16 +713,16 @@ export class CreditsLedger {
    * @param projectDir - absolute project folder.
    * @param engine - the project's engine, which builds the release.
    * @param model - the model that releases the game, if known.
-   * @returns the project's models; its tools, with the engine, each tool an add-on extends, and ACE Music and Stable
-   * Audio while the project's music record credits them a piece; and its add-ons.
+   * @returns the project's models; its tools, with the engine, each tool an add-on extends, and what the pieces of the
+   * project's music record credit beside ElevenLabs; and its add-ons.
    */
   async release(projectDir: string, engine: GameEngineId, model: ModelCredit | undefined): Promise<GameCredits> {
     const models = model === undefined ? [] : [model]
     const addons = await readAddonCredits(projectDir)
     // A piece that no tool result credited, such as one of a call stopped once the piece was saved. The entries of
-    // ElevenLabs' pieces and of models that this version does not know add nothing, nor does a record that cannot be read.
+    // ElevenLabs' pieces add nothing, nor does a record that cannot be read.
     const music = await projectMusic(projectDir).catch((_unreadable: unknown): RecordedMusic => new Map())
-    const tools: ToolCredit[] = [
+    const tools: MadeWithCredit[] = [
       engine, ...addons.flatMap(addon => addon.host === undefined ? [] : [addon.host]), ...[...music.values()].filter(tool => tool !== 'elevenlabs'),
     ]
     await this.add(projectDir, models, tools)
@@ -688,7 +731,7 @@ export class CreditsLedger {
     return { models: credits.models, tools: credits.tools, addons }
   }
 
-  private claimWaiting(client: string, projectDir: string): ToolCredit[] {
+  private claimWaiting(client: string, projectDir: string): MadeWithCredit[] {
     this.clientProjects.set(client, projectDir)
     const waiting = [...this.unattributed.get(client) ?? []]
     this.unattributed.delete(client)

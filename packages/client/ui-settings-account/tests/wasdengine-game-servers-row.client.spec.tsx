@@ -22,7 +22,7 @@ import { brandAccountDictionaries } from '../src/client/wasdengine-copy.ts'
 import { WasdengineGameServersRow } from '../src/client/wasdengine-game-servers-row.tsx'
 import css from '../src/client/wasdengine-game-servers-row.module.css'
 import {
-  GAME_SERVERS_ROW_ID, GAME_SERVERS_ROW_ORDER, RECHARGE_CARD_ORDER, wasdengineSidebarGameServers,
+  BUY_MORE_CARD_ORDER, GAME_SERVERS_ROW_ID, GAME_SERVERS_ROW_ORDER, wasdengineSidebarGameServers,
 } from '../src/client/wasdengine-sidebar-usage.ts'
 
 afterEach(() => {
@@ -275,7 +275,7 @@ describe('WASD Engine game servers row at the sidebar foot', () => {
     expect(registration!.options).toMatchObject({
       name: 'sidebar.footer.action', id: GAME_SERVERS_ROW_ID, order: GAME_SERVERS_ROW_ORDER, locale: 'settings.account',
     })
-    expect(GAME_SERVERS_ROW_ORDER).toBeLessThan(RECHARGE_CARD_ORDER)
+    expect(GAME_SERVERS_ROW_ORDER).toBeLessThan(BUY_MORE_CARD_ORDER)
     expect(registration!.component).toBe(WasdengineGameServersRow)
     expect((registration!.options.inject as () => unknown)()).toEqual({ hooks: { account } })
     withdraw()

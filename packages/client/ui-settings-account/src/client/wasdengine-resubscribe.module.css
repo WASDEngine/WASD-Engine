@@ -1,36 +1,8 @@
 /* WASD Engine's card at the sidebar foot that takes a cancelled plan up again (fork-owned; wasdengine/FORK.md lists the
-   fork changes). The card, its sentence, and its notes are the auto recharge card's (wasdengine-recharge-card.module.css),
-   the spinner over the button's label is the usage reset dialog's (wasdengine-usage-reset.module.css), and the rail's
-   button is the promotion card's (wasdengine-promotion-card.module.css), with the Pro offer's sparkle and purple, whose
-   place the card takes. */
-.title {
-  overflow-wrap: anywhere;
-  font-size: 13px;
-  font-weight: 500;
-  line-height: 18px;
-  text-wrap: balance;
-  word-break: auto-phrase;
-}
-
-/* The longest labels, such as the German one, wrap. */
-.use {
-  width: 100%;
-  height: auto;
-  min-height: 28px;
-  margin-top: 4px;
-  padding-block: 5px;
-  text-wrap: balance;
-}
-
-.use[aria-disabled='true'] {
-  cursor: default;
-}
-
-.use:focus-visible {
-  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
-  outline-offset: -2px;
-}
-
+   fork changes). The card, its words, and its button are those of the card that sells more AI usage
+   (wasdengine-buy-more.module.css), the spinner over the button's label is the usage reset dialog's
+   (wasdengine-usage-reset.module.css), and the rail's button is the promotion card's
+   (wasdengine-promotion-card.module.css), with the Pro offer's sparkle and purple, whose place the card takes. */
 .rail {
   color: light-dark(#8e63ff, #a585ff);
 }

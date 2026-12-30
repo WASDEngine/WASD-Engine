@@ -53,6 +53,14 @@ export interface UnrealHost {
    */
   readonly project: (agent: Agent, requested: string | undefined, signal: AbortSignal) => Promise<UnrealProject>
   /**
+   * Refuse a project that no editor opens, before long work for it or a question to the user about it.
+   * @param project - the project.
+   * @param signal - cancellation.
+   * @returns once nothing speaks against the project; without an installed engine only its C++ code would. Rejects with
+   *   `UNREAL_PROJECT` that says what the project needs.
+   */
+  readonly check: (project: UnrealProject, signal: AbortSignal) => Promise<void>
+  /**
    * Get a project ready for a call that saves its assets, which only the running Unreal Engine or a newer one opens then.
    * @param project - the project.
    * @param convert - whether the user agreed to convert a project of an older Unreal Engine.

@@ -13,7 +13,7 @@
    another file, so this one names both classes to come before it. */
 .card.dense {
   gap: 6px;
-  padding-block: 8px 10px;
+  padding-block: 8px;
 }
 
 .dense img {
@@ -26,8 +26,8 @@
 }
 
 .dense .answer {
-  min-height: 26px;
-  padding-block: 5px;
+  min-height: 25px;
+  padding-block: 4px;
 }
 
 .answers {

@@ -205,8 +205,15 @@ describe('GameTab runtime', () => {
   it.each([
     [{ state: 'unsupported', message: 'no build for linux-arm64' }, 'Godot is not available on this computer yet.'],
     [{ state: 'unsupported', kind: 'unreal' }, 'Unreal Engine is not available on this computer yet.'],
-    [{ state: 'missing', kind: 'unreal', message: 'Unreal Engine 5.9 is not installed.' }, 'Unreal Engine is not ready yet. Settings → General shows what is missing.'],
-  ] satisfies [GodotRuntimeView, string][])('offers no install where WASD Engine can install nothing: %j', (runtime, text) => {
+    [
+      { state: 'missing', kind: 'unreal', message: 'Unreal Engine 5.9 is not installed.' },
+      'WASD Engine now runs only its own build of Unreal Engine, no longer one from Epic Games. Install it in Settings → General to play the project here.',
+    ],
+    ...(['missing', 'failed'] as const).map((state): [GodotRuntimeView, string] => [
+      { state, kind: 'unreal', cppCode: true },
+      'WASD Engine cannot run this project, because the project or one of its plugins has C++ code. Its build of Unreal Engine runs only projects made with Blueprints.',
+    ]),
+  ] satisfies [GodotRuntimeView, string][])('offers no install where none would help: %j', (runtime, text) => {
     tab(live(state({ runtime })))
     expect(screen.getByText(text)).toBeTruthy()
     expect(screen.queryByRole('button', { name: /install|retry/iu })).toBeNull()

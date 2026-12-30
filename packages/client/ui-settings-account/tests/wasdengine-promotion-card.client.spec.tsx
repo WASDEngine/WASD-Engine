@@ -344,7 +344,7 @@ describe('WASD Engine promotion card at the sidebar foot', () => {
     expect(window.ids()).toEqual(['12', '9'])
   })
 
-  it('registers the card above the auto recharge card with its face, and withdraws it', () => {
+  it('registers the card above the one that sells more AI usage with its face, and withdraws it', () => {
     const registrations: { options: Record<string, unknown>; component: unknown; disposed: boolean }[] = []
     const ctx = {
       slots: {

@@ -28,11 +28,13 @@ export interface ExportHost {
   readonly folder: string
   /**
    * The engine for a build, once it is ready.
+   * @param project - the project to build.
    * @param signal - ends this wait.
    * @returns the engine and WASD Engine's plugin.
-   * @throws {UnrealError} `UNREAL_UNAVAILABLE` whose message says what is missing.
+   * @throws {UnrealError} `UNREAL_PROJECT` for a project with C++ code, and `UNREAL_UNAVAILABLE` whose message says what is
+   *   missing.
    */
-  require(signal: AbortSignal): Promise<ReadyUnreal>
+  require(project: UnrealProject, signal: AbortSignal): Promise<ReadyUnreal>
   /** @returns the engine as it is now, without a wait for one that is still to install; undefined for none. */
   engine(): Promise<UnrealEngine | undefined>
   /**
@@ -104,7 +106,7 @@ export function gameExporter(host: ExportHost): GameEngineExporter {
     projectDir: string, platform: GameExportPlatform, signal: AbortSignal, use: (game: PackagedGame) => Promise<T>,
   ): Promise<T> => {
     const project = await resolveProject(projectDir, undefined, signal)
-    const { engine } = await host.require(signal)
+    const { engine } = await host.require(project, signal)
     const character = misreadPackageFolder(engine, project, host.folder)
     if (character !== undefined) {
       throw new UnrealError(`Unreal Engine cannot package games in ${host.folder}: it misreads ${character} in that path. Ask the user to quit WASD Engine, move its `

@@ -210,7 +210,7 @@ exports[`pins the six declarations for a Session and for connected agents > conn
     "name": "elevenlabs_sound_effect",
   },
   {
-    "description": "Compose music from a description and save it as an .mp3 file: genre, mood, instruments, tempo, and structure, such as "tense orchestral boss battle, driving strings and brass, 150 BPM". Set duration_seconds, and instrumental for background music without vocals. For a song with vocals, say so and what it is about, or give the words to sing. ACE Music v1 Flash (credit: ACE Music, https://acemusic.ai) or Stable Audio 3 Medium composes the piece on WASD Engine's own servers, or ElevenLabs Music v2.5 when they cannot. Do not name artists or songs; describe the sound itself.",
+    "description": "Compose music from a description and save it as an .mp3 file: genre, mood, instruments, tempo, and structure, such as "tense orchestral boss battle, driving strings and brass, 150 BPM". Set duration_seconds, and instrumental for background music without vocals. For a song with vocals, say so and what it is about, or give the words to sing. ACE Music v1 Flash (credit: ACE Music, https://acemusic.ai), Stable Audio 3 Medium, or ElevenLabs Music v2.5 composes the piece, and the result names which. Do not name artists or songs; describe the sound itself.",
     "inputSchema": {
       "properties": {
         "duration_seconds": {
@@ -509,7 +509,7 @@ exports[`pins the six declarations for a Session and for connected agents > sess
     },
   },
   {
-    "description": "Compose music from a description and save it as an .mp3 file: genre, mood, instruments, tempo, and structure, such as "tense orchestral boss battle, driving strings and brass, 150 BPM". Set duration_seconds, and instrumental for background music without vocals. For a song with vocals, say so and what it is about, or give the words to sing. ACE Music v1 Flash (credit: ACE Music, https://acemusic.ai) or Stable Audio 3 Medium composes the piece on WASD Engine's own servers, or ElevenLabs Music v2.5 when they cannot. Do not name artists or songs; describe the sound itself.",
+    "description": "Compose music from a description and save it as an .mp3 file: genre, mood, instruments, tempo, and structure, such as "tense orchestral boss battle, driving strings and brass, 150 BPM". Set duration_seconds, and instrumental for background music without vocals. For a song with vocals, say so and what it is about, or give the words to sing. ACE Music v1 Flash (credit: ACE Music, https://acemusic.ai), Stable Audio 3 Medium, or ElevenLabs Music v2.5 composes the piece, and the result names which. Do not name artists or songs; describe the sound itself.",
     "name": "elevenlabs_music",
     "parameters": {
       "properties": {

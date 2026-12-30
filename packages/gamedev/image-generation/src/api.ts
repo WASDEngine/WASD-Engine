@@ -1,11 +1,11 @@
 /**
  * The WASD Engine API's image route, which makes images with the model that the service chooses for each request and
  * prices them against the signed-in account: `POST /v1/images/generate`. Each call sends the account's token in
- * `x-dsh-auth-token` and never follows redirects, and waits for the answer up to the generation's time limit; the
- * image's download is not part of that limit. The answer names the model in `x-image-model`. A failed call throws
- * {@link ImageRequestError} with a message that says what the agent or the user can do and a code that says what failed,
- * and {@link classifyFailure} tells the set runner what such a failure means for the item and the set.
- * {@link waitingFetch} sends the requests.
+ * `x-dsh-auth-token`, never follows redirects, and waits for the answer up to the generation's time limit; the image's
+ * download is not part of that limit. The answer names the model in `x-image-model`, which may be one that this version
+ * does not know. A failed call throws {@link ImageRequestError} with a message that says what the agent or the user can
+ * do and a code that says what failed, and {@link classifyFailure} tells the set runner what such a failure means for
+ * the item and the set. {@link waitingFetch} sends the requests.
  * @module @deepseek-ai/dsh-image-generation/src/api
  */
 import { z } from 'zod'
@@ -14,7 +14,7 @@ import { HarnessError } from '@deepseek-ai/dsh-error'
 import { fetchFailureText, gatewayStatusFailure, requestNeverSent, retryAfterSeconds, type GatewayPauses, type SetFailure } from '@deepseek-ai/dsh-game-mcp/kit'
 import { deadline, timeoutOf } from '@deepseek-ai/dsh-timeout'
 import { IMAGE_ERROR, type ImageErrorCode } from './errors.ts'
-import type { GeneratedImage, ImageAspectRatio, ImageFormat, ImageSize, SentImage } from './types.ts'
+import type { GeneratedImage, ImageAspectRatio, ImageFormat, ImageSize, PixelSize, SentImage } from './types.ts'
 
 /** Largest image file the client reads; a 4K PNG stays well below it. */
 export const MAX_IMAGE_BYTES = 64 * 1024 * 1024
@@ -203,6 +203,14 @@ export interface GenerationRequest {
   readonly size: ImageSize
   /** Whether the image is made on a transparent background. */
   readonly transparent: boolean
+  /**
+   * The exact size that the file is saved at, for a model that makes any size; every other one goes by `aspectRatio` and
+   * `size`, so the caller looks at the size that came back. Undefined for a file without an exact size, and for one that
+   * the tool is to crop or scale from another shape or size.
+   */
+  readonly exact: PixelSize | undefined
+  /** The type that the file is saved as, for a model that makes any type; every other one answers with its own. */
+  readonly format: ImageFormat
 }
 
 /** The API's error answer, as it words every error it makes itself. */
@@ -268,7 +276,7 @@ export class ImageApi {
 
   /**
    * Make one image.
-   * @param request - the prompt, the images to send, and the image's shape and size.
+   * @param request - the prompt, the images to send, and the image's shape, size, and file.
    * @param signal - cancellation, also of the image's download, which the generation's time limit does not cover; a
    * generation the API finished is still charged.
    * @returns the image file as the API returned it, and the model that made it.
@@ -292,6 +300,9 @@ export class ImageApi {
       size: request.size,
       // Left out when false, the API's default, so an opaque image is also made by an API that predates the field.
       ...request.transparent ? { transparent: true } : {},
+      ...request.exact === undefined ? {} : { width: request.exact.width, height: request.exact.height },
+      // Left out for a PNG, the API's default where a model makes any type, and for a transparent image, always a PNG.
+      ...request.transparent || request.format === 'png' ? {} : { format: request.format },
     }
     let response: Response
     // The time limit covers the wait for the answer alone: its timer is cleared once the answer arrives, and the body,

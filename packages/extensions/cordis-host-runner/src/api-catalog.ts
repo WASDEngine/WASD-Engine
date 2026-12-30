@@ -1225,8 +1225,20 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       {
         signature: '@Remote async setAutoRecharge( enabled: boolean, client: AccountClientMetadata, terms?: AccountRechargeTerms, ): Promise<AccountAutoRechargeChange | null>',
         description: 'WASD Engine: turn the account\'s auto recharge on or off, which the WASD Engine account service offers while a ready balance\'s allowance carries `autoRecharge`; `wasdengine-allowance.ts` validates the reply.',
-        parameters: [{ name: 'enabled', description: 'whether auto recharge should be on.' }, { name: 'client', description: 'identity of the requesting UI for this call.' }, { name: 'terms', description: 'when it charges the card and how much, as the account chose them; absent, it keeps the saved ones.' }],
+        parameters: [{ name: 'enabled', description: 'whether auto recharge should be on.' }, { name: 'client', description: 'identity of the requesting UI for this call.' }, { name: 'terms', description: 'when it charges the card, how much, and the most in a month, as the account chose them; absent, it keeps the saved ones.' }],
         returns: 'the outcome, or null if signed out or the grant changed during the request.',
+      },
+      {
+        signature: '@Remote async saveRechargeTerms(terms: AccountRechargeTerms, client: AccountClientMetadata): Promise<AccountAutoRechargeChange | null>',
+        description: 'WASD Engine: save when the account\'s auto recharge charges the card, how much, and the most in a month, while it is on. The service saves nothing while it is off, as after it was turned off on the website, and never turns it on; `wasdengine-allowance.ts` validates the reply.',
+        parameters: [{ name: 'terms', description: 'when it charges the card, how much, and the most in a month, as the account chose them.' }, { name: 'client', description: 'identity of the requesting UI for this call.' }],
+        returns: 'the outcome, whose `enabled` is false when auto recharge is off, so that nothing was saved; or null if signed out or the grant changed during the request.',
+      },
+      {
+        signature: '@Remote async buyCredits(purchase: AccountCreditsPurchase, client: AccountClientMetadata): Promise<AccountCreditsBought | null>',
+        description: 'WASD Engine: buy the AI usage that a ready balance\'s allowance carries as its `buyCredits`, once. It charges the account\'s saved card at once, and turns auto recharge on where the purchase names its terms, so call it only for the user\'s press of a control that said both. The service charges the price that the control said or nothing, and a call made again for the same press, as after a lost reply, never charges twice; `wasdengine-allowance.ts` validates the reply.',
+        parameters: [{ name: 'purchase', description: 'the press, with what the control that was pressed said.' }, { name: 'client', description: 'identity of the requesting UI for this call.' }],
+        returns: 'what became of the purchase, or null if signed out or the grant changed during the request.',
       },
       {
         signature: '@Remote async resetUsage(reset: AccountUsageResetId, client: AccountClientMetadata): Promise<AccountUsageResetOutcome | null>',
@@ -8318,7 +8330,7 @@ export const EVENT_API: readonly EventApiEntry[] = [
 export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'AccountAllowance',
-    declaration: 'export interface AccountAllowance {\n    readonly remainingPercent: number;\n    readonly remainingShare: number;\n    readonly refreshesAt?: string;\n    readonly creditsPercent?: number;\n    readonly autoRecharge?: AccountAutoRecharge;\n    readonly unlimited?: true;\n    readonly plan?: \'free\' | \'pro\' | \'max\' | \'ultra\';\n    readonly usedUp?: boolean;\n    readonly freeCreditRefused?: true;\n    readonly proOffer?: AccountProOffer;\n    readonly checkoutQuestion?: AccountCheckoutQuestion;\n    readonly cancelledPlan?: AccountCancelledPlan;\n    readonly cancelQuestion?: AccountCancelQuestion;\n    readonly nextPlan?: AccountNextPlan;\n    readonly usageResets?: AccountUsageResets;\n}',
+    declaration: 'export interface AccountAllowance {\n    readonly remainingPercent: number;\n    readonly remainingShare: number;\n    readonly refreshesAt?: string;\n    readonly planEndsAt?: string;\n    readonly creditsPercent?: number;\n    readonly autoRecharge?: AccountAutoRecharge;\n    readonly buyCredits?: AccountCreditsOffer;\n    readonly unlimited?: true;\n    readonly plan?: \'free\' | \'pro\' | \'max\' | \'ultra\';\n    readonly usedUp?: boolean;\n    readonly freeCreditRefused?: true;\n    readonly proOffer?: AccountProOffer;\n    readonly checkoutQuestion?: AccountCheckoutQuestion;\n    readonly cancelledPlan?: AccountCancelledPlan;\n    readonly cancelQuestion?: AccountCancelQuestion;\n    readonly nextPlan?: AccountNextPlan;\n    readonly usageResets?: AccountUsageResets;\n}',
   },
   {
     name: 'AccountAutoRecharge',
@@ -8375,6 +8387,18 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'AccountClientMetadata',
     declaration: 'export interface AccountClientMetadata {\n    readonly version: string;\n    readonly locale: string;\n    readonly timezoneOffsetSeconds: number;\n}',
+  },
+  {
+    name: 'AccountCreditsBought',
+    declaration: 'export type AccountCreditsBought = {\n    readonly outcome: \'bought\' | \'pending\' | \'changed\' | \'unknown\';\n    readonly autoRecharge: boolean;\n} | {\n    readonly outcome: \'page\';\n    readonly url: string;\n};',
+  },
+  {
+    name: 'AccountCreditsOffer',
+    declaration: 'export interface AccountCreditsOffer {\n    readonly cents: number;\n    readonly images: number;\n    readonly musicMinutes: number;\n    readonly eachTime?: AccountRechargeTerms;\n    readonly low?: true;\n}',
+  },
+  {
+    name: 'AccountCreditsPurchase',
+    declaration: 'export interface AccountCreditsPurchase {\n    readonly press: AccountPurchaseId;\n    readonly cents: number;\n    readonly eachTime?: AccountRechargeTerms;\n}',
   },
   {
     name: 'AccountDetails',
@@ -8449,8 +8473,12 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface AccountProOfferLink {\n    readonly url: string;\n    readonly monthlyCents: number;\n    readonly quiet?: true;\n}',
   },
   {
+    name: 'AccountPurchaseId',
+    declaration: 'export type AccountPurchaseId = Branded<\'AccountPurchaseId\'>;',
+  },
+  {
     name: 'AccountRechargeChoice',
-    declaration: 'export interface AccountRechargeChoice {\n    readonly belowCents: number;\n    readonly belowMinCents: number;\n    readonly belowMaxCents: number;\n    readonly chargeMinCents: number;\n    readonly chargeMaxCents: number;\n}',
+    declaration: 'export interface AccountRechargeChoice {\n    readonly belowCents: number;\n    readonly belowMinCents: number;\n    readonly belowMaxCents: number;\n    readonly chargeMinCents: number;\n    readonly chargeMaxCents: number;\n    readonly limitCents: number;\n    readonly limitStepCents: number;\n    readonly maxCharges: number;\n    readonly chargedCents: number;\n    readonly chargesFromCents?: number;\n    readonly noMoreCharges?: true;\n    readonly imagesPerUsd?: number;\n    readonly musicMinutesPerUsd?: number;\n}',
   },
   {
     name: 'AccountRechargePrice',
@@ -8458,7 +8486,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'AccountRechargeTerms',
-    declaration: 'export interface AccountRechargeTerms {\n    readonly belowCents: number;\n    readonly chargeCents: number;\n}',
+    declaration: 'export interface AccountRechargeTerms {\n    readonly belowCents: number;\n    readonly chargeCents: number;\n    readonly limitCents: number;\n}',
   },
   {
     name: 'AccountReferral',
@@ -11174,7 +11202,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'GodotRuntimeView',
-    declaration: 'export interface GodotRuntimeView {\n    readonly state: \'ready\' | \'missing\' | \'installing\' | \'failed\' | \'unsupported\';\n    readonly kind?: GodotRuntimeKind;\n    readonly version?: string;\n    readonly windowless?: boolean;\n    readonly commandModifier?: \'meta\' | \'ctrl\';\n    readonly progress?: GodotRuntimeInstallProgress;\n    readonly message?: string;\n    readonly wrongFile?: true;\n}',
+    declaration: 'export interface GodotRuntimeView {\n    readonly state: \'ready\' | \'missing\' | \'installing\' | \'failed\' | \'unsupported\';\n    readonly kind?: GodotRuntimeKind;\n    readonly version?: string;\n    readonly windowless?: boolean;\n    readonly commandModifier?: \'meta\' | \'ctrl\';\n    readonly progress?: GodotRuntimeInstallProgress;\n    readonly message?: string;\n    readonly wrongFile?: true;\n    readonly cppCode?: true;\n}',
   },
   {
     name: 'GodotRunView',

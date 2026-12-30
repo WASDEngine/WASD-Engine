@@ -2,9 +2,9 @@
  * A fake WASD Engine API on loopback HTTP for the image specs: the image route, answering with an image a spec sets,
  * with an error status a spec sets, or as a spec's function of each request decides, which may also break off an
  * image halfway or send its second half late, after a delay a spec sets or once a spec stops holding the answers. It
- * records each request with its method, token, and JSON body, and how many generations ran at once; and images for the
- * specs: one color, art on a transparent or a flat background, noise that compresses badly, and a PNG file of an exact
- * size.
+ * records each request with its method, token, the models it credits, and JSON body, and how many generations ran at
+ * once; and images for the specs: one color, art on a transparent or a flat background, noise that compresses badly, a
+ * PNG file with a chunk of a spec's own, and one of an exact size; and the chunks of a PNG file.
  */
 import { randomBytes } from 'node:crypto'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
@@ -123,20 +123,48 @@ export async function noiseImage(width: number, height: number): Promise<Buffer>
 }
 
 /**
+ * A PNG file with one more chunk before its last.
+ * @param image - the PNG file.
+ * @param type - the chunk's type, such as `tEXt`.
+ * @param data - what the chunk holds.
+ * @returns the file's bytes.
+ */
+export function withPngChunk(image: Buffer, type: string, data: Buffer): Buffer {
+  const end = image.byteLength - 12
+  const head = Buffer.alloc(8)
+  head.writeUInt32BE(data.byteLength, 0)
+  head.write(type, 4, 'latin1')
+  const crc = Buffer.alloc(4)
+  crc.writeUInt32BE(crc32(Buffer.concat([head.subarray(4), data])), 0)
+  return Buffer.concat([image.subarray(0, end), head, data, crc, image.subarray(end)])
+}
+
+/**
+ * The chunks of a PNG file.
+ * @param image - the file's bytes.
+ * @returns each chunk's type and what it holds, in the file's order.
+ * @throws Error for a chunk whose checksum is wrong.
+ */
+export function pngChunks(image: Buffer): Array<{ readonly type: string; readonly data: Buffer }> {
+  const chunks: Array<{ readonly type: string; readonly data: Buffer }> = []
+  for (let at = 8; at < image.byteLength;) {
+    const end = at + 8 + image.readUInt32BE(at)
+    const type = image.toString('latin1', at + 4, at + 8)
+    if (image.readUInt32BE(end) !== crc32(image.subarray(at + 4, end))) throw new Error(`The ${type} chunk's checksum is wrong.`)
+    chunks.push({ type, data: image.subarray(at + 8, end) })
+    at = end + 4
+  }
+  return chunks
+}
+
+/**
  * A PNG file of exactly `bytes` bytes: a 16 × 16 image of one color, padded with a `tEXt` comment.
  * @param bytes - the file's size, at least the image's size and the comment's 20 bytes.
  * @returns the file's bytes.
  */
 export async function pngOfSize(bytes: number): Promise<Buffer> {
   const image = await solidImage(16, 16)
-  const end = image.byteLength - 12
-  const data = Buffer.concat([Buffer.from('Comment\0', 'latin1'), Buffer.alloc(bytes - image.byteLength - 20, 'x')])
-  const head = Buffer.alloc(8)
-  head.writeUInt32BE(data.byteLength, 0)
-  head.write('tEXt', 4, 'latin1')
-  const crc = Buffer.alloc(4)
-  crc.writeUInt32BE(crc32(Buffer.concat([head.subarray(4), data])), 0)
-  return Buffer.concat([image.subarray(0, end), head, data, crc, image.subarray(end)])
+  return withPngChunk(image, 'tEXt', Buffer.concat([Buffer.from('Comment\0', 'latin1'), Buffer.alloc(bytes - image.byteLength - 20, 'x')]))
 }
 
 /**

@@ -12,7 +12,20 @@ To install WASD Engine's build, read [Epic's license](https://www.unrealengine.c
 
 WASD Engine runs only its own build. An Unreal Engine that you installed from Epic stays as it is, and WASD Engine does not use it.
 
-The build runs games made with Blueprints. It has no compilers, so WASD Engine runs no project with C++ code, your own or a plugin's, and none that turns on a plugin that the build does not include. You can still open such a project in Unreal Editor outside WASD Engine.
+The build runs games made with Blueprints. It has no compilers, so WASD Engine runs no project with C++ code of your own. You can still open such a project in Unreal Editor outside WASD Engine.
+
+## Use plugins
+
+The build includes only some of Epic's plugins, and it cannot compile a plugin with C++ code. When your project turns on a plugin that WASD Engine cannot run, no game starts, and the message names the plugin. A plugin that is turned off does no harm.
+
+- **If the plugin has C++ code**, turn it off, or open the project in Unreal Editor outside WASD Engine.
+- **If the build does not include the plugin**, turn it off. If it holds only content, copy its folder into the `Plugins` folder of your project instead. Fab puts such plugins into `Engine/Plugins/Marketplace` of Epic's Unreal Engine. Turning a content plugin off takes its content out of your game.
+
+Three plugins that Epic's Unreal Engine turns on in every project are missing from the build: Animator Kit, Control Rig Modules, and Datasmith Content. When one of your levels or assets uses something of a missing plugin, WASD Engine does not save it, because saving would remove that part for good. The agent then tells you which assets and plugins these are. You can:
+
+- bring back a plugin that holds only content, such as Control Rig Modules, by copying its folder into the `Plugins` folder of your project;
+- change the asset in Unreal Editor outside WASD Engine;
+- let the agent save it without that part.
 
 ## Create people
 

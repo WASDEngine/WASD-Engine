@@ -11,16 +11,16 @@ import Schema from '@deepseek-ai/schemastery'
 import { z } from 'zod'
 import { clientIdentityHeaders } from './client-identity.ts'
 import { mergePlatformCookies, platformClientHeaders, platformWireLocale } from './client-metadata.ts'
-import { type AccountAutoRechargeChange, type AccountCancelAnswer, type AccountCancelFollowUp, type AccountCancellationId, type AccountCancelledPlan, type AccountCheckoutAnswer, type AccountCheckoutFollowUp, type AccountCheckoutVisitId, type AccountNotification, type AccountNotificationBatch, type AccountNotificationEvent, type AccountNotificationId, type AccountClientMetadata, type ChatHistoryExportAccess, type AccountDetails, type AccountRechargeTerms, type AccountRequestCredential, type AccountResubscribed, type AccountUserId, type AccountView, type AccountUpdate, type PlatformSession, type SignInAttemptId, type SignInAttemptView, type AccountUsageResetId, type AccountUsageResetOutcome } from './types.ts'
+import { type AccountAutoRechargeChange, type AccountCancelAnswer, type AccountCancelFollowUp, type AccountCancellationId, type AccountCancelledPlan, type AccountCheckoutAnswer, type AccountCheckoutFollowUp, type AccountCheckoutVisitId, type AccountCreditsBought, type AccountCreditsPurchase, type AccountNotification, type AccountNotificationBatch, type AccountNotificationEvent, type AccountNotificationId, type AccountClientMetadata, type ChatHistoryExportAccess, type AccountDetails, type AccountRechargeTerms, type AccountRequestCredential, type AccountResubscribed, type AccountUserId, type AccountView, type AccountUpdate, type PlatformSession, type SignInAttemptId, type SignInAttemptView, type AccountUsageResetId, type AccountUsageResetOutcome } from './types.ts'
 import { credentialKey } from '@deepseek-ai/dsh-credentials'
 import type { AuthorizationSession } from '@deepseek-ai/dsh-authorization'
 import { profile, readAccountDetail } from './details.ts'
 import { readExport, requestExport } from './chat-history.ts'
 import { readNotificationContent, readNotifications, sendNotificationEvent } from './notifications.ts'
 import { revokeAccount, type LogoutRetryPolicy } from './logout.ts'
-import { ACCOUNT_TOKEN_HEADER, AccountUnauthorizedError, PlatformAuthError, platformHeaders, platformOrigin, browserUrl, requestPlatform, initialization, exchange, loginOrigin, requestAutoRecharge, requestCancelAnswer, requestCheckoutAnswer, requestResubscribe, requestUsageReset } from './protocol.ts'
+import { ACCOUNT_TOKEN_HEADER, AccountUnauthorizedError, PlatformAuthError, platformHeaders, platformOrigin, browserUrl, requestPlatform, initialization, exchange, loginOrigin, requestAutoRecharge, requestBuyCredits, requestCancelAnswer, requestCheckoutAnswer, requestRechargeTerms, requestResubscribe, requestUsageReset } from './protocol.ts'
 import { carriesForeignGrantToDeepSeek, harnessOriginFor, inferenceOriginFor } from './wasdengine-harness-origin.ts'
-import { autoRechargeChange, cancelFollowUp, checkoutFollowUp, resubscribed, usageResetOutcome } from './wasdengine-allowance.ts'
+import { autoRechargeChange, cancelFollowUp, checkoutFollowUp, creditsBought, resubscribed, usageResetOutcome } from './wasdengine-allowance.ts'
 import { ReportedComputer, systemSources } from './wasdengine-computer.ts'
 
 export type * from './types.ts'
@@ -283,7 +283,8 @@ export class DeepSeekAccount extends TypertRemoteService {
    * ready balance's allowance carries `autoRecharge`; `wasdengine-allowance.ts` validates the reply.
    * @param enabled - whether auto recharge should be on.
    * @param client - identity of the requesting UI for this call.
-   * @param terms - when it charges the card and how much, as the account chose them; absent, it keeps the saved ones.
+   * @param terms - when it charges the card, how much, and the most in a month, as the account chose them; absent, it
+   * keeps the saved ones.
    * @returns the outcome, or null if signed out or the grant changed during the request.
    */
   @Remote
@@ -292,6 +293,37 @@ export class DeepSeekAccount extends TypertRemoteService {
   ): Promise<AccountAutoRechargeChange | null> {
     return this.changeAccount(client, async (token, signal, headers) => autoRechargeChange(
       await requestAutoRecharge(this.origin, token, enabled, terms, signal, headers), this.origin, this.rewriteBrowserOrigin))
+  }
+
+  /**
+   * WASD Engine: save when the account's auto recharge charges the card, how much, and the most in a month, while it is
+   * on. The service saves nothing while it is off, as after it was turned off on the website, and never turns it on;
+   * `wasdengine-allowance.ts` validates the reply.
+   * @param terms - when it charges the card, how much, and the most in a month, as the account chose them.
+   * @param client - identity of the requesting UI for this call.
+   * @returns the outcome, whose `enabled` is false when auto recharge is off, so that nothing was saved; or null if
+   * signed out or the grant changed during the request.
+   */
+  @Remote
+  async saveRechargeTerms(terms: AccountRechargeTerms, client: AccountClientMetadata): Promise<AccountAutoRechargeChange | null> {
+    return this.changeAccount(client, async (token, signal, headers) => autoRechargeChange(
+      await requestRechargeTerms(this.origin, token, terms, signal, headers), this.origin, this.rewriteBrowserOrigin))
+  }
+
+  /**
+   * WASD Engine: buy the AI usage that a ready balance's allowance carries as its `buyCredits`, once. It charges the
+   * account's saved card at once, and turns auto recharge on where the purchase names its terms, so call it only for the
+   * user's press of a control that said both. The service charges the price that the control said or nothing, and a call
+   * made again for the same press, as after a lost reply, never charges twice; `wasdengine-allowance.ts` validates the
+   * reply.
+   * @param purchase - the press, with what the control that was pressed said.
+   * @param client - identity of the requesting UI for this call.
+   * @returns what became of the purchase, or null if signed out or the grant changed during the request.
+   */
+  @Remote
+  async buyCredits(purchase: AccountCreditsPurchase, client: AccountClientMetadata): Promise<AccountCreditsBought | null> {
+    return this.changeAccount(client, async (token, signal, headers) => creditsBought(
+      await requestBuyCredits(this.origin, token, purchase, signal, headers), this.origin, this.rewriteBrowserOrigin))
   }
 
   /**

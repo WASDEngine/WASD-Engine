@@ -4,9 +4,9 @@
  * have: the question with its answers, what the field for the user's own words asks for, and what each answer leads to:
  * thanks, Pro's first month at another price, how to pay for one month only, or why the card was declined, as far as the
  * account may know, and the other ways to pay. The words that every question's card has are in
- * `wasdengine-question-card.ts`. The website asks the same in its own page (`checkout_question_card.py` in the
- * backend). `{plan}` is a plan's name, the same in every language, `{price}` a formatted US dollar amount, `{ways}` the
- * names of ways to pay as a choice, such as "Apple Pay, Google Pay, or Link", and `checkoutCardText` joins two sentences.
+ * `wasdengine-question-card.ts`. The website asks the same in its own page. `{plan}` is a plan's name, the same in every
+ * language, `{price}` a formatted US dollar amount, `{ways}` the names of ways to pay as a choice, such as "Apple Pay,
+ * Google Pay, or Link", and `checkoutCardText` joins two sentences.
  */
 
 /** English messages; every language has the same keys. */

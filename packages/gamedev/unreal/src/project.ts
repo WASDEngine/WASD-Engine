@@ -149,7 +149,7 @@ export async function resolveProject(workingDirectory: string, requested: string
  * @returns what it found; undefined for nothing, as for a temporary file that went away since it was listed, and for what
  * this user's programs may not read, Unreal included.
  */
-async function ifReadable<T>(look: Promise<T>): Promise<T | undefined> {
+export async function ifReadable<T>(look: Promise<T>): Promise<T | undefined> {
   try {
     return await look
   } catch (error) {
@@ -170,7 +170,7 @@ function pathBelow(folder: string, path: string): string {
  * @returns those with the folder that holds this link; undefined when the link leads to one of them or to a folder above
  * one, where following it would never end.
  */
-async function throughLink(link: string, holders: readonly string[]): Promise<readonly string[] | undefined> {
+export async function throughLink(link: string, holders: readonly string[]): Promise<readonly string[] | undefined> {
   const [target, holder] = await Promise.all([link, dirname(link)].map(path => ifReadable(realpath(path))))
   if (target === undefined || holder === undefined) return undefined
   const inTarget = target.endsWith(sep) ? target : `${target}${sep}`
