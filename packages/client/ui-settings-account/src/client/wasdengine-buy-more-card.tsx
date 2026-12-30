@@ -111,7 +111,7 @@ function PurchaseCard({ shown: { offer, closeId }, recharge, request, buyMore, c
         </button>}
       </div>
       {limitReached !== undefined && <p className={css.text}>{limitReached}</p>}
-      <p id={textId} className={css.text}>{buyMoreText(offer, t)}</p>
+      <p id={textId} className={css.text}>{buyMoreText(offer, recharge, t)}</p>
       {terms !== undefined && <BuyMoreBox terms={terms} checked={ticked} onChange={setTicked} disabled={request.step === 'running'}
         folded className={css.text} termsId={termsId} t={t} />}
       <BuyMoreNote recharge={recharge} request={request} className={css.text} warningClassName={css.warning} t={t} />

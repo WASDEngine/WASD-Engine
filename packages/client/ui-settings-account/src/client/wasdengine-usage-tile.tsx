@@ -340,7 +340,7 @@ function PurchasePart({ offer, recharge, request, main, buyMore, t }: PurchasePa
         <div id={wordsId} className={css.words}>
           <p className={css.name}>{t('buyMoreTitle')}</p>
           {limitReached !== undefined && <p className={css.body}>{limitReached}</p>}
-          <p className={css.body}>{buyMoreText(offer, t)}</p>
+          <p className={css.body}>{buyMoreText(offer, recharge, t)}</p>
         </div>
         {terms !== undefined && <BuyMoreBox terms={terms} checked={ticked} onChange={setTicked}
           disabled={request.step === 'running'} folded={false} className={css.body} termsId={termsId} t={t} />}

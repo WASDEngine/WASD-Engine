@@ -236,14 +236,17 @@ export interface BuyMoreInjected {
 
 /**
  * @param offer - what the account can buy once.
+ * @param recharge - the account's auto recharge, as the service reports it.
  * @param t - the account copy.
  * @returns about how many images or minutes of music the purchase makes, that it never expires, and that it charges the
- * saved card once.
+ * saved card once, or, after a recharge failed, that it is paid on Stripe's page, which each press then opens.
  */
-export function buyMoreText({ cents, images, musicMinutes }: AccountCreditsOffer, t: Translate): string {
+export function buyMoreText(
+  { cents, images, musicMinutes }: AccountCreditsOffer, recharge: AccountAutoRecharge | undefined, t: Translate,
+): string {
   const count = new Intl.NumberFormat(pageLanguage())
   const figures = { price: dollars(cents), images: count.format(images), minutes: count.format(musicMinutes) }
-  return inARow([t('buyMoreMakes', figures), t('buyMoreOnce')])
+  return inARow([t('buyMoreMakes', figures), t(recharge?.failure === undefined ? 'buyMoreOnce' : 'buyMoreOnStripe')])
 }
 
 /**

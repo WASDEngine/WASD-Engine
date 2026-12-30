@@ -342,7 +342,7 @@ function mount({ offer = once, recharge = off, request = { step: 'none' }, folde
   function Parts() {
     const [ticked, setTicked] = useState(false)
     return <>
-      <p id="text">{buyMoreText(offer, t)}</p>
+      <p id="text">{buyMoreText(offer, recharge, t)}</p>
       {offer.eachTime !== undefined && <BuyMoreBox terms={offer.eachTime} checked={ticked} onChange={setTicked}
         disabled={request.step === 'running'} folded={folded} className="line" termsId="terms" t={t} />}
       <BuyMoreNote recharge={recharge} request={request} className="line" warningClassName="warning" t={t} />
@@ -399,6 +399,16 @@ describe('the purchase as the tile and the card show it', () => {
     // While auto recharge is on, there is nothing for the box to turn on.
     mount({ offer: single, recharge: on })
     expect(screen.queryByRole('checkbox')).toBeNull()
+  })
+
+  it('names Stripe\'s page in place of the saved card after a recharge failed, since each press then opens it', () => {
+    const paid = '$10 makes about 160 images or 45 minutes of music. It never expires, and you pay once, on Stripe\'s page.'
+    mount({ recharge: { ...off, failure: 'Your card was declined.' } })
+    expect(screen.getByRole('button', { name: 'Buy for $10', description: paid })).toBeTruthy()
+    cleanup()
+    mount({ recharge: { ...off, failure: 'Your card was declined.' }, language: 'de' })
+    expect(screen.getByRole('button').getAttribute('aria-describedby')).toBe('text')
+    expect(document.getElementById('text')!.textContent).toContain('auf der Seite von Stripe.')
   })
 
   it('says what became of the last press, or else why an earlier charge turned auto recharge off', () => {

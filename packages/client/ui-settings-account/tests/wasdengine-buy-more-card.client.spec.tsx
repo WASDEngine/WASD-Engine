@@ -65,6 +65,7 @@ const out: AccountAllowance = {
 const low: AccountAllowance = { ...out, remainingPercent: 20, remainingShare: 0.2, usedUp: false, buyCredits: { ...once, low: true } }
 const CLOSED: ClosedCardId = `low-usage:${REFRESHES}`
 const MAKES = '$10 makes about 160 images or 45 minutes of music. It never expires, and your saved card is charged once.'
+const PAID_ON_STRIPE = '$10 makes about 160 images or 45 minutes of music. It never expires, and you pay once, on Stripe\'s page.'
 const TERMS = '$10 each time you have less than $1 of AI usage left, at most $20 a month, until you turn it off in Settings.'
 const EACH_TIME = 'Auto recharge: do this each time'
 
@@ -147,6 +148,8 @@ describe('WASD Engine card that sells more AI usage at the sidebar foot', () => 
     cleanup()
     mount(account({ ...out, autoRecharge: { ...off, failure: 'Your card was declined.' } }))
     expect(screen.getByText('Auto recharge turned off because its last charge failed: Your card was declined.').className).toMatch(/warning/u)
+    // A press then charges no saved card.
+    expect(screen.getByRole('button', { description: PAID_ON_STRIPE })).toBeTruthy()
   })
 
   it('says what became of the last press, which the tile in the chat may have made', () => {

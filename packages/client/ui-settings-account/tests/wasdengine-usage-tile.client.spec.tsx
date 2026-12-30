@@ -106,6 +106,8 @@ const PURCHASE = [
   'Need more this month?', MAKES, '[ ] Auto recharge: do this each time',
   '$10 each time you have less than $1 of AI usage left, at most $20 a month, until you turn it off in Settings.',
 ]
+/** The same after a recharge failed, when each press opens Stripe's page. */
+const PAID_ON_STRIPE = PURCHASE.with(1, MAKES.replace('your saved card is charged once', 'you pay once, on Stripe\'s page'))
 const MAX = ['Max plan', '$40 a month for about 800 images or 230 minutes of music. Cancel anytime.']
 /** Auto recharge that its owner limited to $20 a month, of the $100 that the service allows. */
 const choice = {
@@ -183,7 +185,7 @@ describe('WASD Engine out-of-usage tile', () => {
     )
     expect(screen.getByRole('region').getAttribute('data-wasdengine-usage-tile')).toBe('more')
     expect(shown()).toEqual([
-      UNTIL, ...PURCHASE, 'Auto recharge turned off because its last charge failed: Your card was declined.', '[* Buy for $10]',
+      UNTIL, ...PAID_ON_STRIPE, 'Auto recharge turned off because its last charge failed: Your card was declined.', '[* Buy for $10]',
     ])
     fireEvent.click(screen.getByRole('button', { name: 'Buy for $10' }))
     expect(buyMore.mock.calls).toEqual([[once, false]])
@@ -359,7 +361,9 @@ describe('WASD Engine out-of-usage tile', () => {
       mountTile(bought, { request: { step } })
       expect(screen.getByRole(role).textContent).toBe(text)
       // It takes the place of why an earlier charge failed.
-      expect(shown(), step).toEqual([UNTIL, ...PURCHASE, text, '[* Buy for $10]', copy.usageTileBiggerPlan, copy.usageTilePlanMore, '[Upgrade]'])
+      expect(shown(), step).toEqual([
+        UNTIL, ...PAID_ON_STRIPE, text, '[* Buy for $10]', copy.usageTileBiggerPlan, copy.usageTilePlanMore, '[Upgrade]',
+      ])
       cleanup()
     }
   })

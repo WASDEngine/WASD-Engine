@@ -1,12 +1,13 @@
 /**
  * WASD Engine's copy for buying more AI usage once (fork-owned; `wasdengine/FORK.md` lists the fork changes), which
- * upstream's `settings.account` dictionaries do not have: the headlines of the out-of-usage tile's part and of the card at
- * the sidebar foot; what the purchase makes, that it never expires, and that it charges the saved card once; the button;
- * the box that turns auto recharge on with it, with the terms; what became of a press; the banner once the AI usage is
- * there; and, in the same places, that auto recharge buys more with the next message, that it reached its limit, or why
- * it turned off. `{price}`, `{below}`, and `{limit}` are formatted US dollar amounts: what is charged, how little AI usage
- * is left when auto recharge charges it, and the most that it charges in a month; `{images}` and `{minutes}` are formatted
- * whole numbers; and `{reason}` is the account service's English sentence on why a charge failed.
+ * upstream's `settings.account` dictionaries do not have: the headlines of the out-of-usage tile's part and of the card
+ * at the sidebar foot; what the purchase makes, that it never expires, and that it charges the saved card once, or,
+ * after a recharge failed, that it is paid on Stripe's page; the button; the box that turns auto recharge on with it,
+ * with the terms; what became of a press; the banner once the AI usage is there; and, in the same places, that auto
+ * recharge buys more with the next message, that it reached its limit, or why it turned off. `{price}`, `{below}`, and
+ * `{limit}` are formatted US dollar amounts: what is charged, how little AI usage is left when auto recharge charges
+ * it, and the most that it charges in a month; `{images}` and `{minutes}` are formatted whole numbers; and `{reason}`
+ * is the account service's English sentence on why a charge failed.
  */
 
 /** English messages; every language has the same keys. */
@@ -16,6 +17,7 @@ const en = {
   buyMoreOutTitle: "You're out of AI usage",
   buyMoreMakes: '{price} makes about {images} images or {minutes} minutes of music.',
   buyMoreOnce: 'It never expires, and your saved card is charged once.',
+  buyMoreOnStripe: "It never expires, and you pay once, on Stripe's page.",
   buyMoreFor: 'Buy for {price}',
   buyMoreEachTime: 'Auto recharge: do this each time',
   buyMoreTerms: '{price} each time you have less than {below} of AI usage left, at most {limit} a month, until you turn it off in Settings.',
@@ -47,6 +49,7 @@ export const WASDENGINE_BUY_MORE_MESSAGES: { readonly en: Messages; readonly [la
     buyMoreOutTitle: 'AI 用量已用完',
     buyMoreMakes: '{price} 约可生成 {images} 张图片或 {minutes} 分钟音乐。',
     buyMoreOnce: '用量永不过期，只从你保存的卡中扣款一次。',
+    buyMoreOnStripe: '用量永不过期，只需在 Stripe 页面付款一次。',
     buyMoreFor: '{price} 购买',
     buyMoreEachTime: '自动充值：每次都这样购买',
     buyMoreTerms: '每当剩余 AI 用量不足 {below}，扣款 {price}，每月最多 {limit}，直到你在设置中关闭。',
@@ -70,6 +73,7 @@ export const WASDENGINE_BUY_MORE_MESSAGES: { readonly en: Messages; readonly [la
     buyMoreOutTitle: 'AI 使用量を使い切りました',
     buyMoreMakes: '{price} で、約 {images} 枚の画像、または約 {minutes} 分の音楽を作れます。',
     buyMoreOnce: '有効期限はなく、保存済みのカードへの請求は一度だけです。',
+    buyMoreOnStripe: '有効期限はなく、お支払いは Stripe のページで一度だけです。',
     buyMoreFor: '{price} で購入',
     buyMoreEachTime: '自動チャージ: 毎回同じように購入する',
     buyMoreTerms: 'AI 使用量の残りが {below} を下回るたびに、{price} を請求します。上限は月 {limit} で、設定でオフにするまで続きます。',
@@ -93,6 +97,7 @@ export const WASDENGINE_BUY_MORE_MESSAGES: { readonly en: Messages; readonly [la
     buyMoreOutTitle: 'Tu uso de IA se agotó',
     buyMoreMakes: '{price} alcanzan para unas {images} imágenes o {minutes} minutos de música.',
     buyMoreOnce: 'No caduca, y se cobra una sola vez en tu tarjeta guardada.',
+    buyMoreOnStripe: 'No caduca, y pagas una sola vez, en la página de Stripe.',
     buyMoreFor: 'Comprar por {price}',
     buyMoreEachTime: 'Recarga automática: hacer esto cada vez',
     buyMoreTerms: '{price} cada vez que te queden menos de {below} de uso de IA, {limit} al mes como máximo, hasta que la desactives en Configuración.',
@@ -116,6 +121,7 @@ export const WASDENGINE_BUY_MORE_MESSAGES: { readonly en: Messages; readonly [la
     buyMoreOutTitle: "Votre utilisation d'IA est épuisée",
     buyMoreMakes: '{price} permettent de créer environ {images} images ou {minutes} minutes de musique.',
     buyMoreOnce: "Ce que vous achetez n'expire jamais, et votre carte enregistrée n'est débitée qu'une fois.",
+    buyMoreOnStripe: "Ce que vous achetez n'expire jamais, et vous ne payez qu'une fois, sur la page de Stripe.",
     buyMoreFor: 'Acheter pour {price}',
     buyMoreEachTime: 'Recharge automatique : le faire à chaque fois',
     buyMoreTerms: "{price} chaque fois qu'il vous reste moins de {below} d'utilisation d'IA, {limit} par mois au maximum, jusqu'à ce que vous la désactiviez dans Paramètres.",
@@ -139,6 +145,7 @@ export const WASDENGINE_BUY_MORE_MESSAGES: { readonly en: Messages; readonly [la
     buyMoreOutTitle: 'Ihre KI-Nutzung ist aufgebraucht',
     buyMoreMakes: '{price} reichen für etwa {images} Bilder oder {minutes} Minuten Musik.',
     buyMoreOnce: 'Die Nutzung verfällt nicht, und Ihre gespeicherte Karte wird nur einmal belastet.',
+    buyMoreOnStripe: 'Die Nutzung verfällt nicht, und Sie bezahlen nur einmal, auf der Seite von Stripe.',
     buyMoreFor: 'Für {price} kaufen',
     buyMoreEachTime: 'Automatische Aufladung: jedes Mal so kaufen',
     buyMoreTerms: '{price} jedes Mal, wenn Sie weniger als {below} an KI-Nutzung übrig haben, höchstens {limit} im Monat, bis Sie die Aufladung in den Einstellungen deaktivieren.',
@@ -162,6 +169,7 @@ export const WASDENGINE_BUY_MORE_MESSAGES: { readonly en: Messages; readonly [la
     buyMoreOutTitle: 'Лимит ИИ исчерпан',
     buyMoreMakes: '{price} хватит примерно на {images} изображений или {minutes} минут музыки.',
     buyMoreOnce: 'Купленный лимит не сгорает, а деньги с сохраненной карты спишутся один раз.',
+    buyMoreOnStripe: 'Купленный лимит не сгорает, а платите вы один раз, на странице Stripe.',
     buyMoreFor: 'Купить за {price}',
     buyMoreEachTime: 'Автопополнение: делать так каждый раз',
     buyMoreTerms: '{price} каждый раз, когда у вас остается меньше {below} на использование ИИ, не больше {limit} в месяц, пока вы не отключите это в настройках.',
@@ -185,6 +193,7 @@ export const WASDENGINE_BUY_MORE_MESSAGES: { readonly en: Messages; readonly [la
     buyMoreOutTitle: 'Seu uso de IA está esgotado',
     buyMoreMakes: '{price} rendem cerca de {images} imagens ou {minutes} minutos de música.',
     buyMoreOnce: 'Esse uso não expira, e seu cartão salvo é cobrado uma única vez.',
+    buyMoreOnStripe: 'Esse uso não expira, e você paga uma única vez, na página da Stripe.',
     buyMoreFor: 'Comprar por {price}',
     buyMoreEachTime: 'Recarga automática: fazer isso sempre',
     buyMoreTerms: '{price} sempre que restarem menos de {below} de uso de IA, no máximo {limit} por mês, até você desativá-la em Configurações.',
