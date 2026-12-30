@@ -329,8 +329,8 @@ describe('image_generate with items', () => {
 
   it('names every model that made an image of the set, once each', async () => {
     const current = await composed()
-    // The API chooses the model of each image, so one set may come from several.
-    const models: Readonly<Record<string, string>> = { 'item 3': 'gemini-nano-banana-3', 'item 4': 'ming-image-0.2-design' }
+    // The API chooses the model of each image, so one set may come from several, also from one newer than this version.
+    const models: Readonly<Record<string, string>> = { 'item 3': 'gemini-nano-banana-3', 'item 4': 'image-model-9' }
     current.api.answer = request => ({ image: { ...current.api.image, model: models[itemPrompt(request)] ?? 'muse-image-2.0' } })
     const two = await callTool(current, 'image_generate', { folder: 'icons', items: numbered(3) })
     expect(two.isError, text(two)).toBe(false)
@@ -338,12 +338,12 @@ describe('image_generate with items', () => {
     const items = numbered(4).map((item, index) => ({ ...item, size: ['1K', '1K', '2K', '4K'][index], aspect_ratio: ['1:1', '1:1', '3:2', '16:9'][index] }))
     const result = await callTool(current, 'image_generate', { folder: 'art', items })
     expect(result.isError, text(result)).toBe(false)
-    expect(text(result).split('\n')[0]).toMatch(new RegExp('^Made 4 images \\(Muse Image 2, Nano Banana 3 and Ming-Image-0\\.2-Design, 1K, 2K and 4K, '
+    expect(text(result).split('\n')[0]).toMatch(new RegExp('^Made 4 images \\(Muse Image 2, Nano Banana 3 and image-model-9, 1K, 2K and 4K, '
       + '1:1, 3:2 and 16:9\\) in \\d+ s, 4 at a time\\.$', 'u'))
     expect(result.value).toMatchObject({ set: { items: [
-      { model: 'muse-image-2.0' }, { model: 'muse-image-2.0' }, { model: 'gemini-nano-banana-3' }, { model: 'ming-image-0.2-design' },
+      { model: 'muse-image-2.0' }, { model: 'muse-image-2.0' }, { model: 'gemini-nano-banana-3' }, { model: 'image-model-9' },
     ] } })
-    expect(result.meta).toEqual({ models: ['muse-image-2.0', 'gemini-nano-banana-3', 'ming-image-0.2-design'] })
+    expect(result.meta).toEqual({ models: ['muse-image-2.0', 'gemini-nano-banana-3', 'image-model-9'] })
   }, TIMEOUT)
 
   it('tells the images made at the exact size asked for from those it had to crop, and keeps only these as generated', async () => {

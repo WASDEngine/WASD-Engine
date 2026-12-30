@@ -53,7 +53,7 @@ const MAX_ADDON_TITLE = 80
 
 /** Game tools a game can credit, in the order its page lists them. */
 export const TOOL_CREDITS = [
-  'godot', 'unreal', 'blender', 'elevenlabs', 'ace-music', 'stable-audio', 'nano-banana', 'muse-image', 'ming-image', 'polyhaven', 'ambientcg',
+  'godot', 'unreal', 'blender', 'elevenlabs', 'ace-music', 'stable-audio', 'nano-banana', 'muse-image', 'polyhaven', 'ambientcg',
 ] as const
 
 /** A game tool a game can credit. */
@@ -123,7 +123,6 @@ const TOOL_NAMES: Readonly<Record<ToolCredit, string>> = {
   'stable-audio': 'Stable Audio',
   'nano-banana': 'Nano Banana',
   'muse-image': 'Muse Image',
-  'ming-image': 'Ming Image',
   polyhaven: 'Poly Haven',
   ambientcg: 'ambientCG',
 }
@@ -166,7 +165,6 @@ const IMAGE_TOOL = 'image_generate'
 const MODEL_TOOLS: ReadonlyMap<string, ToolCredit> = new Map([
   ['gemini-nano-banana-3', 'nano-banana'],
   ['muse-image-2.0', 'muse-image'],
-  ['ming-image-0.2-design', 'ming-image'],
   ['ace-music-v1-flash', 'ace-music'],
   ['stable-audio-3-medium', 'stable-audio'],
   ['music_v2_5', 'elevenlabs'],

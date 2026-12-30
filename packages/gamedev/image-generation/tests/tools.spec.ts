@@ -97,7 +97,6 @@ describe('image_generate with prompt and path', () => {
     const current = await composed()
     const cases: Array<[string | undefined, string, string]> = [
       ['muse-image-2.0', 'muse-image-2.0', 'Muse Image 2'],
-      ['ming-image-0.2-design', 'ming-image-0.2-design', 'Ming-Image-0.2-Design'],
       ['gemini-nano-banana-3', 'gemini-nano-banana-3', 'Nano Banana 3'],
       // A model that this version does not know goes by its id.
       ['image-model-9', 'image-model-9', 'image-model-9'],

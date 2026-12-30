@@ -817,9 +817,9 @@ describe('WASD Engine Plugins composition', () => {
     }))
     await call('image_generate', {})
     await expect.poll(creditsOf(game)).toMatchObject({ tools: ['muse-image'] })
-    models = ['ming-image-0.2-design', 'gemini-nano-banana-3']
+    models = ['muse-image-2.0', 'gemini-nano-banana-3']
     await call('image_generate', {})
-    await expect.poll(creditsOf(game)).toMatchObject({ tools: ['nano-banana', 'muse-image', 'ming-image'] })
+    await expect.poll(creditsOf(game)).toMatchObject({ tools: ['nano-banana', 'muse-image'] })
     // A connected agent's images wait for the call that names their project.
     const other = await godotProject('other')
     const client = { id: 'claude-code', title: 'Claude Code' }

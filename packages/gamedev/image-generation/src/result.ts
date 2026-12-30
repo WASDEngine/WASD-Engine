@@ -13,7 +13,6 @@ import type { ImageResultMeta } from './types.ts'
 const MODEL_NAMES: ReadonlyMap<string, string> = new Map([
   ['gemini-nano-banana-3', 'Nano Banana 3'],
   ['muse-image-2.0', 'Muse Image 2'],
-  ['ming-image-0.2-design', 'Ming-Image-0.2-Design'],
 ])
 
 const STRING = { type: 'string', required: true } as const

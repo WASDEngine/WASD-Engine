@@ -63,7 +63,6 @@ describe('tool names', () => {
     const cases: Array<[unknown, string[]]> = [
       [{ models: ['gemini-nano-banana-3'] }, ['nano-banana']],
       [{ models: ['muse-image-2.0', 'gemini-nano-banana-3'] }, ['muse-image', 'nano-banana']],
-      [{ models: ['ming-image-0.2-design'] }, ['ming-image']],
       // A model that is newer than this version goes by its id, and what is no model id credits nothing.
       [{ models: ['image-model-9', 'muse-image-2.0', 'image-model-9'] }, ['model:image-model-9', 'muse-image']],
       [{ models: [3, '', '../image', 'an image model', 'x'.repeat(65)] }, []],
@@ -77,8 +76,8 @@ describe('tool names', () => {
     }
     expect(await connectedCallCredits({ provider: 'godot', tool: 'godot_run', args: {} })).toEqual(['godot'])
     expect(await connectedCallCredits({ provider: 'wasd', tool: 'wasd_export_web', args: {} })).toEqual([])
-    expect(creditNames({ models: [], tools: ['nano-banana', 'muse-image', 'ming-image', 'model:image-model-9'], addons: [] }))
-      .toEqual(['Nano Banana', 'Muse Image', 'Ming Image', 'image-model-9'])
+    expect(creditNames({ models: [], tools: ['nano-banana', 'muse-image', 'model:image-model-9'], addons: [] }))
+      .toEqual(['Nano Banana', 'Muse Image', 'image-model-9'])
   })
 
   it('cleans model names and names every credit', () => {
