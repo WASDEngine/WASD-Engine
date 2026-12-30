@@ -253,7 +253,7 @@ function holdLookups(folder: string): { readonly waiting: (count: number) => Pro
 }
 
 // Each test runs Git many times, which takes longer than the default limit on a busy computer.
-describe.skipIf(git === undefined)('project history in a Loader-booted composition', { timeout: 30_000 }, () => {
+describe.skipIf(git === undefined)('project history in a Loader-booted composition', { timeout: 120_000 }, () => {
   it('saves the files before and after a turn, and tells the model which files an undo of the turn changed', async () => {
     root = await mkdtemp(join(tmpdir(), 'dsh-project-history-loader-'))
     const work = join(root, 'Space Frogs')
@@ -481,7 +481,8 @@ describe.skipIf(git === undefined)('project history in a Loader-booted compositi
     await mkdir(work, { recursive: true })
     await writeFile(join(work, 'project.godot'), 'config_version=5\n')
     await writeFile(join(work, 'player.gd'), 'extends Node\n')
-    const ctx = await boot(work, data)
+    // Git takes several commands for a version, of which each may take a second on a busy Windows computer.
+    const ctx = await boot(work, data, { closeWaitMs: 60_000 })
     ctx.tools.register(defineContentToolFixture({
       name: 'make_jump',
       description: 'Stands for the agent editing the player script.',
@@ -550,6 +551,30 @@ describe.skipIf(git === undefined)('project history in a Loader-booted compositi
       const { stdout } = await promisify(execFile)(git!.path, ['--git-dir', store, 'show', 'refs/wasd/latest:player.gd'])
       expect(stdout).toBe('extends Node\n\nfunc jump():\n\tpass\n')
     }, { timeout: 15_000, interval: 200 })
+  })
+
+  it('keeps versions of the game that a connected agent makes in the project WASD Engine created for it, though no turn runs there', async () => {
+    root = await mkdtemp(join(tmpdir(), 'dsh-project-history-loader-'))
+    const work = join(root, 'Web Frogs')
+    const data = join(root, 'data')
+    await mkdir(work, { recursive: true })
+    const ctx = await boot(work, data)
+    ctx.llm.registerAdapter(['mock'], new MockAdapter([]))
+    const { signal } = new AbortController()
+    await ctx.parallel('workspace/game-project-created', work)
+    // The agent writes a game that no engine's project file tells, then checks its sounds with a game tool.
+    await mkdir(join(work, 'src'))
+    await writeFile(join(work, 'src', 'game.js'), 'jump()\n')
+    const { agent } = await ctx.agents.create({ sessionId: SessionId('connected'), meta: { cwd: work }, agentOptions: MOCK })
+    ctx.emit('game-mcp/tool-result', { provider: 'audio', tool: 'audio_search', args: {}, client: { id: 'claude-code', title: 'Claude Code' }, agent, isError: false, cancelled: false })
+    await vi.waitFor(async () => { expect(await readdir(join(data, 'stores'))).toHaveLength(1) }, { timeout: 10_000 })
+    expect(await ctx.projectHistory.status(work, signal)).toMatchObject({ history: 'on', name: 'Web Frogs' })
+
+    // A project that cannot get its identity file is still created.
+    const blocked = join(root, 'Blocked')
+    await mkdir(blocked)
+    await writeFile(join(blocked, '.wasdengine'), '')
+    await expect(ctx.parallel('workspace/game-project-created', blocked)).resolves.toBeUndefined()
   })
 
   it('names the engine of a game, which its project file tells, to the account that backs it up', async () => {

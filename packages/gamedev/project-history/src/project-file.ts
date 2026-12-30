@@ -99,8 +99,25 @@ export async function readProjectFile(directory: string): Promise<ProjectFile | 
  */
 export async function writeProjectFile(directory: string, project: ProjectFile): Promise<void> {
   await mkdir(join(directory, STATE_DIR), { recursive: true })
-  const value = { format: 1, id: project.id, ...(project.account === undefined ? {} : { account: project.account }) }
-  await writeAtomic(join(directory, ...PROJECT_FILE.split('/')), `${JSON.stringify(value, null, 2)}\n`)
+  await writeAtomic(join(directory, ...PROJECT_FILE.split('/')), projectFileText(project))
+}
+
+/**
+ * Give a project folder an identity file unless it has one.
+ * @param directory - the project folder.
+ * @param project - what the new file holds.
+ */
+export async function createProjectFile(directory: string, project: ProjectFile): Promise<void> {
+  await mkdir(join(directory, STATE_DIR), { recursive: true })
+  try {
+    await writeFile(join(directory, ...PROJECT_FILE.split('/')), projectFileText(project), { flag: 'wx' })
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+  }
+}
+
+function projectFileText({ id, account }: ProjectFile): string {
+  return `${JSON.stringify({ format: 1, id, ...(account === undefined ? {} : { account }) }, null, 2)}\n`
 }
 
 /**
@@ -115,9 +132,17 @@ export function newProjectId(): ProjectId {
 const NEW_PROJECT_ENTRIES: ReadonlySet<string> = new Set(['.git', '.gitignore', '.gitattributes', STATE_DIR, '.DS_Store'])
 
 /**
- * Whether WASD Engine keeps the history of a folder: a Godot project (`project.godot`), a folder with an identity file,
- * or a new, empty project folder. The home folder, a drive's root, the home folder's direct folders such as Documents,
- * and folders inside a project's `.agents/worktrees` never count.
+ * The name of an Unreal Engine project's file. A Mac keeps what another disk cannot hold of a file in one beside it
+ * whose name starts with `._`, which is no project.
+ */
+const UNREAL_PROJECT_FILE = /^(?!\._).+\.uproject$/iu
+
+/**
+ * Whether WASD Engine keeps the history of a folder: a Godot project (`project.godot`), an Unreal Engine project (a
+ * `.uproject` file), a folder with an identity file, as every project created in WASD Engine has from the start, or a
+ * new, empty project folder. An engine's project file in a folder below does not count, since the folders above it may
+ * hold anything. The home folder, a drive's root, the home folder's direct folders such as Documents, and folders
+ * inside a project's `.agents/worktrees` never count.
  * @param directory - an absolute folder.
  * @returns whether it is a game project.
  */
@@ -134,7 +159,13 @@ export async function isGameProject(directory: string): Promise<boolean> {
   if (real === parse(real).root || real === home || dirname(real) === home) return false
   if (real.split(sep).join('/').includes('/.agents/worktrees/')) return false
   if (await exists(join(real, 'project.godot')) || await exists(join(real, ...PROJECT_FILE.split('/')))) return true
-  return await isNewProjectFolder(real)
+  return await holdsUnrealProject(real) || await isNewProjectFolder(real)
+}
+
+/** Whether a folder holds the project file of an Unreal Engine game; false when it cannot be read. */
+async function holdsUnrealProject(directory: string): Promise<boolean> {
+  const entries = await readdir(directory, { withFileTypes: true }).catch(() => [])
+  return entries.some(entry => entry.isFile() && UNREAL_PROJECT_FILE.test(entry.name))
 }
 
 /**
