@@ -1,13 +1,13 @@
 /** Archives of a game's build hold every file, readable by any ZIP reader, without loading the build into memory. */
 import { execFile } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { chmod, lstat, mkdir, mkdtemp, readFile, readlink, rm, stat, symlink, writeFile } from 'node:fs/promises'
+import { appendFile, chmod, lstat, mkdir, mkdtemp, readdir, readFile, readlink, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 import { Unzip, UnzipInflate, unzipSync } from 'fflate'
 import { describe, expect, it, onTestFinished } from 'vitest'
-import { archiveEnd, directoryRecord, entryHeader, writeZip } from '../src/zip.ts'
+import { archiveEnd, directoryRecord, entryHeader, renameEntries, writeZip } from '../src/zip.ts'
 
 const run = promisify(execFile)
 
@@ -99,6 +99,58 @@ describe('writeZip', () => {
       return bytes.readUInt32LE(record + 38) >>> 16
     })
     expect(modes).toEqual([0o100755, 0o100644])
+  })
+})
+
+describe('renameEntries', () => {
+  /** An archive of files, as Godot writes one: the sizes before the data, and the directory in the same order. */
+  async function makeArchive(files: Readonly<Record<string, Buffer>>): Promise<string> {
+    const folder = await temporaryFolder()
+    for (const [name, data] of Object.entries(files)) {
+      await mkdir(dirname(join(folder, name)), { recursive: true })
+      await writeFile(join(folder, name), data)
+    }
+    const destination = join(await temporaryFolder(), 'game.zip')
+    await writeZip({ folder, files: Object.keys(files), destination }, signal)
+    return destination
+  }
+
+  it('names files anew, with more or fewer bytes, and leaves every file\'s data where a reader finds it', async () => {
+    const files = {
+      'Race.app/Contents/CodeResources': Buffer.from('<plist/>'.repeat(50)),
+      'Race.app/Contents/MacOS/Mu\u0308ller': randomBytes(200_000),
+      'Race.app/Contents/Resources/M\u00fcller.pck': randomBytes(3000),
+      'Race.app/Contents/PkgInfo': Buffer.alloc(0),
+    }
+    const archive = await makeArchive(files)
+    const before = await readFile(archive)
+    const names: Readonly<Record<string, string>> = { 'Race.app/Contents/MacOS/Mu\u0308ller': 'Race.app/Contents/MacOS/M\u00fcller', 'Race.app/Contents/PkgInfo': 'Race.app/Contents/PackageInfo' }
+    await renameEntries(archive, name => names[name] ?? name, signal)
+    const after = await readFile(archive)
+    const expected = Object.fromEntries(Object.entries(files).map(([name, data]) => [names[name] ?? name, data]))
+    expect(readForward(after)).toEqual(expected)
+    expect(Object.fromEntries(Object.entries(unzipSync(after)).map(([name, data]) => [name, Buffer.from(data)]))).toEqual(expected)
+    // One byte less for the program's name and four more for the other, each in two places, and no file left beside it.
+    expect(after.length - before.length).toBe(6)
+    expect(await readdir(dirname(archive))).toEqual(['game.zip'])
+    await renameEntries(archive, name => Object.keys(names).find(old => names[old] === name) ?? name, signal)
+    expect((await readFile(archive)).equals(before)).toBe(true)
+  })
+
+  it('leaves the archive as it is when it is cancelled', async () => {
+    const archive = await makeArchive({ 'a.bin': randomBytes(1000) })
+    const before = await readFile(archive)
+    await expect(renameEntries(archive, name => `b/${name}`, AbortSignal.abort(new Error('never mind')))).rejects.toThrow()
+    expect((await readFile(archive)).equals(before)).toBe(true)
+  })
+
+  it('leaves one of 4 GiB or more as it is, whose directory has 64-bit places', async () => {
+    const archive = await makeArchive({ 'a.bin': randomBytes(1000) })
+    const end = archiveEnd(1, 2 ** 32, 60)
+    await appendFile(archive, end)
+    const before = await readFile(archive)
+    await renameEntries(archive, name => `b/${name}`, signal)
+    expect((await readFile(archive)).equals(before)).toBe(true)
   })
 })
 

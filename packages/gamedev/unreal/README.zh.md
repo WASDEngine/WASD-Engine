@@ -172,7 +172,7 @@ Mac 的桌面应用直接显示游戏自己的画面，无需复制。在 Window
 
 打包的游戏使用 WASD Engine 构建版本中预先编译好的游戏程序运行。在 Windows 上，插件会检查 `<Project>.exe` 启动程序、预编译的游戏可执行文件和 Microsoft 可再发行组件。请将这些文件和烘焙后的游戏数据保存在一起。WASD Engine 不会为 Windows 游戏签名。
 
-插件自己组装 Mac 游戏的应用：`Info.plist` 文件带有游戏的名称，以及项目的 `Config/DefaultEngine.ini` 中 `[/Script/MacTargetPlatform.XcodeProjectSettings]` 下的 `BundleIdentifier` 指定的标识符；程序是 `Contents/MacOS/<Project>`，暂存的文件位于 `Contents/UE` 下；应用带有不含身份的签名和 Epic 的沙盒授权，签名在 Mac 上由 `codesign` 写入，在 Windows 上由插件自己写入。这样的游戏需要搭载 M2 或更新芯片、运行 macOS 15 的 Mac，因为 Epic 的模板面向着色器模型 6。如果项目要求使用 Metal 自身形式的着色器库，得到的仍是 Unreal 的着色器库，因为只有 Apple 的开发者工具能制作前者。
+插件自己组装 Mac 游戏的应用：`Info.plist` 文件带有游戏的名称，以及项目的 `Config/DefaultEngine.ini` 中 `[/Script/MacTargetPlatform.XcodeProjectSettings]` 下的 `BundleIdentifier` 指定的标识符；程序是 `Contents/MacOS/<Project>`，其中的项目名称采用 NFD 形式，因为程序以 NFC 形式命名时，macOS 会认为应用已损坏；暂存的文件位于 `Contents/UE` 下；应用带有不含身份的签名和 Epic 的沙盒授权，签名在 Mac 上由 `codesign` 写入，在 Windows 上由插件自己写入。这样的游戏需要搭载 M2 或更新芯片、运行 macOS 15 的 Mac，因为 Epic 的模板面向着色器模型 6。如果项目要求使用 Metal 自身形式的着色器库，得到的仍是 Unreal 的着色器库，因为只有 Apple 的开发者工具能制作前者。
 
 游戏没有开发者签名。下载它的 Mac 会拒绝运行它，直到用户用 Apple 开发者账户签名并由 Apple 公证；Windows 会向下载它的玩家警告发布者未知。游戏包含 Unreal Engine，因此用户出售游戏时需要向 Epic Games 支付什么，由 Epic Games 的许可条款决定。
 

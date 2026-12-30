@@ -343,8 +343,11 @@ async function assembleApp(
   await cp(join(engine.root, 'GameApp'), contents, { recursive: true })
   const plist = join(contents, 'Info.plist')
   const identifier = await bundleIdentifier(project)
-  await writeFile(plist, (await readFile(plist, 'utf8')).replaceAll('@NAME@', plistText(project.name)).replaceAll('@IDENTIFIER@', identifier))
-  const program = join(contents, 'MacOS', project.name)
+  await writeFile(plist, (await readFile(plist, 'utf8')).replaceAll('@NAME@', () => plistText(project.name)).replaceAll('@IDENTIFIER@', identifier))
+  // macOS looks for the program under its name in NFD. It finds one that is named in NFC too, but then takes the file for one
+  // that the signature leaves out, and calls the app damaged.
+  const programName = project.name.normalize('NFD')
+  const program = join(contents, 'MacOS', programName)
   await mkdir(dirname(program))
   await copyFile(join(engine.root, 'Engine', 'Binaries', 'Mac', made.shipping ? 'UnrealGame-Mac-Shipping' : 'UnrealGame'), program)
   await chmod(program, 0o755)
@@ -355,7 +358,7 @@ async function assembleApp(
     if (name.startsWith('Manifest_') || name.endsWith('.app') || name === 'Info.plist') await removeUnneeded(join(files, name))
   }
   const entitlements = join(engine.root, 'Engine', 'Build', 'Mac', 'Resources', made.shipping ? 'Sandbox.NoNet.entitlements' : 'Sandbox.Server.entitlements')
-  const request = { app, program: project.name, identifier, entitlements }
+  const request = { app, program: programName, identifier, entitlements }
   if (engine.platform.name === 'Mac') await codesign(host, request, signal)
   else await signApp(request, signal)
   return { path: app, program: app }
