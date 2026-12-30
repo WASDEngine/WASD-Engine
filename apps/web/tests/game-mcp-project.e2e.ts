@@ -6,20 +6,51 @@
  * add-on's guide with the files it links come from `game_addons`, and `create_game_project` makes the folder in WASD
  * Engine's folder for game projects with a Git repository and its one commit, as the Create game project dialog does,
  * and registers it with no Session, its result ends with the new game guidance of WASD Engine's game tools overlay, the
- * window's sidebar lists it as a game project, and the project's credits hold the model the agent named.
+ * window's sidebar lists it as a game project, and the project's credits hold the model the agent named. The agent then
+ * gives WASD Engine's own agent a task in such a project with `agent_send`: it hears what that agent will do and gets its
+ * report, while the window shows the task on the project's tile, and in the task's chat that the message came from it.
  */
 import { execFileSync } from 'node:child_process'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { chromium, type Browser } from 'playwright'
 import { afterEach, expect, it, onTestFailed, vi } from 'vitest'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
+import { LlmAdapter } from '@deepseek-ai/dsh-llm'
+import type { GenerateOptions, StreamChunk } from '@deepseek-ai/dsh-llm'
+import { textResponse, toolCallResponse } from '../../../packages/core/agent-loop/tests/mock-adapter.ts'
 import { listeningGameMcp, shippedNewGameGuidance, writeGameMcpPatch } from './game-mcp-support.ts'
 import { launchWebScaffold, watchConsole, type WebScaffold } from './scaffold.ts'
 import { newEnglishPage, saveFailureShot } from './support.ts'
 
 const NAME = 'Space Frogs'
+
+const TASK_PROVIDER = 'game-mcp-task-web-test'
+const FIRST_WORDS = 'OK, I\'ll check what makes the frames drop.'
+const REPORT = 'The frames no longer drop: the fog in the swamp drew 40 planes on top of each other, and is one volume now.'
+
+/** WASD Engine's agent at a task: it says what it will do, looks at the project, and reports once {@link finish} runs. */
+class TaskAdapter extends LlmAdapter {
+  finish!: () => void
+  private readonly finished = new Promise<void>((resolve) => { this.finish = resolve })
+  private steps = 0
+
+  override async *stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
+    // A request with a purpose is not the conversation's, such as the one for a title.
+    if (options.purpose !== undefined) {
+      yield* textResponse('Frogs')
+      return
+    }
+    this.steps += 1
+    if (this.steps === 1) {
+      yield* toolCallResponse('look', 'read', { file_path: 'project.godot' }, FIRST_WORDS)
+      return
+    }
+    await this.finished
+    yield* textResponse(REPORT)
+  }
+}
 
 let scaffold: WebScaffold | undefined
 let browser: Browser | undefined
@@ -147,5 +178,53 @@ it('creates a game project for a connected agent, which the window lists as a ga
   await row.getByRole('button', { name: `Game project actions for ${NAME}` }).waitFor({ timeout: 10_000 })
   expect(ctx.sessions.list()).toHaveLength(liveSessions)
   expect(ctx.workspaceRegistry.list().find(entry => entry.path === path)?.sessionIds).toEqual([])
+  expect(tripwire.pageErrors).toEqual([])
+}, 180_000)
+
+it('gives WASD Engine\'s own agent a task for a connected agent, which the window shows on the project\'s tile and in its chat', async () => {
+  data = await mkdtemp(join(tmpdir(), 'dsh-game-mcp-task-'))
+  scaffold = await launchWebScaffold({ extraOverlayPath: await writeGameMcpPatch(data, '') })
+  const ctx = scaffold.ctx
+  const adapter = new TaskAdapter()
+  ctx.effect(() => ctx.llm.registerAdapter([TASK_PROVIDER], adapter), 'game MCP task scripted model')
+  await ctx.agentDefaultModel.saveSelection({ provider: TASK_PROVIDER, model: 'scripted' })
+  // The window shows the user's game projects, as after the choice of another agent in the introduction.
+  await ctx.settings.update('ui-settings-account', { workflow: 'agent' })
+  const project = join(scaffold.workspaceCwd, NAME)
+  await mkdir(project)
+  await writeFile(join(project, 'project.godot'), `config_version=5\n\n[application]\n\nconfig/name="${NAME}"\n`)
+  await ctx.workspaceRegistry.create(project)
+  const { url, token } = await listeningGameMcp(ctx, data)
+
+  browser = await chromium.launch()
+  const page = await newEnglishPage(browser)
+  onTestFailed(() => saveFailureShot(page, 'web-e2e-game-mcp-task'))
+  const tripwire = watchConsole(page)
+  await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
+
+  client = new Client({ name: 'muse', version: '1.0.0' })
+  await client.connect(new StreamableHTTPClientTransport(new URL(url), { requestInit: { headers: { Authorization: `Bearer ${token}` } } }))
+  const call = async (name: string, args: Record<string, unknown>): Promise<string> => {
+    const { content } = await client!.callTool({ name, arguments: args })
+    return (content as { type: string; text?: string }[]).flatMap(block => block.type === 'text' ? [block.text ?? ''] : []).join('\n')
+  }
+  const message = 'The user hits frame drops in the swamp since the fog was added. Find out why, and fix it.'
+  expect(await call('agent_send', { project, task: 'Frame drops', message })).toContain(FIRST_WORDS)
+
+  // The project's tile lists the task while WASD Engine's agent works on it, and after its report.
+  const task = page.getByRole('list', { name: `Tasks in ${NAME}` }).getByRole('button')
+  await vi.waitFor(async () => { expect(await task.allInnerTexts()).toEqual(['Muse: Frame drops\nWASD Engine is working on it']) }, { timeout: 30_000 })
+  adapter.finish()
+  expect(await call('agent_wait', { project, task: 'Frame drops' })).toContain(REPORT)
+  await vi.waitFor(async () => { expect(await task.allInnerTexts()).toEqual(['Muse: Frame drops\nEnded: see what it did']) }, { timeout: 30_000 })
+
+  // Its chat holds both agents' messages and says who sent the first, and leaves out the note that WASD Engine's agent read.
+  await task.click()
+  await page.getByText(REPORT).waitFor({ timeout: 30_000 })
+  const row = page.locator('[data-message-bubble]').filter({ hasText: message })
+  expect(await row.count()).toBe(1)
+  expect(await page.getByText('From Muse', { exact: true }).count()).toBe(1)
+  expect(await page.getByText(FIRST_WORDS).count()).toBe(1)
+  expect(await page.getByText('The next message comes from').count()).toBe(0)
   expect(tripwire.pageErrors).toEqual([])
 }, 180_000)

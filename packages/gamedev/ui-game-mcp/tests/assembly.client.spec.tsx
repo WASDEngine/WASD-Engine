@@ -11,7 +11,8 @@
  * sidebar foot, right under the progress of the tools that install, where a game opened from its tile or the sidebar
  * list expands the right column of its Session; and the switch between the built-in agent and the user's own agent in
  * the conversation header's trailing seats, without a Session and with one, which share its save and focus hand-off
- * with the projects view's.
+ * with the projects view's. In Chat, the connected agent that sent a message is named above it, the note ahead of its
+ * messages has no row, and a task's row on a project's tile brings its chat in place of the projects view.
  */
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { createClientTest, webApp } from '@deepseek-ai/dsh-client-test-runtime/src/assembly/index.ts'
@@ -27,6 +28,7 @@ import { AgentProjectList, type AgentProjectListInjected } from '../src/client/A
 import { AgentProjects, type AgentProjectsInjected } from '../src/client/AgentProjects.tsx'
 import { AgentLogoRow, AgentSetupIcon, AgentSetupSection, AgentSetupStep } from '../src/client/AgentSetup.tsx'
 import { AgentSetupLink } from '../src/client/AgentSetupLink.tsx'
+import { SenderLine, taskNoteDefinition } from '../src/client/task-messages.tsx'
 import { WorkflowToggle, type WorkflowToggleInjected } from '../src/client/WorkflowToggle.tsx'
 
 const it = createClientTest({ roster: webApp })
@@ -189,6 +191,46 @@ it('opens a game from its tile or from the sidebar list and expands the right co
   listFace.open(racerWorkspace)
   await vi.waitFor(() => { expect(expandIn).toHaveBeenCalledExactlyOnceWith(racer) })
   expect(openWorkspace).toHaveBeenCalledTimes(2)
+}, 60_000)
+
+it('names the connected agent above its messages in Chat, whatever the agent did when they came, and hides the note', async ({ start }) => {
+  const c = await start()
+  const names = ['conversation.chat.user.before', 'conversation.chat.steering.before', 'conversation.chat.pending-steering.before'] as const
+  const seats = () => names.map(name =>
+    c.ctx.slots.spec(name) === undefined ? [] : c.ctx.slots.entries(name).filter(entry => entry.component === SenderLine))
+  await vi.waitFor(() => { expect(seats().map(entries => entries.length)).toEqual([1, 1, 1]) })
+  const source = { kind: 'user', rpcId: 'request-1', principal: { kind: 'connected-agent', id: 'muse', title: 'Muse' } }
+  for (const [entry] of seats()) {
+    const select = entry?.select as ((owner: { source: unknown }) => unknown) | undefined
+    expect(select?.({ source })).toBe('Muse')
+    expect(select?.({ source: { kind: 'user' } })).toBeNull()
+  }
+  const notes = () => c.ctx.uiConversation.events.entries().filter(definition => definition.kind === taskNoteDefinition.kind)
+  expect(notes().map(definition => definition.target)).toEqual(['chat'])
+  await c.unload('@deepseek-ai/dsh-client-ui-game-mcp')
+  expect(seats()).toEqual([[], [], []])
+  expect(notes()).toEqual([])
+}, 60_000)
+
+it('shows a task\'s chat in place of the projects view, and says so when the window did not', async ({ mock, start }) => {
+  mock.unary('settings/describe', onboardingServed('agent'))
+  const c = await start()
+  const projects = () => c.ctx.slots.entries('main').find(entry => entry.component === AgentProjects)?.inject
+  await vi.waitFor(() => { expect(projects()).toBeDefined() })
+  const inject = projects()
+  const { openTask } = (inject as (() => AgentProjectsInjected) & NonNullable<typeof inject>)()
+  const workspace = c.ctx.get('uiWorkspace')
+  if (workspace === undefined) throw new Error('the composition has no Workspace navigation')
+  const openSession = vi.spyOn(workspace, 'openSession').mockImplementation(() => {})
+  const frames = brandString<SessionId>('frames')
+  // The Host refuses to save the choice, so the projects view stays, and the row says that the chat did not open.
+  mock.unary('settings/mutate', { ok: false, error: { kind: 'conflict' } } as never)
+  await expect(openTask(frames)).resolves.toBe(false)
+  expect(projects()).toBeDefined()
+  mock.unary('settings/mutate', { ok: true, value: { ...onboardingServed('standalone').value.namespaces[0], revision: 2 } } as never)
+  await expect(openTask(frames)).resolves.toBe(true)
+  await vi.waitFor(() => { expect(projects()).toBeUndefined() })
+  expect(openSession.mock.calls).toEqual([[frames], [frames]])
 }, 60_000)
 
 it('gives the projects view the referral link of the signed-in account', async ({ mock, start }) => {

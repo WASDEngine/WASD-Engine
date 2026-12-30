@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "智能体任务",
+    "description": "让连接到 WASD Engine 的智能体在你的游戏项目中给 WASD Engine 自己的智能体布置任务、了解工作进展并回答它的问题。"
+  }
+}

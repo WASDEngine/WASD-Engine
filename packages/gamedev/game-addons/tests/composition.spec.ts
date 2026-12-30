@@ -274,7 +274,7 @@ describe('game add-ons plugin', () => {
 
     const tool = mcpTools.get(TOOL_NAME)!
     const client = { id: 'agent', title: 'Agent' }
-    const { args } = await tool.prepare!({ action: 'install', id: 'test-trees', project: game }, { signal, client, session: vi.fn(), reveal: vi.fn(), projects: [] })
+    const { args } = await tool.prepare!({ action: 'install', id: 'test-trees', project: game }, { signal, client, session: vi.fn(), reveal: vi.fn(), projects: [], tasks: { open: vi.fn(), find: vi.fn() } })
     const connected = await tool.definition.execute(args, { signal } as ToolRunContext)
     expect(connected).toMatchObject({ action: 'install', projectDir: game, install: { imported: false } })
     expect(await guideNames(context, project, agent)).toEqual(['test-trees'])
@@ -309,7 +309,7 @@ describe('game add-ons plugin', () => {
     const tool = mcpTools.get(TOOL_NAME)!
     for (const named of [other, join(other, 'project.godot')]) {
       await rm(join(other, 'project.godot'), { force: true })
-      const { args } = await tool.prepare!({ action: 'install', id: 'test-rig', project: named }, { signal, client: { id: 'agent', title: 'Agent' }, session: vi.fn(), reveal: vi.fn(), projects: [] })
+      const { args } = await tool.prepare!({ action: 'install', id: 'test-rig', project: named }, { signal, client: { id: 'agent', title: 'Agent' }, session: vi.fn(), reveal: vi.fn(), projects: [], tasks: { open: vi.fn(), find: vi.fn() } })
       expect(await tool.definition.execute(args, { signal } as ToolRunContext)).toMatchObject({ action: 'install', projectDir: other, install: { started: settings } })
       expect(await readFile(join(other, 'project.godot'), 'utf8')).toBe(newGodotProject('second game', '4.8').text)
     }

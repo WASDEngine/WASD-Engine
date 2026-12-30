@@ -27,6 +27,7 @@ kind: "package-group"
 | 包 | 提供的能力 |
 |---|---|
 | [`agent-feedback/`](agent-feedback/README.zh.md) | 智能体反馈：每个会话和 MCP 服务器都提供 `feedback_send` 工具，向 WASD Engine 团队发送关于 WASD Engine 的反馈；用量报告统计智能体调用每个游戏工具和用户添加的每个 MCP 服务器的频率，并按代码统计失败的调用；两者都以已登录账号的身份发送到 WASD Engine 网站 |
+| [`agent-tasks/`](agent-tasks/README.zh.md) | 交给 WASD Engine 自己的智能体的任务：MCP 服务器的 `agent_send`、`agent_wait` 与 `agent_stop` 工具，已连接的智能体用它们交出任务、取得报告或问题以及停止工作，每个任务在游戏项目中都有自己的会话 |
 | [`app-mcp/`](app-mcp/README.zh.md) | 在 MCP stdio 服务器之后以无界面方式运行应用程序：把工作脚本复制出包外，监管一个 JSON 行协议的工作进程，并向 MCP 管理器注册该服务器；还提供这类服务器的 Config 字段、应用程序查找与工具辅助函数，Blender 包使用它们 |
 | [`art-references/`](art-references/README.zh.md) | 面向智能体与已连接智能体的参考工具：`reference_search` 在网上为智能体即将制作的美术查找参考图像、动画和视频封面，并在一张联系表上编号；`reference_save` 把选中的参考连同来源保存到游戏项目的 `references/` 文件夹，Godot 不会把它纳入游戏；一个系统提示词段落让智能体在制作美术前收集参考，并在参考不一致时询问用户想要哪个方向 |
 | [`graphics-review/`](graphics-review/README.zh.md) | 面向智能体与已连接智能体的画面审查：`graphics_review` 把游戏画面的图片（例如 `godot_play` 或 `godot_screenshot` 保存的截图）发给审查者，由它像游戏美术总监和技术美术那样点评，给出至多三项优先修改和三项可选润色，以及要使用的 WASD Engine 工具和扩展，从不打分；审查者是 WASD Engine 账号的模型路由，由账号付费；一个系统提示词段落要求对 agent 自己制作的每批画面恰好审查三次，每次都在按上一次审查完成修改之后进行，对运行中的游戏恰好审查一次，不审查下载的素材；该工具对一批画面至多审查三次，对运行中游戏的一个画面至多审查一次 |
@@ -50,7 +51,7 @@ kind: "package-group"
 | [`todo-continuation/`](todo-continuation/README.zh.md) | 待办续行：当模型以一条回复结束轮次，而它在该轮次写下的待办列表仍有待处理或进行中的项时，一条列出这些项的提醒会让轮次继续；每个不同的列表最多提醒一次，每个轮次的提醒数不超过配置的上限 |
 | [`ui-game-assets/`](ui-game-assets/README.zh.md) | 右侧栏的「素材」标签页：在按项目文件夹归类、带搜索与「全部 / 2D / 3D」筛选的下拉列表中列出游戏项目的图片与模型，提供可播放 2D 动画的可缩放图片视图、带动画片段时间轴、骨架以及白模和线框显示的 three.js 模型视图、详细信息面板，并通过导出的模型显示 Blender 文件；它也为智能体的素材工具绘制素材 |
 | [`ui-game-audio/`](ui-game-audio/README.zh.md) | 右侧栏的「音频」标签页：按文件夹分组并显示时长地列出项目的音效、对白和音乐，带搜索与「全部 / 音效 / 对白 / 音乐」筛选，播放时提供可拖动的波形、无缝循环、音量，以及格式、响度和峰值等详细信息；也负责 `audio_review` 背后的解码与测量 |
-| [`ui-game-mcp/`](ui-game-mcp/README.zh.md) | MCP 服务器的浏览器部分：登录后的「使用其他智能体设置」，作为桌面引导的最后一步与设置中的「其他智能体」分区，包含智能体标志、设置提示词与是否已有智能体连接，以及窗口打开已连接智能体启动游戏所在的会话 |
+| [`ui-game-mcp/`](ui-game-mcp/README.zh.md) | MCP 服务器的浏览器部分：登录后的「使用其他智能体设置」，作为桌面引导的最后一步与设置中的「其他智能体」分区，包含智能体标志、设置提示词与是否已有智能体连接；带有已连接智能体交给 WASD Engine 自己的智能体的任务的项目视图；以及窗口打开已连接智能体启动游戏所在的会话 |
 | [`ui-game-tools/`](ui-game-tools/README.zh.md) | 「插件」页面上的「游戏工具」标签页：列出 ambientCG、Blender、ElevenLabs、游戏扩展、Nano Banana 与 Poly Haven 及其标志与 Loader 状态，并为每个工具提供开关，在 profile patch 中关闭或开启其所在行 |
 | [`unreal/`](unreal/README.zh.md) | 在搭载 Apple 芯片且运行 macOS 14 或更高版本的 Mac，以及采用 Intel 或 AMD 处理器的 Windows 电脑上，使用 WASD Engine 自己的 Unreal Engine 5.9 构建版本制作 Unreal 游戏。`unreal_*` 工具从 Epic 的模板创建项目，通过无窗口的编辑器及其自带工具修改项目，像玩家一样测试游戏，并把它打包；游戏在 Game 标签页中运行 |
 | [`wasd-plugins/`](wasd-plugins/README.zh.md) | WASD Engine 插件，即 WASD Engine 自带且始终开启的功能：每个会话和 MCP 服务器都提供的 Web、桌面版与移动端导出及发布工具，它们把 Godot 与 Unreal Engine 游戏的 Windows、macOS 与网页版构建作为带分享链接的编号版本发布到 WASD Engine 网站，可公开在探索页上或设为私密；桌面应用中智能体的 `browser_*` 工具，在右侧边栏的浏览器中搜索和浏览；会话标题栏与新会话页面上的“导出 / 分享”按钮；以及侧边栏中的“探索游戏” |

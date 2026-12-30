@@ -411,7 +411,7 @@ export interface ChatFlowOwnerProps extends Pick<ChatNodeOwnerProps,
 /** Full props of the Chat-owned flow renderer. */
 export type ChatFlowSlotProps =
   PropsRuntime<'conversation.chat.flow'>
-  & PropsRenderSlots<'conversation.chat.node' | 'conversation.chat.process.status'>
+  & PropsRenderSlots<'conversation.chat.node' | 'conversation.chat.process.status' | 'conversation.chat.pending-steering.before'>
   & PropsRenderFactories
   & PropsStore<ChatStore>
   & InjectFace<ChatFlowDataInjected>
@@ -511,6 +511,24 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
      * render this slot.
      */
     'conversation.chat.user.before': {
+      kind: 'chain'
+      scope: 'session'
+      owner: UserBeforeOwnerProps
+    }
+    /**
+     * WASD Engine: the same decoration above a message that a working agent has read, owned and rendered by the
+     * steering Node entry. Selectors elect one component from the durable source; no match renders no content.
+     */
+    'conversation.chat.steering.before': {
+      kind: 'chain'
+      scope: 'session'
+      owner: UserBeforeOwnerProps
+    }
+    /**
+     * WASD Engine: the same decoration above a message that waits for a working agent to read it, owned and rendered
+     * by the flow. Selectors elect one component from the waiting message's source; no match renders no content.
+     */
+    'conversation.chat.pending-steering.before': {
       kind: 'chain'
       scope: 'session'
       owner: UserBeforeOwnerProps

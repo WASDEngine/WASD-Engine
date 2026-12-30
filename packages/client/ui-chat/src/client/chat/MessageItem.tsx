@@ -268,11 +268,13 @@ function UserStyleBubble({
 /**
  * Render one Host-authoritative pending steering item with the same visual
  * language as its eventual durable transcript node.
+ * WASD Engine: under the seat that `renderSlotChain` renders.
  * @param props - pending content, authorized image loader, and Factory/locale seats.
  * @returns the pending steering bubble.
  */
-export function PendingSteeringBubble({ content, loadImage, renderFactorySlot, t }: {
+export function PendingSteeringBubble({ content, renderSlotChain, loadImage, renderFactorySlot, t }: {
   content: readonly unknown[]
+  renderSlotChain: PropsRenderSlots<'conversation.chat.user.before'>['renderSlotChain']
   renderFactorySlot: PropsRenderFactories['renderFactorySlot']
   t: ChatViewSlotProps['t']
 } & Pick<ChatNodeOwnerProps, 'loadImage'>): ReactNode {
@@ -287,7 +289,7 @@ export function PendingSteeringBubble({ content, loadImage, renderFactorySlot, t
   return (
     <UserStyleBubble
       node={UNDECORATED_ROW}
-      renderSlotChain={NO_MESSAGE_SOURCE}
+      renderSlotChain={renderSlotChain}
       content={content}
       renderFactorySlot={renderFactorySlot}
       loadImage={loadImage}

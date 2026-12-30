@@ -624,6 +624,10 @@ export default class GameMcpServer extends TypertRemoteService {
       signal: callSignal,
       projects: this.projects.of(client.id),
       session: (directory, name) => this.sessions.agent(client, directory, callSignal, name),
+      tasks: {
+        open: (directory, title) => this.sessions.openTask(client, directory, callSignal, title),
+        find: (directory, title) => this.sessions.findTask(client, directory, callSignal, title),
+      },
       reveal: (sessionId: SessionId) => { this.ctx.emit('game-mcp/reveal', sessionId) },
     }
   }

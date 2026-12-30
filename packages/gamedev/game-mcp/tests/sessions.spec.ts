@@ -1,7 +1,8 @@
 /**
  * A connected agent gets one Session per game project: the registration that contains the named folder, or a new
  * one for it, holds the Session, which is created once, remembered across restarts, and recreated when it is gone. A
- * folder in a temporary folder that no registration contains gets no registration: its Session works in the folder.
+ * folder in a temporary folder that no registration contains gets no registration: its Session works in the folder. Each
+ * task that an agent gives WASD Engine's own agent has a Session of its own, which a search finds without creating one.
  */
 import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
@@ -263,6 +264,9 @@ describe('ExternalSessions.agent', () => {
       { workspaceId: 'game', client: 7, sessionId: stale },
       { workspaceId: 'game', client: 'claude-code' },
       { workspaceId: 'game', client: 'claude-code', name: 7, sessionId: stale },
+      { workspaceId: 'game', client: 'claude-code', name: 'frame drops', task: 7, sessionId: stale },
+      // A task is found by its title, in lowercase, so one without a name could never be.
+      { workspaceId: 'game', client: 'claude-code', task: 'Frame drops', sessionId: stale },
       // A Session works in a game project or in a temporary folder, never both, and always in one of them.
       { workspaceId: 'game', directory: join(root, 'game'), client: 'claude-code', sessionId: stale },
       { client: 'claude-code', sessionId: stale },
@@ -275,6 +279,107 @@ describe('ExternalSessions.agent', () => {
     expect(JSON.parse(await readFile(file, 'utf8'))).toEqual({
       version: 1, sessions: [readable, { workspaceId: 'game', client: 'claude-code', sessionId: 'session-1' }],
     })
+  })
+})
+
+describe('ExternalSessions.openTask and findTask', () => {
+  it('gives each task a Session of its own, apart from the named Sessions, and finds it again after a Host restart', async () => {
+    fakes.workspaces.push({ id: 'game', path: join(root, 'game'), sessionIds: [] })
+    const titles: unknown[] = []
+    Object.assign(fakes.controller, { rename: vi.fn(async (request: unknown) => { titles.push(request) }) })
+    const store = sessions()
+    const named = await store.agent(CLAUDE, join(root, 'game'), signal, 'Frame drops')
+    const task = await store.openTask(CLAUDE, join(root, 'game'), signal, ' Frame drops ')
+    const other = await store.openTask(CODEX, join(root, 'game'), signal, 'Frame drops')
+    expect(new Set([named.id, task.id, other.id]).size).toBe(3)
+    // Titles that differ only in case are one task, from anywhere in the game project.
+    expect((await store.openTask(CLAUDE, join(root, 'game', 'nested'), signal, 'FRAME DROPS')).id).toBe(task.id)
+    expect(titles).toEqual([
+      { sessionId: named.id, title: 'Claude Code: Frame drops' },
+      { sessionId: task.id, title: 'Claude Code: Frame drops' },
+      { sessionId: other.id, title: 'Codex: Frame drops' },
+    ])
+    expect(JSON.parse(await readFile(join(root, 'data', 'sessions.json'), 'utf8'))).toEqual({
+      version: 1,
+      sessions: [
+        { workspaceId: 'game', client: 'claude-code', name: 'frame drops', sessionId: named.id },
+        { workspaceId: 'game', client: 'claude-code', name: 'frame drops', task: 'Frame drops', sessionId: task.id },
+        { workspaceId: 'game', client: 'codex', name: 'frame drops', task: 'Frame drops', sessionId: other.id },
+      ],
+    })
+    const restarted = sessions()
+    expect(await restarted.findTask(CLAUDE, join(root, 'game'), signal, 'frame drops')).toEqual({ agent: task, titles: ['Frame drops'] })
+    expect((await restarted.agent(CLAUDE, join(root, 'game'), signal, 'frame drops')).id).toBe(named.id)
+    expect(fakes.controller.create).toHaveBeenCalledTimes(3)
+  })
+
+  it('names the agent\'s other tasks there, the latest first and at most ten, and creates nothing', async () => {
+    fakes.workspaces.push({ id: 'game', path: join(root, 'game'), sessionIds: [] })
+    Object.assign(fakes.controller, { rename: vi.fn(async () => {}) })
+    await mkdir(join(root, 'other'))
+    const store = sessions()
+    expect(await store.findTask(CLAUDE, join(root, 'game'), signal, 'Boss fight')).toEqual({ titles: [] })
+    await store.openTask(CODEX, join(root, 'game'), signal, 'Not Claude\'s')
+    for (let task = 1; task <= 12; task++) await store.openTask(CLAUDE, join(root, 'game'), signal, `Task ${String(task)}`)
+    await store.agent(CLAUDE, join(root, 'game'), signal, 'A game, not a task')
+    const latest = ['Task 12', 'Task 11', 'Task 10', 'Task 9', 'Task 8', 'Task 7', 'Task 6', 'Task 5', 'Task 4', 'Task 3']
+    expect(await store.findTask(CLAUDE, join(root, 'game'), signal, 'Boss fight')).toEqual({ titles: latest })
+    // A folder that is no game project is not made one by a search.
+    expect(await store.findTask(CLAUDE, join(root, 'other'), signal, 'Task 1')).toEqual({ titles: [] })
+    expect(fakes.registry.create).not.toHaveBeenCalled()
+    expect(fakes.controller.create).toHaveBeenCalledTimes(14)
+  })
+
+  it('no longer finds a task whose Session the user archived or deleted, and starts it in a new Session', async () => {
+    fakes.workspaces.push({ id: 'game', path: join(root, 'game'), sessionIds: [] })
+    Object.assign(fakes.controller, { rename: vi.fn(async () => {}) })
+    const store = sessions()
+    const first = await store.openTask(CLAUDE, join(root, 'game'), signal, 'First')
+    const second = await store.openTask(CLAUDE, join(root, 'game'), signal, 'Second')
+    fakes.archivedSessionIds.push(first.id)
+    expect(await store.findTask(CLAUDE, join(root, 'game'), signal, 'First')).toEqual({ titles: ['Second'] })
+    fakes.agents.delete(second.id)
+    expect((await store.findTask(CLAUDE, join(root, 'game'), signal, 'Second')).agent).toBeUndefined()
+    const again = await store.openTask(CLAUDE, join(root, 'game'), signal, 'First')
+    expect(again.id).not.toBe(first.id)
+    // The task started last comes first.
+    expect((await store.findTask(CLAUDE, join(root, 'game'), signal, 'First')).titles).toEqual(['First', 'Second'])
+  })
+
+  it('works in a temporary folder without registering it as a game project', async () => {
+    const temporary = join(root, 'tmp')
+    await mkdir(join(temporary, 'game'), { recursive: true })
+    Object.assign(fakes.controller, { rename: vi.fn(async () => {}) })
+    const store = sessions(undefined, [temporary])
+    const task = await store.openTask(CLAUDE, join(temporary, 'game'), signal, 'Frame drops')
+    expect(await store.findTask(CLAUDE, join(temporary, 'game'), signal, 'Frame drops')).toEqual({ agent: task, titles: ['Frame drops'] })
+    expect(fakes.registry.create).not.toHaveBeenCalled()
+    expect(createRequests()).toEqual([{ cwd: join(temporary, 'game') }])
+  })
+
+  it('refuses an unusable title without repeating it, and an unusable folder', async () => {
+    const store = sessions()
+    for (const title of ['', '   ', 'x'.repeat(41), 'secret\nplan']) {
+      const refusal = new GameMcpSessionError('task must be a title of 1 to 40 characters without line breaks; write the details in message.')
+      await expect(store.openTask(CLAUDE, join(root, 'game'), signal, title)).rejects.toThrow(refusal)
+      await expect(store.findTask(CLAUDE, join(root, 'game'), signal, title)).rejects.toThrow(refusal)
+    }
+    await expect(store.openTask(CLAUDE, homedir(), signal, 'Everything')).rejects.toThrow('holds the home folder')
+    await expect(store.findTask(CLAUDE, join(root, 'missing'), signal, 'Frame drops')).rejects.toThrow('does not exist')
+    expect(fakes.controller.create).not.toHaveBeenCalled()
+    expect(fakes.registry.create).not.toHaveBeenCalled()
+  })
+
+  it('reports a task\'s Session that cannot be resumed instead of starting the task again', async () => {
+    fakes.workspaces.push({ id: 'game', path: join(root, 'game'), sessionIds: [] })
+    Object.assign(fakes.controller, { rename: vi.fn(async () => {}) })
+    const store = sessions()
+    await store.openTask(CLAUDE, join(root, 'game'), signal, 'Frame drops')
+    fakes.resolveError = { code: 'session/writer-held', message: 'another Host writes this Session' }
+    const failure = 'WASD Engine cannot open the Session of Claude Code: another Host writes this Session'
+    await expect(store.findTask(CLAUDE, join(root, 'game'), signal, 'Frame drops')).rejects.toThrow(failure)
+    await expect(store.openTask(CLAUDE, join(root, 'game'), signal, 'Frame drops')).rejects.toThrow(failure)
+    expect(fakes.controller.create).toHaveBeenCalledTimes(1)
   })
 })
 

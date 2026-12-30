@@ -353,6 +353,10 @@ describe('graphics_review', () => {
     const call = {
       client: { id: 'claude-code', title: 'Claude Code' }, signal: new AbortController().signal,
       session: () => Promise.reject(new Error('the review needs no Session')), reveal: () => {}, projects: [],
+      tasks: {
+        open: () => Promise.reject(new Error('the review gives no task')),
+        find: () => Promise.reject(new Error('the review gives no task')),
+      },
     }
     expect(await catalog.run(entry!, { image: join(current.work, 'a.png'), kind: 'batch', work: 'dock', subject: 'the dock at dusk' }, call))
       .not.toHaveProperty('isError')

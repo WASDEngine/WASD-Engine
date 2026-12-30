@@ -450,6 +450,7 @@
     { "path": "./packages/gamedev/devlog/tsconfig.host.json" },
     { "path": "./packages/gamedev/project-history/tsconfig.host.json" },
     { "path": "./packages/gamedev/agent-feedback" },
+    { "path": "./packages/gamedev/agent-tasks" },
     { "path": "./packages/gamedev/wasd-plugins/tsconfig.host.json" },
     { "path": "./packages/gamedev/game-addons/tsconfig.host.json" },
     { "path": "./packages/gamedev/game-engines/tsconfig.host.json" },

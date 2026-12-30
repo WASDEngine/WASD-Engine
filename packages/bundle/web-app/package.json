@@ -248,6 +248,7 @@
     "@deepseek-ai/dsh-project-history": "workspace:*",
     "@deepseek-ai/dsh-git-runtime": "workspace:*",
     "@deepseek-ai/dsh-agent-feedback": "workspace:*",
+    "@deepseek-ai/dsh-agent-tasks": "workspace:*",
     "@deepseek-ai/dsh-game-addons": "workspace:*",
     "@deepseek-ai/dsh-game-engines": "workspace:*",
     "@deepseek-ai/dsh-unreal": "workspace:*",

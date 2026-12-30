@@ -248,6 +248,8 @@ export function apply(ctx: Context): void {
       'conversation.chat.node': { kind: 'keyed', scope: 'session', inject: CHAT_NODE_INJECT },
       // WASD Engine: other plugins tell under the steps that run what holds them up, such as a tool that downloads.
       'conversation.chat.process.status': { kind: 'list', scope: 'session' },
+      // WASD Engine: they also name the agent that sent a message which the working agent has not read yet.
+      'conversation.chat.pending-steering.before': { kind: 'chain', scope: 'session' },
     },
     inject: (sessionId: SessionId): ChatFlowDataInjected => {
       const binding = ctx.sessions.binding(sessionId)

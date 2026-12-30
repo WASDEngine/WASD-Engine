@@ -267,6 +267,8 @@ Connect your existing subscription to WASD Engine for free using MCP. Claude Cod
 
 In the Desktop app's introduction, choose **With another agent**, paste the prompt it gives you into your agent, and sign in. Later, switch between **Built-in agent** and **Your agent** at the top right, or connect more agents in **Settings → Other agents**. **Your games** then shows each project's next step, from **Start developing** to **Playtest**, **Export / Share**, and **Create devlog**.
 
+Your agent can also hand a task to WASD Engine's built-in agent when you ask for it, or when it can't do the work itself. Tell it, for example, "I'm hitting frame drops, have WASD Engine look into it." **Your games** shows the task and what comes of it, and your agent passes on the report. The task uses your WASD Engine AI usage.
+
 ## Plans
 
 | Free · $0/month | Pro · $10/month | Max · $40/month | Ultra · $75/month |

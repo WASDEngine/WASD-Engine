@@ -194,6 +194,9 @@ describe('Chat apply wiring', () => {
     expect(user?.children?.['conversation.chat.user.before']).toMatchObject({ kind: 'chain', scope: 'session' })
     expect(steering).toBeDefined()
     expect(steering?.children?.['conversation.chat.user.before']).toBeUndefined()
+    // WASD Engine: messages to a working agent have the same seat under names of their own, read or not.
+    expect(steering?.children).toEqual({ 'conversation.chat.steering.before': { kind: 'chain', scope: 'session' } })
+    expect(flow?.children?.['conversation.chat.pending-steering.before']).toEqual({ kind: 'chain', scope: 'session' })
     expect(b.runtime.slots.spec('conversation.chat.user.before')).toMatchObject({ kind: 'chain', scope: 'session' })
     expect(flow?.children?.['conversation.chat.message.images']).toBeUndefined()
     expect(flow?.children?.['conversation.chat.user.images']).toBeUndefined()

@@ -17,8 +17,10 @@
 # page's Game tools tab writes. `ui-game-tools` mounts the tabs' browser half. `game-mcp` listens on
 # 127.0.0.1:9273, keeps its token and the connected agents' Sessions under `dataRoot`, and ends the result of
 # `create_game_project` with `newGameGuidance`; `ui-game-mcp` mounts its browser half, the sign-in dialog's setup
-# panel. `wasd-plugins` is WASD Engine Plugins, WASD Engine's own features: the Web export and release tools, which
-# record under `dataRoot` which project folders released each game, the Export / Share and Multiplayer buttons, the
+# panel. `agent-tasks` lets those agents give WASD Engine's own agent a task in a game project (`agent_send`), get its
+# report or its question (`agent_wait`), and stop it (`agent_stop`); each task has a Session of its own, where the user
+# follows the work. `wasd-plugins` is WASD Engine Plugins, WASD Engine's own features: the Web export and release tools,
+# which record under `dataRoot` which project folders released each game, the Export / Share and Multiplayer buttons, the
 # share card that its system prompt section has the agent offer when a game first plays and after every later
 # change, the Play page and its Play and Build switch, and, in the Desktop profile, whose Browser tabs the window can
 # drive (the `ui-sidebar-browser` row's condition), the agent's `browser_*` tools and the game library, which installs
@@ -145,6 +147,8 @@
           * The environment should be believable, textured, with lighting that sells the mood
           * Menus and the HUD should look designed, in one style, with a title screen, a pause menu, and no text cut off or overlapping
           * Run and play the demo yourself and fix anything that looks or plays wrong before you finish
+    - id: agent-tasks
+      name: '@deepseek-ai/dsh-agent-tasks'
     - id: ui-game-mcp
       name: '@deepseek-ai/dsh-client-ui-game-mcp'
     - id: game-tool-setup

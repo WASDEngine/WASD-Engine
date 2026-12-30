@@ -25,6 +25,8 @@ const TITLES: Readonly<Record<string, string>> = {
   'cursor': 'Cursor',
   'cursor-vscode': 'Cursor',
   'gemini-cli': 'Gemini CLI',
+  'muse': 'Muse',
+  'muse-code': 'Muse Code',
   'visual-studio-code': 'VS Code',
 }
 

@@ -48,6 +48,10 @@ function call(overrides: Partial<GameMcpCall> = {}): GameMcpCall {
     session: () => Promise.reject(new Error('no Session in this spec')),
     reveal: () => {},
     projects: [],
+    tasks: {
+      open: () => Promise.reject(new Error('no task in this spec')),
+      find: () => Promise.reject(new Error('no task in this spec')),
+    },
     ...overrides,
   }
 }

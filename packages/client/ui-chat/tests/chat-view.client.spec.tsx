@@ -303,7 +303,7 @@ function HarnessChatFlow({ standard, owner, hookContext, renderSlot, useConnecti
     useGroupHeaderAction: CHAT_FLOW_INJECT.hooks.groupHeaderAction(standard, hookContext),
   }), [standard, hookContext])
   const { renderSlot: _rootRenderSlot, __renders: _rootRenders, ...shared } = standard
-  return <ChatFlow {...shared} {...owner} {...hooks} renderSlot={renderSlot}
+  return <ChatFlow {...shared} {...owner} {...hooks} renderSlot={renderSlot} renderSlotChain={() => null}
     useConnectionState={useConnectionState} />
 }
 

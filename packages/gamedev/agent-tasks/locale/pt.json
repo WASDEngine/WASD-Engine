@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Tarefas de agentes",
+    "description": "Permite que os agentes conectados ao WASD Engine deem tarefas ao agente do próprio WASD Engine nos seus projetos de jogo, acompanhem o andamento do trabalho e respondam às perguntas dele."
+  }
+}
