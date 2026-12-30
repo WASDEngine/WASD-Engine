@@ -13,6 +13,8 @@ import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Context } from '@deepseek-ai/cordis'
 import { feedbackMcpProvider } from '@deepseek-ai/dsh-agent-feedback/src/mcp.ts'
+import * as AgentTasks from '@deepseek-ai/dsh-agent-tasks'
+import { taskProvider } from '@deepseek-ai/dsh-agent-tasks/src/tools.ts'
 import { bundlePatchPaths, composeEntries, loadOverlayPatches } from '@deepseek-ai/dsh-app-boot'
 import { ambientCgMcpProvider } from '@deepseek-ai/dsh-ambientcg/src/mcp.ts'
 import { referenceMcpProvider } from '@deepseek-ai/dsh-art-references/src/mcp.ts'
@@ -137,6 +139,8 @@ async function shippedProviders(): Promise<ReadonlyMap<string, GameMcpProvider>>
   const review = GraphicsReview.Config({})
   // ElevenLabs' speech and music tools take their time limits from its host when they are defined.
   const elevenLabs = ElevenLabs.Config({})
+  // The texts of the tools that give WASD Engine's agent tasks name their longest waits.
+  const { waitMs, maxWaitMs } = AgentTasks.Config({})
   const catalog = await loadCatalog(ADDONS)
   return new Map<string, GameMcpProvider>([
     ['@deepseek-ai/dsh-agent-feedback', feedbackMcpProvider(host)],
@@ -170,6 +174,7 @@ async function shippedProviders(): Promise<ReadonlyMap<string, GameMcpProvider>>
     ['@deepseek-ai/dsh-game-addons', gameAddonMcpProvider({
       manager: { catalog }, guides: await loadGuides(ROW_GUIDES, catalog), project: () => Promise.reject(new Error('no project in this spec')),
     } as never, new Context())],
+    ['@deepseek-ai/dsh-agent-tasks', taskProvider({ tasks: host, projects: () => [], waitMs, maxWaitMs })],
   ])
 }
 

@@ -156,6 +156,10 @@ export const FAILURE_CODES = [
   'AUDIO_MEASURE',
   'AUDIO_UNREADABLE',
   'AUDIO_TOO_LARGE',
+  // Tasks that connected agents give WASD Engine's own agent.
+  'AGENT_TASK_NOT_FOUND',
+  'AGENT_TASK_USAGE_LIMIT',
+  'AGENT_TASK_CALLER',
   // Online multiplayer.
   'WASD_MULTIPLAYER_ENGINE',
   'WASD_MULTIPLAYER_OUTSIDE_PROJECT',

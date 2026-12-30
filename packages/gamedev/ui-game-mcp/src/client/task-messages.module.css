@@ -1,0 +1,13 @@
+/* The line that names the connected agent above its message in Chat (task-messages.tsx): the text of the one that names
+   a share's viewer there. Chat's user row aligns right and stacks its children, so a long name ends in an ellipsis
+   instead of widening the row. */
+.sender {
+  align-self: flex-end;
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: var(--dsh-content-font-size-secondary, 13px);
+  line-height: calc(18px + var(--dsh-content-font-delta-secondary, 0px));
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

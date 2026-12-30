@@ -129,7 +129,8 @@ describe('session and project', () => {
     // The offer reads nothing of the Agent; its id names the directory and the Session name it was resolved for.
     const session = vi.fn((directory: string, name?: string) => Promise.resolve({ id: `${directory}#${name ?? ''}` } as never))
     const { signal } = new AbortController()
-    const call: GameMcpCall = { client: { id: client, title: client }, signal, session, reveal: vi.fn(), projects }
+    const tasks = { open: vi.fn(), find: vi.fn() }
+    const call: GameMcpCall = { client: { id: client, title: client }, signal, session, reveal: vi.fn(), projects, tasks }
     return { call, session }
   }
 

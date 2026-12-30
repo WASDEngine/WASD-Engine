@@ -28,6 +28,10 @@ const call: GameMcpCall = {
   session: () => Promise.reject(new Error('the devlog needs no Session')),
   reveal: () => {},
   projects: [],
+  tasks: {
+    open: () => Promise.reject(new Error('the devlog gives no task')),
+    find: () => Promise.reject(new Error('the devlog gives no task')),
+  },
 }
 
 describe('devlogMcpProvider', () => {

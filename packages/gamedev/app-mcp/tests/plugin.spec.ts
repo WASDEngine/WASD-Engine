@@ -151,7 +151,7 @@ describe('registerAppMcpPlugin', () => {
     const [open] = provided[0]!.tools()
     const call: GameMcpCall = {
       client: { id: 'claude-code', title: 'Claude Code' }, signal: new AbortController().signal, session: vi.fn(), reveal: vi.fn(),
-      projects: [resolve('/games/zombies')],
+      projects: [resolve('/games/zombies')], tasks: { open: vi.fn(), find: vi.fn() },
     }
     expect(await open!.prepare!({ path: 'art/tree.png' }, call)).toEqual({ args: { path: join(resolve('/games/zombies'), 'art', 'tree.png') } })
     await ctx.plugin({

@@ -1,5 +1,5 @@
 ---
-description: "WASD Engine MCP 服务器的浏览器部分，面向需要修改「使用其他智能体设置」（桌面引导的设置步骤及其「搭配其他智能体」卡片上的标志，以及设置中的「其他智能体」分区）及其智能体标志、设置提示词、连接状态与制作游戏方式的选择（主栏右上角的切换器也能更改这一选择），修改用户搭配其他智能体制作游戏时代替对话的项目视图、填充每个项目方块的 slot 及其上方的邀请好友横幅，或修改窗口如何打开已连接 agent 启动游戏所在会话的维护者。"
+description: "WASD Engine MCP 服务器的浏览器部分，面向需要修改「使用其他智能体设置」（桌面引导的设置步骤及其「搭配其他智能体」卡片上的标志，以及设置中的「其他智能体」分区）及其智能体标志、设置提示词、连接状态与制作游戏方式的选择（主栏右上角的切换器也能更改这一选择），修改用户搭配其他智能体制作游戏时代替对话的项目视图、填充每个项目方块的 slot 及其上方的邀请好友横幅，修改已连接 agent 交给 WASD Engine 自己的 agent 的任务在项目方块和对话中的显示，或修改窗口如何打开已连接 agent 启动游戏所在会话的维护者。"
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-让 Claude Code、Codex 或其他 agent 使用 WASD Engine 的游戏工具。桌面引导会询问用户如何制作游戏；选择「搭配其他智能体」会进入要粘贴到 agent 中的提示词。设置中的「其他智能体」会保留这些设置内容，主栏右上角的切换器也能更改这一选择。做出这一选择后，主栏以游戏项目列表代替对话，并提供「试玩」、「开始开发」和发给 agent 的提示词。已连接的 agent 启动游戏时，窗口会打开它的会话。Host 部分 [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.zh.md) 提供这些工具并生成提示词。
+让 Claude Code、Codex 或其他 agent 使用 WASD Engine 的游戏工具。桌面引导会询问用户如何制作游戏；选择「搭配其他智能体」会进入要粘贴到 agent 中的提示词。设置中的「其他智能体」会保留这些设置内容，右上角的切换器也能更改这一选择。做出这一选择后，主栏以游戏项目列表代替对话，并提供「试玩」、「开始开发」、发给 agent 的提示词，以及交给 WASD Engine 的 agent 的任务。已连接的 agent 启动游戏时，窗口会打开它的会话。Host 部分 [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.zh.md) 提供这些工具并生成提示词。
 
 ## 目录
 
@@ -36,7 +36,7 @@ fork 补丁文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasdengin
   name: '@deepseek-ai/dsh-client-ui-game-mcp'
 ```
 
-该行不接受配置，其 Host 部分不做任何事：这一行的存在只是为了让 Host 提供浏览器部分。浏览器部分自行挂载 `@deepseek-ai/dsh-game-mcp` 的 `gameMcp` Remote，填充 [`ui-settings-account`](../../client/ui-settings-account/README.zh.md) 引导的 `settings.account.onboarding.agents` 步骤与 `settings.account.onboarding.agent-logos` 标志行（引导随之询问用户如何制作游戏），在设置中加入 `other-agents` 分区，在 [`ui-conversation`](../../client/ui-conversation/README.zh.md) 根作用域的尾部位置加入切换器（无会话时为 `conversation.header.trailing`，有会话时为 `conversation.session.header.trailing`），在选择「搭配其他智能体」期间于主栏显示项目视图，并通过 `uiWorkspace` 打开会话。profile 补丁中带 `disabled: true` 的 `- id: ui-game-mcp` 条目会移除该步骤、标志、这一选择、该分区、切换器、项目视图以及窗口打开会话的行为，服务器仍继续运行。
+该行不接受配置，其 Host 部分不做任何事：这一行的存在只是为了让 Host 提供浏览器部分。浏览器部分自行挂载 `@deepseek-ai/dsh-game-mcp` 的 `gameMcp` Remote，填充 [`ui-settings-account`](../../client/ui-settings-account/README.zh.md) 引导的 `settings.account.onboarding.agents` 步骤与 `settings.account.onboarding.agent-logos` 标志行（引导随之询问用户如何制作游戏），在设置中加入 `other-agents` 分区，在 [`ui-conversation`](../../client/ui-conversation/README.zh.md) 根作用域的尾部位置加入切换器（无会话时为 `conversation.header.trailing`，有会话时为 `conversation.session.header.trailing`），在选择「搭配其他智能体」期间于主栏显示项目视图，并通过 `uiWorkspace` 打开会话。profile 补丁中带 `disabled: true` 的 `- id: ui-game-mcp` 条目会移除该步骤、标志、这一选择、该分区、切换器、项目视图、对话中注明消息来自哪个已连接 agent 的那一行，以及窗口打开会话的行为，服务器仍继续运行。
 
 ### 设置内容
 
@@ -83,6 +83,23 @@ fork 补丁文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasdengin
 
 已连接的 agent 启动游戏时，Host 会带着该 agent 的会话发出 `game-mcp/reveal`。每个可以读取该会话的窗口都会打开它，会话的「游戏」标签页也会为这次运行打开，与 agent 启动的任何运行一样。
 
+<a id="tasks-for-wasd-engines-agent"></a>
+### 交给 WASD Engine 的 agent 的任务
+
+已连接的 agent 可以在游戏项目中把任务交给 WASD Engine 自己的 agent，每个任务都有自己的会话（[agent-tasks](../agent-tasks/README.zh.md)）。在该会话的对话中，已连接 agent 发来的每条消息上方都有一行，例如 **来自 Muse**；消息还在等待 WASD Engine 的 agent 读取时也是如此。WASD Engine 的 agent 在这类消息之前读到的说明没有自己的行。
+
+选择「搭配其他智能体」期间，项目方块在文件夹与按钮之间列出该项目的任务。每一行是任务会话的标题，例如 Muse: Frame drops，其下为以下文字之一，并按此顺序排列：
+
+| 文字 | 任务的状态 |
+|---|---|
+| **需要回答** | 它的 agent 提出了问题，已连接的 agent 也可以回答 |
+| **需要你来决定** | 它在等待批准或计划的审阅，只有用户可以给出 |
+| **WASD Engine 正在处理** | 它的 agent 或该 agent 的某个助手正在工作 |
+| **因出错而停止** | 它的上一个轮次失败了，此后用户还没有看过它的对话 |
+| **已结束：查看它做了什么** | 它的上一个轮次已结束或被停止，此后用户还没有看过它的对话 |
+
+文字相同的任务中，最近的排在最前。用户看过对话后，已结束的任务就会离开方块；已归档的任务没有自己的行。点击会打开任务的对话，并把选择改为「内置智能体」，因为项目视图否则会遮住对话；选择无法保存时，该行会提示 5 秒，说明对话未能打开。
+
 -----
 
 <a id="understand-the-implementation"></a>
@@ -95,6 +112,8 @@ fork 补丁文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasdengin
 
 插件通过 `configForms` 从 `ui-settings-account` 条目读取引导进度，该分区也把选择保存到那里。`workflow` 为 `agent` 期间，插件把 `AgentProjects` 以对话的键 `conversation`、优先级 -1 注册到 `main`，排在对话自身的注册之前，并带有子 slot `game-mcp.projects.actions`、`game-mcp.projects.cover`、`game-mcp.projects.play`、`game-mcp.start.engine` 与 `game-mcp.projects.areas`；把 `AgentProjectList` 以优先级 -1 注册到单一 slot `sidebar.workspaces`，排在仍保持注册的工作区浏览器之前，并通过 `uiWorkspace.openWorkspace` 打开项目；同时把 `AgentSetupLink` 以 order -10 注册到 `sidebar.footer.action`，排在侧栏底部其他行之前。选择改变时撤下这三项注册，视图的 slot 及其条目随之移除。视图通过标准 slot 属性 `useWorkspaces` 与 `useSessions` 读取工作区与会话列表，并用 `renderSlot` 渲染每个项目的 slot 和项目下方的区域。邀请好友横幅的链接来自 `accountUi` 服务，该服务存在期间插件会跟随它；没有该服务时，视图不显示横幅。
 
+注明已连接 agent 的那一行填充 [`ui-chat`](../../client/ui-chat/README.zh.md) 的三个链式 slot：开始一个轮次的消息用 `conversation.chat.user.before`，agent 在工作期间读到的消息用 `conversation.chat.steering.before`，agent 读到它之前则用 `conversation.chat.pending-steering.before`。每个条目的选择器从消息的来源取得发送者，因此其他消息没有这一行。一个 Chat 节点 Definition 独占来源为 `agent-task-note` 的消息，并且不绘制任何内容。项目视图按会话列表各行的 `agentTask` 值找到任务，并从 [`ui-session-status`](../../client/ui-session-status/README.zh.md) 的状态表读取每个任务的状态。
+
 | 文件 | 作用 |
 |---|---|
 | [`src/index.ts`](src/index.ts) | Loader 行的空 Host `apply` |
@@ -105,6 +124,9 @@ fork 补丁文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasdengin
 | [`src/client/AgentProjects.tsx`](src/client/AgentProjects.tsx)、[`src/client/AgentProjects.module.css`](src/client/AgentProjects.module.css) | 项目视图 |
 | [`src/client/ReferFriends.tsx`](src/client/ReferFriends.tsx)、[`src/client/ReferFriends.module.css`](src/client/ReferFriends.module.css) | 项目上方的邀请好友横幅 |
 | [`src/client/ProjectButtons.tsx`](src/client/ProjectButtons.tsx)、[`src/client/ProjectButtons.module.css`](src/client/ProjectButtons.module.css) | 项目方块中央的按钮，随其文件夹变化 |
+| [`src/client/ProjectTasks.tsx`](src/client/ProjectTasks.tsx)、[`src/client/ProjectTasks.module.css`](src/client/ProjectTasks.module.css) | 项目方块上的任务 |
+| [`src/client/tasks.ts`](src/client/tasks.ts) | 显示项目的哪些任务、各行的文字及其顺序 |
+| [`src/client/task-messages.tsx`](src/client/task-messages.tsx)、[`src/client/task-messages.module.css`](src/client/task-messages.module.css) | 对话中已连接 agent 的消息上方的那一行，以及略去说明的 Definition |
 | [`src/client/StartDeveloping.tsx`](src/client/StartDeveloping.tsx)、[`src/client/StartDeveloping.module.css`](src/client/StartDeveloping.module.css) | 「开始开发」的对话框及其选择 |
 | [`src/client/KeepDeveloping.tsx`](src/client/KeepDeveloping.tsx)、[`src/client/KeepDeveloping.module.css`](src/client/KeepDeveloping.module.css) | 「继续开发」的对话框 |
 | [`src/client/PromptFooter.tsx`](src/client/PromptFooter.tsx)、[`src/client/PromptFooter.module.css`](src/client/PromptFooter.module.css) | 两个对话框下方的提示词、步骤与「复制提示词」 |
@@ -126,6 +148,7 @@ fork 补丁文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasdengin
 这些页面介绍生成设置提示词的服务器、承载该步骤与这一选择的引导，以及填充项目视图的插件。
 
 - [game-mcp](../game-mcp/README.zh.md) — 服务器、其令牌、其工具以及已连接 agent 的会话。
+- [agent-tasks](../agent-tasks/README.zh.md) — 已连接 agent 用来把任务交给 WASD Engine 自己的 agent 的工具。
 - [ui-settings-account](../../client/ui-settings-account/README.zh.md) — 必需的登录，以及带工作方式页、设置步骤与登录的桌面引导。
 - [游戏工具子系统页面](../../../docs/subsystems/gamedev.zh.md#mcp-server-for-other-agents) — 服务器如何连接游戏工具、会话与窗口。
 - [game-engines](../game-engines/README.zh.md#the-engine-of-a-new-game) — 新游戏的引擎的选择。
@@ -142,7 +165,7 @@ fork 补丁文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasdengin
 
 #### 模型可见内容
 
-无。设置内容、项目视图与 `game-mcp/reveal` 订阅不会添加任何会话事件、提示词文本或工具；用户把提示词粘贴到另一个 agent 中，由该 agent 的 harness 决定其模型看到什么，详见 [game-mcp](../game-mcp/README.zh.md#model-experience)。
+无。设置内容、项目视图、已连接 agent 的消息上方的那一行与 `game-mcp/reveal` 订阅不会添加任何会话事件、提示词文本或工具；用户把提示词粘贴到另一个 agent 中，由该 agent 的 harness 决定其模型看到什么，详见 [game-mcp](../game-mcp/README.zh.md#model-experience)。
 
 #### Token 影响
 
@@ -161,8 +184,9 @@ fork 补丁文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasdengin
 - **每个窗口都会跟随** — 已连接 agent 启动游戏时，每个可以读取其会话的窗口都会打开该会话，包括用户正在另一个会话中工作的窗口。
 - **按调用列出 agent** — agent 用当前令牌调用过服务器后（本次运行或更早的运行中），设置内容就会显示其名称，因此用户已从中移除该服务器的 agent 在令牌更换前仍会显示；用旧令牌调用的 agent 只按 Host 启动以来的调用显示。
 - **标志不是受支持 agent 的清单** — 这些标志表示其智能体可以通过 MCP 连接的 AI 产品；任何带 MCP 客户端的 agent 都能连接，提示词只给出 Claude Code 与 Codex 的命令。
-- **搭配其他智能体期间没有对话** — 选择「搭配其他智能体」期间，这次安装的任何窗口都不显示会话的对话，包括 WASD Engine 自带智能体的会话；在设置中改回选择后会重新显示。
-- **列出项目而非 agent** — 项目视图列出 WASD Engine 知道的每个游戏项目，无论由哪个 agent 制作，也不说明每个项目由哪个 agent 负责。
+- **搭配其他智能体期间没有对话** — 选择「搭配其他智能体」期间，这次安装的任何窗口都不显示会话的对话，包括 WASD Engine 自带智能体的会话；更改选择后会重新显示，打开项目方块上的任务也会更改选择。
+- **列出项目而非 agent** — 项目视图列出 WASD Engine 知道的每个游戏项目，无论由哪个 agent 制作，并且只在交给 WASD Engine 自己的 agent 的任务的标题中给出 agent 的名称。
+- **已结束的任务只保留到重启** — 用户还没有看过哪些已结束的任务记录在 Host 的内存中，因此 WASD Engine 重启后它们会离开方块；会话列表仍保留它们的会话。
 - **方块的按钮跟随读取，而非文件变化** — 视图在项目方块显示时、窗口重新获得焦点或变为可见时，以及文件夹还没有游戏或无法读取期间、窗口显示时每 5 秒读取项目文件夹，并不监视文件夹，因此 agent 写下游戏的第一批文件后，「开始开发」最多还会显示 5 秒；窗口一直保持焦点期间删除的游戏，会一直显示「开始游戏」和「继续开发」，直到窗口重新获得焦点或变为可见。
 
 <a id="dev-note"></a>

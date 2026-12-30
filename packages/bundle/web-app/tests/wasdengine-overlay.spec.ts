@@ -117,7 +117,10 @@ const PROJECT_HISTORY = { id: 'project-history', name: '@deepseek-ai/dsh-project
 /** The row the fork inserts after the reference tools: the MCP server through which other agents on the computer use the game tools. */
 const GAME_MCP = { id: 'game-mcp', name: '@deepseek-ai/dsh-game-mcp' } as const
 
-/** The row the fork inserts after the MCP server: the browser half of the MCP server, the setup for another agent. */
+/** The row the fork inserts after the MCP server: the tasks that other agents connected through it give WASD Engine's own agent. */
+const AGENT_TASKS = { id: 'agent-tasks', name: '@deepseek-ai/dsh-agent-tasks' } as const
+
+/** The row the fork inserts after the agent tasks: the browser half of the MCP server, the setup for another agent. */
 const GAME_MCP_UI = { id: 'ui-game-mcp', name: '@deepseek-ai/dsh-client-ui-game-mcp' } as const
 
 /** The row the fork inserts after the setup for another agent: the download and installation of the tools that the app does not ship. */
@@ -388,10 +391,10 @@ describe('WASDEngine overlay', () => {
     expect(manifest(webAppDir).files).toContain('wasdengine/addons')
   })
 
-  it('patches exactly the target rows and inserts only agent feedback, the gamedev preset, the game tools, their tabs, the Assets tab and tools, the Audio tab and tools, the reference tools, the graphics review, the devlog, project history, their MCP server, the set-up of the tools, and WASD Engine Plugins', () => {
+  it('patches exactly the target rows and inserts only agent feedback, the gamedev preset, the game tools, their tabs, the Assets tab and tools, the Audio tab and tools, the reference tools, the graphics review, the devlog, project history, their MCP server, the tasks of connected agents, the set-up of the tools, and WASD Engine Plugins', () => {
     expect([...new Set(rowPatches.map(patch => patch.id))].sort()).toEqual(Object.keys(TARGETS).sort())
     expect(allPatches.flatMap(patch => patch.insert ?? []).map(entry => entry.id))
-      .toEqual([AGENT_FEEDBACK.id, 'preset-gamedev', ...Object.keys(GAME_TOOLS), GAME_TOOLS_UI.id, GAME_ASSETS_UI.id, GAME_ASSETS.id, GAME_AUDIO_UI.id, GAME_AUDIO.id, ART_REFERENCES.id, GRAPHICS_REVIEW.id, DEVLOG.id, PROJECT_HISTORY.id, GAME_MCP.id, GAME_MCP_UI.id, TOOL_SETUP.id, WASD_PLUGINS.id])
+      .toEqual([AGENT_FEEDBACK.id, 'preset-gamedev', ...Object.keys(GAME_TOOLS), GAME_TOOLS_UI.id, GAME_ASSETS_UI.id, GAME_ASSETS.id, GAME_AUDIO_UI.id, GAME_AUDIO.id, ART_REFERENCES.id, GRAPHICS_REVIEW.id, DEVLOG.id, PROJECT_HISTORY.id, GAME_MCP.id, AGENT_TASKS.id, GAME_MCP_UI.id, TOOL_SETUP.id, WASD_PLUGINS.id])
   })
 
   it('mounts agent feedback from a web-app dependency with the app\'s version, and the Plugins page can switch it off', () => {
@@ -492,6 +495,19 @@ describe('WASDEngine overlay', () => {
     expect(Object.keys(configOf(entry))).toEqual(['dataRoot', 'newGameGuidance'])
     expect(expression(configOf(entry).dataRoot, 'game-mcp.dataRoot')).toBe(`dshHomePath('${GAME_MCP.id}')`)
     expect(manifest(webAppDir).dependencies?.[GAME_MCP.name]).toBe('workspace:*')
+  })
+
+  it('mounts the tasks of connected agents from a web-app dependency with their defaults, with the title the plugin lists show, and the Plugins page may switch them off', () => {
+    const entry = forkLayer('@deepseek-ai/dsh-web-app').flatMap(patch => patch.insert ?? []).find(row => row.id === AGENT_TASKS.id)
+    expect(entry?.name).toBe(AGENT_TASKS.name)
+    expect(entry?.disabled).toBeUndefined()
+    expect(entry?.config).toBeUndefined()
+    expect(manifest(webAppDir).dependencies?.[AGENT_TASKS.name]).toBe('workspace:*')
+    expect(PROTECTED_PLUGINS.has(AGENT_TASKS.name)).toBe(false)
+    const meta = readPluginMeta(AGENT_TASKS.name, pathToFileURL(join(webAppDir, 'package.json')).href)
+    expect(meta?.error).toBeUndefined()
+    const title = meta?.title
+    expect(typeof title === 'object' ? title.en : title).toBe('Agent tasks')
   })
 
   it('mounts the MCP server\'s setup panel from a web-app dependency by its bare package name, without config', () => {

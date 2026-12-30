@@ -210,6 +210,39 @@ export interface Config {
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-agent-preset-registry -->
 
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-agent-tasks -->
+<a id="deepseek-aidsh-agent-tasks"></a>
+
+## `@deepseek-ai/dsh-agent-tasks`
+
+- `inject`: `agents` · `sessionProjections`
+- `source`: [`packages/gamedev/agent-tasks/src/index.ts`](../packages/gamedev/agent-tasks/src/index.ts)
+
+```ts config-catalog
+/** Plugin configuration; every time is in milliseconds. */
+export interface Config {
+  /**
+   * Longest wait of `agent_send` for what WASD Engine's agent says first. It stays under the 60 seconds after which some
+   * agents end a tool call.
+   */
+  firstWordsMs: number
+  /** Longest wait of `agent_wait` when the call sets none. */
+  waitMs: number
+  /** Longest wait that a call of `agent_wait` may set. */
+  maxWaitMs: number
+  /** Longest wait of `agent_stop` until the work ended. */
+  stopMs: number
+  /**
+   * How long the end of a turn, a question, or a decision has to last before a call reports it, since an agent may start
+   * its next turn right after one, and a plugin may answer at once.
+   */
+  settleMs: number
+  /** Most game projects that `agent_send` lists for a call without a project. */
+  maxProjects: number
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-agent-tasks -->
+
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-agent-team -->
 <a id="deepseek-aidsh-agent-team"></a>
 

@@ -6,7 +6,9 @@
  * the agent status row at the sidebar foot, where opening a game from the list or from its tile also expands the right
  * column of its Session; and the window opening each Session that a connected agent's call asks it to show, such as the
  * one whose game the agent started; the Session's Game tab then opens for the agent's run. The projects view gets the
- * account's referral link for its refer friends banner from the account settings plugin.
+ * account's referral link for its refer friends banner from the account settings plugin. In Chat, a line names the
+ * connected agent above each message that it sent WASD Engine's own agent, and in the projects view, a project's tile
+ * lists the tasks that such an agent gave, whose button shows the chat in place of the view.
  */
 import type { Context } from '@deepseek-ai/cordis'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
@@ -14,9 +16,11 @@ import { writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {} from '@deepseek-ai/dsh-api-remote-access/client'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
+import type {} from '@deepseek-ai/dsh-client-ui-chat/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
+import type {} from '@deepseek-ai/dsh-client-ui-session-status/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type { AccountReferral, OnboardingSettings, OnboardingWorkflow } from '@deepseek-ai/dsh-client-ui-settings-account/client'
@@ -24,6 +28,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type {} from '@deepseek-ai/dsh-game-mcp/remote'
 import type { GameMcpView } from '@deepseek-ai/dsh-game-mcp/types'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
 import { AgentProjectList, type AgentProjectListInjected } from './AgentProjectList.tsx'
 import { AgentProjects, type AgentProjectsInjected } from './AgentProjects.tsx'
@@ -34,10 +39,11 @@ import {
 import { de, en, es, fr, ja, NS, pt, ru, zh } from './locales.ts'
 import { openGame } from './open-game.ts'
 import { createServerSource, type ServerSource } from './source.ts'
+import { SenderLine, senderName, taskNoteDefinition } from './task-messages.tsx'
 import { WorkflowToggle, type WorkflowToggleInjected } from './WorkflowToggle.tsx'
 
-/** Services required before the Remote contribution mounts. */
-export const inject = ['remote', 'slots', 'locale', 'remoteAccess', 'configForms']
+/** Services required before the Remote contribution mounts; the last one gives the projects view its Session states. */
+export const inject = ['remote', 'slots', 'locale', 'remoteAccess', 'configForms', 'uiSession.sessionStatus']
 
 /** Id of the Other agents section of Settings. */
 const SECTION_ID = 'other-agents'
@@ -62,6 +68,19 @@ function registerUi(ctx: Context): void {
   const t = ctx.locale.bind(NS)
   // The Host forwards the event only to windows that may read the Session.
   ctx.effect(() => ctx.remote.$on('game-mcp/reveal', (sessionId) => { ctx.get('uiWorkspace')?.openSession(sessionId) }), 'ui-game-mcp: reveal Sessions')
+  // Chat names the connected agent above each message that it sent WASD Engine's agent, and hides the note ahead of it.
+  ctx.inject(['uiConversation'], (scope) => { scope.uiConversation.events.register(taskNoteDefinition) })
+  const select = ({ source }: { readonly source: unknown }): string | null => senderName(source)
+  // A message that starts the agent, one that it read while it worked, and one that it has not read yet.
+  ctx.slots.inject('conversation.chat.user.before', () => ctx.slots.register({
+    name: 'conversation.chat.user.before', locale: NS, select,
+  }, SenderLine))
+  ctx.slots.inject('conversation.chat.steering.before', () => ctx.slots.register({
+    name: 'conversation.chat.steering.before', locale: NS, select,
+  }, SenderLine))
+  ctx.slots.inject('conversation.chat.pending-steering.before', () => ctx.slots.register({
+    name: 'conversation.chat.pending-steering.before', locale: NS, select,
+  }, SenderLine))
   const onboarding = ctx.configForms.get<OnboardingSettings>(ONBOARDING_ENTRY)
   /**
    * Keep a registration in a slot while the user builds games with another agent, once the slot is declared.
@@ -150,6 +169,14 @@ function registerUi(ctx: Context): void {
       copyText: writeClipboard,
     })
     const setWorkflow = (workflow: OnboardingWorkflow): Promise<boolean> => onboarding.set('workflow', workflow)
+    const openTask = async (sessionId: SessionId): Promise<boolean> => {
+      const workspace = ctx.get('uiWorkspace')
+      if (workspace === undefined) return false
+      opening?.abort()
+      // First, so the conversation shows this chat from the moment it takes the place of the projects view.
+      workspace.openSession(sessionId)
+      return await setWorkflow('standalone')
+    }
     // Only one switch shows at a time: the conversation header's or the projects view's.
     let focusPending = false
     const focusHandoff: WorkflowToggleInjected['focusHandoff'] = {
@@ -176,6 +203,7 @@ function registerUi(ctx: Context): void {
         return result.ok ? result.value : { state: 'unreadable' }
       },
       newGame: () => { ctx.emit('workspace/game-project-request') },
+      openTask,
     })
     const sectionInjected = (): AgentSetupSectionInjected => ({
       hooks: { server: source.observable, onboarding },

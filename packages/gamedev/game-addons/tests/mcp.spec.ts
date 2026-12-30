@@ -38,7 +38,7 @@ describe('gameAddonMcpProvider', () => {
     expect(tool?.readOnly).toBe(false)
     const parameters = tool?.definition.parameters as { properties: { project: { description: string } } }
     expect(parameters.properties.project.description).toMatch(/^Absolute path/u)
-    const call = { client: { id: 'claude-code', title: 'Claude Code' }, signal: new AbortController().signal, session: vi.fn(), reveal: vi.fn(), projects: [] }
+    const call = { client: { id: 'claude-code', title: 'Claude Code' }, signal: new AbortController().signal, session: vi.fn(), reveal: vi.fn(), projects: [], tasks: { open: vi.fn(), find: vi.fn() } }
     await expect(tool!.prepare!({ action: 'search', project: 'relative' }, call)).rejects.toThrow(/project must be an absolute path/u)
     await expect(tool!.prepare!({ action: 'search', project: 'relative' }, call)).rejects.toMatchObject({ name: 'ToolArgsError', code: 'INVALID_ARGS' })
     await expect(tool!.prepare!({ action: 'install', id: 'x' }, call)).rejects.toThrow(/action install needs project/u)

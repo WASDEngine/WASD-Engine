@@ -26,6 +26,10 @@ const call: GameMcpCall = {
   session: () => Promise.reject(new Error('the review needs no Session')),
   reveal: () => {},
   projects: [],
+  tasks: {
+    open: () => Promise.reject(new Error('the review gives no task')),
+    find: () => Promise.reject(new Error('the review gives no task')),
+  },
 }
 
 describe('graphicsReviewMcpProvider', () => {

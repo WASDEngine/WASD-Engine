@@ -7,7 +7,8 @@
  * while no project exists, the New game tile that asks for the Create game project dialog, with the untitled box of the
  * prompt and what to ask the agent beside it; under either, the section that another plugin fills; and in the top strip,
  * the switch back to the built-in agent. A click on a tile's square outside its pills opens the project. While the
- * account has a referral link, the refer friends banner shows over the heading, and the view opens at its top.
+ * account has a referral link, the refer friends banner shows over the heading, and the view opens at its top. Under a
+ * tile's title are the tasks that a connected agent gave WASD Engine's agent there, as they start, ask, and end.
  */
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -15,6 +16,7 @@ import type { SessionListState } from '@deepseek-ai/dsh-api-session-controller/c
 import type { WorkspaceSnapshot, WorkspaceView } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { bindSnapshotSelector, makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
+import type { SessionStatusSnapshot } from '@deepseek-ai/dsh-client-ui-session-status/client'
 import type { ConfigFormSnapshot } from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { AccountReferral, OnboardingSettings } from '@deepseek-ai/dsh-client-ui-settings-account/client'
 import type { GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -23,7 +25,7 @@ import { AgentProjects, type AgentProjectsProps } from '../src/client/AgentProje
 import { en } from '../src/client/locales.ts'
 import type { AgentProjectOwner, StartEngineOwner } from '../src/client/projects.ts'
 import type { ServerSnapshot } from '../src/client/source.ts'
-import { project, sessionList } from './projects-fixture.client.ts'
+import { asks, project, sessionList, sessionStatuses, withTasks } from './projects-fixture.client.ts'
 
 afterEach(() => {
   cleanup()
@@ -55,6 +57,7 @@ function view(
   const serverStore = createSnapshotStore<ServerSnapshot>(snapshot)
   const workspaceStore = createSnapshotStore<WorkspaceSnapshot>(workspaces(items))
   const sessionStore = createSnapshotStore<SessionListState>(sessions)
+  const statusStore = createSnapshotStore<SessionStatusSnapshot>(new Map())
   const onboardingStore = createSnapshotStore<ConfigFormSnapshot<OnboardingSettings>>({
     status: 'ready', writable: true, base: {}, user: {}, revision: 1,
     value: { version: 1, step: 'done', usage: 'compact', developerTools: false, workflow: 'agent' },
@@ -64,6 +67,7 @@ function view(
   const owners: AgentProjectOwner[] = []
   const newGame = vi.fn()
   const open = vi.fn()
+  const openTask = vi.fn(async () => true)
   const renderSlot = vi.fn((name: string, owner: AgentProjectOwner & StartEngineOwner) => {
     if (name === 'game-mcp.projects.areas') return <section aria-label="Parts of a game" />
     if (name === 'game-mcp.start.engine') return <p>Engine of {owner.projectDir}: {owner.engine ?? 'not picked'}</p>
@@ -76,6 +80,7 @@ function view(
     useServer: bindSnapshotSelector(serverStore),
     useWorkspaces: bindSnapshotSelector(workspaceStore),
     useSessions: bindSnapshotSelector(sessionStore),
+    useSessionStatus: bindSnapshotSelector(statusStore),
     useOnboarding: bindSnapshotSelector(onboardingStore),
     useReferral: bindSnapshotSelector(referralStore),
     copyText: async () => true,
@@ -86,13 +91,14 @@ function view(
     },
     newGame,
     open,
+    openTask,
     setWorkflow,
     focusHandoff: { request: () => {}, take: () => false },
     renderSlot,
     t,
   } as AgentProjectsProps
   render(<AgentProjects {...props} />)
-  return { serverStore, workspaceStore, sessionStore, referralStore, owners, renderSlot, newGame, open, setWorkflow }
+  return { serverStore, workspaceStore, sessionStore, statusStore, referralStore, owners, renderSlot, newGame, open, openTask, setWorkflow }
 }
 
 it('titles the main column and lists the projects most recently active first, each as a tile', async () => {
@@ -209,6 +215,29 @@ it('opens a project when its square is clicked outside its pills, and marks the 
   expect(squares.map(square => square.textContent)).toEqual(['', ''])
   fireEvent.click(squares[0]!)
   expect(open).toHaveBeenCalledExactlyOnceWith('workspace-Asteroids')
+})
+
+it('lists a project\'s tasks of WASD Engine\'s agent under its title while they run, ask, or ended unread, and opens their chats', () => {
+  const sessions = withTasks(sessionList([['session-r', 1]]), [{ id: 'frames', title: 'Muse: Frame drops' }, { id: 'sounds', title: 'Muse: Sounds' }])
+  const { statusStore, workspaceStore, openTask } = view([
+    project('Racer', '2026-11-10T00:00:00.000Z', ['session-r', 'frames', 'sounds']),
+    project('Asteroids', '2026-11-20T00:00:00.000Z'),
+  ], sessions)
+  const rows = () => screen.queryAllByRole('list', { name: /^Tasks in / })
+    .map(list => [list.getAttribute('aria-label'), within(list).getAllByRole('button').map(row => row.textContent)])
+  expect(rows()).toEqual([])
+  act(() => { statusStore.set(sessionStatuses({ 'frames': { running: true }, 'sounds': { running: true }, 'session-r': { running: true } })) })
+  expect(rows()).toEqual([['Tasks in Racer', ['Muse: Frame dropsWASD Engine is working on it', 'Muse: SoundsWASD Engine is working on it']]])
+  act(() => { statusStore.set(sessionStatuses({ frames: { completionUnread: true }, sounds: asks('sounds', 'question') })) })
+  expect(rows()).toEqual([['Tasks in Racer', ['Muse: SoundsNeeds an answer', 'Muse: Frame dropsEnded: see what it did']]])
+  // They follow the project's title and folder, ahead of its actions.
+  const list = screen.getByRole('list', { name: 'Tasks in Racer' })
+  expect(list.previousElementSibling?.textContent).toBe('Racer/Users/me/Games/Racer')
+  expect(list.nextElementSibling?.textContent).toBe('Share Racer')
+  fireEvent.click(within(list).getByRole('button', { name: /^Muse: Sounds/ }))
+  expect(openTask).toHaveBeenCalledExactlyOnceWith('sounds')
+  act(() => { workspaceStore.set({ ...workspaceStore.getSnapshot(), archivedSessionIds: sessions.ids.filter(id => id === 'frames') }) })
+  expect(rows()).toEqual([['Tasks in Racer', ['Muse: SoundsNeeds an answer']]])
 })
 
 it('names an agent that the Host does not recognize with the copy\'s stand-in', async () => {

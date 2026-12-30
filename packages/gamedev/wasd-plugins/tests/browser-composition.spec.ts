@@ -439,7 +439,7 @@ describe('WASD Engine Plugins composition', () => {
       const signal = new AbortController().signal
       const client = { id: 'claude-code', title: 'Claude Code' }
       const session = () => Promise.reject(new Error('The Host cannot create the Session.'))
-      const prepared = await release.prepare!({ project: join(root, 'space link'), check: false, visibility: 'public' }, { client, signal, session, reveal: () => {}, projects: [] })
+      const prepared = await release.prepare!({ project: join(root, 'space link'), check: false, visibility: 'public' }, { client, signal, session, reveal: () => {}, projects: [], tasks: { open: vi.fn(), find: vi.fn() } })
       const released = await release.definition.execute(prepared.args, { signal } as ToolRunContext)
       return released as { readonly version: number; readonly gameUrl: string }
     }
@@ -897,7 +897,8 @@ describe('WASD Engine Plugins composition', () => {
       const client = { id: 'claude-code', title: 'Claude Code' }
       const session = () => Promise.reject(new Error('The Host cannot create the Session.'))
       const args = { project, check: false, visibility: 'public', ...model === undefined ? {} : { model } }
-      const prepared = await release.prepare!(args, { client, signal, session, reveal: () => {}, projects: [] })
+      const tasks = { open: vi.fn(), find: vi.fn() }
+      const prepared = await release.prepare!(args, { client, signal, session, reveal: () => {}, projects: [], tasks })
       const released = await release.definition.execute(prepared.args, { signal } as ToolRunContext)
       const { credits, warnings } = released as { readonly credits?: readonly string[]; readonly warnings: readonly string[] }
       return { model: prepared.model, credits, warnings }

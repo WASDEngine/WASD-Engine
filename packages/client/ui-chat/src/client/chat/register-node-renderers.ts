@@ -15,6 +15,7 @@ import { SystemPromptNodeView } from './SystemPromptRow.tsx'
 import { TurnProcessNodeView } from './TurnProcessNodeView.tsx'
 import { TurnTailNodeView } from './TurnTailNodeView.tsx'
 import { TurnTriggerNodeView } from './TurnTriggerNodeView.tsx'
+import { SteeringMessageNodeView } from './wasdengine-steering-sender.tsx'
 
 /**
  * Register this package's business renderers behind the keyed Chat Node seat.
@@ -42,11 +43,11 @@ export function registerChatNodeRenderers(
       'conversation.chat.user-actions': { kind: 'list', scope: 'session' },
     },
   }, UserMessageNodeView))
-  // Steering rows share the renderer without owning the message-source seat.
+  // WASD Engine: steering rows share the renderer through a message-source seat of their own.
   ctx.slots.inject('conversation.chat.node', () => ctx.slots.register({
     name: 'conversation.chat.node', key: 'steering', locale: NS,
-    inject: () => ({ renderSlotChain: () => null, renderSlot: () => null }),
-  }, UserMessageNodeView))
+    children: { 'conversation.chat.steering.before': { kind: 'chain', scope: 'session' } },
+  }, SteeringMessageNodeView))
   ctx.slots.inject('conversation.chat.node', () => ctx.slots.register(
     { name: 'conversation.chat.node', key: 'context', locale: NS }, ContextMessageNodeView))
   ctx.slots.inject('conversation.chat.node', () => ctx.slots.register(

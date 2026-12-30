@@ -34,6 +34,11 @@ describe('ClientDirectory.identify', () => {
       .toEqual({ id: 'zed-editor', title: 'Zed Editor' })
   })
 
+  it('names Muse and Muse Code as their users do, whatever title they give', () => {
+    expect(new ClientDirectory().identify(initialize('muse', 'muse'), '', 1)).toEqual({ id: 'muse', title: 'Muse' })
+    expect(new ClientDirectory().identify(undefined, 'muse-code/1.0 (darwin)', 1)).toEqual({ id: 'muse-code', title: 'Muse Code' })
+  })
+
   it('uses the title the client gives for a name without a known display name', () => {
     expect(new ClientDirectory().identify(initialize('my-agent', 'My Agent'), '', 1)).toEqual({ id: 'my-agent', title: 'My Agent' })
   })

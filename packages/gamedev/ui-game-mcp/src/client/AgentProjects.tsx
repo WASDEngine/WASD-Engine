@@ -9,24 +9,28 @@
  * give a prompt for the agent. The middle of the tile follows the project's folder (`ProjectButtons.tsx`):
  * while it holds no game yet, Start developing alone opens a dialog that writes the start of a prompt for the agent, in
  * which `game-mcp.start.engine` offers the game's engine; once it holds one, Keep developing beside the Play pill opens
- * a dialog with a prompt that continues the game. While the window lists no project, the view shows the New game tile,
- * which looks like a project's tile and opens the Create game project dialog as the Build button's first click does,
- * with the untitled setup prompt that connects an agent beside it and as tall as its square, or under it where the
- * column is narrow; otherwise the sidebar's agent status row opens the prompt. Under the projects, or under the tile and
- * the prompt, `game-mcp.projects.areas` holds a section on what the agent can make with WASD Engine, such as the add-ons'
- * pages on each part of a game. The top strip's right end holds the switch back to the built-in agent
+ * a dialog with a prompt that continues the game. Under the title, the tile lists the tasks that a connected agent gave
+ * WASD Engine's own agent in the project (`ProjectTasks.tsx`), whose chats this view hides: those worked on, those that
+ * wait for an answer, and those that ended since the user last looked. While the window lists no project, the view shows
+ * the New game tile, which looks like a project's tile and opens the Create game project dialog as the Build button's
+ * first click does, with the untitled setup prompt that connects an agent beside it and as tall as its square, or under
+ * it where the column is narrow; otherwise the sidebar's agent status row opens the prompt. Under the projects, or under
+ * the tile and the prompt, `game-mcp.projects.areas` holds a section on what the agent can make with WASD Engine, such
+ * as the add-ons' pages on each part of a game. The top strip's right end holds the switch back to the built-in agent
  * (`WorkflowToggle.tsx`), where the conversation header shows it otherwise. While the account has a referral link, the
  * banner that shares it (`ReferFriends.tsx`) shows over the heading.
  */
 import { useCallback, useEffect, useId, useMemo, useRef } from 'react'
 import { IconPlusOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
+import type {} from '@deepseek-ai/dsh-client-ui-session-status/client'
 import type { AccountReferral } from '@deepseek-ai/dsh-client-ui-settings-account/client'
 import type { HostObservable, InjectFace, PropsLocale, PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { AgentProjectListInjected } from './AgentProjectList.tsx'
 import { AgentLogos, PromptBox, type AgentSetupInjected } from './AgentSetup.tsx'
 import type { NS } from './locales.ts'
 import { ProjectButtons, type ProjectButtonsInjected } from './ProjectButtons.tsx'
+import { ProjectTasks, type ProjectTasksInjected } from './ProjectTasks.tsx'
 import { ReferFriends } from './ReferFriends.tsx'
 import { WorkflowToggle, type WorkflowToggleInjected } from './WorkflowToggle.tsx'
 import {
@@ -34,22 +38,24 @@ import {
   type StartEngineOwner,
 } from './projects.ts'
 import { agentName } from './source.ts'
+import { projectTasks } from './tasks.ts'
 import css from './AgentProjects.module.css'
 import buttons from './ProjectButtons.module.css'
 
 /**
  * Registration-side dependencies of the projects view: the setup's, the tile buttons' read of a project's folder, the
- * switch's progress and save, the opening of a project that the sidebar's game list shares, the account's referral link,
- * and the New game tile's request for the Create game project dialog.
+ * switch's progress and save, the opening of a project that the sidebar's game list shares and of a task's chat, the
+ * account's referral link, and the New game tile's request for the Create game project dialog.
  */
-export type AgentProjectsInjected = AgentSetupInjected & ProjectButtonsInjected & WorkflowToggleInjected & AgentProjectListInjected & {
-  readonly hooks: {
-    /** The link that the refer friends banner shares, or null while the view shows no banner. */
-    readonly referral: HostObservable<AccountReferral | null>
+export type AgentProjectsInjected = AgentSetupInjected & ProjectButtonsInjected & WorkflowToggleInjected
+  & AgentProjectListInjected & ProjectTasksInjected & {
+    readonly hooks: {
+      /** The link that the refer friends banner shares, or null while the view shows no banner. */
+      readonly referral: HostObservable<AccountReferral | null>
+    }
+    /** Open the Create game project dialog, as the Build button's first click does while no project exists. */
+    readonly newGame: () => void
   }
-  /** Open the Create game project dialog, as the Build button's first click does while no project exists. */
-  readonly newGame: () => void
-}
 
 /** Props of {@link AgentProjects}. */
 export type AgentProjectsProps = PropsRuntime<'main'> & PropsLocale<typeof NS> & InjectFace<AgentProjectsInjected>
@@ -63,14 +69,20 @@ export type AgentProjectsProps = PropsRuntime<'main'> & PropsLocale<typeof NS> &
  * @returns the view, which fills the main column.
  */
 export function AgentProjects({
-  useServer, useWorkspaces, useSessions, useOnboarding, useReferral, copyText, projectState, open, newGame, setWorkflow,
-  focusHandoff, renderSlot, t,
+  useServer, useWorkspaces, useSessions, useSessionStatus, useOnboarding, useReferral, copyText, projectState, open, openTask,
+  newGame, setWorkflow, focusHandoff, renderSlot, t,
 }: AgentProjectsProps) {
   const snapshot = useServer(value => value)
   const workspaces = useWorkspaces(state => state.items)
+  const archived = useWorkspaces(state => state.archivedSessionIds)
   const sessions = useSessions(state => state)
+  const statuses = useSessionStatus(value => value)
   const referral = useReferral(value => value)
   const rows = useMemo(() => projectRows(workspaces, sessions), [workspaces, sessions])
+  const tasks = useMemo(() => {
+    const hidden = new Set(archived)
+    return new Map(workspaces.map(workspace => [workspace.workspaceId, projectTasks(workspace, sessions, statuses, hidden)]))
+  }, [workspaces, archived, sessions, statuses])
   const client = snapshot.view?.clients[0]
   const connected = client !== undefined
   const agent = (client === undefined ? null : agentName(client)) ?? t('develop.agent')
@@ -143,6 +155,7 @@ export function AgentProjects({
                   <span className={css.projectTitle} title={row.title}>{row.title}</span>
                   <span className={css.projectPath} title={row.projectDir}>{row.projectDir}</span>
                 </div>
+                <ProjectTasks project={row.title} tasks={tasks.get(row.workspaceId) ?? []} openTask={openTask} t={t} />
                 <div className={css.actions}>{renderSlot(PROJECT_ACTIONS_SLOT, owner)}</div>
               </li>
             })}

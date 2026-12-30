@@ -38,6 +38,39 @@ export interface GameMcpProviderStatus {
   readonly message?: string
 }
 
+/** What a search for a task that the calling agent gave WASD Engine's own agent found. */
+export interface GameMcpTaskSearch {
+  /** The live Agent of the task's Session; absent when there is no such task, or the user archived or deleted its Session. */
+  readonly agent?: Agent
+  /** Titles of the calling agent's tasks in that place, the latest first, at most ten. */
+  readonly titles: readonly string[]
+}
+
+/**
+ * The Sessions of the tasks that the calling agent gives WASD Engine's own agent: one per task, in the same place as the
+ * Sessions that {@link GameMcpCall.session} resolves and apart from them, so a task never shares a Session with a game that
+ * the calling agent runs. A task is found by its title, of 1 to 40 characters, which titles that differ only in case share.
+ */
+export interface GameMcpTasks {
+  /**
+   * Resolve the Agent of a task's Session, created on first use.
+   * @param directory - absolute path of an existing directory.
+   * @param title - the task's title.
+   * @returns the Session's live Agent.
+   * @throws when the path is not absolute or not a directory, the title is unusable, or the Host cannot create or resume
+   *   the Session.
+   */
+  open(directory: string, title: string): Promise<Agent>
+  /**
+   * Find a task's Session without creating anything: neither a Session nor a game project.
+   * @param directory - absolute path of an existing directory.
+   * @param title - the task's title.
+   * @returns the Session's live Agent, if there is one, and the titles of the calling agent's tasks there.
+   * @throws as {@link open} does.
+   */
+  find(directory: string, title: string): Promise<GameMcpTaskSearch>
+}
+
 /** One call from a connected agent. */
 export interface GameMcpCall {
   /** The calling agent. */
@@ -62,6 +95,8 @@ export interface GameMcpCall {
    *   resume the Session.
    */
   session(directory: string, name?: string): Promise<Agent>
+  /** The Sessions of the tasks that the calling agent gives WASD Engine's own agent. */
+  readonly tasks: GameMcpTasks
   /**
    * Ask the WASD Engine windows that may read a Session to show it, through the `game-mcp/reveal` event.
    * @param sessionId - Session to show.

@@ -10886,7 +10886,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'GameMcpCall',
-    declaration: 'export interface GameMcpCall {\n    readonly client: GameMcpClient;\n    readonly signal: AbortSignal;\n    readonly projects: readonly string[];\n    session(directory: string, name?: string): Promise<Agent>;\n    reveal(sessionId: SessionId): void;\n}',
+    declaration: 'export interface GameMcpCall {\n    readonly client: GameMcpClient;\n    readonly signal: AbortSignal;\n    readonly projects: readonly string[];\n    session(directory: string, name?: string): Promise<Agent>;\n    readonly tasks: GameMcpTasks;\n    reveal(sessionId: SessionId): void;\n}',
   },
   {
     name: 'GameMcpClient',
@@ -10939,6 +10939,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'GameMcpServerState',
     declaration: 'export type GameMcpServerState = \'starting\' | \'listening\' | \'standby\' | \'failed\';',
+  },
+  {
+    name: 'GameMcpTasks',
+    declaration: 'export interface GameMcpTasks {\n    open(directory: string, title: string): Promise<Agent>;\n    find(directory: string, title: string): Promise<GameMcpTaskSearch>;\n}',
+  },
+  {
+    name: 'GameMcpTaskSearch',
+    declaration: 'export interface GameMcpTaskSearch {\n    readonly agent?: Agent;\n    readonly titles: readonly string[];\n}',
   },
   {
     name: 'GameMcpTool',

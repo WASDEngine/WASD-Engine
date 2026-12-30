@@ -131,6 +131,7 @@ it('runs a connected agent\'s call that names a Session in that Session\'s scope
     session: async (_directory, name) => ({ id: `session-${name ?? 'unnamed'}` }) as never,
     reveal: () => {},
     projects: [],
+    tasks: { open: vi.fn(), find: vi.fn() },
   }
   /** Prepare and run one call as WASD Engine's MCP server does, and return its content. */
   const run = async (args: JsonObject) => {

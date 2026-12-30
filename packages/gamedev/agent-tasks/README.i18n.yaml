@@ -1,0 +1,85 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/gamedev/agent-tasks/README.md
+/:
+  en: b0dabda0f15fcefd
+  zh: bad460b2c3d5e985
+/deepseek-ai-dsh-agent-tasks:
+  en: f0080de915782004
+  zh: 105d64b97cfb50d0
+/deepseek-ai-dsh-agent-tasks/summary:
+  en: 6ad116acd4e1257b
+  zh: 420ac17f9b3f8b04
+/deepseek-ai-dsh-agent-tasks/table-of-contents:
+  en: d152484eb41ac6b4
+  zh: 09388d293f9be9cb
+/deepseek-ai-dsh-agent-tasks/use-this-package:
+  en: bbff250eba0f1b89
+  zh: 0a618f05cc88ee2b
+/deepseek-ai-dsh-agent-tasks/use-this-package/default-composition:
+  en: 3055e8dc627232b5
+  zh: f936d73d26ba0aa5
+/deepseek-ai-dsh-agent-tasks/use-this-package/the-tools:
+  en: dd216d3c8c348a4d
+  zh: bfc0f5ac942a8f07
+/deepseek-ai-dsh-agent-tasks/use-this-package/questions-and-decisions:
+  en: 56479d185ebfe18f
+  zh: 39d55ef7e642ce01
+/deepseek-ai-dsh-agent-tasks/use-this-package/failures:
+  en: 50847198eb4015fb
+  zh: e5b9ea6a7a4be1c3
+/deepseek-ai-dsh-agent-tasks/use-this-package/in-the-app:
+  en: d62d1e5c90d82e54
+  zh: 78b9434b1bf37cbd
+/deepseek-ai-dsh-agent-tasks/understand-the-implementation:
+  en: 1d7739d92f3780ef
+  zh: 16e735199058ecc3
+/deepseek-ai-dsh-agent-tasks/further-exploration:
+  en: 2afbc61fb6da7ca1
+  zh: 0a2ec8a860eaef29
+/deepseek-ai-dsh-agent-tasks/model-experience:
+  en: 215e7ba838619b7b
+  zh: a311da3843709f90
+/deepseek-ai-dsh-agent-tasks/model-experience/the-tools-of-a-connected-agent:
+  en: 5aba8c3cc833506c
+  zh: d0cd9cdb36e03da1
+/deepseek-ai-dsh-agent-tasks/model-experience/the-tools-of-a-connected-agent/what-the-model-sees:
+  en: 9f91ee6029e89c3b
+  zh: 00ac215f604dd89e
+/deepseek-ai-dsh-agent-tasks/model-experience/the-tools-of-a-connected-agent/token-effect:
+  en: 201848d2d8be8a14
+  zh: 21ed88814cfcba6e
+/deepseek-ai-dsh-agent-tasks/model-experience/the-tools-of-a-connected-agent/kv-cache-effect:
+  en: 7dd1f34636f65259
+  zh: 9dabd4c861c10030
+/deepseek-ai-dsh-agent-tasks/model-experience/the-results-of-a-connected-agent-s-calls:
+  en: 030703bb1099b252
+  zh: f21ae2649f6fe9f9
+/deepseek-ai-dsh-agent-tasks/model-experience/the-results-of-a-connected-agent-s-calls/what-the-model-sees:
+  en: e5c599ac714598fa
+  zh: 4749f708b36ffa9a
+/deepseek-ai-dsh-agent-tasks/model-experience/the-results-of-a-connected-agent-s-calls/token-effect:
+  en: 9b6ff495236969f6
+  zh: 2de9f71d2a613988
+/deepseek-ai-dsh-agent-tasks/model-experience/the-results-of-a-connected-agent-s-calls/kv-cache-effect:
+  en: 7a7ff6af342ab7f4
+  zh: 92c5881187feb1f7
+/deepseek-ai-dsh-agent-tasks/model-experience/the-session-of-a-task:
+  en: 5af72e018cc1330e
+  zh: 68fb7a110f09f321
+/deepseek-ai-dsh-agent-tasks/model-experience/the-session-of-a-task/what-the-model-sees:
+  en: 9634d710050ff9ce
+  zh: 4b8e256c1ec72251
+/deepseek-ai-dsh-agent-tasks/model-experience/the-session-of-a-task/token-effect:
+  en: 808c1a2f82ccf607
+  zh: f5abad2ec02770e7
+/deepseek-ai-dsh-agent-tasks/model-experience/the-session-of-a-task/kv-cache-effect:
+  en: d6a104f0deab0c7e
+  zh: 3b52fc6b1980bcf8
+/deepseek-ai-dsh-agent-tasks/known-limitations-and-deferred-work:
+  en: 358f670170ad8fad
+  zh: 9d1fa1672eee5da7
+/deepseek-ai-dsh-agent-tasks/known-limitations-and-deferred-work/dev-note:
+  en: e67f633dc6fe7773
+  zh: de49618653126af1
