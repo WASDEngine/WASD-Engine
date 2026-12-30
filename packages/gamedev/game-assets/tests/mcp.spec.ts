@@ -7,6 +7,7 @@ import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promi
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Agent } from '@deepseek-ai/dsh-agent'
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import GameMcpServer, { type GameMcpView } from '@deepseek-ai/dsh-game-mcp'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import TypertRegistry from '@deepseek-ai/dsh-typert-registry'
@@ -170,13 +171,33 @@ describe('the asset tools over WASD Engine\'s MCP server', () => {
       await writeFile(join(parent, 'game', 'art', 'hero.png'), 'game png')
       const current = await connected([parent])
       const { client, requests } = current
-      current.openWindow({ details: HERO, images: [] })
+      current.openWindow((request) => {
+        if (request.draw.animation === 'jump') throw new HarnessError(`${request.path} has no 2D animation named "jump".`, 'ASSET_ANIMATION')
+        const animation = { frames: 4, fps: 8, seconds: 0.5, loop: true }
+        return {
+          details: {
+            ...HERO,
+            animations: [
+              { name: 'idle', source: 'sheet', definedIn: 'game/art/hero.json', ...animation },
+              { name: 'run', source: 'godot', definedIn: 'shared/hero.tres', ...animation },
+            ],
+          },
+          images: [],
+        }
+      })
       const project = join(parent, 'game')
       const view = await client.callTool({ name: 'asset_view', arguments: { project, path: 'art/hero.png' } })
       expect(view.isError, text(view)).toBeFalsy()
       expect(text(view)).toContain('Image art/hero.png (PNG')
       // The Session works in the registered folder, from which the window reads the game's file.
-      expect(requests[0]).toMatchObject({ path: 'game/art/hero.png', bytes: 'game png'.length })
+      expect(requests[0]).toMatchObject({ path: 'game/art/hero.png', root: parent, bytes: 'game png'.length })
+      // The window's paths and failures come back from the folder the agent names, or absolute outside it.
+      expect(text(view)).toContain('- idle: sprite sheet data in art/hero.json')
+      expect(text(view)).toContain(`- run: Godot animation in ${join(parent, 'shared', 'hero.tres')}`)
+      const failed = await client.callTool({ name: 'asset_view', arguments: { project, path: 'art/hero.png', animation: 'jump' } })
+      expect(failed.isError).toBe(true)
+      expect(text(failed)).toContain('art/hero.png has no 2D animation named "jump".')
+      expect(text(failed)).not.toContain('game/art/hero.png')
       const search = await client.callTool({ name: 'asset_search', arguments: { project } })
       expect(text(search)).toContain(`1 asset in ${project}.`)
     } finally {

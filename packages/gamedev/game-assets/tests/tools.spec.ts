@@ -1,12 +1,13 @@
 /**
  * The asset tools in a real tool runtime: `asset_search` walks the project folder, and `asset_view` resolves the
  * asset, asks the open window to draw it through the scoped `game-assets/render` request, validates the answer,
- * stores the images for a model that accepts them, reports the details, and opens the asset in the Assets tab.
+ * stores the images for a model that accepts them, reports the details, and opens the asset in the Assets tab, also
+ * after the Host moved the Session, as into a worktree.
  */
 import { mkdir, mkdtemp, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { SubagentError } from '@deepseek-ai/dsh-subagent'
 import { Config } from '../src/index.ts'
@@ -258,11 +259,11 @@ describe('asset_view', () => {
   })
 
   it('tells the window the folder every read of the draw stays inside', async () => {
-    expect(readRoot('/games/knight', '/games/knight/art')).toBe('/games/knight')
     expect(readRoot('/games/knight', '/games/knight')).toBe('/games/knight')
-    // An agent working outside the Session's folder, or a Session without one, reads inside its own project.
+    // A connected agent may name a folder below the one its Session works in.
+    expect(readRoot('/games/knight', '/games/knight/art')).toBe('/games/knight')
+    // A call whose folder lies outside the one its Session works in reads inside its own project.
     expect(readRoot('/games/knight', '/elsewhere/knight')).toBe('/elsewhere/knight')
-    expect(readRoot(undefined, '/games/knight')).toBe('/games/knight')
     const c = await composed()
     c.openWindow({ details: HERO, images: [] })
     await callTool(c, 'asset_view', { path: 'art/hero.png' })
@@ -300,58 +301,58 @@ describe('asset_view', () => {
   })
 })
 
-describe('asset_view for teammates, subagents, and connected agents', () => {
-  it('names the file to the window from the Session\'s project folder when the agent works in a folder below it', async () => {
+describe('asset_view in a moved Session, for teammates, subagents, and connected agents', () => {
+  it('draws and opens an asset of the folder the Session works in now, such as a worktree the Host moved it into', async () => {
     const c = await composed()
-    c.openWindow({ details: HERO, images: [] })
-    // A teammate started in art/ keeps the lead's project folder in its Session header, which the window reads from.
-    const artist = await fakeAgent(c.ctx, 'artist', 'vision', c.work)
-    const ensure = c.ctx.workingDirectory.ensure.bind(c.ctx.workingDirectory)
-    vi.spyOn(c.ctx.workingDirectory, 'ensure').mockImplementation(async (agent, signal) => (agent === artist ? join(c.work, 'art') : await ensure(agent, signal)))
-    const result = await callTool(c, 'asset_view', { path: 'hero.png', show: true }, artist)
-    expect(result.isError).toBeFalsy()
-    expect(c.requests[0]).toMatchObject({ path: 'art/hero.png', bytes: 3 })
-    expect(c.requests[0]?.agent).toBe(artist)
-    expect(text(result)).toContain('Image hero.png (PNG')
-    expect(c.reveals).toEqual([{ sessionId: artist.id, path: 'art/hero.png' }])
+    // The worktree lies in the project folder, which the Session's header still names, and holds its own hero.png.
+    const worktree = join(c.work, '.agents/worktrees/embers')
+    await mkdir(join(worktree, 'art'), { recursive: true })
+    await writeFile(join(worktree, 'art/hero.png'), 'worktree png')
+    c.moveTo(c.agent, worktree)
+    c.openWindow((request) => {
+      if (request.draw.animation === 'jump') throw new HarnessError(`${request.path} has no 2D animation named "jump".`, 'ASSET_ANIMATION')
+      return { details: { ...HERO, animations: [{ name: 'run', source: 'godot', definedIn: 'scenes/hero.tres', frames: 4, fps: 8, seconds: 0.5, loop: true }] }, images: [] }
+    })
+    for (const path of ['art/hero.png', join(worktree, 'art/hero.png')]) {
+      const result = await callTool(c, 'asset_view', { path, show: true })
+      expect(result.isError, text(result)).toBeFalsy()
+      // The window reads the file, and looks for its animations, from the worktree.
+      expect(c.requests.at(-1)).toMatchObject({ path: 'art/hero.png', root: worktree, bytes: 'worktree png'.length })
+      expect(c.reveals.at(-1)).toEqual({ sessionId: c.agent.id, path: 'art/hero.png' })
+      expect(text(result)).toContain('Image art/hero.png (PNG')
+      expect(text(result)).toContain('- run: Godot animation in scenes/hero.tres')
+    }
+    expect(text(await callTool(c, 'asset_view', { path: 'art/hero.png', animation: 'jump' }))).toContain('art/hero.png has no 2D animation named "jump".')
   })
 
-  it('names a file outside the Session\'s project folder by its absolute path', () => {
+  it('opens a teammate\'s asset by its path in the folder the lead works in, wherever the teammate works', async () => {
+    const c = await composed()
+    c.openWindow({ details: HERO, images: [] })
+    const artist = await fakeAgent(c.ctx, 'artist', 'vision', c.work)
+    c.ctx.provide('subagents', { rootOf: (agent: Agent): Agent => (agent === artist ? c.agent : agent) } as never)
+    c.moveTo(artist, join(c.work, 'art'))
+    const view = async (path: string): Promise<string> => {
+      const result = await callTool(c, 'asset_view', { path, show: true }, artist)
+      expect(result.isError, text(result)).toBeFalsy()
+      return text(result)
+    }
+    expect(await view('hero.png')).toContain('Image hero.png (PNG')
+    expect(c.requests.at(-1)).toMatchObject({ path: 'hero.png', root: join(c.work, 'art'), bytes: 3 })
+    expect(c.requests.at(-1)?.agent).toBe(artist)
+    expect(c.reveals.at(-1)).toEqual({ sessionId: c.agent.id, path: 'art/hero.png' })
+    // A lead that works in another folder has no relative path for it.
+    c.moveTo(c.agent, join(c.work, 'models'))
+    await view('hero.png')
+    expect(c.reveals.at(-1)).toEqual({ sessionId: c.agent.id, path: join(c.work, 'art/hero.png') })
+  })
+
+  it('names a file outside the folder a window\'s paths start from by its absolute path', () => {
     expect(windowPath('/games/knight', '/games/knight/art/hero.png')).toBe('art/hero.png')
     expect(windowPath('/games/knight/art', '/games/knight/models/knight.glb')).toBe('/games/knight/models/knight.glb')
-    expect(windowPath(undefined, '/games/knight/art/hero.png')).toBe('/games/knight/art/hero.png')
-    // The window's paths come back from the agent's own folder, or absolute outside it.
+    // The window's paths come back from the call's own folder, or absolute outside it.
     expect(callerPath('/games/knight', '/games/knight/art', 'art/hero.json')).toBe('hero.json')
     expect(callerPath('/games/knight', '/games/knight/art', 'scenes/hero.tres')).toBe('/games/knight/scenes/hero.tres')
     expect(callerPath('/games/knight', '/games/knight', '/elsewhere/hero.tres')).toBe('/elsewhere/hero.tres')
-  })
-
-  it('gives a teammate in a folder below the project the window\'s paths and failures from its own folder', async () => {
-    const c = await composed()
-    const artist = await fakeAgent(c.ctx, 'artist', 'vision', c.work)
-    const ensure = c.ctx.workingDirectory.ensure.bind(c.ctx.workingDirectory)
-    vi.spyOn(c.ctx.workingDirectory, 'ensure').mockImplementation(async (agent, signal) => (agent === artist ? join(c.work, 'art') : await ensure(agent, signal)))
-    c.openWindow((request) => {
-      if (request.draw.animation === 'jump') throw new HarnessError(`${request.path} has no 2D animation named "jump".`, 'ASSET_ANIMATION')
-      return {
-        details: {
-          ...HERO,
-          animations: [
-            { name: 'run', source: 'godot', definedIn: 'scenes/hero.tres', frames: 4, fps: 8, seconds: 0.5, loop: true },
-            { name: 'idle', source: 'sheet', definedIn: 'art/hero.json', frames: 2, fps: 4, seconds: 0.5, loop: true },
-          ],
-        },
-        images: [],
-      }
-    })
-    const viewed = text(await callTool(c, 'asset_view', { path: 'hero.png' }, artist))
-    expect(viewed).toContain('Image hero.png (PNG')
-    expect(viewed).toContain(`- run: Godot animation in ${join(c.work, 'scenes', 'hero.tres')}`)
-    expect(viewed).toContain('- idle: sprite sheet data in hero.json')
-    const failed = await callTool(c, 'asset_view', { path: 'hero.png', animation: 'jump' }, artist)
-    expect(failed.isError).toBe(true)
-    expect(text(failed)).toContain('hero.png has no 2D animation named "jump".')
-    expect(text(failed)).not.toContain('art/hero.png')
   })
 
   it('counts the buffers and images a glTF model names in the size it sends the window', async () => {

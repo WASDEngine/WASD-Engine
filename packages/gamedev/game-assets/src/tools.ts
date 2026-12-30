@@ -133,6 +133,12 @@ export interface AssetToolHost {
    */
   revealTarget(agent: Agent): Agent
   /**
+   * The folder an Agent's Session works in now, from which a window lists and names the Session's files.
+   * @param agent - the Agent.
+   * @returns the absolute folder.
+   */
+  folderOf(agent: Agent): string
+  /**
    * Open an asset in the Session's Assets tab of the windows that may read the Session.
    * @param reveal - the Session, the asset, and the animation.
    */
@@ -284,15 +290,15 @@ export function workspacePath(project: string, path: string): { readonly absolut
 }
 
 /**
- * The folder a window reads a call's files inside: the folder in the Session's header, against which the window
- * resolves the Session's paths, when it holds the calling agent's project folder; the project folder otherwise, as for
- * an agent working outside the Session's folder or a Session without one.
- * @param header - the folder in the Session's header, or undefined when the header has none.
- * @param project - the calling agent's project folder.
+ * The folder a window reads a call's files inside: the folder the calling Session works in now, from which the window
+ * lists the Session's files, when it holds the call's project folder, as it does for a connected agent that names a
+ * folder below its Session's; the project folder otherwise, as when the Session moved while the call ran.
+ * @param folder - the folder the calling Session works in now.
+ * @param project - the call's project folder.
  * @returns the absolute folder.
  */
-export function readRoot(header: string | undefined, project: string): string {
-  return header === undefined || pathWithin(header, project) === undefined ? project : header
+export function readRoot(folder: string, project: string): string {
+  return pathWithin(folder, project) === undefined ? project : folder
 }
 
 /**
@@ -314,9 +320,9 @@ async function insideByRealPath(folder: string, path: string): Promise<boolean> 
 }
 
 /**
- * A path a window gave, which names a file from the folder in the Session's header, as the calling agent names it.
- * @param root - the folder in the Session's header.
- * @param project - the calling agent's project folder: its working directory.
+ * A path a window gave, which names a file from the folder the window reads inside, as the calling agent names it.
+ * @param root - the folder the window reads inside, from {@link readRoot}.
+ * @param project - the call's project folder, from which the agent names files.
  * @param reported - the window's path, relative to `root` or absolute.
  * @returns the `/`-separated path relative to `project` for a file inside it, and the absolute path otherwise.
  */
@@ -330,8 +336,8 @@ export function callerPath(root: string, project: string, reported: string): str
  * The details a window measured, with the files that define an image's animations named as the calling agent names
  * them.
  * @param details - the window's details.
- * @param root - the folder in the Session's header, from which the window names files.
- * @param project - the calling agent's project folder.
+ * @param root - the folder the window reads inside, from which it names files.
+ * @param project - the call's project folder.
  * @returns the details for the agent.
  */
 function callerDetails(details: AssetDetails, root: string, project: string): AssetDetails {
@@ -835,7 +841,7 @@ export function assetToolDefinitions(host: AssetToolHost, surface: AssetToolSurf
         drawn = await statOf(absolute) ?? fail(`The model exported from ${target.path}, ${exported.path}, is no longer in the project.`, ASSET_ERROR.missing)
         format = exported.format
       }
-      const root = readRoot(agent.session.header.cwd, project)
+      const root = readRoot(host.folderOf(agent), project)
       const sent = windowPath(root, absolute)
       let bytes = drawn.size
       // A model's draw also reads the files it names and allocates what its files ask for, which the window's queue
@@ -868,7 +874,7 @@ export function assetToolDefinitions(host: AssetToolHost, surface: AssetToolSurf
           limits: ANSWER_LIMITS,
         }, exec.signal)
       } catch (error) {
-        // The window names the asset as it reads it, which an agent working below the project folder names otherwise.
+        // The window names the asset from the folder it reads inside; a connected agent may name it from one below that.
         if (sent === path || !(error instanceof HarnessError)) throw error
         throw new HarnessError(error.message.replaceAll(sent, path), error.code, { cause: error })
       }
@@ -878,7 +884,7 @@ export function assetToolDefinitions(host: AssetToolHost, surface: AssetToolSurf
         const watched = host.revealTarget(agent)
         host.reveal({
           sessionId: watched.id,
-          path: windowPath(watched.session.header.cwd, absolute),
+          path: windowPath(host.folderOf(watched), absolute),
           ...draw.animation === undefined ? {} : { animation: draw.animation },
           ...draw.grid === undefined ? {} : { grid: draw.grid },
         })

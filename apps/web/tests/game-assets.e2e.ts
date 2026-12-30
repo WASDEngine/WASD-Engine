@@ -4,17 +4,18 @@
  * art, has the window draw a skinned and animated glTF model from two sides with its skeleton and across its clip, and
  * reads a PNG strip as a sprite grid and as that grid's frames, then shows it in the Assets tab, read as that grid and
  * playing it; a reveal of the model with a clip opens it playing that clip on the timeline, and a reveal of a numbered
- * image with its animation plays the picture of every file in turn. Then agents look at
- * different assets at the same time: one model turn that asks for four, three teammates of an agent team (one that the
- * Host moves into a subfolder, one showing its asset in the lead's Session), subagents beside their lead, and Claude
- * Code and Codex calling through WASD Engine's MCP server. The Host sends their requests to the window together, the window draws
- * three at a time, and every call gets its own asset's picture and details. Set `DSH_ASSET_E2E_OUT` to keep the drawn
- * images and screenshots.
+ * image with its animation plays the picture of every file in turn. Then agents look at different assets at the same
+ * time: one model turn that asks for four, three teammates of an agent team (one that the Host moves into a subfolder,
+ * one showing its asset in the lead's Session), subagents beside their lead, and Claude Code and Codex calling through
+ * WASD Engine's MCP server. The Host sends their requests to the window together, the window draws three at a time, and
+ * every call gets its own asset's picture and details. A Session that the Host moved into a worktree of its project
+ * draws and shows the worktree's images, and measures and shows its sounds with the audio tools. Set
+ * `DSH_ASSET_E2E_OUT` to keep the drawn images and screenshots.
  */
 import { randomUUID } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { deflateSync } from 'node:zlib'
 import { chromium, type Browser, type Page } from 'playwright'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -231,6 +232,34 @@ async function writeProject(root: string): Promise<void> {
   await writeFile(join(root, 'icon.png'), png(8, 8, () => [40, 60, 220, 255]))
   await mkdir(join(root, 'fx'), { recursive: true })
   for (const [index, color] of BOOM_COLORS.entries()) await writeFile(join(root, 'fx', `boom_${String(index + 1)}.png`), png(8, 8, () => color))
+}
+
+/**
+ * A 440 Hz tone as a mono 16-bit WAV file at 44.1 kHz.
+ * @param seconds - its length.
+ * @returns the file's bytes.
+ */
+function toneWav(seconds: number): Buffer {
+  const rate = 44_100
+  const frames = Math.round(seconds * rate)
+  const wav = Buffer.alloc(44 + frames * 2)
+  wav.write('RIFF', 0, 'ascii')
+  wav.writeUInt32LE(36 + frames * 2, 4)
+  wav.write('WAVEfmt ', 8, 'ascii')
+  wav.writeUInt32LE(16, 16)
+  // PCM, one channel, the rate, its bytes per second, the bytes of a frame, and the bits of a sample.
+  wav.writeUInt16LE(1, 20)
+  wav.writeUInt16LE(1, 22)
+  wav.writeUInt32LE(rate, 24)
+  wav.writeUInt32LE(rate * 2, 28)
+  wav.writeUInt16LE(2, 32)
+  wav.writeUInt16LE(16, 34)
+  wav.write('data', 36, 'ascii')
+  wav.writeUInt32LE(frames * 2, 40)
+  for (let frame = 0; frame < frames; frame += 1) {
+    wav.writeInt16LE(Math.round(13_000 * Math.sin(2 * Math.PI * 440 * frame / rate)), 44 + frame * 2)
+  }
+  return wav
 }
 
 /** One tool call of a scripted model. */
@@ -728,6 +757,79 @@ it('lets three teammates of an agent team look at different assets at once, and 
   const out = process.env.DSH_ASSET_E2E_OUT
   if (out !== undefined) await page.screenshot({ path: join(out, 'team-assets-tab.png') })
 }, 300_000)
+
+it('measures, draws, and opens the files of the worktree that the Host moved a Session into, not those of its project folder', async () => {
+  const folder = join('.agents', 'worktrees', 'embers')
+  const sound = join('assets', 'audio', 'sfx', 'fire_loop.wav')
+  const script: Call[][] = []
+  const adapter = new Router((step) => {
+    const list = script[step]
+    return list === undefined ? say(DONE) : calls(list)
+  })
+  const { target, ctx, page } = await boot(adapter)
+  const worktree = join(target.workspaceCwd, folder)
+  // The worktree's own files: a looping sound and numbered images that the project folder lacks, and a green 24 × 24
+  // icon where the project folder holds a red 16 × 16 one.
+  for (const path of ['art', 'fx', dirname(sound)]) await mkdir(join(worktree, path), { recursive: true })
+  await writeFile(join(worktree, 'project.godot'), 'config_version=5\n\n[application]\n\nconfig/name="Embers"\n')
+  await writeFile(join(worktree, sound), toneWav(0.5))
+  await writeFile(join(worktree, `${sound}.import`), '[remap]\n\nimporter="wav"\ntype="AudioStreamWAV"\n\n[params]\n\nedit/loop_mode=2\nedit/loop_begin=0\nedit/loop_end=-1\n')
+  await writeFile(join(worktree, 'art', 'icon.png'), png(24, 24, () => [40, 200, 90, 255]))
+  for (const index of [1, 2, 3]) await writeFile(join(worktree, 'fx', `spark_${String(index)}.png`), png(8, 8, () => [index * 60, 60, 60, 255]))
+  script.push(
+    [
+      { id: 'relative', name: 'audio_review', args: { path: 'assets/audio/sfx/fire_loop.wav' } },
+      { id: 'absolute', name: 'audio_review', args: { path: join(worktree, sound) } },
+      { id: 'frames', name: 'asset_view', args: { path: 'fx/spark_2.png' } },
+    ],
+    [{ id: 'icon', name: 'asset_view', args: { path: 'art/icon.png', show: true } }],
+  )
+  const lead = await leadSession(target, adapter)
+  const agent = ctx.agents.get(lead)
+  if (agent === undefined) throw new Error('the lead\'s Agent is not live')
+  await ctx.workingDirectory.set(agent, folder)
+  const reveals: unknown[] = []
+  ctx.on('game-assets/reveal', (reveal) => { reveals.push(reveal) })
+  ctx.on('game-audio/reveal', (reveal) => { reveals.push(reveal) })
+  const turn = async (words: string): Promise<Map<string, string>> => {
+    const ended = turnEnd(ctx, lead)
+    await prompt(target, lead, words)
+    await ended
+    await agent.whenIdle()
+    return new Map(toolResults(adapter.of(lead).at(-1)).map((result) => {
+      expect(result.isError, text(result.content)).toBeFalsy()
+      return [result.toolCallId, text(result.content)]
+    }))
+  }
+
+  const viewed = await turn('Check the fire loop and the icon.')
+  for (const id of ['relative', 'absolute']) {
+    expect(viewed.get(id)).toContain('assets/audio/sfx/fire_loop.wav: sound effect; WAV, 16-bit PCM, mono, 44.1 kHz, 0.500 s')
+    expect(viewed.get(id)).toContain('Godot imports it (wav) to loop')
+    expect(viewed.get(id)).toContain('Loop seam:')
+  }
+  // The window looked for the image's animations in the worktree too.
+  expect(viewed.get('frames')).toContain('- spark: numbered images')
+  expect(viewed.get('icon')).toContain('24 × 24 pixels')
+  const out = process.env.DSH_ASSET_E2E_OUT
+  const opened = async (name: string, words: readonly string[]): Promise<void> => {
+    const tab = page.locator(`[data-game-${name}]`)
+    await tab.waitFor({ timeout: 30_000 })
+    await vi.waitFor(async () => {
+      const shown = await tab.innerText()
+      for (const word of words) expect(shown).toContain(word)
+    }, { timeout: 30_000 })
+    if (out !== undefined) await page.screenshot({ path: join(out, `moved-session-${name}-tab.png`) })
+  }
+  await opened('assets', ['icon.png', '24 × 24'])
+
+  // The first turn ended with step 2, its answer.
+  script[3] = [{ id: 'show', name: 'audio_review', args: { path: 'assets/audio/sfx/fire_loop.wav', show: true } }]
+  expect((await turn('Play me the fire loop.')).get('show')).toContain('It is open in the user\'s Audio panel')
+  await opened('audio', ['fire_loop.wav', '0:00.5', 'Loudness'])
+  // Both tabs open the files by their paths in the worktree, from which they list them.
+  expect(reveals).toEqual([{ sessionId: lead, path: 'art/icon.png' }, { sessionId: lead, path: 'assets/audio/sfx/fire_loop.wav' }])
+}, 240_000)
 
 it('lets subagents and their lead look at different assets at once', async () => {
   const members = [

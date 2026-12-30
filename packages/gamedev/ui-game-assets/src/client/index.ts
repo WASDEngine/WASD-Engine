@@ -13,8 +13,8 @@
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 // Type-only: the ctx.remote merge with the `workspaceFiles` namespace and the forwarded events, the `file` resource
-// protocol, the sessions service and its list of Sessions with their folders, the right Sidebar's registry and seats,
-// and the Desktop introduction's welcome art slot.
+// protocol, the sessions service, the right Sidebar's registry and seats, and the Desktop introduction's welcome art
+// slot.
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-api-session-controller/client'
 import type {} from '@deepseek-ai/dsh-api-workspace-files/client'
@@ -22,6 +22,7 @@ import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings-account/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
+import { sessionDirectory } from '@deepseek-ai/dsh-api-session-controller/client/directories'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { AssetGrid } from '@deepseek-ai/dsh-game-assets/types'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
@@ -117,8 +118,11 @@ export function apply(ctx: Context, config: Required<Config> = Config({})): void
   const limits: ScanLimits = { maxFolders: config.maxFolders, maxAssets: config.maxAssets }
   const viewer = (): Promise<typeof import('./viewer/index.ts')> => import('./viewer/index.ts')
   const listOf = (sessionId: SessionId): ListFolder => (path, signal) => ctx.remote.workspaceFiles.list(sessionId, path, signal)
-  /** The Session's project folder, from the Host's list of Sessions; undefined until the list names one. */
-  const folderOf = (sessionId: SessionId): string | undefined => ctx.sessions.list.getSnapshot().byId[sessionId]?.cwd
+  /**
+   * The folder a Session works in now, which the Host lists the Session's files from; undefined until the Host names
+   * one. The list's `cwd` is the folder the Session started in, which a move into a worktree leaves.
+   */
+  const folderOf = (sessionId: SessionId): string | undefined => sessionDirectory(ctx.sessions, sessionId)
   type Read = (path: string, maxBytes: number, signal: AbortSignal) => Promise<RemoteResult<AssetFile>>
   const readIn = (root: string | undefined): Read => async (path, maxBytes, signal) => {
     if (root === undefined) return { ok: false, error: new RemoteError('game-assets/unreadable', 'The Session names no project folder to read from.', { path }) }

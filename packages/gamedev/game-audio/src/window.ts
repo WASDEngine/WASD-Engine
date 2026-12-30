@@ -1,11 +1,10 @@
 /**
- * The Host's side of a WASD Engine window's measurement: the request names the sound as the window reads it, from the
- * folder in the Session's header, and a failure names it again as the agent named it.
+ * The Host's side of a WASD Engine window's measurement: the request names the sound by its absolute path, which the
+ * window reads whichever folder the Session works in by then, and a failure names it again as the agent named it.
  * @module @deepseek-ai/dsh-game-audio/src/window
  */
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { HarnessError } from '@deepseek-ai/dsh-error'
-import { windowPath } from '@deepseek-ai/dsh-game-mcp/kit'
 import type { AudioMeasureRequest, AudioMeasureResult } from './types.ts'
 
 /** The message of an `audio_review` call that no window answered. */
@@ -33,7 +32,7 @@ export interface NamedSound {
 /**
  * Have a window measure a sound of the project.
  * @param windows - the plugin's request to the windows.
- * @param agent - the calling Agent; its Session's header names the folder the window reads paths from.
+ * @param agent - the calling Agent, whose Session the window reads the sound for.
  * @param sound - the sound.
  * @param request - what to measure, without the path.
  * @param signal - the call's cancellation.
@@ -43,12 +42,11 @@ export interface NamedSound {
 export async function measureInWindow(
   windows: WindowMeasurer, agent: Agent, sound: NamedSound, request: Omit<AudioMeasureRequest, 'path'>, signal: AbortSignal,
 ): Promise<AudioMeasureResult> {
-  const sent = windowPath(agent.session.header.cwd, sound.absolute)
   try {
-    return await windows.measure(agent, { path: sent, ...request }, signal)
+    return await windows.measure(agent, { path: sound.absolute, ...request }, signal)
   } catch (error) {
-    // The window names the sound as it reads it, which an agent working below the project folder names otherwise.
-    if (sent === sound.path || !(error instanceof HarnessError)) throw error
-    throw new HarnessError(error.message.replaceAll(sent, sound.path), error.code, { cause: error })
+    // The window names the sound by the path it read.
+    if (!(error instanceof HarnessError) || !error.message.includes(sound.absolute)) throw error
+    throw new HarnessError(error.message.replaceAll(sound.absolute, () => sound.path), error.code, { cause: error })
   }
 }

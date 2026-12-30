@@ -138,7 +138,7 @@ describe('the audio tools over WASD Engine\'s MCP server', () => {
     expect((review.content as Array<{ type: string }>).map(block => block.type)).toEqual(['text', 'image'])
     expect(review.content).toContainEqual({ type: 'image', data: PIXEL_PNG, mimeType: 'image/png' })
     expect(text(review)).toContain('audio/sfx/jump.wav: sound effect; WAV, 16-bit PCM, mono, 48 kHz, 0.620 s, 58.2 KB.')
-    expect(requests[0]).toMatchObject({ path: 'audio/sfx/jump.wav', picture: true })
+    expect(requests[0]).toMatchObject({ path: join(await realpath(work), 'audio/sfx/jump.wav'), picture: true })
     // The connected agent's own Session of the project, not one of the composition's Agents.
     expect(requests[0]?.agent?.id).toBe('agent-session-1')
     expect(reveals).toEqual([{ sessionId: 'agent-session-1', path: 'audio/sfx/jump.wav' }])
@@ -161,8 +161,8 @@ describe('the audio tools over WASD Engine\'s MCP server', () => {
       const review = await client.callTool({ name: 'call_game_tool', arguments: { name: 'audio_review', arguments: { project, path: 'audio/hit.wav', picture: false, show: true } } })
       expect(review.isError, text(review)).toBeFalsy()
       expect(text(review)).toContain('audio/hit.wav: sound effect by its length; WAV, 16-bit PCM, mono, 22.1 kHz, 0.100 s')
-      // The Session works in the registered folder, from which the window reads the game's sound.
-      expect(requests[0]).toMatchObject({ path: 'game/audio/hit.wav' })
+      expect(requests[0]).toMatchObject({ path: join(project, 'audio/hit.wav') })
+      // The Session works in the registered folder, from which its Audio tab names the game's sound.
       expect(reveals).toEqual([{ sessionId: requests[0]?.agent?.id, path: 'game/audio/hit.wav' }])
       const search = await client.callTool({ name: 'audio_search', arguments: { project } })
       expect(text(search)).toContain(`1 sound in ${project}`)

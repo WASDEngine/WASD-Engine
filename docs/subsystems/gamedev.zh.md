@@ -356,7 +356,7 @@ record    u32 LE image length, u16 LE width, u16 LE height, u32 LE seq, PNG or J
 
 **agent 的视图。** `game-assets` 行挂载 [`@deepseek-ai/dsh-game-assets`](../../packages/gamedev/game-assets/README.zh.md)，即原生 `asset_search`、`asset_sheet` 与 `asset_view` 工具。`asset_search` 在 Host 上遍历项目文件夹。`asset_sheet` 在 Host 上用 sharp 和工具包的总览图辅助函数读取项目中的多张图像，并把它们画在一张带编号的图上，另存为新文件（默认保存在最近的 Godot 项目的 `.wasdengine/sheets` 文件夹中，该文件夹带有 `.gdignore` 和 `.gitignore`），不需要窗口。`asset_view` 让一个窗口用该标签页自己的查看器绘制素材：
 
-1. 工具解析出素材在 Session 工作目录内的路径（也按其真实路径检查）、格式以及 Blender 文件的导出。没有窗口连接到 Host 时，它立即以 `ASSET_NO_WINDOW` 失败；否则发出带作用域的 waterfall `game-assets/render`，附带调用它的 Agent、该调用的取消信号和一个 JSON 请求：绘制的每次读取都限定在其中的文件夹（Session 头部记录的文件夹包含工作目录时取该文件夹，窗口按它解析该 Session 的路径），以及相对于它的工作区路径；Host 计算的绘制开销，即该文件，对于模型还有它引用的文件，以及其纹理、VOX 文件的网格与 FBX 文件的数组所占的内存；类型、视角、着色、骨架、动画、帧、时间、网格、区域和尺寸、是否绘制图片，以及字节和面积上限。
+1. 工具解析出素材在 Session 工作目录内的路径（也按其真实路径检查）、格式以及 Blender 文件的导出。没有窗口连接到 Host 时，它立即以 `ASSET_NO_WINDOW` 失败；否则发出带作用域的 waterfall `game-assets/render`，附带调用它的 Agent、该调用的取消信号和一个 JSON 请求：绘制的每次读取都限定在其中的文件夹（即 Session 当前工作的文件夹，窗口从该文件夹列出该 Session 的文件），以及素材相对于它的路径；Host 计算的绘制开销，即该文件，对于模型还有它引用的文件，以及其纹理、VOX 文件的网格与 FBX 文件的数组所占的内存；类型、视角、着色、骨架、动画、帧、时间、网格、区域和尺寸、是否绘制图片，以及字节和面积上限。
 2. Remote events 白名单把该 waterfall 转发给每个可读取该 Session 的所有者窗口；第一个应答生效，无法处理的窗口（例如模型所需的 WebGL 不可用）用 `next()` 委托出去。
 3. 该标签页的浏览器插件通过项目文件路由读取素材，测量其面板显示的详细信息，并在屏幕外按请求到达的顺序绘制图片，最多同时处理三个请求，同时解码的内存合计不超过 64 MiB，更大的绘制单独进行；图片计入其文件及其文件头所述的像素，这些在等待之前从其开头的字节读取，未注明像素时按 8192 × 8192 像素计入，模型计入 Host 计算的开销；文件头所述像素超过 8192 × 8192 的图片，以及其格式本应注明尺寸却未注明的图片，会在解码之前被拒绝：模型以该标签页的光照、网格和骨架叠加，绘制为视角或姿势的 JPEG 图块；图片绘制在棋盘格上、带编号网格，或绘制为动画各帧的 PNG 拼图。
 4. Host 逐字段验证应答，把图片作为附件存储给接受图像的模型，并把详细信息作为文本返回；不接受图像的模型只得到详细信息，没有窗口应答的调用以 `ASSET_NO_WINDOW` 失败。

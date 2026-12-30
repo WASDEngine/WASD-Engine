@@ -75,6 +75,8 @@ async function fixture(config: Config = {}, introduction = false) {
     },
   })
   const scopes = new Map<SessionId, Fiber>()
+  // The folders that the Host moved Sessions to; the list's rows keep the folder each Session started in.
+  const moved = new Map<SessionId, string>()
   ctx.provide('sessions', {
     binding: (id: SessionId) => {
       if (id === GONE) return undefined
@@ -83,12 +85,13 @@ async function fixture(config: Config = {}, introduction = false) {
         fiber = ctx.plugin(() => {})
         scopes.set(id, fiber)
       }
-      return { sessionId: id, ctx: fiber.ctx }
+      const faceOf = (name: string) => ({ getSnapshot: () => (name === 'workingDirectory' ? moved.get(id) : undefined) })
+      return { sessionId: id, ctx: fiber.ctx, session: { projections: { faceOf } } }
     },
     // A render request's owner names its Session; this fixture's owners are the strings the specs pass.
     scopeOf: (owner: unknown) => (owner === 'scoped' ? S1 : undefined),
-    // The Host's list of Sessions names each one's project folder.
-    list: { getSnapshot: () => ({ byId: { [S1]: { cwd: '/p' }, 'agent-session': { cwd: '/p' } } }) },
+    // The Host's list of Sessions names the folder each one started in.
+    list: { getSnapshot: () => ({ byId: { [S1]: { cwd: '/p' }, 'agent-session': { cwd: '/p' } }, projectionsBySession: {} }) },
   })
   const workspaceFiles = {
     list: vi.fn(async (_sessionId: string, path: string) => ({
@@ -125,7 +128,7 @@ async function fixture(config: Config = {}, introduction = false) {
     assert(isFace(value))
     return value
   }
-  return { ctx, fiber, kinds, scopes, workspaceFiles, entry, face, listeners }
+  return { ctx, fiber, kinds, scopes, moved, workspaceFiles, entry, face, listeners }
 }
 
 describe('Assets tab registration', () => {
@@ -188,6 +191,20 @@ describe('Assets tab registration', () => {
     expect(() => f.face(GONE)).toThrow('is not retained')
     await f.scopes.get(S1)?.dispose()
     expect(f.face(S1).hooks.scan).not.toBe(face.hooks.scan)
+    await f.fiber.dispose()
+  })
+
+  it('reads from the folder the Session works in now after the Host moved it, as into a worktree', async () => {
+    const route = fileRoute()
+    const f = await fixture()
+    const { read, relatedUrl } = f.face(S1)
+    await read('art/hero.png', new AbortController().signal)
+    f.moved.set(S1, '/p/.agents/worktrees/embers')
+    await read('art/hero.png', new AbortController().signal)
+    expect(route.reads.map(file => [file.root, file.path])).toEqual([['/p', 'art/hero.png'], ['/p/.agents/worktrees/embers', 'art/hero.png']])
+    const texture = relatedUrl('models/knight.gltf', 'skin.png')
+    assert(texture !== undefined)
+    expect(new URL(texture).searchParams.get('root')).toBe('/p/.agents/worktrees/embers')
     await f.fiber.dispose()
   })
 
