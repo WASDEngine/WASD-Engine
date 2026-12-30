@@ -259,7 +259,9 @@ export class StoreGit {
  * output open, and on macOS so would one that a process of the group was starting as the signal came, which misses it.
  * From {@link GROUP_KILL_AFTER_MS} the signal is SIGKILL, which a process cannot ignore, and after {@link END_WAIT_MS} the
  * signals stop. The group's ID stays its own while any of its processes runs, and the signals stop at the first that
- * finds none left.
+ * finds none left. On Windows taskkill finds the programs through their parents, so it misses one whose parent ended
+ * before, such as a shell that another shell started; Git's own programs, the only ones that a store's commands start,
+ * wait for those they start.
  * @param child - the command, which leads its own process group on POSIX.
  */
 function endCommand(child: ChildProcess): void {
