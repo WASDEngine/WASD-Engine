@@ -1,11 +1,11 @@
 /**
  * The WASD Engine API's image route, which makes images with the model that the service chooses for each request and
  * prices them against the signed-in account: `POST /v1/images/generate`. Each call sends the account's token in
- * `x-dsh-auth-token` and the models whose images the tool takes in {@link IMAGE_CREDITS}, never follows redirects, and
- * waits for the answer up to the generation's time limit; the image's download is not part of that limit. The answer
- * names the model in `x-image-model`. A failed call throws {@link ImageRequestError} with a message that says what the
- * agent or the user can do and a code that says what failed, and {@link classifyFailure} tells the set runner what such
- * a failure means for the item and the set. {@link waitingFetch} sends the requests.
+ * `x-dsh-auth-token`, never follows redirects, and waits for the answer up to the generation's time limit; the image's
+ * download is not part of that limit. The answer names the model in `x-image-model`, which may be one that this version
+ * does not know. A failed call throws {@link ImageRequestError} with a message that says what the agent or the user can
+ * do and a code that says what failed, and {@link classifyFailure} tells the set runner what such a failure means for
+ * the item and the set. {@link waitingFetch} sends the requests.
  * @module @deepseek-ai/dsh-image-generation/src/api
  */
 import { z } from 'zod'
@@ -24,15 +24,6 @@ const MAX_ERROR_BYTES = 1024 * 1024
 
 /** The code of the time limit on the wait for the API's answer. */
 const ANSWER_TIMEOUT = 'IMAGE_GENERATION_TIMEOUT'
-
-/**
- * The header of every request that lists the models beside Nano Banana 3 whose images the tool takes, by the ids that a
- * game's credits hold them under (`credits.ts` of `@deepseek-ai/dsh-wasd-plugins`). The API leaves the image to Nano
- * Banana 3 when it chose a model that the request does not list. Listing one promises that results and a game's credits
- * name the model, and that its files keep the marks that say AI made them as far as `files.ts` can keep them, so the id
- * of a new model belongs here once both do.
- */
-const IMAGE_CREDITS = { 'x-wasd-image-credits': 'muse-image, ming-image' } as const
 
 /**
  * The header the API sets on every answer it makes itself, its errors included, and that a proxy or load balancer
@@ -322,7 +313,7 @@ export class ImageApi {
         method: 'POST',
         redirect: 'error',
         signal: answer.signal,
-        headers: { 'x-dsh-auth-token': access.token, 'accept': 'image/*', 'content-type': 'application/json', ...IMAGE_CREDITS },
+        headers: { 'x-dsh-auth-token': access.token, 'accept': 'image/*', 'content-type': 'application/json' },
         body: JSON.stringify(body),
       })
     } catch (error) {

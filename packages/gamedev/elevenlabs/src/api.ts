@@ -250,18 +250,13 @@ interface AudioRoute {
    * its models.
    */
   readonly model: string
-  /** Request headers beside the token, `accept`, and `content-type`. */
-  readonly headers: Readonly<Record<string, string>>
 }
 
-/**
- * The route of each kind of audio. A music request says in `x-wasd-audio-credits` that the tools credit ACE Music
- * wherever they show music it composed, and the API composes with ACE Music only the requests that say so.
- */
+/** The route of each kind of audio. */
 const AUDIO_ROUTES: Readonly<Record<ElevenLabsAudioKind, AudioRoute>> = {
-  'speech': { path: '/v1/audio/speech', model: 'eleven_v4_turbo', headers: {} },
-  'sound-effects': { path: '/v1/audio/sound-effects', model: 'eleven_text_to_sound_v3', headers: {} },
-  'music': { path: '/v1/audio/music', model: 'music_v2_5', headers: { 'x-wasd-audio-credits': 'ace-music' } },
+  'speech': { path: '/v1/audio/speech', model: 'eleven_v4_turbo' },
+  'sound-effects': { path: '/v1/audio/sound-effects', model: 'eleven_text_to_sound_v3' },
+  'music': { path: '/v1/audio/music', model: 'music_v2_5' },
 }
 
 /** A model id that `x-audio-model` names: a letter or digit, then up to 63 letters, digits, `.`, `_`, or `-`. */
@@ -321,7 +316,7 @@ export class AudioApi {
 
   private async send(
     method: 'POST' | 'DELETE', path: string, body: { readonly json: object } | { readonly form: FormData } | undefined,
-    signal: AbortSignal, accept: string, doing: Doing, headers: Readonly<Record<string, string>> = {},
+    signal: AbortSignal, accept: string, doing: Doing,
   ): Promise<Response> {
     const url = new URL(path, this.options.apiOrigin).href
     const access = await this.options.access(url)
@@ -335,7 +330,6 @@ export class AudioApi {
         redirect: 'error',
         signal,
         headers: {
-          ...headers,
           'x-dsh-auth-token': access.token,
           'accept': accept,
           ...body !== undefined && 'json' in body ? { 'content-type': 'application/json' } : {},
@@ -355,10 +349,8 @@ export class AudioApi {
     throw await this.failure(response, signal, doing)
   }
 
-  private async post(
-    path: string, body: object, signal: AbortSignal, accept: string, doing: Doing, headers?: Readonly<Record<string, string>>,
-  ): Promise<Response> {
-    return await this.send('POST', path, { json: body }, signal, accept, doing, headers)
+  private async post(path: string, body: object, signal: AbortSignal, accept: string, doing: Doing): Promise<Response> {
+    return await this.send('POST', path, { json: body }, signal, accept, doing)
   }
 
   private async json<T>(response: Response, schema: z.ZodType<T>, signal: AbortSignal, what: string): Promise<T> {
@@ -447,7 +439,7 @@ export class AudioApi {
    */
   async generate(kind: ElevenLabsAudioKind, body: Readonly<Record<string, unknown>>, signal: AbortSignal): Promise<ElevenLabsAudio> {
     const route = AUDIO_ROUTES[kind]
-    const response = await this.post(route.path, body, signal, 'audio/*', 'make this audio', route.headers)
+    const response = await this.post(route.path, body, signal, 'audio/*', 'make this audio')
     let data: Buffer
     try {
       data = await readBounded(response, MAX_AUDIO_BYTES, signal)

@@ -181,7 +181,7 @@ describe('image_generate with items', () => {
     expect(startedAfter.slice(1).every(count => count >= 1)).toBe(true)
     const [first, ...others] = current.api.requests
     expect(sentImages(first)).toHaveLength(1)
-    expect(itemPrompt(first ?? { method: '', path: '', token: undefined, credits: undefined, body: {} })).toBe('item 1')
+    expect(itemPrompt(first ?? { method: '', path: '', token: undefined, body: {} })).toBe('item 1')
     for (const request of others) {
       const images = sentImages(request)
       expect(images).toHaveLength(2)

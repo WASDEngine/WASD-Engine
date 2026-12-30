@@ -20,8 +20,6 @@ export interface FakeRequest {
   readonly path: string
   /** The `x-dsh-auth-token` header. */
   readonly token: string | undefined
-  /** The `x-wasd-image-credits` header. */
-  readonly credits: string | undefined
   /** The parsed JSON body. */
   readonly body: Record<string, unknown>
 }
@@ -293,12 +291,11 @@ export async function startFakeImageApi(): Promise<FakeImageApi> {
   }
   const server = createServer((request: IncomingMessage, response: ServerResponse) => {
     void (async () => {
-      const { 'x-dsh-auth-token': token, 'x-wasd-image-credits': credits } = request.headers
+      const token = request.headers['x-dsh-auth-token']
       const recorded: FakeRequest = {
         method: request.method ?? 'GET',
         path: new URL(request.url ?? '/', 'http://fake').pathname,
         token: typeof token === 'string' ? token : undefined,
-        credits: typeof credits === 'string' ? credits : undefined,
         body: await readBody(request),
       }
       fake.requests.push(recorded)
