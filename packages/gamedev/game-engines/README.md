@@ -69,7 +69,7 @@ An engine that cannot run on this computer has no checkbox and says so. On a com
 
 ### The row in Settings
 
-Settings › General shows **Game engines** with the state of each engine and a switch. The last engine that is on stays on: its switch is disabled and says why as hover text. An engine that cannot run on this computer can be turned off but not on. Only the owner sees the row, so a LiveShare viewer does not, and it shows nothing while no plugin provides an engine.
+Settings › General shows **Game engines** with the state of each engine and a switch. The last engine that is on stays on: its switch is disabled and says why as hover text. An engine that cannot run on this computer can be turned off but not on. While Unreal Engine is on and waits for Epic's license, its row says first that WASD Engine now runs only its own build and no longer one from Epic Games, which tells users whose games ran with such an engine up to version 1.3.2 why they stopped. Only the owner sees the row, so a LiveShare viewer does not, and it shows nothing while no plugin provides an engine.
 
 <a id="what-a-state-shows"></a>
 ### What a state shows
@@ -123,6 +123,7 @@ The plugin of an engine calls `ctx.gameEngines.provide()` with these members and
 | `accept(version, notice, signal)` | Optional: records that the user accepted the license whose version the view's `terms` named, with the notice that the window showed, installs the engine, and rejects another version or notice |
 | `connectMetaHuman(signal)` | Optional for Unreal. Run a cancellable sign-in for Settings and return whether Epic confirmed the session. |
 | `watch(listener)` | Calls `listener` after each change of the view until the returned function is called |
+| `follow(signal)` | Optional: looks out for what no call of this Host brings, such as an installation by another Host, until `signal` ends it, and tells it through `watch`. The plugin calls it once for each window that follows the engines |
 
 The plugin asks `ctx.gameEngines.offers(id)` whether agents get the engine's tools, when it starts and on each `game-engines/changed` event. `ctx.gameEngines.chosen()` returns the engines the user chose, or `undefined` before a choice. `ctx.gameEngines.projectEngine(folder)` resolves with the engine that the user picked for a project, or `undefined` without one.
 
@@ -159,7 +160,7 @@ The choice lives in `engines`, a volatile field of the row's configuration. `cho
 
 For a new project, the plugin listens to `workspace/game-project-created`, which the Workspace controller dispatches with the engine of the request, and saves it as `gameEngines/pickForProject` does; an engine that it does not know, or a pick that it cannot save, makes the listener fail: the Host keeps the project, and Create game project tells the user that the project lacks part of its setup, and why. It answers `game-mcp/project-engine`, through which the game MCP server tells the window a project's engine.
 
-The browser half mounts the `gameEngines` Remote and registers the step, the row, and the cards of both dialogs for as long as the Peer may call `gameEngines/follow`. All of them read one model, which reads the engines once as the window starts, so that the dialogs open with their cards, and then follows the Host only while one of them shows. A pick shows at once, and picks are saved in their order, those for a project included; the model shows the pick until the Host's view has it, and goes back to the Host's choice with a message when the Host refused it. It also holds why the Host refused the user's acceptance of a license, which the Host's view does not say, until the user accepts again or the engine installs. The browser half answers the Create game project dialog's `workspace/game-project-engine` event with the engine whose card shows as picked before the user picks one.
+The browser half mounts the `gameEngines` Remote and registers the step, the row, and the cards of both dialogs for as long as the Peer may call `gameEngines/follow`. All of them read one model, which reads the engines once as the window starts, so that the dialogs open with their cards, and then follows the Host only while one of them shows. A pick shows at once, and picks are saved in their order, those for a project included; the model shows the last pick until all of them are saved and the Host's view has it, and goes back to the Host's choice with a message when the Host refused it. It also holds why the Host refused the user's acceptance of a license, which the Host's view does not say, until the user accepts again or the engine installs. The browser half answers the Create game project dialog's `workspace/game-project-engine` event with the engine whose card shows as picked before the user picks one.
 
 | File | Role |
 |---|---|

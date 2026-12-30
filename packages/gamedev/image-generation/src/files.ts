@@ -2,11 +2,15 @@
  * The image files of the image tool: each image a call sends, fitted to what the WASD Engine API takes, and the first
  * image of a `match_first` set fitted to the bytes its later requests keep for it; the folders a call names among its
  * images; and each generated image as the tool saves it, in the file type its path names, with its art fitted, or
- * cropped, to the size the call asked for. Sharp loads at the first call that reads or converts an image.
+ * cropped, to the size the call asked for. Models mark their files as made by AI, in XMP metadata, in signed Content
+ * Credentials, or in both, and a file that this module writes keeps the XMP metadata alone: Content Credentials hold
+ * for the exact bytes they sign, and new ones need a signing certificate. So a file that already is what the call asked
+ * for is saved untouched. Sharp loads at the first call that reads or converts an image.
  * @module @deepseek-ai/dsh-image-generation/src/files
  */
 import { readdir } from 'node:fs/promises'
 import { extname } from 'node:path'
+import { crc32 } from 'node:zlib'
 import type sharp from 'sharp'
 import type { Metadata, Sharp } from 'sharp'
 import { createLazyRequire } from '@deepseek-ai/dsh-lazy-require'
@@ -62,6 +66,15 @@ const FOLDER_IMAGE_EXTENSIONS: ReadonlySet<string> = new Set(['.png', '.jpg', '.
 
 /** The order of a folder's images: by name, with numbers in names compared as numbers. */
 const NAME_ORDER = new Intl.Collator('en', { numeric: true })
+
+/** Where the chunks after `IHDR` begin in a PNG file: after its signature, 8 bytes, and that chunk, 25. */
+const PNG_AFTER_HEADER = 33
+
+/**
+ * What comes before the metadata in the `iTXt` chunk of XMP metadata: its keyword, a zero byte that ends it, and four
+ * more, for no compression, no compression method, no language, and no translated keyword.
+ */
+const PNG_XMP_HEAD = Buffer.from('XML:com.adobe.xmp\0\0\0\0\0', 'latin1')
 
 /** An image file as the tool saves it. */
 export interface SavedImage {
@@ -172,26 +185,44 @@ export async function folderImages(folder: string): Promise<string[]> {
 }
 
 /**
- * Encode an image in a file type: PNG at the highest compression, JPEG at quality 92 drawn over white wherever the
- * image is transparent, or WebP at quality 92. The file keeps the XMP metadata of the file it was made from, in which
- * some models, such as Meta's, label their images as made by AI, a label that must stay in the image.
- * @param image - the image.
- * @param format - the file type.
- * @returns the file's bytes and its pixel size.
+ * A PNG file with XMP metadata in the uncompressed `iTXt` chunk that the XMP specification names for it, right after the
+ * file's header. sharp writes a compressed `zTXt` chunk in its place, which Adobe's tools do not read.
+ * @param file - the PNG file, without XMP metadata.
+ * @param xmp - the metadata.
+ * @returns the file with the chunk.
  */
-async function encode(image: Sharp, format: ImageFormat): Promise<SavedImage> {
-  const labelled = image.keepXmp()
-  const encoded = format === 'png'
-    ? labelled.png({ compressionLevel: 9, adaptiveFiltering: true })
-    : format === 'jpeg'
-      ? labelled.flatten({ background: '#ffffff' }).jpeg({ quality: 92, mozjpeg: true })
-      : labelled.webp({ quality: 92 })
-  const { data, info } = await encoded.toBuffer({ resolveWithObject: true })
-  return { data, width: info.width, height: info.height }
+function pngWithXmp(file: Buffer, xmp: Buffer): Buffer {
+  const chunk = Buffer.concat([Buffer.from('iTXt', 'latin1'), PNG_XMP_HEAD, xmp])
+  const length = Buffer.alloc(4)
+  length.writeUInt32BE(PNG_XMP_HEAD.byteLength + xmp.byteLength)
+  const checksum = Buffer.alloc(4)
+  checksum.writeUInt32BE(crc32(chunk))
+  return Buffer.concat([file.subarray(0, PNG_AFTER_HEADER), length, chunk, checksum, file.subarray(PNG_AFTER_HEADER)])
 }
 
 /**
- * A generated image in the file type a path names: the API's file unchanged when it already is that type, else
+ * Encode a generated image in a file type: PNG at the highest compression, JPEG at quality 92 drawn over white wherever
+ * the image is transparent, or WebP at quality 92. The file keeps the XMP metadata of the image as generated, in which
+ * some models, such as Meta's, label their images as made by AI, a label that must stay in the image.
+ * @param source - the image as generated.
+ * @param image - what to encode: its pixels, as the tool changed them.
+ * @param format - the file type.
+ * @returns the file's bytes and its pixel size.
+ */
+async function encode(source: GeneratedImage, image: Sharp, format: ImageFormat): Promise<SavedImage> {
+  const { xmp } = await requireSharp()(source.data, { limitInputPixels: MAX_INPUT_PIXELS }).metadata()
+  const encoded = format === 'png'
+    ? image.png({ compressionLevel: 9, adaptiveFiltering: true })
+    : format === 'jpeg'
+      ? image.flatten({ background: '#ffffff' }).jpeg({ quality: 92, mozjpeg: true })
+      : image.webp({ quality: 92 })
+  if (xmp !== undefined && format !== 'png') encoded.withXmp(xmp.toString('utf8'))
+  const { data, info } = await encoded.toBuffer({ resolveWithObject: true })
+  return { data: xmp !== undefined && format === 'png' ? pngWithXmp(data, xmp) : data, width: info.width, height: info.height }
+}
+
+/**
+ * A generated image in the file type a path names: the API's file untouched when it already is that type, else
  * converted, with JPEG drawn over white wherever the image is transparent.
  * @param image - the image the API returned.
  * @param format - the file type to save.
@@ -199,7 +230,7 @@ async function encode(image: Sharp, format: ImageFormat): Promise<SavedImage> {
  */
 export async function encodeForSaving(image: GeneratedImage, format: ImageFormat): Promise<SavedImage> {
   if (image.format === format) return { data: image.data, width: image.width, height: image.height }
-  return await encode(requireSharp()(image.data, { limitInputPixels: MAX_INPUT_PIXELS }), format)
+  return await encode(image, requireSharp()(image.data, { limitInputPixels: MAX_INPUT_PIXELS }), format)
 }
 
 /**
@@ -220,7 +251,8 @@ export async function rgbaPixels(image: GeneratedImage): Promise<RgbaPixels> {
 /**
  * Art on a transparent background trimmed to its rectangle, scaled with Lanczos to fit inside a size less a margin on
  * each side, and centered on a transparent image of that size.
- * @param image - the image's RGBA pixels.
+ * @param image - the image the API returned.
+ * @param pixels - its RGBA pixels, from {@link rgbaPixels}.
  * @param box - the art's rectangle, as `findArt` of `art.ts` finds it.
  * @param width - the saved file's width.
  * @param height - the saved file's height.
@@ -229,7 +261,7 @@ export async function rgbaPixels(image: GeneratedImage): Promise<RgbaPixels> {
  * @returns the file's bytes and its pixel size, `width` × `height`.
  */
 export async function fitArt(
-  image: RgbaPixels, box: PixelBox, width: number, height: number, margin: number, format: ImageFormat,
+  image: GeneratedImage, pixels: RgbaPixels, box: PixelBox, width: number, height: number, margin: number, format: ImageFormat,
 ): Promise<SavedImage> {
   const roomWidth = Math.max(1, width - 2 * margin)
   const roomHeight = Math.max(1, height - 2 * margin)
@@ -238,11 +270,11 @@ export async function fitArt(
   const artHeight = Math.min(roomHeight, Math.max(1, Math.round(box.height * scale)))
   const left = Math.floor((width - artWidth) / 2)
   const top = Math.floor((height - artHeight) / 2)
-  const fitted = requireSharp()(image.data, { raw: { width: image.width, height: image.height, channels: 4 } })
+  const fitted = requireSharp()(pixels.data, { raw: { width: pixels.width, height: pixels.height, channels: 4 } })
     .extract(box)
     .resize({ width: artWidth, height: artHeight, kernel: 'lanczos3', fit: 'fill' })
     .extend({ left, right: width - artWidth - left, top, bottom: height - artHeight - top, background: { r: 0, g: 0, b: 0, alpha: 0 } })
-  return await encode(fitted, format)
+  return await encode(image, fitted, format)
 }
 
 /**
@@ -256,7 +288,7 @@ export async function fitArt(
 export async function coverCrop(image: GeneratedImage, width: number, height: number, format: ImageFormat): Promise<SavedImage> {
   const cropped = requireSharp()(image.data, { limitInputPixels: MAX_INPUT_PIXELS })
     .resize({ width, height, fit: 'cover', position: 'centre', kernel: 'lanczos3' })
-  return await encode(cropped, format)
+  return await encode(image, cropped, format)
 }
 
 /**

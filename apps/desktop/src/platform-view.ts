@@ -7,6 +7,7 @@ import { mergePlatformCookies, platformClientHeaders } from '@deepseek-ai/dsh-de
 import { desktopClientMetadata } from './client-metadata.ts'
 
 import { PLATFORM_IPC, type PlatformLocale } from './platform-ipc.ts'
+import { allowClipboardWrites } from './wasdengine-clipboard-write.ts'
 
 export { PLATFORM_IPC } from './platform-ipc.ts'
 
@@ -113,8 +114,8 @@ export class DesktopPlatformView {
       this.close()
       throw failure.error
     }
-    browserSession.setPermissionRequestHandler((_contents, _permission, callback) => { callback(false) })
-    browserSession.setPermissionCheckHandler(() => false)
+    // WASD Engine: the page's own Copy buttons work as in a browser; every other permission is refused.
+    allowClipboardWrites(browserSession, account.origin)
     const deploymentHeaders = account.requestHeaders ?? {}
     const injectedNames = new Set([...Object.keys(deploymentHeaders),
       ...Object.keys(platformClientHeaders(this.platform, desktopClientMetadata(this.getLocale())))]

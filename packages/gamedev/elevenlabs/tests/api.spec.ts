@@ -67,11 +67,11 @@ describe('AudioApi audio routes', () => {
     return { api, sent }
   }
 
-  it('says on music requests alone that this client credits ACE Music, beside the token that no route header replaces', async () => {
+  it('sends the token with each request, and nothing that says which models this version knows', async () => {
     const { api, sent } = recording({})
     for (const kind of ['speech', 'sound-effects', 'music'] as const) await api.generate(kind, {}, new AbortController().signal)
-    expect(sent.map(headers => headers.get('x-wasd-audio-credits'))).toEqual([null, null, 'ace-music'])
-    expect(sent.map(headers => headers.get('x-dsh-auth-token'))).toEqual(['token', 'token', 'token'])
+    const headers = { 'accept': 'audio/*', 'content-type': 'application/json', 'x-dsh-auth-token': 'token' }
+    expect(sent.map(each => Object.fromEntries(each))).toEqual([headers, headers, headers])
   })
 
   it('reads the model that the API names, and takes each route\'s ElevenLabs model from an API that names none', async () => {

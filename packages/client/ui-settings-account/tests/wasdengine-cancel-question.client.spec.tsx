@@ -54,7 +54,7 @@ const stored: AccountView = {
 function cancelled(more: Partial<AccountAllowance> = {}): AccountAllowance {
   const endsAt = '2027-01-15T00:00:00Z'
   return {
-    remainingPercent: 60, remainingShare: 0.6, plan: 'pro', refreshesAt: endsAt,
+    remainingPercent: 60, remainingShare: 0.6, plan: 'pro', refreshesAt: endsAt, planEndsAt: endsAt,
     cancelledPlan: { plan: 'pro', ended: false, monthlyCents: 1000, endsAt }, ...more,
   }
 }
@@ -98,7 +98,7 @@ describe('WASD Engine cancel question', () => {
       expect(f.card()).toBe(asked)
     }
     // The account took its plan up again, and cancelled it anew later.
-    const { cancelledPlan: _cancelledPlan, ...renewing } = cancelled()
+    const { cancelledPlan: _cancelledPlan, planEndsAt: _planEndsAt, ...renewing } = cancelled()
     f.stream.set(account(ready(renewing)))
     expect(f.card()).toBeNull()
     const again: AccountCancelQuestion = { cancellation: 'cancellation-2' as AccountCancellationId, plan: 'max' }

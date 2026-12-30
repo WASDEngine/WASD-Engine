@@ -19,12 +19,6 @@ import { makeImages, reserveCall, type RunHost, type ShownImage } from './run.ts
 import { imageParameters, resolveCall, type ParameterTexts, type ResolveHost } from './spec.ts'
 import type { ImageResultMeta } from './types.ts'
 
-/**
- * About how long one generation takes through the WASD Engine API, waiting included, so that a set made 4 at a time
- * takes about 6 seconds an image.
- */
-const SECONDS_PER_GENERATION = 24
-
 /** A single-image call that starts within this time of its caller's last one is told to pass a set instead. */
 const NUDGE_WINDOW_MS = 60_000
 
@@ -126,7 +120,6 @@ function pictureBlocks(picture: ImageValue['picture']): ImageBlock[] {
  */
 export function imageToolDefinitions(host: ImageToolHost, surface: ImageToolSurface): ToolDefinition[] {
   const atOnce = host.limiter.max
-  const secondsPerImage = Math.max(1, Math.round(SECONDS_PER_GENERATION / atOnce))
   /** When each caller's last single-image call started; callers without an Agent share one entry. */
   const lastSingle = new WeakMap<object, number>()
   const noAgent = {}
@@ -139,7 +132,7 @@ export function imageToolDefinitions(host: ImageToolHost, surface: ImageToolSurf
   return [defineTool({
     name: 'image_generate',
     description: description(atOnce),
-    parameters: imageParameters(surface.texts, { maxItems: host.maxItems, secondsPerImage }),
+    parameters: imageParameters(surface.texts, host.maxItems),
     output: {
       schema: IMAGE_VALUE_SCHEMA,
       render: (_args, value) => [...textBlocks(renderImageValue(value)), ...pictureBlocks(value.picture)],

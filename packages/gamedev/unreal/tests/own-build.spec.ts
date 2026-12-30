@@ -37,9 +37,16 @@ async function installer(files: ReadonlyMap<string, string>, options: Partial<Ow
 }
 
 describe('WASD Engine\'s own build of Unreal Engine', () => {
-  it('finds no build while none is published', async () => {
-    const { own } = await installer(published(), { manifestUrl: '' })
-    expect(await own.find(SOURCE)).toEqual({ state: 'unavailable' })
+  it('finds only a build that is there while the settings turn downloads off', async () => {
+    const { own, folder, root, asked } = await installer(published(), { manifestUrl: '' })
+    expect(await own.find(SOURCE)).toEqual({ state: 'off' })
+    const build = join(root, VERSION)
+    await writeFiles(build, { ...CREATOR_FILES, 'runtime.json': JSON.stringify(RUNTIME), [`WasdEngine-${SOURCE}/WasdEngine.uplugin`]: '{}' })
+    expect(await own.find(SOURCE)).toMatchObject({ state: 'installed', plugin: join(build, `WasdEngine-${SOURCE}`, 'WasdEngine.uplugin') })
+    // Another version of WASD Engine has another plugin, which only a download would bring.
+    expect(await own.find(OTHER)).toEqual({ state: 'off' })
+    expect(asked).toEqual([])
+    expect(await readdir(folder)).toEqual(['engine'])
   })
 
   it('finds the build of a source checkout, with the plugin of this source, before it downloads one', async () => {

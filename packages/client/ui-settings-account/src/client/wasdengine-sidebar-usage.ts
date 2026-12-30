@@ -1,12 +1,12 @@
 /**
- * WASD Engine's AI usage row, Pro offer, card that takes a cancelled plan up again, auto recharge card, low usage card,
- * game servers row, promotion card, and questions what stopped the account at a checkout and why it cancelled its plan
- * at the sidebar foot, and the balance reads that keep the account's usage, offer, cancelled plan, questions, servers,
- * and usage resets current (fork-owned; `wasdengine/FORK.md` lists the fork changes). The account settings plugin reads
- * the balance at sign-in and on each Settings entry; while it has access to the account state, it also reads it shortly
- * after an agent stops running, since agents spend the usage and put games on servers, and when the window regains
- * focus, at most once a minute, for usage spent and servers confirmed while the user was elsewhere, such as by another
- * agent through WASD Engine's game tools, on another device, or on the website.
+ * WASD Engine's AI usage row, Pro offer, card that takes a cancelled plan up again, card that sells more AI usage, low
+ * usage card of Free accounts, game servers row, promotion card, and questions what stopped the account at a checkout
+ * and why it cancelled its plan at the sidebar foot, and the balance reads that keep the account's usage, offers,
+ * cancelled plan, questions, servers, and usage resets current (fork-owned; `wasdengine/FORK.md` lists the fork
+ * changes). The account settings plugin reads the balance at sign-in and on each Settings entry; while it has access to
+ * the account state, it also reads it shortly after an agent stops running, since agents spend the usage and put games
+ * on servers, and when the window regains focus, at most once a minute, for usage spent and servers confirmed while the
+ * user was elsewhere, such as by another agent through WASD Engine's game tools, on another device, or on the website.
  */
 import type { Context } from '@deepseek-ai/cordis'
 import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -15,13 +15,13 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 // Type-only: the forwarded Host events of `ctx.remote.$on`, `api-session/status` among them.
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type { AccountSnapshot } from './AccountSection.tsx'
+import { WasdengineBuyMoreCard, type WasdengineBuyMoreCardInjected } from './wasdengine-buy-more-card.tsx'
 import { WasdengineCancelQuestion, type WasdengineCancelQuestionInjected } from './wasdengine-cancel-question.tsx'
 import { WasdengineCheckoutQuestion, type WasdengineCheckoutQuestionInjected } from './wasdengine-checkout-question.tsx'
 import { WasdengineGameServersRow, type WasdengineGameServersRowInjected } from './wasdengine-game-servers-row.tsx'
 import { WasdengineLowCreditsCard, type WasdengineLowCreditsCardInjected } from './wasdengine-low-credits-card.tsx'
 import { WasdengineProOffer, type WasdengineProOfferInjected } from './wasdengine-pro-offer.tsx'
 import { WasdenginePromotionCard, type WasdenginePromotionCardInjected } from './wasdengine-promotion-card.tsx'
-import { WasdengineRechargeCard, type WasdengineRechargeCardInjected } from './wasdengine-recharge-card.tsx'
 import { WasdengineResubscribeCard, type WasdengineResubscribeCardInjected } from './wasdengine-resubscribe.tsx'
 import { WasdengineUsageRow, type WasdengineUsageRowInjected } from './wasdengine-usage-row.tsx'
 
@@ -34,7 +34,7 @@ export const USAGE_ROW_ORDER = 20
 /** Id of the Pro offer in `sidebar.footer.action`. */
 export const PRO_OFFER_ID = 'wasdengine-pro-offer'
 
-/** Order of the Pro offer: after the auto recharge card, and right above the AI usage row. */
+/** Order of the Pro offer: after the low usage card, and right above the AI usage row. */
 export const PRO_OFFER_ORDER = 10
 
 /** Id of the card that takes a cancelled plan up again in `sidebar.footer.action`. */
@@ -43,11 +43,11 @@ export const RESUBSCRIBE_CARD_ID = 'wasdengine-resubscribe'
 /** Order of that card: at the Pro offer's place, which an account that ever had a plan does not get. */
 export const RESUBSCRIBE_CARD_ORDER = 9
 
-/** Id of the auto recharge card in `sidebar.footer.action`. */
-export const RECHARGE_CARD_ID = 'wasdengine-recharge-card'
+/** Id of the card that sells more AI usage in `sidebar.footer.action`. */
+export const BUY_MORE_CARD_ID = 'wasdengine-buy-more'
 
-/** Order of the auto recharge card: after the low usage card, and above the Pro offer. */
-export const RECHARGE_CARD_ORDER = 5
+/** Order of that card: after the low usage card, which only Free accounts get, and above the card for a cancelled plan. */
+export const BUY_MORE_CARD_ORDER = 5
 
 /** Id of the low usage card in `sidebar.footer.action`. */
 export const LOW_CREDITS_CARD_ID = 'wasdengine-low-credits'
@@ -59,8 +59,8 @@ export const LOW_CREDITS_CARD_ORDER = 4
 export const GAME_SERVERS_ROW_ID = 'wasdengine-game-servers'
 
 /**
- * Order of the game servers row: after the promotion card, and above the low usage and auto recharge cards, so the AI
- * usage row and the cards and offer about that usage stay together.
+ * Order of the game servers row: after the promotion card, and above the cards for accounts that run low or out, so the
+ * AI usage row and the cards and offers about that usage stay together.
  */
 export const GAME_SERVERS_ROW_ORDER = 3
 
@@ -176,7 +176,7 @@ export function wasdengineSidebarProOffer(ctx: Context, face: WasdengineProOffer
 }
 
 /**
- * Register the card that offers Pro once a Free account's AI usage runs low above the auto recharge card.
+ * Register the card that offers Pro once a Free account's AI usage runs low above the Pro offer.
  * @param ctx - the account settings plugin's Client context.
  * @param face - the plugin's account stream, the question's card, and the closed cards, which the card reads, and what its
  * cross does.
@@ -190,17 +190,17 @@ export function wasdengineSidebarLowCreditsCard(ctx: Context, face: WasdengineLo
 }
 
 /**
- * Register the auto recharge card above the Pro offer.
+ * Register the card that sells more AI usage to an account on a paid plan above the card for a cancelled plan.
  * @param ctx - the account settings plugin's Client context.
- * @param face - the plugin's account stream and the questions' card, which the card reads, and the account operations its
- * switch uses.
+ * @param face - the plugin's account stream, the questions' card, the closed cards, and the purchase's state, which the card
+ * reads, and what its buttons do.
  * @returns the disposer that withdraws the card.
  */
-export function wasdengineSidebarRechargeCard(ctx: Context, face: WasdengineRechargeCardInjected): () => void {
+export function wasdengineSidebarBuyMore(ctx: Context, face: WasdengineBuyMoreCardInjected): () => void {
   return ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({
-    name: 'sidebar.footer.action', id: RECHARGE_CARD_ID, order: RECHARGE_CARD_ORDER, locale: 'settings.account',
+    name: 'sidebar.footer.action', id: BUY_MORE_CARD_ID, order: BUY_MORE_CARD_ORDER, locale: 'settings.account',
     inject: () => face,
-  }, WasdengineRechargeCard))
+  }, WasdengineBuyMoreCard))
 }
 
 /**

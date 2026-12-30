@@ -70,6 +70,12 @@ export interface GameEngineProvider {
    */
   watch(listener: () => void): () => void
   /**
+   * Look out for what no call of this Host brings, such as an installation by another copy of WASD Engine, while a window
+   * shows the view; {@link watch} tells of what changes. Absent for an engine that this Host alone installs.
+   * @param signal - ends it, once the window shows the view no more.
+   */
+  follow?(signal: AbortSignal): void
+  /**
    * Record that the user accepted the license of {@link GameEngineView.terms}, then install the engine. Absent for an
    * engine without such a license.
    * @param version - the version of the license that the user read.
@@ -307,8 +313,21 @@ export default class GameEngines extends TypertRemoteService {
    */
   @Remote({ mode: 'stream' })
   async* follow(signal: AbortSignal): AsyncIterable<GameEnginesView> {
-    const ended = AbortSignal.any([signal, this.lifetime.signal])
-    for await (const _change of stateChanges(this.watchers, ended)) yield await this.view(ended)
+    const stop = new AbortController()
+    const ended = AbortSignal.any([signal, this.lifetime.signal, stop.signal])
+    const followed = new Set<GameEngineProvider>()
+    try {
+      for await (const _change of stateChanges(this.watchers, ended)) {
+        for (const provider of this.providers.values()) {
+          if (followed.has(provider)) continue
+          followed.add(provider)
+          provider.follow?.(ended)
+        }
+        yield await this.view(ended)
+      }
+    } finally {
+      stop.abort()
+    }
   }
 
   /**

@@ -80,13 +80,24 @@ export interface AccountAllowance {
    */
   readonly refreshesAt?: string
   /**
+   * When the account's plan ends, as an ISO 8601 timestamp, while it is set to end instead of renewing, whether the
+   * account can take it up again ({@link cancelledPlan}) or not, as after a payment that failed; absent while the plan
+   * renews, and once it has ended.
+   */
+  readonly planEndsAt?: string
+  /**
    * Credits left, from referrals and auto recharge, which the account spends once the allowance is used up, as the
    * whole percent of the plan's monthly allowance, rounded down: 0 while they come to less than 1% of it, above 100
    * while they come to more than a month's allowance. Absent while none are left.
    */
   readonly creditsPercent?: number
-  /** The account's auto recharge; absent while the account cannot turn it on. */
+  /**
+   * The account's auto recharge; absent while the account cannot turn it on, which on Free it never can, so there only
+   * one that is still on is reported.
+   */
   readonly autoRecharge?: AccountAutoRecharge
+  /** More AI usage that the account can buy once; absent while it cannot, as on Free and on the Unlimited tier. */
+  readonly buyCredits?: AccountCreditsOffer
   /**
    * True while the account is on WASD Engine's Unlimited tier, which has no monthly limit: the percent and share then
    * report everything left, and the service reports no credits or auto recharge. Absent otherwise.
@@ -96,7 +107,7 @@ export interface AccountAllowance {
   readonly plan?: 'free' | 'pro' | 'max' | 'ultra'
   /**
    * Whether the allowance and the credits are used up: the service then refuses the account's AI usage, unless auto
-   * recharge, on and below its cap, buys more first. Absent from services that do not report it.
+   * recharge, on and below its limit, buys more first. Absent from services that do not report it.
    */
   readonly usedUp?: boolean
   /**
@@ -292,8 +303,8 @@ export interface AccountCancelFollowUp {
   readonly outcome: 'kept' | 'gone'
 }
 /**
- * WASD Engine: auto recharge, which charges the account's saved card for more credits each time its AI usage and
- * credits run out. The service reports what each recharge charges, never how much usage it adds.
+ * WASD Engine: auto recharge, which charges the account's saved card for more credits each time less AI usage is left
+ * than the account chose, or none is. The service reports what each recharge charges, never how much usage it adds.
  */
 export interface AccountAutoRecharge {
   /** Whether auto recharge is on. */
@@ -301,8 +312,8 @@ export interface AccountAutoRecharge {
   /** Why the last recharge failed, which turned auto recharge off; absent otherwise. */
   readonly failure?: string
   /**
-   * True while auto recharge has charged the card as many times as it may in the usage window, so it charges no more
-   * until the window ends; absent otherwise.
+   * True while another recharge would take what auto recharge charged in the usage window past its limit, so it charges
+   * no more until the window ends or the account raises the limit; absent otherwise.
    */
   readonly capped?: true
   /** What each recharge charges the card; absent from services that do not report it. */
@@ -310,26 +321,101 @@ export interface AccountAutoRecharge {
   /** When it charges, and what the account may choose; absent from services that let it choose nothing. */
   readonly choice?: AccountRechargeChoice
 }
-/** WASD Engine: when auto recharge charges the card and how much, as the account chooses them, in US cents. */
+/** WASD Engine: when auto recharge charges the card, how much, and the most in a month, as the account chooses them, in US cents. */
 export interface AccountRechargeTerms {
   /** The card is charged once less than this much AI usage is left; 0 charges it once none is. */
   readonly belowCents: number
-  /** What each recharge charges, never less than `belowCents`. */
+  /** What each recharge charges, at least twice `belowCents`, so that one recharge is always enough. */
   readonly chargeCents: number
+  /** The most that auto recharge charges in a month; what the account buys once does not count against it. */
+  readonly limitCents: number
 }
-/** WASD Engine: when auto recharge charges the card now, and the least and most the account may choose, in US cents. */
+/** WASD Engine: when auto recharge charges the card now, and what the account may choose, in US cents. */
 export interface AccountRechargeChoice {
   /** The card is charged once less than this much AI usage is left; 0 charges it once none is. */
   readonly belowCents: number
-  /** The least `belowCents`; 0 only for a card saved before accounts could choose. */
+  /** The least `belowCents`; 0 only while auto recharge is on since before accounts could choose. */
   readonly belowMinCents: number
-  /** The most `belowCents`. */
+  /** The most `belowCents`; one of more than half the charge is refused whatever this is. */
   readonly belowMaxCents: number
   /** The least that a recharge charges. */
   readonly chargeMinCents: number
   /** The most that a recharge charges. */
   readonly chargeMaxCents: number
+  /** The most that auto recharge charges in a month. */
+  readonly limitCents: number
+  /**
+   * The limits are multiples of this: the least is one recharge, and the most `maxCharges` of them, each rounded up to
+   * such a multiple.
+   */
+  readonly limitStepCents: number
+  /** How many times a month auto recharge charges the card at most, whatever the limit. */
+  readonly maxCharges: number
+  /** What auto recharge charged this month, which with another recharge must stay within the limit. */
+  readonly chargedCents: number
+  /**
+   * The least `belowCents` with which the account's next AI usage charges the card, since less than that is left now,
+   * as long as the limit has room for another recharge; absent while none does. The service reports it in place of the
+   * amount that is left.
+   */
+  readonly chargesFromCents?: number
+  /**
+   * True once auto recharge charged the card `maxCharges` times this month, so that it charges no more until the next,
+   * whatever the limit; absent otherwise.
+   */
+  readonly noMoreCharges?: true
+  /** How many images the AI usage of a recharge makes for each US dollar it charges, not rounded. */
+  readonly imagesPerUsd?: number
+  /** How many minutes of music the AI usage of a recharge makes for each US dollar it charges, not rounded. */
+  readonly musicMinutesPerUsd?: number
 }
+/**
+ * WASD Engine: more AI usage that the account can buy once, which charges its saved card and never expires. The service
+ * reports what it costs and about what it makes, never how much usage it adds.
+ */
+export interface AccountCreditsOffer {
+  /** What the card is charged, once, in US cents. */
+  readonly cents: number
+  /** About how many images it makes, rounded down, when it makes nothing else. */
+  readonly images: number
+  /** About how many minutes of music it makes, rounded down, when it makes nothing else. */
+  readonly musicMinutes: number
+  /**
+   * The terms on which auto recharge turns on with the purchase when the account asks for that, which the control that
+   * asks says; absent while auto recharge is on.
+   */
+  readonly eachTime?: AccountRechargeTerms
+  /** True while the account is about to run out of AI usage, so that it can buy more before it does; absent otherwise. */
+  readonly low?: true
+}
+/** WASD Engine: opaque identity of one press of the button that buys more AI usage, a UUID that the app makes for it. */
+export type AccountPurchaseId = Branded<'AccountPurchaseId'>
+/** WASD Engine: one press of the button that buys an {@link AccountCreditsOffer}, with what the button said. */
+export interface AccountCreditsPurchase {
+  /** The press. One that is sent again under the same identity, as after a lost answer, never charges twice. */
+  readonly press: AccountPurchaseId
+  /** The price that the button said, in US cents: the service charges it or nothing. */
+  readonly cents: number
+  /** The terms that the box beside the button said, when it was ticked, which turns auto recharge on with the purchase. */
+  readonly eachTime?: AccountRechargeTerms
+}
+/**
+ * WASD Engine: what became of an {@link AccountCreditsPurchase}: `bought`, the AI usage is there; `pending`, the payment
+ * still goes through and brings it once it did; `changed`, the account or the price is not what the button said any
+ * more, so nothing was charged; `unknown`, nobody can say yet whether the card was charged, and the AI usage arrives by
+ * itself if it was; or `page`, no saved card could be charged, and the account can pay on a page of the service.
+ */
+export type AccountCreditsBought =
+  | {
+    readonly outcome: 'bought' | 'pending' | 'changed' | 'unknown'
+    /** Whether auto recharge is on now. */
+    readonly autoRecharge: boolean
+  }
+  | {
+    readonly outcome: 'page'
+    /** The service's page that takes the payment, on the configured account service origin, to open in the browser. */
+    readonly url: string
+  }
 /** WASD Engine: what each auto recharge charges the account's saved card, or the next card it saves. */
 export interface AccountRechargePrice {
   /** The charge, in US cents. */
@@ -388,7 +474,7 @@ export interface AccountGameServers {
   /** The servers, the unused ones first; the service lists the first 20 entries. Never empty. */
   readonly servers: readonly AccountGameServer[]
 }
-/** WASD Engine: the outcome of switching auto recharge on or off. */
+/** WASD Engine: the outcome of switching auto recharge on or off, or of saving when it charges and how much. */
 export interface AccountAutoRechargeChange {
   /** Whether auto recharge is on now. */
   readonly enabled: boolean

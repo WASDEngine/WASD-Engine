@@ -149,7 +149,7 @@ describe('BrowserBody', () => {
     let frame = mounted.view.container.querySelector('iframe')!
     expect(frame.getAttribute('src')).toBe('https://example.com/one')
     expect(frame.getAttribute('sandbox')).toBe(WEB_BROWSER_SANDBOX)
-    expect(frame.getAttribute('allow')).toBeNull()
+    expect(frame.getAttribute('allow')).toBe('clipboard-write *')
     // jsdom does not reflect the iframe referrerPolicy property to its attribute.
     expect(frame.referrerPolicy).toBe('no-referrer')
     const disableSandbox = mounted.view.getByRole('button', { name: zh['sandbox.disable'] })

@@ -21,6 +21,7 @@ import type {} from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-working-directory'
 import z from '@deepseek-ai/schemastery'
 import { checkStart, defaultPackageFolder, packageGame } from './build.ts'
+import { untilAborted } from './command.ts'
 import { connectMetaHuman } from './creator-sign-in.ts'
 import { editorTools } from './editor-tools.ts'
 import { UnrealEditors } from './editor.ts'
@@ -28,15 +29,17 @@ import { releaseOf } from './engine.ts'
 import { gameExporter } from './export.ts'
 import { gameTools, type UnrealHost } from './game-tools.ts'
 import { checkHumanImport, unrealHuman } from './human.ts'
-import { UnrealInstallation, type UnrealStatus } from './installation.ts'
+import { UnrealInstallation, type ReadyUnreal, type UnrealStatus } from './installation.ts'
 import { checkPictureSize, checkPluginPath, editorArgv, gameLaunch, unrealEnv } from './launch.ts'
 import { unrealMcpProvider } from './mcp.ts'
 import { OwnBuildInstaller, systemFreeBytes, systemTar } from './own-build.ts'
+import { hasRefusedCode, refuseCode } from './own-project.ts'
 import { sessionPictures } from './pictures.ts'
 import { unrealPlatform } from './platform.ts'
-import { convertOlderProject } from './project-release.ts'
-import { checkMap, findProjectFile, gameFiles, resolveProject } from './project.ts'
+import { convertOlderProject, isOlderProject } from './project-release.ts'
+import { checkMap, findProjectFile, gameFiles, resolveProject, type UnrealProject } from './project.ts'
 import { unrealPrompt } from './prompt.ts'
+import { removeCompiledPlugins } from './removed-plugins.ts'
 import { engineView, runtimeView } from './views.ts'
 import { WorkFolders } from './work-folders.ts'
 
@@ -93,7 +96,10 @@ export interface Config {
   buildTimeoutMs: number
   /** Deadline of packaging a game, in milliseconds. */
   packageTimeoutMs: number
-  /** Milliseconds from a failed read of the build's manifest to the next read. */
+  /**
+   * Milliseconds from a failed read of the build's manifest to the next read, and between two looks for a missing build while
+   * a window shows the engines.
+   */
   checkIntervalMs: number
   /** Bytes of output kept per stream of a process. */
   outputBytes: number
@@ -187,6 +193,23 @@ export function apply(ctx: Context, config: Config): void {
     }),
   })
   ctx.effect(() => async () => { await installation.dispose() }, 'unreal: installation')
+  ctx.effect(() => {
+    const stop = new AbortController()
+    const removing = removeCompiledPlugins(config.dataRoot, stop.signal)
+    return async () => {
+      stop.abort()
+      await removing
+    }
+  }, 'unreal: plugins of earlier versions')
+  /** Refuse a project with C++ code, which no build runs. A computer without a build says that itself. */
+  const refuseCodeOf = async (project: UnrealProject, signal: AbortSignal): Promise<void> => {
+    if (platform !== undefined) await refuseCode(platform, project, signal)
+  }
+  /** The engine for a project, once it is ready. Nobody accepts Epic's license or waits for the download for C++ code. */
+  const requireFor = async (project: UnrealProject, signal: AbortSignal): Promise<ReadyUnreal> => {
+    await refuseCodeOf(project, signal)
+    return await installation.require(signal)
+  }
   const longestMs = Math.max(startTimeoutMs, config.callTimeoutMs, config.humanTimeoutMs)
   const editors = new UnrealEditors({
     commands,
@@ -195,9 +218,9 @@ export function apply(ctx: Context, config: Config): void {
     idleMs: config.editorIdleMs,
     maxEditors: config.maxEditors,
     prepare: async (project, signal) => {
-      const ready = await installation.require(signal)
+      const ready = await requireFor(project, signal)
       checkPluginPath(ready)
-      await checkStart(ready.engine, project)
+      await checkStart(ready.engine, project, signal)
       return { argv: (port, token) => editorArgv({ ready, project, engineArgs, longestMs }, port, token), env: unrealEnv(ready.engine, 'run') }
     },
   })
@@ -215,17 +238,25 @@ export function apply(ctx: Context, config: Config): void {
     require: signal => installation.require(signal),
     folder,
     project: async (agent, requested, signal) => await resolveProject(await folder(agent, signal), requested, signal),
+    check: async (project, signal) => {
+      await refuseCodeOf(project, signal)
+      const engine = await untilAborted(installation.engine(), signal)
+      if (engine !== undefined) await checkStart(engine, project, signal)
+    },
     allowChanges: async (project, convert, signal) => {
       if (convert) {
         // Without an engine that can start with it, the project stays as it is.
-        const ready = await installation.require(signal)
+        const ready = await requireFor(project, signal)
         checkPluginPath(ready)
-        await checkStart(ready.engine, project)
+        await checkStart(ready.engine, project, signal)
+      } else if (await isOlderProject(project, version)) {
+        // Converting a project that no editor opens would help nobody, so the user is not asked about it.
+        await host.check(project, signal)
       }
       await convertOlderProject(project, version, convert)
     },
     package: async (project, options, signal) => {
-      const { engine } = await installation.require(signal)
+      const { engine } = await requireFor(project, signal)
       await editors.endOutdated(project, signal)
       return await packageGame(packages, engine, project, {
         configuration: options.configuration, folder: options.folder ?? defaultPackageFolder(project),
@@ -235,7 +266,7 @@ export function apply(ctx: Context, config: Config): void {
 
   const open = async (agent: Agent, request: GodotRunRequest, signal: AbortSignal): Promise<GameEngineGame> => {
     const project = await host.project(agent, request.project, signal)
-    const ready = await installation.require(signal)
+    const ready = await requireFor(project, signal)
     const map = request.scene === undefined ? undefined : checkMap(request.scene)
     const size = checkPictureSize(request.width, request.height) ?? { width: config.width, height: config.height }
     const launch = gameLaunch({
@@ -251,7 +282,7 @@ export function apply(ctx: Context, config: Config): void {
     }, async (cancelled) => {
       await editors.endOutdated(project, cancelled)
       const files = await gameFiles(project, cancelled)
-      await checkStart(ready.engine, project)
+      await checkStart(ready.engine, project, cancelled)
       return files
     })
     return {
@@ -271,7 +302,7 @@ export function apply(ctx: Context, config: Config): void {
     exporter: gameExporter({
       packages,
       folder: join(config.dataRoot, 'exports'),
-      require: signal => installation.require(signal),
+      require: requireFor,
       engine: () => installation.engine(),
       targetUnavailable: (platform, signal) => installation.targetUnavailable(platform, signal),
       requireTarget: (platform, signal) => installation.requireTarget(platform, signal),
@@ -282,11 +313,13 @@ export function apply(ctx: Context, config: Config): void {
       const file = await findProjectFile(path, signal)
       return file === undefined ? undefined : { dir: dirname(file), name: basename(file, '.uproject') }
     },
+    refusesCode: async (dir, signal) => platform !== undefined && await hasRefusedCode(platform, dir, signal),
+    follow: (signal) => { installation.follow(signal) },
     open,
     view: async () => runtimeView(await installation.view()),
     latest: () => runtimeView(installation.latest()),
     watch: listener => installation.watch(listener),
-    // The user's press of the Game tab's Install button.
+    // The user's press of the Game tab's Retry button, which it shows after an installation that failed.
     install: async signal => runtimeView(await installation.install(signal, true)),
   }
   ctx.effect(() => ctx.godot.registerEngine(provider), 'unreal: Game tab')
@@ -295,6 +328,7 @@ export function apply(ctx: Context, config: Config): void {
     view: async () => engineView(await installation.view(), version),
     install: async (signal, again) => engineView(await installation.install(signal, again), version),
     watch: listener => installation.watch(listener),
+    follow: (signal) => { installation.follow(signal) },
     accept: async (terms, notice, signal) => engineView(await installation.accept(terms, notice, signal), version),
     connectMetaHuman: async (signal) => {
       const ready = await installation.view()

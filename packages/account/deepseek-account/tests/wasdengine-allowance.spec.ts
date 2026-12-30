@@ -4,15 +4,18 @@
  * credits, the auto recharge switch, and the usage resets the account holds, and without a refresh time for a Free
  * account's credits, which do not refresh, also when the service sends one for apps released before Free changed, and
  * the `referral` link, and drops a malformed one, or a malformed member, without failing the wallet read. Neither
- * carries a dollar amount of usage; the next bigger plan carries its price and media figures, and the auto recharge
- * switch what each recharge charges the card. The referral link, the Pro offer's link, the auto recharge switch's reply,
- * what an answer to the checkout question leads to, and the page that starts a cancelled plan anew may name only the
- * service's own pages.
+ * carries a dollar amount of usage; the next bigger plan and what the account can buy once carry their price and media
+ * figures, and the auto recharge switch what each recharge charges the card and the most in a month. The referral link,
+ * the Pro offer's link, the auto recharge switch's reply, the page that takes the payment for a one-time purchase, what an
+ * answer to the checkout question leads to, and the page that starts a cancelled plan anew may name only the service's
+ * own pages.
  */
 import { afterEach, expect, it, vi } from 'vitest'
 import { readAccountDetail } from '../src/details.ts'
 import { PlatformAuthError, requestAccount } from '../src/protocol.ts'
-import { autoRechargeChange, cancelFollowUp, checkoutFollowUp, resubscribed, usageResetOutcome } from '../src/wasdengine-allowance.ts'
+import {
+  autoRechargeChange, cancelFollowUp, checkoutFollowUp, creditsBought, resubscribed, usageResetOutcome,
+} from '../src/wasdengine-allowance.ts'
 
 vi.mock('../src/protocol.ts', async importOriginal => ({
   ...await importOriginal<typeof import('../src/protocol.ts')>(),
@@ -141,15 +144,60 @@ it('projects when a recharge charges and what the account may choose, only besid
     })
     return balance.status === 'ready' ? balance.allowance?.autoRecharge : undefined
   }
-  const terms = { below_cents: 100, below_min_cents: 100, below_max_cents: 10_000, charge_min_cents: 500, charge_max_cents: 10_000 }
-  const choice = { belowCents: 100, belowMinCents: 100, belowMaxCents: 10_000, chargeMinCents: 500, chargeMaxCents: 10_000 }
+  const terms = {
+    below_cents: 100, below_min_cents: 100, below_max_cents: 10_000, charge_min_cents: 500, charge_max_cents: 10_000,
+    limit_cents: 5000, limit_step_cents: 500, max_charges: 10, charged_cents: 2500,
+  }
+  const choice = {
+    belowCents: 100, belowMinCents: 100, belowMaxCents: 10_000, chargeMinCents: 500, chargeMaxCents: 10_000,
+    limitCents: 5000, limitStepCents: 500, maxCharges: 10, chargedCents: 2500,
+  }
   await expect(switchOf({ charge_cents: 2500, terms })).resolves.toEqual({ enabled: true, price: { cents: 2500 }, choice })
   // A card saved before accounts could choose is charged once nothing is left.
   await expect(switchOf({ charge_cents: 2500, terms: { ...terms, below_cents: 0, below_min_cents: 0 } }))
     .resolves.toEqual({ enabled: true, price: { cents: 2500 }, choice: { ...choice, belowCents: 0, belowMinCents: 0 } })
   await expect(switchOf({ terms })).resolves.toEqual({ enabled: true })
-  for (const wrong of [null, {}, { ...terms, below_cents: -1 }, { ...terms, charge_max_cents: '10000' }, { ...terms, charge_min_cents: 0 }]) {
-    await expect(switchOf({ charge_cents: 2500, terms: wrong })).resolves.toEqual({ enabled: true, price: { cents: 2500 } })
+  // Without the most in a month there is no choice at all: the sliders would say less than what the card can be charged.
+  for (const wrong of [
+    null, {}, { ...terms, below_cents: -1 }, { ...terms, charge_max_cents: '10000' }, { ...terms, charge_min_cents: 0 },
+    { ...terms, limit_cents: undefined }, { ...terms, limit_cents: 0 }, { ...terms, limit_step_cents: 0 },
+    { ...terms, max_charges: 0 }, { ...terms, max_charges: '10' }, { ...terms, charged_cents: null },
+  ]) {
+    await expect(switchOf({ charge_cents: 2500, terms: wrong }), JSON.stringify(wrong))
+      .resolves.toEqual({ enabled: true, price: { cents: 2500 } })
+  }
+  // What only some reports say: that the next use of AI charges the card, and what a recharge makes.
+  await expect(switchOf({ charge_cents: 2500, terms: {
+    ...terms, charges_from_cents: 300, images_per_usd: 16.147636, music_minutes_per_usd: 4.666667,
+  } })).resolves.toEqual({
+    enabled: true, price: { cents: 2500 },
+    choice: { ...choice, chargesFromCents: 300, imagesPerUsd: 16.147636, musicMinutesPerUsd: 4.666667 },
+  })
+  await expect(switchOf({ charge_cents: 2500, terms: { ...terms, charges_from_cents: 0 } }))
+    .resolves.toEqual({ enabled: true, price: { cents: 2500 }, choice: { ...choice, chargesFromCents: 0 } })
+  await expect(switchOf({ charge_cents: 2500, terms: { ...terms, no_more_charges: true } }))
+    .resolves.toEqual({ enabled: true, price: { cents: 2500 }, choice: { ...choice, noMoreCharges: true } })
+  for (const wrong of [
+    { charges_from_cents: null }, { charges_from_cents: -100 }, { no_more_charges: false }, { no_more_charges: 'true' },
+    { images_per_usd: -1 }, { images_per_usd: '16' }, { music_minutes_per_usd: null },
+  ]) {
+    await expect(switchOf({ charge_cents: 2500, terms: { ...terms, ...wrong } }), JSON.stringify(wrong))
+      .resolves.toEqual({ enabled: true, price: { cents: 2500 }, choice })
+  }
+})
+
+it('projects when the plan ends while it is set to end, whether or not it can be taken up again, and drops a malformed day', async () => {
+  const report = { remaining_percent: 40, remaining_share: 0.4, plan: 'pro', refreshes_at: '2026-12-01T00:00:00+00:00' }
+  const reported = async (more: object) => {
+    const balance = await readBalance({ normal_wallets: [], bonus_wallets: [], allowance: { ...report, ...more } })
+    return balance.status === 'ready' ? balance.allowance : undefined
+  }
+  const left = { remainingPercent: 40, remainingShare: 0.4, plan: 'pro', refreshesAt: '2026-12-01T00:00:00+00:00' }
+  await expect(reported({})).resolves.toEqual(left)
+  await expect(reported({ plan_ends_at: '2026-12-01T00:00:00+00:00' }))
+    .resolves.toEqual({ ...left, planEndsAt: '2026-12-01T00:00:00+00:00' })
+  for (const plan_ends_at of [null, 'soon', 1_764_547_200]) {
+    await expect(reported({ plan_ends_at }), String(plan_ends_at)).resolves.toEqual(left)
   }
 })
 
@@ -439,6 +487,58 @@ it('accepts a switch reply whose card page is the service\'s own, and refuses an
     null,
   ]) {
     expect(() => autoRechargeChange(reply, origin, false), JSON.stringify(reply)).toThrow(PlatformAuthError)
+  }
+  error.mockRestore()
+})
+
+it('projects what the account can buy once, with auto recharge\'s terms and whether usage runs low, and drops a malformed one', async () => {
+  const onceOf = async (buy_credits: unknown) => {
+    const balance = await readBalance({
+      normal_wallets: [], bonus_wallets: [],
+      allowance: { remaining_percent: 0, remaining_share: 0, plan: 'pro', used_up: true, buy_credits },
+    })
+    expect(balance.status === 'ready' ? balance.allowance?.usedUp : undefined, JSON.stringify(buy_credits)).toBe(true)
+    return balance.status === 'ready' ? balance.allowance?.buyCredits : undefined
+  }
+  const once = { cents: 1000, images: 160, music_minutes: 45 }
+  const offered = { cents: 1000, images: 160, musicMinutes: 45 }
+  const each_time = { below_cents: 100, charge_cents: 1000, limit_cents: 2000 }
+  await expect(onceOf({ ...once, each_time })).resolves.toEqual({
+    ...offered, eachTime: { belowCents: 100, chargeCents: 1000, limitCents: 2000 },
+  })
+  // While auto recharge is on, the service names no terms for it, and malformed ones offer no box.
+  await expect(onceOf(once)).resolves.toEqual(offered)
+  for (const wrong of [null, {}, { ...each_time, limit_cents: undefined }, { ...each_time, charge_cents: '1000' }]) {
+    await expect(onceOf({ ...once, each_time: wrong }), JSON.stringify(wrong)).resolves.toEqual(offered)
+  }
+  // The service says so while the usage runs low, and nothing else.
+  await expect(onceOf({ ...once, low: true })).resolves.toEqual({ ...offered, low: true })
+  for (const low of [false, null, 'true', 1]) {
+    await expect(onceOf({ ...once, low }), String(low)).resolves.toEqual(offered)
+  }
+  for (const wrong of [undefined, null, {}, { ...once, cents: 0 }, { ...once, cents: '1000' }, { ...once, images: undefined }]) {
+    await expect(onceOf(wrong), JSON.stringify(wrong)).resolves.toBeUndefined()
+  }
+})
+
+it('accepts what became of a purchase, with a page only when it is the service\'s own', () => {
+  const origin = 'https://platform.example'
+  for (const outcome of ['bought', 'pending', 'changed', 'unknown']) {
+    expect(creditsBought({ outcome, auto_recharge: false }, origin, false)).toEqual({ outcome, autoRecharge: false })
+  }
+  expect(creditsBought({ outcome: 'bought', auto_recharge: true }, origin, false)).toEqual({ outcome: 'bought', autoRecharge: true })
+  const page = `${origin}/billing/checkout?session_id=cs_test_1`
+  expect(creditsBought({ outcome: 'page', auto_recharge: false, url: page }, origin, false)).toEqual({ outcome: 'page', url: page })
+  expect(creditsBought({ outcome: 'page', auto_recharge: false, url: 'https://proxy.example/billing/checkout?session_id=cs_1' }, origin, true))
+    .toEqual({ outcome: 'page', url: `${origin}/billing/checkout?session_id=cs_1` })
+  const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+  for (const reply of [
+    { outcome: 'page', auto_recharge: false, url: 'https://checkout.stripe.com/c/pay/cs_test_1' },
+    { outcome: 'page', auto_recharge: false, url: `${origin}/upgrade` },
+    { outcome: 'page', auto_recharge: false },
+    { outcome: 'bought' }, { outcome: 'later', auto_recharge: false }, {}, null,
+  ]) {
+    expect(() => creditsBought(reply, origin, false), JSON.stringify(reply)).toThrow(PlatformAuthError)
   }
   error.mockRestore()
 })

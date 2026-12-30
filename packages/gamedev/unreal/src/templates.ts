@@ -11,7 +11,7 @@ import { engineRelease, type UnrealEngine } from './engine.ts'
 import { argumentError, UNREAL_ERROR, UnrealError } from './errors.ts'
 import { exists, listFolder, moveFolder, readUnrealText, removeUnneeded, unrealTextBytes, type UnrealText } from './files.ts'
 import { checkProjectPath } from './launch.ts'
-import { keepsTemplatePlugin } from './own-project.ts'
+import { GAME_INPUT, keepsTemplatePlugin } from './own-project.ts'
 import { projectMaps } from './project.ts'
 import type { WorkFolders } from './work-folders.ts'
 
@@ -67,9 +67,6 @@ const PROJECT_ENTRIES = ['Config', 'Content', 'Source'] as const
  * the project's own: a plugin that came built has its libraries in `Binaries`.
  */
 const IGNORE_RULES = ['/Binaries/', '/DerivedDataCache/', '/Intermediate/', '/Saved/', '/Plugins/*/Intermediate/'] as const
-
-/** Epic's plugin that reads racing wheels and other controllers on Windows through Microsoft's GameInput. */
-const GAME_INPUT = 'GameInputWindows'
 
 /** Longest project name that Unreal accepts. */
 const NAME_CHARS = 20

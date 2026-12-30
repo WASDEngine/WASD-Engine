@@ -209,6 +209,32 @@ describe('the readiness a Session\'s stream reports', () => {
     expect(await first(engines, new Followed(async () => game))).toBe(GODOT_MISSING)
   })
 
+  it('tells of C++ code that no build of the engine runs, until the engine is ready or the Session ran a game', async () => {
+    const { engines, unreal } = setup()
+    unreal.current = UNREAL_MISSING
+    engines.register(unreal)
+    const world = await writeEngineProject(join(dir.root, 'world'))
+    const session = new Followed(async () => world)
+    expect(await first(engines, session)).toBe(UNREAL_MISSING)
+    unreal.coded.add(world)
+    const readiness = engines.follow(session)
+    const unwatch = readiness.watch(() => {})
+    expect(await readiness.view(signal)).toEqual({ ...UNREAL_MISSING, cppCode: true })
+    const failed: GodotRuntimeView = { kind: 'unreal', state: 'failed', message: 'the disk is full' }
+    unreal.publish(failed)
+    expect(readiness.latest()).toEqual({ ...failed, cppCode: true })
+    session.runs = 'unreal'
+    expect(readiness.latest()).toBe(failed)
+    session.runs = undefined
+    unreal.publish(ENGINE_READY)
+    expect(readiness.latest()).toBe(ENGINE_READY)
+    unwatch()
+    unreal.current = UNREAL_MISSING
+    const empty = await folder('empty')
+    unreal.coded.add(empty)
+    expect(await first(engines, new Followed(async () => empty))).toEqual(GODOT)
+  })
+
   it.each([
     ['Godot alone', true, false, GODOT_MISSING],
     ['both engines', true, true, GODOT_MISSING],
@@ -377,6 +403,40 @@ describe('watching the readiness', () => {
     withdraw()
     await vi.waitFor(() => { expect(changed).toHaveBeenCalledTimes(4) })
     expect(readiness.latest()).toBe(GODOT)
+  })
+
+  it('reports that the project has C++ code by now when it looks again', async () => {
+    const { engines, unreal } = setup()
+    unreal.current = UNREAL_MISSING
+    engines.register(unreal)
+    const world = await writeEngineProject(join(dir.root, 'world'))
+    const readiness = engines.follow(new Followed(async () => world))
+    const changed = vi.fn()
+    readiness.watch(changed)
+    await vi.waitFor(() => { expect(changed).toHaveBeenCalledTimes(1) })
+    unreal.coded.add(world)
+    engines.changed()
+    await vi.waitFor(() => { expect(changed).toHaveBeenCalledTimes(2) })
+    expect(readiness.latest()).toEqual({ ...UNREAL_MISSING, cppCode: true })
+  })
+
+  it('has the engine of the folder look out for changes from outside, once for each stream and until that ends', async () => {
+    const { engines, unreal } = setup()
+    engines.register(unreal)
+    const world = await writeEngineProject(join(dir.root, 'world'))
+    const unwatch = engines.follow(new Followed(async () => world)).watch(() => {})
+    await vi.waitFor(() => { expect(unreal.lookouts).toHaveLength(1) })
+    engines.changed()
+    await settle()
+    const other = engines.follow(new Followed(async () => world)).watch(() => {})
+    await vi.waitFor(() => { expect(unreal.lookouts).toHaveLength(2) })
+    unwatch()
+    expect(unreal.lookouts.map(({ aborted }) => aborted)).toEqual([true, false])
+    other()
+    const game = await writeProject(join(dir.root, 'game'))
+    engines.follow(new Followed(async () => game)).watch(() => {})
+    await settle()
+    expect(unreal.lookouts.map(({ aborted }) => aborted)).toEqual([true, true])
   })
 
   it('keeps the engine it shows when the folder cannot be looked at, and abandons the look of a stream that ended', async () => {

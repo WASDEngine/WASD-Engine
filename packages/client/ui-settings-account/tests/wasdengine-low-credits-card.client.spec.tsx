@@ -26,7 +26,7 @@ import {
 } from '../src/client/wasdengine-low-credits-card.tsx'
 import { CLOSED_PROMOTIONS_STORAGE_KEY, type ClosedCardId } from '../src/client/wasdengine-promotion-card.tsx'
 import {
-  GAME_SERVERS_ROW_ORDER, LOW_CREDITS_CARD_ID, LOW_CREDITS_CARD_ORDER, RECHARGE_CARD_ORDER, wasdengineSidebarLowCreditsCard,
+  BUY_MORE_CARD_ORDER, GAME_SERVERS_ROW_ORDER, LOW_CREDITS_CARD_ID, LOW_CREDITS_CARD_ORDER, wasdengineSidebarLowCreditsCard,
 } from '../src/client/wasdengine-sidebar-usage.ts'
 
 afterEach(() => {
@@ -172,7 +172,7 @@ describe('WASD Engine low usage card at the sidebar foot', () => {
     expect(registration!.options).toMatchObject({
       name: 'sidebar.footer.action', id: LOW_CREDITS_CARD_ID, order: LOW_CREDITS_CARD_ORDER, locale: 'settings.account',
     })
-    expect([LOW_CREDITS_CARD_ID, LOW_CREDITS_CARD_ORDER > GAME_SERVERS_ROW_ORDER, LOW_CREDITS_CARD_ORDER < RECHARGE_CARD_ORDER])
+    expect([LOW_CREDITS_CARD_ID, LOW_CREDITS_CARD_ORDER > GAME_SERVERS_ROW_ORDER, LOW_CREDITS_CARD_ORDER < BUY_MORE_CARD_ORDER])
       .toEqual(['wasdengine-low-credits', true, true])
     expect(registration!.component).toBe(WasdengineLowCreditsCard)
     expect((registration!.options.inject as () => unknown)()).toBe(face)

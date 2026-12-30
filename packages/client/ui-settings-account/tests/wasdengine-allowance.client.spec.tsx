@@ -6,26 +6,31 @@
  * refresh, and the credits left as a share of a month's usage, and no dollar amount; without it, the row keeps upstream's
  * wallets. While the account holds usage
  * resets, a row counts them, says what one does or why there is nothing to reset yet, and until which day the next one
- * works, if it expires, and asks to use one. While the account can use auto recharge, a row has its switch, which says
- * what each recharge costs before it is pressed, the only amount the page names, while the service reports it, and opens
- * the card page in the browser when a card is needed; while the account has a referral link, a row shares it with a copy
- * button. With the `usageLink` option off, the More row offers Upgrade without View usage. The registered dictionaries
- * carry WASD Engine's own messages in every language.
+ * works, if it expires, and asks to use one. While the account can use auto recharge, a row has its switch over the rule
+ * that it follows, which three sentences say before it is pressed: when it charges the card, how much, and the most in a
+ * month, the only amounts the page names, each with what it comes to, and whether the next use of AI charges the card,
+ * while the service reports them. The switch opens the card page in the browser when a card is needed. The sliders of the
+ * sentences never let more AI usage be left than half a recharge, nor the most in a month be less than one or more than
+ * the service allows, and saving them never turns auto recharge on. Once the month's limit is reached, the row says from
+ * which day on the card is charged again, and that a higher limit has it
+ * charged sooner only where it would. While the account has a referral link, a row shares it with a copy button. With the
+ * `usageLink` option off, the More row offers Upgrade without View usage. The registered dictionaries carry WASD Engine's
+ * own messages in every language.
  */
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ThemeSnapshot } from '@deepseek-ai/dsh-client-ui-theme/client'
 import type {
-  AccountAllowance, AccountAutoRechargeChange, AccountCancelledPlan, AccountDetails, AccountRechargePrice, AccountReferral,
-  AccountUsageResetId,
+  AccountAllowance, AccountAutoRechargeChange, AccountDetails, AccountRechargeChoice, AccountRechargePrice, AccountRechargeTerms,
+  AccountReferral, AccountUsageResetId,
 } from '@deepseek-ai/dsh-deepseek-account/types'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import { AccountSection, type AccountSectionInjected, type AccountSnapshot } from '../src/client/AccountSection.tsx'
 import { de, en, es, fr, ja, pt, ru, zh } from '../src/client/locales.ts'
 import { WASDENGINE_ACCOUNT_MESSAGES } from '../src/client/locales/wasdengine.ts'
 import { WASDENGINE_USAGE_TILE_MESSAGES } from '../src/client/locales/wasdengine-usage-tile.ts'
-import { WASDENGINE_RECHARGE_CARD_MESSAGES } from '../src/client/locales/wasdengine-recharge-card.ts'
+import { WASDENGINE_BUY_MORE_MESSAGES } from '../src/client/locales/wasdengine-buy-more.ts'
 import { WASDENGINE_FIRST_RUN_OFFER_MESSAGES } from '../src/client/locales/wasdengine-first-run-offer.ts'
 import { WASDENGINE_USAGE_RESET_MESSAGES } from '../src/client/locales/wasdengine-usage-reset.ts'
 import { WASDENGINE_GAME_SERVERS_MESSAGES } from '../src/client/locales/wasdengine-game-servers.ts'
@@ -63,6 +68,8 @@ function mount(balance: AccountDetails['balance'], language: keyof typeof brande
     contactUs: vi.fn(), showLogin: vi.fn(), setOnboarding: vi.fn(),
     refreshAccount: vi.fn(() => Promise.resolve()), avatarFailed: vi.fn(),
     start: vi.fn(() => Promise.resolve()), cancel: vi.fn(() => Promise.resolve()), signOut: vi.fn(() => Promise.resolve()),
+    // The account settings plugin always hands both operations of auto recharge over.
+    ...extra.setAutoRecharge === undefined ? {} : { saveRechargeTerms: vi.fn() },
     ...extra,
   }
   const globals = {} as GlobalStandardProps
@@ -130,24 +137,23 @@ describe('WASD Engine AI usage row', () => {
     expect(screen.getByText('Refreshes December 1').textContent).toBeTruthy()
   })
 
-  it('says until when the usage of a cancelled plan works, once it refreshes no more before the plan ends', () => {
-    const plan: AccountCancelledPlan = { plan: 'pro', ended: false, monthlyCents: 1000, endsAt: refreshesAt }
+  it('says until when the usage of a plan that is set to end works, once it refreshes no more before that', () => {
     const usage = { ...allowance(38, 0.383), plan: 'pro' } as const
-    const { endsAt: _endsAt, ...undated } = plan
-    for (const [cancelledPlan, line] of [
-      [plan, 'Until December 1'],
-      [undated, 'Until December 1'],
-      [{ ...plan, endsAt: '2026-11-20T12:00:00Z' }, 'Until November 20'],
+    for (const [planEndsAt, line] of [
+      [refreshesAt, 'Until December 1'],
+      ['2026-11-20T12:00:00Z', 'Until November 20'],
       // The usage refreshes once more before the plan ends.
-      [{ ...plan, endsAt: '2027-01-01T00:00:00Z' }, 'Refreshes December 1'],
-      // The plan has ended, and another one renews.
-      [{ ...plan, ended: true }, 'Refreshes December 1'],
+      ['2027-01-01T00:00:00Z', 'Refreshes December 1'],
     ] as const) {
-      mount(ready({ ...usage, cancelledPlan }))
+      mount(ready({ ...usage, planEndsAt }))
       expect(screen.getByText(line), line).toBeTruthy()
       cleanup()
     }
-    mount(ready({ ...usage, cancelledPlan: plan }), 'de')
+    // The plan that the account can take up again has ended, and another one renews.
+    mount(ready({ ...usage, cancelledPlan: { plan: 'max', ended: true, monthlyCents: 4000, endsAt: '2026-11-20T12:00:00Z' } }))
+    expect(screen.getByText('Refreshes December 1')).toBeTruthy()
+    cleanup()
+    mount(ready({ ...usage, planEndsAt: refreshesAt }), 'de')
     expect(screen.getByText('Bis zum 1. Dezember')).toBeTruthy()
   })
 
@@ -155,6 +161,8 @@ describe('WASD Engine AI usage row', () => {
     const container = mount(ready({ ...allowance(0, 0), creditsPercent: 250 }))
     expect(screen.getByText('Credits: 250% of a month\'s AI usage').textContent).toBeTruthy()
     expect(container.textContent).not.toMatch(/[$¥]/u)
+    // The account still has AI usage, so the empty bar is no warning.
+    expect(container.querySelector(`.${css.meter}`)?.hasAttribute('data-empty')).toBe(false)
     cleanup()
     mount(ready({ ...allowance(0, 0), creditsPercent: 0 }))
     expect(screen.getByText('Credits: less than 1% of a month\'s AI usage').textContent).toBeTruthy()
@@ -270,12 +278,12 @@ describe('WASD Engine auto recharge switch', () => {
   })
   const priced = (price: AccountRechargePrice, enabled = false): AccountDetails['balance'] =>
     ready({ ...allowance(0, 0), autoRecharge: { enabled, price } })
-  const label = 'Auto recharge when you run low.'
-  /** The line that describes the switch, which a screen reader reads with it. */
-  const costLine = () => {
-    const id = screen.getByRole('switch').getAttribute('aria-describedby')
-    return id === null ? null : document.getElementById(id)
-  }
+  const label = 'Auto recharge'
+  /** What the switch does where the card is charged once nothing is left, as for every service without the sliders. */
+  const whenOut = 'Buys more AI usage each time you run out, until you turn it off.'
+  /** The lines that describe the switch, which a screen reader reads with it; undefined for one that is not on the page. */
+  const described = () => (screen.getByRole('switch').getAttribute('aria-describedby') ?? '').split(' ')
+    .map(id => document.getElementById(id)?.textContent)
 
   it('shows the switch, worded as the plans page words it, only while the account can use it', () => {
     const setAutoRecharge = vi.fn<(enabled: boolean) => Promise<AccountAutoRechargeChange | null>>()
@@ -292,41 +300,41 @@ describe('WASD Engine auto recharge switch', () => {
 
   it('says what each recharge costs before it is pressed, worded as the plans page words it', () => {
     const setAutoRecharge = vi.fn<(enabled: boolean) => Promise<AccountAutoRechargeChange | null>>()
-    const each = 'Your card is charged each time you run out, until you turn this off.'
     const container = mount(priced({ cents: 1000, samePricePlan: 'pro' }), 'en', { setAutoRecharge })
     expect(screen.getByRole('switch', { name: label }).getAttribute('aria-checked')).toBe('false')
-    expect(costLine()?.textContent).toBe(`Each recharge costs $10, the price of a month of Pro. ${each}`)
+    const line = `${whenOut} Each recharge costs $10, the price of a month of Pro.`
+    expect(described()).toEqual([line])
     // It stands under the switch's label, in the switch's own row.
-    expect(container.querySelector(`.${css.recharge}`)?.contains(costLine())).toBe(true)
+    expect(container.querySelector(`.${css.recharge}`)?.textContent).toBe(label + line)
     expect(setAutoRecharge).not.toHaveBeenCalled()
     cleanup()
     // The charges go on while it is on, so the line stays.
     mount(priced({ cents: 1000, samePricePlan: 'pro' }, true), 'en', { setAutoRecharge })
-    expect(costLine()?.textContent).toBe(`Each recharge costs $10, the price of a month of Pro. ${each}`)
+    expect(described()).toEqual([line])
     cleanup()
     // A saved card is charged the amount it was saved with, which the service reports, whatever a plan costs.
     mount(priced({ cents: 2500 }), 'en', { setAutoRecharge })
-    expect(costLine()?.textContent).toBe(`Each recharge costs $25. ${each}`)
+    expect(described()).toEqual([`${whenOut} Each recharge costs $25.`])
     cleanup()
     mount(priced({ cents: 4000, samePricePlan: 'max' }), 'en', { setAutoRecharge })
-    expect(costLine()?.textContent).toBe(`Each recharge costs $40, the price of a month of Max. ${each}`)
+    expect(described()).toEqual([`${whenOut} Each recharge costs $40, the price of a month of Max.`])
   })
 
   it('formats the price in the page language', () => {
     const line = (language: keyof typeof branded) => {
       mount(priced({ cents: 1000, samePricePlan: 'pro' }), language, { setAutoRecharge: vi.fn() })
-      const text = costLine()?.textContent
+      const [text] = described()
       cleanup()
       return text
     }
-    expect(line('de')).toMatch(/^Jede Aufladung kostet 10\s\$, so viel wie ein Monat Pro\. /u)
-    expect(line('zh')).toMatch(/^每次充值扣款 US\$10，与 Pro 一个月的价格相同。/u)
+    expect(line('de')).toMatch(/deaktivieren\. Jede Aufladung kostet 10\s\$, so viel wie ein Monat Pro\.$/u)
+    expect(line('zh')).toMatch(/此开关。每次充值扣款 US\$10，与 Pro 一个月的价格相同。$/u)
   })
 
-  it('shows the switch alone while the service reports no price', () => {
+  it('says only what the switch does while the service reports no price', () => {
     const container = mount(recharging(false), 'en', { setAutoRecharge: vi.fn() })
-    expect(costLine()).toBeNull()
-    expect(container.querySelector(`.${css.recharge}`)?.textContent).toBe(label)
+    expect(described()).toEqual([whenOut])
+    expect(container.querySelector(`.${css.recharge}`)?.textContent).toBe(label + whenOut)
   })
 
   it('turns auto recharge off at once, and shows the requested state while the call runs', async () => {
@@ -359,10 +367,11 @@ describe('WASD Engine auto recharge switch', () => {
     expect(refreshAccount).toHaveBeenCalledOnce()
   })
 
-  /** Mount the section with the switch off; `read` shows the balance that a later read reports. */
-  function mountOff(setAutoRecharge: (enabled: boolean) => Promise<AccountAutoRechargeChange | null>) {
+  type AutoRechargeOperations = Required<Pick<AccountSectionInjected, 'setAutoRecharge' | 'saveRechargeTerms'>>
+  /** Mount the section on a balance; `read` shows the one that a later read reports. */
+  function mountLive(first: AccountDetails['balance'], { setAutoRecharge, saveRechargeTerms }: AutoRechargeOperations) {
     const refreshAccount = vi.fn(() => Promise.resolve())
-    let balance = recharging(false)
+    let balance = first
     const snapshot = (): AccountSnapshot => ({
       view: { status: 'credential-stored', attempt: null, links: { usageUrl: 'http://localhost:8081/usage', topUpUrl: 'http://localhost:8081/top_up' } },
       details: { balance }, avatar: undefined, failed: false,
@@ -374,7 +383,7 @@ describe('WASD Engine auto recharge switch', () => {
       hasRunningAccountTasks: vi.fn(async () => false), contactUs: vi.fn(), showLogin: vi.fn(), setOnboarding: vi.fn(),
       refreshAccount, avatarFailed: vi.fn(),
       start: vi.fn(() => Promise.resolve()), cancel: vi.fn(() => Promise.resolve()), signOut: vi.fn(() => Promise.resolve()),
-      setAutoRecharge,
+      setAutoRecharge, saveRechargeTerms,
     } satisfies AccountSectionInjected
     const globals = {} as GlobalStandardProps
     const section = () => <AccountSection {...globals} {...props} useAccount={selector => selector(snapshot())}
@@ -383,6 +392,9 @@ describe('WASD Engine auto recharge switch', () => {
     const read = (next: AccountDetails['balance']): void => { balance = next; view.rerender(section()) }
     return { refreshAccount, read }
   }
+  /** Mount the section with the switch off. */
+  const mountOff = (setAutoRecharge: AutoRechargeOperations['setAutoRecharge']) =>
+    mountLive(recharging(false), { setAutoRecharge, saveRechargeTerms: vi.fn() })
 
   it('drops the card link once a read reports auto recharge on', async () => {
     const card = 'https://wasdengine.example/billing/checkout?session_id=cs_test_1'
@@ -416,83 +428,316 @@ describe('WASD Engine auto recharge switch', () => {
     expect(screen.getByRole('switch', { name: label }).getAttribute('aria-checked')).toBe('true')
   })
 
-  describe('with the sliders that choose when it charges and how much', () => {
-    const CHOICE = { belowCents: 100, belowMinCents: 100, belowMaxCents: 10_000, chargeMinCents: 500, chargeMaxCents: 10_000 }
-    const chosen = (enabled: boolean, cents = 1000, choice: Partial<typeof CHOICE> = {}): AccountDetails['balance'] => ready({
+  describe('with the sliders that choose when it charges, how much, and the most in a month', () => {
+    const whenLow = 'Buys more AI usage each time you run low, until you turn it off.'
+    const CHOICE: AccountRechargeChoice = {
+      belowCents: 100, belowMinCents: 100, belowMaxCents: 5000, chargeMinCents: 500, chargeMaxCents: 10_000,
+      limitCents: 2000, limitStepCents: 500, maxCharges: 10, chargedCents: 0, imagesPerUsd: 16.147636, musicMinutesPerUsd: 4.666667,
+    }
+    const chosen = (enabled: boolean, cents = 1000, choice: Partial<AccountRechargeChoice> = {}): AccountDetails['balance'] => ready({
       ...allowance(50, 0.5),
       autoRecharge: { enabled, price: { cents, ...(cents === 1000 ? { samePricePlan: 'pro' } : {}) }, choice: { ...CHOICE, ...choice } },
     })
-    const change = () => vi.fn<(enabled: boolean, terms?: object) => Promise<AccountAutoRechargeChange | null>>()
+    const change = () => vi.fn<(enabled: boolean, terms?: AccountRechargeTerms) => Promise<AccountAutoRechargeChange | null>>()
       .mockResolvedValue({ enabled: true })
-    const below = () => screen.getByRole<HTMLInputElement>('slider', { name: 'Recharge when you have less than' })
-    const amount = () => screen.getByRole<HTMLInputElement>('slider', { name: 'Recharge amount' })
+    const saving = () => vi.fn<(terms: AccountRechargeTerms) => Promise<AccountAutoRechargeChange | null>>()
+      .mockResolvedValue({ enabled: true })
+    // Each slider is named by its sentence, without the amount, which it says itself.
+    const below = () => screen.getByRole<HTMLInputElement>('slider', { name: 'When you have less than … of AI usage left' })
+    const amount = () => screen.getByRole<HTMLInputElement>('slider', { name: 'We charge your card … each time' })
+    const limit = () => screen.getByRole<HTMLInputElement>('slider', { name: 'At most … a month' })
     const slide = (slider: HTMLInputElement, cents: number) => { fireEvent.change(slider, { target: { value: String(cents) } }) }
-    const stands = () => [below(), amount()].map(slider => [slider.min, slider.value, slider.max].map(Number))
+    const stands = () => [below(), amount(), limit()].map(slider => [slider.min, slider.value, slider.max].map(Number))
+    /** The rule that the switch says, in its three sentences. */
+    const rule = () => described().slice(1, 4)
+    /** Those sentences with what is left when the card is charged, `price`, and the `most` in a month. */
+    const says = (left: string, price: string, most: string) =>
+      [`When you have less than ${left} of AI usage left`, `We charge your card ${price} each time`, `At most ${most} a month`]
+    /** What the amounts come to, under their sliders. */
+    const notes = () => [...document.querySelectorAll(`.${css.rule} .${css.note}`)].map(note => note.textContent)
+    /** What the switch says under the rule: that the sliders are not saved, and what the next use of AI charges. */
+    const foot = () => described().slice(4)
+    const press = (name: string) => act(async () => { fireEvent.click(screen.getByRole('button', { name })) })
+    const toggle = () => act(async () => { fireEvent.click(screen.getByRole('switch')) })
 
     it('turns auto recharge on as the sliders stand, and says what that costs first', async () => {
       const setAutoRecharge = change()
       mount(chosen(false), 'en', { setAutoRecharge })
-      expect(stands()).toEqual([[100, 100, 1000], [500, 1000, 10_000]])
-      const each = (kept: string) => `Your card is charged each time you have less than ${kept} of AI usage left, until you turn this off.`
-      expect(costLine()?.textContent).toBe(`Each recharge costs $10, the price of a month of Pro. ${each('$1')}`)
+      expect(stands()).toEqual([[100, 100, 500], [500, 1000, 10_000], [1000, 2000, 10_000]])
+      expect([below().step, amount().step, limit().step]).toEqual(['100', '100', '500'])
+      expect(described()).toEqual([whenLow, ...says('$1', '$10', '$20')])
+      expect(notes()).toEqual(['Enough for about 16 images', 'Makes about 160 images or 45 minutes of music', 'Up to 2 recharges'])
+      slide(amount(), 4000)
+      expect(described()).toEqual([whenLow, ...says('$1', '$40', '$40')])
+      expect(notes()).toEqual(['Enough for about 16 images', 'Makes about 640 images or 180 minutes of music', '1 recharge'])
       slide(amount(), 10_000)
       slide(below(), 700)
-      expect(costLine()?.textContent).toBe(`Each recharge costs $100. ${each('$7')}`)
-      expect(amount().getAttribute('aria-valuetext')).toBe('$100')
+      slide(limit(), 30_000)
+      expect(described()).toEqual([whenLow, ...says('$7', '$100', '$300')])
+      expect(notes()).toEqual(['Enough for about 110 images', 'Makes about 1,600 images or 460 minutes of music', 'Up to 3 recharges'])
+      expect([below(), amount(), limit()].map(slider => slider.getAttribute('aria-valuetext'))).toEqual(['$7', '$100', '$300'])
       // Off, the switch is what saves them.
       expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
-      await act(async () => { fireEvent.click(screen.getByRole('switch', { name: label })) })
-      expect(setAutoRecharge.mock.calls).toEqual([[true, { belowCents: 700, chargeCents: 10_000 }]])
+      await toggle()
+      expect(setAutoRecharge.mock.calls).toEqual([[true, { belowCents: 700, chargeCents: 10_000, limitCents: 30_000 }]])
     })
 
-    it('never keeps more than one recharge adds', () => {
-      mount(chosen(false, 2000, { belowCents: 1500 }), 'en', { setAutoRecharge: change() })
-      expect(stands()).toEqual([[100, 1500, 2000], [500, 2000, 10_000]])
+    it('says what the amounts make only while the service reports both rates, rounded down as the service rounds', () => {
+      const { imagesPerUsd: _imagesPerUsd, ...oneRate } = CHOICE
+      mount(ready({ ...allowance(50, 0.5), autoRecharge: { enabled: false, price: { cents: 1000 }, choice: oneRate } }), 'en', { setAutoRecharge: change() })
+      expect(described()).toEqual([whenLow, ...says('$1', '$10', '$20')])
+      expect(notes()).toEqual(['Up to 2 recharges'])
+      cleanup()
+      // As they are below 20, by fives below 100, and to two digits from there; a rate that is cut off loses no whole number.
+      mount(chosen(false, 1000, { imagesPerUsd: 1.9, musicMinutesPerUsd: 9.9 }), 'en', { setAutoRecharge: change() })
+      // What is left for one image alone is not worth saying.
+      expect(notes()).toEqual(['Makes about 19 images or 95 minutes of music', 'Up to 2 recharges'])
+      slide(amount(), 3000)
+      slide(below(), 200)
+      expect(notes().slice(0, 2)).toEqual(['Enough for about 3 images', 'Makes about 55 images or 290 minutes of music'])
+      cleanup()
+      mount(chosen(false, 3000, { limitCents: 3000, imagesPerUsd: 33.333333, musicMinutesPerUsd: 0.333333 }), 'en', { setAutoRecharge: change() })
+      expect(notes()[1]).toBe('Makes about 1,000 images or 10 minutes of music')
+    })
+
+    it('charges the card at no more than half of what a recharge adds, so that one is always enough', () => {
+      mount(chosen(false, 2000, { belowCents: 1000 }), 'en', { setAutoRecharge: change() })
+      expect(stands().slice(0, 2)).toEqual([[100, 1000, 1000], [500, 2000, 10_000]])
+      slide(amount(), 700)
+      expect(stands().slice(0, 2)).toEqual([[100, 300, 300], [500, 700, 10_000]])
+      // What was chosen comes back once a recharge adds enough again, until the first slider is moved itself.
+      slide(amount(), 5000)
+      expect(stands().slice(0, 2)).toEqual([[100, 1000, 2500], [500, 5000, 10_000]])
+      slide(amount(), 10_000)
+      expect(below().max).toBe('5000')
       slide(amount(), 600)
-      expect(stands()).toEqual([[100, 600, 600], [500, 600, 10_000]])
+      slide(below(), 200)
+      slide(amount(), 5000)
+      expect(below().value).toBe('200')
     })
 
-    it('saves or takes back what is moved while it is on', async () => {
+    it('charges at least one recharge and at most as many as the service allows in a month, by steps of $5', () => {
+      mount(chosen(false), 'en', { setAutoRecharge: change() })
+      slide(amount(), 700)
+      expect(stands()[2]).toEqual([1000, 2000, 7000])
+      // The third charge of $7 would be more than the limit.
+      expect(notes()[2]).toBe('Up to 2 recharges')
+      slide(limit(), 7000)
+      expect(notes()[2]).toBe('Up to 10 recharges')
+      // Seven charges of $7 fit no multiple of $5, so the ends are rounded up to one.
+      slide(amount(), 600)
+      expect(stands()[2]).toEqual([1000, 6000, 6000])
+      // The limit goes along with a dearer recharge, and what was chosen comes back once it is allowed again.
+      slide(amount(), 9000)
+      expect(stands()[2]).toEqual([9000, 9000, 90_000])
+      expect(rule()[2]).toBe('At most $90 a month')
+      slide(amount(), 1000)
+      expect(stands()[2]).toEqual([1000, 7000, 10_000])
+      cleanup()
+      mount(chosen(false, 1000, { maxCharges: 3 }), 'en', { setAutoRecharge: change() })
+      expect(stands()[2]).toEqual([1000, 2000, 3000])
+    })
+
+    it('saves or takes back what is moved while it is on, and never asks to turn it on', async () => {
       const setAutoRecharge = change()
-      mount(chosen(true), 'en', { setAutoRecharge })
+      const saveRechargeTerms = saving()
+      const { read } = mountLive(chosen(true), { setAutoRecharge, saveRechargeTerms })
       expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
       slide(amount(), 4000)
-      fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
-      expect(stands()).toEqual([[100, 100, 1000], [500, 1000, 10_000]])
-      expect(setAutoRecharge).not.toHaveBeenCalled()
+      expect(described()).toEqual([whenLow, ...says('$1', '$40', '$40'), 'Not saved yet.'])
+      await press('Undo')
+      expect(stands()).toEqual([[100, 100, 500], [500, 1000, 10_000], [1000, 2000, 10_000]])
+      expect(described()).toEqual([whenLow, ...says('$1', '$10', '$20')])
+      expect(saveRechargeTerms).not.toHaveBeenCalled()
       slide(amount(), 4000)
-      setAutoRecharge.mockRejectedValueOnce(new Error('offline'))
-      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save' })) })
+      saveRechargeTerms.mockRejectedValueOnce(new Error('offline'))
+      await press('Save')
       expect(screen.getByRole('alert').textContent).toBe('Auto recharge could not be changed. Try again.')
       expect(amount().value).toBe('4000')
-      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save' })) })
+      // The balance is read before the save settles.
+      saveRechargeTerms.mockImplementationOnce(() => {
+        read(chosen(true, 4000, { limitCents: 4000 }))
+        return Promise.resolve({ enabled: true })
+      })
+      screen.getByRole('button', { name: 'Save' }).focus()
+      await press('Save')
       expect(screen.queryByRole('alert')).toBeNull()
-      expect(setAutoRecharge.mock.lastCall).toEqual([true, { belowCents: 100, chargeCents: 4000 }])
+      expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
+      expect(described()).toEqual([whenLow, ...says('$1', '$40', '$40')])
+      expect(saveRechargeTerms.mock.calls).toEqual(Array(2).fill([{ belowCents: 100, chargeCents: 4000, limitCents: 4000 }]))
+      expect(setAutoRecharge).not.toHaveBeenCalled()
+      // The buttons are gone, and the keyboard goes on at the sliders.
+      expect(document.activeElement).toBe(screen.getByRole('group', { name: label }))
+      // The limit alone is a change to save too.
+      slide(limit(), 6000)
+      await press('Save')
+      expect(saveRechargeTerms.mock.lastCall).toEqual([{ belowCents: 100, chargeCents: 4000, limitCents: 6000 }])
       // Turning it off sends no terms: what is saved stays.
-      await act(async () => { fireEvent.click(screen.getByRole('switch', { name: label })) })
+      await toggle()
       expect(setAutoRecharge.mock.lastCall).toEqual([false])
     })
 
-    it('starts at $0 for a card that is charged once nothing is left', () => {
-      mount(chosen(true, 1000, { belowCents: 0, belowMinCents: 0 }), 'en', { setAutoRecharge: change() })
-      expect(stands()).toEqual([[0, 0, 1000], [500, 1000, 10_000]])
-      expect(costLine()?.textContent).toContain('Your card is charged each time you run out, until you turn this off.')
+    it('says that a save changed nothing once auto recharge was turned off elsewhere, and keeps where the sliders stand', async () => {
+      const setAutoRecharge = change()
+      const saveRechargeTerms = saving()
+      const { read } = mountLive(chosen(true), { setAutoRecharge, saveRechargeTerms })
+      slide(amount(), 4000)
+      saveRechargeTerms.mockImplementationOnce(() => { read(chosen(false)); return Promise.resolve({ enabled: false }) })
+      await press('Save')
+      expect(screen.getByRole('alert').textContent).toBe('Auto recharge is off now, so nothing was saved.')
+      expect(screen.getByRole('switch').getAttribute('aria-checked')).toBe('false')
+      expect(stands()).toEqual([[100, 100, 2000], [500, 4000, 10_000], [4000, 4000, 40_000]])
+      expect(described()).toEqual([whenLow, ...says('$1', '$40', '$40')])
+      await toggle()
+      expect(setAutoRecharge.mock.calls).toEqual([[true, { belowCents: 100, chargeCents: 4000, limitCents: 4000 }]])
+      expect(screen.queryByRole('alert')).toBeNull()
     })
 
-    it('names both amounts in every language', () => {
+    it('says what became of the switch right under it, above the sliders, and of a save under them', async () => {
+      const setAutoRecharge = change().mockRejectedValue(new Error('offline'))
+      const saveRechargeTerms = saving().mockRejectedValue(new Error('offline'))
+      mountLive(chosen(true), { setAutoRecharge, saveRechargeTerms })
+      const aboveSliders = (line: HTMLElement) =>
+        (line.compareDocumentPosition(below()) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
+      await toggle()
+      expect(aboveSliders(screen.getByRole('alert'))).toBe(true)
+      // The one that comes last is the only one.
+      slide(amount(), 4000)
+      await press('Save')
+      expect(aboveSliders(screen.getByRole('alert'))).toBe(false)
+      await toggle()
+      expect(aboveSliders(screen.getByRole('alert'))).toBe(true)
+      cleanup()
+      const failed = chosen(false)
+      if (failed.status !== 'ready' || failed.allowance?.autoRecharge === undefined) throw new Error('no auto recharge')
+      mount({ ...failed, allowance: {
+        ...failed.allowance, autoRecharge: { ...failed.allowance.autoRecharge, failure: 'Your card was declined.' },
+      } }, 'en', { setAutoRecharge: change().mockResolvedValue({ enabled: false, cardUrl: 'https://wasdengine.example/billing/checkout' }) })
+      expect(aboveSliders(screen.getByText(/^Auto recharge turned off/u))).toBe(true)
+      vi.spyOn(window, 'open').mockReturnValue(null)
+      await toggle()
+      expect(aboveSliders(screen.getByText(/^Save a card in your browser/u))).toBe(true)
+    })
+
+    it('drops a move once the terms were changed elsewhere, also when its save fails after that', async () => {
+      const saveRechargeTerms = saving()
+      const { read } = mountLive(chosen(true), { setAutoRecharge: change(), saveRechargeTerms })
+      slide(amount(), 4000)
+      read(chosen(true, 2000, { belowCents: 500 }))
+      expect(stands()).toEqual([[100, 500, 1000], [500, 2000, 10_000], [2000, 2000, 20_000]])
+      // A limit that was changed elsewhere ends a move too.
+      slide(amount(), 4000)
+      read(chosen(true, 2000, { belowCents: 500, limitCents: 8000 }))
+      expect(stands()[1]).toEqual([500, 2000, 10_000])
+      read(chosen(true, 2000, { belowCents: 500 }))
+      expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
+      const request = Promise.withResolvers<AccountAutoRechargeChange | null>()
+      saveRechargeTerms.mockReturnValueOnce(request.promise)
+      slide(amount(), 6000)
+      await press('Save')
+      expect([below().disabled, screen.getByRole('switch').hasAttribute('disabled')]).toEqual([true, true])
+      read(chosen(true, 6000, { belowCents: 500 }))
+      await act(async () => { request.reject(new Error('offline')); await request.promise.catch(() => {}) })
+      expect(screen.queryByRole('alert')).toBeNull()
+      expect([below().disabled, amount().value]).toEqual([false, '6000'])
+      // Nor does the move come back with the terms that it was made from.
+      read(chosen(true, 2000, { belowCents: 500 }))
+      expect(amount().value).toBe('2000')
+    })
+
+    it('says that the next use of AI charges the card while less than the sliders choose is left', () => {
+      const next = 'your card is charged $10 the next time you use AI.'
+      mount(chosen(true, 1000, { belowCents: 400, chargesFromCents: 300 }), 'en', { setAutoRecharge: change() })
+      expect(foot()).toEqual([`You have less than $4 of AI usage left now. Y${next.slice(1)}`])
+      slide(below(), 500)
+      expect(foot()).toEqual([`Not saved yet. You have less than $5 of AI usage left now. Once you save, ${next}`])
+      slide(below(), 200)
+      expect(foot()).toEqual(['Not saved yet.'])
+      cleanup()
+      mount(chosen(false, 1000, { belowCents: 100, chargesFromCents: 300 }), 'en', { setAutoRecharge: change() })
+      expect(foot()).toEqual([])
+      slide(below(), 300)
+      expect(foot()).toEqual([`You have less than $3 of AI usage left now. Once this is on, ${next}`])
+    })
+
+    it('says from which day on it charges again once the month\'s limit has no room, and that a higher one would help only where it does', () => {
+      const from = (charged: string) => `It charged ${charged} this month, so it charges again from December 1`
+      const read = { belowCents: 400, chargesFromCents: 0 }
+      mount(chosen(true, 1000, { ...read, chargedCents: 2000 }), 'en', { setAutoRecharge: change() })
+      expect(foot()).toEqual([`${from('$20')}, or sooner if you raise the limit.`])
+      // With a limit that has room, the next use of AI charges the card once more.
+      slide(limit(), 3000)
+      expect(foot()).toEqual([
+        'Not saved yet. You have less than $4 of AI usage left now. Once you save, your card is charged $10 the next time you use AI.',
+      ])
+      // Nor has it any for a dearer recharge that the limit goes along with.
+      slide(amount(), 3000)
+      expect(limit().value).toBe('3000')
+      expect(foot()).toEqual([`Not saved yet. ${from('$20')}, or sooner if you raise the limit.`])
+      cleanup()
+      // The highest limit has no room either, or the card was charged as often as it ever is.
+      mount(chosen(true, 1000, { ...read, chargedCents: 9500 }), 'en', { setAutoRecharge: change() })
+      expect(foot()).toEqual([`${from('$95')}.`])
+      cleanup()
+      mount(chosen(true, 1000, { belowCents: 400, chargedCents: 5000, limitCents: 10_000, noMoreCharges: true }), 'en', { setAutoRecharge: change() })
+      expect(foot()).toEqual([`${from('$50')}.`])
+      cleanup()
+      // While it is off, nothing charges the card again, and turning it on would not, which is no surprise to warn of.
+      mount(chosen(false, 1000, { ...read, chargedCents: 2000 }), 'en', { setAutoRecharge: change() })
+      expect(foot()).toEqual([])
+    })
+
+    it('starts at $0 for a card that is charged once nothing is left, and says so', () => {
+      mount(chosen(true, 1000, { belowCents: 0, belowMinCents: 0, chargesFromCents: 0 }), 'en', { setAutoRecharge: change() })
+      const out = screen.getByRole<HTMLInputElement>('slider', { name: 'When you have … of AI usage left' })
+      expect([out.min, out.value, out.max]).toEqual(['0', '0', '500'])
+      expect(described()).toEqual([
+        whenOut, 'When you have $0 of AI usage left', ...says('', '$10', '$20').slice(1), 'Your card is charged $10 the next time you use AI.',
+      ])
+      // Nothing left makes nothing.
+      expect(notes()).toEqual(['Makes about 160 images or 45 minutes of music', 'Up to 2 recharges'])
+      slide(out, 100)
+      expect(below().value).toBe('100')
+      expect(described()[0]).toBe(whenLow)
+    })
+
+    it('names the amounts and what they come to in every language', () => {
+      // A month may be written with a 1 of its own.
+      const numbers = (lines: readonly (string | null | undefined)[]) =>
+        lines.map(line => (line?.match(/\d+/gu) ?? []).filter(number => number !== '1'))
       for (const language of Object.keys(dictionaries) as (keyof typeof branded)[]) {
-        mount(chosen(true), language, { setAutoRecharge: change() })
-        slide(screen.getByRole('slider', { name: branded[language].autoRechargeAmount }), 2500)
-        const cost = costLine()?.textContent ?? ''
-        // Once each, however the language places the dollar sign, and a month may be written with a 1 of its own.
-        expect(new Set(cost.match(/\d+/gu)), language).toEqual(new Set(['1', '25']))
-        expect(cost, language).not.toMatch(/[{}]/u)
-        for (const key of ['autoRechargeBelow', 'autoRechargeAmount'] as const) {
-          expect(screen.getByRole('slider', { name: branded[language][key] }), language).toBeTruthy()
+        const copy = branded[language]
+        const balance = chosen(true, 1000, { belowCents: 200, chargesFromCents: 200, limitCents: 7500 })
+        const container = mount(balance, language, { setAutoRecharge: change() })
+        slide(screen.getByRole('slider', { name: copy.autoRechargeAmount.replace('{price}', '…') }), 2500)
+        const [about, ...lines] = described()
+        expect(about, language).toBe(copy.autoRechargeAbout)
+        expect(numbers(lines), language).toEqual([['2'], ['25'], ['75'], ['2', '25']])
+        expect(numbers(notes()), language).toEqual([['30'], ['400', '110'], ['3']])
+        // Every amount is written as the page's language writes dollars, in a look of its own.
+        expect([...container.querySelectorAll(`.${css.rule} strong`)].map(value => value.textContent), language)
+          .toEqual([2, 25, 75].map(value => new Intl.NumberFormat(document.documentElement.lang, {
+            style: 'currency', currency: 'USD', maximumFractionDigits: 0,
+          }).format(value)))
+        expect(lines[3]?.startsWith(copy.autoRechargeUnsaved), language).toBe(true)
+        expect([...lines, ...notes()].join(''), language).not.toMatch(/[{}\0…]/u)
+        for (const [key, place] of [['autoRechargeBelow', '{below}'], ['autoRechargeLimit', '{limit}']] as const) {
+          expect(screen.getByRole('slider', { name: copy[key].replace(place, '…') }), language).toBeTruthy()
         }
         expect(screen.getAllByRole('button').map(button => button.textContent), language)
-          .toEqual(expect.arrayContaining([branded[language].autoRechargeSave, branded[language].autoRechargeUndo]))
+          .toEqual(expect.arrayContaining([copy.autoRechargeSave, copy.autoRechargeUndo]))
+        slide(screen.getByRole('slider', { name: copy.autoRechargeLimit.replace('{limit}', '…') }), 2500)
+        expect(notes()[2], language).toBe(copy.autoRechargeOnce)
         cleanup()
+        for (const chargedCents of [2000, 9500]) {
+          mount(chosen(true, 1000, { belowCents: 0, belowMinCents: 0, chargedCents }), language, { setAutoRecharge: change() })
+          const [out, ...rest] = described()
+          expect(out, language).toBe(copy.autoRechargeAboutOut)
+          expect(numbers(rest.slice(0, 3)), language).toEqual([['0'], ['10'], ['20']])
+          expect(rest[3], language).toContain(String(chargedCents / 100))
+          expect(rest.join(''), language).not.toMatch(/[{}\0…]| {2}/u)
+          cleanup()
+        }
       }
     })
   })
@@ -504,7 +749,7 @@ describe('WASD Engine auto recharge switch', () => {
       expect(name, language).toBe(branded[language].autoRecharge)
       expect(name, language).not.toMatch(/[$¥\d]/u)
       // One amount: the price, never how much AI usage it buys.
-      const cost = costLine()?.textContent ?? ''
+      const cost = described()[0] ?? ''
       expect(cost.match(/[$¥%]/gu), language).toEqual(['$'])
       expect(container.textContent.replace(cost, ''), language).not.toMatch(/[$¥]/u)
       cleanup()
@@ -576,27 +821,40 @@ describe('WASD Engine account messages', () => {
     expect(messages.allowanceCredits).toContain('{percent}')
     expect(messages.allowanceCreditsUnderOnePercent).toContain('{percent}')
     expect(messages.referralJoined).toContain('{count}')
-    for (const key of ['autoRecharge', 'referralTitle', 'referralDescription', 'referralCopy', 'referralCopied'] as const) {
+    for (const key of ['autoRecharge', 'autoRechargeAbout', 'autoRechargeAboutOut', 'autoRechargeOnce', 'referralTitle', 'referralDescription', 'referralCopy', 'referralCopied'] as const) {
       expect(messages[key], key).toBeTruthy()
     }
     // The only amounts the copy names are prices, the Pro offer's and what each recharge costs, never usage or credits.
     const own = Object.entries(WASDENGINE_ACCOUNT_MESSAGES[id]!)
     expect(own.filter(([, message]) => /[$¥]|\{amount\}/u.test(message))).toEqual([])
     expect(own.filter(([key, message]) => /\{(?:price|monthly)\}/u.test(message) && !key.startsWith('proOffer')).map(([key]) => key))
-      .toEqual(['autoRechargePrice', 'autoRechargePriceBelow', 'autoRechargePriceOfPlan', 'autoRechargePriceOfPlanBelow'])
+      .toEqual([
+        'autoRechargePrice', 'autoRechargePriceOfPlan', 'autoRechargeAmount', 'autoRechargeNext', 'autoRechargeNextOnceOn',
+        'autoRechargeNextOnceSaved',
+      ])
     expect(messages.autoRechargePriceOfPlan).toContain('{plan}')
-    expect(messages.autoRechargePriceOfPlanBelow).toMatch(/\{plan\}.*\{below\}/u)
-    expect(messages.autoRechargePriceBelow).toContain('{below}')
+    expect(messages.autoRechargeMakes).toMatch(/\{images\}.*\{minutes\}/u)
+    expect(messages.autoRechargeLeft).toContain('{images}')
+    expect(messages.autoRechargeLimit).toContain('{limit}')
+    expect(messages.autoRechargeTimes).toContain('{count}')
+    for (const message of [messages.autoRechargeBelow, messages.autoRechargeBelowOut, messages.autoRechargeLow]) {
+      expect(message).toContain('{below}')
+    }
+    for (const message of [messages.autoRechargeReached, messages.autoRechargeReachedRaise]) {
+      expect(message).toMatch(/\{charged\}.*\{date\}/u)
+    }
     expect(messages.allowanceUnlimited && messages.allowanceNoLimit).toBeTruthy()
     expect(messages.autoRechargeFailed).toContain('{reason}')
-    for (const key of ['autoRechargeCard', 'autoRechargeCardOpen', 'autoRechargeError'] as const) expect(messages[key]).toBeTruthy()
+    for (const key of ['autoRechargeCard', 'autoRechargeCardOpen', 'autoRechargeError', 'autoRechargeOff'] as const) {
+      expect(messages[key]).toBeTruthy()
+    }
   })
 
   it('adds the messages in English to a language without its own, and refuses a key a dictionary already has', () => {
     expect(withWasdengineMessages({ 'x-test': { balance: 'Balance' } })['x-test'])
       .toEqual({
         balance: 'Balance', ...WASDENGINE_ACCOUNT_MESSAGES.en, ...WASDENGINE_USAGE_TILE_MESSAGES.en,
-        ...WASDENGINE_RECHARGE_CARD_MESSAGES.en, ...WASDENGINE_FIRST_RUN_OFFER_MESSAGES.en, ...WASDENGINE_USAGE_RESET_MESSAGES.en,
+        ...WASDENGINE_BUY_MORE_MESSAGES.en, ...WASDENGINE_FIRST_RUN_OFFER_MESSAGES.en, ...WASDENGINE_USAGE_RESET_MESSAGES.en,
         ...WASDENGINE_GAME_SERVERS_MESSAGES.en, ...WASDENGINE_CHECKOUT_QUESTION_MESSAGES.en, ...WASDENGINE_CANCEL_QUESTION_MESSAGES.en,
         ...WASDENGINE_QUESTION_CARD_MESSAGES.en, ...WASDENGINE_RESUBSCRIBE_MESSAGES.en, ...WASDENGINE_LOW_CREDITS_MESSAGES.en,
       })

@@ -1,8 +1,8 @@
 /* WASD Engine's promotion card at the sidebar foot (fork-owned; wasdengine/FORK.md lists the fork changes). It has the
-   auto recharge card's fill, padding, and text sizes, and like it sits inside the sidebar's 3px paint inset. Two colors
-   of its drawing tint two corners of the fill, the one behind the drawing and the one across from it, and leave the
-   middle, where the words are, to the fill. In the rail it is the 36x36 box of the other rail controls around the
-   drawing. The sidebar root defines the --dsh-sidebar-* properties. */
+   fill, padding, and text sizes of the card that sells more AI usage, and like it sits inside the sidebar's 3px paint
+   inset. Two colors of its drawing tint two corners of the fill, the one behind the drawing and the one across from it,
+   and leave the middle, where the words are, to the fill. In the rail it is the 36x36 box of the other rail controls
+   around the drawing. The sidebar root defines the --dsh-sidebar-* properties. */
 .card {
   --promotion-from: #8e63ff;
   --promotion-to: #ffb52e;

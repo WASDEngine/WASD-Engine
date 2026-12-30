@@ -117,7 +117,7 @@ export const WASDENGINE_RESUBSCRIBE_MESSAGES: { readonly en: Messages; readonly 
     resubscribeFailed: 'Не удалось возобновить тариф. Попробуйте еще раз.',
     resubscribeChanged: 'За это время ваш тариф изменился, поэтому ничего не списано.',
     resubscribePage: 'Не удалось списать деньги с сохраненной карты. Завершите оформление в браузере.',
-    resubscribedUntil: 'С возвращением! Ваш тариф {plan} продлится {date}',
+    resubscribedUntil: 'С возвращением! Ваш тариф {plan} будет продлен {date}',
     resubscribed: 'С возвращением! Ваш тариф {plan} снова активен',
   },
   pt: {

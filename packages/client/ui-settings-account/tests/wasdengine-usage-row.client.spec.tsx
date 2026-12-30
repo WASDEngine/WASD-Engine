@@ -105,6 +105,26 @@ describe('WASD Engine AI usage row at the sidebar foot', () => {
     expect(container.querySelector(`.${css.arc}`)).toBeNull()
   })
 
+  it('says how much the credits come to under the refresh day, and is no warning while any are left', () => {
+    let container = mount(ready({ ...allowance(0, 0), creditsPercent: 100 }))
+    const lines = () => [...container.querySelectorAll(`.${css.refresh}`)].map(line => line.textContent)
+    expect(lines()).toEqual(['Refreshes December 1', 'Credits: 100% of a month\'s AI usage'])
+    expect(container.querySelector(`.${css.visual}`)?.hasAttribute('data-empty')).toBe(false)
+    expect(container.querySelector(`.${css.arc}`)).toBeNull()
+    expect(container.textContent).not.toMatch(/[$¥]/u)
+    cleanup()
+    // They show beside usage that is left too, as after a purchase before it ran out.
+    container = mount(ready({ ...allowance(18, 0.18), creditsPercent: 0 }))
+    expect(lines()).toEqual(['Refreshes December 1', 'Credits: less than 1% of a month\'s AI usage'])
+    cleanup()
+    mount(ready({ ...allowance(18, 0.18), creditsPercent: 25 }), { wide: false })
+    const name = 'AI usage left: 18% · Refreshes December 1 · Credits: 25% of a month\'s AI usage'
+    expect(screen.getByRole('link', { name })).toBeTruthy()
+    cleanup()
+    container = mount(ready({ ...allowance(100, 1), unlimited: true, creditsPercent: 25 }))
+    expect(lines()).toEqual(['No monthly limit on AI usage'])
+  })
+
   it('says a Free account\'s credits do not refresh, and heads the Unlimited tier\'s row Unlimited beside an infinity sign', () => {
     let container = mount(ready({ remainingPercent: 80, remainingShare: 0.8, plan: 'free' }))
     expect(screen.getByRole('link', { name: 'AI usage left: 80% · Free credits don\'t refresh' })).toBeTruthy()

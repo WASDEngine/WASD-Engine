@@ -13,8 +13,8 @@ import type {} from '@deepseek-ai/dsh-api-remote-access/client'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type {
   AccountAutoRechargeChange, AccountRechargeTerms, AccountCancelAnswer, AccountCancelFollowUp, AccountCancellationId, AccountCancelledPlan,
-  AccountCheckoutAnswer, AccountCheckoutFollowUp, AccountCheckoutVisitId, AccountResubscribed, AccountUpdate, AccountDetails,
-  AccountUsageResetId, AccountUsageResetOutcome,
+  AccountCheckoutAnswer, AccountCheckoutFollowUp, AccountCheckoutVisitId, AccountClientMetadata, AccountCreditsBought,
+  AccountCreditsPurchase, AccountResubscribed, AccountUpdate, AccountDetails, AccountUsageResetId, AccountUsageResetOutcome,
 } from '@deepseek-ai/dsh-deepseek-account/types'
 import type { OnboardingChange } from './onboarding-contract.ts'
 import type { PlatformBridge } from './PlatformOverlay.tsx'
@@ -42,11 +42,12 @@ import {
   type WasdengineQuotaHandoffInjected, type WasdengineUsageTileInjected,
 } from './wasdengine-usage-tile.tsx'
 import {
-  wasdengineSidebarCancelQuestion, wasdengineSidebarCheckoutQuestion, wasdengineSidebarGameServers, wasdengineSidebarLowCreditsCard,
-  wasdengineSidebarPromotionCard, wasdengineSidebarProOffer, wasdengineSidebarRechargeCard, wasdengineSidebarResubscribe,
+  wasdengineSidebarBuyMore, wasdengineSidebarCancelQuestion, wasdengineSidebarCheckoutQuestion, wasdengineSidebarGameServers,
+  wasdengineSidebarLowCreditsCard, wasdengineSidebarPromotionCard, wasdengineSidebarProOffer, wasdengineSidebarResubscribe,
   wasdengineSidebarUsage, wasdengineUsageReads,
 } from './wasdengine-sidebar-usage.ts'
 import { signedInAllowance } from './wasdengine-allowance.tsx'
+import { createBuyMore, wasdengineBoughtMore, type BuyMoreInjected } from './wasdengine-buy-more.tsx'
 import { createCancelQuestion } from './wasdengine-cancel-question.tsx'
 import { createCheckoutQuestion } from './wasdengine-checkout-question.tsx'
 import { LOW_CREDITS_CARD, lowCreditsOffer } from './wasdengine-low-credits-card.tsx'
@@ -238,17 +239,27 @@ export function apply(ctx: Context): void {
       onClose(reason)
       if (reason === 'returned' && page === 'top-up') void refreshAfterReturn(refreshing, reRead)
     })
-  // WASD Engine: the auto recharge switch of the AI usage row, of the out-of-usage tile, and of the sidebar's auto
-  // recharge card; the balance read then reports the new state.
-  const setAutoRecharge = async (enabled: boolean, terms?: AccountRechargeTerms): Promise<AccountAutoRechargeChange | null> => {
-    const identity = client(ctx.locale.getSnapshot().active)
-    const result = await (terms === undefined
-      ? ctx.remote.account.setAutoRecharge(enabled, identity)
-      : ctx.remote.account.setAutoRecharge(enabled, identity, terms))
-    if (!result.ok) throw new Error('account auto recharge failed')
-    if (result.value !== null) await refreshAfterReturn(refreshing, refresh)
-    return result.value
+  // WASD Engine: a change of the account's auto recharge. The balance is read before this settles, so its row in Settings
+  // is up to date once the change has ended; also after a failure, since the service may have made the change and only
+  // its answer been lost.
+  const changeAutoRecharge = async (
+    request: (identity: AccountClientMetadata) => ReturnType<typeof ctx.remote.account.setAutoRecharge>,
+  ): Promise<AccountAutoRechargeChange | null> => {
+    try {
+      const result = await request(client(ctx.locale.getSnapshot().active))
+      if (!result.ok) throw new Error('account auto recharge failed')
+      return result.value
+    } finally {
+      await refreshAfterReturn(refreshing, refresh)
+    }
   }
+  // WASD Engine: the auto recharge switch of the AI usage row. It passes the terms on also when there are none, as when it
+  // turns auto recharge off: the Remote client counts the arguments, and refuses a call that leaves an optional one out.
+  const setAutoRecharge = (enabled: boolean, terms?: AccountRechargeTerms): Promise<AccountAutoRechargeChange | null> =>
+    changeAutoRecharge(identity => ctx.remote.account.setAutoRecharge(enabled, identity, terms))
+  // WASD Engine: the Save under the sliders of the AI usage row's auto recharge, which never turns it on.
+  const saveRechargeTerms = (terms: AccountRechargeTerms): Promise<AccountAutoRechargeChange | null> =>
+    changeAutoRecharge(identity => ctx.remote.account.saveRechargeTerms(terms, identity))
   // WASD Engine: use one of the account's usage resets, and read the balance again. An answer that all of the usage is left
   // shows at once. Only a failure waits for that read, since the service may have used the reset and only its answer been
   // lost, which the balance tells.
@@ -296,6 +307,17 @@ export function apply(ctx: Context): void {
   const takePlanUpAgain = async (shown: AccountCancelledPlan): Promise<AccountResubscribed | null> => {
     try {
       const result = await ctx.remote.account.resubscribe(shown, client(ctx.locale.getSnapshot().active))
+      if (!result.ok) throw result.error
+      return result.value
+    } finally {
+      await refreshAfterReturn(refreshing, refresh)
+    }
+  }
+  // WASD Engine: buy more AI usage once. The balance is read before this settles, so the usage shows once the spinner goes;
+  // also after a failure, since the service may have charged the card and only its answer been lost.
+  const buyCredits = async (purchase: AccountCreditsPurchase): Promise<AccountCreditsBought | null> => {
+    try {
+      const result = await ctx.remote.account.buyCredits(purchase, client(ctx.locale.getSnapshot().active))
       if (!result.ok) throw result.error
       return result.value
     } finally {
@@ -369,6 +391,7 @@ export function apply(ctx: Context): void {
       }
     },
     setAutoRecharge,
+    saveRechargeTerms,
     askUsageReset: () => { usageReset.ask() },
     async cancel(id) { const result = await ctx.remote.account.cancelSignIn(id); if (!result.ok) throw new Error('account cancel failed') },
     async hasRunningAccountTasks() {
@@ -390,6 +413,11 @@ export function apply(ctx: Context): void {
   // after it did.
   const resubscribe = createResubscribe(operations.hooks.account, takePlanUpAgain, refresh)
   ctx.remoteAccess.whenAccess('account/watch', () => wasdengineResubscribed(ctx, resubscribe))
+  // WASD Engine: the purchase of more AI usage, once, which the out-of-usage tile and the card at the sidebar foot sell,
+  // and the banner after it.
+  const buyMore = createBuyMore(operations.hooks.account, buyCredits, refresh)
+  ctx.remoteAccess.whenAccess('account/watch', () => wasdengineBoughtMore(ctx, buyMore))
+  const buyMoreUsage: BuyMoreInjected['buyMore'] = (offer, eachTime) => { void buyMore.press(offer, eachTime) }
   if (desktop) {
     const controller = new DesktopOnboardingController(
       ctx.configForms.get<OnboardingSettings>(DESKTOP_ONBOARDING_NAMESPACE),
@@ -458,16 +486,16 @@ export function apply(ctx: Context): void {
   }, WasdengineQuotaHandoff)))
   // WASD Engine: a turn the gateway refused because the account's AI usage is used up ends in the transcript with the
   // out-of-usage tile, in place of Chat's failure row and Failed status. A Free account's Pro offer has the sidebar's
-  // words; the tile's auto recharge button switches it as Settings' switch does, and its usage reset button opens the
-  // dialog that the AI usage rows open.
+  // words; the tile's purchase is the sidebar card's, and its usage reset button opens the dialog that the AI usage rows
+  // open.
   ctx.remoteAccess.whenAccess('account/watch', () => ctx.slots.inject('conversation.chat.turn-failure.row', () => ctx.slots.register({
     name: 'conversation.chat.turn-failure.row', locale: 'settings.account',
     select: owner => owner.code === 'ACCOUNT_QUOTA' ? owner : null,
     inject: (): WasdengineUsageTileInjected => ({
-      hooks: { account: operations.hooks.account },
+      hooks: { account: operations.hooks.account, buyMore: buyMore.state },
       ...nativePlatform === undefined ? {} : { openPlatformPage: platformPageOpener(refreshAccount) },
       refreshAccount,
-      setAutoRecharge,
+      buyMore: buyMoreUsage,
       askUsageReset: usageReset.ask,
       offerOf: ({ proOffer }, t) => proOffer === undefined ? undefined : {
         label: proOfferLabel(proOffer, t), terms: proOfferTerms(proOffer, t), url: proOffer.url,
@@ -495,8 +523,8 @@ export function apply(ctx: Context): void {
     name: 'settings.launcher', locale: 'settings.account', inject: () => operations,
   }, AccountMenu)))
   // WASD Engine: the questions what stopped the account at a checkout and why it cancelled its plan, the promotion card,
-  // the game servers row, the low usage card, the auto recharge card, the card that takes a cancelled plan up again, the
-  // Pro offer, and the AI usage row above the account launcher, and the balance reads that keep them current. The
+  // the game servers row, the low usage card, the card that sells more AI usage, the card that takes a cancelled plan up
+  // again, the Pro offer, and the AI usage row above the account launcher, and the balance reads that keep them current. The
   // promotion card waits while a question's card shows, and the AI usage row leaves the account's only usage reset to the
   // promotion card while that shows.
   const closedPromotions = createClosedPromotions(operations.hooks.account)
@@ -542,8 +570,8 @@ export function apply(ctx: Context): void {
     takeUpAgain: (shown) => { void resubscribe.press(shown) },
     openSidebar,
   }))
-  ctx.remoteAccess.whenAccess('account/watch', () => wasdengineSidebarRechargeCard(ctx, {
-    hooks: { account, questionCard }, refreshAccount, setAutoRecharge,
+  ctx.remoteAccess.whenAccess('account/watch', () => wasdengineSidebarBuyMore(ctx, {
+    hooks: { ...cardHooks, buyMore: buyMore.state }, buyMore: buyMoreUsage, closePromotion: closedPromotions.close,
   }))
   ctx.remoteAccess.whenAccess('account/watch', () => wasdengineUsageReads(ctx, refresh))
   // WASD Engine: the Pro offer of a Free account the first time its game runs.

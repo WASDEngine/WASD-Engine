@@ -69,7 +69,7 @@ Unreal Engine 卡片显示 Epic 的黑色 Unreal Engine 图标，即 Epic [Brand
 
 ### 设置中的一行
 
-「设置 › 通用」显示**游戏引擎**，列出每个引擎的状态和一个开关。最后一个打开的引擎保持打开：它的开关被禁用，悬停文字说明原因。不能在这台电脑上运行的引擎可以关闭，但不能打开。只有所有者能看到这一行，因此 LiveShare 查看者看不到；没有插件提供引擎时，这一行不显示任何内容。
+「设置 › 通用」显示**游戏引擎**，列出每个引擎的状态和一个开关。最后一个打开的引擎保持打开：它的开关被禁用，悬停文字说明原因。不能在这台电脑上运行的引擎可以关闭，但不能打开。Unreal Engine 已打开并等待用户接受 Epic 的许可条款时，它的条目先说明 WASD Engine 现在只运行自己的构建版本，不再运行来自 Epic Games 的引擎，使在 1.3.2 及更早版本中用这样的引擎运行游戏的用户知道游戏为何停止运行。只有所有者能看到这一行，因此 LiveShare 查看者看不到；没有插件提供引擎时，这一行不显示任何内容。
 
 <a id="what-a-state-shows"></a>
 ### 各状态显示的内容
@@ -123,6 +123,7 @@ Unreal 插件报告 `metaHumanCoreData` 时，引擎卡片和设置会显示后�
 | `accept(version, notice, signal)` | 可选：记录用户接受了视图的 `terms` 所指版本的许可条款，以及窗口所显示的提示，然后安装引擎；其他版本或提示则 reject |
 | `connectMetaHuman(signal)` | Unreal 可选择实现。为设置启动可取消的登录流程，并返回 Epic 是否已确认登录。 |
 | `watch(listener)` | 视图每次改变后调用 `listener`，直到调用返回的函数 |
+| `follow(signal)` | 可选：在 `signal` 使其结束之前，留意并非由本 Host 的调用带来的变化，例如另一个 Host 完成的安装，并通过 `watch` 通知。对每个跟随引擎的窗口，插件调用它一次 |
 
 插件在启动时以及每次 `game-engines/changed` 事件时，通过 `ctx.gameEngines.offers(id)` 查询 agent 是否获得该引擎的工具。`ctx.gameEngines.chosen()` 返回用户选择的引擎，做出选择之前返回 `undefined`。`ctx.gameEngines.projectEngine(folder)` 给出用户为项目选中的引擎，没有时为 `undefined`。
 
@@ -159,7 +160,7 @@ Unreal 插件报告 `metaHumanCoreData` 时，引擎卡片和设置会显示后�
 
 对于新项目，插件监听 `workspace/game-project-created`，Workspace 控制器派发该事件时带有请求中的引擎，插件像 `gameEngines/pickForProject` 那样保存它；插件不认识的引擎或无法保存的选择会使监听器失败：Host 保留项目，「创建游戏项目」告诉用户该项目缺少部分设置及其原因。插件还回答 `game-mcp/project-engine`，游戏 MCP 服务器通过它把项目的引擎告诉窗口。
 
-浏览器部分挂载 `gameEngines` Remote，并在 Peer 可以调用 `gameEngines/follow` 期间注册引导步骤、设置行和两个对话框的卡片。它们都读取同一个 model。窗口启动时，它读取一次引擎，使对话框一打开就带有卡片；此后它只在其中之一显示时才跟随 Host。用户的选择立即显示，并按先后顺序保存，为项目做出的选择也包括在内；在 Host 的视图包含该选择之前，model 一直显示它；Host 拒绝时，model 恢复显示 Host 的选择，并给出一条消息。Host 拒绝用户接受许可条款时，它的视图不说明原因，因此 model 保存该原因，直到用户再次接受，或引擎开始安装。浏览器部分还回答「创建游戏项目」对话框的 `workspace/game-project-engine` 事件，给出用户选中引擎之前其卡片显示为选中的引擎。
+浏览器部分挂载 `gameEngines` Remote，并在 Peer 可以调用 `gameEngines/follow` 期间注册引导步骤、设置行和两个对话框的卡片。它们都读取同一个 model。窗口启动时，它读取一次引擎，使对话框一打开就带有卡片；此后它只在其中之一显示时才跟随 Host。用户的选择立即显示，并按先后顺序保存，为项目做出的选择也包括在内；在所有选择都已保存、并且 Host 的视图包含最后一次选择之前，model 一直显示最后一次选择；Host 拒绝时，model 恢复显示 Host 的选择，并给出一条消息。Host 拒绝用户接受许可条款时，它的视图不说明原因，因此 model 保存该原因，直到用户再次接受，或引擎开始安装。浏览器部分还回答「创建游戏项目」对话框的 `workspace/game-project-engine` 事件，给出用户选中引擎之前其卡片显示为选中的引擎。
 
 | 文件 | 作用 |
 |---|---|

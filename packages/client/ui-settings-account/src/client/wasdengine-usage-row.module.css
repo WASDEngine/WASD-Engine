@@ -1,14 +1,16 @@
 /* WASD Engine's AI usage row at the sidebar foot (fork-owned; wasdengine/FORK.md lists the fork changes). In the wide
-   column it is a row of two lines 44px tall, the account row's height below it, or of three where the second wraps.
+   column it is a row of two lines 44px tall, the account row's height below it, or of more where the second wraps or
+   the credits left have a line of their own.
    Its 24px visual sits where the account row's avatar does, with the account row's 8px gap after it, so the two rows
    share the visual's axis and the start of their words; its hover paint keeps the sidebar's 3px paint inset, the
    inset of the Pro offer above it. In the rail it is the 36x36 box of the other rail controls, with the visual at the
    avatar's size. The visual is a disc tinted like the avatar's, around the AI sparkle or the Unlimited tier's infinity
    sign. Its purple and amber are the Settings › Account bar's: the brand mark's purple, and amber once nothing is
-   left; the gauge's track otherwise takes the composer context ring's border color, which a ring needs to read as
-   whole in the light theme. The usage resets, while the account holds any, are a line under the link that starts where
-   its words do and ends where its percent does, with a small button in the Pro offer's tint; in the rail they are a
-   36x36 box under the visual's, the rail's 12px below it. The sidebar root defines the --dsh-sidebar-* properties. */
+   left, no credits either; the gauge's track otherwise takes the composer context ring's border color, which a ring
+   needs to read as whole in the light theme. The usage resets, while the account holds any, are a line under the link
+   that starts where its words do and ends where its percent does, with a small button in the Pro offer's tint; in the
+   rail they are a 36x36 box under the visual's, the rail's 12px below it. The sidebar root defines the
+   --dsh-sidebar-* properties. */
 .row {
   --usage-fill: light-dark(#8e63ff, #a585ff);
   /* The account row's avatar starts 8px into the foot: its 2px margin and 6px padding. */

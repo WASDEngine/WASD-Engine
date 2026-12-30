@@ -3,11 +3,11 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/subsystems/gamedev.md
 /game-tools:
-  en: 91b1fa90df3a497a
-  zh: 10b1c828086fd58d
+  en: b9742e70e4411abd
+  zh: c5b34bacb57201dd
 /game-tools/composition:
-  en: 868df6c3803bc71d
-  zh: efb3c355e705b2fc
+  en: dec0ad117a0f53bd
+  zh: c0dbb4f542c3aaf3
 /game-tools/application-mcp-servers:
   en: 142987e70481ef03
   zh: 112dbe4cab0dd287
@@ -75,8 +75,8 @@
   en: 598834c2ed030166
   zh: 77f25de08c08beb1
 /game-tools/mcp-server-for-other-agents:
-  en: 268bfd0eebb1d854
-  zh: ffac9baa321bd9b9
+  en: 1c68364dc9dcf386
+  zh: 292f6a1902491342
 /game-tools/agent-feedback-and-mcp-usage:
   en: 571a641939d52afe
   zh: 44c84bc9fef83749

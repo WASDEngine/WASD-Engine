@@ -31,7 +31,7 @@ export interface RefusedAcceptance {
 export interface EnginesSnapshot {
   /** The latest view, or null before the first one. */
   readonly view: GameEnginesView | null
-  /** The user's picks until the Host's view shows them; null shows the Host's choice. */
+  /** The user's picks until they are saved and the Host's view shows them; null shows the Host's choice. */
   readonly picked: readonly GameEngineId[] | null
   /** Whether the last picks could not be saved. */
   readonly saveFailed: boolean
@@ -161,17 +161,23 @@ export function createEnginesModel(options: EnginesModelOptions): EnginesModel {
   let failures = 0
   /** Saves run in the order of the picks. */
   let saves: Promise<void> = Promise.resolve()
+  /** How many picks of `toggle` are still to save. Until then a view may show the same engines only by chance. */
+  let unsaved = 0
   const publish = (next: EnginesSnapshot): void => {
     current = next
     notifySubscribers(subscribers, '[game-engines] choice')
   }
+  /** The user's picks until they are saved and a view shows them, then null. */
+  const pendingPicks = (view: GameEnginesView | null): EnginesSnapshot['picked'] => {
+    const { picked } = current
+    return unsaved === 0 && picked !== null && same(picked, view?.chosen ?? []) ? null : picked
+  }
   const receive = (view: GameEnginesView): void => {
-    const shown = current.picked !== null && same(current.picked, view.chosen ?? [])
     const { refused } = current
     publish({
       ...current,
       view,
-      picked: shown ? null : current.picked,
+      picked: pendingPicks(view),
       refused: refused !== null && isMissing(view, refused.engine) ? refused : null,
       unavailable: false,
     })
@@ -231,10 +237,13 @@ export function createEnginesModel(options: EnginesModelOptions): EnginesModel {
       const picked = ENGINE_ORDER.filter(id => (id === engine) !== before.includes(id))
       publish({ ...current, picked, saveFailed: false })
       if (picked.length === 0) return
+      unsaved += 1
       saves = saves.then(async () => {
         const accepted = await choose(picked)
+        unsaved -= 1
         // A refused pick shows the Host's choice again, unless the user picked anew meanwhile.
         if (!accepted && current.picked === picked) publish({ ...current, picked: null, saveFailed: true })
+        else if (pendingPicks(current.view) !== current.picked) publish({ ...current, picked: null })
       })
     },
     pickForProject: async (projectDir, engine) => {

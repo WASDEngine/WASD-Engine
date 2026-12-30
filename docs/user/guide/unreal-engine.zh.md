@@ -12,7 +12,20 @@
 
 WASD Engine 只运行自己的版本。你从 Epic 安装的 Unreal Engine 保持不变，WASD Engine 不会使用它。
 
-该版本运行用蓝图制作的游戏。它不带编译器，因此 WASD Engine 不运行包含 C++ 代码的项目，无论代码是你自己的还是插件的，也不运行启用了该版本未包含的插件的项目。你仍然可以在 WASD Engine 之外，用 Unreal Editor 打开这样的项目。
+该版本运行用蓝图制作的游戏。它不带编译器，因此 WASD Engine 不运行包含你自己的 C++ 代码的项目。你仍然可以在 WASD Engine 之外，用 Unreal Editor 打开这样的项目。
+
+## 使用插件
+
+该版本只包含 Epic 的一部分插件，也无法编译带有 C++ 代码的插件。如果你的项目启用了 WASD Engine 无法运行的插件，游戏不会启动，消息会写明是哪个插件。已关闭的插件没有影响。
+
+- **如果插件带有 C++ 代码**，请关闭它，或在 WASD Engine 之外用 Unreal Editor 打开项目。
+- **如果该版本不包含这个插件**，请关闭它。如果它只含内容，请改为把它的文件夹复制到项目的 `Plugins` 文件夹中。Fab 会把这样的插件放在 Epic 的 Unreal Engine 的 `Engine/Plugins/Marketplace` 中。关闭只含内容的插件，会使游戏失去它的内容。
+
+该版本缺少 Epic 的 Unreal Engine 在每个项目中都会启用的三个插件：Animator Kit、Control Rig Modules 和 Datasmith Content。如果你的某个关卡或资产用到了缺失插件中的内容，WASD Engine 不会保存它，因为保存会永久去掉这一部分。智能体会告诉你涉及哪些资产和插件。你可以：
+
+- 把只含内容的插件（例如 Control Rig Modules）的文件夹复制到项目的 `Plugins` 文件夹中，恢复它的内容；
+- 在 WASD Engine 之外，用 Unreal Editor 修改该资产；
+- 让智能体保存它，不保留这一部分。
 
 ## 创建人物
 

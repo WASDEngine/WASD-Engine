@@ -19,8 +19,6 @@ export interface FakeRequest {
   readonly path: string
   /** The `x-dsh-auth-token` header. */
   readonly token: string | undefined
-  /** The `x-wasd-audio-credits` header. */
-  readonly credits: string | undefined
   /** The parsed JSON body, or a clone's form fields. */
   readonly body: Record<string, unknown>
 }
@@ -264,12 +262,10 @@ export async function startFakeAudioApi(): Promise<FakeAudioApi> {
   const server = createServer((request: IncomingMessage, response: ServerResponse) => {
     void (async () => {
       const token = request.headers['x-dsh-auth-token']
-      const credits = request.headers['x-wasd-audio-credits']
       const recorded: FakeRequest = {
         method: request.method ?? 'GET',
         path: new URL(request.url ?? '/', 'http://fake').pathname,
         token: typeof token === 'string' ? token : undefined,
-        credits: typeof credits === 'string' ? credits : undefined,
         body: await readBody(request),
       }
       fake.requests.push(recorded)

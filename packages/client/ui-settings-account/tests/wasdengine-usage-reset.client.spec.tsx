@@ -364,11 +364,13 @@ describe('WASD Engine usage reset dialog', () => {
     expect(dialog.textContent).not.toMatch(/[$¥{}]/u)
   })
 
-  it('says of a cancelled plan\'s usage that a reset does not keep the plan from ending', () => {
-    const cancelledPlan = { plan: 'pro', ended: false, monthlyCents: 1000, endsAt: '2027-01-03T00:00:00Z' } as const
-    mount({ question: question({ ...pro(28, 1), cancelledPlan }) })
-    const text = 'A reset sets this month\'s AI usage back to 100% right away. Your plan still ends on January 3.'
-    expect(screen.getByText(text)).toBeTruthy()
+  it.each([
+    [pro(28, 1), 'You have 28% of this month\'s AI usage left.'],
+    [{ ...pro(0, 1), remainingShare: 0.004 }, 'You have less than 1% of this month\'s AI usage left.'],
+    [pro(0, 1), 'This month\'s AI usage is used up.'],
+  ])('says of the usage of a plan that is set to end that a reset does not keep the plan from ending: %j', (allowance, left) => {
+    mount({ question: question({ ...allowance, planEndsAt: '2027-01-03T00:00:00Z' }) })
+    expect(screen.getByText(`${left} A reset sets it back to 100% right away. Your plan still ends on January 3.`)).toBeTruthy()
     expect(screen.getByRole('dialog').textContent).not.toMatch(/refresh|[$¥{}]/u)
   })
 

@@ -178,6 +178,25 @@ describe('WASD Engine checkout question', () => {
     expect(offersPage(f.card())).toBe(false)
   })
 
+  it('keeps the field while the user writes, whatever a balance read asks, until the account signs out', async () => {
+    const f = follow(account(ready(free({ checkoutQuestion: question })), '1'))
+    await f.checkout.answer('other')
+    const writing = f.card()
+    const another: AccountCheckoutQuestion = { visit: 'visit-2' as AccountCheckoutVisitId, plan: 'max' }
+    for (const read of [free(), free({ checkoutQuestion: another })]) {
+      f.stream.set(account(ready(read), '1'))
+      expect(f.card()).toBe(writing)
+    }
+    // The words go with the visit that the card asked about; back at the answers, the last read counts again.
+    f.checkout.back()
+    f.stream.set(account(ready(free()), '1'))
+    expect(f.card()).toBeNull()
+    f.stream.set(account(ready(free({ checkoutQuestion: question })), '1'))
+    await f.checkout.answer('other')
+    f.stream.set(account(undefined, undefined, { ...stored, status: 'signed-out' }))
+    expect(f.card()).toBeNull()
+  })
+
   it('tells the service that the user closed the question, once, and never asks it again in this window', async () => {
     const f = follow(account(ready(free({ checkoutQuestion: question }))))
     f.send.mockRejectedValueOnce(new Error('offline'))

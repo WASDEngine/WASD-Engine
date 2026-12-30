@@ -185,10 +185,10 @@ describe('the graphics review in the agents\' instructions', () => {
     expect(prompt).toContain('- Blender: model, sculpt, bevel, UV-unwrap, texture, rig, and animate 3D assets')
     expect(prompt).toContain('preferring an asset to download when one suits the game\'s art style, then generated 2D art over art drawn by hand or in code')
     expect(prompt).toContain('- ambientcg_* (ambientCG): more than 2,000 free CC0 PBR materials, with decals, leaf atlases, and HDRI skies, for surfaces that Poly Haven lacks.')
-    expect(prompt).toContain('- image_generate (Nano Banana): concept art, sprites, textures, UI pieces, icons, and backgrounds, made from '
+    expect(prompt).toContain('- image_generate: concept art, sprites, textures, UI pieces, icons, and backgrounds, made from '
       + 'references, a whole set in one call with transparent backgrounds and exact sizes. Prefer it to drawing 2D art in code.')
     expect(prompt).toContain('- reference_search: references for a style or subject before redoing art.')
-    const order = ['- polyhaven_* (Poly Haven):', '- ambientcg_* (ambientCG):', '- image_generate (Nano Banana):', '- Blender:'].map(item => prompt.indexOf(item))
+    const order = ['- polyhaven_* (Poly Haven):', '- ambientcg_* (ambientCG):', '- image_generate:', '- Blender:'].map(item => prompt.indexOf(item))
     expect(order.every((at, index) => at > 0 && (index === 0 || at > (order[index - 1] ?? 0)))).toBe(true)
     expect(prompt).toContain('- game_addons installs tested add-ons, by id:\n  - sky3d (Godot): day and night sky')
     expect(reviewerPrompt([], EVERY_TOOL)).not.toContain('game_addons installs')
@@ -259,7 +259,7 @@ describe('the graphics review in the agents\' instructions', () => {
     expect(some).toContain('each game is a Godot 4.8 project, and the agent also has image generation. The agent sends you')
     expect(some).toContain('For each note, say how to make the change with WASD Engine\'s tools, preferring an asset to download when one suits '
       + 'the game\'s art style, then generated 2D art over art drawn by hand or in code:\n- ambientcg_* (ambientCG): more than 2,000 free CC0 PBR '
-      + 'materials, with decals, leaf atlases, and HDRI skies, the first choice when one suits the game\'s art style.\n- image_generate (Nano Banana): '
+      + 'materials, with decals, leaf atlases, and HDRI skies, the first choice when one suits the game\'s art style.\n- image_generate: '
       + 'concept art, sprites, textures, UI pieces, icons, and backgrounds, made from references, a whole set in one call with transparent '
       + 'backgrounds and exact sizes. Prefer it to drawing 2D art in code.\n- Godot:')
     expect(some).not.toMatch(/polyhaven|Poly Haven lacks|Blender|reference_search/u)

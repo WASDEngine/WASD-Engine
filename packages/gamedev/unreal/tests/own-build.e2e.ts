@@ -188,13 +188,47 @@ describe.skipIf(releaseRoot === '')('WASD Engine\'s own build of Unreal Engine',
       if (!windows) expect(await readFile(join(packaged, 'Contents', 'Info.plist'), 'utf8')).toContain('<string>Walker</string>')
     }, 3 * START_MS)
 
+    it('leaves an asset unsaved that uses a plugin which is gone, until it is saved on purpose', async () => {
+      const folder = join(composition.work, 'glazier')
+      const asset = '/Game/Glazier/Window'
+      const file = join(folder, 'Content', 'Glazier', 'Window.uasset')
+      const run = (code: string): Promise<string> => call('unreal_python', { project: 'glazier', code })
+      const change = (): Promise<string> => run(`unreal.load_asset('${asset}').modify()`)
+      await call('unreal_project', { name: 'Glazier', template: 'blank', project: 'glazier' })
+      await writeFiles(join(folder, 'Plugins', 'Props'), {
+        'Props.uplugin': JSON.stringify({ FileVersion: 3, CanContainContent: true }), 'Content/README.txt': 'Props of another studio.',
+      })
+      expect(await run([
+        'tools = unreal.AssetToolsHelpers.get_asset_tools()',
+        'glass = tools.create_asset("Glass", "/Props", unreal.Material, unreal.MaterialFactoryNew())',
+        'window = tools.create_asset("Window", "/Game/Glazier", unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())',
+        'unreal.MaterialEditingLibrary.set_material_instance_parent(window, glass)',
+      ].join('\n'))).toContain(`Saved ${asset}, /Props/Glass.`)
+      // The plugin is there, so the asset is saved like any other.
+      expect(await change()).toContain(`Saved ${asset}.`)
+      await call('unreal_stop', { project: 'glazier', editor: true })
+
+      await rm(join(folder, 'Plugins'), { recursive: true })
+      const before = await readFile(file)
+      expect(await change()).toContain(`Not saved: ${asset} (uses Props).`)
+      const itself = [{ tool: 'AssetToolset.SaveAsset', args: { assetPath: asset } }]
+      expect(await call('unreal_edit', { project: 'glazier', calls: itself })).toContain('failed: The editor changed assets')
+      expect((await readFile(file)).equals(before)).toBe(true)
+
+      await run(`unreal.EditorLoadingAndSavingUtils.save_packages([unreal.find_package("${asset}")], True)`)
+      expect((await readFile(file)).equals(before)).toBe(false)
+      // The editor reads the new file, which uses the plugin no more, a moment later.
+      await expect.poll(change, { timeout: 60_000 }).toContain(`Saved ${asset}.`)
+      await call('unreal_stop', { project: 'glazier', editor: true })
+    }, START_MS)
+
     it('refuses a project with C++ code, which needs compilers', async () => {
       await call('unreal_project', { name: 'Coded', template: 'blank', project: 'coded' })
-      await writeFiles(join(composition.work, 'coded', 'Source'), { 'Coded.Target.cs': '' })
+      await writeFiles(join(composition.work, 'coded', 'Source'), { 'CodedEditor.Target.cs': '' })
       for (const tool of ['unreal_run', 'unreal_tools', 'unreal_package']) {
         const refused = await callTool(composition, tool, { project: 'coded' })
         expect(refused.isError, tool).toBe(true)
-        expect(text(refused)).toContain('Coded has C++ code, its own or a plugin\'s, which WASD Engine\'s build of Unreal Engine cannot compile')
+        expect(text(refused)).toMatch(/Coded has C\+\+ code of its own, in .*Source, which WASD Engine's build/u)
       }
     })
   })
