@@ -253,11 +253,10 @@ export function apply(ctx: Context): void {
       await refreshAfterReturn(refreshing, refresh)
     }
   }
-  // WASD Engine: the auto recharge switch of the AI usage row.
+  // WASD Engine: the auto recharge switch of the AI usage row. It passes the terms on also when there are none, as when it
+  // turns auto recharge off: the Remote client counts the arguments, and refuses a call that leaves an optional one out.
   const setAutoRecharge = (enabled: boolean, terms?: AccountRechargeTerms): Promise<AccountAutoRechargeChange | null> =>
-    changeAutoRecharge(identity => terms === undefined
-      ? ctx.remote.account.setAutoRecharge(enabled, identity)
-      : ctx.remote.account.setAutoRecharge(enabled, identity, terms))
+    changeAutoRecharge(identity => ctx.remote.account.setAutoRecharge(enabled, identity, terms))
   // WASD Engine: the Save under the sliders of the AI usage row's auto recharge, which never turns it on.
   const saveRechargeTerms = (terms: AccountRechargeTerms): Promise<AccountAutoRechargeChange | null> =>
     changeAutoRecharge(identity => ctx.remote.account.saveRechargeTerms(terms, identity))
