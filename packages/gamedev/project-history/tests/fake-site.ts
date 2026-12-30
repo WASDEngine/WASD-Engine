@@ -85,7 +85,8 @@ export class FakeSite {
   /** Whether the site answers 429 to a request for a pack's upload, as to an account that asked for too many in a minute. */
   throttlesPacks = false
   readonly projects = new Map<string, ProjectRecord>()
-  readonly devices = new Map<string, { name: string; platform: string }>()
+  /** The registered computers, each with what it last told keeps its games from being backed up. */
+  readonly devices = new Map<string, { name: string; platform: string; problems: unknown }>()
   readonly storage = new Map<string, Uint8Array<ArrayBuffer>>()
   /** Packs larger than this many bytes upload in parts of this size; undefined sends every pack with one link. */
   partBytes: number | undefined = undefined
@@ -175,7 +176,9 @@ export class FakeSite {
     const parts = url.pathname.replace(/^\/api\/v1\/projects\/?/u, '').split('/').filter(part => part !== '').map(decodeURIComponent)
     if (parts[0] === 'devices' && method === 'PUT') {
       const id = parts[1] ?? ''
-      this.devices.set(id, { name: String(body?.name), platform: String(body?.platform) })
+      this.devices.set(id, {
+        name: String(body?.name), platform: String(body?.platform), problems: body?.problems ?? this.devices.get(id)?.problems,
+      })
       return json(200, { device: { device_id: id, name: String(body?.name) } })
     }
     if (parts[0] === 'settings' && method === 'GET') {

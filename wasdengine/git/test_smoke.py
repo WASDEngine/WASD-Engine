@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from typing import List, Tuple
 
 SPEC = importlib.util.spec_from_file_location("git_smoke", os.path.join(os.path.dirname(os.path.abspath(__file__)), "smoke.py"))
@@ -42,9 +43,12 @@ class CheckTest(unittest.TestCase):
         self.assertFalse(smoke.reports_release("git version 2.56.1 (Apple Git-155)", "2.56.1"))
 
     def test_isolated_environment_reads_no_git_configuration_and_only_system_folders(self) -> None:
-        environment = smoke.isolated_environment("/home/smoke")
+        with unittest.mock.patch.dict(os.environ, {"GIT_DIR": "/elsewhere", "GIT_CONFIG_GLOBAL": "/home/user/.gitconfig"}):
+            environment = smoke.isolated_environment("/home/smoke")
         self.assertEqual(environment["GIT_CONFIG_NOSYSTEM"], "1")
-        self.assertEqual(environment["GIT_CONFIG_GLOBAL"], os.devnull)
+        self.assertEqual(environment["HOME"], "/home/smoke")
+        self.assertEqual(environment["XDG_CONFIG_HOME"], os.path.join("/home/smoke", ".config"))
+        self.assertNotIn("GIT_CONFIG_GLOBAL", environment)
         self.assertEqual(environment["PATH"], smoke.system_path())
         self.assertNotIn("GIT_DIR", environment)
 

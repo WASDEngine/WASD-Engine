@@ -19,24 +19,30 @@
  * the secrets, as a new version. A project whose pass failed waits before the app's own passes try it again, twice as
  * long after each further failure in a row, up to a longest wait, so a failure that every pass meets, such as storage
  * refusing every upload, sends the site and storage a few requests an hour; a pass the user asks for runs at once, and
- * one that ends well, or another sign-in, ends the wait. Each project's store keeps its sync record in `sync.json`; a
- * project belongs to the account whose fingerprint its identity file holds. All work on one project's sync runs in
- * order, and so do passes over all projects.
+ * one that ends well, or another sign-in, ends the wait. After a pass over all projects, the site learns why games here
+ * are not backed up, those whose folders do not open included, as reasons with a number of games each and nothing that
+ * names a game: a failure that stops every backup of a computer is otherwise known only in its own log. Each project's
+ * store keeps its sync record in `sync.json`; a project belongs to the account whose fingerprint its identity file
+ * holds. All work on one project's sync runs in order, and so do passes over all projects.
  */
 import { createHash, randomUUID } from 'node:crypto'
 import { createReadStream } from 'node:fs'
-import { mkdir, readFile, realpath, rename, rm, stat, statfs } from 'node:fs/promises'
+import { mkdir, readFile, realpath, rm, stat, statfs } from 'node:fs/promises'
 import { join } from 'node:path'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { z } from 'zod'
 import {
   AccountApiError, ProjectsApi,
-  type AccountAccess, type AccountProject, type AccountSettings, type AccountVersion, type LeaseAnswer, type NewVersion,
-  type PackUpload, type PlaytestCopy, type UploadedPart,
+  type AccountAccess, type AccountProject, type AccountSettings, type AccountVersion, type BackupProblem,
+  type BackupProblemCode, type LeaseAnswer, type NewVersion, type PackUpload, type PlaytestCopy, type UploadedPart,
 } from './account-api.ts'
+import { GitCommandError } from './git.ts'
+import { renameHeldFolder } from './held-files.ts'
 import { HistoryError, Project, type ProjectHistory, type Work } from './history.ts'
 import type { NoteCause } from './notes.ts'
-import { DamagedProjectFile, markReadOnlyCopy, projectName, readProjectFile, writeProjectFile } from './project-file.ts'
+import {
+  DamagedProjectFile, isNewProjectFolder, markReadOnlyCopy, projectName, readProjectFile, writeProjectFile,
+} from './project-file.ts'
 import { writeAtomic, type RestoreOutcome, type StoredVersion, type VersionStore } from './store.ts'
 import type {
   AccountProjectView, AccountProjectsView, BackupSettingsView, ChangedFileView, LatestVersionView, ProjectId,
@@ -115,6 +121,9 @@ export class SyncError extends Error {
 
 const COMMIT = /^[0-9a-f]{40}$/u
 const SHA256 = /^[0-9a-f]{64}$/u
+
+/** What {@link SyncEngine.logged} files a failure to tell the site about under; no folder or project id is named so. */
+const TELLING = 'telling'
 
 /**
  * Milliseconds after which pack links are asked for again before the next pack downloads: the site signs them for an
@@ -222,6 +231,8 @@ interface Retry {
   readonly at: number
   /** The token of the sign-in the last of them failed under; another sign-in ends the wait. */
   readonly token: string | undefined
+  /** Why the last of them failed, as the site is told, or undefined when the sign-in ended. */
+  readonly problem: BackupProblemCode | undefined
 }
 
 /** The signed-in account: its access, its API, and its state. */
@@ -239,6 +250,8 @@ export class SyncEngine {
   private readonly closing: AbortSignal
   private state: AccountState | undefined
   private registered: string | undefined
+  /** What the site was last told keeps games here from being backed up, as JSON, and the token of that sign-in. */
+  private told: { readonly token: string; readonly problems: string } | undefined
   private passing: Promise<void> | undefined
   /** The projects whose files a pass of this run saved, as work done while the app was closed or outside its turns. */
   private readonly checked = new Set<string>()
@@ -247,7 +260,10 @@ export class SyncEngine {
   /** For each project, by id, what ends the waits of the catch-ups before turns, which end once a pack uploads. */
   private readonly catchingUp = new Map<string, Set<() => void>>()
   private readonly downloads = new Map<string, Promise<string>>()
-  /** For each project, by id, the failure the log named last, which it names again only after a pass ended well. */
+  /**
+   * The failure the log named last, which it names again only after the work ended well: for each project, by id, of its
+   * passes; for each folder, of its opening; and, under {@link TELLING}, of telling the site about both.
+   */
   private readonly logged = new Map<string, string>()
   /** For each project whose passes fail, by id, the wait before the app's own passes try it again. */
   private readonly retries = new Map<string, Retry>()
@@ -675,11 +691,22 @@ export class SyncEngine {
     // The Workspaces list the games worked on before this computer kept their versions, which back up while an account
     // is signed in; a pass while none is writes into no Workspace folder.
     const listed = await this.signedIn() === undefined ? [] : this.options.folders()
+    // By real folder, since a Workspace may name a known one through a link.
+    const unopened = new Map<string, BackupProblemCode>()
     for (const directory of [...known, ...listed]) {
       if (this.closing.aborted) return
-      if (!known.includes(directory) && !await this.listedGame(directory)) continue
-      const opened = await this.options.history.open(directory).catch(() => undefined)
-      if (opened instanceof Project) projects.set(opened.id, opened)
+      let problem: BackupProblemCode | undefined
+      try {
+        if (!known.includes(directory) && !await this.listedGame(directory)) continue
+        const opened = await this.options.history.open(directory)
+        if (opened instanceof Project) projects.set(opened.id, opened)
+        else if (opened.state !== 'not-a-project' && opened.state !== 'read-only-copy') problem = opened.state
+        this.logged.delete(directory)
+      } catch (error) {
+        problem = problemOf(error)
+        this.logOnce(directory, `project-history: opening ${directory} for the sync failed: ${messageOf(error)}`)
+      }
+      if (problem !== undefined) unopened.set(await realpath(directory).catch(() => directory), problem)
     }
     for (const project of await this.options.history.opened()) projects.set(project.id, project)
     let refresh = true
@@ -693,6 +720,34 @@ export class SyncEngine {
       // The first pass that runs reads the account again.
       if (passed) refresh = false
     }
+    const failing = [...projects.keys()].flatMap(id => this.retries.get(id)?.problem ?? [])
+    try {
+      await this.tellProblems([...unopened.values(), ...failing])
+      this.logged.delete(TELLING)
+    } catch (error) {
+      // The next pass tells it, also once the connection or the sign-in is back, which the log need not name.
+      if (problemOf(error) !== undefined) this.logOnce(TELLING, `project-history: telling the site why games are not backed up failed: ${messageOf(error)}`)
+    }
+  }
+
+  /**
+   * Tell the site why games on this computer are not backed up, once in each sign-in and again when it changed. A
+   * computer that has no such game, and that no game registered in this sign-in, tells nothing, so the account learns
+   * of no computer without games.
+   * @param codes - the reason of each game that is not backed up.
+   */
+  private async tellProblems(codes: readonly BackupProblemCode[]): Promise<void> {
+    const access = await this.signedIn()
+    if (access === undefined || (codes.length === 0 && this.registered !== access.token)) return
+    const problems: BackupProblem[] = [...new Set(codes)].sort()
+      .map(code => ({ code, projects: codes.filter(other => other === code).length }))
+    const told = { token: access.token, problems: JSON.stringify(problems) }
+    if (this.told?.token === told.token && this.told.problems === told.problems) return
+    const device = await this.options.history.device()
+    const api = new ProjectsApi(access, this.options.requestTimeoutMs, this.closing, this.options.fetcher)
+    await api.registerDevice(device.id, device.name, process.platform, problems)
+    this.registered = access.token
+    this.told = told
   }
 
   /**
@@ -712,11 +767,12 @@ export class SyncEngine {
    * after the first failure in a row, twice as long after each further one, and at most `retryMaxMs`.
    * @param project - the project.
    * @param started - when the failed pass began, in milliseconds since the epoch.
+   * @param problem - why it failed, as the site is told, or undefined when the sign-in ended.
    */
-  private async retryLater(project: Project, started: number): Promise<void> {
+  private async retryLater(project: Project, started: number, problem: BackupProblemCode | undefined): Promise<void> {
     const failures = (this.retries.get(project.id)?.failures ?? 0) + 1
     const wait = Math.min(this.options.retryMaxMs, this.options.retryMs * 2 ** Math.min(failures - 1, 30))
-    this.retries.set(project.id, { failures, at: started + wait, token: await this.signInToken() })
+    this.retries.set(project.id, { failures, at: started + wait, token: await this.signInToken(), problem })
   }
 
   /** The token of the account's sign-in, or undefined when none is signed in or the sign-in cannot be read. */
@@ -726,17 +782,16 @@ export class SyncEngine {
 
   /**
    * Whether a pass opens a Workspace folder that no store here serves: one with an identity file, or a game project
-   * that holds a file its first version would keep. An empty folder, as a new Workspace starts, gets no identity file or
-   * store from a pass; a damaged identity file is reported when the folder opens.
+   * that holds a file its first version would keep. A folder that holds no game file yet, as a new project or an empty
+   * Workspace starts, gets no store from a pass and stays out of the account; a damaged identity file is reported when
+   * the folder opens. It rejects when Git cannot list the folder's files.
    * @param directory - the folder.
    * @returns whether to open it.
    */
   private async listedGame(directory: string): Promise<boolean> {
+    if (await isNewProjectFolder(directory)) return false
     if (await readProjectFile(directory).then(file => file !== undefined, () => true)) return true
-    return await this.options.history.holdsFiles(directory).catch((error: unknown) => {
-      if (!this.closing.aborted) this.options.warn(`project-history: the files of ${directory} were not listed for the sync: ${messageOf(error)}`)
-      return false
-    })
+    return await this.options.history.holdsFiles(directory)
   }
 
   /**
@@ -757,6 +812,7 @@ export class SyncEngine {
         // The account forgot this computer, as after the computer was removed from it: it registers again, once.
         if (!(error instanceof AccountApiError && error.code === 'device_not_found')) throw error
         this.registered = undefined
+        this.told = undefined
         result = await this.passView(project, true)
       }
       view = result.view
@@ -766,7 +822,7 @@ export class SyncEngine {
     } catch (error) {
       if (this.closing.aborted) return this.views.get(project.id) ?? { state: 'checking' }
       view = this.failed(project, `syncing ${project.directory} failed`, error)
-      if (view.state !== 'error' || view.error !== 'offline') await this.retryLater(project, started)
+      if (view.state !== 'error' || view.error !== 'offline') await this.retryLater(project, started, problemOf(error))
       // The version this computer last agreed on stays for the next pass, which compares with it.
       keep = await this.recordedBase(project).catch(() => new Set<string>())
     }
@@ -815,12 +871,21 @@ export class SyncEngine {
    */
   private failed(project: Project, what: string, error: unknown): SyncView {
     const view = failureView(error)
-    const message = `project-history: ${what}: ${messageOf(error)}`
-    if (view.state === 'error' && (view.error === 'failed' || view.error === 'refused') && this.logged.get(project.id) !== message) {
-      this.logged.set(project.id, message)
-      this.options.warn(message)
+    if (view.state === 'error' && (view.error === 'failed' || view.error === 'refused')) {
+      this.logOnce(project.id, `project-history: ${what}: ${messageOf(error)}`)
     }
     return view
+  }
+
+  /**
+   * Log a failure unless the log named the same one last, as while every pass fails the same way, or the app closes.
+   * @param key - what {@link logged} files it under.
+   * @param message - the failure.
+   */
+  private logOnce(key: string, message: string): void {
+    if (this.closing.aborted || this.logged.get(key) === message) return
+    this.logged.set(key, message)
+    this.options.warn(message)
   }
 
   private async passView(project: Project, refresh: boolean): Promise<{ readonly view: SyncView; readonly keep: Set<string> }> {
@@ -1303,7 +1368,7 @@ export class SyncEngine {
       }
       // The empty folder reserved the name; the rename replaces it.
       await rm(target, { recursive: true })
-      await rename(temporary, target)
+      await renameHeldFolder(temporary, target, this.closing)
       return target
     }
     throw new SyncError('exists', `Every folder name for ${name} is taken.`, { path: join(parent, name) })
@@ -1535,6 +1600,16 @@ function failureView(error: unknown): SyncView {
     return { state: 'error', error: code }
   }
   return { state: 'error', error: 'failed' }
+}
+
+/**
+ * Why a failure to open or sync a game keeps it from being backed up, as the site is told, or undefined for a lost
+ * connection or an ended sign-in, which keep the site from learning of it and end by themselves.
+ */
+function problemOf(error: unknown): BackupProblemCode | undefined {
+  if (error instanceof GitCommandError) return 'git'
+  const view = failureView(error)
+  return view.state !== 'error' || view.error === 'offline' ? undefined : view.error
 }
 
 /** A folder name from an account's project name: no separators or characters Windows refuses. */

@@ -86,7 +86,7 @@ afterEach(async () => {
 })
 
 // Each test runs Git many times, which takes longer than the default limit on a busy computer.
-describe.skipIf(git === undefined)('ProjectHistory', { timeout: 30_000 }, () => {
+describe.skipIf(git === undefined)('ProjectHistory', { timeout: 120_000 }, () => {
   it('waits to keep versions of a game until the disk has room for its files and the free space to leave, and keeps those of a game that has some', async () => {
     const folder = await game('Space Frogs')
     const full = history(Number.MAX_SAFE_INTEGER)

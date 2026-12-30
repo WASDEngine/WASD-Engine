@@ -13,6 +13,7 @@ import { pipeline } from 'node:stream/promises'
 import type { ReadableStream as WebReadableStream } from 'node:stream/web'
 import { setTimeout as pause } from 'node:timers/promises'
 import { z } from 'zod'
+import type { SyncErrorCode } from './types.ts'
 
 /** The signed-in site: its origin and the account's token. */
 export interface AccountAccess {
@@ -37,6 +38,21 @@ export class AccountApiError extends Error {
   constructor(readonly status: number, readonly code: string, message: string, options?: ErrorOptions) {
     super(message, options)
   }
+}
+
+/**
+ * Why a game on this computer is not backed up, as its account's site is told: one of the sync's own failures, but not
+ * a lost connection; `git`, a Git command failed; `git-missing`, no Git runs here; or `too-large`, the game has more
+ * files or bytes than versions keep.
+ */
+export type BackupProblemCode = Exclude<SyncErrorCode, 'offline'> | 'git' | 'git-missing' | 'too-large'
+
+/** One reason why games on this computer are not backed up. It names no game, folder, or message. */
+export interface BackupProblem {
+  /** The reason. */
+  readonly code: BackupProblemCode
+  /** How many of this computer's games it keeps from being backed up. */
+  readonly projects: number
 }
 
 const Id = z.string().min(1).max(64)
@@ -240,9 +256,12 @@ export class ProjectsApi {
    * @param deviceId - this computer's id.
    * @param name - its name.
    * @param platform - its operating system, in Node's names.
+   * @param problems - why games on it are not backed up, empty when none is kept from it; the site keeps what it was
+   * told before when left out.
    */
-  async registerDevice(deviceId: string, name: string, platform: string): Promise<void> {
-    await this.request('PUT', `devices/${encodeURIComponent(deviceId)}`, { name, platform }, z.unknown())
+  async registerDevice(deviceId: string, name: string, platform: string, problems?: readonly BackupProblem[]): Promise<void> {
+    const body = { name, platform, ...(problems === undefined ? {} : { problems }) }
+    await this.request('PUT', `devices/${encodeURIComponent(deviceId)}`, body, z.unknown())
   }
 
   /**

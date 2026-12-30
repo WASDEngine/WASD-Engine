@@ -12,11 +12,12 @@
  * Callers serialize all calls on one store.
  */
 import { createHash, randomUUID } from 'node:crypto'
-import { lstat, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { ChangedFileView, VersionId, VersionKind } from './types.ts'
 import { GitCommandError, StoreGit, userExcludesFile, type GitLimits } from './git.ts'
+import { renameHeldFile } from './held-files.ts'
 import { buildPatterns, buildsFolderOf, PLUGIN_FILES, rebuiltPlugins } from './unreal-plugins.ts'
 
 /** What a new version records besides the project's files. */
@@ -997,13 +998,13 @@ export class VersionStore {
     for (const path of paths) {
       try {
         await mkdir(dirname(target(path)), { recursive: true })
-        await rename(source(path), target(path))
+        await renameHeldFile(source(path), target(path))
         moved.push(path)
       } catch (error) {
         const stuck: string[] = []
         for (const back of moved.reverse()) {
           try {
-            await rename(target(back), source(back))
+            await renameHeldFile(target(back), source(back))
           } catch (undo) {
             stuck.push(`${back} (${messageOf(undo)})`)
           }
@@ -1615,7 +1616,7 @@ async function writeChanged(file: string, text: string): Promise<void> {
 }
 
 /**
- * Write a file through a temporary sibling that one rename moves into place.
+ * Write a file through a temporary sibling that one {@link renameHeldFile} moves into place.
  * @param file - the file.
  * @param text - its text.
  */
@@ -1623,7 +1624,7 @@ export async function writeAtomic(file: string, text: string): Promise<void> {
   const temporary = `${file}.${createHash('sha256').update(randomUUID()).digest('hex').slice(0, 12)}.tmp`
   await writeFile(temporary, text)
   try {
-    await rename(temporary, file)
+    await renameHeldFile(temporary, file)
   } catch (error) {
     await rm(temporary, { force: true })
     throw error

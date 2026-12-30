@@ -26,7 +26,7 @@ Git for Windows publishes MinGit as a zip for each release; `build.sh` downloads
 
 `runtime.json` names `cmd/git.exe`, the program that Git for Windows makes for other programs to start: it starts `ucrt64/bin/git.exe`, which was `mingw64/bin/git.exe` before Git for Windows 2.56.0, with MinGit's shell on `PATH`, which Git's local transports run. Below the Desktop app's install folder, `C:\Users\<name>\AppData\Local\Programs\WASD Engine\resources\app.asar.unpacked\dsh\node_modules\@deepseek-ai\dsh-git-runtime\runtime\win32-x64\`, which takes 137 characters before the user name, 80 more characters stay within the 259 that Windows allows a path for user names of up to 42 characters, so the Windows app ships the runtime's files, without the archive and first-use unpacking that Blender needs.
 
-MinGit holds Git Credential Manager, which can open a sign-in window, and its system configuration, `etc/gitconfig`, includes the system configuration of a Git installed under `C:\Program Files`. Project history reads no system or global configuration (`GIT_CONFIG_NOSYSTEM`, `GIT_CONFIG_GLOBAL`) and uses no remote, so neither applies to it.
+MinGit holds Git Credential Manager, which can open a sign-in window, and its system configuration, `etc/gitconfig`, includes the system configuration of a Git installed under `C:\Program Files`. Project history reads no system configuration (`GIT_CONFIG_NOSYSTEM`), gives Git a `HOME` and an `XDG_CONFIG_HOME` that hold no global one, and uses no remote, so neither applies to it. It leaves `GIT_CONFIG_GLOBAL` unset: Git for Windows accepts only `nul` and `/dev/null` as the null device there and stops at `\\.\nul`, the name that Node gives it.
 
 ## Build locally
 

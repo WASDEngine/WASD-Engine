@@ -12,6 +12,7 @@ import { basename, isAbsolute, relative } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import type { Agent } from '@deepseek-ai/dsh-agent'
+import type {} from '@deepseek-ai/dsh-api-workspace-controller'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type {} from '@deepseek-ai/dsh-deepseek-account'
 import { resolveGit } from '@deepseek-ai/dsh-git-runtime'
@@ -309,6 +310,15 @@ export default class ProjectHistoryService extends TypertRemoteService {
     // of the last work is given, so syncs between them do not hold the restart off.
     ctx.on('game-mcp/activity', async next => [{ source: HISTORY_ACTIVITY, busy: this.work.busy }, ...await next()])
     ctx.on('session/disposed', (session) => { void this.forget(session) })
+    // A folder that WASD Engine makes for a game counts as a game project from the start, whatever files the game gets.
+    ctx.on('workspace/game-project-created', async (path) => {
+      try {
+        await this.history.identify(path)
+      } catch (error) {
+        // The new project works without the file, which the first turn in the still empty folder writes too.
+        warn(`project-history: the new game project ${path} got no identity file: ${messageOf(error)}`)
+      }
+    })
     // A connected agent changes a game without turns, so each of its game tool calls in the game counts as work there.
     ctx.on('game-mcp/tool-result', (result) => {
       if (result.agent !== undefined) this.connectedWork(result.agent.session)
