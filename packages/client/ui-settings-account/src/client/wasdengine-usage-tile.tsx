@@ -204,12 +204,17 @@ function planTextsOf(words: UsageTileOffer | undefined, next: AccountNextPlan | 
 
 /**
  * What auto recharge does now, in place of a purchase: it buys more with the next message, for its price, and uses no
- * reset for that; or, while the account can buy nothing else, as on Free, that it reached its limit.
+ * reset for that; or, while the account can buy nothing else, as on Free, that it reached its limit, or that its last
+ * charge failed, which turned it off.
  * @param allowance - what the account service reported.
  * @param t - the account copy.
- * @returns the sentences, a line each; none while auto recharge is off, or only its limit stands beside a purchase.
+ * @returns the sentences, a line each; none while auto recharge is off for another reason, or only its limit stands
+ * beside a purchase.
  */
-function rechargeTextsOf({ autoRecharge, buyCredits, usageResets }: AccountAllowance, t: Translate): readonly string[] {
+function rechargeTextsOf(
+  { autoRecharge, rechargeFailure, buyCredits, usageResets }: AccountAllowance, t: Translate,
+): readonly string[] {
+  if (rechargeFailure !== undefined) return [t('autoRechargeStopped', { reason: rechargeFailure })]
   if (rechargeStateOf(autoRecharge) !== 'on') {
     const reached = buyCredits === undefined ? limitReachedText(autoRecharge, t) : undefined
     return reached === undefined ? [] : [reached]

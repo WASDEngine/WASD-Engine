@@ -136,7 +136,7 @@ export function gameExporter(host: ExportHost): GameEngineExporter {
         const all = await folderFiles(path)
         // The lists of files that Unreal writes beside a game for Windows are for its own tools.
         const content = platform === 'macos'
-          ? { files: all, programs: [`Contents/MacOS/${name}`], prefix: `${name}.app/` }
+          ? { files: all, programs: all.filter(file => file.startsWith('Contents/MacOS/')), prefix: `${name}.app/` }
           : { files: all.filter(file => !/^Manifest_[^/]*$/u.test(file)) }
         const entry = `${name}.zip`
         const folder = join(work, 'export')

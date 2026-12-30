@@ -4,15 +4,16 @@
  * a link, as the app of a Mac game needs. Already compressed formats are stored, everything else deflated. The header
  * before an entry's data holds its CRC-32 and sizes, written once the data is, since macOS's own unpacker loses its way
  * behind 4 GiB in an archive whose stored entries keep them after their data. Files and archives from 4 GiB, and archives
- * of more than 65,534 files, take the records of ZIP64.
+ * of more than 65,534 files, take the records of ZIP64. {@link renameEntries} renames files in an archive that Godot wrote.
  * @module @deepseek-ai/dsh-godot/src/zip
  */
-import { createReadStream } from 'node:fs'
-import { lstat, open, readlink } from 'node:fs/promises'
+import { createReadStream, createWriteStream } from 'node:fs'
+import { lstat, open, readlink, type FileHandle } from 'node:fs/promises'
 import { extname, join, sep } from 'node:path'
 import { Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { createDeflateRaw, crc32 } from 'node:zlib'
+import { nodeDownloadHost, renameHeld } from './download.ts'
 import type { GameZipRequest } from './types.ts'
 
 /** Extensions whose data is already compressed; deflating them again only costs time. */
@@ -34,6 +35,10 @@ const FLAGS = 0x0800
 /** The versions of ZIP that a reader needs for an entry, 2.0, or 4.5 with ZIP64 records. */
 const VERSION = 20
 const VERSION_64 = 45
+/** The sizes of a header before its name, of a record in the directory before its name, and of an archive's last record. */
+const HEADER_BYTES = 30
+const RECORD_BYTES = 46
+const END_BYTES = 22
 /** Made by UNIX (3 in the high byte), so the permissions of an entry are read as UNIX modes. */
 const MADE_BY_UNIX = 0x0300
 
@@ -63,7 +68,7 @@ function extra64(values: readonly number[]): Buffer {
 
 /** The size of the header before an entry's data, in bytes. */
 function headerBytes({ name, large }: Pick<ZipEntry, 'name' | 'large'>): number {
-  return 30 + name.length + (large ? 20 : 0)
+  return HEADER_BYTES + name.length + (large ? 20 : 0)
 }
 
 /**
@@ -73,7 +78,7 @@ function headerBytes({ name, large }: Pick<ZipEntry, 'name' | 'large'>): number 
  */
 export function entryHeader(entry: ZipEntry): Buffer {
   const extra = extra64(entry.large ? [entry.size, entry.compressedSize] : [])
-  const header = Buffer.alloc(30)
+  const header = Buffer.alloc(HEADER_BYTES)
   header.writeUInt32LE(0x04034b50, 0)
   header.writeUInt16LE(entry.large ? VERSION_64 : VERSION, 4)
   header.writeUInt16LE(FLAGS, 6)
@@ -95,7 +100,7 @@ export function entryHeader(entry: ZipEntry): Buffer {
  */
 export function directoryRecord(entry: ZipEntry): Buffer {
   const extra = extra64([entry.size, entry.compressedSize, entry.offset].filter(value => value >= MAX_32))
-  const record = Buffer.alloc(46)
+  const record = Buffer.alloc(RECORD_BYTES)
   const version = entry.large || extra.length > 0 ? VERSION_64 : VERSION
   record.writeUInt32LE(0x02014b50, 0)
   record.writeUInt16LE(MADE_BY_UNIX | version, 4)
@@ -122,7 +127,7 @@ export function directoryRecord(entry: ZipEntry): Buffer {
  * @returns the bytes: the last record, after those of ZIP64 for a number that does not fit it.
  */
 export function archiveEnd(count: number, start: number, size: number): Buffer {
-  const end = Buffer.alloc(22)
+  const end = Buffer.alloc(END_BYTES)
   end.writeUInt32LE(0x06054b50, 0)
   end.writeUInt16LE(Math.min(count, MAX_16), 8)
   end.writeUInt16LE(Math.min(count, MAX_16), 10)
@@ -206,4 +211,66 @@ export async function writeZip(request: GameZipRequest, signal: AbortSignal): Pr
   } finally {
     await archive.close()
   }
+}
+
+/** Read a part of a file into memory. */
+async function readPart(file: FileHandle, start: number, length: number): Promise<Buffer> {
+  const bytes = Buffer.alloc(length)
+  await file.read(bytes, 0, length, start)
+  return bytes
+}
+
+/**
+ * Give files in an archive that Godot wrote other names, in the header before their data and in the directory at the
+ * archive's end. All data stays as it is.
+ * @param path - the archive, without a comment. One of 4 GiB or more, whose directory has records of ZIP64, stays as it is.
+ * @param rename - returns the new name of an entry, or the one it has.
+ * @param signal - cancellation, which leaves the archive as it is and may leave a file beside it.
+ */
+export async function renameEntries(path: string, rename: (name: string) => string, signal: AbortSignal): Promise<void> {
+  const renamed = `${path}.renamed`
+  const archive = await open(path)
+  try {
+    const end = await readPart(archive, (await archive.stat()).size - END_BYTES, END_BYTES)
+    const directoryStart = end.readUInt32LE(16)
+    if (directoryStart === MAX_32) return
+    const directory = await readPart(archive, directoryStart, end.readUInt32LE(12))
+    const copy = (from: number, to: number): AsyncIterable<Buffer> | readonly Buffer[] => (
+      from === to ? [] : archive.createReadStream({ start: from, end: to - 1, autoClose: false })
+    )
+    await pipeline(async function* () {
+      const records: Buffer[] = []
+      let copied = 0
+      let added = 0
+      // Godot lists the files in the order of their data.
+      for (let at = 0; at < directory.length;) {
+        const nameStart = at + RECORD_BYTES
+        const nameEnd = nameStart + directory.readUInt16LE(at + 28)
+        const next = nameEnd + directory.readUInt16LE(at + 30) + directory.readUInt16LE(at + 32)
+        const name = Buffer.from(rename(directory.toString('utf8', nameStart, nameEnd)), 'utf8')
+        const record = directory.subarray(at, nameStart)
+        const start = record.readUInt32LE(42)
+        record.writeUInt16LE(name.length, 28)
+        record.writeUInt32LE(start + added, 42)
+        records.push(record, name, directory.subarray(nameEnd, next))
+        yield* copy(copied, start)
+        const header = await readPart(archive, start, HEADER_BYTES)
+        header.writeUInt16LE(name.length, 26)
+        yield header
+        yield name
+        copied = start + HEADER_BYTES + nameEnd - nameStart
+        added += name.length - (nameEnd - nameStart)
+        at = next
+      }
+      yield* copy(copied, directoryStart)
+      const listed = Buffer.concat(records)
+      end.writeUInt32LE(listed.length, 12)
+      end.writeUInt32LE(directoryStart + added, 16)
+      yield listed
+      yield end
+    }, createWriteStream(renamed), { signal })
+  } finally {
+    await archive.close()
+  }
+  await renameHeld(nodeDownloadHost, renamed, path, signal)
 }

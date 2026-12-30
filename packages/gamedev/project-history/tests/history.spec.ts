@@ -1,8 +1,9 @@
 /**
  * Project history on one computer: which id a folder gets as games are copied, moved, renamed, and replaced; the identity
- * file through restores and new ids; applies of another computer's version that fail or are cut short; the turns
- * of Sessions that run at once, and turns whose starting version waits too long; the free space that a first version
- * and a compaction leave on the disk; and when the files of a game kept from versions are counted again.
+ * file through restores and new ids, also one that a game fails to get; applies of another computer's version that fail
+ * or are cut short; the turns of Sessions that run at once, and turns whose starting version waits too long; the free
+ * space that a first version and a compaction leave on the disk; and when the files of a game kept from versions are
+ * counted again.
  */
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
@@ -38,7 +39,10 @@ function history(
   return new ProjectHistory({
     dataRoot,
     git: () => Promise.resolve(git?.path),
-    excludes: { patterns: ['/.godot/', '/.wasdengine/*', '!/.wasdengine/project.json'], secrets: ['.env'], maxFileBytes: 1024 * 1024, keptDir: '.wasdengine/kept' },
+    excludes: {
+      patterns: ['/.godot/', '/.wasdengine/*', '!/.wasdengine/project.json'], caches: ['*/**/.godot/'], secrets: ['.env'],
+      maxFileBytes: 1024 * 1024, keptDir: '.wasdengine/kept',
+    },
     limits: { timeoutMs: 30_000, outputMaxBytes: 64 * 1024 * 1024, bigFileBytes: 16 * 1024 * 1024 },
     maxProjectFiles: options.maxProjectFiles ?? 1000,
     maxProjectBytes: 64 * 1024 * 1024,
@@ -229,6 +233,36 @@ describe.skipIf(git === undefined)('ProjectHistory', { timeout: 120_000 }, () =>
     if (latest === undefined) throw new Error('no version')
     const saved = await rekeyed.store.readFile(latest, '.wasdengine/project.json')
     expect(JSON.parse(saved?.toString('utf8') ?? 'null')).toMatchObject({ id: rekeyed.id, account: OTHER_ACCOUNT })
+  })
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0).each([
+    ['its store cannot move', () => join(dataRoot, 'stores')],
+    ['its identity file cannot be written', () => join(root, 'Space Frogs', '.wasdengine')],
+  ])('leaves a game as it was, with its versions and its sync record, when it cannot get a new id because %s', async (_, held) => {
+    const folder = await game('Space Frogs')
+    const on = history()
+    const project = await open(on, folder)
+    const version = await save(on, project)
+    await writeFile(join(on.storeDir(project.id), 'sync.json'), 'the record')
+    const identity = await readProjectFile(folder)
+    await chmod(held(), 0o555)
+    try {
+      await expect(on.rekey(project, OTHER_ACCOUNT)).rejects.toMatchObject({ code: 'EACCES' })
+    } finally {
+      await chmod(held(), 0o755)
+    }
+    expect(await readProjectFile(folder)).toEqual(identity)
+    // Both the app that runs and its next start know the game as before.
+    for (const app of [on, history()]) {
+      const opened = await open(app, folder)
+      expect([opened.id, (await opened.store.latest())?.id]).toEqual([project.id, version.id])
+    }
+    expect(await readFile(join(on.storeDir(project.id), 'sync.json'), 'utf8')).toBe('the record')
+
+    const rekeyed = await on.rekey(project, OTHER_ACCOUNT)
+    expect(await readdir(join(dataRoot, 'stores'))).toEqual([rekeyed.id])
+    expect((await rekeyed.store.list()).map(({ id }) => id)).toContain(version.id)
+    await expect(stat(join(on.storeDir(rekeyed.id), 'sync.json'))).rejects.toThrow()
   })
 
   it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('puts the files back when another computer\'s version cannot be applied, and leaves nothing to replay', async () => {

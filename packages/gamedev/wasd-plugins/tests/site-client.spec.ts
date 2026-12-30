@@ -2,8 +2,8 @@
  * The site client's requests: a failure to reach the site names the reasons that `fetch` wraps, and a file body is read
  * from its open handle with its length declared, sent again when it breaks off before the whole file was read, and
  * looked up on the site, not sent again, when its answer is lost after that. An upload that a load balancer answers in
- * the site's place is sent once more unless the site has it. File uploads go to a local server through Node's own
- * `fetch`.
+ * the site's place is sent once more unless the site has it, and one that the site refuses for now is sent again after
+ * the wait that it asks for. File uploads go to a local server through Node's own `fetch`.
  */
 import { randomBytes } from 'node:crypto'
 import { mkdtemp, rm, truncate, utimes, writeFile } from 'node:fs/promises'
@@ -23,16 +23,20 @@ const FAILURES = { error: (message: string) => new Error(message), again: 'try a
 /** Larger than the socket buffers of a loopback connection, so that a server's pause holds the upload back. */
 const SIZE = 24 * 1024 * 1024 + 123
 
+/** What the site says of an upload while another one of the account runs. */
+const BUSY = 'Another upload from this account is still running. Wait for it to finish, then try again.'
+
 /** The pauses, in milliseconds, before the looks for a file of less than 480 MiB. */
 const LOOKS = [0, 5_000, 10_000, 15_000, 30_000, 60_000, 60_000]
 
 /**
  * What the local server does with each request: answer once it has the whole body; answer two seconds after that;
  * change the file's time once the first bytes arrive, then answer; close the connection after the first MiB; close it,
- * unanswered, once it has the whole body; or answer like a load balancer whose server went away, after the first MiB
- * or once it has the whole body, or like the site itself when its storage fails.
+ * unanswered, once it has the whole body; answer like a load balancer whose server went away, after the first MiB
+ * or once it has the whole body, or like the site itself when its storage fails; or refuse the upload after the first
+ * MiB like the site, while another upload of the account runs or once the account reached a limit for the day.
  */
-type Plan = 'answer' | 'late' | 'touch' | 'cut' | 'drop' | 'gateway-early' | 'gateway' | 'site-502'
+type Plan = 'answer' | 'late' | 'touch' | 'cut' | 'drop' | 'gateway-early' | 'gateway' | 'site-502' | 'busy' | 'daily'
 
 /** One request the local server got. */
 interface Seen {
@@ -70,6 +74,17 @@ function badGateway(response: ServerResponse): void {
 }
 
 /**
+ * Refuse an upload as the site does while the account may not send one.
+ * @param response - the answer to write.
+ * @param message - why.
+ * @param retryAfter - the seconds after which the site asks for the next try; undefined when it asks for none.
+ */
+function refuse(response: ServerResponse, message: string, retryAfter?: number): void {
+  const headers = { 'content-type': 'application/json', ...retryAfter === undefined ? {} : { 'retry-after': String(retryAfter) } }
+  response.writeHead(429, headers).end(JSON.stringify({ type: 'error', error: { type: 'rate_limit_error', message } }))
+}
+
+/**
  * Start the local server.
  * @param plans - what it does with each request in turn; the last plan serves the rest.
  * @returns its origin and the requests it got.
@@ -90,10 +105,13 @@ async function serve(plans: readonly Plan[]): Promise<{ readonly origin: string;
         void utimes(file, later, later).then(() => request.resume())
       }
       if (plan === 'cut' && record.received >= 1024 * 1024) request.socket.destroy()
-      if (plan === 'gateway-early' && record.received >= 1024 * 1024 && !response.headersSent) {
+      if (record.received < 1024 * 1024 || response.headersSent) return
+      if (plan === 'gateway-early') {
         request.pause()
         badGateway(response)
       }
+      if (plan === 'busy') refuse(response, BUSY, 30)
+      if (plan === 'daily') refuse(response, 'That is enough for today.')
     })
     request.on('end', () => {
       const answer = () => response.writeHead(201, { 'content-type': 'application/json' })
@@ -396,7 +414,16 @@ describe('an upload that a load balancer answers in the site\'s place', () => {
     expect(seen).toHaveLength(1)
   })
 
-  it('is sent no third time', async () => {
+  it('is sent no third time, and may still be stored when the whole file went out and the site had not stored it by the last look', async () => {
+    skipPauses()
+    const { origin, seen } = await serve(['gateway'])
+    expect(await failureOf(upload(client(origin, [7, 9]), () => Promise.resolve(undefined))))
+      .toBe(`The connection to WASD Engine at ${origin} broke after the whole file was sent: a server on the way answered HTTP 502. WASD Engine had still not stored it minutes later, but may do so yet: look at the game's page before you try again.`)
+    expect(pauses()).toEqual([...LOOKS, 7, ...LOOKS])
+    expect(seen).toHaveLength(2)
+  })
+
+  it('is sent no third time without a look for it', async () => {
     skipPauses()
     const { origin, seen } = await serve(['gateway'])
     const site = client(origin, [0, 0, 0])
@@ -406,6 +433,63 @@ describe('an upload that a load balancer answers in the site\'s place', () => {
     expect((await site.failure(response, 'store the preview image')).message)
       .toBe('WASD Engine could not store the preview image (HTTP 502). Try again later.')
     expect(seen).toHaveLength(2)
+  })
+})
+
+describe('an upload that the site refuses for now', () => {
+  it('is sent again after each wait that the site asks for, as while the site still keeps the upload before it, whose connection broke', async () => {
+    skipPauses()
+    const { origin, seen } = await serve(['cut', 'busy', 'busy', 'answer'])
+    const response = await upload(client(origin, [7, 9]))
+    expect(response.status).toBe(201)
+    expect(await response.json()).toEqual({ received: SIZE })
+    expect(pauses()).toEqual([7, 30_000, 30_000])
+    expect(seen).toHaveLength(4)
+  })
+
+  it('waits two minutes in all for its turn, then fails with the site\'s reason', async () => {
+    skipPauses()
+    const { origin, seen } = await serve(['busy'])
+    const site = client(origin, [])
+    const response = await upload(site)
+    expect((await site.failure(response, 'store the release')).message).toBe(`WASD Engine could not store the release: ${BUSY}`)
+    expect(pauses()).toEqual([30_000, 30_000, 30_000, 30_000])
+    expect(seen).toHaveLength(5)
+  })
+
+  it('fails at once when the site asks for no wait, as past a limit for the day', async () => {
+    skipPauses()
+    const { origin, seen } = await serve(['daily', 'answer'])
+    expect((await upload(client(origin, []))).status).toBe(429)
+    expect(pauses()).toEqual([])
+    expect(seen).toHaveLength(1)
+  })
+
+  it('is not sent a third time when the upload that still runs may be the attempt before it, which went out whole', async () => {
+    skipPauses()
+    const { origin, seen } = await serve(['gateway', 'busy', 'answer'])
+    expect(await failureOf(upload(client(origin, [7]), () => Promise.resolve(undefined))))
+      .toContain('answered HTTP 502. WASD Engine had still not stored it minutes later, but may do so yet: look at the game\'s page')
+    expect(pauses()).toEqual([...LOOKS, 7])
+    expect(seen).toHaveLength(2)
+  })
+
+  it('is sent a third time when it replaces what the attempt before it may store', async () => {
+    skipPauses()
+    const { origin, seen } = await serve(['gateway', 'busy', 'answer'])
+    expect((await upload(client(origin, [7]))).status).toBe(201)
+    expect(pauses()).toEqual([7, 30_000])
+    expect(seen).toHaveLength(3)
+  })
+
+  it('ends its wait once its signal aborts', async () => {
+    const { origin, seen } = await serve(['busy', 'answer'])
+    const controller = new AbortController()
+    const call = upload(client(origin, [], controller.signal))
+    await vi.waitFor(() => { expect(pauses()).toEqual([30_000]) })
+    controller.abort()
+    await expect(call).rejects.toMatchObject({ name: 'AbortError' })
+    expect(seen).toHaveLength(1)
   })
 })
 

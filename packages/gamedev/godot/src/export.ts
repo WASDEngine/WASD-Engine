@@ -78,6 +78,7 @@ import { FAILURE_OUTPUT_LINES } from './run.ts'
 import { godotString, parseProjectSettings } from './project.ts'
 import { launcherArgv, type ResolvedGodotRuntime } from './runtime.ts'
 import { WEB_CLIPBOARD_HEAD_INCLUDE } from './web-clipboard.ts'
+import { renameEntries } from './zip.ts'
 import type {
   GodotDesktopExport, GodotDesktopPlatform, GodotMobileExport, GodotMobilePlatform, GodotRunView, GodotServerExport, GodotWebExport,
 } from './types.ts'
@@ -1700,8 +1701,19 @@ async function copySources(source: string, destination: string, signal: AbortSig
   }
 }
 
+/**
+ * The name in NFD of an entry that is the program of a Mac app, and any other entry's own name. macOS looks for the program
+ * under its name in NFD. It finds one that is named in NFC too, as Godot names it, but then takes the file for one that the
+ * app's signature leaves out, and calls the app damaged.
+ */
+function macProgramName(entry: string): string {
+  return entry.replace(/(?<=\.app\/Contents\/MacOS\/)[^/]+$/u, program => program.normalize('NFD'))
+}
+
 async function buildDesktop(options: DesktopExportOptions): Promise<GodotDesktopExport> {
-  const microphone = usesMicrophone(await readFile(join(options.projectDir, PROJECT_FILE), 'utf8'))
+  const settings = await readFile(join(options.projectDir, PROJECT_FILE), 'utf8')
+  const microphone = usesMicrophone(settings)
+  const { name: gameName = '' } = parseProjectSettings(settings)
   const { entry, bytes, warnings } = await runPackagedExport(options, {
     preset: DESKTOP_EXPORT_PRESETS[options.platform],
     label: PLATFORM_NAMES[options.platform],
@@ -1711,6 +1723,9 @@ async function buildDesktop(options: DesktopExportOptions): Promise<GodotDesktop
       original, options.platform, options.template, name ?? desktopFileName(name), identifier, microphone,
     ),
     ...options.platform === 'macos' ? { identifier: { platform: 'macos', earlierBuild: dir => holdsEntry(dir, '.zip') } as const } : {},
+    ...options.platform === 'macos' && gameName !== gameName.normalize('NFD')
+      ? { finish: target => renameEntries(join(options.outputDir, target.entry), macProgramName, options.signal) }
+      : {},
     target: (name) => {
       const file = `${desktopFileName(name)}.zip`
       return { path: file, entry: file, required: file }

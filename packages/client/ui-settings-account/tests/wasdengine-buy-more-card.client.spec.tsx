@@ -147,7 +147,7 @@ describe('WASD Engine card that sells more AI usage at the sidebar foot', () => 
       .toBe(`You're out of AI usageAuto recharge has reached your limit of $20 a month. You can raise it in Settings.${MAKES}Buy for $10`)
     cleanup()
     mount(account({ ...out, autoRecharge: { ...off, failure: 'Your card was declined.' } }))
-    expect(screen.getByText('Auto recharge turned off because its last charge failed: Your card was declined.').className).toMatch(/warning/u)
+    expect(screen.getByText('Auto recharge turned off: Your card was declined.').className).toMatch(/warning/u)
     // A press then charges no saved card.
     expect(screen.getByRole('button', { description: PAID_ON_STRIPE })).toBeTruthy()
   })

@@ -179,11 +179,11 @@ const HELD_FILE_WAITS_MS = [100, 200, 400, 800, 1500, 2000, 2500, 2500] as const
 export const MOVE_LOCK_WAIT_MS = 30_000
 
 /**
- * Rename a downloaded file or folder, and again for about 10 s while the system refuses it because another program holds
- * a file of it, as a virus scanner on Windows holds files that were just written.
+ * Rename a file or folder that was just written, and again for about 10 s while the system refuses it because another program
+ * holds a file of it, as a virus scanner on Windows holds new files.
  * @param host - renames and waits.
  * @param from - its absolute path.
- * @param to - its new absolute path, where nothing is.
+ * @param to - its new absolute path, where nothing is, or a file that a file replaces.
  * @param signal - cancellation of the waits.
  * @throws the rename's error: at once for any other failure, else that of the last attempt.
  */

@@ -2,8 +2,9 @@
 import { readFileSync } from 'node:fs'
 import { access, appendFile, mkdir, readFile, readdir, symlink, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { join, parse } from 'node:path'
+import { dirname, join, parse } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { unzipSync } from 'fflate'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
   androidVersionCode, customBootSplash, customWindow, DESKTOP_EXPORT_PRESETS, desktopFileName, EXPORT_SPLASH_PATH, exportDesktop,
@@ -17,6 +18,7 @@ import { storedAppIdentifier, withAppIdentifier, type AppIdentifierPlatform } fr
 import { UNSET_TEAM_ID } from '../src/ios.ts'
 import type { GodotDesktopPlatform } from '../src/types.ts'
 import { WEB_CLIPBOARD_HEAD_INCLUDE } from '../src/web-clipboard.ts'
+import { writeZip } from '../src/zip.ts'
 import { compose } from './composition.ts'
 import {
   configureFake, fakeLog, scratch, subprocessFixture, until, writeProject, type FakeGodotConfig, type Scratch, type SubprocessFixture,
@@ -782,6 +784,30 @@ posix('exportDesktop', () => {
     expect(argv[5]).toBe(join(outputDir, 'Fake game.zip'))
     expect(await readFile(join(project, 'export_presets.cfg'), 'utf8')).toBe(original)
     keptIdentifier(await readFile(join(project, 'project.godot'), 'utf8'), settings, 'macos')
+  })
+
+  it('names the program of a Mac game in NFD in the ZIP file, as macOS looks for it, and nothing else', async () => {
+    const name = 'M\u00fcller & S\u00f6hne'
+    const program = `${name}.app/Contents/MacOS/${name}`
+    const pack = `${name}.app/Contents/Resources/${name}.pck`
+    const { project, outputDir, run } = await prepareDesktop('macos', {}, async (folder) => {
+      const settings = await readFile(join(folder, 'project.godot'), 'utf8')
+      await writeFile(join(folder, 'project.godot'), settings.replace('Fake game', name))
+    })
+    const folder = join(project, '..', 'made')
+    for (const file of [program, pack]) {
+      await mkdir(dirname(join(folder, file)), { recursive: true })
+      await writeFile(join(folder, file), file)
+    }
+    const destination = join(project, '..', 'made.zip')
+    await writeZip({ folder, files: [program, pack], destination }, signal)
+    await configureFake(project, { export: { files: { [`${name}.zip`]: { base64: await readFile(destination, 'base64') } } } })
+    const { entry, bytes } = await run()
+    expect(entry).toBe(`${name}.zip`)
+    const archive = await readFile(join(outputDir, entry))
+    expect(bytes).toBe(archive.length)
+    expect(Object.entries(unzipSync(archive)).map(([file, data]) => [file, Buffer.from(data).toString()]))
+      .toEqual([[`${name}.app/Contents/MacOS/${name.normalize('NFD')}`, program], [pack, pack]])
   })
 
   it('keeps a preset added to export_presets.cfg during the export and takes out only its own', async () => {

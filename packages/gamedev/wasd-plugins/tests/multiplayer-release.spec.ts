@@ -277,8 +277,13 @@ describe('releases of multiplayer games', () => {
     const failedExport = { ...(await dependencies(releaseSite().fetch, { desktop: 'fail' })).deps, addonSource: ADDON_SOURCE }
     const exportFailure = await releaseGame({ projectDir: dir }, failedExport, signal).catch((error: unknown) => error)
     expect(exportFailure).toBeInstanceOf(ReleaseError)
-    expect((exportFailure as Error).message).toBe(`The Godot windows export ended (exit code 1) without writing Arena.zip.\n${note}`)
-    expect(((exportFailure as Error).cause as Error).message).toBe('The Godot windows export ended (exit code 1) without writing Arena.zip.')
+    const failure = [
+      'Nothing was released: the Windows build failed.',
+      'The Godot windows export ended (exit code 1) without writing Arena.zip.',
+      'Tell the user. If they agree to a version without it, call wasd_release_game again with platforms set to ["macos"]: that version has no download for Windows.',
+    ].join('\n')
+    expect((exportFailure as Error).message).toBe(`${failure}\n${note}`)
+    expect(((exportFailure as Error).cause as Error).message).toBe(failure)
     // The add-on is up to date now, so a refused upload after it has nothing to say of it.
     const refusing = releaseSite({ refuse: true })
     await expect(releaseGame({ projectDir: dir }, { ...(await dependencies(refusing.fetch)).deps, addonSource: ADDON_SOURCE }, signal))

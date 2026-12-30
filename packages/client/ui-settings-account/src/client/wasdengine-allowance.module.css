@@ -238,7 +238,8 @@
   }
 }
 
-/* What the next use of AI charges, or that the month's limit is reached, with Undo and Save while the sliders were moved. */
+/* What the next use of AI charges, or that the month's limit is reached, with Undo and Save while the sliders were moved;
+   or, where there is no switch, why auto recharge turned off. */
 .rechargeFoot {
   display: flex;
   flex-wrap: wrap;

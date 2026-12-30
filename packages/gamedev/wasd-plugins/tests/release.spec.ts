@@ -1,8 +1,9 @@
 /**
  * Releases export the project for Windows and macOS, and for the Web when asked, create or reuse the signed-in account's
  * game on the site, upload the builds and the preview, set whether the game is public or private, and remember the game
- * per account; a copied project folder asks before it adds to the game of its original. A build that the site stored
- * although its answer was lost counts as uploaded, and nothing is released twice.
+ * per account; a copied project folder asks before it adds to the game of its original. A build that fails releases
+ * nothing and says how to release the game without it. A build that the site stored although its answer was lost counts
+ * as uploaded, and nothing is released twice, also when a connected agent calls again while its release still runs.
  */
 import { mkdtempSync } from 'node:fs'
 import { cp, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
@@ -19,10 +20,11 @@ import { ReleaseFolders } from '../src/folders.ts'
 import { PREVIEW_DIR } from '../src/preview.ts'
 import { accountKey, copyQuestion, DamagedLinkFile, LINK_FILE, linkedGame, projectRelease, rememberGame } from '../src/game-link.ts'
 import {
-  newLinkNote, NO_DESCRIPTION_NOTE, releaseGame, ReleaseError, siteDescription, STATE_DIR, visibilityQuestion, WebCheckRefusal,
-  type ReleaseDependencies,
+  ConnectedReleases, newLinkNote, NO_DESCRIPTION_NOTE, releaseGame, ReleaseError, siteDescription, STATE_DIR, visibilityQuestion,
+  WebCheckRefusal, type ReleaseDependencies, type ReleaseRequest,
 } from '../src/release.ts'
 import type { SiteAccess } from '../src/site-client.ts'
+import type { WasdRelease } from '../src/types.ts'
 import { UNWATCHED_WEB_BUILD } from '../src/web-check-text.ts'
 import { findGodotProject } from './game-projects.ts'
 
@@ -443,6 +445,27 @@ describe('releaseGame', () => {
     expect(quiet.games.size).toBe(0)
   })
 
+  it('builds for the desktop platform that the request names alone, with and without the Web build, and says which build the version lacks', async () => {
+    const dir = await project()
+    const server = site()
+    const deps = dependencies(server.fetch)
+    const first = await releaseGame({ projectDir: dir, platforms: ['windows'], visibility: 'public' }, deps, signal)
+    expect(deps.exports).toEqual([join(dir, STATE_DIR, 'web'), join(dir, STATE_DIR, 'desktop', 'windows')])
+    expect(first).toMatchObject({ version: 1, web: true, downloads: [{ platform: 'windows' }] })
+    expect(first.warnings).toEqual([
+      'This version has no macOS build, because the call left it out.', 'Renders with the Compatibility renderer.', NO_DESCRIPTION_NOTE,
+    ])
+    // Without a Web build, the one desktop build is the version.
+    const later = await releaseGame({ projectDir: dir, platforms: ['macos'], web: false }, deps, signal)
+    expect(later).toMatchObject({ version: 2, web: false, downloads: [{ platform: 'macos' }] })
+    expect(later.warnings).toEqual(['This version has no Windows build, because the call left it out.', NO_DESCRIPTION_NOTE])
+    expect(server.calls.filter(call => call.path.includes('/releases')).map(call => [call.method, call.path, call.platform])).toEqual([
+      ['POST', '/api/v1/games/game-1/releases', null],
+      ['PUT', '/api/v1/games/game-1/releases/1/downloads/windows', null],
+      ['POST', '/api/v1/games/game-1/releases', 'macos'],
+    ])
+  })
+
   it('builds for Windows, macOS, and the Web by default, and releases the Web build as the version with both desktop builds as its downloads', async () => {
     const dir = await project()
     const server = site()
@@ -512,7 +535,7 @@ describe('releaseGame', () => {
       `Screenshot of the page as the check last saw it (1280x720): ${join(dir, STATE_DIR, 'web-check.jpg')}`,
       'Export notes:',
       '- Renders with the Compatibility renderer.',
-      'Tell the user what the check found. Change the game only when they ask you to; when they ask to publish this build as it is, call wasd_release_game again with check set to false.',
+      'Tell the user what the check found. Change the game only when they ask you to. They can also release it as it is, in one of two ways: ask which they want, then call wasd_release_game again. With web set to false, the version has the downloads for computers alone: players can install the game, but not start it in a browser. With check set to false, the version has this Web build too, and players who start it in a browser meet these problems.',
     ].join('\n'))
     // Nothing reached the site: no game, no version, and no link to one.
     expect(server.calls).toEqual([])
@@ -1081,21 +1104,52 @@ describe('releaseGame of an Unreal Engine game', () => {
     expect(await releaseGame({ projectDir: dir, web: false, visibility: 'public' }, deps, signal)).toMatchObject({ version: 1, web: false })
   })
 
-  it('releases nothing when a build fails that this computer can make, as when a download of its parts breaks off', async () => {
-    const server = site()
-    const { deps } = unreal(server.fetch)
-    const failing = (failed: 'web' | GodotDesktopPlatform): ReleaseDependencies => ({
+  /** What {@link unreal} gives, with a build that fails although this computer can make it. */
+  function failing(fetchSite: typeof fetch, failed: 'web' | GodotDesktopPlatform, failure: () => Promise<never>): ReleaseDependencies {
+    const { deps } = unreal(fetchSite)
+    return {
       ...deps,
-      exportDesktop: (projectDir, platform, ...rest) => platform === failed
-        ? Promise.reject(new Error(`The download for ${platform} broke off.`))
-        : deps.exportDesktop(projectDir, platform, ...rest),
-      ...failed === 'web' ? { exportWeb: () => Promise.reject(new Error('The download for web broke off.')) } : {},
-    })
-    for (const failed of ['web', 'windows', 'macos'] as const) {
-      await expect(releaseGame({ projectDir: await scratch(), visibility: 'public' }, failing(failed), signal))
-        .rejects.toThrow(new Error(`The download for ${failed} broke off.`))
+      exportDesktop: (projectDir, platform, ...rest) => platform === failed ? failure() : deps.exportDesktop(projectDir, platform, ...rest),
+      ...failed === 'web' ? { exportWeb: failure } : {},
     }
+  }
+
+  it.each<[string, 'web' | GodotDesktopPlatform, string, Partial<ReleaseRequest>, Partial<WasdRelease>]>([
+    ['Web', 'web', 'web set to false: players can install that version, but not start it in a browser', { web: false }, { web: false }],
+    ['Windows', 'windows', 'platforms set to ["macos"]: that version has no download for Windows', { platforms: ['macos'] }, { web: true }],
+    ['macOS', 'macos', 'platforms set to ["windows"]: that version has no download for macOS', { platforms: ['windows'] }, { web: true }],
+  ])('releases nothing when the %s build fails that this computer can make, and says how to release the game without it', async (name, failed, way, without, version) => {
+    const dir = await scratch()
+    const server = site()
+    const deps = failing(server.fetch, failed, () => Promise.reject(new HarnessError('A download that the build needs broke off.\nIt had 12 MB left.', 'UNREAL_UNAVAILABLE')))
+    await expect(releaseGame({ projectDir: dir, visibility: 'public' }, deps, signal)).rejects.toMatchObject({
+      message: [
+        `Nothing was released: the ${name} build failed.`,
+        'A download that the build needs broke off.',
+        'It had 12 MB left.',
+        `Tell the user. If they agree to a version without it, call wasd_release_game again with ${way}.`,
+      ].join('\n'),
+      code: 'UNREAL_UNAVAILABLE',
+    })
     expect(server.calls).toEqual([])
+    // The offered release goes out, although that build would still fail.
+    expect(await releaseGame({ projectDir: dir, visibility: 'public', ...without }, deps, signal)).toMatchObject({ version: 1, ...version })
+  })
+
+  it('offers no release without the only desktop build that a release could have', async () => {
+    const deps = failing(site().fetch, 'macos', () => Promise.reject(new Error('The disk is full.')))
+    await expect(releaseGame({ projectDir: await scratch(), platforms: ['macos'], visibility: 'public' }, deps, signal))
+      .rejects.toThrow(new ReleaseError('Nothing was released: the macOS build failed.\nThe disk is full.'))
+  })
+
+  it.each(['web', 'macos'] as const)('ends as cancelled when the call is cancelled during the %s build', async (stopped) => {
+    const cancel = new AbortController()
+    const reason = new Error('The call was cancelled.')
+    const deps = failing(site().fetch, stopped, () => {
+      cancel.abort(reason)
+      return Promise.reject(reason)
+    })
+    await expect(releaseGame({ projectDir: await scratch(), visibility: 'public' }, deps, cancel.signal)).rejects.toBe(reason)
   })
 })
 
@@ -1263,6 +1317,31 @@ describe('a release whose upload loses its answer', () => {
     expect(connection.sent).toEqual([RELEASE, download('windows'), download('macos')])
   })
 
+  it('waits with the downloads that follow a broken connection until the site takes the next upload, and stores them all', async () => {
+    const dir = await project()
+    const server = site()
+    let refusals = 2
+    const sent: string[] = []
+    const connection: typeof fetch = async (input, init) => {
+      if (init?.body instanceof ReadableStream) {
+        const { pathname } = new URL(input instanceof Request ? input.url : input)
+        sent.push(pathname.slice(pathname.lastIndexOf('/') + 1))
+        // The connection breaks before the first byte of the Windows build; the site notices only a minute later.
+        if (sent.length === 2) throw new TypeError('fetch failed', { cause: new Error('read ECONNRESET') })
+        if (sent.length > 2 && refusals-- > 0) {
+          const message = 'Another upload from this account is still running. Wait for it to finish, then try again.'
+          return Response.json({ type: 'error', error: { type: 'rate_limit_error', message } }, { status: 429, headers: { 'retry-after': '30' } })
+        }
+      }
+      return await server.fetch(input, init)
+    }
+    const released = await releaseGame({ projectDir: dir, visibility: 'public' }, dependencies(connection), signal)
+    expect(released.downloads.map(build => build.platform)).toEqual(['windows', 'macos'])
+    expect(released.warnings.filter(warning => warning.includes('not stored'))).toEqual([])
+    expect(sent).toEqual(['releases', 'windows', 'windows', 'windows', 'windows', 'macos'])
+    expect(vi.mocked(pause).mock.calls.map(([ms]) => ms)).toEqual([2_000, 30_000, 30_000])
+  })
+
   it('says of a download that the site never stored that it is missing, and keeps the release', async () => {
     const dir = await project()
     const server = site()
@@ -1357,6 +1436,79 @@ describe('a release whose upload loses its answer', () => {
     const deps = await overtaken(server, dir, connection.fetch, { download: { bytes: 99 } })
     expect(await releaseGame({ projectDir: dir, notes: 'Faster', web: false }, deps, signal)).toMatchObject({ version: 3 })
     expect(connection.sent).toEqual([RELEASE, download('macos', 3)])
+  })
+})
+
+describe('ConnectedReleases', () => {
+  const request: ReleaseRequest = { projectDir: '/games/walker', notes: 'A new level' }
+  const version = (number: number, warnings: readonly string[] = []): WasdRelease => ({
+    engine: 'unreal', title: 'Walker', version: number, url: `${ORIGIN}/games/walker?v=${String(number)}`, gameUrl: `${ORIGIN}/games/walker`,
+    web: true, totalBytes: 12, visibility: 'public', downloads: [], warnings,
+  })
+
+  it('publishes nothing for calls with the arguments of one that still runs, and names the version which that one released', async () => {
+    const releases = new ConnectedReleases()
+    const first = Promise.withResolvers<WasdRelease>()
+    const running = releases.run(request, signal, () => first.promise)
+    const release = vi.fn(() => Promise.resolve(version(5)))
+    const repeated = [releases.run({ ...request }, signal, release), releases.run({ ...request }, signal, release)]
+    // Other arguments make another release, which waits for nothing here.
+    expect(await releases.run({ ...request, notes: 'Another level' }, signal, () => Promise.resolve(version(3)))).toMatchObject({ version: 3 })
+    first.resolve(version(4, ['The version is released, but its macOS download was not stored: The disk is full.']))
+    expect(await running).toMatchObject({ version: 4 })
+    for (const call of repeated) {
+      await expect(call).rejects.toThrow(new ReleaseError([
+        'This call released nothing, because an earlier call with the same arguments was still at work. That one has now released Walker version 4.',
+        `Share link: ${ORIGIN}/games/walker`,
+        'Notes:',
+        '- The version is released, but its macOS download was not stored: The disk is full.',
+        'Tell the user. Call again only to release what changed in the game after that earlier call began.',
+      ].join('\n')))
+    }
+    expect(release).not.toHaveBeenCalled()
+    // Once it ended, the same arguments release the game again.
+    expect(await releases.run(request, signal, release)).toMatchObject({ version: 5 })
+  })
+
+  it('releases for one call at a time when the earlier one fails, and at once when it was cancelled', async () => {
+    const releases = new ConnectedReleases()
+    const first = Promise.withResolvers<WasdRelease>()
+    const running = releases.run(request, signal, () => first.promise)
+    const release = vi.fn(() => Promise.resolve(version(4)))
+    const repeated = [releases.run(request, signal, release), releases.run(request, signal, release)]
+    first.reject(new Error('The disk is full.'))
+    await expect(running).rejects.toThrow('The disk is full.')
+    expect(await repeated[0]).toMatchObject({ version: 4 })
+    await expect(repeated[1]).rejects.toThrow('That one has now released Walker version 4.')
+    expect(release).toHaveBeenCalledOnce()
+
+    // The project's queue holds the next release until the cancelled one has wound down.
+    const cancel = new AbortController()
+    const stopping = Promise.withResolvers<WasdRelease>()
+    const cancelled = releases.run(request, cancel.signal, () => stopping.promise)
+    cancel.abort(new Error('The call was cancelled.'))
+    const next = Promise.withResolvers<WasdRelease>()
+    const taken = releases.run(request, signal, () => next.promise)
+    stopping.reject(cancel.signal.reason as Error)
+    await expect(cancelled).rejects.toBe(cancel.signal.reason)
+    // The end of the cancelled call leaves the next one in its place.
+    const late = releases.run(request, signal, release)
+    next.resolve(version(5))
+    expect(await taken).toMatchObject({ version: 5 })
+    await expect(late).rejects.toThrow('That one has now released Walker version 5.')
+    expect(release).toHaveBeenCalledOnce()
+  })
+
+  it('ends the wait of a call that is cancelled', async () => {
+    const releases = new ConnectedReleases()
+    const first = Promise.withResolvers<WasdRelease>()
+    const running = releases.run(request, signal, () => first.promise)
+    const cancel = new AbortController()
+    const waiting = releases.run(request, cancel.signal, () => Promise.reject(new Error('a cancelled call must not release')))
+    cancel.abort(new Error('The call was cancelled.'))
+    await expect(waiting).rejects.toBe(cancel.signal.reason)
+    first.resolve(version(4))
+    expect(await running).toMatchObject({ version: 4 })
   })
 })
 

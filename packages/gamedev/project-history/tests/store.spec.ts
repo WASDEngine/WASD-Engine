@@ -14,7 +14,8 @@ const git = await findSystemGit()
 const run = promisify(execFile)
 const limits = { timeoutMs: 30_000, outputMaxBytes: 64 * 1024 * 1024, bigFileBytes: 16 * 1024 * 1024 }
 const excludes: StoreExcludes = {
-  patterns: ['.godot/', 'recordings/*.mp4'], secrets: ['.env', '.env.*', '!.env.example', '*.pem'], maxFileBytes: 1024 * 1024, keptDir: '.wasdengine/kept',
+  patterns: ['/.godot/', 'recordings/*.mp4'], caches: ['*/**/.godot/', '*/**/.wasdengine/?*', '!*/**/.wasdengine/music.json'],
+  secrets: ['.env', '.env.*', '!.env.example', '*.pem'], maxFileBytes: 1024 * 1024, keptDir: '.wasdengine/kept',
 }
 /** Bytes over {@link excludes}' size limit. */
 const LARGE = 2 * 1024 * 1024
@@ -29,9 +30,9 @@ async function open(name = 'store', folder = project, rules = excludes): Promise
   return await VersionStore.open(git.path, join(root, name), folder, rules, limits, new AbortController().signal)
 }
 
-/** Open the project's store as an app did that had no patterns for secrets, whose versions hold them. */
+/** Open the project's store as an app did that had no patterns for caches or secrets, whose versions hold them. */
 async function openEarlier(): Promise<VersionStore> {
-  return await open('store', project, { ...excludes, secrets: [] })
+  return await open('store', project, { ...excludes, caches: [], secrets: [] })
 }
 
 /** The files a version holds. */
@@ -577,7 +578,7 @@ describe.skipIf(git === undefined)('VersionStore', { timeout: 120_000 }, () => {
     const store = await open()
     expect(await filesOf(store, played)).toEqual(expect.arrayContaining(['Binaries/Mac/Race', 'Race.uproject', 'Saved/Logs/Race.log']))
     // Holding them is no reason to keep a version from uploading.
-    expect(await store.holdsSecrets(played)).toBe(false)
+    expect(await store.holdsDropped(played)).toBe(false)
     await writeFile(log, 'a new log\n')
     expect((await store.snapshot(meta('timer'))).created).toBe(false)
     await writeFile(join(project, 'enemy.gd'), 'extends Node\n')
@@ -631,6 +632,76 @@ describe.skipIf(git === undefined)('VersionStore', { timeout: 120_000 }, () => {
     expect(await store.changes((await store.snapshot(meta('timer'))).version)).toEqual([{ path: 'Saved/Logs/Race.log', change: 'deleted' }])
   })
 
+  it('keeps the caches of games below the project folder out of versions, also in a nested Git repository, and their records in', async () => {
+    const files = { 'project.godot': 'config_version=5\n', '.wasdengine/music.json': '{}\n' }
+    for (const folder of ['game', 'demos/cloned']) {
+      await writeFiles(join(project, folder), { ...files, '.godot/imported/x.ctex': 'cache', '.wasdengine/sheets/props.png': 'sheet' })
+    }
+    await userGit(join(project, 'demos', 'cloned'), 'init', '--quiet', '--template=')
+    // The patterns of caches match nothing in the project folder itself, where `patterns` alone decide.
+    await writeFiles(project, { '.godot/uid_cache.bin': 'cache', '.wasdengine/later.json': '{}\n' })
+    const store = await open()
+    expect(await filesOf(store, (await store.snapshot(meta('timer'))).version)).toEqual([
+      '.wasdengine/later.json', 'demos/cloned/.wasdengine/music.json', 'demos/cloned/project.godot', 'game/.wasdengine/music.json',
+      'game/project.godot', 'project.godot', 'scenes/main.tscn',
+    ])
+  })
+
+  it('leaves the caches of a game below the project folder as the project has them, also where versions of an earlier release hold them', async () => {
+    const cache = join(project, 'game', '.godot', 'uid_cache.bin')
+    const earlier = await openEarlier()
+    const { version: before } = await earlier.snapshot(meta('turn-start'))
+    await writeFiles(join(project, 'game'), {
+      'project.godot': 'config_version=5\n', 'player.gd': 'one\n', '.godot/uid_cache.bin': 'cache 1', '.godot/imported/old.ctex': 'texture',
+      '.wasdengine/music.json': '{}\n', '.wasdengine/web/index.pck': 'build 1',
+    })
+    const { version: made } = await earlier.snapshot({ ...meta('turn'), turnStart: before.id })
+    await writeFiles(join(project, 'game'), { 'player.gd': 'two\n', '.godot/uid_cache.bin': 'cache 2', '.wasdengine/web/index.pck': 'build 2' })
+    const { version: played } = await earlier.snapshot({ ...meta('turn'), turnStart: made.id })
+    expect(await filesOf(earlier, played)).toEqual(expect.arrayContaining(['game/.godot/uid_cache.bin', 'game/.wasdengine/web/index.pck']))
+
+    // The editor goes on with its cache, and deletes a file of it.
+    const store = await open()
+    await writeFile(cache, 'cache 3')
+    await rm(join(project, 'game', '.godot', 'imported'), { recursive: true })
+    expect(await store.snapshot(meta('timer'))).toEqual({ version: played, created: false })
+    await writeFile(join(project, 'game', 'enemy.gd'), 'enemy\n')
+    const { version: later } = await store.snapshot(meta('turn'))
+    expect(await filesOf(store, later)).toEqual([
+      'game/.wasdengine/music.json', 'game/enemy.gd', 'game/player.gd', 'game/project.godot', 'project.godot', 'scenes/main.tscn',
+    ])
+    expect(later.filesChanged).toBe(1)
+    expect(await store.changes(later)).toEqual([{ path: 'game/enemy.gd', change: 'added' }])
+    expect([await store.holdsDropped(played), await store.holdsDropped(later)]).toEqual([true, false])
+
+    expect(await store.applyChange(played, made)).toEqual({ changed: [{ path: 'game/player.gd', change: 'modified' }], kept: undefined })
+    await store.snapshot(meta('undo'))
+    // A restore writes no old cache beside the one that the editor keeps, not even a file or a folder that is gone from it.
+    await rm(join(project, 'game', '.wasdengine', 'web'), { recursive: true })
+    expect(await store.restore(played)).toEqual({
+      changed: [{ path: 'game/enemy.gd', change: 'deleted' }, { path: 'game/player.gd', change: 'modified' }], kept: undefined,
+    })
+    expect(await textsBelow(join(project, 'game'))).toEqual({
+      'project.godot': 'config_version=5\n', 'player.gd': 'two\n', '.godot/uid_cache.bin': 'cache 3', '.wasdengine/music.json': '{}\n',
+    })
+    await store.snapshot(meta('restore'))
+    expect((await store.restore(before)).changed.map(file => file.path)).toEqual(['game/.wasdengine/music.json', 'game/player.gd', 'game/project.godot'])
+    expect(await textsBelow(join(project, 'game'))).toEqual({ '.godot/uid_cache.bin': 'cache 3' })
+  })
+
+  it('writes the caches that a version of an earlier release holds where the project folder lacks their game', async () => {
+    await writeFiles(join(project, 'game'), { 'project.godot': 'config_version=5\n', '.godot/uid_cache.bin': 'cache 1' })
+    const { version } = await (await openEarlier()).snapshot(meta('turn'))
+    await rm(join(project, 'game'), { recursive: true })
+    const store = await open()
+    await store.snapshot(meta('timer'))
+    expect((await store.restore(version)).changed).toEqual([
+      { path: 'game/.godot/uid_cache.bin', change: 'added' }, { path: 'game/project.godot', change: 'added' },
+    ])
+    expect(await readFile(join(project, 'game', '.godot', 'uid_cache.bin'), 'utf8')).toBe('cache 1')
+    expect(await filesOf(store, (await store.snapshot(meta('restore'))).version)).toEqual(['game/project.godot', 'project.godot', 'scenes/main.tscn'])
+  })
+
   it('stops versioning the files that hold secrets which an earlier version holds, and leaves them on disk', async () => {
     await mkdir(join(project, 'keys'))
     await writeFile(join(project, '.env'), 'KEY=1\n')
@@ -646,7 +717,7 @@ describe.skipIf(git === undefined)('VersionStore', { timeout: 120_000 }, () => {
     const store = await open()
     const { version: after } = await store.snapshot(meta('turn'))
     expect(await filesOf(store, after)).toEqual(['.env.example', '.gitignore', 'keys/public.pem', 'notes.txt', 'project.godot', 'scenes/main.tscn'])
-    expect([await store.holdsSecrets(before), await store.holdsSecrets(after)]).toEqual([true, false])
+    expect([await store.holdsDropped(before), await store.holdsDropped(after)]).toEqual([true, false])
     // A secret that versions stopped holding was not deleted.
     expect(await store.changes(after)).toEqual([{ path: '.gitignore', change: 'added' }, { path: 'notes.txt', change: 'modified' }])
     expect(after.filesChanged).toBe(2)
@@ -666,7 +737,7 @@ describe.skipIf(git === undefined)('VersionStore', { timeout: 120_000 }, () => {
     expect(await store.snapshot(meta('timer'))).toEqual({ version: before, created: false })
     const { version: after } = await store.snapshot(meta('timer'), { force: true })
     expect(after).toMatchObject({ basedOn: before.id, filesChanged: 0 })
-    expect(await store.holdsSecrets(after)).toBe(false)
+    expect(await store.holdsDropped(after)).toBe(false)
   })
 
   it('restores an earlier version without changing the secrets the folder has, and gives back one that it lacks', async () => {

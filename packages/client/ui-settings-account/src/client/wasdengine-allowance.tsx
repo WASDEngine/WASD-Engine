@@ -276,7 +276,7 @@ export function WasdengineUsageResets({ allowance, resets, t, askUsageReset }: W
 export interface WasdengineAutoRechargeProps {
   /** The account's auto recharge, as the last balance read reported it. */
   readonly recharge: AccountAutoRecharge
-  /** When the usage refreshes, and with it what auto recharge may charge in a month; absent while the service names no time. */
+  /** When the usage refreshes; absent while the service names no time, as on Free. */
   readonly refreshesAt: string | undefined
   /** The account copy. */
   readonly t: Translate
@@ -446,12 +446,14 @@ function untilTermsCount(enabled: boolean, unsaved: boolean): keyof typeof NEXT_
 
 /**
  * What the row says of the next charge, where the terms alone do not: while auto recharge is on, that the limit of the
- * month leaves no room for one, until when, and whether a higher limit would; or else, while less AI usage is left already
- * than the terms allow, which the page shows as a percent alone, that the next use of AI charges the card.
+ * month leaves no room for one, until when, which the service names for the saved terms alone, and whether a higher limit
+ * would; or else, while less AI usage is left already than the terms allow, which the page shows as a percent alone, that
+ * the next use of AI charges the card.
  * @param terms - when the card is charged, how much, and the most in a month, as they are saved or as the sliders stand.
  * @param choice - what the account may choose, and what auto recharge charged this month.
  * @param once - what has to happen before the terms count: nothing, the switch turned on, or the sliders saved.
- * @param refreshesAt - when a new month of charges starts; absent while the service names no time.
+ * @param refreshesAt - when the usage refreshes, which is when the card is charged again unless the service names another
+ * day (`choice.chargesAgainAt`); absent while the service names no time.
  * @param t - the account copy.
  * @returns the line under the rule, or undefined while there is nothing to say.
  */
@@ -459,10 +461,13 @@ function nextCharge(
   { belowCents, chargeCents, limitCents }: AccountRechargeTerms, choice: AccountRechargeChoice, once: keyof typeof NEXT_CHARGE,
   refreshesAt: string | undefined, t: Translate,
 ): string | undefined {
-  const { chargedCents, chargesFromCents, noMoreCharges } = choice
+  const { chargedCents, chargesFromCents, chargesAgainAt = refreshesAt, noMoreCharges } = choice
   if (noMoreCharges === true || chargedCents + chargeCents > limitCents) {
-    if (once === 'switchedOn' || refreshesAt === undefined) return undefined
-    const values = { charged: dollars(chargedCents), date: refreshDay(refreshesAt) }
+    if (once === 'switchedOn') return undefined
+    const charged = dollars(chargedCents)
+    if (once === 'saved') return t('autoRechargeReachedOnceSaved', { charged })
+    if (chargesAgainAt === undefined) return undefined
+    const values = { charged, date: refreshDay(chargesAgainAt) }
     return higherLimitHelps(choice, chargeCents) ? t('autoRechargeReachedRaise', values) : t('autoRechargeReached', values)
   }
   if (chargesFromCents === undefined || belowCents < chargesFromCents) return undefined
@@ -700,7 +705,7 @@ function RechargeRule({ choice, terms, on, disabled, ids, label, groupRef, t, on
  * account choose nothing, the row says what each recharge costs, while that is reported. What the account buys once, in
  * the chat or at the sidebar foot, is not sold here. Turning auto recharge on without a saved card opens the account
  * service's card page in the browser and keeps a link to it, until a balance read reports auto recharge on; returning to
- * the app reads the balance again. A failed charge's reason, which turned auto recharge off, shows under the switch.
+ * the app reads the balance again. Why auto recharge turned off by itself shows under the switch.
  * @param props - the reported state, the account copy, and the account operations.
  * @returns the divider and the rows of the switch.
  */
@@ -767,6 +772,17 @@ export function WasdengineAutoRecharge(
     {sliders.unsaved === 'failed' && <span className={css.warning} role="alert">{t('autoRechargeError')}</span>}
     {sliders.unsaved === 'off' && !enabled && <span className={css.warning} role="alert">{t('autoRechargeOff')}</span>}
   </>
+}
+
+/**
+ * Why auto recharge turned off by itself, for an account that has no switch to turn it on again, as on Free.
+ * @param props - why it did, as the last balance read reported it, and the account copy.
+ * @returns the row, under a line.
+ */
+export function WasdengineRechargeFailure({ reason, t }: { reason: string; t: Translate }) {
+  return <div className={css.rechargeFoot}>
+    <span className={css.warning} role="status">{t('autoRechargeStopped', { reason })}</span>
+  </div>
 }
 
 /**

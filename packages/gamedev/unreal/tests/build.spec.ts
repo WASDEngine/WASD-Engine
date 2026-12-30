@@ -369,6 +369,21 @@ describe('stageGame', () => {
     })
   })
 
+  it.skipIf(process.platform === 'win32').each(['mac', 'windows'] as const)('names the program of a Mac game made on %s in NFD, as macOS looks for it', async (system) => {
+    const made = await setUp({}, {}, system)
+    const project = { ...made.project, name: 'M\u00fcller' }
+    const { files } = await stage({ ...made, project }, { target: GAME_TARGETS.macos, ...system === 'windows' ? { support: MAC_ADD_ON } : {} })
+    expect(Object.keys(files).filter(file => file.startsWith('Contents/MacOS/'))).toEqual(['Contents/MacOS/Mu\u0308ller'])
+    expect(files['Contents/Info.plist']!.toString()).toContain('<string>M\u00fcller</string>')
+  })
+
+  it('writes the name of a project into its app as it is, with characters that JavaScript or a property list reads otherwise', async () => {
+    const made = await setUp({}, {}, 'windows')
+    const project = { ...made.project, name: 'Cash$$ & Co' }
+    const { files } = await stage({ ...made, project }, { target: GAME_TARGETS.macos, support: MAC_ADD_ON })
+    expect(files['Contents/Info.plist']!.toString()).toContain('<string>Cash$$ &amp; Co</string>')
+  })
+
   it.each(['mac', 'windows'] as const)('makes a game for browsers on %s with the add-on, whose page is at the top', async (system) => {
     const made = await setUp({}, {}, system)
     const { program, files } = await stage(made, { target: GAME_TARGETS.web, support: WEB_ADD_ON })

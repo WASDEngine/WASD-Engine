@@ -185,7 +185,7 @@ describe('WASD Engine out-of-usage tile', () => {
     )
     expect(screen.getByRole('region').getAttribute('data-wasdengine-usage-tile')).toBe('more')
     expect(shown()).toEqual([
-      UNTIL, ...PAID_ON_STRIPE, 'Auto recharge turned off because its last charge failed: Your card was declined.', '[* Buy for $10]',
+      UNTIL, ...PAID_ON_STRIPE, 'Auto recharge turned off: Your card was declined.', '[* Buy for $10]',
     ])
     fireEvent.click(screen.getByRole('button', { name: 'Buy for $10' }))
     expect(buyMore.mock.calls).toEqual([[once, false]])
@@ -340,6 +340,15 @@ describe('WASD Engine out-of-usage tile', () => {
     // While it is off, its limit stops nothing.
     mountTile(account({ ...pro, buyCredits: once, autoRecharge: { ...capped, enabled: false } }), { desktop: true })
     expect(shown().slice(0, 5)).toEqual([UNTIL, ...PURCHASE])
+  })
+
+  it('says to a Free account, which has no switch, that auto recharge turned off because its charge failed', () => {
+    const rechargeFailure = 'Your card was declined.'
+    mountTile(account({ ...free, nextPlan: toPro, rechargeFailure }), { desktop: true })
+    expect(shown().slice(0, 4)).toEqual([
+      copy.usageTileCreditsTitle, 'Auto recharge', `Auto recharge turned off: ${rechargeFailure}`, 'Pro plan',
+    ])
+    expect(screen.queryByText(/turn it on again/iu)).toBeNull()
   })
 
   it('names a plan without a button where no page sells it', () => {

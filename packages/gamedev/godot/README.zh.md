@@ -420,7 +420,7 @@ Web 模板是 WASD Engine 构建的 Godot 单线程 Web 发布模板，修复了
 <a id="desktop-export"></a>
 ### 桌面版导出
 
-`ctx.godot.exportDesktop({ projectDir, platform, outputDir }, signal)` 为其他 Host 插件把项目导出为 `windows` 或 `macos` 版本，例如 WASD Engine 插件，其 `wasd_export_desktop` 与 `wasd_release_game` 工具会调用它。与网页版一样，[其他引擎](#other-engines)的插件导出该引擎的项目。对于 Godot 项目，一个无窗口的 Godot 进程以预设 `WASD Engine Windows` 或 `WASD Engine macOS` 运行 `--export-release`，并在 `outputDir` 中写入一个 ZIP 文件，以去掉文件系统不接受字符的 `application/config/name` 命名，否则为 `Game.zip`：Windows 版是一个嵌入了游戏数据包并带有项目图标的 64 位 x86 `.exe`；macOS 版是游戏的通用应用包，适用于 Intel 与 Apple 芯片，经过临时签名、未经公证，其 bundle identifier 为项目为 macOS 保留的标识符（见下文的应用标识符）。打开了麦克风输入（`audio/driver/enable_input`）的项目（有语音聊天的游戏都会如此），其应用包还会带上麦克风用途说明（`MICROPHONE_USAGE`，macOS 询问玩家时会显示它）和音频输入授权。只有桌面导出会保留 `addons/wasd_native/`，即 WASD Engine 的多人游戏设置放入玩家主持的游戏和有语音聊天的游戏中的原生扩展，其库只适用于 macOS 和 Windows：Web、服务器和移动端预设都会排除它（`DESKTOP_ONLY_FILTER`）。预设文件、输出文件夹、`maxHeadlessProcesses` 位置、内存检查、错误行、Godot 报告的失败，以及超过 `exportTimeoutMs` 的导出的失败信息，都与 Web 导出相同。临时签名失败的 macOS 构建（Godot 以 `Built-in CodeSign failed with error` 报告，随后仍称导出完成）同样失败，因为 Apple 芯片的 Mac 不运行未签名的代码，`outputDir` 被清空。
+`ctx.godot.exportDesktop({ projectDir, platform, outputDir }, signal)` 为其他 Host 插件把项目导出为 `windows` 或 `macos` 版本，例如 WASD Engine 插件，其 `wasd_export_desktop` 与 `wasd_release_game` 工具会调用它。与网页版一样，[其他引擎](#other-engines)的插件导出该引擎的项目。对于 Godot 项目，一个无窗口的 Godot 进程以预设 `WASD Engine Windows` 或 `WASD Engine macOS` 运行 `--export-release`，并在 `outputDir` 中写入一个 ZIP 文件，以去掉文件系统不接受字符的 `application/config/name` 命名，否则为 `Game.zip`：Windows 版是一个嵌入了游戏数据包并带有项目图标的 64 位 x86 `.exe`；macOS 版是游戏的通用应用包，适用于 Intel 与 Apple 芯片，经过临时签名、未经公证，其 bundle identifier 为项目为 macOS 保留的标识符（见下文的应用标识符）。如果游戏名称含有带附加符号的字母，例如 ü 或 ゲ，插件随后会把应用包内的程序改名为该名称的 NFD 形式，即字母与符号分开：Godot 用 NFC 形式命名程序，而 macOS 会认为这样的应用已损坏。打开了麦克风输入（`audio/driver/enable_input`）的项目（有语音聊天的游戏都会如此），其应用包还会带上麦克风用途说明（`MICROPHONE_USAGE`，macOS 询问玩家时会显示它）和音频输入授权。只有桌面导出会保留 `addons/wasd_native/`，即 WASD Engine 的多人游戏设置放入玩家主持的游戏和有语音聊天的游戏中的原生扩展，其库只适用于 macOS 和 Windows：Web、服务器和移动端预设都会排除它（`DESKTOP_ONLY_FILTER`）。预设文件、输出文件夹、`maxHeadlessProcesses` 位置、内存检查、错误行、Godot 报告的失败，以及超过 `exportTimeoutMs` 的导出的失败信息，都与 Web 导出相同。临时签名失败的 macOS 构建（Godot 以 `Built-in CodeSign failed with error` 报告，随后仍称导出完成）同样失败，因为 Apple 芯片的 Mac 不运行未签名的代码，`outputDir` 被清空。
 
 要在本机测试 Godot 桌面版性能，可在 `wasd_export_desktop` 中传入 `benchmark: true`。导出器只在临时副本中将 [`wasd_benchmark.gd`](runtime/wasd_benchmark.gd) 设为自动加载脚本。源项目、普通导出和发布的构建保持原来的启动方式。导出时，如果这个项目只有一个正在运行的预览且已上报设置，性能测试版就会带上它的渲染设置和可用的场景路径。
 
@@ -591,7 +591,7 @@ Client 侧先挂载生成的 `godot` Remote，再挂载 UI；撤下时先撤 UI�
 | [`src/imports.ts`](src/imports.ts) | 运行、检查、脚本与其他插件的导入步骤，同一项目的导入步骤、检查与 Web 导出的执行顺序，以及项目自上次导入以来是否有改动 |
 | [`src/command.ts`](src/command.ts) | 运行到结束并收集输出的 Godot 命令：导入步骤、检查、导出以及实例组中的每个实例 |
 | [`src/export.ts`](src/export.ts) | Web、桌面版、移动端与专用服务器的导出预设和导出 |
-| [`src/zip.ts`](src/zip.ts) | 游戏构建的 ZIP 写入器 |
+| [`src/zip.ts`](src/zip.ts) | 游戏构建的 ZIP 写入器，以及为 Godot 写入的 ZIP 文件中的文件改名 |
 | [`src/web-clipboard.ts`](src/web-clipboard.ts) | Web 导出放入页面 head 的剪贴板脚本 |
 | [`src/android.ts`](src/android.ts) | Android 导出使用的 JDK 与 Android SDK、为其构建签名的密钥，以及其 Godot 进程的环境 |
 | [`src/ios.ts`](src/ios.ts) | iOS 导出的 Apple 开发者团队：这台 Mac 证书的 Team ID，以及占位值的删除 |

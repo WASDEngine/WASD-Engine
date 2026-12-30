@@ -5,7 +5,7 @@
 // count as project changes. Modes follow the Host's command lines: `--import` runs the import step, which writes the
 // class cache `.godot/global_script_class_cache.cfg` unless `classCache` is false and records `imported` at its end,
 // `--export-release` writes the configured export files next to the requested page, in subfolders as their names say,
-// its `partialFiles` before its `delayMs` and its `files` after it,
+// its `partialFiles` before its `delayMs` and its `files` after it, each as text or, in `{ base64 }`, as any bytes,
 // records the export presets, the `project.godot` it saw, the size of the boot splash image it names, and the Android
 // export's environment variables, appends the configured `appendProject` text to `project.godot` and `appendPresets` text
 // to `export_presets.cfg` when there are, and
@@ -521,9 +521,9 @@ async function runExport(section) {
   if (section.appendPresets !== undefined) appendFileSync(presets, section.appendPresets)
   await emitOutput(section)
   const writeFiles = (files) => {
-    for (const [name, text] of Object.entries(files ?? {})) {
+    for (const [name, content] of Object.entries(files ?? {})) {
       mkdirSync(dirname(join(dirname(page), name)), { recursive: true })
-      writeFileSync(join(dirname(page), name), text)
+      writeFileSync(join(dirname(page), name), typeof content === 'string' ? content : Buffer.from(content.base64, 'base64'))
     }
   }
   // As files that Godot is still writing when the Host's deadline stops it.

@@ -192,8 +192,13 @@ describe.skipIf(releaseRoot === '')('WASD Engine\'s own build of Unreal Engine',
       const folder = join(composition.work, 'glazier')
       const asset = '/Game/Glazier/Window'
       const file = join(folder, 'Content', 'Glazier', 'Window.uasset')
+      const frame = join(folder, 'Content', 'Glazier', 'Frame.uasset')
       const run = (code: string): Promise<string> => call('unreal_python', { project: 'glazier', code })
       const change = (): Promise<string> => run(`unreal.load_asset('${asset}').modify()`)
+      const move = (...names: string[]): Promise<string> => call('unreal_edit', {
+        project: 'glazier',
+        calls: names.slice(1).map((name, index) => ({ tool: 'AssetToolset.Move', args: { path: `/Game/Glazier/${names[index]}`, newPath: `/Game/Glazier/${name}` } })),
+      })
       await call('unreal_project', { name: 'Glazier', template: 'blank', project: 'glazier' })
       await writeFiles(join(folder, 'Plugins', 'Props'), {
         'Props.uplugin': JSON.stringify({ FileVersion: 3, CanContainContent: true }), 'Content/README.txt': 'Props of another studio.',
@@ -203,12 +208,26 @@ describe.skipIf(releaseRoot === '')('WASD Engine\'s own build of Unreal Engine',
         'glass = tools.create_asset("Glass", "/Props", unreal.Material, unreal.MaterialFactoryNew())',
         'window = tools.create_asset("Window", "/Game/Glazier", unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())',
         'unreal.MaterialEditingLibrary.set_material_instance_parent(window, glass)',
-      ].join('\n'))).toContain(`Saved ${asset}, /Props/Glass.`)
+        // Moving Wood saves this mesh, which uses the plugin too.
+        'frame = unreal.EditorAssetLibrary.duplicate_asset("/Engine/BasicShapes/Cube", "/Game/Glazier/Frame")',
+        'frame.set_material(0, glass)',
+        'frame.add_material(tools.create_asset("Wood", "/Game/Glazier", unreal.Material, unreal.MaterialFactoryNew()))',
+      ].join('\n'))).toContain(`Saved /Game/Glazier/Frame, ${asset}, /Game/Glazier/Wood, /Props/Glass.`)
+      // Unreal notices by itself too late that the mesh was saved, and saved again by the first move.
+      expect(await move('Wood', 'Oak', 'Pine')).toContain('2. EditorToolset.AssetToolset.Move: true')
       // The plugin is there, so the asset is saved like any other.
       expect(await change()).toContain(`Saved ${asset}.`)
       await call('unreal_stop', { project: 'glazier', editor: true })
 
       await rm(join(folder, 'Plugins'), { recursive: true })
+      const whole = await readFile(frame)
+      expect(await run('unreal.load_asset("/Game/Glazier/Frame").get_material(1).get_path_name()')).toContain('Value: "/Game/Glazier/Pine.Pine"')
+      expect(await move('Pine', 'Timber')).toContain('failed: This tool did not run. It saves assets by itself, even unchanged ones, and could save these, '
+        + 'which would lose for good what they use of missing plugins: /Game/Glazier/Frame (uses Props).')
+      expect((await readFile(frame)).equals(whole)).toBe(true)
+      await run('unreal.EditorLoadingAndSavingUtils.save_packages([unreal.load_package("/Game/Glazier/Frame")], False)')
+      await expect.poll(() => move('Pine', 'Timber'), { timeout: 60_000 }).toContain('AssetToolset.Move: true')
+
       const before = await readFile(file)
       expect(await change()).toContain(`Not saved: ${asset} (uses Props).`)
       const itself = [{ tool: 'AssetToolset.SaveAsset', args: { assetPath: asset } }]

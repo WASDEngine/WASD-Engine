@@ -118,7 +118,12 @@ describe('an export for Windows or macOS', () => {
       },
     })
     for (const platform of ['macos', 'windows'] as const) await exporter.exportDesktop({ projectDir: project, platform, outputDir: join(folder, platform) }, going)
-    expect(packed.map(({ prefix, programs }) => ({ prefix, programs }))).toEqual([{ prefix: 'Race.app/', programs: ['Contents/MacOS/Race'] }, {}])
+    const other = join(folder, 'work', 'other')
+    await writeFiles(other, { 'M\u00fcller.uproject': '{}' })
+    await exporter.exportDesktop({ projectDir: other, platform: 'macos', outputDir: join(folder, 'other') }, going)
+    expect(packed.map(({ prefix, programs }) => ({ prefix, programs }))).toEqual([
+      { prefix: 'Race.app/', programs: ['Contents/MacOS/Race'] }, {}, { prefix: 'M\u00fcller.app/', programs: ['Contents/MacOS/Mu\u0308ller'] },
+    ])
   })
 
   it('says why the build cannot make one for another system', async () => {

@@ -96,6 +96,11 @@ export interface AccountAllowance {
    * one that is still on is reported.
    */
   readonly autoRecharge?: AccountAutoRecharge
+  /**
+   * Why auto recharge turned off by itself, as after a charge that failed or a payment that was given back, for an account
+   * without {@link autoRecharge}, as on Free, where no switch turns it on again; absent otherwise.
+   */
+  readonly rechargeFailure?: string
   /** More AI usage that the account can buy once; absent while it cannot, as on Free and on the Unlimited tier. */
   readonly buyCredits?: AccountCreditsOffer
   /**
@@ -309,11 +314,11 @@ export interface AccountCancelFollowUp {
 export interface AccountAutoRecharge {
   /** Whether auto recharge is on. */
   readonly enabled: boolean
-  /** Why the last recharge failed, which turned auto recharge off; absent otherwise. */
+  /** Why it turned off by itself, as after a charge that failed or a payment that was given back; absent otherwise. */
   readonly failure?: string
   /**
-   * True while another recharge would take what auto recharge charged in the usage window past its limit, so it charges
-   * no more until the window ends or the account raises the limit; absent otherwise.
+   * True while another recharge would take what auto recharge charged this month past its limit, so it charges no more
+   * until {@link AccountRechargeChoice.chargesAgainAt} or until the account raises the limit; absent otherwise.
    */
   readonly capped?: true
   /** What each recharge charges the card; absent from services that do not report it. */
@@ -360,8 +365,14 @@ export interface AccountRechargeChoice {
    */
   readonly chargesFromCents?: number
   /**
-   * True once auto recharge charged the card `maxCharges` times this month, so that it charges no more until the next,
-   * whatever the limit; absent otherwise.
+   * While the limit has no room for another recharge, when it has again on these terms, as an ISO 8601 timestamp: a plan
+   * that started within the month does not start the limit over, so this may be another day than the one on which the
+   * plan's usage refreshes. Absent while the limit has room, and from services that do not report it.
+   */
+  readonly chargesAgainAt?: string
+  /**
+   * True once auto recharge charged the card `maxCharges` times this month, so that it charges no more until
+   * {@link chargesAgainAt}, whatever the limit; absent otherwise.
    */
   readonly noMoreCharges?: true
   /** How many images the AI usage of a recharge makes for each US dollar it charges, not rounded. */

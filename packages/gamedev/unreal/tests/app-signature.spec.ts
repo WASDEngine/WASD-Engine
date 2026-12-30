@@ -28,28 +28,32 @@ const FILES: Files = {
 const RECORDED = { sizes: { code: 5 * 2 ** 20 }, granted: DEVELOPMENT }
 
 /**
- * Write the app of a game `Race`.
- * @param options - its identifier, its program's sizes, its entitlements, and how many bytes its program ends with besides.
+ * Write the app of a game.
+ * @param options - its name, its identifier, its program's sizes, its entitlements, and how many bytes its program ends with
+ *   besides.
  * @returns the app as {@link signApp} takes it.
  */
-async function makeApp({ identifier = 'com.example.Race', sizes = {}, granted = SHIPPING, after = '' }: {
+async function makeApp({ name = 'Race', identifier = 'com.example.Race', sizes = {}, granted = SHIPPING, after = '' }: {
+  readonly name?: string
   readonly identifier?: string
   readonly sizes?: Sizes
   readonly granted?: string
   readonly after?: string
 } = {}): Promise<AppToSign> {
   const folder = await scratch()
-  const plist = '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>CFBundleExecutable</key><string>Race</string>'
+  const program = name.normalize('NFD')
+  const plist = `<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>CFBundleExecutable</key><string>${name}</string>`
     + `<key>CFBundleIdentifier</key><string>${identifier}</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>\n`
   await writeFiles(folder, { 'game.entitlements': granted })
-  await writeFiles(join(folder, 'Race.app', 'Contents'), { ...FILES, 'Info.plist': plist, 'MacOS/Race': Buffer.concat([macProgram(sizes), Buffer.from(after)]) })
-  await chmod(join(folder, 'Race.app', 'Contents', 'MacOS', 'Race'), 0o755)
-  return { app: join(folder, 'Race.app'), program: 'Race', identifier, entitlements: join(folder, 'game.entitlements') }
+  const app = join(folder, `${name}.app`)
+  await writeFiles(join(app, 'Contents'), { ...FILES, 'Info.plist': plist, [`MacOS/${program}`]: Buffer.concat([macProgram(sizes), Buffer.from(after)]) })
+  await chmod(join(app, 'Contents', 'MacOS', program), 0o755)
+  return { app, program, identifier, entitlements: join(folder, 'game.entitlements') }
 }
 
 /** Read the two files of an app that a signature writes. */
-async function signed(app: string): Promise<readonly [program: Buffer, files: string]> {
-  return [await readFile(join(app, 'Contents', 'MacOS', 'Race')), await readFile(join(app, 'Contents', '_CodeSignature', 'CodeResources'), 'utf8')]
+async function signed(app: string, program = 'Race'): Promise<readonly [program: Buffer, files: string]> {
+  return [await readFile(join(app, 'Contents', 'MacOS', program)), await readFile(join(app, 'Contents', '_CodeSignature', 'CodeResources'), 'utf8')]
 }
 
 describe('the signature of a Mac game\'s app', () => {
@@ -58,6 +62,10 @@ describe('the signature of a Mac game\'s app', () => {
     ['another length of its identifier', { identifier: 'com.example.Racing-game' }],
     ['a program whose last page is longer', { sizes: { link: 5000 } }],
     ['a program of many pages with all entitlements', RECORDED],
+    // macOS refuses each of these apps when its program is named in NFC.
+    ['a name with an umlaut', { name: 'M\u00fcller' }],
+    ['a Japanese name', { name: '\u30b2\u30fc\u30e0' }],
+    ['a Korean name', { name: '\uac8c\uc784' }],
   ])('is the one that codesign makes: %s', async (_what, options) => {
     const request = await makeApp(options)
     const apple = `${request.app}-by-apple.app`
@@ -68,7 +76,8 @@ describe('the signature of a Mac game\'s app', () => {
     const codesign = (...args: readonly string[]): Promise<unknown> => promisify(execFile)('/usr/bin/codesign', args)
     await codesign('--force', '--sign', '-', '--entitlements', plain, apple)
     await signApp(request, going)
-    const [[program, files], [theirProgram, theirFiles]] = [await signed(request.app), await signed(apple)]
+    const [program, files] = await signed(request.app, request.program)
+    const [theirProgram, theirFiles] = await signed(apple, request.program)
     expect(files).toBe(theirFiles)
     expect(program.equals(theirProgram)).toBe(true)
     await codesign('--verify', '--deep', '--strict', request.app)
