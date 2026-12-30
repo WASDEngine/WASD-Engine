@@ -2,9 +2,10 @@
 # the merge checklist name (wasdengine/FORK.md), the recorded-session snapshot replays, the runtime script tests, the
 # documentation checks of step 10, and, in jobs of their own, the hygiene gates and lint of step 8, the fork's Web e2e
 # of step 9, the game tools' end-to-end suites, and what only Windows can check: the packaging of the Unreal build, the
-# exit codes of Blender scripts, and the shells that run the Agent's commands.
+# exit codes of Blender scripts, the shells that run the Agent's commands, and the versions and backups of games with the
+# Git that the Desktop app ships there.
 # Upstream's CI targets DeepSeek's runners and secrets, so the fork deletes it; this workflow runs the part the fork
-# relies on, on macOS, where the fork is developed, apart from the last three jobs, which run on Windows.
+# relies on, on macOS, where the fork is developed, apart from the last four jobs, which run on Windows.
 #
 # Actions are pinned to full commit SHAs (the release is noted beside each).
 name: WASD checks
@@ -427,3 +428,65 @@ jobs:
       - name: Agent terminals
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: pnpm exec vitest run packages/experimental/terminal-panel/tests/wasdengine-shell-fallback.spec.ts
+
+  # Project history on Windows: the versions, restores, and backups of games, with the Git that the Desktop app ships
+  # there. Git for Windows reads its configuration, paths, and file names in ways of its own, so a store that works on
+  # macOS can fail in every game of every Windows computer. The suites run from source, so no build is needed.
+  project-history-windows:
+    name: Project history on Windows
+    runs-on: windows-2025
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Installs the pnpm release that package.json's packageManager names.
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # The pinned MinGit, which build.sh checks against its SHA-256, smoke-tests, and unpacks outside the package's own
+      # runtime folder, where the suites, which take the first Git on PATH, would pass over it. build.sh runs in Git Bash,
+      # which wasdengine/git/BUILD.md requires.
+      - name: Install the app's Git
+        shell: pwsh
+        run: |
+          & "$env:ProgramFiles\Git\bin\bash.exe" --noprofile --norc -eo pipefail -c 'wasdengine/git/build.sh --out "$RUNNER_TEMP/git-out" --install "$RUNNER_TEMP/git-runtime"'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "$env:RUNNER_TEMP\git-runtime\win32-x64\cmd" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      # Each case starts tens of Git processes, which Windows starts several times slower than macOS, so two files run at
+      # once. The runner names its own temporary folder by a short name, C:\Users\RUNNER~1, which differs from the long
+      # one that the code under test reads back.
+      - name: Versions, restores, and backups
+        shell: pwsh
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+        run: |
+          (Get-Command git).Source
+          git --version
+          pnpm exec vitest run --maxWorkers=2 `
+            packages/gamedev/git-runtime `
+            packages/gamedev/project-history/tests/git.spec.ts `
+            packages/gamedev/project-history/tests/git-lookup.spec.ts `
+            packages/gamedev/project-history/tests/held-files.spec.ts `
+            packages/gamedev/project-history/tests/store.spec.ts `
+            packages/gamedev/project-history/tests/history.spec.ts `
+            packages/gamedev/project-history/tests/sync.spec.ts `
+            packages/gamedev/project-history/tests/loader-composition.spec.ts `
+            packages/gamedev/project-history/tests/work.spec.ts `
+            packages/gamedev/project-history/tests/notes.spec.ts `
+            packages/gamedev/project-history/tests/unreal-plugins.spec.ts

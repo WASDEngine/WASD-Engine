@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { chmod, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, symlink, writeFile } from 'node:fs/promises'
-import { devNull, tmpdir } from 'node:os'
+import { tmpdir } from 'node:os'
 import { basename, dirname, join, posix, relative } from 'node:path'
 import { promisify } from 'node:util'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -43,7 +43,7 @@ async function filesOf(store: VersionStore, version: StoredVersion): Promise<str
 async function userGit(folder: string, ...args: string[]): Promise<void> {
   if (git === undefined) throw new Error('git is required')
   await run(git.path, ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], {
-    cwd: folder, env: { ...process.env, GIT_CONFIG_GLOBAL: devNull, GIT_CONFIG_NOSYSTEM: '1' },
+    cwd: folder, env: { ...process.env, GIT_CONFIG_GLOBAL: '', GIT_CONFIG_NOSYSTEM: '1' },
   })
 }
 
@@ -141,7 +141,7 @@ afterEach(async () => {
 })
 
 // Each test runs Git many times, which takes longer than the default limit on a busy computer.
-describe.skipIf(git === undefined)('VersionStore', { timeout: 30_000 }, () => {
+describe.skipIf(git === undefined)('VersionStore', { timeout: 120_000 }, () => {
   it('saves a version only when files changed and lists versions newest first', async () => {
     const store = await open()
     const first = await store.snapshot(meta('turn-start'))
@@ -183,7 +183,8 @@ describe.skipIf(git === undefined)('VersionStore', { timeout: 30_000 }, () => {
     // A pack exceeds its files' bytes by no more than its headers, even when its files do not compress.
     expect((await store.writePack([second.version.id], [], join(root, 'whole.pack'))).bytes).toBeLessThanOrEqual(whole + 1024)
     expect(await store.packBytes([second.version.id], [first.version.id])).toBeLessThan(4096)
-    expect(await store.objectBytes()).toBeGreaterThan(256 * 1024)
+    // Git counts whole KiB, rounded down: of the disk's blocks on a Mac, of the files' bytes on Windows.
+    expect(await store.objectBytes()).toBeGreaterThanOrEqual(256 * 1024)
   })
 
   it('keeps excluded folders, the project\'s own .git, and large new files out of versions', async () => {
@@ -718,6 +719,18 @@ describe.skipIf(git === undefined)('VersionStore', { timeout: 30_000 }, () => {
     expect(await store.applyChange(end, start)).toEqual({ changed: [{ path: 'notes.txt', change: 'modified' }], kept: undefined })
     expect(await readFile(join(project, 'notes.txt'), 'utf8')).toBe('one\n')
     expect(await readFile(join(project, '.env'), 'utf8')).toBe('KEY=3\n')
+  })
+
+  it('reads no Git configuration but the store\'s own', async () => {
+    const config = join(root, 'user-config')
+    await writeFile(config, '[core]\n\tautocrlf = true\n[alias]\n\tst = status\n')
+    vi.stubEnv('GIT_CONFIG_GLOBAL', config)
+    vi.stubEnv('GIT_CONFIG_SYSTEM', config)
+    const store = await open()
+    const entries = (await store.git.text(['config', '--list', '--show-scope', '-z'])).split('\0')
+    const scopes = new Set(entries.filter((_, index) => index % 2 === 0 && index < entries.length - 1))
+    expect([...scopes].sort()).toEqual(['command', 'local'])
+    expect((await store.git.text(['config', '--get', 'core.autocrlf'])).trim()).toBe('false')
   })
 
   it('leaves out what the user\'s own Git ignores outside .gitignore files: its info/exclude and the global ignore file', async () => {

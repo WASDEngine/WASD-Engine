@@ -22,6 +22,9 @@
       "path": "../../account/deepseek-account"
     },
     {
+      "path": "../../api/workspace-controller/tsconfig.host.json"
+    },
+    {
       "path": "../../core/agent"
     },
     {
