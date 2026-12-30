@@ -15,7 +15,7 @@ import { CREATOR_FILES, CREATOR_PLUGINS, OPTIONAL } from './creator-files.ts'
 import { fakeEngine, fakePlatform } from './fake-build.ts'
 import { fakeCommands } from './fake-unreal.ts'
 import { going, scratch, writeFiles } from './scratch.ts'
-import { MANIFEST, network, PARTS, plugin, published, RUNTIME, sha256, SOURCE, TARGET, targetArchives, unpack, VERSION, type TestTarget } from './test-release.ts'
+import { MAC_TARGET, MANIFEST, network, PARTS, plugin, published, RUNTIME, sha256, SOURCE, TARGET, targetArchives, unpack, VERSION, type TestTarget } from './test-release.ts'
 
 const OTHER = 'fedcba9876543210'
 const THIRD = '00112233aabbccdd'
@@ -452,10 +452,23 @@ describe('the add-on that packages games for another system', () => {
     expect(asked.filter(url => url === MANIFEST)).toHaveLength(1)
     const offline = await installed(TARGET, { download: network(new Map()) })
     expect(await offline.own.missingTargets(going)).toEqual([])
-    const windows = await installer(published({ windows: true, target: TARGET }), { platform: fakePlatform('windows') })
-    await windows.own.install(SOURCE, () => undefined, going)
-    // A PC packages games for Windows without one, and none for Macs.
-    expect(await windows.own.missingTargets(going)).toEqual([])
+  })
+
+  it('is missing from the build of a Windows PC that was there before the release had one for Mac games', async () => {
+    const platform = fakePlatform('windows')
+    const { own, root } = await installer(published({ windows: true, target: TARGET }), { platform })
+    await own.install(SOURCE, () => undefined, going)
+    // A PC packages games for Windows without an add-on, and the Mac's is not for it.
+    expect(await own.missingTargets(going)).toEqual([])
+    expect(await own.targetUnavailable('macos', going)).toBe('WASD Engine\'s own build of Unreal Engine cannot package games for macOS on this computer yet.')
+    const later = new OwnBuildInstaller({
+      platform, version: VERSION, manifestUrl: MANIFEST, manifestSha256: '', root, local: undefined, unpack, freeBytes: () => Promise.resolve(1e12),
+      download: network(published({ windows: true, target: TARGET, windowsTarget: MAC_TARGET })),
+    })
+    expect(await later.missingTargets(going)).toEqual(['macos'])
+    expect(await later.installTarget('macos', going)).toMatchObject({ id: MAC_TARGET.id, metal: 'MetalStandIn' })
+    expect(await readFile(join(root, VERSION, 'Engine', 'Binaries', 'Mac', 'UnrealGame-Mac-Shipping'), 'utf8')).toBe('mac game')
+    expect(await later.missingTargets(going)).toEqual([])
   })
 
   it('continues after a cut off download, and installs nothing before everything is there', async () => {

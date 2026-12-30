@@ -1,7 +1,7 @@
 /** Exports of an Unreal project's game: one ZIP file for Windows or macOS, a folder for browsers, and why a computer cannot make one. */
 import { readdir, readFile, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { GameEngineExporter, GameExportPlatform } from '@deepseek-ai/dsh-godot'
+import type { GameEngineExporter, GameExportPlatform, GameZipRequest } from '@deepseek-ai/dsh-godot'
 import { unzipSync } from 'fflate'
 import { describe, expect, it } from 'vitest'
 // The Godot plugin's service writes the ZIP files.
@@ -9,9 +9,12 @@ import { writeZip } from '../../godot/src/zip.ts'
 import { gameExporter, type ExportHost } from '../src/export.ts'
 import { exists } from '../src/files.ts'
 import { WorkFolders } from '../src/work-folders.ts'
-import { REDIST, WEB_ADD_ON, WINDOWS_ADD_ON, WINDOWS_BINARIES, type FakeSystem } from './fake-build.ts'
+import { MAC_ADD_ON, REDIST, WEB_ADD_ON, WINDOWS_ADD_ON, WINDOWS_BINARIES, type FakeSystem } from './fake-build.ts'
 import { fakeCommands, installFakeUnreal, type FakeUnreal, type FakeUnrealConfig } from './fake-unreal.ts'
 import { going, scratch, writeFiles } from './scratch.ts'
+
+/** The add-on for each system. */
+const ADD_ONS = { windows: WINDOWS_ADD_ON, macos: MAC_ADD_ON, web: WEB_ADD_ON } as const satisfies Record<GameExportPlatform, object>
 
 interface Exporting extends FakeUnreal {
   readonly exporter: GameEngineExporter
@@ -47,7 +50,7 @@ async function setUp(options: {
     targetUnavailable: platform => Promise.resolve(platform === 'web' ? 'No browsers yet.' : undefined),
     requireTarget: (platform) => {
       asked.push(platform)
-      return Promise.resolve(platform === 'web' ? WEB_ADD_ON : WINDOWS_ADD_ON)
+      return Promise.resolve(ADD_ONS[platform])
     },
     endOutdated: ({ name }) => {
       asked.push(`editor of ${name}`)
@@ -90,16 +93,41 @@ describe('an export for Windows or macOS', () => {
     expect(await readdir(join(folder, 'data', 'exports'))).toEqual([])
   })
 
-  it('is the one for Windows alone on a Windows PC, without a word on what it needs', async () => {
+  it('is made for both on a Windows PC too, with a word on what the one for Macs needs', async () => {
     const { exporter, project, folder, asked } = await setUp({ system: 'windows' })
-    const made = await exporter.exportDesktop({ projectDir: project, platform: 'windows', outputDir: join(folder, 'out') }, going)
-    expect(made.warnings).toEqual([])
+    const windows = await exporter.exportDesktop({ projectDir: project, platform: 'windows', outputDir: join(folder, 'out') }, going)
+    expect(windows.warnings).toEqual([])
     expect(Object.keys(await unzip(join(folder, 'out', 'Race.zip')))).toContain('Race.exe')
     expect(asked).toEqual(['editor of Race'])
+    const macos = await exporter.exportDesktop({ projectDir: project, platform: 'macos', outputDir: join(folder, 'mac') }, going)
+    expect(macos).toMatchObject({ platform: 'macos', entry: 'Race.zip', warnings: ['The macOS build runs on Macs with an Apple M2 or later and macOS 15 or later.'] })
+    const app = await unzip(join(folder, 'mac', 'Race.zip'))
+    expect(Object.keys(app)).toEqual(expect.arrayContaining(['Race.app/Contents/MacOS/Race', 'Race.app/Contents/_CodeSignature/CodeResources']))
+    expect(asked).toEqual(['editor of Race', 'macos', 'editor of Race'])
+  })
+
+  it('hands a Mac game\'s program on as one that may run, which a Windows disk cannot tell', async () => {
+    const packed: GameZipRequest[] = []
+    const { exporter, project, folder } = await setUp({
+      system: 'windows',
+      host: {
+        writeZip: (request, signal) => {
+          packed.push(request)
+          return writeZip(request, signal)
+        },
+      },
+    })
+    for (const platform of ['macos', 'windows'] as const) await exporter.exportDesktop({ projectDir: project, platform, outputDir: join(folder, platform) }, going)
+    expect(packed.map(({ prefix, programs }) => ({ prefix, programs }))).toEqual([{ prefix: 'Race.app/', programs: ['Contents/MacOS/Race'] }, {}])
+  })
+
+  it('says why the build cannot make one for another system', async () => {
+    const { exporter, project, folder, programs } = await setUp({ system: 'windows', host: { targetUnavailable: () => Promise.resolve('No Macs yet.') } })
     await expect(exporter.exportDesktop({ projectDir: project, platform: 'macos', outputDir: join(folder, 'mac') }, going)).rejects.toMatchObject({
-      code: 'GAME_EXPORT_UNAVAILABLE', message: 'Unreal Engine packages games for macOS only on a Mac.',
+      code: 'GAME_EXPORT_UNAVAILABLE', message: 'No Macs yet.',
     })
     expect(await exists(join(folder, 'mac'), 'folder')).toBe(false)
+    expect(await programs()).toEqual([])
   })
 
   it('leaves an earlier one as it is when the packaging fails', async () => {
@@ -191,11 +219,10 @@ describe('why a computer cannot export a game', () => {
     return found
   }
 
-  it('is told by the build\'s add-ons, and for macOS on Windows by the system alone', async () => {
-    expect(await reasons(await setUp())).toEqual({ web: 'No browsers yet.' })
-    expect(await reasons(await setUp({ system: 'windows' }))).toEqual({
-      macos: 'Unreal Engine packages games for macOS only on a Mac.', web: 'No browsers yet.',
-    })
+  it('is told by the build\'s add-ons, and there is none for the computer\'s own system', async () => {
+    const host: Partial<ExportHost> = { targetUnavailable: platform => Promise.resolve(`None for ${platform}.`) }
+    expect(await reasons(await setUp({ host }))).toEqual({ windows: 'None for windows.', web: 'None for web.' })
+    expect(await reasons(await setUp({ system: 'windows', host }))).toEqual({ macos: 'None for macos.', web: 'None for web.' })
   })
 
   it('is for the export itself to tell without an engine that is ready', async () => {

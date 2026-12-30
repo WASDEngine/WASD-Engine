@@ -89,6 +89,12 @@ export interface AudioToolHost {
    */
   revealTarget(agent: Agent): Agent
   /**
+   * The folder an Agent's Session works in now, from which the Session's Audio tab names the sounds it lists.
+   * @param agent - the Agent.
+   * @returns the absolute folder.
+   */
+  folderOf(agent: Agent): string
+  /**
    * Open a sound in the Session's Audio tab of the windows that may read the Session.
    * @param reveal - the Session and the sound.
    */
@@ -311,7 +317,7 @@ async function reviewSound(
   const shown = args.show === true
   if (shown) {
     const watched = host.revealTarget(agent)
-    host.reveal({ sessionId: watched.id, path: windowPath(watched.session.header.cwd, target.absolute) })
+    host.reveal({ sessionId: watched.id, path: windowPath(host.folderOf(watched), target.absolute) })
   }
   return {
     path: target.path,

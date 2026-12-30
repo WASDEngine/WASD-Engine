@@ -11,12 +11,13 @@ import AgentRegistry, { type Agent, type Model } from '@deepseek-ai/dsh-agent'
 import { createInboxStub, createUnpublishedSession, MemorySessionDataService, provideWorkingDirectoryFixture, registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { AttachmentId, type ImageAttachmentRef, type SaveImageAttachment } from '@deepseek-ai/dsh-attachment'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
-import { SessionId } from '@deepseek-ai/dsh-session'
+import { type Session, SessionId } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import ToolRuntime, { type ToolExecutionResult } from '@deepseek-ai/dsh-tools'
+import { vi } from 'vitest'
 import * as GameAudio from '../src/index.ts'
 import type { AudioMeasureEvent, AudioMeasurements, AudioMeasureResult, AudioReveal } from '../src/types.ts'
 import { pcmWav } from './signals.ts'
@@ -65,6 +66,13 @@ export interface Composition {
    * @returns closes the window.
    */
   openWindow(answer: WindowAnswer): () => void
+  /**
+   * Move an Agent's Session to another folder, as the Host does when the Session enters a worktree. The folder in the
+   * Session's header stays the one the Session started in.
+   * @param agent - the Agent.
+   * @param folder - absolute path of the folder.
+   */
+  moveTo(agent: Agent, folder: string): void
   cleanup(): Promise<void>
 }
 
@@ -105,6 +113,12 @@ export async function compose(config: Partial<GameAudio.Config> = {}): Promise<C
   }
   const ctx = new Context()
   provideWorkingDirectoryFixture(ctx, work)
+  const moved = new Map<Session, string>()
+  const { workingDirectory } = ctx
+  const started = workingDirectory.get.bind(workingDirectory)
+  const folderOf = (session: Session): string => moved.get(session) ?? started(session)
+  vi.spyOn(workingDirectory, 'get').mockImplementation(folderOf)
+  vi.spyOn(workingDirectory, 'ensure').mockImplementation(agent => Promise.resolve(folderOf(agent.session)))
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
   await ctx.plugin(SessionProjectionRegistry)
@@ -139,6 +153,9 @@ export async function compose(config: Partial<GameAudio.Config> = {}): Promise<C
         requests.push(request)
         return typeof answer === 'function' ? await answer(request) : answer
       })
+    },
+    moveTo(agent, folder) {
+      moved.set(agent.session, folder)
     },
     async cleanup() {
       await ctx.fiber.dispose()

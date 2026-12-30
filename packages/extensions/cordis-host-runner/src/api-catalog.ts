@@ -10954,7 +10954,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'GameZipRequest',
-    declaration: 'export interface GameZipRequest {\n    readonly folder: string;\n    readonly files: readonly string[];\n    readonly prefix?: string;\n    readonly destination: string;\n}',
+    declaration: 'export interface GameZipRequest {\n    readonly folder: string;\n    readonly files: readonly string[];\n    readonly programs?: readonly string[];\n    readonly prefix?: string;\n    readonly destination: string;\n}',
   },
   {
     name: 'GenerateOptions',

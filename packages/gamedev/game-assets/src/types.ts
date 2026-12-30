@@ -58,15 +58,12 @@ export interface AssetDrawOptions {
 
 /** One render request as the Host forwards it to a window: JSON fields only. */
 export interface AssetRenderRequest {
-  /**
-   * Workspace path of the asset to draw, never a Blender file: `/`-separated and relative to the folder in the
-   * Session's header, against which the window resolves the Session's paths, or absolute for a file outside it.
-   */
+  /** Path of the asset to draw, never a Blender file: `/`-separated and relative to `root`. */
   readonly path: string
   /**
-   * Absolute folder that every file the window reads for the draw lies inside by its real path: the folder in the
-   * Session's header, or the calling agent's project folder when that lies outside it or the header names none. A
-   * relative `path` is relative to it; a file whose real path leads out of it, as through a link, is not read.
+   * Absolute folder that every file the window reads for the draw lies inside by its real path: the folder the calling
+   * Session works in, from which the window lists the Session's files, or the call's project folder when that lies
+   * outside it. A file whose real path leads out of it, as through a link, is not read.
    */
   readonly root: string
   /** Whether the asset is a picture or a model. */
@@ -286,7 +283,7 @@ export interface AssetRenderResult {
 export interface AssetReveal {
   /** The Session whose Assets tab opens: the calling agent's, or the root of its subagent tree. */
   readonly sessionId: SessionId
-  /** Workspace path of the asset, as {@link AssetRenderRequest.path} names it for this Session. */
+  /** Workspace path of the asset: relative to the folder the Session works in now, or absolute for a file outside it. */
   readonly path: string
   /** The clip or 2D animation to play, by name. */
   readonly animation?: string

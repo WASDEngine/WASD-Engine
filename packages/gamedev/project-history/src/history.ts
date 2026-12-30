@@ -11,18 +11,20 @@
  */
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { lstat, mkdir, readdir, readFile, realpath, rename, rm, stat, statfs, unlink } from 'node:fs/promises'
+import { lstat, mkdir, readdir, readFile, realpath, rm, stat, statfs, unlink } from 'node:fs/promises'
 import { hostname } from 'node:os'
 import { dirname, join } from 'node:path'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { z } from 'zod'
 import {
-  isGameProject, isNewProjectFolder, isReadOnlyCopy, newProjectId, PROJECT_FILE, readProjectFile, STATE_DIR, writeProjectFile,
+  createProjectFile, isGameProject, isNewProjectFolder, isReadOnlyCopy, newProjectId, PROJECT_FILE, readProjectFile, STATE_DIR,
+  writeProjectFile, type ProjectFile,
 } from './project-file.ts'
 import {
   VersionStore, writeAtomic, type RestoreOutcome, type RetentionPolicy, type StoreExcludes, type StoredVersion, type VersionMeta,
 } from './store.ts'
 import type { GitLimits } from './git.ts'
+import { renameHeldFolder } from './held-files.ts'
 import type { HistoryState, ProjectId, VersionId } from './types.ts'
 
 /** The mark of a downloaded project in its store, until its first conversation is told where its work came from. */
@@ -677,6 +679,17 @@ export class ProjectHistory {
   }
 
   /**
+   * Give the folder that WASD Engine just made for a new game its identity file, so that it counts as a game project
+   * whatever files the game gets: an agent connected through the MCP server opens no turn in it while it is empty, and
+   * a web game, or one in a folder below, has no engine's project file at its top. The folder gets no store until it
+   * opens; one that never counts gets no file, and one that opens meanwhile keeps the file that it gets then.
+   * @param directory - the new project folder.
+   */
+  async identify(directory: string): Promise<void> {
+    if (await isGameProject(directory)) await createProjectFile(directory, await this.startedHere(newProjectId()))
+  }
+
+  /**
    * Give a project a new id and another account's fingerprint, keeping its versions: the store moves to the new id,
    * and its sync record, which belongs to the old id, is deleted.
    * @param project - the project; no turn may run in it.
@@ -691,7 +704,7 @@ export class ProjectHistory {
       await writeProjectFile(project.directory, { id, account })
       await rm(join(this.storeDir(project.id), 'sync.json'), { force: true })
       await mkdir(join(this.options.dataRoot, 'stores'), { recursive: true })
-      await rename(this.storeDir(project.id), this.storeDir(id))
+      await renameHeldFolder(this.storeDir(project.id), this.storeDir(id), this.options.work.closing)
       // A copy that kept the identity file of the project it copies holds its own now.
       const binding = await this.bindingOf(id)
       if (binding?.copyOf !== undefined) await this.writeFolder(id, binding.directory, undefined)
@@ -797,10 +810,7 @@ export class ProjectHistory {
         id = file.id
       }
     }
-    if (ownFile) {
-      const account = await this.options.account().catch(() => undefined)
-      await writeProjectFile(directory, { id, ...(account === undefined ? {} : { account }) })
-    }
+    if (ownFile) await writeProjectFile(directory, await this.startedHere(id))
     // The binding comes before the store and the count, so a folder that keeps no versions yet, as one too large or
     // too large for its disk, keeps its id and its one store each time it opens, also a copy whose identity file stays.
     await this.writeFolder(id, directory, copyOf)
@@ -823,6 +833,12 @@ export class ProjectHistory {
       this.options.warn(`project-history: finishing an apply that was cut short in ${directory} failed: ${messageOf(error)}`)
     }
     return project
+  }
+
+  /** What the identity file of a project that starts here holds: its id and the account signed in, if any. */
+  private async startedHere(id: ProjectId): Promise<ProjectFile> {
+    const account = await this.options.account().catch(() => undefined)
+    return { id, ...(account === undefined ? {} : { account }) }
   }
 
   /**

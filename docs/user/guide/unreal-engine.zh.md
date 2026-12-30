@@ -24,9 +24,11 @@ WASD Engine 只运行自己的版本。你从 Epic 安装的 Unreal Engine 保�
 
 点击对话上方的**导出 / 分享**，即可在 WASD Engine 上发布游戏（放到探索页，或使用私密链接），或把它构建成 Windows、macOS 和网页版文件。发布包含你的电脑能做出的构建，发布说明会写明略去了哪些。
 
-- **macOS** 游戏需要用 Mac 构建，可在搭载 Apple M2 或更新芯片且运行 macOS 15 或更高版本的 Mac 上运行。
-- **Windows** 游戏可用 Windows 电脑或 Mac 构建。在 Mac 上构建的游戏需要支持 DirectX 12 的显卡。
-- **网页版**游戏可用 Mac 或 Windows 电脑构建，玩家需要支持 WebGPU 的浏览器。
+Mac 和 Windows 电脑都能构建这三种版本：
+
+- **macOS** 游戏可在搭载 Apple M2 或更新芯片且运行 macOS 15 或更高版本的 Mac 上运行。
+- **Windows** 游戏如果在 Mac 上构建，需要支持 DirectX 12 的显卡。
+- **网页版**游戏需要支持 WebGPU 的浏览器。
 
 第一次构建游戏时，Unreal 需要编译着色器，可能要花很长时间。手机版本和 WASD Engine 的多人游戏服务器只支持 Godot 游戏。
 

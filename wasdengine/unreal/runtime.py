@@ -2,11 +2,12 @@
 """Stage, package, install, and verify WASD Engine's Unreal runtime.
 
 build.sh and build_windows.py run these commands. BUILD.md describes the runtime's layout, runtime.json, its add-ons, and
-its manifests, selection.py which files of Unreal Engine the runtime takes, and windows_addon.py and web_addon.py which
-ones the add-ons take with which a Mac packages games for Windows and for browsers. The script needs only the standard
-library of Python 3.8 or newer. Staging for the Mac also runs install_name_tool, strip, and codesign, and staging the
-add-on for browsers Node.js. Every failure prints one "runtime.py: error:" line on stderr and exits with status 1. What
-it shares with the other tools' runtime scripts is in ../runtime_archive.py.
+its manifests, selection.py which files of Unreal Engine the runtime takes, and windows_addon.py, mac_addon.py, and
+web_addon.py which ones the add-ons take with which a Mac packages games for Windows, a Windows PC games for Macs, and both
+games for browsers. The script needs only the standard library of Python 3.8 or newer. Staging for the Mac also runs
+install_name_tool, strip, and codesign, and staging the add-on for browsers Node.js. Every failure prints one
+"runtime.py: error:" line on stderr and exits with status 1. What it shares with the other tools' runtime scripts is in
+../runtime_archive.py.
 """
 
 from __future__ import annotations
@@ -36,6 +37,7 @@ from typing import Any, Collection, Dict, List, NamedTuple, Optional, Tuple
 # python -I leaves this script's folder off sys.path.
 sys.path[:0] = [os.path.dirname(os.path.dirname(os.path.abspath(__file__))), os.path.dirname(os.path.abspath(__file__))]
 
+import mac_addon  # noqa: E402
 import selection  # noqa: E402
 import web_addon  # noqa: E402
 import windows_addon  # noqa: E402
@@ -77,11 +79,12 @@ PLUGIN_FIELDS = ("source", *ARTIFACT_FIELDS)
 # (packages/gamedev/unreal/src/targets.ts reads it): the fields of every add-on, and that of each system.
 ADDON_FIELDS = ("id", "files", "bytes", "parts")
 DESCRIPTION_FIELDS = ("format", "id", "build", "gamePlugins", "shaderPlugins", "files")
-SYSTEM_FIELDS = {windows_addon.SYSTEM: "plugin", web_addon.SYSTEM: "web"}
+SYSTEM_FIELDS = {windows_addon.SYSTEM: "plugin", mac_addon.SYSTEM: "metal", web_addon.SYSTEM: "web"}
 SHA1_PATTERN = re.compile(r"^[0-9a-f]{40}\Z")
 # What the release notes say that an add-on holds.
 ADDON_NOTES = {
     windows_addon.SYSTEM: ("Windows", "the game program for Windows, and a plugin of WASD Engine that contains parts of Epic's code for Windows"),
+    mac_addon.SYSTEM: ("Macs", "the game program for Macs, and Unreal's packaging scripts for them"),
     web_addon.SYSTEM: ("browsers", "the game program for browsers, and the files of Epic's component for browsers that packaging reads"),
 }
 # The default assembly pipeline loads Creator's runtime modules, the SDK and facial rig in packaged games.
@@ -106,8 +109,6 @@ SOURCE_PATTERN = re.compile(r"^[0-9a-f]{16}\Z")
 GAME = "WasdGame"
 EPIC_GAME = "UnrealGame"
 SUFFIXES = {"Development": "", "Shipping": "-Mac-Shipping"}
-# The files of a packaged game's app beside its program, taken from the app that Xcode makes around the game program.
-GAME_APP = "GameApp"
 # What WASD Engine writes into Info.plist of each game's app: the game's name and the identifier of its app.
 APP_NAMES = {"CFBundleExecutable": "@NAME@", "CFBundleName": "@NAME@", "CFBundleIdentifier": "@IDENTIFIER@"}
 # The folder of WASD Engine's compiled plugin inside an installed runtime, followed by the 16 digits of its source.
@@ -293,8 +294,8 @@ def install_game_app(game: str, stage: str) -> None:
     for path in selection.files_below(contents, "."):
         name = os.path.normpath(path)
         if name.split(os.sep)[0] not in ("MacOS", "_CodeSignature"):
-            copy_file(os.path.join(contents, name), os.path.join(stage, GAME_APP, name))
-    plist = os.path.join(stage, GAME_APP, "Info.plist")
+            copy_file(os.path.join(contents, name), os.path.join(stage, selection.GAME_APP, name))
+    plist = os.path.join(stage, selection.GAME_APP, "Info.plist")
     with open(plist, "rb") as stream:
         info = plistlib.load(stream)
     write_text_atomic(plist, plistlib.dumps({**info, **APP_NAMES}, fmt=plistlib.FMT_XML).decode("utf-8"))
@@ -597,8 +598,38 @@ def finish_addon(stage: str, system: str, build: OwnBuild, description: Record) 
     record = {"format": FORMAT, "build": build.record["build"], **description, "files": files}
     record["id"] = content_digits(stage, files, json_text(record))
     name = description_file(system)
+    os.makedirs(os.path.join(stage, os.path.dirname(name)), exist_ok=True)
     write_text_atomic(os.path.join(stage, name), json_text(parse_description(record, system, name)))
     log(f"collected {len(files)} files of the add-on {record['id']}, with which {build.folder} packages games for {system}")
+
+
+def read_other_build(build: OwnBuild, folder: str) -> Record:
+    """Read the runtime.json of the other system's build, whose game program an add-on takes.
+
+    @param build: the build that the add-on joins.
+    @param folder: the folder of the other build.
+    @returns: the record.
+    @raises RuntimeToolError: when the builds differ in their version.
+    """
+    record = parse_runtime(read_json(os.path.join(folder, RUNTIME_FILE)), folder)
+    if [build.record[field] for field in ("version", "unreal", "build")] != [record[field] for field in ("version", "unreal", "build")]:
+        raise RuntimeToolError(f"{build.folder} and {folder} hold different versions of the build")
+    return record
+
+
+def addon_settings(build: OwnBuild, source: str) -> Dict[str, str]:
+    """List the settings files that an add-on brings from this repository.
+
+    @param build: the build that the add-on joins.
+    @param source: the add-on's folder below targets.
+    @returns: where each file is, by its path in the build.
+    @raises RuntimeToolError: when the build has one of them.
+    """
+    settings = {f"{selection.ENGINE}/{path}": os.path.join(source, path) for path in selection.files_below(source, "Config")}
+    held = sorted(filter(build.holds, settings))
+    if held:
+        raise RuntimeToolError(f"{build.folder} holds {', '.join(held)} already; an add-on only adds files")
+    return settings
 
 
 def command_stage_windows_addon(args: argparse.Namespace) -> None:
@@ -607,14 +638,9 @@ def command_stage_windows_addon(args: argparse.Namespace) -> None:
     @param args: parsed arguments with engine, mac, windows, source, plugin, and stage.
     """
     mac = start_addon(args.engine, args.mac, args.stage)
-    on_windows = parse_runtime(read_json(os.path.join(args.windows, RUNTIME_FILE)), args.windows)
-    if [mac.record[field] for field in ("version", "unreal", "build")] != [on_windows[field] for field in ("version", "unreal", "build")]:
-        raise RuntimeToolError(f"{args.mac} and {args.windows} hold different versions of the build")
+    on_windows = read_other_build(mac, args.windows)
     windows_addon.check_shaders(args.mac, args.windows, args.plugin)
-    settings = {f"{selection.ENGINE}/{path}": os.path.join(args.source, path) for path in selection.files_below(args.source, "Config")}
-    held = sorted(filter(mac.holds, settings))
-    if held:
-        raise RuntimeToolError(f"{args.mac} holds {', '.join(held)} already; an add-on only adds files")
+    settings = addon_settings(mac, args.source)
     needed = windows_addon.engine_files(args.engine, args.windows, sorted(set(on_windows["gamePlugins"]).difference(mac.record["plugins"])))
     files = {**{path: origin for path, origin in needed.items() if not mac.holds(path)}, **settings}
     # The add-on brings the compiled plugin, whose source is in this repository.
@@ -627,6 +653,29 @@ def command_stage_windows_addon(args: argparse.Namespace) -> None:
         # Packaging turns these on in the Mac build's editor. It lacks the others, whose shaders the add-on's plugin declares.
         "shaderPlugins": sorted(set(on_windows["shaderPlugins"]).intersection(mac.record["plugins"])),
         "plugin": windows_addon.PLUGIN,
+    })
+
+
+def command_stage_mac_addon(args: argparse.Namespace) -> None:
+    """Collect the add-on with which the Windows build packages games for Macs, and describe it in targets/macos.json.
+
+    @param args: parsed arguments with engine, windows, mac, source, metal, and stage.
+    """
+    build = start_addon(args.engine, args.windows, args.stage)
+    on_mac = read_other_build(build, args.mac)
+    mac_addon.check_shaders(args.windows, args.mac)
+    mac_addon.check_converters(args.engine, args.windows)
+    settings = addon_settings(build, args.source)
+    needed = mac_addon.engine_files(args.engine, args.mac)
+    files = {**{path: origin for path, origin in needed.items() if not build.holds(path)}, **settings}
+    files.update((path, args.metal) for path in mac_addon.METAL_TOOLS)
+    for path, origin in files.items():
+        copy_file(origin, os.path.join(args.stage, path))
+    finish_addon(args.stage, mac_addon.SYSTEM, build, {
+        "gamePlugins": on_mac["gamePlugins"],
+        # Packaging turns these on in the Windows build's editor, which declares the others' shaders anyway (check_shaders).
+        "shaderPlugins": sorted(set(on_mac["shaderPlugins"]).intersection(build.record["plugins"])),
+        "metal": mac_addon.METAL,
     })
 
 
@@ -709,8 +758,9 @@ def parse_description(value: Any, system: str, where: str) -> Record:
     """Validate the description of an add-on.
 
     gamePlugins names the plugins that the system's game program holds, and shaderPlugins those of them that packaging
-    must turn on. plugin names the editor plugin that cooks for Windows. web names what stands in for Emscripten's SDK,
-    the notices that every game carries, and the compressed copy of the game program with the SHA-1 of the program.
+    must turn on. plugin names the editor plugin that cooks for Windows, and metal the folder that stands in for Apple's
+    Metal Developer Tools. web names what stands in for Emscripten's SDK, the notices that every game carries, and the
+    compressed copy of the game program with the SHA-1 of the program.
 
     @param value: parsed targets/<system>.json.
     @param system: what the games run on.
@@ -732,6 +782,9 @@ def parse_description(value: Any, system: str, where: str) -> Record:
         require_string(program, "sha1", f"{place}.program", SHA1_PATTERN)
         named = [f"{require_string(web, 'sdk', place)}/{web_addon.SDK_VERSION}", require_string(web, "notices", place),
                  require_string(program, "packed", f"{place}.program")]
+    elif system == mac_addon.SYSTEM:
+        folder = require_string(record, "metal", where)
+        named = [path.replace(mac_addon.METAL, folder, 1) for path in mac_addon.METAL_TOOLS]
     else:
         named = [require_string(record, "plugin", where)]
     if not set(named).issubset(record["files"]) or not all(is_runtime_path(path) for path in record["files"]):
@@ -1349,6 +1402,13 @@ def build_parser() -> argparse.ArgumentParser:
     stage_windows.add_argument("--plugin", required=True, help="the folder of its compiled plugin")
     stage_windows.set_defaults(run=command_stage_windows_addon)
 
+    stage_mac = commands.add_parser("stage-mac-addon", help="collect what the Windows build needs to package games for Macs")
+    stage_mac.add_argument("--windows", required=True, help="the installed Windows build")
+    stage_mac.add_argument("--mac", required=True, help="the installed Mac build of the same version")
+    stage_mac.add_argument("--source", required=True, help="targets/macos")
+    stage_mac.add_argument("--metal", required=True, help="the compiled program that answers for Apple's Metal Developer Tools")
+    stage_mac.set_defaults(run=command_stage_mac_addon)
+
     stage_web = commands.add_parser("stage-web-addon", help="collect what a build needs to package games for browsers")
     stage_web.add_argument("--build", required=True, help="the installed build for macOS or Windows")
     stage_web.add_argument("--game", required=True, help="the compiled project of the game program for browsers")
@@ -1356,7 +1416,7 @@ def build_parser() -> argparse.ArgumentParser:
     stage_web.add_argument("--node", default="node", help="the program of Node.js, which compresses the game program")
     stage_web.set_defaults(run=command_stage_web_addon)
 
-    for stage_addon in (stage_windows, stage_web):
+    for stage_addon in (stage_windows, stage_mac, stage_web):
         stage_addon.add_argument("--engine", required=True, help="the installed engine on this Mac, the folder that holds Engine")
         stage_addon.add_argument("--stage", required=True, help="the folder to make")
 

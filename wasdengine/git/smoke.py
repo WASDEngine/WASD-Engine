@@ -56,7 +56,8 @@ def system_path() -> str:
 
 def isolated_environment(home: str) -> Dict[str, str]:
     """Return an environment in which Git reads no configuration of the computer, never prompts, and finds no other
-    Git's programs.
+    Git's programs. As in WASD Engine's project history, the home folder holds no Git configuration and
+    GIT_CONFIG_GLOBAL stays unset, so a Git that cannot start that way fails here first.
 
     @param home: folder that stands in for the user's home.
     @returns: this process's environment with PATH and Git's configuration, identity, and prompt variables replaced.
@@ -67,7 +68,6 @@ def isolated_environment(home: str) -> Dict[str, str]:
         "HOME": home,
         "XDG_CONFIG_HOME": os.path.join(home, ".config"),
         "GIT_CONFIG_NOSYSTEM": "1",
-        "GIT_CONFIG_GLOBAL": os.devnull,
         "GIT_TERMINAL_PROMPT": "0",
         "GIT_AUTHOR_NAME": "WASD Engine",
         "GIT_AUTHOR_EMAIL": "smoke@wasdengine.invalid",

@@ -1,10 +1,10 @@
 /**
  * A ZIP writer for builds of games: files stream from disk through `node:zlib` into one archive file, so a large build
- * is never held in memory. A file that may run keeps that permission and a link stays a link, as the app of a Mac game
- * needs. Already compressed formats are stored, everything else deflated. The header before an entry's data holds its
- * CRC-32 and sizes, written once the data is, since macOS's own unpacker loses its way behind 4 GiB in an archive whose
- * stored entries keep them after their data. Files and archives from 4 GiB, and archives of more than 65,534 files, take
- * the records of ZIP64.
+ * is never held in memory. A file that may run keeps that permission, or gets it where the disk has none, and a link stays
+ * a link, as the app of a Mac game needs. Already compressed formats are stored, everything else deflated. The header
+ * before an entry's data holds its CRC-32 and sizes, written once the data is, since macOS's own unpacker loses its way
+ * behind 4 GiB in an archive whose stored entries keep them after their data. Files and archives from 4 GiB, and archives
+ * of more than 65,534 files, take the records of ZIP64.
  * @module @deepseek-ai/dsh-godot/src/zip
  */
 import { createReadStream } from 'node:fs'
@@ -154,7 +154,7 @@ export function archiveEnd(count: number, start: number, size: number): Buffer {
  *   archive, which stays incomplete for the caller to delete.
  */
 export async function writeZip(request: GameZipRequest, signal: AbortSignal): Promise<number> {
-  const { folder, prefix = '' } = request
+  const { folder, prefix = '', programs = [] } = request
   const archive = await open(request.destination, 'wx', 0o600)
   let offset = 0
   const written: ZipEntry[] = []
@@ -193,7 +193,7 @@ export async function writeZip(request: GameZipRequest, signal: AbortSignal): Pr
       const input = link ? [Buffer.from((await readlink(path)).split(sep).join('/'), 'utf8')] : createReadStream(path)
       if (method === 8) await pipeline(input, measure, createDeflateRaw({ level: 6 }), sink, { signal })
       else await pipeline(input, measure, sink, { signal })
-      let mode = (stats.mode & 0o111) === 0 ? 0o100644 : 0o100755
+      let mode = (stats.mode & 0o111) === 0 && !programs.includes(file) ? 0o100644 : 0o100755
       if (link) mode = 0o120777
       const entry = { ...start, method, mode, crc, compressedSize: offset - dataStart, size }
       await writeAt(entryHeader(entry), entry.offset)

@@ -7,7 +7,7 @@ import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { createReadStream, createWriteStream } from 'node:fs'
 import { rm } from 'node:fs/promises'
-import { devNull, homedir, tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
@@ -311,8 +311,8 @@ export function storeEnvironment(gitDir: string, workTree: string): Readonly<Rec
     GIT_WORK_TREE: workTree,
     GIT_INDEX_FILE: join(gitDir, 'index'),
     GIT_CONFIG_NOSYSTEM: '1',
-    GIT_CONFIG_GLOBAL: devNull,
-    // Git before 2.32 ignores GIT_CONFIG_GLOBAL and reads the configuration of HOME and XDG_CONFIG_HOME instead.
+    // The store holds no `.gitconfig` and no `git/config`, so Git finds no configuration of the user. GIT_CONFIG_GLOBAL
+    // stays unset: Git before 2.32 ignores it, and on Windows Git stops at the null device as Node names it, `\\.\nul`.
     HOME: gitDir,
     XDG_CONFIG_HOME: gitDir,
     // Paths a store's commands name are file paths, never patterns.

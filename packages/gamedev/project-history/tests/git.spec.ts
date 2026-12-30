@@ -21,9 +21,14 @@ function storeGit(timeoutMs = 60_000): StoreGit {
   return new StoreGit(git.path, root, root, { timeoutMs, outputMaxBytes: 1024 * 1024, bigFileBytes: 1024 * 1024 }, stopped.signal)
 }
 
+/** A shell command that takes some seconds: Node waits, since the Git that WASD Engine ships for Windows has no `sleep`. */
+function wait(seconds: number): string {
+  return `"${process.execPath.replaceAll('\\', '/')}" -e "setTimeout(() => {}, ${String(seconds * 1000)})"`
+}
+
 /** The arguments of a Git command that starts a shell, which says that it runs and then takes some seconds. */
 function slow(seconds: number): string[] {
-  return ['-c', `alias.slow=!echo running > running.txt; sleep ${String(seconds)}; echo done`, 'slow']
+  return ['-c', `alias.slow=!echo running > running.txt; ${wait(seconds)}; echo done`, 'slow']
 }
 
 /**
@@ -32,7 +37,7 @@ function slow(seconds: number): string[] {
  * a second signal at once from Git, which passes the signal on to its child.
  */
 function stubborn(): string[] {
-  return ['-c', 'alias.slow=!sh -c \'trap "trap - TERM" TERM; echo running > running.txt; while :; do sleep 1 & wait; done\'; :', 'slow']
+  return ['-c', `alias.slow=!sh -c 'trap "trap - TERM" TERM; echo running > running.txt; while :; do ${wait(1)} & wait; done'; :`, 'slow']
 }
 
 /**

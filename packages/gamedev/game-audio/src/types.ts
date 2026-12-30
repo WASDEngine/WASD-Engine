@@ -20,7 +20,7 @@ export interface AudioLoop {
 
 /** One measure request as the Host forwards it to a window: JSON fields only. */
 export interface AudioMeasureRequest {
-  /** Workspace path of the sound: relative to the project folder and `/`-separated. */
+  /** Absolute path of the sound, so that the read does not depend on the folder the calling Session works in. */
   readonly path: string
   /** Seconds from the beginning where the measured window starts. */
   readonly start: number
@@ -130,7 +130,7 @@ export interface AudioMeasureResult {
 /** The `game-audio/reveal` notification: open one sound in a Session's Audio tab. */
 export interface AudioReveal {
   readonly sessionId: SessionId
-  /** Workspace path of the sound. */
+  /** Workspace path of the sound: relative to the folder the Session works in now, or absolute for a sound outside it. */
   readonly path: string
 }
 
