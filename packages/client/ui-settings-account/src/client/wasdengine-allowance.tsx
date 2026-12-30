@@ -426,8 +426,8 @@ function rechargeCost(recharge: AccountAutoRecharge, terms: AccountRechargeTerms
 function roundDown(figure: number): number {
   // The service rounds its rates, so what makes a whole number may come out a little below it.
   const whole = Math.floor(figure + 1e-4)
-  const step = whole < 20 ? 1 : whole < 100 ? 5 : 10 ** (String(whole).length - 2)
-  return whole - whole % step
+  if (whole < 20) return whole
+  return whole - whole % (whole < 100 ? 5 : 10 ** (String(whole).length - 2))
 }
 
 /** What says that the next use of AI charges the card, by what it takes until then. */

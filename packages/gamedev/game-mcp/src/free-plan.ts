@@ -447,8 +447,10 @@ function paidWays({ resets, rechargeStop: stop, buyCredits, nextPlan }: Reading)
  * @returns the words, such as `about 160 images or 45 minutes of music`, without what it would make none of.
  */
 function makes({ images, musicMinutes }: AccountCreditsOffer): string {
-  const count = (amount: number, one: string, more: string): readonly string[] =>
-    amount === 0 ? [] : [`${amount.toLocaleString('en-US')} ${amount === 1 ? one : more}`]
+  const count = (amount: number, one: string, more: string): readonly string[] => {
+    if (amount === 0) return []
+    return [`${amount.toLocaleString('en-US')} ${amount === 1 ? one : more}`]
+  }
   return listed([...count(images, 'image', 'images'), ...count(musicMinutes, 'minute of music', 'minutes of music')], 'or')
 }
 
