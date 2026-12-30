@@ -48,11 +48,17 @@ it('pins the tool declarations and instructions connected agents read', () => {
   expect(provider.instructions).toMatchSnapshot('connected instructions')
 })
 
-it('tells connected agents alone, whose application may stop a long call, to call the tools that build a game again', () => {
-  const told = (audience: WasdToolAudience): string[] => declarations(audience)
-    .filter(({ description }) => description.includes('stops this call at its time limit, call again')).map(({ name }) => name)
-  expect(told('connected')).toEqual(['wasd_export_web', 'wasd_export_desktop', 'wasd_release_game'])
-  expect(told('session')).toEqual([])
+it('tells connected agents alone, whose application may stop a long call, to call the exports again, and a release only once they know that it did not go out', () => {
+  const told = (audience: WasdToolAudience, text: string): string[] => declarations(audience)
+    .filter(({ description }) => description.includes(text)).map(({ name }) => name)
+  const exports = 'If the application you run in stops this call at its time limit, call again: Unreal Engine keeps the shaders it compiled'
+  // A release that its application stopped waiting for may go on, so calling it again could publish it twice.
+  const release = 'make it with wasd_export_desktop and wasd_export_web first, which publish nothing and can be called again. '
+    + 'If the application you run in stops this call at its time limit, the release may go on, still publish, and then write its version '
+    + 'into the project\'s .wasdengine/game.json: call again only when that file has no new version.'
+  expect(told('connected', exports)).toEqual(['wasd_export_web', 'wasd_export_desktop'])
+  expect(told('connected', release)).toEqual(['wasd_release_game'])
+  expect(told('session', 'time limit')).toEqual([])
 })
 
 it('has agents record the game without Godot\'s tools for running it, which they have only while the user builds with Godot', () => {

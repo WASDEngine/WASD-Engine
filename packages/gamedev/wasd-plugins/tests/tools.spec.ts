@@ -268,6 +268,28 @@ describe('wasdToolDefinitions', () => {
     expect(refused).not.toContain('SmartScreen')
   })
 
+  it('passes the desktop platforms that a call names on to the release, and offers them to both kinds of agent', async () => {
+    for (const audience of ['session', 'connected'] as const) {
+      const stub = host()
+      const definitions = wasdToolDefinitions(stub, LENGTHS, audience)
+      const release = definitions.find(definition => definition.name === 'wasd_release_game')!
+      // The argument takes what the desktop export's takes.
+      const exporter = definitions.find(definition => definition.name === 'wasd_export_desktop')!
+      const sameList = { platforms: { type: 'array', items: { type: 'string', enum: ['windows', 'macos'] } } }
+      expect(exporter.parameters).toMatchObject({ properties: sameList })
+      expect(release.parameters).toMatchObject({ properties: sameList })
+      await release.execute({ platforms: ['macos', 'windows', 'macos'] }, exec)
+      await release.execute({ platforms: ['windows'], web: false }, exec)
+      expect(stub.calls).toEqual([
+        ['release', { projectDir: '/work/game', platforms: ['windows', 'macos'] }],
+        ['release', { projectDir: '/work/game', platforms: ['windows'], web: false }],
+      ])
+      await expect(release.execute({ platforms: [] }, exec)).rejects.toThrow('platforms must name at least one of "windows" and "macos".')
+      await expect(release.execute({ platforms: ['web'] }, exec)).rejects.toThrow(/invalid arguments: "platforms\[0\]"/u)
+      expect(stub.calls).toHaveLength(2)
+    }
+  })
+
   it('passes the choice between the project\'s game and a new game on to the release', async () => {
     const stub = host()
     const release = wasdToolDefinitions(stub, LENGTHS).find(definition => definition.name === 'wasd_release_game')!
@@ -515,6 +537,10 @@ describe('wasdMcpProvider', () => {
       + 'which lists it on Explore (https://wasdengine.test/explore), or Private link, which only people with the link can open; and which builds to release, '
       + 'Windows / Mac / Web (recommended), whose page also plays the game in a browser, or Windows / Mac download only. Pass their answers as visibility and web,')
     expect(provider.instructions).toContain('wasd_export_mobile builds a Godot game for Android and iOS into its .wasdengine/mobile folder')
+    // What stops a release leaves the user every way to go on, the one that works for players first.
+    expect(provider.instructions).toContain('A build that fails stops the release, and the error says how to release the game without it, which the user decides.')
+    expect(provider.instructions).toContain('then tell the user what the check found, and change the game only when they ask. They can also release it as it is: '
+      + 'with web false, as downloads for computers alone, or with check false, with a Web build that has these problems for the players who start it in a browser.')
     expect(release.inputSchema?.required).toEqual(['project'])
     const agent = { id: 'session' }
     const call = { client: { id: 'claude-code', title: 'Claude Code' }, signal: new AbortController().signal, session: vi.fn(() => Promise.resolve(agent)), reveal: vi.fn() }

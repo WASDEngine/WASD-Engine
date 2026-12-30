@@ -73,7 +73,7 @@ import { addLackedExtensions, lackedExtensionsNote, nativeExtensionsFolder, type
 import { encodePreview, savePreview } from './preview.ts'
 import { accountKey, linkedGame, projectRelease } from './game-link.ts'
 import {
-  exportDesktopBuilds, releaseGame, STATE_DIR, WEB_BUILD_DIR, WEB_CHECK_SCREENSHOT, type ReleaseDependencies,
+  ConnectedReleases, exportDesktopBuilds, releaseGame, STATE_DIR, WEB_BUILD_DIR, WEB_CHECK_SCREENSHOT, type ReleaseDependencies,
 } from './release.ts'
 import { shareCardKind, sharePrompt } from './share-card.ts'
 import type { SiteAccess } from './site-client.ts'
@@ -329,6 +329,7 @@ export default class WasdPlugins extends TypertRemoteService {
   /** The credits changes still running, which disposal waits for. */
   private readonly crediting = new Set<Promise<void>>()
   private readonly projects = new ProjectQueue()
+  private readonly connectedReleases = new ConnectedReleases()
   private readonly linkQueue: LinkRequests
   private readonly launchChanges: LaunchPageChanges
   private readonly games: GameLibrary | undefined
@@ -570,7 +571,7 @@ export default class WasdPlugins extends TypertRemoteService {
         // A Launch page tab shows the release while it runs, and a Session's own agent's release opens the tab.
         release: (request, exec, audience) => {
           const sessionId = audience === 'session' ? exec.agent?.id : undefined
-          return this.launchChanges.release(request.projectDir, sessionId, () => this.projects.run(request.projectDir, exec.signal, () => {
+          const inTurn = () => this.projects.run(request.projectDir, exec.signal, () => {
             const agent = exec.agent
             return releaseGame(request, {
               access: () => this.access(),
@@ -599,7 +600,9 @@ export default class WasdPlugins extends TypertRemoteService {
                 },
               },
             }, exec.signal)
-          }))
+          })
+          const release = () => this.launchChanges.release(request.projectDir, sessionId, inTurn)
+          return audience === 'connected' ? this.connectedReleases.run(request, exec.signal, release) : release()
         },
       }
       const lengths = { seconds: config.previewSeconds, maxSeconds: config.previewMaxSeconds }

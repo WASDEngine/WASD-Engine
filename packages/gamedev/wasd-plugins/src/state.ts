@@ -61,7 +61,7 @@ export async function writeWhole(path: string, data: string | Uint8Array): Promi
  * @returns once the earlier operation ended.
  * @throws the signal's reason once it aborts first.
  */
-function after(earlier: Promise<void>, signal: AbortSignal): Promise<void> {
+export function after(earlier: Promise<unknown>, signal: AbortSignal): Promise<void> {
   signal.throwIfAborted()
   return new Promise((resolveWait, rejectWait) => {
     const abort = (): void => {

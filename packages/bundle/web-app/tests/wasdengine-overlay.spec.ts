@@ -1089,6 +1089,9 @@ describe('gamedev preset', () => {
     const web = readFileSync(join(webAppDir, 'wasdengine', 'skills', 'godot-web', 'SKILL.md'), 'utf8')
     expect(web).toContain('When the user asks to release, export, or share the game, do only that: release or export the game as it is and change none of its files in that turn.')
     expect(web).toContain('`wasd_release_game` checks the Web build before it uploads anything and publishes nothing when the game does not start, crashes, stops answering, or prints errors in the browser.')
+    // The release that works for every player comes before the one that is broken in browsers.
+    expect(web).toContain('They can also release it as it is, in one of two ways, which only the user chooses: with `web` set to false, the version has the downloads for computers alone, '
+      + 'so players can install the game but not start it in a browser; with `check` set to false, it has this Web build too, and players who start it in a browser meet these problems.')
     // Browsers have no RenderingDevice, so compute work needs a path of its own there.
     expect(web).toContain('There is no RenderingDevice: `RenderingServer.get_rendering_device()` and `create_local_rendering_device()` return null')
   })

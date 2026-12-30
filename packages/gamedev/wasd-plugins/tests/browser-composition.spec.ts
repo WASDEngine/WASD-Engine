@@ -459,6 +459,43 @@ describe('WASD Engine Plugins composition', () => {
     expect(site.games.get('game-1')?.versions).toBe(2)
   })
 
+  it('publishes a release once for a connected agent that calls again while it still runs, as after its application stopped waiting', async () => {
+    const { ctx, root, toolNames, call } = await compose({})
+    const site = gamesSite('token-1')
+    vi.stubGlobal('fetch', site.fetch)
+    cleanups.push(async () => { vi.unstubAllGlobals() })
+    ctx.provide('deepseekAccount', {
+      getState: () => Promise.resolve({ links: { usageUrl: `${SITE}/account/usage` } }),
+      getPlatformSession: () => Promise.resolve({ origin: SITE, token: 'token-1', userId: 'user-1' }),
+    } as never)
+    const providers: GameMcpProvider[] = []
+    ctx.provide('gameMcp', { provide: (provider: GameMcpProvider) => { providers.push(provider); return () => {} } } as never)
+    const exporting = Promise.withResolvers<undefined>()
+    provideGodot(ctx, {
+      async exportDesktop(request: { readonly projectDir: string; readonly platform: string; readonly outputDir: string }) {
+        await exporting.promise
+        return await exportDesktop(request)
+      },
+    })
+    await expect.poll(toolNames).toEqual([...RELEASE_TOOLS, ...MULTIPLAYER_TOOLS].sort())
+    await expect.poll(() => providers.length).toBe(1)
+    await mkdir(join(root, 'space'))
+    await writeFile(join(root, 'space', 'project.godot'), '[application]\nconfig/name="Space Game"\n')
+    const release = providers[0]!.tools().find(tool => tool.name === 'wasd_release_game')!
+    const args = { project: join(root, 'space'), web: false, visibility: 'public' }
+    const connected = () => release.definition.execute(args, { signal: new AbortController().signal } as ToolRunContext)
+    const first = connected()
+    const again = connected()
+    // A Session's agent answers to the user, who sees each of its calls: its release is one of its own.
+    const own = call('wasd_release_game', { ...args, project: 'space' })
+    exporting.resolve(undefined)
+    expect(await first).toMatchObject({ title: 'Space Game' })
+    await expect(again).rejects.toThrow('That one has now released Space Game version 1.\nShare link: https://site.test/games/space-game-1\n')
+    expect((await own).isError).toBe(false)
+    expect(site.games.get('game-1')?.versions).toBe(2)
+    expect(await connected()).toMatchObject({ version: 3 })
+  })
+
   it('releases an Unreal Engine game with the builds this computer can make, and says why one is missing', async () => {
     const { ctx, root, toolNames, call } = await compose({})
     const site = gamesSite('token-1')

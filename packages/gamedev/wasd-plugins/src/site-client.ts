@@ -3,8 +3,9 @@
  * signed-in account's token in `x-dsh-auth-token` when there is one, and its JSON answers and error bodies, which every
  * caller reads alike. Each caller names how its failures read ({@link SiteFailures}), so they keep its error class and
  * words. A failure to reach the site names the reasons that `fetch` wraps. A file body ({@link SiteFile}) is read from
- * one open handle as the request sends it, and an upload that breaks off before the whole file was read is sent again.
- * One whose answer was lost after that is looked up on the site, which may have stored the file all the same.
+ * one open handle as the request sends it, and an upload that breaks off before the whole file was read is sent again,
+ * as is one that the site refuses while the account has another upload running. One whose answer was lost after the
+ * whole file was read is looked up on the site, which may have stored the file all the same.
  * @module @deepseek-ai/dsh-wasd-plugins/src/site-client
  */
 import type { FileHandle } from 'node:fs/promises'
@@ -73,6 +74,12 @@ export interface SiteFile {
 export const UPLOAD_RETRY_MS: readonly number[] = [2_000, 8_000]
 
 /**
+ * Milliseconds in all that a file upload waits when the site refuses it for now. The site takes one upload of an account
+ * at a time, and keeps one whose connection broke for a minute, in case the rest of it still arrives.
+ */
+const TURN_WAIT_MS = 120_000
+
+/**
  * Milliseconds a file upload waits for the site's answer once the file is sent, and then for each part of that answer:
  * as long as the site holds a connection open without traffic. The site answers once it has stored the file, which for
  * a large build can take longer than the 300 s that `fetch` waits by itself.
@@ -130,6 +137,16 @@ type UploadEnd =
  */
 type Lookup = { readonly kind: 'stored'; readonly response: Response } | { readonly kind: 'absent' | 'unknown' }
 
+/**
+ * How long the site asks an upload to wait that it refused for now, as while another upload of the account runs.
+ * @param response - the site's answer.
+ * @returns the milliseconds, or undefined for an answer that asks for no wait.
+ */
+function askedWaitMs(response: Response): number | undefined {
+  const seconds = response.status === 429 ? Number(response.headers.get('retry-after')) : 0
+  return seconds > 0 ? seconds * 1_000 : undefined
+}
+
 /** The end of the error of an upload that the site may have stored. */
 const MAYBE_STORED = ' The whole file was sent before the connection broke, so WASD Engine may have stored it.'
 
@@ -160,7 +177,9 @@ export class SiteClient {
    * stored, so it is never sent again. The client looks for it ({@link SiteFile.stored}) and answers with what the site
    * stored, or fails, saying what it knows. An upload that a server on the way answers in the site's place with a 502
    * or 504, as when a deploy of the site cuts it off, is sent once more, unless the client finds it on the site first,
-   * or cannot look.
+   * or cannot look. An upload that the site refuses with a 429 is sent again after the wait that its answer asks for,
+   * as long as those waits stay within two minutes in all: the site stored nothing of it. When the attempt before the
+   * refused one went out whole, though, the site may be storing that one still, so the upload fails and says so.
    * @param method - HTTP method.
    * @param path - path on the site, with any query.
    * @param body - the request body, if any.
@@ -181,23 +200,32 @@ export class SiteClient {
   private async upload(method: string, path: string, body: SiteFile): Promise<Response> {
     let breaks = 0
     let resent = false
+    let patienceMs = TURN_WAIT_MS
+    // How the attempt ended whose whole file went out, which the site had not stored yet when it was sent once more.
+    let pending: string | undefined
     for (;;) {
       const end = await this.sendFile(method, path, body)
-      if (end.kind === 'answered') return end.response
+      if (end.kind === 'answered') {
+        const waitMs = askedWaitMs(end.response)
+        if (waitMs === undefined || waitMs > patienceMs) return end.response
+        if (pending !== undefined) throw this.stillAbsent(pending)
+        patienceMs -= waitMs
+        await setTimeout(waitMs, undefined, { signal: this.signal })
+        continue
+      }
       const looked = end.whole && body.stored !== undefined ? await this.lookUp(body.stored, end.bytes) : undefined
       if (looked?.kind === 'stored') return looked.response
       if (end.kind === 'gateway') {
-        if (looked?.kind === 'unknown') {
-          throw this.failures.error(`Cannot reach WASD Engine at ${this.access.origin}: a server on the way answered HTTP ${String(end.response.status)}.${MAYBE_STORED}`)
-        }
+        const why = `a server on the way answered HTTP ${String(end.response.status)}`
+        if (looked?.kind === 'unknown') throw this.failures.error(`Cannot reach WASD Engine at ${this.access.origin}: ${why}.${MAYBE_STORED}`)
+        if (resent && looked?.kind === 'absent') throw this.stillAbsent(why)
         if (resent) return end.response
         resent = true
+        if (looked?.kind === 'absent') pending = why
         await setTimeout(this.uploadRetryMs[0], undefined, { signal: this.signal })
         continue
       }
-      if (looked?.kind === 'absent') {
-        throw this.failures.error(`The connection to WASD Engine at ${this.access.origin} broke after the whole file was sent: ${fetchFailureText(end.error)}. WASD Engine had still not stored it minutes later, but may do so yet: look at the game's page before you ${this.failures.again}.`, undefined, { cause: end.error })
-      }
+      if (looked?.kind === 'absent') throw this.stillAbsent(fetchFailureText(end.error), { cause: end.error })
       if (end.whole) throw this.unreachable(end.error, MAYBE_STORED)
       const delay = this.uploadRetryMs[breaks]
       breaks++
@@ -263,6 +291,11 @@ export class SiteClient {
     }
     const url = new URL(path, this.access.origin)
     return await this.fetchUrl(url, length === undefined ? init : await withUploadLimits(init))
+  }
+
+  /** The caller's error for an upload that the site had not stored at the last look for it, but may still store. */
+  private stillAbsent(why: string, options?: ErrorOptions): Error {
+    return this.failures.error(`The connection to WASD Engine at ${this.access.origin} broke after the whole file was sent: ${why}. WASD Engine had still not stored it minutes later, but may do so yet: look at the game's page before you ${this.failures.again}.`, undefined, options)
   }
 
   private unreachable(error: unknown, note: string): Error {
