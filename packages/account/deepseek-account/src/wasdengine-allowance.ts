@@ -61,7 +61,6 @@ const autoRecharge = z.object({
     below_cents: count, below_min_cents: count, below_max_cents: cents, charge_min_cents: cents, charge_max_cents: cents,
     limit_cents: cents, limit_step_cents: cents, max_charges: count.positive(), charged_cents: count,
     charges_from_cents: count.optional().catch(undefined), no_more_charges: z.boolean().optional().catch(undefined),
-    plan_cents: z.object({ pro: cents, max: cents, ultra: cents }).optional().catch(undefined),
     images_per_usd: perUsd, music_minutes_per_usd: perUsd,
   }).optional().catch(undefined),
 }).optional().catch(undefined)
@@ -183,7 +182,6 @@ function projectRechargeChoice(terms: Exclude<ReportedAutoRecharge['terms'], und
     chargedCents: terms.charged_cents,
     ...(terms.charges_from_cents === undefined ? {} : { chargesFromCents: terms.charges_from_cents }),
     ...(terms.no_more_charges === true ? { noMoreCharges: true as const } : {}),
-    ...(terms.plan_cents === undefined ? {} : { planCents: terms.plan_cents }),
     ...(terms.images_per_usd === undefined ? {} : { imagesPerUsd: terms.images_per_usd }),
     ...(terms.music_minutes_per_usd === undefined ? {} : { musicMinutesPerUsd: terms.music_minutes_per_usd }),
   }

@@ -8,16 +8,18 @@
  * not refresh, or, to an account that has none because of it, that another account got this computer's. While the
  * account holds usage resets, a row under the bar says how many, what one does, and until which day the next one works,
  * if it expires, and its button asks whether to use one. While the account can use auto recharge, a row has the plans
- * page's auto recharge switch, with the price of each recharge, about how much media it makes, and the sliders that
- * choose the price, how little AI usage is left when the card is charged, and the most that is charged in a month. The
- * row also says when less than that is left already, so that the next use of AI charges the card, and when that limit
+ * page's auto recharge switch, over the rule that it follows, in three sentences whose amounts sliders set: how little AI
+ * usage is left when the card is charged, how much it is charged, and the most in a month, each with what that comes to.
+ * The row also says when less than that is left already, so that the next use of AI charges the card, and when that limit
  * is reached, until when. While the account has a referral link, a row shares it. The amounts of the recharge are the
  * only dollar amounts shown: what is left of the usage and the credits never is. On the Unlimited tier the amount reads
  * Unlimited, with no bar, and the row says the account has no monthly limit. `AccountSection` renders the parts, and the
  * sidebar's AI usage row and cards, the usage reset's dialog, and the out-of-usage tile share their words.
  */
-import { useCallback, useEffect, useId, useRef, useState, type ChangeEvent, type RefObject } from 'react'
-import { Button, Switch, useClipboardCopy } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import {
+  useCallback, useEffect, useId, useRef, useState, type ChangeEvent, type CSSProperties, type ReactNode, type RefObject,
+} from 'react'
+import { Button, SHIELD_OUTLINE_PATH, Switch, useClipboardCopy } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {
   AccountAllowance, AccountAutoRecharge, AccountAutoRechargeChange, AccountRechargeChoice, AccountRechargePrice,
   AccountRechargeTerms, AccountReferral, AccountUsageResets, AccountUserId,
@@ -356,7 +358,6 @@ function useAutoRechargeChange(
 export const PLAN_NAMES = {
   pro: 'Pro', max: 'Max', ultra: 'Ultra',
 } as const satisfies Readonly<Record<NonNullable<AccountRechargePrice['samePricePlan']>, string>>
-const PAID_PLANS = ['pro', 'max', 'ultra'] as const satisfies readonly (keyof typeof PLAN_NAMES)[]
 
 /**
  * @param sentences - whole sentences in the page language.
@@ -377,44 +378,16 @@ function reportedTerms({ price, choice }: AccountAutoRecharge): AccountRechargeT
 }
 
 /**
- * @param recharge - the account's auto recharge, as the last balance read reported it.
- * @param cents - what a recharge charges, as it is saved or as the slider stands.
- * @returns that price, with the plan whose month costs as much, if one's does.
- */
-function rechargePrice({ price, choice }: AccountAutoRecharge, cents: number): AccountRechargePrice {
-  if (price?.cents === cents) return price
-  const samePricePlan = PAID_PLANS.find(plan => choice?.planCents?.[plan] === cents)
-  return samePricePlan === undefined ? { cents } : { cents, samePricePlan }
-}
-
-/**
- * What auto recharge costs, worded as the plans page words it: what each recharge charges the card, beside the plan
- * whose month costs as much, if one's does, about how much media it makes, and, while the service lets the account
- * choose, when it charges the card, the most in a month, and that the charges go on until the switch is off.
- * @param recharge - the account's auto recharge, as the last balance read reported it.
- * @param terms - when the card is charged, how much, and the most in a month, as they are saved or as the sliders stand;
- * undefined for a service that lets the account choose none.
+ * What each recharge costs, for a service that lets the account choose nothing: the sentences of {@link RechargeRule} say
+ * it otherwise.
+ * @param price - what each recharge charges the card.
  * @param t - the account copy.
- * @returns the line under the switch's label, or undefined while the service reports no price.
+ * @returns the price, beside the plan whose month costs as much, if one's does.
  */
-function rechargeCost(recharge: AccountAutoRecharge, terms: AccountRechargeTerms | undefined, t: Translate): string | undefined {
-  if (recharge.price === undefined) return undefined
-  const { cents, samePricePlan } = terms === undefined ? recharge.price : rechargePrice(recharge, terms.chargeCents)
+function rechargeCost({ cents, samePricePlan }: AccountRechargePrice, t: Translate): string {
   const price = dollars(cents)
-  const sentences = [samePricePlan === undefined
-    ? t('autoRechargePrice', { price }) : t('autoRechargePriceOfPlan', { price, plan: PLAN_NAMES[samePricePlan] })]
-  const { imagesPerUsd, musicMinutesPerUsd } = recharge.choice ?? {}
-  if (imagesPerUsd !== undefined && musicMinutesPerUsd !== undefined) {
-    const count = new Intl.NumberFormat(pageLanguage())
-    const made = (perUsd: number): string => count.format(roundDown(perUsd * cents / 100))
-    sentences.push(t('autoRechargeMakes', { images: made(imagesPerUsd), minutes: made(musicMinutesPerUsd) }))
-  }
-  if (terms !== undefined) {
-    const limit = dollars(terms.limitCents)
-    sentences.push(terms.belowCents === 0
-      ? t('autoRechargeWhenOut', { limit }) : t('autoRechargeWhenBelow', { below: dollars(terms.belowCents), limit }))
-  }
-  return inARow(sentences)
+  return samePricePlan === undefined
+    ? t('autoRechargePrice', { price }) : t('autoRechargePriceOfPlan', { price, plan: PLAN_NAMES[samePricePlan] })
 }
 
 /**
@@ -428,6 +401,32 @@ function roundDown(figure: number): number {
   const whole = Math.floor(figure + 1e-4)
   if (whole < 20) return whole
   return whole - whole % (whole < 100 ? 5 : 10 ** (String(whole).length - 2))
+}
+
+/**
+ * What the amounts of the terms come to, for the lines under their sliders: how much media the AI usage that is left when
+ * the card is charged makes, and a recharge, by the service's rates, since a dollar buys a dollar of AI usage; and how
+ * many recharges the most in a month is.
+ * @param terms - when the card is charged, how much, and the most in a month, as they are saved or as the sliders stand.
+ * @param choice - what the account may choose, with the rates.
+ * @param t - the account copy.
+ * @returns the lines; the first two are undefined where there is nothing to say, as without the rates.
+ */
+function rechargeNotes(
+  { belowCents, chargeCents, limitCents }: AccountRechargeTerms, { imagesPerUsd, musicMinutesPerUsd }: AccountRechargeChoice, t: Translate,
+): { readonly left: string | undefined; readonly makes: string | undefined; readonly times: string } {
+  const count = new Intl.NumberFormat(pageLanguage())
+  const images = roundDown((imagesPerUsd ?? 0) * belowCents / 100)
+  const times = Math.floor(limitCents / chargeCents)
+  return {
+    // One image has no wording of its own, and is as good as nothing left.
+    left: images > 1 ? t('autoRechargeLeft', { images: count.format(images) }) : undefined,
+    makes: imagesPerUsd === undefined || musicMinutesPerUsd === undefined ? undefined : t('autoRechargeMakes', {
+      images: count.format(roundDown(imagesPerUsd * chargeCents / 100)),
+      minutes: count.format(roundDown(musicMinutesPerUsd * chargeCents / 100)),
+    }),
+    times: times === 1 ? t('autoRechargeOnce') : t('autoRechargeTimes', { count: count.format(times) }),
+  }
 }
 
 /** What says that the next use of AI charges the card, by what it takes until then. */
@@ -446,7 +445,7 @@ function untilTermsCount(enabled: boolean, unsaved: boolean): keyof typeof NEXT_
 }
 
 /**
- * What the switch says of the next charge, where the terms alone do not: while auto recharge is on, that the limit of the
+ * What the row says of the next charge, where the terms alone do not: while auto recharge is on, that the limit of the
  * month leaves no room for one, until when, and whether a higher limit would; or else, while less AI usage is left already
  * than the terms allow, which the page shows as a percent alone, that the next use of AI charges the card.
  * @param terms - when the card is charged, how much, and the most in a month, as they are saved or as the sliders stand.
@@ -454,7 +453,7 @@ function untilTermsCount(enabled: boolean, unsaved: boolean): keyof typeof NEXT_
  * @param once - what has to happen before the terms count: nothing, the switch turned on, or the sliders saved.
  * @param refreshesAt - when a new month of charges starts; absent while the service names no time.
  * @param t - the account copy.
- * @returns the line under the cost, or undefined while there is nothing to say.
+ * @returns the line under the rule, or undefined while there is nothing to say.
  */
 function nextCharge(
   { belowCents, chargeCents, limitCents }: AccountRechargeTerms, choice: AccountRechargeChoice, once: keyof typeof NEXT_CHARGE,
@@ -468,7 +467,7 @@ function nextCharge(
   }
   if (chargesFromCents === undefined || belowCents < chargesFromCents) return undefined
   const charge = t(NEXT_CHARGE[once], { price: dollars(chargeCents) })
-  return belowCents === 0 ? charge : inARow([t('autoRechargeLow'), charge])
+  return belowCents === 0 ? charge : inARow([t('autoRechargeLow', { below: dollars(belowCents) }), charge])
 }
 
 /**
@@ -596,78 +595,112 @@ function useRechargeSliders(
   return { terms, moved, saving, unsaved: current?.unsaved, move, undo, save, forgetSave }
 }
 
-/** One slider of {@link RechargeSliders}: its name, where it stands, and its ends, in US cents. */
-interface RechargeSliderProps {
-  readonly name: string
+/**
+ * Stands for the amount in a translated sentence while that is split around it, so that the amount has a look of its own
+ * where each language puts it.
+ */
+const AMOUNT_SLOT = '\u0000'
+
+/** One part of the rule that auto recharge follows, in {@link RechargeRule}, with its amounts in US cents. */
+interface RechargeStepProps {
+  readonly icon: ReactNode
+  /** Names the sentence, with which the switch is described. */
+  readonly id: string
+  /** The message of the sentence, and what takes the amount in it. */
+  readonly message: Extract<WasdengineAccountKey, 'autoRechargeBelow' | 'autoRechargeBelowOut' | 'autoRechargeAmount' | 'autoRechargeLimit'>
+  readonly place: 'below' | 'price' | 'limit'
+  /** What the amount comes to; undefined while there is nothing to say of it. */
+  readonly note: string | undefined
   readonly cents: number
   readonly min: number
   readonly max: number
   /** How far one step of the slider goes, in US cents. */
   readonly step: number
   readonly disabled: boolean
+  readonly t: Translate
   readonly onMove: (cents: number) => void
 }
 
 /**
- * A slider of whole dollars under its name and where it stands, over the ends of its scale.
- * @param props - the name, the amounts, and what a move does.
- * @returns the slider.
+ * A sentence with its amount, over the slider of whole dollars that sets it and what it comes to. The sentence names the
+ * slider, without the amount, which the slider says itself.
+ * @param props - the sentence, the amounts, and what a move does.
+ * @returns the part of the rule.
  */
-function RechargeSlider({ name, cents, min, max, step, disabled, onMove }: RechargeSliderProps) {
+function RechargeStep({ icon, id, message, place, note, cents, min, max, step, disabled, t, onMove }: RechargeStepProps) {
   const change = useCallback((event: ChangeEvent<HTMLInputElement>): void => {
     onMove(Number(event.currentTarget.value))
   }, [onMove])
-  return <label className={css.slider}>
-    <span className={css.sliderEnds}><span>{name}</span><span className={css.sliderValue}>{dollars(cents)}</span></span>
-    <input type="range" min={min} max={max} step={step} value={cents} disabled={disabled} aria-label={name}
-      aria-valuetext={dollars(cents)} onChange={change} />
-    <span className={css.sliderEnds} aria-hidden="true">
-      <span className={css.note}>{dollars(min)}</span><span className={css.note}>{dollars(max)}</span>
+  const [before = '', after = ''] = t(message, { [place]: AMOUNT_SLOT }).split(AMOUNT_SLOT)
+  const filled = max > min ? (cents - min) / (max - min) : 0
+  return <div className={css.step}>
+    <span className={css.stepIcon} aria-hidden="true">
+      <svg width={16} height={16} viewBox="0 0 16 16">{icon}</svg>
     </span>
-  </label>
+    <div className={css.stepBody}>
+      <span id={id} className={css.stepWords}>{before}<strong>{dollars(cents)}</strong>{after}</span>
+      <input type="range" className={css.slider} style={{ '--recharge-filled': filled } as CSSProperties} min={min} max={max}
+        step={step} value={cents} disabled={disabled} aria-label={t(message, { [place]: '…' })} aria-valuetext={dollars(cents)}
+        onChange={change} />
+      {note !== undefined && <span className={css.note}>{note}</span>}
+    </div>
+  </div>
 }
 
+/** The sentences of the rule, by the slider that each has; {@link RechargeRule} names them by their ids. */
+type RechargeSentenceIds = Readonly<Record<'below' | 'amount' | 'limit', string>>
+
 /**
- * The sliders that choose how little AI usage is left when the card is charged, what each recharge charges, and the most
- * that auto recharge charges in a month. The first ends at half of the second, so that one recharge is always enough,
- * and the third goes from one recharge to as many as the service allows; both come along when the second takes an end of
- * theirs past them.
- * @param props - what the account may choose, where the sliders stand, what a move does, and what names the group.
- * @returns the three sliders.
+ * The rule that auto recharge follows, in three sentences that read as one, each with a slider for its amount: how little
+ * AI usage is left when the card is charged, what each recharge charges, and the most in a month. The first slider ends at
+ * half of the second, so that one recharge is always enough, and the third goes from one recharge to as many as the
+ * service allows; both come along when the second takes an end of theirs past them.
+ * @param props - what the account may choose, where the sliders stand, whether auto recharge is on, what a move does, and
+ * what names the sentences and the group.
+ * @returns the three parts.
  */
-function RechargeSliders({ choice, terms, disabled, label, groupRef, t, onMove }: {
+function RechargeRule({ choice, terms, on, disabled, ids, label, groupRef, t, onMove }: {
   choice: AccountRechargeChoice
   terms: AccountRechargeTerms
+  on: boolean
   disabled: boolean
+  ids: RechargeSentenceIds
   label: string
   groupRef: RefObject<HTMLDivElement | null>
   t: Translate
   onMove: RechargeSlidersState['move']
 }) {
-  const moveBelow = useCallback((belowCents: number): void => { onMove({ belowCents }) }, [onMove])
-  const moveAmount = useCallback((chargeCents: number): void => { onMove({ chargeCents }) }, [onMove])
-  const moveLimit = useCallback((limitCents: number): void => { onMove({ limitCents }) }, [onMove])
-  return <div ref={groupRef} className={css.sliders} role="group" aria-label={label} tabIndex={-1}>
-    <RechargeSlider name={t(terms.belowCents === 0 ? 'autoRechargeBelowOut' : 'autoRechargeBelow')} cents={terms.belowCents}
-      min={choice.belowMinCents} max={Math.min(choice.belowMaxCents, highestBelow(terms.chargeCents))} step={100}
-      disabled={disabled} onMove={moveBelow} />
-    <RechargeSlider name={t('autoRechargeAmount')} cents={terms.chargeCents} min={choice.chargeMinCents}
-      max={choice.chargeMaxCents} step={100} disabled={disabled} onMove={moveAmount} />
-    <RechargeSlider name={t('autoRechargeLimit')} cents={terms.limitCents} min={limitFrom(terms.chargeCents, choice.limitStepCents)}
-      max={highestLimit(choice, terms.chargeCents)} step={choice.limitStepCents} disabled={disabled} onMove={moveLimit} />
+  const { belowCents, chargeCents, limitCents } = terms
+  const moveBelow = useCallback((cents: number): void => { onMove({ belowCents: cents }) }, [onMove])
+  const moveAmount = useCallback((cents: number): void => { onMove({ chargeCents: cents }) }, [onMove])
+  const moveLimit = useCallback((cents: number): void => { onMove({ limitCents: cents }) }, [onMove])
+  const { left, makes, times } = rechargeNotes(terms, choice, t)
+  const shared = { disabled, t }
+  return <div ref={groupRef} className={css.rule} role="group" aria-label={label} tabIndex={-1} data-on={on ? '' : undefined}>
+    <RechargeStep {...shared} icon={<><rect x="1.5" y="4.5" width="11" height="7" rx="1.75" /><path d="M14.5 7v2M4 7v2" /></>}
+      id={ids.below} message={belowCents === 0 ? 'autoRechargeBelowOut' : 'autoRechargeBelow'} place="below" note={left}
+      cents={belowCents} min={choice.belowMinCents} max={Math.min(choice.belowMaxCents, highestBelow(chargeCents))} step={100}
+      onMove={moveBelow} />
+    <RechargeStep {...shared} icon={<><rect x="1.5" y="3.5" width="13" height="9" rx="1.75" /><path d="M1.5 6.5h13M4 10h2.5" /></>}
+      id={ids.amount} message="autoRechargeAmount" place="price" note={makes}
+      cents={chargeCents} min={choice.chargeMinCents} max={choice.chargeMaxCents} step={100} onMove={moveAmount} />
+    <RechargeStep {...shared} icon={<><path d={SHIELD_OUTLINE_PATH} /><path d="m6 8 1.6 1.6 2.9-3.1" /></>}
+      id={ids.limit} message="autoRechargeLimit" place="limit" note={times}
+      cents={limitCents} min={limitFrom(chargeCents, choice.limitStepCents)} max={highestLimit(choice, chargeCents)}
+      step={choice.limitStepCents} onMove={moveLimit} />
   </div>
 }
 
 /**
- * The auto recharge switch, worded as the plans page words it, with what each recharge costs and makes while the service
- * reports it, so the price is known before the switch is pressed, and that the next use of AI charges the card, while it
- * would, or that the month's limit is reached. While the service lets the account choose, sliders under it set when the
- * card is charged, how much, and the most in a month: the switch turns auto recharge on as they stand, and once it is on,
- * Save saves where they were moved to, which never turns auto recharge on again after it was turned off elsewhere. What
- * the account buys once, in the chat or at the sidebar foot, is not sold here. Turning auto recharge on without a saved
- * card opens the account service's card page in the browser and keeps a link to it, until a balance read reports auto
- * recharge on; returning to the app reads the balance again. A failed charge's reason, which turned auto recharge off,
- * shows under the switch.
+ * The auto recharge switch, worded as the plans page words it, over the rule that it follows, so that all of it is known
+ * before the switch is pressed: when the card is charged, how much, and the most in a month, which sliders set while the
+ * service lets the account choose. The switch turns auto recharge on as they stand, and once it is on, Save saves where
+ * they were moved to, which never turns auto recharge on again after it was turned off elsewhere. Under the rule is that
+ * the next use of AI charges the card, while it would, or that the month's limit is reached. For a service that lets the
+ * account choose nothing, the row says what each recharge costs, while that is reported. What the account buys once, in
+ * the chat or at the sidebar foot, is not sold here. Turning auto recharge on without a saved card opens the account
+ * service's card page in the browser and keeps a link to it, until a balance read reports auto recharge on; returning to
+ * the app reads the balance again. A failed charge's reason, which turned auto recharge off, shows under the switch.
  * @param props - the reported state, the account copy, and the account operations.
  * @returns the divider and the rows of the switch.
  */
@@ -678,20 +711,22 @@ export function WasdengineAutoRecharge(
   const { requested, failed, cardUrl, change } = useAutoRechargeChange(!enabled, setAutoRecharge, refreshAccount)
   const sliders = useRechargeSliders(recharge, saveRechargeTerms)
   const { terms, forgetSave } = sliders
-  const costId = useId()
-  const nextId = useId()
+  const id = useId()
+  const ids = { below: `${id}-below`, amount: `${id}-amount`, limit: `${id}-limit` } as const satisfies RechargeSentenceIds
   const group = useRef<HTMLDivElement>(null)
-  // The label of a service that lets the account choose nothing is the one for a card that is charged once none is left.
-  const label = t((terms?.belowCents ?? 0) > 0 ? 'autoRecharge' : 'autoRechargeOut')
-  const cost = rechargeCost(recharge, terms, t)
+  const label = t('autoRecharge')
+  const on = requested ?? enabled
   const unsaved = enabled && sliders.moved
   const next = terms === undefined || choice === undefined ? undefined
     : nextCharge(terms, choice, untilTermsCount(enabled, unsaved), refreshesAt, t)
-  const describedBy = next === undefined ? costId : `${costId} ${nextId}`
+  const foot = [...unsaved ? [t('autoRechargeUnsaved')] : [], ...next === undefined ? [] : [next]]
+  const describedBy = [
+    `${id}-about`, ...terms === undefined ? [] : [ids.below, ids.amount, ids.limit], ...foot.length === 0 ? [] : [`${id}-foot`],
+  ].join(' ')
   const busy = requested !== undefined || sliders.saving
-  const toggle = useCallback((on: boolean): void => {
+  const toggle = useCallback((asked: boolean): void => {
     forgetSave()
-    change(on, on ? terms : undefined)
+    change(asked, asked ? terms : undefined)
   }, [change, forgetSave, terms])
   // Save and Undo go once nothing is left to save, and the keyboard's focus with them, which then goes on at the sliders.
   const offered = useRef(false)
@@ -704,24 +739,32 @@ export function WasdengineAutoRecharge(
     <div className={css.recharge}>
       <div className={css.rechargeCopy}>
         <span>{label}</span>
-        {cost !== undefined && <span id={costId} className={css.note}>{unsaved ? inARow([t('autoRechargeUnsaved'), cost]) : cost}</span>}
-        {next !== undefined && <span id={nextId} className={css.notice}>{next}</span>}
+        <span id={`${id}-about`} className={css.note}>
+          {inARow([
+            // A service that lets the account choose nothing charges the card once none is left.
+            t((terms?.belowCents ?? 0) > 0 ? 'autoRechargeAbout' : 'autoRechargeAboutOut'),
+            ...recharge.price === undefined || choice !== undefined ? [] : [rechargeCost(recharge.price, t)],
+          ])}
+        </span>
       </div>
-      <Switch checked={requested ?? enabled} disabled={busy} label={label}
-        onChange={toggle} describedBy={cost === undefined ? undefined : describedBy} />
+      <Switch checked={on} disabled={busy} label={label} onChange={toggle} describedBy={describedBy} />
     </div>
-    {choice !== undefined && terms !== undefined && <RechargeSliders choice={choice} terms={terms} disabled={busy}
-      label={label} groupRef={group} t={t} onMove={sliders.move} />}
-    {unsaved && <div className={css.sliderActions}>
-      <Button variant="primary" size="sm" disabled={busy} onClick={sliders.save}>{t('autoRechargeSave')}</Button>
-      <Button variant="outline" size="sm" disabled={busy} onClick={sliders.undo}>{t('autoRechargeUndo')}</Button>
-    </div>}
-    {recharge.failure !== undefined && !recharge.enabled
+    {recharge.failure !== undefined && !enabled
       && <span className={css.warning} role="status">{t('autoRechargeFailed', { reason: recharge.failure })}</span>}
     {cardUrl !== undefined && <span className={css.note} role="status">
       {t('autoRechargeCard')} <a href={cardUrl} target="_blank" rel="noreferrer">{t('autoRechargeCardOpen')}</a>
     </span>}
-    {(failed || sliders.unsaved === 'failed') && <span className={css.warning} role="alert">{t('autoRechargeError')}</span>}
+    {failed && sliders.unsaved === undefined && <span className={css.warning} role="alert">{t('autoRechargeError')}</span>}
+    {choice !== undefined && terms !== undefined && <RechargeRule choice={choice} terms={terms} on={on} disabled={busy} ids={ids}
+      label={label} groupRef={group} t={t} onMove={sliders.move} />}
+    {foot.length > 0 && <div className={css.rechargeFoot}>
+      <span id={`${id}-foot`} className={css.notice}>{inARow(foot)}</span>
+      {unsaved && <span className={css.rechargeActions}>
+        <Button variant="outline" size="sm" disabled={busy} onClick={sliders.undo}>{t('autoRechargeUndo')}</Button>
+        <Button variant="primary" size="sm" disabled={busy} onClick={sliders.save}>{t('autoRechargeSave')}</Button>
+      </span>}
+    </div>}
+    {sliders.unsaved === 'failed' && <span className={css.warning} role="alert">{t('autoRechargeError')}</span>}
     {sliders.unsaved === 'off' && !enabled && <span className={css.warning} role="alert">{t('autoRechargeOff')}</span>}
   </>
 }

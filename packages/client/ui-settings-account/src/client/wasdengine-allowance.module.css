@@ -81,44 +81,181 @@
   white-space: nowrap;
 }
 
-/* When auto recharge charges the card and how much: side by side where there is room. */
-.sliders {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
-  gap: 12px 28px;
-  padding: 2px 0 8px;
-}
-
-.slider {
+/* The rule that auto recharge follows: when it charges the card, how much, and the most in a month, each a sentence with
+   its amount, over the slider that sets it and what that comes to. A dashed line runs from one icon to the next, in
+   purple once auto recharge is on. */
+.rule {
+  --recharge-accent: light-dark(#8e63ff, #a585ff);
+  --recharge-line: var(--dsw-alias-border-l3);
   display: flex;
   flex-direction: column;
-  justify-content: flex-end;
-  gap: 4px;
-  min-width: 0;
+  gap: 20px;
+  padding: 6px 0 10px;
 }
 
-.slider input {
-  width: 100%;
-  margin: 0;
-  accent-color: light-dark(#8e63ff, #a585ff);
+.rule[data-on] {
+  --recharge-line: color-mix(in srgb, var(--recharge-accent) 60%, transparent);
 }
 
-.sliderEnds {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
+.step {
+  position: relative;
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
   gap: 12px;
 }
 
-.sliderValue {
-  font-variant-numeric: tabular-nums;
-  font-weight: 500;
+.step:not(:last-child)::before,
+.step:not(:last-child)::after {
+  content: '';
+  position: absolute;
 }
 
-.sliderActions {
+.step:not(:last-child)::before {
+  top: 35px;
+  bottom: -12px;
+  left: 13px;
+  border-left: 1.5px dashed var(--recharge-line);
+}
+
+.step:not(:last-child)::after {
+  bottom: -13px;
+  left: 10.25px;
+  width: 7px;
+  height: 7px;
+  box-sizing: border-box;
+  border: solid var(--recharge-line);
+  border-width: 0 1.5px 1.5px 0;
+  rotate: 45deg;
+}
+
+.stepIcon {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  corner-shape: round;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--recharge-accent) 16%, transparent);
+  color: var(--recharge-accent);
+}
+
+.stepIcon svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.stepBody {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* Its first line stands in the middle of the icon, whatever the size of the amount in it. */
+.stepWords {
+  padding-top: 2px;
+  line-height: 24px;
+}
+
+.stepWords strong {
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The track is filled up to the middle of the thumb, which keeps within the ends of it. */
+.slider {
+  --recharge-track: linear-gradient(
+    to right, var(--recharge-accent) calc(9px + (100% - 18px) * var(--recharge-filled)), var(--dsw-alias-bg-skeleton) 0
+  );
+  --recharge-thumb-shadow: 0 1px 3px rgb(0 0 0 / 18%);
+  appearance: none;
+  width: 100%;
+  height: 18px;
+  margin: 6px 0;
+  corner-shape: round;
+  border-radius: 999px;
+  background: none;
+  cursor: pointer;
+}
+
+.slider:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.slider::-webkit-slider-runnable-track {
+  height: 6px;
+  corner-shape: round;
+  border-radius: 999px;
+  background: var(--recharge-track);
+}
+
+.slider::-webkit-slider-thumb {
+  appearance: none;
+  box-sizing: border-box;
+  width: 18px;
+  height: 18px;
+  margin-top: -6px;
+  border: 1.5px solid var(--recharge-accent);
+  corner-shape: round;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: var(--recharge-thumb-shadow);
+}
+
+/* Firefox names the same two parts otherwise, and drops a rule that names a part it does not know. */
+.slider::-moz-range-track {
+  height: 6px;
+  corner-shape: round;
+  border-radius: 999px;
+  background: var(--recharge-track);
+}
+
+.slider::-moz-range-thumb {
+  box-sizing: border-box;
+  width: 18px;
+  height: 18px;
+  border: 1.5px solid var(--recharge-accent);
+  corner-shape: round;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: var(--recharge-thumb-shadow);
+}
+
+.slider:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 2px;
+}
+
+@media (forced-colors: active) {
+  .slider,
+  .slider::-webkit-slider-thumb {
+    appearance: auto;
+  }
+}
+
+/* What the next use of AI charges, or that the month's limit is reached, with Undo and Save while the sliders were moved. */
+.rechargeFoot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 10px 0 6px;
+  border-top: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+.rechargeFoot > .notice {
+  flex: 1 1 200px;
+}
+
+.rechargeActions {
   display: flex;
   gap: 8px;
-  padding-bottom: 6px;
 }
 
 .note {
@@ -130,7 +267,6 @@
   text-decoration: underline;
 }
 
-/* That the next use of AI charges the card stands out from the line that says when it is charged. */
 .notice {
   color: var(--dsw-alias-label-primary);
 }

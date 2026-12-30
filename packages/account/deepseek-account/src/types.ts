@@ -364,8 +364,6 @@ export interface AccountRechargeChoice {
    * whatever the limit; absent otherwise.
    */
   readonly noMoreCharges?: true
-  /** What a month of each plan costs, which names the plan that costs as much as a recharge the account may choose. */
-  readonly planCents?: Readonly<Record<'pro' | 'max' | 'ultra', number>>
   /** How many images the AI usage of a recharge makes for each US dollar it charges, not rounded. */
   readonly imagesPerUsd?: number
   /** How many minutes of music the AI usage of a recharge makes for each US dollar it charges, not rounded. */

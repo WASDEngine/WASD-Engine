@@ -8478,7 +8478,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'AccountRechargeChoice',
-    declaration: 'export interface AccountRechargeChoice {\n    readonly belowCents: number;\n    readonly belowMinCents: number;\n    readonly belowMaxCents: number;\n    readonly chargeMinCents: number;\n    readonly chargeMaxCents: number;\n    readonly limitCents: number;\n    readonly limitStepCents: number;\n    readonly maxCharges: number;\n    readonly chargedCents: number;\n    readonly chargesFromCents?: number;\n    readonly noMoreCharges?: true;\n    readonly planCents?: Readonly<Record<\'pro\' | \'max\' | \'ultra\', number>>;\n    readonly imagesPerUsd?: number;\n    readonly musicMinutesPerUsd?: number;\n}',
+    declaration: 'export interface AccountRechargeChoice {\n    readonly belowCents: number;\n    readonly belowMinCents: number;\n    readonly belowMaxCents: number;\n    readonly chargeMinCents: number;\n    readonly chargeMaxCents: number;\n    readonly limitCents: number;\n    readonly limitStepCents: number;\n    readonly maxCharges: number;\n    readonly chargedCents: number;\n    readonly chargesFromCents?: number;\n    readonly noMoreCharges?: true;\n    readonly imagesPerUsd?: number;\n    readonly musicMinutesPerUsd?: number;\n}',
   },
   {
     name: 'AccountRechargePrice',

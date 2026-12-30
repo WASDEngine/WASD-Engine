@@ -166,13 +166,12 @@ it('projects when a recharge charges and what the account may choose, only besid
     await expect(switchOf({ charge_cents: 2500, terms: wrong }), JSON.stringify(wrong))
       .resolves.toEqual({ enabled: true, price: { cents: 2500 } })
   }
-  // What only some reports say: that the next use of AI charges the card, the plans' prices, and what a recharge makes.
-  const plan_cents = { pro: 1000, max: 4000, ultra: 7500 }
+  // What only some reports say: that the next use of AI charges the card, and what a recharge makes.
   await expect(switchOf({ charge_cents: 2500, terms: {
-    ...terms, charges_from_cents: 300, plan_cents, images_per_usd: 16.147636, music_minutes_per_usd: 4.666667,
+    ...terms, charges_from_cents: 300, images_per_usd: 16.147636, music_minutes_per_usd: 4.666667,
   } })).resolves.toEqual({
     enabled: true, price: { cents: 2500 },
-    choice: { ...choice, chargesFromCents: 300, planCents: plan_cents, imagesPerUsd: 16.147636, musicMinutesPerUsd: 4.666667 },
+    choice: { ...choice, chargesFromCents: 300, imagesPerUsd: 16.147636, musicMinutesPerUsd: 4.666667 },
   })
   await expect(switchOf({ charge_cents: 2500, terms: { ...terms, charges_from_cents: 0 } }))
     .resolves.toEqual({ enabled: true, price: { cents: 2500 }, choice: { ...choice, chargesFromCents: 0 } })
@@ -180,7 +179,6 @@ it('projects when a recharge charges and what the account may choose, only besid
     .resolves.toEqual({ enabled: true, price: { cents: 2500 }, choice: { ...choice, noMoreCharges: true } })
   for (const wrong of [
     { charges_from_cents: null }, { charges_from_cents: -100 }, { no_more_charges: false }, { no_more_charges: 'true' },
-    { plan_cents: { pro: 1000, max: 4000 } }, { plan_cents: { ...plan_cents, ultra: 0 } },
     { images_per_usd: -1 }, { images_per_usd: '16' }, { music_minutes_per_usd: null },
   ]) {
     await expect(switchOf({ charge_cents: 2500, terms: { ...terms, ...wrong } }), JSON.stringify(wrong))
