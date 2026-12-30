@@ -25,6 +25,7 @@ const host: AssetToolHost = {
   windowConnected: () => true,
   render: () => Promise.reject(new Error('The declarations make no call.')),
   revealTarget: agent => agent,
+  folderOf: () => { throw new Error('The declarations make no call.') },
   reveal: () => {},
 }
 const surface: AssetToolSurface = { seesImages: () => Promise.resolve(true), keep: () => Promise.resolve([]) }

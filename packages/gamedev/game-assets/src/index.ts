@@ -158,6 +158,7 @@ export function apply(ctx: Context, config: Config): void {
         throw error
       }
     },
+    folderOf: agent => ctx.workingDirectory.get(agent.session),
     reveal(reveal) {
       ctx.emit('game-assets/reveal', reveal)
     },

@@ -246,15 +246,15 @@ export function checkedInteger(
 }
 
 /**
- * The path a window reads a file at. The window resolves a Session's relative paths against the folder in the
- * Session's header, which stays the project folder when an agent's working directory moves below it, as for a teammate
- * started in a subfolder.
- * @param root - the folder in the Session's header, or undefined when the header has none.
+ * The path a window names a file by. A Session's tabs list and read its files from the folder the Session works in now
+ * (`ctx.workingDirectory.get`), which a Host move changes, such as one into a worktree. The folder in the Session's
+ * header stays the one the Session started in, so after a move a path relative to it names no file, or another one.
+ * @param folder - the folder the window's paths start from.
  * @param absolute - absolute path of the file.
- * @returns the `/`-separated path relative to `root` for a file inside it, and the absolute path otherwise.
+ * @returns the `/`-separated path relative to `folder` for a file inside it, and the absolute path otherwise.
  */
-export function windowPath(root: string | undefined, absolute: string): string {
-  const inside = root === undefined ? undefined : pathWithin(root, absolute)
+export function windowPath(folder: string, absolute: string): string {
+  const inside = pathWithin(folder, absolute)
   return inside === undefined || inside === '' ? absolute : inside
 }
 

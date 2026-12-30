@@ -2,7 +2,7 @@
  * The audio tools in a real tool runtime: `audio_search` walks the project folder and reads each sound's headers, and
  * `audio_review` resolves the sound, asks the open window to measure it through the scoped `game-audio/measure`
  * request, validates the answer, stores the picture for a model that accepts images, reports the figures with how
- * Godot imports the sound, and opens it in the Audio tab.
+ * Godot imports the sound, and opens it in the Audio tab, also after the Host moved the Session, as into a worktree.
  */
 import { chmod, mkdir, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
@@ -110,7 +110,7 @@ describe('audio_review', () => {
     expect(c.requests).toHaveLength(1)
     // Godot loops the sound from frame 441, at 44.1 kHz, to its end.
     expect(c.requests[0]).toMatchObject({
-      path: 'audio/sfx/coin.wav', start: 0, maxSeconds: 300, picture: true, maxBytes: 256 * 1024 * 1024, loop: { start: 0.01 },
+      path: join(c.work, 'audio/sfx/coin.wav'), start: 0, maxSeconds: 300, picture: true, maxBytes: 256 * 1024 * 1024, loop: { start: 0.01 },
     })
     expect(c.requests[0]?.end).toBeUndefined()
     expect(c.requests[0]?.agent?.id).toBe('owner')
@@ -266,31 +266,74 @@ describe('audio_review', () => {
   })
 })
 
-describe('audio_review below the project folder and for subagents', () => {
-  it('names the sound to the window from the Session\'s project folder after the agent\'s working directory moved below it', async () => {
+describe('audio_review in a moved Session, below the project folder, and for subagents', () => {
+  it('measures and opens a sound of the folder the Session works in now, such as a worktree the Host moved it into', async () => {
     const c = await composed()
-    // A teammate in audio/, or an agent after working_directory, keeps the project folder in its Session header.
-    const sounds = await fakeAgent(c.ctx, 'sounds', 'vision', c.work)
-    const ensure = c.ctx.workingDirectory.ensure.bind(c.ctx.workingDirectory)
-    vi.spyOn(c.ctx.workingDirectory, 'ensure').mockImplementation(async (agent, signal) => (agent === sounds ? join(c.work, 'audio') : await ensure(agent, signal)))
+    // The worktree lies in the project folder, which the Session's header still names, and holds its own jump.wav.
+    const worktree = join(c.work, '.agents/worktrees/embers')
+    await place(c, {
+      '.agents/worktrees/embers/audio/sfx/jump.wav': toneWav([[0.5, 0.25]], 8000),
+      '.agents/worktrees/embers/audio/music/title.mp3': 'ID3',
+    })
+    c.moveTo(c.agent, worktree)
     c.openWindow((request) => {
       if (request.start > 0) throw Object.assign(new Error(`${request.path} is no longer in the project.`), { code: 'AUDIO_NOT_FOUND' })
       return { measurements: JUMP }
     })
-    const result = await callTool(c, 'audio_review', { path: 'sfx/jump.wav', picture: false, show: true }, sounds)
-    expect(result.isError, JSON.stringify(result.content)).toBeFalsy()
-    expect(c.requests[0]).toMatchObject({ path: 'audio/sfx/jump.wav' })
-    expect(text(result)).toContain('sfx/jump.wav: sound effect; WAV, 16-bit PCM, mono, 48 kHz, 0.620 s')
-    expect(c.reveals).toEqual([{ sessionId: sounds.id, path: 'audio/sfx/jump.wav' }])
+    const jump = join(worktree, 'audio/sfx/jump.wav')
+    for (const path of ['audio/sfx/jump.wav', jump]) {
+      const result = await callTool(c, 'audio_review', { path, show: true })
+      expect(result.isError, text(result)).toBeFalsy()
+      expect(text(result)).toContain('audio/sfx/jump.wav: sound effect; WAV, 16-bit PCM, mono, 8 kHz, 0.500 s')
+      expect(c.requests.at(-1)?.path).toBe(jump)
+      // The Session's Audio tab lists the worktree's sounds by their paths in the worktree.
+      expect(c.reveals.at(-1)).toEqual({ sessionId: c.agent.id, path: 'audio/sfx/jump.wav' })
+    }
     // The window's failure names the sound as the agent named it.
-    const failed = await callTool(c, 'audio_review', { path: 'sfx/jump.wav', start: 0.1 }, sounds)
-    expect(failure(failed)).toEqual({ message: 'sfx/jump.wav is no longer in the project.', code: 'AUDIO_NOT_FOUND' })
+    expect(failure(await callTool(c, 'audio_review', { path: 'audio/sfx/jump.wav', start: 0.1 }))).toEqual({
+      message: 'audio/sfx/jump.wav is no longer in the project.', code: 'AUDIO_NOT_FOUND',
+    })
+    // A table's sounds that the window decodes come from the same folder.
+    const table = await callTool(c, 'audio_review', { paths: ['audio'] })
+    expect(text(table).split('\n').slice(1, 3)).toEqual([
+      '1 audio/music/title.mp3 music, 0.40, -14.3, 0.0, 0.08/0.02, -',
+      '2 audio/sfx/jump.wav effect, 0.50, -15.0, -12.0, 0.00/0.00, steady',
+    ])
+    expect(c.requests.at(-1)?.path).toBe(join(worktree, 'audio/music/title.mp3'))
   })
 
-  it('names a sound outside the Session\'s project folder by its absolute path', () => {
+  it('opens a subagent\'s sound by its path in the folder the lead works in, wherever the subagent works', async () => {
+    const c = await composed()
+    c.openWindow({ measurements: JUMP })
+    const sounds = await fakeAgent(c.ctx, 'sounds', 'vision', c.work)
+    c.ctx.provide('subagents', { rootOf: (agent: Agent): Agent => (agent === sounds ? c.agent : agent) } as never)
+    c.moveTo(sounds, join(c.work, 'audio'))
+    const review = async (path: string): Promise<string> => {
+      const result = await callTool(c, 'audio_review', { path, show: true }, sounds)
+      expect(result.isError, text(result)).toBeFalsy()
+      return text(result)
+    }
+    expect(await review('sfx/jump.wav')).toContain('sfx/jump.wav: sound effect; WAV, 16-bit PCM, mono, 48 kHz, 0.620 s')
+    expect(c.requests.at(-1)?.path).toBe(join(c.work, 'audio/sfx/jump.wav'))
+    expect(c.reveals.at(-1)).toEqual({ sessionId: c.agent.id, path: 'audio/sfx/jump.wav' })
+    // A lead that works in another folder has no relative path for it.
+    c.moveTo(c.agent, join(c.work, 'audio/voice'))
+    await review('sfx/jump.wav')
+    expect(c.reveals.at(-1)).toEqual({ sessionId: c.agent.id, path: join(c.work, 'audio/sfx/jump.wav') })
+  })
+
+  it('names a sound in the failure as the agent named it when its name holds what a replacement text would expand', async () => {
+    const c = await composed()
+    await place(c, { 'audio/sfx/$&.ogg': 'OggS' })
+    c.openWindow((request) => { throw Object.assign(new Error(`${request.path} could not be decoded.`), { code: 'AUDIO_UNREADABLE' }) })
+    expect(failure(await callTool(c, 'audio_review', { path: 'audio/sfx/$&.ogg' }))).toEqual({
+      message: 'audio/sfx/$&.ogg could not be decoded.', code: 'AUDIO_UNREADABLE',
+    })
+  })
+
+  it('names a sound outside the folder a window\'s paths start from by its absolute path', () => {
     expect(windowPath('/games/knight', '/games/knight/audio/hit.wav')).toBe('audio/hit.wav')
     expect(windowPath('/games/knight/audio', '/games/knight/music/theme.ogg')).toBe('/games/knight/music/theme.ogg')
-    expect(windowPath(undefined, '/games/knight/audio/hit.wav')).toBe('/games/knight/audio/hit.wav')
   })
 
   it('opens what a subagent shows in its lead\'s Session, and what a child without a live lead shows in its own', async () => {
@@ -362,7 +405,7 @@ describe('the window round-trip', () => {
     release.resolve(undefined)
     expect((await first).isError).toBeFalsy()
     expect((await callTool(c, 'audio_review', { path: 'audio/sfx/coin.wav', picture: false })).isError).toBeFalsy()
-    expect(c.requests.map(request => request.path)).toEqual(['audio/sfx/jump.wav', 'audio/sfx/coin.wav'])
+    expect(c.requests.map(request => request.path)).toEqual([join(c.work, 'audio/sfx/jump.wav'), join(c.work, 'audio/sfx/coin.wav')])
   })
 
   it('fails at once while no window is connected, and asks the window once one is', async () => {
@@ -411,7 +454,7 @@ function track(seconds: number, loudness: number, peak: number, lead: number, tr
   }
 }
 
-/** The tracks the fake window measures, by the path it is asked for. */
+/** The tracks the fake window measures, by their paths in the project folder. */
 const TRACKS: Readonly<Record<string, AudioMeasurements>> = {
   'audio/music/dungeon.mp3': track(120, -18.8, 10 ** (-3.5 / 20), 0.01, 0.01),
   'audio/music/title.mp3': track(75, -12.7, 10 ** (-1.2 / 20), 0.4, 0.73),
@@ -430,17 +473,24 @@ function heading(c: Composition, count: number): string {
 
 const LAST_LINE = 'Pass one sound as path for its spectrum, loop seam, stereo channels, and Godot import.'
 
-function answerTracks(request: AudioMeasureEvent): { measurements: AudioMeasurements } {
-  const measurements = TRACKS[request.path]
-  if (measurements === undefined) throw Object.assign(new Error(`${request.path} could not be decoded.`), { code: 'AUDIO_UNREADABLE' })
-  return { measurements }
+/**
+ * A window that measures the tracks of the project folder and decodes no other sound.
+ * @param c - the composition.
+ * @returns the window's answer to a request.
+ */
+function answerTracks(c: Composition): (request: AudioMeasureEvent) => { measurements: AudioMeasurements } {
+  return (request) => {
+    const measurements = Object.entries(TRACKS).find(([path]) => join(c.work, path) === request.path)?.[1]
+    if (measurements === undefined) throw Object.assign(new Error(`${request.path} could not be decoded.`), { code: 'AUDIO_UNREADABLE' })
+    return { measurements }
+  }
 }
 
 describe('audio_review with paths', () => {
   it('measures named sounds and whole folders in one table, .wav files on the Host and other formats through the window', async () => {
     const c = await composed()
     await place(c, { 'audio/music/dungeon.mp3': 'ID3', 'audio/music/title.mp3': 'ID3', 'audio/sfx/eat.wav': EAT })
-    c.openWindow(answerTracks)
+    c.openWindow(answerTracks(c))
     const result = await callTool(c, 'audio_review', { paths: ['audio/music', 'audio/sfx/eat.wav'] })
     expect(result.isError, text(result)).toBeFalsy()
     expect(text(result)).toBe([
@@ -458,8 +508,8 @@ describe('audio_review with paths', () => {
     // The window measured the two tracks from their start, one at a time, without a picture or a loop.
     const asked = c.requests.map(request => [request.path, request.start, request.end, request.maxSeconds, request.picture, request.loop])
     expect(asked).toEqual([
-      ['audio/music/dungeon.mp3', 0, undefined, 300, false, undefined],
-      ['audio/music/title.mp3', 0, undefined, 300, false, undefined],
+      [join(c.work, 'audio/music/dungeon.mp3'), 0, undefined, 300, false, undefined],
+      [join(c.work, 'audio/music/title.mp3'), 0, undefined, 300, false, undefined],
     ])
     expect(result.content.filter(block => block.type === 'image')).toEqual([])
     expect(c.reveals).toEqual([])
@@ -489,13 +539,13 @@ describe('audio_review with paths', () => {
       '2 audio/music/title.mp3: not measured: no WASD Engine window answered.',
       'WASD Engine\'s window decodes the formats other than .wav: ask the user to open it, then pass those paths again.',
     ].join('\n'))
-    expect(c.requests.map(request => request.path)).toEqual(['audio/music/dungeon.mp3'])
+    expect(c.requests.map(request => request.path)).toEqual([join(c.work, 'audio/music/dungeon.mp3')])
   })
 
   it('names each path that holds no sound in its row, keeps a window\'s failure in its sound\'s row, and lists each sound once', async () => {
     const c = await composed()
     await place(c, { 'audio/empty/readme.txt': 'no sounds here', 'audio/sfx/odd.ogg': 'OggS', 'audio/sfx/eat.wav': EAT })
-    c.openWindow(answerTracks)
+    c.openWindow(answerTracks(c))
     const result = await callTool(c, 'audio_review', {
       paths: ['audio/sfx/missing.wav', 'audio/notes.txt', 'audio/empty', 'audio/sfx', 'audio/sfx/eat.wav', `${c.work}/audio/sfx/coin.wav`, 'audio/sfx/missing.wav'],
       show: false,
@@ -515,7 +565,7 @@ describe('audio_review with paths', () => {
       '5 audio/sfx/eat.wav: starts 0.09 s late; cut the start.',
       LAST_LINE,
     ].join('\n'))
-    expect(c.requests.map(request => request.path)).toEqual(['audio/sfx/odd.ogg'])
+    expect(c.requests.map(request => request.path)).toEqual([join(c.work, 'audio/sfx/odd.ogg')])
   })
 
   it('measures the whole project folder by its name, and says when it holds no sound', async () => {
@@ -562,7 +612,7 @@ describe('audio_review with paths', () => {
   it('draws the waveforms of the sounds the Host measured in one numbered picture, and says when it draws none', async () => {
     const c = await composed()
     await place(c, { 'audio/music/dungeon.mp3': 'ID3', 'audio/sfx/eat.wav': EAT })
-    c.openWindow(answerTracks)
+    c.openWindow(answerTracks(c))
     const drawn = await callTool(c, 'audio_review', { paths: ['audio/music/dungeon.mp3', 'audio/sfx'], picture: true })
     expect(drawn.isError, text(drawn)).toBeFalsy()
     expect(text(drawn).split('\n').at(-1)).toBe(LAST_LINE)
@@ -630,7 +680,7 @@ describe('audio_review with paths', () => {
       '1 audio/sfx/adpcm.wav effect, 0.50, -20.0, -12.0, 0.00/0.10, -',
       '2 audio/sfx/big.wav: not measured: larger than the 3.9 KB one review reads.',
     ])
-    expect(c.requests.map(request => [request.path, request.maxBytes])).toEqual([['audio/sfx/adpcm.wav', 4000]])
+    expect(c.requests.map(request => [request.path, request.maxBytes])).toEqual([[join(c.work, 'audio/sfx/adpcm.wav'), 4000]])
   })
 
   it('keeps the row of a .wav file that does not decode beside the others, and sends it to no window', async () => {
@@ -708,7 +758,7 @@ describe('audio_review with paths', () => {
     const release = Promise.withResolvers<undefined>()
     c.openWindow(async (request) => {
       await release.promise
-      return answerTracks(request)
+      return answerTracks(c)(request)
     })
     const ended = new AbortController()
     const call = callTool(c, 'audio_review', { paths: ['audio/music'] }, c.agent, ended.signal)
@@ -718,7 +768,7 @@ describe('audio_review with paths', () => {
     release.resolve(undefined)
     // The window's late answer starts no further request.
     await new Promise((resolve) => { setImmediate(resolve) })
-    expect(c.requests.map(request => request.path)).toEqual(['audio/music/dungeon.mp3'])
+    expect(c.requests.map(request => request.path)).toEqual([join(c.work, 'audio/music/dungeon.mp3')])
   })
 
   it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('says which folders could not be read', async () => {

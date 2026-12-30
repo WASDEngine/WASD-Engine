@@ -20,6 +20,7 @@ const host: AudioToolHost = {
   windowConnected: () => true,
   measure: () => Promise.reject(new Error('The declarations make no call.')),
   revealTarget: agent => agent,
+  folderOf: () => { throw new Error('The declarations make no call.') },
   reveal: () => {},
 }
 const surface: AudioToolSurface = { seesImages: () => Promise.resolve(true), keep: () => Promise.resolve([]) }
