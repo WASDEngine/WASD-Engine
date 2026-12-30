@@ -2,6 +2,7 @@
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { chmod, cp, readFile, truncate, writeFile } from 'node:fs/promises'
+import { release } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { describe, expect, it } from 'vitest'
@@ -26,6 +27,28 @@ const FILES: Files = {
 
 /** An app whose signature the specs know: a program of many pages with all entitlements. */
 const RECORDED = { sizes: { code: 5 * 2 ** 20 }, granted: DEVELOPMENT }
+
+/** The games whose signatures a Mac checks. */
+const GAMES: ReadonlyArray<readonly [what: string, options: Parameters<typeof makeApp>[0]]> = [
+  ['a small game', {}],
+  ['another length of its identifier', { identifier: 'com.example.Racing-game' }],
+  ['a program whose last page is longer', { sizes: { link: 5000 } }],
+  ['a program of many pages with all entitlements', RECORDED],
+  // macOS refuses each of these apps when its program is named in NFC.
+  ['a name with an umlaut', { name: 'M\u00fcller' }],
+  ['a Japanese name', { name: '\u30b2\u30fc\u30e0' }],
+  ['a Korean name', { name: '\uac8c\uc784' }],
+]
+
+const onMac = process.platform === 'darwin'
+
+/**
+ * Whether this Mac's codesign writes the same bytes, as it does from macOS 27 on. Those of macOS 15 and 26 leave more room
+ * after the signature, and that of macOS 15 hashes smaller pages; both accept this signature, and start programs with it.
+ */
+const sameBytes = onMac && Number.parseInt(release(), 10) >= 27
+
+const codesign = (...args: readonly string[]): Promise<unknown> => promisify(execFile)('/usr/bin/codesign', args)
 
 /**
  * Write the app of a game.
@@ -57,36 +80,31 @@ async function signed(app: string, program = 'Race'): Promise<readonly [program:
 }
 
 describe('the signature of a Mac game\'s app', () => {
-  it.skipIf(process.platform !== 'darwin').each<[string, Parameters<typeof makeApp>[0]]>([
-    ['a small game', {}],
-    ['another length of its identifier', { identifier: 'com.example.Racing-game' }],
-    ['a program whose last page is longer', { sizes: { link: 5000 } }],
-    ['a program of many pages with all entitlements', RECORDED],
-    // macOS refuses each of these apps when its program is named in NFC.
-    ['a name with an umlaut', { name: 'M\u00fcller' }],
-    ['a Japanese name', { name: '\u30b2\u30fc\u30e0' }],
-    ['a Korean name', { name: '\uac8c\uc784' }],
-  ])('is the one that codesign makes: %s', async (_what, options) => {
+  it.skipIf(!onMac).each(GAMES)('is one that macOS accepts: %s', async (_what, options) => {
+    const request = await makeApp(options)
+    await signApp(request, going)
+    await codesign('--verify', '--deep', '--strict', request.app)
+  })
+
+  it.skipIf(!sameBytes).each(GAMES)('is the one that codesign makes: %s', async (_what, options) => {
     const request = await makeApp(options)
     const apple = `${request.app}-by-apple.app`
     await cp(request.app, apple, { recursive: true })
     // codesign reads no property list whose lines end as on Windows.
     const plain = `${request.entitlements}.plist`
     await writeFile(plain, (await readFile(request.entitlements, 'utf8')).replaceAll('\r\n', '\n'))
-    const codesign = (...args: readonly string[]): Promise<unknown> => promisify(execFile)('/usr/bin/codesign', args)
     await codesign('--force', '--sign', '-', '--entitlements', plain, apple)
     await signApp(request, going)
     const [program, files] = await signed(request.app, request.program)
     const [theirProgram, theirFiles] = await signed(apple, request.program)
     expect(files).toBe(theirFiles)
     expect(program.equals(theirProgram)).toBe(true)
-    await codesign('--verify', '--deep', '--strict', request.app)
   })
 
   it('is the same on every system', async () => {
     const request = await makeApp(RECORDED)
     await signApp(request, going)
-    // Those of codesign, with which the test above compares this app on a Mac.
+    // Those of codesign, with which the test above compares this app on a Mac with macOS 27.
     expect((await signed(request.app)).map(data => createHash('sha256').update(data).digest('hex').slice(0, 16))).toEqual(['7e54af621876bcb4', '0cea6977f06f3890'])
   })
 

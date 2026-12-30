@@ -1,7 +1,8 @@
 /**
- * The ad hoc signature of a Mac game's app, byte for byte as Apple's `codesign --sign -` writes it, for a Windows PC, which
- * has no such tool. macOS starts no program for Apple silicon without a signature, and calls a downloaded app damaged whose
- * signature does not cover its files. The signature names no developer, so macOS still asks players whether they trust it.
+ * The ad hoc signature of a Mac game's app, byte for byte as macOS 27's `codesign --sign -` writes it, for a Windows PC,
+ * which has no such tool. macOS starts no program for Apple silicon without a signature, and calls a downloaded app damaged
+ * whose signature does not cover its files. The signature names no developer, so macOS still asks players whether they trust
+ * it.
  * @module @deepseek-ai/dsh-unreal/src/app-signature
  */
 import { createHash, type Hash } from 'node:crypto'
