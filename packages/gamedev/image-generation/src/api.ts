@@ -1,10 +1,11 @@
 /**
- * The WASD Engine API's image route, which makes images with Google's Nano Banana 3 and prices them against the
- * signed-in account: `POST /v1/images/generate`. Each call sends the account's token in `x-dsh-auth-token` and never
- * follows redirects, and waits for the answer up to the generation's time limit; the image's download is not part of
- * that limit. A failed call throws {@link ImageRequestError} with a message that says what the agent or the user can do
- * and a code that says what failed, and {@link classifyFailure} tells the set runner what such a failure means for the
- * item and the set. {@link waitingFetch} sends the requests.
+ * The WASD Engine API's image route, which makes images with the model that the service chooses for each request and
+ * prices them against the signed-in account: `POST /v1/images/generate`. Each call sends the account's token in
+ * `x-dsh-auth-token` and never follows redirects, and waits for the answer up to the generation's time limit; the
+ * image's download is not part of that limit. The answer names the model in `x-image-model`. A failed call throws
+ * {@link ImageRequestError} with a message that says what the agent or the user can do and a code that says what failed,
+ * and {@link classifyFailure} tells the set runner what such a failure means for the item and the set.
+ * {@link waitingFetch} sends the requests.
  * @module @deepseek-ai/dsh-image-generation/src/api
  */
 import { z } from 'zod'
@@ -30,11 +31,17 @@ const ANSWER_TIMEOUT = 'IMAGE_GENERATION_TIMEOUT'
  */
 const REQUEST_ID_HEADER = 'x-request-id'
 
+/** Id of the model of an answer without `x-image-model`: the only one that the API used before it named its models. */
+const UNNAMED_MODEL = 'gemini-nano-banana-3'
+
+/** A model id that `x-image-model` names: a letter or digit, then up to 63 letters, digits, `.`, `_`, or `-`. */
+const MODEL_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/u
+
 /**
- * How the gateway's refusal (422) begins when Nano Banana answered without an image, which one more try may fix and
- * which costs nothing.
+ * How the gateway's refusal (422) begins when a model answered without an image, such as `Nano Banana answered without
+ * an image`, which one more try may fix and which costs nothing.
  */
-const NO_IMAGE_REFUSAL = 'Nano Banana answered without an image'
+const NO_IMAGE_REFUSAL = /^[\w .-]{1,40} answered without an image\b/u
 
 /**
  * The sentence that ends the message of a request that may have reached the API without an image coming back: the API
@@ -264,7 +271,7 @@ export class ImageApi {
    * @param request - the prompt, the images to send, and the image's shape and size.
    * @param signal - cancellation, also of the image's download, which the generation's time limit does not cover; a
    * generation the API finished is still charged.
-   * @returns the image file as the API returned it.
+   * @returns the image file as the API returned it, and the model that made it.
    * @throws ImageRequestError when the app is signed out, the request is never sent (kind `unsent`), the connection
    * fails after it opened, a server on the way answers a 502 or 504 before the API did, or the API answers without an
    * image file (kind `unanswered`, which the API may have charged), no answer comes within the generation's time limit
@@ -302,7 +309,7 @@ export class ImageApi {
       signal.throwIfAborted()
       if (timeoutOf(answer.signal, ANSWER_TIMEOUT) !== undefined) {
         const seconds = String(Math.round(this.options.generationTimeoutMs / 1000))
-        throw new ImageRequestError(`Nano Banana did not answer within ${seconds} s. ${MAYBE_CHARGED}`, undefined, { kind: 'timeout' })
+        throw new ImageRequestError(`The image service did not answer within ${seconds} s. ${MAYBE_CHARGED}`, undefined, { kind: 'timeout' })
       }
       const why = fetchFailureText(error)
       if (requestNeverSent(error)) throw new ImageRequestError(`Cannot reach WASD Engine at ${this.options.apiOrigin}: ${why}`, undefined, { kind: 'unsent' })
@@ -329,7 +336,9 @@ export class ImageApi {
     if (format === undefined || data.byteLength === 0 || width === undefined || height === undefined) {
       throw new ImageRequestError(`WASD Engine answered without an image file. ${MAYBE_CHARGED}`, response.status, { kind: 'unanswered' })
     }
-    return { data, format, width, height }
+    // An API from before it named its models answers without the header.
+    const named = response.headers.get('x-image-model')
+    return { data, format, width, height, model: named !== null && MODEL_ID_PATTERN.test(named) ? named : UNNAMED_MODEL }
   }
 
   /**
@@ -358,9 +367,9 @@ export class ImageApi {
         // The API's own messages for its failures already say when to try again.
         if (message === undefined) return new ImageRequestError(`WASD Engine could not make this image (HTTP ${status}). Try again later.`, status, details)
         if (status >= 500) return new ImageRequestError(`WASD Engine could not make this image (HTTP ${status}): ${message}`, status, details)
-        return new ImageRequestError(`Nano Banana could not make this image: ${message}`, status, {
+        return new ImageRequestError(`This image could not be made: ${message}`, status, {
           ...details,
-          ...status === 422 && message.startsWith(NO_IMAGE_REFUSAL) ? { kind: 'no-image' } : {},
+          ...status === 422 && NO_IMAGE_REFUSAL.test(message) ? { kind: 'no-image' } : {},
         })
     }
   }

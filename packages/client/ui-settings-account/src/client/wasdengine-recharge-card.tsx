@@ -16,9 +16,9 @@ import { Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 // Type-only: the sidebar's slot declarations, `sidebar.footer.action` among them.
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
-import type { AccountAutoRecharge, AccountAutoRechargeChange } from '@deepseek-ai/dsh-deepseek-account/types'
+import type { AccountAutoRecharge, AccountAutoRechargeChange, AccountRechargeTerms } from '@deepseek-ai/dsh-deepseek-account/types'
 import type { AccountSnapshot } from './AccountSection.tsx'
-import { dollars, useAutoRechargeChange } from './wasdengine-allowance.tsx'
+import { dollars, reportedTerms, useAutoRechargeChange } from './wasdengine-allowance.tsx'
 import type { QuestionStep } from './wasdengine-question-card.tsx'
 import { accountKnown, rechargeStateOf, usedUpAllowance } from './wasdengine-usage-tile.tsx'
 import css from './wasdengine-recharge-card.module.css'
@@ -34,9 +34,10 @@ export interface WasdengineRechargeCardInjected {
   /**
    * Turn auto recharge on or off, then read the balance again.
    * @param enabled - whether auto recharge should be on.
+   * @param terms - when it charges the card and how much; absent, it keeps the saved ones.
    * @returns the outcome, or null when the account is absent or changed.
    */
-  readonly setAutoRecharge: (enabled: boolean) => Promise<AccountAutoRechargeChange | null>
+  readonly setAutoRecharge: (enabled: boolean, terms?: AccountRechargeTerms) => Promise<AccountAutoRechargeChange | null>
 }
 
 /** Props of {@link WasdengineRechargeCard}: the sidebar foot's column state, the account face, and the account copy. */
@@ -74,8 +75,8 @@ export function WasdengineRechargeCard({
   useEffect(() => { if (known && !usedUp) setPressed(false) }, [known, usedUp])
   const press = useCallback((next: boolean): void => {
     setPressed(true)
-    change(next)
-  }, [change])
+    change(next, next ? reportedTerms(recharge) : undefined)
+  }, [change, recharge])
   const shown = state === 'offer' || (state === 'on' && pressed)
   if (!wide || asked || !shown || recharge?.price === undefined) return null
   const title = t('rechargeCardTitle')

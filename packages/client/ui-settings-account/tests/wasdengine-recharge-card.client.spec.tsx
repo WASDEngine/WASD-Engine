@@ -29,7 +29,7 @@ afterEach(() => { cleanup(); document.documentElement.lang = ''; vi.unstubAllEnv
 
 const branded = brandAccountDictionaries({ en, zh, ja, es, fr, de, ru, pt })
 const CARD_PAGE = 'https://wasdengine.example/billing/checkout?session_id=cs_1'
-const OFFER_TEXT = "You're out of AI usage. Turn this on to buy more credits for $10 each time you run out."
+const OFFER_TEXT = "You're out of AI usage. Turn this on to buy more credits for $10 each time you run low."
 const ON_TEXT = "It's on. Your next message buys more credits for $10."
 const price = { cents: 1000, samePricePlan: 'pro' } as const
 const off: AccountAutoRecharge = { enabled: false, price }
@@ -125,6 +125,15 @@ describe('WASD Engine auto recharge card at the sidebar foot', () => {
     }
     mount(account(usedUp(off)), { questionCard: { step: 'next' } })
     expect(screen.getByRole('group', { name: 'Auto recharge' })).toBeTruthy()
+  })
+
+  it('sends the terms that the service reports when it turns on, and none when it turns off', async () => {
+    const choice = { belowCents: 300, belowMinCents: 100, belowMaxCents: 10_000, chargeMinCents: 500, chargeMaxCents: 10_000 }
+    const { setAutoRecharge, read } = mount(account(usedUp({ ...off, choice })))
+    await act(async () => { fireEvent.click(toggle()) })
+    read(account(usedUp({ ...on, choice })))
+    await act(async () => { fireEvent.click(toggle()) })
+    expect(setAutoRecharge.mock.calls).toEqual([[true, { belowCents: 300, chargeCents: 1000 }], [false]])
   })
 
   it('turns auto recharge on with a card on file, says what comes next until the usage is back, and can turn it off again', async () => {

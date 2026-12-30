@@ -13,6 +13,7 @@ import { callTool, compose, text, type Composition } from './composition.ts'
 import { drawnImage, fakeImage, itemPrompt, solidImage } from './fixtures.ts'
 
 const SIZE = 512
+const MODEL = 'gemini-nano-banana-3'
 const DISC = `<circle cx="256" cy="256" r="${String(SIZE * 0.3)}" fill="#c81e28"/>`
 /** A disc at the bottom that runs past the image's bottom edge. */
 const LOW_DISC = '<circle cx="256" cy="400" r="120" fill="#c81e28"/>'
@@ -27,7 +28,7 @@ afterEach(async () => {
 /** The art of shapes drawn on a transparent background, or on a flat color. */
 async function artOf(shapes: string, background?: string): Promise<Art> {
   const data = await drawnImage(SIZE, SIZE, shapes, background)
-  return findArt(await rgbaPixels({ data, format: 'png', width: SIZE, height: SIZE }))
+  return findArt(await rgbaPixels({ data, format: 'png', width: SIZE, height: SIZE, model: MODEL }))
 }
 
 describe('findArt', () => {
@@ -57,13 +58,13 @@ describe('findArt', () => {
   })
 
   it('reads every image as RGBA, opaque where it has no alpha channel', async () => {
-    const jpeg = await rgbaPixels({ data: await solidImage(8, 4, 'jpeg'), format: 'jpeg', width: 8, height: 4 })
+    const jpeg = await rgbaPixels({ data: await solidImage(8, 4, 'jpeg'), format: 'jpeg', width: 8, height: 4, model: MODEL })
     expect(jpeg.data.byteLength).toBe(8 * 4 * 4)
     expect(findArt(jpeg).transparent).toBe(false)
     const gray = await sharp({ create: { width: 8, height: 4, channels: 4, background: { r: 128, g: 128, b: 128, alpha: 0 } } })
       .toColourspace('b-w').png().toBuffer()
     expect((await sharp(gray).metadata()).channels).toBe(2)
-    const grayPixels = await rgbaPixels({ data: gray, format: 'png', width: 8, height: 4 })
+    const grayPixels = await rgbaPixels({ data: gray, format: 'png', width: 8, height: 4, model: MODEL })
     expect(grayPixels.data.byteLength).toBe(8 * 4 * 4)
     expect(findArt(grayPixels).box).toBeUndefined()
   })
@@ -72,7 +73,7 @@ describe('findArt', () => {
 describe('fitting art', () => {
   it('fits the art inside a size that is not square, with no margin when the call passes 0', async () => {
     const data = await drawnImage(SIZE, SIZE, DISC)
-    const pixels = await rgbaPixels({ data, format: 'png', width: SIZE, height: SIZE })
+    const pixels = await rgbaPixels({ data, format: 'png', width: SIZE, height: SIZE, model: MODEL })
     const { box, fill } = findArt(pixels)
     if (box === undefined) throw new Error('the disc was not found')
     const fitted = await fitArt(pixels, box, 300, 200, 0, 'png')

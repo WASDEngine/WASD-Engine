@@ -173,17 +173,19 @@ export async function folderImages(folder: string): Promise<string[]> {
 
 /**
  * Encode an image in a file type: PNG at the highest compression, JPEG at quality 92 drawn over white wherever the
- * image is transparent, or WebP at quality 92.
+ * image is transparent, or WebP at quality 92. The file keeps the XMP metadata of the file it was made from, in which
+ * some models, such as Meta's, label their images as made by AI, a label that must stay in the image.
  * @param image - the image.
  * @param format - the file type.
  * @returns the file's bytes and its pixel size.
  */
 async function encode(image: Sharp, format: ImageFormat): Promise<SavedImage> {
+  const labelled = image.keepXmp()
   const encoded = format === 'png'
-    ? image.png({ compressionLevel: 9, adaptiveFiltering: true })
+    ? labelled.png({ compressionLevel: 9, adaptiveFiltering: true })
     : format === 'jpeg'
-      ? image.flatten({ background: '#ffffff' }).jpeg({ quality: 92, mozjpeg: true })
-      : image.webp({ quality: 92 })
+      ? labelled.flatten({ background: '#ffffff' }).jpeg({ quality: 92, mozjpeg: true })
+      : labelled.webp({ quality: 92 })
   const { data, info } = await encoded.toBuffer({ resolveWithObject: true })
   return { data, width: info.width, height: info.height }
 }

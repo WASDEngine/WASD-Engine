@@ -32,7 +32,9 @@ describe('the add-on for another system', () => {
     const { plugin: _none, ...without } = TARGET
     expect(await read(without)).not.toHaveProperty('plugin')
     expect(await read(TARGET)).not.toHaveProperty('web')
+    expect(await read(TARGET)).not.toHaveProperty('metal')
     expect(await read({ ...without, web: WEB })).toMatchObject({ web: WEB })
+    expect(await read({ ...without, metal: 'MetalStandIn' })).toMatchObject({ metal: 'MetalStandIn' })
   })
 
   it('is missing without that file, and with one that is damaged or of another build', async () => {
@@ -48,6 +50,7 @@ describe('the add-on for another system', () => {
   it.each(['../runtime.json', '/etc/hosts', 'Engine/../../x', 'Engine/..', 'Engine//x', './x', 'Engine\\x', 'C:x', ''])('names no file outside that folder, such as "%s"', async (path) => {
     expect(await read({ ...TARGET, files: [path] })).toBeUndefined()
     expect(await read({ ...TARGET, plugin: path })).toBeUndefined()
+    expect(await read({ ...TARGET, metal: path })).toBeUndefined()
     for (const web of [{ ...WEB, sdk: path }, { ...WEB, notices: path }, { ...WEB, program: { ...WEB.program, packed: path } }]) {
       expect(await read({ ...TARGET, web })).toBeUndefined()
     }

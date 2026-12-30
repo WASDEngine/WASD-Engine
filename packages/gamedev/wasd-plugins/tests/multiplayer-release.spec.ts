@@ -346,12 +346,12 @@ describe('releases of multiplayer games', () => {
       ...(await dependencies(site.fetch)).deps,
       nativeExtensions: () => Promise.reject(new Error('the native extensions archive did not download (HTTP 404)')),
     }
-    await expect(releaseGame({ projectDir: bare }, failing, signal)).rejects.toThrow(new ReleaseError(
+    await expect(releaseGame({ projectDir: bare, web: false }, failing, signal)).rejects.toThrow(new ReleaseError(
       'Nothing was released: desktop builds of this player-hosted game need the native extensions in addons/wasd_native for online play, and they could not be added, since the native extensions archive did not download (HTTP 404), so no player could play this version online. Release again later, or, if the user agrees, with web set to true, so that players play online in the Web build.',
     ))
     expect(site.modes).toEqual(['player_hosted', 'player_hosted', 'player_hosted'])
     // With its Web build, players play the version online there.
-    const web = await releaseGame({ projectDir: bare, web: true }, failing, signal)
+    const web = await releaseGame({ projectDir: bare }, failing, signal)
     expect(web.warnings).toEqual([
       'Desktop builds of this game get no online play or voice chat for now, since the native extensions archive did not download (HTTP 404); Web builds have them.',
     ])

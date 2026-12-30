@@ -80,6 +80,46 @@
   white-space: nowrap;
 }
 
+/* When auto recharge charges the card and how much: side by side where there is room. */
+.sliders {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 12px 28px;
+  padding: 2px 0 8px;
+}
+
+.slider {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 4px;
+  min-width: 0;
+}
+
+.slider input {
+  width: 100%;
+  margin: 0;
+  accent-color: light-dark(#8e63ff, #a585ff);
+}
+
+.sliderEnds {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.sliderValue {
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+}
+
+.sliderActions {
+  display: flex;
+  gap: 8px;
+  padding-bottom: 6px;
+}
+
 .note {
   color: var(--dsw-alias-label-tertiary);
 }

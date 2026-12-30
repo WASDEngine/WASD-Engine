@@ -62,9 +62,10 @@ Account login, credentials, and client-safe Remote operations.
  * ready balance's allowance carries `autoRecharge`; `wasdengine-allowance.ts` validates the reply.
  * @param enabled - whether auto recharge should be on.
  * @param client - identity of the requesting UI for this call.
+ * @param terms - when it charges the card and how much, as the account chose them; absent, it keeps the saved ones.
  * @returns the outcome, or null if signed out or the grant changed during the request.
  */
-@Remote async setAutoRecharge(enabled: boolean, client: AccountClientMetadata): Promise<AccountAutoRechargeChange | null>
+@Remote async setAutoRecharge( enabled: boolean, client: AccountClientMetadata, terms?: AccountRechargeTerms, ): Promise<AccountAutoRechargeChange | null>
 
 /**
  * WASD Engine: use a usage reset that a ready balance's allowance named as the `next` of its `usageResets`, which sets

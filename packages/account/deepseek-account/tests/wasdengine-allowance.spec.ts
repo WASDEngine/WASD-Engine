@@ -133,6 +133,26 @@ it('projects what each recharge charges, beside the plan whose month costs as mu
   }
 })
 
+it('projects when a recharge charges and what the account may choose, only beside its price, and drops a malformed one', async () => {
+  const switchOf = async (reported: object) => {
+    const balance = await readBalance({
+      normal_wallets: [], bonus_wallets: [],
+      allowance: { remaining_percent: 0, remaining_share: 0, auto_recharge: { enabled: true, failure: null, ...reported } },
+    })
+    return balance.status === 'ready' ? balance.allowance?.autoRecharge : undefined
+  }
+  const terms = { below_cents: 100, below_min_cents: 100, below_max_cents: 10_000, charge_min_cents: 500, charge_max_cents: 10_000 }
+  const choice = { belowCents: 100, belowMinCents: 100, belowMaxCents: 10_000, chargeMinCents: 500, chargeMaxCents: 10_000 }
+  await expect(switchOf({ charge_cents: 2500, terms })).resolves.toEqual({ enabled: true, price: { cents: 2500 }, choice })
+  // A card saved before accounts could choose is charged once nothing is left.
+  await expect(switchOf({ charge_cents: 2500, terms: { ...terms, below_cents: 0, below_min_cents: 0 } }))
+    .resolves.toEqual({ enabled: true, price: { cents: 2500 }, choice: { ...choice, belowCents: 0, belowMinCents: 0 } })
+  await expect(switchOf({ terms })).resolves.toEqual({ enabled: true })
+  for (const wrong of [null, {}, { ...terms, below_cents: -1 }, { ...terms, charge_max_cents: '10000' }, { ...terms, charge_min_cents: 0 }]) {
+    await expect(switchOf({ charge_cents: 2500, terms: wrong })).resolves.toEqual({ enabled: true, price: { cents: 2500 } })
+  }
+})
+
 it('projects the next bigger plan, with its price and media figures, and drops a malformed one', async () => {
   const nextPlan = { plan: 'max', monthly_cents: 4000, images: 800, music_minutes: 230 }
   const allowance = { remaining_percent: 0, remaining_share: 0, plan: 'pro', next_plan: nextPlan }
@@ -425,9 +445,15 @@ it('accepts a switch reply whose card page is the service\'s own, and refuses an
 
 it('projects the referral link on the service\'s own front page, and drops any other', async () => {
   const link = 'https://platform.example/?ref=k3x9q2mw'
-  await expect(readBalance({ normal_wallets: [], bonus_wallets: [], referral: { url: link, joined: 2 } })).resolves.toEqual({
-    status: 'ready', value: [], bonusWallets: [], referral: { url: link, joined: 2 },
-  })
+  await expect(readBalance({ normal_wallets: [], bonus_wallets: [], referral: { url: link, joined: 2, on_the_way: 3 } }))
+    .resolves.toEqual({ status: 'ready', value: [], bonusWallets: [], referral: { url: link, joined: 2, onTheWay: 3 } })
+  // A service before the count of friends on the way sends none, and a malformed count drops alone.
+  for (const sent of [{}, { on_the_way: null }, { on_the_way: -1 }, { on_the_way: 1.5 }, { on_the_way: 'three' }]) {
+    const read = await readBalance({ normal_wallets: [], bonus_wallets: [], referral: { url: link, joined: 2, ...sent } })
+    expect(read, JSON.stringify(sent)).toStrictEqual({
+      status: 'ready', value: [], bonusWallets: [], referral: { url: link, joined: 2 },
+    })
+  }
   const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
   for (const referral of [
     { url: 'https://elsewhere.example/?ref=k3x9q2mw', joined: 0 },

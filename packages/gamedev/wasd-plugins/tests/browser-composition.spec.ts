@@ -228,7 +228,7 @@ describe('WASD Engine Plugins composition', () => {
     expect(text(unchosen)).toContain(visibilityQuestion(false))
     expect(checked).toEqual([])
     expect(site.games.size).toBe(0)
-    const first = await call('wasd_release_game', { project: 'space', web: true, visibility: 'public' })
+    const first = await call('wasd_release_game', { project: 'space', visibility: 'public' })
     expect(text(first)).toContain('Released Space Game version 1, with its Web build')
     expect(text(first)).toContain('Web check: a browser opened the build, Godot started the game after 2 s, it drew frames steadily from 2.5 s on, and the check watched it run for 20 s without input: longest freeze 0.3 s; 60 fps, slowest frame 18 ms; 40 draw calls per frame (median, up to 50); 12 shader programs.\nThe build printed no errors or warnings.')
     expect(checked).toEqual([join(root, 'space', '.wasdengine', 'web')])
@@ -250,12 +250,12 @@ describe('WASD Engine Plugins composition', () => {
     expect(text(confirmed)).toContain('Released Space Game version 2, with its Web build')
     expect(text(confirmed)).not.toContain('Web check')
     expect(checked).toHaveLength(1)
-    const separate = await call('wasd_release_game', { project: 'space copy', new_game: true })
+    const separate = await call('wasd_release_game', { project: 'space copy', new_game: true, web: false })
     expect(text(separate)).toContain('Released Space Game version 1.\n')
     expect(text(separate)).toContain(`${SITE}/games/space-game-2`)
     expect(site.games.size).toBe(2)
 
-    const privately = await call('wasd_release_game', { project: 'space', visibility: 'private' })
+    const privately = await call('wasd_release_game', { project: 'space', visibility: 'private', web: false })
     expect(text(privately)).toContain('Released Space Game version 3.\n')
     expect(text(privately)).toContain('The game is private: Explore does not list it, so only people with its link can find it.')
     expect(text(privately)).toMatch(new RegExp(`Windows download: ${SITE}/games/space-game-1/download/windows\\?v=3 \\([\\d.]+ MB, being scanned for malware\\)`, 'u'))
@@ -489,6 +489,7 @@ describe('WASD Engine Plugins composition', () => {
     const released = await call('wasd_release_game', { project: 'walker', visibility: 'public' })
     expect(text(released)).toContain('Released Walker version 1.\n')
     expect(text(released)).toContain(`- There is no Windows build. ${missing}`)
+    expect(text(released)).toContain('- There is no Web build. This computer lacks what packages games for browsers.')
     expect(text(released)).toContain('Made with, as the game\'s page credits it: vision, Unreal Engine.')
     expect(site.games.get('game-1')).toMatchObject({ engine: 'unreal', downloads: ['macos 1'], credits: { tools: ['unreal'] } })
 
@@ -590,7 +591,7 @@ describe('WASD Engine Plugins composition', () => {
     cleanups.push(async () => { turns.mockRestore() })
     const waiting = ctx.wasdPlugins.setVisibility(game, 'game-1', 'private', signal)
     await expect.poll(() => turns.mock.calls.length).toBe(1)
-    const released = call('wasd_release_game', { project: 'space' })
+    const released = call('wasd_release_game', { project: 'space', web: false })
     await expect.poll(() => revision).toBe(1)
     // A change asked for during the release does not wait for its turn.
     expect(await ctx.wasdPlugins.setVisibility(game, 'game-1', 'private', signal)).toEqual({ ok: false, reason: 'releasing' })
@@ -797,6 +798,36 @@ describe('WASD Engine Plugins composition', () => {
     }
     ctx.emit('game-mcp/tool-result', { provider: 'godot', tool: 'godot_run', args: { project: other }, client, isError: false, cancelled: false })
     await expect.poll(creditsOf(other)).toMatchObject({ tools: ['godot', 'ace-music', 'stable-audio'] })
+  })
+
+  it('credits the models that made a call\'s images, by the result\'s metadata of a Session\'s call and of a connected agent\'s', async () => {
+    const { ctx, root, call } = await compose({})
+    const creditsOf = (folder: string) => () => readFile(join(folder, '.wasdengine', 'credits.json'), 'utf8').then((text): unknown => JSON.parse(text), () => undefined)
+    const godotProject = async (name: string): Promise<string> => {
+      await mkdir(join(root, name), { recursive: true })
+      await writeFile(join(root, name, 'project.godot'), '[application]\nconfig/name="Space Game"\n')
+      return join(root, name)
+    }
+    const game = await godotProject('space')
+    let models = ['muse-image-2.0']
+    ctx.tools.register(defineTool({
+      name: 'image_generate', description: 'images', parameters: {},
+      output: { schema: { type: 'object', additionalProperties: false, properties: {} }, render: () => [], presentationMeta: () => ({ models }) },
+      execute: () => Promise.resolve({}),
+    }))
+    await call('image_generate', {})
+    await expect.poll(creditsOf(game)).toMatchObject({ tools: ['muse-image'] })
+    models = ['ming-image-0.2-design', 'gemini-nano-banana-3']
+    await call('image_generate', {})
+    await expect.poll(creditsOf(game)).toMatchObject({ tools: ['nano-banana', 'muse-image', 'ming-image'] })
+    // A connected agent's images wait for the call that names their project.
+    const other = await godotProject('other')
+    const client = { id: 'claude-code', title: 'Claude Code' }
+    ctx.emit('game-mcp/tool-result', {
+      provider: 'image', tool: 'image_generate', args: {}, client, meta: { models: ['muse-image-2.0', 'gemini-nano-banana-3'] }, isError: false, cancelled: false,
+    })
+    ctx.emit('game-mcp/tool-result', { provider: 'godot', tool: 'godot_run', args: { project: other }, client, isError: false, cancelled: false })
+    await expect.poll(creditsOf(other)).toMatchObject({ tools: ['godot', 'nano-banana', 'muse-image'] })
   })
 
   it('credits a connected agent\'s release with the model it names, which replaces its application\'s name, and with that model afterwards', async () => {

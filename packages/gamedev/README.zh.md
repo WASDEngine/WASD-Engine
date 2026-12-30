@@ -1,5 +1,5 @@
 ---
-description: "游戏开发包组：通过 MCP 为智能体提供无界面的 Blender，通过 LibGodot 运行、测试和游玩 Godot 游戏，用 WASD Engine 自己的 Unreal Engine 构建版本制作和游玩 Unreal 游戏，由用户在这两个引擎中选择，在桌面应用首次启动后下载这些工具，查找 Poly Haven 与 ambientCG 的 CC0 素材并下载到项目中，用 ElevenLabs 制作角色配音、音效和音乐，用 Google 的 Nano Banana 3 制作游戏美术、界面元素和贴图，在网上为智能体要制作的美术查找参考图像，把精选的 Godot 与 Blender 扩展安装到项目中并提供只有该项目会话可见的使用指南，在「插件」页面的「游戏工具」标签页中列出它们，在「素材」标签页中显示项目的美术素材，通过「音频」标签页和音频工具让用户试听项目的声音、让智能体测量它们，通过 MCP 服务器把它们提供给这台电脑上的其他智能体，通过待办续行让智能体按待办列表把工作做完，通过新游戏指引在用户为新游戏发出的第一条提示之后加入指引，并通过开发日志为游戏的每项重要改动在 devlog/DEVLOG.md 中记一条带日期的条目，画面上可见的改动还附有视频，“制作开发日志”按钮可以把它们做成开发日志视频，并通过项目历史在智能体回合前后保存每个游戏项目的版本，可在「历史」标签页中恢复和撤销，并通过已登录账户备份与同步。"
+description: "游戏开发包组：通过 MCP 为智能体提供无界面的 Blender，通过 LibGodot 运行、测试和游玩 Godot 游戏，用 WASD Engine 自己的 Unreal Engine 构建版本制作和游玩 Unreal 游戏，由用户在这两个引擎中选择，在桌面应用首次启动后下载这些工具，查找 Poly Haven 与 ambientCG 的 CC0 素材并下载到项目中，用 ElevenLabs 制作角色配音、音效和音乐，用 Google 的 Nano Banana 3 或其他模型制作游戏美术、界面元素和贴图，在网上为智能体要制作的美术查找参考图像，把精选的 Godot 与 Blender 扩展安装到项目中并提供只有该项目会话可见的使用指南，在「插件」页面的「游戏工具」标签页中列出它们，在「素材」标签页中显示项目的美术素材，通过「音频」标签页和音频工具让用户试听项目的声音、让智能体测量它们，通过 MCP 服务器把它们提供给这台电脑上的其他智能体，通过待办续行让智能体按待办列表把工作做完，通过新游戏指引在用户为新游戏发出的第一条提示之后加入指引，并通过开发日志为游戏的每项重要改动在 devlog/DEVLOG.md 中记一条带日期的条目，画面上可见的改动还附有视频，“制作开发日志”按钮可以把它们做成开发日志视频，并通过项目历史在智能体回合前后保存每个游戏项目的版本，可在「历史」标签页中恢复和撤销，并通过已登录账户备份与同步。"
 kind: "package-group"
 ---
 
@@ -42,7 +42,7 @@ kind: "package-group"
 | [`game-addons/`](game-addons/README.zh.md) | 游戏扩展：精选并固定到已测试版本的 Godot 与 Blender 扩展目录、列出该目录的系统提示词部分、搜索目录、列出扩展脚本所声明的内容，并在智能体判断游戏需要时安装扩展（一次调用可安装多个）或移除一个扩展的 `game_addons` 工具、只有该项目的会话能以技能形式看到的使用指南，以及会话标题栏中的“扩展”对话框 |
 | [`game-engines/`](game-engines/README.zh.md) | 用户对游戏引擎的选择，即 Godot、Unreal Engine 或两者：桌面引导中提供它们的步骤、「设置 › 通用」中显示各引擎的下载或仍缺少什么的一行、「创建游戏项目」与「开始开发」对话框中对新游戏的引擎的选择，以及各引擎的插件用来提供自身、并只在被选中时提供其工具的服务 |
 | [`game-tool-setup/`](game-tool-setup/README.zh.md) | 桌面应用首次启动后安装 WASD Engine 自己的工具：决定 Blender、MakeHuman、动画库与所选游戏引擎各自何时安装，并在引导页面下方显示一行进度、在左侧边栏底部显示一行及其列表，在 Chat 中于等待某个工具的调用下方显示一行 |
-| [`image-generation/`](image-generation/README.zh.md) | 图像生成工具：用 Google 的 Nano Banana 3 制作游戏美术、界面元素、概念图和贴图，一次调用制作整套图像，可使用最多 14 张用于编辑或参照的图像，按要求使用透明背景并输出精确的像素尺寸，以 PNG、JPEG 或 WebP 保存到游戏项目中，并附一张带编号的整套总览图；图像由 WASD Engine API 制作，费用计入已登录账号的套餐 |
+| [`image-generation/`](image-generation/README.zh.md) | 图像生成工具：用 Google 的 Nano Banana 3 或 WASD Engine API 选择的其他模型制作游戏美术、界面元素、概念图和贴图，一次调用制作整套图像，可使用最多 14 张用于编辑或参照的图像，按要求使用透明背景并输出精确的像素尺寸，以 PNG、JPEG 或 WebP 保存到游戏项目中，并附一张带编号的整套总览图；图像由 WASD Engine API 制作，费用计入已登录账号的套餐 |
 | [`new-game-guidance/`](new-game-guidance/README.zh.md) | 新游戏指引：当顶层 Session 中用户的第一条提示进入一个步骤、而项目文件夹只含隐藏条目和系统文件时，配置的指引会作为一条单独记录的消息紧随其后，WASD Engine 插件的浏览器部分不会在 Chat 中显示它 |
 | [`polyhaven/`](polyhaven/README.zh.md) | Poly Haven 工具：搜索 Poly Haven 中 CC0 的 HDRI、纹理和 3D 模型资源库，显示素材的文件与预览图，并把一种格式和分辨率下载到游戏项目中，每个文件的摘要都经过校验 |
 | [`project-history/`](project-history/README.zh.md) | 游戏项目的版本历史与账户备份：在项目之外的 Git 存储中于每次智能体回合前后及回合之间保存版本，在“历史”标签页中恢复与撤销，并通过已登录账户备份与同步，使游戏能在另一台电脑上继续 |
@@ -53,7 +53,7 @@ kind: "package-group"
 | [`ui-game-mcp/`](ui-game-mcp/README.zh.md) | MCP 服务器的浏览器部分：登录后的「使用其他智能体设置」，作为桌面引导的最后一步与设置中的「其他智能体」分区，包含智能体标志、设置提示词与是否已有智能体连接，以及窗口打开已连接智能体启动游戏所在的会话 |
 | [`ui-game-tools/`](ui-game-tools/README.zh.md) | 「插件」页面上的「游戏工具」标签页：列出 ambientCG、Blender、ElevenLabs、游戏扩展、Nano Banana 与 Poly Haven 及其标志与 Loader 状态，并为每个工具提供开关，在 profile patch 中关闭或开启其所在行 |
 | [`unreal/`](unreal/README.zh.md) | 在搭载 Apple 芯片且运行 macOS 14 或更高版本的 Mac，以及采用 Intel 或 AMD 处理器的 Windows 电脑上，使用 WASD Engine 自己的 Unreal Engine 5.9 构建版本制作 Unreal 游戏。`unreal_*` 工具从 Epic 的模板创建项目，通过无窗口的编辑器及其自带工具修改项目，像玩家一样测试游戏，并把它打包；游戏在 Game 标签页中运行 |
-| [`wasd-plugins/`](wasd-plugins/README.zh.md) | WASD Engine 插件，即 WASD Engine 自带且始终开启的功能：每个会话和 MCP 服务器都提供的 Web、桌面版与移动端导出及发布工具，它们把 Godot 游戏的 Windows 与 macOS 构建（可另附网页版构建）作为带分享链接的编号版本发布到 WASD Engine 网站，可公开在探索页上或设为私密；桌面应用中智能体的 `browser_*` 工具，在右侧边栏的浏览器中搜索和浏览；会话标题栏与新会话页面上的“导出 / 分享”按钮；以及侧边栏中的“探索游戏” |
+| [`wasd-plugins/`](wasd-plugins/README.zh.md) | WASD Engine 插件，即 WASD Engine 自带且始终开启的功能：每个会话和 MCP 服务器都提供的 Web、桌面版与移动端导出及发布工具，它们把 Godot 与 Unreal Engine 游戏的 Windows、macOS 与网页版构建作为带分享链接的编号版本发布到 WASD Engine 网站，可公开在探索页上或设为私密；桌面应用中智能体的 `browser_*` 工具，在右侧边栏的浏览器中搜索和浏览；会话标题栏与新会话页面上的“导出 / 分享”按钮；以及侧边栏中的“探索游戏” |
 
 -----
 

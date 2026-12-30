@@ -8,16 +8,17 @@
  * not refresh, or, to an account that has none because of it, that another account got this computer's. While the
  * account holds usage resets, a row under the bar says how many, what one does, and until which day the next one works,
  * if it expires, and its button asks whether to use one. While the account can use auto recharge, a row has the plans
- * page's auto recharge switch, with the price of each recharge, and while it has a referral link, a row shares it. That
- * price is the only dollar amount shown: usage and credits never are. On the Unlimited tier the amount reads Unlimited,
+ * page's auto recharge switch, with the price of each recharge and the sliders that choose it and how little AI usage is
+ * left when the card is charged, and while it has a referral link, a row shares it. Those are the only dollar amounts
+ * shown: what is left of the usage and the credits never is. On the Unlimited tier the amount reads Unlimited,
  * with no bar, and the row says the account has no monthly limit. `AccountSection` renders the parts, and the sidebar's
  * AI usage row and promotion card, the usage reset's dialog, and the out-of-usage tile share their words.
  */
-import { useCallback, useEffect, useId, useState } from 'react'
+import { useCallback, useEffect, useId, useState, type ChangeEvent } from 'react'
 import { Button, Switch, useClipboardCopy } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {
-  AccountAllowance, AccountAutoRecharge, AccountAutoRechargeChange, AccountRechargePrice, AccountReferral, AccountUsageResets,
-  AccountUserId,
+  AccountAllowance, AccountAutoRecharge, AccountAutoRechargeChange, AccountRechargeChoice, AccountRechargePrice,
+  AccountRechargeTerms, AccountReferral, AccountUsageResets, AccountUserId,
 } from '@deepseek-ai/dsh-deepseek-account/types'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { AccountSnapshot } from './AccountSection.tsx'
@@ -267,9 +268,10 @@ export interface WasdengineAutoRechargeProps {
   /**
    * Turn auto recharge on or off, then re-read the balance.
    * @param enabled - whether auto recharge should be on.
+   * @param terms - when it charges the card and how much; absent, it keeps the saved ones.
    * @returns the outcome, or null when the account is absent or changed.
    */
-  readonly setAutoRecharge: (enabled: boolean) => Promise<AccountAutoRechargeChange | null>
+  readonly setAutoRecharge: (enabled: boolean, terms?: AccountRechargeTerms) => Promise<AccountAutoRechargeChange | null>
   /** Read the account again; the row calls it when the app regains focus while the card page is open. */
   readonly refreshAccount: () => Promise<void>
 }
@@ -282,8 +284,8 @@ export interface AutoRechargeChange {
   readonly failed: boolean
   /** The card page the last request opened in the browser, while its caller still offers to turn auto recharge on. */
   readonly cardUrl: string | undefined
-  /** Ask the account service to turn auto recharge on or off. */
-  readonly change: (next: boolean) => void
+  /** Ask the account service to turn auto recharge on or off, on the terms that its caller shows, if it shows any. */
+  readonly change: (next: boolean, terms?: AccountRechargeTerms) => void
 }
 
 /**
@@ -321,10 +323,10 @@ export function useAutoRechargeChange(
     window.addEventListener('focus', read)
     return () => { window.removeEventListener('focus', read) }
   }, [cardUrl, refreshAccount])
-  const change = useCallback((next: boolean): void => {
+  const change = useCallback((next: boolean, terms?: AccountRechargeTerms): void => {
     setUnanswered(undefined)
     setRequested(next)
-    void setAutoRecharge(next).then((outcome) => {
+    void (terms === undefined ? setAutoRecharge(next) : setAutoRecharge(next, terms)).then((outcome) => {
       if (outcome === null) return
       setOpened(outcome.cardUrl)
       if (outcome.cardUrl !== undefined) window.open(outcome.cardUrl, '_blank', 'noopener,noreferrer')
@@ -339,21 +341,95 @@ export const PLAN_NAMES = {
 } as const satisfies Readonly<Record<NonNullable<AccountRechargePrice['samePricePlan']>, string>>
 
 /**
+ * @param recharge - the account's auto recharge, as the last balance read reported it.
+ * @returns the terms it reports, which a switch that turns it on sends back, so that the card is charged on them;
+ * undefined for a service that lets the account choose none.
+ */
+export function reportedTerms(recharge: AccountAutoRecharge | undefined): AccountRechargeTerms | undefined {
+  if (recharge?.price === undefined || recharge.choice === undefined) return undefined
+  return { belowCents: recharge.choice.belowCents, chargeCents: recharge.price.cents }
+}
+
+/**
  * What auto recharge costs, worded as the plans page words it: what each recharge charges the card, beside the plan
- * whose month costs as much, if one's does, and that the charges go on until the switch is off.
- * @param price - the price, as the service reports it.
+ * whose month costs as much, if one's does, when, and that the charges go on until the switch is off.
+ * @param price - the price, as the service reports it or the slider shows it.
+ * @param belowCents - how little AI usage is left when the card is charged; 0 once none is.
  * @param t - the account copy.
  * @returns the line under the switch's label.
  */
-function rechargeCost({ cents, samePricePlan }: AccountRechargePrice, t: Translate): string {
+function rechargeCost({ cents, samePricePlan }: AccountRechargePrice, belowCents: number, t: Translate): string {
   const price = dollars(cents)
+  if (belowCents > 0) {
+    const below = dollars(belowCents)
+    if (samePricePlan === undefined) return t('autoRechargePriceBelow', { price, below })
+    return t('autoRechargePriceOfPlanBelow', { price, below, plan: PLAN_NAMES[samePricePlan] })
+  }
   if (samePricePlan === undefined) return t('autoRechargePrice', { price })
   return t('autoRechargePriceOfPlan', { price, plan: PLAN_NAMES[samePricePlan] })
 }
 
+/** One slider of {@link RechargeSliders}: its name, where it stands, and its ends, in US cents. */
+interface RechargeSliderProps {
+  readonly name: string
+  readonly cents: number
+  readonly min: number
+  readonly max: number
+  readonly disabled: boolean
+  readonly onMove: (cents: number) => void
+}
+
+/**
+ * A slider of whole dollars under its name and where it stands, over the ends of its scale.
+ * @param props - the name, the amounts, and what a move does.
+ * @returns the slider.
+ */
+function RechargeSlider({ name, cents, min, max, disabled, onMove }: RechargeSliderProps) {
+  const change = useCallback((event: ChangeEvent<HTMLInputElement>): void => {
+    onMove(Number(event.currentTarget.value))
+  }, [onMove])
+  return <label className={css.slider}>
+    <span className={css.sliderEnds}><span>{name}</span><span className={css.sliderValue}>{dollars(cents)}</span></span>
+    <input type="range" min={min} max={max} step={100} value={cents} disabled={disabled} aria-label={name}
+      aria-valuetext={dollars(cents)} onChange={change} />
+    <span className={css.sliderEnds} aria-hidden="true">
+      <span className={css.note}>{dollars(min)}</span><span className={css.note}>{dollars(max)}</span>
+    </span>
+  </label>
+}
+
+/**
+ * The sliders that choose how little AI usage is left when the card is charged and what each recharge charges. The
+ * first ends at the second, so that one recharge is always enough, and comes along when that goes below it.
+ * @param props - what the account may choose, where the sliders stand, and what a move does.
+ * @returns the two sliders.
+ */
+function RechargeSliders({ choice, terms, disabled, t, onMove }: {
+  choice: AccountRechargeChoice
+  terms: AccountRechargeTerms
+  disabled: boolean
+  t: Translate
+  onMove: (terms: AccountRechargeTerms) => void
+}) {
+  const moveBelow = useCallback((belowCents: number): void => { onMove({ ...terms, belowCents }) }, [onMove, terms])
+  const moveAmount = useCallback((chargeCents: number): void => {
+    onMove({ belowCents: Math.min(terms.belowCents, chargeCents), chargeCents })
+  }, [onMove, terms])
+  return <div className={css.sliders}>
+    <RechargeSlider name={t('autoRechargeBelow')} cents={terms.belowCents} min={choice.belowMinCents}
+      max={Math.min(choice.belowMaxCents, terms.chargeCents)} disabled={disabled}
+      onMove={moveBelow} />
+    <RechargeSlider name={t('autoRechargeAmount')} cents={terms.chargeCents} min={choice.chargeMinCents}
+      max={choice.chargeMaxCents} disabled={disabled}
+      onMove={moveAmount} />
+  </div>
+}
+
 /**
  * The auto recharge switch, worded as the plans page words it, with what each recharge costs while the service reports
- * it, so the price is known before the switch is pressed. Turning it on without a saved card opens the account
+ * it, so the price is known before the switch is pressed. While the service lets the account choose, sliders under it
+ * set when the card is charged and how much: the switch turns auto recharge on as they stand, and once it is on, Save
+ * sets what they were moved to. Turning it on without a saved card opens the account
  * service's card page in the browser and keeps a link to it, until a balance read reports auto recharge on; returning
  * to the app reads the balance again. A failed charge's reason, which turned auto recharge off, shows under the switch.
  * @param props - the reported state, the account copy, and the account operations.
@@ -363,7 +439,29 @@ export function WasdengineAutoRecharge({ recharge, t, setAutoRecharge, refreshAc
   const { requested, failed, cardUrl, change } = useAutoRechargeChange(!recharge.enabled, setAutoRecharge, refreshAccount)
   const costId = useId()
   const label = t('autoRecharge')
-  const cost = recharge.price === undefined ? undefined : rechargeCost(recharge.price, t)
+  const saved = reportedTerms(recharge)
+  const [moved, setMoved] = useState<AccountRechargeTerms | undefined>(undefined)
+  const [saving, setSaving] = useState(false)
+  const [saveFailed, setSaveFailed] = useState(false)
+  const terms = saved === undefined ? undefined : moved ?? saved
+  const unsaved = saved !== undefined && terms !== undefined
+    && (terms.belowCents !== saved.belowCents || terms.chargeCents !== saved.chargeCents)
+  // The service names the plan that costs as much only for the price that is saved.
+  const price = terms === undefined || terms.chargeCents === recharge.price?.cents ? recharge.price : { cents: terms.chargeCents }
+  const cost = price === undefined ? undefined : rechargeCost(price, terms?.belowCents ?? 0, t)
+  const busy = requested !== undefined || saving
+  const move = useCallback((next: AccountRechargeTerms | undefined): void => {
+    setSaveFailed(false)
+    setMoved(next)
+  }, [])
+  const undo = useCallback((): void => { move(undefined) }, [move])
+  const toggle = useCallback((next: boolean): void => { change(next, next ? terms : undefined) }, [change, terms])
+  const save = useCallback((): void => {
+    setSaveFailed(false)
+    setSaving(true)
+    void setAutoRecharge(true, terms).then(() => { setMoved(undefined) }).catch(() => { setSaveFailed(true) })
+      .finally(() => { setSaving(false) })
+  }, [setAutoRecharge, terms])
   return <>
     <div className={css.divider} />
     <div className={css.recharge}>
@@ -371,15 +469,21 @@ export function WasdengineAutoRecharge({ recharge, t, setAutoRecharge, refreshAc
         <span>{label}</span>
         {cost !== undefined && <span id={costId} className={css.note}>{cost}</span>}
       </div>
-      <Switch checked={requested ?? recharge.enabled} disabled={requested !== undefined} label={label} onChange={change}
-        describedBy={cost === undefined ? undefined : costId} />
+      <Switch checked={requested ?? recharge.enabled} disabled={busy} label={label}
+        onChange={toggle} describedBy={cost === undefined ? undefined : costId} />
     </div>
+    {recharge.choice !== undefined && terms !== undefined
+      && <RechargeSliders choice={recharge.choice} terms={terms} disabled={busy} t={t} onMove={move} />}
+    {recharge.enabled && unsaved && <div className={css.sliderActions}>
+      <Button variant="primary" size="sm" disabled={busy} onClick={save}>{t('autoRechargeSave')}</Button>
+      <Button variant="outline" size="sm" disabled={busy} onClick={undo}>{t('autoRechargeUndo')}</Button>
+    </div>}
     {recharge.failure !== undefined && !recharge.enabled
       && <span className={css.warning} role="status">{t('autoRechargeFailed', { reason: recharge.failure })}</span>}
     {cardUrl !== undefined && <span className={css.note} role="status">
       {t('autoRechargeCard')} <a href={cardUrl} target="_blank" rel="noreferrer">{t('autoRechargeCardOpen')}</a>
     </span>}
-    {failed && <span className={css.warning} role="alert">{t('autoRechargeError')}</span>}
+    {(failed || saveFailed) && <span className={css.warning} role="alert">{t('autoRechargeError')}</span>}
   </>
 }
 

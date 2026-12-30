@@ -387,8 +387,8 @@ class WebAddonTest(unittest.TestCase):
         for name, text in test_build.STAND_INS.items():
             test_build.write(str(tools / name), text)
         env = dict(os.environ, PATH=os.pathsep.join((str(tools), os.environ.get("PATH", ""))))
-        alone = "--plugin-only, --windows-addon, and --web-addon each make one thing alone; pass one of them"
-        for options in (("--web-addon", "m", "--windows-addon", "m"), ("--web-addon", "m", "--plugin-only", "--install", "r"), ("--windows-addon", "m", "--plugin-only", "--install", "r")):
+        alone = "--plugin-only, --windows-addon, --mac-addon, and --web-addon each make one thing alone; pass one of them"
+        for options in (("--web-addon", "m", "--windows-addon", "m"), ("--mac-addon", "m", "--windows-addon", "m"), ("--web-addon", "m", "--plugin-only", "--install", "r"), ("--windows-addon", "m", "--plugin-only", "--install", "r")):
             with self.subTest(options=options):
                 self.assertIn(alone, refusal(*options))
         (self.engine / addon.EMSCRIPTEN_VERSION).unlink()

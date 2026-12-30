@@ -37,6 +37,8 @@ export interface FakeImage {
   readonly type: string
   readonly width: number
   readonly height: number
+  /** The `x-image-model` header, which names the model that made the image; left out when absent. */
+  readonly model?: string
 }
 
 /**
@@ -171,6 +173,7 @@ function imageHeaders(image: FakeImage): Record<string, string> {
     'content-length': String(image.data.byteLength),
     'x-image-width': String(image.width),
     'x-image-height': String(image.height),
+    ...image.model === undefined ? {} : { 'x-image-model': image.model },
   }
 }
 

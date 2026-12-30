@@ -5,11 +5,12 @@
 import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
-  connectedAgent, connectedMusicCredit, CREDITS_FILE, creditNames, CreditsLedger, isGameWork, MAX_ADDON_CREDITS,
+  connectedAgent, connectedCallCredits, connectedMusicCredit, CREDITS_FILE, creditNames, CreditsLedger, isGameWork, MAX_ADDON_CREDITS,
   MAX_AGENT_MODELS, MAX_MODEL_CREDITS, modelName, MUSIC_FILE, namesProject, projectMusic, providerToolCredit, readAddonCredits, readCredits,
-  sessionCallCredit, sessionToolCredit,
+  sessionCallCredits, sessionToolCredit,
 } from '../src/credits.ts'
 import { STATE_DIR } from '../src/state.ts'
 
@@ -46,14 +47,35 @@ describe('tool names', () => {
   })
 
   it('credits ACE Music or Stable Audio instead of ElevenLabs for a Session\'s piece whose metadata names a model of theirs', () => {
-    expect(sessionCallCredit('elevenlabs_music', { model: 'ace-music-v1-flash' })).toBe('ace-music')
-    expect(sessionCallCredit('elevenlabs_music', { model: 'stable-audio-3-medium' })).toBe('stable-audio')
+    expect(sessionCallCredits('elevenlabs_music', { model: 'ace-music-v1-flash' })).toEqual(['ace-music'])
+    expect(sessionCallCredits('elevenlabs_music', { model: 'stable-audio-3-medium' })).toEqual(['stable-audio'])
     for (const meta of [{ model: 'music_v2_5' }, { model: 'music-of-a-later-version' }, { model: 3 }, undefined, null, 'ace-music-v1-flash', { models: 'ace-music-v1-flash' }]) {
-      expect(sessionCallCredit('elevenlabs_music', meta), JSON.stringify(meta)).toBe('elevenlabs')
+      expect(sessionCallCredits('elevenlabs_music', meta), JSON.stringify(meta)).toEqual(['elevenlabs'])
     }
-    expect(sessionCallCredit('elevenlabs_speech', { model: 'ace-music-v1-flash' })).toBe('elevenlabs')
-    expect(sessionCallCredit('read', { model: 'ace-music-v1-flash' })).toBeUndefined()
+    expect(sessionCallCredits('elevenlabs_speech', { model: 'ace-music-v1-flash' })).toEqual(['elevenlabs'])
+    expect(sessionCallCredits('read', { model: 'ace-music-v1-flash' })).toEqual([])
     expect(creditNames({ models: [], tools: ['godot', 'elevenlabs', 'ace-music', 'stable-audio'], addons: [] })).toEqual(['Godot', 'ElevenLabs', 'ACE Music', 'Stable Audio'])
+  })
+
+  it('credits the models that made a call\'s images, for a Session and for a connected agent', async () => {
+    const cases: Array<[unknown, string[]]> = [
+      [{ models: ['gemini-nano-banana-3'] }, ['nano-banana']],
+      [{ models: ['muse-image-2.0', 'gemini-nano-banana-3'] }, ['muse-image', 'nano-banana']],
+      [{ models: ['ming-image-0.2-design'] }, ['ming-image']],
+      // A model of a later version credits nothing here, rather than another model.
+      [{ models: ['image-model-9', 'muse-image-2.0'] }, ['muse-image']],
+      [{ models: ['image-model-9', 3] }, []],
+      // A result of an image tool that names no models is Nano Banana's.
+      ...[undefined, null, {}, { models: 'muse-image-2.0' }, { model: 'muse-image-2.0' }].map((meta): [unknown, string[]] => [meta, ['nano-banana']]),
+    ]
+    for (const [meta, tools] of cases) {
+      expect(sessionCallCredits('image_generate', meta), JSON.stringify(meta)).toEqual(tools)
+      const call = { provider: 'image', tool: 'image_generate', args: {}, ...meta === undefined ? {} : { meta: meta as JsonValue } }
+      expect(await connectedCallCredits(call), JSON.stringify(meta)).toEqual(tools)
+    }
+    expect(await connectedCallCredits({ provider: 'godot', tool: 'godot_run', args: {} })).toEqual(['godot'])
+    expect(await connectedCallCredits({ provider: 'wasd', tool: 'wasd_export_web', args: {} })).toEqual([])
+    expect(creditNames({ models: [], tools: ['nano-banana', 'muse-image', 'ming-image'], addons: [] })).toEqual(['Nano Banana', 'Muse Image', 'Ming Image'])
   })
 
   it('cleans model names and names every credit', () => {
@@ -121,7 +143,7 @@ describe('CreditsLedger', () => {
     const ledger = new CreditsLedger()
     await Promise.all([
       ledger.add(dir, [{ name: 'Kimi K3' }], ['godot']),
-      ledger.connected(CLAUDE_CODE, link, 'blender', 'Claude Fable 5.2'),
+      ledger.connected(CLAUDE_CODE, link, ['blender'], 'Claude Fable 5.2'),
       ledger.add(link, [{ builtin: true }], ['elevenlabs']),
       ledger.claim(CODEX, dir),
     ])
@@ -140,15 +162,15 @@ describe('CreditsLedger', () => {
   it('credits a connected agent\'s tools to the project it names, else to its latest project, else once it names one', async () => {
     const [first, second] = [await project(), await project()]
     const ledger = new CreditsLedger()
-    await ledger.connected(CLAUDE_CODE, undefined, 'blender')
-    await ledger.connected(CODEX, undefined, 'nano-banana')
+    await ledger.connected(CLAUDE_CODE, undefined, ['blender'])
+    await ledger.connected(CODEX, undefined, ['nano-banana'])
     expect(await readCredits(first)).toEqual({ models: [], tools: [], agents: [] })
-    await ledger.connected(CLAUDE_CODE, first, 'godot')
+    await ledger.connected(CLAUDE_CODE, first, ['godot'])
     expect(await readCredits(first)).toEqual({ models: [{ name: 'Claude Code' }], tools: ['godot', 'blender'], agents: [] })
-    await ledger.connected(CLAUDE_CODE, undefined, 'elevenlabs')
+    await ledger.connected(CLAUDE_CODE, undefined, ['elevenlabs'])
     expect((await readCredits(first)).tools).toContain('elevenlabs')
     await ledger.claim(CODEX, second)
-    await ledger.connected(CODEX, undefined, 'polyhaven')
+    await ledger.connected(CODEX, undefined, ['polyhaven'])
     expect(await readCredits(second)).toEqual({ models: [{ name: 'Codex' }], tools: ['nano-banana', 'polyhaven'], agents: [] })
     expect((await readCredits(first)).tools).not.toContain('nano-banana')
   })
@@ -157,16 +179,16 @@ describe('CreditsLedger', () => {
     const dir = await project()
     const ledger = new CreditsLedger()
     await ledger.add(dir, [{ builtin: true }], [])
-    await ledger.connected(CLAUDE_CODE, dir, 'godot')
+    await ledger.connected(CLAUDE_CODE, dir, ['godot'])
     expect(await readCredits(dir)).toEqual({ models: [{ builtin: true }, { name: 'Claude Code' }], tools: ['godot'], agents: [] })
     await ledger.add(dir, [{ name: 'Kimi K3' }], [])
-    await ledger.connected(CLAUDE_CODE, dir, 'godot', '  Claude\tFable 5.2 ')
+    await ledger.connected(CLAUDE_CODE, dir, ['godot'], '  Claude\tFable 5.2 ')
     const named = { models: [{ builtin: true }, { name: 'Claude Fable 5.2' }, { name: 'Kimi K3' }], tools: ['godot'], agents: [{ id: 'claude-code', model: 'Claude Fable 5.2' }] }
     expect(await readCredits(dir)).toEqual(named)
     expect(await file(dir)).toEqual({ format: 1, ...named })
     // The project keeps the name, so the agent's later calls credit that model, after a restart too.
     const restarted = new CreditsLedger()
-    await restarted.connected(CLAUDE_CODE, dir, 'godot')
+    await restarted.connected(CLAUDE_CODE, dir, ['godot'])
     await restarted.claim(CLAUDE_CODE, dir)
     expect(await readCredits(dir)).toEqual(named)
   })
@@ -174,22 +196,22 @@ describe('CreditsLedger', () => {
   it('credits each model a connected agent names, each once, and each application on its own', async () => {
     const dir = await project()
     const ledger = new CreditsLedger()
-    await ledger.connected(CLAUDE_CODE, dir, undefined, 'Claude Fable 5.2')
+    await ledger.connected(CLAUDE_CODE, dir, [], 'Claude Fable 5.2')
     const written = (await stat(join(dir, STATE_DIR, CREDITS_FILE))).mtimeMs
     await new Promise(resolve => setTimeout(resolve, 20))
     // Another spelling names the same model, and a name that cleans to nothing names none.
-    await ledger.connected(CLAUDE_CODE, dir, undefined, 'claude fable 5.2')
-    await ledger.connected(CLAUDE_CODE, dir, undefined, ' \u0000 ')
+    await ledger.connected(CLAUDE_CODE, dir, [], 'claude fable 5.2')
+    await ledger.connected(CLAUDE_CODE, dir, [], ' \u0000 ')
     expect((await stat(join(dir, STATE_DIR, CREDITS_FILE))).mtimeMs).toBe(written)
-    await ledger.connected(CLAUDE_CODE, dir, undefined, 'Claude Opus 5.5')
-    await ledger.connected(CODEX, dir, undefined)
-    await ledger.connected(CLAUDE_CODE, dir, undefined)
+    await ledger.connected(CLAUDE_CODE, dir, [], 'Claude Opus 5.5')
+    await ledger.connected(CODEX, dir, [])
+    await ledger.connected(CLAUDE_CODE, dir, [])
     expect(await readCredits(dir)).toEqual({
       models: [{ name: 'Claude Fable 5.2' }, { name: 'Claude Opus 5.5' }, { name: 'Codex' }],
       tools: [],
       agents: [{ id: 'claude-code', model: 'Claude Opus 5.5' }],
     })
-    await ledger.connected(CODEX, dir, undefined, 'GPT-5.5')
+    await ledger.connected(CODEX, dir, [], 'GPT-5.5')
     expect(await readCredits(dir)).toEqual({
       models: [{ name: 'Claude Fable 5.2' }, { name: 'Claude Opus 5.5' }, { name: 'GPT-5.5' }],
       tools: [],
@@ -201,17 +223,17 @@ describe('CreditsLedger', () => {
     const dir = await project()
     const ledger = new CreditsLedger()
     await ledger.add(dir, [{ name: 'Claude Fable 5.2' }], [])
-    await ledger.connected(CLAUDE_CODE, dir, undefined)
+    await ledger.connected(CLAUDE_CODE, dir, [])
     expect((await readCredits(dir)).models).toEqual([{ name: 'Claude Fable 5.2' }, { name: 'Claude Code' }])
-    await ledger.connected(CLAUDE_CODE, dir, undefined, 'Claude Fable 5.2')
+    await ledger.connected(CLAUDE_CODE, dir, [], 'Claude Fable 5.2')
     expect((await readCredits(dir)).models).toEqual([{ name: 'Claude Fable 5.2' }])
     // An agent whose requests name no application has no name that could stand for its model.
     const unnamed = connectedAgent({ id: 'agent', title: 'Connected agent' })
     expect(unnamed).toEqual({ id: 'agent' })
     const other = await project()
-    await ledger.connected(unnamed, other, 'godot')
+    await ledger.connected(unnamed, other, ['godot'])
     expect(await readCredits(other)).toEqual({ models: [], tools: ['godot'], agents: [] })
-    await ledger.connected(unnamed, other, 'godot', 'Qwen3')
+    await ledger.connected(unnamed, other, ['godot'], 'Qwen3')
     expect(await readCredits(other)).toEqual({ models: [{ name: 'Qwen3' }], tools: ['godot'], agents: [{ id: 'agent', model: 'Qwen3' }] })
   })
 
@@ -219,18 +241,18 @@ describe('CreditsLedger', () => {
     const [unnamed, empty, named] = [await project(), await project(), await project()]
     const ledger = new CreditsLedger()
     // A tool the agent used before it named a project waits for the project it creates.
-    await ledger.connected(CLAUDE_CODE, undefined, 'nano-banana')
+    await ledger.connected(CLAUDE_CODE, undefined, ['nano-banana'])
     await ledger.created(CLAUDE_CODE, unnamed)
     expect(await readCredits(unnamed)).toEqual({ models: [], tools: ['nano-banana'], agents: [] })
     await ledger.created(CODEX, empty)
     await expect(stat(join(empty, STATE_DIR, CREDITS_FILE))).rejects.toMatchObject({ code: 'ENOENT' })
-    await ledger.connected(CODEX, undefined, 'blender')
+    await ledger.connected(CODEX, undefined, ['blender'])
     expect(await readCredits(empty)).toEqual({ models: [{ name: 'Codex' }], tools: ['blender'], agents: [] })
     await ledger.created(CLAUDE_CODE, named, 'Claude Fable 5.2')
     const credited = { models: [{ name: 'Claude Fable 5.2' }], agents: [{ id: 'claude-code', model: 'Claude Fable 5.2' }] }
     expect(await readCredits(named)).toEqual({ ...credited, tools: [] })
     // The created project is the one the agent works on, by the model it named.
-    await ledger.connected(CLAUDE_CODE, undefined, 'blender')
+    await ledger.connected(CLAUDE_CODE, undefined, ['blender'])
     expect(await readCredits(named)).toEqual({ ...credited, tools: ['blender'] })
     expect((await readCredits(unnamed)).tools).toEqual(['nano-banana'])
   })
@@ -248,7 +270,7 @@ describe('CreditsLedger', () => {
     const dir = await project()
     const ledger = new CreditsLedger()
     for (let index = 0; index < MAX_AGENT_MODELS + 1; index++) {
-      await ledger.connected(connectedAgent({ id: `agent-${index}`, title: `Agent ${index}` }), dir, undefined, 'Kimi K3')
+      await ledger.connected(connectedAgent({ id: `agent-${index}`, title: `Agent ${index}` }), dir, [], 'Kimi K3')
     }
     const credits = await readCredits(dir)
     expect(credits.models).toEqual([{ name: 'Kimi K3' }])
