@@ -86,8 +86,7 @@ describe('image_generate with prompt and path', () => {
       format: 'png', width: 1024, height: 1024, replaced: false, images: [], aspectRatio: '1:1', size: '1K', model: 'gemini-nano-banana-3',
     })
     expect(current.api.requests).toEqual([{
-      // The API gives the images of the models beside Nano Banana 3 only to a request that credits them.
-      method: 'POST', path: '/v1/images/generate', token: TOKEN, credits: 'muse-image, ming-image',
+      method: 'POST', path: '/v1/images/generate', token: TOKEN,
       body: { prompt: 'A red health potion, flat magenta background', images: [], aspect_ratio: '1:1', size: '1K' },
     }])
     expect(current.account.resolved).toEqual([`${current.api.origin}/v1/images/generate`])

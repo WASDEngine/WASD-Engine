@@ -55,7 +55,7 @@ import type {} from '@deepseek-ai/dsh-working-directory'
 import { BROWSER_PROMPT, BrowserRequestQueue, browserToolDefinitions, modelImages, sessionBrowserScreenshots } from './browser.ts'
 import {
   connectedAgent, connectedCallCredits, CreditsLedger, isGameWork, modelName, namesProject, providerToolCredit, sessionCallCredits,
-  WASD_PROVIDER, type ModelCredit, type ToolCredit,
+  WASD_PROVIDER, type MadeWithCredit, type ModelCredit,
 } from './credits.ts'
 import { MOBILE_BUILD_DIR, zipWebBuild, type WriteZip } from './exports.ts'
 import { ReleaseFolders } from './folders.ts'
@@ -987,7 +987,7 @@ export default class WasdPlugins extends TypertRemoteService {
   }
 
   /** Credit a Session's game work to its project: the Session's model, and the tools. */
-  private async creditSession(agent: Agent, requested: string | undefined, tools: readonly ToolCredit[]): Promise<void> {
+  private async creditSession(agent: Agent, requested: string | undefined, tools: readonly MadeWithCredit[]): Promise<void> {
     const signal = this.lifetime.signal
     const projectDir = await this.projectOf(requested, await this.ctx.workingDirectory.ensure(agent, signal), signal)
     if (projectDir === undefined) return
@@ -1001,7 +1001,8 @@ export default class WasdPlugins extends TypertRemoteService {
    * never credits it.
    */
   private async creditConnected(
-    client: GameMcpClient, requested: string | undefined, agent: Agent | undefined, tools: readonly ToolCredit[], model: string | undefined,
+    client: GameMcpClient, requested: string | undefined, agent: Agent | undefined, tools: readonly MadeWithCredit[],
+    model: string | undefined,
   ): Promise<void> {
     const signal = this.lifetime.signal
     const base = agent === undefined ? undefined : await this.ctx.workingDirectory.ensure(agent, signal)
