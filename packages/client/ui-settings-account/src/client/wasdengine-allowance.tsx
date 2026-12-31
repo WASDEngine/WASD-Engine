@@ -21,8 +21,8 @@ import {
 } from 'react'
 import { Button, SHIELD_OUTLINE_PATH, Switch, useClipboardCopy } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {
-  AccountAllowance, AccountAutoRecharge, AccountAutoRechargeChange, AccountRechargeChoice, AccountRechargePrice,
-  AccountRechargeTerms, AccountReferral, AccountUsageResets, AccountUserId,
+  AccountAllowance, AccountAutoRecharge, AccountAutoRechargeChange, AccountPlanPayment, AccountRechargeChoice,
+  AccountRechargePrice, AccountRechargeTerms, AccountReferral, AccountUsageResets, AccountUserId,
 } from '@deepseek-ai/dsh-deepseek-account/types'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { AccountSnapshot } from './AccountSection.tsx'
@@ -75,6 +75,14 @@ export function accountId({ details }: AccountSnapshot): AccountUserId | undefin
 export function signedInAllowance(snapshot: AccountSnapshot): AccountAllowance | undefined {
   const balance = snapshot.details?.balance
   return snapshot.view?.status === 'credential-stored' && balance?.status === 'ready' ? balance.allowance : undefined
+}
+
+/**
+ * @param payment - the open payment for the account's plan, as the service reports it.
+ * @returns whether its owner has something to do for it: to pay it, or to confirm it to their bank.
+ */
+export function paymentDue(payment: AccountPlanPayment | undefined): boolean {
+  return payment?.state === 'failed' || payment?.state === 'confirm'
 }
 
 /**

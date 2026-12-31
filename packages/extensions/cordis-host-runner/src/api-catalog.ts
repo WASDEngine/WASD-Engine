@@ -8330,7 +8330,7 @@ export const EVENT_API: readonly EventApiEntry[] = [
 export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'AccountAllowance',
-    declaration: 'export interface AccountAllowance {\n    readonly remainingPercent: number;\n    readonly remainingShare: number;\n    readonly refreshesAt?: string;\n    readonly planEndsAt?: string;\n    readonly creditsPercent?: number;\n    readonly autoRecharge?: AccountAutoRecharge;\n    readonly rechargeFailure?: string;\n    readonly buyCredits?: AccountCreditsOffer;\n    readonly unlimited?: true;\n    readonly plan?: \'free\' | \'pro\' | \'max\' | \'ultra\';\n    readonly usedUp?: boolean;\n    readonly freeCreditRefused?: true;\n    readonly proOffer?: AccountProOffer;\n    readonly checkoutQuestion?: AccountCheckoutQuestion;\n    readonly cancelledPlan?: AccountCancelledPlan;\n    readonly cancelQuestion?: AccountCancelQuestion;\n    readonly nextPlan?: AccountNextPlan;\n    readonly usageResets?: AccountUsageResets;\n}',
+    declaration: 'export interface AccountAllowance {\n    readonly remainingPercent: number;\n    readonly remainingShare: number;\n    readonly refreshesAt?: string;\n    readonly planEndsAt?: string;\n    readonly creditsPercent?: number;\n    readonly autoRecharge?: AccountAutoRecharge;\n    readonly rechargeFailure?: string;\n    readonly buyCredits?: AccountCreditsOffer;\n    readonly unlimited?: true;\n    readonly plan?: \'free\' | \'pro\' | \'max\' | \'ultra\';\n    readonly usedUp?: boolean;\n    readonly freeCreditRefused?: true;\n    readonly proOffer?: AccountProOffer;\n    readonly checkoutQuestion?: AccountCheckoutQuestion;\n    readonly cancelledPlan?: AccountCancelledPlan;\n    readonly cancelQuestion?: AccountCancelQuestion;\n    readonly planPayment?: AccountPlanPayment;\n    readonly nextPlan?: AccountNextPlan;\n    readonly usageResets?: AccountUsageResets;\n}',
   },
   {
     name: 'AccountAutoRecharge',
@@ -8426,7 +8426,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'AccountNotificationAction',
-    declaration: 'export interface AccountNotificationAction {\n    readonly label: string;\n    readonly style: \'primary\' | \'secondary\';\n    readonly target: {\n        readonly type: \'app_route\';\n        readonly name: \'account\';\n    } | {\n        readonly type: \'dismiss\';\n    };\n}',
+    declaration: 'export interface AccountNotificationAction {\n    readonly label: string;\n    readonly style: \'primary\' | \'secondary\';\n    readonly target: {\n        readonly type: \'app_route\';\n        readonly name: AccountNotificationRoute;\n    } | {\n        readonly type: \'dismiss\';\n    };\n}',
   },
   {
     name: 'AccountNotificationBatch',
@@ -8439,6 +8439,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'AccountNotificationId',
     declaration: 'export type AccountNotificationId = Branded<\'AccountNotificationId\'>;',
+  },
+  {
+    name: 'AccountNotificationRoute',
+    declaration: 'export type AccountNotificationRoute = \'account\' | \'plans\';',
+  },
+  {
+    name: 'AccountPlanPayment',
+    declaration: 'export interface AccountPlanPayment {\n    readonly state: \'failed\' | \'confirm\' | \'on-its-way\' | \'ending\';\n    readonly plan: \'pro\' | \'max\' | \'ultra\';\n    readonly lastDay: string;\n    readonly holdsUsage?: true;\n}',
   },
   {
     name: 'AccountProfile',

@@ -11,7 +11,9 @@
  * through the offer that the service makes the account when there is one, with about how many images or minutes of music
  * it makes each month and its price. A Free account gets no purchase and no auto recharge. While auto recharge is on, a
  * part says that the next message buys more, at which price, and nothing else is sold; once it reached its limit, the
- * tile says so and sells more once again. On Desktop the plans page opens in the app's account page view; an offer's page,
+ * tile says so and sells more once again. While the payment for the plan is open, the tile says that alone, on every plan,
+ * with until when it can be made and a button that opens the plans page, and offers nothing else, even what a service
+ * still reports. On Desktop the plans page opens in the app's account page view; an offer's page,
  * and on the Web every page, opens in the browser, and the app reads the account again when it regains focus, until the
  * usage is back; a read that fails does not end it. The tile has no dismiss button, and once the account has usage it says
  * only why the turn stopped. The account quota notice of a refused turn reads the account again and gives way to the tile,
@@ -19,10 +21,12 @@
  * other plugins whether the usage is used up.
  */
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { GlobalStandardProps, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { QuotaNoticeOwnerProps, TurnFailureOwnerProps } from '@deepseek-ai/dsh-client-ui-chat/client'
-import type { AccountAllowance, AccountCreditsOffer, AccountDetails, AccountUsageResetId } from '@deepseek-ai/dsh-deepseek-account/types'
+import type {
+  AccountAllowance, AccountCreditsOffer, AccountDetails, AccountPlanPayment, AccountUsageResetId,
+} from '@deepseek-ai/dsh-deepseek-account/types'
 import { ok } from '@deepseek-ai/dsh-remote-mock'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import { createClientTest, webApp } from '@deepseek-ai/dsh-client-test-runtime/src/assembly/index.ts'
@@ -63,7 +67,8 @@ function account(allowance?: AccountAllowance, status: 'credential-stored' | 'si
 
 /** Mount the tile as the failure seat of a refused turn renders it, with stand-ins for the account operations. */
 function mountTile(
-  snapshot: AccountSnapshot, options: { desktop?: boolean; offer?: UsageTileOffer; request?: BuyMoreRequest } = {},
+  snapshot: AccountSnapshot,
+  options: { desktop?: boolean; offer?: UsageTileOffer; request?: BuyMoreRequest; language?: keyof typeof branded } = {},
 ) {
   const pages = createPlatformPages()
   const open = vi.spyOn(pages, 'open')
@@ -77,7 +82,7 @@ function mountTile(
       {...options.desktop === true ? { openPlatformPage: pages.open } : {}}
       useAccount={selector => selector(current)} useBuyMore={selector => selector(state)}
       refreshAccount={refreshAccount} buyMore={buyMore} askUsageReset={askUsageReset} offerOf={offerOf}
-      t={makeTranslate(copy)} />
+      t={makeTranslate(branded[options.language ?? 'en'])} />
   )
   const rendered = render(tile(snapshot))
   /** Render the tile again with the account as a later read reports it. */
@@ -409,6 +414,98 @@ describe('WASD Engine out-of-usage tile', () => {
     cleanup()
     mountTile(account({ ...pro, usageResets: { held: 2, next: RESET, usable: true } }))
     expect(screen.getByText("You have 2 usage resets. Use one to set this month's AI usage back to 100%.")).toBeTruthy()
+  })
+
+  describe('while the payment for the plan is open', () => {
+    /** The account of a plan whose payment is open, which has used the part of the month that it can use until then. */
+    const owing = (planPayment: AccountPlanPayment, more: Partial<AccountAllowance> = {}): AccountSnapshot => account({
+      remainingPercent: 0, remainingShare: 0, refreshesAt: '2027-01-31T10:02:00+00:00', planEndsAt: '2027-01-15T00:00:00+00:00',
+      plan: planPayment.plan, usedUp: true, planPayment, ...more,
+    })
+    const failed: AccountPlanPayment = { state: 'failed', plan: 'max', lastDay: '2027-01-14', holdsUsage: true }
+    const USED_UP = 'Your AI usage is used up'
+    const REST = "The rest of this month's AI usage starts as soon as the payment goes through."
+
+    beforeEach(() => { vi.useFakeTimers({ now: new Date('2027-01-01T12:00:00Z'), toFake: ['Date'] }) })
+
+    it.each([['pro', 'Pro'], ['max', 'Max'], ['ultra', 'Ultra']] as const)('says so on %s, with one button, which opens the plans page', (plan, name) => {
+      const { open, buyMore } = mountTile(owing({ ...failed, plan }), { desktop: true })
+      expect(screen.getByRole('region', { name: USED_UP }).getAttribute('data-wasdengine-usage-tile')).toBe('payment')
+      const text = `Pay by January 14 to keep ${name}. ${REST}`
+      expect(shown()).toEqual([USED_UP, `Your ${name} payment didn't go through`, text, '[* Go to payment]'])
+      fireEvent.click(screen.getByRole('button', { name: 'Go to payment', description: `Your ${name} payment didn't go through ${text}` }))
+      expect(open.mock.calls).toEqual([['top-up', expect.any(Function)]])
+      expect(buyMore).not.toHaveBeenCalled()
+    })
+
+    it('offers nothing to buy and no reset beside it, even what a service still reports', () => {
+      const { offerOf } = mountTile(owing(failed, {
+        nextPlan: { ...toMax, plan: 'ultra', monthlyCents: 7500 }, buyCredits: once, autoRecharge: recharging,
+        usageResets: { held: 1, next: RESET, usable: true }, rechargeFailure: 'Your card was declined.',
+      }), { desktop: true, offer: OFFER })
+      expect(shown()).toEqual([
+        USED_UP, "Your Max payment didn't go through", `Pay by January 14 to keep Max. ${REST}`, '[* Go to payment]',
+      ])
+      expect(offerOf).not.toHaveBeenCalled()
+    })
+
+    it('asks to confirm a payment that the bank wants confirmed', () => {
+      mountTile(owing({ ...failed, state: 'confirm' }), { desktop: true })
+      expect(shown()).toEqual([
+        USED_UP, 'Your bank wants you to confirm your Max payment', `Confirm it by January 14 to keep Max. ${REST}`, '[* Go to payment]',
+      ])
+    })
+
+    it('has no button while there is nothing to pay', () => {
+      mountTile(owing({ ...failed, state: 'on-its-way' }), { desktop: true })
+      expect(shown()).toEqual([USED_UP, 'Your Max payment is on its way', `Banks can take a few days. ${REST}`])
+      cleanup()
+      mountTile(owing({ ...failed, state: 'ending' }), { desktop: true })
+      expect(shown()).toEqual([USED_UP, "We're ending your Max plan", 'You owe nothing for it.'])
+    })
+
+    it('promises no more usage where none waits for the payment, and has no button where no page takes it', () => {
+      const { holdsUsage: _holdsUsage, ...rest } = failed
+      mountTile(owing(rest), { desktop: true })
+      expect(shown()[2]).toBe('Pay by January 14 to keep Max.')
+      cleanup()
+      const snapshot = owing(rest)
+      const view = snapshot.view!
+      mountTile({ ...snapshot, view: { ...view, links: { ...view.links, topUpUrl: '' } } })
+      expect(shown().at(-1)).toBe('Pay by January 14 to keep Max.')
+    })
+
+    it('opens the plans page in the browser on the Web, and says only why the turn stopped once the payment brought the usage back', () => {
+      const opened = vi.spyOn(window, 'open').mockReturnValue(null)
+      const { refreshAccount, read } = mountTile(owing(failed))
+      fireEvent.click(screen.getByRole('button', { name: 'Go to payment' }))
+      expect(opened).toHaveBeenCalledWith(PLANS, '_blank', 'noopener,noreferrer')
+      act(() => { window.dispatchEvent(new Event('focus')) })
+      expect(refreshAccount).toHaveBeenCalledOnce()
+      act(() => { read(account({ remainingPercent: 90, remainingShare: 0.9, refreshesAt: '2027-01-31T10:02:00+00:00', plan: 'max' })) })
+      expect(screen.queryByRole('region')).toBeNull()
+      expect(screen.getByText(copy.usageTileStopped)).toBeTruthy()
+      act(() => { window.dispatchEvent(new Event('focus')) })
+      expect(refreshAccount).toHaveBeenCalledOnce()
+    })
+
+    it('joins its sentences and writes the day as each language does', () => {
+      for (const [language, text] of [
+        ['en', `Pay by January 14 to keep Max. ${REST}`],
+        ['zh', '请最迟于1月14日付款，以保留 Max 套餐。付款完成后，本月其余的 AI 用量立即可用。'],
+        ['ja', 'Max を続けるには、1月14日までにお支払いください。お支払いが完了すると、今月の残りの AI 使用量をすぐに使えます。'],
+        ['es', 'Paga a más tardar el 14 de enero para conservar Max. El resto del uso de IA de este mes estará disponible en cuanto se complete el pago.'],
+        ['fr', "Payez au plus tard le 14 janvier pour conserver Max. Le reste de l'utilisation d'IA de ce mois sera disponible dès que le paiement aura abouti."],
+        ['de', 'Zahlen Sie bis zum 14. Januar, um Max zu behalten. Die restliche KI-Nutzung dieses Monats steht Ihnen zur Verfügung, sobald die Zahlung eingeht.'],
+        ['ru', 'Оплатите не позднее 14 января, чтобы сохранить Max. Остальной лимит ИИ на этот месяц станет доступен, как только платеж пройдет.'],
+        ['pt', 'Pague até 14 de janeiro para manter o Max. O restante do uso de IA deste mês fica disponível assim que o pagamento for concluído.'],
+      ] as const) {
+        document.documentElement.lang = language
+        mountTile(owing(failed), { desktop: true, language })
+        expect(shown()[2], language).toBe(text)
+        cleanup()
+      }
+    })
   })
 
   it('says until which day the reset used next works, under what it does', () => {

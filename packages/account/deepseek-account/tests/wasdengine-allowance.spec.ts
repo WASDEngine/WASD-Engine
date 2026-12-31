@@ -5,7 +5,8 @@
  * account's credits, which do not refresh, also when the service sends one for apps released before Free changed, and
  * the `referral` link, and drops a malformed one, or a malformed member, without failing the wallet read. Neither
  * carries a dollar amount of usage; the next bigger plan and what the account can buy once carry their price and media
- * figures, and the auto recharge switch what each recharge charges the card and the most in a month. The referral link,
+ * figures, and the auto recharge switch what each recharge charges the card and the most in a month. An open payment for
+ * the plan says how it stands and until when it can be made, without an amount or a reason. The referral link,
  * the Pro offer's link, the auto recharge switch's reply, the page that takes the payment for a one-time purchase, what an
  * answer to the checkout question leads to, and the page that starts a cancelled plan anew may name only the service's
  * own pages.
@@ -429,6 +430,33 @@ it('projects the cancel question, and drops a malformed one and keeps the allowa
     .toEqual({ ...allowance, cancelQuestion: { cancellation: 'cancellation-1', plan: 'max' } })
   for (const malformed of [{ cancellation: '', plan: 'pro' }, { cancellation: 'cancellation-1', plan: 'free' }, { plan: 'pro' }, 'cancellation-1', null]) {
     await expect(question(malformed), JSON.stringify(malformed)).resolves.toEqual(allowance)
+  }
+})
+
+it('projects how the open payment for the plan stands, and drops a malformed one and keeps the allowance', async () => {
+  const payment = async (value: unknown): Promise<unknown> => {
+    const allowance = { remaining_percent: 0, remaining_share: 0, plan: 'max', used_up: true, plan_payment: value }
+    const balance = await readBalance({ normal_wallets: [], bonus_wallets: [], allowance })
+    return balance.status === 'ready' ? balance.allowance : undefined
+  }
+  const allowance = { remainingPercent: 0, remainingShare: 0, plan: 'max', usedUp: true }
+  const open = { state: 'failed', plan: 'max', last_day: '2027-01-14' }
+  for (const [state, told] of [['failed', 'failed'], ['confirm', 'confirm'], ['on_its_way', 'on-its-way'], ['ending', 'ending']]) {
+    await expect(payment({ ...open, state }), state).resolves
+      .toEqual({ ...allowance, planPayment: { state: told, plan: 'max', lastDay: '2027-01-14' } })
+  }
+  // Only while the rest of the month's usage waits for it.
+  await expect(payment({ ...open, holds_usage: true })).resolves
+    .toEqual({ ...allowance, planPayment: { state: 'failed', plan: 'max', lastDay: '2027-01-14', holdsUsage: true } })
+  for (const holds_usage of [false, 'yes']) {
+    await expect(payment({ ...open, holds_usage }), String(holds_usage)).resolves
+      .toEqual({ ...allowance, planPayment: { state: 'failed', plan: 'max', lastDay: '2027-01-14' } })
+  }
+  for (const malformed of [
+    { ...open, state: 'refunded' }, { ...open, plan: 'free' }, { ...open, last_day: '2027-01-14T00:00:00Z' }, { ...open, last_day: '' },
+    { state: 'failed', plan: 'max' }, 'failed', null,
+  ]) {
+    await expect(payment(malformed), JSON.stringify(malformed)).resolves.toEqual(allowance)
   }
 })
 

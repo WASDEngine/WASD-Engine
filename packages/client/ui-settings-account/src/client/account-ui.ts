@@ -1,6 +1,8 @@
 /** Account state and presentation extension points shared with client plugins. */
 import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
-import type { AccountClientMetadata, AccountReferral, AccountView } from '@deepseek-ai/dsh-deepseek-account/types'
+import type {
+  AccountClientMetadata, AccountNotificationRoute, AccountReferral, AccountView,
+} from '@deepseek-ai/dsh-deepseek-account/types'
 
 /** Latest account-stream availability, without notification state. */
 export interface AccountUiState {
@@ -35,8 +37,11 @@ export interface AccountUi {
 export interface AccountNotificationsOwnerProps {
   /** Whether a signed-in account can display notifications outside onboarding. */
   active: boolean
-  /** Open the account section in the existing settings shell. */
-  openAccount: () => void
+  /**
+   * Open the account section in the existing settings shell.
+   * @param route - WASD Engine: `plans` opens the account service's plans page instead.
+   */
+  openAccount: (route?: AccountNotificationRoute) => void
 }
 
 declare module '@deepseek-ai/cordis' {

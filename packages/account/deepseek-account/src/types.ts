@@ -140,10 +140,31 @@ export interface AccountAllowance {
    * the question; absent otherwise, and once it was answered.
    */
   readonly cancelQuestion?: AccountCancelQuestion
+  /**
+   * The open payment for the account's plan, which still runs, for apps whose summary request names it; absent otherwise.
+   * While it is open, the service offers the account nothing else: no auto recharge, no purchase, no other plan, and no
+   * usage reset.
+   */
+  readonly planPayment?: AccountPlanPayment
   /** The next bigger plan, which the out-of-usage tile offers; absent on the top plan and while the account cannot subscribe. */
   readonly nextPlan?: AccountNextPlan
   /** The usage resets the account holds; absent while it holds none. */
   readonly usageResets?: AccountUsageResets
+}
+/**
+ * WASD Engine: a payment for the account's plan that did not go through, as the service says how it stands: `failed`, the
+ * account can pay it, with the same card or another one; `confirm`, the account's bank wants its customer to confirm it;
+ * `on-its-way`, it was made, and arrives within days; or `ending`, there is nothing to pay any more, and the service is
+ * ending the plan. The service's plans page takes the payment, never the app. Why it failed is not reported.
+ */
+export interface AccountPlanPayment {
+  readonly state: 'failed' | 'confirm' | 'on-its-way' | 'ending'
+  /** The plan that the payment is for. */
+  readonly plan: 'pro' | 'max' | 'ultra'
+  /** The plan's last day unless the payment goes through, as `YYYY-MM-DD`. */
+  readonly lastDay: string
+  /** True while the rest of the month's AI usage waits for the payment; absent otherwise. */
+  readonly holdsUsage?: true
 }
 /**
  * WASD Engine: the usage resets the account holds, which the people who run the service send. Each one sets the plan's
@@ -515,8 +536,13 @@ export type AccountNotificationEvent = 'displayed' | 'cta_clicked' | 'dismissed'
 export interface AccountNotificationAction {
   readonly label: string
   readonly style: 'primary' | 'secondary'
-  readonly target: { readonly type: 'app_route'; readonly name: 'account' } | { readonly type: 'dismiss' }
+  readonly target: { readonly type: 'app_route'; readonly name: AccountNotificationRoute } | { readonly type: 'dismiss' }
 }
+/**
+ * What a notification's button opens: Account settings, or, on WASD Engine, the account service's plans page, where an
+ * open payment for the account's plan is made.
+ */
+export type AccountNotificationRoute = 'account' | 'plans'
 /** One account notification with server-localized plain text and actions. */
 export interface AccountNotification {
   readonly id: AccountNotificationId

@@ -6562,9 +6562,11 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     doc: 'Notifications in the row above the account launcher; the contribution owns its markup and lifecycle.',
     registerOptions: [],
     ownerProps: [
-      '/** Account presentation facts supplied to its notification extension. */\nexport interface AccountNotificationsOwnerProps {\n  /** Whether a signed-in account can display notifications outside onboarding. */\n  active: boolean\n  /** Open the account section in the existing settings shell. */\n  openAccount: () => void\n}',
+      '/** Account presentation facts supplied to its notification extension. */\nexport interface AccountNotificationsOwnerProps {\n  /** Whether a signed-in account can display notifications outside onboarding. */\n  active: boolean\n  /**\n   * Open the account section in the existing settings shell.\n   * @param route - WASD Engine: `plans` opens the account service\'s plans page instead.\n   */\n  openAccount: (route?: AccountNotificationRoute) => void\n}',
     ],
-    ownerPropsReferences: [],
+    ownerPropsReferences: [
+      'AccountNotificationRoute',
+    ],
     standardProps: [
       'useRemoteAccess: (action: RemoteEndpoint) => boolean',
       'useResource: UseResource',
@@ -6591,7 +6593,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     ],
     replaceRisk: 'shadows-shipped-ui',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'settings.launcher.notifications\', () => ctx.slots.register(\n      { name: \'settings.launcher.notifications\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
-    source: 'packages/client/ui-settings-account/src/client/account-ui.ts:64',
+    source: 'packages/client/ui-settings-account/src/client/account-ui.ts:69',
   },
   {
     key: 'settings.models.footer',

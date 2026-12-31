@@ -35,15 +35,18 @@
 # (x-wasd-offers): the Pro offer (pro-offer), which the sidebar shows above the
 # AI usage row (ui-settings-account's wasdengine-pro-offer.tsx), the out-of-usage
 # tile shows on a turn the used-up usage stopped, and WASD Engine's MCP server
-# quotes to connected agents (game-mcp's free-plan.ts); and the questions what
+# quotes to connected agents (game-mcp's free-plan.ts); the questions what
 # stopped the account at a checkout (checkout-question) and why it cancelled its
 # plan (cancel-question), each of which the sidebar asks once
-# (wasdengine-checkout-question.tsx, wasdengine-cancel-question.tsx). The service
-# sends each only to an app that names it, so apps that cannot show one never
-# receive it. The app also names
-# the computer it runs on (reportComputer), because the service gives its free AI
-# credits and the Pro offer once per computer, so that its sign-in page can say
-# when another account got them.
+# (wasdengine-checkout-question.tsx, wasdengine-cancel-question.tsx); and an open
+# payment for the account's plan (plan-payment), of which the out-of-usage tile
+# and a card above the account's name tell, each with a button that opens the
+# plans page, which takes the payment (wasdengine-usage-tile.tsx,
+# wasdengine-plans-page.ts). The service sends each only to an app that names it,
+# so apps that cannot show one never receive it. The app also names the computer
+# it runs on (reportComputer), because the service gives its free AI credits and
+# the Pro offer once per computer, so that its sign-in page can say when another
+# account got them.
 - id: deepseek-account
   config:
     platformOrigin: &wasdengine-platform-origin !!js >-
@@ -57,7 +60,7 @@
     # Restated from dsh-base's cordis.patch.yml.
     desktopPlatform: !!js "ctx.get('profileContext')?.name === 'desktop' && ['darwin', 'win32', 'linux'].includes(process.platform) ? process.platform : null"
     accountRequestHeaders:
-      x-wasd-offers: pro-offer, checkout-question, cancel-question
+      x-wasd-offers: pro-offer, checkout-question, cancel-question, plan-payment
     reportComputer: true
 
 # Account route: x-dsh-auth-token to <API origin>/v1/messages; the model list

@@ -20,7 +20,8 @@
  * for a card that did not work, why it was declined and the other ways to pay. While the account has a plan that it
  * cancelled, also after the plan ended, it reports what taking that plan up again does and costs, which `resubscribe`
  * does; and for an app whose request names the cancel question, it asks once why the account cancelled, unless the
- * website did, which `answer_cancel_question` takes the answer to. While the account can subscribe, it also
+ * website did, which `answer_cancel_question` takes the answer to. While a payment for the plan's month is open, it says
+ * how that stands to an app whose request names it, and offers nothing else. While the account can subscribe, it also
  * names the next bigger plan, with its price and about how many images or minutes of music its monthly AI usage makes,
  * and the auto recharge switch says what each recharge charges the card, with the plan whose month costs as much, when it
  * does, what the account may choose instead, and, once auto recharge reached its limit, when it charges the card again.
@@ -33,8 +34,9 @@ import { z } from 'zod'
 import type {
   AccountAllowance, AccountAutoRecharge, AccountAutoRechargeChange, AccountCancelFollowUp, AccountCancellationId,
   AccountCancelledPlan, AccountCheckoutFollowUp, AccountCheckoutVisitId, AccountCreditsBought, AccountCreditsOffer,
-  AccountPromotion, AccountPromotionId, AccountProOffer, AccountRechargeChoice, AccountRechargePrice, AccountRechargeTerms,
-  AccountReferral, AccountResubscribed, AccountUsageResetId, AccountUsageResetOutcome, AccountUsageResets,
+  AccountPlanPayment, AccountPromotion, AccountPromotionId, AccountProOffer, AccountRechargeChoice, AccountRechargePrice,
+  AccountRechargeTerms, AccountReferral, AccountResubscribed, AccountUsageResetId, AccountUsageResetOutcome,
+  AccountUsageResets,
 } from './types.ts'
 import { browserUrl, PlatformAuthError } from './protocol.ts'
 
@@ -103,6 +105,15 @@ const cancelledPlan = z.object({
 /** The `cancel_question` of an allowance; a malformed one parses as absent. */
 const cancelQuestion = z.object({ cancellation: z.string().min(1), plan: paidPlan }).optional().catch(undefined)
 
+/**
+ * The `plan_payment` of an allowance; a malformed one parses as absent, and so does one that stands in a way that this
+ * version does not know.
+ */
+const planPayment = z.object({
+  state: z.enum(['failed', 'confirm', 'on_its_way', 'ending']), plan: paidPlan, last_day: z.iso.date(),
+  holds_usage: z.boolean().optional().catch(undefined),
+}).optional().catch(undefined)
+
 /** The `next_plan` of an allowance; a malformed one parses as absent. */
 const nextPlan = z.object({
   plan: paidPlan, monthly_cents: cents, images: count, music_minutes: count,
@@ -150,6 +161,7 @@ export const allowance = z.object({
   checkout_question: checkoutQuestion,
   resubscribe: cancelledPlan,
   cancel_question: cancelQuestion,
+  plan_payment: planPayment,
   next_plan: nextPlan,
   usage_resets: usageResets,
 }).optional().catch(undefined)
@@ -259,6 +271,7 @@ export function projectAllowance(left: Exclude<z.infer<typeof allowance>, undefi
     ...(question === undefined ? {} : { checkoutQuestion: { visit: question.visit as AccountCheckoutVisitId, plan: question.plan } }),
     ...(left.resubscribe === undefined ? {} : { cancelledPlan: projectCancelledPlan(left.resubscribe) }),
     ...(why === undefined ? {} : { cancelQuestion: { cancellation: why.cancellation as AccountCancellationId, plan: why.plan } }),
+    ...(left.plan_payment === undefined ? {} : { planPayment: projectPlanPayment(left.plan_payment) }),
     ...(left.next_plan === undefined ? {} : { nextPlan: {
       plan: left.next_plan.plan, monthlyCents: left.next_plan.monthly_cents,
       images: left.next_plan.images, musicMinutes: left.next_plan.music_minutes,
@@ -275,6 +288,17 @@ function projectCancelledPlan(cancelled: Exclude<z.infer<typeof cancelledPlan>, 
   return {
     plan: cancelled.plan, ended: cancelled.ended, monthlyCents: cancelled.monthly_cents,
     ...(cancelled.ends_at === undefined ? {} : { endsAt: cancelled.ends_at }),
+  }
+}
+
+/**
+ * @param open - the parsed `plan_payment`.
+ * @returns the open payment, with `holdsUsage` only while usage waits for it.
+ */
+function projectPlanPayment(open: Exclude<z.infer<typeof planPayment>, undefined>): AccountPlanPayment {
+  return {
+    state: open.state === 'on_its_way' ? 'on-its-way' : open.state, plan: open.plan, lastDay: open.last_day,
+    ...(open.holds_usage === true ? { holdsUsage: true as const } : {}),
   }
 }
 

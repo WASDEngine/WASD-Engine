@@ -79,8 +79,8 @@ function afterPaint(run: () => void): () => void {
 export function AccountNoticeStack({ notices, closeLabel, onShown, onCtaClicked, onDismiss, onOpenAccount }: {
   notices: readonly AccountNotice[]
   closeLabel: string
-  /** Open the account settings route while retaining the notification. */
-  onOpenAccount: () => void
+  /** Open the action's route while retaining the notification: Account settings, or WASD Engine's plans page. */
+  onOpenAccount: AccountNotificationsProps['openAccount']
   /** Called after the foreground card has passed a visible presented frame. */
   onShown: (id: AccountNotice['id']) => void
   /** Called when the user clicks any non-dismiss action on the foreground card. */
@@ -102,13 +102,13 @@ function NoticeAction({ action, noticeId, foreground, onCtaClicked, onOpenAccoun
   readonly noticeId: AccountNotificationId
   readonly foreground: boolean
   readonly onCtaClicked: (noticeId: AccountNotificationId) => void
-  readonly onOpenAccount: () => void
+  readonly onOpenAccount: AccountNotificationsProps['openAccount']
   readonly onDismiss: (noticeId: AccountNotificationId) => void
 }) {
   const click = useCallback((event: MouseEvent<HTMLButtonElement>): void => {
     if (action.target.type !== 'dismiss') onCtaClicked(noticeId)
     switch (action.target.type) {
-      case 'app_route': onOpenAccount(); break
+      case 'app_route': onOpenAccount(action.target.name); break
       case 'dismiss': dismissNotice(event.currentTarget.closest('aside') as HTMLElement, () => { onDismiss(noticeId) }); break
       /* v8 ignore next -- the Host validates both supported target variants */
       default: assertNever(action.target)
@@ -123,7 +123,7 @@ function NoticeCard({ notice, depth, closeLabel, onShown, onCtaClicked, onDismis
   notice: AccountNotice
   depth: number
   closeLabel: string
-  onOpenAccount: () => void
+  onOpenAccount: AccountNotificationsProps['openAccount']
   onShown: (id: AccountNotice['id']) => void
   onCtaClicked: (id: AccountNotice['id']) => void
   onDismiss: (id: AccountNotice['id']) => void

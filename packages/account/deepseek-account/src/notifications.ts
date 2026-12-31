@@ -7,7 +7,8 @@ const action = z.object({
   label: z.string(),
   style: z.enum(['primary', 'secondary']),
   target: z.discriminatedUnion('type', [
-    z.object({ type: z.literal('app_route'), name: z.literal('account') }),
+    // WASD Engine: `plans`, which the service sends only to an app whose `x-wasd-offers` names `plan-payment`.
+    z.object({ type: z.literal('app_route'), name: z.enum(['account', 'plans']) }),
     z.object({ type: z.literal('dismiss') }),
   ]),
 })

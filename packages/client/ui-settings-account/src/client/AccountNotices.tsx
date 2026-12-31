@@ -12,10 +12,12 @@ export type AccountNoticesProps = PropsRuntime<'settings.notice'>
  * @param props - settings navigation and account state.
  * @returns the account notification extension, active only when signed in outside onboarding.
  */
-export function AccountNotices({ openSettings, useAccount, renderSlot }: AccountNoticesProps) {
+export function AccountNotices({ openSettings, openPlans, useAccount, renderSlot }: AccountNoticesProps) {
   const account = useAccount(state => state)
   const active = account.view?.status === 'credential-stored' && !account.desktopOnboardingVisible && !account.onboarding
   return <div className={css.root}>{renderSlot('settings.launcher.notifications', {
-    active, openAccount: () => { openSettings('account') },
+    active,
+    // WASD Engine: the card about an open payment for the account's plan opens the plans page, which takes it.
+    openAccount: (route) => { if (route === 'plans' && openPlans !== undefined) openPlans(); else openSettings('account') },
   })}</div>
 }
