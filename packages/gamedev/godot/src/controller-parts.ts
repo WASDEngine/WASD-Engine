@@ -36,6 +36,14 @@ export function godotRelease(config: Pick<Config, 'runtimeVersion' | 'libgodotPa
 export const RENDERING_GUIDANCE = 'Default new 3D games to desktop Forward+ with renderer/rendering_method="forward_plus" under [rendering] and "Forward Plus" in config/features. Whichever renderer a new 3D game uses, also set limits/opengl/max_renderable_lights=128 under [rendering]: Web builds draw with the Compatibility renderer, whose default limit of 32 lights can turn whole views black. Preserve existing renderers. In a new WASD project with wasd-look allowed, the first run supplies lighting for an unlit 3D world. Set visuals/style="natural" or "cinematic" under [wasd], or visuals/enabled=false for custom lighting or 2D. Test the desktop player camera first. Only for a requested Web target, check Compatibility with godot_run web: true and verify the Web export. When the user asks to release, export, or share the game, do only that, without changing the game, and tell them what the check found.'
 
 /**
+ * How a script of the agent's own starts `godot_runner` on a Mac, for both the Session and connected agents: with the
+ * option that every run of the tools passes there. Godot's `--help` does not list it, and no project setting does the
+ * same: without it, Godot opens a window and brings the game to the front.
+ */
+export const RUNNER_GUIDANCE = 'If a script of yours starts godot_runner itself on a Mac, pass --embedded right after the first --, '
+  + 'so the game draws without a window. Otherwise it comes to the front and takes the user\'s keyboard.'
+
+/**
  * The `godot` system prompt section.
  * @param release - the Godot release that the tools run, when known.
  * @returns the section text.
@@ -61,6 +69,7 @@ Test a Godot project with the godot_* tools:
 5. Fix everything a result shows before you test again. "No new errors or warnings." at its end means the log is clean: do not call godot_logs to check.
 6. godot_eval, godot_input, godot_wait, and godot_screenshot do one action each. godot_view draws any camera or a model alone, godot_record saves a video while its code plays the game, and godot_check checks scripts the game has not loaded.
 The user can watch and play the running game in the Game panel.
+${RUNNER_GUIDANCE}
 
 ${RENDERING_GUIDANCE}`
 }
