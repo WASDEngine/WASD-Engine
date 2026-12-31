@@ -12,7 +12,7 @@ import { randomUUID } from 'node:crypto'
 import { basename, dirname, isAbsolute } from 'node:path'
 import type { GameMcpContent, GameMcpProvider, GameMcpProviderStatus, GameMcpTool, JsonObject } from '@deepseek-ai/dsh-game-mcp'
 import type { ToolDefinition, ToolRunContext } from '@deepseek-ai/dsh-tools'
-import { RENDERING_GUIDANCE } from './controller-parts.ts'
+import { RENDERING_GUIDANCE, RUNNER_GUIDANCE } from './controller-parts.ts'
 import { argumentError } from './errors.ts'
 import { AGENT_IMAGE_LIMITS } from './play-sheet.ts'
 import { resolveGodotProject } from './project.ts'
@@ -49,6 +49,7 @@ export const MCP_INSTRUCTIONS = `Test the user's Godot project with the godot_* 
 6. godot_eval, godot_input, godot_wait, and godot_screenshot do one action each. godot_view draws any camera or a model alone, godot_record saves a video while its code plays the game, and godot_check checks scripts the game has not loaded.
 7. Warm up the scene, then call godot_performance with seconds 10 and scripts false to benchmark preview FPS and p95 frame time. Repeat with scripts true for a separate profiling pass. Compare the same resolution and scene in an exported benchmark. Stop each session with godot_stop when done.
 Agents that work at the same time through one connection, such as the helper agents of one session, share a game unless each passes its own session name to every Godot call: one agent's restart would end the game another is testing. An agent given a part of the code tests it in a scene of its own, started with godot_run and its own session name, so that another agent's unfinished file or restart does not stop its test; the agent that owns the whole game runs the main scene.
+${RUNNER_GUIDANCE}
 ${RENDERING_GUIDANCE}`
 
 const PROJECT_PARAMETER = {

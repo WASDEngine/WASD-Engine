@@ -500,6 +500,12 @@ posix('system prompt', () => {
     expect(chinese).toContain(`该部分为每个系统提示词增加 ${String(text?.length)} 个字符`)
   })
 
+  it('has a script of the agent\'s own start godot_runner on a Mac with the option that the tools\' runs pass', async () => {
+    const c = await setup()
+    expect(await godotSection(c)).toContain('\nIf a script of yours starts godot_runner itself on a Mac, pass --embedded right after the first --, '
+      + 'so the game draws without a window. Otherwise it comes to the front and takes the user\'s keyboard.\n')
+  })
+
   it('names no Godot release for configured runtime paths', async () => {
     const c = await setup()
     expect(await godotSection(c)).toContain(`# Godot games\n\n${UNVERSIONED}\n\nTest a Godot project`)
