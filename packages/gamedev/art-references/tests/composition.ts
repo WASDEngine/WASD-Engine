@@ -34,8 +34,8 @@ export interface Composition {
   readonly model: FakeModel
   /** Queries the fake web search answered. */
   readonly searches: WebSearchRequest[]
-  /** Results of the fake web search by query; a missing query fails its search. */
-  readonly results: Map<string, WebSearchResult>
+  /** Results of the fake web search by query, or what its search fails with; a missing query fails its search. */
+  readonly results: Map<string, WebSearchResult | Error>
   /** Remove the fake web search provider, which leaves the web service none. */
   unregisterSearch(): void
   /** The Agent's working directory, the game project. */
@@ -84,14 +84,14 @@ export async function compose(config: Partial<ArtReferences.Config> = {}): Promi
   await ctx.plugin(AgentRegistry)
   await ctx.plugin(WebRuntime, {})
   const searches: WebSearchRequest[] = []
-  const results = new Map<string, WebSearchResult>()
+  const results = new Map<string, WebSearchResult | Error>()
   const unregisterSearch = ctx.web.registerSearchProvider({
     id: 'test-search',
     available: () => true,
     search(request) {
       searches.push(request)
-      const result = results.get(request.query)
-      return result === undefined ? Promise.reject(new Error('Web search is not available: sign in to WASD Engine.')) : Promise.resolve(result)
+      const result = results.get(request.query) ?? new Error('Web search is not available: sign in to WASD Engine.')
+      return result instanceof Error ? Promise.reject(result) : Promise.resolve(result)
     },
   })
   const model: FakeModel = { seesImages: true, stored: [] }

@@ -29,11 +29,17 @@ afterEach(async () => {
   composition = undefined
 })
 
+/** What the account service says of the signed-in account, which is all that the server asks of it. */
+interface Account {
+  getState(): Promise<{ readonly status: 'credential-stored'; readonly links?: { readonly topUpUrl: string } }>
+  getBalance?(): Promise<{ readonly status: 'ready'; readonly allowance: { readonly plan: 'free'; readonly usedUp: boolean } }>
+}
+
 /** The composition with a signed-in account, the game MCP server, and an official MCP client connected to it. */
-async function connected() {
+async function connected(account: Account = { getState: () => Promise.resolve({ status: 'credential-stored' }) }) {
   const current = composition = await compose()
   const { ctx, work } = current
-  ctx.provide('deepseekAccount', { getState: () => Promise.resolve({ status: 'credential-stored' }) } as never)
+  ctx.provide('deepseekAccount', account as never)
   await ctx.plugin(TypertRegistry)
   await ctx.plugin(GameMcpServer, GameMcpServer.Config({ dataRoot: join(work, '.game-mcp'), port: 0 }))
   const server = ctx.get('gameMcp') as GameMcpServer
@@ -122,6 +128,25 @@ describe('the reference tools over WASD Engine\'s MCP server', () => {
     expect(found.isError).toBe(true)
     expect(text(found)).toContain('Web search is not set up in this app, so "knight sprite" was not searched: no usable web provider is registered.')
     expect(text(found)).toContain('This is a failed search, not an empty result.')
+  }, TIMEOUT)
+
+  it('tells an agent whose account is out of AI usage what works without a web search, which then does', async () => {
+    const { client, results, work } = await connected({
+      getState: () => Promise.resolve({ status: 'credential-stored', links: { topUpUrl: 'https://account.example/top_up' } }),
+      getBalance: () => Promise.resolve({ status: 'ready', allowance: { plan: 'free', usedUp: true } }),
+    })
+    results.set('fox sprite', new Error('Usage limit reached: your AI credits are used up.'))
+    const found = await client.callTool({ name: 'reference_search', arguments: { queries: ['fox sprite'] } })
+    expect(found.isError).toBe(true)
+    expect(text(found)).toMatch(/^This WASD Engine account is out of AI credits, which this tool needs\./u)
+    expect(text(found)).toContain('\nUpgrade to Pro: https://account.example/upgrade?plan=pro\n\nThis is a failed search, not an empty result. Pass pages instead, ')
+    const named = await client.callTool({ name: 'reference_search', arguments: { pages: ['https://itch.example/knight'] } })
+    expect(named.isError).toBeFalsy()
+    expect(text(named)).toContain('Found 1 reference image for https://itch.example/knight (1 page read).')
+    const project = join(work, 'game')
+    await mkdir(project)
+    const saved = await client.callTool({ name: 'reference_save', arguments: { project, subject: 'knight', images: ['https://itch.example/cover.png'] } })
+    expect(saved.isError).toBeFalsy()
   }, TIMEOUT)
 
   it('refuses a save without an absolute, existing project folder on this computer', async () => {

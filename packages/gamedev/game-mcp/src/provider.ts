@@ -229,9 +229,8 @@ export interface GameMcpProvider {
   readonly instructions?: string
   /**
    * Whether the plugin's tools spend the AI usage of the WASD Engine account, as generations that the account service
-   * prices do. A call of such a tool has the server read the account again before the next call, which it refuses while
-   * the account is on Free with its usage used up, and a call that fails because the usage limit was reached tells the
-   * agent why and gives the page that gets more usage (`free-plan.ts`).
+   * prices do. A call of such a tool that fails because that usage is used up tells the agent why, that the tools of
+   * other plugins keep working, and which page gets more usage (`usage-limit.ts`).
    */
   readonly spendsUsage?: boolean
   /** How a new game starts with the plugin's game engine; absent for a plugin of another kind. */

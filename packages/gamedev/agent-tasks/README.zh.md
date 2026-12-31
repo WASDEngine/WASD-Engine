@@ -69,7 +69,7 @@ WASD Engine 的 agent 用 `ask_user_question` 提出的问题会作为调用结�
 
 ### 失败
 
-只有当用户已登录 WASD Engine 时，MCP 服务器才会响应工具调用。任务会消耗账号的 AI 用量。用量用完后，服务器拒绝 Free 账号的每次调用；在付费套餐下，如果任务因此停止，关于它的调用会以 `AGENT_TASK_USAGE_LIMIT` 失败，结果会说明用户如何获得更多用量（[game-mcp](../game-mcp/README.zh.md#accounts-whose-usage-is-used-up)）。
+只有当用户已登录 WASD Engine 时，MCP 服务器才会响应工具调用。任务会消耗账号的 AI 用量。用量用完后，如果任务因此停止，关于它的调用会以 `AGENT_TASK_USAGE_LIMIT` 失败，结果会说明原因、用户如何获得更多用量（[game-mcp](../game-mcp/README.zh.md#accounts-whose-usage-is-used-up)），以及之后用 `agent_send` 让任务继续。
 
 | 代码 | 出现时机 |
 |---|---|

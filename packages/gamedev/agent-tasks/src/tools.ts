@@ -79,16 +79,23 @@ function taskAgent(exec: ToolRunContext): Agent {
 }
 
 /**
- * The text of a task, or the failure of one that the account's used-up AI usage stopped, which the server answers with
- * the ways to get more.
+ * The text of a task, or the failure of one that the account's used-up AI usage stopped, in the words with which the
+ * account service refused it. While that usage is used up, the server replaces them with why and how the user gets more.
  */
 function told(task: TaskSnapshot, text: (now: number) => string): string {
   const { progress } = task
-  if (progress.kind === 'ended' && progress.end.failure?.code === ACCOUNT_QUOTA_EXCEEDED_CODE) {
-    throw new AgentTaskError('Usage limit reached: the AI usage of the WASD Engine account is used up, so WASD Engine\'s agent stopped. '
-      + 'What it changed so far stays. Once the user has more AI usage, agent_send with the same task has it go on.', USAGE_LIMIT)
+  const failure = progress.kind === 'ended' ? progress.end.failure : undefined
+  if (failure?.code === ACCOUNT_QUOTA_EXCEEDED_CODE) {
+    throw new AgentTaskError(`WASD Engine's agent could not go on: ${failure.message}`, USAGE_LIMIT)
   }
   return text(Date.now())
+}
+
+/** What becomes of a task that used-up AI usage stopped, which follows the failure of a call about it. */
+function stoppedTask(error: unknown): ReturnType<typeof textBlocks> {
+  if (!(error instanceof AgentTaskError) || error.code !== USAGE_LIMIT) return []
+  return textBlocks('WASD Engine\'s agent stopped its work on the task. What it changed so far stays, and agent_send with the same task has it go on '
+    + 'once the account has AI usage again.')
 }
 
 /**
@@ -180,7 +187,7 @@ export function taskProvider(host: TaskToolHost): GameMcpProvider {
       prepare: prepareKnown,
       failureContent(error, args) {
         const titles = error instanceof AgentTaskError && error.code === NOT_FOUND ? callOf(args)?.titles ?? [] : []
-        return titles.length === 0 ? [] : textBlocks(`Your tasks in this project, the latest first: ${titles.map(title => JSON.stringify(title)).join(', ')}.`)
+        return titles.length === 0 ? stoppedTask(error) : textBlocks(`Your tasks in this project, the latest first: ${titles.map(title => JSON.stringify(title)).join(', ')}.`)
       },
     }
   }
@@ -196,6 +203,7 @@ export function taskProvider(host: TaskToolHost): GameMcpProvider {
         if (!isFilled(args.project) || typeof args.task !== 'string' || !isFilled(args.message)) return { args }
         return { args, agent: await call.tasks.open(args.project, args.task) }
       },
+      failureContent: stoppedTask,
     },
     knownTaskTool(wait, true),
     knownTaskTool(stop, false),

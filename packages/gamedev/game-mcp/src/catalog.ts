@@ -14,7 +14,6 @@ import type { ContentBlock, TextBlock, ToolCallId } from '@deepseek-ai/dsh-llm'
 import { deadline, timeoutOf } from '@deepseek-ai/dsh-timeout'
 import type { ToolExecutionToken, ToolRunContext } from '@deepseek-ai/dsh-tools'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
-import type { UsageOffer } from './free-plan.ts'
 import type {
   GameMcpCall, GameMcpConfirmation, GameMcpContent, GameMcpEngine, GameMcpPreparedCall, GameMcpProvider, GameMcpProviderStatus,
   GameMcpTool, GameMcpToolOwner, GameMcpToolResult, JsonObject,
@@ -146,11 +145,6 @@ export interface McpCallResult {
   readonly isError?: boolean
   /** The page where the user confirms what the call asked for, which the server may send as an elicitation. */
   readonly confirmation?: GameMcpConfirmation
-  /**
-   * The refusal to put to the user in place of this failed call, whose Free account has used up its AI usage: the page
-   * where they get the tools back (`free-plan.ts`).
-   */
-  readonly usageOffer?: UsageOffer
 }
 
 function isRecord(value: JsonValue | undefined): value is JsonObject {
