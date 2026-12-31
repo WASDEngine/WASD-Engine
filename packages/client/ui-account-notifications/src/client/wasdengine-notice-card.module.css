@@ -84,10 +84,11 @@
   height: 36px;
 }
 
-/* Long text scrolls inside the card, so that the first game projects, the AI usage row, and the account row stay whole
-   in every window where the card has a place of its own (ui-settings-general's SettingsRoot.module.css): 580px are the
-   rest of the sidebar with a title of three lines and one button. The card rebinds the l2 scrollbar colors for its
-   elevated surface (ui-theme styles/scrollbar.css). */
+/* Long text scrolls inside the card, so that the first game projects, the connected agent's status, the AI usage row, and
+   the account row stay whole in every window where the card has a place of its own (ui-settings-general's
+   SettingsRoot.module.css): 656px are the rest of the sidebar with a title of three lines and one button, under the
+   header of macOS, the tallest one. The card rebinds the l2 scrollbar colors for its elevated surface (ui-theme
+   styles/scrollbar.css). */
 .text {
   container-type: scroll-state;
   --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
@@ -95,7 +96,7 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  max-height: clamp(80px, 100dvh - 580px, 40vh);
+  max-height: clamp(80px, 100dvh - 656px, 40vh);
   overflow-y: auto;
   overflow-wrap: anywhere;
   font-size: 12px;

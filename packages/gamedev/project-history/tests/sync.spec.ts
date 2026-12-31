@@ -40,6 +40,8 @@ interface Computer {
 let root: string
 let site: FakeSite
 let signedIn: boolean
+/** Whether the app fails to read the stored sign-in. */
+let unreadable: boolean
 
 /**
  * Set up one computer, or start the app again on a computer set up before, which keeps its data.
@@ -96,7 +98,10 @@ async function computer(
   const sync = new SyncEngine({
     history,
     dataRoot,
-    access: () => Promise.resolve(signedIn ? { origin: site.origin, token: site.token, account: ACCOUNT } : undefined),
+    access: () => {
+      if (unreadable) return Promise.reject(new Error('the stored sign-in cannot be read'))
+      return Promise.resolve(signedIn ? { origin: site.origin, token: site.token, account: ACCOUNT } : undefined)
+    },
     folders: () => folders,
     engine: directory => Promise.resolve(engines.get(directory)),
     requestTimeoutMs: 10_000,
@@ -183,6 +188,7 @@ beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'dsh-project-sync-'))
   site = new FakeSite()
   signedIn = true
+  unreadable = false
 })
 
 afterEach(async () => {
@@ -588,10 +594,15 @@ describe.skipIf(git === undefined)('SyncEngine', { timeout: 120_000 }, () => {
 
     const laptop = await computer('Laptop', { temporary })
     await writeFile(join(folder, 'player.gd'), 'jump\n')
-    // This computer's own record names the backup before the account answers.
-    expect(await laptop.sync.leftBackup(folder)).toBe(id)
+    // Only the account knows whether another computer works on the game too, and it has not answered yet.
+    expect(await laptop.sync.leftBackup(folder)).toBeUndefined()
     await laptop.sync.passAll()
     expect(site.projects.get(id)?.current).toBe(backedUp)
+    const left = { id, name: 'Space Frogs' }
+    expect(await laptop.sync.leftBackup(folder)).toEqual(left)
+    unreadable = true
+    expect(await laptop.sync.leftBackup(folder)).toBeUndefined()
+    unreadable = false
     await laptop.sync.trash(id, true)
     expect(site.projects.get(id)?.deleted_at).not.toBeNull()
     expect(await laptop.sync.leftBackup(folder)).toBeUndefined()
@@ -599,9 +610,62 @@ describe.skipIf(git === undefined)('SyncEngine', { timeout: 120_000 }, () => {
     expect(await later.sync.leftBackup(folder)).toBeUndefined()
 
     await later.sync.trash(id, false)
-    expect(await later.sync.leftBackup(folder)).toBe(id)
+    expect(await later.sync.leftBackup(folder)).toEqual(left)
     signedIn = false
     expect(await later.sync.leftBackup(folder)).toBeUndefined()
+  })
+
+  it.each([
+    ['another computer backs up', async (_laptop: Computer, id: string): Promise<void> => { expect(site.projects.get(id)?.devices.size).toBe(2) }],
+    ['another computer holds, though it told nothing of it yet', async (_laptop: Computer, id: string): Promise<void> => {
+      const project = site.projects.get(id)
+      const desktop = [...site.devices].find(([, { name }]) => name === 'Desktop')?.[0]
+      if (project === undefined || desktop === undefined) throw new Error('the game is not backed up')
+      project.devices.delete(desktop)
+      project.holder = { device_id: desktop, active_at: 0 }
+    }],
+  ])('offers no deletion of the backup of a game that %s, whose clone an earlier app opened in a temporary folder', async (_, arrange) => {
+    const temporary = join(await realpath(root), 'temporary')
+    const desktop = await computer('Desktop')
+    const folder = await gameFolder('Space Frogs')
+    const { id } = await open(desktop, folder)
+    await desktop.sync.passAll()
+    // An agent clones the game on another computer. The game's id is among its files, so the earlier app there took the
+    // clone for the game.
+    await cp(folder, join(temporary, 'Space Frogs'), { recursive: true })
+    const clone = await realpath(join(temporary, 'Space Frogs'))
+    const earlier = await computer('Laptop')
+    expect((await open(earlier, clone)).id).toBe(id)
+    await earlier.sync.passAll()
+
+    const laptop = await computer('Laptop', { temporary })
+    await arrange(laptop, id)
+    await laptop.sync.passAll()
+    expect((await laptop.history.bindingsOf(clone)).map(binding => binding.id)).toEqual([id])
+    expect(await laptop.sync.leftBackup(clone)).toBeUndefined()
+  })
+
+  it('downloads a game beside the agent\'s worktree of which an earlier app made its backup', async () => {
+    const earlier = await computer('Laptop')
+    const folder = await gameFolder('Space Frogs')
+    const { id } = await open(earlier, folder)
+    await earlier.sync.passAll()
+    // The folder becomes a worktree, of which the earlier app kept versions as of any game.
+    const worktree = join(await realpath(root), '.codex', 'worktrees', '1a2b', 'Space Frogs')
+    await mkdir(dirname(worktree), { recursive: true })
+    await rename(folder, worktree)
+    const bound = join(root, 'data-Laptop', 'stores', id, 'folder.json')
+    await writeFile(bound, JSON.stringify({ ...JSON.parse(await readFile(bound, 'utf8')) as object, directory: worktree }))
+
+    const laptop = await computer('Laptop')
+    expect((await laptop.sync.accountProjects()).projects).toMatchObject([{ id, directory: null }])
+    const games = join(await realpath(root), 'games')
+    const directory = await laptop.sync.download(id, games)
+    expect(directory).toBe(join(games, 'Space Frogs'))
+    expect(await readFile(join(directory, 'player.gd'), 'utf8')).toBe('one\ntwo\nthree\nfour\nfive\n')
+    expect((await laptop.sync.accountProjects()).projects).toMatchObject([{ id, directory }])
+    await expect(laptop.sync.download(id, games)).rejects.toMatchObject({ code: 'exists' })
+    expect(await laptop.sync.leftBackup(worktree)).toBeUndefined()
   })
 
   it('deletes a pack that the account lacks the room for, and packs again only once the account has room', async () => {

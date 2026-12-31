@@ -28,7 +28,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
     /**
      * Optional content anchored above the launcher row at the launcher row's
      * full width. The row takes the content's height, or none in a window lower
-     * than 660px, where the content floats over the sidebar list; the shell
+     * than 736px, where the content floats over the sidebar list; the shell
      * hides it in the rail without unmounting it.
      */
     'settings.notice': { kind: 'single'; scope: 'root'; owner: SettingsNoticeOwnerProps }

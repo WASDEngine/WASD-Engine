@@ -90,12 +90,13 @@ describe('the style sheet', () => {
     const [, from] = /@media \(min-height: (\d+)px\) \{\s*\.noticeRow \{\s*height: auto;\s*\}\s*\.notice \{\s*position: relative;\s*\}/u
       .exec(shell)?.map(Number) ?? []
     const [, least, rest] = /\.text \{[^}]*max-height: clamp\((\d+)px, 100dvh - (\d+)px, 40vh\);/u.exec(sheet)?.map(Number) ?? []
-    // Above the card: the brand and the switch, 108px, the sidebar's least room for the lists, and the AI usage row, 44px.
+    // Above the card: the brand and the switch, 108px in a browser, 128px on Windows, and 142px on macOS, the sidebar's
+    // least room for the lists, and the rows of the AI usage, 44px, and of the connected agent, 42px with the gap.
     const [, lists] = /min-height: clamp\(\d+px, 100dvh - \d+px, (\d+)px\);/u
       .exec(read('../../ui-sidebar/src/client/SidebarRoot.module.css'))?.map(Number) ?? []
     // The card without its text, with a title of three lines and one button: 124px. Under it, the account row's 58px.
     const [, gap] = /\.stack:not\(:empty\) \{\s*margin-top: (\d+)px;/u.exec(sheet)?.map(Number) ?? []
-    expect(rest).toBe(108 + lists! + 44 + gap! + 124 + 58)
+    expect(rest).toBe(142 + lists! + 44 + 42 + gap! + 124 + 58)
     // In lower windows, where that much text would push the rows out, the card floats above them as upstream's does.
     expect(from).toBe(rest! + least!)
     expect(shell).toMatch(/^\.noticeRow \{\s*position: relative;\s*height: 0;\s*\}/mu)

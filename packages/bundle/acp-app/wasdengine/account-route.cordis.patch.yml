@@ -1,0 +1,11 @@
+# WASD Engine overlay (fork-owned; wasdengine/FORK.md lists the fork changes).
+# The dsh-acp-app bundle loads this file as its last patch layer. Upstream
+# starts an ACP client's Sessions on the API-key route, which the WASDEngine
+# service refuses, so they start on the signed-in account's route. The bridge
+# waits for the account service, which loads the sign-in that the app stored:
+# without it a client's first Session would list none of the account's models.
+- id: acp
+  inject: [acpAppStartup, deepseekAccount]
+  config:
+    provider: deepseek-account
+    model: deepseek-flash

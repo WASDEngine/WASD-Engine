@@ -10921,6 +10921,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface GameMcpEngine {\n    readonly when?: string;\n    readonly setup: string;\n    readonly newProject: string;\n    readonly modelHint?: string;\n    readonly runTool: string;\n    readonly playTool: string;\n}',
   },
   {
+    name: 'GameMcpOpenedTask',
+    declaration: 'export interface GameMcpOpenedTask {\n    readonly agent: Agent;\n    readonly startedOver: boolean;\n}',
+  },
+  {
     name: 'GameMcpPreparedCall',
     declaration: 'export interface GameMcpPreparedCall {\n    readonly args: JsonObject;\n    readonly agent?: Agent;\n    readonly model?: string;\n}',
   },
@@ -10950,7 +10954,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'GameMcpTasks',
-    declaration: 'export interface GameMcpTasks {\n    open(directory: string, title: string): Promise<Agent>;\n    find(directory: string, title: string): Promise<GameMcpTaskSearch>;\n}',
+    declaration: 'export interface GameMcpTasks {\n    open(directory: string, title: string): Promise<GameMcpOpenedTask>;\n    find(directory: string, title: string): Promise<GameMcpTaskSearch>;\n}',
   },
   {
     name: 'GameMcpTaskSearch',

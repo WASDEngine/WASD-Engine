@@ -136,10 +136,10 @@ describe('History tab', () => {
   it('offers to delete the backup that the account still holds of a temporary folder', async () => {
     const { operations } = renderTab({ entry: { status: projectStatus({ state: 'off' }, { history: 'temporary' }), failed: undefined } })
     expect(screen.getByText(en['project.temporary'])).toBeTruthy()
-    expect(screen.getByRole('status').textContent).toBe(en['sync.leftBackup'])
+    expect(screen.getByRole('status').textContent).toBe(en['sync.leftBackup'].replace('{name}', 'Cube'))
     await act(async () => { await operations.backupSettings.mock.results[0]?.value })
     await press(en['sync.deleteBackup'])
-    await press(en['sync.delete'], screen.getByRole('dialog', { name: en['sync.deleteTitle'] }))
+    await press(en['sync.delete'], screen.getByRole('dialog', { name: en['sync.deleteTitle'].replace('{name}', 'Cube') }))
     expect(operations.trashBackup).toHaveBeenCalledWith(DIRECTORY, PROJECT, true)
   })
 

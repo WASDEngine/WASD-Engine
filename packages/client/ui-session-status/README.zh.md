@@ -36,6 +36,7 @@ Web bundle 中唯一的 `ui-session-status` 行同时加载两个面：宿主阅
 | `getSnapshot()` / `subscribe(listener)` | 按会话身份索引的状态；状态事实变化前快照保持同一引用，抛错的 listener 会被报告，不会阻止后续 listener |
 | `mark(sessionId, unread)` | 把会话标为已读或未读；阅读状态未同步或宿主拒绝标记时拒绝 |
 | `readingReady` | 是否已取得当前宿主的阅读基线 |
+| `coverMainView()` | WASD Engine：另一个视图遮住主视图期间，把主视图的会话算作不在视野内，直到调用返回的函数；[`ui-game-mcp`](../../gamedev/ui-game-mcp/README.zh.md) 的项目视图会遮住它 |
 
 每个 `SessionStatus` 有四个字段：
 
@@ -43,7 +44,7 @@ Web bundle 中唯一的 `ui-session-status` 行同时加载两个面：宿主阅
 |---|---|
 | `running` | 宿主会话列表基线和 `api-session/status` 事件；两者都未建立之前为缺省。Subagent 目录行和已保留子会话的 fallback 行不会建立它。 |
 | `pendingInteraction` | `ctx.uiSession.pendingInteractions` 为该会话发布的同一个对象。领域插件通过 `ctx.uiSession.registerPendingInteraction(precedence)` 登记请求。 |
-| `completionUnread` | 宿主阅读记录带有手动未读标记，或其最近完成的轮次超过已读轮次；可见且聚焦的主视图正在显示该会话且其已打开时，不显示尚未确认的该轮次 |
+| `completionUnread` | 宿主阅读记录带有手动未读标记，或其最近完成的轮次超过已读轮次；可见且聚焦的主视图正在显示该会话、其已打开且没有视图遮住主视图时，不显示尚未确认的该轮次 |
 | `completionFailed` | 会话未读，且最近完成的轮次以本宿主观察到的执行错误结束 |
 
 宿主面通过 `sessionStatus` Remote 命名空间提供 `mark` 和 `follow`；失败使用 `session-status/not-found` 和 `session-status/unavailable`。前端保存的阅读记录副本是私有的：除 `ctx.uiSession.sessionStatus` 外，没有其他前端服务暴露这些记录。
@@ -62,7 +63,7 @@ Web bundle 中唯一的 `ui-session-status` 行同时加载两个面：宿主阅
 
 只有有序订阅流更新前端记录，修改请求仅回复成功或失败。同步流先发送有权访问的完整快照，再推送完整记录。只有 `ctx.remoteAccess` 允许 `sessionStatus/follow` 时，前端才通过 `ctx.remote.$stream` 和 Gateway 的 `RemoteSnapshotStream` 跟随这些记录，因此 LiveShare 查看者不打开该流，`readingReady` 保持 false；流正常结束时返回带 Gateway `gateway/carrier-lost` code 的错误，因此流会重连，下一个快照替换记录。已有的访问流在授权变化时结束阅读订阅，前端重连后取得新快照。卸载会关闭订阅并清空记录，尚未返回的元数据查询不能再提交标记。
 
-前端插件把会话列表基线、`api-session/status` 事件、ui-session 的待交互请求和阅读记录汇总为状态表，并以 `uiSession.sessionStatus` 的名字挂在 `ctx.uiSession` 下。它还确认主视图持有的会话。确认需要窗口可见且聚焦、会话已打开、经过一个渲染帧，且已加载的正文到达完成轮次。窗口聚焦只推进自然已读位置。主视图切换到另一个会话时，插件会在阅读基线就绪后检查该会话的手动未读标记，并在下一次确认时清除已有标记；同一会话只是更换 binding 不算切换，之后的确认保留手动标记。
+前端插件把会话列表基线、`api-session/status` 事件、ui-session 的待交互请求和阅读记录汇总为状态表，并以 `uiSession.sessionStatus` 的名字挂在 `ctx.uiSession` 下。它还确认主视图持有的会话。确认需要窗口可见且聚焦、没有其他视图通过 `coverMainView()` 遮住主视图、会话已打开、经过一个渲染帧，且已加载的正文到达完成轮次。窗口聚焦只推进自然已读位置。主视图切换到另一个会话时，插件会在阅读基线就绪后检查该会话的手动未读标记，并在下一次确认时清除已有标记；同一会话只是更换 binding 不算切换，之后的确认保留手动标记。
 
 </details>
 
@@ -97,7 +98,7 @@ Web bundle 中唯一的 `ui-session-status` 行同时加载两个面：宿主阅
 - **仅 Web profile**——本包的行位于 Web bundle，不包含该行的 profile 不运行阅读服务。
 - **元信息和传输失败**——元信息查询失败不改变阅读状态。流或协议的终态失败会禁用阅读操作，直到刷新页面；普通连接中断会自动重连。
 - **已卸载和已归档的会话**——会话从内存卸载后，其记录保留到服务停止；回收记录需要会话删除生命周期。归档行隐藏未读样式和状态，按已读处理，行菜单和快捷键都不提供阅读标记。
-- **主视图可见性**——主视图保留信号不能区分所有设置或辅助面板，因此这类面板遮住对话时仍可能确认阅读，状态表也会隐藏该已打开会话尚未确认的完成轮次；该细化属于通知工作的范围。
+- **主视图可见性**——主视图保留信号不能区分所有设置或辅助面板，因此这类面板遮住对话而未调用 `coverMainView()` 时仍可能确认阅读，状态表也会隐藏该已打开会话尚未确认的完成轮次；该细化属于通知工作的范围。
 - **不提供消息计数或他人的阅读回执**——状态属于宿主的使用者，只记录会话级提醒。LiveShare 查看者不能读取或修改该状态。
 
 <a id="dev-note"></a>

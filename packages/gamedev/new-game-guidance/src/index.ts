@@ -58,12 +58,13 @@ const SYSTEM_FILES: ReadonlySet<string> = new Set(['Thumbs.db', 'desktop.ini'])
 const PROMPTED = 'newGameGuidancePrompted'
 
 /**
- * Whether a message came from the user, as the composer sends it.
- * @param message - a message entering the step.
+ * Whether a message is the user's own, as the composer sends it. One that someone else sent into the Session, such as an
+ * agent connected through WASD Engine's MCP server, names its sender as `principal`.
+ * @param message - a message entering the step or the log.
  * @returns true for the user's own message.
  */
-function fromUser(message: UserMessage): boolean {
-  return message.source.kind === 'user'
+function fromUser({ source }: Pick<UserMessage, 'source'>): boolean {
+  return source.kind === 'user' && !('principal' in source)
 }
 
 /**
@@ -74,7 +75,7 @@ function fromUser(message: UserMessage): boolean {
  * @returns true once the log holds a message from the user, the same value otherwise.
  */
 function foldPrompted(prompted: boolean, event: SessionEvent): boolean {
-  return prompted || (event.type === 'user/message' && event.data.source.kind === 'user')
+  return prompted || (event.type === 'user/message' && fromUser(event.data))
 }
 
 /**
@@ -112,7 +113,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   }
   const prompted = await ctx.sessionProjections.register({
     key: PROMPTED,
-    stateVersion: 1,
+    stateVersion: 2,
     stateSchema: zod.boolean(),
     init: () => false,
     apply: foldPrompted,

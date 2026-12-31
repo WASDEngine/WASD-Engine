@@ -42,6 +42,9 @@
       "path": "../../interaction/user-questions"
     },
     {
+      "path": "../../jobs/jobs"
+    },
+    {
       "path": "../../subagent/subagent"
     },
     {

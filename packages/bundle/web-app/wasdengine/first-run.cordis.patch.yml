@@ -5,10 +5,10 @@
 # Desktop brand turns the standalone welcome window off), offers account sign-in
 # as the only way in (no Models settings section and no API key step; the
 # ui-settings-account row of telemetry.cordis.patch.yml drops Add API Key from the
-# sign-in dialog and makes every user sign in), and creates no default
-# Workspace: the Create game project dialog of ui-workspace asks for the first
-# game project instead, through the gameProject Remote that the Workspace
-# controller serves.
+# sign-in dialog and makes every user sign in), starts Sessions with that
+# account's model, and creates no default Workspace: the Create game project
+# dialog of ui-workspace asks for the first game project instead, through the
+# gameProject Remote that the Workspace controller serves.
 - id: ui-settings-models
   config:
     apiKeyEntry: false
@@ -18,3 +18,11 @@
 - id: workspace-controller
   config:
     defaultWorkspace: false
+
+# dsh-base starts Sessions on the API-key route, which the WASDEngine service
+# refuses. A sign-in replaces that default only while no provider has a key, so
+# an account whose app found one would stay on the refused route.
+- id: agent-default-model
+  config:
+    provider: deepseek-account
+    model: deepseek-flash

@@ -11,9 +11,9 @@ import { HarnessError } from '@deepseek-ai/dsh-error'
 import type { GameMcpCall, GameMcpPreparedCall, GameMcpProvider, GameMcpTool, JsonObject } from '@deepseek-ai/dsh-game-mcp'
 import { checkedInteger, textBlocks } from '@deepseek-ai/dsh-game-mcp/kit'
 import { ACCOUNT_QUOTA_EXCEEDED_CODE } from '@deepseek-ai/dsh-llm'
-import { defineTool, ToolArgsError, type ToolDefinition, type ToolRunContext } from '@deepseek-ai/dsh-tools'
+import { defineTool, ToolArgsError, ToolContextUnavailableError, type ToolDefinition, type ToolRunContext } from '@deepseek-ai/dsh-tools'
 import type { AgentTasks, TaskSnapshot } from './tasks.ts'
-import { progressText, projectsText, sentText, type GameProject } from './text.ts'
+import { progressText, projectsText, sentText, startedOverText, type GameProject } from './text.ts'
 import type { ConnectedAgent } from './types.ts'
 
 /** Code of a call about a task that the connected agent never gave, or whose Session is gone. */
@@ -39,6 +39,8 @@ export interface TaskToolHost {
 /** What the server knows about a call besides its arguments. */
 interface TaskCall {
   readonly client: ConnectedAgent
+  /** Whether the call's message starts the task over, because the user closed the chat of the earlier one. */
+  readonly startedOver?: boolean
   /** Titles of the agent's tasks in the project, when the call names one that is not among them. */
   readonly titles?: readonly string[]
 }
@@ -51,16 +53,16 @@ const INSTRUCTIONS = [
   [
     'To hand over a task:',
     '1. Tell the user that you give it to WASD Engine\'s agent.',
-    '2. Call agent_send with the project\'s folder, a short title, and a message. The agent sees nothing of your conversation, so write down what the user wants or sees, what you found and tried, the files involved, and what to leave as it is.',
+    '2. Call agent_send with the project\'s folder, or your Git worktree of it, a short title, and a message. The agent sees nothing of your conversation, so write down what the user wants or sees, what you found and tried, the files involved, and what to leave as it is.',
     '3. Tell the user that the agent has started and what it said.',
     '4. Leave the files it works on alone, and call agent_wait for its report. When it asks something, answer with agent_send if you know the answer, else ask the user first.',
     '5. Tell the user what it did. Look at the result yourself when it matters, such as by running the game.',
   ].join('\n'),
-  'The same title goes on with a task, also after its end: the agent still knows all of it. A new title starts a new task with an agent that knows nothing of the others. agent_stop ends the work on a task.',
+  'The same title and folder go on with a task, also after its end: the agent still knows all of it. A new title starts a new task with an agent that knows nothing of the others. agent_stop ends the work on a task.',
 ].join('\n\n')
 
 const TASK = {
-  project: { type: 'string', required: true, description: 'Absolute path of the game project\'s folder, as in agent_send.' },
+  project: { type: 'string', required: true, description: 'Absolute path of the folder, as in agent_send.' },
   task: { type: 'string', required: true, description: 'Title of the task, as in agent_send.' },
 } as const
 
@@ -79,14 +81,15 @@ function taskAgent(exec: ToolRunContext): Agent {
 }
 
 /**
- * The text of a task, or the failure of one that the account's used-up AI usage stopped, in the words with which the
- * account service refused it. While that usage is used up, the server replaces them with why and how the user gets more.
+ * The text of a task, or the failure of one that the account's used-up AI usage stopped, with the words with which the
+ * account service refused it on a line of their own. While that usage is used up, the server replaces the line with why
+ * and how the user gets more; once it is not, the line stays, and the text around it says that it is from then.
  */
-function told(task: TaskSnapshot, text: (now: number) => string): string {
-  const { progress } = task
+function told({ progress, state }: TaskSnapshot, text: (now: number) => string): string {
   const failure = progress.kind === 'ended' ? progress.end.failure : undefined
-  if (failure?.code === ACCOUNT_QUOTA_EXCEEDED_CODE) {
-    throw new AgentTaskError(`WASD Engine's agent could not go on: ${failure.message}`, USAGE_LIMIT)
+  // A report that the user's own messages came after is still the answer.
+  if (failure?.code === ACCOUNT_QUOTA_EXCEEDED_CODE && !state.followed) {
+    throw new AgentTaskError(`WASD Engine's agent stopped its work on the task because the account's AI usage was used up. WASD Engine said then:\n${failure.message}`, USAGE_LIMIT)
   }
   return text(Date.now())
 }
@@ -94,8 +97,7 @@ function told(task: TaskSnapshot, text: (now: number) => string): string {
 /** What becomes of a task that used-up AI usage stopped, which follows the failure of a call about it. */
 function stoppedTask(error: unknown): ReturnType<typeof textBlocks> {
   if (!(error instanceof AgentTaskError) || error.code !== USAGE_LIMIT) return []
-  return textBlocks('WASD Engine\'s agent stopped its work on the task. What it changed so far stays, and agent_send with the same task has it go on '
-    + 'once the account has AI usage again.')
+  return textBlocks('What it changed so far stays. The account may have AI usage again since: agent_send with the same task has the agent go on then.')
 }
 
 /**
@@ -120,18 +122,21 @@ export function taskProvider(host: TaskToolHost): GameMcpProvider {
       + 'Do the work yourself with the other tools, unless the user asks for WASD Engine\'s agent, you lack something that the work needs, such as access to the project\'s files, or it is separate work that touches other files than yours. '
       + 'It spends the user\'s WASD Engine AI usage. Returns what the agent says first, such as what it will do, or what it asks.',
     parameters: {
-      project: { type: 'string', description: 'Absolute path of the game project\'s folder. Leave it out when you don\'t know it: nothing is sent then, and the result lists the user\'s game projects.' },
-      task: { type: 'string', required: true, description: 'Short title of the task, 1 to 40 characters, such as Frame drops. The same title writes to the agent again about that task; a new one starts a new task in a new chat.' },
+      project: { type: 'string', description: 'Absolute path of the folder that the agent works in: the game project\'s, or your own Git worktree of it. Leave it out when you don\'t know it: nothing is sent then, and the result lists the user\'s game projects.' },
+      task: { type: 'string', required: true, description: 'Short title of the task, 1 to 40 characters, such as Frame drops. The same title and folder write to the agent again about that task; a new title starts a new task in a new chat.' },
       message: { type: 'string', required: true, description: 'What the agent should do, or your answer to its question. It sees nothing of your conversation, so write down all it needs: what the user said, what you found and tried, the files involved, and what to leave as it is.' },
     },
     output: OUTPUT,
     async execute({ project, task, message }, exec) {
       if (!isFilled(project)) return projectsText(host.projects())
       if (!isFilled(message)) throw new ToolArgsError(['message must say what WASD Engine\'s agent should do'])
-      const client = callOf(exec.arguments)?.client
-      if (client === undefined) throw new HarnessError('agent_send runs only for an agent connected through WASD Engine\'s MCP server.', 'AGENT_TASK_CALLER')
-      const sent = await tasks.send(taskAgent(exec), client, message, exec.signal)
-      return told(sent.task, now => sentText(task.trim(), sent, now))
+      const caller = callOf(exec.arguments)
+      if (caller === undefined) throw new ToolContextUnavailableError('agent_send runs only for an agent connected through WASD Engine\'s MCP server.')
+      const sent = await tasks.send(taskAgent(exec), caller.client, message, exec.signal)
+      return told(sent.task, (now) => {
+        const text = sentText(task.trim(), sent, now)
+        return caller.startedOver === true ? `${text}\n\n${startedOverText(task.trim())}` : text
+      })
     },
   })
 
@@ -156,7 +161,7 @@ export function taskProvider(host: TaskToolHost): GameMcpProvider {
 
   const stop = defineTool({
     name: 'agent_stop',
-    description: 'Stop the work of WASD Engine\'s agent on a task you gave it, when the user no longer wants it or it goes wrong. '
+    description: 'Stop the work of WASD Engine\'s agent on a task you gave it, with the commands it left running, when the user no longer wants it or it goes wrong. '
       + 'What it changed so far stays, and agent_send with the same task has it go on.',
     parameters: TASK,
     output: OUTPUT,
@@ -164,7 +169,8 @@ export function taskProvider(host: TaskToolHost): GameMcpProvider {
       const { worked, task: snapshot } = await tasks.stop(taskAgent(exec), exec.signal)
       return told(snapshot, (now) => {
         const text = progressText(task.trim(), snapshot, now)
-        if (snapshot.progress.kind === 'working') return `WASD Engine's agent was told to stop, and ends what it is doing first.\n\n${text}`
+        const isOver = snapshot.progress.kind !== 'working' && snapshot.progress.kind !== 'waiting'
+        if (!isOver) return `WASD Engine's agent was told to stop, and ends what it is doing first.\n\n${text}`
         return worked ? text : `WASD Engine's agent was not working on it.\n\n${text}`
       })
     },
@@ -198,10 +204,13 @@ export function taskProvider(host: TaskToolHost): GameMcpProvider {
       definition: send,
       readOnly: false,
       async prepare(args, call) {
-        calls.set(args, { client: call.client })
+        const { client } = call
+        calls.set(args, { client })
         // Nothing is created for a call that sends nothing.
         if (!isFilled(args.project) || typeof args.task !== 'string' || !isFilled(args.message)) return { args }
-        return { args, agent: await call.tasks.open(args.project, args.task) }
+        const { agent, startedOver } = await call.tasks.open(args.project, args.task)
+        calls.set(args, { client, startedOver })
+        return { args, agent }
       },
       failureContent: stoppedTask,
     },

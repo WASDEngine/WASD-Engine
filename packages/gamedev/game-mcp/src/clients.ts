@@ -1,7 +1,8 @@
 /**
  * Who calls the server. An agent names itself in the client information of its requests: in every request's
  * `_meta` envelope (protocol revision 2026-07-28), or once in its `initialize` request (2025 revisions), which
- * the server remembers by the request's User-Agent because its stateless serving keeps no connection. A request
+ * the server remembers by the request's User-Agent, across its own restarts too, because its stateless serving keeps no
+ * connection and an agent that stays connected sends no second `initialize`. A request
  * that names no client falls back to the User-Agent's product, then to a generic agent. A request refused for an
  * earlier token of the server names its agent the same way, from its User-Agent alone, since its body is never read.
  * @module @deepseek-ai/dsh-game-mcp/src/clients
@@ -40,6 +41,9 @@ const MAX_CLIENTS = 8
 
 /** User-Agent strings whose `initialize` client information the directory remembers. */
 const MAX_REMEMBERED = 32
+
+/** Longest User-Agent whose client information outlasts a restart of the server. */
+export const MAX_USER_AGENT_CHARS = 512
 
 /** Longest client id. */
 const MAX_ID_CHARS = 64
@@ -105,6 +109,11 @@ function fromUserAgent(userAgent: string): GameMcpClient | undefined {
   return { id, title: TITLES[id] ?? product.slice(0, MAX_TITLE_CHARS) }
 }
 
+/** The agent that an `initialize` request with a User-Agent named. */
+export interface NamedUserAgent extends GameMcpClient {
+  readonly userAgent: string
+}
+
 /**
  * Put an entry last in an insertion-ordered map, dropping the oldest entries beyond a bound.
  * @param map - the map, oldest entry first.
@@ -160,12 +169,25 @@ export class ClientDirectory {
   }
 
   /**
-   * Replace the agents seen, as when the server takes the agents that called with its token in earlier runs.
+   * Replace the agents seen and the client information remembered, as when the server takes those of earlier runs with
+   * its token.
    * @param agents - the agents, most recent first; those beyond the directory's bound are dropped.
+   * @param names - the client information that User-Agents sent in `initialize`, most recent first, bounded alike.
    */
-  restore(agents: readonly GameMcpClientView[]): void {
+  restore(agents: readonly GameMcpClientView[], names: readonly NamedUserAgent[]): void {
     this.seen.clear()
     for (const agent of agents.slice(0, MAX_CLIENTS).reverse()) this.seen.set(agent.id, agent)
+    this.byUserAgent.clear()
+    for (const { userAgent, id, title } of names.slice(0, MAX_REMEMBERED).reverse()) this.byUserAgent.set(userAgent, { id, title })
+  }
+
+  /**
+   * List the client information that User-Agents sent in `initialize`, for {@link restore} after a restart.
+   * @returns the agent that each User-Agent of at most {@link MAX_USER_AGENT_CHARS} characters named, most recent first.
+   */
+  names(): NamedUserAgent[] {
+    return [...this.byUserAgent].reverse().filter(([userAgent]) => userAgent.length <= MAX_USER_AGENT_CHARS)
+      .map(([userAgent, client]) => ({ userAgent, ...client }))
   }
 
   /**

@@ -82,10 +82,10 @@ describe('backup states', () => {
     ]
     for (const [sync, dot, text] of cases) {
       expect(syncDot(sync), sync.state).toBe(dot)
-      expect(syncText(sync, t), sync.state).toBe(text)
+      expect(syncText(status(sync), t), sync.state).toBe(text)
     }
     expect(syncDot({ state: 'off' })).toBeUndefined()
-    expect(syncText({ state: 'deleted', purgeAt: new Date(2027, 0, 10).getTime() }, t)).toBe(`Deleted from your account. You can restore it until ${dateText(new Date(2027, 0, 10).getTime(), t)}.`)
+    expect(syncText(status({ state: 'deleted', purgeAt: new Date(2027, 0, 10).getTime() }), t)).toBe(`Deleted from your account. You can restore it until ${dateText(new Date(2027, 0, 10).getTime(), t)}.`)
   })
 
   it('raises a banner only for the states that need the user, each with its own dismissal key', () => {

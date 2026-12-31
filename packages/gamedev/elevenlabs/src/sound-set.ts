@@ -119,6 +119,15 @@ export type SoundEffectValue = InferValue<typeof SOUND_EFFECT_SCHEMA>
 /** One row of {@link SoundEffectValue}. */
 export type SoundRow = SoundEffectValue['sounds'][number]
 
+/**
+ * The models that made sounds.
+ * @param rows - the sounds, those without a model being the ones that none made.
+ * @returns each model's id once, in the sounds' order.
+ */
+export function soundModels(rows: readonly SoundRow[]): string[] {
+  return [...new Set(rows.flatMap(row => row.model ?? []))]
+}
+
 /** What finishing did to one .wav. */
 export type FinishValue = NonNullable<SoundRow['finish']>
 

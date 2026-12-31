@@ -12,9 +12,10 @@
  * ElevenLabs: the Session's result names its model in its metadata, a connected agent's piece is found in the project's
  * music record, `.wasdengine/music.json`, which the ElevenLabs plugin writes with each piece, and every release credits
  * either while that record names a piece of its, so a call that ended in an error after it saved its piece still counts.
- * The image tool's calls credit the models that made their images, which the metadata of its results names. WASD
- * Engine's service chooses these models, also for versions of the app older than a model, so a model that this version
- * does not know is credited by its id, which the site turns into the model's name.
+ * The calls of the image tool and of the sound effects tool credit the models that made their images and sounds, which
+ * the metadata of their results names. WASD Engine's service chooses these models, also for versions of the app older
+ * than a model, so a model that this version does not know is credited by its id, which the site turns into the model's
+ * name.
  * @module @deepseek-ai/dsh-wasd-plugins/src/credits
  */
 import { mkdir, readFile } from 'node:fs/promises'
@@ -53,7 +54,8 @@ const MAX_ADDON_TITLE = 80
 
 /** Game tools a game can credit, in the order its page lists them. */
 export const TOOL_CREDITS = [
-  'godot', 'unreal', 'blender', 'elevenlabs', 'ace-music', 'stable-audio', 'nano-banana', 'muse-image', 'polyhaven', 'ambientcg',
+  'godot', 'unreal', 'blender', 'elevenlabs', 'ace-music', 'stable-audio', 'pika-sfx', 'nano-banana', 'muse-image', 'polyhaven',
+  'ambientcg',
 ] as const
 
 /** A game tool a game can credit. */
@@ -121,6 +123,7 @@ const TOOL_NAMES: Readonly<Record<ToolCredit, string>> = {
   elevenlabs: 'ElevenLabs',
   'ace-music': 'ACE Music',
   'stable-audio': 'Stable Audio',
+  'pika-sfx': 'Pika SFX',
   'nano-banana': 'Nano Banana',
   'muse-image': 'Muse Image',
   polyhaven: 'Poly Haven',
@@ -158,16 +161,24 @@ export function sessionToolCredit(name: string): ToolCredit | undefined {
 /** The ElevenLabs plugin's music tool, for which ACE Music and Stable Audio compose instead of ElevenLabs while they can. */
 export const MUSIC_TOOL = 'elevenlabs_music'
 
-/** The image plugin's tool, whose images the model that WASD Engine chose for each request makes. */
-const IMAGE_TOOL = 'image_generate'
+/**
+ * The tools whose images and sounds the model that WASD Engine chose for each request makes, which the metadata of their
+ * results names, with what a result credits that names no models, as those of earlier versions.
+ */
+const MODELS_TOOLS: ReadonlyMap<string, ToolCredit> = new Map([
+  ['image_generate', 'nano-banana'],
+  ['elevenlabs_sound_effect', 'elevenlabs'],
+])
 
-/** What the images and the music of each model credit, by the id that WASD Engine's service names the model by. */
+/** What the images, the music, and the sounds of each model credit, by the id that WASD Engine's service names the model by. */
 const MODEL_TOOLS: ReadonlyMap<string, ToolCredit> = new Map([
   ['gemini-nano-banana-3', 'nano-banana'],
   ['muse-image-2.0', 'muse-image'],
   ['ace-music-v1-flash', 'ace-music'],
   ['stable-audio-3-medium', 'stable-audio'],
   ['music_v2_5', 'elevenlabs'],
+  ['eleven_text_to_sound_v3', 'elevenlabs'],
+  ['pika-sfx', 'pika-sfx'],
 ])
 
 /** What the credit of a model that this version does not know begins with, before the model's id. */
@@ -196,12 +207,15 @@ function musicCredit(model: unknown): MadeWithCredit {
 }
 
 /**
- * What the images of a call credit.
+ * What the images or the sounds of a call credit.
+ * @param tool - the call's tool.
  * @param meta - the metadata of the call's result.
- * @returns the credit of each model that made an image, and Nano Banana for a result that names no models.
+ * @returns the credit of each model that made one, or undefined for a tool whose results name no models.
  */
-function imageCredits(meta: unknown): MadeWithCredit[] {
-  if (typeof meta !== 'object' || meta === null || !('models' in meta) || !Array.isArray(meta.models)) return ['nano-banana']
+function modelsCredits(tool: string, meta: unknown): MadeWithCredit[] | undefined {
+  const unnamed = MODELS_TOOLS.get(tool)
+  if (unnamed === undefined) return undefined
+  if (typeof meta !== 'object' || meta === null || !('models' in meta) || !Array.isArray(meta.models)) return [unnamed]
   return [...new Set(meta.models.flatMap((model: unknown) => modelCredit(model) ?? []))]
 }
 
@@ -209,17 +223,16 @@ function imageCredits(meta: unknown): MadeWithCredit[] {
 export const MUSIC_FILE = 'music.json'
 
 /**
- * The tools a Session's successful tool call credits. Music and images credit the models that their result's metadata
- * names.
+ * The tools a Session's successful tool call credits. Music, images, and sound effects credit the models that their
+ * result's metadata names.
  * @param name - the tool name as the Session calls it.
  * @param meta - the result's metadata.
  * @returns the tools, none for a tool no game credits.
  */
 export function sessionCallCredits(name: string, meta: unknown): MadeWithCredit[] {
-  if (name === IMAGE_TOOL) return imageCredits(meta)
   if (name === MUSIC_TOOL) return [musicCredit(typeof meta === 'object' && meta !== null && 'model' in meta ? meta.model : undefined)]
   const tool = sessionToolCredit(name)
-  return tool === undefined ? [] : [tool]
+  return modelsCredits(name, meta) ?? (tool === undefined ? [] : [tool])
 }
 
 /**
@@ -275,17 +288,16 @@ export function providerToolCredit(provider: string): ToolCredit | undefined {
 }
 
 /**
- * The tools that a connected agent's successful tool call credits. An image credits the model that made it, which the
- * result's metadata names, and a piece of music what the project's music record credits it to
+ * The tools that a connected agent's successful tool call credits. An image or a sound effect credits the model that made
+ * it, which the result's metadata names, and a piece of music what the project's music record credits it to
  * ({@link connectedMusicCredit}).
  * @param result - the call, as WASD Engine's MCP server reports it.
  * @returns the tools, none for a provider no game credits.
  */
 export async function connectedCallCredits(result: Pick<GameMcpToolResult, 'provider' | 'tool' | 'args' | 'meta'>): Promise<MadeWithCredit[]> {
-  if (result.tool === IMAGE_TOOL) return imageCredits(result.meta)
   if (result.tool === MUSIC_TOOL) return [await connectedMusicCredit(result.args.path)]
   const tool = providerToolCredit(result.provider)
-  return tool === undefined ? [] : [tool]
+  return modelsCredits(result.tool, result.meta) ?? (tool === undefined ? [] : [tool])
 }
 
 /** File name extensions of model weights, which a credit leaves out. */

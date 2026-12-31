@@ -102,6 +102,9 @@ it('shows the projects view in place of the conversation while the user builds g
   const conversation = c.ctx.slots.entries('main').filter(entry => entry.options.key === 'conversation')
   expect(conversation.map(entry => entry.component === AgentProjects)).toEqual([true, false])
   expect(c.ctx.slots.entriesOfSlot('main').find(entry => entry.options.key === 'conversation')?.component).toBe(AgentProjects)
+  // Nobody reads the Session that stays the main view's behind it, so the tiles can say how the tasks ended.
+  const covered = () => c.ctx.uiSession.sessionStatus.mainViewCovered.getSnapshot()
+  expect(covered()).toBe(true)
   expect(c.ctx.slots.spec('game-mcp.projects.actions')).toBeDefined()
   const occupant = (name: 'game-mcp.projects.cover' | 'game-mcp.projects.play'): string[] => c.ctx.slots.spec(name) === undefined
     ? []
@@ -151,6 +154,7 @@ it('shows the projects view in place of the conversation while the user builds g
   await vi.waitFor(() => { expect(projects()).toEqual([]) })
   expect(footer()).not.toContain('game-mcp-setup')
   expect(sidebarList()).toBe(false)
+  expect(covered()).toBe(false)
   expect(dialogFace.hooks.gameProjects.getSnapshot().otherAgent).toBe(false)
   expect(c.ctx.slots.spec('game-mcp.projects.actions')).toBeUndefined()
   expect(actions()).toEqual([])

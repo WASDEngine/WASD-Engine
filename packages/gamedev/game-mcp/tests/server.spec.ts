@@ -4,7 +4,7 @@
  * for its port while another program or another WASD Engine holds it, and keeps the agents that called with its token.
  */
 import { once } from 'node:events'
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { createServer, request as httpRequest, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -122,6 +122,33 @@ async function connect(url: string, token: string, name = 'claude-code'): Promis
   await client.connect(new StreamableHTTPClientTransport(new URL(url), { requestInit: { headers: { Authorization: `Bearer ${token}` } } }))
   ctx.effect(() => () => client.close())
   return client
+}
+
+/**
+ * Send one message as an agent of a 2025 protocol revision does, which names itself in its `initialize` request alone.
+ * @param url - the server's endpoint.
+ * @param headers - the request's headers besides those that every message has.
+ * @param message - the JSON-RPC method and its parameters.
+ * @returns the response's body.
+ */
+async function post(
+  url: string,
+  headers: Readonly<Record<string, string>>,
+  message: { readonly method: string; readonly params: object },
+): Promise<string> {
+  return await new Promise<string>((resolve, reject) => {
+    const sent = httpRequest(url, {
+      method: 'POST',
+      headers: { accept: 'application/json, text/event-stream', 'content-type': 'application/json', 'mcp-protocol-version': '2025-11-25', ...headers },
+    }, (response) => {
+      const chunks: Buffer[] = []
+      response.on('data', (chunk: Buffer) => { chunks.push(chunk) })
+      response.on('end', () => { resolve(Buffer.concat(chunks).toString('utf8')) })
+      response.on('error', reject)
+    })
+    sent.on('error', reject)
+    sent.end(JSON.stringify({ jsonrpc: '2.0', id: 1, ...message }))
+  })
 }
 
 function text(result: Awaited<ReturnType<Client['callTool']>>): string {
@@ -608,21 +635,8 @@ describe('GameMcpServer', () => {
       expect(await headersOnly(url, { [header]: host, authorization: `Bearer ${local}` }, 10)).toBe(403)
     }
     // Forwarded Host differs from the physical loopback address. Use a genuine Streamable HTTP request.
-    const reply = await new Promise<string>((resolve, reject) => {
-      const sent = httpRequest(url, {
-        method: 'POST',
-        headers: {
-          host: 'STUDIO.example.test:443', authorization, 'x-forwarded-host': host, accept: 'application/json, text/event-stream',
-          'content-type': 'application/json', 'mcp-protocol-version': '2025-11-25',
-        },
-      }, (response) => {
-        const chunks: Buffer[] = []
-        response.on('data', (chunk: Buffer) => { chunks.push(chunk) })
-        response.on('end', () => { resolve(Buffer.concat(chunks).toString('utf8')) })
-        response.on('error', reject)
-      })
-      sent.on('error', reject)
-      sent.end(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'search_game_tools', arguments: {} } }))
+    const reply = await post(url, { host: 'STUDIO.example.test:443', authorization, 'x-forwarded-host': host }, {
+      method: 'tools/call', params: { name: 'search_game_tools', arguments: {} },
     })
     expect(reply).toContain('Use absolute paths on that computer for projects and files.')
     expect(reply).toContain('alpha_echo')
@@ -764,6 +778,41 @@ describe('GameMcpServer', () => {
     await writeFile(join(root, 'data', 'token'), `${'c'.repeat(43)}\n`)
     const third = await start()
     expect(third.view).toMatchObject({ state: 'listening', clients: [] })
+  }, TIMEOUT)
+
+  it('knows an agent of an earlier run by the name that it gave then, over the local and the private connection, until the grant ends', async () => {
+    const host = 'studio.example.test'
+    const data = join(root, 'data')
+    const revealed: SessionId[] = []
+    ctx.on('game-mcp/reveal', (sessionId) => { revealed.push(sessionId) })
+    const first = await start()
+    const url = first.view.url as string
+    const port = Number(new URL(url).port)
+    ctx.effect(() => first.server.provide(alpha))
+    const token = (await readFile(join(data, 'token'), 'utf8')).trim()
+    const setup = await first.server.enablePrivateAccess(host)
+    if (!setup.ok) throw new Error('Expected the private connection to be enabled')
+    // An HTTP library's User-Agent, which names no agent.
+    const local = { authorization: `Bearer ${token}`, 'user-agent': 'node' }
+    const remote = { host, authorization: `Bearer ${setup.token}`, 'user-agent': 'node' }
+    const show = { method: 'tools/call', params: { name: 'alpha_show', arguments: { text: 'show' } } }
+    const initialize = (name: string) => ({ method: 'initialize', params: { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name, version: '1' } } })
+    await post(url, local, initialize('my-agent'))
+    await post(url, remote, initialize('far-agent'))
+    for (const headers of [local, remote]) await post(url, headers, show)
+    const own = ['session-of-my-agent', `session-of-private:${setup.access.id}:far-agent`]
+    expect(revealed.splice(0)).toEqual(own)
+    await first.fiber.dispose()
+
+    // WASD Engine opens again while the agents stay connected: they call tools without another `initialize`.
+    const second = await start({ port })
+    ctx.effect(() => second.server.provide(alpha))
+    for (const headers of [local, remote]) await post(url, headers, show)
+    expect(revealed.splice(0)).toEqual(own)
+    expect(JSON.parse(await readFile(join(data, `private-${port}-agents.json`), 'utf8'))).toMatchObject({ names: [{ userAgent: 'node', id: 'far-agent' }] })
+    expect(await second.server.revokePrivateAccess(setup.access.id)).toBe(true)
+    await second.fiber.dispose()
+    expect((await readdir(data)).sort()).toEqual(['agents.json', 'token'])
   }, TIMEOUT)
 
   it('announces no change of its tool list, and answers an agent of an earlier run on the same port without a new connection', async () => {

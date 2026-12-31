@@ -12,16 +12,16 @@
 # copies match.
 
 # API-key route ("deepseek-official"): x-api-key to
-# <API origin>/anthropic/v1/messages, with the key in WASDENGINE_API_KEY. The
-# WASDEngine service answers only the account sign-in, which this tree lacks, and
-# refuses every key, so the route serves only another deployment at
+# <API origin>/anthropic/v1/messages, with the key in WASDENGINE_ORIGIN_API_KEY.
+# The WASDEngine service answers only the account sign-in, which this tree lacks,
+# and refuses every key, so the route serves only another deployment at
 # WASDENGINE_ORIGIN that takes keys, or the endpoint that a profile patch sets
 # here. The catalog is the upstream deepseek-flash entry alone.
 - id: llm-deepseek
   config:
     baseURL: !!js >-
       new URL('/anthropic', ctx.get('launchEnvironment')?.getFrom('WASDENGINE_ORIGIN', ['process', 'user-env'])?.value || 'https://api.wasdengine.com').href
-    apiKeyEnv: WASDENGINE_API_KEY
+    apiKeyEnv: WASDENGINE_ORIGIN_API_KEY
     models:
       - id: deepseek-flash
         name: DeepSeek-V4.1-Flash

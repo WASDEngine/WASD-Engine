@@ -12,7 +12,8 @@
  * hold secrets but the `.env.example` that lists their names. Its entry in the `game-mcp/activity` waterfall, which the
  * Desktop app's update restart reads, keeps the other game tools' entries. A connected agent's game tool call in the game,
  * which runs no turn, keeps the game in use, so the versions saved between turns hold the agent's changes; a turn or such
- * a call in an agent's worktree keeps the game that the worktree was made from in use. A game in the system's temporary
+ * a call in an agent's worktree keeps the game that the worktree was made from in use, and so does the end of such a turn,
+ * however long it took. A game in the system's temporary
  * folder keeps no versions unless a Workspace contains it. With an account signed in and the `game-engines` plugin, a sync
  * names the engine of the game to the account.
  */
@@ -361,11 +362,13 @@ describe.skipIf(git === undefined)('project history in a Loader-booted compositi
     expect(waitingNotes(agent)).toEqual([UNDID])
   })
 
-  it('tells neither a subagent nor an agent of another folder about an undo', async () => {
+  it('tells neither a subagent nor an agent of another folder or of a worktree in the game about an undo', async () => {
     const { ctx, work, handle: { agent }, jump } = await jumpedGame()
     const elsewhere = join(root!, 'Other Game')
-    await mkdir(elsewhere)
+    const worktree = join(work, '.claude', 'worktrees', 'swim')
+    for (const folder of [elsewhere, worktree]) await mkdir(folder, { recursive: true })
     const others = [
+      await ctx.agents.create({ sessionId: SessionId('worktree'), meta: { cwd: worktree }, agentOptions: MOCK }),
       await ctx.agents.create({ sessionId: SessionId('subagent'), meta: { cwd: work, origin: 'subagent', delegationDepth: 1 }, agentOptions: MOCK }),
       await ctx.agents.create({ sessionId: SessionId('elsewhere'), meta: { cwd: elsewhere }, agentOptions: MOCK }),
       // A folder that is gone has no real path, so its own counts.
@@ -373,7 +376,7 @@ describe.skipIf(git === undefined)('project history in a Loader-booted compositi
     ]
     await ctx.projectHistory.undoTurn(work, jump, new AbortController().signal)
     expect(waitingNotes(agent)).toEqual([UNDID])
-    expect(others.map(other => waitingNotes(other.agent))).toEqual([[], [], []])
+    expect(others.map(other => waitingNotes(other.agent))).toEqual([[], [], [], []])
   })
 
   it('gives a Session that resumes while an undo ends its note once', async () => {
@@ -598,6 +601,41 @@ describe.skipIf(git === undefined)('project history in a Loader-booted compositi
     await saved('extends Node\n\nfunc jump():\n\tpass\n')
     expect(await readdir(join(data, 'stores'))).toHaveLength(1)
     expect(await ctx.projectHistory.status(worktree, new AbortController().signal)).toMatchObject({ projectId: null, history: 'temporary' })
+  })
+
+  it('counts the end of a long turn in an agent\'s worktree as work on the game too, which has the merged work by then', async () => {
+    root = await mkdtemp(join(tmpdir(), 'dsh-project-history-loader-'))
+    const work = join(root, 'Space Frogs')
+    const data = join(root, 'data')
+    const jump = 'extends Node\n\nfunc jump():\n\tpass\n'
+    const activeMs = 1500
+    await mkdir(work, { recursive: true })
+    await writeFile(join(work, 'project.godot'), 'config_version=5\n')
+    await writeFile(join(work, 'player.gd'), 'extends Node\n')
+    commitFolder(work)
+    const worktree = await addWorktree(work, join(root, '.codex', 'worktrees', '1a2b', 'Space Frogs'))
+    const ctx = await boot(work, data, { snapshotIntervalMs: 1000, activeMs })
+    const saved = async (): Promise<string> => {
+      const [projectId] = await readdir(join(data, 'stores'))
+      return (await promisify(execFile)(git!.path, ['--git-dir', join(data, 'stores', projectId!), 'show', 'refs/wasd/latest:player.gd'])).stdout
+    }
+    ctx.tools.register(defineContentToolFixture({
+      name: 'merge_worktree',
+      description: 'Stands for an agent that merges its worktree into the game after long work, and deletes the worktree.',
+      parameters: {},
+      async execute() {
+        // The version that the start of the turn led to counts as work too, so the wait begins once it is saved.
+        await vi.waitFor(async () => { expect(await saved()).toBe('extends Node\n') }, { timeout: 15_000, interval: 100 })
+        await new Promise((settle) => { setTimeout(settle, activeMs + 1000) })
+        await writeFile(join(work, 'player.gd'), jump)
+        await rm(worktree, { recursive: true })
+        return [{ type: 'text', text: 'merged' }]
+      },
+    }))
+    ctx.llm.registerAdapter(['mock'], new MockAdapter([toolCallResponse('merge-1', 'merge_worktree', {}), textResponse('The frog jumps now.')]))
+    const { agent } = await ctx.agents.create({ sessionId: SessionId('worktree'), meta: { cwd: worktree }, agentOptions: MOCK })
+    await prompt(agent, 'Make the frog jump.')
+    await vi.waitFor(async () => { expect(await saved()).toBe(jump) }, { timeout: 15_000, interval: 200 })
   })
 
   it('keeps no versions of a game in the system\'s temporary folder unless a Workspace contains it', async () => {

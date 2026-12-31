@@ -59,6 +59,13 @@ export interface ElevenLabsAudio {
  */
 export type MusicResultMeta = { readonly model: string }
 
+/**
+ * The presentation metadata of an `elevenlabs_sound_effect` result, which the Session log keeps with the result and a
+ * game's credits, from `@deepseek-ai/dsh-wasd-plugins`, read: the id of each model that made a sound of the call, once, as
+ * {@link ElevenLabsAudio.model}.
+ */
+export type SoundEffectResultMeta = { readonly models: string[] }
+
 /** A clone, or a deleted one, and how many clones the account keeps. */
 export interface ElevenLabsCloneChange {
   /** The voice id `elevenlabs_speech` takes. */

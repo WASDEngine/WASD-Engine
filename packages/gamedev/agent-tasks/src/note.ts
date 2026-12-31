@@ -27,7 +27,7 @@ export function noteText(title: string, first: boolean): string {
 /**
  * Put a note ahead of each message of a connected agent.
  * @param messages - the messages that enter a step.
- * @param known - whether a connected agent sent a message in the Session before.
+ * @param known - whether the agent read a message of a connected agent in the Session before.
  * @returns the messages with the notes; the same array when none is from a connected agent.
  */
 export function withNotes(messages: readonly UserMessage[], known: boolean): readonly UserMessage[] {

@@ -9,22 +9,25 @@
  * stays untitled and blank until someone prompts in it, so New Session in that game project opens it, and its Game tab,
  * rather than a second blank Session; a named Session is titled with the agent and the name. A task that a connected
  * agent hands to WASD Engine's own agent has a Session of its own too, titled the same way and kept apart from the
- * Sessions that names pick, so a task and a game of the same name never share one.
+ * Sessions that names pick, so a task and a game of the same name never share one. Its agent works in the folder that the
+ * call names where that is a checkout or a game of its own inside the registration's folder, such as the Git worktree in
+ * which the connected agent works.
  * @module @deepseek-ai/dsh-game-mcp/src/sessions
  */
-import { readFile, realpath, stat } from 'node:fs/promises'
+import { access, readdir, readFile, realpath, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { isAbsolute, parse } from 'node:path'
+import { dirname, isAbsolute, join, parse } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-api-session-controller'
 import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import type {} from '@deepseek-ai/dsh-working-directory'
 import type { Workspace } from '@deepseek-ai/dsh-workspace'
 import type {} from '@deepseek-ai/dsh-workspace'
 import { isNetworkPath } from './plugin-kit.ts'
-import type { GameMcpClient, GameMcpTaskSearch } from './provider.ts'
+import type { GameMcpClient, GameMcpOpenedTask, GameMcpTaskSearch } from './provider.ts'
 import { inTemporaryFolder, within } from './temporary-folders.ts'
 
 /** Format version of the bindings file. */
@@ -36,16 +39,35 @@ export const MAX_SESSION_NAME_CHARS = 40
 /** Most task titles that a search for one names. */
 const MAX_TASK_TITLES = 10
 
-/** Where a remembered Session works: in the game project registration that holds it, or in a temporary folder that none contains. */
+/** Entries of a folder that make it a checkout or a game of its own: a Git repository or worktree, or a game engine's project. */
+const OWN_ENTRY = /^(?:\.git|project\.godot|(?!\._).+\.uproject)$/iu
+
+/** Where a remembered Session belongs: to the game project registration that holds it, or to a temporary folder that none contains. */
 type Place = { readonly workspaceId: string } | { readonly directory: string }
 
-/** One remembered Session: where it works, the agent, the Session name if any, the task it is for if any, and the Session. */
-type Binding = Place & {
-  readonly client: string
-  /** The Session name, or the title of the task, in lowercase; absent for the agent's unnamed Session. */
+/** The games that an agent runs in a Session. */
+interface GamesUse {
+  /** The Session name that the agent's calls give, in lowercase; absent for the agent's unnamed Session. */
   readonly name?: string
-  /** The title of the task, as the agent first wrote it; absent for a Session that is not one of a task. */
-  readonly task?: string
+  readonly task?: undefined
+}
+
+/** A task that an agent handed over. */
+interface TaskUse {
+  /** The title of the task, in lowercase. */
+  readonly name: string
+  /** The title of the task, as the agent first wrote it. */
+  readonly task: string
+  /** Real path of the folder that the task works in; absent when it is the {@link Place}'s own. */
+  readonly folder?: string
+}
+
+/** What a Session is for. */
+type Use = GamesUse | TaskUse
+
+/** One remembered Session: where it belongs, what it is for, the agent, and the Session. */
+type Binding = Place & Use & {
+  readonly client: string
   readonly sessionId: string
 }
 
@@ -74,9 +96,19 @@ function placeOf({ folder, workspace }: Location): Place {
   return workspace === undefined ? { directory: folder } : { workspaceId: workspace.id }
 }
 
-function bindingKey(place: Place, client: string, name: string | undefined, task: boolean): string {
+/** The key of an agent's Session: its place, the agent, and what it is for, in which a task's title counts in lowercase. */
+function bindingKey(place: Place, client: string, use: Use): string {
   const where = 'workspaceId' in place ? ['workspace', place.workspaceId] : ['directory', place.directory]
-  return JSON.stringify([where, client, name ?? null, task])
+  return JSON.stringify([where, client, use.name ?? null, use.task === undefined ? null : [use.folder ?? null]])
+}
+
+/** The fields of a binding that say what its Session is for, or undefined for fields that no use has. */
+function useOf({ name, task, folder }: Record<string, unknown>): Use | undefined {
+  if (task === undefined && name === undefined) return {}
+  if (typeof name !== 'string') return undefined
+  if (task === undefined) return { name }
+  if (typeof task !== 'string' || (folder !== undefined && typeof folder !== 'string')) return undefined
+  return { name, task, ...folder === undefined ? {} : { folder } }
 }
 
 /**
@@ -86,12 +118,12 @@ function bindingKey(place: Place, client: string, name: string | undefined, task
  */
 function bindingOf(value: unknown): Binding | undefined {
   if (typeof value !== 'object' || value === null) return undefined
-  const { workspaceId, directory, client, name, task, sessionId } = value as Record<string, unknown>
-  if (typeof client !== 'string' || typeof sessionId !== 'string' || (name !== undefined && typeof name !== 'string')) return undefined
-  // The Session of a task is found by the task's title, in lowercase, so it always has a name.
-  if (task !== undefined && (typeof task !== 'string' || name === undefined)) return undefined
-  const rest = { client, ...name === undefined ? {} : { name }, ...task === undefined ? {} : { task }, sessionId }
-  // A Session works in a game project registration or in a temporary folder outside every one, never both.
+  const fields = value as Record<string, unknown>
+  const { workspaceId, directory, client, sessionId } = fields
+  const use = useOf(fields)
+  if (typeof client !== 'string' || typeof sessionId !== 'string' || use === undefined) return undefined
+  const rest = { client, ...use, sessionId }
+  // A Session belongs to a game project registration or to a temporary folder outside every one, never both.
   if (typeof workspaceId === 'string' && directory === undefined) return { workspaceId, ...rest }
   if (typeof directory === 'string' && workspaceId === undefined) return { directory, ...rest }
   return undefined
@@ -166,6 +198,39 @@ async function holdsHome(canonical: string): Promise<boolean> {
 }
 
 /**
+ * Whether a folder is a checkout or a game of its own: it holds a Git repository or worktree, the project file of a game
+ * engine, or the identity file that a game project of WASD Engine has from its start.
+ * @param folder - absolute folder.
+ * @returns whether it is; false when it cannot be read.
+ */
+async function isOwnFolder(folder: string): Promise<boolean> {
+  const entries: readonly string[] = await readdir(folder).catch(() => [])
+  if (entries.some(entry => OWN_ENTRY.test(entry))) return true
+  return entries.includes('.wasdengine') && await access(join(folder, '.wasdengine', 'project.json')).then(() => true, () => false)
+}
+
+/**
+ * The folder inside a game project registration in which a task works: the nearest one, from the folder that the call
+ * names up to the registration's, that is a checkout or a game of its own. Work for a Git worktree then changes the
+ * worktree and not the checkout that it was made from, and two games in one repository have tasks of their own.
+ * @param location - the folder that the call names.
+ * @returns the folder, or undefined for the registration's own and outside every registration.
+ */
+async function taskFolder({ folder, workspace }: Location): Promise<string | undefined> {
+  if (workspace === undefined) return undefined
+  for (let current = folder; current !== workspace.path && within(workspace.path, current); current = dirname(current)) {
+    if (await isOwnFolder(current)) return current
+  }
+  return undefined
+}
+
+/** What the Session of a task is for, in the folder that a call names. */
+async function taskUse(location: Location, { title, key }: CheckedName): Promise<TaskUse> {
+  const folder = await taskFolder(location)
+  return { name: key, task: title, ...folder === undefined ? {} : { folder } }
+}
+
+/**
  * Whether a remembered Session is still there for its agent: in its game project, and not archived.
  * @param binding - the remembered Session.
  * @param location - the folder that the call names.
@@ -204,22 +269,28 @@ export class ExternalSessions {
    */
   async agent(client: GameMcpClient, directory: string, signal: AbortSignal, name?: string): Promise<Agent> {
     const named = name === undefined ? undefined : sessionName(name)
-    return this.open(client, await this.register(directory, signal), signal, named, false)
+    const use = named === undefined ? {} : { name: named.key }
+    const { agent } = await this.open(client, await this.register(directory, signal), signal, use, named?.title)
+    return agent
   }
 
   /**
    * Resolve the Agent of the Session of a task that an agent hands to WASD Engine's own agent, in the same place as
-   * the agent's other Sessions, creating the Session on first use.
+   * the agent's other Sessions, creating the Session on first use. The task works in the folder of a checkout or a game of
+   * its own that holds the directory, inside that place, else in the place's folder; tasks in different ones are
+   * different tasks, also under one title.
    * @param client - calling agent.
    * @param directory - absolute path of an existing directory.
    * @param signal - cancellation before the Session is created or resumed.
    * @param title - the task's title. Titles that differ only in case are one task.
-   * @returns the live Agent.
-   * @throws {GameMcpSessionError} as {@link agent} does, and for an unusable title.
+   * @returns the live Agent, and whether its Session replaces the task's earlier one.
+   * @throws {GameMcpSessionError} as {@link agent} does, for an unusable title, and when the Session cannot work in the
+   *   folder.
    */
-  async openTask(client: GameMcpClient, directory: string, signal: AbortSignal, title: string): Promise<Agent> {
+  async openTask(client: GameMcpClient, directory: string, signal: AbortSignal, title: string): Promise<GameMcpOpenedTask> {
     const named = taskTitle(title)
-    return this.open(client, await this.register(directory, signal), signal, named, true)
+    const location = await this.register(directory, signal)
+    return this.open(client, location, signal, await taskUse(location, named), named.title)
   }
 
   /**
@@ -230,7 +301,7 @@ export class ExternalSessions {
    * @param signal - cancellation before the Session is resumed.
    * @param title - the task's title.
    * @returns the live Agent, without one when the agent handed over no such task there or its Session was archived or
-   *   deleted, with the titles of the agent's tasks in the place.
+   *   deleted, with the titles of the agent's tasks in the same folder.
    * @throws {GameMcpSessionError} when the path or the title is unusable, the Host keeps no game projects, or the
    *   Session cannot be resumed.
    */
@@ -238,15 +309,16 @@ export class ExternalSessions {
     const named = taskTitle(title)
     const location = await this.locate(directory, signal)
     const place = placeOf(location)
-    const key = bindingKey(place, client.id, named.key, true)
+    const use = await taskUse(location, named)
+    const key = bindingKey(place, client.id, use)
     return this.serialize(key, async () => {
       const bindings = await this.load()
       const agent = await this.resume(client, bindings.get(key), location)
       const titles: string[] = []
-      for (const binding of bindings.values()) {
-        const { client: owner, name, task } = binding
-        const own = bindingKey(binding, owner, name, true) === bindingKey(place, client.id, name, true)
-        if (task !== undefined && own && isKept(binding, location)) titles.unshift(task)
+      for (const [other, binding] of bindings) {
+        if (binding.task === undefined) continue
+        const own = other === bindingKey(place, client.id, { ...use, name: binding.name })
+        if (own && isKept(binding, location)) titles.unshift(binding.task)
       }
       return { ...agent === undefined ? {} : { agent }, titles: titles.slice(0, MAX_TASK_TITLES) }
     })
@@ -317,50 +389,64 @@ export class ExternalSessions {
    * @param client - calling agent.
    * @param location - the folder that the call names.
    * @param signal - cancellation before the Session is created.
-   * @param named - the Session name or the task's title; undefined for the agent's unnamed Session.
-   * @param task - whether the Session is one of a task.
-   * @returns the live Agent.
+   * @param use - what the Session is for.
+   * @param title - the Session name or the task's title, as it is shown; undefined for the agent's unnamed Session.
+   * @returns the live Agent, and whether its Session replaces a remembered one that is no longer there.
    */
   private open(
     client: GameMcpClient,
     location: Location,
     signal: AbortSignal,
-    named: CheckedName | undefined,
-    task: boolean,
-  ): Promise<Agent> {
+    use: Use,
+    title: string | undefined,
+  ): Promise<GameMcpOpenedTask> {
     const place = placeOf(location)
-    const key = bindingKey(place, client.id, named?.key, task)
+    const key = bindingKey(place, client.id, use)
     return this.serialize(key, async () => {
       const bindings = await this.load()
-      const remembered = await this.resume(client, bindings.get(key), location)
-      if (remembered !== undefined) return remembered
+      const stored = bindings.get(key)
+      const remembered = await this.resume(client, stored, location)
+      if (remembered !== undefined) return { agent: remembered, startedOver: false }
       signal.throwIfAborted()
       const { controller, folder, workspace } = location
       // Untitled: until someone prompts in it, the Session is blank, and New Session in the game project opens it.
       const created = await controller.create(workspace === undefined ? { cwd: folder } : { workspaceId: workspace.id })
       const resolved = await controller.resolveAgent(created.sessionId)
       if ('error' in resolved) throw new GameMcpSessionError(`WASD Engine cannot open the Session of ${client.title}: ${resolved.error.message}`)
-      if (named !== undefined) {
+      if (use.task !== undefined && use.folder !== undefined) await this.workIn(resolved.agent, use.folder, signal)
+      if (title !== undefined) {
         try {
-          await controller.rename({ sessionId: created.sessionId, title: `${client.title}: ${named.title}` })
+          await controller.rename({ sessionId: created.sessionId, title: `${client.title}: ${title}` })
         } catch (error) {
           // The title only tells the Sessions apart in the window; the Session works without it.
-          this.ctx.logger.warn(`game-mcp: cannot title the Session of ${client.title} named ${JSON.stringify(named.title)}: ${(error as Error).message}`)
+          this.ctx.logger.warn(`game-mcp: cannot title the Session of ${client.title} named ${JSON.stringify(title)}: ${(error as Error).message}`)
         }
-      }
-      const binding: Binding = {
-        ...place,
-        client: client.id,
-        ...named === undefined ? {} : { name: named.key },
-        ...named === undefined || !task ? {} : { task: named.title },
-        sessionId: created.sessionId,
       }
       // One that replaces another goes to the end, so the bindings stay in the order their Sessions were created.
       bindings.delete(key)
-      bindings.set(key, binding)
+      bindings.set(key, { ...place, client: client.id, ...use, sessionId: created.sessionId })
       await this.save(bindings)
-      return resolved.agent
+      return { agent: resolved.agent, startedOver: stored !== undefined }
     })
+  }
+
+  /**
+   * Move a new Session into the folder that its task works in. Its log keeps the folder, across restarts too.
+   * @param agent - the Session's agent.
+   * @param folder - real path of the folder, inside the registration that holds the Session.
+   * @param signal - cancellation before the move.
+   * @throws {GameMcpSessionError} when the Session cannot work there, so no task changes other files than it names.
+   */
+  private async workIn(agent: Agent, folder: string, signal: AbortSignal): Promise<void> {
+    const failure = (reason: string) => new GameMcpSessionError(`WASD Engine's agent cannot work in ${folder}: ${reason}`)
+    const workingDirectory = this.ctx.get('workingDirectory')
+    if (workingDirectory === undefined) throw failure('this Host keeps each Session in the folder of its game project')
+    try {
+      await workingDirectory.set(agent, folder, signal)
+    } catch (error) {
+      signal.throwIfAborted()
+      throw failure(error instanceof Error ? error.message : String(error))
+    }
   }
 
   /** Run one binding's lookups and creations after the earlier ones settle, so an agent gets one Session per project. */
@@ -399,7 +485,7 @@ export class ExternalSessions {
       }
       for (const entry of entries) {
         const binding = bindingOf(entry)
-        if (binding !== undefined) bindings.set(bindingKey(binding, binding.client, binding.name, binding.task !== undefined), binding)
+        if (binding !== undefined) bindings.set(bindingKey(binding, binding.client, binding), binding)
       }
       return bindings
     })().catch((error: unknown) => {

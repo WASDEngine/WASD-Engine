@@ -8,7 +8,7 @@
  */
 import { useCallback, useMemo, useState, type ReactNode } from 'react'
 import { Button, fileSizeText, Modal, StateDot } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import type { BackupSettingsView, ProjectStatusView, SyncChoice, SyncView } from '../types.ts'
+import type { BackupSettingsView, ProjectStatusView, SyncChoice } from '../types.ts'
 import { dateText, failureText, syncDot, type Outcome, type Translate } from './model.ts'
 import type { HistoryOperations } from './operations.ts'
 import css from './HistoryTab.module.css'
@@ -33,16 +33,16 @@ interface CardAction {
 
 /**
  * The sentence that says how a game stands.
- * @param sync - its backup state.
+ * @param status - its name and backup state.
  * @param t - project history's copy.
  * @returns the sentence.
  */
-export function syncText(sync: SyncView, t: Translate): string {
+export function syncText({ name, sync }: Pick<ProjectStatusView, 'name' | 'sync'>, t: Translate): string {
   const device = sync.latest?.deviceName ?? ''
   switch (sync.state) {
     case 'checking': return t('sync.checking')
     // The card shows for a folder that is not backed up only while the account still holds an earlier backup of it.
-    case 'off': return t('sync.leftBackup')
+    case 'off': return t('sync.leftBackup', { name })
     case 'signed-out': return t('sync.signedOut')
     case 'other-account': return t('sync.otherAccount')
     case 'uploading': return t('sync.uploading', { size: fileSizeText(sync.waitingBytes ?? 0) })
@@ -66,7 +66,7 @@ export function BackupCard({ status, settings, operations, t }: BackupCardProps)
   const [working, setWorking] = useState(false)
   const [failure, setFailure] = useState<string | undefined>(undefined)
   const [asking, setAsking] = useState(false)
-  const { directory, projectId, sync } = status
+  const { directory, projectId, name, sync } = status
   const dot = syncDot(sync)
 
   const perform = useCallback((run: () => Promise<Outcome<unknown>>, combining = false): void => {
@@ -93,7 +93,7 @@ export function BackupCard({ status, settings, operations, t }: BackupCardProps)
     <section className={css.card}>
       <p className={css.state} role="status">
         {dot !== undefined && <StateDot state={dot} size={10} className={css.stateDot} />}
-        <span>{syncText(sync, t)}</span>
+        <span>{syncText(status, t)}</span>
       </p>
       {actions.length > 0 && (
         <div className={css.cardActions}>
@@ -117,7 +117,7 @@ export function BackupCard({ status, settings, operations, t }: BackupCardProps)
         <Modal
           open
           onClose={closeAsking}
-          title={t('sync.deleteTitle')}
+          title={t('sync.deleteTitle', { name })}
           closeLabel={t('confirm.close')}
           description={t('sync.deleteBody')}
           footer={(

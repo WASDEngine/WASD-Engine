@@ -67,16 +67,34 @@ describe('ClientDirectory.identify', () => {
 })
 
 describe('ClientDirectory.restore', () => {
+  it('names the agent of a request from the client information that its User-Agent sent in an earlier run', () => {
+    const call = { jsonrpc: '2.0', id: 3, method: 'tools/call' }
+    const earlier = new ClientDirectory()
+    earlier.identify(initialize('my-agent', 'My Agent'), 'node', 1)
+    earlier.identify(initialize('codex'), 'reqwest/0.12', 2)
+    earlier.identify(initialize('chatty'), 'x'.repeat(513), 3)
+    // A long User-Agent, which no agent sends, is not kept.
+    expect(earlier.names()).toEqual([
+      { userAgent: 'reqwest/0.12', id: 'codex', title: 'Codex' }, { userAgent: 'node', id: 'my-agent', title: 'My Agent' },
+    ])
+    const later = new ClientDirectory()
+    later.identify(initialize('other'), 'node', 1)
+    later.restore([], earlier.names())
+    expect(later.names()).toEqual(earlier.names())
+    expect(later.identify(call, 'node', 4)).toEqual({ id: 'my-agent', title: 'My Agent' })
+    expect(later.identify(call, 'undici', 5)).toEqual(UNKNOWN_CLIENT)
+  })
+
   it('lists the agents of earlier runs before any request, ahead of none, and newer requests ahead of them', () => {
     const clients = new ClientDirectory()
     clients.identify(modern('cursor'), '', 1)
-    clients.restore([{ id: 'claude-code', title: 'Claude Code', lastSeen: 5 }, { id: 'codex', title: 'Codex', lastSeen: 4 }])
+    clients.restore([{ id: 'claude-code', title: 'Claude Code', lastSeen: 5 }, { id: 'codex', title: 'Codex', lastSeen: 4 }], [])
     expect(clients.list().map(client => client.id)).toEqual(['claude-code', 'codex'])
     clients.identify(modern('codex'), '', 9)
     expect(clients.list()).toEqual([{ id: 'codex', title: 'Codex', lastSeen: 9 }, { id: 'claude-code', title: 'Claude Code', lastSeen: 5 }])
-    clients.restore(Array.from({ length: 10 }, (_, index) => ({ id: `agent-${index}`, title: `Agent ${index}`, lastSeen: 10 - index })))
+    clients.restore(Array.from({ length: 10 }, (_, index) => ({ id: `agent-${index}`, title: `Agent ${index}`, lastSeen: 10 - index })), [])
     expect(clients.list().map(client => client.id)).toEqual(['agent-0', 'agent-1', 'agent-2', 'agent-3', 'agent-4', 'agent-5', 'agent-6', 'agent-7'])
-    clients.restore([])
+    clients.restore([], [])
     expect(clients.list()).toEqual([])
   })
 })
