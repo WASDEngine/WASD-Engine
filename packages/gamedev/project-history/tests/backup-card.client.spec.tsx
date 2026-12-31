@@ -108,7 +108,7 @@ describe('backup card', () => {
     await press(en['confirm.cancel'], screen.getByRole('dialog'))
     expect(screen.queryByRole('dialog')).toBeNull()
     await press(en['sync.deleteBackup'])
-    const dialog = screen.getByRole('dialog', { name: en['sync.deleteTitle'] })
+    const dialog = screen.getByRole('dialog', { name: 'Delete the backup of “Cube”?' })
     expect(operations.trashBackup).not.toHaveBeenCalled()
     await press(en['sync.delete'], dialog)
     expect(operations.trashBackup).toHaveBeenCalledWith(DIRECTORY, PROJECT, true)

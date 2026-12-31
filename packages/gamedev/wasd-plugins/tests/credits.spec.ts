@@ -59,6 +59,22 @@ describe('tool names', () => {
     expect(creditNames({ models: [], tools: ['godot', 'elevenlabs', 'ace-music', 'stable-audio'], addons: [] })).toEqual(['Godot', 'ElevenLabs', 'ACE Music', 'Stable Audio'])
   })
 
+  it('credits the models that made a call\'s sound effects, for a Session and for a connected agent', async () => {
+    const cases: Array<[unknown, string[]]> = [
+      [{ models: ['eleven_text_to_sound_v3'] }, ['elevenlabs']],
+      [{ models: ['stable-audio-3-medium', 'pika-sfx'] }, ['stable-audio', 'pika-sfx']],
+      [{ models: ['sfx_v4'] }, ['model:sfx_v4']],
+      // A result of an earlier version names no models.
+      ...[undefined, null, {}].map((meta): [unknown, string[]] => [meta, ['elevenlabs']]),
+    ]
+    for (const [meta, tools] of cases) {
+      expect(sessionCallCredits('elevenlabs_sound_effect', meta), JSON.stringify(meta)).toEqual(tools)
+      const call = { provider: 'elevenlabs', tool: 'elevenlabs_sound_effect', args: {}, ...meta === undefined ? {} : { meta: meta as JsonValue } }
+      expect(await connectedCallCredits(call), JSON.stringify(meta)).toEqual(tools)
+    }
+    expect(creditNames({ models: [], tools: ['stable-audio', 'pika-sfx'], addons: [] })).toEqual(['Stable Audio', 'Pika SFX'])
+  })
+
   it('credits the models that made a call\'s images, for a Session and for a connected agent', async () => {
     const cases: Array<[unknown, string[]]> = [
       [{ models: ['gemini-nano-banana-3'] }, ['nano-banana']],

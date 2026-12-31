@@ -734,7 +734,10 @@ describe('a single sound effect', () => {
     await vi.waitFor(() => { expect(existsSync(join(current.work, 'a.wav'))).toBe(true) })
     current.api.model = 'eleven_text_to_sound_v3'
     answer()
-    expect(setText(await set)).toContain('Made 2 sound effects (Stable Audio 3 Medium and SFX v3, .wav, 48 kHz stereo)')
+    const two = await set
+    expect(setText(two)).toContain('Made 2 sound effects (Stable Audio 3 Medium and SFX v3, .wav, 48 kHz stereo)')
+    // The metadata names them for a game's credits.
+    expect([one.meta, two.meta]).toEqual([{ models: ['stable-audio-3-medium'] }, { models: ['stable-audio-3-medium', 'eleven_text_to_sound_v3'] }])
     current.api.model = 'pika-sfx'
     expect(text(await callTool(current, 'elevenlabs_sound_effect', { prompt: 'door', path: 'door.wav', duration_seconds: 1 }))).toContain('sound effect (Pika SFX) to door.wav')
     // A model that this version does not know yet goes by its id.

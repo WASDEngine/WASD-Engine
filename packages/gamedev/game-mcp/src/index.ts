@@ -26,6 +26,7 @@
  * and the agents that send an earlier token are named.
  * @module @deepseek-ai/dsh-game-mcp
  */
+import { rm } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { Context } from '@deepseek-ai/cordis'
@@ -43,7 +44,7 @@ import { engineProviders, GameToolCatalog, OVERVIEW_LIMIT, PROVIDER_ID_PATTERN }
 import { ClientDirectory } from './clients.ts'
 import { stateChanges } from './plugin-kit.ts'
 import { listenLoopback, LOOPBACK_HOST, type HttpHandler, type HttpListener } from './http.ts'
-import { AGENTS_FILE, readKnownAgents, writeKnownAgents } from './known-agents.ts'
+import { AGENTS_FILE, readKnownAgents, writeKnownAgents, type KnownAgents } from './known-agents.ts'
 import { askPortHolder, PROOF_PATH } from './port-holder.ts'
 import { PrivateAccess, requestHostname, type PrivateGrant } from './private-access.ts'
 import { readProjectState } from './project-state.ts'
@@ -53,7 +54,7 @@ import type { GameActivity, GameMcpCall, GameMcpClient, GameMcpProvider, GameMcp
 import { authInfoFor, createGameMcpHandler } from './server.ts'
 import { ExternalSessions } from './sessions.ts'
 import { systemTemporaryFolders } from './temporary-folders.ts'
-import { authorizes, carriesToken, isChallenge, loadToken, renewToken, tokenProof } from './token.ts'
+import { authorizes, carriesToken, isChallenge, loadToken, renewToken, tokenFingerprint, tokenProof } from './token.ts'
 import type { GameMcpAccessId, GameMcpClientView, GameMcpPrivateSetup, GameMcpServerState, GameMcpView, GameProjectView } from './types.ts'
 import { usageLimitText } from './usage-limit.ts'
 
@@ -161,6 +162,11 @@ function idsOf(clients: readonly GameMcpClientView[]): string {
   return clients.map(client => client.id).join('\n')
 }
 
+/** What the file of a token's agents keeps, to tell whether it changed: the agents, in order, and the names they gave. */
+function keptOf(clients: ClientDirectory): string {
+  return JSON.stringify([idsOf(clients.list()), clients.names()])
+}
+
 function parseBody(body: Uint8Array | undefined): JsonValue | undefined {
   if (body === undefined || body.byteLength === 0) return undefined
   try {
@@ -201,7 +207,7 @@ export default class GameMcpServer extends TypertRemoteService {
   private message: string | undefined
   /** The wait for the composition, which the first request that reaches the MCP handler starts. */
   private composition: Promise<void> | undefined
-  /** The latest write of the agents file; writes run one at a time. */
+  /** The latest change of a file that keeps agents; changes run one at a time. */
   private saving: Promise<void> = Promise.resolve()
 
   /**
@@ -247,7 +253,7 @@ export default class GameMcpServer extends TypertRemoteService {
         await this.privateAccess?.close()
         await listener?.close()
         await this.handler.close()
-        // A write of the agents file that a request started ends before the data folder is released.
+        // A change of a file that keeps agents, which a request started, ends before the data folder is released.
         await this.saving
       }
     }, 'game-mcp: listener')
@@ -360,7 +366,9 @@ export default class GameMcpServer extends TypertRemoteService {
    */
   @Remote
   async revokePrivateAccess(id: GameMcpAccessId): Promise<boolean> {
+    const grant = this.privateAccess?.current
     if (this.privateAccess === undefined || this.lifetime.signal.aborted || !await this.privateAccess.revoke(id)) return false
+    if (grant !== undefined) this.write(`removing ${grant.agentsFile}`, () => rm(grant.agentsFile, { force: true }))
     this.changed()
     return true
   }
@@ -407,7 +415,13 @@ export default class GameMcpServer extends TypertRemoteService {
         try {
           const listener = await listenLoopback(port, request => this.admit(request), report)
           try {
-            this.privateAccess = await PrivateAccess.open(this.config.dataRoot, listener.port, token)
+            const access = await PrivateAccess.open(this.config.dataRoot, listener.port, token)
+            const grant = access.current
+            if (grant !== undefined) {
+              const { agents, names } = await this.knownAgents(grant.agentsFile, grant.fingerprint) ?? { agents: [], names: [] }
+              grant.clients.restore(agents, names)
+            }
+            this.privateAccess = access
           } catch (_readFailed) {
             // A private credential that could not be read never blocks loopback setup or admits a private request.
             logger.warn('game-mcp: private access is unavailable because its settings could not be read.')
@@ -468,29 +482,50 @@ export default class GameMcpServer extends TypertRemoteService {
   private async adoptToken(token: string, reread: boolean): Promise<void> {
     const changedToken = token !== this.token
     if (!changedToken && !reread) return
-    let agents: GameMcpClientView[]
-    try {
-      agents = await readKnownAgents(join(this.config.dataRoot, AGENTS_FILE), token)
-    } catch (error) {
-      // A read again, every `portRetryMs` on standby, keeps the agents listed instead of repeating a warning.
-      if (!changedToken) return
-      this.ctx.logger.warn(`game-mcp: the agents of earlier runs could not be read: ${error instanceof Error ? error.message : String(error)}`)
-      agents = []
-    }
+    // A read again, every `portRetryMs` on standby, keeps the agents listed instead of repeating a warning.
+    const known = await this.knownAgents(join(this.config.dataRoot, AGENTS_FILE), tokenFingerprint(token), changedToken)
+    if (known === undefined && !changedToken) return
     const listed = JSON.stringify(this.clients.list())
     this.token = token
-    this.clients.restore(agents)
+    this.clients.restore(known?.agents ?? [], known?.names ?? [])
     if (changedToken || JSON.stringify(this.clients.list()) !== listed) this.changed()
   }
 
-  /** Save the agents that called with the token, one write at a time, each with the agents listed when it starts. */
-  private saveAgents(): void {
-    const token = this.token
-    if (token === undefined) return
-    const file = join(this.config.dataRoot, AGENTS_FILE)
-    this.saving = this.saving.then(() => writeKnownAgents(file, token, this.clients.list())).catch((error: unknown) => {
-      // The window of the next run names fewer agents; this run's agents are unaffected.
-      this.ctx.logger.warn(`game-mcp: the agents could not be saved: ${error instanceof Error ? error.message : String(error)}`)
+  /**
+   * Read the agents that called with a token in earlier runs.
+   * @param file - the file that keeps them.
+   * @param fingerprint - the fingerprint of the token.
+   * @param report - whether to log a failure.
+   * @returns the agents, or undefined when the file cannot be read.
+   */
+  private async knownAgents(file: string, fingerprint: string, report = true): Promise<KnownAgents | undefined> {
+    try {
+      return await readKnownAgents(file, fingerprint)
+    } catch (error) {
+      if (report) this.ctx.logger.warn(`game-mcp: the agents of earlier runs could not be read: ${error instanceof Error ? error.message : String(error)}`)
+      return undefined
+    }
+  }
+
+  /**
+   * Save the agents that called with a token, as they are when the write starts.
+   * @param file - the file that keeps them.
+   * @param fingerprint - the fingerprint of the token.
+   * @param clients - the agents.
+   */
+  private saveAgents(file: string, fingerprint: string, clients: ClientDirectory): void {
+    // The window of the next run names fewer agents after a failure; this run's agents are unaffected.
+    this.write('saving the agents', () => writeKnownAgents(file, fingerprint, { agents: clients.list(), names: clients.names() }))
+  }
+
+  /**
+   * Change a file of the data folder once the earlier changes settled, and log a failure.
+   * @param action - what the change does, for the log.
+   * @param change - the change.
+   */
+  private write(action: string, change: () => Promise<void>): void {
+    this.saving = this.saving.then(change).catch((error: unknown) => {
+      this.ctx.logger.warn(`game-mcp: ${action} failed: ${error instanceof Error ? error.message : String(error)}`)
     })
   }
 
@@ -543,12 +578,16 @@ export default class GameMcpServer extends TypertRemoteService {
     const remote = this.privateAccess?.current?.clients
     const listed = idsOf(this.clients.list(remote))
     const outdated = idsOf(this.clients.outdated())
-    const local = idsOf(this.clients.list())
-    const agent = (grant?.clients ?? this.clients).identify(parsed, userAgent, Date.now())
+    const clients = grant?.clients ?? this.clients
+    const kept = keptOf(clients)
+    const agent = clients.identify(parsed, userAgent, Date.now())
     // Local agents and successive credentials with the same client name must have distinct Sessions and retries.
     const client = grant === undefined ? agent : { id: `private:${grant.access.id}:${agent.id}`, title: agent.title }
     if (idsOf(this.clients.list(remote)) !== listed || idsOf(this.clients.outdated()) !== outdated) this.changed()
-    if (idsOf(this.clients.list()) !== local) this.saveAgents()
+    if (keptOf(clients) !== kept) {
+      if (grant === undefined) this.saveAgents(join(this.config.dataRoot, AGENTS_FILE), tokenFingerprint(token), clients)
+      else if (!grant.lifetime.signal.aborted) this.saveAgents(grant.agentsFile, grant.fingerprint, clients)
+    }
     // The instructions of `initialize` and `server/discover` stay with the agent for its connection.
     await this.composed()
     if (grant?.lifetime.signal.aborted === true) return plainResponse(403, 'Private access revoked')

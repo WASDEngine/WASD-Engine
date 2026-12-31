@@ -110,7 +110,7 @@ fork 补丁文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasdengin
 
 浏览器插件最先挂载生成的 `gameMcp` Remote 贡献，最后撤下它。在等待 `remote.gameMcp` 的作用域中，它注册自己的词典与 `game-mcp/reveal` 订阅；当 Peer 可以调用 `gameMcp/watch` 时，再通过 `ctx.slots.inject()` 把 `AgentSetupStep` 注册到 `settings.account.onboarding.agents`，把 `AgentLogoRow` 注册到 `settings.account.onboarding.agent-logos`，把 `AgentSetupSection` 注册到 `settings.section`，并以链接图标 `AgentSetupIcon` 作为其导航图标。引导只在桌面应用中声明这些 slot，因此 Web UI 只有该分区。视图流在第一个订阅者出现时打开，在最后一个订阅者离开时关闭，因此两者都未显示时不会发出任何 Remote 调用。
 
-插件通过 `configForms` 从 `ui-settings-account` 条目读取引导进度，该分区也把选择保存到那里。`workflow` 为 `agent` 期间，插件把 `AgentProjects` 以对话的键 `conversation`、优先级 -1 注册到 `main`，排在对话自身的注册之前，并带有子 slot `game-mcp.projects.actions`、`game-mcp.projects.cover`、`game-mcp.projects.play`、`game-mcp.start.engine` 与 `game-mcp.projects.areas`；把 `AgentProjectList` 以优先级 -1 注册到单一 slot `sidebar.workspaces`，排在仍保持注册的工作区浏览器之前，并通过 `uiWorkspace.openWorkspace` 打开项目；同时把 `AgentSetupLink` 以 order -10 注册到 `sidebar.footer.action`，排在侧栏底部其他行之前。选择改变时撤下这三项注册，视图的 slot 及其条目随之移除。视图通过标准 slot 属性 `useWorkspaces` 与 `useSessions` 读取工作区与会话列表，并用 `renderSlot` 渲染每个项目的 slot 和项目下方的区域。邀请好友横幅的链接来自 `accountUi` 服务，该服务存在期间插件会跟随它；没有该服务时，视图不显示横幅。
+插件通过 `configForms` 从 `ui-settings-account` 条目读取引导进度，该分区也把选择保存到那里。`workflow` 为 `agent` 期间，插件把 `AgentProjects` 以对话的键 `conversation`、优先级 -1 注册到 `main`，排在对话自身的注册之前，并带有子 slot `game-mcp.projects.actions`、`game-mcp.projects.cover`、`game-mcp.projects.play`、`game-mcp.start.engine` 与 `game-mcp.projects.areas`；把 `AgentProjectList` 以优先级 -1 注册到单一 slot `sidebar.workspaces`，排在仍保持注册的工作区浏览器之前，并通过 `uiWorkspace.openWorkspace` 打开项目；同时把 `AgentSetupLink` 以 order -10 注册到 `sidebar.footer.action`，排在侧栏底部其他行之前。选择改变时撤下这三项注册，视图的 slot 及其条目随之移除。视图注册期间，`uiSession.sessionStatus.coverMainView()` 把留在它后面的主视图会话算作不在视野内，因此任务在那里结束的轮次保持未读。视图通过标准 slot 属性 `useWorkspaces` 与 `useSessions` 读取工作区与会话列表，并用 `renderSlot` 渲染每个项目的 slot 和项目下方的区域。邀请好友横幅的链接来自 `accountUi` 服务，该服务存在期间插件会跟随它；没有该服务时，视图不显示横幅。
 
 注明已连接 agent 的那一行填充 [`ui-chat`](../../client/ui-chat/README.zh.md) 的三个链式 slot：开始一个轮次的消息用 `conversation.chat.user.before`，agent 在工作期间读到的消息用 `conversation.chat.steering.before`，agent 读到它之前则用 `conversation.chat.pending-steering.before`。每个条目的选择器从消息的来源取得发送者，因此其他消息没有这一行。一个 Chat 节点 Definition 独占来源为 `agent-task-note` 的消息，并且不绘制任何内容。项目视图按会话列表各行的 `agentTask` 值找到任务，并从 [`ui-session-status`](../../client/ui-session-status/README.zh.md) 的状态表读取每个任务的状态。
 
@@ -186,6 +186,7 @@ fork 补丁文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasdengin
 - **标志不是受支持 agent 的清单** — 这些标志表示其智能体可以通过 MCP 连接的 AI 产品；任何带 MCP 客户端的 agent 都能连接，提示词只给出 Claude Code 与 Codex 的命令。
 - **搭配其他智能体期间没有对话** — 选择「搭配其他智能体」期间，这次安装的任何窗口都不显示会话的对话，包括 WASD Engine 自带智能体的会话；更改选择后会重新显示，打开项目方块上的任务也会更改选择。
 - **列出项目而非 agent** — 项目视图列出 WASD Engine 知道的每个游戏项目，无论由哪个 agent 制作，并且只在交给 WASD Engine 自己的 agent 的任务的标题中给出 agent 的名称。
+- **只列出游戏项目中的任务** — 位于[临时文件夹](../game-mcp/README.zh.md#temporary-folders)、不属于任何游戏项目的任务不会出现在任何方块上，因为该文件夹没有方块，所以用户只能从已连接的 agent 得知该任务在等什么。
 - **已结束的任务只保留到重启** — 用户还没有看过哪些已结束的任务记录在 Host 的内存中，因此 WASD Engine 重启后它们会离开方块；会话列表仍保留它们的会话。
 - **方块的按钮跟随读取，而非文件变化** — 视图在项目方块显示时、窗口重新获得焦点或变为可见时，以及文件夹还没有游戏或无法读取期间、窗口显示时每 5 秒读取项目文件夹，并不监视文件夹，因此 agent 写下游戏的第一批文件后，「开始开发」最多还会显示 5 秒；窗口一直保持焦点期间删除的游戏，会一直显示「开始游戏」和「继续开发」，直到窗口重新获得焦点或变为可见。
 

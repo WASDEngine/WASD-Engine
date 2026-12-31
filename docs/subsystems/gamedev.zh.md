@@ -477,7 +477,7 @@ record    u32 LE image length, u16 LE width, u16 LE height, u32 LE seq, PNG or J
 
 <a id="tasks-for-wasd-engines-agent"></a>
 
-**交给 WASD Engine 的 agent 的任务。** `agent-tasks` 行挂载 [`@deepseek-ai/dsh-agent-tasks`](../../packages/gamedev/agent-tasks/README.zh.md)；用户要求使用 WASD Engine 自己的 agent，或已连接的 agent 自己无法完成工作时，后者用它把任务交给前者。`agent_send` 通过服务器的 `call.tasks` 打开任务的 Session，并把消息作为用户消息发送到那里，其主体的类型为 `connected-agent`，注明发送者；消息之前有一条说明，告诉 WASD Engine 的 agent 如何作答。该调用返回这个 agent 最先说的话；`agent_wait` 返回它的报告或问题，`agent_stop` 结束它的工作。每个任务在游戏项目中都有自己的 Session，标题由已连接 agent 的名称和任务的标题组成。它是一个普通的 Session：它的工具策略照常适用，用户可以跟读并在其中发消息，也只有用户决定其批准请求。WASD Engine 的 agent 提出的问题会同时送达已连接的 agent 和用户，先到的回答生效。
+**交给 WASD Engine 的 agent 的任务。** `agent-tasks` 行挂载 [`@deepseek-ai/dsh-agent-tasks`](../../packages/gamedev/agent-tasks/README.zh.md)；用户要求使用 WASD Engine 自己的 agent，或已连接的 agent 自己无法完成工作时，后者用它把任务交给前者。`agent_send` 通过服务器的 `call.tasks` 打开任务的 Session，并把消息作为用户消息发送到那里，其主体的类型为 `connected-agent`，注明发送者；消息之前有一条说明，告诉 WASD Engine 的 agent 如何作答。该调用返回这个 agent 最先说的话；`agent_wait` 返回它的报告或问题，`agent_stop` 结束它的工作以及它留在运行中的命令。每个任务在调用所指明的文件夹（游戏项目或它的一个 Git worktree）中都有自己的 Session，标题由已连接 agent 的名称和任务的标题组成。它是一个普通的 Session：它的工具策略照常适用，用户可以跟读并在其中发消息，也只有用户决定其批准请求。WASD Engine 的 agent 提出的问题会同时送达已连接的 agent 和用户，先到的回答生效。
 
 **窗口。** `godot_run`、`godot_play`、`unreal_run` 与 `unreal_play` 携带 Session id 发出 Host 事件 `game-mcp/reveal`。Remote 事件白名单把它转发给每个可以读取该 Session 的窗口，`ui-game-mcp` 行的浏览器插件 [`@deepseek-ai/dsh-client-ui-game-mcp`](../../packages/gamedev/ui-game-mcp/README.zh.md) 随即在其中打开该 Session；之后 Game 标签页会像对待任何由 agent 启动的运行一样为这次运行打开。
 

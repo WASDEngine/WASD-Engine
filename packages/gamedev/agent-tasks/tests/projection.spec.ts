@@ -1,4 +1,4 @@
-/** What a Session's log says about its task: the sender, the agent's last words since the latest message, and its end. */
+/** What a Session's log says about its task: the sender, the agent's last words since the latest message, its report, and its end. */
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { createAssistantMessage, createUserMessage, type MessageSource } from '@deepseek-ai/dsh-llm'
 import { SessionLogOffset, SessionSeq, type SessionEvent, type SessionHeader, type TurnEndReason } from '@deepseek-ai/dsh-session'
@@ -18,6 +18,12 @@ function from(title: string, id = title.toLowerCase()): MessageSource {
 
 function message(source: MessageSource, time?: number): SessionEvent {
   return event('user/message', createUserMessage({ content: [{ type: 'text', text: 'Fix it.' }], source }), time)
+}
+
+/** Messages that entered the agent's queue, of a user or a connected agent each. */
+function queued(sources: readonly MessageSource[], time?: number): SessionEvent {
+  const inserted = sources.map(source => createUserMessage({ content: [{ type: 'text', text: 'Fix it.' }], source }))
+  return event('agent/inbox/spliced', { target: 'next-turn', start: 0, inserted }, time)
 }
 
 function says(text: string, time?: number): SessionEvent {
@@ -62,6 +68,54 @@ describe('the state of a task', () => {
     expect(taskProjection.apply(over, message({ kind: 'user' }, 9000))).toMatchObject({ startedAt: 9000, agent: { id: 'muse' } })
   })
 
+  it('begins with the message that the agent has yet to read, also when the turn that would read it fails', () => {
+    const waiting = after([queued([from('Muse')], 2000)])
+    expect(waiting).toMatchObject({ agent: { id: 'muse', title: 'Muse' }, read: [], startedAt: 2000, latest: null, ended: null })
+    const failure = { message: 'No model.', code: 'MODEL_DOWN' }
+    // The turn gives the message back before it ends.
+    const failed = [start(), queued([from('Muse')], 3000), end({ kind: 'error', error: failure }, 3000)].reduce(taskProjection.apply, waiting)
+    expect(failed).toMatchObject({ read: [], startedAt: 2000, ended: { kind: 'failed', at: 3000, failure } })
+    // The next message, of whoever writes it, starts the work anew.
+    expect(taskProjection.apply(failed, queued([from('Muse')], 4000))).toMatchObject({ startedAt: 4000 })
+    expect(taskProjection.apply(failed, queued([{ kind: 'user' }], 5000))).toMatchObject({ agent: { id: 'muse' }, startedAt: 5000 })
+    // A notice does not, nor does a change of the queue that adds nothing.
+    expect(taskProjection.apply(failed, queued([{ kind: 'agent-task-note' }], 6000))).toBe(failed)
+    expect(taskProjection.apply(failed, queued([], 6000))).toBe(failed)
+  })
+
+  it('counts a message that comes while the agent works from when that work began', () => {
+    const working = after([queued([from('Muse')], 2000), start(), message(from('Muse'), 2100), says('I will look.', 3000)])
+    expect(taskProjection.apply(working, queued([from('Muse')], 4000))).toBe(working)
+    expect(taskProjection.apply(working, queued([from('Codex')], 4000))).toMatchObject({ agent: { id: 'codex' }, startedAt: 2100, latest: { text: 'I will look.' } })
+  })
+
+  it('keeps the report while the user has the agent go on, until a connected agent writes again', () => {
+    const done = after([start(), message(from('Muse'), 2000), says('Fixed.', 3000), end({ kind: 'completed' }, 4000)])
+    expect(done).toMatchObject({ report: { text: 'Fixed.' }, followed: false })
+    // What the agent makes of a helper's result belongs to the report.
+    const more = [start(), message({ kind: 'agent-task-note' }, 5000), says('Fixed for good.', 6000), end({ kind: 'completed' }, 7000)].reduce(taskProjection.apply, done)
+    expect(more).toMatchObject({ report: { text: 'Fixed for good.' }, followed: false })
+    const asked = [start(), message({ kind: 'user' }, 8000)].reduce(taskProjection.apply, more)
+    expect(asked).toMatchObject({ startedAt: 8000, latest: null, report: { text: 'Fixed for good.' }, followed: true })
+    const answered = [says('Night it is.', 9000), end({ kind: 'max-tokens' }, 9500)].reduce(taskProjection.apply, asked)
+    expect(answered).toMatchObject({ latest: { text: 'Night it is.' }, report: { text: 'Fixed for good.' }, followed: true, ended: { kind: 'cut' } })
+    const again = [start(), message({ kind: 'user' }, 9600)].reduce(taskProjection.apply, answered)
+    expect(again).toMatchObject({ latest: null, report: { text: 'Fixed for good.' }, followed: true })
+    expect(taskProjection.apply(again, message(from('Muse'), 9900))).toMatchObject({ latest: null, report: null, followed: false })
+  })
+
+  it('has no report beside the user\'s message before the agent was done', () => {
+    const stopped = after([start(), message(from('Muse'), 2000), says('I will look.', 3000), end({ kind: 'aborted', reason: { kind: 'user' } }, 4000)])
+    expect(stopped.report).toBeNull()
+    // The user has it go on with the task, so its next words are about the task.
+    const more = [start(), message({ kind: 'user' }, 5000), says('Fixed.', 6000), end({ kind: 'completed' }, 7000)].reduce(taskProjection.apply, stopped)
+    expect(more).toMatchObject({ report: { text: 'Fixed.' }, followed: false })
+  })
+
+  it('counts a turn that had nothing left to read as stopped, not as done', () => {
+    expect(after([queued([from('Muse')], 2000), start(), end({ kind: 'completed' }, 3000)])).toMatchObject({ report: null, ended: { kind: 'stopped', at: 3000 } })
+  })
+
   it('remembers the last messages that the agent read', () => {
     const messages = Array.from({ length: 10 }, () => message(from('Muse')))
     const ids = messages.map(({ data }) => (data as { id: string }).id)
@@ -71,7 +125,7 @@ describe('the state of a task', () => {
   it('stays what it was in every other Session, whoever writes there', () => {
     const initial = after([])
     const events = [
-      start(), message({ kind: 'user' }), message({ kind: 'agent-task-note' }), says('Hello.'), end({ kind: 'completed' }),
+      queued([{ kind: 'user' }]), start(), message({ kind: 'user' }), message({ kind: 'agent-task-note' }), says('Hello.'), end({ kind: 'completed' }),
       message({ kind: 'user', rpcId: brandString<SessionRequestId>('r2'), principal: { kind: 'share-viewer', viewerId: 'v1', displayName: 'Sam' } as never }),
     ]
     expect(events.reduce(taskProjection.apply, initial)).toBe(initial)
@@ -80,7 +134,7 @@ describe('the state of a task', () => {
 
   it('leaves out the history that a fork inherited: a copy of a task\'s chat is the user\'s own', () => {
     seq = 0
-    const inherited = [start(), message(from('Muse')), says('I will look.'), end({ kind: 'forked' })]
+    const inherited = [queued([from('Muse')]), start(), message(from('Muse')), says('I will look.'), end({ kind: 'forked' })]
     expect(after([...inherited, start(), message({ kind: 'user' }), says('Hello.')], inherited.length).agent).toBeNull()
   })
 
@@ -92,7 +146,7 @@ describe('the state of a task', () => {
     [{ kind: 'blocked' }, { kind: 'failed' }],
     [{ kind: 'error', error: { message: 'No model.', code: 'MODEL_DOWN' } }, { kind: 'failed', failure: { message: 'No model.', code: 'MODEL_DOWN' } }],
   ] as const)('reads the turn end %j as %j', (reason, expected) => {
-    expect(after([message(from('Muse')), end(reason as TurnEndReason, 7000)]).ended).toEqual({ ...expected, at: 7000 })
+    expect(after([message(from('Muse')), says(''), end(reason as TurnEndReason, 7000)]).ended).toEqual({ ...expected, at: 7000 })
   })
 
   it('keeps a bounded part of long words and failures, never half a character', () => {
@@ -103,7 +157,10 @@ describe('the state of a task', () => {
   })
 
   it('survives storage, as after a restart of the app', () => {
-    const state = after([start(), message(from('Muse')), says('I will look.'), end({ kind: 'error', error: { message: 'No model.', code: 'MODEL_DOWN' } })])
+    const state = after([
+      start(), message(from('Muse')), says('Fixed.'), end({ kind: 'completed' }),
+      start(), message({ kind: 'user' }), says('I will look.'), end({ kind: 'error', error: { message: 'No model.', code: 'MODEL_DOWN' } }),
+    ])
     expect(taskProjection.stateSchema.parse(JSON.parse(JSON.stringify(state)))).toEqual(state)
     expect(taskProjection.stateSchema.parse(JSON.parse(JSON.stringify(after([]))))).toEqual(after([]))
   })

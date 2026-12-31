@@ -10,12 +10,14 @@ import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-test
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { GameMcpCall, GameMcpClient, GameMcpProvider, GameMcpToolResult, JsonObject } from '@deepseek-ai/dsh-game-mcp'
 import { GameToolCatalog, type McpCallResult } from '@deepseek-ai/dsh-game-mcp/src/catalog.ts'
+import LocalJobRegistry from '@deepseek-ai/dsh-jobs-local'
 import type { GenerateOptions, StreamChunk } from '@deepseek-ai/dsh-llm'
 import { extractTextContent } from '@deepseek-ai/dsh-llm/message'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import SubagentRuntime from '@deepseek-ai/dsh-subagent'
 import * as Spawn from '@deepseek-ai/dsh-subagent-spawn-in-process'
 import * as AskUser from '@deepseek-ai/dsh-tool-ask-user'
+import * as ToolJobs from '@deepseek-ai/dsh-tool-jobs'
 import { defineTool, type ToolRunContext } from '@deepseek-ai/dsh-tools'
 import ApprovalService from '@deepseek-ai/dsh-user-approval'
 import UserQuestionService from '@deepseek-ai/dsh-user-questions'
@@ -69,7 +71,7 @@ export interface Composition {
   readonly providers: readonly GameMcpProvider[]
   /** What the MCP server reported about finished calls. */
   readonly finished: readonly GameMcpToolResult[]
-  /** The agents of the tasks, by the task's title. */
+  /** The agents of the tasks, by the task's title; once one is disposed, as by closing its chat, its task starts over. */
   readonly agents: ReadonlyMap<string, AgentHandle>
   /** What the scripted model's calls of the tool `work` do; without it they return at once. */
   work: (exec: ToolRunContext) => Promise<void>
@@ -100,6 +102,8 @@ export async function compose(script: Script, options: ComposeOptions = {}): Pro
   await mountLocalActivations(ctx)
   await mountAgentLoopTestDependencies(ctx)
   await ctx.plugin(AgentLoop, {})
+  await ctx.plugin(LocalJobRegistry, {})
+  await ctx.plugin(ToolJobs, {})
   await ctx.plugin(SubagentRuntime)
   await ctx.plugin(Spawn, { providerName: 'spawn' })
   await ctx.plugin(UserQuestionService)
@@ -130,14 +134,17 @@ export async function compose(script: Script, options: ComposeOptions = {}): Pro
   await fiber
 
   const agents = new Map<string, AgentHandle>()
+  let created = 0
   const tasks: GameMcpCall['tasks'] = {
     async open(_directory, title) {
       const name = title.trim()
-      const handle = agents.get(name) ?? await ctx.agents.create({
-        sessionId: brandString<SessionId>(`task-${agents.size + 1}`), agentOptions: { provider: 'mock', model: 'mock' },
+      const known = agents.get(name)?.agent
+      if (known !== undefined && ctx.agents.get(known.id) === known) return { agent: known, startedOver: false }
+      const handle = await ctx.agents.create({
+        sessionId: brandString<SessionId>(`task-${++created}`), agentOptions: { provider: 'mock', model: 'mock' },
       })
       agents.set(name, handle)
-      return handle.agent
+      return { agent: handle.agent, startedOver: known !== undefined }
     },
     find: (_directory, title) => {
       const agent = agents.get(title.trim())?.agent

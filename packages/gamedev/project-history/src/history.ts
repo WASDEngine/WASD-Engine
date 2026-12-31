@@ -392,11 +392,13 @@ export class ProjectHistory {
    * Open the project that a temporary folder is a checkout of, which gets the work in it once an agent merges it: the
    * game in the same folder of the main checkout of its Git repository.
    * @param directory - an absolute folder.
-   * @returns the project, or undefined when Git knows no such folder, and when that folder keeps no versions either.
+   * @returns the project, or undefined when Git knows no such folder, when that folder keeps no versions either, and while
+   *   it holds no file of a game, as when only the branch of the worktree does.
    */
   async openOriginal(directory: string): Promise<Project | undefined> {
     const folder = await mainCheckoutOf(await realpath(directory))
-    const opened = folder === undefined ? undefined : await this.open(folder)
+    if (folder === undefined || await isNewProjectFolder(folder)) return undefined
+    const opened = await this.open(folder)
     return opened instanceof Project ? opened : undefined
   }
 

@@ -25,7 +25,7 @@
 /* WASD Engine: the sidebar's foot has rows above this one, such as the account's
    AI usage left, which a floating notice would cover, so the notice takes its own
    height wherever the window has room for both. */
-@media (min-height: 660px) {
+@media (min-height: 736px) {
   .noticeRow {
     height: auto;
   }

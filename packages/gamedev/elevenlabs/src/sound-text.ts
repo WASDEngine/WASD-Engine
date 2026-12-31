@@ -5,7 +5,7 @@
  * @module @deepseek-ai/dsh-elevenlabs/src/sound-text
  */
 import { kilobytes } from '@deepseek-ai/dsh-game-mcp/kit'
-import { PEAK_CEILING_DBFS, SETTING_RANGES, type FinishValue, type SoundEffectValue, type SoundRow } from './sound-set.ts'
+import { PEAK_CEILING_DBFS, SETTING_RANGES, soundModels, type FinishValue, type SoundEffectValue, type SoundRow } from './sound-set.ts'
 
 /** The name of each model that makes sound effects, as results name it, by the id the WASD Engine API names it by. */
 const MODEL_NAMES: ReadonlyMap<string, string> = new Map([
@@ -33,7 +33,7 @@ type Numbered = readonly [number, SoundRow]
  * name here goes by its id.
  */
 function modelsText(rows: readonly SoundRow[]): string {
-  return [...new Set(rows.flatMap(row => row.model === undefined ? [] : [MODEL_NAMES.get(row.model) ?? row.model]))].join(' and ')
+  return soundModels(rows).map(model => MODEL_NAMES.get(model) ?? model).join(' and ')
 }
 
 /**

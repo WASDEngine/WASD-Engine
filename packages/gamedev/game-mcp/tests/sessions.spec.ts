@@ -2,7 +2,8 @@
  * A connected agent gets one Session per game project: the registration that contains the named folder, or a new
  * one for it, holds the Session, which is created once, remembered across restarts, and recreated when it is gone. A
  * folder in a temporary folder that no registration contains gets no registration: its Session works in the folder. Each
- * task that an agent gives WASD Engine's own agent has a Session of its own, which a search finds without creating one.
+ * task that an agent gives WASD Engine's own agent has a Session of its own, which a search finds without creating one, and
+ * which works in the Git worktree or the game inside the registration's folder that the agent names.
  */
 import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
@@ -267,6 +268,7 @@ describe('ExternalSessions.agent', () => {
       { workspaceId: 'game', client: 'claude-code', name: 'frame drops', task: 7, sessionId: stale },
       // A task is found by its title, in lowercase, so one without a name could never be.
       { workspaceId: 'game', client: 'claude-code', task: 'Frame drops', sessionId: stale },
+      { workspaceId: 'game', client: 'claude-code', name: 'frame drops', task: 'Frame drops', folder: 7, sessionId: stale },
       // A Session works in a game project or in a temporary folder, never both, and always in one of them.
       { workspaceId: 'game', directory: join(root, 'game'), client: 'claude-code', sessionId: stale },
       { client: 'claude-code', sessionId: stale },
@@ -289,11 +291,12 @@ describe('ExternalSessions.openTask and findTask', () => {
     Object.assign(fakes.controller, { rename: vi.fn(async (request: unknown) => { titles.push(request) }) })
     const store = sessions()
     const named = await store.agent(CLAUDE, join(root, 'game'), signal, 'Frame drops')
-    const task = await store.openTask(CLAUDE, join(root, 'game'), signal, ' Frame drops ')
-    const other = await store.openTask(CODEX, join(root, 'game'), signal, 'Frame drops')
+    const { agent: task, startedOver } = await store.openTask(CLAUDE, join(root, 'game'), signal, ' Frame drops ')
+    const { agent: other } = await store.openTask(CODEX, join(root, 'game'), signal, 'Frame drops')
     expect(new Set([named.id, task.id, other.id]).size).toBe(3)
-    // Titles that differ only in case are one task, from anywhere in the game project.
-    expect((await store.openTask(CLAUDE, join(root, 'game', 'nested'), signal, 'FRAME DROPS')).id).toBe(task.id)
+    expect(startedOver).toBe(false)
+    // Titles that differ only in case are one task, from any folder of the game that is no game or checkout of its own.
+    expect(await store.openTask(CLAUDE, join(root, 'game', 'nested'), signal, 'FRAME DROPS')).toEqual({ agent: task, startedOver: false })
     expect(titles).toEqual([
       { sessionId: named.id, title: 'Claude Code: Frame drops' },
       { sessionId: task.id, title: 'Claude Code: Frame drops' },
@@ -330,18 +333,71 @@ describe('ExternalSessions.openTask and findTask', () => {
     expect(fakes.controller.create).toHaveBeenCalledTimes(14)
   })
 
+  it('works in the Git worktree or the game that the folder is or lies in, and keeps the tasks of each apart', async () => {
+    const game = join(root, 'game')
+    const worktree = join(game, '.claude', 'worktrees', 'jump')
+    const [godot, unreal, created] = [join(game, 'frogs'), join(game, 'rocket'), join(game, 'new')]
+    await mkdir(join(worktree, 'levels'), { recursive: true })
+    await writeFile(join(worktree, '.git'), 'gitdir: /repo/.git/worktrees/jump\n')
+    await mkdir(join(godot, 'levels'), { recursive: true })
+    await writeFile(join(godot, 'project.godot'), '')
+    await mkdir(unreal)
+    await writeFile(join(unreal, 'Rocket.uproject'), '{}')
+    await mkdir(join(created, '.wasdengine'), { recursive: true })
+    await writeFile(join(created, '.wasdengine', 'project.json'), '{}')
+    // The registration's own folder is a repository too; the file that macOS leaves beside a project's is no project.
+    await mkdir(join(game, '.git'))
+    await writeFile(join(game, 'nested', '._Rocket.uproject'), '')
+    await mkdir(join(game, 'nested', '.wasdengine'))
+    fakes.workspaces.push({ id: 'game', path: game, sessionIds: [] })
+    Object.assign(fakes.controller, { rename: vi.fn(async () => {}) })
+    const moved: unknown[] = []
+    ctx.provide('workingDirectory', { set: async (agent: Agent, folder: string) => { moved.push([agent.id, folder]) } } as never)
+    const store = sessions()
+    const at = async (folder: string): Promise<string> => (await store.openTask(CLAUDE, folder, signal, 'Jump')).agent.id
+    const own = await at(game)
+    expect(await at(join(game, 'nested'))).toBe(own)
+    const inWorktree = await at(join(worktree, 'levels'))
+    expect(await at(worktree)).toBe(inWorktree)
+    const others = [await at(join(godot, 'levels')), await at(unreal), await at(created)]
+    expect(new Set([own, inWorktree, ...others]).size).toBe(5)
+    expect(moved).toEqual([[inWorktree, worktree], [others[0], godot], [others[1], unreal], [others[2], created]])
+    // Every Session stays in the list of the game project.
+    expect(createRequests()).toEqual(Array.from({ length: 5 }, () => ({ workspaceId: 'game' })))
+
+    await store.openTask(CLAUDE, worktree, signal, 'Swim')
+    const restarted = sessions()
+    expect(await restarted.findTask(CLAUDE, join(worktree, 'levels'), signal, 'jump')).toMatchObject({ agent: { id: inWorktree }, titles: ['Swim', 'Jump'] })
+    expect(await restarted.findTask(CLAUDE, game, signal, 'swim')).toEqual({ titles: ['Jump'] })
+    expect(moved).toHaveLength(5)
+  })
+
+  it('starts no task where its Session cannot work', async () => {
+    const worktree = join(root, 'game', '.worktrees', 'jump')
+    await mkdir(worktree, { recursive: true })
+    await writeFile(join(worktree, '.git'), 'gitdir: /repo/.git/worktrees/jump\n')
+    fakes.workspaces.push({ id: 'game', path: join(root, 'game'), sessionIds: [] })
+    const store = sessions()
+    const open = (): Promise<unknown> => store.openTask(CLAUDE, worktree, signal, 'Jump')
+    await expect(open()).rejects.toThrow(`WASD Engine's agent cannot work in ${worktree}: this Host keeps each Session in the folder of its game project`)
+    ctx.provide('workingDirectory', { set: async () => { throw new Error('directory does not exist') } } as never)
+    await expect(open()).rejects.toThrow(new GameMcpSessionError(`WASD Engine's agent cannot work in ${worktree}: directory does not exist`))
+    expect(await store.findTask(CLAUDE, worktree, signal, 'Jump')).toEqual({ titles: [] })
+  })
+
   it('no longer finds a task whose Session the user archived or deleted, and starts it in a new Session', async () => {
     fakes.workspaces.push({ id: 'game', path: join(root, 'game'), sessionIds: [] })
     Object.assign(fakes.controller, { rename: vi.fn(async () => {}) })
     const store = sessions()
-    const first = await store.openTask(CLAUDE, join(root, 'game'), signal, 'First')
-    const second = await store.openTask(CLAUDE, join(root, 'game'), signal, 'Second')
+    const { agent: first } = await store.openTask(CLAUDE, join(root, 'game'), signal, 'First')
+    const { agent: second } = await store.openTask(CLAUDE, join(root, 'game'), signal, 'Second')
     fakes.archivedSessionIds.push(first.id)
     expect(await store.findTask(CLAUDE, join(root, 'game'), signal, 'First')).toEqual({ titles: ['Second'] })
     fakes.agents.delete(second.id)
     expect((await store.findTask(CLAUDE, join(root, 'game'), signal, 'Second')).agent).toBeUndefined()
-    const again = await store.openTask(CLAUDE, join(root, 'game'), signal, 'First')
+    const { agent: again, startedOver } = await store.openTask(CLAUDE, join(root, 'game'), signal, 'First')
     expect(again.id).not.toBe(first.id)
+    expect(startedOver).toBe(true)
     // The task started last comes first.
     expect((await store.findTask(CLAUDE, join(root, 'game'), signal, 'First')).titles).toEqual(['First', 'Second'])
   })
@@ -351,7 +407,7 @@ describe('ExternalSessions.openTask and findTask', () => {
     await mkdir(join(temporary, 'game'), { recursive: true })
     Object.assign(fakes.controller, { rename: vi.fn(async () => {}) })
     const store = sessions(undefined, [temporary])
-    const task = await store.openTask(CLAUDE, join(temporary, 'game'), signal, 'Frame drops')
+    const { agent: task } = await store.openTask(CLAUDE, join(temporary, 'game'), signal, 'Frame drops')
     expect(await store.findTask(CLAUDE, join(temporary, 'game'), signal, 'Frame drops')).toEqual({ agent: task, titles: ['Frame drops'] })
     expect(fakes.registry.create).not.toHaveBeenCalled()
     expect(createRequests()).toEqual([{ cwd: join(temporary, 'game') }])

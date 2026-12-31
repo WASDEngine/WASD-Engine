@@ -255,6 +255,20 @@ describe.skipIf(git === undefined)('ProjectHistory', { timeout: 120_000 }, () =>
     expect(await on.temporaryGames()).toEqual([])
   })
 
+  it('opens no game for a worktree while its main checkout holds none, as when only the branch of the worktree does', async () => {
+    const folder = await game('Space Frogs', { '.gitignore': '.godot/\n' })
+    commitFolder(folder)
+    const worktree = await addWorktree(folder, join(root, '.codex', 'worktrees', '1a2b', 'Space Frogs'))
+    await writeFile(join(worktree, 'project.godot'), 'config_version=5\n')
+    const on = history()
+    expect(await on.open(worktree)).toEqual({ state: 'temporary' })
+    expect(await on.openOriginal(worktree)).toBeUndefined()
+    expect(await on.known()).toEqual([])
+    expect((await readdir(folder)).sort()).toEqual(['.git', '.gitignore'])
+    await writeFile(join(folder, 'project.godot'), 'config_version=5\n')
+    expect((await on.openOriginal(worktree))?.directory).toBe(folder)
+  })
+
   it('gives a game the id and the versions that an earlier release kept for a temporary copy of it, which it had opened first', async () => {
     const copies = join(root, 'temporary')
     const folder = await game('Space Frogs')

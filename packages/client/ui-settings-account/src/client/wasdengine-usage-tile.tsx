@@ -28,6 +28,7 @@ import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 
 import { Button, IconSparkleRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { QuotaNoticeOwnerProps, TurnFailureOwnerProps } from '@deepseek-ai/dsh-client-ui-chat/client'
 import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
+import { assertNever } from '@deepseek-ai/dsh-util-values'
 import type {
   AccountAllowance, AccountCreditsOffer, AccountNextPlan, AccountPlanPayment, AccountUsageResets,
 } from '@deepseek-ai/dsh-deepseek-account/types'
@@ -278,6 +279,7 @@ function paymentOf({ state, plan, lastDay, holdsUsage }: AccountPlanPayment, t: 
     case 'confirm': return { name: t('usageTilePaymentConfirm', values), texts: says(t('usageTilePaymentConfirmBy', values)) }
     case 'on-its-way': return { name: t('usageTilePaymentOnItsWay', values), texts: says(t('usageTilePaymentTakesDays')) }
     case 'ending': return { name: t('usageTilePaymentEnding', values), texts: [t('usageTilePaymentOwesNothing')] }
+    default: return assertNever(state, 'AccountPlanPayment.state')
   }
 }
 

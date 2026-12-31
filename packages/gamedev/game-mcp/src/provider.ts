@@ -38,11 +38,19 @@ export interface GameMcpProviderStatus {
   readonly message?: string
 }
 
+/** The Session of a task that the calling agent hands to WASD Engine's own agent. */
+export interface GameMcpOpenedTask {
+  /** The Session's live Agent. */
+  readonly agent: Agent
+  /** Whether the Session is a new one in place of the task's earlier one, which the user archived or deleted. */
+  readonly startedOver: boolean
+}
+
 /** What a search for a task that the calling agent gave WASD Engine's own agent found. */
 export interface GameMcpTaskSearch {
   /** The live Agent of the task's Session; absent when there is no such task, or the user archived or deleted its Session. */
   readonly agent?: Agent
-  /** Titles of the calling agent's tasks in that place, the latest first, at most ten. */
+  /** Titles of the calling agent's tasks in the same folder, the latest first, at most ten. */
   readonly titles: readonly string[]
 }
 
@@ -50,17 +58,19 @@ export interface GameMcpTaskSearch {
  * The Sessions of the tasks that the calling agent gives WASD Engine's own agent: one per task, in the same place as the
  * Sessions that {@link GameMcpCall.session} resolves and apart from them, so a task never shares a Session with a game that
  * the calling agent runs. A task is found by its title, of 1 to 40 characters, which titles that differ only in case share.
+ * It works in the nearest folder, from the named one up to that place's, that is a checkout or a game of its own, such as
+ * a Git worktree, and is a task of that folder alone.
  */
 export interface GameMcpTasks {
   /**
    * Resolve the Agent of a task's Session, created on first use.
    * @param directory - absolute path of an existing directory.
    * @param title - the task's title.
-   * @returns the Session's live Agent.
+   * @returns the Session's live Agent, and whether the task starts over in a new Session.
    * @throws when the path is not absolute or not a directory, the title is unusable, or the Host cannot create or resume
-   *   the Session.
+   *   the Session, or have it work in the folder.
    */
-  open(directory: string, title: string): Promise<Agent>
+  open(directory: string, title: string): Promise<GameMcpOpenedTask>
   /**
    * Find a task's Session without creating anything: neither a Session nor a game project.
    * @param directory - absolute path of an existing directory.

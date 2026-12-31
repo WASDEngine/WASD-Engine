@@ -37,6 +37,7 @@ import {
   type AccountAccess, type AccountProject, type AccountSettings, type AccountVersion, type BackupProblem,
   type BackupProblemCode, type LeaseAnswer, type NewVersion, type PackUpload, type PlaytestCopy, type UploadedPart,
 } from './account-api.ts'
+import { inAgentWorktree } from './agent-worktrees.ts'
 import { GitCommandError } from './git.ts'
 import { renameHeldFolder } from './held-files.ts'
 import { HistoryError, Project, type ProjectHistory, type Work } from './history.ts'
@@ -100,6 +101,14 @@ export interface SyncOptions {
   readonly work: Work
 }
 
+/** A backup that the account holds of a folder that keeps no versions any more. */
+export interface LeftBackup {
+  /** The id of the backup's project. */
+  readonly id: ProjectId
+  /** The name that the account has for it. */
+  readonly name: string
+}
+
 /** Why a sync request failed, with the code the Remote reports. */
 export class SyncError extends Error {
   override name = 'SyncError'
@@ -125,6 +134,9 @@ const SHA256 = /^[0-9a-f]{64}$/u
 
 /** What {@link SyncEngine.logged} files a failure to tell the site about under; no folder or project id is named so. */
 const TELLING = 'telling'
+
+/** What it files a failure to read the account's projects outside a project's pass under. */
+const READING = 'reading'
 
 /**
  * Milliseconds after which pack links are asked for again before the next pack downloads: the site signs them for an
@@ -263,7 +275,8 @@ export class SyncEngine {
   private readonly downloads = new Map<string, Promise<string>>()
   /**
    * The failure the log named last, which it names again only after the work ended well: for each project, by id, of its
-   * passes; for each folder, of its opening; and, under {@link TELLING}, of telling the site about both.
+   * passes; for each folder, of its opening; and, under {@link TELLING} and {@link READING}, of telling the site about
+   * both and of reading the account's projects.
    */
   private readonly logged = new Map<string, string>()
   /** For each project whose passes fail, by id, the wait before the app's own passes try it again. */
@@ -556,7 +569,7 @@ export class SyncEngine {
     const context = await this.context(true)
     if (context === undefined) return { signedIn: false, projects: [] }
     const device = await this.options.history.device()
-    const local = await this.localFolders()
+    const local = await this.gameFolders()
     const projects: AccountProjectView[] = [...context.state.projects.values()]
       .sort((a, b) => b.updated_at - a.updated_at)
       .map(project => ({
@@ -599,7 +612,7 @@ export class SyncEngine {
     if (remote === undefined || remote.deleted_at !== null || remote.current === null) {
       throw new SyncError('not-found', 'The account holds no version of this game.')
     }
-    const here = (await this.localFolders()).get(id)
+    const here = (await this.gameFolders()).get(id)
     if (here !== undefined) throw new SyncError('exists', `This game is already at ${here}.`, { path: here })
     await mkdir(parent, { recursive: true })
     // Packs and their unpacked files take about twice the account's bytes.
@@ -704,6 +717,7 @@ export class SyncEngine {
     const listed = signedIn ? [...this.options.folders(), ...await history.temporaryGames()] : []
     // By real folder, since a Workspace may name a known one through a link.
     const unopened = new Map<string, BackupProblemCode>()
+    let leftBackups = false
     for (const directory of [...known, ...listed]) {
       if (this.closing.aborted) return
       let problem: BackupProblemCode | undefined
@@ -712,6 +726,7 @@ export class SyncEngine {
         const opened = await history.open(directory)
         if (opened instanceof Project) projects.set(opened.id, opened)
         else if (opened.state !== 'not-a-project' && opened.state !== 'read-only-copy') problem = opened.state
+        if (problem === 'temporary' && known.includes(directory)) leftBackups = true
         // The game that a coding agent's worktree was made from backs up, also one that never opened here itself.
         const original = signedIn && problem === 'temporary' ? await history.openOriginal(directory) : undefined
         if (original !== undefined) projects.set(original.id, original)
@@ -734,6 +749,7 @@ export class SyncEngine {
       // The first pass that runs reads the account again.
       if (passed) refresh = false
     }
+    if (signedIn && refresh && leftBackups) await this.readAccount()
     const failing = [...projects.keys()].flatMap(id => this.retries.get(id)?.problem ?? [])
     try {
       await this.tellProblems([...unopened.values(), ...failing])
@@ -741,6 +757,19 @@ export class SyncEngine {
     } catch (error) {
       // The next pass tells it, also once the connection or the sign-in is back, which the log need not name.
       if (problemOf(error) !== undefined) this.logOnce(TELLING, `project-history: telling the site why games are not backed up failed: ${messageOf(error)}`)
+    }
+  }
+
+  /**
+   * Read the account's projects again where no project's pass did, for {@link leftBackup}. A failure is logged once, and
+   * the next pass reads them.
+   */
+  private async readAccount(): Promise<void> {
+    try {
+      await this.context(true)
+      this.logged.delete(READING)
+    } catch (error) {
+      if (problemOf(error) !== undefined) this.logOnce(READING, `project-history: reading the account's backups failed: ${messageOf(error)}`)
     }
   }
 
@@ -1398,19 +1427,32 @@ export class SyncEngine {
 
   /**
    * The backup that the signed-in account holds of a folder that keeps no versions any more, as of a coding agent's
-   * worktree that an earlier release backed up: what the account last told in this run, or else this computer's record.
+   * worktree that an earlier release backed up. A clone of a game holds the game's id, so its backup may be the one that
+   * another computer makes of the game itself: only what the account told in this run about the project's computers says
+   * that it is not.
    * @param directory - an absolute folder.
-   * @returns the id of the backup's project, or undefined when the account holds none or no account is signed in.
+   * @returns the backup, or undefined while no account is signed in or the account did not answer yet, and when it holds
+   *   none or another computer works on the project too.
    */
-  async leftBackup(directory: string): Promise<ProjectId | undefined> {
-    const access = await this.signedIn()
-    if (access === undefined) return undefined
-    const projects = this.state?.token === access.token ? this.state.projects : undefined
+  async leftBackup(directory: string): Promise<LeftBackup | undefined> {
+    const token = await this.signInToken()
+    if (token === undefined || this.state?.token !== token) return undefined
+    const { projects } = this.state
+    const device = await this.options.history.device()
     for (const { id } of await this.options.history.bindingsOf(directory)) {
-      const { held, trashed } = await this.record(id, access.account)
-      if (projects === undefined ? held.size > 0 && !trashed : projects.get(id)?.deleted_at === null) return id
+      const project = projects.get(id)
+      if (project !== undefined && project.deleted_at === null && savedOnlyOn(project, device.id)) return { id, name: project.name }
     }
     return undefined
+  }
+
+  /**
+   * The folders of this computer that hold the account's projects and open as games: {@link localFolders} without coding
+   * agents' worktrees, of which an earlier release may have kept versions. Such a project can be downloaded beside its
+   * worktree.
+   */
+  private async gameFolders(): Promise<Map<string, string>> {
+    return new Map([...await this.localFolders()].filter(([, directory]) => !inAgentWorktree(directory)))
   }
 
   /** The folders of this computer that hold the account's projects, by project id. */
@@ -1461,13 +1503,13 @@ export class SyncEngine {
     return context
   }
 
-  /** The signed-in account's API and its settings and projects, read again when older than the refresh time. */
   /** The signed-in site and account, or undefined while no account is signed in or its ID is unknown. */
   private async signedIn(): Promise<AccountContext['access'] | undefined> {
     const access = await this.options.access()
     return access?.account === undefined ? undefined : { ...access, account: access.account }
   }
 
+  /** The signed-in account's API and its settings and projects, read again when older than the refresh time. */
   private async context(refresh: boolean): Promise<AccountContext | undefined> {
     this.closing.throwIfAborted()
     const access = await this.signedIn()
@@ -1603,6 +1645,15 @@ function refusedAgain(refused: RefusedPack): AccountApiError {
 /** The computer other than this one that holds a project and is active in it, or null. */
 function otherHolder(remote: AccountProject, deviceId: string): AccountProject['holder'] {
   return remote.holder !== null && remote.holder.device_id !== deviceId && remote.holder.active ? remote.holder : null
+}
+
+/**
+ * Whether the account holds a version of a project and knows it from one computer alone: that one saved the latest
+ * version, holds the project, and is the only one that ever told how its copy stands.
+ */
+function savedOnlyOn(project: AccountProject, deviceId: string): boolean {
+  const { current, holder, devices } = project
+  return current !== null && [current, ...holder === null ? [] : [holder], ...devices].every(entry => entry.device_id === deviceId)
 }
 
 function heldElsewhere(holder: { readonly device_name: string; readonly active_at: number | null } | null): SyncView {

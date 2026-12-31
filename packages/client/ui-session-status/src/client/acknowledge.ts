@@ -1,6 +1,7 @@
 /** Visible main-view acknowledgements over Host reading state. */
 import type { Context } from '@deepseek-ai/cordis'
 import type { ISessions, SessionBinding } from '@deepseek-ai/dsh-api-session-controller/client'
+import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
 // Type-only: declares the `mainView` reference source.
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
@@ -14,8 +15,9 @@ import type { SessionReadModel } from './model.ts'
  * @param ctx - owning Client plugin Context.
  * @param sessions - Session catalog and binding owner.
  * @param reading - shared Host-confirmed reading state.
+ * @param covered - whether another view covers the main view, which then shows nothing to acknowledge.
  */
-export function installReadingAcknowledgements(ctx: Context, sessions: Pick<ISessions, 'list' | 'binding'>, reading: Pick<SessionReadModel, 'state' | 'acknowledge'>): void {
+export function installReadingAcknowledgements(ctx: Context, sessions: Pick<ISessions, 'list' | 'binding'>, reading: Pick<SessionReadModel, 'state' | 'acknowledge'>, covered: HostObservable<boolean>): void {
   if (typeof document === 'undefined') return
   let selected: SessionId | undefined
   let binding: SessionBinding | undefined
@@ -26,7 +28,7 @@ export function installReadingAcknowledgements(ctx: Context, sessions: Pick<ISes
   let frame: number | undefined
   let active = true
   let pending: Promise<void> | undefined
-  const visible = (): boolean => document.visibilityState === 'visible' && document.hasFocus()
+  const visible = (): boolean => document.visibilityState === 'visible' && document.hasFocus() && !covered.getSnapshot()
   const schedule = (): void => {
     if (!active || frame !== undefined || !visible()) return
     frame = requestAnimationFrame(() => {
@@ -84,6 +86,7 @@ export function installReadingAcknowledgements(ctx: Context, sessions: Pick<ISes
       settleEntry()
       schedule()
     })
+    const releaseCovered = covered.subscribe(focus)
     document.addEventListener('visibilitychange', focus)
     window.addEventListener('focus', focus)
     window.addEventListener('blur', focus)
@@ -92,6 +95,7 @@ export function installReadingAcknowledgements(ctx: Context, sessions: Pick<ISes
       active = false
       releaseList()
       releaseReading()
+      releaseCovered()
       releaseBinding()
       document.removeEventListener('visibilitychange', focus)
       window.removeEventListener('focus', focus)

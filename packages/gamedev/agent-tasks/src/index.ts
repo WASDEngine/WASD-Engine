@@ -95,7 +95,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   ctx.on('agent/pre-step', async ({ agent }, next): Promise<PreStepDecision> => {
     const decision = await next()
     if (decision.kind === 'reject') return decision
-    const messages = withNotes(decision.messages, projection.stateOf(agent.session).agent !== null)
+    const messages = withNotes(decision.messages, projection.stateOf(agent.session).read.length > 0)
     return messages === decision.messages ? decision : { ...decision, messages: [...messages] }
   }, { prepend: true })
   ctx.inject(['gameMcp'], (inner) => {

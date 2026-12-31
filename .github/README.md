@@ -332,7 +332,7 @@ The Desktop app and the Web UI sign in with a WASD Engine account, by email or w
 <details>
 <summary>The command line and other deployments</summary>
 
-WASD Engine's AI answers only that sign-in and takes no API key. `dsh acp` and `dsh sdk` use the sign-in that the Desktop app or the Web UI stored on your computer: choose your account's model in the editor, or have an SDK client pick provider `deepseek-account` in its `initialize` request. `dsh --profile headless` and `dsh --profile sdk-minimal` read no stored sign-in, so they need a model provider that you configure.
+WASD Engine's AI answers only that sign-in and takes no API key. `dsh acp` and `dsh sdk` use the sign-in that the Desktop app or the Web UI stored on your computer: `dsh acp` starts with your account's model, and an SDK client picks provider `deepseek-account` in its `initialize` request. `dsh --profile headless` and `dsh --profile sdk-minimal` read no stored sign-in, so they need a model provider that you configure.
 
 The harness signs in at `https://app.wasdengine.com` and sends model, web search, and file requests to `https://api.wasdengine.com`. `WASDENGINE_ORIGIN` replaces both, for example with a WASD Engine service running on your machine:
 

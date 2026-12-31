@@ -81,7 +81,7 @@ WASD Engine 的游戏工具在桌面应用和 `dsh web` 中挂载本插件；之
 
 ### 哪些目录保存版本
 
-一个目录在以下情况下保存版本：它是 Godot 项目（含 `project.godot`）或 Unreal Engine 项目（含 `.uproject` 文件），含有身份文件 `.wasdengine/project.json`，或是“创建游戏项目”对话框刚建好的空项目目录，但游戏的[只读副本](#read-only-copies)和[临时文件夹](#temporary-folders)除外。主目录、驱动器根目录和主目录下的直接子目录（如“文稿”）都不算。只有顶层 Session 保存版本：子智能体在其父级的回合之内工作。Session 的目录是它的工作目录，否则是其 Workspace 的目录。
+一个目录在以下情况下保存版本：它是 Godot 项目（含 `project.godot`）或 Unreal Engine 项目（含 `.uproject` 文件），含有身份文件 `.wasdengine/project.json`，或是“创建游戏项目”对话框刚建好的空项目目录，但游戏的[只读副本](#read-only-copies)和[临时文件夹](#temporary-folders)除外。主目录和驱动器根目录都不算。主目录下的直接子目录只有在是 Git 仓库时才算，这样可以把 `~/frogs` 这样的游戏与“文稿”这类存放各种文件的目录区分开。只有顶层 Session 保存版本：子智能体在其父级的回合之内工作。Session 的目录是它的工作目录，否则是其 Workspace 的目录。
 
 身份文件包含项目的 id，以及写入该文件时已登录账户的指纹。WASD Engine 创建的项目（通过“创建游戏项目”对话框或 MCP 服务器的 `create_game_project`）会立即得到它，因此无论游戏含有什么文件都会保存版本；由已连接的智能体制作的游戏也是如此，这类智能体不会在目录还空着时在其中运行回合。其他游戏项目在插件首次打开时得到它。该文件是项目文件之一，因此 id 会随版本、用户自己的 Git 仓库以及目录副本一起流转。原目录仍在时，它的副本会得到自己的 id，副本的版本库会记录它复制的是哪个项目。新的 id 会写入副本的身份文件；但在 Git 工作区中（例如用户仓库的第二个克隆，或用户自己创建的 worktree），身份文件属于该仓库，因此保持不变。即使 Git 不跟踪身份文件，这样的 worktree 也是副本，并会得到自己的身份文件。原目录已不在时，该目录接管原来的版本库；只改了字母大小写的目录同样如此。身份文件已不在的目录（用户自己的 Git 或清理操作可能造成这种情况）只要仍含有上次为它服务的版本库最新版本中抽样文件的至少一半，就沿用该版本库的 id；在已删除游戏的目录中新建的游戏会得到自己的 id。保存首个版本时含有超过 `maxProjectFiles` 个文件或 `maxProjectBytes` 字节的项目不保存版本，“历史”标签页会说明它过大；`recountMs` 之后会再次清点其文件。
 
@@ -93,7 +93,9 @@ WASD Engine 的游戏工具在桌面应用和 `dsh web` 中挂载本插件；之
 - **编程智能体的 worktree**，在智能体把一个任务的工作合并进游戏之前保存这些工作：位于名为 `worktrees` 或 `worktree` 的文件夹之下，且该文件夹是隐藏的或位于隐藏文件夹中，例如仓库中的 `.claude/worktrees/`、`.agents/worktrees/` 或 `.worktrees/`，以及 `~/.codex/worktrees/`。在 Windows 上，`AppData` 算作隐藏文件夹。
 - **位于某个 `temporaryFolders` 中**且不属于任何 Workspace 的文件夹，例如智能体的草稿文件夹。
 
-在智能体的 worktree 中的工作，算作在创建该 worktree 的游戏上的工作，即仓库主检出中的同一文件夹：由那个游戏保存版本，同步也会备份它，即使从未有 Session 打开过它，因此智能体的改动合并到那里之后就会被保存。位于其他位置的 worktree（例如用户在仓库旁边创建的）与其他副本一样，是独立的游戏。“历史”标签页会说明一个文件夹是临时的；如果较早发布的 WASD Engine 备份过它，还会提供从账户中删除该备份的操作。
+在智能体的 worktree 中的工作，算作在创建该 worktree 的游戏上的工作，即仓库主检出中的同一文件夹：由那个游戏保存版本，同步也会备份它，即使从未有 Session 打开过它，因此智能体的改动合并到那里之后就会被保存。worktree 中一个回合的结束也算在内，因为智能体常常在一个长回合的最后一步才合并。主检出中没有游戏的任何文件时（例如只有 worktree 的分支含有游戏），不会打开它。位于其他位置的 worktree（例如用户在仓库旁边创建的）与其他副本一样，是独立的游戏。
+
+“历史”标签页会说明一个文件夹是临时的；如果较早发布的 WASD Engine 备份过它，还会提供从账户中删除该备份的操作。只有在账户说明没有其他电脑在使用该备份的项目之后，才会提供这一操作：另一台电脑上该仓库的克隆含有相同的身份文件，因此那里的游戏是同一个项目。
 
 <a id="versions"></a>
 ### 版本
@@ -132,7 +134,7 @@ WASD Engine 的游戏工具在桌面应用和 `dsh web` 中挂载本插件；之
 
 对所有项目的同步结束后，本机还会告诉账户所在的网站，这里的游戏为什么没有备份：每个原因（例如表示 Git 命令失败的 `git`，以及 `too-large` 或 `storage-full`）及其影响的游戏数量，不包含任何指明游戏、文件夹或错误的内容。文件夹无法打开的游戏也计算在内，因此让所有游戏都无法备份的故障（例如 Git 在某个系统上无法运行）不再只有本机自己的日志知道。原因 `temporary` 不是故障：它统计[临时文件夹](#temporary-folders)中的游戏，其中的工作在合并之前不在任何备份中。这些原因随本机的注册信息发送，每次登录发送一次，改变时再次发送；失去连接不算原因，没有游戏的电脑不会告诉网站任何内容。
 
-账户备份游戏时，“创建游戏项目”对话框会提供“继续游戏”：它按从新到旧列出账户的游戏，以及每个游戏的最新版本和保存它的电脑。“下载”会把本机没有的游戏放进游戏目录下的新目录并作为 Workspace 打开，其中的第一个对话会收到一条交接说明；“打开”显示本机已有的游戏；“恢复”会把已删除的游戏从账户的回收站中取回。“删除备份”把游戏移入账户的回收站，账户会在回收站保留期结束后将其永久删除，本机保留自己的副本与版本；在用户恢复它，或在账户永久删除后重新备份它之前，该游戏不会上传任何内容。由另一个账户备份的游戏不会进入本账户的备份，直到用户以新 id 把它作为本账户的游戏备份。对话不会同步：每台电脑保留自己的对话。
+账户备份游戏时，“创建游戏项目”对话框会提供“继续游戏”：它按从新到旧列出账户的游戏，以及每个游戏的最新版本和保存它的电脑。“下载”会把本机没有的游戏（包括在本机只存在于编程智能体的 worktree 中的游戏）放进游戏目录下的新目录并作为 Workspace 打开，其中的第一个对话会收到一条交接说明；“打开”显示本机已有的游戏；“恢复”会把已删除的游戏从账户的回收站中取回。“删除备份”把游戏移入账户的回收站，账户会在回收站保留期结束后将其永久删除，本机保留自己的副本与版本；在用户恢复它，或在账户永久删除后重新备份它之前，该游戏不会上传任何内容。由另一个账户备份的游戏不会进入本账户的备份，直到用户以新 id 把它作为本账户的游戏备份。对话不会同步：每台电脑保留自己的对话。
 
 <a id="read-only-copies"></a>
 ### 只读副本
@@ -145,7 +147,7 @@ WASD Engine 的游戏工具在桌面应用和 `dsh web` 中挂载本插件；之
 
 | 方法 | 返回或执行 | 其他失败代码 |
 |---|---|---|
-| `status(directory)` | 目录是否保存版本，以及它与账户的状态对比；对于[临时文件夹](#temporary-folders)，还有账户仍持有的它的备份 | — |
+| `status(directory)` | 目录是否保存版本，以及它与账户的状态对比；对于[临时文件夹](#temporary-folders)，还有账户仍持有的它的备份的 id 和名称，除非有其他电脑在使用该项目 | — |
 | `versions(directory, before)` | `before` 之前保存的一页版本，从新到旧 | — |
 | `changes(directory, version)` | 某个版本改动的文件 | `unknown-version` |
 | `restore(directory, version, paths)` | 恢复一个版本，或 `paths` 中的文件 | `unknown-version`、`busy` |
@@ -210,7 +212,7 @@ WASD Engine 的游戏工具在桌面应用和 `dsh web` 中挂载本插件；之
 
 #### 模型看到什么
 
-用户恢复某个版本或其中的文件、撤销一个回合，或另一台电脑的版本替换或合并了文件之后，目录位于该项目中的每个在线顶层智能体都会在有文件改动或被移开时，于下一次请求中收到这条作为 `project-history` 通知的说明，目录查找耗时超过 `noteWaitMs` 时则于之后的请求中收到；在同一次应用运行中稍后恢复的 Session 会收到它错过的说明，每个项目最多保留最新的 20 条。`<opening>` 为 `The user restored this project to the version saved at <time> UTC<label>.`、`The user restored files of this project from the version saved at <time> UTC<label>.`、`The user undid the changes of the turn<label> in this project.` 或 `This project was updated to the newer version that the computer "<computer>" saved at <time> UTC<label>.` 之一，其中 `<time>` 为 `YYYY-MM-DD HH:MM`，`<label>` 为 ` ("<提示的第一行>")`，版本没有标签时为空。每个改动的文件占一行，`<change>` 为 `added`、`changed` 或 `deleted`；超过 `noteMaxFiles` 个文件后，最后一行对其余文件计数。有任何版本都没有的文件被移开时，说明接着写出这些文件移入的目录 `<kept folder>`，并为每个文件写一行；超过 `noteMaxFiles` 个文件后对其余文件计数。
+用户恢复某个版本或其中的文件、撤销一个回合，或另一台电脑的版本替换或合并了文件之后，目录位于该项目中的每个在线顶层智能体（目录位于其中编程智能体的 worktree 的除外，因为那里的文件没有变化）都会在有文件改动或被移开时，于下一次请求中收到这条作为 `project-history` 通知的说明，目录查找耗时超过 `noteWaitMs` 时则于之后的请求中收到；在同一次应用运行中稍后恢复的 Session 会收到它错过的说明，每个项目最多保留最新的 20 条。`<opening>` 为 `The user restored this project to the version saved at <time> UTC<label>.`、`The user restored files of this project from the version saved at <time> UTC<label>.`、`The user undid the changes of the turn<label> in this project.` 或 `This project was updated to the newer version that the computer "<computer>" saved at <time> UTC<label>.` 之一，其中 `<time>` 为 `YYYY-MM-DD HH:MM`，`<label>` 为 ` ("<提示的第一行>")`，版本没有标签时为空。每个改动的文件占一行，`<change>` 为 `added`、`changed` 或 `deleted`；超过 `noteMaxFiles` 个文件后，最后一行对其余文件计数。有任何版本都没有的文件被移开时，说明接着写出这些文件移入的目录 `<kept folder>`，并为每个文件写一行；超过 `noteMaxFiles` 个文件后对其余文件计数。
 
 ##### 说明
 

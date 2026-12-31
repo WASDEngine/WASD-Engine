@@ -1,13 +1,15 @@
 /**
  * Tasks of connected agents through the provider's tools, on the real Agent loop with a scripted model: the first words
  * and the report, follow-ups, questions that the connected agent or the user answers, decisions of the user, helper
- * agents, stopping, waits, and failures.
+ * agents, commands left running in the background, stopping, waits, and failures.
  */
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import type { JobOutcome } from '@deepseek-ai/dsh-jobs'
 import { createUserMessage, HarnessError } from '@deepseek-ai/dsh-llm'
 import { extractTextContent } from '@deepseek-ai/dsh-llm/message'
 import type { SessionId } from '@deepseek-ai/dsh-session'
+import { UserQuestionError } from '@deepseek-ai/dsh-user-questions'
 import type { AskUserQuestionAnswer } from '@deepseek-ai/dsh-user-questions/types'
 import { describe, expect, it, vi } from 'vitest'
 import { maxTokensResponse, textResponse, toolCallResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
@@ -168,6 +170,68 @@ describe('a task', () => {
     expect(done).toContain(`Its report:\n\n${REPORT}`)
   })
 
+  it('keeps its report when the user writes to the agent afterwards, and adds what came of that', async () => {
+    const composition = await compose([textResponse(REPORT), toolCallResponse('c1', 'work', {}, 'I will make it night.'), textResponse('It is night now.'), textResponse('Checked.')])
+    await composition.call('agent_send', { task: TITLE, message: PROBLEM })
+    const agent = composition.agent(TITLE)
+    const finish = holdWork(composition)
+    say(agent, 'Now make it night.')
+    const done = `WASD Engine's agent was done with "Frame drops". Its report:\n\n${REPORT}\n\nThen the user wrote to it in WASD Engine. `
+    await vi.waitFor(async () => {
+      expect(textOf(await composition.call('agent_wait', { task: TITLE, seconds: 0 }))).toContain('I will make it night.')
+    })
+    const looked = textOf(await composition.call('agent_wait', { task: TITLE, seconds: 0 }))
+    expect(looked.startsWith(`${done}WASD Engine's agent is still working on "Frame drops", for `)).toBe(true)
+    finish()
+    const text = textOf(await composition.call('agent_wait', { task: TITLE }))
+    expect(text.startsWith(`${done}WASD Engine's agent finished "Frame drops" in `)).toBe(true)
+    expect(text.endsWith('Its report:\n\nIt is night now.')).toBe(true)
+    // The next message of the connected agent is a new piece of work with a report of its own.
+    expect(textOf(await composition.call('agent_send', { task: TITLE, message: 'Check it again.' }))).not.toContain(REPORT)
+  })
+
+  it('waits for an agent that reads the message only once its Session is compacted', async () => {
+    const composition = await compose([textResponse(REPORT), textResponse('The menu is fine.'), textResponse('Never read.')])
+    await composition.call('agent_send', { task: TITLE, message: PROBLEM })
+    const agent = composition.agent(TITLE)
+    const first = Promise.withResolvers<undefined>()
+    let compacting: Promise<void> = agent.runMaintenance(async () => { await first.promise })
+    const sending = composition.call('agent_send', { task: TITLE, message: 'Check the menu too.' })
+    await vi.waitFor(() => { expect(agent.inbox.nextTurn).toHaveLength(1) })
+    expect(textOf(await composition.call('agent_wait', { task: TITLE, seconds: 0 }))).toContain('is still working on "Frame drops"')
+    first.resolve(undefined)
+    expect(textOf(await sending)).toContain('Its report:\n\nThe menu is fine.')
+    await compacting
+
+    // A message that is withdrawn meanwhile starts nothing, and compacting goes on.
+    const second = Promise.withResolvers<undefined>()
+    let cancelled: boolean | undefined
+    compacting = agent.runMaintenance(async (signal) => {
+      await second.promise
+      cancelled = signal.aborted
+    })
+    const withdrawn = composition.call('agent_send', { task: TITLE, message: 'And the credits.' })
+    await vi.waitFor(() => { expect(agent.inbox.nextTurn).toHaveLength(1) })
+    expect(textOf(await composition.call('agent_stop', { task: TITLE }))).not.toContain('was not working on it')
+    expect(textOf(await withdrawn)).toContain('has not read your message about "Frame drops" yet.')
+    second.resolve(undefined)
+    await compacting
+    await agent.whenIdle()
+    expect(cancelled).toBe(false)
+    expect(composition.model.requests).toHaveLength(2)
+  })
+
+  it('starts over when the user closed its chat, and says that the new agent knows nothing', async () => {
+    const composition = await compose([textResponse(REPORT), textResponse('What do you mean?')])
+    expect(textOf(await composition.call('agent_send', { task: TITLE, message: PROBLEM }))).not.toContain('closed the chat')
+    await composition.agents.get(TITLE)?.dispose()
+    const again = textOf(await composition.call('agent_send', { task: TITLE, message: 'It still happens.' }))
+    expect(again.split('What do you mean?\n\n')[1]).toBe([
+      'The user closed the chat of your earlier task "Frame drops", so this message started a new one, with an agent that knows nothing of',
+      'the earlier work. If it needs to know something of it, write to it again.',
+    ].join(' '))
+  })
+
   it('says when the agent wrote no report, and when its last answer was cut off', async () => {
     const composition = await compose([textResponse(''), maxTokensResponse('The first half')])
     expect(textOf(await composition.call('agent_send', { task: 'Silent', message: PROBLEM })))
@@ -217,6 +281,49 @@ describe('a question of the agent', () => {
     await vi.waitFor(() => { expect(asked).toHaveBeenCalled() })
     expect(textOf(await composition.call('agent_send', { task: TITLE, message: 'No' })))
       .toContain('WASD Engine\'s agent has your answer and goes on with "Frame drops". It has not said anything about it yet.\n\nIt works on its own')
+  })
+
+  it('is not answered by a message that was written before the connected agent heard of it', async () => {
+    const composition = await compose([
+      toolCallResponse('c1', 'work', {}, FIRST), toolCallResponse('c2', 'ask_user_question', ASK), textResponse(REPORT),
+    ])
+    const finish = holdWork(composition)
+    const shown = vi.fn()
+    await openWindow(composition.ctx, (window) => {
+      window.on('user-questions/request', ({ signal }) => {
+        shown()
+        return unanswered(signal)
+      })
+    })
+    await composition.call('agent_send', { task: TITLE, message: PROBLEM })
+    finish()
+    await vi.waitFor(() => { expect(shown).toHaveBeenCalled() })
+    // The agent reads it as a message after the question, whose answer comes next.
+    const text = textOf(await composition.call('agent_send', { task: TITLE, message: 'No need to hurry.' }))
+    expect(text.split('\n').slice(0, 5)).toEqual([
+      'WASD Engine\'s agent has not read your message about "Frame drops" yet.', '',
+      'WASD Engine\'s agent asks about "Frame drops", and waits for the answer:', '',
+      'May I lower the shadow quality?',
+    ])
+    expect(textOf(await composition.call('agent_send', { task: TITLE, message: 'Yes' }))).toContain('has your answer')
+    expect(textOf(await composition.call('agent_wait', { task: TITLE }))).toContain(REPORT)
+    expect(lastResult(composition)).toContain('"selected":["Yes"]')
+    expect(read(composition, 2).at(-1)).toBe('No need to hurry.')
+  })
+
+  it('waits for the connected agent when no window can show it, and ends when the user declines it', async () => {
+    const composition = await compose([
+      toolCallResponse('c1', 'ask_user_question', ASK), textResponse(REPORT),
+      toolCallResponse('c2', 'ask_user_question', ASK), textResponse('Then I leave the shadows.'),
+    ])
+    await composition.call('agent_send', { task: TITLE, message: PROBLEM })
+    expect(textOf(await composition.call('agent_wait', { task: TITLE }))).toContain('May I lower the shadow quality?')
+    expect(textOf(await composition.call('agent_send', { task: TITLE, message: 'Yes' }))).toContain(REPORT)
+
+    await openWindow(composition.ctx, (window) => {
+      window.on('user-questions/request', () => Promise.reject(new UserQuestionError('The user declined to answer.', 'DECLINED')))
+    })
+    expect(textOf(await composition.call('agent_send', { task: TITLE, message: 'Check it again.' }))).toContain('Then I leave the shadows.')
   })
 
   it('takes an answer in the agent\'s own words, named as the connected agent\'s', async () => {
@@ -347,6 +454,20 @@ describe('helper agents of the agent', () => {
     expect(textOf(await waiting)).toContain(REPORT)
   })
 
+  it('no longer count once they were stopped with something left to read', async () => {
+    const composition = await compose([toolCallResponse('c1', 'work', {}, FIRST), textResponse(HANDED)], { helper: ['hang'] })
+    withHelper(composition)
+    await handOver(composition)
+    await vi.waitFor(() => { expect(composition.helper.requests).toHaveLength(1) })
+    const helper = composition.ctx.agents.list().find(({ session }) => session.header.origin === 'subagent')!
+    helper.steer(createUserMessage({ content: [{ type: 'text', text: 'Look at the leaves.' }], source: { kind: 'user' } }))
+    composition.ctx.subagents.interrupt(helper.id, { kind: 'user' })
+    await helper.whenIdle()
+    expect([...helper.inbox.nextStep, ...helper.inbox.nextTurn]).toHaveLength(1)
+    expect(composition.ctx.subagents.capacityOf(composition.agent(TITLE)).running).toBe(1)
+    expect(textOf(await composition.call('agent_wait', { task: TITLE }))).toContain(`Its report:\n\n${HANDED}`)
+  })
+
   it('stop with the agent, whose own work stops too', async () => {
     const composition = await compose([toolCallResponse('c1', 'work', {}, FIRST), textResponse(HANDED), textResponse(REPORT)], { helper: ['hang'] })
     withHelper(composition)
@@ -358,6 +479,104 @@ describe('helper agents of the agent', () => {
     expect(helper?.status).not.toBe('running')
     expect(composition.agent(TITLE).status).toBe('idle')
     expect(stopped).toMatch(/^WASD Engine's agent was stopped while it worked on "Frame drops"\. It said last:\n\nA helper profiles it\./u)
+  })
+})
+
+describe('commands that the agent left running in the background', () => {
+  const RUNNING = 'The export runs, and I check the game after it.'
+
+  /**
+   * Have the agent's call of `work` start commands in the background, which run until they are ended or killed.
+   * @param composition - the composition.
+   * @param commands - the commands.
+   * @param cancel - what a kill does besides ending the command.
+   * @returns ends the commands.
+   */
+  function leave(
+    composition: Composition,
+    commands: readonly string[],
+    cancel: (reason: string | undefined) => void = () => {},
+  ): () => void {
+    const done = commands.map(() => Promise.withResolvers<JobOutcome>())
+    composition.work = (exec) => {
+      for (const [index, label] of commands.entries()) {
+        composition.ctx.jobs.start({
+          kind: 'bash', label, owner: exec.agent!.id,
+          run: () => ({
+            cancel(reason) {
+              cancel(reason)
+              done[index]!.resolve({ status: 'killed' })
+            },
+            done: done[index]!.promise,
+          }),
+        })
+      }
+      return Promise.resolve()
+    }
+    return () => { for (const { resolve } of done) resolve({ status: 'completed', exitCode: 0 }) }
+  }
+
+  /** Give the agent the task and wait until its turn is over. */
+  async function handOver(composition: Composition): Promise<void> {
+    await composition.call('agent_send', { task: TITLE, message: PROBLEM })
+    await composition.agent(TITLE).whenIdle()
+  }
+
+  it('belong to its work: a wait tells them once, and then waits for what the agent makes of them', async () => {
+    const composition = await compose([
+      toolCallResponse('c1', 'work', {}, FIRST), textResponse(RUNNING), textResponse('The export is done.'), textResponse(REPORT),
+    ])
+    const end = leave(composition, ['python3 tools/export.py \\\n  --preset Web', `echo ${'x'.repeat(300)}`])
+    await handOver(composition)
+    const text = textOf(await composition.call('agent_wait', { task: TITLE }))
+    expect(text).toBe([
+      'WASD Engine\'s agent ended its turn on "Frame drops", and goes on once a command that it left running ends:',
+      `- python3 tools/export.py \\ --preset Web\n- echo ${'x'.repeat(194)}…`,
+      `It said last:\n\n${RUNNING}`,
+      'Call agent_wait again to wait for what comes of it. A command that runs on, such as a server, does not end by itself: then what it said last is its report.',
+    ].join('\n\n'))
+    const waiting = composition.call('agent_wait', { task: TITLE })
+    let isOver = false
+    void waiting.then(() => { isOver = true })
+    await new Promise((resolve) => { setTimeout(resolve, 200) })
+    expect(isOver).toBe(false)
+    end()
+    expect(textOf(await waiting)).toContain(`Its report:\n\n${REPORT}`)
+  })
+
+  it('come with the first words of an agent that is done with its turn', async () => {
+    const composition = await compose([toolCallResponse('c1', 'work', {}), textResponse(RUNNING), textResponse(REPORT)])
+    leave(composition, ['npm run dev'])
+    const [given, ended, command, words] = textOf(await composition.call('agent_send', { task: TITLE, message: PROBLEM })).split('\n\n')
+    expect(given).toBe('You gave WASD Engine\'s agent the task "Frame drops".')
+    expect(ended).toMatch(/^WASD Engine's agent ended its turn on "Frame drops", /u)
+    expect([command, words]).toEqual(['- npm run dev', 'It said last:'])
+  })
+
+  it('end with agent_stop, which stops the work that their end starts too', async () => {
+    const composition = await compose([toolCallResponse('c1', 'work', {}, FIRST), textResponse(RUNNING), 'hang'])
+    const reasons: Array<string | undefined> = []
+    leave(composition, ['npm run dev'], (reason) => { reasons.push(reason) })
+    await handOver(composition)
+    const stopped = textOf(await composition.call('agent_stop', { task: TITLE }))
+    expect(stopped).toMatch(/^WASD Engine's agent was stopped while it worked on "Frame drops"\. It said last:/u)
+    expect(reasons).toEqual(['stopped by the agent that gave the task'])
+    expect(composition.agent(TITLE).status).toBe('idle')
+    expect(composition.ctx.jobs.list(composition.agent(TITLE).id).filter(({ status }) => status === 'running')).toEqual([])
+  })
+
+  it('that cannot be ended are named, and hold back neither the others nor the agent', async () => {
+    const composition = await compose([toolCallResponse('c1', 'work', {}, FIRST), textResponse(RUNNING), textResponse(REPORT), textResponse(REPORT)], { config: { stopMs: 100 } })
+    let calls = 0
+    const end = leave(composition, ['first', 'second'], () => {
+      calls += 1
+      if (calls === 1) throw new Error('no such process')
+    })
+    await handOver(composition)
+    const text = textOf(await composition.call('agent_stop', { task: TITLE }))
+    expect(calls).toBeGreaterThan(1)
+    expect(text).toContain('WASD Engine\'s agent was stopped while it worked on "Frame drops".')
+    end()
   })
 })
 
@@ -451,16 +670,12 @@ describe('a failure', () => {
   it('from used-up AI usage is an error with the account service\'s words, and then what became of the task', async () => {
     const refused = 'Usage limit reached: your last payment for Pro hasn\'t gone through. You can go on as soon as it\'s paid: see your account page.'
     const composition = await compose([failWith(new HarnessError(refused, 'ACCOUNT_QUOTA'))])
-    // While the usage is used up, the server replaces the first block with why, and keeps the second.
+    // While the usage is used up, the server replaces the refusal's line with why, and keeps the rest.
     const stopped = {
       isError: true,
       content: [
-        { type: 'text', text: `WASD Engine's agent could not go on: ${refused}` },
-        {
-          type: 'text',
-          text: 'WASD Engine\'s agent stopped its work on the task. What it changed so far stays, and agent_send with the same task has it go on '
-            + 'once the account has AI usage again.',
-        },
+        { type: 'text', text: `WASD Engine's agent stopped its work on the task because the account's AI usage was used up. WASD Engine said then:\n${refused}` },
+        { type: 'text', text: 'What it changed so far stays. The account may have AI usage again since: agent_send with the same task has the agent go on then.' },
       ],
     }
     expect(await composition.call('agent_send', { task: TITLE, message: PROBLEM })).toEqual(stopped)

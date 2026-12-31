@@ -34,7 +34,7 @@ WASDEngine 覆盖层 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasden
   name: '@deepseek-ai/dsh-agent-tasks'
 ```
 
-插件页面以“智能体任务”之名列出这一行，其开关会在配置补丁中写入 `- id: agent-tasks` 和 `disabled: true` 来关闭它，这会从已连接的 agent 那里收回这些工具，任务的会话则保留。插件需要 `agents` 和 `sessionProjections` 服务。它在 [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.zh.md) 的 `gameMcp` 服务运行期间提供工具，该服务也负责打开任务的会话。游戏项目列表来自 `workspaceRegistry` 服务，`subagents` 则说明任务的 agent 的助手是否仍在工作。
+插件页面以“智能体任务”之名列出这一行，其开关会在配置补丁中写入 `- id: agent-tasks` 和 `disabled: true` 来关闭它，这会从已连接的 agent 那里收回这些工具，任务的会话则保留。插件需要 `agents` 和 `sessionProjections` 服务。它在 [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.zh.md) 的 `gameMcp` 服务运行期间提供工具，该服务也负责打开任务的会话。游戏项目列表来自 `workspaceRegistry` 服务，`subagents` 说明任务的 agent 的助手是否仍在工作，`jobs` 则说明它让哪些命令继续运行。
 
 | 字段 | 默认值 | 含义 |
 |---|---|---|
@@ -51,31 +51,33 @@ WASDEngine 覆盖层 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasden
 |---|---|---|
 | `agent_send` | `project`、`task`、`message` | 给 WASD Engine 的 agent 一个新任务，回答它的问题，或就某个任务给它写消息 |
 | `agent_wait` | `project`、`task`、`seconds` | 等到该 agent 结束工作或需要回答，并返回它的报告或问题 |
-| `agent_stop` | `project`、`task` | 停止该 agent 及其助手 |
+| `agent_stop` | `project`、`task` | 停止该 agent、它的助手，以及它留在后台运行的命令 |
 
-`project` 是游戏项目文件夹的绝对路径。不带它的 `agent_send` 不发送任何内容，而是列出用户的游戏项目，最近的在前，供不知道文件夹的 agent 使用。`task` 是 1 到 40 个字符的标题，例如 `Frame drops`；只有大小写不同的标题指同一个任务。
+`project` 是任务的 agent 所用文件夹的绝对路径：游戏项目的文件夹，或已连接的 agent 为自己的工作创建的该项目的 Git worktree（[任务的会话](../game-mcp/README.zh.md#sessions-of-tasks)）。不带它的 `agent_send` 不发送任何内容，而是列出用户的游戏项目，最近的在前，供不知道文件夹的 agent 使用。`task` 是 1 到 40 个字符的标题，例如 `Frame drops`；只有大小写不同的标题指同一个任务。
 
-已连接的 agent 在该项目中没有用过的标题会开始一个新任务，它在一个新会话中进行，会话以该 agent 的名称和任务标题命名，例如 “Muse: Frame drops”。指定一个文件夹会把它注册为游戏项目，与在那里运行游戏时一样（[任务的会话](../game-mcp/README.zh.md#sessions-of-tasks)）。同一标题会在原来的会话中继续该任务，即使任务已经结束，或者任一 agent 或 WASD Engine 重新启动过，因此 WASD Engine 的 agent 仍然知道自己做过什么。发给正在工作的 agent 的消息会在下一个步骤进入它当前的轮次。任务可以同时进行，每个任务都有自己的 agent。
+已连接的 agent 在该文件夹中没有用过的标题会开始一个新任务，它在一个新会话中进行，会话以该 agent 的名称和任务标题命名，例如 “Muse: Frame drops”。指定一个文件夹会把它注册为游戏项目，与在那里运行游戏时一样（[任务的会话](../game-mcp/README.zh.md#sessions-of-tasks)）。同一标题和文件夹会在原来的会话中继续该任务，即使任务已经结束，或者任一 agent 或 WASD Engine 重新启动过，因此 WASD Engine 的 agent 仍然知道自己做过什么。用户归档或删除该会话后，同一标题会开始一个新会话，结果会说明其中的 agent 对之前的工作一无所知。发给正在工作的 agent 的消息会在下一个步骤进入它当前的轮次。任务可以同时进行，每个任务都有自己的 agent。
 
-一旦该 agent 就这条消息说了什么、提出问题或结束工作，`agent_send` 就会返回，最迟在 `firstWordsMs` 之后返回；届时它会说明该 agent 正在工作，或者还没有读到这条消息。把 `seconds` 设为 0 的 `agent_wait` 只查看状态。已结束的任务保留其报告，因此之后每次 `agent_wait` 都会再次返回它。已连接的 agent 取消的调用或中断的调用只结束等待：WASD Engine 的 agent 会继续工作。
+一旦该 agent 就这条消息说了什么、提出问题或结束工作，`agent_send` 就会返回，最迟在 `firstWordsMs` 之后返回；届时它会说明该 agent 正在工作，或者还没有读到这条消息。把 `seconds` 设为 0 的 `agent_wait` 只查看状态。已结束的任务保留其报告，因此之后每次 `agent_wait` 都会再次返回它，即使用户此后又给该 agent 写过消息：这时结果先给出报告，再给出用户的消息带来的进展。已连接的 agent 取消的调用或中断的调用只结束等待：WASD Engine 的 agent 会继续工作。
 
-`agent_stop` 停止该 agent 及其助手，并撤回已连接的 agent 发出而它尚未读到的消息。用户排队的消息仍留在队列中，与用户自己停止时一样，该 agent 做过的改动则留在项目中。
+如果该 agent 结束轮次时，它启动的命令仍在后台运行，命令结束后它会自行继续。此时 `agent_wait` 返回这些命令以及该 agent 最近说的话，下一次 `agent_wait` 则等待这些命令带来的结果。一直运行的命令（例如服务器）不会自行结束等待，因此该 agent 最近说的话就是它的报告。
+
+`agent_stop` 停止该 agent 及其助手，结束该 agent 留在后台运行的命令，并撤回已连接的 agent 发出而它尚未读到的消息。用户排队的消息仍留在队列中，与用户自己停止时一样，该 agent 做过的改动则留在项目中。
 
 ### 问题与决定
 
-WASD Engine 的 agent 用 `ask_user_question` 提出的问题会作为调用结果送达已连接的 agent，同时也在 WASD Engine 中显示给用户；先到的回答生效。已连接的 agent 用 `agent_send` 和同一个任务来回答，其消息就是对一并提出的所有问题的回答。工具的文字要求它在答案应由用户给出时先问用户。
+WASD Engine 的 agent 用 `ask_user_question` 提出的问题会作为调用结果送达已连接的 agent，同时也在 WASD Engine 中显示给用户；先到的回答生效。已连接的 agent 用 `agent_send` 和同一个任务来回答，其消息就是对一并提出的所有问题的回答。只有某次调用的结果已向已连接的 agent 展示过的问题，才会把它的消息当作回答：在此之前发送的消息会作为消息送达 WASD Engine 的 agent，结果则会展示该问题。即使没有打开 WASD Engine 的窗口，已连接的 agent 也能回答。工具的文字要求它在答案应由用户给出时先问用户。
 
-批准请求和计划的审阅始终由用户处理。已连接的 agent 得到的结果会说明用户需要决定什么，没有任何工具可以代为决定。
+批准请求和计划的审阅始终由用户处理。已连接的 agent 得到的结果会说明用户需要决定什么，没有任何工具可以代为决定。用户的消息能做到的其他事情，已连接的 agent 的消息也能做到：它们会被当作用户对目标、对按名称调用的技能，以及在 Auto review 判断该 agent 的行为时的请求。
 
 ### 失败
 
-只有当用户已登录 WASD Engine 时，MCP 服务器才会响应工具调用。任务会消耗账号的 AI 用量。用量用完后，如果任务因此停止，关于它的调用会以 `AGENT_TASK_USAGE_LIMIT` 失败，结果会说明原因、用户如何获得更多用量（[game-mcp](../game-mcp/README.zh.md#accounts-whose-usage-is-used-up)），以及之后用 `agent_send` 让任务继续。
+只有当用户已登录 WASD Engine 时，MCP 服务器才会响应工具调用。任务会消耗账号的 AI 用量。用量用完后，如果任务因此停止，关于它的调用会以 `AGENT_TASK_USAGE_LIMIT` 失败，结果会给出任务停止时 WASD Engine 的说明、用户如何获得更多用量（[game-mcp](../game-mcp/README.zh.md#accounts-whose-usage-is-used-up)），以及用 `agent_send` 可以让任务继续，因为账号届时可能又有了 AI 用量。
 
 | 代码 | 出现时机 |
 |---|---|
 | `AGENT_TASK_NOT_FOUND` | `agent_wait` 或 `agent_stop` 指定的任务是该 agent 从未在此项目中交出的，或者用户已归档或删除其会话；此时结果会列出该 agent 在那里的任务，最多十个 |
 | `AGENT_TASK_USAGE_LIMIT` | 在 WASD Engine 的 agent 结束该任务的工作之前，账号的 AI 用量已用完 |
-| `AGENT_TASK_CALLER` | 运行 `agent_send` 的不是 MCP 服务器 |
+| `TOOL_CONTEXT_UNAVAILABLE` | 运行 `agent_send` 的不是 MCP 服务器 |
 
 错误消息从不包含任务的标题或任何一方 agent 写下的内容，因为失败调用的消息会随用量报告发送给 WASD Engine 团队（[agent-feedback](../agent-feedback/README.zh.md#the-usage-report)）。该 agent 的任务列表只在结果中跟在消息之后。
 
@@ -95,7 +97,7 @@ WASD Engine 的 agent 用 `ask_user_question` 提出的问题会作为调用结�
 
 一个前置的 `agent/pre-step` 监听器会在读取该消息的步骤中，紧接在每条这样的消息之前放入一条说明，它自成一条消息，来源为 `{ kind: 'agent-task-note' }`，因此日志包含模型读到的全部内容。
 
-调用所述的内容来自会话的日志。`agentTask` 投影归纳出最近一条消息由谁发送、agent 读过哪些消息、它何时开始这项工作、此后最近说的话，以及它的上一个轮次如何结束。这些话最多保留 20,000 个字符，失败的消息最多保留 500 个。该投影的客户端视图是已连接的 agent 的 id 和名称，对其他所有会话则为 null，应用据此找到任务。`AgentTasks` 补充日志无法说明的内容：该 agent 或它的某个助手是否在运行，以及它此刻在问什么。`user-questions/request` 和 `approval/request` 的前置监听器会登记任务的 agent 的每个未决请求，并把它继续传递，因此用户的窗口也会显示它。带有 intent 的问题（例如计划的审阅）算作用户的决定。
+调用所述的内容来自会话的日志。`agentTask` 投影归纳出最近一条消息由谁发送、agent 读过哪些消息、它何时开始这项工作、此后最近说的话、它的上一个轮次如何结束，以及它的报告，即结束对已连接的 agent 最近一条消息的工作的那个轮次中最后说的话；用户让该 agent 继续工作时，报告仍会保留。任务从第一条消息进入收件箱时开始，因此调用在 agent 第一次请求模型之前就能看到这项工作。这些话最多保留 20,000 个字符，失败的消息最多保留 500 个。该投影的客户端视图是已连接的 agent 的 id 和名称，对其他所有会话则为 null，应用据此找到任务。`AgentTasks` 补充日志无法说明的内容：该 agent 或它的某个助手是否在运行、它让哪些命令继续运行，以及它此刻在问什么。它会记住调用已经告知过哪个问题，以及哪次留有命令继续运行的轮次结束，因此消息只回答已告知的问题，下一次等待则会越过那次结束。在 agent 压缩上下文期间到达的消息，在压缩及其后的轮次结束之前都算作正在工作。`user-questions/request` 和 `approval/request` 的前置监听器会登记任务的 agent 的每个未决请求，并把它继续传递，因此用户的窗口也会显示它。带有 intent 的问题（例如计划的审阅）算作用户的决定。没有窗口能够显示问题时，监听器会为已连接的 agent 保留该问题。
 
 等待会在会话的每个事件以及其 agent 的每次变化时醒来，工作以外的状态只有在持续了 `settleMs` 之后才会被报告。
 
@@ -137,7 +139,7 @@ WASD Engine 的 agent 用 `ask_user_question` 提出的问题会作为调用结�
 
 #### Token 影响
 
-三个声明约为 2,750 个字符的 JSON，指令中的那一行为 107 个字符，指南约 1,400 个字符。
+三个声明约为 2,850 个字符的 JSON，指令中的那一行为 107 个字符，指南约 1,450 个字符。
 
 #### KV Cache 影响
 
@@ -147,7 +149,7 @@ WASD Engine 的 agent 用 `ask_user_question` 提出的问题会作为调用结�
 
 #### 模型可见内容
 
-`agent_send` 说明这条消息的结果，例如 `WASD Engine's agent has started on "Frame drops". It says:`，后面是该 agent 的话，并说明该 agent 不会告知自己何时完成。`agent_wait` 说明该 agent 仍在工作、已经工作了多久以及最近说了什么；它问了什么，连同选项和回答方式；用户需要在 WASD Engine 中决定什么；或者它已经完成、用了多长时间，以及它的报告。被停止、中断或失败的任务会如实说明，并附上该 agent 最近说的话以及如何让它继续。模型从不看到 WASD Engine 的 agent 的工具调用或思考。
+`agent_send` 说明这条消息的结果，例如 `WASD Engine's agent has started on "Frame drops". It says:`，后面是该 agent 的话，并说明该 agent 不会告知自己何时完成。`agent_wait` 说明该 agent 仍在工作、已经工作了多久以及最近说了什么；它问了什么，连同选项和回答方式；用户需要在 WASD Engine 中决定什么；它结束了轮次但留有命令在运行，并列出这些命令；或者它已经完成、用了多长时间，以及它的报告。被停止、中断或失败的任务会如实说明，并附上该 agent 最近说的话以及如何让它继续。失败的原文如果提到模型背后的服务，会换成说明出了什么问题的文字，例如 `Its AI model is busy.`模型从不看到 WASD Engine 的 agent 的工具调用或思考。
 
 #### Token 影响
 
@@ -177,12 +179,11 @@ WASD Engine 的 agent 会在已连接的 agent 的每条消息之前读到一条
 
 这些限制界定了已连接的 agent 能让 WASD Engine 的 agent 做什么，是本包当前的约束。
 
-- **以名称区分 agent**——服务器通过 harness 发送的名称识别 agent，因此同一 agent 的两个窗口，或同一 harness 的两个 agent，共用它们的任务：同一项目中的同一标题就是同一个任务。
+- **以名称区分 agent**——服务器通过 harness 发送的名称识别 agent，因此同一 agent 的两个窗口，或同一 harness 的两个 agent，共用它们的任务：同一文件夹中的同一标题就是同一个任务。
 - **任务完成时没有消息**——两次调用之间没有任何内容送达已连接的 agent，因此它只有在调用 `agent_wait` 时才得知报告或问题；用户则会在 WASD Engine 中立即看到两者。
 - **只有文本**——消息不含图像；已连接的 agent 可以指出项目中的文件，由 WASD Engine 的 agent 自己打开。
 - **不限制任务数量**——已连接的 agent 可以开始任意数量的任务，每个任务都会消耗账号的 AI 用量。
 - **共用文件**——没有任何机制阻止两个 agent 修改同一个文件；工具的文字要求双方不要改动对方的工作。
-- **停止后作业继续运行**——`agent_stop` 结束该 agent 及其助手，但不结束它留在后台运行的命令，这些命令与用户自己停止时一样结束。
 - **窗口不会跟随**——新任务不会自行打开对话，因此窗口仍显示用户正在看的内容。
 
 <a id="dev-note"></a>

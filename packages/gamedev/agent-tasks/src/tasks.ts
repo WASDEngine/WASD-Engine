@@ -1,8 +1,9 @@
 /**
  * The tasks that connected agents give WASD Engine's own agent, each in a Session of its own: handing over a message,
- * waiting until the agent has something to tell, and stopping it. A task counts as worked on while its agent or one of the
- * agent's helpers runs, since a helper's result has the agent go on. What a task's agent said and how it ended comes from
- * the Session's log (`projection.ts`), so it can be asked for again at any time.
+ * waiting until the agent has something to tell, and stopping it. A task counts as worked on while its agent, one of the
+ * agent's helpers, or a command that the agent left in the background runs, since a helper's result and a command's end
+ * have the agent go on. What a task's agent said and how it ended comes from the Session's log (`projection.ts`), so it
+ * can be asked for again at any time.
  * @module @deepseek-ai/dsh-agent-tasks/src/tasks
  */
 import { randomUUID } from 'node:crypto'
@@ -10,6 +11,9 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { SessionRequestId } from '@deepseek-ai/dsh-api-session-controller/types'
 import { brandString } from '@deepseek-ai/dsh-brand'
+// Type-only: `ctx.jobs`, which the class reads where a Host composes it.
+import type {} from '@deepseek-ai/dsh-jobs'
+import type { JobView } from '@deepseek-ai/dsh-jobs/view'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { Session, SessionId } from '@deepseek-ai/dsh-session'
 // Type-only: `ctx.subagents`, which the class reads where a Host composes it.
@@ -18,7 +22,7 @@ import type {} from '@deepseek-ai/dsh-user-approval'
 import type {} from '@deepseek-ai/dsh-user-questions'
 import type { AskUserQuestionItem } from '@deepseek-ai/dsh-user-questions/types'
 import { connectedSender, type TaskEnd, type TaskState, type TaskWords } from './projection.ts'
-import { PendingRequests } from './requests.ts'
+import { PendingRequests, type OpenQuestion } from './requests.ts'
 import type { ConnectedAgent } from './types.ts'
 
 /** How long the class waits, in milliseconds. */
@@ -35,6 +39,8 @@ export interface TaskTimes {
 export type TaskProgress =
   /** It works, or one of its helpers does. */
   | { readonly kind: 'working' }
+  /** It ended its turn, and goes on once one of the commands that it left running in the background ends. */
+  | { readonly kind: 'waiting'; readonly commands: readonly string[] }
   /** It asks something that the connected agent can answer. */
   | { readonly kind: 'question'; readonly questions: readonly AskUserQuestionItem[] }
   /** It waits for the user, who alone may decide what it asks. */
@@ -70,6 +76,13 @@ export class AgentTasks {
   /** Wakes the waits of a task, by the task's Session. */
   private readonly waits = new Map<SessionId, Set<() => void>>()
   private readonly requests = new PendingRequests((session) => { this.changed(session) })
+  /**
+   * What the connected agent heard of: questions, the only ones that its messages answer, and ends of turns that left
+   * commands running, after which its next wait is for more than that.
+   */
+  private readonly told = new WeakSet<OpenQuestion | TaskEnd>()
+  /** Agents that read a message once other work on their Session, such as compacting it, is over. */
+  private readonly held = new WeakSet<Agent>()
   private readonly closing = new AbortController()
 
   /**
@@ -100,8 +113,8 @@ export class AgentTasks {
   }
 
   /**
-   * Hand the agent of a task a message, and wait for its first words about it. While the agent asks a question, the
-   * message is the answer.
+   * Hand the agent of a task a message, and wait for its first words about it. While the agent asks a question that an
+   * earlier result told, the message is the answer.
    * @param agent - the task's agent.
    * @param sender - the connected agent that writes.
    * @param text - the message.
@@ -113,8 +126,8 @@ export class AgentTasks {
   async send(agent: Agent, sender: ConnectedAgent, text: string, signal: AbortSignal): Promise<SentMessage> {
     signal.throwIfAborted()
     const before = this.stateOf(agent.session)
-    const question = this.requests.of(agent.id).find(request => request.kind === 'question')
-    if (question !== undefined) {
+    const question = this.openQuestion(agent)
+    if (question !== undefined && this.told.has(question)) {
       question.answer(text, sender.title)
       // Words from before the question are no answer to the message.
       const since = ({ latest }: TaskState): TaskWords | null => latest === before.latest ? null : latest
@@ -131,6 +144,7 @@ export class AgentTasks {
     })
     if (agent.status === 'running') agent.steer(message)
     else agent.followup(message)
+    if (agent.status !== 'running') this.hold(agent)
     // Reading a message clears the words from before it.
     const isRead = (state: TaskState): boolean => state.read.includes(message.id)
     const task = await this.wait(agent, this.times.firstWordsMs, signal, state => isRead(state) && state.latest !== null)
@@ -139,7 +153,8 @@ export class AgentTasks {
   }
 
   /**
-   * Wait until the agent of a task has something to tell: it ended its work, asks something, or, with `spoke`, said it.
+   * Wait until the agent of a task has something to tell: it ended its work, asks something, or, with `spoke`, said it. A
+   * turn that left commands running in the background is told once; the next wait is for what comes of them.
    * @param agent - the task's agent.
    * @param timeoutMs - longest wait for that while the agent works.
    * @param signal - ends the wait; the agent goes on.
@@ -157,20 +172,22 @@ export class AgentTasks {
     let held: { readonly kind: TaskProgress['kind']; readonly since: number } | undefined
     for (;;) {
       const task = this.look(agent)
-      const { kind } = task.progress
+      const { progress: { kind }, state } = task
+      const isNews = kind === 'waiting' ? state.ended !== null && !this.told.has(state.ended) : kind !== 'working'
       const now = performance.now()
       // An agent that ended a turn may start the next one at once, and one that said something may be done with it.
-      if (kind === 'working' && !spoke(task.state)) held = undefined
+      if (!isNews && !spoke(state)) held = undefined
       else if (held?.kind !== kind) held = { kind, since: now }
       const left = held === undefined ? until - now : held.since + this.times.settleMs - now
-      if (left <= 0) return task
+      if (left <= 0) return this.tell(agent, task)
       await this.change(agent.id, left, signal)
     }
   }
 
   /**
-   * Stop the agent of a task and its helpers, and withdraw the messages of connected agents that it has not read. What
-   * the user queued stays queued, as it does after the user's own stop.
+   * Stop the agent of a task, its helpers, and the commands that it left running in the background, and withdraw the
+   * messages of connected agents that it has not read. What the user queued stays queued, as it does after the user's own
+   * stop.
    * @param agent - the task's agent.
    * @param signal - ends the wait for them.
    * @returns whether anything worked, and the task once nothing does, or after {@link TaskTimes.stopMs}.
@@ -183,17 +200,23 @@ export class AgentTasks {
       const live = this.ctx.agents.get(agent.id)
       if (live === undefined) return { worked, task: this.look(agent) }
       // Again after each change: a turn that ends before its first step gives its messages back, and the end of a helper
-      // has the agent start a turn.
+      // or a command has the agent start a turn.
       for (const { id, source } of [...live.inbox.nextStep, ...live.inbox.nextTurn]) {
         if (connectedSender(source) !== undefined) live.inbox.remove(id)
       }
+      // Without its message, an agent that waited to read it starts nothing.
+      if (this.held.delete(live)) worked = true
       const left = until - performance.now()
-      if (!this.works(live) || left <= 0) return { worked, task: this.look(agent) }
-      worked = true
-      live.cancel({ kind: 'user' }, { keepInbox: true })
-      for (const helper of this.ctx.agents.list()) {
-        if (helper !== live && helper.status === 'running' && this.rootOf(helper) === live.id) helper.cancel({ kind: 'parent' })
+      const commands = this.commandsOf(live)
+      const works = this.works(live) || commands.length > 0
+      if (works) worked = true
+      if (!works || left <= 0) return { worked, task: this.tell(agent, this.look(agent)) }
+      // An idle agent's Session may be compacted at the moment, which a cancellation would end too.
+      if (live.status === 'running') live.cancel({ kind: 'user' }, { keepInbox: true })
+      for (const helper of this.helpersOf(live)) {
+        if (helper.status === 'running') helper.cancel({ kind: 'parent' })
       }
+      for (const command of commands) this.end(command, live)
       await this.change(agent.id, left, signal)
     }
   }
@@ -206,18 +229,71 @@ export class AgentTasks {
   }
 
   private progress(agent: Agent, state: TaskState): TaskProgress {
-    const requests = this.requests.of(agent.id)
-    const question = requests.find(request => request.kind === 'question')
+    const question = this.openQuestion(agent)
     if (question !== undefined) return { kind: 'question', questions: question.questions }
-    const decisions = requests.flatMap(request => request.kind === 'decision' ? [request.text] : [])
+    const decisions = this.requests.of(agent.id).flatMap(request => request.kind === 'decision' ? [request.text] : [])
     if (decisions.length > 0) return { kind: 'decision', decisions }
-    if (this.works(agent)) return { kind: 'working' }
-    return state.ended === null ? { kind: 'idle' } : { kind: 'ended', end: state.ended }
+    if (this.held.has(agent) || this.works(agent)) return { kind: 'working' }
+    const { ended } = state
+    if (ended === null) return { kind: 'idle' }
+    // An agent that was stopped or failed tells that, whatever still runs.
+    const commands = ended.kind === 'finished' || ended.kind === 'cut' ? this.commandsOf(agent) : []
+    return commands.length > 0 ? { kind: 'waiting', commands: commands.map(({ label }) => label) } : { kind: 'ended', end: ended }
+  }
+
+  /** The question that the agent of a task waits for, the oldest of several. */
+  private openQuestion(agent: Agent): OpenQuestion | undefined {
+    return this.requests.of(agent.id).find(request => request.kind === 'question')
+  }
+
+  /** Note what the connected agent hears of with this result. */
+  private tell(agent: Agent, task: TaskSnapshot): TaskSnapshot {
+    const { progress: { kind }, state } = task
+    const question = kind === 'question' ? this.openQuestion(agent) : undefined
+    if (question !== undefined) this.told.add(question)
+    if (kind === 'waiting' && state.ended !== null) this.told.add(state.ended)
+    return task
+  }
+
+  /** Count an agent that is idle although it was given a message as at work until it has read it. */
+  private hold(agent: Agent): void {
+    this.held.add(agent)
+    const release = (): void => {
+      this.held.delete(agent)
+      this.changed(agent.id)
+    }
+    void agent.whenIdle().then(release, release)
   }
 
   /** Whether an agent or one of its helpers works; a helper counts until its result reached the agent. */
   private works(agent: Agent): boolean {
-    return agent.status === 'running' || (this.ctx.get('subagents')?.capacityOf(agent).running ?? 0) > 0
+    if (agent.status === 'running') return true
+    const helpers = this.ctx.get('subagents')?.capacityOf(agent).running ?? 0
+    // A helper that was stopped with messages left to read rests until someone writes to it again.
+    const resting = this.helpersOf(agent).filter(({ status, inbox }) => status === 'idle' && inbox.nextStep.length + inbox.nextTurn.length > 0)
+    return helpers > resting.length
+  }
+
+  /** The live helpers of an agent, over any number of helpers between. */
+  private helpersOf(agent: Agent): Agent[] {
+    return this.ctx.agents.list().filter(helper => helper !== agent && this.rootOf(helper) === agent.id)
+  }
+
+  /** The commands that an agent left running in the background, whose end has it go on. */
+  private commandsOf(agent: Agent): JobView[] {
+    const jobs = this.ctx.get('jobs')?.list(agent.id) ?? []
+    return jobs.filter(({ owner, status }) => owner === agent.id && (status === 'running' || status === 'stopping'))
+  }
+
+  /** End a command that an agent left running in the background, unless that was asked of it before. */
+  private end({ id, status }: JobView, agent: Agent): void {
+    if (status !== 'running') return
+    try {
+      this.ctx.get('jobs')?.kill(id, agent.id, 'stopped by the agent that gave the task')
+    } catch (error) {
+      // The other commands and the agent have to stop all the same; the result says when the work goes on.
+      this.ctx.logger.warn(`agent-tasks: cannot end the background job "${id}": ${error instanceof Error ? error.message : String(error)}`)
+    }
   }
 
   /** Whether a connected agent gave an agent a task. */

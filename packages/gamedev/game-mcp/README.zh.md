@@ -89,7 +89,7 @@ tool_timeout_sec = 7200
 3. 在另一台电脑上，将 MCP 客户端的 Streamable HTTP 地址设为 `https://studio.example.test/mcp`，替换为实际代理名，必要时加上端口。发送 `Authorization: Bearer <private-token>`。项目和文件路径均使用运行 WASD Engine 的电脑上的绝对路径。如果 agent 需要编辑源文件，请单独配置文件访问。
 4. **撤销访问权限** 会移除专用令牌并通知运行中的调用停止。要轮换令牌，请先撤销再创建。已完成的文件修改会保留，agent 也可能已启动游戏或其他进程。
 
-专用网络访问默认关闭。只有正在监听的 Host 才能启用，每次只能启用一个名称。`<dataRoot>/private-<port>.json` 以 0600 权限保存主机名、授权 ID 和两个令牌的摘要。重启时只有端口和本地令牌都未改变才会恢复授权。只有创建令牌的设置窗口能收到一次专用令牌。专用网络连接有独立的客户端身份和 Session，窗口会列出这些 agent，直到撤销授权或重启。
+专用网络访问默认关闭。只有正在监听的 Host 才能启用，每次只能启用一个名称。`<dataRoot>/private-<port>.json` 以 0600 权限保存主机名、授权 ID 和两个令牌的摘要。重启时只有端口和本地令牌都未改变才会恢复授权。只有创建令牌的设置窗口能收到一次专用令牌。专用网络连接有独立的客户端身份和 Session，窗口会列出这些 agent，直到撤销授权。`<dataRoot>/private-<port>-agents.json`（同样为 0600 权限）让它们在重启后仍被列出，撤销授权时会删除该文件。
 
 ### 已连接 agent 获得的内容
 
@@ -136,7 +136,7 @@ Godot 调用以绝对路径指定项目：包含 `project.godot` 的文件夹、
 <a id="sessions-of-tasks"></a>
 ### 任务的 Session
 
-`call.tasks` 向 provider 提供任务的 Session，即已连接 agent 交给 WASD Engine 自身 agent 的任务所用的 Session，[`@deepseek-ai/dsh-agent-tasks`](../agent-tasks/README.zh.md) 就这样使用它们。`call.tasks.open(directory, title)` 解析任务的 Session 的活动 Agent，并在首次使用时创建该 Session；它的位置与该 agent 在这个文件夹中运行游戏的位置相同：包含该文件夹的已注册游戏项目，或为该文件夹新建的注册；对于[临时文件夹](#temporary-folders)中不属于任何游戏项目的文件夹，则是该文件夹本身。标题为 1 到 40 个字符，不含控制字符；只有大小写不同的标题指同一个任务；Session 的标题为 `<agent>: <title>`。任务与游戏从不共用 Session，即使游戏的 `session` 与任务的标题相同。`call.tasks.find(directory, title)` 既不创建 Session，也不创建游戏项目：它返回该 agent 在该位置最近十个任务的标题，以及该任务的活动 Agent，除非该 agent 在那里没有这个任务，或用户已归档或删除其 Session。`sessions.json` 把这些任务与该 agent 的其他 Session 一起保存，因此它们在重启后仍然保留。关于标题的错误不包含标题本身，因为失败调用的消息会报告给 WASD Engine 团队。
+`call.tasks` 向 provider 提供任务的 Session，即已连接 agent 交给 WASD Engine 自身 agent 的任务所用的 Session，[`@deepseek-ai/dsh-agent-tasks`](../agent-tasks/README.zh.md) 就这样使用它们。`call.tasks.open(directory, title)` 解析任务的 Session 的活动 Agent，并在首次使用时创建该 Session；它的位置与该 agent 在这个文件夹中运行游戏的位置相同：包含该文件夹的已注册游戏项目，或为该文件夹新建的注册；对于[临时文件夹](#temporary-folders)中不属于任何游戏项目的文件夹，则是该文件夹本身。任务的 agent 在从 `directory` 向上到该位置的文件夹之间，最近的一个本身就是检出或游戏的文件夹中工作：其中含有 `.git`（例如已连接 agent 在游戏项目内创建的 Git worktree），或含有使它成为游戏项目的文件；否则它在该位置的文件夹中工作。Host 无法把 Session 移到那里时会拒绝该任务，而不会让其 agent 修改调用未指明的文件。标题为 1 到 40 个字符，不含控制字符；在该文件夹中，只有大小写不同的标题指同一个任务，另一个文件夹中的同一标题则指另一个任务；Session 的标题为 `<agent>: <title>`。用户已归档或删除任务的 Session 时，`open` 会另建一个，并以 `startedOver` 说明这一点，因为其中的 agent 对之前的工作一无所知。任务与游戏从不共用 Session，即使游戏的 `session` 与任务的标题相同。`call.tasks.find(directory, title)` 既不创建 Session，也不创建游戏项目：它返回该 agent 在该文件夹中最近十个任务的标题，以及该任务的活动 Agent，除非该 agent 在那里没有这个任务，或用户已归档或删除其 Session。`sessions.json` 把这些任务与该 agent 的其他 Session 一起保存，因此它们在重启后仍然保留。关于标题的错误不包含标题本身，因为失败调用的消息会报告给 WASD Engine 团队。
 
 <a id="temporary-folders"></a>
 ### 临时文件夹
@@ -197,7 +197,7 @@ agent 会在一次性文件夹中测试和试验，例如 Claude Code 位于 `/t
 
 监听器只绑定 `127.0.0.1`。本地请求必须使用回环 Host、通过 MCP SDK 的 localhost Origin 检查，且访问 `/mcp` 时须携带本地令牌。只有本地 Host 可以访问 `/token-proof`。专用网络请求须使用已启用的完整 Host（可带端口），不带 Origin，且只能携带专用令牌访问 `/mcp`。使用回环 Host 且携带 `Forwarded`、`X-Forwarded-*`、`X-Real-IP` 或 `Via` 请求头时，服务器会拒绝请求，包括证明请求。转发请求头不授予任何权限。服务器以常数时间比较令牌，并在读取请求体前拒绝不符合条件的请求。被放行请求的 POST 请求体在 4 MiB 以内读取。配置的端口被占用时，服务器不会改为监听另一个端口，因为设置提示词中的端口只到下次启动前有效。它用一个对 `/token-proof` 的 GET 请求和一个随机挑战，向占用者索取以令牌为密钥对该挑战计算的 HMAC-SHA256；正在监听的服务器发送该值时不附带令牌，该值也不透露令牌的任何信息；每次尝试都会重新读取令牌文件，因为共享数据文件夹的另一个 WASD Engine 可能已更改它。在 `portHolderTimeoutMs` 内用该证明作答的占用者，是以相同令牌为同一批 agent 提供服务的另一个 WASD Engine：服务器处于待命状态，其视图处于 `standby` 状态，端点和提示词不变。不这样作答的占用者是其他程序：第一次遇到时，服务器会生成新令牌，使从 agent 那里拿到旧令牌的程序在服务器开始监听后无法使用，并在视图中请用户退出该程序，再重新设置 agent。无论哪种情况，服务器都会每隔 `portRetryMs` 再次尝试该端口，端口一空出就开始监听，无需重启。被放行的请求会立即计入见过的 agent，然后如[服务器指令](#server-instructions)所述等待组合，等待通过用 `ctx.get('loader')` 读到的 Loader 服务的 `await()` 进行。MCP SDK 的 `createMcpHandler` 为每个请求创建一个低层 MCP 服务器，以无状态方式提供 2026-07-28 协议修订版以及 2025 年的各修订版；其工具列表与指令取自当时的目录。服务器不声明 `tools.listChanged`，因此 agent 在两次调用之间不保持任何打开的请求：对于声明了列表变化的服务器，Claude Code 会保持一个打开的 `subscriptions/listen` 流；WASD Engine 退出后，它会在约 13 分钟内反复重试该服务器，然后在该会话余下的时间里不再使用它。没有这个流，agent 的会话就能在 WASD Engine 退出后继续存在，WASD Engine 再次打开后它的第一次调用会到达新的运行。agent 保留它连接时收到的工具列表：`call_game_tool` 可以调用其列表中没有的工具，而调用服务器已不再提供的工具时，服务器会回答没有这样的工具。
 
-无状态服务不保留连接，因此服务器自行识别每个请求的 agent：依据 2026-07-28 请求信封中的客户端信息、同一 User-Agent 较早发出的 `initialize` 请求中的客户端信息、User-Agent 的产品名，否则视为通用 agent。agent 的名称不会成为 Session 列表中的标题。设置面板显示用本地令牌调用过的 agent，最多八个；每当它们的顺序变化，服务器就把它们连同代表令牌的 SHA-256 摘要写入 `<dataRoot>/agents.json`（权限 0600），因此在令牌更换前，下次启动和处于待命状态的服务器都会列出它们。被拒绝但携带令牌格式之值的请求（令牌更换前设置的 agent 会发出这种请求）仅凭其 User-Agent 识别 agent；在同一 User-Agent 的请求携带该令牌之前，设置面板会请用户重新设置该 agent。
+无状态服务不保留连接，因此服务器自行识别每个请求的 agent：依据 2026-07-28 请求信封中的客户端信息、同一 User-Agent 较早发出的 `initialize` 请求中的客户端信息、User-Agent 的产品名，否则视为通用 agent。agent 的名称不会成为 Session 列表中的标题。设置面板显示用本地令牌调用过的 agent，最多八个；每当它们的顺序变化，服务器就把它们连同代表令牌的 SHA-256 摘要写入 `<dataRoot>/agents.json`（权限 0600），因此在令牌更换前，下次启动和处于待命状态的服务器都会列出它们。该文件还为最近 32 个 User-Agent 保留各自最近一次 `initialize` 给出的名称，因为使用 2025 修订版的 agent 若在 WASD Engine 重启期间保持连接，不会再次发送它：这样，它的调用仍能到达按其名称找到的游戏与任务的 Session。被拒绝但携带令牌格式之值的请求（令牌更换前设置的 agent 会发出这种请求）仅凭其 User-Agent 识别 agent；在同一 User-Agent 的请求携带该令牌之前，设置面板会请用户重新设置该 agent。
 
 | 文件 | 作用 |
 |---|---|
@@ -210,7 +210,7 @@ agent 会在一次性文件夹中测试和试验，例如 Claude Code 位于 `/t
 | [`src/projects.ts`](src/projects.ts) | `create_game_project`：其参数、默认位置、通过 `gameProjectController` 的创建，以及如何用每个引擎开始制作游戏 |
 | [`src/project-state.ts`](src/project-state.ts) | 游戏项目的文件夹里是否已有游戏，供 `gameMcp.projectState` 使用 |
 | [`src/clients.ts`](src/clients.ts) | agent 身份、已见过的 agent，以及发送旧令牌的 agent |
-| [`src/known-agents.ts`](src/known-agents.ts) | `agents.json`：用该令牌调用过的 agent，跨启动保留 |
+| [`src/known-agents.ts`](src/known-agents.ts) | `agents.json` 以及专用网络连接的同类文件：用令牌调用过的 agent 及其 User-Agent 给出的名称，跨启动保留 |
 | [`src/port-holder.ts`](src/port-holder.ts) | 向占用端口的程序发出的询问，以及证明路径 |
 | [`src/sessions.ts`](src/sessions.ts) | 已连接 agent 的 Session（包括它们交给 WASD Engine 自身 agent 的任务的 Session）与 `sessions.json` |
 | [`src/kit.ts`](src/kit.ts)、[`src/plugin-kit.ts`](src/plugin-kit.ts)、[`src/project-tools.ts`](src/project-tools.ts)、[`src/asset-library.ts`](src/asset-library.ts)、[`src/download.ts`](src/download.ts)、[`src/run-set.ts`](src/run-set.ts)、[`src/sheet.ts`](src/sheet.ts) | 供游戏工具插件使用的 `/kit` 入口：网关访问、调用的文件、结果的组成部分、以游戏项目文件夹为参数的工具、资源库插件共用的部分、游戏引擎与工具经过检查的下载、一组付费生成的运行器，以及编号联系表 |
@@ -302,7 +302,7 @@ agent 会在一次性文件夹中测试和试验，例如 Claude Code 位于 `/t
 - **指令被 harness 截断**——Claude Code 只把指令的前 4,096 个字符交给它的模型，因此指令只有概述，指南只能通过 `search_game_tools` 到达 agent，而概述必须容纳在其中：在随附的十六个 provider 下，概述为 4,027 个字符（包括 `wasd` 那一行中的 Explore 地址和 `godot` 那一行中的 Godot 版本），不缩短其他描述，新 provider 的那一行只剩 69 个字符可用；某次注册使概述变长超限时，服务器会发出警告。概述超长时，先被截掉的是告诉 agent 指令完整的最后一行，然后是插件列表的末尾。
 - **agent 只连接一次**——Claude Code 在会话开始时连接 MCP 服务器，这次尝试失败后不会再试，因此在 WASD Engine 关闭时开始的会话没有 WASD Engine 的工具，直到用户用 `/mcp` 重新连接该服务器或开始新的会话；在没有 agent 调用过时，设置面板会这样提示。调用在 WASD Engine 关闭期间失败的会话会在约 13 分钟内反复重试该服务器，然后同样停止。
 - **启动时的等待**——在 WASD Engine 启动期间连接的 agent 会等待插件加载，最多等待 `readyTimeoutMs`；更晚才加载完的插件，以及在其 MCP 服务器启动之前的 Blender 的工具，不在该 agent 的概述中（MCP 只发送一次概述），也不在它保留的工具列表中，它们通过 `search_game_tools` 和 `call_game_tool` 到达该 agent。
-- **无状态服务**——同一 agent 的两个实例在每个项目中共用它的 Session、项目默认值与游戏，除非它们的 Godot 或 Unreal 调用给出不同的 `session` 名称；它们对 Blender 工具的调用若未给出 `session`，则每个 `project` 共用一个 worker，未给出 `project` 时全部共用一个。它们也共用该 agent 的[任务](#sessions-of-tasks)，因此同一项目中的同一标题对两者都是同一个任务。
+- **无状态服务**——同一 agent 的两个实例在每个项目中共用它的 Session、项目默认值与游戏，除非它们的 Godot 或 Unreal 调用给出不同的 `session` 名称；它们对 Blender 工具的调用若未给出 `session`，则每个 `project` 共用一个 worker，未给出 `project` 时全部共用一个。它们也共用该 agent 的[任务](#sessions-of-tasks)，因此同一文件夹中的同一标题对两者都是同一个任务。
 - **2025 客户端的取消**——使用 2025 修订版的客户端以 `notifications/cancelled` 请求取消调用，该请求到达的是另一个独立的服务器，无法到达正在运行的调用，因此调用只会在其请求关闭或其工具的时限到达时结束。
 - **按 provider 而非按工具**——`spendsUsage` 标记整个 provider，因此关于用量已用完的文本会一并列出它的所有工具，包括少数不花费用量、仍可继续运行的工具，例如 `elevenlabs_voices` 和 `reference_save`。
 - **确认页面按进程有效**——封存确认状态的密钥存在于服务器进程中，因此 Host 重启后的重试会收到一个请 agent 再次调用该工具的错误结果；客户端展示过的页面仍然有效，指明该页面的工具可以列出等待确认的内容，`wasd_server_status` 即是如此。

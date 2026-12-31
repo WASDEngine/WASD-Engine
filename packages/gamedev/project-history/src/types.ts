@@ -166,10 +166,10 @@ export interface ProjectStatusView {
   readonly directory: string
   /**
    * The project's id, once it has one. For a `temporary` folder, the id of the backup that an earlier release made of it,
-   * while the account holds one.
+   * while the account holds one that no other computer works on.
    */
   readonly projectId: ProjectId | null
-  /** The project's name: its folder's name. */
+  /** The project's name: its folder's name, or for the backup of a `temporary` folder the name that the account has for it. */
   readonly name: string
   /** Whether this computer keeps its versions. */
   readonly history: HistoryState

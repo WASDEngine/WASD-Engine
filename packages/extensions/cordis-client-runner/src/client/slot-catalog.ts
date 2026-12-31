@@ -3070,12 +3070,9 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
       },
     ],
     ownerProps: [
-      '/** A question to anyone who can answer it. */\nexport interface PendingQuestion {\n  readonly kind: \'question\'\n  readonly questions: readonly AskUserQuestionItem[]\n  /**\n   * Answer every question of the request with one text and withdraw the request from the user.\n   * @param text - the answer; one that is the label of a question\'s option picks that option.\n   * @param sender - display name of the connected agent, which the answer names where the text is no option.\n   */\n  answer(text: string, sender: string): void\n}',
       '/**\n * A request narrowed to the `plan-review` presentation intent: everything the\n * decision card renders and answers with, so the panel never re-reads the\n * request fields. `approve` and `decline` are the asker\'s own options — an\n * answer must carry one of those labels verbatim — and `plan` is the markdown\n * body under review.\n */\nexport interface PlanReview {\n  /** The reviewed question\'s id, echoed in the answer. */\n  id: string\n  /** The question text, kept as the card\'s accessible name. */\n  question: string\n  /** The plan markdown under review. */\n  plan: string\n  /** Logged tool invocation used to reopen this plan. */\n  callId?: ToolCallId\n  /** The option that approves the plan. */\n  approve: QuestionOption\n  /** The option that declines it; absent when the asker offered no other option. */\n  decline?: QuestionOption\n}',
     ],
-    ownerPropsReferences: [
-      'AskUserQuestionItem',
-    ],
+    ownerPropsReferences: [],
     standardProps: [
       'useRemoteAccess: (action: RemoteEndpoint) => boolean',
       'useResource: UseResource',
@@ -6853,7 +6850,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     kind: 'single',
     scope: 'root',
     summary: 'Optional content anchored above the launcher row at the launcher row\'s full width.',
-    doc: 'Optional content anchored above the launcher row at the launcher row\'s\nfull width. The row takes the content\'s height, or none in a window lower\nthan 660px, where the content floats over the sidebar list; the shell\nhides it in the rail without unmounting it.',
+    doc: 'Optional content anchored above the launcher row at the launcher row\'s\nfull width. The row takes the content\'s height, or none in a window lower\nthan 736px, where the content floats over the sidebar list; the shell\nhides it in the rail without unmounting it.',
     registerOptions: [],
     ownerProps: [
       '/** Settings navigation for the row above the launcher row. */\nexport interface SettingsNoticeOwnerProps {\n  /** @param sectionId - section to open; absent uses the shell\'s default section. */\n  openSettings: (sectionId?: string) => void\n}',

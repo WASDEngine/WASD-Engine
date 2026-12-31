@@ -27,7 +27,7 @@ import type {} from '@deepseek-ai/dsh-game-engines'
 import type {} from '@deepseek-ai/dsh-game-mcp'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import { AccountApiError, type AccountAccess } from './account-api.ts'
-import { AGENT_WORKTREE_FOLDERS } from './agent-worktrees.ts'
+import { AGENT_WORKTREE_FOLDERS, inAgentWorktree } from './agent-worktrees.ts'
 import { gitAtLeast, retryingLookup } from './git.ts'
 import { HistoryError, Project, ProjectHistory, versionId, Work, type ClosingWait } from './history.ts'
 import { handoffMessage, noteMessage, type NoteCause } from './notes.ts'
@@ -218,6 +218,14 @@ declare module '@deepseek-ai/cordis' {
   }
 }
 
+/** What a Session's open turn works on; neither field is set for a folder without a game. */
+interface OpenTurn {
+  /** The game project of the turn's folder, whose versions the turn's start and end save. */
+  readonly project?: Project
+  /** For a turn in a coding agent's worktree, the game project that the worktree was made from, once opened. */
+  readonly original?: Promise<Project | undefined>
+}
+
 /** A note about changed files, kept for Sessions that resume later in this run. */
 interface PendingNote {
   readonly at: number
@@ -275,8 +283,8 @@ export default class ProjectHistoryService extends TypertRemoteService {
   private readonly history: ProjectHistory
   private readonly sync: SyncEngine
   private readonly config: Config
-  /** The project of each Session's open turn, once opened. */
-  private readonly turns = new Map<string, Promise<Project | undefined>>()
+  /** Each Session's open turn, once its project is open. */
+  private readonly turns = new Map<string, Promise<OpenTurn>>()
   /** The first line of each open turn's prompt, by Session id. */
   private readonly labels = new Map<string, string>()
   private readonly notes: PendingNote[] = []
@@ -355,7 +363,7 @@ export default class ProjectHistoryService extends TypertRemoteService {
     // A connected agent changes a game without turns, so each of its game tool calls in the game counts as work there.
     ctx.on('game-mcp/tool-result', (result) => {
       const directory = result.agent === undefined ? undefined : this.directoryOf(result.agent.session)
-      if (directory !== undefined) this.workedIn(directory)
+      if (directory !== undefined) void this.workedIn(directory)
     })
     // A tool of a turn runs once the version that starts the turn is saved, so the version holds the files before it.
     ctx.on('tools/pre-execute', async (exec, next) => {
@@ -399,8 +407,10 @@ export default class ProjectHistoryService extends TypertRemoteService {
     signal.throwIfAborted()
     const opened = await this.history.open(absolute(directory))
     if (!(opened instanceof Project)) {
-      const projectId = opened.state === 'temporary' ? await this.sync.leftBackup(directory) ?? null : null
-      return { directory, projectId, name: basename(directory), history: opened.state, sync: { state: 'off' }, revision: 0 }
+      const left = opened.state === 'temporary' ? await this.sync.leftBackup(directory) : undefined
+      return {
+        directory, projectId: left?.id ?? null, name: left?.name ?? basename(directory), history: opened.state, sync: { state: 'off' }, revision: 0,
+      }
     }
     opened.lastViewed = Date.now()
     let sync = this.sync.view(opened)
@@ -716,7 +726,7 @@ export default class ProjectHistoryService extends TypertRemoteService {
         if (event.data.source.kind !== 'user' || this.labels.has(session.id) || started === undefined) return
         this.labels.set(session.id, event.data.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n'))
         // The user's own prompt continues the game on this computer, taking it from another computer that holds it.
-        void started.then((project) => {
+        void started.then(({ project }) => {
           if (project !== undefined) this.sync.claim(project, true)
         })
         return
@@ -734,19 +744,16 @@ export default class ProjectHistoryService extends TypertRemoteService {
     const directory = this.directoryOf(session)
     if (directory === undefined) return
     this.labels.delete(session.id)
-    const started = this.history.open(directory).then(async (opened) => {
-      if (!(opened instanceof Project)) {
-        if (opened.state === 'temporary') this.workedIn(directory)
-        return undefined
-      }
+    const started = this.history.open(directory).then(async (opened): Promise<OpenTurn> => {
+      if (!(opened instanceof Project)) return opened.state === 'temporary' ? { original: this.workedIn(directory) } : {}
       // A newer version from another computer replaces a copy that fell behind before the turn's first tool runs.
       await this.sync.catchUp(opened, this.config.turnSyncWaitMs)
       await this.history.turnStarted(opened, session.id, turn)
       this.sync.claim(opened, false)
-      return opened
-    }).catch((error: unknown) => {
+      return { project: opened }
+    }).catch((error: unknown): OpenTurn => {
       if (!this.work.closing.aborted) this.ctx.logger.warn(`project-history: the turn in ${directory} has no versions: ${messageOf(error)}`)
-      return undefined
+      return {}
     })
     this.turns.set(session.id, started)
     void this.work.track(started)
@@ -758,7 +765,11 @@ export default class ProjectHistoryService extends TypertRemoteService {
     this.turns.delete(session.id)
     const label = this.labels.get(session.id) ?? ''
     this.labels.delete(session.id)
-    this.background(started.then(async (project) => {
+    this.background(started.then(async ({ project, original }) => {
+      // An agent often merges its worktree as the last step of a turn, long after the turn's start counted as work, and may
+      // delete the worktree then.
+      const merged = await original
+      if (merged !== undefined) merged.lastActivity = Date.now()
       if (project === undefined) return
       this.history.prompted(project, session.id, label)
       if (await this.history.turnEnded(project, session.id, turn) !== undefined) this.syncSoon(project)
@@ -769,13 +780,19 @@ export default class ProjectHistoryService extends TypertRemoteService {
    * Count work in a folder as work on its game project, so the versions saved between turns keep the changes and the sync
    * backs them up. Work in a coding agent's worktree counts for the project that the worktree was made from, which gets
    * the changes once the agent merges them.
+   * @param directory - the folder.
+   * @returns the project, or undefined for a folder without one and when opening it failed, which is reported.
    */
-  private workedIn(directory: string): void {
-    if (this.work.closing.aborted) return
-    this.background(this.history.open(directory).then(async (opened) => {
+  private async workedIn(directory: string): Promise<Project | undefined> {
+    if (this.work.closing.aborted) return undefined
+    const opening = this.history.open(directory).then(async (opened) => {
       const project = !(opened instanceof Project) && opened.state === 'temporary' ? await this.history.openOriginal(directory) : opened
-      if (project instanceof Project) project.lastActivity = Date.now()
-    }), 'opening the game project that an agent works on')
+      if (!(project instanceof Project)) return undefined
+      project.lastActivity = Date.now()
+      return project
+    })
+    this.background(opening, 'opening the game project that an agent works on')
+    return await opening.catch(() => undefined)
   }
 
   /** A Session that ends while its turn is open leaves no turn open in its project. */
@@ -784,8 +801,8 @@ export default class ProjectHistoryService extends TypertRemoteService {
     this.turns.delete(session.id)
     this.labels.delete(session.id)
     for (const note of this.notes) note.delivered.delete(session.id)
-    const project = await started
-    project?.turns.delete(session.id)
+    const open = await started
+    open?.project?.turns.delete(session.id)
   }
 
   /** Save the changes made between turns in projects in use. */
@@ -851,6 +868,8 @@ export default class ProjectHistoryService extends TypertRemoteService {
       if (directory === undefined) return
       const real = await realpath(directory).catch(() => directory)
       if (!inside(real, note.directory) || note.delivered.has(session.id)) return
+      // A worktree in the game's folder is a checkout of its own, whose files stayed as they were.
+      if (inAgentWorktree(real) && !inAgentWorktree(note.directory)) return
       agent.inject(noteMessage(note.cause, note.changed, this.config.noteMaxFiles, note.kept))
       note.delivered.add(session.id)
     } catch (error) {

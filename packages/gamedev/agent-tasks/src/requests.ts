@@ -4,11 +4,13 @@
  * kept.
  * @module @deepseek-ai/dsh-agent-tasks/src/requests
  */
+import { once } from 'node:events'
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { AskUserQuestionAnswer, AskUserQuestionItem, AskUserQuestionRequestEvent } from '@deepseek-ai/dsh-user-questions/types'
 
 /** A question to anyone who can answer it. */
-export interface PendingQuestion {
+export interface OpenQuestion {
   readonly kind: 'question'
   readonly questions: readonly AskUserQuestionItem[]
   /**
@@ -20,14 +22,14 @@ export interface PendingQuestion {
 }
 
 /** A decision of the user. */
-export interface PendingDecision {
+export interface OpenDecision {
   readonly kind: 'decision'
   /** What the user decides. */
   readonly text: string
 }
 
 /** One request that the agent of a task waits for. */
-export type PendingRequest = PendingQuestion | PendingDecision
+export type OpenRequest = OpenQuestion | OpenDecision
 
 type AnswerItem = AskUserQuestionAnswer['answers'][number]
 
@@ -37,9 +39,21 @@ function answerTo({ id, options }: AskUserQuestionItem, text: string, sender: st
   return option === undefined ? { id, selected: [], custom: `${sender}: ${answer}` } : { id, selected: [option.label] }
 }
 
+/**
+ * Leave a question to the connected agent alone when no window of WASD Engine can show it to the user.
+ * @param failure - why the user cannot be asked.
+ * @param signal - ends the wait once the question is answered or withdrawn.
+ * @returns never; rejects with the signal's reason once it aborts, and with any other failure at once.
+ */
+async function withoutUser(failure: unknown, signal: AbortSignal): Promise<never> {
+  if (!(failure instanceof HarnessError) || failure.code !== 'NO_PROVIDER') throw failure
+  if (!signal.aborted) await once(signal, 'abort')
+  throw signal.reason
+}
+
 /** The pending requests of every task, by the Session of the task. */
 export class PendingRequests {
-  private readonly sessions = new Map<SessionId, Set<PendingRequest>>()
+  private readonly sessions = new Map<SessionId, Set<OpenRequest>>()
 
   /** @param changed - called with a task's Session whenever its pending requests change. */
   constructor(private readonly changed: (session: SessionId) => void) {}
@@ -49,7 +63,7 @@ export class PendingRequests {
    * @param session - the task's Session.
    * @returns the requests, the oldest first.
    */
-  of(session: SessionId): readonly PendingRequest[] {
+  of(session: SessionId): readonly OpenRequest[] {
     return [...this.sessions.get(session) ?? []]
   }
 
@@ -59,7 +73,7 @@ export class PendingRequests {
    * @param request - the request, whose signal also ends for the listeners behind `ask` once the question is settled.
    * @param ask - ask the user.
    * @returns the answer.
-   * @throws as `ask` does.
+   * @throws as `ask` does, except where nobody can ask the user: then the question waits for the connected agent.
    */
   async question(
     session: SessionId,
@@ -69,8 +83,9 @@ export class PendingRequests {
     const { questions } = request
     const { promise, resolve } = Promise.withResolvers<AskUserQuestionAnswer>()
     const settled = new AbortController()
-    request.signal = request.signal === undefined ? settled.signal : AbortSignal.any([request.signal, settled.signal])
-    const pending: PendingQuestion = {
+    const signal = request.signal === undefined ? settled.signal : AbortSignal.any([request.signal, settled.signal])
+    request.signal = signal
+    const pending: OpenQuestion = {
       kind: 'question',
       questions,
       answer: (text, sender) => {
@@ -81,7 +96,7 @@ export class PendingRequests {
     }
     return this.hold(session, pending, async () => {
       try {
-        return await Promise.race([promise, ask()])
+        return await Promise.race([promise, ask().catch((failure: unknown) => withoutUser(failure, signal))])
       } finally {
         // Takes the question off the user's screen once the connected agent answered it.
         settled.abort()
@@ -101,7 +116,7 @@ export class PendingRequests {
     return this.hold(session, { kind: 'decision', text }, ask)
   }
 
-  private async hold<T>(session: SessionId, request: PendingRequest, ask: () => Promise<T>): Promise<T> {
+  private async hold<T>(session: SessionId, request: OpenRequest, ask: () => Promise<T>): Promise<T> {
     const pending = this.sessions.get(session) ?? new Set()
     pending.add(request)
     this.sessions.set(session, pending)
@@ -113,7 +128,7 @@ export class PendingRequests {
     }
   }
 
-  private release(session: SessionId, request: PendingRequest): void {
+  private release(session: SessionId, request: OpenRequest): void {
     const pending = this.sessions.get(session)
     if (pending?.delete(request) !== true) return
     if (pending.size === 0) this.sessions.delete(session)

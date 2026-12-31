@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v1.3.3/api-key-withdrawn/guide.md
+/:
+  en: 7d27ea91c1782112
+  zh: ef77fd4e75764bd2
+/the-account-sign-in-replaces-api-tokens:
+  en: 278394bb2839b016
+  zh: d406f66a704d205b
+/the-account-sign-in-replaces-api-tokens/change:
+  en: 356f75dd809df1c4
+  zh: 780032a8176fbe1e
+/the-account-sign-in-replaces-api-tokens/migration:
+  en: a642066c89d97719
+  zh: 11acd89e40b14871

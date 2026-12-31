@@ -44,7 +44,7 @@ dsh --profile web --no-open --port 8080
 
 登录页将令牌输入与配对申请分成独立卡片。可粘贴登录链接或其中的令牌；登录链接可在已登录设备的设置 → 远程连接中复制。只有登录链接或令牌格式正确时“继续”才可用；不可用时激活按钮会显示校验提示。编辑输入内容会关闭提示，只有再次尝试提交时才重新显示。令牌被拒绝时显示占满内容宽度的错误横幅，与配对失败横幅一致。申请访问前即可看到配对操作说明。其他浏览器可以从此页申请访问。在已登录浏览器的**设置 → 远程连接**中核对显示码并批准后，申请浏览器会自动进入应用。[浏览器配对](../../client/remote-connection/README.zh.md)说明审批规则与申请限制。
 
-WASDEngine 覆盖层 `wasdengine/first-run.cordis.patch.yml` 移除**设置 → 模型**与 API Key 步骤（`apiKeyEntry: false`），因此账号登录是 Web UI 唯一要求的凭据，也是 WASD Engine 服务唯一接受的凭据。API Key 路由从启动环境读取 `WASDENGINE_API_KEY`，仅适用于接受密钥的其他部署。默认模型为 `deepseek-official` / `deepseek-flash`（DeepSeek-V4.1-Flash）。[DeepSeek 插件](../../llm/llm-deepseek/README.zh.md#endpoint-and-wire-format)使用 Messages API。
+WASDEngine 覆盖层 `wasdengine/first-run.cordis.patch.yml` 移除**设置 → 模型**与 API Key 步骤（`apiKeyEntry: false`），因此账号登录是 Web UI 唯一要求的凭据，也是 WASD Engine 服务唯一接受的凭据。API Key 路由从启动环境读取 `WASDENGINE_ORIGIN_API_KEY`，仅适用于接受密钥的其他部署。默认模型为账号的 `deepseek-account` / `deepseek-flash`（DeepSeek-V4.1-Flash）；早期版本保存的默认模型与会话若指向 API Key 路由，会在该路由没有密钥时[改用此默认路由](../../api/session-controller/README.zh.md#session-media-references)。[DeepSeek 插件](../../llm/llm-deepseek/README.zh.md#endpoint-and-wire-format)使用 Messages API。
 
 已保存的模型选择覆盖组合默认值。开启 API Key 输入时，**设置 → 模型**显示 **DeepSeek**，其设置卡接受兼容 Messages 的 API 地址与凭据引用。
 

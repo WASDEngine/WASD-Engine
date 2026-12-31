@@ -42,8 +42,8 @@ import { createServerSource, type ServerSource } from './source.ts'
 import { SenderLine, senderName, taskNoteDefinition } from './task-messages.tsx'
 import { WorkflowToggle, type WorkflowToggleInjected } from './WorkflowToggle.tsx'
 
-/** Services required before the Remote contribution mounts; the last one gives the projects view its Session states. */
-export const inject = ['remote', 'slots', 'locale', 'remoteAccess', 'configForms', 'uiSession.sessionStatus']
+/** Services required before the Remote contribution mounts; the last two give the projects view its Session states. */
+export const inject = ['remote', 'slots', 'locale', 'remoteAccess', 'configForms', 'uiSession', 'uiSession.sessionStatus']
 
 /** Id of the Other agents section of Settings. */
 const SECTION_ID = 'other-agents'
@@ -235,16 +235,24 @@ function registerUi(ctx: Context): void {
     yield whileAgentWorkflow('sidebar.footer.action', () => ctx.slots.register({
       name: 'sidebar.footer.action', id: SIDEBAR_SETUP_ID, order: SIDEBAR_SETUP_ORDER, locale: NS, inject: injected,
     }, AgentSetupLink))
-    yield whileAgentWorkflow('main', () => ctx.slots.register({
-      name: 'main', key: CONVERSATION_PANEL, priority: -1, locale: NS, inject: projectsInjected,
-      children: {
-        'game-mcp.projects.actions': { kind: 'list', scope: 'root' },
-        'game-mcp.projects.cover': { kind: 'single', scope: 'root' },
-        'game-mcp.projects.play': { kind: 'single', scope: 'root' },
-        'game-mcp.start.engine': { kind: 'single', scope: 'root' },
-        'game-mcp.projects.areas': { kind: 'single', scope: 'root' },
-      },
-    }, AgentProjects))
+    yield whileAgentWorkflow('main', () => {
+      const unregister = ctx.slots.register({
+        name: 'main', key: CONVERSATION_PANEL, priority: -1, locale: NS, inject: projectsInjected,
+        children: {
+          'game-mcp.projects.actions': { kind: 'list', scope: 'root' },
+          'game-mcp.projects.cover': { kind: 'single', scope: 'root' },
+          'game-mcp.projects.play': { kind: 'single', scope: 'root' },
+          'game-mcp.start.engine': { kind: 'single', scope: 'root' },
+          'game-mcp.projects.areas': { kind: 'single', scope: 'root' },
+        },
+      }, AgentProjects)
+      // The Session stays the main view's behind the projects view, whose tiles say how the user's tasks ended.
+      const uncover = ctx.uiSession.sessionStatus.coverMainView()
+      return () => {
+        uncover()
+        unregister()
+      }
+    })
     // The Build page's switch between the built-in agent and the user's own agent: the conversation header shows it
     // while the user builds in WASD Engine's Sessions, in its title row's trailing seat without a Session and in the
     // Session header's with one, and the projects view, which shadows that header, its own.

@@ -2,7 +2,7 @@
 import { Service, type Context } from '@deepseek-ai/cordis'
 import type { ISessions, SessionBinding, SessionListState, SessionSummary } from '@deepseek-ai/dsh-api-session-controller/client'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
-import { notifySubscribers } from '@deepseek-ai/dsh-client-store'
+import { createSnapshotStore, notifySubscribers } from '@deepseek-ai/dsh-client-store'
 import type { HostObservable, SnapshotSelectorHook } from '@deepseek-ai/dsh-client-ui-slots/client'
 // Type-only service merge for ctx.slots.
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
@@ -20,7 +20,7 @@ export interface SessionStatus {
   readonly pendingInteraction: SessionPendingInteraction | undefined
   /**
    * Host-confirmed unread completion or explicit unread mark; an unacknowledged completion of the open Session the
-   * visible, focused main view retains is not shown until the view leaves it.
+   * visible, focused main view retains is not shown until the view leaves it or another view covers it.
    */
   readonly completionUnread: boolean
   /** Latest unread completion ended with an execution error this Host observed. */
@@ -57,6 +57,13 @@ export class UiSessionStatus extends Service implements HostObservable<SessionSt
   private viewedOpenState: string | undefined
   private releaseViewed = (): void => {}
   private readonly statusListeners = new Set<() => void>()
+  private readonly covers = new Set<object>()
+  private readonly coveredState = createSnapshotStore(false, { flush: 'sync' })
+  /**
+   * Whether another view covers the main view, which the reading acknowledgements follow (WASD Engine).
+   * @internal
+   */
+  readonly mainViewCovered: HostObservable<boolean> = this.coveredState
   /**
    * Package-internal Client copy of the Host reading records, which the reading installer follows into.
    * @internal
@@ -90,6 +97,7 @@ export class UiSessionStatus extends Service implements HostObservable<SessionSt
       const disposePending = pendingInteractions.subscribe(() => { this.publishStatus() })
       const disposeReading = reading.state.subscribe(() => { this.publishStatus() })
       const disposeView = watchViewVisibility(() => { this.publishStatus() })
+      const disposeCovered = this.coveredState.subscribe(() => { this.publishStatus() })
       this.reconcileStatus()
       return () => {
         disposeStatus()
@@ -97,6 +105,7 @@ export class UiSessionStatus extends Service implements HostObservable<SessionSt
         disposePending()
         disposeReading()
         disposeView()
+        disposeCovered()
         this.releaseViewed()
       }
     }, 'session-status: Session status table')
@@ -126,6 +135,21 @@ export class UiSessionStatus extends Service implements HostObservable<SessionSt
    */
   async mark(sessionId: SessionId, unread: boolean): Promise<void> {
     await this.reading.mark(sessionId, unread)
+  }
+
+  /**
+   * Count the main view's Session as out of sight while another view covers it, though the main view keeps it, so that
+   * its completions stay unread until the main view shows again (WASD Engine).
+   * @returns ends this cover; the main view shows again once no cover is left.
+   */
+  coverMainView(): () => void {
+    const cover = {}
+    this.covers.add(cover)
+    this.coveredState.set(true)
+    return () => {
+      this.covers.delete(cover)
+      this.coveredState.set(this.covers.size > 0)
+    }
   }
 
   private observeRunning(sessionId: SessionId, running: boolean): void {
@@ -175,7 +199,9 @@ export class UiSessionStatus extends Service implements HostObservable<SessionSt
     const reading = this.reading.state.getSnapshot().items
     const list = this.sessions.list.getSnapshot()
     // The visible, focused main view acknowledges its open Session's completions; hiding them meanwhile avoids a flash.
-    const viewing = viewVisible() && this.viewedOpenState === 'open' ? this.viewedBinding?.sessionId : undefined
+    const viewing = viewVisible() && !this.coveredState.getSnapshot() && this.viewedOpenState === 'open'
+      ? this.viewedBinding?.sessionId
+      : undefined
     const ids = new Set<SessionId>([
       ...(Object.keys(list.byId) as SessionId[]),
       ...this.running.keys(),

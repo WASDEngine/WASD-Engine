@@ -43,6 +43,7 @@ const repoRoot = resolve(webAppDir, '../../..')
 
 /** The fork's patch files, by bundle package, in the order they close that bundle's `dsh.bundle.patch` list. */
 const FORK_PATCHES: Readonly<Record<string, readonly string[]>> = {
+  '@deepseek-ai/dsh-acp-app': ['./wasdengine/account-route.cordis.patch.yml'],
   '@deepseek-ai/dsh-base': ['./wasdengine/gateway.cordis.patch.yml'],
   '@deepseek-ai/dsh-sdk-minimal': ['./wasdengine/gateway.cordis.patch.yml'],
   '@deepseek-ai/dsh-web-app': [
@@ -143,6 +144,13 @@ const SKILLS = ['devlog-video', 'game-design-doc', 'game-look', 'game-ui', 'godo
  */
 const INSTALLED_SKILL_ROOT = 'C:\\Users\\abcdefghijklmnopqrst\\AppData\\Local\\Programs\\WASD Engine\\resources\\app.asar\\dsh\\node_modules\\@deepseek-ai\\dsh-web-app\\wasdengine\\skills'
 
+/**
+ * The variable that holds the key of another deployment at WASDENGINE_ORIGIN. It is not WASDENGINE_API_KEY, which held
+ * an API token through v1.3.3: a key on that route lets the introduction finish without a sign-in, and the WASDEngine
+ * service refuses every key.
+ */
+const DEPLOYMENT_KEY = 'WASDENGINE_ORIGIN_API_KEY'
+
 /** Production Platform origin when no trusted environment layer sets WASDENGINE_ORIGIN. */
 const PLATFORM_ORIGIN = 'https://app.wasdengine.com'
 
@@ -193,6 +201,11 @@ const TARGETS: Readonly<Record<string, { name: string; schema: readonly string[]
     name: '@deepseek-ai/dsh-agent-preset-registry',
     schema: ['packages/preset/agent-preset-registry/src/preset.ts'],
   },
+  'agent-default-model': {
+    name: '@deepseek-ai/dsh-agent-default-model',
+    schema: ['packages/core/agent-default-model/src/index.ts'],
+  },
+  acp: { name: '@deepseek-ai/dsh-acp', schema: ['packages/acp/acp/src/index.ts'] },
   'workspace-controller': {
     name: '@deepseek-ai/dsh-api-workspace-controller',
     schema: ['packages/api/workspace-controller/src/index.ts'],
@@ -208,13 +221,17 @@ const TARGETS: Readonly<Record<string, { name: string; schema: readonly string[]
 }
 
 /**
- * Rows the fork configures only in the web-app bundle: the preset registry's default names the `gamedev` preset, which
- * only that bundle declares, so a profile without it keeps upstream's row.
+ * Rows the fork configures only in the web-app bundle, so a profile without it keeps upstream's: the preset registry's
+ * default names the `gamedev` preset, which only that bundle declares, and the default model is the signed-in account's,
+ * which `headless` never reaches.
  */
-const WEB_APP_TARGETS: ReadonlySet<string> = new Set(['agent-preset-registry'])
+const WEB_APP_TARGETS: ReadonlySet<string> = new Set(['agent-preset-registry', 'agent-default-model'])
 
 /** Upstream config keys the fork deliberately replaces instead of restating. */
 const REPLACED_KEYS: Readonly<Record<string, readonly string[]>> = {
+  // Upstream starts Sessions on the API-key route, and those of an ACP client with a model of it.
+  acp: ['provider', 'model'],
+  'agent-default-model': ['provider'],
   'agent-preset-registry': ['default'],
   // dsh-sdk-minimal names DEEPSEEK_API_KEY.
   'llm-deepseek': ['apiKeyEnv'],
@@ -677,7 +694,7 @@ describe('WASDEngine overlay', () => {
     expect(flash).toBeDefined()
     for (const gateway of [baseGateway, minimalGateway]) {
       const config = patchConfig(gateway, 'llm-deepseek')
-      expect(config.apiKeyEnv).toBe('WASDENGINE_API_KEY')
+      expect(config.apiKeyEnv).toBe(DEPLOYMENT_KEY)
       expect(config.models).toEqual([flash])
     }
   })
@@ -698,6 +715,29 @@ describe('WASDEngine overlay', () => {
     const expected = { apiKeyEntry: false, nativeCredentialOnboarding: false, welcomeNotice: false }
     expect(patchConfig(forkLayer('@deepseek-ai/dsh-web-app'), 'ui-settings-models')).toEqual(expected)
     expect(configOf(row(profile('web').fork.rows, 'ui-settings-models'))).toEqual(expected)
+  })
+
+  it('starts Sessions of the Web and Desktop apps with the signed-in account\'s model, which its route lists', () => {
+    // The Desktop's profile composes the same bundles as `web`.
+    const { rows } = profile('web').fork
+    expect(configOf(row(rows, 'agent-default-model'))).toEqual({ provider: 'deepseek-account', model: 'deepseek-flash' })
+    expect(row(rows, 'llm-deepseek-account')?.disabled).toBeUndefined()
+  })
+
+  it('starts an ACP client\'s Sessions with that model too, once the stored sign-in is loaded', () => {
+    const { rows } = profile('acp').fork
+    expect(row(rows, 'acp')).toMatchObject({
+      inject: ['acpAppStartup', 'deepseekAccount'], config: { provider: 'deepseek-account', model: 'deepseek-flash' },
+    })
+    expect(row(rows, 'deepseek-account')?.disabled).toBeUndefined()
+  })
+
+  it('reads the API token of an earlier version, WASDENGINE_API_KEY, in no row of any profile', () => {
+    for (const [name, { fork }] of profiles) {
+      for (const { id, entry } of allRows(rowsOf(fork.rows))) {
+        expect(JSON.stringify(ownConfig(entry)), `${name}: ${id}`).not.toContain('WASDENGINE_API_KEY')
+      }
+    }
   })
 
   it('creates no first-use default Workspace, so the Create game project dialog asks for a game project', () => {
@@ -779,7 +819,7 @@ describe.each([...profiles.keys()].filter(name => name !== CUA_MCP))('%s profile
   it('points every DeepSeek provider row it mounts at the WASDEngine origins and credential', () => {
     const llm = configOf(row(fork.rows, 'llm-deepseek'))
     expect(expression(llm.baseURL, 'llm-deepseek.baseURL')).toBe(anthropic)
-    expect(llm.apiKeyEnv).toBe('WASDENGINE_API_KEY')
+    expect(llm.apiKeyEnv).toBe(DEPLOYMENT_KEY)
     expect(llm.models).toEqual(patchConfig(baseGateway, 'llm-deepseek').models)
     if (mounts('deepseek-account')) {
       const config = configOf(row(fork.rows, 'deepseek-account'))

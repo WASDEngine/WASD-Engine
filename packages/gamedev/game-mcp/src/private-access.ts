@@ -48,10 +48,16 @@ export class PrivateGrant {
   readonly clients = new ClientDirectory()
   /** Revocation and shutdown abort active requests through this signal. */
   readonly lifetime = new AbortController()
+  /** Fingerprint of the grant's token. */
+  readonly fingerprint: string
 
-  /** @param record - the validated access record. */
-  constructor(private readonly record: z.infer<typeof Stored>) {
+  /**
+   * @param record - the validated access record.
+   * @param agentsFile - absolute path of the file that keeps the grant's agents.
+   */
+  constructor(private readonly record: z.infer<typeof Stored>, readonly agentsFile: string) {
     this.access = { id: brandString<GameMcpAccessId>(record.id), hostname: record.hostname.toLowerCase() }
+    this.fingerprint = record.digest
   }
 
   /**
@@ -72,7 +78,7 @@ export class PrivateAccess {
   private pending: Promise<void> | undefined
   private closed = false
 
-  private constructor(private readonly file: string, private readonly local: string) {}
+  private constructor(private readonly file: string, private readonly agentsFile: string, private readonly local: string) {}
 
   /**
    * Restore a grant only when the local token still matches, so a change after a port conflict revokes both.
@@ -83,7 +89,7 @@ export class PrivateAccess {
    * @throws for an unreadable record, which leaves private access unavailable.
    */
   static async open(root: string, port: number, token: string): Promise<PrivateAccess> {
-    const access = new PrivateAccess(join(root, `private-${port}.json`), tokenFingerprint(token))
+    const access = new PrivateAccess(join(root, `private-${port}.json`), join(root, `private-${port}-agents.json`), tokenFingerprint(token))
     let text: string
     try {
       text = await readFile(access.file, 'utf8')
@@ -99,7 +105,7 @@ export class PrivateAccess {
       return access
     }
     const record = Stored.safeParse(parsed)
-    if (record.success && record.data.local === access.local) access.grant = new PrivateGrant(record.data)
+    if (record.success && record.data.local === access.local) access.grant = new PrivateGrant(record.data, access.agentsFile)
     return access
   }
 
@@ -124,7 +130,7 @@ export class PrivateAccess {
     this.pending = writeFileAtomic(this.file, `${JSON.stringify(record)}\n`, { mode: 0o600, dirMode: 0o700 })
     try {
       await this.pending
-      this.grant = new PrivateGrant(record)
+      this.grant = new PrivateGrant(record, this.agentsFile)
       return { ok: true, access: this.grant.access, token }
     } catch (_writeFailed) {
       // Settings reports the failure without disclosing the credential or the local path.

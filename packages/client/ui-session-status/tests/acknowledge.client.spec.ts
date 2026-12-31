@@ -59,7 +59,7 @@ function harness({ manual = false, completedTurn = 1, selected = true, ready = t
   vi.stubGlobal('cancelAnimationFrame', () => { frame = undefined })
   const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(true)
   const visible = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
-  installReadingAcknowledgements(ctx, { list, binding: () => binding }, { state, acknowledge: mark })
+  installReadingAcknowledgements(ctx, { list, binding: () => binding }, { state, acknowledge: mark }, createSnapshotStore(false))
   const paint = async () => {
     const callback = frame
     frame = undefined

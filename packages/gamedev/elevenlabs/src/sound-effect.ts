@@ -18,12 +18,12 @@ import { AudioRequestError, classifyFailure, generateWithin } from './api.ts'
 import { checkedFiles, ELEVENLABS_ERROR, ElevenLabsError } from './errors.ts'
 import {
   adjustedSettings, finishSound, holdFiles, LOUDNESS_RANGE, MAX_SOUND_PROMPT_CHARACTERS, PEAK_CEILING_DBFS, planSounds, soundBody,
-  SOUND_EFFECT_SCHEMA,
+  soundModels, SOUND_EFFECT_SCHEMA,
   type FinishedSound, type PlannedSound, type SoundEffectValue, type SoundRow,
 } from './sound-set.ts'
 import { describeSet, describeSingle, nothingMade } from './sound-text.ts'
 import type { ElevenLabsToolHost, ElevenLabsToolSurface } from './tools.ts'
-import type { ElevenLabsAudio } from './types.ts'
+import type { ElevenLabsAudio, SoundEffectResultMeta } from './types.ts'
 
 /**
  * Milliseconds that a call keeps after the time limit of its last sound, in a sound effect, speech, or music call: what
@@ -165,6 +165,7 @@ export function soundEffectDefinition(host: ElevenLabsToolHost, surface: ElevenL
     output: {
       schema: SOUND_EFFECT_SCHEMA,
       render: (_args, value) => renderSoundEffect(value),
+      presentationMeta: (_args, value): SoundEffectResultMeta => ({ models: soundModels(value.sounds) }),
     },
     timeoutMs: host.batchTimeoutMs,
     async execute(args, exec): Promise<SoundEffectValue> {

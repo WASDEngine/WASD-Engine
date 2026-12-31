@@ -208,6 +208,17 @@ describe('the first prompt for a new game', () => {
     expect(requestTexts(adapter.requests[1])).toEqual(['A scheduled check ran.', 'Make a racing game.', GUIDANCE])
   })
 
+  it('waits for the user when a connected agent gives the agent a task first, which may ask questions', async () => {
+    const context = await compose()
+    const { agent, adapter } = await startAgent(context, 'handed', await newGameFolder(), ['Which kind of race?', 'Here is your racing game.'])
+    const muse = { principal: { kind: 'connected-agent', id: 'muse', title: 'Muse' } }
+    await send(agent, 'Make a racing game.', Object.assign({ kind: 'user' as const }, muse))
+    await send(agent, 'Karts.')
+
+    expect(requestTexts(adapter.requests[0])).toEqual(['Make a racing game.'])
+    expect(requestTexts(adapter.requests[1])).toEqual(['Make a racing game.', 'Karts.', GUIDANCE])
+  })
+
   it('waits for the next prompt when a listener rejects the step that claimed the first one', async () => {
     const context = await compose((composing) => {
       composing.on('agent/pre-step', async ({ messages }, next): Promise<PreStepDecision> => {
