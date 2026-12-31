@@ -3,8 +3,7 @@
  * revisions, from one low-level MCP server per request whose tool list and instructions come from the catalog at
  * that moment. `tools/call` answers the search and call tools itself, hands the create tool to the service, and runs
  * every other name through the catalog, once the service lets this call run: WASD Engine refuses every call while no
- * one is signed in, and while the signed-in account is on Free with its AI usage used up. The caller's identity reaches
- * each request as its authentication information.
+ * one is signed in. The caller's identity reaches each request as its authentication information.
  *
  * The server advertises no `tools.listChanged`, so an agent holds no request open between its calls. Claude Code
  * subscribes to the list changes of a server that advertises them with a `subscriptions/listen` stream; when WASD Engine
@@ -26,14 +25,10 @@
  * not verify, as after a restart, gets an error result that asks the agent to call the tool again. Other clients, and
  * every client of the stateless 2025 revisions, get the content alone, which names the page.
  *
- * A call that the service refuses because the signed-in account is on Free with its AI usage used up (`free-plan.ts`),
- * and a failed call of a tool that spends that usage once the service finds the account so, reach such a client the
- * same way, as the page that upgrades the account to Pro, but without state, so the user's answer holds however late it
- * comes, and the retry tells the agent why its calls are refused and what to do next. Other clients get a text that
- * says why, asks the agent to tell the user what Pro would give their game, and gives the page, with the terms of the
- * account's Pro offer when the account service makes it one. A paid plan's failure becomes a text with the account page,
- * for every client, and its other calls run. While the account holds a usage reset, these texts name it before what
- * costs money, and the page is one where the user uses it, for a Free account the plans page.
+ * A tool that spends the account's AI usage fails once that usage is used up, and every other tool still runs. The agent
+ * then reads, in place of the failure's line that says so, why, that the other tools keep working, and the page where the
+ * user gets more usage (`usage-limit.ts`), from any client: no page is put to the user, since a client holds the agent's
+ * work up until they answer one.
  * @module @deepseek-ai/dsh-game-mcp/src/server
  */
 import { randomBytes } from 'node:crypto'
@@ -43,10 +38,10 @@ import {
 } from '@modelcontextprotocol/server'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { CALL_TOOL, CREATE_PROJECT_TOOL, SEARCH_TOOL, type GameToolCatalog, type McpCallResult } from './catalog.ts'
-import type { UsageAnswer, UsageOffer, UsageReply } from './free-plan.ts'
 import { MAX_BODY_BYTES } from './http.ts'
 import type { GameMcpCall, GameMcpClient, GameMcpContent, JsonObject } from './provider.ts'
 import { UNKNOWN_CLIENT } from './clients.ts'
+import { saysUsageLimit } from './usage-limit.ts'
 
 /** Name the server reports to agents. */
 export const SERVER_NAME = 'wasd-engine'
@@ -56,9 +51,6 @@ export const SERVER_VERSION = '1.0.0'
 
 /** Key of a call's confirmation page among its input requests. */
 export const CONFIRM_INPUT = 'confirm'
-
-/** Key of the page for a Free account whose AI usage is used up ({@link UsageOffer}) among a call's input requests. */
-export const USAGE_INPUT = 'usage'
 
 /** Seconds a call that waits for its confirmation page can be retried. */
 const CONFIRMATION_SECONDS = 1800
@@ -91,14 +83,6 @@ export interface GameMcpServing {
    */
   refusal(): Promise<string | undefined>
   /**
-   * Decide whether a tool call of the signed-in account may run now, as far as its AI usage goes: a Free account whose
-   * usage is used up is refused every call.
-   * @returns undefined to run it, or the refusal, which names the page where the user gets the tools back.
-   */
-  usageRefusal(): Promise<UsageOffer | undefined>
-  /** Record that a call of a tool that spends the account's AI usage ran, which may have used the usage up. */
-  spentUsage(): void
-  /**
    * Count one `tools/call` request as running, from its arrival until the returned value is disposed, refused calls and
    * the retries after a confirmation page included, for the connected agents' entry of `game-mcp/activity`.
    * @returns the disposable that ends the count.
@@ -125,18 +109,10 @@ export interface GameMcpServing {
    */
   createProject(args: JsonObject, call: GameMcpCall): Promise<McpCallResult>
   /**
-   * What a failed call of a tool that spends the account's AI usage becomes once the account reads as used up: for a
-   * Free account, the refusal of every call; for a paid plan, the text the agent reads in its place.
-   * @param failure - the failed call's text.
-   * @returns the reply, or undefined to return the failure as it is.
+   * What the agent reads in place of a failure's line that says the account's AI usage is used up.
+   * @returns the text, or undefined to return the failure as it is.
    */
-  usageReply(failure: string): Promise<UsageReply | undefined>
-  /**
-   * What a retried call tells the agent after the user answered the page of a refusal, with why its calls are refused.
-   * @param answer - how the user answered.
-   * @returns the text of the call's error result.
-   */
-  usageAnswer(answer: UsageAnswer): Promise<string>
+  usageLimitText(): Promise<string | undefined>
   /** Interval in milliseconds of the progress notifications a running tool call sends to an agent that asked for progress. */
   readonly progressIntervalMs: number
 }
@@ -203,12 +179,24 @@ function confirmationNote(response: unknown): string {
 }
 
 /**
- * The text of a result's text blocks.
- * @param result - the result.
- * @returns the text.
+ * A failed call of a tool that spends the account's AI usage, once that usage is used up: the line that says so gives way
+ * to the service's text, and the rest of the failure stays, such as what the tool still does without usage, or the work it
+ * saved before.
+ * @param serving - the service.
+ * @param failed - the failed call's result.
+ * @returns the result for the agent; `failed` for another failure.
  */
-function textOf(result: McpCallResult): string {
-  return result.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n')
+async function withUsageLimit(serving: GameMcpServing, failed: McpCallResult): Promise<McpCallResult> {
+  const at = failed.content.findIndex(block => block.type === 'text' && saysUsageLimit(block.text))
+  const block = failed.content[at]
+  if (block?.type !== 'text') return failed
+  const text = await serving.usageLimitText()
+  if (text === undefined) return failed
+  const lines = block.text.split('\n')
+  const line = lines.findIndex(saysUsageLimit)
+  const rest = lines.slice(line + 1).filter(other => !saysUsageLimit(other))
+  const paragraphs = [lines.slice(0, line).join('\n'), text, rest.join('\n')].filter(paragraph => paragraph.trim() !== '')
+  return { ...failed, content: failed.content.with(at, { type: 'text', text: paragraphs.join('\n\n') }) }
 }
 
 /**
@@ -268,12 +256,7 @@ async function callTool(
   const result = await catalog.run(entry, targetArgs, call)
   // Every game tool that takes a game project's folder calls it project.
   if (result.isError !== true && typeof targetArgs.project === 'string') serving.usedProject(call.client, targetArgs.project)
-  if (entry.provider.spendsUsage !== true) return result
-  serving.spentUsage()
-  if (result.isError !== true) return result
-  const reply = await serving.usageReply(textOf(result))
-  if (reply === undefined) return result
-  return reply.kind === 'paid' ? errorResult(reply.text) : { ...result, usageOffer: reply.offer }
+  return entry.provider.spendsUsage === true && result.isError === true ? await withUsageLimit(serving, result) : result
 }
 
 /**
@@ -321,10 +304,6 @@ export function createGameMcpHandler(serving: GameMcpServing, report: (error: Er
       using _running = serving.running()
       const refused = await serving.refusal()
       if (refused !== undefined) return answer(errorResult(refused))
-      // The refusal's page for a client that shows pages; for any other, the text the agent passes on.
-      const offered = (offer: UsageOffer): CallToolResult | InputRequiredResult => declaresUrlElicitation(context)
-        ? inputRequired({ inputRequests: { [USAGE_INPUT]: inputRequired.elicitUrl({ message: offer.message, url: offer.url }) } })
-        : answer(errorResult(offer.passOn))
       const responses = context.mcpReq.inputResponses
       if (responses !== undefined && CONFIRM_INPUT in responses) {
         // The retry after the user answered the confirmation page: the call already ran.
@@ -332,13 +311,6 @@ export function createGameMcpHandler(serving: GameMcpServing, report: (error: Er
         if (state === undefined || 'refused' in state) return answer(errorResult('This confirmation is no longer valid; call the tool again.'))
         return answer({ content: [...state.content, { type: 'text', text: confirmationNote(responses[CONFIRM_INPUT]) }] })
       }
-      if (responses !== undefined && USAGE_INPUT in responses) {
-        // The retry after the user answered the refusal's page: the call was refused or failed, and
-        // the answer needs no state, so it holds however late it comes.
-        return answer(errorResult(await serving.usageAnswer(actionOf(responses[USAGE_INPUT]))))
-      }
-      const usage = await serving.usageRefusal()
-      if (usage !== undefined) return offered(usage)
       // The SDK parsed the arguments from the request's JSON body.
       const args = (request.params.arguments ?? {}) as JsonObject
       const signal = remote && requestInfo !== undefined
@@ -348,7 +320,6 @@ export function createGameMcpHandler(serving: GameMcpServing, report: (error: Er
       const call = serving.call(clientOf(context.http?.authInfo), signal)
       using _progress = progressWhileRunning(context, serving.progressIntervalMs, report)
       const result = await callTool(serving, request.params.name, args, call, remote)
-      if (result.usageOffer !== undefined) return offered(result.usageOffer)
       if (result.confirmation !== undefined && result.isError !== true && declaresUrlElicitation(context)) {
         return inputRequired({
           inputRequests: {

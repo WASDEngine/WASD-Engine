@@ -35,9 +35,10 @@
 # (x-wasd-offers): the Pro offer (pro-offer), which the sidebar shows above the
 # AI usage row (ui-settings-account's wasdengine-pro-offer.tsx), the out-of-usage
 # tile shows on a turn the used-up usage stopped, and WASD Engine's MCP server
-# quotes to connected agents (game-mcp's free-plan.ts); and the questions what
-# stopped the account at a checkout (checkout-question) and why it cancelled its
-# plan (cancel-question), each of which the sidebar asks once
+# names in the error of a connected agent's tool that needs AI usage (game-mcp's
+# usage-limit.ts); and the questions what stopped the account at a checkout
+# (checkout-question) and why it cancelled its plan (cancel-question), each of
+# which the sidebar asks once
 # (wasdengine-checkout-question.tsx, wasdengine-cancel-question.tsx). The service
 # sends each only to an app that names it, so apps that cannot show one never
 # receive it. The app also names

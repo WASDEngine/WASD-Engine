@@ -4706,9 +4706,6 @@
   "packages/gamedev/game-mcp/src/asset-library.ts": {
     "47df4f125c530e2f718617edc3bbbf31f75bf278d393aa89341388334ed27d53": 1
   },
-  "packages/gamedev/game-mcp/src/free-plan.ts": {
-    "1460a11fef4a5103b11ec304e4c539bec2ba6b35fa6ece48882174ba075d49d5": 1
-  },
   "packages/gamedev/game-mcp/src/index.ts": {
     "0e4c54fd27893469e930af21664da9bc20c0d780a5ea0125935958dc76a08742": 1,
     "706015f0539709953445cc77b0f5686bc4c77a92960ea240292ef48d07e61f42": 1,

@@ -448,12 +448,24 @@ describe('a failure', () => {
     expect(text).toContain(`WASD Engine's agent could not go on with "Frame drops": The model is not available.\n\nIt said last:\n\n${FIRST}\n\nWhat it changed so far stays.`)
   })
 
-  it('from used-up AI usage is an error that says so, which the server answers with the ways to get more', async () => {
-    const composition = await compose([failWith(new HarnessError('Usage limit reached. Upgrade your plan.', 'ACCOUNT_QUOTA'))])
-    const failed = await composition.call('agent_send', { task: TITLE, message: PROBLEM })
-    expect(failed.isError).toBe(true)
-    expect(textOf(failed)).toMatch(/^Usage limit reached: the AI usage of the WASD Engine account is used up/u)
+  it('from used-up AI usage is an error with the account service\'s words, and then what became of the task', async () => {
+    const refused = 'Usage limit reached: your last payment for Pro hasn\'t gone through. You can go on as soon as it\'s paid: see your account page.'
+    const composition = await compose([failWith(new HarnessError(refused, 'ACCOUNT_QUOTA'))])
+    // While the usage is used up, the server replaces the first block with why, and keeps the second.
+    const stopped = {
+      isError: true,
+      content: [
+        { type: 'text', text: `WASD Engine's agent could not go on: ${refused}` },
+        {
+          type: 'text',
+          text: 'WASD Engine\'s agent stopped its work on the task. What it changed so far stays, and agent_send with the same task has it go on '
+            + 'once the account has AI usage again.',
+        },
+      ],
+    }
+    expect(await composition.call('agent_send', { task: TITLE, message: PROBLEM })).toEqual(stopped)
     expect(composition.finished.at(-1)).toMatchObject({ errorCode: 'AGENT_TASK_USAGE_LIMIT' })
-    expect(await composition.call('agent_wait', { task: TITLE })).toMatchObject({ isError: true })
+    expect(await composition.call('agent_wait', { task: TITLE })).toEqual(stopped)
+    expect(await composition.call('agent_stop', { task: TITLE })).toEqual(stopped)
   })
 })

@@ -69,7 +69,7 @@ Approvals and the reviews of plans stay with the user. The connected agent's res
 
 ### Failures
 
-The MCP server answers a tool call only while the user is signed in to WASD Engine. A task spends the account's AI usage. Once it is used up, the server refuses every call of a Free account; on a paid plan, a call about a task that stopped for it fails with `AGENT_TASK_USAGE_LIMIT`, and the result says how the user gets more ([game-mcp](../game-mcp/README.md#accounts-whose-usage-is-used-up)).
+The MCP server answers a tool call only while the user is signed in to WASD Engine. A task spends the account's AI usage. Once it is used up, a call about a task that stopped for it fails with `AGENT_TASK_USAGE_LIMIT`, and the result says why, how the user gets more ([game-mcp](../game-mcp/README.md#accounts-whose-usage-is-used-up)), and that `agent_send` has the task go on afterwards.
 
 | Code | When |
 |---|---|

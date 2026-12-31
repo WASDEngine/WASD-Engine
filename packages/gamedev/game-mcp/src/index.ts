@@ -10,11 +10,9 @@
  * that a connected agent starts run in a Session of the WASD Engine window, which the server asks the window to show.
  * A folder in a temporary folder, such as an agent's scratch folder, never becomes a game project through the server.
  * Every user signs in to WASD Engine, so while the account plugin reports no stored sign-in the server refuses each tool
- * call with a message that asks the user to sign in; a Host without the account plugin runs every call. While the
- * signed-in account is on Free with its AI usage used up, the server refuses every tool call with the page that
- * upgrades it to Pro, on the terms of its Pro offer when the account service makes it one, and once a paid plan's usage
- * is used up, a failed call of a tool that spends it tells the agent why and gives the page that gets more; a usage
- * reset that the account holds comes first in both (`free-plan.ts`). The `gameMcp`
+ * call with a message that asks the user to sign in; a Host without the account plugin runs every call. Once the
+ * signed-in account's AI usage is used up, the tools that spend it fail and every other tool still runs, on Free and on a
+ * paid plan alike, and the failure tells the agent why and which page gets more usage (`usage-limit.ts`). The `gameMcp`
  * Remote streams the endpoint, the setup prompt, and the agents seen to the window and tells it whether a game
  * project's folder holds a game yet and, as a `game-mcp/project-engine` listener answers, which engine the user picked
  * for it (`projectState`), the `game-mcp/reveal` event asks the window to show a Session, the
@@ -43,7 +41,6 @@ import { CallActivity } from './activity.ts'
 import { AgentProjects } from './agent-projects.ts'
 import { engineProviders, GameToolCatalog, OVERVIEW_LIMIT, PROVIDER_ID_PATTERN } from './catalog.ts'
 import { ClientDirectory } from './clients.ts'
-import { FreePlan } from './free-plan.ts'
 import { stateChanges } from './plugin-kit.ts'
 import { listenLoopback, LOOPBACK_HOST, type HttpHandler, type HttpListener } from './http.ts'
 import { AGENTS_FILE, readKnownAgents, writeKnownAgents } from './known-agents.ts'
@@ -58,6 +55,7 @@ import { ExternalSessions } from './sessions.ts'
 import { systemTemporaryFolders } from './temporary-folders.ts'
 import { authorizes, carriesToken, isChallenge, loadToken, renewToken, tokenProof } from './token.ts'
 import type { GameMcpAccessId, GameMcpClientView, GameMcpPrivateSetup, GameMcpServerState, GameMcpView, GameProjectView } from './types.ts'
+import { usageLimitText } from './usage-limit.ts'
 
 export type * from './types.ts'
 export type * from './provider.ts'
@@ -191,7 +189,6 @@ export default class GameMcpServer extends TypertRemoteService {
   private readonly clients = new ClientDirectory()
   private readonly calls = new CallActivity()
   private readonly projects = new AgentProjects()
-  private readonly freePlan: FreePlan
   private readonly catalog: GameToolCatalog
   private readonly sessions: ExternalSessions
   private readonly handler: McpHttpHandler
@@ -220,7 +217,6 @@ export default class GameMcpServer extends TypertRemoteService {
     if (config.newGameGuidance !== '' && config.newGameGuidance.trim() === '') {
       throw new Error('Game MCP plugin: newGameGuidance must be empty or hold more than whitespace.')
     }
-    this.freePlan = new FreePlan(ctx, () => this.spendingUsage())
     this.catalog = new GameToolCatalog(() => this.providers, (message) => { ctx.logger.warn(message) }, (result) => {
       try {
         ctx.emit('game-mcp/tool-result', result)
@@ -233,15 +229,12 @@ export default class GameMcpServer extends TypertRemoteService {
     this.handler = createGameMcpHandler({
       catalog: this.catalog,
       refusal: () => this.refusal(),
-      usageRefusal: () => this.freePlan.refusal(),
-      spentUsage: () => { this.freePlan.spent() },
       running: () => this.calls.begin(),
       call: (client, signal) => this.bindCall(client, signal),
       usedProject: (client, project) => { this.projects.used(client.id, project) },
       createProject: (args, call) =>
         createGameProject(ctx, args, call, config.temporaryFolders, config.newGameGuidance, engineProviders(this.providers)),
-      usageReply: failure => this.freePlan.reply(failure),
-      usageAnswer: answer => this.freePlan.answer(answer),
+      usageLimitText: () => usageLimitText(ctx, this.providers.filter(provider => provider.spendsUsage === true)),
       progressIntervalMs: config.progressIntervalMs,
     }, (error) => { ctx.logger.debug(`game-mcp: ${error.message}`) })
     ctx.on('game-mcp/activity', async next => [this.calls.report(), ...await next()])
@@ -388,11 +381,6 @@ export default class GameMcpServer extends TypertRemoteService {
 
   private changed(): void {
     for (const watcher of [...this.watchers]) watcher()
-  }
-
-  /** @returns the providers whose tools spend the account's AI usage. */
-  private spendingUsage(): GameMcpProvider[] {
-    return this.providers.filter(provider => provider.spendsUsage === true)
   }
 
   /**

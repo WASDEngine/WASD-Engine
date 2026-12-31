@@ -402,7 +402,7 @@ describe('GameMcpServer', () => {
         if (status === 'unreadable') throw new Error('storage unavailable')
         return { status, links: { usageUrl: '', topUpUrl: '' }, attempt: null }
       },
-      // An account service that reports no allowance, so no call is refused for its AI usage.
+      // An account service that reports no allowance, so nothing is said about its AI usage.
       getBalance: () => Promise.resolve({ status: 'ready', value: [], bonusWallets: [] }),
     }
     ctx.provide('deepseekAccount', account)
