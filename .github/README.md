@@ -54,7 +54,7 @@ Describe the game you want. Your agent plans it, writes the code, makes the mode
   </tr>
   <tr>
     <td align="center"><img src="../packages/gamedev/elevenlabs/icon.svg" width="40" height="40" alt="ElevenLabs logo"></td>
-    <td><b>ElevenLabs</b><br>Character voices, sound effects, and music. Your agent casts a voice for every character, or clones your own. Stable Audio 3 Medium makes most of the sound effects and some of the music (<a href="https://stability.ai">Powered by Stability AI</a>).</td>
+    <td><b>ElevenLabs</b><br>Character voices, sound effects, and music. Your agent casts a voice for every character, or clones your own. Sound effects may also be made with <a href="https://pika.art">Pika SFX</a> or Stable Audio 3 Medium, and music with Stable Audio 3 Medium (<a href="https://stability.ai">Powered by Stability AI</a>).</td>
   </tr>
   <tr>
     <td align="center"><img src="../packages/gamedev/image-generation/icon.svg" width="40" height="40" alt="Nano Banana logo"></td>
