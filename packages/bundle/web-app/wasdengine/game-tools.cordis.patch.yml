@@ -47,7 +47,8 @@
 # while the project is in use, in a Git store of its own under `dataRoot`, outside the project and its own Git
 # repository; the History tab of the right Sidebar restores versions and undoes turns, and while an account is signed
 # in, versions upload to the WASD Engine site and newer ones from the account's other computers replace the files, so a
-# game continues on another computer.
+# game continues on another computer. Neither covers the worktrees that coding agents make of a game, nor a game in the
+# system's temporary folder that no Workspace contains.
 # `game-engines` keeps which game engines the user builds games with, in its `engines` setting, which the Desktop
 # introduction and Settings write: no engine ships with the app, each chosen one installs then, and agents get the tools
 # of the chosen engines alone. Without a choice, as in the Web profile, they get Godot's. `godot` downloads its runtime

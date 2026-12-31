@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 /**
- * The History tab: what it shows for a folder without versions, the versions by day, restoring a version or one file
- * and undoing a turn after the user confirms, the result in a toast, older pages, and reloads when versions change,
- * which list every version from the newest on and none that the project no longer has.
+ * The History tab: what it shows for a folder without versions, one that an earlier release backed up included, the
+ * versions by day, restoring a version or one file and undoing a turn after the user confirms, the result in a toast,
+ * older pages, and reloads when versions change, which list every version from the newest on and none that the project
+ * no longer has.
  */
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
@@ -13,7 +14,7 @@ import type { Outcome } from '../src/client/model.ts'
 import type { StatusEntry } from '../src/client/statuses.ts'
 import type { HistoryPage, VersionView } from '../src/types.ts'
 import {
-  DIRECTORY, SESSION, projectStatus, scriptedOperations, statusStores, tabInfo, useSessionsIn, useWorkspacesAt, version,
+  DIRECTORY, PROJECT, SESSION, projectStatus, scriptedOperations, statusStores, tabInfo, useSessionsIn, useWorkspacesAt, version,
 } from './support.client.ts'
 
 const t = makeTranslate(en)
@@ -126,6 +127,20 @@ describe('History tab', () => {
     cleanup()
     renderTab({ entry: { status: projectStatus({ state: 'off' }, { history: 'read-only-copy' }), failed: undefined } })
     expect(screen.getByText(en['project.readOnlyCopy'])).toBeTruthy()
+    cleanup()
+    renderTab({ entry: { status: projectStatus({ state: 'off' }, { history: 'temporary', projectId: null }), failed: undefined } })
+    expect(screen.getByText(en['project.temporary'])).toBeTruthy()
+    expect(screen.queryByRole('status')).toBeNull()
+  })
+
+  it('offers to delete the backup that the account still holds of a temporary folder', async () => {
+    const { operations } = renderTab({ entry: { status: projectStatus({ state: 'off' }, { history: 'temporary' }), failed: undefined } })
+    expect(screen.getByText(en['project.temporary'])).toBeTruthy()
+    expect(screen.getByRole('status').textContent).toBe(en['sync.leftBackup'])
+    await act(async () => { await operations.backupSettings.mock.results[0]?.value })
+    await press(en['sync.deleteBackup'])
+    await press(en['sync.delete'], screen.getByRole('dialog', { name: en['sync.deleteTitle'] }))
+    expect(operations.trashBackup).toHaveBeenCalledWith(DIRECTORY, PROJECT, true)
   })
 
   it('says that the files that usually hold secrets stay out of versions and backups', async () => {

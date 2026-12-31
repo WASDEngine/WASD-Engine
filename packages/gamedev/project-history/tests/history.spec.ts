@@ -1,5 +1,6 @@
 /**
- * Project history on one computer: which id a folder gets as games are copied, moved, renamed, and replaced; the identity
+ * Project history on one computer: which id a folder gets as games are copied, moved, renamed, and replaced, and which
+ * game a copy was made from; that a coding agent's worktree and a game in a temporary folder get none; the identity
  * file through restores and new ids, also one that a game fails to get; applies of another computer's version that fail
  * or are cut short; the turns of Sessions that run at once, and turns whose starting version waits too long; the free
  * space that a first version and a compaction leave on the disk; and when the files of a game kept from versions are
@@ -13,11 +14,13 @@ import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { findSystemGit } from '@deepseek-ai/dsh-git-runtime'
+import { AGENT_WORKTREE_FOLDERS } from '../src/agent-worktrees.ts'
 import { Project, ProjectHistory, Work, type HistoryOptions } from '../src/history.ts'
-import { accountFingerprint, readProjectFile, writeProjectFile } from '../src/project-file.ts'
+import { accountFingerprint, newProjectId, readProjectFile, writeProjectFile } from '../src/project-file.ts'
 import { UndoConflictError } from '../src/store.ts'
 import type { VersionId } from '../src/types.ts'
 import { foldsCase } from './file-system.ts'
+import { addWorktree, commitFolder } from './repository.ts'
 
 const git = await findSystemGit()
 const ACCOUNT = accountFingerprint('user-1')
@@ -31,16 +34,18 @@ let warnings: string[]
  * The history of this computer, as the app has it after each start.
  * @param minFreeBytes - the free space its large writes leave on the disk; the most there is stands for a full disk.
  * @param options - the most files a game's first version may hold, the time before a game's files are counted again,
- * the time a turn waits for its starting version, and the work that the app ends as it closes.
+ * the time a turn waits for its starting version, which folders are temporary, none unless given, and the work that the
+ * app ends as it closes.
  */
 function history(
-  minFreeBytes = 0, options: Partial<Pick<HistoryOptions, 'maxProjectFiles' | 'recountMs' | 'turnStartWaitMs' | 'work'>> = {},
+  minFreeBytes = 0, options: Partial<Pick<HistoryOptions, 'maxProjectFiles' | 'recountMs' | 'turnStartWaitMs' | 'temporary' | 'work'>> = {},
 ): ProjectHistory {
   return new ProjectHistory({
     dataRoot,
     git: () => Promise.resolve(git?.path),
     excludes: {
-      patterns: ['/.godot/', '/.wasdengine/*', '!/.wasdengine/project.json'], caches: ['*/**/.godot/'], secrets: ['.env'],
+      patterns: ['/.godot/', '/.wasdengine/*', '!/.wasdengine/project.json'], caches: ['*/**/.godot/', ...AGENT_WORKTREE_FOLDERS],
+      secrets: ['.env'],
       maxFileBytes: 1024 * 1024, keptDir: '.wasdengine/kept',
     },
     limits: { timeoutMs: 30_000, outputMaxBytes: 64 * 1024 * 1024, bigFileBytes: 16 * 1024 * 1024 },
@@ -50,6 +55,7 @@ function history(
     recountMs: options.recountMs ?? 60_000,
     turnStartWaitMs: options.turnStartWaitMs ?? 30_000,
     retention: { keepAllMs: 14 * 86_400_000, keepHourlyMs: 60 * 86_400_000 },
+    temporary: options.temporary ?? (() => Promise.resolve(false)),
     account: () => Promise.resolve(ACCOUNT),
     warn: (message) => { warnings.push(message) },
     work: options.work ?? new Work(),
@@ -184,6 +190,110 @@ describe.skipIf(git === undefined)('ProjectHistory', { timeout: 120_000 }, () =>
     expect([first.id, copy.id]).not.toContain(loose.id)
     expect((await readProjectFile(loose.directory))?.id).toBe(loose.id)
     expect((await open(history(), original)).id).toBe(first.id)
+  })
+
+  it('remembers which game a copy was made from, also once the copy moved or got a new id', async () => {
+    const original = await game('Space Frogs')
+    const first = await open(history(), original)
+    expect(first.original).toBeUndefined()
+    await cp(original, join(root, 'Space Frogs copy'), { recursive: true })
+    const loose = await open(history(), join(root, 'Space Frogs copy'))
+    expect(loose.original).toBe(first.id)
+    await rename(loose.directory, join(root, 'Moon Frogs'))
+    const moved = await open(history(), join(root, 'Moon Frogs'))
+    expect([moved.id, moved.original]).toEqual([loose.id, first.id])
+
+    await mkdir(join(root, 'repository', '.git'), { recursive: true })
+    await cp(original, join(root, 'repository', 'Space Frogs'), { recursive: true })
+    const clone = await open(history(), join(root, 'repository', 'Space Frogs'))
+    expect(clone.original).toBe(first.id)
+    // The clone's own identity file, which it gets with the new id, no longer tells whose copy it is.
+    const mine = await history().rekey(clone, OTHER_ACCOUNT)
+    expect(mine.original).toBe(first.id)
+    expect((await open(history(), mine.directory)).original).toBe(first.id)
+  })
+
+  it('knows a worktree that the user made beside a game for a copy of it, though Git does not track the identity file', async () => {
+    const folder = await game('Space Frogs')
+    commitFolder(folder)
+    const first = await open(history(), folder)
+    const worktree = await addWorktree(folder, join(root, 'Space Frogs jump'))
+    const beside = await open(history(), worktree)
+    expect(beside.id).not.toBe(first.id)
+    expect(beside.original).toBe(first.id)
+    expect((await readProjectFile(worktree))?.id).toBe(beside.id)
+  })
+
+  it.each([
+    ['tracks', true], ['does not track', false],
+  ])('keeps no versions of an agent\'s worktree of a game whose Git %s the identity file, and opens the game for it', async (_, tracked) => {
+    const folder = await game('Space Frogs')
+    const on = history()
+    if (tracked) await open(on, folder)
+    commitFolder(folder)
+    const worktree = await addWorktree(folder, join(folder, '.claude', 'worktrees', 'jump'))
+    const files = await readdir(worktree)
+    expect(await on.open(worktree)).toEqual({ state: 'temporary' })
+    await on.identify(worktree)
+    expect(await readdir(worktree)).toEqual(files)
+
+    const project = await on.openOriginal(worktree)
+    expect(project?.directory).toBe(folder)
+    expect(project?.original).toBeUndefined()
+    expect((await on.known()).map(binding => binding.directory)).toEqual([folder])
+    // The game's versions leave the worktree out, and going back to one leaves the agent's files as they are.
+    if (project === undefined) throw new Error('the game did not open')
+    const before = await save(on, project)
+    await writeFile(join(folder, 'player.gd'), 'jump\n')
+    await writeFile(join(worktree, 'player.gd'), 'swim\n')
+    await save(on, project)
+    expect((await on.restore(project, before.id)).changed).toEqual([{ path: 'player.gd', change: 'modified' }])
+    expect(await readFile(join(worktree, 'player.gd'), 'utf8')).toBe('swim\n')
+
+    expect(await on.temporaryGames()).toEqual([worktree])
+    await rm(worktree, { recursive: true })
+    expect(await on.temporaryGames()).toEqual([])
+  })
+
+  it('gives a game the id and the versions that an earlier release kept for a temporary copy of it, which it had opened first', async () => {
+    const copies = join(root, 'temporary')
+    const folder = await game('Space Frogs')
+    await writeProjectFile(folder, { id: newProjectId(), account: ACCOUNT })
+    await cp(folder, join(copies, 'Space Frogs'), { recursive: true })
+    const earlier = history()
+    const copy = await open(earlier, join(copies, 'Space Frogs'))
+    const version = await save(earlier, copy)
+
+    const project = await open(history(0, { temporary: directory => Promise.resolve(directory.startsWith(copies)) }), folder)
+    expect([project.id, project.original, (await project.store.latest())?.id]).toEqual([copy.id, undefined, version.id])
+    expect((await history().known()).map(binding => binding.directory)).toEqual([folder])
+  })
+
+  it('names no temporary folder as the game that a copy was made from, also once the folder is gone', async () => {
+    const copies = join(root, 'temporary')
+    const folder = await game('Space Frogs')
+    await writeProjectFile(folder, { id: newProjectId(), account: ACCOUNT })
+    await cp(folder, join(copies, 'Space Frogs'), { recursive: true })
+    // An earlier release opened the temporary copy first, so it took the game for the copy.
+    await open(history(), join(copies, 'Space Frogs'))
+    const taken = await open(history(), folder)
+    expect(taken.original).toBeDefined()
+    const now = () => history(0, { temporary: directory => Promise.resolve(directory.startsWith(copies)) })
+    for (const clear of [() => Promise.resolve(), () => rm(copies, { recursive: true })]) {
+      await clear()
+      const project = await open(now(), folder)
+      expect([project.id, project.original]).toEqual([taken.id, undefined])
+    }
+  })
+
+  it('keeps a game that the user downloads into a temporary folder', async () => {
+    const on = history(0, { temporary: () => Promise.resolve(true) })
+    const folder = await game('Space Frogs')
+    expect(await on.open(folder)).toEqual({ state: 'temporary' })
+    const id = newProjectId()
+    await writeProjectFile(folder, { id, account: ACCOUNT })
+    expect((await on.adoptFolder(folder, id)).id).toBe(id)
+    expect(await on.open(folder)).toBeInstanceOf(Project)
   })
 
   it('keeps one id and one store for a copy in a Git work tree whose disk lacks the room to keep its versions', async () => {

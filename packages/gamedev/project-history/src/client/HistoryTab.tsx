@@ -1,7 +1,8 @@
 /**
  * The History tab of the right Sidebar: the backup card and the versions of the game project a Session works in, read
  * while the tab shows. The folder is the Session's working folder, or else its Workspace's folder. A folder that keeps
- * no versions says why: it is not a game project, it is too large, or Git is missing.
+ * no versions says why: it is not a game project, it is a temporary folder, it is too large, or Git is missing. A
+ * temporary folder that an earlier release backed up shows the card too, whose backup can be deleted there.
  */
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { Button, IconClockOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -101,6 +102,12 @@ function ProjectHistory({ directory, useStatus, t, ...operations }: HistoryTabPr
   switch (status.history) {
     case 'not-a-project': return <p className={css.message}>{t('project.notAProject')}</p>
     case 'read-only-copy': return <p className={css.message}>{t('project.readOnlyCopy')}</p>
+    case 'temporary': return (
+      <>
+        <p className={css.message}>{t('project.temporary')}</p>
+        {status.projectId !== null && <BackupCard status={status} settings={settings} operations={operations} t={t} />}
+      </>
+    )
     case 'too-large': return <p className={css.message}>{t('project.tooLarge')}</p>
     case 'no-space': return <p className={css.message}>{t('project.noSpace')}</p>
     case 'git-missing': return <p className={css.message}>{t('project.gitMissing')}</p>

@@ -8,7 +8,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { chmod, lstat, mkdir, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { basename, dirname, join, parse, sep } from 'node:path'
+import { basename, dirname, join, parse } from 'node:path'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { z } from 'zod'
 import { writeAtomic } from './store.ts'
@@ -141,8 +141,7 @@ const UNREAL_PROJECT_FILE = /^(?!\._).+\.uproject$/iu
  * Whether WASD Engine keeps the history of a folder: a Godot project (`project.godot`), an Unreal Engine project (a
  * `.uproject` file), a folder with an identity file, as every project created in WASD Engine has from the start, or a
  * new, empty project folder. An engine's project file in a folder below does not count, since the folders above it may
- * hold anything. The home folder, a drive's root, the home folder's direct folders such as Documents, and folders
- * inside a project's `.agents/worktrees` never count.
+ * hold anything. The home folder, a drive's root, and the home folder's direct folders such as Documents never count.
  * @param directory - an absolute folder.
  * @returns whether it is a game project.
  */
@@ -157,7 +156,6 @@ export async function isGameProject(directory: string): Promise<boolean> {
   }
   const home = await realpath(homedir()).catch(() => homedir())
   if (real === parse(real).root || real === home || dirname(real) === home) return false
-  if (real.split(sep).join('/').includes('/.agents/worktrees/')) return false
   if (await exists(join(real, 'project.godot')) || await exists(join(real, ...PROJECT_FILE.split('/')))) return true
   return await holdsUnrealProject(real) || await isNewProjectFolder(real)
 }

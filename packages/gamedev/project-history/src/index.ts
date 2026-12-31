@@ -4,10 +4,12 @@
  * the project, so the user's own Git repository stays untouched. The `projectHistory` Remote lists the versions,
  * restores a version or some of its files, and undoes a turn; after a change the agents of the project's Sessions get a
  * note naming the changed files. While an account is signed in, versions upload to the account and a newer version
- * saved on another computer replaces the files here, so a game continues on another computer.
+ * saved on another computer replaces the files here, so a game continues on another computer. Throwaway copies of a game,
+ * such as the worktrees that coding agents make, keep no versions; the game that they were made from does.
  * @module @deepseek-ai/dsh-project-history
  */
 import { realpath } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { basename, isAbsolute, relative } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
@@ -25,6 +27,7 @@ import type {} from '@deepseek-ai/dsh-game-engines'
 import type {} from '@deepseek-ai/dsh-game-mcp'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import { AccountApiError, type AccountAccess } from './account-api.ts'
+import { AGENT_WORKTREE_FOLDERS } from './agent-worktrees.ts'
 import { gitAtLeast, retryingLookup } from './git.ts'
 import { HistoryError, Project, ProjectHistory, versionId, Work, type ClosingWait } from './history.ts'
 import { handoffMessage, noteMessage, type NoteCause } from './notes.ts'
@@ -49,6 +52,11 @@ export interface Config {
    * file that an earlier version holds stays out of later ones too, unless a project's `.gitignore` lets it in.
    */
   secretExcludes: string[]
+  /**
+   * Absolute folders where programs keep throwaway work: a game in one that no Workspace contains keeps no versions and is
+   * never backed up.
+   */
+  temporaryFolders: string[]
   /** Bytes a file not yet in a version may hold; a larger one stays out until it shrinks. */
   maxFileBytes: number
   /** Files a project may hold when its first version is saved; a larger project keeps no versions. */
@@ -143,6 +151,9 @@ export interface Config {
  */
 const KEPT_RECORDS = ['project.json', 'game.json', 'addons.json', 'addon-settings.json', 'addon-files.json', 'credits.json', 'music.json']
 
+/** The system's temporary folders: the Host's own, which `TMPDIR`, `TMP`, or `TEMP` names, and outside Windows two more. */
+const SYSTEM_TEMPORARY_FOLDERS = process.platform === 'win32' ? [tmpdir()] : [tmpdir(), '/tmp', '/var/tmp']
+
 /**
  * What stays out of versions by default, besides the files that hold secrets, {@link NESTED_CACHES}, and what Unreal
  * Engine writes beside each `.uproject` and `.uplugin` file, which the store leaves out: Godot's caches and exports, WASD
@@ -230,6 +241,7 @@ export default class ProjectHistoryService extends TypertRemoteService {
     dataRoot: z.string().required(),
     excludes: z.array(z.string()).default(DEFAULT_EXCLUDES),
     secretExcludes: z.array(z.string()).default(DEFAULT_SECRET_EXCLUDES),
+    temporaryFolders: z.array(z.string()).default(SYSTEM_TEMPORARY_FOLDERS),
     maxFileBytes: z.natural().min(1).default(100 * 1024 * 1024),
     maxProjectFiles: z.natural().min(1).default(50_000),
     maxProjectBytes: z.natural().min(1).default(20 * 1024 * 1024 * 1024),
@@ -281,6 +293,12 @@ export default class ProjectHistoryService extends TypertRemoteService {
     super(ctx, 'projectHistory', { namespace: 'projectHistory' })
     this.config = config
     if (!isAbsolute(config.dataRoot)) throw new Error(`project-history: dataRoot must be an absolute path, not ${config.dataRoot}`)
+    const relativeFolder = config.temporaryFolders.find(folder => !isAbsolute(folder))
+    if (relativeFolder !== undefined) {
+      throw /* plain-error: a wrong configuration, which only stops the plugin as it loads. */ new Error(
+        `project-history: temporaryFolders must hold absolute paths, not ${relativeFolder}`,
+      )
+    }
     const warn = (message: string): void => { ctx.logger.warn(message) }
     this.history = new ProjectHistory({
       dataRoot: config.dataRoot,
@@ -289,7 +307,7 @@ export default class ProjectHistoryService extends TypertRemoteService {
         return undefined
       }), config.gitRetryMs),
       excludes: {
-        patterns: config.excludes, caches: NESTED_CACHES, secrets: config.secretExcludes,
+        patterns: config.excludes, caches: [...NESTED_CACHES, ...AGENT_WORKTREE_FOLDERS], secrets: config.secretExcludes,
         maxFileBytes: config.maxFileBytes, keptDir: KEPT_DIR,
       },
       limits: { timeoutMs: config.gitTimeoutMs, outputMaxBytes: config.gitOutputMaxBytes, bigFileBytes: config.gitBigFileBytes },
@@ -299,6 +317,7 @@ export default class ProjectHistoryService extends TypertRemoteService {
       recountMs: config.recountMs,
       turnStartWaitMs: config.turnStartWaitMs,
       retention: { keepAllMs: config.keepAllDays * DAY_MS, keepHourlyMs: config.keepHourlyDays * DAY_MS },
+      temporary: directory => this.temporary(directory),
       account: async () => (await this.access())?.account,
       warn,
       work: this.work,
@@ -335,7 +354,8 @@ export default class ProjectHistoryService extends TypertRemoteService {
     })
     // A connected agent changes a game without turns, so each of its game tool calls in the game counts as work there.
     ctx.on('game-mcp/tool-result', (result) => {
-      if (result.agent !== undefined) this.connectedWork(result.agent.session)
+      const directory = result.agent === undefined ? undefined : this.directoryOf(result.agent.session)
+      if (directory !== undefined) this.workedIn(directory)
     })
     // A tool of a turn runs once the version that starts the turn is saved, so the version holds the files before it.
     ctx.on('tools/pre-execute', async (exec, next) => {
@@ -378,7 +398,10 @@ export default class ProjectHistoryService extends TypertRemoteService {
   async status(directory: string, signal: AbortSignal): Promise<ProjectStatusView> {
     signal.throwIfAborted()
     const opened = await this.history.open(absolute(directory))
-    if (!(opened instanceof Project)) return { directory, projectId: null, name: basename(directory), history: opened.state, sync: { state: 'off' }, revision: 0 }
+    if (!(opened instanceof Project)) {
+      const projectId = opened.state === 'temporary' ? await this.sync.leftBackup(directory) ?? null : null
+      return { directory, projectId, name: basename(directory), history: opened.state, sync: { state: 'off' }, revision: 0 }
+    }
     opened.lastViewed = Date.now()
     let sync = this.sync.view(opened)
     if (sync === undefined) {
@@ -654,6 +677,18 @@ export default class ProjectHistoryService extends TypertRemoteService {
     }
   }
 
+  /**
+   * Whether a folder, with links resolved, lies in one of the {@link Config.temporaryFolders} and in no Workspace: a game
+   * that the user opened there is theirs, and one that only an agent works in is a try of the agent's.
+   */
+  private async temporary(directory: string): Promise<boolean> {
+    const within = async (folders: readonly string[]): Promise<boolean> => {
+      const real = await Promise.all(folders.map(folder => realpath(folder).catch(() => folder)))
+      return real.some(folder => inside(directory, folder))
+    }
+    return await within(this.config.temporaryFolders) && !await within(this.workspaceFolders())
+  }
+
   /** The id of a new Workspace of a folder that a download made. */
   private async workspaceOf(directory: string): Promise<WorkspaceId> {
     const registry = this.ctx.get('workspaceRegistry')
@@ -700,7 +735,10 @@ export default class ProjectHistoryService extends TypertRemoteService {
     if (directory === undefined) return
     this.labels.delete(session.id)
     const started = this.history.open(directory).then(async (opened) => {
-      if (!(opened instanceof Project)) return undefined
+      if (!(opened instanceof Project)) {
+        if (opened.state === 'temporary') this.workedIn(directory)
+        return undefined
+      }
       // A newer version from another computer replaces a copy that fell behind before the turn's first tool runs.
       await this.sync.catchUp(opened, this.config.turnSyncWaitMs)
       await this.history.turnStarted(opened, session.id, turn)
@@ -728,15 +766,16 @@ export default class ProjectHistoryService extends TypertRemoteService {
   }
 
   /**
-   * Count a connected agent's game tool call in a Session's game project as work there, so the versions saved between
-   * turns keep the agent's changes and the sync backs them up.
+   * Count work in a folder as work on its game project, so the versions saved between turns keep the changes and the sync
+   * backs them up. Work in a coding agent's worktree counts for the project that the worktree was made from, which gets
+   * the changes once the agent merges them.
    */
-  private connectedWork(session: Session): void {
-    const directory = this.directoryOf(session)
-    if (this.work.closing.aborted || directory === undefined) return
-    this.background(this.history.open(directory).then((opened) => {
-      if (opened instanceof Project) opened.lastActivity = Date.now()
-    }), 'opening the game project a connected agent works in')
+  private workedIn(directory: string): void {
+    if (this.work.closing.aborted) return
+    this.background(this.history.open(directory).then(async (opened) => {
+      const project = !(opened instanceof Project) && opened.state === 'temporary' ? await this.history.openOriginal(directory) : opened
+      if (project instanceof Project) project.lastActivity = Date.now()
+    }), 'opening the game project that an agent works on')
   }
 
   /** A Session that ends while its turn is open leaves no turn open in its project. */

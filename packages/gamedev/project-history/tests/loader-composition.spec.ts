@@ -8,11 +8,13 @@
  * note once, and no other Session does. The undo answers once the agents have it, but waits neither longer than
  * `noteWaitMs` nor while the app closes for one whose folder takes long to look up, and a Session that closes meanwhile
  * gets the note when it resumes. A version holds the add-on records and credits in `.wasdengine/` of the game, and of one
- * in a folder below, and leaves out the rest of that folder, Godot's cache, and the files that hold secrets but the
- * `.env.example` that lists their names. Its entry in the `game-mcp/activity` waterfall, which the Desktop app's update
- * restart reads, keeps the other game tools' entries. A connected agent's game tool call in the game, which runs no
- * turn, keeps the game in use, so the versions saved between turns hold the agent's changes. With an account signed in
- * and the `game-engines` plugin, a sync names the engine of the game to the account.
+ * in a folder below, and leaves out the rest of that folder, Godot's cache, the worktrees of agents, and the files that
+ * hold secrets but the `.env.example` that lists their names. Its entry in the `game-mcp/activity` waterfall, which the
+ * Desktop app's update restart reads, keeps the other game tools' entries. A connected agent's game tool call in the game,
+ * which runs no turn, keeps the game in use, so the versions saved between turns hold the agent's changes; a turn or such
+ * a call in an agent's worktree keeps the game that the worktree was made from in use. A game in the system's temporary
+ * folder keeps no versions unless a Workspace contains it. With an account signed in and the `game-engines` plugin, a sync
+ * names the engine of the game to the account.
  */
 import { execFile } from 'node:child_process'
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
@@ -47,6 +49,7 @@ import * as WorkingDirectory from '@deepseek-ai/dsh-working-directory'
 import { MockAdapter, textResponse, toolCallResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
 import * as ProjectHistory from '../src/index.ts'
 import { FakeSite } from './fake-site.ts'
+import { addWorktree, commitFolder } from './repository.ts'
 import { stuckGit } from './stuck-git.ts'
 
 /** The fork's overlay that inserts the shipped `project-history` row. */
@@ -88,6 +91,9 @@ function shippedRow(): { readonly id: string; readonly name: string } {
   return { id: 'project-history', name: '@deepseek-ai/dsh-project-history' }
 }
 
+/** Configuration of the `project-history` row that replaces the test's own; undefined leaves the plugin's default. */
+type RowConfig = Readonly<Record<string, number | string | undefined>>
+
 /**
  * Boot the test composition through the Loader.
  * @param work - the game project, the Agents' working directory.
@@ -95,7 +101,7 @@ function shippedRow(): { readonly id: string; readonly name: string } {
  * @param config - configuration of the `project-history` row that replaces the test's own.
  * @returns the booted context.
  */
-async function boot(work: string, data: string, config: Record<string, number | string> = {}): Promise<Context> {
+async function boot(work: string, data: string, config: RowConfig = {}): Promise<Context> {
   const modules = new Map<string, unknown>([
     ['@deepseek-ai/dsh-llm', Llm],
     ['@deepseek-ai/dsh-session-store', SessionStore],
@@ -140,6 +146,8 @@ async function boot(work: string, data: string, config: Record<string, number | 
       noteWaitMs: HOUR_MS,
       // The versions these tests save need no more free space than the machine that runs them has.
       minFreeBytes: 0,
+      // These tests' games lie in the system's temporary folder.
+      temporaryFolders: [],
       ...config,
     }).map(line => line.startsWith('- ') ? `  ${line.slice(2)}` : line),
     '',
@@ -207,7 +215,7 @@ const UNDID = expect.stringContaining('The user undid the changes of the turn ("
  * @param config - configuration of the `project-history` row that replaces the test's own.
  * @returns the game; its model answers one more request.
  */
-async function jumpedGame(config: Record<string, number | string> = {}): Promise<JumpedGame> {
+async function jumpedGame(config: RowConfig = {}): Promise<JumpedGame> {
   root = await mkdtemp(join(tmpdir(), 'dsh-project-history-loader-'))
   const work = join(root, 'Space Frogs')
   const link = join(root, 'frogs')
@@ -271,6 +279,8 @@ describe.skipIf(git === undefined)('project history in a Loader-booted compositi
     }
     await promisify(execFile)(git!.path, ['init', '--quiet', '--template=', join(work, 'demo')])
     for (const name of ['.env', '.env.example', 'release.keystore']) await writeFile(join(work, name), 'STORE_PASSWORD=\n')
+    await mkdir(join(work, '.claude', 'worktrees', 'swim'), { recursive: true })
+    await writeFile(join(work, '.claude', 'worktrees', 'swim', 'player.gd'), 'extends Node\n')
     const ctx = await boot(work, join(root, 'data'))
     let seenByTool = ''
     ctx.tools.register(defineContentToolFixture({
@@ -312,6 +322,7 @@ describe.skipIf(git === undefined)('project history in a Loader-booted compositi
     const undone = await ctx.projectHistory.undoTurn(work, end!.id, signal)
     expect(undone.changed).toEqual([{ path: 'player.gd', change: 'modified' }])
     expect(await readFile(join(work, 'player.gd'), 'utf8')).toBe('extends Node\n')
+    expect(await readdir(join(work, '.claude', 'worktrees', 'swim'))).toEqual(['player.gd'])
     await prompt(agent, 'Thanks.')
     expect(model.requests).toHaveLength(3)
     expect(requestText(model.requests[2])).toContain('The user undid the changes of the turn ("Make the frog jump.") in this project. '
@@ -554,6 +565,63 @@ describe.skipIf(git === undefined)('project history in a Loader-booted compositi
       const { stdout } = await promisify(execFile)(git!.path, ['--git-dir', store, 'show', 'refs/wasd/latest:player.gd'])
       expect(stdout).toBe('extends Node\n\nfunc jump():\n\tpass\n')
     }, { timeout: 15_000, interval: 200 })
+  })
+
+  it.each([
+    ['turn', async (_ctx: Context, agent: Agent): Promise<void> => { await prompt(agent, 'Make the frog jump.') }],
+    ['connected agent\'s game tool call', async (ctx: Context, agent: Agent): Promise<void> => {
+      ctx.emit('game-mcp/tool-result', { provider: 'godot', tool: 'godot_run', args: {}, client: { id: 'codex', title: 'Codex' }, agent, isError: false, cancelled: false })
+    }],
+  ])('counts a %s in an agent\'s worktree as work on the game that the worktree was made from', async (_, use) => {
+    root = await mkdtemp(join(tmpdir(), 'dsh-project-history-loader-'))
+    const work = join(root, 'Space Frogs')
+    const data = join(root, 'data')
+    await mkdir(work, { recursive: true })
+    await writeFile(join(work, 'project.godot'), 'config_version=5\n')
+    await writeFile(join(work, 'player.gd'), 'extends Node\n')
+    commitFolder(work)
+    const worktree = await addWorktree(work, join(root, '.codex', 'worktrees', '1a2b', 'Space Frogs'))
+    const ctx = await boot(work, data, { snapshotIntervalMs: 1000 })
+    ctx.llm.registerAdapter(['mock'], new MockAdapter([textResponse('The frog jumps now.')]))
+    const { agent } = await ctx.agents.create({ sessionId: SessionId('worktree'), meta: { cwd: worktree }, agentOptions: MOCK })
+    await use(ctx, agent)
+    const saved = async (text: string): Promise<void> => {
+      await vi.waitFor(async () => {
+        const [projectId] = await readdir(join(data, 'stores'))
+        const { stdout } = await promisify(execFile)(git!.path, ['--git-dir', join(data, 'stores', projectId!), 'show', 'refs/wasd/latest:player.gd'])
+        expect(stdout).toBe(text)
+      }, { timeout: 15_000, interval: 200 })
+    }
+    await saved('extends Node\n')
+    // The agent merges its work into the game's folder.
+    await writeFile(join(work, 'player.gd'), 'extends Node\n\nfunc jump():\n\tpass\n')
+    await saved('extends Node\n\nfunc jump():\n\tpass\n')
+    expect(await readdir(join(data, 'stores'))).toHaveLength(1)
+    expect(await ctx.projectHistory.status(worktree, new AbortController().signal)).toMatchObject({ projectId: null, history: 'temporary' })
+  })
+
+  it('keeps no versions of a game in the system\'s temporary folder unless a Workspace contains it', async () => {
+    root = await realpath(await mkdtemp(join(tmpdir(), 'dsh-project-history-loader-')))
+    const opened = join(root, 'Space Frogs')
+    const tried = join(root, 'Scratch')
+    for (const folder of [opened, tried]) {
+      await mkdir(folder)
+      await writeFile(join(folder, 'project.godot'), 'config_version=5\n')
+    }
+    const ctx = await boot(opened, join(root, 'data'), { temporaryFolders: undefined })
+    ctx.provide('workspaceRegistry', { list: () => [{ path: opened }] } as never)
+    const { signal } = new AbortController()
+    expect(await ctx.projectHistory.status(tried, signal)).toEqual({
+      directory: tried, projectId: null, name: 'Scratch', history: 'temporary', sync: { state: 'off' }, revision: 0,
+    })
+    expect(await readdir(tried)).toEqual(['project.godot'])
+    await expect(ctx.projectHistory.versions(tried, null, signal)).rejects.toMatchObject({ code: 'projectHistory/not-a-project' })
+    expect(await ctx.projectHistory.status(opened, signal)).toMatchObject({ history: 'on' })
+  })
+
+  it('refuses a temporary folder that is no absolute path', () => {
+    const config = ProjectHistory.default.Config({ dataRoot: join(tmpdir(), 'data'), temporaryFolders: ['scratch'] })
+    expect(() => new ProjectHistory.default(new Context(), config)).toThrow('temporaryFolders must hold absolute paths, not scratch')
   })
 
   it('keeps versions of the game that a connected agent makes in the project WASD Engine created for it, though no turn runs there', async () => {

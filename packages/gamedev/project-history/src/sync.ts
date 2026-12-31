@@ -19,11 +19,12 @@
  * the secrets, as a new version. A project whose pass failed waits before the app's own passes try it again, twice as
  * long after each further failure in a row, up to a longest wait, so a failure that every pass meets, such as storage
  * refusing every upload, sends the site and storage a few requests an hour; a pass the user asks for runs at once, and
- * one that ends well, or another sign-in, ends the wait. After a pass over all projects, the site learns why games here
- * are not backed up, those whose folders do not open included, as reasons with a number of games each and nothing that
- * names a game: a failure that stops every backup of a computer is otherwise known only in its own log. Each project's
- * store keeps its sync record in `sync.json`; a project belongs to the account whose fingerprint its identity file
- * holds. All work on one project's sync runs in order, and so do passes over all projects.
+ * one that ends well, or another sign-in, ends the wait. A game in a temporary folder, such as a coding agent's worktree,
+ * is never backed up; a pass over all projects backs up the game that a worktree was made from instead. After such a pass,
+ * the site learns why games here are not backed up, those whose folders do not open included, as reasons with a number of
+ * games each and nothing that names a game: a failure that stops every backup of a computer is otherwise known only in its
+ * own log. Each project's store keeps its sync record in `sync.json`; a project belongs to the account whose fingerprint
+ * its identity file holds. All work on one project's sync runs in order, and so do passes over all projects.
  */
 import { createHash, randomUUID } from 'node:crypto'
 import { createReadStream } from 'node:fs'
@@ -41,7 +42,7 @@ import { renameHeldFolder } from './held-files.ts'
 import { HistoryError, Project, type ProjectHistory, type Work } from './history.ts'
 import type { NoteCause } from './notes.ts'
 import {
-  DamagedProjectFile, isNewProjectFolder, markReadOnlyCopy, projectName, readProjectFile, writeProjectFile,
+  DamagedProjectFile, isGameProject, isNewProjectFolder, markReadOnlyCopy, projectName, readProjectFile, writeProjectFile,
 } from './project-file.ts'
 import { writeAtomic, type RestoreOutcome, type StoredVersion, type VersionStore } from './store.ts'
 import type {
@@ -497,13 +498,21 @@ export class SyncEngine {
     }
     context.state.projects.set(id, updated)
     const directory = (await this.localFolders()).get(id)
-    const project = directory === undefined ? undefined : await this.options.history.open(directory)
-    if (!(project instanceof Project)) return
-    await this.queue(project, async () => {
+    if (directory === undefined) return
+    const project = await this.options.history.open(directory)
+    const recordTrash = async (): Promise<void> => {
       const record = await this.record(id, context.access.account)
       record.trashed = deleted
       if (deleted) await this.dropUpload(id, record)
       await this.save(id, record)
+    }
+    // No pass covers a folder that keeps no versions, such as a worktree that an earlier release backed up.
+    if (!(project instanceof Project)) {
+      await recordTrash()
+      return
+    }
+    await this.queue(project, async () => {
+      await recordTrash()
       this.views.set(id, deleted ? deletedView(updated) : await this.pass(project, false))
     })
   }
@@ -686,11 +695,13 @@ export class SyncEngine {
   }
 
   private async passAllNow(): Promise<void> {
+    const { history } = this.options
     const projects = new Map<string, Project>()
-    const known = (await this.options.history.known()).map(binding => binding.directory)
+    const known = (await history.known()).map(binding => binding.directory)
+    const signedIn = await this.signedIn() !== undefined
     // The Workspaces list the games worked on before this computer kept their versions, which back up while an account
     // is signed in; a pass while none is writes into no Workspace folder.
-    const listed = await this.signedIn() === undefined ? [] : this.options.folders()
+    const listed = signedIn ? [...this.options.folders(), ...await history.temporaryGames()] : []
     // By real folder, since a Workspace may name a known one through a link.
     const unopened = new Map<string, BackupProblemCode>()
     for (const directory of [...known, ...listed]) {
@@ -698,9 +709,12 @@ export class SyncEngine {
       let problem: BackupProblemCode | undefined
       try {
         if (!known.includes(directory) && !await this.listedGame(directory)) continue
-        const opened = await this.options.history.open(directory)
+        const opened = await history.open(directory)
         if (opened instanceof Project) projects.set(opened.id, opened)
         else if (opened.state !== 'not-a-project' && opened.state !== 'read-only-copy') problem = opened.state
+        // The game that a coding agent's worktree was made from backs up, also one that never opened here itself.
+        const original = signedIn && problem === 'temporary' ? await history.openOriginal(directory) : undefined
+        if (original !== undefined) projects.set(original.id, original)
         this.logged.delete(directory)
       } catch (error) {
         problem = problemOf(error)
@@ -708,7 +722,7 @@ export class SyncEngine {
       }
       if (problem !== undefined) unopened.set(await realpath(directory).catch(() => directory), problem)
     }
-    for (const project of await this.options.history.opened()) projects.set(project.id, project)
+    for (const project of await history.opened()) projects.set(project.id, project)
     let refresh = true
     for (const project of projects.values()) {
       if (this.closing.aborted) return
@@ -781,15 +795,16 @@ export class SyncEngine {
   }
 
   /**
-   * Whether a pass opens a Workspace folder that no store here serves: one with an identity file, or a game project
-   * that holds a file its first version would keep. A folder that holds no game file yet, as a new project or an empty
-   * Workspace starts, gets no store from a pass and stays out of the account; a damaged identity file is reported when
-   * the folder opens. It rejects when Git cannot list the folder's files.
+   * Whether a pass opens a Workspace folder that no store here serves: one with an identity file, a game project that
+   * holds a file its first version would keep, or a temporary game, which never gets a store. A folder that holds no game
+   * file yet, as a new project or an empty Workspace starts, gets no store from a pass and stays out of the account; a
+   * damaged identity file is reported when the folder opens. It rejects when Git cannot list the folder's files.
    * @param directory - the folder.
    * @returns whether to open it.
    */
   private async listedGame(directory: string): Promise<boolean> {
     if (await isNewProjectFolder(directory)) return false
+    if (await this.options.history.temporary(directory)) return await isGameProject(directory)
     if (await readProjectFile(directory).then(file => file !== undefined, () => true)) return true
     return await this.options.history.holdsFiles(directory)
   }
@@ -1254,7 +1269,7 @@ export class SyncEngine {
 
   /**
    * Tell the account whether this computer has changes the account's latest version lacks, which other computers show,
-   * and the game engine that the project is made with.
+   * the game engine that the project is made with, and which project it is a copy of.
    */
   private async report(project: Project, api: ProjectsApi, record: SyncRecord, deviceId: string): Promise<void> {
     const local = await project.store.latest()
@@ -1265,6 +1280,7 @@ export class SyncEngine {
       changedSince: changed ? local.createdAt : null,
       waitingBytes: changed ? record.uploading?.bytes ?? record.refused?.bytes ?? 0 : 0,
       ...engine === undefined ? {} : { engine },
+      ...project.original === undefined ? {} : { copyOf: project.original },
     }
     const text = JSON.stringify(status)
     if (record.reported === text) return
@@ -1378,6 +1394,23 @@ export class SyncEngine {
       return target
     }
     throw new SyncError('exists', `Every folder name for ${name} is taken.`, { path: join(parent, name) })
+  }
+
+  /**
+   * The backup that the signed-in account holds of a folder that keeps no versions any more, as of a coding agent's
+   * worktree that an earlier release backed up: what the account last told in this run, or else this computer's record.
+   * @param directory - an absolute folder.
+   * @returns the id of the backup's project, or undefined when the account holds none or no account is signed in.
+   */
+  async leftBackup(directory: string): Promise<ProjectId | undefined> {
+    const access = await this.signedIn()
+    if (access === undefined) return undefined
+    const projects = this.state?.token === access.token ? this.state.projects : undefined
+    for (const { id } of await this.options.history.bindingsOf(directory)) {
+      const { held, trashed } = await this.record(id, access.account)
+      if (projects === undefined ? held.size > 0 && !trashed : projects.get(id)?.deleted_at === null) return id
+    }
+    return undefined
   }
 
   /** The folders of this computer that hold the account's projects, by project id. */

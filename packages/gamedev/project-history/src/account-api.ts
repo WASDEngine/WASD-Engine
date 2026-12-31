@@ -42,10 +42,10 @@ export class AccountApiError extends Error {
 
 /**
  * Why a game on this computer is not backed up, as its account's site is told: one of the sync's own failures, but not
- * a lost connection; `git`, a Git command failed; `git-missing`, no Git runs here; or `too-large`, the game has more
- * files or bytes than versions keep.
+ * a lost connection; `git`, a Git command failed; `git-missing`, no Git runs here; `too-large`, the game has more files or
+ * bytes than versions keep; or `temporary`, its folder is a temporary one, such as a coding agent's worktree.
  */
-export type BackupProblemCode = Exclude<SyncErrorCode, 'offline'> | 'git' | 'git-missing' | 'too-large'
+export type BackupProblemCode = Exclude<SyncErrorCode, 'offline'> | 'git' | 'git-missing' | 'too-large' | 'temporary'
 
 /** One reason why games on this computer are not backed up. It names no game, folder, or message. */
 export interface BackupProblem {
@@ -424,11 +424,12 @@ export class ProjectsApi {
   }
 
   /**
-   * Tell the account what this computer has not uploaded, which other computers show, and the project's game engine.
+   * Tell the account what this computer has not uploaded, which other computers show, the project's game engine, and which
+   * project it is a copy of.
    * @param projectId - the project's id.
    * @param deviceId - this computer's id.
-   * @param status - the version this computer last agreed on, since when it has changes, their bytes, and the engine
-   *   that the project is made with, such as `godot`, when known.
+   * @param status - the version this computer last agreed on, since when it has changes, their bytes, the engine that the
+   *   project is made with, such as `godot`, when known, and for a copy, the id of the project it copies, when known.
    */
   async reportStatus(
     projectId: string, deviceId: string,
@@ -437,6 +438,7 @@ export class ProjectsApi {
       readonly changedSince: number | null
       readonly waitingBytes: number
       readonly engine?: string
+      readonly copyOf?: string
     },
   ): Promise<void> {
     await this.request('PUT', `${encodeURIComponent(projectId)}/devices/${encodeURIComponent(deviceId)}`, {
@@ -444,6 +446,7 @@ export class ProjectsApi {
       changed_since: status.changedSince === null ? null : new Date(status.changedSince).toISOString(),
       waiting_bytes: status.waitingBytes,
       ...status.engine === undefined ? {} : { engine: status.engine },
+      ...status.copyOf === undefined ? {} : { copy_of: status.copyOf },
     }, z.unknown())
   }
 

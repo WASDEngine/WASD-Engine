@@ -55,6 +55,8 @@ interface ProjectRecord {
   readonly devices: Map<string, { base_version: string | null; changed_since: string | null; waiting_bytes: number }>
   /** The game engine that a computer's status last named. */
   engine: string | undefined
+  /** The project that a computer's status last named as the one this is a copy of. */
+  copyOf: string | undefined
 }
 
 /** Milliseconds after its last lease request after which the site counts a holder as no longer active. */
@@ -194,7 +196,7 @@ export class FakeSite {
       const id = parts[0] ?? ''
       const existing = project?.purged === false
         ? project
-        : { id, name: '', updated_at: Date.now(), deleted_at: null, purged: false, current: null, holder: null, versions: new Map(), packs: new Map(), devices: new Map(), engine: undefined }
+        : { id, name: '', updated_at: Date.now(), deleted_at: null, purged: false, current: null, holder: null, versions: new Map(), packs: new Map(), devices: new Map(), engine: undefined, copyOf: undefined }
       // A deleted project keeps its name until it is restored.
       if (existing.deleted_at === null) existing.name = String(body?.name)
       this.projects.set(id, existing)
@@ -305,6 +307,7 @@ export class FakeSite {
     if (resource === 'devices' && method === 'PUT') {
       project.devices.set(item ?? '', { base_version: body?.base_version as string | null, changed_since: body?.changed_since as string | null, waiting_bytes: Number(body?.waiting_bytes) })
       if (typeof body?.engine === 'string') project.engine = body.engine
+      if (typeof body?.copy_of === 'string') project.copyOf = body.copy_of
       return json(200, { ok: true })
     }
     return error(404, 'not_found', `No route for ${method} ${url.pathname}.`)
