@@ -1,0 +1,189 @@
+/* WASD Engine's look of the notice cards (fork-owned; wasdengine/FORK.md lists the fork changes), which
+   AccountNotifications.tsx uses in place of AccountNotifications.module.css: the edges, fill, padding, and text sizes of
+   the other cards at the sidebar's foot (ui-settings-account's wasdengine-promotion-card.module.css), with a drawing
+   beside the title and a tint of the drawing's color behind it. The sidebar root defines the --dsh-sidebar-*
+   properties. */
+
+/* The cards stand as far under the foot's rows as those are apart, and each card behind the front one shows 4px above
+   it. The row above the account menu starts 2px into the column, and the foot's other cards sit inside its 3px paint
+   inset. */
+.stack {
+  position: relative;
+  isolation: isolate;
+  margin-inline: calc(var(--dsh-sidebar-paint-inset, 3px) - 2px);
+}
+
+.stack:not(:empty) {
+  margin-top: 10px;
+}
+
+.stack:has(> :nth-child(2)) {
+  margin-top: 14px;
+}
+
+.stack:has(> :nth-child(3)) {
+  margin-top: 18px;
+}
+
+/* As in upstream's sheet, each deeper card is centered 4px above the preceding card and narrows by the design's 252/260
+   ratio, and the foreground alone determines the stack height. */
+.card {
+  --notice-tint: #8e63ff;
+  position: relative;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 10px 12px 12px;
+  border: 0.5px solid color-mix(in srgb, var(--notice-tint) 25%, var(--dsw-alias-settings-card-stroke));
+  border-radius: var(--dsw-radius-lg);
+  background:
+    radial-gradient(130% 110% at 0 0, color-mix(in srgb, var(--notice-tint) 18%, transparent), transparent 75%),
+    var(--dsw-specific-input-major);
+  color: var(--dsw-alias-label-primary);
+  z-index: calc(0 - var(--notice-depth));
+  transform: translateY(calc(-4px * var(--notice-depth))) scaleX(var(--notice-scale));
+  transform-origin: center top;
+  transition: transform 250ms ease-out;
+}
+
+.card[data-wasdengine-notice='payment'] {
+  --notice-tint: #f59f1b;
+}
+
+.card[data-front='false'] {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.copy {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* The padding keeps the title clear of the close button. */
+.title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  padding-right: 26px;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 18px;
+  text-wrap: balance;
+  word-break: auto-phrase;
+}
+
+.icon {
+  flex: none;
+  width: 36px;
+  height: 36px;
+}
+
+/* Long text scrolls inside the card, so that the first game projects, the AI usage row, and the account row stay whole
+   in every window where the card has a place of its own (ui-settings-general's SettingsRoot.module.css): 580px are the
+   rest of the sidebar with a title of three lines and one button. The card rebinds the l2 scrollbar colors for its
+   elevated surface (ui-theme styles/scrollbar.css). */
+.text {
+  container-type: scroll-state;
+  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
+  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: clamp(80px, 100dvh - 580px, 40vh);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.text p {
+  margin: 0;
+  white-space: pre-wrap;
+  text-wrap-style: pretty;
+}
+
+/* While more of the text follows below, its last line fades out. The margin takes back the fade's height and the gap
+   before it. */
+.text::after {
+  content: '';
+  position: sticky;
+  bottom: 0;
+  flex: none;
+  height: 20px;
+  margin-top: -26px;
+  background: linear-gradient(to bottom, transparent, var(--dsw-specific-input-major));
+  opacity: 0;
+  pointer-events: none;
+}
+
+@container scroll-state(scrollable: bottom) {
+  .text::after {
+    opacity: 1;
+  }
+}
+
+/* One button takes the card's width, and more share it. */
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.action {
+  flex: 1 1 auto;
+  max-width: 100%;
+  height: auto;
+  min-height: 28px;
+  padding-block: 5px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+.close {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+  cursor: pointer;
+}
+
+.close svg {
+  width: 14px;
+  height: 14px;
+}
+
+@media (hover: hover) {
+  .close:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+    color: var(--dsw-alias-label-primary);
+  }
+}
+
+.close:focus-visible,
+.action:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card {
+    transition: none;
+  }
+}

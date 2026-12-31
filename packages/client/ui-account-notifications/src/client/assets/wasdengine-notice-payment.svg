@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none">
+  <defs>
+    <linearGradient id="card" x1="8" y1="8" x2="38" y2="40" gradientUnits="userSpaceOnUse"><stop stop-color="#a17dff"/><stop offset="1" stop-color="#6237d4"/></linearGradient>
+    <linearGradient id="chip" x1="14" y1="22" x2="14" y2="30" gradientUnits="userSpaceOnUse"><stop stop-color="#ffd666"/><stop offset="1" stop-color="#f7a823"/></linearGradient>
+  </defs>
+  <g transform="rotate(-8 24 24)">
+    <rect x="3.5" y="9" width="40" height="28" rx="4.5" fill="url(#card)"/>
+    <path d="M3.5 15h40v5.5h-40z" fill="#2c1473" fill-opacity=".72"/>
+    <rect x="8.5" y="24.5" width="8.5" height="6.5" rx="1.6" fill="url(#chip)"/>
+    <path d="M21 26.7h7M21 30.5h4" stroke="#fff" stroke-opacity=".75" stroke-width="2" stroke-linecap="round"/>
+  </g>
+  <circle cx="37.5" cy="34.5" r="9.5" fill="#fff"/>
+  <circle cx="37.5" cy="34.5" r="8" fill="#e8590c"/>
+  <path d="M37.5 30.2v4.9" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/>
+  <circle cx="37.5" cy="38.7" r="1.5" fill="#fff"/>
+</svg>
