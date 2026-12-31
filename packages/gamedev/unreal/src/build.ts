@@ -9,6 +9,7 @@
  */
 import { chmod, copyFile, cp, mkdir, readFile, realpath, symlink, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, sep } from 'node:path'
+import { allowedFolderOptions } from './allowed-folders.ts'
 import { signApp, type AppToSign } from './app-signature.ts'
 import { runAutomationTool, type AutomationRun } from './build-tools.ts'
 import { buildFailure, runCommand, type CommandHost, type CommandResult } from './command.ts'
@@ -18,6 +19,7 @@ import { exists, isNodeErrno, listFolder, moveFolder, readUnrealText, removeUnne
 import { completeLauncher } from './launcher.ts'
 import { checkCommandLineAliases, checkProjectPath, misreadCharacter, unrealEnv } from './launch.ts'
 import { checkOwnBuildProject } from './own-project.ts'
+import { keepLogs, packagingFailure } from './packaging-log.ts'
 import { completePage, QUICK_COMPRESSION_OPTION, readStoredFilesInSlices, WEB_PAGE } from './page.ts'
 import type { UnrealPlatform } from './platform.ts'
 import { plistText } from './plist.ts'
@@ -61,20 +63,38 @@ export interface PackageHost {
   readonly timeoutMs: number
   /** The folders in which games come together. */
   readonly workFolders: WorkFolders
+  /** The absolute folder that keeps the logs of the last packagings that failed. */
+  readonly logs: string
 }
 
-/** Run Unreal's packaging to its end; a failure carries the errors that the tool printed. */
+/** Run Unreal's packaging to its end; a failure carries the exception that ended the tool and the errors that it printed. */
 async function runPackaging(host: PackageHost, engine: UnrealEngine, what: string, run: Omit<AutomationRun, 'timeoutMs'>): Promise<CommandResult> {
-  const { timeoutMs } = host
-  const result = await runAutomationTool(host.commands, engine, { ...run, timeoutMs })
+  const { commands, timeoutMs } = host
+  const result = await runAutomationTool(commands, engine, { ...run, timeoutMs })
   if (result.timedOut) {
     throw new UnrealError(
       `${what} took longer than ${Math.round(timeoutMs / 60_000)} minutes. Unreal Engine keeps the shaders it compiled, so the next try goes on from there.`,
       UNREAL_ERROR.build,
     )
   }
-  if (result.exitCode !== 0) throw new UnrealError(`${what} failed:\n${buildFailure(result)}`, UNREAL_ERROR.build)
+  if (result.exitCode !== 0) {
+    throw new UnrealError(`${what} failed:\n${await packagingFailure(result, run.logs, commands.outputBytes)}`, UNREAL_ERROR.build)
+  }
   return result
+}
+
+/** Make a game out of what Unreal packages; a failure names Unreal's log, which then stays when the folder `logs` goes. */
+async function namingLog(host: PackageHost, project: UnrealProject, logs: string, make: () => Promise<StagedGame>): Promise<StagedGame> {
+  try {
+    return await make()
+  } catch (error) {
+    if (!(error instanceof UnrealError) || error.code !== UNREAL_ERROR.build) throw error
+    const log = await keepLogs(logs, host.logs, project.name)
+    if (log === undefined) throw error
+    // Unreal's own errors name other logs in that folder, such as the one of the cook.
+    const message = error.message.replaceAll(logs, () => dirname(log))
+    throw new UnrealError(`${message}\nUnreal's whole log: ${log}`, UNREAL_ERROR.build, { cause: error })
+  }
 }
 
 /** The configuration of a packaged game: `shipping` is what players get; `development` keeps the console and the log. */
@@ -168,28 +188,34 @@ export async function stageGame<T>(
     const projectFile = await linkProject(work, project, engine.platform)
     const shipping = options.configuration === 'shipping'
     const what = target.platform === nativeTarget(engine.platform).platform ? `Packaging ${project.name}` : `Packaging ${project.name} for ${target.title}`
-    const result = await runPackaging(host, engine, what, {
-      args: [
-        'BuildCookRun', `-project=${projectFile}`, `-platform=${target.name}`,
-        `-clientconfig=${shipping ? 'Shipping' : 'Development'}`, '-cook', '-stage', '-pak',
-        // A Windows game brings the installer of the Microsoft libraries that it needs, and starts it where they are missing.
-        '-prereqs', '-nodebuginfo',
-        // Unreal's last step for a browser game lists its files for the page, compresses the largest, and takes the debug files out.
-        ...target.platform === 'web' ? ['-package'] : [],
-        // The tool's -archive option finds no app of a project without C++ code and reports success; the staged game is complete.
-        `-stagingdirectory=${staged}`, '-unattended', '-utf8output', '-nop4', '-WaitForUATMutex',
-        ...cookOptions(engine, target, parts),
-      ],
-      cwd: project.dir,
-      logs: join(work, 'logs'),
-      env: cookEnv(engine, support),
-      signal,
+    const logs = join(work, 'logs')
+    const made = await namingLog(host, project, logs, async () => {
+      const result = await runPackaging(host, engine, what, {
+        args: [
+          'BuildCookRun', `-project=${projectFile}`, `-platform=${target.name}`,
+          `-clientconfig=${shipping ? 'Shipping' : 'Development'}`, '-cook', '-stage', '-pak',
+          // A Windows game brings the installer of the Microsoft libraries that it needs, and starts it where they are missing.
+          '-prereqs', '-nodebuginfo',
+          // Unreal's last step for a browser game lists its files for the page, compresses the largest, and takes the debug files out.
+          ...target.platform === 'web' ? ['-package'] : [],
+          // The tool's -archive option finds no app of a project without C++ code and reports success; the staged game is complete.
+          `-stagingdirectory=${staged}`, '-unattended', '-utf8output', '-nop4', '-WaitForUATMutex',
+          ...await allowedFolderOptions(project, signal),
+          ...cookOptions(engine, target, parts),
+        ],
+        cwd: project.dir,
+        logs,
+        env: cookEnv(engine, support),
+        signal,
+      })
+      const from = join(staged, target.staged)
+      let made: StagedGame | undefined
+      if (target.platform === 'web') made = await stagedPage(engine, project, from, support?.web)
+      else if (target.platform === 'windows') made = await stagedLauncher(engine, project, from, shipping)
+      else made = await assembleApp(host, engine, project, { staged: from, work, shipping }, signal)
+      if (made === undefined) throw new UnrealError(`${what} made no game:\n${buildFailure(result)}`, UNREAL_ERROR.build)
+      return made
     })
-    let made: StagedGame | undefined
-    if (target.platform === 'web') made = await stagedPage(engine, project, join(staged, target.staged), support?.web)
-    else if (target.platform === 'windows') made = await stagedLauncher(engine, project, join(staged, target.staged), shipping)
-    else made = await assembleApp(host, engine, project, { staged: join(staged, target.staged), work, shipping }, signal)
-    if (made === undefined) throw new UnrealError(`${what} made no game:\n${buildFailure(result)}`, UNREAL_ERROR.build)
     return await use(made, work, signal)
   })
 }
@@ -332,12 +358,13 @@ async function bundleIdentifier(project: UnrealProject): Promise<string> {
 /**
  * Put a game's app together from what Unreal's packaging staged, which Unreal leaves to Xcode, and leaves out on Windows:
  * the `GameApp` files with the project's name and identifier, the game program, the staged files, and an ad hoc signature
- * with the entitlements that Unreal gives each configuration.
+ * with the entitlements that Unreal gives each configuration. Undefined where nothing is staged.
  */
 async function assembleApp(
   host: PackageHost, engine: UnrealEngine, project: UnrealProject,
   made: { readonly staged: string; readonly work: string; readonly shipping: boolean }, signal: AbortSignal,
-): Promise<StagedGame> {
+): Promise<StagedGame | undefined> {
+  if (!await exists(made.staged, 'folder')) return undefined
   const app = join(made.work, `${project.name}.app`)
   const contents = join(app, 'Contents')
   await cp(join(engine.root, 'GameApp'), contents, { recursive: true })

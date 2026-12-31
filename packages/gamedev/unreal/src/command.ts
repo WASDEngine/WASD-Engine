@@ -103,13 +103,35 @@ const FAILURE_CHARS = 500
  */
 const ERROR_LINE = /(?:^|[\s:)])error(?: [A-Z]+\d+)?:|^Unhandled exception: |^Wrapped by /iu
 
+/** The lines that a command printed, without empty ones. */
+function printedLines({ stdout, stderr }: CommandResult): string[] {
+  return `${stdout}\n${stderr}`.split(/\r?\n/u).map(line => line.trim()).filter(line => line !== '')
+}
+
+/**
+ * Find the first errors that a tool printed.
+ * @param result - the command's result.
+ * @returns at most {@link FAILURE_LINES} lines, each once.
+ */
+export function printedErrors(result: CommandResult): string[] {
+  return [...new Set(printedLines(result).filter(line => ERROR_LINE.test(line)))].slice(0, FAILURE_LINES)
+}
+
+/**
+ * Put the lines of a failure into its message.
+ * @param lines - the lines.
+ * @returns them, each with at most {@link FAILURE_CHARS} characters.
+ */
+export function clipLines(lines: readonly string[]): string {
+  return lines.map(line => clip(line, FAILURE_CHARS)).join('\n')
+}
+
 /**
  * Say why a tool stopped, from its output: the first errors that it printed, or its last lines when it named none.
  * @param result - the command's result.
  * @returns the lines.
  */
 export function buildFailure(result: CommandResult): string {
-  const lines = `${result.stdout}\n${result.stderr}`.split(/\r?\n/u).map(line => line.trim()).filter(line => line !== '')
-  const errors = [...new Set(lines.filter(line => ERROR_LINE.test(line)))]
-  return (errors.length > 0 ? errors.slice(0, FAILURE_LINES) : lines.slice(-FAILURE_LINES)).map(line => clip(line, FAILURE_CHARS)).join('\n')
+  const errors = printedErrors(result)
+  return clipLines(errors.length > 0 ? errors : printedLines(result).slice(-FAILURE_LINES))
 }

@@ -228,7 +228,7 @@ export function apply(ctx: Context, config: Config): void {
   // A build tool that ignores the request to end takes the grace once, and the rest is for deleting what it wrote.
   const workFolders = new WorkFolders(join(config.dataRoot, 'work'), 2 * stopGraceMs)
   ctx.effect(() => async () => { await workFolders.dispose() }, 'unreal: work folders')
-  const packages = { commands, timeoutMs: config.packageTimeoutMs, workFolders }
+  const packages = { commands, timeoutMs: config.packageTimeoutMs, workFolders, logs: join(config.dataRoot, 'logs') }
 
   const folder = async (agent: Agent, signal: AbortSignal): Promise<string> => await ctx.workingDirectory.ensure(agent, signal)
   const host: UnrealHost = {

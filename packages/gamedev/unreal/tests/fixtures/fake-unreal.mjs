@@ -3,7 +3,9 @@
 // `fake.json`, how the programs behave, and `fake.log`, what they were asked: one JSON line for each start and request.
 // - `dotnet` runs Unreal's packaging tool, which goes by the name of its library, `AutomationTool.dll`, as the `package`
 //   section says, and `codesign` signs a game's app as the `codesign` section says: each prints its `stdout`, waits
-//   `delayMs`, writes what the real one would unless `makes` is false, and exits with `exitCode`.
+//   `delayMs`, writes what the real one would unless `makes` is false, and exits with `exitCode`. The packaging tool first
+//   writes its `logs`, texts by their files' names, into the folder that it logs to, which `<logs>` in them and in its
+//   `stdout` stands for.
 // - `UnrealEditor-Cmd` is a game with `-game` and the editor without: each prints its `stdout`, with `-stdout` as Unreal
 //   prints its log, then either exits with `exitBeforeHello` or connects, says hello, and answers requests as its section
 //   says. An editor opens the project file `opens` ("" for none) in place of the one that it was given, and its hello names
@@ -32,7 +34,9 @@ record({ program, args, ...dotnet ? { env: Object.fromEntries(Object.entries(pro
 
 /** Print, wait, and end as a section of the config says; `make` writes the files of a program that succeeded. */
 async function work(section = {}, make) {
-  if (section.stdout !== undefined) await print(section.stdout)
+  const named = text => text.replaceAll('<logs>', process.env.uebp_LogFolder)
+  for (const [name, text] of Object.entries(section.logs ?? {})) write(join(process.env.uebp_LogFolder, name), named(text))
+  if (section.stdout !== undefined) await print(named(section.stdout))
   if (section.delayMs !== undefined) await sleep(section.delayMs)
   if (section.makes !== false && (section.exitCode ?? 0) === 0) make()
   process.exit(section.exitCode ?? 0)

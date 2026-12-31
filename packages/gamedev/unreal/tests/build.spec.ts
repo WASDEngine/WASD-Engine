@@ -1,13 +1,13 @@
 import { access, readdir, readFile, symlink, unlink, writeFile } from 'node:fs/promises'
 import { join, relative } from 'node:path'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { checkStart, defaultPackageFolder, packageGame, stageGame, type PackageHost, type StageOptions } from '../src/build.ts'
 import { exists, folderFiles, moveFolder } from '../src/files.ts'
 import { readProject, type UnrealProject } from '../src/project.ts'
 import { GAME_TARGETS } from '../src/targets.ts'
 import { WorkFolders } from '../src/work-folders.ts'
 import { BOOTSTRAP, MAC_ADD_ON, REDIST, WEB_ADD_ON, WINDOWS_ADD_ON, WINDOWS_BINARIES, type FakeSystem } from './fake-build.ts'
-import { fakeCommands, installFakeUnreal, type FakeUnreal, type FakeUnrealConfig } from './fake-unreal.ts'
+import { fakeCommands, installFakeUnreal, loggedException, type FakeUnreal, type FakeUnrealConfig } from './fake-unreal.ts'
 import { going, scratch, until, utf16, writeFiles, type Files } from './scratch.ts'
 import { readProgram } from './windows-programs.ts'
 
@@ -30,7 +30,7 @@ async function setUp(
   const folder = await scratch()
   const unreal = await installFakeUnreal(folder, config, system)
   await writeFiles(join(folder, 'work', 'game'), { 'Game.uproject': '{}', ...files })
-  const host = { commands: await fakeCommands(folder), timeoutMs, workFolders: new WorkFolders(join(folder, 'records'), 5000) }
+  const host = { commands: await fakeCommands(folder), timeoutMs, workFolders: new WorkFolders(join(folder, 'records'), 5000), logs: join(folder, 'logs') }
   return { ...unreal, host, project: await readProject(join(folder, 'work', 'game', 'Game.uproject')) }
 }
 
@@ -300,6 +300,71 @@ describe('packageGame', () => {
   })
 })
 
+describe('the log of a failed packaging', () => {
+  const LOGS = { 'Log.txt': 'Cooking\n', 'Log.json': '{}', 'Cook-1.txt': 'cook' }
+
+  /** Package a game, which fails, and return the message with `<kept>` in the place of the folder that keeps the logs. */
+  async function failed({ host, engine, project }: Building): Promise<string> {
+    const folder = defaultPackageFolder(project)
+    const error = await packageGame(host, engine, project, { configuration: 'shipping', folder }, going).catch((failure: unknown) => failure as Error)
+    expect(error).toMatchObject({ code: 'UNREAL_BUILD' })
+    expect(await readdir(folder)).toEqual([])
+    const names = await readdir(host.logs)
+    expect(names).toHaveLength(1)
+    const kept = join(host.logs, names[0]!)
+    expect((await readdir(kept)).sort()).toEqual(['Cook-1.txt', 'Log.txt'])
+    return (error as Error).message.replaceAll(kept, '<kept>')
+  }
+
+  it('stays when the folder around the game goes, and the failure names it with the exception in it', async () => {
+    const cook = 'CommandletException: Editor terminated with exit code 1 while running Cook for Game; see log <logs>/Cook-1.txt'
+    const log = loggedException('Cook failed.', `${cook}\n   at Project.Cook()Wrapped by AutomationException: Cook failed.\n   at BuildCookRun.ExecuteBuild()`)
+    const made = await setUp({ package: { exitCode: 25, stdout: 'LogCook: Error: No such map\nCook failed.\n', logs: { ...LOGS, 'Log.txt': log } } })
+    expect(await failed(made)).toBe([
+      'Packaging Game failed:',
+      cook.replace('<logs>', '<kept>'),
+      'Wrapped by AutomationException: Cook failed.',
+      'Errors that Unreal printed before that:',
+      'LogCook: Error: No such map',
+      `Unreal's whole log: ${join('<kept>', 'Log.txt')}`,
+    ].join('\n'))
+  })
+
+  it('stays when the tool reports success without a game, or with a part of one', async () => {
+    expect(await failed(await setUp({ package: { makes: false, stdout: 'nothing to do\n', logs: LOGS } })))
+      .toBe(`Packaging Game made no game:\nnothing to do\nUnreal's whole log: ${join('<kept>', 'Log.txt')}`)
+    const windows = await setUp({ package: { logs: LOGS } }, {}, 'windows')
+    await unlink(join(windows.engine.root, BOOTSTRAP))
+    expect(await failed(windows)).toBe(`Packaging Game left out Game.exe from the Windows game.\nUnreal's whole log: ${join('<kept>', 'Log.txt')}`)
+  })
+
+  it('stays when the packaging takes too long', async () => {
+    const made = await setUp({ package: { delayMs: 60_000, logs: LOGS } })
+    const deadline = new AbortController()
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(deadline.signal)
+    onTestFinished(() => { timeout.mockRestore() })
+    const failure = failed(made)
+    await until(async () => await exists(join((await made.records())[0]?.env?.uebp_LogFolder ?? made.folder, 'Cook-1.txt'), 'file'))
+    deadline.abort()
+    expect(await failure).toBe('Packaging Game took longer than 1 minutes. Unreal Engine keeps the shaders it compiled, so the next try goes on from there.\n'
+      + `Unreal's whole log: ${join('<kept>', 'Log.txt')}`)
+  })
+
+  it('goes with a game that was made, and with a packaging that is cancelled', async () => {
+    const { host, engine, project, configure, records } = await setUp({ package: { logs: LOGS } })
+    const options = { configuration: 'shipping', folder: defaultPackageFolder(project) } as const
+    await packageGame(host, engine, project, options, going)
+    await configure({ package: { delayMs: 60_000, logs: LOGS } })
+    const before = (await records()).length
+    const call = new AbortController()
+    const cancelled = expect(packageGame(host, engine, project, options, call.signal)).rejects.toThrow('never mind')
+    await until(async () => (await records()).length > before)
+    call.abort(new Error('never mind'))
+    await cancelled
+    expect(await exists(host.logs, 'folder')).toBe(false)
+  })
+})
+
 describe('stageGame', () => {
   /** The files of a staged game and what starts it, by their paths in the game's folder. */
   interface Staged {
@@ -402,6 +467,14 @@ describe('stageGame', () => {
     expect(cook?.args).not.toContain('-specifiedarchitecture=x64')
     // Unreal's packaging asks for Emscripten's SDK, for which the add-on's folder answers.
     expect(cook?.env).toMatchObject({ WASM_EMSDK_ROOT: join(made.engine.root, 'EmscriptenStandIn') })
+  })
+
+  it('has Unreal take the project\'s content also from folders with a system\'s name', async () => {
+    const made = await setUp({}, { 'Content/Props/windows/windows.uasset': '' })
+    await stage(made, { target: GAME_TARGETS.web, support: WEB_ADD_ON })
+    const [cook] = await made.records()
+    expect(cook?.args?.filter(arg => arg.includes('[Staging]'))).toEqual(['-ini:Game:[Staging]:+AllowedDirectories="$(ProjectName)/Content"'])
+    expect(await readdir(made.project.dir)).toEqual(['Content', 'Game.uproject'])
   })
 
   it('refuses a plugin that the other system\'s game program lacks, and tells failures by the system', async () => {

@@ -43,7 +43,7 @@ async function setUp(options: {
   const asked: string[] = []
   const workFolders = new WorkFolders(join(folder, 'records'), 5000)
   const exporter = gameExporter({
-    packages: { commands: await fakeCommands(folder), timeoutMs: 30_000, workFolders },
+    packages: { commands: await fakeCommands(folder), timeoutMs: 30_000, workFolders, logs: join(folder, 'data', 'logs') },
     folder: join(folder, 'data', 'exports'),
     require: () => Promise.resolve(unreal),
     engine: () => Promise.resolve(unreal.engine),
