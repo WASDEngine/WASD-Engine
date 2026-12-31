@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 /**
- * WASDEngine fork guard for the in-app brand mark: the occupants the plugin registers, and the
- * keycap paths and colors the mark shares with the Desktop icon sources and the Web favicons.
+ * WASDEngine fork guard for the in-app brand mark: the occupants the plugin registers, the keycap
+ * paths and colors the mark shares with the Web favicons, and the paths it shares with the Desktop
+ * icon sources, which shade them on a dark tile.
  * `wasdengine/FORK.md` (repository root) runs this spec after every upstream merge.
  */
 import { readFileSync } from 'node:fs'
@@ -17,6 +18,14 @@ const MARK_SLOTS = ['sidebar.brand.mark', 'conversation.hero.brand.mark'] as con
 
 const DESKTOP_SOURCES = ['icon-macos.svg', 'icon-windows.svg'] as const
 
+/**
+ * The icon sources' gradient for each face of a keycap, named after the key: `w-` or, for A, S, and D, `plain-`.
+ * The other parts are white lines.
+ */
+const ICON_FACES: Partial<Record<(typeof WASDENGINE_KEYCAP)[number]['part'], string>> = {
+  body: 'left', leftSide: 'left', rightSide: 'right', front: 'front', top: 'top',
+}
+
 /** The drop shadow a keycap carries on a light ground; the mark omits it. */
 const SHADOW = { fill: '#2B3A55', opacity: '0.16' } as const
 
@@ -25,6 +34,15 @@ interface KeyGroup {
   transform: string | null
   paths: (string | null)[][]
   shadows: number
+}
+
+/** The WCAG contrast ratio of a `#RRGGBB` color with white. */
+function contrastWithWhite(color: string): number {
+  const luminance = [0.2126, 0.7152, 0.0722].reduce((sum, weight, index) => {
+    const level = Number.parseInt(color.slice(1 + 2 * index, 3 + 2 * index), 16) / 255
+    return sum + weight * (level <= 0.04045 ? level / 12.92 : ((level + 0.055) / 1.055) ** 2.4)
+  }, 0)
+  return 1.05 / (luminance + 0.05)
 }
 
 function svgDocument(path: string): Document {
@@ -74,12 +92,33 @@ describe('WASDEngine brand mark', () => {
     expect(hero.container.querySelector('svg')?.getAttribute('width')).toBe('34')
   })
 
-  it.each(DESKTOP_SOURCES)('draws the keycaps of the Desktop icon source %s', (file) => {
-    const view = render(<WasdengineMark size={24} />)
-    const source = keyGroups(svgDocument(`../../../../apps/desktop/wasdengine/${file}`).querySelectorAll('[id="tray-glyph"] > g'))
-    expect(source.map(({ transform, paths }) => ({ transform, paths }))).toEqual(
-      markGroups(view.container).map(({ transform, paths }) => ({ transform, paths })))
-    expect(source.map(group => group.shadows)).toEqual([1, 1, 1, 1])
+  it.each(DESKTOP_SOURCES)('shares its keycap paths with the Desktop icon source %s, which outlines them in white on a dark tile', (file) => {
+    const icon = svgDocument(`../../../../apps/desktop/wasdengine/${file}`)
+    expect(keyGroups(icon.querySelectorAll('[id="tray-glyph"] > g[transform]'))).toEqual(WASDENGINE_KEYS.map(({ x, y, tone }) => {
+      const key = tone === 'highlight' ? 'w' : 'plain'
+      return {
+        transform: `translate(${String(x)} ${String(y)})`,
+        paths: WASDENGINE_KEYCAP.map(({ part, d }) => {
+          const face = ICON_FACES[part]
+          return [d, face === undefined ? '#FFFFFF' : `url(#${key}-${face})`]
+        }),
+        shadows: 0,
+      }
+    }))
+    // A name that no element carries paints nothing, so a renamed gradient would leave its faces out of the icon.
+    for (const [, id] of icon.documentElement.outerHTML.matchAll(/(?:url\(|href=")#([\w-]+)/gu)) {
+      expect(icon.querySelector(`[id="${id}"]`), id).not.toBeNull()
+    }
+    expect(icon.querySelector('rect')?.getAttribute('fill')).toBe('url(#tile)')
+    // A white line shows only beside something dark: the tile, the sides and front of each key, and the edge around its top.
+    const edges = [...icon.querySelectorAll('[id="tray-glyph"] use[stroke]:not([filter])')].map(edge => edge.getAttribute('stroke'))
+    expect(edges).toHaveLength(WASDENGINE_KEYS.length)
+    const beside = ['tile', 'w-left', 'w-right', 'w-front', 'plain-left', 'plain-right', 'plain-front'].flatMap((gradient) => {
+      const stops = [...icon.querySelectorAll(`[id="${gradient}"] > stop`)]
+      expect(stops, gradient).not.toHaveLength(0)
+      return stops.map(stop => stop.getAttribute('stop-color'))
+    })
+    for (const color of [...edges, ...beside]) expect(contrastWithWhite(color ?? ''), color ?? 'no color').toBeGreaterThan(4.5)
   })
 
   it('ships the same keycaps as the Web favicons, with the shadow only on the light one', () => {

@@ -18,9 +18,9 @@ import { readInstallerLocales } from '../scripts/installer-locales.mjs'
 import { applyWasdengineBrand, brandInstallerLocales, wasdengineBrandFile } from '../scripts/wasdengine-builder-config.mjs'
 import {
   WASDENGINE_EXPORT_SPLASH, WASDENGINE_EXPORT_SPLASH_DIRECTORY, WASDENGINE_EXPORT_SPLASH_LAYOUT, WASDENGINE_HOME_ATLAS,
-  WASDENGINE_HOME_ATLAS_FILE, WASDENGINE_ICON_EDGE, WASDENGINE_INSTALLER_ART, WASDENGINE_INSTALLER_ART_DIRECTORY,
-  WASDENGINE_INSTALLER_LAYOUT, WASDENGINE_LOGO_FILE, renderWasdengineExportSplash, renderWasdengineHomeAtlas,
-  renderWasdengineInstallerArt, type WasdengineExportSplashFile, type WasdengineInstallerArtFile,
+  WASDENGINE_HOME_ATLAS_FILE, WASDENGINE_HOME_KEYCAPS_FILE, WASDENGINE_ICON_EDGE, WASDENGINE_INSTALLER_ART,
+  WASDENGINE_INSTALLER_ART_DIRECTORY, WASDENGINE_INSTALLER_LAYOUT, WASDENGINE_LOGO_FILE, renderWasdengineExportSplash,
+  renderWasdengineHomeAtlas, renderWasdengineInstallerArt, type WasdengineExportSplashFile, type WasdengineInstallerArtFile,
 } from '../scripts/wasdengine-render-icons.ts'
 import { de, en, es, fr, ja, pt, resolveDesktopLocale, ru, zh } from '../src/locale.ts'
 import { WASDENGINE_DESKTOP_BRAND as BRAND, WASDENGINE_ABOUT_CREDITS, WASDENGINE_DESKTOP_COPY, brandDesktopDictionaries } from '../src/wasdengine-brand.ts'
@@ -184,9 +184,8 @@ describe('WASDEngine Desktop packaging identity', () => {
     expect([atlas.format, atlas.width, atlas.height]).toEqual(['webp', width * columns, height * Math.ceil(frames / columns)])
   })
 
-  it('ships a current home atlas of the Windows icon keycaps', async () => {
-    const source = readFileSync(wasdengineBrandFile(BRAND.icons.windows.replace(/\.png$/u, '.svg')))
-    const fresh = await sharp(await renderWasdengineHomeAtlas(source)).raw().toBuffer()
+  it('ships a current home atlas of the light favicon keycaps', async () => {
+    const fresh = await sharp(await renderWasdengineHomeAtlas(readFileSync(WASDENGINE_HOME_KEYCAPS_FILE))).raw().toBuffer()
     const committed = await sharp(WASDENGINE_HOME_ATLAS_FILE).raw().toBuffer()
     let drift = 0
     for (let index = 0; index < fresh.length; index += 1) drift += Math.abs(fresh[index]! - committed[index]!)

@@ -28,10 +28,10 @@ async function pixels(page: Page, url: string, size: number) {
     for (let y = 0; y < size; y += 1) {
       for (let x = 0; x < size; x += 1) {
         const at = (y * size + x) * 4
-        // Ink is the dark keycap artwork on the white tile, measured over white so transparent corners cannot count.
+        // Ink is the light keycap artwork on the dark tile, measured over black so transparent corners cannot count.
         const opacity = data[at + 3]! / 255
-        const brightness = (data[at]! + data[at + 1]! + data[at + 2]!) * opacity + 765 * (1 - opacity)
-        if (brightness >= 384) continue
+        const brightness = (data[at]! + data[at + 1]! + data[at + 2]!) * opacity
+        if (brightness <= 384) continue
         ink += 1
         radius = Math.max(radius, Math.hypot(x - (size - 1) / 2, y - (size - 1) / 2))
       }
@@ -159,9 +159,10 @@ it('preserves fractional coverage along the Apple icon curves', async () => {
       const context = canvas.getContext('2d')!
       context.drawImage(image, 0, 0, 180, 180)
       const { data } = context.getImageData(0, 0, 180, 180)
+      // Inverted, so the light keycap artwork reads as ink and the dark tile as background.
       const brightness = (x: number, y: number): number => {
         const at = (y * 180 + x) * 4
-        return (data[at]! + data[at + 1]! + data[at + 2]!) / 3
+        return 255 - (data[at]! + data[at + 1]! + data[at + 2]!) / 3
       }
       let partial = 0
       for (let y = 1; y < 179; y += 1) {
