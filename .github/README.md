@@ -221,7 +221,7 @@ Your agent keeps a devlog of every game: a dated entry for each change that work
 
 WASD Engine saves a version of your game when an agent turn starts and ends, and every 5 minutes between turns while its files change. The **History** tab brings back a whole version or a single file, or undoes one turn.
 
-While you are signed in, your games also back up to your account. On another computer, choose **Continue a game** in the **Create a game project** dialog to download one and carry on. Conversations stay on the computer they started on, and files that usually hold secrets, such as `.env`, stay out of versions and backups.
+While you are signed in, your games also back up to your account. On another computer, choose **Continue a game** in the **Create a game project** dialog to download one and carry on. Conversations stay on the computer they started on, and files that usually hold secrets, such as `.env`, stay out of versions and backups. So do the worktrees that coding agents make for a single task: their changes are saved once they are merged into the game's own folder.
 
 ## Build true multiplayer games
 

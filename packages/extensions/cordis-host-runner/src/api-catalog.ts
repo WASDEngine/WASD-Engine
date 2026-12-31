@@ -11298,7 +11298,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'HistoryState',
-    declaration: 'export type HistoryState = \'on\' | \'not-a-project\' | \'read-only-copy\' | \'too-large\' | \'no-space\' | \'git-missing\';',
+    declaration: 'export type HistoryState = \'on\' | \'not-a-project\' | \'read-only-copy\' | \'temporary\' | \'too-large\' | \'no-space\' | \'git-missing\';',
   },
   {
     name: 'HookBudget',

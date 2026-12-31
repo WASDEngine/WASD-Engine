@@ -80,7 +80,7 @@ export interface StoreExcludes {
   readonly patterns: readonly string[]
   /**
    * Git exclude patterns, after `patterns`, of what programs keep for themselves beside a game's files, such as Godot's
-   * cache, where versions saved before a pattern was here may hold it.
+   * cache and the worktrees of coding agents, where versions saved before a pattern was here may hold it.
    */
   readonly caches: readonly string[]
   /**
@@ -349,8 +349,8 @@ export class VersionStore {
    * ignores it, in letter case or Unicode form, takes the version's name. Restoring every file leaves the files that
    * hold secrets, those in the folders that Unreal Engine fills, and the builds of the plugins whose source the version
    * holds ({@link rebuiltPlugins}) as the folder has them, and writes one that the version holds only where the folder
-   * lacks it, and a cache only where the folder lacks the game that it belongs to. The caller saves a version first, so
-   * nothing that a version can hold is lost.
+   * lacks it, and one of the {@link StoreExcludes.caches} only where the folder lacks the one around the cache, such as
+   * the game that it belongs to. The caller saves a version first, so nothing that a version can hold is lost.
    * @param version - the version to restore.
    * @param paths - the files to restore, with `/` separators; all when omitted.
    * @param signal - ends a restore of every file partway, for a folder that is deleted then, as a download's is.
@@ -1412,8 +1412,10 @@ async function ignoresCase(directory: string): Promise<boolean | undefined> {
 /**
  * The Git folder of the repository whose work tree is a folder: its `.git` folder, or the folder a `.git` file names,
  * as a worktree or a submodule has; for a worktree, its main repository's, which holds `info/exclude`.
+ * @param workTree - the work tree's folder, absolute.
+ * @returns the Git folder, or undefined when the folder is no repository's work tree.
  */
-async function gitFolderOf(workTree: string): Promise<string | undefined> {
+export async function gitFolderOf(workTree: string): Promise<string | undefined> {
   const dotGit = join(workTree, '.git')
   const info = await lstat(dotGit).catch(() => undefined)
   if (info === undefined) return undefined

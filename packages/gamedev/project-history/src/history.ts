@@ -2,20 +2,22 @@
  * Project history's core on this computer: which folders are game projects, their ids and version stores, the work
  * on each store in order, the versions saved around agent turns, and restores and undos. A store lives under
  * `<dataRoot>/stores/<project id>/` and records the folder it serves; a second folder with the same id while the
- * first still holds it is a copy, which gets an id of its own, and a folder whose first holder is gone moved. A copy
- * inside a Git work tree, such as a clone or worktree of the user's repository, keeps the identity file the user's Git
- * tracks, and its store records which project it copies instead. A restore, an undo, or another computer's version
+ * first still holds it is a copy, which gets an id of its own, and a folder whose first holder is gone moved. The store of
+ * a copy records which project it copies. A copy inside a Git work tree, such as a clone or worktree of the user's
+ * repository, keeps the identity file the user's Git tracks. A game in a temporary folder, such as a coding agent's
+ * worktree, is no project of its own and gets no store. A restore, an undo, or another computer's version
  * keeps the folder's identity file as it was. A restore of another computer's version writes `applying.json` first:
  * one that fails puts the files back, and one that a crash cut short finishes when the store opens again, after the
  * folder's files are saved, unless they changed in other ways since.
  */
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { lstat, mkdir, readdir, readFile, realpath, rm, stat, statfs, unlink } from 'node:fs/promises'
+import { mkdir, readdir, readFile, realpath, rm, stat, statfs, unlink } from 'node:fs/promises'
 import { hostname } from 'node:os'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { z } from 'zod'
+import { inAgentWorktree, mainCheckoutOf, workTreeOf } from './agent-worktrees.ts'
 import {
   createProjectFile, isGameProject, isNewProjectFolder, isReadOnlyCopy, newProjectId, PROJECT_FILE, readProjectFile, STATE_DIR,
   writeProjectFile, type ProjectFile,
@@ -63,6 +65,11 @@ export interface HistoryOptions {
   readonly turnStartWaitMs: number
   /** How long versions are kept. */
   readonly retention: RetentionPolicy
+  /**
+   * Whether a folder, given with links resolved, lies where programs keep throwaway work, such as the system's temporary
+   * folder, and the user did not open it in the app: a game there keeps no versions, like a coding agent's worktree.
+   */
+  readonly temporary: (directory: string) => Promise<boolean>
   /** The fingerprint of the signed-in account, which a new identity file records, or undefined when signed out. */
   readonly account: () => Promise<string | undefined>
   /** Report a failure that nothing waits for. */
@@ -195,10 +202,14 @@ export class Project {
   /**
    * @param directory - the project folder, with links resolved.
    * @param id - the project's id.
+   * @param original - the id of the project that it is a copy of, when this computer knows it.
    * @param store - its version store.
    * @param work - the work of the plugin's lifetime, which counts the store's work and ends it.
    */
-  constructor(readonly directory: string, readonly id: ProjectId, readonly store: VersionStore, private readonly work: Work) {}
+  constructor(
+    readonly directory: string, readonly id: ProjectId, readonly original: ProjectId | undefined, readonly store: VersionStore,
+    private readonly work: Work,
+  ) {}
 
   /** Whether an agent turn is running in it. */
   get busy(): boolean {
@@ -265,7 +276,9 @@ interface FolderBinding {
   readonly id: ProjectId
   readonly directory: string
   /** For a copy that keeps the identity file of the project it copies, that project's id. */
-  readonly copyOf: ProjectId | undefined
+  readonly copyOf?: ProjectId | undefined
+  /** For a copy with an identity file of its own, the id of the project it copies, when this computer knows it. */
+  readonly copiedFrom?: ProjectId | undefined
 }
 
 /**
@@ -287,7 +300,10 @@ const FOLDER_CHECK_FILES = 200
 
 const COMMIT = /^[0-9a-f]{40}$/u
 const DeviceFile = z.object({ format: z.literal(1), id: z.uuid(), name: z.string().min(1) })
-const FolderFile = z.object({ format: z.literal(1), path: z.string().min(1), copyOf: z.uuid().optional() })
+const ProjectIdField = z.uuid().transform(id => brandString<ProjectId>(id))
+const FolderFile = z.object({
+  format: z.literal(1), path: z.string().min(1), copyOf: ProjectIdField.optional(), copiedFrom: ProjectIdField.optional(),
+})
 const ApplyingFile = z.discriminatedUnion('format', [
   z.object({ format: z.literal(1), version: z.string().regex(COMMIT) }),
   // `from`: the store's newest version when the apply began, absent when it had none.
@@ -299,6 +315,10 @@ export class ProjectHistory {
   private readonly projects = new Map<string, Promise<Project | Unavailable>>()
   /** The folders whose last count kept them from versions, by folder. */
   private readonly counted = new Map<string, Counted>()
+  /** The folders of the games that this run opened and found temporary. */
+  private readonly foundTemporary = new Set<string>()
+  /** The folders that the user downloaded a project into in this run, which are no temporary ones wherever they are. */
+  private readonly adopted = new Set<string>()
   /** The listing of a folder's files through the scratch store, which lists one folder at a time. */
   private scanning: Promise<unknown> = Promise.resolve()
   private devicePromise: Promise<Device> | undefined
@@ -346,6 +366,38 @@ export class ProjectHistory {
       }, () => this.projects.delete(real))
     }
     return await opened
+  }
+
+  /**
+   * Whether a folder is temporary, so that a game in it keeps no versions and is never backed up: it is a coding agent's
+   * worktree or inside one, or programs keep throwaway work there ({@link HistoryOptions.temporary}).
+   * @param directory - an absolute folder, which may be gone: its path tells.
+   * @returns whether it is.
+   */
+  async temporary(directory: string): Promise<boolean> {
+    const real = await realpath(directory).catch(() => directory)
+    return !this.adopted.has(real) && (inAgentWorktree(real) || await this.options.temporary(real))
+  }
+
+  /**
+   * The folders of the temporary games that this run opened, as an agent's work in one does.
+   * @returns those that still hold a game.
+   */
+  async temporaryGames(): Promise<string[]> {
+    for (const folder of this.foundTemporary) if (!await isGameProject(folder)) this.foundTemporary.delete(folder)
+    return [...this.foundTemporary]
+  }
+
+  /**
+   * Open the project that a temporary folder is a checkout of, which gets the work in it once an agent merges it: the
+   * game in the same folder of the main checkout of its Git repository.
+   * @param directory - an absolute folder.
+   * @returns the project, or undefined when Git knows no such folder, and when that folder keeps no versions either.
+   */
+  async openOriginal(directory: string): Promise<Project | undefined> {
+    const folder = await mainCheckoutOf(await realpath(directory))
+    const opened = folder === undefined ? undefined : await this.open(folder)
+    return opened instanceof Project ? opened : undefined
   }
 
   /**
@@ -626,7 +678,8 @@ export class ProjectHistory {
    */
   async adoptFolder(directory: string, id: ProjectId): Promise<Project> {
     const real = await realpath(directory)
-    await this.writeFolder(id, real, undefined)
+    this.adopted.add(real)
+    await this.writeFolder({ id, directory: real })
     this.projects.delete(real)
     this.counted.delete(real)
     const opened = await this.open(real)
@@ -636,8 +689,7 @@ export class ProjectHistory {
 
   /**
    * The projects whose stores this computer holds, with the folders they last served.
-   * @returns each project's id and folder and, for a copy that keeps the identity file of the project it copies, that
-   * project's id.
+   * @returns each project's id and folder and, for a copy, the id of the project it copies.
    */
   async known(): Promise<FolderBinding[]> {
     let entries: string[]
@@ -682,11 +734,13 @@ export class ProjectHistory {
    * Give the folder that WASD Engine just made for a new game its identity file, so that it counts as a game project
    * whatever files the game gets: an agent connected through the MCP server opens no turn in it while it is empty, and
    * a web game, or one in a folder below, has no engine's project file at its top. The folder gets no store until it
-   * opens; one that never counts gets no file, and one that opens meanwhile keeps the file that it gets then.
+   * opens; one that never counts and a temporary one get no file, and one that opens meanwhile keeps the file that it gets
+   * then.
    * @param directory - the new project folder.
    */
   async identify(directory: string): Promise<void> {
-    if (await isGameProject(directory)) await createProjectFile(directory, await this.startedHere(newProjectId()))
+    if (!await isGameProject(directory) || await this.temporary(directory)) return
+    await createProjectFile(directory, await this.startedHere(newProjectId()))
   }
 
   /**
@@ -718,7 +772,7 @@ export class ProjectHistory {
         await rm(join(to, 'sync.json'), { force: true })
         // A copy that kept the identity file of the project it copies holds its own now.
         const binding = await this.bindingOf(id)
-        if (binding?.copyOf !== undefined) await this.writeFolder(id, binding.directory, undefined)
+        if (binding?.copyOf !== undefined) await this.writeFolder({ id, directory: binding.directory, copiedFrom: binding.copyOf })
       } finally {
         this.projects.delete(project.directory)
       }
@@ -793,12 +847,17 @@ export class ProjectHistory {
   private async load(directory: string): Promise<Project | Unavailable> {
     if (await isReadOnlyCopy(directory)) return { state: 'read-only-copy' }
     if (!await isGameProject(directory)) return { state: 'not-a-project' }
+    if (await this.temporary(directory)) {
+      this.foundTemporary.add(directory)
+      return { state: 'temporary' }
+    }
     const git = await this.options.git()
     if (git === undefined) return { state: 'git-missing' }
     const file = await readProjectFile(directory)
     const bound = await this.bindingsOf(directory)
     let id: ProjectId
     let copyOf: ProjectId | undefined
+    let copiedFrom: ProjectId | undefined
     let ownFile = false
     const kept = file === undefined ? undefined : bound.find(binding => binding.id === file.id || binding.copyOf === file.id)
     if (file === undefined) {
@@ -807,26 +866,32 @@ export class ProjectHistory {
       const served = await this.stillServed(bound, directory, git)
       id = served?.id ?? newProjectId()
       copyOf = served?.copyOf
+      // Git makes a worktree without the files that it does not track, as the identity file may be.
+      copiedFrom = served === undefined ? await this.projectIn(await mainCheckoutOf(directory)) : served.copiedFrom
       ownFile = copyOf === undefined
     } else if (kept !== undefined) {
-      id = kept.id
-      copyOf = kept.copyOf
+      ({ id, copyOf, copiedFrom } = kept)
     } else {
-      const holder = await this.folderOf(file.id)
-      if (holder !== undefined && !await sameFolder(holder, directory) && await this.holds(holder, file.id)) {
+      const holder = await this.bindingOf(file.id)
+      if (holder !== undefined && await this.holdsApart(holder, directory)) {
         // A copy of a project folder that is still here: the copy becomes a project of its own. Inside a Git work tree
         // the identity file belongs to the user's repository, so the copy's store records whose copy it is instead.
         id = newProjectId()
-        if (await inGitWorkTree(directory)) copyOf = file.id
-        else ownFile = true
+        if (await workTreeOf(directory) !== undefined) {
+          copyOf = file.id
+        } else {
+          copiedFrom = file.id
+          ownFile = true
+        }
       } else {
         id = file.id
+        copiedFrom = holder?.copiedFrom
       }
     }
     if (ownFile) await writeProjectFile(directory, await this.startedHere(id))
     // The binding comes before the store and the count, so a folder that keeps no versions yet, as one too large or
     // too large for its disk, keeps its id and its one store each time it opens, also a copy whose identity file stays.
-    await this.writeFolder(id, directory, copyOf)
+    await this.writeFolder({ id, directory, copyOf, copiedFrom })
     const store = await this.storeOf(git, this.storeDir(id), directory)
     if (await store.latest() === undefined) {
       const pending = await store.pendingFiles(this.options.maxProjectFiles, this.options.maxProjectBytes)
@@ -839,7 +904,7 @@ export class ProjectHistory {
       }
     }
     this.counted.delete(directory)
-    const project = new Project(directory, id, store, this.options.work)
+    const project = new Project(directory, id, await this.originalOf(copyOf ?? copiedFrom), store, this.options.work)
     try {
       await this.resumeApplying(project)
     } catch (error) {
@@ -893,8 +958,12 @@ export class ProjectHistory {
     return files
   }
 
-  /** The stores that last served a folder, by its identity on disk rather than its spelling. */
-  private async bindingsOf(directory: string): Promise<FolderBinding[]> {
+  /**
+   * The stores that last served a folder, by its identity on disk rather than its spelling.
+   * @param directory - an absolute folder.
+   * @returns their records of it.
+   */
+  async bindingsOf(directory: string): Promise<FolderBinding[]> {
     const bound: FolderBinding[] = []
     for (const binding of await this.known()) if (await sameFolder(binding.directory, directory)) bound.push(binding)
     return bound
@@ -917,35 +986,54 @@ export class ProjectHistory {
     return undefined
   }
 
-  private async folderOf(id: ProjectId): Promise<string | undefined> {
-    return (await this.bindingOf(id))?.directory
+  /**
+   * The project that a copy was made from, unless its folder is temporary: an earlier release that opened a coding agent's
+   * worktree first took the game that the worktree was made from for the copy.
+   * @param id - the id that the copy's store records, or undefined for none.
+   * @returns the id, or undefined when the copy names none that counts.
+   */
+  private async originalOf(id: ProjectId | undefined): Promise<ProjectId | undefined> {
+    const holder = id === undefined ? undefined : await this.bindingOf(id)
+    return holder !== undefined && await this.temporary(holder.directory) ? undefined : id
+  }
+
+  /**
+   * The project that a folder holds, by its identity file and, for a copy that keeps the file of the project it copies,
+   * by the store that serves it.
+   * @param directory - an absolute folder, or undefined for none.
+   * @returns the project's id, or undefined for a folder without an identity file or with a damaged one.
+   */
+  private async projectIn(directory: string | undefined): Promise<ProjectId | undefined> {
+    const file = directory === undefined ? undefined : await readProjectFile(directory).catch(() => undefined)
+    if (directory === undefined || file === undefined) return undefined
+    return (await this.bindingsOf(directory)).find(binding => binding.copyOf === file.id)?.id ?? file.id
   }
 
   private async bindingOf(id: ProjectId): Promise<FolderBinding | undefined> {
     const text = await readFile(join(this.storeDir(id), 'folder.json'), 'utf8').catch(() => undefined)
-    if (text === undefined) return undefined
-    const parsed = FolderFile.safeParse(safeJson(text))
-    if (!parsed.success) return undefined
-    const copyOf = parsed.data.copyOf === undefined ? undefined : brandString<ProjectId>(parsed.data.copyOf)
-    return { id, directory: parsed.data.path, copyOf }
+    const parsed = text === undefined ? undefined : FolderFile.safeParse(safeJson(text))
+    if (parsed?.success !== true) return undefined
+    const { path, copyOf, copiedFrom } = parsed.data
+    return { id, directory: path, copyOf, copiedFrom }
   }
 
-  private async writeFolder(id: ProjectId, directory: string, copyOf: ProjectId | undefined): Promise<void> {
+  private async writeFolder({ id, directory, copyOf, copiedFrom }: FolderBinding): Promise<void> {
     await mkdir(this.storeDir(id), { recursive: true })
     const current = await this.bindingOf(id)
-    if (current?.directory === directory && current.copyOf === copyOf) return
-    const value = { format: 1, path: directory, ...(copyOf === undefined ? {} : { copyOf }) }
-    await writeAtomic(join(this.storeDir(id), 'folder.json'), `${JSON.stringify(value)}\n`)
+    if (current?.directory === directory && current.copyOf === copyOf && current.copiedFrom === copiedFrom) return
+    // JSON leaves the fields that are undefined out.
+    await writeAtomic(join(this.storeDir(id), 'folder.json'), `${JSON.stringify({ format: 1, path: directory, copyOf, copiedFrom })}\n`)
   }
 
-  /** Whether a folder still holds the project with this id. */
-  private async holds(directory: string, id: ProjectId): Promise<boolean> {
-    try {
-      return (await readProjectFile(directory))?.id === id
-    } catch {
-      // A damaged identity file in the other folder: it no longer holds the project.
-      return false
-    }
+  /**
+   * Whether the folder that a store last served still holds its project apart from another folder with the same identity
+   * file, which is then a copy. A temporary folder, which an earlier release kept versions of, leaves the project to the
+   * other one.
+   */
+  private async holdsApart(holder: FolderBinding, directory: string): Promise<boolean> {
+    if (await sameFolder(holder.directory, directory) || await this.temporary(holder.directory)) return false
+    // A damaged identity file: the folder no longer holds the project.
+    return (await readProjectFile(holder.directory).catch(() => undefined))?.id === holder.id
   }
 
   private async loadDevice(): Promise<Device> {
@@ -1004,14 +1092,6 @@ async function sameFolder(first: string, second: string): Promise<boolean> {
   if (first === second) return true
   const [a, b] = await Promise.all([first, second].map(folder => stat(folder, { bigint: true }).catch(() => undefined)))
   return a !== undefined && b !== undefined && a.dev === b.dev && a.ino === b.ino
-}
-
-/** Whether a folder is in a Git work tree: it or a folder above it holds `.git`. */
-async function inGitWorkTree(directory: string): Promise<boolean> {
-  for (let folder = directory; ; folder = dirname(folder)) {
-    if (await lstat(join(folder, '.git')).then(() => true, () => false)) return true
-    if (dirname(folder) === folder) return false
-  }
 }
 
 function firstLine(text: string): string {

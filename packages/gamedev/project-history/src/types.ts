@@ -89,9 +89,10 @@ export interface HistoryPage {
 
 /**
  * Whether this computer keeps versions of a folder, and if not, why: `read-only-copy` for a read-only copy of a game,
- * which no history is kept of; `no-space` while the disk lacks room for a first version.
+ * which no history is kept of; `temporary` for a game in a folder that holds throwaway work, which is a coding agent's
+ * worktree or lies in a temporary folder outside every Workspace; `no-space` while the disk lacks room for a first version.
  */
-export type HistoryState = 'on' | 'not-a-project' | 'read-only-copy' | 'too-large' | 'no-space' | 'git-missing'
+export type HistoryState = 'on' | 'not-a-project' | 'read-only-copy' | 'temporary' | 'too-large' | 'no-space' | 'git-missing'
 
 /**
  * How a game project's files on this computer stand against the account's latest version:
@@ -163,7 +164,10 @@ export interface SyncView {
 export interface ProjectStatusView {
   /** The folder. */
   readonly directory: string
-  /** The project's id, once it has one. */
+  /**
+   * The project's id, once it has one. For a `temporary` folder, the id of the backup that an earlier release made of it,
+   * while the account holds one.
+   */
   readonly projectId: ProjectId | null
   /** The project's name: its folder's name. */
   readonly name: string

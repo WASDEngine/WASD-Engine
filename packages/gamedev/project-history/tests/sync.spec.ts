@@ -1,18 +1,20 @@
 import { execFileSync } from 'node:child_process'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
-import { access, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { access, cp, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { findSystemGit } from '@deepseek-ai/dsh-git-runtime'
 import { ProjectsApi } from '../src/account-api.ts'
+import { AGENT_WORKTREE_FOLDERS } from '../src/agent-worktrees.ts'
 import { Project, ProjectHistory, Work } from '../src/history.ts'
 import type { NoteCause } from '../src/notes.ts'
 import { accountFingerprint, readProjectFile, writeProjectFile } from '../src/project-file.ts'
 import { SyncEngine, SyncError } from '../src/sync.ts'
 import type { ChangedFileView } from '../src/types.ts'
 import { FakeSite } from './fake-site.ts'
+import { addWorktree, commitFolder } from './repository.ts'
 import { stuckGit } from './stuck-git.ts'
 
 const git = await findSystemGit()
@@ -44,8 +46,9 @@ let signedIn: boolean
  * @param name - its name.
  * @param options - its account refresh time, how many of the account's newest versions a download brings into History,
  * a list that collects its sync warnings, which otherwise fail the test, the patterns of caches, a nested game's
- * `.godot/` unless given, and of the files that hold secrets, `.env` unless given: none for an earlier app, whose
- * versions hold them, and its Git, the computer's own unless given.
+ * `.godot/` and agents' worktrees unless given, and of the files that hold secrets, `.env` unless given: none for an
+ * earlier app, whose versions hold them, a temporary folder, none unless given, as in an earlier app, which kept the games
+ * in it, and its Git, the computer's own unless given.
  * @returns the computer.
  */
 async function computer(
@@ -56,6 +59,7 @@ async function computer(
     readonly warnings?: string[]
     readonly caches?: readonly string[]
     readonly secrets?: readonly string[]
+    readonly temporary?: string
     readonly git?: string
   } = {},
 ): Promise<Computer> {
@@ -70,7 +74,8 @@ async function computer(
     dataRoot,
     git: () => Promise.resolve(options.git ?? git?.path),
     excludes: {
-      patterns: ['/.godot/', '/.wasdengine/*', '!/.wasdengine/project.json'], caches: options.caches ?? ['*/**/.godot/'],
+      patterns: ['/.godot/', '/.wasdengine/*', '!/.wasdengine/project.json'],
+      caches: options.caches ?? ['*/**/.godot/', ...AGENT_WORKTREE_FOLDERS],
       secrets: options.secrets ?? ['.env'], maxFileBytes: 1024 * 1024, keptDir: '.wasdengine/kept',
     },
     limits: { timeoutMs: 30_000, outputMaxBytes: 64 * 1024 * 1024, bigFileBytes: 16 * 1024 * 1024 },
@@ -80,6 +85,7 @@ async function computer(
     recountMs: 60_000,
     turnStartWaitMs: 30_000,
     retention: { keepAllMs: 14 * 86_400_000, keepHourlyMs: 60 * 86_400_000 },
+    temporary: directory => Promise.resolve(options.temporary !== undefined && directory.startsWith(options.temporary)),
     account: () => Promise.resolve(signedIn ? ACCOUNT : undefined),
     warn: () => undefined,
     work,
@@ -142,6 +148,7 @@ async function turn(machine: Computer, project: Project, label: string, change: 
 /** What versions leave out although those of an earlier app hold it: its name, one of its files, and that app's options. */
 const LEFT_OUT: readonly (readonly [string, string, { readonly secrets: string[] } | { readonly caches: string[] }])[] = [
   ['secrets', '.env', { secrets: [] }], ['the caches of a game below it', 'demo/.godot/uid_cache.bin', { caches: [] }],
+  ['an agent\'s worktree', '.claude/worktrees/jump/level.gd', { caches: [] }],
 ]
 
 /** Write a file of a folder, also one in a folder below that is not there yet. */
@@ -503,6 +510,98 @@ describe.skipIf(git === undefined)('SyncEngine', { timeout: 120_000 }, () => {
     laptop.engines.set(folder, 'unreal')
     expect(await laptop.sync.sync(project)).toEqual({ state: 'up-to-date' })
     expect(site.projects.get(project.id)?.engine).toBe('unreal')
+  })
+
+  it('tells the account which game a copy was made from, once', async () => {
+    const laptop = await computer('Laptop')
+    const folder = await gameFolder('Space Frogs')
+    const first = await open(laptop, folder)
+    await cp(folder, join(root, 'Space Frogs copy'), { recursive: true })
+    const copy = await open(laptop, join(root, 'Space Frogs copy'))
+    await laptop.sync.passAll()
+    expect([first, copy].map(project => site.projects.get(project.id)?.copyOf)).toEqual([undefined, first.id])
+    const told = () => site.requests.filter(request => /^PUT .*\/devices\//u.test(request)).length
+    const before = told()
+    await laptop.sync.passAll()
+    expect(told()).toBe(before)
+  })
+
+  it.each([
+    ['the app lists', (laptop: Computer, worktree: string): unknown => laptop.folders.push(worktree)],
+    ['an agent works in', async (laptop: Computer, worktree: string): Promise<unknown> => await laptop.history.open(worktree)],
+  ])('backs up the game whose worktree %s, though nobody opened the game itself, and never the worktree', async (_, use) => {
+    const laptop = await computer('Laptop')
+    const folder = await gameFolder('Space Frogs')
+    commitFolder(folder)
+    const worktree = await addWorktree(folder, join(root, '.codex', 'worktrees', '1a2b', 'Space Frogs'))
+    await writeFile(join(worktree, 'player.gd'), 'jump\n')
+    await use(laptop, worktree)
+    await laptop.sync.passAll()
+    const id = (await readProjectFile(folder))?.id
+    expect([...site.projects].map(([key, project]) => [key, project.copyOf])).toEqual([[id, undefined]])
+    // The site learns that work of this computer is in no backup yet.
+    expect([...site.devices.values()].map(device => device.problems)).toEqual([[{ code: 'temporary', projects: 1 }]])
+    expect((await readdir(worktree)).sort()).toEqual(['.git', 'player.gd', 'project.godot'])
+
+    // The agent merges its work into the game's folder.
+    expect(storageHolds('jump\n')).toBe(false)
+    await writeFile(join(folder, 'player.gd'), 'jump\n')
+    const project = await open(laptop, folder)
+    await laptop.history.snapshot(project, { kind: 'timer', label: '' })
+    await laptop.sync.passAll()
+    expect(storageHolds('jump\n')).toBe(true)
+  })
+
+  it('writes nothing into a game whose worktree an agent works in while no account is signed in', async () => {
+    const laptop = await computer('Laptop')
+    const folder = await gameFolder('Space Frogs')
+    commitFolder(folder)
+    const worktree = await addWorktree(folder, join(folder, '.claude', 'worktrees', 'jump'))
+    laptop.folders.push(worktree)
+    signedIn = false
+    await laptop.sync.passAll()
+    expect(await readProjectFile(folder)).toBeUndefined()
+  })
+
+  it('tells the site of a game that is only in a temporary folder, until the folder is gone', async () => {
+    const temporary = join(await realpath(root), 'temporary')
+    const laptop = await computer('Laptop', { temporary })
+    const folder = await gameFolder('temporary/Space Frogs')
+    expect(await laptop.history.open(folder)).toEqual({ state: 'temporary' })
+    const told = () => [...site.devices.values()].map(device => device.problems)
+    await laptop.sync.passAll()
+    expect(site.projects.size).toBe(0)
+    expect(told()).toEqual([[{ code: 'temporary', projects: 1 }]])
+    await rm(folder, { recursive: true })
+    await laptop.sync.passAll()
+    expect(told()).toEqual([[]])
+  })
+
+  it('finds and deletes the backup that an earlier app made of a temporary folder, which it backs up no more', async () => {
+    const temporary = join(await realpath(root), 'temporary')
+    const earlier = await computer('Laptop')
+    const folder = await gameFolder('temporary/Space Frogs')
+    const { id } = await open(earlier, folder)
+    expect(await earlier.sync.leftBackup(folder)).toBeUndefined()
+    await earlier.sync.passAll()
+    const backedUp = site.projects.get(id)?.current
+
+    const laptop = await computer('Laptop', { temporary })
+    await writeFile(join(folder, 'player.gd'), 'jump\n')
+    // This computer's own record names the backup before the account answers.
+    expect(await laptop.sync.leftBackup(folder)).toBe(id)
+    await laptop.sync.passAll()
+    expect(site.projects.get(id)?.current).toBe(backedUp)
+    await laptop.sync.trash(id, true)
+    expect(site.projects.get(id)?.deleted_at).not.toBeNull()
+    expect(await laptop.sync.leftBackup(folder)).toBeUndefined()
+    const later = await computer('Laptop', { temporary })
+    expect(await later.sync.leftBackup(folder)).toBeUndefined()
+
+    await later.sync.trash(id, false)
+    expect(await later.sync.leftBackup(folder)).toBe(id)
+    signedIn = false
+    expect(await later.sync.leftBackup(folder)).toBeUndefined()
   })
 
   it('deletes a pack that the account lacks the room for, and packs again only once the account has room', async () => {

@@ -5040,6 +5040,11 @@ export interface Config {
    * file that an earlier version holds stays out of later ones too, unless a project's `.gitignore` lets it in.
    */
   secretExcludes: string[]
+  /**
+   * Absolute folders where programs keep throwaway work: a game in one that no Workspace contains keeps no versions and is
+   * never backed up.
+   */
+  temporaryFolders: string[]
   /** Bytes a file not yet in a version may hold; a larger one stays out until it shrinks. */
   maxFileBytes: number
   /** Files a project may hold when its first version is saved; a larger project keeps no versions. */

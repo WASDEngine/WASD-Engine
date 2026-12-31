@@ -483,6 +483,7 @@ jobs:
           git --version
           pnpm exec vitest run --maxWorkers=2 `
             packages/gamedev/git-runtime `
+            packages/gamedev/project-history/tests/agent-worktrees.spec.ts `
             packages/gamedev/project-history/tests/git.spec.ts `
             packages/gamedev/project-history/tests/git-lookup.spec.ts `
             packages/gamedev/project-history/tests/held-files.spec.ts `

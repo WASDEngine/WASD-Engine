@@ -61,7 +61,7 @@
   margin: 0;
 }
 
-.state > :first-child {
+.stateDot {
   flex: none;
   transform: translateY(1px);
 }

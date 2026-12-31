@@ -3,7 +3,8 @@
  * action each state offers: back up another account's game, update to a newer version, choose between two changed
  * versions, continue a game another computer holds, restore a deleted backup or back it up again, or try again. Backups
  * have no switch: every game backs up while an account is signed in. Under the state, the account's storage shows, and
- * Delete backup, which asks first, moves the game to the account's trash.
+ * Delete backup, which asks first, moves the game to the account's trash. A temporary folder, which is not backed up any
+ * more, has the card while the account still holds a backup of it.
  */
 import { useCallback, useMemo, useState, type ReactNode } from 'react'
 import { Button, fileSizeText, Modal, StateDot } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -40,6 +41,8 @@ export function syncText(sync: SyncView, t: Translate): string {
   const device = sync.latest?.deviceName ?? ''
   switch (sync.state) {
     case 'checking': return t('sync.checking')
+    // The card shows for a folder that is not backed up only while the account still holds an earlier backup of it.
+    case 'off': return t('sync.leftBackup')
     case 'signed-out': return t('sync.signedOut')
     case 'other-account': return t('sync.otherAccount')
     case 'uploading': return t('sync.uploading', { size: fileSizeText(sync.waitingBytes ?? 0) })
@@ -89,7 +92,7 @@ export function BackupCard({ status, settings, operations, t }: BackupCardProps)
   return (
     <section className={css.card}>
       <p className={css.state} role="status">
-        {dot !== undefined && <StateDot state={dot} size={10} />}
+        {dot !== undefined && <StateDot state={dot} size={10} className={css.stateDot} />}
         <span>{syncText(sync, t)}</span>
       </p>
       {actions.length > 0 && (
