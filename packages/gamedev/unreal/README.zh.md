@@ -40,7 +40,7 @@ fork 的 patch 文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasde
 
 | 选项 | 默认值 | 含义 |
 |---|---|---|
-| `dataRoot` | 必填 | 存放 WASD Engine 的 Unreal Engine 构建版本及其已编译的插件、用户对 Epic 许可条款的接受记录、正在制作的[导出](#exports)，以及[未完成的游戏和项目](#packaging)的记录的绝对文件夹 |
+| `dataRoot` | 必填 | 存放 WASD Engine 的 Unreal Engine 构建版本及其已编译的插件、用户对 Epic 许可条款的接受记录、正在制作的[导出](#exports)、[未完成的游戏和项目](#packaging)的记录，以及[失败的打包](#packaging)的日志的绝对文件夹 |
 | `ownBuildVersion` | `5.9.0-wasd.2` | [WASD Engine 构建版本](#what-the-user-installs)的版本；它是其文件夹的名称，并以制作它所用的 Unreal Engine 的版本号开头 |
 | `ownBuildManifestUrl` | [发布清单](https://github.com/WASDEngine/WASD-Engine/releases/download/unreal-5.9.0-wasd.2-add-ons.2/manifest-0fedcf60765eab9e-3a5bfa2ce27fe2ba-077d4cc91edab863-3bdb5b6e3582cbfe-2bbbf8e6f5f06f35.json) | 该构建版本清单的 URL，[`BUILD.md`](../../../wasdengine/unreal/BUILD.md#manifest-and-archives) 介绍了它：`https` URL，或这台电脑的 `http` URL；为空时不下载任何内容，因此只有已经装好构建版本和本版本的插件时才能运行 Unreal |
 | `ownBuildManifestSha256` | `4a85b6d3383beec315a267f35c0479b2eceedf62cb8d2bba45a0d7fd178615fa` | 该清单的 SHA-256，小写十六进制；为空时不检查清单 |
@@ -170,6 +170,10 @@ Mac 的桌面应用直接显示游戏自己的画面，无需复制。在 Window
 
 游戏在其位置旁边的隐藏文件夹（例如 `.package-1f3a9c`）中组装，新项目则在 `.new-project-1f3a9c` 这样的文件夹中组装。工作完成、失败或被取消时，插件会删除该文件夹；WASD Engine 关闭时也会删除它，并为此最多等待 `stopGraceMs` 的两倍。崩溃会把该文件夹留在那里，其中最多可能有数 GB 的内容。插件在制作下一个游戏或项目之前，不论放在哪里，都会先清理：如果崩溃使之前的游戏没有回到自己的位置，而那里现在没有其他内容，就把它放回去，然后删除其余内容。它通过 `<dataRoot>/work/` 中的记录找到这些文件夹，每条记录在其工作进行期间都被锁定，因此另一个 Host 中的工作不受影响，使用其他数据文件夹或在其他电脑上进行的所有工作也不受影响。每个这样的文件夹中都有一个 `.gitignore`，使它不进入项目的版本和用户的 Git 仓库。
 
+打包失败时，消息会引用结束 Unreal 工具的异常（例如列出它拒绝的文件的异常），以及该工具在此之前打印的错误。日志会随隐藏文件夹一起删除，因此插件先把它们复制到 `<dataRoot>/logs/`，并在消息末尾给出该工具的日志在那里的路径。最近五次失败的打包的日志会保留；被取消的打包不留下日志。
+
+Unreal 把以系统名称命名的文件夹（例如导入 `windows.glb` 时产生的 `Content/Props/windows`）中的所有内容都当作该系统的文件，并拒绝把它们打包进其他系统的游戏。因此插件在每次打包时允许项目的 `Content` 以及项目文件夹中每个插件的 `Content` 里的此类文件夹，而不改动项目。如果某个 `Content` 文件夹含有名为 `CarefullyRedist`、`EpicInternal`、`LimitedAccess`、`NoRedist` 或 `NotForLicensees` 的文件夹，或位于这样的文件夹中，插件就不允许其中的任何此类文件夹，因为 Unreal 不向任何玩家提供这些文件夹中的文件；路径含有逗号的插件也是如此，因为 Unreal 会在逗号处拆分该设置。这样的项目在自己的 `Config/DefaultGame.ini` 中用 `[Staging]` 下的 `AllowedDirectories` 自行允许所需的文件夹。
+
 打包的游戏使用 WASD Engine 构建版本中预先编译好的游戏程序运行。在 Windows 上，插件会检查 `<Project>.exe` 启动程序、预编译的游戏可执行文件和 Microsoft 可再发行组件。请将这些文件和烘焙后的游戏数据保存在一起。WASD Engine 不会为 Windows 游戏签名。
 
 插件自己组装 Mac 游戏的应用：`Info.plist` 文件带有游戏的名称，以及项目的 `Config/DefaultEngine.ini` 中 `[/Script/MacTargetPlatform.XcodeProjectSettings]` 下的 `BundleIdentifier` 指定的标识符；程序是 `Contents/MacOS/<Project>`，其中的项目名称采用 NFD 形式，因为程序以 NFC 形式命名时，macOS 会认为应用已损坏；暂存的文件位于 `Contents/UE` 下；应用带有不含身份的签名和 Epic 的沙盒授权，签名在 Mac 上由 `codesign` 写入，在 Windows 上由插件自己写入。这样的游戏需要搭载 M2 或更新芯片、运行 macOS 15 的 Mac，因为 Epic 的模板面向着色器模型 6。如果项目要求使用 Metal 自身形式的着色器库，得到的仍是 Unreal 的着色器库，因为只有 Apple 的开发者工具能制作前者。
@@ -246,6 +250,7 @@ Epic Games 的许可条款适用于用户通过 WASD Engine 对 Unreal Engine �
 | [`src/launch.ts`](src/launch.ts) | 游戏与编辑器的命令行 |
 | [`src/project.ts`](src/project.ts)、[`src/project-release.ts`](src/project-release.ts)、[`src/templates.ts`](src/templates.ts) | 查找与读取项目、改变的文件、项目所属的 Unreal Engine 版本，以及用模板创建新项目 |
 | [`src/build.ts`](src/build.ts)、[`src/build-tools.ts`](src/build-tools.ts)、[`src/command.ts`](src/command.ts) | 在项目的游戏或编辑器启动之前检查项目、打包，以及运行 Unreal 的构建工具 |
+| [`src/packaging-log.ts`](src/packaging-log.ts)、[`src/allowed-folders.ts`](src/allowed-folders.ts) | 失败的打包从 Unreal 的日志中引用的内容和保留的日志，以及一次打包允许的以系统名称命名的内容文件夹 |
 | [`src/export.ts`](src/export.ts)、[`src/targets.ts`](src/targets.ts)、[`src/launcher.ts`](src/launcher.ts)、[`src/page.ts`](src/page.ts) | 供玩家使用的导出、借助构建版本的附加组件可以打包的系统、由 Mac 打包的 Windows 游戏的启动程序，以及浏览器游戏的页面得到的内容 |
 | [`src/app-signature.ts`](src/app-signature.ts)、[`src/plist.ts`](src/plist.ts) | 由 Windows 电脑打包的 Mac 游戏的应用签名，以及 Apple 的属性列表 |
 | [`src/work-folders.ts`](src/work-folders.ts) | 组装游戏和新项目的隐藏文件夹，以及崩溃在其中留下的内容 |
@@ -325,11 +330,11 @@ To share the game, use wasd_release_game, which gives it a link, or wasd_export_
 
 #### 模型可见内容
 
-结果用一行说明发生了什么，例如 `HillRun runs in Unreal Engine 5.9.0 in WASD Engine's own build, a fork of Unreal Engine maintained independently of Epic Games, map /Game/ThirdPerson/Lvl_ThirdPerson, at 1280x720, muted.`，随后是游戏或编辑器新的错误与警告，最多 12 条不同的，并写明每条记录了多少次。`unreal_play` 列出各步骤及其值和输出的行，`unreal_edit` 列出各次调用及其结果，两者都写明失败后有多少没有运行。某一步的等待因游戏暂停而用了实际时间，或到达时限而结束时，该步骤之下或 `unreal_run` 的结果中会有一行说明。改变项目的结果写明保存的资产和不在磁盘上的资产，以及如何处理后者。游戏的图片是一张 JPEG，每边最多 1,568 像素，多次截图是其中的编号图块；编辑器工具返回的图片是 PNG 文件，一次 `unreal_edit` 最多 4 张，跨其各次调用编号。游戏或编辑器结束时，结果引用其日志中最后的错误，或最后几行。会更改旧版本 Unreal Engine 的项目的调用会失败，并写明要问用户什么。
+结果用一行说明发生了什么，例如 `HillRun runs in Unreal Engine 5.9.0 in WASD Engine's own build, a fork of Unreal Engine maintained independently of Epic Games, map /Game/ThirdPerson/Lvl_ThirdPerson, at 1280x720, muted.`，随后是游戏或编辑器新的错误与警告，最多 12 条不同的，并写明每条记录了多少次。`unreal_play` 列出各步骤及其值和输出的行，`unreal_edit` 列出各次调用及其结果，两者都写明失败后有多少没有运行。某一步的等待因游戏暂停而用了实际时间，或到达时限而结束时，该步骤之下或 `unreal_run` 的结果中会有一行说明。改变项目的结果写明保存的资产和不在磁盘上的资产，以及如何处理后者。游戏的图片是一张 JPEG，每边最多 1,568 像素，多次截图是其中的编号图块；编辑器工具返回的图片是 PNG 文件，一次 `unreal_edit` 最多 4 张，跨其各次调用编号。游戏或编辑器结束时，结果引用其日志中最后的错误，或最后几行；打包失败时，结果引用结束它的异常，并写明保留的日志的路径。会更改旧版本 Unreal Engine 的项目的调用会失败，并写明要问用户什么。
 
 #### Token 影响
 
-步骤的值最多 1,500 个字符，编辑器工具或脚本的结果最多 4,000 个，列出的每条错误最多 600 个；一次日志读取最多 500 条，每条 1,000 个字符，调用没有要求更多时为 50 条。`unreal_tools` 最多列出 60 个工具，调用没有要求更多时为 12 个。
+步骤的值最多 1,500 个字符，编辑器工具或脚本的结果最多 4,000 个，列出的每条错误最多 600 个；失败的打包最多 30 行，每行 500 个字符；一次日志读取最多 500 条，每条 1,000 个字符，调用没有要求更多时为 50 条。`unreal_tools` 最多列出 60 个工具，调用没有要求更多时为 12 个。
 
 #### KV Cache 影响
 

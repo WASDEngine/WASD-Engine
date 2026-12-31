@@ -17,6 +17,17 @@ import { VERSION } from './test-release.ts'
 
 const FIXTURE = fileURLToPath(new URL('./fixtures/fake-unreal.mjs', import.meta.url))
 
+/**
+ * What Unreal's packaging tool logs of the exception that ends it, as `Log.WriteException` in Unreal's source writes it.
+ * @param message - the message of the outermost exception, which the tool also prints.
+ * @param details - the exceptions with their stack traces, the innermost first.
+ * @returns the lines.
+ */
+export function loggedException(message: string, details: string): string {
+  const line = '='.repeat(78)
+  return [line, message, '(see /logs/Log.txt for full exception trace)', '', details, line].join('\n')
+}
+
 /** One log entry, as the plugin in an Unreal process sends it. */
 export interface FakeLogEntry {
   readonly level: string
@@ -26,6 +37,8 @@ export interface FakeLogEntry {
 /** What a command that makes files does. */
 export interface FakeWork {
   readonly stdout?: string
+  /** What the packaging tool leaves in the folder for its logs, by the files' names. */
+  readonly logs?: Readonly<Record<string, string>>
   readonly delayMs?: number
   readonly exitCode?: number
   /** Whether a command that succeeds writes its files. */

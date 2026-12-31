@@ -158,8 +158,13 @@ export async function ifReadable<T>(look: Promise<T>): Promise<T | undefined> {
   }
 }
 
-/** The path of a file below a folder, with `/` between its parts on every system, as Unreal names its content. */
-function pathBelow(folder: string, path: string): string {
+/**
+ * Name a file or folder by its path below a folder, as Unreal names its content.
+ * @param folder - the absolute folder.
+ * @param path - the absolute path in it.
+ * @returns the path below it, with `/` between its parts on every system.
+ */
+export function pathBelow(folder: string, path: string): string {
   return relative(folder, path).split(sep).join('/')
 }
 

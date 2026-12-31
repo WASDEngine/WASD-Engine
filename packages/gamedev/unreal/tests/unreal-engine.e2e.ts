@@ -3,8 +3,9 @@
  * Mac or a Windows PC: a project from a template, its level changed in the windowless editor, its game played with keys and
  * code, a level that scripts change in every way that Unreal does not notice by itself, a game that no one looks at and
  * that changes its level, one streamed as to a window without the Mac's layer, crashed without a report to Epic Games, and
- * packaged, and on a Mac a game with Epic's CommonUI played with a gamepad, the mouse, and a click, which leaves the
- * computer's cursor where it is. That case moves the cursor 40 points and back, and fails when the mouse moves meanwhile.
+ * packaged, a game for browsers with content in folders with a system's name, and on a Mac a game with Epic's CommonUI
+ * played with a gamepad, the mouse, and a click, which leaves the computer's cursor where it is. That case moves the
+ * cursor 40 points and back, and fails when the mouse moves meanwhile.
  * No runner of CI has the build, so the suite skips unless `WASD_UNREAL_DATA_DIR` names the `unreal` folder in WASD
  * Engine's data folder, such as `~/.wasdengine/unreal`, or a copy of it. The tester accepted Epic's license there in the
  * app, which the suite never does for them. A build in the source checkout's `runtime/` takes the place of that folder's.
@@ -22,7 +23,7 @@ import sharp from 'sharp'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { callTool, compose, text, type Composition } from './composition.ts'
 import { nativeHumans, returned, savedPackages } from './native-humans.ts'
-import { until } from './scratch.ts'
+import { until, writeFiles } from './scratch.ts'
 
 const dataRoot = process.env.WASD_UNREAL_DATA_DIR ?? ''
 const cacheRoot = process.env.WASD_UNREAL_CACHE_DIR ?? ''
@@ -540,6 +541,40 @@ late = [limit for at, limit in frames if 4 < at - frames[0][0] < 5]
 
     // The next game takes the place of the earlier one, which is known as a packaged game.
     expect(await call('unreal_package', { project: 'arcade', configuration: 'development' })).toBe(`Packaged the game: ${packaged}`)
+  }, 2 * START_MS)
+
+  it('exports content in folders with a system\'s name for browsers, and keeps the log where Unreal refuses other content', async ({ signal }) => {
+    await call('unreal_project', { name: 'Glazier', template: 'blank', project: 'glazier' })
+    const projectDir = join(composition.work, 'glazier')
+    await writeFiles(join(projectDir, 'Plugins', 'Stained Glass'), {
+      'Glass.uplugin': JSON.stringify({ FileVersion: 3, CanContainContent: true }), 'Content/README.txt': 'Glass of another studio.',
+    })
+    // The game gets the assets below, though its level shows none of them.
+    await appendFile(
+      join(projectDir, 'Config', 'DefaultGame.ini'), '\n[/Script/UnrealEd.ProjectPackagingSettings]\n+DirectoriesToAlwaysCook=(Path="/Game/Props")\n',
+    )
+    const run = (...code: string[]): Promise<string> => call('unreal_python', { project: 'glazier', code: code.join('\n') })
+    await run(
+      'pane = unreal.AssetToolsHelpers.get_asset_tools().create_asset("Pane", "/Glass/Windows", unreal.Material, unreal.MaterialFactoryNew())',
+      'window = unreal.EditorAssetLibrary.duplicate_asset("/Engine/BasicShapes/Cube", "/Game/Props/windows/Window")',
+      'window.set_material(0, pane)',
+    )
+    const outputDir = join(projectDir, '.wasdengine', 'web')
+    const { files } = await composition.ctx.godot.exportWeb({ projectDir, outputDir }, signal)
+    // The lists of the packed files hold their names as they are.
+    const lists = await Promise.all(files.filter(({ path }) => path.endsWith('.utoc')).map(({ path }) => readFile(join(outputDir, path), 'latin1')))
+    expect(lists.join('\n').match(/\w+\.uasset/gu)).toEqual(expect.arrayContaining(['Window.uasset', 'Pane.uasset']))
+
+    await run('unreal.EditorAssetLibrary.duplicate_asset("/Game/Props/windows/Window", "/Game/Props/NoRedist/Secret")')
+    const refusal = await composition.ctx.godot.exportWeb({ projectDir, outputDir }, signal).catch((error: unknown) => error as Error)
+    expect(refusal).toMatchObject({ code: 'UNREAL_BUILD' })
+    const [, exception, ...lines] = (refusal as Error).message.split('\n')
+    expect(exception).toContain('AutomationException: The following files are set to be staged, but contain restricted folder names')
+    expect(lines).toContain('Glazier/Content/Props/NoRedist/Secret.uasset')
+    const log = lines.at(-1)!.replace('Unreal\'s whole log: ', '')
+    expect(await readFile(log, 'utf8')).toContain('Glazier/Content/Props/NoRedist/Secret.uasset')
+    // It lies in the tester's own data folder.
+    await rm(dirname(log), { recursive: true })
   }, 2 * START_MS)
 
   // On Windows, Unreal without a window runs on an application that has no pointer of the computer's.
