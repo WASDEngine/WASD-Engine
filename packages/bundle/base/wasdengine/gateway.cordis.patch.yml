@@ -77,10 +77,12 @@
     fileExpiresAfterSeconds: 82800
 
 # API-key route ("deepseek-official"): x-api-key to
-# <API origin>/anthropic/v1/messages. The key is a WASDEngine API token, stored
-# by the Models page or exported as WASDENGINE_API_KEY, so an ambient
-# DEEPSEEK_API_KEY is never sent to the gateway. The catalog is the upstream
-# deepseek-flash entry alone.
+# <API origin>/anthropic/v1/messages, with the key in WASDENGINE_API_KEY. The
+# WASDEngine service answers only the account sign-in and refuses every key, so
+# this route serves only another deployment at WASDENGINE_ORIGIN that takes keys.
+# The row stays so that the route never sends an ambient DEEPSEEK_API_KEY, as it
+# would with upstream's settings. The catalog is the upstream deepseek-flash
+# entry alone.
 - id: llm-deepseek
   config:
     baseURL: !!js >-
@@ -99,9 +101,9 @@
 # Web search and fetch: both go through the WASDEngine service, which prices
 # each successful request. The DeepSeek Search and Fetch API providers follow the
 # conversation's route: POST <API origin>/v1/tools/search and /v1/tools/fetch,
-# with x-dsh-auth-token on the account route and the WASDENGINE_API_KEY token as
-# Authorization: Bearer on the API-key route. Fetch replaces upstream's anonymous
-# local fetcher (http), which Settings can still select.
+# with x-dsh-auth-token on the account route. On the API-key route the key goes as
+# Authorization: Bearer, which the service refuses. Fetch replaces upstream's
+# anonymous local fetcher (http), which Settings can still select.
 - id: web
   config:
     searchProvider: deepseek-search-api

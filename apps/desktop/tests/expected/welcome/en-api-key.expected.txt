@@ -1,7 +1,7 @@
 WASD Engine
 WASD Engine
 Add an API key to get started
-Paste an API token from your WASD Engine account page to start.
+WASD Engine's AI takes no API key. Go back and sign in to start.
 Enter API key [password]
 Save and continue [disabled]
 Set up later
