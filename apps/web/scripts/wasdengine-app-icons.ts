@@ -3,7 +3,7 @@
  * `wasdengine/FORK.md` lists the fork changes).
  *
  * The icons draw the keycap glyph of the Desktop icon source
- * (`apps/desktop/wasdengine/icon-windows.svg`) on that source's tile color,
+ * (`apps/desktop/wasdengine/icon-windows.svg`) on that source's tile paint,
  * without the Desktop icon's rim and drop shadow. The square variants fill
  * their whole square with the tile, because a platform masks them; the generic
  * install icons round its corners with upstream's radius, for launchers that
@@ -25,7 +25,7 @@ import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { APP_ICON_VARIANTS, ICON_OUTPUT_DIRECTORY, MASKABLE_ARTWORK_SCALE } from './render-app-icons.ts'
 import type { AppIconVariant } from './render-app-icons.ts'
 
-/** Desktop icon source whose tile color and keycap glyph the install icons draw. */
+/** Desktop icon source whose tile paint and keycap glyph the install icons draw. */
 export const WASDENGINE_TILE_SOURCE = fileURLToPath(new URL('../../desktop/wasdengine/icon-windows.svg', import.meta.url))
 
 /** The source's tile frame: a 1024-unit square at (40, 32), which a placement group maps onto the Desktop canvas. */

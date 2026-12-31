@@ -2,7 +2,7 @@
 /**
  * WASDEngine fork guard for the in-app brand mark: the occupants the plugin registers, the keycap
  * paths and colors the mark shares with the Web favicons, and the paths it shares with the Desktop
- * icon sources, whose dark tile gives them colors of their own.
+ * icon sources, which shade them on a dark tile.
  * `wasdengine/FORK.md` (repository root) runs this spec after every upstream merge.
  */
 import { readFileSync } from 'node:fs'
@@ -10,7 +10,7 @@ import { Context } from '@deepseek-ai/cordis'
 import { cleanup, render } from '@testing-library/react'
 import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
 import { afterEach, describe, expect, it } from 'vitest'
-import { WASDENGINE_KEYCAP, WASDENGINE_KEYS, WASDENGINE_KEY_TONES, WasdengineMark, applyWasdengineBrand } from '../src/client/wasdengine-brand.tsx'
+import { WASDENGINE_KEYCAP, WASDENGINE_KEYS, WasdengineMark, applyWasdengineBrand } from '../src/client/wasdengine-brand.tsx'
 
 afterEach(cleanup)
 
@@ -18,11 +18,10 @@ const MARK_SLOTS = ['sidebar.brand.mark', 'conversation.hero.brand.mark'] as con
 
 const DESKTOP_SOURCES = ['icon-macos.svg', 'icon-windows.svg'] as const
 
-/** The keycap colors on the icons' dark tile: white outlines, and A, S, and D a shade darker, so the outlines show on them. */
-const ICON_TONES = {
-  highlight: { ...WASDENGINE_KEY_TONES.highlight, ink: '#FFFFFF' },
-  plain: { top: '#E4E7ED', side: '#CACFD9', front: '#A7AFBD', ink: '#FFFFFF' },
-} as const
+/** The icon sources' gradient for each keycap part, named after the key it shades: `w-` or, for A, S, and D, `plain-`. */
+const ICON_GRADIENTS: Record<(typeof WASDENGINE_KEYCAP)[number]['part'], string> = {
+  body: 'left', topEdge: 'outline', leftSide: 'left', rightSide: 'right', front: 'front', top: 'top', outline: 'outline',
+}
 
 /** The drop shadow a keycap carries on a light ground; the mark omits it. */
 const SHADOW = { fill: '#2B3A55', opacity: '0.16' } as const
@@ -83,12 +82,25 @@ describe('WASDEngine brand mark', () => {
 
   it.each(DESKTOP_SOURCES)('shares its keycap paths with the Desktop icon source %s, which outlines them in white on a dark tile', (file) => {
     const icon = svgDocument(`../../../../apps/desktop/wasdengine/${file}`)
-    expect([...icon.querySelectorAll('rect')].map(tile => tile.getAttribute('fill'))).toEqual(['#17181D'])
-    expect(keyGroups(icon.querySelectorAll('[id="tray-glyph"] > g'))).toEqual(WASDENGINE_KEYS.map(({ x, y, tone }) => ({
+    expect(keyGroups(icon.querySelectorAll('[id="tray-glyph"] > g[transform]'))).toEqual(WASDENGINE_KEYS.map(({ x, y, tone }) => ({
       transform: `translate(${String(x)} ${String(y)})`,
-      paths: WASDENGINE_KEYCAP.map(({ tone: paint, d }) => [d, ICON_TONES[tone][paint]]),
+      paths: WASDENGINE_KEYCAP.map(({ part, d }) => [d, `url(#${tone === 'highlight' ? 'w' : 'plain'}-${ICON_GRADIENTS[part]})`]),
       shadows: 0,
     })))
+    /** The red, green, and blue levels of every stop of one gradient. */
+    const levels = (gradient: string): number[] => [...icon.querySelectorAll(`[id="${gradient}"] > stop`)]
+      .flatMap(stop => stop.getAttribute('stop-color')?.match(/[\dA-F]{2}/gu) ?? []).map(level => Number.parseInt(level, 16))
+    // A name that no element carries paints nothing, so a renamed gradient would leave its faces out of the icon.
+    for (const [, id] of icon.documentElement.outerHTML.matchAll(/(?:url\(|href=")#([\w-]+)/gu)) {
+      expect(icon.querySelector(`[id="${id}"]`), id).not.toBeNull()
+    }
+    expect(icon.querySelector('rect')?.getAttribute('fill')).toBe('url(#tile)')
+    expect(levels('tile')).not.toHaveLength(0)
+    expect(Math.max(...levels('tile'))).toBeLessThan(0x40)
+    for (const outline of ['w-outline', 'plain-outline']) {
+      expect(levels(outline).slice(0, 3)).toEqual([0xff, 0xff, 0xff])
+      expect(Math.min(...levels(outline))).toBeGreaterThan(0xe0)
+    }
   })
 
   it('ships the same keycaps as the Web favicons, with the shadow only on the light one', () => {
