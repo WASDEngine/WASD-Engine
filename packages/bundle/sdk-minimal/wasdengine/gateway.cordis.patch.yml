@@ -12,8 +12,11 @@
 # copies match.
 
 # API-key route ("deepseek-official"): x-api-key to
-# <API origin>/anthropic/v1/messages with the WASDEngine API token exported as
-# WASDENGINE_API_KEY. The catalog is the upstream deepseek-flash entry alone.
+# <API origin>/anthropic/v1/messages, with the key in WASDENGINE_API_KEY. The
+# WASDEngine service answers only the account sign-in, which this tree lacks, and
+# refuses every key, so the route serves only another deployment at
+# WASDENGINE_ORIGIN that takes keys, or the endpoint that a profile patch sets
+# here. The catalog is the upstream deepseek-flash entry alone.
 - id: llm-deepseek
   config:
     baseURL: !!js >-

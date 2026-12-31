@@ -8,7 +8,7 @@ This guide assumes you started the Web UI as the [front page](https://github.com
 
 The Web UI and the Desktop app sign in with a WASD Engine account and use the models it lists, so their settings have no **Models** page.
 
-A profile whose `ui-settings-models` row sets `apiKeyEntry: true` shows **Settings → Models**, where the card of the WASD Engine provider (`deepseek-official`) takes a WASD Engine API token: enter the token in its API-key field and save it.
+A profile whose `ui-settings-models` row sets `apiKeyEntry: true` shows **Settings → Models**, where you add providers of your own. The WASD Engine service answers only the account sign-in and takes no API key, so the card of the WASD Engine provider (`deepseek-official`) there serves only another deployment that takes one: enter its key in the card's API-key field and save it.
 
 Keys are write-only. The page receives a redacted descriptor after saving, never the literal secret. The key is stored in `$DSH_HOME/.credentials.yaml`, while settings retain only its credential reference.
 

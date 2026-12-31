@@ -11,6 +11,7 @@ import { PEAK_CEILING_DBFS, SETTING_RANGES, type FinishValue, type SoundEffectVa
 const MODEL_NAMES: ReadonlyMap<string, string> = new Map([
   ['eleven_text_to_sound_v3', 'SFX v3'],
   ['stable-audio-3-medium', 'Stable Audio 3 Medium'],
+  ['pika-sfx', 'Pika SFX'],
 ])
 
 /** A held sound is reported once its loudness lies this far under the target, in LU, as its row rounds it. */

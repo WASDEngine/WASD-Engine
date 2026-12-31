@@ -735,6 +735,8 @@ describe('a single sound effect', () => {
     current.api.model = 'eleven_text_to_sound_v3'
     answer()
     expect(setText(await set)).toContain('Made 2 sound effects (Stable Audio 3 Medium and SFX v3, .wav, 48 kHz stereo)')
+    current.api.model = 'pika-sfx'
+    expect(text(await callTool(current, 'elevenlabs_sound_effect', { prompt: 'door', path: 'door.wav', duration_seconds: 1 }))).toContain('sound effect (Pika SFX) to door.wav')
     // A model that this version does not know yet goes by its id.
     current.api.model = 'sfx_v4'
     expect(text(await callTool(current, 'elevenlabs_sound_effect', { prompt: 'jump', path: 'jump.wav', duration_seconds: 1 }))).toContain('(sfx_v4)')

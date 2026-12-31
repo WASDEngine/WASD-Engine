@@ -64,7 +64,7 @@ it('finds the key editor\'s buttons where the fork sheet styles them', () => {
     .toEqual(['editorNotes', 'editorActions', 'secondaryButton', 'primaryButton'])
 })
 
-it.each(Object.keys(dictionaries))('asks for a WASD Engine API token in %s', (id) => {
+it.each(Object.keys(dictionaries))('says that WASD Engine takes no API key in %s', (id) => {
   const language = id as keyof typeof dictionaries
   const branded = brandModelsDictionaries(dictionaries)[language]
   expect(Object.keys(branded)).toEqual(Object.keys(dictionaries[language]))

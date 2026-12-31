@@ -8,7 +8,7 @@
 
 Web UI 和桌面端使用 WASD Engine 账号登录，并使用该账号列出的模型，因此其设置中没有**模型**页。
 
-若某个 profile 的 `ui-settings-models` 配置项设置了 `apiKeyEntry: true`，则会显示**设置 → 模型**；其中 WASD Engine 提供商（`deepseek-official`）的卡片接受 WASD Engine API 令牌：在卡片的 API 密钥字段中输入令牌并保存。
+若某个 profile 的 `ui-settings-models` 配置项设置了 `apiKeyEntry: true`，则会显示**设置 → 模型**，可在其中添加你自己的提供商。WASD Engine 服务只接受账号登录，不接受 API 密钥，因此其中 WASD Engine 提供商（`deepseek-official`）的卡片仅适用于接受密钥的其他部署：在卡片的 API 密钥字段中输入该部署的密钥并保存。
 
 密钥是只写的。保存后，页面只会收到脱敏描述符，永远不会收到明文密钥。密钥存储在 `$DSH_HOME/.credentials.yaml` 中，settings 只保留它的凭据引用。
 

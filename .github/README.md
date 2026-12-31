@@ -54,7 +54,7 @@ Describe the game you want. Your agent plans it, writes the code, makes the mode
   </tr>
   <tr>
     <td align="center"><img src="../packages/gamedev/elevenlabs/icon.svg" width="40" height="40" alt="ElevenLabs logo"></td>
-    <td><b>ElevenLabs</b><br>Character voices, sound effects, and music. Your agent casts a voice for every character, or clones your own. Stable Audio 3 Medium makes most of the sound effects and some of the music (<a href="https://stability.ai">Powered by Stability AI</a>).</td>
+    <td><b>ElevenLabs</b><br>Character voices, sound effects, and music. Your agent casts a voice for every character, or clones your own. Sound effects may also be made with <a href="https://pika.art">Pika SFX</a> or Stable Audio 3 Medium, and music with Stable Audio 3 Medium (<a href="https://stability.ai">Powered by Stability AI</a>).</td>
   </tr>
   <tr>
     <td align="center"><img src="../packages/gamedev/image-generation/icon.svg" width="40" height="40" alt="Nano Banana logo"></td>
@@ -330,9 +330,9 @@ Copy its `sessions` and `attachments` directories into `~/.wasdengine`, and `sto
 The Desktop app and the Web UI sign in with a WASD Engine account, by email or with Google, and need no other key: **Sign in** opens the sign-in page in your browser and stores the resulting token locally.
 
 <details>
-<summary>API tokens and other deployments</summary>
+<summary>The command line and other deployments</summary>
 
-Scripts and SDK clients can use an API token from the account page instead, exported as `WASDENGINE_API_KEY`. `dsh acp`, `dsh --profile headless`, and `dsh --profile sdk-minimal` send it, and an SDK client picks provider `deepseek-account` for the sign-in or `deepseek-official` for the API token in its `initialize` request.
+WASD Engine's AI answers only that sign-in and takes no API key. `dsh acp` and `dsh sdk` use the sign-in that the Desktop app or the Web UI stored on your computer: choose your account's model in the editor, or have an SDK client pick provider `deepseek-account` in its `initialize` request. `dsh --profile headless` and `dsh --profile sdk-minimal` read no stored sign-in, so they need a model provider that you configure.
 
 The harness signs in at `https://app.wasdengine.com` and sends model, web search, and file requests to `https://api.wasdengine.com`. `WASDENGINE_ORIGIN` replaces both, for example with a WASD Engine service running on your machine:
 
