@@ -22,6 +22,19 @@
   z-index: 1;
 }
 
+/* WASD Engine: the sidebar's foot has rows above this one, such as the account's
+   AI usage left, which a floating notice would cover, so the notice takes its own
+   height wherever the window has room for both. */
+@media (min-height: 660px) {
+  .noticeRow {
+    height: auto;
+  }
+
+  .notice {
+    position: relative;
+  }
+}
+
 .triggerRow.railRow {
   width: 36px;
   margin: 8px 0 10px;

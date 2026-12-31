@@ -5,10 +5,11 @@
  * or why a Free account never had any, since another account got the free AI credits of this computer, which gives them
  * once; the plan above the account's, with its price and about how many images or minutes of music its monthly usage
  * makes, or, beside an offer's own terms, only how many; that auto recharge, which is on, uses none of the account's
- * usage resets; and, once the account has usage again, why the turn stopped. What else the tile says of auto recharge,
- * and of buying more AI usage once, is in `wasdengine-buy-more.ts`. `{date}` is a formatted month and day; `{plan}` is a
- * plan's name; `{images}` and `{minutes}` are formatted whole numbers; and `{price}` is what the plan costs each month, a
- * formatted US dollar amount.
+ * usage resets; how an open payment for the account's plan stands, until when it can be made, and what starts with it;
+ * and, once the account has usage again, why the turn stopped. What else the tile says of auto recharge, and of buying
+ * more AI usage once, is in `wasdengine-buy-more.ts`. `{date}` is a formatted month and day; `{plan}` is a plan's name;
+ * `{images}` and `{minutes}` are formatted whole numbers; and `{price}` is what the plan costs each month, a formatted
+ * US dollar amount.
  */
 
 /** English messages; every language has the same keys. */
@@ -25,6 +26,16 @@ const en = {
   usageTilePlanMore: 'More AI usage every month.',
   usageTileUpgrade: 'Upgrade',
   usageTileRechargeKeepsReset: "It won't use a reset for you.",
+  usageTilePaymentFailed: "Your {plan} payment didn't go through",
+  usageTilePaymentPayBy: 'Pay by {date} to keep {plan}.',
+  usageTilePaymentConfirm: 'Your bank wants you to confirm your {plan} payment',
+  usageTilePaymentConfirmBy: 'Confirm it by {date} to keep {plan}.',
+  usageTilePaymentOnItsWay: 'Your {plan} payment is on its way',
+  usageTilePaymentTakesDays: 'Banks can take a few days.',
+  usageTilePaymentEnding: "We're ending your {plan} plan",
+  usageTilePaymentOwesNothing: 'You owe nothing for it.',
+  usageTilePaymentRest: "The rest of this month's AI usage starts as soon as the payment goes through.",
+  usageTilePaymentGo: 'Go to payment',
   usageTileStopped: 'This turn stopped because your AI usage ran out.',
 } as const
 
@@ -48,6 +59,16 @@ export const WASDENGINE_USAGE_TILE_MESSAGES: { readonly en: Messages; readonly [
     usageTilePlanMore: '每月可用更多 AI 用量。',
     usageTileUpgrade: '升级',
     usageTileRechargeKeepsReset: '它不会替你使用重置机会。',
+    usageTilePaymentFailed: '{plan} 套餐的付款未成功',
+    usageTilePaymentPayBy: '请最迟于{date}付款，以保留 {plan} 套餐。',
+    usageTilePaymentConfirm: '你的银行需要你确认 {plan} 套餐的付款',
+    usageTilePaymentConfirmBy: '请最迟于{date}确认，以保留 {plan} 套餐。',
+    usageTilePaymentOnItsWay: '{plan} 套餐的付款正在处理中',
+    usageTilePaymentTakesDays: '银行可能需要几天时间。',
+    usageTilePaymentEnding: '正在结束你的 {plan} 套餐',
+    usageTilePaymentOwesNothing: '你无需为它支付任何费用。',
+    usageTilePaymentRest: '付款完成后，本月其余的 AI 用量立即可用。',
+    usageTilePaymentGo: '前往付款',
     usageTileStopped: 'AI 用量已用完，本轮已停止。',
   },
   ja: {
@@ -63,6 +84,16 @@ export const WASDENGINE_USAGE_TILE_MESSAGES: { readonly en: Messages; readonly [
     usageTilePlanMore: '毎月の AI 使用量が増えます。',
     usageTileUpgrade: 'アップグレード',
     usageTileRechargeKeepsReset: 'リセットが自動で使われることはありません。',
+    usageTilePaymentFailed: '{plan} プランのお支払いが完了しませんでした',
+    usageTilePaymentPayBy: '{plan} を続けるには、{date}までにお支払いください。',
+    usageTilePaymentConfirm: '銀行が {plan} プランのお支払いの確認を求めています',
+    usageTilePaymentConfirmBy: '{plan} を続けるには、{date}までに確認してください。',
+    usageTilePaymentOnItsWay: '{plan} プランのお支払いを処理しています',
+    usageTilePaymentTakesDays: '銀行によっては数日かかります。',
+    usageTilePaymentEnding: '{plan} プランを終了しています',
+    usageTilePaymentOwesNothing: 'お支払いは必要ありません。',
+    usageTilePaymentRest: 'お支払いが完了すると、今月の残りの AI 使用量をすぐに使えます。',
+    usageTilePaymentGo: 'お支払いへ進む',
     usageTileStopped: 'AI 使用量を使い切ったため、このターンは停止しました。',
   },
   es: {
@@ -78,6 +109,16 @@ export const WASDENGINE_USAGE_TILE_MESSAGES: { readonly en: Messages; readonly [
     usageTilePlanMore: 'Más uso de IA cada mes.',
     usageTileUpgrade: 'Mejorar plan',
     usageTileRechargeKeepsReset: 'No usará un reinicio por ti.',
+    usageTilePaymentFailed: 'El pago de tu plan {plan} no se completó',
+    usageTilePaymentPayBy: 'Paga a más tardar el {date} para conservar {plan}.',
+    usageTilePaymentConfirm: 'Tu banco te pide confirmar el pago de tu plan {plan}',
+    usageTilePaymentConfirmBy: 'Confírmalo a más tardar el {date} para conservar {plan}.',
+    usageTilePaymentOnItsWay: 'El pago de tu plan {plan} está en camino',
+    usageTilePaymentTakesDays: 'Los bancos pueden tardar unos días.',
+    usageTilePaymentEnding: 'Estamos finalizando tu plan {plan}',
+    usageTilePaymentOwesNothing: 'No debes nada por él.',
+    usageTilePaymentRest: 'El resto del uso de IA de este mes estará disponible en cuanto se complete el pago.',
+    usageTilePaymentGo: 'Ir al pago',
     usageTileStopped: 'Este turno se detuvo porque se agotó tu uso de IA.',
   },
   fr: {
@@ -93,6 +134,16 @@ export const WASDENGINE_USAGE_TILE_MESSAGES: { readonly en: Messages; readonly [
     usageTilePlanMore: "Plus d'utilisation d'IA chaque mois.",
     usageTileUpgrade: 'Mettre à niveau',
     usageTileRechargeKeepsReset: "Elle n'utilisera pas de réinitialisation à votre place.",
+    usageTilePaymentFailed: "Le paiement de votre forfait {plan} n'a pas abouti",
+    usageTilePaymentPayBy: 'Payez au plus tard le {date} pour conserver {plan}.',
+    usageTilePaymentConfirm: 'Votre banque vous demande de confirmer le paiement de votre forfait {plan}',
+    usageTilePaymentConfirmBy: 'Confirmez-le au plus tard le {date} pour conserver {plan}.',
+    usageTilePaymentOnItsWay: 'Le paiement de votre forfait {plan} est en cours',
+    usageTilePaymentTakesDays: 'Les banques peuvent mettre quelques jours.',
+    usageTilePaymentEnding: 'Nous mettons fin à votre forfait {plan}',
+    usageTilePaymentOwesNothing: "Vous n'avez rien à payer.",
+    usageTilePaymentRest: "Le reste de l'utilisation d'IA de ce mois sera disponible dès que le paiement aura abouti.",
+    usageTilePaymentGo: 'Aller au paiement',
     usageTileStopped: "Ce tour s'est arrêté, car votre utilisation d'IA était épuisée.",
   },
   de: {
@@ -108,6 +159,16 @@ export const WASDENGINE_USAGE_TILE_MESSAGES: { readonly en: Messages; readonly [
     usageTilePlanMore: 'Jeden Monat mehr KI-Nutzung.',
     usageTileUpgrade: 'Upgraden',
     usageTileRechargeKeepsReset: 'Ein Reset wird dabei nicht eingelöst.',
+    usageTilePaymentFailed: 'Die Zahlung für Ihren {plan}-Tarif war nicht erfolgreich',
+    usageTilePaymentPayBy: 'Zahlen Sie bis zum {date}, um {plan} zu behalten.',
+    usageTilePaymentConfirm: 'Ihre Bank bittet Sie, die Zahlung für Ihren {plan}-Tarif zu bestätigen',
+    usageTilePaymentConfirmBy: 'Bestätigen Sie sie bis zum {date}, um {plan} zu behalten.',
+    usageTilePaymentOnItsWay: 'Die Zahlung für Ihren {plan}-Tarif ist unterwegs',
+    usageTilePaymentTakesDays: 'Banken brauchen dafür manchmal einige Tage.',
+    usageTilePaymentEnding: 'Wir beenden Ihren {plan}-Tarif',
+    usageTilePaymentOwesNothing: 'Sie müssen dafür nichts zahlen.',
+    usageTilePaymentRest: 'Die restliche KI-Nutzung dieses Monats steht Ihnen zur Verfügung, sobald die Zahlung eingeht.',
+    usageTilePaymentGo: 'Zur Zahlung',
     usageTileStopped: 'Diese Runde wurde beendet, weil Ihre KI-Nutzung aufgebraucht war.',
   },
   ru: {
@@ -123,6 +184,16 @@ export const WASDENGINE_USAGE_TILE_MESSAGES: { readonly en: Messages; readonly [
     usageTilePlanMore: 'Увеличенный лимит ИИ каждый месяц.',
     usageTileUpgrade: 'Улучшить тариф',
     usageTileRechargeKeepsReset: 'Сброс при этом не применяется.',
+    usageTilePaymentFailed: 'Платеж за тариф {plan} не прошел',
+    usageTilePaymentPayBy: 'Оплатите не позднее {date}, чтобы сохранить {plan}.',
+    usageTilePaymentConfirm: 'Банк просит вас подтвердить платеж за тариф {plan}',
+    usageTilePaymentConfirmBy: 'Подтвердите его не позднее {date}, чтобы сохранить {plan}.',
+    usageTilePaymentOnItsWay: 'Платеж за тариф {plan} обрабатывается',
+    usageTilePaymentTakesDays: 'Банкам может понадобиться несколько дней.',
+    usageTilePaymentEnding: 'Мы отключаем ваш тариф {plan}',
+    usageTilePaymentOwesNothing: 'Платить за него не нужно.',
+    usageTilePaymentRest: 'Остальной лимит ИИ на этот месяц станет доступен, как только платеж пройдет.',
+    usageTilePaymentGo: 'Перейти к оплате',
     usageTileStopped: 'Этот ход остановлен, потому что лимит ИИ исчерпан.',
   },
   pt: {
@@ -138,6 +209,16 @@ export const WASDENGINE_USAGE_TILE_MESSAGES: { readonly en: Messages; readonly [
     usageTilePlanMore: 'Mais uso de IA todo mês.',
     usageTileUpgrade: 'Fazer upgrade',
     usageTileRechargeKeepsReset: 'Ela não usará uma redefinição por você.',
+    usageTilePaymentFailed: 'O pagamento do seu plano {plan} não foi concluído',
+    usageTilePaymentPayBy: 'Pague até {date} para manter o {plan}.',
+    usageTilePaymentConfirm: 'Seu banco pede que você confirme o pagamento do seu plano {plan}',
+    usageTilePaymentConfirmBy: 'Confirme até {date} para manter o {plan}.',
+    usageTilePaymentOnItsWay: 'O pagamento do seu plano {plan} está a caminho',
+    usageTilePaymentTakesDays: 'Os bancos podem levar alguns dias.',
+    usageTilePaymentEnding: 'Estamos encerrando seu plano {plan}',
+    usageTilePaymentOwesNothing: 'Você não deve nada por ele.',
+    usageTilePaymentRest: 'O restante do uso de IA deste mês fica disponível assim que o pagamento for concluído.',
+    usageTilePaymentGo: 'Ir para o pagamento',
     usageTileStopped: 'Este turno parou porque seu uso de IA se esgotou.',
   },
 }

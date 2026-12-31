@@ -14,25 +14,29 @@
  * message, a part says that instead, and, while the account holds a reset, that auto recharge uses none. Last comes the
  * plan above the account's, which the top plan lacks, and which is all that a Free account is offered: Pro, through an
  * offer of it when the service makes the account one ({@link UsageTileOffer}). It names its price, and about how many
- * images or minutes of music its monthly usage makes, never the usage in dollars. On Desktop the plans page opens in the
- * app's account page view, which reads the account again once it closes; an offer's page, and on the Web every page,
- * opens in the browser, and the app reads the account again each time it regains focus, until the usage is back. The
- * tile cannot be dismissed; once the account has usage again, it shrinks to one line that says why the turn stopped.
- * {@link WasdengineQuotaHandoff} takes down the refused turn's quota notice while the account reads as used up, so
- * upstream's quota Modal does not show.
+ * images or minutes of music its monthly usage makes, never the usage in dollars. While the payment for the account's
+ * plan is open, on every plan, one part stands in the place of all of these ({@link paymentOf}): that the payment is
+ * open, until when it can be made, that the rest of the month's usage waits for it, and a button that opens the plans
+ * page, which takes it. The tile then offers nothing to buy, and it has no button while there is nothing to pay, as
+ * when the payment is on its way. On Desktop the plans page opens in the app's account page view, which reads the
+ * account again once it closes; an offer's page, and on the Web every page, opens in the browser, and the app reads
+ * the account again each time it regains focus, until the usage is back. The tile cannot be dismissed; once the account
+ * has usage again, it shrinks to one line that says why the turn stopped. {@link WasdengineQuotaHandoff} takes down the
+ * refused turn's quota notice while the account reads as used up, so upstream's quota Modal does not show.
  */
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { Button, IconSparkleRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { QuotaNoticeOwnerProps, TurnFailureOwnerProps } from '@deepseek-ai/dsh-client-ui-chat/client'
 import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {
-  AccountAllowance, AccountCreditsOffer, AccountNextPlan, AccountUsageResets,
+  AccountAllowance, AccountCreditsOffer, AccountNextPlan, AccountPlanPayment, AccountUsageResets,
 } from '@deepseek-ai/dsh-deepseek-account/types'
 import type { AccountSnapshot } from './AccountSection.tsx'
 import { AccountQuotaNotice, type AccountQuotaNoticeInjected } from './AccountQuotaNotice.tsx'
 import type { PlatformPages } from './platform-pages.ts'
 import {
-  countedResets, dollars, pageLanguage, percentFormat, PLAN_NAMES, refreshDay, resetsExpiry, usageEndsAt,
+  countedResets, dollars, expiryDay, inARow, pageLanguage, paymentDue, percentFormat, PLAN_NAMES, refreshDay, resetsExpiry,
+  usageEndsAt,
 } from './wasdengine-allowance.tsx'
 import {
   BuyMoreBox, BuyMoreButton, BuyMoreNote, buyMoreText, limitReachedText, type BuyMoreInjected, type BuyMoreRequest,
@@ -258,6 +262,25 @@ function resetTextsOf(resets: AccountUsageResets, refreshesAt: string | undefine
   return expires === undefined ? [does] : [does, expires]
 }
 
+/**
+ * What the tile says of the open payment for the account's plan: how it stands, until when it can be made or confirmed,
+ * and that the rest of the month's AI usage starts with it. Never why it failed, which the plans page says as far as
+ * the account may know it.
+ * @param payment - the open payment, as the service reports it.
+ * @param t - the account copy.
+ * @returns the part's name, and its text, which is one paragraph.
+ */
+function paymentOf({ state, plan, lastDay, holdsUsage }: AccountPlanPayment, t: Translate): Pick<TilePartProps, 'name' | 'texts'> {
+  const values = { plan: PLAN_NAMES[plan], date: expiryDay(lastDay) }
+  const says = (next: string): readonly string[] => [inARow(holdsUsage === true ? [next, t('usageTilePaymentRest')] : [next])]
+  switch (state) {
+    case 'failed': return { name: t('usageTilePaymentFailed', values), texts: says(t('usageTilePaymentPayBy', values)) }
+    case 'confirm': return { name: t('usageTilePaymentConfirm', values), texts: says(t('usageTilePaymentConfirmBy', values)) }
+    case 'on-its-way': return { name: t('usageTilePaymentOnItsWay', values), texts: says(t('usageTilePaymentTakesDays')) }
+    case 'ending': return { name: t('usageTilePaymentEnding', values), texts: [t('usageTilePaymentOwesNothing')] }
+  }
+}
+
 /** The button of a part of the tile. */
 interface PartButton {
   readonly label: string
@@ -405,6 +428,19 @@ export function WasdengineUsageTile({
     )
   }
   const opens = offerUrl !== undefined || openPlatformPage !== undefined || (plansUrl !== undefined && plansUrl !== '')
+  if (allowance.planPayment !== undefined) {
+    const toPay = paymentDue(allowance.planPayment) && opens
+    return (
+      <section className={css.card} aria-labelledby={titleId} data-wasdengine-usage-tile="payment">
+        <IconSparkleRegular size={16} className={css.glyph} />
+        <div className={css.parts}>
+          <TileTitleLine id={titleId} text={t('usageTileTitle')} />
+          <TilePart {...paymentOf(allowance.planPayment, t)} main
+            button={toPay ? { label: t('usageTilePaymentGo'), press: open } : undefined} />
+        </div>
+      </section>
+    )
+  }
   const title: TileTitle = { id: titleId, text: titleOf(allowance, offer, t) }
   // Under the title, to an account whose free AI credits another account got: how often a computer gives them, and
   // where what is left of them is.

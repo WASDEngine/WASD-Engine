@@ -51,6 +51,7 @@ import { createBuyMore, wasdengineBoughtMore, type BuyMoreInjected } from './was
 import { createCancelQuestion } from './wasdengine-cancel-question.tsx'
 import { createCheckoutQuestion } from './wasdengine-checkout-question.tsx'
 import { LOW_CREDITS_CARD, lowCreditsOffer } from './wasdengine-low-credits-card.tsx'
+import { createPlansPage } from './wasdengine-plans-page.ts'
 import { createClosedPromotions } from './wasdengine-promotion-card.tsx'
 import { shownQuestion } from './wasdengine-question-card.tsx'
 import { createKeptReferral } from './wasdengine-referral.ts'
@@ -393,6 +394,7 @@ export function apply(ctx: Context): void {
     setAutoRecharge,
     saveRechargeTerms,
     askUsageReset: () => { usageReset.ask() },
+    openPlans: () => { plansPage.open() },
     async cancel(id) { const result = await ctx.remote.account.cancelSignIn(id); if (!result.ok) throw new Error('account cancel failed') },
     async hasRunningAccountTasks() {
       const result = await ctx.remote.account.hasRunningAccountTasks()
@@ -405,6 +407,9 @@ export function apply(ctx: Context): void {
       throw result.error
     },
   }
+  // WASD Engine: the plans page, as the card about an open payment for the account's plan opens it.
+  const plansPage = createPlansPage(operations)
+  ctx.effect(() => plansPage.dispose, 'account: plans page in the browser')
   // WASD Engine: the dialog that uses a usage reset, which the promotion card and the AI usage row at the sidebar foot,
   // the row in Settings, and the out-of-usage tile open.
   const usageReset = createUsageReset(operations.hooks.account, resetUsage)

@@ -78,6 +78,11 @@ export interface AccountSectionInjected {
    * offers none.
    */
   askUsageReset?: () => void
+  /**
+   * WASD Engine: open the account service's plans page, which a notification's button can ask for; absent, such a button
+   * opens Account settings.
+   */
+  openPlans?: () => void
 
   /** Account stream owned by the Host, observed through a framework hook. */
   hooks: {

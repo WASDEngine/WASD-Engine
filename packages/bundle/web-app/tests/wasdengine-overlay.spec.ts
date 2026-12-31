@@ -788,8 +788,10 @@ describe.each([...profiles.keys()].filter(name => name !== CUA_MCP))('%s profile
       // Account notifications carry the sign-in token, so they stay on the Platform origin.
       expect(expression(config.harnessOrigin, 'deepseek-account.harnessOrigin')).toBe(platform)
       expect(config.allowLoopbackHttp).toBe(true)
-      // The account reads ask for the Pro offer and the checkout and cancel questions that the sidebar shows.
-      expect(config.accountRequestHeaders).toEqual({ 'x-wasd-offers': 'pro-offer, checkout-question, cancel-question' })
+      // The account reads ask for the Pro offer and the checkout and cancel questions that the sidebar shows, and for the
+      // open payment that the out-of-usage tile and a card tell of.
+      expect(config.accountRequestHeaders)
+        .toEqual({ 'x-wasd-offers': 'pro-offer, checkout-question, cancel-question, plan-payment' })
       expect(config.reportComputer).toBe(true)
     }
     if (mounts('llm-deepseek-account')) {

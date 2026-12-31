@@ -6,8 +6,9 @@ import type {} from '@deepseek-ai/dsh-client-ui-settings-account/client'
 import type { AccountNotificationId } from '@deepseek-ai/dsh-deepseek-account/types'
 import type { AccountNotice } from './notification-controller.ts'
 import type { NotificationKey } from './locales.ts'
-import css from './AccountNotifications.module.css'
+import css from './wasdengine-notice-card.module.css'
 import { dismissNotice } from './notice-transition.ts'
+import { WasdengineNoticeDrawing, WasdengineNoticeText, noticeKind } from './wasdengine-notice-card.tsx'
 
 /** Notification view and interactions supplied by the notification plugin. */
 export interface AccountNotificationsInjected {
@@ -79,8 +80,8 @@ function afterPaint(run: () => void): () => void {
 export function AccountNoticeStack({ notices, closeLabel, onShown, onCtaClicked, onDismiss, onOpenAccount }: {
   notices: readonly AccountNotice[]
   closeLabel: string
-  /** Open the account settings route while retaining the notification. */
-  onOpenAccount: () => void
+  /** Open the action's route while retaining the notification: Account settings, or WASD Engine's plans page. */
+  onOpenAccount: AccountNotificationsProps['openAccount']
   /** Called after the foreground card has passed a visible presented frame. */
   onShown: (id: AccountNotice['id']) => void
   /** Called when the user clicks any non-dismiss action on the foreground card. */
@@ -102,13 +103,13 @@ function NoticeAction({ action, noticeId, foreground, onCtaClicked, onOpenAccoun
   readonly noticeId: AccountNotificationId
   readonly foreground: boolean
   readonly onCtaClicked: (noticeId: AccountNotificationId) => void
-  readonly onOpenAccount: () => void
+  readonly onOpenAccount: AccountNotificationsProps['openAccount']
   readonly onDismiss: (noticeId: AccountNotificationId) => void
 }) {
   const click = useCallback((event: MouseEvent<HTMLButtonElement>): void => {
     if (action.target.type !== 'dismiss') onCtaClicked(noticeId)
     switch (action.target.type) {
-      case 'app_route': onOpenAccount(); break
+      case 'app_route': onOpenAccount(action.target.name); break
       case 'dismiss': dismissNotice(event.currentTarget.closest('aside') as HTMLElement, () => { onDismiss(noticeId) }); break
       /* v8 ignore next -- the Host validates both supported target variants */
       default: assertNever(action.target)
@@ -123,7 +124,7 @@ function NoticeCard({ notice, depth, closeLabel, onShown, onCtaClicked, onDismis
   notice: AccountNotice
   depth: number
   closeLabel: string
-  onOpenAccount: () => void
+  onOpenAccount: AccountNotificationsProps['openAccount']
   onShown: (id: AccountNotice['id']) => void
   onCtaClicked: (id: AccountNotice['id']) => void
   onDismiss: (id: AccountNotice['id']) => void
@@ -164,16 +165,12 @@ function NoticeCard({ notice, depth, closeLabel, onShown, onCtaClicked, onDismis
       cancel?.()
     }
   }, [foreground, notice.id, notice.displayUntil, onShown])
-  return <aside ref={card} className={css.card} data-front={foreground} aria-hidden={!foreground}
+  const kind = noticeKind(notice)
+  return <aside ref={card} className={css.card} data-front={foreground} data-wasdengine-notice={kind} aria-hidden={!foreground}
     style={{ '--notice-depth': depth, '--notice-scale': Math.pow(252 / 260, depth) } as CSSProperties}>
     <div role="status" className={css.copy}>
-      <div className={css.title}><span className={css.icon} aria-hidden="true">
-        <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
-          <path d="M3.6355 6.93969C3.6355 4.8398 5.33779 3.1375 7.43768 3.1375C9.53757 3.1375 11.23987 4.8398 11.23987 6.93968V11.363H3.6355V6.93969Z" fill="currentColor" fillOpacity="0.2" stroke="currentColor" strokeWidth="0.875" />
-          <path d="M1.641 11.3645H12.36M5.053 13.3095H8.9479M7.4375 4.27422V2.70137912" stroke="currentColor" strokeWidth="0.875" />
-        </svg>
-      </span><span>{notice.title}</span></div>
-      <p>{notice.body}</p>
+      <div className={css.title}><WasdengineNoticeDrawing kind={kind} /><span>{notice.title}</span></div>
+      <WasdengineNoticeText text={notice.body} />
     </div>
     {notice.actions.length > 0 && <div className={css.actions}>
       {notice.actions.map((action) => {
