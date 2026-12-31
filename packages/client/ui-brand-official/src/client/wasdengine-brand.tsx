@@ -17,7 +17,8 @@ export const WASDENGINE_KEY_TONES = {
  * One keycap of the brand symbol in its own 225-unit frame, back to front. The Web favicons draw
  * the same paths and colors, the light one with a drop shadow beneath each keycap, which the mark
  * omits. The Desktop icon sources (`apps/desktop/wasdengine/icon-*.svg`) draw the same paths on a
- * dark tile, with white outlines, shaded faces on which those show, and a purple glow behind the W.
+ * dark tile, with white outlines, dark sides and a dark edge around each key's top, beside which
+ * the outlines show, and a purple glow behind the W.
  */
 export const WASDENGINE_KEYCAP = [
   { part: 'body', tone: 'side', d: 'M36 0H189A36 36 0 0 1 225 36V189A36 36 0 0 1 189 225H36A36 36 0 0 1 0 189V36A36 36 0 0 1 36 0Z' },
