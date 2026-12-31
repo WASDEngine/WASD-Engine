@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 /**
- * WASDEngine fork guard for the in-app brand mark: the occupants the plugin registers, and the
- * keycap paths and colors the mark shares with the Desktop icon sources and the Web favicons.
+ * WASDEngine fork guard for the in-app brand mark: the occupants the plugin registers, the keycap
+ * paths and colors the mark shares with the Web favicons, and the paths it shares with the Desktop
+ * icon sources, whose dark tile gives them colors of their own.
  * `wasdengine/FORK.md` (repository root) runs this spec after every upstream merge.
  */
 import { readFileSync } from 'node:fs'
@@ -9,13 +10,19 @@ import { Context } from '@deepseek-ai/cordis'
 import { cleanup, render } from '@testing-library/react'
 import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
 import { afterEach, describe, expect, it } from 'vitest'
-import { WASDENGINE_KEYCAP, WASDENGINE_KEYS, WasdengineMark, applyWasdengineBrand } from '../src/client/wasdengine-brand.tsx'
+import { WASDENGINE_KEYCAP, WASDENGINE_KEYS, WASDENGINE_KEY_TONES, WasdengineMark, applyWasdengineBrand } from '../src/client/wasdengine-brand.tsx'
 
 afterEach(cleanup)
 
 const MARK_SLOTS = ['sidebar.brand.mark', 'conversation.hero.brand.mark'] as const
 
 const DESKTOP_SOURCES = ['icon-macos.svg', 'icon-windows.svg'] as const
+
+/** The keycap colors on the icons' dark tile: white outlines, and A, S, and D a shade darker, so the outlines show on them. */
+const ICON_TONES = {
+  highlight: { ...WASDENGINE_KEY_TONES.highlight, ink: '#FFFFFF' },
+  plain: { top: '#E4E7ED', side: '#CACFD9', front: '#A7AFBD', ink: '#FFFFFF' },
+} as const
 
 /** The drop shadow a keycap carries on a light ground; the mark omits it. */
 const SHADOW = { fill: '#2B3A55', opacity: '0.16' } as const
@@ -74,12 +81,14 @@ describe('WASDEngine brand mark', () => {
     expect(hero.container.querySelector('svg')?.getAttribute('width')).toBe('34')
   })
 
-  it.each(DESKTOP_SOURCES)('draws the keycaps of the Desktop icon source %s', (file) => {
-    const view = render(<WasdengineMark size={24} />)
-    const source = keyGroups(svgDocument(`../../../../apps/desktop/wasdengine/${file}`).querySelectorAll('[id="tray-glyph"] > g'))
-    expect(source.map(({ transform, paths }) => ({ transform, paths }))).toEqual(
-      markGroups(view.container).map(({ transform, paths }) => ({ transform, paths })))
-    expect(source.map(group => group.shadows)).toEqual([1, 1, 1, 1])
+  it.each(DESKTOP_SOURCES)('shares its keycap paths with the Desktop icon source %s, which outlines them in white on a dark tile', (file) => {
+    const icon = svgDocument(`../../../../apps/desktop/wasdengine/${file}`)
+    expect([...icon.querySelectorAll('rect')].map(tile => tile.getAttribute('fill'))).toEqual(['#17181D'])
+    expect(keyGroups(icon.querySelectorAll('[id="tray-glyph"] > g'))).toEqual(WASDENGINE_KEYS.map(({ x, y, tone }) => ({
+      transform: `translate(${String(x)} ${String(y)})`,
+      paths: WASDENGINE_KEYCAP.map(({ tone: paint, d }) => [d, ICON_TONES[tone][paint]]),
+      shadows: 0,
+    })))
   })
 
   it('ships the same keycaps as the Web favicons, with the shadow only on the light one', () => {

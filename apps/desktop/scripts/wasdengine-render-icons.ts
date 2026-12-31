@@ -1,6 +1,6 @@
 /**
  * Render the WASDEngine Desktop icons from their vector sources beside them in `wasdengine/`,
- * the blank-home animation atlas from the keycaps of the Windows icon source, the Windows
+ * the blank-home animation atlas from the keycaps of the light Web favicon, the Windows
  * installer art from the Windows icon source and the first-run logo, and the boot splash images
  * of exported games from the first-run logo.
  *
@@ -34,6 +34,12 @@ export const WASDENGINE_HOME_ATLAS = { width: 192, height: 108, columns: 12, fra
 /** The frame atlas the `ui-brand-official` home frame layer imports. */
 export const WASDENGINE_HOME_ATLAS_FILE = fileURLToPath(
   new URL('../../../packages/client/ui-brand-official/src/client/assets/breach-atlas.webp', import.meta.url))
+
+/**
+ * The light Web favicon, whose keycaps the home atlas draws: they are the icon sources' keycaps with ink outlines,
+ * which the atlas leaves empty, where the icons' dark tile needs white ones.
+ */
+export const WASDENGINE_HOME_KEYCAPS_FILE = fileURLToPath(new URL('../../web/public/favicon.svg', import.meta.url))
 
 /** The first-run window's WASD Engine logo, whose wordmark path and theme colors the installer banner draws. */
 export const WASDENGINE_LOGO_FILE = fileURLToPath(new URL('../renderer/assets/welcome-brand.svg', import.meta.url))
@@ -118,7 +124,7 @@ const HOME_ENTRY = [-1, 1, 1, 1] as const
 /** Keycap luminance below the floor is empty; the remaining range maps onto the dot opacity up to the ceiling. */
 const HOME_INK = { floor: 0.12, range: 0.6, ceiling: 0.68 } as const
 
-/** One keycap group of the icon source: its origin and its shadow, body, and outline markup. */
+/** One keycap group of the favicon: its origin and its shadow, body, and outline markup. */
 interface HomeKey {
   readonly x: number
   readonly y: number
@@ -146,10 +152,9 @@ export async function renderWasdengineIcon(svg: Buffer): Promise<Buffer> {
 }
 
 function homeKeys(source: string): readonly HomeKey[] {
-  const glyph = source.indexOf('<g id="tray-glyph">')
-  const keys = glyph < 0 ? [] : [...source.slice(glyph).matchAll(/<g transform="translate\((\d+) (\d+)\)">([\s\S]*?)<\/g>/gu)]
+  const keys = [...source.matchAll(/<g transform="translate\((\d+) (\d+)\)">([\s\S]*?)<\/g>/gu)]
     .map(([, x, y, body]) => ({ x: Number(x), y: Number(y), body: body ?? '' }))
-  if (keys.length !== 4) throw new Error('home atlas: the icon source needs four keycap groups in its tray-glyph group')
+  if (keys.length !== 4) throw new Error('home atlas: the favicon needs four keycap groups')
   return keys
 }
 
@@ -197,7 +202,7 @@ function homeKeyState(index: number, frame: number): { offset: number; opacity: 
   }
 }
 
-function homeFrameDocument(defs: string, keys: readonly HomeKey[], particles: readonly HomeParticle[], frame: number): string {
+function homeFrameDocument(keys: readonly HomeKey[], particles: readonly HomeParticle[], frame: number): string {
   const { width, height } = WASDENGINE_HOME_ATLAS
   const keycaps = keys.flatMap((key, index) => {
     const state = homeKeyState(index, frame)
@@ -212,29 +217,27 @@ function homeFrameDocument(defs: string, keys: readonly HomeKey[], particles: re
       + ` r="${particle.radius.toFixed(2)}" fill="#fff" fill-opacity="${(0.6 * (1 - age / particle.life)).toFixed(3)}"/>`]
   })
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${String(width)}" height="${String(height)}" viewBox="0 0 ${String(width)} ${String(height)}" fill="none">`
-    + `${defs}<g transform="translate(${String(width * HOME_ANCHOR.x)} ${String(height * HOME_ANCHOR.y)}) scale(${String(HOME_SCALE)}) translate(${String(-HOME_CENTER.x)} ${String(-HOME_CENTER.y)})">`
+    + `<g transform="translate(${String(width * HOME_ANCHOR.x)} ${String(height * HOME_ANCHOR.y)}) scale(${String(HOME_SCALE)}) translate(${String(-HOME_CENTER.x)} ${String(-HOME_CENTER.y)})">`
     + `${keycaps.join('')}</g>${dust.join('')}</svg>`
 }
 
 /**
- * Render the home animation atlas from the keycaps of an icon source. Each atlas cell stores the
+ * Render the home animation atlas from the keycaps of the light favicon. Each atlas cell stores the
  * dot radius in red and the dot opacity in green, both at 32 levels, as the `ui-brand-official`
  * renderer reads them; the keycap luminance sets the opacity, so the ink outlines and the faint
  * shadows stay empty, the white A, S, and D keys draw brightest, and the purple W draws dimmer.
- * @param svg - Icon source with a `tray-glyph` group of four keycap groups, W first.
+ * @param svg - {@link WASDENGINE_HOME_KEYCAPS_FILE}, with four keycap groups, W first.
  * @returns Lossless WebP bytes: {@link WASDENGINE_HOME_ATLAS} frames in rows of `columns`.
  */
 export async function renderWasdengineHomeAtlas(svg: Buffer): Promise<Buffer> {
-  const source = svg.toString('utf8')
-  const defs = /<defs>[\s\S]*?<\/defs>/u.exec(source)?.[0] ?? ''
-  const keys = homeKeys(source)
+  const keys = homeKeys(svg.toString('utf8'))
   const particles = homeParticles(keys)
   const { width, height, columns, frames } = WASDENGINE_HOME_ATLAS
   const stride = width * columns
   const atlas = Buffer.alloc(stride * height * Math.ceil(frames / columns) * 3)
   const level = (value: number): number => Math.round(Math.min(1, Math.max(0, value)) * 31) * 255 / 31
   for (let frame = 0; frame < frames; frame++) {
-    const pixels = await sharp(Buffer.from(homeFrameDocument(defs, keys, particles, frame))).ensureAlpha().raw().toBuffer()
+    const pixels = await sharp(Buffer.from(homeFrameDocument(keys, particles, frame))).ensureAlpha().raw().toBuffer()
     const left = (frame % columns) * width
     const top = Math.floor(frame / columns) * height
     for (let index = 0; index < width * height; index++) {
@@ -357,7 +360,7 @@ async function main(): Promise<void> {
   await writeFile(wasdengineBrandFile(macOS), await renderWasdengineIcon(await source(macOS)))
   await writeFile(wasdengineBrandFile(windows), await renderWasdengineIcon(await source(windows)))
   await writeFile(wasdengineBrandFile(tray), packIco(await renderTrayIconEntries(await source(windows))))
-  await writeFile(WASDENGINE_HOME_ATLAS_FILE, await renderWasdengineHomeAtlas(await source(windows)))
+  await writeFile(WASDENGINE_HOME_ATLAS_FILE, await renderWasdengineHomeAtlas(await readFile(WASDENGINE_HOME_KEYCAPS_FILE)))
   const icon = await source(windows)
   const logo = await readFile(WASDENGINE_LOGO_FILE)
   const art = Object.keys(WASDENGINE_INSTALLER_ART) as WasdengineInstallerArtFile[]
