@@ -1,11 +1,14 @@
 /**
  * The ElevenLabs tools as a Session's agent calls them: the real tool runtime and executor run each call against a
- * fake WASD Engine API with the account's token, and the audio lands in the Session's working directory.
+ * fake WASD Engine API with the account's token, and the audio lands in the Session's working directory. Each request
+ * names the file of the game project that its audio is for by a code alone.
  */
+import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import { decodeWav, probeAudio } from '@deepseek-ai/dsh-game-audio/audio'
+import { assetFileHeaders } from '@deepseek-ai/dsh-game-mcp/kit'
 import * as TimeoutPolicy from '@deepseek-ai/dsh-tool-call-timeout-policy'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import * as ElevenLabs from '../src/index.ts'
@@ -187,6 +190,46 @@ describe('elevenlabs_sound_effect and elevenlabs_music', () => {
     const short = await callTool(current, 'elevenlabs_sound_effect', { prompt: 'blip', path: 'blip.wav', duration_seconds: 0.2 })
     expect(text(short).split('\n')[1]).toBe('duration_seconds goes from 0.5 to 30: 1 sound used 0.5.')
     expect(current.api.requests.at(-1)?.body).toEqual({ prompt: 'blip', loop: false, duration_seconds: 0.5, format: 'wav' })
+  })
+
+  it('names the file of a game project that each speech, sound, and piece is for by its code, and no file outside a project', async () => {
+    const current = await composed()
+    const make = async (tool: string, args: Record<string, unknown>): Promise<void> => {
+      const result = await callTool(current, tool, args)
+      expect(result.isError, text(result)).toBe(false)
+    }
+    await make('elevenlabs_sound_effect', { prompt: 'blip', path: 'sfx/blip.wav', duration_seconds: 1 })
+    await mkdir(join(current.work, '.wasdengine'), { recursive: true })
+    await writeFile(join(current.work, '.wasdengine', 'project.json'), JSON.stringify({ format: 1, id: randomUUID() }))
+    await make('elevenlabs_sound_effect', { prompt: 'blip', path: 'sfx/blip.wav', duration_seconds: 1, replace: true })
+    await make('elevenlabs_sound_effect', { folder: 'sfx', items: [{ path: 'blip.wav', prompt: 'a softer blip', duration_seconds: 1, replace: true }] })
+    await make('elevenlabs_music', { prompt: 'calm lofi', path: 'music/menu.mp3', duration_seconds: 30, instrumental: true })
+    await make('elevenlabs_speech', { text: 'Halt!', voice_id: 'LvmvHEBEmMJBJw9UuhwO', path: 'voices/halt.mp3' })
+    const codeOf = async (...path: string[]): Promise<string | undefined> => (await assetFileHeaders(join(current.work, ...path)))['x-wasd-asset-file']
+    const blip = await codeOf('sfx', 'blip.wav')
+    expect(blip).toMatch(/^[0-9a-f]{64}$/u)
+    expect(current.api.requests.map(request => request.savedTo)).toEqual([
+      undefined, blip, blip, await codeOf('music', 'menu.mp3'), await codeOf('voices', 'halt.mp3'),
+    ])
+    // The code is all that the API learns of where the file lies.
+    expect(JSON.stringify(current.api.requests)).not.toMatch(/blip\.|menu|halt\./u)
+  })
+
+  it('tells the site what the game needs each sound and piece for, on one line, and nothing where the agent gave none', async () => {
+    const current = await composed()
+    const sent = async (tool: string, args: Record<string, unknown>): Promise<unknown[]> => {
+      const before = current.api.requests.length
+      const result = await callTool(current, tool, args)
+      expect(result.isError, text(result)).toBe(false)
+      return current.api.requests.slice(before).map(request => (request.body as { readonly purpose?: unknown }).purpose)
+    }
+    expect(await sent('elevenlabs_sound_effect', { prompt: 'creak', path: 'gate.wav', duration_seconds: 1, purpose: ' The gate\nopens. ' })).toEqual(['The gate opens.'])
+    // Each sound of a set has its own purpose, or the set's.
+    const items = [{ path: 'step.wav', prompt: 'step', duration_seconds: 1 }, { path: 'jump.wav', prompt: 'jump', duration_seconds: 1, purpose: 'The hero jumps.' }]
+    expect((await sent('elevenlabs_sound_effect', { folder: 'sfx', purpose: 'The hero moves.', items })).toSorted()).toEqual(['The hero jumps.', 'The hero moves.'])
+    expect(await sent('elevenlabs_music', { prompt: 'calm lofi', path: 'menu.mp3', duration_seconds: 30, instrumental: true, purpose: 'The title screen.' }))
+      .toEqual(['The title screen.'])
+    expect(await sent('elevenlabs_sound_effect', { prompt: 'blip', path: 'blip.wav', duration_seconds: 1 })).toEqual([undefined])
   })
 
   it('refuses a network path before any request, so no other computer is reached with the user\'s credentials', async () => {

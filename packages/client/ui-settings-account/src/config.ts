@@ -16,6 +16,8 @@ export interface Config extends ContactConfig {
   process?: Volatile<OnboardingProcess | null | undefined>
   /** WASD Engine: how the user works with WASD Engine, on its own or through another agent. */
   workflow?: Volatile<OnboardingWorkflow | null | undefined>
+  /** WASD Engine: the choice whether to contribute to the Asset Library, until the account service has it. */
+  assetLibrary?: Volatile<boolean | null | undefined>
   /** Completion reason, absent until completion. */
   completion?: Volatile<'completed' | 'skipped' | 'api-key' | null | undefined>
   /** Selected usage detail. */
@@ -36,6 +38,7 @@ export const Config = z.object({
   purpose: OnboardingSettingsFields.purpose.volatile(),
   process: OnboardingSettingsFields.process.volatile(),
   workflow: OnboardingSettingsFields.workflow.volatile(),
+  assetLibrary: OnboardingSettingsFields.assetLibrary.volatile(),
   completion: OnboardingSettingsFields.completion.volatile(),
   usage: OnboardingSettingsFields.usage.volatile(),
   developerTools: OnboardingSettingsFields.developerTools.volatile(),

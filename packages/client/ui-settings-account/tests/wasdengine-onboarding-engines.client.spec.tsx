@@ -34,7 +34,7 @@ type Step = DesktopOnboardingState['progress']['step']
 function stateAt(step: Step): DesktopOnboardingState {
   return {
     status: 'ready', visible: true, error: null, creditFunded: true,
-    progress: { version: 1, step, purpose: null, process: null, workflow: null, completion: null, usage: 'compact', developerTools: false },
+    progress: { version: 1, step, purpose: null, process: null, workflow: null, assetLibrary: null, completion: null, usage: 'compact', developerTools: false },
   }
 }
 
@@ -199,7 +199,7 @@ it('hands the introduction the engines\' occupant only while one occupies the sl
     setVisible={vi.fn()} update={update} complete={async () => true} retry={async () => true}
     agentsStep={() => false} agentLogos={() => false} areasStep={() => false} enginesStep={() => occupied}
     start={vi.fn(async () => {})} cancel={vi.fn(async () => {})} showLogin={vi.fn()}
-    renderSlot={renderSlot as never} t={key => key in copy ? copy[key as keyof typeof copy] : key} />
+    useLibraryOffer={select => select({ status: 'none' })} useLibraryPictures={select => select(undefined)} renderSlot={renderSlot as never} t={key => key in copy ? copy[key as keyof typeof copy] : key} />
   const view = render(element())
   await click(en.onboardingStart)
   expect(update).toHaveBeenLastCalledWith({ step: 'engines' })

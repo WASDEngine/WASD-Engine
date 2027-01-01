@@ -41,6 +41,9 @@
       "path": "../../util/values"
     },
     {
+      "path": "../asset-library"
+    },
+    {
       "path": "../game-engines/tsconfig.host.json"
     },
     {

@@ -20,6 +20,9 @@ import { apply, Config, inject, TAB_ID, TAB_KIND } from '../src/client/index.ts'
 import { en, NS, zh } from '../src/client/locales.ts'
 import { WelcomeArt } from '../src/client/WelcomeArt.tsx'
 
+// `library-tab.client.spec.tsx` covers what mounts with the library's Remote.
+vi.mock('../src/client/library/remote.ts', () => ({ assetLibraryRemote: { package: '@deepseek-ai/dsh-asset-library', descriptors: [] } }))
+
 const S1 = SessionId('s1')
 const GONE = SessionId('gone')
 

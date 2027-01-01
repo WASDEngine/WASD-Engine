@@ -67,6 +67,7 @@ jobs:
           packages/bundle
           packages/client/ui-settings-account/tests
           packages/account/deepseek-account/tests/wasdengine-allowance.spec.ts
+          packages/account/deepseek-account/tests/wasdengine-asset-library.spec.ts
           packages/account/deepseek-account/tests/wasdengine-computer.spec.ts
           packages/account/deepseek-account/tests/wasdengine-auto-recharge.spec.ts
           packages/account/deepseek-account/tests/wasdengine-game-servers.spec.ts
@@ -391,6 +392,10 @@ jobs:
       # The worker file against stand-ins for Blender's modules, ending its process as only Windows' Python can.
       - name: End a script run and a worker with their exit codes
         run: python -B -m unittest discover --start-directory packages/gamedev/blender/tests --pattern 'test_wasd_blender_worker.py'
+
+      # The export watch against a stand-in for Blender, following files as Windows' Python moves and copies them.
+      - name: Find exported animations and tell which were made here
+        run: python -B -m unittest discover --start-directory packages/gamedev/blender/tests --pattern 'test_wasd_export_watch.py'
 
   # The Agent's commands on Windows: cmd.exe and the runner's own PowerShells in place of a PowerShell that does not
   # work, without a sandbox and in both confined modes of the Windows sandbox, and an Agent terminal whose first shell

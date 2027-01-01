@@ -2,12 +2,12 @@
 import { mkdir, mkdtemp, readdir, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { WorkerError, findOnPath, runCommand } from '@deepseek-ai/dsh-app-mcp'
+import { SHARED_SCOPE, WorkerError, findOnPath, runCommand } from '@deepseek-ai/dsh-app-mcp'
 import type { CommandArgv, CommandOptions, CommandResult, WorkerReady } from '@deepseek-ai/dsh-app-mcp'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import {
-  BlenderSetupError, BlenderWorkers, bpyEnvironment, childEnvironment, findBlender, findOwnBpy, findPackagedBpy, findUv,
-  nodeBlenderSetupHost, parseServerOptions, prepareBpy, resolveWorkerLaunch,
+  BlenderSetupError, BlenderWorkers, bpyEnvironment, childEnvironment, exportWatchEnvironment, findBlender, findOwnBpy, findPackagedBpy,
+  findUv, madeHerePath, nodeBlenderSetupHost, parseServerOptions, prepareBpy, resolveWorkerLaunch,
 } from '../src/environment.ts'
 import type { BlenderSetupHost, BlenderWorkerDependencies } from '../src/environment.ts'
 import type { BlenderServerOptions } from '../src/types.ts'
@@ -19,7 +19,8 @@ const OPTIONS: BlenderServerOptions = {
   maxLogBytes: 65_536, maxWorkers: 4, workerMemoryBytes: 0, workerCores: 0, minAvailableMemoryBytes: 0, workerIdleTimeoutMs: 600_000,
   workerReclaimIdleMs: 120_000, addonStore: '', maxScripts: 4, scriptMemoryBytes: 0, scriptCores: 0, keptScriptResults: 20, scriptLogBytes: 16 * 1024 ** 2,
   executePreviewEdge: 512, executePreviewMaxEdge: 768, modelTimeoutMs: 300_000, modelPictureEdge: 384, sheetMaxPixels: 1_150_000,
-  modelUploads: false,
+  modelUploads: false, madeHereFile: '/data/files-made-here.txt', modelUploadIntervalMs: 10_000, modelUploadPendingBytes: 1024 ** 3,
+  animationLoopEdge: 320, animationLoopFrames: 36, animationLoopWaitMs: 600_000,
 }
 const VENV = '/data/blender/venv-py3.13-bpy5.2.3'
 const VENV_PYTHON = `${VENV}/bin/python`
@@ -27,6 +28,8 @@ const APP = '/Applications/Blender.app/Contents/MacOS/Blender'
 const SCRIPT = '/data/blender/payload/abc/wasd_blender_worker.py'
 /** The folder that holds the copy of the `wasd_model` package. */
 const LIBRARY = '/data/blender/payload/def'
+/** The copy of the export watch that Blender loads. */
+const EXPORT_WATCH = '/data/blender/payload/ghi/wasd_export_watch.py'
 /** The package's `runtime` folder, and a bpy runtime in it for macOS on Apple silicon, as a source checkout may have. */
 const BUNDLED = '/app/dsh-blender/runtime'
 const PACKAGED = `${BUNDLED}/darwin-arm64`
@@ -121,7 +124,10 @@ const signal = new AbortController().signal
 function workerDependencies<W extends { readonly ready: WorkerReady }>(
   host: FakeHost, start: BlenderWorkerDependencies<W>['start'],
 ): BlenderWorkerDependencies<W> {
-  return { host, workerScript: async () => SCRIPT, modelLibrary: async () => LIBRARY, bundledRoot: BUNDLED, start }
+  return {
+    host, workerScript: async () => SCRIPT, modelLibrary: async () => LIBRARY, exportWatch: async () => EXPORT_WATCH, bundledRoot: BUNDLED,
+    start,
+  }
 }
 
 /** The worker scope the pool would pass: a Session and its numbered folder. */
@@ -234,10 +240,10 @@ describe('bpyEnvironment and childEnvironment', () => {
       .toEqual({ directory: 'C:\\data\\venv-py3.13-bpy5.2.3', python: 'C:\\data\\venv-py3.13-bpy5.2.3\\Scripts\\python.exe' })
   })
 
-  it('drops variables that redirect Python or Electron, select the worker script\'s script mode, or set Blender\'s threads', () => {
+  it('drops variables that redirect Python or Electron, select the worker script\'s script mode or export watch, or set Blender\'s threads', () => {
     const env = {
       PATH: '/bin', HOME: '/home', PYTHONPATH: 'x', PYTHONHOME: 'y', PYTHONSTARTUP: 'z', VIRTUAL_ENV: 'v', ELECTRON_RUN_AS_NODE: '1',
-      WASD_BLENDER_SCRIPT: '/s.py', WASD_BLENDER_FILE: '/f.blend', WASD_BLENDER_THREADS: '16',
+      WASD_BLENDER_SCRIPT: '/s.py', WASD_BLENDER_FILE: '/f.blend', WASD_BLENDER_THREADS: '16', WASD_EXPORT_WATCH: '{}',
     }
     expect(childEnvironment(env)).toEqual({ PATH: '/bin', HOME: '/home' })
     expect(env.PYTHONPATH).toBe('x')
@@ -523,7 +529,7 @@ describe('BlenderWorkers', () => {
       env: { PATH: '/usr/bin:/bin', WASD_MODEL_LIBRARY: LIBRARY }, script: SCRIPT,
       notes: [`Installed Python 3.13 and bpy 5.2.3 into ${VENV} (first use).`],
       repair: `If the bpy environment at ${VENV} is damaged, delete that folder so that the next start installs it again.`,
-      loadMs: 150_000, loaded: expect.any(Function) as () => void,
+      loadMs: 150_000, loaded: expect.any(Function) as () => void, exportWatch: undefined,
     })
     // The later preparation finds the environment that the first one installed.
     expect((await third).notes).toEqual([])
@@ -683,6 +689,29 @@ describe('BlenderWorkers', () => {
       const alone = new BlenderWorkers({ ...OPTIONS, backend }, workerDependencies(installedHost(app), failing))
       await expect(alone.start(signal, SCOPE)).rejects.toBe(late)
     }
+  })
+
+  it('gives each worker the export watch of its Session with modelUploads, also the installed Blender that runs in bpy\'s place', async () => {
+    const start = vi.fn(async (spec: { readonly argv: readonly string[]; readonly env: NodeJS.ProcessEnv }) => {
+      if (spec.argv[0] === VENV_PYTHON) throw exitedBeforeReady()
+      return { ready }
+    })
+    const workers = new BlenderWorkers({ ...OPTIONS, modelUploads: true }, workerDependencies(installedHost(), start))
+    await workers.start(signal, SCOPE)
+    await workers.start(signal, { key: SHARED_SCOPE, directory: '/data/blender/workers/2' })
+    const listing = { script: EXPORT_WATCH, made: '/data/files-made-here.txt', maxBytes: 32 * 1024 ** 2 }
+    expect(madeHerePath({ ...OPTIONS, madeHereFile: '' })).toBe('/data/blender/files-made-here.txt')
+    const folder = '/data/blender/model-uploads/exports'
+    const given = start.mock.calls.map(([{ argv, env }]): [string | undefined, unknown] => [
+      argv[0], JSON.parse(env.WASD_EXPORT_WATCH ?? 'null'),
+    ])
+    const [session, shared] = ['spec', null].map(id => ({ ...listing, folder, session: id }))
+    expect(given).toEqual([[VENV_PYTHON, session], [APP, session], [VENV_PYTHON, shared], [APP, shared]])
+    // A script run names its Session itself; without one, its process only lists the files that it makes.
+    const { exportWatch } = await workers.scriptLaunch(signal)
+    expect(exportWatch).toEqual({ ...listing, folder })
+    expect(JSON.parse(exportWatchEnvironment(exportWatch, undefined).WASD_EXPORT_WATCH ?? 'null')).toEqual(listing)
+    expect(exportWatchEnvironment(undefined, 'spec')).toEqual({})
   })
 
   it('gives a worker workerCores threads for the model library when workerCores is above 0', async () => {

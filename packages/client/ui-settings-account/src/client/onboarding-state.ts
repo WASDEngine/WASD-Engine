@@ -9,7 +9,10 @@ import type { AccountSnapshot } from './AccountSection.tsx'
 import type { DesktopOnboardingState, OnboardingChange } from './onboarding-contract.ts'
 
 function freshProgress(): OnboardingProgress {
-  return { version: 1, step: 'welcome', purpose: null, process: null, workflow: null, completion: null, usage: 'compact', developerTools: false }
+  return {
+    version: 1, step: 'welcome', purpose: null, process: null, workflow: null, assetLibrary: null, completion: null,
+    usage: 'compact', developerTools: false,
+  }
 }
 
 /** Host-backed progress; completing writes active preferences before the durable done marker. */
@@ -146,6 +149,15 @@ export class DesktopOnboardingController {
     return saved
   }
 
+  /**
+   * WASD Engine: forget the choice whether to contribute to the Asset Library, once the account service has it or nobody
+   * waits for it any more; also after the introduction ended, when {@link update} accepts nothing.
+   * @returns whether Host settings accepted it. Transport failures reject.
+   */
+  async forgetAssetLibrary(): Promise<boolean> {
+    return !this.disposed && await this.progress.mutate([{ op: 'set', path: ['assetLibrary'], value: null }])
+  }
+
   /** Remove subscriptions and prevent delayed metadata reads from writing progress. */
   dispose(): void {
     this.disposed = true
@@ -157,7 +169,7 @@ export class DesktopOnboardingController {
     const value = this.progress.getSnapshot().value
     return value === undefined ? undefined : {
       ...value, purpose: value.purpose ?? null, process: value.process ?? null, workflow: value.workflow ?? null,
-      completion: value.completion ?? null,
+      assetLibrary: value.assetLibrary ?? null, completion: value.completion ?? null,
     }
   }
 

@@ -2,12 +2,12 @@
  * WASD Engine's changes of the account over the real Host HTTP path (fork-owned drift spec; `wasdengine/FORK.md` lists
  * the fork changes): the account service exports the auto recharge switch, saving when that charges the card, how much,
  * and the most in a month, a one-time purchase of AI usage, the use of a usage reset, the answers to the questions what
- * stopped the account at a checkout and why it cancelled its plan, and taking a cancelled plan up again on the `account`
- * Remote, posts `{ enabled }`, the terms alone, so that saving them never turns auto recharge on, the press of a purchase
- * with the price and the terms that the user was told, the `{ reset }` to use, the `{ visit, answer }` or
- * `{ cancellation, answer }` with the user's own words, if any, or what the user was told of the cancelled plan, with the
- * stored grant and the call's client identity, returns the validated outcome, and treats a rejected grant as every account
- * call does.
+ * stopped the account at a checkout and why it cancelled its plan, taking a cancelled plan up again, and the choice about
+ * the Asset Library, whose replies `wasdengine-asset-library.spec.ts` covers, on the `account` Remote, posts
+ * `{ enabled }`, the terms alone, so that saving them never turns auto recharge on, the press of a purchase with the price
+ * and the terms that the user was told, the `{ reset }` to use, the `{ visit, answer }` or `{ cancellation, answer }` with
+ * the user's own words, if any, or what the user was told of the cancelled plan, with the stored grant and the call's
+ * client identity, returns the validated outcome, and treats a rejected grant as every account call does.
  */
 import { afterEach, expect, it, vi } from 'vitest'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -47,6 +47,7 @@ const CHANGES = [
   ['answerCancelQuestion', '/api/v0/users/answer_cancel_question',
     (account: DeepSeekAccount) => account.answerCancelQuestion(CANCELLATION, 'one_month', '', client)],
   ['resubscribe', '/api/v0/users/resubscribe', (account: DeepSeekAccount) => account.resubscribe(ENDED, client)],
+  ['setAssetLibrary', '/api/v0/users/set_asset_library', (account: DeepSeekAccount) => account.setAssetLibrary(true, false, client)],
 ] as const
 
 interface Recorded {

@@ -1,9 +1,10 @@
-/** Public questionnaire options are emitted in the page bootstrap. */
+/** Public questionnaire options are emitted in the page bootstrap, and the introduction's choices can be saved. */
 import { Context } from '@deepseek-ai/cordis'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import type { IndexInjection, WebServer } from '@deepseek-ai/dsh-host-webserver'
 import { apply, Config } from '../src/index.ts'
 import { CONTACT_CONFIG_GLOBAL } from '../src/contact-config.ts'
+import { OnboardingSettingsFields } from '../src/onboarding-settings.ts'
 
 /** The Peer an index render speaks for; this listener reads no field of it. */
 const PAGE_PEER = { principal: { kind: 'owner' } } as Parameters<WebServer['renderIndex']>[1]
@@ -23,6 +24,11 @@ it('injects configured contact options and removes the listener on disposal', as
   table.length = 0
   ctx.emit('webserver/index-inject', table, PAGE_PEER)
   expect(table).toEqual([])
+})
+
+it('lets the running app save every field of the introduction, which the Host settings only do for volatile ones', () => {
+  const saved = Object.keys(OnboardingSettingsFields).filter(field => Config.dict?.[field]?.meta.volatile === true)
+  expect(saved).toEqual(Object.keys(OnboardingSettingsFields))
 })
 
 it('hides the generated account form and releases its policy on disposal', async () => {

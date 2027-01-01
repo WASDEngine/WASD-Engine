@@ -608,6 +608,7 @@ export function blenderTools(
             : args.runs.map(run => ({ args: run.args ?? [], ...run.name === undefined ? {} : { name: run.name } })),
           timeoutMs: args.timeout_seconds === undefined ? requestTimeoutMs : args.timeout_seconds * 1000,
           callTimeoutMs: dependencies.maxTimeoutMs,
+          exportsFor: dependencies.session ?? null,
         }, signal)
         if (report.runs.some(run => run.status === 'finished')) return { text: formatScriptCall(report), isError: false }
         const failure = scriptCallFailure(report.runs)

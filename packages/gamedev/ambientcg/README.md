@@ -27,14 +27,16 @@ The ambientCG plugin lets the agent find surfaces for a game in [ambientCG](http
 
 ### Default composition
 
-The WASDEngine overlay [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasdengine/game-tools.cordis.patch.yml) inserts the row `ambientcg` into every Web and Desktop profile, without configuration:
+The WASDEngine overlay [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasdengine/game-tools.cordis.patch.yml) inserts the row `ambientcg` into every Web and Desktop profile, with the list of the files that WASD Engine's tools made or downloaded on this computer:
 
 ```yaml
 - id: ambientcg
   name: '@deepseek-ai/dsh-ambientcg'
+  config:
+    madeHereFile: !!js dshHomePath('files-made-here.txt')
 ```
 
-The Plugins page's Game tools tab lists the row with the ambientCG logo, and its switch turns it off with `- id: ambientcg` and `disabled: true` in the profile patch. Activation makes no request; a search reads the page it lists. The plugin needs the `tools` and `workingDirectory` services. With the `attachments` and `llm` services it shows preview images to a Session whose model accepts images, and with the `gameMcp` service of [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.md) it offers its tools to connected agents.
+The Plugins page's Game tools tab lists the row with the ambientCG logo, and its switch turns it off with `- id: ambientcg` and `disabled: true` in the profile patch. Activation makes no request, and fails for a relative `madeHereFile`; a search reads the page it lists. The plugin needs the `tools` and `workingDirectory` services. With the `attachments` and `llm` services it shows preview images to a Session whose model accepts images, and with the `gameMcp` service of [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.md) it offers its tools to connected agents.
 
 | Field | Default | Meaning |
 |---|---|---|
@@ -44,6 +46,7 @@ The Plugins page's Game tools tab lists the row with the ambientCG logo, and its
 | `downloadTimeoutMs` | `600000` | Time limit of one `ambientcg_download` call |
 | `maxDownloadBytes` | `1073741824` | Largest archive of one download, and largest total size of the pictures it unpacks, 1 GiB |
 | `catalogMaxAgeMs` | `43200000` | How long search pages, assets, and the categories stay in memory, 12 hours; 0 reads them every time |
+| `madeHereFile` | `''` | Absolute path of the list of the files that WASD Engine's tools made on this computer ([helpers for game tool plugins](../game-mcp/README.md#helpers-for-game-tool-plugins)), which gets every file of a download as one that may go to everyone, so that a model with a CC0 texture on it can still go into the account's Asset Library; empty, nothing is listed |
 
 ### The tools
 
@@ -128,7 +131,7 @@ The Session's agent sees `ambientcg_search`, with the optional `query`, `type`, 
 
 #### Token effect
 
-The three declarations come to about 3,200 characters of JSON; the provider's line adds about 75 characters to the MCP server's instructions, and its guide, about 1,050, comes in the result of `search_game_tools` with `plugin` `ambientcg`.
+The three declarations come to about 3,200 characters of JSON; the provider's line adds about 60 characters to the MCP server's instructions, and its guide, about 1,050, comes in the result of `search_game_tools` with `plugin` `ambientcg`.
 
 #### KV Cache effect
 

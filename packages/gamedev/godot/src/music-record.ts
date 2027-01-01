@@ -1,7 +1,7 @@
 /**
  * Whether ACE Music composed any of a game project's music, which the Game tab then credits: the project's music record,
  * `.wasdengine/music.json` in the project's folder, names the model of each piece that the ElevenLabs plugin's music tool
- * saved in the project.
+ * or the Asset Library plugin saved in the project.
  */
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'

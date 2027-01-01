@@ -52,7 +52,7 @@ function text(result: CallResult): string {
 describe('the ambientCG tools over WASD Engine\'s MCP server', () => {
   it('lists the three tools, the read-only ones marked, with an absolute download folder that connected agents must pass, and asks to look here first', async () => {
     const { client } = await connected()
-    expect(client.getInstructions()).toContain('\n- ambientcg: Free CC0 PBR materials, decals, and HDRI skies to download.\n')
+    expect(client.getInstructions()).toContain('\n- ambientcg: Free CC0 PBR materials, decals, and HDRI skies.\n')
     expect(client.getInstructions()).not.toContain(MCP_INSTRUCTIONS)
     expect(MCP_INSTRUCTIONS).toContain('Look here, and on Poly Haven, before you generate or paint a surface, and download what suits the game\'s art style.')
     const tools = (await client.listTools()).tools.filter(tool => tool.name.startsWith('ambientcg_'))

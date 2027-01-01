@@ -139,9 +139,12 @@ export interface Config {
 
 /**
  * What versions keep of WASD Engine's folder in a game: the project's identity, its link to a released game, the record
- * and settings of its add-ons, its credits, and the record of which model made each music file, which credits the music.
+ * and settings of its add-ons, its credits, the record of which model made each music file, which credits the music, and
+ * the record of the assets it has from the Asset Library.
  */
-const KEPT_RECORDS = ['project.json', 'game.json', 'addons.json', 'addon-settings.json', 'addon-files.json', 'credits.json', 'music.json']
+const KEPT_RECORDS = [
+  'project.json', 'game.json', 'addons.json', 'addon-settings.json', 'addon-files.json', 'credits.json', 'music.json', 'library.json',
+]
 
 /**
  * What stays out of versions by default, besides the files that hold secrets, {@link NESTED_CACHES}, and what Unreal

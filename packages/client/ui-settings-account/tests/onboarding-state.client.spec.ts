@@ -470,6 +470,26 @@ describe('desktop onboarding lifecycle', () => {
     expect(await h.controller.complete('skipped')).toBe(true)
   })
 
+  it('forgets the choice about the Asset Library, also once the introduction is over', async () => {
+    const h = await harness({ status: 'credential-stored', progress: { step: 'done', completion: 'completed', assetLibrary: true } })
+    expect(h.controller.state.getSnapshot().progress.assetLibrary).toBe(true)
+    expect(await h.controller.forgetAssetLibrary()).toBe(true)
+    expect(h.data[DESKTOP_ONBOARDING_NAMESPACE]).toMatchObject({ step: 'done', completion: 'completed', assetLibrary: null })
+    expect(h.controller.state.getSnapshot().progress.assetLibrary).toBeNull()
+  })
+
+  it('keeps the choice about the Asset Library when the Host refuses to forget it, and writes nothing after disposal', async () => {
+    const h = await harness({ status: 'credential-stored', progress: { step: 'done', completion: 'completed', assetLibrary: false } })
+    h.refuse(DESKTOP_ONBOARDING_NAMESPACE)
+    expect(await h.controller.forgetAssetLibrary()).toBe(false)
+    expect(h.controller.state.getSnapshot().progress.assetLibrary).toBe(false)
+    h.refuse()
+    h.mutate.mockClear()
+    h.controller.dispose()
+    expect(await h.controller.forgetAssetLibrary()).toBe(false)
+    expect(h.mutate).not.toHaveBeenCalled()
+  })
+
   it('does not write delayed API-key detection after disposal', async () => {
     const keys = Promise.withResolvers<boolean>()
     const h = await harness({ status: 'signed-out', keys: () => keys.promise })
@@ -484,7 +504,9 @@ it('rejects unknown persisted steps and preference values at the Host schema', (
   expect(OnboardingSettingsSchema['~standard'].validate({ step: 'other' })).toHaveProperty('issues')
   expect(OnboardingSettingsSchema['~standard'].validate({ process: 'verbose' })).toHaveProperty('issues')
   expect(OnboardingSettingsSchema['~standard'].validate({ workflow: 'other' })).toHaveProperty('issues')
+  expect(OnboardingSettingsSchema['~standard'].validate({ assetLibrary: 'yes' })).toHaveProperty('issues')
   expect(OnboardingSettingsSchema['~standard'].validate({ step: 'workflow', workflow: 'agent' })).not.toHaveProperty('issues')
+  expect(OnboardingSettingsSchema['~standard'].validate({ step: 'library', assetLibrary: false })).not.toHaveProperty('issues')
 })
 
 it('does not block the workspace when onboarding settings are read-only', async () => {

@@ -1,0 +1,26 @@
+/* As many cards beside each other as the tab's width has room for. */
+.grid {
+  display: grid;
+  flex: 0 0 auto;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: 14px 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.grid[data-stale] {
+  opacity: 0.5;
+}
+
+.cell {
+  min-width: 0;
+}
+
+/* A placeholder is as high as a card: its square tile, and two lines of text below. */
+.ghost {
+  aspect-ratio: 1;
+  margin-bottom: 40px;
+  background: var(--dsw-alias-bg-skeleton);
+  border-radius: var(--dsw-radius-sm);
+}

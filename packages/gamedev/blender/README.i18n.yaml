@@ -24,8 +24,8 @@
   en: b7315842930901ed
   zh: b174e87ae23c0616
 /deepseek-ai-dsh-blender/use-this-package/configuration:
-  en: b8a38578e7553586
-  zh: 868305c75d02df4c
+  en: fef2e4be284b255a
+  zh: 9b443cbe3678f3c5
 /deepseek-ai-dsh-blender/use-this-package/backends:
   en: b19373c99587b53f
   zh: 76525bf3a5ea99bc
@@ -51,26 +51,29 @@
   en: 4c540e2c8db05cf6
   zh: 1ef299fa789aa2f5
 /deepseek-ai-dsh-blender/use-this-package/model-builds:
-  en: 59741f4c4a2277ba
-  zh: 83cb6e0acd734095
+  en: 723e92e3d88d4d00
+  zh: fe28e9be7d72eba5
 /deepseek-ai-dsh-blender/use-this-package/model-uploads:
-  en: 7541fc4f762735c6
-  zh: 499efc13a5a61ca4
+  en: 4c12f30dac8855bb
+  zh: fe626f5f198b3c4b
+/deepseek-ai-dsh-blender/use-this-package/animation-uploads:
+  en: 8eea16e5546499ee
+  zh: 7755133940c0a91c
 /deepseek-ai-dsh-blender/use-this-package/video-edits:
   en: a86d23f3ee928401
   zh: ef75a1ff309abac0
 /deepseek-ai-dsh-blender/use-this-package/files-under-the-data-directory:
-  en: 7198f72d9efc9d8f
-  zh: 65dd142dc136fbd1
+  en: f3b9918fdb9314f7
+  zh: 9dd2e7cfa591eeef
 /deepseek-ai-dsh-blender/use-this-package/plugin-icon:
   en: 331d47b2103c4b00
   zh: 3d82f878b21b5a06
 /deepseek-ai-dsh-blender/understand-the-implementation:
-  en: 97c725d53e13a585
-  zh: 8221ab4f3f012251
+  en: e09b6c5f994efa03
+  zh: 30adad3fd0b7ab31
 /deepseek-ai-dsh-blender/understand-the-implementation/verify-against-real-blender:
-  en: 184f50d91f3306fb
-  zh: e6492ee7c22dcc81
+  en: 5b7e28739c5e2191
+  zh: d801ee2812529168
 /deepseek-ai-dsh-blender/further-exploration:
   en: cfc48c6f5a5b8af3
   zh: d6db5fb082326c28
@@ -84,8 +87,8 @@
   en: 696a0eea2f5fb70a
   zh: 0c8587af0cc975ed
 /deepseek-ai-dsh-blender/model-experience/blender-tool-declarations/token-effect:
-  en: 28cd83029600f63e
-  zh: 627de42ae41ca406
+  en: 1f69f0cf64edd4e2
+  zh: 64fb345116209b20
 /deepseek-ai-dsh-blender/model-experience/blender-tool-declarations/kv-cache-effect:
   en: a0b25b5cf714dd69
   zh: f079ac17ac3d2a8d
@@ -129,8 +132,8 @@
   en: 00af0e13a5a63f94
   zh: d47c97c3223c19f5
 /deepseek-ai-dsh-blender/known-limitations-and-deferred-work:
-  en: 81bd39bf25c42ff2
-  zh: 04a66976baa836de
+  en: cf4400891af6933e
+  zh: 7c34e9c5093edc14
 /deepseek-ai-dsh-blender/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: 8ec3e73528ddb1a6

@@ -7,7 +7,10 @@
 # expression as deepseek-account's inferenceOrigin in
 # packages/bundle/base/wasdengine/gateway.cordis.patch.yml), which charges them to the signed-in account;
 # `image-generation` keeps under `dataRoot`, for 7 days, the images as generated of the images it changed and the
-# pictures of sets outside game projects.
+# pictures of sets outside game projects. `madeHereFile` is one list that `ambientcg`, `blender`, `image-generation`,
+# and `polyhaven` share: the files that WASD Engine's tools made or downloaded under CC0, by their SHA-256, by which an
+# image, a model, or an animation that is made of others tells the account's Asset Library whether it holds something
+# from elsewhere, such as the user's own photo or a model they bought.
 # `game-addons` reads the add-on catalog shipped beside this file in `addons/`, serves the bundled `game-look` and
 # `game-ui` skills as guides that go with it (`guides`),
 # downloads an add-on when one is installed, and the ones of WASD Engine's own tools in their set-up (`game-tool-setup`), and
@@ -27,7 +30,12 @@
 # `ui-game-assets` is the right Sidebar's Assets tab, which finds the game project's 2D and 3D art and shows images,
 # models, their animations, and their details; `game-assets` gives the agent and connected agents the same view through
 # `asset_search`, `asset_sheet`, and `asset_view`; `asset_sheet` draws on the Host, and the Assets tab's browser half
-# draws `asset_view`'s pictures. `ui-game-audio` is the right Sidebar's Audio tab, which lists the project's sound
+# draws `asset_view`'s pictures. `asset-library` is WASD Engine's Asset Library, the assets that people made with WASD
+# Engine and contributed: while the site says that the signed-in account may use it, the agent and connected agents get
+# `library_search`, `library_asset`, `library_download`, and `library_report`, and the right Sidebar its Asset Library
+# tab, whose browser half is part of `ui-game-assets`. The site keeps the assets' files at `fileDomains`, to which its
+# answers link.
+# `ui-game-audio` is the right Sidebar's Audio tab, which lists the project's sound
 # effects, dialogue, and music and plays them with their waveform and details; `game-audio` gives the agent and
 # connected agents `audio_search` and `audio_review`, whose measurements and picture the Audio tab's browser half makes,
 # except for the `.wav` files of a table, which the Host measures. `art-references` gives the agent and connected agents
@@ -68,10 +76,13 @@
 - insert:
     - id: ambientcg
       name: '@deepseek-ai/dsh-ambientcg'
+      config:
+        madeHereFile: !!js dshHomePath('files-made-here.txt')
     - id: blender
       name: '@deepseek-ai/dsh-blender'
       config:
         dataRoot: !!js dshHomePath('blender')
+        madeHereFile: !!js dshHomePath('files-made-here.txt')
         addonStore: !!js dshHomePath('game-addons', 'blender')
         workerMemoryBytes: !!js 3 * 1024 ** 3
         workerCores: 2
@@ -108,14 +119,21 @@
         apiOrigin: !!js >-
           ctx.get('launchEnvironment')?.getFrom('WASDENGINE_ORIGIN', ['process', 'user-env'])?.value || 'https://api.wasdengine.com'
         dataRoot: !!js dshHomePath('image-generation')
+        madeHereFile: !!js dshHomePath('files-made-here.txt')
     - id: polyhaven
       name: '@deepseek-ai/dsh-polyhaven'
+      config:
+        madeHereFile: !!js dshHomePath('files-made-here.txt')
     - id: ui-game-tools
       name: '@deepseek-ai/dsh-client-ui-game-tools'
     - id: ui-game-assets
       name: '@deepseek-ai/dsh-client-ui-game-assets'
     - id: game-assets
       name: '@deepseek-ai/dsh-game-assets'
+    - id: asset-library
+      name: '@deepseek-ai/dsh-asset-library'
+      config:
+        fileDomains: [amazonaws.com]
     - id: ui-game-audio
       name: '@deepseek-ai/dsh-client-ui-game-audio'
     - id: game-audio

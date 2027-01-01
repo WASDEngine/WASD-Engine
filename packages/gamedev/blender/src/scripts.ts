@@ -10,19 +10,22 @@
  * time to load it first beyond their time limits ({@link ScriptLaunch}). On POSIX each run leads its own process group,
  * so a run that ends, times out, or is cancelled takes the processes it started with it; a run stopped by its time
  * limit, by cancellation, or by the server's close also ends when processes outside its group hold its output open.
+ * Work of the server's own that no call waits for, such as an animation's loop, runs beside the calls
+ * ({@link BlenderScripts.runAside}): at the lowest priority, and only while no call's run needs the computer.
  * @module
  */
 import { spawn, type ChildProcess } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { createWriteStream } from 'node:fs'
 import { mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises'
+import { constants, setPriority } from 'node:os'
 import { dirname, join } from 'node:path'
 import {
   abortError, listFolderFiles, lowMemoryMessage, memoryShortage, processLimit, signalProcessGroup, type MachineResources,
 } from '@deepseek-ai/dsh-app-mcp'
 import {
-  BLEND_FILE_VARIABLE, SCRIPT_VARIABLE, TEMP_FOLDER, tempEnvironment, THREADS_VARIABLE, USER_RESOURCES_FOLDER, type ScriptLaunch,
-  type WorkerLaunch,
+  BLEND_FILE_VARIABLE, exportWatchEnvironment, SCRIPT_VARIABLE, TEMP_FOLDER, tempEnvironment, THREADS_VARIABLE, USER_RESOURCES_FOLDER,
+  type ScriptLaunch, type WorkerLaunch,
 } from './environment.ts'
 import type { BlenderServerOptions } from './types.ts'
 
@@ -86,7 +89,30 @@ export interface ScriptCall {
    * own call makes several calls here passes the time its call began, so they all end within its budget.
    */
   readonly startedAt?: number
+  /**
+   * For a script of the agent's: the id of the Session that calls, or null for a call that names none, for which the
+   * animations that the runs export are handed over. Absent for the server's own scripts, whose files are not.
+   */
+  readonly exportsFor?: string | null
 }
+
+/** A script of the server's own that runs beside the calls. */
+export interface AsideRun {
+  /** Absolute path of the Python file. */
+  readonly script: string
+  /** Arguments that the script finds in `sys.argv` after `--`. */
+  readonly args: readonly string[]
+  /** Absolute folder for the run's log, files, and temporary files, which its caller deletes. */
+  readonly folder: string
+  /** Time limit of the run in milliseconds, before the time to load Blender first that the launch gives. */
+  readonly timeoutMs: number
+}
+
+/**
+ * How a run beside the calls ended: `finished` with exit code 0, `failed` in any other way, or `busy` when it did not
+ * start because a call's run needs the computer or too little memory is available.
+ */
+export type AsideStatus = 'finished' | 'failed' | 'busy'
 
 /**
  * How a run ended: `finished` with exit code 0, `failed` with another exit code or by a signal, `timed-out` at its
@@ -174,6 +200,11 @@ export interface BlenderScriptDependencies {
   readonly machine: MachineResources
 }
 
+/** One run as it starts: what of its call and its request the process needs, its folder, and its time limit. */
+interface RunStart extends AsideRun, Pick<ScriptCall, 'blend' | 'exportsFor'> {
+  readonly lowPriority: boolean
+}
+
 /** How one run's process ended. */
 interface RunOutcome {
   readonly exitCode: number | null
@@ -199,6 +230,8 @@ interface RunSpec {
   readonly logFile: string
   readonly logBytes: number
   readonly tailBytes: number
+  /** Whether every other program goes first, as for a run that nobody waits for. */
+  readonly lowPriority: boolean
 }
 
 /**
@@ -219,6 +252,18 @@ export function runFolderName(name: string): string {
 function statusOf(outcome: RunOutcome): ScriptRunStatus {
   if (outcome.timedOut) return 'timed-out'
   return outcome.exitCode === 0 ? 'finished' : 'failed'
+}
+
+/**
+ * Let every other program go before a process.
+ * @param pid - the process.
+ */
+function lowerPriority(pid: number): void {
+  try {
+    setPriority(pid, constants.priority.PRIORITY_LOW)
+  } catch (_kept) {
+    // ESRCH or EACCES: the process has ended already, or the system allows no change; it then runs as any other does.
+  }
 }
 
 /**
@@ -256,6 +301,7 @@ function runProcess(spec: RunSpec, signal: AbortSignal, stops: Set<() => void>):
       reject(error instanceof Error ? error : new Error(String(error)))
       return
     }
+    if (spec.lowPriority && child.pid !== undefined) lowerPriority(child.pid)
     const log = createWriteStream(spec.logFile)
     log.on('error', () => {
       // A log that cannot be written stays short; the report still has the end of the output.
@@ -409,6 +455,11 @@ class RunSlots {
   /** @param limit - most runs at once, at least 1. */
   constructor(private readonly limit: number) {}
 
+  /** Whether no task holds a place or waits for one. */
+  get idle(): boolean {
+    return this.running === 0 && this.waiting.length === 0
+  }
+
   /**
    * Run a task once a place is free, after the tasks that asked earlier.
    * @param signal - cancels the wait.
@@ -546,6 +597,29 @@ export class BlenderScripts {
   }
 
   /**
+   * Run a script of the server's own that no call waits for, at the lowest priority and without an export watch. It
+   * starts only while no call's run runs or waits for a place and twice the memory is available that a start needs, so
+   * that a call which comes meanwhile finds enough; it takes no place from the calls' runs.
+   * @param run - the script, its arguments, its folder, and its time limit.
+   * @param signal - stops the run.
+   * @returns how the run ended, `busy` for one that did not start for now; it never throws.
+   */
+  async runAside(run: AsideRun, signal: AbortSignal): Promise<AsideStatus> {
+    const needed = 2 * this.options.minAvailableMemoryBytes
+    if (this.closed || !this.slots.idle || memoryShortage(needed, this.dependencies.machine.availableMemoryBytes) !== undefined) return 'busy'
+    try {
+      const launch = await this.dependencies.launch(signal)
+      const outcome = await this.startRun(
+        { ...run, timeoutMs: run.timeoutMs + launch.loadMs, lowPriority: true }, { ...launch, exportWatch: undefined }, signal)
+      launch.loaded()
+      return outcome.exitCode === 0 ? 'finished' : 'failed'
+    } catch {
+      // Blender could not be prepared, its process could not start, or the signal stopped it: nobody waits for the reason.
+      return 'failed'
+    }
+  }
+
+  /**
    * Stop every run and refuse new calls; a run stopped while its process ran is reported as failed, and one whose
    * process had exited keeps its exit's status.
    */
@@ -584,7 +658,7 @@ export class BlenderScripts {
         const shortage = memoryShortage(this.options.minAvailableMemoryBytes, this.dependencies.machine.availableMemoryBytes)
         if (shortage !== undefined) return notStarted(lowMemoryMessage('a Blender script run', shortage))
         const limitMs = Math.min(call.timeoutMs + launch.loadMs, remaining)
-        const outcome = await this.startRun(call, launch, request, folder, limitMs, signal)
+        const outcome = await this.startRun({ ...call, args: request.args, folder, timeoutMs: limitMs, lowPriority: false }, launch, signal)
         launch.loaded()
         const lastLine = outputLines(outcome.tail).findLast(line => line.trim() !== '')
         const report: ScriptRunReport = {
@@ -615,31 +689,32 @@ export class BlenderScripts {
    * it ends. With `scriptCores` above 0, {@link THREADS_VARIABLE} gives the run that many threads for the `wasd_model`
    * library's bakes and renders.
    */
-  private async startRun(
-    call: ScriptCall, launch: WorkerLaunch, request: ScriptRunRequest, folder: string, timeoutMs: number, signal: AbortSignal,
-  ): Promise<RunOutcome> {
+  private async startRun(run: RunStart, launch: ScriptLaunch, signal: AbortSignal): Promise<RunOutcome> {
+    const { script, blend, folder } = run
     const files = join(folder, 'files')
     const user = join(folder, USER_RESOURCES_FOLDER)
     const temp = join(folder, TEMP_FOLDER)
     for (const made of [files, user, temp]) await mkdir(made, { recursive: true })
     try {
       return await runProcess({
-        argv: [...launch.argv, '--', ...request.args],
-        cwd: dirname(call.script),
+        argv: [...launch.argv, '--', ...run.args],
+        cwd: dirname(script),
         env: {
           ...launch.env,
-          [SCRIPT_VARIABLE]: call.script,
-          ...call.blend === undefined ? {} : { [BLEND_FILE_VARIABLE]: call.blend },
+          [SCRIPT_VARIABLE]: script,
+          ...blend === undefined ? {} : { [BLEND_FILE_VARIABLE]: blend },
           [OUTPUT_DIR_VARIABLE]: files,
           BLENDER_USER_RESOURCES: user,
           ...tempEnvironment(temp),
           ...this.options.scriptCores > 0 ? { [THREADS_VARIABLE]: String(this.options.scriptCores) } : {},
+          ...exportWatchEnvironment(launch.exportWatch, run.exportsFor),
         },
-        timeoutMs,
+        timeoutMs: run.timeoutMs,
         graceMs: this.options.graceMs,
         logFile: join(folder, 'output.log'),
         logBytes: this.options.scriptLogBytes,
         tailBytes: this.options.maxLogBytes,
+        lowPriority: run.lowPriority,
       }, signal, this.stops)
     } finally {
       // A folder that stays goes with the call's folder.

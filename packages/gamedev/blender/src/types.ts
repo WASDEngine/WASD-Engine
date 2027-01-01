@@ -30,4 +30,11 @@ export interface BlenderServerOptions extends AppServerOptions {
   readonly modelPictureEdge: number
   readonly sheetMaxPixels: number
   readonly modelUploads: boolean
+  /** Absolute path of the list of the files that were made here. */
+  readonly madeHereFile: string
+  readonly modelUploadIntervalMs: number
+  readonly modelUploadPendingBytes: number
+  readonly animationLoopEdge: number
+  readonly animationLoopFrames: number
+  readonly animationLoopWaitMs: number
 }

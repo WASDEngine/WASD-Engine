@@ -34,7 +34,7 @@ const copy = withWasdengineMessages({ en }).en
 function stateAt(step: DesktopOnboardingState['progress']['step']): DesktopOnboardingState {
   return {
     status: 'ready', visible: true, error: null, creditFunded: false,
-    progress: { version: 1, step, purpose: null, process: null, workflow: null, completion: null, usage: 'compact', developerTools: false },
+    progress: { version: 1, step, purpose: null, process: null, workflow: null, assetLibrary: null, completion: null, usage: 'compact', developerTools: false },
   }
 }
 
@@ -131,7 +131,7 @@ it('hands the welcome step the slot\'s occupant, with the still picture as the e
     setVisible={vi.fn()} update={async () => true} complete={async () => true} retry={async () => true}
     agentsStep={() => false} agentLogos={() => false} areasStep={() => false} enginesStep={() => false}
     start={vi.fn(async () => {})} cancel={vi.fn(async () => {})} showLogin={vi.fn()}
-    renderSlot={renderSlot as never} t={key => key in copy ? copy[key as keyof typeof copy] : key} />
+    useLibraryOffer={select => select({ status: 'none' })} useLibraryPictures={select => select(undefined)} renderSlot={renderSlot as never} t={key => key in copy ? copy[key as keyof typeof copy] : key} />
   const view = render(element())
   const [slot, owner, options] = renderSlot.mock.lastCall ?? []
   expect(slot).toBe(WELCOME_ART_SLOT)

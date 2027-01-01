@@ -7,10 +7,10 @@
  * Function plugin: named exports `name`, `inject`, `Config`, and `apply`.
  * @module @deepseek-ai/dsh-polyhaven
  */
-import { join } from 'node:path'
+import { isAbsolute, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
-import { downloadFolders, sessionPreviews } from '@deepseek-ai/dsh-game-mcp/kit'
+import { downloadFolders, MadeHereFiles, sessionPreviews } from '@deepseek-ai/dsh-game-mcp/kit'
 import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
 import type {} from '@deepseek-ai/dsh-attachment'
 import type {} from '@deepseek-ai/dsh-game-mcp'
@@ -44,6 +44,12 @@ export interface Config {
   maxDownloadBytes: number
   /** How long the asset list stays in memory before a search reads it again; 0 reads it for every search. */
   catalogMaxAgeMs: number
+  /**
+   * Absolute path of the list of the files that WASD Engine's tools made, which every plugin that makes or downloads
+   * such files shares, and which receives each downloaded file, since other people may get what is built with it. Empty
+   * for no list, with which an asset built with a download counts as holding something from outside.
+   */
+  madeHereFile: string
 }
 
 /** Validates the configuration when the plugin loads. */
@@ -54,16 +60,21 @@ export const Config: z<Partial<Config>, Config> = z.object({
   downloadTimeoutMs: z.natural().min(1).max(MAX_TIMER_DELAY_MS).default(600_000),
   maxDownloadBytes: z.natural().min(1).default(1024 * 1024 * 1024),
   catalogMaxAgeMs: z.natural().default(12 * 60 * 60 * 1000),
+  madeHereFile: z.string().default(''),
 })
 
 /**
  * Register the Poly Haven tools for this plugin's lifetime, and offer them to WASD Engine's MCP server while it runs.
  * @param ctx - plugin context with the tool registry and the working directory service.
  * @param config - validated configuration.
- * @throws Error when `apiUrl` is not a URL.
+ * @throws Error when `apiUrl` is not a URL, or `madeHereFile` not an absolute path.
  */
 export function apply(ctx: Context, config: Config): void {
   if (!URL.canParse(config.apiUrl)) throw new Error(`Poly Haven plugin: apiUrl must be an HTTP or HTTPS URL, got ${JSON.stringify(config.apiUrl)}.`)
+  if (config.madeHereFile !== '' && !isAbsolute(config.madeHereFile)) {
+    throw /* plain-error: plugin load-time config validation matching sibling checks. */ new Error(
+      `Poly Haven plugin: madeHereFile must be an absolute path, got ${JSON.stringify(config.madeHereFile)}.`)
+  }
   const api = new PolyHavenApi({
     apiUrl: config.apiUrl,
     userAgent: config.userAgent,
@@ -79,6 +90,7 @@ export function apply(ctx: Context, config: Config): void {
     downloadTimeoutMs: config.downloadTimeoutMs,
     // One count of held folders for every download of this plugin, from Sessions and connected agents alike.
     folders: new Map(),
+    madeHere: new MadeHereFiles(config.madeHereFile),
     directory: (requested, id, exec) => folder(requested, join('assets', 'polyhaven', id), exec),
   }
   // Each preview becomes an attachment that the Session's model receives; a model that does not accept images gets none.

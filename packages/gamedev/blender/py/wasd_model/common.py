@@ -4,6 +4,7 @@ options, the identity of each shape's faces, and moving a mesh's points between 
 import math
 import os
 import shutil
+import sys
 import tempfile
 import zlib
 
@@ -82,6 +83,15 @@ def blend_holdings(path):
     with bpy.data.libraries.load(path) as (source, _):
         armatures, actions = list(source.armatures), list(source.actions)
     return armatures, actions
+
+
+def made_picture(path):
+    """Tell the export watch (``wasd_export_watch.py``), when one runs in this process, that the library made the picture
+    file at ``path`` from the scene, before the library loads it: the watch takes any other picture that is loaded for one
+    from outside."""
+    watch = sys.modules.get('wasd_export_watch')
+    if watch is not None:
+        watch.made_picture(path)
 
 
 def vector(value, length, what):

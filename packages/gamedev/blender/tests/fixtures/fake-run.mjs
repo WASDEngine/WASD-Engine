@@ -1,6 +1,6 @@
 // Stand-in for the worker script's script mode in tests: the launch runs it under Node in place of Blender. It reads
 // the script that WASD_BLENDER_SCRIPT names as JSON, takes the entry of `runs` named by its first argument after `--`
-// (or the whole object), writes what it received and its process id to `received.json` in the folder that
+// (or the whole object), writes what it received, its process id, and its priority to `received.json` in the folder that
 // WASD_OUTPUT_DIR names, and then prints `bytes` characters and its lines, writes files, leaves a sleeping process
 // behind in its process group or, with `escape`, one that sleeps that many milliseconds in a session of its own, writes
 // a temporary file, makes a folder in its Blender user folder that the server cannot delete, sleeps, ends by a signal, or
@@ -8,7 +8,7 @@
 // lines to that file. Output goes through synchronous writes, so none is lost when the process exits.
 import { spawn } from 'node:child_process'
 import { appendFileSync, chmodSync, existsSync, fstatSync, mkdirSync, readFileSync, writeFileSync, writeSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { getPriority, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 
 const plan = JSON.parse(readFileSync(process.env.WASD_BLENDER_SCRIPT ?? '', 'utf8'))
@@ -52,7 +52,7 @@ if (step.lock === true) {
 writeFileSync(join(output, 'received.json'), JSON.stringify({
   args, cwd: process.cwd(), blend: process.env.WASD_BLENDER_FILE ?? null, script: process.env.WASD_BLENDER_SCRIPT, user,
   userExists: existsSync(user), pipe, orphan: orphan ?? null, escaped: escaped ?? null, pid: process.pid,
-  threads: process.env.WASD_BLENDER_THREADS ?? null,
+  threads: process.env.WASD_BLENDER_THREADS ?? null, watch: process.env.WASD_EXPORT_WATCH ?? null, priority: getPriority(),
   temp: { TMPDIR: process.env.TMPDIR ?? null, TEMP: process.env.TEMP ?? null, TMP: process.env.TMP ?? null }, tempFile: tempFile ?? null,
 }))
 if (step.bytes !== undefined) writeSync(1, 'x'.repeat(step.bytes))

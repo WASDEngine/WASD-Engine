@@ -17,6 +17,9 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { apply, inject } from '../src/client/index.ts'
 
+// `library-tab.client.spec.tsx` covers what mounts with the library's Remote.
+vi.mock('../src/client/library/remote.ts', () => ({ assetLibraryRemote: { package: '@deepseek-ai/dsh-asset-library', descriptors: [] } }))
+
 const SESSION = 'assets-session' as SessionId
 const SHORTCUT_CATALOG: readonly never[] = []
 

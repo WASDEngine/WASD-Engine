@@ -436,6 +436,53 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
+    key: 'assetLibrary',
+    summary: 'Host owner of the library\'s tools, its Remote, and what a game project records of it.',
+    description: 'Host owner of the library\'s tools, its Remote, and what a game project records of it.',
+    methods: [
+      {
+        signature: '@Remote({ mode: \'stream\' }) async* follow(signal: AbortSignal): AsyncIterable<LibraryView>',
+        description: 'Follow for the window whether the signed-in account may use the library.',
+        parameters: [{ name: 'signal', description: 'stream cancellation.' }],
+        returns: 'the current view, then the view after changes, until cancelled or the plugin is disposed.',
+      },
+      {
+        signature: '@Remote async search(query: LibraryQuery, signal: AbortSignal): Promise<LibraryResults>',
+        description: 'Search the library for the window.',
+        parameters: [{ name: 'query', description: 'what to find.' }, { name: 'signal', description: 'cancellation.' }],
+        returns: 'the results, best first.',
+        throws: ['RemoteError one of the `asset-library/*` errors when the site gives no results.'],
+      },
+      {
+        signature: '@Remote async open(id: string, signal: AbortSignal): Promise<LibraryAssetPage>',
+        description: 'Open one asset\'s page in the window.',
+        parameters: [{ name: 'id', description: 'the asset.' }, { name: 'signal', description: 'cancellation.' }],
+        returns: 'the asset, whose file {@link LIBRARY_FILE_ROUTE} then serves.',
+        throws: ['RemoteError one of the `asset-library/*` errors when the site does not show the asset.'],
+      },
+      {
+        signature: '@Remote async add(id: string, directory: string, searchId: string | null, signal: AbortSignal): Promise<LibraryAddition>',
+        description: 'Add an asset to a game project, in its `assets/library` folder.',
+        parameters: [{ name: 'id', description: 'the asset.' }, { name: 'directory', description: 'absolute path of the project\'s folder.' }, { name: 'searchId', description: 'the search whose results had the asset, or null.' }, { name: 'signal', description: 'cancellation.' }],
+        returns: 'where its file is.',
+        throws: ['Error when the folder is not an absolute path; RemoteError one of the `asset-library/*` errors when the asset was not added.'],
+      },
+      {
+        signature: '@Remote async report(id: string, reason: string, note: string, signal: AbortSignal): Promise<void>',
+        description: 'Report what is wrong with an asset, as a person sees it.',
+        parameters: [{ name: 'id', description: 'the asset.' }, { name: 'reason', description: 'why, by its id in the catalog.' }, { name: 'note', description: 'what the person wrote about it; may be empty.' }, { name: 'signal', description: 'cancellation.' }],
+        returns: 'once the site has the report.',
+        throws: ['RemoteError one of the `asset-library/*` errors when the site did not take it.'],
+      },
+      {
+        signature: 'async released(project: string): Promise<void>',
+        description: 'Tell the library which of its assets a game was released with. A release never waits for more than the request\'s time limit and never fails for it.',
+        parameters: [{ name: 'project', description: 'absolute folder of the released game project.' }],
+        returns: 'once the site has it, or the attempt failed.',
+      },
+    ],
+  },
+  {
     key: 'attachments',
     summary: 'Immutable binary attachment service.',
     description: 'Immutable binary attachment service. Implementations validate bytes before publishing a reference.',
@@ -1263,6 +1310,24 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'WASD Engine: take up again the plan that a ready balance\'s allowance carries as its `cancelledPlan`. A plan that has ended starts anew, which charges the account\'s saved card a month at once, so call it only for the user\'s press of a control that said so. The service does what the control said or nothing, and a call made again, as after a lost reply, never charges twice; `wasdengine-allowance.ts` validates the reply.',
         parameters: [{ name: 'shown', description: 'the cancelled plan, as the control that was pressed described it.' }, { name: 'client', description: 'identity of the requesting UI for this call.' }],
         returns: 'what became of the plan, or null if signed out or the grant changed during the request.',
+      },
+      {
+        signature: '@Remote async getAssetLibraryOffer(client: AccountClientMetadata): Promise<AccountAssetLibraryOffer | null>',
+        description: 'WASD Engine: what the account service offers an account that contributes the assets it generates to the Asset Library, which it says without a sign-in, so that the introduction can ask before the account signs in. `wasdengine-asset-library.ts` validates the reply.',
+        parameters: [{ name: 'client', description: 'identity of the requesting UI for this call.' }],
+        returns: 'what contributing takes off, or null while the service asks nobody, as DeepSeek\'s own platform never does.',
+      },
+      {
+        signature: '@Remote async getAssetLibraryPictures(client: AccountClientMetadata): Promise<readonly AccountAssetLibraryPicture[]>',
+        description: 'WASD Engine: small pictures of assets that accounts share in the Asset Library, which the account service picks and gives without a sign-in, for the preview beside the question whether to contribute. `wasdengine-asset-library.ts` validates the reply.',
+        parameters: [{ name: 'client', description: 'identity of the requesting UI for this call.' }],
+        returns: 'the pictures, those of animations with a loop, in the order to show them; empty while accounts share none, and always for DeepSeek\'s own platform.',
+      },
+      {
+        signature: '@Remote async setAssetLibrary(contribute: boolean, unlessAnswered: boolean, client: AccountClientMetadata): Promise<AccountAssetLibrary | null>',
+        description: 'WASD Engine: choose whether the account contributes the assets it generates from now on to the Asset Library, which takes a percentage off its AI usage; `wasdengine-asset-library.ts` validates the reply. Assets shared before stay shared. Call it only for the choice of the account\'s owner.',
+        parameters: [{ name: 'contribute', description: 'whether to share them.' }, { name: 'unlessAnswered', description: 'keep the choice that the account made before, if any, as for the introduction\'s choice, which was made before it was known who signs in.' }, { name: 'client', description: 'identity of the requesting UI for this call.' }],
+        returns: 'the choice as the service keeps it now, or null if signed out or the grant changed during the request.',
       },
       {
         signature: '@Remote async getNotifications(client: AccountClientMetadata): Promise<AccountNotificationBatch | null>',
@@ -8333,6 +8398,18 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface AccountAllowance {\n    readonly remainingPercent: number;\n    readonly remainingShare: number;\n    readonly refreshesAt?: string;\n    readonly planEndsAt?: string;\n    readonly creditsPercent?: number;\n    readonly autoRecharge?: AccountAutoRecharge;\n    readonly rechargeFailure?: string;\n    readonly buyCredits?: AccountCreditsOffer;\n    readonly unlimited?: true;\n    readonly plan?: \'free\' | \'pro\' | \'max\' | \'ultra\';\n    readonly usedUp?: boolean;\n    readonly freeCreditRefused?: true;\n    readonly proOffer?: AccountProOffer;\n    readonly checkoutQuestion?: AccountCheckoutQuestion;\n    readonly cancelledPlan?: AccountCancelledPlan;\n    readonly cancelQuestion?: AccountCancelQuestion;\n    readonly nextPlan?: AccountNextPlan;\n    readonly usageResets?: AccountUsageResets;\n}',
   },
   {
+    name: 'AccountAssetLibrary',
+    declaration: 'export interface AccountAssetLibrary {\n    readonly contributes: boolean | null;\n    readonly discountPercent: number;\n}',
+  },
+  {
+    name: 'AccountAssetLibraryOffer',
+    declaration: 'export interface AccountAssetLibraryOffer {\n    readonly discountPercent: number;\n}',
+  },
+  {
+    name: 'AccountAssetLibraryPicture',
+    declaration: 'export interface AccountAssetLibraryPicture {\n    readonly still: string;\n    readonly loop?: string;\n}',
+  },
+  {
     name: 'AccountAutoRecharge',
     declaration: 'export interface AccountAutoRecharge {\n    readonly enabled: boolean;\n    readonly failure?: string;\n    readonly capped?: true;\n    readonly price?: AccountRechargePrice;\n    readonly choice?: AccountRechargeChoice;\n}',
   },
@@ -8402,7 +8479,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'AccountDetails',
-    declaration: 'export interface AccountDetails {\n    readonly profile: {\n        readonly status: \'ready\';\n        readonly value: AccountProfile;\n    } | {\n        readonly status: \'failed\';\n    };\n    readonly balance: {\n        readonly status: \'ready\';\n        readonly value: readonly AccountWallet[];\n        readonly bonusWallets: readonly AccountWallet[];\n        readonly allowance?: AccountAllowance;\n        readonly referral?: AccountReferral;\n        readonly gameServers?: AccountGameServers;\n    } | {\n        readonly status: \'failed\';\n    };\n}',
+    declaration: 'export interface AccountDetails {\n    readonly profile: {\n        readonly status: \'ready\';\n        readonly value: AccountProfile;\n    } | {\n        readonly status: \'failed\';\n    };\n    readonly balance: {\n        readonly status: \'ready\';\n        readonly value: readonly AccountWallet[];\n        readonly bonusWallets: readonly AccountWallet[];\n        readonly allowance?: AccountAllowance;\n        readonly referral?: AccountReferral;\n        readonly gameServers?: AccountGameServers;\n        readonly assetLibrary?: AccountAssetLibrary;\n    } | {\n        readonly status: \'failed\';\n    };\n}',
   },
   {
     name: 'AccountGameServer',
@@ -12027,6 +12104,78 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'LatestVersionView',
     declaration: 'export interface LatestVersionView {\n    readonly id: VersionId;\n    readonly label: string;\n    readonly createdAt: number;\n    readonly deviceName: string;\n}',
+  },
+  {
+    name: 'LibraryAddition',
+    declaration: 'export interface LibraryAddition {\n    readonly path: string;\n    readonly inPlace: boolean;\n}',
+  },
+  {
+    name: 'LibraryAsset',
+    declaration: 'export interface LibraryAsset {\n    readonly id: string;\n    readonly kind: LibraryKind;\n    readonly title: string;\n    readonly summary: string;\n    readonly category: string;\n    readonly styles: readonly string[];\n    readonly themes: readonly string[];\n    readonly colors: readonly string[];\n    readonly shelf: LibraryShelf;\n    readonly faults: readonly LibraryFault[];\n    readonly level: LibraryLevel;\n    readonly measures: LibraryMeasures;\n    readonly downloads: number;\n    readonly picture?: string;\n    readonly loop?: string;\n    readonly credit?: LibraryCredit;\n}',
+  },
+  {
+    name: 'LibraryAssetPage',
+    declaration: 'export interface LibraryAssetPage extends LibraryAsset {\n    readonly uses: readonly string[];\n    readonly words: readonly string[];\n    readonly largePicture?: string;\n    readonly file: LibraryFile;\n    readonly set: readonly LibraryAsset[];\n}',
+  },
+  {
+    name: 'LibraryCatalog',
+    declaration: 'export interface LibraryCatalog {\n    readonly kinds: readonly LibraryKind[];\n    readonly categories: readonly LibraryCategoryGroup[];\n    readonly styles: LibraryLabels;\n    readonly themes: LibraryLabels;\n    readonly colors: readonly string[];\n    readonly levels: readonly LibraryKnownLevel[];\n    readonly reasons: readonly LibraryChoice[];\n}',
+  },
+  {
+    name: 'LibraryCategoryGroup',
+    declaration: 'export interface LibraryCategoryGroup {\n    readonly name: string;\n    readonly kinds: readonly LibraryKind[];\n    readonly categories: readonly string[];\n}',
+  },
+  {
+    name: 'LibraryChoice',
+    declaration: 'export interface LibraryChoice {\n    readonly id: string;\n    readonly name: string;\n}',
+  },
+  {
+    name: 'LibraryCredit',
+    declaration: 'export interface LibraryCredit {\n    readonly name: string;\n    readonly url: string;\n    readonly model: string;\n}',
+  },
+  {
+    name: 'LibraryFault',
+    declaration: 'export interface LibraryFault {\n    readonly fault: string;\n    readonly says: string;\n}',
+  },
+  {
+    name: 'LibraryFile',
+    declaration: 'export interface LibraryFile {\n    readonly url: string;\n    readonly type: string;\n    readonly bytes: number;\n}',
+  },
+  {
+    name: 'LibraryKind',
+    declaration: 'export type LibraryKind = \'model\' | \'animation\' | \'image\' | \'sound_effect\' | \'music\';',
+  },
+  {
+    name: 'LibraryKnownLevel',
+    declaration: 'export type LibraryKnownLevel = \'high\' | \'middle\' | \'basic\';',
+  },
+  {
+    name: 'LibraryLabels',
+    declaration: 'export type LibraryLabels = Readonly<Record<string, readonly string[]>>;',
+  },
+  {
+    name: 'LibraryLevel',
+    declaration: 'export type LibraryLevel = LibraryKnownLevel | \'unknown\';',
+  },
+  {
+    name: 'LibraryMeasures',
+    declaration: 'export interface LibraryMeasures {\n    readonly triangles?: number;\n    readonly parts?: number;\n    readonly size?: readonly number[];\n    readonly width?: number;\n    readonly height?: number;\n    readonly channels?: number;\n    readonly loudness?: number;\n    readonly bones?: number;\n    readonly clips?: readonly number[];\n    readonly seconds?: number;\n    readonly transparent?: boolean;\n    readonly looping?: boolean;\n    readonly tiling?: boolean;\n}',
+  },
+  {
+    name: 'LibraryQuery',
+    declaration: 'export interface LibraryQuery {\n    readonly text: string;\n    readonly kinds: readonly LibraryKind[];\n    readonly category?: string;\n    readonly style?: string;\n    readonly theme?: string;\n    readonly color?: string;\n    readonly level?: LibraryKnownLevel;\n    readonly shelf: LibraryShelf;\n    readonly words?: readonly string[];\n    readonly addWords?: boolean;\n    readonly searchId?: string;\n    readonly limit: number;\n    readonly offset: number;\n}',
+  },
+  {
+    name: 'LibraryResults',
+    declaration: 'export interface LibraryResults {\n    readonly assets: readonly LibraryAsset[];\n    readonly total: number;\n    readonly words: readonly string[];\n    readonly searchId?: string;\n}',
+  },
+  {
+    name: 'LibraryShelf',
+    declaration: 'export type LibraryShelf = \'featured\' | \'good\' | \'rough\';',
+  },
+  {
+    name: 'LibraryView',
+    declaration: 'export interface LibraryView {\n    readonly catalog: LibraryCatalog | null;\n}',
   },
   {
     name: 'ListBundlesOptions',

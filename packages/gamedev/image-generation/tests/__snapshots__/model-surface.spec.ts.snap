@@ -41,7 +41,7 @@ exports[`pins image_generate's description and parameters for a Session and for 
         "type": "array",
       },
       "items": {
-        "description": "The images of a set, at most 48: each with path and prompt, what this one image shows. An item may also set images, aspect_ratio, size, transparent, width, height, margin, and replace for itself.",
+        "description": "The images of a set, at most 48: each with path, prompt, what this one image shows, and purpose. An item may also set images, aspect_ratio, size, transparent, width, height, margin, and replace for itself.",
         "items": {
           "additionalProperties": false,
           "properties": {
@@ -84,6 +84,10 @@ exports[`pins image_generate's description and parameters for a Session and for 
               "description": "What this image shows.",
               "type": "string",
             },
+            "purpose": {
+              "description": "What the game needs this image for, in one sentence. Give it for every image.",
+              "type": "string",
+            },
             "replace": {
               "type": "boolean",
             },
@@ -124,6 +128,10 @@ exports[`pins image_generate's description and parameters for a Session and for 
       },
       "prompt": {
         "description": "For a single image: what to make, or what to change in the images. With style, at most 10000 characters.",
+        "type": "string",
+      },
+      "purpose": {
+        "description": "For a single image: what the game needs it for, in one sentence, such as "Icon of the healing potion in the inventory". Always give it.",
         "type": "string",
       },
       "replace": {
@@ -212,7 +220,7 @@ exports[`pins image_generate's description and parameters for a Session and for 
         "type": "array",
       },
       "items": {
-        "description": "The images of a set, at most 48: each with path and prompt, what this one image shows. An item may also set images, aspect_ratio, size, transparent, width, height, margin, and replace for itself.",
+        "description": "The images of a set, at most 48: each with path, prompt, what this one image shows, and purpose. An item may also set images, aspect_ratio, size, transparent, width, height, margin, and replace for itself.",
         "items": {
           "additionalProperties": false,
           "properties": {
@@ -255,6 +263,10 @@ exports[`pins image_generate's description and parameters for a Session and for 
               "description": "What this image shows.",
               "type": "string",
             },
+            "purpose": {
+              "description": "What the game needs this image for, in one sentence. Give it for every image.",
+              "type": "string",
+            },
             "replace": {
               "type": "boolean",
             },
@@ -295,6 +307,10 @@ exports[`pins image_generate's description and parameters for a Session and for 
       },
       "prompt": {
         "description": "For a single image: what to make, or what to change in the images. With style, at most 10000 characters.",
+        "type": "string",
+      },
+      "purpose": {
+        "description": "For a single image: what the game needs it for, in one sentence, such as "Icon of the healing potion in the inventory". Always give it.",
         "type": "string",
       },
       "replace": {

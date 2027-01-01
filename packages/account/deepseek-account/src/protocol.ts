@@ -253,6 +253,48 @@ export function requestUsageReset(origin: string, token: string, reset: AccountU
 }
 
 /**
+ * WASD Engine: ask the WASD Engine account service what contributing to the Asset Library takes off, which needs no
+ * sign-in.
+ * @param origin - configured account API origin.
+ * @param signal - request timeout and the service's lifetime.
+ * @param headers - deployment and client identity headers for this origin.
+ * @returns successful business payload, which `wasdengine-asset-library.ts` validates.
+ */
+export function requestAssetLibraryOffer(origin: string, signal: AbortSignal, headers: Record<string, string>): Promise<unknown> {
+  return platformRequest(`${origin}/api/v0/asset_library`, { method: 'GET', headers }, signal)
+}
+
+/**
+ * WASD Engine: ask the WASD Engine account service for small pictures of assets that accounts share in the Asset
+ * Library, which needs no sign-in. The reply holds the picture files, so it may be larger than any other.
+ * @param origin - configured account API origin.
+ * @param signal - request timeout and the service's lifetime.
+ * @param headers - deployment and client identity headers for this origin.
+ * @returns successful business payload, which `wasdengine-asset-library.ts` validates.
+ */
+export function requestAssetLibraryPictures(origin: string, signal: AbortSignal, headers: Record<string, string>): Promise<unknown> {
+  return platformRequest(`${origin}/api/v0/asset_library/pictures`, { method: 'GET', headers }, signal, 4_194_304)
+}
+
+/**
+ * WASD Engine: tell the WASD Engine account service whether the account contributes to the Asset Library.
+ * @param origin - configured origin matching the grant issuer.
+ * @param token - stored account grant.
+ * @param contribute - whether the assets that the account generates from now on are shared.
+ * @param unlessAnswered - keep the choice that the account made before, if any.
+ * @param signal - credential lifetime and request timeout.
+ * @param headers - deployment and client identity headers for this origin.
+ * @returns successful business payload, which `wasdengine-asset-library.ts` validates.
+ */
+export function requestAssetLibraryChoice(origin: string, token: string, contribute: boolean, unlessAnswered: boolean,
+  signal: AbortSignal, headers: Record<string, string>): Promise<unknown> {
+  return platformRequest(`${origin}/api/v0/users/set_asset_library`, {
+    method: 'POST', headers: { ...accountHeaders(headers, token), 'content-type': 'application/json' },
+    body: JSON.stringify({ contribute, unless_answered: unlessAnswered }),
+  }, signal)
+}
+
+/**
  * WASD Engine: tell the WASD Engine account service what stopped the account on the page where a card is entered.
  * @param origin - configured origin matching the grant issuer.
  * @param token - stored account grant.
@@ -370,15 +412,16 @@ function callerCancelled(signal: AbortSignal): boolean {
   return signal.aborted && !(reason instanceof Error && reason.name === 'TimeoutError')
 }
 
-async function platformRequest(url: string, init: RequestInit, signal: AbortSignal): Promise<unknown> {
-  return (await platformAnswer(url, init, signal, false)).bizData
+async function platformRequest(url: string, init: RequestInit, signal: AbortSignal, maxBytes?: number): Promise<unknown> {
+  return (await platformAnswer(url, init, signal, false, maxBytes)).bizData
 }
 
 /**
  * Read one bounded Platform answer. With `business` unset, a non-zero business code is a protocol failure; with it
  * set, every business code is returned for the caller to interpret.
  */
-async function platformAnswer(url: string, init: RequestInit, signal: AbortSignal, business: boolean): Promise<AccountBusinessAnswer> {
+async function platformAnswer(url: string, init: RequestInit, signal: AbortSignal, business: boolean,
+  maxBytes = 65_536): Promise<AccountBusinessAnswer> {
   const path = new URL(url).pathname
   let response: Response
   try {
@@ -408,7 +451,7 @@ async function platformAnswer(url: string, init: RequestInit, signal: AbortSigna
       const next = await reader.read()
       if (next.done) break
       size += next.value.byteLength
-      if (size > 65_536) {
+      if (size > maxBytes) {
         stage = 'body-limit'
         throw new PlatformAuthError('protocol')
       }

@@ -135,7 +135,7 @@ exports[`pins the six declarations for a Session and for connected agents > conn
           "type": "string",
         },
         "items": {
-          "description": "The sounds of a set, at most 64: each with its path, its prompt (what this one sound is), and its duration_seconds (how long it lasts). An item may also set loop, prompt_influence, loudness, and replace for itself.",
+          "description": "The sounds of a set, at most 64: each with its path, its prompt (what this one sound is), its purpose, and its duration_seconds (how long it lasts). An item may also set loop, prompt_influence, loudness, and replace for itself.",
           "items": {
             "additionalProperties": false,
             "properties": {
@@ -159,6 +159,10 @@ exports[`pins the six declarations for a Session and for connected agents > conn
               },
               "prompt_influence": {
                 "type": "number",
+              },
+              "purpose": {
+                "description": "Always give it: what the game needs this sound for, in one sentence.",
+                "type": "string",
               },
               "replace": {
                 "type": "boolean",
@@ -191,6 +195,10 @@ exports[`pins the six declarations for a Session and for connected agents > conn
         "prompt_influence": {
           "description": "From 0 (freer) to 1 (closer to the prompt), for sounds ElevenLabs makes. Default: 0.3.",
           "type": "number",
+        },
+        "purpose": {
+          "description": "For a single sound, always: what the game needs it for, in one sentence, such as "The gate of the first castle opens".",
+          "type": "string",
         },
         "replace": {
           "description": "Overwrite the file when it exists. Default: false.",
@@ -227,6 +235,10 @@ exports[`pins the six declarations for a Session and for connected agents > conn
         },
         "prompt": {
           "description": "What the music is, at most 2000 characters.",
+          "type": "string",
+        },
+        "purpose": {
+          "description": "Always give it: what the game needs this piece for, in one sentence, such as "Plays while the player explores the ruins".",
           "type": "string",
         },
         "replace": {
@@ -435,7 +447,7 @@ exports[`pins the six declarations for a Session and for connected agents > sess
           "type": "string",
         },
         "items": {
-          "description": "The sounds of a set, at most 64: each with its path, its prompt (what this one sound is), and its duration_seconds (how long it lasts). An item may also set loop, prompt_influence, loudness, and replace for itself.",
+          "description": "The sounds of a set, at most 64: each with its path, its prompt (what this one sound is), its purpose, and its duration_seconds (how long it lasts). An item may also set loop, prompt_influence, loudness, and replace for itself.",
           "items": {
             "additionalProperties": false,
             "properties": {
@@ -459,6 +471,10 @@ exports[`pins the six declarations for a Session and for connected agents > sess
               },
               "prompt_influence": {
                 "type": "number",
+              },
+              "purpose": {
+                "description": "Always give it: what the game needs this sound for, in one sentence.",
+                "type": "string",
               },
               "replace": {
                 "type": "boolean",
@@ -491,6 +507,10 @@ exports[`pins the six declarations for a Session and for connected agents > sess
         "prompt_influence": {
           "description": "From 0 (freer) to 1 (closer to the prompt), for sounds ElevenLabs makes. Default: 0.3.",
           "type": "number",
+        },
+        "purpose": {
+          "description": "For a single sound, always: what the game needs it for, in one sentence, such as "The gate of the first castle opens".",
+          "type": "string",
         },
         "replace": {
           "description": "Overwrite the file when it exists. Default: false.",
@@ -527,6 +547,10 @@ exports[`pins the six declarations for a Session and for connected agents > sess
         },
         "prompt": {
           "description": "What the music is, at most 2000 characters.",
+          "type": "string",
+        },
+        "purpose": {
+          "description": "Always give it: what the game needs this piece for, in one sentence, such as "Plays while the player explores the ruins".",
           "type": "string",
         },
         "replace": {

@@ -191,6 +191,7 @@ export const SERVICE_PAGE: Record<string, string> = {
   toolSetup: 'gamedev.md',
   devlog: 'gamedev.md',
   projectHistory: 'gamedev.md',
+  assetLibrary: 'gamedev.md',
 }
 
 /**
@@ -1120,6 +1121,11 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
   GameMcpPrivateSetup: 'gamedev.md',
   GameProjectView: 'gamedev.md',
   GameMcpProvider: 'gamedev.md',
+  LibraryView: 'gamedev.md',
+  LibraryQuery: 'gamedev.md',
+  LibraryResults: 'gamedev.md',
+  LibraryAssetPage: 'gamedev.md',
+  LibraryAddition: 'gamedev.md',
   AudioMeasureEvent: 'gamedev.md',
   AudioMeasureResult: 'gamedev.md',
   AudioReveal: 'gamedev.md',
@@ -1267,6 +1273,9 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
   AccountDetails: 'account.md',
   AccountClientMetadata: 'account.md',
   AccountAutoRechargeChange: 'account.md',
+  AccountAssetLibrary: 'account.md',
+  AccountAssetLibraryOffer: 'account.md',
+  AccountAssetLibraryPicture: 'account.md',
   AccountUsageResetId: 'account.md',
   AccountUsageResetOutcome: 'account.md',
   AccountCheckoutVisitId: 'account.md',

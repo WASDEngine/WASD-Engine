@@ -45,7 +45,7 @@ Walls and floors are the backdrop: blocks and boards as large as the models', le
 ## 4. Fill the world
 
 - Ground: `lite-terrain` for a landscape, `ant-landscape` for one modelled in Blender; `road-generator` for roads; `simple-dungeons` for rooms and corridors.
-- Cover: `simple-grass-textured` for grass, `protonscatter` for rocks, plants, and props, `sapling-tree-gen` for trees, Poly Haven models for the rest. `lite-terrain` grows its own grass and has colliders only near moving bodies: place props and trees on it at its `terrain_height_at()`.
+- Cover: `simple-grass-textured` for grass, `protonscatter` for rocks, plants, and props, `sapling-tree-gen` for trees, models from the Asset Library (`library_search`) or Poly Haven for the rest. `lite-terrain` grows its own grass and has colliders only near moving bodies: place props and trees on it at its `terrain_height_at()`.
 - Water: `wasd-water`, with the preset of the game's kind (`toon`, `low_poly`, `retro` beside `lake` and `ocean`).
 
 Frame the route with large shapes like hills and buildings. Add trees, rocks and furniture, then small details like grass and pebbles. Break up large plain surfaces.

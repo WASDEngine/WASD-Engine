@@ -11,7 +11,8 @@
  * music that ACE Music or Stable Audio composed through the ElevenLabs plugin's music tool credits that one instead of
  * ElevenLabs: the Session's result names its model in its metadata, a connected agent's piece is found in the project's
  * music record, `.wasdengine/music.json`, which the ElevenLabs plugin writes with each piece, and every release credits
- * either while that record names a piece of its, so a call that ended in an error after it saved its piece still counts.
+ * either while that record names a piece of its, so a call that ended in an error after it saved its piece still counts,
+ * and so does a piece from the Asset Library, which that plugin records there too.
  * The image tool's calls credit the models that made their images, which the metadata of its results names. WASD
  * Engine's service chooses these models, also for versions of the app older than a model, so a model that this version
  * does not know is credited by its id, which the site turns into the model's name.
@@ -205,7 +206,7 @@ function imageCredits(meta: unknown): MadeWithCredit[] {
   return [...new Set(meta.models.flatMap((model: unknown) => modelCredit(model) ?? []))]
 }
 
-/** File name of a project's music record inside its state folder, which the ElevenLabs plugin writes. */
+/** File name of a project's music record inside its state folder, which the ElevenLabs and Asset Library plugins write. */
 export const MUSIC_FILE = 'music.json'
 
 /**

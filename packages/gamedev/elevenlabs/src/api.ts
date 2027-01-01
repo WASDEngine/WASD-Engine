@@ -14,7 +14,9 @@ import type { Dispatcher } from 'undici'
 import { z } from 'zod'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import { deadline, timeoutOf } from '@deepseek-ai/dsh-timeout'
-import { fetchFailureText, gatewayStatusFailure, requestNeverSent, retryAfterSeconds, type GatewayPauses, type SetFailure } from '@deepseek-ai/dsh-game-mcp/kit'
+import {
+  assetFileHeaders, fetchFailureText, gatewayStatusFailure, requestNeverSent, retryAfterSeconds, type GatewayPauses, type SetFailure,
+} from '@deepseek-ai/dsh-game-mcp/kit'
 import type {
   ElevenLabsAudio, ElevenLabsAudioKind, ElevenLabsClone, ElevenLabsCloneChange, ElevenLabsVoicePage, ElevenLabsVoiceSource,
 } from './types.ts'
@@ -316,7 +318,7 @@ export class AudioApi {
 
   private async send(
     method: 'POST' | 'DELETE', path: string, body: { readonly json: object } | { readonly form: FormData } | undefined,
-    signal: AbortSignal, accept: string, doing: Doing,
+    signal: AbortSignal, accept: string, doing: Doing, headers: Readonly<Record<string, string>> = {},
   ): Promise<Response> {
     const url = new URL(path, this.options.apiOrigin).href
     const access = await this.options.access(url)
@@ -333,6 +335,7 @@ export class AudioApi {
           'x-dsh-auth-token': access.token,
           'accept': accept,
           ...body !== undefined && 'json' in body ? { 'content-type': 'application/json' } : {},
+          ...headers,
         },
         ...body === undefined ? {} : { body: 'json' in body ? JSON.stringify(body.json) : body.form },
       })
@@ -349,8 +352,10 @@ export class AudioApi {
     throw await this.failure(response, signal, doing)
   }
 
-  private async post(path: string, body: object, signal: AbortSignal, accept: string, doing: Doing): Promise<Response> {
-    return await this.send('POST', path, { json: body }, signal, accept, doing)
+  private async post(
+    path: string, body: object, signal: AbortSignal, accept: string, doing: Doing, headers?: Readonly<Record<string, string>>,
+  ): Promise<Response> {
+    return await this.send('POST', path, { json: body }, signal, accept, doing, headers)
   }
 
   private async json<T>(response: Response, schema: z.ZodType<T>, signal: AbortSignal, what: string): Promise<T> {
@@ -430,6 +435,8 @@ export class AudioApi {
    * @param kind - speech, sound effects, or music.
    * @param body - the route's fields.
    * @param signal - cancellation; a generation the API finished is still charged.
+   * @param savedTo - absolute path of the file that the audio is saved to, of which the API learns only a code
+   * (`assetFileHeaders`); without it the API learns nothing of the file.
    * @returns the file, its length, and the model that made it.
    * @throws {AudioRequestError} when the app is signed out, the request is never sent (kind `unsent`), the connection
    * fails after it opened, a server on the way answers a 502 or 504 before the API did, or the API answers without audio
@@ -437,9 +444,12 @@ export class AudioApi {
    * download of the audio breaks off after the API answered with it, also when the signal stops it, which the API
    * charged when it answered; the signal's reason once it aborts before the API answered.
    */
-  async generate(kind: ElevenLabsAudioKind, body: Readonly<Record<string, unknown>>, signal: AbortSignal): Promise<ElevenLabsAudio> {
+  async generate(
+    kind: ElevenLabsAudioKind, body: Readonly<Record<string, unknown>>, signal: AbortSignal, savedTo?: string,
+  ): Promise<ElevenLabsAudio> {
     const route = AUDIO_ROUTES[kind]
-    const response = await this.post(route.path, body, signal, 'audio/*', 'make this audio')
+    const file = savedTo === undefined ? {} : await assetFileHeaders(savedTo)
+    const response = await this.post(route.path, body, signal, 'audio/*', 'make this audio', file)
     let data: Buffer
     try {
       data = await readBounded(response, MAX_AUDIO_BYTES, signal)
@@ -504,6 +514,7 @@ const GENERATION_TIMEOUT = ELEVENLABS_ERROR.generationTimeout
  * @param body - the request's fields.
  * @param signal - the call's cancellation.
  * @param limitMs - the sound's own time limit in milliseconds.
+ * @param savedTo - absolute path of the file that the sound is saved to, as {@link AudioApi.generate} takes it.
  * @returns the sound.
  * @throws {AudioRequestError} with kind `timeout` and code `ELEVENLABS_GENERATION_TIMEOUT` when `limitMs` ended the
  * request before the API answered, which the API may still have made and charged; otherwise what
@@ -512,10 +523,11 @@ const GENERATION_TIMEOUT = ELEVENLABS_ERROR.generationTimeout
  */
 export async function generateWithin(
   api: AudioApi, kind: ElevenLabsAudioKind, body: Readonly<Record<string, unknown>>, signal: AbortSignal, limitMs: number,
+  savedTo: string,
 ): Promise<ElevenLabsAudio> {
   using bounded = deadline(signal, limitMs, GENERATION_TIMEOUT)
   try {
-    return await api.generate(kind, body, bounded.signal)
+    return await api.generate(kind, body, bounded.signal, savedTo)
   } catch (error) {
     // Audio whose download broke off was made and charged, so its error stays, also when this limit stopped it.
     if (error instanceof AudioRequestError && error.kind === 'lost') throw error

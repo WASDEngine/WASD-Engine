@@ -53,7 +53,7 @@ describe('the Poly Haven tools over WASD Engine\'s MCP server', () => {
   it('lists the three tools, the read-only ones marked, with an absolute download folder that connected agents must pass, and asks to look here first', async () => {
     const { client } = await connected()
     expect(client.getInstructions()).not.toContain(MCP_INSTRUCTIONS)
-    expect(client.getInstructions()).toContain('\n- polyhaven: Free CC0 HDRIs, textures, and 3D models to download. Look here before you make an asset.\n')
+    expect(client.getInstructions()).toContain('\n- polyhaven: Free CC0 HDRIs, textures, and 3D models. Look here before you make an asset.\n')
     expect(MCP_INSTRUCTIONS).toContain('Look here before you make or generate a sky, texture, or model, and download what suits the game\'s art style.')
     const tools = (await client.listTools()).tools.filter(tool => tool.name.startsWith('polyhaven_'))
     expect(tools.map(tool => [tool.name, tool.annotations?.readOnlyHint ?? false])).toEqual([

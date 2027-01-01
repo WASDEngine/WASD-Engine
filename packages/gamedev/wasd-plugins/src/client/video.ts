@@ -3,8 +3,9 @@
  * file in a `<video>` element from the Host's `GET /api/wasd-plugins.video` route, which streams it by byte ranges, so
  * that a video of any size plays and seeks. The implementation ranks with the product's own: a renderer an installed
  * extension registers for these extensions comes first. Below a video of a game project whose music record
- * (`.wasdengine/music.json`, which the ElevenLabs plugin writes with each piece of music) credits a piece to ACE Music,
- * the body credits ACE Music, as ACE Music's license asks of every screen that plays music it composed.
+ * (`.wasdengine/music.json`, which the ElevenLabs and Asset Library plugins write with each piece of music) credits a
+ * piece to ACE Music, the body credits ACE Music, as ACE Music's license asks of every screen that plays music it
+ * composed.
  */
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-api-workspace-files/client'

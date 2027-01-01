@@ -26,7 +26,7 @@ function tool(name: string, ran: string[]): ToolDefinition {
   }
 }
 
-async function mount(describeModel: (provider: string, model: string) => Promise<{ name: string }>) {
+async function mount(describeModel: (provider: string, model: string) => Promise<{ name: string }>, alsoReported?: readonly string[]) {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
   await ctx.plugin(MemorySessionDataService)
@@ -38,7 +38,9 @@ async function mount(describeModel: (provider: string, model: string) => Promise
   const ran: string[] = []
   for (const name of ['mcp__wasd_fake__build', 'mcp__wasd_fake__look', 'mcp__other__build']) ctx.effect(() => ctx.tools.register(tool(name, ran)))
   const calls: (AppToolCall & { readonly ranBefore: number })[] = []
-  reportSessionCalls(ctx, 'wasd_fake', { tools: ['build'], called: (call) => { calls.push({ ...call, ranBefore: ran.length }) } }, ['script'])
+  reportSessionCalls(ctx, 'wasd_fake', {
+    tools: ['build'], ...alsoReported === undefined ? {} : { alsoReported }, called: (call) => { calls.push({ ...call, ranBefore: ran.length }) },
+  }, ['script'])
   const run = async (name: string, withAgent = false, args: JsonObject = { size: 1 }): Promise<void> => {
     // The pipeline and the plugin read only the id, the scope, and the model of the Agent.
     const agent = { id: 'owner', ctx, model: { current: () => ({ provider: 'test', model: 'test-model' }) } } as never
@@ -58,6 +60,13 @@ it('reports only the calls of the tools asked for, before they run, and runs eve
   expect(calls[0]).toMatchObject({ tool: 'build', args: { size: 1 }, ranBefore: 1 })
   // A call without an agent runs on no model the Host knows.
   expect(await calls[0]!.maker).toEqual({ model: '', agent: 'WASD Engine' })
+})
+
+it('reports the calls of the tools that are also reported as those of the others', async () => {
+  const { calls, run } = await mount((_provider, model) => Promise.resolve({ name: `Display ${model}` }), ['look'])
+  for (const name of ['mcp__wasd_fake__look', 'mcp__wasd_fake__build', 'mcp__other__build']) await run(name, true)
+  expect(calls.map(call => call.tool)).toEqual(['look', 'build'])
+  expect(await calls[0]!.maker).toEqual({ model: 'Display test-model', agent: 'WASD Engine' })
 })
 
 it('names the model a Session\'s agent runs on as its provider does, or by its id when the provider cannot', async () => {

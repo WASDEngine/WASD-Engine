@@ -14,8 +14,8 @@ import { basename, dirname, extname, join } from 'node:path'
 import { deadline, timeoutOf } from '@deepseek-ai/dsh-timeout'
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
 import {
-  markSheetsFolder, runSet, writeWhole, type DrawnSheet, type NotStartedReason, type RawPicture, type SetFailure, type SetLimiter,
-  type SetOutcome, type SheetGrid,
+  contentDigest, markSheetsFolder, runSet, writeWhole, type DrawnSheet, type MadeHereFiles, type NotStartedReason, type RawPicture,
+  type SetFailure, type SetLimiter, type SetOutcome, type SheetGrid,
 } from '@deepseek-ai/dsh-game-mcp/kit'
 import { classifyFailure, ImageRequestError, MAYBE_CHARGED, type ImageApi } from './api.ts'
 import { defaultMargin, findArt, type Side } from './art.ts'
@@ -88,6 +88,8 @@ export interface RunHost {
   readonly previewEdge: number
   /** The plugin's data folder. */
   readonly data: ImageDataFolder
+  /** The list of the files that WASD Engine's tools made, which receives each image that holds nothing from outside. */
+  readonly madeHere: MadeHereFiles
 }
 
 /** When a call started. */
@@ -181,6 +183,14 @@ interface MadeImage {
   readonly thumb: RawPicture | undefined
 }
 
+/** The first image of a `match_first` set, as the others are made from it. */
+interface FirstImage {
+  /** The image as it is sent with them. */
+  readonly sent: SentImage
+  /** When its oldest part was made, or undefined when it holds something from outside. */
+  readonly madeSince: number | undefined
+}
+
 /** A saved image, and what to check in it. */
 interface FinishedImage {
   readonly saved: SavedImage
@@ -252,6 +262,7 @@ async function finishImage(item: ItemSpec, image: GeneratedImage): Promise<Finis
 
 /**
  * Generate one image, which the API answers within the generation's time limit and which downloads by `end`.
+ * @param madeSince - when the oldest part of the image was made, or undefined when it holds something from outside.
  * @param end - the `performance.now()` by which the image has arrived: the call's time limit less the time it keeps to
  * save the files.
  * @throws {@link SaveFailure} when the API answered with the image, which it charged, but the image did not arrive
@@ -260,13 +271,13 @@ async function finishImage(item: ItemSpec, image: GeneratedImage): Promise<Finis
  * API's errors otherwise, its `timeout` among them.
  */
 async function generate(
-  host: RunHost, item: ItemSpec, images: readonly SentImage[], signal: AbortSignal, end: number,
+  host: RunHost, item: ItemSpec, images: readonly SentImage[], madeSince: number | undefined, signal: AbortSignal, end: number,
 ): Promise<GeneratedImage> {
   const limit = deadline(signal, Math.max(1, end - performance.now()), CALL_TIME)
   try {
     return await host.api.generate({
       prompt: item.prompt, images, aspectRatio: item.aspectRatio, size: item.size, transparent: item.transparent,
-      exact: exactSize(item), format: item.format,
+      exact: exactSize(item), format: item.format, savedTo: item.path, purpose: item.purpose, madeSince,
     }, limit.signal)
   } catch (error) {
     // A cancelled call ends with its cancellation, also while an image was arriving.
@@ -320,8 +331,8 @@ class CallRun {
   readonly #grid: SheetGrid | undefined
   /** This call's folder of images as generated, made at the first one. */
   #rawFolder: Promise<string> | undefined
-  /** The first image of a `match_first` set, as it is sent with the others. */
-  #first: SentImage | undefined
+  /** The first image of a `match_first` set, once it is made. */
+  #first: FirstImage | undefined
 
   /**
    * @param spec - the call's set.
@@ -386,12 +397,18 @@ class CallRun {
   readonly #make = async (item: ItemSpec, _index: number, signal: AbortSignal): Promise<MadeImage> => {
     const { spec, host, clock } = this
     const own = item.images.flatMap(path => spec.sent.get(path) ?? [])
-    const images = this.#first !== undefined && item.index > 0 ? [this.#first, ...own] : own
-    const generated = await generate(host, item, images, signal, clock.started + host.batchTimeoutMs - FINISH_MARGIN_MS)
+    const first = item.index > 0 ? this.#first : undefined
+    const images = first === undefined ? own : [first.sent, ...own]
+    const madeSince = first !== undefined && first.madeSince === undefined
+      ? undefined
+      : await host.madeHere.oldestPart(item.imageDigests, first?.madeSince ?? Date.now())
+    const generated = await generate(host, item, images, madeSince, signal, clock.started + host.batchTimeoutMs - FINISH_MARGIN_MS)
     let finished: FinishedImage | undefined
     try {
       finished = await finishImage(item, generated)
-      if (spec.matchFirst && item.index === 0) this.#first = await fitWithin(generated.data, MATCH_IMAGE_BYTES)
+      if (spec.matchFirst && item.index === 0) this.#first = { sent: await fitWithin(generated.data, MATCH_IMAGE_BYTES), madeSince }
+      // On the list before the file is in place, so that whatever the file is used for next finds it there.
+      if (madeSince !== undefined) await host.madeHere.add([finished.saved.data, generated.data].map(contentDigest), madeSince)
       await writeWhole(item.path, finished.saved.data)
     } catch (error) {
       // The image is paid for: the file it was to be, else the image as generated, stays in the data folder.

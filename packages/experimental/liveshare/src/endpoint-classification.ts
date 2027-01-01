@@ -97,6 +97,8 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'account/answerCheckoutQuestion': 'owner-only', // says for the owner account what stopped it at a checkout (WASD Engine)
   'account/buyCredits': 'owner-only', // buys the owner account more AI usage, which charges the owner's card (WASD Engine)
   'account/cancelSignIn': 'owner-only', // owner account and sign-in; the served page never reads it
+  'account/getAssetLibraryOffer': 'owner-only', // what the owner's introduction offers for contributing to the Asset Library (WASD Engine)
+  'account/getAssetLibraryPictures': 'owner-only', // the pictures beside that offer (WASD Engine)
   'account/getBalance': 'owner-only', // owner account and sign-in; the served page never reads it
   'account/getProfile': 'owner-only', // owner account and sign-in; the served page never reads it
   'account/getState': 'owner-only', // owner account and sign-in; the served page never reads it
@@ -107,6 +109,7 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'account/resetUsage': 'owner-only', // uses up one of the owner account's usage resets (WASD Engine)
   'account/resubscribe': 'owner-only', // takes the owner account's cancelled plan up again, which can charge the owner's card (WASD Engine)
   'account/saveRechargeTerms': 'owner-only', // when the owner account's auto recharge charges the owner's card, how much, and the most in a month (WASD Engine)
+  'account/setAssetLibrary': 'owner-only', // whether the owner account shares what it generates in the Asset Library (WASD Engine)
   'account/setAutoRecharge': 'owner-only', // owner account's auto recharge, which charges the owner's card (WASD Engine)
   'account/signOut': 'owner-only', // owner account and sign-in; the served page never reads it
   'userQuestions/watchTimeout': 'owner-only', // only owners receive blocking questions
@@ -219,6 +222,11 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'gameMcp/revokePrivateAccess': 'owner-only', // revokes the private agent credential
   'gameMcp/projectState': 'owner-only', // owner's game project folders, which absolute paths name (WASD Engine)
   'gameMcp/watch': 'owner-only', // owner sets up other agents, whose setup prompt carries a token (WASD Engine)
+  'assetLibrary/add': 'owner-only', // owner saves an Asset Library asset into a game project on the owner's computer (WASD Engine)
+  'assetLibrary/follow': 'owner-only', // owner's window follows whether the owner's account may use the Asset Library (WASD Engine)
+  'assetLibrary/open': 'owner-only', // owner reads one Asset Library asset with the owner's account (WASD Engine)
+  'assetLibrary/report': 'owner-only', // owner reports an Asset Library asset under the owner's account (WASD Engine)
+  'assetLibrary/search': 'owner-only', // owner searches the Asset Library with the owner's account and its daily limit (WASD Engine)
   'wasdPlugins/browserRequests': 'owner-only', // owner's window follows the agent's Browser commands (WASD Engine)
   'wasdPlugins/claimBrowserRequest': 'owner-only', // owner's window takes an agent Browser command (WASD Engine)
   'wasdPlugins/claimLink': 'owner-only', // owner's window opens a server purchase's confirmation page (WASD Engine)

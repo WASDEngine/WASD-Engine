@@ -16,8 +16,9 @@ import type {} from '@deepseek-ai/dsh-experimental-api-speech-to-text/remote'
 import type {} from '@deepseek-ai/dsh-experimental-claude-code-mods/remote'
 import type {} from '@deepseek-ai/dsh-experimental-client-ui-cot-translation/remote'
 import type {} from '@deepseek-ai/dsh-read-aloud/remote'
-// WASDEngine fork: the Game tab's, the game MCP server's, WASD Engine Plugins', the game add-ons', the game engines',
-// the devlog's, project history's, and the tool set-up's owner-only Remotes (wasdengine/FORK.md).
+// WASDEngine fork: the Game tab's, the game MCP server's, WASD Engine Plugins', the Asset Library's, the game add-ons',
+// the game engines', the devlog's, project history's, and the tool set-up's owner-only Remotes (wasdengine/FORK.md).
+import type {} from '@deepseek-ai/dsh-asset-library/remote'
 import type {} from '@deepseek-ai/dsh-devlog/remote'
 import type {} from '@deepseek-ai/dsh-game-addons/remote'
 import type {} from '@deepseek-ai/dsh-game-engines/remote'

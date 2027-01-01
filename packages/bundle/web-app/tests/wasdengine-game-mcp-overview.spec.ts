@@ -15,6 +15,7 @@ import { Context } from '@deepseek-ai/cordis'
 import { feedbackMcpProvider } from '@deepseek-ai/dsh-agent-feedback/src/mcp.ts'
 import { bundlePatchPaths, composeEntries, loadOverlayPatches } from '@deepseek-ai/dsh-app-boot'
 import { ambientCgMcpProvider } from '@deepseek-ai/dsh-ambientcg/src/mcp.ts'
+import { libraryMcpProvider } from '@deepseek-ai/dsh-asset-library/src/mcp.ts'
 import { referenceMcpProvider } from '@deepseek-ai/dsh-art-references/src/mcp.ts'
 import * as Blender from '@deepseek-ai/dsh-blender'
 import { Devlog } from '@deepseek-ai/dsh-devlog/src/devlog.ts'
@@ -157,6 +158,7 @@ async function shippedProviders(): Promise<ReadonlyMap<string, GameMcpProvider>>
     ['@deepseek-ai/dsh-image-generation', imageMcpProvider(host)],
     ['@deepseek-ai/dsh-polyhaven', polyHavenMcpProvider(host)],
     ['@deepseek-ai/dsh-ambientcg', ambientCgMcpProvider(host)],
+    ['@deepseek-ai/dsh-asset-library', libraryMcpProvider(host)],
     ['@deepseek-ai/dsh-game-audio', audioMcpProvider(host)],
     ['@deepseek-ai/dsh-godot', godotMcpProvider(host, () => Promise.reject(new Error('no runtime in this spec')), godotRelease())],
     ['@deepseek-ai/dsh-unreal', unrealMcpProvider(host, () => Promise.reject(new Error('no Unreal Engine in this spec')),

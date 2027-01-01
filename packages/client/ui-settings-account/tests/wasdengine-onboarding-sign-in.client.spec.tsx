@@ -51,7 +51,7 @@ type Progress = DesktopOnboardingState['progress']
 
 function progressAt(step: Progress['step'], choices: Partial<Progress> = {}): Progress {
   return {
-    version: 1, step, purpose: null, process: null, workflow: null, completion: null, usage: 'compact', developerTools: false,
+    version: 1, step, purpose: null, process: null, workflow: null, assetLibrary: null, completion: null, usage: 'compact', developerTools: false,
     ...choices,
   }
 }
@@ -227,7 +227,7 @@ it('hands the introduction the logos\' occupant, the account\'s sign-in dialog, 
     setVisible={vi.fn()} update={async () => true} complete={async () => true} retry={async () => true}
     agentsStep={() => true} agentLogos={() => true} areasStep={() => false} enginesStep={() => false}
     start={start} cancel={vi.fn(async () => {})} showLogin={vi.fn()}
-    renderSlot={renderSlot as never} t={key => key in copy ? copy[key as keyof typeof copy] : key} />
+    useLibraryOffer={select => select({ status: 'none' })} useLibraryPictures={select => select(undefined)} renderSlot={renderSlot as never} t={key => key in copy ? copy[key as keyof typeof copy] : key} />
   const view = render(element())
   expect(renderSlot).toHaveBeenCalledWith(AGENT_LOGOS_SLOT, {})
   expect(screen.getAllByRole('radio')[1]?.querySelector('[data-agent-logos]')).not.toBeNull()

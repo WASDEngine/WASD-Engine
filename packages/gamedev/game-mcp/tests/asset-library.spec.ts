@@ -8,11 +8,25 @@ import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
-import { describe, expect, it, onTestFinished } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import {
   AssetLibraryClient, AssetLibraryHttp, AssetLibraryRequestError, downloadFolders, saveBody, savedCounts, shownPreview, writeAssetFiles,
   WRITTEN_FILES_SCHEMA, type AssetFileWrite, type PreviewImage, type PreviewSurface,
 } from '../src/kit.ts'
+
+/** The code that the disk refuses hard links with; undefined for a disk that has them. */
+const links = vi.hoisted((): { refused: string | undefined } => ({ refused: undefined }))
+
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs/promises')>()
+  return {
+    ...actual,
+    link: async (...args: Parameters<typeof actual.link>): Promise<void> => {
+      if (links.refused !== undefined) throw Object.assign(new Error(`${links.refused}: refused link`), { code: links.refused })
+      await actual.link(...args)
+    },
+  }
+})
 
 const signal = new AbortController().signal
 
@@ -237,6 +251,22 @@ describe('saveBody', () => {
     await expect(saveBody(new Response('hello!'), join(folder, 'b.bin'), 'md5', 5, tooLong, signal)).rejects.toThrow('longer than listed')
     await expect(saveBody(new Response('hello'), join(folder, 'a.bin'), 'md5', 5, tooLong, signal)).rejects.toThrow('EEXIST')
   })
+
+  it('has closed its file when it reports, so that a caller that removes the file leaves none behind', async () => {
+    const folder = await temporaryFolder()
+    const fail = async (body: BodyInit, ended: AbortSignal, name: string): Promise<void> => {
+      const path = join(folder, name)
+      await expect(saveBody(new Response(body), path, 'md5', 5, () => new Error('longer than listed'), ended)).rejects.toThrow()
+      await rm(path, { force: true })
+    }
+    // Each of these fails before the file is open, or while it opens.
+    for (let index = 0; index < 20; index += 1) {
+      await fail('longer than five', signal, `long-${String(index)}`)
+      await fail('hello', AbortSignal.abort(), `cancelled-${String(index)}`)
+    }
+    await new Promise((done) => { setTimeout(done, 20) })
+    expect(await readdir(folder)).toEqual([])
+  })
 })
 
 describe('downloadFolders', () => {
@@ -309,6 +339,30 @@ describe('writeAssetFiles', () => {
     await expect(writeAssetFiles([file('c.txt', 'gamma')], folder, writing())).rejects.toMatchObject({
       kind: 'exists', message: `${join(folder, 'c.txt')} exists and is not a file; move it or download into another directory.`,
     })
+  })
+
+  it.each([['with hard links', undefined], ['without them', 'ENOTSUP']])('keeps what came to be at a file\'s place while it ran, on a disk %s, unless it may be replaced', async (_disk, refused) => {
+    links.refused = refused
+    onTestFinished(() => { links.refused = undefined })
+    const folder = await temporaryFolder()
+    /** A file that another program writes too, with `theirs`, while the download writes it. */
+    const raced = (path: string, body: string, theirs: string): AssetFileWrite => ({
+      ...file(path, body),
+      write: async (temporary) => {
+        await writeFile(temporary, body, { flag: 'wx' })
+        await writeFile(join(folder, path), theirs)
+      },
+    })
+    await expect(writeAssetFiles([file('a.txt', 'alpha'), raced('b.txt', 'beta', 'theirs')], folder, writing())).rejects.toMatchObject({
+      kind: 'exists',
+      message: `Another file came to be at ${join(folder, 'b.txt')} while the download ran, and it stays; of its files, a.txt is in place. Pass replace: true to overwrite it, or download into another directory.`,
+    })
+    expect(await readFile(join(folder, 'b.txt'), 'utf8')).toBe('theirs')
+    // Another download that put the same file there is none to stop for.
+    expect(await writeAssetFiles([raced('c.txt', 'gamma', 'gamma')], folder, writing())).toEqual([{ path: 'c.txt', bytes: 5, status: 'downloaded' }])
+    expect(await writeAssetFiles([raced('d.txt', 'delta', 'theirs')], folder, writing(undefined, { replace: true }))).toEqual([{ path: 'd.txt', bytes: 5, status: 'downloaded' }])
+    expect(await Promise.all(['a.txt', 'c.txt', 'd.txt'].map(name => readFile(join(folder, name), 'utf8')))).toEqual(['alpha', 'gamma', 'delta'])
+    expect((await readdir(folder)).sort()).toEqual(['a.txt', 'b.txt', 'c.txt', 'd.txt'])
   })
 
   it('writes none of the files when one fails or a path would leave the folder, and leaves no temporary file', async () => {
@@ -474,7 +528,7 @@ describe('writeAssetFiles', () => {
         await mkdir(join(dirname(temporary), 'b.txt'))
       },
     }
-    await expect(writeAssetFiles([file('a.txt', 'a'), occupied], target, writing())).rejects.toMatchObject({
+    await expect(writeAssetFiles([file('a.txt', 'a'), occupied], target, writing(undefined, { replace: true }))).rejects.toMatchObject({
       kind: 'disk', message: expect.stringMatching(/^The download failed on the disk while it moved b\.txt into place: E[A-Z]+: .+; of its files, a\.txt is in place\./u) as string,
     })
     expect((await readdir(target)).sort()).toEqual(['a.txt', 'b.txt'])

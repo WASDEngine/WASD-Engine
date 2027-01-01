@@ -33,7 +33,7 @@ export function polyHavenMcpProvider(host: PolyHavenToolHost): GameMcpProvider {
   return {
     id: 'polyhaven',
     title: 'Poly Haven',
-    description: 'Free CC0 HDRIs, textures, and 3D models to download. Look here before you make an asset.',
+    description: 'Free CC0 HDRIs, textures, and 3D models. Look here before you make an asset.',
     instructions: MCP_INSTRUCTIONS,
     tools: () => tools,
     status: () => Promise.resolve({ state: 'ready' }),

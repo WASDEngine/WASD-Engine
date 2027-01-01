@@ -58,7 +58,8 @@ it('registers the wasd_blender stdio server with its options and removes it when
       workerIdleTimeoutMs: 1_800_000,
       workerReclaimIdleMs: 120_000, addonStore: '', maxScripts: 4, scriptMemoryBytes: 2 * 1024 ** 3, scriptCores: 2, keptScriptResults: 20, scriptLogBytes: 16 * 1024 ** 2,
       executePreviewEdge: 512, executePreviewMaxEdge: 768, modelTimeoutMs: 300_000, modelPictureEdge: 384, sheetMaxPixels: 1_150_000,
-      modelUploads: true,
+      modelUploads: true, madeHereFile: '', modelUploadIntervalMs: 10_000, modelUploadPendingBytes: 1024 ** 3,
+      animationLoopEdge: 320, animationLoopFrames: 36, animationLoopWaitMs: 600_000,
     })
     await fiber.dispose()
     expect(manager.registered.size).toBe(0)
@@ -136,6 +137,17 @@ it('registers with a first start budget shorter than the budget of later starts'
   expect(manager.registered.has('wasd_blender')).toBe(true)
 })
 
+it('gives the server the list of the files made here that the configuration names, an absolute path', async () => {
+  const ctx = new Context()
+  onTestFinished(() => ctx.fiber.dispose())
+  const manager = fakeManager()
+  ctx.provide('mcpManager', manager)
+  await ctx.plugin(Blender, { dataRoot: '/data/blender', madeHereFile: '/data/files-made-here.txt', runtimePlatforms: [], modelUploads: false })
+  const [, , script = '', encoded = ''] = manager.registered.get('wasd_blender')?.args ?? []
+  expect(parseServerOptions(decodeServerOptions([process.execPath, script, encoded])).madeHereFile).toBe('/data/files-made-here.txt')
+  expect(() => { Blender.apply(ctx, Blender.Config({ dataRoot: '/data/blender', madeHereFile: 'made.txt' })) }).toThrow(/madeHereFile/u)
+})
+
 it('refuses a model time limit longer than one tool call may take before registering', () => {
   const ctx = new Context()
   const manager = fakeManager()
@@ -156,8 +168,10 @@ it('validates versions, backends, budgets, preview sizes, and the options of bui
     maxWorkers: 4, workerMemoryBytes: 8 * 1024 ** 3, workerCores: 4, minAvailableMemoryBytes: 1024 ** 3, workerIdleTimeoutMs: 1_800_000,
     workerReclaimIdleMs: 120_000, addonStore: '', maxScripts: 4, scriptMemoryBytes: 2 * 1024 ** 3, scriptCores: 2, keptScriptResults: 20, scriptLogBytes: 16 * 1024 ** 2,
     executePreviewEdge: 512, executePreviewMaxEdge: 768, modelTimeoutMs: 300_000, modelPictureEdge: 384, sheetMaxPixels: 1_150_000,
-    modelUploads: true,
-    modelUploadIntervalMs: 10_000, modelUploadTimeoutMs: 300_000, modelUploadMinBytesPerSecond: 64 * 1024, modelUploadAttempts: 8,
+    modelUploads: true, madeHereFile: '',
+    modelUploadIntervalMs: 10_000, animationLoopEdge: 320, animationLoopFrames: 36, animationLoopWaitMs: 600_000,
+    modelUploadTimeoutMs: 300_000,
+    modelUploadMinBytesPerSecond: 64 * 1024, modelUploadAttempts: 8,
     modelUploadRetryMs: 60_000, modelUploadRetryMaxMs: 3_600_000, modelUploadKeepMs: 86_400_000, modelUploadPendingBytes: 1024 ** 3,
   })
   expect(Blender.Config({ dataRoot: '/d', executePreviewEdge: 64, executePreviewMaxEdge: AGENT_IMAGE_MAX_EDGE }))
@@ -171,7 +185,9 @@ it('validates versions, backends, budgets, preview sizes, and the options of bui
     { dataRoot: '/d', executePreviewEdge: 63 }, { dataRoot: '/d', executePreviewMaxEdge: AGENT_IMAGE_MAX_EDGE + 1 },
     { dataRoot: '/d', modelTimeoutMs: 9999 }, { dataRoot: '/d', modelPictureEdge: 785 }, { dataRoot: '/d', sheetMaxPixels: 63_999 },
     { dataRoot: '/d', sheetMaxPixels: AGENT_IMAGE_MAX_EDGE ** 2 + 1 }, { dataRoot: '/d', modelUploads: 'yes' },
-    { dataRoot: '/d', modelUploadIntervalMs: 999 }, { dataRoot: '/d', modelUploadTimeoutMs: 999 }, { dataRoot: '/d', modelUploadMinBytesPerSecond: 0 },
+    { dataRoot: '/d', modelUploadIntervalMs: 999 }, { dataRoot: '/d', animationLoopEdge: 385 }, { dataRoot: '/d', animationLoopFrames: 1 },
+    { dataRoot: '/d', animationLoopFrames: 37 }, { dataRoot: '/d', animationLoopWaitMs: -1 }, { dataRoot: '/d', modelUploadTimeoutMs: 999 },
+    { dataRoot: '/d', modelUploadMinBytesPerSecond: 0 },
     { dataRoot: '/d', modelUploadAttempts: 0 }, { dataRoot: '/d', modelUploadRetryMs: 999 }, { dataRoot: '/d', modelUploadRetryMaxMs: 2_147_483_648 },
     { dataRoot: '/d', modelUploadKeepMs: 0 }]) {
     expect(() => Blender.Config(invalid as never)).toThrow()

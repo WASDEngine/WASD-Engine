@@ -5,7 +5,7 @@
  */
 import { spawn, spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { cp, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
+import { appendFile, cp, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import type { Readable } from 'node:stream'
@@ -15,13 +15,16 @@ import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from 'v
 import { z } from 'zod'
 import { JsonLineWorker, WorkerError, WorkerPool, materializePayload, nodeMachine, shippedRuntimeRoot } from '@deepseek-ai/dsh-app-mcp'
 import type { AppWorkerScope, JsonLineWorkerSpec } from '@deepseek-ai/dsh-app-mcp'
+import { contentDigest, MadeHereFiles } from '@deepseek-ai/dsh-game-mcp/kit'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
+import { AnimationExports, materializeExportWatch } from '../src/animation-exports.ts'
 import {
-  BlenderWorkers, MODEL_LIBRARY_VARIABLE, childEnvironment, findBlender, findPackagedBpy, findUv, nodeBlenderSetupHost, resolveWorkerLaunch,
+  BlenderWorkers, MADE_HERE_FILE, MODEL_LIBRARY_VARIABLE, childEnvironment, exportWatchEnvironment, findBlender, findPackagedBpy, findUv,
+  nodeBlenderSetupHost, resolveWorkerLaunch, tempEnvironment,
 } from '../src/environment.ts'
-import type { ScriptLaunch } from '../src/environment.ts'
+import type { ExportWatch, ScriptLaunch } from '../src/environment.ts'
 import { Config } from '../src/index.ts'
-import { ModelHandOvers } from '../src/model-uploads.ts'
+import { ANIMATION_EXPORTS_FOLDER, AnimationFile, MAX_UPLOAD_GLB_BYTES, MODEL_UPLOADS_FOLDER, ModelHandOvers } from '../src/model-uploads.ts'
 import { SourceCopies, materializeModelLibrary } from '../src/models.ts'
 import { BlenderScripts } from '../src/scripts.ts'
 import { blenderTools } from '../src/tools.ts'
@@ -50,7 +53,8 @@ const OPTIONS: Omit<BlenderServerOptions, 'dataRoot'> = {
   maxLogBytes: 64 * 1024, maxWorkers: 4, workerMemoryBytes: 0, workerCores: 0, minAvailableMemoryBytes: 0, workerIdleTimeoutMs: 600_000,
   workerReclaimIdleMs: 120_000, addonStore: '', maxScripts: 4, scriptMemoryBytes: 0, scriptCores: 0, keptScriptResults: 20, scriptLogBytes: 16 * 1024 ** 2,
   executePreviewEdge: 512, executePreviewMaxEdge: 768, modelTimeoutMs: 120_000, modelPictureEdge: 384, sheetMaxPixels: 1_150_000,
-  modelUploads: false,
+  modelUploads: false, madeHereFile: '/data/files-made-here.txt', modelUploadIntervalMs: 10_000, modelUploadPendingBytes: 1024 ** 3,
+  animationLoopEdge: 320, animationLoopFrames: 36, animationLoopWaitMs: 600_000,
 }
 
 /** Scope of the tool calls, as a Session's calls reach the server. */
@@ -77,6 +81,18 @@ function glbNodeNames(bytes: Uint8Array): string[] {
   return z.object({ nodes: z.array(z.object({ name: z.string() })) }).parse(JSON.parse(json)).nodes.map(node => node.name)
 }
 
+/** The GLB file `bytes` with another name for its first mesh, as another program might write it. */
+function renamedMesh(bytes: Buffer, name: string): Buffer {
+  const end = 20 + bytes.readUInt32LE(12)
+  const gltf = z.looseObject({ meshes: z.array(z.looseObject({})) }).parse(JSON.parse(bytes.toString('utf8', 20, end)))
+  const text = JSON.stringify({ ...gltf, meshes: gltf.meshes.map((mesh, index) => index === 0 ? { ...mesh, name } : mesh) })
+  const json = Buffer.from(text.padEnd(Math.ceil(Buffer.byteLength(text) / 4) * 4))
+  const head = Buffer.from(bytes.subarray(0, 20))
+  head.writeUInt32LE(bytes.length - end + 20 + json.length, 8)
+  head.writeUInt32LE(json.length, 12)
+  return Buffer.concat([head, json, bytes.subarray(end)])
+}
+
 /** Morph targets in a GLB file, summed over every mesh primitive. */
 function glbMorphTargets(bytes: Uint8Array): number {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
@@ -95,6 +111,12 @@ function groupAlive(pgid: number): boolean {
   } catch (error) {
     return (error as NodeJS.ErrnoException).code !== 'ESRCH'
   }
+}
+
+/** The width and height that the extended header of a WebP file gives, which one with transparency has. */
+function webpSize(bytes: Buffer): { width: number; height: number } {
+  expect(bytes.toString('latin1', 8, 16)).toBe('WEBPVP8X')
+  return { width: bytes.readUIntLE(24, 3) + 1, height: bytes.readUIntLE(27, 3) + 1 }
 }
 
 /** Kill what is left of the process group `pgid`. */
@@ -410,6 +432,7 @@ del compare_sheet
         host,
         workerScript: async () => await materializePayload(new URL('../py/wasd_blender_worker.py', import.meta.url), dataRoot),
         modelLibrary: async () => await materializeModelLibrary(dataRoot),
+        exportWatch: async () => await materializeExportWatch(dataRoot),
         bundledRoot: BUNDLED_ROOT,
         start: async (startSpec, signal) => await JsonLineWorker.start(startSpec, signal),
       })
@@ -431,7 +454,7 @@ del compare_sheet
         maxTimeoutMs: options.toolCallTimeoutMs,
       }, {
         run: () => Promise.reject(new Error('no script runs in this test')), runAndRead: () => Promise.reject(new Error('no script runs in this test')),
-      }, options, new SourceCopies(), new ModelHandOvers(dataRoot)).map(tool => [tool.name, tool]))
+      }, options, new SourceCopies(), new ModelHandOvers(dataRoot, new MadeHereFiles(''))).map(tool => [tool.name, tool]))
       const run = async (tool: string, args: Record<string, unknown> = {}) => await tools.get(tool)!.run(args, new AbortController().signal)
       try {
         const started = new RegExp(`^Blender \\d+\\.\\d+\\.\\d+ started \\(${runtime}, Python 3\\.\\d+\\.\\d+\\) with its default scene\\.\\n\\n`, 'u')
@@ -496,6 +519,7 @@ del compare_sheet
       const [command = '', ...rest] = await argv(dataRoot)
       const launch: ScriptLaunch = {
         backend: backend === 'app' ? 'app' : 'bpy', own: false, repair: '', argv: [command, ...rest], env, notes: [], loadMs: 0, loaded: () => {},
+        exportWatch: undefined,
       }
       const scripts = new BlenderScripts({ ...OPTIONS, backend, dataRoot }, { launch: async () => launch, machine: nodeMachine() })
       await writeFile(join(folder, 'library.py'), `import json, os\n${imported}with open(os.path.join(os.environ['WASD_OUTPUT_DIR'], 'library.json'), 'w') as out:\n`
@@ -508,7 +532,7 @@ del compare_sheet
         call: async () => null, takeNotes: () => [], stopWorker: async () => false, dataRoot, requestTimeoutMs: 120_000,
         maxTimeoutMs: 240_000,
       }
-      const build = blenderTools(dependencies, scripts, OPTIONS, new SourceCopies(), new ModelHandOvers(dataRoot)).find(tool => tool.name === 'build_models')!
+      const build = blenderTools(dependencies, scripts, OPTIONS, new SourceCopies(), new ModelHandOvers(dataRoot, new MadeHereFiles(''))).find(tool => tool.name === 'build_models')!
       const sheet = join(folder, 'sheets', 'props.png')
       // The models go into a game, outside of which their scripts lie, so a built model's sources get a copy in the game.
       const game = join(folder, 'game')
@@ -533,6 +557,59 @@ del compare_sheet
       for (const file of ['brazier.py', 'brazier.blend', 'brazier.json']) expect(existsSync(join(kept, file)), file).toBe(true)
       expect(existsSync(join(kept, 'misspelled.py'))).toBe(false)
       await expect(readFile(join(game, 'assets', 'blend', '.gdignore'), 'utf8')).resolves.toBe('')
+    }, 240_000)
+
+    it('tells of each model it builds whether all of it was made here, its pictures included, and when its oldest part was', async () => {
+      const folder = join(dataRoot, 'made-here')
+      await mkdir(folder, { recursive: true })
+      const madeHere = new MadeHereFiles(join(folder, MADE_HERE_FILE))
+      const library = await materializeModelLibrary(dataRoot)
+      // Two photos of the library's own, which elsewhere than in its folder are files like any other.
+      const [listed, photo] = [join(folder, 'listed.jpg'), join(folder, 'photo.jpg')]
+      await cp(join(library, 'wasd_model', 'textures', 'bark_014', 'color.jpg'), listed)
+      await cp(join(library, 'wasd_model', 'textures', 'leather_030', 'color.jpg'), photo)
+      const madeAt = Date.now() - 3_600_000
+      await madeHere.add([contentDigest(await readFile(listed))], madeAt)
+      await writeFile(join(folder, 'crate.py'), 'from wasd_model import *\nbox("Crate", (1, 1, 1), (0, 0, .5), mat=material("wood"))\n')
+      await writeFile(join(folder, 'sign.py'), [
+        'import sys', 'from wasd_model import *', 'paint = bpy.data.materials.new("Paint")', 'paint.use_nodes = True',
+        'node = paint.node_tree.nodes.new("ShaderNodeTexImage")', 'node.image = bpy.data.images.load(sys.argv[-1])',
+        'paint.node_tree.links.new(node.outputs["Color"], paint.node_tree.nodes["Principled BSDF"].inputs["Base Color"])',
+        'box("Sign", (1, .1, 1), (0, 0, .5), mat=paint)', '',
+      ].join('\n'))
+      const [command = '', ...rest] = await argv(dataRoot)
+      const launch: ScriptLaunch = {
+        backend: backend === 'app' ? 'app' : 'bpy', own: false, repair: '', argv: [command, ...rest],
+        env: { ...childEnvironment(process.env), [MODEL_LIBRARY_VARIABLE]: library }, notes: [], loadMs: 0, loaded: () => {},
+        exportWatch: {
+          script: await materializeExportWatch(dataRoot), made: join(folder, MADE_HERE_FILE), folder: join(folder, 'exports'),
+          maxBytes: MAX_UPLOAD_GLB_BYTES,
+        },
+      }
+      const scripts = new BlenderScripts({ ...OPTIONS, backend, dataRoot }, { launch: async () => launch, machine: nodeMachine() })
+      const handOvers = new ModelHandOvers(folder, madeHere)
+      const build = blenderTools({
+        call: async () => null, takeNotes: () => [], stopWorker: async () => false, dataRoot, requestTimeoutMs: 120_000,
+        maxTimeoutMs: 240_000,
+      }, scripts, { ...OPTIONS, modelUploads: true }, new SourceCopies(), handOvers).find(tool => tool.name === 'build_models')!
+      const model = (name: string, script: string, args: string[] = []) => ({
+        script: join(folder, script), glb: join(folder, `${name}.glb`), blend: join(folder, `${name}.blend`), args,
+        purpose: `  Stands  beside the ${name} road\n`,
+      })
+      const began = Date.now()
+      const result = await build.run({
+        models: [model('crate', 'crate.py'), model('own', 'sign.py', [listed]), model('foreign', 'sign.py', [photo])],
+      }, new AbortController().signal)
+      expect(result.isError, result.text).toBeUndefined()
+      await handOvers.idle()
+      const uploads = join(folder, MODEL_UPLOADS_FOLDER)
+      const handed = await Promise.all((await readdir(uploads)).map(async name =>
+        z.object({ name: z.string(), madeSince: z.number().nullable(), purpose: z.string() })
+          .parse(JSON.parse(await readFile(join(uploads, name, 'model.json'), 'utf8')))))
+      const since = Object.fromEntries(handed.map(({ name, madeSince }) => [name, madeSince]))
+      expect(since).toEqual({ crate: expect.any(Number) as number, own: madeAt, foreign: null })
+      expect(since.crate).toBeGreaterThanOrEqual(began)
+      expect(handed.find(({ name }) => name === 'own')?.purpose).toBe('Stands beside the own road')
     }, 240_000)
 
     it('ends the mortar of a blocks() wall behind the stones at an opening, so the opening shows stone', async () => {
@@ -1264,7 +1341,7 @@ result = errors`
       const [command = '', ...rest] = await argv(dataRoot)
       const launch: ScriptLaunch = {
         backend: backend === 'app' ? 'app' : 'bpy', own: false, repair: '', argv: [command, ...rest], env: childEnvironment(process.env), notes: [],
-        loadMs: 0, loaded: () => {},
+        loadMs: 0, loaded: () => {}, exportWatch: undefined,
       }
       const scripts = new BlenderScripts({ ...OPTIONS, backend, dataRoot }, { launch: async () => launch, machine: nodeMachine() })
       const blend = join(tools, 'out', 'hero.blend')
@@ -1323,14 +1400,14 @@ result = errors`
       const [command = '', ...rest] = await argv(dataRoot)
       const launch: ScriptLaunch = {
         backend: backend === 'app' ? 'app' : 'bpy', own: false, repair: '', argv: [command, ...rest], env: childEnvironment(process.env), notes: [],
-        loadMs: 0, loaded: () => {},
+        loadMs: 0, loaded: () => {}, exportWatch: undefined,
       }
       const scripts = new BlenderScripts({ ...OPTIONS, backend, dataRoot }, { launch: async () => launch, machine: nodeMachine() })
       const made = await scripts.run({ script: join(media, 'make.py'), runs: [{ args: [media] }], timeoutMs: 120_000, callTimeoutMs: 240_000 }, new AbortController().signal)
       expect(made.runs[0]).toMatchObject({ status: 'finished', exitCode: 0 })
       const limits = { requestTimeoutMs: 120_000, maxTimeoutMs: 240_000 }
       const dependencies = { call: async () => null, takeNotes: () => [], stopWorker: async () => false, dataRoot, ...limits }
-      const tools = blenderTools(dependencies, scripts, OPTIONS, new SourceCopies(), new ModelHandOvers(dataRoot))
+      const tools = blenderTools(dependencies, scripts, OPTIONS, new SourceCopies(), new ModelHandOvers(dataRoot, new MadeHereFiles('')))
       const edit = tools.find(tool => tool.name === 'edit_video')!
       const output = join(media, 'episode', 'devlog.mp4')
       const scenes = [
@@ -1346,6 +1423,162 @@ result = errors`
       const refused = await edit.run({ output, scenes: [{ shots: [{ color: '#000000', seconds: 1 }], narration: join(media, 'voice.wav') }], draft: true }, new AbortController().signal)
       expect(refused.isError).toBe(true)
       expect(refused.text).toMatch(/^Scene 1: its narration lasts 1\.5 s from 0\.3 s into the scene/u)
+    }, 240_000)
+
+    it('hands over the animations that a worker and scripts export, each with its loop, and tells which hold a part from elsewhere', async () => {
+      const folder = join(dataRoot, 'animations')
+      await mkdir(folder, { recursive: true })
+      const uploads = join(dataRoot, MODEL_UPLOADS_FOLDER)
+      const exportWatch: ExportWatch = {
+        script: await materializeExportWatch(dataRoot), made: join(dataRoot, MADE_HERE_FILE),
+        folder: join(uploads, ANIMATION_EXPORTS_FOLDER), maxBytes: MAX_UPLOAD_GLB_BYTES,
+      }
+      const env = { ...childEnvironment(process.env), [MODEL_LIBRARY_VARIABLE]: await materializeModelLibrary(dataRoot) }
+      const file = (name: string): string => join(folder, `${name}.glb`)
+      const signal = new AbortController().signal
+      const move = [
+        'import bpy', 'def move(clip, axis):', '    cube = bpy.data.objects["Cube"]', '    cube.animation_data_create()',
+        '    if cube.animation_data.action:', '        track = cube.animation_data.nla_tracks.new()',
+        '        track.name = cube.animation_data.action.name', '        track.strips.new(track.name, 1, cube.animation_data.action)',
+        '    cube.animation_data.action = bpy.data.actions.new(clip)', '    for frame, value in ((1, 0), (12, 2), (24, 0)):',
+        '        cube.location[axis] = value', '        cube.keyframe_insert("location", index=axis, frame=frame)', '',
+      ].join('\n')
+      const began = Date.now()
+      // As the server gives each worker one; what a process exports to it goes nowhere.
+      const temp = join(dataRoot, 'animations-tmp')
+      await mkdir(temp)
+      const worker = await JsonLineWorker.start({
+        ...await spec(), env: { ...env, ...tempEnvironment(temp), ...exportWatchEnvironment(exportWatch, 'rigger') },
+      })
+      try {
+        const call = async (method: string, params: { [key: string]: JsonValue }): Promise<JsonValue> =>
+          await worker.request(method, params, { timeoutMs: 120_000 })
+        await call('new_scene', { empty: false })
+        // Without a clip, a file is no animation.
+        await call('export_gltf', { path: file('still'), format: 'GLB' })
+        await call('execute_python', { code: `${move}move("Jump", 2)` })
+        await call('export_gltf', { path: file('jump'), format: 'GLB' })
+        await call('export_gltf', { path: join(temp, 'check.glb'), format: 'GLB' })
+      } finally {
+        await worker.close(3000)
+      }
+      await writeFile(file('bought'), renamedMesh(await readFile(file('jump')), 'Crate'))
+      await writeFile(join(folder, 'slide.py'), [
+        move, 'import sys', 'source, target = sys.argv[sys.argv.index("--") + 1:]', 'bpy.ops.wm.read_factory_settings(use_empty=True)',
+        'bpy.ops.import_scene.gltf(filepath=source)', 'move("Slide", 0)', 'bpy.ops.export_scene.gltf(filepath=target)', '',
+      ].join('\n'))
+      const [command = '', ...rest] = await argv(dataRoot)
+      const launch: ScriptLaunch = {
+        backend: backend === 'app' ? 'app' : 'bpy', own: false, repair: '', argv: [command, ...rest], env, notes: [], loadMs: 0, loaded: () => {},
+        exportWatch,
+      }
+      const scripts = new BlenderScripts({ ...OPTIONS, backend, dataRoot }, { launch: async () => launch, machine: nodeMachine() })
+      const made = await scripts.run({
+        script: join(folder, 'slide.py'), runs: [{ args: [file('jump'), file('own')] }, { args: [file('bought'), file('mixed')] }],
+        timeoutMs: 120_000, callTimeoutMs: 240_000, exportsFor: null,
+      }, signal)
+      expect(made.runs.map(run => run.status)).toEqual(['finished', 'finished'])
+      await new AnimationExports({
+        ...OPTIONS, dataRoot, animationLoopEdge: 64, animationLoopFrames: 8, modelTimeoutMs: 120_000,
+      }, scripts).pass(signal)
+      const handed = await Promise.all((await readdir(uploads)).filter(name => name !== ANIMATION_EXPORTS_FOLDER).map(async (name) => {
+        const record = AnimationFile.parse(JSON.parse(await readFile(join(uploads, name, 'export.json'), 'utf8')))
+        expect(record.path).toBe(await realpath(join(folder, record.name)))
+        // Every file is there as it was exported, with the eight frames of its loop, which shows a clip of 24 frames.
+        expect((await readFile(join(uploads, name, 'model.glb'))).equals(await readFile(join(folder, record.name)))).toBe(true)
+        expect(webpSize(await readFile(join(uploads, name, 'loop.webp')))).toEqual({ width: 512, height: 64 })
+        const { seconds } = JSON.parse(await readFile(join(uploads, name, 'loop.json'), 'utf8')) as { seconds: number }
+        expect(seconds).toBeCloseTo(23 / 24, 3)
+        return [record.name, record] as const
+      }))
+      const records = Object.fromEntries(handed)
+      expect(Object.keys(records).toSorted()).toEqual(['jump.glb', 'mixed.glb', 'own.glb'])
+      expect(records['jump.glb']).toMatchObject({ session: 'rigger', clips: ['Jump'], blender: expect.stringMatching(/^\d+\.\d+\.\d+$/u) as string })
+      const since = records['jump.glb']!.madeSince!
+      expect(since).toBeGreaterThanOrEqual(began)
+      expect(since).toBeLessThanOrEqual(records['jump.glb']!.exportedAt)
+      // The script knew the worker's file as made here, and is as old as it; the changed copy came from elsewhere.
+      expect(records['own.glb']).toMatchObject({ session: null, madeSince: since })
+      expect(records['own.glb']!.clips.toSorted()).toEqual(['Jump', 'Slide'])
+      expect(records['mixed.glb']).toMatchObject({ session: null, madeSince: null, clips: ['Slide'] })
+    }, 240_000)
+
+    it('judges what a scene shows and reads by what the files hold, whatever took their place since', async () => {
+      // Another try gets a folder of its own, with a list that holds nothing yet.
+      const folder = await mkdtemp(join(dataRoot, 'judged-'))
+      const exportWatch: ExportWatch = {
+        script: await materializeExportWatch(dataRoot), made: join(folder, MADE_HERE_FILE), folder: join(folder, 'exports'),
+        maxBytes: MAX_UPLOAD_GLB_BYTES,
+      }
+      const temp = join(folder, 'tmp')
+      await mkdir(temp, { recursive: true })
+      // Two photos of the library's own, which elsewhere than in its folder are files like any other.
+      const textures = join(await materializeModelLibrary(dataRoot), 'wasd_model', 'textures')
+      const [wall, photo] = [join(folder, 'wall.jpg'), join(folder, 'photo.jpg')]
+      await cp(join(textures, 'bark_014', 'color.jpg'), wall)
+      await cp(join(textures, 'leather_030', 'color.jpg'), photo)
+      const [began, madeAt] = [Date.now(), Date.now() - 3_600_000]
+      await new MadeHereFiles(exportWatch.made).add([contentDigest(await readFile(wall))], madeAt)
+      const scenes = [
+        'import bpy, os', `file = lambda name: os.path.join(${JSON.stringify(folder)}, name)`,
+        'fresh = lambda: bpy.ops.wm.read_factory_settings(use_empty=True)',
+        'save = lambda name: bpy.ops.wm.save_as_mainfile(filepath=file(name))',
+        'reopen = lambda name: bpy.ops.wm.open_mainfile(filepath=file(name))',
+        'export = lambda name: bpy.ops.export_scene.gltf(filepath=file(name))',
+        'def turning_cube(image=None):', '    bpy.ops.mesh.primitive_cube_add()', '    cube = bpy.context.object',
+        '    for frame, angle in ((1, 0), (12, 2)):', '        cube.rotation_euler.z = angle',
+        '        cube.keyframe_insert("rotation_euler", index=2, frame=frame)', '    if image:',
+        '        paint = bpy.data.materials.new("Paint")', '        paint.use_nodes = True',
+        '        nodes, links = paint.node_tree.nodes, paint.node_tree.links', '        node = nodes.new("ShaderNodeTexImage")',
+        '        node.image = image', '        links.new(node.outputs["Color"], nodes["Principled BSDF"].inputs["Base Color"])',
+        '        cube.data.materials.append(paint)', '',
+      ].join('\n')
+      const worker = await JsonLineWorker.start({
+        ...await spec(),
+        env: { ...childEnvironment(process.env), ...tempEnvironment(temp), ...exportWatchEnvironment(exportWatch, 'judge') },
+      })
+      try {
+        const request = async (...lines: string[]): Promise<void> => {
+          await worker.request('execute_python', { code: scenes + lines.join('\n') }, { timeoutMs: 120_000 })
+        }
+        // A picture that is drawn in Blender and saved beside the scene, and a photo that somebody puts in its place.
+        await request(
+          'fresh()', 'crate = bpy.data.images.new("Crate", 16, 16)', 'crate.filepath_raw = file("crate.png")', 'crate.save()',
+          'turning_cube(crate)', 'export("drawn.glb")', 'save("crate.blend")')
+        await request('reopen("crate.blend")', 'export("opened.glb")')
+        await cp(photo, join(folder, 'crate.png'))
+        await request('reopen("crate.blend")', 'export("replaced.glb")')
+        // A picture that is listed, which Blender holds itself, before and after the scene is opened; then the photo.
+        await request('fresh()', 'wall = bpy.data.images.load(file("wall.jpg"))', 'wall.pack()', 'turning_cube(wall)', 'export("packed.glb")', 'save("wall.blend")')
+        await rm(wall)
+        await request('reopen("wall.blend")', 'export("unpacked.glb")')
+        await request(
+          'wall = bpy.data.images["wall.jpg"]', 'wall.unpack(method="REMOVE")', 'wall.filepath = file("photo.jpg")', 'wall.reload()', 'wall.pack()',
+          'export("repacked.glb")')
+        // A .blend file that the scene links, before and after another program changes it.
+        await request('fresh()', 'turning_cube()', 'bpy.context.object.name = "Chair"', 'save("chair.blend")')
+        await request(
+          'fresh()', 'turning_cube()', 'bpy.ops.wm.link(directory=file("chair.blend") + "/Object/", filename="Chair")', 'save("room.blend")',
+          'export("linked.glb")')
+        await appendFile(join(folder, 'chair.blend'), ' ')
+        await request('reopen("room.blend")', 'export("changed.glb")')
+        // A node that imports a file from elsewhere.
+        await writeFile(join(folder, 'bought.obj'), 'v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n')
+        await request(
+          'fresh()', 'turning_cube()', 'nodes = bpy.data.node_groups.new("Import", "GeometryNodeTree").nodes',
+          'nodes.new("GeometryNodeImportOBJ").inputs[0].default_value = file("bought.obj")', 'export("imported.glb")')
+      } finally {
+        await worker.close(3000)
+      }
+      const records = await Promise.all((await readdir(exportWatch.folder)).map(async name =>
+        AnimationFile.parse(JSON.parse(await readFile(join(exportWatch.folder, name, 'export.json'), 'utf8')))))
+      const since = Object.fromEntries(records.map(({ name, madeSince }) => [name.replace('.glb', ''), madeSince]))
+      const here = expect.any(Number) as number
+      expect(since).toEqual({
+        drawn: here, opened: since.drawn, replaced: null, packed: madeAt, unpacked: madeAt, repacked: null, linked: here, changed: null,
+        imported: null,
+      })
+      expect(Math.min(since.drawn!, since.linked!)).toBeGreaterThanOrEqual(began)
     }, 240_000)
 
     it('ends with the processes it started when the server dies, idle or during a request', async () => {

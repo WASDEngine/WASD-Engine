@@ -38,6 +38,7 @@ import { WASDENGINE_CHECKOUT_QUESTION_MESSAGES } from '../src/client/locales/was
 import { WASDENGINE_CANCEL_QUESTION_MESSAGES } from '../src/client/locales/wasdengine-cancel-question.ts'
 import { WASDENGINE_QUESTION_CARD_MESSAGES } from '../src/client/locales/wasdengine-question-card.ts'
 import { WASDENGINE_RESUBSCRIBE_MESSAGES } from '../src/client/locales/wasdengine-resubscribe.ts'
+import { WASDENGINE_ASSET_LIBRARY_MESSAGES } from '../src/client/locales/wasdengine-asset-library.ts'
 import { WASDENGINE_LOW_CREDITS_MESSAGES } from '../src/client/locales/wasdengine-low-credits.ts'
 import { brandAccountDictionaries, withWasdengineMessages } from '../src/client/wasdengine-copy.ts'
 import css from '../src/client/wasdengine-allowance.module.css'
@@ -887,6 +888,7 @@ describe('WASD Engine account messages', () => {
         ...WASDENGINE_BUY_MORE_MESSAGES.en, ...WASDENGINE_FIRST_RUN_OFFER_MESSAGES.en, ...WASDENGINE_USAGE_RESET_MESSAGES.en,
         ...WASDENGINE_GAME_SERVERS_MESSAGES.en, ...WASDENGINE_CHECKOUT_QUESTION_MESSAGES.en, ...WASDENGINE_CANCEL_QUESTION_MESSAGES.en,
         ...WASDENGINE_QUESTION_CARD_MESSAGES.en, ...WASDENGINE_RESUBSCRIBE_MESSAGES.en, ...WASDENGINE_LOW_CREDITS_MESSAGES.en,
+        ...WASDENGINE_ASSET_LIBRARY_MESSAGES.en,
       })
     expect(() => withWasdengineMessages({ en: { allowanceRefreshes: 'Renews {date}' } }))
       .toThrow('WASD Engine account messages: en already has a message allowanceRefreshes')

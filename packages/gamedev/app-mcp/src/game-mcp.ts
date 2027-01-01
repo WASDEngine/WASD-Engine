@@ -8,8 +8,8 @@
  * pass different names. The provider's guide, which `search_game_tools` returns, says so. A relative path in a call
  * starts from that folder, or, in a call without it, from the project folder that the agent's calls of any game tool
  * named, as long as it is certain which. The tools whose makers the plugin asks for (`makers.ts`) take a third, `model`,
- * the name of the AI model the agent is, which the server never receives; each of their calls is reported to the plugin
- * as its execution starts.
+ * the name of the AI model the agent is, which the server never receives; each of their calls, and of the tools that the
+ * plugin wants reported besides, is reported to the plugin as its execution starts.
  *
  * @module
  */
@@ -160,7 +160,8 @@ const MODEL_PARAMETER = {
 
 /**
  * The input schema of one offered tool: the server's schema with `session` and `project` added, and `model` for a tool
- * whose makers the plugin asks for.
+ * whose makers the plugin asks for. The schema requires `model`, since agents leave out what they may leave out, while
+ * a call without it runs all the same ({@link takeModel}): its maker is then unknown.
  * @param definition - the tool that the MCP client registered.
  * @param identity - the application's display name.
  * @param namesModel - whether the tool takes `model`.
@@ -169,8 +170,10 @@ const MODEL_PARAMETER = {
 function offeredSchema(definition: ToolDefinition, identity: Pick<AppGameMcpIdentity, 'title'>, namesModel: boolean): JsonObject {
   // The MCP client registers the server's input schema, a JSON object schema, as the definition's parameters.
   const schema = definition.parameters as JsonObject
-  const properties = isRecord(schema.properties) ? schema.properties : {}
-  return { ...schema, properties: { ...properties, ...sessionParameters(identity), ...namesModel ? { model: MODEL_PARAMETER } : {} } }
+  const properties = { ...isRecord(schema.properties) ? schema.properties : {}, ...sessionParameters(identity) }
+  if (!namesModel) return { ...schema, properties }
+  const required = Array.isArray(schema.required) ? schema.required : []
+  return { ...schema, properties: { ...properties, model: MODEL_PARAMETER }, required: [...required, 'model'] }
 }
 
 /** What the calls of one app's offered tools share. */
@@ -245,7 +248,7 @@ function takeModel(args: JsonObject): { readonly rest: JsonObject; readonly mode
 }
 
 /**
- * The definition of a tool whose makers the plugin asks for, as connected agents' calls run it: each call that
+ * The definition of a tool whose calls the plugin wants reported, as connected agents' calls run it: each call that
  * `prepare` prepared is reported to `makers` once its execution starts, with the Session it runs as, and ends when the
  * execution does. A call cancelled before its execution starts ends there, never sent to the server, and counts as one
  * that did not run, as a Session's call that ends with `ABORTED_BEFORE_DISPATCH` does.
@@ -284,8 +287,8 @@ function reportingDefinition(
  * Offer an app MCP server's tools to connected agents while WASD Engine's MCP server exists. Each tool takes the
  * server's parameters, which must not include `session` or `project`, and those two, which choose the Session whose
  * worker runs the call and the folder where relative paths start (see the module documentation). Each call waits for
- * `ready` first. A tool whose makers the plugin asks for also takes `model`, and each of its calls is reported to
- * `makers` as its execution starts.
+ * `ready` first. A tool whose makers the plugin asks for also takes `model`. Each of its calls, and of a tool that is
+ * also reported, is reported to `makers` as its execution starts.
  * @param ctx - plugin context that injects `mcpManager`.
  * @param serverName - the server's MCP manager name.
  * @param identity - provider id, display name, description, and instructions.
@@ -301,22 +304,27 @@ export function offerAppTools(
   const scope: CallScope = { paths: new Set(calls.pathArguments), projects: new Map() }
   // The maker of each call that prepare prepared and whose execution has not started, under its arguments.
   const prepared = new WeakMap<object, AppToolMaker>()
+  // The model that each agent named in its calls so far, under its id; empty once it named different ones.
+  const named = new Map<string, string>()
   ctx.inject(['gameMcp', 'tools'], (inner) => {
     const tools = (): GameMcpTool[] => inner.tools.getAll()
       .filter(definition => definition.name.startsWith(prefix))
       .map((definition) => {
         const tool = definition.name.slice(prefix.length)
-        const asking = makers?.tools.includes(tool) === true ? makers : undefined
+        const asking = makers?.tools.includes(tool) === true
+        const reporting = asking || makers?.alsoReported?.includes(tool) === true ? makers : undefined
         return {
           name: `${identity.id}_${tool}`,
-          definition: asking === undefined ? definition : reportingDefinition(definition, tool, asking, prepared),
-          inputSchema: offeredSchema(definition, identity, asking !== undefined),
+          definition: reporting === undefined ? definition : reportingDefinition(definition, tool, reporting, prepared),
+          inputSchema: offeredSchema(definition, identity, asking),
           prepare: async (args, call) => {
             await ready?.(call.signal)
-            if (asking === undefined) return await prepareCall(args, call, scope)
-            const { rest, model } = takeModel(args)
+            if (reporting === undefined) return await prepareCall(args, call, scope)
+            const { id, title } = call.client
+            const { rest, model } = asking ? takeModel(args) : { rest: args, model: '' }
             const made = await prepareCall(rest, call, scope)
-            prepared.set(made.args, { model, agent: call.client.title })
+            if (model !== '') named.set(id, (named.get(id) ?? model) === model ? model : '')
+            prepared.set(made.args, { model: asking ? model : named.get(id) ?? '', agent: title })
             return model === '' ? made : { ...made, model }
           },
           content: value => appToolContent(value),

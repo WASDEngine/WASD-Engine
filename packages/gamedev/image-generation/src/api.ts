@@ -11,7 +11,9 @@
 import { z } from 'zod'
 import type { Dispatcher } from 'undici'
 import { HarnessError } from '@deepseek-ai/dsh-error'
-import { fetchFailureText, gatewayStatusFailure, requestNeverSent, retryAfterSeconds, type GatewayPauses, type SetFailure } from '@deepseek-ai/dsh-game-mcp/kit'
+import {
+  assetFileHeaders, fetchFailureText, gatewayStatusFailure, requestNeverSent, retryAfterSeconds, type GatewayPauses, type SetFailure,
+} from '@deepseek-ai/dsh-game-mcp/kit'
 import { deadline, timeoutOf } from '@deepseek-ai/dsh-timeout'
 import { IMAGE_ERROR, type ImageErrorCode } from './errors.ts'
 import type { GeneratedImage, ImageAspectRatio, ImageFormat, ImageSize, PixelSize, SentImage } from './types.ts'
@@ -30,6 +32,12 @@ const ANSWER_TIMEOUT = 'IMAGE_GENERATION_TIMEOUT'
  * answering in its place does not set.
  */
 const REQUEST_ID_HEADER = 'x-request-id'
+
+/**
+ * The header that tells the API that an image holds nothing from outside WASD Engine, with how many seconds ago its
+ * oldest part was made. The account's Asset Library on the site shares no image that is made from others without it.
+ */
+const MADE_HERE_HEADER = 'x-wasd-asset-made-here'
 
 /** Id of the model of an answer without `x-image-model`: the only one that the API used before it named its models. */
 const UNNAMED_MODEL = 'gemini-nano-banana-3'
@@ -211,6 +219,15 @@ export interface GenerationRequest {
   readonly exact: PixelSize | undefined
   /** The type that the file is saved as, for a model that makes any type; every other one answers with its own. */
   readonly format: ImageFormat
+  /** Absolute path of the file that the image is saved to, of which the API learns only codes (`assetFileHeaders`). */
+  readonly savedTo?: string
+  /** What the game needs the image for, or undefined when the agent did not say. */
+  readonly purpose?: string | undefined
+  /**
+   * When the oldest part of the image was made, in milliseconds since 1970, which is the present for one made from no
+   * other image; undefined for an image made from one that holds something from outside WASD Engine, such as a photo.
+   */
+  readonly madeSince?: number | undefined
 }
 
 /** The API's error answer, as it words every error it makes itself. */
@@ -303,7 +320,13 @@ export class ImageApi {
       ...request.exact === undefined ? {} : { width: request.exact.width, height: request.exact.height },
       // Left out for a PNG, the API's default where a model makes any type, and for a transparent image, always a PNG.
       ...request.transparent || request.format === 'png' ? {} : { format: request.format },
+      ...request.purpose === undefined ? {} : { purpose: request.purpose },
     }
+    const file = request.savedTo === undefined ? {} : await assetFileHeaders(request.savedTo)
+    // Without this header the API takes an image that it makes from others for one with something from outside.
+    const madeHere = request.madeSince === undefined
+      ? {}
+      : { [MADE_HERE_HEADER]: String(Math.max(0, Math.ceil((Date.now() - request.madeSince) / 1000))) }
     let response: Response
     // The time limit covers the wait for the answer alone: its timer is cleared once the answer arrives, and the body,
     // which the API charged when it answered with an image, then follows the caller's signal.
@@ -313,7 +336,7 @@ export class ImageApi {
         method: 'POST',
         redirect: 'error',
         signal: answer.signal,
-        headers: { 'x-dsh-auth-token': access.token, 'accept': 'image/*', 'content-type': 'application/json' },
+        headers: { 'x-dsh-auth-token': access.token, 'accept': 'image/*', 'content-type': 'application/json', ...file, ...madeHere },
         body: JSON.stringify(body),
       })
     } catch (error) {

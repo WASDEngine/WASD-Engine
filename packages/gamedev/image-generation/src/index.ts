@@ -15,7 +15,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
 import type {} from '@deepseek-ai/dsh-deepseek-account'
-import { accountAccess, createLimiter, gatewayOrigin, modelSeesImages, sessionFiles } from '@deepseek-ai/dsh-game-mcp/kit'
+import { accountAccess, createLimiter, gatewayOrigin, MadeHereFiles, modelSeesImages, sessionFiles } from '@deepseek-ai/dsh-game-mcp/kit'
 import type {} from '@deepseek-ai/dsh-llm'
 import type {} from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-working-directory'
@@ -49,6 +49,12 @@ export interface Config {
    * pictures of sets outside game projects.
    */
   dataRoot: string
+  /**
+   * Absolute path of the list of the files that WASD Engine's tools made, which every plugin that makes or downloads
+   * such files shares; an image made from others goes on it, and into the Asset Library for other people, only when each
+   * of those is on it. Empty for no list, with which every image made from others counts as holding something from outside.
+   */
+  madeHereFile: string
   /** How long one request waits for the API's answer; the API waits up to 300 s for Google. */
   generationTimeoutMs: number
   /**
@@ -79,6 +85,7 @@ export interface Config {
 export const Config: z<Partial<Config> & Pick<Config, 'dataRoot'>, Config> = z.object({
   apiOrigin: z.string().pattern(/^https?:\/\/\S+$/u).default('https://api.wasdengine.com'),
   dataRoot: z.string().min(1).required(),
+  madeHereFile: z.string().default(''),
   generationTimeoutMs: z.natural().min(1).max(MAX_TIMER_DELAY_MS).default(330_000),
   batchTimeoutMs: z.natural().min(1).max(MAX_TIMER_DELAY_MS).default(900_000),
   maxItems: z.natural().min(1).max(64).default(48),
@@ -124,11 +131,15 @@ function sessionSurface(ctx: Context): ImageToolSurface {
  * what the data folder kept longer than `keepDays`.
  * @param ctx - plugin context with the tool registry and the working directory service.
  * @param config - validated configuration.
- * @throws Error when `dataRoot` is not an absolute path, when `batchTimeoutMs` leaves no time to start an image, or
- * when `apiOrigin` is not an HTTP or HTTPS origin.
+ * @throws Error when `dataRoot` or `madeHereFile` is not an absolute path, when `batchTimeoutMs` leaves no time to start
+ * an image, or when `apiOrigin` is not an HTTP or HTTPS origin.
  */
 export function apply(ctx: Context, config: Config): void {
   if (!isAbsolute(config.dataRoot)) throw new Error(`Image generation plugin: dataRoot must be an absolute path, got ${JSON.stringify(config.dataRoot)}.`)
+  if (config.madeHereFile !== '' && !isAbsolute(config.madeHereFile)) {
+    throw /* plain-error: plugin load-time config validation matching sibling checks. */ new Error(
+      `Image generation plugin: madeHereFile must be an absolute path, got ${JSON.stringify(config.madeHereFile)}.`)
+  }
   if (config.batchTimeoutMs <= config.generationTimeoutMs + FINISH_MARGIN_MS) {
     throw new Error(`Image generation plugin: batchTimeoutMs (${String(config.batchTimeoutMs)}) must exceed generationTimeoutMs `
       + `(${String(config.generationTimeoutMs)}) by more than ${String(FINISH_MARGIN_MS)}, the time a call keeps to save its files.`)
@@ -151,6 +162,7 @@ export function apply(ctx: Context, config: Config): void {
     busyWaitMs: config.busyWaitMs,
     previewEdge: config.previewEdge,
     data,
+    madeHere: new MadeHereFiles(config.madeHereFile),
     maxItems: config.maxItems,
     sheetEnlargeEdge: config.sheetEnlargeEdge,
     file: sessionFiles(ctx),

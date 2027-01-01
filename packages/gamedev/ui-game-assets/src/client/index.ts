@@ -8,13 +8,16 @@
  * cannot lead a read out of. The plugin also answers the agent's asset tools: it draws an asset for a
  * `game-assets/render` request of a Session it may read, inside the folder the request names, and opens an asset in the
  * Session's Assets tab for `game-assets/reveal`. It also draws the art of the Desktop introduction's welcome step, a
- * game level under construction that answers the pointer, from the same chunk.
+ * game level under construction that answers the pointer, from the same chunk. Beside the project's own assets stands
+ * the Asset Library's tab, `asset-library`, once the signed-in account may use the library that
+ * `@deepseek-ai/dsh-asset-library` asks: a search whose assets show in the same views and go into the project.
  */
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
-// Type-only: the ctx.remote merge with the `workspaceFiles` namespace and the forwarded events, the `file` resource
-// protocol, the sessions service, the right Sidebar's registry and seats, and the Desktop introduction's welcome art
-// slot.
+// Type-only: the ctx.remote merge with the `workspaceFiles` namespace and the forwarded events, what the window's Peer
+// may call, the `file` resource protocol, the sessions service, the right Sidebar's registry and seats, and the Desktop
+// introduction's welcome art slot.
+import type {} from '@deepseek-ai/dsh-api-remote-access/client'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-api-session-controller/client'
 import type {} from '@deepseek-ai/dsh-api-workspace-files/client'
@@ -24,14 +27,17 @@ import type {} from '@deepseek-ai/dsh-client-ui-settings-account/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import { sessionDirectory } from '@deepseek-ai/dsh-api-session-controller/client/directories'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { AssetGrid } from '@deepseek-ai/dsh-game-assets/types'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { RemoteError, type RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import { fileAddressFor } from '@deepseek-ai/dsh-util-workspace-path'
 import { answerRender, canDrawModels, drawWeight, HEAD_BYTES, type AgentRenderSources } from './agent.ts'
 import { MAX_TEXT_BYTES, type AnimationSources } from './animations2d.ts'
-import { AssetsTab, AssetsTabTitle, type AssetsTabInjected } from './AssetsTab.tsx'
+import { AssetsTab, AssetsTabTitle, type AssetsTabInjected, type ViewerLimits } from './AssetsTab.tsx'
 import { AssetsGlyph } from './icon.tsx'
+import { LIBRARY_INJECT, mountLibrary } from './library/mount.ts'
+import { assetLibraryRemote } from './library/remote.ts'
 import { WelcomeArt } from './WelcomeArt.tsx'
 import { de, en, es, fr, ja, NS, pt, ru, zh } from './locales.ts'
 import { DrawQueue } from './queue.ts'
@@ -39,6 +45,7 @@ import { readAsset, readHead, relatedUrl, type AssetFile } from './read.ts'
 import { childPath, revealTab, sessionStates, type ListFolder } from './project-tab.ts'
 import { scanAssets, type AssetScan, type ScanLimits } from './scan.ts'
 import { AssetsSource } from './source.ts'
+import { TAB_KIND } from './tab-kinds.ts'
 import { ProjectWalks } from './walks.ts'
 
 export type { AssetsTabInjected, AssetsTabProps, ViewerLimits } from './AssetsTab.tsx'
@@ -54,8 +61,7 @@ export type { FolderNode, KindFilter, TreeRow } from './tree.ts'
 /** Registry id of the Assets tab type, also its slot key. */
 export const TAB_ID = '@deepseek-ai/dsh-client-ui-game-assets'
 
-/** Kind of the Assets tab. */
-export const TAB_KIND = 'assets'
+export { TAB_KIND } from './tab-kinds.ts'
 
 export { REVEAL_WAIT_MS } from './project-tab.ts'
 
@@ -103,7 +109,7 @@ export const Config: z<Config, Required<Config>> = z.object({
   maxAgentDrawBytes: z.natural().min(1).default(64 * 1024 * 1024),
 })
 
-/** Browser services the tab needs. */
+/** Browser services the Assets tab needs; the Asset Library's part waits for more by itself. */
 export const inject = ['slots', 'locale', 'sidebarRightTabs', 'sessions', 'remote', 'remote.workspaceFiles']
 
 /**
@@ -188,11 +194,14 @@ export function apply(ctx: Context, config: Required<Config> = Config({})): void
     relatedUrl: (path, reference) => relatedUrl(document.baseURI, root, path, reference, maxBytes),
     viewer,
   })
+  /** Whether the Asset Library is offered to the signed-in account; false until its part of the plugin says so. */
+  const libraryOffered = createSnapshotStore(false)
+  const viewerLimits: ViewerLimits = { maxPreviewBytes: config.maxPreviewBytes, maxDecodedPixels: config.maxDecodedPixels }
   const tabFace = (scopeKey: string): AssetsTabInjected => {
     const sessionId = brandString<SessionId>(scopeKey)
     const source = sourceOf(sessionId)
     return {
-      hooks: { scan: source.scanState, view: source.view },
+      hooks: { scan: source.scanState, view: source.view, library: libraryOffered },
       rescan: () => { source.rescan() },
       refresh: () => { source.refresh() },
       select: (path, ask) => { source.select(path, ask) },
@@ -213,7 +222,7 @@ export function apply(ctx: Context, config: Required<Config> = Config({})): void
         readOf(sessionId),
         async signal => source.scanState.getSnapshot().scan ?? await walks.get(sessionId, walks.ticket(), signal),
       ),
-      limits: { maxPreviewBytes: config.maxPreviewBytes, maxDecodedPixels: config.maxDecodedPixels },
+      limits: viewerLimits,
       takeNavigation: (tabId, revision) => source.takeNavigation(tabId, revision),
     }
   }
@@ -231,6 +240,9 @@ export function apply(ctx: Context, config: Required<Config> = Config({})): void
   ctx.slots.inject('sidebar.right.pane.tab.title', () => ctx.slots.register({
     name: 'sidebar.right.pane.tab.title', key: TAB_ID, locale: NS,
   }, AssetsTabTitle))
+  // The library's part has a fiber of its own, so the Assets tab neither waits for its Remote nor fails with it.
+  ctx.inject([...LIBRARY_INJECT], scope =>
+    mountLibrary(scope, assetLibraryRemote, { folderOf, offered: libraryOffered, limits: viewerLimits }))
   // The Desktop introduction's welcome step shows a game level under construction, which the viewers' chunk draws.
   ctx.slots.inject('settings.account.onboarding.welcome-art', () => ctx.slots.register({
     name: 'settings.account.onboarding.welcome-art',

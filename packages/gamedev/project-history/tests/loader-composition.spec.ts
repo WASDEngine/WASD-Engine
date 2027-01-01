@@ -260,9 +260,9 @@ describe.skipIf(git === undefined)('project history in a Loader-booted compositi
     await mkdir(work, { recursive: true })
     await writeFile(join(work, 'project.godot'), 'config_version=5\n')
     await writeFile(join(work, 'player.gd'), 'extends Node\n')
-    // A game's add-on records, credits, and record of its music's models are its files, also where it lies in a folder
-    // below with a Git repository of its own; the rest of WASD Engine's folder and Godot's cache are not.
-    const records = ['addon-files.json', 'addon-settings.json', 'addons.json', 'credits.json', 'music.json'].map(name => `.wasdengine/${name}`)
+    // A game's add-on records, credits, and records of its library assets and its music's models are its files, also where
+    // it lies in a folder below with a Git repository of its own; the rest of WASD Engine's folder and Godot's cache are not.
+    const records = ['addon-files.json', 'addon-settings.json', 'addons.json', 'credits.json', 'library.json', 'music.json'].map(name => `.wasdengine/${name}`)
     for (const game of [work, join(work, 'demo')]) {
       for (const folder of ['.godot', '.wasdengine/web']) await mkdir(join(game, folder), { recursive: true })
       for (const name of [...records, '.wasdengine/export-cache.json', '.wasdengine/web/index.pck', '.godot/uid_cache.bin']) {

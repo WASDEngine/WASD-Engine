@@ -1,4 +1,7 @@
-/** Body and chip title of the Assets tab: the asset picker and refresh control above the selected asset's viewer. */
+/**
+ * Body and chip title of the Assets tab: the asset picker, the refresh control, and, where the Asset Library is offered,
+ * the way to it, above the selected asset's viewer.
+ */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Button, IconRefreshOutlineRegular, StateDot, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -9,10 +12,12 @@ import { AssetPicker } from './AssetPicker.tsx'
 import { AssetViewer } from './AssetViewer.tsx'
 import { formatOf } from './formats.ts'
 import { AssetsGlyph } from './icon.tsx'
+import { LibraryGlyph } from './library/icon.tsx'
 import type { NS } from './locales.ts'
 import type { AssetFile } from './read.ts'
 import type { AssetEntry, AssetScan } from './scan.ts'
 import type { ScanState, ViewAsk, ViewState } from './source.ts'
+import { LIBRARY_TAB_KIND } from './tab-kinds.ts'
 import type { KindFilter } from './tree.ts'
 import css from './AssetsTab.module.css'
 
@@ -26,8 +31,15 @@ export interface ViewerLimits {
 
 /** Business face of the Assets tab body, bound to one Session. */
 export interface AssetsTabInjected {
-  /** The project scan and the reader's choices; the renderer binds them as `useScan` and `useView`. */
-  readonly hooks: { readonly scan: HostObservable<ScanState>; readonly view: HostObservable<ViewState> }
+  /**
+   * The project scan, the reader's choices, and whether the Asset Library is offered; the renderer binds them as
+   * `useScan`, `useView`, and `useLibrary`.
+   */
+  readonly hooks: {
+    readonly scan: HostObservable<ScanState>
+    readonly view: HostObservable<ViewState>
+    readonly library: HostObservable<boolean>
+  }
   /** Scan the project now, unless a scan runs. */
   readonly rescan: () => void
   /** Scan the project unless the latest scan is fresh or one runs. */
@@ -105,11 +117,12 @@ export function selectedAsset(path: string | undefined, scan: AssetScan | undefi
  * @returns the tab body.
  */
 export function AssetsTab({
-  useResource, useTabInfo, useScan, useView, rescan, refresh, select, setOpen, setFilter, read, relatedUrl, fileAddress, animations,
-  limits, takeNavigation, t,
+  useResource, useTabInfo, useScan, useView, useLibrary, rescan, refresh, select, setOpen, setFilter, read, relatedUrl, fileAddress,
+  animations, limits, takeNavigation, t,
 }: AssetsTabProps): ReactNode {
   const scanState = useScan(state => state)
   const view = useView(state => state)
+  const library = useLibrary(offered => offered)
   const [pickerOpen, setPickerOpen] = useState(false)
   const [reloads, setReloads] = useState(0)
   // An agent's ask for an animation the image's animations lack, which a Godot file newer than the scan may define,
@@ -127,7 +140,8 @@ export function AssetsTab({
     setReloads(count => count + 1)
   }, [scanState])
   useEffect(() => { refresh() }, [refresh])
-  const { id: tabId, navigation, visible } = useTabInfo().tab
+  const { id: tabId, navigation, visible, actions } = useTabInfo().tab
+  const openLibrary = useCallback((): void => { actions.openTab(LIBRARY_TAB_KIND) }, [actions])
   // Each navigation that names an asset selects it once, also when the body mounts after it.
   useEffect(() => {
     if (!takeNavigation(tabId, navigation.revision)) return
@@ -156,25 +170,26 @@ export function AssetsTab({
         </div>
       )
       : <div className={css.centered} role="status" aria-label={t('picker.scanning')}><StateDot state="ongoing" /></div>
+  } else if (selected === undefined && scan.assets.length === 0) {
+    content = (
+      <div className={css.centered}>
+        <AssetsGlyph size={28} className={css.emptyGlyph} />
+        <p className={css.title}>{t('state.empty.title')}</p>
+        <p className={css.message}>{t('state.empty.description')}</p>
+        {library && <Button size="sm" variant="outline" onClick={openLibrary}>{t('library.open')}</Button>}
+      </div>
+    )
   } else if (selected === undefined) {
-    content = scan.assets.length === 0
-      ? (
-        <div className={css.centered}>
-          <AssetsGlyph size={28} className={css.emptyGlyph} />
-          <p className={css.title}>{t('state.empty.title')}</p>
-          <p className={css.message}>{t('state.empty.description')}</p>
-        </div>
-      )
-      : (
-        <div className={css.centered}>
-          <AssetsGlyph size={28} className={css.emptyGlyph} />
-          <p className={css.title}>{t('state.choose.title')}</p>
-          <p className={css.message}>
-            {t(scan.assets.length === 1 ? 'state.count.one' : 'state.count.other', { count: scan.assets.length })}
-          </p>
-          <Button size="sm" variant="outline" onClick={browse}>{t('action.browse')}</Button>
-        </div>
-      )
+    content = (
+      <div className={css.centered}>
+        <AssetsGlyph size={28} className={css.emptyGlyph} />
+        <p className={css.title}>{t('state.choose.title')}</p>
+        <p className={css.message}>
+          {t(scan.assets.length === 1 ? 'state.count.one' : 'state.count.other', { count: scan.assets.length })}
+        </p>
+        <Button size="sm" variant="outline" onClick={browse}>{t('action.browse')}</Button>
+      </div>
+    )
   } else {
     const asked = view.asked
     const requested = asked !== undefined && asked.path === selected.path ? asked : undefined
@@ -227,6 +242,11 @@ export function AssetsTab({
             {scanState.status === 'scanning' ? <StateDot state="ongoing" /> : <IconRefreshOutlineRegular />}
           </button>
         </Tooltip>
+        {library && (
+          <Tooltip label={t('library.open')} side="bottom" delayMs={500}>
+            <button type="button" className={css.tool} aria-label={t('library.open')} onClick={openLibrary}><LibraryGlyph /></button>
+          </Tooltip>
+        )}
       </div>
       {scan !== undefined && scanState.status === 'failed' && (
         <div className={css.notice} role="alert">

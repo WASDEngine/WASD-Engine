@@ -199,6 +199,8 @@ flowchart LR
   svc_devlog["ctx.devlog<br/>Devlog: entries, clips, and devlog videos"]
   pkg_project_history["project-history"]
   svc_projectHistory["ctx.projectHistory<br/>Project history: versions, restores, and backups"]
+  pkg_asset_library["asset-library"]
+  svc_assetLibrary["ctx.assetLibrary<br/>Asset Library: search, downloads, and reports"]
   pkg_typert_registry["typert-registry"]
   svc_typert["ctx.typert<br/>Runtime type registry"]
   pkg_typert_loader["typert-loader"]
@@ -423,6 +425,7 @@ flowchart LR
   pkg_api_workspace_files --> svc_workspaceFiles
   pkg_app_boot --> svc_profileContext
   pkg_app_cast --> svc_appCastOverlays
+  pkg_asset_library --> svc_assetLibrary
   pkg_attachment --> svc_attachments
   pkg_attachment_local --> svc_attachments
   pkg_authorization --> svc_authorization
@@ -899,6 +902,7 @@ flowchart LR
 | `ctx.toolSetup` | `service` | [`game-tool-setup`](../packages/gamedev/game-tool-setup) | - | - | - | Downloads and installs, one after another, the tools that plugins register, such as Blender and MakeHuman, once a Desktop window shows them, tells how far each one and the chosen game engines are, and serves the set-up's line in the introduction, its row and list in the sidebar, and its line under a waiting tool call in the chat. |
 | `ctx.devlog` | `service` | [`devlog`](../packages/gamedev/devlog) | - | - | - | Appends an entry for each substantive change to the game project's devlog/DEVLOG.md through the devlog_add tool of every Session and of the game MCP server, files the entries' videos and images beside it, and serves the Create devlog dialog's Remote and clip previews. |
 | `ctx.projectHistory` | `service` | [`project-history`](../packages/gamedev/project-history) | - | - | - | Saves a version of each game project's files around every agent turn in a Git store of its own, restores versions and undoes turns from the History tab, and, while an account is signed in, uploads the versions to the account and brings a newer version from another computer, through the History tab's and Continue a game's Remote. |
+| `ctx.assetLibrary` | `service` | [`asset-library`](../packages/gamedev/asset-library) | - | - | - | Finds assets that people made with WASD Engine and contributed, and saves them into game projects with a record of each, through the library_* tools of every Session and of the game MCP server and the Asset Library tab's Remote, while the WASD Engine site opens the library to the signed-in account. |
 | `ctx.typert` | `core` | [`typert-registry`](../packages/typert/registry) | - | [`typert-loader`](../packages/typert/loader), [`api-gateway`](../packages/api/gateway) | - | Plugins register live zod contributions directly or through dsh-typert-loader; the API gateway consumes invocation descriptors and providers, while other runtime consumers query schemas and reflection metadata at their own edges. |
 | `ctx.typertGateway` | `core` | [`api-gateway`](../packages/api/gateway) | - | - | - | Associates generated Remote descriptors with live Cordis services, resolves registered identities, and exposes unary calls through the shared Connection RPC carrier. |
 | `ctx.remoteAccess` | `core` | [`api-remote-access`](../packages/api/remote-access) | - | [`api-gateway`](../packages/api/gateway), [`api-session-controller`](../packages/api/session-controller), [`api-workspace-controller`](../packages/api/workspace-controller) | - | Decides which Remote methods a non-owner Peer may call through business-registered role-based policies, filters list results, and streams each Peer access snapshot. |

@@ -1,0 +1,193 @@
+/* An asset's view: a bar with its title, how adding it went, the stage, and what is known about it below. */
+.bar {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 4px;
+  align-items: center;
+  box-sizing: border-box;
+  height: 38px;
+  padding: 5px 6px;
+  border-bottom: 0.5px solid var(--dsw-alias-border-l3);
+}
+
+.back {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  color: var(--dsw-alias-label-secondary);
+  background: transparent;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  outline: none;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .back:hover {
+    color: var(--dsw-alias-label-primary);
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+
+.back:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: calc(-1 * var(--dsw-focus-ring-width));
+}
+
+.title {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font: var(--dsw-font-xs-13);
+  font-weight: 500;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.bar .add {
+  flex: 0 0 auto;
+}
+
+/* Its button goes below the text where the two do not fit beside each other. */
+.notice {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  align-items: center;
+  min-height: 28px;
+  padding: 5px 6px 5px 12px;
+  color: var(--dsw-alias-label-secondary);
+  font: var(--dsw-font-xxs-12);
+  border-bottom: 0.5px solid var(--dsw-alias-border-l3);
+}
+
+.notice[data-failed] {
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.done {
+  flex: 0 0 auto;
+  color: var(--dsw-alias-state-success-primary);
+}
+
+.noticeText {
+  flex: 1 1 150px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.notice .noticeAction {
+  flex: none;
+  margin-inline-start: auto;
+  white-space: nowrap;
+}
+
+.stage {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 180px;
+  overflow: hidden;
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+.centered {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  color: var(--dsw-alias-label-secondary);
+  font: var(--dsw-font-xxs-12);
+  text-align: center;
+}
+
+.about {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  gap: 10px;
+  box-sizing: border-box;
+  max-height: 45%;
+  padding: 12px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-top: 0.5px solid var(--dsw-alias-border-l3);
+}
+
+.summary {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font: var(--dsw-font-xs-13);
+}
+
+.faults {
+  display: flex;
+  gap: 6px;
+  margin: 0;
+  color: var(--dsw-alias-label-secondary);
+  font: var(--dsw-font-xxs-12);
+}
+
+.faultGlyph {
+  flex: 0 0 auto;
+  margin-top: 2px;
+  color: var(--dsw-alias-state-warn-label);
+}
+
+.repeats {
+  margin: 0;
+  color: var(--dsw-alias-label-secondary);
+  font: var(--dsw-font-xxs-12);
+}
+
+.set {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  margin-top: 4px;
+  padding-top: 14px;
+  border-top: 0.5px solid var(--dsw-alias-border-l3);
+}
+
+.setTitle {
+  margin: 0;
+  font: var(--dsw-font-xs-13);
+  font-weight: 500;
+}
+
+.setAbout {
+  margin: 2px 0 10px;
+  color: var(--dsw-alias-label-secondary);
+  font: var(--dsw-font-xxs-12);
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: fit-content(40%) minmax(0, 1fr);
+  gap: 4px 12px;
+  margin: 0;
+  font: var(--dsw-font-xxs-12);
+}
+
+.fact {
+  display: contents;
+}
+
+.fact dt {
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.fact dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--dsw-alias-label-secondary);
+}

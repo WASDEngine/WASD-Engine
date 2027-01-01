@@ -76,7 +76,7 @@ describe('the image tool over WASD Engine\'s MCP server', () => {
     expect(JSON.stringify(properties.folder)).toContain('Absolute path of the folder that the items\' paths are relative to.')
     expect(JSON.stringify(properties.sheet)).toContain('Absolute path of a new .jpg file for the picture of the set')
     expect(JSON.stringify(properties.items)).toContain('File to write, relative to folder, or absolute without it.')
-    expect(JSON.stringify(properties.items)).toContain('The images of a set, at most 48: each with path and prompt')
+    expect(JSON.stringify(properties.items)).toContain('The images of a set, at most 48: each with path, prompt, what this one image shows, and purpose.')
     const plugin = text(await client.callTool({ name: 'search_game_tools', arguments: { plugin: 'image' } }))
     // The service chooses the model, so the provider goes by none.
     expect(plugin).toContain('- Image generation (image_*, ready, 1 tools)')

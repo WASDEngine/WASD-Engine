@@ -41,6 +41,7 @@ import { resolveGodotProject, type GameExportPlatform, type GameProject } from '
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import type {} from '@deepseek-ai/dsh-action-cards'
 import type {} from '@deepseek-ai/dsh-api-gateway'
+import type {} from '@deepseek-ai/dsh-asset-library'
 import type {} from '@deepseek-ai/dsh-attachment'
 import type {} from '@deepseek-ai/dsh-client-connection'
 import type {} from '@deepseek-ai/dsh-deepseek-account'
@@ -601,7 +602,12 @@ export default class WasdPlugins extends TypertRemoteService {
               },
             }, exec.signal)
           })
-          const release = () => this.launchChanges.release(request.projectDir, sessionId, inTurn)
+          const release = async () => {
+            const released = await this.launchChanges.release(request.projectDir, sessionId, inTurn)
+            // The Asset Library counts which of its assets games keep; `released` settles by itself and never fails.
+            void this.ctx.get('assetLibrary')?.released(request.projectDir)
+            return released
+          }
           return audience === 'connected' ? this.connectedReleases.run(request, exec.signal, release) : release()
         },
       }

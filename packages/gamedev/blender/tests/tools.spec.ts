@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { z } from 'zod'
 import { AGENT_IMAGE_MAX_BYTES, AGENT_IMAGE_MAX_EDGE, WorkerReplyError } from '@deepseek-ai/dsh-app-mcp'
 import type { AppToolDependencies, JsonObject } from '@deepseek-ai/dsh-app-mcp'
+import { MadeHereFiles } from '@deepseek-ai/dsh-game-mcp/kit'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { ModelHandOvers } from '../src/model-uploads.ts'
 import { SourceCopies } from '../src/models.ts'
@@ -46,7 +47,9 @@ const PREVIEW = {
   modelUploads: false,
 }
 
-function harness(replies: Record<string, Reply>, notes: string[] = [], scripts = scriptRuns(), running = true, preview = PREVIEW) {
+function harness(
+  replies: Record<string, Reply>, notes: string[] = [], scripts = scriptRuns(), running = true, preview = PREVIEW, session?: string,
+) {
   const calls: Call[] = []
   const stops: AbortSignal[] = []
   const dependencies: AppToolDependencies = {
@@ -64,8 +67,9 @@ function harness(replies: Record<string, Reply>, notes: string[] = [], scripts =
     dataRoot,
     requestTimeoutMs: 600_000,
     maxTimeoutMs: 900_000,
+    ...session === undefined ? {} : { session },
   }
-  const handOvers = new ModelHandOvers(dataRoot)
+  const handOvers = new ModelHandOvers(dataRoot, new MadeHereFiles(''))
   const tools = new Map(blenderTools(dependencies, scripts, preview, new SourceCopies(), handOvers).map(tool => [tool.name, tool]))
   const tool = (name: string) => {
     const found = tools.get(name)
@@ -96,7 +100,7 @@ describe('tool set', () => {
   it('lists the Blender tools in a stable order with titles and descriptions', () => {
     const tools = blenderTools({
       call: async () => null, takeNotes: () => [], stopWorker: async () => false, dataRoot: '/data', requestTimeoutMs: 1000, maxTimeoutMs: 1000,
-    }, scriptRuns(), PREVIEW, new SourceCopies(), new ModelHandOvers('/data'))
+    }, scriptRuns(), PREVIEW, new SourceCopies(), new ModelHandOvers('/data', new MadeHereFiles('')))
     expect(tools.map(tool => tool.name)).toEqual([
       'build_models', 'scene_info', 'object_info', 'execute_python', 'new_scene', 'open_blend', 'save_blend', 'import_file',
       'export_gltf', 'export_file', 'render_preview', 'render', 'python_api', 'run_script', 'edit_video', 'checkpoint', 'undo',
@@ -542,7 +546,9 @@ describe('run_script', () => {
     }))
     const { run } = harness({}, [], scripts)
     const result = await run('run_script', { script: '/work/bake.py', args: ['--clip', 'walk'] })
-    expect(scripts.calls).toEqual([{ script: '/work/bake.py', runs: [{ args: ['--clip', 'walk'] }], timeoutMs: 600_000, callTimeoutMs: 900_000 }])
+    expect(scripts.calls).toEqual([
+      { script: '/work/bake.py', runs: [{ args: ['--clip', 'walk'] }], timeoutMs: 600_000, callTimeoutMs: 900_000, exportsFor: null },
+    ])
     expect(result.isError).toBe(true)
     expect(result.failure).toBe('SCRIPT_ERROR')
     expect(result.text).toBe('Installed Python 3.13 and bpy 5.2.3 into /data/blender/venv (first use).\n\n'
@@ -564,12 +570,12 @@ describe('run_script', () => {
         runReport({ args: [], folder: `${RESULTS}/4`, status: 'failed', signal: 'SIGSEGV', durationMs: 100 }),
       ],
     }))
-    const { run } = harness({}, [], scripts)
+    const { run } = harness({}, [], scripts, true, PREVIEW, 'session-1')
     const result = await run('run_script', {
       script: '/work/bake.py', blend: '/work/hero.blend', timeout_seconds: 30, runs: [{ name: 'walk', args: ['walk'] }, { args: ['x'] }, { name: 'sit' }, {}],
     })
     expect(scripts.calls[0]).toEqual({
-      script: '/work/bake.py', blend: '/work/hero.blend', timeoutMs: 30_000, callTimeoutMs: 900_000,
+      script: '/work/bake.py', blend: '/work/hero.blend', timeoutMs: 30_000, callTimeoutMs: 900_000, exportsFor: 'session-1',
       runs: [{ name: 'walk', args: ['walk'] }, { args: ['x'] }, { name: 'sit', args: [] }, { args: [] }],
     })
     expect(result.isError).toBe(false)

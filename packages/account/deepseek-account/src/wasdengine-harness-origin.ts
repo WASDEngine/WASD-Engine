@@ -24,6 +24,15 @@ function deepSeekHost(hostname: string): boolean {
 }
 
 /**
+ * Whether a platform is DeepSeek's own, which has none of WASD Engine's services.
+ * @param platform - normalized platform origin (`platformOrigin`).
+ * @returns true for an origin on DeepSeek's domain.
+ */
+export function deepSeekPlatform(platform: string): boolean {
+  return deepSeekHost(new URL(platform).hostname)
+}
+
+/**
  * Resolve the notification origin for a platform: the configured one, or by default DeepSeek's Harness API under
  * DeepSeek's platform and the platform origin itself under any other.
  * @param platform - normalized platform origin (`platformOrigin`).
@@ -34,10 +43,9 @@ function deepSeekHost(hostname: string): boolean {
  *   another one, because the notification requests would carry that platform's token to DeepSeek.
  */
 export function harnessOriginFor(platform: string, configured: string | undefined, allowLoopbackHttp: boolean): string {
-  const deepSeekPlatform = deepSeekHost(new URL(platform).hostname)
-  if (configured === undefined) return deepSeekPlatform ? DEEPSEEK_HARNESS_ORIGIN : platform
+  if (configured === undefined) return deepSeekPlatform(platform) ? DEEPSEEK_HARNESS_ORIGIN : platform
   const origin = platformOrigin(configured, allowLoopbackHttp, 'harnessOrigin')
-  if (!deepSeekPlatform && deepSeekHost(new URL(origin).hostname)) {
+  if (!deepSeekPlatform(platform) && deepSeekHost(new URL(origin).hostname)) {
     throw new Error(`account: harnessOrigin ${origin} is a DeepSeek origin, but platformOrigin ${platform} is not; `
       + 'notification requests carry the platform\'s sign-in token, so leave harnessOrigin unset to use the platform origin')
   }
@@ -52,7 +60,7 @@ export function harnessOriginFor(platform: string, configured: string | undefine
  * @returns the inference origin, which the account provider then validates.
  */
 export function inferenceOriginFor(platform: string, configured: string | undefined): string {
-  return configured ?? (deepSeekHost(new URL(platform).hostname) ? DEEPSEEK_API_ORIGIN : platform)
+  return configured ?? (deepSeekPlatform(platform) ? DEEPSEEK_API_ORIGIN : platform)
 }
 
 /**

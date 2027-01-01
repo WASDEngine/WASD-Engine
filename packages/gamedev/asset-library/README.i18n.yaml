@@ -1,0 +1,88 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/gamedev/asset-library/README.md
+/:
+  en: 73f9625c07dd09f0
+  zh: 5fbb302ee4af24d2
+/deepseek-ai-dsh-asset-library:
+  en: adc97fd3531e8f2e
+  zh: 9b440f9dae90cdb9
+/deepseek-ai-dsh-asset-library/summary:
+  en: a91183da2da11212
+  zh: 3c48e538ebec64b2
+/deepseek-ai-dsh-asset-library/table-of-contents:
+  en: d152484eb41ac6b4
+  zh: 09388d293f9be9cb
+/deepseek-ai-dsh-asset-library/use-this-package:
+  en: bbff250eba0f1b89
+  zh: 0a618f05cc88ee2b
+/deepseek-ai-dsh-asset-library/use-this-package/default-composition:
+  en: ac8c11d40a3b5472
+  zh: 69d0a910d2fc4a31
+/deepseek-ai-dsh-asset-library/use-this-package/when-the-library-shows:
+  en: a75e38c8317cd3da
+  zh: 7ef05b4dbb600a21
+/deepseek-ai-dsh-asset-library/use-this-package/the-tools:
+  en: b3337cbc5f5d705e
+  zh: a7352f0df9e89831
+/deepseek-ai-dsh-asset-library/use-this-package/the-window:
+  en: 3e2b49e8ea2f3e23
+  zh: 32af23e4ad9199cb
+/deepseek-ai-dsh-asset-library/use-this-package/what-goes-to-the-site:
+  en: a88d31296afe2ae8
+  zh: 9a47c0f40f89b3ad
+/deepseek-ai-dsh-asset-library/understand-the-implementation:
+  en: 0efd9ff9ad901729
+  zh: 9c258948c0ea4c5b
+/deepseek-ai-dsh-asset-library/further-exploration:
+  en: f1eaee13996b20e8
+  zh: bb3d9fd4e64b9772
+/deepseek-ai-dsh-asset-library/model-experience:
+  en: 215e7ba838619b7b
+  zh: a311da3843709f90
+/deepseek-ai-dsh-asset-library/model-experience/system-prompt-section:
+  en: c17d2aa0c515f8f3
+  zh: 20869b006be7fdb7
+/deepseek-ai-dsh-asset-library/model-experience/system-prompt-section/what-the-model-sees:
+  en: e0ede995d04d533a
+  zh: 8fc5d68e9191cf5a
+/deepseek-ai-dsh-asset-library/model-experience/system-prompt-section/what-the-model-sees/the-asset-library-section:
+  en: 36799168508de094
+  zh: a9b79fa3a5340014
+/deepseek-ai-dsh-asset-library/model-experience/system-prompt-section/token-effect:
+  en: 694d9e54c6bd91d7
+  zh: 1ba426a7540250e1
+/deepseek-ai-dsh-asset-library/model-experience/system-prompt-section/kv-cache-effect:
+  en: 1418af21faf84f59
+  zh: 8702fb462046c9b9
+/deepseek-ai-dsh-asset-library/model-experience/tool-declarations:
+  en: 4569c30d38d0009c
+  zh: 3db1377eb0f3c532
+/deepseek-ai-dsh-asset-library/model-experience/tool-declarations/what-the-model-sees:
+  en: d8f9a04bd1b542d7
+  zh: 84fbc9ffce88cb56
+/deepseek-ai-dsh-asset-library/model-experience/tool-declarations/token-effect:
+  en: bb4cc48108b4b404
+  zh: 645c60169b7889fc
+/deepseek-ai-dsh-asset-library/model-experience/tool-declarations/kv-cache-effect:
+  en: b713c0f31f372f48
+  zh: ba5c160f7d4ca999
+/deepseek-ai-dsh-asset-library/model-experience/tool-results:
+  en: beaabb79f229692a
+  zh: 8573891441963be4
+/deepseek-ai-dsh-asset-library/model-experience/tool-results/what-the-model-sees:
+  en: 62a737255c80615a
+  zh: 66e9f97765063245
+/deepseek-ai-dsh-asset-library/model-experience/tool-results/token-effect:
+  en: 143ebdbbafddcb70
+  zh: a0683f82717a8601
+/deepseek-ai-dsh-asset-library/model-experience/tool-results/kv-cache-effect:
+  en: 49b9a70497a9d6bc
+  zh: 9c36aea51ad3bba1
+/deepseek-ai-dsh-asset-library/known-limitations-and-deferred-work:
+  en: c2d7595028eecb93
+  zh: b4da9fef607a171e
+/deepseek-ai-dsh-asset-library/known-limitations-and-deferred-work/dev-note:
+  en: e67f633dc6fe7773
+  zh: bd8a8936229e035e

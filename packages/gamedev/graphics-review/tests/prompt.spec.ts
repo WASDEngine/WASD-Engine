@@ -46,7 +46,7 @@ afterEach(async () => {
 const WHAT = 'graphics_review sends an image to a specialized graphics expert reviewer model, which critiques it as a game art director and '
   + 'technical artist would and names what to fix first, with the WASD Engine tools and add-ons to use.'
 const WHEN = 'Use it only for graphics you make yourself, such as a model, texture, sprite, animation, UI, lighting, effect, or level that you '
-  + 'build, draw, or generate, and never for assets you download, such as from Poly Haven, ambientCG, or the web, on their own or for work '
+  + 'build, draw, or generate, and never for assets you download, such as from the Asset Library, Poly Haven, ambientCG, or the web, on their own or for work '
   + 'that only adds them to the game. Review related work together as one batch on one image, such as the sheet of a batch of models, a '
   + 'sheet of icons, or a sheet of the game\'s menu screens, with kind batch, exactly three times: when the whole batch exists, then after you '
   + 'make the changes of the first and of the second review, each time with a new image of the whole batch, the same work, and previous with '
@@ -68,7 +68,7 @@ const CAPTURE = 'a game screenshot with a godot_play step whose save names the s
 
 const DESCRIPTION = 'Have a specialized graphics expert reviewer model critique an image of the game\'s graphics, the way a game art director '
   + 'and technical artist would: readability, art direction, lighting, materials, shapes, composition, UI, and technical flaws. Use it only '
-  + 'for graphics you build, draw, or generate, never for assets you download, such as from Poly Haven, ambientCG, or the web, on their own '
+  + 'for graphics you build, draw, or generate, never for assets you download, such as from the Asset Library, Poly Haven, ambientCG, or the web, on their own '
   + 'or for work that only adds them to the game. Review each batch of related work exactly three times, with kind batch, each time with a '
   + 'new image that shows the whole batch: when it exists, then after you make the changes of each review, with the same work and previous. '
   + 'Review the running game exactly once, with kind game and one view from the player\'s camera, which reviews all that the player sees, '
@@ -192,6 +192,20 @@ describe('the graphics review in the agents\' instructions', () => {
     expect(order.every((at, index) => at > 0 && (index === 0 || at > (order[index - 1] ?? 0)))).toBe(true)
     expect(prompt).toContain('- game_addons installs tested add-ons, by id:\n  - sky3d (Godot): day and night sky')
     expect(reviewerPrompt([], EVERY_TOOL)).not.toContain('game_addons installs')
+  })
+
+  it('puts the Asset Library before the other downloads while the agent has its tools', () => {
+    const choice = 'the first choice when one suits the game\'s art style.\n'
+    const library = '- library_* (the Asset Library): models, animated models, sprites, UI pieces, and textures that other people made with WASD Engine, '
+    const every = reviewerPrompt([], ['library_search', ...EVERY_TOOL])
+    expect(every).toContain(`:\n${library}${choice}- polyhaven_* (Poly Haven): free CC0 HDRI skies, PBR textures, and models, for what the Asset Library lacks.\n`)
+    expect(every).toContain('HDRI skies, for surfaces that Poly Haven lacks.\n')
+    expect(every.split(choice)).toHaveLength(2)
+    expect(reviewerPrompt([], ['library_search', 'ambientcg_search'])).toContain(`:\n${library}${choice}- ambientcg_* (ambientCG): more than `
+      + '2,000 free CC0 PBR materials, with decals, leaf atlases, and HDRI skies, for what the Asset Library lacks.\n- Godot:')
+    expect(reviewerPrompt([], ['library_search'])).toContain('WASD Engine\'s tools, preferring an asset to download when one suits the game\'s art style:\n')
+    expect(reviewerPrompt([], EVERY_TOOL)).toContain(`models, ${choice}`)
+    expect(reviewerPrompt([], EVERY_TOOL)).not.toContain('Asset Library')
   })
 
   it('names build_models in the reviewer\'s Blender line only while the agent has it', () => {

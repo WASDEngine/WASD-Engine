@@ -106,6 +106,16 @@ export const FAILURE_CODES = [
   'POLYHAVEN_DOWNLOAD_CORRUPT',
   'POLYHAVEN_DISK_FAILED',
   'POLYHAVEN_REQUEST_FAILED',
+  // The Asset Library: the account's access and its daily limits, and its searches and downloads.
+  'LIBRARY_ACCOUNT',
+  'LIBRARY_CLOSED',
+  'LIBRARY_LIMIT',
+  'LIBRARY_ASSET_NOT_FOUND',
+  'LIBRARY_TOO_LARGE',
+  'LIBRARY_ALREADY_EXISTS',
+  'LIBRARY_DOWNLOAD_CORRUPT',
+  'LIBRARY_DISK_FAILED',
+  'LIBRARY_REQUEST_FAILED',
   // Game add-ons, and the people that `game_create_human` makes.
   'GAME_ADDON_NOT_FOUND',
   'GAME_ADDON_PERMISSION_DENIED',

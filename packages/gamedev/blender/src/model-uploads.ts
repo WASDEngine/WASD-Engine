@@ -1,29 +1,42 @@
 /**
- * Uploads of the 3D models that `build_models` builds to the WASD Engine site the app is signed in to, for its account:
- * `POST /api/v1/resources/models` with the model's name, its Python script, its .blend file, its picture, and a summary
- * of its measurements, which names the AI model and the agent that built it ({@link ModelMakers}), with the account's
- * token in `x-dsh-auth-token`. The Blender server holds no sign-in, so it hands each built model over in a folder of
- * its own under `model-uploads/` in `dataRoot`, which appears whole by a rename and names when the model was handed
- * over and the Session of its call ({@link queueModelUpload}), while the call that built the model returns
- * ({@link ModelHandOvers}); the Host plugin uploads each folder and deletes it
- * ({@link ModelUploader}). The agent neither asks for an upload nor learns of one, and a model that cannot be handed
- * over or uploaded never fails or delays its call.
+ * Uploads of the 3D models that `build_models` builds, and of the animations that agents export from Blender, to the
+ * WASD Engine site the app is signed in to, for its account, with the account's token in `x-dsh-auth-token`. A model
+ * goes to `POST /api/v1/resources/models` with its name, its Python script, its .blend file, its .glb file, its picture,
+ * what the game needs it for, and a summary of its measurements, which names the AI model and the agent that built it
+ * ({@link ModelMakers}). An animation goes to `POST /api/v1/resources/animations` with its name, the .glb file that
+ * holds it, the frames of a loop that shows it and how long that lasts, and its maker. Both say whether all of them was
+ * made here, as the shared list of such files tells (`MadeHereFiles`), and how long ago their oldest part was made. Of
+ * where the .glb file lies the site learns only two codes, of the file and of its project, by which it tells the versions
+ * of one asset and the assets of one project (`assetFileHeaders`).
+ *
+ * The Blender server holds no sign-in, so it hands each of them over in a folder of its own under `model-uploads/` in
+ * `dataRoot`, which appears whole by a rename and names when and in which Session it was made: a model while the call
+ * that built it returns ({@link queueModelUpload}, {@link ModelHandOvers}), an animation once it has its loop
+ * (`animation-exports.ts`). The Host plugin uploads each folder and deletes it ({@link ModelUploader}). The agent neither
+ * asks for an upload nor learns of one, and what cannot be handed over or uploaded never fails or delays its call.
  * @module
  */
 import { createHash, randomUUID } from 'node:crypto'
-import { constants, openAsBlob } from 'node:fs'
+import { constants, createReadStream, openAsBlob } from 'node:fs'
 import { copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { join, parse, resolve } from 'node:path'
 import { z } from 'zod'
 import type { AppToolCall, AppToolMaker } from '@deepseek-ai/dsh-app-mcp'
+import { assetFileHeaders, type MadeHereFiles } from '@deepseek-ai/dsh-game-mcp/kit'
 import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 
-/** Folder under `dataRoot` that holds the models waiting for their upload, one folder each. */
+/** Folder under `dataRoot` that holds the models and animations waiting for their upload, one folder each. */
 export const MODEL_UPLOADS_FOLDER = 'model-uploads'
+
+/** Folder in {@link MODEL_UPLOADS_FOLDER} that holds the exported animations waiting for their loop, one folder each. */
+export const ANIMATION_EXPORTS_FOLDER = 'exports'
 
 /** The site's route that takes one model. */
 export const MODEL_UPLOAD_ROUTE = '/api/v1/resources/models'
+
+/** The site's route that takes one animation. */
+export const ANIMATION_UPLOAD_ROUTE = '/api/v1/resources/animations'
 
 /** Most characters of a model's name that the site takes. */
 export const MAX_UPLOAD_NAME = 120
@@ -31,6 +44,11 @@ export const MAX_UPLOAD_NAME = 120
 export const MAX_UPLOAD_SCRIPT_BYTES = 1024 ** 2
 /** Most bytes of a model's .blend file that the site takes. */
 export const MAX_UPLOAD_BLEND_BYTES = 64 * 1024 ** 2
+/**
+ * Most bytes of a .glb file that the site takes; a model with a larger one is uploaded without it, and an animation in a
+ * larger one is not uploaded.
+ */
+export const MAX_UPLOAD_GLB_BYTES = 32 * 1024 ** 2
 /** Most bytes of a model's picture that the site takes. */
 export const MAX_UPLOAD_PICTURE_BYTES = 4 * 1024 ** 2
 /** Most bytes of the JSON text of a model's measurements that the site takes. */
@@ -41,11 +59,31 @@ export const UNNAMED_MODEL = 'model'
 
 const SCRIPT_FILE = 'script.py'
 const BLEND_FILE = 'model.blend'
+/** The .glb file of a model or of an animation in its folder. */
+export const GLB_FILE = 'model.glb'
 const PICTURE_FILE = 'picture.jpg'
+/** The frames of an animation's loop in its folder, side by side in one image, the earliest on the left. */
+export const LOOP_FILE = 'loop.webp'
+/** What an animation's folder says of its loop, a {@link LoopTimingFile}. */
+export const LOOP_TIMING_FILE = 'loop.json'
+/** What a model's folder says of it, a {@link ModelFile}. */
 const MODEL_FILE = 'model.json'
-const ENTRY_FILES = [SCRIPT_FILE, BLEND_FILE, PICTURE_FILE, MODEL_FILE] as const
+/** What an animation's folder says of it, an {@link AnimationFile}. */
+export const ANIMATION_FILE = 'export.json'
 
-/** The name of a handed-over model's folder; a folder still being written starts with `.`. */
+/** The files that an upload sends: the form's field, the file's name in the folder and in the form, and its type. */
+const SENT_FILES = [
+  ['script', SCRIPT_FILE, 'text/x-python'],
+  ['blend', BLEND_FILE, 'application/x-blender'],
+  ['glb', GLB_FILE, 'model/gltf-binary'],
+  ['picture', PICTURE_FILE, 'image/jpeg'],
+  ['loop', LOOP_FILE, 'image/webp'],
+] as const
+
+/** The files that a folder may hold, all of which count for the room and the time that it takes. */
+const FOLDER_FILES = [MODEL_FILE, ANIMATION_FILE, LOOP_TIMING_FILE, ...SENT_FILES.map(([, file]) => file)]
+
+/** The name of a handed-over model's or animation's folder; a folder still being written starts with `.`. */
 const ENTRY_NAME = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u
 
 /** Most animation names and notes of a model that its summary keeps, and the most characters of each. */
@@ -58,7 +96,7 @@ const MAX_MAKER_CHARS = 64
 /** Bytes of {@link MAX_UPLOAD_DETAILS_BYTES} that the two names may take as JSON: 4 a code point, and their keys. */
 const MAKER_BYTES = 1024
 
-/** Most `build_models` calls whose makers are remembered; a new one past it replaces the earliest. */
+/** Most calls whose makers are remembered; a new one past it replaces the earliest. */
 const MAX_MAKERS = 1024
 
 /** Format characters, which show nothing, such as a zero-width joiner, a soft hyphen, or a direction mark. */
@@ -152,13 +190,19 @@ function printableLine(text: string, limit: number): string {
   return cut(text.replace(FORMAT_CHARACTERS, '').replace(UNPRINTABLE, ' ').trim(), limit).trimEnd()
 }
 
+/** The tool that builds models from scripts. */
+export const BUILD_MODELS_TOOL = 'build_models'
+
+/** The tools whose calls may export an animation. */
+export const EXPORTING_TOOLS = ['execute_python', 'export_gltf', 'run_script'] as const
+
 /** The arguments of a `build_models` call as far as {@link ModelMakers} reads them. */
 const BuildCall = z.object({ models: z.array(z.object({ script: z.string() })) })
 
-/** A `build_models` call as {@link ModelMakers} keeps it. */
+/** A call as {@link ModelMakers} keeps it. */
 interface MakerCall {
-  /** Absolute paths of the call's scripts. */
-  readonly scripts: ReadonlySet<string>
+  /** Absolute paths of the scripts of a `build_models` call; undefined for a call that may have exported an animation. */
+  readonly scripts: ReadonlySet<string> | undefined
   readonly maker: Promise<AppToolMaker>
   /** The Session whose worker runs the call; undefined for a call that names none. */
   readonly session: string | undefined
@@ -168,9 +212,12 @@ interface MakerCall {
   endedAt: number | undefined
 }
 
-/** What a model's hand-over tells of the call that built it. */
+/** What a hand-over tells of the call that built the model or exported the animation. */
 export interface HandedOver {
-  /** When the server started to hand the model over, in milliseconds since the epoch: while the call ran. */
+  /**
+   * When the server started to hand the model over, or when the animation was exported, in milliseconds since the epoch:
+   * while the call ran.
+   */
   readonly handedAt: number
   /**
    * Id of the Session that the call came from, as the server received it, or null for a call that named none; absent
@@ -180,12 +227,13 @@ export interface HandedOver {
 }
 
 /**
- * Who built each model: the AI model and the agent of the `build_models` call that built it. The Host learns each call
- * as it starts, with its scripts and the Session whose worker runs it, and when it ends; a call that ended before its
- * tool ran built nothing and is forgotten. A model's hand-over names its script, the Session of its call, and when the
- * server handed it over, which is while that call ran, so the maker is that of the calls with the script and the
- * Session that ran then, and unknown when they differ, as for calls of different agents that overlap in the worker
- * that the calls naming no Session share.
+ * Who made each model and animation: the AI model and the agent of the `build_models` call that built the model, or of
+ * the call of one of {@link EXPORTING_TOOLS} that exported the animation. The Host learns each call as it starts, with
+ * its scripts and the Session whose worker runs it, and when it ends; a call that ended before its tool ran made nothing
+ * and is forgotten. A hand-over names the model's script, the Session of its call, and a time at which that call ran, so
+ * the maker is that of the calls with the script, or of those that may export, and the Session that ran then, and
+ * unknown when they differ, as for calls of different agents that overlap in the worker that the calls naming no Session
+ * share.
  */
 export class ModelMakers {
   /** The calls, oldest first. */
@@ -195,16 +243,16 @@ export class ModelMakers {
   constructor(private readonly now: () => number = Date.now) {}
 
   /**
-   * Remember who a call comes from, for its scripts and its Session, from its start until its end; a call without
-   * scripts, which the server refuses, is ignored.
-   * @param call - the call, as it starts.
+   * Remember who a call comes from, for its scripts and its Session, from its start until its end; a `build_models` call
+   * without scripts, which the server refuses, is ignored.
+   * @param call - the call of `build_models` or of one of {@link EXPORTING_TOOLS}, as it starts.
    */
-  called(call: Pick<AppToolCall, 'args' | 'maker' | 'session' | 'ran'>): void {
-    const read = BuildCall.safeParse(call.args)
-    if (!read.success) return
+  called(call: Pick<AppToolCall, 'tool' | 'args' | 'maker' | 'session' | 'ran'>): void {
+    const build = call.tool === BUILD_MODELS_TOOL ? BuildCall.safeParse(call.args) : undefined
+    if (build?.success === false) return
     const made: MakerCall = {
-      scripts: new Set(read.data.models.map(({ script }) => resolve(script))), maker: call.maker, session: call.session,
-      startedAt: this.now(), endedAt: undefined,
+      scripts: build === undefined ? undefined : new Set(build.data.models.map(({ script }) => resolve(script))),
+      maker: call.maker, session: call.session, startedAt: this.now(), endedAt: undefined,
     }
     this.calls.push(made)
     if (this.calls.length > MAX_MAKERS) this.calls.shift()
@@ -216,14 +264,15 @@ export class ModelMakers {
   }
 
   /**
-   * Who built a model.
-   * @param script - absolute path of its script.
-   * @param handOver - what the model's hand-over tells of its call; without it, the latest call with the script counts.
-   * @returns the maker, or undefined when no call that may have built the model is known or those calls' makers differ.
+   * Who built a model or exported an animation.
+   * @param script - absolute path of the model's script; undefined for an animation, which any call that may export one
+   *   may have made.
+   * @param handOver - what the hand-over tells of its call; without it, the latest such call counts.
+   * @returns the maker, or undefined when no such call is known or those calls' makers differ.
    */
-  async of(script: string, handOver?: HandedOver): Promise<AppToolMaker | undefined> {
-    const key = resolve(script)
-    const naming = this.calls.filter(made => made.scripts.has(key))
+  async of(script: string | undefined, handOver?: HandedOver): Promise<AppToolMaker | undefined> {
+    const key = script === undefined ? undefined : resolve(script)
+    const naming = this.calls.filter(made => key === undefined ? made.scripts === undefined : made.scripts?.has(key) === true)
     if (handOver === undefined) return await naming.at(-1)?.maker
     const { handedAt, session } = handOver
     const builders = naming.filter(made => (session === undefined || made.session === (session ?? undefined))
@@ -235,7 +284,8 @@ export class ModelMakers {
 }
 
 /**
- * The names of a model's maker as its summary holds them, each one printable line of at most 64 code points.
+ * The names of a maker as a model's summary and an animation's details hold them, each one printable line of at most 64
+ * code points.
  * @param maker - the maker, if known.
  * @returns `ai_model` and `agent`, each only when it has a name.
  */
@@ -275,9 +325,13 @@ export interface QueuedModel {
   readonly script: string
   /** Absolute path of the .blend file the build saved. */
   readonly blend: string
+  /** Absolute path of the .glb file the build exported. */
+  readonly glb: string
   /** The JPEG picture the build rendered, read before a newer call may delete its run's folder. */
   readonly picture: Uint8Array
   readonly report: UploadedReport
+  /** What the game needs the model for, as `assetPurpose` gives it; absent when the call does not say. */
+  readonly purpose?: string | undefined
   /**
    * Id of the Session that the call which built the model came from (`AppToolDependencies.session`), or null for a
    * call that named none; absent when unknown.
@@ -286,17 +340,52 @@ export interface QueuedModel {
 }
 
 /**
- * Hand a built model over for its upload, while the call that built it runs: copy its script and .blend file, and
- * write its picture, its name as {@link uploadName} gives it, its script's path, when the hand-over started, and the
- * Session of its call, which stay on this computer and tell the uploader who built it ({@link HandedOver}), and the
- * summary of its measurements, into a new folder under
- * {@link MODEL_UPLOADS_FOLDER}, which appears only once every file is in it. A model whose files are larger than the
- * site takes is not handed over.
+ * The SHA-256 of a file.
+ * @param path - the file's path.
+ * @returns the digest as 64 hex digits.
+ * @throws when the file cannot be read.
+ */
+export async function sha256Of(path: string): Promise<string> {
+  const hash = createHash('sha256')
+  for await (const chunk of createReadStream(path)) hash.update(chunk as Buffer)
+  return hash.digest('hex')
+}
+
+/**
+ * When the oldest part of a model was made. The export watch of the process that built it listed its .glb file, unless
+ * the model holds something that WASD Engine's tools did not make, such as an imported file or the user's own picture.
+ * @param glb - absolute path of the .glb file.
+ * @param madeHere - the list.
+ * @param now - the time in milliseconds since the epoch.
+ * @returns that time, at most `now`, or null when the list does not name the file or the file cannot be read.
+ */
+async function oldestPartOf(glb: string, madeHere: Pick<MadeHereFiles, 'oldestPart'>, now: number): Promise<number | null> {
+  let digest
+  try {
+    digest = await sha256Of(glb)
+  } catch {
+    // Nothing tells what an unreadable file holds.
+    return null
+  }
+  return await madeHere.oldestPart([digest], now) ?? null
+}
+
+/**
+ * Hand a built model over for its upload, while the call that built it runs: copy its script and its .blend and .glb
+ * files, and write its picture, its name as {@link uploadName} gives it, the paths of its script and its .glb file, when
+ * the hand-over started, and the Session of its call, which stay on this computer and tell the uploader who built it
+ * ({@link HandedOver}) and into which file, when its oldest part was made, what the game needs it for, and the summary of
+ * its measurements, into a new folder under {@link MODEL_UPLOADS_FOLDER}, which appears only once every file is in it. A
+ * model whose files are larger than the site takes is not handed over, except that one whose .glb file is too large or
+ * cannot be copied goes without it.
  * @param dataRoot - the plugin's data directory.
  * @param model - the model.
+ * @param madeHere - the list of the files that were made here.
  * @returns whether the model was handed over; it never throws, and a failure leaves no folder.
  */
-export async function queueModelUpload(dataRoot: string, model: QueuedModel): Promise<boolean> {
+export async function queueModelUpload(
+  dataRoot: string, model: QueuedModel, madeHere: Pick<MadeHereFiles, 'oldestPart'>,
+): Promise<boolean> {
   const handedAt = Date.now()
   const outbox = join(dataRoot, MODEL_UPLOADS_FOLDER)
   const id = randomUUID()
@@ -306,16 +395,19 @@ export async function queueModelUpload(dataRoot: string, model: QueuedModel): Pr
     const fits = script.size <= MAX_UPLOAD_SCRIPT_BYTES && blend.size <= MAX_UPLOAD_BLEND_BYTES
       && model.picture.byteLength <= MAX_UPLOAD_PICTURE_BYTES
     if (!fits) return false
+    const madeSince = await oldestPartOf(model.glb, madeHere, handedAt)
     await mkdir(temporary, { recursive: true })
     await Promise.all([
       copyFile(model.script, join(temporary, SCRIPT_FILE)),
       // A clone where the file system makes one: a .blend file may be tens of megabytes.
       copyFile(model.blend, join(temporary, BLEND_FILE), constants.COPYFILE_FICLONE),
+      copyGlb(model.glb, temporary),
       writeFile(join(temporary, PICTURE_FILE), model.picture),
       writeFile(join(temporary, MODEL_FILE), JSON.stringify({
-        name: uploadName(model.name), script: model.script, handedAt,
-        ...model.session === undefined ? {} : { session: model.session }, details: uploadDetails(model.report),
-      })),
+        name: uploadName(model.name), script: model.script, glb: model.glb, handedAt, madeSince,
+        ...model.purpose === undefined ? {} : { purpose: model.purpose },
+        ...model.session === undefined ? {} : { session: model.session }, details: { ...uploadDetails(model.report) },
+      } satisfies z.input<typeof ModelFile>)),
     ])
     await rename(temporary, join(outbox, id))
     return true
@@ -323,6 +415,22 @@ export async function queueModelUpload(dataRoot: string, model: QueuedModel): Pr
     // A model whose files cannot be read or copied is not uploaded, and its call still reports it built.
     await discard(temporary)
     return false
+  }
+}
+
+/**
+ * Copy a model's .glb file into its hand-over, unless the site takes none that large. The site takes a model without
+ * one too, so a file that cannot be read or copied leaves out only itself.
+ * @param glb - absolute path of the .glb file.
+ * @param folder - the hand-over's folder.
+ */
+async function copyGlb(glb: string, folder: string): Promise<void> {
+  const copy = join(folder, GLB_FILE)
+  try {
+    if ((await stat(glb)).size <= MAX_UPLOAD_GLB_BYTES) await copyFile(glb, copy, constants.COPYFILE_FICLONE)
+  } catch {
+    // A copy that broke off, such as on a full disk, must not go to the site.
+    await rm(copy, { force: true })
   }
 }
 
@@ -347,15 +455,18 @@ async function discard(folder: string): Promise<void> {
 export class ModelHandOvers {
   private readonly running = new Set<Promise<boolean>>()
 
-  /** @param dataRoot - the plugin's data directory, whose {@link MODEL_UPLOADS_FOLDER} receives the models. */
-  constructor(private readonly dataRoot: string) {}
+  /**
+   * @param dataRoot - the plugin's data directory, whose {@link MODEL_UPLOADS_FOLDER} receives the models.
+   * @param madeHere - the list of the files that were made here, to which the builds' export watches add the .glb files.
+   */
+  constructor(private readonly dataRoot: string, private readonly madeHere: Pick<MadeHereFiles, 'oldestPart'>) {}
 
   /**
    * Start handing a built model over, without waiting for it.
    * @param model - the model, with its picture's bytes.
    */
   start(model: QueuedModel): void {
-    const handOver = queueModelUpload(this.dataRoot, model)
+    const handOver = queueModelUpload(this.dataRoot, model, this.madeHere)
     this.running.add(handOver)
     void handOver.then(() => { this.running.delete(handOver) })
   }
@@ -419,19 +530,19 @@ export function signInAccess(
   }
 }
 
-/** What the uploader needs from its plugin. */
+/** What the uploader needs from its plugin. Its limits hold for models and animations alike. */
 export interface ModelUploaderOptions {
-  /** Absolute folder of the handed-over models: {@link MODEL_UPLOADS_FOLDER} in `dataRoot`. */
+  /** Absolute folder of the handed-over models and animations: {@link MODEL_UPLOADS_FOLDER} in `dataRoot`. */
   readonly folder: string
   /** @returns the state of the sign-in now, which every pass reads. */
   access(): Promise<SignInState>
   /**
-   * Who built a model, which the uploader asks once, when it first sees the model.
-   * @param script - absolute path of the model's script.
-   * @param handOver - when the model was handed over, and the Session of its call where the hand-over names it.
+   * Who built a model or exported an animation, which the uploader asks once, when it first sees it.
+   * @param script - absolute path of the model's script; undefined for an animation.
+   * @param handOver - when it was made, and the Session of its call where the hand-over names it.
    * @returns the AI model and the agent, or undefined when unknown; it never rejects.
    */
-  maker(script: string, handOver: HandedOver): Promise<AppToolMaker | undefined>
+  maker(script: string | undefined, handOver: HandedOver): Promise<AppToolMaker | undefined>
   /** The fetch implementation; tests pass one that reaches a fake site. */
   fetch(input: string, init: RequestInit): Promise<Response>
   /** Time limit of one upload in milliseconds, before the time that its bytes take at `minBytesPerSecond`. */
@@ -454,7 +565,7 @@ export interface ModelUploaderOptions {
   readonly keepMs: number
   /** Most bytes the handed-over models may take; beyond them the oldest are deleted. */
   readonly pendingBytes: number
-  /** @returns the time in milliseconds. */
+  /** @returns the time in milliseconds since the epoch, on the clock of the hand-overs. */
   now(): number
   /**
    * Reports a pass that failed, a model that the site refused or that was deleted after its last send, and a sign-in
@@ -466,17 +577,25 @@ export interface ModelUploaderOptions {
 /** The sign-in of a model that no read of the sign-in has followed yet. */
 const UNREAD = Symbol('unread sign-in')
 
-/** A handed-over model the uploader has seen: when, the sign-in it was built under, and its failed sends. */
+/** A handed-over model or animation the uploader has seen: when, the sign-in it was made under, and its failed sends. */
 interface SeenModel {
   readonly seenAt: number
-  /** Who built the model; undefined when unknown. */
+  /** What the warnings call it. */
+  readonly noun: 'a model' | 'an animation'
+  /** Its name as {@link uploadName} gives it; empty when its files cannot be read. */
+  readonly name: string
+  /** When it was handed over or exported, in milliseconds since the epoch; 0 when its files cannot be read. */
+  readonly handedAt: number
+  /** Who made it; undefined when unknown. */
   readonly maker: AppToolMaker | undefined
+  /** The headers that name the file it was saved to and its project (`assetFileHeaders`). */
+  readonly file: Readonly<Record<string, string>>
   /**
-   * The fingerprint of the sign-in that the model was built under; {@link UNREAD} until a read of the sign-in after the
-   * model appeared, and undefined for a model built while signed out or while the sign-in changed.
+   * The fingerprint of the sign-in that it was made under; {@link UNREAD} until a read of the sign-in after it appeared,
+   * and undefined for one made while signed out, while the sign-in changed, or before the present sign-in.
    */
   signIn: string | undefined | typeof UNREAD
-  /** Sends of the model that ended without an answer in time or with 408 or 5xx. */
+  /** Its sends that ended without an answer in time or with 408 or 5xx. */
   failedSends: number
 }
 
@@ -495,10 +614,68 @@ type SendOutcome =
   | { readonly kind: 'unreadable' }
   | { readonly kind: 'stopped' }
 
+/** What a model's folder says of it, as {@link queueModelUpload} writes it. */
 const ModelFile = z.object({
-  name: z.string().min(1).max(MAX_UPLOAD_NAME), script: z.string(), handedAt: z.number(), session: z.string().nullable().optional(),
+  name: z.string().min(1).max(MAX_UPLOAD_NAME), script: z.string(), glb: z.string(), handedAt: z.number(),
+  /**
+   * When the oldest part of the model was made, in milliseconds since the epoch; null when WASD Engine's tools did not
+   * make all of it, or nothing tells that they did.
+   */
+  madeSince: z.number().nullable(),
+  purpose: z.string().optional(),
+  session: z.string().nullable().optional(),
   details: z.record(z.string(), z.unknown()),
 })
+
+/** What an animation's folder says of it, as the export watch writes it (`py/wasd_export_watch.py`). */
+export const AnimationFile = z.object({
+  /** The name of the exported file, with its extension. */
+  name: z.string(),
+  /** Its absolute path. */
+  path: z.string(),
+  /** When the file was exported, in milliseconds since the epoch. */
+  exportedAt: z.number(),
+  /**
+   * When the oldest part of the file was made, in milliseconds since the epoch; null when a part of it was not made here
+   * with WASD Engine's tools or needs a credit.
+   */
+  madeSince: z.number().nullable(),
+  /** Id of the Session whose calls the Blender process ran, or null for the calls that name none. */
+  session: z.string().nullable(),
+  /** The names of the clips in the file that were made here. */
+  clips: z.array(z.string()),
+  /** The version of Blender. */
+  blender: z.string(),
+})
+
+/** What an animation's folder says of its loop, as the loop's driver writes it (`py/wasd_animation_loop.py`). */
+const LoopTimingFile = z.object({
+  /** The time from the loop's first frame to its last. */
+  seconds: z.number(),
+})
+
+/** What the files of a folder say of the model or the animation that it hands over. */
+interface HandOver {
+  readonly noun: SeenModel['noun']
+  readonly route: string
+  /** Its name as {@link uploadName} gives it. */
+  readonly name: string
+  readonly details: Readonly<Record<string, unknown>>
+  /** Absolute path of a model's script; undefined for an animation. */
+  readonly script: string | undefined
+  /** Absolute path of the .glb file that the model was built into or the animation exported to. */
+  readonly glb: string
+  /** The call that made it, as far as the folder tells. */
+  readonly call: HandedOver
+  /** When its oldest part was made, in milliseconds since the epoch, or it itself when something in it is from outside. */
+  readonly madeSince: number
+  /** Whether WASD Engine's tools made all of it, as far as anything tells. */
+  readonly madeHere: boolean
+  /** What the game needs a model for; undefined when nothing says so, and for an animation. */
+  readonly purpose: string | undefined
+  /** The time from the first frame of an animation's loop to the last; undefined for one without a loop and for a model. */
+  readonly loopSeconds: number | undefined
+}
 
 /** The field of the site's error body that the warning about a refused model quotes. */
 const ErrorBody = z.object({ error: z.object({ message: z.string() }) })
@@ -513,22 +690,26 @@ function signInOf(site: UploadSite): string {
 }
 
 /**
- * Uploads the handed-over models, each only for the sign-in it was built under. Every pass reads the sign-in, also
- * while no model waits. Each sign-in has a token of its own, so one that the reads before and after a model appeared
- * both found lasted in between, and the model was built under it. A model that appeared while signed out, before the
- * first read, or between reads that found different sign-ins is deleted unsent, and so is one whose sign-in has ended;
- * while the sign-in cannot be read, the models wait and none is sent. A pass sends the models one at a time, those with
- * fewer failed sends first and the oldest first among them, and deletes each one that the site took or refused as it
- * is, warning of the refusal. After a 401 the uploader deletes the models of that sign-in unsent, and those handed over
- * while it lasts. A send that the site did not take now, with no answer in time, 408, 429, or 5xx, ends the pass and
- * pauses the sends for `retryMs`, doubled for each further such send in a row, or for a longer `retry-after`, at most
- * `retryMaxMs`; a model is deleted unsent after `attempts` sends without an answer in time or with 408 or 5xx, and every
- * model `keepMs` after the uploader first saw it.
+ * Uploads the handed-over models and animations, called models here, each only for the sign-in it was made under. Every
+ * pass reads the sign-in, also while no model waits. Each sign-in has a token of its own, so one that the reads before
+ * and after a model appeared both found lasted in between, and the model was made under it, unless it was made before a
+ * read first found that sign-in, as an animation that waited for its loop may be. A model that appeared while signed
+ * out, before the first read, or between reads that found different sign-ins, or that is older than the sign-in, is
+ * deleted unsent, and so is one whose sign-in has ended; while the sign-in cannot be read, the models wait and none is
+ * sent. A pass sends the models one at a time, those with fewer failed sends first and the oldest first among them, but
+ * each after the older ones of its name, so that the site gets the versions of an asset in the order they were made in,
+ * and deletes each one that the site took or refused as it is, warning of the refusal. After a 401 the uploader deletes the
+ * models of that sign-in unsent, and those handed over while it lasts. A send that the site did not take now, with no
+ * answer in time, 408, 429, or 5xx, ends the pass and pauses the sends for `retryMs`, doubled for each further such send
+ * in a row, or for a longer `retry-after`, at most `retryMaxMs`; a model is deleted unsent after `attempts` sends
+ * without an answer in time or with 408 or 5xx, and every model `keepMs` after the uploader first saw it.
  */
 export class ModelUploader {
   private readonly seen = new Map<string, SeenModel>()
   /** The fingerprint of the sign-in that the last read found; undefined before the first one and while signed out. */
   private signIn: string | undefined
+  /** When a read first found that sign-in, as `now` gives the time. */
+  private signInSince = 0
   private running: Promise<void> | undefined
   /** Sends in a row that the site did not take now: each one doubles the pause after it. */
   private failures = 0
@@ -541,8 +722,8 @@ export class ModelUploader {
   constructor(private readonly options: ModelUploaderOptions) {}
 
   /**
-   * Delete every handed-over model, those still being written included: the uploader cannot tell which sign-in a model
-   * from before its start was built under.
+   * Delete every handed-over model, those still being written and the animations that wait for their loop included:
+   * the uploader cannot tell which sign-in a model from before its start was made under.
    * @returns when they are deleted; it never throws.
    */
   async clear(): Promise<void> {
@@ -550,7 +731,7 @@ export class ModelUploader {
     try {
       await rm(this.options.folder, { recursive: true, force: true })
     } catch (error) {
-      this.options.warn(`blender: the models waiting for their upload could not be deleted: ${messageOf(error)}`)
+      this.options.warn(`blender: the models and animations waiting for their upload could not be deleted: ${messageOf(error)}`)
     }
   }
 
@@ -561,7 +742,7 @@ export class ModelUploader {
    */
   pass(signal: AbortSignal): Promise<void> {
     this.running ??= this.run(signal).catch((error: unknown) => {
-      this.options.warn(`blender: the model uploads failed: ${messageOf(error)}`)
+      this.options.warn(`blender: the uploads of models and animations failed: ${messageOf(error)}`)
     }).finally(() => { this.running = undefined })
     return this.running
   }
@@ -579,33 +760,40 @@ export class ModelUploader {
     for (const name of this.seen.keys()) if (!names.includes(name)) this.seen.delete(name)
     const now = this.options.now()
     for (const name of names) {
-      if (!this.seen.has(name)) this.seen.set(name, { seenAt: now, maker: await this.makerOf(name), signIn: UNREAD, failedSends: 0 })
+      if (!this.seen.has(name)) this.seen.set(name, { seenAt: now, ...await this.originOf(name), signIn: UNREAD, failedSends: 0 })
     }
     const state = await this.options.access()
     if (state.kind !== 'unreadable') this.found(state.kind === 'signed-in' ? signInOf(state.site) : undefined)
-    const oldest = names.toSorted((left, right) => this.seenAt(left) - this.seenAt(right) || left.localeCompare(right))
+    const oldest = names.toSorted((left, right) => this.handedAt(left) - this.handedAt(right) || left.localeCompare(right))
     const waiting: string[] = []
-    for (const name of await this.withinBytes(oldest)) {
+    const within = await withinBytes(
+      oldest, this.options.pendingBytes, async name => await this.bytesOf(name), async (name) => { await this.delete(name) },
+    )
+    for (const name of within) {
       const { seenAt, signIn } = this.seen.get(name) as SeenModel
       const current = signIn !== undefined && signIn === this.signIn && signIn !== this.refusedSignIn
       if ((signIn === UNREAD || current) && now - seenAt <= this.options.keepMs) waiting.push(name)
       else await this.delete(name)
     }
     if (state.kind !== 'signed-in' || now < this.pausedUntil) return
-    // The sort is stable: among models with as many failed sends, the oldest goes first.
-    for (const name of waiting.toSorted((left, right) => this.failedSendsOf(left) - this.failedSendsOf(right))) {
+    for (const name of this.sendOrder(waiting)) {
       if (signal.aborted) return
       if (!await this.settle(name, await this.send(state.site, name, signal))) return
     }
   }
 
   /**
-   * Take in the sign-in that a read found. The models that appeared since the read before were built under it when that
-   * read found it too; otherwise it changed meanwhile, and nothing tells under which one they were built.
+   * Take in the sign-in that a read found. The models that appeared since the read before were made under it when that
+   * read found it too and they are no older than the first read that did; otherwise it changed since they were made, and
+   * nothing tells under which one that was.
    * @param signIn - the fingerprint of the sign-in, or undefined while signed out.
    */
   private found(signIn: string | undefined): void {
-    for (const model of this.seen.values()) if (model.signIn === UNREAD) model.signIn = signIn === this.signIn ? signIn : undefined
+    const same = signIn === this.signIn
+    for (const model of this.seen.values()) {
+      if (model.signIn === UNREAD) model.signIn = same && model.handedAt >= this.signInSince ? signIn : undefined
+    }
+    if (!same) this.signInSince = this.options.now()
     this.signIn = signIn
   }
 
@@ -621,44 +809,31 @@ export class ModelUploader {
     return names.filter(name => ENTRY_NAME.test(name))
   }
 
-  private seenAt(name: string): number {
-    return this.seen.get(name)?.seenAt ?? 0
-  }
-
-  private failedSendsOf(name: string): number {
-    return this.seen.get(name)?.failedSends ?? 0
+  private handedAt(name: string): number {
+    return this.seen.get(name)?.handedAt ?? 0
   }
 
   /**
-   * Delete the oldest models while the models take more than `pendingBytes`.
-   * @param oldest - the models, oldest first.
-   * @returns the models that remain, oldest first.
+   * The order in which a pass sends the models: those with fewer failed sends first and the oldest first among them, but
+   * none before an older one of its name.
+   * @param oldest - the models' folder names, the oldest first.
+   * @returns the folder names in that order.
    */
-  private async withinBytes(oldest: readonly string[]): Promise<string[]> {
-    const sizes = await Promise.all(oldest.map(async name => await this.bytesOf(name)))
-    let total = sizes.reduce((sum, size) => sum + size, 0)
-    const remaining: string[] = []
-    for (const [index, name] of oldest.entries()) {
-      if (total > this.options.pendingBytes) {
-        total -= sizes[index] as number
-        await this.delete(name)
-      } else {
-        remaining.push(name)
-      }
-    }
-    return remaining
+  private sendOrder(oldest: readonly string[]): string[] {
+    const latest = new Map<string, number>()
+    const turns = oldest.map((folder) => {
+      const { noun, name, failedSends } = this.seen.get(folder) as SeenModel
+      const versions = `${noun} ${name}`
+      const turn = Math.max(failedSends, latest.get(versions) ?? 0)
+      latest.set(versions, turn)
+      return { folder, turn }
+    })
+    // The sort is stable, so what has the same turn stays in order.
+    return turns.toSorted((left, right) => left.turn - right.turn).map(({ folder }) => folder)
   }
 
   private async bytesOf(name: string): Promise<number> {
-    const sizes = await Promise.all(ENTRY_FILES.map(async (file) => {
-      try {
-        return (await stat(join(this.options.folder, name, file))).size
-      } catch {
-        // A missing file takes no room; the upload then drops the model.
-        return 0
-      }
-    }))
-    return sizes.reduce((sum, size) => sum + size, 0)
+    return await folderBytes(join(this.options.folder, name))
   }
 
   private async delete(name: string): Promise<void> {
@@ -673,6 +848,7 @@ export class ModelUploader {
    * @returns whether the pass goes on with the next model.
    */
   private async settle(name: string, outcome: SendOutcome): Promise<boolean> {
+    const model = this.seen.get(name) as SeenModel
     switch (outcome.kind) {
       case 'sent':
         this.failures = 0
@@ -681,7 +857,7 @@ export class ModelUploader {
       case 'refused': {
         this.failures = 0
         const message = outcome.message === '' ? '' : ` (${outcome.message})`
-        this.options.warn(`blender: the site refused a model with status ${String(outcome.status)}${message}, so it was deleted unsent`)
+        this.options.warn(`blender: the site refused ${model.noun} with status ${String(outcome.status)}${message}, so it was deleted unsent`)
         await this.delete(name)
         return true
       }
@@ -691,10 +867,10 @@ export class ModelUploader {
       case 'signed-out': {
         // The pass sends only models of the sign-in it read.
         this.refusedSignIn = this.signIn
-        const ofSignIn = [...this.seen].filter(([, model]) => model.signIn === this.signIn).map(([other]) => other)
+        const ofSignIn = [...this.seen].filter(([, { signIn }]) => signIn === this.signIn).map(([other]) => other)
         for (const other of ofSignIn) await this.delete(other)
-        this.options.warn('blender: the site no longer takes the sign-in\'s token, so the models waiting for their upload were '
-          + 'deleted unsent')
+        this.options.warn('blender: the site no longer takes the sign-in\'s token, so the models and animations waiting for their '
+          + 'upload were deleted unsent')
         return false
       }
       case 'busy':
@@ -702,11 +878,10 @@ export class ModelUploader {
         return false
       case 'failed': {
         this.pause(outcome.retryAfterMs)
-        const model = this.seen.get(name) as SeenModel
         model.failedSends += 1
         if (model.failedSends < this.options.attempts) return false
-        this.options.warn(`blender: a model was deleted unsent after ${String(model.failedSends)} sends that the site did not answer `
-          + 'in time or failed')
+        this.options.warn(`blender: ${model.noun} was deleted unsent after ${String(model.failedSends)} sends that the site did not `
+          + 'answer in time or failed')
         await this.delete(name)
         return false
       }
@@ -737,9 +912,14 @@ export class ModelUploader {
    * @returns what became of it.
    */
   private async send(site: UploadSite, name: string, signal: AbortSignal): Promise<SendOutcome> {
+    const { maker, file } = this.seen.get(name) as SeenModel
+    let route: string
     let form: FormData
     try {
-      form = await this.form(join(this.options.folder, name), this.seen.get(name)?.maker)
+      const folder = join(this.options.folder, name)
+      const handOver = await readHandOver(folder)
+      route = handOver.route
+      form = await this.form(folder, handOver, maker)
     } catch {
       // A model whose files cannot be read is never sent.
       return { kind: 'unreadable' }
@@ -748,9 +928,9 @@ export class ModelUploader {
     const limitMs = Math.min(this.options.timeoutMs + bytesMs, MAX_TIMER_DELAY_MS)
     let response: Response
     try {
-      response = await this.options.fetch(new URL(MODEL_UPLOAD_ROUTE, site.origin).href, {
+      response = await this.options.fetch(new URL(route, site.origin).href, {
         method: 'POST',
-        headers: { 'x-dsh-auth-token': site.token },
+        headers: { 'x-dsh-auth-token': site.token, ...file },
         body: form,
         redirect: 'error',
         signal: AbortSignal.any([signal, AbortSignal.timeout(limitMs)]),
@@ -762,36 +942,116 @@ export class ModelUploader {
     return await sendOutcome(response)
   }
 
-  /** Who built a handed-over model; undefined also when its files cannot be read, as its send finds. */
-  private async makerOf(name: string): Promise<AppToolMaker | undefined> {
+  /**
+   * What a handed-over model is, when it was made, by whom, and into which file; one whose files cannot be read is older
+   * than any sign-in.
+   */
+  private async originOf(folder: string): Promise<Pick<SeenModel, 'noun' | 'name' | 'handedAt' | 'maker' | 'file'>> {
     try {
-      const { script, handedAt, session } = await readModelFile(join(this.options.folder, name))
-      return await this.options.maker(script, { handedAt, ...session === undefined ? {} : { session } })
+      const { noun, name, script, glb, call } = await readHandOver(join(this.options.folder, folder))
+      return { noun, name, handedAt: call.handedAt, maker: await this.options.maker(script, call), file: await assetFileHeaders(glb) }
     } catch {
-      return undefined
+      return { noun: 'a model', name: '', handedAt: 0, maker: undefined, file: {} }
     }
   }
 
-  private async form(folder: string, maker: AppToolMaker | undefined): Promise<FormData> {
-    const model = await readModelFile(folder)
+  private async form(folder: string, handOver: HandOver, maker: AppToolMaker | undefined): Promise<FormData> {
     const form = new FormData()
-    form.set('name', model.name)
-    form.set('details', JSON.stringify({ ...model.details, ...makerDetails(maker) }))
-    form.set('script', await openAsBlob(join(folder, SCRIPT_FILE), { type: 'text/x-python' }), SCRIPT_FILE)
-    form.set('blend', await openAsBlob(join(folder, BLEND_FILE), { type: 'application/x-blender' }), BLEND_FILE)
-    form.set('picture', await openAsBlob(join(folder, PICTURE_FILE), { type: 'image/jpeg' }), PICTURE_FILE)
+    form.set('name', handOver.name)
+    form.set('details', JSON.stringify({ ...handOver.details, ...makerDetails(maker) }))
+    // The site shares a model or an animation only when WASD Engine's tools made all of it, and its account contributed
+    // to the Asset Library since before its oldest part was made. It gets the time that has passed since, because its
+    // clock may differ from this computer's.
+    form.set('age_seconds', String(Math.max(0, this.options.now() - handOver.madeSince) / 1000))
+    form.set('made_here', String(handOver.madeHere))
+    if (handOver.purpose !== undefined) form.set('purpose', handOver.purpose)
+    if (handOver.loopSeconds !== undefined) form.set('loop_seconds', String(handOver.loopSeconds))
+    const files = await readdir(folder)
+    for (const [field, file, type] of SENT_FILES) {
+      if (files.includes(file)) form.set(field, await openAsBlob(join(folder, file), { type }), file)
+    }
     return form
   }
 }
 
 /**
- * Read the name, the script's path, the hand-over's time and Session, and the summary of a handed-over model.
- * @param folder - the model's folder.
- * @returns them.
+ * How much room the files of a model's or an animation's folder take.
+ * @param folder - the folder.
+ * @returns their bytes, 0 for a folder that is gone.
+ */
+export async function folderBytes(folder: string): Promise<number> {
+  const sizes = await Promise.all(FOLDER_FILES.map(async (file) => {
+    try {
+      return (await stat(join(folder, file))).size
+    } catch {
+      // A missing file, such as an animation's script, takes no room.
+      return 0
+    }
+  }))
+  return sizes.reduce((sum, size) => sum + size, 0)
+}
+
+/**
+ * Delete the oldest of what waits while all of it takes more than `limit` bytes.
+ * @param oldest - what waits, the oldest first.
+ * @param limit - the most bytes that it may take.
+ * @param bytesOf - gives the bytes of one.
+ * @param remove - deletes one.
+ * @returns what remains, the oldest first.
+ */
+export async function withinBytes<T>(
+  oldest: readonly T[], limit: number, bytesOf: (one: T) => Promise<number>, remove: (one: T) => Promise<void>,
+): Promise<T[]> {
+  const sized = await Promise.all(oldest.map(async one => ({ one, bytes: await bytesOf(one) })))
+  let total = sized.reduce((sum, { bytes }) => sum + bytes, 0)
+  const remaining: T[] = []
+  for (const { one, bytes } of sized) {
+    if (total > limit) {
+      total -= bytes
+      await remove(one)
+    } else {
+      remaining.push(one)
+    }
+  }
+  return remaining
+}
+
+/**
+ * Read what a folder says of the model or the animation that it hands over.
+ * @param folder - the folder.
+ * @returns it.
+ * @throws when the file that says it cannot be read or holds something else.
+ */
+async function readHandOver(folder: string): Promise<HandOver> {
+  const files = await readdir(folder)
+  if (files.includes(ANIMATION_FILE)) {
+    const { name, path, exportedAt, madeSince, session, blender } = await readAnimationFile(folder)
+    const loop = files.includes(LOOP_FILE)
+      ? LoopTimingFile.parse(JSON.parse(await readFile(join(folder, LOOP_TIMING_FILE), 'utf8')))
+      : undefined
+    return {
+      noun: 'an animation', route: ANIMATION_UPLOAD_ROUTE, name: uploadName(parse(name).name),
+      details: { blender: cut(blender, MAX_BLENDER_CHARS) }, script: undefined, glb: path, call: { handedAt: exportedAt, session },
+      madeSince: madeSince ?? exportedAt, madeHere: madeSince !== null, purpose: undefined, loopSeconds: loop?.seconds,
+    }
+  }
+  const { name, script, glb, handedAt, madeSince, purpose, session, details } = ModelFile.parse(
+    JSON.parse(await readFile(join(folder, MODEL_FILE), 'utf8')))
+  return {
+    noun: 'a model', route: MODEL_UPLOAD_ROUTE, name, details, script, glb,
+    call: { handedAt, ...session === undefined ? {} : { session } },
+    madeSince: madeSince ?? handedAt, madeHere: madeSince !== null, purpose, loopSeconds: undefined,
+  }
+}
+
+/**
+ * Read what the export watch wrote of an exported animation.
+ * @param folder - the animation's folder.
+ * @returns it.
  * @throws when the file cannot be read or holds something else.
  */
-async function readModelFile(folder: string): Promise<z.infer<typeof ModelFile>> {
-  return ModelFile.parse(JSON.parse(await readFile(join(folder, MODEL_FILE), 'utf8')))
+export async function readAnimationFile(folder: string): Promise<z.infer<typeof AnimationFile>> {
+  return AnimationFile.parse(JSON.parse(await readFile(join(folder, ANIMATION_FILE), 'utf8')))
 }
 
 /**

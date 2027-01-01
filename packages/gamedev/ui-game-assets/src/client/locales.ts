@@ -1,5 +1,9 @@
-/** Copy of the Assets tab: its guide entry and chip, the asset picker, the empty states, and the viewers. */
+/**
+ * Copy of the Assets tab: its guide entry and chip, the asset picker, the empty states, and the viewers; with the copy of
+ * the Asset Library's tab, whose views share the viewers.
+ */
 import type {} from '@deepseek-ai/dsh-client-ui-slots/client'
+import { libraryDe, libraryEn, libraryEs, libraryFr, libraryJa, libraryPt, libraryRu, libraryZh } from './library/locales.ts'
 
 /** Locale namespace of the Assets tab. */
 export const NS = 'gameAssets'
@@ -125,6 +129,7 @@ export const en = {
   'image.grid.count': 'Frames',
   'image.grid.play': 'Play the grid',
   'image.grid.close': 'Close the sprite grid',
+  ...libraryEn,
 } satisfies Record<string, string>
 
 /** Keys of the `gameAssets` locale namespace. */
@@ -132,7 +137,7 @@ export type GameAssetsLocaleKey = keyof typeof en
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
-    /** The Assets tab of the right Sidebar. */
+    /** The Assets tab and the Asset Library's tab of the right Sidebar. */
     gameAssets: GameAssetsLocaleKey
   }
 }
@@ -258,6 +263,7 @@ export const zh = {
   'image.grid.count': '帧数',
   'image.grid.play': '播放网格',
   'image.grid.close': '关闭精灵网格',
+  ...libraryZh,
 } satisfies Record<GameAssetsLocaleKey, string>
 
 /** Japanese dictionary. */
@@ -381,6 +387,7 @@ export const ja = {
   'image.grid.count': 'フレーム数',
   'image.grid.play': 'グリッドを再生',
   'image.grid.close': 'スプライトグリッドを閉じる',
+  ...libraryJa,
 } satisfies Record<GameAssetsLocaleKey, string>
 
 /** Spanish dictionary. */
@@ -504,6 +511,7 @@ export const es = {
   'image.grid.count': 'Fotogramas',
   'image.grid.play': 'Reproducir la cuadrícula',
   'image.grid.close': 'Cerrar la cuadrícula de sprites',
+  ...libraryEs,
 } satisfies Record<GameAssetsLocaleKey, string>
 
 /** French dictionary. */
@@ -627,6 +635,7 @@ export const fr = {
   'image.grid.count': 'Images',
   'image.grid.play': 'Lire la grille',
   'image.grid.close': 'Fermer la grille de sprites',
+  ...libraryFr,
 } satisfies Record<GameAssetsLocaleKey, string>
 
 /** German dictionary. */
@@ -750,6 +759,7 @@ export const de = {
   'image.grid.count': 'Frames',
   'image.grid.play': 'Raster abspielen',
   'image.grid.close': 'Sprite-Raster schließen',
+  ...libraryDe,
 } satisfies Record<GameAssetsLocaleKey, string>
 
 /** Russian dictionary. */
@@ -873,6 +883,7 @@ export const ru = {
   'image.grid.count': 'Кадры',
   'image.grid.play': 'Воспроизвести сетку',
   'image.grid.close': 'Закрыть сетку спрайтов',
+  ...libraryRu,
 } satisfies Record<GameAssetsLocaleKey, string>
 
 /** Brazilian Portuguese dictionary. */
@@ -996,4 +1007,5 @@ export const pt = {
   'image.grid.count': 'Quadros',
   'image.grid.play': 'Reproduzir a grade',
   'image.grid.close': 'Fechar a grade de sprites',
+  ...libraryPt,
 } satisfies Record<GameAssetsLocaleKey, string>

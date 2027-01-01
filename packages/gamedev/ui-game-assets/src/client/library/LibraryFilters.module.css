@@ -1,0 +1,71 @@
+/* The library's filters: small buttons and a box, in as many lines as the tab's width needs. */
+.root {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.seat {
+  min-width: 0;
+}
+
+.filter {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  max-width: 100%;
+  height: 26px;
+  padding: 0 6px 0 9px;
+  color: var(--dsw-alias-label-secondary);
+  font: var(--dsw-font-xxs-12);
+  background: transparent;
+  border: 0.5px solid var(--dsw-alias-border-l3);
+  border-radius: var(--dsw-radius-sm);
+  outline: none;
+  cursor: pointer;
+}
+
+.filter[data-chosen] {
+  color: var(--dsw-alias-label-primary);
+  border-color: var(--dsw-alias-border-l4);
+}
+
+.name {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+@media (hover: hover) {
+  .filter:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+
+.filter[aria-expanded='true'] {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.filter:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 1px;
+}
+
+/* The hairline keeps white and black apart from the menu in either theme. */
+.swatch {
+  box-sizing: border-box;
+  width: 12px;
+  height: 12px;
+  border: 0.5px solid var(--dsw-alias-border-l4);
+  border-radius: 50%;
+  corner-shape: round;
+}
+
+.root .faulty {
+  gap: 6px;
+  margin-inline-start: 2px;
+  color: var(--dsw-alias-label-secondary);
+  font: var(--dsw-font-xxs-12);
+}

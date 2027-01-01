@@ -53,7 +53,7 @@ function mount(step: Step, occupied = true) {
   function App() {
     const [state, setState] = useState<DesktopOnboardingState>({
       status: 'ready', visible: true, error: null, creditFunded: false,
-      progress: { version: 1, step, purpose: null, process: null, workflow: null, completion: null, usage: 'compact', developerTools: false },
+      progress: { version: 1, step, purpose: null, process: null, workflow: null, assetLibrary: null, completion: null, usage: 'compact', developerTools: false },
     })
     return <WasdengineDesktopOnboardingEntry
       {...({ ...responsiveHooks({ portal: createDocumentPortal(document) }), ...themeHooks() } as GlobalStandardProps)}
@@ -64,7 +64,8 @@ function mount(step: Step, occupied = true) {
       }}
       complete={async () => true} retry={async () => true}
       agentsStep={() => false} agentLogos={() => false} areasStep={() => true} enginesStep={() => true}
-      start={vi.fn(async () => {})} cancel={vi.fn(async () => {})} showLogin={vi.fn()} renderSlot={renderSlot as never} t={t} />
+      start={vi.fn(async () => {})} cancel={vi.fn(async () => {})} showLogin={vi.fn()} useLibraryOffer={select => select({ status: 'none' })} useLibraryPictures={select => select(undefined)}
+      renderSlot={renderSlot as never} t={t} />
   }
   render(<App />)
 }

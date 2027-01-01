@@ -74,8 +74,8 @@ it('creates a game project for a connected agent, which the window lists as a ga
   expect(overview).toContain(' Start every helper agent at high effort.\n')
   // Each asset comes from a fitting download first, then from Nano Banana and ElevenLabs.
   for (const preference of [
-    'and 3D models to download. Look here before you make an asset.\n',
-    'and HDRI skies to download.\n',
+    'textures, and 3D models. Look here before you make an asset.\n',
+    'decals, and HDRI skies.\n',
     'many images in one call. Prefer it to drawing 2D art yourself.\n',
     'clone the user\'s own voices.\n',
   ]) {

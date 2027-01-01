@@ -32,9 +32,9 @@ import { createLaunchEnvironmentSnapshot, type LaunchEnvironmentLayerInput } fro
 import { HIDDEN_BUNDLES, PROFILE_TEMPLATES, PROTECTED_PLUGINS } from '@deepseek-ai/dsh-official-bundles'
 import SkillRegistry, { renderSkillContent } from '@deepseek-ai/dsh-skill'
 import * as SkillFileSystem from '@deepseek-ai/dsh-skill-filesystem'
-import { MUSIC_RECORD_PATH } from '@deepseek-ai/dsh-elevenlabs/src/music-record.ts'
 import { loadCatalog, loadGuides } from '@deepseek-ai/dsh-game-addons/src/catalog.ts'
 import GameMcpServer from '@deepseek-ai/dsh-game-mcp'
+import { MUSIC_RECORD_PATH } from '@deepseek-ai/dsh-game-mcp/kit'
 import * as NewGameGuidance from '@deepseek-ai/dsh-new-game-guidance'
 import * as TodoContinuation from '@deepseek-ai/dsh-todo-continuation'
 
@@ -78,13 +78,16 @@ const GAME_ENGINES = 'game-engines'
 /** The rows of the game engines and of their choice, which the user turns on and off in Settings instead of on the Game tools tab. */
 const ENGINE_ROWS: readonly string[] = [GAME_ENGINES, 'godot', 'unreal']
 
-/** The game tool rows without config: ambientCG and Poly Haven, which keep no files under the harness home and run with their defaults. */
+/** The expression of the list of the files that WASD Engine's tools made or downloaded, which four rows share. */
+const MADE_HERE_FILE = "dshHomePath('files-made-here.txt')"
+
+/** The game tool rows whose only config is that list: ambientCG and Poly Haven, which keep no other file under the harness home. */
 const ASSET_LIBRARIES: readonly string[] = ['ambientcg', 'polyhaven']
 
 /** The game tool row whose only config is the WASDEngine API origin: ElevenLabs, whose audio the API makes and charges. */
 const ELEVENLABS = 'elevenlabs'
 
-/** The other row whose only config is the WASDEngine API origin: image generation, whose images the API makes and charges. */
+/** The other row that calls the WASDEngine API origin: image generation, whose images the API makes and charges. */
 const IMAGE_GENERATION = 'image-generation'
 
 /** The game tool row that reads the shipped add-on catalog and keeps the Blender add-on store, which the `blender` row names too. */
@@ -97,6 +100,9 @@ const GAME_TOOLS_UI = { id: 'ui-game-tools', name: '@deepseek-ai/dsh-client-ui-g
 const GAME_ASSETS_UI = { id: 'ui-game-assets', name: '@deepseek-ai/dsh-client-ui-game-assets' } as const
 /** The agent's asset tools, whose pictures the Assets tab draws. */
 const GAME_ASSETS = { id: 'game-assets', name: '@deepseek-ai/dsh-game-assets' } as const
+
+/** The row the fork inserts after the asset tools: WASD Engine's Asset Library for the agents and for the window. */
+const ASSET_LIBRARY = { id: 'asset-library', name: '@deepseek-ai/dsh-asset-library' } as const
 
 /** The row the fork inserts after the asset tools: the right Sidebar's Audio tab, which plays the project's sounds. */
 const GAME_AUDIO_UI = { id: 'ui-game-audio', name: '@deepseek-ai/dsh-client-ui-game-audio' } as const
@@ -391,7 +397,7 @@ describe('WASDEngine overlay', () => {
   it('patches exactly the target rows and inserts only agent feedback, the gamedev preset, the game tools, their tabs, the Assets tab and tools, the Audio tab and tools, the reference tools, the graphics review, the devlog, project history, their MCP server, the set-up of the tools, and WASD Engine Plugins', () => {
     expect([...new Set(rowPatches.map(patch => patch.id))].sort()).toEqual(Object.keys(TARGETS).sort())
     expect(allPatches.flatMap(patch => patch.insert ?? []).map(entry => entry.id))
-      .toEqual([AGENT_FEEDBACK.id, 'preset-gamedev', ...Object.keys(GAME_TOOLS), GAME_TOOLS_UI.id, GAME_ASSETS_UI.id, GAME_ASSETS.id, GAME_AUDIO_UI.id, GAME_AUDIO.id, ART_REFERENCES.id, GRAPHICS_REVIEW.id, DEVLOG.id, PROJECT_HISTORY.id, GAME_MCP.id, GAME_MCP_UI.id, TOOL_SETUP.id, WASD_PLUGINS.id])
+      .toEqual([AGENT_FEEDBACK.id, 'preset-gamedev', ...Object.keys(GAME_TOOLS), GAME_TOOLS_UI.id, GAME_ASSETS_UI.id, GAME_ASSETS.id, ASSET_LIBRARY.id, GAME_AUDIO_UI.id, GAME_AUDIO.id, ART_REFERENCES.id, GRAPHICS_REVIEW.id, DEVLOG.id, PROJECT_HISTORY.id, GAME_MCP.id, GAME_MCP_UI.id, TOOL_SETUP.id, WASD_PLUGINS.id])
   })
 
   it('mounts agent feedback from a web-app dependency with the app\'s version, and the Plugins page can switch it off', () => {
@@ -529,16 +535,24 @@ describe('WASDEngine overlay', () => {
       expect(entry.name, `${id} package`).toBe(GAME_TOOLS[id])
       expect(entry.disabled, `${id} is on`).toBeUndefined()
       expect(dependencies[entry.name], `${id} is a web-app dependency`).toBe('workspace:*')
-      if (ASSET_LIBRARIES.includes(id) || id === GAME_ENGINES) {
+      if (id === GAME_ENGINES) {
         expect(entry.config, `${id} config`).toBeUndefined()
+        continue
+      }
+      if (ASSET_LIBRARIES.includes(id)) {
+        expect(Object.keys(configOf(entry)), `${id} config keys`).toEqual(['madeHereFile'])
+        expect(expression(configOf(entry).madeHereFile, `${id}.madeHereFile`), `${id}.madeHereFile`).toBe(MADE_HERE_FILE)
         continue
       }
       if (id === ELEVENLABS || id === IMAGE_GENERATION) {
         // The account sign-in releases its token only to the inference origin, so the audio and images go there.
-        expect(Object.keys(configOf(entry)), `${id} config keys`).toEqual(id === ELEVENLABS ? ['apiOrigin'] : ['apiOrigin', 'dataRoot'])
+        expect(Object.keys(configOf(entry)), `${id} config keys`).toEqual(id === ELEVENLABS ? ['apiOrigin'] : ['apiOrigin', 'dataRoot', 'madeHereFile'])
         expect(expression(configOf(entry).apiOrigin, `${id}.apiOrigin`), `${id}.apiOrigin`).toBe(api)
         // The image tool keeps the images as generated and the pictures of sets outside game projects in its data folder.
-        if (id === IMAGE_GENERATION) expect(expression(configOf(entry).dataRoot, `${id}.dataRoot`), `${id}.dataRoot`).toBe(`dshHomePath('${id}')`)
+        if (id === IMAGE_GENERATION) {
+          expect(expression(configOf(entry).dataRoot, `${id}.dataRoot`), `${id}.dataRoot`).toBe(`dshHomePath('${id}')`)
+          expect(expression(configOf(entry).madeHereFile, `${id}.madeHereFile`), `${id}.madeHereFile`).toBe(MADE_HERE_FILE)
+        }
         continue
       }
       const store = `dshHomePath('${GAME_ADDONS}', 'blender')`
@@ -551,7 +565,8 @@ describe('WASDEngine overlay', () => {
         expect(served).toEqual(['game-look', 'game-ui'].map(name => join(webAppDir, 'wasdengine', 'skills', name, 'SKILL.md')))
         expect(expression(configOf(entry).blenderStore, `${id}.blenderStore`), `${id}.blenderStore`).toBe(store)
       } else if (id === 'blender') {
-        expect(Object.keys(configOf(entry)), `${id} config keys`).toEqual(['dataRoot', 'addonStore', 'workerMemoryBytes', 'workerCores'])
+        expect(Object.keys(configOf(entry)), `${id} config keys`).toEqual(['dataRoot', 'madeHereFile', 'addonStore', 'workerMemoryBytes', 'workerCores'])
+        expect(expression(configOf(entry).madeHereFile, `${id}.madeHereFile`), `${id}.madeHereFile`).toBe(MADE_HERE_FILE)
         expect(expression(configOf(entry).addonStore, `${id}.addonStore`), `${id}.addonStore`).toBe(store)
       } else if (id === 'godot') {
         // The Desktop app sets WASD_WEB_CHECK_COMMAND for its Host; without it Web checks are off.
@@ -609,6 +624,20 @@ describe('WASDEngine overlay', () => {
     expect(meta?.error).toBeUndefined()
     const title = meta?.title
     expect(typeof title === 'object' ? title.en : title).toBe('Assets for the agent')
+  })
+
+  it('mounts the Asset Library from a web-app dependency with the host of its files, with the title the plugin lists show, and the Plugins page may switch it off', () => {
+    const entry = forkLayer('@deepseek-ai/dsh-web-app').flatMap(patch => patch.insert ?? []).find(row => row.id === ASSET_LIBRARY.id)
+    expect(entry?.name).toBe(ASSET_LIBRARY.name)
+    expect(entry?.disabled).toBeUndefined()
+    // The site links to the files where it keeps them, on Amazon S3; no other host than the site's own serves one.
+    expect(entry?.config).toEqual({ fileDomains: ['amazonaws.com'] })
+    expect(manifest(webAppDir).dependencies?.[ASSET_LIBRARY.name]).toBe('workspace:*')
+    expect(PROTECTED_PLUGINS.has(ASSET_LIBRARY.name)).toBe(false)
+    const meta = readPluginMeta(ASSET_LIBRARY.name, pathToFileURL(join(webAppDir, 'package.json')).href)
+    expect(meta?.error).toBeUndefined()
+    const title = meta?.title
+    expect(typeof title === 'object' ? title.en : title).toBe('Asset Library')
   })
 
   it('mounts the Audio tab and the audio tools from web-app dependencies by their bare package names, with their default caps', () => {
@@ -1064,16 +1093,17 @@ describe('gamedev preset', () => {
 
   it('has the persona and godot-project get each asset from a fitting download first, then from image_generate and ElevenLabs', () => {
     const persona = String(configOf(gameRow('persona')).prefix)
-    expect(persona).toContain('The tested add-ons of game_addons and the CC0 assets of polyhaven_* and ambientcg_* are the exception: add them yourself when the game needs them.')
+    expect(persona).toContain('The tested add-ons of game_addons, the Asset Library\'s assets of library_*, and the CC0 assets of polyhaven_* and ambientcg_* '
+      + 'are the exception: add them yourself when the game needs them.')
     // Each of those plugins has a row that the Plugins page can switch off, so the persona asks for the tools the agent has.
     expect(persona).toContain('Create and rig each human with game_create_human in one call, when you have that tool.')
-    expect(persona).toContain('For each asset, first look for one to download from Poly Haven, ambientCG, or a catalog add-on, with whichever of those tools you have, '
+    expect(persona).toContain('For each asset, first look for one to download from the Asset Library, Poly Haven, ambientCG, or a catalog add-on, with whichever of those tools you have, '
       + 'and use it when it suits the game\'s art style. '
       + 'Otherwise generate 2D art with image_generate instead of drawing it yourself in code, and voices, sound effects, and music with the '
       + 'elevenlabs_* tools, when you have those tools.')
     const skill = readFileSync(join(webAppDir, 'wasdengine', 'skills', 'godot-project', 'SKILL.md'), 'utf8')
-    expect(skill).toContain('Get each asset from the first source you have that suits the game\'s art style: download skies, textures, and models with `polyhaven_*` '
-      + 'or `ambientcg_*`, or an add-on\'s assets with `game_addons`; otherwise generate 2D art, UI pieces, and tiling textures with `image_generate` instead of drawing '
+    expect(skill).toContain('Get each asset from the first source you have that suits the game\'s art style: download any kind with `library_*`, skies, textures, '
+      + 'and models with `polyhaven_*` or `ambientcg_*`, or an add-on\'s assets with `game_addons`; otherwise generate 2D art, UI pieces, and tiling textures with `image_generate` instead of drawing '
       + 'them yourself (a whole set, such as every icon, in one call, with `transparent`, `width`, and `height` for sprites and UI pieces), and voices, effects, '
       + 'and music with `elevenlabs_*`.')
     // Only the Desktop profile mounts load_workspace_dependencies, and the skill loads in the Web profile too.

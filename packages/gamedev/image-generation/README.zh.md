@@ -36,14 +36,16 @@ WASDEngine 覆盖层 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasden
     apiOrigin: !!js >-
       ctx.get('launchEnvironment')?.getFrom('WASDENGINE_ORIGIN', ['process', 'user-env'])?.value || 'https://api.wasdengine.com'
     dataRoot: !!js dshHomePath('image-generation')
+    madeHereFile: !!js dshHomePath('files-made-here.txt')
 ```
 
-插件页面的“游戏工具”标签页以 Nano Banana 之名列出这一行，其开关会在配置补丁中写入 `- id: image-generation` 和 `disabled: true` 来关闭它。激活时不发出任何请求；它会删除数据文件夹中保存超过 `keepDays` 的内容。相对路径的 `dataRoot` 会让插件加载失败，`batchTimeoutMs` 不比 `generationTimeoutMs` 多出 30 秒以上时也一样。插件需要 `tools` 和 `workingDirectory` 服务；每次调用读取 `deepseekAccount` 服务的账号令牌，调用方的模型接受图像时，结果中的总览图通过 `attachments` 服务交给模型，并在有 [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.zh.md) 的 `gameMcp` 服务时，把工具提供给连接的 agent。
+插件页面的“游戏工具”标签页以 Nano Banana 之名列出这一行，其开关会在配置补丁中写入 `- id: image-generation` 和 `disabled: true` 来关闭它。激活时不发出任何请求；它会删除数据文件夹中保存超过 `keepDays` 的内容。相对路径的 `dataRoot` 或 `madeHereFile` 会让插件加载失败，`batchTimeoutMs` 不比 `generationTimeoutMs` 多出 30 秒以上时也一样。插件需要 `tools` 和 `workingDirectory` 服务；每次调用读取 `deepseekAccount` 服务的账号令牌，调用方的模型接受图像时，结果中的总览图通过 `attachments` 服务交给模型，并在有 [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.zh.md) 的 `gameMcp` 服务时，把工具提供给连接的 agent。
 
 | 字段 | 默认值 | 含义 |
 |---|---|---|
 | `apiOrigin` | `https://api.wasdengine.com` | WASD Engine API 的源；账号登录只把令牌发给它的 `inferenceOrigin`，所以两者必须一致 |
 | `dataRoot` | 必填 | 绝对路径的数据文件夹：`raw/<time>/` 中是工具改动过的图像的原始生成结果，以及已制作但无法保存的图像；`sheets/` 中是不在游戏项目里的图像组的总览图 |
+| `madeHereFile` | `''` | WASD Engine 的工具在这台计算机上制作的文件的清单的绝对路径（[游戏工具插件的辅助函数](../game-mcp/README.zh.md#helpers-for-game-tool-plugins)）：工具据此查询所发送的图像，并把所保存的、不含外来内容的每张图像列入其中；为空时没有清单，由其他图像制作的图像算作含有外来内容 |
 | `generationTimeoutMs` | `330000` | 一次生成的时间上限：请求等待 API 应答的时长，不含图像的下载；API 最多等待 Google 300 秒 |
 | `batchTimeoutMs` | `900000` | 一次调用的时间上限；调用开始后超过此值减去 `generationTimeoutMs` 和 30 秒的时刻，不再开始任何图像，图像的下载也不会超过此值减去 30 秒的时刻 |
 | `maxItems` | `48` | 一组最多的图像数，取值 1 到 64 |
@@ -119,7 +121,7 @@ WASD Engine API 按 WASD Engine 为制作图像的模型定的价格，把每张
 <details>
 <summary>实现细节——点击展开</summary>
 
-每张图像对应向 `apiOrigin` 上的 `POST /v1/images/generate` 发送的一个 JSON 对象：`prompt`、以 `{ mime_type, data }` 表示且文件为 base64 的 `images`、`aspect_ratio`、`size`、透明背景图像的 `transparent: true`（否则省略，这样早于该字段的 API 仍能制作不透明图像）、要按精确尺寸制作的图像的 `width` 和 `height`，以及要保存为 JPEG 或 WebP 的不透明图像的 `format`；其 `x-dsh-auth-token` 请求头中带有 `deepseekAccount.resolveRequestCredential` 为该 URL 发放的令牌，且从不跟随重定向。响应是图像文件（`image/png`、`image/jpeg` 或 `image/webp`），像素尺寸在 `x-image-width` 和 `x-image-height` 中，制作它的模型的 id 在 `x-image-model` 中；缺少该响应头或其中不是模型 id 时，客户端视为 `gemini-nano-banana-3`，即 API 开始写明模型之前的唯一模型；客户端最多读取 64 MiB。API 自己给出的错误响应是 JSON，`type` 为 `error`，`error` 对象中有 `type` 和 `message`，并带有 `x-request-id` 响应头，客户端按状态码为 agent 改写其消息的措辞；没有这种 JSON 的 502 或 504，或响应体中断且没有该响应头的 502 或 504，来自途中的服务器。客户端等待应答到 `generationTimeoutMs` 为止，`src/run.ts` 让每张图像的下载在调用的时间上限前 30 秒结束。失败的调用以一个 `HarnessError` 结束，其代码说明失败的原因：单张图像被 API 拒绝或无法完成时，是 `src/api.ts` 的 `ImageRequestError`，否则是 `src/errors.ts` 的 `ImageGenerationError`，代码为 `IMAGE_REFUSED`（在任何请求之前的拒绝）、`IMAGE_ACCOUNT`、`IMAGE_USAGE_LIMIT`、`IMAGE_BUSY`、`IMAGE_DECLINED`（API 拒绝制作该图像，422）、`IMAGE_UNAVAILABLE`（服务器错误，5xx）、`IMAGE_REQUEST`（其他失败的请求）、`IMAGE_NOT_SAVED`、`IMAGE_NOT_MADE` 或 `IMAGE_DATA_FOLDER`；被取消的调用以其取消结束。组的运行器以及总览图的网格和绘制来自 [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.zh.md) 的 kit；插件启动时创建的一个限流器同时服务两种调用方。sharp 在第一次需要读取或转换图像的调用时加载。
+每张图像对应向 `apiOrigin` 上的 `POST /v1/images/generate` 发送的一个 JSON 对象：`prompt`、以 `{ mime_type, data }` 表示且文件为 base64 的 `images`、`aspect_ratio`、`size`、透明背景图像的 `transparent: true`（否则省略，这样早于该字段的 API 仍能制作不透明图像）、要按精确尺寸制作的图像的 `width` 和 `height`、要保存为 JPEG 或 WebP 的不透明图像的 `format`，以及调用为图像给出 `purpose` 时的那句话；其 `x-dsh-auth-token` 请求头中带有 `deepseekAccount.resolveRequestCredential` 为该 URL 发放的令牌，图像保存到游戏项目的文件时，`x-wasd-asset-file` 中带有该文件的代码，`x-wasd-asset-project` 中带有其项目的代码（[游戏工具插件的辅助函数](../game-mcp/README.zh.md#helpers-for-game-tool-plugins)），且从不跟随重定向。`x-wasd-asset-made-here` 说明图像不含外来内容，以及其最早的部分在多少秒前制作：不由其他图像制作的图像，以及其 `images` 全部在 `madeHereFile` 清单上的图像带有它，其他图像则没有，因此账户的素材库不会分享由用户自己的照片制作的图像。完整保存到其文件的图像（不含已制作但无法保存的图像）以其最早部分的时间列入该清单。响应是图像文件（`image/png`、`image/jpeg` 或 `image/webp`），像素尺寸在 `x-image-width` 和 `x-image-height` 中，制作它的模型的 id 在 `x-image-model` 中；缺少该响应头或其中不是模型 id 时，客户端视为 `gemini-nano-banana-3`，即 API 开始写明模型之前的唯一模型；客户端最多读取 64 MiB。API 自己给出的错误响应是 JSON，`type` 为 `error`，`error` 对象中有 `type` 和 `message`，并带有 `x-request-id` 响应头，客户端按状态码为 agent 改写其消息的措辞；没有这种 JSON 的 502 或 504，或响应体中断且没有该响应头的 502 或 504，来自途中的服务器。客户端等待应答到 `generationTimeoutMs` 为止，`src/run.ts` 让每张图像的下载在调用的时间上限前 30 秒结束。失败的调用以一个 `HarnessError` 结束，其代码说明失败的原因：单张图像被 API 拒绝或无法完成时，是 `src/api.ts` 的 `ImageRequestError`，否则是 `src/errors.ts` 的 `ImageGenerationError`，代码为 `IMAGE_REFUSED`（在任何请求之前的拒绝）、`IMAGE_ACCOUNT`、`IMAGE_USAGE_LIMIT`、`IMAGE_BUSY`、`IMAGE_DECLINED`（API 拒绝制作该图像，422）、`IMAGE_UNAVAILABLE`（服务器错误，5xx）、`IMAGE_REQUEST`（其他失败的请求）、`IMAGE_NOT_SAVED`、`IMAGE_NOT_MADE` 或 `IMAGE_DATA_FOLDER`；被取消的调用以其取消结束。组的运行器以及总览图的网格和绘制来自 [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.zh.md) 的 kit；插件启动时创建的一个限流器同时服务两种调用方。sharp 在第一次需要读取或转换图像的调用时加载。
 
 | 文件 | 作用 |
 |---|---|
@@ -163,7 +165,7 @@ WASD Engine API 按 WASD Engine 为制作图像的模型定的价格，把每张
 
 #### Token 影响
 
-会话的声明约为 5,500 个字符的 JSON：1,298 个字符的说明和约 4,200 个字符的参数。提供方的一行为 MCP 服务器的说明增加约 120 个字符，它的指南约 1,100 个字符，出现在 `plugin` 为 `image` 的 `search_game_tools` 结果中。
+会话的声明约为 5,900 个字符的 JSON：1,298 个字符的说明和约 4,500 个字符的参数。提供方的一行为 MCP 服务器的说明增加约 120 个字符，它的指南约 1,100 个字符，出现在 `plugin` 为 `image` 的 `search_game_tools` 结果中。
 
 #### KV Cache 影响
 

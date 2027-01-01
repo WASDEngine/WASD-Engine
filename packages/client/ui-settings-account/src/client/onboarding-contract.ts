@@ -8,6 +8,7 @@ import type { AccountKey } from './locales.ts'
 import type { OnboardingAgentsOwner } from './wasdengine-onboarding-agents.tsx'
 import type { OnboardingAreasOwner } from './wasdengine-onboarding-areas.ts'
 import type { OnboardingEnginesOwner } from './wasdengine-onboarding-engines.ts'
+import type { OnboardingLibraryOwner } from './wasdengine-onboarding-library.tsx'
 import type { OnboardingStatusOwner } from './wasdengine-onboarding-status.ts'
 import type { OnboardingWorkflowOwner } from './wasdengine-onboarding-workflow.tsx'
 import type { RenderOnboardingWelcomeArt } from './wasdengine-onboarding-welcome-art.tsx'
@@ -22,8 +23,12 @@ export interface DesktopOnboardingState {
   error: 'settings' | null
 }
 
-/** User-selected fields accepted before final preference application; WASD Engine adds a Skip before the sign-in. */
-export type OnboardingChange = Partial<Pick<OnboardingProgress, 'step' | 'purpose' | 'process' | 'workflow' | 'completion'>>
+/**
+ * User-selected fields accepted before final preference application; WASD Engine adds a Skip before the sign-in and the
+ * choice whether to contribute to the Asset Library.
+ */
+export type OnboardingChange =
+  Partial<Pick<OnboardingProgress, 'step' | 'purpose' | 'process' | 'workflow' | 'assetLibrary' | 'completion'>>
 
 /** Data and callbacks consumed by the presentational desktop flow. */
 export interface DesktopOnboardingProps {
@@ -52,6 +57,11 @@ export interface DesktopOnboardingProps {
    * another agent, which then leads to the setup of another agent; absent, the welcome leads to the purpose.
    */
   renderWorkflow?: ((owner: OnboardingWorkflowOwner) => ReactNode) | undefined
+  /**
+   * WASD Engine: render the page of the Asset Library, which asks after the choices whether to contribute to it; absent,
+   * the introduction asks nothing about it, and a choice made on the page before is dropped.
+   */
+  renderLibrary?: ((owner: OnboardingLibraryOwner) => ReactNode) | undefined
   /**
    * WASD Engine: render the sign-in, the step after the choices while the user is signed out; it has no way back, and
    * signing in ends the introduction.

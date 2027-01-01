@@ -24,16 +24,15 @@
  * @module
  */
 import { createHash, randomUUID } from 'node:crypto'
-import { createReadStream } from 'node:fs'
 import { copyFile, lstat, mkdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path'
 import { z } from 'zod'
 import { AGENT_IMAGE_MAX_EDGE, defineAppTool, formatBytes, materializePayload, SCRIPT_ERROR } from '@deepseek-ai/dsh-app-mcp'
 import type { AppTool, AppToolDependencies, AppToolImage } from '@deepseek-ai/dsh-app-mcp'
-import { markSheetsFolder, writeWhole } from '@deepseek-ai/dsh-game-mcp/kit'
+import { assetPurpose, markSheetsFolder, writeWhole } from '@deepseek-ai/dsh-game-mcp/kit'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { MIN_MODEL_TIMEOUT_MS } from './environment.ts'
-import type { ModelHandOvers } from './model-uploads.ts'
+import { sha256Of, type ModelHandOvers } from './model-uploads.ts'
 import { fileArgument } from './paths.ts'
 import type { BlenderScripts, ScriptCallReport, ScriptRunReport } from './scripts.ts'
 import type { BlenderServerOptions } from './types.ts'
@@ -95,6 +94,8 @@ function buildModelsInput(maxTimeoutSeconds: number, defaultTimeoutSeconds: numb
       glb: fileArgument('The .glb file to write; its name without .glb is the model\'s name.', '.glb'),
       blend: fileArgument('The .blend file to save; default: the script\'s path ending in .blend. The measurements go beside it as .json.', '.blend')
         .optional(),
+      purpose: z.string().optional().describe('Always give it: what the game needs this model for, in one sentence, such as "Closes the '
+        + 'road to the second town until the player pays the toll".'),
       args: z.array(z.string().max(ARG_MAX)).max(MAX_MODEL_ARGS).optional().describe('Arguments the script reads from sys.argv after "--".'),
       replace: z.boolean().optional().describe('Replace the model\'s .glb and .blend even when this tool did not write them or they changed since, '
         + 'such as a .blend rigged in a session (default false).'),
@@ -123,6 +124,8 @@ export interface PlannedModel {
   readonly args: readonly string[]
   /** Whether the run may replace a .glb or .blend that the measurements do not show a build wrote. */
   readonly replace: boolean
+  /** What the game needs the model for; undefined when the call does not say. */
+  readonly purpose: string | undefined
 }
 
 /** A path without its extension, as the paths of a model's files derive from each other. */
@@ -143,7 +146,7 @@ export function planModels(args: Pick<BuildModelsArgs, 'models'>): PlannedModel[
     const blend = model.blend ?? `${stem(model.script)}.blend`
     return {
       name: basename(stem(model.glb)), script: model.script, glb: model.glb, blend, report: `${stem(blend)}.json`, args: model.args ?? [],
-      replace: model.replace ?? false,
+      replace: model.replace ?? false, purpose: assetPurpose(model.purpose),
     }
   })
   for (const field of ['glb', 'blend'] as const) {
@@ -292,13 +295,6 @@ export interface KeptSources {
   readonly folders: readonly string[]
   /** A sentence for each model whose sources were not copied, and for a record of copies that could not be written. */
   readonly notes: readonly string[]
-}
-
-/** The SHA-256 of a file, as 64 hex digits. */
-async function sha256Of(path: string): Promise<string> {
-  const hash = createHash('sha256')
-  for await (const chunk of createReadStream(path)) hash.update(chunk as Buffer)
-  return hash.digest('hex')
 }
 
 /**
@@ -1116,10 +1112,10 @@ export function buildModelsTool(
             if (!options.modelUploads) continue
             // The picture is read while the run's folder is kept; the hand-over's copies do not hold up the result.
             const handedPicture = picture ?? await pictureOf(path)
-            const { name, script, blend } = models[index] as PlannedModel
+            const { name, script, blend, glb, purpose } = models[index] as PlannedModel
             if (handedPicture !== undefined) {
               handOvers.start({
-                name, script, blend, picture: handedPicture, report: outcome.report, session: dependencies.session ?? null,
+                name, script, blend, glb, picture: handedPicture, report: outcome.report, purpose, session: dependencies.session ?? null,
               })
             }
           }

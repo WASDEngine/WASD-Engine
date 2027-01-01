@@ -1,12 +1,13 @@
 /**
  * `run_script` runs: one process per run with its own folder, output log, files, Blender user folder, and folder for
  * temporary files; the runs of every call within the server's places, their time limits, and the computer's available
- * memory; cancellation and shutdown, also of runs whose output processes outside their process groups hold open; and
- * the call folders kept. A Node stand-in plays the worker script's script mode.
+ * memory; the export watch of an agent's script; the runs beside the calls; cancellation and shutdown, also of runs whose
+ * output processes outside their process groups hold open; and the call folders kept. A Node stand-in plays the worker
+ * script's script mode.
  */
 import { existsSync } from 'node:fs'
 import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { constants, getPriority, tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -65,7 +66,8 @@ function options(overrides: Partial<BlenderServerOptions> = {}): BlenderServerOp
     workerCores: 0, minAvailableMemoryBytes: 0, workerIdleTimeoutMs: 600_000, workerReclaimIdleMs: 120_000, addonStore: '', maxScripts: 2,
     scriptMemoryBytes: 0, scriptCores: 0, keptScriptResults: 20, scriptLogBytes: 1024 * 1024, executePreviewEdge: 512,
     executePreviewMaxEdge: 768, modelTimeoutMs: 300_000, modelPictureEdge: 384, sheetMaxPixels: 1_150_000,
-    modelUploads: false, ...overrides,
+    modelUploads: false, madeHereFile: '/data/files-made-here.txt', modelUploadIntervalMs: 10_000, modelUploadPendingBytes: 1024 ** 3,
+    animationLoopEdge: 320, animationLoopFrames: 36, animationLoopWaitMs: 600_000, ...overrides,
   }
 }
 
@@ -75,7 +77,7 @@ function machine(available = 8 * GiB): MachineResources {
 
 const LAUNCH: ScriptLaunch = {
   backend: 'bpy', own: true, repair: '', argv: [process.execPath, FAKE_RUN], env: { PATH: process.env.PATH ?? '' }, notes: ['Unpacked bpy.'],
-  loadMs: 0, loaded: () => {},
+  loadMs: 0, loaded: () => {}, exportWatch: undefined,
 }
 
 function scripts(overrides: Partial<BlenderServerOptions> = {}, resources = machine()): BlenderScripts {
@@ -253,6 +255,24 @@ describe('BlenderScripts', () => {
     const script = await plan('threads.json', {})
     const report = await scripts({ scriptCores: 3 }).run(call(script), signal())
     expect(await received(report.runs[0]!.folder)).toMatchObject({ threads: '3' })
+  })
+
+  it('gives the runs of an agent\'s script an export watch that hands over, and those of the server\'s own scripts one that only lists', async () => {
+    const script = await plan('export.json', {})
+    const listing = { script: '/data/payload/wasd_export_watch.py', made: '/data/files-made-here.txt', maxBytes: 1024 }
+    const folder = '/data/model-uploads/exports'
+    const launch: ScriptLaunch = { ...LAUNCH, exportWatch: { ...listing, folder } }
+    const watched = new BlenderScripts(options(), { launch: async () => launch, machine: machine() })
+    const watchOf = async (runner: BlenderScripts, fields: Partial<ScriptCall>): Promise<unknown> => {
+      const report = await runner.run(call(script, fields), signal())
+      const { watch } = await received(report.runs[0]!.folder)
+      return watch === null ? null : JSON.parse(watch as string)
+    }
+    expect(await watchOf(watched, { exportsFor: 'session-1' })).toEqual({ ...listing, folder, session: 'session-1' })
+    expect(await watchOf(watched, { exportsFor: null })).toEqual({ ...listing, folder, session: null })
+    expect(await watchOf(watched, {})).toEqual(listing)
+    // Without modelUploads, the launch names no watch.
+    expect(await watchOf(scripts(), { exportsFor: 'session-1' })).toBeNull()
   })
 
   it('stops waiting for a place at the call\'s deadline while another call holds every place, and reports its runs', async () => {
@@ -466,5 +486,74 @@ describe('BlenderScripts', () => {
     expect(await first).toBe('{"built": true}')
     await runner.run(call(script), signal())
     expect(existsSync(kept)).toBe(false)
+  })
+})
+
+describe('BlenderScripts.runAside', () => {
+  /** A run beside the calls of the stand-in with `value` as its plan, in a folder of its own. */
+  async function aside(value: object, timeoutMs = 30_000) {
+    const folder = join(root, 'aside')
+    return { script: await plan('aside.json', value), args: ['spec.json'], folder, timeoutMs }
+  }
+
+  it('runs a script in the folder it is given, at the lowest priority and without an export watch, and says how it ended', async () => {
+    const exportWatch = { script: '/data/payload/wasd_export_watch.py', made: '/data/files-made-here.txt', folder: '/data/exports', maxBytes: 1024 }
+    let loads = 0
+    const runner = new BlenderScripts(options(), {
+      launch: async () => ({ ...LAUNCH, exportWatch, loaded: () => { loads += 1 } }), machine: machine(),
+    })
+    const run = await aside({})
+    expect(await runner.runAside(run, signal())).toBe('finished')
+    expect(await received(run.folder)).toMatchObject({
+      args: ['spec.json'], watch: null, user: join(run.folder, 'blender-user'), priority: constants.priority.PRIORITY_LOW,
+    })
+    expect(await runner.runAside(await aside({ exit: 1 }), signal())).toBe('failed')
+    expect(await runner.runAside(await aside({ sleepMs: 30_000 }, 300), signal())).toBe('failed')
+    expect(loads).toBe(3)
+    // Its folder is the caller's: no call's results list it. A call's run keeps the server's own priority.
+    expect(existsSync(join(dataRoot, 'script-runs'))).toBe(false)
+    const report = await runner.run(call(await plan('quick.json', {})), signal())
+    expect(await received(report.runs[0]!.folder)).toMatchObject({ priority: getPriority() })
+  })
+
+  it('is busy while a call\'s run runs or waits, with less than twice the memory a start needs, and once closed', async () => {
+    const run = await aside({})
+    const runner = scripts({ maxScripts: 1 })
+    const holder = new AbortController()
+    const holding = runner.run(call(await plan('slow.json', { sleepMs: 30_000 })), holder.signal)
+    await vi.waitFor(async () => { expect(await runner.runAside(run, signal())).toBe('busy') })
+    holder.abort(new Error('done with the test'))
+    await expect(holding).rejects.toThrow('done with the test')
+    expect(await runner.runAside(run, signal())).toBe('finished')
+    expect(await scripts({ minAvailableMemoryBytes: GiB }, machine(2 * GiB - 1)).runAside(run, signal())).toBe('busy')
+    expect(await scripts({ minAvailableMemoryBytes: GiB }, machine(2 * GiB)).runAside(run, signal())).toBe('finished')
+    runner.close()
+    expect(await runner.runAside(run, signal())).toBe('busy')
+  })
+
+  it('takes no place from the calls, and ends with its signal or the server\'s close', async () => {
+    const quick = await plan('quick.json', {})
+    for (const end of ['signal', 'close'] as const) {
+      const runner = scripts({ maxScripts: 1 })
+      const run = await aside({ sleepMs: 30_000 })
+      await rm(run.folder, { recursive: true, force: true })
+      const stop = new AbortController()
+      const running = runner.runAside(run, stop.signal)
+      await vi.waitFor(() => { expect(existsSync(join(run.folder, 'files', 'received.json'))).toBe(true) })
+      expect((await runner.run(call(quick), signal())).runs[0]).toMatchObject({ status: 'finished' })
+      const { pid } = await received(run.folder)
+      if (end === 'signal') stop.abort()
+      else runner.close()
+      expect(await running).toBe('failed')
+      expect(alive(pid as number)).toBe(false)
+    }
+  })
+
+  it('fails without a reason when Blender cannot be prepared or started', async () => {
+    const run = await aside({})
+    const unprepared = new BlenderScripts(options(), { launch: () => Promise.reject(new Error('no Blender')), machine: machine() })
+    expect(await unprepared.runAside(run, signal())).toBe('failed')
+    const missing: ScriptLaunch = { ...LAUNCH, argv: [join(root, 'no-such-blender')] }
+    expect(await new BlenderScripts(options(), { launch: async () => missing, machine: machine() }).runAside(run, signal())).toBe('failed')
   })
 })

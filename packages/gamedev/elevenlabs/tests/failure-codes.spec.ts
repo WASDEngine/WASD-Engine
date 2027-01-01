@@ -5,11 +5,10 @@
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { JsonObject } from '@deepseek-ai/dsh-game-mcp'
-import { createLimiter } from '@deepseek-ai/dsh-game-mcp/kit'
+import { createLimiter, MusicRecords } from '@deepseek-ai/dsh-game-mcp/kit'
 import { afterEach, describe, expect, it } from 'vitest'
 import { AudioApi, AudioRequestError } from '../src/api.ts'
 import { elevenLabsMcpProvider } from '../src/mcp.ts'
-import { MusicRecords } from '../src/music-record.ts'
 import { callTool, compose, text, type Composition } from './composition.ts'
 
 let composition: Composition | undefined

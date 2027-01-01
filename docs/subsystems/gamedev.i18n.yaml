@@ -3,11 +3,11 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/subsystems/gamedev.md
 /game-tools:
-  en: b9742e70e4411abd
-  zh: c5b34bacb57201dd
+  en: 9333f387fb0224f6
+  zh: fffbfb55d19c8382
 /game-tools/composition:
-  en: dec0ad117a0f53bd
-  zh: c0dbb4f542c3aaf3
+  en: 87763038a0f81d8b
+  zh: e794d6f3004d45a7
 /game-tools/application-mcp-servers:
   en: 142987e70481ef03
   zh: 112dbe4cab0dd287
@@ -57,8 +57,11 @@
   en: ef46beb3ccb51b6e
   zh: e9a7df7a7ba3015c
 /game-tools/assets-tab:
-  en: f7f3cd40de778f83
-  zh: 0dbbc3cf5e22af2a
+  en: b5aff140e072794b
+  zh: 6d85b88a7cfa1495
+/game-tools/asset-library:
+  en: 85a413a1c9c012fe
+  zh: e68c0ad8b2364eb0
 /game-tools/audio-tab-and-audio-tools:
   en: 5916b41640001ca2
   zh: 47c6dea9719174af
@@ -75,8 +78,8 @@
   en: 598834c2ed030166
   zh: 77f25de08c08beb1
 /game-tools/mcp-server-for-other-agents:
-  en: 1c68364dc9dcf386
-  zh: 292f6a1902491342
+  en: e2d6a8f8800ea67f
+  zh: 7d6249db31dae3ca
 /game-tools/agent-feedback-and-mcp-usage:
   en: 571a641939d52afe
   zh: 44c84bc9fef83749

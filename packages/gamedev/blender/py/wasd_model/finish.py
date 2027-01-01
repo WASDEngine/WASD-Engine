@@ -1150,6 +1150,7 @@ def _jpeg(folder, name, pixels, noncolor):
     image.file_format = 'JPEG'
     image.save(filepath=path, quality=JPEG_QUALITY)
     bpy.data.images.remove(image)
+    common.made_picture(path)
     image = bpy.data.images.load(path)
     image.name = name
     if noncolor:

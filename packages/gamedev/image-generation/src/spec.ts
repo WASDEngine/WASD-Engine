@@ -8,7 +8,9 @@
 import { readFile, stat } from 'node:fs/promises'
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import type { InferArgs, ToolRunContext } from '@deepseek-ai/dsh-tools'
-import { kilobytes, namedFileSize, replaceableFile, statOf, type SheetGrid } from '@deepseek-ai/dsh-game-mcp/kit'
+import {
+  assetPurpose, contentDigest, kilobytes, namedFileSize, replaceableFile, statOf, type SheetGrid,
+} from '@deepseek-ai/dsh-game-mcp/kit'
 import { IMAGE_ERROR, ImageGenerationError } from './errors.ts'
 import { fitForSending, folderImages, MATCH_IMAGE_BYTES, MAX_READ_BYTES, MAX_SENT_TOTAL_BYTES, UnreadableImage } from './files.ts'
 import { setGrid } from './picture.ts'
@@ -73,7 +75,7 @@ function parameterSchema(texts: ParameterTexts, maxItems: number) {
   return {
     items: {
       type: 'array',
-      description: `The images of a set, at most ${String(maxItems)}: each with path and prompt, what this one image shows. `
+      description: `The images of a set, at most ${String(maxItems)}: each with path, prompt, what this one image shows, and purpose. `
         + 'An item may also set images, aspect_ratio, size, transparent, width, height, margin, and replace for itself.',
       items: {
         type: 'object',
@@ -81,6 +83,7 @@ function parameterSchema(texts: ParameterTexts, maxItems: number) {
         properties: {
           path: { type: 'string', required: true, description: `${texts.itemPath} ${ends}` },
           prompt: { type: 'string', required: true, description: 'What this image shows.' },
+          purpose: { type: 'string', description: 'What the game needs this image for, in one sentence. Give it for every image.' },
           images: { type: 'array', items: { type: 'string' } },
           aspect_ratio: { type: 'string', enum: IMAGE_ASPECT_RATIOS },
           size: { type: 'string', enum: IMAGE_SIZES },
@@ -102,6 +105,10 @@ function parameterSchema(texts: ParameterTexts, maxItems: number) {
       description: `For a single image: what to make, or what to change in the images. With style, at most ${String(MAX_PROMPT_CHARACTERS)} characters.`,
     },
     path: { type: 'string', description: `${texts.path} ${ends}` },
+    purpose: {
+      type: 'string',
+      description: 'For a single image: what the game needs it for, in one sentence, such as "Icon of the healing potion in the inventory". Always give it.',
+    },
     images: {
       type: 'array',
       items: { type: 'string' },
@@ -194,8 +201,12 @@ export interface ItemSpec {
   readonly format: ImageFormat
   /** The prompt as sent: style, the item's prompt, and the tool's own sentences, a blank line apart. */
   readonly prompt: string
+  /** What the game needs the image for, or undefined when the call does not say. */
+  readonly purpose: string | undefined
   /** Absolute paths of the image files sent with the item, in order, each file once: the shared ones, then its own. */
   readonly images: readonly string[]
+  /** The digest of each of those files as the call read it, by which the list of files made here knows it. */
+  readonly imageDigests: readonly string[]
   readonly aspectRatio: ImageAspectRatio
   readonly size: ImageSize
   /** Whether the image is made on a transparent background. */
@@ -344,6 +355,7 @@ interface ItemSettings {
 interface RequestedItem extends ItemSettings {
   readonly path: string
   readonly prompt: string
+  readonly purpose?: string | undefined
 }
 
 /**
@@ -440,10 +452,10 @@ function requestedItems(args: ImageArgs, maxItems: number): { readonly form: 'se
   if (args.items === undefined) {
     const setOnly = SET_PARAMETERS.filter(name => args[name] !== undefined)
     if (setOnly.length > 0) refuse(`${setOnly.join(', ')} ${setOnly.length === 1 ? 'goes' : 'go'} with items, not with prompt and path.`)
-    return { form: 'single', items: [{ path: args.path ?? '', prompt: args.prompt ?? '' }] }
+    return { form: 'single', items: [{ path: args.path ?? '', prompt: args.prompt ?? '', purpose: args.purpose }] }
   }
   if (args.items.length < 1 || args.items.length > maxItems) refuse(`items must hold 1 to ${String(maxItems)} images; it holds ${String(args.items.length)}.`)
-  return { form: 'set', items: args.items }
+  return { form: 'set', items: args.items.map(item => ({ ...item, purpose: item.purpose ?? args.purpose })) }
 }
 
 /** One item's settings with the call's own as defaults, and the prompt as sent; refuses what does not fit. */
@@ -539,17 +551,26 @@ function onceEach(...lists: readonly NamedImages[]): NamedImages {
   return { paths, names }
 }
 
+/** An image file that a call sends. */
+interface ReadImage {
+  /** The image to send. */
+  readonly image: SentImage
+  /** The digest of the file. */
+  readonly digest: string
+}
+
 /**
  * Read an image file a call sends and fit it to what the API takes.
  * @param path - absolute path.
  * @param name - the path as the call named it.
- * @returns the image to send.
+ * @returns the image to send, and the digest of the file.
  */
-async function readImage(path: string, name: string): Promise<SentImage> {
+async function readImage(path: string, name: string): Promise<ReadImage> {
   const size = await namedFileSize(path, name).catch((error: unknown) => refuse((error as Error).message))
   if (size > MAX_READ_BYTES) refuse(`${name} is larger than ${String(MAX_READ_BYTES / (1024 * 1024))} MB; pass a smaller image.`)
   try {
-    return await fitForSending(await readFile(path))
+    const file = await readFile(path)
+    return { image: await fitForSending(file), digest: contentDigest(file) }
   } catch (error) {
     if (error instanceof UnreadableImage) refuse(`${name} ${error.message}`)
     throw error
@@ -651,13 +672,15 @@ export async function resolveCall(args: ImageArgs, host: ResolveHost, exec: Tool
     if (count > MAX_IMAGES) refuse(`items[${String(index)}] sends ${String(count)} images with the shared ones; at most ${String(MAX_IMAGES)}.`)
   }
   const sent = new Map<string, SentImage>()
-  const read = new Map<string, SentImage>()
+  const digests = new Map<string, string>()
+  const read = new Map<string, ReadImage>()
   for (const { paths: files, names } of [shared, ...itemImages]) {
     for (const [at, path] of files.entries()) {
       const key = fileKey(path)
-      const image = read.get(key) ?? await readImage(path, names[at] ?? path)
-      read.set(key, image)
-      sent.set(path, image)
+      const file = read.get(key) ?? await readImage(path, names[at] ?? path)
+      read.set(key, file)
+      sent.set(path, file.image)
+      digests.set(path, file.digest)
     }
   }
 
@@ -697,8 +720,9 @@ export async function resolveCall(args: ImageArgs, host: ResolveHost, exec: Tool
         ?? (listFolder === undefined ? undefined : relativeWithin(listFolder, path))
         ?? path
     items.push({
-      index, number: index + 1, listed, path, format: setting.format, prompt: setting.prompt, images, aspectRatio, size,
-      transparent: setting.transparent, replace: setting.replace, frame: setting.frame,
+      index, number: index + 1, listed, path, format: setting.format, prompt: setting.prompt, purpose: assetPurpose(item.purpose), images,
+      imageDigests: images.flatMap(image => digests.get(image) ?? []), aspectRatio, size, transparent: setting.transparent,
+      replace: setting.replace, frame: setting.frame,
     })
   }
 

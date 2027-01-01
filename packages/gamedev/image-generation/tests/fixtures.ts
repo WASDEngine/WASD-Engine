@@ -2,9 +2,10 @@
  * A fake WASD Engine API on loopback HTTP for the image specs: the image route, answering with an image a spec sets,
  * with an error status a spec sets, or as a spec's function of each request decides, which may also break off an
  * image halfway or send its second half late, after a delay a spec sets or once a spec stops holding the answers. It
- * records each request with its method, token, the models it credits, and JSON body, and how many generations ran at
- * once; and images for the specs: one color, art on a transparent or a flat background, noise that compresses badly, a
- * PNG file with a chunk of a spec's own, and one of an exact size; and the chunks of a PNG file.
+ * records each request with its method, token, what its headers say of the file it is for and of what it is made from,
+ * and its JSON body, and how many generations ran at once; and images for the specs: one color, art on a transparent
+ * or a flat background, noise that compresses badly, a PNG file with a chunk of a spec's own, and one of an exact size;
+ * and the chunks of a PNG file.
  */
 import { randomBytes } from 'node:crypto'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
@@ -20,6 +21,10 @@ export interface FakeRequest {
   readonly path: string
   /** The `x-dsh-auth-token` header. */
   readonly token: string | undefined
+  /** The `x-wasd-asset-file` header, the code of the file that the image is saved to. */
+  readonly savedTo: string | string[] | undefined
+  /** The `x-wasd-asset-made-here` header: how many seconds ago the oldest part of an image without anything from outside was made. */
+  readonly madeHere: string | string[] | undefined
   /** The parsed JSON body. */
   readonly body: Record<string, unknown>
 }
@@ -296,6 +301,8 @@ export async function startFakeImageApi(): Promise<FakeImageApi> {
         method: request.method ?? 'GET',
         path: new URL(request.url ?? '/', 'http://fake').pathname,
         token: typeof token === 'string' ? token : undefined,
+        savedTo: request.headers['x-wasd-asset-file'],
+        madeHere: request.headers['x-wasd-asset-made-here'],
         body: await readBody(request),
       }
       fake.requests.push(recorded)

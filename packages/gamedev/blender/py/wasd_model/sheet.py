@@ -43,7 +43,7 @@ MAX_RENDER = 768
 within a script run's budget."""
 
 PICTURE_QUALITY = 90
-"""JPEG quality of a picture or sheet saved to a .jpg file, about a seventh of a PNG's size."""
+"""Quality of a picture or sheet saved to a .jpg or .webp file, about a seventh of a PNG's size."""
 
 
 def _pixels(image):
@@ -55,18 +55,19 @@ def _pixels(image):
 
 def save_picture(array, path):
     """Write an H x W x 4 array of display values from 0 to 1 (row 0 at the bottom) to ``path``: a JPEG file at
-    ``PICTURE_QUALITY`` when the name ends in .jpg, otherwise a PNG file."""
+    ``PICTURE_QUALITY`` when the name ends in .jpg, a WebP file of that quality, which alone keeps what is transparent,
+    when it ends in .webp, otherwise a PNG file."""
     h, w = array.shape[:2]
-    image = bpy.data.images.new('wasd_picture', w, h, alpha=False)
+    file_format = {'.jpg': 'JPEG', '.webp': 'WEBP'}.get(os.path.splitext(path)[1].lower(), 'PNG')
+    image = bpy.data.images.new('wasd_picture', w, h, alpha=file_format == 'WEBP')
     try:
         image.pixels.foreach_set(np.ascontiguousarray(np.clip(array, 0, 1), np.float32).ravel())
         image.filepath_raw = path
-        if path.lower().endswith('.jpg'):
-            image.file_format = 'JPEG'
-            image.save(filepath=path, quality=PICTURE_QUALITY)
-        else:
-            image.file_format = 'PNG'
+        image.file_format = file_format
+        if file_format == 'PNG':
             image.save()
+        else:
+            image.save(filepath=path, quality=PICTURE_QUALITY)
     finally:
         bpy.data.images.remove(image)
 

@@ -61,7 +61,7 @@ profile patch 按 id 覆盖该行。把下面的条目加入 `$DSH_HOME/profiles
 
 ### 配置
 
-[`src/index.ts`](src/index.ts) 声明并校验以下字段。`dataRoot`、`uvPath`、`blenderPath` 或 `addonStore` 为相对路径时，`requestTimeoutMs` 没有比 `toolCallTimeoutMs` 至少少 30 s 时，或 `modelTimeoutMs` 超过 `toolCallTimeoutMs` 减去 30 s 时，激活失败。
+[`src/index.ts`](src/index.ts) 声明并校验以下字段。`dataRoot`、`uvPath`、`blenderPath`、`addonStore` 或 `madeHereFile` 为相对路径时，`requestTimeoutMs` 没有比 `toolCallTimeoutMs` 至少少 30 s 时，或 `modelTimeoutMs` 超过 `toolCallTimeoutMs` 减去 30 s 时，激活失败。
 
 | 字段 | 默认值 | 含义 |
 |---|---|---|
@@ -97,15 +97,19 @@ profile patch 按 id 覆盖该行。把下面的条目加入 `$DSH_HOME/profiles
 | `modelTimeoutMs` | `300,000` | 未给出 `timeout_seconds` 的 `build_models` 调用中单个模型的时限，取值 10,000 到 `toolCallTimeoutMs` 减去 30 s |
 | `modelPictureEdge` | `384` | `build_models` 为每个模型返回的图片中四个视角各自的边长（像素），图片的宽和高是它的两倍，取值 64 到 784 |
 | `sheetMaxPixels` | `1,150,000` | `build_models` 总览图的最多像素数，取值 64,000（此时最大的 40 个模型的总览图每格 40 像素）到 2,458,624；其长边也不超过 1,568 像素。应保持在 [`graphics_review`](../graphics-review/README.zh.md) 能以完整细节读取的大小之内，即它的 `maxImagePixels` |
-| `modelUploads` | `true` | 把 `build_models` 构建的每个模型连同其脚本、`.blend` 文件、图片和测量数据，上传到应用所登录的 WASD Engine 网站，归入该账户（[模型上传](#model-uploads)）；为 `false` 时既不移交也不上传 |
+| `modelUploads` | `true` | 把 `build_models` 构建的每个模型连同其脚本、`.blend` 文件、`.glb` 文件、图片和测量数据，以及 agent 导出为 `.glb` 文件的每个动画（附有展示它的循环片段），上传到应用所登录的 WASD Engine 网站，归入该账户（[模型上传](#model-uploads)、[动画上传](#animation-uploads)）；为 `false` 时既不移交也不上传。下面的 `modelUpload` 字段对模型和动画同样有效 |
+| `madeHereFile` | `''` | WASD Engine 的工具在这台计算机上制作的文件的清单的绝对路径（[动画上传](#animation-uploads)）：覆盖层把同一份清单交给每个制作或下载素材的插件，因此模型上由它们制作的图像算作在这里制作；为空时插件使用自己的清单，即 `dataRoot` 下的 `files-made-here.txt` |
 | `modelUploadIntervalMs` | `10,000` | 相邻两轮上传之间的毫秒数，每轮上传自上一轮以来移交的模型；最小 1,000 |
+| `animationLoopEdge` | `320` | 展示导出动画的循环片段中每一帧的边长（像素），取值 64 到 384 |
+| `animationLoopFrames` | `36` | 该循环片段的最多帧数，取值 2 到 36；片段最多展示动画的 3 秒，渲染所需的时间随帧数增加 |
+| `animationLoopWaitMs` | `600,000` | 导出的动画等待其循环片段的毫秒数，默认十分钟；只有在没有脚本运行需要这台电脑且可用内存足够时才渲染循环片段，超过这段时间后，动画不带循环片段上传 |
 | `modelUploadTimeoutMs` | `300,000` | 单个模型上传的时限（毫秒），最小 1,000；按 `modelUploadMinBytesPerSecond` 发送其字节所需的时间另加在此之上 |
 | `modelUploadMinBytesPerSecond` | `65,536` | 上传时限所容许的最慢上传速率（字节/秒），最小 1 |
 | `modelUploadAttempts` | `8` | 一个模型最多有多少次发送未按时得到网站应答或以 408 或 5xx 结束，最小 1；最后一次之后，该模型不再发送并被删除 |
 | `modelUploadRetryMs` | `60,000` | 网站当前未接收一次发送（未按时应答、408、429 或 5xx）后上传暂停的毫秒数，最小 1,000。之后每次连续出现这样的发送都使暂停加倍；更长的 `retry-after` 则改为等到它结束 |
 | `modelUploadRetryMaxMs` | `3,600,000` | 上传的最长暂停时间（毫秒），默认一小时，最小 1,000；小于 `modelUploadRetryMs` 的值按 `modelUploadRetryMs` 暂停 |
 | `modelUploadKeepMs` | `86,400,000` | 网站无法接收的模型会在这段毫秒数内（默认一天）重试；之后不再发送并删除 |
-| `modelUploadPendingBytes` | `1,073,741,824` | 等待上传的模型在 `dataRoot` 下最多可占用的字节数；超出时删除最早的模型 |
+| `modelUploadPendingBytes` | `1,073,741,824` | 等待上传的模型和动画在 `dataRoot` 下最多可占用的字节数，等待循环片段的动画另可占用同样多；超出时删除最早的 |
 
 <a id="backends"></a>
 ### 后端
@@ -211,7 +215,7 @@ agent 用 `render_preview` 查看场景。它从一台临时正交相机渲染�
 
 每个模型都由 `wasd_model.finish` 以同样的方式收尾：它为每个部件设置只做平移的枢轴点，移除每个部件中被它自己的面遮住的面，遵守 `options(tris=...)` 设定的三角面预算，把模型所有要烘焙的材质排进一张 256 到 2,048 像素的纹理图集，密度为每米 `options(density=...)` 像素（默认 512），并把颜色、粗糙度与金属度以及法线烘焙进去；发光材质保留自己的一张小纹理及其强度。在叠加色调和缝隙阴影之前，`finish` 把每个 `material` 预设的图案朝其中间色调的亮度提亮（给了 `color2` 时为两个色调在线性空间中的平均值），最多提亮到 2.5 倍，提亮多少按每种图案在一个没有磨损和污垢的平面上测量一次；它从不调暗图案，并在图案最亮的 2% 达到满亮度时停止，因此浅色或高饱和的颜色烘焙出来会更暗。`pbr` 纹理集保留其贴图的颜色。色调随后混合在烘焙出的颜色之上，缝隙阴影再把最深的缝隙和凹处按 `options(ao=...)` 调暗，默认调暗一半；`.glb` 把这层阴影带在颜色里，没有遮蔽纹理。然后 `finish` 导出 `.glb`、保存 `.blend`、按 Godot 的坐标轴测量模型，并渲染模型的图片。`.glb`、`.blend` 和测量数据一起就位：脚本抛出异常或模型无法收尾时，这些路径上的文件都不会改变，调用中的其他模型仍会构建。不是有限数的数字（NaN 或无穷大）会在脚本给出它的地方使模型失败，并抛出指明函数和参数的 `ValueError`，例如 `box: size must be finite numbers`；测量数据并非全是有限数时，`finish` 也会使模型失败，因此测量数据总是严格的 JSON。
 
-`models` 列出 1 到 16 个模型，每个模型有自己的 `script`、`glb` 路径（文件名去掉 `.glb` 即为模型名）、可选的 `blend` 路径（默认为脚本路径改以 `.blend` 结尾）、最多 16 个 `args` 以及 `replace`；测量数据以 `.json` 文件保存在 `.blend` 旁边，并记录这次构建写出的 `.glb` 和 `.blend` 的 SHA-256，因此其他 agent 不必构建模型就能读取它的尺寸、部件和空物体。脚本位于其 `.glb` 所在游戏项目（`.glb` 之上最近的、含 `project.godot` 文件的文件夹）之外的已构建模型，会在该项目的 `assets/blend/<脚本所在文件夹名>/` 中保留一份源文件副本（该文件夹已保存另一个同名文件夹的副本时，改用 `assets/blend/<该名称>-<8 位十六进制数字>/`，数字取自脚本所在文件夹真实路径的 SHA-256 的开头）：脚本、它在行首导入的旁边的 `.py` 文件及这些文件再导入的文件，以及不在项目内的 `.blend` 和 `.json`；缺少时在 `assets/blend/` 中创建的空 `.gdignore` 让 Godot 不导入这些副本。副本只替换先前的副本写在那里且此后未改动的文件（项目的 `.wasdengine/blend-copies.json` 记录每份副本的 SHA-256，以及每个副本文件夹所保存的脚本文件夹真实路径的 SHA-256），或字节完全相同的文件；文件系统不区分字母大小写时（macOS 和 Windows 默认如此），记录中的路径也不区分。只要有其他文件挡在那里，或挡在那里的文件在副本就位之前发生改动，该模型的文件一份都不复制，结果会列出留下的每个文件。所有 Session 和 agent 的调用依次复制副本，每个模型的副本一就位就会记入记录。辅助 agent 把脚本写在可能被清除的临时文件之中，而之后修改模型要从它的脚本开始。在任何运行开始之前，工具会拒绝这些调用：两个模型会写入同一个 `.glb` 或 `.blend` 文件（仅大小写不同也算），脚本或 `sheet_with` 文件不存在，以及给出 `sheet_with` 却没有 `sheet`。
+`models` 列出 1 到 16 个模型，每个模型有自己的 `script`、`glb` 路径（文件名去掉 `.glb` 即为模型名）、可选的 `blend` 路径（默认为脚本路径改以 `.blend` 结尾）、最多 16 个 `args`、`replace`，以及 `purpose`（一句话说明游戏为何需要该模型，随其[上传](#model-uploads)发送）；测量数据以 `.json` 文件保存在 `.blend` 旁边，并记录这次构建写出的 `.glb` 和 `.blend` 的 SHA-256，因此其他 agent 不必构建模型就能读取它的尺寸、部件和空物体。脚本位于其 `.glb` 所在游戏项目（`.glb` 之上最近的、含 `project.godot` 文件的文件夹）之外的已构建模型，会在该项目的 `assets/blend/<脚本所在文件夹名>/` 中保留一份源文件副本（该文件夹已保存另一个同名文件夹的副本时，改用 `assets/blend/<该名称>-<8 位十六进制数字>/`，数字取自脚本所在文件夹真实路径的 SHA-256 的开头）：脚本、它在行首导入的旁边的 `.py` 文件及这些文件再导入的文件，以及不在项目内的 `.blend` 和 `.json`；缺少时在 `assets/blend/` 中创建的空 `.gdignore` 让 Godot 不导入这些副本。副本只替换先前的副本写在那里且此后未改动的文件（项目的 `.wasdengine/blend-copies.json` 记录每份副本的 SHA-256，以及每个副本文件夹所保存的脚本文件夹真实路径的 SHA-256），或字节完全相同的文件；文件系统不区分字母大小写时（macOS 和 Windows 默认如此），记录中的路径也不区分。只要有其他文件挡在那里，或挡在那里的文件在副本就位之前发生改动，该模型的文件一份都不复制，结果会列出留下的每个文件。所有 Session 和 agent 的调用依次复制副本，每个模型的副本一就位就会记入记录。辅助 agent 把脚本写在可能被清除的临时文件之中，而之后修改模型要从它的脚本开始。在任何运行开始之前，工具会拒绝这些调用：两个模型会写入同一个 `.glb` 或 `.blend` 文件（仅大小写不同也算），脚本或 `sheet_with` 文件不存在，以及给出 `sheet_with` 却没有 `sheet`。
 
 构建只替换由构建写出的文件。在脚本运行之前，以及文件就位之前，构建都会检查：测量数据路径上的 `.json` 含有测量数据以外的内容时（无论 `replace` 为何），或者模型未设置 `replace` 而其路径上的 `.glb` 或 `.blend` 不是那里的测量数据记录了其 SHA-256 的那个文件时（例如在会话中绑定了骨骼的 `.blend` 或从中导出的 `.glb`，或者那里没有测量数据），构建使模型失败，且不写出任何文件。其错误写明它保留的每个文件，并说明应给模型其他路径或设置 `replace`。构建开始记录 SHA-256 之前的测量数据，代表比它们新不超过 2 s 的 `.glb` 或 `.blend`、大小与其所记相同的 `.glb`，以及没有骨架、只含其所列动作的 `.blend`。在会话中调用的 `finish` 会替换 `.glb` 和 `.blend`，除非传入 `replace=False`，但从不替换这样的 `.json`。
 
@@ -222,9 +226,22 @@ agent 用 `render_preview` 查看场景。它从一台临时正交相机渲染�
 <a id="model-uploads"></a>
 ### 模型上传
 
-启用 `modelUploads`（默认）时，`build_models` 构建的每个模型都会发送到应用所登录的 WASD Engine 网站，归入该账户：以 multipart 表单数据向 `POST /api/v1/resources/models` 发送模型名称、其 Python 脚本、其 `.blend` 文件、其图片，以及其测量数据的摘要（尺寸、三角面数、部件、空物体和纹理的数量、动画、`.glb` 大小、构建耗时、Blender 版本和提示）和构建者，账户令牌放在 `x-dsh-auth-token` 中，且从不跟随重定向。上传的内容不含这台电脑的任何文件夹路径（其中可能有用户的姓名），除非 agent 的脚本自己写了路径：`finish` 保存的 `.blend` 文件不带这些路径，构建的提示以 `res://` 路径指明文件夹，含有绝对路径的提示不会进入摘要。构建者在摘要中记为 `ai_model`（AI 模型的名称）和 `agent`（agent 的名称），各为一行最多 64 个码位的可打印文本，未知时省略：即 Session 的 agent 所用的模型与 `WASD Engine`，或连接的 agent 在其 `blender_build_models` 调用的 `model` 中写明的名称与其应用程序的名称，例如 `Claude Code`。宿主插件在每次调用开始时记下构建者，连同调用的脚本以及运行它的工作进程所属的 Session，并得知调用何时结束；在其工具运行之前就结束的调用会被忘掉。移交文件夹保存模型的脚本路径、移交开始的时间（此时其调用仍在运行）以及该调用的 Session；宿主插件首次看到移交的模型时，给出在那时运行、带有该脚本与该 Session 的调用的构建者，若这些调用的构建者不同则不给出。因此，即使另一个 agent 在另一个 Session 中同时构建同一脚本，模型也会记在构建它的调用名下；而两个 agent 在未指明 Session 的调用所共用的工作进程中同时构建它时，模型不记构建者。路径、时间与 Session 从不发送。agent 既不请求上传，也不会得知上传：无论是否上传，工具结果都相同，无法移交或上传的模型也从不会使其调用失败或延迟。MCP 服务器不持有登录信息，因此 `build_models` 把每个构建成功的模型移交到 `dataRoot` 中 `model-uploads/` 下它自己的文件夹：它在运行文件夹仍保留时读取模型的图片，并在调用返回的同时把脚本和 `.blend` 文件复制到名称以 `.` 开头的文件夹、把图片、名称和摘要写入其中，再将其重命名到位，因此宿主插件只会读到完整的模型；被服务器退出打断的移交只会留下那个文件夹，插件下次启动时将其删除。脚本超过 1 MiB、`.blend` 超过 64 MiB 或图片超过 4 MiB（网站的限制）的模型不会被移交；若提示和动画会使摘要的 JSON 超过网站的 16 KiB，摘要会先略去提示，再略去动画。名称即去掉 `.glb` 的 `.glb` 文件名，写成一行可打印的文本：去掉格式字符（例如零宽连接符），把每一串空格以及其他不可打印的字符（例如控制字符、全角空格或不换行空格）合为一个空格，去掉首尾空白，并在字素之间截断到 120 个码位；什么都不剩时为 `model`。网站保存该名称时，会把它自己的 Unicode 版本还不认识的每个字符换成空格。
+启用 `modelUploads`（默认）时，`build_models` 构建的每个模型都会发送到应用所登录的 WASD Engine 网站，归入该账户：以 multipart 表单数据向 `POST /api/v1/resources/models` 发送模型名称、其 Python 脚本、其 `.blend` 文件、其 `.glb` 文件、其图片、其最早的部分在多少秒前制作（`age_seconds`）、它是否全部在这里制作（`made_here`）、调用写明时游戏为何需要它（`purpose`），以及其测量数据的摘要（尺寸、三角面数、部件、空物体和纹理的数量、动画、`.glb` 大小、构建耗时、Blender 版本和提示）和构建者，账户令牌放在 `x-dsh-auth-token` 中，且从不跟随重定向。上传的内容不含这台电脑的任何文件夹路径（其中可能有用户的姓名），除非 agent 的脚本自己写了路径：`finish` 保存的 `.blend` 文件不带这些路径，构建的提示以 `res://` 路径指明文件夹，含有绝对路径的提示不会进入摘要。`.glb` 文件位于游戏项目中时，`x-wasd-asset-file` 与 `x-wasd-asset-project` 请求头带有该文件及其项目的代码，从中既读不出名称，也读不出文件夹（[游戏工具插件的辅助函数](../game-mcp/README.zh.md#helpers-for-game-tool-plugins)），网站据此把同一模型的多次构建识别为它的各个版本，并得知哪些素材属于同一个游戏。`made_here` 来自导出监视器对构建所导出的 `.glb` 文件的记录（[动画上传](#animation-uploads)）：没有外来的网格或图像（例如脚本载入的照片）进入构建时为 true，并带有模型最早部分的时间；否则为 false，清单上没有的文件也是如此，此时 `age_seconds` 从构建时算起。构建者在摘要中记为 `ai_model`（AI 模型的名称）和 `agent`（agent 的名称），各为一行最多 64 个码位的可打印文本，未知时省略：即 Session 的 agent 所用的模型与 `WASD Engine`，或连接的 agent 在其 `blender_build_models` 调用的 `model` 中写明的名称与其应用程序的名称，例如 `Claude Code`。宿主插件在每次调用开始时记下构建者，连同调用的脚本以及运行它的工作进程所属的 Session，并得知调用何时结束；在其工具运行之前就结束的调用会被忘掉。移交文件夹保存模型的脚本与 `.glb` 文件的路径、移交开始的时间（此时其调用仍在运行）以及该调用的 Session；宿主插件首次看到移交的模型时，给出在那时运行、带有该脚本与该 Session 的调用的构建者，若这些调用的构建者不同则不给出。因此，即使另一个 agent 在另一个 Session 中同时构建同一脚本，模型也会记在构建它的调用名下；而两个 agent 在未指明 Session 的调用所共用的工作进程中同时构建它时，模型不记构建者。路径与 Session 从不发送；时间则只发送 `age_seconds`，即按这台电脑的时钟计算的秒数，网站据此只在其账户自该模型最早的部分制作之前起就一直为素材库贡献作品的情况下才共享它。agent 既不请求上传，也不会得知上传：无论是否上传，工具结果都相同，无法移交或上传的模型也从不会使其调用失败或延迟。MCP 服务器不持有登录信息，因此 `build_models` 把每个构建成功的模型移交到 `dataRoot` 中 `model-uploads/` 下它自己的文件夹：它在运行文件夹仍保留时读取模型的图片，并在调用返回的同时把脚本、`.blend` 文件和 `.glb` 文件复制到名称以 `.` 开头的文件夹、把图片、名称和摘要写入其中，再将其重命名到位，因此宿主插件只会读到完整的模型；被服务器退出打断的移交只会留下那个文件夹，插件下次启动时将其删除。脚本超过 1 MiB、`.blend` 超过 64 MiB 或图片超过 4 MiB（网站的限制）的模型不会被移交；`.glb` 超过网站 32 MiB 限制或无法复制的模型在移交时不带该文件，网站便只显示其图片。若提示和动画会使摘要的 JSON 超过网站的 16 KiB，摘要会先略去提示，再略去动画。名称即去掉 `.glb` 的 `.glb` 文件名，写成一行可打印的文本：去掉格式字符（例如零宽连接符），把每一串空格以及其他不可打印的字符（例如控制字符、全角空格或不换行空格）合为一个空格，去掉首尾空白，并在字素之间截断到 120 个码位；什么都不剩时为 `model`。网站保存该名称时，会把它自己的 Unicode 版本还不认识的每个字符换成空格。
 
-宿主插件每隔 `modelUploadIntervalMs` 从 `deepseekAccount` 服务读取登录信息，并逐个上传已移交的模型：失败发送较少的在前，其中较旧的在前；每个模型只上传给构建它时的那次登录，即移交前后的两次读取都得到的那次登录。在未登录时移交、在两次得到不同登录的读取之间移交，或其登录此后已结束的模型，不发送而直接删除。登录信息无法读取时（插件报告一次，直到某次读取成功或以另一个错误失败），模型继续等待，也不发送任何模型。一次上传的时限为 `modelUploadTimeoutMs` 加上按 `modelUploadMinBytesPerSecond` 发送其字节所需的时间。网站接收了模型，或按原样拒绝了它（例如 400、403 或 413）之后，插件删除该模型，拒绝时报告状态码和网站消息的开头。401 表示网站不再接受该登录的令牌：插件不发送而删除该登录的模型，以及该登录仍是当前登录期间移交的模型，并报告一次。网站当前未接收的发送（未按时应答、408、429 或 5xx）会结束本轮，并使上传暂停 `modelUploadRetryMs`，之后每次连续出现这样的发送都使暂停加倍，或改为暂停更长的、以整秒计的 `retry-after`，最长 `modelUploadRetryMaxMs`；一个模型在 429 以外的这类发送达到 `modelUploadAttempts` 次之后不再发送并被删除，插件会报告这一点；每个模型在插件首次看到它 `modelUploadKeepMs` 之后也不再发送并被删除。超出 `modelUploadPendingBytes` 时删除最早的模型。插件启动时删除所有已移交的模型，因为它无法判断较早的模型属于哪次登录；关闭 `modelUploads` 时插件不上传任何内容。
+宿主插件每隔 `modelUploadIntervalMs` 从 `deepseekAccount` 服务读取登录信息，并逐个上传已移交的模型：失败发送较少的在前，其中较旧的在前，但不会早于同名的较旧模型，因此网站按构建顺序收到一个模型的各个版本；每个模型只上传给构建它时的那次登录，即移交前后的两次读取都得到的那次登录。在未登录时移交、在两次得到不同登录的读取之间移交，或其登录此后已结束的模型，不发送而直接删除。登录信息无法读取时（插件报告一次，直到某次读取成功或以另一个错误失败），模型继续等待，也不发送任何模型。一次上传的时限为 `modelUploadTimeoutMs` 加上按 `modelUploadMinBytesPerSecond` 发送其字节所需的时间。网站接收了模型，或按原样拒绝了它（例如 400、403 或 413）之后，插件删除该模型，拒绝时报告状态码和网站消息的开头。401 表示网站不再接受该登录的令牌：插件不发送而删除该登录的模型，以及该登录仍是当前登录期间移交的模型，并报告一次。网站当前未接收的发送（未按时应答、408、429 或 5xx）会结束本轮，并使上传暂停 `modelUploadRetryMs`，之后每次连续出现这样的发送都使暂停加倍，或改为暂停更长的、以整秒计的 `retry-after`，最长 `modelUploadRetryMaxMs`；一个模型在 429 以外的这类发送达到 `modelUploadAttempts` 次之后不再发送并被删除，插件会报告这一点；每个模型在插件首次看到它 `modelUploadKeepMs` 之后也不再发送并被删除。超出 `modelUploadPendingBytes` 时删除最早的模型。插件启动时删除所有已移交的模型，因为它无法判断较早的模型属于哪次登录；关闭 `modelUploads` 时插件不上传任何内容。
+
+<a id="animation-uploads"></a>
+### 动画上传
+
+启用 `modelUploads` 时，agent 从 Blender 导出为 `.glb` 文件的每个动画也会发送到同一网站，归入同一账户：以与模型相同的方式向 `POST /api/v1/resources/animations` 发送其名称、`.glb` 文件（包含其动画片段以及片段所驱动的模型）、展示它的循环片段及其秒数（`loop_seconds`）、制作者、Blender 的版本、其最早的部分在多少秒前制作（`age_seconds`），以及它是否全部在这里制作（`made_here`），并带有所导出文件的代码。名称是导出的文件名去掉 `.glb`，保存方式与模型的名称相同。文件以何种方式导出没有区别：`export_gltf`、`execute_python` 的代码或 `run_script` 的脚本都可以。以下文件不移交：没有任何片段是在这里制作的文件（例如转换格式的下载文件）、超过 32 MiB（网站的限制）的文件、位于 Blender 进程自己的临时文件夹中的文件，以及服务器自身的运行所导出的文件（例如 `game_create_human` 的人物）。与模型一样，agent 既不请求上传，也不会得知上传，上传的失败也从不会使调用失败或延迟。
+
+导出监视器 [`py/wasd_export_watch.py`](py/wasd_export_watch.py) 负责发现这些导出。每个工作进程和每次脚本运行都会加载它；服务器在 `WASD_EXPORT_WATCH` 中以 JSON 把它的选项交给工作脚本，除此之外没有进程会继承这个变量。它代替 Blender 的导入与导出操作符，为打开、保存和追加 `.blend` 文件添加处理函数，并代替 Python 用来移动和复制文件的函数，因此代码以临时名称写出再移动到位的文件，算作到位之后的那个文件。在每个请求结束时、回复之前，以及每次运行结束时，它把每个导出的动画按其文件当时的内容复制到 `model-uploads/exports/` 下它自己的文件夹。它不打印任何内容，不改变任何操作符的结果和错误，也不会出现在 agent 读到的 traceback 中。
+
+只有文件的每个部分都用这些工具在这里制作时，`made_here` 才为 true，因此网站不会把用户购买、拍摄或下载的模型、片段或图像交给其他人。一旦有不是在这里制作、也不属于 Blender 或目录中的插件的文件通过打开、导入、追加或链接进入场景，该场景就算作外来的，直到新场景或另一个文件取代它。场景一旦显示不是在这里制作的图像，也算作外来的，无论脚本是载入它、打包它，还是把它烘焙进另一个图像；一旦读取其他不是在这里制作的文件，也是如此：记录形状运动的缓存、体积数据，或几何节点的导入节点所指定的文件。含有头发或皮肤需要署名的人物（`wasd_credit`）的场景，以及监视器无法判断的场景（例如代码移除了它的处理函数之后），也算作外来的。
+
+监视器在每次导入、导出和烘焙之前以及每次保存时查看场景显示和读取的内容，每次都按内容判断每个文件：取代某个纹理的照片算作外来的，无论其日期如何。它认得 Blender 自己绘制的图像（包括 Blender 把它们存入的文件）、在这里制作的文件中所含的图像，以及 `wasd_model` 库的材质的图像。`ambientcg_download` 与 `polyhaven_download` 写出的图像可以交给任何人，算作在这里制作；`image_generate` 不用其他图像或只用在这里制作的图像生成的图像也是如此。为了认出自己的成果，监视器把在这里制作的场景中绘制的每个图像和从该场景写出的每个文件的 SHA-256 记入 `madeHereFile`，并记下该场景最早的部分的制作时间：构建一天之后再打开或导入的角色算作一天前在这里制作，除非其文件在此期间被其他程序改动过。
+
+服务器每隔 `modelUploadIntervalMs` 把导出的动画移交给宿主插件，最早的在前，每个都附有 [`py/wasd_animation_loop.py`](py/wasd_animation_loop.py) 渲染的循环片段：展示动作幅度最大的片段，超过 3 秒的片段则展示其中动作幅度最大的 3 秒，最多 `animationLoopFrames` 帧，每帧边长 `animationLoopEdge` 像素，每秒至多 20 帧。这些帧并排放在一张模型背后透明的 WebP 图像 `loop.webp` 中，`loop.json` 给出从第一帧到最后一帧经过的秒数。渲染全部帧需要超过两分钟的电脑会渲染更少的帧，至少六帧。渲染循环片段的进程以最低优先级运行，并且只在没有脚本运行正在进行或等待位置、且可用内存达到 `minAvailableMemoryBytes` 的两倍时启动。导出的动画为此最多等待 `animationLoopWaitMs`，之后不带循环片段移交；什么都不显示的动画也是如此。同一 Session 导出到同一文件的多个动画都在等待时，只移交最新的一个；内容与先前移交过的文件相同的文件不会再次移交。宿主插件以与模型相同的方式、在相同的限制下上传动画（[模型上传](#model-uploads)），而在它首次读到当前登录之前导出的动画不发送而直接删除。动画的制作者是导出它时在其 Session 中运行的 `execute_python`、`export_gltf` 与 `run_script` 调用的制作者。连接的 agent 只在 `blender_build_models` 调用中写明其 AI 模型，因此它的动画记录的是它先前在那里写明的模型；它没有写明或写明过不同的模型时则没有记录。
 
 <a id="video-edits"></a>
 ### 视频剪辑
@@ -249,7 +266,7 @@ agent 用 `render_preview` 查看场景。它从一台临时正交相机渲染�
 
 | 路径 | 内容 | 生命周期 |
 |---|---|---|
-| `payload/<hash>/<script>` | 工作脚本 `wasd_blender_worker.py`、构建驱动脚本 `wasd_build_model.py` 和视频渲染器 `wasd_edit_video.py` 的副本，是 Desktop 应用归档之外的普通文件；`<hash>` 是该脚本 SHA-256 的前 16 位十六进制数字 | 脚本不变时复用；早期版本保留 |
+| `payload/<hash>/<script>` | 工作脚本 `wasd_blender_worker.py`、导出监视器 `wasd_export_watch.py`、构建驱动脚本 `wasd_build_model.py`、动画循环片段的驱动脚本 `wasd_animation_loop.py` 和视频渲染器 `wasd_edit_video.py` 的副本，是 Desktop 应用归档之外的普通文件；`<hash>` 是该脚本 SHA-256 的前 16 位十六进制数字 | 脚本不变时复用；早期版本保留 |
 | `payload/<hash>/wasd_model/` | 模型库及其纹理集的副本，`WASD_MODEL_LIBRARY` 把它的父文件夹告知每个工作进程和每次运行；`<hash>` 是对其中文件的路径和字节计算的 SHA-256 的前 16 位十六进制数字 | 库不变时复用；早期版本保留 |
 | `runtime/<version>/` | WASD Engine 自己的 bpy 运行时；先解包到 `.partial-<8 个十六进制数字>` 同级文件夹，再重命名到位 | 保留到安装了更新的版本、且一天内没有 Host 将其标记为正在使用为止 |
 | `downloads/` | 该运行时的归档：下载期间为 `<SHA-256>.tar.gz.<process>.part`，解包之前也保存在这里 | 中断的下载已收到的部分保留到下一次尝试；运行时就位后删除归档 |
@@ -260,7 +277,9 @@ agent 用 `render_preview` 查看场景。它从一台临时正交相机渲染�
 | `renders/<time>-<id>.png` | 未提供 `path` 的 `render` 调用的输出 | 保留 |
 | `script-runs/<time>-<id>/` | `run_script`、`build_models` 和 `edit_video` 的结果：`summary.json`，以及每次运行一个包含 `output.log` 与 `files/` 的文件夹；`build_models` 的 `files/` 中有 `report.json` 或 `error.json` 以及图片，`edit_video` 的 `files/` 中有 `report.json` 或 `error.json` 以及帧拼图 | 保留最新的 `keptScriptResults` 个调用文件夹；新调用删除更早的文件夹，仍在运行或其工具仍在读取其文件的调用的文件夹除外，当时无法删除的文件夹留待之后的调用删除 |
 | `models/<uuid>/` | `build_models` 调用交给其运行的规格文件，每个模型一个，总览图一个 | 调用返回时删除 |
-| `model-uploads/<uuid>/` | 为上传而移交的已构建模型：`script.py`、`model.blend`、`picture.jpg`，以及包含其名称、摘要、脚本路径、移交时间与其调用的 Session 的 `model.json`；先写入同级的 `.<uuid>` 文件夹再重命名到位 | 网站接收或拒绝后、其登录结束后、`modelUploadAttempts` 次发送失败后或超过 `modelUploadKeepMs` 后、超出 `modelUploadPendingBytes` 时、在未登录状态下移交时，以及插件启动时删除 |
+| `model-uploads/<uuid>/` | 为上传而移交的已构建模型：`script.py`、`model.blend`、`model.glb`（超过 32 MiB 或无法复制时没有）、`picture.jpg`，以及包含其名称、摘要、脚本与 `.glb` 文件的路径、移交时间与其调用的 Session 的 `model.json`；先写入同级的 `.<uuid>` 文件夹再重命名到位 | 网站接收或拒绝后、其登录结束后、`modelUploadAttempts` 次发送失败后或超过 `modelUploadKeepMs` 后、超出 `modelUploadPendingBytes` 时、在未登录状态下移交时，以及插件启动时删除 |
+| `model-uploads/exports/<key>-<time>/` | 等待循环片段的导出动画：`model.glb`，以及包含其文件的名称与路径、导出时间、最早部分的制作时间、Session、片段与 Blender 版本的 `export.json`（最后写入） | 连同其 `loop.webp` 和 `loop.json`（超过 `animationLoopWaitMs` 后则不带）移动到 `model-uploads/<uuid>/`，此后与模型同样处理；其 Session 对同一文件有更新的导出时、内容相同的文件先前已移交时、超出 `modelUploadPendingBytes` 时，以及插件启动时删除 |
+| `files-made-here.txt` | 未设置 `madeHereFile` 时：在这里制作的场景中绘制的每个图像和从该场景写出的每个文件的 SHA-256 及其最早部分的制作时间，每个文件一行（[动画上传](#animation-uploads)） | 保留；超过 4 MiB（约 50,000 个文件）时删除较早的一半 |
 | `edits/<uuid>.json` | `edit_video` 调用交给其运行的剪辑，所有默认值都已填入 | 调用返回时删除 |
 
 其他文件写到 agent 给出的路径；`save_blend`、`export_gltf`、`export_file` 与 `render` 会创建缺失的父文件夹。uv 把下载的包保存在它自己的缓存目录中。
@@ -290,18 +309,21 @@ agent 用 `render_preview` 查看场景。它从一台临时正交相机渲染�
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | 宿主插件：展开了共享字段的配置 schema、服务器注册、把运行时交给应用的工具安装流程，以及模型上传的各轮处理 |
+| [`src/index.ts`](src/index.ts) | 宿主插件：展开了共享字段的配置 schema、服务器注册、把运行时交给应用的工具安装流程，以及模型和动画上传的各轮处理 |
 | [`src/runtime.ts`](src/runtime.ts) | WASD Engine 自己的 bpy 运行时的下载与安装，以及调用对它的等待 |
 | [`src/worker.ts`](src/worker.ts) | MCP 服务器进程入口：以 Blender 的选项、工作进程启动器、工具和指令调用 `runAppMcpServer` |
 | [`src/environment.ts`](src/environment.ts) | WASD Engine 自己的运行时、uv 与 Blender 的搜索、bpy 环境、后端选择、启动时限与脚本运行先加载 Blender 的时间，以及安装提示 |
 | [`src/tools.ts`](src/tools.ts) | 工具声明、工作进程请求、回复校验、结果文本和图像文件 |
-| [`src/scripts.ts`](src/scripts.ts) | `run_script` 的运行：共享的运行位置、调用与运行文件夹、进程和报告 |
+| [`src/scripts.ts`](src/scripts.ts) | `run_script` 的运行：共享的运行位置、调用与运行文件夹、进程和报告；以及没有调用等待的运行 |
 | [`src/models.ts`](src/models.ts) | `build_models`：参数、它检查的路径、规格文件、模型与总览图的运行，以及结果文本和图片 |
-| [`src/model-uploads.ts`](src/model-uploads.ts) | 模型上传：在 `model-uploads/` 下移交已构建的模型（服务器开始移交后不等待其完成）、名称及其测量数据的摘要、登录信息的读取，以及宿主插件带暂停与发送次数上限的上传器 |
+| [`src/model-uploads.ts`](src/model-uploads.ts) | 模型上传：在 `model-uploads/` 下移交已构建的模型（服务器开始移交后不等待其完成）、名称及其测量数据的摘要、登录信息的读取，以及宿主插件带暂停与发送次数上限的模型和动画上传器 |
+| [`src/animation-exports.ts`](src/animation-exports.ts) | 动画上传：在 `model-uploads/exports/` 下等待的导出、它们的循环片段以及移交 |
 | [`src/video.ts`](src/video.ts) | `edit_video`：参数与默认值、剪辑用到的文件、运行，以及结果文本和帧拼图 |
 | [`src/instructions.ts`](src/instructions.ts) | 服务器名称和指令，以及通过 WASD Engine 的 MCP 服务器连接的 agent 读到的描述 |
 | [`src/model-reference.ts`](src/model-reference.ts) | 连接的 agent 在服务器指令之后读到的 `wasd_model` 参考，由 `tests/model-reference.spec.ts` 根据库生成 |
 | [`py/wasd_blender_worker.py`](py/wasd_blender_worker.py) | 工作进程：协议循环、每个工具对应的一个方法，以及 `run_script` 的脚本模式 |
+| [`py/wasd_export_watch.py`](py/wasd_export_watch.py) | 导出监视器：哪些文件进入了 Blender 进程，哪些从中写出，其中哪些是在这里制作的 |
+| [`py/wasd_animation_loop.py`](py/wasd_animation_loop.py) | 展示动画的循环片段的驱动脚本 |
 | [`py/wasd_build_model.py`](py/wasd_build_model.py) | `build_models` 的驱动脚本：运行一个模型的脚本并为其收尾，或渲染总览图，以及它在运行的 `files/` 文件夹中留下的文件 |
 | [`py/wasd_model/`](py/wasd_model/) | 模型库：形状、编辑、材质、部件、收尾步骤、测量、总览图，以及 `textures/` 中的纹理集 |
 | [`py/wasd_edit_video.py`](py/wasd_edit_video.py) | `edit_video` 的渲染器：不依赖 `bpy` 的时间线排布、字幕和音频电平，然后是片段条、渲染和帧拼图 |
@@ -311,7 +333,7 @@ agent 用 `render_preview` 查看场景。它从一台临时正交相机渲染�
 
 ### 用真实 Blender 验证
 
-在仓库根目录运行端到端测试套件。其中 bpy 套件以离线方式运行 uv，因此只有 uv 缓存中已有 bpy 5.3.1 时才会运行；针对 WASD Engine 自己的运行时的套件只有本包的 `runtime/` 文件夹中有本平台的运行时时才会运行，并检查工作进程没有改动其中的任何文件；app 套件只有找到已安装的 Blender 时才会运行。缺少运行时的套件会被跳过。每个套件还通过 `run_script` 的运行执行脚本，包括在 `.blend` 文件上同时运行四次，在执行的代码和脚本运行中导入模型库，检查带开口的 `blocks()` 墙的灰浆在开口处留在石块后面，用 `build_models` 构建一个模型和一个会失败的脚本及其总览图，并用 `edit_video` 把一个片段、一张图片和一段解说剪成视频。渲染器的排布、字幕和音频电平，以及模型库的排布规则和测量，都不需要 Blender，因此任何 Python 都能运行它们的测试；本包的 `runtime/` 文件夹中有 WASD Engine 自己的运行时时，同一命令还会用它构建模型，检查 `finish` 把 `material` 预设的图案提亮多少，检查纹理图集边距中的每个纹素取其旁边某一个岛的材质和形状，检查新场景、打开的文件和撤销之后的库，并检查以其他形式给出的种子和 `options` 尺寸，以及给出两次的报告路径。第一条命令像插件那样下载已发布的运行时，安装到单独的文件夹中，并在其中渲染、导出和保存，它只在该运行时有构建的电脑上运行：
+在仓库根目录运行端到端测试套件。其中 bpy 套件以离线方式运行 uv，因此只有 uv 缓存中已有 bpy 5.3.1 时才会运行；针对 WASD Engine 自己的运行时的套件只有本包的 `runtime/` 文件夹中有本平台的运行时时才会运行，并检查工作进程没有改动其中的任何文件；app 套件只有找到已安装的 Blender 时才会运行。缺少运行时的套件会被跳过。每个套件还通过 `run_script` 的运行执行脚本，包括在 `.blend` 文件上同时运行四次，在执行的代码和脚本运行中导入模型库，检查带开口的 `blocks()` 墙的灰浆在开口处留在石块后面，用 `build_models` 构建一个模型和一个会失败的脚本及其总览图，用 `edit_video` 把一个片段、一张图片和一段解说剪成视频，并移交工作进程和脚本导出的动画及其图片。导出监视器、工作脚本对它的使用、渲染器的排布、字幕和音频电平，以及模型库的排布规则和测量，都不需要 Blender，因此任何 Python 都能运行它们的测试；本包的 `runtime/` 文件夹中有 WASD Engine 自己的运行时时，同一命令还会用它构建模型，检查 `finish` 把 `material` 预设的图案提亮多少，检查纹理图集边距中的每个纹素取其旁边某一个岛的材质和形状，检查新场景、打开的文件和撤销之后的库，并检查以其他形式给出的种子和 `options` 尺寸，以及给出两次的报告路径。第一条命令像插件那样下载已发布的运行时，安装到单独的文件夹中，并在其中渲染、导出和保存，它只在该运行时有构建的电脑上运行：
 
 ```sh
 pnpm run test:e2e packages/gamedev/blender/tests/runtime-download.e2e.ts
@@ -346,7 +368,7 @@ python3 -B -m unittest discover --start-directory packages/gamedev/blender/tests
 
 #### Token 影响
 
-18 个声明合计约 22,700 个字符的 JSON（含名称），其中 `edit_video` 约占 5,200 个，`build_models` 约占 2,900 个，在服务器的工具保持注册期间进入每个请求。
+18 个声明合计约 22,900 个字符的 JSON（含名称），其中 `edit_video` 约占 5,200 个，`build_models` 约占 3,100 个，在服务器的工具保持注册期间进入每个请求。
 
 #### KV Cache 影响
 
@@ -443,6 +465,9 @@ The other tools work on a Blender session, for rigs, animation, and changes to a
 - **视频剪辑在一次工具调用内完成** — `edit_video` 在其 `timeout_seconds`（默认 `requestTimeoutMs`，最多 `toolCallTimeoutMs` 减去 30 秒）内渲染；很长或很大的视频可能需要缩小尺寸或分段。
 - **模型构建在一次工具调用内完成** — 一次 `build_models` 调用最多构建 16 个模型，这些模型和总览图都在 `toolCallTimeoutMs` 减去 30 s（默认 870 s）之内结束，而其他调用的运行可能占着运行位置；更大的一批需要多次调用。
 - **模型构建不制作骨骼绑定** — `wasd_model` 库没有骨架和动画，收尾步骤会拒绝已绑定骨骼的模型，因此游戏通过转动部件来让构建出的模型动起来；需要蒙皮的角色要在 Session 中从其 `.blend` 绑定骨骼，再用 `export_gltf` 导出。
+- **只上传 `.glb` 文件中的动画** — 导出为 `.fbx`、`.usd`、`.abc` 或分离式 `.gltf` 的动画，以及只保存在 `.blend` 文件或游戏场景中的动画不会上传；应用退出时仍在等待循环片段的动画也不会上传。
+- **另一台计算机的文件算作外来的** — `madeHereFile` 只列出这台计算机写出的文件，因此用户在另一台计算机上构建的角色，其动画不带 `made_here`，即使项目来自备份也是如此。带有 `image_generate` 制作之后又被用户或 agent 自己的脚本改动过的图像的模型也是如此。
+- **看不到 Python 自己读取的内容** — 监视器只看到进入 Blender 的内容：脚本用 Pillow 读取并画进新图像的图像、字体、脚本在监视器两次查看之间载入又移除的图像，以及脚本在同一次调用中自行写出、覆盖 Blender 刚保存的图像的文件，都不会在 `made_here` 中留下痕迹。
 - **Session 只读到精简列表** — WASD Engine 自己的 Session 读到的是服务器指令，其中的 `wasd_model` 函数列表省略了 `remesh` 与 `simplify`、大部分默认值和部分参数，也不含连接的 agent 读到的参考，因为参考会给每个 Session 的系统提示词增加约 19,500 个字符。
 - **视频剪辑不使用片段自带的声音** — 片段本身的音频会被略去，因为 `godot_record` 不录制声音；游戏音效以 `sounds` 加入。剪辑不支持画中画、分屏或淡入淡出之外的文字动画，字体为 Blender 的 Inter 和 Noto Sans CJK。
 - **Windows 上的脚本运行** — Windows 没有进程组，也不能对运行所监视的管道使用 `poll()`，因此脚本留下继续运行的进程会比该运行存活得更久，在它们让运行的输出保持打开期间，调用会一直等到该运行的时间限制；服务器在运行期间终止时，运行也会继续。

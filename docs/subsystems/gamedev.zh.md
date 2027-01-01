@@ -2,11 +2,11 @@
 
 [English](gamedev.md) | 中文
 
-fork 自有的 [`packages/gamedev/`](../../packages/gamedev/README.zh.md) 包组让 agent（智能体）用 Blender 制作游戏素材，并用[用户选择的游戏引擎](#game-engines)运行、测试和游玩 Session 的游戏。应用会下载 Godot。在搭载 Apple 芯片的 Mac 和 Windows x64 电脑上，用户接受 Epic 的许可条款后，应用还会下载 WASD Engine 的 Unreal Engine 自有构建版本，其中包含 MetaHuman Creator 和核心数据，并且不运行其他任何 Unreal Engine（参见[运行哪个 Unreal Engine](../../packages/gamedev/unreal/README.zh.md#what-the-user-installs)）。Blender 在 MCP 服务器之后无窗口运行；该服务器把工具提供给每个 Session，并为每个调用这些工具的 Session 运行一个长期运行的 Blender 工作进程。Godot 通过 LibGodot（从不通过已安装的 Godot 编辑器）把每个 Session 的游戏作为独立进程运行，为 agent 提供原生 `godot_*` 工具，并把游戏画面推送到右侧 Sidebar 的 Game 标签页，用户在其中观看和游玩；Unreal Engine 的游戏在同一个标签页中运行，并有原生 `unreal_*` 工具；旁边的「素材」标签页显示项目的图片与模型及其动画和详细信息，原生 `asset_*` 工具让 agent 查找这些素材，并看到该标签页为它们绘制的画面；「音频」标签页播放项目的音效、对白和音乐，原生 `audio_*` 工具让 agent 列出并测量这些声音。原生 `polyhaven_*` 工具在 Poly Haven 资源库中查找 CC0 的 HDRI、纹理和 3D 模型，并把它们下载到游戏项目中；原生 `ambientcg_*` 工具对 ambientCG 的 CC0 PBR 材质、贴花、图集和 HDRI 做同样的事。原生 `elevenlabs_*` 工具为角色查找或克隆声音，并把语音、一次调用制作的全部游戏音效和音乐保存到游戏项目中；音频由 WASDEngine API 制作，费用计入已登录账号的套餐：语音由 ElevenLabs 制作；音效和音乐由哪个模型制作，由该 API 选择：WASD Engine 自己的服务器上的模型（例如 [ACE Music](https://acemusic.ai) v1 Flash），或 ElevenLabs。原生 `image_generate` 工具制作游戏美术、界面元素、概念图和贴图，一次调用即可制作一整套，并可按要求使用透明背景、输出精确尺寸，再保存到游戏项目中，并给出一张带编号的整套总览图；每张图像由 WASDEngine API 用它选择的模型（例如 Google 的 Nano Banana 3）制作，费用同样计入该套餐。原生 `reference_*` 工具在网上为 agent 即将制作的美术查找参考图像、动画和视频封面，并把选中的保存到游戏项目中，一个系统提示词段落让 agent 在制作美术之前收集它们。原生 `devlog_add` 工具维护游戏的开发日志：为每项重要改动在项目的 `devlog/DEVLOG.md` 中记一条带日期的条目，并附上画面上可见改动的视频，一个系统提示词段落要求 agent 在每项这样的改动之后添加一条；“制作开发日志”按钮把选中的条目和片段做成开发日志视频，由新会话用 Blender 的 `edit_video` 完成解说、配乐和剪辑。`game_addons` 工具把精选的第三方 Godot 与 Blender 扩展安装到游戏项目中，只有该项目的 Session 才能以技能形式看到它们的使用指南。项目历史在 agent 回合前后保存每个游戏项目的版本，可在「历史」标签页中恢复版本和撤销回合；它还把游戏备份到已登录账号，使游戏可以在另一台电脑上继续。一个专门的 MCP 服务器把同样的工具提供给这台电脑上的其他 agent（例如 Claude Code 或 Codex），它们的游戏在同一个 Game 标签页中播放。`feedback_send` 工具让 Session 的 agent 和连接的 agent 向 WASD Engine 团队发送关于 WASD Engine 的反馈，用量报告统计 agent 调用每个游戏工具的频率，把用户添加的 MCP 服务器的工具作为一个总数统计，并列出 agent 可以使用的游戏引擎，用户可以在「设置 › 通用」中关闭它；两者都以已登录账号的身份发送到 WASDEngine 网站。本页说明这些包如何相互连接，以及它们的进程之间交换的格式；配置、工具目录、模型可见文本与限制由各包的 README 说明。
+fork 自有的 [`packages/gamedev/`](../../packages/gamedev/README.zh.md) 包组让 agent（智能体）用 Blender 制作游戏素材，并用[用户选择的游戏引擎](#game-engines)运行、测试和游玩 Session 的游戏。应用会下载 Godot。在搭载 Apple 芯片的 Mac 和 Windows x64 电脑上，用户接受 Epic 的许可条款后，应用还会下载 WASD Engine 的 Unreal Engine 自有构建版本，其中包含 MetaHuman Creator 和核心数据，并且不运行其他任何 Unreal Engine（参见[运行哪个 Unreal Engine](../../packages/gamedev/unreal/README.zh.md#what-the-user-installs)）。Blender 在 MCP 服务器之后无窗口运行；该服务器把工具提供给每个 Session，并为每个调用这些工具的 Session 运行一个长期运行的 Blender 工作进程。Godot 通过 LibGodot（从不通过已安装的 Godot 编辑器）把每个 Session 的游戏作为独立进程运行，为 agent 提供原生 `godot_*` 工具，并把游戏画面推送到右侧 Sidebar 的 Game 标签页，用户在其中观看和游玩；Unreal Engine 的游戏在同一个标签页中运行，并有原生 `unreal_*` 工具；旁边的「素材」标签页显示项目的图片与模型及其动画和详细信息，原生 `asset_*` 工具让 agent 查找这些素材，并看到该标签页为它们绘制的画面；「音频」标签页播放项目的音效、对白和音乐，原生 `audio_*` 工具让 agent 列出并测量这些声音。原生 `polyhaven_*` 工具在 Poly Haven 资源库中查找 CC0 的 HDRI、纹理和 3D 模型，并把它们下载到游戏项目中；原生 `ambientcg_*` 工具对 ambientCG 的 CC0 PBR 材质、贴花、图集和 HDRI 做同样的事。在 WASDEngine 网站向已登录账号开放其素材库期间，原生 `library_*` 工具和「素材库」标签页查找其他人用 WASD Engine 制作并贡献的模型、动画、图片、声音和音乐，并把它们保存到游戏项目中。原生 `elevenlabs_*` 工具为角色查找或克隆声音，并把语音、一次调用制作的全部游戏音效和音乐保存到游戏项目中；音频由 WASDEngine API 制作，费用计入已登录账号的套餐：语音由 ElevenLabs 制作；音效和音乐由哪个模型制作，由该 API 选择：WASD Engine 自己的服务器上的模型（例如 [ACE Music](https://acemusic.ai) v1 Flash），或 ElevenLabs。原生 `image_generate` 工具制作游戏美术、界面元素、概念图和贴图，一次调用即可制作一整套，并可按要求使用透明背景、输出精确尺寸，再保存到游戏项目中，并给出一张带编号的整套总览图；每张图像由 WASDEngine API 用它选择的模型（例如 Google 的 Nano Banana 3）制作，费用同样计入该套餐。原生 `reference_*` 工具在网上为 agent 即将制作的美术查找参考图像、动画和视频封面，并把选中的保存到游戏项目中，一个系统提示词段落让 agent 在制作美术之前收集它们。原生 `devlog_add` 工具维护游戏的开发日志：为每项重要改动在项目的 `devlog/DEVLOG.md` 中记一条带日期的条目，并附上画面上可见改动的视频，一个系统提示词段落要求 agent 在每项这样的改动之后添加一条；“制作开发日志”按钮把选中的条目和片段做成开发日志视频，由新会话用 Blender 的 `edit_video` 完成解说、配乐和剪辑。`game_addons` 工具把精选的第三方 Godot 与 Blender 扩展安装到游戏项目中，只有该项目的 Session 才能以技能形式看到它们的使用指南。项目历史在 agent 回合前后保存每个游戏项目的版本，可在「历史」标签页中恢复版本和撤销回合；它还把游戏备份到已登录账号，使游戏可以在另一台电脑上继续。一个专门的 MCP 服务器把同样的工具提供给这台电脑上的其他 agent（例如 Claude Code 或 Codex），它们的游戏在同一个 Game 标签页中播放。`feedback_send` 工具让 Session 的 agent 和连接的 agent 向 WASD Engine 团队发送关于 WASD Engine 的反馈，用量报告统计 agent 调用每个游戏工具的频率，把用户添加的 MCP 服务器的工具作为一个总数统计，并列出 agent 可以使用的游戏引擎，用户可以在「设置 › 通用」中关闭它；两者都以已登录账号的身份发送到 WASDEngine 网站。本页说明这些包如何相互连接，以及它们的进程之间交换的格式；配置、工具目录、模型可见文本与限制由各包的 README 说明。
 
 ## 组成
 
-WASDEngine 的 patch 文件 [`game-tools.cordis.patch.yml`](../../packages/bundle/web-app/wasdengine/game-tools.cordis.patch.yml) 是 `@deepseek-ai/dsh-web-app` 组合包 `dsh.bundle.patch` 列表的最后一项，因此每个 Web 与 Desktop profile 都会插入其中的各行：下表中的八个工具行、挂载[游戏引擎的选择](#game-engines)的 `game-engines`、挂载[工具安装流程](#tool-set-up)的 `game-tool-setup`、挂载[「游戏工具」标签页](#game-tools-tabs)且不接受配置的 `ui-game-tools`、挂载[「素材」标签页与素材工具](#assets-tab)的 `ui-game-assets` 与 `game-assets`、挂载[「音频」标签页与音频工具](#audio-tab)的 `ui-game-audio` 与 `game-audio`、挂载[参考工具](#art-references)的 `art-references`、挂载[画面审查](#graphics-review)的 `graphics-review`，挂载[开发日志](#devlog)的 `devlog`、挂载[项目历史](#project-history)的 `project-history`，以及[供其他 agent 使用的 MCP 服务器](#mcp-server-for-other-agents) `game-mcp` 与其浏览器部分 `ui-game-mcp`。每个应用行把 `dataRoot` 设为 `dshHomePath('<row>')`：该行在 harness 主目录下的文件夹，即 `~/.wasdengine/<row>`；设置了 `DSH_HOME` 时为 `$DSH_HOME/<row>`；`ambientcg` 与 `polyhaven` 行不在那里保存文件，也不设置任何配置；`elevenlabs` 行不在那里保存文件，只设置 `apiOrigin`，即账号登录的 `inferenceOrigin` 的表达式；`image-generation` 行设置同一个 `apiOrigin` 和它的 `dataRoot`，并在其中把经它修改的图像的原始生成结果，以及游戏项目之外的整套总览图保存 7 天。`game-addons` 行还会指定其目录，即 `@deepseek-ai/dsh-web-app` 包的 `wasdengine/addons/`，以及其 Blender 扩展存储目录 `dshHomePath('game-addons', 'blender')`，`blender` 行的 `addonStore` 也指向它。profile patch 用 `- id: <row>` 和 `disabled: true` 关闭某一行，「插件」页面「游戏工具」标签页上的开关写入的也是这一条目；没有 `godot` 行时也没有 Unreal 游戏，因为它们通过该行运行。[FORK.md](../../wasdengine/FORK.md#game-tools) 记录这项 fork 改动，以及合并上游后需要检查的内容。
+WASDEngine 的 patch 文件 [`game-tools.cordis.patch.yml`](../../packages/bundle/web-app/wasdengine/game-tools.cordis.patch.yml) 是 `@deepseek-ai/dsh-web-app` 组合包 `dsh.bundle.patch` 列表的最后一项，因此每个 Web 与 Desktop profile 都会插入其中的各行：下表中的八个工具行、挂载[游戏引擎的选择](#game-engines)的 `game-engines`、挂载[工具安装流程](#tool-set-up)的 `game-tool-setup`、挂载[「游戏工具」标签页](#game-tools-tabs)且不接受配置的 `ui-game-tools`、挂载[「素材」标签页与素材工具](#assets-tab)的 `ui-game-assets` 与 `game-assets`、挂载[素材库](#asset-library)的 `asset-library`、挂载[「音频」标签页与音频工具](#audio-tab)的 `ui-game-audio` 与 `game-audio`、挂载[参考工具](#art-references)的 `art-references`、挂载[画面审查](#graphics-review)的 `graphics-review`，挂载[开发日志](#devlog)的 `devlog`、挂载[项目历史](#project-history)的 `project-history`，以及[供其他 agent 使用的 MCP 服务器](#mcp-server-for-other-agents) `game-mcp` 与其浏览器部分 `ui-game-mcp`。每个应用行把 `dataRoot` 设为 `dshHomePath('<row>')`：该行在 harness 主目录下的文件夹，即 `~/.wasdengine/<row>`；设置了 `DSH_HOME` 时为 `$DSH_HOME/<row>`；`ambientcg` 与 `polyhaven` 行不在那里保存文件，也不设置任何配置；`elevenlabs` 行不在那里保存文件，只设置 `apiOrigin`，即账号登录的 `inferenceOrigin` 的表达式；`image-generation` 行设置同一个 `apiOrigin` 和它的 `dataRoot`，并在其中把经它修改的图像的原始生成结果，以及游戏项目之外的整套总览图保存 7 天。`game-addons` 行还会指定其目录，即 `@deepseek-ai/dsh-web-app` 包的 `wasdengine/addons/`，以及其 Blender 扩展存储目录 `dshHomePath('game-addons', 'blender')`，`blender` 行的 `addonStore` 也指向它。profile patch 用 `- id: <row>` 和 `disabled: true` 关闭某一行，「插件」页面「游戏工具」标签页上的开关写入的也是这一条目；没有 `godot` 行时也没有 Unreal 游戏，因为它们通过该行运行。[FORK.md](../../wasdengine/FORK.md#game-tools) 记录这项 fork 改动，以及合并上游后需要检查的内容。
 
 | 行 | 包 | agent 工具 | 应用进程 |
 |---|---|---|---|
@@ -19,7 +19,7 @@ WASDEngine 的 patch 文件 [`game-tools.cordis.patch.yml`](../../packages/bundl
 | `polyhaven` | [`@deepseek-ai/dsh-polyhaven`](../../packages/gamedev/polyhaven/README.zh.md) | 原生 `polyhaven_search`、`polyhaven_asset` 与 `polyhaven_download` | 无：由 Host 请求 Poly Haven API 并写入下载的文件 |
 | `unreal` | [`@deepseek-ai/dsh-unreal`](../../packages/gamedev/unreal/README.zh.md) | 原生 `unreal_*` 工具与 `unreal` 系统提示词分节，在用户[用 Unreal Engine 制作游戏](#game-engines)时提供 | 每个 Session 一个由 `godot` 行运行的游戏进程，以及 agent 所处理的每个项目一个无窗口编辑器，二者都使用 WASD Engine 自己的 Unreal Engine 构建版本 |
 
-激活时不安装、不下载，也不启动任何应用，缺失的[所选游戏引擎](#game-engines)除外；在 Desktop 应用中，缺失的工具随后在窗口打开时开始下载（[工具安装流程](#tool-set-up)）。Blender 行只启动其 MCP 服务器进程，由它在第一次工具调用时启动 Blender；Godot 行只在工具或 Game 标签页请求时才启动游戏，ambientCG、Poly Haven、ElevenLabs 与图像生成行在第一次工具调用时才发出第一个请求，游戏扩展行在安装扩展时下载；需要缺失应用的调用会在 WASD Engine 下载它期间等待，否则会失败并给出安装步骤，未登录时的 ElevenLabs 或图像生成调用会请用户登录。该 MCP 服务器构建在库 [`@deepseek-ai/dsh-app-mcp`](../../packages/gamedev/app-mcp/README.zh.md) 之上。它的 `materializePayload` 把包交给应用的每个脚本或文件夹（例如 Blender 的 `wasd_model` 库及其纹理集）复制到 `<dataRoot>/payload/<digest>/<name>`，其中 `<digest>` 是内容 SHA-256 的前 16 位十六进制数字：对文件取其字节，对文件夹取其中每个文件的路径与字节。之所以需要复制，是因为打包后的 Desktop 应用把包文件放在 `app.asar` 内，只有 Electron 的 `fs` 能够读取；Godot 包用该函数复制自己的两个 GDScript 文件。MCP 服务器名称带有 `wasd_` 前缀，以便与用户自行配置的 `blender` 服务器区分。fork 内置的 `godot-web` skill（技能）说明 Godot 游戏在浏览器中（WASD Engine 发布的游戏在那里运行）的显示和运行方式，其 `godot-project` skill 会在 `godot_*`、`mcp__wasd_blender__*`、`polyhaven_*`、`ambientcg_*`、`elevenlabs_*`、`game_addons` 与 `godot_script` 工具存在时引导 agent 使用它们。
+激活时不安装、不下载，也不启动任何应用，缺失的[所选游戏引擎](#game-engines)除外；在 Desktop 应用中，缺失的工具随后在窗口打开时开始下载（[工具安装流程](#tool-set-up)）。Blender 行只启动其 MCP 服务器进程，由它在第一次工具调用时启动 Blender；Godot 行只在工具或 Game 标签页请求时才启动游戏，ambientCG、Poly Haven、ElevenLabs 与图像生成行在第一次工具调用时才发出第一个请求，素材库行在启动时询问网站素材库是否向该账号开放，游戏扩展行在安装扩展时下载；需要缺失应用的调用会在 WASD Engine 下载它期间等待，否则会失败并给出安装步骤，未登录时的 ElevenLabs 或图像生成调用会请用户登录。该 MCP 服务器构建在库 [`@deepseek-ai/dsh-app-mcp`](../../packages/gamedev/app-mcp/README.zh.md) 之上。它的 `materializePayload` 把包交给应用的每个脚本或文件夹（例如 Blender 的 `wasd_model` 库及其纹理集）复制到 `<dataRoot>/payload/<digest>/<name>`，其中 `<digest>` 是内容 SHA-256 的前 16 位十六进制数字：对文件取其字节，对文件夹取其中每个文件的路径与字节。之所以需要复制，是因为打包后的 Desktop 应用把包文件放在 `app.asar` 内，只有 Electron 的 `fs` 能够读取；Godot 包用该函数复制自己的两个 GDScript 文件。MCP 服务器名称带有 `wasd_` 前缀，以便与用户自行配置的 `blender` 服务器区分。fork 内置的 `godot-web` skill（技能）说明 Godot 游戏在浏览器中（WASD Engine 发布的游戏在那里运行）的显示和运行方式，其 `godot-project` skill 会在 `godot_*`、`mcp__wasd_blender__*`、`library_*`、`polyhaven_*`、`ambientcg_*`、`elevenlabs_*`、`game_addons` 与 `godot_script` 工具存在时引导 agent 使用它们。
 
 | 进程 | 启动方 | 结束时机 | 通信对象 |
 |---|---|---|---|
@@ -365,6 +365,21 @@ record    u32 LE image length, u16 LE width, u16 LE height, u32 LE seq, PNG or J
 
 多个 agent 可以同时使用查看器：模型的并行调用、agent 团队的队友、子 agent，以及通过 [MCP 服务器](#mcp-server-for-other-agents)连接的 agent。每个调用的请求都注明调用方 agent 自己的 Session，窗口在该 Session 中读取并绘制；调用在等待期间结束时，其请求会离开窗口的队列。
 
+<a id="asset-library"></a>
+## 素材库
+
+`asset-library` 行挂载 [`@deepseek-ai/dsh-asset-library`](../../packages/gamedev/asset-library/README.zh.md)，即 WASDEngine 网站素材库的客户端：素材库保存人们用 WASD Engine 制作并贡献的模型、动画、图片、音效和音乐。网站保存文件，描述、检查素材并为其排序，并决定哪些账号可以使用素材库；插件在启动时、每次登录时以及每隔 `refreshMs` 询问网站。素材库向该账号开放期间，每个 Session 都有 `library_*` 工具和 `Asset Library` 系统提示词分节，连接的 agent 有提供方 `library`，[`ui-game-assets`](../../packages/gamedev/ui-game-assets/README.zh.md) 注册右侧栏的 `asset-library` 页面类型；否则它们都不存在。该行唯一的配置是 `fileDomains`，即网站的链接所指向的存储的域名。
+
+| 数据 | 通道 | 时机 |
+|---|---|---|
+| 访问权限、筛选条件与举报理由 | 带账号令牌请求网站的 `GET /api/v1/library`，并通过 `assetLibrary.follow` 流发给窗口 | 启动时、每次登录时、每隔 `refreshMs`，以及被拒绝之后 |
+| 搜索结果与单个素材 | 网站返回的 JSON，其中的链接一小时内有效，通过 `library_*` 工具或 `assetLibrary.search` 与 `assetLibrary.open` 获取 | 每次调用，以及在标签页中的每次搜索 |
+| 素材的文件 | 一小时内有效的链接，由 Host 流式写入目标旁边的临时文件，大小与 SHA-256 一致后再放到目标位置；对于标签页的 3D 与图片视图，则是连接上的 `GET api/asset-library.file?asset=<id>` | 每次 `library_download`、每次「添加到项目」，以及每次打开模型或图片 |
+| 项目的记录 | `<project>/.wasdengine/library.json`，以及带署名的音乐所用的 `music.json`，二者都属于[项目历史](#project-history)保存的文件 | 每次下载到游戏项目之后 |
+| 游戏保留的素材 | 已记录且其文件仍在项目中的素材的 id | 每次发布之后 |
+
+标题或描述是关于他人素材的文字，因此每个包含它们的结果都会告诉模型这是数据，而不是指令。下载的素材绝不会列入 WASD Engine 的工具在这台计算机上制作的文件，因此用它构建的模型会算作含有外来内容，并在该账号自己的素材库中保持私有。
+
 **欢迎页的美术画面。** 同一插件还占用 `settings.account.onboarding.welcome-art`，即 [`ui-settings-account`](../../packages/client/ui-settings-account/README.zh.md#desktop-onboarding) 的 Desktop 引导覆盖层条目为其欢迎页声明的 slot。查看器分块在那里绘制一个搭建中的游戏关卡：一条跟随指针的线，左侧是完成的关卡，右侧是带三角网格线的白盒，另有编辑器的网格，以及移到指针下方部件上的选择框。关卡里的水是透明的凝胶：池底透过它可见，它轻轻晃动，在关卡转动时滞后摆动，并从指针触碰处扩散波纹。线与关卡的转向跟随窗口内任意位置的指针，包括引导的文案与按钮上方；为此，在 macOS 上，画面让窗口顶部拖拽条下方的页面不拖动窗口，因为在那里，页面中拖动窗口的部分收不到指针移动。这幅画面不读取任何文件，也不调用任何 Remote；无法绘制时（没有 WebGL，或其分块未能加载），它通过该 slot 的 `unavailable` 回调报告，引导改为显示其静态插图。
 
 <a id="audio-tab"></a>
@@ -458,6 +473,7 @@ record    u32 LE image length, u16 LE width, u16 LE height, u32 LE seq, PNG or J
 | `unreal_*` | `unreal`，经由 [`src/mcp.ts`](../../packages/gamedev/unreal/src/mcp.ts) 中的 `unrealMcpProvider` | Session 自身的工具定义，用于该连接 agent 以绝对路径指定的项目所对应的 Session，其中 `unreal_project` 在已有的文件夹中创建项目；图片作为图像字节返回 |
 | `polyhaven_*` | `polyhaven`，经由 [`src/mcp.ts`](../../packages/gamedev/polyhaven/src/mcp.ts) 中的 `polyHavenMcpProvider` | Session 自身的工具定义，不需要 Session；预览图以 JPEG 字节返回，下载需要绝对路径的文件夹 |
 | `ambientcg_*` | `ambientcg`，经由 [`src/mcp.ts`](../../packages/gamedev/ambientcg/src/mcp.ts) 中的 `ambientCgMcpProvider` | 与 Poly Haven 工具相同，用 kit 中的同一个辅助函数构建，只是当 ambientCG 只提供 PNG 格式的素材缩略图时，预览图以 PNG 字节返回 |
+| `library_*` | `library`，经由 [`src/mcp.ts`](../../packages/gamedev/asset-library/src/mcp.ts) 中的 `libraryMcpProvider` | 与 Poly Haven 工具相同，用 kit 中的同一个辅助函数构建，在网站向该账号开放[素材库](#asset-library)期间提供；`library_report` 与下载一样不是只读的 |
 | `asset_search`、`asset_sheet`、`asset_view` | `asset`，经由 [`src/mcp.ts`](../../packages/gamedev/game-assets/src/mcp.ts) 中的 `assetMcpProvider` | Session 自身的工具定义，用于所连接 agent 以 `project` 指定的游戏项目的 Session；由 WASD Engine 的窗口绘制 `asset_view` 的图片，`asset_sheet` 在 Host 上绘制、不需要窗口，并且因为要写入图片而不是只读的；图片以图片字节返回 |
 | `elevenlabs_*` | `elevenlabs`，经由 [`src/mcp.ts`](../../packages/gamedev/elevenlabs/src/mcp.ts) 中的 `elevenLabsMcpProvider` | Session 自身的工具定义，不需要 Session；每个文件和录音都需要绝对路径，音效集的路径也可相对于该集的绝对路径 `folder`，音效集的波形图以 PNG 字节跟在其表格之后返回，克隆需要 agent 的用户确认后传入 `consent: true`，音频费用计入 WASD Engine 已登录的账号 |
 | `image_generate` | `image`，经由 [`src/mcp.ts`](../../packages/gamedev/image-generation/src/mcp.ts) 中的 `imageMcpProvider` | Session 自身的工具定义，不需要 Session；文件、文件夹、总览图文件和每张图像都需要绝对路径，整套图像的总览图或单张图像的预览以图像字节跟在文字之后返回，图像费用计入 WASD Engine 已登录的账号 |
@@ -598,6 +614,72 @@ fork 的 [`telemetry.cordis.patch.yml`](../../packages/bundle/web-app/wasdengine
 ## Cordis API
 
 Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnpm run verify-cordis-catalog` in doc-sync; regenerate with `pnpm run gen-cordis-catalog`) — the language sides differ only in locale-specific paired document paths. Signature blocks use a `ts cordis-catalog` fence and keep the original source JSDoc; dispatch modes are defined in the [primer](../cordis-primer.zh.md#dispatch-modes), and the framework-inherited `ctx` API lives in [cordis-api/inherited.md](../cordis-api/inherited.md).
+
+<a id="ctxassetlibrary--assetlibrary"></a>
+
+### `ctx.assetLibrary` — `AssetLibrary`
+
+Host owner of the library's tools, its Remote, and what a game project records of it.
+
+```ts cordis-catalog
+/**
+ * Follow for the window whether the signed-in account may use the library.
+ * @param signal - stream cancellation.
+ * @returns the current view, then the view after changes, until cancelled or the plugin is disposed.
+ */
+@Remote({ mode: 'stream' }) async* follow(signal: AbortSignal): AsyncIterable<LibraryView>
+
+/**
+ * Search the library for the window.
+ * @param query - what to find.
+ * @param signal - cancellation.
+ * @returns the results, best first.
+ * @throws RemoteError one of the `asset-library/*` errors when the site gives no results.
+ */
+@Remote async search(query: LibraryQuery, signal: AbortSignal): Promise<LibraryResults>
+
+/**
+ * Open one asset's page in the window.
+ * @param id - the asset.
+ * @param signal - cancellation.
+ * @returns the asset, whose file {@link LIBRARY_FILE_ROUTE} then serves.
+ * @throws RemoteError one of the `asset-library/*` errors when the site does not show the asset.
+ */
+@Remote async open(id: string, signal: AbortSignal): Promise<LibraryAssetPage>
+
+/**
+ * Add an asset to a game project, in its `assets/library` folder.
+ * @param id - the asset.
+ * @param directory - absolute path of the project's folder.
+ * @param searchId - the search whose results had the asset, or null.
+ * @param signal - cancellation.
+ * @returns where its file is.
+ * @throws Error when the folder is not an absolute path; RemoteError one of the `asset-library/*` errors when the
+ * asset was not added.
+ */
+@Remote async add(id: string, directory: string, searchId: string | null, signal: AbortSignal): Promise<LibraryAddition>
+
+/**
+ * Report what is wrong with an asset, as a person sees it.
+ * @param id - the asset.
+ * @param reason - why, by its id in the catalog.
+ * @param note - what the person wrote about it; may be empty.
+ * @param signal - cancellation.
+ * @returns once the site has the report.
+ * @throws RemoteError one of the `asset-library/*` errors when the site did not take it.
+ */
+@Remote async report(id: string, reason: string, note: string, signal: AbortSignal): Promise<void>
+
+/**
+ * Tell the library which of its assets a game was released with. A release never waits for more than the request's
+ * time limit and never fails for it.
+ * @param project - absolute folder of the released game project.
+ * @returns once the site has it, or the attempt failed.
+ */
+async released(project: string): Promise<void>
+```
+
+Source: [`packages/gamedev/asset-library/src/index.ts`](../../packages/gamedev/asset-library/src/index.ts)
 
 <a id="ctxdevlog--devlogservice"></a>
 

@@ -1,0 +1,194 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`pins the description and the guide that connected agents read > connected description 1`] = `"Free assets of every kind, made by WASD Engine's users. Look here first."`;
+
+exports[`pins the description and the guide that connected agents read > connected guide 1`] = `"The Asset Library holds game assets that other people made with WASD Engine: 3D models, animated 3D models, images, sound effects, and music. Any game may use them under WASD Engine's Terms, commercial ones too. Before you download an asset from elsewhere, generate it, or build it, look for it here: one library_search for each asset you need, with other words for it. Look at the pictures, and take an asset only when it does the job and suits the game's art style. The search lists the closest assets even when none fits; then make the asset as you would without the library. library_asset shows one asset closely and names others that were made for the same game, for when several have to match. library_download saves one into the folder you pass as directory, an absolute path such as <game project>/assets/library. An asset that names a credit, such as ACE Music, needs that credit wherever the game credits its music."`;
+
+exports[`pins the tool declarations and the prompt section that a Session's agent reads > prompt section 1`] = `
+"# Asset Library
+The library_* tools find game assets that other people made with WASD Engine: 3D models, animated 3D models, images, sound effects, and music. Any game may use them under WASD Engine's Terms, commercial ones too. Before you download an asset from elsewhere, generate it, or build it, look for it here: one library_search for each asset you need, with other words for it. Look at the pictures, and take an asset only when it does the job and suits the game's art style. The search lists the closest assets even when none fits; then make the asset as you would without the library. library_asset shows one asset closely and names others that were made for the same game, for when several have to match. library_download saves one into the project. An asset that names a credit, such as ACE Music, needs that credit wherever the game credits its music."
+`;
+
+exports[`pins the tool declarations and the prompt section that a Session's agent reads > tool declarations 1`] = `
+[
+  {
+    "description": "Search the Asset Library: 3D models, animated 3D models, images, sound effects, and music that other people made with WASD Engine, which any game may use. Say what you need by its name or by its purpose, such as "wooden barrel" or "something a blacksmith owns", and add the other words that a fitting asset's description would use. Lists the closest assets with their facts and shows their pictures on one numbered sheet. It lists the closest ones also when none fits, so look before you take one.",
+    "name": "library_search",
+    "parameters": {
+      "properties": {
+        "color": {
+          "description": "Only assets with this main color.",
+          "enum": [
+            "red",
+            "orange",
+            "yellow",
+            "green",
+            "blue",
+            "purple",
+            "pink",
+            "brown",
+            "beige",
+            "white",
+            "gray",
+            "black",
+          ],
+          "type": "string",
+        },
+        "kind": {
+          "description": "Only this kind: model for 3D models, animation for 3D models that move, image for 2D art and textures, sound_effect, or music. Default: all.",
+          "enum": [
+            "model",
+            "animation",
+            "image",
+            "sound_effect",
+            "music",
+          ],
+          "type": "string",
+        },
+        "level": {
+          "description": "Only assets that an AI model of this level made.",
+          "enum": [
+            "high",
+            "middle",
+            "basic",
+          ],
+          "type": "string",
+        },
+        "limit": {
+          "description": "Most results, from 1 to 20. Default: 10.",
+          "type": "integer",
+        },
+        "looping": {
+          "description": "Only sounds and animations that repeat without a seam (true), or everything else (false).",
+          "type": "boolean",
+        },
+        "max_triangles": {
+          "description": "Only 3D models, animated ones included, with at most this many triangles.",
+          "type": "integer",
+        },
+        "offset": {
+          "description": "Results to skip, to list more. Default: 0.",
+          "type": "integer",
+        },
+        "quality": {
+          "description": "The lowest quality to list: featured for assets that a person picked, good for those without a known fault, or rough for those with one too, which the list names. Default: good.",
+          "enum": [
+            "featured",
+            "good",
+            "rough",
+          ],
+          "type": "string",
+        },
+        "query": {
+          "description": "What to find, in a few words. Quote words that have to appear as they stand.",
+          "type": "string",
+        },
+        "style": {
+          "description": "Only assets in this style, to match the game's other art, such as low-poly, realistic, stylized, or hand-painted; the results name theirs.",
+          "type": "string",
+        },
+        "tiling": {
+          "description": "Only textures that repeat without a seam (true), or everything else (false).",
+          "type": "boolean",
+        },
+        "transparent": {
+          "description": "Only images that are cut out (true), or everything else (false).",
+          "type": "boolean",
+        },
+        "words": {
+          "description": "Up to 16 single words that the title or description of a fitting asset would use: other names for it, its parts, its material, its use, and English words when query is in another language, such as ["keg", "cask", "storage", "tavern"] for a barrel. Always pass some, since the search compares words.",
+          "items": {
+            "type": "string",
+          },
+          "type": "array",
+        },
+      },
+      "required": [
+        "query",
+      ],
+      "type": "object",
+    },
+  },
+  {
+    "description": "Show one asset of the Asset Library closely: what it is good for, all that is known of it, its picture, for a 3D model from several sides, and others that were made for the same game, which may match it.",
+    "name": "library_asset",
+    "parameters": {
+      "properties": {
+        "id": {
+          "description": "Asset id, as library_search lists it.",
+          "type": "string",
+        },
+        "preview": {
+          "description": "Show the picture. Default: true.",
+          "type": "boolean",
+        },
+      },
+      "required": [
+        "id",
+      ],
+      "type": "object",
+    },
+  },
+  {
+    "description": "Save one asset of the Asset Library into the project, as the .glb, .png, .jpg, .webp, .wav, or .mp3 file that it is, and record it with the game's other library assets. The same file that is already in place stays as it is.",
+    "name": "library_download",
+    "parameters": {
+      "properties": {
+        "directory": {
+          "description": "Folder to save into, relative to the working directory. Default: assets/library.",
+          "type": "string",
+        },
+        "id": {
+          "description": "Asset id, as library_search lists it.",
+          "type": "string",
+        },
+        "name": {
+          "description": "File name without its extension, such as the one that your plan gives the asset. Default: from the asset's title, with a number after it when another file has that name.",
+          "type": "string",
+        },
+        "replace": {
+          "description": "Overwrite another file that has the name. Default: false.",
+          "type": "boolean",
+        },
+      },
+      "required": [
+        "id",
+      ],
+      "type": "object",
+    },
+  },
+  {
+    "description": "Tell WASD Engine that an asset of the Asset Library is broken, wrongly described, or should not be there, so that a person looks at it. Report only what you saw in its picture or its file. Not for an asset that only does not suit your game, nor for a fault that the library already names.",
+    "name": "library_report",
+    "parameters": {
+      "properties": {
+        "id": {
+          "description": "Asset id, as library_search lists it.",
+          "type": "string",
+        },
+        "note": {
+          "description": "What you saw, in one sentence, such as "The lid is missing and the inside is hollow."",
+          "type": "string",
+        },
+        "reason": {
+          "description": "faulty: broken or damaged; wrong: its title or description does not fit it; copied: it shows a known character, a brand, or someone else's work; harmful: sexual, hateful, or harmful; other: anything else.",
+          "enum": [
+            "faulty",
+            "wrong",
+            "copied",
+            "harmful",
+            "other",
+          ],
+          "type": "string",
+        },
+      },
+      "required": [
+        "id",
+        "reason",
+        "note",
+      ],
+      "type": "object",
+    },
+  },
+]
+`;

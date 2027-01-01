@@ -34,7 +34,7 @@ const PAGES = 3
 function stateAt(step: DesktopOnboardingState['progress']['step']): DesktopOnboardingState {
   return {
     status: 'ready', visible: true, error: null, creditFunded: false,
-    progress: { version: 1, step, purpose: null, process: null, workflow: null, completion: null, usage: 'compact', developerTools: false },
+    progress: { version: 1, step, purpose: null, process: null, workflow: null, assetLibrary: null, completion: null, usage: 'compact', developerTools: false },
   }
 }
 
@@ -182,7 +182,7 @@ it('hands the introduction the pages\' occupant only while one occupies the slot
     setVisible={vi.fn()} update={update} complete={async () => true} retry={async () => true}
     agentsStep={() => false} agentLogos={() => false} areasStep={() => occupied} enginesStep={() => false}
     start={vi.fn(async () => {})} cancel={vi.fn(async () => {})} showLogin={vi.fn()}
-    renderSlot={renderSlot as never} t={key => key in copy ? copy[key as keyof typeof copy] : key} />
+    useLibraryOffer={select => select({ status: 'none' })} useLibraryPictures={select => select(undefined)} renderSlot={renderSlot as never} t={key => key in copy ? copy[key as keyof typeof copy] : key} />
   const view = render(element())
   await click(en.onboardingStart)
   expect(update).toHaveBeenLastCalledWith({ step: 'areas' })

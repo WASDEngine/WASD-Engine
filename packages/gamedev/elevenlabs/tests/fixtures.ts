@@ -4,8 +4,8 @@
  * `hold` while the fake counts the audio requests in flight, until each is answered or its client goes away. A sound
  * effect is a real WAV take, or whatever a spec's `sound` returns, and its answer may break off after its first bytes
  * or never come, its connection closed. An audio answer names the model a spec sets, or none. It records each request
- * with its method, token, credits header, and body: the JSON object, or a clone's form fields with each file's name,
- * type, and size.
+ * with its method, token, the code of the file it is for, and body: the JSON object, or a clone's form fields with each
+ * file's name, type, and size.
  */
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -19,6 +19,8 @@ export interface FakeRequest {
   readonly path: string
   /** The `x-dsh-auth-token` header. */
   readonly token: string | undefined
+  /** The `x-wasd-asset-file` header, the code of the file that the audio is saved to. */
+  readonly savedTo: string | string[] | undefined
   /** The parsed JSON body, or a clone's form fields. */
   readonly body: Record<string, unknown>
 }
@@ -266,6 +268,7 @@ export async function startFakeAudioApi(): Promise<FakeAudioApi> {
         method: request.method ?? 'GET',
         path: new URL(request.url ?? '/', 'http://fake').pathname,
         token: typeof token === 'string' ? token : undefined,
+        savedTo: request.headers['x-wasd-asset-file'],
         body: await readBody(request),
       }
       fake.requests.push(recorded)

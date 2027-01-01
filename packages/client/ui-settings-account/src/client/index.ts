@@ -12,10 +12,12 @@ import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-api-remote-access/client'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type {
+  AccountAssetLibrary,
   AccountAutoRechargeChange, AccountRechargeTerms, AccountCancelAnswer, AccountCancelFollowUp, AccountCancellationId, AccountCancelledPlan,
   AccountCheckoutAnswer, AccountCheckoutFollowUp, AccountCheckoutVisitId, AccountClientMetadata, AccountCreditsBought,
   AccountCreditsPurchase, AccountResubscribed, AccountUpdate, AccountDetails, AccountUsageResetId, AccountUsageResetOutcome,
 } from '@deepseek-ai/dsh-deepseek-account/types'
+import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { OnboardingChange } from './onboarding-contract.ts'
 import type { PlatformBridge } from './PlatformOverlay.tsx'
 import { ContactConfig, CONTACT_CONFIG_GLOBAL } from '../contact-config.ts'
@@ -37,6 +39,10 @@ import {
 } from './wasdengine-onboarding-agents.tsx'
 import { AREAS_STEP_SLOT } from './wasdengine-onboarding-areas.ts'
 import { ENGINES_STEP_SLOT } from './wasdengine-onboarding-engines.ts'
+import { createLibraryOffer, followIntroductionChoice } from './wasdengine-onboarding-library.tsx'
+import { withAssetLibrary } from './wasdengine-asset-library.tsx'
+import { createAssetLibraryPictures } from './wasdengine-asset-library-pictures.ts'
+import { createAssetLibraryDialog, wasdengineAssetLibrary } from './wasdengine-asset-library-dialog.tsx'
 import {
   usageUsedUp, WasdengineQuotaHandoff, WasdengineUsageStatus, WasdengineUsageTile,
   type WasdengineQuotaHandoffInjected, type WasdengineUsageTileInjected,
@@ -282,6 +288,20 @@ export function apply(ctx: Context): void {
     void refreshAfterReturn(refreshing, refresh)
     return outcome
   }
+  // WASD Engine: keep whether the account contributes to the Asset Library, and read the balance again. The answer shows
+  // at once, and nothing else of the account changes with it.
+  const setAssetLibrary = async (contribute: boolean, unlessAnswered: boolean): Promise<AccountAssetLibrary | null> => {
+    const result = await ctx.remote.account.setAssetLibrary(contribute, unlessAnswered, client(ctx.locale.getSnapshot().active))
+    if (!result.ok) throw result.error
+    if (result.value !== null) {
+      // A read that began before this answer may bring the choice from before it, so it publishes nothing any more.
+      revision++
+      refreshing = undefined
+      publish(withAssetLibrary(snapshot, result.value))
+    }
+    void refreshAfterReturn(refreshing, refresh)
+    return result.value
+  }
   // WASD Engine: answer the question what stopped the account at a checkout, and read the balance again, which then no
   // longer asks it and has the offer that the answer led to.
   const answerCheckoutQuestion = async (
@@ -393,6 +413,7 @@ export function apply(ctx: Context): void {
     setAutoRecharge,
     saveRechargeTerms,
     askUsageReset: () => { usageReset.ask() },
+    setAssetLibrary,
     async cancel(id) { const result = await ctx.remote.account.cancelSignIn(id); if (!result.ok) throw new Error('account cancel failed') },
     async hasRunningAccountTasks() {
       const result = await ctx.remote.account.hasRunningAccountTasks()
@@ -418,6 +439,14 @@ export function apply(ctx: Context): void {
   const buyMore = createBuyMore(operations.hooks.account, buyCredits, refresh)
   ctx.remoteAccess.whenAccess('account/watch', () => wasdengineBoughtMore(ctx, buyMore))
   const buyMoreUsage: BuyMoreInjected['buyMore'] = (offer, eachTime) => { void buyMore.press(offer, eachTime) }
+  // WASD Engine: the pictures of the Asset Library that the introduction's page and the dialog show.
+  const libraryPictures = createAssetLibraryPictures(async () => {
+    const result = await ctx.remote.account.getAssetLibraryPictures(client(ctx.locale.getSnapshot().active))
+    if (!result.ok) throw result.error
+    return result.value
+  })
+  // WASD Engine: the choice to contribute to the Asset Library that the introduction holds for the account service.
+  let introductionChoice: HostObservable<boolean | null> | undefined
   if (desktop) {
     const controller = new DesktopOnboardingController(
       ctx.configForms.get<OnboardingSettings>(DESKTOP_ONBOARDING_NAMESPACE),
@@ -437,12 +466,25 @@ export function apply(ctx: Context): void {
       ]
       return () => { for (const dispose of disposers) dispose() }
     }, 'account: desktop credential readiness')
+    // WASD Engine: whether the introduction asks to contribute to the Asset Library, and its choice, which goes to the
+    // account that signs in at its end.
+    const library = createLibraryOffer(operations.hooks.account, controller.state, async () => {
+      const result = await ctx.remote.account.getAssetLibraryOffer(client(ctx.locale.getSnapshot().active))
+      if (!result.ok) throw result.error
+      return result.value
+    }, libraryPictures.load)
+    ctx.remoteAccess.whenAccess('account/watch', () => library.follow())
+    ctx.remoteAccess.whenAccess('account/watch', () => followIntroductionChoice(operations.hooks.account, controller, setAssetLibrary))
+    introductionChoice = {
+      getSnapshot: () => controller.state.getSnapshot().progress.assetLibrary,
+      subscribe: listener => controller.state.subscribe(listener),
+    }
     ctx.slots.inject('shell.overlay', () => ctx.slots.register({
       name: 'shell.overlay', id: 'desktop-onboarding', locale: 'settings.account',
       // WASD Engine: another plugin's setup of another agent, which the flow shows while one occupies the slot, the
       // agents' logos on the With another agent card, the welcome step's art, the pages on each part of a game and
-      // the choice of game engines after the welcome, and the line under the pages on work that goes on meanwhile; a
-      // signed-out user signs in at the end of the introduction.
+      // the choice of game engines after the welcome, and the line under the pages on work that goes on meanwhile; the
+      // page of the Asset Library follows the choices, and a signed-out user signs in at the end of the introduction.
       children: {
         'settings.account.onboarding.agents': { kind: 'single', scope: 'root' },
         'settings.account.onboarding.agent-logos': { kind: 'single', scope: 'root' },
@@ -452,7 +494,10 @@ export function apply(ctx: Context): void {
         'settings.account.onboarding.status': { kind: 'single', scope: 'root' },
       },
       inject: (): WasdengineDesktopOnboardingInjected => ({
-        hooks: { account: operations.hooks.account, onboarding: controller.state },
+        hooks: {
+          account: operations.hooks.account, onboarding: controller.state,
+          libraryOffer: library.offer, libraryPictures: libraryPictures.pictures,
+        },
         agentsStep: () => ctx.slots.entries(AGENTS_STEP_SLOT).length > 0,
         agentLogos: () => ctx.slots.entries(AGENT_LOGOS_SLOT).length > 0,
         areasStep: () => ctx.slots.entries(AREAS_STEP_SLOT).length > 0,
@@ -470,6 +515,10 @@ export function apply(ctx: Context): void {
       }),
     }, WasdengineDesktopOnboardingEntry))
   }
+  // WASD Engine: the dialog that asks an account without a choice whether to contribute to the Asset Library, as the
+  // introduction does.
+  const assetLibrary = createAssetLibraryDialog(operations.hooks.account, setAssetLibrary, libraryPictures.load, introductionChoice)
+  ctx.remoteAccess.whenAccess('account/watch', () => wasdengineAssetLibrary(ctx, assetLibrary, libraryPictures.pictures))
   ctx.remoteAccess.whenAccess('account/watch', () => ctx.slots.inject('settings.models.sign-in', () => ctx.slots.register({
     name: 'settings.models.sign-in', locale: 'settings.account', inject: () => operations,
   }, AccountOnboarding)))

@@ -27,14 +27,16 @@ ambientCG 插件让 agent（智能体）在 [ambientCG](https://ambientcg.com) �
 
 ### 默认组合
 
-WASDEngine 覆盖层 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasdengine/game-tools.cordis.patch.yml) 把 `ambientcg` 行插入每个 Web 与桌面配置，不带配置：
+WASDEngine 覆盖层 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasdengine/game-tools.cordis.patch.yml) 把 `ambientcg` 行插入每个 Web 与桌面配置，并带上 WASD Engine 的工具在这台计算机上制作或下载的文件的清单：
 
 ```yaml
 - id: ambientcg
   name: '@deepseek-ai/dsh-ambientcg'
+  config:
+    madeHereFile: !!js dshHomePath('files-made-here.txt')
 ```
 
-「插件」页面的「游戏工具」标签页以 ambientCG 标志列出这一行；其开关会在 profile patch 中写入 `- id: ambientcg` 与 `disabled: true` 来关闭它。启用时不发出任何请求；搜索时才读取它要列出的那一页。插件需要 `tools` 与 `workingDirectory` 服务。有 `attachments` 与 `llm` 服务时，它向模型接受图像的会话显示预览图；有 [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.zh.md) 的 `gameMcp` 服务时，它把工具提供给连接的 agent。
+「插件」页面的「游戏工具」标签页以 ambientCG 标志列出这一行；其开关会在 profile patch 中写入 `- id: ambientcg` 与 `disabled: true` 来关闭它。启用时不发出任何请求，`madeHereFile` 为相对路径时启用失败；搜索时才读取它要列出的那一页。插件需要 `tools` 与 `workingDirectory` 服务。有 `attachments` 与 `llm` 服务时，它向模型接受图像的会话显示预览图；有 [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.zh.md) 的 `gameMcp` 服务时，它把工具提供给连接的 agent。
 
 | 字段 | 默认值 | 含义 |
 |---|---|---|
@@ -44,6 +46,7 @@ WASDEngine 覆盖层 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasden
 | `downloadTimeoutMs` | `600000` | 一次 `ambientcg_download` 调用的时间上限 |
 | `maxDownloadBytes` | `1073741824` | 一次下载的压缩包的最大大小，以及它解出的图片的最大总大小，1 GiB |
 | `catalogMaxAgeMs` | `43200000` | 搜索页、素材和分类在内存中保留的时间，12 小时；0 表示每次都重新读取 |
+| `madeHereFile` | `''` | WASD Engine 的工具在这台计算机上制作的文件的清单的绝对路径（[游戏工具插件的辅助函数](../game-mcp/README.zh.md#helpers-for-game-tool-plugins)）：下载的每个文件都作为可以交给任何人的文件列入，因此带有 CC0 纹理的模型仍可进入账户的素材库；为空时不列入任何文件 |
 
 ### 工具
 
@@ -128,7 +131,7 @@ ambientCG 的素材采用 CC0 许可，游戏可以使用它们，包括商业�
 
 #### Token 影响
 
-三个声明合计约 3,200 个字符的 JSON；提供方的一行为 MCP 服务器的说明增加约 75 个字符，它的指南约 1,050 个字符，出现在 `plugin` 为 `ambientcg` 的 `search_game_tools` 结果中。
+三个声明合计约 3,200 个字符的 JSON；提供方的一行为 MCP 服务器的说明增加约 60 个字符，它的指南约 1,050 个字符，出现在 `plugin` 为 `ambientcg` 的 `search_game_tools` 结果中。
 
 #### KV Cache 影响
 

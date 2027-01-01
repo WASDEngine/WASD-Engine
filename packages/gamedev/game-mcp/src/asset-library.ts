@@ -1,15 +1,15 @@
 /**
- * What the plugins that download assets from a free library share (Poly Haven, ambientCG): requests that reach only the
- * library's own hosts, responses read up to a limit, preview images for a Session's model or for a connected agent, the
- * tools as connected agents call them, the folder a download writes into, and files that a download writes whole or
- * not at all. Types stay structural, so a plugin passes its own context and attachment service, and its own errors: the
- * kit imports no error class, so each failure it raises is the error that the plugin's {@link AssetLibraryErrors}
- * makes, such as a `HarnessError` with the plugin's code.
+ * What the plugins that download assets from a library share (Poly Haven, ambientCG, and WASD Engine's own Asset
+ * Library): requests that reach only the library's own hosts, responses read up to a limit, preview images for a
+ * Session's model or for a connected agent, the tools as connected agents call them, the folder a download writes into,
+ * and files that a download writes whole or not at all. Types stay structural, so a plugin passes its own context and
+ * attachment service, and its own errors: the kit imports no error class, so each failure it raises is the error that
+ * the plugin's {@link AssetLibraryErrors} makes, such as a `HarnessError` with the plugin's code.
  * @module @deepseek-ai/dsh-game-mcp/src/asset-library
  */
 import { createHash, randomUUID } from 'node:crypto'
-import { createWriteStream } from 'node:fs'
-import { lstat, mkdir, rename, rm, rmdir, writeFile } from 'node:fs/promises'
+import { constants, createWriteStream } from 'node:fs'
+import { copyFile, link, lstat, mkdir, rename, rm, rmdir, writeFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import type { Context } from '@deepseek-ai/cordis'
@@ -373,6 +373,7 @@ export class AssetLibraryClient {
  * @param tooLong - makes the error of a body longer than `limit`.
  * @param signal - cancellation.
  * @returns the body's size in bytes and its lowercase hexadecimal digest.
+ * @throws the reading's or the disk's failure, once the file is closed, so that the caller can remove it.
  */
 export async function saveBody(
   response: Response, path: string, algorithm: string, limit: number, tooLong: () => Error, signal: AbortSignal,
@@ -387,7 +388,16 @@ export async function saveBody(
       yield chunk
     }
   }
-  await pipeline(checked(), createWriteStream(path, { flags: 'wx' }), { signal })
+  const file = createWriteStream(path, { flags: 'wx' })
+  const closed = new Promise<void>((resolve) => { file.once('close', resolve) })
+  try {
+    await pipeline(checked(), file, { signal })
+  } catch (error) {
+    // A body that fails at once fails before the file is open; the file would then appear after the caller removed it.
+    file.destroy()
+    await closed
+    throw error
+  }
   return { bytes, digest: hash.digest('hex') }
 }
 
@@ -696,6 +706,22 @@ async function targetOf({ file, target }: Placed, signal: AbortSignal, errors: A
 }
 
 /**
+ * Put a checked file where nothing may be: in one step on a disk that has hard links, else as a copy.
+ * @param temporary - absolute path of the checked file, which stays.
+ * @param target - absolute path of its place.
+ * @throws the file system's error, with the code `EEXIST` when something is there.
+ */
+async function placeNew(temporary: string, target: string): Promise<void> {
+  try {
+    await link(temporary, target)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'EEXIST') throw error
+    // A disk without hard links, such as an exFAT one, refuses them with a code that each system picks for itself.
+    await copyFile(temporary, target, constants.COPYFILE_EXCL)
+  }
+}
+
+/**
  * Count this download in a folder from now on, and at the same moment in each folder above it that the plugin's
  * downloads hold, so that no download lets go of one of those last while this download holds a folder inside it.
  * @param folder - absolute folder that this download is about to make, or that the plugin's downloads hold.
@@ -798,10 +824,11 @@ async function releaseFolders(held: ReadonlySet<string>, holds: AssetFolderHolds
  * after a failure or cancellation, it removes each such folder that is empty; a hidden marker file in each folder that
  * a download's files go into also keeps a download that holds no count of the folder, such as one of another process,
  * from removing it while the download runs. A file already in place with the same contents is not written again; a
- * file with other contents stops the download unless the call allows replacing it. Two paths that differ only in letter
- * case stop the download before anything is written, since the disks of macOS and Windows hold one file for both. A
- * failure of the file system, in this function or in a file's `same` or `write`, becomes the plugin's disk error, which
- * names the file, the error code, and what is in place; a cancelled download fails with its cancellation as it is.
+ * file with other contents stops the download unless the call allows replacing it, also one that came to be there while
+ * the download ran. Two paths that differ only in letter case stop the download before anything is written, since the
+ * disks of macOS and Windows hold one file for both. A failure of the file system, in this function or in a file's
+ * `same` or `write`, becomes the plugin's disk error, which names the file, the error code, and what is in place; a
+ * cancelled download fails with its cancellation as it is.
  * @param files - the files.
  * @param directory - absolute download folder.
  * @param options - whether to replace changed files, the plugin's held folders and errors, and cancellation of the
@@ -810,7 +837,7 @@ async function releaseFolders(held: ReadonlySet<string>, holds: AssetFolderHolds
  * @throws the plugin's corrupt-download error when a path leaves the folder or two paths name one file, its error for
  * an existing file when a file conflicts or a target is not a file, and its disk error when the file system fails; a
  * file's own error when it cannot be fetched or arrives damaged. No file is written then, except when moving the
- * checked files into place fails partway, which the disk error says.
+ * checked files into place fails partway, which the error says.
  */
 export async function writeAssetFiles(
   files: readonly AssetFileWrite[], directory: string, options: AssetFileOptions,
@@ -820,14 +847,15 @@ export async function writeAssetFiles(
   const onDisk = (error: unknown, step: string, saved = 'nothing was saved'): unknown => signal.aborted || !isDiskFailure(error)
     ? error
     : errors.disk(`The download failed on the disk while it ${step}: ${error.message}; ${saved}. ${DISK_ADVICE}`, error)
-  const targets: Target[] = []
-  for (const placed of placeFiles(directory, files, errors)) {
+  const look = async (placed: Placed, saved?: string): Promise<Target> => {
     try {
-      targets.push(await targetOf(placed, signal, errors))
+      return await targetOf(placed, signal, errors)
     } catch (error) {
-      throw onDisk(error, `looked at ${placed.file.path}`)
+      throw onDisk(error, `looked at ${placed.file.path}`, saved)
     }
   }
+  const targets: Target[] = []
+  for (const placed of placeFiles(directory, files, errors)) targets.push(await look(placed))
   const conflicts = targets.filter(target => target.status === 'replaced')
   if (conflicts.length > 0 && !options.replace) {
     const names = conflicts.slice(0, LISTED_CONFLICTS).map(conflict => conflict.file.path).join(', ')
@@ -868,14 +896,18 @@ export async function writeAssetFiles(
     if (first !== undefined) throw onDisk(first.error, `wrote ${first.path}`)
     const moved: string[] = []
     for (const { entry, temporary } of pending) {
+      const inPlace = `of its files, ${moved.length === 0 ? 'none is' : `${moved.join(', ')} ${moved.length === 1 ? 'is' : 'are'}`} in place`
       try {
-        await rename(temporary, entry.target)
+        if (options.replace) await rename(temporary, entry.target)
+        else await placeNew(temporary, entry.target)
       } catch (error) {
-        const inPlace = moved.length === 0 ? 'none is' : `${moved.join(', ')} ${moved.length === 1 ? 'is' : 'are'}`
-        throw onDisk(error, `moved ${entry.file.path} into place`, `of its files, ${inPlace} in place`)
+        if (options.replace || (error as NodeJS.ErrnoException).code !== 'EEXIST') throw onDisk(error, `moved ${entry.file.path} into place`, inPlace)
+        // What came to be there while the download ran stays; another download may have put the same file there.
+        if ((await look(entry, inPlace)).status !== 'unchanged') {
+          throw errors.exists(`Another file came to be at ${entry.target} while the download ran, and it stays; ${inPlace}. Pass replace: true to overwrite it, or download into another directory.`)
+        }
       }
       moved.push(entry.file.path)
-      leftovers.delete(temporary)
     }
     placed = true
   } finally {

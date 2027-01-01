@@ -18,6 +18,7 @@ import ToolRuntime, { type ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { appToolContent, appToolStatus, offerAppTools, sessionNote } from '../src/game-mcp.ts'
 import type { AppToolCall } from '../src/makers.ts'
+import type { JsonObject } from '../src/types.ts'
 
 /** A tool as the MCP client registers it, which adds the arguments of each call it sends to `sent`. */
 function mcpTool(name: string, sent: unknown[] = []): ToolDefinition {
@@ -97,8 +98,10 @@ describe('offerAppTools', () => {
 })
 
 describe('session and project', () => {
-  /** Offer one tool of a fake server, whose calls go to `sent`, and return it as connected agents find it. */
-  async function offeredTool(calls?: Parameters<typeof offerAppTools>[3], sent: unknown[] = []): Promise<GameMcpTool> {
+  /** Offer the tools `names` of a fake server, whose calls go to `sent`, and return them as connected agents find them. */
+  async function offeredTools(
+    names: readonly string[], calls?: Parameters<typeof offerAppTools>[3], sent: unknown[] = [],
+  ): Promise<readonly GameMcpTool[]> {
     const root = ctx = new Context()
     await root.plugin(MemorySessionDataService)
     await root.plugin(SessionProjectionRegistry)
@@ -108,7 +111,7 @@ describe('session and project', () => {
     root.provide('mcpManager', { list: () => [] } as never)
     const provided: GameMcpProvider[] = []
     root.provide('gameMcp', { provide: (provider: GameMcpProvider) => { provided.push(provider); return () => {} } } as never)
-    root.effect(() => root.tools.register(mcpTool('mcp__wasd_fake__execute_python', sent)))
+    for (const name of names) root.effect(() => root.tools.register(mcpTool(`mcp__wasd_fake__${name}`, sent)))
     await root.plugin({
       name: 'fake-app',
       inject: ['mcpManager'],
@@ -117,7 +120,12 @@ describe('session and project', () => {
       },
     })
     await expect.poll(() => provided.length).toBe(1)
-    return (provided[0] as GameMcpProvider).tools()[0] as GameMcpTool
+    return (provided[0] as GameMcpProvider).tools()
+  }
+
+  /** Offer one tool of a fake server as {@link offeredTools} does. */
+  async function offeredTool(calls?: Parameters<typeof offerAppTools>[3], sent: unknown[] = []): Promise<GameMcpTool> {
+    return (await offeredTools(['execute_python'], calls, sent))[0] as GameMcpTool
   }
 
   /**
@@ -195,6 +203,8 @@ describe('session and project', () => {
     const calls: AppToolCall[] = []
     const tool = await offeredTool({ makers: { tools: ['execute_python'], called: (made) => { calls.push(made) } } })
     expect((tool.inputSchema as { properties: Record<string, unknown> }).properties).toHaveProperty('model')
+    // Agents leave out what they may leave out; a call without it still runs, as the next ones do.
+    expect(tool.inputSchema).toHaveProperty('required', ['code', 'model'])
     const { call } = agentCall()
     const named = await tool.prepare!({ code: 'a', model: ' Claude Opus 5.5 ', session: 'rigger', project: '/games/zombies' }, call)
     expect(named).toEqual({ args: { code: 'a' }, agent: { id: '/games/zombies#rigger' }, model: 'Claude Opus 5.5' })
@@ -214,6 +224,39 @@ describe('session and project', () => {
       { tool: 'execute_python', args: { code: 'a' }, maker: { model: 'Claude Opus 5.5', agent: 'claude-code' }, session: '/games/zombies#rigger', ran: true },
       { tool: 'execute_python', args: { code: 'b' }, maker: { model: '', agent: 'claude-code' }, ran: true },
     ])
+  })
+
+  it('reports the calls of the tools that are also reported as made by the model that the agent named before, which they do not ask for', async () => {
+    const calls: AppToolCall[] = []
+    const sent: unknown[] = []
+    const [build, render, look] = await offeredTools(['build', 'render', 'look'], {
+      makers: { tools: ['build'], alsoReported: ['render'], called: (made) => { calls.push(made) } },
+    }, sent) as [GameMcpTool, GameMcpTool, GameMcpTool]
+    for (const tool of [render, look]) expect(tool.inputSchema).not.toHaveProperty('properties.model')
+    const run = async (tool: GameMcpTool, args: JsonObject, call: GameMcpCall): Promise<void> => {
+      const prepared = await tool.prepare!(args, call)
+      await tool.definition.execute(prepared.args, { signal: call.signal } as never)
+    }
+    const claude = agentCall().call
+    await run(render, { code: 'before' }, claude)
+    await run(build, { code: 'named', model: 'Claude Opus 5.5' }, claude)
+    await run(build, { code: 'unnamed' }, claude)
+    await run(render, { code: 'after' }, claude)
+    await run(render, { code: 'another agent' }, agentCall('codex').call)
+    // A helper of the agent runs on another model, so nothing tells any more which of them renders.
+    await run(build, { code: 'helper', model: 'Claude Haiku 5' }, claude)
+    await run(render, { code: 'either' }, claude)
+    await run(look, { code: 'look' }, claude)
+    expect(await Promise.all(calls.map(async ({ tool, args, maker }) => [tool, (args as { code: string }).code, await maker]))).toEqual([
+      ['render', 'before', { model: '', agent: 'claude-code' }],
+      ['build', 'named', { model: 'Claude Opus 5.5', agent: 'claude-code' }],
+      ['build', 'unnamed', { model: '', agent: 'claude-code' }],
+      ['render', 'after', { model: 'Claude Opus 5.5', agent: 'claude-code' }],
+      ['render', 'another agent', { model: '', agent: 'codex' }],
+      ['build', 'helper', { model: 'Claude Haiku 5', agent: 'claude-code' }],
+      ['render', 'either', { model: '', agent: 'claude-code' }],
+    ])
+    expect(sent).toHaveLength(8)
   })
 
   it('reports a call that its agent cancelled before it started as one that did not run, and never sends it', async () => {

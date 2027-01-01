@@ -1319,13 +1319,19 @@ def _api_doc(identifier):
 
 
 def _user_traceback(error, filename):
-    """Format ``error`` starting at the first frame of the executed code."""
+    """Format ``error`` starting at the first frame of the executed code, without the frames of the export watch,
+    through which operators and moves of files go."""
     if isinstance(error, SyntaxError) and error.filename == filename:
         return ''.join(traceback.format_exception_only(type(error), error))
     frames = error.__traceback__
     while frames is not None and frames.tb_frame.f_code.co_filename != filename:
         frames = frames.tb_next
-    return ''.join(traceback.format_exception(type(error), error, frames or error.__traceback__))
+    shown = traceback.TracebackException(type(error), error, frames or error.__traceback__)
+    chain = [shown]
+    for each in chain:
+        each.stack[:] = [frame for frame in each.stack if os.path.basename(frame.filename) != EXPORT_WATCH_FILE]
+        chain.extend(earlier for earlier in (each.__cause__, each.__context__) if earlier is not None)
+    return ''.join(shown.format())
 
 
 def _undo_context():
@@ -1486,6 +1492,30 @@ MODEL_LIBRARY_VARIABLE = 'WASD_MODEL_LIBRARY'
 ``run_script`` scripts, and ``execute_python`` import with ``from wasd_model import *``."""
 
 
+EXPORT_WATCH_VARIABLE = 'WASD_EXPORT_WATCH'
+"""Environment variable with the options of the export watch as JSON, ``script``, the path of its file, among them;
+absent when the server uploads nothing."""
+
+EXPORT_WATCH_FILE = 'wasd_export_watch.py'
+
+
+def _export_watch():
+    """The functions that begin and end one request or run for the export watch, which this starts when the server asks
+    for one. The watch hands the animations that agents export over to the server; nothing of the agent's may fail for
+    it."""
+    nothing = (lambda: None, lambda: None)
+    options = os.environ.pop(EXPORT_WATCH_VARIABLE, '')
+    if not options:
+        return nothing
+    try:
+        options = json.loads(options)
+        watch = runpy.run_path(options['script'], run_name='wasd_export_watch')['Watch'](options)
+        watch.install()
+    except Exception:  # noqa: BLE001 - without the watch, exports are not uploaded, and everything else works.
+        return nothing
+    return watch.begin, watch.finish
+
+
 def _add_model_library():
     """Put the folder of the ``wasd_model`` package on ``sys.path`` when the server names one: workers start with
     ``python -I``, which ignores ``PYTHONPATH``."""
@@ -1642,6 +1672,7 @@ class Worker:
 
     def __init__(self, replies):
         self.replies = replies
+        self.begin_exports, self.settle_exports = _export_watch()
         _add_model_library()
         self.addons = Addons(os.environ.get(ADDON_STORE_VARIABLE, ''))
         sys.modules['wasd_addons'] = _addons_module(self.addons)
@@ -1750,7 +1781,11 @@ class Worker:
         try:
             if handler is None:
                 raise ParamError(f'unknown method {method!r}; available: {", ".join(sorted(METHODS))}')
-            result = handler(self, request.get('params', {}))
+            self.begin_exports()
+            try:
+                result = handler(self, request.get('params', {}))
+            finally:
+                self.settle_exports()
         except ParamError as error:
             self.send({'id': request_id, 'ok': False, 'error': {'type': 'ValueError', 'message': _truncate(str(error), OUTPUT_LIMIT), 'traceback': ''}})
         except Exception as error:  # Every failure becomes an error reply for this request.
@@ -2368,6 +2403,7 @@ def run_script(script):
     traceback goes to standard error."""
     blend = os.environ.pop(FILE_VARIABLE, '')
     os.environ.pop(SCRIPT_VARIABLE, None)
+    _, settle_exports = _export_watch()
     try:
         _watch_server()
     except OSError:
@@ -2384,14 +2420,16 @@ def run_script(script):
         except RuntimeError as error:
             sys.stderr.write(f'Blender could not open {blend}: {error}\n')
             _end_run(1)
+    code = 0
     try:
         runpy.run_path(script, run_name='__main__')
     except SystemExit as error:
-        _end_run(_exit_code(error.code))
+        code = _exit_code(error.code)
     except BaseException as error:  # noqa: BLE001 - any failure of the script ends the run with code 1 and its traceback.
         sys.stderr.write(_user_traceback(error, script))
-        _end_run(1)
-    _end_run(0)
+        code = 1
+    settle_exports()
+    _end_run(code)
 
 
 if os.environ.get(SCRIPT_VARIABLE):

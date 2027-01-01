@@ -26,8 +26,9 @@ const onboardingPages = {
   workflow: undefined,
   purpose: 'onboarding_use_case',
   process: 'onboarding_process',
-  // WASD Engine: the setup of another agent, which another plugin draws, and the sign-in report no page.
+  // WASD Engine: the setup of another agent, which another plugin draws, the Asset Library, and the sign-in report no page.
   agents: undefined,
+  library: undefined,
   signin: undefined,
   done: undefined,
 } as const
@@ -37,7 +38,7 @@ const onboardingPages = {
  * @returns the active first-run page.
  */
 export function DesktopOnboarding({
-  state, account, openPlatformPage, renderAgents, renderAreas, renderEngines, renderWorkflow, renderSignIn, renderStatus,
+  state, account, openPlatformPage, renderAgents, renderAreas, renderEngines, renderWorkflow, renderLibrary, renderSignIn, renderStatus,
   renderWelcomeArt, update, complete, retry, t, locale, colorScheme, track, exiting = false, reducedMotion, forwardInNavigation = false,
 }: DesktopOnboardingProps) {
   const [dialog, setDialog] = useState<OnboardingConfirmationKind | null>(null)
@@ -95,17 +96,30 @@ export function DesktopOnboarding({
   const signInDone = state.visible && state.status === 'ready' && targetStep === 'signin' && signedIn
   const signInOutcome = progress.completion === 'skipped' ? 'skipped' : 'completed'
   useEffect(() => { if (signInDone) void complete(signInOutcome) }, [signInDone, signInOutcome, complete])
+  // WASD Engine: the page of the Asset Library, while drawn, comes after the choices. Its Continue keeps the choice to
+  // contribute, which waits in the progress for the account service: until the sign-in for a signed-out user.
+  const choicesDone = useCallback((): void => {
+    if (renderLibrary !== undefined) void update({ step: 'library' })
+    else finish()
+  }, [finish, renderLibrary, update])
+  const leaveLibrary = useCallback((assetLibrary: boolean | null): void => {
+    if (signedIn) void update({ assetLibrary }).then((saved) => { if (saved) void complete('completed') })
+    else void update({ step: 'signin', assetLibrary })
+  }, [complete, signedIn, update])
   // WASD Engine: the workflow step, while drawn, comes before the purpose; With another agent leads to the setup of
   // another agent instead of the purpose and detail level.
   const choices = renderWorkflow !== undefined ? 'workflow' : 'purpose'
   // WASD Engine: the choice of game engines, while drawn, comes right before the choices.
   const first = renderEngines !== undefined ? 'engines' : choices
-  // WASD Engine: a saved setup of another agent whose plugin is gone finishes the introduction, and a saved workflow step
+  // WASD Engine: a saved setup of another agent whose plugin is gone ends the choices, and a saved workflow step
   // without its renderer moves on to the purpose without the choice made there, so finishing applies the purpose and
   // detail level; saved pages on each part of a game without their renderer move on to the game engines or the choices,
-  // and a saved choice of game engines without its renderer to the choices.
+  // a saved choice of game engines without its renderer to the choices, and a saved page of the Asset Library without its
+  // renderer ends the introduction without the choice made there, which its Continue has not confirmed.
   const agentsGone = state.visible && state.status === 'ready' && step === 'agents' && renderAgents === undefined
-  useEffect(() => { if (agentsGone) void (signedIn ? complete('completed') : update({ step: 'signin' })) }, [agentsGone, signedIn, complete, update])
+  useEffect(() => { if (agentsGone) choicesDone() }, [agentsGone, choicesDone])
+  const libraryGone = state.visible && state.status === 'ready' && !exiting && targetStep === 'library' && renderLibrary === undefined
+  useEffect(() => { if (libraryGone) leaveLibrary(null) }, [libraryGone, leaveLibrary])
   const workflowGone = state.visible && state.status === 'ready' && targetStep === 'workflow' && renderWorkflow === undefined
   useEffect(() => { if (workflowGone) void update({ step: 'purpose', workflow: null }) }, [workflowGone, update])
   const areasGone = state.visible && state.status === 'ready' && targetStep === 'areas' && renderAreas === undefined
@@ -153,7 +167,8 @@ export function DesktopOnboarding({
     else go(first)
   }, [account.details?.balance, first, go])
   // WASD Engine: the pages on each part of a game and then the game engines, while drawn, come between the welcome and
-  // the choices. Back turns the pages back one page, and Back from the step after them shows their last page.
+  // the choices. Back turns the pages back one page, and Back from the step after them shows their last page. Back from
+  // the page of the Asset Library shows the last choice.
   const back = useCallback((): void => {
     if (step === 'areas' && areaPage > 0) setAreaPage(areaPage - 1)
     else if (step === 'areas' || step === 'credit') go('welcome')
@@ -161,19 +176,22 @@ export function DesktopOnboarding({
     else if (step === first) {
       setAreaPage(Number.POSITIVE_INFINITY)
       go(renderAreas !== undefined ? 'areas' : 'welcome')
+    } else if (step === 'library') {
+      if (progress.workflow === 'agent' && renderAgents !== undefined) go('agents')
+      else go(progress.purpose === 'office' || progress.purpose === null ? 'purpose' : 'process')
     } else go(step === 'purpose' || step === 'agents' ? 'workflow' : 'purpose')
-  }, [areaPage, choices, first, go, renderAreas, step])
+  }, [areaPage, choices, first, go, progress.purpose, progress.workflow, renderAgents, renderAreas, step])
   const workflowNext = useCallback((): void => {
     if (progress.workflow !== 'agent') go('purpose')
     else if (renderAgents !== undefined) go('agents')
-    else finish()
-  }, [finish, go, progress.workflow, renderAgents])
+    else choicesDone()
+  }, [choicesDone, go, progress.workflow, renderAgents])
   const purposeNext = useCallback((): void => {
-    if (progress.purpose === 'office') finish()
+    if (progress.purpose === 'office') choicesDone()
     else go('process')
-  }, [finish, go, progress.purpose])
+  }, [choicesDone, go, progress.purpose])
   const purposeContinue = useCallback((): void => { click('next'); purposeNext() }, [click, purposeNext])
-  const processEnter = useCallback((): void => { click('next'); finish() }, [click, finish])
+  const processEnter = useCallback((): void => { click('next'); choicesDone() }, [choicesDone, click])
   const startOnboarding = useCallback((): void => { click('next'); go(renderAreas !== undefined ? 'areas' : first) }, [click, first, go, renderAreas])
   const continueFromCredit = useCallback((): void => { click('continue'); go(first) }, [click, first, go])
   const rechargeCredit = useCallback((): void => { click('charge'); recharge() }, [click, recharge])
@@ -184,7 +202,9 @@ export function DesktopOnboarding({
     : step === 'workflow' && renderWorkflow !== undefined && progress.workflow !== null ? { label: t('onboardingContinue'), run: workflowNext }
       : step === 'purpose' && progress.purpose !== null ? { label: t('onboardingContinue'), run: purposeContinue }
         : step === 'process' && progress.process !== null ? { label: t('onboardingEnter'), run: processEnter }
-          : step === 'agents' && renderAgents !== undefined ? { label: t('onboardingContinue'), run: finish } : null
+          : step === 'agents' && renderAgents !== undefined ? { label: t('onboardingContinue'), run: choicesDone } : null
+  // WASD Engine: the detail level is not the last page while the page of the Asset Library follows it.
+  const forwardLabel = step === 'process' && renderLibrary !== undefined ? t('onboardingContinue') : forward?.label
   const runForward = forward?.run
   const forwardClick = useCallback((): void => { if (!busy) runForward?.() }, [busy, runForward])
   if (state.visible && state.status === 'loading') return <OnboardingSurface>
@@ -226,22 +246,27 @@ export function DesktopOnboarding({
         {step === 'process' && <OnboardingProcessStep t={t} heading={heading} busy={busy} process={progress.process}
           onSelect={onProcessSelect} onComplete={forwardInNavigation ? undefined : processEnter} />}
         {step === 'agents' && renderAgents?.({
-          heading, headingId: 'desktop-onboarding-title', busy, next: forwardInNavigation ? undefined : finish,
+          heading, headingId: 'desktop-onboarding-title', busy, next: forwardInNavigation ? undefined : choicesDone,
           classNames: {
             content: `${css.content} ${css.process} ${fork.agents}`, copy: css.copy as string, subtitle: css.subtitle as string,
             primaryAction: css.primaryAction as string, action: css.action as string,
           },
+        })}
+        {step === 'library' && renderLibrary?.({
+          heading, busy, contribute: progress.assetLibrary ?? true, onChange: (assetLibrary) => { void update({ assetLibrary }) },
+          onContinue: () => { leaveLibrary(progress.assetLibrary ?? true) }, forward: forwardInNavigation ? fork.forward : undefined,
         })}
         {step === 'signin' && renderSignIn?.()}
         {state.error !== null && <div className={css.status} role="alert">{t('onboardingSaveFailed')}<Button disabled={busy} onClick={onRetry}>{t('onboardingRetry')}</Button></div>}
         {/* WASD Engine: the sign-in dialog covers the page, and its Close goes back. */}
         {step !== 'welcome' && step !== 'signin' && <footer className={css.navigation}>
           <button type="button" disabled={busy} onClick={() => { click('back'); back() }}><span className={css.backIcon} style={{ maskImage: `url(${backIcon})` }} aria-hidden="true" />{t('onboardingBack')}</button>
-          {/* WASD Engine: the setup's own action ends the choices, so it offers no Skip; with `forwardInNavigation`, no step does. */}
-          {step !== 'agents' && !forwardInNavigation && <button type="button" disabled={busy} onClick={() => { click('skip'); setDialog(step === 'credit' ? 'credit-skip' : 'skip') }}>{t('onboardingSkip')}</button>}
+          {/* WASD Engine: the setup's own action ends the choices, so it offers no Skip, and neither does the page of the Asset
+              Library, whose Continue keeps its choice; with `forwardInNavigation`, no step does. */}
+          {step !== 'agents' && step !== 'library' && !forwardInNavigation && <button type="button" disabled={busy} onClick={() => { click('skip'); setDialog(step === 'credit' ? 'credit-skip' : 'skip') }}>{t('onboardingSkip')}</button>}
         </footer>}
         {forward !== null && <div className={fork.forward}>
-          <Button className={css.action} variant="primary" aria-disabled={busy} onClick={forwardClick}>{forward.label}</Button>
+          <Button className={css.action} variant="primary" aria-disabled={busy} onClick={forwardClick}>{forwardLabel}</Button>
         </div>}
       </section>
       {/* WASD Engine: outside the page, so that the line stays while the steps change; the sign-in dialog shows it itself. */}

@@ -12,6 +12,7 @@ import { authorizeUrlWithTheme } from './authorize-url.ts'
 import {
   allowancePercent, WasdengineAllowanceMeter, WasdengineAutoRecharge, WasdengineRechargeFailure, WasdengineReferral, WasdengineUsageResets,
 } from './wasdengine-allowance.tsx'
+import { WasdengineAssetLibraryRow, type SetAssetLibrary } from './wasdengine-asset-library.tsx'
 import { WasdengineGameServers } from './wasdengine-game-servers.tsx'
 import css from './AccountSection.module.css'
 
@@ -78,6 +79,11 @@ export interface AccountSectionInjected {
    * offers none.
    */
   askUsageReset?: () => void
+  /**
+   * WASD Engine: keep whether the account contributes to the Asset Library, then re-read the balance; absent, the
+   * section offers no switch for it.
+   */
+  setAssetLibrary?: SetAssetLibrary
 
   /** Account stream owned by the Host, observed through a framework hook. */
   hooks: {
@@ -127,7 +133,7 @@ function AttemptActions({ attempt, busy, colorScheme, t, run, cancel }: {
 }
 /** @param props - localized actions, account subscription, and the shared Platform page channel. @returns account settings UI. */
 export function AccountSection({ t, useAccount, useTheme, start, cancel, openPlatformPage, avatarFailed,
-  setAutoRecharge, saveRechargeTerms, askUsageReset, refreshAccount, usageLink }: AccountSectionProps) {
+  setAutoRecharge, saveRechargeTerms, askUsageReset, setAssetLibrary, refreshAccount, usageLink }: AccountSectionProps) {
   const { view: state, details, avatar, failed: streamFailed } = useAccount(value => value)
   const colorScheme = useTheme(snapshot => snapshot.active.colorScheme)
   // The shared host owns the native view; this page holds only its own request,
@@ -146,6 +152,7 @@ export function AccountSection({ t, useAccount, useTheme, start, cancel, openPla
   const signedIn = state?.status === 'credential-stored'
   const allowance = signedIn && details?.balance?.status === 'ready' ? details.balance.allowance : undefined
   const referral = signedIn && details?.balance?.status === 'ready' ? details.balance.referral : undefined
+  const assetLibrary = signedIn && details?.balance?.status === 'ready' ? details.balance.assetLibrary : undefined
   const gameServers = details?.balance?.status === 'ready' ? details.balance.gameServers : undefined
   useEffect(() => () => { releasePage.current?.(); releasePage.current = undefined }, [])
   useEffect(() => {
@@ -239,6 +246,8 @@ export function AccountSection({ t, useAccount, useTheme, start, cancel, openPla
         {allowance?.rechargeFailure !== undefined && <WasdengineRechargeFailure reason={allowance.rechargeFailure} t={t} />}
         {signedIn && gameServers !== undefined && <WasdengineGameServers
           gameServers={gameServers} usageUrl={state.links.usageUrl} t={t} />}
+        {assetLibrary !== undefined && setAssetLibrary !== undefined
+          && <WasdengineAssetLibraryRow library={assetLibrary} setAssetLibrary={setAssetLibrary} t={t} />}
         {referral !== undefined && <WasdengineReferral referral={referral} t={t} />}
         {signedIn && showBonusRow && <>
           <div className={css.divider} />

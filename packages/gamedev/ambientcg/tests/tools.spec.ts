@@ -6,6 +6,7 @@
 import { readFile, readdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
+import { contentDigest, FREE_FOR_EVERYONE } from '@deepseek-ai/dsh-game-mcp/kit'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import * as AmbientCg from '../src/index.ts'
 import { callTool, compose, failure, text, type Composition } from './composition.ts'
@@ -196,6 +197,22 @@ describe('ambientcg_download', () => {
     expect(current.fake.requests.filter(request => request.url.startsWith('/get'))).toHaveLength(1)
   })
 
+  it('puts each file on the list of the files made here, as free for everyone', async () => {
+    const own = await compose()
+    const madeHereFile = join(own.work, 'files-made-here.txt')
+    const listing = await compose({ madeHereFile })
+    try {
+      await callTool(listing, 'ambientcg_download', { id: 'Bricks097', maps: ['color', 'normal'], directory: join(own.work, 'bricks') })
+      const saved = await files(join(own.work, 'bricks'))
+      expect(saved).toHaveLength(2)
+      const digests = await Promise.all(saved.map(async file => contentDigest(await readFile(join(own.work, 'bricks', file)))))
+      expect((await readFile(madeHereFile, 'utf8')).trimEnd().split('\n').sort()).toEqual(digests.map(digest => `${digest} ${FREE_FOR_EVERYONE}`).sort())
+    } finally {
+      await listing.cleanup()
+      await own.cleanup()
+    }
+  })
+
   it('saves the maps, format, and resolution a call names into the folder it names, and an HDRI\'s panorama', async () => {
     const current = await composed()
     const maps = await callTool(current, 'ambientcg_download', { id: 'bricks097', format: 'PNG', maps: ['color', 'normal', 'NormalDX'], directory: 'art/bricks' })
@@ -303,14 +320,15 @@ describe('the plugin', () => {
     expect(TOOLS.map(name => current.ctx.tools.get(name))).toEqual([undefined, undefined, undefined])
   })
 
-  it('validates its configuration, and fails to load with an API URL that does not parse', () => {
+  it('validates its configuration, and fails to load with an API URL that does not parse or a relative list', () => {
     expect(AmbientCg.Config({})).toEqual({
       apiUrl: 'https://ambientcg.com/api/v3', userAgent: 'WASD Engine', requestTimeoutMs: 30_000, downloadTimeoutMs: 600_000,
-      maxDownloadBytes: 1_073_741_824, catalogMaxAgeMs: 43_200_000,
+      maxDownloadBytes: 1_073_741_824, catalogMaxAgeMs: 43_200_000, madeHereFile: '',
     })
     for (const invalid of [{ apiUrl: 'ftp://ambientcg.test' }, { userAgent: '' }, { requestTimeoutMs: 0 }, { downloadTimeoutMs: 2_147_483_648 }, { maxDownloadBytes: 0 }]) {
       expect(() => AmbientCg.Config(invalid), JSON.stringify(invalid)).toThrow()
     }
     expect(() => { AmbientCg.apply(new Context(), AmbientCg.Config({ apiUrl: 'http://[' })) }).toThrow('ambientCG plugin: apiUrl must be an HTTP or HTTPS URL, got "http://[".')
+    expect(() => { AmbientCg.apply(new Context(), AmbientCg.Config({ madeHereFile: 'made.txt' })) }).toThrow('ambientCG plugin: madeHereFile must be an absolute path, got "made.txt".')
   })
 })

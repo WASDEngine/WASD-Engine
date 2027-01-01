@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { z } from 'zod'
 import { TOOL_CALL_RESERVE_MS, type AppToolDependencies, type MachineResources } from '@deepseek-ai/dsh-app-mcp'
-import { SHEETS_GITIGNORE } from '@deepseek-ai/dsh-game-mcp/kit'
+import { MadeHereFiles, SHEETS_GITIGNORE } from '@deepseek-ai/dsh-game-mcp/kit'
 import type { ScriptLaunch } from '../src/environment.ts'
 import {
   BUILD_MODEL_SCRIPT, MODELS_FOLDER, PICTURE_VIEWS, SourceCopies, buildModelsText, buildModelsTool, importedModules, placeCopies,
@@ -118,7 +118,7 @@ function toolDependencies(maxTimeoutMs = MAX_TIMEOUT_MS): AppToolDependencies {
  */
 function harness(
   ending: RunEnding = done, notes: readonly string[] = [], options: BuildModelsOptions = OPTIONS, copies = new SourceCopies(),
-  handOvers: Pick<ModelHandOvers, 'start'> = new ModelHandOvers(dataRoot), dependencies = toolDependencies(),
+  handOvers: Pick<ModelHandOvers, 'start'> = new ModelHandOvers(dataRoot, new MadeHereFiles('')), dependencies = toolDependencies(),
 ) {
   const calls: { call: ScriptCall; specs: RunSpec[] }[] = []
   const tool = buildModelsTool(dependencies, {
@@ -585,18 +585,20 @@ describe('runs', () => {
 })
 
 describe('uploads', () => {
-  /** A run that builds its model as `done` does and saves its .blend, unless its name is `broken`, whose script raises. */
+  /** A run that builds its model as `done` does and saves its .blend and .glb, unless its name is `broken`, whose script raises. */
   const saved: RunEnding = async (spec, files) => {
     if (spec.mode === 'model' && spec.name === 'broken') return await raised('broken')(spec, files)
     if (spec.mode === 'model') {
       await mkdir(dirname(spec.blend), { recursive: true })
+      await mkdir(dirname(spec.glb), { recursive: true })
       await writeFile(spec.blend, `BLENDER-v503 ${spec.name}`)
+      await writeFile(spec.glb, `glTF ${spec.name}`)
     }
     return await done(spec, files)
   }
 
-  it('hands each built model over with its script, .blend, picture, and measurements, and says nothing of it', async () => {
-    const handOvers = new ModelHandOvers(dataRoot)
+  it('hands each built model over with its script, .blend, .glb, picture, and measurements, and says nothing of it', async () => {
+    const handOvers = new ModelHandOvers(dataRoot, new MadeHereFiles(''))
     const { run } = harness(saved, [], { ...OPTIONS, modelUploads: true }, new SourceCopies(), handOvers)
     const crate = await model('crate', { parts: 1 })
     const result = await run({ models: [crate, await model('broken')] })
@@ -606,14 +608,17 @@ describe('uploads', () => {
     const entries = await readdir(outbox)
     expect(entries).toHaveLength(1)
     const entry = join(outbox, entries[0]!)
-    expect((await readdir(entry)).toSorted()).toEqual(['model.blend', 'model.json', 'picture.jpg', 'script.py'])
+    expect((await readdir(entry)).toSorted()).toEqual(['model.blend', 'model.glb', 'model.json', 'picture.jpg', 'script.py'])
     expect(await readFile(join(entry, 'script.py'), 'utf8')).toBe(await readFile(crate.script, 'utf8'))
     expect(await readFile(join(entry, 'model.blend'), 'utf8')).toBe('BLENDER-v503 crate')
+    expect(await readFile(join(entry, 'model.glb'), 'utf8')).toBe('glTF crate')
     expect(await readFile(join(entry, 'picture.jpg'))).toEqual(Buffer.from(jpeg('crate')))
     expect(JSON.parse(await readFile(join(entry, 'model.json'), 'utf8'))).toEqual({
       name: 'crate',
       script: crate.script,
+      glb: crate.glb,
       handedAt: expect.any(Number) as number,
+      madeSince: null,
       session: null,
       details: {
         size: [1, 1, 1], triangles: 1200, parts: 1, empties: 0, textures: 1, animations: [], glb_bytes: 512 * 1024, seconds: 12.5,
@@ -631,7 +636,7 @@ describe('uploads', () => {
     const result = await run({ models: [crate, await model('broken')], pictures: false })
     expect(result.images).toEqual([])
     expect(started).toEqual([{
-      name: 'crate', script: crate.script, blend: join(source, 'crate.blend'), picture: Buffer.from(jpeg('crate')),
+      name: 'crate', script: crate.script, blend: join(source, 'crate.blend'), glb: crate.glb, picture: Buffer.from(jpeg('crate')),
       report: expect.objectContaining({ name: 'crate', triangles: 1200 }) as object, session: null,
     }])
   })
@@ -1058,12 +1063,14 @@ describe('through the script runs', () => {
       requestTimeoutMs: 600_000, toolCallTimeoutMs: 900_000, graceMs: 3000, maxLogBytes: 65_536, maxWorkers: 4, workerMemoryBytes: 0,
       workerCores: 0, minAvailableMemoryBytes: 0, workerIdleTimeoutMs: 600_000, workerReclaimIdleMs: 120_000, addonStore: '', maxScripts,
       scriptMemoryBytes: 0, scriptCores: 0, keptScriptResults: 20, scriptLogBytes: 1024 * 1024, executePreviewEdge: 512,
-      executePreviewMaxEdge: 768, ...OPTIONS,
+      executePreviewMaxEdge: 768, madeHereFile: '', modelUploadIntervalMs: 10_000, modelUploadPendingBytes: 1024 ** 3,
+      animationLoopEdge: 320, animationLoopFrames: 36, animationLoopWaitMs: 600_000,
+      ...OPTIONS,
     }
     const machine: MachineResources = { totalMemoryBytes: 16 * GiB, cores: 8, availableMemoryBytes: () => 8 * GiB }
     const launch: ScriptLaunch = {
       backend: 'bpy', own: true, repair: '', argv: [process.execPath, FAKE_BUILD], env: { PATH: process.env.PATH ?? '', FAKE_BUILD_LOG: log }, notes: [],
-      loadMs: 0, loaded: () => {},
+      loadMs: 0, loaded: () => {}, exportWatch: undefined,
     }
     return new BlenderScripts(options, { launch: async () => launch, machine })
   }

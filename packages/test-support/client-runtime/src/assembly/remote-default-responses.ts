@@ -54,6 +54,10 @@ export const remoteDefaultResponses: RemoteTable = {
     'account/getNotifications': ok(null),
     'account/getNotificationContent': ok(null),
     'account/reportNotificationEvent': ok(true),
+    // ui-settings-account's introduction (WASD Engine), once a signed-out user sees it: a service that asks nobody to
+    // contribute to the Asset Library.
+    'account/getAssetLibraryOffer': ok(null),
+    'account/getAssetLibraryPictures': ok([]),
     // cua reads which native Computer Use providers the Host enabled, on every Host and connection.
     'pluginInventory/list': ok({ entries: [] }),
   },
@@ -88,5 +92,7 @@ export const remoteDefaultResponses: RemoteTable = {
     'gameEngines/follow': openStream([{ chosen: null, engines: [] }]),
     // game-tool-setup's indicator of the introduction, the side bar, and the chat (WASD Engine): no tools, so it shows nothing.
     'toolSetup/follow': openStream([{ items: [] }]),
+    // ui-game-assets' Asset Library tab (WASD Engine), as the window starts: the account may not use the library, so no tab shows.
+    'assetLibrary/follow': openStream([{ catalog: null }]),
   },
 }

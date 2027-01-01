@@ -11,15 +11,16 @@ import Schema from '@deepseek-ai/schemastery'
 import { z } from 'zod'
 import { clientIdentityHeaders } from './client-identity.ts'
 import { mergePlatformCookies, platformClientHeaders, platformWireLocale } from './client-metadata.ts'
-import { type AccountAutoRechargeChange, type AccountCancelAnswer, type AccountCancelFollowUp, type AccountCancellationId, type AccountCancelledPlan, type AccountCheckoutAnswer, type AccountCheckoutFollowUp, type AccountCheckoutVisitId, type AccountCreditsBought, type AccountCreditsPurchase, type AccountNotification, type AccountNotificationBatch, type AccountNotificationEvent, type AccountNotificationId, type AccountClientMetadata, type ChatHistoryExportAccess, type AccountDetails, type AccountRechargeTerms, type AccountRequestCredential, type AccountResubscribed, type AccountUserId, type AccountView, type AccountUpdate, type PlatformSession, type SignInAttemptId, type SignInAttemptView, type AccountUsageResetId, type AccountUsageResetOutcome } from './types.ts'
+import { type AccountAssetLibrary, type AccountAssetLibraryOffer, type AccountAssetLibraryPicture, type AccountAutoRechargeChange, type AccountCancelAnswer, type AccountCancelFollowUp, type AccountCancellationId, type AccountCancelledPlan, type AccountCheckoutAnswer, type AccountCheckoutFollowUp, type AccountCheckoutVisitId, type AccountCreditsBought, type AccountCreditsPurchase, type AccountNotification, type AccountNotificationBatch, type AccountNotificationEvent, type AccountNotificationId, type AccountClientMetadata, type ChatHistoryExportAccess, type AccountDetails, type AccountRechargeTerms, type AccountRequestCredential, type AccountResubscribed, type AccountUserId, type AccountView, type AccountUpdate, type PlatformSession, type SignInAttemptId, type SignInAttemptView, type AccountUsageResetId, type AccountUsageResetOutcome } from './types.ts'
 import { credentialKey } from '@deepseek-ai/dsh-credentials'
 import type { AuthorizationSession } from '@deepseek-ai/dsh-authorization'
 import { profile, readAccountDetail } from './details.ts'
 import { readExport, requestExport } from './chat-history.ts'
 import { readNotificationContent, readNotifications, sendNotificationEvent } from './notifications.ts'
 import { revokeAccount, type LogoutRetryPolicy } from './logout.ts'
-import { ACCOUNT_TOKEN_HEADER, AccountUnauthorizedError, PlatformAuthError, platformHeaders, platformOrigin, browserUrl, requestPlatform, initialization, exchange, loginOrigin, requestAutoRecharge, requestBuyCredits, requestCancelAnswer, requestCheckoutAnswer, requestRechargeTerms, requestResubscribe, requestUsageReset } from './protocol.ts'
-import { carriesForeignGrantToDeepSeek, harnessOriginFor, inferenceOriginFor } from './wasdengine-harness-origin.ts'
+import { ACCOUNT_TOKEN_HEADER, AccountUnauthorizedError, PlatformAuthError, platformHeaders, platformOrigin, browserUrl, requestPlatform, initialization, exchange, loginOrigin, requestAssetLibraryChoice, requestAssetLibraryOffer, requestAssetLibraryPictures, requestAutoRecharge, requestBuyCredits, requestCancelAnswer, requestCheckoutAnswer, requestRechargeTerms, requestResubscribe, requestUsageReset } from './protocol.ts'
+import { carriesForeignGrantToDeepSeek, deepSeekPlatform, harnessOriginFor, inferenceOriginFor } from './wasdengine-harness-origin.ts'
+import { assetLibraryChoice, assetLibraryOffer, assetLibraryPictures } from './wasdengine-asset-library.ts'
 import { autoRechargeChange, cancelFollowUp, checkoutFollowUp, creditsBought, resubscribed, usageResetOutcome } from './wasdengine-allowance.ts'
 import { ReportedComputer, systemSources } from './wasdengine-computer.ts'
 
@@ -387,6 +388,52 @@ export class DeepSeekAccount extends TypertRemoteService {
   async resubscribe(shown: AccountCancelledPlan, client: AccountClientMetadata): Promise<AccountResubscribed | null> {
     return this.changeAccount(client, async (token, signal, headers) => resubscribed(
       await requestResubscribe(this.origin, token, shown, signal, headers), this.origin))
+  }
+
+  /**
+   * WASD Engine: what the account service offers an account that contributes the assets it generates to the Asset
+   * Library, which it says without a sign-in, so that the introduction can ask before the account signs in.
+   * `wasdengine-asset-library.ts` validates the reply.
+   * @param client - identity of the requesting UI for this call.
+   * @returns what contributing takes off, or null while the service asks nobody, as DeepSeek's own platform never does.
+   */
+  @Remote
+  async getAssetLibraryOffer(client: AccountClientMetadata): Promise<AccountAssetLibraryOffer | null> {
+    if (deepSeekPlatform(this.origin)) return null
+    return assetLibraryOffer(await requestAssetLibraryOffer(this.origin,
+      AbortSignal.any([this.logoutLifetime.signal, AbortSignal.timeout(this.requestTimeout)]), this.detailHeaders(client)))
+  }
+
+  /**
+   * WASD Engine: small pictures of assets that accounts share in the Asset Library, which the account service picks and
+   * gives without a sign-in, for the preview beside the question whether to contribute. `wasdengine-asset-library.ts`
+   * validates the reply.
+   * @param client - identity of the requesting UI for this call.
+   * @returns the pictures, those of animations with a loop, in the order to show them; empty while accounts share none,
+   *   and always for DeepSeek's own platform.
+   */
+  @Remote
+  async getAssetLibraryPictures(client: AccountClientMetadata): Promise<readonly AccountAssetLibraryPicture[]> {
+    if (deepSeekPlatform(this.origin)) return []
+    return assetLibraryPictures(await requestAssetLibraryPictures(this.origin,
+      AbortSignal.any([this.logoutLifetime.signal, AbortSignal.timeout(this.requestTimeout)]), this.detailHeaders(client)))
+  }
+
+  /**
+   * WASD Engine: choose whether the account contributes the assets it generates from now on to the Asset Library, which
+   * takes a percentage off its AI usage; `wasdengine-asset-library.ts` validates the reply. Assets shared before stay
+   * shared. Call it only for the choice of the account's owner.
+   * @param contribute - whether to share them.
+   * @param unlessAnswered - keep the choice that the account made before, if any, as for the introduction's choice,
+   *   which was made before it was known who signs in.
+   * @param client - identity of the requesting UI for this call.
+   * @returns the choice as the service keeps it now, or null if signed out or the grant changed during the request.
+   */
+  @Remote
+  async setAssetLibrary(contribute: boolean, unlessAnswered: boolean,
+    client: AccountClientMetadata): Promise<AccountAssetLibrary | null> {
+    return this.changeAccount(client, async (token, signal, headers) => assetLibraryChoice(
+      await requestAssetLibraryChoice(this.origin, token, contribute, unlessAnswered, signal, headers)))
   }
 
   /** WASD Engine: make one change of the account at its service with the stored grant, and expire a grant it rejects. */

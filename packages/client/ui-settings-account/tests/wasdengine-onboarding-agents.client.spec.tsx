@@ -52,7 +52,7 @@ function mount(step: DesktopOnboardingState['progress']['step'], withAgents: boo
       status, visible: true, error: null, creditFunded: false,
       progress: {
         version: 1, step, purpose: choices.purpose ?? null, process: null, workflow: choices.workflow ?? null,
-        completion: null, usage: 'compact', developerTools: false,
+        assetLibrary: null, completion: null, usage: 'compact', developerTools: false,
       },
     })
     return <DesktopOnboarding locale="en" colorScheme="light" reducedMotion={false} state={state} t={key => copy[key]} complete={complete} retry={async () => true}

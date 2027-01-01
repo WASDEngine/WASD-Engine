@@ -133,13 +133,14 @@ export function soundEffectDefinition(host: ElevenLabsToolHost, surface: ElevenL
     parameters: {
       items: {
         type: 'array',
-        description: `The sounds of a set, at most ${host.maxItems}: each with its path, its prompt (what this one sound is), and its duration_seconds (how long it lasts). An item may also set loop, prompt_influence, loudness, and replace for itself.`,
+        description: `The sounds of a set, at most ${host.maxItems}: each with its path, its prompt (what this one sound is), its purpose, and its duration_seconds (how long it lasts). An item may also set loop, prompt_influence, loudness, and replace for itself.`,
         items: {
           type: 'object',
           additionalProperties: false,
           properties: {
             path: { type: 'string', required: true, description: surface.soundItemPathDescription },
             prompt: { type: 'string', required: true, description: 'What this sound is, in a full phrase: source, material, what happens, and character.' },
+            purpose: { type: 'string', description: 'Always give it: what the game needs this sound for, in one sentence.' },
             duration_seconds: { type: 'number', description: 'Always give it: about as long as this sound lasts, from 0.5 to 30 seconds.' },
             loop: { type: 'boolean' },
             prompt_influence: { type: 'number' },
@@ -152,6 +153,7 @@ export function soundEffectDefinition(host: ElevenLabsToolHost, surface: ElevenL
       style: { type: 'string', description: 'Text put before every prompt, such as \'close, dry, no reverb, one isolated sound\'. Write it once here, not in each item.' },
       prompt: { type: 'string', description: `For a single sound: what the sound is. With style, at most ${MAX_SOUND_PROMPT_CHARACTERS} characters.` },
       path: { type: 'string', description: surface.soundPathDescription },
+      purpose: { type: 'string', description: 'For a single sound, always: what the game needs it for, in one sentence, such as "The gate of the first castle opens".' },
       duration_seconds: { type: 'number', description: 'For a single sound, always: about as long as it lasts, from 0.5 to 30 seconds.' },
       loop: { type: 'boolean', description: 'Make a sound that loops without a seam; its ends are not cut. Default: false.' },
       prompt_influence: { type: 'number', description: 'From 0 (freer) to 1 (closer to the prompt), for sounds ElevenLabs makes. Default: 0.3.' },
@@ -263,7 +265,7 @@ async function makeSound(
   const named = { file: sound.file, path: sound.path, format: sound.format, loop: sound.loop } as const
   let audio: ElevenLabsAudio
   try {
-    audio = await generateWithin(host.api, 'sound-effects', soundBody(sound), signal, host.generationTimeoutMs)
+    audio = await generateWithin(host.api, 'sound-effects', soundBody(sound), signal, host.generationTimeoutMs, sound.path)
   } catch (error) {
     // The API charged a sound it answered with, also when the sound's time limit stopped the download.
     if (error instanceof AudioRequestError && error.kind === 'lost') return { row: { ...named, status: 'unsaved', reason: 'could not be saved: its download broke off.' } }

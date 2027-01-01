@@ -2,13 +2,16 @@
  * Blender MCP server process entry: serves the Blender tools over stdio with the options that the
  * Host plugin passed in argv; a Session's Blender worker starts on its first tool call, `run_script`, `build_models`,
  * and `edit_video` runs start Blender processes of their own, and both stop when the server closes. Every launch copies
- * the `wasd_model` library out of the package and names the copy to Blender. The script runs, the copies of models'
- * sources, and the hand-overs of built models live as long as the server, so that the tool set of every call shares
- * them. Wiring only: the modules it connects carry the behavior and their tests.
+ * the `wasd_model` library, and with `modelUploads` the export watch, out of the package and names the copies to Blender.
+ * The script runs, the copies of models' sources, and the hand-overs of built models and exported animations live as long
+ * as the server, so that the tool set of every call shares them. Wiring only: the modules it connects carry the behavior
+ * and their tests.
  */
 import { fileURLToPath } from 'node:url'
 import { nodeMachine, runAppMcpServer, shippedRuntimeRoot, type AppWorkerScope } from '@deepseek-ai/dsh-app-mcp'
-import { BlenderWorkers, nodeBlenderSetupHost, parseServerOptions } from './environment.ts'
+import { MadeHereFiles } from '@deepseek-ai/dsh-game-mcp/kit'
+import { AnimationExports, materializeExportWatch } from './animation-exports.ts'
+import { BlenderWorkers, madeHerePath, nodeBlenderSetupHost, parseServerOptions } from './environment.ts'
 import { BLENDER_INSTRUCTIONS, BLENDER_SERVER_NAME } from './instructions.ts'
 import { ModelHandOvers } from './model-uploads.ts'
 import { materializeModelLibrary, SourceCopies } from './models.ts'
@@ -31,17 +34,22 @@ async function main(): Promise<void> {
         const workers = new BlenderWorkers(options, {
           ...dependencies,
           modelLibrary: async () => await materializeModelLibrary(options.dataRoot),
+          exportWatch: async () => await materializeExportWatch(options.dataRoot),
           host: nodeBlenderSetupHost(options.maxLogBytes),
           bundledRoot: shippedRuntimeRoot(fileURLToPath(new URL('..', import.meta.url))),
         })
         const scripts = new BlenderScripts(options, { launch: async signal => await workers.scriptLaunch(signal), machine: nodeMachine() })
+        const endExports = options.modelUploads ? new AnimationExports(options, scripts).start() : undefined
         return {
           start: async (signal: AbortSignal, scope: AppWorkerScope) => await workers.start(signal, scope),
           takeNotes: () => workers.takeNotes(),
-          close: () => { scripts.close() },
+          close: () => {
+            endExports?.()
+            scripts.close()
+          },
           scripts,
           copies: new SourceCopies(),
-          handOvers: new ModelHandOvers(options.dataRoot),
+          handOvers: new ModelHandOvers(options.dataRoot, new MadeHereFiles(madeHerePath(options))),
         }
       },
       tools: (dependencies, { scripts, copies, handOvers }, options) => blenderTools(dependencies, scripts, options, copies, handOvers),

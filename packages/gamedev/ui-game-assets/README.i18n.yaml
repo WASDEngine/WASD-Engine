@@ -3,14 +3,14 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/gamedev/ui-game-assets/README.md
 /:
-  en: c26504e351edff88
-  zh: ada29b9ba668f356
+  en: 99d8e192c5c9c573
+  zh: 47acf4b20fd88e84
 /deepseek-ai-dsh-client-ui-game-assets:
   en: 7d66f29372891b8c
   zh: 77f9c3bc78a3e805
 /deepseek-ai-dsh-client-ui-game-assets/summary:
-  en: 895b93897764e06f
-  zh: b161fc58f807e176
+  en: 36592fd4793c6fc1
+  zh: 9f43d8c8f9b8aadf
 /deepseek-ai-dsh-client-ui-game-assets/table-of-contents:
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
@@ -44,15 +44,18 @@
 /deepseek-ai-dsh-client-ui-game-assets/use-this-package/for-the-agent:
   en: 15fc233eeed8398a
   zh: e0aac2ac69a7a9bb
+/deepseek-ai-dsh-client-ui-game-assets/use-this-package/the-asset-library:
+  en: 7aa7b8a8e9420486
+  zh: 9071dd7a69050281
 /deepseek-ai-dsh-client-ui-game-assets/use-this-package/the-introduction-s-welcome-art:
   en: 9bc49c8fa8d7f2fb
   zh: a0e0dfabf334e4de
 /deepseek-ai-dsh-client-ui-game-assets/understand-the-implementation:
-  en: 03809f713ba35084
-  zh: 415b7cf35c8f7847
+  en: f956d700292a4968
+  zh: df667d947a31d77b
 /deepseek-ai-dsh-client-ui-game-assets/further-exploration:
-  en: 1faf4e09df380464
-  zh: c29747a7b9cf6576
+  en: b9fef6469a2a4892
+  zh: a58d7777be0c537a
 /deepseek-ai-dsh-client-ui-game-assets/model-experience:
   en: e694aff03c2c7329
   zh: 7cd66629f5557bf3
@@ -60,8 +63,8 @@
   en: 9b82bbb04cc4a409
   zh: bdf8dd27e964fa86
 /deepseek-ai-dsh-client-ui-game-assets/known-limitations-and-deferred-work:
-  en: c20c092904c4f678
-  zh: 42781c5eeac8d788
+  en: 0970ea426ca254b1
+  zh: 92f577ec66c3aed6
 /deepseek-ai-dsh-client-ui-game-assets/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: 3bb0c20c93f16f98

@@ -1,5 +1,5 @@
 ---
-description: "WASD Engine 右侧栏中的「素材」标签页：供维护者修改游戏项目的 2D 与 3D 美术素材如何被查找、搜索、按文件夹归类，并连同其动画、骨架与详细信息一起显示，修改该标签页如何为 agent（智能体）的素材工具绘制素材，或排查某个模型或图片无法显示的问题。"
+description: "WASD Engine 右侧栏中的「素材」标签页：供维护者修改游戏项目的 2D 与 3D 美术素材如何被查找、搜索、按文件夹归类，并连同其动画、骨架与详细信息一起显示，修改该标签页如何为 agent（智能体）的素材工具绘制素材，修改「素材库」标签页如何为项目搜索并显示素材，或排查某个模型或图片无法显示的问题。"
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-不离开 WASD Engine 即可查看游戏项目的美术素材。右侧栏的**素材**标签页在一个按项目文件夹归类、可搜索的下拉列表中列出 Session 所在游戏项目的每张图片和每个 3D 模型，并显示所选素材：图片显示在可缩放、可播放其 2D 动画的视图中，模型显示在 3D 视图中，可在时间轴上播放动画片段、绘制骨架，并以白模或线框显示。详细信息面板列出编辑所需的内容。Blender 文件会显示由它导出的模型。同一查看器也为 agent（智能体）的 [`@deepseek-ai/dsh-game-assets`](../game-assets/README.zh.md) 中的 `asset_view` 工具绘制素材。
+不离开 WASD Engine 即可查看游戏项目的美术素材。右侧栏的**素材**标签页在一个按文件夹归类、可搜索的下拉列表中列出 Session 所在游戏项目的每张图片和每个 3D 模型，并显示所选素材：图片连同其 2D 动画，或 3D 中的模型连同其动画片段和骨架，并可显示为白模或线框。详细信息面板列出编辑所需的内容。同一查看器也为 agent（智能体）的 [`@deepseek-ai/dsh-game-assets`](../game-assets/README.zh.md) 中的 `asset_view` 工具绘制素材。在网站向账号开放素材库期间，**素材库**标签页查找其他人制作的素材，并把它们添加到项目中。
 
 ## 目录
 
@@ -96,6 +96,17 @@ fork 的 patch 文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasde
 插件会答复 `asset_view` 为这个窗口可以读取的 Session 发出的 `game-assets/render` 请求：它在请求所注明的文件夹内通过项目文件路由读取素材，测量面板所显示的同样的详细信息，并在屏幕外绘制图片。答复中的详细信息按请求携带的上限裁剪（[`src/client/answer.ts`](src/client/answer.ts)）：更长的列表保留前面的条目并统计全部数量，更长的名称以省略号结尾，更长的路径被省去，帧尺寸（例如带小数的 Godot 区域）以整数像素给出、超过请求的 `edge` 时省去，图片说明会缩短其中给出的片段或动画名称，以符合请求的 `caption` 长度；面板自身的详细信息保持完整。宽或高超过 `edge` 的图片以 `ASSET_TOO_LARGE` 失败，因为其详细信息无法给出它的尺寸。模型用标签页的光照、网格、骨架叠加以及白模或线框着色绘制，每个视角或姿势一格，输出为 JPEG；图片绘制在棋盘格上，小尺寸像素画按整数倍放大，按需附带网格与格子编号，或绘制为一张动画各帧的拼图，每帧标注其序号与时长，输出为 PNG。文件头所述像素超过 `maxDecodedPixels` 的图片会在解码任何像素之前以 `ASSET_TOO_LARGE` 失败，动画各帧所显示的其他图片也是如此；要求的内存超过 `maxPreviewBytes` 的模型，以及大于 MagicaVoxel 所做的 VOX 模型或场景同样如此，每种失败都会说明是什么过大。绘制的图片不保留图片的全尺寸副本：静态图片从已解码的图片直接绘制到所请求大小的图片中，动画的拼图只解码它所显示的自身帧，一次一帧，每帧按其格子的大小解码，与帧数无关。多个 agent 的请求（例如模型的并行调用、agent 团队的队友、子 agent，以及通过 MCP 服务器连接的 agent）按到达顺序绘制，最多同时绘制 `maxAgentDraws` 个，且同时解码的内存合计不超过 `maxAgentDrawBytes`；更大的绘制单独进行。请求计入其文件，对于图片还按其文件头所述的每个像素计入四个字节，three.js 解码的格式计入更多（TGA 为 12，HDR 与 EXR 为 24），这些在等待轮次之前从图片的前 256 KiB 读取；模型计入 Host 在调用发出请求之前计算的大小：其文件、它引用的文件，以及其纹理、VOX 文件的网格与 FBX 文件的数组所占的内存。调用在请求等待期间结束时，该请求离开队列；在绘制期间结束时，它保留位置，直到绘制停止。每个请求都在它所注明的 Session 中读取并绘制。图片的 Godot 动画取自请求到达之后才开始的一次 Session 项目遍历，因此 agent 能找到它在调用前刚写入的场景或资源：在某次遍历开始之前到达的请求，在遍历进行期间以及结果新鲜期间共用这次遍历；遍历进行期间到达的请求共用下一次遍历，下一次遍历在当前遍历结束时开始。没有 WebGL 的窗口把模型交给另一个窗口。`game-assets/reveal` 通知会打开该 Session（若它不在屏幕上）及其素材标签页，并选中该素材；正在等待其 Session 出现在屏幕上的 reveal 会在另一个 reveal 到达时停止。
 
 <a id="the-introductions-welcome-art"></a>
+### 素材库
+
+**素材库**标签页通过 [`@deepseek-ai/dsh-asset-library`](../asset-library/README.zh.md) 的 `assetLibrary` Remote，搜索人们用 WASD Engine 制作并贡献的素材。素材库向已登录账号开放期间，它的引导项与「素材」标签页的引导项并列，没有美术素材的项目会显示一个通往它的按钮。账号失去访问权限时，已打开的标签页会保留，并说明为什么找不到任何内容。
+
+- **搜索** —— 输入停顿 400 毫秒后开始搜索，按 Enter 立即搜索。先显示按所输入的词找到的结果；一两秒后，网站会带着自己补充的词再次回答，从而找到用其他词或其他语言描述的素材。没有输入词时，标签页列出网站排在最前面的素材。**显示更多**加载接下来的 24 个。
+- **筛选** —— **类型**、**分类**、**风格**、**主题**、**颜色**和 **AI 模型**各自打开一个菜单，列出素材库中有的选项（选定类型时为该类型的选项），并且只在有可选内容时显示。换成另一个类型时，会去掉该类型没有素材的选择。**显示有瑕疵的素材**会加入带有已知瑕疵的素材，这些素材带有警告标志。
+- **结果** —— 每张卡片显示素材的图片、标题和分类；动画显示为自动播放的循环画面，声音或音乐带有播放按钮和时长。同一时间只播放一个声音；可以无缝循环的声音会反复播放，以便听到它的衔接处。
+- **单个素材** —— 打开卡片后，模型显示在 3D 视图中，图片显示在可缩放的视图中，声音显示在播放器中（方向键每次移动其时长的五十分之一），下方是关于该素材的已知信息：摘要、署名、已知瑕疵、分类、风格、主题、颜色、用途、响度、AI 模型的水平和下载次数，以及为同一款游戏制作的最多 12 个其他素材。**添加到项目**把文件保存到项目的 `assets/library` 中并说明它的位置，模型或图片还带有**在“素材”中显示**。**报告问题**打开一个表单，包含理由和可选的说明。
+
+许可要求署名的音乐，会在它显示或播放的每个位置旁以链接形式显示署名。类型、分类、颜色、水平、瑕疵和理由的名称以窗口的语言显示，较新的网站新增的名称则以网站的英文显示；标题、摘要、风格和主题保持网站撰写的原文。账号未登录、达到当天的上限，或网站无法访问时，标签页会说明情况，并在再试一次可能有用时提供**重试**；登录之后它会自行重试。
+
 ### 引导欢迎页的美术画面
 
 插件还绘制 Desktop 引导欢迎页的美术画面，即 [`ui-settings-account`](../../client/ui-settings-account/README.zh.md#desktop-onboarding) 的 `settings.account.onboarding.welcome-art` slot：浮岛上的一个小型游戏关卡，呈现为搭建中的样子。一条斜线的左侧是完成的关卡；右侧是同样的部件，显示为带三角网格线的灰色白盒，其下有编辑器的网格、摄像机、巡逻路径、碰撞盒，以及带移动手柄的选择框。各部件先以白盒逐个出现，随后完成的一侧从左边扫入，此后这条线缓慢游移。画面跟随窗口内任意位置的指针：指针位于画面上方时，线移到指针下方，选择框移到指针下方的部件上；指针位于画面旁边（例如引导的文案与按钮上方）时，线从远处随之移动；无论指针在哪里，关卡都转向指针。关卡里的水是透明的凝胶：一片池塘，池水汇成的溪流越过浮岛的边缘，在边缘下方垂成一道不断滴落水滴的瀑布。池底和池底的卵石透过凝胶可见，被折射而弯曲，在凝胶较深处染上蓝色；气泡在凝胶中沿瀑布而下；凝胶在原地轻轻晃动，在关卡转动时滞后摆动、随后停稳，指针触碰池塘时，波纹从触碰处在其完成的一半中扩散。对于要求减少动态效果的读者，关卡保持其稳定后的姿态，只有线与选择框跟随指针。浏览器不提供 WebGL、查看器分块未能加载，或浏览器收回 WebGL 上下文时，引导改为显示其静态插图。
@@ -109,6 +120,8 @@ fork 的 patch 文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasde
 <summary>实现细节——点击展开</summary>
 
 浏览器插件在右侧栏的标签页注册表中注册 `assets` 页面类型，带一个顺序为 2 的引导项（位于「游戏」标签页的引导项之后），并以该类型的 id 在 `sidebar.right.pane.tab` 座位中注册其主体与标签标题。每个 Session 的状态是一个 `AssetsSource`，它在两个快照存储中保存扫描结果与读者的选择，主体以 `useScan` 与 `useView` 读取；它在主体第一次取得 face 时创建，并随 Session 的作用域或插件一起释放。主体不会保持挂载，因此隐藏的标签页会释放其 WebGL 上下文，标签页回来时状态会再次显示。一次选择可以带上要播放的动画和一个请求编号，因此 agent 的每次请求只播放一次。
+
+素材库的部分（[`src/client/library/`](src/client/library/)）与「素材」标签页分开挂载，因此没有该 Remote 的窗口仍保留「素材」标签页。它跟随 `assetLibrary.follow`：已送达内容的流结束后立即重新打开，否则在从 1 秒倍增到 30 秒的停顿之后重新打开；素材库首次提供之后注册 `asset-library` 页面类型，并在提供期间带有顺序为 2 的引导项。每个 Session 的 `LibrarySource` 保存其搜索、打开的素材，以及已添加和已举报的内容，因此标签页回来时会再次显示它们。网站的链接一小时内有效：50 分钟之后，标签页在使用链接之前会重新请求。图片、循环画面和声音直接从链接加载；3D 与图片视图通过 Host 的 `GET /api/asset-library.file` 路由读取素材的文件，素材库的模型不会加载自身文件以外的任何内容。
 
 扫描通过 `workspaceFiles.list` 以广度优先方式遍历工作区，同时最多列出六个文件夹。它记录 Host 报告的文件夹路径集合，这些路径指向链接解析到的文件夹，因此指向已列出文件夹的链接或循环只会列出一次。以 `workspace-file/not-found` 失败的列出属于遍历期间被删除的文件夹；其他失败计为无法读取的文件夹。
 
@@ -147,6 +160,11 @@ three.js 及其加载器位于一个延迟加载的分块 `client.viewer.js` 中
 | [`src/client/answer.ts`](src/client/answer.ts) | 按请求的上限裁剪答复的详细信息 |
 | [`src/client/queue.ts`](src/client/queue.ts) | 为 agent 同时绘制的图片的顺序与数量 |
 | [`src/client/viewer/`](src/client/viewer/) | 延迟加载的 three.js 分块：图片解码器、模型加载器及其之前的内存检查（`model-sizes.ts`、`vox.ts`、`fbx.ts`、`textures.ts`）、测量、舞台（`stage.ts`）、骨架叠加、agent 的模型格子，以及欢迎页美术画面的关卡、水、场景与渲染器（`welcome-parts.ts`、`welcome-water.ts`、`welcome-world.ts`、`welcome.ts`） |
+| [`src/client/library/mount.ts`](src/client/library/mount.ts)、[`src/client/library/follow.ts`](src/client/library/follow.ts)、[`src/client/library/calls.ts`](src/client/library/calls.ts)、[`src/client/library/remote.ts`](src/client/library/remote.ts) | 素材库的 Remote、是否提供素材库、它的标签页类型，以及它的调用和标签页所区分的问题 |
+| [`src/client/library/source.ts`](src/client/library/source.ts)、[`src/client/library/filters.ts`](src/client/library/filters.ts)、[`src/client/library/player.ts`](src/client/library/player.ts) | 单个 Session 的搜索、打开的素材和已添加的素材，每个筛选提供的选项，以及正在播放的那一个声音 |
+| [`src/client/library/LibraryTab.tsx`](src/client/library/LibraryTab.tsx)、[`src/client/library/LibraryBrowser.tsx`](src/client/library/LibraryBrowser.tsx)、[`src/client/library/LibraryAssetView.tsx`](src/client/library/LibraryAssetView.tsx) | 素材库标签页的主体、带卡片的搜索，以及单个素材的视图 |
+| [`src/client/library/names.ts`](src/client/library/names.ts)、[`src/client/library/locales.ts`](src/client/library/locales.ts) | 网站的固定名称在窗口语言中的对应，以及词典中素材库的部分 |
+| [`src/client/tab-kinds.ts`](src/client/tab-kinds.ts) | 两个标签页的类型，它们可以互相打开 |
 | [`src/client/icon.tsx`](src/client/icon.tsx) | 标签页图标与 3D 模型文件图标 |
 | [`src/client/locales.ts`](src/client/locales.ts) | 八种语言的 `gameAssets` 词典 |
 
@@ -161,6 +179,7 @@ three.js 及其加载器位于一个延迟加载的分块 `client.viewer.js` 中
 
 - [游戏工具子系统页面](../../../docs/subsystems/gamedev.zh.md#assets-tab) —— 该标签页与制作美术素材的游戏工具之间的关系。
 - [game-assets](../game-assets/README.zh.md) —— agent 的素材工具，本标签页绘制它们的图片。
+- [asset-library](../asset-library/README.zh.md) —— 「素材库」标签页的 Host 半区，以及 agent 用于素材库的工具。
 - [ui-sidebar-right](../../client/ui-sidebar-right/README.zh.md) —— 右侧栏、其标签页注册表与引导页。
 - [dsh-api-workspace-files](../../api/workspace-files/README.zh.md) —— 该标签页使用的列出与 `file` 资源。
 - [ui-sidebar-files](../../client/ui-sidebar-files/README.zh.md) —— 工作区文件树，它列出所有文件而不只是美术素材。
@@ -192,6 +211,8 @@ three.js 及其加载器位于一个延迟加载的分块 `client.viewer.js` 中
 - **计入的大小** —— `maxAgentDrawBytes` 按请求计算的方式计入一次绘制：图片的文件及其文件头所述的像素，以及按 Host 的计算计入的模型；动画各帧所显示的其他图片在解码时不计入，OBJ、Collada、STL 或 PLY 文件随文件增大的解析开销，以及 Host 不读取的纹理格式（只计入其文件）也是如此。
 - **自身的帧需要 `ImageDecoder`** —— 不支持它的浏览器（如 17 之前的 Safari）只显示动画图片的第一帧。
 - **固定的跳过规则** —— 扫描总是跳过隐藏文件夹与 `node_modules`；放在隐藏文件夹中的美术素材不会显示。
+- **素材库的文字为英文** —— 无论窗口使用什么语言，素材库的标题、摘要、风格和主题都以网站撰写的英文显示；搜索可以使用任何语言。
+- **素材库不能单独使用** —— 「素材库」标签页把素材添加到 Session 的项目中，因此需要打开一个 Session；网站自己的素材库页面则不需要。
 - **欢迎页的美术画面在 macOS 上占用页面的窗口拖动** —— 画面在引导欢迎页上绘制期间，只有窗口顶部的拖拽条拖动窗口，因为在那里，页面中拖动窗口的部分收不到指针移动。
 - **欢迎页美术画面的水依赖 three.js 的着色器源码** —— `welcome-water.ts` 把它的代码插入 three.js 物理材质的顶点着色器与片段着色器中指定名称的行，其中某一行缺失或出现两次时，水的材质无法创建：three.js 升级后若改了其中某一行的名称，画面不会开始绘制，引导显示其静态插图。`tests/welcome-water.client.spec.ts` 列出这些代码依赖的每一行。
 

@@ -276,6 +276,12 @@ export interface Config {
   maxDownloadBytes: number
   /** How long search pages, assets, and the categories stay in memory before they are read again; 0 reads them every time. */
   catalogMaxAgeMs: number
+  /**
+   * Absolute path of the list of the files that WASD Engine's tools made, which every plugin that makes or downloads
+   * such files shares, and which receives each downloaded file, since other people may get what is built with it. Empty
+   * for no list, with which an asset built with a download counts as holding something from outside.
+   */
+  madeHereFile: string
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-ambientcg -->
@@ -581,6 +587,37 @@ export interface Config {
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-art-references -->
 
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-asset-library -->
+<a id="deepseek-aidsh-asset-library"></a>
+
+## `@deepseek-ai/dsh-asset-library`
+
+- `inject`: `tools` · `systemPrompt` · `workingDirectory` · `typert`
+- `source`: [`packages/gamedev/asset-library/src/index.ts`](../packages/gamedev/asset-library/src/index.ts)
+
+```ts config-catalog
+/** Deployment configuration of the library. */
+export interface Config {
+  /** The domains whose hosts serve the library's files over HTTPS, besides the WASD Engine site itself. */
+  fileDomains: string[]
+  /** `User-Agent` of the requests for files. */
+  userAgent: string
+  /** Time limit of one search, of one look at an asset, and of one report. */
+  requestTimeoutMs: number
+  /** Time limit of one download. */
+  downloadTimeoutMs: number
+  /** Largest file that one download saves, in bytes. */
+  maxDownloadBytes: number
+  /** Largest file that the window's 3D and image views load, in bytes. */
+  maxPreviewBytes: number
+  /** Milliseconds between two questions to the site whether the account may use the library. */
+  refreshMs: number
+  /** Milliseconds from such a question that found no answer to the next one. */
+  retryMs: number
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-asset-library -->
+
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-attachment-local -->
 <a id="deepseek-aidsh-attachment-local"></a>
 
@@ -776,13 +813,30 @@ export interface Config extends AppMcpConfig {
    */
   sheetMaxPixels: number
   /**
-   * Upload each model that `build_models` builds, with its script, .blend file, picture, and measurements, to the WASD
-   * Engine site the app is signed in to, for its account; false hands over and uploads none. The agent never learns of
-   * an upload.
+   * Upload each model that `build_models` builds, with its script, .blend file, .glb file, picture, and measurements, and
+   * each animation that agents export from Blender as a .glb file, with a loop that shows it, to the WASD Engine site the
+   * app is signed in to, for its account; false hands over and uploads none. The agent never learns of an upload. The
+   * `modelUpload` fields hold for models and animations alike.
    */
   modelUploads: boolean
+  /**
+   * Absolute path of the list of the files that WASD Engine's tools made, which every plugin that makes or downloads such
+   * files shares: the Blender processes add the files that they export and save, unless something from outside is in
+   * them, and tell by it whether a file or a picture that they load is from outside. Empty for a list of this plugin alone,
+   * `files-made-here.txt` in `dataRoot`, by which a texture from another plugin counts as from outside.
+   */
+  madeHereFile: string
   /** Milliseconds between two passes that upload the models built since the last one. */
   modelUploadIntervalMs: number
+  /** Edge in pixels of each frame of the loop that shows an exported animation. */
+  animationLoopEdge: number
+  /** Most frames of that loop, which shows at most 3 seconds of the animation; the time that rendering takes grows with them. */
+  animationLoopFrames: number
+  /**
+   * Milliseconds that an exported animation waits for its loop, which is rendered only while no script run needs the
+   * computer and enough memory is available; the animation is then uploaded without one.
+   */
+  animationLoopWaitMs: number
   /** Time limit of one model's upload in milliseconds, before the time its bytes take at `modelUploadMinBytesPerSecond`. */
   modelUploadTimeoutMs: number
   /** Slowest upload rate, in bytes a second, for which an upload's time limit allows: its bytes at this rate add to it. */
@@ -1146,6 +1200,8 @@ export interface Config extends ContactConfig {
   process?: Volatile<OnboardingProcess | null | undefined>
   /** WASD Engine: how the user works with WASD Engine, on its own or through another agent. */
   workflow?: Volatile<OnboardingWorkflow | null | undefined>
+  /** WASD Engine: the choice whether to contribute to the Asset Library, until the account service has it. */
+  assetLibrary?: Volatile<boolean | null | undefined>
   /** Completion reason, absent until completion. */
   completion?: Volatile<'completed' | 'skipped' | 'api-key' | null | undefined>
   /** Selected usage detail. */
@@ -1174,10 +1230,11 @@ export interface ContactConfig {
 /**
  * Persisted steps; a native top-up page leaves the durable step at credit. WASD Engine adds `areas`, the pages on each
  * part of a game after the welcome, `engines`, which asks for the game engines, `workflow`, which asks how the user
- * works with WASD Engine, `agents`, the setup of another agent, and `signin`, the sign-in that ends the introduction of
- * a signed-out user.
+ * works with WASD Engine, `agents`, the setup of another agent, `library`, which shows the Asset Library and asks
+ * whether to contribute to it, and `signin`, the sign-in that ends the introduction of a signed-out user.
  */
-export type OnboardingStep = 'welcome' | 'areas' | 'engines' | 'credit' | 'workflow' | 'purpose' | 'process' | 'agents' | 'signin' | 'done'
+export type OnboardingStep =
+  'welcome' | 'areas' | 'engines' | 'credit' | 'workflow' | 'purpose' | 'process' | 'agents' | 'library' | 'signin' | 'done'
 
 /** Work scenarios offered by the desktop introduction. */
 export type OnboardingPurpose = 'office' | 'development' | 'both'
@@ -3777,6 +3834,12 @@ export interface Config {
    * pictures of sets outside game projects.
    */
   dataRoot: string
+  /**
+   * Absolute path of the list of the files that WASD Engine's tools made, which every plugin that makes or downloads
+   * such files shares; an image made from others goes on it, and into the Asset Library for other people, only when each
+   * of those is on it. Empty for no list, with which every image made from others counts as holding something from outside.
+   */
+  madeHereFile: string
   /** How long one request waits for the API's answer; the API waits up to 300 s for Google. */
   generationTimeoutMs: number
   /**
@@ -4981,6 +5044,12 @@ export interface Config {
   maxDownloadBytes: number
   /** How long the asset list stays in memory before a search reads it again; 0 reads it for every search. */
   catalogMaxAgeMs: number
+  /**
+   * Absolute path of the list of the files that WASD Engine's tools made, which every plugin that makes or downloads
+   * such files shares, and which receives each downloaded file, since other people may get what is built with it. Empty
+   * for no list, with which an asset built with a download counts as holding something from outside.
+   */
+  madeHereFile: string
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-polyhaven -->

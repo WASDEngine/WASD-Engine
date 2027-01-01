@@ -1,10 +1,11 @@
 /**
  * The music record of a game project, as the ElevenLabs plugin (`@deepseek-ai/dsh-elevenlabs`) writes it when its
- * music tool saves a piece: `.wasdengine/music.json` in the project's folder, a JSON object whose `format` is 1 and whose
- * `pieces` name each piece's `path` in the project, `/`-separated, and the id of the `model` that composed it, earliest
- * first. Paths that differ only in case may have separate entries, as they do when a piece was saved again under
- * another case on macOS or Windows, where they name one file; the Audio tab compares paths without case and credits ACE
- * Music when any matching entry is ACE Music's.
+ * music tool saves a piece, and the Asset Library plugin (`@deepseek-ai/dsh-asset-library`) when it downloads one:
+ * `.wasdengine/music.json` in the project's folder, a JSON object whose `format` is 1 and whose `pieces` name each
+ * piece's `path` in the project, `/`-separated, and the id of the `model` that composed it, earliest first. Paths that
+ * differ only in case may have separate entries, as they do when a piece was saved again under another case on macOS or
+ * Windows, where they name one file; the Audio tab compares paths without case and credits ACE Music when any matching
+ * entry is ACE Music's.
  */
 import { childPath } from '@deepseek-ai/dsh-client-ui-game-assets/client/project-tab'
 import { ACE_MUSIC_MODEL } from './music-tool.ts'

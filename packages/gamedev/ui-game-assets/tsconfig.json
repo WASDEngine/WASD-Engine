@@ -11,6 +11,7 @@
     { "path": "../../util/text-search" },
     { "path": "../../../vendor/cordis" },
     { "path": "../../../vendor/schemastery" },
+    { "path": "../../api/remote-access/tsconfig.client.json" },
     { "path": "../../api/remotes/tsconfig.client.json" },
     { "path": "../../api/session-controller/tsconfig.client.json" },
     { "path": "../../api/workspace-files/tsconfig.client.json" },
@@ -28,6 +29,7 @@
     { "path": "../../util/brand" },
     { "path": "../../util/values" },
     { "path": "../../util/workspace-path" },
+    { "path": "../asset-library" },
     { "path": "../game-assets" }
   ]
 }

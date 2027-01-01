@@ -1,0 +1,214 @@
+/* WASD Engine's Asset Library (fork-owned; wasdengine/FORK.md lists the fork changes): the preview of the library, whose
+   rows of pictures move in turn to the left and to the right, the toggle over the terms of contributing, and the two
+   places that show both, the introduction's page and the dialog with the same content. Each place sets the size of a
+   picture and the space at the preview's sides. */
+
+/*
+ * A row holds two sets of its pictures and moves by one of them, so the preview is never wider than one set. Where the
+ * text beside it leaves no room for every row, the preview gets lower, down to one row: the rows that do not fit wrap
+ * into a second column, which starts past the edge that cuts it off.
+ */
+.preview {
+  --asset-library-gap: 12px;
+  display: flex;
+  flex: 0 1 auto;
+  flex-flow: column wrap;
+  justify-content: center;
+  gap: var(--asset-library-gap);
+  width: 100%;
+  max-width: calc(11 * (var(--asset-library-tile) + var(--asset-library-gap)));
+  min-height: var(--asset-library-tile);
+  overflow: hidden;
+  mask-image: linear-gradient(to right, transparent, #000 10%, #000 90%, transparent);
+}
+
+.row {
+  flex: none;
+  width: 100%;
+}
+
+.track {
+  display: flex;
+  gap: var(--asset-library-gap);
+  width: max-content;
+  animation: drift 100s linear infinite;
+}
+
+.row:nth-child(even) .track { animation-direction: reverse; }
+.row:nth-child(3n) .track { animation-duration: 120s; }
+
+@keyframes drift {
+  to { transform: translateX(calc(-50% - var(--asset-library-gap) / 2)); }
+}
+
+.tile {
+  flex: none;
+  width: var(--asset-library-tile);
+  height: var(--asset-library-tile);
+  border-radius: 16%;
+  background: var(--dsw-alias-bg-skeleton);
+  overflow: hidden;
+  user-select: none;
+}
+
+.tile picture { display: contents; }
+
+.tile img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  animation: appear 0.4s ease-out;
+}
+
+@keyframes appear {
+  from { opacity: 0; }
+}
+
+@media (hover: hover) {
+  .preview:hover .track { animation-play-state: paused; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .track,
+  .tile img { animation: none; }
+}
+
+.choice {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.offer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  text-wrap: pretty;
+  cursor: pointer;
+}
+
+.terms {
+  margin: 0;
+  color: var(--dsw-alias-label-tertiary);
+  text-wrap: pretty;
+}
+
+/*
+ * The introduction's page fills the window between the strip that drags it and the row of Back and Continue, with the
+ * preview from edge to edge. The doubled class outranks the process step's column, whose centering it keeps, whichever
+ * sheet loads last. The page scrolls only where even one row of the preview leaves the text too little room.
+ */
+.step.step {
+  --asset-library-tile: clamp(70px, 13vh - 8px, 128px);
+  top: 52px;
+  bottom: calc(clamp(24px, 7.61vh, 70px) + 56px);
+  justify-content: safe center;
+  gap: clamp(14px, 12vh - 58px, 36px);
+  width: 100%;
+  max-width: none;
+  overflow-y: auto;
+}
+
+.step > :first-child {
+  flex: none;
+  padding: 0 var(--page-padding);
+  text-wrap: balance;
+}
+
+.step .choice {
+  width: min(calc(100% - 2 * var(--page-padding)), 720px);
+}
+
+.step .offer {
+  padding: clamp(12px, 6vh - 24px, 18px) 24px;
+  border-radius: var(--dsw-radius-xl);
+  background: var(--dsw-alias-onboarding-card-fill);
+  font-size: 16px;
+  line-height: 24px;
+}
+
+.step .terms {
+  padding: 0 24px;
+  font-size: 13px;
+  line-height: 19px;
+}
+
+.step :is(.offer, .terms):lang(en) { font-family: var(--dsw-font-family-brand); }
+
+.reading {
+  margin: 0;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.dialog.dialog {
+  gap: 0;
+  width: min(600px, 100%);
+  max-height: 100%;
+  padding: 0;
+}
+
+.dialogContent {
+  --asset-library-tile: clamp(72px, 20vw, 96px);
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-height: 0;
+  padding: 24px 0 0;
+  overflow-y: auto;
+}
+
+.dialogCopy,
+.dialogContent .choice,
+.dialogError {
+  flex: none;
+  padding: 0 24px;
+}
+
+.dialogCopy h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 500;
+  line-height: 26px;
+  color: var(--dsw-alias-label-primary);
+  outline: none;
+}
+
+.dialogCopy p {
+  margin: 4px 0 0;
+  text-wrap: balance;
+  font-size: 14px;
+  line-height: 22px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.dialogContent .offer {
+  padding: 12px 16px;
+  border-radius: var(--dsw-radius-xl);
+  background: var(--dsw-alias-settings-card-fill);
+  font-size: 14px;
+  line-height: 22px;
+  color: var(--dsw-alias-label-primary);
+}
+
+.dialogContent .terms {
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.dialogError {
+  margin: 0;
+  font-size: 14px;
+  line-height: 22px;
+  color: var(--dsw-alias-state-warn-label);
+}
+
+.dialogActions {
+  display: flex;
+  flex: none;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 20px 24px 24px;
+}

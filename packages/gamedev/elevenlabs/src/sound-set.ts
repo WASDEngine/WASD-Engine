@@ -15,7 +15,7 @@ import {
   countHits, decodeWav, encodeWav16, loopSeam, seamClicks, seamFrames, trimAndLevel, WavDecodeError, waveformColumns,
   type AudioSamples, type WaveformColumns,
 } from '@deepseek-ai/dsh-game-audio/audio'
-import { ATTACHED_IMAGE_SCHEMA, isNetworkPath, replaceableFile } from '@deepseek-ai/dsh-game-mcp/kit'
+import { assetPurpose, ATTACHED_IMAGE_SCHEMA, isNetworkPath, replaceableFile } from '@deepseek-ai/dsh-game-mcp/kit'
 import { ToolArgsError, type InferValue } from '@deepseek-ai/dsh-tools'
 import type { ElevenLabsAudioFormat } from './types.ts'
 
@@ -134,6 +134,7 @@ interface SoundSettings {
 export interface SoundItemArgs extends SoundSettings {
   readonly path: string
   readonly prompt: string
+  readonly purpose?: string | undefined
   readonly duration_seconds?: number | undefined
 }
 
@@ -144,6 +145,8 @@ export interface SoundEffectArgs extends SoundSettings {
   readonly style?: string | undefined
   readonly prompt?: string | undefined
   readonly path?: string | undefined
+  /** What the game needs a single sound for, or those sounds of a set that do not say it themselves. */
+  readonly purpose?: string | undefined
   /** The length of a single sound; each item of a set has its own. */
   readonly duration_seconds?: number | undefined
   readonly trim?: boolean | undefined
@@ -160,6 +163,8 @@ export interface PlannedSound {
   readonly format: ElevenLabsAudioFormat
   /** The prompt sent: the call's style, then the sound's own words. */
   readonly prompt: string
+  /** What the game needs the sound for; absent when the call does not say. */
+  readonly purpose?: string | undefined
   readonly loop: boolean
   /** The length asked for; absent when the WASD Engine API picks one. */
   readonly durationSeconds?: number | undefined
@@ -277,6 +282,7 @@ function plannedSound(item: SoundItemArgs, path: string, prompt: string, args: S
     // The checks refused every other extension.
     format: soundFormatOf(item.path) ?? 'wav',
     prompt,
+    purpose: assetPurpose(item.purpose ?? args.purpose),
     loop: item.loop ?? args.loop ?? false,
     durationSeconds: within('duration_seconds', item.duration_seconds),
     promptInfluence: within('prompt_influence', item.prompt_influence ?? args.prompt_influence),
@@ -459,6 +465,7 @@ export function soundBody(sound: PlannedSound): Readonly<Record<string, unknown>
     loop: sound.loop,
     ...sound.durationSeconds === undefined ? {} : { duration_seconds: sound.durationSeconds },
     ...sound.promptInfluence === undefined ? {} : { prompt_influence: sound.promptInfluence },
+    ...sound.purpose === undefined ? {} : { purpose: sound.purpose },
     format: sound.format,
   }
 }

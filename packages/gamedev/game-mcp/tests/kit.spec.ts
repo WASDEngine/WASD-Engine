@@ -37,10 +37,14 @@ describe('the kit entry', () => {
     }
     await visit(resolve(SOURCE, 'kit.ts'))
     expect([...seen].map(file => file.slice(SOURCE.length + 1)).sort()).toEqual([
+      'asset-file.ts',
       'asset-library.ts',
       'download.ts',
       'kit.ts',
+      'made-here.ts',
+      'music-record.ts',
       'plugin-kit.ts',
+      'project-record.ts',
       'project-tools.ts',
       'run-set.ts',
       'sheet.ts',

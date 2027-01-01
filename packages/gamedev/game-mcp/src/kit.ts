@@ -1,10 +1,12 @@
 /**
  * Helpers for the plugins that offer game tools through this server: the account's access to the gateway, the files a
- * call names and writes, the parts of a tool result, the tools a connected agent calls with a game project's folder,
- * what the plugins that download from an asset library share, the checked downloads of game engines and tools, the
- * runner of a set of paid generations, and the numbered sheets of pictures with the files that keep a game project's
- * sheets folder out of the game and out of git. The kit imports only Node built-ins and types, so a plugin that imports
- * it bundles it without this plugin's server, which `tests/kit.spec.ts` checks.
+ * call names and writes, what the site is told of the place and the use of an asset, the list of the files that WASD
+ * Engine's tools made, the records that a game project keeps of its files, the parts of a tool result, the tools a
+ * connected agent calls with a game project's folder, what the plugins that download from an asset library share, the
+ * checked downloads of game engines and tools, the runner of a set of paid generations, and the numbered sheets of
+ * pictures with the files that keep a game project's sheets folder out of the game and out of git.
+ * The kit imports only Node built-ins and types, so a plugin that imports it bundles it without this plugin's server,
+ * which `tests/kit.spec.ts` checks.
  * @module @deepseek-ai/dsh-game-mcp/kit
  */
 export {
@@ -12,6 +14,10 @@ export {
   namedFileSize, pathFolder, pathName, pathWithin, replaceableFile, sessionFiles, stateChanges, statOf, textBlocks, windowPath,
   writeWhole, type GatewayAccess,
 } from './plugin-kit.ts'
+export { assetFileHeaders, assetPurpose } from './asset-file.ts'
+export { contentDigest, FREE_FOR_EVERYONE, MadeHereFiles } from './made-here.ts'
+export { MAX_RECORDED_PIECES, MUSIC_RECORD_PATH, MusicRecords } from './music-record.ts'
+export { ProjectRecord, type ProjectRecordOptions, type RecordedFile } from './project-record.ts'
 export { callFolder, PROJECT_PARAMETER, projectMcpTool, type CallFolders, type ResultImage } from './project-tools.ts'
 export {
   AssetLibraryClient, AssetLibraryHttp, AssetLibraryRequestError, connectedLibraryTools, downloadFolders, saveBody, savedCounts,

@@ -3,9 +3,10 @@
  * agent it works in. A plugin that keeps what a tool makes asks for it with {@link AppToolMakers}. A Session's call
  * runs on a model the Host knows; an agent connected through WASD Engine's MCP server names its own in `model`, which
  * `offerAppTools` adds to those tools' parameters and takes out of the arguments. The server never learns the maker,
- * and a Session's model never sees that anything asks for it. Each call is reported as it starts, with the Session
- * whose worker runs it and the absolute paths of its files, which the server's tools receive too, and with its end, so
- * that the plugin can tell which call made what a tool hands over.
+ * and a Session's model never sees that anything asks for it. The calls of other tools that may make something can be
+ * reported too, without asking for `model`. Each call is reported as it starts, with the Session whose worker runs it and
+ * the absolute paths of its files, which the server's tools receive too, and with its end, so that the plugin can tell
+ * which call made what a tool hands over.
  *
  * @module
  */
@@ -55,6 +56,12 @@ export interface AppToolMakers {
   /** Names of the tools as the server lists them; none of them may take an argument `model` of its own. */
   readonly tools: readonly string[]
   /**
+   * Names of more tools whose calls are reported, for which no connected agent is asked to name its model: the maker of
+   * such a call has the model that the agent named in its calls of `tools` before, and none while it named none or once it
+   * named different ones, as an agent does whose helpers run on other models. Absent, none.
+   */
+  readonly alsoReported?: readonly string[]
+  /**
    * Take in one call, which waits for nothing but this function's return.
    * @param call - the call.
    */
@@ -92,8 +99,8 @@ function completedArguments(ctx: Context, exec: ToolDispatchExecution, names: Re
 }
 
 /**
- * Report the Sessions' calls of the tools whose makers a plugin asks for, for the plugin's lifetime. A call counts as
- * one that ran unless its result says that it was cancelled before its tool ran.
+ * Report the Sessions' calls of the tools whose makers a plugin asks for, and of those also reported, for the plugin's
+ * lifetime. A call counts as one that ran unless its result says that it was cancelled before its tool ran.
  * @param ctx - plugin context.
  * @param serverName - the server's MCP manager name.
  * @param makers - the tools, and what receives their calls.
@@ -102,9 +109,10 @@ function completedArguments(ctx: Context, exec: ToolDispatchExecution, names: Re
 export function reportSessionCalls(ctx: Context, serverName: string, makers: AppToolMakers, pathArguments: readonly string[] = []): void {
   const prefix = `mcp__${serverName}__`
   const names = new Set(pathArguments)
+  const reported = new Set([...makers.tools, ...makers.alsoReported ?? []])
   ctx.on('tools/execute', async (exec, next) => {
     const tool = exec.name.startsWith(prefix) ? exec.name.slice(prefix.length) : undefined
-    if (tool === undefined || !makers.tools.includes(tool)) return await next()
+    if (tool === undefined || !reported.has(tool)) return await next()
     const maker = sessionModel(ctx, exec).then(model => ({ model, agent: SESSION_AGENT }))
     const ended = Promise.withResolvers<boolean>()
     const session = exec.agent === undefined ? {} : { session: exec.agent.id }

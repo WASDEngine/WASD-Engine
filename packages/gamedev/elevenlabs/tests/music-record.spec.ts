@@ -3,10 +3,10 @@
  * the Session's agent calls it through the real tool runtime against a fake WASD Engine API, also when the call is
  * stopped once the piece is saved, whose result then keeps the piece's text and ACE Music's credit after the error.
  */
-import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { MUSIC_RECORD_PATH, MusicRecords } from '@deepseek-ai/dsh-game-mcp/kit'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { MAX_RECORDED_PIECES, MUSIC_RECORD_PATH, MusicRecords } from '../src/music-record.ts'
 import { callTool, compose, text, type Composition } from './composition.ts'
 import { MP3 } from './fixtures.ts'
 
@@ -107,44 +107,5 @@ describe('the music record of elevenlabs_music', () => {
     vi.restoreAllMocks()
     const ended = await callTool(current, 'elevenlabs_music', { prompt: 'calm lofi', path: 'game/third.mp3' })
     expect(text(ended)).toBe(`Saved 30.0 s of music (ACE Music v1 Flash) to game/third.mp3 (1 KB). ${LOOP}\nCredit: ACE Music, https://acemusic.ai`)
-  })
-})
-
-describe('MusicRecords', () => {
-  it('keeps the valid entries of a record, replaces one that is not its format, and drops the earliest past its cap', async () => {
-    composition = await compose()
-    const project = join(composition.work, 'p')
-    await mkdir(join(project, '.wasdengine'), { recursive: true })
-    await writeFile(join(project, 'project.godot'), '')
-    const file = join(project, MUSIC_RECORD_PATH)
-    const records = new MusicRecords(() => { throw new Error('no failure expected') })
-    await writeFile(file, JSON.stringify({ format: 1, pieces: [{ path: 'a.mp3', model: ELEVEN }, 5, { path: '', model: ACE }, { path: 'b.mp3' }] }))
-    await records.record(join(project, 'c.mp3'), ACE)
-    expect(JSON.parse(await readFile(file, 'utf8'))).toEqual({ format: 1, pieces: [{ path: 'a.mp3', model: ELEVEN }, { path: 'c.mp3', model: ACE }] })
-    for (const replaced of ['not json', JSON.stringify({ format: 2, pieces: [{ path: 'a.mp3', model: ELEVEN }] })]) {
-      await writeFile(file, replaced)
-      await records.record(join(project, 'music', 'd.mp3'), ACE)
-      expect(JSON.parse(await readFile(file, 'utf8'))).toEqual({ format: 1, pieces: [{ path: 'music/d.mp3', model: ACE }] })
-    }
-    const full = Array.from({ length: MAX_RECORDED_PIECES }, (_, index) => ({ path: `${String(index)}.mp3`, model: ELEVEN }))
-    await writeFile(file, JSON.stringify({ format: 1, pieces: full }))
-    await records.record(join(project, 'last.mp3'), ACE)
-    const pieces = (JSON.parse(await readFile(file, 'utf8')) as { pieces: Array<{ path: string }> }).pieces
-    expect([pieces.length, pieces[0]?.path, pieces.at(-1)?.path]).toEqual([MAX_RECORDED_PIECES, '1.mp3', 'last.mp3'])
-  })
-
-  it('reports a record it cannot write instead of failing, and records the next piece', async () => {
-    composition = await compose()
-    const project = join(composition.work, 'p')
-    await mkdir(join(project, MUSIC_RECORD_PATH), { recursive: true })
-    await writeFile(join(project, 'project.godot'), '')
-    const failures: unknown[] = []
-    const records = new MusicRecords(error => failures.push(error))
-    await expect(records.record(join(project, 'a.mp3'), ACE)).resolves.toBeUndefined()
-    expect(failures).toHaveLength(1)
-    await rm(join(project, MUSIC_RECORD_PATH), { recursive: true })
-    await records.record(join(project, 'b.mp3'), ACE)
-    expect(await recorded(project)).toEqual({ format: 1, pieces: [{ path: 'b.mp3', model: ACE }] })
-    expect(failures).toHaveLength(1)
   })
 })

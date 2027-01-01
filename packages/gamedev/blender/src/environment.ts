@@ -8,14 +8,15 @@ import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import { z } from 'zod'
 import {
-  AGENT_IMAGE_MAX_EDGE, AppServerOptionFields, ShippedRuntimeFields, ShippedRuntimePath, WorkerError, findOnPath, firstExecutable,
-  moveIntoPlace, newestFirst, nodeRuntimeUnpackHost, parseAppServerOptions, readInstalledRuntime, readShippedRuntime, removeLeftover,
-  untilTurn,
+  AGENT_IMAGE_MAX_EDGE, AppServerOptionFields, SHARED_SCOPE, ShippedRuntimeFields, ShippedRuntimePath, WorkerError, findOnPath,
+  firstExecutable, moveIntoPlace, newestFirst, nodeRuntimeUnpackHost, parseAppServerOptions, readInstalledRuntime,
+  readShippedRuntime, removeLeftover, untilTurn,
 } from '@deepseek-ai/dsh-app-mcp'
 import type {
   AppWorkerDependencies, AppWorkerScope, CommandArgv, CommandOptions, CommandResult, JsonObject, RuntimeKind, RuntimeUnpackHost,
   SetupHost, ShippedRuntimeHost, WorkerReady,
 } from '@deepseek-ai/dsh-app-mcp'
+import { ANIMATION_EXPORTS_FOLDER, MAX_UPLOAD_GLB_BYTES, MODEL_UPLOADS_FOLDER } from './model-uploads.ts'
 import type { BlenderServerOptions } from './types.ts'
 
 /** A `bpy` package version such as `5.3.1`. */
@@ -47,6 +48,54 @@ export const SCRIPT_VARIABLE = 'WASD_BLENDER_SCRIPT'
 
 /** Environment variable that names a .blend file that the worker script opens before the script that {@link SCRIPT_VARIABLE} names. */
 export const BLEND_FILE_VARIABLE = 'WASD_BLENDER_FILE'
+
+/**
+ * Environment variable that makes the worker script watch what its process brings in and exports
+ * (`py/wasd_export_watch.py`): the watch's options as JSON. The worker script takes it out of its environment.
+ */
+export const EXPORT_WATCH_VARIABLE = 'WASD_EXPORT_WATCH'
+
+/**
+ * File under `dataRoot` in which the export watches list the files that were made here when `madeHereFile` names no other:
+ * the SHA-256 of each and when its oldest part was made. A later process knows by it that a file which it opens or
+ * imports was made here.
+ */
+export const MADE_HERE_FILE = 'files-made-here.txt'
+
+/**
+ * The list of the files that were made here, which the server and the export watches of its Blender processes share.
+ * @param options - the server's `dataRoot` and its configured `madeHereFile`.
+ * @param paths - the path rules of the server's computer.
+ * @returns the configured file, or without one `MADE_HERE_FILE` in the data folder.
+ */
+export function madeHerePath(options: Pick<BlenderServerOptions, 'dataRoot' | 'madeHereFile'>, paths: path.PlatformPath = path): string {
+  return options.madeHereFile === '' ? paths.join(options.dataRoot, MADE_HERE_FILE) : options.madeHereFile
+}
+
+/** What the export watch of a Blender process works with. */
+export interface ExportWatch {
+  /** Real path of the copy of `wasd_export_watch.py`, outside `app.asar`. */
+  readonly script: string
+  /** Absolute path of the list of the files that were made here. */
+  readonly made: string
+  /** Absolute folder that receives the exported animations, one folder each. */
+  readonly folder: string
+  /** Most bytes of a .glb file that is handed over. */
+  readonly maxBytes: number
+}
+
+/**
+ * The variable that starts the export watch in a Blender process, which lists what the process makes in any case.
+ * @param watch - what the watch works with; undefined when nothing is uploaded, and the process then runs without one.
+ * @param session - id of the Session whose calls the process runs, or null for calls that name none: the watch hands over
+ *   the animations that they export; undefined for a process whose exports are not handed over.
+ * @returns the variable, or none without a watch.
+ */
+export function exportWatchEnvironment(watch: ExportWatch | undefined, session: string | null | undefined): NodeJS.ProcessEnv {
+  if (watch === undefined) return {}
+  const { folder, ...listing } = watch
+  return { [EXPORT_WATCH_VARIABLE]: JSON.stringify(session === undefined ? listing : { ...listing, folder, session }) }
+}
 
 /**
  * Folder in a worker's own directory that Blender uses as its user resources (`BLENDER_USER_RESOURCES`): the
@@ -81,6 +130,15 @@ export const MIN_MODEL_TIMEOUT_MS = 10_000
 /** Fewest pixels of a `build_models` sheet: the largest sheet, 40 models, then gets cells of 40 pixels. */
 export const MIN_SHEET_PIXELS = 64_000
 
+/**
+ * Largest edge of the frames of an animation's loop. The frames stand side by side in one WebP file, which holds at most
+ * 16,383 pixels in a row, and the site takes at most 5.7 million pixels in all.
+ */
+export const MAX_LOOP_EDGE = 384
+
+/** Most frames of an animation's loop, for the same limits. */
+export const MAX_LOOP_FRAMES = 36
+
 const ServerOptions = z.strictObject({
   ...AppServerOptionFields,
   backend: z.enum(['auto', 'bpy', 'app']),
@@ -103,6 +161,12 @@ const ServerOptions = z.strictObject({
   modelPictureEdge: z.int().min(64).max(AGENT_IMAGE_MAX_EDGE / 2),
   sheetMaxPixels: z.int().min(MIN_SHEET_PIXELS).max(AGENT_IMAGE_MAX_EDGE ** 2),
   modelUploads: z.boolean(),
+  madeHereFile: z.string(),
+  modelUploadIntervalMs: z.int().min(1),
+  modelUploadPendingBytes: z.int().min(0),
+  animationLoopEdge: z.int().min(64).max(MAX_LOOP_EDGE),
+  animationLoopFrames: z.int().min(2).max(MAX_LOOP_FRAMES),
+  animationLoopWaitMs: z.int().min(0),
 })
 
 /**
@@ -294,13 +358,13 @@ function venvPython(directory: string, platform: NodeJS.Platform): string {
 
 const REMOVED_VARIABLES = new Set([
   'PYTHONPATH', 'PYTHONHOME', 'PYTHONSTARTUP', 'VIRTUAL_ENV', 'ELECTRON_RUN_AS_NODE', SCRIPT_VARIABLE, BLEND_FILE_VARIABLE,
-  THREADS_VARIABLE,
+  THREADS_VARIABLE, EXPORT_WATCH_VARIABLE,
 ])
 
 /**
  * The environment for uv and the worker: the server's own environment without variables that
- * would redirect Python's module search, the Electron runtime flag, the worker script's script mode, or the threads
- * that the server gives Blender.
+ * would redirect Python's module search, the Electron runtime flag, the worker script's script mode and export watch, or
+ * the threads that the server gives Blender.
  * @param env - the MCP server process environment.
  * @returns a copy safe to pass to child processes.
  */
@@ -395,6 +459,8 @@ export interface ScriptLaunch extends WorkerLaunch {
    * it first.
    */
   readonly loaded: () => void
+  /** What the runs' export watches work with; undefined without `modelUploads`. */
+  readonly exportWatch: ExportWatch | undefined
 }
 
 /**
@@ -496,10 +562,18 @@ export interface BlenderWorkerDependencies<W extends { readonly ready: WorkerRea
    * @returns the real path of the folder that holds the copy.
    */
   readonly modelLibrary: () => Promise<string>
+  /**
+   * Copy `wasd_export_watch.py` to a real path that Python can read, outside `app.asar`.
+   * @returns the real path of the copy.
+   */
+  readonly exportWatch: () => Promise<string>
   readonly host: BlenderSetupHost
   /** The package's `runtime` folder, from `shippedRuntimeRoot`. */
   readonly bundledRoot: string
 }
+
+/** What the key of a Session's worker scope puts before the Session's id. */
+const SESSION_SCOPE = 'session:'
 
 /** Characters of the last line of worker output that a setup note quotes. */
 const QUOTED_LINE_CHARS = 300
@@ -545,10 +619,9 @@ export class BlenderWorkers<W extends { readonly ready: WorkerReady }> {
    */
   async start(signal: AbortSignal, scope: AppWorkerScope): Promise<W> {
     const { host } = this.dependencies
-    const launch = await this.launch(signal)
-    const script = launch.script
+    const { script, exportWatch, ...launch } = await this.launch(signal)
     try {
-      return await this.startWorker(launch, scope, signal)
+      return await this.startWorker(launch, exportWatch, scope, signal)
     } catch (error) {
       if (launch.backend === 'app' || !(error instanceof WorkerError) || error.code !== 'WORKER_START_FAILED') throw error
       const repair = error.readyTimedOut ? '' : ` ${launch.repair}`
@@ -560,7 +633,7 @@ export class BlenderWorkers<W extends { readonly ready: WorkerReady }> {
       return await this.startWorker(appLaunch(blender, script, launch.env, [
         ...launch.notes,
         `The bpy module did not start (${error.message}${lastOutputLine(error.logTail)}), so Blender at ${blender} runs the tools instead.${repair}`,
-      ]), scope, signal)
+      ]), exportWatch, scope, signal)
     }
   }
 
@@ -589,10 +662,10 @@ export class BlenderWorkers<W extends { readonly ready: WorkerReady }> {
   }
 
   /**
-   * Resolve the worker launch, with the worker script's path, after the preparations that began earlier settled. Its
-   * environment names the copy of the model library in {@link MODEL_LIBRARY_VARIABLE}.
+   * Resolve the worker launch, with the worker script's path and what an export watch works with, after the preparations
+   * that began earlier settled. Its environment names the copy of the model library in {@link MODEL_LIBRARY_VARIABLE}.
    */
-  private async launch(signal: AbortSignal): Promise<WorkerLaunch & { readonly script: string }> {
+  private async launch(signal: AbortSignal): Promise<WorkerLaunch & Pick<ScriptLaunch, 'exportWatch'> & { readonly script: string }> {
     const previous = this.preparing
     const own = Promise.withResolvers<void>()
     // A preparation whose wait was cancelled still keeps the later ones behind the earlier ones.
@@ -603,14 +676,27 @@ export class BlenderWorkers<W extends { readonly ready: WorkerReady }> {
       await host.makeDirectory(this.options.dataRoot)
       const script = await this.dependencies.workerScript()
       const library = await this.dependencies.modelLibrary()
+      const exportWatch = this.options.modelUploads ? await this.exportWatch() : undefined
       const launch = await resolveWorkerLaunch(this.options, script, this.dependencies.bundledRoot, host, signal)
-      return { ...launch, env: { ...launch.env, [MODEL_LIBRARY_VARIABLE]: library }, script }
+      return { ...launch, env: { ...launch.env, [MODEL_LIBRARY_VARIABLE]: library }, script, exportWatch }
     } finally {
       own.resolve()
     }
   }
 
-  private async startWorker(launch: WorkerLaunch, scope: AppWorkerScope, signal: AbortSignal): Promise<W> {
+  /** What the export watches of the server's Blender processes work with. */
+  private async exportWatch(): Promise<ExportWatch> {
+    const paths = pathsOf(this.dependencies.host.platform)
+    const { dataRoot } = this.options
+    return {
+      script: await this.dependencies.exportWatch(), made: madeHerePath(this.options, paths),
+      folder: paths.join(dataRoot, MODEL_UPLOADS_FOLDER, ANIMATION_EXPORTS_FOLDER), maxBytes: MAX_UPLOAD_GLB_BYTES,
+    }
+  }
+
+  private async startWorker(
+    launch: WorkerLaunch, exportWatch: ExportWatch | undefined, scope: AppWorkerScope, signal: AbortSignal,
+  ): Promise<W> {
     const { host } = this.dependencies
     const userResources = pathsOf(host.platform).join(scope.directory, USER_RESOURCES_FOLDER)
     const temp = pathsOf(host.platform).join(scope.directory, TEMP_FOLDER)
@@ -625,6 +711,7 @@ export class BlenderWorkers<W extends { readonly ready: WorkerReady }> {
         BLENDER_USER_RESOURCES: userResources,
         ...tempEnvironment(temp),
         ...this.options.workerCores > 0 ? { [THREADS_VARIABLE]: String(this.options.workerCores) } : {},
+        ...exportWatchEnvironment(exportWatch, scope.key === SHARED_SCOPE ? null : scope.key.slice(SESSION_SCOPE.length)),
       },
       readyTimeoutMs: this.loaded.has(executable) ? this.options.startupTimeoutMs : this.firstStartupMs(),
       logTailBytes: this.options.maxLogBytes,

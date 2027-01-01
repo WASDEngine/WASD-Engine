@@ -187,6 +187,8 @@ describe('WASD Engine Plugins composition', () => {
   it('releases through the tool to the signed-in account\'s game, asks before a copied project folder adds to it, and shares privately with downloads', async () => {
     const { ctx, root, toolNames, call } = await compose({})
     const checked: string[] = []
+    const counted: string[] = []
+    ctx.provide('assetLibrary', { released: (project: string) => { counted.push(project); return Promise.resolve() } } as never)
     const site = gamesSite('token-1')
     vi.stubGlobal('fetch', site.fetch)
     cleanups.push(async () => { vi.unstubAllGlobals() })
@@ -278,6 +280,8 @@ describe('WASD Engine Plugins composition', () => {
     expect(text(stopped)).toContain('Nothing was released: the Web check found problems that stop a release, so players could not play this build in a browser.')
     expect(text(stopped)).toContain('Problems that stop a release: the game did not start.')
     expect(site.games.size).toBe(2)
+    // The Asset Library hears of each version that went out, and of none that was refused or stopped.
+    expect(counted).toEqual(['space', 'space copy', 'space copy', 'space'].map(name => join(root, name)))
   })
 
   it('stops a release whose Web check found problems, and shows the Session\'s model the check\'s screenshot after the failure', async () => {

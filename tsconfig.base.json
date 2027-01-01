@@ -598,6 +598,7 @@
       "@deepseek-ai/dsh-app-cast": ["./packages/computer-use/app-cast/src"],
       "@deepseek-ai/dsh-app-mcp": ["./packages/gamedev/app-mcp/src"],
       "@deepseek-ai/dsh-art-references": ["./packages/gamedev/art-references/src"],
+      "@deepseek-ai/dsh-asset-library": ["./packages/gamedev/asset-library/src"],
       "@deepseek-ai/dsh-atomic-write": ["./packages/util/atomic-write/src"],
       "@deepseek-ai/dsh-attachment": ["./packages/attachment/attachment/src"],
       "@deepseek-ai/dsh-attachment-local": ["./packages/attachment/attachment-local/src"],

@@ -243,6 +243,7 @@
     "@deepseek-ai/dsh-godot": "workspace:*",
     "@deepseek-ai/dsh-image-generation": "workspace:*",
     "@deepseek-ai/dsh-art-references": "workspace:*",
+    "@deepseek-ai/dsh-asset-library": "workspace:*",
     "@deepseek-ai/dsh-graphics-review": "workspace:*",
     "@deepseek-ai/dsh-devlog": "workspace:*",
     "@deepseek-ai/dsh-project-history": "workspace:*",

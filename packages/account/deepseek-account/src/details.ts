@@ -3,6 +3,7 @@ import { z } from 'zod'
 import type { AccountDetails, AccountProfile, AccountUserId } from './types.ts'
 import { AccountUnauthorizedError, PlatformAuthError, requestAccount } from './protocol.ts'
 import { allowance, projectAllowance, projectReferral, referral } from './wasdengine-allowance.ts'
+import { assetLibrary, projectAssetLibrary } from './wasdengine-asset-library.ts'
 import { gameServers, projectGameServers } from './wasdengine-game-servers.ts'
 
 const user = z.object({
@@ -16,10 +17,12 @@ const decimal = /^-?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i
 const wallet = z.object({
   currency: z.enum(['CNY', 'USD']), balance: z.string().regex(decimal),
 })
-// WASD Engine: the WASD Engine account service reports its allowance and the referral link (wasdengine-allowance.ts)
-// and the account's game servers (wasdengine-game-servers.ts) beside the wallets.
+// WASD Engine: the WASD Engine account service reports its allowance and the referral link (wasdengine-allowance.ts),
+// the account's game servers (wasdengine-game-servers.ts), and its choice about the Asset Library
+// (wasdengine-asset-library.ts) beside the wallets.
 const summary = z.object({
   normal_wallets: z.array(wallet), bonus_wallets: z.array(wallet), allowance, referral, game_servers: gameServers,
+  asset_library: assetLibrary,
 })
 /** Project Platform user data without retaining credentials or unneeded fields.
  * @param value - current or exchange user response.
@@ -60,7 +63,7 @@ const queries: { [K in keyof AccountDetails]: {
   }) },
   balance: { path: '/api/v0/users/get_user_summary', parse: (value, origin) => {
     const parsed = accountPayload(summary, value, 'balance')
-    const { allowance: left, referral: shared, game_servers: reported } = parsed
+    const { allowance: left, referral: shared, game_servers: reported, asset_library: library } = parsed
     const link = shared === undefined ? undefined : projectReferral(shared, origin)
     const servers = reported === undefined ? undefined : projectGameServers(reported)
     return {
@@ -68,6 +71,7 @@ const queries: { [K in keyof AccountDetails]: {
       ...(left === undefined ? {} : { allowance: projectAllowance(left, origin) }),
       ...(link === undefined ? {} : { referral: link }),
       ...(servers === undefined ? {} : { gameServers: servers }),
+      ...(library === undefined ? {} : { assetLibrary: projectAssetLibrary(library) }),
     }
   } },
 }

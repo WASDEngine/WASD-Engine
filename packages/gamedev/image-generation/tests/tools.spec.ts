@@ -1,14 +1,17 @@
 /**
  * The image tool's single images as a Session's agent calls it: the real tool runtime and executor run each call
  * against a fake WASD Engine API with the account's token, the image lands in the Session's working directory, and
- * the result shows the image itself to a model that sees images. The API client tells a request that was never sent
+ * the result shows the image itself to a model that sees images. Each request names the file of the game project that
+ * its image is for by a code alone. The API client tells a request that was never sent
  * from one the API may have charged, and a 502 or 504 that the API made itself from one that a server on the way
  * answered, also when an error's body breaks off; its time limit covers the wait for the answer and not the image's
  * download; and the set runner learns what each failure means.
  */
+import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
+import { assetFileHeaders } from '@deepseek-ai/dsh-game-mcp/kit'
 import sharp from 'sharp'
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { classifyFailure, ImageApi, ImageRequestError } from '../src/api.ts'
@@ -86,7 +89,7 @@ describe('image_generate with prompt and path', () => {
       format: 'png', width: 1024, height: 1024, replaced: false, images: [], aspectRatio: '1:1', size: '1K', model: 'gemini-nano-banana-3',
     })
     expect(current.api.requests).toEqual([{
-      method: 'POST', path: '/v1/images/generate', token: TOKEN,
+      method: 'POST', path: '/v1/images/generate', token: TOKEN, madeHere: expect.any(String) as string,
       body: { prompt: 'A red health potion, flat magenta background', images: [], aspect_ratio: '1:1', size: '1K' },
     }])
     expect(current.account.resolved).toEqual([`${current.api.origin}/v1/images/generate`])
@@ -242,6 +245,26 @@ describe('image_generate with prompt and path', () => {
       const { prompt: _prompt, images: _images, ...body } = current.api.requests.at(-1)?.body ?? {}
       expect(body, String(args.path)).toEqual(asked)
     }
+  })
+
+  it('names the file of a game project that each image is for by its code, the same each time it is made, and no file outside a project', async () => {
+    const current = await composed()
+    const make = async (args: Record<string, unknown>): Promise<void> => {
+      const result = await callTool(current, 'image_generate', args)
+      expect(result.isError, text(result)).toBe(false)
+    }
+    await make({ prompt: 'a coin', path: 'art/coin.png' })
+    await mkdir(join(current.work, '.wasdengine'), { recursive: true })
+    await writeFile(join(current.work, '.wasdengine', 'project.json'), JSON.stringify({ format: 1, id: randomUUID() }))
+    await make({ prompt: 'a coin', path: 'art/coin.png', replace: true })
+    await make({ prompt: 'a shinier coin', path: 'art/coin.png', replace: true })
+    await make({ folder: 'art', items: [{ path: 'gem.png', prompt: 'a gem' }] })
+    const codeOf = async (file: string): Promise<string | undefined> => (await assetFileHeaders(join(current.work, 'art', file)))['x-wasd-asset-file']
+    const [coin, gem] = [await codeOf('coin.png'), await codeOf('gem.png')]
+    expect(coin).toMatch(/^[0-9a-f]{64}$/u)
+    expect(current.api.requests.map(request => request.savedTo)).toEqual([undefined, coin, coin, gem])
+    // The code is all that the API learns of where the file lies.
+    for (const { body } of current.api.requests) expect(Object.keys(body).toSorted()).toEqual(['aspect_ratio', 'images', 'prompt', 'size'])
   })
 
   it('saves an image that came back at the size and type asked for as the API returned it, with every mark in the file', async () => {
@@ -482,7 +505,7 @@ describe('image_generate with prompt and path', () => {
       .toThrow('Image generation plugin: batchTimeoutMs (360000) must exceed generationTimeoutMs (330000) by more than 30000')
     expect(() => ImageGeneration.Config({ dataRoot: '/data', sheetEnlargeEdge: 0 })).toThrow()
     expect(ImageGeneration.Config({ dataRoot: '/data' })).toEqual({
-      apiOrigin: 'https://api.wasdengine.com', dataRoot: '/data', generationTimeoutMs: 330_000, batchTimeoutMs: 900_000, maxItems: 48,
+      apiOrigin: 'https://api.wasdengine.com', dataRoot: '/data', madeHereFile: '', generationTimeoutMs: 330_000, batchTimeoutMs: 900_000, maxItems: 48,
       maxConcurrent: 4, busyRetries: 5, busyWaitMs: 120_000, keepDays: 7, previewEdge: 1024, sheetEnlargeEdge: 256,
     })
   })

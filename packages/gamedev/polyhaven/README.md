@@ -27,14 +27,16 @@ The Poly Haven plugin lets the agent find assets for a game in [Poly Haven](http
 
 ### Default composition
 
-The WASDEngine overlay [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasdengine/game-tools.cordis.patch.yml) inserts the row `polyhaven` into every Web and Desktop profile, without configuration:
+The WASDEngine overlay [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasdengine/game-tools.cordis.patch.yml) inserts the row `polyhaven` into every Web and Desktop profile, with the list of the files that WASD Engine's tools made or downloaded on this computer:
 
 ```yaml
 - id: polyhaven
   name: '@deepseek-ai/dsh-polyhaven'
+  config:
+    madeHereFile: !!js dshHomePath('files-made-here.txt')
 ```
 
-The Plugins page's Game tools tab lists the row with the Poly Haven logo, and its switch turns it off with `- id: polyhaven` and `disabled: true` in the profile patch. Activation makes no request; the first search reads Poly Haven's asset list. The plugin needs the `tools` and `workingDirectory` services. With the `attachments` and `llm` services it shows preview images to a Session whose model accepts images, and with the `gameMcp` service of [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.md) it offers its tools to connected agents.
+The Plugins page's Game tools tab lists the row with the Poly Haven logo, and its switch turns it off with `- id: polyhaven` and `disabled: true` in the profile patch. Activation makes no request, and fails for a relative `madeHereFile`; the first search reads Poly Haven's asset list. The plugin needs the `tools` and `workingDirectory` services. With the `attachments` and `llm` services it shows preview images to a Session whose model accepts images, and with the `gameMcp` service of [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.md) it offers its tools to connected agents.
 
 | Field | Default | Meaning |
 |---|---|---|
@@ -44,6 +46,7 @@ The Plugins page's Game tools tab lists the row with the Poly Haven logo, and it
 | `downloadTimeoutMs` | `600000` | Time limit of one `polyhaven_download` call |
 | `maxDownloadBytes` | `1073741824` | Largest total size of the files of one download, 1 GiB |
 | `catalogMaxAgeMs` | `43200000` | How long the asset list stays in memory, 12 hours, the time the API allows caches to keep it; 0 reads it for every search |
+| `madeHereFile` | `''` | Absolute path of the list of the files that WASD Engine's tools made on this computer ([helpers for game tool plugins](../game-mcp/README.md#helpers-for-game-tool-plugins)), which gets every file of a download as one that may go to everyone, so that a model with a CC0 texture on it can still go into the account's Asset Library; empty, nothing is listed |
 
 ### The tools
 
@@ -125,7 +128,7 @@ The Session's agent sees `polyhaven_search`, with the optional `query`, `type`, 
 
 #### Token effect
 
-The three declarations come to about 3,100 characters of JSON; the provider's line adds about 100 characters to the MCP server's instructions, and its guide, about 850, comes in the result of `search_game_tools` with `plugin` `polyhaven`.
+The three declarations come to about 3,100 characters of JSON; the provider's line adds about 90 characters to the MCP server's instructions, and its guide, about 850, comes in the result of `search_game_tools` with `plugin` `polyhaven`.
 
 #### KV Cache effect
 

@@ -485,6 +485,28 @@ export interface AccountGameServers {
   /** The servers, the unused ones first; the service lists the first 20 entries. Never empty. */
   readonly servers: readonly AccountGameServer[]
 }
+/** WASD Engine: whether the account contributes the assets it generates to the Asset Library, and what that takes off. */
+export interface AccountAssetLibrary {
+  /**
+   * True while the account shares the assets it generates, false once its owner said no, and null until its owner was
+   * asked. A change counts only for the assets made after it: shared ones stay shared.
+   */
+  readonly contributes: boolean | null
+  /** The percentage, 0 to 100, that an account that contributes pays less for its AI usage. */
+  readonly discountPercent: number
+}
+/** WASD Engine: what the service offers an account for contributing to the Asset Library, readable without a sign-in. */
+export interface AccountAssetLibraryOffer {
+  /** The percentage, 0 to 100, that an account that contributes pays less for its AI usage. */
+  readonly discountPercent: number
+}
+/** WASD Engine: a small square picture of an asset that accounts share in the Asset Library, readable without a sign-in. */
+export interface AccountAssetLibraryPicture {
+  /** The picture, which stands still: a `data:` URL of a WebP file. */
+  readonly still: string
+  /** What an animation looks like as it moves, again and again: a `data:` URL of an AVIF file. Absent for any other asset. */
+  readonly loop?: string
+}
 /** WASD Engine: the outcome of switching auto recharge on or off, or of saving when it charges and how much. */
 export interface AccountAutoRechargeChange {
   /** Whether auto recharge is on now. */
@@ -504,7 +526,7 @@ export type AccountUsageResetOutcome = 'used' | 'full' | 'already' | 'none'
 /** Independent query outcomes allow profile and balance failures to render separately. */
 export interface AccountDetails {
   readonly profile: { readonly status: 'ready'; readonly value: AccountProfile } | { readonly status: 'failed' }
-  readonly balance: { readonly status: 'ready'; readonly value: readonly AccountWallet[]; readonly bonusWallets: readonly AccountWallet[]; readonly allowance?: AccountAllowance; readonly referral?: AccountReferral; readonly gameServers?: AccountGameServers } | { readonly status: 'failed' }
+  readonly balance: { readonly status: 'ready'; readonly value: readonly AccountWallet[]; readonly bonusWallets: readonly AccountWallet[]; readonly allowance?: AccountAllowance; readonly referral?: AccountReferral; readonly gameServers?: AccountGameServers; readonly assetLibrary?: AccountAssetLibrary } | { readonly status: 'failed' }
 }
 
 /** Opaque string notification identity; stable across devices, sign-ins, and languages. */

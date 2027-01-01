@@ -6,10 +6,12 @@
  * WASD Engine's MCP server, whose preview images travel as image bytes.
  * @module @deepseek-ai/dsh-ambientcg/src/tools
  */
+import { join } from 'node:path'
 import type { AttachmentId, ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import {
-  ATTACHED_IMAGE_SCHEMA, checkedInteger, kilobytes, savedCounts, shownPreview, textBlocks, WRITTEN_FILES_SCHEMA, type PreviewSurface,
+  ATTACHED_IMAGE_SCHEMA, checkedInteger, FREE_FOR_EVERYONE, kilobytes, savedCounts, shownPreview, textBlocks, WRITTEN_FILES_SCHEMA,
+  type MadeHereFiles, type PreviewSurface,
 } from '@deepseek-ai/dsh-game-mcp/kit'
 import { defineTool, ToolArgsError, type InferValue, type ToolDefinition, type ToolRunContext } from '@deepseek-ai/dsh-tools'
 import { ASSET_ID_PATTERN, KINDS, type AmbientCgApi } from './api.ts'
@@ -93,6 +95,8 @@ export interface AmbientCgToolHost {
   readonly archives: Map<string, AmbientCgArchiveListing>
   /** The folders that the plugin's running downloads created, each with how many of them hold it. */
   readonly folders: Map<string, number>
+  /** The list of the files that WASD Engine's tools made or that are free for everyone, as every download is. */
+  readonly madeHere: MadeHereFiles
   /**
    * The download folder of one call.
    * @param requested - the folder the call names: absolute, or relative to the calling Session's working directory;
@@ -515,6 +519,7 @@ export function ambientCgToolDefinitions(host: AmbientCgToolHost, surface: Ambie
         if (isStaleListing(error)) host.api.forget(asset.id)
         throw error
       })
+      await host.madeHere.addFiles(saved.files.map(file => join(directory, ...file.path.split('/'))), FREE_FOR_EVERYONE)
       return {
         id: asset.id,
         name: asset.title,

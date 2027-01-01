@@ -2773,7 +2773,7 @@
     "7f2e25153a009e01a4eeb5867101330428b3fd9a4748e92ec511fa33cdfad0ba": 1
   },
   "packages/gamedev/graphics-review/src/prompt.ts": {
-    "4fdebc0f268f3bc349d091c387917a87d877ef3c801347a97e6302e667f37af6": 3
+    "4fdebc0f268f3bc349d091c387917a87d877ef3c801347a97e6302e667f37af6": 2
   },
   "packages/gamedev/graphics-review/tests/composition.ts": {
     "715e9f2eea3430b9d9a3a489e4af64f181575e82e86e822da92ae38e89fc078b": 1,
@@ -2820,9 +2820,6 @@
     "450ef201fb790ee99654220f7c9adde1bd5791a4afbfafe1d9299ae05a9dd736": 1,
     "bc5b7c99e8c733fb60f10a68e7a6451aa7e8a395a33a9ed53fcded12ebe0e695": 1,
     "e5760373776c72ae46aba6e6c542ad87038a0bc8aeba6d7f9a66c809f9d5db54": 1
-  },
-  "packages/gamedev/ui-game-assets/src/client/AssetsTab.tsx": {
-    "678e405efae4206e45d75eceb3392739a4e3d46ef0304ef324a8b14c61a4f773": 1
   },
   "packages/gamedev/ui-game-assets/src/client/godot.ts": {
     "7e998bee6177587aaf0860146965e96cd743e74577fabe465c970ed5c89cc545": 1

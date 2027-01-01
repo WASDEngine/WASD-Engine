@@ -4,6 +4,7 @@
  */
 import { expect, it } from 'vitest'
 import { z } from 'zod'
+import { MadeHereFiles } from '@deepseek-ai/dsh-game-mcp/kit'
 import { ModelHandOvers } from '../src/model-uploads.ts'
 import { SourceCopies } from '../src/models.ts'
 import { PATH_ARGUMENTS, PATH_MAX } from '../src/paths.ts'
@@ -16,7 +17,7 @@ const tools = blenderTools({
 }, { run: unused, runAndRead: unused }, {
   executePreviewEdge: 512, executePreviewMaxEdge: 768, modelTimeoutMs: 300_000, modelPictureEdge: 384, sheetMaxPixels: 1_150_000,
   modelUploads: false,
-}, new SourceCopies(), new ModelHandOvers('/data'))
+}, new SourceCopies(), new ModelHandOvers('/data', new MadeHereFiles('')))
 
 /** The part of a JSON Schema that this spec reads. */
 interface Schema {

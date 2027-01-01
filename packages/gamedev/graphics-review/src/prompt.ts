@@ -38,7 +38,7 @@ const WHAT = 'graphics_review sends an image to a specialized graphics expert re
  * which refuses a review past them.
  */
 const WHEN = 'Use it only for graphics you make yourself, such as a model, texture, sprite, animation, UI, lighting, effect, or level that '
-  + 'you build, draw, or generate, and never for assets you download, such as from Poly Haven, ambientCG, or the web, on their own or for '
+  + 'you build, draw, or generate, and never for assets you download, such as from the Asset Library, Poly Haven, ambientCG, or the web, on their own or for '
   + 'work that only adds them to the game. Review related work together as one batch on one image, such as the sheet of a batch of models, '
   + 'a sheet of icons, or a sheet of the game\'s menu screens, with kind batch, exactly three times: when the whole batch exists, then after '
   + 'you make the changes of the first and of the second review, each time with a new image of the whole batch, the same work, and previous '
@@ -121,6 +121,7 @@ function listed(items: readonly string[]): string {
  */
 export function reviewerPrompt(addons: readonly ReviewAddon[], tools: readonly string[]): string {
   const has = (prefix: string): boolean => tools.some(name => name.startsWith(prefix))
+  const library = has('library_')
   const polyhaven = has('polyhaven_')
   const ambientcg = has('ambientcg_')
   const image = has('image_generate')
@@ -129,7 +130,7 @@ export function reviewerPrompt(addons: readonly ReviewAddon[], tools: readonly s
   const buildModels = tools.includes('mcp__wasd_blender__build_models')
   const references = has('reference_search')
   const offered = tools.includes('game_addons') ? addons.filter(addon => addon.host === 'godot' || blender) : []
-  const downloads = polyhaven || ambientcg
+  const downloads = library || polyhaven || ambientcg
   const kit = [
     ...blender ? ['a headless Blender'] : [], ...image ? ['image generation'] : [],
     ...offered.length === 0 ? [] : ['a catalog of tested add-ons'],
@@ -138,10 +139,14 @@ export function reviewerPrompt(addons: readonly ReviewAddon[], tools: readonly s
     ...downloads ? ['an asset to download when one suits the game\'s art style'] : [],
     ...image ? [`${downloads ? 'then ' : ''}generated 2D art over art drawn by hand or in code`] : [],
   ]
+  const firstChoice = 'the first choice when one suits the game\'s art style'
+  const afterLibrary = library ? 'for what the Asset Library lacks' : firstChoice
+  const afterPolyhaven = polyhaven ? 'for surfaces that Poly Haven lacks' : afterLibrary
   const lines = [
-    ...polyhaven ? ['- polyhaven_* (Poly Haven): free CC0 HDRI skies, PBR textures, and models, the first choice when one suits the game\'s art style.'] : [],
+    ...library ? [`- library_* (the Asset Library): models, animated models, sprites, UI pieces, and textures that other people made with WASD Engine, ${firstChoice}.`] : [],
+    ...polyhaven ? [`- polyhaven_* (Poly Haven): free CC0 HDRI skies, PBR textures, and models, ${afterLibrary}.`] : [],
     ...ambientcg
-      ? [`- ambientcg_* (ambientCG): more than 2,000 free CC0 PBR materials, with decals, leaf atlases, and HDRI skies, ${polyhaven ? 'for surfaces that Poly Haven lacks' : 'the first choice when one suits the game\'s art style'}.`]
+      ? [`- ambientcg_* (ambientCG): more than 2,000 free CC0 PBR materials, with decals, leaf atlases, and HDRI skies, ${afterPolyhaven}.`]
       : [],
     ...image
       ? ['- image_generate: concept art, sprites, textures, UI pieces, icons, and backgrounds, made from references, a whole set in one call with transparent backgrounds and exact sizes. Prefer it to drawing 2D art in code.']

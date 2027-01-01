@@ -658,6 +658,13 @@ const SERVICE_ROLES: ServiceRole[] = [
     note: 'Saves a version of each game project\'s files around every agent turn in a Git store of its own, restores versions and undoes turns from the History tab, and, while an account is signed in, uploads the versions to the account and brings a newer version from another computer, through the History tab\'s and Continue a game\'s Remote.',
   },
   {
+    key: 'assetLibrary',
+    pkg: 'asset-library',
+    title: 'Asset Library: search, downloads, and reports',
+    mode: 'service',
+    note: 'Finds assets that people made with WASD Engine and contributed, and saves them into game projects with a record of each, through the library_* tools of every Session and of the game MCP server and the Asset Library tab\'s Remote, while the WASD Engine site opens the library to the signed-in account.',
+  },
+  {
     key: 'typert',
     pkg: 'typert-registry',
     title: 'Runtime type registry',

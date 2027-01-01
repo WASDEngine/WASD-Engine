@@ -6,6 +6,7 @@
  * MCP server, whose preview images travel as image bytes.
  * @module @deepseek-ai/dsh-polyhaven/src/tools
  */
+import { join } from 'node:path'
 import type { AttachmentId, ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
@@ -16,7 +17,8 @@ import { PolyHavenError, requestStatus } from './errors.ts'
 import { downloadOptions, MAP_FORMATS, planDownload, type DownloadOptions } from './files.ts'
 import type { PolyHavenAsset, PolyHavenAssetKind } from './types.ts'
 import {
-  ATTACHED_IMAGE_SCHEMA, checkedInteger, savedCounts, shownPreview, WRITTEN_FILES_SCHEMA, type PreviewSurface,
+  ATTACHED_IMAGE_SCHEMA, checkedInteger, FREE_FOR_EVERYONE, savedCounts, shownPreview, WRITTEN_FILES_SCHEMA, type MadeHereFiles,
+  type PreviewSurface,
 } from '@deepseek-ai/dsh-game-mcp/kit'
 
 /** License of every Poly Haven asset, as an SPDX identifier. */
@@ -58,6 +60,8 @@ export interface PolyHavenToolHost {
   readonly downloadTimeoutMs: number
   /** The folders that the plugin's running downloads created, each with how many of them hold it. */
   readonly folders: Map<string, number>
+  /** The list of the files that WASD Engine's tools made or that are free for everyone, as every download is. */
+  readonly madeHere: MadeHereFiles
   /**
    * The download folder of one call.
    * @param requested - the folder the call names: absolute, or relative to the calling Session's working directory;
@@ -514,6 +518,7 @@ export function polyHavenToolDefinitions(host: PolyHavenToolHost, surface: PolyH
         folders: host.folders,
         signal: exec.signal,
       })
+      await host.madeHere.addFiles(files.map(file => join(directory, ...file.path.split('/'))), FREE_FOR_EVERYONE)
       return {
         id: asset.id,
         name: asset.name,

@@ -6,7 +6,7 @@
  * WASD Engine API, which charges the signed-in account's plan: ElevenLabs speaks, and the API chooses the model of each
  * sound effect and piece of music, Stable Audio or ACE Music on WASD Engine's own servers or one of ElevenLabs'. A
  * result of ACE Music's credits it, also when the call ends in an error after it saved the piece, and the project's
- * music record (`./music-record.ts`) keeps the model of each piece. One set of definitions serves one
+ * music record (the kit's `MusicRecords`) keeps the model of each piece. One set of definitions serves one
  * {@link ElevenLabsToolSurface}: the Session's own agent, whose clones the user confirms in WASD Engine's approval
  * prompt, or agents connected through WASD Engine's MCP server, which confirm with their own user.
  * @module @deepseek-ai/dsh-elevenlabs/src/tools
@@ -18,10 +18,11 @@ import { defineTool, type InferValue, type ToolDefinition, type ToolRunContext }
 import { AudioRequestError, generateWithin, type AudioApi, type CloneSample, type VoiceQuery } from './api.ts'
 import { CONSENT_STATEMENT_VERSION } from './consent.ts'
 import { argumentError, checkedFiles } from './errors.ts'
-import type { MusicRecords } from './music-record.ts'
 import { FINISH_MARGIN_MS, soundEffectDefinition } from './sound-effect.ts'
 import type { ElevenLabsAudioFormat, ElevenLabsAudioKind, MusicResultMeta } from './types.ts'
-import { kilobytes, namedFileSize, replaceableFile, textBlocks, writeWhole, type SetLimiter } from '@deepseek-ai/dsh-game-mcp/kit'
+import {
+  assetPurpose, kilobytes, namedFileSize, replaceableFile, textBlocks, writeWhole, type MusicRecords, type SetLimiter,
+} from '@deepseek-ai/dsh-game-mcp/kit'
 
 /** Longest text one `elevenlabs_speech` call speaks. */
 export const MAX_SPEECH_CHARACTERS = 5000
@@ -318,7 +319,7 @@ async function generateFile(
   making.add(key)
   try {
     const replaced = await checkedFiles(exec.signal, () => replaceableFile(path, file, replace))
-    const audio = await generateWithin(host.api, kind, { ...body, format }, exec.signal, limitMs)
+    const audio = await generateWithin(host.api, kind, { ...body, format }, exec.signal, limitMs, path)
     await writeWhole(path, audio.data)
     await saved?.(path, audio.model)
     return { value: { path, file, format, durationMs: audio.durationMs, bytes: audio.data.byteLength, replaced }, model: audio.model }
@@ -515,6 +516,7 @@ export function elevenLabsToolDefinitions(host: ElevenLabsToolHost, surface: Ele
     parameters: {
       prompt: { type: 'string', required: true, description: `What the music is, at most ${MAX_PROMPT_CHARACTERS} characters.` },
       path: { type: 'string', required: true, description: `${pathDescription} Ends in .mp3.` },
+      purpose: { type: 'string', description: 'Always give it: what the game needs this piece for, in one sentence, such as "Plays while the player explores the ruins".' },
       duration_seconds: { type: 'number', description: 'Length from 3 to 300 seconds. Default: the length that prompt gives, or one that suits the piece.' },
       instrumental: { type: 'boolean', description: 'Leave out vocals. Default: false.' },
       replace: replaceParameter,
@@ -528,7 +530,12 @@ export function elevenLabsToolDefinitions(host: ElevenLabsToolHost, surface: Ele
     async execute(args, exec) {
       const prompt = checkedText(args.prompt, 'prompt', MAX_PROMPT_CHARACTERS)
       const instrumental = args.instrumental === true
-      const body = { prompt, instrumental, ...optional('duration_seconds', inRange(args.duration_seconds, 'duration_seconds', 3, 300)) }
+      const body = {
+        prompt,
+        instrumental,
+        ...optional('duration_seconds', inRange(args.duration_seconds, 'duration_seconds', 3, 300)),
+        ...optional('purpose', assetPurpose(args.purpose)),
+      }
       const format = formatOf(args.path, ['mp3'])
       const record = (path: string, model: string): Promise<void> => host.music.record(path, model)
       const { value, model } = await generateFile(host, making, 'music', host.musicTimeoutMs, args.path, format, args.replace === true, body, exec, record)

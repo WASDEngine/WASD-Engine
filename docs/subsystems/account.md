@@ -137,6 +137,37 @@ Account login, credentials, and client-safe Remote operations.
 @Remote async resubscribe(shown: AccountCancelledPlan, client: AccountClientMetadata): Promise<AccountResubscribed | null>
 
 /**
+ * WASD Engine: what the account service offers an account that contributes the assets it generates to the Asset
+ * Library, which it says without a sign-in, so that the introduction can ask before the account signs in.
+ * `wasdengine-asset-library.ts` validates the reply.
+ * @param client - identity of the requesting UI for this call.
+ * @returns what contributing takes off, or null while the service asks nobody, as DeepSeek's own platform never does.
+ */
+@Remote async getAssetLibraryOffer(client: AccountClientMetadata): Promise<AccountAssetLibraryOffer | null>
+
+/**
+ * WASD Engine: small pictures of assets that accounts share in the Asset Library, which the account service picks and
+ * gives without a sign-in, for the preview beside the question whether to contribute. `wasdengine-asset-library.ts`
+ * validates the reply.
+ * @param client - identity of the requesting UI for this call.
+ * @returns the pictures, those of animations with a loop, in the order to show them; empty while accounts share none,
+ *   and always for DeepSeek's own platform.
+ */
+@Remote async getAssetLibraryPictures(client: AccountClientMetadata): Promise<readonly AccountAssetLibraryPicture[]>
+
+/**
+ * WASD Engine: choose whether the account contributes the assets it generates from now on to the Asset Library, which
+ * takes a percentage off its AI usage; `wasdengine-asset-library.ts` validates the reply. Assets shared before stay
+ * shared. Call it only for the choice of the account's owner.
+ * @param contribute - whether to share them.
+ * @param unlessAnswered - keep the choice that the account made before, if any, as for the introduction's choice,
+ *   which was made before it was known who signs in.
+ * @param client - identity of the requesting UI for this call.
+ * @returns the choice as the service keeps it now, or null if signed out or the grant changed during the request.
+ */
+@Remote async setAssetLibrary(contribute: boolean, unlessAnswered: boolean, client: AccountClientMetadata): Promise<AccountAssetLibrary | null>
+
+/**
  * Query unconsumed account notifications in server order without reading profile data.
  * @param client - identity of the requesting UI for this call; its language selects the server-authored message.
  * @returns notifications with their next query delay, or null if signed out or the grant changed during the query.
@@ -352,6 +383,6 @@ Local grant removal has completed. After the listeners return, the `revoked` sig
 Source: [`packages/account/deepseek-account/src/index.ts`](../../packages/account/deepseek-account/src/index.ts)
 <!-- END GENERATED cordis-surface -->
 
-The account Service Definition exposes getState, getProfile, getBalance, getNotifications, getNotificationContent, reportNotificationEvent, WASD Engine's setAutoRecharge, saveRechargeTerms, buyCredits, resetUsage, answerCheckoutQuestion, answerCancelQuestion, and resubscribe, startSignIn, cancelSignIn, signOut, watch, and Host-only resolveRequestCredential, registerRunningTaskReport, and getPlatformSession. The platform provider implements it with an AuthorizationFlow and a private GrantRecord. AccountView distinguishes stored presence from server validation; attempt IDs bind cancellation to one local flow. AccountUpdate carries a complete AccountView in state and a type of snapshot for initial or progress updates, or credentials-changed for credential writes and removal. Pending credential changes take priority over progress updates. See [the account package](../../packages/account/deepseek-account/README.md).
+The account Service Definition exposes getState, getProfile, getBalance, getNotifications, getNotificationContent, reportNotificationEvent, WASD Engine's setAutoRecharge, saveRechargeTerms, buyCredits, resetUsage, answerCheckoutQuestion, answerCancelQuestion, resubscribe, getAssetLibraryOffer, getAssetLibraryPictures, and setAssetLibrary, startSignIn, cancelSignIn, signOut, watch, and Host-only resolveRequestCredential, registerRunningTaskReport, and getPlatformSession. The platform provider implements it with an AuthorizationFlow and a private GrantRecord. AccountView distinguishes stored presence from server validation; attempt IDs bind cancellation to one local flow. AccountUpdate carries a complete AccountView in state and a type of snapshot for initial or progress updates, or credentials-changed for credential writes and removal. Pending credential changes take priority over progress updates. See [the account package](../../packages/account/deepseek-account/README.md).
 
 `AccountClientMetadata` carries `version` from the caller’s `DSH_CLIENT_VERSION`, its active UI `locale`, and `timezoneOffsetSeconds` sampled when the operation begins. The offset is local time minus UTC in seconds: UTC+8 is `28800`. It contains no credentials. Login attempts retain their initiating metadata through exchange and cancellation; sign-out retains its metadata for revocation retries.

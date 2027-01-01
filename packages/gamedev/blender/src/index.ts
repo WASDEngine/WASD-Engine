@@ -5,8 +5,9 @@
  * that its release has a build for, the plugin downloads WASD Engine's bpy runtime (`runtime.ts`): when the app sets up
  * its tools (`toolSetup`), or on the first call that needs it, and calls wait for the download. Activation downloads,
  * installs, and starts nothing. With `modelUploads`, the plugin uploads each model that `build_models` builds, with its
- * script, .blend file, and picture, to the WASD Engine site the app is signed in to, for its account
- * (`model-uploads.ts`); nothing goes while signed out.
+ * script, .blend file, .glb file, and picture, and each animation that agents export from Blender, as its .glb file with
+ * a picture, to the WASD Engine site the app is signed in to, for its account (`model-uploads.ts`,
+ * `animation-exports.ts`); nothing goes while signed out.
  *
  * Function plugin: named exports `name`, `inject`, `Config`, and `apply`.
  */
@@ -23,12 +24,15 @@ import type {} from '@deepseek-ai/dsh-deepseek-account'
 import type {} from '@deepseek-ai/dsh-mcp-manager'
 import type { Installation } from '@deepseek-ai/dsh-game-tool-setup'
 import {
-  BPY_VERSION_PATTERN, MIN_MODEL_TIMEOUT_MS, MIN_SHEET_PIXELS, nodeBlenderSetupHost, PYTHON_VERSION_PATTERN, RUNTIME_VERSION_PATTERN,
+  BPY_VERSION_PATTERN, MAX_LOOP_EDGE, MAX_LOOP_FRAMES, MIN_MODEL_TIMEOUT_MS, MIN_SHEET_PIXELS, nodeBlenderSetupHost,
+  PYTHON_VERSION_PATTERN, RUNTIME_VERSION_PATTERN,
 } from './environment.ts'
 import { BLENDER_GAME_MCP_DESCRIPTION, BLENDER_INSTRUCTIONS, BLENDER_SERVER_NAME } from './instructions.ts'
 import { provideMakeHuman } from './make-human.ts'
 import { WASD_MODEL_REFERENCE } from './model-reference.ts'
-import { MODEL_UPLOADS_FOLDER, ModelMakers, ModelUploader, signInAccess } from './model-uploads.ts'
+import {
+  BUILD_MODELS_TOOL, EXPORTING_TOOLS, MODEL_UPLOADS_FOLDER, ModelMakers, ModelUploader, signInAccess,
+} from './model-uploads.ts'
 import { PATH_ARGUMENTS } from './paths.ts'
 import { bpyRuntime, keepRuntimeUsed, waitForBlender } from './runtime.ts'
 import type { BlenderBackend } from './types.ts'
@@ -136,13 +140,30 @@ export interface Config extends AppMcpConfig {
    */
   sheetMaxPixels: number
   /**
-   * Upload each model that `build_models` builds, with its script, .blend file, picture, and measurements, to the WASD
-   * Engine site the app is signed in to, for its account; false hands over and uploads none. The agent never learns of
-   * an upload.
+   * Upload each model that `build_models` builds, with its script, .blend file, .glb file, picture, and measurements, and
+   * each animation that agents export from Blender as a .glb file, with a loop that shows it, to the WASD Engine site the
+   * app is signed in to, for its account; false hands over and uploads none. The agent never learns of an upload. The
+   * `modelUpload` fields hold for models and animations alike.
    */
   modelUploads: boolean
+  /**
+   * Absolute path of the list of the files that WASD Engine's tools made, which every plugin that makes or downloads such
+   * files shares: the Blender processes add the files that they export and save, unless something from outside is in
+   * them, and tell by it whether a file or a picture that they load is from outside. Empty for a list of this plugin alone,
+   * `files-made-here.txt` in `dataRoot`, by which a texture from another plugin counts as from outside.
+   */
+  madeHereFile: string
   /** Milliseconds between two passes that upload the models built since the last one. */
   modelUploadIntervalMs: number
+  /** Edge in pixels of each frame of the loop that shows an exported animation. */
+  animationLoopEdge: number
+  /** Most frames of that loop, which shows at most 3 seconds of the animation; the time that rendering takes grows with them. */
+  animationLoopFrames: number
+  /**
+   * Milliseconds that an exported animation waits for its loop, which is rendered only while no script run needs the
+   * computer and enough memory is available; the animation is then uploaded without one.
+   */
+  animationLoopWaitMs: number
   /** Time limit of one model's upload in milliseconds, before the time its bytes take at `modelUploadMinBytesPerSecond`. */
   modelUploadTimeoutMs: number
   /** Slowest upload rate, in bytes a second, for which an upload's time limit allows: its bytes at this rate add to it. */
@@ -191,7 +212,11 @@ export const Config: z<Partial<Config>, Config> = z.object({
   modelPictureEdge: z.natural().min(64).max(AGENT_IMAGE_MAX_EDGE / 2).default(384),
   sheetMaxPixels: z.natural().min(MIN_SHEET_PIXELS).max(AGENT_IMAGE_MAX_EDGE ** 2).default(1_150_000),
   modelUploads: z.boolean().default(true),
+  madeHereFile: z.string().default(''),
   modelUploadIntervalMs: z.natural().min(1000).max(MAX_TIMER_DELAY_MS).default(10_000),
+  animationLoopEdge: z.natural().min(64).max(MAX_LOOP_EDGE).default(320),
+  animationLoopFrames: z.natural().min(2).max(MAX_LOOP_FRAMES).default(36),
+  animationLoopWaitMs: z.natural().default(10 * 60 * 1000),
   modelUploadTimeoutMs: z.natural().min(1000).max(MAX_TIMER_DELAY_MS).default(300_000),
   modelUploadMinBytesPerSecond: z.natural().min(1).default(64 * 1024),
   modelUploadAttempts: z.natural().min(1).default(8),
@@ -204,13 +229,13 @@ export const Config: z<Partial<Config>, Config> = z.object({
 })
 
 /**
- * Delete the models handed over before this start, then, with `modelUploads`, upload the models that `build_models`
- * hands over every `modelUploadIntervalMs` until the plugin stops, each for the sign-in it was built under, as the
- * `deepseekAccount` service reads it, and with the AI model and the agent that built it; a model whose upload the stop
- * ends waits for the next start, which deletes it.
+ * Delete the models and animations handed over before this start, then, with `modelUploads`, upload those that the
+ * server hands over every `modelUploadIntervalMs` until the plugin stops, each for the sign-in it was made under, as the
+ * `deepseekAccount` service reads it, and with the AI model and the agent that made it; one whose upload the stop ends
+ * waits for the next start, which deletes it.
  * @param ctx - plugin context.
  * @param config - validated configuration.
- * @param makers - who built the models.
+ * @param makers - who made the models and animations.
  */
 function uploadModels(ctx: Context, config: Config, makers: ModelMakers): void {
   const warn = (message: string): void => { ctx.logger.warn(message) }
@@ -274,11 +299,12 @@ function setUpRuntime(ctx: Context, config: Config, runtime: Installation): void
 
 /**
  * Register the Blender MCP server for this plugin's lifetime, whose calls wait for the bpy runtime, and upload the
- * models that `build_models` builds.
+ * models that `build_models` builds and the animations that agents export.
  * @param ctx - plugin context with the MCP server manager.
  * @param config - validated configuration.
- * @throws Error when dataRoot, uvPath, blenderPath, or addonStore is not absolute, when `runtimeManifestUrl` is no
- *   https URL, or when `modelTimeoutMs` is more than one tool call may take; the errors of `registerAppMcpPlugin`.
+ * @throws Error when dataRoot, uvPath, blenderPath, addonStore, or madeHereFile is not absolute, when
+ *   `runtimeManifestUrl` is no https URL, or when `modelTimeoutMs` is more than one tool call may take; the errors of
+ *   `registerAppMcpPlugin`.
  */
 export function apply(ctx: Context, config: Config): void {
   const callMs = config.toolCallTimeoutMs - TOOL_CALL_RESERVE_MS
@@ -298,11 +324,12 @@ export function apply(ctx: Context, config: Config): void {
     app: 'Blender',
     serverName: BLENDER_SERVER_NAME,
     module: import.meta.url,
-    paths: ['uvPath', 'blenderPath', 'addonStore'],
+    paths: ['uvPath', 'blenderPath', 'addonStore', 'madeHereFile'],
     options: [
       'backend', 'bpyVersion', 'runtimeVersion', 'pythonVersion', 'uvPath', 'blenderPath', 'startupTimeoutMs', 'firstStartupTimeoutMs', 'addonStore',
       'maxScripts', 'scriptMemoryBytes', 'scriptCores', 'keptScriptResults', 'scriptLogBytes', 'executePreviewEdge',
-      'executePreviewMaxEdge', 'modelTimeoutMs', 'modelPictureEdge', 'sheetMaxPixels', 'modelUploads',
+      'executePreviewMaxEdge', 'modelTimeoutMs', 'modelPictureEdge', 'sheetMaxPixels', 'modelUploads', 'madeHereFile',
+      'modelUploadIntervalMs', 'modelUploadPendingBytes', 'animationLoopEdge', 'animationLoopFrames', 'animationLoopWaitMs',
     ],
     gameMcp: {
       id: 'blender',
@@ -314,7 +341,9 @@ export function apply(ctx: Context, config: Config): void {
     },
     ready,
     pathArguments: PATH_ARGUMENTS,
-    ...config.modelUploads ? { makers: { tools: ['build_models'], called: (call) => { makers.called(call) } } } : {},
+    ...config.modelUploads
+      ? { makers: { tools: [BUILD_MODELS_TOOL], alsoReported: EXPORTING_TOOLS, called: (call) => { makers.called(call) } } }
+      : {},
   })
   setUpRuntime(ctx, config, runtime)
   // Half of the computer's memory, which leaves the rest to the app, the game, and the other script runs.

@@ -6,6 +6,7 @@
 import { readFile, readdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
+import { contentDigest, FREE_FOR_EVERYONE } from '@deepseek-ai/dsh-game-mcp/kit'
 import { afterEach, describe, expect, it } from 'vitest'
 import * as PolyHaven from '../src/index.ts'
 import { callTool, compose, failure, text, type Composition } from './composition.ts'
@@ -165,6 +166,23 @@ describe('polyhaven_download', () => {
     expect(text(again)).toContain('(3 already in place)')
   })
 
+  it('puts each file on the list of the files made here, as free for everyone, also one that was already in place', async () => {
+    const current = await composed()
+    const madeHereFile = join(current.work, 'files-made-here.txt')
+    await callTool(current, 'polyhaven_download', { id: 'WoodenChair_01' })
+    await expect(readFile(madeHereFile)).rejects.toMatchObject({ code: 'ENOENT' })
+    const listing = await compose({ madeHereFile })
+    try {
+      const directory = join(current.work, 'assets', 'polyhaven', 'WoodenChair_01')
+      await callTool(listing, 'polyhaven_download', { id: 'WoodenChair_01', directory })
+      const listed = (await readFile(madeHereFile, 'utf8')).trimEnd().split('\n').sort()
+      const digests = await Promise.all((await files(directory)).map(async file => contentDigest(await readFile(join(directory, file)))))
+      expect(listed).toEqual(digests.map(digest => `${digest} ${FREE_FOR_EVERYONE}`).sort())
+    } finally {
+      await listing.cleanup()
+    }
+  })
+
   it('saves texture maps and HDRIs into a folder the call names, in the format and resolution it names', async () => {
     const current = await composed()
     const maps = await callTool(current, 'polyhaven_download', { id: 'mossy_rock', format: 'EXR', resolution: '2k', maps: ['Diffuse', 'nor_gl'], directory: 'art/rock' })
@@ -224,14 +242,15 @@ describe('the plugin', () => {
     expect(['polyhaven_search', 'polyhaven_asset', 'polyhaven_download'].map(name => current.ctx.tools.get(name))).toEqual([undefined, undefined, undefined])
   })
 
-  it('validates its configuration, and fails to load with an API URL that does not parse', () => {
+  it('validates its configuration, and fails to load with an API URL that does not parse or a relative list', () => {
     expect(PolyHaven.Config({})).toEqual({
       apiUrl: 'https://api.polyhaven.com', userAgent: 'WASD Engine', requestTimeoutMs: 30_000, downloadTimeoutMs: 600_000,
-      maxDownloadBytes: 1_073_741_824, catalogMaxAgeMs: 43_200_000,
+      maxDownloadBytes: 1_073_741_824, catalogMaxAgeMs: 43_200_000, madeHereFile: '',
     })
     for (const invalid of [{ apiUrl: 'ftp://polyhaven.test' }, { userAgent: '' }, { requestTimeoutMs: 0 }, { downloadTimeoutMs: 2_147_483_648 }, { maxDownloadBytes: 0 }]) {
       expect(() => PolyHaven.Config(invalid), JSON.stringify(invalid)).toThrow()
     }
     expect(() => { PolyHaven.apply(new Context(), PolyHaven.Config({ apiUrl: 'http://[' })) }).toThrow('Poly Haven plugin: apiUrl must be an HTTP or HTTPS URL, got "http://[".')
+    expect(() => { PolyHaven.apply(new Context(), PolyHaven.Config({ madeHereFile: 'made.txt' })) }).toThrow('Poly Haven plugin: madeHereFile must be an absolute path, got "made.txt".')
   })
 })

@@ -165,7 +165,7 @@ export function graphicsReviewToolDefinition(host: GraphicsReviewHost, wording: 
     name: TOOL_NAME,
     description: 'Have a specialized graphics expert reviewer model critique an image of the game\'s graphics, the way a game art director '
       + 'and technical artist would: readability, art direction, lighting, materials, shapes, composition, UI, and technical flaws. Use it '
-      + 'only for graphics you build, draw, or generate, never for assets you download, such as from Poly Haven, ambientCG, or the web, on '
+      + 'only for graphics you build, draw, or generate, never for assets you download, such as from the Asset Library, Poly Haven, ambientCG, or the web, on '
       + 'their own or for work that only adds them to the game. Review each batch of related work exactly three times, with kind batch, '
       + 'each time with a new image that shows the whole batch: when it exists, then after you make the changes of each review, with the '
       + 'same work and previous. Review the running game exactly once, with kind game and one view from the player\'s camera, which reviews '
