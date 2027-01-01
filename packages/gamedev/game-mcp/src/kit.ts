@@ -1,18 +1,21 @@
 /**
- * Helpers for the plugins that offer game tools through this server: the account's access to the gateway, the files a
- * call names and writes, the parts of a tool result, the tools a connected agent calls with a game project's folder,
- * what the plugins that download from an asset library share, the checked downloads of game engines and tools, the
- * runner of a set of paid generations, and the numbered sheets of pictures with the files that keep a game project's
- * sheets folder out of the game and out of git. The kit imports only Node built-ins and types, so a plugin that imports
- * it bundles it without this plugin's server, which `tests/kit.spec.ts` checks.
+ * Helpers for the plugins that offer game tools through this server: the offer of tools that the user can turn off, the
+ * account's access to the gateway, the files a call names and writes, the hold a call takes on a file before it pays for
+ * it, the parts of a tool result, the tools a connected agent calls with a game project's folder, what the plugins that
+ * download from an asset library share, the checked downloads of game engines and tools, the runner of a set of paid
+ * generations, and the numbered sheets of pictures with the files that keep a game project's sheets folder out of the
+ * game and out of git. The kit imports only Node built-ins and types, so a plugin that imports it bundles it without
+ * this plugin's server, which `tests/kit.spec.ts` checks.
  * @module @deepseek-ai/dsh-game-mcp/kit
  */
 export {
   accountAccess, ATTACHED_IMAGE_SCHEMA, checkedInteger, folderRows, gatewayOrigin, isNetworkPath, kilobytes, modelSeesImages,
-  namedFileSize, pathFolder, pathName, pathWithin, replaceableFile, sessionFiles, stateChanges, statOf, textBlocks, windowPath,
-  writeWhole, type GatewayAccess,
+  namedFileSize, pathFolder, pathName, pathWithin, readBounded, replaceableFile, sessionFiles, stateChanges, statOf, textBlocks,
+  windowPath, writeWhole, type GatewayAccess,
 } from './plugin-kit.ts'
+export { offerTools, type ToolOffer } from './offer.ts'
 export { callFolder, PROJECT_PARAMETER, projectMcpTool, type CallFolders, type ResultImage } from './project-tools.ts'
+export { releaseAll, reserveNewFile, reservePath, type Reservation } from './reserve.ts'
 export {
   AssetLibraryClient, AssetLibraryHttp, AssetLibraryRequestError, connectedLibraryTools, downloadFolders, saveBody, savedCounts,
   sessionPreviews, shownPreview, writeAssetFiles, WRITTEN_FILES_SCHEMA,

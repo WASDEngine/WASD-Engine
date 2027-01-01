@@ -470,9 +470,11 @@ describe('WASD Engine Plugins composition', () => {
     } as never)
     const providers: GameMcpProvider[] = []
     ctx.provide('gameMcp', { provide: (provider: GameMcpProvider) => { providers.push(provider); return () => {} } } as never)
+    const begun = Promise.withResolvers<undefined>()
     const exporting = Promise.withResolvers<undefined>()
     provideGodot(ctx, {
       async exportDesktop(request: { readonly projectDir: string; readonly platform: string; readonly outputDir: string }) {
+        begun.resolve(undefined)
         await exporting.promise
         return await exportDesktop(request)
       },
@@ -485,6 +487,8 @@ describe('WASD Engine Plugins composition', () => {
     const args = { project: join(root, 'space'), web: false, visibility: 'public' }
     const connected = () => release.definition.execute(args, { signal: new AbortController().signal } as ToolRunContext)
     const first = connected()
+    // Each call looks at the project folder first, so two that start at once could come in either order.
+    await begun.promise
     const again = connected()
     // A Session's agent answers to the user, who sees each of its calls: its release is one of its own.
     const own = call('wasd_release_game', { ...args, project: 'space' })

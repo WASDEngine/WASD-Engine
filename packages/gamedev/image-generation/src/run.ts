@@ -14,8 +14,8 @@ import { basename, dirname, extname, join } from 'node:path'
 import { deadline, timeoutOf } from '@deepseek-ai/dsh-timeout'
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
 import {
-  markSheetsFolder, runSet, writeWhole, type DrawnSheet, type NotStartedReason, type RawPicture, type SetFailure, type SetLimiter,
-  type SetOutcome, type SheetGrid,
+  markSheetsFolder, releaseAll, reservePath, runSet, writeWhole, type DrawnSheet, type NotStartedReason, type RawPicture,
+  type Reservation, type SetFailure, type SetLimiter, type SetOutcome, type SheetGrid,
 } from '@deepseek-ai/dsh-game-mcp/kit'
 import { classifyFailure, ImageRequestError, MAYBE_CHARGED, type ImageApi } from './api.ts'
 import { defaultMargin, findArt, type Side } from './art.ts'
@@ -25,7 +25,7 @@ import {
   coverCrop, encodeForSaving, fitArt, fitWithin, MATCH_IMAGE_BYTES, rgbaPixels, thumbnail, type SavedImage,
 } from './files.ts'
 import { drawPreview, drawSetPicture } from './picture.ts'
-import { releaseAll, reserveNumbered, reservePath, type Reservation } from './reserve.ts'
+import { MAKER, reserveNumbered } from './reserve.ts'
 import { joinAnd, unmadeLines, type ImageValue, type SetItemValue } from './result.ts'
 import { exactSize, type CallSpec, type ItemSpec } from './spec.ts'
 import type { GeneratedImage, ImageFormat, PixelSize, SentImage } from './types.ts'
@@ -201,12 +201,12 @@ interface FinishedImage {
 export async function reserveCall(spec: CallSpec): Promise<CallReservations> {
   const taken: Reservation[] = []
   try {
-    for (const item of spec.items) taken.push(await reservePath(item.path, item.listed, item.replace))
+    for (const item of spec.items) taken.push(await reservePath(item.path, item.listed, item.replace, MAKER))
     const { sheet } = spec
     if (sheet === undefined) return { items: taken, sheet: undefined }
     const picture = sheet.path === undefined
       ? await reserveNumbered(sheet.folder, sheet.name)
-      : await reservePath(sheet.path, sheet.named ?? sheet.path, false)
+      : await reservePath(sheet.path, sheet.named ?? sheet.path, false, MAKER)
     return { items: taken, sheet: picture }
   } catch (error) {
     await releaseAll(taken)

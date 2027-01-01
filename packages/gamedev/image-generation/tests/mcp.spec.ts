@@ -121,6 +121,21 @@ describe('the image tool over WASD Engine\'s MCP server', () => {
     expect(api.requests).toHaveLength(2)
   }, TIMEOUT)
 
+  it('takes the tool from connected agents while the user has images off, without a new connection', async () => {
+    const { client, api, work, save } = await connected()
+    const call = { name: 'image_generate', arguments: { prompt: 'a coin', path: join(work, 'coin.png') } }
+    const listed = async (): Promise<boolean> => (await client.listTools()).tools.some(tool => tool.name === 'image_generate')
+    await save({ enabled: false })
+    expect(await listed()).toBe(false)
+    const refused = await client.callTool(call)
+    expect(refused.isError).toBe(true)
+    expect(text(refused)).toBe('WASD Engine has no game tool named "image_generate"; search_game_tools lists the tools.')
+    expect(api.requests).toEqual([])
+    await save({ enabled: true })
+    expect(await listed()).toBe(true)
+    expect((await client.callTool(call)).isError ?? false).toBe(false)
+  }, TIMEOUT)
+
   it('refuses relative paths, and every call while WASD Engine is signed out', async () => {
     const { client, api, account, work } = await connected()
     const relative = await client.callTool({ name: 'image_generate', arguments: { prompt: 'a coin', path: 'coin.png' } })

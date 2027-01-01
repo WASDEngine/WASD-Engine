@@ -12,6 +12,7 @@ import { kilobytes, namedFileSize, replaceableFile, statOf, type SheetGrid } fro
 import { IMAGE_ERROR, ImageGenerationError } from './errors.ts'
 import { fitForSending, folderImages, MATCH_IMAGE_BYTES, MAX_READ_BYTES, MAX_SENT_TOTAL_BYTES, UnreadableImage } from './files.ts'
 import { setGrid } from './picture.ts'
+import { MAKER } from './reserve.ts'
 import type { ImageAspectRatio, ImageFormat, ImageSize, PixelSize, Rgb, SentImage } from './types.ts'
 
 /** The image shapes the tool offers, width to height. */
@@ -628,7 +629,7 @@ export async function resolveCall(args: ImageArgs, host: ResolveHost, exec: Tool
     const name = requested[index]?.path ?? path
     const replace = settings[index]?.replace ?? false
     if (form === 'single') {
-      await replaceableFile(path, name, replace, 'image_generate')
+      await replaceableFile(path, name, replace, MAKER)
       continue
     }
     if (await replaceableFile(path, name, true) && !replace) existing.push(name)

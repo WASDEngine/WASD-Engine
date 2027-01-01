@@ -12,8 +12,8 @@ import { TestRemote } from '@deepseek-ai/dsh-client-test-runtime'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { GameToolsController, type GameToolsState } from '../src/client/controller.ts'
 import {
-  AMBIENTCG, BLENDER, change, ELEVENLABS, entryId, failed, GAME_ADDONS, GODOT, IMAGE_GENERATION, inventory, OTHER,
-  plugins, POLY_HAVEN,
+  AMBIENTCG, BLENDER, change, ELEVENLABS, entryId, failed, GAME_ADDONS, GODOT, IMAGE_GENERATION, inventory, MODEL_GENERATION,
+  OTHER, plugins, POLY_HAVEN,
 } from './fixtures.client.ts'
 
 function bench() {
@@ -41,7 +41,7 @@ function deferred<T>() {
 }
 
 describe('GameToolsController reads', () => {
-  it('reads nothing until the tab first renders, then on each mount, and again on each Host change, and lists every game tool but Godot', async () => {
+  it('reads nothing until the tab first renders, then on each mount, and again on each Host change, and lists the tools that Settings → General does not switch', async () => {
     const b = bench()
     b.controller.changed()
     expect(b.list).not.toHaveBeenCalled()
@@ -55,10 +55,10 @@ describe('GameToolsController reads', () => {
       tools: [
         { moduleName: AMBIENTCG.moduleName, entry: AMBIENTCG, control: { kind: 'switch' } },
         { moduleName: BLENDER.moduleName, entry: BLENDER, control: { kind: 'switch' } },
-        { moduleName: ELEVENLABS.moduleName, entry: ELEVENLABS, control: { kind: 'switch' } },
         { moduleName: GAME_ADDONS.moduleName, entry: GAME_ADDONS, control: { kind: 'switch' } },
-        { moduleName: IMAGE_GENERATION.moduleName, entry: IMAGE_GENERATION, control: { kind: 'switch' } },
         { moduleName: POLY_HAVEN.moduleName, entry: POLY_HAVEN, control: { kind: 'switch' } },
+        // Its row is off, so Settings → General has no switch for it.
+        { moduleName: IMAGE_GENERATION.moduleName, entry: IMAGE_GENERATION, control: { kind: 'switch' } },
       ],
     })
     b.controller.changed()
@@ -92,6 +92,20 @@ describe('GameToolsController reads', () => {
     expect(b.setPluginEnabled).toHaveBeenCalledExactlyOnceWith(GODOT.entryId, true)
   })
 
+  it('lists a tool that Settings → General switches while its plugin is off or failed to start, after the others', async () => {
+    const b = bench()
+    const broken = { ...ELEVENLABS, fiberPhase: 'failed' as const }
+    const off = { ...MODEL_GENERATION, enabled: false, fiberPhase: null }
+    b.listPlugins.mockResolvedValue(plugins([broken, GODOT, { ...IMAGE_GENERATION, enabled: true, fiberPhase: 'active' }, off, POLY_HAVEN]))
+    b.face.load()
+    await vi.waitFor(() => { expect(b.state().snapshot).not.toBeNull() })
+    expect(b.state().snapshot?.tools.slice(-3)).toEqual([
+      { moduleName: POLY_HAVEN.moduleName, entry: POLY_HAVEN, control: { kind: 'switch' } },
+      { moduleName: MODEL_GENERATION.moduleName, entry: off, control: { kind: 'switch' } },
+      { moduleName: ELEVENLABS.moduleName, entry: broken, control: { kind: 'switch' } },
+    ])
+  })
+
   it('lists the inventory read-only while the Host manages no profile', async () => {
     const b = bench()
     b.list.mockResolvedValue(inventory([IMAGE_GENERATION], false))
@@ -103,10 +117,9 @@ describe('GameToolsController reads', () => {
       tools: [
         { moduleName: AMBIENTCG.moduleName, entry: undefined },
         { moduleName: BLENDER.moduleName, entry: undefined },
-        { moduleName: ELEVENLABS.moduleName, entry: undefined },
         { moduleName: GAME_ADDONS.moduleName, entry: undefined },
-        { moduleName: IMAGE_GENERATION.moduleName, entry: IMAGE_GENERATION },
         { moduleName: POLY_HAVEN.moduleName, entry: undefined },
+        { moduleName: IMAGE_GENERATION.moduleName, entry: IMAGE_GENERATION },
       ],
     })
   })
@@ -114,7 +127,7 @@ describe('GameToolsController reads', () => {
   it('locks a tool the Host cannot switch and leaves a tool the profile does not mount without a control', async () => {
     const b = bench()
     const locked: PluginInfo = {
-      entryId: entryId('image-generation-copy'), moduleName: IMAGE_GENERATION.moduleName, enabled: true, fiberPhase: 'active', readOnlyReason: 'unaddressable',
+      entryId: entryId('polyhaven-copy'), moduleName: POLY_HAVEN.moduleName, enabled: true, fiberPhase: 'active', readOnlyReason: 'unaddressable',
     }
     b.listPlugins.mockResolvedValue(plugins([BLENDER, locked]))
     b.face.load()
@@ -122,10 +135,8 @@ describe('GameToolsController reads', () => {
     expect(b.state().snapshot?.tools).toEqual([
       { moduleName: AMBIENTCG.moduleName, entry: undefined },
       { moduleName: BLENDER.moduleName, entry: BLENDER, control: { kind: 'switch' } },
-      { moduleName: ELEVENLABS.moduleName, entry: undefined },
       { moduleName: GAME_ADDONS.moduleName, entry: undefined },
-      { moduleName: IMAGE_GENERATION.moduleName, entry: locked, control: { kind: 'locked', reason: 'unaddressable' } },
-      { moduleName: POLY_HAVEN.moduleName, entry: undefined },
+      { moduleName: POLY_HAVEN.moduleName, entry: locked, control: { kind: 'locked', reason: 'unaddressable' } },
     ])
   })
 

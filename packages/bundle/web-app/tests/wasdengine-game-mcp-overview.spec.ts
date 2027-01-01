@@ -23,6 +23,7 @@ import { Devlog } from '@deepseek-ai/dsh-devlog/src/devlog.ts'
 import { devlogMcpProvider } from '@deepseek-ai/dsh-devlog/src/mcp.ts'
 import * as ElevenLabs from '@deepseek-ai/dsh-elevenlabs'
 import { elevenLabsMcpProvider } from '@deepseek-ai/dsh-elevenlabs/src/mcp.ts'
+import { AUDIO_SWITCHES } from '@deepseek-ai/dsh-elevenlabs/src/switches.ts'
 import { loadCatalog, loadGuides } from '@deepseek-ai/dsh-game-addons/src/catalog.ts'
 import { gameAddonMcpProvider } from '@deepseek-ai/dsh-game-addons/src/mcp.ts'
 import { assetMcpProvider } from '@deepseek-ai/dsh-game-assets/src/mcp.ts'
@@ -34,6 +35,8 @@ import { godotMcpProvider } from '@deepseek-ai/dsh-godot/src/mcp.ts'
 import * as GraphicsReview from '@deepseek-ai/dsh-graphics-review'
 import { graphicsReviewMcpProvider } from '@deepseek-ai/dsh-graphics-review/src/mcp.ts'
 import { imageMcpProvider } from '@deepseek-ai/dsh-image-generation/src/mcp.ts'
+import * as ModelGeneration from '@deepseek-ai/dsh-model-generation'
+import { modelMcpProvider } from '@deepseek-ai/dsh-model-generation/src/mcp.ts'
 import { PROFILE_TEMPLATES } from '@deepseek-ai/dsh-official-bundles'
 import { polyHavenMcpProvider } from '@deepseek-ai/dsh-polyhaven/src/mcp.ts'
 import * as Unreal from '@deepseek-ai/dsh-unreal'
@@ -98,7 +101,8 @@ function mountedPackages(rows: readonly unknown[]): string[] {
 
 /**
  * Whether a package's source registers a game MCP provider: a `gameMcp.provide()` call, as the native tool plugins make,
- * or the `gameMcp` identity that an app plugin passes to `@deepseek-ai/dsh-app-mcp`. Comments that name either do not count.
+ * the `offerTools()` call of those whose tools the user can turn off, or the `gameMcp` identity that an app plugin passes
+ * to `@deepseek-ai/dsh-app-mcp`. Comments that name one do not count.
  */
 function registersProvider(dir: string): boolean {
   const src = join(dir, 'src')
@@ -107,7 +111,7 @@ function registersProvider(dir: string): boolean {
     .filter(file => /\.tsx?$/u.test(file) && !file.endsWith('.d.ts'))
     .some((file) => {
       const code = readFileSync(join(src, file), 'utf8').replace(/\/\*[\s\S]*?\*\//gu, '').replace(/(^|[^:\\])\/\/.*$/gmu, '$1')
-      return /\.gameMcp\.provide\(|\bgameMcp: \{/u.test(code)
+      return /\.gameMcp\.provide\(|\bofferTools\(|\bgameMcp: \{/u.test(code)
     })
 }
 
@@ -139,6 +143,8 @@ async function shippedProviders(): Promise<ReadonlyMap<string, GameMcpProvider>>
   const review = GraphicsReview.Config({})
   // ElevenLabs' speech and music tools take their time limits from its host when they are defined.
   const elevenLabs = ElevenLabs.Config({})
+  // So does the 3D model tool, which also names its longest wait.
+  const { waitMs: modelWaitMs, pollIntervalMs, busyPauseMs } = ModelGeneration.Config({})
   // The texts of the tools that give WASD Engine's agent tasks name their longest waits.
   const { waitMs, maxWaitMs } = AgentTasks.Config({})
   const catalog = await loadCatalog(ADDONS)
@@ -157,8 +163,9 @@ async function shippedProviders(): Promise<ReadonlyMap<string, GameMcpProvider>>
     ['@deepseek-ai/dsh-devlog', devlogMcpProvider(new Devlog({ maxMedia: 4, maxDetailsChars: 2000 }))],
     ['@deepseek-ai/dsh-elevenlabs', elevenLabsMcpProvider({
       generationTimeoutMs: elevenLabs.generationTimeoutMs, musicTimeoutMs: elevenLabs.musicTimeoutMs,
-    } as never)],
+    } as never, new Set(AUDIO_SWITCHES))],
     ['@deepseek-ai/dsh-image-generation', imageMcpProvider(host)],
+    ['@deepseek-ai/dsh-model-generation', modelMcpProvider({ waitMs: modelWaitMs, pollIntervalMs, busyPauseMs } as never)],
     ['@deepseek-ai/dsh-polyhaven', polyHavenMcpProvider(host)],
     ['@deepseek-ai/dsh-ambientcg', ambientCgMcpProvider(host)],
     ['@deepseek-ai/dsh-game-audio', audioMcpProvider(host)],
@@ -182,7 +189,8 @@ it('builds the provider of every plugin that a shipped profile mounts and whose 
   const mounted = new Set(Object.values(PROFILE_TEMPLATES).flatMap(({ bundles }) => mountedPackages(profileRows(bundles))))
   const offering = [...mounted].filter((name) => {
     const dir = packageDirs.get(name)
-    return dir !== undefined && registersProvider(dir)
+    // The server's own package holds `offerTools()` for the plugins, and no provider.
+    return dir !== undefined && name !== '@deepseek-ai/dsh-game-mcp' && registersProvider(dir)
   })
   // The scan finds the providers of the game tool rows, so a plugin that offers tools and that this spec misses fails it.
   expect(offering).toContain('@deepseek-ai/dsh-godot')

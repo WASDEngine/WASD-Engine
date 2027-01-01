@@ -242,6 +242,7 @@
     "@deepseek-ai/dsh-elevenlabs": "workspace:*",
     "@deepseek-ai/dsh-godot": "workspace:*",
     "@deepseek-ai/dsh-image-generation": "workspace:*",
+    "@deepseek-ai/dsh-model-generation": "workspace:*",
     "@deepseek-ai/dsh-art-references": "workspace:*",
     "@deepseek-ai/dsh-graphics-review": "workspace:*",
     "@deepseek-ai/dsh-devlog": "workspace:*",

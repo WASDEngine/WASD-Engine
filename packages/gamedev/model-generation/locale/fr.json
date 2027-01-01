@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Kandinsky3D",
+    "description": "Permet à l’agent de créer des modèles 3D texturés à partir d’images avec Kandinsky3D et de les enregistrer dans le projet de jeu, sur l’utilisation de l’IA de votre forfait WASD Engine."
+  }
+}

@@ -9,13 +9,17 @@ import TypertRegistry from '@deepseek-ai/dsh-typert-registry'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import { afterEach, expect, it, vi } from 'vitest'
 import { CONSENT_STATEMENT } from '../src/consent.ts'
-import { mcpInstructions } from '../src/mcp.ts'
+import { mcpInstructions } from '../src/guide.ts'
+import { AUDIO_SWITCHES } from '../src/switches.ts'
 import { compose, type Composition } from './composition.ts'
 
 const TIMEOUT = 60_000
 
 /** The six tools, in the order the plugin registers them. */
 const NAMES = ['elevenlabs_voices', 'elevenlabs_speech', 'elevenlabs_sound_effect', 'elevenlabs_music', 'elevenlabs_clone_voice', 'elevenlabs_delete_voice']
+
+/** Every switch on, as they are by default. */
+const ALL = new Set(AUDIO_SWITCHES)
 
 let composition: Composition | undefined
 
@@ -66,7 +70,7 @@ function about(count: number): string {
 }
 
 it('pins the guide of the default loudness word for word', () => {
-  expect(mcpInstructions(-20)).toBe('ElevenLabs makes voices, sound effects, and music for the user\'s game. '
+  expect(mcpInstructions(-20, ALL)).toBe('ElevenLabs makes voices, sound effects, and music for the user\'s game. '
     + 'All of a game\'s sound effects are one elevenlabs_sound_effect call: items, each with duration_seconds, and style. '
     + 'The tool cuts the silence at both ends, sets every .wav to one loudness, -20 LUFS unless you pass loudness, and returns one table and one picture of the waveforms. '
     + 'Judge the set from them: do not call audio_review for each file, and do not make a sound again for its level or a late start, which the tool has fixed. '
@@ -100,5 +104,5 @@ it('measures the declarations and the guide as the README gives them', async () 
   const readme = await readFile(new URL('../README.md', import.meta.url), 'utf8')
   const length = session.reduce((sum, declaration) => sum + JSON.stringify(declaration).length, 0)
   expect(readme).toContain(`The six declarations come to about ${about(length)} characters of JSON;`)
-  expect(readme).toContain(`and its guide, about ${about(mcpInstructions(-20).length)}, comes in the result of \`search_game_tools\``)
+  expect(readme).toContain(`and its guide, about ${about(mcpInstructions(-20, ALL).length)}, comes in the result of \`search_game_tools\``)
 }, TIMEOUT)

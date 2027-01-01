@@ -1,13 +1,13 @@
-/** Copy of the Game tools tabs in Settings and on the Plugins page. */
+/** Copy of the Game tools tab on the Plugins page and of the switches in Settings › General. */
 import type {} from '@deepseek-ai/dsh-client-ui-slots/client'
 
-/** Locale namespace of the Game tools tabs. */
+/** Locale namespace of the tab and the switches. */
 export const NS = 'gameTools'
 
 /** English dictionary; its keys define {@link GameToolsLocaleKey}. */
 export const en = {
   tab: 'Game tools',
-  pluginsIntro: 'Turn the agent’s ambientCG, Blender, ElevenLabs, Nano Banana, and Poly Haven tools and its game add-ons on or off in this profile. Choose Godot or Unreal Engine in Settings → General.',
+  pluginsIntro: 'Turn the agent’s ambientCG, Blender, and Poly Haven tools and its game add-ons on or off in this profile. Choose Godot or Unreal Engine and the AI models in Settings → General.',
   loading: 'Reading game tools…',
   error: 'Could not read the game tools.',
   denied: 'Only the owner can see the game tools.',
@@ -38,6 +38,15 @@ export const en = {
   disableFailed: 'Could not turn off {name}. {reason}',
   reasonUnknownPlugin: 'This profile no longer mounts it.',
   reasonUnknown: 'Something went wrong.',
+  aiModelsTitle: 'AI models',
+  aiModelsDescription: 'What agents can make for your games with AI. They cannot use a model that is off.',
+  aiModelImage: 'Image',
+  aiModel3d: '3D Models',
+  aiModelMusic: 'Music',
+  aiModelSoundEffects: 'Sound Effects',
+  aiModelVoice: 'Voice',
+  aiModelMissing: 'Its plugin is off or failed to start. See Plugins → Game tools.',
+  aiModelsFailed: 'Your choice could not be saved. Try again.',
   usageReportsTitle: 'Send tool usage reports',
   usageReportsDescription: 'Sends WASD Engine, for your account, how often agents use its tools and the error messages of failed calls, which may quote your game’s code, without your home folder, account name, email addresses, or secrets. Tools of MCP servers you added are counted together, without their names or messages. Also sends this computer’s operating system and the game engines agents can use on it.',
   usageReportsSaved: 'Usage reports setting saved',
@@ -49,7 +58,7 @@ export type GameToolsLocaleKey = keyof typeof en
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
-    /** Game tools tabs of Settings and the Plugins page. */
+    /** The Game tools tab of the Plugins page and the switches in Settings › General. */
     gameTools: GameToolsLocaleKey
   }
 }
@@ -57,7 +66,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 /** Simplified Chinese dictionary. */
 export const zh = {
   tab: '游戏工具',
-  pluginsIntro: '开启或关闭智能体在当前 profile 中使用的 ambientCG、Blender、ElevenLabs、Nano Banana 和 Poly Haven 工具，以及游戏扩展。Godot 和 Unreal Engine 在“设置 → 通用设置”中选择。',
+  pluginsIntro: '开启或关闭智能体在当前 profile 中使用的 ambientCG、Blender 和 Poly Haven 工具，以及游戏扩展。Godot、Unreal Engine 和 AI 模型在“设置 → 通用设置”中选择。',
   loading: '正在读取游戏工具…',
   error: '无法读取游戏工具',
   denied: '只有所有者可以查看游戏工具',
@@ -88,6 +97,15 @@ export const zh = {
   disableFailed: '无法关闭 {name}：{reason}',
   reasonUnknownPlugin: '当前 profile 已不再加载它',
   reasonUnknown: '出现了问题',
+  aiModelsTitle: 'AI 模型',
+  aiModelsDescription: '智能体可以用 AI 为你的游戏制作的内容。智能体无法使用已关闭的模型。',
+  aiModelImage: '图像',
+  aiModel3d: '3D 模型',
+  aiModelMusic: '音乐',
+  aiModelSoundEffects: '音效',
+  aiModelVoice: '语音',
+  aiModelMissing: '其插件已关闭或启动失败。请查看“插件 → 游戏工具”。',
+  aiModelsFailed: '无法保存你的选择，请重试。',
   usageReportsTitle: '发送工具使用报告',
   usageReportsDescription: '为你的账户向 WASD Engine 发送智能体使用其工具的次数，以及失败调用的错误消息（可能引用你的游戏代码），不含你的主文件夹、账户名、电子邮件地址或机密。你添加的 MCP 服务器的工具合并计数，不含其名称或消息。还会发送这台电脑的操作系统，以及智能体可以在上面使用的游戏引擎。',
   usageReportsSaved: '使用报告设置已保存',
@@ -97,7 +115,7 @@ export const zh = {
 /** Japanese dictionary. */
 export const ja = {
   tab: 'ゲームツール',
-  pluginsIntro: 'このプロファイルでエージェントが使う ambientCG、Blender、ElevenLabs、Nano Banana、Poly Haven のツールとゲームアドオンをオン・オフします。Godot と Unreal Engine は「設定 → 一般」で選びます。',
+  pluginsIntro: 'このプロファイルでエージェントが使う ambientCG、Blender、Poly Haven のツールとゲームアドオンをオン・オフします。Godot、Unreal Engine、AI モデルは「設定 → 一般」で選びます。',
   loading: 'ゲームツールを読み込み中…',
   error: 'ゲームツールを読み込めませんでした。',
   denied: 'ゲームツールはオーナーだけが表示できます。',
@@ -128,6 +146,15 @@ export const ja = {
   disableFailed: '{name}をオフにできませんでした。{reason}',
   reasonUnknownPlugin: 'このプロファイルではもう読み込まれていません。',
   reasonUnknown: '問題が発生しました。',
+  aiModelsTitle: 'AI モデル',
+  aiModelsDescription: 'エージェントが AI であなたのゲーム用に作れるものです。オフにしたモデルは使えません。',
+  aiModelImage: '画像',
+  aiModel3d: '3D モデル',
+  aiModelMusic: '音楽',
+  aiModelSoundEffects: '効果音',
+  aiModelVoice: '音声',
+  aiModelMissing: 'プラグインがオフになっているか、起動に失敗しました。「プラグイン → ゲームツール」を確認してください。',
+  aiModelsFailed: '選択を保存できませんでした。もう一度お試しください。',
   usageReportsTitle: 'ツールの利用レポートを送信',
   usageReportsDescription: 'エージェントが WASD Engine のツールを使った回数と、失敗した呼び出しのエラーメッセージ（ゲームのコードを含む場合があります）を、あなたのアカウントについて WASD Engine に送信します。ホームフォルダー、アカウント名、メールアドレス、秘密情報は除きます。追加した MCP サーバーのツールは、名前やメッセージを含めずにまとめて数えます。このパソコンの OS と、エージェントがこのパソコンで使えるゲームエンジンも送信します。',
   usageReportsSaved: '利用レポートの設定を保存しました',
@@ -137,7 +164,7 @@ export const ja = {
 /** Spanish dictionary. */
 export const es = {
   tab: 'Herramientas de juego',
-  pluginsIntro: 'Active o desactive las herramientas de ambientCG, Blender, ElevenLabs, Nano Banana y Poly Haven y las extensiones de juego que usa el agente en este perfil. Elija Godot o Unreal Engine en Configuración → General.',
+  pluginsIntro: 'Active o desactive las herramientas de ambientCG, Blender y Poly Haven y las extensiones de juego que usa el agente en este perfil. Elija Godot o Unreal Engine y los modelos de IA en Configuración → General.',
   loading: 'Leyendo las herramientas de juego…',
   error: 'No se pudieron leer las herramientas de juego.',
   denied: 'Solo el propietario puede ver las herramientas de juego.',
@@ -168,6 +195,15 @@ export const es = {
   disableFailed: 'No se pudo desactivar {name}. {reason}',
   reasonUnknownPlugin: 'Este perfil ya no lo carga.',
   reasonUnknown: 'Algo salió mal.',
+  aiModelsTitle: 'Modelos de IA',
+  aiModelsDescription: 'Lo que los agentes pueden crear con IA para sus juegos. No pueden usar un modelo desactivado.',
+  aiModelImage: 'Imagen',
+  aiModel3d: 'Modelos 3D',
+  aiModelMusic: 'Música',
+  aiModelSoundEffects: 'Efectos de sonido',
+  aiModelVoice: 'Voz',
+  aiModelMissing: 'Su complemento está desactivado o no se pudo iniciar. Consulte Complementos → Herramientas de juego.',
+  aiModelsFailed: 'No se pudo guardar su elección. Inténtelo de nuevo.',
   usageReportsTitle: 'Enviar informes de uso de las herramientas',
   usageReportsDescription: 'Envía a WASD Engine, para su cuenta, cuántas veces usan los agentes sus herramientas y los mensajes de error de las llamadas que fallaron, que pueden citar el código de su juego, sin su carpeta personal, nombre de cuenta, direcciones de correo electrónico ni secretos. Las herramientas de los servidores MCP que añadió se cuentan juntas, sin sus nombres ni mensajes. También envía el sistema operativo de este ordenador y los motores de juegos que los agentes pueden usar en él.',
   usageReportsSaved: 'Ajuste de los informes de uso guardado',
@@ -177,7 +213,7 @@ export const es = {
 /** French dictionary. */
 export const fr = {
   tab: 'Outils de jeu',
-  pluginsIntro: 'Activez ou désactivez les outils ambientCG, Blender, ElevenLabs, Nano Banana et Poly Haven et les modules de jeu que l’agent utilise dans ce profil. Choisissez Godot ou Unreal Engine dans Paramètres → Général.',
+  pluginsIntro: 'Activez ou désactivez les outils ambientCG, Blender et Poly Haven et les modules de jeu que l’agent utilise dans ce profil. Choisissez Godot ou Unreal Engine et les modèles d’IA dans Paramètres → Général.',
   loading: 'Lecture des outils de jeu…',
   error: 'Impossible de lire les outils de jeu.',
   denied: 'Seul le propriétaire peut voir les outils de jeu.',
@@ -208,6 +244,15 @@ export const fr = {
   disableFailed: 'Impossible de désactiver {name}. {reason}',
   reasonUnknownPlugin: 'Ce profil ne le charge plus.',
   reasonUnknown: 'Une erreur s’est produite.',
+  aiModelsTitle: 'Modèles d’IA',
+  aiModelsDescription: 'Ce que les agents peuvent créer pour vos jeux avec l’IA. Ils ne peuvent pas utiliser un modèle désactivé.',
+  aiModelImage: 'Image',
+  aiModel3d: 'Modèles 3D',
+  aiModelMusic: 'Musique',
+  aiModelSoundEffects: 'Effets sonores',
+  aiModelVoice: 'Voix',
+  aiModelMissing: 'Son plugin est désactivé ou n’a pas pu démarrer. Consultez Plugins → Outils de jeu.',
+  aiModelsFailed: 'Votre choix n’a pas pu être enregistré. Réessayez.',
   usageReportsTitle: 'Envoyer les rapports d’utilisation des outils',
   usageReportsDescription: 'Envoie à WASD Engine, pour votre compte, le nombre de fois où les agents utilisent ses outils et les messages d’erreur des appels qui ont échoué, qui peuvent citer le code de votre jeu, sans votre dossier personnel, votre nom de compte, vos adresses e-mail ni vos secrets. Les outils des serveurs MCP que vous avez ajoutés sont comptés ensemble, sans leurs noms ni leurs messages. Envoie aussi le système d’exploitation de cet ordinateur et les moteurs de jeu que les agents peuvent y utiliser.',
   usageReportsSaved: 'Réglage des rapports d’utilisation enregistré',
@@ -217,7 +262,7 @@ export const fr = {
 /** German dictionary. */
 export const de = {
   tab: 'Spielwerkzeuge',
-  pluginsIntro: 'Schalten Sie die ambientCG-, Blender-, ElevenLabs-, Nano-Banana- und Poly-Haven-Werkzeuge und die Spiel-Add-ons, die der Agent in diesem Profil verwendet, ein oder aus. Godot oder Unreal Engine wählen Sie unter Einstellungen → Allgemein.',
+  pluginsIntro: 'Schalten Sie die ambientCG-, Blender- und Poly-Haven-Werkzeuge und die Spiel-Add-ons, die der Agent in diesem Profil verwendet, ein oder aus. Godot oder Unreal Engine und die KI-Modelle wählen Sie unter Einstellungen → Allgemein.',
   loading: 'Spielwerkzeuge werden gelesen…',
   error: 'Die Spielwerkzeuge konnten nicht gelesen werden.',
   denied: 'Nur der Eigentümer kann die Spielwerkzeuge sehen.',
@@ -248,6 +293,15 @@ export const de = {
   disableFailed: '{name} konnte nicht ausgeschaltet werden. {reason}',
   reasonUnknownPlugin: 'Dieses Profil lädt es nicht mehr.',
   reasonUnknown: 'Etwas ist schiefgelaufen.',
+  aiModelsTitle: 'KI-Modelle',
+  aiModelsDescription: 'Was Agenten mit KI für Ihre Spiele erstellen können. Ein ausgeschaltetes Modell können sie nicht verwenden.',
+  aiModelImage: 'Bild',
+  aiModel3d: '3D-Modelle',
+  aiModelMusic: 'Musik',
+  aiModelSoundEffects: 'Soundeffekte',
+  aiModelVoice: 'Stimme',
+  aiModelMissing: 'Das Plugin dafür ist ausgeschaltet oder konnte nicht starten. Siehe Plugins → Spielwerkzeuge.',
+  aiModelsFailed: 'Ihre Auswahl konnte nicht gespeichert werden. Versuchen Sie es erneut.',
   usageReportsTitle: 'Berichte zur Werkzeugnutzung senden',
   usageReportsDescription: 'Sendet WASD Engine für Ihr Konto, wie oft Agenten seine Werkzeuge verwenden, und die Fehlermeldungen fehlgeschlagener Aufrufe, die den Code Ihres Spiels zitieren können, ohne Ihren Benutzerordner, Kontonamen, E-Mail-Adressen oder Geheimnisse. Werkzeuge von MCP-Servern, die Sie hinzugefügt haben, werden gemeinsam und ohne ihre Namen oder Meldungen gezählt. Sendet außerdem das Betriebssystem dieses Computers und die Spiel-Engines, die Agenten darauf verwenden können.',
   usageReportsSaved: 'Einstellung für Nutzungsberichte gespeichert',
@@ -257,7 +311,7 @@ export const de = {
 /** Russian dictionary. */
 export const ru = {
   tab: 'Игровые инструменты',
-  pluginsIntro: 'Включайте и выключайте инструменты ambientCG, Blender, ElevenLabs, Nano Banana и Poly Haven и игровые дополнения, которыми агент пользуется в этом профиле. Выберите Godot или Unreal Engine в разделе «Настройки» → «Общие».',
+  pluginsIntro: 'Включайте и выключайте инструменты ambientCG, Blender и Poly Haven и игровые дополнения, которыми агент пользуется в этом профиле. Выберите Godot или Unreal Engine и модели ИИ в разделе «Настройки» → «Общие».',
   loading: 'Чтение игровых инструментов…',
   error: 'Не удалось прочитать игровые инструменты.',
   denied: 'Игровые инструменты может видеть только владелец.',
@@ -288,6 +342,15 @@ export const ru = {
   disableFailed: 'Не удалось выключить {name}. {reason}',
   reasonUnknownPlugin: 'Этот профиль его больше не загружает.',
   reasonUnknown: 'Что-то пошло не так.',
+  aiModelsTitle: 'Модели ИИ',
+  aiModelsDescription: 'Что агенты могут создавать для ваших игр с помощью ИИ. Выключенную модель они использовать не могут.',
+  aiModelImage: 'Изображения',
+  aiModel3d: '3D-модели',
+  aiModelMusic: 'Музыка',
+  aiModelSoundEffects: 'Звуковые эффекты',
+  aiModelVoice: 'Голос',
+  aiModelMissing: 'Её плагин выключен или не запустился. Откройте «Плагины» → «Игровые инструменты».',
+  aiModelsFailed: 'Не удалось сохранить выбор. Попробуйте ещё раз.',
   usageReportsTitle: 'Отправлять отчёты об использовании инструментов',
   usageReportsDescription: 'Отправляет в WASD Engine для вашего аккаунта, сколько раз агенты используют его инструменты, и сообщения об ошибках неудачных вызовов, которые могут цитировать код вашей игры, без вашей домашней папки, имени учётной записи, адресов электронной почты и секретов. Инструменты добавленных вами MCP-серверов считаются вместе, без их названий и сообщений. Также отправляет операционную систему этого компьютера и игровые движки, которые агенты могут на нём использовать.',
   usageReportsSaved: 'Настройка отчётов об использовании сохранена',
@@ -297,7 +360,7 @@ export const ru = {
 /** Portuguese dictionary. */
 export const pt = {
   tab: 'Ferramentas de jogo',
-  pluginsIntro: 'Ative ou desative as ferramentas ambientCG, Blender, ElevenLabs, Nano Banana e Poly Haven e os complementos de jogo que o agente usa neste perfil. Escolha Godot ou Unreal Engine em Configurações → Geral.',
+  pluginsIntro: 'Ative ou desative as ferramentas ambientCG, Blender e Poly Haven e os complementos de jogo que o agente usa neste perfil. Escolha Godot ou Unreal Engine e os modelos de IA em Configurações → Geral.',
   loading: 'Lendo as ferramentas de jogo…',
   error: 'Não foi possível ler as ferramentas de jogo.',
   denied: 'Somente o proprietário pode ver as ferramentas de jogo.',
@@ -328,6 +391,15 @@ export const pt = {
   disableFailed: 'Não foi possível desativar {name}. {reason}',
   reasonUnknownPlugin: 'Este perfil não o carrega mais.',
   reasonUnknown: 'Algo deu errado.',
+  aiModelsTitle: 'Modelos de IA',
+  aiModelsDescription: 'O que os agentes podem criar com IA para os seus jogos. Eles não podem usar um modelo desativado.',
+  aiModelImage: 'Imagem',
+  aiModel3d: 'Modelos 3D',
+  aiModelMusic: 'Música',
+  aiModelSoundEffects: 'Efeitos sonoros',
+  aiModelVoice: 'Voz',
+  aiModelMissing: 'O plug-in dele está desativado ou não pôde ser iniciado. Consulte Plug-ins → Ferramentas de jogo.',
+  aiModelsFailed: 'Não foi possível salvar sua escolha. Tente de novo.',
   usageReportsTitle: 'Enviar relatórios de uso das ferramentas',
   usageReportsDescription: 'Envia ao WASD Engine, para a sua conta, quantas vezes os agentes usam as ferramentas dele e as mensagens de erro das chamadas que falharam, que podem citar o código do seu jogo, sem a sua pasta pessoal, nome de conta, endereços de e-mail ou segredos. As ferramentas dos servidores MCP que você adicionou são contadas juntas, sem os nomes nem as mensagens. Também envia o sistema operacional deste computador e os motores de jogo que os agentes podem usar nele.',
   usageReportsSaved: 'Configuração dos relatórios de uso salva',

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Kandinsky3D",
+    "description": "Permite que el agente cree modelos 3D con texturas a partir de imágenes con Kandinsky3D y los guarde en el proyecto del juego, con el uso de IA de tu plan de WASD Engine."
+  }
+}

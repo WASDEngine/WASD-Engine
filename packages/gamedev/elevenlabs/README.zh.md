@@ -37,10 +37,13 @@ WASDEngine 覆盖层 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasden
       ctx.get('launchEnvironment')?.getFrom('WASDENGINE_ORIGIN', ['process', 'user-env'])?.value || 'https://api.wasdengine.com'
 ```
 
-「插件」页面的「游戏工具」标签页列出这一行；其开关会在 profile patch 中写入 `- id: elevenlabs` 与 `disabled: true` 来关闭它。启用时不发出任何请求。插件需要 `tools` 与 `workingDirectory` 服务；每次调用都读取 `deepseekAccount` 服务的账号令牌；有 [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.zh.md) 的 `gameMcp` 服务时，它把工具提供给连接的 agent。
+「设置 › 通用」为每种音频各有一个开关，即**语音**、**音效**与**音乐**（[`ui-game-tools`](../ui-game-tools/README.zh.md#ai-models)），分别设置 `voice`、`soundEffects` 与 `music`。插件在运行时跟随它们：某种音频关闭时，会话和连接的 agent 都没有它的工具，调用其中任何一个都会在发出请求之前失败，而已经在制作音频的调用会把音频做完。三者全部关闭时，插件不提供任何工具。启用时不发出任何请求。插件需要 `tools` 与 `workingDirectory` 服务；每次调用都读取 `deepseekAccount` 服务的账号令牌；有 [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.zh.md) 的 `gameMcp` 服务时，它把工具提供给连接的 agent。
 
 | 字段 | 默认值 | 含义 |
 |---|---|---|
+| `voice` | `true` | agent 是否拥有 `elevenlabs_voices`、`elevenlabs_speech`、`elevenlabs_clone_voice` 与 `elevenlabs_delete_voice`；更改在插件运行时生效 |
+| `soundEffects` | `true` | agent 是否拥有 `elevenlabs_sound_effect`；更改在插件运行时生效 |
+| `music` | `true` | agent 是否拥有 `elevenlabs_music`；更改在插件运行时生效 |
 | `apiOrigin` | `https://api.wasdengine.com` | WASD Engine API 的源；账号登录只把令牌交给它的 `inferenceOrigin`，因此两者必须一致 |
 | `searchTimeoutMs` | `30000` | 一次 `elevenlabs_voices` 调用的时限 |
 | `generationTimeoutMs` | `210000` | 一次 `elevenlabs_speech` 调用中音频的时限（调用另有 30 秒用于保存它）、一次 `elevenlabs_clone_voice` 调用的时限，以及 `elevenlabs_sound_effect` 调用中每个声音的时限 |
@@ -94,7 +97,7 @@ ElevenLabs 要求其账号持有者在每次克隆时确认拥有克隆该声音
 <a id="plugin-icon"></a>
 ### 插件图标
 
-「插件」页面的「游戏工具」标签页（[`ui-game-tools`](../ui-game-tools/README.zh.md)）显示本包 `package.json` 的 `icon` 字段所指向的 [`icon.svg`](icon.svg)。该文件把 ElevenLabs 的应用图标原样嵌入 36 × 36 画布：白色圆角方形上的 11 符号，即 `https://elevenlabs.io/icon.svg` 所提供的文件。ElevenLabs 的[品牌页面](https://elevenlabs.io/brand)提供该符号，供应用生态在方形或圆形承载形状中使用，且只有黑白两色。ElevenLabs 与 ElevenLabs 标志是 ElevenLabs 的商标；本仓库的许可证不覆盖该标志，它仅用于标识 ElevenLabs 集成。WASD Engine 与 ElevenLabs 无关联，并非由 ElevenLabs 制作或认可。
+本包的行关闭或启动失败时，「插件」页面的「游戏工具」标签页（[`ui-game-tools`](../ui-game-tools/README.zh.md)）列出本包，并显示其 `package.json` 的 `icon` 字段所指向的 [`icon.svg`](icon.svg)。该文件把 ElevenLabs 的应用图标原样嵌入 36 × 36 画布：白色圆角方形上的 11 符号，即 `https://elevenlabs.io/icon.svg` 所提供的文件。ElevenLabs 的[品牌页面](https://elevenlabs.io/brand)提供该符号，供应用生态在方形或圆形承载形状中使用，且只有黑白两色。ElevenLabs 与 ElevenLabs 标志是 ElevenLabs 的商标；本仓库的许可证不覆盖该标志，它仅用于标识 ElevenLabs 集成。WASD Engine 与 ElevenLabs 无关联，并非由 ElevenLabs 制作或认可。
 
 -----
 
@@ -108,16 +111,18 @@ ElevenLabs 要求其账号持有者在每次克隆时确认拥有克隆该声音
 
 | 文件 | 作用 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | 配置、账号令牌、所有调用共用的限流器、会话的图像附件、工具注册与游戏 MCP provider |
+| [`src/index.ts`](src/index.ts) | 配置、账号令牌、所有调用共用的限流器、会话的图像附件，以及会话和连接的 agent 的已开启工具 |
 | [`src/api.ts`](src/api.ts) | API 客户端：查找声音、生成音频与错误措辞 |
 | [`src/errors.ts`](src/errors.ts) | 失败代码与 `ElevenLabsError` |
-| [`src/tools.ts`](src/tools.ts) | 工具定义、参数检查、文件写入与结果文本 |
+| [`src/switches.ts`](src/switches.ts) | 三种音频的开关 |
+| [`src/tools.ts`](src/tools.ts) | 已开启音频的工具定义、参数检查、文件写入与结果文本 |
 | [`src/music-record.ts`](src/music-record.ts) | Godot 或 Unreal Engine 项目的音乐记录及其修改的顺序 |
 | [`src/sound-effect.ts`](src/sound-effect.ts) | `elevenlabs_sound_effect`：一组声音的运行，以及带波形图的结果 |
 | [`src/sound-set.ts`](src/sound-set.ts) | 一组声音及其检查、对其文件的占用、声音的定稿，以及结果的字段 |
 | [`src/sound-text.ts`](src/sound-text.ts) | 一组声音的表格文本和单个声音的文本 |
 | [`src/consent.ts`](src/consent.ts) | 同意声明、其版本以及八种语言的批准提示 |
-| [`src/mcp.ts`](src/mcp.ts) | 面向连接 agent 的工具、它们的 `consent` 参数与 provider 的说明 |
+| [`src/mcp.ts`](src/mcp.ts) | 面向连接 agent 的工具与它们的 `consent` 参数 |
+| [`src/guide.ts`](src/guide.ts) | provider 的一行说明与指南，只提及已开启的工具 |
 
 </details>
 
@@ -143,7 +148,7 @@ ElevenLabs 要求其账号持有者在每次克隆时确认拥有克隆该声音
 
 #### 模型可见内容
 
-会话的 agent 看到 `elevenlabs_voices`，带可选的 `query`、`source`、`gender`、`age`、`accent`、`language`、`use_case`、`page` 与 `limit`；`elevenlabs_speech`，带 `text`、`voice_id`、`path` 与可选的 `language`、`speed`、`stability`、`similarity`、`style`、`seed`、`previous_text`、`next_text` 和 `replace`；`elevenlabs_sound_effect`，带可选的 `items`、`folder`、`style`、`prompt`、`path`、`duration_seconds`、`loop`、`prompt_influence`、`loudness`、`trim` 和 `replace`，调用时传入 `items`（每一项都带有 `path`、`prompt` 和 `duration_seconds`），或传入 `prompt`、`path` 和 `duration_seconds`；`elevenlabs_music`，带 `prompt`、`path` 与可选的 `duration_seconds`、`instrumental` 和 `replace`；`elevenlabs_clone_voice`，带 `name`、`samples` 与可选的 `description` 和 `remove_background_noise`；以及 `elevenlabs_delete_voice`，带 `voice_id`。描述给出模型名称（ACE Music v1 Flash 旁附有 ACE Music 的署名和地址）和描述示例，要求 agent 在音乐中不写出艺术家或歌曲的名字，提到音频标签，要求在一次调用中制作一组音效的全部声音，每个声音的时长与它实际持续的时间相当，并说明克隆需要说话人的许可（由用户在 WASD Engine 中确认）以及 Pro 或 Max 套餐。连接的 agent 看到同样的工具，只是 `path`、`folder` 和 `samples` 被描述为绝对路径，各项的 `path` 被描述为相对于 `folder` 的路径或绝对路径，克隆工具多一个必填的 `consent`，还会在服务器指令中看到 provider 的那一行，并在搜索该插件时看到它的指南：指南要求在一次调用中制作游戏的全部音效，并根据其表格和波形图判断它们，而不是对每个文件调用 `audio_review`；只在声音本身不对时重新制作；为每个声音设定它与其他声音相比应有的响度，使游戏代码以满音量播放每个 `.wav`；由另一个 agent 编写代码时，在回复中列出循环播放的文件和每段音乐的响度；并用一次带 `paths` 的 `audio_review` 调用测量音乐；指南还引用了同意声明。模型看到的任何文字都不提每次生成的费用，因此 agent 会制作游戏真正需要的内容；只有在账号的 AI 用量用完、调用失败时，才会请它告诉用户如何获得更多用量。
+所有音频都开启时，会话的 agent 看到 `elevenlabs_voices`，带可选的 `query`、`source`、`gender`、`age`、`accent`、`language`、`use_case`、`page` 与 `limit`；`elevenlabs_speech`，带 `text`、`voice_id`、`path` 与可选的 `language`、`speed`、`stability`、`similarity`、`style`、`seed`、`previous_text`、`next_text` 和 `replace`；`elevenlabs_sound_effect`，带可选的 `items`、`folder`、`style`、`prompt`、`path`、`duration_seconds`、`loop`、`prompt_influence`、`loudness`、`trim` 和 `replace`，调用时传入 `items`（每一项都带有 `path`、`prompt` 和 `duration_seconds`），或传入 `prompt`、`path` 和 `duration_seconds`；`elevenlabs_music`，带 `prompt`、`path` 与可选的 `duration_seconds`、`instrumental` 和 `replace`；`elevenlabs_clone_voice`，带 `name`、`samples` 与可选的 `description` 和 `remove_background_noise`；以及 `elevenlabs_delete_voice`，带 `voice_id`。描述给出模型名称（ACE Music v1 Flash 旁附有 ACE Music 的署名和地址）和描述示例，要求 agent 在音乐中不写出艺术家或歌曲的名字，提到音频标签，要求在一次调用中制作一组音效的全部声音，每个声音的时长与它实际持续的时间相当，并说明克隆需要说话人的许可（由用户在 WASD Engine 中确认）以及 Pro 或 Max 套餐。连接的 agent 看到同样的工具，只是 `path`、`folder` 和 `samples` 被描述为绝对路径，各项的 `path` 被描述为相对于 `folder` 的路径或绝对路径，克隆工具多一个必填的 `consent`，还会在服务器指令中看到 provider 的那一行，并在搜索该插件时看到它的指南：指南要求在一次调用中制作游戏的全部音效，并根据其表格和波形图判断它们，而不是对每个文件调用 `audio_review`；只在声音本身不对时重新制作；为每个声音设定它与其他声音相比应有的响度，使游戏代码以满音量播放每个 `.wav`；由另一个 agent 编写代码时，在回复中列出循环播放的文件和每段音乐的响度；并用一次带 `paths` 的 `audio_review` 调用测量音乐；指南还引用了同意声明。模型看到的任何文字都不提每次生成的费用，因此 agent 会制作游戏真正需要的内容；只有在账号的 AI 用量用完、调用失败时，才会请它告诉用户如何获得更多用量。
 
 #### Token 影响
 
@@ -151,7 +156,7 @@ ElevenLabs 要求其账号持有者在每次克隆时确认拥有克隆该声音
 
 #### KV Cache 影响
 
-这些声明是静态的，因此留在已缓存的工具前缀中。
+这些声明是静态的，因此留在已缓存的工具前缀中。开启或关闭某种音频也会改变运行中会话的工具，因此每个会话的下一次请求会有一次缓存未命中。
 
 ### 工具结果
 

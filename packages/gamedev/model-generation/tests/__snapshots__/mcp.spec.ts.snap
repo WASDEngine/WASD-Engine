@@ -1,0 +1,81 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`what agents read about model_generate > pins the description, and both declarations > connected declaration 1`] = `
+{
+  "description": "Make a textured 3D model of one object from an image and save it as a .glb file. Use it for organic and richly detailed things that are hard to build from shapes, such as creatures, stylized characters, statues, and ornate props. Build simple, modular, and mechanical things, and whatever must fit or move exactly, with the Blender tools, and realistic people with game_create_human if you have it. A model takes about 10 minutes, longer while others wait before it, and far more of the user's AI usage than an image, so make only the few that matter most, and get the image right first. Make the image with image_generate and transparent: true if you have that tool, or use one from the user: one whole object, nothing cut off or in front of it, evenly lit, without a shadow on the ground; a character from the front with its arms away from its body, anything else turned a little to one side and seen slightly from above. Look at it before you use it: the model copies what it shows and makes up the rest. Pass wait: false to do other work meanwhile, then save the model with its task_id. The model is one mesh with color, roughness, and metallic textures; it stands on the ground at its origin and faces +Z. It has no skeleton: a character that has to move needs one, which you add in Blender.",
+  "inputSchema": {
+    "properties": {
+      "faces": {
+        "description": "Most triangles of the model, from 1,000 to 100,000. Default: 30,000. Take fewer for something small, far away, or shown many times.",
+        "type": "integer",
+      },
+      "height": {
+        "description": "Height of the model in meters, such as 1.8 for a person. Default: its longest side is 1 m.",
+        "type": "number",
+      },
+      "image": {
+        "description": "Absolute path of the PNG or WebP image of the object, such as <game project>/art/golem.png. It must have a transparent background and show the whole object. Starts a new model; leave it out with task_id.",
+        "type": "string",
+      },
+      "path": {
+        "description": "Absolute path of the .glb file to write, such as <game project>/models/golem.glb. Only a call with wait: false may leave it out.",
+        "type": "string",
+      },
+      "replace": {
+        "description": "Overwrite an existing file at path. Default: false.",
+        "type": "boolean",
+      },
+      "task_id": {
+        "description": "The model that an earlier call started, by the task_id its result named: waits for it and saves it at path, without making or charging it again.",
+        "type": "string",
+      },
+      "wait": {
+        "description": "Whether the call waits until the model is finished, and saves it. Default: true. false starts the model, or says how far it is, and returns at once with its task_id, so you can do other work meanwhile.",
+        "type": "boolean",
+      },
+    },
+    "type": "object",
+  },
+  "name": "model_generate",
+}
+`;
+
+exports[`what agents read about model_generate > pins the description, and both declarations > session declaration 1`] = `
+{
+  "description": "Make a textured 3D model of one object from an image and save it as a .glb file. Use it for organic and richly detailed things that are hard to build from shapes, such as creatures, stylized characters, statues, and ornate props. Build simple, modular, and mechanical things, and whatever must fit or move exactly, with the Blender tools, and realistic people with game_create_human if you have it. A model takes about 10 minutes, longer while others wait before it, and far more of the user's AI usage than an image, so make only the few that matter most, and get the image right first. Make the image with image_generate and transparent: true if you have that tool, or use one from the user: one whole object, nothing cut off or in front of it, evenly lit, without a shadow on the ground; a character from the front with its arms away from its body, anything else turned a little to one side and seen slightly from above. Look at it before you use it: the model copies what it shows and makes up the rest. Pass wait: false to do other work meanwhile, then save the model with its task_id. The model is one mesh with color, roughness, and metallic textures; it stands on the ground at its origin and faces +Z. It has no skeleton: a character that has to move needs one, which you add in Blender.",
+  "name": "model_generate",
+  "parameters": {
+    "properties": {
+      "faces": {
+        "description": "Most triangles of the model, from 1,000 to 100,000. Default: 30,000. Take fewer for something small, far away, or shown many times.",
+        "type": "integer",
+      },
+      "height": {
+        "description": "Height of the model in meters, such as 1.8 for a person. Default: its longest side is 1 m.",
+        "type": "number",
+      },
+      "image": {
+        "description": "Path of the PNG or WebP image of the object, relative to the working directory, such as art/golem.png. It must have a transparent background and show the whole object. Starts a new model; leave it out with task_id.",
+        "type": "string",
+      },
+      "path": {
+        "description": "Path of the .glb file to write, relative to the working directory, such as models/golem.glb. Only a call with wait: false may leave it out.",
+        "type": "string",
+      },
+      "replace": {
+        "description": "Overwrite an existing file at path. Default: false.",
+        "type": "boolean",
+      },
+      "task_id": {
+        "description": "The model that an earlier call started, by the task_id its result named: waits for it and saves it at path, without making or charging it again.",
+        "type": "string",
+      },
+      "wait": {
+        "description": "Whether the call waits until the model is finished, and saves it. Default: true. false starts the model, or says how far it is, and returns at once with its task_id, so you can do other work meanwhile.",
+        "type": "boolean",
+      },
+    },
+    "type": "object",
+  },
+}
+`;

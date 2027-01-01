@@ -20,6 +20,7 @@ import { CONSENT_STATEMENT_VERSION } from './consent.ts'
 import { argumentError, checkedFiles } from './errors.ts'
 import type { MusicRecords } from './music-record.ts'
 import { FINISH_MARGIN_MS, soundEffectDefinition } from './sound-effect.ts'
+import type { AudioSwitch } from './switches.ts'
 import type { ElevenLabsAudioFormat, ElevenLabsAudioKind, MusicResultMeta } from './types.ts'
 import { kilobytes, namedFileSize, replaceableFile, textBlocks, writeWhole, type SetLimiter } from '@deepseek-ai/dsh-game-mcp/kit'
 
@@ -408,15 +409,18 @@ function assertNever(value: never): never {
  * Build the ElevenLabs tool definitions.
  * @param host - plugin operations the tools call.
  * @param surface - how these definitions reach their callers.
+ * @param on - the switches that are on, whose tools to build.
  * @returns the definitions, not registered.
  */
-export function elevenLabsToolDefinitions(host: ElevenLabsToolHost, surface: ElevenLabsToolSurface): ToolDefinition[] {
+export function elevenLabsToolDefinitions(
+  host: ElevenLabsToolHost, surface: ElevenLabsToolSurface, on: ReadonlySet<AudioSwitch>,
+): ToolDefinition[] {
   const making = host.making ?? new Set<string>()
   // The piece each music call saved, by its execution, which the call's final content reads once.
   const savedMusic = new WeakMap<object, MusicValue>()
   const pathDescription = surface.pathDescription
   const replaceParameter = { type: 'boolean', description: 'Overwrite the file when it exists. Default: false.' } as const
-  return [defineTool({
+  const tools: ReadonlyArray<readonly [AudioSwitch, ToolDefinition]> = [['voice', defineTool({
     name: 'elevenlabs_voices',
     description: 'Find ElevenLabs voices for game characters, narrators, and announcers. Searches ElevenLabs\' Voice Library of thousands of voices by description, such as "gruff dwarf blacksmith", "old British wizard", or "cheerful robot", and by gender, age, accent, language, and use case; lists ElevenLabs\' default voices (source "default"); or lists the voices this account cloned (source "mine"). Lists each voice\'s id, name, labels, and description.',
     parameters: {
@@ -467,7 +471,7 @@ export function elevenLabsToolDefinitions(host: ElevenLabsToolHost, surface: Ele
         voices: found.voices.map(voice => ({ ...voice })),
       }
     },
-  }), defineTool({
+  })], ['voice', defineTool({
     name: 'elevenlabs_speech',
     description: 'Speak text in an ElevenLabs voice with Eleven v4 Turbo and save it as an .mp3 or .wav file, for character dialogue, narration, and announcer lines. Find a voice_id with elevenlabs_voices, and make one file per line. Audio tags in square brackets direct the delivery, such as [whispers], [laughs], [shouting], or [sarcastic].',
     parameters: {
@@ -509,7 +513,7 @@ export function elevenLabsToolDefinitions(host: ElevenLabsToolHost, surface: Ele
       const { value } = await generateFile(host, making, 'speech', host.generationTimeoutMs, args.path, formatOf(args.path, ['mp3', 'wav']), args.replace === true, body, exec)
       return { ...value, voiceId, characters: text.length }
     },
-  }), soundEffectDefinition(host, surface, making), defineTool({
+  })], ['soundEffects', soundEffectDefinition(host, surface, making)], ['music', defineTool({
     name: 'elevenlabs_music',
     description: `Compose music from a description and save it as an .mp3 file: genre, mood, instruments, tempo, and structure, such as "tense orchestral boss battle, driving strings and brass, 150 BPM". Set duration_seconds, and instrumental for background music without vocals. For a song with vocals, say so and what it is about, or give the words to sing. ACE Music v1 Flash (credit: ${ACE_MUSIC_CREDIT}), Stable Audio 3 Medium, or ElevenLabs Music v2.5 composes the piece, and the result names which. Do not name artists or songs; describe the sound itself.`,
     parameters: {
@@ -543,7 +547,7 @@ export function elevenLabsToolDefinitions(host: ElevenLabsToolHost, surface: Ele
       savedMusic.delete(exec)
       return music === undefined || !result.isError ? undefined : [...result.content, ...textBlocks(renderMusic(music))]
     },
-  }), defineTool({
+  })], ['voice', defineTool({
     name: 'elevenlabs_clone_voice',
     description: `Clone a voice from 1 to ${MAX_CLONE_SAMPLES} .wav or .mp3 recordings of one speaker, 10 seconds to 5 minutes in all and best 1 to 2 minutes of clear speech without music or noise, as a new voice that only this WASD Engine account can use. Clone only the user's own voice or a voice whose speaker gave the user express permission: ${surface.consentInstruction}. Needs a WASD Engine Pro or Max plan, which keeps up to 3 cloned voices. Pass the new voice_id to elevenlabs_speech.`,
     parameters: {
@@ -589,7 +593,7 @@ export function elevenLabsToolDefinitions(host: ElevenLabsToolHost, surface: Ele
         clonesUsed: clone.clonesUsed, clonesAllowed: clone.clonesAllowed,
       }
     },
-  }), defineTool({
+  })], ['voice', defineTool({
     name: 'elevenlabs_delete_voice',
     description: 'Delete a voice this account cloned with elevenlabs_clone_voice, which frees its place for another clone. Audio already made with it keeps playing, but no new speech can use it. elevenlabs_voices with source "mine" lists the cloned voices.',
     parameters: {
@@ -606,7 +610,8 @@ export function elevenLabsToolDefinitions(host: ElevenLabsToolHost, surface: Ele
       const deleted = await host.api.deleteVoice(voiceId, exec.signal)
       return { voiceId: deleted.voiceId, name: deleted.name, clonesUsed: deleted.clonesUsed, clonesAllowed: deleted.clonesAllowed }
     },
-  })]
+  })]]
+  return tools.flatMap(([name, definition]) => on.has(name) ? [definition] : [])
 }
 
 /** A one-field object for a defined value, else an empty one. */

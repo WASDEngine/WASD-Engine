@@ -1769,11 +1769,21 @@ export interface Config {
 ## `@deepseek-ai/dsh-elevenlabs`
 
 - `inject`: `tools` · `workingDirectory`
+- `refs`: `Volatile` (`@deepseek-ai/cordis`)
 - `source`: [`packages/gamedev/elevenlabs/src/index.ts`](../packages/gamedev/elevenlabs/src/index.ts)
 
 ```ts config-catalog
-/** Deployment configuration of the ElevenLabs tools. */
+/** Configuration of the ElevenLabs tools. */
 export interface Config {
+  /**
+   * Give agents the tools that find voices, speak, and clone and delete the user's voices. The Voice switch in Settings ›
+   * General changes it while the app runs.
+   */
+  voice: Volatile<boolean>
+  /** Give agents the tool that makes sound effects. The Sound Effects switch in Settings › General changes it while the app runs. */
+  soundEffects: Volatile<boolean>
+  /** Give agents the tool that composes music. The Music switch in Settings › General changes it while the app runs. */
+  music: Volatile<boolean>
   /** Origin of the WASD Engine API, the inference origin that the account sign-in releases its token to. */
   apiOrigin: string
   /** Time limit of one `elevenlabs_voices` call. */
@@ -3800,11 +3810,14 @@ export type SessionCommandsLocale = 'zh' | 'en'
 ## `@deepseek-ai/dsh-image-generation`
 
 - `inject`: `tools` · `workingDirectory`
+- `refs`: `Volatile` (`@deepseek-ai/cordis`)
 - `source`: [`packages/gamedev/image-generation/src/index.ts`](../packages/gamedev/image-generation/src/index.ts)
 
 ```ts config-catalog
-/** Deployment configuration of the image tool. */
+/** Configuration of the image tool. */
 export interface Config {
+  /** Give agents the tool. The Image switch in Settings › General changes it while the app runs. */
+  enabled: Volatile<boolean>
   /** Origin of the WASD Engine API, the inference origin that the account sign-in releases its token to. */
   apiOrigin: string
   /**
@@ -4655,6 +4668,42 @@ export interface Config {
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-message-feedback -->
+
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-model-generation -->
+<a id="deepseek-aidsh-model-generation"></a>
+
+## `@deepseek-ai/dsh-model-generation`
+
+- `inject`: `tools` · `workingDirectory`
+- `refs`: `Volatile` (`@deepseek-ai/cordis`)
+- `source`: [`packages/gamedev/model-generation/src/index.ts`](../packages/gamedev/model-generation/src/index.ts)
+
+```ts config-catalog
+/** Configuration of the 3D model tool. */
+export interface Config {
+  /**
+   * Give agents the tool. The 3D Models switch in Settings › General changes it while the app runs. Off by default, while
+   * the models are being tested: a profile holds only the choice of a user who used the switch, so another default reaches
+   * everyone else.
+   */
+  enabled: Volatile<boolean>
+  /** Origin of the WASD Engine API, the inference origin that the account sign-in releases its token to. */
+  apiOrigin: string
+  /**
+   * Longest time one call waits for its model, with the time that the model waits for its turn; a model takes a server
+   * about 10 minutes. The call then has 5 more minutes to save it.
+   */
+  waitMs: number
+  /** Time between two looks at a model that is being made, and before a failed download is tried again. */
+  pollIntervalMs: number
+  /**
+   * Time before a waiting call tries to start its model again while the account has as many in the making as the API
+   * allows. Each try sends the image.
+   */
+  busyPauseMs: number
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-model-generation -->
 
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-new-game-guidance -->
 <a id="deepseek-aidsh-new-game-guidance"></a>

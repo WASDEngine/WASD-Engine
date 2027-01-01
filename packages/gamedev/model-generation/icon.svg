@@ -1,0 +1,11 @@
+<svg width="36" height="36" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <!--
+    3D model generation icon: a cube, drawn for WASD Engine. Kandinsky3D, the model behind the plugin, has a license
+    that lends no logo, so the icon shows none.
+  -->
+  <g stroke-width="1.5" stroke-linejoin="round">
+    <path d="M18 7.75L26.75 12.75L18 17.75L9.25 12.75Z" fill="#8FD3E8" stroke="#8FD3E8"/>
+    <path d="M9.25 14.5L17.25 19.07V28.25L9.25 23.68Z" fill="#4FA9C9" stroke="#4FA9C9"/>
+    <path d="M26.75 14.5L18.75 19.07V28.25L26.75 23.68Z" fill="#2F7F9F" stroke="#2F7F9F"/>
+  </g>
+</svg>

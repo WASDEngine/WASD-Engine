@@ -40,8 +40,10 @@ describe('the kit entry', () => {
       'asset-library.ts',
       'download.ts',
       'kit.ts',
+      'offer.ts',
       'plugin-kit.ts',
       'project-tools.ts',
+      'reserve.ts',
       'run-set.ts',
       'sheet.ts',
     ])

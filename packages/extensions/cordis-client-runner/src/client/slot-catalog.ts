@@ -6581,6 +6581,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
       'client-ui-theme AppearanceRow id \'appearance\'',
       'client-ui-theme FontSettingsGroup id \'font-size\'',
       'game-engines EnginesRow id \'game-engines\'',
+      'client-ui-game-tools AiModelsRow',
       'client-ui-game-tools UsageReportsRow',
     ],
     replaceRisk: 'none',

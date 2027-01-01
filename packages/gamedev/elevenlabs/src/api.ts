@@ -14,7 +14,7 @@ import type { Dispatcher } from 'undici'
 import { z } from 'zod'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import { deadline, timeoutOf } from '@deepseek-ai/dsh-timeout'
-import { fetchFailureText, gatewayStatusFailure, requestNeverSent, retryAfterSeconds, type GatewayPauses, type SetFailure } from '@deepseek-ai/dsh-game-mcp/kit'
+import { fetchFailureText, gatewayStatusFailure, readBounded, requestNeverSent, retryAfterSeconds, type GatewayPauses, type SetFailure } from '@deepseek-ai/dsh-game-mcp/kit'
 import type {
   ElevenLabsAudio, ElevenLabsAudioKind, ElevenLabsClone, ElevenLabsCloneChange, ElevenLabsVoicePage, ElevenLabsVoiceSource,
 } from './types.ts'
@@ -266,22 +266,8 @@ const MODEL_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/u
  * Read a response body up to a size.
  * @throws AudioRequestError when it is larger.
  */
-async function readBounded(response: Response, limit: number, signal: AbortSignal): Promise<Buffer> {
-  const declared = Number(response.headers.get('content-length') ?? Number.NaN)
-  if (declared > limit) {
-    await response.body?.cancel()
-    throw new AudioRequestError(`WASD Engine answered with ${declared} bytes, more than the ${limit} this tool reads.`, response.status)
-  }
-  const chunks: Buffer[] = []
-  let size = 0
-  // Leaving the loop by a throw cancels the body through the iterator; the stream is locked to it meanwhile.
-  for await (const chunk of response.body ?? []) {
-    signal.throwIfAborted()
-    size += chunk.byteLength
-    if (size > limit) throw new AudioRequestError(`WASD Engine answered with more than the ${limit} bytes this tool reads.`, response.status)
-    chunks.push(Buffer.from(chunk))
-  }
-  return Buffer.concat(chunks, size)
+async function readBody(response: Response, limit: number, signal: AbortSignal): Promise<Buffer> {
+  return await readBounded(response, limit, signal, message => new AudioRequestError(message, response.status))
 }
 
 /* jscpd:ignore-start -- the image generation plugin tells the same API's own error answers from a proxy's the same way,
@@ -297,7 +283,7 @@ async function errorBody(
   response: Response, signal: AbortSignal,
 ): Promise<{ readonly message: string | undefined; readonly fromApi: boolean }> {
   try {
-    const parsed = ErrorJson.safeParse(JSON.parse((await readBounded(response, MAX_JSON_BYTES, signal)).toString('utf8')))
+    const parsed = ErrorJson.safeParse(JSON.parse((await readBody(response, MAX_JSON_BYTES, signal)).toString('utf8')))
     return parsed.success ? { message: parsed.data.error.message, fromApi: true } : { message: undefined, fromApi: false }
   } catch (error) {
     signal.throwIfAborted()
@@ -356,7 +342,7 @@ export class AudioApi {
   private async json<T>(response: Response, schema: z.ZodType<T>, signal: AbortSignal, what: string): Promise<T> {
     let json: unknown
     try {
-      json = JSON.parse((await readBounded(response, MAX_JSON_BYTES, signal)).toString('utf8'))
+      json = JSON.parse((await readBody(response, MAX_JSON_BYTES, signal)).toString('utf8'))
     } catch (error) {
       if (!(error instanceof SyntaxError)) throw error
       json = undefined
@@ -442,7 +428,7 @@ export class AudioApi {
     const response = await this.post(route.path, body, signal, 'audio/*', 'make this audio')
     let data: Buffer
     try {
-      data = await readBounded(response, MAX_AUDIO_BYTES, signal)
+      data = await readBody(response, MAX_AUDIO_BYTES, signal)
     } catch (error) {
       // The API charges audio when it answers with it, so the error says that this audio was made, also when the signal
       // stopped its download.

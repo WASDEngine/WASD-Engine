@@ -3,29 +3,32 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/gamedev/ui-game-tools/README.md
 /:
-  en: 089fcb59c2f42e5d
-  zh: 49b354861f5a590a
+  en: 722405aba9aca4e7
+  zh: 1cb4d9b012b1849a
 /deepseek-ai-dsh-client-ui-game-tools:
   en: c6f2b42c20fe9654
   zh: b5aa1546b3fc517e
 /deepseek-ai-dsh-client-ui-game-tools/summary:
-  en: 4e7c27989c0ac56a
-  zh: 7851d9592b246e9e
+  en: c9184c6eac08ee9d
+  zh: 780e1ccf39f031d3
 /deepseek-ai-dsh-client-ui-game-tools/table-of-contents:
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
 /deepseek-ai-dsh-client-ui-game-tools/use-this-package:
-  en: 5153b943bac67885
-  zh: 67cf54003823bdb0
+  en: e936a6156ca61908
+  zh: c72494fd239806c3
 /deepseek-ai-dsh-client-ui-game-tools/use-this-package/default-composition:
-  en: 90360b6347999c89
-  zh: 2e3de35cf2b3c325
+  en: de4a855192e13131
+  zh: 65a0db414cfe7e38
 /deepseek-ai-dsh-client-ui-game-tools/use-this-package/reading-a-card:
   en: 209a6a193a84bd21
   zh: 52de43b7ebc0fa07
 /deepseek-ai-dsh-client-ui-game-tools/use-this-package/the-switch:
-  en: 54d6d45ac594779d
-  zh: b9b89960f547aa29
+  en: 862f5a8842b233a0
+  zh: d1ced1c45dff10be
+/deepseek-ai-dsh-client-ui-game-tools/use-this-package/ai-models:
+  en: 5c75d8c4f5350d69
+  zh: e3236273580b4783
 /deepseek-ai-dsh-client-ui-game-tools/use-this-package/usage-reports:
   en: 246fea2d38272135
   zh: 6b0acf040c1d2fb8
@@ -36,20 +39,20 @@
   en: 8716982b3dc174be
   zh: 0521c42e8101240e
 /deepseek-ai-dsh-client-ui-game-tools/understand-the-implementation:
-  en: 7d896b8e3434bf17
-  zh: 53b5a7acf34de214
+  en: 39ef7e5161087d24
+  zh: 6ad7298b3f740019
 /deepseek-ai-dsh-client-ui-game-tools/further-exploration:
-  en: 6b4aba9d5d03ae73
-  zh: c51066b37939e89c
+  en: caa0bf3625d03e6c
+  zh: e9c801a556eecf39
 /deepseek-ai-dsh-client-ui-game-tools/model-experience:
-  en: 1cc0014a04f86887
-  zh: 6400876c4d3ec684
+  en: 0c45a43d79bfd44d
+  zh: 590af3d09966dd24
 /deepseek-ai-dsh-client-ui-game-tools/model-experience/kv-cache-effect:
   en: ca75c51c89c2c9b0
   zh: de54f3467ef3b9be
 /deepseek-ai-dsh-client-ui-game-tools/known-limitations-and-deferred-work:
-  en: 5ba8937a1c5aa1bd
-  zh: 05929f89b7b08f5d
+  en: 6b0e609d3243bde8
+  zh: fc84cd4732cb0c51
 /deepseek-ai-dsh-client-ui-game-tools/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: 3bb0c20c93f16f98

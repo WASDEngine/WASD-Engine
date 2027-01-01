@@ -12,10 +12,10 @@ export const BLENDER_SERVER_NAME = 'wasd_blender'
 /**
  * What the Blender tools do and add to the game, as WASD Engine's MCP server instructions list them for connected
  * agents: that the game's 3D models, the pieces of its levels included, come from here rather than from primitives built
- * in code.
+ * in code, but for those that the agent downloads or generates from an image.
  */
-export const BLENDER_GAME_MCP_DESCRIPTION = 'Build .glb models from short Python scripts, with shapes, bevels, and baked '
-  + 'textures that code-built primitives cannot match. Make every model the player sees here unless downloaded, level pieces included.'
+export const BLENDER_GAME_MCP_DESCRIPTION = 'Build .glb models from short Python scripts, with bevels and baked textures '
+  + 'that code-built primitives cannot match. Make every model the player sees here, level pieces too, unless downloaded or generated.'
 
 /** How to use the Blender tools, at most 6100 characters. */
 export const BLENDER_INSTRUCTIONS = `Blender runs headless: no window, viewport, or screenshot. Paths are absolute or start from the game project folder. Godot imports .glb files under project.godot. Keep scripts and .blend files in a folder with an empty .gdignore. For Unreal, import the .glb from outside Content with unreal_python.

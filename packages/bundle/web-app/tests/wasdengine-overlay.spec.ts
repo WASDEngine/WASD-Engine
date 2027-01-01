@@ -61,6 +61,7 @@ const GAME_TOOLS: Readonly<Record<string, string>> = {
   'game-engines': '@deepseek-ai/dsh-game-engines',
   godot: '@deepseek-ai/dsh-godot',
   unreal: '@deepseek-ai/dsh-unreal',
+  'model-generation': '@deepseek-ai/dsh-model-generation',
   'image-generation': '@deepseek-ai/dsh-image-generation',
   polyhaven: '@deepseek-ai/dsh-polyhaven',
 }
@@ -85,8 +86,14 @@ const ASSET_LIBRARIES: readonly string[] = ['ambientcg', 'polyhaven']
 /** The game tool row whose only config is the WASDEngine API origin: ElevenLabs, whose audio the API makes and charges. */
 const ELEVENLABS = 'elevenlabs'
 
-/** The other row whose only config is the WASDEngine API origin: image generation, whose images the API makes and charges. */
+/** The row whose images the API makes and charges, and whose downloads and originals it keeps under the harness home. */
 const IMAGE_GENERATION = 'image-generation'
+
+/** The other row whose only config is the WASDEngine API origin: 3D model generation, whose models the API makes and charges. */
+const MODEL_GENERATION = 'model-generation'
+
+/** The rows of the AI models, whose tools the user turns on and off in Settings › General instead of on the Game tools tab. */
+const AI_MODEL_ROWS: readonly string[] = [ELEVENLABS, MODEL_GENERATION, IMAGE_GENERATION]
 
 /** The game tool row that reads the shipped add-on catalog and keeps the Blender add-on store, which the `blender` row names too. */
 const GAME_ADDONS = 'game-addons'
@@ -566,9 +573,9 @@ describe('WASDEngine overlay', () => {
         expect(entry.config, `${id} config`).toBeUndefined()
         continue
       }
-      if (id === ELEVENLABS || id === IMAGE_GENERATION) {
+      if (id === ELEVENLABS || id === IMAGE_GENERATION || id === MODEL_GENERATION) {
         // The account sign-in releases its token only to the inference origin, so the audio and images go there.
-        expect(Object.keys(configOf(entry)), `${id} config keys`).toEqual(id === ELEVENLABS ? ['apiOrigin'] : ['apiOrigin', 'dataRoot'])
+        expect(Object.keys(configOf(entry)), `${id} config keys`).toEqual(id === IMAGE_GENERATION ? ['apiOrigin', 'dataRoot'] : ['apiOrigin'])
         expect(expression(configOf(entry).apiOrigin, `${id}.apiOrigin`), `${id}.apiOrigin`).toBe(api)
         // The image tool keeps the images as generated and the pictures of sets outside game projects in its data folder.
         if (id === IMAGE_GENERATION) expect(expression(configOf(entry).dataRoot, `${id}.dataRoot`), `${id}.dataRoot`).toBe(`dshHomePath('${id}')`)
@@ -608,6 +615,7 @@ describe('WASDEngine overlay', () => {
     expect(PROTECTED_PLUGINS.has(GAME_TOOLS[GAME_ADDONS] ?? ''), 'the Plugins page can switch the game add-ons off').toBe(false)
     expect(PROTECTED_PLUGINS.has(GAME_TOOLS[ELEVENLABS] ?? ''), 'the Plugins page can switch ElevenLabs off').toBe(false)
     expect(PROTECTED_PLUGINS.has(GAME_TOOLS[IMAGE_GENERATION] ?? ''), 'the Plugins page can switch image generation off').toBe(false)
+    expect(PROTECTED_PLUGINS.has(GAME_TOOLS[MODEL_GENERATION] ?? ''), 'the Plugins page can switch 3D model generation off').toBe(false)
   })
 
   it('mounts the Game tools tabs from a web-app dependency by its bare package name, without config', () => {
@@ -665,17 +673,34 @@ describe('WASDEngine overlay', () => {
       expect(meta?.error, `${name} metadata error`).toBeUndefined()
       expect(meta?.title, `${name} title`).toBeDefined()
       expect(meta?.description, `${name} description`).toBeDefined()
-      // The Game tools tabs list no game engine, which the user chooses in Settings › General and in the introduction.
+      // The Game tools tab lists no game engine, which the user chooses in Settings › General and in the introduction.
       if (!ENGINE_ROWS.includes(id)) expect(meta?.icon, `${name} icon`).toMatch(/^data:image\/svg\+xml;base64,/u)
     }
   })
 
-  it('lists the game tools but the game engines in the Game tools tabs in the order the overlay mounts them', async () => {
+  it('lists the game tools that Settings › General does not switch in the Game tools tab, in the order the overlay mounts them', async () => {
     // A computed file URL keeps this browser module and its Client Context merges out of the Host type check of this spec.
     const tools = pathToFileURL(join(repoRoot, 'packages/gamedev/ui-game-tools/src/client/tools.ts')).href
     const loaded: unknown = await import(tools)
-    const listed = Object.entries(GAME_TOOLS).filter(([id]) => !ENGINE_ROWS.includes(id)).map(([, name]) => name)
+    const switched = [...ENGINE_ROWS, ...AI_MODEL_ROWS]
+    const listed = Object.entries(GAME_TOOLS).filter(([id]) => !switched.includes(id)).map(([, name]) => name)
     expect(isRecord(loaded) ? loaded.GAME_TOOL_MODULES : undefined).toEqual(listed)
+  })
+
+  it('leaves each AI model of Settings › General at the default of its own plugin, which is on for all but 3D models', async () => {
+    const models = pathToFileURL(join(repoRoot, 'packages/gamedev/ui-game-tools/src/client/ai-models.ts')).href
+    const loaded: unknown = await import(models)
+    const inserted = forkLayer('@deepseek-ai/dsh-web-app').flatMap(patch => patch.insert ?? [])
+    const shipped: Record<string, unknown> = {}
+    for (const { id, entry, field } of rowsOf(isRecord(loaded) ? loaded.AI_MODELS : undefined)) {
+      const row = inserted.find(candidate => candidate.id === entry)
+      expect(AI_MODEL_ROWS, `the row of ${String(id)}`).toContain(row?.id)
+      // A row that set the switch would keep a release from changing the default for everyone who never chose.
+      expect(Object.keys(configOf(row)), `${String(entry)} config keys`).not.toContain(field)
+      const plugin = await import(row?.name ?? '') as { Config(config: object): Record<string, { get(): unknown } | undefined> }
+      shipped[String(id)] = plugin.Config({ dataRoot: webAppDir })[String(field)]?.get()
+    }
+    expect(shipped).toEqual({ image: true, model3d: false, music: true, soundEffects: true, voice: true })
   })
 
   it('sets only config keys that upstream still declares', () => {

@@ -11,7 +11,7 @@
 import { z } from 'zod'
 import type { Dispatcher } from 'undici'
 import { HarnessError } from '@deepseek-ai/dsh-error'
-import { fetchFailureText, gatewayStatusFailure, requestNeverSent, retryAfterSeconds, type GatewayPauses, type SetFailure } from '@deepseek-ai/dsh-game-mcp/kit'
+import { fetchFailureText, gatewayStatusFailure, readBounded, requestNeverSent, retryAfterSeconds, type GatewayPauses, type SetFailure } from '@deepseek-ai/dsh-game-mcp/kit'
 import { deadline, timeoutOf } from '@deepseek-ai/dsh-timeout'
 import { IMAGE_ERROR, type ImageErrorCode } from './errors.ts'
 import type { GeneratedImage, ImageAspectRatio, ImageFormat, ImageSize, PixelSize, SentImage } from './types.ts'
@@ -223,22 +223,8 @@ const FORMATS: Readonly<Record<string, ImageFormat>> = { 'image/png': 'png', 'im
  * Read a response body up to a size.
  * @throws ImageRequestError when it is larger.
  */
-async function readBounded(response: Response, limit: number, signal: AbortSignal): Promise<Buffer> {
-  const declared = Number(response.headers.get('content-length') ?? Number.NaN)
-  if (declared > limit) {
-    await response.body?.cancel()
-    throw new ImageRequestError(`WASD Engine answered with ${declared} bytes, more than the ${limit} this tool reads.`, response.status)
-  }
-  const chunks: Buffer[] = []
-  let size = 0
-  // Leaving the loop by a throw cancels the body through the iterator; the stream is locked to it meanwhile.
-  for await (const chunk of response.body ?? []) {
-    signal.throwIfAborted()
-    size += chunk.byteLength
-    if (size > limit) throw new ImageRequestError(`WASD Engine answered with more than the ${limit} bytes this tool reads.`, response.status)
-    chunks.push(Buffer.from(chunk))
-  }
-  return Buffer.concat(chunks, size)
+async function readBody(response: Response, limit: number, signal: AbortSignal): Promise<Buffer> {
+  return await readBounded(response, limit, signal, message => new ImageRequestError(message, response.status))
 }
 
 /** A positive integer header, or undefined. */
@@ -258,7 +244,7 @@ async function errorBody(
   response: Response, signal: AbortSignal,
 ): Promise<{ readonly message: string | undefined; readonly fromApi: boolean }> {
   try {
-    const parsed = ErrorJson.safeParse(JSON.parse((await readBounded(response, MAX_ERROR_BYTES, signal)).toString('utf8')))
+    const parsed = ErrorJson.safeParse(JSON.parse((await readBody(response, MAX_ERROR_BYTES, signal)).toString('utf8')))
     return parsed.success ? { message: parsed.data.error.message, fromApi: true } : { message: undefined, fromApi: false }
   } catch (error) {
     signal.throwIfAborted()
@@ -335,7 +321,7 @@ export class ImageApi {
     const format = FORMATS[(response.headers.get('content-type') ?? '').split(';')[0]?.trim().toLowerCase() ?? '']
     let data: Buffer
     try {
-      data = await readBounded(response, MAX_IMAGE_BYTES, signal)
+      data = await readBody(response, MAX_IMAGE_BYTES, signal)
     } catch (error) {
       // The API charges an image when it answers with it, so the caller learns that this one was paid for, also when
       // the signal stopped its download.

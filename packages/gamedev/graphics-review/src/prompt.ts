@@ -124,6 +124,7 @@ export function reviewerPrompt(addons: readonly ReviewAddon[], tools: readonly s
   const polyhaven = has('polyhaven_')
   const ambientcg = has('ambientcg_')
   const image = has('image_generate')
+  const model = has('model_generate')
   // Blender reaches a Session as the MCP server of its plugin.
   const blender = has('mcp__wasd_blender__')
   const buildModels = tools.includes('mcp__wasd_blender__build_models')
@@ -145,6 +146,9 @@ export function reviewerPrompt(addons: readonly ReviewAddon[], tools: readonly s
       : [],
     ...image
       ? ['- image_generate: concept art, sprites, textures, UI pieces, icons, and backgrounds, made from references, a whole set in one call with transparent backgrounds and exact sizes. Prefer it to drawing 2D art in code.']
+      : [],
+    ...model
+      ? ['- model_generate: a textured 3D model of one creature, character, statue, or ornate prop, made from an image in about ten minutes. Suggest it only for the few models that matter most, when they look built from simple shapes.']
       : [],
     ...blender
       ? [`- Blender: model, sculpt, bevel, UV-unwrap, texture, rig, and animate 3D assets, bake procedural materials into image textures, and export .glb files${buildModels ? '; build_models makes a batch of models from short scripts with baked textures' : ''}. Prefer it for every 3D model the player sees that no download provides, and for the parts of meshes that the game builds at runtime, over primitives and meshes built in code.`]

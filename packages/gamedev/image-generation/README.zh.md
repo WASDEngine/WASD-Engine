@@ -38,10 +38,11 @@ WASDEngine 覆盖层 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasden
     dataRoot: !!js dshHomePath('image-generation')
 ```
 
-插件页面的“游戏工具”标签页以 Nano Banana 之名列出这一行，其开关会在配置补丁中写入 `- id: image-generation` 和 `disabled: true` 来关闭它。激活时不发出任何请求；它会删除数据文件夹中保存超过 `keepDays` 的内容。相对路径的 `dataRoot` 会让插件加载失败，`batchTimeoutMs` 不比 `generationTimeoutMs` 多出 30 秒以上时也一样。插件需要 `tools` 和 `workingDirectory` 服务；每次调用读取 `deepseekAccount` 服务的账号令牌，调用方的模型接受图像时，结果中的总览图通过 `attachments` 服务交给模型，并在有 [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.zh.md) 的 `gameMcp` 服务时，把工具提供给连接的 agent。
+`enabled` 决定 agent 是否拥有该工具，它的开关是「设置 › 通用」中的**图像**（[`ui-game-tools`](../ui-game-tools/README.zh.md#ai-models)），插件在运行时跟随它：关闭时，会话和连接的 agent 都没有这个工具，调用它会在发出任何请求之前失败，而已经在制作图像的调用会把图像做完。激活时不发出任何请求；它会删除数据文件夹中保存超过 `keepDays` 的内容。相对路径的 `dataRoot` 会让插件加载失败，`batchTimeoutMs` 不比 `generationTimeoutMs` 多出 30 秒以上时也一样。插件需要 `tools` 和 `workingDirectory` 服务；每次调用读取 `deepseekAccount` 服务的账号令牌，调用方的模型接受图像时，结果中的总览图通过 `attachments` 服务交给模型，并在有 [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.zh.md) 的 `gameMcp` 服务时，把工具提供给连接的 agent。
 
 | 字段 | 默认值 | 含义 |
 |---|---|---|
+| `enabled` | `true` | agent 是否拥有该工具；更改在插件运行时生效 |
 | `apiOrigin` | `https://api.wasdengine.com` | WASD Engine API 的源；账号登录只把令牌发给它的 `inferenceOrigin`，所以两者必须一致 |
 | `dataRoot` | 必填 | 绝对路径的数据文件夹：`raw/<time>/` 中是工具改动过的图像的原始生成结果，以及已制作但无法保存的图像；`sheets/` 中是不在游戏项目里的图像组的总览图 |
 | `generationTimeoutMs` | `330000` | 一次生成的时间上限：请求等待 API 应答的时长，不含图像的下载；API 最多等待 Google 300 秒 |
@@ -109,7 +110,7 @@ WASD Engine API 按 WASD Engine 为制作图像的模型定的价格，把每张
 <a id="plugin-icon"></a>
 ### 插件图标
 
-“游戏工具”标签页（[`ui-game-tools`](../ui-game-tools/README.zh.md)）显示本包的 [`icon.svg`](icon.svg)，由 `package.json` 的 `icon` 字段指定。Google 以香蕉 emoji 标识 Nano Banana，例如 Gemini 应用的“制作图片”按钮，此外没有其他 Nano Banana 标志，因此该文件把 Google 自己绘制的这个 emoji 原样嵌入 36 × 36 画布：[Noto Emoji](https://github.com/googlefonts/noto-emoji) 的 `2D/svg/emoji_u1f34c.svg`，取自文件注释写明的提交，© 2013 Google，采用 [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0)，`icon.svg` 同样适用该许可证。Nano Banana 与 Gemini 是 Google LLC 的商标。WASD Engine 与 Google 没有关联，也不是由 Google 制作或认可的。
+本包的行关闭或启动失败时，插件页面的“游戏工具”标签页（[`ui-game-tools`](../ui-game-tools/README.zh.md)）以 Nano Banana 之名列出本包，并显示 `package.json` 的 `icon` 字段指定的 [`icon.svg`](icon.svg)。Google 以香蕉 emoji 标识 Nano Banana，例如 Gemini 应用的“制作图片”按钮，此外没有其他 Nano Banana 标志，因此该文件把 Google 自己绘制的这个 emoji 原样嵌入 36 × 36 画布：[Noto Emoji](https://github.com/googlefonts/noto-emoji) 的 `2D/svg/emoji_u1f34c.svg`，取自文件注释写明的提交，© 2013 Google，采用 [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0)，`icon.svg` 同样适用该许可证。Nano Banana 与 Gemini 是 Google LLC 的商标。WASD Engine 与 Google 没有关联，也不是由 Google 制作或认可的。
 
 -----
 
@@ -123,7 +124,7 @@ WASD Engine API 按 WASD Engine 为制作图像的模型定的价格，把每张
 
 | 文件 | 作用 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | 配置、账号令牌、限流器、工具注册、游戏 MCP 提供方，以及数据文件夹的清理 |
+| [`src/index.ts`](src/index.ts) | 配置、账号令牌、限流器、开启时会话和连接的 agent 的工具，以及数据文件夹的清理 |
 | [`src/api.ts`](src/api.ts) | API 客户端、其错误措辞，以及每种失败对组运行器的含义 |
 | [`src/errors.ts`](src/errors.ts) | 工具的错误类及其失败代码 |
 | [`src/spec.ts`](src/spec.ts) | 参数，以及把调用参数转为条目、或在任何请求之前拒绝调用的步骤 |
@@ -159,7 +160,7 @@ WASD Engine API 按 WASD Engine 为制作图像的模型定的价格，把每张
 
 #### 模型可见内容
 
-会话的 agent 看到 `image_generate`，参数为 `items`、`folder`、`style`、`prompt`、`path`、`images`、`match_first`、`aspect_ratio`、`size`、`transparent`、`width`、`height`、`margin`、`sheet`、`sheet_small`、`sheet_color` 和 `replace`，都不是必填。说明写明了工具能制作的游戏美术、界面美术和贴图的种类，但不提任何模型，要求把一组的所有图像放在一次调用中，共有的外观放在 `style` 中，参考图放在 `images` 中，说明同时制作几张、返回一张编号总览图、绝不要每张图像调用一次，说明 `transparent`、`width` 和 `height` 让图标、精灵图和界面元素无需再编辑，如何请求贴图并用一段简短的 Pillow 脚本处理成无缝（有 `load_workspace_dependencies` 工具时用它的 Python 运行，否则用装有 Pillow 的用户自己的 Python，再不然就等用户装好 Pillow），以及根据总览图判断图像、只重新制作不够好的那些。`items` 的说明写明一组最多几张图像。连接的 agent 看到同样的工具，其中的文件以绝对路径描述，还会在服务器指令中看到提供方的那一行，并在搜索该插件时看到它的指南：指南重申一组只需一次调用，指出 `reference_save` 填充的文件夹，说明何时使用 `match_first`、`sheet_small` 和 `sheet_color`，要求先查看总览图、只重新制作不够好的图像，再把总览图文件交给 `graphics_review`，并且只把自己的脚本（例如使用 Pillow 的脚本）用于工具做不到的编辑。模型看到的任何文字都不提每张图像的费用，因此 agent 会制作游戏真正需要的内容；只有在账号的 AI 用量用完、调用失败时，才会请它告诉用户如何获得更多用量。
+图像开启时，会话的 agent 看到 `image_generate`，参数为 `items`、`folder`、`style`、`prompt`、`path`、`images`、`match_first`、`aspect_ratio`、`size`、`transparent`、`width`、`height`、`margin`、`sheet`、`sheet_small`、`sheet_color` 和 `replace`，都不是必填。说明写明了工具能制作的游戏美术、界面美术和贴图的种类，但不提任何模型，要求把一组的所有图像放在一次调用中，共有的外观放在 `style` 中，参考图放在 `images` 中，说明同时制作几张、返回一张编号总览图、绝不要每张图像调用一次，说明 `transparent`、`width` 和 `height` 让图标、精灵图和界面元素无需再编辑，如何请求贴图并用一段简短的 Pillow 脚本处理成无缝（有 `load_workspace_dependencies` 工具时用它的 Python 运行，否则用装有 Pillow 的用户自己的 Python，再不然就等用户装好 Pillow），以及根据总览图判断图像、只重新制作不够好的那些。`items` 的说明写明一组最多几张图像。连接的 agent 看到同样的工具，其中的文件以绝对路径描述，还会在服务器指令中看到提供方的那一行，并在搜索该插件时看到它的指南：指南重申一组只需一次调用，指出 `reference_save` 填充的文件夹，说明何时使用 `match_first`、`sheet_small` 和 `sheet_color`，要求先查看总览图、只重新制作不够好的图像，再把总览图文件交给 `graphics_review`，并且只把自己的脚本（例如使用 Pillow 的脚本）用于工具做不到的编辑。模型看到的任何文字都不提每张图像的费用，因此 agent 会制作游戏真正需要的内容；只有在账号的 AI 用量用完、调用失败时，才会请它告诉用户如何获得更多用量。
 
 #### Token 影响
 
@@ -167,7 +168,7 @@ WASD Engine API 按 WASD Engine 为制作图像的模型定的价格，把每张
 
 #### KV Cache 影响
 
-声明包含 `maxItems` 和 `maxConcurrent`，除此之外是静态的，因此保留在缓存的工具前缀中。
+声明包含 `maxItems` 和 `maxConcurrent`，除此之外是静态的，因此保留在缓存的工具前缀中。开启或关闭图像也会改变运行中会话的工具，因此每个会话的下一次请求会有一次缓存未命中。
 
 ### 工具结果
 

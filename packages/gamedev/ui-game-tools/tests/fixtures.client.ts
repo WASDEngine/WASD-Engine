@@ -40,7 +40,7 @@ export const BLENDER: PluginInfo = {
   },
 }
 
-/** ElevenLabs running, switchable through its patch row, with a package that declares no icon. */
+/** ElevenLabs running; the tab leaves it out, because Settings → General switches the AI models. */
 export const ELEVENLABS: PluginInfo = {
   entryId: entryId('elevenlabs'),
   moduleName: '@deepseek-ai/dsh-elevenlabs',
@@ -60,7 +60,17 @@ export const GAME_ADDONS: PluginInfo = {
   meta: { title: 'Game add-ons', description: 'Install tested add-ons.' },
 }
 
-/** Image generation switched off in the profile patch. */
+/** 3D model generation running; the tab leaves it out, because Settings → General switches the AI models. */
+export const MODEL_GENERATION: PluginInfo = {
+  entryId: entryId('model-generation'),
+  moduleName: '@deepseek-ai/dsh-model-generation',
+  enabled: true,
+  fiberPhase: 'active',
+  patchId: 'model-generation',
+  meta: { title: 'Kandinsky3D', description: 'Make 3D models from images.' },
+}
+
+/** Image generation switched off in the profile patch, so the tab lists it. */
 export const IMAGE_GENERATION: PluginInfo = {
   entryId: entryId('image-generation'),
   moduleName: '@deepseek-ai/dsh-image-generation',
@@ -101,7 +111,7 @@ export const OTHER: PluginInfo = {
 
 /** The Loader entries both answers hold unless a test names others: the unrelated one, then every game tool and Godot. */
 const ENTRIES: readonly PluginInfo[] = [
-  OTHER, AMBIENTCG, BLENDER, ELEVENLABS, GAME_ADDONS, GODOT, IMAGE_GENERATION, POLY_HAVEN,
+  OTHER, AMBIENTCG, BLENDER, ELEVENLABS, GAME_ADDONS, GODOT, IMAGE_GENERATION, MODEL_GENERATION, POLY_HAVEN,
 ]
 
 /**
