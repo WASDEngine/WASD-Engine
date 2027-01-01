@@ -154,6 +154,12 @@ def _studio(scene):
     links.new(mix.outputs[0], output.inputs['Surface'])
 
 
+def studio(scene, samples=SAMPLES):
+    """Set a scene up for the pictures of a ``Rig``: the renderer, and a plain backdrop with a soft studio around."""
+    _setup(scene, samples)
+    _studio(scene)
+
+
 def _dungeon(scene):
     """A dark indigo surround with the game's filmic response."""
     _view(scene, 'AgX')

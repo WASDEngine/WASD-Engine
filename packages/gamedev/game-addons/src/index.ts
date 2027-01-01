@@ -2,7 +2,8 @@
  * Game add-ons: a curated catalog of Godot add-ons and Blender add-ons, WASD Engine's own and third-party ones, each
  * pinned to an archive and a SHA-256 or shipped in the catalog, and verified with WASD Engine's Godot and Blender,
  * offered through `game_addons`. The companion `game_create_human` tool prefers prepared local MetaHumans in Unreal
- * and uses MakeHuman for fallback and Godot. The `game-addons` system prompt section lists every add-on that
+ * and uses MakeHuman for fallback and Godot, and `game_create_character` makes rigged characters of any other look from
+ * drawings. The `game-addons` system prompt section lists every add-on that
  * agents may use under its category with a few words on its use, and the agent installs one when it decides that the
  * game needs it, without asking the user. Installing one unpacks it into the game project (Godot) or the shared Blender
  * add-on store, records it in the project's `.wasdengine/addons.json`, and makes its usage guide a skill of the
@@ -35,6 +36,7 @@ import { ToolArgsError, type ToolRunContext } from '@deepseek-ai/dsh-tools'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import type {} from '@deepseek-ai/dsh-working-directory'
 import { registerVisualDefaults } from './visual-defaults.ts'
+import { characterTool, sessionCharacters } from './character.ts'
 import { loadCatalog, loadGuides } from './catalog.ts'
 import { nodeDownloadHost } from './download.ts'
 import { GameAddonError } from './errors.ts'
@@ -121,8 +123,8 @@ declare module '@deepseek-ai/cordis' {
 }
 
 /**
- * Owner of the add-on catalog, the `game_addons` and `game_create_human` tools, the `game-addons` system prompt section, the add-on guides'
- * skill provider, the user's add-on switches, and the `gameAddons` Remote.
+ * Owner of the add-on catalog, the `game_addons`, `game_create_human`, and `game_create_character` tools, the `game-addons`
+ * system prompt section, the add-on guides' skill provider, the user's add-on switches, and the `gameAddons` Remote.
  */
 export default class GameAddons extends TypertRemoteService {
   static inject = ['tools', 'systemPrompt', 'workingDirectory', 'skills', 'typert']
@@ -204,6 +206,8 @@ export default class GameAddons extends TypertRemoteService {
     }
     ctx.tools.register(gameAddonToolDefinition(host, SESSION_WORDING))
     ctx.tools.register(humanTool(ctx, host, false))
+    // A character is made from drawings, so its tool comes and goes with the images that the user can turn off.
+    ctx.inject(['gameImages', 'tools'], (inner) => { inner.tools.register(characterTool(ctx, host, sessionCharacters(ctx))) })
     // The Godot games section's slot. The text changes only with the shipped catalog and the user's switches, so it
     // stays in the cached prefix between switch changes.
     ctx.systemPrompt.section({ name: PROMPT_SECTION, order: ctx.systemPrompt.getSectionOrder('TOOL_COMPUTER_USE'), text: () => sessionPrompt(this.manager.allowedEntries()), interpolate: false })
@@ -227,7 +231,7 @@ export default class GameAddons extends TypertRemoteService {
       })
       this.refreshStore()
     })
-    // Agents connected through WASD Engine's MCP server get the same tool.
+    // Agents connected through WASD Engine's MCP server get the same tools.
     ctx.inject(['gameMcp'], (inner) => {
       const mcpHost: GameAddonToolHost = {
         manager: this.manager,

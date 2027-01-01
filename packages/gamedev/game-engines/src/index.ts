@@ -169,10 +169,11 @@ export default class GameEngines extends TypertRemoteService {
             return () => { this.watchers.delete(listener) }
           },
         })
-        // The names of each engine's tools start with the engine. The character tool of the game add-ons imports a person with
-        // the engine of the project, which is certain only for a user who builds games with one engine.
+        // The names of each engine's tools start with the engine. The game add-ons' tools for people and characters import
+        // what they made with the engine of the project, which is certain only for a user who builds games with one engine.
         const alone = (): boolean => ENGINE_IDS.every(other => this.offers(other) === (other === id))
-        const calls = (): ToolSetupCalls[] => [{ prefix: `${id}_` }, ...alone() ? [{ prefix: 'game_create_human' }] : []]
+        const makers = [{ prefix: 'game_create_human' }, { prefix: 'game_create_character' }]
+        const calls = (): ToolSetupCalls[] => [{ prefix: `${id}_` }, ...alone() ? makers : []]
         inner.effect(() => inner.toolSetup.provide({ id, installation, calls }), `game-engines: tool set-up of ${id}`)
       }
     })

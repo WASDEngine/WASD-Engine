@@ -23,7 +23,7 @@ import TypertRegistry from '@deepseek-ai/dsh-typert-registry'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import GameMcpServer, { type GameMcpProvider, type GameMcpView } from '../src/index.ts'
-import { offerTerms, usageLimitText } from '../src/usage-limit.ts'
+import { offerTerms, spendingTools, usageLimitText } from '../src/usage-limit.ts'
 
 const TIMEOUT = 30_000
 const SITE = 'https://site.test'
@@ -495,11 +495,25 @@ describe('the text of a refused call', () => {
 
   it('names every plugin whose tools spend the usage, and none once they are gone', async () => {
     ctx.provide('deepseekAccount', account)
-    const named = (...titles: string[]) => usageLimitText(ctx, titles.map(title => ({ id: title.toLowerCase(), title })))
+    const named = (...titles: string[]) => usageLimitText(ctx, titles.map(title => ({ title, names: `${title.toLowerCase()}_*` })))
     expect(await named('Voices', 'Images')).toContain('which come from Voices (voices_*) and Images (images_*). All other')
     expect(await named('Voices', 'Images', 'Reviews')).toContain('which come from Voices (voices_*), Images (images_*), and Reviews (reviews_*). All other')
     expect(await named()).toContain('This affects only WASD Engine\'s AI tools. All other WASD Engine tools keep working.')
   })
+
+  it('names the one tool that spends the usage among a plugin\'s free ones, which run on', async () => {
+    const client = await connect()
+    const { server } = await start()
+    ctx.effect(() => server.provide({
+      ...free, id: 'mixed', title: 'Mixed tools',
+      tools: () => [{ name: 'mixed_make', definition: make, spendsUsage: true }, { name: 'mixed_echo', definition: echo }],
+    }))
+    const affectedToo = AFFECTED.replace('(voices_*)', '(voices_*) and Mixed tools (mixed_make)')
+    expect(textOf(await client.callTool({ name: 'call_game_tool', arguments: { name: 'mixed_make', arguments: { what: 'a door' } } })))
+      .toBe(text(CREDITS, affectedToo, upgradeTo()))
+    expect(await refusal(client)).toBe(text(CREDITS, affectedToo, upgradeTo()))
+    expect(textOf(await client.callTool({ name: 'call_game_tool', arguments: { name: 'mixed_echo', arguments: { text: USED_UP } } }))).toBe(USED_UP)
+  }, TIMEOUT)
 })
 
 describe('a failure that stays as it is', () => {
@@ -523,12 +537,12 @@ describe('a failure that stays as it is', () => {
   }, TIMEOUT)
 
   it('is one that the account service does not explain within 5 seconds, or that a Host without one gets', async () => {
-    expect(await usageLimitText(ctx, [paid])).toBeUndefined()
+    expect(await usageLimitText(ctx, spendingTools(paid))).toBeUndefined()
     ctx.provide('deepseekAccount', account)
     answer = 'none'
     vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
     const settled = vi.fn()
-    const reading = usageLimitText(ctx, [paid]).then(settled)
+    const reading = usageLimitText(ctx, spendingTools(paid)).then(settled)
     await vi.advanceTimersByTimeAsync(4_999)
     expect(settled).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(1)

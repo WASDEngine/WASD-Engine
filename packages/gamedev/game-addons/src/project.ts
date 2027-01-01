@@ -22,7 +22,7 @@ const UNREAL_FILE = '.uproject'
  * to. The rule is that of `isNetworkPath` in `@deepseek-ai/dsh-game-mcp/kit`; to import it, `verify-package-dependencies`
  * would need a reviewed exception.
  */
-const NETWORK_PATH = /^[\\/]{2}/u
+export const NETWORK_PATH = /^[\\/]{2}/u
 
 /** How the tools of an engine look for the nearest project, so that this plugin works on the project that they do. */
 interface ProjectSearch {

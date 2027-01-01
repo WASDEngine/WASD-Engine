@@ -87,8 +87,8 @@ profile patch 按 id 覆盖该行。把下面的条目加入 `$DSH_HOME/profiles
 | `workerIdleTimeoutMs` | `1,800,000` | Session 的 Blender 工作进程在没有调用多长时间后停止，其未保存的场景随之丢失 |
 | `workerReclaimIdleMs` | `120,000` | Session 的 Blender 工作进程没有调用多长时间后，另一个 Session 正在等待工作进程的调用可以占用它；该工作进程随之停止，其未保存的场景丢失 |
 | `addonStore` | `''` | [游戏扩展](../game-addons/README.zh.md)存储目录的绝对路径，每个工作进程以 `WASD_ADDON_STORE` 接收它；为空时 `wasd_addons` 没有可用的扩展。WASDEngine 覆盖层把它设为 `game-addons` 行的 `blenderStore` |
-| `maxScripts` | `4` | 任何电脑上同时运行的[脚本运行](#script-runs)数上限（无论来自哪些调用）：包括 `run_script` 的运行、[`build_models`](#model-builds) 每个模型和每张总览图各一次运行、每次 [`edit_video`](#video-edits) 调用的一次运行，以及 `game_create_human` 每个人物的一次运行；取值 1 到 64；某台电脑的上限可能更低 |
-| `scriptMemoryBytes` | `2,147,483,648`（2 GiB） | 每次脚本运行所需的电脑物理内存：同时运行的数量至多为电脑内存除以此值并四舍五入到整数；`0` 表示不考虑内存，生成[人物](#script-runs)时也是如此 |
+| `maxScripts` | `4` | 任何电脑上同时运行的[脚本运行](#script-runs)数上限（无论来自哪些调用）：包括 `run_script` 的运行、[`build_models`](#model-builds) 每个模型和每张总览图各一次运行、每次 [`edit_video`](#video-edits) 调用的一次运行，`game_create_human` 每个人物的一次运行，以及[角色](#characters)每次查看 `body` 和每次构建的一次运行；取值 1 到 64；某台电脑的上限可能更低 |
+| `scriptMemoryBytes` | `2,147,483,648`（2 GiB） | 每次脚本运行所需的电脑物理内存：同时运行的数量至多为电脑内存除以此值并四舍五入到整数；`0` 表示不考虑内存，生成[人物](#script-runs)和[角色](#characters)时也是如此 |
 | `scriptCores` | `2` | 每次脚本运行所需的逻辑处理器数：同时运行的数量至多为电脑的逻辑处理器数除以此值并向下取整，`wasd_model` 库在一次运行中也以这么多线程烘焙和渲染；`0` 表示不考虑处理器，此时库使用 2 个线程 |
 | `keptScriptResults` | `20` | `dataRoot` 下 `script-runs/` 中保留的脚本调用文件夹数，取值 1 到 1,000，带总览图的 `build_models` 调用算作两个；新调用会删除超出此数量的最旧文件夹，仍在运行或其工具仍在读取其文件的调用的文件夹除外 |
 | `scriptLogBytes` | `16,777,216`（16 MiB） | 每次脚本运行在其 `output.log` 中保留的最多输出字节数，此后日志会说明其余输出已被省略 |
@@ -97,7 +97,9 @@ profile patch 按 id 覆盖该行。把下面的条目加入 `$DSH_HOME/profiles
 | `modelTimeoutMs` | `300,000` | 未给出 `timeout_seconds` 的 `build_models` 调用中单个模型的时限，取值 10,000 到 `toolCallTimeoutMs` 减去 30 s |
 | `modelPictureEdge` | `384` | `build_models` 为每个模型返回的图片中四个视角各自的边长（像素），图片的宽和高是它的两倍，取值 64 到 784 |
 | `sheetMaxPixels` | `1,150,000` | `build_models` 总览图的最多像素数，取值 64,000（此时最大的 40 个模型的总览图每格 40 像素）到 2,458,624；其长边也不超过 1,568 像素。应保持在 [`graphics_review`](../graphics-review/README.zh.md) 能以完整细节读取的大小之内，即它的 `maxImagePixels` |
-| `modelUploads` | `true` | 把 `build_models` 构建的每个模型连同其脚本、`.blend` 文件、图片和测量数据，上传到应用所登录的 WASD Engine 网站，归入该账户（[模型上传](#model-uploads)）；为 `false` 时既不移交也不上传 |
+| `characterDrawings` | `3` | 一次 `game_create_character` 调用为[角色](#characters)的同一张图稿最多画几次，取值 1 到 10；图像服务拒绝或构建无法使用时会再画一次 |
+| `characterKeepMs` | `604,800,000` | 未完成的角色的图稿保留的毫秒数，默认 7 天；插件启动时删除更早的图稿 |
+| `modelUploads` | `true` | 把 `build_models` 或 `game_create_character` 构建的每个模型连同其脚本、`.blend` 文件、图片和测量数据，上传到应用所登录的 WASD Engine 网站，归入该账户（[模型上传](#model-uploads)）；为 `false` 时既不移交也不上传 |
 | `modelUploadIntervalMs` | `10,000` | 相邻两轮上传之间的毫秒数，每轮上传自上一轮以来移交的模型；最小 1,000 |
 | `modelUploadTimeoutMs` | `300,000` | 单个模型上传的时限（毫秒），最小 1,000；按 `modelUploadMinBytesPerSecond` 发送其字节所需的时间另加在此之上 |
 | `modelUploadMinBytesPerSecond` | `65,536` | 上传时限所容许的最慢上传速率（字节/秒），最小 1 |
@@ -200,7 +202,7 @@ agent 用 `render_preview` 查看场景。它从一台临时正交相机渲染�
 
 每次调用把结果保存在 `dataRoot` 下的 `script-runs/<time>-<6 位十六进制数字>/` 中：`summary.json` 是该调用的报告；每次运行各有一个文件夹 `<n>` 或 `<n>-<name>`，其中 `output.log` 合并保存该运行的标准输出与标准错误（最多 `scriptLogBytes`），`files/` 用于存放运行写出的文件，运行从环境变量 `WASD_OUTPUT_DIR` 得到它的路径。每次运行还有一个 `blender-user` 文件夹作为其 `BLENDER_USER_RESOURCES`，以及一个 `tmp` 文件夹作为其 `TMPDIR`、`TEMP` 与 `TMP`，存放 Blender 和 Python 的 `tempfile` 的临时文件；两者都在运行结束时删除，运行被停止时也是如此，当时无法删除的文件夹随调用的文件夹一并删除。结果说明每次运行的结束方式（`finished`、`failed`、`timed-out` 或 `not-started`），以及它的退出码或信号、最后一行输出和最多 5 个文件；单次运行时列出最多 50 个文件，并引用其输出的最后 6,000 个字符。没有任何运行完成时，结果为错误结果。
 
-`game-mcp/make-human` 处理程序通过此队列为 `game_create_human` 运行 [MakeHuman 脚本](py/wasd_make_human.py)。它保留当前 Blender 场景，核对导出报告，写入已绑定骨骼的 GLB 而不会覆盖已有文件。对于 Godot 项目，它还会写入生成器在模型旁生成的导入设置 `<name>.glb.import`，让 Godot 在显存中以压缩格式保存贴图。如果项目中还留有已删除模型的设置，只会把其中 Godot 对贴图的默认值从 `gltf/embedded_image_handling=1` 改为 `2`，结果的 `note` 会说明这一点，并列出 Godot 此前保存贴图的文件。人物按调用到达的顺序开始生成，只有在它们的内存峰值（从 `crowd` 的 1.2 GB 到 `cinematic` 的 8.5 GB）合计不超过电脑内存的一半时才会同时生成；所需内存超过一半的人物单独生成。脚本运行的时限在这段等待之后才开始计算。
+`game-mcp/make-human` 处理程序通过此队列为 `game_create_human` 运行 [MakeHuman 脚本](py/wasd_make_human.py)。它保留当前 Blender 场景，核对导出报告，写入已绑定骨骼的 GLB 而不会覆盖已有文件。对于 Godot 项目，它还会写入生成器在模型旁生成的导入设置 `<name>.glb.import`，让 Godot 在显存中以压缩格式保存贴图。如果项目中还留有已删除模型的设置，只会把其中 Godot 对贴图的默认值从 `gltf/embedded_image_handling=1` 改为 `2`，结果的 `note` 会说明这一点，并列出 Godot 此前保存贴图的文件。人物按调用到达的顺序开始生成，只有在它们的内存峰值（从 `crowd` 的 1.2 GB 到 `cinematic` 的 8.5 GB）合计不超过电脑内存的一半时才会同时生成；所需内存超过一半的人物单独生成。等待之后，每次生成的时限为 `run_script` 调用所能给予一次运行的最长时间，默认 870 秒。
 
 <a id="model-builds"></a>
 ### 模型构建
@@ -219,10 +221,39 @@ agent 用 `render_preview` 查看场景。它从一台临时正交相机渲染�
 
 结果文本先给出调用耗时和同时运行的模型数，然后给出每个模型的尺寸、三角面数和 `.glb` 大小，带每米像素数的纹理，材质，与脚本所要求颜色并列的烘焙颜色，带枢轴点的部件，空物体、碰撞盒和平铺周期（均以米为单位，采用 Godot 的坐标轴），以及指出看起来有问题之处的提示；失败的模型给出其错误以及脚本的文件名、行号和代码，运行留下工具无法读取的 `report.json` 或 `error.json` 的模型会说明这一点以及其文件是否已写出，超过自身时限（含先加载 Blender 的时间）的模型给出 `TIMED OUT after <limit> s` 和其最后一行输出，因调用的时间用完而被停止的模型给出 `STOPPED after <seconds> s, when the call's <seconds> seconds ran out`，并有一句结尾说明应在模型更少的调用中重新构建被停止的模型。保留了源文件副本的调用会写出这些副本所在的文件夹，无法制作的副本会给出其错误；无论如何，模型都已构建。没有生成的总览图会给出原因和生成方法：用其中一个模型、`sheet` 以及放在 `sheet_with` 中的其他 `.glb` 文件再调用一次。收尾步骤对一个模型的 `.glb`、`.blend`、`.json` 以及该运行的 `report.json` 和图片要么全部写出，要么全不写出，因此只有在每个文件都已就位时模型才算构建成功，只有在没有任何文件改变时才算失败。Blender 自身的输出保留在每次运行的 `output.log` 中，每次运行在 `script-runs/` 下的文件夹保存驱动脚本写出的 `report.json` 或 `error.json` 以及图片。随后是图像：除非 `pictures` 为 `false`，否则按 `models` 的顺序给出每个构建成功的模型的 JPEG 图片，边长为 `modelPictureEdge` 的两倍（默认 768 像素）的正方形，包含从左前上方和右后上方看到的模型、玩家在火把光下以视线高度看到的模型，以及带轮廓的特写；最后是 JPEG 格式的总览图。没有任何模型构建成功时，结果为错误结果；每个模型的脚本都抛出异常时，其失败代码为 `SCRIPT_ERROR`。
 
+<a id="characters"></a>
+### 角色
+
+`game-mcp/make-character` 处理程序根据图稿制作 `game_create_character`（[游戏扩展](../game-addons/README.zh.md)的工具）的带骨骼角色。它通过 `ctx.gameImages` 让[图像生成](../image-generation/README.zh.md)画出角色的各个侧面，再用[角色脚本](py/wasd_make_character.py)根据图稿构建模型，该脚本在[脚本运行](#script-runs)的队列中执行。只有图稿来自服务，其余工作都在用户的电脑上运行。用户在「设置 › 通用」中关闭图像时，请求会失败并说明如何开启；此前已经开始的请求会继续到结束。构建不需要 Session 的工作进程，也看不到它的场景。
+
+一张图稿是并排画有两个人形的一幅图像。每个角色使用前三张图稿，有尾巴或披风的角色使用全部五张：
+
+| 图稿 | 画面 | 依据 |
+|---|---|---|
+| `body` | 正面和背面，双臂向两侧伸直 | 描述，以及调用指定的图片 |
+| `sides` | 两个侧面，不画会挡住身体的手臂 | `body` |
+| `relief` | 与 `body` 相同，各点离观看者越近越亮，用于轮廓显示不出的脸、手指和衣褶 | `body` |
+| `body_parts`、`sides_parts` | 以纯色重画的 `body` 和 `sides`，把披风和尾巴与其余部分区分开 | `body`、`sides` |
+
+脚本的一次运行先检查 `body`，然后才根据它画其他图稿，那些图稿由构建检查。构建无法使用的图稿（例如手臂没有伸直，或人形被边缘截断）会连同据它所画的图稿一起重画，请求中会说明问题所在；图像服务拒绝的请求（例如被其安全过滤器拒绝）会重新发送。`characterDrawings` 限制一次调用让同一张图稿画几次，最后一次的图稿只要能用来构建即可。没有可用的 `body` 或 `sides` 时，调用失败并说明原因。其他图稿用于完善模型，因此某一张始终无法使用时仍会构建模型，并在结果的说明中指出缺少什么。未完成的调用的图稿在 `dataRoot` 的 `characters/` 下保留 `characterKeepMs`：同样的调用（重启之后也一样）会沿用这些图稿，只补画缺少的。
+
+[`py/wasd_character/`](py/wasd_character/) 用 numpy 和 `bpy` 构建模型。它把各张图稿对齐叠放，按轮廓和深度图雕出实体，把表面精简到该质量的三角面数，并让每一处取最正对它的那张图稿的颜色。尾巴是由侧面塑形的管状体，披风是身体后面的一块双面布料。关节位置从轮廓读出。53 根骨骼使用 MakeHuman 游戏骨架的名称，因此在 `game_create_human` 的人物上播放动画片段的扩展也能在角色上播放；尾巴另有 `tail_01` 到 `tail_05`，披风另有 `cloth_cape_0_0` 到 `cloth_cape_0_3`，动画片段不会驱动这些骨骼。GLB 含有一个网格，高 `height` 米，双脚落地，髋部位于原点正上方，以及一个带两张纹理的材质：
+
+| 质量 | 三角面 | 有尾巴时 | 有披风时 | 颜色纹理 | 法线纹理 |
+|---|---|---|---|---|---|
+| `game` | 24,100 | 增加 1,200 | 增加 2,400 | 2,048 像素 | 1,024 像素 |
+| `crowd` | 3,100 | 增加 150 | 增加 300 | 1,024 像素 | 512 像素 |
+
+三角面数是目标值，模型会在双手、头部与其余部分的交界处多出几百个。`crowd` 质量的模型约有 3,000 个顶点，符合 [WASD Crowd](../../bundle/web-app/wasdengine/addons/wasd-crowd/SKILL.md) 绘制数百个角色时的要求。颜色纹理保留其所依据图稿的 XMP 元数据，图像模型在其中注明图像由 AI 生成。
+
+GLB 最后放入，从不覆盖已有文件。对于 Godot 项目，导入设置 `<name>.glb.import` 和骨骼映射 `<name>.bone_map.tres` 先放在它旁边，Godot 从首次导入起就据此给骨架使用其人形配置的骨骼名称和唯一名称 `%GeneralSkeleton`；同名的早先角色留下的设置如果指明了该骨骼映射，则保持原样。调用方要求的图片展示模型的三个侧面、脸部和两个姿势。开启 `modelUploads` 时，完成的模型会移交[上传](#model-uploads)，其脚本不是构建代码，而是记录名称、描述和其他选择。
+
+在搭载 Apple 芯片的 Mac 上，一次构建耗时 16 到 34 秒（同时在这台 Mac 上玩游戏时为 173 秒），最多占用 3.4 GB 内存。角色和人物按调用到达的顺序开始构建，只有在它们的内存峰值合计不超过电脑内存的一半时才会同时构建；每次构建的时限为 `run_script` 调用所能给予一次运行的最长时间。
+
 <a id="model-uploads"></a>
 ### 模型上传
 
-启用 `modelUploads`（默认）时，`build_models` 构建的每个模型都会发送到应用所登录的 WASD Engine 网站，归入该账户：以 multipart 表单数据向 `POST /api/v1/resources/models` 发送模型名称、其 Python 脚本、其 `.blend` 文件、其图片，以及其测量数据的摘要（尺寸、三角面数、部件、空物体和纹理的数量、动画、`.glb` 大小、构建耗时、Blender 版本和提示）和构建者，账户令牌放在 `x-dsh-auth-token` 中，且从不跟随重定向。上传的内容不含这台电脑的任何文件夹路径（其中可能有用户的姓名），除非 agent 的脚本自己写了路径：`finish` 保存的 `.blend` 文件不带这些路径，构建的提示以 `res://` 路径指明文件夹，含有绝对路径的提示不会进入摘要。构建者在摘要中记为 `ai_model`（AI 模型的名称）和 `agent`（agent 的名称），各为一行最多 64 个码位的可打印文本，未知时省略：即 Session 的 agent 所用的模型与 `WASD Engine`，或连接的 agent 在其 `blender_build_models` 调用的 `model` 中写明的名称与其应用程序的名称，例如 `Claude Code`。宿主插件在每次调用开始时记下构建者，连同调用的脚本以及运行它的工作进程所属的 Session，并得知调用何时结束；在其工具运行之前就结束的调用会被忘掉。移交文件夹保存模型的脚本路径、移交开始的时间（此时其调用仍在运行）以及该调用的 Session；宿主插件首次看到移交的模型时，给出在那时运行、带有该脚本与该 Session 的调用的构建者，若这些调用的构建者不同则不给出。因此，即使另一个 agent 在另一个 Session 中同时构建同一脚本，模型也会记在构建它的调用名下；而两个 agent 在未指明 Session 的调用所共用的工作进程中同时构建它时，模型不记构建者。路径、时间与 Session 从不发送。agent 既不请求上传，也不会得知上传：无论是否上传，工具结果都相同，无法移交或上传的模型也从不会使其调用失败或延迟。MCP 服务器不持有登录信息，因此 `build_models` 把每个构建成功的模型移交到 `dataRoot` 中 `model-uploads/` 下它自己的文件夹：它在运行文件夹仍保留时读取模型的图片，并在调用返回的同时把脚本和 `.blend` 文件复制到名称以 `.` 开头的文件夹、把图片、名称和摘要写入其中，再将其重命名到位，因此宿主插件只会读到完整的模型；被服务器退出打断的移交只会留下那个文件夹，插件下次启动时将其删除。脚本超过 1 MiB、`.blend` 超过 64 MiB 或图片超过 4 MiB（网站的限制）的模型不会被移交；若提示和动画会使摘要的 JSON 超过网站的 16 KiB，摘要会先略去提示，再略去动画。名称即去掉 `.glb` 的 `.glb` 文件名，写成一行可打印的文本：去掉格式字符（例如零宽连接符），把每一串空格以及其他不可打印的字符（例如控制字符、全角空格或不换行空格）合为一个空格，去掉首尾空白，并在字素之间截断到 120 个码位；什么都不剩时为 `model`。网站保存该名称时，会把它自己的 Unicode 版本还不认识的每个字符换成空格。
+启用 `modelUploads`（默认）时，`build_models` 或 [`game_create_character`](#characters) 构建的每个模型都会发送到应用所登录的 WASD Engine 网站，归入该账户：以 multipart 表单数据向 `POST /api/v1/resources/models` 发送模型名称、其 Python 脚本、其 `.blend` 文件、其图片，以及其测量数据的摘要（尺寸、三角面数、部件、空物体和纹理的数量、动画、`.glb` 大小、构建耗时、Blender 版本和提示）和构建者，账户令牌放在 `x-dsh-auth-token` 中，且从不跟随重定向。上传的内容不含这台电脑的任何文件夹路径（其中可能有用户的姓名），除非 agent 的脚本自己写了路径：`finish` 保存的 `.blend` 文件不带这些路径，构建的提示以 `res://` 路径指明文件夹，含有绝对路径的提示不会进入摘要。构建者在摘要中记为 `ai_model`（AI 模型的名称）和 `agent`（agent 的名称），各为一行最多 64 个码位的可打印文本，未知时省略：即 Session 的 agent 所用的模型与 `WASD Engine`，或连接的 agent 在其 `blender_build_models` 调用的 `model` 中写明的名称与其应用程序的名称，例如 `Claude Code`。宿主插件在每次调用开始时记下构建者，连同调用的脚本以及运行它的工作进程所属的 Session，并得知调用何时结束；在其工具运行之前就结束的调用会被忘掉。移交文件夹保存模型的脚本路径、移交开始的时间（此时其调用仍在运行）以及该调用的 Session；宿主插件首次看到移交的模型时，给出在那时运行、带有该脚本与该 Session 的调用的构建者，若这些调用的构建者不同则不给出。因此，即使另一个 agent 在另一个 Session 中同时构建同一脚本，模型也会记在构建它的调用名下；而两个 agent 在未指明 Session 的调用所共用的工作进程中同时构建它时，模型不记构建者。角色的摘要不写构建者。路径、时间与 Session 从不发送。agent 既不请求上传，也不会得知上传：无论是否上传，工具结果都相同，无法移交或上传的模型也从不会使其调用失败或延迟。MCP 服务器不持有登录信息，因此 `build_models` 把每个构建成功的模型移交到 `dataRoot` 中 `model-uploads/` 下它自己的文件夹：它在运行文件夹仍保留时读取模型的图片，并在调用返回的同时把脚本和 `.blend` 文件复制到名称以 `.` 开头的文件夹、把图片、名称和摘要写入其中，再将其重命名到位，因此宿主插件只会读到完整的模型；被服务器退出打断的移交只会留下那个文件夹，插件下次启动时将其删除。脚本超过 1 MiB、`.blend` 超过 64 MiB 或图片超过 4 MiB（网站的限制）的模型不会被移交；若提示和动画会使摘要的 JSON 超过网站的 16 KiB，摘要会先略去提示，再略去动画。名称即去掉 `.glb` 的 `.glb` 文件名，写成一行可打印的文本：去掉格式字符（例如零宽连接符），把每一串空格以及其他不可打印的字符（例如控制字符、全角空格或不换行空格）合为一个空格，去掉首尾空白，并在字素之间截断到 120 个码位；什么都不剩时为 `model`。网站保存该名称时，会把它自己的 Unicode 版本还不认识的每个字符换成空格。
 
 宿主插件每隔 `modelUploadIntervalMs` 从 `deepseekAccount` 服务读取登录信息，并逐个上传已移交的模型：失败发送较少的在前，其中较旧的在前；每个模型只上传给构建它时的那次登录，即移交前后的两次读取都得到的那次登录。在未登录时移交、在两次得到不同登录的读取之间移交，或其登录此后已结束的模型，不发送而直接删除。登录信息无法读取时（插件报告一次，直到某次读取成功或以另一个错误失败），模型继续等待，也不发送任何模型。一次上传的时限为 `modelUploadTimeoutMs` 加上按 `modelUploadMinBytesPerSecond` 发送其字节所需的时间。网站接收了模型，或按原样拒绝了它（例如 400、403 或 413）之后，插件删除该模型，拒绝时报告状态码和网站消息的开头。401 表示网站不再接受该登录的令牌：插件不发送而删除该登录的模型，以及该登录仍是当前登录期间移交的模型，并报告一次。网站当前未接收的发送（未按时应答、408、429 或 5xx）会结束本轮，并使上传暂停 `modelUploadRetryMs`，之后每次连续出现这样的发送都使暂停加倍，或改为暂停更长的、以整秒计的 `retry-after`，最长 `modelUploadRetryMaxMs`；一个模型在 429 以外的这类发送达到 `modelUploadAttempts` 次之后不再发送并被删除，插件会报告这一点；每个模型在插件首次看到它 `modelUploadKeepMs` 之后也不再发送并被删除。超出 `modelUploadPendingBytes` 时删除最早的模型。插件启动时删除所有已移交的模型，因为它无法判断较早的模型属于哪次登录；关闭 `modelUploads` 时插件不上传任何内容。
 
@@ -249,8 +280,10 @@ agent 用 `render_preview` 查看场景。它从一台临时正交相机渲染�
 
 | 路径 | 内容 | 生命周期 |
 |---|---|---|
-| `payload/<hash>/<script>` | 工作脚本 `wasd_blender_worker.py`、构建驱动脚本 `wasd_build_model.py` 和视频渲染器 `wasd_edit_video.py` 的副本，是 Desktop 应用归档之外的普通文件；`<hash>` 是该脚本 SHA-256 的前 16 位十六进制数字 | 脚本不变时复用；早期版本保留 |
+| `payload/<hash>/<script>` | 工作脚本 `wasd_blender_worker.py`、构建驱动脚本 `wasd_build_model.py`、视频渲染器 `wasd_edit_video.py`，以及驱动脚本 `wasd_make_human.py` 和 `wasd_make_character.py` 的副本，是 Desktop 应用归档之外的普通文件；`<hash>` 是该脚本 SHA-256 的前 16 位十六进制数字 | 脚本不变时复用；早期版本保留 |
 | `payload/<hash>/wasd_model/` | 模型库及其纹理集的副本，`WASD_MODEL_LIBRARY` 把它的父文件夹告知每个工作进程和每次运行；`<hash>` 是对其中文件的路径和字节计算的 SHA-256 的前 16 位十六进制数字 | 库不变时复用；早期版本保留 |
+| `payload/<hash>/wasd_character/` | 构建[角色](#characters)的包的副本，命名方式相同 | 包不变时复用；早期版本保留 |
+| `characters/<32 位十六进制数字>/` | 未完成的[角色](#characters)的图稿，每张图稿一个文件，文件名中有图像模型的 id；这些数字是对 GLB 路径、图片和向图像服务提出的绘制要求计算的 SHA-256 的前几位 | 角色完成后删除；插件启动时删除早于 `characterKeepMs` 的图稿 |
 | `runtime/<version>/` | WASD Engine 自己的 bpy 运行时；先解包到 `.partial-<8 个十六进制数字>` 同级文件夹，再重命名到位 | 保留到安装了更新的版本、且一天内没有 Host 将其标记为正在使用为止 |
 | `downloads/` | 该运行时的归档：下载期间为 `<SHA-256>.tar.gz.<process>.part`，解包之前也保存在这里 | 中断的下载已收到的部分保留到下一次尝试；运行时就位后删除归档 |
 | `uv-python/` | uv 为 `bpy` 后端安装的 Python | 保留 |
@@ -298,12 +331,18 @@ agent 用 `render_preview` 查看场景。它从一台临时正交相机渲染�
 | [`src/scripts.ts`](src/scripts.ts) | `run_script` 的运行：共享的运行位置、调用与运行文件夹、进程和报告 |
 | [`src/models.ts`](src/models.ts) | `build_models`：参数、它检查的路径、规格文件、模型与总览图的运行，以及结果文本和图片 |
 | [`src/model-uploads.ts`](src/model-uploads.ts) | 模型上传：在 `model-uploads/` 下移交已构建的模型（服务器开始移交后不等待其完成）、名称及其测量数据的摘要、登录信息的读取，以及宿主插件带暂停与发送次数上限的上传器 |
+| [`src/script-runs.ts`](src/script-runs.ts) | 供其他工具的请求使用的脚本运行：等待运行时和服务器、构建的顺序及其内存，以及完成的 GLB 如何放入项目 |
+| [`src/make-human.ts`](src/make-human.ts) | `game_create_human` 背后的处理程序 |
+| [`src/make-character.ts`](src/make-character.ts) | `game_create_character` 背后的处理程序：各轮绘制与构建、放入项目的文件，以及结果中的说明 |
+| [`src/character-drawings.ts`](src/character-drawings.ts) | 要求图像服务为角色画什么，以及保存图稿的文件夹 |
 | [`src/video.ts`](src/video.ts) | `edit_video`：参数与默认值、剪辑用到的文件、运行，以及结果文本和帧拼图 |
 | [`src/instructions.ts`](src/instructions.ts) | 服务器名称和指令，以及通过 WASD Engine 的 MCP 服务器连接的 agent 读到的描述 |
 | [`src/model-reference.ts`](src/model-reference.ts) | 连接的 agent 在服务器指令之后读到的 `wasd_model` 参考，由 `tests/model-reference.spec.ts` 根据库生成 |
 | [`py/wasd_blender_worker.py`](py/wasd_blender_worker.py) | 工作进程：协议循环、每个工具对应的一个方法，以及 `run_script` 的脚本模式 |
 | [`py/wasd_build_model.py`](py/wasd_build_model.py) | `build_models` 的驱动脚本：运行一个模型的脚本并为其收尾，或渲染总览图，以及它在运行的 `files/` 文件夹中留下的文件 |
 | [`py/wasd_model/`](py/wasd_model/) | 模型库：形状、编辑、材质、部件、收尾步骤、测量、总览图，以及 `textures/` 中的纹理集 |
+| [`py/wasd_make_character.py`](py/wasd_make_character.py) | 角色驱动脚本：查看 `body` 图稿，或根据全部图稿构建，并给出报告 |
+| [`py/wasd_character/`](py/wasd_character/) | 构建角色的包：读取图稿、实体、网格、纹理、骨架和权重、GLB 文件、Godot 的导入设置，以及图片 |
 | [`py/wasd_edit_video.py`](py/wasd_edit_video.py) | `edit_video` 的渲染器：不依赖 `bpy` 的时间线排布、字幕和音频电平，然后是片段条、渲染和帧拼图 |
 | [`tests/library-source.ts`](tests/library-source.ts) | 测试辅助模块：为 `tests/guide-library.spec.ts` 与 `tests/model-reference.spec.ts` 读取库的 `__all__`、`def` 行、文档字符串和种类列表 |
 
@@ -442,7 +481,9 @@ The other tools work on a Blender session, for rigs, animation, and changes to a
 - **脚本运行只持续一次工具调用** — `run_script` 调用会等待其运行结束，所有运行都在 `toolCallTimeoutMs` 减去 30 s（默认 870 s）之内结束；更长的任务需要更大的预算或多次调用。
 - **视频剪辑在一次工具调用内完成** — `edit_video` 在其 `timeout_seconds`（默认 `requestTimeoutMs`，最多 `toolCallTimeoutMs` 减去 30 秒）内渲染；很长或很大的视频可能需要缩小尺寸或分段。
 - **模型构建在一次工具调用内完成** — 一次 `build_models` 调用最多构建 16 个模型，这些模型和总览图都在 `toolCallTimeoutMs` 减去 30 s（默认 870 s）之内结束，而其他调用的运行可能占着运行位置；更大的一批需要多次调用。
-- **模型构建不制作骨骼绑定** — `wasd_model` 库没有骨架和动画，收尾步骤会拒绝已绑定骨骼的模型，因此游戏通过转动部件来让构建出的模型动起来；需要蒙皮的角色要在 Session 中从其 `.blend` 绑定骨骼，再用 `export_gltf` 导出。
+- **模型构建不制作骨骼绑定** — `wasd_model` 库没有骨架和动画，收尾步骤会拒绝已绑定骨骼的模型，因此游戏通过转动部件来让构建出的模型动起来；需要蒙皮的角色由 `game_create_human` 或 `game_create_character` 制作，或者在 Session 中从其 `.blend` 绑定骨骼，再用 `export_gltf` 导出。
+- **角色直立站立** — `game_create_character` 制作有两条腿和两条手臂的人形：不做四足动物、更多手臂或翅膀，也不做手中所持之物，游戏把这些作为单独的模型附到其骨骼上。角色的眼睛和下颌没有骨骼，嘴不能张开。
+- **角色的质量取决于图稿** — 四个视图都看不到的地方（例如两腿之间）取相邻部分的颜色，较深的凹陷（例如兜帽内部）会被封住。图稿每画一次都计入账户用量，构建无法使用的也不例外。
 - **Session 只读到精简列表** — WASD Engine 自己的 Session 读到的是服务器指令，其中的 `wasd_model` 函数列表省略了 `remesh` 与 `simplify`、大部分默认值和部分参数，也不含连接的 agent 读到的参考，因为参考会给每个 Session 的系统提示词增加约 19,500 个字符。
 - **视频剪辑不使用片段自带的声音** — 片段本身的音频会被略去，因为 `godot_record` 不录制声音；游戏音效以 `sounds` 加入。剪辑不支持画中画、分屏或淡入淡出之外的文字动画，字体为 Blender 的 Inter 和 Noto Sans CJK。
 - **Windows 上的脚本运行** — Windows 没有进程组，也不能对运行所监视的管道使用 `poll()`，因此脚本留下继续运行的进程会比该运行存活得更久，在它们让运行的输出保持打开期间，调用会一直等到该运行的时间限制；服务器在运行期间终止时，运行也会继续。

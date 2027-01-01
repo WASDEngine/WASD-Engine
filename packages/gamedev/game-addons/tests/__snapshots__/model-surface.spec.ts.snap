@@ -1,5 +1,74 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
+exports[`offers the same character creator to both callers, which name files and projects by absolute paths only over MCP > character creator 1`] = `
+{
+  "description": "Make a rigged 3D character of any look from a description, a picture, or both: a monster, robot, animal, knight, or cartoon hero that stands upright on two legs. The tool draws it from all sides, builds the model from the drawings, gives it a human skeleton down to the fingers, and imports it into the Godot or Unreal project. Use game_create_human for a realistic human seen up close, and the Blender tools, or model_generate if you have it, for anything that is no upright character. Leave out of the description what it holds, wings, and extra arms: make them as models of their own and attach them to its bones. Several calls at the same time make several characters. Judge each from the picture in the result. Make one that falls short again, under a new name and with a better description.",
+  "name": "game_create_character",
+  "parameters": {
+    "properties": {
+      "cape": {
+        "description": "It wears a cape that hangs free behind it, which gets bones of its own. Default: false.",
+        "type": "boolean",
+      },
+      "convert": {
+        "description": "Convert a project of an older Unreal Engine, which cannot open what this one saves. Only after the user agreed to it. Default: false.",
+        "type": "boolean",
+      },
+      "description": {
+        "description": "What it looks like from head to foot: build, face, hair, clothes, materials, colors, and the art style of the game. At most 1500 characters.",
+        "type": "string",
+      },
+      "height": {
+        "description": "Meters from the ground to its top. Default 1.8.",
+        "type": "number",
+      },
+      "name": {
+        "description": "New asset name, e.g. Orc. ASCII letter then up to 31 letters, digits or underscores.",
+        "type": "string",
+      },
+      "picture": {
+        "description": "Path of an image that shows its looks, such as concept art. Its pose and surroundings do not matter.",
+        "type": "string",
+      },
+      "project": {
+        "description": "Project folder. Defaults to the nearest game.",
+        "type": "string",
+      },
+      "quality": {
+        "description": "game (default) has about 25,000 triangles and 2K textures. crowd has about 4,000 and 1K textures, for characters in numbers or far away.",
+        "enum": [
+          "game",
+          "crowd",
+        ],
+        "type": "string",
+      },
+      "tail": {
+        "description": "It has a tail, which gets bones of its own. Default: false.",
+        "type": "boolean",
+      },
+    },
+    "required": [
+      "name",
+      "description",
+    ],
+    "type": "object",
+  },
+}
+`;
+
+exports[`offers the same character creator to both callers, which name files and projects by absolute paths only over MCP > connected character creator 1`] = `
+{
+  "picture": {
+    "description": "Absolute path of an image that shows its looks, such as concept art. Its pose and surroundings do not matter.",
+    "type": "string",
+  },
+  "project": {
+    "description": "Absolute project folder.",
+    "type": "string",
+  },
+}
+`;
+
 exports[`offers the same human creator to both callers, requiring an absolute project only over MCP > human creator 1`] = `
 {
   "description": "Create a dressed human with body and facial rigs in Godot or Unreal. Use the returned mesh, GLB or Blueprint, keep any credit, and tell the user which add-ons it added or updated.",

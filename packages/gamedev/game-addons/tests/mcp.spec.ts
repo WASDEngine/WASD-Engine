@@ -64,8 +64,8 @@ describe('gameAddonMcpProvider', () => {
     const provider = gameAddonMcpProvider((await host()).host, new Context())
     expect(provider.description).toBe(MCP_DESCRIPTION)
     // The server instructions say in their first step when to read the index and install, so the line names only the jobs.
-    expect(MCP_DESCRIPTION).toBe('Godot add-ons and Blender tools for Godot and Unreal Engine, from rigged humans and terrain '
-      + 'to lighting, AI, cameras, menus, and HUD.')
+    expect(MCP_DESCRIPTION).toBe('Godot add-ons and Blender tools for Godot and Unreal Engine, from rigged characters and terrain '
+      + 'to light, AI, cameras, menus, and HUD.')
     // Every provider's description shares the overview's 4,096 characters, so this one grows no longer.
     expect(MCP_DESCRIPTION.length).toBeLessThanOrEqual(141)
     const [tool] = provider.tools()

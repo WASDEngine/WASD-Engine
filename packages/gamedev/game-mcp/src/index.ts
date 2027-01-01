@@ -56,7 +56,7 @@ import { ExternalSessions } from './sessions.ts'
 import { systemTemporaryFolders } from './temporary-folders.ts'
 import { authorizes, carriesToken, isChallenge, loadToken, renewToken, tokenFingerprint, tokenProof } from './token.ts'
 import type { GameMcpAccessId, GameMcpClientView, GameMcpPrivateSetup, GameMcpServerState, GameMcpView, GameProjectView } from './types.ts'
-import { usageLimitText } from './usage-limit.ts'
+import { spendingTools, usageLimitText } from './usage-limit.ts'
 
 export type * from './types.ts'
 export type * from './provider.ts'
@@ -240,7 +240,7 @@ export default class GameMcpServer extends TypertRemoteService {
       usedProject: (client, project) => { this.projects.used(client.id, project) },
       createProject: (args, call) =>
         createGameProject(ctx, args, call, config.temporaryFolders, config.newGameGuidance, engineProviders(this.providers)),
-      usageLimitText: () => usageLimitText(ctx, this.providers.filter(provider => provider.spendsUsage === true)),
+      usageLimitText: () => usageLimitText(ctx, this.providers.flatMap(spendingTools)),
       progressIntervalMs: config.progressIntervalMs,
     }, (error) => { ctx.logger.debug(`game-mcp: ${error.message}`) })
     ctx.on('game-mcp/activity', async next => [this.calls.report(), ...await next()])

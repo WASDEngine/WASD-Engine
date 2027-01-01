@@ -546,7 +546,7 @@ function onceEach(...lists: readonly NamedImages[]): NamedImages {
  * @param name - the path as the call named it.
  * @returns the image to send.
  */
-async function readImage(path: string, name: string): Promise<SentImage> {
+export async function readImage(path: string, name: string): Promise<SentImage> {
   const size = await namedFileSize(path, name).catch((error: unknown) => refuse((error as Error).message))
   if (size > MAX_READ_BYTES) refuse(`${name} is larger than ${String(MAX_READ_BYTES / (1024 * 1024))} MB; pass a smaller image.`)
   try {

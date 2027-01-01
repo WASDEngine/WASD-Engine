@@ -116,7 +116,7 @@ export const FAILURE_CODES = [
   'POLYHAVEN_DOWNLOAD_CORRUPT',
   'POLYHAVEN_DISK_FAILED',
   'POLYHAVEN_REQUEST_FAILED',
-  // Game add-ons, and the people that `game_create_human` makes.
+  // Game add-ons, and the people and characters that `game_create_human` and `game_create_character` make.
   'GAME_ADDON_NOT_FOUND',
   'GAME_ADDON_PERMISSION_DENIED',
   'GAME_ADDON_CONFLICT',
@@ -136,6 +136,7 @@ export const FAILURE_CODES = [
   'GAME_ADDON_BATCH_FAILED',
   'GAME_ADDON_TIMED_OUT',
   'GAME_HUMAN_CREATOR_FAILED',
+  'GAME_CHARACTER_CREATOR_FAILED',
   // Graphics reviews and devlogs.
   'GRAPHICS_REVIEW_ARGUMENT',
   'GRAPHICS_REVIEW_LIMIT',

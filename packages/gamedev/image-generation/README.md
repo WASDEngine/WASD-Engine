@@ -38,7 +38,7 @@ The WASDEngine overlay [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasd
     dataRoot: !!js dshHomePath('image-generation')
 ```
 
-`enabled`, whose switch is **Image** in Settings › General ([`ui-game-tools`](../ui-game-tools/README.md#ai-models)), decides whether agents have the tool, and the plugin follows it while it runs: off, neither Sessions nor connected agents have the tool, a call that names it fails before any request, and a call that was already making images finishes them. Activation makes no request; it deletes what the data folder kept longer than `keepDays`. A relative `dataRoot` fails the plugin load, as does a `batchTimeoutMs` that does not exceed `generationTimeoutMs` by more than 30 s. The plugin needs the `tools` and `workingDirectory` services; each call reads the account token of the `deepseekAccount` service, a result's picture goes to the caller's model through the `attachments` service when the model accepts images, and with the `gameMcp` service of [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.md) it offers its tool to connected agents.
+`enabled`, whose switch is **Image** in Settings › General ([`ui-game-tools`](../ui-game-tools/README.md#ai-models)), decides whether agents have the tool, and the plugin follows it while it runs: off, neither Sessions nor connected agents have the tool or the [character tool](#images-for-other-game-tools) that needs its drawings, a call that names one fails before any request, and a call that was already making images finishes them. Activation makes no request; it deletes what the data folder kept longer than `keepDays`. A relative `dataRoot` fails the plugin load, as does a `batchTimeoutMs` that does not exceed `generationTimeoutMs` by more than 30 s. The plugin needs the `tools` and `workingDirectory` services; each call reads the account token of the `deepseekAccount` service, a result's picture goes to the caller's model through the `attachments` service when the model accepts images, and with the `gameMcp` service of [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.md) it offers its tool to connected agents.
 
 | Field | Default | Meaning |
 |---|---|---|
@@ -91,6 +91,11 @@ The picture of a set is one JPEG within 1568 pixels a side and 1,150,000 pixels,
 
 Agents connected through WASD Engine's MCP server reach the tool under the provider `image`, titled Image generation, without a Session: `folder`, `path`, `sheet`, every image, and every item path without `folder` must be absolute paths. The result's picture, or a single image's preview, comes after the text as an image. Their images are charged to the account WASD Engine is signed in to, and the server refuses every call while it is signed out. The provider's description in the overview of the server instructions, and its guide, ask the agent to prefer it to drawing 2D art itself in code. The provider spends the account's AI usage (`spendsUsage`), so once that usage is used up, a call fails with a text that says why and how the user gets more ([Accounts whose usage is used up](../game-mcp/README.md#accounts-whose-usage-is-used-up)).
 
+<a id="images-for-other-game-tools"></a>
+### Images for other game tools
+
+Another game tool has an image made through `ctx.gameImages.draw()`, as the [Blender tools](../blender/README.md#characters) do for the drawings of a character. The service is there only while images are on; a call that got it before the user turned them off goes on drawing. The request holds the whole prompt, the images to edit or to match, the shape, the size, and whether the background is transparent. The image shares the places of `maxConcurrent` with those of every call, waits and is tried again as they are, and is charged to the account at the same price. The answer is the file as the API sent it, which nothing saves here, with the id of the model that made it, or the reason why the API declined the request. Every other failure rejects with the code that `image_generate` gives it, such as `IMAGE_USAGE_LIMIT`.
+
 <a id="ai-marks"></a>
 ### Marks that say AI made an image
 
@@ -135,6 +140,7 @@ Each image is one JSON object posted to `POST /v1/images/generate` on `apiOrigin
 | [`src/picture.ts`](src/picture.ts) | The numbered picture of a set, its grid, the files of a game project's folder of pictures, and the preview of a single image |
 | [`src/data.ts`](src/data.ts) | The data folder and its sweep |
 | [`src/result.ts`](src/result.ts) | The value's schema and the result text |
+| [`src/draw.ts`](src/draw.ts) | The images that other game tools have made |
 | [`src/tools.ts`](src/tools.ts) | The tool definition and its description |
 | [`src/mcp.ts`](src/mcp.ts) | The tool for connected agents and the provider's guide |
 

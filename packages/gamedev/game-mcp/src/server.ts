@@ -256,7 +256,8 @@ async function callTool(
   const result = await catalog.run(entry, targetArgs, call)
   // Every game tool that takes a game project's folder calls it project.
   if (result.isError !== true && typeof targetArgs.project === 'string') serving.usedProject(call.client, targetArgs.project)
-  return entry.provider.spendsUsage === true && result.isError === true ? await withUsageLimit(serving, result) : result
+  const spends = entry.provider.spendsUsage === true || entry.tool.spendsUsage === true
+  return spends && result.isError === true ? await withUsageLimit(serving, result) : result
 }
 
 /**

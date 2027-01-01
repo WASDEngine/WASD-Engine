@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-目录中的扩展经过 Godot 4.8 和 Blender 5.3.1 测试。内置智能体和已连接的智能体均可用 `game_addons` 搜索、安装和检查扩展。安装后，扩展指南成为该项目会话的技能。在“扩展”中，所有者可以为所有智能体关闭某个扩展，或者在替换或移除已修改或未经验证的 Godot 扩展之前审查文件改动。
+目录中的扩展经过 Godot 4.8 和 Blender 5.3.1 测试。内置智能体和已连接的智能体均可用 `game_addons` 搜索、安装和检查扩展。安装后，扩展指南成为该项目会话的技能。`game_create_human` 和 `game_create_character` 通过一次调用制作带骨骼的人物和其他角色。在“扩展”中，所有者可以为所有智能体关闭某个扩展，或者在替换或移除已修改或未经验证的 Godot 扩展之前审查文件改动。
 
 ## 目录
 
@@ -87,6 +87,12 @@ WASDEngine 覆盖层 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasden
 在 Godot 中生成带有面部控件的角色时，同一次调用会安装目录中已启用但尚未安装的 `wasd-face` 和 `wasd-materials`，然后导入一次项目。它还会更新已核实且未经修改的旧版本，包括它从不主动添加的 `wasd-character`：旧版 `wasd-materials` 会把新角色的眼睛画得过暗，旧版 `wasd-character` 无法让发丝摆动。`crowd` 角色没有发丝，只更新 `wasd-materials`。结果中的 `addons` 列出它添加或更新了什么，以及每个被替换的文件夹的备份位置。已修改或无法核实的副本和已关闭的扩展会保持原样，`note` 会说明该怎么做。即使辅助扩展无法安装，角色仍会导入。
 
 即使导入失败，文件仍然保留；再次执行同一调用会直接导入它，既不会重新生成，也不会再查找 MetaHuman。如果同一调用仍在运行（例如客户端放弃等待后再次发出），新的调用会得到第一次调用的结果；在此期间，名称相同但选项不同的调用会被拒绝。在某次调用报告导入完成之前，`.wasdengine/human-Ari.json` 会保存生成该文件时的选项、模型的各项数据以及为它变更的扩展，因此下一次同样的调用还会说明被中止的调用做了什么；选项不同的调用需要使用新名称。如果无法写入该记录，`note` 会提示在再次调用之前删除 GLB。在 Unreal 项目中，调用会先询问项目能否接收该角色，因此会在生成任何内容之前拒绝旧版本 Unreal Engine 的项目。用户同意转换项目后，传入 `convert: true`。如果项目的编辑器仍在完成被中止的调用，本次调用会说明原因，而不会改为生成另一种角色。如果只是因为编辑器中有未保存的更改，Unreal 才没有生成 MetaHuman，调用会生成 MakeHuman 角色，并在 `note` 中提示先保存项目，再传入 `creator: "metahuman"`；已生成的 MakeHuman 角色会留在项目中。如果两种方式都无法生成角色，调用会同时给出两个原因；如果名称已被占用，则只说明这一点。
+
+对于其他用两条腿直立的角色，例如兽人、机器人或骑士，请调用 `game_create_character`，传入 `name` 和最多 1,500 个字符的 `description`。也可以用 `picture` 指定概念图等图片来展示外观。WASD Engine 的图像工具会画出角色的各个侧面，这会使用账号的 AI 用量；[Blender 工具](../blender/README.zh.md#characters)在用户的电脑上根据图稿构建模型并绑定骨骼；项目的引擎再将其导入为 `models/people/Orc.glb`。`height` 是从地面到顶端的高度，范围为 0.1 到 50 米，默认 1.8 米。`quality` 为 `game`（默认）或 `crowd`，`tail` 和 `cape` 为相应部分提供单独的骨骼。角色手持的物品、翅膀和额外的手臂是单独的模型，由游戏连接到角色的骨骼上。只有在「设置 › 通用」的 [AI 模型](../ui-game-tools/README.zh.md#ai-models)中开启**图像**时，智能体才有该工具。
+
+在 Godot 中，骨架从首次导入起就使用人形配置的骨骼名称，因此无需 `retarget.gd` 即可播放 `universal-animation-library` 的动画片段。在 Unreal 中，骨骼使用 Epic 人体模型的名称，IK Rig 可据此自行找到重定向链。结果包含路径、尺寸、骨骼数和三角面数、获得骨骼的 `parts`，以及说明模型缺少什么、如何活动的 `note`。`sheet` 是其图片文件 `.wasdengine/sheets/Orc.jpg`，模型可接收图像的会话和所有连接的智能体还会随结果看到这张图片。
+
+重复调用、名称以及旧版本 Unreal Engine 项目的规则与人物相同，记录保存在 `.wasdengine/character-Orc.json`：同样的调用会直接导入已完成的 GLB，不会重新绘制或构建；无法接收该角色的项目会在绘制任何内容之前被拒绝。在模型构建完成之前结束的调用，重复执行时会沿用已有的图稿。无法绘制或构建的角色以 `GAME_CHARACTER_CREATOR_FAILED` 失败并给出原因；图像工具自身的失败（例如 AI 用量已用完）保留其原有代码。
 
 ### 工具
 
@@ -181,6 +187,9 @@ WASDEngine 覆盖层 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasden
 | [`src/tools.ts`](src/tools.ts) | `game_addons` 定义及其结果文本，以及合并多个扩展的指南或列表的结果 |
 | [`src/api.ts`](src/api.ts) | Godot 扩展的 GDScript 声明了什么：项目副本或目录副本中的脚本、略过读不懂内容的读取器，以及适应 `resultChars` 的列表 |
 | [`src/prompt.ts`](src/prompt.ts) | `game-addons` 系统提示词部分与提供者说明：何时安装扩展，以及按类别排列的目录索引 |
+| [`src/human.ts`](src/human.ts) | `game_create_human` 工具，以及在 MetaHuman 与 MakeHuman 之间的选择 |
+| [`src/character.ts`](src/character.ts) | `game_create_character` 工具，以及其图片如何到达会话的模型或连接的智能体 |
+| [`src/people.ts`](src/people.ts) | 两个工具共用的部分：名称、每个名称同一时间只有一次调用、导入已完成的 GLB，以及导入前的记录 |
 | [`src/mcp.ts`](src/mcp.ts) | 面向连接智能体的工具与提供者 |
 | [`src/client/`](src/client/) | “扩展”按钮与对话框，以及游戏各部分的页面及其图片和声音 |
 
@@ -242,11 +251,11 @@ Game systems: AI, state, dialogue, inventories (gameplay)
 
 #### 模型看到的内容
 
-会话的智能体会看到 `game_addons`，带有 `action`（`search`、`guide`、`api`、`install`、`remove` 或 `list`）以及可选的 `query`、`category`、`host`、`stage`、`id`、`ids`、`reference`、`replace` 和 `project`；对 `guide`，`id` 也可以是 `guides` 中某份指南的名称，`reference` 可以是指南结果中列为未显示的文件；对 `api`，`reference` 指定列表中列为省略或缩短的脚本；`ids` 为 `guide`、`api` 和 `install` 接受最多 12 个扩展。`query` 的说明指出，提到 Godot 或 Blender 时只搜索该应用的扩展。描述会列出目录收录的扩展类别，说明不带查询词的搜索给出索引、带 id、类别或查询词的搜索给出细节，说明每个动作的作用（其中 `api` 列出扩展脚本声明的类、信号、函数和属性及其类型），说明 guide、api 和 install 可在一次调用中接受多个 id，并告诉模型：当游戏需要某个扩展的功能、而只用 Godot 或 Blender 会耗时更长时，无需先征求用户同意即可自行安装，然后告诉用户它添加了什么及其许可证。连接的智能体看到的是同一个工具，其中 `project` 为绝对路径，描述末尾还有一句 `Before you plan a game, read the catalog's index with action search and no query.`，因为它的系统提示词中没有目录部分。配套工具 `game_create_human` 接收新资产名称，可指定 `preset`、`seed`、`quality`、`gender`、`age`、`eyes`、`hair_color`、`outfit` 和 `convert`。它的描述要求模型告诉用户添加或更新了哪些扩展。将 `creator` 保留为 `auto` 即可使用引擎的默认方式。选择 `makehuman` 可直接使用 MakeHuman。在 MakeHuman 中，`hero`（默认）和 `game` 都有 67 个面部控件，`game` 的贴图和头发更轻量；`crowd` 只绑定身体骨骼；`cinematic` 是皮肤贴图为 8K 的 `hero`。在 Unreal 中，选择 `metahuman` 可要求使用 MetaHuman，也可以用 `metahuman_preset` 按名称指定预设。这两种选择都会禁用自动回退。
+会话的智能体会看到 `game_addons`，带有 `action`（`search`、`guide`、`api`、`install`、`remove` 或 `list`）以及可选的 `query`、`category`、`host`、`stage`、`id`、`ids`、`reference`、`replace` 和 `project`；对 `guide`，`id` 也可以是 `guides` 中某份指南的名称，`reference` 可以是指南结果中列为未显示的文件；对 `api`，`reference` 指定列表中列为省略或缩短的脚本；`ids` 为 `guide`、`api` 和 `install` 接受最多 12 个扩展。`query` 的说明指出，提到 Godot 或 Blender 时只搜索该应用的扩展。描述会列出目录收录的扩展类别，说明不带查询词的搜索给出索引、带 id、类别或查询词的搜索给出细节，说明每个动作的作用（其中 `api` 列出扩展脚本声明的类、信号、函数和属性及其类型），说明 guide、api 和 install 可在一次调用中接受多个 id，并告诉模型：当游戏需要某个扩展的功能、而只用 Godot 或 Blender 会耗时更长时，无需先征求用户同意即可自行安装，然后告诉用户它添加了什么及其许可证。连接的智能体看到的是同一个工具，其中 `project` 为绝对路径，描述末尾还有一句 `Before you plan a game, read the catalog's index with action search and no query.`，因为它的系统提示词中没有目录部分。配套工具 `game_create_human` 接收新资产名称，可指定 `preset`、`seed`、`quality`、`gender`、`age`、`eyes`、`hair_color`、`outfit` 和 `convert`。它的描述要求模型告诉用户添加或更新了哪些扩展。将 `creator` 保留为 `auto` 即可使用引擎的默认方式。选择 `makehuman` 可直接使用 MakeHuman。在 MakeHuman 中，`hero`（默认）和 `game` 都有 67 个面部控件，`game` 的贴图和头发更轻量；`crowd` 只绑定身体骨骼；`cinematic` 是皮肤贴图为 8K 的 `hero`。在 Unreal 中，选择 `metahuman` 可要求使用 MetaHuman，也可以用 `metahuman_preset` 按名称指定预设。这两种选择都会禁用自动回退。`game_create_character` 工具接收新资产名称和 `description`，可指定 `picture`、`height`、`quality`、`tail`、`cape`、`convert` 和 `project`；连接的智能体用绝对路径指定 `picture` 和 `project`。它的描述说明它制作什么以及如何制作，指出近看的写实人物应使用 `game_create_human`，不是直立角色的内容应使用 Blender 工具，或在智能体拥有 `model_generate` 时使用它，要求模型不要在 `description` 中写入角色手持的物品、翅膀和额外的手臂，并要求它根据图片判断每个角色，对不理想的角色换一个新名称重新制作。
 
 #### Token 影响
 
-该声明约为 3,600 个字符的 JSON，连接的智能体看到的约为 3,700 个字符，因为其 `project` 为绝对路径，描述末尾还有关于索引的那句话；其中约 500 个字符来自 `api` 和 `ids`。提供者的一行为 MCP 服务器的说明增加约 150 个字符，它的指南约 2,750 个字符（包括随附 `game-look` 与 `game-ui` 指南的两行），出现在 `plugin` 为 `game` 的 `search_game_tools` 结果中；指南不列出任何扩展，因为连接的智能体用 `action: search` 读索引，也不包含任何指南的正文，正文由 `action: guide` 返回。默认角色的调用只需名称。MetaHuman 的结果给出预设名称、角色路径和蓝图路径。MakeHuman 的结果列出路径、骨骼和面部控件数量、需要的署名、变更的扩展及导入说明，省去生成脚本和编辑器日志。
+该声明约为 3,600 个字符的 JSON，连接的智能体看到的约为 3,700 个字符，因为其 `project` 为绝对路径，描述末尾还有关于索引的那句话；其中约 500 个字符来自 `api` 和 `ids`。提供者的一行为 MCP 服务器的说明增加约 150 个字符，它的指南约 2,750 个字符（包括随附 `game-look` 与 `game-ui` 指南的两行），出现在 `plugin` 为 `game` 的 `search_game_tools` 结果中；指南不列出任何扩展，因为连接的智能体用 `action: search` 读索引，也不包含任何指南的正文，正文由 `action: guide` 返回。默认角色的调用只需名称。MetaHuman 的结果给出预设名称、角色路径和蓝图路径。MakeHuman 的结果列出路径、骨骼和面部控件数量、需要的署名、变更的扩展及导入说明，省去生成脚本和编辑器日志。`game_create_human` 和 `game_create_character` 的声明分别约为 2,000 和 2,200 个字符，一个角色的结果约为 600 到 1,000 个字符，并带有 1,536 × 768 像素的图片，只有可接收图像的模型才会收到这张图片。
 
 #### KV Cache 影响
 
@@ -315,7 +324,7 @@ Game systems: AI, state, dialogue, inventories (gameplay)
 - **资源包很大** — MPFB 附带 MakeHuman 的系统资源：与扩展一起下载 327 MB，在扩展存储和资源文件夹中占用 375 MB；所有项目共用它们，移除扩展时会保留。桌面应用在工具安装流程中下载它们，即使用户的游戏中没有人物也会下载，除非用户关闭了 MPFB。
 - **字母方块** — Extra Import Hints、GdUnit4 和 YATI 只有以 Godot 或 Blender 标志改作的图标，而商标条款禁止把这些标志用作其他项目的标志；VRM 的列表图标没有许可证。这四个扩展显示字母方块。
 - **AGPL 图标** — MPFB 的图标是采用 AGPL-3.0-or-later 的 MakeHuman 标志，因此 `ICONS.md` 旁随附 `LICENSE-AGPL-3.0.txt`，其中是该许可证的全文。
-- **只适用于人形的片段** — Universal Animation Library 的片段可在骨骼映射所列出的人形骨架上播放；`retarget.gd` 随附 MPFB 的 `game_engine` 与 `mixamo` 骨架、Rigify 的游戏骨架、Mixamo 下载的模型以及 Quaternius 人体模型的映射，其他骨架则由智能体编写映射。在这些骨架上，四肢方向与片段的偏差约在 10 度以内；MPFB 的 `game_engine` 躯干在大幅弯曲时偏差可达约 23 度。
+- **只适用于人形的片段** — Universal Animation Library 的片段可在骨骼映射所列出的人形骨架上播放；`retarget.gd` 随附 MPFB 的 `game_engine` 与 `mixamo` 骨架、Rigify 的游戏骨架、Mixamo 下载的模型以及 Quaternius 人体模型的映射，`game_create_character` 的角色自带映射，其他骨架则由智能体编写映射。在这些骨架上，四肢方向与片段的偏差约在 10 度以内；MPFB 的 `game_engine` 躯干在大幅弯曲时偏差可达约 23 度。
 - **扩展偏好设置会被重置** — 出厂设置会重置 Blender 扩展的偏好设置；工作进程会再次运行每个扩展的设置脚本，从而恢复目录设定的内容（例如 MPFB 的资源文件夹），但不会恢复智能体自己设置的偏好。
 
 <a id="dev-note"></a>

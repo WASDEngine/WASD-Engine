@@ -189,9 +189,12 @@ flowchart LR
   svc_godot["ctx.godot<br/>Godot game runs, tools, and Game tab Remote"]
   pkg_game_mcp["game-mcp"]
   svc_gameMcp["ctx.gameMcp<br/>MCP server of the game tools for other agents"]
+  svc_gameImages["ctx.gameImages<br/>Images for the tools of other game plugins"]
+  pkg_image_generation["image-generation"]
+  pkg_blender["blender"]
+  pkg_game_addons["game-addons"]
   pkg_wasd_plugins["wasd-plugins"]
   svc_wasdPlugins["ctx.wasdPlugins<br/>WASD Engine Plugins: Web export, releases, and site links"]
-  pkg_game_addons["game-addons"]
   svc_gameAddons["ctx.gameAddons<br/>Game add-ons: catalog, installs, and project guides"]
   pkg_game_engines["game-engines"]
   svc_gameEngines["ctx.gameEngines<br/>Choice and installation of the game engines"]
@@ -500,6 +503,7 @@ flowchart LR
   pkg_fs_ssh --> svc_fs
   pkg_game_addons --> svc_gameAddons
   pkg_game_engines --> svc_gameEngines
+  pkg_game_mcp --> svc_gameImages
   pkg_game_mcp --> svc_gameMcp
   pkg_game_tool_setup --> svc_toolSetup
   pkg_goal --> svc_goals
@@ -515,6 +519,7 @@ flowchart LR
   pkg_host_webserver --> svc_webServer
   pkg_im --> svc_im
   pkg_im_connector --> svc_imConnector
+  pkg_image_generation --> svc_gameImages
   pkg_inspector --> svc_inspector
   pkg_jobs --> svc_jobs
   pkg_jobs_local --> svc_jobs
@@ -681,6 +686,8 @@ flowchart LR
   svc_forge --> pkg_experimental_forge_session
   svc_forgeSession --> pkg_experimental_client_ui_forge
   svc_fs --> pkg_tool_fs
+  svc_gameImages --> pkg_blender
+  svc_gameImages --> pkg_game_addons
   svc_headlessStartup --> pkg_headless
   svc_hmr --> pkg_app_boot
   svc_im --> pkg_client_ui_im_connector
@@ -895,6 +902,7 @@ flowchart LR
 | `ctx.gameProjectController` | `core` | [`api-workspace-controller`](../packages/api/workspace-controller) | - | - | - | 创建带有 Git 仓库的游戏项目文件夹，并报告首次使用时是否必须要求创建一个。 |
 | `ctx.godot` | `service` | [`godot`](../packages/gamedev/godot) | - | - | - | 通过 LibGodot 运行会话的 Godot 游戏，提供 godot_* 工具、Game 标签页的 Remote 与画面路由，并解析或安装 Godot 运行时。 |
 | `ctx.gameMcp` | `service` | [`game-mcp`](../packages/gamedev/game-mcp) | - | - | - | 通过带令牌的回环 Streamable HTTP 端点，把插件提供的游戏工具提供给这台电脑上的其他 agent，并在它们各自的会话中运行它们的游戏。 |
+| `ctx.gameImages` | `seam` | [`game-mcp`](../packages/gamedev/game-mcp) | [`image-generation`](../packages/gamedev/image-generation) | [`blender`](../packages/gamedev/blender), [`game-addons`](../packages/gamedev/game-addons) | - | 为另一个游戏插件的工具制作一张图像，例如角色的绘图，与图像工具自身的调用共用并发名额和 AI 用量；仅在用户开启图像时存在，因此需要图像的工具随它出现和消失。 |
 | `ctx.wasdPlugins` | `service` | [`wasd-plugins`](../packages/gamedev/wasd-plugins) | - | - | - | 通过每个会话与游戏 MCP 服务器的工具，把 Godot 游戏导出为网页版，并作为带分享链接的编号版本发布到 WASD Engine 网站；并告诉窗口每个项目发布了什么。 |
 | `ctx.gameAddons` | `service` | [`game-addons`](../packages/gamedev/game-addons) | - | - | - | 在系统提示词中列出随附目录里精选的 Godot 与 Blender 扩展，并在智能体判断游戏需要时，通过每个会话与游戏 MCP 服务器的 game_addons 工具把扩展安装到游戏项目中，只把已安装扩展的指南列为该项目会话的技能，并提供“扩展”对话框使用的 Remote。 |
 | `ctx.gameEngines` | `service` | [`game-engines`](../packages/gamedev/game-engines) | - | - | - | 保存用户用哪些游戏引擎制作游戏（Godot、Unreal Engine 或两者），通过提供各引擎的插件安装每个被选中的引擎，告诉各引擎插件智能体得到谁的工具，并提供桌面引导的引擎步骤和“设置”中的一行。 |

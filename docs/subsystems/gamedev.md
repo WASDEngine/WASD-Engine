@@ -13,7 +13,7 @@ The WASDEngine patch file [`game-tools.cordis.patch.yml`](../../packages/bundle/
 | `ambientcg` | [`@deepseek-ai/dsh-ambientcg`](../../packages/gamedev/ambientcg/README.md) | Native `ambientcg_search`, `ambientcg_asset`, and `ambientcg_download` | None: the Host requests the ambientCG API, downloads an asset's archive, and writes the map pictures it unpacks |
 | `blender` | [`@deepseek-ai/dsh-blender`](../../packages/gamedev/blender/README.md) | `mcp__wasd_blender__<tool>`, from the MCP server `wasd_blender` | For each calling Session, one Python worker: the `bpy` module of WASD Engine's own runtime, which the plugin downloads, or of a managed virtual environment, or an installed Blender in background mode |
 | `elevenlabs` | [`@deepseek-ai/dsh-elevenlabs`](../../packages/gamedev/elevenlabs/README.md) | Native `elevenlabs_voices`, `elevenlabs_speech`, `elevenlabs_sound_effect`, `elevenlabs_music`, `elevenlabs_clone_voice`, and `elevenlabs_delete_voice` | None: the Host requests the WASDEngine API with the account token, up to `maxConcurrent` sounds at once, and cuts, levels, and writes the audio files |
-| `game-addons` | [`@deepseek-ai/dsh-game-addons`](../../packages/gamedev/game-addons/README.md) | Native `game_addons`, and the usage guides of a project's add-ons as skills | None: the Host downloads and unpacks add-on archives, edits `project.godot`, and imports the project through the `godot` row |
+| `game-addons` | [`@deepseek-ai/dsh-game-addons`](../../packages/gamedev/game-addons/README.md) | Native `game_addons`, `game_create_human`, and `game_create_character`, and the usage guides of a project's add-ons as skills | None: the Host downloads and unpacks add-on archives, edits `project.godot`, and imports the project through the `godot` row |
 | `godot` | [`@deepseek-ai/dsh-godot`](../../packages/gamedev/godot/README.md) | Native `godot_*` tools and a `godot` system-prompt section, while the user [builds games with Godot](#game-engines) | One game process per Session: `godot_runner` hosting LibGodot |
 | `image-generation` | [`@deepseek-ai/dsh-image-generation`](../../packages/gamedev/image-generation/README.md) | Native `image_generate` | None: the Host requests the WASDEngine API with the account token, up to `maxConcurrent` images at once, and cuts out, sizes, converts, and writes the image files and draws the picture of a set with sharp |
 | `model-generation` | [`@deepseek-ai/dsh-model-generation`](../../packages/gamedev/model-generation/README.md) | Native `model_generate`, once the user turned on 3D models | None: the Host fits the image with sharp, starts the model at the WASDEngine API with the account token, looks how far it is until it is finished, and downloads and writes the `.glb` file |
@@ -334,9 +334,11 @@ The defaults stand in the plugins' own configuration, not in the patch file, sin
 <a id="game-add-ons"></a>
 ## Game add-ons
 
-The `game-addons` row mounts [`@deepseek-ai/dsh-game-addons`](../../packages/gamedev/game-addons/README.md). Its catalog holds one folder per add-on with `addon.json`, an entry that pins one release's archive URL, SHA-256, and size, and `SKILL.md`, the add-on's usage guide. The plugin loads and checks the whole catalog when it starts. Every Session sees two fixed tools, `game_addons` and `game_create_human`, and one system prompt section, `game-addons`, whatever its project holds, so the cached prefix stays the same until the user turns an add-on on or off; the guides reach the model only as skills of the projects that use them.
+The `game-addons` row mounts [`@deepseek-ai/dsh-game-addons`](../../packages/gamedev/game-addons/README.md). Its catalog holds one folder per add-on with `addon.json`, an entry that pins one release's archive URL, SHA-256, and size, and `SKILL.md`, the add-on's usage guide. The plugin loads and checks the whole catalog when it starts. Every Session sees three fixed tools, `game_addons`, `game_create_human`, and `game_create_character`, and one system prompt section, `game-addons`, whatever its project holds, so the cached prefix stays the same until the user turns an add-on on or off; the guides reach the model only as skills of the projects that use them.
 
 A single `game_create_human` call takes the project type from its descriptor. Unreal prefers a local MetaHuman preset with a facial rig and high-resolution textures. Godot and automatic fallback in Unreal use the MakeHuman add-on through the Blender plugin. Both paths work without an Epic account. The owner can also enable [Epic preparation for stock MetaHumans](../../packages/gamedev/unreal/README.md) in Settings. [Game add-ons](../../packages/gamedev/game-addons/README.md) documents the inputs and import behavior.
+
+A `game_create_character` call makes a rigged character of any other look that stands upright, such as a monster or a robot, from a description or a picture. The `image-generation` row has the account service draw it from all sides, the `blender` row builds and rigs the model from [the drawings](../../packages/gamedev/blender/README.md#characters) on the user's computer, and the project's engine imports it as it does a human. Its bones have the names that the add-ons' animation clips move.
 
 | Step | What happens |
 |---|---|
@@ -476,7 +478,7 @@ An owner can enable one exact private HTTPS proxy hostname. The server still bin
 | `graphics_review` | `graphics`, through `graphicsReviewMcpProvider` in [`src/mcp.ts`](../../packages/gamedev/graphics-review/src/mcp.ts) | The Session's own tool definition, which needs no Session; the image is an absolute path, and the review runs on the account's model route, which the account pays for |
 | `devlog_add` | `devlog`, through `devlogMcpProvider` in [`src/mcp.ts`](../../packages/gamedev/devlog/src/mcp.ts) | The Session's tool with `project`, the game project's folder as an absolute path, which needs no Session; media paths are absolute or relative to the folder, and the Session's tool and this one write each project's entries one at a time |
 | `audio_search`, `audio_review` | `audio`, through `audioMcpProvider` in [`src/mcp.ts`](../../packages/gamedev/game-audio/src/mcp.ts) | The Session's own tool definitions, run in the connected agent's Session of the absolute `project` it names; a WASD Engine window measures each sound but a table's `.wav` files, which the Host measures, and the picture returns as PNG bytes |
-| `game_addons`, `game_create_human` | `game`, through `gameAddonMcpProvider` in [`src/mcp.ts`](../../packages/gamedev/game-addons/src/mcp.ts) | The Session's own tool definition, which needs no Session; projects are absolute folders, and an agent reads a guide with the `guide` action and an add-on's declarations with the `api` action |
+| `game_addons`, `game_create_human`, `game_create_character` | `game`, through `gameAddonMcpProvider` in [`src/mcp.ts`](../../packages/gamedev/game-addons/src/mcp.ts) | The Session's own tool definition, which needs no Session; projects are absolute folders, and an agent reads a guide with the `guide` action and an add-on's declarations with the `api` action |
 | `wasd_export_web`, `wasd_export_desktop`, `wasd_export_mobile`, `wasd_record_preview`, `wasd_release_game`, `wasd_multiplayer_*`, `wasd_lobby_stats`, `wasd_server_*` | `wasd`, through `wasdMcpProvider` in [`src/tools.ts`](../../packages/gamedev/wasd-plugins/src/tools.ts) and `multiplayerMcpTools` in [`src/multiplayer-tools.ts`](../../packages/gamedev/wasd-plugins/src/multiplayer-tools.ts) | The Session's own tool definitions; `project`, `preview_image`, and `preview_gif` are absolute paths. The exports and the multiplayer tools need no Session; the recording, and a release that records a missing preview, run the game in the connected agent's Session of the project, a recording returns its still as image bytes, and a release publishes to the site WASD Engine is signed in to. The release also takes `model`, the name of the agent's own AI model, as `create_game_project` and `godot_run` do: the game's page credits it with the tools and add-ons that made the game, and until an agent names one, its application's name stands for it. The tools connected agents used, and the models they named, reach the credits through `game-mcp/tool-result` and `game-mcp/project-created`. A server purchase or change returns the site's confirmation page, which a client with URL elicitation shows its user |
 | `feedback_send` | `feedback`, through `feedbackMcpProvider` in [`src/mcp.ts`](../../packages/gamedev/agent-feedback/src/mcp.ts) | The Session's own tool definition with `model`, which needs no Session; the provider adds the calling agent's client, and the feedback goes to the site WASD Engine is signed in to |
 | `agent_send`, `agent_wait`, `agent_stop` | `agent`, through `taskProvider` in [`src/tools.ts`](../../packages/gamedev/agent-tasks/src/tools.ts) | Tools for connected agents alone, which hand WASD Engine's own agent a [task](#tasks-for-wasd-engines-agent) in the game project that the absolute `project` names; the account pays for that agent's work |
@@ -649,7 +651,7 @@ Source: [`packages/gamedev/devlog/src/index.ts`](../../packages/gamedev/devlog/s
 
 ### `ctx.gameAddons` — `GameAddons`
 
-Owner of the add-on catalog, the `game_addons` and `game_create_human` tools, the `game-addons` system prompt section, the add-on guides' skill provider, the user's add-on switches, and the `gameAddons` Remote.
+Owner of the add-on catalog, the `game_addons`, `game_create_human`, and `game_create_character` tools, the `game-addons` system prompt section, the add-on guides' skill provider, the user's add-on switches, and the `gameAddons` Remote.
 
 ```ts cordis-catalog
 /**
@@ -831,6 +833,26 @@ async madeWith(folder: string, signal: AbortSignal): Promise<GameEngineId | unde
 ```
 
 Source: [`packages/gamedev/game-engines/src/index.ts`](../../packages/gamedev/game-engines/src/index.ts)
+
+<a id="ctxgameimages--gameimages"></a>
+
+### `ctx.gameImages` — `GameImages`
+
+Images that the image plugin makes for the tools of other game plugins, such as the drawings of a character. The service is there only while the user has images on, so a tool that needs them comes and goes with it.
+
+```ts cordis-catalog
+/**
+ * Make one image. The signed-in account pays for it, and it shares the places, the waits, and the retries of the image
+ * tool's own calls. A tool call that got the service goes on drawing when the user turns images off meanwhile.
+ * @param request - the image.
+ * @param signal - cancels the request; an image that arrived by then still comes back.
+ * @returns the image, or why the image service declined it.
+ * @throws the image tool's own error and code for any other failure, such as `IMAGE_USAGE_LIMIT`.
+ */
+draw(request: DrawImageRequest, signal: AbortSignal): Promise<DrawImageResult>
+```
+
+Source: [`packages/gamedev/game-mcp/src/provider.ts`](../../packages/gamedev/game-mcp/src/provider.ts)
 
 <a id="ctxgamemcp--gamemcpserver"></a>
 
@@ -1785,6 +1807,30 @@ Ask whether an Unreal project can take a rigged GLB, before one is built for it.
  */
 'game-mcp/check-unreal-human'(projectDir: string, name: string, built: boolean, convert: boolean, signal: AbortSignal): Promise<void>
 ```
+
+Source: [`packages/gamedev/game-mcp/src/provider.ts`](../../packages/gamedev/game-mcp/src/provider.ts)
+
+<a id="game-mcpmake-character--serial"></a>
+
+#### `game-mcp/make-character` — serial
+
+Make a rigged character from drawings that the image plugin makes and the host's Blender worker turns into a model. The same request again goes on with the drawings that an earlier one left. It rejects while the user has images off.
+
+```ts cordis-catalog
+/**
+ * Make a rigged character from drawings that the image plugin makes and the host's Blender worker turns into a
+ * model. The same request again goes on with the drawings that an earlier one left. It rejects while the user has
+ * images off.
+ * @mode serial
+ * @param files - where its files go.
+ * @param spec - the requested character.
+ * @param exec - the original tool call, including its cancellation and Session.
+ * @returns the model's measurements once its files are there, absent without a Blender provider.
+ */
+'game-mcp/make-character'(files: CharacterFiles, spec: CharacterSpec, exec: ToolRunContext): Promise<MakeCharacterResult | undefined>
+```
+
+Types: [ToolRunContext](tools.md)
 
 Source: [`packages/gamedev/game-mcp/src/provider.ts`](../../packages/gamedev/game-mcp/src/provider.ts)
 

@@ -111,6 +111,16 @@ describe('tool names', () => {
     expect(creditNames({ models: [], tools: ['blender', 'kandinsky3d'], addons: [] })).toEqual(['Blender', 'Kandinsky3D'])
   })
 
+  it('credits Blender and the models of the drawings for a character, whose call is game work in the project that it names', async () => {
+    const tool = 'game_create_character'
+    const meta = { models: ['muse-image-2.0', 'image-model-9'] }
+    expect(sessionCallCredits(tool, meta)).toEqual(['blender', 'muse-image', 'model:image-model-9'])
+    expect(await connectedCallCredits({ provider: 'game', tool, args: {}, meta })).toEqual(['blender', 'muse-image', 'model:image-model-9'])
+    expect(isGameWork(tool)).toBe(true)
+    expect(namesProject(tool)).toBe(true)
+    expect(['game_addons', 'game_create_human'].map(sessionToolCredit)).toEqual([undefined, undefined])
+  })
+
   it('cleans model names and names every credit', () => {
     expect(modelName('  Claude\nOpus\t\t5.5  ')).toBe('Claude Opus 5.5')
     expect(modelName(' \u0000 ')).toBeUndefined()

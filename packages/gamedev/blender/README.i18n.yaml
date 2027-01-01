@@ -24,8 +24,8 @@
   en: b7315842930901ed
   zh: b174e87ae23c0616
 /deepseek-ai-dsh-blender/use-this-package/configuration:
-  en: b8a38578e7553586
-  zh: 868305c75d02df4c
+  en: d64e57259166d757
+  zh: 60e8b4e2a8225265
 /deepseek-ai-dsh-blender/use-this-package/backends:
   en: b19373c99587b53f
   zh: 76525bf3a5ea99bc
@@ -48,26 +48,29 @@
   en: cf8c0ae579760c2c
   zh: 1348b6819e4bd676
 /deepseek-ai-dsh-blender/use-this-package/script-runs:
-  en: 4c540e2c8db05cf6
-  zh: 1ef299fa789aa2f5
+  en: 83256a2cecad2a91
+  zh: 3c895c219bf290b2
 /deepseek-ai-dsh-blender/use-this-package/model-builds:
-  en: 59741f4c4a2277ba
-  zh: 83cb6e0acd734095
+  en: d3b712fb8e732b26
+  zh: c1db227cc2c90d52
+/deepseek-ai-dsh-blender/use-this-package/characters:
+  en: 9f1a326dde350581
+  zh: b1c2365cb1384837
 /deepseek-ai-dsh-blender/use-this-package/model-uploads:
-  en: 7541fc4f762735c6
-  zh: 499efc13a5a61ca4
+  en: 00475b703ec15b6c
+  zh: 1f91460d6e064dab
 /deepseek-ai-dsh-blender/use-this-package/video-edits:
   en: a86d23f3ee928401
   zh: ef75a1ff309abac0
 /deepseek-ai-dsh-blender/use-this-package/files-under-the-data-directory:
-  en: 7198f72d9efc9d8f
-  zh: 65dd142dc136fbd1
+  en: 435ff8c8e8628123
+  zh: 3d85e54e39bf8f5c
 /deepseek-ai-dsh-blender/use-this-package/plugin-icon:
   en: 331d47b2103c4b00
   zh: 3d82f878b21b5a06
 /deepseek-ai-dsh-blender/understand-the-implementation:
-  en: 97c725d53e13a585
-  zh: 8221ab4f3f012251
+  en: aa91cb96fe102e50
+  zh: 062d8ad2adc145fd
 /deepseek-ai-dsh-blender/understand-the-implementation/verify-against-real-blender:
   en: 184f50d91f3306fb
   zh: e6492ee7c22dcc81
@@ -129,8 +132,8 @@
   en: 00af0e13a5a63f94
   zh: d47c97c3223c19f5
 /deepseek-ai-dsh-blender/known-limitations-and-deferred-work:
-  en: 81bd39bf25c42ff2
-  zh: 04a66976baa836de
+  en: 9b1555293aaff5ae
+  zh: 3f2e5024cf743bb2
 /deepseek-ai-dsh-blender/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: 8ec3e73528ddb1a6

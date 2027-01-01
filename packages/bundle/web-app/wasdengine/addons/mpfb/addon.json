@@ -7,7 +7,7 @@
   "cue": "game_create_human for Godot or Unreal",
   "summary": "Create a dressed human with a skeleton, gaze, speech and expressions from a preset and seed. Choose hero, game or crowd detail. Portrait assets require credit. Use cc0=True for system assets only.",
   "useWhen": "Use game_create_human for a dressed, rigged human. Both engines use local MakeHuman rigs with 52 capture controls and 15 expressions at hero or game quality.",
-  "avoidWhen": "Stylized, low-poly or non-human characters: model those, or rig them with rigify.",
+  "avoidWhen": "Stylized or non-human characters: make those that stand upright with game_create_character if you have it, and model and rig others, for example with rigify.",
   "tags": [
     "character",
     "human",

@@ -616,6 +616,15 @@ const SERVICE_ROLES: ServiceRole[] = [
     note: 'Serves the game tools that plugins provide to other agents on the computer over a loopback Streamable HTTP endpoint with a token, and runs their games in Sessions of their own.',
   },
   {
+    key: 'gameImages',
+    pkg: 'game-mcp',
+    title: 'Images for the tools of other game plugins',
+    mode: 'seam',
+    implementations: ['image-generation'],
+    consumers: ['blender', 'game-addons'],
+    note: 'Makes one image for a tool of another game plugin, such as a drawing of a character, within the places and the AI usage of the image tool\'s own calls, and is there only while the user has images on, so that a tool which needs images comes and goes with it.',
+  },
+  {
     key: 'wasdPlugins',
     pkg: 'wasd-plugins',
     title: 'WASD Engine Plugins: Web export, releases, and site links',

@@ -27,11 +27,14 @@ import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import * as ToolSkill from '@deepseek-ai/dsh-tool-skill'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
-import type { GameMcpProvider, GameMcpTool, HumanSpec, MakeHumanResult, UnrealHumanResult } from '@deepseek-ai/dsh-game-mcp'
+import type {
+  CharacterFiles, CharacterSpec, GameMcpProvider, GameMcpTool, HumanSpec, MakeCharacterResult, MakeHumanResult, UnrealHumanResult,
+} from '@deepseek-ai/dsh-game-mcp'
 import ToolSetup, { type ToolSetupView } from '@deepseek-ai/dsh-game-tool-setup'
 import ToolRuntime, { type ToolExecutionResult, type ToolRunContext } from '@deepseek-ai/dsh-tools'
 import TypertRegistry from '@deepseek-ai/dsh-typert-registry'
 import type { ApprovalRequest } from '@deepseek-ai/dsh-user-approval'
+import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { loadCatalog } from '../src/catalog.ts'
 import { fileHashes } from '../src/files.ts'
@@ -93,11 +96,16 @@ async function compose(
   } as never)
   const asked: ApprovalRequest[] = []
   ctx.provide('approval', { config: { policy: 'ask' }, overrideOf: () => undefined, request: (request: ApprovalRequest) => { asked.push(request); return Promise.resolve('rejected') } } as never)
+  // The user has images on, which the character tool needs.
+  const turnOffImages = ctx.provide('gameImages', {})
   const providers: string[] = []
   const mcpTools = new Map<string, GameMcpTool>()
   const instructions = new Map<string, string | undefined>()
+  /** The names of the tools that connected agents have now. */
+  let connectedTools = (): string[] => []
   ctx.provide('gameMcp', {
     provide: (provider: GameMcpProvider) => {
+      connectedTools = () => provider.tools().map(tool => tool.name)
       for (const tool of provider.tools()) mcpTools.set(tool.name, tool)
       providers.push(provider.id)
       instructions.set(provider.id, provider.instructions)
@@ -121,7 +129,10 @@ async function compose(
     whenIdle: () => Promise.resolve(),
   }
   await registerTestAgent(ctx, agent)
-  return { ctx, fiber, project, agent, downloads, imports, config, providers, mcpTools, instructions, asked }
+  return {
+    ctx, fiber, project, agent, downloads, imports, config, providers, mcpTools, instructions, asked, turnOffImages,
+    connectedTools: () => connectedTools(),
+  }
 }
 
 /** Leave in the store the trees extension as an earlier catalog's version 1.0.0 put it there. */
@@ -483,6 +494,7 @@ describe('game add-ons plugin', () => {
     await fiber.dispose()
     expect(context.tools.get(TOOL_NAME)).toBeUndefined()
     expect(context.tools.get('game_create_human')).toBeUndefined()
+    expect(context.tools.get('game_create_character')).toBeUndefined()
     expect(await promptSection(context)).toBeUndefined()
     expect(await guideNames(context, project, agent)).toEqual([])
     expect(providers).toEqual([])
@@ -1616,5 +1628,284 @@ describe('game_create_human', () => {
     expect(result.isError && result.error.info).toMatchObject({ code: 'GAME_HUMAN_CREATOR_FAILED' })
     expect(text(result)).toContain('Missing local face asset')
     expect(editor).not.toHaveBeenCalled()
+  })
+})
+
+describe('game_create_character', () => {
+  const ORC = { name: 'Orc', description: 'A broad green orc in leather armor, painted like a storybook.' }
+  const SHEET = Buffer.from('a picture of the orc')
+  /** What the Blender tools report of the orc. */
+  const RIG = {
+    size: [2.1, 0.6, 2.2], bones: 53, triangles: 24800, bytes: 4, models: ['drawer-1'], notes: ['Its eyes do not move.'],
+  } as const
+
+  /** The composition with an Unreal project in place of the Godot one on request, and Blender tools that make the orc. */
+  async function stage(unreal = false) {
+    const current = await compose()
+    const { ctx: context, agent, project, mcpTools } = current
+    if (unreal) {
+      await rm(join(project, 'project.godot'))
+      await writeFile(join(project, 'Cast.uproject'), '{}')
+    }
+    const build = vi.fn(async ({ glb, sheet }: CharacterFiles, { tail, cape }: CharacterSpec): Promise<MakeCharacterResult> => {
+      await writeFile(glb, 'glTF')
+      await writeFile(sheet, SHEET)
+      return { ...RIG, parts: [...tail ? ['tail' as const] : [], ...cape ? ['cape' as const] : []] }
+    })
+    const stop = context.on('game-mcp/make-character', build)
+    const run = async (args: Record<string, unknown> = {}, signal?: AbortSignal) =>
+      await call(context, agent, 'game_create_character', { ...ORC, ...args }, signal)
+    const connected = mcpTools.get('game_create_character')!
+    return { ...current, build, connected, run, stop }
+  }
+
+  /** The fields that the calling model reads. */
+  function told(result: ToolExecutionResult): Record<string, unknown> & { readonly note: string } {
+    return JSON.parse(text(result)) as Record<string, unknown> & { readonly note: string }
+  }
+
+  /** The records of finished characters that wait for their import. */
+  async function waiting(project: string): Promise<string[]> {
+    return (await readdir(join(project, '.wasdengine'))).filter(name => name.startsWith('character-'))
+  }
+
+  it('makes a character in the nearest Godot project, imports it once, and says how it moves', async () => {
+    const { project, imports, run, build } = await stage()
+    const result = await run({ description: `  ${ORC.description}\n` })
+    const root = await realpath(project)
+    expect(told(result)).toEqual({
+      path: 'res://models/people/Orc.glb', size: RIG.size, bones: 53, triangles: 24800, bytes: 4, parts: [],
+      sheet: join(project, '.wasdengine/sheets/Orc.jpg'),
+      note: 'Its eyes do not move. It faces +Z and plays the clips of universal-animation-library as imported, without retarget.gd. Its skeleton, '
+        + '%GeneralSkeleton, has the bone names of Godot\'s humanoid profile, such as RightHand.',
+    })
+    // The image models are for the game's credits, not for the calling model.
+    expect(result.meta).toEqual({ models: ['drawer-1'] })
+    expect(build.mock.calls.map(([files, spec]) => [files, spec])).toEqual([[
+      { glb: join(root, 'models/people/Orc.glb'), sheet: join(root, '.wasdengine/sheets/Orc.jpg'), resource: 'res://models/people/Orc.glb' },
+      { ...ORC, height: 1.8, quality: 'game', tail: false, cape: false },
+    ]])
+    expect(imports).toEqual([project])
+    expect(await waiting(project)).toEqual([])
+  })
+
+  it('passes every choice on, and says what lets a tail and a cape swing, which no clip moves', async () => {
+    const { run, build } = await stage()
+    const made = told(await run({ height: 3, quality: 'crowd', tail: true, cape: true }))
+    expect(build.mock.calls[0]?.[1]).toEqual({ ...ORC, height: 3, quality: 'crowd', tail: true, cape: true })
+    expect(made.parts).toEqual(['tail', 'cape'])
+    expect(made.note).toContain('No clip moves its tail, bones tail_01 to tail_05: to let it swing, add a SpringBoneSimulator3D to the skeleton with one '
+      + 'setting, root bone tail_01, end bone tail_05, stiffness 4, drag 0.5, gravity 0.')
+    expect(made.note).toContain('No clip moves its cape, bones cloth_cape_0_0 to cloth_cape_0_3: to let it hang and fly, install wasd-cloth and add a '
+      + 'WasdClothChains3D with fabric canvas to the skeleton.')
+  })
+
+  it('imports a character into an Unreal project, whose mannequins have the names of its bones', async () => {
+    const { ctx: context, project, imports, run, build } = await stage(true)
+    const mesh = '/Game/People/Orc/Orc'
+    const editor = vi.fn(async () => await Promise.resolve({ ok: true, mesh } as const))
+    context.on('game-mcp/unreal-human', editor)
+    const check = vi.fn()
+    context.on('game-mcp/check-unreal-human', check)
+    const made = told(await run({ tail: true, cape: true, convert: true }))
+    const glb = join(project, 'models/people/Orc.glb')
+    expect(made).toMatchObject({ path: glb, mesh })
+    expect(made.note).toBe('Its eyes do not move. Its bones have the names of Unreal\'s mannequins, such as hand_r. To retarget clips to it, let '
+      + 'IKRigController.apply_auto_generated_retarget_definition set up its IK Rig. '
+      + 'No clip moves its tail, bones tail_01 to tail_05: to let it swing, simulate them in its Animation Blueprint. '
+      + 'No clip moves its cape, bones cloth_cape_0_0 to cloth_cape_0_3: to let it swing, simulate them in its Animation Blueprint.')
+    expect(build.mock.calls[0]?.[0]).not.toHaveProperty('resource')
+    expect(check).toHaveBeenCalledWith(project, 'Orc', false, true, signal)
+    // Without the controls of a face, which an import looks for in a person of any other quality.
+    expect(editor).toHaveBeenCalledWith(project, expect.objectContaining({ name: 'Orc', quality: 'crowd' }), await realpath(glb), true, signal)
+    expect(imports).toEqual([])
+  })
+
+  it('is there only while the user has images on, and finishes a character that it began before', async () => {
+    const { ctx: context, connectedTools, turnOffImages, run, build } = await stage()
+    const offered = (): readonly [boolean, boolean] =>
+      [context.tools.get('game_create_character') !== undefined, connectedTools().includes('game_create_character')]
+    expect(offered()).toEqual([true, true])
+    const drawn = Promise.withResolvers<undefined>()
+    const make = build.getMockImplementation()!
+    build.mockImplementation(async (...args) => {
+      await drawn.promise
+      return await make(...args)
+    })
+    const running = run()
+    await vi.waitFor(() => { expect(build).toHaveBeenCalledOnce() })
+    turnOffImages()
+    await vi.waitFor(() => { expect(offered()).toEqual([false, false]) })
+    expect(connectedTools()).toEqual([TOOL_NAME, 'game_create_human'])
+    drawn.resolve(undefined)
+    expect(told(await running)).toMatchObject({ path: 'res://models/people/Orc.glb' })
+    expect(text(await run({ name: 'Imp' }))).toBe('Error: unknown tool "game_create_character"')
+    context.provide('gameImages', {})
+    await vi.waitFor(() => { expect(offered()).toEqual([true, true]) })
+  })
+
+  it('draws nothing for a project that cannot take the character', async () => {
+    const { ctx: context, run, build } = await stage(true)
+    context.on('game-mcp/check-unreal-human', () => Promise.reject(new HarnessError('The project is of an older Unreal Engine.', 'UNREAL_PROJECT_OLDER')))
+    const result = await run()
+    expect(result.isError && result.error.info).toMatchObject({ code: 'UNREAL_PROJECT_OLDER' })
+    expect(build).not.toHaveBeenCalled()
+  })
+
+  it('draws nothing for choices that no character can be made from', async () => {
+    const { project, run, build } = await stage()
+    const longest = { description: 'x'.repeat(1500), height: 0.1 }
+    for (const args of [
+      { name: '../Escape' }, { name: 'NUL' }, { name: 'x'.repeat(33) }, { description: ' \n' }, { description: 'x'.repeat(1501) },
+      { height: 0.09 }, { height: 50.1 }, { quality: 'cinematic' }, { picture: 'art/missing.png' }, { picture: 'art' }, { picture: '//host/share/orc.png' },
+      { picture: '\\\\host\\share\\orc.png' },
+    ]) {
+      await mkdir(join(project, 'art'), { recursive: true })
+      const result = await run(args)
+      expect(result.isError && result.error.info, JSON.stringify(args)).toMatchObject({ code: 'INVALID_ARGS' })
+    }
+    expect(build).not.toHaveBeenCalled()
+    expect((await run(longest)).isError).toBe(false)
+  })
+
+  it('takes a picture by its path in the working directory or by an absolute one', async () => {
+    const { project, run, build } = await stage()
+    const picture = join(project, 'art', 'orc.png')
+    await mkdir(join(project, 'art'))
+    await writeFile(picture, 'concept art')
+    await run({ picture: 'art/orc.png' })
+    await run({ name: 'Ogre', picture })
+    expect(build.mock.calls.map(([, spec]) => spec.picture)).toEqual([picture, picture])
+  })
+
+  it('shows the picture to a model that takes images, and goes without where it cannot', async () => {
+    const { ctx: context, agent, run, build } = await stage()
+    let inputModalities: readonly string[] | undefined = ['text', 'image']
+    context.provide('llm', { resolveModelInfo: (_provider: string, id: string) => Promise.resolve({ id, inputModalities }) } as never)
+    const stored = { attachmentId: 'a1', mediaType: 'image/jpeg', bytes: SHEET.length, width: 1680, height: 1120, name: 'Orc.jpg' }
+    const saveImages = vi.fn((_images: readonly object[]) => Promise.resolve([stored]))
+    context.provide('attachments', { saveImages } as never)
+    const shown = await run()
+    expect(shown.content.slice(1)).toEqual([{ type: 'image', attachment: stored }])
+    expect(told(shown)).not.toHaveProperty('picture')
+    expect(saveImages).toHaveBeenCalledExactlyOnceWith([{ data: SHEET, mediaType: 'image/jpeg', name: 'Orc.jpg' }])
+    // The store is full.
+    saveImages.mockRejectedValueOnce(new Error('ENOSPC'))
+    const unstored = await run({ name: 'Ogre' })
+    expect([unstored.isError, unstored.content.length]).toEqual([false, 1])
+    for (const blind of [['text'], undefined]) {
+      inputModalities = blind
+      expect((await run({ name: blind === undefined ? 'Troll' : 'Giant' })).content).toHaveLength(1)
+    }
+    expect(saveImages).toHaveBeenCalledTimes(2)
+    // A picture that the Blender tools could not write.
+    inputModalities = ['image']
+    build.mockImplementationOnce(async ({ glb }) => {
+      await writeFile(glb, 'glTF')
+      return { ...RIG, parts: [] }
+    })
+    const pictureless = await call(context, agent, 'game_create_character', { ...ORC, name: 'Imp' })
+    expect(pictureless.content).toHaveLength(1)
+    expect(told(pictureless)).not.toHaveProperty('sheet')
+  })
+
+  it('imports with the same call a character whose import failed, without drawing it again', async () => {
+    const { ctx: context, project, run, build } = await stage()
+    const controller = new AbortController()
+    const importer = vi.spyOn(context.get('godot')!, 'importProject')
+      .mockRejectedValueOnce(new Error('Too little free memory to start Godot.'))
+      .mockImplementationOnce(() => {
+        controller.abort()
+        return Promise.reject(new Error('stopped'))
+      })
+    const first = told(await run({ cape: true }))
+    expect(first.note).toContain('GLB saved. Import pending. Too little free memory to start Godot. The same call imports it without building it again.')
+    expect(await waiting(project)).toEqual(['character-Orc.json'])
+    // A character of other choices is not the one that waits.
+    const other = await run({ cape: false })
+    expect(other.isError && other.error.info).toMatchObject({ code: 'INVALID_ARGS' })
+    expect(text(other)).toContain('models/people/Orc.glb exists. Choose a new name.')
+    expect((await run({ cape: true }, controller.signal)).isError).toBe(true)
+    const made = told(await run({ cape: true }))
+    expect({ ...made, note: undefined }).toEqual({ ...first, note: undefined })
+    expect(made.note).not.toContain('pending')
+    expect(importer).toHaveBeenCalledTimes(3)
+    expect(build).toHaveBeenCalledOnce()
+    expect(await waiting(project)).toEqual([])
+    expect(text(await run({ cape: true }))).toContain('models/people/Orc.glb exists. Choose a new name.')
+  })
+
+  it('imports with the next same call the character that was finished just as a call was stopped', async () => {
+    const { imports, run, build } = await stage()
+    const controller = new AbortController()
+    const make = build.getMockImplementation()!
+    build.mockImplementationOnce(async (files, spec) => {
+      const made = await make(files, spec)
+      controller.abort(new Error('stopped'))
+      return made
+    })
+    expect((await run({}, controller.signal)).isError).toBe(true)
+    expect(imports).toEqual([])
+    expect(told(await run())).toMatchObject({ path: 'res://models/people/Orc.glb', bones: 53 })
+    expect(build).toHaveBeenCalledOnce()
+  })
+
+  it('gives the same call the character that another one is making, and refuses that name to other choices and to a human meanwhile', async () => {
+    const { ctx: context, agent, project, connected, run, build } = await stage()
+    const human = vi.fn()
+    context.on('game-mcp/make-human', human)
+    const drawn = Promise.withResolvers<undefined>()
+    const make = build.getMockImplementation()!
+    build.mockImplementationOnce(async (files, spec) => {
+      await drawn.promise
+      return await make(files, spec)
+    })
+    const first = run()
+    await vi.waitFor(() => { expect(build).toHaveBeenCalledOnce() })
+    const same = [run(), run({ height: 1.8 })]
+    const elsewhere = connected.definition.execute({ ...ORC, project }, { signal } as ToolRunContext)
+    const busy = 'Another call is still making Orc. Wait until it is done, or choose another name.'
+    expect(text(await run({ tail: true }))).toContain(busy)
+    expect(text(await call(context, agent, 'game_create_human', { name: 'Orc', creator: 'makehuman' }))).toContain(busy)
+    drawn.resolve(undefined)
+    const made = told(await first)
+    for (const other of same) expect(told(await other)).toEqual(made)
+    expect(await elsewhere).toMatchObject(made)
+    expect(build).toHaveBeenCalledOnce()
+    expect(human).not.toHaveBeenCalled()
+  })
+
+  it('says why a character could not be made, and keeps the codes of the image tools', async () => {
+    const { project, run, build, stop } = await stage()
+    build.mockRejectedValueOnce(new HarnessError('This account\'s AI usage is used up.', 'IMAGE_USAGE_LIMIT'))
+    const unpaid = await run()
+    expect(unpaid.isError && unpaid.error.info).toMatchObject({ code: 'IMAGE_USAGE_LIMIT' })
+    build.mockRejectedValueOnce(new Error('The image service declined to draw it. Describe it in other words.'))
+    const declined = await run()
+    expect(declined.isError && declined.error.info).toMatchObject({ code: 'GAME_CHARACTER_CREATOR_FAILED' })
+    expect(text(declined)).toContain('The image service declined to draw it. Describe it in other words.')
+    stop()
+    const without = await run()
+    expect(without.isError && without.error.info).toMatchObject({ code: 'TOOL_CONTEXT_UNAVAILABLE' })
+    expect(text(without)).toContain('Characters need the WASD Engine Blender tools.')
+    expect(await readdir(join(project, 'models/people'))).toEqual([])
+  })
+
+  it('takes absolute paths alone from connected agents, and returns the picture to them as image bytes', async () => {
+    const { project, connected, build } = await stage()
+    const exec = { signal } as ToolRunContext
+    expect([connected.readOnly, connected.spendsUsage]).toEqual([false, true])
+    for (const args of [ORC, { ...ORC, project: 'game' }, { ...ORC, project, picture: 'art/orc.png' }]) {
+      await expect(connected.definition.execute(args, exec)).rejects.toMatchObject({ code: 'INVALID_ARGS' })
+    }
+    expect(build).not.toHaveBeenCalled()
+    const args = { ...ORC, project }
+    const value = await connected.definition.execute(args, exec) as JsonValue
+    const [described, picture, ...rest] = await connected.content!(value, args, exec)
+    expect(described?.type === 'text' && JSON.parse(described.text)).toMatchObject({ path: 'res://models/people/Orc.glb' })
+    expect(picture).toEqual({ type: 'image', data: SHEET.toString('base64'), mimeType: 'image/jpeg' })
+    expect(rest).toEqual([])
+    // A call that got no picture, here one whose execution the tool has never seen, has the text alone.
+    expect(await connected.content!(value, args, { signal } as ToolRunContext)).toEqual([described])
   })
 })

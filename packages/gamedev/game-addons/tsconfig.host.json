@@ -44,7 +44,13 @@
       "path": "../../skill/skill"
     },
     {
+      "path": "../../attachment/attachment"
+    },
+    {
       "path": "../../util/atomic-write"
+    },
+    {
+      "path": "../../util/brand"
     },
     {
       "path": "../../util/error"

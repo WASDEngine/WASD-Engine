@@ -2699,8 +2699,8 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
   },
   {
     key: 'gameAddons',
-    summary: 'Owner of the add-on catalog, the `game_addons` and `game_create_human` tools, the `game-addons` system prompt section, the add-on guides\' skill provider, the user\'s add-on switches, and the `gameAddons` Remote.',
-    description: 'Owner of the add-on catalog, the `game_addons` and `game_create_human` tools, the `game-addons` system prompt section, the add-on guides\' skill provider, the user\'s add-on switches, and the `gameAddons` Remote.',
+    summary: 'Owner of the add-on catalog, the `game_addons`, `game_create_human`, and `game_create_character` tools, the `game-addons` system prompt section, the add-on guides\' skill provider, the user\'s add-on switches, and the `gameAddons` Remote.',
+    description: 'Owner of the add-on catalog, the `game_addons`, `game_create_human`, and `game_create_character` tools, the `game-addons` system prompt section, the add-on guides\' skill provider, the user\'s add-on switches, and the `gameAddons` Remote.',
     methods: [
       {
         signature: 'allowedEntries(): readonly GameAddon[]',
@@ -2830,6 +2830,20 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         parameters: [{ name: 'id', description: 'the engine.' }, { name: 'version', description: 'the version of the license that the user read, from the engine\'s view.' }, { name: 'notice', description: 'the notice that the window showed with the license; a window of an earlier version names none.' }, { name: 'signal', description: 'ends this wait; the installation continues.' }],
         returns: 'the engine once the installation settled.',
         throws: ['{RemoteError} `gateway/bad-request` for an engine that no plugin provides, one without a license to accept, and another version or notice than the engine\'s current ones.'],
+      },
+    ],
+  },
+  {
+    key: 'gameImages',
+    summary: 'Images that the image plugin makes for the tools of other game plugins, such as the drawings of a character.',
+    description: 'Images that the image plugin makes for the tools of other game plugins, such as the drawings of a character. The service is there only while the user has images on, so a tool that needs them comes and goes with it.',
+    methods: [
+      {
+        signature: 'draw(request: DrawImageRequest, signal: AbortSignal): Promise<DrawImageResult>',
+        description: 'Make one image. The signed-in account pays for it, and it shares the places, the waits, and the retries of the image tool\'s own calls. A tool call that got the service goes on drawing when the user turns images off meanwhile.',
+        parameters: [{ name: 'request', description: 'the image.' }, { name: 'signal', description: 'cancels the request; an image that arrived by then still comes back.' }],
+        returns: 'the image, or why the image service declined it.',
+        throws: ['the image tool\'s own error and code for any other failure, such as `IMAGE_USAGE_LIMIT`.'],
       },
     ],
   },
@@ -7733,6 +7747,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
     parameters: [{ name: 'projectDir', description: 'absolute Unreal project directory.' }, { name: 'name', description: 'asset name of the requested character.' }, { name: 'built', description: 'whether the GLB is there already, after an import that failed or was cut off; what that import left in the project is then no reason against it.' }, { name: 'convert', description: 'whether the user agreed to convert a project of an older Unreal Engine.' }, { name: 'signal', description: 'cancels the question.' }],
   },
   {
+    name: 'game-mcp/make-character',
+    mode: 'serial',
+    signature: '\'game-mcp/make-character\'(files: CharacterFiles, spec: CharacterSpec, exec: ToolRunContext): Promise<MakeCharacterResult | undefined>',
+    summary: 'Make a rigged character from drawings that the image plugin makes and the host\'s Blender worker turns into a model.',
+    description: 'Make a rigged character from drawings that the image plugin makes and the host\'s Blender worker turns into a model. The same request again goes on with the drawings that an earlier one left. It rejects while the user has images off.',
+    parameters: [{ name: 'files', description: 'where its files go.' }, { name: 'spec', description: 'the requested character.' }, { name: 'exec', description: 'the original tool call, including its cancellation and Session.' }],
+  },
+  {
     name: 'game-mcp/make-human',
     mode: 'serial',
     signature: '\'game-mcp/make-human\'(path: string, engine: \'godot\' | \'unreal\', spec: HumanSpec, exec: ToolRunContext): Promise<MakeHumanResult | undefined>',
@@ -9173,6 +9195,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ChangeResult {\n    changed: boolean;\n    application: \'applied\' | \'restart-required\' | \'overridden\' | \'failed\' | \'cancelled\';\n    restartReason?: RestartReason;\n    stage: \'install\' | \'enable\' | \'remove\';\n    target: string;\n    enabled?: boolean;\n    error?: ManagementError;\n    warnings?: string[];\n    packageResult?: PackageResult;\n    bundle?: string;\n    version?: string;\n    pendingBuilds?: string[];\n    approvedBuilds?: string[];\n    registries?: Registry[];\n    failedAt?: \'registry\' | \'spec-host\';\n}',
   },
   {
+    name: 'CharacterFiles',
+    declaration: 'export interface CharacterFiles {\n    readonly glb: string;\n    readonly resource?: string;\n    readonly sheet: string;\n}',
+  },
+  {
+    name: 'CharacterSpec',
+    declaration: 'export interface CharacterSpec {\n    readonly name: string;\n    readonly description: string;\n    readonly picture?: string;\n    readonly height: number;\n    readonly quality: \'game\' | \'crowd\';\n    readonly tail: boolean;\n    readonly cape: boolean;\n}',
+  },
+  {
     name: 'ChatHistoryExport',
     declaration: 'export type ChatHistoryExport = {\n    readonly status: \'no-chat-user\';\n} | {\n    readonly status: \'none\';\n} | {\n    readonly status: \'expired\';\n} | {\n    readonly status: \'queued\' | \'running\' | \'failed\';\n} | {\n    readonly status: \'finished\';\n    readonly downloadUrl: string;\n    readonly exportedAt: number;\n};',
   },
@@ -10023,6 +10053,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'DraftRow',
     declaration: 'export interface DraftRow {\n    readonly key: string;\n    readonly value: string;\n    readonly secret: boolean;\n    readonly ref?: string | undefined;\n}',
+  },
+  {
+    name: 'DrawImageRequest',
+    declaration: 'export interface DrawImageRequest {\n    readonly prompt: string;\n    readonly images: readonly string[];\n    readonly aspectRatio: \'16:9\';\n    readonly size: \'2K\';\n    readonly transparent: boolean;\n}',
+  },
+  {
+    name: 'DrawImageResult',
+    declaration: 'export type DrawImageResult = {\n    readonly ok: true;\n    readonly data: Buffer;\n    readonly format: \'png\' | \'jpeg\' | \'webp\';\n    readonly model: string;\n} | {\n    readonly ok: false;\n    readonly reason: string;\n};',
   },
   {
     name: 'DshEnvironment',
@@ -10962,7 +11000,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'GameMcpTool',
-    declaration: 'export interface GameMcpTool {\n    readonly name: string;\n    readonly definition: ToolDefinition;\n    readonly description?: string;\n    readonly inputSchema?: JsonObject;\n    readonly readOnly?: boolean;\n    readonly structuredContent?: boolean;\n    readonly prepare?: (args: JsonObject, call: GameMcpCall) => Promise<GameMcpPreparedCall>;\n    readonly content?: (value: JsonValue, args: JsonObject, exec: ToolRunContext) => GameMcpContentResult;\n    readonly failureContent?: (error: unknown, args: JsonObject) => GameMcpContentResult;\n    readonly confirmation?: (value: JsonValue) => GameMcpConfirmation | undefined;\n}',
+    declaration: 'export interface GameMcpTool {\n    readonly name: string;\n    readonly definition: ToolDefinition;\n    readonly description?: string;\n    readonly inputSchema?: JsonObject;\n    readonly readOnly?: boolean;\n    readonly structuredContent?: boolean;\n    readonly spendsUsage?: boolean;\n    readonly prepare?: (args: JsonObject, call: GameMcpCall) => Promise<GameMcpPreparedCall>;\n    readonly content?: (value: JsonValue, args: JsonObject, exec: ToolRunContext) => GameMcpContentResult;\n    readonly failureContent?: (error: unknown, args: JsonObject) => GameMcpContentResult;\n    readonly confirmation?: (value: JsonValue) => GameMcpConfirmation | undefined;\n}',
   },
   {
     name: 'GameMcpToolOwner',
@@ -12219,6 +12257,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'LspRange',
     declaration: 'export interface LspRange {\n    readonly start: LspPosition;\n    readonly end: LspPosition;\n}',
+  },
+  {
+    name: 'MakeCharacterResult',
+    declaration: 'export interface MakeCharacterResult {\n    readonly size: readonly [\n        number,\n        number,\n        number\n    ];\n    readonly bones: number;\n    readonly triangles: number;\n    readonly bytes: number;\n    readonly parts: readonly (\'tail\' | \'cape\')[];\n    readonly models: readonly string[];\n    readonly notes: readonly string[];\n}',
   },
   {
     name: 'MakeHumanResult',

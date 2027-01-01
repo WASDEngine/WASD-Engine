@@ -11,7 +11,7 @@ The add-on folder `res://addons/universal_animation_library/` holds:
 
 ## 1. Retarget each model once
 
-The model is a `.glb`, `.gltf`, or `.fbx` file in the project with a humanoid skeleton: an MPFB human, a Rigify game skeleton (`rigify`'s guide), a Mixamo download, or a Quaternius character. Once the project has imported it, call `godot_script` with `script: "res://addons/universal_animation_library/retarget.gd"` and `args: ["res://characters/hero.glb"]`; several models may follow. It prints one line per model:
+The model is a `.glb`, `.gltf`, or `.fbx` file in the project with a humanoid skeleton: an MPFB human, a Rigify game skeleton (`rigify`'s guide), a Mixamo download, or a Quaternius character. One of `game_create_character` comes prepared: go on with step 2. Once the project has imported the model, call `godot_script` with `script: "res://addons/universal_animation_library/retarget.gd"` and `args: ["res://characters/hero.glb"]`; several models may follow. It prints one line per model:
 
 ```
 RETARGETED res://characters/hero.glb: skeleton Human_rig/Skeleton3D, bone map mpfb_game_engine (53 of its 55 bones found), saved as res://characters/hero.bone_map.tres. ...
@@ -65,6 +65,6 @@ Run the game and take a `godot_screenshot` while a clip plays; `godot_eval` of t
 ## Pitfalls
 
 - After retargeting, the model's bones have the profile's names: code that names bones uses `Hips` or `LeftHand`, not `pelvis`.
-- A model without finger bones ignores the finger tracks. Animals, creatures with tails or wings, and other non-humanoid rigs cannot play these clips.
+- A model without finger bones ignores the finger tracks. Animals and other rigs that are not humanoid cannot play these clips, and no clip moves a tail or wings.
 - Removing the add-on moves its folder into a new backup folder under `.wasdengine/backups/universal-animation-library/`; the bone maps beside the models stay, and scenes that use the library must drop it.
 - CC0: no credit is required. Tell the user the clips are by Quaternius (quaternius.com).

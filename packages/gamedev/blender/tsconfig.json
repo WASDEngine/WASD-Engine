@@ -30,6 +30,9 @@
       "path": "../game-tool-setup/tsconfig.host.json"
     },
     {
+      "path": "../../util/error"
+    },
+    {
       "path": "../../util/timeout"
     },
     {

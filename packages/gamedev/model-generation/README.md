@@ -124,11 +124,11 @@ These pages cover the tools that this one works with and how the game tools conn
 
 #### What the model sees
 
-While 3D models are on, the Session's agent sees `model_generate` with `image`, `path`, `faces`, `height`, `wait`, `task_id`, and `replace`, none of them required. The description says what the tool is for and what is better made with the Blender tools or with `game_create_human`, that a model takes about ten minutes and far more AI usage than an image, so only the few that matter most are worth it, how to make an image that turns into a good model, how to do other work meanwhile, and what the file holds: one mesh with textures, standing on the ground at its origin and facing +Z, without a skeleton. A connected agent sees the same tool, with its files named by absolute path, the provider's line in the server instructions, and, when it searches the plugin, its guide, which gives the steps from the image to the look at the finished model and says to build the model in Blender when the service is not available. No text the model sees names Kandinsky3D before a result does, since the API chooses the model, or says what a model costs; only the failure once the account's AI usage is used up asks it to tell the user how to get more.
+While 3D models are on, the Session's agent sees `model_generate` with `image`, `path`, `faces`, `height`, `wait`, `task_id`, and `replace`, none of them required. The description says what the tool is for and what is better made with the Blender tools, `game_create_human`, or `game_create_character`, that a model takes about ten minutes and far more AI usage than an image, so only the few that matter most are worth it, how to make an image that turns into a good model, how to do other work meanwhile, and what the file holds: one mesh with textures, standing on the ground at its origin and facing +Z, without a skeleton. A connected agent sees the same tool, with its files named by absolute path, the provider's line in the server instructions, and, when it searches the plugin, its guide, which gives the steps from the image to the look at the finished model and says to build the model in Blender when the service is not available. No text the model sees names Kandinsky3D before a result does, since the API chooses the model, or says what a model costs; only the failure once the account's AI usage is used up asks it to tell the user how to get more.
 
 #### Token effect
 
-The Session's declaration comes to about 2,700 characters of JSON: a 1,296-character description and about 1,300 characters of parameters. The provider's line adds about 60 characters to the MCP server's instructions, and its guide, about 1,200, comes in the result of `search_game_tools` with `plugin` `model`.
+The Session's declaration comes to about 2,800 characters of JSON: a 1,408-character description and about 1,300 characters of parameters. The provider's line adds about 60 characters to the MCP server's instructions, and its guide, about 1,200, comes in the result of `search_game_tools` with `plugin` `model`.
 
 #### KV Cache effect
 
@@ -156,7 +156,7 @@ These limits define what the tool offers; they are current package constraints.
 
 - **An image, not a text** — Kandinsky3D makes a model of an image alone, so the agent makes or finds the image first, on a transparent background; the tool does not cut an object out of its surroundings.
 - **One view** — the model sees the object from one side and makes up the others; the API takes one image a model.
-- **One mesh without parts or a skeleton** — a door that opens or a character that walks needs its parts or bones made in Blender.
+- **One mesh without parts or a skeleton** — a door that opens or a creature that walks needs its parts or bones made in Blender; `game_create_character` of the [game add-ons](../game-addons/README.md) makes characters that stand upright with their bones.
 - **No level of detail** — the file holds one mesh of at most `faces` triangles; a game that shows it far away makes the smaller versions itself.
 - **No picture in the result** — the agent looks at the model with `asset_view`.
 - **Generic conversation rows** — the Web UI shows the tool call in the generic tool row.

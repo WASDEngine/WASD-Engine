@@ -4,8 +4,8 @@
  * `game-mcp/tool-result` event, which reports each finished call of those tools; the `game-mcp/project-created`
  * event, which reports each game project that `create_game_project` created; the `game-mcp/activity` waterfall, which
  * collects the work of the game tools that stopping the Host would interrupt; and the `game-mcp/project-engine` question,
- * which engine the user picked for a game project. The three human creation requests let a single tool use the loaded
- * engine and Blender plugins in a Session or through MCP.
+ * which engine the user picked for a game project. The requests for people and characters let a single tool use the
+ * loaded engine and Blender plugins in a Session or through MCP, and {@link GameImages} the image plugin's drawings.
  * @module @deepseek-ai/dsh-game-mcp/src/provider
  */
 import type {} from '@deepseek-ai/cordis'
@@ -155,6 +155,8 @@ export interface GameMcpTool {
   readonly readOnly?: boolean
   /** Also return the successful JSON object as MCP structuredContent when its JSON fits the result limit. */
   readonly structuredContent?: boolean
+  /** Whether this tool spends the account's AI usage, as {@link GameMcpProvider.spendsUsage} says of a whole plugin's. */
+  readonly spendsUsage?: boolean
   /**
    * Map one call's arguments to the definition's and choose the Agent it runs as. Absent, the definition receives
    * the arguments unchanged and runs without an Agent.
@@ -378,8 +380,112 @@ export type UnrealHumanResult =
   | { readonly ok: true; readonly mesh: string }
   | { readonly ok: false; readonly reason: string; readonly fallback?: boolean; readonly unsaved?: boolean }
 
+/** A character to make from drawings. */
+export interface CharacterSpec {
+  /** Portable asset name, unique in the project. */
+  readonly name: string
+  /** The character in words: build, face, clothes, colors, and art style. */
+  readonly description: string
+  /** Absolute path of a picture that shows the character. */
+  readonly picture?: string
+  /** Height in meters. */
+  readonly height: number
+  /** Target export budget. */
+  readonly quality: 'game' | 'crowd'
+  /** Whether it has a tail, which gets bones of its own. */
+  readonly tail: boolean
+  /** Whether it wears a cape that hangs free behind it, which gets bones of its own. */
+  readonly cape: boolean
+}
+
+/** Where the files of a character go. */
+export interface CharacterFiles {
+  /** Absolute destination GLB in the project. */
+  readonly glb: string
+  /** The GLB's `res://` path, for whose import in a Godot project the settings are written beside it. */
+  readonly resource?: string
+  /**
+   * Absolute destination JPEG of its picture, which shows the model from three sides, its face, and two poses. A file
+   * that is there is replaced; a picture that cannot be written is left out.
+   */
+  readonly sheet: string
+}
+
+/** A finished rigged character. */
+export interface MakeCharacterResult {
+  /** Meters across the stretched arms, from front to back, and from the ground to the top. */
+  readonly size: readonly [number, number, number]
+  /** Bones in the armature. */
+  readonly bones: number
+  /** Triangles in the mesh. */
+  readonly triangles: number
+  /** Export size. */
+  readonly bytes: number
+  /** Which of its parts got bones of their own. */
+  readonly parts: readonly ('tail' | 'cape')[]
+  /** Ids of the models that made the drawings, as `x-image-model` names them. */
+  readonly models: readonly string[]
+  /** What the caller has to know about the model, as whole sentences. */
+  readonly notes: readonly string[]
+}
+
+/** An image that one game tool has the image tools make for it. */
+export interface DrawImageRequest {
+  /** The complete description, which is sent as it is. */
+  readonly prompt: string
+  /** Absolute paths of the images to edit or to match, in the order in which the prompt refers to them. */
+  readonly images: readonly string[]
+  readonly aspectRatio: '16:9'
+  readonly size: '2K'
+  /** Whether the background is transparent. */
+  readonly transparent: boolean
+}
+
+/** The finished image, or why the image service declined to make it, as its safety filters do. */
+export type DrawImageResult =
+  | {
+    readonly ok: true
+    readonly data: Buffer
+    readonly format: 'png' | 'jpeg' | 'webp'
+    /** Id of the model that made it. */
+    readonly model: string
+  }
+  | { readonly ok: false; readonly reason: string }
+
+/**
+ * Images that the image plugin makes for the tools of other game plugins, such as the drawings of a character. The
+ * service is there only while the user has images on, so a tool that needs them comes and goes with it.
+ */
+export interface GameImages {
+  /**
+   * Make one image. The signed-in account pays for it, and it shares the places, the waits, and the retries of the image
+   * tool's own calls. A tool call that got the service goes on drawing when the user turns images off meanwhile.
+   * @param request - the image.
+   * @param signal - cancels the request; an image that arrived by then still comes back.
+   * @returns the image, or why the image service declined it.
+   * @throws the image tool's own error and code for any other failure, such as `IMAGE_USAGE_LIMIT`.
+   */
+  draw(request: DrawImageRequest, signal: AbortSignal): Promise<DrawImageResult>
+}
+
 declare module '@deepseek-ai/cordis' {
+  interface Context {
+    /** Images for the tools of other game plugins, while the user has images on. */
+    gameImages: GameImages
+  }
+
   interface Events {
+    /**
+     * Make a rigged character from drawings that the image plugin makes and the host's Blender worker turns into a
+     * model. The same request again goes on with the drawings that an earlier one left. It rejects while the user has
+     * images off.
+     * @mode serial
+     * @param files - where its files go.
+     * @param spec - the requested character.
+     * @param exec - the original tool call, including its cancellation and Session.
+     * @returns the model's measurements once its files are there, absent without a Blender provider.
+     */
+    'game-mcp/make-character'(files: CharacterFiles, spec: CharacterSpec, exec: ToolRunContext): Promise<MakeCharacterResult | undefined>
     /**
      * Ask whether the host's Blender worker can build a MakeHuman model, before a project gets the add-on for one.
      * @mode serial

@@ -1,6 +1,7 @@
 /**
  * How a plugin whose tools the user can turn off gives them to agents: to every Session and, while WASD Engine's MCP
- * server runs, to the agents connected to it, for as long as the plugin's settings have them on.
+ * server runs, to the agents connected to it, for as long as the plugin's settings have them on. A service through which
+ * the tools of other plugins do the same comes and goes with them.
  * @module @deepseek-ai/dsh-game-mcp/src/offer
  */
 import type { Context } from '@deepseek-ai/cordis'
@@ -19,12 +20,18 @@ export interface ToolOffer {
   readonly session: () => readonly ToolDefinition[]
   /** @returns the provider of the same tools for connected agents, called only while {@link ToolOffer.on} is true. */
   readonly connected: () => GameMcpProvider
+  /**
+   * Provide the service through which the tools of other plugins do what these tools do, called only while
+   * {@link ToolOffer.on} is true, so that what the user turned off is off for them too.
+   * @returns what withdraws the service.
+   */
+  readonly service?: () => () => void
 }
 
 /**
  * Offer a plugin's tools for the plugin's lifetime, and offer them anew after each change of its volatile settings, such
- * as a switch in Settings › General: what the settings turned off is withdrawn from Sessions and from connected agents
- * alike, and a call of it that runs then goes on to its end.
+ * as a switch in Settings › General: what the settings turned off is withdrawn from Sessions, from connected agents, and
+ * from the plugins that use its service alike, and a call of it that runs then goes on to its end.
  * @param ctx - the plugin's own context, which alone hears of its settings' changes, with the tool registry.
  * @param offer - the tools.
  */
@@ -42,7 +49,10 @@ export function offerTools(ctx: Context, offer: ToolOffer): void {
     }, 'offerTools()')
     renew()
   }
-  follow(ctx, () => offer.session().map(definition => ctx.tools.register(definition)))
+  follow(ctx, () => [
+    ...offer.session().map(definition => ctx.tools.register(definition)),
+    ...offer.service === undefined ? [] : [offer.service()],
+  ])
   ctx.inject(['gameMcp'], (inner) => {
     follow(inner, () => [inner.gameMcp.provide(offer.connected())])
   })
