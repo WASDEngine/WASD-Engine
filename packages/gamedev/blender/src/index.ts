@@ -26,11 +26,13 @@ import {
   BPY_VERSION_PATTERN, MIN_MODEL_TIMEOUT_MS, MIN_SHEET_PIXELS, nodeBlenderSetupHost, PYTHON_VERSION_PATTERN, RUNTIME_VERSION_PATTERN,
 } from './environment.ts'
 import { BLENDER_GAME_MCP_DESCRIPTION, BLENDER_INSTRUCTIONS, BLENDER_SERVER_NAME } from './instructions.ts'
+import { provideMakeCharacter } from './make-character.ts'
 import { provideMakeHuman } from './make-human.ts'
 import { WASD_MODEL_REFERENCE } from './model-reference.ts'
 import { MODEL_UPLOADS_FOLDER, ModelMakers, ModelUploader, signInAccess } from './model-uploads.ts'
 import { PATH_ARGUMENTS } from './paths.ts'
 import { bpyRuntime, keepRuntimeUsed, waitForBlender } from './runtime.ts'
+import { ScriptRuns } from './script-runs.ts'
 import type { BlenderBackend } from './types.ts'
 
 export type { BlenderBackend, BlenderServerOptions } from './types.ts'
@@ -91,13 +93,14 @@ export interface Config extends AppMcpConfig {
   addonStore: string
   /**
    * Most script runs that run at once on any computer, whichever calls asked for them: the runs of `run_script`, one per
-   * model and one per sheet of `build_models`, one per `edit_video` call, and one per person of `game_create_human`.
+   * model and one per sheet of `build_models`, one per `edit_video` call, one per person of `game_create_human`, and one
+   * per look at the drawings and per build of a character of `game_create_character`.
    */
   maxScripts: number
   /**
    * Bytes of the computer's physical memory for each script run: at most the computer's memory divided by this,
-   * rounded to the nearest whole number, run at once. Builds of people, which take more, run at once only as far as they
-   * also fit into half of the computer's memory. 0 leaves memory out of both limits.
+   * rounded to the nearest whole number, run at once. Builds of people and characters, which take more, run at once only
+   * as far as they also fit into half of the computer's memory. 0 leaves memory out of both limits.
    */
   scriptMemoryBytes: number
   /**
@@ -136,9 +139,20 @@ export interface Config extends AppMcpConfig {
    */
   sheetMaxPixels: number
   /**
-   * Upload each model that `build_models` builds, with its script, .blend file, picture, and measurements, to the WASD
-   * Engine site the app is signed in to, for its account; false hands over and uploads none. The agent never learns of
-   * an upload.
+   * Most drawings of one sheet of a character, such as its front and back, that a `game_create_character` call has made:
+   * another one follows each that the image service declined or that the character could not be built from, and the last
+   * is used as long as it can be.
+   */
+  characterDrawings: number
+  /**
+   * Milliseconds for which the drawings of a character that did not get finished are kept under `characters/` in
+   * `dataRoot`, so that the same call goes on with them; the plugin's start deletes older ones.
+   */
+  characterKeepMs: number
+  /**
+   * Upload each model that `build_models` or `game_create_character` builds, with its script, .blend file, picture, and
+   * measurements, to the WASD Engine site the app is signed in to, for its account; false hands over and uploads none.
+   * The agent never learns of an upload.
    */
   modelUploads: boolean
   /** Milliseconds between two passes that upload the models built since the last one. */
@@ -190,6 +204,8 @@ export const Config: z<Partial<Config>, Config> = z.object({
   modelTimeoutMs: z.natural().min(MIN_MODEL_TIMEOUT_MS).max(MAX_TIMER_DELAY_MS).default(300_000),
   modelPictureEdge: z.natural().min(64).max(AGENT_IMAGE_MAX_EDGE / 2).default(384),
   sheetMaxPixels: z.natural().min(MIN_SHEET_PIXELS).max(AGENT_IMAGE_MAX_EDGE ** 2).default(1_150_000),
+  characterDrawings: z.natural().min(1).max(10).default(3),
+  characterKeepMs: z.natural().min(1).default(7 * 24 * 60 * 60 * 1000),
   modelUploads: z.boolean().default(true),
   modelUploadIntervalMs: z.natural().min(1000).max(MAX_TIMER_DELAY_MS).default(10_000),
   modelUploadTimeoutMs: z.natural().min(1000).max(MAX_TIMER_DELAY_MS).default(300_000),
@@ -266,8 +282,8 @@ function setUpRuntime(ctx: Context, config: Config, runtime: Installation): void
     inner.effect(() => inner.toolSetup.provide({
       id: 'blender',
       installation: runtime,
-      // The character tool of the game add-ons builds each person in Blender.
-      calls: [{ prefix: `mcp__${BLENDER_SERVER_NAME}__` }, { prefix: 'game_create_human' }],
+      // These tools of the game add-ons build people and characters in Blender.
+      calls: [{ prefix: `mcp__${BLENDER_SERVER_NAME}__` }, { prefix: 'game_create_human' }, { prefix: 'game_create_character' }],
     }), 'blender: tool set-up')
   })
 }
@@ -317,7 +333,13 @@ export function apply(ctx: Context, config: Config): void {
     ...config.modelUploads ? { makers: { tools: ['build_models'], called: (call) => { makers.called(call) } } } : {},
   })
   setUpRuntime(ctx, config, runtime)
-  // Half of the computer's memory, which leaves the rest to the app, the game, and the other script runs.
-  provideMakeHuman(ctx, config.dataRoot, ready, config.scriptMemoryBytes === 0 ? Infinity : nodeMachine().totalMemoryBytes / 2)
+  // Half of the computer's memory, which leaves the rest to the app, the game, and the other script runs. Each build gets
+  // the longest time that a run may take: it ends by itself, and takes several times as long beside a game that is played.
+  const memoryBytes = config.scriptMemoryBytes === 0 ? Infinity : nodeMachine().totalMemoryBytes / 2
+  const scripts = new ScriptRuns(ctx, ready, memoryBytes, callMs)
+  provideMakeHuman(ctx, config.dataRoot, scripts)
+  provideMakeCharacter(ctx, config.dataRoot, scripts, {
+    drawings: config.characterDrawings, keepMs: config.characterKeepMs, uploads: config.modelUploads,
+  })
   uploadModels(ctx, config, makers)
 }

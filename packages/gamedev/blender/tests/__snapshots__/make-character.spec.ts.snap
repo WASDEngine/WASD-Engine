@@ -1,0 +1,38 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`asks for each drawing in words that an image model follows 1`] = `
+[
+  {
+    "prompt": "Character model sheet for 3D modelling: the same character twice, side by side in two equal halves, at the same size and the same foot level. Left half: seen exactly from the front. Right half: seen exactly from the back. Orthographic, no perspective, camera at mid-height. Pose, the same in both: standing straight, legs apart with a clear gap between them, feet pointing forward, both arms stretched straight out to the sides at shoulder height, elbows straight, palms turned to face the front with the thumbs up, all fingers straight and spread wide apart with clear gaps between every two fingers. Empty hands, nothing held. Flat even light from all sides, no cast shadow, no gloss, no ground. Each figure complete with a clear margin around it, nothing cut off, nothing touching the edges or the other figure. No text, no lines, no borders. The character: A broad green orc in rusty plate armor.",
+    "sheet": "body",
+  },
+  {
+    "prompt": "Side views of the exact character in the attached model sheet: same build, clothes, colors and proportions, drawn at the same size and the same foot level as there. Two figures side by side in two equal halves. Left half: exact profile, facing left. Right half: exact profile, facing right. The body stands straight, both feet flat and side by side, pointing the way the body faces, so the near leg covers the far leg. This sheet leaves the arms out, as on a tailor's dummy: each shoulder ends in a smooth rounded cap in the colors of the shoulder, and the whole side of the chest, waist and hip is visible with nothing in front of it. Orthographic, no perspective, camera at mid-height. Flat even light from all sides, no cast shadow, no gloss, no ground. Each figure complete with a clear margin around it. No text, no lines, no borders.",
+    "sheet": "sides",
+  },
+  {
+    "prompt": "The sheet shows a character from the front and from the back. Repaint this sheet as a grayscale depth map rendered from the 3D model. Keep both figures in exactly the same place, size, pose and outline, pixel for pixel. Every pixel's brightness shows only its distance to the camera: the parts nearest to the camera are white, parts further back are darker gray, the backdrop is pure black. Smooth continuous gradients over the rounded forms, no color, no texture, no paint, no light and shadow, no outlines.",
+    "sheet": "relief",
+  },
+  {
+    "prompt": "Character model sheet for 3D modelling: the same character twice, side by side in two equal halves, at the same size and the same foot level. Left half: seen exactly from the front. Right half: seen exactly from the back. Orthographic, no perspective, camera at mid-height. Pose, the same in both: standing straight, legs apart with a clear gap between them, feet pointing forward, both arms stretched straight out to the sides at shoulder height, elbows straight, palms turned to face the front with the thumbs up, all fingers straight and spread wide apart with clear gaps between every two fingers. Empty hands, nothing held. The tail points straight back, away from the front: the body hides it completely in the front view, and the back view sees it end-on in the middle. Flat even light from all sides, no cast shadow, no gloss, no ground. Each figure complete with a clear margin around it, nothing cut off, nothing touching the edges or the other figure. No text, no lines, no borders. The character: the one in the attached picture, with the same face, build, clothes, colors and art style, but without its surroundings and with nothing in its hands. In words: A red dragon.",
+    "sheet": "body",
+  },
+  {
+    "prompt": "Side views of the exact character in the attached model sheet: same build, clothes, colors and proportions, drawn at the same size and the same foot level as there. Two figures side by side in two equal halves. Left half: exact profile, facing left. Right half: exact profile, facing right. The body stands straight, both feet flat and side by side, pointing the way the body faces, so the near leg covers the far leg. The tail reaches straight back, clear of the legs. This sheet leaves the arms out, as on a tailor's dummy: each shoulder ends in a smooth rounded cap in the colors of the shoulder, and the whole side of the chest, waist and hip is visible with nothing in front of it. Orthographic, no perspective, camera at mid-height. Flat even light from all sides, no cast shadow, no gloss, no ground. Each figure complete with a clear margin around it. No text, no lines, no borders.",
+    "sheet": "sides",
+  },
+  {
+    "prompt": "The sheet shows a character from the front and from the back. Repaint this sheet as a grayscale depth map rendered from the 3D model. Keep both figures in exactly the same place, size, pose and outline, pixel for pixel. Every pixel's brightness shows only its distance to the camera: the parts nearest to the camera are white, parts further back are darker gray, the backdrop is pure black. Smooth continuous gradients over the rounded forms, no color, no texture, no paint, no light and shadow, no outlines.",
+    "sheet": "relief",
+  },
+  {
+    "prompt": "The sheet shows a character twice. Repaint this sheet as a flat color map of its parts, for a computer to read. Keep both figures in exactly the same place, size, pose and outline, pixel for pixel. Every pixel of the cape that hangs behind the body, its outside and its lining, wherever it shows, is pure red. Every pixel of the tail, from where it leaves the body to its tip, is pure blue. All the rest of the figure, with its skin, hair, clothes and gear, is pure white, and so is cloth that hangs in front of the body, such as a tabard, an apron or a sash. The backdrop is pure black. Three flat colors only: no shading, no texture, no outlines, no gradients.",
+    "sheet": "body_parts",
+  },
+  {
+    "prompt": "The sheet shows a character twice. Repaint this sheet as a flat color map of its parts, for a computer to read. Keep both figures in exactly the same place, size, pose and outline, pixel for pixel. Every pixel of the cape that hangs behind the body, its outside and its lining, wherever it shows, is pure red. Every pixel of the tail, from where it leaves the body to its tip, is pure blue. All the rest of the figure, with its skin, hair, clothes and gear, is pure white, and so is cloth that hangs in front of the body, such as a tabard, an apron or a sash. The backdrop is pure black. Three flat colors only: no shading, no texture, no outlines, no gradients.",
+    "sheet": "sides_parts",
+  },
+]
+`;

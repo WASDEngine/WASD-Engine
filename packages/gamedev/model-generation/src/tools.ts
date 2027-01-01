@@ -19,7 +19,8 @@ export interface ModelToolHost extends RunHost, FileHost {}
 /** The tool's description. */
 const DESCRIPTION = 'Make a textured 3D model of one object from an image and save it as a .glb file. Use it for organic and richly detailed things '
   + 'that are hard to build from shapes, such as creatures, stylized characters, statues, and ornate props. Build simple, modular, and mechanical '
-  + 'things, and whatever must fit or move exactly, with the Blender tools, and realistic people with game_create_human if you have it. A model '
+  + 'things, and whatever must fit or move exactly, with the Blender tools, realistic people with game_create_human if you have it, and characters '
+  + 'that stand upright and move with game_create_character, which gives them a skeleton, if you have it. A model '
   + 'takes about 10 minutes, longer while others wait before it, and far more of the user\'s AI usage than an image, so make only the few that '
   + 'matter most, and get the image right first. Make the image with image_generate and transparent: true if you have that tool, or use one from the '
   + 'user: one whole object, nothing cut off or in front of it, evenly lit, without a shadow on the ground; a character from the front with its arms '

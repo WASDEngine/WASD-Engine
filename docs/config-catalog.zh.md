@@ -766,13 +766,14 @@ export interface Config extends AppMcpConfig {
   addonStore: string
   /**
    * Most script runs that run at once on any computer, whichever calls asked for them: the runs of `run_script`, one per
-   * model and one per sheet of `build_models`, one per `edit_video` call, and one per person of `game_create_human`.
+   * model and one per sheet of `build_models`, one per `edit_video` call, one per person of `game_create_human`, and one
+   * per look at the drawings and per build of a character of `game_create_character`.
    */
   maxScripts: number
   /**
    * Bytes of the computer's physical memory for each script run: at most the computer's memory divided by this,
-   * rounded to the nearest whole number, run at once. Builds of people, which take more, run at once only as far as they
-   * also fit into half of the computer's memory. 0 leaves memory out of both limits.
+   * rounded to the nearest whole number, run at once. Builds of people and characters, which take more, run at once only
+   * as far as they also fit into half of the computer's memory. 0 leaves memory out of both limits.
    */
   scriptMemoryBytes: number
   /**
@@ -811,9 +812,20 @@ export interface Config extends AppMcpConfig {
    */
   sheetMaxPixels: number
   /**
-   * Upload each model that `build_models` builds, with its script, .blend file, picture, and measurements, to the WASD
-   * Engine site the app is signed in to, for its account; false hands over and uploads none. The agent never learns of
-   * an upload.
+   * Most drawings of one sheet of a character, such as its front and back, that a `game_create_character` call has made:
+   * another one follows each that the image service declined or that the character could not be built from, and the last
+   * is used as long as it can be.
+   */
+  characterDrawings: number
+  /**
+   * Milliseconds for which the drawings of a character that did not get finished are kept under `characters/` in
+   * `dataRoot`, so that the same call goes on with them; the plugin's start deletes older ones.
+   */
+  characterKeepMs: number
+  /**
+   * Upload each model that `build_models` or `game_create_character` builds, with its script, .blend file, picture, and
+   * measurements, to the WASD Engine site the app is signed in to, for its account; false hands over and uploads none.
+   * The agent never learns of an upload.
    */
   modelUploads: boolean
   /** Milliseconds between two passes that upload the models built since the last one. */

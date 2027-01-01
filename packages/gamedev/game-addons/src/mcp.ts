@@ -1,17 +1,19 @@
 /**
- * The `game_addons` and `game_create_human` tools for agents connected through WASD Engine's MCP server: the Session's own definition with
- * projects named by absolute path, a description that asks for the catalog's index before a game is planned, and the
- * add-on judgment in the plugin's guide, which `search_game_tools` returns, while the server instructions say what the
- * add-ons add. Connected agents have no WASD Engine skills, so they read an add-on's guide, and the guides that go with
- * the add-ons, such as `game-look` and `game-ui`, with the `guide` action, as the plugin's guide and the install and
- * list results say, with the names this server gives the Blender tools. They decide when to install an add-on as the
- * Session's agent does; WASD Engine asks nobody, and their own harness applies its own approval rules.
+ * The `game_addons`, `game_create_human`, and `game_create_character` tools for agents connected through WASD Engine's
+ * MCP server: the Session's own definitions with projects named by absolute path, a description of `game_addons` that
+ * asks for the catalog's index before a game is planned, and the add-on judgment in the plugin's guide, which
+ * `search_game_tools` returns, while the server instructions say what the add-ons add. Connected agents have no WASD
+ * Engine skills, so they read an add-on's guide, and the guides that go with the add-ons, such as `game-look` and
+ * `game-ui`, with the `guide` action, as the plugin's guide and the install and list results say, with the names this
+ * server gives the Blender tools. They decide when to install an add-on as the Session's agent does; WASD Engine asks
+ * nobody, and their own harness applies its own approval rules.
  * @module @deepseek-ai/dsh-game-addons/src/mcp
  */
 import { isAbsolute } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { GameMcpProvider, GameMcpTool } from '@deepseek-ai/dsh-game-mcp'
 import { ToolArgsError } from '@deepseek-ai/dsh-tools'
+import { connectedCharacterTool } from './character.ts'
 import { humanTool } from './human.ts'
 import { mcpInstructions } from './prompt.ts'
 import { gameAddonToolDefinition, type GameAddonToolHost, type GameAddonToolWording } from './tools.ts'
@@ -47,8 +49,8 @@ export const MCP_WORDING: GameAddonToolWording = {
  * What the add-ons add, as the server instructions list it. Those instructions say in their own words when an agent
  * reads the catalog's index and installs what fits, so this line names only the jobs the add-ons do.
  */
-export const MCP_DESCRIPTION = 'Godot add-ons and Blender tools for Godot and Unreal Engine, from rigged humans and terrain '
-  + 'to lighting, AI, cameras, menus, and HUD.'
+export const MCP_DESCRIPTION = 'Godot add-ons and Blender tools for Godot and Unreal Engine, from rigged characters and terrain '
+  + 'to light, AI, cameras, menus, and HUD.'
 
 /** The sentence that the tool's description adds for connected agents, which have no catalog in a system prompt. */
 const CATALOG_FIRST = 'Before you plan a game, read the catalog\'s index with action search and no query.'
@@ -56,7 +58,7 @@ const CATALOG_FIRST = 'Before you plan a game, read the catalog\'s index with ac
 /**
  * The add-on provider of WASD Engine's MCP server.
  * @param host - the manager and project resolution; `project` must accept an absolute path without an Agent.
- * @param ctx - the human creators and the project importer.
+ * @param ctx - the creators of people and characters and the project importer.
  * @returns the provider.
  */
 export function gameAddonMcpProvider(host: GameAddonToolHost, ctx: Context): GameMcpProvider {
@@ -79,12 +81,17 @@ export function gameAddonMcpProvider(host: GameAddonToolHost, ctx: Context): Gam
     },
   }
   const human = humanTool(ctx, host, true)
+  const character = connectedCharacterTool(ctx, host)
   return {
     id: MCP_PROVIDER_ID,
     title: 'Game add-ons',
     description: MCP_DESCRIPTION,
     instructions: mcpInstructions([...host.guides.values()]),
-    tools: () => [tool, { name: human.name, definition: human, readOnly: false }],
+    tools: () => [
+      tool, { name: human.name, definition: human, readOnly: false },
+      // As in Sessions, a character needs the images that the user can turn off.
+      ...ctx.get('gameImages') === undefined ? [] : [character],
+    ],
     status: () => Promise.resolve({ state: 'ready' }),
   }
 }

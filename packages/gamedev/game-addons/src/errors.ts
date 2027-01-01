@@ -3,7 +3,9 @@
  * and record failures are its subclasses, so a tool result records each one's class and code. A failure of the
  * computer's files, such as a full disk (`ENOSPC`) or a folder without permission (`EACCES`), is none of them: it comes
  * as Node's own error, with its `code` and `syscall`. Each code names what comes next:
- * - `GAME_HUMAN_CREATOR_FAILED`: the selected creator could not build a rigged character.
+ * - `GAME_HUMAN_CREATOR_FAILED`: the selected creator could not build a rigged human.
+ * - `GAME_CHARACTER_CREATOR_FAILED`: a character could not be drawn, or not be built from its drawings; the message gives
+ *   the reason, such as what to describe in other words. The drawings that were made are there for the same call.
  * - `GAME_ADDON_NOT_FOUND`: no catalog add-on has the id; search the catalog for it.
  * - `GAME_ADDON_PERMISSION_DENIED`: the user turned the add-on off in the Add-ons dialog; do the work without it, or
  *   ask the user to turn it on.
@@ -39,6 +41,7 @@ import { HarnessError } from '@deepseek-ai/dsh-error'
 /** Every code of a game add-on failure; the module documentation gives each one's meaning. */
 export const GAME_ADDON_ERROR_CODES = [
   'GAME_HUMAN_CREATOR_FAILED',
+  'GAME_CHARACTER_CREATOR_FAILED',
   'GAME_ADDON_NOT_FOUND',
   'GAME_ADDON_PERMISSION_DENIED',
   'GAME_ADDON_CONFLICT',

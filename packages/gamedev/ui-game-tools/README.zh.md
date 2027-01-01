@@ -53,7 +53,7 @@ fork 的 patch 文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasde
 
 | 开关 | 它设置的行与字段 | 默认值 | 它给 agent 的工具 |
 |---|---|---|---|
-| 图像 | [`image-generation`](../image-generation/README.zh.md) 的 `enabled` | 开 | `image_generate` |
+| 图像 | [`image-generation`](../image-generation/README.zh.md) 的 `enabled` | 开 | `image_generate`，以及[游戏扩展](../game-addons/README.zh.md)中根据图稿制作角色的 `game_create_character` |
 | 3D 模型 | [`model-generation`](../model-generation/README.zh.md) 的 `enabled` | 关 | `model_generate` |
 | 音乐 | [`elevenlabs`](../elevenlabs/README.zh.md) 的 `music` | 开 | `elevenlabs_music` |
 | 音效 | `elevenlabs` 的 `soundEffects` | 开 | `elevenlabs_sound_effect` |

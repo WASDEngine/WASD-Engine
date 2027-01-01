@@ -38,7 +38,7 @@ WASDEngine 覆盖层 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasden
     dataRoot: !!js dshHomePath('image-generation')
 ```
 
-`enabled` 决定 agent 是否拥有该工具，它的开关是「设置 › 通用」中的**图像**（[`ui-game-tools`](../ui-game-tools/README.zh.md#ai-models)），插件在运行时跟随它：关闭时，会话和连接的 agent 都没有这个工具，调用它会在发出任何请求之前失败，而已经在制作图像的调用会把图像做完。激活时不发出任何请求；它会删除数据文件夹中保存超过 `keepDays` 的内容。相对路径的 `dataRoot` 会让插件加载失败，`batchTimeoutMs` 不比 `generationTimeoutMs` 多出 30 秒以上时也一样。插件需要 `tools` 和 `workingDirectory` 服务；每次调用读取 `deepseekAccount` 服务的账号令牌，调用方的模型接受图像时，结果中的总览图通过 `attachments` 服务交给模型，并在有 [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.zh.md) 的 `gameMcp` 服务时，把工具提供给连接的 agent。
+`enabled` 决定 agent 是否拥有该工具，它的开关是「设置 › 通用」中的**图像**（[`ui-game-tools`](../ui-game-tools/README.zh.md#ai-models)），插件在运行时跟随它：关闭时，会话和连接的 agent 都没有这个工具，也没有需要其图稿的[角色工具](#images-for-other-game-tools)，调用它们会在发出任何请求之前失败，而已经在制作图像的调用会把图像做完。激活时不发出任何请求；它会删除数据文件夹中保存超过 `keepDays` 的内容。相对路径的 `dataRoot` 会让插件加载失败，`batchTimeoutMs` 不比 `generationTimeoutMs` 多出 30 秒以上时也一样。插件需要 `tools` 和 `workingDirectory` 服务；每次调用读取 `deepseekAccount` 服务的账号令牌，调用方的模型接受图像时，结果中的总览图通过 `attachments` 服务交给模型，并在有 [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.zh.md) 的 `gameMcp` 服务时，把工具提供给连接的 agent。
 
 | 字段 | 默认值 | 含义 |
 |---|---|---|
@@ -91,6 +91,11 @@ WASDEngine 覆盖层 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasden
 
 通过 WASD Engine 的 MCP 服务器连接的 agent 在提供方 `image`（标题为 Image generation）下使用该工具，不需要会话：`folder`、`path`、`sheet`、每张图像，以及未指定 `folder` 时的每个条目路径，都必须是绝对路径。结果中的总览图或单张图像的预览图以图像形式跟在文字后面。它们的图像计入 WASD Engine 当前登录的账号，未登录时服务器拒绝所有调用。服务器指令概述中的提供方描述及其指南要求 agent 优先使用它，而不是自己用代码绘制 2D 美术。该提供方会消耗账号的 AI 用量（`spendsUsage`），因此用量用完后，调用会失败，并给出一段说明原因以及用户如何获得更多用量的文本（[用完 AI 用量的账号](../game-mcp/README.zh.md#accounts-whose-usage-is-used-up)）。
 
+<a id="images-for-other-game-tools"></a>
+### 供其他游戏工具使用的图像
+
+其他游戏工具可通过 `ctx.gameImages.draw()` 让本插件制作图像，例如 [Blender 工具](../blender/README.zh.md#characters)用它制作角色的图稿。只有图像开启时才有该服务；用户关闭图像之前已取得该服务的调用会继续画完。请求包含完整的提示词、要编辑或匹配的图像、宽高比、尺寸，以及背景是否透明。该图像与所有调用的图像共用 `maxConcurrent` 的名额，以同样的方式等待和重试，并以同样的价格计入账号。返回值是 API 发送的原始文件（此处不保存）和制作它的模型的 id，或者 API 拒绝该请求的原因。其他失败以 `image_generate` 为其使用的代码拒绝，例如 `IMAGE_USAGE_LIMIT`。
+
 <a id="ai-marks"></a>
 ### 表明图像由 AI 制作的标记
 
@@ -135,6 +140,7 @@ WASD Engine API 按 WASD Engine 为制作图像的模型定的价格，把每张
 | [`src/picture.ts`](src/picture.ts) | 一组图像的编号总览图、其网格、游戏项目中总览图文件夹的文件，以及单张图像的预览图 |
 | [`src/data.ts`](src/data.ts) | 数据文件夹及其清理 |
 | [`src/result.ts`](src/result.ts) | 结果值的 schema 和结果文字 |
+| [`src/draw.ts`](src/draw.ts) | 其他游戏工具请求制作的图像 |
 | [`src/tools.ts`](src/tools.ts) | 工具定义及其说明 |
 | [`src/mcp.ts`](src/mcp.ts) | 面向连接 agent 的工具和提供方指南 |
 

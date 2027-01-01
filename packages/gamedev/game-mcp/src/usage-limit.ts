@@ -2,11 +2,12 @@
  * What an agent connected through WASD Engine's MCP server reads when a tool could not run because the AI usage of the
  * signed-in WASD Engine account is used up. The server runs every call of the account, whatever its plan and however
  * little usage it has left: the account service refuses the calls that spend the usage, which only the tools of some
- * providers make (`GameMcpProvider.spendsUsage`), and every other tool works without any. Such a refusal becomes
- * {@link usageLimitText}, which says why the usage is used up and when it refreshes, that the other tools keep working,
- * and how the user gets more: first a usage reset that the account holds, which costs nothing, then what costs money,
- * with its price and a link to the page that sells it, which for a Free account opens the checkout of Pro. The text
- * states facts and asks the agent for nothing, since a careful agent distrusts a tool result that tells it what to say.
+ * providers and a few single tools make (`GameMcpProvider.spendsUsage`, `GameMcpTool.spendsUsage`), and every other tool
+ * works without any. Such a refusal becomes {@link usageLimitText}, which says why the usage is used up and when it
+ * refreshes, that the other tools keep working, and how the user gets more: first a usage reset that the account holds,
+ * which costs nothing, then what costs money, with its price and a link to the page that sells it, which for a Free
+ * account opens the checkout of Pro. The text states facts and asks the agent for nothing, since a careful agent
+ * distrusts a tool result that tells it what to say.
  * @module @deepseek-ai/dsh-game-mcp/src/usage-limit
  */
 import type { Context } from '@deepseek-ai/cordis'
@@ -16,6 +17,7 @@ import type {
 } from '@deepseek-ai/dsh-deepseek-account/types'
 import { deadline } from '@deepseek-ai/dsh-timeout'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
+import type { GameMcpProvider } from './provider.ts'
 
 /** Path of the account service's page that opens the checkout of Pro, for a Free account without a Pro offer. */
 export const UPGRADE_PATH = '/upgrade?plan=pro'
@@ -43,10 +45,23 @@ const PLAN_NAMES = {
   free: 'Free', pro: 'Pro', max: 'Max', ultra: 'Ultra',
 } as const satisfies Readonly<Record<NonNullable<AccountAllowance['plan']>, string>>
 
-/** A provider as the text names it. */
-export interface NamedProvider {
-  readonly id: string
+/** Tools that spend the usage, as the text names them. */
+export interface SpendingTools {
+  /** Title of their provider. */
   readonly title: string
+  /** Their names: `image_*` for all tools of a provider, or the name of one. */
+  readonly names: string
+}
+
+/**
+ * The tools of a provider that spend the usage.
+ * @param provider - the provider.
+ * @returns all of them together, or each one that is marked, for a provider whose other tools cost nothing.
+ */
+export function spendingTools(provider: GameMcpProvider): SpendingTools[] {
+  const { id, title, spendsUsage } = provider
+  if (spendsUsage === true) return [{ title, names: `${id}_*` }]
+  return provider.tools().filter(tool => tool.spendsUsage === true).map(tool => ({ title, names: tool.name }))
 }
 
 /**
@@ -203,11 +218,11 @@ function reason(allowance: AccountAllowance): string {
 
 /**
  * Which tools the used-up usage stops, and that every other one works.
- * @param spending - the providers whose tools spend the usage.
+ * @param spending - the tools that spend the usage.
  * @returns the sentences.
  */
-function affected(spending: readonly NamedProvider[]): string {
-  const plugins = listed(spending.map(provider => `${provider.title} (${provider.id}_*)`))
+function affected(spending: readonly SpendingTools[]): string {
+  const plugins = listed(spending.map(({ title, names }) => `${title} (${names})`))
   return `This affects only WASD Engine's AI tools${plugins === '' ? '' : `, which come from ${plugins}`}. All other WASD Engine tools keep working.`
 }
 
@@ -278,10 +293,10 @@ function moreUsage({ autoRecharge: recharge, buyCredits, nextPlan }: AccountAllo
  * What an account whose AI usage is used up can do about it, after why its tools could not run.
  * @param allowance - the account's usage.
  * @param origin - the account service's origin.
- * @param spending - the providers whose tools spend the usage.
+ * @param spending - the tools that spend the usage.
  * @returns the text.
  */
-function usedUpText(allowance: AccountAllowance, origin: string, spending: readonly NamedProvider[]): string {
+function usedUpText(allowance: AccountAllowance, origin: string, spending: readonly SpendingTools[]): string {
   const free = allowance.plan === 'free'
   const resetPage = new URL(free ? PLANS_PATH : ACCOUNT_PATH, origin).href
   const resets = allowance.usageResets
@@ -306,12 +321,12 @@ export function saysUsageLimit(failure: string): boolean {
 /**
  * What an agent reads in place of a line that {@link saysUsageLimit}, from the account as it is now. It never fails.
  * @param ctx - context with the optional account service.
- * @param spending - the providers whose tools spend the account's AI usage, which the text names.
+ * @param spending - the tools that spend the account's AI usage, which the text names.
  * @returns the text, or undefined to keep the tool's own failure: without an account service that answers in time, once no
  *   one is signed in, once the account has AI usage again, as after an upgrade, and while a payment for its plan is
  *   overdue, when the service reports the usage as not used up, since its own refusal names that payment.
  */
-export async function usageLimitText(ctx: Context, spending: readonly NamedProvider[]): Promise<string | undefined> {
+export async function usageLimitText(ctx: Context, spending: readonly SpendingTools[]): Promise<string | undefined> {
   const account = ctx.get('deepseekAccount')
   if (account === undefined) return undefined
   const unread = (why: string): void => { ctx.logger.warn(`game-mcp: the account's usage could not be read: ${why}`) }

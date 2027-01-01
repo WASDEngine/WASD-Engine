@@ -53,7 +53,7 @@ Settings › General shows **AI models** right after the game engines, with one 
 
 | Switch | Row and field that it sets | Default | Tools that it gives agents |
 |---|---|---|---|
-| Image | `enabled` of [`image-generation`](../image-generation/README.md) | On | `image_generate` |
+| Image | `enabled` of [`image-generation`](../image-generation/README.md) | On | `image_generate`, and `game_create_character` of the [game add-ons](../game-addons/README.md), which works from drawings |
 | 3D Models | `enabled` of [`model-generation`](../model-generation/README.md) | Off | `model_generate` |
 | Music | `music` of [`elevenlabs`](../elevenlabs/README.md) | On | `elevenlabs_music` |
 | Sound Effects | `soundEffects` of `elevenlabs` | On | `elevenlabs_sound_effect` |

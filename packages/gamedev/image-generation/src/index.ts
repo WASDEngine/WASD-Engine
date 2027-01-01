@@ -5,8 +5,9 @@
  * API at `apiOrigin`, which chooses the model that makes each, such as Google's Nano Banana 3, and charges them to the
  * signed-in account's plan, one request per image, so the tool needs a signed-in account and no key. `dataRoot`
  * keeps the images as generated of the images the tool changed, and the pictures of sets outside game projects, for
- * `keepDays` days. Activation makes no request; it removes what the data folder kept longer than that. `enabled`, which
- * the Image switch in Settings › General changes while the app runs, withdraws the tool from every agent.
+ * `keepDays` days. Activation makes no request; it removes what the data folder kept longer than that. Tools of other
+ * plugins, such as the game add-ons' `game_create_character`, have images made through `ctx.gameImages`. `enabled`, which
+ * the Image switch in Settings › General changes while the app runs, withdraws the tool and that service.
  *
  * Function plugin: named exports `name`, `inject`, `Config`, and `apply`.
  * @module @deepseek-ai/dsh-image-generation
@@ -22,6 +23,7 @@ import type {} from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-working-directory'
 import { ImageApi, waitingFetch } from './api.ts'
 import { ImageDataFolder } from './data.ts'
+import { drawImage } from './draw.ts'
 import { imageMcpProvider } from './mcp.ts'
 import { FINISH_MARGIN_MS } from './run.ts'
 import type { ParameterTexts } from './spec.ts'
@@ -127,8 +129,8 @@ function sessionSurface(ctx: Context): ImageToolSurface {
 }
 
 /**
- * Offer the image tool to every Session and to WASD Engine's MCP server while `enabled` is on, and remove what the data
- * folder kept longer than `keepDays`.
+ * Offer the image tool to every Session and to WASD Engine's MCP server, and its images to other plugins' tools, while
+ * `enabled` is on, and remove what the data folder kept longer than `keepDays`.
  * @param ctx - plugin context with the tool registry and the working directory service.
  * @param config - validated configuration.
  * @throws Error when `dataRoot` is not an absolute path, when `batchTimeoutMs` leaves no time to start an image, or
@@ -166,6 +168,7 @@ export function apply(ctx: Context, config: Config): void {
     on: () => config.enabled.get(),
     session: () => imageToolDefinitions(host, sessionSurface(ctx)),
     connected: () => imageMcpProvider(host),
+    service: () => ctx.provide('gameImages', { draw: (request, signal) => drawImage(host, request, signal) }),
   })
   // What the data folder kept too long goes when the plugin starts; a failed sweep leaves it for the next start.
   void data.sweep(Date.now()).catch((error: unknown) => {

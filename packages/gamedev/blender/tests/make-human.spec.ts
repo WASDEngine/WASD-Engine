@@ -24,6 +24,7 @@ type Execution = Parameters<Events['game-mcp/make-human']>[3]
 interface Script {
   script: string
   args: [string, string]
+  timeout_seconds: number
 }
 
 const spec: HumanSpec = { name: 'Sam', preset: 'runner', quality: 'hero', seed: 9 }
@@ -80,8 +81,9 @@ it('runs the packaged driver with appearance options and delivers the Unreal mod
   await activate()
   const appearance = { age: 40, eyes: 'green', hair_color: 'black', outfit: 'formal', gender: 'female' } as const
   const credit = 'Portrait credit'
-  execute = async ({ script, args: [staged, options] }) => {
+  execute = async ({ script, args: [staged, options], timeout_seconds: limit }) => {
     expect(basename(script)).toBe('wasd_make_human.py')
+    expect(limit).toBe(870)
     expect(await readFile(script)).toEqual(await readFile(new URL('../py/wasd_make_human.py', import.meta.url)))
     expect(basename(staged)).toBe('Sam.glb')
     expect(staged).not.toBe(path)

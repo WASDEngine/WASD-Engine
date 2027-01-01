@@ -13,9 +13,10 @@
  * music record, `.wasdengine/music.json`, which the ElevenLabs plugin writes with each piece, and every release credits
  * either while that record names a piece of its, so a call that ended in an error after it saved its piece still counts.
  * The calls of the image tool, of the sound effects tool, and of the 3D model tool credit the models that made their
- * images, sounds, and 3D models, which the metadata of their results names. WASD Engine's service chooses these models,
- * also for versions of the app older than a model, so a model that this version does not know is credited by its id,
- * which the site turns into the model's name.
+ * images, sounds, and 3D models, which the metadata of their results names, and the character tool's calls credit Blender
+ * and the models that made their drawings. WASD Engine's service chooses these models, also for versions of the app older
+ * than a model, so a model that this version does not know is credited by its id, which the site turns into the model's
+ * name.
  * @module @deepseek-ai/dsh-wasd-plugins/src/credits
  */
 import { mkdir, readFile } from 'node:fs/promises'
@@ -131,6 +132,9 @@ const TOOL_NAMES: Readonly<Record<ToolCredit, string>> = {
   ambientcg: 'ambientCG',
 }
 
+/** The game add-ons' tool that builds a character in Blender from drawings, which an image model makes. */
+const CHARACTER_TOOL = 'game_create_character'
+
 /**
  * Session tool name prefixes of each tool. Blender reaches a Session as the MCP server `wasd_blender` of its plugin.
  */
@@ -138,6 +142,7 @@ const SESSION_TOOL_PREFIXES: ReadonlyArray<readonly [string, ToolCredit]> = [
   ['godot_', 'godot'],
   ['unreal_', 'unreal'],
   ['mcp__wasd_blender__', 'blender'],
+  [CHARACTER_TOOL, 'blender'],
   ['elevenlabs_', 'elevenlabs'],
   ['image_', 'nano-banana'],
   ['model_', 'kandinsky3d'],
@@ -164,14 +169,16 @@ export function sessionToolCredit(name: string): ToolCredit | undefined {
 export const MUSIC_TOOL = 'elevenlabs_music'
 
 /**
- * The tools whose images, sounds, and 3D models the model that WASD Engine chose for each request makes, which the
- * metadata of their results names, with what a result credits that names no models: images and sounds, as those of earlier
- * versions, their plugin's own model, and the 3D model tool nothing, whose call then saved no 3D model.
+ * The tools whose images, sounds, 3D models, and drawings the model that WASD Engine chose for each request makes, which
+ * the metadata of their results names, with what a result credits that names no models: images and sounds, as those of
+ * earlier versions, their plugin's own model, and the 3D model tool nothing, whose call then saved no 3D model. A
+ * character's result always names the models that drew it.
  */
 const MODELS_TOOLS: ReadonlyMap<string, readonly ToolCredit[]> = new Map([
   ['image_generate', ['nano-banana']],
   ['elevenlabs_sound_effect', ['elevenlabs']],
   ['model_generate', []],
+  [CHARACTER_TOOL, []],
 ])
 
 /**
@@ -227,17 +234,27 @@ function modelsCredits(tool: string, meta: unknown): MadeWithCredit[] | undefine
   return [...new Set(meta.models.flatMap((model: unknown) => modelCredit(model) ?? []))]
 }
 
+/**
+ * What a character credits.
+ * @param meta - the metadata of the call's result.
+ * @returns Blender, whose tools build it, and the models that made the drawings it is built from.
+ */
+function characterCredits(meta: unknown): MadeWithCredit[] {
+  return ['blender', ...modelsCredits(CHARACTER_TOOL, meta) ?? []]
+}
+
 /** File name of a project's music record inside its state folder, which the ElevenLabs plugin writes. */
 export const MUSIC_FILE = 'music.json'
 
 /**
- * The tools a Session's successful tool call credits. Music, images, sound effects, and 3D models credit the models that
- * their result's metadata names.
+ * The tools a Session's successful tool call credits. Music, images, sound effects, 3D models, and the drawings of a
+ * character credit the models that their result's metadata names.
  * @param name - the tool name as the Session calls it.
  * @param meta - the result's metadata.
  * @returns the tools, none for a tool no game credits.
  */
 export function sessionCallCredits(name: string, meta: unknown): MadeWithCredit[] {
+  if (name === CHARACTER_TOOL) return characterCredits(meta)
   if (name === MUSIC_TOOL) return [musicCredit(typeof meta === 'object' && meta !== null && 'model' in meta ? meta.model : undefined)]
   const tool = sessionToolCredit(name)
   return modelsCredits(name, meta) ?? (tool === undefined ? [] : [tool])
@@ -254,12 +271,13 @@ export function isGameWork(name: string): boolean {
 }
 
 /**
- * Whether a tool name names a project in its `project` argument: the game engines' tools and this plugin's tools do.
+ * Whether a tool name names a project in its `project` argument: the game engines' tools, the character tool, and this
+ * plugin's tools do.
  * @param name - the tool name as the Session calls it, or as a connected agent calls it.
  * @returns whether `project` is the folder of the game.
  */
 export function namesProject(name: string): boolean {
-  return ['godot_', 'unreal_', WASD_TOOL_PREFIX].some(prefix => name.startsWith(prefix))
+  return ['godot_', 'unreal_', CHARACTER_TOOL, WASD_TOOL_PREFIX].some(prefix => name.startsWith(prefix))
 }
 
 /** The tool a game credits under an id, such as a provider's id or the host of an add-on record's entry. */
@@ -299,13 +317,14 @@ export function providerToolCredit(provider: string): ToolCredit | undefined {
 }
 
 /**
- * The tools that a connected agent's successful tool call credits. An image, a sound effect, or a 3D model credits the
- * model that made it, which the result's metadata names, and a piece of music what the project's music record credits it
- * to ({@link connectedMusicCredit}).
+ * The tools that a connected agent's successful tool call credits. An image, a sound effect, a 3D model, or a character's
+ * drawings credit the models that made them, which the result's metadata names, and a piece of music what the project's
+ * music record credits it to ({@link connectedMusicCredit}).
  * @param result - the call, as WASD Engine's MCP server reports it.
  * @returns the tools, none for a provider no game credits.
  */
 export async function connectedCallCredits(result: Pick<GameMcpToolResult, 'provider' | 'tool' | 'args' | 'meta'>): Promise<MadeWithCredit[]> {
+  if (result.tool === CHARACTER_TOOL) return characterCredits(result.meta)
   if (result.tool === MUSIC_TOOL) return [await connectedMusicCredit(result.args.path)]
   const tool = providerToolCredit(result.provider)
   return modelsCredits(result.tool, result.meta) ?? (tool === undefined ? [] : [tool])

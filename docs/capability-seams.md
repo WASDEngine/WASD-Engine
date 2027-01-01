@@ -187,9 +187,12 @@ flowchart LR
   svc_godot["ctx.godot<br/>Godot game runs, tools, and Game tab Remote"]
   pkg_game_mcp["game-mcp"]
   svc_gameMcp["ctx.gameMcp<br/>MCP server of the game tools for other agents"]
+  svc_gameImages["ctx.gameImages<br/>Images for the tools of other game plugins"]
+  pkg_image_generation["image-generation"]
+  pkg_blender["blender"]
+  pkg_game_addons["game-addons"]
   pkg_wasd_plugins["wasd-plugins"]
   svc_wasdPlugins["ctx.wasdPlugins<br/>WASD Engine Plugins: Web export, releases, and site links"]
-  pkg_game_addons["game-addons"]
   svc_gameAddons["ctx.gameAddons<br/>Game add-ons: catalog, installs, and project guides"]
   pkg_game_engines["game-engines"]
   svc_gameEngines["ctx.gameEngines<br/>Choice and installation of the game engines"]
@@ -498,6 +501,7 @@ flowchart LR
   pkg_fs_ssh --> svc_fs
   pkg_game_addons --> svc_gameAddons
   pkg_game_engines --> svc_gameEngines
+  pkg_game_mcp --> svc_gameImages
   pkg_game_mcp --> svc_gameMcp
   pkg_game_tool_setup --> svc_toolSetup
   pkg_goal --> svc_goals
@@ -513,6 +517,7 @@ flowchart LR
   pkg_host_webserver --> svc_webServer
   pkg_im --> svc_im
   pkg_im_connector --> svc_imConnector
+  pkg_image_generation --> svc_gameImages
   pkg_inspector --> svc_inspector
   pkg_jobs --> svc_jobs
   pkg_jobs_local --> svc_jobs
@@ -679,6 +684,8 @@ flowchart LR
   svc_forge --> pkg_experimental_forge_session
   svc_forgeSession --> pkg_experimental_client_ui_forge
   svc_fs --> pkg_tool_fs
+  svc_gameImages --> pkg_blender
+  svc_gameImages --> pkg_game_addons
   svc_headlessStartup --> pkg_headless
   svc_hmr --> pkg_app_boot
   svc_im --> pkg_client_ui_im_connector
@@ -893,6 +900,7 @@ flowchart LR
 | `ctx.gameProjectController` | `core` | [`api-workspace-controller`](../packages/api/workspace-controller) | - | - | - | Creates a game project folder with a Git repository and reports whether first use must ask for one. |
 | `ctx.godot` | `service` | [`godot`](../packages/gamedev/godot) | - | - | - | Runs a Session's Godot game through LibGodot, serves the godot_* tools, the Game tab Remote, and the frame route, and resolves or installs the Godot runtime. |
 | `ctx.gameMcp` | `service` | [`game-mcp`](../packages/gamedev/game-mcp) | - | - | - | Serves the game tools that plugins provide to other agents on the computer over a loopback Streamable HTTP endpoint with a token, and runs their games in Sessions of their own. |
+| `ctx.gameImages` | `seam` | [`game-mcp`](../packages/gamedev/game-mcp) | [`image-generation`](../packages/gamedev/image-generation) | [`blender`](../packages/gamedev/blender), [`game-addons`](../packages/gamedev/game-addons) | - | Makes one image for a tool of another game plugin, such as a drawing of a character, within the places and the AI usage of the image tool's own calls, and is there only while the user has images on, so that a tool which needs images comes and goes with it. |
 | `ctx.wasdPlugins` | `service` | [`wasd-plugins`](../packages/gamedev/wasd-plugins) | - | - | - | Exports Godot games for the Web and releases them to the WASD Engine site as numbered versions with share links, through tools of every Session and of the game MCP server, and tells the window what each project released. |
 | `ctx.gameAddons` | `service` | [`game-addons`](../packages/gamedev/game-addons) | - | - | - | Lists the shipped catalog of curated Godot and Blender add-ons in the system prompt and installs one into a game project when the agent decides that the game needs it, through the game_addons tool of every Session and of the game MCP server, lists the installed add-ons' guides as skills of only that project's Sessions, and serves the Add-ons dialog's Remote. |
 | `ctx.gameEngines` | `service` | [`game-engines`](../packages/gamedev/game-engines) | - | - | - | Holds which game engines the user builds games with, Godot, Unreal Engine, or both, installs each chosen engine through the plugin that provides it, tells the engine plugins whose tools agents get, and serves the introduction's engine step and the row in Settings. |

@@ -1,7 +1,7 @@
 /**
  * Tools that follow their plugin's switch, in a Loader composition as the app mounts them: a change of the setting
- * reaches the running plugin, which gives its tools to Sessions and to connected agents or takes them from both. Each
- * tool is there once or not at all, however the MCP server comes and goes meanwhile.
+ * reaches the running plugin, which gives its tools to Sessions and to connected agents, and its service to other
+ * plugins, or takes them from all. Each tool is there once or not at all, however the MCP server comes and goes meanwhile.
  */
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -93,6 +93,7 @@ beforeEach(async () => {
             tools: () => [{ name: 'lamp_light', definition: light() }],
             status: () => Promise.resolve({ state: 'ready' }),
           }),
+          service: () => plugin.provide('lampLight', config.bright.get() ? 'bright' : 'dim'),
         })
       },
     },
@@ -224,12 +225,24 @@ describe('offerTools', () => {
     expect(await running).toEqual({ failed: false, text: 'The lamp is lit.' })
   }, TIMEOUT)
 
-  it('takes the tools away with the plugin', async () => {
+  it('gives other plugins its service while the switch is on, which then follows each setting', async () => {
+    await load({})
+    expect(ctx.get('lampLight')).toBeUndefined()
+    await save({ on: true })
+    expect(ctx.get('lampLight')).toBe('dim')
+    await save({ on: true, bright: true })
+    expect(ctx.get('lampLight')).toBe('bright')
+    await save({ on: false })
+    expect(ctx.get('lampLight')).toBeUndefined()
+  }, TIMEOUT)
+
+  it('takes the tools and the service away with the plugin', async () => {
     await serve()
     await load({ on: true })
     ctx.loader.remove(lamp)
     await ctx.loader.await()
     await vi.waitFor(() => { expect(sessionTools.descriptions()).toEqual([]) })
     expect(ctx.gameMcp.toolOwner('lamp_light')).toBeUndefined()
+    expect(ctx.get('lampLight')).toBeUndefined()
   }, TIMEOUT)
 })

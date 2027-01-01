@@ -70,6 +70,15 @@ const NOT_STARTED_CODES = {
   stopped: IMAGE_ERROR.notMade,
 } as const satisfies Record<NotStarted, ImageErrorCode>
 
+/**
+ * The error of a single image that did not start.
+ * @param reason - the runner's reason.
+ * @returns the error.
+ */
+export function notStarted(reason: NotStarted): ImageGenerationError {
+  return new ImageGenerationError(SINGLE_NOT_STARTED[reason], NOT_STARTED_CODES[reason])
+}
+
 /** What running a call needs from the plugin. */
 export interface RunHost {
   /** The WASD Engine image API. */
@@ -477,7 +486,7 @@ class CallRun {
     const [item] = spec.items
     const [outcome] = outcomes
     if (item === undefined || outcome === undefined) throw new ImageGenerationError(SINGLE_NOT_STARTED.stopped, IMAGE_ERROR.notMade)
-    if (outcome.status === 'not_started') throw new ImageGenerationError(SINGLE_NOT_STARTED[outcome.reason], NOT_STARTED_CODES[outcome.reason])
+    if (outcome.status === 'not_started') throw notStarted(outcome.reason)
     if (outcome.status !== 'made') {
       const error = this.#errors.get(item)
       if (error instanceof SaveFailure) {

@@ -42,11 +42,11 @@
   en: 4569c30d38d0009c
   zh: 3db1377eb0f3c532
 /deepseek-ai-dsh-model-generation/model-experience/tool-declarations/what-the-model-sees:
-  en: a73655536b3985d6
-  zh: c14f7723d735aea1
+  en: af192d9bd6834ca3
+  zh: 9572e386e77e9f71
 /deepseek-ai-dsh-model-generation/model-experience/tool-declarations/token-effect:
-  en: 44fcc522c0a4a6af
-  zh: 4ea4e2d806c10445
+  en: 90c160b9e89fe617
+  zh: df22b1a9689b91b6
 /deepseek-ai-dsh-model-generation/model-experience/tool-declarations/kv-cache-effect:
   en: 4ac237e10f3be971
   zh: 4f9ded55a429b3d8
@@ -63,8 +63,8 @@
   en: 49b9a70497a9d6bc
   zh: a38ada6d71b98d2c
 /deepseek-ai-dsh-model-generation/known-limitations-and-deferred-work:
-  en: 8376871d35965003
-  zh: 768745e3481f03fe
+  en: 1c946623c5cc637c
+  zh: 305ad0d718f43d65
 /deepseek-ai-dsh-model-generation/known-limitations-and-deferred-work/dev-note:
   en: 283832ad58fa125a
   zh: 2549524cc3d2e026

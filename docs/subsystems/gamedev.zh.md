@@ -13,7 +13,7 @@ WASDEngine 的 patch 文件 [`game-tools.cordis.patch.yml`](../../packages/bundl
 | `ambientcg` | [`@deepseek-ai/dsh-ambientcg`](../../packages/gamedev/ambientcg/README.zh.md) | 原生 `ambientcg_search`、`ambientcg_asset` 与 `ambientcg_download` | 无：由 Host 请求 ambientCG API，下载素材的压缩包，并写入从中解出的贴图图片 |
 | `blender` | [`@deepseek-ai/dsh-blender`](../../packages/gamedev/blender/README.zh.md) | MCP 服务器 `wasd_blender` 提供的 `mcp__wasd_blender__<tool>` | 每个调用的 Session 一个 Python 工作进程：插件下载的 WASD Engine 自有运行时或托管虚拟环境中的 `bpy` 模块，或以后台模式运行的已安装 Blender |
 | `elevenlabs` | [`@deepseek-ai/dsh-elevenlabs`](../../packages/gamedev/elevenlabs/README.zh.md) | 原生 `elevenlabs_voices`、`elevenlabs_speech`、`elevenlabs_sound_effect`、`elevenlabs_music`、`elevenlabs_clone_voice` 与 `elevenlabs_delete_voice` | 无：由 Host 用账号令牌请求 WASDEngine API，同时最多请求 `maxConcurrent` 个声音，并剪裁、统一响度和写入音频文件 |
-| `game-addons` | [`@deepseek-ai/dsh-game-addons`](../../packages/gamedev/game-addons/README.zh.md) | 原生 `game_addons`，以及以技能形式提供的项目扩展使用指南 | 无：由 Host 下载并解压扩展压缩包、编辑 `project.godot`，并通过 `godot` 行导入项目 |
+| `game-addons` | [`@deepseek-ai/dsh-game-addons`](../../packages/gamedev/game-addons/README.zh.md) | 原生 `game_addons`、`game_create_human` 和 `game_create_character`，以及以技能形式提供的项目扩展使用指南 | 无：由 Host 下载并解压扩展压缩包、编辑 `project.godot`，并通过 `godot` 行导入项目 |
 | `godot` | [`@deepseek-ai/dsh-godot`](../../packages/gamedev/godot/README.zh.md) | 原生 `godot_*` 工具与 `godot` 系统提示词分节，在用户[用 Godot 制作游戏](#game-engines)时提供 | 每个 Session 一个游戏进程：承载 LibGodot 的 `godot_runner` |
 | `image-generation` | [`@deepseek-ai/dsh-image-generation`](../../packages/gamedev/image-generation/README.zh.md) | 原生 `image_generate` | 无：由 Host 用账号令牌请求 WASDEngine API，同时最多请求 `maxConcurrent` 张图像，并用 sharp 抠图、调整尺寸、转换和写入图像文件，以及绘制整套图像的总览图 |
 | `model-generation` | [`@deepseek-ai/dsh-model-generation`](../../packages/gamedev/model-generation/README.zh.md) | 原生 `model_generate`，在用户开启 3D 模型之后 | 无：由 Host 用 sharp 调整图像，用账号令牌在 WASDEngine API 启动模型，查看进度直到完成，再下载并写入 `.glb` 文件 |
@@ -334,9 +334,11 @@ record    u32 LE image length, u16 LE width, u16 LE height, u32 LE seq, PNG or J
 <a id="game-add-ons"></a>
 ## 游戏扩展
 
-`game-addons` 行挂载 [`@deepseek-ai/dsh-game-addons`](../../packages/gamedev/game-addons/README.zh.md)。其目录为每个扩展保存一个文件夹，内含 `addon.json` 与 `SKILL.md`：前者是固定某个发布版本的压缩包 URL、SHA-256 与大小的条目，后者是该扩展的使用指南。插件启动时加载并检查整个目录。无论项目中有什么，每个 Session 都看到两个固定的工具 `game_addons` 与 `game_create_human` 和一个系统提示词部分 `game-addons`，因此在用户开启或关闭某个扩展之前，已缓存的前缀保持不变；指南只会以技能形式出现在使用该扩展的项目中。
+`game-addons` 行挂载 [`@deepseek-ai/dsh-game-addons`](../../packages/gamedev/game-addons/README.zh.md)。其目录为每个扩展保存一个文件夹，内含 `addon.json` 与 `SKILL.md`：前者是固定某个发布版本的压缩包 URL、SHA-256 与大小的条目，后者是该扩展的使用指南。插件启动时加载并检查整个目录。无论项目中有什么，每个 Session 都看到三个固定的工具 `game_addons`、`game_create_human` 与 `game_create_character` 和一个系统提示词部分 `game-addons`，因此在用户开启或关闭某个扩展之前，已缓存的前缀保持不变；指南只会以技能形式出现在使用该扩展的项目中。
 
 一次 `game_create_human` 调用会根据项目描述文件识别引擎。Unreal 优先使用本机已有面部绑定和高分辨率纹理的 MetaHuman 预设。Godot 和 Unreal 的自动回退流程都通过 Blender 插件使用 MakeHuman 扩展。两种方式均无需 Epic 账号。所有者还可以在设置中启用[通过 Epic 处理自带 MetaHuman 预设](../../packages/gamedev/unreal/README.zh.md)的选项。[游戏扩展](../../packages/gamedev/game-addons/README.zh.md)说明了输入参数和导入行为。
+
+一次 `game_create_character` 调用根据描述或图片制作其他外观的直立角色，例如怪物或机器人，并绑定骨骼。`image-generation` 行让账号服务画出角色的各个侧面，`blender` 行在用户的电脑上根据[图稿](../../packages/gamedev/blender/README.zh.md#characters)构建模型并绑定骨骼，项目的引擎以导入人物的方式将其导入。它的骨骼使用扩展的动画片段所驱动的名称。
 
 | 步骤 | 内容 |
 |---|---|
@@ -476,7 +478,7 @@ record    u32 LE image length, u16 LE width, u16 LE height, u32 LE seq, PNG or J
 | `graphics_review` | `graphics`，通过 [`src/mcp.ts`](../../packages/gamedev/graphics-review/src/mcp.ts) 中的 `graphicsReviewMcpProvider` | 会话自身的工具定义，无需会话；图片为绝对路径，审查在账号的模型路由上运行，由账号付费 |
 | `devlog_add` | `devlog`，通过 [`src/mcp.ts`](../../packages/gamedev/devlog/src/mcp.ts) 中的 `devlogMcpProvider` | 会话的工具加上 `project`（游戏项目文件夹的绝对路径），无需会话；媒体路径为绝对路径或相对于该文件夹的路径，会话的工具与这个工具逐条写入每个项目的条目 |
 | `audio_search`、`audio_review` | `audio`，经由 [`src/mcp.ts`](../../packages/gamedev/game-audio/src/mcp.ts) 中的 `audioMcpProvider` | Session 自身的工具定义，在已连接 agent 于其指定的绝对路径 `project` 中的 Session 里运行；除表格中由 Host 测量的 `.wav` 文件外，由 WASD Engine 窗口测量声音，图像以 PNG 字节返回 |
-| `game_addons`, `game_create_human` | `game`，经由 [`src/mcp.ts`](../../packages/gamedev/game-addons/src/mcp.ts) 中的 `gameAddonMcpProvider` | Session 自身的工具定义，不需要 Session；项目以绝对路径的文件夹指定，智能体用 `guide` 动作阅读指南，用 `api` 动作阅读扩展的声明 |
+| `game_addons`, `game_create_human`, `game_create_character` | `game`，经由 [`src/mcp.ts`](../../packages/gamedev/game-addons/src/mcp.ts) 中的 `gameAddonMcpProvider` | Session 自身的工具定义，不需要 Session；项目以绝对路径的文件夹指定，智能体用 `guide` 动作阅读指南，用 `api` 动作阅读扩展的声明 |
 | `wasd_export_web`、`wasd_export_desktop`、`wasd_export_mobile`、`wasd_record_preview`、`wasd_release_game`、`wasd_multiplayer_*`、`wasd_lobby_stats`、`wasd_server_*` | `wasd`，经由 [`src/tools.ts`](../../packages/gamedev/wasd-plugins/src/tools.ts) 中的 `wasdMcpProvider` 与 [`src/multiplayer-tools.ts`](../../packages/gamedev/wasd-plugins/src/multiplayer-tools.ts) 中的 `multiplayerMcpTools` | Session 自身的工具定义；`project`、`preview_image` 与 `preview_gif` 是绝对路径。导出与多人联机工具不需要 Session；录制以及为缺少预览的游戏录制预览的发布，会在该连接智能体对应此项目的 Session 中运行游戏，录制把静态图作为图像字节返回，发布到 WASD Engine 已登录的网站。发布还接受 `model`，即该智能体自身 AI 模型的名称，`create_game_project` 与 `godot_run` 也接受它：游戏页面会把它与制作游戏的工具和插件一起列出，在智能体指明模型之前，由其所在应用的名称代替。连接的智能体用过的工具及其指明的模型，经由 `game-mcp/tool-result` 与 `game-mcp/project-created` 记入制作信息。服务器的购买或更改会返回网站的确认页面，支持 URL 征询的客户端会把它展示给用户 |
 | `feedback_send` | `feedback`，经由 [`src/mcp.ts`](../../packages/gamedev/agent-feedback/src/mcp.ts) 中的 `feedbackMcpProvider` | Session 自身带有 `model` 的工具定义，不需要 Session；提供方加入调用方 agent 的客户端，反馈发送到 WASD Engine 已登录的网站 |
 | `agent_send`、`agent_wait`、`agent_stop` | `agent`，经由 [`src/tools.ts`](../../packages/gamedev/agent-tasks/src/tools.ts) 中的 `taskProvider` | 只供已连接 agent 使用的工具，在绝对路径 `project` 指定的游戏项目中把[任务](#tasks-for-wasd-engines-agent)交给 WASD Engine 自己的 agent；该 agent 的工作由账号付费 |
@@ -649,7 +651,7 @@ Source: [`packages/gamedev/devlog/src/index.ts`](../../packages/gamedev/devlog/s
 
 ### `ctx.gameAddons` — `GameAddons`
 
-Owner of the add-on catalog, the `game_addons` and `game_create_human` tools, the `game-addons` system prompt section, the add-on guides' skill provider, the user's add-on switches, and the `gameAddons` Remote.
+Owner of the add-on catalog, the `game_addons`, `game_create_human`, and `game_create_character` tools, the `game-addons` system prompt section, the add-on guides' skill provider, the user's add-on switches, and the `gameAddons` Remote.
 
 ```ts cordis-catalog
 /**
@@ -831,6 +833,26 @@ async madeWith(folder: string, signal: AbortSignal): Promise<GameEngineId | unde
 ```
 
 Source: [`packages/gamedev/game-engines/src/index.ts`](../../packages/gamedev/game-engines/src/index.ts)
+
+<a id="ctxgameimages--gameimages"></a>
+
+### `ctx.gameImages` — `GameImages`
+
+Images that the image plugin makes for the tools of other game plugins, such as the drawings of a character. The service is there only while the user has images on, so a tool that needs them comes and goes with it.
+
+```ts cordis-catalog
+/**
+ * Make one image. The signed-in account pays for it, and it shares the places, the waits, and the retries of the image
+ * tool's own calls. A tool call that got the service goes on drawing when the user turns images off meanwhile.
+ * @param request - the image.
+ * @param signal - cancels the request; an image that arrived by then still comes back.
+ * @returns the image, or why the image service declined it.
+ * @throws the image tool's own error and code for any other failure, such as `IMAGE_USAGE_LIMIT`.
+ */
+draw(request: DrawImageRequest, signal: AbortSignal): Promise<DrawImageResult>
+```
+
+Source: [`packages/gamedev/game-mcp/src/provider.ts`](../../packages/gamedev/game-mcp/src/provider.ts)
 
 <a id="ctxgamemcp--gamemcpserver"></a>
 
@@ -1785,6 +1807,30 @@ Ask whether an Unreal project can take a rigged GLB, before one is built for it.
  */
 'game-mcp/check-unreal-human'(projectDir: string, name: string, built: boolean, convert: boolean, signal: AbortSignal): Promise<void>
 ```
+
+Source: [`packages/gamedev/game-mcp/src/provider.ts`](../../packages/gamedev/game-mcp/src/provider.ts)
+
+<a id="game-mcpmake-character--serial"></a>
+
+#### `game-mcp/make-character` — serial
+
+Make a rigged character from drawings that the image plugin makes and the host's Blender worker turns into a model. The same request again goes on with the drawings that an earlier one left. It rejects while the user has images off.
+
+```ts cordis-catalog
+/**
+ * Make a rigged character from drawings that the image plugin makes and the host's Blender worker turns into a
+ * model. The same request again goes on with the drawings that an earlier one left. It rejects while the user has
+ * images off.
+ * @mode serial
+ * @param files - where its files go.
+ * @param spec - the requested character.
+ * @param exec - the original tool call, including its cancellation and Session.
+ * @returns the model's measurements once its files are there, absent without a Blender provider.
+ */
+'game-mcp/make-character'(files: CharacterFiles, spec: CharacterSpec, exec: ToolRunContext): Promise<MakeCharacterResult | undefined>
+```
+
+Types: [ToolRunContext](tools.zh.md)
 
 Source: [`packages/gamedev/game-mcp/src/provider.ts`](../../packages/gamedev/game-mcp/src/provider.ts)
 
