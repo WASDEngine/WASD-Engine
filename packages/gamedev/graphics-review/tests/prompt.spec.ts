@@ -80,7 +80,8 @@ const SEEN = 'The reviewer sees it at up to 1568 pixels on the long edge and abo
 
 /** One tool of each WASD Engine plugin that the reviewer may name, by the names a Session calls them. */
 const EVERY_TOOL = [
-  'polyhaven_search', 'ambientcg_search', 'image_generate', 'mcp__wasd_blender__execute_python', 'reference_search', 'game_addons',
+  'polyhaven_search', 'ambientcg_search', 'image_generate', 'model_generate', 'mcp__wasd_blender__execute_python', 'reference_search',
+  'game_addons',
 ]
 
 /** A host for building the tool's declaration under the default limits, which these specs read and never call. */
@@ -187,8 +188,11 @@ describe('the graphics review in the agents\' instructions', () => {
     expect(prompt).toContain('- ambientcg_* (ambientCG): more than 2,000 free CC0 PBR materials, with decals, leaf atlases, and HDRI skies, for surfaces that Poly Haven lacks.')
     expect(prompt).toContain('- image_generate: concept art, sprites, textures, UI pieces, icons, and backgrounds, made from '
       + 'references, a whole set in one call with transparent backgrounds and exact sizes. Prefer it to drawing 2D art in code.')
+    expect(prompt).toContain('- model_generate: a textured 3D model of one creature, character, statue, or ornate prop, made from an image in about ten '
+      + 'minutes. Suggest it only for the few models that matter most, when they look built from simple shapes.')
     expect(prompt).toContain('- reference_search: references for a style or subject before redoing art.')
-    const order = ['- polyhaven_* (Poly Haven):', '- ambientcg_* (ambientCG):', '- image_generate:', '- Blender:'].map(item => prompt.indexOf(item))
+    const order = ['- polyhaven_* (Poly Haven):', '- ambientcg_* (ambientCG):', '- image_generate:', '- model_generate:', '- Blender:']
+      .map(item => prompt.indexOf(item))
     expect(order.every((at, index) => at > 0 && (index === 0 || at > (order[index - 1] ?? 0)))).toBe(true)
     expect(prompt).toContain('- game_addons installs tested add-ons, by id:\n  - sky3d (Godot): day and night sky')
     expect(reviewerPrompt([], EVERY_TOOL)).not.toContain('game_addons installs')
@@ -253,7 +257,7 @@ describe('the graphics review in the agents\' instructions', () => {
     const bare = reviewerPrompt([], ['graphics_review', 'read', 'godot_screenshot'])
     expect(bare).toContain('each game is a Godot 4.8 project. The agent sends you one image')
     expect(bare).toContain('For each note, say how to make the change with WASD Engine\'s tools:\n- Godot: WorldEnvironment')
-    expect(bare).not.toMatch(/polyhaven|ambientcg|image_generate|Blender|reference_search|preferring|game_addons/u)
+    expect(bare).not.toMatch(/polyhaven|ambientcg|image_generate|model_generate|Blender|reference_search|preferring|game_addons/u)
     // Without Poly Haven, ambientCG comes first.
     const some = reviewerPrompt([], ['ambientcg_search', 'ambientcg_download', 'image_generate'])
     expect(some).toContain('each game is a Godot 4.8 project, and the agent also has image generation. The agent sends you')

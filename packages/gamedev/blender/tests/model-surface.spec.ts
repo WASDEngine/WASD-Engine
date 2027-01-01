@@ -29,9 +29,9 @@ it('names the server wasd_blender, so the model calls mcp__wasd_blender__<tool>'
   expect(BLENDER_SERVER_NAME).toBe('wasd_blender')
 })
 
-it('tells connected agents to make the game\'s 3D models that they do not download in Blender, level pieces included, rather than from primitives built in code', () => {
-  expect(BLENDER_GAME_MCP_DESCRIPTION).toBe('Build .glb models from short Python scripts, with shapes, bevels, and baked '
-    + 'textures that code-built primitives cannot match. Make every model the player sees here unless downloaded, level pieces included.')
+it('tells connected agents to make the game\'s 3D models that they neither download nor generate in Blender, level pieces included, rather than from primitives built in code', () => {
+  expect(BLENDER_GAME_MCP_DESCRIPTION).toBe('Build .glb models from short Python scripts, with bevels and baked textures that code-built primitives '
+    + 'cannot match. Make every model the player sees here, level pieces too, unless downloaded or generated.')
 })
 
 it('keeps the instructions within 6100 characters and names every tool the server provides', () => {

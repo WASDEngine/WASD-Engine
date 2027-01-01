@@ -1,20 +1,24 @@
-# WASDEngine fork: the ambientCG, Blender, ElevenLabs, Nano Banana image generation, and Poly Haven game tools and the
-# game add-ons, on in every Web and Desktop profile, the Game tools tabs of Settings and the Plugins page that list
-# them, the game engines Godot and Unreal Engine, and the MCP server through which other agents on this computer use
-# them (wasdengine/FORK.md). Each application row starts without its application installed and reports setup steps
-# through its tools; `ambientcg` and `polyhaven` need no installation and make no request until their first tool call,
-# and `elevenlabs` and `image-generation` make their audio and images through the WASDEngine API origin (the same
-# expression as deepseek-account's inferenceOrigin in
+# WASDEngine fork: the ambientCG, Blender, ElevenLabs, Kandinsky3D 3D model generation, Nano Banana image generation, and
+# Poly Haven game tools and the game add-ons, on in every Web and Desktop profile, the Game tools tab of the Plugins
+# page and the switches of Settings › General that turn them on and off, the game engines Godot and Unreal Engine, and
+# the MCP server through which other agents on this computer use them (wasdengine/FORK.md). Each application row starts without its application installed
+# and reports setup steps through its tools; `ambientcg` and `polyhaven` need no installation and make no request until
+# their first tool call, and `elevenlabs`, `image-generation`, and `model-generation` make their audio, images, and 3D
+# models through the WASDEngine API origin (the same expression as deepseek-account's inferenceOrigin in
 # packages/bundle/base/wasdengine/gateway.cordis.patch.yml), which charges them to the signed-in account;
 # `image-generation` keeps under `dataRoot`, for 7 days, the images as generated of the images it changed and the
-# pictures of sets outside game projects.
+# pictures of sets outside game projects. Settings › General turns images, 3D models, music, sound effects, and voices
+# on and off in the configuration of these three rows, which set none of them here: each starts at its plugin's default,
+# so a release that changes a default, such as that of 3D models, which is off, changes it for everyone who never chose.
+# A user's choice copies the row's whole configuration into the profile, which then keeps what this file says of the row
+# today: give a new setting of these rows its default in the plugin.
 # `game-addons` reads the add-on catalog shipped beside this file in `addons/`, serves the bundled `game-look` and
 # `game-ui` skills as guides that go with it (`guides`),
 # downloads an add-on when one is installed, and the ones of WASD Engine's own tools in their set-up (`game-tool-setup`), and
 # keeps its archives under `dataRoot`; Blender add-ons unpack into
 # `blenderStore`, which the `blender` row's `addonStore` names for its workers. A profile patch turns a row off with
 # `- id: <row>` and `disabled: true`, which the Plugins
-# page's Game tools tab writes. `ui-game-tools` mounts the tabs' browser half. `game-mcp` listens on
+# page's Game tools tab writes. `ui-game-tools` mounts the browser half of that tab and of the switches. `game-mcp` listens on
 # 127.0.0.1:9273, keeps its token and the connected agents' Sessions under `dataRoot`, and ends the result of
 # `create_game_project` with `newGameGuidance`; `ui-game-mcp` mounts its browser half, the sign-in dialog's setup
 # panel. `agent-tasks` lets those agents give WASD Engine's own agent a task in a game project (`agent_send`), get its
@@ -105,6 +109,11 @@
       name: '@deepseek-ai/dsh-unreal'
       config:
         dataRoot: !!js dshHomePath('unreal')
+    - id: model-generation
+      name: '@deepseek-ai/dsh-model-generation'
+      config:
+        apiOrigin: !!js >-
+          ctx.get('launchEnvironment')?.getFrom('WASDENGINE_ORIGIN', ['process', 'user-env'])?.value || 'https://api.wasdengine.com'
     - id: image-generation
       name: '@deepseek-ai/dsh-image-generation'
       config:

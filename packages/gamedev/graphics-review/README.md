@@ -147,7 +147,7 @@ A result is `Graphics review of <path>:`, the review in Markdown, and a closing 
 
 #### Token effect
 
-A review is up to about 300 words, and the closing line about 160 characters. The request itself, which never enters the conversation, carries the reviewer's instructions, up to about 6,900 characters, fewer when the agent lacks some of the tools they name, plus about 80 per catalog add-on that agents may use, the image, and, in a later review, the text of the review before.
+A review is up to about 300 words, and the closing line about 160 characters. The request itself, which never enters the conversation, carries the reviewer's instructions, up to about 7,200 characters, fewer when the agent lacks some of the tools they name, plus about 80 per catalog add-on that agents may use, the image, and, in a later review, the text of the review before.
 
 #### KV Cache effect
 
@@ -170,7 +170,7 @@ These limits define what the review offers; they are current package constraints
 <details>
 <summary>Working context for maintainers — click to expand</summary>
 
-The reviewer's instructions name WASD Engine's tools in words, not by tool name, except for tools whose names connected agents and the Session share, such as `image_generate` and `game_addons`, and Blender's `build_models`, which they name without a prefix, as Blender's own guide does, because the Session calls Blender's tools as `mcp__wasd_blender__<tool>` and connected agents as `blender_<tool>`.
+The reviewer's instructions name WASD Engine's tools in words, not by tool name, except for tools whose names connected agents and the Session share, such as `image_generate`, `model_generate`, and `game_addons`, and Blender's `build_models`, which they name without a prefix, as Blender's own guide does, because the Session calls Blender's tools as `mcp__wasd_blender__<tool>` and connected agents as `blender_<tool>`.
 
 The package takes `HarnessError` from `@deepseek-ai/dsh-llm`, which re-exports the class of `@deepseek-ai/dsh-error`, so it needs no dependency of its own on `@deepseek-ai/dsh-error`.
 

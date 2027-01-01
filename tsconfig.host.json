@@ -445,6 +445,7 @@
     { "path": "./packages/gamedev/ambientcg" },
     { "path": "./packages/gamedev/elevenlabs" },
     { "path": "./packages/gamedev/image-generation" },
+    { "path": "./packages/gamedev/model-generation" },
     { "path": "./packages/gamedev/art-references" },
     { "path": "./packages/gamedev/graphics-review" },
     { "path": "./packages/gamedev/devlog/tsconfig.host.json" },

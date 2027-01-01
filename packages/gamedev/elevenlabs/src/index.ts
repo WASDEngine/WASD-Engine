@@ -8,17 +8,18 @@
  * approval prompt. The audio comes from the WASD Engine API at `apiOrigin`, which makes it with ElevenLabs or on WASD
  * Engine's own servers and charges it to the signed-in account's plan, so the tools need a signed-in account and no
  * ElevenLabs key. Each piece of music saved in a game project goes in that project's music record with the model that
- * composed it. Activation makes no request.
+ * composed it. `voice`, `soundEffects`, and `music`, which the switches of Settings › General change while the app runs,
+ * each withdraw the tools of their kind from every agent. Activation makes no request.
  *
  * Function plugin: named exports `name`, `inject`, `Config`, and `apply`.
  * @module @deepseek-ai/dsh-elevenlabs
  */
-import type { Context } from '@deepseek-ai/cordis'
+import type { Context, Volatile } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
 import type {} from '@deepseek-ai/dsh-deepseek-account'
 import type {} from '@deepseek-ai/dsh-attachment'
-import { accountAccess, createLimiter, gatewayOrigin, modelSeesImages, sessionFiles } from '@deepseek-ai/dsh-game-mcp/kit'
+import { accountAccess, createLimiter, gatewayOrigin, modelSeesImages, offerTools, sessionFiles } from '@deepseek-ai/dsh-game-mcp/kit'
 import type {} from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-user-approval'
 import type {} from '@deepseek-ai/dsh-working-directory'
@@ -28,6 +29,7 @@ import { elevenLabsMcpProvider } from './mcp.ts'
 import { MusicRecords } from './music-record.ts'
 import { FINISH_MARGIN_MS } from './sound-effect.ts'
 import { LOUDNESS_RANGE } from './sound-set.ts'
+import { AUDIO_SWITCHES, type AudioSwitch } from './switches.ts'
 import { elevenLabsToolDefinitions, type CloneConsent, type ElevenLabsToolHost, type ElevenLabsToolSurface } from './tools.ts'
 
 export type * from './types.ts'
@@ -47,8 +49,17 @@ export const inject = ['tools', 'workingDirectory']
  */
 const ANSWER_MARGIN_MS = 60_000
 
-/** Deployment configuration of the ElevenLabs tools. */
+/** Configuration of the ElevenLabs tools. */
 export interface Config {
+  /**
+   * Give agents the tools that find voices, speak, and clone and delete the user's voices. The Voice switch in Settings ›
+   * General changes it while the app runs.
+   */
+  voice: Volatile<boolean>
+  /** Give agents the tool that makes sound effects. The Sound Effects switch in Settings › General changes it while the app runs. */
+  soundEffects: Volatile<boolean>
+  /** Give agents the tool that composes music. The Music switch in Settings › General changes it while the app runs. */
+  music: Volatile<boolean>
   /** Origin of the WASD Engine API, the inference origin that the account sign-in releases its token to. */
   apiOrigin: string
   /** Time limit of one `elevenlabs_voices` call. */
@@ -80,8 +91,14 @@ export interface Config {
   defaultLoudness: number
 }
 
+/** The configuration as a profile writes it, before the Loader turns the switches into references. */
+export type ConfigInput = Partial<Omit<Config, AudioSwitch>> & Partial<Record<AudioSwitch, boolean>>
+
 /** Validates the configuration when the plugin loads. */
-export const Config: z<Partial<Config>, Config> = z.object({
+export const Config: z<ConfigInput, Config> = z.object({
+  voice: z.boolean().default(true).volatile(),
+  soundEffects: z.boolean().default(true).volatile(),
+  music: z.boolean().default(true).volatile(),
   apiOrigin: z.string().pattern(/^https?:\/\/\S+$/u).default('https://api.wasdengine.com'),
   searchTimeoutMs: z.natural().min(1).max(MAX_TIMER_DELAY_MS).default(30_000),
   generationTimeoutMs: z.natural().min(1).max(MAX_TIMER_DELAY_MS - FINISH_MARGIN_MS).default(210_000),
@@ -135,7 +152,7 @@ function sessionSurface(ctx: Context): ElevenLabsToolSurface {
 }
 
 /**
- * Register the ElevenLabs tools for this plugin's lifetime, and offer them to WASD Engine's MCP server while it runs.
+ * Offer the tools of every switch that is on to every Session and to WASD Engine's MCP server while it runs.
  * @param ctx - plugin context with the tool registry and the working directory service.
  * @param config - validated configuration.
  * @throws Error when `apiOrigin` is not an HTTP or HTTPS origin, or when `batchTimeoutMs` leaves no time to start a
@@ -171,9 +188,10 @@ export function apply(ctx: Context, config: Config): void {
       ctx.logger.warn(`elevenlabs: could not update a project's music record: ${error instanceof Error ? error.message : String(error)}`)
     }),
   }
-  for (const definition of elevenLabsToolDefinitions(host, sessionSurface(ctx))) ctx.tools.register(definition)
-  // Agents connected through WASD Engine's MCP server get the same tools.
-  ctx.inject(['gameMcp'], (inner) => {
-    inner.effect(() => inner.gameMcp.provide(elevenLabsMcpProvider(host)), 'elevenlabs: game MCP tools')
+  const on = (): ReadonlySet<AudioSwitch> => new Set(AUDIO_SWITCHES.filter(name => config[name].get()))
+  offerTools(ctx, {
+    on: () => on().size > 0,
+    session: () => elevenLabsToolDefinitions(host, sessionSurface(ctx), on()),
+    connected: () => elevenLabsMcpProvider(host, on()),
   })
 }

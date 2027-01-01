@@ -38,10 +38,11 @@ The WASDEngine overlay [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasd
     dataRoot: !!js dshHomePath('image-generation')
 ```
 
-The Plugins page's Game tools tab lists the row as Nano Banana, and its switch turns it off with `- id: image-generation` and `disabled: true` in the profile patch. Activation makes no request; it deletes what the data folder kept longer than `keepDays`. A relative `dataRoot` fails the plugin load, as does a `batchTimeoutMs` that does not exceed `generationTimeoutMs` by more than 30 s. The plugin needs the `tools` and `workingDirectory` services; each call reads the account token of the `deepseekAccount` service, a result's picture goes to the caller's model through the `attachments` service when the model accepts images, and with the `gameMcp` service of [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.md) it offers its tool to connected agents.
+`enabled`, whose switch is **Image** in Settings › General ([`ui-game-tools`](../ui-game-tools/README.md#ai-models)), decides whether agents have the tool, and the plugin follows it while it runs: off, neither Sessions nor connected agents have the tool, a call that names it fails before any request, and a call that was already making images finishes them. Activation makes no request; it deletes what the data folder kept longer than `keepDays`. A relative `dataRoot` fails the plugin load, as does a `batchTimeoutMs` that does not exceed `generationTimeoutMs` by more than 30 s. The plugin needs the `tools` and `workingDirectory` services; each call reads the account token of the `deepseekAccount` service, a result's picture goes to the caller's model through the `attachments` service when the model accepts images, and with the `gameMcp` service of [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.md) it offers its tool to connected agents.
 
 | Field | Default | Meaning |
 |---|---|---|
+| `enabled` | `true` | Whether agents have the tool; a change applies while the plugin runs |
 | `apiOrigin` | `https://api.wasdengine.com` | Origin of the WASD Engine API; the account sign-in releases its token only to its `inferenceOrigin`, so the two must match |
 | `dataRoot` | required | Absolute data folder: in `raw/<time>/`, the images as generated of the images the tool changed and the images that were made but could not be saved; in `sheets/`, the pictures of sets outside a game project |
 | `generationTimeoutMs` | `330000` | Time limit of one generation: how long a request waits for the API's answer, not for the image's download; the API waits up to 300 s for Google |
@@ -109,7 +110,7 @@ The WASD Engine API charges each image to the AI usage of the account's plan at 
 <a id="plugin-icon"></a>
 ### Plugin icon
 
-The Game tools tabs ([`ui-game-tools`](../ui-game-tools/README.md)) show the package's [`icon.svg`](icon.svg), which `package.json` names as `icon`. Google marks Nano Banana with the banana emoji, as on the Gemini app's Create images button, and has no other Nano Banana logo, so the file embeds Google's own drawing of that emoji unaltered in a 36 × 36 canvas: `2D/svg/emoji_u1f34c.svg` of [Noto Emoji](https://github.com/googlefonts/noto-emoji), at the commit that the file's comment names, © 2013 Google, under the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0), which also covers `icon.svg`. Nano Banana and Gemini are trademarks of Google LLC. WASD Engine is not affiliated with, made by, or endorsed by Google.
+The Plugins page's Game tools tab ([`ui-game-tools`](../ui-game-tools/README.md)) lists the package as Nano Banana while its row is off or failed to start, with the [`icon.svg`](icon.svg) that `package.json` names as `icon`. Google marks Nano Banana with the banana emoji, as on the Gemini app's Create images button, and has no other Nano Banana logo, so the file embeds Google's own drawing of that emoji unaltered in a 36 × 36 canvas: `2D/svg/emoji_u1f34c.svg` of [Noto Emoji](https://github.com/googlefonts/noto-emoji), at the commit that the file's comment names, © 2013 Google, under the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0), which also covers `icon.svg`. Nano Banana and Gemini are trademarks of Google LLC. WASD Engine is not affiliated with, made by, or endorsed by Google.
 
 -----
 
@@ -123,7 +124,7 @@ Each image is one JSON object posted to `POST /v1/images/generate` on `apiOrigin
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Config, the account token, the limiter, tool registration, the game MCP provider, and the sweep of the data folder |
+| [`src/index.ts`](src/index.ts) | Config, the account token, the limiter, the tool for Sessions and for connected agents while it is on, and the sweep of the data folder |
 | [`src/api.ts`](src/api.ts) | The API client, its error wording, and what each failure means for the set runner |
 | [`src/errors.ts`](src/errors.ts) | The tool's error class and the codes of its failures |
 | [`src/spec.ts`](src/spec.ts) | The parameters and the step that turns a call's arguments into its items, or refuses the call before any request |
@@ -159,7 +160,7 @@ These pages cover the MCP server that offers the tool to other agents and how th
 
 #### What the model sees
 
-The Session's agent sees `image_generate` with `items`, `folder`, `style`, `prompt`, `path`, `images`, `match_first`, `aspect_ratio`, `size`, `transparent`, `width`, `height`, `margin`, `sheet`, `sheet_small`, `sheet_color`, and `replace`, none of them required. The description names the kinds of game art, UI art, and textures the tool makes, but no model, says to make every image of a set in one call with the shared look in `style` and references in `images`, how many it makes at a time, that it returns one numbered picture, never to send one call per image, that `transparent`, `width`, and `height` leave icons, sprites, and UI pieces nothing to edit, how to ask for a texture and make it seamless with a short Pillow script, run with the Python of `load_workspace_dependencies` where that tool exists and otherwise with the user's Python if it has Pillow, or else after the user installs Pillow, and to judge the images from the picture and make again only those that fall short. The `items` text says how many images a set holds. A connected agent sees the same tool, with its files named by absolute path, the provider's line in the server instructions, and, when it searches the plugin, its guide, which repeats that a set is one call, names the folder `reference_save` fills, says when to use `match_first`, `sheet_small`, and `sheet_color`, to look at the picture and make again only what falls short before giving the picture's file to `graphics_review`, and to use a script of its own, such as one with Pillow, only for edits the tool does not do. No text the model sees says what an image costs, so the agent makes what the game needs; only the failure once the account's AI usage is used up asks it to tell the user how to get more.
+While images are on, the Session's agent sees `image_generate` with `items`, `folder`, `style`, `prompt`, `path`, `images`, `match_first`, `aspect_ratio`, `size`, `transparent`, `width`, `height`, `margin`, `sheet`, `sheet_small`, `sheet_color`, and `replace`, none of them required. The description names the kinds of game art, UI art, and textures the tool makes, but no model, says to make every image of a set in one call with the shared look in `style` and references in `images`, how many it makes at a time, that it returns one numbered picture, never to send one call per image, that `transparent`, `width`, and `height` leave icons, sprites, and UI pieces nothing to edit, how to ask for a texture and make it seamless with a short Pillow script, run with the Python of `load_workspace_dependencies` where that tool exists and otherwise with the user's Python if it has Pillow, or else after the user installs Pillow, and to judge the images from the picture and make again only those that fall short. The `items` text says how many images a set holds. A connected agent sees the same tool, with its files named by absolute path, the provider's line in the server instructions, and, when it searches the plugin, its guide, which repeats that a set is one call, names the folder `reference_save` fills, says when to use `match_first`, `sheet_small`, and `sheet_color`, to look at the picture and make again only what falls short before giving the picture's file to `graphics_review`, and to use a script of its own, such as one with Pillow, only for edits the tool does not do. No text the model sees says what an image costs, so the agent makes what the game needs; only the failure once the account's AI usage is used up asks it to tell the user how to get more.
 
 #### Token effect
 
@@ -167,7 +168,7 @@ The Session's declaration comes to about 5,500 characters of JSON: a 1,298-chara
 
 #### KV Cache effect
 
-The declaration holds `maxItems` and `maxConcurrent` and is otherwise static, so it stays in the cached tool prefix.
+The declaration holds `maxItems` and `maxConcurrent` and is otherwise static, so it stays in the cached tool prefix. Turning images on or off changes the tools of running Sessions too, so the next request of each misses the cache once.
 
 ### Tool results
 

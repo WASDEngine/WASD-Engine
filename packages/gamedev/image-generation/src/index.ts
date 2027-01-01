@@ -5,17 +5,18 @@
  * API at `apiOrigin`, which chooses the model that makes each, such as Google's Nano Banana 3, and charges them to the
  * signed-in account's plan, one request per image, so the tool needs a signed-in account and no key. `dataRoot`
  * keeps the images as generated of the images the tool changed, and the pictures of sets outside game projects, for
- * `keepDays` days. Activation makes no request; it removes what the data folder kept longer than that.
+ * `keepDays` days. Activation makes no request; it removes what the data folder kept longer than that. `enabled`, which
+ * the Image switch in Settings › General changes while the app runs, withdraws the tool from every agent.
  *
  * Function plugin: named exports `name`, `inject`, `Config`, and `apply`.
  * @module @deepseek-ai/dsh-image-generation
  */
 import { isAbsolute } from 'node:path'
-import type { Context } from '@deepseek-ai/cordis'
+import type { Context, Volatile } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
 import type {} from '@deepseek-ai/dsh-deepseek-account'
-import { accountAccess, createLimiter, gatewayOrigin, modelSeesImages, sessionFiles } from '@deepseek-ai/dsh-game-mcp/kit'
+import { accountAccess, createLimiter, gatewayOrigin, modelSeesImages, offerTools, sessionFiles } from '@deepseek-ai/dsh-game-mcp/kit'
 import type {} from '@deepseek-ai/dsh-llm'
 import type {} from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-working-directory'
@@ -40,8 +41,10 @@ export const inject = ['tools', 'workingDirectory']
  */
 const ANSWER_MARGIN_MS = 60_000
 
-/** Deployment configuration of the image tool. */
+/** Configuration of the image tool. */
 export interface Config {
+  /** Give agents the tool. The Image switch in Settings › General changes it while the app runs. */
+  enabled: Volatile<boolean>
   /** Origin of the WASD Engine API, the inference origin that the account sign-in releases its token to. */
   apiOrigin: string
   /**
@@ -75,8 +78,12 @@ export interface Config {
   sheetEnlargeEdge: number
 }
 
+/** The configuration as a profile writes it, before the Loader turns `enabled` into a reference. */
+export type ConfigInput = Partial<Omit<Config, 'enabled'>> & Pick<Config, 'dataRoot'> & { enabled?: boolean }
+
 /** Validates the configuration when the plugin loads. */
-export const Config: z<Partial<Config> & Pick<Config, 'dataRoot'>, Config> = z.object({
+export const Config: z<ConfigInput, Config> = z.object({
+  enabled: z.boolean().default(true).volatile(),
   apiOrigin: z.string().pattern(/^https?:\/\/\S+$/u).default('https://api.wasdengine.com'),
   dataRoot: z.string().min(1).required(),
   generationTimeoutMs: z.natural().min(1).max(MAX_TIMER_DELAY_MS).default(330_000),
@@ -120,8 +127,8 @@ function sessionSurface(ctx: Context): ImageToolSurface {
 }
 
 /**
- * Register the image tool for this plugin's lifetime, offer it to WASD Engine's MCP server while it runs, and remove
- * what the data folder kept longer than `keepDays`.
+ * Offer the image tool to every Session and to WASD Engine's MCP server while `enabled` is on, and remove what the data
+ * folder kept longer than `keepDays`.
  * @param ctx - plugin context with the tool registry and the working directory service.
  * @param config - validated configuration.
  * @throws Error when `dataRoot` is not an absolute path, when `batchTimeoutMs` leaves no time to start an image, or
@@ -155,10 +162,10 @@ export function apply(ctx: Context, config: Config): void {
     sheetEnlargeEdge: config.sheetEnlargeEdge,
     file: sessionFiles(ctx),
   }
-  for (const definition of imageToolDefinitions(host, sessionSurface(ctx))) ctx.tools.register(definition)
-  // Agents connected through WASD Engine's MCP server get the same tool.
-  ctx.inject(['gameMcp'], (inner) => {
-    inner.effect(() => inner.gameMcp.provide(imageMcpProvider(host)), 'image-generation: game MCP tools')
+  offerTools(ctx, {
+    on: () => config.enabled.get(),
+    session: () => imageToolDefinitions(host, sessionSurface(ctx)),
+    connected: () => imageMcpProvider(host),
   })
   // What the data folder kept too long goes when the plugin starts; a failed sweep leaves it for the next start.
   void data.sweep(Date.now()).catch((error: unknown) => {

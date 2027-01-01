@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Onglets des outils de jeu",
-    "description": "Affiche Blender, ElevenLabs et les autres outils de jeu avec leurs logos dans les paramètres et sur la page Plugins, où vous pouvez activer ou désactiver chacun d’eux."
+    "description": "Affiche Blender et les autres outils de jeu avec leurs logos sur la page Plugins et les modèles d’IA dans les paramètres, où vous pouvez activer ou désactiver chacun d’eux."
   }
 }

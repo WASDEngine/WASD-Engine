@@ -61,6 +61,35 @@ export function accountAccess(ctx: Context): (url: string) => Promise<GatewayAcc
 }
 
 /**
+ * Read an answer's body up to a size.
+ * @param response - the answer.
+ * @param limit - the most bytes it may have.
+ * @param signal - cancellation.
+ * @param tooLarge - makes the error of a larger body, given its message.
+ * @returns the bytes.
+ * @throws what `tooLarge` makes, the signal's reason, or the connection's error when the body breaks off.
+ */
+export async function readBounded(
+  response: Response, limit: number, signal: AbortSignal, tooLarge: (message: string) => Error,
+): Promise<Buffer> {
+  const declared = Number(response.headers.get('content-length') ?? Number.NaN)
+  if (declared > limit) {
+    await response.body?.cancel()
+    throw tooLarge(`WASD Engine answered with ${String(declared)} bytes, more than the ${String(limit)} this tool reads.`)
+  }
+  const chunks: Buffer[] = []
+  let size = 0
+  // Leaving the loop by a throw cancels the body through the iterator; the stream is locked to it meanwhile.
+  for await (const chunk of response.body ?? []) {
+    signal.throwIfAborted()
+    size += chunk.byteLength
+    if (size > limit) throw tooLarge(`WASD Engine answered with more than the ${String(limit)} bytes this tool reads.`)
+    chunks.push(Buffer.from(chunk))
+  }
+  return Buffer.concat(chunks, size)
+}
+
+/**
  * Whether a path names a file on another computer: a Windows network path such as `\\host\share` or `//host/share`,
  * or a device path such as `\\?\UNC\host\share`, with either slash. Opening one on Windows connects to that computer
  * with the user's credentials, so tools refuse them on every platform.

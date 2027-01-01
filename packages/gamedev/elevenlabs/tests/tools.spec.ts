@@ -405,7 +405,9 @@ describe('the ElevenLabs plugin', () => {
     expect(() => { ElevenLabs.apply(ctx, ElevenLabs.Config({ apiOrigin: 'https://api.example/v1' })) })
       .toThrow('ElevenLabs plugin: apiOrigin must be an HTTP or HTTPS origin without a path, got "https://api.example/v1".')
     for (const apiOrigin of ['ftp://api.example', 'not a url']) expect(() => ElevenLabs.Config({ apiOrigin }), apiOrigin).toThrow()
-    expect(ElevenLabs.Config({})).toEqual({
+    const { voice, soundEffects, music, ...limits } = ElevenLabs.Config({})
+    expect([voice.get(), soundEffects.get(), music.get()]).toEqual([true, true, true])
+    expect(limits).toEqual({
       apiOrigin: 'https://api.wasdengine.com', searchTimeoutMs: 30_000, generationTimeoutMs: 210_000, musicTimeoutMs: 660_000,
       batchTimeoutMs: 600_000, maxItems: 64, maxConcurrent: 4, busyRetries: 5, busyWaitMs: 120_000, defaultLoudness: -20,
     })

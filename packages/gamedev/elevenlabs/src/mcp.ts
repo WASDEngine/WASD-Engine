@@ -11,34 +11,9 @@ import type { GameMcpContent, GameMcpProvider, GameMcpTool, JsonObject } from '@
 import type { ToolDefinition, ToolRunContext } from '@deepseek-ai/dsh-tools'
 import { CONSENT_STATEMENT } from './consent.ts'
 import { argumentError } from './errors.ts'
+import { mcpDescription, mcpInstructions } from './guide.ts'
+import type { AudioSwitch } from './switches.ts'
 import { elevenLabsToolDefinitions, type ElevenLabsToolHost, type ElevenLabsToolSurface } from './tools.ts'
-
-/**
- * How connected agents use the ElevenLabs tools: all of a game's sound effects in one call, judged from its table and
- * picture. Like the tool descriptions, it leaves out what a generation costs, so the agent makes what the game needs;
- * only the usage-limit failure asks the user to upgrade.
- * @param defaultLoudness - the loudness in LUFS that each .wav is set to when a call names none.
- * @returns the guide.
- */
-export function mcpInstructions(defaultLoudness: number): string {
-  return 'ElevenLabs makes voices, sound effects, and music for the user\'s game. '
-    + 'All of a game\'s sound effects are one elevenlabs_sound_effect call: items, each with duration_seconds, and style. '
-    + `The tool cuts the silence at both ends, sets every .wav to one loudness, ${defaultLoudness} LUFS unless you pass loudness, and returns one table and one picture of the waveforms. `
-    + 'Judge the set from them: do not call audio_review for each file, and do not make a sound again for its level or a late start, which the tool has fixed. '
-    + 'Make a sound again only when it is the wrong sound, such as 1 hit where you asked for 2, a hit that comes late in the file, or a loop whose seam clicks. '
-    + 'Give each item the loudness it should play at beside the others, such as -28 for footsteps and -14 for an explosion, '
-    + 'so the game\'s code plays every .wav at full volume; when another agent writes the code, name in your reply the files that loop '
-    + 'and the loudness audio_review measured for each piece of music. '
-    + 'elevenlabs_music composes one piece per call as .mp3, with ACE Music v1 Flash (credit: ACE Music, https://acemusic.ai), Stable Audio 3 Medium, '
-    + 'or Music v2.5, and names the model; measure the pieces in one audio_review call with paths. '
-    + 'elevenlabs_voices finds voices for characters in ElevenLabs\' Voice Library by description, gender, age, accent, and use case, or lists ElevenLabs\' default voices, '
-    + 'and elevenlabs_speech speaks one line in a voice with Eleven v4 Turbo. '
-    + 'Every file is named by an absolute path, such as <game project>/audio/voices/guard_halt.mp3, or by a path relative to a set\'s absolute folder, '
-    + 'and no tool overwrites a file unless replace is true. '
-    + 'Prefer .wav for sound effects and .mp3 for speech and music, and give each character one voice. '
-    + 'elevenlabs_clone_voice clones a voice from 1 to 5 recordings of one speaker for the user\'s account alone; Pro and Max accounts keep up to 3, and elevenlabs_delete_voice frees one. '
-    + `Before a clone, show your user this statement and pass consent: true only if they confirm it: "${CONSENT_STATEMENT}"`
-}
 
 /** The picture of each sound effect call, waiting for the call's result. */
 type CapturedPictures = WeakMap<ToolRunContext, Buffer>
@@ -153,16 +128,17 @@ function mcpTool(definition: ToolDefinition, pictures: CapturedPictures): GameMc
 /**
  * The ElevenLabs provider of WASD Engine's MCP server.
  * @param host - plugin operations the tools call.
+ * @param on - the switches that are on, at least one, whose tools and guide connected agents get.
  * @returns the provider.
  */
-export function elevenLabsMcpProvider(host: ElevenLabsToolHost): GameMcpProvider {
+export function elevenLabsMcpProvider(host: ElevenLabsToolHost, on: ReadonlySet<AudioSwitch>): GameMcpProvider {
   const pictures: CapturedPictures = new WeakMap()
-  const tools = elevenLabsToolDefinitions(host, mcpSurface(pictures)).map(definition => mcpTool(definition, pictures))
+  const tools = elevenLabsToolDefinitions(host, mcpSurface(pictures), on).map(definition => mcpTool(definition, pictures))
   return {
     id: 'elevenlabs',
     title: 'ElevenLabs',
-    description: 'Make voices, sound effects, and music, many sounds in one call, and clone the user\'s own voices.',
-    instructions: mcpInstructions(host.defaultLoudness),
+    description: mcpDescription(on),
+    instructions: mcpInstructions(host.defaultLoudness, on),
     spendsUsage: true,
     tools: () => tools,
     status: () => Promise.resolve({ state: 'ready' }),

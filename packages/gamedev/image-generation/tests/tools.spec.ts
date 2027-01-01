@@ -471,6 +471,16 @@ describe('image_generate with prompt and path', () => {
     expect(current.ctx.tools.get('image_generate')).toBeUndefined()
   })
 
+  it('takes the tool from Sessions while the user has images off, and refuses a call of it before any request', async () => {
+    const current = await composed()
+    await current.save({ enabled: false })
+    expect(current.ctx.tools.get('image_generate')).toBeUndefined()
+    expect(text(await callTool(current, 'image_generate', { prompt: 'a coin', path: 'art/coin.png' }))).toBe('Error: unknown tool "image_generate"')
+    expect(current.api.requests).toEqual([])
+    await current.save({ enabled: true })
+    expect((await callTool(current, 'image_generate', { prompt: 'a coin', path: 'art/coin.png' })).isError).toBe(false)
+  })
+
   it('takes a data folder and checks its configuration when it loads', () => {
     const ctx = new Context()
     expect(() => { ImageGeneration.apply(ctx, ImageGeneration.Config({ apiOrigin: 'https://api.example/v1', dataRoot: '/data' })) })
@@ -481,7 +491,9 @@ describe('image_generate with prompt and path', () => {
     expect(() => { ImageGeneration.apply(ctx, ImageGeneration.Config({ dataRoot: '/data', batchTimeoutMs: 360_000 })) })
       .toThrow('Image generation plugin: batchTimeoutMs (360000) must exceed generationTimeoutMs (330000) by more than 30000')
     expect(() => ImageGeneration.Config({ dataRoot: '/data', sheetEnlargeEdge: 0 })).toThrow()
-    expect(ImageGeneration.Config({ dataRoot: '/data' })).toEqual({
+    const { enabled, ...limits } = ImageGeneration.Config({ dataRoot: '/data' })
+    expect(enabled.get()).toBe(true)
+    expect(limits).toEqual({
       apiOrigin: 'https://api.wasdengine.com', dataRoot: '/data', generationTimeoutMs: 330_000, batchTimeoutMs: 900_000, maxItems: 48,
       maxConcurrent: 4, busyRetries: 5, busyWaitMs: 120_000, keepDays: 7, previewEdge: 1024, sheetEnlargeEdge: 256,
     })

@@ -7,6 +7,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
+import Loader from '@deepseek-ai/cordis-plugin-loader'
 import AgentRegistry, { type Agent, type Model } from '@deepseek-ai/dsh-agent'
 import { createInboxStub, createUnpublishedSession, MemorySessionDataService, provideWorkingDirectoryFixture, registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
@@ -56,6 +57,8 @@ export interface Composition {
   readonly agent: Agent
   /** An Agent whose model accepts text only. */
   readonly blind: Agent
+  /** Save settings as the Settings page does: the Loader commits a changed switch into the running plugin. */
+  readonly save: (change: Partial<ImageGeneration.ConfigInput>) => Promise<void>
   /** Dispose the image generation plugin's fiber. */
   unload(): Promise<void>
   cleanup(): Promise<void>
@@ -81,7 +84,7 @@ async function fakeAgent(ctx: Context, id: string, model: string): Promise<Agent
  * @param config - plugin configuration beside the fake's origin and the data folder.
  * @returns the composition; call cleanup in teardown.
  */
-export async function compose(config: Partial<ImageGeneration.Config> = {}): Promise<Composition> {
+export async function compose(config: Partial<ImageGeneration.ConfigInput> = {}): Promise<Composition> {
   const api = await startFakeImageApi()
   const work = await mkdtemp(join(tmpdir(), 'dsh-image-generation-work-'))
   const data = await mkdtemp(join(tmpdir(), 'dsh-image-generation-data-'))
@@ -123,13 +126,20 @@ export async function compose(config: Partial<ImageGeneration.Config> = {}): Pro
       return { id: model, inputModalities: ROUTES[model] }
     },
   } as never)
-  const fiber = ctx.plugin(ImageGeneration, ImageGeneration.Config({ apiOrigin: api.origin, dataRoot: data, ...config }))
-  await fiber
+  let settings: Partial<ImageGeneration.ConfigInput> = { apiOrigin: api.origin, dataRoot: data, ...config }
+  await ctx.plugin(Loader)
+  ctx.loader.builtins.plugin = ImageGeneration
+  const entry = await ctx.loader.create({ name: 'cordis:plugin', config: settings })
+  await ctx.loader.await()
   const agent = await fakeAgent(ctx, 'owner', 'vision')
   const blind = await fakeAgent(ctx, 'blind', 'blind')
   return {
     ctx, api, account, work, data, saved, agent, blind,
-    unload: () => fiber.dispose(),
+    async save(change) {
+      settings = { ...settings, ...change }
+      await ctx.loader.update(entry, { config: settings })
+    },
+    async unload() { await ctx.loader.resolve(entry).fiber?.dispose() },
     async cleanup() {
       await ctx.fiber.dispose()
       await api.close()

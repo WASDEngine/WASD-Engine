@@ -18,8 +18,8 @@
   en: bbff250eba0f1b89
   zh: 0a618f05cc88ee2b
 /deepseek-ai-dsh-image-generation/use-this-package/default-composition:
-  en: a56260d42c9888dd
-  zh: 639b4c656a8ab9dc
+  en: f1c1e76db37abdbe
+  zh: 72bd307f207c55b2
 /deepseek-ai-dsh-image-generation/use-this-package/the-tool:
   en: 4e599868128a954b
   zh: dd461d8649a3c6db
@@ -30,11 +30,11 @@
   en: fba264e74813dca2
   zh: 45e4baf4d7cba714
 /deepseek-ai-dsh-image-generation/use-this-package/plugin-icon:
-  en: e47dfff0b28a9026
-  zh: 610404c0030146de
+  en: d83084d80c589331
+  zh: 44a799b428c2e709
 /deepseek-ai-dsh-image-generation/understand-the-implementation:
-  en: af8335ceb96ae188
-  zh: b88cf312ca602033
+  en: fdcd04d6b754dec5
+  zh: baa4d8c32ef29dd4
 /deepseek-ai-dsh-image-generation/further-exploration:
   en: 205270dad46020b2
   zh: 724d8c6efc067d7f
@@ -45,14 +45,14 @@
   en: 4569c30d38d0009c
   zh: 3db1377eb0f3c532
 /deepseek-ai-dsh-image-generation/model-experience/tool-declarations/what-the-model-sees:
-  en: 4610f93b196cbcde
-  zh: fb51661bb2a898b3
+  en: c98d9d9665932ad7
+  zh: bf52582ede3ad55e
 /deepseek-ai-dsh-image-generation/model-experience/tool-declarations/token-effect:
   en: c4063cb76c027c33
   zh: b168f46e116b31a4
 /deepseek-ai-dsh-image-generation/model-experience/tool-declarations/kv-cache-effect:
-  en: 53dee1f80a817271
-  zh: 746a427d1866e3ba
+  en: f276962431ddb1a7
+  zh: fd3bdc142b467fcb
 /deepseek-ai-dsh-image-generation/model-experience/tool-results:
   en: beaabb79f229692a
   zh: 8573891441963be4

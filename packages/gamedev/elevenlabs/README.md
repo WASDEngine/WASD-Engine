@@ -37,10 +37,13 @@ The WASDEngine overlay [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasd
       ctx.get('launchEnvironment')?.getFrom('WASDENGINE_ORIGIN', ['process', 'user-env'])?.value || 'https://api.wasdengine.com'
 ```
 
-The Plugins page's Game tools tab lists the row, and its switch turns it off with `- id: elevenlabs` and `disabled: true` in the profile patch. Activation makes no request. The plugin needs the `tools` and `workingDirectory` services; each call reads the account token of the `deepseekAccount` service, and with the `gameMcp` service of [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.md) it offers its tools to connected agents.
+Settings › General has a switch for each kind of audio, **Voice**, **Sound Effects**, and **Music** ([`ui-game-tools`](../ui-game-tools/README.md#ai-models)), which set `voice`, `soundEffects`, and `music`. The plugin follows them while it runs: while a kind is off, neither Sessions nor connected agents have its tools, a call that names one fails before any request, and a call that was already making audio finishes it. With all three off, the plugin offers nothing. Activation makes no request. The plugin needs the `tools` and `workingDirectory` services; each call reads the account token of the `deepseekAccount` service, and with the `gameMcp` service of [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.md) it offers its tools to connected agents.
 
 | Field | Default | Meaning |
 |---|---|---|
+| `voice` | `true` | Whether agents have `elevenlabs_voices`, `elevenlabs_speech`, `elevenlabs_clone_voice`, and `elevenlabs_delete_voice`; a change applies while the plugin runs |
+| `soundEffects` | `true` | Whether agents have `elevenlabs_sound_effect`; a change applies while the plugin runs |
+| `music` | `true` | Whether agents have `elevenlabs_music`; a change applies while the plugin runs |
 | `apiOrigin` | `https://api.wasdengine.com` | Origin of the WASD Engine API; the account sign-in releases its token only to its `inferenceOrigin`, so the two must match |
 | `searchTimeoutMs` | `30000` | Time limit of one `elevenlabs_voices` call |
 | `generationTimeoutMs` | `210000` | Time limit of the audio of one `elevenlabs_speech` call, which has 30 seconds more to save it, of one `elevenlabs_clone_voice` call, and of each sound of an `elevenlabs_sound_effect` call |
@@ -94,7 +97,7 @@ ElevenLabs makes its account holder confirm, for every clone, the right and cons
 <a id="plugin-icon"></a>
 ### Plugin icon
 
-The Plugins page's Game tools tab ([`ui-game-tools`](../ui-game-tools/README.md)) shows the package's [`icon.svg`](icon.svg), which `package.json` names as `icon`. The file embeds ElevenLabs' app icon unaltered in a 36 × 36 canvas: the 11 symbol on a white rounded square, as `https://elevenlabs.io/icon.svg` serves it. ElevenLabs' [brand page](https://elevenlabs.io/brand) offers the symbol for app ecosystems in a square or circular holding shape, in black and white only. ElevenLabs and the ElevenLabs logo are trademarks of ElevenLabs; this repository's license does not cover the logo, which identifies the ElevenLabs integration only. WASD Engine is not affiliated with, made by, or endorsed by ElevenLabs.
+The Plugins page's Game tools tab ([`ui-game-tools`](../ui-game-tools/README.md)) lists the package while its row is off or failed to start, with the [`icon.svg`](icon.svg) that `package.json` names as `icon`. The file embeds ElevenLabs' app icon unaltered in a 36 × 36 canvas: the 11 symbol on a white rounded square, as `https://elevenlabs.io/icon.svg` serves it. ElevenLabs' [brand page](https://elevenlabs.io/brand) offers the symbol for app ecosystems in a square or circular holding shape, in black and white only. ElevenLabs and the ElevenLabs logo are trademarks of ElevenLabs; this repository's license does not cover the logo, which identifies the ElevenLabs integration only. WASD Engine is not affiliated with, made by, or endorsed by ElevenLabs.
 
 -----
 
@@ -108,16 +111,18 @@ Each call, and each sound of a sound effect set, posts one JSON object to the AP
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Config, the account token, the limiter that every call shares, the Session's picture attachments, tool registration, and the game MCP provider |
+| [`src/index.ts`](src/index.ts) | Config, the account token, the limiter that every call shares, the Session's picture attachments, and the tools for Sessions and for connected agents that are on |
 | [`src/api.ts`](src/api.ts) | The API client: voice search, generations, and error wording |
 | [`src/errors.ts`](src/errors.ts) | The failure codes and `ElevenLabsError` |
-| [`src/tools.ts`](src/tools.ts) | The tool definitions, argument checks, file writing, and result text |
+| [`src/switches.ts`](src/switches.ts) | The switches of the three kinds of audio |
+| [`src/tools.ts`](src/tools.ts) | The tool definitions of the kinds that are on, argument checks, file writing, and result text |
 | [`src/music-record.ts`](src/music-record.ts) | The music record of a Godot or Unreal Engine project and the order of its changes |
 | [`src/sound-effect.ts`](src/sound-effect.ts) | `elevenlabs_sound_effect`: the run of a set's sounds and the result with its picture |
 | [`src/sound-set.ts`](src/sound-set.ts) | A set's sounds and their checks, the holds on their files, the finishing of a take, and the result's fields |
 | [`src/sound-text.ts`](src/sound-text.ts) | The text of a set's table and of a single sound |
 | [`src/consent.ts`](src/consent.ts) | The consent statement, its version, and the approval prompt in eight languages |
-| [`src/mcp.ts`](src/mcp.ts) | The tools for connected agents, their `consent` parameter, and the provider's instructions |
+| [`src/mcp.ts`](src/mcp.ts) | The tools for connected agents and their `consent` parameter |
+| [`src/guide.ts`](src/guide.ts) | The provider's line and guide, which speak only of the tools that are on |
 
 </details>
 
@@ -143,7 +148,7 @@ These pages cover the MCP server that offers the tools to other agents and how t
 
 #### What the model sees
 
-The Session's agent sees `elevenlabs_voices`, with the optional `query`, `source`, `gender`, `age`, `accent`, `language`, `use_case`, `page`, and `limit`; `elevenlabs_speech`, with `text`, `voice_id`, `path`, and the optional `language`, `speed`, `stability`, `similarity`, `style`, `seed`, `previous_text`, `next_text`, and `replace`; `elevenlabs_sound_effect`, with the optional `items`, `folder`, `style`, `prompt`, `path`, `duration_seconds`, `loop`, `prompt_influence`, `loudness`, `trim`, and `replace`, of which a call passes `items`, each with its `path`, `prompt`, and `duration_seconds`, or `prompt`, `path`, and `duration_seconds`; `elevenlabs_music`, with `prompt`, `path`, and the optional `duration_seconds`, `instrumental`, and `replace`; `elevenlabs_clone_voice`, with `name`, `samples`, and the optional `description` and `remove_background_noise`; and `elevenlabs_delete_voice`, with `voice_id`. The descriptions name the models, with ACE Music's credit and address beside ACE Music v1 Flash, give example descriptions, ask the agent to name no artists or songs in music, mention audio tags, ask for every sound effect of a set in one call, each about as long as the sound lasts, and say that a clone needs the speaker's permission, which the user confirms in WASD Engine, and a Pro or Max plan. A connected agent sees the same tools, with `path`, `folder`, and `samples` described as absolute paths and each item's `path` as relative to `folder` or else absolute, a required `consent` on the clone tool, the provider's line in the server instructions, and, when it searches the plugin, its guide, which asks it to make all of a game's sound effects in one call and judge them from its table and picture instead of calling `audio_review` for each file, to make a sound again only when it is the wrong sound, to give each sound the loudness it plays at beside the others so that the game's code plays every `.wav` at full volume, to name in its reply the files that loop and the loudness of each piece of music when another agent writes the code, and to measure the music in one `audio_review` call with `paths`, and quotes the consent statement. No text the model sees says what a generation costs, so the agent makes what the game needs; only the failure once the account's AI usage is used up asks it to tell the user how to get more.
+With every kind of audio on, the Session's agent sees `elevenlabs_voices`, with the optional `query`, `source`, `gender`, `age`, `accent`, `language`, `use_case`, `page`, and `limit`; `elevenlabs_speech`, with `text`, `voice_id`, `path`, and the optional `language`, `speed`, `stability`, `similarity`, `style`, `seed`, `previous_text`, `next_text`, and `replace`; `elevenlabs_sound_effect`, with the optional `items`, `folder`, `style`, `prompt`, `path`, `duration_seconds`, `loop`, `prompt_influence`, `loudness`, `trim`, and `replace`, of which a call passes `items`, each with its `path`, `prompt`, and `duration_seconds`, or `prompt`, `path`, and `duration_seconds`; `elevenlabs_music`, with `prompt`, `path`, and the optional `duration_seconds`, `instrumental`, and `replace`; `elevenlabs_clone_voice`, with `name`, `samples`, and the optional `description` and `remove_background_noise`; and `elevenlabs_delete_voice`, with `voice_id`. The descriptions name the models, with ACE Music's credit and address beside ACE Music v1 Flash, give example descriptions, ask the agent to name no artists or songs in music, mention audio tags, ask for every sound effect of a set in one call, each about as long as the sound lasts, and say that a clone needs the speaker's permission, which the user confirms in WASD Engine, and a Pro or Max plan. A connected agent sees the same tools, with `path`, `folder`, and `samples` described as absolute paths and each item's `path` as relative to `folder` or else absolute, a required `consent` on the clone tool, the provider's line in the server instructions, and, when it searches the plugin, its guide, which asks it to make all of a game's sound effects in one call and judge them from its table and picture instead of calling `audio_review` for each file, to make a sound again only when it is the wrong sound, to give each sound the loudness it plays at beside the others so that the game's code plays every `.wav` at full volume, to name in its reply the files that loop and the loudness of each piece of music when another agent writes the code, and to measure the music in one `audio_review` call with `paths`, and quotes the consent statement. No text the model sees says what a generation costs, so the agent makes what the game needs; only the failure once the account's AI usage is used up asks it to tell the user how to get more.
 
 #### Token effect
 
@@ -151,7 +156,7 @@ The six declarations come to about 9,800 characters of JSON; the provider's line
 
 #### KV Cache effect
 
-The declarations are static, so they stay in the cached tool prefix.
+The declarations are static, so they stay in the cached tool prefix. Turning a kind of audio on or off changes the tools of running Sessions too, so the next request of each misses the cache once.
 
 ### Tool results
 

@@ -1,10 +1,10 @@
 /**
  * Game tools, browser half: the Game tools tab of the Plugins page, which Settings → Plugins opens. It lists ambientCG,
- * Blender, ElevenLabs, the game add-ons, Nano Banana, and Poly Haven with their package logos and Loader state and
- * switches each tool in the profile patch through the `pluginManager` Remote; a `shell.overlay` entry shows what a
- * switch write left to say. The tab does not read the Host before it renders. Settings → General also gets
- * the usage reports switch of Agent feedback while the Host serves that entry, and the header of Settings loses its Open
- * configuration file button.
+ * Blender, the game add-ons, and Poly Haven with their package logos and Loader state and switches each tool in the
+ * profile patch through the `pluginManager` Remote; a `shell.overlay` entry shows what a switch write left to say. The
+ * tab does not read the Host before it renders. Settings → General also gets the switches of the AI models that agents
+ * can use and the usage reports switch of Agent feedback, each while the Host serves the plugins that they set, and the
+ * header of Settings loses its Open configuration file button.
  */
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
@@ -18,6 +18,8 @@ import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { LocalizedText } from '@deepseek-ai/dsh-package-manifest'
+import { AiModelSwitches, type AiModelEntry, type AiModelForms, type AiModelSettings } from './ai-models.ts'
+import { AiModelsRow, type AiModelsInjected } from './AiModelsRow.tsx'
 import { GameToolsController } from './controller.ts'
 import { GameToolsNoticeToast, type GameToolsNoticeToastInjected } from './GameToolsNoticeToast.tsx'
 import { de, en, es, fr, ja, NS, pt, ru, zh } from './locales.ts'
@@ -25,6 +27,8 @@ import { PluginsGameToolsTab, type PluginsGameToolsTabInjected } from './Plugins
 import { AGENT_FEEDBACK_ENTRY, UsageReportsPreference, type UsageReportsSettings } from './usage-reports.ts'
 import { UsageReportsRow, UsageReportsToast, type UsageReportsInjected } from './UsageReportsRow.tsx'
 
+export type { AiModel, AiModelEntry, AiModelForms, AiModelPicks, AiModelSettings } from './ai-models.ts'
+export type { AiModelsInjected, AiModelsRowProps } from './AiModelsRow.tsx'
 export type { GameToolNotice, GameToolOutcome, GameToolsSnapshot, GameToolsState, ManagedGameTool, ToolControl } from './controller.ts'
 export type { GameToolsNoticeToastInjected, GameToolsNoticeToastProps } from './GameToolsNoticeToast.tsx'
 export type { GameToolsLocaleKey } from './locales.ts'
@@ -35,6 +39,9 @@ export type { UsageReportsInjected, UsageReportsRowProps, UsageReportsToastProps
 
 /** Registration id of the tab. */
 const TAB_ID = 'game-tools'
+
+/** Registration id of the AI models row in Settings → General, after the game engines row. */
+const AI_MODELS_ID = 'ai-models'
 
 /** Registration id of the usage reports switch in Settings → General, after the Session log upload row. */
 const USAGE_REPORTS_ID = 'agent-feedback.usage-reports'
@@ -49,8 +56,8 @@ function NoConfigurationFileButton(): null {
 
 /**
  * Contribute the Game tools tab of the Plugins page and the toast of its switch writes, which register in their own scope
- * once `remote.pluginManager` exists, and the usage reports switch of Settings → General, and take the Open configuration
- * file button out of the header of Settings.
+ * once `remote.pluginManager` exists, and the AI models row and the usage reports switch of Settings → General, and take
+ * the Open configuration file button out of the header of Settings.
  * @param ctx - the browser plugin context.
  */
 export function apply(ctx: ClientContext): void {
@@ -92,6 +99,25 @@ export function apply(ctx: ClientContext): void {
   ctx.slots.inject('settings.action', () => ctx.slots.register({
     name: 'settings.action', id: 'open-document', priority: -1,
   }, NoConfigurationFileButton))
+
+  // The AI models that agents can use, in Settings → General while the Host serves any of the plugins that have their tools.
+  ctx.inject(['configForms'], (scope) => {
+    const form = (entry: AiModelEntry) => scope.configForms.get<AiModelSettings>(entry)
+    const forms: AiModelForms = {
+      'image-generation': form('image-generation'), 'model-generation': form('model-generation'), elevenlabs: form('elevenlabs'),
+    }
+    const switches = new AiModelSwitches(forms)
+    const face = (): AiModelsInjected => ({
+      hooks: {
+        imageGeneration: forms['image-generation'], modelGeneration: forms['model-generation'], elevenLabs: forms.elevenlabs,
+        picks: switches.picks,
+      },
+      setOn: (model, on) => { void switches.set(model, on) },
+    })
+    scope.effect(() => scope.configForms.whileServed(Object.keys(forms), () => scope.slots.inject('settings.general.item', () =>
+      scope.slots.register({ name: 'settings.general.item', id: AI_MODELS_ID, order: 81, locale: NS, inject: face }, AiModelsRow))),
+    'ui-game-tools: AI models')
+  })
 
   // Agent feedback's usage reports switch, in Settings → General while the Host serves the `agent-feedback` entry; its
   // notice outlives Settings.

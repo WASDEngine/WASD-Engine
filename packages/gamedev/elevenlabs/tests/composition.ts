@@ -7,6 +7,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
+import Loader from '@deepseek-ai/cordis-plugin-loader'
 import AgentRegistry, { type Agent, type Model } from '@deepseek-ai/dsh-agent'
 import { createInboxStub, createUnpublishedSession, MemorySessionDataService, provideWorkingDirectoryFixture, registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { AttachmentId, type ImageAttachmentRef, type SaveImageAttachment } from '@deepseek-ai/dsh-attachment'
@@ -50,6 +51,8 @@ export interface Composition {
   readonly agent: Agent
   /** Images the plugin kept as attachments, in order; only with the `images` option. */
   readonly saved: SaveImageAttachment[]
+  /** Save settings as the Settings page does: the Loader commits a changed switch into the running plugin. */
+  readonly save: (change: Partial<ElevenLabs.ConfigInput>) => Promise<void>
   /** Dispose the ElevenLabs plugin's fiber. */
   unload(): Promise<void>
   cleanup(): Promise<void>
@@ -84,7 +87,7 @@ export interface ComposeOptions {
  * @param options - the services provided beside the plugin.
  * @returns the composition; call cleanup in teardown.
  */
-export async function compose(config: Partial<ElevenLabs.Config> = {}, options: ComposeOptions = {}): Promise<Composition> {
+export async function compose(config: Partial<ElevenLabs.ConfigInput> = {}, options: ComposeOptions = {}): Promise<Composition> {
   const api = await startFakeAudioApi()
   const work = await mkdtemp(join(tmpdir(), 'dsh-elevenlabs-work-'))
   const ctx = new Context()
@@ -136,12 +139,19 @@ export async function compose(config: Partial<ElevenLabs.Config> = {}, options: 
       },
     } as never)
   }
-  const fiber = ctx.plugin(ElevenLabs, ElevenLabs.Config({ apiOrigin: api.origin, ...config }))
-  await fiber
+  let settings: Partial<ElevenLabs.ConfigInput> = { apiOrigin: api.origin, ...config }
+  await ctx.plugin(Loader)
+  ctx.loader.builtins.plugin = ElevenLabs
+  const entry = await ctx.loader.create({ name: 'cordis:plugin', config: settings })
+  await ctx.loader.await()
   const agent = await fakeAgent(ctx, 'owner')
   return {
     ctx, api, account, approval, work, agent, saved,
-    unload: () => fiber.dispose(),
+    async save(change) {
+      settings = { ...settings, ...change }
+      await ctx.loader.update(entry, { config: settings })
+    },
+    async unload() { await ctx.loader.resolve(entry).fiber?.dispose() },
     async cleanup() {
       await ctx.fiber.dispose()
       await api.close()

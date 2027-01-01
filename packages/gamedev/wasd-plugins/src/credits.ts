@@ -12,10 +12,10 @@
  * ElevenLabs: the Session's result names its model in its metadata, a connected agent's piece is found in the project's
  * music record, `.wasdengine/music.json`, which the ElevenLabs plugin writes with each piece, and every release credits
  * either while that record names a piece of its, so a call that ended in an error after it saved its piece still counts.
- * The calls of the image tool and of the sound effects tool credit the models that made their images and sounds, which
- * the metadata of their results names. WASD Engine's service chooses these models, also for versions of the app older
- * than a model, so a model that this version does not know is credited by its id, which the site turns into the model's
- * name.
+ * The calls of the image tool, of the sound effects tool, and of the 3D model tool credit the models that made their
+ * images, sounds, and 3D models, which the metadata of their results names. WASD Engine's service chooses these models,
+ * also for versions of the app older than a model, so a model that this version does not know is credited by its id,
+ * which the site turns into the model's name.
  * @module @deepseek-ai/dsh-wasd-plugins/src/credits
  */
 import { mkdir, readFile } from 'node:fs/promises'
@@ -54,8 +54,8 @@ const MAX_ADDON_TITLE = 80
 
 /** Game tools a game can credit, in the order its page lists them. */
 export const TOOL_CREDITS = [
-  'godot', 'unreal', 'blender', 'elevenlabs', 'ace-music', 'stable-audio', 'pika-sfx', 'nano-banana', 'muse-image', 'polyhaven',
-  'ambientcg',
+  'godot', 'unreal', 'blender', 'elevenlabs', 'ace-music', 'stable-audio', 'pika-sfx', 'kandinsky3d', 'nano-banana', 'muse-image',
+  'polyhaven', 'ambientcg',
 ] as const
 
 /** A game tool a game can credit. */
@@ -124,6 +124,7 @@ const TOOL_NAMES: Readonly<Record<ToolCredit, string>> = {
   'ace-music': 'ACE Music',
   'stable-audio': 'Stable Audio',
   'pika-sfx': 'Pika SFX',
+  kandinsky3d: 'Kandinsky3D',
   'nano-banana': 'Nano Banana',
   'muse-image': 'Muse Image',
   polyhaven: 'Poly Haven',
@@ -139,6 +140,7 @@ const SESSION_TOOL_PREFIXES: ReadonlyArray<readonly [string, ToolCredit]> = [
   ['mcp__wasd_blender__', 'blender'],
   ['elevenlabs_', 'elevenlabs'],
   ['image_', 'nano-banana'],
+  ['model_', 'kandinsky3d'],
   ['polyhaven_', 'polyhaven'],
   ['ambientcg_', 'ambientcg'],
 ]
@@ -162,15 +164,20 @@ export function sessionToolCredit(name: string): ToolCredit | undefined {
 export const MUSIC_TOOL = 'elevenlabs_music'
 
 /**
- * The tools whose images and sounds the model that WASD Engine chose for each request makes, which the metadata of their
- * results names, with what a result credits that names no models, as those of earlier versions.
+ * The tools whose images, sounds, and 3D models the model that WASD Engine chose for each request makes, which the
+ * metadata of their results names, with what a result credits that names no models: images and sounds, as those of earlier
+ * versions, their plugin's own model, and the 3D model tool nothing, whose call then saved no 3D model.
  */
-const MODELS_TOOLS: ReadonlyMap<string, ToolCredit> = new Map([
-  ['image_generate', 'nano-banana'],
-  ['elevenlabs_sound_effect', 'elevenlabs'],
+const MODELS_TOOLS: ReadonlyMap<string, readonly ToolCredit[]> = new Map([
+  ['image_generate', ['nano-banana']],
+  ['elevenlabs_sound_effect', ['elevenlabs']],
+  ['model_generate', []],
 ])
 
-/** What the images, the music, and the sounds of each model credit, by the id that WASD Engine's service names the model by. */
+/**
+ * What the images, the music, the sounds, and the 3D models of each model credit, by the id that WASD Engine's service
+ * names the model by.
+ */
 const MODEL_TOOLS: ReadonlyMap<string, ToolCredit> = new Map([
   ['gemini-nano-banana-3', 'nano-banana'],
   ['muse-image-2.0', 'muse-image'],
@@ -179,6 +186,7 @@ const MODEL_TOOLS: ReadonlyMap<string, ToolCredit> = new Map([
   ['music_v2_5', 'elevenlabs'],
   ['eleven_text_to_sound_v3', 'elevenlabs'],
   ['pika-sfx', 'pika-sfx'],
+  ['kandinsky3d', 'kandinsky3d'],
 ])
 
 /** What the credit of a model that this version does not know begins with, before the model's id. */
@@ -207,7 +215,7 @@ function musicCredit(model: unknown): MadeWithCredit {
 }
 
 /**
- * What the images or the sounds of a call credit.
+ * What the images, the sounds, or the 3D model of a call credit.
  * @param tool - the call's tool.
  * @param meta - the metadata of the call's result.
  * @returns the credit of each model that made one, or undefined for a tool whose results name no models.
@@ -215,7 +223,7 @@ function musicCredit(model: unknown): MadeWithCredit {
 function modelsCredits(tool: string, meta: unknown): MadeWithCredit[] | undefined {
   const unnamed = MODELS_TOOLS.get(tool)
   if (unnamed === undefined) return undefined
-  if (typeof meta !== 'object' || meta === null || !('models' in meta) || !Array.isArray(meta.models)) return [unnamed]
+  if (typeof meta !== 'object' || meta === null || !('models' in meta) || !Array.isArray(meta.models)) return [...unnamed]
   return [...new Set(meta.models.flatMap((model: unknown) => modelCredit(model) ?? []))]
 }
 
@@ -223,8 +231,8 @@ function modelsCredits(tool: string, meta: unknown): MadeWithCredit[] | undefine
 export const MUSIC_FILE = 'music.json'
 
 /**
- * The tools a Session's successful tool call credits. Music, images, and sound effects credit the models that their
- * result's metadata names.
+ * The tools a Session's successful tool call credits. Music, images, sound effects, and 3D models credit the models that
+ * their result's metadata names.
  * @param name - the tool name as the Session calls it.
  * @param meta - the result's metadata.
  * @returns the tools, none for a tool no game credits.
@@ -274,12 +282,15 @@ function ordered(credits: readonly MadeWithCredit[]): MadeWithCredit[] {
   return [...TOOL_CREDITS.filter(tool => credits.includes(tool)), ...[...byId].slice(-MAX_MODEL_ID_CREDITS)]
 }
 
-/** Providers whose id is not the id of the tool they credit: the image tool's provider credits the model that makes its images. */
-const PROVIDER_CREDITS: ReadonlyMap<string, ToolCredit> = new Map([['image', 'nano-banana']])
+/**
+ * Providers whose id is not the id of the tool they credit: those of the image tool and the 3D model tool credit the
+ * models that work for them.
+ */
+const PROVIDER_CREDITS: ReadonlyMap<string, ToolCredit> = new Map([['image', 'nano-banana'], ['model', 'kandinsky3d']])
 
 /**
- * The tool a provider of WASD Engine's MCP server credits: the image provider credits Nano Banana, and every other
- * credited tool's provider has the tool's id.
+ * The tool a provider of WASD Engine's MCP server credits: the image provider credits Nano Banana, the 3D model provider
+ * Kandinsky3D, and every other credited tool's provider has the tool's id.
  * @param provider - the provider id.
  * @returns the tool, or undefined for a provider no game credits.
  */
@@ -288,9 +299,9 @@ export function providerToolCredit(provider: string): ToolCredit | undefined {
 }
 
 /**
- * The tools that a connected agent's successful tool call credits. An image or a sound effect credits the model that made
- * it, which the result's metadata names, and a piece of music what the project's music record credits it to
- * ({@link connectedMusicCredit}).
+ * The tools that a connected agent's successful tool call credits. An image, a sound effect, or a 3D model credits the
+ * model that made it, which the result's metadata names, and a piece of music what the project's music record credits it
+ * to ({@link connectedMusicCredit}).
  * @param result - the call, as WASD Engine's MCP server reports it.
  * @returns the tools, none for a provider no game credits.
  */

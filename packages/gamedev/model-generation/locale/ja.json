@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Kandinsky3D",
+    "description": "エージェントが Kandinsky3D で画像からテクスチャ付きの 3D モデルを作り、ゲームプロジェクトに保存します。WASD Engine プランの AI 使用量を使います。"
+  }
+}

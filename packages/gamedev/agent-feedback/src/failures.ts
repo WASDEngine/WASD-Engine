@@ -81,6 +81,16 @@ export const FAILURE_CODES = [
   'IMAGE_NOT_SAVED',
   'IMAGE_NOT_MADE',
   'IMAGE_DATA_FOLDER',
+  // 3D models made of an image, by what the WASD Engine site answered, and by whether the model was made and saved.
+  'MODEL3D_REFUSED',
+  'MODEL3D_ACCOUNT',
+  'MODEL3D_USAGE_LIMIT',
+  'MODEL3D_BUSY',
+  'MODEL3D_UNAVAILABLE',
+  'MODEL3D_REQUEST',
+  'MODEL3D_FAILED',
+  'MODEL3D_UNFINISHED',
+  'MODEL3D_NOT_SAVED',
   // ElevenLabs voices, sound effects, and music, by what the WASD Engine site answered.
   'ELEVENLABS_ARGUMENT',
   'ELEVENLABS_ACCOUNT',

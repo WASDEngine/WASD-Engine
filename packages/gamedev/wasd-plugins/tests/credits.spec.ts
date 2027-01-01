@@ -36,14 +36,14 @@ const CODEX = connectedAgent({ id: 'codex', title: 'Codex' })
 
 describe('tool names', () => {
   it('credits the game tools by their Session and MCP names, and only those', () => {
-    expect(['godot_run', 'unreal_edit', 'mcp__wasd_blender__execute_python', 'elevenlabs_speech', 'image_generate', 'polyhaven_download', 'ambientcg_search']
-      .map(sessionToolCredit)).toEqual(['godot', 'unreal', 'blender', 'elevenlabs', 'nano-banana', 'polyhaven', 'ambientcg'])
+    expect(['godot_run', 'unreal_edit', 'mcp__wasd_blender__execute_python', 'elevenlabs_speech', 'image_generate', 'model_generate', 'polyhaven_download', 'ambientcg_search']
+      .map(sessionToolCredit)).toEqual(['godot', 'unreal', 'blender', 'elevenlabs', 'nano-banana', 'kandinsky3d', 'polyhaven', 'ambientcg'])
     expect(['read', 'mcp__blender__execute', 'browser_open', 'wasd_release_game', 'audio_review'].map(sessionToolCredit)).toEqual([undefined, undefined, undefined, undefined, undefined])
-    expect(['godot_check', 'unreal_play', 'wasd_release_game', 'mcp__wasd_blender__execute_python'].map(isGameWork)).toEqual([true, true, true, true])
+    expect(['godot_check', 'unreal_play', 'wasd_release_game', 'mcp__wasd_blender__execute_python', 'model_generate'].map(isGameWork)).toEqual([true, true, true, true, true])
     expect(['read', 'edit', 'browser_open', 'asset_search'].map(isGameWork)).toEqual([false, false, false, false])
     expect(['godot_run', 'unreal_run', 'wasd_export_web', 'blender_execute_python', 'polyhaven_download'].map(namesProject)).toEqual([true, true, true, false, false])
-    expect(['godot', 'unreal', 'blender', 'elevenlabs', 'image', 'polyhaven', 'ambientcg', 'wasd', 'asset', 'audio', 'nano-banana'].map(providerToolCredit))
-      .toEqual(['godot', 'unreal', 'blender', 'elevenlabs', 'nano-banana', 'polyhaven', 'ambientcg', undefined, undefined, undefined, 'nano-banana'])
+    expect(['godot', 'unreal', 'blender', 'elevenlabs', 'image', 'model', 'polyhaven', 'ambientcg', 'wasd', 'asset', 'audio', 'nano-banana'].map(providerToolCredit))
+      .toEqual(['godot', 'unreal', 'blender', 'elevenlabs', 'nano-banana', 'kandinsky3d', 'polyhaven', 'ambientcg', undefined, undefined, undefined, 'nano-banana'])
   })
 
   it('credits ACE Music or Stable Audio instead of ElevenLabs for a Session\'s piece whose metadata names a model of theirs', () => {
@@ -94,6 +94,21 @@ describe('tool names', () => {
     expect(await connectedCallCredits({ provider: 'wasd', tool: 'wasd_export_web', args: {} })).toEqual([])
     expect(creditNames({ models: [], tools: ['nano-banana', 'muse-image', 'model:image-model-9'], addons: [] }))
       .toEqual(['Nano Banana', 'Muse Image', 'image-model-9'])
+  })
+
+  it('credits the model that made a 3D model, for a Session and for a connected agent, once a call saved it', async () => {
+    const cases: Array<[unknown, string[]]> = [
+      [{ models: ['kandinsky3d'] }, ['kandinsky3d']],
+      [{ models: ['3d-model-9'] }, ['model:3d-model-9']],
+      // A call that started a 3D model, or looked how far it is, saved nothing and names no model.
+      ...[undefined, null, {}, { models: [] }].map((meta): [unknown, string[]] => [meta, []]),
+    ]
+    for (const [meta, tools] of cases) {
+      expect(sessionCallCredits('model_generate', meta), JSON.stringify(meta)).toEqual(tools)
+      const call = { provider: 'model', tool: 'model_generate', args: {}, ...meta === undefined ? {} : { meta: meta as JsonValue } }
+      expect(await connectedCallCredits(call), JSON.stringify(meta)).toEqual(tools)
+    }
+    expect(creditNames({ models: [], tools: ['blender', 'kandinsky3d'], addons: [] })).toEqual(['Blender', 'Kandinsky3D'])
   })
 
   it('cleans model names and names every credit', () => {

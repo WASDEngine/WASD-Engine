@@ -60,7 +60,7 @@ Keep two or three things moving per view. Use shared wind from wasd-weather, fla
 
 ## 7. Feedback
 
-Every hit, shot, landing, pickup, and death answers at once, in three ways: an effect (`WasdFx.play("impact", at)`, `WasdFx.flash(enemy)`), a mark that stays (`wasd-decals`: bullet holes, scorch, footprints), and a movement of the camera (`shaker`). Add the sounds, all in one `elevenlabs_sound_effect` call.
+Every hit, shot, landing, pickup, and death answers at once, in three ways: an effect (`WasdFx.play("impact", at)`, `WasdFx.flash(enemy)`), a mark that stays (`wasd-decals`: bullet holes, scorch, footprints), and a movement of the camera (`shaker`). Add the sounds, all in one `elevenlabs_sound_effect` call when you have that tool.
 
 ## 8. Interface
 

@@ -11,14 +11,15 @@ import TypertRegistry from '@deepseek-ai/dsh-typert-registry'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { CONSENT_STATEMENT } from '../src/consent.ts'
-import { mcpInstructions } from '../src/mcp.ts'
+import { mcpInstructions } from '../src/guide.ts'
+import { AUDIO_SWITCHES } from '../src/switches.ts'
 import { compose, TOKEN, type Composition } from './composition.ts'
 import { CLONE_ID, MP3, WAV } from './fixtures.ts'
 
 const TIMEOUT = 60_000
 
-/** The guide connected agents get with the default loudness. */
-const MCP_INSTRUCTIONS = mcpInstructions(-20)
+/** The guide connected agents get with the default loudness and every switch on. */
+const MCP_INSTRUCTIONS = mcpInstructions(-20, new Set(AUDIO_SWITCHES))
 
 let composition: Composition | undefined
 
