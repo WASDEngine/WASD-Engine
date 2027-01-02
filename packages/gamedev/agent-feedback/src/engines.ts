@@ -4,6 +4,7 @@
  * @module @deepseek-ai/dsh-agent-feedback/src/engines
  */
 import type { UsageOutcome } from './api.ts'
+import { TimedReport } from './timed-report.ts'
 
 /** What the report needs from its plugin. */
 export interface EngineReportOptions {
@@ -22,29 +23,17 @@ export interface EngineReportOptions {
   send(signIn: string, engines: readonly string[], signal: AbortSignal): Promise<UsageOutcome>
 }
 
-/** Tells the site which game engines agents can use on this computer. */
-export class EngineReport {
+/**
+ * Tells the site which game engines agents can use on this computer, unless it took or refused the same ones for the
+ * sign-in.
+ */
+export class EngineReport extends TimedReport {
   /** The last report that needs no other one: its sign-in and its engines. */
   private told: { readonly signIn: string; readonly engines: string } | undefined
-  /** The look or report on its way. */
-  private running: Promise<void> | undefined
 
-  constructor(private readonly options: EngineReportOptions) {}
+  constructor(private readonly options: EngineReportOptions) { super() }
 
-  /**
-   * Send the engines, unless the site took or refused the same ones for this sign-in. A call while one runs joins it.
-   * @param signal - cancellation; the next call then tells them.
-   * @returns once the report was sent, failed, or needs none; it never rejects.
-   */
-  flush(signal: AbortSignal): Promise<void> {
-    this.running ??= this.tell(signal)
-      // The signal ended the look, or the look or the report failed: `told` is unchanged, so the next call tells them.
-      .catch((_failed: unknown) => {})
-      .finally(() => { this.running = undefined })
-    return this.running
-  }
-
-  private async tell(signal: AbortSignal): Promise<void> {
+  protected override async tell(signal: AbortSignal): Promise<void> {
     const signIn = await this.options.signIn()
     if (signIn === undefined) return
     const usable = await this.options.usable(signal)

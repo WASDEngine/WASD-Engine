@@ -152,7 +152,7 @@ describe('feedback_send', () => {
     const { usageReports, ...defaults } = AgentFeedback.Config({})
     // The usage reports switch is a live reference, which Settings changes while the app runs.
     expect(usageReports.get()).toBe(true)
-    expect(defaults).toEqual({ reportIntervalMs: 60_000, requestTimeoutMs: 15_000, finalReportTimeoutMs: 3000, appVersion: '' })
+    expect(defaults).toEqual({ reportIntervalMs: 60_000, hardwareIntervalMs: 86_400_000, requestTimeoutMs: 15_000, finalReportTimeoutMs: 3000, appVersion: '' })
     expect(() => AgentFeedback.Config({ reportIntervalMs: 10 })).toThrow()
     const current = await composed({ config: { appVersion: '0.1.3 (dev build)' } })
     const result = await callTool(current, 'feedback_send', { kind: 'bug', message: 'Broken.' })
